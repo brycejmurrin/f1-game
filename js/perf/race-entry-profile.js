@@ -291,6 +291,14 @@ const RaceEntryProfile = (() => {
     menuEntrySession = false;
   }
 
+  /** An intro cancelled or failed before startRace took the window: close it (fresh winT0 on retry, #10519). */
+  function abandonUi() {
+    if (!armed || !uiPending) return;
+    uiPending = false;
+    clearMenuEntrySession();
+    end();
+  }
+
   // game.js hands in live getters (bindGame): its G and loadingScreen are function-scoped consts inside its IIFE,
   // which a `typeof G` / `typeof loadingScreen` read from this script never sees (#5965).
   let _game = { state: () => null, loadPhase: () => null };
@@ -487,7 +495,7 @@ const RaceEntryProfile = (() => {
 
   return {
     begin, beginUi, continueWindow, afterPaint, end, lap, mark, notePresent, tickFrame,
-    requestWarm, noteWarm, raiseHandoff, span, spanAsync, afterPresent, runSession, clearMenuEntrySession,
+    requestWarm, noteWarm, raiseHandoff, span, spanAsync, afterPresent, runSession, clearMenuEntrySession, abandonUi,
     snapshot, stageTable, diffStages, stagesFromSnapshot, compileVerdict, noteFallback,
     introBudgetLeft, setProgressSink, stallHandoffCover, readbackCover, bindGame,
     legs: () => legs.slice(),

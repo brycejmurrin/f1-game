@@ -55,6 +55,8 @@ previewCam(mode, frac = 0, speed = 60, lat = 0) {
     if (!G.track) return false;
     const m = String(mode).toLowerCase();
     if (!CAM_MODES.some((c) => c.id === m)) return false;
+    if (!Number.isFinite(+frac) || frac === null) return badFrac("previewCam", "frac");   // a NaN frac wrote a NaN G.dbgCam (#10714)
+    if (!Number.isFinite(+lat) || lat === null || !Number.isFinite(+speed) || speed === null) return { ok: false, error: "bad_argument", message: "previewCam(): speed and lat must be finite numbers", fix: "pass e.g. previewCam(\"chase\", 0.45, 60, 0)" };
     const s = (((frac % 1) + 1) % 1) * G.track.total;
     // Pass a CAR POSE, exactly as render() and snapGameCam() do. Without one the
     // chase/onboard rigs silently fall back to their ROAD-FRAME branch — a

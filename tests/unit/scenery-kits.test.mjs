@@ -1860,3 +1860,32 @@ test("grandstandEx: a tier-1 rejBox that forces 0 risers leaves no tier-1 fascia
   assert.equal(empty.fascia.length, 0, "no fascia under an empty tier 1");
   assert.equal(empty.roofY, single.roofY, "the roof stays where a one-tier stand puts it");
 });
+
+// #10719 R6: place()/backdrop() wrap k like post/indexSolidAt/K do. On an unshifted, non-reversed def, k = -4
+// used to read track.rx[-4] (undefined), so cx was NaN and the box landed in diagnostics.invalid, not the scene.
+test("api.place wraps a k past the seam instead of emitting a NaN prop", async () => {
+  const { buildContext } = (await import("node:module")).createRequire(import.meta.url)("../../tools/lib/track-build-vm.cjs");
+  const ctx = buildContext();
+  const T = ctx.Tracks, S = ctx.sandbox.TrackScenery;
+  const def = T.LIST.find((d) => !d.custom && !d.reverse && !d.startFrac && d.sceneryStartFrac == null);
+  assert.ok(def, "an unshifted, non-reversed shipped def");
+  const draw = S[def.id];
+  let placed, wrapped;
+  // Side -1: the shipped pits are on +1, where the pit complex supersedes a prop. backdrop returns nothing,
+  // so its NaN would show only in diagnostics.invalid, which the assertion below reads for both calls.
+  S[def.id] = (api) => {
+    placed = api.place(-4, -1, 8, [2, 2, 2], [0.5, 0.5, 0.5]);
+    wrapped = api.place(api.track.n - 4, -1, 8, [2, 2, 2], [0.5, 0.5, 0.5]);
+    api.backdrop(-4, -1, 400, [60, 20, 4], [0.4, 0.45, 0.5]);
+  };
+  try {
+    const t = T.build(def);
+    assert.equal(t.modelDiagnostics.invalid.length, 0, JSON.stringify(t.modelDiagnostics.invalid.slice(0, 2)));
+    assert.ok(placed, `api.place(-4, …) emits the prop on ${def.id}`);
+    assert.ok(wrapped && Math.hypot(placed.top[0] - wrapped.top[0], placed.top[2] - wrapped.top[2]) < 1,
+      "k = -4 lands at node n - 4 (the slot jitter moves it by centimetres only)");
+    ctx.release(t);
+  } finally {
+    S[def.id] = draw;
+  }
+});

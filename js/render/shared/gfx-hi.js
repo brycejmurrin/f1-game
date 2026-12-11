@@ -73,7 +73,7 @@ const GfxHi = (function () {
 
   // ── Assets: packHd (EXTREME, desktop TLX): materials.hd (512 px), fetched only then, never precached.
   function hd(gfx) {
-    if (!gfx || gfx.backend !== "three" || gfx.isMobile || gfx.mobileTier) return false;
+    if (!gfx || gfx.backend !== "three" || gfx.isMobile) return false;
     try { return typeof GfxQuality !== "undefined" && !!GfxQuality.feature("packHd"); } catch (_) { return false; }
   }
 
