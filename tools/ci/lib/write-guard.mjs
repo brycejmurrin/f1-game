@@ -89,6 +89,19 @@ export function sessionOwner(env = process.env) {
   return null;
 }
 
+/** The host this process runs on, for the routes a CLI prints: "claude" (Claude Code cloud,
+ *  `CLAUDE_CODE_REMOTE_SESSION_ID`), "cursor" (`CURSOR_AGENT` set, desktop or cloud), else null (Codex, a local
+ *  shell or unknown). Pure. */
+export function sessionHost(env = process.env) {
+  if (env.CLAUDE_CODE_REMOTE_SESSION_ID) return "claude";
+  const agent = String(env.CURSOR_AGENT || "");
+  if (agent && agent !== "0" && agent !== "false") return "cursor";
+  return null;
+}
+
+/** True when an owner token names a Claude Code cloud session (any `CLAUDE_SESSION` spelling). Pure. */
+export const isClaudeOwner = (owner) => CLAUDE_SESSION.test(ownerKey(owner));
+
 /** argv → { values: {flag: value}, flags: Set, seq, error }. A value flag takes the NEXT token verbatim (a Plan line
  *  starts with "-", which cli-args' makeFlags would read as a flag) or `--flag=value`. Unknown flags are an error.
  *  A flag named in `multi` may repeat: each use lands in `seq` as { name, value } in argv order (a bool: value true),

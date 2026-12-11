@@ -818,3 +818,26 @@ test("destroy() cancels a pending drag frame", () => {
   h.cv.destroy();
   assert.equal(queue.size, 0, "pending frame cancelled");
 });
+
+test("pan pointermoves coalesce into one render per flushed frame, like a drag (#10643 E2; pinch and draw share schedule())", () => {
+  const h = boot();
+  const queue = new Map();
+  let rid = 1;
+  h.ctx.requestAnimationFrame = (fn) => { const id = rid++; queue.set(id, fn); return id; };
+  h.ctx.cancelAnimationFrame = (id) => { queue.delete(id); };
+  const flush = () => { const due = [...queue.values()]; queue.clear(); for (const fn of due) fn(); return due.length; };
+  // An empty-map press (the loop's centre, far from every handle) pans.
+  const a = h.scr([0, 0]), cx0 = h.cv.view().cx;
+  h.fire("pointerdown", a, 1, { pointerType: "mouse" });
+  flush();
+  const before = h.rec.strokes.length;
+  for (let k = 1; k <= 10; k++) h.fire("pointermove", h.off(a, 6 * k, 4 * k), 1, { pointerType: "mouse" });
+  assert.equal(h.rec.strokes.length, before, "zero synchronous renders during the ten pan moves");
+  assert.equal(queue.size, 1, "one frame pending, not ten");
+  assert.equal(flush(), 1, "one render per flushed frame");
+  assert.ok(h.rec.strokes.length > before, "the flushed frame rendered");
+  assert.notEqual(h.cv.view().cx, cx0, "the moves panned the view");
+  h.fire("pointerup", h.off(a, 60, 40), 1, { pointerType: "mouse" });
+  assert.equal(queue.size, 0, "release renders now and drops the pending frame");
+  assert.equal(h.ev.changes.length, 0, "a pan never edits the road");
+});

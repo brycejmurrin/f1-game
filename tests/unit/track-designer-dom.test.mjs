@@ -252,6 +252,18 @@ test("a freehand stroke closes into a valid loop", () => {
   assert.equal(b.D.freehand([[0, 0], [1, 1]]), false, "two points are not a loop");
 });
 
+test("a long freehand stroke is thinned to at most ptsMax points before it commits (#10643 E3)", () => {
+  const b = bootScreen();
+  b.D.init(b.G, { custom: b.C, root: b.root });
+  b.D.open();
+  // A 3 km-radius circle with a 40-lobe ripple: ~19 km of stroke that one RDP pass at 2 m leaves over the cap.
+  const path = [];
+  for (let i = 0; i < 4000; i++) { const t = i / 4000 * Math.PI * 2, r = 3000 + 40 * Math.sin(40 * t); path.push([Math.cos(t) * r, Math.sin(t) * r]); }
+  assert.equal(b.D.freehand(path), true);
+  const n = b.D.state().design.pts.length, max = b.C.LIMITS.ptsMax;
+  assert.ok(n <= max && n >= b.C.LIMITS.ptsMin, "the drawn loop has " + n + " points (cap " + max + ")");
+});
+
 test("share out / in: a code, a link and an exported file all load back as the same design; a #track= link opens the screen", async () => {
   const b = bootScreen();
   b.D.init(b.G, { custom: b.C, root: b.root });

@@ -245,9 +245,19 @@ const I18n = (function () {
     readyDone = true;
   }
 
-  async function boot(lang) {
+  let bootGen = 0;
+  function boot(lang) {
+    const gen = ++bootGen;
     // A caller's tag is validated like a stored one; unconfirmed runs as "en".
-    const want = lang ? (cleanLang(lang) || "en") : resolveDetectOrder();
+    const pick = lang ? (cleanLang(lang) || "en") : (readQueryLang() || readSavedLang());
+    if (pick || manifest) return startBoot(pick || detectFromNavigator());
+    // detectFromNavigator needs the manifest (#10716)
+    readyDone = false;
+    readyPromise = loadManifest().then(() => (gen !== bootGen ? readyPromise : startBoot(detectFromNavigator())));
+    return readyPromise;
+  }
+
+  function startBoot(want) {
     const next = isShipped(want) ? want : "en";
     activeLang = next;
     setHtmlLang(next);
@@ -282,8 +292,7 @@ const I18n = (function () {
     const next = cleanLang(lang) || "en";
     const persist = !(opts && opts.persist === false);
     if (persist && typeof GameStore !== "undefined") GameStore.store.set(LANG_KEY, next);
-    await boot(next);
-    if (typeof I18nDom !== "undefined") I18nDom.apply();
+    await boot(next);   // notify() runs I18nDom.apply (#10716)
     return activeLang;
   }
 
@@ -296,6 +305,7 @@ const I18n = (function () {
   }
 
   function _resetForTest() {
+    bootGen += 1; loadGen += 1;   // supersede a pending boot
     activeLang = "en";
     catalog = Object.create(null);
     manifest = null;

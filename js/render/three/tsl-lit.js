@@ -184,7 +184,7 @@
     // APEX shadowUhd (#7919 m6): tlx-shadow.js sets this only with GfxQuality.feature("shadowUhd") and float32-filterable. Off builds today's taps.
     const SHADOW_UHD = !!(SHD && SHD.shadowUhd);
     // APEX wetHi (#7919 m4, D6 A: TLX only): film ripples, a glassier pool, the puddle in the SSR tag (tsl-post.js).
-    const WET_HI = (() => { try { return GfxQuality.feature("wetHi") === true; } catch (_) { return false; } })();
+    const WET_HI = TLXUtil.gfxFeature("wetHi", { strict: true });
     const uhdPt = (i) => { const r = Math.sqrt((i + 0.5) / 24) * 1.2, a = i * 2.39996322972865332; return [r * Math.cos(a), r * Math.sin(a)]; }; // Vogel disk, radius 1.2; far 16, near 24
     const blk16 = (btap) => { const g = [-1, -1 / 3, 1 / 3, 1]; let z = btap(g[0], g[0]); for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) if (x || y) z = min(z, btap(g[x], g[y])); return z; };
     const lampShadowOn = !!(shadowOn && SHD.S.lampEnabled && SHD.lampTex);

@@ -9,6 +9,8 @@
 "use strict";
 
 const WGX = (function () {
+// #10505: a recovery reload is the game's, not a player leaving: no in-race "Leave site?" (typeof: sandboxed bodies).
+function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.allowLeave(); }
   // READ GLX's mobile-tier detection rather than mirroring it. This block used
   // to be a hand-copy ("Mirror GLX's…"), which is how js/game.js's copy came to
   // omit forceMobileTier without anything noticing. WGX is DEFERRED — injected
@@ -667,7 +669,7 @@ const WGX = (function () {
           try { Log.warn("gfx", "WGX " + why + " — retrying " + (nextRung === "1" ? "slim" : "minimal") + " WebGPU"); } catch (_) { /* harness */ }
           // The menu explains both escalation reloads, as GLX and TLX do (#3513).
           try { sessionStorage.setItem("apex26.ctxLostNotice", "1"); } catch (_) { /* blocked storage: the reload still runs; the menu just cannot explain it */ }
-          try { location.reload(); } catch (_) { /* no location */ }
+          try { leaveOk(); location.reload(); } catch (_) { /* no location */ }
           return;
         }
       }
@@ -697,7 +699,7 @@ const WGX = (function () {
       }
       if (!how) return "";
       try { sessionStorage.setItem("apex26.ctxLostNotice", "1"); } catch (_) { /* blocked storage: the reload still runs; the menu just cannot explain it */ }
-      try { location.reload(); } catch (_) { /* no location */ }
+      try { leaveOk(); location.reload(); } catch (_) { /* no location */ }
       return how;
     }
     function _outputBlackSurrender() {
@@ -815,7 +817,7 @@ const WGX = (function () {
       if (!hidden && _nowMs() - _shownAt < 3000) {
         _lost = true;
         _rejectCapture("renderer unavailable");
-        setTimeout(function () { try { location.reload(); } catch (_) { /* harness */ } }, 300);
+        setTimeout(function () { try { leaveOk(); location.reload(); } catch (_) { /* harness */ } }, 300);
         return;
       }
       if (!hidden) {
@@ -853,7 +855,7 @@ const WGX = (function () {
           document.removeEventListener("visibilitychange", onVisible);
           _reloadOnVisible = null;
           if (_bootAbandoned || !initActive()) return;
-          try { location.reload(); } catch (_) { /* harness */ }
+          try { leaveOk(); location.reload(); } catch (_) { /* harness */ }
         };
         document.addEventListener("visibilitychange", onVisible);
         _reloadOnVisible = onVisible;

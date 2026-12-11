@@ -4,12 +4,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { main, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, blockTriggers, REAP_SESSIONS, COUNT_FIRST,
+import { main, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, blockTriggers, REAP_SESSIONS, COUNT_FIRST,
   adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
   BRIEF_HEADER, STEWARD_LINE, SURVEY_LINE, REVIEWER_LINE, SHIP_LINE, WRITE_PROBE_LINE, isSurvey, isSentinel, isReviewer, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
-  REPO_URL, EXTRA_ALLOWED_TOOLS, admitArg, admitRefusal, attendedPaths, syncMessage, liveSync, watchLine, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests } from "../../tools/ci/brief.mjs";
+  REPO_URL, EXTRA_ALLOWED_TOOLS, admitArg, admitRefusal, isIntakeTask, attendedPaths, syncMessage, liveSync, watchLine, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests } from "../../tools/ci/brief.mjs";
 import { SYNC_VERDICTS } from "../../tools/ci/needs-sync.mjs";
-import { loadRoles, pickAccount, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, FRESH_ROOT_AT } from "../../tools/ci/lib/roles.mjs";
+import { loadRoles, pickAccount, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, routableBlocks, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, FRESH_ROOT_AT } from "../../tools/ci/lib/roles.mjs";
 import { launchableReady } from "../../tools/ci/ready-sweep.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { ADOPT_RE } from "../../tools/ci/lib/gh-rows.mjs";
@@ -22,7 +22,7 @@ const SPEC = {
   kind: "ISSUE", number: 6400, orchestrator: "session_017Yzwxzch8ixiVZuLUxQGt6", role: "worker", ask: "fix all of those", askAt: "2026-11-25 02:47Z",
   task: "the tip alarm posts tip-red on the Board", scope: "ONE PR, routine paths only",
   owned: ["tools/ci/tip-alarm.mjs", ".github/workflows/tip-alarm.yml", "tests/unit/tip-alarm.test.mjs"], forbidden: ["tools/ci/merge-gate.mjs"],
-  stopAt: "start+150k", tip: { state: "paused", sha: "c1e4f9590000", note: "commit locally; open the PR after my tip-green: message" },
+  stopAt: "start+150k", model: "inherited", tip: { state: "paused", sha: "c1e4f9590000", note: "commit locally; open the PR after my tip-green: message" },
 };
 
 const lineOf = (text, prefix) => String(text).split("\n").find((l) => l.startsWith(prefix));
@@ -633,12 +633,55 @@ test("#9864: Board message routing stays stable across pages and ties", () => {
   broken = { json: { items: first } };
   cannotJudge();
   broken = null;
-  second.body = lead(later, late).replace("env-role: orchestrator", "env-role: worker");
-  cannotJudge();
-  second.body = lead(later, "unknown");
-  cannotJudge();
-  second.body = lead(later, late).trimEnd().slice(0, -3);
-  cannotJudge();
+  // #10511 H5-1: a malformed or unparsable newest block is skipped (a `skipped:` line), never a stall for every worker.
+  for (const body of [lead(later, late).replace("env-role: orchestrator", "env-role: worker"), lead(later, "unknown"), lead(later, late).trimEnd().slice(0, -3)]) {
+    second.body = body;
+    const { code, out } = run(["orchestrator"], later);
+    assert.equal(code, 0, out.join("\n"));
+    assert.equal(out[0], older, "the newest VALID block routes");
+    assert.equal(out.filter((l) => l.startsWith("skipped: comment 100:")).length, 1, out.join("\n"));
+    assert.equal(JSON.parse(run(["send", "orchestrator", "fixture", "--json"]).out[0]).session_id, older);
+  }
+});
+
+test("#10511 H5-1: a newer block from a non-Board login, and a malformed newest block, are ignored", () => {
+  const owner = "session_owner111", forged = "session_forged999", early = "2026-12-10T10:00:00Z", late = "2026-12-10T11:00:00Z";
+  const comments = [{ id: 1, body: fullBlock(owner, early), user: { login: "brycejmurrin" } }, { id: 2, body: fullBlock(forged, late), user: { login: "drive-by" } }];
+  const api = (p) => (p === `issues/${ORCH_ISSUE}` ? { json: { comments: comments.length } } : { json: comments });
+  const run = (argv) => { const out = []; return { code: main(argv, { api, log: (l) => out.push(l) }), out }; };
+  assert.deepEqual(fetchBoardTexts({ api }).authors, ["brycejmurrin", "drive-by"], "the read keeps each author");
+  let r = run(["orchestrator"]);
+  assert.equal(r.code, 0, r.out.join("\n"));
+  assert.equal(r.out[0], owner);
+  assert.equal(r.out.at(-1), "skipped: comment 1: 1 block(s) by @drive-by, not a Board login (brycejmurrin)");
+  assert.equal(JSON.parse(run(["send", "orchestrator", "m", "--json"]).out[0]).session_id, owner);
+  assert.equal(run(["send", forged, "m", "--json"]).code, 0, "a forged session is no orchestrator: sent as given");
+  comments[1] = { id: 2, body: fullBlock(forged, late).replace("account: acct\n", ""), user: { login: "brycejmurrin" } };
+  r = run(["orchestrator"]);
+  assert.deepEqual([r.code, r.out[0]], [0, owner], "a malformed newest block from the owner is skipped too");
+  assert.equal(r.out.at(-1), `skipped: comment 1: block ${forged} skipped: missing account:; not a complete orchestrator record (session, account, env-role: orchestrator)`);
+  comments[1] = { id: 2, body: fullBlock(forged, late), user: { login: "brycejmurrin" } };
+  assert.equal(run(["orchestrator"]).out[0], forged, "the owner's valid newer block routes");
+  const rb = routableBlocks([fullBlock(owner, early), fullBlock(forged, late)], { authors: ["", "x"] });
+  assert.deepEqual(rb.blocks.map((b) => b.session), [owner], "an unknown author (a saved file) is the caller's own input");
+  const noted = routableBlocks([fullBlock(owner, early).replace("triggers: trig_a", "triggers: FULL :34, LIGHT :04")]);
+  assert.deepEqual([noted.blocks.length, noted.skipped], [1, []], "a trigger note is no routing problem: the block stays in the chain");
+});
+
+test("#10511 H5-7: a Board over the page cap reads its newest pages and warns, never a silent cut", () => {
+  const count = 2150, pages = [];
+  for (let p = 1; p <= 22; p++) pages[p] = Array.from({ length: Math.min(100, count - (p - 1) * 100) }, (_, i) => ({ id: (p - 1) * 100 + i + 1, body: "chat", user: { login: "brycejmurrin" } }));
+  pages[22].at(-1).body = fullBlock("session_newest1", "2026-12-10T12:00:00Z");
+  const calls = [];
+  const api = (p) => { calls.push(p); const m = /page=(\d+)$/.exec(p); return m ? { json: pages[Number(m[1])] } : { json: { comments: count } }; };
+  const r = fetchBoardTexts({ api });
+  assert.equal(r.error, undefined);
+  assert.equal(r.texts.length, 1950);
+  assert.equal(calls[1], `issues/${ORCH_ISSUE}/comments?per_page=100&page=3`, "pages 1-2 (the oldest) are left");
+  assert.equal(r.warning, `#${ORCH_ISSUE} has 2150 comments, over the 20-page read: read the newest 1950, the oldest 200 left unread (a rotation block there is not seen)`);
+  const out = [];
+  assert.equal(main(["orchestrator"], { api, log: (l) => out.push(l) }), 0);
+  assert.deepEqual([out[0], out.at(-1)], ["session_newest1", `warning: ${r.warning}`]);
 });
 
 test("rotation block: lineage and watch parse; a real 2026-12-01 block with notes keeps its trigger ids; depth 6 renders the fresh-root Needs line", () => {
@@ -844,7 +887,7 @@ test("F5: admit 0 refuses an ISSUE or a non-red CONTINUE (exit 2, the reason), a
   assert.equal(lineOf(out, "  admit override"), `  admit override (Bryce's words, ${over.at}): "${over.words}"`);
   assert.equal(lineOf(out, "warning: status-board"), `warning: status-board reads admit 0; launching on Bryce's override (${over.at})`);
   assert.equal(run(KIND_SPECS["DEPLOY-RED"], ["--admit", "0"])[0], 0, "DEPLOY-RED is never refused");
-  assert.equal(run(KIND_SPECS.TASK, ["--admit", "0"])[0], 0, "a read-only TASK is not a worker");
+  assert.equal(run({ ...KIND_SPECS.TASK, slug: "triage-ci", role: "triage" }, ["--admit", "0"])[0], 0, "a read-only TASK is not a worker (an intake TASK: #10511 H8-2)");
   assert.equal(run({ ...KIND_SPECS["CONTINUE PR"], redFix: true }, ["--admit", "0"])[0], 0, "a red-fix CONTINUE goes");
   assert.equal(run(SPEC, ["--admit", "admit 2 (5.1 merges/h over 6 h, 3 landing, 4 active drafts)"])[0], 0, "status-board's pasted line");
   assert.equal(run(SPEC, [], { APEX_ADMIT: "0" })[0], 2, "APEX_ADMIT");
@@ -854,6 +897,31 @@ test("F5: admit 0 refuses an ISSUE or a non-red CONTINUE (exit 2, the reason), a
   assert.equal(admitRefusal(SPEC, 1), null);
   assert.deepEqual(specProblems({ ...SPEC, redFix: true }), ["redFix must be true or false, and true only on a CONTINUE PR that fixes a red"]);
   assert.deepEqual(specProblems({ ...SPEC, admitOverride: { words: "go" } }), ['admitOverride must quote Bryce: { "words": "<his words>", "at": "<time>" }']);
+});
+
+test("#10511 H8-2: at 30 open batches the gate refuses a planner TASK and admits it with the override", () => {
+  const files = {};
+  const read = (f) => { if (!(f in files)) throw new Error(`ENOENT ${f}`); return files[f]; };
+  let open = 30;
+  const api = (p) => (p.startsWith("issues?labels=batch") ? { json: Array.from({ length: open }, (_, i) => ({ number: i })) } : { error: `unexpected ${p}` });
+  const run = (spec, argv) => { files["s.json"] = JSON.stringify(spec); const out = []; const rc = main(["render", "--spec", "s.json", "--no-dup", "--no-hold", ...argv], { log: (l) => out.push(l), read, api, env: {} }); return [rc, out.join("\n")]; };
+  const planner = { ...KIND_SPECS.TASK, slug: "plan-tooling-10241", role: "planner" };
+  let [rc, out] = run(planner, ["--admit", "2"]);
+  assert.equal(rc, 2, out);
+  assert.equal(out.split("\n").at(-1), admitRefusal(planner, 2, { openBatches: 30 }));
+  assert.equal(out.split("\n").at(-1).split(" (D-059")[0], "= brief intake-paused — 30 open `batch` issues");
+  const over = { words: "plan it anyway", at: "2026-12-10T20:00:00Z" };
+  [rc, out] = run({ ...planner, admitOverride: over }, ["--admit", "2"]);
+  assert.equal(rc, 0, out);
+  assert.equal(lineOf(out, "warning: 30 open batches"), `warning: 30 open batches (D-059 intake pause); launching on Bryce's override (${over.at})`);
+  assert.equal(run(KIND_SPECS.TASK, ["--admit", "2"])[0], 2, "a hunter waits too");
+  assert.equal(run({ ...KIND_SPECS.TASK, slug: "triage-ci", role: "triage" }, ["--admit", "2"])[0], 0, "a non-intake TASK never waits");
+  assert.equal(run(planner, [])[0], 0, "no admit given: nothing is read, nothing blocks");
+  open = 29;
+  assert.equal(run(planner, ["--admit", "2"])[0], 0, "under 30 the planner goes");
+  assert.equal(admitRefusal(planner, 1, { openBatches: null }), null, "an unread count does not refuse");
+  assert.equal(isIntakeTask({ kind: "TASK", role: "code-hunter" }), true);
+  assert.equal(isIntakeTask({ kind: "ISSUE", role: "planner" }), false);
 });
 
 // ── #8584 B1 (orchestrator pick 2026-12-08 00:55Z): the wave's one standing sync worker: a `sync` fleet role on sonnet in the worker environment, a SYNC launch brief, and the `SYNC #<n>` message ──
@@ -1157,7 +1225,7 @@ test("main launch: the brief, then CREATE_SESSION args whose prompt is the sent 
 
 const WSPEC = {
   kind: "ISSUE", number: 6400, role: "worker", ask: "fix", askAt: "2026-11-25 02:47Z", task: "t", scope: "ONE PR",
-  owned: ["tools/ci/tip-alarm.mjs"], forbidden: ["tools/ci/merge-gate.mjs"], stopAt: "start+150k",
+  owned: ["tools/ci/tip-alarm.mjs"], forbidden: ["tools/ci/merge-gate.mjs"], stopAt: "start+150k", model: "inherited",
   tip: { state: "paused", sha: "c1e4f9590000", note: "wait" },
 };
 const WNOW = Date.parse("2026-12-09T04:00:00Z");
@@ -1264,6 +1332,56 @@ test("#10211 A1: `send sentinel` resolves the newest block's sentinel: line; non
   assert.equal(none.code, "no-sentinel");
   assert.equal(none.error, "the newest ```orchestrator block on #1780 names no `sentinel:`: no PR sentinel is live, so keep (or re-take) subscribe_pr_activity on your PR and stay until its ready run concludes (a red is yours, skill `steward` §Red; green → unsubscribe and end)");
   assert.equal(resolveRecipient("sentinel", []).code, "no-sentinel");
+});
+
+// #10551 (fleet transcript review #10543): every launch names its model; spec proposes sonnet for docs-only OWNED;
+// lint refuses an orchestrator session id on any line that addresses the orchestrator. Fixture paths from a prefix
+// (the docs-integrity path scan).
+const DD = "docs/";
+test("#10551: render refuses a spec that names no model (no MODEL: line); an explicit inherited prints one", () => {
+  const { model, ...bare } = WSPEC, out = [];
+  const files = {};
+  const rc = main(["render", "--spec", "s", "--no-dup", "--no-hold", "--prompt-out", "p.txt"],
+    { log: (l) => out.push(l), read: () => JSON.stringify(bare), write: (f, t) => { files[f] = t; }, now: () => WNOW });
+  assert.equal(rc, 1);
+  assert.deepEqual(out, [NO_MODEL]);
+  assert.deepEqual(files, {}, "a refused render writes no prompt");
+  assert.equal(modelLine(bare, roleEnv("worker", loadRoles())), null, "no model named: no MODEL line");
+  const brief = splitLaunch(renderBrief(WSPEC)).brief;
+  assert.equal(brief.split("\n").find((l) => l.startsWith("MODEL:")), `MODEL: inherited — ${INHERITED_WHY}`);
+  const sync = renderBrief({ kind: "SYNC", number: 9600, role: "sync", task: "t", scope: "s", owned: [], readOnly: true, stopAt: "start+150k", tip: { state: "green" } });
+  assert.equal(sync.split("\n").find((l) => l.startsWith("MODEL:")), "MODEL: sonnet — the sync role's model (tests/data/fleet-roles.json)", "a role row's model counts as named");
+});
+
+test("#10551: spec proposes sonnet when every OWNED path is under docs/ or ends in .md, else inherited", () => {
+  assert.deepEqual(["docs/a.txt", ".claude/skills/x/SKILL.md", "README.MD", "./docs/b"].map(isDocsPath), [true, true, true, true]);
+  assert.deepEqual(["tools/ci/brief.mjs", "docsy/a.js", `${T}md.test.mjs`].map(isDocsPath), [false, false, false]);
+  const docs = proposeModel({ owned: [`${DD}notes/X.md`, ".claude/skills/dispatcher/SKILL.md"] });
+  assert.deepEqual([docs.model, docs.modelWhy], ["sonnet", DOCS_MODEL_WHY]);
+  assert.deepEqual(specProblems({ ...WSPEC, model: undefined, ...docs }, loadRoles(), { now: WNOW }), [], "the proposal passes the modelWhy rule");
+  assert.equal(proposeModel({ owned: [`${DD}a.md`, "tools/ci/brief.mjs"] }).model, "inherited", "one code path keeps inherited");
+  assert.equal(proposeModel({ owned: [], readOnly: true }).model, "inherited");
+  assert.equal(proposeModel({ owned: [`${DD}a.md`], model: "opus" }).model, "opus", "a named model stands");
+  const body = ["Docs fix.", "", "**Done when:** the note reads right.", "", `Files (OWNED): \`${DD}notes/X.md\`, \`.claude/skills/dispatcher/SKILL.md\``].join("\n");
+  const out = [];
+  assert.equal(main(["spec", "--issue", "9700"], deps(ISSUE(9700, body), out)), 0, out.join("\n"));
+  const spec = JSON.parse(out.filter((l) => !l.startsWith("note:")).join("\n"));
+  assert.deepEqual([spec.model, spec.modelWhy], ["sonnet", DOCS_MODEL_WHY]);
+  const o2 = [];
+  assert.equal(main(["spec", "--issue", "9565", "--batch-member", "m1"], deps(ISSUE(9565, B9565), o2)), 0);
+  assert.equal(JSON.parse(o2.filter((l) => !l.startsWith("note:")).join("\n")).model, "inherited");
+});
+
+test("#10551: lint refuses a literal orchestrator session on a line a patch added; a worker id in STATE stays data", () => {
+  const b = splitLaunch(renderBrief(SPEC)).brief;
+  assert.deepEqual(lintBrief(b), []);
+  const id = "session_01BEw9UJ1vTaMfSrzScQxiGj";
+  const msg = `no literal orchestrator session (${id}): write "${ORCH_ADDRESS}"; the orchestrator rotates (#8019)`;
+  assert.deepEqual(lintBrief(`${b}\nFirst: report to the orchestrator (${id}) before any edit.`), [msg]);
+  assert.deepEqual(lintBrief(`${b}\n#10552 also edits brief.mjs; handing off: send_message ${id}`), [msg]);
+  assert.deepEqual(lintBrief(b.replace(`for the orchestrator (${ORCH_ADDRESS})`, `for the orchestrator (session ${id})`).replace(`(send_message to ${ORCH_ADDRESS})`, `(send_message to session ${id})`)), [msg], "one finding per id");
+  assert.deepEqual(lintBrief(`${b}\n#10552 (worker session_01WorkerAbcdef live) also edits brief.mjs`), [], "a worker id on a plain line is data");
+  assert.deepEqual(orchSessionLiterals(`x\nSTATE: owner ${id}\nASK: y`), []);
 });
 
 // ── #10552: the rendered brief is final (no sed after render) ──

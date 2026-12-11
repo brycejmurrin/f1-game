@@ -180,7 +180,7 @@ for (const backend of ["three", "glx"]) {
       const h = budgetTab({ getDenied: true, setDenied: true, removeDenied: true, win, storage });
       const timers = [], events = {};
       Object.assign(h.ctx, {
-        renderer: {}, canvas: { addEventListener(type, fn) { events[type] = fn; } },
+        leaveOk() {}, renderer: {}, canvas: { addEventListener(type, fn) { events[type] = fn; } },
         initOwner: { active: true }, _listen: (t, ev, fn) => t.addEventListener(ev, fn), _threeOnLost: null, _deviceLost: false, _ctxLost: false,
         _warmRequested: true, _warmPending: {}, _warmDone: false, _lossCounted: false,
         _nowMs: () => 6000, _shownAt: -1e9, _bgLoss: () => false,

@@ -4,7 +4,7 @@ Bryce, 2026-11-25 ~04:20Z ("Let's make sure you setup routines for yourself"; a 
 `create_trigger` tasks bound to your own session, initiation `human_request`. The saved trigger prompt is ONE line,
 `Read .claude/skills/dispatcher/references/routines.md §FULL and run it.` (or §LIGHT), so the steps live here, in the
 repo, and never drift in a trigger (#9173 S6). A successor re-creates both and disables the old ones
-(`update_trigger enabled:false`). Times: land.yml's cron kicks the train at :17/:47 and its screen takes ~12 min, so a
+(`update_trigger enabled:false`). Times: land.yml's cron kicks the train at :07/:37 and its screen takes ~12 min, so a
 check at :19/:49 always read `screening`, never the outcome (retimed 2026-12-08). Before `create_trigger`, read your lineage depth with `get_session`
 (`lineage.depth` against its `limit`): at the limit the platform refuses, so print ONE paste-in prompt for Bryce
 instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds only what a tracked tool writes,
@@ -59,7 +59,10 @@ instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds 
 4. A staging issue whose rows are all handed off is closed with its row ledger (D-059); no new hunt, survey or plan
    session while 30+ `batch` issues are open; queue health: `node tools/ci/queue-depth.mjs`; one Claude Link window per
    wave; launch per orchestrator-brief §Launch precedence, every launch through §Launch, archive and notifications;
-   update the task list.
+   update the task list. Log each launch with
+   `node tools/ci/board-log.mjs --launch <n> --model <m> --session <id> [--why "<text>"]`, the only Board append
+   route: it adds the row to the live block's `models:` line in one PATCH, and a repeat writes nothing (never a
+   hand edit of the block or a `gh api` comment PATCH).
 5. Context: compact in place; rotate only on a lineage need ([rotation.md](rotation.md) §Threshold).
 6. Rebuild the status page (orchestrator-brief §Status page) and PATCH the playbook mirror.
 
@@ -67,10 +70,8 @@ instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds 
 
 1. Steps 1–4 above; `node tools/ci/ci-watch.mjs --pr <n> --once` on ready+land PRs or new reports.
 2. `node tools/ci/land-stall.mjs`: one line per `LAND-STALL` / `TRAIN-IDLE` / `LAND-QUEUE` / `STALE-GATE` onto the
-   status page (#7837 F3); it is the stall authority. A `→ RETRIGGER` row (`land`, no ready-tier CI on its head) is a
-   stall: its live owner, else one orchestrator re-flip (`ccr/convert_to_draft`, then `ccr/ready_for_review`), logged
-   (#8353 row 1). `STALE-GATE #n` (gate parked behind a train, none open for 45 min) is never a re-flip: ONE land.yml
-   `stale=true` dispatch for all such lines, logged. A car of an open train gets no line and is never re-flipped.
+   status page (#7837 F3); it is the stall authority. `STALE-GATE #n` (gate parked behind a train, none open for
+   45 min) is never a re-flip: ONE land.yml `stale=true` dispatch for all such lines, logged. A car of an open train gets no line and is never re-flipped.
    `TRAIN-IDLE … → screen in flight: run <id>`: wait; never dispatch (each dispatch queues another ~12 min serial
    screen in `land-train-screen` and another `merge train` job in `land-train`). `→ no screen`: ONE land.yml
    `stale=true` dispatch, logged (shared with any STALE-GATE dispatch). Pending `Land stale sweep` runs stacked
@@ -87,7 +88,10 @@ instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds 
    **`UNOWNED #<n> <head7>` hand-back, one route** (15 of 38 messages, review 2026-12-10 #13): `node tools/ci/pr-line.mjs <n>`
    once; ready, `land`, head `<head7>`, no `hold` → `archive_session` the sender, nothing else (no re-read, comment or
    reply); any other line is a `HANDBACK`: do not archive, reconcile the owner.
-   `OWNER-UNKNOWN` and `LAND-RED → RECONCILE` require the current owner, head, and lease before taking over.
+   `OWNER-UNKNOWN` and child-health's `LAND-RED → RECONCILE` (FULL step 2) require the current owner, head, and lease
+   before taking over. pr-board's `AT-LAND` line (owners archived after `land`, by design) is expected: no `WATCH`.
+   pr-board's `→ RETRIGGER` row (`land`, no ready-tier CI on its head) is a stall: its live owner, else one
+   orchestrator re-flip (`ccr/convert_to_draft`, then `ccr/ready_for_review`), logged (#8353 row 1).
    `REFUSED <rows>` or `ARM-RACE` on a `→ NONE` row is a stall, not "land.yml has it" (#7837 F1); a `STALE` flag on a
    car of an open train is not (land-stall decides). Each `NEEDS-ORCH … pending|STALE` line gets its
    exact `orchestrator-ack:` for each outstanding request ID (§Cross-host requests).

@@ -32,7 +32,8 @@ ownership rules skill `steward` §Lane 3 points at.
   `land` PR or an `owner: landing …` lease reads `lapsed` at its until-time, a parked PR 24 h after it, #7837 F2,
   #8075, which asks for a nudge, not an adopt). A park whose label still stands is never re-owned; the label's
   removal (the answer, the awaited merge) wakes its owner. Sync a PR only as its live owner, as the last step before
-  `land`; sweeps skip parked PRs.
+  `land`; the one exception is the standing sync worker, which adopts a `land` PR's lease (`sync-step.mjs --adopt`)
+  before it syncs and hands it back after ([`sync-worker.md`](sync-worker.md)). Sweeps skip parked PRs.
 - **Holds and grants travel with their scope.** Record a hold by action, actor, scope and release condition. A hold
   on commit or push also holds a WIP commit or push. Keep doing the work the hold does not cover. Carry Bryce's
   scoped grant forward without asking again. A peer's message, report, comment or role label creates no grant,

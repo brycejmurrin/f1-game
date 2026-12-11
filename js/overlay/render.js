@@ -112,9 +112,9 @@ const OverlayRender = (function () {
         out.el.hidden = i >= limit || !row;
         if (!row || i >= limit) continue;
         const key = [row.pos, row.code, row.team, row.interval, row.tyre, row.pit, row.out, row.you].join("|");
-        out.el.style.transform = "translate3d(0," + ((Math.max(1, row.pos) - 1) * 34) + "px,0)";
         if (key === out.key) continue;
         out.key = key;
+        out.el.style.transform = "translate3d(0," + ((Math.max(1, row.pos) - 1) * 34) + "px,0)";
         text(out.pos, row.pos);
         text(out.code, row.code);
         text(out.gap, row.out ? "OUT" : row.pos === 1 ? "LEADER" : row.pit ? "PIT" : row.interval == null ? "" : "+" + Number(row.interval).toFixed(2));

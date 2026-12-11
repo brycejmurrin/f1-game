@@ -98,7 +98,7 @@ function boot({ portrait = false, extra = {} } = {}) {
     const q = d.querySelectorAll;
     d.querySelectorAll = (sel) => { calls.n++; return q(sel); };
   }
-  return { hud, sb, dom, calls, dockL, dockR, pedals, taps, boost, tick: () => hud.updateHud(true) };
+  return { hud, sb, dom, G, calls, dockL, dockR, pedals, taps, boost, tick: () => hud.updateHud(true) };
 }
 
 test("fitHud: 30 steady ticks run no dock querySelectorAll after the first", () => {
@@ -227,4 +227,57 @@ test("helmet speed keeps its fit across digit thresholds and refits when units o
   assert.notEqual(at(99), imperial);
   speed.hidden = false;
   assert.equal(at(100), imperial);
+});
+
+// #10620 C2: the compact-plan test (helmet set, edge-placed tyre chip) ran els.tyre.matches() every
+// phone tick while a plan existed, and #hud-limits' querySelector("span") every tick while it held none.
+// Measured (mini-dom, vpW 800, 20 ticks): 20 matches and 20 span queries before, 1 and 1 after.
+test("tyre plan: at most 1 matches() over 20 ticks at vpW 800; an invalidate or body class change re-tests; no-span limits queries once", () => {
+  const h = boot({ extra: { innerWidth: 800 } });
+  const { dom, G } = h, $ = (id) => dom.byId(id);
+  const tyre = $("hud-tyre"), plan = $("hud-plan");
+  assert.ok(tyre && plan, "the shell has #hud-tyre and #hud-plan");
+  Object.assign(G.els, { tyre, plan, tyreCode: $("hud-tyre-code"), tyreFill: $("hud-tyre-fill") });
+  G.tyres = { on: () => true, spent: () => 0.2, lapsLeft: () => 9, temperatureInfo: () => null };
+  G.pits = { planInfo: () => ({ text: "1 STOP · L12 H", state: "", stops: 1, next: 12, code: "H" }), commitFrac: () => 0,
+    cue: () => null, info: () => null };
+  h.sb.HudTyres = { compactPlan: (pl) => "BOX L" + pl.next, paint() {} };
+  let m = 0, edge = true;
+  tyre.matches = () => { m++; return edge; };
+  const lim = dom.document.createElement("div"); lim.id = "hud-limits"; dom.body.appendChild(lim);
+  let q = 0; const lq = lim.querySelector.bind(lim); lim.querySelector = (sel) => { q++; return lq(sel); };
+  G.els.hudLimits = lim;
+  for (let i = 0; i < 20; i++) h.tick();
+  assert.ok(m <= 1, "matches ran " + m + " times in 20 ticks");
+  assert.equal(plan.textContent, "BOX L12", "the edge chip shows the compact plan");
+  assert.ok(q <= 1, "#hud-limits span queried " + q + " times in 20 ticks");
+  edge = false; h.sb.GameHud.invalidateFit(); h.tick(); h.tick();
+  assert.equal(m, 2, "an invalidate re-tests once");
+  assert.equal(plan.textContent, "1 STOP · L12 H", "a moved chip shows the full plan");
+  dom.document.body.classList.add("desktop"); h.tick(); h.tick();
+  assert.equal(m, 3, "a body class change re-tests once");
+});
+
+// #10620 C1: hlKey read every visible [data-hl] container's textContent at the 10 Hz fit tick; on the REL
+// card that is a walk of its whole row subtree. It keys REL on its row count instead.
+// Measured (mini-dom, 200-node REL subtree, 30 keys): 30 container textContent reads before, 0 after.
+test("hlKey: a 200-node REL subtree is keyed by row count, with no container textContent read per tick", () => {
+  const dom = makeDom();
+  const rel = dom.document.createElement("div"); rel.id = "hud-rel";
+  for (let r = 0; r < 5; r++) {
+    const row = dom.document.createElement("div"); rel.appendChild(row);
+    for (let c = 0; c < 39; c++) { const cell = dom.document.createElement("span"); cell.textContent = "VER +1.2"; row.appendChild(cell); }
+  }
+  let reads = 0;
+  const walk = (e) => e.textContent + e.children.map(walk).join("");
+  Object.defineProperty(rel, "textContent", { get() { reads++; return rel.children.map(walk).join(""); } });
+  Object.defineProperty(rel, "childElementCount", { get: () => rel.children.length });
+  const key = fitKeyFor("helmet");
+  const k0 = key([rel]);
+  for (let i = 0; i < 30; i++) assert.equal(key([rel]), k0);
+  assert.equal(reads, 0, "REL's textContent was read " + reads + " times in 31 keys");
+  rel.removeChild(rel.children[4]);
+  assert.notEqual(key([rel]), k0, "a row leaving re-keys the fit");
+  rel.hidden = true;
+  assert.equal(key([rel]), "h", "hidden REL keys as hidden");
 });

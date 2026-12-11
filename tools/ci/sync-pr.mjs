@@ -98,6 +98,13 @@ export function syncRefusal(v, { forceCleanBehind = false, ontoRedTip = false } 
   return null;
 }
 
+/** The lines sync-pr prints for needs-sync's verdict `v`: the verdict line, then its `note` (e.g. "tip-red cannot be
+ *  detected", needs-sync.mjs) when it carries one, so a sync never hides that a check was skipped (#10655). Pure. */
+export function verdictReport(v) {
+  if (!v?.ok) return [`needs-sync could not decide (${v?.error || "no verdict"}); continuing`];
+  return [`${verdictLine(v)} (${v.why})`, ...(v.note ? [`needs-sync note: ${v.note}`] : [])];
+}
+
 /** Loud warning when --force-clean-behind overrides a needs-sync `no`. Pure. Agents must sync only for
  *  conflict|union-conflict|github-dirty|stale-red|retest-refused|gate-refused|tip-crossed (or a CONFLICTING PR); clean-behind is not a reason. */
 export function forceCleanBehindWarning(v) {
@@ -372,8 +379,7 @@ export async function main() {
     const v = needsSync(branch, { fetch: false, mergeCheck: localMergeGenCheck });
     const forceClean = flag("--force-clean-behind");
     const refusal = syncRefusal(v, { forceCleanBehind: forceClean, ontoRedTip: flag("--onto-red-tip") });
-    if (v.ok) log(`${verdictLine(v)} (${v.why})`);
-    else log(`needs-sync could not decide (${v.error}); continuing`);
+    verdictReport(v).forEach((l) => log(l));
     if (refusal) { log(`REFUSED: ${refusal.why}`); return refusal.code; }
     const ahead = localAheadRefusal(branch);
     if (ahead) { log(`REFUSED: ${ahead.refusal}`); return 6; }
