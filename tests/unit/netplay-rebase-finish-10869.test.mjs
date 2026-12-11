@@ -53,6 +53,8 @@ function fakeSession() {
     pump() { return true; },
     alive: () => true,
     peerToLocal: (t) => t,
+    onClockStep(fn) { this._clockStep = fn; return this; },
+    stepClock() { if (this._clockStep) this._clockStep(); },
     setTimeoutMs: (ms) => ms,
     stats: () => ({}),
     close() { const fn = close; close = null; if (fn) fn("local"); },
@@ -108,6 +110,18 @@ test("#10869 G034: a backward tick keeps the relayed pose on the new clock and a
   a.feed(peerTick, wire, pose(197.5), arrival);
   net.tick(arrival);
   assert.ok(car.s > 170, "the post-jump pose is presented, got s=" + car.s);
+
+  // The session offset then absorbs the same jump and drops the old-domain
+  // buffer. Later poses are already on the new clock: they must interpolate,
+  // not sit on the 250 ms extrapolation cap for the rest of the race.
+  a.peerToLocal = (t) => t - JUMP;
+  a.stepClock();
+  const local = arrival + 200;
+  a.feed(peerTick + 200, wire, pose(210), local);
+  a.feed(peerTick + 300, wire, pose(216), local + 100);
+  net.tick(local + 100);
+  assert.ok(car.s >= 205 && car.s <= 216.5,
+    "a pose after the clock step still interpolates, got s=" + car.s);
   net.stop();
 });
 
@@ -126,5 +140,54 @@ test("#10869 G037: a second LAP inside the finish slack does not replace finishT
   assert.equal(car.finishT, 300, "a second fin 4.85 s earlier must not overwrite the finish");
   const fins = b.sent.filter((m) => m.type === "lap" && m.data && m.data.fin != null).map((m) => m.data.fin);
   assert.deepEqual(fins, [300], "the host does not relay the replacement finish, got " + fins.join(","));
+  net.stop();
+});
+
+test("#10869 G037: a second fin while the first is held does not replace it or the relay", () => {
+  const { G, net, a, b } = hostWith2();
+  G.lapsTarget = 2;
+  G.raceT = 300;
+  const wire = net.status().remotes[0].wire;
+  const car = G.cars[wire];
+  assert.ok(car.lap < 3, "precondition: the pose is short of the finishing lap");
+  const lap = { time: 90, code: car.code, driverId: car.driverId, lap: 3 };
+  a.deliver("lap", { ...lap, fin: 300 });
+  assert.notEqual(car.finished, true, "precondition: the first fin waits for the pose");
+  assert.equal(car._nFin, 300);
+  a.deliver("lap", { ...lap, fin: 295.15 });
+  assert.equal(car._nFin, 300, "the held finish stays the first crossing");
+  const fins = () => b.sent.filter((m) => m.type === "lap" && m.data && m.data.fin != null).map((m) => m.data.fin);
+  assert.deepEqual(fins(), [300], "the host does not relay the replacement, got " + fins().join(","));
+  car.lap = 3;
+  const t = 50_000;
+  a.feed(t, wire, pose(100, 3), t);
+  a.feed(t + 50, wire, pose(120, 3), t + 50);
+  net.tick(t + 40);
+  assert.equal(car.finished, true);
+  assert.equal(car.finishT, 300, "the crossing latches the first fin, not the later one");
+  assert.deepEqual(fins(), [300]);
+  net.stop();
+});
+
+test("#10869 G037: the owner's first fin still replaces a pose-fallback finish", () => {
+  const { G, net, a, b } = hostWith2();
+  G.lapsTarget = 2;
+  G.raceT = 300;
+  const wire = net.status().remotes[0].wire;
+  const car = G.cars[wire];
+  car.lap = 3;
+  const t = 50_000;
+  a.feed(t, wire, pose(100, 3), t);
+  a.feed(t + 50, wire, pose(120, 3), t + 50);
+  net.tick(t + 40);
+  assert.equal(car.finished, true, "precondition: the pose fallback finishes the car");
+  assert.equal(car.finishT, 300);
+  const lap = { time: 90, code: car.code, driverId: car.driverId, lap: 3 };
+  a.deliver("lap", { ...lap, fin: 298.4 });
+  assert.equal(car.finishT, 298.4, "the owner's crossing overrides the late pose stamp");
+  a.deliver("lap", { ...lap, fin: 296 });
+  assert.equal(car.finishT, 298.4, "a later fin does not move it again");
+  const fins = b.sent.filter((m) => m.type === "lap" && m.data && m.data.fin != null).map((m) => m.data.fin);
+  assert.deepEqual(fins, [298.4], "only the owner's first fin is relayed, got " + fins.join(","));
   net.stop();
 });

@@ -201,26 +201,34 @@ const NetPlay = (function () {
     const aiRemotes = new Map();
     let publishN = 0;
     let aiReplicated = false;
-    // #10869 G034: samples stay pre-jump; presentedAt converts out. seenShift keeps the pose on the packet just stored.
-    let tickClockShift = 0;
+    // #10869 G034: samples stay in the pre-jump domain; presentedAt converts out.
+    // `pending` is only the jumps since this buffer was cleared. onClockStep
+    // drops the old-offset poses and the next packets are already on the new
+    // peerToLocal, so the shift must not keep moving arrivals after that.
     function makeRemote(car, opts, extra) {
       const raw = NetSnapshot.createInterp({
         total: deps.track.total,
         delayMs: opts.interpDelayMs != null ? opts.interpDelayMs : INTERP_DELAY_MS,
         adaptive: opts.interpDelayMs == null,
       });
-      let seenShift = 0;
+      let pending = 0;
+      // Fixed delay already sets presentedAt from `now`. Only the adaptive
+      // max() holds a pre-jump stamp, so only that buffer moves with the clock.
       const adaptive = opts.interpDelayMs == null;
-      const at = (t) => (Number.isFinite(t) ? t - tickClockShift : t);
-      const note = (ok, st) => { if (ok && raw.newest() === st) seenShift = tickClockShift; return ok; };
+      const shift = () => (adaptive ? pending : 0);
+      const at = (t) => (Number.isFinite(t) ? t - shift() : t);
       const interp = {
-        adopt: (t, st, arrival) => note(raw.adopt(t, st, at(arrival)), st),
-        sample: (now, out) => raw.sample(now - seenShift, out),
-        predict: (now, out) => raw.predict(now - seenShift, out),
-        presentedAt: () => raw.presentedAt() + (adaptive ? tickClockShift : seenShift),
+        adopt: (t, st, arrival) => raw.adopt(t, st, at(arrival)),
+        sample: (now, out) => raw.sample(now - shift(), out),
+        predict: (now, out) => raw.predict(now - shift(), out),
+        presentedAt: () => {
+          const p = raw.presentedAt();
+          return Number.isFinite(p) ? p + shift() : p;
+        },
         size: () => raw.size(), newest: () => raw.newest(), oldest: () => raw.oldest(),
         timing: () => raw.timing(),
-        clear() { raw.clear(); seenShift = tickClockShift; },
+        rebase(gap) { pending += gap; },
+        clear() { raw.clear(); pending = 0; },
       };
       return Object.assign({
         car, profile: null, heardAt: null, everHeard: false, stale: false, hostAi: false, interp,
@@ -426,6 +434,7 @@ const NetPlay = (function () {
       // briefly, but never let an early claim survive until a later real flag.
       if (c._nFinLap <= deps.lapsTarget && Number.isFinite(c._nFin) && Math.abs(c._nFin - raceTime()) > FIN_SLACK_S) {
         c._nFin = null; c._nFinLap = null;
+        if (!c.finished) c._nOwnFin = false;
       }
       const finLap = Number.isFinite(c._nFin) && c._nFinLap != null ? c._nFinLap : deps.lapsTarget + 1;
       if (!c.finished && !c.retired && deps.lapsTarget > 0 && c.lap >= finLap && !st.extrapolated && finishAllowed(finLap)) {
@@ -736,9 +745,15 @@ const NetPlay = (function () {
       const finOk = finLap > 1 && Number.isFinite(fin) && fin > 0 && Math.abs(fin - (raceTime() || 0)) <= FIN_SLACK_S;
       if (fr && ltOk) fr.car.lastLap = lt;
       if (fr && bestOk && !(fr.car.best <= best)) fr.car.best = best;
-      // The first crossing sticks: a second LAP inside the slack must not move finishT (#10869 G037).
-      const finAlready = !!(fr && fr.car.finished);
-      if (fr && finOk && !fr.car.retired && !finAlready) {
+      // The first OWNER fin sticks, held or latched. The same fin may arrive
+      // again once the pose has crossed and latch it. A different fin inside
+      // the slack must not replace it. A pose-fallback finishT (no owner fin
+      // yet) still yields to that first LAP (#10869 G037).
+      const ownFin = fr && fr.car._nOwnFin;
+      const stuckFin = ownFin && (fr.car.finished ? fr.car.finishT : fr.car._nFin);
+      const finStuck = !!(ownFin && stuckFin !== fin);
+      if (fr && finOk && !fr.car.retired && !finStuck) {
+        fr.car._nOwnFin = true;
         // Only a car whose POSE is past its finishing crossing may
         // finish; earlier (the pose trails the crossing by the interp
         // delay) it waits. The crossing is the LAP the owner reports,
@@ -760,7 +775,7 @@ const NetPlay = (function () {
         // it stays parked after a hand-back: updateCar never drives it again.
         if (fr.hostAi && deps.retireCar) deps.retireCar(fr.car, ret);
         CarFields.retire(fr.car, ret);
-        fr.car._nFin = null; fr.car._nFinLap = null;
+        fr.car._nFin = null; fr.car._nFinLap = null; fr.car._nOwnFin = false;
       }
       // A TIME PENALTY is the owner's ledger too (#10267): the host never charges a remote car
       // (updateCar returns before track limits; the SC and blue-flag watches tick the player only),
@@ -781,7 +796,7 @@ const NetPlay = (function () {
         const ownerLap = Number(d.lap);
         const lapOut = Number.isFinite(ownerLap) ? Math.min(Math.max(Math.floor(ownerLap), 0), (deps.lapsTarget || 0) + 1) : fr.car.lap;
         const out = { lap: lapOut, time: ltOk ? lt : null, best: bestOk ? best : null,
-          code: fr.car.code, driverId: fr.car.driverId, fin: finOk && finishAllowed(finLap) && !finAlready ? fin : undefined, invalid: !!d.invalid,
+          code: fr.car.code, driverId: fr.car.driverId, fin: finOk && finishAllowed(finLap) && !finStuck ? fin : undefined, invalid: !!d.invalid,
           retired: ret || undefined };
         for (const [sid, os] of sessions) {
           if (sid !== id) { try { os.sendEvent(EV.LAP, out); } catch (e) { /* peer closed */ } }
@@ -904,7 +919,6 @@ const NetPlay = (function () {
       peerLaps = [];
       peerResult = null; resultCars = deps.cars;
       resultWaitFrom = null;
-      tickClockShift = 0;
       if (!opts.transport && !opts.session) {
         Log.warn("net", "play start fail no_transport");
         return NetBytes.ERR(NetBytes.CODE.NO_TRANSPORT, "No connection to race over.");
@@ -1283,7 +1297,6 @@ const NetPlay = (function () {
       peerCar.clear();
       session = null;
       startSync.reset();
-      tickClockShift = 0;
       deps.netNow = null;              // a session's clock, not the page's
       // Same argument for the armed start: game.js clears netStart only when
       // a countdown runs to COMPLETION, so a friend race quit mid-lights left
@@ -1320,8 +1333,10 @@ const NetPlay = (function () {
       if (deps.netStart && Number.isFinite(deps.netStart.at)) deps.netStart.at += gap;
       if (startSync.named) startSync.named.at += gap;
       if (resultWaitFrom != null) resultWaitFrom += gap;
-      for (const m of _poseMaps) for (const r of m.values()) if (r.heardAt != null) r.heardAt += gap;
-      tickClockShift += gap;   // presentedAt and arrivals: makeRemote (#10869 G034)
+      for (const m of _poseMaps) for (const r of m.values()) {
+        if (r.heardAt != null) r.heardAt += gap;
+        if (r.interp.rebase) r.interp.rebase(gap);   // this buffer only, until onClockStep (#10869 G034)
+      }
       // The 1 Hz AI strategy refresh slides rather than resets: a reset sent all
       // ~21 cars in one frame and lost the per-wire stagger.
       for (const last of aiStrategyPhases.values()) last.at += gap;
