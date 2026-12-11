@@ -376,7 +376,7 @@ var Announcer = (function () {
       let i = 0, held = false;
       const next = () => {
         if (gen !== generation || held) return;      // a newer read, or stop(), owns the synth now
-        if (i >= parts.length) { speaking = null; clearTimeout(budget); budget = null; return; }
+        if (i >= parts.length) { speaking = null; clearTimeout(budget); budget = null; captionDone(); return; }   // #10912 G189: a finished read clears its caption
         const wait = i === parts.length - 1 && landAt ? landAt - Date.now() : 0;
         // `held` also swallows a second onend/onerror for the line before —
         // one hold, one cue, however noisy the engine's events are.
