@@ -147,5 +147,5 @@ every `NEEDS-ORCH … pending|STALE` line of `pr-board.mjs --brief`). A `FOREIGN
 Codex lease, post one notice addressed to Codex as a courtesy, not a wait; take over only by the one liveness test of
 steward [`lease.md`](../../steward/references/lease.md) §When to adopt. [#7854](https://github.com/brycejmurrin/f1-game/issues/7854) is design context only.
 Before clearing its own label, the requesting host checks that every request it made has a matching acknowledgement
-(the Cursor relay does the same when DAD holds the label; receipt:
+(the Cursor relay does the same only when a Cursor write returns 403, since `GH_TOKEN` writes are exercised Dec 10 2026; receipt:
 [P1 canary](https://github.com/brycejmurrin/f1-game/issues/7858#issuecomment-7302922990)).
