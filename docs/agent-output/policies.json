@@ -551,6 +551,11 @@
       "presentation": "native",
       "preserve": "One line per staged/merged baseline with its shard; ::error:: and exit 1 on a merge refusal"
     },
+    "tools/ci/board-log.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "the one `= board-log appended|unchanged|dry-run` line and any refusal; exit 0 written, unchanged or dry-run, 1 usage or refused, 3 API error"
+    },
     "tools/ci/bot-pr-body.mjs": {
       "action": "protocol-only",
       "presentation": "native",
@@ -609,7 +614,7 @@
     "tools/ci/orch-launch.mjs": {
       "action": "keep-native",
       "presentation": "native",
-      "preserve": "One PREP or REFUSED line per issue then one = orch-launch prep tally; one LAUNCHED/ARCHIVED/NOTIF line per saved result then one = orch-launch digest tally; exit 3 on a refused issue or an unread result"
+      "preserve": "One PREP or REFUSED line per issue then one = orch-launch prep tally; one ARCHIVE line of UNOWNED/finished session ids then one = orch-launch archive tally; one LAUNCHED/ARCHIVED/NOTIF line per saved result then one = orch-launch digest tally; exit 3 on a refused issue or an unread result"
     },
     "tools/ci/orch-restore.mjs": {
       "action": "keep-native",
@@ -1156,6 +1161,11 @@
       "presentation": "native",
       "preserve": "train number, outcome and close reason, every car with its head, the CI tally, the gate state and description, each screen/build job's = merge-train lines; exit 3 when it cannot judge"
     },
+    "tools/ci/transcript-digest.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "The = transcript-digest summary line with its unread count; each = leak line naming the file and patterns; exit 3 on a leak (nothing written); usage errors exit 2"
+    },
     "tools/ci/sentinel-reconcile.mjs": {
       "action": "keep-native",
       "presentation": "native",
@@ -1175,6 +1185,11 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "The == job header with its line and match counts, numbered --grep lines and the --max cut notice, failing test titles and the ##[error] tail; log unavailable is exit 3"
+    },
+    "tools/ci/unowned-check.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "One line per PR (#<n> head sha, draft, labels, non-plain config paths only) then one = unowned-check tally; read-only gh api REST; exit 3 when a PR cannot be read"
     },
     "tools/ci/twinned-specs.mjs": {
       "action": "targeted-summary",

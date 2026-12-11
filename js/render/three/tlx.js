@@ -2,6 +2,8 @@
 "use strict";
 
 const TLX = (function () {
+// #10505: a recovery reload is the game's, not a player leaving: no in-race "Leave site?" (typeof: sandboxed bodies).
+function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.allowLeave(); }
   const { pumpAnimation, texStandIn, readGlCapture } = TLXUtil;
   // drawDrivingLine's `opts.cols` fallback (F1 GREEN: onPace, lift, brake; DrivingLine.PALETTES).
   const LINE_COLS_F1 = [0.10, 0.95, 0.35, 1.00, 0.72, 0.10, 1.00, 0.12, 0.10];
@@ -1064,7 +1066,7 @@ const TLX = (function () {
       // Every AUTOMATIC loss reload stashes apex26.ctxLostNotice first, as GLX does, so the menu
       // says "Graphics reset" instead of a silent restart (#3513). Hidden-tab reloads stay quiet,
       // and so does the early-frame GPU-error heal: it fires on the title, before any race.
-      let _lossCounted = false;
+      let _lossCounted = false, _visReload = false;
       try {
         let onShown = null, onPageShow = null;
         document.addEventListener("visibilitychange", onShown = function () { if (!document.hidden) _shownAt = _nowMs(); });
@@ -1085,7 +1087,7 @@ const TLX = (function () {
         if (typeof _pinnedPipes !== "undefined") _pinnedPipes.clear();   // A·W50: the lost device's pipelines go with it (typeof: sandboxed bodies)
         try {
           if (!document.hidden && _nowMs() - _shownAt < 3000) {   // seen on the way back: reload now, uncounted, nothing latched
-            setTimeout(function () { try { location.reload(); } catch (_) { /* harness */ } }, 300);
+            setTimeout(function () { try { leaveOk(); location.reload(); } catch (_) { /* harness */ } }, 300);
             return;
           }
           if (!document.hidden) {
@@ -1101,14 +1103,15 @@ const TLX = (function () {
             const onVisible = function () {
               if (document.hidden) return;
               document.removeEventListener("visibilitychange", onVisible);
-              try { location.reload(); } catch (_) { /* harness */ }
+              try { leaveOk(); location.reload(); } catch (_) { /* harness */ }
             };
             document.addEventListener("visibilitychange", onVisible);
+            _visReload = true;   // restore defers to this listener while the tab stays hidden
             return;
           }
           const n = GfxEscalation.nextReloadCount();
           _lossCounted = true;
-          if (n <= 2) setTimeout(function () { try { sessionStorage.setItem("apex26.ctxLostNotice", "1"); } catch (_) { /* blocked storage: nothing to explain on the menu; the menu just cannot explain it */ } try { location.reload(); } catch (_) { /* no location (harness/worker): the latches above still took effect for the next real boot */ } }, 1200);
+          if (n <= 2) setTimeout(function () { try { sessionStorage.setItem("apex26.ctxLostNotice", "1"); } catch (_) { /* blocked storage: nothing to explain on the menu; the menu just cannot explain it */ } try { leaveOk(); location.reload(); } catch (_) { /* no location (harness/worker): the latches above still took effect for the next real boot */ } }, 1200);
           else {
             // Third loss in one tab. GLX's identical 2-cap ends in a frozen
             // frame because GLX has nothing beneath it. AUTO stays on TLX
@@ -1143,7 +1146,7 @@ const TLX = (function () {
             // use (iOS 18.7.2 RC lost every context — model-viewer#5100):
             // from the fourth, stop and say so instead.
             if (n === 3 && !(typeof GfxEscalation !== "undefined" && GfxEscalation.raceEntryActive && GfxEscalation.raceEntryActive())) {
-              setTimeout(function () { try { sessionStorage.setItem("apex26.ctxLostNotice", "1"); } catch (_) { /* blocked storage: the reload still runs; the menu just cannot explain it */ } try { location.reload(); } catch (_) { /* harness */ } }, 1200);
+              setTimeout(function () { try { sessionStorage.setItem("apex26.ctxLostNotice", "1"); } catch (_) { /* blocked storage: the reload still runs; the menu just cannot explain it */ } try { leaveOk(); location.reload(); } catch (_) { /* harness */ } }, 1200);
             } else if (n === 3) {
               try {
                 if (typeof GfxEscalation !== "undefined" && GfxEscalation.onReloadBudgetExceeded) {
@@ -1180,13 +1183,21 @@ const TLX = (function () {
       try {
         let onRestored = null;
         canvas.addEventListener("webglcontextrestored", onRestored = function () {
-          // Same two-reload budget as the loss handler: an unguarded restore
-          // reload looped on a device that loses the context every boot.
-          // Storage failure must not skip the reload (GLX: dead canvas).
+          // Hidden: defer the reload until visible, like the loss path.
           const n = GfxEscalation.reloadCount();
           if (n > 2) return;
+          if (document.hidden) {
+            if (_visReload) return;
+            const onRestoredVis = function () {
+              if (document.hidden) return;
+              document.removeEventListener("visibilitychange", onRestoredVis);
+              onRestored();
+            };
+            document.addEventListener("visibilitychange", onRestoredVis);
+            return;
+          }
           if (_lossCounted) try { sessionStorage.setItem("apex26.ctxLostNotice", "1"); } catch (_) { /* blocked storage: the reload still runs; the menu just cannot explain it */ }
-          try { location.reload(); } catch (_) { /* same: nothing to reload, and the loss latches already landed */ }
+          try { leaveOk(); location.reload(); } catch (_) { /* same: nothing to reload, and the loss latches already landed */ }
         }, false);
         _createUndo.push(function () { canvas.removeEventListener("webglcontextrestored", onRestored, false); });
       } catch (_) { /* detached/synthetic canvas in a harness: the timer above still covers it */ }
@@ -2447,10 +2458,10 @@ const TLX = (function () {
         const eye = shadow ? null : (_mirActive ? _mirEye : frameEye);
         const cd = shadow ? 0 : (_mirActive ? _mirCull : frameCullDist);
         const fog = shadow ? null : (_mirActive ? _mirFog : frameCullFog);
-        const banded = !shadow && !!batch.lod, reachScale = banded ? LodSelect.reach() : 1;
+        const banded = !shadow && !!batch.lod, reachScale = banded ? LodSelect.reach() : 1, lodV = _mirActive ? LodSelect.REF : _lodView, lodKey = banded ? reachScale * (lodV.hPx || 1) / (lodV.tanHalf || 1) : 1;   // #10469 lodKey: an hPx change (render scale, DPR) re-picks
         const sameView = !shadow && !!batch._cullPlanes && InstCells.sameRadial(batch, eye, cd, fog)
           && InstCells.samePlanes(batch, planes);
-        if (sameView && (!banded || batch._lodReach === reachScale)) { batch.visible = batch._cullN; return batch._cullN; }
+        if (sameView && (!banded || batch._lodKey === lodKey)) { batch.visible = batch._cullN; return batch._cullN; }
         // CELL-SET KEY (GLX/WGX parity; apex26.instCellCache=0 disables —
         // docs/notes/PERF-FINDINGS 2c). A moving camera never repeats its
         // planes, but the pack is a function of the surviving cell set: an
@@ -2467,7 +2478,7 @@ const TLX = (function () {
           : LodSelect.select(planes, cs, ks, TLXShaders.aabbInFrustum, eye, cd, fog, _mirActive ? LodSelect.forView(batch.lod, "mirror") : batch.lod, _mirActive ? null : _lodView, reachScale);   // #10259: the mirror keeps its own band history (GLX's rule)
         // NOT writing _cullPlanes on a hit is load-bearing: it must keep
         // describing the frustum that physically wrote imesh.
-        if (useKey && InstCells.sameKey(batch, ks, kN)) { if (banded && sameView) batch._lodReach = reachScale; batch.visible = batch._cullN; return batch._cullN; }
+        if (useKey && InstCells.sameKey(batch, ks, kN)) { if (banded && sameView) batch._lodKey = lodKey; batch.visible = batch._cullN; return batch._cullN; }
         // The cell order fixes the packed order. A shared prefix already has
         // the right matrix/tint bytes, even when cells at the tail changed.
         let firstCell = 0, firstDirty = 0;
@@ -2561,7 +2572,7 @@ const TLX = (function () {
           for (let k = 0; k < 4; k++, po++) snap[po] = p[k];
         }
         InstCells.recordRadial(batch, eye, cd, fog);
-        if (banded) batch._lodReach = reachScale;
+        if (banded) batch._lodKey = lodKey;
         batch._cullN = n;
         if (useKey) InstCells.recordKey(batch, ks, kN);
         return n;
@@ -4832,7 +4843,7 @@ const TLX = (function () {
         if (!toGlx) _latchWebKitGL("first render refused");
         try { localStorage.removeItem("apex26.gfxBackendProbe"); } catch (_) { /* skipClaim still blocks revert */ }
         const n = GfxEscalation.nextReloadCount();
-        if (n <= 2) { try { sessionStorage.setItem("apex26.ctxLostNotice", "1"); } catch (_) { /* blocked storage: the reload still runs; the menu just cannot explain it */ } try { location.reload(); } catch (_) { /* harness: the latch steers the next real boot */ } return; }
+        if (n <= 2) { try { sessionStorage.setItem("apex26.ctxLostNotice", "1"); } catch (_) { /* blocked storage: the reload still runs; the menu just cannot explain it */ } try { leaveOk(); location.reload(); } catch (_) { /* harness: the latch steers the next real boot */ } return; }
         try {
           recordGfxBudgetExhausted("gfx", new Error("The graphics renderer cannot draw on this device — reload to try again, or pick another RENDERER in settings."));
         } catch (_) { /* shell card absent */ }
@@ -6377,7 +6388,7 @@ const TLX = (function () {
                 _latchWebKitGL("GPU errors in the first " + _presentN + " frames");
                 try { localStorage.setItem("apex26.gfxTlxFail", "WebGPU rejected work in the first " + _presentN + " frames (" + String(_gpuFirstError || "gpu error").slice(0, 160) + ") — AUTO takes three WebGL2"); } catch (_) { /* backendState still carries the reason */ }
                 try { Log.warn("gfx", "TLX: " + _gpuErrors + " GPU error(s) in the first " + _presentN + " frames — reloading on three WebGL2:", _gpuFirstError); } catch (_) { /* no Log in the node VM harness */ }
-                setTimeout(function () { try { location.reload(); } catch (_) { /* harness: the session key still steers the next real boot */ } }, 300);
+                setTimeout(function () { try { leaveOk(); location.reload(); } catch (_) { /* harness: the session key still steers the next real boot */ } }, 300);
               }
             } catch (_) { /* no sessionStorage: cannot persist the AUTO path, so do not reload */ }
           }
@@ -6568,7 +6579,10 @@ const TLX = (function () {
       let p = localStorage.getItem("apex26.gfxPreset");
       try { p = JSON.parse(p); } catch (_) { /* not JSON: compare the raw string */ }
       ultra = p === "ultra" || p === "extreme" || (p == null && localStorage.getItem("apex26.gfxHigh") === "1");
-      if (typeof GfxQuality !== "undefined" && GfxQuality.option) ultra = GfxQuality.option("msaa", ultra);
+      if (typeof GfxQuality !== "undefined" && GfxQuality.option) {
+        ultra = GfxQuality.option("msaa", ultra);
+        if (GfxQuality.tvTier && GfxQuality.tvTier()) s = 0;   // GRAPHICS TV: no MSAA (#10770)
+      }
     } catch (_) { /* blocked storage: cap, the cheaper of the two */ }
     if (!ultra && s > 2) s = 2;
     return s < 2 ? 0 : s;

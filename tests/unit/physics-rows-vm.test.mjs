@@ -679,3 +679,51 @@ test("the player's top speed pays for worn rubber, as the AI's does", async () =
   assert.ok(worn < fresh * 0.99,
     `a worn set must lower the player's terminal speed (fresh ${fresh.toFixed(2)}, worn ${worn.toFixed(2)} m/s)`);
 });
+
+test("player-forces reads PhysicsConsts directly: no dead typeof guard, no redundant VMAX fallback (#10723)", () => {
+  const SRC = readFileSync(join(ROOT, "js/physics/player-forces.js"), "utf8");
+  assert.doesNotMatch(SRC, /typeof\s+PhysicsConsts/, "the {} fallback could never work: every PC.* read would be undefined");
+  assert.doesNotMatch(SRC, /PC\.VMAX\s*\?\?/, "PC is PhysicsConsts; a ?? PhysicsConsts.VMAX fallback is a no-op");
+});
+
+// ---------------------------------------------------------------------------
+// #10914 — blue flags: no AI yield under a VSC / safety car (G199), and a lapper in the pit lane is no
+// lapper on the road (G202).
+// ---------------------------------------------------------------------------
+test("an AI lapped car yields to the lapper under green, never under a VSC or safety car (#10914 G199)", async () => {
+  await startRace();
+  const a = g.apex, p = g.G.player, L = g.G.track.total;
+  const run = (force) => {
+    a.caution({ force: 0 });
+    a.jump(0.88, 50, 0); a.setInput({ steer: 0, throttle: false });
+    const [ri] = a.rivals([{ dProg: 25, dx: 0, speed: 40 }]);
+    const r = g.G.cars[ri];
+    p.lap = 3; p.prog = 3 * L + p.s;   // the player LAPS the rival, 25 m behind it on the road
+    r.lap = 2; r.prog = p.prog + 25 - L; r.letPassT = 0;
+    if (force) a.caution({ force });
+    let peak = 0;
+    // A forced flag reaches raceCtl.level on the race-control step after it: read from the second tick.
+    for (let i = 0; i < 40; i++) { a.step(1 / 60, 1); if (i) peak = Math.max(peak, r.letPassT || 0); }
+    return { peak, level: a.caution().level };
+  };
+  try {
+    const green = run(0);
+    assert.equal(green.level, 0);
+    assert.ok(green.peak > 0.2, "anti-vacuity: under green the lapped car's blue-flag clock runs: " + green.peak);
+    for (const force of [2, 3]) {
+      const c = run(force);
+      assert.equal(c.level, force, "the flag is flying");
+      assert.equal(c.peak, 0, `no blue-flag clock under caution level ${force}: ${c.peak}`);
+    }
+  } finally { a.caution({ force: 0 }); a.clearInput(); }
+});
+
+test("a lapper in the pit lane never blue-flags a car on the road (#10914 G202)", () => {
+  const AiDrive = g.sandbox.AiDrive, L = 5000;
+  const c = { prog: 1000, x: 0 };
+  const lapper = (extra) => Object.assign({ prog: 1000 + L - 20, x: 0.5, _snapSpeed: 60 }, extra);
+  assert.equal(AiDrive.lapperBehind(c, [lapper({}), c], L, 80, false).o != null, true, "anti-vacuity: a lapper 20 m back on the road is found");
+  for (const pitState of ["lane", "box", "out"]) {
+    assert.equal(AiDrive.lapperBehind(c, [lapper({ pitState }), c], L, 80, false).o, null, `a lapper with pitState ${pitState} is not on the road`);
+  }
+});

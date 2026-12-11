@@ -35,7 +35,6 @@
       // Bright teal Olympic Basin + St. Lawrence — COL.basinTeal when available
       const TEAL     = (COL && COL.basinTeal) || [0.08, 0.55, 0.62];
       const RIVER    = TEAL;                 // St. Lawrence — bright basin teal
-      const RIVER2   = [TEAL[0] + 0.06, TEAL[1] + 0.08, TEAL[2] + 0.06]; // lighter near-shore
       const BASIN    = TEAL;                 // Olympic rowing lake (bright teal)
       const GRASS    = [0.24, 0.49, 0.20];   // park green — within 2 % of def.pal.grass so lawn-patch edges stop reading as slabs
       const FOLIAGE  = [0.16, 0.34, 0.18];   // deep tree green (darker summer deciduous)

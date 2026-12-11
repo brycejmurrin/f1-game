@@ -212,6 +212,30 @@ test("captions-only demo boots only its own overlay, even when the game TV HUD i
   assert.deepEqual(dom.document.body.children, [root], "the demo mounts no global broadcast chrome outside its overlay");
 });
 
+test("a page restored from the bfcache reopens its feed; a plain pageshow does not (#10710 O2)", () => {
+  const dom = makeDom();
+  const { root } = overlayRoot(dom);
+  root.id = "overlay";
+  root.setAttribute("role", "region");
+  dom.document.body.appendChild(root);
+  const on = new Map(), log = [];
+  let subs = 0;
+  const OverlayBridge = { subscribe() { const n = ++subs; log.push("open" + n); return { hello() {}, close() { log.push("close" + n); } }; } };
+  const window = { setInterval: () => 1, clearInterval() {}, addEventListener: (type, fn) => on.set(type, fn) };
+  load({ document: dom.document, location: { search: "" }, performance: { now: () => 0 }, window, OverlayBridge,
+    setTimeout() { return 0; }, clearTimeout() {} });
+  assert.deepEqual(log, ["open1"]);
+  on.get("pageshow")({ persisted: false });
+  assert.deepEqual(log, ["open1"], "the first load's pageshow opens nothing more");
+  on.get("pagehide")({ persisted: true });
+  assert.deepEqual(log, ["open1", "close1"], "pagehide closes the feed (the page stays bfcache-eligible)");
+  on.get("pageshow")({ persisted: true });
+  assert.deepEqual(log, ["open1", "close1", "open2"], "a bfcache restore opens a fresh feed");
+  on.get("pageshow")({ persisted: true });
+  on.get("pagehide")({ persisted: false });
+  assert.deepEqual(log, ["open1", "close1", "open2", "close2"], "one feed at a time");
+});
+
 test("a retired car reads OUT and a car in the pit lane PIT on the tower", () => {
   const dom = makeDom();
   const { Render, Feed } = load({ document: dom.document, setTimeout() { return 0; }, clearTimeout() {} });
@@ -221,6 +245,30 @@ test("a retired car reads OUT and a car in the pit lane PIT on the tower", () =>
     { code: "LEC", pos: 1, intervalS: null }, { code: "VER", pos: 2, intervalS: 0.5, inPit: true },
     { code: "NOR", pos: 3, intervalS: 9, retired: true }] }));
   assert.equal(painter.rows.slice(0, 3).map((r) => r.gap.textContent).join("|"), "LEADER|PIT|OUT");
+});
+
+test("an unchanged row writes no transform on a repeat paint; a reorder or clear() still does (#10642 O3)", () => {
+  const dom = makeDom();
+  const { Render, Feed } = load({ document: dom.document, setTimeout() { return 0; }, clearTimeout() {} });
+  const { root } = overlayRoot(dom);
+  const painter = Render.create(root, { rows: 4 });
+  let writes = 0;
+  for (const r of painter.rows) {
+    let v = "";
+    Object.defineProperty(r.el.style, "transform", { configurable: true, get: () => v, set: (x) => { writes++; v = x; } });
+  }
+  const frame = (a, b) => Feed.frame({ seq: 1, state: "race", ranked: [
+    { code: a, pos: 1, intervalS: null }, { code: b, pos: 2, intervalS: 0.5 }] });
+  painter.paint(frame("LEC", "VER"));
+  const first = writes;
+  assert.equal(first, 2, "the first paint places both rows");
+  painter.paint(frame("LEC", "VER"));
+  assert.equal(writes, first, "the same frame painted twice writes no transform");
+  painter.paint(frame("VER", "LEC"));
+  assert.equal(writes, first + 2, "a reorder still moves both rows");
+  painter.clear();
+  painter.paint(frame("VER", "LEC"));
+  assert.equal(writes, first + 4, "after clear() the first paint writes again");
 });
 
 test("a feed that goes silent for three full-frame intervals clears to the waiting card", () => {

@@ -82,7 +82,10 @@ const ShareCardLayout = (function () {
     const rows = Array.isArray(model.rows) ? model.rows : [];
     const qrSize = Math.min(Math.round(h * 0.16), Math.round(w * 0.18));
     const panelY = Math.round(h * 0.32);
-    const panelH = rows.length ? h - footerH - Math.round(pad * 0.5) - panelY : Math.round(h * 0.42);
+    const qrY = h - footerH - pad * 0.45 - qrSize;
+    // A no-row card's panel stops above a linked QR tile (it overlapped by ~14 px on landscape).
+    const panelH = rows.length ? h - footerH - Math.round(pad * 0.5) - panelY
+      : Math.min(Math.round(h * 0.42), model.link ? Math.floor(qrY - pad * 0.25) - panelY : Infinity);
     const ops = [
       { op: "rect", id: "background", x: 0, y: 0, width: w, height: h, color: PALETTE.bg },
       { op: "rect", id: "accent", x: 0, y: 0, width: Math.max(14, Math.round(w * 0.018)), height: h - footerH, color: PALETTE.accent },
@@ -133,7 +136,7 @@ const ShareCardLayout = (function () {
         Math.max(20, streakW), Math.round(h * 0.035), 20, PALETTE.text, "left", measure));
     }
     if (model.link) {
-      ops.push({ op: "qr", id: "qr", x: w - pad - qrSize, y: h - footerH - pad * 0.45 - qrSize,
+      ops.push({ op: "qr", id: "qr", x: w - pad - qrSize, y: qrY,
         // Dark modules on a light tile (its 4-module quiet zone included): many
         // Android scanners never try an inverted code (H3-11, jsQR measured).
         width: qrSize, height: qrSize, text: model.link, color: PALETTE.bg, background: PALETTE.text });

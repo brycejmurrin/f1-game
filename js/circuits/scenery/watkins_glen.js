@@ -24,7 +24,7 @@
       // Autumn hardwood palette — maple/oak turning, with dark conifer behind.
       const MAPLE = [0.62, 0.24, 0.12], SCARLET = [0.70, 0.31, 0.10];
       const AMBER = [0.72, 0.50, 0.14], OAK = [0.48, 0.33, 0.15];
-      const LEAF = [0.20, 0.42, 0.19], LEAF_D = [0.15, 0.34, 0.16];
+      const LEAF_D = [0.15, 0.34, 0.16];
       const FIR = [0.10, 0.26, 0.14];
       const BARK = [0.35, 0.32, 0.30];          // grey maple bark
       const GRAVEL = [0.66, 0.61, 0.48];

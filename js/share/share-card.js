@@ -162,7 +162,7 @@ const ShareCard = (function () {
       }
     }
     if (!env.download && typeof NativeDownload !== "undefined" && NativeDownload.viable()) {
-      try { await NativeDownload.saveBlob(blob, name); return "shared"; }
+      try { await NativeDownload.saveBlob(blob, name); return failed ? "fallback" : "shared"; }
       catch (error) {
         if (NativeDownload.isCancelled(error)) return "cancelled";
         throw error;

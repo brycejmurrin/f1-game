@@ -46,6 +46,7 @@ import { captureSetRecipe, captureSetReportPath, planCaptureSet } from "./captur
 import { planCaptureSetRetry } from "./capture-set-retry.mjs";
 import { CAPTURE_CELL_ID_SCHEMA, captureSetCellPath, captureSetCellProvenance, captureSetCheckpointCells, captureSetEvidenceCells,
   validCaptureCellId } from "./capture-set-evidence.mjs";
+import { HUD_MOCK_CELL_ID, validHudMockCellId } from "./hud-resource-evidence.mjs";
 import { createEvidencePack, evidenceVersion, pinnedEvidenceUri } from "./apex-evidence-pack.mjs";
 import { describeJobDiagnosis } from "./apex-job-diagnosis.mjs";
 import { completedGraphParity } from "./graph-parity-receipt.mjs";
@@ -78,6 +79,8 @@ const EVIDENCE_PAGE_MAX = 16384;
 const STDOUT_EVIDENCE_LIMIT = 512 * 1024;
 const STDOUT_EVIDENCE_TOO_LARGE = Symbol("stdout evidence too large");
 const EVIDENCE_VERSION = /^sha256:[0-9a-f]{64}$/;
+/** Longest `apex_job_status` wait a host was measured to return (#10806: 45 s ok, 120 s MCP -32001). Schema maximum matches this clamp. */
+export const JOB_STATUS_WAIT_MAX = 45;
 const JOB_STATUS_POLL_MS = 1000;
 const JOB_STATUS_MAX_WAITERS_PER_JOB = 16;
 const JOB_STATUS_MAX_WAITERS = 64;
@@ -86,7 +89,8 @@ export const JOB_EVIDENCE_INPUT_SCHEMA = {
   description: "With jobId: read a verified evidence file as an exact base64 byte page. Incompatible with wait and list options.",
   properties: {
     role: { type: "string", enum: [...Object.keys(EVIDENCE_TYPES), "stdout"], description: "Evidence role from a terminal resource link, evidence index or capture checkpoint. Use stdout to page a terminal job's recorded producer output up to 512 KiB." },
-    cellId: CAPTURE_CELL_ID_SCHEMA,
+    cellId: { ...CAPTURE_CELL_ID_SCHEMA, maxLength: 120, pattern: HUD_MOCK_CELL_ID.source,
+      description: "Capture-set cell id when role is capture (lowercase, hyphen, at most 32 characters), or the hud_mock cell id when role is shot." },
     offset: { type: "integer", minimum: 0, maximum: EVIDENCE_TYPES.capture.limit, description: "Byte offset, default 0. Pass nextOffset and version from the previous page." },
     limit: { type: "integer", minimum: 1, maximum: EVIDENCE_PAGE_MAX, description: "Maximum raw bytes, default 4096. Use outputLevel full with the output gateway for larger unabridged pages." },
     version: { type: "string", minLength: 71, maxLength: 71, pattern: EVIDENCE_VERSION.source, description: "SHA-256 version from the evidence index, capture checkpoint or a prior page, required whenever offset is positive." },
@@ -902,7 +906,16 @@ export function createExtras(ctx) {
       /^artifacts\/shot-jobs\/[a-z0-9_-]+\.png$/.test(out.artifact) ? out.artifact : null },
     hud_shot: { shot: (out) => out.cells?.[0]?.shot, report: (out) => out.report },
     hud_survey: { findings: (out) => out.findingsMd, report: (out) => out.report },
-    hud_mock: { index: (out) => out.index, report: (out) => out.report },
+    hud_mock: {
+      index: (out) => out.index,
+      report: (out) => out.report,
+      // One cell's shot, addressed by cellId. No cellId selects nothing, so the index and report roles stay as they were.
+      shot: (out, cellId) => {
+        if (!validHudMockCellId(cellId) || !Array.isArray(out.cells)) return null;
+        const shots = out.cells.filter((cell) => cell?.id === cellId && typeof cell.shot === "string");
+        return shots.length === 1 ? shots[0].shot : null;
+      },
+    },
   };
   const evidencePath = (p) => {
     const file = confined(p);
@@ -958,13 +971,13 @@ export function createExtras(ctx) {
     const out = readResultWindow(fd, size, JOB_RESULT_WINDOW);
     return out ?? (size > JOB_RESULT_WINDOW ? readResultWindow(fd, size, JOB_RESULT_CAP) : null);
   });
-  function jobEvidence(kind, out, role) {
+  function jobEvidence(kind, out, role, cellId) {
     if (!out || typeof out !== "object") return null;
     const select = JOB_EVIDENCE[kind]?.[role];
     const type = EVIDENCE_TYPES[role];
     if (!select || !type) return null;
     const dir = evidencePath(out.out);
-    const file = evidencePath(select(out));
+    const file = evidencePath(select(out, cellId));
     if (!dir || !file || path.extname(file).toLowerCase() !== type.ext) return null;
     const rel = path.relative(dir, file);
     if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) return null;
@@ -1182,6 +1195,16 @@ export function createExtras(ctx) {
         if (evidenceOut) {
           const terminal = j.kind === "capture_set" ? captureSetTerminalEvidence(j, evidenceOut) : null;
           for (const role of Object.keys(JOB_EVIDENCE[j.kind])) {
+            if (j.kind === "hud_mock" && role === "shot") {
+              const cells = Array.isArray(evidenceOut.cells) ? evidenceOut.cells : [];
+              for (const cell of cells) {
+                const evidence = jobEvidence(j.kind, evidenceOut, role, cell?.id);
+                if (!evidence) continue;
+                const { name, mimeType, description, size } = evidence;
+                links.push({ type: "resource_link", uri: jobEvidenceUri(j.id, role, cell.id), name, mimeType, description, size });
+              }
+              continue;
+            }
             const evidence = j.kind === "capture_set" ? terminal?.report : role === "capture"
               ? singleFrameEvidence(j, evidenceOut) : jobEvidence(j.kind, evidenceOut, role);
             if (!evidence) continue;
@@ -1237,6 +1260,12 @@ export function createExtras(ctx) {
       const cell = terminal.cells.find((candidate) => candidate.id === cellId && candidate.status === "verified");
       return cell ? captureSetPng(j, terminal.out, cell) : null;
     }
+    if (j.kind === "hud_mock" && role === "shot") {
+      if (!validHudMockCellId(cellId)) return null;
+      const out = readJobEvidenceOutput(j);
+      const evidence = jobEvidence(j.kind, out, role, cellId);
+      return evidence ? { ...evidence, uri: jobEvidenceUri(j.id, role, cellId) } : null;
+    }
     if (cellId !== undefined || !Object.hasOwn(JOB_EVIDENCE[j.kind], role)) return null;
     const out = readJobEvidenceOutput(j);
     const evidence = role === "capture" ? singleFrameEvidence(j, out) : jobEvidence(j.kind, out, role);
@@ -1288,7 +1317,8 @@ export function createExtras(ctx) {
   }
   function readJobEvidence(uri) {
     if (typeof uri !== "string") return null;
-    const match = /^apex:\/\/job-evidence\/([a-z0-9_-]{1,80})\/([a-z]{1,10})(?:\/([a-z0-9][a-z0-9-]{0,31}))?(?:\?version=(sha256:[0-9a-f]{64}))?$/.exec(uri);
+    const cellPattern = HUD_MOCK_CELL_ID.source.slice(1, -1);
+    const match = new RegExp(`^apex://job-evidence/([a-z0-9_-]{1,80})/([a-z]{1,10})(?:/(${cellPattern}))?(?:\\?version=(sha256:[0-9a-f]{64}))?$`).exec(uri);
     if (!match || match[0] !== uri) return null;
     const [, id, role, cellId, version] = match;
     const evidence = resolveJobEvidence(id, role, cellId);
@@ -1297,10 +1327,13 @@ export function createExtras(ctx) {
     return evidence.text === undefined ? { uri, mimeType: evidence.mimeType, blob: evidence.bytes.toString("base64") }
       : { uri, mimeType: evidence.mimeType, text: evidence.text };
   }
+  const cellIdSelects = (job, role, cellId) => (job.kind === "capture_set" && role === "capture" && validCaptureCellId(cellId))
+    || (job.kind === "hud_mock" && role === "shot" && validHudMockCellId(cellId));
   function jobEvidencePage(j, { role, cellId, offset = 0, limit = EVIDENCE_PAGE_DEFAULT, version, checkpoint = false }) {
-    if (cellId !== undefined && (role !== "capture" || j.kind !== "capture_set" || !validCaptureCellId(cellId)) ||
+    if (cellId !== undefined && !cellIdSelects(j, role, cellId) ||
         cellId === undefined && role === "capture" && j.kind === "capture_set") {
-      return refuse("bad_args", "Cell ids select capture-set PNGs only.", "Pass role capture and the cellId from the capture-set evidence link.");
+      return refuse("bad_args", "Cell ids select a capture-set PNG or a hud_mock shot.",
+        "Pass role capture with a capture-set cellId, or role shot with a hud_mock cellId.");
     }
     if (version !== undefined && !EVIDENCE_VERSION.test(version)) {
       return refuse("bad_args", "Invalid evidence version.", "Pass the version from a prior page unchanged.");
@@ -1329,7 +1362,7 @@ export function createExtras(ctx) {
     const page = evidence.bytes.subarray(offset, offset + limit);
     const end = offset + page.length;
     return toolResult({ ok: true, jobId: j.id, evidence: { role, ...(checkpoint ? { checkpoint } : { uri: evidence.uri }), name: evidence.name,
-      ...(cellId === undefined ? {} : { cellId, width: evidence.width, height: evidence.height }),
+      ...(cellId === undefined ? {} : { cellId, ...(Number.isInteger(evidence.width) ? { width: evidence.width, height: evidence.height } : {}) }),
       ...(j.kind === "capture_shot" && { provenance: evidence.provenance }),
       mimeType: evidence.mimeType, encoding: "base64", version: currentVersion, offset, bytes: page.length, totalBytes,
       nextOffset: end < totalBytes ? end : null, data: page.toString("base64") } });
@@ -1374,7 +1407,7 @@ export function createExtras(ctx) {
     const body = result.structuredContent ?? bodyOf(result);
     if (body.ok === false || body.mock || body.reused) return result;
     return toolResult({ ...body, report, recipe, requested: plan.cells.length,
-      routed: "apex_job_start capture_set", hint: "Poll apex_job_status {jobId, wait:100} for per-cell evidence." });
+      routed: "apex_job_start capture_set", hint: `Poll apex_job_status {jobId, wait:${JOB_STATUS_WAIT_MAX}} for per-cell evidence.` });
   }
   const invalidRequestId = () => refuse("bad_args", "requestId must be 16–96 letters, digits, underscores or hyphens.",
     "Use a random opaque capture request ID.");
@@ -1712,9 +1745,9 @@ export function createExtras(ctx) {
     const image = args.image ?? (args.detail === "diagnosis" ? false : undefined);
     return args.evidence === undefined ? jobDetail(j, image, args.detail) : jobEvidencePage(j, args.evidence);
   }
-  /** `wait` (seconds, 1-300): hold the call until the job and its cleanup settle or the wait expires.
-   *  Returns the same body as without it, plus waitedS / stillRunning. Keep waits modest because
-   *  a host may move a long MCP call to the background. */
+  /** `wait` (seconds, 1 through JOB_STATUS_WAIT_MAX): hold the call until the job and its cleanup settle or the cap expires.
+   *  A longer ask is clamped to that cap and returns with waitedS / stillRunning instead of blocking until the host times out.
+   *  The published schema maximum is the same cap. */
   function jobStatusWait(args, signal) {
     if (args.requestId !== undefined) return captureRequestStatus(args);
     if (args.jobIds !== undefined) return jobStatusBatch(args);
@@ -1730,7 +1763,7 @@ export function createExtras(ctx) {
     if (args.jobId && (args.kind !== undefined || args.offset !== undefined || args.cursor !== undefined)) {
       return refuse("bad_args", "kind, offset and cursor apply only to job lists.", "Omit jobId for history or omit the list options to check one job.");
     }
-    const wait = Math.min(Math.max(Number(args.wait) || 0, 0), 300);
+    const wait = Math.min(Math.max(Number(args.wait) || 0, 0), JOB_STATUS_WAIT_MAX);
     if (!wait || !args.jobId || !validJobId(args.jobId)) return jobStatus(args);   // synchronous, as before: only a wait returns a promise
     return waitForJob(args, wait, signal);
   }
@@ -2044,7 +2077,7 @@ export function createExtras(ctx) {
         const r = jobStart({ ...a, kind: "profile" });
         let b; try { b = JSON.parse(r.content[0].text); } catch { return r; }
         if (b.ok === false || b.dryRun || b.mock) return r;
-        return toolResult({ ...b, routed: "apex_job_start profile", hint: "Runs in the background: apex_job_status {jobId, wait:100} until state is done; then `node tools/perf/query.mjs` on the artifact named in the log." });
+        return toolResult({ ...b, routed: "apex_job_start profile", hint: `Runs in the background: apex_job_status {jobId, wait:${JOB_STATUS_WAIT_MAX}} until state is done; then \`node tools/perf/query.mjs\` on the artifact named in the log.` });
       },
       apex_job_status: (a, { signal } = {}) => jobStatusWait(a, signal),
       apex_job_cancel: (a, { signal } = {}) => jobCancel(a, signal),

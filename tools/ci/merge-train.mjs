@@ -61,9 +61,10 @@
 // (pin counters): the screen and the gate measure those as before.
 //
 // Exit: 0 done (or nothing to do), 1 usage, API or git error.
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { api, DEPLOY, isRateLimit, quotaWaiter, REPO } from "./github-api.mjs";
@@ -81,8 +82,10 @@ export const TRAIN_LABEL = "train";
 /** Cars per train (Bryce: "about 5 PRs at a time"; 2026-11-18 ~19:50Z "Bigger trains 5→10"; #6528 10→12: once trains
  *  are the default lane the cap can bind, and the 41 trains since the screen (2026-11-20..25) fit a per-car red rate
  *  of about 0.105, optimum ~9 cars per shot, ~11–12 once the base-moved fragment reds are re-snapped. Note
- *  docs/notes/MERGE-TRAIN-2026-11-18.md §Cap). */
-export const TRAIN_MAX = 20;
+ *  docs/notes/MERGE-TRAIN-2026-11-18.md §Cap). 12→20 2026-12-01 ~22:22Z "Bigger trains"; 20→8 (#10815, Bryce
+ *  2026-12-11 ~04:58Z): in the 24 h to 2026-12-11 05:00Z, 64 trains, 45 merged; green trains averaged ~5 cars, red
+ *  ones ~12, and 235 of 467 boardings landed; 8 matches STACK_MAX and the ~9-car optimum above. */
+export const TRAIN_MAX = 8;
 /** BOUNDED STACK SCREEN (#9503 rec 3, #9340 row 5, 2026-12-09). Folds per screen stacked on an open train N's head.
  *  The screen-on-open kick measured every ready car onto N (up to TRAIN_MAX folds, ~70 s each: 20-25 min), so the
  *  `train-next/…` stack (D-057) opened after N's CI had finished and the next train waited for the whole screen. A
@@ -104,7 +107,8 @@ export const RESOLVE_CAP = 4;
 
 const SHA = /^[0-9a-f]{40}$/;
 const labelNames = (labels) => (labels || []).map((l) => (typeof l === "string" ? l : l?.name)).filter(Boolean);
-const gitIn = (cwd) => (args, extra = {}) => spawnSync("git", args, { cwd, encoding: "utf8", timeout: 120_000, ...extra });
+/** git in `cwd` as spawnSync results ({ status, stdout, stderr }): the fold helpers' `git`. */
+export const gitIn = (cwd) => (args, extra = {}) => spawnSync("git", args, { cwd, encoding: "utf8", timeout: 120_000, ...extra });
 
 // ---- manifest -------------------------------------------------------------------------------------------
 
@@ -457,15 +461,23 @@ export function trainInFlight(p) {
     && names.includes(TRAIN_LABEL) && names.includes("land") && !names.includes("hold");
 }
 
+/** THE moved-head comparison (#10764): a car's live head (lowercase; "" when the pull names none) when it is not the
+ *  head the car was screened or boarded at (`car.head`), else null. trainRow, eligibleManifest and the build's
+ *  pre-push re-read (staleCars) share it, so the three cannot disagree on what "moved" means. Pure. */
+export function movedHead(car, pull) {
+  const now = String(pull?.head?.sha || "").toLowerCase();
+  return now !== car.head ? now : null;
+}
+
 function eligibleManifest(p, pulls) {
   if (!trainInFlight(p) || p.mergeable === false) return null;
   const m = trainManifest(p.body);
   if (m?.cars.some(c => {
     const current = pulls.find(r => r.number === c.pr);
     if (!current) return false;
-    const issue = deployDestinationIssue(current), sha = current.head?.sha;
-    // A partial inventory cannot release a reservation on its own.
-    return (issue && issue !== DESTINATION_UNREADABLE) || (sha && sha !== c.head);
+    const issue = deployDestinationIssue(current);
+    // A partial inventory cannot release a reservation on its own (nor can a pull that names no head).
+    return (issue && issue !== DESTINATION_UNREADABLE) || Boolean(movedHead(c, current));
   })) return null;
   return m;
 }
@@ -895,22 +907,26 @@ export function carTree({ parent, car, base, git }) {
   return { tree: sh.tree, resnapped: rs.resnapped, refused: rs.refused, regenerated: sh.regenerated, cured: td.removed };
 }
 
+/** The fold commits' author and committer (foldCars, and the PARALLEL SCREEN's look-ahead folds). */
+const TRAIN_IDENT = Object.freeze({ GIT_AUTHOR_NAME: "merge-train", GIT_AUTHOR_EMAIL: "merge-train@users.noreply.github.com",
+  GIT_COMMITTER_NAME: "merge-train", GIT_COMMITTER_EMAIL: "merge-train@users.noreply.github.com" });
+
 /** Fold the car heads onto `base` in order: one clean merge commit each, a conflicting car is dropped. Writes only
  *  git objects (merge-tree + commit-tree): no worktree, no checkout, no hooks, no PR code. */
 export function foldCars({ base, cars, cwd = ROOT, git = gitIn(cwd), max = TRAIN_MAX, env = {}, accept = null, from = null }) {
   // `from` {head, cars}: continue a fold of `cars` already made onto `base` (LATE GREEN, screenMain): new cars go on top.
   let cur = from?.head || base;
   const kept = [...(from?.cars || [])], dropped = [], late = [];
-  const cenv = { ...process.env, GIT_AUTHOR_NAME: "merge-train", GIT_AUTHOR_EMAIL: "merge-train@users.noreply.github.com",
-    GIT_COMMITTER_NAME: "merge-train", GIT_COMMITTER_EMAIL: "merge-train@users.noreply.github.com", ...env };
+  const cenv = { ...process.env, ...TRAIN_IDENT, ...env };
   // A car the accept DEFERS (retestBudget: too broad to share a train) leads only when no other car boarded: it is
   // tried again, as the lead, after every other car; with a car aboard it is dropped with the accept's reason.
-  const order = function* () { for (const c of cars) yield [c, false]; if (!kept.length) for (const l of late.splice(0)) yield [l.car, true]; };
+  // `next` (PARALLEL SCREEN): the cars after this one in order, so a screen can measure their likely folds at once.
+  const order = function* () { for (let i = 0; i < cars.length; i++) yield [cars[i], false, cars.slice(i + 1)]; if (!kept.length) for (const l of late.splice(0)) yield [l.car, true, []]; };
   // FOLD IDENTITY (#9700 T2): the accept hears the parent's TREE beside the merge's tree, so a verdict binds to the fold
   // it measured (screenAccept); a commit with the same tree (a train's merge commit) is the same fold.
   let curTree = null;
   const parentTree = () => (curTree ??= String(git(["rev-parse", "--verify", "-q", `${cur}^{tree}`]).stdout || "").trim());
-  for (const [c, lead] of order()) {
+  for (const [c, lead, next] of order()) {
     if (kept.length >= max) break;
     if (git(["cat-file", "-e", `${c.head}^{commit}`]).status !== 0) { dropped.push({ pr: c.pr, why: `head ${c.head.slice(0, 8)} not fetched` }); continue; }
     if (git(["merge-base", "--is-ancestor", c.head, cur]).status === 0) { dropped.push({ pr: c.pr, why: "already on the tip" }); continue; }
@@ -925,7 +941,7 @@ export function foldCars({ base, cars, cwd = ROOT, git = gitIn(cwd), max = TRAIN
     const tree = rs.tree;
     // The screen (screenFold on the tokenless screen job, screenAccept on the build): a car whose merge turns the fold
     // red is left out and the fold stays where it was, so the next car is measured without it.
-    const a = accept ? accept({ car: c, tree, parent: cur, parentTree: parentTree(), kept: kept.length, lead, aboard: kept.map((k) => k.pr) }) : { ok: true };
+    const a = accept ? accept({ car: c, tree, parent: cur, parentTree: parentTree(), kept: kept.length, lead, aboard: kept.map((k) => k.pr), next, room: max - kept.length - 1, base }) : { ok: true };
     if (!a?.ok && a?.defer && !lead) { late.push({ car: c, why: String(a.why || "deferred by the screen") }); continue; }
     // CONTEXTUAL REFUSAL (#9700 m2): a screen red measured only with other cars aboard keeps that context as data.
     if (!a?.ok) { dropped.push({ pr: c.pr, why: String(a?.why || "refused by the screen"), ...(a?.context ? { context: a.context } : {}) }); continue; }
@@ -974,8 +990,8 @@ export function trainRow({ manifest, head, headRef, tip, verify, carGate, carPul
     const p = carPull(c.pr);
     if (p.error) return { error: `car #${c.pr}: ${p.error}` };
     const pull = p.json || {};
-    const now = String(pull.head?.sha || "").toLowerCase();
-    if (now !== c.head) { bad.push(`#${c.pr} head moved to ${now.slice(0, 8)}`); continue; }
+    const now = movedHead(c, pull);
+    if (now !== null) { bad.push(`#${c.pr} head moved to ${now.slice(0, 8)}`); continue; }
     const destination = deployDestinationIssue(pull);
     if (destination === DESTINATION_UNREADABLE) return { error: `car #${c.pr}: ${destination}` };
     if (destination) { bad.push(`#${c.pr} ${destination}`); continue; }
@@ -1003,7 +1019,9 @@ export function trainRow({ manifest, head, headRef, tip, verify, carGate, carPul
 /** Screen wall-clock budget: a car the budget did not reach is "not screened" and waits for the next run. */
 // 16 min until TRAIN_MAX 20 (Bryce "Bigger trains", 2026-12-01 ~22:22Z): the 9-car screen of 2026-11-25 01:37Z took 653 s
 // (~70 s a car), so 75 s a car is the budget: 25 min for 20; land.yml's train-screen job allows 33 for npm ci and upload.
-export const SCREEN_BUDGET_MS = TRAIN_MAX * 75_000;
+// Held at 25 min when TRAIN_MAX went 20→8 (#10815): a screen also folds the cars it ejects, so the budget keeps room for
+// those (and stays above STACK_BUDGET_MS); it is a ceiling, not a target, and 8 clean cars finish in ~10 min.
+export const SCREEN_BUDGET_MS = 25 * 60_000;
 const SCREEN_WHY_MAX = 200;
 /** A verdict's why as plain one-line text: it lands in the train PR body beside the manifest marker. Pure. */
 const plainWhy = (w) => String(w ?? "").replace(/[<>`\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, SCREEN_WHY_MAX);
@@ -1174,31 +1192,107 @@ export function readMemo(text) {
 /** The per-screen lint cache directory (outside the fold worktree). Pure. */
 export const screenLintCache = (cwd = ROOT) => path.join(cwd, "artifacts", "merge-train", "screen-lintcache");
 
-/** The screen job's accept: materialise each candidate fold in ONE throw-away worktree whose HEAD is the tip (so the
+/* PARALLEL SCREEN (#10860, 2026-12-11). The screen measured one fold at a time in one worktree, ~70–90 s a fold, so a
+ * 20-car screen took 16–30 min and was the train's critical path (58 `land` cars waited behind one screen after the
+ * Actions token outage). A fold's verdict reads only the tip, the parent fold's tree and the fold's tree (SCREEN MEMO's
+ * own premise), so the screen may measure folds before foldCars reaches them. With `k` > 1 and a `fan`, a fold that
+ * needs measuring also builds the folds foldCars will most likely ask for next: the cars after it (`next`), each
+ * merged onto the one before as if every one were green, skipping what foldCars would skip (not fetched, already on
+ * the tip, a conflict, over the retest line, a fold already measured red), up to `k` folds and the fold's room. The
+ * `fan` measures them at once, one worktree and one lint cache per lane, and each verdict is kept under its two trees.
+ * foldCars still asks car by car in order and every refusal before a measurement (void, budget, retest, memo) runs as
+ * before; a fold it reaches that the look-ahead measured answers from that verdict, any other fold measures afresh.
+ * So the accept set, the `out` rows, the memo and the budget are the serial screen's, for any `k`: a guess the fold
+ * did not take (a red car, a bisect refusal) only wastes a lane. Only a measured verdict is kept: an error
+ * (worktree, fan) is the asking car's alone, as before. */
+/** The most lanes a screen measures at once (each lane runs gen:check and the ratchets: CPU-bound node processes). */
+export const SCREEN_K_MAX = 3;
+/** The screen's lanes: APEX_SCREEN_K (1 = serial) when set, else one per core but one, at least 2, at most SCREEN_K_MAX
+ *  (ubuntu-latest has 4 vCPU for this public repository: 3 lanes). Pure. */
+export function screenK({ env = process.env, cores = os.availableParallelism?.() ?? os.cpus().length } = {}) {
+  const set = Number.parseInt(String(env.APEX_SCREEN_K ?? ""), 10);
+  if (Number.isInteger(set) && set >= 1) return Math.min(set, SCREEN_K_MAX);
+  return Math.max(2, Math.min(SCREEN_K_MAX, (Number(cores) || 1) - 1));
+}
+/** Materialise the fold `tree` in worktree `wt` (HEAD is the tip) and measure it: read-tree, clean, `prepare`
+ *  (gen:check), `check`. → { error } | { prep: { ok: false, evidence } } | { r: { ok, evidence } }. */
+export function measureFold({ wt, tree, changed = null, git, prepare = null, check }) {
+  const rt = git(["read-tree", "-u", "--reset", tree], { cwd: wt });
+  if (rt.status !== 0) return { error: `read-tree failed: ${String(rt.stderr || "").trim().split("\n")[0]}` };
+  git(["clean", "-fdqx", "-e", "node_modules"], { cwd: wt });
+  // The built files (BUILT_PATHS: circuit-meta.js & co.) are not in the tree: gen:check builds them, as the gate's
+  // gen row does before its ratchets (without it every car read red on a missing js/track/circuit-meta.js).
+  const p = prepare ? prepare({ cwd: wt }) : { ok: true };
+  if (!p?.ok) return { prep: { ok: false, evidence: String(p?.evidence || "") } };
+  const r = check({ cwd: wt, changed });
+  return { r: { ok: Boolean(r?.ok), evidence: String(r?.evidence || "") } };
+}
+
+/** The screen job's accept: materialise each candidate fold in a throw-away worktree whose HEAD is the tip (so the
  *  pin counters judge the growth the fold adds, as the gate's own row does) and run `check` (merge-gate
  *  ratchetsOnMerge) there. Records every verdict in `out`. `memo` (a Set, SCREEN MEMO) answers a fold it holds with
- *  no check and gains each green one; `salt` is screenSalt (none: no memo). → { accept, cleanup }. */
-export function screenFold({ tip, cwd = ROOT, git = gitIn(cwd), check, prepare = null, out = [], now = Date.now, budgetMs = SCREEN_BUDGET_MS, fsx = fs, retest = null, memo = null, salt = "", stop = null, onVerdict = null, env = process.env, lintCache = screenLintCache(cwd) }) {
+ *  no check and gains each green one; `salt` is screenSalt (none: no memo). `k` lanes and a `fan` (jobs → results,
+ *  measureFold's shape, in order): the PARALLEL SCREEN; without them one worktree, one fold at a time. → { accept, cleanup }. */
+export function screenFold({ tip, cwd = ROOT, git = gitIn(cwd), check, prepare = null, out = [], now = Date.now, budgetMs = SCREEN_BUDGET_MS, fsx = fs, retest = null, memo = null, salt = "", stop = null, onVerdict = null, env = process.env, lintCache = screenLintCache(cwd), k = 1, fan = null }) {
   const wt = path.join(cwd, "artifacts", "merge-train", "screen-wt");
+  const lanes = fan ? Math.max(1, Math.min(Number(k) || 1, SCREEN_K_MAX)) : 1;
+  const wts = Array.from({ length: lanes }, (_, i) => (i ? `${wt}-${i}` : wt));
   const started = now();
   let ready = null, tipTree = null;
   const treeOf = (c) => String(git(["rev-parse", "--verify", "-q", `${c}^{tree}`]).stdout || "").trim();
-  // FOLD LINT CACHE (below): one cache for every fold of this screen, outside the worktree the fold's `git clean`
-  // empties. An APEX_LINT_CACHE the caller set (0 = off) is kept; ours is put back as it was on cleanup.
+  const tipTreeOf = () => (tipTree ??= treeOf(tip));
+  const changedOf = (from, to) => {
+    const d = from ? git(["diff", "--name-only", from, to]) : null;
+    return d && d.status === 0 ? String(d.stdout || "").split("\n").filter(Boolean) : null;
+  };
+  const memoKey = (pt, tree) => (memo && SHA.test(String(salt)) && SHA.test(String(pt)) ? `${salt}:${tipTreeOf()}:${pt}:${tree}` : "");
+  // FOLD LINT CACHE (above): one cache for every fold of this screen, outside the worktree the fold's `git clean`
+  // empties; with lanes, one per lane (a lane's checks never share a cache directory with another's). An
+  // APEX_LINT_CACHE the caller set (0 = off) is kept; ours is put back as it was on cleanup.
   const ownCache = Boolean(lintCache) && env.APEX_LINT_CACHE === undefined;
+  const caches = wts.map((_, i) => (!ownCache ? env.APEX_LINT_CACHE ?? null : i ? `${lintCache}-${i}` : lintCache));
   const cleanup = () => {
-    git(["worktree", "remove", "--force", wt]); git(["worktree", "prune"]); fsx.rmSync(wt, { recursive: true, force: true });
+    for (const w of wts) git(["worktree", "remove", "--force", w]);
+    git(["worktree", "prune"]);
+    for (const w of wts) fsx.rmSync(w, { recursive: true, force: true });
     if (ownCache && env.APEX_LINT_CACHE === lintCache) { delete env.APEX_LINT_CACHE; fsx.rmSync(lintCache, { recursive: true, force: true }); }
+    if (ownCache && lanes > 1) for (const c of caches) fsx.rmSync(c, { recursive: true, force: true });
   };
   const setup = () => {
     cleanup();
-    if (ownCache) env.APEX_LINT_CACHE = lintCache;
-    const add = git(["worktree", "add", "--detach", wt, tip]);
-    if (add.status !== 0) return `worktree add failed: ${String(add.stderr || "").trim().split("\n")[0]}`;
-    try { fsx.symlinkSync(path.join(cwd, "node_modules"), path.join(wt, "node_modules")); } catch { /* exists */ }
+    if (ownCache && lanes === 1) env.APEX_LINT_CACHE = lintCache;
+    for (const w of wts) {
+      const add = git(["worktree", "add", "--detach", w, tip]);
+      if (add.status !== 0) return `worktree add failed: ${String(add.stderr || "").trim().split("\n")[0]}`;
+      try { fsx.symlinkSync(path.join(cwd, "node_modules"), path.join(w, "node_modules")); } catch { /* exists */ }
+    }
     return "";
   };
-  const accept = ({ car, tree, kept = 0, parent = "", parentTree = "", lead = false, aboard = [] }) => {
+  // PARALLEL SCREEN: verdicts measured ahead, by "parentTree:foldTree".
+  const measured = new Map();
+  const commitTree = (tree, a, b) => String(git(["commit-tree", tree, "-p", a, "-p", b, "-m", "merge-train screen look-ahead"], { env: { ...process.env, ...TRAIN_IDENT } }).stdout || "").trim();
+  const lookAhead = ({ car, parent, ptree, tree, kept, next = [], room = 0, base = tip }) => {
+    const jobs = [{ key: `${ptree}:${tree}`, tree, changed: changedOf(parent, tree) }];
+    let cur = commitTree(tree, parent, car.head), curTree = tree, n = kept + 1;
+    for (const c of next) {
+      if (!SHA.test(cur) || jobs.length >= lanes || n - kept - 1 >= room) break;
+      if (git(["cat-file", "-e", `${c.head}^{commit}`]).status !== 0) continue;
+      if (git(["merge-base", "--is-ancestor", c.head, cur]).status === 0) continue;
+      const ct = carTree({ parent: cur, car: c, base, git });
+      if (ct.conflict) continue;
+      const key = `${curTree}:${ct.tree}`, mk = memoKey(curTree, ct.tree);
+      if (!(mk && memo.has(mk))) {
+        if (retest && !retest({ tree: ct.tree, kept: n, lead: false })?.ok) continue;
+        if (measured.has(key)) { if (!measured.get(key).r?.ok) continue; }
+        else if (!jobs.some((j) => j.key === key)) jobs.push({ key, tree: ct.tree, changed: changedOf(cur, ct.tree) });
+      }
+      cur = commitTree(ct.tree, cur, c.head); curTree = ct.tree; n++;
+    }
+    const res = fan(jobs.map((j, i) => ({ wt: wts[i], tree: j.tree, changed: j.changed, lintCache: caches[i] })));
+    jobs.forEach((j, i) => { if (res?.[i] && !res[i].error) measured.set(j.key, res[i]); });
+    return res?.[0] || { error: "the fold fan returned no verdict" };
+  };
+  const accept = ({ car, tree, kept = 0, parent = "", parentTree = "", lead = false, aboard = [], next = [], room = 0, base = tip }) => {
     // One verdict per car head AND fold (FOLD IDENTITY): a deferred car later tried as the lead on the same fold
     // replaces its first verdict; the same car measured on another fold (a planTrain fallback) is a row of its own.
     // VOID SCREEN (#9503 rec 1): a screen whose verdict is already dead measures nothing more (and records nothing).
@@ -1215,9 +1309,7 @@ export function screenFold({ tip, cwd = ROOT, git = gitIn(cwd), check, prepare =
       onVerdict?.({ pr: car.pr, head: car.head, ok, why, memo: hit });
       return { ok, why };
     };
-    const pt = memo && parent && SHA.test(String(salt)) ? ptree : "";
-    if (pt && tipTree === null) tipTree = treeOf(tip);
-    const key = pt ? `${salt}:${tipTree}:${pt}:${tree}` : "";
+    const key = parent ? memoKey(ptree, tree) : "";
     const hit = Boolean(key && MEMO_KEY.test(key) && memo.has(key));
     if (!hit && now() - started > budgetMs) return { ok: false, why: "not screened (screen time budget spent)" };
     // The car cap by retest seconds (retestBudget), before the ratchets: a car it refuses costs no screen time.
@@ -1228,22 +1320,84 @@ export function screenFold({ tip, cwd = ROOT, git = gitIn(cwd), check, prepare =
     if (rb && !rb.ok) { record(false, rb.why); return rb; }
     if (hit) return record(true, "");
     const keep = (v) => { if (v.ok && key && MEMO_KEY.test(key)) memo.add(key); return v; };
+    const settle = (res) => (res.error ? record(false, `screen: ${res.error}`)
+      : res.prep ? record(false, res.prep.evidence || "gen:check fails on the fold")
+        : keep(record(Boolean(res.r?.ok), res.r?.ok ? "" : res.r?.evidence || "over a ratchet")));
+    const fk = `${ptree}:${tree}`;
+    if (lanes > 1 && measured.has(fk)) return settle(measured.get(fk));
     if (ready === null) ready = setup();
     if (ready) return record(false, `screen: ${ready}`);
-    const rt = git(["read-tree", "-u", "--reset", tree], { cwd: wt });
-    if (rt.status !== 0) return record(false, `screen: read-tree failed: ${String(rt.stderr || "").trim().split("\n")[0]}`);
-    git(["clean", "-fdqx", "-e", "node_modules"], { cwd: wt });
-    // The built files (BUILT_PATHS: circuit-meta.js & co.) are not in the tree: gen:check builds them, as the gate's
-    // gen row does before its ratchets (without it every car read red on a missing js/track/circuit-meta.js).
-    const p = prepare ? prepare({ cwd: wt }) : { ok: true };
-    if (!p?.ok) return record(false, p?.evidence || "gen:check fails on the fold");
     // The paths this car adds to the fold (FOLD GUARDS run a scoped guard only when the car touches its scope).
-    const d = parent ? git(["diff", "--name-only", parent, tree]) : null;
-    const changed = d && d.status === 0 ? String(d.stdout || "").split("\n").filter(Boolean) : null;
-    const r = check({ cwd: wt, changed });
-    return keep(record(Boolean(r?.ok), r?.ok ? "" : r?.evidence || "over a ratchet"));
+    if (lanes > 1 && parent && SHA.test(ptree) && SHA.test(String(tree))) return settle(lookAhead({ car, parent, ptree, tree, kept, next, room, base }));
+    if (lanes > 1) return settle(fan([{ wt, tree, changed: changedOf(parent, tree), lintCache: caches[0] }])?.[0] || { error: "the fold fan returned no verdict" });
+    return settle(measureFold({ wt, tree, changed: changedOf(parent, tree), git, prepare, check }));
   };
   return { accept, cleanup };
+}
+
+/* The production fan (PARALLEL SCREEN): the screen is synchronous (foldCars asks car by car), so `foldFan` blocks on
+ * ONE child, `--fold-fan`, which starts one `--fold-check` child per job at once and prints every result. Each
+ * `--fold-check` is the serial screen's own step (measureFold with screenChecks: gen:check, ratchetsOnMerge, the FOLD
+ * GUARDS) in its lane's worktree with its lane's lint cache. The tip-red pre-check's verdicts (per tip head and guard)
+ * travel in and out, so a lane re-runs a guard on the tip only when no lane did before. */
+const SELF = fileURLToPath(import.meta.url);
+const FOLD_RESULT = "= fold-result ";
+/** One fold measurement's wall cap in the fan (the serial steps' own caps: gen 600 s, each check step 180 s). */
+export const FOLD_TIMEOUT_MS = 1_200_000;
+/** The JSON after the last FOLD_RESULT line of a child's stdout, or null. Pure. */
+export function readFoldResult(text) {
+  const line = String(text ?? "").split("\n").reverse().find((l) => l.startsWith(FOLD_RESULT));
+  try { return line ? JSON.parse(line.slice(FOLD_RESULT.length)) : null; } catch { return null; }
+}
+const tailOf = (s) => String(s || "").split("\n").map((l) => l.trim()).filter(Boolean).slice(-1).join("").slice(0, 160);
+/** Run the jobs at once, one `argv` child each (job and known tip reds on stdin). → { results, reds }. */
+export async function fanFolds({ jobs = [], reds = [], argv = [SELF, "--fold-check"], cwd = ROOT, timeoutMs = FOLD_TIMEOUT_MS }) {
+  const all = new Map(reds);
+  const one = (job) => new Promise((resolve) => {
+    const ch = spawn(process.execPath, argv, { cwd, stdio: ["pipe", "pipe", "pipe"] });
+    let so = "", se = "";
+    const timer = setTimeout(() => ch.kill("SIGKILL"), timeoutMs);
+    ch.stdout.on("data", (d) => { so += d; });
+    ch.stderr.on("data", (d) => { se += d; });
+    ch.on("error", (e) => { clearTimeout(timer); resolve({ error: `fold check did not start: ${e.message}` }); });
+    ch.on("close", (code, sig) => {
+      clearTimeout(timer);
+      const j = readFoldResult(so);
+      if (!j || typeof j !== "object") return resolve({ error: `fold check ${sig ? `killed (${sig})` : `exit ${code}`}${tailOf(se || so) ? `: ${tailOf(se || so)}` : ""}` });
+      for (const [k, v] of Array.isArray(j.reds) ? j.reds : []) all.set(k, v);
+      const { reds: _r, ...res } = j;
+      resolve(res);
+    });
+    ch.stdin.end(JSON.stringify({ job, reds: [...all] }));
+  });
+  const results = await Promise.all(jobs.map(one));
+  return { results, reds: [...all] };
+}
+/** The synchronous fan screenFold takes: jobs → results (in order), through one `--fold-fan` child. A fan that fails
+ *  answers every job with its error (the asking car is red with it; a look-ahead verdict is never kept from one). */
+export function foldFan({ cwd = ROOT, run = spawnSync, timeoutMs = FOLD_TIMEOUT_MS + 60_000 } = {}) {
+  const reds = new Map();
+  return (jobs) => {
+    const r = run(process.execPath, [SELF, "--fold-fan"], { cwd, input: JSON.stringify({ jobs, reds: [...reds] }), encoding: "utf8", timeout: timeoutMs, maxBuffer: 64 << 20 });
+    const j = readFoldResult(r.stdout);
+    if (!Array.isArray(j?.results) || j.results.length !== jobs.length) {
+      const why = `fold fan failed: ${r.error ? r.error.message : tailOf(r.stderr || r.stdout) || `exit ${r.status}`}`;
+      return jobs.map(() => ({ error: why }));
+    }
+    for (const [k, v] of Array.isArray(j.reds) ? j.reds : []) reds.set(k, v);
+    return j.results;
+  };
+}
+/** `--fold-check`: one fold measured with merge-gate's checks (stdin: { job, reds }); prints FOLD_RESULT. */
+async function foldCheckMain({ input, log }) {
+  const { job, reds = [] } = JSON.parse(input);
+  if (typeof job?.lintCache === "string") process.env.APEX_LINT_CACHE = job.lintCache; // before untrustedEnv copies it
+  const gate = await import("./merge-gate.mjs");
+  const tipReds = new Map(reds);
+  const { prepare, check } = screenChecks(gate, { reds: tipReds });
+  const res = measureFold({ ...job, git: gitIn(job.wt), prepare, check });
+  log(`${FOLD_RESULT}${JSON.stringify({ ...res, reds: [...tipReds] })}`);
+  return 0;
 }
 
 /* VOID SCREEN (#9503 rec 1, 2026-12-08). The one `land-train-screen` slot was held 20-25 min by screens whose verdict
@@ -1301,16 +1455,31 @@ export const FOLD_GUARDS = Object.freeze([
   { test: "tests/unit/dom-ownership.test.mjs", scope: /^(?:js|css)\/|^index\.html$|^tests\/data\/dom-ownership-baseline\.json$/ },
   { test: "tests/unit/frozen-globals.test.mjs", scope: /^js\/|^tools\/manifest\.cjs$|^tests\/data\/frozen-globals\.json$/ },
   { test: "tests/unit/test-helper-ratchets.test.mjs", scope: /^tests\/(?:helpers|unit|specs)\/|^tests\/data\/learn-drill-refs\.json$/ },
+  // Train #10778 (2026-12-11, 20 cars): #10762 added an OS-temp-dir test that its own PR CI never ran; < 0.3 s each.
+  { test: "tests/unit/tmpdir-ratchet.test.mjs", scope: /^tests\/(?:unit|helpers)\/|^tests\/data\/tmpdir-offenders\.json$/ },
+  { test: "tests/unit/root-const-count.test.mjs", scope: /^tests\/(?:unit|helpers)\// },
 ]);
+/* A CAR'S OWN TESTS (train #10776, 2026-12-11, 20 cars): #10751's own test was green on its PR and red on the fold,
+ * because #10717 merged first and removed the code path the test primed. The fold now also runs the unit test files
+ * the car itself changed (at most OWN_TESTS_MAX, the first in diff order), so that red drops one car before boarding
+ * instead of sinking a train. The car's whole routed suite runs 3-20 min a car (tooling-fast estimate, 21 cars):
+ * over the screen's ~75 s a car, so the train's CI keeps that job. */
+export const OWN_TESTS_MAX = 6;
+/** The car's own changed unit test files the fold runs, minus the FOLD_GUARDS rows. Pure. */
+export const ownTestsFor = (changed) => (Array.isArray(changed) ? changed : [])
+  .filter((f) => /^tests\/unit\/[^/]+\.test\.mjs$/.test(f) && !FOLD_GUARDS.some((g) => g.test === f)).slice(0, OWN_TESTS_MAX);
 /** The guards a fold must hold for a car that changed `changed` (null: unknown, every guard). Pure. */
 export const foldGuardsFor = (changed) => FOLD_GUARDS.filter((g) => !Array.isArray(changed) || changed.some((f) => g.scope.test(f)));
 /** Run `ratchets.mjs --base HEAD` and the scoped FOLD_GUARDS in the fold worktree `cwd`. `env` is merge-gate's
  *  untrustedEnv (PR code runs here). TIP-RED PRE-CHECK (#9340 row F): with `tip` ({ reds: Map, reset(cwd) }), a guard
  *  red on the fold is re-run once per tip head on the tip (`reset` puts the worktree back on HEAD, built); red there
- *  too, it is the tip's red, not the car's, and refuses no car. → { ok, evidence }. */
-export function foldGuards({ cwd, changed = null, env = {}, run = spawnSync, tip = null }) {
+ *  too, it is the tip's red, not the car's, and refuses no car. The car's own changed tests (ownTestsFor) run after
+ *  the guards, with the same pre-check, except a test file absent on the tip. → { ok, evidence }. */
+export function foldGuards({ cwd, changed = null, env = {}, run = spawnSync, tip = null, exists = fs.existsSync }) {
   const steps = [{ name: "ratchets.mjs --base", argv: ["tools/check/ratchets.mjs", "--base", "HEAD"] },
-    ...foldGuardsFor(changed).map((g) => ({ name: path.basename(g.test, ".test.mjs"), argv: ["--test", g.test], guard: g.test }))];
+    ...foldGuardsFor(changed).map((g) => ({ name: path.basename(g.test, ".test.mjs"), argv: ["--test", g.test], guard: g.test })),
+    ...ownTestsFor(changed).filter((f) => exists(path.join(cwd, f)))
+      .map((f) => ({ name: `own ${path.basename(f, ".test.mjs")}`, argv: ["--test", f], guard: f, own: true }))];
   const e = { ...env };
   delete e.APEX_RATCHET_ABSOLUTE;
   delete e.NODE_TEST_CONTEXT; // a nested `node --test` exits 0 on a failing test under it (ratchetsOnMerge, 2026-10-21)
@@ -1326,6 +1495,7 @@ export function foldGuards({ cwd, changed = null, env = {}, run = spawnSync, tip
   const tipRed = ({ s }) => {
     if (!tip || !s.guard) return false;
     if (!head) { head = String(run("git", ["rev-parse", "HEAD"], { cwd, encoding: "utf8" }).stdout || "").trim() || "?"; tip.reset(cwd); }
+    if (s.own && !exists(path.join(cwd, s.guard))) return false; // a test the car adds cannot be the tip's red
     const key = `${head}:${s.guard}`;
     if (!tip.reds.has(key)) { const r = run(process.execPath, s.argv, { cwd, env: e, encoding: "utf8", timeout: 180_000, maxBuffer: 16 << 20 }); tip.reds.set(key, Boolean(r.error) || r.status !== 0); }
     return tip.reds.get(key);
@@ -1333,6 +1503,17 @@ export function foldGuards({ cwd, changed = null, env = {}, run = spawnSync, tip
   const real = bad.filter((b) => !tipRed(b));
   const note = bad.length > real.length ? ` (red on the tip too, not the car's: ${bad.filter((b) => !real.includes(b)).map((b) => b.s.name).join(", ")})` : "";
   return real.length ? { ok: false, evidence: `red on the fold: ${real.map((b) => b.msg).join("; ")}${note}` } : { ok: true, evidence: `${steps.map((s) => s.name).join(", ")} hold on the fold${note}` };
+}
+/** merge-gate's checks for one screen: `prepare` (gen:check, or the given one) and `check` (ratchetsOnMerge, then the
+ *  FOLD GUARDS with the TIP-RED PRE-CHECK over `reds`, per tip head and guard). PR code runs under untrustedEnv. */
+export function screenChecks(gate, { reds = new Map(), prepare = null } = {}) {
+  const gen = prepare || (({ cwd: wt }) => {
+    const r = spawnSync("npm", ["run", "-s", "gen:check"], { cwd: wt, env: gate.untrustedEnv(), encoding: "utf8", timeout: 600_000, maxBuffer: 16 << 20 });
+    const tail = `${r.stdout || ""}\n${r.stderr || ""}`.split("\n").map((l) => l.trim()).filter((l) => l && !/^>|^npm /.test(l)).slice(-2).join(" | ");
+    return r.status === 0 ? { ok: true } : { ok: false, evidence: `gen:check fails on the fold: ${tail || `exit ${r.status}`}` };
+  });
+  const atTip = (c) => { spawnSync("git", ["read-tree", "-u", "--reset", "HEAD"], { cwd: c }); spawnSync("git", ["clean", "-fdqx", "-e", "node_modules"], { cwd: c }); gen({ cwd: c }); };
+  return { prepare: gen, check: bothChecks(gate.ratchetsOnMerge, (o) => foldGuards({ cwd: o.cwd, changed: o.changed, env: gate.untrustedEnv(), tip: { reds, reset: atTip } })) };
 }
 /** Two screen checks as one: both must hold; the first that refuses is the verdict (the second does not run). Pure. */
 export const bothChecks = (a, b) => (o) => {
@@ -1917,6 +2098,18 @@ const SPEC_SIG = new Set(["quarantine", "base"]);
 /** A failed step no car's code runs in (#8084, 2026-12-01 22:09Z: a network drop in actions/checkout, no test ran). */
 export const INFRA_STEP = /^set up job$|\bcheckout\b|setup-node|\bapt\b|apt-cached-install|\bcache\b|^download\b|^initialize containers$/i;
 /** Every failed job of a red run failed in an INFRA_STEP (`jobs`: the run's jobs with their `steps`). Pure. */
+/* EARLY-EXIT LEGS ARE NO CAUSE (train #10776, 2026-12-11). A browser leg whose failed step is leg-early-exit's
+ * "Is this run already red?" ran no spec: it stopped BECAUSE another job failed. #10776 had 1 real failure (a unit
+ * test) and 26 such legs, so redCauseOf's "more than 6 failed jobs" bail fired before it read the unit log, the red
+ * mark carried no `units`, and TARGETED SUSPECT halved 20 cars instead of naming #10751 alone. */
+export const EARLY_EXIT_STEP = /^Is this run already red\?/;
+/** The failed jobs that ran their own work: a leg that only stopped early (EARLY_EXIT_STEP) is left out, unless every
+ *  failed job is one (then they are all kept: something must explain the red). Pure. */
+export function causeJobs(jobs) {
+  const bad = (jobs || []).filter((j) => ["failure", "timed_out"].includes(j?.conclusion));
+  const own = bad.filter((j) => { const st = (j.steps || []).find((x) => ["failure", "timed_out"].includes(x?.conclusion)); return !(st && EARLY_EXIT_STEP.test(String(st.name || "").trim())); });
+  return own.length ? own : bad;
+}
 export function infraOnly(jobs) {
   const bad = (jobs || []).filter((j) => ["failure", "timed_out"].includes(j?.conclusion));
   return bad.length > 0 && bad.every((j) => { const st = (j.steps || []).find((x) => ["failure", "timed_out"].includes(x?.conclusion)); return Boolean(st) && INFRA_STEP.test(String(st.name || "").trim()); });
@@ -2372,6 +2565,42 @@ function postContextual({ request, train, d, log }) {
   if (c?.error) log(`  (contextual comment on #${d.pr} not posted: ${c.error})`);
 }
 
+/* TRAIN-STALE (#10764, train #10761 on 2026-12-11): the screen and the plan read each car's head minutes before the
+ * build pushes train/<stamp>. #10687's fix d1bf2ca6 was pushed at 00:54Z, after that read, so the train boarded its old
+ * head b823eb9e and spent a whole CI cycle before the gate's trainRow refused the moved car. So the build re-reads every
+ * car's live head just before the push (staleCars, the same movedHead the gate uses), drops a car whose head moved,
+ * and folds the train again without it; the dropped car re-queues at its new head. A car whose pull is unreadable
+ * stays aboard (logged): the gate re-reads it anyway, and a transient 5xx must not empty a train. */
+
+/** Re-read each car's live pull: → { kept, stale: [{pr, old, now}], unread: [{pr, error}] }. */
+export function staleCars({ cars, request }) {
+  const kept = [], stale = [], unread = [];
+  for (const c of cars || []) {
+    const r = request(`pulls/${c.pr}`);
+    if (r?.error || !r?.json) { unread.push({ pr: c.pr, error: r?.error || "no pull" }); kept.push(c); continue; }
+    const now = movedHead(c, r.json);
+    if (now === null) kept.push(c); else stale.push({ pr: c.pr, old: c.head, now });
+  }
+  return { kept, stale, unread };
+}
+/** The build's log line for a dropped stale car. Pure. */
+export const trainStaleLine = (s) => `TRAIN-STALE #${s.pr} ${String(s.old).slice(0, 7)}→${String(s.now).slice(0, 7) || "none"} dropped`;
+
+/** The plan with every stale car dropped and the rest folded again onto the plan's base with the same screen accept
+ *  (the fold up to the first dropped car is the screened fold; a car after it needs a screen of the new fold and
+ *  waits). → the plan unchanged when no car moved, else { ...plan, cars, head, dropped } (cars [] opens no train). */
+export function dropStale({ plan, request, cwd = ROOT, git = gitIn(cwd), accept = null, log = (_s) => {} }) {
+  const r = staleCars({ cars: plan.cars, request });
+  for (const u of r.unread) log(`  (car #${u.pr} not re-read before the push: ${u.error}; it stays aboard, the gate re-reads it)`);
+  if (!r.stale.length) return plan;
+  for (const s of r.stale) log(trainStaleLine(s));
+  const gone = r.stale.map((s) => ({ pr: s.pr, head: s.old, why: `head moved to ${s.now.slice(0, 8)} after the screen (TRAIN-STALE): it re-queues at its new head` }));
+  if (!r.kept.length) return { ...plan, cars: [], head: plan.base, dropped: [...gone, ...plan.dropped] };
+  const f = foldCars({ base: plan.base, cars: r.kept.map(({ resnapped: _r, ...c }) => c), cwd, git, accept });
+  if (f.error) return { ...plan, error: f.error };
+  return { ...plan, cars: f.cars, head: f.head, dropped: [...gone, ...f.dropped, ...plan.dropped] };
+}
+
 /** Push `head` as train/<stamp>-<cars> and open its PR with `land` + `train`; with `onto`, the SPECULATIVE stacked PR
  *  (train/<stamp>-<cars>-on<N>, `train` only, no `land`). → { number, ref } or { error }. */
 function openTrain({ request, cwd, now, head, base, cars, dropped = [], rebased = false, note = "", onto = 0, failed = [] }) {
@@ -2803,7 +3032,7 @@ function redCauseOf({ request, sha, ciRun, base, specs, cwd, now, tipCheck, jobL
     if (!run) { const wr = request(`actions/workflows/ci.yml/runs?head_sha=${sha}&per_page=20`); run = wr.error ? null : newestRun(wr.json); }
     if (!run?.id) return null;
     const j = request(`actions/runs/${run.id}/jobs?filter=latest&per_page=100`);
-    const bad = (j.json?.jobs || []).filter((x) => ["failure", "timed_out"].includes(x?.conclusion));
+    const bad = causeJobs(j.json?.jobs);
     if (j.error || !bad.length) return null;
     if (infraOnly(bad)) { const c = { cause: "infra", sig: [], why: `every failed job failed in a set-up step (${bad.map((b) => b.name).slice(0, 3).join(", ")}): no test ran` }; log(`  red run ${run.id}: ${c.why}`); return c; }
     if (bad.length > 6) return null;
@@ -2949,6 +3178,13 @@ export async function main(argv, opts = {}) {
 }
 
 async function mainRun(argv, { request = api, cwd = ROOT, log = console.log, now = Date.now(), tipCheck = runTipGate, carGate = null, runFailed = junitFailedOfRun, jobLog = ghJobLog, readQuarantineOf = readQuarantine } = {}) {
+  // PARALLEL SCREEN (#10860): the screen's fan (--fold-fan) and its per-fold child (--fold-check); stdin JSON.
+  if (argv.includes("--fold-check")) return foldCheckMain({ input: fs.readFileSync(0, "utf8"), log });
+  if (argv.includes("--fold-fan")) {
+    const { jobs = [], reds = [] } = JSON.parse(fs.readFileSync(0, "utf8"));
+    log(`${FOLD_RESULT}${JSON.stringify(await fanFolds({ jobs, reds, cwd }))}`);
+    return 0;
+  }
   // ci.yml's ratchet step (#8239): TRAIN_REF/TRAIN_BODY are the event's head ref and body; prints the base to diff.
   const rb = argv.indexOf("--ratchet-base");
   if (rb >= 0) {
@@ -3095,10 +3331,15 @@ async function mainRun(argv, { request = api, cwd = ROOT, log = console.log, now
   const line = `cars=${plan.cars.map((c) => `#${c.pr}`).join(",") || "none"} cap=${plan.cap} tip=${plan.tip.slice(0, 12)} head=${plan.head.slice(0, 12)}`;
   if (!build) { log(`= merge-train plan — ${line}${plan.running.length ? ` (train #${plan.running.join(",")} is open: --build waits for it)` : ""}${plan.enough ? "" : " (too few cars: no train)"}`); return 0; }
   if (!plan.enough) { log(`= merge-train idle — ${line}: too few cars${unscreenedNote(screen ? plan.dropped : [])}`); return 0; }
-  const o = openTrain({ request, cwd, now, head: plan.head, base: plan.tip, cars: plan.cars, dropped: plan.dropped, failed: plan.failed });
+  // TRAIN-STALE (#10764): a car whose head moved since the screen is dropped here, before the push.
+  const fresh = dropStale({ plan, request, cwd, accept: screen ? screenAccept(screen) : null, log });
+  if (fresh.error) { log(`= merge-train error — ${fresh.error}`); return 1; }
+  if (!fresh.cars.length) { log(`= merge-train idle — no car left once the moved heads were dropped (${plan.cars.map((c) => `#${c.pr}`).join(",")}): no train; they re-queue`); return 0; }
+  const freshLine = fresh === plan ? line : `cars=${fresh.cars.map((c) => `#${c.pr}`).join(",")} cap=${plan.cap} tip=${plan.tip.slice(0, 12)} head=${fresh.head.slice(0, 12)}`;
+  const o = openTrain({ request, cwd, now, head: fresh.head, base: plan.tip, cars: fresh.cars, dropped: fresh.dropped, failed: plan.failed });
   if (o.error) { log(`= merge-train error — ${o.error}`); return 1; }
-  postExclusions({ request, train: o.number, dropped: plan.dropped, log });
-  log(`= merge-train opened #${o.number} — ${line}`);
+  postExclusions({ request, train: o.number, dropped: fresh.dropped, log });
+  log(`= merge-train opened #${o.number} — ${freshLine}`);
   return 0;
 }
 
@@ -3205,14 +3446,13 @@ export async function screenMain({ out, request = api, cwd = ROOT, log = console
   }
   const onto = live[0] || null;
   const gate = check ? null : await import("./merge-gate.mjs");
-  const tipReds = new Map(); // the tip-red pre-check's verdicts, per tip head and guard, for this screen
-  const atTip = (c) => { spawnSync("git", ["read-tree", "-u", "--reset", "HEAD"], { cwd: c }); spawnSync("git", ["clean", "-fdqx", "-e", "node_modules"], { cwd: c }); prepare?.({ cwd: c }); };
-  const ratchets = check || bothChecks(gate.ratchetsOnMerge, (o) => foldGuards({ cwd: o.cwd, changed: o.changed, env: gate.untrustedEnv(), tip: { reds: tipReds, reset: atTip } }));
-  const prepare = gen || (gate ? ({ cwd: wt }) => {
-    const r = spawnSync("npm", ["run", "-s", "gen:check"], { cwd: wt, env: gate.untrustedEnv(), encoding: "utf8", timeout: 600_000, maxBuffer: 16 << 20 });
-    const tail = `${r.stdout || ""}\n${r.stderr || ""}`.split("\n").map((l) => l.trim()).filter((l) => l && !/^>|^npm /.test(l)).slice(-2).join(" | ");
-    return r.status === 0 ? { ok: true } : { ok: false, evidence: `gen:check fails on the fold: ${tail || `exit ${r.status}`}` };
-  } : null);
+  const std = gate ? screenChecks(gate, { prepare: gen }) : null; // the tip-red pre-check's verdicts live in it, per screen
+  const ratchets = check || std.check;
+  const prepare = gen || std?.prepare || null;
+  // PARALLEL SCREEN (#10860): merge-gate's own checks only (an injected check or gen runs in this process, serially).
+  const lanes = check || gen ? 1 : screenK();
+  const par = lanes > 1 ? { k: lanes, fan: foldFan({ cwd }) } : {};
+  if (lanes > 1) log(`  screen lanes: ${lanes} folds measured at once (PARALLEL SCREEN)`);
   const verdicts = [];
   let sf = null;
   // PER-CAR TIMES (#9503 rec 5b): one `[mm:ss]` line per verdict, streamed (land.yml tees), so per-fold cost is readable.
@@ -3228,7 +3468,7 @@ export async function screenMain({ out, request = api, cwd = ROOT, log = console
     const lateVerdicts = [];
     let lateSf = null;
     const w = voidWatch({ request, ontoPr: live[0].number, plain: false, known, clock, log });
-    const latePlan = await planTrain({ request, cwd, max, now, log, onto: ontoJoin, carGate, bisect: false, order: memoOrder, acceptFor: (tip) => (lateSf = screenFold({ tip, cwd, check: ratchets, prepare, out: lateVerdicts, now: clock, retest: retestFor(tip, ontoJoin), memo, salt, stop: w.check, onVerdict: stamp })).accept });
+    const latePlan = await planTrain({ request, cwd, max, now, log, onto: ontoJoin, carGate, bisect: false, order: memoOrder, acceptFor: (tip) => (lateSf = screenFold({ tip, cwd, check: ratchets, prepare, out: lateVerdicts, now: clock, retest: retestFor(tip, ontoJoin), memo, salt, stop: w.check, onVerdict: stamp, ...par })).accept });
     lateSf?.cleanup();
     if (w.why) return voided(w);
     const lateCars = latePlan?.cars || [];
@@ -3243,7 +3483,7 @@ export async function screenMain({ out, request = api, cwd = ROOT, log = console
   }
   if (due) { // the cars the build's rebase keeps, folded onto the tip in order, each cumulative fold screened
     const w = voidWatch({ request, known, clock, log });
-    sf = screenFold({ tip: due.tip, cwd, check: ratchets, prepare, out: verdicts, now: clock, retest: retestFor(due.tip), memo, salt, stop: w.check, onVerdict: stamp });
+    sf = screenFold({ tip: due.tip, cwd, check: ratchets, prepare, out: verdicts, now: clock, retest: retestFor(due.tip), memo, salt, stop: w.check, onVerdict: stamp, ...par });
     const f = foldCars({ base: due.tip, cars: due.plan.keep, cwd, accept: sf.accept });
     sf.cleanup();
     if (w.why) return voided(w);
@@ -3264,7 +3504,7 @@ export async function screenMain({ out, request = api, cwd = ROOT, log = console
    * measured, so the screen folds with the build's own bisect policy (suspect cap, bisectMode, the starvation bound,
    * probes, the targeted suspect, the innocents-first and mixed fallbacks): its folds are the build's. A car the build
    * then cannot match is named on the build's idle line (missingVerdicts), never silently left out. */
-  let plan = await planTrain({ request, cwd, max, foldMax: cap, now, log, onto, carGate, order: memoOrder, acceptFor: (tip) => (sf = screenFold({ tip, cwd, check: ratchets, prepare, out: verdicts, now: clock, budgetMs: budget, retest: retestFor(tip, onto), memo, salt, stop: w.check, onVerdict: stamp })).accept });
+  let plan = await planTrain({ request, cwd, max, foldMax: cap, now, log, onto, carGate, order: memoOrder, acceptFor: (tip) => (sf = screenFold({ tip, cwd, check: ratchets, prepare, out: verdicts, now: clock, budgetMs: budget, retest: retestFor(tip, onto), memo, salt, stop: w.check, onVerdict: stamp, ...par })).accept });
   sf?.cleanup();
   if (w.why) return voided(w);
   if (plan.error) { log(`= merge-train error — ${plan.error}`); return 1; }
@@ -3281,7 +3521,7 @@ export async function screenMain({ out, request = api, cwd = ROOT, log = console
     const seen = new Set(verdicts.map((v) => `${v.pr}@${v.head}`));
     sf = null;
     const more = await planTrain({ request, cwd, max, foldMax: cap, now, log: () => {}, onto, carGate, lane: 0, seen, from: { base: plan.base, head: plan.head, cars: plan.cars },
-      acceptFor: (tip) => (sf = screenFold({ tip, cwd, check: ratchets, prepare, out: verdicts, now: clock, budgetMs: left, retest: retestFor(tip, onto), memo, salt, stop: w.check, onVerdict: stamp })).accept });
+      acceptFor: (tip) => (sf = screenFold({ tip, cwd, check: ratchets, prepare, out: verdicts, now: clock, budgetMs: left, retest: retestFor(tip, onto), memo, salt, stop: w.check, onVerdict: stamp, ...par })).accept });
     sf?.cleanup();
     if (w.why) return voided(w);
     if (more.error) { log(`  late green: no re-poll (${more.error})`); break; }

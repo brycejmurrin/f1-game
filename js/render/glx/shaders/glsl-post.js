@@ -927,7 +927,7 @@ void main() {
         // and this term swings strength across 0.55..0.97, so feeding it Nv sprayed
         // that noise straight back into the mirror the flattened ray exists to keep
         // coherent. Car paint's Nr IS Nv, so car behaviour is unchanged.
-        float fres = pow(1.0 - max(dot(Nr, V), 0.0), 3.0);
+        float fres = pow(clamp(1.0 - max(dot(Nr, V), 0.0), 0.0, 1.0), 3.0);   // #7438: a dot > 1 made the base < 0
         // Car SSR reflects the on-screen HDR scene — sharp, bright light sources
         // (neon, lit windows, floodlights) that punch through. They do NOT bloom:
         // the substitution below happens in the
@@ -1485,7 +1485,7 @@ void main() {
 // Adapted for Apex 26 WebGL2 (vUV in, textureGather emulated).
 precision mediump float;
 precision highp int;
-in vec2 vUV;
+in highp vec2 vUV;
 uniform highp vec4 uViewport; // (1/srcW, 1/srcH, srcW, srcH)
 uniform mediump sampler2D uTex;
 out vec4 outColor;
@@ -1503,7 +1503,7 @@ vec2 weightY(float dx, float dy, float c, float std) {
   return vec2(w, w * c);
 }
 // ES 3.1 textureGather(comp) order: (x0,y1), (x1,y1), (x1,y0), (x0,y0).
-vec4 gatherComp(vec2 p, int comp) {
+vec4 gatherComp(highp vec2 p, int comp) {
   vec2 t = uViewport.xy;
   float a = textureLod(uTex, p + vec2(0.0, t.y), 0.0)[comp];
   float b = textureLod(uTex, p + vec2(t.x, t.y), 0.0)[comp];

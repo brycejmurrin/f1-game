@@ -311,7 +311,11 @@ const TrackDesigner = (function () {
     for (let i = 0; i < 20; i++) if (!TrackRandom.fixAngles(p, 100)) break;
     p = S.enforceSpacing(p, TrackStamps.SPACING);
     if (p.length < CustomTracks.LIMITS.ptsMin) { message("Draw a bigger loop — at least " + CustomTracks.LIMITS.ptsMin + " points", true); return false; }
-    if (p.length > CustomTracks.LIMITS.ptsMax) p = S.rdp(p, 2);
+    // One RDP pass can leave a long smooth stroke over the cap: grow eps until it fits (#10643 E3).
+    if (p.length > CustomTracks.LIMITS.ptsMax) {
+      const base = p;
+      for (let eps = 2; p.length > CustomTracks.LIMITS.ptsMax && eps < 1000; eps *= 1.6) p = S.rdp(base, eps);
+    }
     p = startOnLongestStraight(p);
     sel = -1; span = -1;
     commit(freshLoop(design, p), "draw");   // a new circuit: SAVE adds, never replaces

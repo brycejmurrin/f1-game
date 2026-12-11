@@ -89,12 +89,14 @@ const Quali = (function () {
   const QUALI_BIAS = 0.003;
 
   // Time-trial MEDALS as multiples of the medal pole (referencePole("medal") below):
-  // gold beats the modelled pole, silver is within 3 %, bronze within 7 %.
-  const MEDALS = [["gold", 1.0], ["silver", 1.03], ["bronze", 1.07]];
-  const MEDAL_RANK = { bronze: 1, silver: 2, gold: 3 };
-  function medalFor(t, pole) {
+  // platinum beats it by 1 % (#10582), gold beats it, silver is within 3 %, bronze within 7 %.
+  // Platinum is the TIME TRIAL's fourth tier only: it needs opts.platinum (SessionRecords.finish passes it), so the
+  // daily challenge and its share card keep three tiers.
+  const MEDALS = [["platinum", 0.99], ["gold", 1.0], ["silver", 1.03], ["bronze", 1.07]];
+  const MEDAL_RANK = { bronze: 1, silver: 2, gold: 3, platinum: 4 };
+  function medalFor(t, pole, opts) {
     if (!(t > 0) || !(pole > 0)) return null;
-    for (const [m, k] of MEDALS) if (t <= pole * k) return m;
+    for (const [m, k] of MEDALS) if (t <= pole * k && (m !== "platinum" || (opts && opts.platinum))) return m;
     return null;
   }
 
@@ -117,6 +119,7 @@ const Quali = (function () {
     // season round 1 at Monza (bug hunt 2026-09-27).
     let classMode = null;
     let _kCache = new Float64Array(0), _kCacheTrack = null;   // |curvature| per sample; _kCacheTrack is a def ID, never the track (see below)
+    let _kCacheLk = null, _kCacheTotal = NaN;   // the rest of _kCache's key (#10721 R5)
     const _kAnon = new WeakMap();   // id-less tracks: keyed on the object, weakly, so it pins nothing (#4343)
     const _gSmp = { p: [0, 0, 0], t: [0, 0, 0], r: [0, 0, 0] };   // Tracks.sample scratch for the grade column of _kCache
 
@@ -232,7 +235,13 @@ const Quali = (function () {
       // kc[m + i]: THE GRADE, as the driven car feels it (game.js: clamp(-GRAVITY_SLOPE·slope, ±ACCEL/2), NOT
       // pace-scaled). At PACE 0.44 the car pulls 3.1 m/s² and Monaco's climb takes up to 3.5 of it back, so a
       // grade-blind model ran its opening sector ~20 % quick and drifted off the driven field as the slider fell (#8151).
-      let kc = anon ? _kAnon.get(track) : (_kCacheTrack === _kId ? _kCache : null);
+      // The id alone is not the geometry: lineK (baked into kc below) and the centreline can change under one id
+      // (a line bake, a designer edit), so the key also carries lineK's identity and total (#10721 R5). lineK is a
+      // bare per-sample array, so holding it pins none of the track.
+      const lk = track.lineK || null;
+      const ent = anon ? _kAnon.get(track) : null;
+      let kc = anon ? (ent && ent.lk === lk && ent.total === total ? ent.kc : null)
+        : (_kCacheTrack === _kId && _kCacheLk === lk && _kCacheTotal === total ? _kCache : null);
       if (!kc || kc.length !== 2 * m) {
         kc = new Float64Array(2 * m);
         const gMax = PhysicsConsts.ACCEL * 0.5;
@@ -243,12 +252,12 @@ const Quali = (function () {
           // part of it. Measured on quali-pace-parity (model/driven at PACE 1): full credit monza 0.937 against
           // 0.967 driven-only, no credit monaco 0.993 against base 0.984 — each 3 % off its slider ends.
           const sK = (i / m) * total, kR = Math.abs(Tracks.curvature(track, sK));
-          kc[i] = track.lineK ? Math.sqrt(kR * Math.min(kR, Math.abs(TrackLine.pathK(track, sK)) / TrackLine.PATH_FLOOR)) : kR;
+          kc[i] = lk ? Math.sqrt(kR * Math.min(kR, Math.abs(TrackLine.pathK(track, sK)) / TrackLine.PATH_FLOOR)) : kR;
           Tracks.sample(track, (i / m) * total, _gSmp);
           kc[m + i] = Math.max(-gMax, Math.min(gMax, -PhysicsConsts.GRAVITY_SLOPE * _gSmp.t[1]));
         }
-        if (anon) _kAnon.set(track, kc);
-        else { _kCacheTrack = _kId; _kCache = kc; }
+        if (anon) _kAnon.set(track, { kc, lk, total });
+        else { _kCacheTrack = _kId; _kCacheLk = lk; _kCacheTotal = total; _kCache = kc; }
       }
       const v = new Float64Array(m);
       // The driven AI's speed-keyed envelope (AiDrive.cornerSpeed: LAT_MAX·(1 + DOWNFORCE·(v/vTop)²), #7922):

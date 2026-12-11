@@ -139,7 +139,8 @@ test("tip-alarm.yml: workflow_run on the watched workflows + a 30-min schedule, 
   const watchedNames = Object.keys(WATCHED).map((file) => parseYAML(fs.readFileSync(new URL(`../../.github/workflows/${file}`, import.meta.url), "utf8")).name);
   assert.deepEqual([...watchedNames].sort(), [...wf.on.workflow_run.workflows].sort(), "the trigger list is exactly the WATCHED workflows' names");
   assert.deepEqual(wf.permissions, {});
-  assert.equal(wf.concurrency["cancel-in-progress"], false);
+  // #10476: serialised and never dropped; `queue: single` (the default) lets a newer pending run replace a red callback.
+  assert.deepEqual(wf.concurrency, { group: "tip-alarm", queue: "max" }, "queue: max, no cancel-in-progress (GitHub refuses the pair)");
   const job = wf.jobs.alarm;
   assert.equal(job.if.replace(/\s+/g, " ").trim(), ["github.event_name == 'schedule'",
     `|| github.event.workflow_run.head_branch == '${DEPLOY}'`,

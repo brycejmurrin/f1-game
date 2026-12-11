@@ -29,12 +29,15 @@ const PhotoKit = (function () {
     return raw && typeof raw === "object" ? raw : {};
   }
 
+  // One predicate for a usable row: marksFor shows only these and save/delete
+  // write back only these, so the picker's index IS the stored one (#10662).
+  const goodMark = (m) => m && vec3(m.eye) && vec3(m.target);
+  function cleanList(all, trackId) {
+    return Array.isArray(all[trackId]) ? all[trackId].filter(goodMark) : [];
+  }
+
   function marksFor(store, trackId) {
-    const all = loadAll(store);
-    const list = all[trackId];
-    if (!Array.isArray(list)) return [];
-    // Drop corrupt stored rows (saveMark refuses them now).
-    return list.filter((m) => m && vec3(m.eye) && vec3(m.target));
+    return cleanList(loadAll(store), trackId);
   }
 
   /** Save a bookmark. Returns the new list for that track, or null on failure. */
@@ -43,7 +46,7 @@ const PhotoKit = (function () {
     const eye = vec3(mark.eye), target = vec3(mark.target);
     if (!eye || !target) return null;
     const all = loadAll(store);
-    const list = Array.isArray(all[trackId]) ? all[trackId].slice() : [];
+    const list = cleanList(all, trackId);
     const entry = {
       name: String(mark.name || ("Mark " + (list.length + 1))).slice(0, 40),
       eye: eye,
@@ -62,7 +65,7 @@ const PhotoKit = (function () {
   function deleteMark(store, trackId, index) {
     if (!store || !trackId) return null;
     const all = loadAll(store);
-    const list = Array.isArray(all[trackId]) ? all[trackId].slice() : [];
+    const list = cleanList(all, trackId);   // index is marksFor's
     if (!(index >= 0) || index >= list.length) return list;
     list.splice(index | 0, 1);
     all[trackId] = list;

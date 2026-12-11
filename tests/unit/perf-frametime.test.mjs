@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { compareToBaseline, envOf, readPageEnv, runnerCpu, summariseFrameMs, REGRESSION, ENV_KEYS, BENIGN_MISMATCH_KEYS } from "../helpers/perf-frametime.mjs";
+import { compareToBaseline, envOf, readPageEnv, runnerCpu, summariseFrameMs, REGRESSION, ENV_KEYS, ENV_ID_KEYS, pickBaselineEntry, upsertBaselineEntry, ungatedNotice } from "../helpers/perf-frametime.mjs";
 
 const ENV = envOf({ renderer: "webgl2", api: "webgl2", adapter: "SwiftShader", browser: "chromium", browserVersion: "140.0.7339.16", viewport: { width: 844, height: 390, dpr: 1 }, cpu: "AMD EPYC 7763 64-Core Processor x4" });
 
@@ -25,10 +25,15 @@ test("compareToBaseline flags only large regressions", () => {
   assert.ok(REGRESSION.p95Ratio > 1);
 });
 
-test("a run on another renderer, adapter, browser, viewport or runner CPU is not comparable: neither a pass nor a fail (#3665)", () => {
+test("a run on another renderer, api, browser or viewport is not comparable; another adapter or runner CPU has no baseline: neither is a pass nor a fail (#3665)", () => {
   const baseline = { env: ENV, metrics: { p50: 20, p95: 28, p99: 35, longTasks: 2, heapUsedMB: 100 } };
   const slow = { p50: 60, p95: 80, p99: 90, longTasks: 30, heapUsedMB: 200 };
-  for (const [k, v] of [["renderer", "three"], ["api", "webgpu"], ["adapter", "Apple M2"], ["browser", "webkit 18"], ["viewport", "1280x720@2"], ["cpu", "Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz x4"]]) {
+  for (const [k, v] of [["adapter", "Apple M2"], ["cpu", "Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz x4"]]) {
+    const r = compareToBaseline(slow, baseline, { ...ENV, [k]: v });
+    assert.equal(r.outcome, "no-baseline", k);
+    assert.deepEqual(r.regressions, [], `${k}: no regression verdict across machines`);
+  }
+  for (const [k, v] of [["renderer", "three"], ["api", "webgpu"], ["browser", "webkit 18"], ["viewport", "1280x720@2"]]) {
     const r = compareToBaseline(slow, baseline, { ...ENV, [k]: v });
     assert.equal(r.outcome, "not-comparable", k);
     assert.deepEqual(r.regressions, [], `${k}: no regression verdict across machines`);
@@ -45,27 +50,115 @@ test("a run on another renderer, adapter, browser, viewport or runner CPU is not
 });
 
 // #10405: STRICT read any env mismatch as not-comparable and returned green, so a lane whose env never matched never gated.
-test("under STRICT, drift outside the benign set is a failing env-drift; a recorded cpu class change stays not-comparable", () => {
+test("under STRICT, drift inside the run's environment entry is a failing env-drift", () => {
   const baseline = { env: ENV, metrics: { p50: 20, p95: 28, p99: 35, longTasks: 2, heapUsedMB: 100 } };
   const slow = { p50: 60, p95: 80, p99: 90, longTasks: 30, heapUsedMB: 200 };
-  assert.deepEqual(BENIGN_MISMATCH_KEYS, ["cpu"], "widening the benign set needs a measured reason in the PR");
-  const cpu = compareToBaseline(slow, baseline, { ...ENV, cpu: "AMD EPYC 9V74 80-Core Processor x4" }, { strict: true });
-  assert.equal(cpu.outcome, "not-comparable");
-  assert.deepEqual(cpu.mismatchKeys, ["cpu"]);
-  assert.deepEqual(cpu.regressions, []);
-  for (const [k, v] of [["renderer", "three"], ["api", "webgpu"], ["adapter", "Apple M2"], ["browser", "chromium 154"], ["viewport", "1280x720@2"]]) {
+  for (const [k, v] of [["renderer", "three"], ["api", "webgpu"], ["browser", "chromium 154"], ["viewport", "1280x720@2"]]) {
     const r = compareToBaseline(slow, baseline, { ...ENV, [k]: v }, { strict: true });
     assert.equal(r.outcome, "env-drift", k);
     assert.deepEqual(r.mismatchKeys, [k]);
     // Soft lanes keep the old verdict.
     assert.equal(compareToBaseline(slow, baseline, { ...ENV, [k]: v }).outcome, "not-comparable", k);
   }
-  // cpu drift plus any other key is not benign; an unrecorded cpu is a blind read, not a class change.
-  assert.equal(compareToBaseline(slow, baseline, { ...ENV, cpu: "other x4", adapter: "Apple M2" }, { strict: true }).outcome, "env-drift");
+  // An unrecorded cpu or adapter is a blind read, not another environment: it compares to the first entry and drifts.
   assert.equal(compareToBaseline(slow, baseline, { ...ENV, cpu: null }, { strict: true }).outcome, "env-drift");
+  assert.equal(compareToBaseline(slow, baseline, { ...ENV, adapter: null }, { strict: true }).outcome, "env-drift");
   assert.equal(compareToBaseline(slow, { env: { ...ENV, cpu: undefined }, metrics: baseline.metrics }, ENV, { strict: true }).outcome, "env-drift");
   // A matching env under STRICT still reaches the ratio verdict.
   assert.equal(compareToBaseline(slow, baseline, ENV, { strict: true }).outcome, "regressed");
+});
+
+// #10477: one Xeon baseline made every EPYC leg not-comparable, so frame time was ungated on most CI legs.
+test("each leg compares against its own (adapter, cpu) entry; an unknown environment is no-baseline, never a pass or a red", () => {
+  assert.deepEqual(ENV_ID_KEYS, ["adapter", "cpu"]);
+  const XEON = { ...ENV, adapter: "ANGLE (Mesa, llvmpipe (LLVM 21.1.8 256 bits), OpenGL 4.5)", cpu: "Intel(R) Xeon(R) 6975P-C x4" };
+  const EPYC = { ...ENV, adapter: "ANGLE (Mesa, llvmpipe (LLVM 20.1.2 256 bits), OpenGL 4.5)", cpu: "AMD EPYC 7763 64-Core Processor x4" };
+  const file = {
+    env: XEON, metrics: { p50: 500, p95: 3700, p99: 4700, longTasks: 22, heapUsedMB: 72 },
+    environments: [{ env: EPYC, metrics: { p50: 900, p95: 5000, p99: 6000, longTasks: 30, heapUsedMB: 72 }, blessed: { reason: "epyc" } }],
+  };
+  const epycRun = { p50: 950, p95: 5100, p99: 6100, longTasks: 31, heapUsedMB: 73 };
+  // The EPYC leg reads EPYC's numbers: a pass that the Xeon entry would have called a regression.
+  assert.equal(pickBaselineEntry(file, EPYC).blessed.reason, "epyc");
+  const epyc = compareToBaseline(epycRun, file, EPYC, { strict: true });
+  assert.equal(epyc.outcome, "pass");
+  assert.equal(epyc.environment, `${EPYC.adapter} | ${EPYC.cpu}`);
+  assert.equal(epyc.baseline.p50, 900);
+  // ... and a real EPYC regression is red under STRICT.
+  assert.equal(compareToBaseline({ ...epycRun, p50: 1500 }, file, EPYC, { strict: true }).outcome, "regressed");
+  // The Xeon leg still reads the top-level (first) entry.
+  assert.equal(compareToBaseline(epycRun, file, XEON, { strict: true }).outcome, "regressed");
+  assert.equal(compareToBaseline({ ...epycRun, p50: 510, p95: 3700, p99: 4700, longTasks: 22 }, file, XEON).outcome, "pass");
+  // The same cpu on another llvmpipe build (train #10790: LLVM 20 vs a LLVM 21 entry) is another environment.
+  for (const env of [{ ...XEON, adapter: EPYC.adapter }, { ...EPYC, cpu: "AMD EPYC 9V74 80-Core Processor x4" }]) {
+    for (const strict of [false, true]) {
+      const r = compareToBaseline({ p50: 99999, p95: 99999, p99: 99999 }, file, env, { strict });
+      assert.equal(r.outcome, "no-baseline", `${env.cpu} strict=${strict}`);
+      assert.deepEqual(r.regressions, []);
+      assert.deepEqual(r.deltas, {}, "no ratio is computed against another environment");
+      assert.equal(r.baseline, null);
+    }
+  }
+});
+
+// #10894: a runner class the file does not name is ungated. The notice says so; the leg stays green.
+test("a recorded environment with no entry is no-baseline under strict and not, and the notice names the key, says UNGATED, and names the bless step", () => {
+  const XEON = { ...ENV, adapter: "ANGLE (Mesa, llvmpipe (LLVM 21.1.8 256 bits), OpenGL 4.5)", cpu: "Intel(R) Xeon(R) 6975P-C x4" };
+  const OTHER = { ...XEON, cpu: "AMD EPYC 9V74 80-Core Processor x4" };
+  const file = { env: XEON, metrics: { p50: 500, p95: 3700, p99: 4700, longTasks: 22, heapUsedMB: 72 } };
+  const measured = { p50: 99999, p95: 99999, p99: 99999, longTasks: 99, heapUsedMB: 200 };
+  const key = `${OTHER.adapter} | ${OTHER.cpu}`;
+  const bless = "bless this runner class (the existing CI bless job)";
+  for (const strict of [false, true]) {
+    const report = compareToBaseline(measured, file, OTHER, { strict });
+    assert.equal(report.outcome, "no-baseline", `strict=${strict}`);
+    assert.notEqual(report.outcome, "pass");
+    assert.deepEqual(report.regressions, []);
+    assert.deepEqual(report.deltas, {});
+    const notice = ungatedNotice(report);
+    assert.ok(notice);
+    // Exact lines: the key, UNGATED on the summary, the bless step, and no "pass" verdict word.
+    assert.equal(notice.warning, `::warning title=perf-frametime ungated::${key}: no baseline entry; frame time NOT compared; ${bless}`);
+    assert.equal(notice.summary, `UNGATED ${key}: no baseline entry; frame time NOT compared; ${bless}`);
+    assert.equal(notice.summary.slice(0, "UNGATED".length), "UNGATED");
+  }
+  const same = { p50: 500, p95: 3700, p99: 4700, longTasks: 22, heapUsedMB: 72 };
+  const pass = compareToBaseline(same, file, XEON, { strict: true });
+  assert.equal(pass.outcome, "pass");
+  assert.equal(ungatedNotice(pass), null, "a pass is not reported as ungated");
+  assert.equal(ungatedNotice({ outcome: "regressed", environment: key }), null);
+  assert.equal(ungatedNotice({ outcome: "env-drift", environment: key }), null);
+  assert.equal(ungatedNotice({ outcome: "not-comparable", environment: key }), null);
+  assert.equal(ungatedNotice(null), null);
+  // The notice does not widen a tolerance: the ratios stay the ones this file shipped.
+  assert.deepEqual(
+    [REGRESSION.p50Ratio, REGRESSION.p95Ratio, REGRESSION.p99Ratio, REGRESSION.longTasksDelta, REGRESSION.heapRatio],
+    [1.2, 1.25, 1.35, 8, 1.3],
+  );
+});
+
+test("a bless upserts only its own environment's entry and stamps the file", () => {
+  const stamp = (data, reason) => ({ sha: "s", reason, at: "t", hash: JSON.stringify(data).length });
+  const XEON = { ...ENV, cpu: "Intel(R) Xeon(R) 6975P-C x4" };
+  const prev = { scenario: { track: "monza" }, env: XEON, metrics: { p50: 500 }, _blessed: { sha: "old", reason: "xeon", at: "t0", hash: "h" } };
+  // A new environment is appended; the first entry and its provenance are kept.
+  const a = upsertBaselineEntry(prev, { scenario: { track: "monza" }, env: ENV, metrics: { p50: 900 } }, "epyc", stamp);
+  assert.deepEqual([a.env, a.metrics, a.blessed], [XEON, { p50: 500 }, { sha: "old", reason: "xeon", at: "t0" }]);
+  assert.deepEqual(a.environments, [{ env: ENV, metrics: { p50: 900 }, blessed: { sha: "s", reason: "epyc", at: "t" } }]);
+  assert.equal(a._blessed.reason, "epyc", "bless-artifacts reads the run's reason at the top level");
+  // A re-bless of a known environment replaces its row in place.
+  const b = upsertBaselineEntry(a, { scenario: { track: "monza" }, env: ENV, metrics: { p50: 880 } }, "epyc again", stamp);
+  assert.equal(b.environments.length, 1);
+  assert.equal(b.environments[0].metrics.p50, 880);
+  assert.equal(b.metrics.p50, 500);
+  // Re-blessing the first environment rewrites the top level and keeps the others.
+  const c = upsertBaselineEntry(b, { scenario: { track: "monza" }, env: XEON, metrics: { p50: 520 } }, "xeon again", stamp);
+  assert.equal(c.metrics.p50, 520);
+  assert.equal(c.blessed.reason, "xeon again");
+  assert.equal(c.environments[0].metrics.p50, 880);
+  // No file yet: the run's entry is the first.
+  const d = upsertBaselineEntry(null, { scenario: {}, env: ENV, metrics: { p50: 1 } }, "first", stamp);
+  assert.deepEqual([d.env, d.metrics, d.environments], [ENV, { p50: 1 }, undefined]);
 });
 
 // #5903: the same sha read p50 1.84x in one runner VM and green in another; llvmpipe's frame cost is the CPU's.

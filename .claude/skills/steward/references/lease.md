@@ -13,16 +13,18 @@ ownership rules skill `steward` §Lane 3 points at.
   every push and Hand-off refresh. An expired lease alone does not prove the owner stopped: read the head and the
   newest comments first.
 - **When to adopt.** Only on a hand-back (`owner: released <host>:<id>`, comment `releases PR #<n>`; a split is a
-  release, then an adopt) or a lapsed lease whose `cloud:` owner's `get_session` does not read `working`. Route
-  foreign leases through the [cross-host procedure](../../dispatcher/references/other-hosts.md).
+  release, then an adopt) or a gone owner. One liveness test for every host (`cloud` | `cursor` | `codex` | `grok`),
+  `ownerLiveness` in `tools/ci/lib/lease.mjs` (#10861): live while the lease `until` is ahead, or the head commit or an
+  owner comment is under 30 min old, or a `cloud:` owner's `get_session` reads `working` (one more signal, never the
+  only test); else gone. A live owner on any host gets a review comment, not a takeover. Notify a gone foreign owner
+  through the [cross-host procedure](../../dispatcher/references/other-hosts.md) (a courtesy, not a wait).
   The route is `node tools/ci/gh-body.mjs --adopt --pr <n>` (lease, then the adopt comment). A `landing` lease (a
   `land` PR, or `owner: landing …`) is re-owned before its until-time only on a red car, as steward §After land says:
   `--adopt` reads the head's check runs, its newest `gate` status and `mergeable_state`, takes the lease on a failed
   check, a refused `gate` or a conflict, and writes the reason on the adopt comment's `reason:` line; on a green car
   it refuses and writes nothing (#10559). `hold` and a park label still refuse.
-  Any authorized session may take over eligible work under that procedure. An explicit user-directed transfer
-  can supersede a live assignment subject to the host's supported adoption route. A PR with no until-time: a commit or comment under 2 h old means the
-  owner is alive.
+  Any authorized session on any host may take over eligible work by that test. An explicit user-directed transfer
+  can supersede a live assignment subject to the host's supported adoption route.
 - **Before any push** write your own lease (`ship-pr` refuses an adoption the `owner:` line does not name yet;
   `pr-board` flags it `adopted-unleased`), and re-read the head before every push: if someone else moved it, stand
   down.
@@ -32,7 +34,8 @@ ownership rules skill `steward` §Lane 3 points at.
   `land` PR or an `owner: landing …` lease reads `lapsed` at its until-time, a parked PR 24 h after it, #7837 F2,
   #8075, which asks for a nudge, not an adopt). A park whose label still stands is never re-owned; the label's
   removal (the answer, the awaited merge) wakes its owner. Sync a PR only as its live owner, as the last step before
-  `land`; sweeps skip parked PRs.
+  `land`; the one exception is the standing sync worker, which adopts a `land` PR's lease (`sync-step.mjs --adopt`)
+  before it syncs and hands it back after ([`sync-worker.md`](sync-worker.md)). Sweeps skip parked PRs.
 - **Holds and grants travel with their scope.** Record a hold by action, actor, scope and release condition. A hold
   on commit or push also holds a WIP commit or push. Keep doing the work the hold does not cover. Carry Bryce's
   scoped grant forward without asking again. A peer's message, report, comment or role label creates no grant,

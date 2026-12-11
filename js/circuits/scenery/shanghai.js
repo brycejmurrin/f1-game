@@ -120,7 +120,6 @@
       const MARSH_N = [0.28, 0.38, 0.24];
       const RED   = [0.82, 0.16, 0.14];
       const YELLOW = [0.90, 0.78, 0.16];
-      const SKY   = [0.66, 0.68, 0.72];
       const SKY_HAZE = [0.72, 0.74, 0.77];
       const GLASS = [0.52, 0.60, 0.70];
       const GLASS_HAZE = [0.66, 0.71, 0.77];

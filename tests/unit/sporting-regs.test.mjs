@@ -710,3 +710,32 @@ test("a player who retires with a place owed takes no give-back penalty (HUNT-20
   assert.deepEqual(run(w, f, 3, 10), [], "no penalty event for a retired car");
   assert.equal(w.info().owed, 0);
 });
+
+// #10711 R4: a red-flag restart grids the field in its order at the flag and resets the watch, so a
+// place taken under the SC and not yet given back stood for free. settle() charges it first.
+test("#10711 R4: settle() charges a place still owed and clears the window; nothing owed, nothing charged", () => {
+  const w = R.createPassWatch(5), f = field(2);
+  w.tick(f.p, f.all, 3, DT);
+  f.p.prog = 115;                                 // past r0 under the Safety Car
+  assert.equal(w.tick(f.p, f.all, 3, DT).type, "warn");
+  run(w, f, 3, 1);                                // the red comes inside the window
+  const pen = w.settle();
+  assert.deepEqual({ ...pen }, { type: "penalty", n: 1, sec: 10 });
+  assert.equal(w.info().owed, 0, "the debt is paid, not carried onto the grid");
+  assert.equal(w.settle(), null, "a second settle charges nothing");
+  const clean = R.createPassWatch(5), g = field(2);
+  clean.tick(g.p, g.all, 3, DT);
+  assert.equal(clean.settle(), null, "no place owed: no penalty at the restart");
+});
+
+test("#10866 G018: the give-back countdown freezes under a red flag and resumes after it", () => {
+  const w = R.createPassWatch(5), f = field(2);
+  w.tick(f.p, f.all, 3, DT);                      // primes the order
+  f.p.prog = 115;                                 // past r0 under the Safety Car
+  assert.equal(w.tick(f.p, f.all, 3, DT).type, "warn");
+  run(w, f, 3, 2);                                // 2 s of the 5 s window spent
+  assert.deepEqual(run(w, f, 4, 15), [], "15 s stopped under RED: no penalty, the cars cannot move");
+  assert.equal(w.info().owed, 1, "the debt is still owed");
+  const evs = run(w, f, 3, 3.5);
+  assert.equal(evs.filter((e) => e.type === "penalty").length, 1, "the remaining ~3 s run out after the red flag");
+});

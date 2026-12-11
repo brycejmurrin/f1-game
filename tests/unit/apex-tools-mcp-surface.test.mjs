@@ -10,6 +10,9 @@ import { createServer } from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { ROOT, MCP, LOCK, mkOutsideTemp, rpc, callCli, callTools, extrasCtx, jid } from "../helpers/apex-tools-mcp.mjs";
+import { controlClaudeCloud } from "../../tools/mcp/apex-claude-cloud-control.mjs";
+import { controlCursor } from "../../tools/mcp/apex-cursor-control.mjs";
+import { controlGrok } from "../../tools/mcp/apex-grok-control.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 
@@ -664,7 +667,7 @@ test("tools/list preserves every accepted top-level input for compact discovery 
 
 test("tool descriptions state the host ceiling and the per-call boot (#2673)", () => {
   const src = fs.readFileSync(path.join(ROOT, "tools/mcp/apex-tools-mcp.mjs"), "utf8");
-  assert.match(src, /name: "apex_job_status"[\s\S]{0,400}~120 s/);
+  assert.match(src, /name: "apex_job_status"[\s\S]{0,500}at most \$\{JOB_STATUS_WAIT_MAX\}s/);
   assert.match(src, /name: "apex_agent"[\s\S]{0,300}COLD-BOOTS/);
 });
 
@@ -1172,4 +1175,113 @@ test("MCP concurrency: the first cancel marker is published whole; a concurrent 
 test("MCP concurrency: apex-extras writes no job marker or manifest in place (#5695)", () => {
   const src = fs.readFileSync(path.join(ROOT, "tools/mcp/apex-extras.mjs"), "utf8");
   assert.doesNotMatch(src, /writeFileSync\(\s*(jobCancelPath|jobManifestPath|mf\b)/, "use publishJobFileOnce / publishJobManifest (tmp in the same dir, then link or rename)");
+});
+
+// #10805: the flat tools/list schema is the distinct argument names, not a union of
+// operations. Each provider's operations and arguments are its variant. dryRun only.
+test("#10805: apex_harness_control variants match each provider and the flat schema does not", async () => {
+  const BC = "bc-11111111-1111-4111-8111-111111111111";
+  const RUN = "run-11111111-1111-4111-8111-111111111111";
+  const PROMPT = "Preview the next step.";
+  const SESSION = "session_preview";
+  const PAGE = `1.${"ab".repeat(32)}`;
+  const admitted = {
+    "claude-code": {
+      list: { limit: 5, cursor: PAGE },
+      verify: { sessionId: SESSION },
+      start: { prompt: PROMPT },
+      followup: { sessionId: SESSION, prompt: PROMPT },
+      steer: { sessionId: SESSION, prompt: PROMPT },
+    },
+    "cursor-cloud": {
+      start: { prompt: PROMPT, sessionId: BC, ref: "main" },
+      followup: { sessionId: BC, prompt: PROMPT },
+      steer: { sessionId: BC, prompt: PROMPT },
+      cancel: { sessionId: BC, runId: RUN },
+      archive: { sessionId: BC },
+      unarchive: { sessionId: BC },
+    },
+    "grok-cloud": {
+      start: { prompt: PROMPT },
+      status: { sessionId: BC, runId: RUN },
+      followup: { sessionId: BC, prompt: PROMPT },
+      steer: { sessionId: BC, prompt: PROMPT },
+      cancel: { sessionId: BC, runId: RUN },
+      archive: { sessionId: BC },
+      unarchive: { sessionId: BC },
+    },
+  };
+  const leaves = {
+    "claude-code": controlClaudeCloud,
+    "cursor-cloud": controlCursor,
+    "grok-cloud": controlGrok,
+  };
+  const providers = Object.keys(admitted);
+  const calls = [
+    { jsonrpc: "2.0", id: "list", method: "tools/list" },
+    { jsonrpc: "2.0", id: "help", method: "tools/call", params: { name: "apex_help", arguments: { tool: "apex_harness_control" } } },
+    ...providers.map((provider) => ({
+      jsonrpc: "2.0", id: `variant:${provider}`, method: "tools/call",
+      params: { name: "apex_help", arguments: { tool: "apex_harness_control", variant: provider } },
+    })),
+    ...providers.flatMap((provider) => Object.entries(admitted[provider]).map(([operation, args]) => ({
+      jsonrpc: "2.0", id: `route:${provider}:${operation}`, method: "tools/call",
+      params: { name: "apex_harness_control", arguments: { provider, operation, ...args, dryRun: true } },
+    }))),
+    { jsonrpc: "2.0", id: "bad", method: "tools/call", params: { name: "apex_harness_control", arguments: { provider: "cursor-cloud", operation: "list", limit: 5, dryRun: true } } },
+  ];
+  const out = rpc(calls);
+  const by = (id) => out.find((message) => message.id === id);
+  const listed = by("list").result.tools.find((tool) => tool.name === "apex_harness_control");
+  const help = by("help").result.structuredContent;
+  assert.equal(help.ok, true);
+  assert.deepEqual(Object.keys(help.variants), providers);
+  assert.equal(listed.inputSchema.additionalProperties, false);
+  assert.deepEqual(listed.inputSchema.required, ["provider", "operation"]);
+  assert.equal(listed.inputSchema.properties.operation.enum, undefined);
+  assert.equal(help.inputSchema.properties.operation.enum, undefined);
+    assert.ok(help.description.length <= 270, `description is ${help.description.length} chars`);
+    assert.equal(listed.description, help.description);
+    const described = help.description.slice("Tree — one provider. ".length, help.description.indexOf(". See apex_help"));
+    assert.deepEqual(described.split(". "), providers.map((provider) =>
+      `${provider}: ${help.variants[provider].properties.operation.enum.join(", ")}`));
+  assert.equal(help.inputSchema.properties.limit.description, "claude-code only.");
+  assert.equal(help.inputSchema.properties.ref.description, "cursor-cloud only.");
+  assert.equal(help.inputSchema.properties.runId.description, "cursor-cloud, grok-cloud only.");
+  const union = new Set(["provider"]);
+  for (const provider of providers) {
+    const schema = help.variants[provider];
+    const shown = by(`variant:${provider}`).result.structuredContent;
+    assert.equal(shown.variant, provider);
+    assert.deepEqual(shown.inputSchema, schema);
+    const ops = schema.properties.operation.enum;
+    assert.deepEqual([...ops].sort(), Object.keys(admitted[provider]).sort(), provider);
+    const used = new Set(["operation", "dryRun"]);
+    for (const [operation, args] of Object.entries(admitted[provider])) {
+      for (const key of Object.keys(args)) used.add(key);
+      const leaf = await leaves[provider]({ operation, ...args, dryRun: true }, { root: ROOT });
+      assert.equal(leaf.ok, true, `${provider} ${operation}: ${JSON.stringify(leaf)}`);
+      assert.equal(leaf.dryRun, true, provider);
+      const routed = by(`route:${provider}:${operation}`).result.structuredContent;
+      assert.equal(routed.ok, true, `${provider} ${operation} route: ${JSON.stringify(routed)}`);
+      assert.equal(routed.dryRun, true);
+    }
+    assert.deepEqual([...used].sort(), Object.keys(schema.properties).sort(), `${provider} arguments`);
+    for (const key of Object.keys(schema.properties)) union.add(key);
+    const foreign = providers.flatMap((other) => (other === provider ? [] : Object.keys(admitted[other]))).find((op) => !ops.includes(op));
+    assert.equal(typeof foreign, "string", provider);
+    const refused = await leaves[provider]({ operation: foreign, dryRun: true }, { root: ROOT });
+    assert.equal(refused.ok, false, `${provider} must refuse ${foreign}`);
+    assert.equal(refused.error, "bad_args");
+  }
+  assert.deepEqual(Object.keys(listed.inputSchema.properties).sort(), [...union].sort());
+  assert.equal(help.variants["grok-cloud"].properties.operation.enum.includes("status"), true);
+  assert.equal(help.variants["claude-code"].properties.operation.enum.includes("status"), false);
+  assert.equal(help.variants["cursor-cloud"].properties.operation.enum.includes("status"), false);
+  assert.equal(Object.hasOwn(help.variants["cursor-cloud"].properties, "limit"), false);
+  const cursorOps = help.variants["cursor-cloud"].properties.operation.enum.join(", ");
+  const bad = by("bad").result.structuredContent;
+  assert.equal(bad.ok, false);
+  assert.equal(bad.error, "bad_args");
+  assert.equal(bad.message, `cursor-cloud operation must be one of ${cursorOps}; unknown argument limit.`);
 });

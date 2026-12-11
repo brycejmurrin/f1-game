@@ -142,7 +142,7 @@ html:not([data-home-live]) :where(body:not(.desktop)[data-shape="wide"]) #overla
 :where(body:not(.desktop)[data-shape="wide"][data-density="compact"]) #overlay #title {
   font-size: min(calc(7.2 * var(--vwz)), 21cqi);
 }
-:where(body:not(.desktop)[data-shape="wide"][data-density="compact"]) #overlay #menu-brand :is(#disclaimer, #audiostate) { display: block; }
+:where(body:not(.desktop)[data-shape="wide"][data-density="compact"]) #overlay #menu-brand #disclaimer { display: block; }
 /* The car's placement and the DAILY door's wrap are the phone composition,
    not a buttons setting (#5167 part F, same reason as the brand rules). */
 :where(body:not(.desktop)[data-shape="wide"][data-density="compact"]) #overlay #tc-frame {
@@ -396,7 +396,7 @@ body[data-shape="wide"]:not([hidden]) #overlay #menu-brand {
 :root[data-title-side="swap"]:not([hidden]) :where(body[data-shape="wide"]) #overlay #menu-brand { grid-column: 2; }
 body[data-shape="wide"]:not([hidden]) #overlay #title { font-size: min(calc(6 * var(--vwz)), 21cqi); }
 body[data-shape="wide"]:not([hidden]) #overlay #menu-meta { align-items: flex-start; margin-top: var(--gap); gap: calc(var(--gap) / 2); }
-body[data-shape="wide"]:not([hidden]) #overlay #menu-brand :is(#disclaimer, #audiostate) { display: block; }
+body[data-shape="wide"]:not([hidden]) #overlay #menu-brand #disclaimer { display: block; }
 body[data-shape="wide"]:not([hidden]) #overlay #menu-brand #soundbtn { font-size: calc(var(--fs-micro) * .6 * var(--ui-compact-brand-text, 1)); margin: 0; padding: calc(var(--gap) * .7) var(--gap);
   /* #5622: was 0 (29 px); the brand zooms by TITLE SIZE x fit only. */
   min-height: calc(var(--tap-paint-at, 24px) / (var(--tl-title-size, 1) * var(--tf, 1))); }

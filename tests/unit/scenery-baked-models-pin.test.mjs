@@ -128,3 +128,29 @@ for (const [tod, night] of [["day", false], ["night", true]]) {
     }
   });
 }
+
+// #10719 R8: the light-occluder gate reads the material the stamp RESOLVES to (an explicit opts.mat wins over the
+// out._mat register), not the register alone.
+test("bakedModel light occluders follow the resolved material, not the out._mat register", () => {
+  const sb = ctx.sandbox, MAT = sb.TrackGeom.MAT;
+  const mesh = { pos: new Float32Array([-1, 0, -1, 1, 0, -1, 1, 2, 1, -1, 2, 1]), idx: new Uint16Array([0, 1, 2, 0, 2, 3]) };
+  const savedAssets = sb.Assets;
+  sb.Assets = { modelSync: (id) => (id === "r8_test" ? mesh : null) };
+  const boxesFor = (register, mat) => {
+    const lightBoxes = sb.TrackModels.lightRecords(64);
+    const out = { _mat: register };
+    const { bakedModel } = sb.SceneryBakedModels.create({
+      out, track: {}, region: null, G: null, graph: null, lightBoxes, onCull() {},
+      anchor: () => ({ c: [0, 0, 0], t: [0, 0, 1] }), rejBox: () => false, addMesh: () => true,
+    });
+    assert.equal(bakedModel("r8_test", 0, 1, 10, mat == null ? {} : { mat }), true);
+    return lightBoxes.length;
+  };
+  try {
+    assert.ok(boxesFor(0, MAT.FOLIAGE) > 0, "a FOLIAGE override under a non-foliage register occludes");
+    assert.equal(boxesFor(MAT.FOLIAGE, MAT.FLAT), 0, "a FLAT override under a FOLIAGE register does not");
+    assert.ok(boxesFor(MAT.FOLIAGE) > 0, "no override: the FOLIAGE register still occludes");
+  } finally {
+    sb.Assets = savedAssets;
+  }
+});

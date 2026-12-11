@@ -1283,6 +1283,32 @@ test("the wrap-up credits the fastest lap among cars that took the flag, never a
   assert.match(text, /fastest lap to you/i, text);
 });
 
+// #10159 V2: speak()'s budget timer outlived a read that ended on its own; its stale stop() at +16 s retired a
+// later wrap-up that was still waiting for the radio, so that line was never said.
+test("a finished read's budget timer does not stop a later wrap-up waiting on the radio", () => {
+  const clock = fakeClock();
+  const { A: An, G, synth } = load({ clock });
+  G.state = "results";
+  const a = An.create(G);
+  const ver = { name: "Max Verstappen", finished: true, finishT: 100, lap: 13, finPos: 1, best: 81 };
+  const you = { name: "You", isPlayer: true, finished: true, finishT: 104, lap: 13, gridPos: 3, finPos: 2, best: 80.5 };
+  const t0 = clock.now();
+  assert.equal(a.wrapUp([ver, you], info()), true);
+  readThrough(synth, clock, 50, 2000);   // the first read ends on its own, well inside its 16 s budget
+  assert.equal(a.speaking(), false, "the first read finished naturally");
+  const first = spoken(synth).length;
+  assert.ok(first > 0);
+  let busy = true;
+  G.radio = Object.assign({}, G.radio, { busy: () => busy });
+  clock.tick(t0 + 12000 - clock.now());
+  assert.equal(a.wrapUp([ver, you], info()), true, "the second wrap-up waits for the radio (go() polls up to 6 s)");
+  clock.tick(t0 + 16500 - clock.now());   // past the first read's budget
+  busy = false;
+  clock.tick(500);
+  assert.ok(spoken(synth).length > first, "the waiting wrap-up still speaks once the radio is quiet");
+  a.stop();
+});
+
 test("the wrap-up credits a fastest lap set by a car still running at the flag", async () => {
   const { A: An, G, synth } = load();
   G.state = "results";
@@ -1674,4 +1700,48 @@ test("the golden is not trivial: every builder said something, and the branches 
   const g = JSON.parse(readFileSync(GOLDEN, "utf8"));
   assert.ok(g.lines.length > 100, "distinct lines pinned: " + g.lines.length);
   assert.ok(decode(g, "wrap").some((c) => c.length >= 3) && decode(g, "story").some((c) => c.length >= 6));
+});
+
+// ── #10912 G189: a read that ends on its own clears the loading caption ─────
+
+test("#10912 G189: a synthesised read that finishes naturally clears its caption", () => {
+  const clock = fakeClock();
+  const { A, G, synth, context } = load({ clock });
+  let done = 0;
+  context.Captions = { onAnnouncerLine() {}, announcerDone() { done++; } };
+  const ann = A.create(G);
+  ann.preview(info());
+  const before = done;   // preview() stops any earlier read first
+  for (let i = 0; i < 40 && ann.speaking(); i++) { finishLine(synth); clock.tick(60000); }
+  assert.equal(ann.speaking(), false, "precondition: the read ran to its end");
+  assert.equal(done - before, 1, "natural completion calls Captions.announcerDone once");
+});
+
+test("#10912 G189: a recorded read clears its caption at its natural end and when stopped", async () => {
+  const clock = fakeClock(), spoken = [];
+  let done = 0;
+  const G = { soundOn: true, paused: false, radio: { recordedVoice: () => "bella", volume: () => 0.8, pack: {
+    load: () => Promise.resolve(true), stop() {}, plan: () => ({ secs: 1 }),
+    speak: (_id, text, options) => { spoken.push({ text, options }); return true; },
+  } } };
+  const sb = vm.createContext({ RadioVoice: GATE, Promise, Date: clock.Date, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout,
+    document: { hidden: false }, Captions: { announcerDone() { done++; } } });
+  vm.runInContext(read("js/audio/announcer-recorded.js"), sb, { filename: absSrc("js/audio/announcer-recorded.js") });
+  const a = sb.RecordedAnnouncer.create(G);
+  a.play(["Welcome", "Let's go racing"], 0, false);
+  await Promise.resolve(); await Promise.resolve(); clock.tick(0);
+  const base = done;
+  spoken[0].options.onEnd(); clock.tick(250); clock.tick(0);
+  assert.equal(spoken.length, 2);
+  assert.equal(done, base, "the caption stays between lines");
+  spoken[1].options.onEnd(); clock.tick(250);
+  assert.equal(a.speaking(), false, "precondition: the read ran to its end");
+  assert.equal(done - base, 1, "natural completion clears the caption");
+  a.stop();
+  assert.equal(done - base, 1, "stopping a finished read does not clear again");
+  a.play(["Welcome"], 0, false);
+  await Promise.resolve(); await Promise.resolve(); clock.tick(0);
+  const mid = done;
+  a.stop();
+  assert.equal(done - mid, 1, "stopping a live read clears its caption");
 });

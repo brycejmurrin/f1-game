@@ -185,7 +185,8 @@ function editorFixture() {
   const E = vm.runInContext("GarageLiveryDesignEditor", ctx), root = dom.document.createElement("div");
   const draft = { name: "Mine", c1: "#000000", c2: "#ffffff", spineLogo: "stripe", patternWidth: "70", patternRepeat: "6", patternOffset: "0", patternTaper: "20", patternOpacity: "100", patternPlacement: "crown", patternSide: "both" };
   const previews = [], scrollRoot = { scrollTop: 0 }; let editor;
-  const changed = (drag) => { editor?.changed(drag); previews.push(plain(draft)); };
+  const trap = { throwNext: false };   // H2 (#10658): a host changed() that throws once
+  const changed = (drag) => { if (trap.throwNext) { trap.throwNext = false; throw new Error("host changed() failed"); } editor?.changed(drag); previews.push(plain(draft)); };
   Object.assign(ctx, { d: draft, wrap: root, LIV_ROW_HINT: {}, applyPreview: changed });
   const sheet = source("js/garage/setup-sheet.js");
   loadDom(ctx);   // Dom.paintPressed (#9662): dom.js loads long before this module
@@ -209,8 +210,18 @@ function editorFixture() {
   editor = E.attach(root, draft, { flush() {}, changed, preview(value) { previews.push(plain(value)); },
     pillRow, spineRow, bodyRow, nameRow, teamId: "mclaren", scrollRoot });
   const click = (text) => { const b = root.querySelectorAll("button").find((b) => b.textContent === text); assert.ok(b, text); assert.ok(!b.disabled, text + " enabled"); b.onclick(); };
-  return { root, draft, editor, previews, click, spineRow, nextRow, bodyRow, nameRow, D, scrollRoot };
+  return { root, draft, editor, previews, click, spineRow, nextRow, bodyRow, nameRow, D, scrollRoot, trap, ctx };
 }
+
+test("a throw while UNDO restores does not freeze history: the next edit still records (#10658 H2)", () => {
+  const { draft, click, trap } = editorFixture();
+  click("CONTOUR LINES"); assert.equal(draft.spineLogo, "contours");
+  trap.throwNext = true;
+  assert.throws(() => click("UNDO"), /host changed\(\) failed/);
+  assert.equal(draft.spineLogo, "stripe", "the undo restored the draft before the host threw");
+  click("CONTOUR LINES"); assert.equal(draft.spineLogo, "contours");
+  click("UNDO"); assert.equal(draft.spineLogo, "stripe", "the edit after the throw was recorded, so UNDO reverts it");
+});
 
 test("existing SPINE TOP controls drive undo, palettes and pattern adjustments without duplicate menus", () => {
   const { root, draft, editor, previews, click, spineRow, nextRow, bodyRow, nameRow, D } = editorFixture();
@@ -721,4 +732,26 @@ test("lumArr and LiveryTex lum are one sRGB relative luminance (50 colours, out-
   assert.equal(lumArr([1, 1, 1]), 1);
   assert.equal(lumArr([0, 0, 0]), 0);
   for (const bad of [null, undefined, "#ffffff", 0.5, {}, [], [0.1, 0.2]]) assert.equal(lumArr(bad), null, JSON.stringify(bad));
+});
+
+// #10710 H3: every slider input tick queued its own explain(), which re-queries every row and its buttons. A drag now
+// explains once a frame; the committing change still explains on the next microtask.
+test("a slider drag explains the rows once a frame, not once per input tick (#10710 H3)", async () => {
+  const { root, ctx } = editorFixture();
+  const settle = () => new Promise((r) => setTimeout(r, 0));
+  await settle();
+  const frames = [];
+  ctx.requestAnimationFrame = (fn) => { frames.push(fn); return frames.length; };
+  let scans = 0;
+  const all = root.querySelectorAll.bind(root);
+  root.querySelectorAll = (sel) => { if (sel === ".cs-liv-ed-row, .tune-row") scans++; return all(sel); };
+  const slider = root.querySelectorAll("input").find((el) => el.dataset.livField === "patternOpacity");
+  for (let v = 90; v > 40; v -= 5) { slider.value = String(v); slider.oninput(); await settle(); }   // ten ticks, ten tasks
+  assert.deepEqual([scans, frames.length], [0, 1], "ten drag ticks queue one frame and scan nothing yet");
+  frames.splice(0).forEach((fn) => fn());
+  assert.equal(scans, 1, "one explain for the frame");
+  slider.onchange(); await settle();
+  assert.deepEqual([scans, frames.length], [2, 0], "the committing change explains on the microtask");
+  slider.value = "30"; slider.oninput(); slider.onchange(); await settle();
+  assert.equal(scans, 3, "a commit before the drag's frame fires (a hidden tab) still explains on the microtask");
 });

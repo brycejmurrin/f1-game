@@ -113,6 +113,7 @@ const SportingRegs = (function () {
   // ── 2. NO PASSING UNDER A CAUTION ───────────────────────────────────────
   const GIVE_BACK_S = 5;
   const CAUTION_MIN = 2;   // RaceControl levels: 2 VSC, 3 SC, 4 red
+  const RED_LEVEL = 4;
   /** Seconds for places kept: 10 for one, a drive-through (20) for two, a
    *  stop-and-go equivalent (30) for more. */
   function passPenaltyS(n) { return n <= 0 ? 0 : n === 1 ? 10 : n === 2 ? 20 : 30; }
@@ -187,8 +188,8 @@ const SportingRegs = (function () {
         if (!owed.length) { t = 0; ev = { type: "cleared" }; }
         // FINISHED WITH PLACES OWED: the give-back window can no longer run
         // (the result countdown is shorter than it), and a passed car coasting
-        // by the finished player must not clear the debt. Charge it now. It freezes in the pit lane (#8569).
-        else if (p.finished || (!inPit(p) && (t -= dt) <= 0)) {
+        // by the finished player must not clear the debt. Charge it now. It freezes in the pit lane (#8569) and under RED.
+        else if (p.finished || (!inPit(p) && level < RED_LEVEL && (t -= dt) <= 0)) {
           const n = owed.length;
           owed.length = 0; t = 0;
           ev = { type: "penalty", n, sec: passPenaltyS(n) };
@@ -203,7 +204,15 @@ const SportingRegs = (function () {
     function info() { return { owed: owed.length, t: +Math.max(0, t).toFixed(2), code: owed.length ? owed[0].code || null : null }; }
     /** Places owed, allocation-free (the race step's blue gate, #6630). */
     function owedN() { return owed.length; }
-    return { tick, reset, info, owedN };
+    /** THE WINDOW CANNOT RUN ON (#10711 R4): a red-flag restart grids the field in its order at the
+     *  flag, so a place taken under the caution and not yet given back would stand for free once
+     *  reset() drops the debt. Charge it as the window would have, then clear. Null when nothing is owed. */
+    function settle() {
+      const n = owed.length;
+      reset();
+      return n ? { type: "penalty", n, sec: passPenaltyS(n) } : null;
+    }
+    return { tick, reset, info, owedN, settle };
   }
 
   // ── 3. CHAMPIONSHIP-ORDER GRID ─────────────────────────────────────────

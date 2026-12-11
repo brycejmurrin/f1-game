@@ -93,6 +93,15 @@ test("the tower clears outside a session: menus get no rows, race and results ke
   assert.equal(rows("race"), 4); assert.equal(rows("count"), 4); assert.equal(rows("results"), 4);
 });
 
+test("no battle scan outside a session: the menus' leftover cars give battle null (#10642 O4)", () => {
+  const { Pub, Feed } = load();
+  assert.ok(FIELD.positions.length > 0);
+  const frame = Feed.frame(Pub.input({ field: FIELD, info: { state: "menu" }, teams: TEAMS }));
+  assert.equal(frame.battle, null, "the leftover field after quitToMenu is never scanned for a battle");
+  assert.deepEqual(j(Feed.frame(Pub.input({ field: FIELD, info: { state: "race" }, teams: TEAMS })).battle),
+    { ahead: "LEC", behind: "YOU", gapS: 0.84 }, "in a race the battle still shows");
+});
+
 test("the caption tap turns #announce changes into captions with fresh ids, and null when hidden", () => {
   const { Pub } = load();
   const els = { "announce-num": { textContent: "" }, "announce-who": { textContent: "" }, "announce-text": { textContent: "" } };
@@ -274,6 +283,30 @@ test("bridge: a resume hello from a known overlay forces a full frame", () => {
   assert.equal(host.takeFresh(), false);
   sub.hello();
   assert.equal(host.takeFresh(), true, "resume hello re-arms a full frame for a known peer");
+});
+
+test("bridge: an overlay back on screen asks for a full frame at once, past a throttled heartbeat (#10710 O1)", () => {
+  const { FakeChannel } = bus();
+  const { Bridge } = load();
+  let t = 0;
+  const host = Bridge.host({ BroadcastChannel: FakeChannel, now: () => t });
+  const listeners = new Map();
+  const doc = { visibilityState: "visible",
+    addEventListener: (type, fn) => listeners.set(type, fn), removeEventListener: (type, fn) => { if (listeners.get(type) === fn) listeners.delete(type); } };
+  const tv = timers();
+  const sub = Bridge.subscribe(() => {}, { BroadcastChannel: FakeChannel, timers: tv, id: "ov-bg", document: doc });
+  assert.equal(host.peers(), 1);
+  host.takeFresh();
+  // Hidden past 5 min: intensive throttling wakes the interval about once a minute, so the TTL lapses between hellos.
+  doc.visibilityState = "hidden";
+  listeners.get("visibilitychange")();
+  t += 60_000;
+  assert.equal(host.peers(), 0, "a minute-long heartbeat gap outlives PEER_TTL_MS: the host stops publishing");
+  doc.visibilityState = "visible";
+  listeners.get("visibilitychange")();
+  assert.deepEqual([host.peers(), host.takeFresh()], [1, true], "visible again: back at once, with a full frame");
+  sub.close();
+  assert.equal(listeners.has("visibilitychange"), false, "close drops the listener");
 });
 
 test("an overlay that connects while the game boots gets its feed once the agent loader exists (#7416)", async () => {

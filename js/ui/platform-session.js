@@ -6,6 +6,10 @@ const PlatformSession = (function () {
 function isActivation({ type: t, key: k, pointerType: p }) {
   return t === "keydown" ? k !== "Escape" : t === "pointerdown" ? p === "mouse" : t === "pointerup" ? p !== "mouse" : t === "touchend" || t === "click";
 }
+// The game's OWN reload (renderer recovery, stall watchdog, a settings reload) is not a player leaving: call allowLeave()
+// right before it and the in-race leave prompt stays quiet for 3 s, else a device loss stalls on "Leave site?" (#10505).
+let leaveAllowedUntil = 0;
+function allowLeave() { leaveAllowedUntil = Date.now() + 3000; }
 function create(G, deps) {
 const { $, els, store } = G;
 const { canvas, raceWakeLock, disarmProbeOnLeave, cancelMirrorPrep, setPaused, postFinishWait, skipToResults, ensureNet, settingsBack, closeSettings, showTouchControls, refreshGearsBtn, paintSteer, openSettingsPage } = deps;
@@ -90,7 +94,10 @@ if ($("pm-fullscreen")) {
   const nav = navigator;
   const ios = /iPad|iPhone|iPod/.test(nav.userAgent) ||
     (nav.platform === "MacIntel" && nav.maxTouchPoints > 1);   // iPadOS reports as a Mac
-  const standalone = !!(nav.standalone || (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches));
+  // Same installed-app test as GameStore's career writer: display_override lists
+  // fullscreen ahead of standalone, and Chromium reports the first one.
+  const mq = window.matchMedia ? window.matchMedia.bind(window) : null;
+  const standalone = !!(nav.standalone || (mq && (mq("(display-mode: standalone)").matches || mq("(display-mode: fullscreen)").matches)));
   // No wake lock in Home Screen apps on iOS 16.4-18.3 (WebKit 254545).
   const v = /OS (\d+)_(\d+)|Version\/(\d+)\.(\d+)/.exec(nav.userAgent || "") || [];
   const ver = (v[1] || v[3]) * 100 + +(v[2] || v[4]);
@@ -313,8 +320,9 @@ const updates = UpdateCheck.create({
   cover: () => $("loading"),     // the race-entry cover: hide before the lights, not 2 s into them
   chip: () => $("update-chip"),
   // A refused lazy load reloads here (#9174, #9270): on the title, or at the refusal itself when a tap asked for
-  // the door. Never with RACE A FRIEND open: a reload drops the pairing.
+  // the door. Never with RACE A FRIEND open (drops the pairing), the GARAGE or the DESIGNER (unsaved edits, #10474).
   safe: (asked) => G.state === "menu" && !G.netPlay.active() && !G.netLobby?.screenOpen?.()
+    && !MenuSheetGate.garageOpen() && !(typeof TrackDesigner !== "undefined" && TrackDesigner.isOpen())
     && (UiLayers.top()?.id === "overlay" || (asked && !!navigator.userActivation?.isActive)),
   persist: () => { Ghost.flush(); if (typeof InputGhost !== "undefined") InputGhost.flush(); return store.mirrorFlush && store.mirrorFlush(); },
 });
@@ -350,7 +358,7 @@ window.addEventListener("pagehide", () => {
 });
 // LEAVE THE RACE? (#5945): a reload loses the race. Not in TT, menus or automation (a reload would hang).
 window.addEventListener("beforeunload", (e) => {
-  if (navigator.webdriver || G.timeTrial || !(G.state === "race" || G.state === "count")) return;
+  if (Date.now() < leaveAllowedUntil || navigator.webdriver || G.timeTrial || !(G.state === "race" || G.state === "count")) return;
   e.preventDefault(); e.returnValue = "";
 });
 // LOSING FOCUS WHILE VISIBLE pauses too (visibilitychange misses an Alt-Tab): settled 250 ms, not in a friend race or automation.
@@ -501,6 +509,6 @@ for (const t of GESTURE_EVTS) document.addEventListener(t, onFirstGesture, true)
 
 return { wireFirstGesture, paintBuild, wireInstall, wirePhone, paintTiltCalibration, wireLifecycle, initInput };
 }
-  return { create, isActivation };
+  return { create, isActivation, allowLeave };
 })();
 Object.freeze(PlatformSession);

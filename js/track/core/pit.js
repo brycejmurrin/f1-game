@@ -422,19 +422,23 @@ const TrackPit = (function () {
    *  +x right): null outside the complex. `inner` is the lane's track-side
    *  edge (the wall line once the wall has grown, the road edge on the entry
    *  road), `outer` the garage line, `centre` the fast lane's middle and
-   *  `workCentre` the working lane's — where a box is and where a stop sits. */
-  function at(track, s) {
+   *  `workCentre` the working lane's — where a box is and where a stop sits.
+   *  Lerped between nodes, as pit-mesh draws the ribbon; fills `out` if given (#10718). */
+  function at(track, s, out) {
     const p = track && track.pit;
     if (!p) return null;
     const n = track.n, L = track.total;
-    const k = ((Math.round((s / L) * n) % n) + n) % n;
-    const wk = p.w[k];
+    const fi = (((s % L) + L) % L) / L * n;
+    const r0 = Math.round(fi), near = Math.abs(fi - r0) < 1e-9;
+    const fl = near ? r0 : Math.floor(fi), f = near ? 0 : fi - fl, i = ((fl % n) + n) % n, j = (i + 1) % n;
+    const wk = p.w[i] + (p.w[j] - p.w[i]) * f;
     if (!(wk > 0.01)) return null;
-    const vk = p.v[k], sd = p.side, h = track.hw[k], o = p.off;
+    const vk = p.v[i] + (p.v[j] - p.v[i]) * f, sd = p.side, o = p.off;
+    const h = track.hw[i] + (track.hw[j] - track.hw[i]) * f;
     // The CORRIDOR and the WORKING lane ride `b`, not `w`: they exist where the
     // bays do and flare to nothing before and after the row, so the entry road,
     // the exit road and the stretches between are the FAST LANE alone.
-    const bk = p.b ? p.b[k] : wk;
+    const bk = p.b ? p.b[i] + (p.b[j] - p.b[i]) * f : wk;
     const fastIn = h + o.fastIn * vk;
     const fastOut = h + o.fastOut * wk;
     const corrOut = fastOut + (o.corrOut - o.fastOut) * bk;
@@ -448,14 +452,14 @@ const TrackPit = (function () {
     // circuits (`hasBays`) keep the corridor/working-lane maths untouched —
     // including their bay-less entry and exit roads.
     const lane = p.hasBays === false;
-    return {
-      side: sd, w: wk, v: vk,
-      inner: sd * fastIn, outer: sd * workOut,
-      centre: sd * (fastIn + Math.max(fastIn, fastOut)) / 2,
-      fastOut: sd * fastOut, workIn: sd * (lane ? fastIn : corrOut),
-      workCentre: sd * (lane ? (fastIn + fastOut) / 2 : (corrOut + workOut) / 2),
-      width: Math.max(0, workOut - fastIn),
-    };
+    const r = out || {};
+    r.side = sd; r.w = wk; r.v = vk;
+    r.inner = sd * fastIn; r.outer = sd * workOut;
+    r.centre = sd * (fastIn + Math.max(fastIn, fastOut)) / 2;
+    r.fastOut = sd * fastOut; r.workIn = sd * (lane ? fastIn : corrOut);
+    r.workCentre = sd * (lane ? (fastIn + fastOut) / 2 : (corrOut + workOut) / 2);
+    r.width = Math.max(0, workOut - fastIn);
+    return r;
   }
 
   /** The LANE's outer edge at node `k`, beyond `hw` — the garage line where the

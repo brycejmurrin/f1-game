@@ -228,6 +228,11 @@ env:
   # STALE GATE: at most 2 re-gate dispatches per sweep run (4 until #9659 row 1: the 2026-12-09/10 gate pass saw the
   # GITHUB_TOKEN budget reach 0 in four hours); the per-head budget is RETRY_MAX (see `sweep`).
   STALE_MAX: 2
+  # RATE RESERVE (#10852; notes row 2): the GITHUB_TOKEN quota ran out 2026-12-11 05:27-06:00Z and every Land run failed.
+  # Below this many core calls left (`gh api rate_limit` is free), OPTIONAL work waits for the hourly reset: retry's
+  # per-PR re-gate dispatches, the stale sweep, and the train screen's settle poll. Arm, the train build (and its kick)
+  # and Pages keep the reserve. An unreadable rate_limit runs as before. pr-ci-relay.yml's sweep already yields at 150 (#9633).
+  RATE_RESERVE: 300
   # LIVE PLAN (#9702 m1): `plan_ok($author)` over a PR JSON is merge-gate.mjs planRow's pass (ready-gate.mjs
   # planVerdict, Cursor slice and HTML comments included, plus the `[bot]` author exemption) in jq, so post and arm,
   # which run no repo code, re-read the live Plan before success and before each merge route. A body edit that
@@ -506,6 +511,17 @@ jobs:
             fi
             fetched=$(jq -c --argjson p "$pr" '. + [$p]' <<<"$fetched")
           done <<<"$numbers"
+          # EARLY WORKFLOW_RUN FILTER (#10852; docs/notes/actions-api-burn-2026-12-09.md row 6): a PR's CI completion
+          # where no fetched PR asks (no `land`, not armed, not a `train/` head) ends here, after the one `pulls/<n>`
+          # read per PR: no gate-status read, no pause or open-pulls read, no post job. A PR that gets `land` while its
+          # CI runs is re-gated by the label event, and `land` removed was invalidated by the unlabeled event.
+          if [ "$EVENT" = workflow_run ] && [ "$train" != true ] \
+              && jq -e 'all(.[]; ([.labels[]?.name] | index("land") == null) and .auto_merge == null
+                and ((.head.ref // "") | startswith("train/") | not))' <<<"$fetched" >/dev/null; then
+            echo "::notice::$RUN_NAME completion on PR(s) [$(jq -r 'map("#\(.number)") | join(" ")' <<<"$fetched")]: none asks to land; nothing to re-gate"
+            printf '%s\n' validated_tip= landable=false 'prs=[]' 'notasked=[]' 'disarm=[]' paused=false "at=$at" attempt=0 kick=false 'postonly=[]' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           # A pushed car invalidates the whole fold. Release its unchanged siblings as well, and let
           # train cleanup rebuild the wrapper. A direct PR event does not contain the rest of the board.
           fetched=$(jq -c '
@@ -845,7 +861,7 @@ jobs:
             [ -n "$aid" ] || continue
             run=$(gh api "repos/$R/actions/runs/$rid" --jq '"\(.path) \(.event) \(.head_branch) \(.repository.full_name)"') || continue
             read -r wpath wevent wbranch wrepo <<<"$run"
-            [ "${wpath%%@*}" = .github/workflows/land.yml ] && [ "$wrepo" = "$R" ] || continue
+            [[ "${wpath%%@*}" = .github/workflows/land.yml && "$wrepo" = "$R" ]] || continue
             case "$wevent" in
               pull_request_target|workflow_run) ;;
               push|schedule|workflow_dispatch) [ "$wbranch" = "$DEPLOY_BRANCH" ] || continue ;;
@@ -1926,6 +1942,7 @@ jobs:
           ARM_RETRY: ${{ needs.arm.outputs.retry }}
           KICK: ${{ (needs.post.outputs.kick == 'true' || needs.resolve.outputs.kick == 'true') && 'true' || 'false' }}
           RED: ${{ needs.post.outputs.red }}
+          RESERVE_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           a=0; [[ "${ATTEMPT:-}" =~ ^[0-9]{1,3}$ ]] && a=$ATTEMPT
@@ -1965,6 +1982,14 @@ jobs:
             fi
           fi
           [ "$list" != "[]" ] || exit 0
+          # RATE RESERVE (#10852): each re-gate dispatch starts a Land run whose resolve spends GITHUB_TOKEN. Below
+          # RATE_RESERVE calls left (read on GITHUB_TOKEN, free) none is dispatched; the train kick above still is, and
+          # the next tip pass or sweep re-gates. An unreadable rate_limit dispatches as before.
+          left=$(GH_TOKEN="$RESERVE_TOKEN" gh api rate_limit --jq '.resources.core.remaining' 2>/dev/null) || left=""
+          if [[ "$left" =~ ^[0-9]+$ ]] && [ "$left" -lt "$RATE_RESERVE" ]; then
+            echo "::notice::rate reserve: $left GITHUB_TOKEN calls left (reserve $RATE_RESERVE); re-gate dispatches skipped, the next train or sweep re-gates" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           # P1 (#6379, the land-trigger churn note: 33 of 105 land-gate runs were this chain). Only one PR can
           # merge per tip, so re-gate only the HEAD of the land queue, in resolve's order: train, then priority, then
           # oldest. The queue is the ready, unarmed `land` PRs without `hold` whose `gate` is a success or a "tip moved"
@@ -2072,16 +2097,26 @@ jobs:
       # minutes answers for this one. Matched on that step, never the job: a sweep that skipped here also concludes
       # success, and counting it would make every later sweep skip forever. Unreadable history (403, rate limit, error)
       # SKIPS the sweep — never sweep anyway (class of #4666 / #6029).
+      # RATE RESERVE (#10852): the sweep is optional catch-up; below RATE_RESERVE GITHUB_TOKEN calls left (each re-gate
+      # it dispatches spends GITHUB_TOKEN in that run's resolve) it waits for the next cron. Read on GITHUB_TOKEN
+      # (`rate_limit` is free) first in this step, before the history reads, and again in the re-gate step for the cron
+      # and a stale dispatch; an unreadable one sweeps as before.
       - name: Rate limit (one push-driven sweep per SWEEP_GAP_MIN)
         id: rate
         if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
+          RESERVE_TOKEN: ${{ github.token }}
           SWEEP_GAP_MIN: "20"
           RUN_ID: ${{ github.run_id }}
         run: |
           set -uo pipefail
           R="$GITHUB_REPOSITORY"
+          left=$(GH_TOKEN="$RESERVE_TOKEN" gh api rate_limit --jq '.resources.core.remaining' 2>/dev/null) || left=""
+          if [[ "$left" =~ ^[0-9]+$ ]] && [ "$left" -lt "$RATE_RESERVE" ]; then
+            echo "::notice::rate reserve: $left GITHUB_TOKEN calls left (reserve $RATE_RESERVE); stale sweep skipped until the next cron" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
           since=$(date -u -d "-${SWEEP_GAP_MIN} min" +%Y-%m-%dT%H:%M:%SZ)
           ids=$(gh api "repos/$R/actions/workflows/land.yml/runs?created=>=$since&per_page=50" \
             --jq "[.workflow_runs[] | select(.id != $RUN_ID) | .id] | .[]") \
@@ -2100,10 +2135,16 @@ jobs:
         if: steps.rate.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
+          RESERVE_TOKEN: ${{ github.token }}
         run: |
           set -uo pipefail
           R="$GITHUB_REPOSITORY"
           say() { echo "$1" | tee -a "$GITHUB_STEP_SUMMARY"; }
+          left=$(GH_TOKEN="$RESERVE_TOKEN" gh api rate_limit --jq '.resources.core.remaining' 2>/dev/null) || left=""
+          if [[ "$left" =~ ^[0-9]+$ ]] && [ "$left" -lt "$RATE_RESERVE" ]; then
+            say "::notice::rate reserve: $left GITHUB_TOKEN calls left (reserve $RATE_RESERVE); stale sweep skipped until the next cron"
+            exit 0
+          fi
           # merge_paused (finding 7, 2026-11-21): true only while the open `Dispatch` issue carries dispatch:merge-pause AND
           # that label's newest `labeled` event is the repository owner's own click (no app), as dispatch.mjs counts it; an
           # agent's pause is ignored. Prints true|false; fails, printing nothing, when a read fails.
@@ -2301,7 +2342,7 @@ jobs:
                      and (.status as $s | ["queued", "waiting", "pending", "in_progress"] | index($s)))]
                   | sort_by(if .status == "in_progress" then 1 else 0 end) | .[] | "\(.id) \(.status)"' 2>/dev/null) || rows=""
           while read -r id st; do
-            [ -n "$id" ] && [ "$id" != "$RUN_ID" ] || continue
+            [[ -n "$id" && "$id" != "$RUN_ID" ]] || continue
             if [ "$st" != in_progress ]; then pending="$id ($st)"; break; fi
             js=$(gh api "repos/$R/actions/runs/$id/jobs?per_page=100" \
               --jq '[.jobs[] | select(.name == "merge train screen") | .status] | first // ""' 2>/dev/null) || js=""
@@ -2457,6 +2498,13 @@ jobs:
           # GITHUB_TOKEN jobs read per building run. A train build takes 2-4 min, so 6 min still covers it; the cap
           # only fails open (one early screen), and the CONFIRM_S read below still guards the settle race (#9503).
           poll=${BUILD_POLL_S:-45}; tries=${BUILD_WAIT_TRIES:-8}
+          # RATE RESERVE (#10852): the settle poll is optional (it only fails open into an early screen); below
+          # RATE_RESERVE calls left it screens at once and leaves the rest of the hour to arm, the build and Pages.
+          left=$(gh api rate_limit --jq '.resources.core.remaining' 2>/dev/null) || left=""
+          if [[ "$left" =~ ^[0-9]+$ ]] && [ "$left" -lt "$RATE_RESERVE" ]; then
+            echo "::notice::rate reserve: $left GITHUB_TOKEN calls left (reserve $RATE_RESERVE); settle poll skipped, screening at once" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           # building <run id>: prints 1 while that run's screen succeeded and its build job is absent or not completed,
           # or (SETTLE RACE, #9503 rec 1: run 48140723798 logged "waited 0" at 19:26:04Z, 5 s after run 48138961821's
           # build job started) its build job started, or its screen succeeded, in the last RECENT_S seconds.

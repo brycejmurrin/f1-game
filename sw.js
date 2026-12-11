@@ -33,7 +33,9 @@ const VOICE_CACHE = CACHE_PREFIX + "voice";
 // Cache.keys() insertion order (https://w3c.github.io/ServiceWorker/#cache-keys;
 // a re-put moves a key to the end). An ETag-equal response skips its write, so
 // a pack in steady use keeps its slot only until 6 newer ids land; a miss is
-// just a network re-download. Pruned after a put, never on the read path.
+// just a network re-download. Prune runs before a new id's put (#10879:
+// put-then-prune threw QuotaExceededError and the eviction never ran) and
+// again after, so a write stays at VOICE_KEEP_IDS. Never on the read path.
 const VOICE_KEEP_IDS = 6;
 // A navigation / version.json fetch races this before the cache answers.
 const NAV_RACE_MS = 3000;
@@ -119,6 +121,7 @@ const STAMPED_LAZY = [
   "js/lighting/presets.js",
   "js/lighting/tuner-panel.js",
   "js/net/",
+  "js/overlay/render.js",
   "js/perf/bench-capture.js",
   "js/perf/bench-run.js",
   "js/perf/bench-summary.js",
@@ -163,6 +166,7 @@ const STAMPED_LAZY = [
   "js/ui/layout-presets.js",
   "js/ui/learn-door.js",
   "js/ui/look-avail.js",
+  "js/ui/panel-dock.js",
   "js/ui/photo-frame-editor.js",
   "js/ui/photo-library.js",
   "js/ui/photo-studio-ui.js",
@@ -333,11 +337,14 @@ function isRuntimeOnlyOptional(u) {
     || /^js\/xr\//.test(u)
     || /^js\/camera\/(tuner-panel|flyby-editor)\.js$/.test(u);
 }
-// Each Learn lesson has its own index.html; it must never boot the game as a fallback.
 // assets/hd/ (#7919 C0): a relative URL or a path. Pure.
 function isHdAsset(u) { return /(?:^|\/)assets\/hd\//.test(String(u)); }
+// Each Learn lesson has its own index.html; nothing under learn/ ever boots the game as a
+// fallback, the extensionless `learn/<slug>/` included (its relative assets 404 under the
+// lesson path in the game shell, #10919).
+function isLearnPath(pathname) { return /\/learn(?:\/|$)/.test(pathname); }
 function isShellDocument(url) {
-  if (/\/learn\/[^/]+\/index\.html$/.test(url.pathname)) return false;
+  if (isLearnPath(url.pathname)) return false;
   return /\/index\.html$/.test(url.pathname) || !/\.[A-Za-z0-9]+$/.test(url.pathname);
 }
 function isBackgroundOptional(u) {
@@ -772,8 +779,10 @@ async function precacheAssetLists() {
     // @gen-shell:sw-optional
     // ROOT PAGES — answered offline under their own URL, never by the game shell
     "controller.html",
-    // Shared companion scripts outside the game shell
+    "overlay.html",
+    // Companion-page scripts outside the game shell (controller.html, overlay.html)
     "js/ui/companion-return.js",
+    "js/overlay/render.js",
     // DEFERRED renderer backends (no <script> tag; injected on opt-in)
     "js/render/glx/shaders/glsl-chunks.js",
     "js/render/glx/shaders/glsl-lit.js",
@@ -827,7 +836,6 @@ async function precacheAssetLists() {
     "js/render/three/tlx-debug.js",
     "js/render/three/tlx-warmprobe.js",
     "js/render/three/tlx-softblit.js",
-    "js/render/shared/lod-select.js",
     "js/render/three/tlx.js",
     // LAZY_RACE — race payload every race needs
     "js/data/garage-entrance-motion.js",
@@ -1168,6 +1176,7 @@ async function precacheAssetLists() {
     "js/ui/appearance-studio-ui.js",
     "js/ui/photo-library.js",
     "js/ui/photo-studio-ui.js",
+    "js/ui/panel-dock.js",
     "js/ui/photo-frame-editor.js",
     // LAZY_SAVES_DATA — SAVES & DATA body (collect / apply / files UI) behind the SettingsExport façade
     "js/ui/save-health.js",
@@ -1972,13 +1981,37 @@ async function offlineStatus() {
 function voiceIdOf(req) {
   return new URL(req.url).pathname.split("/").pop().split(".")[0];
 }
-async function pruneVoiceCache(cache) {
+// `incomingId` set: this prune runs BEFORE the put. A persona that is not
+// already cached needs a free slot, or the put of its bytes is the call that
+// hits the quota and the eviction never happens (#10879).
+async function pruneVoiceCache(cache, incomingId) {
   const keys = await cache.keys();
   const last = new Map();   // id -> index of its newest key
   keys.forEach((r, i) => last.set(voiceIdOf(r), i));
-  if (last.size <= VOICE_KEEP_IDS) return;
-  const keep = new Set([...last].sort((a, b) => b[1] - a[1]).slice(0, VOICE_KEEP_IDS).map((e) => e[0]));
+  const adding = incomingId && !last.has(incomingId) ? 1 : 0;
+  const limit = VOICE_KEEP_IDS - adding;
+  if (last.size <= limit) return;
+  const keep = new Set([...last].sort((a, b) => b[1] - a[1]).slice(0, limit).map((e) => e[0]));
   await Promise.all(keys.filter((r) => !keep.has(voiceIdOf(r))).map((r) => cache.delete(r)));
+}
+// One more persona, not the id we are trying to store. Used when the put still
+// throws QuotaExceededError after the pre-put prune: the .json can fit in the
+// slot a small pack left, and the .bin that follows it does not (#10879).
+function isQuotaExceeded(err) {
+  return !!err && (err.name === "QuotaExceededError" || err.code === 22);
+}
+async function evictOldestOtherVoice(cache, keepId) {
+  const keys = await cache.keys();
+  const last = new Map();
+  keys.forEach((r, i) => {
+    const id = voiceIdOf(r);
+    if (id !== keepId) last.set(id, i);
+  });
+  if (!last.size) return false;
+  let oldest = null;
+  for (const [id, i] of last) if (oldest === null || i < last.get(oldest)) oldest = id;
+  await Promise.all(keys.filter((r) => voiceIdOf(r) === oldest).map((r) => cache.delete(r)));
+  return true;
 }
 // `staleFirst` (the build-keyed pack manifest, isBuildKeyedManifest): a cached
 // copy answers at once and the network revalidates behind it.
@@ -1997,7 +2030,29 @@ function packNetworkFirst(event, req, fixedCache, staleFirst) {
         }
         const cache = fixedCache ? await openCache(fixedCache) : await runtimeCache();
         if (!cache) return;
-        await cache.put(req, copy);
+        // Voice only. Other caches still put once; a quota error there is still
+        // swallowed by noteCacheWriteFail, and nothing is evicted. A voice put
+        // that still exceeds the quota evicts one other persona and retries
+        // once, so the .bin can land after its small .json took the first slot.
+        if (fixedCache === VOICE_CACHE) {
+          const id = voiceIdOf(req);
+          await pruneVoiceCache(cache, id).catch(() => {});
+          let spare = copy.clone();
+          try {
+            try {
+              await cache.put(req, copy);
+            } catch (err) {
+              if (!isQuotaExceeded(err) || !await evictOldestOtherVoice(cache, id)) throw err;
+              const retry = spare;
+              spare = null;
+              await cache.put(req, retry);
+            }
+          } finally {
+            if (spare && spare.body) spare.body.cancel().catch(() => {});
+          }
+        } else {
+          await cache.put(req, copy);
+        }
         if (fixedCache === VOICE_CACHE) await pruneVoiceCache(cache).catch(() => {});
       })().catch(noteCacheWriteFail);
     }
@@ -2291,7 +2346,10 @@ self.addEventListener("fetch", (event) => {
       const ownURL = new URL(url.href);
       ownURL.search = "";
       ownURL.hash = "";
-      const own = (await matchPreferCurrent(req)) || (url.search && await matchPreferCurrent(ownURL.href));
+      const own = (await matchPreferCurrent(req)) || (url.search && await matchPreferCurrent(ownURL.href))
+        // A lesson directory URL answers from its precached index.html (#10919).
+        || (isLearnPath(url.pathname) && !/\.\w+$/.test(url.pathname)
+          && await matchPreferCurrent(ownURL.href.replace(/\/?$/, "/index.html")));
       if (own) return own;
       // The GAME shell answers only the game's own address ("/", a directory
       // URL, "/index.html", or an extensionless deep link). Another root page

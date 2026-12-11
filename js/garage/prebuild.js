@@ -426,6 +426,7 @@ const GaragePrebuild = (function () {
     // presented its opacity-0 start for seconds).
     // A pit stop keeps the race on the canvas until the drive-in, so it opens uncovered.
     let cover = null;   // { el, gen, seen }: gen = soft blit generation the first frame submitted (-1: none yet)
+    let coverRaf = 0;   // the queued coverTick; coverDown cancels it so the next raise does not start a second loop
     function coverUp() {
       const host = $("carsetup");
       if (!host || typeof document === "undefined") return;
@@ -440,19 +441,22 @@ const GaragePrebuild = (function () {
       el.hidden = false;
       const first = !cover;
       cover = { el, gen: -1, seen: false, at: now() };
-      if (first) requestAnimationFrame(coverTick);
+      if (first) coverRaf = requestAnimationFrame(coverTick);
     }
     // coveredMs (#7908): tap → the cover dropped over a DRAWN frame, so a cold garage's whole covered window is on record.
     // A garage the curtain HOLDS shows the plate, never a bare black canvas (#7908, Bryce's A, 2026-12-02): a pit visit opens uncovered over the race frame,
     // and a TLX warm there (or any later re-veil) raises it; it drops on the next drawn frame as on a tap.
     function holdCover() { if (!cover && G.setupPreviewOn) coverUp(); }
     function coverDown() {
+      if (coverRaf && typeof cancelAnimationFrame === "function") cancelAnimationFrame(coverRaf);
+      coverRaf = 0;
       if (cover && firstFrame && firstFrame.coveredMs === null) { firstFrame.coveredMs = ms(now() - cover.at); Log.info("game", `garage cover down ${firstFrame.coveredMs} ms after the tap`); }
       if (cover) cover.el.hidden = true; cover = null;
     }
     // "On screen": the first frame drew (timed() recorded it), the canvas is not veiled, and a
     // soft-present backend has SHOWN the blit that frame submitted. A garage closed first drops it too.
     function coverTick() {
+      coverRaf = 0;
       if (!cover) return;
       const host = $("carsetup");
       if (host && !host.hidden) cover.seen = true;
@@ -462,7 +466,7 @@ const GaragePrebuild = (function () {
         const soft = blitState();
         if ((!soft || soft.shownGen >= cover.gen) && !(canvas && canvas.style.visibility === "hidden")) { coverDown(); return; }
       }
-      requestAnimationFrame(coverTick);
+      coverRaf = requestAnimationFrame(coverTick);
     }
     // Only a blit that reports what it has SHOWN (TLX's async readback) is waited for. GLX's soft
     // canvas sits at opacity 0 over the live #game until it captures on demand, so it is native here.

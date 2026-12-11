@@ -33,6 +33,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { CAM_MODE_IDS } from "../helpers/camera-modes.mjs";
+import { absSrc } from "../helpers/abs-src.mjs";
 
 const require = createRequire(import.meta.url);
 const { createGame } = require("../../tools/lib/game-vm.cjs");
@@ -130,3 +131,30 @@ for (const id of ["vegas", "singapore"]) {
     assert.deepEqual(after, [], `${id}: clear left ${after.length} blocked`);
   });
 }
+
+// #10711 C7: a blocked eye asked FlybyClear.insideProp the same question of the same position up to
+// three times (freeEye's gate, roadClear's gate, the loop's first test) and then once more after the
+// step-in. Each position is asked once per margin now; clearEye stays the one roof safety net.
+test("#10711 C7: freeEye asks each eye position once per margin", async () => {
+  const vm = await import("node:vm");
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("../../js/camera/cam-avoid.js", import.meta.url), "utf8");
+  // One 40 m stand 30-70 m right of a road along +z; the eye starts inside it.
+  const box = { x: 50, z: 0, y: 5, w: 40, d: 40, h: 10 };
+  const asked = [];
+  let lifts = 0;
+  const inBox = (p, m) => Math.abs(p[0] - box.x) < box.w / 2 + m && Math.abs(p[2] - box.z) < box.d / 2 + m &&
+    p[1] > box.y - box.h / 2 - m && p[1] < box.y + box.h / 2 + m;
+  const ctx = vm.createContext({ Math,
+    FlybyClear: { insideProp: (t, p, m) => { asked.push(p.map((v) => v.toFixed(4)).join(",") + "@" + m); return inBox(p, m) ? box : null; },
+      clearEye: (t, e) => { lifts++; return e; } },
+    Tracks: { project: (t, x, z, _, y, out) => { out.s = z; out.lat = x; return out; },
+      sample: (t, s, out) => { out.p = [0, 0, s]; out.r = [1, 0, 0]; out.hw = 7; return out; } } });
+  vm.runInContext(src.replace(/^const CamAvoid\b/m, "globalThis.CamAvoid"), ctx, { filename: absSrc("js/camera/cam-avoid.js") });
+  const track = { def: {} }, frame = { p: [0, 0, 0], r: [1, 0, 0], hw: 7 };
+  const eye = [40, 2, 0];
+  ctx.CamAvoid.freeEye(track, eye, frame);
+  assert.ok(eye[0] < 30 - ctx.CamAvoid.MARGIN + 1e-6, `stepped out of the stand (x ${eye[0].toFixed(2)})`);
+  assert.equal(new Set(asked).size, asked.length, "no position asked twice at one margin:\n" + asked.join("\n"));
+  assert.equal(lifts, 1, "clearEye runs once, as the roof safety net (cam-avoid.test.mjs)");
+});

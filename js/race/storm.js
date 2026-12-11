@@ -48,7 +48,8 @@ const Storm = (function () {
   function strikeAt(seed, k, rate, w, t0, t1) {
     const p = Math.min(0.95, (is(w) ? P_STORM : w === "rain" ? P_RAIN : 0) * (rate > 0 ? rate : 0));
     if (!(p > 0) || h01(seed, k, 1) >= p) return null;
-    const t = (k + 0.05 + 0.9 * h01(seed, k, 2)) * SLOT;
+    // [.25, .75] of the window: strikes >= 4 s apart (photosensitivity, #10819)
+    const t = (k + 0.25 + 0.5 * h01(seed, k, 2)) * SLOT;
     // strikeIn visits the same slot every frame. Reject outside its window
     // before constructing a record (or hashing a thunder delay) nobody uses.
     if (t0 !== undefined && !(t > t0 && t <= t1)) return null;

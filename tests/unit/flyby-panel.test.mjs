@@ -480,9 +480,10 @@ test("solve() is handed the saved list, not just a track and a progress", () => 
 
 test("the panel saves on every edit, and a pristine list clears the key", () => {
   const src = read("js/camera/flyby-editor.js");
-  assert.match(src, /function edited\(\)\s*\{\s*persist\(\);/,
+  assert.match(src, /function edited\(\)\s*\{\s*cancelSoon\(\);\s*persist\(\);/,
     "edited() is the one funnel every mutation goes through — persisting anywhere else means DONE, ESCAPE or " +
     "QUIT can still lose an afternoon of framing");
+  // A slider drag (editing(), #10157 m3) saves once it settles; close and `change` flush it (behaviour tests below).
   assert.match(src, /store\.set\("flybyShots", pristine \? null : savedForm\(list\)\)/,
     "storing a COPY of the shipped default would pin this player to today's shots and ignore every later " +
     "change to them — an unedited list has to clear the key instead");
@@ -888,4 +889,128 @@ test("#10151 m3: the panel's boot loader and the editor's seed are one loader", 
   assert.ok(viaPanel && viaShared, "the saved list loads through both entry points");
   assert.deepEqual(JSON.parse(JSON.stringify(viaShared)), JSON.parse(JSON.stringify(viaPanel)));
   assert.equal(viaShared[0].fov[0], FP.FOV.max);
+});
+
+// ---- #10157 m3: a slider drag must not re-plan the whole run per `input` ----
+// Live (Monza, tip ea784f32): each editor slider tick ran persist() and a full re-plan
+// through __apex.flybyCam on a fresh clone of the list: 12-38 ms median, 100 ms worst.
+// A permissive stand-in for any DOM object the panel touches but this test does not read.
+const anyEl = () => {
+  const vals = new Map();
+  return new Proxy(function () {}, {
+    get(_t, k) {
+      if (vals.has(k)) return vals.get(k);
+      if (k === Symbol.toPrimitive) return () => "";
+      if (k === Symbol.iterator) return function* () {};
+      if (k === "then") return undefined;
+      return anyEl();
+    },
+    set(_t, k, v) { vals.set(k, v); return true; },
+    apply() { return anyEl(); },
+  });
+};
+// An element that records its id and listeners, so the test can drive a real row.
+const rowEl = (created) => {
+  const own = { listeners: {}, addEventListener(t, f) { (own.listeners[t] ||= []).push(f); } };
+  const p = new Proxy(own, {
+    get(t, k) { return k in t ? t[k] : (t[k] = anyEl()); },
+    set(t, k, v) { t[k] = v; return true; },
+  });
+  created.push(p);
+  return p;
+};
+
+function dragHarness() {
+  let clock = 1000, nextId = 1;
+  const timers = new Map();
+  const advance = (ms) => {
+    const end = clock + ms;
+    for (;;) {
+      const due = [...timers.entries()].filter(([, t]) => t.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
+      if (!due) break;
+      timers.delete(due[0]); clock = Math.max(clock, due[1].at); due[1].fn();
+    }
+    clock = end;
+  };
+  const created = [];
+  const els = new Map(), $ = (id) => { if (!els.has(id)) els.set(id, anyEl()); return els.get(id); };
+  const doc = new Proxy({ createElement: () => rowEl(created) }, { get: (t, k) => (k in t ? t[k] : anyEl()) });
+  const saves = [], plans = [];
+  const sb = withM4({ Math, JSON, Object, Array, Number, String, isFinite, Date, console, Map, Set, Promise,
+    Log: { info() {}, warn() {}, debug() {} }, document: doc,
+    performance: { now: () => clock },
+    setTimeout: (fn, ms) => { const id = nextId++; timers.set(id, { fn, at: clock + (ms || 0) }); return id; },
+    clearTimeout: (id) => { timers.delete(id); } });
+  sb.window = sb;
+  const winL = {};
+  sb.addEventListener = (t, f) => { (winL[t] ||= []).push(f); };
+  const pose = (off) => ({ at: "start", off, x: 0, y: 5 });
+  const shot = (id) => ({ id, dur: 0.5, ease: "linear", eye: [pose(0), pose(20)], look: [pose(40), pose(60)], fov: [40, 45] });
+  sb.FlybySeq = { DEFAULT: [shot("a"), shot("b")] };
+  sb.__apex = { flybyCam: (u, list) => { plans.push(JSON.stringify(list)); return null; }, view() {} };
+  vm.runInNewContext(read("js/camera/flyby-panel.js").replace(/^const\b/gm, "var"), sb, { filename: absSrc("js/camera/flyby-panel.js") });
+  vm.runInNewContext(read("js/camera/flyby-editor.js").replace(/^const\b/gm, "var"), sb, { filename: absSrc("js/camera/flyby-editor.js") });
+  const G = new Proxy({ $, els: anyEl(), store: { get: (_k, d) => d, set: (k, v) => { saves.push(v); return true; } },
+    snapGameCam() {}, paused: false }, { get: (t, k) => (k in t ? t[k] : anyEl()) });
+  const ed = sb.FlybyEditor.create(G);
+  $("flyby").hidden = false;                      // isOpen() reads it
+  $("fb-rows").dataset = {};                      // buildRows() runs once per host
+  ed.openFlyby();
+  const row = (id) => created.find((e) => e.id === "fb-in-" + id);
+  return { ed, $, row, saves, plans, advance, timers, winL };
+}
+
+const dragRow = (h, inp, values, gapMs) => {
+  for (const v of values) { inp.value = String(v); inp.oninput(); h.advance(gapMs); }
+};
+
+test("a 20-tick slider drag plans at most once per 100 ms and saves once, after it settles", () => {
+  const h = dragHarness();
+  const inp = h.row("fov0");
+  assert.ok(inp && inp.oninput, "the FOV FROM row exists and is wired");
+  h.plans.length = 0; h.saves.length = 0;
+  const values = Array.from({ length: 20 }, (_, i) => 40 + i);
+  dragRow(h, inp, values, 16);                       // ~one tick per frame for 320 ms
+  assert.ok(h.plans.length >= 2 && h.plans.length <= 5, "throttled preview while dragging, got " + h.plans.length);
+  assert.equal(h.saves.length, 0, "nothing saved mid-drag");
+  h.advance(1000);
+  assert.equal(h.saves.length, 1, "one save once the drag settles");
+  assert.equal(JSON.parse(h.plans.at(-1))[0].fov[0], 59, "the trailing preview flew the last value");
+});
+
+test("release (`change`) flushes the pending save and preview at once", () => {
+  const h = dragHarness();
+  const inp = h.row("eye0-x");
+  assert.ok(inp, "the eye x row exists");
+  h.plans.length = 0; h.saves.length = 0;
+  dragRow(h, inp, [3, 4, 5], 10);
+  const before = h.plans.length;
+  for (const f of inp.listeners.change || []) f();
+  assert.equal(h.saves.length, 1, "the release saved");
+  assert.equal(h.plans.length, before + 1, "the release previewed the final value");
+  assert.equal(h.timers.size, 0, "nothing left pending");
+  h.advance(1000);
+  assert.equal(h.saves.length, 1, "no second save after the flush");
+});
+
+test("closing mid-drag saves the edit and never previews after the panel is gone", () => {
+  const h = dragHarness();
+  const inp = h.row("fov1");
+  h.plans.length = 0; h.saves.length = 0;
+  dragRow(h, inp, [50, 51, 52], 10);
+  const before = h.plans.length;
+  h.ed.closeFlyby(false);
+  assert.equal(h.saves.length, 1, "the pending edit was saved on close");
+  h.advance(1000);
+  assert.equal(h.plans.length, before, "no preview fired after close");
+});
+
+test("a tab closed mid-drag (pagehide) still saves the edit", () => {
+  const h = dragHarness();
+  const inp = h.row("fov0");
+  h.saves.length = 0;
+  dragRow(h, inp, [41, 42], 10);
+  assert.equal(h.saves.length, 0, "still inside the settle window");
+  for (const f of h.winL.pagehide || []) f();
+  assert.equal(h.saves.length, 1, "pagehide saved the pending edit");
 });

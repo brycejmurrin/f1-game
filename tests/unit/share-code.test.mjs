@@ -686,6 +686,11 @@ test("card lap codes (APXC1) round-trip in a short link that fits the QR", () =>
     assert.equal(ShareCode.decode(bad).ok, false, bad);
   }
   assert.equal(ShareCode.encode("lap", { track: "atlantis" }).ok, false);
+  // #10715: encode never writes a time >= 3600 s, so a code carrying one is corrupt, not a target-less challenge.
+  for (const ms of ["0", "3600000", "9999999"]) assert.equal(ShareCode.decode("APXC1.l.monza~-~" + ms).ok, false, ms);
+  const edge = ShareCode.decode("APXC1.l.monza~-~3599999");
+  assert.equal(edge.ok, true);
+  assert.equal(edge.time, 3599.999);
 });
 
 test("consuming a lap link stages only: never startRace or gridUp, and a past day never selects the Daily", async () => {

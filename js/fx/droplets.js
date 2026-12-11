@@ -102,10 +102,23 @@ const Droplets = (function () {
     const peak = Math.max(red, green, blue, 1e-6), a = Math.min(0.55, weight * 0.3 * _spriteReflection) * alpha;
     if (a < 0.002) return;
     const direction = Math.atan2(vy, vx) - angle;
-    g.save(); g.translate(cx, cy); g.rotate(angle); g.scale(rx, ry);
-    g.globalAlpha = a; g.strokeStyle = "rgb(" + Math.round(red / peak * 255) + "," + Math.round(green / peak * 255) + "," + Math.round(blue / peak * 255) + ")";
+    // One matrix write and back, not save/translate/rotate/scale/restore per drop (#10711 F7): the
+    // paint runs at identity (the stretched sprite already resets to it), and only globalAlpha is
+    // read after this — lineWidth and strokeStyle are set fresh by every stroke in the file.
+    const cos = Math.cos(angle), sin = Math.sin(angle), a0 = g.globalAlpha;
+    g.setTransform(cos * rx, sin * rx, -sin * ry, cos * ry, cx, cy);
+    g.globalAlpha = a; g.strokeStyle = _hlRgb(Math.round(red / peak * 255), Math.round(green / peak * 255), Math.round(blue / peak * 255));
     g.lineWidth = Math.min(0.18, 1.2 * _dpr / Math.max(1, Math.min(rx, ry)));
-    g.beginPath(); g.arc(0, 0, 1, direction - 0.45, direction + 0.45); g.stroke(); g.restore();
+    g.beginPath(); g.arc(0, 0, 1, direction - 0.45, direction + 0.45); g.stroke();
+    g.resetTransform(); g.globalAlpha = a0;
+  }
+  // The highlight's colour is the lights' mix, normalised to its peak: one light (the common case)
+  // gives the same string for every drop, so it is built once per colour, not once per drop.
+  let _hlKey = -1, _hlStr = "";
+  function _hlRgb(r, gn, b) {
+    const k = (r << 16) | (gn << 8) | b;
+    if (k !== _hlKey) { _hlKey = k; _hlStr = "rgb(" + r + "," + gn + "," + b + ")"; }
+    return _hlStr;
   }
   function waterLens() { return _waterOn && _shown && _n ? waterField : null; }
 

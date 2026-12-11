@@ -112,9 +112,9 @@ const OverlayRender = (function () {
         out.el.hidden = i >= limit || !row;
         if (!row || i >= limit) continue;
         const key = [row.pos, row.code, row.team, row.interval, row.tyre, row.pit, row.out, row.you].join("|");
-        out.el.style.transform = "translate3d(0," + ((Math.max(1, row.pos) - 1) * 34) + "px,0)";
         if (key === out.key) continue;
         out.key = key;
+        out.el.style.transform = "translate3d(0," + ((Math.max(1, row.pos) - 1) * 34) + "px,0)";
         text(out.pos, row.pos);
         text(out.code, row.code);
         text(out.gap, row.out ? "OUT" : row.pos === 1 ? "LEADER" : row.pit ? "PIT" : row.interval == null ? "" : "+" + Number(row.interval).toFixed(2));
@@ -273,27 +273,32 @@ const OverlayRender = (function () {
       painter.paint(waitingFrame());
       // Same-browser feed: a game tab of this origin publishes once it hears us.
       if (typeof OverlayBridge !== "undefined") {
-        const feed = watch(painter, {
-          now: () => performance.now(),
-          setInterval: (fn, ms) => window.setInterval(fn, ms),
-          clearInterval: (id) => window.clearInterval(id),
-          hello: () => { if (sub) sub.hello(); },
-        });
-        const sub = OverlayBridge.subscribe((frame) => feed.frame(frame));
-        if (typeof window !== "undefined" && window.addEventListener) {
-          window.addEventListener("pagehide", () => { feed.stop(); if (sub) sub.close(); }, { once: true });
-        }
+        const start = () => {
+          let sub = null;
+          const feed = watch(painter, {
+            now: () => performance.now(),
+            setInterval: (fn, ms) => window.setInterval(fn, ms),
+            clearInterval: (id) => window.clearInterval(id),
+            hello: () => { if (sub) sub.hello(); },
+          });
+          sub = OverlayBridge.subscribe((frame) => feed.frame(frame));
+          return () => { feed.stop(); if (sub) sub.close(); };
+        };
+        lifecycle(start, () => { painter.clear(); painter.paint(waitingFrame()); });
       }
       return painter;
     }
     const started = performance.now();
     const paint = () => painter.paint(demoFrame((performance.now() - started) / 1000));
-    paint();
-    const demoTimer = window.setInterval(paint, 250);
-    if (typeof window !== "undefined" && window.addEventListener) {
-      window.addEventListener("pagehide", () => window.clearInterval(demoTimer), { once: true });
-    }
+    lifecycle(() => { paint(); const demoTimer = window.setInterval(paint, 250); return () => window.clearInterval(demoTimer); });
     return painter;
+  }
+  // #10710 O2: pagehide closes the feed (bfcache-eligible); a bfcache restore starts a fresh one.
+  function lifecycle(start, reset) {
+    let stop = start();
+    if (typeof window === "undefined" || !window.addEventListener) return;
+    window.addEventListener("pagehide", () => { if (stop) stop(); stop = null; });
+    window.addEventListener("pageshow", (e) => { if (e && e.persisted && !stop) { if (reset) reset(); stop = start(); } });
   }
 
   return { MAX_ROWS, FLASH_MS, STALE_MS, options, create, watch, waitingFrame, demoFrame, boot, contrast, ink };

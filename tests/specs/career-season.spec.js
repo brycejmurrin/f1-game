@@ -225,16 +225,19 @@ test.describe.parallel("Career — the rollover", () => {
     await boot(page);
     await startCareer(page);
     const years = await page.evaluate(() => {
+      // The 5-season cap (#10581) ends a new career before HISTORY_MAX, so this
+      // seeds a save from before the cap with a full archive (2016-2025).
+      const c = window.__apex.career();
+      c.history = Array.from({ length: 10 }, (_, k) => ({ year: 2016 + k, team: c.team, pos: 10, pts: 0, cPos: 10, cPts: 0, wins: 0, podiums: 0 }));
+      c.tally = { seasons: 10, wins: 0, podiums: 0, titles: 0, cTitles: 0, pts: 0 };
       // rollover() archives only a finished season (#9049 B1); no race is loaded, so close it by hand.
-      for (let i = 0; i < 14; i++) {
-        window.__apex.career().season.round = window.__apex.careerState().rounds;
-        window.__apex.careerRollover();
-      }
+      c.season.round = window.__apex.careerState().rounds;
+      window.__apex.careerRollover();
       return window.__apex.career().history.map((h) => h.year);
     });
     expect(years.length).toBe(10);
-    expect(years[0]).toBe(2030);
-    expect(years[9]).toBe(2039);
+    expect(years[0]).toBe(2017);
+    expect(years[9]).toBe(2026);
   });
 
   test("the rollover develops the grid: drivers drift, teams regress toward their tier", async ({ page }) => {
@@ -265,6 +268,7 @@ test.describe.parallel("Career — the rollover", () => {
     // 0-2 swaps a year by design, so one winter can legitimately draw none.
     const seats = await page.evaluate(() => {
       for (let i = 0; i < 8 && !Object.keys(window.__apex.career().seats).length; i++) {
+        window.__apex.career().tally.seasons = 0;   // under the 5-season cap (#10581), so all 8 winters run
         window.__apex.career().season.round = window.__apex.careerState().rounds;   // finished season (#9049 B1)
         window.__apex.careerRollover();
       }

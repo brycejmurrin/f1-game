@@ -114,6 +114,11 @@ const ApexGpuCapture = (function () {
 
   function disable() {
     loadGeneration++;
+    // Finish an in-flight capture first (it clears its timer and token), so a
+    // late onCapture or the timeout cannot repopulate lastSummary after off.
+    if (activeCapture) activeCapture.done({ ok: false, reason: "disabled" });
+    captureToken = null;
+    activeCapture = null;
     mode = null;
     spector = null;
     lastSummary = null;
@@ -189,6 +194,7 @@ const ApexGpuCapture = (function () {
     if (!canvas) return Promise.resolve({ ok: false, reason: "no_canvas", status: status() });
     return new Promise(function (resolve) {
       let settled = false;
+      let timer = null;
       const token = {};
       if (activeCapture) activeCapture.done({ ok: false, reason: "superseded" });
       const onCap = function (cap) {
@@ -202,6 +208,7 @@ const ApexGpuCapture = (function () {
       const done = function (summary) {
         if (settled) return;
         settled = true;
+        if (timer !== null) { clearTimeout(timer); timer = null; }
         if (activeCapture && activeCapture.token === token) activeCapture = null;
         if (captureToken === token) captureToken = null;
         try {
@@ -237,7 +244,8 @@ const ApexGpuCapture = (function () {
         done({ ok: false, reason: "capture_threw", message: (e && e.message) || String(e) });
         return;
       }
-      setTimeout(function () {
+      if (settled) return;
+      timer = setTimeout(function () {
         done({ ok: false, reason: "capture_timeout", status: status() });
       }, 8000);
     });
@@ -247,21 +255,17 @@ const ApexGpuCapture = (function () {
     const findings = lintFindings.slice();
     let redundant = null;
     try {
-      // Same trap as __apex.diag: only sniff #game when the bound api is already
-      // WebGL2; otherwise a throwaway canvas for the GMAN helper.
+      // Only the live WebGL2 #game context carries webgl-lint's GMAN helper.
+      // On any other api, report redundant:null: a throwaway context would only
+      // report its own empty counters. getAndResetRedundantCallInfo() resets the
+      // counters, so each "findings" read covers the calls since the last read.
       const api = (typeof GLX !== "undefined" && GLX.backendState)
         ? GLX.backendState().api : null;
       const live = api === "webgl2" ? gameCanvas() : null;
-      const canvas = live || (typeof document !== "undefined"
-        ? document.createElement("canvas") : null);
-      const gl = canvas && (canvas.getContext("webgl2") || canvas.getContext("webgl"));
+      const gl = live && live.getContext("webgl2");
       const ext = gl && gl.getExtension && gl.getExtension("GMAN_debug_helper");
       if (ext && typeof ext.getAndResetRedundantCallInfo === "function") {
         redundant = ext.getAndResetRedundantCallInfo();
-      }
-      if (!live && gl) {
-        const lose = gl.getExtension("WEBGL_lose_context");
-        if (lose) setTimeout(function () { lose.loseContext(); }, 0);
       }
     } catch (_) { /* context may be lost or TLX-owned */ }
     return {

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- @gen-shell:csp -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-JBy1q0kcKSe1ARXNWbLxHVfkaxok6O0+yCEsUNACT2A=' 'wasm-unsafe-eval' https://sdk.scdn.co https://browser.sentry-cdn.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' data: blob: https: wss: ws://127.0.0.1:* ws://localhost:* http://127.0.0.1:* http://localhost:*; worker-src 'self' blob:; frame-src 'self' https://sdk.scdn.co; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-ojXY14RffzILEgfNKLVAgKXcHdhYw0oUOJAloLsYv58=' 'wasm-unsafe-eval' https://sdk.scdn.co https://browser.sentry-cdn.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' data: blob: https: wss: ws://127.0.0.1:* ws://localhost:* http://127.0.0.1:* http://localhost:*; worker-src 'self' blob:; frame-src 'self' https://sdk.scdn.co; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <!-- /@gen-shell:csp -->
 <title>Apex 26 — frame cost bench</title>
 <!--
@@ -257,19 +257,17 @@ const PHASES = [
 
 // REACHING THE GAME'S GLOBALS FROM THIS PAGE.
 //
-// js/render/glx.js declares `const GLX`, and a script-level const is a LEXICAL
-// binding in the frame's global environment — it is NOT a property of that
-// frame's window. So `win.GLX` is undefined, always, and every reader here that
-// used it silently degraded: env.backend fell through to the hardcoded
-// "webgl2" for every run whatever actually bound, and env.three (the
-// see-through-car check, with a comment explaining why it matters) was null
-// every time. A diagnostic that cannot fail loudly is worse than no diagnostic.
-//
-// win.eval runs in THAT frame's global scope, where the lexical binding is
-// visible. Same-origin, so this is allowed.
-function gval(win, expr) {
-  try { return win.eval("(typeof (" + expr + ") !== 'undefined') ? (" + expr + ") : null"); }
-  catch (e) { return null; }
+// GLX is a `var` in js/render/shared/glx-facade.js, so it IS a property of the
+// framed window: read it directly. Never `win.eval` — the page CSP has no
+// 'unsafe-eval', so eval throws an EvalError, the catch swallowed it, and every
+// report said backend "unknown" with a null lamp state (#10850).
+// gcall(win, "GLX", "backendState") → win.GLX.backendState(), or null when the
+// object or the method is missing or the call throws.
+function gcall(win, name, method) {
+  try {
+    const obj = win[name];
+    return obj && typeof obj[method] === "function" ? obj[method]() : null;
+  } catch (e) { return null; }
 }
 
 // Where every run starts. The grid (not mid-lap) so the field is packed and the
@@ -413,7 +411,7 @@ async function run() {
   // (lsp_callers __tlx → symbol not found; TLX retired). The old readers always
   // fell through to a hardcoded "webgl2" / null. Read backendState().api
   // instead — the same shape __apex.diag() uses (js/render/glx/glx.js).
-  const gfxState = gval(win, "GLX && typeof GLX.backendState === 'function' && GLX.backendState()");
+  const gfxState = gcall(win, "GLX", "backendState");
   const env = {
     build: (win.document.querySelector('meta[name="apex-build"]') || {}).content || null,
     sha: (win.document.querySelector('meta[name="apex-sha"]') || {}).content || null,
@@ -468,7 +466,7 @@ async function run() {
   // so arms === 0 after settling means that pass has never run in this
   // condition and the row below that turns it off cannot be measuring it.
   const alive = {};
-  const lampSt = gval(win, "GLX && GLX.lampShadowState ? GLX.lampShadowState() : null");
+  const lampSt = gcall(win, "GLX", "lampShadowState");
   alive.lampShadow = lampSt ? lampSt.arms > 0 : null;
   alive.lampShadowState = lampSt;
   env.alive = alive;

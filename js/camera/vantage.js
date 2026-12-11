@@ -333,6 +333,11 @@ function _vWallClamp(eye, sAt) {
   eye[0] += cvB.r[0] * d; eye[2] += cvB.r[2] * d;
 }
 
+// Nose-locked under reduce-motion or XR: camTgt - camEye is the XR anchor's forward (#10913).
+function chaseLead(extra) {
+  if (extra.reduceMotion || (typeof XrBoot !== "undefined" && XrBoot.comfort())) return 0;
+  return typeof CockpitOpts !== "undefined" ? CockpitOpts.turnChaseLead() : 0;
+}
 function vantage(track, mode, s, x, spd, now, extra) {
   extra = extra || {};
   if (!isFinite(spd)) spd = 0;
@@ -441,8 +446,7 @@ function vantage(track, mode, s, x, spd, now, extra) {
       // 0 = the car's heading and NOTHING else — AGENTS.md's "the arc must not
       // reach the driver" state. The player opts in with the slider (shipped
       // default: CockpitOpts LEAD_DEFAULT). This moves where the camera looks, never the car.
-      const tcL = driver && typeof CockpitOpts !== "undefined"
-        ? CockpitOpts.turnChaseLead() : 0;
+      const tcL = driver ? chaseLead(extra) : 0;
       let aimX = extra.carPos[0] + hx * 30, aimZ = extra.carPos[1] + hz * 30;
       if (tcL > 0) {
         const lp = aheadPt(30, aimUp, x * 0.4);
@@ -456,7 +460,7 @@ function vantage(track, mode, s, x, spd, now, extra) {
       if (driver) {
         const straight = _straightScr;
         straight[0] = p[0] + t[0] * 30; straight[1] = p[1] + eyeUp - 0.15 + t[1] * 30; straight[2] = p[2] + t[2] * 30;
-        const w = typeof CockpitOpts !== "undefined" ? CockpitOpts.turnChaseLead() : 0; // 0 = nose-locked; shipped 0.35
+        const w = chaseLead(extra); // 0 = nose-locked; shipped 0.35
         const lead = w > 0 ? aheadPt(30, eyeUp - 0.15, x * 0.4) : straight;
         tgt[0] = straight[0] * (1 - w) + lead[0] * w;
         tgt[1] = straight[1] * (1 - w) + lead[1] * w;

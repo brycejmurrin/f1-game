@@ -28,7 +28,6 @@
       const WINTEAL = [0.42, 0.96, 0.94];   // teal accent glass
       const GREEN   = [0.10, 0.56, 0.24];   // Saudi-green livery stripe
       const GOLD    = [0.95, 0.80, 0.12];   // Saudi gold accent
-      const GREY    = [0.72, 0.72, 0.74];   // pale concrete canyon wall
       const MAGENTA = [0.96, 0.28, 0.64];   // neon magenta accent
       const DARKPOLE= [0.09, 0.09, 0.12];   // lamp-pole shaft
       const POOLAMB = [0.44, 0.38, 0.22];   // amber pool on tarmac

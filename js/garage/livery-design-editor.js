@@ -49,7 +49,8 @@ const GarageLiveryDesignEditor = (function () {
       if (!next) return;
       api.flush(); comparing = false; restoring = true;
       for (const key of Object.keys(draft)) if (!Object.hasOwn(next, key)) delete draft[key];
-      Object.assign(draft, next); sync(); api.changed(); restoring = false;
+      // finally: a throw in sync/changed must not leave `restoring` set, or changed() never records again.
+      try { Object.assign(draft, next); sync(); api.changed(); } finally { restoring = false; }
       status.textContent = message;
     }
     const undo = button("UNDO", () => restore(h.undo(), "Previous edit restored."));
@@ -325,12 +326,20 @@ const GarageLiveryDesignEditor = (function () {
     const teamTail = pills.find((b) => b.dataset.csPill === "finStyle:team");
     const kind = teamTail && api.teamId && typeof LiveryTex !== "undefined" && LiveryTex.tailStyleOf && LiveryTex.tailStyleOf(api.teamId);
     if (kind) teamTail.textContent = "TEAM · " + (LABELS[kind] || kind).toUpperCase();
-    bindings.push(() => { Promise.resolve().then(explain); });
+    // #10710 H3: a drag explains once a frame; a commit still explains on the microtask.
+    let qFrame = false, qTick = false, dragging = false;
+    bindings.push(() => {
+      if (dragging && typeof requestAnimationFrame === "function") {
+        if (!qFrame) { qFrame = true; requestAnimationFrame(() => { qFrame = false; explain(); }); }
+      } else if (!qTick) { qTick = true; Promise.resolve().then(() => { qTick = false; explain(); }); }
+    });
     sync();
     return Object.freeze({
       changed(drag) {
         if (comparing) api.preview(draft);
-        comparing = false; if (!restoring) h.record(draft, !!drag); sync();
+        comparing = false; if (!restoring) h.record(draft, !!drag);
+        dragging = !!drag;
+        try { sync(); } finally { dragging = false; }
       },
       // Edits since the editor opened: CANCEL arms before it throws them away (setup-sheet.js).
       dirty: () => JSON.stringify(draft) !== JSON.stringify(h.original()),

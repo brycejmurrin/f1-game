@@ -12,8 +12,8 @@
 
 ## Claude cloud session (`lane:claude`, the default)
 
-The whole of SKILL.md. `subscribe_pr_activity` on the PR while CI runs on your head; no timers while it works
-(AGENTS.md rule 13). A fired session's only input is its one-line address (`ISSUE n` / `CONTINUE PR n` /
+The whole of SKILL.md. `subscribe_pr_activity` on the PR while CI runs on your head, plus the one timer AGENTS.md
+rule 13 allows (a ≤ 50 min `send_later` backstop per push) and no other. A fired session's only input is its one-line address (`ISSUE n` / `CONTINUE PR n` /
 `DEPLOY-RED` / `TASK <slug>`); it reads the rest from GitHub.
 
 ## Cursor cloud agent (`lane:cursor`, self-contained issues only)
@@ -27,10 +27,16 @@ The whole of SKILL.md. `subscribe_pr_activity` on the PR while CI runs on your h
 **PR tools (direct, built-in):** `ManagePullRequest` (actions `create_pr`, `update_pr` incl. the draft→ready
 flip, `post_comment`, `resolve_comment`, `get_ci_status`, `set_pr_status`; it cannot set `draft: true`) and `EditPullRequestLabels`, plus `git push` — they work
 (used on #6114, #6127, #6130). `cursor-github` is read-only for agents. Labels only through `EditPullRequestLabels`; never `land`,
-`priority` or `ratchet-raise` by `gh api` (it reads as Bryce's own click; #7854 G1). Call them directly; never search
+`priority` or `ratchet-raise` by `gh api` (`bash-guard.sh` refuses them from any session but the orchestrator; #7854 G1); `land` only once `ready-gate` exits 0 (AGENTS.md §Coordination worker grant). Call them directly; never search
 `GetDynamicTools` (Cursor's MCP discovery) for them. **Issues:** Cursor has no built-in issue-write tool; claim, comment
 on, file or label an issue with `gh api` REST, the one-label recipe in [`labels.md`](labels.md) (#8087). The ban
-above still holds: never `land`, `priority` or `ratchet-raise` by `gh api`. Never a token read or a browser.
+above still holds: never `priority` or `ratchet-raise` by `gh api`. Never a token read or a browser.
+
+**GitHub identity:** Cursor's `GH_TOKEN` is a classic PAT (`repo` + `workflow`) of the bot account
+`brycejmurrincursor-ctrl`, a write collaborator with its own 5,000/h REST budget, separate from Bryce's. Its writes are
+not Bryce's own click (`byOwner` in `tools/ci/lib/provenance.mjs` needs the owner login), so its `config-ok`, `hold`,
+`priority` or `ratchet-raise` grant nothing. It may still add `land` and `lane:*` under the worker grant. It is not a
+GitHub App token (`APEX_APP_*` stays `land.yml`'s).
 
 **Drafter** — after opening the draft PR, subscribe once with `subscribe_github_ci` (its branch) and
 `subscribe_github_pr` (the PR). Run `node tools/ci/preflip-probe.mjs` at most once per head, with `--skip-units` on a draft.
@@ -39,9 +45,9 @@ A CI notification is not a new task. A red on its own head: fix it, at most
 `node tools/ci/ship-pr.mjs --pr <n>` (exit 0), then ManagePullRequest `draft:false`, then
 EditPullRequestLabels add `land`. On an already-ready PR use `node tools/ci/ready-gate.mjs --pr <n>` instead.
 Many PRs carry `land` at once; the train batches up to 20; never push to `train/**` or `train-next/**`, or to a car of
-an open `train/` PR. Cap spent: refresh Plan and Hand-off, unsubscribe, stop. Never sleep-poll, use timers or shell loops, and never
+an open `train/` PR. Cap spent: refresh Plan and Hand-off, unsubscribe, stop. Never sleep-poll or shell-loop, and no timer beyond AGENTS.md rule 13's one backstop per push, and never
 comment on its own PR (it echoes back as a wake). Fence owner line:
-`owner: cursor:<agent id> until <ISO UTC, at most 4 h ahead>`; at `land` it reads `owner: landing cursor:<agent id>`,
+`owner: cursor:<agent id> until <ISO UTC, at most 4 h ahead>`; at `land` it reads `owner: landing cursor:<agent id> until <ISO UTC>`,
 and a hand-back reads `owner: released cursor:<agent id>` beside a `releases PR #<n>` comment.
 
 Symbols go through apex-lsp (`lsp_outline`, `lsp_definition`, `lsp_callers`, then `lsp_diagnostics` once after
@@ -82,7 +88,8 @@ Write the Hand-off block at the first push, add `lane:codex`, and use
 `owner: codex:<session id> until <ISO UTC>`. The board reports lapsed Codex leases as `FOREIGN-LAPSED`. Any authorized session can
 use the [scoped takeover procedure](../../dispatcher/references/other-hosts.md). The takeover is one call:
 `node tools/ci/gh-body.mjs --adopt --pr <n>` writes the new `owner:` lease and the `adopts PR #<n>` comment, and
-refuses a live non-Codex lease. AGENTS.md stays under 32 KiB; where it names a
+refuses a live non-Codex lease (the tool's check); whether to adopt at all is the one liveness test of
+[`lease.md`](lease.md) §When to adopt, for a Codex owner too (the notice to it is a courtesy, not a wait). AGENTS.md stays under 32 KiB; where it names a
 Claude-only tool (`Monitor`, `run_in_background`, `subscribe_pr_activity`), Codex uses its own equivalent or skips
 the step: for CI, see [`host-watch.md`](host-watch.md) §Codex and Cursor.
 - **Subagents.** Use the current host's native collaboration tools when delegation is requested. Use the

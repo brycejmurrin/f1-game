@@ -68,6 +68,7 @@ import { pathListsFromSource, planTipCures } from "../lib/conflict-cure.mjs";
 import * as localGenerated from "../lib/generated-paths.mjs";
 import { register, release, stop as stopRun } from "../lib/run-pid.mjs";
 import { capForeground, FOREGROUND_CAP_SEC } from "./wait-for.mjs";
+import { fragmentName } from "../check/ratchets.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const argv = process.argv.slice(2);
@@ -96,6 +97,13 @@ export function syncRefusal(v, { forceCleanBehind = false, ontoRedTip = false } 
   if (v.verdict === "tip-red" && !ontoRedTip) return { code: 5, why: "the deploy tip is red on code; wait for the fix to land (the fixer's own branch: --onto-red-tip) (exit 5)" };
   if (v.verdict === "no" && !forceCleanBehind) return { code: 4, why: "no sync needed: push as is (needs-sync verdict `no`) (exit 4)" };
   return null;
+}
+
+/** The lines sync-pr prints for needs-sync's verdict `v`: the verdict line, then its `note` (e.g. "tip-red cannot be
+ *  detected", needs-sync.mjs) when it carries one, so a sync never hides that a check was skipped (#10655). Pure. */
+export function verdictReport(v) {
+  if (!v?.ok) return [`needs-sync could not decide (${v?.error || "no verdict"}); continuing`];
+  return [`${verdictLine(v)} (${v.why})`, ...(v.note ? [`needs-sync note: ${v.note}`] : [])];
 }
 
 /** Loud warning when --force-clean-behind overrides a needs-sync `no`. Pure. Agents must sync only for
@@ -313,6 +321,25 @@ export function returnTo(startedOn, keptBranch, readGit = git, { keepMerge = fal
   return { ok: true, line: `working tree back on ${startedOn}; the attempt is kept on branch ${keptBranch} for inspection` };
 }
 
+/** THE BRANCH'S OWN RATCHET FRAGMENT ON A HAND-BACK (#10550). A merge left in progress hands the commit to the author,
+ *  but the failed merge commit's hook may already have rewritten tests/data/ratchets.d/<branch>.json, or booked into a
+ *  stray fragment named after the local sync branch; the guards then went red on the finished merge over a fragment
+ *  nobody meant to change. Put the PR branch's fragment back exactly as `ref` (the PR head) had it (absent if it had
+ *  none) and drop the stray. `readGit` and `root` are injectable for tests. → the paths restored or removed. */
+export function keepBranchFragment(prBranch, localBranch, ref, { readGit = git, root = ROOT } = {}) {
+  const rel = (n) => `tests/data/ratchets.d/${n}`;
+  const at = (p) => readGit(["cat-file", "-e", `${ref}:${p}`]).code === 0;
+  const drop = (p) => { readGit(["rm", "-q", "--cached", "--ignore-unmatch", "--", p]); fs.rmSync(path.join(root, p), { force: true }); };
+  const own = fragmentName(prBranch), stray = fragmentName(localBranch), done = [];
+  if (own) {
+    if (at(rel(own))) must(readGit(["checkout", ref, "--", rel(own)]), `restore ${rel(own)}`);
+    else drop(rel(own));
+    done.push(rel(own));
+  }
+  if (stray && stray !== own && !at(rel(stray)) && fs.existsSync(path.join(root, rel(stray)))) { drop(rel(stray)); done.push(rel(stray)); }
+  return done;
+}
+
 /** The lines --leave-conflict prints after handing back a conflicted merge on `prBranch`. Pure. */
 export function conflictHandback(prBranch, files) {
   return [
@@ -361,6 +388,8 @@ export async function main() {
   const lock = register(lockName);
   if (!lock.ok) { log(`REFUSED: another sync of ${branch} is running here (pid ${lock.pid}); wait, or stop it with: node tools/ci/sync-pr.mjs ${branch} --stop`); return 3; }
   process.on("exit", () => release(lockName));
+  // The merge commit's hook books ratchet growth into the PR branch's fragment, not one named after sync-pr-<branch>.
+  process.env.APEX_RATCHET_BRANCH = branch;
   // A busy box is a reason to wait, not to refuse (#2663: refused at 4.14 on a box that was idle seconds later).
   const loadWait = waitForLoad(waitMin);
   if (!loadWait.ok) { log(`REFUSED: ${loadWait.error}`); return 3; }
@@ -372,8 +401,7 @@ export async function main() {
     const v = needsSync(branch, { fetch: false, mergeCheck: localMergeGenCheck });
     const forceClean = flag("--force-clean-behind");
     const refusal = syncRefusal(v, { forceCleanBehind: forceClean, ontoRedTip: flag("--onto-red-tip") });
-    if (v.ok) log(`${verdictLine(v)} (${v.why})`);
-    else log(`needs-sync could not decide (${v.error}); continuing`);
+    verdictReport(v).forEach((l) => log(l));
     if (refusal) { log(`REFUSED: ${refusal.why}`); return refusal.code; }
     const ahead = localAheadRefusal(branch);
     if (ahead) { log(`REFUSED: ${ahead.refusal}`); return 6; }
@@ -439,6 +467,10 @@ export async function main() {
     }
   } catch (e) {
     log(`STOPPED: ${e.message}`);
+    if (e.keepMerge) {
+      const kept = keepBranchFragment(branch, localBranch, headAtStart);
+      if (kept.length) log(`ratchet fragment as the branch had it: ${kept.join(", ")}; finish the merge with APEX_RATCHET_BRANCH=${branch} so the hook books into it`);
+    }
     if (flag("--leave-conflict") && !resume && /real conflicts/.test(e.message)) {
       try {
         const h = leaveConflict(branch, localBranch);

@@ -304,7 +304,9 @@ const RealRaceBody = (function () {
         for (let i = 0; plan && i < (made || 0); i++) {
           const rec = typeof TyreModel !== "undefined" && TyreModel.AI_CLASS[plan.seq[i]];
           if (!rec) continue;
-          const lap0 = i ? plan.lapsAt[i - 1] : 0, lap1 = plan.lapsAt[i];
+          // A stop slid past the jump lap is still a stop made: its log ends no later than here.
+          const at = (k) => Math.min(plan.lapsAt[k], c.lap || plan.lapsAt[k]);
+          const lap0 = i ? at(i - 1) : 0, lap1 = at(i);
           past.push({ code: rec.code, id: plan.seq[i], colour: rec.colour, lap0, lap1 });
         }
         cur.lap0 = past.length ? past[past.length - 1].lap1 : (c.lap || 0); cur.lap1 = null;
@@ -389,9 +391,14 @@ const RealRaceBody = (function () {
         c.gear = 5; c.energy = 0.7;
         if (wearOn && a.compound) {
           // The plan's arrays hold only the stops that fit the sim distance, so
-          // the stops "made" are the kept stops before this lap — never the real
-          // stint index, which the dropped stops would put out of step.
-          const made = c.pitPlan && Array.isArray(c.pitPlan.lapsAt) ? c.pitPlan.lapsAt.filter((l) => l < ls).length : a.stint;
+          // the stops "made" are the KEPT stops whose real stint had begun by the
+          // jump lap — never the real stint index (dropped stops put it out of
+          // step), and never the mapped sim laps: planFor slides a stop to
+          // prev+1, so a stop really made may map onto this lap or later, and
+          // the car that already wears its set boxed again for it (#10849).
+          const pl = c.pitPlan;
+          const made = pl && Array.isArray(pl.realFrom) ? pl.realFrom.filter((r) => r <= a.lap).length
+            : pl && Array.isArray(pl.lapsAt) ? pl.lapsAt.filter((l) => l < ls).length : a.stint;
           refit(c, a.compound, made + 1, c.pitPlan, made);
           c.pitStops = made;
           const ageSim = a.age * simLaps / realLaps;
