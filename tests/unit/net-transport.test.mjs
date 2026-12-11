@@ -1897,6 +1897,25 @@ test("a private relay leaves the default ICE-restart courier off the public Nost
 // ── #10297: loopback congestion, awaitOpen unhooking ──────────────────────────
 // m1: loopback was weaker than rtc: send() only refused a closed endpoint, so
 // no net spec ever saw a backed-up STATE channel or a shed EVENT.
+test("loopback EVENT critical backlog is capped like rtc; a late BYE displaces the oldest", () => {
+  const [a, b] = NetTransport.loopback({ latencyMs: 10, bufferCap: 2 });
+  a.pump(0); b.pump(0);
+  const lap = (i) => JSON.stringify({ t: "lap", d: { lap: i } });
+  const bye = JSON.stringify({ t: "bye", d: null });
+  let queued = 0;
+  for (let i = 0; i < 300; i++) {
+    if (a.send(NetTransport.EVENT, lap(i))) queued++;
+  }
+  assert.equal(queued, 256, "critical backlog stops at EVENT_OUT_CAP");
+  assert.equal(a.send(NetTransport.EVENT, lap(999)), false, "another LAP is refused when full");
+  assert.equal(a.send(NetTransport.EVENT, bye), true, "BYE displaces the oldest critical");
+  const got = [];
+  b.onMessage((ch, d) => got.push(d));
+  a.pump(50); b.pump(50);
+  assert.equal(got.length, 256, "cap size preserved after displace");
+  assert.equal(got[got.length - 1], bye, "BYE is the last frame delivered");
+});
+
 test("loopback bufferCap refuses a backed-up STATE send and sheds only non-critical EVENTs", () => {
   const [a, b] = NetTransport.loopback({ latencyMs: 10, bufferCap: 2 });
   a.pump(0); b.pump(0);
@@ -1918,11 +1937,8 @@ test("loopback bufferCap refuses a backed-up STATE send and sheds only non-criti
 });
 
 test("loopback EVENT_CRITICAL matches transport-rtc.js EVENT_CRITICAL", () => {
-  const src = fs.readFileSync(path.join(ROOT, "js/net/transport-rtc.js"), "utf8");
-  const m = src.match(/const EVENT_CRITICAL = \{([^}]*)\}/);
-  assert.ok(m, "rtc still declares EVENT_CRITICAL");
-  const rtc = [...m[1].matchAll(/(\w+)\s*:/g)].map((x) => x[1]).sort();
-  assert.deepEqual(Object.keys(NetLoopback.EVENT_CRITICAL).sort(), rtc);
+  assert.deepEqual(Object.keys(NetLoopback.EVENT_CRITICAL).sort(),
+    Object.keys(NetRtc.EVENT_CRITICAL).sort());
 });
 
 // m2: awaitOpen hooked onOpen/onClose and never unhooked: a re-offer loop on
