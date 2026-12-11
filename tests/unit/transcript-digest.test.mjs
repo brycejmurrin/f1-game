@@ -5,7 +5,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { attributed, redact, leaks, turnTiming, digestSession, renderSession, renderSlice, parseArgs } from "../../tools/ci/transcript-digest.mjs";
+import { redact, leaks, turnTiming, digestSession, renderSession, renderSlice, parseArgs } from "../../tools/ci/transcript-digest.mjs";
+import { attribution } from "../../tools/ci/session-transcript.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { nodeRun } from "../helpers/node-run.mjs";
 
@@ -82,7 +83,7 @@ test("attribution: late housekeeping events are not evidence; a cost overage alo
   assert.equal(line(renderSession(cheap), "- warn"), `- warn: ${cheap.warn[0]}`);
   assert.equal(digestSession({ ...sess, cost_usd: 0.3 }, [page]).unread, `MISATTRIBUTED: ${cheap.warn[0]}`, "no runtime id: the cost check still refuses");
   const two = [...one.slice(0, 5), ...events.slice(5).map((e) => sid("99999999-2222-3333-4444-555555555555")(structuredClone(e)))];
-  assert.deepEqual(attributed(two, sess).why, ["2 runtime session ids in the pages"]);
+  assert.deepEqual(attribution(two, sess).why, ["2 runtime session ids in the pages"]);
 });
 
 test("CLI: manifests → one <slice>.md each + index.json; --check exits 3 on a leak; usage errors exit 2", () => {
