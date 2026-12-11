@@ -1344,6 +1344,11 @@ body:not(.desktop) #hud-sectors {
   border-left: 3px solid color-mix(in srgb, var(--sec-slow) 55%, transparent);
   color: var(--text);
 }
+/* PORTRAIT: follow #hud-sectors below the stacked CHASE (track-detail.css). Here,
+   not in @layer overlays, so the left-column and flag-clearance tops win (#10877). */
+@media (orientation: portrait) {
+  #hud-limits { top: calc((8px + 2 * var(--tap-hud) + 8px + var(--sat)) / var(--hud-z) + 4.8em + var(--limits-drop)); }
+}
 #hud-limits.limits-warn { border-left-color: var(--flag-amber); color: var(--sec-slow); }
 #hud-limits.limits-hot { border-left-color: var(--slower); color: var(--slower-ink); animation: pulse var(--hud-pulse) infinite; }
 .limits-dots { letter-spacing: 0.12em; font-variant-numeric: tabular-nums; }
@@ -2002,8 +2007,7 @@ body.pc-uihidden #lights,
 body.pc-uihidden #announce,
 body.pc-uihidden #campicker,
 body.pc-uihidden #btn-cam,
-body.pc-uihidden #pausebtn,
-body.pc-uihidden .touchbtn { display: none; }
+body.pc-uihidden #pausebtn { display: none; }
 #pc-restore {
   position: fixed;
   zoom: var(--ui-scale);
@@ -2054,8 +2058,9 @@ body.lt-open #lights,
 body.lt-open #announce,
 body.lt-open #campicker,
 body.lt-open #btn-cam,
-body.lt-open #pausebtn,
-body.lt-open .touchbtn { display: none; }
+body.lt-open #pausebtn { display: none; }
+/* .touchbtn's hides live in css/touch-controls.css after its overlays-layer
+   `display: flex`, which beat them from here (#10877 G090). */
 /* HIGH CONTRAST (Settings › Appearance): the see-through boxes go solid and
    take a real outline, so the readouts hold against a sunlit track. Two
    selectors, not :is(): :is() took #announce's id weight onto .hud-box and
