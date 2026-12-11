@@ -185,7 +185,7 @@ const PIN_STATE = {
           -86.75
         ]
       ],
-      "lin": 1,
+      "lin": 2,   // open() randomises a fresh loop (lineage 1, #11028 G425), then load() takes 2
       "hwZones": [],
       "bankZones": [],
       "elevations": [],
