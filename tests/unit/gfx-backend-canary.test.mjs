@@ -1751,8 +1751,8 @@ test("the Verdict names the race-entry span each long task fell in, from the sav
   // fixture is the analyser's OWN output, so the row and the JSON cannot drift.
   const { analyseRaceEntrySpans } = await import("../../tools/gfx/frame-hitch.mjs");
   const ggc = read("tools/gfx/gpu-game-check.mjs");
-  assert.match(ggc, /out\.raceEntryProfile = await bounded\(/, "the tool must save the raceEntryProfile snapshot");
-  assert.match(ggc, /winT0: s\.windowMs > 0 \? \+\(\(a \+ b\) \/ 2 - s\.windowMs\)/, "marks are relative: the window origin must be joined to the page clock");
+  assert.match(ggc, /const _rep = await bounded\(\(\) => page\.evaluate\(\(\) => \{\s+const A = window\.__apex;\s+if \(!A \|\| typeof A\.raceEntryProfile/, "the tool must save the raceEntryProfile snapshot");
+  assert.match(ggc, /out\.raceEntryProfile = _rep && _rep\.s \? raceEntryOrigin\(_rep\.s, _rep\.a, _rep\.b\)/, "marks are relative: the window origin must be joined to the page clock");
   assert.match(ggc, /out\.raceEntrySpans = d \? analyseRaceEntrySpans\(/);
   const raceEntrySpans = analyseRaceEntrySpans({
     rep: { winT0: 100, legs: [{ n: "resets", ms: 500 }], marks: [{ n: "warmCarAssets:start", t: 600 }, { n: "warmCarAssets:end", t: 2700 }, { n: "end", t: 2800 }] },
@@ -1765,6 +1765,21 @@ test("the Verdict names the race-entry span each long task fell in, from the sav
   assert.match(r.out, /marks: 1 long task\(s\) \(2090 ms\) \+ 0 rAF gap\(s\) in 2800 ms of race entry; warmCarAssets 2090 ms\/1/);
   assert.match(r.out, /2090 ms longtask at \+605 ms -> warmCarAssets \(100%\) \| after warmCarAssets:start \(\+5 ms\), before warmCarAssets:end/);
   assert.match(r.out, /marks: no raceEntryProfile snapshot — no __apex\.raceEntryProfile/, "an unmeasured leg says why");
+});
+
+test("gpu-game-check keeps the snapshot's own race-entry origin after the window ended (#11017)", () => {
+  // After end(), windowMs is winT1 - winT0; rebuilding the origin as the
+  // read's midpoint minus windowMs ran late by (read - winT1), 1500 ms here.
+  const src = fnSource(readFile("tools/gfx/gpu-game-check.mjs"), "function raceEntryOrigin(");
+  const raceEntryOrigin = new Function(`${src}; return raceEntryOrigin;`)();
+  const s = { supported: true, armed: false, winT0: 1000, winT1: 2500, windowMs: 1500, blockMs: 0, maxBlockMs: 0,
+    longTasks: [{ start: 1100, ms: 60 }], legs: [{ n: "resets", ms: 400 }], marks: [{ n: "end", t: 1500 }] };
+  const rep = raceEntryOrigin(s, 3900, 4100);
+  assert.equal(rep.winT0, 1000);
+  assert.equal(rep.clockErrMs, 100);
+  assert.equal(rep.longTasks, 1);
+  assert.deepEqual(rep.marks, s.marks);
+  assert.equal(raceEntryOrigin({ ...s, windowMs: 0 }, 3900, 4100).winT0, null, "a window never armed has no origin");
 });
 
 test("the Verdict prints TLX's depth-discard row and names its absence on a TLX leg (hunt 4 A-P1)", async () => {
