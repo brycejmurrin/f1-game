@@ -143,6 +143,18 @@ function abScreenshotOptions(path, present) {
     : { path };
 }
 
+// The saved race-entry snapshot, from __apex.raceEntryProfile() read between
+// page clocks a and b. Marks are ms from the window's begin, so the origin is
+// the snapshot's OWN winT0 (page clock). Rebuilding it as the read's midpoint
+// minus windowMs ran late once the window had ended: windowMs is then
+// winT1 - winT0, not now() - winT0 (#11017). clockErrMs is the read's half-width.
+function raceEntryOrigin(s, a, b) {
+  return { supported: s.supported, armed: s.armed, windowMs: s.windowMs,
+    winT0: s.windowMs > 0 && Number.isFinite(s.winT0) ? +s.winT0.toFixed(2) : null, clockErrMs: +((b - a) / 2).toFixed(3),
+    blockMs: s.blockMs, maxBlockMs: s.maxBlockMs, longTasks: Array.isArray(s.longTasks) ? s.longTasks.length : null,
+    legs: s.legs || [], marks: s.marks || [] };
+}
+
 function hasNativeScenePixels(image, scene) {
   if (!Array.isArray(scene) || scene.length !== 4 || !scene.every(Number.isFinite)) return false;
   const { data, info: { width, height, channels } } = image;
@@ -1260,22 +1272,20 @@ try {
   // THE RACE-ENTRY MARKS (hunt 4 B-F3.3). raceProfile() below keeps the legs as
   // durations only, so hunter B could name warmCarAssets' 1.1-2.1 s tasks from
   // timing alone. Save the whole snapshot — legs, marks (ms from the window's
-  // begin) — with the window origin on the page clock, which the snapshot does
-  // not carry: windowMs is now() - winT0 at the read, so winT0 is the read's
-  // midpoint minus windowMs, good to clockErrMs. analyseRaceEntrySpans (below,
+  // begin) — with the window origin on the page clock: the snapshot's own
+  // winT0 (raceEntryOrigin above; #11017). analyseRaceEntrySpans (below,
   // with the gaps) then names the span each long task and rAF gap fell in.
   // Read here, after the race gate: the window has ended (present:ready + 2
   // frames) and nothing later in this run begins another.
-  out.raceEntryProfile = await bounded(() => page.evaluate(() => {
+  const _rep = await bounded(() => page.evaluate(() => {
     const A = window.__apex;
     if (!A || typeof A.raceEntryProfile !== "function") return { note: "no __apex.raceEntryProfile — this build predates it" };
     const a = performance.now(); const s = A.raceEntryProfile(); const b = performance.now();
     if (!s) return { note: "raceEntryProfile() returned null — RaceEntryProfile is not loaded" };
-    return { supported: s.supported, armed: s.armed, windowMs: s.windowMs,
-      winT0: s.windowMs > 0 ? +((a + b) / 2 - s.windowMs).toFixed(2) : null, clockErrMs: +((b - a) / 2).toFixed(3),
-      blockMs: s.blockMs, maxBlockMs: s.maxBlockMs, longTasks: Array.isArray(s.longTasks) ? s.longTasks.length : null,
-      legs: s.legs || [], marks: s.marks || [] };
+    return { s: { supported: s.supported, armed: s.armed, windowMs: s.windowMs, winT0: s.winT0, blockMs: s.blockMs,
+      maxBlockMs: s.maxBlockMs, longTasks: s.longTasks, legs: s.legs, marks: s.marks }, a, b };
   }), 10000, "race-entry-profile");
+  out.raceEntryProfile = _rep && _rep.s ? raceEntryOrigin(_rep.s, _rep.a, _rep.b) : _rep;
   if (drive && out.race.reached) {
     out.race.driver = await bounded(() => page.evaluate(() => {
       if (!window.__gcDrive) return "absent";

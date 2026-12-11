@@ -49,6 +49,11 @@ export function verdict(sm) {
   return fails.length ? "FAIL: " + fails.join("; ") : "ok";
 }
 
+/** Exit 1 on any non-ok verdict, on every backend: a SwiftShader (default) run that prints FAIL used to exit 0 (#11017). */
+export function censusExitCode(summary) {
+  return summary && summary.verdict === "ok" ? 0 : 1;
+}
+
 async function main() {
   const o = parseArgs(process.argv.slice(2));
   const srv = await startStaticServer(ROOT);
@@ -235,7 +240,7 @@ async function main() {
     summary.verdict = verdict(summary);
     for (const r of rows) console.log(JSON.stringify(r));
     console.log(JSON.stringify({ summary }));
-    if (o.webgpu && summary.verdict !== "ok") { console.error("res-scale-census " + summary.verdict); process.exitCode = 1; }
+    if (censusExitCode(summary)) { console.error("res-scale-census " + summary.verdict); process.exitCode = 1; }
     if (o.json) { mkdirSync(dirname(o.json), { recursive: true }); writeFileSync(o.json, JSON.stringify({ rows, summary }, null, 2)); }
   } finally {
     await browser.close().catch(() => {});
