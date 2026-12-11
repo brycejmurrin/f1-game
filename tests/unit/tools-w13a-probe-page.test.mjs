@@ -9,9 +9,10 @@ import {
   screenshotPresentedCanvas, screenshotGameCanvas, readSoftCanvasBytes,
 } from "../../tools/shot/probe-page.mjs";
 
-test("shotTimeoutMs scales above 1.5 Mpx (1920×1080)", () => {
+test("shotTimeoutMs: 1280×720 gets 180 s, smaller frames stay at 60 s", () => {
   assert.equal(shotTimeoutMs(844, 390), 60000);
-  assert.equal(shotTimeoutMs(1280, 720), 60000);
+  assert.equal(shotTimeoutMs(1280, 719), 60000);
+  assert.equal(shotTimeoutMs(1280, 720), 180000);
   assert.equal(shotTimeoutMs(1920, 1080), 180000);
 });
 

@@ -564,22 +564,43 @@ export function renderCacheBreaks(ctx) {
 }
 
 // Misattribution (X3): is this page the requested session's? `session` is the saved get_session object. Pure.
+// Only conversation events (user, assistant, result) are held to the session window: an archive control event,
+// `env_manager_log` and `system` rows arrive after `updated_at`. A cumulative-cost overage alone is a `warn` when the
+// conversation events carry exactly one runtime session id (get_session's cost lags a session that kept working);
+// two runtime ids, or none, refuse it.
+const TALK = ["user", "assistant", "result"];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const bareId = (id) => ownerKey(String(id || "").trim().replace(/^(?:cloud|claude|claude-cloud):/i, ""));
-export function attribution(rawEvents, session, requested = "") {
-  const why = [];
+export function attribution(allEvents, session, requested = "") {
+  const rawEvents = allEvents.filter((ev) => TALK.some((k) => ev[k]));
+  const why = [], warn = [];
   const s = session && session.ccr ? session.ccr : session || {};
   if (requested && s.id && bareId(s.id) !== bareId(requested)) why.push(`--session-json is ${s.id}, not ${requested}`);
   const costs = rawEvents.filter((ev) => ev.result).map((ev) => bodyOf(ev, "result").total_cost_usd).filter(Number.isFinite);
   const pageMax = costs.length ? Math.max(...costs) : null;
   const cost = s.external_metadata?.usage?.cost_usd ?? s.usage?.cost_usd;
-  if (pageMax != null && Number.isFinite(cost) && pageMax > cost * 1.02 + 0.05) why.push(`the page's cumulative cost $${pageMax.toFixed(2)} exceeds the session's $${cost.toFixed(2)}`);
+  const ids = new Set(rawEvents.map((ev) => TALK.map((k) => ev[k]?.internal_anthropic_catchall?.session_id).find(Boolean)).filter((id) => UUID.test(id || "")));
+  if (pageMax != null && Number.isFinite(cost) && pageMax > cost * 1.02 + 0.05) {
+    (ids.size === 1 ? warn : why).push(`the page's cumulative cost $${pageMax.toFixed(2)} exceeds the session's $${cost.toFixed(2)}`);
+  }
+  if (ids.size > 1) why.push(`${ids.size} runtime session ids in the pages`);
   const lo = Date.parse(s.created_at || ""), hi = Date.parse(s.updated_at || "");
   const times = rawEvents.map((ev) => Date.parse(ev.created_at || "")).filter(Number.isFinite);
   const early = Number.isFinite(lo) ? times.filter((t) => t < lo - 60_000).length : 0;
   const late = Number.isFinite(hi) ? times.filter((t) => t > hi + 300_000).length : 0;
   if (early) why.push(`${early} event(s) before the session was created (${s.created_at})`);
   if (late) why.push(`${late} event(s) after its last update (${s.updated_at})`);
-  return { ok: !why.length, why, pageMax, cost: Number.isFinite(cost) ? cost : null };
+  return { ok: !why.length, why, warn, pageMax, cost: Number.isFinite(cost) ? cost : null };
+}
+
+// The page whose earliest event is oldest: only that page says whether older events remain. An empty page has no
+// time and never wins; the earliest of ALL a page's events counts, not its first row.
+const startOf = (p) => Math.min(...p.events.map((ev) => Date.parse(ev.created_at || "")).filter(Number.isFinite));
+export function olderPage(a, b) {
+  if (!a) return b;
+  if (!b.events.length) return a;
+  if (!a.events.length) return b;
+  return startOf(b) < startOf(a) ? b : a;
 }
 
 // A local Claude Code transcript (JSONL, one entry per line) → the event shape list_events pages carry.
@@ -650,7 +671,7 @@ function main() {
     const text = fs.readFileSync(path.resolve(f), "utf8");
     const p = f.endsWith(".jsonl") ? { events: eventsFromJsonl(text), hasMore: false } : extractPage(text);
     events = events.concat(p.events);
-    if (!oldest || (p.events[0]?.created_at || "") < (oldest.events[0]?.created_at || "")) oldest = p;
+    oldest = olderPage(oldest, p);
   }
   if (opts.sessionJson || opts.created) {
     let s;
@@ -658,6 +679,7 @@ function main() {
     else s = { created_at: opts.created, updated_at: opts.updated, ...(opts.cost != null ? { usage: { cost_usd: opts.cost } } : {}) };
     const a = attribution(events, s, opts.sessionJson ? opts.session || "" : "");
     if (!a.ok) { console.log(`= transcript MISATTRIBUTED: ${a.why.join("; ")} — list_events returned another session's events (X3); do not report on them`); process.exit(3); }
+    for (const w of a.warn) console.error(`= transcript warning: ${w}`);
   }
   if (opts.tally.length) {
     if (opts.tally.includes("skills")) console.log(tallySkills(normalize(events)));

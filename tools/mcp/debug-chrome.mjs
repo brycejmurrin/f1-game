@@ -27,7 +27,9 @@ export const DEBUG_LAUNCH_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 // headless=new --window-size is the OUTER window: 844x390 gave an 844x198 viewport. The viewport is
 // therefore set by a small holder process (Emulation.setDeviceMetricsOverride lives only as long as
-// the CDP session that set it) and verified through innerWidth x innerHeight.
+// the CDP session that set it) and verified through innerWidth x innerHeight x devicePixelRatio.
+// The holder keeps one browser CDP session and applies that override on every page target, including
+// a tab that appears later. viewportOk is true only when every page measures the preset.
 // phone-landscape carries an iPhone UA: GLX.isMobile and the mobile render tier are UA-driven, so
 // viewport + touch alone stayed on the desktop tier (measured 2026-10-19: tier 0 vs 2,
 // docs/notes/BROWSER-MCP-DEEP-DIVE-2026-10-19.md). --user-agent is process-wide, so new tabs get it too.
@@ -186,34 +188,134 @@ export async function stopDebugSession({ expectedLaunchId, readManifest = readPi
   removeManifest();
   return result;
 }
-// One-shot CDP call on the first page target (read-only use: status/verification).
-async function pageSocket(port) {
-  const rows = await (await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(3000) })).json();
-  const page = rows.find(t => t.type === "page");
-  if (!page) throw Error("no page target");
-  const ws = new WebSocket(page.webSocketDebuggerUrl);
-  await new Promise((res, rej) => { ws.onopen = res; ws.onerror = () => rej(Error("CDP socket error")); });
-  let id = 0; const pending = new Map();
-  ws.onmessage = e => { const m = JSON.parse(e.data); const p = pending.get(m.id); if (p) { pending.delete(m.id); m.error ? p.rej(Error(m.error.message)) : p.res(m.result); } };
-  const send = (method, params = {}) => new Promise((res, rej) => {
+// Page targets only. json/list uses `id`; Target.getTargets uses `targetId`. A browser, iframe or
+// worker row is not a page the holder emulates or the viewport check measures.
+export function emulationTargets(rows) {
+  const out = [];
+  for (const t of Array.isArray(rows) ? rows : []) {
+    if (!t || t.type !== "page") continue;
+    out.push({ type: "page", id: t.id || t.targetId, url: t.url, title: t.title, webSocketDebuggerUrl: t.webSocketDebuggerUrl });
+  }
+  return out;
+}
+function sameGameUrl(a, b) {
+  if (typeof a !== "string" || typeof b !== "string") return false;
+  let ua, ub;
+  try { ua = new URL(a); ub = new URL(b); } catch { return a === b; }
+  const pathOf = (p) => (p.length > 1 && p.endsWith("/") ? p.slice(0, -1) : p);
+  return ua.origin === ub.origin && pathOf(ua.pathname) === pathOf(ub.pathname) && ua.search === ub.search;
+}
+// A start's tab plan for one port. List order is treated as earlier-first: keep the earliest game
+// tab and close the later ones, so a repeated start (restored tab plus the URL Chrome just opened)
+// does not leave a second game tab. A page that is not that game URL stays (the tab another client opens).
+export function selectStartTabs(rows, { gameUrl } = {}) {
+  const pages = emulationTargets(rows);
+  const game = gameUrl ? pages.filter(t => sameGameUrl(t.url, gameUrl)) : [];
+  const blanks = pages.filter(t => t.url === "about:blank");
+  if (!game.length) {
+    if (blanks.length > 1) return { keep: blanks[0], close: blanks.slice(1) };
+    return { keep: pages[0] ?? null, close: [] };
+  }
+  const close = game.slice(1);
+  for (const b of blanks) if (b.id !== game[0].id) close.push(b);
+  return { keep: game[0], close };
+}
+// A start is settled only when there is nothing left to close and every page matches the preset.
+// viewportOk alone is not enough: a restored game tab can appear after the first cleanup and still measure.
+export function settleStart(rows, measurements, { gameUrl, preset } = {}) {
+  const plan = selectStartTabs(rows, { gameUrl });
+  const verdict = viewportVerdict(measurements, preset);
+  return { ...plan, ...verdict, settled: plan.close.length === 0 && verdict.viewportOk };
+}
+// viewportOk is true only when every measured page is width x height x DPR. `unemulated` names the misses.
+export function viewportVerdict(measurements, preset) {
+  const width = preset?.width, height = preset?.height, dpr = preset?.deviceScaleFactor;
+  const targets = (Array.isArray(measurements) ? measurements : []).map(m => {
+    const geometry = m?.width == null || m?.height == null || m?.dpr == null ? null : `${m.width}x${m.height}x${m.dpr}`;
+    const ok = m?.error == null && m?.width === width && m?.height === height && Number(m?.dpr) === dpr;
+    return { id: m?.id, url: m?.url, title: m?.title, width: m?.width, height: m?.height, dpr: m?.dpr, geometry, ok, ...(m?.error ? { error: m.error } : {}) };
+  });
+  const unemulated = targets.filter(t => !t.ok).map(t => t.id || t.url || "unknown");
+  return { viewportOk: targets.length > 0 && unemulated.length === 0, viewport: targets.length ? targets.map(t => t.geometry ?? "unavailable").join(",") : null, targets, unemulated };
+}
+function connectCdp(wsUrl) {
+  const ws = new WebSocket(wsUrl);
+  let id = 0; const pending = new Map(); const listeners = new Map();
+  const ready = new Promise((res, rej) => { ws.onopen = res; ws.onerror = () => rej(Error("CDP socket error")); });
+  ws.onmessage = e => {
+    const m = JSON.parse(e.data);
+    const p = m.id != null ? pending.get(m.id) : undefined;
+    if (p) { pending.delete(m.id); m.error ? p.rej(Error(m.error.message)) : p.res(m.result); return; }
+    const fns = m.method && listeners.get(m.method);
+    if (fns) for (const fn of fns) fn(m.params || {}, m.sessionId);
+  };
+  const send = (method, params = {}, sessionId) => new Promise((res, rej) => {
     const i = ++id;
     const t = setTimeout(() => { pending.delete(i); rej(Error(method + " timed out")); }, 8000);
     pending.set(i, { res: v => { clearTimeout(t); res(v); }, rej: e => { clearTimeout(t); rej(e); } });
-    ws.send(JSON.stringify({ id: i, method, params }));
+    const msg = { id: i, method, params };
+    if (sessionId) msg.sessionId = sessionId;
+    ws.send(JSON.stringify(msg));
   });
-  return { send, ws };
+  const on = (method, fn) => { const list = listeners.get(method); if (list) list.push(fn); else listeners.set(method, [fn]); };
+  return { ready, send, on, ws };
 }
-async function viewport(port) {
-  const { send, ws } = await pageSocket(port);
-  try { return (await send("Runtime.evaluate", { expression: 'innerWidth + "x" + innerHeight', returnByValue: true })).result.value; } finally { ws.close(); }
+async function listRows(port) {
+  const rows = await (await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(3000) })).json();
+  if (!Array.isArray(rows)) throw Error("target list was not an array");
+  return rows;
+}
+// One-shot CDP call on one page target (read-only use: the headless plan). `targetId` picks the reused game tab.
+async function pageSocket(port, targetId) {
+  const pages = emulationTargets(await listRows(port));
+  const page = (targetId && pages.find(t => t.id === targetId)) || pages[0];
+  if (!page?.webSocketDebuggerUrl) throw Error("no page target");
+  const conn = connectCdp(page.webSocketDebuggerUrl);
+  await conn.ready;
+  return conn;
+}
+async function measureTargets(port, rows) {
+  const pages = emulationTargets(rows || await listRows(port));
+  const out = [];
+  for (const page of pages) {
+    if (!page.webSocketDebuggerUrl) { out.push({ id: page.id, url: page.url, title: page.title, error: "no page socket" }); continue; }
+    let conn;
+    try {
+      conn = connectCdp(page.webSocketDebuggerUrl);
+      await conn.ready;
+      const ev = await conn.send("Runtime.evaluate", { expression: "({width:innerWidth,height:innerHeight,dpr:devicePixelRatio})", returnByValue: true });
+      if (ev.exceptionDetails) throw Error("viewport evaluate failed");
+      const value = ev.result?.value || {};
+      out.push({ id: page.id, url: page.url, title: page.title, width: value.width, height: value.height, dpr: value.dpr });
+    } catch (e) { out.push({ id: page.id, url: page.url, title: page.title, error: e.message }); }
+    finally { try { conn?.ws.close(); } catch {} }
+  }
+  return out;
+}
+async function closeOwnedTabs(browserWs, ids) {
+  if (!ids.length) return;
+  const conn = connectCdp(browserWs);
+  await conn.ready;
+  try { for (const id of ids) await conn.send("Target.closeTarget", { targetId: id }); }
+  finally { try { conn.ws.close(); } catch {} }
+}
+async function reuseGameTab(port, browserWs, gameUrl) {
+  let rows = [];
+  try { rows = await listRows(port); } catch { return { keep: null, close: [] }; }
+  const plan = selectStartTabs(rows, { gameUrl });
+  if (plan.close.length && browserWs) {
+    try { await closeOwnedTabs(browserWs, plan.close.map(t => t.id).filter(Boolean)); }
+    catch { /* measured targets still name a tab that refused to close */ }
+  }
+  return plan;
 }
 // --headless-game (field note, incidents lane): loading or reloading the game with drawing on pegs the
 // SwiftShader GPU process. Launch on about:blank, then navigate to the game, then __apex.headless(true)
 // the moment it is up (the game URL never renders with drawing on for long).
 export const headlessGamePlan = url => [{ navigate: "about:blank" }, { navigate: url },
   { waitFor: 'document.readyState === "complete" && typeof window.__apex === "object"' }, { evaluate: "__apex.headless(true)" }];
-async function runPlan(port, plan) {
-  const { send, ws } = await pageSocket(port);
+async function runPlan(port, plan, targetId) {
+  const { send, ws } = await pageSocket(port, targetId);
   try {
     for (const step of plan) {
       if (step.navigate) { await send("Page.navigate", { url: step.navigate }); await new Promise(r => setTimeout(r, 700)); }
@@ -225,21 +327,54 @@ async function runPlan(port, plan) {
     }
   } finally { ws.close(); }
 }
-// The holder keeps its CDP session open so the override outlives this CLI.
-async function hold(port, device) {
-  const d = DEVICES[device]; const { send, ws } = await pageSocket(port);
-  await send("Emulation.setDeviceMetricsOverride", { width: d.width, height: d.height, deviceScaleFactor: d.deviceScaleFactor, mobile: d.mobile,
+// The holder keeps one browser CDP session open so the override outlives this CLI, on every page
+// target it owns and on a page that appears later (auto-attach). One session per page: the override
+// dies with the session that set it.
+async function applyEmulation(send, sessionId, device) {
+  const d = DEVICES[device];
+  if (!d) throw Error(`unknown device ${device}`);
+  const call = (method, params) => send(method, params, sessionId);
+  await call("Emulation.setDeviceMetricsOverride", { width: d.width, height: d.height, deviceScaleFactor: d.deviceScaleFactor, mobile: d.mobile,
     ...(d.mobile ? { screenWidth: d.width, screenHeight: d.height, screenOrientation: { type: "landscapePrimary", angle: 90 } } : {}) });
-  if (d.insets) await send("Emulation.setSafeAreaInsetsOverride", { insets: d.insets });
+  if (d.insets) await call("Emulation.setSafeAreaInsetsOverride", { insets: d.insets });
   // A hidden/background tab gets no frames, so race() would wait forever: keep the page focused.
-  await send("Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
-  await send("Emulation.setTouchEmulationEnabled", { enabled: d.touch, maxTouchPoints: d.touch ? 5 : 0 });
-  await new Promise(res => { ws.onclose = res; });
+  await call("Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
+  await call("Emulation.setTouchEmulationEnabled", { enabled: d.touch, maxTouchPoints: d.touch ? 5 : 0 });
+}
+async function hold(port, device) {
+  if (!DEVICES[device]) throw Error(`unknown device ${device}`);
+  const browserWs = await endpointBrowserWs(port);
+  if (!browserWs) throw Error("no browser target");
+  const { ready, send, on, ws } = connectCdp(browserWs);
+  const closed = new Promise(res => { ws.onclose = res; });
+  await ready;
+  const applied = new Set();
+  const apply = (sessionId, targetId) => {
+    if (!sessionId || !targetId || applied.has(targetId)) return;
+    applied.add(targetId);
+    applyEmulation(send, sessionId, device).catch(() => { applied.delete(targetId); });
+  };
+  on("Target.attachedToTarget", (params) => {
+    const info = params?.targetInfo;
+    if (info?.type === "page") apply(params.sessionId, info.targetId);
+  });
+  try {
+    await send("Target.setDiscoverTargets", { discover: true });
+    await send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
+    const got = await send("Target.getTargets");
+    for (const t of emulationTargets(got?.targetInfos)) {
+      if (applied.has(t.id)) continue;
+      try {
+        const attached = await send("Target.attachToTarget", { targetId: t.id, flatten: true });
+        apply(attached?.sessionId, t.id);
+      } catch { /* auto-attach already owns it; attachedToTarget applies */ }
+    }
+  } catch { /* the socket stays open for a target that attaches later */ }
+  await closed;
 }
 async function endpointTargets(port) {
   try {
-    const r = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(3000) });
-    return (await r.json()).filter(t => t.type === "page").map(t => ({ id: t.id, url: t.url, title: t.title }));
+    return emulationTargets(await listRows(port)).map(({ id, url, title }) => ({ id, url, title }));
   } catch (e) { return { error: e.cause?.code || e.name }; }
 }
 async function endpointBrowserWs(port) {
@@ -351,10 +486,15 @@ export async function main(args = process.argv.slice(2)) {
     const chrome = live.find(x => x.role === "chrome");
     const launchId = p.launchId ? verifiedLaunch(p, await endpointBrowserWs(p.port)) : null;
     const targets = await endpointTargets(p.port);
-    const vp = (!p.launchId || launchId) && Array.isArray(targets) && targets.length
-      ? await viewport(p.port).catch(e => `unavailable: ${e.message}`) : null;
+    let vp = null, listed = targets, viewportOk = false, unemulated = [];
+    if ((!p.launchId || launchId) && Array.isArray(targets) && targets.length) {
+      try {
+        const verdict = viewportVerdict(await measureTargets(p.port), DEVICES[p.device] || null);
+        vp = verdict.viewport; listed = verdict.targets; viewportOk = verdict.viewportOk; unemulated = verdict.unemulated;
+      } catch (e) { vp = `unavailable: ${e.message}`; }
+    }
     console.log(JSON.stringify({ running: live.some(x => x.alive), chromeAlive: !!chrome?.alive, cdpResponding: Array.isArray(targets), device: p.device,
-      viewport: vp, endpoint: `http://127.0.0.1:${p.port}`, launchId, procs: live, targets }, null, 2));
+      viewport: vp, viewportOk, endpoint: `http://127.0.0.1:${p.port}`, launchId, procs: live, targets: listed, unemulated }, null, 2));
     return 0;
   }
   // mcp-browser-guard asks this before a browser-use call: who holds the box's one browser (lock or browser job),
@@ -385,6 +525,7 @@ async function start(args) {
   if (!DEVICES[device]) throw Error(`--device must be ${Object.keys(DEVICES).join(" or ")}`);
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw Error("--port must be 1024-65535");
   if (url) { const u = new URL(url); if (!["127.0.0.1", "localhost"].includes(u.hostname)) throw Error("--url must be a local page"); }
+  const gameUrl = url || `http://127.0.0.1:${SERVER_PORT}/`;
   const existing = readPids();
   if (existing?.procs.some(p => owns(p))) throw Error("already running; use status or stop first");
   const why = browserOccupant() || refusal();
@@ -413,23 +554,52 @@ async function start(args) {
     if (Array.isArray(t) && t.length) {
       manifest.browserWs = ws;
       publishJobManifest(PID_FILE, manifest);
+      // Close a restored duplicate before the holder. DevToolsActivePort is written only after
+      // the page list has stayed at one game tab, so a client that attaches afterwards is not removed.
+      // A page that appears later still receives the override from the holder.
+      let keepId = null;
+      try { keepId = (await reuseGameTab(port, ws, gameUrl)).keep?.id ?? null; } catch { keepId = null; }
       let holder;
       try { holder = await launch(nodeBin, [fileURLToPath(import.meta.url), "_hold", String(port), device], "debug-chrome.mjs _hold", "holder.log"); }
       catch (e) { await stopDebugSession(); throw refusalFrom(e); }
       procs.push({ role: "holder", ...holder, birth: processBirth(holder.pid) });
       publishJobManifest(PID_FILE, manifest);
+      let headless = null;
+      if (headlessGame) { try { await runPlan(port, headlessGamePlan(gameUrl), keepId); headless = true; } catch (e) { headless = `failed: ${e.message}`; } }
+      const preset = DEVICES[device];
+      let verdict = { viewport: null, viewportOk: false, targets: t, unemulated: [] };
+      let streak = 0;
+      for (let j = 0; j < 20 && streak < 2; j++) {
+        await new Promise(r => setTimeout(r, 500));
+        let rows;
+        try { rows = await listRows(port); }
+        catch { streak = 0; continue; }
+        let measurements;
+        try { measurements = await measureTargets(port, rows); }
+        catch (e) {
+          verdict = { viewport: `unavailable: ${e.message}`, viewportOk: false, targets: t, unemulated: [] };
+          streak = 0;
+          continue;
+        }
+        const step = settleStart(rows, measurements, { gameUrl, preset });
+        verdict = step;
+        if (step.close.length) {
+          try { await closeOwnedTabs(ws, step.close.map(c => c.id).filter(Boolean)); } catch { /* the next pass lists whatever remains */ }
+          if (step.keep?.id) keepId = step.keep.id;
+          streak = 0;
+          continue;
+        }
+        streak = step.settled ? streak + 1 : 0;
+      }
       let discovery;
       try { discovery = writeDiscovery(port, chrome.pid, ws); }
       catch (e) { discovery = `failed: ${e.message}`; }
-      let headless = null;
-      if (headlessGame) { try { await runPlan(port, headlessGamePlan(url || `http://127.0.0.1:${SERVER_PORT}/`)); headless = true; } catch (e) { headless = `failed: ${e.message}`; } }
-      const want = `${DEVICES[device].width}x${DEVICES[device].height}`; let vp = null;
-      for (let j = 0; j < 20 && vp !== want; j++) { await new Promise(r => setTimeout(r, 500)); vp = await viewport(port).catch(() => null); }
       const verified = verifiedLaunch(manifest, await endpointBrowserWs(port));
       console.log(JSON.stringify({ started: true, launchId: verified, ...(headlessGame ? { headlessGame: headless } : {}),
-        endpoint: `http://127.0.0.1:${port}`, device, viewport: vp, viewportOk: vp === want,
-        browserUseDiscovery: discovery, serverReused: serverUp, targets: t, pidFile: path.relative(ROOT, PID_FILE) }, null, 2));
-      return verified && vp === want ? 0 : 1;
+        endpoint: `http://127.0.0.1:${port}`, device, viewport: verdict.viewport, viewportOk: verdict.viewportOk,
+        browserUseDiscovery: discovery, serverReused: serverUp, targets: verdict.targets, unemulated: verdict.unemulated,
+        pidFile: path.relative(ROOT, PID_FILE) }, null, 2));
+      return verified && streak >= 2 ? 0 : 1;
     }
     await new Promise(r => setTimeout(r, 500));
   }
@@ -442,7 +612,7 @@ function usage(cmd) {
   start [--port 9222] [--url http://127.0.0.1:3456/] [--webgpu] [--device phone-landscape|desktop] [--headless-game]   static server (3456) + Chromium; refuses beside a test run or at loadavg >= 3
         phone-landscape = standard iPhone 15 full screen (${phone.width}x${phone.height} CSS px at ${BRYCE_DPR}x), touch + iPhone UA (mobile render tier); writes ~/.config/chromium/DevToolsActivePort (and links its SingletonLock) so browser-use attaches;
         js-debugger and apex_status pick the endpoint up from the pid file; playwright/devtools attach with APEX_PW_CDP / APEX_CDT_BROWSER_URL
-  status                                                           chromeAlive, viewport (innerWidth x innerHeight), PIDs, page targets
+  status                                                           chromeAlive, per-page viewport (innerWidth x innerHeight x DPR), PIDs, page targets
   stop [--if-launch <id>]                                          stops the recorded processes, optionally only for the expected launch
   occupant                                                         prints who holds the browser lock or runs a browser job; exit 3 when one does, 0 when free`);
   return cmd === "help" ? 0 : 1;

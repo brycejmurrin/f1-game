@@ -342,8 +342,9 @@ const Collide = (() => {
     function body(c, speed, out) {
       const angle = yawVisAngle(c), cs = Math.cos(angle), sn = Math.sin(angle);
       out.angle = bodyAngle(c);
-      out.vx = speed * cs - (c.vLat || 0) * sn;
-      out.vy = speed * sn + (c.vLat || 0) * cs;
+      const vLat = Number.isFinite(c.vLat) ? c.vLat : 0;
+      out.vx = speed * cs - vLat * sn;
+      out.vy = speed * sn + vLat * cs;
       out.omega = c.human && Number.isFinite(c.yawRateCur) ? c.yawRateCur : 0;
       out.invMass = netPlay.owns(c) || c.retired ? 0 : c.human ? AiDrive.humanInvMass(!!track.street) : 1;
       out.invInertia = c.human ? out.invMass / ContactGeometry.INERTIA : 0;
@@ -607,6 +608,7 @@ const Collide = (() => {
       const bX = b._nOk ? b._nX : b.x;
       const aSp = a._nOk ? a._nSpd : a.speed;
       const bSp = b._nOk ? b._nSpd : b.speed;
+      if (!Number.isFinite(aSp) || !Number.isFinite(bSp)) return null;   // never spread to the other car (#10915)
       let dProg = aProg - bProg;
       if (!Number.isFinite(dProg)) return null;
       const L = track.total;

@@ -42,7 +42,7 @@ function device(disk = {}, globals = {}, { loadMastery = true, acceptWrite } = {
   const GameStore = vm.runInContext("GameStore", ctx);
   const disk1 = (k) => { const v = map.get("apex26." + k); return v === undefined ? undefined : JSON.parse(v); };
   const P = ctx.ProgressBackup, plain = (v) => JSON.parse(JSON.stringify(v));   // results cross the VM realm
-  return { P: { collect: () => plain(P.collect()), apply: (bag) => plain(P.apply(bag)), ghostOk: P.ghostOk }, GameStore, disk: disk1 };
+  return { P: { collect: () => plain(P.collect()), apply: (bag) => plain(P.apply(bag)), ghostOk: P.ghostOk }, GameStore, disk: disk1, ctx };
 }
 const viaFile = (bag) => JSON.parse(JSON.stringify(bag));
 
@@ -248,6 +248,44 @@ test("#10482: an oversized TT medal object is truncated at the circuit and class
   assert.equal(merged.c0.all, "gold", "an existing circuit still upgrades");
 });
 
+test("#10825: TT medal ids named like Object.prototype members merge as own keys", () => {
+  const ids = ["toString", "constructor", "hasOwnProperty", "valueOf"];
+  const local = { monza: { all: "bronze" } };
+  const d = device({ "ttMedals.v1": local });
+  // The sandbox's Object global is the host's; {} literals use the context's own prototype.
+  const proto = vm.runInContext("Object.getPrototypeOf({})", d.ctx);
+  const protoNames = () => JSON.stringify(ids.map((k) => Object.getOwnPropertyNames(proto[k])).concat([Object.getOwnPropertyNames(proto)]));
+  const before = protoNames();
+  const r = d.P.apply({ ttMedals: { toString: { all: "gold" }, constructor: { toString: "silver", all: "gold" }, monza: { constructor: "gold" } } });
+  assert.equal(r.applied, 1);
+  const out = d.disk("ttMedals.v1");
+  assert.deepEqual(out.toString, { all: "gold" }, "a circuit id 'toString' keeps its medal");
+  assert.deepEqual(out.constructor, { toString: "silver", all: "gold" }, "a circuit id 'constructor' keeps its medals");
+  assert.deepEqual(out.monza, { all: "bronze", constructor: "gold" }, "a class key 'constructor' keeps its medal");
+  assert.equal(protoNames(), before, "no Object.prototype member gains a property");
+  // The class cap counts own keys only: an inherited name must not bypass it.
+  const fullRow = Object.fromEntries(Array.from({ length: 64 }, (_, i) => ["cls" + i, "bronze"]));
+  const capped = device({ "ttMedals.v1": { monza: fullRow } });
+  capped.P.apply({ ttMedals: { monza: { toString: "gold", constructor: "gold", cls0: "gold" } } });
+  const row = capped.disk("ttMedals.v1").monza;
+  assert.equal(Object.keys(row).length, 64, "the 64-class cap holds");
+  assert.equal(row.cls0, "gold", "an existing class still upgrades");
+  assert.equal(Object.hasOwn(row, "toString"), false, "an inherited name does not skip the cap");
+  // The circuit cap counts own keys only.
+  const fullMap = Object.fromEntries(Array.from({ length: 256 }, (_, i) => ["c" + i, { all: "bronze" }]));
+  const fullDev = device({ "ttMedals.v1": fullMap });
+  const fullRes = fullDev.P.apply({ ttMedals: { toString: { all: "gold" }, constructor: { all: "gold" } } });
+  assert.equal(fullRes.skipped, 1, "a full map takes no inherited-name circuit");
+  assert.equal(vm.runInContext("Object.hasOwn(Object.getPrototypeOf({}).toString, 'all')", fullDev.ctx), false);
+  const merged = fullDev.disk("ttMedals.v1");
+  assert.equal(Object.keys(merged).length, 256, "the 256-circuit cap holds");
+  assert.equal(Object.hasOwn(merged, "toString"), false);
+  // Ghosts: an id named like a prototype member merges as an own key too.
+  const g = device();
+  g.P.apply({ ghosts: { toString: trace(80) } });
+  assert.equal(g.disk("ghost.v1").toString.time, 80, "a ghost id 'toString' keeps its lap");
+});
+
 // #10482 guard units (here because a new test file needs tests/groups.json, outside this batch's scope): the STRATEGY
 // pin reads (pit-strategy.js, the session-stub PitLane) and TitleMenu.wireEarly must not throw when a global they read
 // is missing or throws. Test VMs set G.store without loading GameStore.
@@ -302,4 +340,36 @@ test("TitleMenu.wireEarly still wires HELP when PedalTravel.watchButtonProfile t
   door.onclick();
   assert.equal(sheet.hidden, false, "HELP opens");
   assert.equal(warned.length, 1, "the throw is logged once");
+});
+
+// #10715 (S1): LOAD FILE measured the 512 KiB budget by stringifying the WHOLE merged map once per incoming
+// ghost, rejected ones included: O(N·size). The running byte total stringifies each ghost once and keeps
+// the same applied / skipped verdicts, with TextEncoder and on its 2-bytes-per-unit fallback.
+test("50 imported ghosts against a near-full budget: same verdicts, each ghost stringified once", () => {
+  const incoming = {};
+  for (let i = 0; i < 50; i++) incoming["c" + i] = trace(90 + i / 10, 40 + 37 * (i % 9));
+  // Each device's own map sits close enough to its budget that only part of the import fits.
+  // Verdicts pinned from the pre-#10715 whole-map loop on the same fixture.
+  const range = (a, z) => Array.from({ length: z - a + 1 }, (_, i) => "c" + (a + i));
+  for (const [encoder, n, kept, skipped] of [[{ TextEncoder }, 1900, range(0, 48), 2], [{}, 1100, [...range(0, 14), "c18", "c19", "c27"], 33]]) {
+    const local = {};
+    for (let i = 0; i < 12; i++) local["l" + i] = trace(80 + i, n);
+    local.l0 = trace(95, n);   // a slower local lap the import may replace
+    const bag = { ...incoming, l0: trace(85, n), l1: trace(99, n) };   // faster replaces; slower is skipped
+    let chars = 0, armed = false;
+    const spy = { parse: JSON.parse, stringify: (...a) => { const s = JSON.stringify(...a); if (armed && typeof s === "string") chars += s.length; return s; } };
+    const b = device({ "ghost.v1": local }, { ...encoder, JSON: spy });
+    const file = viaFile({ ghosts: bag });
+    armed = true;
+    const r = b.P.apply(file);
+    armed = false;
+    const g = b.disk("ghost.v1");
+    const bytes = encoder.TextEncoder ? Buffer.byteLength(JSON.stringify(g)) : JSON.stringify(g).length * 2;
+    assert.ok(bytes <= 512 * 1024, "the merged map stays inside the budget");
+    assert.deepEqual(r, { applied: 1, skipped, rejected: 0, failed: 0 });   // the slower l1 plus each ghost that did not fit
+    assert.deepEqual(Object.keys(g).filter((k) => k[0] === "c").sort(), kept.sort());
+    assert.equal(g.l0.time, 85, "the faster imported lap replaced the local one"); assert.equal(g.l1.time, 81, "the faster local lap stays");
+    const once = JSON.stringify(local).length + JSON.stringify(bag).length;
+    assert.ok(chars < 4 * once, `stringified ${chars} chars for ${once} chars of ghosts: O(N), not O(N·size)`);
+  }
 });

@@ -228,7 +228,8 @@ test("Worker refuses legacy secret-bearing routes and advertises the private pro
   assert.equal(legacy.status, 426);
   assert.equal(names.length, 0, "legacy requests never name a Durable Object");
   const created = await worker.fetch(new Request(route, {
-    method: "POST", body: JSON.stringify({ payload: sealed("ciphertext"), owner: "owner_capability_123456" }),
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ payload: sealed("ciphertext"), owner: "owner_capability_123456" }),
   }), env);
   assert.equal(created.status, 200);
   assert.equal(names[0], "v3:" + "a".repeat(64));
@@ -309,7 +310,7 @@ test("Worker answers OPTIONS and non-GET/POST before naming a Durable Object", a
   const env = { ROOM: { idFromName() { ids++; }, get() { throw new Error("unreachable"); } } };
   const opt = await worker.fetch(new Request(route, { method: "OPTIONS" }), env);
   assert.equal(opt.status, 204);
-  assert.equal(opt.headers.get("access-control-allow-origin"), "*");
+  assert.equal(opt.headers.get("access-control-allow-origin"), null, "never a wildcard");
   assert.equal(ids, 0);
   for (const method of ["PUT", "DELETE", "HEAD", "PATCH"]) {
     const res = await worker.fetch(new Request(route, { method }), env);
@@ -349,4 +350,139 @@ test("Worker rejects malformed owner capabilities and marks responses no-store",
   const read = await h.room.fetch(new Request(url));
   assert.equal(read.status, 200);
   assert.equal(read.headers.get("cache-control"), "no-store");
+});
+
+// --- #10821 PR-04-1: Origin allowlist and JSON-only writes ------------------
+
+const originEnv = (extra) => {
+  const h = roomHarness();
+  const seen = { ids: 0 };
+  return { h, seen, env: { ...(extra || {}), ROOM: { idFromName(n) { seen.ids++; return n; }, get() { return h.room; } } } };
+};
+let originIp = 0;
+const fromOrigin = (origin, init = {}) => new Request(route, {
+  ...init,
+  headers: { "cf-connecting-ip": "192.0.2." + (++originIp % 250), ...(origin ? { origin } : {}), ...(init.headers || {}) },
+});
+
+test("PR-04-1: the game's own origins are echoed, never a wildcard", async () => {
+  const { env } = originEnv();
+  for (const origin of ["https://brycejmurrin.github.io", "app://apex", "https://localhost",
+    "capacitor://localhost", "http://127.0.0.1:3456", "http://localhost:8080", "http://[::1]:3456"]) {
+    const pre = await worker.fetch(fromOrigin(origin, { method: "OPTIONS" }), env);
+    assert.equal(pre.status, 204, origin);
+    assert.equal(pre.headers.get("access-control-allow-origin"), origin, origin);
+    assert.equal(pre.headers.get("vary"), "Origin");
+    const read = await worker.fetch(fromOrigin(origin), env);
+    assert.equal(read.status, 404, origin + " reaches the room");
+    assert.equal(read.headers.get("access-control-allow-origin"), origin);
+    assert.equal(read.headers.get("x-apex-rendezvous"), "3");
+  }
+});
+
+test("PR-04-1: a foreign or opaque Origin is refused before a Durable Object is named", async () => {
+  const { env, seen } = originEnv();
+  for (const origin of ["https://evil.example", "null", "https://brycejmurrin.github.io.evil.example",
+    "http://localhost.evil.example", "https://brycejmurrin.github.io:8443", "http://192.168.1.5:3456"]) {
+    for (const method of ["OPTIONS", "GET", "POST"]) {
+      const res = await worker.fetch(fromOrigin(origin, {
+        method, ...(method === "POST" ? { headers: { "content-type": "application/json" },
+          body: JSON.stringify({ payload: sealed("x") }) } : {}),
+      }), env);
+      assert.equal(res.status, 403, origin + " " + method);
+      assert.equal(res.headers.get("access-control-allow-origin"), null, origin + " " + method);
+    }
+  }
+  assert.equal(seen.ids, 0);
+});
+
+test("PR-04-1: an operator's ALLOWED_ORIGINS extends the list", async () => {
+  const { env } = originEnv({ ALLOWED_ORIGINS: " https://fork.example , https://other.example" });
+  const ok = await worker.fetch(fromOrigin("https://fork.example", { method: "OPTIONS" }), env);
+  assert.equal(ok.status, 204);
+  assert.equal(ok.headers.get("access-control-allow-origin"), "https://fork.example");
+  const no = await worker.fetch(fromOrigin("https://evil.example", { method: "OPTIONS" }), env);
+  assert.equal(no.status, 403);
+});
+
+test("PR-04-1: a POST without the JSON media type is 415 before a Durable Object is named", async () => {
+  const { env, seen } = originEnv();
+  const body = JSON.stringify({ payload: sealed("ctype"), owner: "owner_capability_123456" });
+  for (const type of [null, "text/plain", "text/plain;charset=UTF-8", "application/x-www-form-urlencoded",
+    "multipart/form-data; boundary=x", "application/jsonx"]) {
+    const res = await worker.fetch(fromOrigin("https://brycejmurrin.github.io", {
+      method: "POST", headers: type ? { "content-type": type } : {}, body: type ? body : undefined,
+    }), env);
+    // A string body without an explicit type gets text/plain from fetch itself.
+    assert.equal(res.status, 415, String(type));
+    assert.equal(res.headers.get("access-control-allow-origin"), "https://brycejmurrin.github.io");
+  }
+  assert.equal(seen.ids, 0);
+  const ok = await worker.fetch(fromOrigin("https://brycejmurrin.github.io", {
+    method: "POST", headers: { "content-type": "application/json; charset=utf-8" }, body,
+  }), env);
+  assert.equal(ok.status, 200);
+});
+
+// --- #10821 PR-04-2: the answer slot belongs to a live offer ----------------
+
+const answerUrl = route.replace("/offer", "/answer") + "?slot=answer";
+const postSlot = (h, u, payload, owner) => h.room.fetch(new Request(u, {
+  method: "POST", body: JSON.stringify({ payload, ...(owner ? { owner } : {}) }),
+}));
+
+test("PR-04-2: an answer with no offer is refused and stores nothing", async () => {
+  const h = roomHarness();
+  const res = await postSlot(h, answerUrl, sealed("stray-answer"));
+  assert.equal(res.status, 409);
+  assert.equal((await res.json()).error, "no_offer");
+  assert.equal(h.calls.put, 0);
+  assert.equal(h.records.has("answer"), false);
+});
+
+test("PR-04-2: an answer to an expired offer is refused", async () => {
+  const h = roomHarness();
+  const realNow = Date.now;
+  let now = 5000000;
+  Date.now = () => now;
+  try {
+    assert.equal((await postSlot(h, url, sealed("offer"), "owner_capability_123456")).status, 200);
+    now = h.records.get("offer").expires;
+    const res = await postSlot(h, answerUrl, sealed("late-answer"));
+    assert.equal(res.status, 409);
+    assert.equal((await res.json()).error, "no_offer");
+    assert.equal(h.records.has("answer"), false);
+  } finally { Date.now = realNow; }
+});
+
+test("PR-04-2: the first answer to a live offer stands; a second cannot overwrite it", async () => {
+  const h = roomHarness();
+  assert.equal((await postSlot(h, url, sealed("offer"), "owner_capability_123456")).status, 200);
+  assert.equal((await postSlot(h, answerUrl, sealed("guest-answer"))).status, 200);
+  for (const owner of [null, "owner_capability_123456", "attacker_capability_99"]) {
+    const res = await postSlot(h, answerUrl, sealed("attacker-answer"), owner);
+    assert.equal(res.status, 409, "owner " + owner);
+    assert.equal((await res.json()).error, "taken");
+  }
+  assert.equal(h.records.get("answer").payload, sealed("guest-answer"));
+  const read = await h.room.fetch(new Request(answerUrl));
+  assert.equal((await read.json()).payload, sealed("guest-answer"));
+});
+
+test("PR-04-2: an expired answer may be replaced while its offer is still live", async () => {
+  const h = roomHarness();
+  const realNow = Date.now;
+  let now = 7000000;
+  Date.now = () => now;
+  try {
+    assert.equal((await postSlot(h, url, sealed("offer"), "owner_capability_123456")).status, 200);
+    now += 1000;
+    assert.equal((await postSlot(h, answerUrl, sealed("first-answer"))).status, 200);
+    // Re-host keeps the offer alive (same owner) past the first answer's TTL.
+    now = h.records.get("answer").expires - 500;
+    assert.equal((await postSlot(h, url, sealed("offer-2"), "owner_capability_123456")).status, 200);
+    now = h.records.get("answer").expires;
+    assert.equal((await postSlot(h, answerUrl, sealed("second-answer"))).status, 200);
+    assert.equal(h.records.get("answer").payload, sealed("second-answer"));
+  } finally { Date.now = realNow; }
 });

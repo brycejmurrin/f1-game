@@ -1057,3 +1057,29 @@ test("Cursor transcript deduplicates tool updates and separates tool outcomes fr
     result: { success: { structuredContent: { ok: true, issue: { number: 8679, state: "open", url: issueUrl } } } } }) + end();
   assert.deepEqual((await read()).evidence.turns[0].toolCalls[0].issue, { ok: true, issueNumber: 8679, state: "open" });
 });
+
+test("profile refuses backend by naming the kinds that accept it, and the flat schema says so", () => {
+  const listed = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }])[0].result.tools;
+  const job = listed.find((tool) => tool.name === "apex_job_start");
+  const backend = job.inputSchema.properties.backend;
+  const kinds = "memory_census, renderer_probe, shot_survey, capture_shot";
+  assert.equal(backend.description, `Only ${kinds}. profile does not take backend.`);
+  const [{ body: refused }, { body: help }, { body: survey }] = callTools([
+    ["apex_job_start", { kind: "profile", backend: "webgl2", dryRun: true }],
+    ["apex_help", { tool: "apex_job_start", variant: "profile" }],
+    ["apex_job_start", { kind: "shot_survey", track: "monza", backend: "webgl2", dryRun: true }],
+  ]);
+  assert.equal(refused.error, "bad_args");
+  assert.equal(refused.message, "backend is not an argument of profile");
+  assert.equal(refused.fix, `Kinds that accept backend: ${kinds}.`);
+  assert.equal(Object.hasOwn(refused, "argv"), false);
+  assert.equal(Object.hasOwn(help.inputSchema.properties, "backend"), false);
+  assert.equal(survey.ok, true, JSON.stringify(survey));
+  assert.equal(survey.argv[survey.argv.indexOf("--backend") + 1], "webgl2");
+  const wait = listed.find((tool) => tool.name === "apex_job_status").inputSchema.properties.wait;
+  assert.equal(wait.maximum, 45);
+  assert.equal(wait.description, "Max 45s. Returns waitedS and stillRunning.");
+  const over = JSON.parse(callCli("apex_job_status", { jobId: "float_all-t1-1-000000000001", wait: 46 }).stdout);
+  assert.equal(over.error, "bad_args");
+  assert.equal(over.message, "wait outside permitted range 1..45");
+});

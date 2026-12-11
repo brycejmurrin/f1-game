@@ -352,7 +352,7 @@ const IncidentSim = (function () {
         const vFwd = vWx * fxh + vWz * fzh;     // signed: negative IS facing-backwards
         const vSide = vWz * fxh - vWx * fzh;    // V · RIGHT (-fz, fx): + = sliding right, the c.vLat convention
         const vHoriz = Math.hypot(vWx, vWz);    // magnitude only — the settle band below wants it
-        let speed = fin(vFwd) ? vFwd : (lg ? lg.speed : 0);
+        let speed = fin(vFwd) ? vFwd : (lg && fin(lg.speed) ? lg.speed : 0);   // #10915
         // AN AI CAR MOVES ALONG THE ROAD (c.s += c.speed*dt), not its nose, so
         // its signed speed is the velocity ON THE TANGENT. Against the body's
         // heading, a rival spun 180 deg while still sliding forwards came back
@@ -382,7 +382,7 @@ const IncidentSim = (function () {
         c.px = wx; c.pz = wz; c.vLat = fin(vSide) ? vSide : 0;   // Rapier's, inverted — not a stale one, and not discarded
         // Advance the last-good snapshot to this validated pose.
         inc.good.set(i, snapOf(c));
-        inc.raw.set(i, { px, pz });
+        inc.raw.set(i, { px, pz, speed });
         // Settle detection: sleeping OR both velocities below the settle bands.
         const settling = pose.sleeping ||
           (vHoriz < SETTLE_V && Math.hypot(pose.wx || 0, pose.wy || 0, pose.wz || 0) < SETTLE_W);
@@ -479,8 +479,9 @@ const IncidentSim = (function () {
           // brake branch in game.js, so it reversed into traffic for seconds.
           //   - Settled, or moving forward: relaunch FORWARD in the band. A
           //     settled HUMAN facing back up the road is turned to face it.
-          //   - Still genuinely rolling backwards when the window closed: the
-          //     sign is physics, but the speed is the reverse crawl at most.
+          //   - Still genuinely rolling backwards when the window closed: a HUMAN
+          //     keeps the sign, at the reverse crawl at most. An AI floors at 0
+          //     (it moves on s — the same floor as the anomaly handback).
           // An AI car's direction is the ROAD's (it integrates s += speed·dt;
           // its heading is not its direction of travel), so its signed speed
           // is the body velocity projected on the tangent, not on its yaw.
@@ -501,7 +502,7 @@ const IncidentSim = (function () {
             if (inV > 0) outV = clamp(outV || inV * RETAIN_FLOOR, inV * RETAIN_FLOOR, inV * RETAIN_MAX);
             c.speed = fin(outV) ? outV : inV * RETAIN_FLOOR;
           } else {
-            c.speed = Math.max(REVERSE_MAX, v);
+            c.speed = Math.max(c.human ? REVERSE_MAX : 0, v);
           }
           c.vLat = 0; c.yawRateCur = 0;
           c.wasOnWall = false; c.rescueT = 0;

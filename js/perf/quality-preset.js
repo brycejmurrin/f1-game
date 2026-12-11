@@ -23,7 +23,11 @@ const GfxQuality = (function () {
 // DPR is a different cap. A phone still boots at 1.5 (tlx.js dprCapFor, glx.js
 // resize). Since #5222, GRAPHICS HIGH lifts that to 2 and RESOLUTION MAX may
 // raise it to the device DPR, at most 3. Not "1.5 with no exception".
+// TV (#10770): LOW plus the TV levers, listed and defaulted on a TV only (InputBindings.tv.on). Every reader of
+// current() sees "low" (the 128 px pack, no lens droplets); tvTier() adds MSAA, shadow / env map sizes and the rival
+// reach off (option), the shorter car LOD cuts (LodLadder.car) and DPR 1 (js/ui/scale.js). Off a TV it is LOW.
 const PRESETS = [
+  { id: "tv",     label: "TV",     tier: 4, mobileHigh: !1 },
   { id: "low",    label: "LOW",    tier: 4, mobileHigh: !1 },
   { id: "medium", label: "MEDIUM", tier: 2, mobileHigh: !1 },
   { id: "high",   label: "HIGH",   tier: 0, mobileHigh: !1 },   // !1 is false; pays the eager wall for fogVol
@@ -47,8 +51,20 @@ const LodLadder = F({
   tiers: F([["low", 0, 1], ["medium", 0, 1], ["high", 0, 1], ["ultra", 1, 2], ["extreme", 2, 2]].map(([id, detail, reach]) => F({ id, detail, reach }))),
   scenery: F(["crowd3d", "treesHi", "kerbProfile", "farTerrain", "density", "propsHi"].map(name => F({ name, level: 2, phone: !0 }))),
   nearM: F([40, 45, 45]),
-  car: F({ wheel: 50, flaps: 80, flame: 60, decal: 120, far: 250, shadow: 50, mirror: 6, ring: 40, flare: 240 }),
+  // A getter: the TV tier's cuts sit closer (fewer wheel, flap, decal and shadow-caster draws). FieldLod reads it at
+  // race-bundle eval, after the store exists; off the TV tier it is the same frozen table.
+  get car() { return tvTier() ? CAR_TV : CAR; },
 });
+const CAR = F({ wheel: 50, flaps: 80, flame: 60, decal: 120, far: 250, shadow: 50, mirror: 6, ring: 40, flare: 240 });
+const CAR_TV = F({ wheel: 25, flaps: 40, flame: 30, decal: 60, far: 120, shadow: 20, mirror: 3, ring: 20, flare: 120 });
+// The Graphics details rows the TV tier pins off (no user override can lift them there: a TV row would need a reload).
+const TV_OFF = new Set(["msaa", "sunMap", "carMap", "envMap", "envProbe", "anisotropy", "rivalLod"]);
+function tvDevice() { return typeof InputBindings !== "undefined" && !!InputBindings.tv?.on; }
+// The stored preset, or this device's default before one is stored; read per call (boot-time readers run before init).
+function tvTier() {
+  if (!tvDevice()) return false;
+  try { const st = gstore(); return ((st && st.get("gfxPreset", null)) || "tv") === "tv"; } catch (_) { return false; }
+}
 const DETAIL = Object.fromEntries(LodLadder.tiers.filter(t => t.detail).map(t => [t.id, t.detail]));
 const FEATURES = F({
   mirrorHi: 1, ssaoHi: 1, raysHi: 1, superSample: 1, liveryHi: 1, meshHi: 1,
@@ -121,6 +137,7 @@ function overrides() {
   return choices;
 }
 function option(name, fallback) {
+  if (TV_OFF.has(name) && tvTier()) return false;
   if (!supportsOption(name)) return fallback;
   const value = overrides()[name];
   return typeof value === "boolean" ? value : fallback;
@@ -214,7 +231,7 @@ function gfxButton() {
 
 function presetById(id) { return PRESETS.find(p => p.id === id) || null; }
 
-function current() { return presetById(curId) || PRESETS[2]; }
+function current() { return presetById(curId) || presetById("high"); }
 
 // Phone-class devices (GLX.isMobile / touch UA) never boot the ULTRA memory
 // tier. HIGH shares the tier-0 floor without flipping apex26.gfxHigh.
@@ -223,6 +240,7 @@ function maxId(mobile) { return mobile ? PHONE_MAX_ID : "extreme"; }
 function capId(id, mobile) {
   const p = presetById(id);
   if (!p) return mobile ? "medium" : "high";
+  if (p.id === "tv" && !tvDevice()) return "low";   // an imported TV preset off a TV
   if (!mobile) return p.id === "apex" && apexBlocked() ? "extreme" : p.id;   // set() only; a stored APEX keeps its flag
   const max = presetById(PHONE_MAX_ID);
   const maxIdx = PRESETS.indexOf(max);
@@ -258,9 +276,9 @@ function isIPhone() {
   return typeof navigator !== "undefined" && /\biPhone\b/i.test(navigator.userAgent || "");
 }
 function defaultId(mobile, hint) {
-  // Fire TV (#10261): a phone-class GPU (Mali-G52 / PowerVR) on WebGL2 at 1080p starts on LOW, mobile or not.
-  const tv = hint && typeof hint.tv === "boolean" ? hint.tv : typeof InputBindings !== "undefined" && !!InputBindings.tv?.on;
-  if (tv) return "low";
+  // Fire TV (#10261, #10770): a phone-class GPU (PowerVR GE9215) on WebGL2 at 1080p starts on TV, mobile or not.
+  const tv = hint && typeof hint.tv === "boolean" ? hint.tv : tvDevice();
+  if (tv) return "tv";
   if (!mobile) return "high";
   const s = gstore();
   const legacy = !!s && s.raw("apex26.gfxHigh") === "1";
@@ -299,7 +317,7 @@ function label() { return `GRAPHICS: ${current().label}`; }
 // ULTRA stays in the list but disabled, with PHONE_ULTRA_NOTE so the cap is
 // visible in the row (SettingRow's third tuple slot).
 function gfxValues(note) {
-  return PRESETS.map(p => {
+  return PRESETS.filter(p => p.id !== "tv" || tvDevice()).map(p => {
     let text = p.label;
     const phoneBlocked = isMobile && p.mobileHigh;
     if (phoneBlocked) text += PHONE_ULTRA_NOTE;
@@ -375,7 +393,9 @@ function set(id, opts = {}) {
   try { if (typeof LightStore !== "undefined" && LightStore.reapply) LightStore.reapply(); } catch (_) { /* pre-boot: the first apply() resolves it */ }
   // ULTRA's boot-time detail: crossing it on a DESKTOP needs a reload too
   try { syncPack(); } catch (_) { /* optional pack */ }
-  const needsReload = syncBootTier() || (!isMobile && !!prev && prev.id !== p.id && (prev.mobileHigh || p.mobileHigh));
+  // TV's levers (MSAA, map sizes, DPR, car cuts) are boot-time too: crossing it reloads on any device class.
+  const crossTv = !!prev && prev.id !== p.id && (prev.id === "tv" || p.id === "tv");
+  const needsReload = syncBootTier() || crossTv || (!isMobile && !!prev && prev.id !== p.id && (prev.mobileHigh || p.mobileHigh));
   paintGfx(needsReload ? " — RELOADING…" : "");
   if (needsReload && !opts.noReload) {
     // In a race the preset is already live; the boot-tier half waits for the
@@ -388,7 +408,7 @@ function set(id, opts = {}) {
 
 function cycle() {
   // Skip phone-blocked ULTRA so the one-button fallback matches SettingRow.
-  const live = PRESETS.filter(p => !(isMobile && p.mobileHigh) && !(p.id === "apex" && apexBlocked()));
+  const live = PRESETS.filter(p => !(isMobile && p.mobileHigh) && !(p.id === "apex" && apexBlocked()) && (p.id !== "tv" || tvDevice()));
   const i = live.findIndex(p => p.id === shownId());
   return set(live[(i + 1) % live.length].id);
 }
@@ -450,7 +470,7 @@ if (typeof document !== "undefined") {
 // PRESETS / label stay module-local (UI + current() use them).
 // cycle / PHONE_MAX_ID stay exported — unit seams (quality-preset-phone).
 return {
-  init, set, cycle, current: () => shownId(), defaultId, refresh: () => paintGfx(""),
+  init, set, cycle, current: () => (curId === "tv" ? "low" : shownId()), tvTier, defaultId, refresh: () => paintGfx(""),
   maxId, capId, isIPhone, isWeakPhone, PHONE_MAX_ID, PHONE_ULTRA_NOTE, EXTREME_NOTE, APEX_NOTE, APEX_BLOCKED_NOTE, APEX, apexBlocked, HD_DIR, hdDelivery, hdUrl,
   hasShedExtras: () => detail() > 0 || (!phoneDetail() && SHED_ORDER.some(name => overrides()[name] === true)),
   shedFeature: name => SHED_ORDER.includes(name) && feature(name, false, true) && !feature(name),

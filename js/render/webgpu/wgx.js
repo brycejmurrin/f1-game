@@ -4842,9 +4842,10 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         p.end();
 
         // SGSR1 spatial upscale — present-size reconstruct from render-size
-        // FXAA output. uViewport is SOURCE (render) size.
+        // FXAA output. uViewport is the aa texture: _aaW/_aaH move ahead of the
+        // deferred scene set (_texW/_texH) during a grow, so tw/th would be stale.
         if (useUpscale) {
-          s[0] = 1 / tw; s[1] = 1 / th; s[2] = tw; s[3] = th;
+          s[0] = 1 / _aaW; s[1] = 1 / _aaH; s[2] = _aaW; s[3] = _aaH;
           _writeUBOIfChanged(sgsrUBO, 0, s, _Post.SGSR_UNIFORM_BYTES / 4);
           const p2 = encoder.beginRenderPass({ colorAttachments: [{ view: currentView, loadOp: "clear",
             clearValue: { r: 0, g: 0, b: 0, a: 1 }, storeOp: "store" }] });

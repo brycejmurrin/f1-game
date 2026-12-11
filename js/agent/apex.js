@@ -158,7 +158,6 @@ function lazyTrackEnsure(o) {
     // here throws "has no path" before race()/startRace can await ensureCircuit.
     // Leave track null; ensureScenery → ensureCircuit hydrates, then the body builds.
     const entering = () => { const l = typeof document !== "undefined" && document.getElementById("loading"); return !!(l && !l.hidden && l.dataset && l.dataset.phase); };
-    const payloadReady = (def) => !!(Tracks.circuitPayloadResident ? Tracks.circuitPayloadResident(def) : (def && def.path && def.path.pts && def.path.pts.length && !def._metaOnly));
     o[k] = function (...a) {
       if (k !== "race" && k !== "tt" && !G.track && !entering() && !Tracks.building()
           && !(typeof TrackBuildClient !== "undefined" && TrackBuildClient.busy()) && !(G.menuPrep && (G.menuPrep() || {}).building)) {   // menuPrep: the picker's stepped load owns it from ensureCircuit on
@@ -167,13 +166,30 @@ function lazyTrackEnsure(o) {
         // in flight throws (TrackBuildProps, or TrackGraph: #7147). Leave track null until the loader's own residency
         // check passes — race()/startRace await ensureScenery; hooks then return null correctly.
         const lb = typeof LazyBundles !== "undefined" && LazyBundles.live ? LazyBundles.live() : null;
-        if (payloadReady(def) && lb && lb.trackBuildResident()) loadTrack(G.trackIdx);
+        if (Tracks.circuitPayloadResident(def) && lb && lb.trackBuildResident()) loadTrack(G.trackIdx);
       }
       return fn.apply(this, a);
     };
   }
   return o;
 }
+
+// LIVE-MULTIPLAYER GATE (#10820): while G.netPlay.active() (outside test mode) these race-state MUTATORS refuse;
+// NET_MUTATORS on any call, NET_MUTATORS_WITH_ARG only when the first argument is set (no argument reads). Readers stay open.
+const NET_MUTATORS = new Set(["jump", "park", "sky", "setPhysics", "setSpeed", "spin", "nudge", "pair", "jam", "rival", "rivals", "go",
+  "race", "tt", "retire", "aim", "rollout", "setInput", "step", "redFlag", "finishRace", "resetPlayer", "act", "aiPlace", "setBoost",
+  "setEnergy", "setLap", "reset"]), NET_MUTATORS_WITH_ARG = new Set(["repro", "pit", "tyres", "damage", "weather", "weatherArc",
+  "freeze", "reliability", "caution", "debris", "incident", "aeroMode", "aero", "setTimeOfDay", "seed"]);
+const netLocked = () => !(typeof window !== "undefined" && window.__TEST_MODE) && !!(G.netPlay && G.netPlay.active());
+const netGate = (o) => Object.keys(o).forEach((k) => {
+  const always = NET_MUTATORS.has(k), fn = o[k];
+  if (always || NET_MUTATORS_WITH_ARG.has(k)) o[k] = function (...a) {
+    if (!((always || a[0] !== undefined) && netLocked())) return fn.apply(this, a);
+    Log.warn("apex", "refused " + k + "(): live multiplayer");
+    return { ok: false, error: "netplay_active", message: "__apex." + k + "() is disabled during a live multiplayer race",
+      fix: "leave the VS FRIEND session first; readers such as world(), field() and probe() still work" };
+  };
+});
 
 // Clear the starting-lights DOM; callers reset the lit-counter themselves right after.
 function resetStartLights(hidden) {
@@ -243,7 +259,7 @@ const api = {
     return { s: G.player.s, total: G.track.total };
   },
   park(frac, lateral) {
-    if (!G.player || !G.track) return false;
+    if (!G.player || !G.track || !finiteOrNil(frac) || !finiteOrNil(lateral)) return false;   // refuse BEFORE the shove/lights/freeze: jump()'s own check came too late (#10714)
     G.agentCtl.park(1);   // clears any sky override so the normal chase cam resumes, enters race, raceT >= 1
     if (G.loadingScreen && G.loadingScreen.lowerWaitPlate) G.loadingScreen.lowerWaitPlate();
     resetStartLights(true);
@@ -2346,6 +2362,7 @@ const api = {
 };
 try { if (typeof ThreeInspector !== "undefined") ThreeInspector.boot(gfx); } catch (_) { /* dev tool: never blocks boot */ }
 lazyTrackEnsure(api);
+netGate(api);   // outermost: a refused mutator never forces the lazy track build
 return api;
 }
 

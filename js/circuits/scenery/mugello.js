@@ -142,8 +142,7 @@
         }
       }
 
-      const PINE = [0.06, 0.16, 0.09], PINE_D = [0.05, 0.13, 0.08];
-      const LEAF = [0.13, 0.31, 0.14], LEAF_D = [0.10, 0.25, 0.12];   // olive-dark Tuscan oak, was a bright generic green
+      const LEAF_D = [0.10, 0.25, 0.12];   // olive-dark Tuscan oak, was a bright generic green
       const GRAVEL = [0.68, 0.61, 0.44];
       // Near-black: the lighting rig lifts these to a dark mid green, so the cypress spire stays darker than the broadleaf.
       const CYP = [0.04, 0.12, 0.07], CYP_D = [0.03, 0.09, 0.05];

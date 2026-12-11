@@ -145,6 +145,10 @@ const TrackSurface = (function () {
     // every transition regardless of which zone produced it. Each crossing
     // gets just enough run to hold BANK_MAX_EDGE_GRADE, and the blend may only
     // ever REDUCE a node's lift — it never invents banking anywhere.
+    // The run starts from |a-b| (the step between the two samples that change
+    // sign — max(|a|,|b|) halved it, #10881). A shoulder that is still climbing
+    // leaves a seam against the first unsmoothed node, so the radius grows
+    // until that seam holds the cap too.
     function relaxSignSteps() {
       const signed = new Float64Array(n);
       for (let k = 0; k < n; k++) signed[k] = lift[k] * bsign[k];
@@ -155,18 +159,45 @@ const TrackSurface = (function () {
         if ((a > 0) !== (b > 0)) cuts.push(k);
       }
       if (!cuts.length) return;
-      const out = Float64Array.from(signed);
-      for (const c of cuts) {
-        const jump = Math.max(Math.abs(signed[c]), Math.abs(signed[(c + 1) % n]));
-        const R = Math.max(2, Math.ceil(jump / (2 * BANK_MAX_EDGE_GRADE * ds)));
+      const capDx = BANK_MAX_EDGE_GRADE * ds, limit = n >> 2;
+      const radii = cuts.map((c) => Math.max(2, Math.ceil(Math.abs(signed[c] - signed[(c + 1) % n]) / (2 * capDx))));
+      const blend = (buf, c, R) => {
         for (let i = -R; i <= R; i++) {
           const k = (c + i + n) % n;
           let sum = 0;
           for (let j = -R; j <= R; j++) sum += signed[(k + j + n) % n];
           const v = sum / (2 * R + 1);
-          if (Math.abs(v) < Math.abs(out[k])) out[k] = v;
+          if (Math.abs(v) < Math.abs(buf[k])) buf[k] = v;
+        }
+      };
+      const score = () => {
+        const buf = Float64Array.from(signed);
+        for (let ci = 0; ci < cuts.length; ci++) blend(buf, cuts[ci], radii[ci]);
+        let worst = 0, at = 0;
+        for (let ci = 0; ci < cuts.length; ci++) {
+          for (let i = -radii[ci] - 1; i <= radii[ci]; i++) {
+            const k = (cuts[ci] + i + n) % n, g = Math.abs(buf[(k + 1) % n] - buf[k]);
+            if (g > worst) { worst = g; at = k; }
+          }
+        }
+        return { buf, worst, at };
+      };
+      // A wider window can raise the seam (its average is then the far peak, so
+      // only-reduce keeps the step). Search a bounded extra run and keep the
+      // radius whose blend is the gentlest, not the widest.
+      const room = radii.map((r) => Math.min(limit, r + 24));
+      let best = score(), chosen = radii.slice();
+      for (let pass = 0; pass < 3 && best.worst > capDx; pass++) {
+        for (let ci = 0; ci < cuts.length && best.worst > capDx; ci++) {
+          for (let R = chosen[ci] + 1; R <= room[ci]; R++) {
+            radii[ci] = R;
+            const next = score();
+            if (next.worst < best.worst) { best = next; chosen = radii.slice(); }
+          }
+          radii[ci] = chosen[ci];
         }
       }
+      const out = best.buf;
       for (let k = 0; k < n; k++) {
         lift[k] = Math.abs(out[k]);
         if (out[k] !== 0) bsign[k] = out[k] > 0 ? 1 : -1;

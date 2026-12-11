@@ -11,6 +11,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { plan, toShell, SCOPED, RUN_ALL_PATHS, ALWAYS_ON_TOPICAL, THINNED_VM, topicalTfOverlap, adaptedGroups, circuitsOf, scriptBuilds, unitFileOwnership } from "../../tools/ci/node-plan.mjs";
+import { COMMENT_ONLY_REASON, commentOnlyDiff } from "../../tools/ci/pick-tests.mjs";
 import { filesFor, runGroup } from "../../tools/ci/run-group.mjs";
 import { spawnSync } from "node:child_process";
 import { nodeGroupPhases, fileVerdicts, runNodeGroup, withFileVerdict } from "../../tools/ci/run-node-group.mjs";
@@ -440,4 +441,51 @@ test("#6757: run-node-group --help prints usage and exits 0 before reading the r
   const r = spawnSync(process.execPath, ["tools/ci/run-node-group.mjs", "--help"], { encoding: "utf8" });
   assert.equal(r.status, 0);
   assert.equal(r.stdout.split(" ").slice(0, 3).join(" "), "usage: node tools/ci/run-node-group.mjs");
+});
+
+// The same fixture pick-tests.test.mjs pins: comment rewording is the docs tier, one code token is not.
+const COMMENT_ONLY_DIFF = `diff --git a/js/physics/tyre-model.js b/js/physics/tyre-model.js
+index 1111111..2222222 100644
+--- a/js/physics/tyre-model.js
++++ b/js/physics/tyre-model.js
+@@ -10,7 +10,8 @@
+ /**
+- * Old wording of the wear curve.
++ * New wording of the wear curve,
++ * now on two lines.
+  */
+ function wear(t) {
+-  // grip falls off past the cliff
++  // grip falls off past the cliff (#123)
+   return t * 0.5;
+@@ -40,5 +41,5 @@
+    * the middle of a long JSDoc block: the hunk opens inside it
+-   * stale line
++   * fresh line
+    */
+   const k = 2; /* trailing block */
+-  /* one-line block */
++  /* one-line block, reworded */
+`;
+const ONE_TOKEN_DIFF = COMMENT_ONLY_DIFF.replace("   return t * 0.5;", "-  return t * 0.5;\n+  return t * 0.6;");
+
+test("a comment-only JS diff selects the docs tier; one code token stays on the code path (#10604)", () => {
+  const f = "js/ui/hud.js";
+  assert.equal(commentOnlyDiff(COMMENT_ONLY_DIFF), true);
+  assert.equal(commentOnlyDiff(ONE_TOKEN_DIFF), false);
+  const docs = plan([f], "", undefined, { diffs: { [f]: COMMENT_ONLY_DIFF } });
+  assert.equal(docs.all, false);
+  assert.equal(docs.reason, COMMENT_ONLY_REASON);
+  assert.deepEqual(docs.groups, ["tooling-fast"]);
+  assert.deepEqual(docs.run, []);
+  const plain = plan([f]);
+  const code = plan([f], "", undefined, { diffs: { [f]: ONE_TOKEN_DIFF } });
+  const absent = plan([f], "", undefined, { diffs: {} });
+  assert.equal(code.reason, plain.reason);
+  assert.deepEqual(code.groups, plain.groups);
+  assert.deepEqual(code.run, plain.run);
+  assert.deepEqual(absent.groups, plain.groups, "a path with no diff stays on the code path");
+  assert.ok(plain.run.length > 0, "the code path still runs a scoped script");
+  assert.equal(plan(["tools/ci/node-plan.mjs"], "", undefined, { diffs: { "tools/ci/node-plan.mjs": COMMENT_ONLY_DIFF } }).all, true,
+    "a comment-only harness path still fail-safes to every script");
 });

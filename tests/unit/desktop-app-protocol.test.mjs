@@ -146,3 +146,49 @@ test("handleScheme: 200 full body, 206 range, suffix range, 416, 404, 403 traver
     assert.equal((await get("/", {}, "evil")).status, 400);
   });
 });
+
+// #10826: security headers on every response, CSP on documents only, and a
+// malformed %-escape refused with a generic body (was a 500 echoing URIError).
+test("handleScheme: nosniff + referrer-policy everywhere, CSP frame-ancestors on HTML only", async () => {
+  await withHandler(async (get) => {
+    const html = await get("/");
+    const csp = html.headers.get("content-security-policy") || "";
+    const directives = csp.split(";").map((s) => s.trim());
+    assert.deepEqual(
+      directives.map((d) => d.split(" ")[0]),
+      ["frame-ancestors", "object-src", "base-uri", "form-action"],
+      "script/worker policy stays with index.html's meta CSP",
+    );
+    assert.equal(directives[0], "frame-ancestors 'self'");
+    // Each lockdown directive in the header is the one index.html ships, verbatim.
+    const meta = /http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(
+      require("node:fs").readFileSync(join(ROOT, "index.html"), "utf8"),
+    );
+    assert.notEqual(meta, null, "index.html meta CSP");
+    const metaSet = new Set(meta[1].split(";").map((s) => s.trim()));
+    assert.deepEqual(directives.slice(1).filter((d) => !metaSet.has(d)), [], "header directives must match index.html's CSP");
+    const bin = await get("/data.bin", { range: "bytes=0-1" });
+    for (const r of [html, bin, await get("/data.bin"), await get("/missing.js"), await get("/", {}, "evil")]) {
+      assert.equal(r.headers.get("x-content-type-options"), "nosniff");
+      assert.equal(r.headers.get("referrer-policy"), "strict-origin-when-cross-origin");
+    }
+    assert.equal(bin.headers.get("content-security-policy"), null, "no CSP header on non-documents (workers)");
+  });
+});
+
+test("handleScheme: malformed %-escape is a 403 with a generic body", async () => {
+  const root = mkTmpDir("apex-esc-");
+  try {
+    assert.equal(resolveSafePath(root, "/%E0%A4%A"), null);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+  await withHandler(async (get) => {
+    for (const p of ["/%E0%A4%A", "/%zz.js", "/js/%"]) {
+      const r = await get(p);
+      assert.equal(r.status, 403, p);
+      assert.equal(await r.text(), "Forbidden", "generic body, never the URIError message");
+      assert.equal(r.headers.get("x-content-type-options"), "nosniff");
+    }
+  });
+});

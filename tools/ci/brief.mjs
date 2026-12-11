@@ -99,7 +99,7 @@
 // tool writes it (orch-restore.mjs ORCH_WRITES): on 2026-12-01 the prompts named scratch/orch helpers that existed in one
 // container only, and every successor rebuilt them by hand. A brace list (`scratch/orch/{a,b}`) is expanded; a bare
 // directory (`scratch/orch/`) passes when a tracked file lives under it.
-// Friction retro round 2 (2026-12-08, the agent-friction-2026-12-08-r2 note on draft PR #9422). Every rendered brief carries
+// Friction retro round 2 (2026-12-08, the agent-friction-2026-12-08-r2 note on draft PR #9422). Every rendered brief but the read-only sentinel's carries
 // WRITE_PROBE_LINE (row 3: 7 workers met a sanctioned write the classifier denied, late) and a worker brief SHIP_LINE
 // (a ship relayed by message was denied as unrequested). A carve (`carve: true`, or a role or task naming one; R1-6, 17
 // occurrences) widens OWNED by the branch's ratchet fragment and the tests that name an owned file (carveOwned), and a
@@ -154,6 +154,10 @@ export const BRIEF_HEADER = "This message is your launch brief from the orchestr
 /** The PR-lifecycle instruction (ISSUE, CONTINUE PR, DEPLOY-RED, a TASK that edits) and the read-only one. */
 export const STEWARD_LINE = "Load skill `steward` (Skill tool) first; it and AGENTS.md bind; this brief adds only task facts.";
 export const SURVEY_LINE = "Output rule: `.claude/skills/steward/references/labels.md` §Hunt and survey output, unless this brief names another output; AGENTS.md binds; this brief adds only task facts.";
+/** #10725 F3: a read-only TASK (hunter, planner, and the other isSurvey tasks) ends on this one line. The sentinel
+ *  is a survey too but it does not write a staging ledger, so it does not carry the line. A worker brief does not. */
+export const LEDGER_END = "Finish with a message of at most 3 lines and put the detail in the ledger comment.";
+const surveyTaskEnd = (s) => isSurvey(s) && s.kind === "TASK" && !/sentinel/i.test(String(s.role || ""));
 /** The PR reviewer (#10211 B2; role `pr-review-ship`, the 2026-12-10 Judge's: a one-off `pr-reviewer` review brief
  *  stays a count-first survey): a standing read-only reviewer that also ships green drafts by lease transfer, so it
  *  is neither a survey (it ships) nor a worker (it owns no PR of its own): its one protocol is pr-reviewer.md. Not in
@@ -164,7 +168,11 @@ export const isReviewer = (s) => String(s.role || "").trim().toLowerCase() === R
 export const REVIEWER_LINE = "Follow `.claude/skills/dispatcher/references/pr-reviewer.md` §HOW (its one protocol; skill `steward` references/lease.md for an adoption); AGENTS.md binds; this brief adds only task facts.";
 /** A read-only TASK (auditor, hunter, planner, triage) or the sentinel: no PR lifecycle, so no skill `steward`. The
  *  reviewer is not one: it ships (REVIEWER_LINE). Pure. */
-export const isSurvey = (s) => !isReviewer(s) && ((s.kind === "TASK" && s.readOnly === true) || /sentinel/i.test(String(s.role || "")));
+export const isSurvey = (s) => !isReviewer(s) && ((s.kind === "TASK" && s.readOnly === true) || isSentinel(s));
+/** The PR sentinel: read-only router (pr-sentinel.md: no GitHub write, no commit), so its brief carries no
+ *  WRITE_PROBE_LINE, no ESCALATE line (it pushes nothing and owns no test) and no count-first step (it reads no code)
+ *  (#10479 m1). Pure. */
+export const isSentinel = (s) => /sentinel/i.test(String(s.role || ""));
 /** The kinds whose session owns a PR and ends at `land`. */
 export const WORKER_KINDS = Object.freeze(["ISSUE", "CONTINUE PR"]);
 export const SKILL_NAME_RE = /^[a-z0-9][a-z0-9:-]*$/;
@@ -510,7 +518,7 @@ export const COUNT_FIRST = "FIRST STEP: list the changed or in-scope JS symbols 
  *  counts with grep, and a scope that spans both names both routes. */
 export const COUNT_FIRST_GREP = "FIRST STEP: list the changed or in-scope symbols and their caller counts (`grep -rnw <symbol> tools/ tests/ | wc -l`, per file with `grep -rcw`; apex-lsp covers js/ only) before reading bodies; the counts pick what to read first, and each finding cites the query behind its number.";
 export const COUNT_FIRST_MIXED = "FIRST STEP: list the changed or in-scope symbols and their caller counts (js/: MCP lsp_callers {symbol}, or lsp_references {symbol, files: true}; elsewhere `grep -rnw <symbol> tools/ tests/ | wc -l`, since apex-lsp covers js/ only) before reading bodies; the counts pick what to read first, and each finding cites the query behind its number.";
-export const countFirst = (s) => !isReviewer(s) && (/hunt|review|audit|verif/i.test(String(s.role || "")) || s.readOnly === true);
+export const countFirst = (s) => !isReviewer(s) && !isSentinel(s) && (/hunt|review|audit|verif/i.test(String(s.role || "")) || s.readOnly === true);
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const isRepoDir = (seg) => { try { return fs.statSync(path.join(REPO_ROOT, seg)).isDirectory(); } catch { return false; } };
 /** The repo paths a spec's scope, owned list and task name (a token whose first segment is a top-level repo dir). */
@@ -574,7 +582,7 @@ export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
     ...(s.kind === "CONTINUE PR" || s.kind === "SYNC" ? [`ADOPT: unless the newest adoption comment on PR #${s.number} is already yours, post exactly \`${adoptLine(s.number, "<host>:<your session id>", s.head || "<head sha7>")}\` (ADOPT_RE reads the owner right after the dash, the sha after the owner)`] : []),
     ...(s.kind === "SYNC" ? [STANDING_LINE] : []),
     ...(modelLine(s, env) ? [modelLine(s, env)] : []),
-    ...(env.escalate ? [`ESCALATE: ${env.escalate}`] : isBelowOpus(modelOf(s, env)) ? [`ESCALATE: ${MODEL_ESCALATE}`] : []),
+    ...(isSentinel(s) ? [] : env.escalate ? [`ESCALATE: ${env.escalate}`] : isBelowOpus(modelOf(s, env)) ? [`ESCALATE: ${MODEL_ESCALATE}`] : []),
     ...(s.evidence ? [`EVIDENCE: ${s.evidence}`] : []),
     ...(s.state ? [`STATE: ${s.state}`] : []),
     ...(s.profile ? [`PROFILE: ${s.profile}`] : []),
@@ -586,10 +594,11 @@ export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
     `HUMAN STEPS: ${steps.length ? steps.join(" | ") : "none predicted"}`,
     `TIP: ${tip.state}${tip.sha ? ` at ${String(tip.sha).slice(0, 8)}` : ""}${tip.note ? ` — ${tip.note}` : ""}`,
     `STOP AT: ${s.stopAt}`,
-    WRITE_PROBE_LINE,
+    ...(isSentinel(s) ? [] : [WRITE_PROBE_LINE]),
     ...(isSurvey(s) || isReviewer(s) ? [] : [SHIP_LINE]),
     `MESSAGE ME ONLY WHEN: ${(s.report || DEFAULT_REPORT).join(", ")} (send_message to ${MESSAGE_TARGET})`,
     ...(s.subagents ? [`SUBAGENTS: ${s.subagents}`, ...subagentReportRows(s.subagents)] : []),
+    ...(surveyTaskEnd(s) ? [LEDGER_END] : []),
     "",
   ];
   if (attended || protectedPaths.length) {

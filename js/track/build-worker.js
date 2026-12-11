@@ -102,11 +102,8 @@ function circuitOnce(m) {
     if (e && e.name === "NetworkError") _circuitFlight.delete(m.id);
     throw e;
   }).then(() => {
-    const all = self.TrackDefs || [];
-    for (let i = all.length - 1; i >= 0; i--) {
-      const d = all[i];
-      if (d && d.id === m.id && d.path && d.path.pts && d.path.pts.length) { Tracks.hydrate(d); break; }
-    }
+    const raw = Tracks.fullRaw(m.id, self.TrackDefs);
+    if (raw) Tracks.hydrate(raw);
     if (!Tracks.circuitPayloadResident(Tracks.LIST[m.idx])) throw new Error("circuit file pushed no path for " + m.id);
   });
   _circuitFlight.set(m.id, p);

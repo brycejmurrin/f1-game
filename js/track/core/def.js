@@ -261,6 +261,8 @@ const TrackDef = (function () {
     // itself with a data property after materializing the SAME pipeline —
     // bit-identical once touched. Tracks.build →
     // buildCenterline calls ensurePoints so the heavy path never sees a getter.
+    // Anchors remap eagerly: previewKey reads them before `points` (#10719 R3).
+    remapListAnchors(def);
     Object.defineProperty(def, "points", {
       configurable: true,
       enumerable: true,
@@ -269,55 +271,58 @@ const TrackDef = (function () {
     return def;
   }
 
-  function materializeListPoints(def, d) {
-    let pts = realPoints(d.id, def.path, d.baseHW);
+  function remapListAnchors(def) {
     const phi = TrackSpace.wrap01(def.startFrac || 0);
     const phiAuthor = def.sceneryStartFrac != null
       ? TrackSpace.wrap01(def.sceneryStartFrac) : phi;
-    if (def.reverse || phi || phiAuthor) {
-      if (def.reverse || phi) {
-        const P = pts, N = P.length, out = new Array(N);
-        for (let i = 0; i < N; i++) out[i] = P[TrackSpace.racingNodeToSource(def, i, N)];
-        pts = out;
-      }
-      def._startFrac = phi;
-      // ELEVATION AND BRIDGE ANCHORS ARE DRESSING, NOT GEOMETRY, and they are
-      // remapped against the AUTHORING origin, not the start line.
-      //
-      // `e.s` is remapped here as an index fraction (toRacingFrac is index
-      // algebra) and then consumed by buildCenterline as an ARC fraction
-      // (`e.s * total`). Control points are not arc-uniform, so that conflation
-      // makes a bump's PHYSICAL position a function of startFrac — which is
-      // invisible while startFrac never moves, and ruinous the moment it does.
-      // Measured across the 27 corrected circuits, keying the bumps off the new
-      // line slid the road surface vertically by a mean of 10.7 m at Red Bull
-      // and 7.6 m at Spa (max 43 m) while X/Z stayed put to within 0.9 m — the
-      // road climbing out from under its own dressing, and the reason floating
-      // clusters went 29 → 44 at Monaco and 3 → 15 at Vegas.
-      //
-      // So freeze the mapping at the origin the bumps were tuned against and
-      // let buildCenterline rotate the result by the same arc-length
-      // `_sceneryShift` the scenery uses. Bit-identical output for every
-      // circuit, whether or not its line moved.
-      //
-      // BOTH STEPS ARE REQUIRED — do not "simplify" this by dropping the
-      // `+ dress` in buildCenterline. Tried 2026-08-13: it looks like a
-      // double-shift and it is not. fmap is INDEX algebra about phiAuthor;
-      // dress is the ARC-length distance from the new line to that origin.
-      // Composed they equal "map through startFrac" in arc space, which is
-      // the contract js/circuits/suzuka.js states explicitly (source 0.8125/
-      // 0.0625/0.4298 -> racing 0.818/0.068/0.436). Dropping dress yields
-      // 0.200/0.450/0.817 and detaches Suzuka's figure-8 bridge from the
-      // crossover deck under it (verify-track.cjs rejects all three spans).
-      const fmap = (s) => TrackSpace.toRacingFrac({ startFrac: phiAuthor, reverse: def.reverse }, s);
-      if (def.elevations) def.elevations = def.elevations.map((e) => Object.assign({}, e, { s: fmap(e.s) }));
-      if (def.bridges)    def.bridges    = def.bridges.map((b) => Object.assign({}, b, { s: fmap(b.s) }));
-      if (def.hwZones && (def.reverse || phi)) {
-        def.hwZones = def.hwZones.map((z) => {
-          return Object.assign({}, z, TrackSpace.range(def, z.s0, z.s1, "source"));
-        });
-      }
+    if (!(def.reverse || phi || phiAuthor)) return;
+    // ELEVATION AND BRIDGE ANCHORS ARE DRESSING, NOT GEOMETRY, and they are
+    // remapped against the AUTHORING origin, not the start line.
+    //
+    // `e.s` is remapped here as an index fraction (toRacingFrac is index
+    // algebra) and then consumed by buildCenterline as an ARC fraction
+    // (`e.s * total`). Control points are not arc-uniform, so that conflation
+    // makes a bump's PHYSICAL position a function of startFrac — which is
+    // invisible while startFrac never moves, and ruinous the moment it does.
+    // Measured across the 27 corrected circuits, keying the bumps off the new
+    // line slid the road surface vertically by a mean of 10.7 m at Red Bull
+    // and 7.6 m at Spa (max 43 m) while X/Z stayed put to within 0.9 m — the
+    // road climbing out from under its own dressing, and the reason floating
+    // clusters went 29 → 44 at Monaco and 3 → 15 at Vegas.
+    //
+    // So freeze the mapping at the origin the bumps were tuned against and
+    // let buildCenterline rotate the result by the same arc-length
+    // `_sceneryShift` the scenery uses. Bit-identical output for every
+    // circuit, whether or not its line moved.
+    //
+    // BOTH STEPS ARE REQUIRED — do not "simplify" this by dropping the
+    // `+ dress` in buildCenterline. Tried 2026-08-13: it looks like a
+    // double-shift and it is not. fmap is INDEX algebra about phiAuthor;
+    // dress is the ARC-length distance from the new line to that origin.
+    // Composed they equal "map through startFrac" in arc space, which is
+    // the contract js/circuits/suzuka.js states explicitly (source 0.8125/
+    // 0.0625/0.4298 -> racing 0.818/0.068/0.436). Dropping dress yields
+    // 0.200/0.450/0.817 and detaches Suzuka's figure-8 bridge from the
+    // crossover deck under it (verify-track.cjs rejects all three spans).
+    const fmap = (s) => TrackSpace.toRacingFrac({ startFrac: phiAuthor, reverse: def.reverse }, s);
+    if (def.elevations) def.elevations = def.elevations.map((e) => Object.assign({}, e, { s: fmap(e.s) }));
+    if (def.bridges)    def.bridges    = def.bridges.map((b) => Object.assign({}, b, { s: fmap(b.s) }));
+    if (def.hwZones && (def.reverse || phi)) {
+      def.hwZones = def.hwZones.map((z) => {
+        return Object.assign({}, z, TrackSpace.range(def, z.s0, z.s1, "source"));
+      });
     }
+  }
+
+  function materializeListPoints(def, d) {
+    let pts = realPoints(d.id, def.path, d.baseHW);
+    const phi = TrackSpace.wrap01(def.startFrac || 0);
+    if (def.reverse || phi) {
+      const P = pts, N = P.length, out = new Array(N);
+      for (let i = 0; i < N; i++) out[i] = P[TrackSpace.racingNodeToSource(def, i, N)];
+      pts = out;
+    }
+    if (def.reverse || phi || (def.sceneryStartFrac != null && TrackSpace.wrap01(def.sceneryStartFrac))) def._startFrac = phi;
     // Apply after startFrac remap so authored s0/s1 stay in racing-lap space.
     if (def.hwZones) applyHwZones(pts, def.hwZones, d.baseHW);
     Object.defineProperty(def, "points", {
@@ -339,7 +344,7 @@ const TrackDef = (function () {
     return src;
   }
 
-  // The circuit REGISTRY: Tracks.LIST / SEASON / seasonIndex / hydrate / circuitPayloadResident, moved verbatim
+  // The circuit REGISTRY: Tracks.LIST / SEASON / seasonIndex / hydrate / fullRaw / circuitPayloadResident, moved verbatim
   // out of tracks.js (#7927 m1c; folded here, not a new eager file: eagerScripts sits at its exact ceiling). Tracks
   // calls this ONCE at its own eval, after circuit-meta.js has filled window.TrackDefs (def.js loads before it), so
   // LIST is built at the same moment as before. forgetPreviewCenterline is Tracks' preview-centreline cache drop.
@@ -356,6 +361,16 @@ const TrackDef = (function () {
     // LAZY_CIRCUIT: title meta stubs; hydrate in place so SEASON / saved indexes hold.
     function circuitPayloadResident(def) {
       return !!(def && def.path && def.path.pts && def.path.pts.length && !def._metaOnly);
+    }
+    // The full raw for `id`: the LAST push in `defs` (TrackDefs) with that id and a non-empty path.pts (a circuit
+    // file pushes after its circuit-meta.js stub). The one lookup for ensureCircuit (page) and circuitOnce (worker).
+    function fullRaw(id, defs) {
+      const all = defs || [];
+      for (let i = all.length - 1; i >= 0; i--) {
+        const d = all[i];
+        if (d && d.id === id && d.path && d.path.pts && d.path.pts.length) return d;
+      }
+      return null;
     }
     function hydrate(raw) {
       if (!raw || !raw.id) return false;
@@ -390,7 +405,7 @@ const TrackDef = (function () {
       const t = SEASON[round];
       return t ? LIST.indexOf(t) : -1;
     }
-    return { LIST, SEASON, seasonIndex, hydrate, circuitPayloadResident };
+    return { LIST, SEASON, seasonIndex, hydrate, fullRaw, circuitPayloadResident };
   }
 
   // dayPal / nightPal / realPoints / applyHwZones / materializeListPoints stay

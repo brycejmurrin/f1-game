@@ -14,7 +14,7 @@
  *
  * OWNED means: the part is registered by js/core/sim-state.js (checked in the
  * VM), and for a "reset" or "continues" part, the module's reset() assigns the
- * `let`. A "race" part owns a `let` only through capture/restore; none does yet.
+ * `let`. A "race" part owns a `let` only through capture/restore (pitStep, #10752).
  *
  * Race control (js/race/race-control.js `st`) is one object with
  * snapshot()/load() (#7931 member 1), owned by the "continues" part
@@ -37,6 +37,8 @@ const OWNED = {
   "js/physics/debris-pools.js": { part: "debris", lets: ["_furnBuilt", "_lastForce", "_lastImpact", "_marbleRoll", "_marbleSeq",
     "_panelSeq", "_panelsBroken", "_seq", "_spawnedTotal"] },
   "js/race/race-control.js": { part: "raceControl", lets: ["neutralNow", "neutralSeq", "st"] },
+  // The pit wall's per-step memo record (#10752): captured and restored through PitStrategy.stepMemo(G).
+  "js/race/pit-strategy.js": { part: "pitStep", lets: ["_sm"] },
 };
 // KNOWN_UNOWNED: file → lets no part owns yet. Shrink-only. A file with none
 // still stays listed: it is in the census.
@@ -50,7 +52,8 @@ const KNOWN_UNOWNED = {
   "js/race/pit-lane.js": ["_lastCue", "zone", "zoneFor"],
   // the per-step flag/caution/tread memo moved with the STRATEGY half (#7883 R10)
   // …and the tyre catalog row with the own/pick half (#9280)
-  "js/race/pit-strategy.js": ["_cautionMemo", "_flagMemo", "_flagStep", "_pitReads", "_treadMemo", "_wetLast", "tyreCat"],
+  // the per-step flag/caution/tread/reference-lap memo is one record now, owned by "pitStep" (#10752)
+  "js/race/pit-strategy.js": ["tyreCat"],
   "js/race/weather-arc.js": [
     "_grooveH", "_sv", "_sw", "arc", "base", "changeable", "grooveEnd", "memo", "ownT", "plan"
   ],
@@ -87,7 +90,7 @@ const KNOWN_UNOWNED = {
   "js/physics/ai-band.js": ["_mode"],
   "js/physics/aero-zones.js": ["zones"],
 };
-const UNOWNED_CEILING = 164;   // lower it when an entry goes; never raise it
+const UNOWNED_CEILING = 158;   // lower it when an entry goes; never raise it
 
 function walkNodes(node, visit, parent) {
   if (!node || typeof node.type !== "string") return;

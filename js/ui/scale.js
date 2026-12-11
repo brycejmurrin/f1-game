@@ -341,6 +341,15 @@ const UiScale = (() => {
     // (PHONE_AUTO_CEIL, above). "Phone" is the question Input.touchControlsNeeded()
     // asks, asked directly (coarseUi, above) so this module keeps no dependency
     // on the input stack.
+    // GRAPHICS TV (#10770): DPR 1 where the renderer can cap it (TLX capDpr), and AUTO's ceiling from the TV pixel
+    // budget. GLX has no capDpr, so its budget counts the DPR it keeps. null off the TV tier: nothing changes.
+    function tvRes(gfx) {
+      try { if (!tvUi() || !GfxQuality.tvTier()) return null; } catch (_) { return null; }   // a harness with no GfxQuality
+      const capped = typeof gfx.capDpr === "function";
+      if (capped) gfx.capDpr(1);
+      const dpr = capped ? 1 : Math.min(+window.devicePixelRatio || 1, gfx.isMobile ? 1.5 : 2);
+      return InputBindings.tv.render(window.innerWidth * dpr, window.innerHeight * dpr);
+    }
     migrateResMode(store, coarseUi());
     let resMode = store.get("resMode", defaultResMode());
     function applyResMode() {
@@ -349,10 +358,11 @@ const UiScale = (() => {
       const gfx = G.gfx;
       if (gfx.setDprBoost) gfx.setDprBoost(m.dpr || 0);
       if (PerfGov.setDprBoostWant) PerfGov.setDprBoostWant(m.dpr || 0);
+      const tv = tvRes(gfx);
       if (m.v != null) { PerfGov.setAutoRes(false); if (gfx.setRenderScale) gfx.setRenderScale(m.v); return; }
       // AUTO: the governor takes over from wherever the scale sits now, under the device's ceiling.
       // A scale above a phone's ceiling (the boot's 1.0, or a HIGH pin just left) comes down to it.
-      const ceil = coarseUi() ? PHONE_AUTO_CEIL : 1;
+      const ceil = tv ? tv.ceil : coarseUi() ? PHONE_AUTO_CEIL : 1;
       if (PerfGov.setResCeil) PerfGov.setResCeil(ceil);
       if (ceil < 1 && gfx.setRenderScale && (!gfx.getRenderScale || gfx.getRenderScale() > ceil)) gfx.setRenderScale(ceil);
       PerfGov.setAutoRes(true);
