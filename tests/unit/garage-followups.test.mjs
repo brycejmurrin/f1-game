@@ -971,3 +971,21 @@ test('SAVE & FIT and CANCEL clear the whole livery draft: no dirty flag or team 
     assert.equal(draftState(h).dirty, false, exit + ': a new create starts clean');
   }
 });
+test('a same-slot journal under a new career seed is cleared so create() succeeds (#11000 G266)', () => {
+  let seed = 101;
+  const opts = { career: { inCareer: () => true, slot: () => ({ flavour: 'driver', i: 0 }), data: () => ({ team: 'haas', seed }) } };
+  const saved = new Map(), h = reloadable(saved, opts);
+  const baseline = h.S.get('haas'), before = h.S.set('haas', { arbF: 8 });
+  h.T.create({ teamId: 'haas', store: h.store, baseline, candidate: before, launch: () => new Promise(() => {}) });
+  h.T.attempt('baseline');
+  assert.equal(h.store.get('setupTrialRecover', null).key, 'careerSetup.driver.0.haas');
+  // A reload into a NEW career in the same slot: same key, the sheet still carries the old seed.
+  seed = 202;
+  saved.set('apex26.career.driver.0', JSON.stringify({ team: 'haas', seed: 202 }));
+  const r = reloadable(saved, opts);
+  assert.equal(r.T.recover(r.store), false);
+  assert.equal(r.store.get('setupTrialRecover', null) ?? null, null, 'the dead journal is cleared');
+  assert.equal(r.T.create({ teamId: 'haas', store: r.store, baseline, candidate: before, launch: () => new Promise(() => {}) }), true,
+    'BEGIN COMPARISON works again');
+  r.T.cancel();
+});
