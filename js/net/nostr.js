@@ -31,6 +31,7 @@ const NetNostr = (function () {
   const MAX_ACTIVE_PER_SOURCE = 2;
   const SOURCE_BUDGET = 40;          // events one socket may deliver per window
   const SOURCE_WINDOW_MS = 10000;    // a real exchange sends a handful; over budget = flooding
+  const EPHEMERAL_KIND = 22222;      // Trystero room-code events (the REQ's kinds filter)
   // created_at is signed by the sender's clock; far-future is never legitimate.
   const CREATED_FUTURE_SLACK_S = 300;
   // REQ strips `since` (device clock skew). Without a local floor a relay that
@@ -179,6 +180,17 @@ const NetNostr = (function () {
 
   // Parse only bounded text. NIP-01 frames are JSON strings; coercing a Blob or
   // an arbitrary object with String() can allocate before we have measured it.
+  function eventMatchesSubscription(ev, expectedTopic) {
+    if (!ev || typeof ev !== "object" || ev.kind !== EPHEMERAL_KIND) return false;
+    const tags = ev.tags;
+    if (!Array.isArray(tags)) return false;
+    for (let i = 0; i < tags.length; i++) {
+      const t = tags[i];
+      if (Array.isArray(t) && t[0] === "x" && t[1] === expectedTopic) return true;
+    }
+    return false;
+  }
+
   function readRelayFrame(data) {
     if (typeof data !== "string" || data.length > MAX_FRAME_CHARS) {
       return { close: true, message: null };
@@ -592,10 +604,15 @@ const NetNostr = (function () {
             }
             return;
           }
-          if (m[0] === "EVENT" && m[2] && typeof m[2].content === "string" &&
-              inbox.accept(m[2].content, m[2].created_at, w) === false) {
-            // A flood budget trip closes but may redial: a burst can be one-off.
-            try { w.close(); } catch (e) { /* already closing */ }
+          if (m[0] === "EVENT") {
+            const ev = m[2];
+            if (!ev || typeof ev.content !== "string") return;
+            if (subId && m[1] !== subId) return;
+            if (!eventMatchesSubscription(ev, theirTopic)) return;
+            if (inbox.accept(ev.content, ev.created_at, w) === false) {
+              // A flood budget trip closes but may redial: a burst can be one-off.
+              try { w.close(); } catch (e) { /* already closing */ }
+            }
           }
         };
         w.onerror = () => {};

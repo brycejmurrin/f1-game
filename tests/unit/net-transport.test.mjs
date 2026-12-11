@@ -1442,10 +1442,9 @@ test("rtc stamps message ARRIVAL and hands it to onMessage; loopback stays unsta
 });
 
 // ── a malformed fetched ICE entry is not "this browser cannot do WebRTC" ─────
-// prefetchIce() only checks that each entry HAS `urls`; `urls: "garbage"`
-// passes and makes `new RTCPeerConnection` throw. rtc() then returned null,
-// the lobby said the browser could not do WebRTC, and the bad list stayed
-// cached for 55 minutes so every retry said it again.
+// Non-`stun:`/`turn:`/`turns:` urls are dropped at fetch (#11016). A
+// well-formed `turn:` entry that still makes `new RTCPeerConnection` throw is
+// dropped on the rtc() retry and must not stay cached for 55 minutes.
 test("a fetched ICE entry that makes the constructor throw is dropped and rtc() retries STUN-only", async () => {
   const seen = [];
   class FakePC {
@@ -1453,7 +1452,7 @@ test("a fetched ICE entry that makes the constructor throw is dropped and rtc() 
       seen.push(cfg.iceServers);
       for (const e of cfg.iceServers) {
         const urls = Array.isArray(e.urls) ? e.urls : [e.urls];
-        if (urls.some((u) => !/^(stun|turns?):/.test(u))) throw new TypeError("bad ICE url");
+        if (urls.some((u) => u === "turn:throws-on-construct:3478")) throw new TypeError("bad ICE url");
       }
       this.connectionState = "new"; this.iceConnectionState = "new"; this.iceGatheringState = "new";
     }
@@ -1462,17 +1461,20 @@ test("a fetched ICE entry that makes the constructor throw is dropped and rtc() 
   }
   global.RTCPeerConnection = FakePC;
   global.localStorage = { getItem: (k) => (k === "apex26.turnApi" ? "https://relay.example/creds" : null) };
-  global.fetch = async () => ({ ok: true, json: async () => ({ iceServers: [{ urls: "garbage" }] }) });
+  global.fetch = async () => ({
+    ok: true,
+    json: async () => ({ iceServers: [{ urls: "turn:throws-on-construct:3478", username: "u", credential: "c" }] }),
+  });
   try {
     const fresh = load("js/net/transport.js", "NetTransport");
     await fresh.prefetchIce();
-    assert.ok(fresh.iceServers({}).some((e) => e.urls === "garbage"), "the bad entry was cached");
+    assert.ok(fresh.iceServers({}).some((e) => e.urls === "turn:throws-on-construct:3478"), "the bad entry was cached");
     const ep = fresh.rtc({ role: "host" });
     assert.ok(ep && ep.pc, "the second construction must succeed");
     assert.equal(seen.length, 2, "one throw, one retry");
     assert.ok(seen[1].every((e) => (Array.isArray(e.urls) ? e.urls : [e.urls]).every((u) => /^stun:/.test(u))),
       "the retry gathers with STUN only");
-    assert.ok(!fresh.iceServers({}).some((e) => e.urls === "garbage"),
+    assert.ok(!fresh.iceServers({}).some((e) => e.urls === "turn:throws-on-construct:3478"),
       "the fetched list is forgotten, so the next prefetch is a fresh answer");
     // The STUN-only retry must stamp stats().turn false — hasRelay() after a
     // later good prefetch must not flip the already-built PC's failure copy.

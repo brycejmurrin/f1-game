@@ -90,6 +90,25 @@ function boot({ joinMs, listenMs, stableMs, throwUrls, checkMs, noRelayMs, relay
   return { signs, NetNostr, NetRendezvous: vm.runInContext("NetRendezvous", ctx), NetBytes: vm.runInContext("NetBytes", ctx), sockets, document, listeners, tick, untilSockets, fire: (ev) => { const fn = listeners.get(ev); if (fn) fn(); } };
 }
 
+function subIdFromSocket(w) {
+  const req = w.sent.find((f) => f.startsWith('["REQ"'));
+  assert.ok(req, "REQ was sent before injecting an EVENT");
+  return JSON.parse(req)[1];
+}
+
+function roomEvent(topic, contentB64, createdAt, kind, tags) {
+  return {
+    content: contentB64,
+    created_at: createdAt,
+    kind: kind ?? 22222,
+    tags: tags ?? [["x", topic]],
+  };
+}
+
+async function offerTopic(h) {
+  return h.NetRendezvous.topic("ABCDEF", "offer");
+}
+
 test("a WebSocket constructor throw schedules the same backoff retry as onclose", async () => {
   const h = boot({ throwUrls: ["wss://a.test"] });
   const roomP = h.NetNostr.directExchange({ code: "ABCDEF", send: "OFFER", onJoiner: () => {} });
@@ -310,9 +329,8 @@ test("a guest that finds the offer late is not expired while it builds the answe
   w.open();
   const sealed = await h.NetRendezvous.seal("ABCDEF", "OFFER", "offer");
   const now = Math.floor(Date.now() / 1000);
-  w.onmessage({ data: JSON.stringify(["EVENT", "s1", {
-    content: h.NetBytes.bytesToB64(sealed), created_at: now,
-  }]) });
+  const topic = await offerTopic(h);
+  w.onmessage({ data: JSON.stringify(["EVENT", subIdFromSocket(w), roomEvent(topic, h.NetBytes.bytesToB64(sealed), now)]) });
   await new Promise((r) => setTimeout(r, 3300));      // past find window AND the reply
   assert.equal(replyDone, true, "precondition: the reply finished after the find window");
   assert.equal(res, null, "the exchange was not expired mid-reply");
@@ -339,21 +357,17 @@ test("a replayed old offer is ignored; a fresh offer is still answered (created_
   assert.equal(req[2].since, undefined, "since stays stripped");
 
   const now = Math.floor(Date.now() / 1000);
+  const topic = await offerTopic(h);
+  const subId = subIdFromSocket(w);
   const staleSealed = await h.NetRendezvous.seal("ABCDEF", "OLD-OFFER", "offer");
-  w.onmessage({ data: JSON.stringify(["EVENT", "s1", {
-    content: h.NetBytes.bytesToB64(staleSealed),
-    created_at: now - 3600,
-  }]) });
+  w.onmessage({ data: JSON.stringify(["EVENT", subId, roomEvent(topic, h.NetBytes.bytesToB64(staleSealed), now - 3600)]) });
   await h.tick();
   await new Promise((r) => setTimeout(r, 80));
   assert.equal(answered, 0, "stale offer must not be answered");
   assert.ok(!w.sent.some((f) => f.startsWith('["EVENT"')), "no answer on the wire for stale");
 
   const freshSealed = await h.NetRendezvous.seal("ABCDEF", "NEW-OFFER", "offer");
-  w.onmessage({ data: JSON.stringify(["EVENT", "s1", {
-    content: h.NetBytes.bytesToB64(freshSealed),
-    created_at: now,
-  }]) });
+  w.onmessage({ data: JSON.stringify(["EVENT", subId, roomEvent(topic, h.NetBytes.bytesToB64(freshSealed), now)]) });
   await h.tick();
   await new Promise((r) => setTimeout(r, 80));
   assert.equal(answered, 1, "fresh offer is answered");
@@ -365,9 +379,11 @@ test("a replayed old offer is ignored; a fresh offer is still answered (created_
 // A relay replays an offer the host already used for an earlier guest (inside
 // the 300 s created_at slack). The guest answered it, latched, and ignored the
 // host's current offer; the host dropped the answer as wrong_offer.
-async function guestHears(h, w, text, createdAt) {
+async function guestHears(h, w, text, createdAt, opts = {}) {
   const sealed = await h.NetRendezvous.seal("ABCDEF", text, "offer");
-  w.onmessage({ data: JSON.stringify(["EVENT", "s1", { content: h.NetBytes.bytesToB64(sealed), created_at: createdAt }]) });
+  const topic = opts.topic ?? await offerTopic(h);
+  const subId = opts.subId ?? subIdFromSocket(w);
+  w.onmessage({ data: JSON.stringify(["EVENT", subId, roomEvent(topic, h.NetBytes.bytesToB64(sealed), createdAt, opts.kind, opts.tags)]) });
   for (let i = 0; i < 10; i++) await h.tick();
 }
 for (const reanswer of [true, false]) {
@@ -485,19 +501,47 @@ for (const [label, mk] of [
     w.open();
     await h.tick();
     const now = Math.floor(Date.now() / 1000);
+    const topic = await offerTopic(h);
+    const subId = subIdFromSocket(w);
     const sealed = await h.NetRendezvous.seal("ABCDEF", "BAD-CLOCK-OFFER", "offer");
-    w.onmessage({ data: JSON.stringify(["EVENT", "s1", { content: h.NetBytes.bytesToB64(sealed), created_at: mk(now) }]) });
+    w.onmessage({ data: JSON.stringify(["EVENT", subId, roomEvent(topic, h.NetBytes.bytesToB64(sealed), mk(now))]) });
     await new Promise((r) => setTimeout(r, 120));
     assert.equal(answered, 0, label + " must not be answered");
     assert.notEqual(w.readyState, 3, "dropped, not poisoned");
     const ok = await h.NetRendezvous.seal("ABCDEF", "GOOD-OFFER", "offer");
-    w.onmessage({ data: JSON.stringify(["EVENT", "s1", { content: h.NetBytes.bytesToB64(ok), created_at: now }]) });
+    w.onmessage({ data: JSON.stringify(["EVENT", subId, roomEvent(topic, h.NetBytes.bytesToB64(ok), now)]) });
     await new Promise((r) => setTimeout(r, 120));
     assert.equal(answered, 1, "a normal offer is still answered");
     token.cancelled = true;
     await p;
   });
 }
+
+test("#11016: kind-1 and wrong-topic events schedule no decrypts; a matching event still joins", async () => {
+  const h = boot();
+  let answered = 0;
+  const token = { cancelled: false };
+  const p = h.NetNostr.directExchange({ code: "ABCDEF", token, reply: async () => { answered++; return "ANSWER"; } });
+  await h.untilSockets(1);
+  const w = h.sockets[0];
+  w.open();
+  await h.tick();
+  const topic = await offerTopic(h);
+  const subId = subIdFromSocket(w);
+  const now = Math.floor(Date.now() / 1000);
+  const noise = h.NetBytes.bytesToB64(new Uint8Array(96).fill(7));
+  w.onmessage({ data: JSON.stringify(["EVENT", subId, roomEvent(topic, noise, now, 1)]) });
+  const wrongTopic = await h.NetRendezvous.topic("ZZZZZZ", "offer");
+  w.onmessage({ data: JSON.stringify(["EVENT", subId, roomEvent(wrongTopic, noise, now)]) });
+  await new Promise((r) => setTimeout(r, 120));
+  assert.equal(answered, 0, "foreign events must not reach decrypt");
+  const sealed = await h.NetRendezvous.seal("ABCDEF", "GOOD-OFFER", "offer");
+  w.onmessage({ data: JSON.stringify(["EVENT", subId, roomEvent(topic, h.NetBytes.bytesToB64(sealed), now)]) });
+  await new Promise((r) => setTimeout(r, 120));
+  assert.equal(answered, 1, "a matching ephemeral event still joins");
+  token.cancelled = true;
+  await p;
+});
 
 // #6836 (#6632 S3): a junk flood from one relay must not starve another relay's offer.
 test("a flood of junk events from one relay neither starves another relay's offer nor stays connected", async () => {
@@ -510,12 +554,15 @@ test("a flood of junk events from one relay neither starves another relay's offe
   a.open(); b.open();
   await h.tick();
   const now = Math.floor(Date.now() / 1000);
+  const topic = await offerTopic(h);
+  const subA = subIdFromSocket(a);
+  const subB = subIdFromSocket(b);
   const junk = (i) => h.NetBytes.bytesToB64(new Uint8Array(64).map((_, j) => (i * 7 + j * 13) & 255));
   for (let i = 0; i < 300; i++) {
-    a.onmessage({ data: JSON.stringify(["EVENT", "s1", { content: junk(i), created_at: now }]) });
+    a.onmessage({ data: JSON.stringify(["EVENT", subA, roomEvent(topic, junk(i), now)]) });
   }
   const sealed = await h.NetRendezvous.seal("ABCDEF", "REAL-OFFER", "offer");
-  b.onmessage({ data: JSON.stringify(["EVENT", "s1", { content: h.NetBytes.bytesToB64(sealed), created_at: now }]) });
+  b.onmessage({ data: JSON.stringify(["EVENT", subB, roomEvent(topic, h.NetBytes.bytesToB64(sealed), now)]) });
   await new Promise((r) => setTimeout(r, 200));
   assert.equal(answered, 1, "the real offer on the quiet relay was answered");
   assert.equal(a.readyState, 3, "the flooding relay was closed");
@@ -533,13 +580,15 @@ test("a burst of 39 valid events from one relay keeps it connected and the offer
   w.open();
   await h.tick();
   const now = Math.floor(Date.now() / 1000);
+  const topic = await offerTopic(h);
+  const subId = subIdFromSocket(w);
   for (let i = 0; i < 39; i++) {
     const c = h.NetBytes.bytesToB64(new Uint8Array(64).map((_, j) => (i * 5 + j * 11) & 255));
-    w.onmessage({ data: JSON.stringify(["EVENT", "s1", { content: c, created_at: now }]) });
+    w.onmessage({ data: JSON.stringify(["EVENT", subId, roomEvent(topic, c, now)]) });
   }
   await new Promise((r) => setTimeout(r, 150));
   const sealed = await h.NetRendezvous.seal("ABCDEF", "REAL-OFFER", "offer");
-  w.onmessage({ data: JSON.stringify(["EVENT", "s1", { content: h.NetBytes.bytesToB64(sealed), created_at: now }]) });
+  w.onmessage({ data: JSON.stringify(["EVENT", subId, roomEvent(topic, h.NetBytes.bytesToB64(sealed), now)]) });
   await new Promise((r) => setTimeout(r, 150));
   assert.notEqual(w.readyState, 3, "under budget: not closed");
   assert.equal(answered, 1);
@@ -632,7 +681,8 @@ test("#10164 m1: a relay that reopens after the guest's answer reposts still rec
   await h.tick();
   b.drop();                                            // relay b goes away before the offer
   const sealed = await h.NetRendezvous.seal("ABCDEF", "OFFER", "offer");
-  a.onmessage({ data: JSON.stringify(["EVENT", "s1", { content: h.NetBytes.bytesToB64(sealed), created_at: Math.floor(Date.now() / 1000) }]) });
+  const topic = await offerTopic(h);
+  a.onmessage({ data: JSON.stringify(["EVENT", subIdFromSocket(a), roomEvent(topic, h.NetBytes.bytesToB64(sealed), Math.floor(Date.now() / 1000))]) });
   await new Promise((r) => setTimeout(r, 4300));       // the answer and its 3 reposts (1.2 s apart) are done
   const back = h.sockets.filter((s) => s.url === "wss://b.test" && s !== b);
   assert.equal(back.length, 1, "precondition: relay b was redialled on the backoff");

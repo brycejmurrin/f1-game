@@ -398,6 +398,45 @@ test("a dead relay is reported, never thrown", async () => {
   } finally { await r.close(); }
 });
 
+test("#11016: a 2 MB relay body returns relay error without reading more than the cap", async () => {
+  const nativeFetch = globalThis.fetch;
+  const previousUrl = NetRendezvous.baseUrl();
+  NetRendezvous.setUrl("https://relay.test");
+  const cap = 12800;
+  let bytesRead = 0;
+  const huge = "x".repeat(2 * 1024 * 1024);
+  globalThis.fetch = async () => ({
+    ok: true,
+    status: 200,
+    headers: { get: (name) => (String(name).toLowerCase() === "x-apex-rendezvous" ? "3" : null) },
+    body: {
+      getReader() {
+        let off = 0;
+        return {
+          async read() {
+            if (off >= huge.length) return { done: true, value: undefined };
+            const n = Math.min(65536, huge.length - off);
+            off += n;
+            bytesRead += n;
+            return { done: false, value: new TextEncoder().encode(huge.slice(off - n, off)) };
+          },
+          async cancel() {},
+          releaseLock() {},
+        };
+      },
+    },
+  });
+  try {
+    const res = await NetRendezvous.get(NetRendezvous.makeCode(), "offer");
+    assert.equal(res.ok, false);
+    assert.equal(res.error, "relay");
+    assert.ok(bytesRead <= cap + 65536, `client read ${bytesRead} bytes`);
+  } finally {
+    globalThis.fetch = nativeFetch;
+    NetRendezvous.setUrl(previousUrl);
+  }
+});
+
 test("a captive portal answering 200 with HTML is 'relay', not 'offline'", async () => {
   // A hotel network intercepts the request and returns its login page with a
   // 200. That is not the service being unreachable — "offline" spent the

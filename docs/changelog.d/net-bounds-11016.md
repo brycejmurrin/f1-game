@@ -1,0 +1,1 @@
+Fixed: room-code and relay networking ignore foreign Nostr events, cap hostile TURN credential lists, and bound private relay response bodies so a noisy or malicious server cannot waste decrypt work or memory.

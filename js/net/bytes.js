@@ -75,6 +75,41 @@ const NetBytes = (function () {
     }
   }
 
+  // Response bodies from third-party relays: cap before allocating (worker/rendezvous.js MAX_BODY).
+  async function readResponseTextBounded(res, maxBytes) {
+    const rawLength = res && res.headers && res.headers.get("content-length");
+    if (rawLength != null && /^\d+$/.test(rawLength) && Number(rawLength) > maxBytes) {
+      return { tooBig: true, text: null };
+    }
+    if (res && typeof res.body === "object" && res.body && typeof res.body.getReader === "function") {
+      const reader = res.body.getReader();
+      const chunks = [];
+      let total = 0;
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          const bytes = value instanceof Uint8Array ? value : new Uint8Array(value);
+          total += bytes.byteLength;
+          if (total > maxBytes) {
+            try { await reader.cancel("body too large"); } catch (_) { /* already settled */ }
+            return { tooBig: true, text: null };
+          }
+          chunks.push(bytes);
+        }
+      } finally {
+        try { reader.releaseLock(); } catch (_) { /* no lock */ }
+      }
+      const joined = new Uint8Array(total);
+      let off = 0;
+      for (const c of chunks) { joined.set(c, off); off += c.byteLength; }
+      return { tooBig: false, text: new TextDecoder().decode(joined) };
+    }
+    const text = await res.text();
+    if (text.length > maxBytes) return { tooBig: true, text: null };
+    return { tooBig: false, text };
+  }
+
   // THE TYPED FAILURE every js/net call returns instead of throwing: { ok:false, error, message } plus any extra fields
   // (advisory, detail). `error` is a CODE value, so a misspelt code is an undefined property at the producer, not a
   // silent miss at a caller's `r.error === "cancelled"`.
@@ -93,6 +128,6 @@ const NetBytes = (function () {
   // A failure with no message has no `message` key, as the hand-built literals it replaced (#7929 m4).
   const ERR = (error, message, extra) => Object.assign(message === undefined ? { ok: false, error } : { ok: false, error, message }, extra);
 
-  return { bytesToB64, b64ToBytes, bytesToB64url, b64urlToBytes, hexToBytes, bytesToHex, bytesToHexLower, ascii, randomBytes, fetchBounded, CODE, ERR };
+  return { bytesToB64, b64ToBytes, bytesToB64url, b64urlToBytes, hexToBytes, bytesToHex, bytesToHexLower, ascii, randomBytes, fetchBounded, readResponseTextBounded, CODE, ERR };
 })();
 Object.freeze(NetBytes);
