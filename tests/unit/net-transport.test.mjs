@@ -1442,10 +1442,9 @@ test("rtc stamps message ARRIVAL and hands it to onMessage; loopback stays unsta
 });
 
 // ── a malformed fetched ICE entry is not "this browser cannot do WebRTC" ─────
-// prefetchIce() only checks that each entry HAS `urls`; `urls: "garbage"`
-// passes and makes `new RTCPeerConnection` throw. rtc() then returned null,
-// the lobby said the browser could not do WebRTC, and the bad list stayed
-// cached for 55 minutes so every retry said it again.
+// Non-`stun:`/`turn:`/`turns:` urls are dropped at fetch (#11016). A
+// well-formed `turn:` entry that still makes `new RTCPeerConnection` throw is
+// dropped on the rtc() retry and must not stay cached for 55 minutes.
 test("a fetched ICE entry that makes the constructor throw is dropped and rtc() retries STUN-only", async () => {
   const seen = [];
   class FakePC {
@@ -1453,7 +1452,7 @@ test("a fetched ICE entry that makes the constructor throw is dropped and rtc() 
       seen.push(cfg.iceServers);
       for (const e of cfg.iceServers) {
         const urls = Array.isArray(e.urls) ? e.urls : [e.urls];
-        if (urls.some((u) => !/^(stun|turns?):/.test(u))) throw new TypeError("bad ICE url");
+        if (urls.some((u) => u === "turn:throws-on-construct:3478")) throw new TypeError("bad ICE url");
       }
       this.connectionState = "new"; this.iceConnectionState = "new"; this.iceGatheringState = "new";
     }
@@ -1462,17 +1461,20 @@ test("a fetched ICE entry that makes the constructor throw is dropped and rtc() 
   }
   global.RTCPeerConnection = FakePC;
   global.localStorage = { getItem: (k) => (k === "apex26.turnApi" ? "https://relay.example/creds" : null) };
-  global.fetch = async () => ({ ok: true, json: async () => ({ iceServers: [{ urls: "garbage" }] }) });
+  global.fetch = async () => ({
+    ok: true,
+    json: async () => ({ iceServers: [{ urls: "turn:throws-on-construct:3478", username: "u", credential: "c" }] }),
+  });
   try {
     const fresh = load("js/net/transport.js", "NetTransport");
     await fresh.prefetchIce();
-    assert.ok(fresh.iceServers({}).some((e) => e.urls === "garbage"), "the bad entry was cached");
+    assert.ok(fresh.iceServers({}).some((e) => e.urls === "turn:throws-on-construct:3478"), "the bad entry was cached");
     const ep = fresh.rtc({ role: "host" });
     assert.ok(ep && ep.pc, "the second construction must succeed");
     assert.equal(seen.length, 2, "one throw, one retry");
     assert.ok(seen[1].every((e) => (Array.isArray(e.urls) ? e.urls : [e.urls]).every((u) => /^stun:/.test(u))),
       "the retry gathers with STUN only");
-    assert.ok(!fresh.iceServers({}).some((e) => e.urls === "garbage"),
+    assert.ok(!fresh.iceServers({}).some((e) => e.urls === "turn:throws-on-construct:3478"),
       "the fetched list is forgotten, so the next prefetch is a fresh answer");
     // The STUN-only retry must stamp stats().turn false — hasRelay() after a
     // later good prefetch must not flip the already-built PC's failure copy.
@@ -1897,6 +1899,25 @@ test("a private relay leaves the default ICE-restart courier off the public Nost
 // ── #10297: loopback congestion, awaitOpen unhooking ──────────────────────────
 // m1: loopback was weaker than rtc: send() only refused a closed endpoint, so
 // no net spec ever saw a backed-up STATE channel or a shed EVENT.
+test("loopback EVENT critical backlog is capped like rtc; a late BYE displaces the oldest", () => {
+  const [a, b] = NetTransport.loopback({ latencyMs: 10, bufferCap: 2 });
+  a.pump(0); b.pump(0);
+  const lap = (i) => JSON.stringify({ t: "lap", d: { lap: i } });
+  const bye = JSON.stringify({ t: "bye", d: null });
+  let queued = 0;
+  for (let i = 0; i < 300; i++) {
+    if (a.send(NetTransport.EVENT, lap(i))) queued++;
+  }
+  assert.equal(queued, 256, "critical backlog stops at EVENT_OUT_CAP");
+  assert.equal(a.send(NetTransport.EVENT, lap(999)), false, "another LAP is refused when full");
+  assert.equal(a.send(NetTransport.EVENT, bye), true, "BYE displaces the oldest critical");
+  const got = [];
+  b.onMessage((ch, d) => got.push(d));
+  a.pump(50); b.pump(50);
+  assert.equal(got.length, 256, "cap size preserved after displace");
+  assert.equal(got[got.length - 1], bye, "BYE is the last frame delivered");
+});
+
 test("loopback bufferCap refuses a backed-up STATE send and sheds only non-critical EVENTs", () => {
   const [a, b] = NetTransport.loopback({ latencyMs: 10, bufferCap: 2 });
   a.pump(0); b.pump(0);
@@ -1918,11 +1939,8 @@ test("loopback bufferCap refuses a backed-up STATE send and sheds only non-criti
 });
 
 test("loopback EVENT_CRITICAL matches transport-rtc.js EVENT_CRITICAL", () => {
-  const src = fs.readFileSync(path.join(ROOT, "js/net/transport-rtc.js"), "utf8");
-  const m = src.match(/const EVENT_CRITICAL = \{([^}]*)\}/);
-  assert.ok(m, "rtc still declares EVENT_CRITICAL");
-  const rtc = [...m[1].matchAll(/(\w+)\s*:/g)].map((x) => x[1]).sort();
-  assert.deepEqual(Object.keys(NetLoopback.EVENT_CRITICAL).sort(), rtc);
+  assert.deepEqual(Object.keys(NetLoopback.EVENT_CRITICAL).sort(),
+    Object.keys(NetRtc.EVENT_CRITICAL).sort());
 });
 
 // m2: awaitOpen hooked onOpen/onClose and never unhooked: a re-offer loop on

@@ -32,7 +32,7 @@ const named = (el, name) => children(el).find((child) => child.getAttribute("ari
 const inputEvent = (extra = {}) => ({ preventDefault() {}, stopPropagation() {}, ...extra });
 const predictions = [
   { fuel: -0.10, wear: 1, crossing: null },
-  { fuel: -0.05, wear: 0.20, crossing: null },
+  { fuel: -0.10, wear: 0.20, crossing: null },   // medium fuel −0.083 once the parked car is seated off the road (#11026 G410)
   { fuel: -0.05, wear: 0.20, crossing: null },
 ];
 

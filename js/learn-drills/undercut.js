@@ -34,13 +34,25 @@ var UndercutDrill = (function () {
     return best;
   }
 
+  /** Drop the live run (its card, queued branches, wheel and freeze); the staged wear stays. Pause RESTART and a
+   *  second begin() call it: an orphaned run kept pumping branches into the new race (#11026 G407). */
+  function abort(G) {
+    const r = run;
+    if (!r) return;
+    run = null;
+    SimDrill.teardown(G, r, { tag: "pit duel", release: releaseWheel });
+  }
+
   function stage(G) {
     const unwear = SimDrill.stageRealWear(G);
+    // The drill reseeds the sim; the player's next GP or career race must not inherit it (#11026 G411).
+    const seed = G.simSeed(), stream = G.simSeed(undefined, true);
     return () => {
       const r = run;
       run = null;
       // cancel runs before releaseWheel, on its own: a throwing releaseWheel left the queued fork jobs alive (#10220 L6)
       SimDrill.teardown(G, r, { tag: "pit duel", release: releaseWheel, unwear });
+      G.simSeed(seed, stream);
     };
   }
 
@@ -65,6 +77,7 @@ var UndercutDrill = (function () {
 
   function begin(G, port, scenario) {
     if (G.state !== "count" || !G.track || G.cars.length < 4 || !G.tyres.on() || !G.coach.captureWorld) return false;
+    abort(G);
     if (!G.goRolling()) return false;
     G.agentCtl.freeze(true);
     // A branch that throws ends on the failure card (RETRY / QUIT), never on RUNNING (#10640 L2).
@@ -422,8 +435,16 @@ var UndercutDrill = (function () {
     releaseWheel(r);
     r.sim.cancel();
     r.result = null;
-    if (r.rival < 0) { r.sim.restore(r.base); measure(r); }
-    else startRound(r);
+    if (r.rival >= 0) startRound(r);
+    else {   // a failed load left no fork: ready() again, else the failure card (#11026 G408: fork() threw)
+      r.phase = "loading";
+      r.sim.ready().then((ok) => {
+        if (run !== r) return;
+        if (!ok) return failed(r, "The what-if service did not load.");
+        r.sim.restore(r.base);
+        measure(r);
+      }).catch((e) => failed(r, e?.message || String(e)));
+    }
     return true;
   }
 
@@ -435,7 +456,7 @@ var UndercutDrill = (function () {
     for (const scenario of SCENARIOS) DrillRegistry.define({ id: scenario.id, lesson: "pit-duel", kind: "sim", title: scenario.label,
       setup: { laps: LAPS, field: 4, flow: "gp", session: "race", track: scenario.track, weather: "dry",
         changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "off" },
-      stage, begin: (G, port) => begin(G, port, scenario), retry, medals: { bronze: 1, silver: 2, gold: 3, goldClean: false } });
+      stage, abort, begin: (G, port) => begin(G, port, scenario), retry, medals: { bronze: 1, silver: 2, gold: 3, goldClean: false } });
   }
 
   return Object.freeze({ define, choose, next, drain, state, rivalOf, medal, SCENARIOS });

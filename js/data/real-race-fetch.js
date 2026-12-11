@@ -165,7 +165,12 @@ const DataRealRaceFetch = (function () {
   }
   function traceFits(traces, script) {
     return !!(traces && traces.v === TRACE_V && traces.sessionKey === script.sessionKey &&
-      traces.coverage === traceCoverage(script) && (!traces.complete || script.drivers.every((d) => d.dns || usableTrace(traces.cars && traces.cars[d.num], d))));
+      traces.coverage === traceCoverage(script) && (!traces.complete || script.drivers.every((d) => d.dns || !timedLap(d) || usableTrace(traces.cars && traces.cars[d.num], d))));
+  }
+  // A lap-1 or zero-lap retiree has no lap start to judge coverage by: its trace,
+  // however short, never blocks the set from caching (G274).
+  function timedLap(driver) {
+    return arr(driver.lapStart).some((ls) => ls != null && Number.isFinite(ls));
   }
   function usableTrace(car, driver) {
     let start = Infinity, end = 0;
@@ -203,11 +208,11 @@ const DataRealRaceFetch = (function () {
       const end = traceEnd(script);
       const startISO = new Date(t0 - TRACE_PAD_S * 1000).toISOString(), endISO = new Date(t0 + (end + TRACE_PAD_S) * 1000).toISOString();
       const traces = { v: TRACE_V, sessionKey: script.sessionKey, t0, hz: TRACE_HZ,
-        coverage: traceCoverage(script), complete: script.complete === true, cars: {}, failed: [] };
+        coverage: traceCoverage(script), complete: false, cars: {}, failed: [] };   // onProgress hands this out mid-download: complete only once it is (G273)
       if (!refresh && traceFits(previous, script)) {
         for (const k in previous.cars || {}) if (!(previous.failed || []).includes(+k) && previous.cars[k].length >= 6) traces.cars[k] = previous.cars[k];
       }
-      for (const d of script.drivers) if (traces.cars[d.num] && !usableTrace(traces.cars[d.num], d)) delete traces.cars[d.num];
+      for (const d of script.drivers) if (traces.cars[d.num] && timedLap(d) && !usableTrace(traces.cars[d.num], d)) delete traces.cars[d.num];
       let done = 0;
       const total = script.drivers.length;
       // A small worker pool, not one request per car up front: a superseded load (checkCurrent throws)
@@ -224,7 +229,7 @@ const DataRealRaceFetch = (function () {
             .then((rows) => {
               checkCurrent();
               const car = packTrace(rows, t0); traces.cars[d.num] = car;
-              if (!usableTrace(car, d)) traces.failed.push(d.num);
+              if (timedLap(d) && !usableTrace(car, d)) traces.failed.push(d.num);
             }, () => {
               checkCurrent(); traces.failed.push(d.num); traces.cars[d.num] = new Float32Array(0);
             });
@@ -241,7 +246,7 @@ const DataRealRaceFetch = (function () {
         // connection. Such a set is NEVER cached (it would read as loaded, and every WATCH replay nothing).
         .then(() => {
           checkCurrent();
-          const participating = script.drivers.filter((d) => !d.dns);
+          const participating = script.drivers.filter((d) => !d.dns && timedLap(d));
           // RealReplay needs >100 samples to fit a reference car to the circuit.
           // Sparse fulfilled responses must remain retryable just like errors.
           if (!participating.some((d) => traces.cars[d.num] && traces.cars[d.num].length > 300)) {
@@ -249,7 +254,7 @@ const DataRealRaceFetch = (function () {
           }
           // A partial refresh must not replace a recording the player can already watch.
           if (refresh && traces.failed.length) throw new Error("the positions refresh did not load every car");
-          traces.complete = traces.complete && traces.failed.length === 0;
+          traces.complete = script.complete === true && traces.failed.length === 0;
           if (!participating.length || participating.every((d) => traces.failed.includes(d.num))) throw new Error("the positions did not load");
           return traces.complete ? tracePut(traces).then(() => traces) : traces;
         });

@@ -13,18 +13,22 @@ const NetLoopback = (function () {
     return () => { s = (Math.imul(s, 1103515245) + 12345) >>> 0; return s / 0x100000000; };
   }
 
-  // EVENT types the rtc wire still queues under backpressure; the rest it sheds.
-  // A copy of transport-rtc.js EVENT_CRITICAL (that one is per-create and
-  // private); net-transport.test.mjs pins the two key sets equal.
-  const EVENT_CRITICAL = Object.freeze({
-    go: 1, qgo: 1, start: 1, result: 1, bye: 1,
-    armed: 1, left: 1, caution: 1, model: 1,
-    quali: 1, qabort: 1, lap: 1, settings: 1, hello: 1, ready: 1,
-  });
+  // Cap and critical tables live on NetRtc (transport-rtc.js); loopback reads them
+  // at send time so net-transport.test.mjs pins one source of truth.
+  function rtcWire() {
+    if (typeof NetRtc === "undefined") throw new ReferenceError("NetRtc is not defined");
+    return NetRtc;
+  }
+  function eventType(data) {
+    if (typeof data !== "string") return "";
+    try {
+      const o = JSON.parse(data);
+      return (o && typeof o.t === "string") ? o.t : "";
+    } catch (e) { return ""; }
+  }
   function isCritical(data) {
-    if (typeof data !== "string") return false;
-    try { const o = JSON.parse(data); return !!(o && typeof o.t === "string" && EVENT_CRITICAL[o.t]); }
-    catch (e) { return false; }
+    const t = eventType(data);
+    return !!(t && rtcWire().EVENT_CRITICAL[t]);
   }
 
   // `kit` is NetTransport's own { STATE, EVENT, STATUS, makeEndpoint }, so a
@@ -46,6 +50,22 @@ const NetLoopback = (function () {
       let n = 0;
       for (const m of queue) if (m.from === from && m.channel === channel) n++;
       return n >= bufferCap;
+    };
+    const countCriticalEventQueued = (from) => {
+      let n = 0;
+      for (const m of queue) {
+        if (m.from === from && m.channel === EVENT && isCritical(m.data)) n++;
+      }
+      return n;
+    };
+    const dropOldestCriticalEvent = (from) => {
+      for (let i = 0; i < queue.length; i++) {
+        const m = queue[i];
+        if (m.from === from && m.channel === EVENT && isCritical(m.data)) {
+          queue.splice(i, 1);
+          return;
+        }
+      }
     };
 
     const a = makeEndpoint("a"), b = makeEndpoint("b");
@@ -111,7 +131,15 @@ const NetLoopback = (function () {
         if (self.status !== STATUS.OPEN) return false;
         if (bufferCap && backed(self, channel)) {
           if (channel === STATE) return false;               // drop this frame, as rtc does
-          if (channel === EVENT && !isCritical(data)) return false;   // shed; criticals still queue
+          if (channel === EVENT) {
+            if (!isCritical(data)) return false;             // shed non-critical under pressure
+            const wire = rtcWire();
+            const t = eventType(data);
+            if (countCriticalEventQueued(self) >= wire.EVENT_OUT_CAP) {
+              if (!wire.EVENT_TERMINAL[t]) return false;     // full: refuse non-terminal criticals
+              dropOldestCriticalEvent(self);                 // terminal displaces the oldest
+            }
+          }
         }
         enqueue(self, peer, channel, data);
         return true;
@@ -139,6 +167,10 @@ const NetLoopback = (function () {
     return [a, b];
   }
 
-  return { create, seededRnd, EVENT_CRITICAL };
+  return {
+    create,
+    seededRnd,
+    get EVENT_CRITICAL() { return rtcWire().EVENT_CRITICAL; },
+  };
 })();
 Object.freeze(NetLoopback);

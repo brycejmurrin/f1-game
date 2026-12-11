@@ -1774,3 +1774,109 @@ test("D2: two cached() hits on the front key write the LRU index 0 times", () =>
   assert.deepEqual(sets, ["apex26.realrace.lru"], "a non-front hit reorders the index once");
   assert.equal(JSON.parse(store.getItem("apex26.realrace.lru"))[0], "11377");
 });
+
+// ---- #11001 (Gemini R11): an empty ttl-0 OpenF1 answer must not poison a later
+// long-TTL read (G271); ISO timestamps order by time, not by string (G276);
+// a 0-second lap is a bad row, not the fastest lap (G277). -------------------
+const liveTsSource = (await Promise.all(["tab-utils", "live"].map((name) =>
+  readFile(new URL(`../../js/data/${name}.js`, import.meta.url), "utf8")))).join("\n");
+
+function cacheTsHarness(bodyFor) {
+  let now = Date.parse("2026-10-04T13:00:00Z");
+  const store = new Map(), urls = [];
+  class FakeDate extends Date { constructor(...a) { super(...(a.length ? a : [now])); } static now() { return now; } }
+  const context = vm.createContext({
+    fetch: async (url) => {
+      urls.push(url);
+      const body = bodyFor(url);
+      return { ok: true, status: 200, headers: { get: () => null }, json: async () => body, text: async () => JSON.stringify(body) };
+    },
+    AbortController, localStorage: makeStorage(store),
+    Date: FakeDate, setTimeout: (f) => setImmediate(f), clearTimeout() {},
+  });
+  seedLog(context);
+  vm.runInContext(apiSource + ";globalThis.__api=F1API", context, { filename: absSrc("js/data/api.js") });
+  return { api: context.__api, urls, store, advance: (ms) => { now += ms; } };
+}
+
+test("G271: an empty session-scoped answer fetched with ttl 0 is not served from cache to a later long-TTL read", async () => {
+  let rows = [];
+  const h = cacheTsHarness(() => rows);
+  const url = "https://api.openf1.org/v1/session_result?session_key=9";
+  assert.equal((await h.api.request(url, 0)).length, 0);
+  rows = [{ position: 1, driver_number: 1 }];
+  h.advance(1000);
+  const later = await h.api.request(url, 7 * 24 * 3600e3);
+  assert.equal(later.length, 1, "the week-long read refetches instead of serving the ttl-0 []");
+  assert.equal(h.urls.length, 2);
+});
+
+test("G271: an empty answer stays fresh at most min(ttl, 10 min); a non-empty one keeps its TTL", async () => {
+  let rows = [];
+  const h = cacheTsHarness(() => rows);
+  const url = "https://api.openf1.org/v1/session_result?session_key=9";
+  const week = 7 * 24 * 3600e3;
+  await h.api.request(url, 30e3);                       // a live 30 s poll writes []
+  h.advance(31e3);
+  await h.api.request(url, week);
+  assert.equal(h.urls.length, 2, "past the writer's 30 s the [] is not fresh, whatever the reader's TTL");
+  h.advance(5 * 60e3);
+  await h.api.request(url, week);
+  assert.equal(h.urls.length, 2, "a week-TTL [] is still held for its 10-minute window");
+  h.advance(6 * 60e3);
+  rows = [{ position: 1, driver_number: 1 }];
+  await h.api.request(url, week);
+  assert.equal(h.urls.length, 3, "past 10 minutes the [] is refetched");
+  h.advance(3 * 24 * 3600e3);
+  assert.equal((await h.api.request(url, week)).length, 1);
+  assert.equal(h.urls.length, 3, "a non-empty answer is served for its full TTL");
+});
+
+test("G276: latest position and cursor order by parsed time, not string order", async () => {
+  const rows = [
+    { driver_number: 1, position: 3, date: "2026-10-04T13:00:00.500Z" },
+    { driver_number: 1, position: 9, date: "2026-10-04T13:00:00Z" },          // earlier, but "Z" > ".5Z" as a string
+    { driver_number: 1, position: 7, date: "" },                               // undated never wins over dated
+    { driver_number: 4, position: 2, date: "2026-10-04T14:00:00+01:00" },     // 13:00Z
+    { driver_number: 4, position: 1, date: "2026-10-04T13:30:00Z" },          // later, though "13" < "14"
+    { driver_number: 4, position: 1, date: "2026-10-04T13:30:00.000789+00:00" },   // µs after: the cursor
+    { driver_number: 4, position: 1, date: "2026-10-04T13:30:00.000123+00:00" },
+  ];
+  const h = cacheTsHarness(() => rows);
+  const out = await h.api.livePositions(9);
+  assert.deepEqual(JSON.parse(JSON.stringify(out.values)), [{ num: 4, pos: 1 }, { num: 1, pos: 3 }]);
+  assert.equal(out.cursor, "2026-10-04T13:30:00.000789+00:00", "the cursor is the latest instant (to the µs), not the largest string");
+});
+
+test("G276: the LIVE delta cursors advance by parsed time and never to an undated stamp", () => {
+  const context = vm.createContext({ console, Map, Object, Array, Date });
+  vm.runInContext(liveTsSource + ";globalThis.__live=DataLive", context, { filename: absSrc("js/data/live.js") });
+  const live = context.__live;
+  const state = { positions: new Map(), positionCursor: null, intervals: {}, intervalCursor: null };
+  live._mergePositionBatch(state, { values: [], cursor: "2026-10-04T13:00:00.500Z" });
+  live._mergePositionBatch(state, { values: [], cursor: "2026-10-04T13:00:00Z" });
+  assert.equal(state.positionCursor, "2026-10-04T13:00:00.500Z", "a coarser, earlier stamp does not move the cursor back");
+  live._mergePositionBatch(state, { values: [], cursor: "2026-10-04T13:59:59+01:00" });
+  assert.equal(state.positionCursor, "2026-10-04T13:00:00.500Z", "13:59:59+01:00 is 12:59:59Z: larger string, earlier instant");
+  live._mergePositionBatch(state, { values: [], cursor: "2026-10-04T14:00:01+00:00" });
+  assert.equal(state.positionCursor, "2026-10-04T14:00:01+00:00");
+  live._mergePositionBatch(state, { values: [], cursor: "garbage" });
+  assert.equal(state.positionCursor, "2026-10-04T14:00:01+00:00", "an undated cursor never replaces a dated one");
+  live._mergeIntervalBatch(state, { values: {}, cursor: "2026-10-04T13:00:00.250Z" });
+  live._mergeIntervalBatch(state, { values: {}, cursor: "2026-10-04T13:00:00Z" });
+  assert.equal(state.intervalCursor, "2026-10-04T13:00:00.250Z");
+  // OpenF1 sends microseconds: two stamps inside one millisecond still order.
+  live._mergeIntervalBatch(state, { values: {}, cursor: "2026-10-04T13:00:00.250789+00:00" });
+  live._mergeIntervalBatch(state, { values: {}, cursor: "2026-10-04T13:00:00.250123+00:00" });
+  assert.equal(state.intervalCursor, "2026-10-04T13:00:00.250789+00:00", "sub-millisecond order is kept");
+});
+
+test("G277: a 0-second or negative lap is not the fastest lap", async () => {
+  const lap = (n, d) => ({ lap_number: n, lap_duration: d, date_start: "2026-10-04T13:0" + n + ":00Z", is_pit_out_lap: false });
+  const h = cacheTsHarness(() => [lap(1, 0), lap(2, -3), lap(3, 92.5), lap(4, 91.25)]);
+  const best = await h.api.fastestLap(9, 1);
+  assert.equal(best.lapNumber, 4);
+  assert.equal(best.lapDuration, 91.25);
+  const none = cacheTsHarness(() => [lap(1, 0)]);
+  assert.equal(await none.api.fastestLap(9, 1), null, "only bad rows: no fastest lap");
+});

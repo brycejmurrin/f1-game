@@ -780,6 +780,7 @@ async function precacheAssetLists() {
     // ROOT PAGES — answered offline under their own URL, never by the game shell
     "controller.html",
     "overlay.html",
+    "cockpit-view.html",
     // Companion-page scripts outside the game shell (controller.html, overlay.html)
     "js/ui/companion-return.js",
     "js/overlay/render.js",

@@ -1461,3 +1461,13 @@ test("ownedLine prefers a line that starts with the label over an earlier prose 
   assert.equal(ownedLine("**Files (OWNED):**\n- `a/b.mjs`\n- `c/d.mjs`\n"), "`a/b.mjs`; `c/d.mjs`", "a heading over bullets");
   assert.equal(ownedLine("Scope note. Files (OWNED): `a/b.mjs`"), "`a/b.mjs`", "with no leading label, a mid-line one still counts");
 });
+
+test("ownedLine stops at the first sentence end: prose after the list adds no bare dirs (#10984, from #10974)", () => {
+  const line = "Files (OWNED): `tools/agent/build-f1-dev-tools.mjs`, `tools/agent/inbox-store.mjs`, `tools/mcp/mcp-stdio-host.mjs`, `tests/unit/f1-dev-tools-codex.test.mjs`, `tests/unit/agent-inbox.test.mjs`, `tests/unit/mcp-stdio-host.test.mjs`. No `tests/` or `tools/` file reads `rpcResult` or `HOOK_TRIGGER` (grep above).";
+  assert.deepEqual(pathsIn(ownedLine(`## Plan\n\n${line}\n`)), [
+    "tools/agent/build-f1-dev-tools.mjs", "tools/agent/inbox-store.mjs", "tools/mcp/mcp-stdio-host.mjs",
+    "tests/unit/f1-dev-tools-codex.test.mjs", "tests/unit/agent-inbox.test.mjs", "tests/unit/mcp-stdio-host.test.mjs",
+  ]);
+  assert.equal(ownedLine("Files (OWNED): `a/b.mjs` (e.g. `a/c.mjs` too)"), "`a/b.mjs` (e.g. `a/c.mjs` too)", "a lowercase continuation is not a sentence end");
+  assert.equal(ownedLine("Files (OWNED): `a/b.Mjs`, `c/d.mjs`."), "`a/b.Mjs`, `c/d.mjs`.", "a dot inside backticks or at the end cuts nothing");
+});

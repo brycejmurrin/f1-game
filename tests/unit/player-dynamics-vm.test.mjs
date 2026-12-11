@@ -483,9 +483,11 @@ async function wheelGame(wx) {
 function stopFrom(w, v0, setup) {
   const b = bench(w, 0), P = b.P;
   b.reset(v0); if (setup) setup(P);
-  let d = 0, t = 0, lock = 0;
-  while (P.speed > 0.3 && t < 15) { b.step({ steer: 0, brake: true }); d += P.speed * DT_; t += DT_; lock = Math.max(lock, P.wheelLock || 0); }
-  return { d, lock, kF: P.kappaF };
+  // kF: the deepest front slip DURING the stop. The value left at standstill read a rim spun backwards (vw < 0,
+  // #11033 G471); a braked rim now stops at 0, so at 0.3 m/s it reads κ ≈ −0.1 however hard it locked.
+  let d = 0, t = 0, lock = 0, kF = 0;
+  while (P.speed > 0.3 && t < 15) { b.step({ steer: 0, brake: true }); d += P.speed * DT_; t += DT_; lock = Math.max(lock, P.wheelLock || 0); kF = Math.min(kF, P.kappaF || 0); }
+  return { d, lock, kF };
 }
 let dry = null;
 after(() => { if (dry) dry.w.close(); });

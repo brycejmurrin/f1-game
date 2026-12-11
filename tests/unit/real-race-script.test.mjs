@@ -197,7 +197,74 @@ test("the circuit resolves by name before country, and the weather and hour read
   assert.equal(D.weatherFor([{ rainfall: 0 }, { rainfall: 0 }]), "dry");
   assert.equal(D.weatherFor([{ rainfall: 1 }, { rainfall: 0 }, { rainfall: 0 }]), "wet");
   assert.equal(D.weatherFor([{ rainfall: 1 }, { rainfall: 1 }, { rainfall: 0 }]), "rain");
-  assert.deepEqual(host(D.gridFor([{ driver_number: 1, position: 5, date: "b" }, { driver_number: 1, position: 2, date: "a" }, { driver_number: 4, position: 1, date: "c" }])), { 1: 2, 4: 1 });
+  assert.deepEqual(host(D.gridFor([{ driver_number: 1, position: 5, date: "2026-10-04T12:00:02Z" }, { driver_number: 1, position: 2, date: "2026-10-04T12:00:01Z" }, { driver_number: 4, position: 1, date: "2026-10-04T12:00:03Z" }])), { 1: 2, 4: 1 });
+});
+
+test("#11001 G275/G276: a non-numeric gmt_offset reads as UTC; the grid snapshot orders by parsed time", () => {
+  const { D } = load({ SeasonCal: { REAL_2026: realCalendar() } });
+  const utc = { country_name: "Italy", circuit_short_name: "Nowhere", date_start: "2026-10-04T12:00:00+00:00", gmt_offset: "UTC" };
+  assert.doesNotThrow(() => D.trackIdFor(utc, TRACKS), "localDay builds a valid day instead of an Invalid Date");
+  assert.equal(D.todFor(utc), "day", "noon UTC is day, not the NaN fall-through to night");
+  // "" sorted first as a string; ".5Z" sorted before "Z"; "+01:00" misordered against "Z".
+  assert.deepEqual(host(D.gridFor([
+    { driver_number: 1, position: 20, date: "" },
+    { driver_number: 1, position: 3, date: "2026-10-04T12:00:00Z" },
+    { driver_number: 1, position: 8, date: "2026-10-04T12:00:00.500Z" },
+    { driver_number: 4, position: 6, date: "2026-10-04T12:30:00Z" },
+    { driver_number: 4, position: 2, date: "2026-10-04T13:00:00+01:00" },
+    { driver_number: 5, position: 9, date: "" },
+  ])), { 1: 3, 4: 2, 5: 9 }, "dated rows win, earliest instant first; an undated-only driver keeps its row");
+});
+
+test("#11001 G273: a cancelled positions download keeps its loaded cars on retry", async () => {
+  const t0 = Date.parse("2026-09-20T11:00:00Z"), requested = [];
+  let live = true, snapshot = null;
+  const F1API = { locationData: async (_session, num) => {
+    requested.push(num);
+    await new Promise((resolve) => setImmediate(resolve));
+    return Array.from({ length: 102 }, (_, i) => ({ date: t0 + i * 1000, x: 100 + i, y: 200 + i }));
+  } };
+  const { D } = load({ F1API });
+  const script = { sessionKey: 7, t0, complete: true, drivers: [1, 2, 3, 4, 5, 6].map((num) => ({ num, lapStart: [0], laps: [30] })) };
+  await assert.rejects(D.fetchTraces(script, (done, _total, tr) => { snapshot = tr; if (done === 2) live = false; }, null, { current: () => live }), { name: "AbortError" });
+  assert.equal(snapshot.complete, false, "the set handed out mid-download is not marked complete");
+  const kept = Object.keys(snapshot.cars).length;
+  assert.ok(kept >= 2, "cars loaded before the cancel are in the partial set");
+  const before = requested.length;
+  const done = await D.fetchTraces(script, null, snapshot);
+  assert.equal(done.complete, true);
+  assert.equal(requested.length - before, 6 - kept, "the retry fetches only the cars the cancel left out");
+});
+
+test("#11001 G274: a lap-1 retiree with no timed lap does not block caching the positions", async () => {
+  const records = new Map();
+  const indexedDB = { open() {
+    const rq = {};
+    queueMicrotask(() => {
+      rq.result = { transaction() {
+        const tx = { objectStore: () => ({
+          get(key) { const read = {}; queueMicrotask(() => { read.result = records.get(key); read.onsuccess(); queueMicrotask(() => { if (tx.oncomplete) tx.oncomplete(); }); }); return read; },
+          put(value, key) { records.set(key, value); queueMicrotask(() => tx.oncomplete()); },
+        }) }; return tx;
+      } }; rq.onsuccess();
+    }); return rq;
+  } };
+  const t0 = Date.parse("2026-09-20T11:00:00Z"), requested = [];
+  const F1API = { locationData: async (_session, num) => {
+    requested.push(num);
+    return num === 2 ? [{ date: t0, x: 0, y: 0 }] : Array.from({ length: 102 }, (_, i) => ({ date: t0 + i * 1000, x: i * 10, y: i * 10 }));
+  } };
+  const { D } = load({ indexedDB, F1API });
+  const script = { sessionKey: 11, t0, complete: true, drivers: [
+    { num: 1, lapStart: [0, 60], laps: [60, 40] },
+    { num: 2, lapStart: [null], laps: [null], lapsDone: 0 },   // out on lap 1: no lap start at all
+  ] };
+  const first = await D.fetchTraces(script);
+  assert.equal(first.complete, true, "the retiree's short trace is not a failure");
+  assert.deepEqual(host(first.failed), []);
+  assert.ok(records.has("11"), "the set is cached");
+  await D.fetchTraces(script);
+  assert.deepEqual(requested, [1, 2], "the cached set is served on the next open");
 });
 
 // A car a lap down finishes one lap short: its crossing row ends at its own last lap. It is RUNNING, not out

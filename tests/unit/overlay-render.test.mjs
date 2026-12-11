@@ -336,3 +336,29 @@ test("after a game-tab handover a patch from the new host is withheld until its 
   assert.equal(feed.frame({ v: 1, seq: 4, t: 3, host: "host-b" }) !== false, true, "then its patches flow");
   assert.equal(hellos, 2);
 });
+
+test("#11004 G305: a watch started on the waiting card withholds a non-full first patch", () => {
+  const dom = makeDom();
+  const { Render, Feed } = load({ document: dom.document, setTimeout() { return 0; }, clearTimeout() {} });
+  const { root } = overlayRoot(dom);
+  const painter = Render.create(root, {});
+  let hellos = 0;
+  const feed = Render.watch(painter, { waiting: true, now: () => 0, setInterval() {}, hello: () => { hellos++; } });
+  assert.equal(feed.frame({ v: 1, seq: 5, t: 1 }), false, "a first patch has no tower to merge onto");
+  assert.equal(hellos, 1, "and asks the game for a full frame");
+  const full = { ...Feed.frame({ seq: 6, state: "race", ranked: [{ code: "LEC", pos: 1 }] }), full: true };
+  assert.equal(feed.frame(full), true, "the full frame paints");
+  assert.equal(feed.frame({ v: 1, seq: 7, t: 2 }) !== false, true, "then patches flow");
+});
+
+test("#11004 G310: a negative interval renders as +0.00, never +-0.50", () => {
+  const dom = makeDom();
+  const { Render, Feed } = load({ document: dom.document, setTimeout() { return 0; }, clearTimeout() {} });
+  const { root } = overlayRoot(dom);
+  const painter = Render.create(root, {});
+  painter.paint(Feed.frame({ seq: 1, state: "race", ranked: [
+    { code: "LEC", pos: 1, prog: 1000, speed: 50 }, { code: "VER", pos: 2, prog: 1025, speed: 50 },
+    { code: "NOR", pos: 3, intervalS: -0.5 }] }));
+  const gaps = painter.rows.slice(1, 3).map((r) => r.gap.textContent).join(" ");
+  assert.equal(gaps, "+0.00 +0.00", "a prog fallback and a fed interval both clamp at zero");
+});

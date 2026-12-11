@@ -538,3 +538,42 @@ test("bench-run summary rows render a leg with no phases without the text \"null
   assert.deepEqual(real.find((r) => r[0] === "default"), ["default", ["8 / 12"]]);
   assert.deepEqual(real.find((r) => r[0] === "fill (ms per full frame)"), ["fill (ms per full frame)", ["6"]]);
 });
+
+// #10997 G238: bench.html drives the game through the iframe's __apex, which loads only when
+// wantAgentSurface() (js/core/lazy-bundles.js) opens. A player on github.io has no webdriver, no
+// local host and no devApi flag, so the iframe URL itself must carry an opt-in the gate accepts.
+// The gate is RUN on bench.html's own src expression, not pattern-matched against a copy of it.
+test("bench.html's iframe URL opens wantAgentSurface() on github.io with no webdriver", () => {
+  const bench = readFileSync(join(ROOT, "bench.html"), "utf8");
+  const expr = bench.match(/frame\.src\s*=\s*([^;\n]+);/);
+  assert.ok(expr, "bench.html sets frame.src");
+  const src = vm.runInNewContext(expr[1], { Date: { now: () => 1234 } }, { filename: absSrc("bench.html") });
+  const url = new URL(src, "https://brycejmurrin.github.io/f1-game/bench.html");
+  assert.equal(url.pathname, "/f1-game/index.html");
+  const lazy = readFileSync(join(ROOT, "js/core/lazy-bundles.js"), "utf8");
+  const fn = lazy.match(/function wantAgentSurface\(\) \{[\s\S]*?\n\}/);
+  assert.ok(fn, "js/core/lazy-bundles.js defines wantAgentSurface()");
+  // One load of the real function; each call reads the context's location (github.io, no webdriver, empty storage).
+  const page = { window: {}, navigator: { webdriver: false }, localStorage: makeStorage(),
+    location: { search: "", hostname: url.hostname } };
+  const want = vm.runInNewContext(fn[0] + "\n;wantAgentSurface", page, { filename: absSrc("js/core/lazy-bundles.js") });
+  page.location.search = "?bench=1234";
+  assert.equal(want(), false, "control: the bare cache-bust URL keeps the gate shut on github.io");
+  page.location.search = url.search;
+  assert.equal(want(), true, `bench.html's iframe URL ${src} must open the agent surface`);
+});
+
+// #10997 G241: Settings → Preview Cockpit loads cockpit-view.html in an iframe. Offline it needs the page in the
+// service worker's precache, and sw.js's navigation cache-put stores a page only when its apex-build meta matches.
+test("cockpit-view.html carries the apex-build meta and sw.js precaches it", () => {
+  const page = readFileSync(join(ROOT, "cockpit-view.html"), "utf8");
+  const build = JSON.parse(readFileSync(join(ROOT, "version.json"), "utf8")).build;
+  // The same capture sw.js's navigation cache-put runs on the page body.
+  const meta = /<meta name="apex-build" content="(\d+)"/.exec(page);
+  assert.equal(meta && Number(meta[1]), build, "cockpit-view.html apex-build = version.json build");
+  const sw = readFileSync(join(ROOT, "sw.js"), "utf8");
+  const block = sw.match(/@gen-shell:sw-optional([\s\S]*?)\/@gen-shell:sw-optional/);
+  assert.ok(block, "sw.js has the generated optional seed");
+  const seeded = [...block[1].replace(/\/\/[^\n]*/g, "").matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(["cockpit-view.html"].filter((f) => !seeded.includes(f)), [], "cockpit-view.html is precached");
+});

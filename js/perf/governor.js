@@ -686,7 +686,7 @@ function tick(dtMs, drawn) {
     // Features come back only at full res under the same sustained headroom,
     // one per ~4 s. tier() retains both floors even when a measured post cut
     // taken AT the user's floor is released; the crash floor is never lifted.
-    if (!stepped && !_tierHold && !_floorHold() && (!_phoneSlowLatch || (!_tierClimbTried && _perfTier > _floorTier())) && (_perfTier > _floorTier() || (_autoShed > 0 && _perfTier > _perfTierFloor))) {
+    if (!stepped && (!chase || cur >= ceil - 0.03) && !_tierHold && !_floorHold() && (!_phoneSlowLatch || (!_tierClimbTried && _perfTier > _floorTier())) && (_perfTier > _floorTier() || (_autoShed > 0 && _perfTier > _perfTierFloor))) {
       stepped = true; _tierClimbTried = true;
       _pendingVerify = { kind: "tier", prev: _perfTier, shed: _autoShed, ema: ev, up: true };
       // LOW starts at its preset floor: its measured post/lamp cut still

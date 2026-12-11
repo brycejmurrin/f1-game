@@ -4,6 +4,10 @@
 
 `(tree) eagerCodeBytes` 4076169 → **4076491** (+322). Deliberate raise past the absorb: `js/core/store.js` gained a JSON reviver in `parseStored`, a `retryFailed` pass order/loop for brake-cue keys, and the visible-return writer restore before `writerAdopt` notify.
 Fragment: `ratchets.d/cursor--core-store-mat4-r11-e25afb.json`.
+## 2026-12-11 — PR #<n> (cursor/loopback-event-cap-d5c336): loopback EVENT_OUT_CAP mirrors rtc wire (#11022)
+
+`(tree) typeofGuards` 2297 → **2298** (+1). Deliberate raise past the absorb: loopback reads `NetRtc.EVENT_*` wire tables at send time (`typeof NetRtc`).
+Fragment: `ratchets.d/cursor--loopback-event-cap-d5c336.json`.
 
 ## 2026-12-10 — cursor/hud-btn160-gearbox-speed-32ca: chase gearbox and speed clear at button 160 (#10854)
 
