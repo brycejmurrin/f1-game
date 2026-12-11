@@ -1347,7 +1347,7 @@ body:not(.desktop) #hud-sectors {
 /* PORTRAIT: follow #hud-sectors below the stacked CHASE (track-detail.css). Here,
    not in @layer overlays, so the left-column and flag-clearance tops win (#10877). */
 @media (orientation: portrait) {
-  #hud-limits { top: calc((8px + 2 * var(--tap-hud) + 8px + var(--sat)) / var(--hud-z) + var(--hud-sec-h, 4.8em) + var(--limits-drop)); }
+  #hud-limits { top: calc((8px + 2 * var(--tap-hud) + 8px + var(--sat)) / var(--hud-z) + 4.8em + var(--limits-drop)); }
 }
 #hud-limits.limits-warn { border-left-color: var(--flag-amber); color: var(--sec-slow); }
 #hud-limits.limits-hot { border-left-color: var(--slower); color: var(--slower-ink); animation: pulse var(--hud-pulse) infinite; }

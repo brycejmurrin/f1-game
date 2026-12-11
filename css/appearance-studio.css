@@ -359,7 +359,7 @@ body[data-density="compact"] #pm-panel-appearance .set-row button[data-step] {
 }
 #appearance-studio [data-as="preset-list"] strong { align-self: center; }
 #appearance-studio [data-preset="paddock"] [data-as="preset-art"] {
-  background-image: linear-gradient(135deg, var(--accent, var(--red)) 0 42%, #15151e 42% 100%);
+  background-image: linear-gradient(135deg, var(--accent, var(--red)) 0 42%, #15151E 42% 100%);
 }
 #appearance-studio [data-preset="broadcast"] [data-as="preset-art"] {
   background-image: linear-gradient(90deg, var(--red) 0 18%, #181a24 18% 100%);
@@ -378,7 +378,7 @@ body[data-density="compact"] #pm-panel-appearance .set-row button[data-step] {
   flex-wrap: nowrap;
   overflow-x: auto;
   overscroll-behavior-x: contain;
-  touch-action: pan-x;
+  touch-action: manipulation;
   scrollbar-width: none;
 }
 #pmsettings-inner[data-density="compact"] #appearance-studio [data-as="preview-toolbar"] button {

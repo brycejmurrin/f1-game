@@ -638,7 +638,7 @@
   #trackdesigner .td-stage > .td-chips[data-role="toolbar"],
   #trackdesigner[data-mode="scenery"] .td-stage > .td-chips[data-role="toolbar"] {
     position: static; grid-column: 1; grid-row: 1;
-    flex-flow: row nowrap; overflow-x: auto; overscroll-behavior-x: contain; touch-action: pan-x; scrollbar-width: none;
+    flex-flow: row nowrap; overflow-x: auto; overscroll-behavior-x: contain; touch-action: manipulation; scrollbar-width: none;
     gap: calc(var(--gap) / 4);
     pointer-events: auto;
   }
@@ -819,13 +819,13 @@
   padding: calc(var(--gap) / 2) 0 calc(var(--pad) * 0.4);
 }
 #trackdesigner[data-foot="in"] .td-foot [data-role="workspace-status"] { grid-column: 1 / -1; flex-wrap: wrap; }
+#trackdesigner[data-foot="in"] .td-foot .td-msg { display: block; flex-basis: 100%; overflow: visible; -webkit-line-clamp: unset; line-clamp: unset; }
+#trackdesigner[data-foot="in"] .td-foot .td-msg:empty { display: none; }
 @media (max-height: 519px) and (orientation: landscape) {
   #trackdesigner[data-foot="in"] .td-foot { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   #trackdesigner[data-foot="in"] .td-foot [data-role="workspace-status"] { flex-wrap: nowrap; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--fs-micro); }
   #trackdesigner[data-foot="in"] .td-foot .td-msg { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-basis: auto; }
 }
-#trackdesigner[data-foot="in"] .td-foot .td-msg { display: block; flex-basis: 100%; overflow: visible; -webkit-line-clamp: unset; line-clamp: unset; }
-#trackdesigner[data-foot="in"] .td-foot .td-msg:empty { display: none; }
 #trackdesigner[data-foot="in"] > .td-body { grid-row: 2; grid-column: 1; }
 #trackdesigner[data-foot="in"] .td-foot .sel-edit, #trackdesigner[data-foot="in"] .td-foot .sel-chip,
 #trackdesigner[data-foot="in"] .td-foot [data-role="file-menu"] > summary { padding-inline: calc(var(--gap) / 3); min-width: 0; }
@@ -901,7 +901,7 @@
     flex-wrap: nowrap;
     overflow-x: auto;
     overscroll-behavior-x: contain;
-    touch-action: pan-x;
+    touch-action: manipulation;
     gap: calc(var(--gap) * 0.4);
     scrollbar-width: none;
   }

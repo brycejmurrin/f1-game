@@ -340,7 +340,7 @@
 #overlay:is([data-home-scene="static"],[data-home-scene="photo"]:not([style*="data:image"])) {
   background: radial-gradient(115% 80% at 50% 0% in oklab, color-mix(in oklab, var(--red) var(--menu-wash-pct, 18%), transparent), transparent 58%), var(--bg);
 }
-#title { text-shadow: 0 1px 0 light-dark(rgba(255,255,255,.75), rgba(0,0,0,.6)), 0 4px 22px color-mix(in oklab, var(--red) 28%, transparent); }
+#title { text-shadow: 0 1px 0 light-dark(rgba(255,255,255,.75), rgba(0, 0, 0, 0.6)), 0 4px 22px color-mix(in oklab, var(--red) 28%, transparent); }
 :where(body[data-shape="wide"]) #title-car { -webkit-mask-image: linear-gradient(90deg, #000 0% 41%, transparent 48%); mask-image: linear-gradient(90deg, #000 0% 41%, transparent 48%); }
 :root[data-title-side="swap"] :where(body[data-shape="wide"]) #title-car { -webkit-mask-image: none; mask-image: none; }
 } /* @layer components */

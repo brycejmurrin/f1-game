@@ -482,7 +482,6 @@ body[data-shape="wide"] #overlay #menu-buttons:not([data-home-rows]) { grid-temp
 #overlay #menu-buttons :is(#menu-retention,#menu-primary,#menu-garage,#menu-explore,#menu-create) .bigbtn { background: var(--flat-fill, linear-gradient(90deg, var(--red) 0 4px, transparent 4px) border-box, var(--plate-strong)); }
 #overlay #menu-buttons #mb-career { color: var(--flat-ink, var(--hud-ink-light)); }
 @media (pointer: fine) and (orientation: landscape) and (min-width: 1000px) and (min-height: 520px) { :root:not([data-title-layout]) [data-shape="wide"] > #overlay #tc-frame { transform: translate(70px, 310px) scale(0.66); } }
-@media (max-width: 860px) { :where(body:not(.desktop)[data-shape="wide"][data-density="compact"]) #overlay #tc-frame { transform: translate(56px, 275px) scale(0.68); } }
 @media (max-height: 519px) and (min-aspect-ratio: 1/1) {
   body[data-shape="wide"]:not([hidden]) #overlay #menu-buttons .bigbtn > span { padding-inline: 0.16em; }
   body[data-shape="wide"]:not([hidden]) #overlay #menu-buttons #menu-retention .btn-ico { display: none; }
