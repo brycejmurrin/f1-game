@@ -111,3 +111,18 @@ test("the two most recently used preview centrelines survive browsing a third ci
   assert.equal(Tracks.buildCenterline(a, { line: false }).px, first.px);
   assert.notEqual(Tracks.buildCenterline(b, { line: false }).px, second.px);
 });
+
+// #10719 R3: previewKey hashes def.hwZones. Those used to be remapped on the first `points` read, so the key the
+// first preview stored under (before buildCenterlineFresh read the points) never matched the second lookup.
+test("a reversed def with hwZones hits the preview cache on its second preview", () => {
+  const { Tracks } = loadTracks();
+  for (const id of ["paul_ricard", "monaco"]) {
+    const def = Tracks.LIST.find((t) => t && t.id === id);
+    assert.ok(def && def.reverse && def.hwZones, `${id}: a reversed def with hwZones`);
+    assert.ok(Object.getOwnPropertyDescriptor(def, "points").get, `${id}: points not yet materialised`);
+    Tracks.forgetPreviewCenterline(id);
+    const a = Tracks.buildCenterline(def, { line: false, preview: true });
+    const b = Tracks.buildCenterline(def, { line: false });
+    assert.equal(b.px, a.px, `${id}: the second preview reuses the first one's typed arrays`);
+  }
+});

@@ -40,6 +40,7 @@ const TRANSFORMED = [
   "sceneryLapMirror", "ownPitStraight", "elevations", "splineAlpha",
   "reverse", "startFrac", "sceneryStartFrac",
 ];
+const REMAPPED = ["hwZones", "bridges"];
 function hashEntry(d) {
   const pts = d.points;
   const meta = {};
@@ -82,8 +83,16 @@ test("every field the golden leaves out is a verbatim copy of the authored def",
   for (const d of Tracks.LIST) {
     if (d.custom) continue;
     const raw = TrackDefs.find((r) => r.id === d.id);
+    // hwZones and bridges are remapped through startFrac/reverse in fromRaw (#10719 R3): verbatim on a def that
+    // is neither rotated nor reversed, verbatim but for s / s0 / s1 otherwise (hwZones reach the hash via the points).
+    const turned = !!(d.reverse || d.startFrac || d.sceneryStartFrac);
     for (const k of Object.keys(d)) {
       if (k === "points" || k === "custom" || TRANSFORMED.includes(k) || typeof d[k] === "function") continue;
+      if (turned && REMAPPED.includes(k)) {
+        const strip = (rows) => rows && rows.map(({ s, s0, s1, ...rest }) => rest);   // only s / s0 / s1 move
+        if (JSON.stringify(strip(d[k] || null)) !== JSON.stringify(strip(raw[k] || null))) bad.push(`${d.id}.${k}`);
+        continue;
+      }
       const want = raw[k] === undefined ? [undefined, null] : [raw[k]];
       if (!want.includes(d[k])) bad.push(`${d.id}.${k}`);
     }
@@ -178,4 +187,21 @@ test("a def without a path still fails loudly, naming the circuit", () => {
   const { TrackDef } = Tracks._vmContext;
   const def = TrackDef.fromRaw({ id: "custom-nopath", custom: true, name: "X", theme: "green", baseHW: 7 });
   assert.throws(() => def.points, /custom-nopath.*no `path`/);
+});
+
+// #10719 R3: the anchor remap (elevations / bridges / hwZones through startFrac and reverse) is fraction math done in
+// fromRaw, so a reader before the first `points` access (Tracks.previewKey) sees what a reader after it sees.
+test("a reversed or rotated def reads the same anchors before and after its points materialise", () => {
+  const Tracks = buildContext(undefined, { quiet: true });
+  const { TrackDef, TrackDefs } = Tracks._vmContext;
+  const ids = ["paul_ricard", "monaco", "suzuka"];
+  for (const id of ids) {
+    const raw = TrackDefs.find((d) => d && d.id === id);
+    assert.ok(raw && raw.hwZones && (raw.reverse || raw.startFrac), `${id}: a reversed or rotated def with hwZones`);
+    const def = TrackDef.fromRaw(raw);
+    assert.ok(Object.getOwnPropertyDescriptor(def, "points").get, `${id}: points still lazy`);
+    const before = JSON.stringify([def.hwZones, def.bridges, def.elevations]);
+    assert.ok(def.points.length > 2);
+    assert.equal(JSON.stringify([def.hwZones, def.bridges, def.elevations]), before, `${id}: anchors moved on the first points read`);
+  }
 });
