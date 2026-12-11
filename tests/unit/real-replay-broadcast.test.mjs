@@ -835,3 +835,23 @@ test("BROADCAST towerAt: a mid-lap pass never yields a negative interval or a '+
   assert.doesNotMatch(B.fmtGap(r, "interval"), /\+-/);
   assert.equal(B.fmtGap({ pos: 2, interval: -0.43 }, "interval"), "", "fmtGap never prints '+-'");
 });
+
+test("BROADCAST live tower: a place-change arrow expires after DELTA_S of live ticks (G331)", () => {
+  const { document } = makeDom();
+  const ctx = vm.createContext({ document, Dom: domFor(), M4: { clamp: (v, a, b) => Math.max(a, Math.min(b, v)) },
+    PaceMath: { V_FALLBACK: 80 }, Log: { info() {}, warn() {}, debug() {} }, CamModes: { CAM_MODES: [{ id: "chase" }] } });
+  const RB = loadReplayBroadcast(ctx);
+  const a = { code: "AAA", prog: 200, lap: 1 }, b = { code: "BBB", prog: 100, lap: 1 };
+  const G = { cars: [a, b], lapsTarget: 3, camMode: 0, player: a };
+  const bc = RB.create(G, null);
+  bc.start({ live: true, tower: true });
+  const deltaOf = (code) => document.getElementById("bc-tower").children[1].children
+    .find((li) => li.children[0].dataset.code === code).dataset.delta;   // li > entry[data-code]
+  bc.tickLive(1, a);   // first paint: positions recorded, no arrows
+  b.prog = 300;        // BBB passes AAA
+  bc.tickLive(1, a);
+  assert.equal(deltaOf("BBB"), "up", "the pass shows an up arrow");
+  for (let i = 0; i < 8; i++) bc.tickLive(1, a);   // 8 s of live time > DELTA_S
+  assert.equal(deltaOf("BBB"), undefined, "the arrow clears once DELTA_S of live time has passed");
+  bc.stop();
+});

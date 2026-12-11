@@ -416,6 +416,7 @@ const ReplayBroadcast = (function () {
     const liveColour = car => car.team && G.cssCol ? G.cssCol(car.team.color) : "";
     function tickLive(dt, car) {
       if (!on || !live) return;
+      wall += dt;   // the tower's DELTA_S arrows age on wall time in live mode too (G331)
       towerT -= dt;
       if (towerT > 0) return;
       towerT = TOWER_TICK_S;

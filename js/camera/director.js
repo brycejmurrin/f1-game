@@ -16,6 +16,7 @@ const Director = (function () {
   const SHOT_MIN_S = (typeof Broadcast !== "undefined" && Broadcast.SHOT_MIN_S) || 5;
   const SHOT_MAX_S = (typeof Broadcast !== "undefined" && Broadcast.SHOT_MAX_S) || 14;
   const BATTLE_S = 1.0;
+  const TV_NEAR = 0.9, TV_FAR = 2500;   // m: the TV shots' clip planes (no shot frames anything closer than a T-cam)
   // Establish the followed car before widening out; no onboard shot that hides it.
   const FINISH_SHOTS = ["chase", "side", "heli", "cinematic"];
 
@@ -162,7 +163,9 @@ const Director = (function () {
       if (!v || !v.eye || !v.tgt) return false;
       scratchEye[0] = v.eye[0]; scratchEye[1] = v.eye[1]; scratchEye[2] = v.eye[2];
       scratchTgt[0] = v.tgt[0]; scratchTgt[1] = v.tgt[1]; scratchTgt[2] = v.tgt[2];
-      if (!_dbgCam) _dbgCam = { eye: scratchEye, target: scratchTgt, fov: 55, far: 6000 };
+      // A TV lens, not a debug fly-cam: game.js fits its fov to the screen (fitFov) like every race camera, and its
+      // planes keep a race-like ratio (TV_FAR / TV_NEAR ≈ 2800:1) instead of 6000 m against 0.3 m (20000:1, G329).
+      if (!_dbgCam) _dbgCam = { eye: scratchEye, target: scratchTgt, fov: 55, far: TV_FAR, near: TV_NEAR, fitFov: true };
       _dbgCam.fov = v.fov || 55;
       ownCamera = G.dbgCam = _dbgCam;
       onAirShot = shot;
@@ -293,7 +296,7 @@ const Director = (function () {
 
   return {
     create, live, decideCut, wantOn, battles, shotFor,
-    SHOTS, SHOT_MIN_S, SHOT_MAX_S,
+    SHOTS, SHOT_MIN_S, SHOT_MAX_S, TV_NEAR, TV_FAR,
   };
 })();
 Object.freeze(Director);

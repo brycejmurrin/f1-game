@@ -7649,7 +7649,7 @@ function render(dt) {
   }
   if (dbgCam) {
     GameCams.applyFreeCam(dbgCam, camEye, camTgt);
-    fovY = dbgCam.fov * Math.PI / 180;
+    if (dbgCam.fitFov) { _fovO.cine = cine; _fovO.boost = 0; fovY = CamFovFit.fitFovY(dbgCam.fov * Math.PI / 180, gfx.aspect, _fovO); } else fovY = dbgCam.fov * Math.PI / 180;   // fitFov: Director's TV lens (G329)
     if (!cine) farPlane = dbgCam.far;
   } else {
     // camFov is vertical; CamFovFit caps HFOV on wide screens and floors it on
@@ -7674,7 +7674,7 @@ function render(dt) {
   // of depth resolution for free.
   const _projMode = camId;
   const _nearM = (_projMode === "cockpit" || _projMode === "hood" || _projMode === "helmet") ? 0.3 : 0.9;
-  const _near = cine ? FlybySeq.NEAR : (dbgCam ? 0.3 : _nearM);
+  const _near = dbgCam && dbgCam.near > 0 ? dbgCam.near : cine ? FlybySeq.NEAR : (dbgCam ? 0.3 : _nearM);   // dbgCam.near: an onboard flyby seat (G328), the TV director (G329)
   M4.perspectiveTo(_mProj, fovY, gfx.aspect, _near, farPlane);
   if (homeTrack && !dbgCam) { const view = uiExperience.trackCamera(); _mProj[8] = view.shiftX; _mProj[9] = view.shiftY; }
   V3.rolledUpTo(_camUp, camEye, camTgt, feel.camRoll);
