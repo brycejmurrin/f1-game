@@ -2,7 +2,7 @@
 
 ## 2026-12-11 — PR #11086 (cursor/netplay-r10-d225e7): #11010 QABORT guest release and wire-schema
 
-`js/net/lobby.js lines` 2369 → **2375** (+6). Deliberate raise past the absorb: shared `releaseFriendQualiUI` for host cancel and guest ingress.
+`js/net/lobby.js lines` 2369 → **2385** (+16). Deliberate raise past the absorb: `releaseFriendQualiUI` (quali sheet dismiss, guest ingress rate gate).
 `(tree) assertPinsAll` 11149 → **11150** (+1). Deliberate raise past the absorb: #11010 wire and guest-release runtime tests.
 Fragment: `ratchets.d/cursor--netplay-r10-d225e7.json`.
 

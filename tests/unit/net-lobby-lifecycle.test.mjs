@@ -2891,10 +2891,13 @@ test("#11010: guest in friend quali releases on host qabort; a later QGO does no
     h.lobby.setReady(true);
     made[0].deliver("go", {});
     await new Promise((r) => setImmediate(r));
+    const qualiEl = { id: "quali", hidden: false, classList: { contains() { return false; }, remove() {} }, removeAttribute() {} };
+    h.elements.set("quali", qualiEl);
     assert.equal(h.lobby.qualifying(), true);
     assert.equal(h.elements.get("vsfriend").hidden, true, "quali hides the lobby shell");
     made[0].deliver("qabort", null);
     assert.equal(h.lobby.qualifying(), false);
+    assert.equal(qualiEl.hidden, true, "host cancel must dismiss the quali sheet");
     assert.equal(h.elements.get("vsfriend").hidden, false, "host cancel puts the room back");
     assert.equal(qualiGo, null, "the quali sheet must not still own a TO THE GRID callback");
     const before = finishStarts;

@@ -614,7 +614,9 @@ const NetLobby = (function () {
       // gate). Guests coalesce relay traffic, while the host caps each sender.
       const rosterGate = () => NetWire.gate("roster", role);
       const helloGate = rosterGate(), readyGate = rosterGate(), settingsGate = rosterGate();
-      const qualiGate = NetWire.gate("quali", role), qabortGate = NetWire.gate("qabort", "host");
+      const qualiGate = NetWire.gate("quali", role);
+      const qabortGate = NetWire.gate("qabort", "host");
+      const qabortIngressGate = NetWire.gate("qabort", role);
       const rosterWindows = new Map(), pendingRoster = new Map();
       // Guest links carry several attributed peers. Preserve each peer's latest
       // state after a burst; host ingress still uses its strict connection cap.
@@ -809,7 +811,9 @@ const NetLobby = (function () {
       // Rate-gated per connection like QUALI: each one is relayed to every other guest.
       NetWire.on(made, QABORT, () => {
         if (role === "guest") {
-          if (friendQualifying) releaseFriendQualiUI();
+          if (!friendQualifying) return;
+          if (qabortIngressGate && !qabortIngressGate.take()) return;
+          releaseFriendQualiUI();
           return;
         }
         if (role !== "host" || !friendQualifying) return;
@@ -2112,6 +2116,12 @@ const NetLobby = (function () {
       qualiAborted = true;
       if (qn().takeGoCallback) qn().takeGoCallback();
       else if (qn().resetSoft) qn().resetSoft();
+      try {
+        if (typeof Screens !== "undefined" && Screens.go) Screens.go("quali", true);
+      } catch (e) { /* Screens absent in isolated tests */ }
+      const quali = $("quali");
+      if (quali) quali.hidden = true;
+      if (qn().refreshQualiGate) qn().refreshQualiGate();
       if (rs().setNetRoom) rs().setNetRoom(true);
       const e = els();
       if (e.screen) e.screen.hidden = false;

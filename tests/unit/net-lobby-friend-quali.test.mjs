@@ -413,6 +413,7 @@ test("a guest that backs out of friend quali releases the host's wait on its lap
     assert.equal(lobby.startFromRoom(), true);
     assert.equal(lobby.qualifying(), true);
     peerSays("qabort", null); await sleep(30);
+    assert.equal(lobby.qualifying(), true, "a guest abort does not end the host's quali session");
     assert.equal(laps.length, 1, "the host's sheet hears it");
     assert.equal(laps[0].driverId, "bravo:1");
     assert.equal(laps[0].t, Infinity, "no time: the wait clears, the rival grids last");
