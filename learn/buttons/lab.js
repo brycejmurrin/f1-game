@@ -75,7 +75,7 @@
         ['Full slide ends', ontoGas ? 'on GAS at 100 %' : (BTN_H + GAP - bottom) + ' px above GAS'],
         ['Land no lower than', maxLand > 0 ? maxLand + ' px into BRAKE' : 'shorten the slide']],
       explanation: 'A pedal with a SLIDE END INPUT starts counting from your first pixel of movement, and QUICK START makes those first pixels count the most. A SLIDE DEAD ZONE ignores a small thumb roll first. Where you land matters too: BRAKE and GAS share one column, so a long slide from a low landing ends on GAS.',
-      success: solid && stays && light,
+      success: solid && stays && light && s.wobble >= 6,
       feedback: !light ? 'Set the slide end to 30 % or less so you can still trail-brake lightly into the apex.'
         : !solid ? 'A ' + s.wobble + ' px wobble drops the brake to ' + fmt(wobbled) + '. Add a SLIDE DEAD ZONE at least as big as the wobble, or pick FINE START.'
           : !stays ? 'A full slide from this landing ends on GAS. Land higher, shorten SLIDE DISTANCE, or use a smaller dead zone.'
@@ -117,7 +117,7 @@
 
   // The player's saved BRAKE, when this page shares the game's storage (same origin).
   const presets = [
-    ['Like the default slide (no slide end)', {scenario: 'pedals', start: 100, end: 12, travel: 90, curve: 'linear', deadPx: '12'}],
+    ['Like the default slide (no slide end)', {scenario: 'pedals', start: 100, end: 10, travel: 90, curve: 'linear', deadPx: '12'}],
     ['Quick start, no dead zone', {scenario: 'pedals', start: 100, end: 20, travel: 74, curve: 'quick', deadPx: '0'}],
     ['Quick start, 6 px dead zone', {scenario: 'pedals', start: 100, end: 20, travel: 74, curve: 'quick', deadPx: '6'}],
     ['Arrows · shipped STANDARD', {scenario: 'arrows', speedSteer: 7, adaptive: 6, rate: 5, lock: 7}],
@@ -126,9 +126,13 @@
     const raw = typeof localStorage !== 'undefined' && localStorage.getItem('apex26.touchButtonProfiles');
     const brake = raw && JSON.parse(raw)?.buttons?.brake;
     if (brake && brake.end != null) {
-      const clamp = (v, lo, hi, d) => Number.isFinite(v) ? Math.max(lo, Math.min(hi, Math.round(v))) : d;
-      presets.unshift(['Your saved BRAKE', {scenario: 'pedals', start: clamp(brake.start, 0, 100, 100),
-        end: clamp(brake.end, 0, 100, 20), travel: clamp(brake.travel, 40, 160, 90),
+      const snap = (v, lo, hi, step, d) => {
+        if (!Number.isFinite(v)) return d;
+        const clamped = Math.max(lo, Math.min(hi, v));
+        return lo + Math.round((clamped - lo) / step) * step;
+      };
+      presets.unshift(['Your saved BRAKE', {scenario: 'pedals', start: snap(brake.start, 50, 100, 5, 100),
+        end: snap(brake.end, 0, 60, 5, 20), travel: snap(brake.travel, 40, 160, 1, 90),
         curve: CURVES[brake.slideCurve] ? brake.slideCurve : 'linear', deadPx: String([6, 12, 20].includes(brake.deadPx) ? brake.deadPx : 0)}]);
     }
   } catch (_) { /* storage blocked: the shipped examples remain */ }

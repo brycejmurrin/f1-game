@@ -60,7 +60,11 @@
       const otherTemp = coldTrack ? 50 : 15;
       const other = runStint(sliding, load, elapsed, otherTemp);
       const { surface, core, grain, blister, surfacePoints, corePoints } = runStint(sliding, load, elapsed, trackTemp);
-      const inBand = t => t >= lower && t <= upper;
+      const displayC = t => Math.round(t * 10) / 10;
+      const inBand = t => {
+        const shown = displayC(t);
+        return shown >= lower && shown <= upper;
+      };
       const success = elapsed === 90 && inBand(surface) && inBand(core);
       const labels = [40, 65, 90, 105, 130].map(t => `<text x="50" y="${y(t) + 5}" text-anchor="end">${t}</text>`).join('');
       const grains = Math.ceil(grain * 9);
