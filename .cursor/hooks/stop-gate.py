@@ -262,6 +262,7 @@ def section(text, name):
                 mode = None
             continue
         if stripped.startswith("#"):
+            mode = None
             continue
         out.extend(split_paths(stripped))
     return out
