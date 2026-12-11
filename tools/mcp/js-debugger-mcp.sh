@@ -16,9 +16,13 @@ if [[ "${1:-}" == serve-http ]]; then
   exec node "$ROOT/tools/mcp/js-debugger-cli.mjs" "$@"
 fi
 # Keep the loader error hint for stdio clients that observe CONNECTION_CLOSED.
+# Only an uncaught error gets it: node ends that report with its `Node.js vX`
+# footer, which a refused `call` or usage error (a clean non-zero exit) never
+# prints, so those are not blamed on a missing install (#10978 row 2; same
+# pattern as apex-tools-mcp.sh). `<&0` keeps the JSON-RPC stdin.
 rc=0
-node "$ROOT/tools/mcp/js-debugger-cli.mjs" "$@" || rc=$?
-if (( rc != 0 )); then
-  echo "js-debugger-mcp: node entry exited $rc (loader error above; ERR_MODULE_NOT_FOUND means run: npm install)" >&2
-fi
+node "$ROOT/tools/mcp/js-debugger-cli.mjs" "$@" <&0 2> >(awk '
+  { print; fflush() }
+  /^Node\.js v[0-9]/ { print "js-debugger-mcp: node entry crashed (loader error above; ERR_MODULE_NOT_FOUND means run: npm install)"; fflush() }
+' >&2) || rc=$?
 exit "$rc"
