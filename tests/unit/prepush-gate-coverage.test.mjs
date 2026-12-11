@@ -28,6 +28,9 @@ import { fileURLToPath } from "node:url";
 import { TOOLING_FAST_FILES } from "../../tools/ci/tooling-fast.mjs";
 import { gateNodeSuites } from "../../tools/ci/deploy.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { spawnSync, execFileSync } from "node:child_process";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const UNIT = path.join(ROOT, "tests/unit");
 
@@ -160,4 +163,34 @@ test("deploy.mjs runs test:sweeps-parts unconditionally, in the deploy and in --
     assert.doesNotMatch(body.slice(0, body.indexOf('"test:sweeps-parts"')), /touchesGeometry\(/,
       `${name}(): test:sweeps-parts must not sit behind the geometry condition`);
   }
+});
+
+test(".githooks/pre-push warns, never refuses, when no tooling-fast stamp covers the pushed head (#10709 F3-7)", () => {
+  const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: ROOT, encoding: "utf8" }).trim();
+  const tree = execFileSync("git", ["rev-parse", "HEAD^{tree}"], { cwd: ROOT, encoding: "utf8" }).trim();
+  const dir = mkTmpDir("prepush-stamp-");
+  const zero = "0".repeat(40);
+  // A new-branch push: the hook reaches the stamp check, then skips the remote-history checks (no network).
+  const push = (stampText, extra = {}) => {
+    const stampf = path.join(dir, "stamp.sha");
+    if (stampText == null) fs.rmSync(stampf, { force: true }); else fs.writeFileSync(stampf, stampText);
+    return spawnSync("bash", [path.join(ROOT, ".githooks/pre-push"), "origin", "file:///none"], {
+      cwd: ROOT, encoding: "utf8", input: `refs/heads/t ${head} refs/heads/t-prepush-stamp ${zero}\n`,
+      env: cleanEnv({ APEX_PREPUSH_STAMP: "", APEX_PREPUSH_STAMP_FILE: stampf, ...extra }),
+    });
+  };
+  // One row per case: [why, exit status, how many stamp notices the hook printed on stderr].
+  const notices = (r) => r.stderr.split("\n").filter((l) => l.startsWith("pre-push: notice — no tooling-fast stamp covers")).length;
+  const row = (why, text, extra) => { const r = push(text, extra); return [why, r.status, notices(r)]; };
+  assert.deepEqual([
+    row("no stamp", null),
+    row("another tree", `${head} tree=${"f".repeat(40)}\n`),
+    row("another sha", `${"e".repeat(40)}\n`),
+    row("same tree", `${"e".repeat(40)} tree=${tree}\n`),
+    row("legacy sha prefix", `${head.slice(0, 12)}\n`),
+    row("silenced", null, { APEX_PREPUSH_STAMP: "0" }),
+  ], [
+    ["no stamp", 0, 1], ["another tree", 0, 1], ["another sha", 0, 1],
+    ["same tree", 0, 0], ["legacy sha prefix", 0, 0], ["silenced", 0, 0],
+  ], "the notice warns only when no stamp covers the head, and never refuses the push");
 });
