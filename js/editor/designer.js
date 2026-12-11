@@ -83,6 +83,7 @@ const TrackDesigner = (function () {
   let /** @type {ReturnType<typeof DesignerCanvas.create> | null} */ cv = null, canvas = null;
   const ui = {};                       // named nodes, built once
   let lineage = 0;   // which loaded design a history entry belongs to (restore)
+  let labelAsk = null;   // the open KEEP MINE / USE THEIRS dialog (one at a time; close() drops it)
   let design = null, verdict = null, sel = -1, span = -1, tool = "select", mode = "edit";
   // spanArm: next pick sets the span end (touch-friendly stand-in for shift-tap).
   let spanArm = false, selectionMode = "point", /** @type {ReturnType<typeof DesignerSelection.create> | null} */ selectionPanel = null, heightStep = 1;
@@ -146,6 +147,9 @@ const TrackDesigner = (function () {
    *  road that is gone, so they would land at arbitrary places on this one. */
   function freshLoop(d, pts, seed) {
     const next = Object.assign({}, d, { pts, heights: flatHeights(pts), hwZones: [], bankZones: [], elevations: [], bridges: [], turns: [], originId: undefined });
+    // A new loop is a new design for restore(): UNDO back across it brings the
+    // old design's library link (originId) back instead of keeping this one's (G425).
+    next.lin = ++lineage;
     if (seed !== undefined) next.seed = seed;
     delete next.props;
     return next;
@@ -706,6 +710,7 @@ const TrackDesigner = (function () {
    *  `dialog.screen` sheet, like the share-card preview) over the designer; Escape keeps yours. Each door paints
    *  at least 44 px at any UI SIZE (the pause menu's floor, css/dialogs.css #3274). */
   function askLabel(mine, done) {
+    if (labelAsk) return labelAsk;   // a second SAVE while it is open asks nothing new (G431)
     const dlg = el("dialog", "screen dim");
     dlg.id = "td-label-ask";
     dlg.setAttribute("aria-labelledby", "td-label-ask-title");
@@ -719,6 +724,7 @@ const TrackDesigner = (function () {
     const finish = (keep) => {
       if (dlg.open && typeof dlg.close === "function") dlg.close();
       dlg.remove();
+      if (labelAsk === dlg) labelAsk = null;
       done(keep);
     };
     const door = (id, label, cls, keep) => {
@@ -735,6 +741,7 @@ const TrackDesigner = (function () {
     document.body.appendChild(dlg);
     if (typeof dlg.showModal === "function") dlg.showModal(); else dlg.setAttribute("open", "");
     keepBtn.focus();
+    labelAsk = dlg;
     return dlg;
   }
   function save(forRace, after, asked) {
@@ -1780,6 +1787,8 @@ const TrackDesigner = (function () {
     if (repair) repair.cancel();
     if (cv) cv.reset();
     hideCtx();
+    // An unanswered KEEP MINE / USE THEIRS sheet is fixed to body: leaving drops the save (G431).
+    if (labelAsk) { if (labelAsk.open && typeof labelAsk.close === "function") labelAsk.close(); labelAsk.remove(); labelAsk = null; }
     // The card is a one-time note: seen for one visit is enough (GOT IT also stores it).
     if (ui.coach) dismissCoach(false);
     randomisedOnOpen = false;

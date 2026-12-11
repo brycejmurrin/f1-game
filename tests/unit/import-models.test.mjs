@@ -446,6 +446,30 @@ test("confinedPath refuses ../, absolute and sibling-prefix escapes and keeps pa
   assert.throws(() => confinedPath(root, root, "."), /escapes/, "the root itself is not a file");
 });
 
+// #10993: confinement follows symlinks — a link inside the root that points outside it is refused on the read path
+// (an existing file through the link) and the write path (a new file under a linked directory).
+test("confinedPath refuses a symlink inside the root that points outside it (read and write)", async () => {
+  const { confinedPath } = await import("../../tools/gen/import-models.mjs");
+  const tmp = mkTmpDir("apex-imp-link-"), root = path.join(tmp, "pack"), away = path.join(tmp, "away");
+  fs.mkdirSync(path.join(root, "models"), { recursive: true }); fs.mkdirSync(away);
+  fs.writeFileSync(path.join(away, "secret.bin"), "x");
+  fs.writeFileSync(path.join(root, "ok.bin"), "y");
+  fs.symlinkSync(path.join(away, "secret.bin"), path.join(root, "leak.bin"));
+  fs.symlinkSync(away, path.join(root, "models", "out"), "dir");
+  assert.equal(confinedPath(root, root, "ok.bin"), path.join(root, "ok.bin"), "a real file inside still resolves");
+  assert.equal(confinedPath(root, root, "models/new.bin"), path.join(root, "models", "new.bin"), "a new file inside still resolves");
+  assert.throws(() => confinedPath(root, root, "leak.bin"), /escapes/, "read: a file symlink out of the root");
+  assert.throws(() => confinedPath(root, root, "models/out/secret.bin"), /escapes/, "read: through a dir symlink");
+  assert.throws(() => confinedPath(path.join(root, "models"), root, "models/out/new.bin"), /escapes/,
+    "write: a not-yet-existing file under a dir symlink");
+  fs.symlinkSync(path.join(away, "nope.bin"), path.join(root, "models", "dangling.bin"));
+  assert.throws(() => confinedPath(path.join(root, "models"), root, "models/dangling.bin"), /escapes/,
+    "write: a dangling symlink whose target (to be created) is outside");
+  // A root that is itself reached through a symlink stays usable (both sides are realpath'd).
+  const alias = path.join(tmp, "alias"); fs.symlinkSync(root, alias, "dir");
+  assert.equal(confinedPath(alias, alias, "ok.bin"), path.join(alias, "ok.bin"));
+});
+
 test("the importer refuses a buffer or image uri that leaves the pack, and a --prefix with a path", async () => {
   const tmp = mkTmpDir("apex-imp-");
   const src = path.join(tmp, "pack"), out = path.join(tmp, "out");

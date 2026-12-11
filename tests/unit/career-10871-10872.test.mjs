@@ -8,6 +8,8 @@
  *       team that scored it. Points, per-round points and driver codes still
  *       follow the player.
  *
+ * #10998 G244/G245/G247/G252: see the block at the end of this file.
+ *
  * Run: node --test tests/unit/career-10871-10872.test.mjs
  */
 import { test } from "node:test";
@@ -204,4 +206,161 @@ test("#10872 G058: a seat change keeps finishes with the team that scored them",
   // Ferrari's win (that would put McLaren ahead of Aston).
   assert.ok(S.rankTeams(season, "ferrari", "aston") < 0, "Ferrari keeps the win");
   assert.ok(S.rankTeams(season, "mclaren", "aston") > 0, "McLaren does not receive Ferrari's win");
+});
+
+// #10998 (Gemini R11 Track 2): G244 newSlotOnly from an ended slot, G245 a disengaged
+// scoreRound, G247 adoptCalendar's paid sponsor marks, G252 a missing player's market
+// value. G246 lives in career-ai-dev.test.mjs, G253 in career-experience.test.mjs.
+function loadR11(rounds = 24) {
+  const stored = new Map();
+  const SEASON = [];
+  for (let i = 0; i < rounds; i++) SEASON.push({ id: "t" + i, name: "T" + i });
+  const Tracks = { LIST: SEASON.slice(), SEASON, seasonIndex: (r) => (SEASON[r] ? Tracks.LIST.indexOf(SEASON[r]) : -1) };
+  const ctx = vm.createContext({
+    Math, JSON, Object, Array, String, Number, Date, Set, Map, isNaN, isFinite, console,
+    GameStore: {
+      CAREER_V: 3,
+      store: {
+        get: (k, d) => (stored.has(k) ? JSON.parse(JSON.stringify(stored.get(k))) : d),
+        set: (k, v) => { stored.set(k, v == null ? v : JSON.parse(JSON.stringify(v))); return true; },
+      },
+      seasonDriverId: (teamId, i) => teamId + ":" + i,
+      migrateCareer: (c) => c,
+    },
+    Teams: {
+      POINTS: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1],
+      isReal: (t) => !!t && !t.custom && !t.legends,
+      LIST: [
+        { id: "custom", tier: 2, custom: true, color: 0xff2222, drivers: [{ name: "You", code: "YOU", num: 99 }] },
+        { id: "haas", tier: 4, color: 0xffffff,
+          drivers: [{ name: "A", code: "AAA", num: 1 }, { name: "B", code: "BBB", num: 2 }] },
+      ],
+    },
+    Parts: { getFactorySetup: () => ({}), getCost: () => 1000, CATALOG: [], setLegality() {} },
+    Tracks,
+  });
+  seedLog(ctx);
+  seedHash32(ctx);
+  seedSaveMigrate(ctx);
+  for (const f of ["js/core/mat4.js", "js/data/driver-ratings.js", "js/career/career-market.js",
+    "js/career/career.js", "js/career/career-objectives.js"])
+    vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
+  return { Career: vm.runInContext("Career", ctx), Tracks };
+}
+
+test("G244: a newSlotOnly start from an ended slot opens the new career", () => {
+  const { Career } = loadR11();
+  Career.start({ flavour: "driver", teamId: "haas", seed: 5, seat: 0, slot: 0 });
+  Career.engage(true);
+  assert.equal(Career.retire(), true);
+  assert.ok(Career.ended(), "the departing career is ended");
+  const next = Career.start({ flavour: "driver", teamId: "haas", seed: 6, seat: 0, slot: 1, newSlotOnly: true });
+  assert.ok(next, "start() is not refused by the ended slot's sealed save");
+  assert.equal(Career.ended(), null, "the live career is the new one");
+  assert.equal(Career.slots("driver")[0].ended, "retired", "the ended slot stays sealed");
+});
+
+test("G245: a disengaged or null-player scoreRound does not poison careerConflict", () => {
+  const { Career } = loadR11();
+  Career.start({ flavour: "driver", teamId: "haas", seed: 5, seat: 0, slot: 0 });
+  Career.engage(true);
+  const player = { team: { id: "haas" }, retired: false, cuts: 0, penalty: 0, gridPos: 1 };
+  assert.equal(Career.scoreRound([player], null), null);
+  assert.equal(Career.conflicted(), false, "a null player is no conflict");
+  Career.engage(false);
+  assert.equal(Career.scoreRound([player], player), null);
+  assert.equal(Career.conflicted(), false, "a disengaged call is no conflict");
+  Career.engage(true);
+  Career.save();
+  assert.equal(Career.saveStatus().ok, true, "the slot still saves");
+});
+
+test("G247: adoptCalendar reopens a paid sponsor window, and its settlement pays the verdict", () => {
+  const { Career, Tracks } = loadR11();
+  Career.start({ flavour: "myteam", teamId: "custom", seed: 7, slot: 0 });
+  Career.engage(true);
+  let career = Career.data();
+  const sp = Career.sponsorAt(0);
+  assert.ok(sp && sp.pay > 0);
+  // Slot 0 raced and paid on the original calendar.
+  for (let r = 0; r <= sp.end; r++) career.results.push({ r, p: 1, pts: 1000, double: true, clean: true, dnf: false });
+  career.season.round = sp.end + 1;
+  career.paidSponsors = [sp.idx];
+  Career.save();
+  assert.equal(Career.saveStatus().ok, true);
+  // The first circuit leaves the game: adoption drops round 0, so slot 0's last round is not raced yet.
+  Tracks.LIST.shift();
+  Career.load();
+  Career.engage(true);
+  career = Career.data();
+  assert.equal(career.season.round, sp.end, "one raced round left the calendar");
+  assert.deepEqual(Array.from(career.paidSponsors), [], "the reopened window is not marked paid");
+  // Race slot 0's last round again on the adopted calendar.
+  career.results = career.results.filter((row) => row.r !== sp.end);
+  career.season.round = sp.end + 1;
+  const now = Career.sponsorAt(sp.end);
+  assert.equal(now.idx, sp.idx);
+  const player = { team: { id: "custom" }, retired: false, cuts: 0, penalty: 0, gridPos: 1 };
+  const res = Career.settleRound([player, { ...player }, { team: { id: "haas" }, retired: false }], player);
+  assert.ok(res && res.sponsorVerdict, "the window closes this round");
+  assert.equal(res.sponsorPay, res.sponsorVerdict.pay, "the payout matches the verdict");
+  assert.ok(res.sponsorPay > 0);
+});
+
+test("G247: a window still closed on the adopted calendar keeps its paid mark", () => {
+  const { Career, Tracks } = loadR11();
+  Career.start({ flavour: "myteam", teamId: "custom", seed: 7, slot: 0 });
+  Career.engage(true);
+  const career = Career.data();
+  const sp = Career.sponsorAt(0);
+  const last = sp.end + 3;
+  for (let r = 0; r <= last; r++) career.results.push({ r, p: 1, pts: 10, dnf: false });
+  career.season.round = last + 1;
+  career.paidSponsors = [sp.idx];
+  Career.save();
+  Tracks.LIST.pop();   // a future round leaves: nothing raced moves
+  Career.load();
+  assert.equal(Career.data().season.round, last + 1);
+  assert.deepEqual(Array.from(Career.data().paidSponsors), [sp.idx]);
+});
+
+test("G252: a player missing from the standings gets last-place market value", () => {
+  const { Career } = loadR11();
+  Career.start({ flavour: "driver", teamId: "haas", seed: 5, seat: 0, slot: 0 });
+  Career.engage(true);
+  const rep = Career.data().rep;
+  const others = [{ id: "x:0" }, { id: "x:1" }, { id: "x:2" }];
+  assert.equal(Career.marketValue(others), Math.max(0, Math.min(100, 0.5 * rep)), "missing ranks last: pct 0");
+  const me = Career.driverStandings().find((row) => row.id === "haas:0");
+  assert.ok(me, "the player's standings id");
+  assert.equal(Career.marketValue([me, ...others]), Math.min(100, 0.5 * rep + 50), "P1 still reads pct 1");
+});
+
+test("G247: a paid window a pick shortened stays paid after adoption, so it never pays twice", () => {
+  // Find a seed whose slot 0 is a double (6 rounds) that the clean swap cuts to 4.
+  let h = null, sp = null;
+  for (let seed = 1; seed <= 80 && !h; seed++) {
+    const cand = loadR11();
+    cand.Career.start({ flavour: "myteam", teamId: "custom", seed, slot: 0 });
+    cand.Career.engage(true);
+    const c = cand.Career.data();
+    if (cand.Career.sponsorAt(0).type !== "double") continue;
+    c.sponsorPicks = { [c.year + ":0"]: 1 };
+    sp = cand.Career.sponsorAt(0);
+    h = cand;
+  }
+  assert.ok(h, "some seed draws a double first window");
+  assert.equal(sp.type, "clean");
+  assert.equal(sp.end, 3, "the clean swap closes after 4 rounds");
+  const career = h.Career.data();
+  // Paid at round 3; rounds 4 and 5 (still inside the double's 6-round tile) raced too.
+  for (let r = 0; r <= 5; r++) career.results.push({ r, p: 1, pts: 10, clean: true, dnf: false });
+  career.season.round = 6;
+  career.paidSponsors = [sp.idx];
+  h.Career.save();
+  h.Tracks.LIST.shift();   // round 0 leaves: round 5 of 6 raced, still inside the tile
+  h.Career.load();
+  h.Career.engage(true);
+  assert.equal(h.Career.data().season.round, 5);
+  assert.deepEqual(Array.from(h.Career.data().paidSponsors), [sp.idx], "the cut window already closed and paid");
 });

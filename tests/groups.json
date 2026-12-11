@@ -1602,6 +1602,8 @@
     "// #4967: tieredBowl rows on the outside of a bend run their full chord on every tier",
     "// (curve-cap sign and per-tier lateral); real stands.js in the track VM, ~10 s.",
     "tests/unit/stand-tier-curve-cap.test.mjs",
+    "// #10996: cockpitpreview frame boot null guard; rel=icon on every standalone page; buzz() waits for user activation.",
+    "tests/unit/standalone-polish-10996.test.mjs",
     "// The start gantry's five lamps follow the countdown: one additive glow per",
     "// lit lamp, on the gantry nearest the line, out at green. VM, ~0.1 s.",
     "tests/unit/start-lights.test.mjs",

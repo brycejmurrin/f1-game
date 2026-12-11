@@ -11,8 +11,11 @@ const InputHaptics = (function () {
     const n = nav();
     return typeof n?.vibrate === "function" && n.maxTouchPoints > 0;
   }
+  // Before the page's first activation Chromium drops the call and logs an [Intervention] (#10996): skip it.
   function buzz(ms) {
-    try { nav()?.vibrate?.(ms); } catch (_) { /* advisory */ }
+    const n = nav();
+    if (n?.userActivation && !n.userActivation.hasBeenActive) return;
+    try { n?.vibrate?.(ms); } catch (_) { /* advisory */ }
   }
   function create({ clamp, activePad, padConnected, remoteActive, remoteHaptics, now }) {
     let hapticScale = 1;
@@ -248,7 +251,7 @@ const InputHaptics = (function () {
     }
 
     return { setHaptics, setTriggerHaptics, hapticsSupported,
-      triggerRumbleSupported, primeHaptics, vibrate, rumble, flush, disconnect, scale: () => hapticScale };
+      triggerRumbleSupported, primeHaptics, vibrate, rumble, flush, disconnect, stop: clearMix, scale: () => hapticScale };
   }
 
   return { create, navCanVibrate, buzz };

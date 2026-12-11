@@ -780,6 +780,25 @@ test("#8342 row 2: one null tick keeps the blue-flag penalty latched for that ca
   assert.equal(third.filter((e) => e.type === "penalty").length, 1, "a new lapper still starts an episode that can penalise");
 });
 
+// #11004 G280: prog is cumulative, so a lapper that has passed leads by about a
+// lap (L + x), not "+10". The old latch read any lead over L/2 as still behind
+// and never released: the same car lapping the player again went unpenalised.
+test("#11004 G280: a lapper that passes and later laps the player again is penalised again", () => {
+  for (const [label, again] of [
+    ["the player unlaps it, then it comes back", (f) => { f.lapper.prog = f.p.prog - 40 + L; }],
+    ["it laps the player a second time", (f) => { f.lapper.prog = f.p.prog - 40 + 2 * L; }],
+  ]) {
+    const w = R.createBlueFlagWatch(), f = blueField(40);
+    assert.equal(blueRun(w, f, 8.2).filter((e) => e.type === "penalty").length, 1, label + ": first spell charged");
+    f.lapper.prog = f.p.prog + 10 + L;   // passed: ahead on the road, still a lap up on prog
+    assert.equal(w.tick(f.p, f.all, f.ctx, DT), null);
+    assert.equal(w.info().pen, false, label + ": the pass releases the latch");
+    again(f);
+    const evs = blueRun(w, f, 8.2);
+    assert.equal(evs.filter((e) => e.type === "penalty").length, 1, label + ": " + JSON.stringify(evs));
+  }
+});
+
 test("#7321 M3: the HUD blue-flag hold is SportingRegs.BLUE_KEEP_S, read at call time", () => {
   const hctx = vm.createContext({});
   vm.runInContext(readFileSync(join(ROOT, "js/ui/hud-readouts.js"), "utf8") + ";this.HudReadouts=HudReadouts;", hctx,

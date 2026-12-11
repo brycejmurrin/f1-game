@@ -48,6 +48,15 @@ const VscDrill = (function () {
     };
   }
 
+  /** Drop the live run (card, queued branches, caution hold, freeze); the staged wear stays. Pause RESTART and a
+   *  second begin() call it: an orphaned run kept pumping branches into the new race (#11026 G407). */
+  function abort(G) {
+    const r = run;
+    if (!r) return;
+    run = null;
+    SimDrill.teardown(G, r, { tag: "vsc drill", caution: true });
+  }
+
   /** A round that cannot go on (the what-if service did not load, a branch failed or missed the flag): never a held
    *  race with no way out. RETRY replays the rounds; QUIT ends the drill (game.js quitToMenu → end()). */
   function failed(r, why) {
@@ -61,6 +70,7 @@ const VscDrill = (function () {
   function begin(G, port) {
     const you = youOf(G);
     if (!G.track || !you || G.state !== "count" || !G.tyres || !G.tyres.on() || !G.pits || !G.coach.captureWorld) return false;
+    abort(G);
     if (!G.goRolling()) return false;
     G.agentCtl.freeze(true);   // the live race is held: the branches are the only ticks
     // A branch that throws ends on the failure card (RETRY / QUIT), never on RUNNING (#10640 L2).
@@ -215,7 +225,7 @@ const VscDrill = (function () {
     DrillRegistry.define({
       id: "vsc", lesson: "vsc", kind: "sim", title: "VSC: BOX OR STAY",
       setup: { laps: LAPS, flow: "gp", session: "race", track: "redbull", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "off" },
-      stage, begin, retry, medals: MEDALS,
+      stage, abort, begin, retry, medals: MEDALS,
     });
   }
   define();

@@ -28,6 +28,7 @@ Never run while a Playwright group is in flight (starves SwiftShader).
 from __future__ import annotations
 
 import argparse
+import collections
 import json
 import os
 import re
@@ -78,13 +79,14 @@ class Log:
 class McpClient:
     """JSON-RPC client that answers roots/list so artifacts/ writes succeed."""
 
-    def __init__(self, log: Log) -> None:
+    def __init__(self, log: Log, cmd: list[str] | None = None) -> None:
         self.log = log
         self._id = 0
         self._pending: dict[int, dict] = {}
         self._lock = threading.Lock()
+        self.stderr_tail: collections.deque[str] = collections.deque(maxlen=200)
         self.proc = subprocess.Popen(
-            [str(WRAPPER), "run"],
+            cmd or [str(WRAPPER), "run"],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -93,6 +95,14 @@ class McpClient:
         )
         assert self.proc.stdin and self.proc.stdout
         threading.Thread(target=self._reader, daemon=True).start()
+        # An unread stderr pipe fills at ~64 KiB and blocks a chatty child: drain it.
+        threading.Thread(target=self._drain_stderr, daemon=True).start()
+
+    def _drain_stderr(self) -> None:
+        if self.proc.stderr is None:
+            return
+        for line in self.proc.stderr:
+            self.stderr_tail.append(line.rstrip("\n"))
 
     def _reader(self) -> None:
         assert self.proc.stdout
@@ -138,22 +148,27 @@ class McpClient:
             self.proc.stdin.write(json.dumps(payload) + "\n")
             self.proc.stdin.flush()
 
-    def _request(self, method: str, params: dict | None = None) -> dict:
-        self._id += 1
-        rid = self._id
+    def _request(self, method: str, params: dict | None = None, timeout: float | None = None) -> dict:
         with self._lock:
+            self._id += 1
+            rid = self._id
             self._pending[rid] = {}
-        self._send({"jsonrpc": "2.0", "id": rid, "method": method, "params": params or {}})
-        deadline = time.time() + TIMEOUT
-        while time.time() < deadline:
-            with self._lock:
-                if "result" in self._pending.get(rid, {}):
-                    msg = self._pending.pop(rid)["result"]
+        try:
+            self._send({"jsonrpc": "2.0", "id": rid, "method": method, "params": params or {}})
+            deadline = time.time() + (TIMEOUT if timeout is None else timeout)
+            while time.time() < deadline:
+                with self._lock:
+                    msg = self._pending[rid].get("result")
+                if msg is not None:
                     if "error" in msg:
                         raise RuntimeError(json.dumps(msg["error"]))
                     return msg.get("result", msg)
-            time.sleep(0.05)
-        raise TimeoutError(method)
+                time.sleep(0.05)
+            raise TimeoutError(method)
+        finally:
+            # Timed-out or failed ids are dropped too, so _pending never grows.
+            with self._lock:
+                self._pending.pop(rid, None)
 
     def _notify(self, method: str, params: dict | None = None) -> None:
         self._send({"jsonrpc": "2.0", "method": method, "params": params or {}})

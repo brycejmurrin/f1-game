@@ -10,7 +10,7 @@ import { ARTIFACT_TTL_MS, readOutputArtifact, readOutputCollection } from "../..
 import { ROOT } from "../helpers/root.mjs";
 import { localUrl } from "../../tools/mcp/js-debugger-cdp.mjs";
 import { DebugSession } from "../../tools/mcp/js-debugger-session.mjs";
-import { callTool, TOOLS } from "../../tools/mcp/js-debugger-mcp.mjs";
+import { callTool, TOOLS, validate } from "../../tools/mcp/js-debugger-mcp.mjs";
 import {
   logpointRingKey, summarizeCpuProfile, hitchWindowsFromCpuProfile, summarizeHeapSample, shortUrl,
 } from "../../tools/mcp/js-debugger-trace.mjs";
@@ -44,6 +44,12 @@ test("an unknown enum value names the valid values", async () => {
   assert.equal(exceptions.structuredContent.error, "Invalid state; valid: none, uncaught, all");
   const wait = await callTool(s, "debugger_wait", { operationId: 1, until: "unknown" });
   assert.equal(wait.structuredContent.error, "Invalid until; valid: settled, pause");
+});
+test("debugger_source and debugger_node_test reject {} at the schema before attach or nodeTest", () => {
+  for (const name of ["debugger_source", "debugger_node_test"]) {
+    const tool = TOOLS.find(t => t.name === name);
+    assert.throws(() => validate(tool, {}), /Missing argument:/);
+  }
 });
 test("tools expose actual debugger operations; malformed arguments fail before attachment", async () => {
   assert.equal(TOOLS.length, 26);

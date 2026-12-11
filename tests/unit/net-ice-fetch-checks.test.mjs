@@ -81,3 +81,28 @@ test("a malformed fetched entry is dropped and reports no relay", async () => {
   await h2.ice.prefetchIce();
   assert.equal(h2.ice.hasRelay(), false, "a nested urls array is not a relay");
 });
+
+test("#11016: a 402-entry credentials response merges at most eight turn entries", async () => {
+  const huge = Array.from({ length: 402 }, (_, i) => ({ urls: `turn:t${i}.example:3478`, username: "u", credential: "c" }));
+  const h = boot("https://relay.example/creds", () => ({ ok: true, status: 200, json: async () => huge }));
+  await h.ice.prefetchIce();
+  const turnEntries = h.ice.iceServers({}).filter((e) => {
+    const urls = Array.isArray(e.urls) ? e.urls : [e.urls];
+    return urls.some((u) => /^turn:/i.test(u));
+  });
+  assert.equal(turnEntries.length, 8, "fetched TURN entries are capped");
+});
+
+test("#11016: overlong and non-ice-scheme urls are dropped from the fetched list", async () => {
+  const mixed = [
+    { urls: "turn:" + "x".repeat(600), username: "u", credential: "c" },
+    { urls: "https://not-ice.example:3478", username: "u", credential: "c" },
+    { urls: "turn:good.example:3478", username: "u", credential: "c" },
+  ];
+  const h = boot("https://relay.example/creds", () => ({ ok: true, status: 200, json: async () => mixed }));
+  await h.ice.prefetchIce();
+  const servers = h.ice.iceServers({});
+  const turns = servers.filter((e) => String(e.urls).startsWith("turn:"));
+  assert.equal(turns.length, 1);
+  assert.equal(turns[0].urls, "turn:good.example:3478");
+});

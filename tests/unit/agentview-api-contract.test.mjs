@@ -80,13 +80,16 @@ test("car visibility and raster follow elevated and banked road surfaces", () =>
       player, cars: [player, { s: 15, x: 2, code: "AI" }], camEye: eye, camTgt: target,
       camFov: 60, camMode: 0, gfx: { aspect: 2 }, frame: { eye, viewProj: vp } };
     const api = get("AgentView").create(G);
-    return { visible: api.scene({ visible: true }), raster: api.render({ what: "view" }) };
+    return { visible: api.scene({ visible: true }), raster: api.render({ what: "view" }),
+      junk: api.render({ what: "view", cellAspect: "x", rangeM: "far" }) };
   }
   for (const onboard of [false, true]) {
     const flat = capture(0, onboard), raised = capture(100, onboard);
     assert.equal(JSON.stringify(raised.visible.cars.map(c => c.screenPct)), JSON.stringify(flat.visible.cars.map(c => c.screenPct)),
       "moving road and camera together must preserve mirrored-player and Frenet-rival projections");
     assert.equal(JSON.stringify(raised.raster.grid.lines), JSON.stringify(flat.raster.grid.lines));
+    // #11031 G457: a string cellAspect / rangeM falls back to the default, never NaN into new Array(N).
+    assert.equal(JSON.stringify(flat.junk.grid.lines), JSON.stringify(flat.raster.grid.lines), "cellAspect \"x\" renders as the default");
     if (onboard) assert.equal(raised.raster.coveragePct.player, undefined,
       "the banked player box containing the onboard eye must be excluded");
     else assert.ok(raised.raster.coveragePct.player > 0, "the elevated player must paint in chase view");

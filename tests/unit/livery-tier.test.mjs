@@ -485,7 +485,8 @@ test("sync getCarDecalTexture path never creates a canvas wider than SIZE/div", 
 // the stale emblem into LOGOS - the car wore a logo the player had just removed or replaced.
 test("M28: an emblem that finishes decoding after CLEAR or a newer upload never reinstalls", () => {
   const made = [];
-  class FakeImage { constructor() { made.push(this); } }
+  // A decoded emblem has a size; a 0×0 one is refused (#11029).
+  class FakeImage { constructor() { this.naturalWidth = this.naturalHeight = 64; made.push(this); } }
   const ctx = { console, Math, Object, Array, Float32Array, Uint16Array, Uint32Array, JSON, Number, String, Boolean,
                 isFinite, isNaN, Map, Set, WeakMap, Image: FakeImage };
   ctx.globalThis = ctx;

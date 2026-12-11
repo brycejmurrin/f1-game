@@ -45,8 +45,10 @@ const TaperDrill = (function () {
       acc.spent += Math.max(0, acc.e - c.energy);
       if (acc.vOn == null) acc.vOn = c.speed;
       acc.vOff = c.speed;
-      if (c.energy <= 1e-3) acc.emptied = true;
     }
+    // Latched whatever the deploy flag says: deploying clears the substep the store empties, and this samples once a
+    // frame, so a 3-substep frame saw deploying false with the store already spent (#11026 G409).
+    if (c.energy <= 1e-3 && (c.deploying || acc.depS > 0 || acc.e > 1e-3)) acc.emptied = true;
     acc.e = c.energy;
     acc.liftS = (c.throttleDemand || 0) < 0.9 ? acc.liftS + dt : 0;
     if (!acc.fail && (c.brakeDemand || 0) > 0.05) acc.fail = "braked before the gate";

@@ -1378,7 +1378,8 @@ test("throwing storage is reported as failed for settings and garage imports", (
   assert.deepEqual(settings.rows.filter(r => r.reason === "write refused").map(r => r.key).sort(),
     ["cockpitHalo", "gfxBackend", "volMusic"]);
   const garage = target.loadGarage({ format: "apex26-garage-v1", garage: { "parts.mercedes": { wing: 3 } } });
-  assert.deepEqual(garage, { ok: true, applied: 0, skipped: 0, failed: 1, reason: null });
+  assert.deepEqual(garage, { ok: false, applied: 0, skipped: 0, failed: 1, reason: "storage refused — 1 not saved" },
+    "a rolled-back garage file did not load (#11000 G268)");
 });
 
 test("a difficulty the ladder does not name is skipped, not stored", () => {
@@ -2344,7 +2345,7 @@ test("garage reset stays on screen when deleting an extra key is not durable", a
   const reset = b.dom.byId("cs-garage-reset");
   // miniDOM.click dispatches events but intentionally does not return handler promises.
   await reset.onclick(); await reset.onclick();
-  assert.equal(reset.textContent, "RESET GARAGE TO DEFAULTS — STORAGE FULL — 1 NOT SAVED");
+  assert.equal(reset.textContent, "RESET GARAGE TO DEFAULTS — STORAGE REFUSED — 1 NOT SAVED");
   assert.doesNotMatch(reset.textContent, /RELOADING/);
   assert.equal(reset.disabled, false, "a failed reset leaves the retry control usable");
   b.flushReloads(); assert.equal(b.reloads(), 0);

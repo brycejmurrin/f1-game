@@ -1,0 +1,1 @@
+Fixed: six car-mesh slips: the left sidepod exit no longer cuts into the belly, wrap flank bands stop short of the rear tyre, a lost GPU context no longer evicts live car meshes, level-0 caliper pads follow the caliper, vertical tubes get real normals and a sizeless logo is refused (#11029).

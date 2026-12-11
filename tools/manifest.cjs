@@ -2142,6 +2142,7 @@ const SW_LEARN = [
   "learn/aero/index.html", "learn/aero/style.css", "learn/aero/lab.js",
   "learn/vsc/index.html", "learn/vsc/style.css", "learn/vsc/model.js", "learn/vsc/lab.js",
   "learn/telemetry/index.html", "learn/telemetry/style.css", "learn/telemetry/model.js", "learn/telemetry/lab.js",
+  "icons/icon-180.png",   // every lesson's rel="icon" (#10996); the shell precaches it too
 ];
 
 /** Locale manifest only (English players need no locale JSON fetch). */

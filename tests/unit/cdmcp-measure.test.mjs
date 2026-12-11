@@ -313,3 +313,106 @@ print("ok")
   const r = spawnSync("python3", ["-c", script], { cwd: ROOT, encoding: "utf8", timeout: 5000 });
   assert.equal(r.status, 0, r.stderr); assert.equal(r.stdout.trim(), "ok");
 });
+
+// #11031: the Python MCP clients and the probe-mcp chrome daemon's /call gate.
+// G451: probe-mcp parse_call_request refuses a foreign Host/Origin, a non-JSON Content-Type, an
+// oversized body and a non-object body. G452/G453: cdmcp-cli and cdmcp-measure McpClient against a
+// fake child that floods stderr and answers concurrent requests (no Chromium, no network).
+
+const py = (code) => spawnSync("python3", ["-I", "-c", code], { cwd: ROOT, encoding: "utf8", timeout: 60000 });
+const load = (name, rel) => `
+import importlib.util
+spec = importlib.util.spec_from_file_location(${JSON.stringify(name)}, ${JSON.stringify(path.join(ROOT, rel))})
+m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+`;
+
+test("G451 probe-mcp /call refuses cross-origin, non-JSON, oversized and non-object requests", () => {
+  const r = py(`${load("probe", "tools/mcp/probe-mcp.py")}
+import io, json
+def call(headers, body=b"{}"):
+    h = {"Host": "127.0.0.1:3712", "Content-Type": "application/json", "Content-Length": str(len(body))}
+    h.update(headers)
+    h = {k: v for k, v in h.items() if v is not None}
+    return m.parse_call_request(h, io.BytesIO(body))
+ok = json.dumps({"name": "chrome_list_pages", "arguments": {}}).encode()
+assert call({}, ok) == (200, {"name": "chrome_list_pages", "arguments": {}}), call({}, ok)
+assert call({"Origin": "http://127.0.0.1:3456"}, ok)[0] == 200
+assert call({"Host": "localhost:3712"}, ok)[0] == 200
+assert call({"Host": "[::1]:3712"}, ok)[0] == 200
+assert call({"Content-Type": "application/json; charset=utf-8"}, ok)[0] == 200
+assert call({"Origin": "https://evil.example"}, ok)[0] == 403
+assert call({"Origin": "null"}, ok)[0] == 403
+assert call({"Host": "evil.example:3712"}, ok)[0] == 403, "DNS rebinding: a foreign Host"
+assert call({"Host": None}, ok)[0] == 403
+assert call({"Content-Type": "text/plain"}, ok)[0] == 415, "a no-cors simple POST"
+assert call({"Content-Type": None}, ok)[0] == 415
+assert call({"Content-Length": str(m.CALL_BODY_MAX + 1)}, ok)[0] == 413
+assert call({"Content-Length": "-5"}, ok)[0] == 413
+assert call({"Content-Length": "abc"}, ok)[0] == 400
+for bad in (b"[1,2]", b'"x"', b"7", b"null", b"not json", b'{"arguments": [1]}'):
+    code, out = call({}, bad)
+    assert code == 400 and "error" in out, (bad, code, out)
+print("ok")
+`);
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.equal(r.stdout.trim(), "ok");
+});
+
+// The fake child floods stderr well past a 64 KiB pipe buffer BEFORE answering, then echoes each
+// request's params back out of order; an undrained stderr pipe blocks it and every request times out.
+const FAKE = `
+import json, sys, threading
+sys.stderr.write(("chatty child log line " * 8 + "\\n") * 4000); sys.stderr.flush()
+lock = threading.Lock()
+def answer(msg):
+    with lock:
+        if msg.get("method") == "never":
+            return
+        sys.stderr.write("noise %s\\n" % msg.get("id")); sys.stderr.flush()
+        sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": {"echo": msg.get("params")}}) + "\\n")
+        sys.stdout.flush()
+for line in sys.stdin:
+    msg = json.loads(line)
+    if "id" not in msg:
+        continue
+    threading.Timer(0.001 * (msg["id"] % 7), answer, (msg,)).start()
+`;
+
+for (const [label, rel, make] of [
+  ["cdmcp-cli", "tools/mcp/cdmcp-cli.py", "m.McpClient(cmd=[sys.executable, '-c', FAKE])"],
+  ["cdmcp-measure", "tools/mcp/cdmcp-measure.py", "m.McpClient(type('L', (), {'line': lambda self, s: None})(), cmd=[sys.executable, '-c', FAKE])"],
+]) {
+  test(`G452/G453 ${label} McpClient: noisy stderr plus concurrent requests complete, timeouts are popped`, { timeout: 60000 }, () => {
+    const r = py(`${load(label.replace("-", "_"), rel)}
+import sys, threading
+FAKE = ${JSON.stringify(FAKE)}
+c = ${make}
+errors, results = [], {}
+def worker(t):
+    try:
+        for i in range(25):
+            key = "%d-%d" % (t, i)
+            got = c._request("echo", {"k": key}, timeout=20)
+            results[key] = got["echo"]["k"]
+    except Exception as e:  # noqa: BLE001
+        errors.append(repr(e))
+threads = [threading.Thread(target=worker, args=(t,)) for t in range(8)]
+for t in threads: t.start()
+for t in threads: t.join(40)
+assert not errors, errors[:3]
+assert len(results) == 200 and all(k == v for k, v in results.items()), len(results)
+try:
+    c._request("never", timeout=0.3)
+except TimeoutError:
+    pass
+else:
+    raise AssertionError("no timeout")
+assert c._pending == {}, c._pending
+assert len(c.stderr_tail) > 0
+c.proc.kill()
+print("ok")
+`);
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    assert.equal(r.stdout.trim(), "ok");
+  });
+}

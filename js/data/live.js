@@ -4,10 +4,26 @@
 const DataLive = (function () {
   "use strict";
 
+  // Cursors are ISO stamps: compare parsed times, not strings, or ".5Z" sorts
+  // before "Z" and "+00:00" against "Z" misorders (G276). Undated never advances.
+  function laterCursor(next, cur) {
+    const t = isoMicros(next);
+    return !!next && Number.isFinite(t) && (!cur || !(isoMicros(cur) >= t));
+  }
+  // ISO stamp → microseconds since the epoch (NaN when undated). OpenF1 sends
+  // microseconds ("…:35.292417+00:00"); Date.parse keeps only milliseconds, and two
+  // rows inside one ms must still order. 1.8e15 µs is well inside 2^53.
+  function isoMicros(s) {
+    const ms = Date.parse(s);
+    if (!Number.isFinite(ms)) return NaN;
+    const frac = /T[^.]*\.(\d+)/.exec(String(s));
+    return ms * 1000 + (frac ? +(frac[1] + "000000").slice(3, 6) : 0);
+  }
+
   function mergePositionBatch(state, batch) {
     const values = batch && (Array.isArray(batch.values) ? batch.values : (Array.isArray(batch) ? batch : []));
     (values || []).forEach((p) => { if (p && p.num != null) state.positions.set(p.num, p); });
-    if (batch && batch.cursor && (!state.positionCursor || batch.cursor > state.positionCursor)) {
+    if (batch && laterCursor(batch.cursor, state.positionCursor)) {
       state.positionCursor = batch.cursor;
     }
     return Array.from(state.positions.values()).sort((a, b) => (a.pos ?? 99) - (b.pos ?? 99));
@@ -29,7 +45,7 @@ const DataLive = (function () {
         if (k === "cursor" || k === "values") return;
         state.intervals[k] = values[k];
       });
-      if (batch.cursor && (!state.intervalCursor || batch.cursor > state.intervalCursor)) {
+      if (laterCursor(batch.cursor, state.intervalCursor)) {
         state.intervalCursor = batch.cursor;
       }
     }

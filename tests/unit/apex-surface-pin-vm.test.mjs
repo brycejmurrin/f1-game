@@ -57,6 +57,15 @@ test("race-state mutators refuse under live netPlay and work offline", () => {
     assert.equal(g.apex.seed(), 7, "an arg-gated hook still reads, and the refused write changed nothing");
     for (const k of ["setLap", "setSpeed", "jump", "step", "go", "reset"]) assert.equal(g.apex[k](1).error, "netplay_active", k);
     assert.ok(g.apex.info(), "readers stay open");
+    // #10993: an arg-gated hook refuses when ANY argument is set (damage's write is its 2nd arg), and the mutators the
+    // first gate missed — the lobby and fake-peer hooks spread into api included — refuse too.
+    const refused = [["damage", [undefined, "reset"]], ["damage", [0, { sev: 1 }]], ["ersPlan", [["deploy", "save", "manual"]]],
+      ["ersForecast", [{ reset: true }]], ["clearInput", []], ["ceremony", ["skip"]], ["flagHold", [true]], ["simTape", [true]],
+      ["carRole", [0, { human: true }]], ["carInput", [0, null]], ["resim", [{}]], ["netStartArm", [0, 1]], ["netHostStart", []],
+      ["netPeerSend", [{}]], ["netPeerEvent", ["x", {}]], ["netLoopback", [{}]], ["lobbyFake", [true]], ["lobbyPeerEvent", ["x", {}]]];
+    for (const [k, args] of refused) assert.equal((g.apex[k](...args) || {}).error, "netplay_active", `${k}(${args.length} args)`);
+    for (const k of ["damage", "ersPlan", "ceremony", "flagHold", "simTape", "carRoles", "world", "field"])
+      assert.notEqual((g.apex[k]() || {}).error, "netplay_active", `${k}() with no argument still reads`);
     g.sandbox.__TEST_MODE = true;
     assert.equal(g.apex.seed(8), 8, "test mode bypasses the gate");
   } finally { np.active = wasActive; g.sandbox.__TEST_MODE = wasTest; }
