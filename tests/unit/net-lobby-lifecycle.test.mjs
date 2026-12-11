@@ -2820,6 +2820,98 @@ test("codeHost does not set #vs-code-value or enable COPY until invite.ok and th
   } finally { h.lobby.cancel(); }
 });
 
+test("#11010 G341: a failed codeHost invite clears the pending transport", async () => {
+  const inviteGate = deferred();
+  const h = codeHostRevealHarness({ inviteGate, inviteOk: false });
+  try {
+    const hostP = h.lobby.codeHost();
+    await new Promise((r) => setImmediate(r));
+    assert.equal(h.lobby.status().pending, true, "precondition: codeHost arms the invite transport");
+    inviteGate.resolve();
+    const res = await hostP;
+    assert.equal(res.ok, false);
+    assert.equal(h.lobby.status().pending, false, "invite failure must dropPending before returning");
+  } finally { h.lobby.cancel(); }
+});
+
+function codeHostPrivateHarness({ swapOk = true, accOk = true } = {}) {
+  const h = harness({
+    scanFactory: () => ({ stop() {}, start() {} }),
+    handshake: {
+      createInvite: async () => ({ ok: true, code: "invite-1" }),
+      acceptAnswer: async () => (accOk ? { ok: true, peer: null } : { ok: false, message: "bad answer" }),
+    },
+    rendezvous: {
+      usingPrivateRelay: () => true,
+      makeCode: () => "PRIV01",
+      swap: async () => (swapOk ? { ok: true, payload: "answer-1" } : { ok: false, message: "swap failed" }),
+    },
+  });
+  for (const id of ["vs-code-share", "vs-code-copy", "vs-code-value"]) {
+    h.elements.set(id, { id, hidden: false, disabled: false, value: "", textContent: "", focus() {}, setAttribute() {}, removeAttribute() {} });
+  }
+  return h;
+}
+
+test("#11010 G341: a failed private-relay codeHost swap clears the pending transport", async () => {
+  const h = codeHostPrivateHarness({ swapOk: false });
+  try {
+    assert.equal(h.lobby.status().pending, false, "precondition");
+    const res = await h.lobby.codeHost();
+    assert.equal(res.ok, false);
+    assert.equal(h.lobby.status().pending, false, "rendezvous swap failure must dropPending before returning");
+  } finally { h.lobby.cancel(); }
+});
+
+test("#11010 G341: a failed private-relay codeHost acceptAnswer clears the pending transport", async () => {
+  const h = codeHostPrivateHarness({ accOk: false });
+  try {
+    const res = await h.lobby.codeHost();
+    assert.equal(res.ok, false);
+    assert.equal(h.lobby.status().pending, false, "acceptAnswer failure must dropPending before returning");
+  } finally { h.lobby.cancel(); }
+});
+
+test("#11010: guest in friend quali releases on host qabort; a later QGO does not double-start", async () => {
+  const { h, made } = closableHarness();
+  let finishStarts = 0;
+  let qualiGo = null;
+  h.G.raceQuali = true;
+  h.G.startRace = async () => { finishStarts++; return { ok: true }; };
+  h.G.netPlay = { start: () => ({ ok: true }) };
+  h.net.qualiNet.openQualiForNet = (done) => { qualiGo = done; return Promise.resolve(); };
+  h.net.qualiNet.takeGoCallback = () => { const g = qualiGo; qualiGo = null; return g; };
+  h.net.qualiNet.resetSoft = () => { qualiGo = null; };
+  try {
+    await h.lobby.join();
+    h.lobby.watchForOpen();
+    for (let i = 0; i < 40 && !made.length; i++) await new Promise((r) => setTimeout(r, 50));
+    made[0].deliver("hello", { team: "beta", driver: 0, rank: 1 });
+    made[0].deliver("settings", initialGuestSettings({ quali: true, revision: 0 }));
+    h.lobby.setReady(true);
+    made[0].deliver("go", {});
+    await new Promise((r) => setImmediate(r));
+    const qualiEl = { id: "quali", hidden: false, classList: { contains() { return false; }, remove() {} }, removeAttribute() {} };
+    h.elements.set("quali", qualiEl);
+    assert.equal(h.lobby.qualifying(), true);
+    assert.equal(h.elements.get("vsfriend").hidden, true, "quali hides the lobby shell");
+    made[0].deliver("qabort", null);
+    assert.equal(h.lobby.qualifying(), false);
+    assert.equal(qualiEl.hidden, true, "host cancel must dismiss the quali sheet");
+    assert.equal(h.elements.get("vsfriend").hidden, false, "host cancel puts the room back");
+    assert.equal(qualiGo, null, "the quali sheet must not still own a TO THE GRID callback");
+    const before = finishStarts;
+    made[0].deliver("qgo", { revision: 0, grid: ["alpha:0", "beta:0"] });
+    await new Promise((r) => setImmediate(r));
+    assert.equal(finishStarts, before + 1, "QGO starts once");
+    if (qualiGo) {
+      await qualiGo();
+      await new Promise((r) => setImmediate(r));
+    }
+    assert.equal(finishStarts, before + 1, "a stale quali callback must not double-start");
+  } finally { h.lobby.cancel(); }
+});
+
 test("codeHost never reveals a dead code when invite or publish fails", async () => {
   const inviteFail = codeHostRevealHarness({ inviteOk: false });
   try {

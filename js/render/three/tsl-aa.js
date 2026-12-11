@@ -264,7 +264,7 @@
           const nCur = uvGl.mul(2.0).sub(1.0).sub(U.jit).toVar();
           const camV = nCur.sub(pc.xy.div(pc.w));
           const objPx = length(vel.sub(camV).mul(0.5).div(U.texel));
-          velRej = d.lessThan(float(SKY_D)).and(objPx.greaterThan(float(VEL_MAX_PX)));
+          velRej = d.lessThan(float(SKY_D)).and(objPx.lessThanEqual(float(VEL_MAX_PX)).not());
           If(d.lessThan(float(SKY_D)), () => { pUvGl.assign(nCur.sub(vel).mul(0.5).add(0.5)); });
         }
         return { pc, pUvGl, pUv: vec2(pUvGl.x, pUvGl.y.oneMinus()), velRej };

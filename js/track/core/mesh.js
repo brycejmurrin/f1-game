@@ -430,13 +430,29 @@ const TrackMesh = (function () {
     return 0;
   }
 
+  // VERGE FOLD CLAMP on one 14-offset row (buildRoad; `fold` = [left, right] limits). A `vary` row spreads 5..8 to
+  // ±w/3, ±w/9, so its whole fold half clamps, or lr < w/3 inverted the columns (#11011 G344).
+  function foldClamp(offs, w, fold, vary) {
+    for (let s = 0; s < 2; s++) {
+      const limRun = fold[s];
+      if (limRun === Infinity) continue;
+      const lim = __M.max(w, limRun), v0 = s ? 12 : 0, sg = s ? 1 : -1;
+      for (let v = v0; v < v0 + 2; v++) if (__M.abs(offs[v]) > lim) offs[v] = sg * lim;
+      if (limRun < w) {
+        const lr = __M.max(0.4, limRun), r0 = s ? (vary ? 7 : 9) : 0, r1 = s ? 14 : (vary ? 7 : 5);
+        for (let v = r0; v < r1; v++) if (__M.abs(offs[v]) > lr) offs[v] = sg * lr;
+      }
+    }
+    return offs;
+  }
+
   // After a painted kerb ends, ease into the grass beside its outer edge.
   // Preserve shallow grass and the existing lateral ramp along the kerb.
   function kerbGrassDepth(track, s, x, roadEdge) {
     const edge = kerbEdge(track, s, x);
     const ax = Math.abs(x);
     const taperM = track.def?.kerbEndGrassTaperM;
-    if (edge || !track.kerbR || !Number.isFinite(taperM) || taperM <= 0) return ax - (edge || roadEdge);
+    if (edge || !track.kerbR || !Number.isFinite(taperM) || taperM <= 0) return __M.max(edge ? 0 : -Infinity, ax - (edge || roadEdge));   // in-gap: 0 (#11011 G343)
 
     const n = track.n, L = track.total, ds = L / n;
     const fi = (((s % L) + L) % L) / L * n;
@@ -640,16 +656,7 @@ const TrackMesh = (function () {
       // the ±0.35 centre columns), so the inside edge narrows instead of inverting.
       // Visual only: the (s, x) road model and the driving boundary still read hw.
       foldLimits(track, k, _fold);
-      for (let s = 0; s < 2; s++) {
-        const limRun = _fold[s];
-        if (limRun === Infinity) continue;
-        const lim = __M.max(w, limRun), v0 = s ? 12 : 0, sg = s ? 1 : -1;
-        for (let v = v0; v < v0 + 2; v++) if (__M.abs(offs[v]) > lim) offs[v] = sg * lim;
-        if (limRun < w) {
-          const lr = __M.max(0.4, limRun), r0 = s ? 9 : 0, r1 = s ? 14 : 5;
-          for (let v = r0; v < r1; v++) if (__M.abs(offs[v]) > lr) offs[v] = sg * lr;
-        }
-      }
+      foldClamp(offs, w, _fold, !!(track.bankP && track.bankP.varying && track.bankP.varying[k]));
       for (let v = 0; v < V; v++) {
         const o = offs[v];
         // Shared with buildKerbSteps so the two can never disagree about where the
@@ -1172,7 +1179,7 @@ const TrackMesh = (function () {
   const buildPitLaneSteps = (track, out) => TrackPitMesh.buildPitLaneSteps(track, out);
   const buildPitMarks = (track, out) => TrackPitMesh.buildPitMarks(track, out);
   const buildPitBoxes = (track, out) => TrackPitMesh.buildPitBoxes(track, out);
-  return { upOf, hash, bankOffsetAt, bankAtS, finishSteps, onKerb, kerbEdge, kerbGrassDepth, kerbDims, KERB_RIDE, kerbStyleAt,
+  return { upOf, hash, bankOffsetAt, bankAtS, finishSteps, onKerb, kerbEdge, kerbGrassDepth, foldClamp, kerbDims, KERB_RIDE, kerbStyleAt,
            kerbTurnSpans, nodeGrid, buildRoad, buildRoadSteps, buildTerrain, buildTerrainSteps, buildFloor, gridSlot, buildGridBoxes,
            buildPitLane, buildPitLaneSteps, buildPitMarks, buildPitBoxes, pitHatch, buildPitHatch, GRID_SLOTS };
 })();

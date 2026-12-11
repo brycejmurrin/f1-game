@@ -3,7 +3,8 @@ const Photomode = (function () {
   "use strict";
 
 let lastPanelFocus = null, lastPanelLayer = null;
-const PHOTO_PANEL = "#ps-panel, #freecam-inner, #lighting-inner, #pc-bar, #pc-restore";
+// #photo-frame-editor: ADJUST over live photo mode owns its stage's arrows and Space (#10999 G254).
+const PHOTO_PANEL = "#ps-panel, #freecam-inner, #lighting-inner, #pc-bar, #pc-restore, #photo-frame-editor";
 function sceneOwnsFocus() { return document.activeElement?.id === "pc-scene"; }
 function focusScene(fromControl) {
   const scene = document.getElementById("pc-scene");

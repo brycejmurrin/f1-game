@@ -135,7 +135,8 @@
       const lapMode = Number(state.budget) <= 7
         ? "For one qualifying push, finishing with less charge can be acceptable. The limit varies by event."
         : "For a repeatable race plan, aim to finish with at least as much charge as you started with. A negative balance draws on the opening reserve.";
-      const success = state.budget === "8" && harvested + 1e-9 >= 7.5 && deployed + 1e-9 >= 8 && charge + 1e-9 >= 1;
+      const EPS = 1e-9;
+      const success = state.budget === "8" && harvested + EPS >= 7.5 && deployed + EPS >= 8 && charge + EPS >= 1;
       return {
         svg: diagram(state, result, nextLap),
         replay(progress) {
@@ -159,8 +160,8 @@
         success,
         feedback: success ? "Target met. Repeated cycles moved more than 4 MJ through the store while the stored charge always stayed in its 0–4 MJ window."
           : state.budget !== "8" ? "Choose the 8.0 MJ allowance for this challenge."
-          : harvested < 7.5 ? "Recovery is below target. Try stronger braking harvest or add full-throttle harvesting."
-          : deployed < 8 ? "Deployment is below target. Try a greater request or enter with more charge if a deployment phase ran short."
+          : harvested + EPS < 7.5 ? "Recovery is below target. Try stronger braking harvest or add full-throttle harvesting."
+          : deployed + EPS < 8 ? "Deployment is below target. Try a greater request or enter with more charge if a deployment phase ran short."
           : "The finish reserve is below 1.0 MJ. Try more opening charge or use less electrical power during acceleration.",
       };
     },

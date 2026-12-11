@@ -69,7 +69,8 @@ function load(fetchImpl, opts = {}) {
     document: {
       readyState: "complete",
       getElementById(id) {
-        return opts.dom && (opts.dom === "art" || id === "sp-search" || id === "sp-fwd") ? element(id) : null;
+        return opts.dom && (opts.dom === "art" || opts.dom === "player" || id === "sp-search" || id === "sp-fwd")
+          ? element(id) : null;
       },
       addEventListener() {},
       dispatchEvent(event) { opts.events?.push(event.type); },
@@ -1190,6 +1191,78 @@ test("SpotifyAuth PKCE: the S256 challenge is base64url(sha256(verifier))", asyn
   const v = SpotifyAuth.randomB64(64);
   assert.ok(isB64url(v, 86));
   assert.equal(await SpotifyAuth.challengeFor(v), b64url(createHash("sha256").update(v).digest()));
+});
+
+test("#11007 G352: two concurrent connect() calls build one Spotify.Player", async () => {
+  let players = 0;
+  const { SpotifyMusic, window } = load(() => Promise.resolve(jsonResponse({ devices: [], items: [] })), {
+    disk: [[TOKEN_KEY, liveToken("live")], [MODE_KEY, "browser"]],
+  });
+  window.Spotify = {
+    Player: class {
+      constructor() {
+        players++;
+        this._handlers = {};
+      }
+      addListener(evt, fn) { this._handlers[evt] = fn; }
+      connect() { return Promise.resolve(true); }
+      disconnect() {}
+    },
+  };
+  const first = SpotifyMusic._test.connect();
+  const second = SpotifyMusic._test.connect();
+  await Promise.all([first, second]);
+  await settle();
+  assert.equal(players, 1, "concurrent browser boots must share one in-flight bootPlayer promise");
+});
+
+test("#11007 G357: sign-out clears now-playing fields before renderPlayer paints", async () => {
+  const intervals = [];
+  const { SpotifyMusic, element, flush } = load((url) => {
+    if (String(url).endsWith("/me/player")) {
+      return Promise.resolve(jsonResponse({
+        item: { name: "Race Groove", artists: [{ name: "Pit Lane" }], duration_ms: 200000,
+          album: { images: [{ url: "https://cdn.test/art.jpg" }] } },
+        is_playing: true, progress_ms: 40000,
+        device: { id: "dev-9", name: "Garage Speaker", volume_percent: 33, supports_volume: true },
+      }));
+    }
+    if (String(url).includes("/me/player/devices")) {
+      return Promise.resolve(jsonResponse({ devices: [{ id: "dev-9", name: "Garage Speaker", is_active: true }] }));
+    }
+    return Promise.resolve(jsonResponse({ devices: [], items: [], playlists: { items: [] } }));
+  }, { disk: [[TOKEN_KEY, liveToken("live")]], dom: "player", intervals });
+  element("spotifypanel");
+  element("sp-title");
+  element("sp-artist");
+  element("sp-art");
+  element("sp-bar-fill");
+  element("sp-results");
+  element("sp-on");
+  element("sp-vol");
+  element("sp-vol-v");
+  await SpotifyMusic._test.connect();
+  await settle();
+  await intervals[0]?.();
+  await settle();
+  assert.equal(element("sp-title").textContent, "Race Groove");
+  assert.equal(element("sp-artist").textContent, "Pit Lane");
+  assert.equal(element("sp-bar-fill").style.width, "20%");
+  SpotifyMusic._test.searchPlaylists("groove");
+  flush();
+  await settle();
+  assert.ok(element("sp-results").childElementCount > 0, "precondition: search results are painted");
+  SpotifyMusic._test.disconnect();
+  await settle();
+  assert.equal(element("sp-title").textContent, "Not connected");
+  assert.equal(element("sp-artist").textContent, "");
+  assert.equal(element("sp-bar-fill").style.width, "0%");
+  assert.equal(element("sp-vol").value, "");
+  assert.equal(element("sp-vol-v").textContent, "—");
+  assert.equal(element("sp-on").textContent, "");
+  assert.equal(element("sp-art").hidden, true);
+  assert.equal(element("sp-results").childElementCount, 1);
+  assert.equal(element("sp-results").children[0].textContent, "No tracks matched that search.");
 });
 
 test("a 204 from the now-playing poll clears the painted track, art and bar (#9459)", async () => {

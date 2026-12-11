@@ -6,7 +6,8 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { decideSync, needsSync, exitCode, verdictLine, VERDICTS, gateRetestRefusal, gateMergeRefusal, unionTextConflicts, mergeCrossing, SYNC_VERDICTS, mergeBases, githubMergeability, needsSyncSweep, sweepLine, sweepExitCode, parseArgs, createMergeCache, missingRemoteRef, screenDefersAlone, cliOptions, cliLines } from "../../tools/ci/needs-sync.mjs";
+import { decideSync, needsSync, exitCode, verdictLine, VERDICTS, gateRetestRefusal, gateMergeRefusal, unionTextConflicts, mergeCrossing, SYNC_VERDICTS, mergeBases, githubMergeability, needsSyncSweep, sweepLine, sweepExitCode, parseArgs, createMergeCache, missingRemoteRef, screenDefersAlone, cliOptions, cliLines, FOLD_RED, foldRedRow, newestTrain, headPushedAt, foldRedFact } from "../../tools/ci/needs-sync.mjs";
+import { screenAccept, trainBody } from "../../tools/ci/merge-train.mjs";
 import { syncRefusal, forceCleanBehindWarning } from "../../tools/ci/sync-pr.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { REPO } from "../../tools/ci/github-api.mjs";
@@ -182,6 +183,7 @@ const attemptsApi = (byAttempt, calls = []) => (p) => {
   if (p.startsWith("actions/workflows/pages.yml/runs")) return { json: { workflow_runs: [] } }; // the deploy tip: no run, not red
   if (p.startsWith("commits/")) return { json: [] }; // the head's statuses: no `gate` status (#5554)
   if (p.startsWith("actions/runs/11/jobs")) return { json: { jobs: [] } }; // the recorded-base read (#5832): no tooling A job
+  if (p.startsWith("pulls?head=")) return { json: [] }; // the fold-red PR read (#10964): no open PR, so no train read
   calls.push(p);
   if (p.startsWith("actions/workflows/ci.yml/runs")) return { json: { workflow_runs: [retriedRun] } };
   const m = p.match(/^actions\/runs\/11\/attempts\/(\d+)\/jobs\?per_page=100&page=1$/);
@@ -696,7 +698,7 @@ test("single-branch output is unchanged: the same fetch, result keys and line; t
   const v = needsSync("b101", { readGit: r.readGit(), request: sweepApi([]) });
   assert.deepEqual(r.fetches, [["fetch", "--no-tags", "origin", "b101", "claude/f1-game-project-26h3ng"]]);
   assert.deepEqual(Object.keys(v), ["ok", "branch", "head", "tip", "behind", "conflict", "unionConflicts", "mergeBases", "githubDirty", "ci", "failedJobs", "attempt", "retryFailedJobs",
-    "deployTip", "retest", "gate", "ciBase", "baseMoved", "merge", "verdict", "why", "note"]);
+    "deployTip", "retest", "gate", "ciBase", "baseMoved", "merge", "foldRed", "verdict", "why", "note"]);
   assert.equal(`${verdictLine(v)} (${v.why})`, "= sync needed: no (behind with no conflict (ci success): clean-behind is not a reason)");
   assert.equal(v.note, null);
   const sweep = (argv) => { const a = parseArgs(argv); return a.bad ? `bad:${a.bad}` : a.flags.has("--prs") || a.flags.has("--all-land") || a.branches.length > 1; };
@@ -797,4 +799,80 @@ test("CLI: verdict line first, then notes; a missing cached ref names --fetch; e
   assert.equal(exitCode({ ok: true, verdict: "tip-red" }), 0);
   for (const s of SYNC_VERDICTS) assert.equal(exitCode({ ok: true, verdict: s }), 1, s);
   assert.equal(exitCode({ ok: false }), 3);
+});
+
+// #10964 fold-red: the newest train left a green `land` car out "red alone on the fold" at its head (#10683, #10901).
+// The row is built by merge-train itself (screenAccept → trainBody), so a change of its wording fails here first.
+const hx = (c) => c.repeat(40);
+const foldWhy = screenAccept({ tip: hx("7"), cars: [{ pr: 9, head: hx("9"), ok: false, why: "dom-ownership.test.mjs: baseline entry", tree: hx("e"), parent: hx("f") }] })({ car: { pr: 9, head: hx("9") }, tree: hx("e"), parentTree: hx("f") }).why;
+const trainPr = (body, more = {}) => ({ number: 10963, head: { ref: "train/t-1" }, base: { ref: DEPLOY }, created_at: "2026-12-11T00:00:00Z", body, ...more });
+const foldBody = trainBody({ base: hx("7"), cars: [{ pr: 5, head: hx("5"), ref: "car-5" }], dropped: [{ pr: 9, why: foldWhy }, { pr: 12, why: "waiting: the next train" }] });
+
+test("foldRedRow: reads merge-train's own 'red alone on the fold' row for one PR; other rows and PRs are none", () => {
+  assert.equal(foldWhy, "red alone on the fold (screen on 77777777): dom-ownership.test.mjs: baseline entry");
+  assert.deepEqual(foldRedRow(foldBody, 9), { screen: "77777777", why: "dom-ownership.test.mjs: baseline entry" });
+  assert.equal(foldRedRow(foldBody, 12), null, "a waiting row is not fold-red");
+  assert.equal(foldRedRow(foldBody, 1), null, "#1 is not #12's prefix");
+  assert.equal(foldRedRow(foldBody, 5), null, "a car aboard");
+  assert.deepEqual(foldRedRow("- #10683: red alone on the fold (screen on 731128a2)", 10683), { screen: "731128a2", why: "" }, "the issue's row shape");
+  assert.equal(foldRedRow(foldBody.replace(/red alone/, "red on the cumulative fold"), 9), null, "a cumulative red is another car's context");
+  assert.equal(foldRedRow(null, 9), null);
+});
+test("newestTrain / headPushedAt / foldRedFact: the newest train, the head's first push, the head must predate the train", () => {
+  const older = trainPr("", { number: 1, created_at: "2026-12-10T00:00:00Z" });
+  const other = { number: 2, head: { ref: "claude/x" }, base: { ref: DEPLOY }, created_at: "2026-12-12T00:00:00Z" };
+  assert.equal(newestTrain([older, other, trainPr("")]).number, 10963);
+  assert.equal(newestTrain([other]), null);
+  assert.equal(newestTrain(null), null);
+  assert.equal(headPushedAt([{ created_at: "2026-12-10T02:00:00Z" }, { created_at: "2026-12-10T01:00:00Z" }], "2026-12-01T00:00:00Z"), Date.parse("2026-12-10T01:00:00Z"));
+  assert.equal(headPushedAt([], "2026-12-01T00:00:00Z"), Date.parse("2026-12-01T00:00:00Z"));
+  assert.ok(Number.isNaN(headPushedAt([], "")));
+  const t = trainPr(foldBody);
+  assert.deepEqual(foldRedFact({ train: t, pr: 9, pushedAt: Date.parse("2026-12-10T00:00:00Z") }), { train: 10963, screen: "77777777", why: "dom-ownership.test.mjs: baseline entry" });
+  assert.equal(foldRedFact({ train: t, pr: 9, pushedAt: Date.parse("2026-12-11T00:05:00Z") }), null, "a head pushed after the train is not the head it screened");
+  assert.equal(foldRedFact({ train: t, pr: 9, pushedAt: NaN }), null);
+  assert.equal(foldRedFact({ train: t, pr: 12, pushedAt: 0 }), null);
+  assert.equal(foldRedFact({ train: null, pr: 9, pushedAt: 0 }), null);
+});
+test("decideSync: fold-red = tip-crossed with reason fold-red; conflict, tip-red and gate-refused keep theirs", () => {
+  const base = { behind: true, conflict: false, ci: "success", foldRed: { train: 10963, screen: "731128a2", why: "x" } };
+  const d = decideSync(base);
+  assert.equal(d.verdict, "tip-crossed");
+  assert.equal(d.reason, FOLD_RED);
+  assert.equal(d.why, "fold-red: train #10963 left this head out, red alone on the fold (screen on 731128a2): x; its own CI never ran on that merge, so no train takes it until its head changes: sync and push, so its CI tests the combination, then fix what it shows");
+  assert.equal(exitCode({ ok: true, ...d }), 1);
+  assert.equal(syncRefusal({ ok: true, ...d }), null, "sync-pr syncs it without --force-clean-behind");
+  assert.equal(decideSync({ ...base, behind: false }).verdict, "no");
+  assert.equal(decideSync({ ...base, conflict: true }).verdict, "conflict");
+  assert.equal(decideSync({ ...base, tip: { state: "code-red", evidence: "x" } }).verdict, "tip-red");
+  assert.equal(decideSync({ ...base, gate: { refused: true, rows: ["ratchets"] } }).verdict, "gate-refused");
+  assert.equal(decideSync({ ...base, retest: { refused: true, tipMerges: 1 }, boardable: true }).verdict, "tip-crossed", "a train car's retest `no` no longer parks it");
+  assert.equal(decideSync({ ...base, foldRed: null }).reason, undefined);
+});
+test("needsSync: a green land car the newest train named red alone at this head = tip-crossed/fold-red, no local merge; a newer head = no", () => {
+  const car = { number: 9, state: "open", draft: false, auto_merge: null, base: { ref: DEPLOY }, labels: [{ name: "land" }] };
+  const api = ({ pushed = "2000-01-01T00:00:00Z", pr = car, trains = { json: [trainPr(foldBody)] }, calls = [] } = {}) => {
+    const g = greenApi(pushed, () => []);
+    return (p) => { calls.push(p); return p.startsWith("pulls?head=") ? { json: pr ? [pr] : [] } : p.startsWith("pulls?state=all") ? trains : g(p); };
+  };
+  const run = (o = {}, opts = {}) => needsSync("pr", { fetch: false, readGit: alias(repo(["a.txt", "a\n"], ["b.txt", "b\n"])), request: api(o), ...opts });
+  const merges = [];
+  const v = run({}, { mergeCheck: (a) => { merges.push(a); return cleanMerge; } });
+  assert.equal(v.verdict, "tip-crossed");
+  assert.equal(v.reason, "fold-red");
+  assert.deepEqual(v.foldRed, { train: 10963, screen: "77777777", why: "dom-ownership.test.mjs: baseline entry" });
+  assert.equal(exitCode(v), 1);
+  assert.equal(syncRefusal(v), null);
+  assert.equal(merges.length, 0, "the screen already measured the merge");
+  const newer = run({ pushed: "2100-01-01T00:00:00Z" });
+  assert.equal(newer.verdict, "no", "the head was pushed after the train: the row named another head");
+  assert.equal(newer.foldRed, null);
+  const calls = [];
+  assert.equal(run({ pr: { ...car, labels: [] }, calls }).verdict, "no", "not a land PR");
+  assert.equal(calls.filter((p) => p.startsWith("pulls?state=all")).length, 0, "no train read for a PR without land");
+  assert.equal(run({ trains: { json: [trainPr(foldBody.replace("#9:", "#8:"))] } }).verdict, "no", "another PR's row");
+  const err = run({ trains: { error: "HTTP 502" } });
+  assert.equal(err.verdict, "no");
+  assert.equal(err.note, "train PRs unreadable (HTTP 502): fold-red cannot be detected");
+  assert.equal(run({}, { offline: true }).foldRed, null, "offline reads no train");
 });

@@ -40,7 +40,10 @@
   const cornerReplay = LearnReplay.mount(replayHost, {
     label: "corner",
     describe: value => (value < .27 ? "Entry" : value < .70 ? "Through turn" : "Exit") + " · " + Math.round(value * 100) + "%",
-    draw(value) { cornerProgress = value; draw(); },
+    draw(value) {
+      cornerProgress = value;
+      if (!animate) draw();
+    },
   });
 
   function syncAppearance(reduced) {
@@ -238,6 +241,7 @@
 
   function updateMotion() {
     cancelAnimationFrame(frame);
+    frame = 0;
     previousTime = 0;
     motion.textContent = animate ? "Pause flow" : "Play flow";
     if (animate && !document.hidden) frame = requestAnimationFrame(tick);

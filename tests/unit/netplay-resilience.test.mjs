@@ -56,6 +56,7 @@ function fakeSession() {
     sendState(bytes) { this.states.push(NetSnapshot.decodeSnapshot(bytes)); return true; },
     pump() { return true; },
     alive: () => true,
+    synced: () => true,
     peerToLocal: (t) => t,
     setTimeoutMs: (ms) => ms,
     stats: () => ({}),
@@ -137,6 +138,24 @@ test("a spectator consumes no grid seat, receives field state, and cannot publis
   assert.equal(watch.sendEvent("lap", { lap: 2 }), false, "a spectator cannot publish race inputs/events");
   assert.equal(watch.ownsRaceControl(), false);
   assert.equal(watch.ownsClassification(), false);
+});
+
+test("#11010 G335: a spectator follows start and result sync like a guest", () => {
+  const SG = stubG(4, -1);
+  const watch = NetPlay.create(SG);
+  const host = fakeSession();
+  assert.equal(watch.start({ role: "spectator", session: host }).ok, true);
+  SG.netNow = 1000;
+  watch.tick(1000);
+  assert.equal(watch.awaitingStart(), true, "the spectator holds for START like a guest");
+  host.deliver("start", { at: 5000, hold: 1 });
+  assert.equal(SG.netStart && SG.netStart.at, 5000);
+  watch.tick(8000);
+  assert.equal(watch.awaitingResult(8000), true, "spectator waits on the host verdict while active");
+  const rows = SG.cars.map((c, i) => ({ d: c.driverId, t: 90 + i * 0.001, lap: 3, classified: true }));
+  host.deliver("result", rows);
+  watch.stop("bye");
+  assert.deepEqual(watch.lastResult(), rows, "inactive spectator keeps the host classification");
 });
 
 test("host teardown closes every driver and spectator transport", () => {

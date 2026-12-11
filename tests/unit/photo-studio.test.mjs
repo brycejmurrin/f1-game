@@ -1669,6 +1669,18 @@ test("contact sheet captures three sequential renderer frames and labels one bou
   assert.equal(b.downloads.length, 1, "cancel does not download");
 });
 
+test("contact sheet with the Studio closed survives a capture retry (#10999 G255)", async () => {
+  const b = boot(); let calls = 0;
+  b.G.gfx.renderCaptureFrame = (draw) => { if (calls++ % 2 === 0) return false; draw(); return true; };
+  assert.equal(b.api.state().open, false, "the replay contact sheet runs with the Studio closed");
+  assert.equal(await b.api.contactSheet([1, 2, 3], () => {}, () => false), true, "a shader-warm retry is not a cancel");
+  assert.equal(calls, 6, "each of three frames skipped one draw and retried");
+  assert.deepEqual(b.downloads, ["apex26-replay-moment.png"]);
+  b.api.open({ source: "garage" }); calls = 0;
+  b.G.gfx.renderCaptureFrame = (draw) => { if (calls++ === 0) { b.api.close(false); return false; } draw(); return true; };
+  assert.equal(await b.api.capture(), false, "the Studio's own capture still cancels when it closes mid-retry");
+});
+
 for (const outcome of ["success", "write failure", "share cancellation"]) test(`contact sheet awaits native export ${outcome}`, async () => {
   let resolve, reject, calls = 0, saved, settled = false;
   const held = new Promise((yes, no) => { resolve = yes; reject = no; });
@@ -2268,4 +2280,73 @@ test("PhotoStudioBody evaluates before PhotoLibrary exists: the lazy group may l
   const ctx = vm.createContext({ console });
   assert.doesNotThrow(() => vm.runInContext(bodySource, ctx, { filename: absSrc("js/ui/photo-studio-ui.js") }));
   assert.equal(typeof ctx.PhotoStudioBody, "object");
+});
+
+// #10908: Photo Studio's Day pick on the menu route showed Bahrain's raw NIGHT palette (a 12° sun over a dark
+// orange horizon, a near-black car). The pick lit the frame (setTimeOfDay → loadTrack → applyRaceSettings), but
+// menuKey carries the time of day, so the Home circuit world ran a fresh menu prep (scheduleFlybyTrack →
+// loadTrackStepped → loadTrack) whose palette reset of `frame` nothing re-lit. The prep now re-applies an
+// explicit time of day once its build lands.
+const menuVm = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+const menuTurn = () => new Promise((r) => setImmediate(r));
+const sunElevDeg = (d) => Math.asin(Math.max(-1, Math.min(1, d[1] / Math.hypot(d[0], d[1], d[2])))) * 180 / Math.PI;
+const lumaOf = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+async function landMenuWorld(g, idx) {
+  const S = g.sandbox, G = g.G, A = S.__apex;
+  S.document.getElementById("select").hidden = false;   // the picker is open: the menu prep is live
+  G.trackIdx = idx; G.scheduleFlybyTrack(true);
+  let now = 1e5;
+  for (let i = 0; i < 4000 && !A.menuPrep().world; i++) { g.flushTimers(); g.pumpFrame(now += 16); await menuTurn(); }
+  assert.equal(A.menuPrep().world, true, "the menu prep landed a world");
+  assert.equal(G.track.def.id, S.Tracks.LIST[idx].id);
+}
+
+test("#10908: a Day pick then the menuKey rebuild leaves the Day frame, not Bahrain's night palette", async () => {
+  const g = await menuVm.createGame({ carMeshes: false });
+  try {
+    const S = g.sandbox, G = g.G;
+    const idx = S.Tracks.LIST.findIndex((d) => d.id === "bahrain");
+    assert.ok(idx >= 0, "bahrain is on the roster");
+    assert.equal(S.Tracks.LIST[idx].night, true, "the fixture needs a night-default circuit");
+    await landMenuWorld(g, idx);   // the Home circuit at the track default (night)
+    const palElev = sunElevDeg(G.track.def.palette.sunDir);
+    assert.ok(palElev < 20, "Bahrain's palette sun is low (" + palElev.toFixed(1) + "°): what the bug showed");
+
+    G.setTimeOfDay("day", { defer: true });   // Photo Studio's setTod: a sync rebuild + apply on the menu
+    assert.equal(G.raceTimeOfDay, "day");
+    await landMenuWorld(g, idx);   // menuKey changed: the prep runs again and its loadTrack resets `frame`
+
+    const sun = sunElevDeg(G.frame.sunDir);
+    assert.ok(sun >= 20, "Day sun after the menu rebuild is " + sun.toFixed(1) + "°, want ≥ 20° (palette " + palElev.toFixed(1) + "°)");
+    assert.ok(lumaOf(G.frame.ambientSky) > 0.2, "Day ambient sky luma " + lumaOf(G.frame.ambientSky).toFixed(3) + " is above the floor");
+    assert.equal(G.frameSky.stars, 0, "no night sky");
+    assert.notDeepEqual(Array.from(G.frame.ambientSky), Array.from(G.track.def.palette.ambientSky), "ambient is the Day profile, not def.palette");
+  } finally { g.close(); }
+});
+
+test("#10908: a Night pick on a day circuit re-lights once menuFinish (and its lamp pre-bake) ends", async () => {
+  const g = await menuVm.createGame({ carMeshes: false });
+  try {
+    const S = g.sandbox, G = g.G, A = S.__apex;
+    const idx = S.Tracks.LIST.findIndex((d) => d.id === "monza");
+    assert.equal(S.Tracks.LIST[idx].night, false, "the fixture needs a day-default circuit");
+    G.raceTimeOfDay = "night";
+    await landMenuWorld(g, idx);
+    let now = 2e5;
+    for (let i = 0; i < 6000 && !A.menuPrep().done; i++) { g.flushTimers(); g.pumpFrame(now += 16); await menuTurn(); }
+    assert.equal(A.menuPrep().done, true, "menuFinish ran to its end");
+    assert.equal(G.frameSky.stars, 1, "a night sky, not the palette's day");
+    assert.ok(lumaOf(G.frame.ambientSky) < 0.1, "night ambient " + lumaOf(G.frame.ambientSky).toFixed(3) + ", not the day palette's");
+  } finally { g.close(); }
+});
+
+test("#10908: the track-default menu flyby keeps its palette look (no re-light)", async () => {
+  const g = await menuVm.createGame({ carMeshes: false });
+  try {
+    const S = g.sandbox, G = g.G;
+    const idx = S.Tracks.LIST.findIndex((d) => d.id === "bahrain");
+    assert.equal(G.raceTimeOfDay, "default");
+    await landMenuWorld(g, idx);
+    assert.deepEqual(Array.from(G.frame.ambientSky), Array.from(G.track.def.palette.ambientSky), "default: frame stays def.palette");
+  } finally { g.close(); }
 });

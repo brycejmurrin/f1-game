@@ -1,0 +1,1 @@
+Fixed: rare WebGPU resize/shader-refusal stale bind groups and stuck encoders; no intentional visible change.

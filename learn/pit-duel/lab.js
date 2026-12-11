@@ -3,7 +3,10 @@
 
   const fresh = 88.2;
   const leaderStop = 20;
-  const signed = value => (value > 0 ? "+" : "") + value.toFixed(1) + " s";
+  const signed = value => {
+    const v = Math.abs(value) < 1e-9 ? 0 : value;
+    return (v > 0 ? "+" : "") + v.toFixed(1) + " s";
+  };
 
   LearnSandbox.mount({
     title: "Pit Stop Duel",

@@ -252,3 +252,19 @@ test("#7321 M2: with no RacePodium loaded the podium is a bare timer phase", () 
   const { R } = boot();
   assert.ok(R.DUR.podium > 0 && Number.isFinite(R.DUR.podium));
 });
+
+test("a seek from the results sheet back into a beat hides #results (G332)", () => {
+  const { R, results } = boot();
+  const G = Gbase({ els: { results } });
+  const api = R.create(G, { duelOn: () => false, isWatch: () => false });
+  assert.equal(api.start(G.cars, {}), true);
+  assert.ok(api.seek("results"));
+  assert.equal(results.hidden, false, "the sheet is up");
+  for (const beat of ["cooldown", "parcFerme", "podium"]) {
+    assert.ok(api.seek(beat));
+    assert.equal(api.status().phase, beat);
+    assert.equal(results.hidden, true, beat + ": the results sheet no longer covers the beat");
+    assert.ok(api.seek("results"));
+    assert.equal(results.hidden, false);
+  }
+});

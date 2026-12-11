@@ -225,6 +225,15 @@ export function censusCircuit(id, bake) {
 
 const DEFAULT = ["vegas", "baku", "singapore", "monza"];
 
+/** A frame SWAP is the defect (tests/unit/road-lut-frame.test.mjs gates the same bar); a hairpin's
+ *  real curvature tops out near 60 degrees against a 4 m chord, which is geometry, not a swap. */
+export const SWAP_DEG = 75;
+
+/** The census exit code: 1 when any row's worst rotation is a frame swap (> SWAP_DEG), else 0. */
+export function censusExitCode(rows) {
+  return rows.some((r) => r && Number.isFinite(r.worstDeg) && r.worstDeg > SWAP_DEG) ? 1 : 0;
+}
+
 if (isMain(import.meta.url)) {
   const args = process.argv.slice(2);
   // --help and a typo'd flag answer before the bake loads (#1708).
@@ -261,6 +270,9 @@ if (isMain(import.meta.url)) {
         (r.worstAt ? `   worst at s=${r.worstAt.s} (Δs ${r.worstAt.sGap})` : ""));
     }
   }
-  const bad = rows.filter((r) => r.rotated > 0);
-  if (bad.length) console.log(`\n${bad.length} circuit(s) can hand the shader a rotated frame: ${bad.map((r) => r.id).join(", ")}`);
+  const over45 = rows.filter((r) => r.rotated > 0);
+  if (over45.length) console.log(`\nover 45° (histogram, hairpins reach ~60°): ${over45.map((r) => `${r.id} ${r.rotated}`).join(", ")}`);
+  const swapped = rows.filter((r) => Number.isFinite(r.worstDeg) && r.worstDeg > SWAP_DEG);
+  if (swapped.length) console.error(`${swapped.length} circuit(s) hand the shader a swapped frame (worst > ${SWAP_DEG}°): ${swapped.map((r) => `${r.id} ${r.worstDeg}°`).join(", ")}`);
+  process.exitCode = censusExitCode(rows);
 }

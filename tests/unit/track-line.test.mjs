@@ -293,3 +293,28 @@ test("attackAt: past a turn-in inside the node, toTurnIn is the next one, never 
   const wrapT = TL.attackAt(t, 80 * ds + 5).toTurnIn;
   assert.equal(wrapT, L - (80 * ds + 5) + s0a, "past the last turn-in in its own node: round the lap to the first");
 });
+
+// #11011 G348: with exactly ONE line corner, its straight was L - (s1 - s0)
+// with no wrap, so a corner across s = 0 (s1 < s0) read a straight longer than
+// the lap and every attack zone saturated at 1. 100 m of corner on a 400 m lap
+// leaves ~195 m of straight between the line's exit and turn-in.
+test("a single corner across s = 0 reads the straight inside the lap (#11011 G348)", () => {
+  const t = TL.bake(track(400, 9, (s, L) => (s >= L - 50 || s < 50 ? 0.02 : 0)));
+  assert.equal(t.lineCorners.length, 1);
+  const c = t.lineCorners[0];
+  assert.ok(c.s1 < c.s0, `the corner wraps the seam (s0 ${c.s0}, s1 ${c.s1})`);
+  const straight = 400 - (((c.s1 - c.s0) % 400) + 400) % 400;
+  const want = Math.min(1, Math.max(0, (straight - 60) / 390));
+  const qMax = Math.max(...t.attackQ);
+  assert.ok(qMax < 1, `attack saturated at ${qMax}`);
+  assert.ok(Math.abs(qMax - want) < 1e-4, `attack ${qMax} vs the wrapped straight's ${want}`);
+});
+
+// #11011 G345: s %= L; s += L maps s = -1e-14 to exactly L, so node 0 read
+// `to = toTurnIn[0] - L` and the fallback stayed negative.
+test("attackAt at s = -1e-14 reads node 0, never a negative distance (#11011 G345)", () => {
+  const t = TL.bake(track(400, 9, (s, L) => (s >= L - 50 || s < 50 ? 0.02 : 0)));
+  const a = { ...TL.attackAt(t, -1e-14) }, b = { ...TL.attackAt(t, 0) };
+  assert.ok(a.toTurnIn >= 0, `toTurnIn ${a.toTurnIn}`);
+  assert.deepEqual(a, b, "s = -1e-14 and s = 0 are the same place");
+});
