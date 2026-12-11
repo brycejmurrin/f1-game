@@ -82,11 +82,14 @@ instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds 
 3. `node tools/ci/pr-board.mjs --brief --sessions <each saved list_sessions {mine:true} page>`: every `OWNER-GONE #n`
    or `UNOWNED-DEAD #n` line → `WATCH #n` to the PR sentinel. A shipped worker sends its own `WATCH #n` to the sentinel,
    then `UNOWNED #n` to you (steward §Land 4). **Archive a shipped worker only after the sentinel holds the PR:** its
-   `UNOWNED` arrived, a sentinel is live (the newest block names one and the last FULL step 2 printed no `SENTINEL-NONE`/`SENTINEL-IDLE` row) and no `SENTINEL-BLOCKED #n` came
-   back; else send `WATCH #n` yourself, or launch a sentinel, first. With no sentinel live the worker stays subscribed
+   `UNOWNED` arrived and `node tools/ci/pr-line.mjs <n>` prints `watched=sentinel@…` (the sentinel's published list,
+   [pr-sentinel.md](pr-sentinel.md) §Scope, the published watch list; #10886). `watched=NONE` or `watched=?`: send `WATCH #n`
+   yourself and archive only after the sentinel replies `SENTINEL-ON #n`; `SENTINEL-BLOCKED #n` or no sentinel live
+   (the newest block names none, or FULL step 2 printed `SENTINEL-NONE`/`SENTINEL-IDLE`): launch one first. With no sentinel live the worker stays subscribed
    until the ready run concludes and sends `UNOWNED` only then;
    **`UNOWNED #<n> <head7>` hand-back, one route** (15 of 38 messages, review 2026-12-10 #13): `node tools/ci/pr-line.mjs <n>`
-   once; ready, `land`, head `<head7>`, no `hold` → `archive_session` the sender, nothing else (no re-read, comment or
+   once; ready, `land`, head `<head7>`, no `hold`, `watched=sentinel@…` → `archive_session` the sender (`watched=NONE`/`?`: the
+   `WATCH` and `SENTINEL-ON` above first), nothing else (no re-read, comment or
    reply); any other line is a `HANDBACK`: do not archive, reconcile the owner.
    `OWNER-UNKNOWN` and child-health's `LAND-RED → RECONCILE` (FULL step 2) require the current owner, head, and lease
    before taking over. pr-board's `AT-LAND` line (owners archived after `land`, by design) is expected: no `WATCH`.
