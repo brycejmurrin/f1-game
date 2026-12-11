@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { main, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, blockTriggers, REAP_SESSIONS, COUNT_FIRST,
+import { main, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, blockTriggers, REAP_SESSIONS, COUNT_FIRST,
   adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
   BRIEF_HEADER, STEWARD_LINE, SURVEY_LINE, REVIEWER_LINE, SHIP_LINE, isSurvey, isReviewer, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
   REPO_URL, EXTRA_ALLOWED_TOOLS, admitArg, admitRefusal, isIntakeTask, attendedPaths, syncMessage, liveSync, watchLine, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests } from "../../tools/ci/brief.mjs";
@@ -22,7 +22,7 @@ const SPEC = {
   kind: "ISSUE", number: 6400, orchestrator: "session_017Yzwxzch8ixiVZuLUxQGt6", role: "worker", ask: "fix all of those", askAt: "2026-11-25 02:47Z",
   task: "the tip alarm posts tip-red on the Board", scope: "ONE PR, routine paths only",
   owned: ["tools/ci/tip-alarm.mjs", ".github/workflows/tip-alarm.yml", "tests/unit/tip-alarm.test.mjs"], forbidden: ["tools/ci/merge-gate.mjs"],
-  stopAt: "start+150k", tip: { state: "paused", sha: "c1e4f9590000", note: "commit locally; open the PR after my tip-green: message" },
+  stopAt: "start+150k", model: "inherited", tip: { state: "paused", sha: "c1e4f9590000", note: "commit locally; open the PR after my tip-green: message" },
 };
 
 const lineOf = (text, prefix) => String(text).split("\n").find((l) => l.startsWith(prefix));
@@ -1225,7 +1225,7 @@ test("main launch: the brief, then CREATE_SESSION args whose prompt is the sent 
 
 const WSPEC = {
   kind: "ISSUE", number: 6400, role: "worker", ask: "fix", askAt: "2026-11-25 02:47Z", task: "t", scope: "ONE PR",
-  owned: ["tools/ci/tip-alarm.mjs"], forbidden: ["tools/ci/merge-gate.mjs"], stopAt: "start+150k",
+  owned: ["tools/ci/tip-alarm.mjs"], forbidden: ["tools/ci/merge-gate.mjs"], stopAt: "start+150k", model: "inherited",
   tip: { state: "paused", sha: "c1e4f9590000", note: "wait" },
 };
 const WNOW = Date.parse("2026-12-09T04:00:00Z");
@@ -1316,6 +1316,56 @@ test("#10211 A1: `send sentinel` resolves the newest block's sentinel: line; non
   assert.equal(none.code, "no-sentinel");
   assert.equal(none.error, "the newest ```orchestrator block on #1780 names no `sentinel:`: no PR sentinel is live, so keep (or re-take) subscribe_pr_activity on your PR and stay until its ready run concludes (a red is yours, skill `steward` §Red; green → unsubscribe and end)");
   assert.equal(resolveRecipient("sentinel", []).code, "no-sentinel");
+});
+
+// #10551 (fleet transcript review #10543): every launch names its model; spec proposes sonnet for docs-only OWNED;
+// lint refuses an orchestrator session id on any line that addresses the orchestrator. Fixture paths from a prefix
+// (the docs-integrity path scan).
+const DD = "docs/";
+test("#10551: render refuses a spec that names no model (no MODEL: line); an explicit inherited prints one", () => {
+  const { model, ...bare } = WSPEC, out = [];
+  const files = {};
+  const rc = main(["render", "--spec", "s", "--no-dup", "--no-hold", "--prompt-out", "p.txt"],
+    { log: (l) => out.push(l), read: () => JSON.stringify(bare), write: (f, t) => { files[f] = t; }, now: () => WNOW });
+  assert.equal(rc, 1);
+  assert.deepEqual(out, [NO_MODEL]);
+  assert.deepEqual(files, {}, "a refused render writes no prompt");
+  assert.equal(modelLine(bare, roleEnv("worker", loadRoles())), null, "no model named: no MODEL line");
+  const brief = splitLaunch(renderBrief(WSPEC)).brief;
+  assert.equal(brief.split("\n").find((l) => l.startsWith("MODEL:")), `MODEL: inherited — ${INHERITED_WHY}`);
+  const sync = renderBrief({ kind: "SYNC", number: 9600, role: "sync", task: "t", scope: "s", owned: [], readOnly: true, stopAt: "start+150k", tip: { state: "green" } });
+  assert.equal(sync.split("\n").find((l) => l.startsWith("MODEL:")), "MODEL: sonnet — the sync role's model (tests/data/fleet-roles.json)", "a role row's model counts as named");
+});
+
+test("#10551: spec proposes sonnet when every OWNED path is under docs/ or ends in .md, else inherited", () => {
+  assert.deepEqual(["docs/a.txt", ".claude/skills/x/SKILL.md", "README.MD", "./docs/b"].map(isDocsPath), [true, true, true, true]);
+  assert.deepEqual(["tools/ci/brief.mjs", "docsy/a.js", `${T}md.test.mjs`].map(isDocsPath), [false, false, false]);
+  const docs = proposeModel({ owned: [`${DD}notes/X.md`, ".claude/skills/dispatcher/SKILL.md"] });
+  assert.deepEqual([docs.model, docs.modelWhy], ["sonnet", DOCS_MODEL_WHY]);
+  assert.deepEqual(specProblems({ ...WSPEC, model: undefined, ...docs }, loadRoles(), { now: WNOW }), [], "the proposal passes the modelWhy rule");
+  assert.equal(proposeModel({ owned: [`${DD}a.md`, "tools/ci/brief.mjs"] }).model, "inherited", "one code path keeps inherited");
+  assert.equal(proposeModel({ owned: [], readOnly: true }).model, "inherited");
+  assert.equal(proposeModel({ owned: [`${DD}a.md`], model: "opus" }).model, "opus", "a named model stands");
+  const body = ["Docs fix.", "", "**Done when:** the note reads right.", "", `Files (OWNED): \`${DD}notes/X.md\`, \`.claude/skills/dispatcher/SKILL.md\``].join("\n");
+  const out = [];
+  assert.equal(main(["spec", "--issue", "9700"], deps(ISSUE(9700, body), out)), 0, out.join("\n"));
+  const spec = JSON.parse(out.filter((l) => !l.startsWith("note:")).join("\n"));
+  assert.deepEqual([spec.model, spec.modelWhy], ["sonnet", DOCS_MODEL_WHY]);
+  const o2 = [];
+  assert.equal(main(["spec", "--issue", "9565", "--batch-member", "m1"], deps(ISSUE(9565, B9565), o2)), 0);
+  assert.equal(JSON.parse(o2.filter((l) => !l.startsWith("note:")).join("\n")).model, "inherited");
+});
+
+test("#10551: lint refuses a literal orchestrator session on a line a patch added; a worker id in STATE stays data", () => {
+  const b = splitLaunch(renderBrief(SPEC)).brief;
+  assert.deepEqual(lintBrief(b), []);
+  const id = "session_01BEw9UJ1vTaMfSrzScQxiGj";
+  const msg = `no literal orchestrator session (${id}): write "${ORCH_ADDRESS}"; the orchestrator rotates (#8019)`;
+  assert.deepEqual(lintBrief(`${b}\nFirst: report to the orchestrator (${id}) before any edit.`), [msg]);
+  assert.deepEqual(lintBrief(`${b}\n#10552 also edits brief.mjs; handing off: send_message ${id}`), [msg]);
+  assert.deepEqual(lintBrief(b.replace(`for the orchestrator (${ORCH_ADDRESS})`, `for the orchestrator (session ${id})`).replace(`(send_message to ${ORCH_ADDRESS})`, `(send_message to session ${id})`)), [msg], "one finding per id");
+  assert.deepEqual(lintBrief(`${b}\n#10552 (worker session_01WorkerAbcdef live) also edits brief.mjs`), [], "a worker id on a plain line is data");
+  assert.deepEqual(orchSessionLiterals(`x\nSTATE: owner ${id}\nASK: y`), []);
 });
 
 // ── #10552: the rendered brief is final (no sed after render) ──
