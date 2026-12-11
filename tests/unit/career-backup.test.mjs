@@ -352,6 +352,42 @@ test("import over a newer live revision is refused", () => {
   assert.equal(JSON.parse(h.disk.get(liveKey)).money, 999, "live save must stay");
 });
 
+test("#10748 a restore never overwrites an ended (read-only) slot; an active slot still restores", () => {
+  const h = loadHarness();
+  fillSix(h);
+  const envelope = h.CareerBackup.build();
+  const endedKey = "apex26.career.driver.1";
+  const over = Object.assign(save({ money: 120, seed: 120 }), { ended: { reason: "retired", year: 2026 } });
+  h.disk.set(endedKey, JSON.stringify(over));
+  h.store._cache.delete(endedKey);
+  const before = h.disk.get(endedKey);
+  const row = (i, money) => ({ format: envelope.format, slots: [{ flavour: "driver", i, data: save({ money }) }] });
+
+  // The whole-file apply refuses before any write (preflight), so no slot changes.
+  const snap = slotSnap(h.disk);
+  const applied = h.CareerBackup.apply(envelope, { otherFlavourConfirmed: true });
+  assert.equal(applied.ok, false);
+  assert.equal(applied.reason, "ended");
+  assert.equal(applied.slot, "driver:1");
+  assert.deepEqual(slotSnap(h.disk), snap, "a refused apply wrote a slot");
+
+  // A single-row restore onto the ended slot, and the public single-slot write.
+  const one = h.CareerBackup.apply(row(1, 999));
+  assert.equal(one.ok, false);
+  assert.equal(one.reason, "ended");
+  const direct = h.CareerBackup.writeSlot("driver", 1, save({ money: 999 }));
+  assert.equal(direct.ok, false);
+  assert.equal(direct.reason, "ended");
+  assert.equal(h.disk.get(endedKey), before, "the ended slot must stay byte-equal");
+
+  // An active slot still restores.
+  const active = h.CareerBackup.apply(row(2, 4242));
+  assert.equal(active.ok, true);
+  assert.deepEqual(Array.from(active.written), ["driver:2"]);
+  assert.equal(JSON.parse(h.disk.get("apex26.career.driver.2")).money, 4242);
+  assert.equal(h.disk.get(endedKey), before);
+});
+
 test("import from a driver card does not touch myteam without confirm", () => {
   const h = loadHarness();
   fillSix(h);

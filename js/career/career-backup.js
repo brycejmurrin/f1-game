@@ -34,7 +34,9 @@ const CareerBackup = (function () {
   function destinationVersionIssue(data) {
     // Career.blockedSlot calls a non-object slot "damaged" and keeps it on device: never overwrite it.
     if (data != null && !isObj(data)) return "damaged-destination";
-    if (data == null || !Object.prototype.hasOwnProperty.call(data, "v")) return null;
+    // An ended career is read-only (#10581): the stored `ended` field Career.isEnded() reads (#10748).
+    if (data != null && data.ended) return "ended";
+    if (data == null ||!Object.prototype.hasOwnProperty.call(data, "v")) return null;
     const v = versionOf(data);
     if (v === null) return "invalid-version";
     return v > SaveMigrate.CAREER_V ? "newer-version" : null;
