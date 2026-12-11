@@ -1045,3 +1045,53 @@ test("H1: an armed AI owing the compound keeps its arm through a last-lap weathe
     G.trackWetness = wet0; lead.finished = false; c.pitArmed = false; c.pitState = "none";
   }
 });
+
+// #10711 P1: update() refuses the latch while the team-mate is on the jacks (boxBusy), but approachV
+// braked the AI onto the box centre anyway — onto the team-mate. It queues a car short of the bay now.
+test("#10711 P1: an AI whose team-mate holds the box queues short of the bay, then rolls in", async () => {
+  const a = await fresh();
+  const G = g.G, tol = G.pits.boxTol, L = G.track.total;
+  a.jump(0.985, 30, 0);
+  const p0 = a.pit();
+  const at = (past, speed) => {
+    const f = ((0.985 + (p0.boxM - p0.atM + past) / L) % 1 + 1) % 1;
+    a.jump(f, speed, 0);
+    a.jump(f, speed, a.pit().laneX); a.aim(0);
+    a.pit({ arm: true });
+    G.player.pitState = "lane";
+    return G.player;
+  };
+  const mate = G.cars.find((o) => o !== G.player && o.team === G.player.team);
+  assert.ok(mate, "the player has a team-mate");
+  const m0 = { st: mate.pitState, ret: mate.retired };
+  const near = -tol * 0.75, far = -tol * 4;
+  let c = at(near, 2.5);
+  const freeNear = G.pits.approachV(c);
+  c = at(far, 12);
+  const freeFar = G.pits.approachV(c);
+  mate.pitState = "box"; mate.retired = false;
+  try {
+    c = at(near, 2.5);
+    assert.equal(G.pits.approachV(c), 0, `inside the queue point the car holds (free: ${freeNear.toFixed(2)})`);
+    c = at(far, 12);
+    const busyFar = G.pits.approachV(c);
+    assert.ok(Number.isFinite(busyFar) && busyFar < freeFar, `the envelope ends short of the bay (${busyFar.toFixed(2)} < ${freeFar.toFixed(2)})`);
+    // Still braking for the box AHEAD of this car: it will latch first, so the follower queues already
+    // (a pair 1.3 s apart stopped 2.5 m apart, centre to centre, when only the latch was read).
+    mate.pitState = "lane";
+    const s0 = mate.s;
+    c = at(far, 12);
+    mate.s = (c.s + (near - far) + L) % L;
+    try {
+      const v = G.pits.approachV(c);
+      assert.ok(Number.isFinite(v) && v < freeFar, `a team-mate ahead for the same box: the follower queues (${v.toFixed(2)} < ${freeFar.toFixed(2)})`);
+      // Stopped unserved past the centre (a parked human): not coming in, so it holds nobody.
+      const v0 = mate.speed;
+      mate.s = (c.s + (tol * 1.5 - far) + L) % L; mate.speed = 0;
+      assert.equal(G.pits.approachV(c), freeFar, "a mate parked past the bay does not hold the follower");
+      mate.speed = v0;
+    } finally { mate.s = s0; }
+  } finally { mate.pitState = m0.st; mate.retired = m0.ret; }
+  c = at(near, 2.5);
+  assert.ok(G.pits.approachV(c) > 0, "the box free again: it rolls in");
+});
