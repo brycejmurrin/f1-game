@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-11 — PR #<n> (cursor/cockpit-mirror-pill-gap-9e5f13): portrait #hud-mirror cap clears #btn-cam (#10907)
+
+`css/hud.css codeLines` 2318 → **2329** (+11). Deliberate raise past the absorb: a portrait-phone rule caps `--mir-w` so the centred mirror's painted right edge stops left of `#btn-cam`.
+`css/hud.css lines` 2594 → **2606** (+12). Deliberate raise past the absorb: the same cap and the comment that names the pill tokens.
+Fragment: `ratchets.d/cursor--cockpit-mirror-pill-gap-9e5f13.json`.
 ## 2026-12-10 — PR #<n> (cursor/wheel-blur-lens-gate-d6a9): Lens-scaled wheel spin blur and compound stripe so a narrow TV lens matches the LOD tier (#10724).
 
 `(tree) eagerCodeBytes` 4058557 → **4058616** (+59). Deliberate raise past the absorb: `js/car/car-wheels.js` scales the compound-stripe and spin-blur gates by `FieldLod.lensK2(fovY)` (one distance, two gates) so a narrow TV lens agrees with the LOD tier.
