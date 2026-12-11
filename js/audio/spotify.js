@@ -976,9 +976,13 @@ window.SpotifyMusic = (function () {
   // game. Only remote mode needs this: in browser mode the SDK's audio is ours.
   function syncSession() {
     const ga = typeof GameAudioSignal !== "undefined" && GameAudioSignal.audio ? GameAudioSignal.audio() : null;
-    if (!ga || !ga.setSessionType) return;
-    try { ga.setSessionType(mode() === "remote" && ga.musicBackend() ? "ambient" : "playback"); }
-    catch (e) { /* a broken GameAudio must not take Spotify down */ }
+    if (!ga) return;
+    const remoteBackend = mode() === "remote" && ga.musicBackend && !!ga.musicBackend();
+    if (typeof AudioSessionPolicy !== "undefined" && AudioSessionPolicy.syncTo) {
+      AudioSessionPolicy.syncTo(ga, remoteBackend);
+    } else if (ga.setSessionType) {
+      try { ga.setSessionType(remoteBackend ? "ambient" : "playback"); } catch (e) { /* broken GameAudio */ }
+    }
   }
   function installBackend() { setBackend(BACKEND); syncSession(); }
   function useAsMusic(on) {
@@ -1442,7 +1446,7 @@ window.SpotifyMusic = (function () {
   // SpotifyMusic.* site exists for those. The top level lists only what
   // js/audio/panel.js reads; `_test` is the unit/spec surface (#10395).
   return {
-    status, onChange, connected, sourceActive, useAsMusic,
+    status, onChange, connected, sourceActive, useAsMusic, syncAudioSession: syncSession,
     openPanel() {
       if (arrangeAfterLogin && state === "connected") {
         arrangeAfterLogin = false;

@@ -465,6 +465,7 @@ var GameAudio = (function () {
   const cues = GameAudioCues.create({ blip, sfxOk, now });
   const { brakeCue, assistPlaybackQuiet, driveBrakeTone, cornerCall } = cues;
   const { startMusic, stopMusic, setMusicEnabled, skipTrack, prevTrack, trackName, tracks, addTracks, removeTrack, playTrackId, currentTrackId, setMusicBackend, musicBackend, setMusicSource, musicSource, sourceCounts, setMusicVolume, setRadioDuck: soundtrackRadioDuck } = soundtrack;
+  host.musicBackend = () => musicBackend();
   // Duck holds, the −8 dB SFX dip and the selective focus bus: js/audio/mix-duck.js.
   // GameAudio keeps the public methods; the host is the live context and buses.
   const mix = GameAudioMix.create(host);
