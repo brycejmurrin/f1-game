@@ -325,7 +325,8 @@ const PauseOpts = (function () {
         if (typeof TopModal !== "undefined") TopModal.onClickShield({
           type: "click", isTrusted: e.isTrusted, detail: 1, target: e.target, timeStamp: e.timeStamp,
           clientX: e.clientX, clientY: e.clientY,
-          preventDefault() { blocked = true; }, stopPropagation() {},
+          preventDefault() { blocked = true; },
+          stopPropagation() {}, stopImmediatePropagation() {},
         });
         return !blocked;
       },

@@ -7,6 +7,15 @@
 `(tree) eagerCodeBytes` 4076169 → **4076750** (+581). Deliberate raise past the absorb: five small UI-flow fixes across pause, settings, parc, arranger, and daily share surfaces.
 `(tree) typeofGuards` 2297 → **2299** (+2). Deliberate raise past the absorb: `TopModal.wireLayer` guards in `parc-ferme.js`.
 Fragment: `ratchets.d/cursor--ui-flows-r9-a3f1c2.json`.
+
+## 2026-12-11 — PR #11069 (cursor/ui-flows-r9-a3f1c2): pr-reviewer follow-up — pendingEnter stale callback, composing Escape
+
+`(tree) assertPinsAll` 11145 → **11147** (+2). Deliberate raise past the absorb: composing Escape must-not-close assertion in `screen-arranger-pages.test.mjs`.
+`(tree) eagerCodeBytes` 4076750 → **4076695** (−55). Exact ceiling retuned after reviewer edits (`--lower-only`); count is below the first-landing raise.
+`(tree) eagerCodeBytes` 4076695 → **4076725** (+30). Deliberate raise past the absorb: pause-opts synthetic event stubs `stopImmediatePropagation` for shield-block path (#11069 ship blocker).
+`(tree) assertPinsAll` 11145 → **11147** (+2). Deliberate raise past the absorb: shared `ready()` mock and composing-Escape coverage plus shield mock assert.
+Fragment: `ratchets.d/cursor--ui-flows-r9-a3f1c2.json`.
+
 ## 2026-12-10 — cursor/hud-btn160-gearbox-speed-32ca: chase gearbox and speed clear at button 160 (#10854)
 
 `(tree) eagerCodeBytes` 4059094 → **4062341** (+3247). Deliberate raise past the absorb: the chase fit slides the in-flow gearbox off the fixed speed tile, and when the steer dock stops that slide it nudges the speed the rest of the way. A bail drops that nudge, and the gear slide divides by the published bottom-band zoom. The single delta is inside the 5000 B absorb; the tree was already past the base absorb, so the entry is required.

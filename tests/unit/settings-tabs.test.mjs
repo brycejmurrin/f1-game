@@ -202,7 +202,7 @@ test("settings title acts as a breadcrumb on the page stack", () => {
 
 
 test("a double enter() during a lazy load pushes onto the stack only once", async () => {
-  let resolveReady;
+  let resolveReady, asking = null;
   const { nav, dom, ctx } = boot({
     ensure: () => Promise.resolve(true),
     prepare(dom) {
@@ -217,7 +217,10 @@ test("a double enter() during a lazy load pushes onto the stack only once", asyn
   });
   ctx.SettingsExport = {
     loaded: () => false,
-    ready: () => new Promise((r) => { resolveReady = r; }),
+    ready: () => {
+      if (!asking) asking = new Promise((r) => { resolveReady = r; });
+      return asking;
+    },
     ensureMounted() {},
   };
   dom.byId("pm-open-controls").onclick();

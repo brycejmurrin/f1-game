@@ -94,6 +94,8 @@ test("a repeated Escape after leaving Preview does not cancel the arranger", () 
   assert.ok(!/Preview/.test(dialog.textContent || ""), "first Escape leaves preview only");
   dom.dispatch(events, { type: "keydown", key: "Escape", repeat: true, preventDefault() {}, stopImmediatePropagation() {} });
   assert.equal(dialogClosed, false, "held Escape must not cancel the editor");
+  dom.dispatch(events, { type: "keydown", key: "Escape", repeat: false, isComposing: true, preventDefault() {}, stopImmediatePropagation() {} });
+  assert.equal(dialogClosed, false, "composing Escape must not cancel the editor");
 });
 
 for (const page of ["overlay.html", "controller.html"]) {

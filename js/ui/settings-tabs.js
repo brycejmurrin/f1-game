@@ -342,7 +342,7 @@ const SettingsNav = (function () {
           // new generation, even if the old audio request is still loading.
           const settings = document.getElementById("pmsettings");
           if (request === generation && !(settings && settings.hidden)) show(want, focus, after, ok === false ? "failed" : "ok", isCurrent);
-          else if (pendingEnter?.target === want) pendingEnter = null;
+          // A stale completion must not drop pendingEnter; a newer show() for the same page still owns the frame.
         });
         return;
       }
