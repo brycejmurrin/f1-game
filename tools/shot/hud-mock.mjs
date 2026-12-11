@@ -225,7 +225,7 @@ async function main() {
       };
       for (const cell of mine) {
         const t1 = Date.now();
-        const key = cache.key(mockCacheRecord(cell, { cell, frac: plan.frac, boxes: plan.boxes, mock: plan.mock, fmt, css: plan.css, probe: plan.probe, clearanceGap: CLEARANCE_GAP_PX }));   // --css / --probe / the clearance threshold / the boot store are inputs: editing any must miss
+        const key = cache.key({ ...mockCacheRecord(cell, { cell, frac: plan.frac, boxes: plan.boxes, mock: plan.mock, fmt, css: plan.css, probe: plan.probe, clearanceGap: CLEARANCE_GAP_PX }) });   // --css / --probe / the clearance threshold / the boot store are inputs: editing any must miss
         const hit = cache.get(key);
         if (hit) {
           const file = path.join(out, cell.id + ext);
