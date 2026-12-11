@@ -357,8 +357,8 @@ const ExtraRigs = (function () {
     }
     Tracks.sample(track, wrapS(track, p.sA - PE_BACK), _smpA);
     const side = p.side || 1, hw = _smpA.hw || 7;
+    _peEye[1] = _smpA.p[1] + PIT_EYE_UP;   // before resite: its prop test reads this shot's height, not the last one's (G330)
     resite(track, side * (hw + PIT_EYE_OUT), side * (hw + PIT_EYE_IN), _peEye);
-    _peEye[1] = _smpA.p[1] + PIT_EYE_UP;
     _peTap = false;
     _pe = { at: performance.now(), steer: c.steerCommand || 0 }; _peG = G;
     G.setCamMode(_pitIdx, { persist: false, owner: PE_OWNER, priority: 5, transient: true });

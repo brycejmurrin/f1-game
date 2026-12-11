@@ -260,7 +260,7 @@ function pitEntryRig({ motion = null, now = { t: 0 }, initialMode = 0 } = {}) {
     setCamMode(i, o) { calls.push(o); mode = o && o.release ? 0 : i; },
     store: { get: (k, d) => (k === "motion" ? motion : d), set() {} },
   };
-  return { ExtraRigs, G, calls, now, mode: () => mode };
+  return { ExtraRigs, G, calls, now, mode: () => mode, ctx };
 }
 const PITWALL = CAM_MODE_IDS.indexOf("pitwall");
 
@@ -437,4 +437,17 @@ test("drone: the flip hold decays without a dt and reset() clears it", () => {
   ExtraRigs.reset("drone");
   lams.length = 0; frame();
   assert.equal(lams[0], 2.4, "reset drops the hold");
+});
+
+test("pit-entry shot: resite's prop test sees THIS shot's eye height, not a stale one (G330)", () => {
+  const r = pitEntryRig();
+  const { ctx } = r;
+  const sample = ctx.Tracks.sample;
+  ctx.Tracks.sample = (track, s, out) => { sample(track, s, out); out.p[1] = 40; };   // the entry road sits 40 m up
+  const heights = [];
+  ctx.FlybyClear = { insideProp(_t, eye) { heights.push(eye[1]); return null; } };
+  r.G.player.s = 110; r.ExtraRigs.tickPitAuto(r.G);
+  assert.equal(r.mode(), PITWALL, "the shot is on air");
+  assert.ok(heights.length > 0, "resite ran its prop test");
+  assert.ok(heights.every((h) => h > 40), "every probe is above this shot's road: " + heights.join(","));
 });
