@@ -16,6 +16,8 @@
 // Re-pinned 2026-12-10 #10152 m3 (PR #10198): cota verts only: one signBoard whose face the road guard refuses
 // no longer leaves its bare 4-seg post (12 tris, nothing added; inst, models, lamps unchanged).
 //
+// Re-pinned 2026-12-11 #11030: landmark-kit basis offsets and sailCanopy member alignment (verts/models on singapore day/night).
+//
 // Run: node --test tests/unit/scenery-baked-models-pin.test.mjs   (~9 s: six builds)
 
 import { test } from "node:test";
@@ -34,8 +36,8 @@ const PINS = {
   "cota|inst": { verts: "8695a84321dc79c0", inst: "1fc467cddca1f93d", models: "72dca6e4591d20c5", lamps: "19531eed7326e25e" },
   "cota|copy": { verts: "a6c8fe3bb3b48631", inst: "1fc467cddca1f93d", models: "72dca6e4591d20c5", lamps: "19531eed7326e25e" },
   // #9722: relocating the tents and wave roof changes the soup and model transforms.
-  "singapore|inst|night": { verts: "2f56862b3a96ae90", inst: "ae98e8748cd530eb", models: "2b7353749eb47fbc", lamps: "3abdd2648860e169" },
-  "singapore|inst|day": { verts: "85335931cbf8519f", inst: "8344236be2d03869", models: "01aa735bcece7581", lamps: "3abdd2648860e169" },
+  "singapore|inst|night": { verts: "f5347da845716dfd", inst: "ae98e8748cd530eb", models: "cfad91dea3ce9263", lamps: "3abdd2648860e169" },
+  "singapore|inst|day": { verts: "96997cf71621f7f7", inst: "8344236be2d03869", models: "d0e7aba7471ee54e", lamps: "3abdd2648860e169" },
 };
 
 const ctx = buildContext();

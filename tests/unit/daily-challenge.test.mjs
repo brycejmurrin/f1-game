@@ -391,6 +391,20 @@ test("a lap on an OLDER day's plan never resets or rewinds the streak", () => {
   assert.equal(d.data().days["2026-10-04"].best, 69, "the older day's lap still counts for that day");
 });
 
+test("share card and share text report the same streak before today's lap is recorded", () => {
+  const { d, ctx } = load();
+  let cardStreak;
+  ctx.ShareCardData = { fromDaily: (_p, _e, _m, streak) => { cardStreak = streak; return {}; } };
+  d.open("2026-09-02"); d.record(80);
+  d.open("2026-09-03");
+  const result = d.shareResult();
+  const c = d.card(null);
+  assert.equal(result.streak, 1);
+  assert.equal(cardStreak, 1);
+  assert.match(c.text, /STREAK 1/);
+  assert.match(d.shareText(null), /STREAK 1/);
+});
+
 test("liveStreak() is the streak as it stands today: a chain whose last lap is older than yesterday reads 0", () => {
   const { d } = load();
   const today = d.dayKey(), y = new Date(today + "T00:00:00Z");

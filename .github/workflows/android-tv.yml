@@ -53,6 +53,12 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Validate Gradle wrapper JARs
+        # Checks every gradle-wrapper.jar in the repo against Gradle's published checksums (#10465).
+        uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          min-wrapper-count: 2
+
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -110,7 +116,10 @@ jobs:
           echo "$(basename "$apk"): $(stat -c %s "$apk") bytes" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "name=apex26-firetv-debug-${sha}" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - name: Upload the APK (push and Run workflow only)
+        # A pull_request run builds and checks the APK but publishes no installable artifact (#10465).
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.apk.outputs.name }}
           path: |

@@ -22,6 +22,38 @@ export const BANNER = `${APP}/android/app/src/main/res/drawable-xhdpi/banner.png
 export const CONFIG = `${APP}/capacitor.config.json`;
 export const GRADLE = `${APP}/android/app/build.gradle`;
 export const LIVE_URL = "https://brycejmurrin.github.io/f1-game/";
+/** Both Gradle wrappers in the repo (Fire TV and mobile/); each must pin its distribution's SHA-256. */
+export const WRAPPERS = [`${APP}/android/gradle/wrapper/gradle-wrapper.properties`, "mobile/android/gradle/wrapper/gradle-wrapper.properties"];
+/** build.gradle guards (#10465): [label, pattern] — each must stay in the Fire TV app's build.gradle. */
+export const GRADLE_GUARDS = [
+  ["signing guard (keystore vars)", /APEX_TV_KEYSTORE_PATH is set but/],
+  ["signing guard (keystore file)", /file\(apexKeystorePath\)\.isFile\(\)/],
+  ["signing guard (release task)", /needs APEX_TV_KEYSTORE_PATH/],
+  ["version guard APEX_VERSION_CODE", /throw new GradleException\("APEX_VERSION_CODE/],
+  ["version guard APEX_VERSION_NAME", /throw new GradleException\("APEX_VERSION_NAME/],
+];
+
+export const TV_WORKFLOW = ".github/workflows/android-tv.yml";
+export const BUILD_WORKFLOW = ".github/workflows/android-build.yml";
+const WRAPPER_VALIDATION = /^\s*uses: gradle\/actions\/wrapper-validation@[0-9a-f]{40} # v\d/m;
+const UPLOAD_GATE = /if: github\.event_name == 'push' \|\| github\.event_name == 'workflow_dispatch'/;
+
+/** Problems in the two Android workflows: SHA-pinned wrapper validation, and android-tv's APK upload event gate. */
+function checkWorkflows(text, problems) {
+  for (const rel of [TV_WORKFLOW, BUILD_WORKFLOW]) {
+    const yml = text(rel);
+    if (yml && !WRAPPER_VALIDATION.test(yml)) problems.push(`${rel}: no SHA-pinned gradle/actions/wrapper-validation step`);
+  }
+  const tv = text(TV_WORKFLOW);
+  const upload = tv.split(/\n(?=\s*- )/).find((step) => step.includes("actions/upload-artifact@"));
+  if (tv && upload && !UPLOAD_GATE.test(upload)) problems.push(`${TV_WORKFLOW}: the APK upload step needs the push/workflow_dispatch event gate`);
+}
+
+/** A config path that stays inside its directory: relative, no `..` segment, no drive or scheme. */
+export function safeRelPath(p) {
+  if (typeof p !== "string" || !p || p.startsWith("/") || p.startsWith("\\") || /^[A-Za-z]:|^[a-z]+:\/\//i.test(p)) return false;
+  return !p.split(/[\\/]/).includes("..");
+}
 
 /** Width and height from a PNG's IHDR chunk, or null when the bytes are not a PNG. */
 export function pngSize(buf) {
@@ -75,7 +107,17 @@ export function checkFiretv(read) {
     if (attr(leanback, "required") !== "false") problems.push("manifest: android.software.leanback must be declared required=false");
     if (/android\.permission\.CAMERA/.test(xml)) problems.push("manifest: CAMERA is a phone permission; the TV wrapper must not request it");
     if (attr(app, "usesCleartextTraffic") !== "false") problems.push('manifest: usesCleartextTraffic must be "false"');
+    if (attr(app, "allowBackup") !== "false") problems.push('manifest: <application> needs android:allowBackup="false"');
+    if (/android:debuggable\s*=/.test(xml)) problems.push("manifest: android:debuggable must not be set (the build type decides it)");
   }
+
+  for (const rel of WRAPPERS) {
+    const props = text(rel);
+    if (props && !/^distributionSha256Sum=[0-9a-f]{64}\s*$/m.test(props)) {
+      problems.push(`${rel}: distributionSha256Sum (64 hex, from services.gradle.org .sha256) is missing`);
+    }
+  }
+  checkWorkflows(text, problems);
 
   const banner = read(BANNER);
   if (!banner) problems.push(`${BANNER}: missing`);
@@ -93,11 +135,16 @@ export function checkFiretv(read) {
       const server = cfg.server || {};
       if (server.url !== LIVE_URL) problems.push(`${CONFIG}: server.url must be ${LIVE_URL} (the installed app follows deploys)`);
       if (server.cleartext) problems.push(`${CONFIG}: server.cleartext must stay off`);
+      const webDir = cfg.webDir || "www";
+      const webDirOk = safeRelPath(webDir);
+      if (!webDirOk) problems.push(`${CONFIG}: webDir ${webDir} must be a relative path with no '..' segment`);
       if (!server.errorPath) problems.push(`${CONFIG}: server.errorPath (the offline page) is missing`);
-      else if (!read(`${APP}/${cfg.webDir || "www"}/${server.errorPath}`)) problems.push(`${CONFIG}: errorPath ${server.errorPath} is not in ${cfg.webDir || "www"}/`);
+      else if (!safeRelPath(server.errorPath)) problems.push(`${CONFIG}: errorPath ${server.errorPath} must be a relative path with no '..' segment`);
+      else if (webDirOk && !read(`${APP}/${webDir}/${server.errorPath}`)) problems.push(`${CONFIG}: errorPath ${server.errorPath} is not in ${webDir}/`);
       if (cfg.android && cfg.android.webContentsDebuggingEnabled) problems.push(`${CONFIG}: webContentsDebuggingEnabled must not be committed true`);
       const gradle = text(GRADLE);
       if (gradle && !gradle.includes(`applicationId "${cfg.appId}"`)) problems.push(`${GRADLE}: applicationId differs from ${CONFIG} appId ${cfg.appId}`);
+      if (gradle) for (const [label, re] of GRADLE_GUARDS) if (!re.test(gradle)) problems.push(`${GRADLE}: ${label} is missing`);
       if (cfg.appId === "io.github.brycejmurrin.apex26") problems.push(`${CONFIG}: appId must differ from the phone app (mobile/)`);
     }
   }

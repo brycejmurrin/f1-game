@@ -7,7 +7,7 @@ import { DEPLOY, REPO } from "../../tools/ci/github-api.mjs";
 
 const sha = (c) => c.repeat(40);
 const pull = (h, o = {}) => ({ state: "open", head: { sha: h }, base: { ref: DEPLOY, repo: { full_name: REPO } }, labels: [{ name: "land" }], ...o });
-const okRows = () => Object.fromEntries(["open", "hold", "plan", "ci", "config", "raise"].map((k) => [k, { ok: true, evidence: "" }]));
+const okRows = () => Object.fromEntries(["open", "hold", "plan", "ci", "config", "raise", "memory"].map((k) => [k, { ok: true, evidence: "" }]));
 
 test("row 6: carRowsOnly reads a refusal of the car rows alone", () => {
   assert.deepEqual([...CAR_GATE_ROWS], ["config", "raise"]);
