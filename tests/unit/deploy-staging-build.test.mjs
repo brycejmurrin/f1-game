@@ -20,6 +20,7 @@ import path from "node:path";
 import { headSha, pagesBuild, stageSite, stampStaged } from "../../tools/desktop/stage.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { nodeRun } from "../helpers/node-run.mjs";
 
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const COMMITTED = JSON.parse(fs.readFileSync(path.join(ROOT, "version.json"), "utf8")).build;
@@ -113,6 +114,24 @@ test("stage.mjs --stamp-only stamps the tree already at --out and prints the bui
   const refused = spawnSync(process.execPath, ["tools/desktop/stage.mjs", "--out", empty, "--stamp-only", "--at", "4100", "--sha", SHA],
     { cwd: ROOT, encoding: "utf8" });
   assert.notEqual(refused.status, 0, "--stamp-only on an empty destination has nothing to stamp");
+});
+
+test("bump-cache --check fails a stale apex-build meta on an extra page (#10918 G208)", (t) => {
+  const dest = path.join(tmpDir(t, "stale-extra-meta"), "site");
+  stageSite(dest, { root: ROOT });
+  stampStaged(dest, { at: 4200, sha: SHA });
+  const check = () => nodeRun("tools/ci/bump-cache.mjs", ["--check", "--json", "--root", dest]);
+  const ok = check();
+  assert.equal(JSON.parse(ok.stdout).consistent, true, ok.stderr);
+  const page = ["controller.html", "overlay.html"].find((f) =>
+    fs.existsSync(path.join(dest, f)) && /name="apex-build" content="4200"/.test(fs.readFileSync(path.join(dest, f), "utf8")));
+  assert.ok(page, "an extra page carries the stamped apex-build meta");
+  const abs = path.join(dest, page);
+  fs.writeFileSync(abs, fs.readFileSync(abs, "utf8").replace('content="4200"', 'content="4199"'));
+  const v = JSON.parse(check().stdout);
+  assert.equal(v.consistent, false, "a stale extra-page meta is not consistent");
+  assert.ok(v.assetMismatches.some((m) => m.page === page && m.actual === 4199 && m.expected === 4200),
+    JSON.stringify(v.assetMismatches));
 });
 
 const pages = fs.readFileSync(path.join(ROOT, ".github/workflows/pages.yml"), "utf8");

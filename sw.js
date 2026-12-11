@@ -119,6 +119,7 @@ const STAMPED_LAZY = [
   "js/lighting/presets.js",
   "js/lighting/tuner-panel.js",
   "js/net/",
+  "js/overlay/render.js",
   "js/perf/bench-capture.js",
   "js/perf/bench-run.js",
   "js/perf/bench-summary.js",
@@ -333,11 +334,14 @@ function isRuntimeOnlyOptional(u) {
     || /^js\/xr\//.test(u)
     || /^js\/camera\/(tuner-panel|flyby-editor)\.js$/.test(u);
 }
-// Each Learn lesson has its own index.html; it must never boot the game as a fallback.
 // assets/hd/ (#7919 C0): a relative URL or a path. Pure.
 function isHdAsset(u) { return /(?:^|\/)assets\/hd\//.test(String(u)); }
+// Each Learn lesson has its own index.html; nothing under learn/ ever boots the game as a
+// fallback, the extensionless `learn/<slug>/` included (its relative assets 404 under the
+// lesson path in the game shell, #10919).
+function isLearnPath(pathname) { return /\/learn(?:\/|$)/.test(pathname); }
 function isShellDocument(url) {
-  if (/\/learn\/[^/]+\/index\.html$/.test(url.pathname)) return false;
+  if (isLearnPath(url.pathname)) return false;
   return /\/index\.html$/.test(url.pathname) || !/\.[A-Za-z0-9]+$/.test(url.pathname);
 }
 function isBackgroundOptional(u) {
@@ -772,8 +776,10 @@ async function precacheAssetLists() {
     // @gen-shell:sw-optional
     // ROOT PAGES — answered offline under their own URL, never by the game shell
     "controller.html",
-    // Shared companion scripts outside the game shell
+    "overlay.html",
+    // Companion-page scripts outside the game shell (controller.html, overlay.html)
     "js/ui/companion-return.js",
+    "js/overlay/render.js",
     // DEFERRED renderer backends (no <script> tag; injected on opt-in)
     "js/render/glx/shaders/glsl-chunks.js",
     "js/render/glx/shaders/glsl-lit.js",
@@ -827,7 +833,6 @@ async function precacheAssetLists() {
     "js/render/three/tlx-debug.js",
     "js/render/three/tlx-warmprobe.js",
     "js/render/three/tlx-softblit.js",
-    "js/render/shared/lod-select.js",
     "js/render/three/tlx.js",
     // LAZY_RACE — race payload every race needs
     "js/data/garage-entrance-motion.js",
@@ -2291,7 +2296,10 @@ self.addEventListener("fetch", (event) => {
       const ownURL = new URL(url.href);
       ownURL.search = "";
       ownURL.hash = "";
-      const own = (await matchPreferCurrent(req)) || (url.search && await matchPreferCurrent(ownURL.href));
+      const own = (await matchPreferCurrent(req)) || (url.search && await matchPreferCurrent(ownURL.href))
+        // A lesson directory URL answers from its precached index.html (#10919).
+        || (isLearnPath(url.pathname) && !/\.\w+$/.test(url.pathname)
+          && await matchPreferCurrent(ownURL.href.replace(/\/?$/, "/index.html")));
       if (own) return own;
       // The GAME shell answers only the game's own address ("/", a directory
       // URL, "/index.html", or an extensionless deep link). Another root page

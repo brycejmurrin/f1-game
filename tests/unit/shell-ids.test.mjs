@@ -137,3 +137,22 @@ test("companion return belongs to both standalone shells and does not exempt oth
     assert.deepEqual(scan(tmp).missing, [{id, site:"js/ui/title-menu.js:1"}]);
   } finally { fs.rmSync(tmp, { recursive:true, force:true }); }
 });
+
+test("single-quoted lookups are checked like double-quoted ones (#10918 G210)", () => {
+  const tmp = mkTmpDir("apex-shell-ids-quotes-");
+  try {
+    fs.mkdirSync(path.join(tmp, "js"));
+    fs.writeFileSync(path.join(tmp, "index.html"), '<div id="kept"></div>\n');
+    fs.writeFileSync(path.join(tmp, "js", "a.js"), [
+      "document.getElementById('kept');",
+      "document.getElementById('gone-a');",
+      "$('gone-b').onclick = 1;",
+      "document.querySelector('#gone-c .row');",
+      "document.querySelectorAll(\"#kept\");",
+    ].join("\n") + "\n");
+    const r = scan(tmp);
+    assert.deepEqual(r.missing.map((m) => m.id), ["gone-a", "gone-b", "gone-c"],
+      "a single-quoted id that is never declared must be reported");
+    assert.equal(r.dynamic.length, 0, "a quoted literal is not a dynamic read");
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});

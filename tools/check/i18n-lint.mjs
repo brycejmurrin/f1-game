@@ -20,6 +20,7 @@ import { exitIfHelp } from "../lib/cli-args.mjs";
 exitIfHelp(process.argv[1]?.endsWith("/i18n-lint.mjs") ? process.argv.slice(2) : [], "Usage: node tools/check/i18n-lint.mjs [options]\nLocale lint: unknown keys, placeholders, CLDR plurals; --guard bans new literals in migrated files.\n--help prints this and exits 0.");
 import fs from "node:fs";
 import path from "node:path";
+import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import * as espree from "espree";
 import { isMain } from "../lib/is-main.mjs";
@@ -29,7 +30,6 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 export const MIGRATED = "tests/data/i18n-migrated.json";
 export const ALLOWLIST = "tests/data/i18n-lint-allowlist.json";
 
-const PLURAL_RE = /\{(\w+)\s*,\s*plural\s*,\s*((?:\w+\s*\{[^}]*\}\s*)+)\}/g;
 const PLACEHOLDER_RE = /\{([A-Za-z_][\w]*)\}/g;
 const CONTROL_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
 const MOJIBAKE_RE = /Ã.|Â.|â€.|â„¢|â€™|â€œ|â€\u009d/;
@@ -42,19 +42,30 @@ function baseLang(lang) {
   return i < 0 ? tag : tag.slice(0, i);
 }
 
+let _parsePlurals = null;
+/** The runtime's own plural parser (js/core/i18n.js `_parsePlurals`): lint and game read one grammar (#10917). */
+export function parsePlurals(msg) {
+  if (!_parsePlurals) {
+    const file = path.join(ROOT, "js/core/i18n.js");
+    const ctx = vm.createContext({ Intl });
+    _parsePlurals = vm.runInContext(fs.readFileSync(file, "utf8") + "\n;I18n._parsePlurals", ctx, { filename: file });
+  }
+  return _parsePlurals(String(msg));
+}
+
 /** Named placeholders in a message, ignoring ICU plural wrappers' category labels. */
 export function extractPlaceholders(msg) {
   const s = String(msg);
-  const stripped = s.replace(PLURAL_RE, (_, anchor, body) => {
-    // Keep the plural anchor and any {name} inside category bodies.
+  // Keep the plural anchor and any {name} inside category bodies.
+  let stripped = "";
+  let at = 0;
+  for (const p of parsePlurals(s)) {
     const inner = [];
-    const re = /(\w+)\s*\{([^}]*)\}/g;
-    let m;
-    while ((m = re.exec(body))) {
-      for (const p of extractPlaceholders(m[2])) inner.push(p);
-    }
-    return `{${anchor}}` + inner.map((p) => `{${p}}`).join("");
-  });
+    for (const body of Object.values(p.forms)) inner.push(...extractPlaceholders(body));
+    stripped += s.slice(at, p.start) + `{${p.anchor}}` + inner.map((n) => `{${n}}`).join("");
+    at = p.end;
+  }
+  stripped += s.slice(at);
   const out = new Set();
   let m;
   PLACEHOLDER_RE.lastIndex = 0;
@@ -64,14 +75,28 @@ export function extractPlaceholders(msg) {
 
 /** Category → body map for the first ICU-lite plural in `msg`, or null. */
 export function extractPluralForms(msg) {
-  PLURAL_RE.lastIndex = 0;
-  const m = PLURAL_RE.exec(String(msg));
-  if (!m) return null;
-  const forms = Object.create(null);
-  const re = /(\w+)\s*\{([^}]*)\}/g;
-  let fm;
-  while ((fm = re.exec(m[2]))) forms[fm[1]] = fm[2];
-  return { anchor: m[1], forms };
+  const p = parsePlurals(msg)[0];
+  if (!p) return null;
+  return { anchor: p.anchor, forms: Object.assign(Object.create(null), p.forms) };
+}
+
+/** Inner HTML of the element carrying `id="<id>"`, balanced over its own tag name (null when absent). */
+export function htmlSectionById(html, id) {
+  const esc = id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const open = new RegExp(`<([a-zA-Z][\\w-]*)\\b[^>]*\\sid=["']${esc}["'][^>]*>`, "i").exec(html);
+  if (!open) return null;
+  const tag = open[1].toLowerCase();
+  const from = open.index + open[0].length;
+  const re = new RegExp(`<(/?)${tag}\\b[^>]*?(/?)>`, "gi");
+  re.lastIndex = from;
+  let depth = 1;
+  let m;
+  while ((m = re.exec(html))) {
+    if (m[1]) depth--;
+    else if (!m[2]) depth++;
+    if (depth === 0) return html.slice(from, m.index);
+  }
+  return html.slice(from);
 }
 
 export function pluralCategoriesFor(lang) {
@@ -474,10 +499,8 @@ export function guardMigrated(root = ROOT) {
     const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
     for (const sel of mig.html) {
       const id = sel.startsWith("#") ? sel.slice(1) : sel;
-      const re = new RegExp(`id=["']${id}["'][^>]*>([\\s\\S]*?)</`, "i");
-      const m = re.exec(html);
-      if (!m) continue;
-      const chunk = m[1];
+      const chunk = htmlSectionById(html, id);
+      if (chunk == null) continue;
       // Flag a text-bearing tag without data-i18n / data-i18n-attr nearby.
       const bare = />([^<]*[A-Za-z]{3,}[^<]*)</g;
       let bm;
