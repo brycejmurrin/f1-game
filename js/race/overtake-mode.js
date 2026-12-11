@@ -119,7 +119,9 @@ const OvertakeMode = (function () {
     // lapse at the next Activation with no chance to use it (#6546 P9). HOLD
     // it: it survives every Activation while the gate stays shut, and its one
     // usable lap starts at the first Activation with the gate open (the
-    // crossing that opens it, for the leader: arm() releases it there). Later
+    // crossing that opens it, for the leader: arm() releases it there). A
+    // mid-lap reopen does not release it: arm() refuses a held allowance until
+    // that Activation, so every car gets exactly one lap (#11033 G472). Later
     // grants with the gate open still lapse after one unused lap (B7.2.3(c)).
     if (c._otAct = (c.lap | 0) > c._otLap) {
       c._otLap = c.lap | 0;
@@ -141,7 +143,7 @@ const OvertakeMode = (function () {
   function arm(c, gate, speedOK) {
     if (!(c._otShut = !gate) && c._otAct) c._otHold = false;
     if (!gate) { if (c.otOn) note(c, CUT); c.otOn = false; }
-    return c.otArmed = !!gate && !!speedOK && c.otE > 0 && !c.otOn;
+    return c.otArmed = !!gate && !!speedOK && c.otE > 0 && !c.otOn && !c._otHold;
   }
 
   // After the fire decision. A HUMAN's press toggles (the button is an edge,

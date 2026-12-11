@@ -304,13 +304,25 @@ const F1API = (function () {
   // Both /position and /intervals stream one row per sample, not per driver:
   // this folds a list down to each driver_number's most recent row. Shared by
   // the plain and delta (live*) variants of both endpoints.
+  // ISO stamp → microseconds since the epoch (NaN when undated). OpenF1 sends
+  // microseconds ("…:35.292417+00:00"); Date.parse keeps only milliseconds, and two
+  // rows inside one ms must still order (G276). 1.8e15 µs is well inside 2^53.
+  function isoMicros(s) {
+    const ms = Date.parse(s);
+    if (!Number.isFinite(ms)) return NaN;
+    const frac = /T[^.]*\.(\d+)/.exec(String(s));
+    return ms * 1000 + (frac ? +(frac[1] + "000000").slice(3, 6) : 0);
+  }
   function latestByDriver(list) {
     const latest = {};
     for (let i = 0; i < list.length; i++) {
       const row = list[i];
       if (!row || row.driver_number == null) continue;
       const prev = latest[row.driver_number];
-      if (!prev || String(row.date || "") >= String(prev.date || "")) latest[row.driver_number] = row;
+      if (!prev) { latest[row.driver_number] = row; continue; }
+      // Parsed times: string order put "" first and misread mixed precision/offsets (G276).
+      const t = isoMicros(row.date), pt = isoMicros(prev.date);
+      if (!(pt > t) && (Number.isFinite(t) || !Number.isFinite(pt))) latest[row.driver_number] = row;
     }
     return latest;
   }
@@ -338,7 +350,7 @@ const F1API = (function () {
     let cursor = null;
     for (let i = 0; i < list.length; i++) {
       const d = list[i] && list[i].date;
-      if (typeof d === "string" && (!cursor || d > cursor)) cursor = d;
+      if (typeof d === "string" && Number.isFinite(isoMicros(d)) && (!cursor || isoMicros(d) > isoMicros(cursor))) cursor = d;
     }
     return cursor;
   }
@@ -477,7 +489,7 @@ const F1API = (function () {
       let best = null;
       for (let i = 0; i < laps.length; i++) {
         const l = laps[i];
-        if (l.lapDuration === null || !l.dateStart || l.isPitOut) continue;
+        if (!(l.lapDuration > 0) || !l.dateStart || l.isPitOut) continue;   // 0 or negative is a bad row, not a record (G277)
         if (!best || l.lapDuration < best.lapDuration) best = l;
       }
       return best;

@@ -15,6 +15,10 @@ Fragment: `ratchets.d/cursor--ui-flows-r9-a3f1c2.json`.
 `(tree) eagerCodeBytes` 4076695 → **4076725** (+30). Deliberate raise past the absorb: pause-opts synthetic event stubs `stopImmediatePropagation` for shield-block path (#11069 ship blocker).
 `(tree) assertPinsAll` 11145 → **11147** (+2). Deliberate raise past the absorb: shared `ready()` mock and composing-Escape coverage plus shield mock assert.
 Fragment: `ratchets.d/cursor--ui-flows-r9-a3f1c2.json`.
+## 2026-12-11 — PR #<n> (cursor/loopback-event-cap-d5c336): loopback EVENT_OUT_CAP mirrors rtc wire (#11022)
+
+`(tree) typeofGuards` 2297 → **2298** (+1). Deliberate raise past the absorb: loopback reads `NetRtc.EVENT_*` wire tables at send time (`typeof NetRtc`).
+Fragment: `ratchets.d/cursor--loopback-event-cap-d5c336.json`.
 
 ## 2026-12-10 — cursor/hud-btn160-gearbox-speed-32ca: chase gearbox and speed clear at button 160 (#10854)
 
@@ -27,6 +31,10 @@ Fragment: `ratchets.d/cursor--hud-btn160-gearbox-speed-32ca.json`.
 
 `(tree) eagerCodeBytes` 4061717 → **4062155** (+438). Deliberate raise past the absorb: `js/career/save-migrate.js` (boot) gained `SPARE_PAST_CAP`, `CAREER_SEASON_CAP`, the one `capExempt` assignment, and those two export names. The rollover check stays in the lazy career bundle.
 Fragment: `ratchets.d/cursor--career-cap-spare-existing-5d1e84.json`.
+## 2026-12-11 — PR #<n> (cursor/vh-svh-garage-bars-a59e07): garage cinema bars vh/svh pair (#10981)
+
+`css/carsetup.css lines` 2173 → **2177** (+4). Deliberate raise past the absorb: `body[data-ga-bars]` letterbox pseudo-elements gain the `11vh` / `11svh` fallback pair (same contract as `css/loading.css`).
+Fragment: `ratchets.d/cursor--vh-svh-garage-bars-a59e07.json`.
 ## 2026-12-11 — PR #<n> (cursor/cockpit-mirror-pill-gap-9e5f13): portrait #hud-mirror cap clears #btn-cam (#10907)
 
 `css/hud.css codeLines` 2318 → **2329** (+11). Deliberate raise past the absorb: a portrait-phone rule caps `--mir-w` so the centred mirror's painted right edge stops left of `#btn-cam`.

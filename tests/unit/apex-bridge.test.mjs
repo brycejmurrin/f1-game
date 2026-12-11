@@ -2269,3 +2269,33 @@ test("#10623: findings reads the live #game helper on webgl2 only; any other api
     { api: "webgl2", ok: true, redundant: { uniform1f: 3 }, created: 0 },
   ]);
 });
+
+test("#11031 G454 pollDelay: an HTTP-date or junk Retry-After gives a finite delay at or above the floor", () => {
+  const { api } = load({ search: "" });
+  const now = Date.parse("2026-12-11T18:00:00Z");
+  const d = (r, baseMs = 4000) => plain(api.pollDelay(r, { baseMs, now, errors: 0 }));
+  const date = d(res(429, { "retry-after": "Fri, 11 Dec 2026 18:00:45 GMT" }));
+  assert.ok(Number.isFinite(date.ms), "an HTTP-date must not become NaN");
+  assert.equal(date.ms, 45000, "the HTTP-date's distance from now");
+  assert.equal(d(res(429, { "retry-after": "Fri, 11 Dec 2026 17:00:00 GMT" })).ms, 4000, "a past date holds the floor");
+  for (const junk of ["soon", "", "NaN"]) {
+    const r = d(res(403, { "retry-after": junk }));
+    assert.ok(Number.isFinite(r.ms) && r.ms >= 4000, `retry-after ${JSON.stringify(junk)} → ${r.ms}`);
+  }
+  const badReset = d(res(200, { "x-ratelimit-remaining": 3, "x-ratelimit-reset": "later" }));
+  assert.ok(Number.isFinite(badReset.ms) && badReset.ms >= 4000, "a junk reset header cannot reach setTimeout as NaN");
+});
+
+test("#11031 G455 snapEncode: q is clamped to [0.1, 1], so Infinity and 0.05 terminate", () => {
+  const { api } = load({ search: "" });
+  const big = "x".repeat(api.SNAP_MAX + 1);
+  for (const q of [Infinity, 1e9, 0.05, -1, "x", undefined]) {
+    const seen = [];
+    assert.throws(() => api.snapEncode((qq) => { seen.push(qq); assert.ok(seen.length < 20, "q loop spun"); return big; }, q), /at q 0\.1/);
+    assert.ok(seen.length >= 1 && seen.length <= 10, `q ${q}: ${seen.length} encodes`);
+    assert.equal(seen.at(-1), 0.1);
+  }
+  assert.deepEqual(plain(api.snapEncode(() => "ok", 0.05)), { q: 0.1, url: "ok" }, "q under 0.1 encodes once at 0.1");
+  assert.deepEqual(plain(api.snapEncode(() => "ok", Infinity)), { q: 1, url: "ok" });
+  assert.deepEqual(plain(api.snapEncode(() => "ok")), { q: 0.6, url: "ok" });
+});

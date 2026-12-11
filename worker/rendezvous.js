@@ -290,7 +290,7 @@ export default {
     // rateAllowed() (which only keys GET/POST) and still allocate a billable
     // object just to be told 405 inside it.
     if (request.method !== "GET" && request.method !== "POST") {
-      return json({ error: "method" }, 405, { allow: "GET, POST, OPTIONS" });
+      return withOrigin(json({ error: "method" }, 405, { allow: "GET, POST, OPTIONS" }), origin);
     }
 
     // Rate-limit GET/POST before path matching. Junk `/v3/r/...` and legacy

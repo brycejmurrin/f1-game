@@ -222,7 +222,10 @@ const ScreenLooks = (function () {
     const s = screen(id), n = s && knobOf(s, k);
     if (!n) return undefined;
     const l = read(id);
-    l[k] = clampKnob(n, n.kind === "range" ? Number(v) : v);
+    // Number(null|""|false) is 0, which clamps to min: a non-number keeps the stored value (#11000 G269).
+    const num = typeof v === "number" || (typeof v === "string" && v.trim() !== "") ? Number(v) : NaN;
+    if (n.kind === "range" && !Number.isFinite(num)) return l[k];
+    l[k] = clampKnob(n, n.kind === "range" ? num : v);
     save(id, l);
     apply(id);
     changed(id, !!n.reflow);
@@ -232,6 +235,7 @@ const ScreenLooks = (function () {
   // so any cosmetic or accessibility changes made meanwhile survive.
   function resetGeometry(id, keys, mode) {
     const s = screen(id);
+    if (!s) return false;
     const raw = { ...store.get(s.key, null) };
     for (const key of keys) delete raw[key];
     const durable = mode !== "save" || store.set(s.key, Object.keys(raw).length ? raw : null);

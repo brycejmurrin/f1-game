@@ -117,7 +117,7 @@ const OverlayRender = (function () {
         out.el.style.transform = "translate3d(0," + ((Math.max(1, row.pos) - 1) * 34) + "px,0)";
         text(out.pos, row.pos);
         text(out.code, row.code);
-        text(out.gap, row.out ? "OUT" : row.pos === 1 ? "LEADER" : row.pit ? "PIT" : row.interval == null ? "" : "+" + Number(row.interval).toFixed(2));
+        text(out.gap, row.out ? "OUT" : row.pos === 1 ? "LEADER" : row.pit ? "PIT" : row.interval == null ? "" : "+" + Math.max(0, Number(row.interval)).toFixed(2));
         text(out.tyre, row.tyre || "");
         out.team.style.background = row.team || "";
         const plate = rgbOf(row.team) ? row.team : "";
@@ -214,11 +214,11 @@ const OverlayRender = (function () {
       caption: { id: "waiting", who: "APEX 26", text: "Waiting for a broadcast feed", kind: "status" },
     });
   }
-  // deps: { now(), setInterval(fn, ms), clearInterval?(id) }. Returns { frame, check, stop }.
+  // deps: { now(), setInterval(fn, ms), clearInterval?(id), hello?(), waiting? }. Returns { frame, check, stop }.
   function watch(painter, deps) {
     const now = deps.now;
     const clearInt = deps.clearInterval || ((id) => clearInterval(id));
-    let lastAt = null, timer = 0, open = true, waiting = false, host = "";
+    let lastAt = null, timer = 0, open = true, waiting = !!deps.waiting, host = "";
     const hello = () => { if (typeof deps.hello === "function") deps.hello(); };
     function check() {
       if (!open) return false;
@@ -276,6 +276,7 @@ const OverlayRender = (function () {
         const start = () => {
           let sub = null;
           const feed = watch(painter, {
+            waiting: true,
             now: () => performance.now(),
             setInterval: (fn, ms) => window.setInterval(fn, ms),
             clearInterval: (id) => window.clearInterval(id),

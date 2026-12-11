@@ -72,7 +72,7 @@ function boot(initOpts) {
   sb.window = sb;
   const ctx = vm.createContext(sb);
   vm.runInContext(read("js/core/mat4.js"), ctx, { filename: absSrc("js/core/mat4.js") });
-  for (const f of ["js/input/bindings.js", "js/input/pad-menu.js", "js/input/haptics.js", "js/input/pedal-travel.js", "js/input/hold-buttons.js", "js/input/input.js"])
+  for (const f of ["js/input/bindings.js", "js/input/pad-menu.js", "js/input/haptics.js", "js/input/pedal-travel.js", "js/input/hold-buttons.js", "js/input/controller-profiles.js", "js/input/input.js"])
     vm.runInContext(read(f), ctx, { filename: absSrc(f) });
   const Input = vm.runInContext("Input", ctx);
   const canvas = el();
@@ -1066,4 +1066,71 @@ test("#8168: a latch armed then slid onto BRAKE is committed; a later cancel of 
   assert.equal(Input.throttleLatched(), true);
   (listeners.pointercancel || []).forEach((f) => f({ pointerId: 7 }));
   assert.equal(Input.throttleLatched(), true, "the contact had already left GAS");
+});
+
+// #11002 G289: a wheel whose throttle is a mapped pedal AXIS (no button) must be
+// able to toggle the latch — the toggle used to listen to button edges only.
+test("GAS TOGGLE: an axis-only throttle toggles the latch on each fresh push past half travel (#11002)", () => {
+  const { Input, pad, poll } = bootPad();
+  Input.setHoldMode({ throttle: "toggle", lookBack: "toggle" });
+  Input.setPadAxisMap({ steer: 0, throttle: 2, throttleRest: 0, throttleFar: 1 });
+  pad.axes = [0, 0, 0, 0];
+  poll();
+  assert.equal(Input.throttleLevel(), 0, "pedal at rest: no gas");
+  pad.axes[2] = 1; poll(); poll();
+  assert.equal(Input.throttleLevel(), 1, "a full pedal push latches gas, and holding it does not flip again");
+  pad.axes[2] = 0; poll();
+  assert.equal(Input.throttleLevel(), 1, "lifting the pedal keeps the latch");
+  pad.axes[2] = 0.3; poll();
+  assert.equal(Input.throttleLevel(), 1, "a push short of half travel is not an edge");
+  pad.axes[2] = 1; poll();
+  assert.equal(Input.throttleLevel(), 0, "a second full push unlatches");
+});
+
+// #11002 G290: the pause branch ran before the chord guard, so Ctrl/Cmd/Alt+P paused.
+test("Ctrl+P, Cmd+P and Alt+P do not pause; a bare P still does (#11002)", () => {
+  let pauses = 0;
+  const { listeners } = boot({ onPause: () => { pauses++; } });
+  const key = (mods) => (listeners.keydown || []).forEach((f) => f({ code: "KeyP", key: "p", isTrusted: true,
+    repeat: false, preventDefault() {}, ...mods }));
+  for (const mod of ["ctrlKey", "metaKey", "altKey"]) key({ [mod]: true });
+  assert.equal(pauses, 0, "a browser chord is not PAUSE");
+  key({});
+  assert.equal(pauses, 1, "plain P pauses");
+});
+
+// #11002 G288: under a timed hold (buildMs) resting climbs to holdEnd; a full reverse
+// slide must unwind from there to 0, not by `start` (which left most of the pedal on).
+test("a full reverse slide after a timed hold returns the pedal to 0 (#11002)", () => {
+  const { model } = boot();
+  const profile = { press: "progressive", start: 12, holdEnd: 100, buildMs: 400, direction: "up", travel: 90 };
+  assert.equal(model.level(profile, 0, 1), 1, "the hold built to holdEnd");
+  assert.equal(model.level(profile, -90, 1), 0, "a full reverse slide lifts it completely");
+  assert.ok(Math.abs(model.level(profile, -45, 1) - 0.5) < 1e-9, "half the slide is half the pedal");
+  assert.ok(Math.abs(model.level(profile, -90, 0)) < 1e-9, "without a hold the same slide still ends at 0");
+});
+
+// Review of #11002: a trigger that is BOTH the bound throttle button and the mapped axis
+// flips the latch once per push, whichever edge lands first; entering toggle mode with the
+// pedal already down is not an edge.
+test("GAS TOGGLE: one push that is both a bound button and the mapped axis toggles once (#11002)", () => {
+  const { Input, pad, poll, button } = bootPad();
+  Input.setHoldMode({ throttle: "toggle", lookBack: "toggle" });
+  Input.setPadAxisMap({ steer: 0, throttle: 2, throttleRest: 0, throttleFar: 1 });
+  for (const order of ["button-first", "axis-first"]) {
+    const before = Input.throttleLevel();
+    if (order === "button-first") { button(7, true); pad.axes[2] = 0.2; poll(); pad.axes[2] = 1; poll(); }
+    else { pad.axes[2] = 1; poll(); button(7, true); poll(); }
+    assert.equal(Input.throttleLevel(), 1 - before, `${order}: exactly one flip`);
+    button(7, false); pad.axes[2] = 0; poll();
+  }
+});
+
+test("GAS TOGGLE: switching to toggle with the axis pedal already down does not latch (#11002)", () => {
+  const { Input, pad, poll } = bootPad();
+  Input.setPadAxisMap({ steer: 0, throttle: 2, throttleRest: 0, throttleFar: 1 });
+  pad.axes[2] = 1; poll();
+  Input.setHoldMode({ throttle: "toggle", lookBack: "toggle" });
+  poll();
+  assert.equal(Input.throttleLevel(), 0, "a pedal held across the mode switch is not a fresh push");
 });

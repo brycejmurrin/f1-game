@@ -44,18 +44,20 @@ function run({ hz = 120, cost, frames = 7200, mobile = false, dpr = 2, css = 100
   PerfGov.sentinelArm(true);
   const chaseAtStart = PerfGov.chaseMs ? PerfGov.chaseMs() : 0;
   const tail = [];
-  const raf = vsync(hz, cost);
+  const raf = vsync(hz, (s, i) => cost(s, i, PerfGov.tier()));
+  const restores = [];   // [frame, tier, scale] for each tier restore
   for (let i = 0; i < frames; i++) {
-    const ms = raf(scale, i);
+    const ms = raf(scale, i), was = PerfGov.tier();
     PerfGov.tick(ms, RenderRate.drew());
     RenderRate.observe(ms);
     RenderRate.gate(ms / 1000, ms, false, true);
     if (i >= frames - 1200) tail.push(ms);
     minScale = Math.min(minScale, scale); maxTier = Math.max(maxTier, PerfGov.tier());
+    if (PerfGov.tier() < was) restores.push([i, PerfGov.tier(), scale]);
   }
   const fast = tail.filter((ms) => ms < 1000 / hz + 0.01).length / tail.length;
   return { PerfGov, RenderRate, scale, moves, minScale, maxTier, tier: PerfGov.tier(), futile: PerfGov.chaseFutile ? PerfGov.chaseFutile() : false, chaseAtStart, fast,
-    displayMs: RR.displayMs() };
+    displayMs: RR.displayMs(), restores };
 }
 
 // Fill-bound like the Mac at 100% zoom: 23 ms at full scale (every third vsync at 120 Hz), under 8.3 ms near 0.55.
@@ -158,3 +160,17 @@ test("a catch-up burst of short rAF intervals in a 60 Hz menu does not arm the c
   assert.equal(r.chaseAtStart, 0);
 });
 
+
+test("#11004 G302: under the chase a shed feature comes back only at full resolution", () => {
+  // A heavy start sheds a tier at full scale (the 60 fps ladder), then a fill-bound race the chase holds at 0.5 with an
+  // EMA near 9.4 ms: inside the ladder's 60 fps restore band but above the chase's climb band, so the scale never
+  // climbs. The old governor restored the tier there, at half resolution.
+  const heavy = (i, t) => (i % 20 === 0 ? 12 : 30 - t * 4);
+  const r = run({ cost: (s, i, t) => (i < 450 ? heavy(i, t) : 1 + 16 * s * s + (i % 7 === 0 ? 8 : 0)) });
+  assert.ok(r.maxTier >= 1, `the heavy start shed a feature (${r.maxTier})`);
+  assert.ok(r.chaseAtStart > 0 && !r.futile, "the chase stays armed");
+  assert.ok(r.scale < 1, `the chase holds the scale below full (${r.scale})`);
+  const low = r.restores.filter(([, , s]) => s < 1 - 1e-9);
+  assert.deepEqual(low, [], "no tier restore below full scale: " + JSON.stringify(r.restores));
+  assert.ok(r.tier >= 1, "the shed feature waits for full resolution");
+});

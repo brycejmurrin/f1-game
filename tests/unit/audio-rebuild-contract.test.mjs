@@ -69,3 +69,81 @@ test("battle-earcon: busy() is false after a rebuild while a cue was active", as
   gen = 2; t = 0;   // rebuilt context: new generation, near-0 clock
   assert.equal(svc.busy(), false, "old-clock end no longer holds busy");
 });
+
+// #11006 (Gemini R10 Track 5).
+// G351: a mid-race context rebuild with the SAMPLE core running must restart the engine. dropGraph() resets
+//   samplesReady, so the restart takes the synth path, which builds no sub-octave osc; a sub-osc kept from the
+//   closed context was start()ed again (InvalidStateError) and the engine stayed dead.
+// G356: a NaN collision side pans to 0; setValueAtTime(NaN) throws in Web Audio.
+// Harness below: nodes that behave like a closed context's, a strict AudioParam, the real rivals.js pool.
+const unref = (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; };
+function bootStrict() {
+  const contexts = [], pans = [];
+  const mk = () => {
+    const c = { currentTime: 0, state: "running", sampleRate: 8000 };
+    // Web Audio: a non-finite param value throws TypeError; start() on a node of a closed context throws.
+    const param = (v, log) => {
+      const set = (x) => { if (!Number.isFinite(x)) throw new TypeError("non-finite AudioParam value"); if (log) log.push(x); };
+      return { value: v, setTargetAtTime: set, setValueAtTime: set, linearRampToValueAtTime: set, exponentialRampToValueAtTime: set, cancelScheduledValues() {} };
+    };
+    const node = () => ({ connect: (t) => t, disconnect() {},
+      start() { if (c.state === "closed") throw new Error("InvalidStateError: start() on a closed context's node"); }, stop() {},
+      gain: param(1), frequency: param(440), detune: param(0), Q: param(1), playbackRate: param(1), pan: param(0, pans), loopStart: 0, loopEnd: 0 });
+    Object.assign(c, { destination: node(),
+      createGain: node, createBiquadFilter: node, createOscillator: node, createWaveShaper: node, createBufferSource: node, createStereoPanner: node,
+      createConvolver: node,
+      createDynamicsCompressor: () => Object.assign(node(), { threshold: param(0), knee: param(0), ratio: param(0), attack: param(0), release: param(0) }),
+      createBuffer: (ch, len, sr) => ({ sampleRate: sr, length: len, duration: len / sr, numberOfChannels: ch, getChannelData: () => new Float32Array(len), copyToChannel() {} }),
+      decodeAudioData: (ab, res) => res({ duration: 1, length: 8000, sampleRate: 8000, numberOfChannels: 1,
+        getChannelData: () => Float32Array.from({ length: 8000 }, (_, i) => Math.sin(i * 2 * Math.PI / 80)) }),
+      resume: () => Promise.resolve(), suspend: () => Promise.resolve(), close: () => { c.state = "closed"; return Promise.resolve(); } });
+    contexts.push(c); return c;
+  };
+  const sb = { Math, console, Object, Array, Number, String, JSON, Map, Set, WeakMap, Promise, Date, Error, TypeError, parseFloat, parseInt, isFinite, Float32Array,
+    Log: { info() {}, warn() {}, debug() {}, error() {} },
+    document: { addEventListener() {}, hidden: false }, addEventListener() {}, removeEventListener() {},
+    setTimeout: unref, clearTimeout, navigator: {}, AudioContext: function () { return mk(); },
+    fetch: () => Promise.resolve({ ok: true, status: 200, arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) }) };
+  sb.window = sb; sb.globalThis = sb;
+  const v = vm.createContext(sb);
+  for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/audio/tone-model.js", "js/audio/signal.js", "js/audio/rivals.js",
+    "js/audio/soundtrack.js", "js/audio/radio-fx.js", "js/audio/mix-duck.js", "js/audio/cues.js", "js/audio/venue.js",
+    "js/audio/engine-ctx.js", "js/ui/platform-session.js", "js/audio/engine.js"]) vm.runInContext(read(f), v, { filename: absSrc(f) });
+  return { A: vm.runInContext("GameAudio", v), R: vm.runInContext("RivalAudio", v), contexts, pans };
+}
+function rebuild(A, contexts) {   // the stalled-resume gesture path of audio-rebuild-contract.test.mjs
+  const now = { v: 10000 };
+  contexts[contexts.length - 1].state = "interrupted";
+  const realNow = Date.now; Date.now = () => now.v;
+  try { A.init(); now.v += 1000; A.init(); } finally { Date.now = realNow; }
+}
+
+test("G351: a rebuild with the sample core running restarts the engine without throwing", async () => {
+  const { A, contexts } = bootStrict();
+  A.init(); await flush();
+  assert.equal(A.debug().samplesReady, true, "precondition: the engine sample decoded");
+  A.startEngine();
+  assert.equal(A.debug().usingSamples, true, "precondition: the sample core is running");
+  assert.ok(A.probe.subHz() > 0, "precondition: the sample core built its sub-octave osc");
+  assert.doesNotThrow(() => rebuild(A, contexts), "the rebuild's engine restart does not throw");
+  assert.equal(contexts.length, 2, "exactly one rebuild");
+  assert.equal(contexts[0].state, "closed");
+  assert.equal(A.debug().engineOn, true, "the engine note is back on the new context");
+  assert.equal(A.debug().usingSamples, false, "restarted on the synth voice until the samples reload");
+  assert.equal(A.probe.subHz(), 0, "no sub-octave osc carried over from the closed context");
+});
+
+test("G356: a NaN collision side pans to 0 without throwing", async () => {
+  const { A, R, pans } = bootStrict();
+  A.init(); await flush();
+  A.startEngine();
+  assert.equal(A.debug().engineOn, true);
+  assert.doesNotThrow(() => A.collision(0.8, false, NaN), "engine collision with a NaN side");
+  assert.doesNotThrow(() => A.collision(0.8, true, "left"), "a non-numeric side is centred too");
+  assert.ok(pans.every(Number.isFinite), "no non-finite pan reached a panner");
+  pans.length = 0;
+  let ok;
+  assert.doesNotThrow(() => { ok = R.engineVoices.scheduleContact("bump", 0.8, NaN, 1, true); }, "rivals contact with a NaN pan");
+  assert.equal(ok, true, "the contact still plays");
+  assert.deepEqual(pans, [0], "centred");
+});

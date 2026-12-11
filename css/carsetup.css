@@ -1977,7 +1977,11 @@ body:not(.desktop) #carsetup #cs-customize {
    (setup-camera.js sequenceLook). Over the canvas, under the garage sheet (35),
    so SKIP and STOP PREVIEW stay on top and tappable. */
 body[data-ga-bars]::before, body[data-ga-bars]::after {
-  content: ""; position: fixed; left: 0; right: 0; height: 11vh; background: var(--bg); z-index: var(--z-ga-bars); pointer-events: none;
+  content: ""; position: fixed; left: 0; right: 0;
+  /* svh after vh: iOS toolbar makes vh tall; same pair as css/loading.css cinema bars. */
+  height: 11vh;
+  height: 11svh;
+  background: var(--bg); z-index: var(--z-ga-bars); pointer-events: none;
 }
 body[data-ga-bars]::before { top: 0; }
 body[data-ga-bars]::after { bottom: 0; }

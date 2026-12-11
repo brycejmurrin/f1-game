@@ -480,9 +480,16 @@ const ApexBridge = (function () {
     const c = document.createElement("canvas");
     c.width = w; c.height = Math.max(1, Math.round(src.height * w / src.width));
     c.getContext("2d").drawImage(src, 0, 0, c.width, c.height);
-    for (let q = Number(args && args.q) || 0.6; q >= 0.1; q = Math.round((q - 0.1) * 10) / 10) {
-      const url = c.toDataURL("image/jpeg", q);
-      if (url.length <= SNAP_MAX) return { w: c.width, h: c.height, q, from: src.id, fresh, chars: url.length, jpeg: url };
+    const enc = snapEncode((q) => c.toDataURL("image/jpeg", q), args && args.q);
+    return { w: c.width, h: c.height, q: enc.q, from: src.id, fresh, chars: enc.url.length, jpeg: enc.url };
+  }
+  // Step q down by 0.1 from the asked value until the JPEG fits SNAP_MAX. q is clamped to [0.1, 1] first: a q under
+  // 0.1 skipped the loop and threw, and Infinity never stepped down (Infinity - 0.1), so it spun forever.
+  function snapEncode(encode, askQ) {
+    const n = Number(askQ);
+    for (let q = n > 0 ? Math.min(1, Math.max(0.1, Math.round(Math.min(n, 1) * 10) / 10)) : 0.6; q >= 0.1; q = Math.round((q - 0.1) * 10) / 10) {
+      const url = encode(q);
+      if (url.length <= SNAP_MAX) return { q, url };
     }
     throw new Error("snapshot over " + SNAP_MAX + " chars at q 0.1; ask a smaller w");
   }
@@ -1580,11 +1587,16 @@ const ApexBridge = (function () {
     const baseMs = ctx.baseMs, now = ctx.now, errors = ctx.errors || 0;
     if (!res) return { ms: Math.min(60000, baseMs * 2 ** Math.min(errors, 4)), why: "network error x" + errors };
     const h = (n) => (res.headers && res.headers.get ? res.headers.get(n) : null);
-    const num = (n) => (h(n) == null ? null : Number(h(n)));
-    const remaining = num("x-ratelimit-remaining"), reset = num("x-ratelimit-reset"), retry = num("retry-after");
+    // A header that is absent or not a finite number reads as null: NaN slipped through min/max into setTimeout(NaN),
+    // a ~0 ms poll while rate-limited.
+    const num = (n) => { const v = h(n); if (v == null || String(v).trim() === "") return null; const x = Number(v); return Number.isFinite(x) ? x : null; };
+    const remaining = num("x-ratelimit-remaining"), reset = num("x-ratelimit-reset");
+    // Retry-After is delay-seconds OR an HTTP-date (RFC 9110 §10.2.3).
+    const retryRaw = h("retry-after"), retryDate = retryRaw != null && num("retry-after") == null ? Date.parse(String(retryRaw)) : NaN;
+    const retryMs = num("retry-after") != null ? num("retry-after") * 1000 : Number.isFinite(retryDate) ? Math.max(0, retryDate - now) : null;
     const untilReset = reset == null ? null : Math.max(0, reset * 1000 - now) + 1000;
     if (res.status === 403 || res.status === 429) {
-      const ms = retry != null ? retry * 1000 : remaining === 0 && untilReset != null ? untilReset : 60000;
+      const ms = retryMs != null ? retryMs : remaining === 0 && untilReset != null ? untilReset : 60000;
       return { ms: Math.min(RATE_MAX_WAIT_MS, Math.max(baseMs, ms)), why: "rate limited (" + res.status + ")" };
     }
     if (res.status >= 500) return { ms: Math.min(60000, baseMs * 2 ** Math.min(errors, 4)), why: "server " + res.status };
@@ -1783,7 +1795,7 @@ const ApexBridge = (function () {
     status: () => (_run ? postStatus(_run) : Promise.resolve(null)), statusDue: () => (_run ? _run.statusDue : 0), BATCH_MAX,
     READ_CMDS, CALL_READ, isRead, leaseOf, notDriver, PLANS, PLAN_STEPS_MAX, planSteps, drain, OUTBOX_TRIES, OUTBOX_MAX,
     outbox: () => (_run ? _run.outbox.length : 0), backoff: () => (_run ? _run.backoff : 0),
-    pollDelay, POLL_MS, POLL_BUSY_MS, HIDDEN_POLL_MS, REQ_MS, BUSY_TAIL_MS, RATE_LOW, RATE_FLOOR, RATE_MAX_WAIT_MS,
+    pollDelay, snapEncode, SNAP_MAX, POLL_MS, POLL_BUSY_MS, HIDDEN_POLL_MS, REQ_MS, BUSY_TAIL_MS, RATE_LOW, RATE_FLOOR, RATE_MAX_WAIT_MS,
     pollPlan: () => (_run ? pollPlan(_run, Date.now()) : null),
     active: () => !!_run };
 })();

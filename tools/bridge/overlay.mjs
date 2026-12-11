@@ -11,10 +11,12 @@
  * token only in the Authorization header). The SVG's viewBox is the page viewport in CSS px; the snap is stretched over
  * it (the canvas fills the viewport). Box colours: controls cyan, headings / roles amber, other ids green; a disabled
  * control is dashed. Prints the SVG path. Issue #6582 unit 5 / #7921 m5; the page side is `dom` in
- * js/agent/apex-bridge.js. Exit: 0 written, 1 no dom reply / GitHub error, 2 bad args, 3 no token.
+ * js/agent/apex-bridge.js. Exit: 0 written, 1 no dom reply / GitHub error, 2 bad args (an --out outside artifacts/ or scratch/, an
+ * unreadable --dom/--snap file), 3 no token.
  */
 import fs from "node:fs";
 import path from "node:path";
+import { ROOT } from "../lib/git-run.mjs";
 import { githubToken, NO_TOKEN_HINT } from "../ci/github-token.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
 import { isMain } from "../lib/is-main.mjs";
@@ -26,7 +28,7 @@ const USAGE = `usage: node tools/bridge/overlay.mjs (--dom <file.json> [--snap <
   --snap <file>  the same for a snap (optional: boxes on a dark ground without it)
   --issue <n>    read the newest OWNER dom and snap replies from that bridge issue instead
   --repo o/r     repository (default brycejmurrin/f1-game)
-  --out <file>   SVG path (default artifacts/bridge/overlay-<time>.svg)
+  --out <file>   SVG path under artifacts/ or scratch/ (default artifacts/bridge/overlay-<time>.svg)
   exit: 0 written, 1 no dom reply or GitHub error, 2 bad args, 3 no token`;
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -88,6 +90,15 @@ export function parseArgs(argv) {
   return o;
 }
 
+/** Regenerable-output roots `--out` may write under (AGENTS.md: artifacts/ or scratch/, never anywhere else; #10976). */
+export const OUT_ROOTS = ["artifacts", "scratch"].map((d) => path.join(ROOT, d));
+
+/** `out` resolved, or null when it leaves OUT_ROOTS. Pure. */
+export function safeOut(out, roots = OUT_ROOTS) {
+  const abs = path.resolve(out);
+  return roots.some((r) => abs.startsWith(r + path.sep)) ? abs : null;
+}
+
 async function thread(o, token, fetchImpl = fetch) {
   const all = [];
   for (let page = 1; page <= 20; page++) {
@@ -104,6 +115,7 @@ async function thread(o, token, fetchImpl = fetch) {
 export async function main(argv, { fetchImpl, now = Date.now() } = {}) {
   let o;
   try { o = parseArgs(argv); } catch (e) { console.error(e.message + "\n" + USAGE); return 2; }
+  if (o.out && !safeOut(o.out)) { console.error(`--out must be under ${OUT_ROOTS.join(" or ")}: ${o.out}`); return 2; }
   let dom, snap = null;
   if (o.issue != null) {
     const token = githubToken();
@@ -112,9 +124,13 @@ export async function main(argv, { fetchImpl, now = Date.now() } = {}) {
     try { comments = await thread(o, token, fetchImpl); } catch (e) { console.error(e.message); return 1; }
     dom = newestReply(comments, "dom"); snap = newestReply(comments, "snap");
   } else {
+    let flag = "--dom";
     const read = (f) => JSON.parse(fs.readFileSync(f, "utf8"));
-    dom = pick(read(o.dom), "dom");
-    if (o.snap) snap = pick(read(o.snap), "snap");
+    try {
+      dom = pick(read(o.dom), "dom");
+      flag = "--snap";
+      if (o.snap) snap = pick(read(o.snap), "snap");
+    } catch (e) { console.error(`cannot read the ${flag} file: ${e.message}`); return 2; }
   }
   if (!dom) { console.error("no dom reply found"); return 1; }
   const out = o.out || path.join("artifacts", "bridge", "overlay-" + new Date(now).toISOString().replace(/[:.]/g, "-") + ".svg");

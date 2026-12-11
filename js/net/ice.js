@@ -64,7 +64,10 @@ const NetIce = (function () {
     // An entry's `urls` is a string or an array of strings, per RTCIceServer.
     // A truthy check let `urls:[["turn:x"]]` through, and hasRelay()'s regex
     // coerced the nested array into a relay that does not exist (#10163 m2).
-    const isUrl = (u) => typeof u === "string" && u.length > 0;
+    const MAX_ICE_URL_LEN = 512;
+    const FETCHED_ICE_CAP = 8;
+    const ICE_URL_RE = /^(?:stun|turn|turns):/i;
+    const isUrl = (u) => typeof u === "string" && u.length > 0 && u.length <= MAX_ICE_URL_LEN && ICE_URL_RE.test(u);
     function validEntry(e) {
       if (!e || typeof e !== "object") return false;
       const u = e.urls;
@@ -126,7 +129,7 @@ const NetIce = (function () {
           // without `urls` throws there, and the throw brick-walls every
           // connection attempt for as long as the fetch stays cached (55 min).
           // The two localStorage-sourced lists already validate per entry.
-          const list = Array.isArray(raw) ? raw.filter(validEntry) : null;
+          const list = Array.isArray(raw) ? raw.filter(validEntry).slice(0, FETCHED_ICE_CAP) : null;
           if (version === turnApiVersion && Array.isArray(list) && list.length) {
             fetchedIce = list;
             fetchedIceAt = Date.now();

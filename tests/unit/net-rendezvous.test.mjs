@@ -398,6 +398,48 @@ test("a dead relay is reported, never thrown", async () => {
   } finally { await r.close(); }
 });
 
+test("#11016: a 2 MB relay body returns relay error without reading more than the cap", async () => {
+  const nativeFetch = globalThis.fetch;
+  const previousUrl = NetRendezvous.baseUrl();
+  NetRendezvous.setUrl("https://relay.test");
+  const cap = 12800;
+  let bytesRead = 0;
+  const hugeLen = 2 * 1024 * 1024;
+  globalThis.fetch = async () => ({
+    ok: true,
+    status: 200,
+    headers: {
+      get: (name) => {
+        const n = String(name).toLowerCase();
+        if (n === "x-apex-rendezvous") return "3";
+        if (n === "content-length") return String(hugeLen);
+        return null;
+      },
+    },
+    body: {
+      getReader() {
+        return {
+          async read() {
+            bytesRead += 1;
+            throw new Error("must not read a body when content-length exceeds the cap");
+          },
+          async cancel() {},
+          releaseLock() {},
+        };
+      },
+    },
+  });
+  try {
+    const res = await NetRendezvous.get(NetRendezvous.makeCode(), "offer");
+    assert.equal(res.ok, false);
+    assert.equal(res.error, "relay");
+    assert.equal(bytesRead, 0, "content-length over the cap rejects before streaming");
+  } finally {
+    globalThis.fetch = nativeFetch;
+    NetRendezvous.setUrl(previousUrl);
+  }
+});
+
 test("a captive portal answering 200 with HTML is 'relay', not 'offline'", async () => {
   // A hotel network intercepts the request and returns its login page with a
   // 200. That is not the service being unreachable — "offline" spent the

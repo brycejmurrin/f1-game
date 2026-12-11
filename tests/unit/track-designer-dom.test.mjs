@@ -3827,3 +3827,44 @@ test("bridge panel measures the lap once per loop and heights, not on every comm
   assert.equal(builds, 3, "a new loop is measured again");
   ctx.TrackValidate = orig;
 });
+
+// #11028 G425: RANDOMISE (freshLoop) clears originId; UNDO back across it must bring the saved design's link back.
+test("UNDO after RANDOMISE restores the saved design's library link (#11028 G425)", () => {
+  const b = bootScreen();
+  openGreen(b);
+  const saved = b.D.save();
+  assert.equal(saved.ok, true);
+  const id = b.D.state().design.originId;
+  assert.equal(id, saved.id);
+  assert.equal(b.D.randomise(23), true);
+  assert.equal(b.D.state().design.originId, undefined, "a new loop is a new circuit");
+  assert.equal(b.D.undo(), true);
+  assert.equal(b.D.state().design.originId, id, "UNDO brings the library link back");
+  b.D.preview();
+  const n = b.C.list().length;
+  assert.equal(b.D.save().ok, true);
+  assert.equal(b.C.list().length, n, "SAVE replaces the circuit instead of adding a copy");
+});
+
+// #11028 G431: the KEEP MINE / USE THEIRS sheet is fixed to body; close() must drop it, and a second SAVE adds none.
+test("a second SAVE reuses the open label dialog; close() removes it (#11028 G431)", () => {
+  const b = bootScreen();
+  openGreen(b);
+  b.D.setName("MY RING");
+  assert.equal(b.D.save().ok, true);
+  const shared = Object.assign(b.C.sanitize(b.D.state().design), { name: "THEIR NAME" });
+  const asks = () => b.dom.document.body.children.filter((n) => n.id === "td-label-ask");
+  b.D.open({ design: shared, shared: true }); b.D.preview();
+  assert.equal(b.D.save().reason, "ask");
+  assert.equal(b.D.save().reason, "ask");
+  assert.equal(asks().length, 1, "no duplicate #td-label-ask");
+  b.D.close();
+  assert.equal(asks().length, 0, "close() leaves no orphaned dialog");
+  b.D.open(); b.D.preview();
+  b.D.open({ design: shared, shared: true }); b.D.preview();
+  assert.equal(b.D.save().reason, "ask", "the next visit asks again");
+  assert.equal(asks().length, 1);
+  asks()[0].querySelector("#td-label-keep").click();
+  assert.equal(asks().length, 0);
+  assert.equal(b.C.get(shared.id).name, "MY RING");
+});

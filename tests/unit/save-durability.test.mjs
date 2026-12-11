@@ -874,6 +874,7 @@ test("garage reset reports a refused mirror deletion instead of permitting its s
   h.idb.failNext();
   const result = await garage.reset();
   assert.equal(result.failed, 1, "primary deletion alone cannot make the reset durable");
+  assert.equal(result.ok, false, "a refused mirror deletion is not a successful reset (#11000)");
   await h.store.mirrorFlush();
   const reloaded = boot({ idb: h.idb });
   await reloaded.store.mirror.ready;

@@ -6,6 +6,8 @@ const AgentRaster = (function () {
     Log.info("game", "AgentRaster.create");
     const { G, fail, resolveCamera, model, corners, nextCorner, carWorld, scr,
             clamp, r1, r2, API_VERSION, CONVENTIONS, wrapS } = ctx;
+    // A non-numeric option (cellAspect "x") passed clamp() unconverted and NaN reached new Array(N): coerce first.
+    const numOr = (v, dflt) => { const n = typeof v === "string" && v.trim() === "" ? NaN : Number(v); return v != null && Number.isFinite(n) ? n : dflt; };
 
     const GLYPHS = {
       road: "=", kerb: ":", car: "C", player: "@",
@@ -73,12 +75,12 @@ const AgentRaster = (function () {
       if (cam.ok === false) return cam;
       const vp = cam.vp;
       const fr = G.frame || {};             // lighting/cullDist still read live
-      const cellAspect = clamp(o.cellAspect || 2, 1, 4);
+      const cellAspect = clamp(numOr(o.cellAspect, 2) || 2, 1, 4);
       const viewAspect = (G.gfx && G.gfx.aspect) || 2.16;
       const cols = clamp(o.cols | 0 || 48, 8, 400);
       const autoRows = Math.round(cols / (viewAspect * cellAspect));
       const rows = clamp(o.rows | 0 || autoRows, 4, 150);
-      const range = clamp(o.rangeM || 500, 50, 3000);
+      const range = clamp(numOr(o.rangeM, 500) || 500, 50, 3000);
       const eye = cam.eye;
 
       // depth buffer + kind buffer, one entry per cell
@@ -535,7 +537,7 @@ const AgentRaster = (function () {
       const p = G.player;
       // Default stays coarse; the cap is raised for an on-request detailed map.
       const cols = clamp(o.cols | 0 || 60, 12, 300);
-      const cellAspect = clamp(o.cellAspect || 2, 1, 4);
+      const cellAspect = clamp(numOr(o.cellAspect, 2) || 2, 1, 4);
       // World-square cells: a char cell is ~2x taller than wide, so a row must
       // span cellAspect x the metres a column does, or the map is stretched.
       const rows = clamp(Math.round(cols / cellAspect), 6, 150);
