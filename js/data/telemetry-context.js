@@ -116,10 +116,16 @@ const DataTelemetryContext = (function () {
       const w = s.weatherAtStart;
       line(w ? "Weather at lap start: track " + (w.track_temperature ?? "unknown") + " °C · air " + (w.air_temperature ?? "unknown") +
         " °C · rainfall " + (w.rainfall ?? "unknown") + " · sample age " + Math.round(s.weatherAgeSeconds) + " s" : "Weather at lap start: unavailable");
+      const during = s.weatherDuringLap || [];
+      if (during.length) {
+        const last = during[during.length - 1];
+        line("In-lap weather: " + during.length + " samples · last track " + (last.track_temperature ?? "unknown") + " °C · rainfall " + (last.rainfall ?? "unknown"));
+      } else line("In-lap weather: no in-lap samples");
       line("Timing: sector sum difference " + (s.sectorSumErrorSeconds === null ? "unavailable" : s.sectorSumErrorSeconds.toFixed(3) + " s") +
         " · deletion report: " + (s.deletionReported === null ? "unknown" : s.deletionReported ? "deleted" : "reinstated"));
       line("Speed traps (km/h): S1 " + (s.speedTraps.sector1 ?? "—") + " · S2 " + (s.speedTraps.sector2 ?? "—") + " · ST " + (s.speedTraps.speedTrap ?? "—"));
       line("Native car samples: " + s.carQuality.samples + " · largest gap " + (s.carQuality.maxGapSeconds ?? "unknown") + " s");
+      line("Location samples: " + s.locationQuality.samples + " · largest gap " + (s.locationQuality.maxGapSeconds ?? "unknown") + " s");
       line("Traffic: " + s.traffic.observations.length + " approximate proximity observations. Map units, not metres or confirmed interference.");
       line("Race-control messages during lap: " + s.eventsDuringLap.length + ". Full session history is retained in the download; clean running is not certified.");
       s.eventsDuringLap.forEach((event) => line(event.date + " · " + (event.message || event.flag || "Event")));
