@@ -191,13 +191,18 @@ const HudRelative = (function () {
   // Each clearance control's hidden/class. hud.js's phone stamp keys on it too (aero or the
   // radio card toggling must re-probe), so the string stays live while REL itself is off.
   // The node, not the string: re-resolve only when it is missing or detached.
-  const ce = [];
+  // The stripped class per id, kept beside the className it came from: the regex runs only when
+  // a class string changes, not on every phone-tick fitKey (#10620 W3).
+  const ce = [], ceCls = [], ceSig = [];
   function clearSig() {
     let k = "";
     if (doc.getElementById) for (let i = 0; i < CLEAR_IDS.length; i++) {
       let c = ce[i];
       if (!c || c.isConnected === false) ce[i] = c = doc.getElementById(CLEAR_IDS[i]);
-      k += "|" + (c ? (c.hidden ? "h" : "v") + String(c.className || "").replace(VOLATILE_CLS, "") : "-");
+      if (!c) { k += "|-"; continue; }
+      const cls = c.className;
+      if (cls !== ceCls[i] || ceSig[i] === undefined) { ceCls[i] = cls; ceSig[i] = String(cls || "").replace(VOLATILE_CLS, ""); }
+      k += "|" + (c.hidden ? "h" : "v") + ceSig[i];
     }
     return k;
   }

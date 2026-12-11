@@ -96,7 +96,19 @@ const _minimap = HudMinimap.create(G, { vpW, vpH, teamCss, replayGhost, motionRe
 // The lap clock's hold on the lap just driven (see the tick): the lap count and
 // lastLap as the last tick saw them, and whether this lap's hold is armed.
 let _holdLap = 0, _holdPrev = 0, _holdOn = false;
-let _limitsDots = null;
+let _limitsDots;   // #hud-limits' dot span: undefined = unresolved, null = resolved and absent (#10620)
+// The helmet edge-chip verdict for the compact plan line, cached per body class (desktop) and
+// dropped by invalidateFit (HudLayout.apply moves data-hl-set / data-hl-edge): one matches() per change,
+// not one per tick (#10620 C2).
+let _tyreEdgeCls = null, _tyreEdge = false;
+function tyreEdgeHelmet() {
+  const cls = document.body ? document.body.className : "";
+  if (cls !== _tyreEdgeCls) {
+    _tyreEdgeCls = cls;
+    _tyreEdge = !!els.tyre?.matches?.('body[data-hl-set="helmet"]:not(.desktop) #hud-tyre[data-hl-edge]');
+  }
+  return _tyreEdge;
+}
 let _hudCamMode = null, _hudCamProf = null;   // compared field by field: no key string per frame
 // The readouts js/ui/hud-readouts.js derives (gap laps, ERS, BB, blue flag, the
 // race DELTA's best-lap trace, the spoken HUD). Optional: the node HUD harness
@@ -973,8 +985,7 @@ function updateHud(force, dtMs) {
     const pl = (!practice && pit && pit.planInfo && (tyreShown || pitReadouts)) ? pit.planInfo(player, pitReadouts) : null;
     if (pitReadouts) pitReadouts.plan = pl;
     const ty = typeof HudTyres !== "undefined" && HudTyres;
-    if (els.plan) hText(els.plan, pl && ty && vpW() < 960 && els.tyre?.matches?.('body[data-hl-set="helmet"]:not(.desktop) #hud-tyre[data-hl-edge]')
-      ? ty.compactPlan(pl) : pl?.text || "");
+    if (els.plan) hText(els.plan, pl && ty && vpW() < 960 && tyreEdgeHelmet() ? ty.compactPlan(pl) : pl?.text || "");
     hData(els.tyre, "plan", pl && pl.state || null);
     // TYRE TEMPERATURE (js/ui/hud-tyres.js): the compound letter turns blue
     // when the set is below its window and red above it, with ❄/▲ after it for
@@ -1097,7 +1108,7 @@ function updateHud(force, dtMs) {
     // ANY time penalty the player carries (track limits, a caution pass): live
     // position already prices it, so the chip shows it rather than a 3 s banner.
     const pen = player ? Math.round(player.penalty || 0) : 0;
-    if (_limitsDots == null) _limitsDots = els.hudLimits.querySelector("span");
+    if (_limitsDots === undefined) _limitsDots = els.hudLimits.querySelector("span");
     if (cw > 0 || pen > 0) {
       if (els.hudLimits.hidden) els.hudLimits.hidden = false;
       // Strikes no longer reset (4th and each additional = +5 s), so four dots
@@ -1205,7 +1216,7 @@ function resetRace() {
 // reads per apply, only once the fit has found the tower; the caps still wait
 // for the tick.
 function invalidateFit() {
-  _fitKey = ""; _fitRetry = 0; _dockBtns = null;
+  _fitKey = ""; _fitRetry = 0; _dockBtns = null; _tyreEdgeCls = null; _limitsDots = undefined;
   _fitPending = true;
   invalidateLaneRects();   // MOVE & SIZE / HUD ELEMENTS / scale — clippers moved
   if (!_hudTop || hudPaintHidden()) return;
