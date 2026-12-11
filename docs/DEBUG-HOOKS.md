@@ -2180,7 +2180,7 @@ turns it off from boot. Race settings' own prewarm (RACE!'s drive-out) is not
 switched. `tools/shot/garage-tap.mjs` boots the title both ways and prints the
 GARAGE tap's `firstFrame` for each.
 
-### `menuPrep() → {state, trackId, key, world, building, done, warmable, warmKey, warmed, warmFrames, warming, garageReady, cars}`
+### `menuPrep() → {state, trackId, key, world, building, done, warmable, warmKey, warmed, warmFrames, warming, garageReady, garageCold, cars, door}`
 Read-only: what RACE! will find ready for the menu's current selection (js/game.js
 `menuPrep`). `key` is the selection's `menuKey` (track index, time of day, weather,
 grid size); `world` = that world is built for the menu; `done` = `menuFinish` ran to
@@ -2188,10 +2188,14 @@ its end for it (car assets, the program warm request, the lamp pre-bake, the fly
 plan, a dark world's second warm); `warmable` = the backend has a program warm (TLX
 only), `warmed` = it was requested for this key (`_warmKey`, which startRaceBody's
 `requestWarm` compares), `warmFrames` = hidden warm frames still owed (0 = drawn) and
-`warming` = a compile in flight. `cars` is the last `prepareMenuCarAssets` that ran to
-its end — `{cars, steps, casters, lod, cpuMs, maxCpuMs, at}` (page ms), the numbers
-the `selector car assets ready` log line carries — or `null`. The GPU census's menu
-entry (`tools/gfx/gpu-game-check.mjs --entry menu`) waits on `done && warmFrames 0 &&
+`warming` = a compile in flight. `garageReady` = a hidden garage prewarm drew for the
+current key; `garageCold` = the garage visit is still under the `#cs-cold` curtain
+until its first drawn setup preview (false for a pit visit, which keeps the race
+frame). `cars` is the last `prepareMenuCarAssets` that ran to its end —
+`{cars, steps, casters, lod, cpuMs, maxCpuMs, at}` (page ms), the numbers the
+`selector car assets ready` log line carries — or `null`. `door` is the garage-door
+readout from `doorWorld()`. The GPU census's menu entry
+(`tools/gfx/gpu-game-check.mjs --entry menu`) waits on `done && warmFrames 0 &&
 !warming` before it presses START RACE.
 
 ### `garageAero(on?, opts?) → {xOn, aeroX, mode} | {ok:false, error:"garage_closed"}`

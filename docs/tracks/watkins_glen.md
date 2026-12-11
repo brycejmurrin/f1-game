@@ -1,6 +1,6 @@
 # Watkins Glen International — Visual Design Brief
 
-**Setting:** DAY, green theme (upstate New York hardwood in autumn). ~5.44 km, 11 turns, clockwise. GP-era Boot layout (`lengthKm` 5.4); do not swap in the NASCAR short-course Bus Stop geometry.
+**Setting:** DAY, green theme (upstate New York hardwood in autumn). ~5.44 km, 11 turns, clockwise. GP-era Boot layout (`lengthKm` 5.435); do not swap in the NASCAR short-course Bus Stop geometry.
 
 ## 1. Setting
 A hillside above Seneca Lake in the Finger Lakes, home of the United States Grand Prix until 1980. Two things define it. First, the **fall colour**: this is the only circuit in the game where the trees are actively turning, and the scarlet-and-amber hardwood is the whole look. Second, the club-built infrastructure: poured-concrete garages with roll-up doors, an open angle-iron **2006 control tower** with contiguous officials / timing / broadcast booths, Nazareth Speedway timber stands relocated as the **Pit Terrace**, and bare plank bleachers greyed by upstate winters. The lap's landmarks are the uphill **Esses** (Sahlen hillside spectators) and **the Boot**, the long loop added in 1971 that drops away into the woods and climbs back out.
@@ -63,7 +63,7 @@ Large — the circuit runs over a hillside and the Boot is a descent and a climb
 - 2006 control tower booths for officials / timing / TV / PA — https://en.wikipedia.org/wiki/Watkins_Glen_International
 - Nazareth Speedway grandstands installed 2005; Pit Terrace on facility maps — Wikipedia; https://www.theglen.com/facility-maps/ ; https://www.theglen.com/fanguide/
 - Sahlen Esses Grandstand / hillside GA — https://www.theglenrace.com/en/grandstands-map-4 ; facility maps
-- Boot added 1971; GP length ~5.4 km — Wikipedia; track guide https://racetrackdriving.com/track-guide/watkins-glen/
+- Boot added 1971; GP length ~5.435 km — Wikipedia; track guide https://racetrackdriving.com/track-guide/watkins-glen/
 
 **UNCERTAIN / do not build as fact:**
 - NASCAR short-course Bus Stop geometry — def stays on the GP Boot layout.
