@@ -71,7 +71,7 @@ const OverlayPublisher = (function () {
       lap: field && field.player ? field.player.lap : 0,
       laps: (field && field.lapsTarget) || info.lapsTarget || 0,
       ranked,
-      battle: field ? battleOf(field.positions) : null,
+      battle: field && inSession ? battleOf(field.positions) : null,
       sectorLast: sec && sec.last, sectorBests: sec && sec.bests, fieldSectorBests: sec && sec.fieldBest,
       caption: src.caption || null,
     };
