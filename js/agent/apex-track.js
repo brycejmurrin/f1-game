@@ -35,6 +35,9 @@ nodeAt(frac, opts) {
   },
 projTest(frac, lateral) {
     if (!G.track) return null;
+    if ((frac != null && !Number.isFinite(+frac)) || (lateral != null && !Number.isFinite(+lateral))) {   // "x" sampled NaN (#10714)
+      return { ok: false, error: "bad_argument", message: "projTest(frac, lateral) needs a finite lap fraction (0-1) and lateral (m)", fix: "pass e.g. projTest(0.45, 2)" };
+    }
     const s = wrapS((frac || 0) * G.track.total);
     const lat = lateral || 0;
     Tracks.sample(G.track, s, smp);
@@ -112,6 +115,9 @@ maxWallOvershoot() {
 // it. roadY/gap keep the raw-centreline meaning so nothing silently changes.
 groundY(f, lat = 0) {
     if (!G.track) return false;
+    if (!Number.isFinite(+f) || f === null || f === "" || !Number.isFinite(+lat) || lat === null) {   // NaN reached Tracks.sample (#10714)
+      return { ok: false, error: "bad_argument", message: "groundY(f, lat) needs a finite lap fraction (0-1) and lateral (m)", fix: "pass e.g. groundY(0.45, 0)" };
+    }
     const s = ((f % 1) + 1) % 1 * G.track.total;
     Tracks.sample(G.track, s, smp);
     const x = smp.p[0] + smp.r[0] * lat, z = smp.p[2] + smp.r[2] * lat;
