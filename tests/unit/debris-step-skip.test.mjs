@@ -728,3 +728,38 @@ test("promoteBarrier twice at the same c.s keeps the panel count at n (#10144 m2
   assert.ok(P.promoteBarrier(c, -1, 20) > 0, "the far-side wall at the same s still promotes");
   assert.ok(P.promoteBarrier({ s: 400, x: 7 }, 1, 20) > 0, "a hit further down the same wall still promotes");
 });
+
+// #11013: start-line wrap — L-0.4 and 0.4 are the same barrier spot; second hit must not duplicate panels.
+test("promoteBarrier wraps s: a hit just before and after the start line shares one cluster (#11013)", () => {
+  const L = 1000;
+  const ctx = vm.createContext({ PhysicsConsts,
+    Tracks: { sample(_t, _s, out) { out.p = [0, 0, 0]; out.r = [1, 0, 0]; out.t = [0, 0, 1]; return out; },
+              wallAt: () => 8 },
+  });
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/core/mat4.js"), "utf8") + "; this.M4 = M4;", ctx, { filename: absSrc("js/core/mat4.js") });
+  const src = POOLS.replace("let _panelHandles = null;", "let _panelHandles = new Map();");
+  vm.runInContext(src + "; this.DebrisPools = DebrisPools;", ctx, { filename: absSrc("js/physics/debris-pools.js") });
+  let handle = 0, bodies = 0;
+  const desc = () => { const o = { setTranslation: () => o, setRotation: () => o, setMass: () => o, setFriction: () => o, setRestitution: () => o }; return o; };
+  const RAPIER = {
+    RigidBodyDesc: { fixed: desc, dynamic: desc },
+    ColliderDesc: { cuboid: desc },
+    JointData: { fixed: () => ({}) },
+    ActiveEvents: { CONTACT_FORCE_EVENTS: 1 },
+  };
+  const world = {
+    createRigidBody: () => { bodies++; return {}; },
+    createCollider: () => ({ handle: handle++, setActiveEvents() {}, setContactForceEventThreshold() {} }),
+    createImpulseJoint: () => ({}),
+  };
+  const W = { G: { track: { total: L }, cars: [] }, world, RAPIER, breakBarriers: true, FORCE_MIN: 1 };
+  const P = vm.runInContext("DebrisPools", ctx).create(W);
+  const n = P.promoteBarrier({ s: L - 0.4, x: 7 }, 1, 20);
+  assert.ok(n >= 1, "first strike promotes panels");
+  const count = P._panels().length;
+  const made = bodies;
+  assert.equal(P.promoteBarrier({ s: 0.4, x: 7 }, 1, 20), 0, "the wrap-equivalent spot reuses live panels");
+  assert.equal(P._panels().length, count);
+  assert.equal(bodies, made, "no duplicate Rapier bodies");
+  assert.ok(P.promoteBarrier({ s: 3, x: 7 }, 1, 20) > 0, "a hit 3 m past the line still promotes");
+});

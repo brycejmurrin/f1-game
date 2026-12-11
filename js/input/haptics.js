@@ -251,7 +251,7 @@ const InputHaptics = (function () {
     }
 
     return { setHaptics, setTriggerHaptics, hapticsSupported,
-      triggerRumbleSupported, primeHaptics, vibrate, rumble, flush, disconnect, scale: () => hapticScale };
+      triggerRumbleSupported, primeHaptics, vibrate, rumble, flush, disconnect, stop: clearMix, scale: () => hapticScale };
   }
 
   return { create, navCanVibrate, buzz };

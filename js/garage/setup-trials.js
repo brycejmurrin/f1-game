@@ -38,7 +38,10 @@ const SetupTrials = (() => {
     if (typeof rec.teamId !== "string" || !rec.before || (!rec.token && !rec.owned)) { forget(st); return false; }
     const raw = st.get(rec.key, null);
     if (SetupTune.keyFor(rec.teamId) !== rec.key) { if (stranded(st, rec, raw)) forget(st); return false; }
-    if (raw && (!rec.token || raw.setupTrial === rec.token) && raw.seed !== SetupTune.stamp(rec.teamId, {}).seed) return false;
+    if (raw && (!rec.token || raw.setupTrial === rec.token) && raw.seed !== SetupTune.stamp(rec.teamId, {}).seed) {
+      if (stranded(st, rec, raw)) forget(st);   // a new career in the slot: the journal is dead (#11000 G266)
+      return false;
+    }
     // Old journals identified an attempt by its tune. A new journal spans all arms:
     // only a committed trial write carries its token, and an ordinary edit removes it.
     const owned = rec.token ? raw && raw.setupTrial === rec.token

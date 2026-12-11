@@ -1025,3 +1025,15 @@ test("Data Hub standings, trace selection and nested telemetry playback retain i
   model.save("telemetry-detail", "landscape", {});
   assert.deepEqual(plain(model.read("datahub", "landscape")), hub);
 });
+
+test("#11000 G269: a non-number range value keeps the stored one; an unknown screen does not throw", () => {
+  const { data, M } = boot();
+  assert.equal(M.set("select", "tile", 130), 130);
+  for (const bad of [null, "", "  ", false, undefined, "abc", NaN]) {
+    assert.equal(M.set("select", "tile", bad), 130, String(bad) + " is not 0 clamped to the minimum");
+    assert.equal(plain(data.lookSelect).tile, 130);
+  }
+  assert.equal(M.set("select", "tile", "120"), 120, "a numeric string still parses");
+  assert.doesNotThrow(() => M.resetGeometry("nope", ["tile"], "save"));
+  assert.equal(M.resetGeometry("nope", ["tile"], "save"), false);
+});

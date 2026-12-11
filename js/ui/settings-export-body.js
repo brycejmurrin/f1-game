@@ -497,7 +497,8 @@ function applyGarage(file) {
     restoreKeys(before);
     applied = 0;
   }
-  const res = { ok: true, applied, skipped, failed, reason: null };
+  // A rollback applied nothing: the file did not load (#11000 G268).
+  const res = { ok: !failed, applied, skipped, failed, reason: failed ? `storage refused — ${failed} not saved` : null };
   if (droppedLiveries) { res.droppedLiveries = droppedLiveries; Log.warn("ui", "garage file: livery rows failed the shape check", { droppedLiveries }); }
   if (remappedLiveries) res.remappedLiveries = remappedLiveries;
   return res;
@@ -529,13 +530,15 @@ async function resetGarage() {
   for (const k of doomed) {
     try { if (GameStore.store.set(k, undefined) === false) failed++; } catch (_) { failed++; }
   }
-  const result = applyGarage(GarageDefaults.file());
-  if (result.failed) { restoreKeys(snapshot); result.restored = true; }
+  // A refused delete leaves a half-cleared garage: put it back and apply nothing (#11000 G268).
+  const result = failed ? { ok: false, applied: 0, skipped: 0, failed: 0 } : applyGarage(GarageDefaults.file());
+  if (result.failed || failed) { restoreKeys(snapshot); result.restored = true; }
   result.failed = (result.failed || 0) + failed;
   // A reload must not restore a quota-refused garage row from its old mirror.
   if (store.mirror && (store.mirror.pending || store.mirror.inFlight)) {
     try { if (!await store.mirrorFlush()) result.failed++; } catch (_) { result.failed++; }
   }
+  if (result.failed) { result.ok = false; result.reason = `storage refused — ${result.failed} not saved`; }
   return result;
 }
 
