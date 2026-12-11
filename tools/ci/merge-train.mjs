@@ -1309,16 +1309,31 @@ export const FOLD_GUARDS = Object.freeze([
   { test: "tests/unit/dom-ownership.test.mjs", scope: /^(?:js|css)\/|^index\.html$|^tests\/data\/dom-ownership-baseline\.json$/ },
   { test: "tests/unit/frozen-globals.test.mjs", scope: /^js\/|^tools\/manifest\.cjs$|^tests\/data\/frozen-globals\.json$/ },
   { test: "tests/unit/test-helper-ratchets.test.mjs", scope: /^tests\/(?:helpers|unit|specs)\/|^tests\/data\/learn-drill-refs\.json$/ },
+  // Train #10778 (2026-12-11, 20 cars): #10762 added an OS-temp-dir test that its own PR CI never ran; < 0.3 s each.
+  { test: "tests/unit/tmpdir-ratchet.test.mjs", scope: /^tests\/(?:unit|helpers)\/|^tests\/data\/tmpdir-offenders\.json$/ },
+  { test: "tests/unit/root-const-count.test.mjs", scope: /^tests\/(?:unit|helpers)\// },
 ]);
+/* A CAR'S OWN TESTS (train #10776, 2026-12-11, 20 cars): #10751's own test was green on its PR and red on the fold,
+ * because #10717 merged first and removed the code path the test primed. The fold now also runs the unit test files
+ * the car itself changed (at most OWN_TESTS_MAX, the first in diff order), so that red drops one car before boarding
+ * instead of sinking a train. The car's whole routed suite runs 3-20 min a car (tooling-fast estimate, 21 cars):
+ * over the screen's ~75 s a car, so the train's CI keeps that job. */
+export const OWN_TESTS_MAX = 6;
+/** The car's own changed unit test files the fold runs, minus the FOLD_GUARDS rows. Pure. */
+export const ownTestsFor = (changed) => (Array.isArray(changed) ? changed : [])
+  .filter((f) => /^tests\/unit\/[^/]+\.test\.mjs$/.test(f) && !FOLD_GUARDS.some((g) => g.test === f)).slice(0, OWN_TESTS_MAX);
 /** The guards a fold must hold for a car that changed `changed` (null: unknown, every guard). Pure. */
 export const foldGuardsFor = (changed) => FOLD_GUARDS.filter((g) => !Array.isArray(changed) || changed.some((f) => g.scope.test(f)));
 /** Run `ratchets.mjs --base HEAD` and the scoped FOLD_GUARDS in the fold worktree `cwd`. `env` is merge-gate's
  *  untrustedEnv (PR code runs here). TIP-RED PRE-CHECK (#9340 row F): with `tip` ({ reds: Map, reset(cwd) }), a guard
  *  red on the fold is re-run once per tip head on the tip (`reset` puts the worktree back on HEAD, built); red there
- *  too, it is the tip's red, not the car's, and refuses no car. → { ok, evidence }. */
-export function foldGuards({ cwd, changed = null, env = {}, run = spawnSync, tip = null }) {
+ *  too, it is the tip's red, not the car's, and refuses no car. The car's own changed tests (ownTestsFor) run after
+ *  the guards, with the same pre-check, except a test file absent on the tip. → { ok, evidence }. */
+export function foldGuards({ cwd, changed = null, env = {}, run = spawnSync, tip = null, exists = fs.existsSync }) {
   const steps = [{ name: "ratchets.mjs --base", argv: ["tools/check/ratchets.mjs", "--base", "HEAD"] },
-    ...foldGuardsFor(changed).map((g) => ({ name: path.basename(g.test, ".test.mjs"), argv: ["--test", g.test], guard: g.test }))];
+    ...foldGuardsFor(changed).map((g) => ({ name: path.basename(g.test, ".test.mjs"), argv: ["--test", g.test], guard: g.test })),
+    ...ownTestsFor(changed).filter((f) => exists(path.join(cwd, f)))
+      .map((f) => ({ name: `own ${path.basename(f, ".test.mjs")}`, argv: ["--test", f], guard: f, own: true }))];
   const e = { ...env };
   delete e.APEX_RATCHET_ABSOLUTE;
   delete e.NODE_TEST_CONTEXT; // a nested `node --test` exits 0 on a failing test under it (ratchetsOnMerge, 2026-10-21)
@@ -1334,6 +1349,7 @@ export function foldGuards({ cwd, changed = null, env = {}, run = spawnSync, tip
   const tipRed = ({ s }) => {
     if (!tip || !s.guard) return false;
     if (!head) { head = String(run("git", ["rev-parse", "HEAD"], { cwd, encoding: "utf8" }).stdout || "").trim() || "?"; tip.reset(cwd); }
+    if (s.own && !exists(path.join(cwd, s.guard))) return false; // a test the car adds cannot be the tip's red
     const key = `${head}:${s.guard}`;
     if (!tip.reds.has(key)) { const r = run(process.execPath, s.argv, { cwd, env: e, encoding: "utf8", timeout: 180_000, maxBuffer: 16 << 20 }); tip.reds.set(key, Boolean(r.error) || r.status !== 0); }
     return tip.reds.get(key);
