@@ -111,3 +111,22 @@ test("the two most recently used preview centrelines survive browsing a third ci
   assert.equal(Tracks.buildCenterline(a, { line: false }).px, first.px);
   assert.notEqual(Tracks.buildCenterline(b, { line: false }).px, second.px);
 });
+
+// #10719 R3: previewKey hashes def.hwZones. Those used to be remapped on the first `points` read, so a preview
+// adopted before the main thread read the points (the build worker's route, previewMap) stored under a key the
+// next lookup, after that read, never matched. The worker's centreline comes from its own copy of the def.
+test("a reversed def with hwZones hits the preview cache on its second preview", () => {
+  const { Tracks } = loadTracks();
+  const worker = loadTracks().Tracks;
+  for (const id of ["paul_ricard", "monaco"]) {
+    const def = Tracks.LIST.find((t) => t && t.id === id);
+    assert.ok(def && def.reverse && def.hwZones, `${id}: a reversed def with hwZones`);
+    assert.ok(Object.getOwnPropertyDescriptor(def, "points").get, `${id}: points not yet materialised`);
+    Tracks.forgetPreviewCenterline(id);
+    const a = worker.buildCenterline(worker.LIST.find((t) => t && t.id === id), { line: false });
+    assert.equal(Tracks.adoptPreviewCenterline(def, a), true);
+    assert.ok(def.points.length > 2, `${id}: the main thread reads the points after the adopt`);
+    const b = Tracks.buildCenterline(def, { line: false });
+    assert.equal(b.px, a.px, `${id}: the second preview reuses the first one's typed arrays`);
+  }
+});

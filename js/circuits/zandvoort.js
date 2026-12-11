@@ -32,7 +32,7 @@
     country: "Netherlands",
     night: false,
     theme: "green",
-    lengthKm: 4.3,
+    lengthKm: 4.259, // FIA 2026 competition notes, circuit map (centreline length)
     // The scenery's bankedKerbStrip spans ([s0, s1, side], as js/circuits/scenery/zandvoort.js
     // calls it): physics reads them as kerb, not grass (#7643). Keep the two in step;
     // tests/unit/kerb-strip-surface.test.mjs fails on a strip with no span here.
@@ -40,7 +40,7 @@
       [0.190, 0.230, -1], [0.194, 0.225,  1], [0.885, 0.955,  1], [0.890, 0.950, -1],
     ],
     tyreSeverity: 1.05,  // Banking adds vertical energy (Pirelli Dutch GP notes); no 2026 Chronicle rate — calendar band ~1.0
-    gpLaps: 72,   // real race distance (4.259 km); lengthKm's 1 dp derives 71
+    gpLaps: 72,   // real race distance (4.259 km); the 3-dp lengthKm now derives the same 72
     baseHW: 7,
     sceneryCoordinates: "racing",
     terrainOuter: 120,
