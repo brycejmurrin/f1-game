@@ -279,3 +279,32 @@ test("quotaDelayMs: Retry-After wins; spent quota waits for its reset; a named l
   assert.equal(quotaDelayMs({ status: 403, json: { message: "Resource not accessible" } }, NOW), null);
   assert.equal(quotaDelayMs({ status: 404 }, NOW), null);
 });
+
+test("a 5xx on POST/PATCH/DELETE is returned, never re-sent (#10647: a retried POST can duplicate a comment)", () => {
+  for (const method of ["POST", "PATCH", "DELETE", "post"]) {
+    let n = 0;
+    const slept = [];
+    const r = api("issues/7/comments", { token: "t", method, body: { body: "x" }, sleepSync: (ms) => slept.push(ms),
+      run: () => { n += 1; return { status: 0, stdout: "{}\n502" }; } });
+    assert.equal(r.error, "HTTP 502", method);
+    assert.equal(n, 1, `${method} sent once`);
+    assert.deepEqual(slept, [], method);
+  }
+});
+
+test("a 429 on a POST is still retried: GitHub refused it before any write (#10647)", () => {
+  const replies = ["{}\n429", '{"id":1}\n201'];
+  let n = 0;
+  const r = api("issues/7/comments", { token: "t", method: "POST", body: { body: "x" }, sleepSync: () => {},
+    run: () => { n += 1; return { status: 0, stdout: replies.shift() }; } });
+  assert.deepEqual(r, { json: { id: 1 } });
+  assert.equal(n, 2);
+});
+
+test("a 5xx on GET or PUT is still retried (#10647 keeps idempotent backoff)", () => {
+  for (const method of ["GET", "PUT"]) {
+    const replies = ["{}\n503", '{"ok":1}\n200'];
+    const r = api("x", { token: "t", method, sleepSync: () => {}, run: () => ({ status: 0, stdout: replies.shift() }) });
+    assert.deepEqual(r, { json: { ok: 1 } }, method);
+  }
+});
