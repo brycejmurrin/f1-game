@@ -130,7 +130,7 @@ test("carVerdict: every CAR_ROWS row must pass; base and the merge rows are the 
 test("trainHistory bisects: a red train of n caps the next at floor(n/2); a lone red car is left out", () => {
   const now = Date.parse("2026-11-18T12:00:00Z");
   const car = (pr) => ({ pr, head: sha(String(pr % 10)) });
-  assert.equal(TRAIN_MAX, 20, "Bryce 2026-11-18 ~19:50Z: bigger trains 5→10; #6528 (2026-11-25): 10→12, trains are the default lane; 2026-12-01 ~22:22Z \"Bigger trains\": 12→20");
+  assert.equal(TRAIN_MAX, 8, "Bryce 2026-11-18 ~19:50Z: bigger trains 5→10; #6528 (2026-11-25): 10→12, trains are the default lane; 2026-12-01 ~22:22Z \"Bigger trains\": 12→20; #10815 (2026-12-11): 20→8, red trains averaged 12 cars, green 5");
   assert.deepEqual(trainHistory([], { now }), { cap: TRAIN_MAX, exclude: new Set(), suspects: new Set() });
   const red = (n, closed = "2026-11-18T11:00:00Z") => ({ cars: Array.from({ length: n }, (_, i) => car(i + 1)), outcome: "red", closed });
   assert.equal(trainHistory([red(12)], { now }).cap, 6, "a red train of 12 halves to 6");
@@ -533,7 +533,7 @@ test("foldCars merges clean cars in order, drops a conflicting one, and verifyTr
   } finally { r.rm(); }
 });
 
-test("foldCars takes up to TRAIN_MAX (20) clean cars by default and caps a 21st", () => {
+test("foldCars takes up to TRAIN_MAX (8) clean cars by default and caps the next one", () => {
   const r = repo();
   try {
     const cars = Array.from({ length: TRAIN_MAX + 1 }, (_, i) => {
@@ -1559,7 +1559,8 @@ test("#6584: the screen stacks on the one open train: it folds onto that head an
 test("BOUNDED STACK SCREEN (#9503 rec 3): a screen stacked on train N folds at most STACK_MAX cars; the rest wait; onto the tip the cap is TRAIN_MAX", async () => {
   const f = stackFixture();
   try {
-    assert.ok(STACK_MAX >= 1 && STACK_MAX < TRAIN_MAX && STACK_BUDGET_MS < SCREEN_BUDGET_MS);
+    // STACK_MAX ≤ TRAIN_MAX: equal since #10815 (TRAIN_MAX 20→8), so a stack folds a full train; the cap below is injected.
+    assert.ok(STACK_MAX >= 1 && STACK_MAX <= TRAIN_MAX && STACK_BUDGET_MS < SCREEN_BUDGET_MS);
     const out = path.join(f.root, "s.json"), logs = [];
     let checks = 0;
     const gate = () => ({ head: "", rows: Object.fromEntries(CAR_ROWS.map((k) => [k, { ok: true }])) });

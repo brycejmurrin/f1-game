@@ -81,8 +81,10 @@ export const TRAIN_LABEL = "train";
 /** Cars per train (Bryce: "about 5 PRs at a time"; 2026-11-18 ~19:50Z "Bigger trains 5→10"; #6528 10→12: once trains
  *  are the default lane the cap can bind, and the 41 trains since the screen (2026-11-20..25) fit a per-car red rate
  *  of about 0.105, optimum ~9 cars per shot, ~11–12 once the base-moved fragment reds are re-snapped. Note
- *  docs/notes/MERGE-TRAIN-2026-11-18.md §Cap). */
-export const TRAIN_MAX = 20;
+ *  docs/notes/MERGE-TRAIN-2026-11-18.md §Cap). 12→20 2026-12-01 ~22:22Z "Bigger trains"; 20→8 (#10815, Bryce
+ *  2026-12-11 ~04:58Z): in the 24 h to 2026-12-11 05:00Z, 64 trains, 45 merged; green trains averaged ~5 cars, red
+ *  ones ~12, and 235 of 467 boardings landed; 8 matches STACK_MAX and the ~9-car optimum above. */
+export const TRAIN_MAX = 8;
 /** BOUNDED STACK SCREEN (#9503 rec 3, #9340 row 5, 2026-12-09). Folds per screen stacked on an open train N's head.
  *  The screen-on-open kick measured every ready car onto N (up to TRAIN_MAX folds, ~70 s each: 20-25 min), so the
  *  `train-next/…` stack (D-057) opened after N's CI had finished and the next train waited for the whole screen. A
@@ -1003,7 +1005,9 @@ export function trainRow({ manifest, head, headRef, tip, verify, carGate, carPul
 /** Screen wall-clock budget: a car the budget did not reach is "not screened" and waits for the next run. */
 // 16 min until TRAIN_MAX 20 (Bryce "Bigger trains", 2026-12-01 ~22:22Z): the 9-car screen of 2026-11-25 01:37Z took 653 s
 // (~70 s a car), so 75 s a car is the budget: 25 min for 20; land.yml's train-screen job allows 33 for npm ci and upload.
-export const SCREEN_BUDGET_MS = TRAIN_MAX * 75_000;
+// Held at 25 min when TRAIN_MAX went 20→8 (#10815): a screen also folds the cars it ejects, so the budget keeps room for
+// those (and stays above STACK_BUDGET_MS); it is a ceiling, not a target, and 8 clean cars finish in ~10 min.
+export const SCREEN_BUDGET_MS = 25 * 60_000;
 const SCREEN_WHY_MAX = 200;
 /** A verdict's why as plain one-line text: it lands in the train PR body beside the manifest marker. Pure. */
 const plainWhy = (w) => String(w ?? "").replace(/[<>`\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, SCREEN_WHY_MAX);
