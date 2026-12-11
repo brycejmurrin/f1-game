@@ -146,3 +146,20 @@ Fixes 1, 2 and 4 together take roughly 40–60% off the measured ~1,000/h, which
 limit. The numbers are only good to about a factor of 2, because no run logs its own call count. To measure the
 real spend, have each Land job log `gh api rate_limit --jq .resources.core.used` (free) at its start and end, and
 re-measure by the date above.
+
+## Status of rows 2 and 6 (2026-12-11, #10852)
+
+The token ran out again on 2026-12-11 from about 05:27Z to 06:00Z (`core.used=5000 remaining=0`, HTTP 403 in Land
+`resolve`), so every Land run and stale sweep 48721319244 failed. Bryce picked this fix at 05:47Z. Row 1
+(`STALE_MAX: 2`) was already on the tip.
+
+- **Row 6, done.** Resolve's pick step now exits after the one `pulls/<n>` read per PR when a PR-CI `workflow_run`
+  has no PR that asks: no `land` label, not armed, not a `train/` head. That run skips the gate-status read, the
+  pause and open-pulls reads, and the post job. A PR that asks keeps the old path. Pinned by
+  `tests/unit/land-workflow-run-filter.test.mjs`.
+- **Row 2, done with a 300-call reserve** (`RATE_RESERVE` in `land.yml`'s `env`, not 150). Below it, a free
+  `rate_limit` read on `GITHUB_TOKEN` skips retry's per-PR re-gate dispatches, the stale sweep (checked in its `rate`
+  step, before the push-driven history reads, and again in the re-gate step for the cron), and the train screen's settle poll (it screens at once). Each skip logs
+  one `::notice::rate reserve: …`. Arm, the train build and its kick, and Pages keep the reserve. An unreadable
+  `rate_limit` runs as before. `pr-ci-relay.yml`'s sweep keeps its 150 reserve from #9633. Pinned by
+  `tests/unit/land-rate-reserve.test.mjs`.
