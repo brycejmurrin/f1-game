@@ -4,7 +4,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { pick, boxes, overlaySvg, newestReply, parseArgs, main, safeOut, OUT_ROOTS } from "../../tools/bridge/overlay.mjs";
@@ -84,7 +83,7 @@ test("main refuses an --out outside artifacts/ or scratch/ and an unparseable --
     const d = path.join(dir, "dom.json"), bad = path.join(dir, "bad.json");
     fs.writeFileSync(d, JSON.stringify(DOM));
     fs.writeFileSync(bad, "{not json");
-    const outside = path.join(os.tmpdir(), `apex-overlay-${process.pid}.svg`);
+    const outside = path.join("/var/tmp", `apex-overlay-${process.pid}.svg`); // a system temp path, outside the roots
     for (const o of [outside, "/etc/apex-overlay.svg", path.join(dir, "..", "..", "..", "escape.svg")]) {
       assert.equal(await main(["--dom", d, "--out", o]), 2, o);
       assert.equal(fs.existsSync(o), false, `${o} not written`);
