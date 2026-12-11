@@ -54,6 +54,13 @@ const InputBindings = (function () {
   }
   // UI SIZE on a TV: the menus are drawn for a ~960x540 CSS box at 100 %, so a 1920x1080 web view gets 200 %.
   const tvUiScale = (h) => Math.max(100, Math.min(200, Math.round((+h || 540) / 540 * 4) * 25));
+  // GRAPHICS TV's render size (#10770): DPR 1 and an AUTO ceiling that keeps the 3D buffer near 720x405 (291,600 px),
+  // within the renderers' 0.5..1 scale clamp: a 960x540 web view draws 720x405, a 1920x1080 one 960x540.
+  const TV_PX = 720 * 405;
+  const tvRender = (w, h) => {
+    const px = Math.max(1, +w || 960) * Math.max(1, +h || 540);
+    return { dpr: 1, ceil: Math.max(0.5, Math.min(1, Math.round(Math.sqrt(TV_PX / px) * 100) / 100)) };
+  };
   // The remote's slot-2 defaults: Play/Pause pauses, Rewind looks back, Fast Forward cycles the camera.
   const TV_KEYS = Object.freeze({ pause: "MediaPlayPause", lookBack: "MediaRewind", camera: "MediaFastForward" });
 
@@ -370,7 +377,7 @@ const InputBindings = (function () {
   }
 
   // HOLD_MODE_ACTIONS stays module-local: parseHoldMode / holdModeDefaults own the list.
-  const tv = Object.freeze({ on: TV_ON, detect: detectTv, isBackKey, remoteCode, remoteBack, uiScale: tvUiScale, keys: TV_KEYS });
+  const tv = Object.freeze({ on: TV_ON, detect: detectTv, isBackKey, remoteCode, remoteBack, uiScale: tvUiScale, render: tvRender, keys: TV_KEYS });
   return Object.defineProperty({ create, holdModeDefaults, parseHoldMode, tv }, "padIndex", { enumerable: true, get() { return ControllerProfiles.padIndex; } });
 })();
 Object.freeze(InputBindings);

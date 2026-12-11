@@ -47,10 +47,36 @@ byte-for-byte unchanged, which `fire-tv.test.mjs` asserts.
 
 - `<html data-tv>` is set. `css/tokens.css` uses it for a wider safe-area gutter (TV overscan) and a thicker focus ring.
 - UI SIZE defaults to the ten-foot size: 100 % at a 960x540 web view, 200 % at 1920x1080, in steps of 25. A saved UI SIZE still wins.
-- Graphics default to LOW (`GfxQuality.defaultId`). A saved preset still wins.
+- Graphics default to **TV** (#10770), a tier below LOW that the GRAPHICS row lists only on a TV. A saved preset still
+  wins: a TV that picks LOW gets exactly LOW, and choosing TV again brings the levers back (the switch reloads, since
+  every lever is read at boot). Off a TV the row never shows TV, and a stored or imported `"tv"` becomes LOW. The
+  levers (the Stick 4K Plus lagged on LOW, 2026-12-11):
+
+  | Lever | LOW on a TV | TV | Where |
+  |---|---|---|---|
+  | Everything LOW does (look post shed, tier-4 floor, 128 px pack on a mobile-class GPU, no lens droplets) | on | on: `GfxQuality.current()` answers `"low"` | `quality-preset.js` |
+  | Device pixel ratio | 1.5 (mobile class) or 2 | 1, where TLX can cap it (`gfx.capDpr(1)`); GLX has no cap, so its AUTO budget counts the DPR it keeps | `scale.js` `tvRes` |
+  | RESOLUTION AUTO ceiling | 1, or 0.75 on a touch device | from a 720x405 budget (`InputBindings.tv.render`), within the renderers' 0.5..1 clamp | `bindings.js`, `scale.js` |
+  | MSAA (0 samples: `post.js`, `tlx.js` msaa read; LOW keeps 2x), sun and car shadow-map sizes, env map and probe, 16x anisotropy, 2x rival LOD reach | off at LOW | pinned off; no Graphics details override lifts them | `quality-preset.js` `TV_OFF` |
+  | Car LOD cuts (`LodLadder.car`, metres): wheel extras, flaps, flame, decal, far body, shadow caster, mirror cars, brake ring, flare | 50, 80, 60, 120, 250, 50, 6, 40, 240 | 25, 40, 30, 60, 120, 20, 3, 20, 120 | `quality-preset.js` `CAR_TV` |
+
+  Pixels drawn by the 3D pass, computed by the unit layer (`fire-tv.test.mjs`, `scale-defaults.test.mjs`):
+
+  | Web view (CSS px, DPR 2) | LOW, AUTO (TLX, not mobile) | LOW, RESOLUTION LOW (mobile class) | TV, AUTO (TLX) | TV, AUTO (GLX, not mobile; a mobile-class GLX at DPR 1.5 draws 720x405 / 1440x810) |
+  |---|---|---|---|---|
+  | 960x540 | 1920x1080 = 2,073,600 | 720x405 = 291,600 | 720x405 = 291,600 | 960x540 = 518,400 |
+  | 1920x1080 | 3840x2160 = 8,294,400 | 1440x810 = 1,166,400 | 960x540 = 518,400 | 1920x1080 = 2,073,600 |
+
+  Draw calls per race frame were **not measured** for this change: the counter (`tlx-debug.js`, three's
+  `info.render.calls`) is read in a browser, and the local `apex_eval` route cannot boot with `?tv=1`. The car cuts
+  remove per-car part draws (wheel discs, flaps, decals, shadow casters) for every rival past the new distances; the
+  count before and after is the first on-device reading to take (phone bridge `frames`, below).
+- Not in this tier yet, because the files are outside its owned set: turning the sun shadow pass off entirely
+  (`js/render/shared/shadow-pass.js`, `js/game.js`), a smaller default field (`js/race/race-settings.js`), and an
+  under-0.5 render scale (the renderers clamp at 0.5).
 - No touch HUD (`Input.touchControlsNeeded()` is false).
 - Code: `InputBindings.tv` in `js/input/bindings.js` (the eager boot budget has no room for a new module), the key path
-  and remote Back in `js/input/input.js`, the default in `js/ui/scale.js`, and the preset in `js/perf/quality-preset.js`.
+  and remote Back in `js/input/input.js`, the default and the TV render size in `js/ui/scale.js`, and the presets in `js/perf/quality-preset.js`.
 - iPhone 15 (852x393 touch) and MacBook (1728x1117) defaults are unchanged; `scale-defaults.test.mjs` and
   `fire-tv.test.mjs` pin both.
 

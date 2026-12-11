@@ -318,17 +318,26 @@ test("PANEL OPACITY: the HUD plates read the effective token, and HIGH CONTRAST 
 // boot APPLIES, not just what the helper says: an unset phone starts at 0.75 with the governor's
 // resolution stage ON under a 0.75 ceiling, a stored choice wins over the default, and a pointer device
 // is unchanged (AUTO, ceiling 1). `scale0` is the backend's scale when the boot reaches applyResMode.
-function bootRes({ coarse, iphone = false, stored = {}, scale0 = 1 }) {
-  const calls = { scale: [], autoRes: [], painted: [], ceil: [], dpr: [] };
+// The real js/input/bindings.js (its InputBindings.tv.render is the TV pixel budget), off a TV.
+function bindingsCtx() {
+  const ctx = vm.createContext({ Math, Object, Array, Number, isFinite, JSON, Map, Set, String, RegExp, Promise, URLSearchParams,
+    navigator: { userAgent: "" }, location: { search: "" }, localStorage: { getItem: () => null, setItem() {} },
+    Log: { info() {}, warn() {}, debug() {}, error() {}, enabled: () => false } });
+  for (const f of ["js/input/controller-profiles.js", "js/input/bindings.js"]) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  return ctx;
+}
+function bootRes({ coarse, iphone = false, stored = {}, scale0 = 1, tv = null }) {
+  const calls = { scale: [], autoRes: [], painted: [], ceil: [], dpr: [], capDpr: [] };
   let live = scale0;
   const ctx = vm.createContext({
     Math, Number, String, JSON, isFinite, Object, Array,
     Log: { info() {} },
     SettingRow: { saveDelta, wire() {}, paint: (el, v) => { if (el && el.id === "pm-res") calls.painted.push(v); }, labels: (v) => v.map((x) => [x, x]) },
-    GfxQuality: { isIPhone: () => iphone },
+    GfxQuality: { isIPhone: () => iphone, tvTier: () => !!tv?.tier },
     PerfGov: { setAutoRes: (on) => calls.autoRes.push(on), setResCeil: (v) => calls.ceil.push(v) },
     requestAnimationFrame: () => 0,
-    window: { matchMedia: (q) => ({ matches: q === "(pointer: coarse)" ? coarse : false }) },
+    window: { matchMedia: (q) => ({ matches: q === "(pointer: coarse)" ? coarse : false }), innerWidth: tv?.w, innerHeight: tv?.h, devicePixelRatio: 2 },
+    ...(tv ? { InputBindings: { tv: { on: true, uiScale: () => 100, render: tv.render } } } : {}),
     document: { documentElement: { style: { setProperty() {}, removeProperty() {} } } },
   });
   loadUiShape(ctx);
@@ -336,7 +345,7 @@ function bootRes({ coarse, iphone = false, stored = {}, scale0 = 1 }) {
   const el = (id) => ({ id, value: "", textContent: "", hidden: true, classList: { toggle() {}, contains: () => false }, closest: () => null });
   // GameStore semantics: set(k, undefined) REMOVES the key (null would be stored as JSON null).
   const store = { get: (k, d) => (k in stored ? stored[k] : d), set: (k, v) => { if (v === undefined) delete stored[k]; else stored[k] = v; }, batch: (fn) => fn(), raw: () => null, rawSet() {} };
-  vm.runInContext("UiScale", ctx).create({ $: el, els: {}, store, gfx: { setRenderScale: (v) => { live = v; calls.scale.push(v); }, getRenderScale: () => live, setDprBoost: (n) => { calls.dpr.push(n); return false; } }, updateTrackPreview() {} });
+  vm.runInContext("UiScale", ctx).create({ $: el, els: {}, store, gfx: { setRenderScale: (v) => { live = v; calls.scale.push(v); }, getRenderScale: () => live, setDprBoost: (n) => { calls.dpr.push(n); return false; }, ...(tv?.glx ? {} : { capDpr: (n) => { calls.capDpr.push(n); return true; } }) }, updateTrackPreview() {} });
   calls.stored = stored;
   return calls;
 }
@@ -347,6 +356,22 @@ test("RESOLUTION: a non-iPhone touch device with nothing stored boots on AUTO at
   assert.deepEqual(c.scale, [0.75], "the boot's 1.0 comes down to the phone ceiling: never sharper than MED");
   assert.deepEqual(c.ceil, [0.75]);
   assert.deepEqual(c.autoRes, [true], "the resolution stage is the governor's again");
+});
+
+test("GRAPHICS TV (#10770): DPR 1 and AUTO under the TV pixel ceiling; a TV off the TV tier and every other device unchanged", () => {
+  const render = vm.runInContext("InputBindings.tv.render", bindingsCtx());
+  const tv = bootRes({ coarse: false, tv: { tier: true, w: 960, h: 540, render } });
+  assert.deepEqual([tv.painted, tv.capDpr, tv.ceil, tv.scale, tv.autoRes], [["auto"], [1], [0.75], [0.75], [true]], "960x540 at DPR 1 x 0.75 = 720x405");
+  const big = bootRes({ coarse: false, tv: { tier: true, w: 1920, h: 1080, render } });
+  assert.deepEqual([big.capDpr, big.ceil], [[1], [0.5]], "a 1920x1080 view: 960x540, the renderers' 0.5 floor");
+  const glx = bootRes({ coarse: false, tv: { tier: true, glx: true, w: 960, h: 540, render } });
+  assert.deepEqual([glx.capDpr, glx.ceil], [[], [0.5]], "GLX keeps DPR 2 (no capDpr), so its budget takes the 0.5 floor: 960x540");
+  const low = bootRes({ coarse: false, stored: { resMode: "low" }, tv: { tier: true, w: 960, h: 540, render } });
+  assert.deepEqual([low.capDpr, low.scale, low.ceil], [[1], [0.5], []], "a picked RESOLUTION wins; DPR 1 still holds: 480x270");
+  const lowTier = bootRes({ coarse: false, tv: { tier: false, w: 960, h: 540, render } });
+  assert.deepEqual([lowTier.capDpr, lowTier.ceil], [[], [1]], "GRAPHICS LOW on a TV: exactly today's AUTO");
+  assert.deepEqual(bootRes({ coarse: false }).capDpr, [], "a MacBook never caps its DPR");
+  assert.deepEqual(bootRes({ coarse: true }).capDpr, [], "a phone never caps its DPR");
 });
 
 test("fresh iPhone rendering pins HIGH while a saved AUTO still runs the governor", () => {

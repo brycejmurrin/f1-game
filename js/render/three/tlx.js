@@ -6568,7 +6568,10 @@ const TLX = (function () {
       let p = localStorage.getItem("apex26.gfxPreset");
       try { p = JSON.parse(p); } catch (_) { /* not JSON: compare the raw string */ }
       ultra = p === "ultra" || p === "extreme" || (p == null && localStorage.getItem("apex26.gfxHigh") === "1");
-      if (typeof GfxQuality !== "undefined" && GfxQuality.option) ultra = GfxQuality.option("msaa", ultra);
+      if (typeof GfxQuality !== "undefined" && GfxQuality.option) {
+        ultra = GfxQuality.option("msaa", ultra);
+        if (GfxQuality.tvTier && GfxQuality.tvTier()) s = 0;   // GRAPHICS TV: no MSAA (#10770)
+      }
     } catch (_) { /* blocked storage: cap, the cheaper of the two */ }
     if (!ultra && s > 2) s = 2;
     return s < 2 ? 0 : s;
