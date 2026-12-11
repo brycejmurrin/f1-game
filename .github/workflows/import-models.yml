@@ -185,8 +185,16 @@ jobs:
           # gh-pages, used to be force-pushed over with a contents:write token. A NEW
           # branch is pushed plainly; an existing one only when its tip is the bot's
           # own commit, and then with a lease on exactly that tip.
+          # ls-remote --exit-code: 0 = exists, 2 = absent; anything else (128: a
+          # network or auth failure) must fail closed, never read as "absent".
           PUSH_LEASE=""
-          if git ls-remote --exit-code --heads origin "$COMMIT_BRANCH" >/dev/null 2>&1; then
+          LS_RC=0
+          git ls-remote --exit-code --heads origin "$COMMIT_BRANCH" >/dev/null 2>&1 || LS_RC=$?
+          if [ "$LS_RC" -ne 0 ] && [ "$LS_RC" -ne 2 ]; then
+            echo "::error::git ls-remote failed (exit $LS_RC); refusing to guess whether origin/$COMMIT_BRANCH exists"
+            exit "$LS_RC"
+          fi
+          if [ "$LS_RC" -eq 0 ]; then
             git fetch --no-tags --depth=1 origin "$COMMIT_BRANCH"
             if [ "$(git log -1 --format=%an FETCH_HEAD)" != "apex-model-bot" ]; then
               echo "::error::origin/$COMMIT_BRANCH exists and its tip is not an apex-model-bot commit; refusing to overwrite it. Pick a new commit_branch (default bot/model-import)."
