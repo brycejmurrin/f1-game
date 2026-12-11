@@ -567,10 +567,13 @@ test("QUIT from the pit WORK garage closes it at the title without starting the 
     for (let cycle = 0; cycle < 3; cycle++) {
       if (cycle) await g.race("monza");
       const player = openPitGarage(), pitTime = player.pitT, startsBeforeQuit = starts;
+      player.brakeBias = -1;   // only recomputePlayerMods writes this (game.js)
       G.quitToMenu();
       assert.equal(G.state, "menu");
       assert.equal($("carsetup").hidden, true, "the garage must not stay over the title");
       assert.equal(G.setupPreviewOn, false, "the turntable stops drawing");
+      assert.equal(g.apex.menuPrep().garageCold, false, "the pit quit clears the garage cold veil");
+      assert.notEqual(player.brakeBias, -1, "the pit quit recomputes player mods");
       assert.equal(starts, startsBeforeQuit, "no engine loop at the title");
       assert.equal(player.pitT, pitTime, "quitting does not charge pit work");
       assert.equal(scope.current(), "home");
