@@ -205,7 +205,7 @@ The test runner and the release pipeline: what to run, how to run it in the back
 | **ci/sync-step.mjs** | The sync worker's adopt and hand-back steps: the ADOPT comment, the lease, the needs-sync re-check. | — |
 | **ci/tip-alarm.mjs** | Tip alarm: a red deploy-branch Pages / nightly CI run posts ONE tip-red: on the Board; tip-green: on the next pass. | — |
 | **ci/tip-sweep.mjs** | Tip sweep planner: every 2 h, the browser groups no merge since that group's last sweep routed (#7907, D4 A on #7517). | — |
-| **ci/token-burn.mjs** | Land's GITHUB_TOKEN core.used lines per UTC hour (peak, low remaining) and per event (a step estimate). | steward |
+| **ci/token-burn.mjs** | Land's GITHUB_TOKEN core.used lines per UTC hour (peak, low remaining) and per event (a step estimate). | — |
 | **ci/train-status.mjs** | Merge train status: the open or last train PR, cars, CI tally, gate, the screen job's result line, close reason. | steward |
 | **ci/twinned-specs.mjs** | Browser specs whose assertions a VM twin replays on the fast gate. `--json`; exits 1 if a twin drifted. | — |
 | **ci/vendor-doctor.mjs** | Vendor doctor, reads only: per vendor (Claude, Cursor, Codex, Grok) CLI, sign-in, key state and the next fix. | — |
