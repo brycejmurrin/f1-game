@@ -237,8 +237,9 @@ test("each lazy bundle resolves its eval-time reads on its own (FULL, or earlier
   assert.equal(mk({ ONE: ["a.js", "b.js"] }).length, 0);
 });
 
-test("LAZY_BUNDLES names every manifest lazy roster except the two named omissions", () => {
-  const OMITTED = ["LAZY_DEV", "LAZY_WORKER"]; // dev flag surface / worker build: never joined into the scan
+test("LAZY_BUNDLES names every manifest lazy roster except the worker build", () => {
+  // LAZY_WORKER is a worker build (its own global scope); LAZY_DEV (gfx-debug-overlay) is scanned since #10918.
+  const OMITTED = ["LAZY_WORKER"];
   const rosters = Object.keys(MANIFEST).filter((k) => /^LAZY_/.test(k) && !/_EDGES$/.test(k) && Array.isArray(MANIFEST[k]));
   assert.deepEqual(rosters.filter((k) => !LAZY_BUNDLES.includes(k) && !OMITTED.includes(k)), [],
     "a new LAZY_* roster is not covered by the per-bundle check: add it to LAZY_BUNDLES in scan-globals.mjs");
