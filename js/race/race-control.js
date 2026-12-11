@@ -245,9 +245,12 @@ const RaceControl = (function () {
     const cut = Math.floor(0.9 * winDone);
     for (const c of cars) c.classified = !c.dsq && (winDone > 0 ? done(c) >= cut : !c.retired);
     const all = fin.concat(run, out);
+    // Unclassified on equal laps: fin (finish order) > run > out, then distance (#10995).
+    const bucket = (c) => (fin.includes(c) ? 0 : run.includes(c) ? 1 : 2);
     return all.filter((c) => c.classified).sort((a, b) => lapsAt(b) - lapsAt(a))
-      .concat(fin.concat(run, out).filter((c) => !c.classified && !c.dsq)
-        .sort((a, b) => (lapsAt(b) - lapsAt(a)) || ((b.prog || 0) - (a.prog || 0))));
+      .concat(all.filter((c) => !c.classified && !c.dsq)
+        .sort((a, b) => (lapsAt(b) - lapsAt(a)) || (bucket(a) - bucket(b)) ||
+          (bucket(a) ? (b.prog || 0) - (a.prog || 0) : 0)));
   }
 
   // A RACE THAT NEVER SAW THE FLAG (the only human retired, or the time cap):
@@ -256,7 +259,7 @@ const RaceControl = (function () {
   // took the chequered flag, which is a completed race whatever came after.
   function shortRun(cars, lapsTarget) {
     if (!(lapsTarget > 0) || !cars || cars.some((c) => c.finished && !c.retired)) return null;
-    const live = cars.filter((c) => !c.retired);
+    const live = cars.filter((c) => !c.retired && !c.dsq);
     const ref = live.length ? live : cars.filter((c) => !c.dsq);
     // The leader by laps, then progress: callers pass cars, the order or G.cars.
     let lead = null;

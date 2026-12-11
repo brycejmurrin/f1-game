@@ -108,10 +108,12 @@ async function withHandler(fn) {
   try {
     writeFileSync(join(root, "index.html"), "<!doctype html>");
     writeFileSync(join(root, "data.bin"), "0123456789");
+    writeFileSync(join(root, "icon.svg"), "<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>");
     writeFileSync(join(root, "..", `apex-scheme-secret-${process.pid}.txt`), "secret");
     proto.handleScheme(root);
     assert.equal(typeof handler, "function", "handleScheme must register a handler for the scheme");
-    await fn((pathname, headers = {}, host = "apex") => handler(new Request(`app://${host}${pathname}`, { headers })));
+    await fn((pathname, headers = {}, host = "apex", method = "GET") =>
+      handler(new Request(`app://${host}${pathname}`, { headers, method })));
   } finally {
     Module._load = realLoad;
     rmSync(root, { recursive: true, force: true });
@@ -190,5 +192,32 @@ test("handleScheme: malformed %-escape is a 403 with a generic body", async () =
       assert.equal(await r.text(), "Forbidden", "generic body, never the URIError message");
       assert.equal(r.headers.get("x-content-type-options"), "nosniff");
     }
+  });
+});
+
+// G224 (#10994): a read-only scheme. Other methods are a 405 naming GET/HEAD,
+// HEAD carries the headers with no body, and a top-level SVG is sandboxed.
+test("handleScheme: POST/PUT/DELETE → 405, HEAD → headers and no body, SVG → sandbox CSP", async () => {
+  await withHandler(async (get) => {
+    for (const method of ["POST", "PUT", "DELETE", "PATCH"]) {
+      const r = await get("/index.html", {}, "apex", method);
+      assert.equal(r.status, 405, method);
+      assert.equal(r.headers.get("allow"), "GET, HEAD");
+      assert.equal(r.headers.get("x-content-type-options"), "nosniff");
+      assert.equal(await r.text(), "Method not allowed", `${method} never streams the file`);
+    }
+    const head = await get("/data.bin", {}, "apex", "HEAD");
+    assert.equal(head.status, 200);
+    assert.equal(head.headers.get("content-length"), "10");
+    assert.equal(head.body, null, "HEAD opens no stream");
+    const headRange = await get("/data.bin", { range: "bytes=2-5" }, "apex", "HEAD");
+    assert.equal(headRange.status, 206);
+    assert.equal(headRange.headers.get("content-range"), "bytes 2-5/10");
+    assert.equal(headRange.body, null);
+
+    const svg = await get("/icon.svg");
+    assert.equal(svg.status, 200);
+    assert.equal(svg.headers.get("content-type"), "image/svg+xml");
+    assert.equal(svg.headers.get("content-security-policy"), "default-src 'none'; sandbox");
   });
 });
