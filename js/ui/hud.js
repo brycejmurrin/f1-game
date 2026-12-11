@@ -1097,7 +1097,7 @@ function updateHud(force, dtMs) {
   // Lane re-pick can clear data-lane-collapsed; re-assert painted clearance
   // over SPEED/GEAR (phoneL broadcast @150%).
   radioPaintedCollapseTick(document.documentElement, force);
-  if (_sec) _sec.paintDelta(player, timeTrial);
+  if (_sec) _sec.paintDelta(player);
   dep.HudRelative?.tick?.(G, player);
   dep.HudStrategy?.tick?.(G, player, pitReadouts);
   // Sector split display (top-right): HudReadouts.sectors paints the cached rows (#6500).
