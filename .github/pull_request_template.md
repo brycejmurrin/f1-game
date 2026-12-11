@@ -29,7 +29,8 @@ The last Plan item keeps that shape: ready-gate ignores an item that starts `lan
 ## Verified / Not run
 <!-- Each check you ran and its verdict line, e.g. `tooling-fast --changed = tooling-fast passed`.
      Every group the change needs that did NOT run, named, with why (AGENTS.md rule 9).
-     Draft PRs run the fast tier. Ready PRs run browser jobs when the diff needs them. -->
+     Draft PRs run the fast tier. Ready PRs run the browser jobs the diff needs, except that a
+     ready non-train run defers its selected legs to the merge train (D-061, amended by D-069). -->
 
 ## Hand-off
 <!-- The orchestrator and a takeover read this block (skill `steward`): refresh it at every push and

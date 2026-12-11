@@ -53,7 +53,7 @@ export function figures(groups = loadGroups()) {
   if (!f.specs) throw new Error("tests/specs holds no .spec.js files — refusing to report a zero");
   if (!f.guards) throw new Error("tests/groups.json has no test:guards files");
   if (!f.fast) throw new Error("tests/groups.json toolingFast lists no files");
-  if (f.guards >= f.fast || f.fast > f.gate || f.gate > f.disk) throw new Error(`ladder is not a ladder: guards ${f.guards}, fast ${f.fast}, gate ${f.gate}, disk ${f.disk}`);
+  if (f.guards >= f.fast || f.fast >= f.gate || f.gate > f.disk) throw new Error(`ladder is not a ladder: guards ${f.guards}, fast ${f.fast}, gate ${f.gate}, disk ${f.disk}`);
   return { ...f, fastLeft: f.disk - f.fast, gateLeft: f.disk - f.gate };
 }
 
