@@ -27,7 +27,8 @@ A PR that ends `cancelled` twice with zero failures:
 
 ## When to sync
 
-When to sync is AGENTS.md §Git branch & deploy. `node tools/ci/needs-sync.mjs <branch>` answers it on its FIRST line
+This section is the one home of when to sync (AGENTS.md §Git branch & deploy only points to skill `steward`).
+`node tools/ci/needs-sync.mjs <branch>` answers it on its FIRST line
 (`= sync needed: conflict | union-conflict | github-dirty | stale-red | retest-refused | gate-refused | tip-crossed | tip-red | no`;
 exit 0 no sync needed, 1 sync needed, 3 undecided). It reads the cached `origin/` refs (your push updates your own;
 the CI and gate reads are live); `--fetch` re-reads the remote first and is slow, so background it (#8584 row 5). An

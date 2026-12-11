@@ -21,16 +21,14 @@ export const ADOPT_RE = /^adopts PR #(\d+) — (\S+)/m;
 /** A hand-back comment (skill steward §Lane 3): `releases PR #<n> …` at the start of a line. */
 export const RELEASE_RE = /^releases PR #(\d+)\b/m;
 
-/** Closing declarations in prose for this repository; comments and code examples do not reserve work.
- * Syntax: https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue */
-export function closingIssues(body, repo = REPO) { return issueRefs(body, repo, CLOSE_KW); }
-/** The issues a PR body names: its closing keywords plus `Refs #n` (open-pr writes `Refs` for a batch member, so a
- *  member's PR links its issue without closing it; ready-sweep counts both as taken, #10649 1). Pure. */
-export function linkedIssues(body, repo = REPO) { return issueRefs(body, repo, `${CLOSE_KW}|refs?`); }
-const CLOSE_KW = "close[sd]?|fix(?:e[sd])?|resolve[sd]?";
-function issueRefs(body, repo, keywords) {
+/** Blank every non-newline character of a match, so line numbers survive the strip. */
+const blank = (m) => m.replace(/[^\n]/g, "");
+/** A body's prose, one entry per source line (line i of the body is entry i): HTML comments, fenced and indented code
+ *  blocks and inline code spans are blanked, as GitHub ignores closing keywords there. closingIssues and
+ *  closing-refs.mjs read this one stripper (#10729 C2). Pure. */
+export function proseLines(body) {
   let fence = null, paragraph = false, listIndent = 0;
-  const prose = String(body || "").replace(/<!--[\s\S]*?-->/g, "").split(/\r?\n/).map((line) => {
+  const prose = String(body || "").replace(/<!--[\s\S]*?-->/g, blank).split(/\r?\n/).map((line) => {
     if (fence) {
       const close = line.match(/^ {0,3}(`{3,}|~{3,})[ \t]*$/);
       if (close && close[1][0] === fence[0] && close[1].length >= fence.length) fence = null;
@@ -50,8 +48,18 @@ function issueRefs(body, repo, keywords) {
     paragraph = !/^ {0,3}(?:#{1,6}\s|(?:[-*_]\s*){3,}$)/.test(line);
     return line;
   }).join("\n");
-  const text = prose
-    .replace(/(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/g, "")
+  return prose.replace(/(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/g, blank).split("\n");
+}
+
+/** Closing declarations in prose for this repository; comments and code examples do not reserve work.
+ * Syntax: https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue */
+export function closingIssues(body, repo = REPO) { return issueRefs(body, repo, CLOSE_KW); }
+/** The issues a PR body names: its closing keywords plus `Refs #n` (open-pr writes `Refs` for a batch member, so a
+ *  member's PR links its issue without closing it; ready-sweep counts both as taken, #10649 1). Pure. */
+export function linkedIssues(body, repo = REPO) { return issueRefs(body, repo, `${CLOSE_KW}|refs?`); }
+const CLOSE_KW = "close[sd]?|fix(?:e[sd])?|resolve[sd]?";
+function issueRefs(body, repo, keywords) {
+  const text = proseLines(body).join("\n")
     .replace(/https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/issues\/(\d+)\b/gi, "$1#$2");
   const ids = new Set();
   // `GH-N` is GitHub's repo-local form; closing-refs.mjs reads the same three forms (#7877 R10).
@@ -110,7 +118,8 @@ export function branchPrPath(branch, {
 }
 
 /** Every row of a list endpoint: `per_page=100&page=N` until a short page (one page silently dropped the Board once the
- *  repo passed 100 open issues). `pick` maps a page body to its rows (check-runs wrap theirs).
+ *  repo passed 100 open issues). `pick` maps a page body to its rows (check-runs wrap theirs). Throws when page
+ *  `maxPages` is still full: a capped list is never returned as if complete (#10729 C3).
  *  https://docs.github.com/en/rest/using-the-rest-api/using-pagination-in-the-rest-api */
 export function getAll(api, p, { pick = (j) => j, maxPages = 50 } = {}) {
   const out = [];
@@ -118,7 +127,7 @@ export function getAll(api, p, { pick = (j) => j, maxPages = 50 } = {}) {
     const picked = pick(get(api, `${p}${p.includes("?") ? "&" : "?"}per_page=${PAGE_SIZE}&page=${page}`));
     const rows = Array.isArray(picked) ? picked : [];
     out.push(...rows);
-    if (rows.length < PAGE_SIZE) break;
+    if (rows.length < PAGE_SIZE) return out;
   }
-  return out;
+  throw new Error(`${p}: truncated at ${maxPages} full pages (${out.length} rows); more remain`);
 }
