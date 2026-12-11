@@ -32,7 +32,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { pick, stripSpecOwner } from "./pick-tests.mjs";
+import { pick, stripSpecOwner, jsDiffs, commentOnlyGroups, COMMENT_ONLY_REASON } from "./pick-tests.mjs";
 import { TRACKED, circuitsOf, circuitsTouched, dropBootFallback, specsOf } from "./select-specs.mjs";
 import { ADAPTED, ADAPTED_PAGE_GROUPS, ADAPTED_RUNNER, adaptedPageGroupFor } from "./twinned-specs.mjs";
 import { changedPaths } from "../lib/changed-files.mjs";
@@ -200,14 +200,27 @@ export function plan(changed, ref = "", scripts = pkgScripts(), opts = {}) {
   if (tracked.length) return all(`infra path changed (${tracked.slice(0, 3).join(", ")})`);
   const hosts = changed.filter((f) => RUN_ALL_PATHS.some((re) => re.test(f)));
   if (hosts.length) return all(`a suite or harness changed (${hosts.slice(0, 3).join(", ")})`);
-  const g = pick(changed);
-  const unit = unitFileOwnership(changed);
+  // The same base changedSince() already listed (`git diff <ref>`). No ref (a file list, a test) builds
+  // nothing unless the caller hands fixture diffs; a path with no diff stays on the code path.
+  const diffs = opts.diffs ?? (ref ? jsDiffs(changed, [ref]) : {});
+  const prose = new Set(changed.filter((f) => commentOnlyGroups(pick([f], { diffs }))));
+  const g = pick(changed, { diffs });
+  const substantive = changed.filter((f) => !prose.has(f));
+  const unit = unitFileOwnership(substantive);
   if (unit.unknown.length) return all(`unowned unit file (${unit.unknown.slice(0, 3).join(", ")})`);
   // pick-tests intentionally routes tests/unit to audit. Replace that weak
   // bucket with generated topical ownership so scoped node scripts can see a
   // known unit file without treating the entire unit tree as a harness.
   for (const [file, groupsForFile] of unit.owned) {
     for (const group of groupsForFile) g.set(group, new Set([`unit ownership: ${file}`]));
+  }
+  // Every file was comment-only: the docs tier is tooling-fast alone. VM twins stay off — the browser
+  // plan selects nothing for a diff with no statement change, so nothing was "dropped" onto this gate.
+  if (prose.size === changed.length) {
+    const skip = Object.keys(scoped);
+    return { reason: COMMENT_ONLY_REASON, all: false, groups: ["tooling-fast"], circuits: [],
+      run: [], skip, why: Object.fromEntries(skip.map((s) => [s, COMMENT_ONLY_REASON])), forced: {},
+      vmPageOnly: [], skipTf: true, skipTfFiles: topicalTfOverlap() };
   }
   // The boot group reaches here only through pick-tests' two blanket rules
   // ("any source edit", "script tags + DOM shell"), the same way it reaches
@@ -248,7 +261,7 @@ export function plan(changed, ref = "", scripts = pkgScripts(), opts = {}) {
   // read by tests/unit/adapted-specs.test.mjs). A circuit-scoped skip stands: a twin that builds none of the touched
   // circuits cannot see the diff, and neither could the spec it replays.
   const forced = {};
-  for (const h of twinHosts(opts.dropped ?? droppedTwins(changed, ref || undefined))) {
+  for (const h of twinHosts(opts.dropped ?? droppedTwins(substantive, ref || undefined))) {
     for (const script of h.scripts) {
       if (!(script in scoped)) continue;   // an always-on rider or a tooling-fast file: it runs whatever the plan says
       const i = skip.indexOf(script);
