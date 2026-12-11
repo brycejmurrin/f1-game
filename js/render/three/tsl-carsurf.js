@@ -434,7 +434,7 @@ const TLXCarSurf = (function () {
 
   // The seam gate tsl-lit.js reads once per factory (never throws).
   function enabled() {
-    try { return typeof GfxQuality !== "undefined" && !!GfxQuality.feature("carSurf"); } catch (_) { return false; }
+    return TLXUtil.gfxFeature("carSurf");
   }
 
   return {

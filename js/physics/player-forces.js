@@ -15,7 +15,7 @@ const PlayerForces = (function () {
   "use strict";
 
   const clamp = M4.clamp;
-  const PC = typeof PhysicsConsts !== "undefined" ? PhysicsConsts : {};
+  const PC = PhysicsConsts;
   const YL = PC.COAST_YAW_LO ?? 0.65, YH = PC.COAST_YAW_HI ?? 1.1, YD = PC.COAST_YAW_DAMP ?? 0;
   const SLIP_VX_FLOOR = PC.SLIP_VX_FLOOR;
 
@@ -122,7 +122,7 @@ const PlayerForces = (function () {
     // One floored divisor for every vTopNow ratio below (#7399 row 13): a no-op on
     // every reachable value (vTop() floors PACE at 0.05), a finite answer at 0.
     const vTopSafe = Math.max(vTopNow, 0.05);
-    const vStdNow = vAbs * (PC.VMAX ?? PhysicsConsts.VMAX) / vTopSafe;
+    const vStdNow = vAbs * PC.VMAX / vTopSafe;
     // BRAKING WINS over the throttle, exactly as it does in game.js's speed
     // integrator and axEstTarget: a held pedal (auto-throttle, tilt/touch, or W
     // under the brake) makes no drive thrust while braking, so it must not

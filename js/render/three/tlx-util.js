@@ -212,6 +212,18 @@ const TLXUtil = (function () {
     return storageGet("apex26.tlxCsmDither") === "0" ? 0 : fallback;
   }
 
+  // THE GfxQuality GATE (#10700): one read of GfxQuality.feature(name) for the tsl-* factories. False when GfxQuality
+  // is absent, has no feature(), or throws. opt.strict keeps a site's `=== true` truth test (else truthy, `!!`);
+  // opt.arg is passed as feature()'s second argument only when given (tsl-gi's feature(n, true)).
+  /** @param {string} name @param {{ strict?: boolean, arg?: any }} [opt] */
+  function gfxFeature(name, opt) {
+    try {
+      if (typeof GfxQuality === "undefined" || !GfxQuality || typeof GfxQuality.feature !== "function") return false;
+      const v = opt && opt.arg !== undefined ? GfxQuality.feature(name, opt.arg) : GfxQuality.feature(name);
+      return opt && opt.strict ? v === true : !!v;
+    } catch (_) { return false; }
+  }
+
   // r187 reads its packed CPU mirror synchronously and already combines
   // touching ranges. The lab also bridges small gaps in NodeUniformsGroup,
   // whose unchanged bytes remain valid in the same packed mirror.
@@ -268,7 +280,7 @@ const TLXUtil = (function () {
   return {
     pumpAnimation, texStandIn, readGlCapture, releaseObject, dropRenderObject, safeDispose, tagDiscardOn, installUboRangeMerge,
     storageGet, latchOn, latchUnless1, latchTri, parseForceHw, webkitGlLatchActive, parseChunkMergeLevels, parseMirMips,
-    parseLampStatic, parseScene11, parseCsmDither,
+    parseLampStatic, parseScene11, parseCsmDither, gfxFeature,
   };
 })();
 

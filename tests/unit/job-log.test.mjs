@@ -71,3 +71,14 @@ test("a green run says so with exit 0; an unreadable log or run exits 3; bad usa
   assert.deepEqual(Object.keys(j), ["jobs", "errors"]);
   assert.deepEqual(j.jobs[0].matches, ["3: not ok 3 - folds ids"]);
 });
+
+test("#10729 C6: --run pages the jobs list, so a failed job past the first 100 is found", () => {
+  const many = Array.from({ length: 103 }, (_, i) => ({ id: 1000 + i, name: `shard ${i}`, status: "completed", conclusion: i === 101 ? "failure" : "success" }));
+  const calls = [], out = [];
+  const code = main(["--run", "48"], { log: (l) => out.push(l), logs: () => LOG, write: () => {},
+    request: (p) => { calls.push(p); const m = /^actions\/runs\/48\/jobs\?filter=latest&per_page=100&page=(\d+)$/.exec(p);
+      return m ? { json: { total_count: many.length, jobs: many.slice((m[1] - 1) * 100, m[1] * 100) } } : { error: "HTTP 404" }; } });
+  assert.equal(code, 0, out.join("\n"));
+  assert.deepEqual(calls.filter((c) => c.includes("/jobs")), ["actions/runs/48/jobs?filter=latest&per_page=100&page=1", "actions/runs/48/jobs?filter=latest&per_page=100&page=2"]);
+  assert.ok(out.some((l) => l.includes("== job 1101 shard 101 (failure)")), out.join("\n"));
+});
