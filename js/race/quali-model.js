@@ -117,6 +117,7 @@ const Quali = (function () {
     // season round 1 at Monza (bug hunt 2026-09-27).
     let classMode = null;
     let _kCache = new Float64Array(0), _kCacheTrack = null;   // |curvature| per sample; _kCacheTrack is a def ID, never the track (see below)
+    let _kCacheLineK = null, _kCacheTotal = NaN;   // the rest of _kCache's key (#10721 R5)
     const _kAnon = new WeakMap();   // id-less tracks: keyed on the object, weakly, so it pins nothing (#4343)
     const _gSmp = { p: [0, 0, 0], t: [0, 0, 0], r: [0, 0, 0] };   // Tracks.sample scratch for the grade column of _kCache
 
@@ -232,7 +233,13 @@ const Quali = (function () {
       // kc[m + i]: THE GRADE, as the driven car feels it (game.js: clamp(-GRAVITY_SLOPE·slope, ±ACCEL/2), NOT
       // pace-scaled). At PACE 0.44 the car pulls 3.1 m/s² and Monaco's climb takes up to 3.5 of it back, so a
       // grade-blind model ran its opening sector ~20 % quick and drifted off the driven field as the slider fell (#8151).
-      let kc = anon ? _kAnon.get(track) : (_kCacheTrack === _kId ? _kCache : null);
+      // The id alone is not the geometry: lineK (baked into kc below) and the centreline can change under one id
+      // (a line bake, a designer edit), so the key also carries lineK's identity and total (#10721 R5). lineK is a
+      // bare per-sample array, so holding it pins none of the track.
+      const lineK = track.lineK || null;
+      const ent = anon ? _kAnon.get(track) : null;
+      let kc = anon ? (ent && ent.lineK === lineK && ent.total === total ? ent.kc : null)
+        : (_kCacheTrack === _kId && _kCacheLineK === lineK && _kCacheTotal === total ? _kCache : null);
       if (!kc || kc.length !== 2 * m) {
         kc = new Float64Array(2 * m);
         const gMax = PhysicsConsts.ACCEL * 0.5;
@@ -247,8 +254,8 @@ const Quali = (function () {
           Tracks.sample(track, (i / m) * total, _gSmp);
           kc[m + i] = Math.max(-gMax, Math.min(gMax, -PhysicsConsts.GRAVITY_SLOPE * _gSmp.t[1]));
         }
-        if (anon) _kAnon.set(track, kc);
-        else { _kCacheTrack = _kId; _kCache = kc; }
+        if (anon) _kAnon.set(track, { kc, lineK, total });
+        else { _kCacheTrack = _kId; _kCacheLineK = lineK; _kCacheTotal = total; _kCache = kc; }
       }
       const v = new Float64Array(m);
       // The driven AI's speed-keyed envelope (AiDrive.cornerSpeed: LAT_MAX·(1 + DOWNFORCE·(v/vTop)²), #7922):

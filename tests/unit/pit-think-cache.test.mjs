@@ -37,7 +37,7 @@ function session({ level = 0, weather = "dry", wetness = 0, fallback = false } =
     pitPlan: { stops: 1, seq: ["medium", "hard"], lapsAt: [12], pitLossLaps: 0.2 },
     ...props,
   });
-  return { pits, G, state, counts, car, T };
+  return { pits, G, state, counts, car, T, ctx };
 }
 
 test("one lazy weather/caution read serves the AI field in a step", () => {
@@ -146,4 +146,31 @@ test("bracketed and live paths produce identical real strategy decisions and car
   assert.equal(treadPairs.size, 9, "every desired/fitted tread match and mismatch pair");
   assert.ok(weatherPays > 0 && weatherRefused > 0, `both payback branches covered: ${weatherPays} paid, ${weatherRefused} refused`);
   assert.equal(cases, 288);
+});
+
+// #10721 R2: on lap 1 under a live shower cell every AI car on slicks asks recommendedTread for the reference lap
+// (Quali.lapTime, a full-lap integration). One step of the field reads it once; answers match the live path.
+test("one reference-lap read serves a lap-1 shower step for the whole field (#10721)", () => {
+  const s = session({ weather: "rain", wetness: 0.8 });
+  let poles = 0, pays = 0;
+  s.ctx.WeatherArc = { showerStopPays: (arc, want, entry, finish) => { pays++; return finish - entry > 40; } };
+  s.G.referencePole = () => { poles++; return 90; };
+  s.G.weatherArc = { cell: {}, w0: 0.1, t: 0 };
+  const field = Array.from({ length: 20 }, (_, i) => s.car({ lap: 1, lastLap: 0, s: 100 + i * 250, prog: 100 + i * 250 }));
+  const live = field.map((c) => s.pits.recommendedTread(c));
+  assert.equal(poles, 20, "outside the bracket each call is live");
+  assert.equal(live.filter((t) => t === 2).length > 0, true, "the shower path ran and could pay");
+  poles = 0; pays = 0;
+  s.pits.stepBegin();
+  for (const c of field) s.pits.think(c);
+  s.pits.stepEnd();
+  assert.ok(pays >= 20, `every car reached the shower check (${pays})`);
+  assert.ok(poles <= 1, `20 AI cars, one step: ${poles} reference-lap reads`);
+  s.pits.stepBegin();
+  const cached = field.map((c) => s.pits.recommendedTread(c));
+  s.pits.stepEnd();
+  assert.deepEqual(cached, live, "recommendedTread answers as before");
+  poles = 0;
+  s.pits.stepBegin(); s.pits.recommendedTread(field[0]); s.pits.stepEnd();
+  assert.equal(poles, 1, "a new step reads it afresh");
 });
