@@ -298,6 +298,7 @@ test("a settled wreck drifting slightly backwards is handed back FORWARD in the 
 test("a car still rolling backwards when the window closes keeps its sign at the reverse crawl", () => {
   const pose = { x: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vz: -20 };
   const { sim, cars } = load({ pose });
+  cars[0].human = true;   // an AI floors at 0 (#10867); the reverse crawl is the human's
   const n = runToHandback(sim, cars);
   assert.ok(n >= 170, `the window, not the settle band, ended it (${n} steps)`);
   assert.equal(cars[0].speed, -5, "capped at REVERSE_MAX, not -0.43..-0.71 x entry speed");

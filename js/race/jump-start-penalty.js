@@ -14,13 +14,20 @@ var JumpStartPenalty = (function () {
     const isQuali = deps.isQuali;
     const isTimeTrial = deps.isTimeTrial;
 
+    // The car on this screen. `local` is the field (game.js setCarRole); `isPlayer`
+    // is its alias. A remote human is `human` without either, and the host's
+    // auto-throttle must not fine or exempt that rival (VS FRIEND, #10867).
+    function localHuman(c) {
+      return !!(c && c.human && (c.local || c.isPlayer));
+    }
+
     function standingRace() {
       // An armed PRACTICE session is unscored (#6612): no false-start fine, no grid cue.
       return G.session === "race" && !G.practice && !isQuali() && !isTimeTrial();
     }
 
     function throttleLevel(c) {
-      if (!c || !c.human) return 0;
+      if (!localHuman(c)) return 0;
       if (autoThrottle()) return 0;
       const inp = inputOf(c);
       if (inp) return inp.throttle ? (inp.throttleLevel ?? 1) : 0;
@@ -41,7 +48,7 @@ var JumpStartPenalty = (function () {
     function tickAtGreen(c) {
       const track = G.track;
       if (!track || !c || c.jumpStartFined || c.retired || c.finished || !standingRace()) return;
-      if (c.human && SportingRegs.jumpStartEarlyThrottle(throttleLevel(c), autoThrottle())) fine(c);
+      if (localHuman(c) && SportingRegs.jumpStartEarlyThrottle(throttleLevel(c), autoThrottle())) fine(c);
     }
 
     function tickReaction(c) {
@@ -50,7 +57,8 @@ var JumpStartPenalty = (function () {
       const t = G.raceT - launchT0();
       if (t > SportingRegs.JUMP_START_REACT_S) return;
       const vRef = G.vTop();
-      if (c.human) {
+      if (c.human && !localHuman(c)) return;
+      if (localHuman(c)) {
         // The assist launches at green itself; a fast build must not fine it.
         if (!autoThrottle() && SportingRegs.jumpStartFastLaunch(t, c.speed || 0, vRef)) fine(c);
         return;
