@@ -764,9 +764,11 @@ const CarWheels = (function () {
             addBox(calOut, cx, cy + Math.cos(a) * cr, cz + Math.sin(a) * cr,
                    w * 1.06, 0.052, 0.055, caliperColor, SURFACES.metal);
           }
+          // Pads follow calA (#11029).
+          const ca = Math.cos(calA), sa = Math.sin(calA);
           for (const sgn of [-1, 1])
-            addBox(calOut, cx + sgn * (w * 0.52 + 0.006), cy + cr, cz, 0.02, 0.05, 0.11, padCol, SURFACES.metal);
-          addBox(calOut, cx, cy + cr + 0.04, cz, w * 1.0, 0.02, 0.10, caliperColor, SURFACES.metal);
+            addBox(calOut, cx + sgn * (w * 0.52 + 0.006), cy + ca * cr, cz + sa * cr, 0.02, 0.05, 0.11, padCol, SURFACES.metal);
+          addBox(calOut, cx, cy + ca * (cr + 0.04), cz + sa * (cr + 0.04), w * 1.0, 0.02, 0.10, caliperColor, SURFACES.metal);
         } else {
           const cY = cy + Math.cos(calA) * cr, cZ = cz + Math.sin(calA) * cr;
           const pistons = calLvl === 2 ? 6 : 4;
