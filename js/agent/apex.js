@@ -158,7 +158,6 @@ function lazyTrackEnsure(o) {
     // here throws "has no path" before race()/startRace can await ensureCircuit.
     // Leave track null; ensureScenery → ensureCircuit hydrates, then the body builds.
     const entering = () => { const l = typeof document !== "undefined" && document.getElementById("loading"); return !!(l && !l.hidden && l.dataset && l.dataset.phase); };
-    const payloadReady = (def) => !!(Tracks.circuitPayloadResident ? Tracks.circuitPayloadResident(def) : (def && def.path && def.path.pts && def.path.pts.length && !def._metaOnly));
     o[k] = function (...a) {
       if (k !== "race" && k !== "tt" && !G.track && !entering() && !Tracks.building()
           && !(typeof TrackBuildClient !== "undefined" && TrackBuildClient.busy()) && !(G.menuPrep && (G.menuPrep() || {}).building)) {   // menuPrep: the picker's stepped load owns it from ensureCircuit on
@@ -167,7 +166,7 @@ function lazyTrackEnsure(o) {
         // in flight throws (TrackBuildProps, or TrackGraph: #7147). Leave track null until the loader's own residency
         // check passes — race()/startRace await ensureScenery; hooks then return null correctly.
         const lb = typeof LazyBundles !== "undefined" && LazyBundles.live ? LazyBundles.live() : null;
-        if (payloadReady(def) && lb && lb.trackBuildResident()) loadTrack(G.trackIdx);
+        if (Tracks.circuitPayloadResident(def) && lb && lb.trackBuildResident()) loadTrack(G.trackIdx);
       }
       return fn.apply(this, a);
     };

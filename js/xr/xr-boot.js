@@ -382,13 +382,15 @@ const XrBoot = (function () {
         if (!vp || (vp.width > 0 && vp.height > 0)) _cullEyes[drawn++] = eyes[i];
       }
       _cullEyes.length = drawn;
+      // Frame matrices: the first DRAWN eye (#10644 X4).
+      const src = drawn >= 1 ? _cullEyes[0] : e0;
       if (drawn > 1 && XrRig.unionViewProjTo && XrRig.unionViewProjTo(_cullVP, _cullEyes)) frame.viewProj = _cullVP;
-      else if (e0.viewProj) frame.viewProj = e0.viewProj;
-      if (e0.proj) frame.proj = e0.proj;
-      if (e0.invProj) frame.invProj = e0.invProj;
-      if (e0.invViewProj) frame.invViewProj = e0.invViewProj;
-      if (e0.view) frame.view = e0.view;
-      if (e0.eye) frame.eye = e0.eye;
+      else if (src.viewProj) frame.viewProj = src.viewProj;
+      if (src.proj) frame.proj = src.proj;
+      if (src.invProj) frame.invProj = src.invProj;
+      if (src.invViewProj) frame.invViewProj = src.invViewProj;
+      if (src.view) frame.view = src.view;
+      if (src.eye) frame.eye = src.eye;
     }
     return eyes;
   }

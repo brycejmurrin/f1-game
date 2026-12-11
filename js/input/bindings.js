@@ -156,8 +156,9 @@ const InputBindings = (function () {
     }
     function resetKeys() { for (const a of KEY_ACTIONS) keyMap[a.id] = a.def.slice(); rebuildKeyIndex(); }
     resetKeys();
-    // Adopt a saved map ({action: [code, code]}); anything malformed, reserved or
-    // duplicated falls back to the default for that action.
+    // Adopt a saved map ({action: [code, code]}). A malformed, reserved or
+    // duplicated saved slot is cleared (null), not defaulted; only an action
+    // absent from the save keeps its defaults.
     function setKeyMap(saved) {
       resetKeys();
       if (saved && typeof saved === "object") {
@@ -281,6 +282,8 @@ const InputBindings = (function () {
     function resetPad() { for (const a of PAD_ACTIONS) padMap[a.id] = a.def.slice(); }
     resetPad();   // init only — no notify (nothing held yet)
     function resetPadPublic() { resetPad(); notifyPad(); }
+    // Same contract as setKeyMap: an invalid, reserved or duplicated saved slot
+    // is cleared (null); only an action absent from the save keeps its defaults.
     function setPadMap(saved) {
       resetPad();
       if (saved && typeof saved === "object") {

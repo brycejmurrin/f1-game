@@ -25,6 +25,9 @@ import { createRequire } from "node:module";
 import { loadJs } from "../../tools/lib/game-vm.cjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { seedLog } from "../helpers/seed-log.mjs";
+import { seedStore } from "../helpers/seed-store.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 const read = (rel) => readFileSync(path.join(ROOT, rel), "utf8");
 const manifest = createRequire(import.meta.url)("../../tools/manifest.cjs");
@@ -365,7 +368,7 @@ test("ensureScenery: the scenery closure is requested beside the circuit payload
   const asked = [], held = new Map();
   let resident = false;
   const w = world({
-    globals: { Tracks: { LIST: [{ id: "monza" }], circuitPayloadResident: () => resident, hydrate: () => { resident = true; return true; } } },
+    globals: { Tracks: { LIST: [{ id: "monza" }], circuitPayloadResident: () => resident, hydrate: () => { resident = true; return true; }, fullRaw: (id, defs) => (defs || []).filter((d) => d.id === id && d.path).pop() || null } },
     body: () => "",
     deps: {
       loadBackendScripts: (files) => new Promise((res) => { const f = [...files][0]; asked.push(f); held.set(f, res); }),
@@ -680,7 +683,7 @@ test("ensureCircuit: a rejected payload load rejects, is not memoised, and the n
   let calls = 0, resident = false;
   const w = world({
     globals: {
-      Tracks: { LIST: [{ id: "monza" }], circuitPayloadResident: () => resident, hydrate: () => { resident = true; return true; } },
+      Tracks: { LIST: [{ id: "monza" }], circuitPayloadResident: () => resident, hydrate: () => { resident = true; return true; }, fullRaw: (id, defs) => (defs || []).filter((d) => d.id === id && d.path).pop() || null },
       TrackDefs: [],
     },
     body: () => "",
@@ -706,7 +709,7 @@ test("ensureCircuit resolves on the retry after one transient script error", asy
   const w = world({
     failTimes: { "js/circuits/monza.js": 1 },
     globals: {
-      Tracks: { LIST: [{ id: "monza" }], circuitPayloadResident: () => resident, hydrate: () => { resident = true; return true; } },
+      Tracks: { LIST: [{ id: "monza" }], circuitPayloadResident: () => resident, hydrate: () => { resident = true; return true; }, fullRaw: (id, defs) => (defs || []).filter((d) => d.id === id && d.path).pop() || null },
       TrackDefs: [],
     },
     body: () => "TrackDefs.push({ id: 'monza', path: { pts: [[0, 0]] } });",
@@ -725,4 +728,26 @@ test("the idle lighting prefetch still makes a single attempt (pinned)", async (
   });
   await w.lb.ensureLightPresets?.();
   assert.equal(w.injected.get("fixture-light.js"), 1, "no cache-busted retry for the idle prefetch");
+});
+
+// #10483: the page prefetches models with GfxQuality.feature("treesHi") (lazy-bundles.js sceneryModels) while the
+// worker build gets TrackDetail.config().detailFeatures.treesHi (build-client.js postBuild). Two sources: pin that
+// they agree for every preset, desktop and phone, with and without the apex26.gfxx.treesHi override.
+test("treesHi: the page prefetch and the worker build config agree at every quality tier", () => {
+  for (const mobile of [false, true]) for (const preset of ["low", "medium", "high", "ultra", "extreme", "apex"]) for (const o of [null, "0", "1"]) {
+    const seed = { "apex26.gfxPreset": JSON.stringify(preset) };
+    if (o) seed["apex26.gfxx.treesHi"] = o;
+    const ctx = vm.createContext({ localStorage: makeStorage(seed), GLX: { isMobile: mobile } });
+    ctx.window = ctx;
+    seedLog(ctx); seedStore(ctx);
+    vm.runInContext(read("js/perf/quality-preset.js") + "\n;this.GfxQuality = GfxQuality;", ctx, { filename: absSrc("js/perf/quality-preset.js") });
+    vm.runInContext(read("js/track/scenery/detail.js") + "\n;this.TrackDetail = TrackDetail;", ctx, { filename: absSrc("js/track/scenery/detail.js") });
+    const page = ctx.GfxQuality.feature("treesHi"), worker = !!ctx.TrackDetail.config().detailFeatures.treesHi;
+    const at = `${mobile ? "phone" : "desktop"} ${preset} override=${o}`;
+    assert.equal(typeof page, "boolean", at);
+    assert.equal(worker, page, at);
+    if (o === "0") assert.equal(page, false, at);
+    if (o === "1") assert.equal(page, true, at);
+    if (!o && preset === "extreme") assert.equal(page, !mobile, at + ": EXTREME turns it on, a phone never");
+  }
 });
