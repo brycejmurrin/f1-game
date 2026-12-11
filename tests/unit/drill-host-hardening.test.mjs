@@ -165,26 +165,130 @@ test("#10220 L2: a throwing guide() makes launch() return false, not throw", () 
   assert.equal(host.launch("t"), true, "nothing was left running");
 });
 
-test("#10220 L6: the undercut stage undo cancels the sim even when releaseWheel throws", () => {
-  const defs = [];
-  let cancels = 0, unfrozen = 0;
-  const sim = { capture: () => ({}), ready: () => new Promise(() => {}), cancel: () => { cancels++; } };
-  const { ctx } = load(["js/learn-drills/undercut.js"], { DrillRegistry: { define: d => defs.push(d) },
-    // stageRealWear: G is already on real wear, so the shared helper (#10293) has nothing to stage or undo.
-    SimDrill: { create: () => sim, hide() {}, panel() {}, stageRealWear: () => () => {} } });
-  vm.runInContext("this.UndercutDrill = UndercutDrill", ctx);
-  ctx.UndercutDrill.define();
-  const d = defs[0];
-  const store = { get: (k, f) => f, set() {}, rawDel() {} };
-  const G = { state: "count", track: {}, cars: [{}, {}, {}, {}], tyres: { on: () => true }, coach: { captureWorld() {} },
-    goRolling: () => true, agentCtl: { freeze: v => { if (!v) unfrozen++; } }, raceTyreWear: "real", store };
-  G.player = G.cars[0];
+// #10640: the sim drills' shared teardown (L6), the registry restore's guarded undo (L1), the guarded branch pump (L2).
+// The real registry, SimDrill and the three sim drills on a stub G. Every teardown step reports to `probe`, and the step
+// named by probe.boom throws. SimDrill is the real module with create() wrapped, so the queue's cancel reports too.
+const SIM_STEPS = { vsc: ["hide", "cancel", "caution", "freeze", "unwear"], stint: ["hide", "cancel", "freeze", "unwear"],
+  "pit-duel": ["hide", "cancel", "release", "freeze", "unwear"] };
+function simHost(extra = {}) {
+  const probe = { hits: [], warns: [], boom: null, frames: [], sims: [] };
+  const hit = (n) => { probe.hits.push(n); if (probe.boom === n) throw new Error(n + " broke"); };
+  const node = () => ({ style: {}, dataset: {}, setAttribute() {}, appendChild() {}, addEventListener() {}, remove: () => hit("hide") });
+  const tracks = ["redbull", "hungaroring", "monza"].map((id) => ({ id }));
+  const ctx = { Log: { info() {}, debug() {}, warn: (...a) => probe.warns.push(a.join(" ")) }, __hit: hit, __sims: probe.sims,
+    requestAnimationFrame: (f) => probe.frames.push(f), cancelAnimationFrame() {},
+    document: { createElement: node, body: { appendChild() {} } }, Tracks: { LIST: tracks },
+    MenuQuitTail: { keepFlow: () => hit("keepFlow") }, UiExperience: { leavePracticePick() {} }, Wind: { level: () => "calm", setLevel() {} },
+    RealRace: { seatOnRoad() {} }, TrackLine: { at: () => ({ x: 0 }) }, ...extra };
+  vm.createContext(ctx);
+  ensureGameModes(ctx);
+  vm.runInContext(src("js/learn-drills/registry.js"), ctx, { filename: absSrc("js/learn-drills/registry.js") });
+  const core = src("js/learn-drills/sim-drill.js").replace("const SimDrill = (function", "const SimDrillCore = (function");
+  assert.notEqual(core, src("js/learn-drills/sim-drill.js"), "sim-drill.js still declares `const SimDrill = (function`");
+  vm.runInContext(core + `
+const SimDrill = Object.freeze({ ...SimDrillCore, create(G, o) {
+  const s = SimDrillCore.create(G, o), cancel = s.cancel;
+  s.cancel = () => { __hit("cancel"); cancel(); };
+  __sims.push(s);
+  return s;
+} });`, ctx, { filename: absSrc("js/learn-drills/sim-drill.js") });
+  for (const f of ["vsc", "stint", "undercut"]) vm.runInContext(src(`js/learn-drills/${f}.js`), ctx, { filename: absSrc(`js/learn-drills/${f}.js`) });
+  vm.runInContext("UndercutDrill.define(); Object.assign(this, { DrillRegistry, SimDrill, VscDrill, StintDrill, UndercutDrill })", ctx);
+  let wear = "off";
+  const cars = [0, 1, 2, 3].map((id) => ({ id }));
+  const G = { state: "count", netPlay: { active: () => false }, flow: "career", session: "quali", trackIdx: 0, raceDirtyAir: "x",
+    track: { total: 4000 }, cars, player: cars[0], tyres: { on: () => true }, pits: { toEntry: () => 100, arm() {} },
+    vTop: () => 80, simSeed() {}, startRace() {}, goRolling: () => true,
+    coach: { captureWorld: () => ({}), restoreWorld() {}, practiceGoal: () => "none", setPracticeGoal: () => hit("goal") },
+    agentCtl: { freeze: (v) => { if (!v) hit("freeze"); } }, holdCaution: () => hit("caution"),
+    get raceTyreWear() { return wear; }, set raceTyreWear(v) { if (v !== "real") hit("unwear"); wear = v; } };
+  return { ctx, probe, G };
+}
+/** releaseWheel's first read is r.wheel: a getter on the VM's Object.prototype reports (and maybe throws) for it. */
+function withWheelProbe(ctx, f) {
+  vm.runInContext("Object.defineProperty(Object.prototype, 'wheel', { configurable: true, get() { __hit('release'); }, set() {} })", ctx);
+  try { return f(); } finally { vm.runInContext("delete Object.prototype.wheel", ctx); }
+}
+
+test("#10640 L6: every sim drill's teardown runs each step even when another throws (vsc, stint, pit duel)", () => {
+  for (const [id, steps] of Object.entries(SIM_STEPS)) {
+    for (const boom of [null, ...steps]) {
+      const { ctx, probe, G } = simHost();
+      const d = ctx.DrillRegistry.get(id), at = id + (boom ? " / " + boom + " throws" : "");
+      const undo = d.stage(G);
+      assert.equal(G.raceTyreWear, "real", at + ": real wear staged");
+      assert.equal(d.begin(G, {}), true, at);
+      ctx.SimDrill.panel({ title: "RUNNING", lines: [] });
+      probe.boom = boom;
+      assert.doesNotThrow(() => withWheelProbe(ctx, undo), at);
+      assert.deepEqual(probe.hits, steps, at + ": every step ran, in order");
+      const tw = probe.warns.filter((w) => / teardown: /.test(w));
+      assert.deepEqual(tw.map((w) => w.includes(boom + " broke")), boom ? [true] : [], at + ": only the throw is logged");
+      if (boom !== "hide") assert.equal(ctx.SimDrill.shown(), null, at + ": the card is gone");
+      if (boom !== "unwear") assert.equal(G.raceTyreWear, "off", at + ": the staged wear is undone");
+      const drill = { vsc: ctx.VscDrill, stint: ctx.StintDrill, "pit-duel": ctx.UndercutDrill }[id];
+      assert.equal(drill.state(), null, at + ": the run is forgotten");
+    }
+  }
+});
+
+test("#10640 L1: a throwing setPracticeGoal in restore still runs the stage undo and the quit tail", () => {
+  const { ctx, probe, G } = simHost();
+  const host = ctx.DrillRegistry.create(G, { retry() {}, setDirtyAir() {}, reopenLesson() {} });
+  G.state = "menu";
+  assert.equal(host.launch("vsc"), true);
+  G.state = "count";
+  assert.equal(host.active().begin(), true);
+  ctx.SimDrill.panel({ title: "BOX OR STAY", lines: [] });
+  assert.notEqual(ctx.SimDrill.shown(), null);
+  probe.boom = "goal";
+  assert.throws(() => host.end("quit"), /goal broke/);
+  assert.deepEqual(probe.hits, ["goal", "hide", "cancel", "caution", "freeze", "unwear", "keepFlow"],
+    "the drill's undo (freeze(false), the hold, the card, the wear) and keepFlow ran after the throw");
+  assert.equal(ctx.SimDrill.shown(), null, "no card outlives the drill");
+  assert.equal(G.raceTyreWear, "off");
+  assert.equal(host.active(), null);
+});
+
+test("#10640 L2: a branch step that throws ends on the drill's failure card, the queue empty and reusable", async () => {
+  const jobs = [];
+  let throwing = true;
+  const DrillFork = { create: () => ({ fork: () => ({}), cancel: (j) => { j.cancelled = true; },
+    branch: () => { const j = { state: "running" }; jobs.push(j); return j; },
+    step: () => { if (throwing) throw new Error("HudStrategy broke"); return false; },
+    run: () => { throw new Error("run broke"); } }) };
+  const { ctx, probe, G } = simHost({ DrillFork });
+  const d = ctx.DrillRegistry.get("pit-duel");
   const undo = d.stage(G);
   assert.equal(d.begin(G, {}), true);
-  // releaseWheel's first read is r.wheel: a throwing getter on the VM's Object.prototype makes it throw.
-  vm.runInContext("Object.defineProperty(Object.prototype, 'wheel', { configurable: true, get() { throw new Error('wheel'); }, set() {} })", ctx);
-  try { assert.throws(() => undo(), /wheel/); }
-  finally { vm.runInContext("delete Object.prototype.wheel", ctx); }
-  assert.equal(cancels, 1, "sim.cancel ran despite the throw");
-  assert.equal(unfrozen, 1, "the finally still unfroze the AI");
+  await new Promise((r) => setImmediate(r));   // ready(): DrillFork is there, so the drill measures the field
+  assert.equal(ctx.UndercutDrill.state().phase, "measuring");
+  const sim = probe.sims[0];
+  assert.equal(sim.busy(), true, "the pace branch is queued");
+  probe.frames.shift()();   // the pump: its step throws
+  assert.equal(probe.frames.length, 0, "no reschedule after the throw");
+  assert.equal(sim.busy(), false);
+  assert.equal(jobs[0].cancelled, true, "the throwing job was cancelled, not left at queue[0]");
+  assert.equal(ctx.UndercutDrill.state().phase, "failed");
+  assert.deepEqual(ctx.SimDrill.shown().split("\n"), ["THE PIT DUEL COULD NOT RUN", "A branch threw: HudStrategy broke", "RETRY", "QUIT"]);
+  assert.ok(probe.warns.some((w) => /sim drill branch threw/.test(w)));
+  throwing = false;
+  const done = [];
+  assert.doesNotThrow(() => sim.run(sim.fork(), [{ key: "x", decisions: [], until: { seconds: 1 } }], (o) => done.push(o)));
+  assert.equal(sim.busy(), true);
+  probe.frames.shift()();
+  assert.equal(sim.busy(), true, "a fresh branch steps normally");
+  // drain() is guarded the same way (a run that throws).
+  assert.doesNotThrow(() => sim.drain());
+  assert.equal(sim.busy(), false);
+  assert.deepEqual(done, []);
+  // A failure card that itself throws stays inside the pump (the rAF callback).
+  throwing = true;
+  sim.run(sim.fork(), [{ key: "y", decisions: [], until: { seconds: 1 } }], () => {});
+  probe.boom = "cancel";   // undercut's failed() calls r.sim.cancel() unguarded
+  assert.doesNotThrow(() => probe.frames.shift()());
+  assert.equal(sim.busy(), false);
+  assert.ok(probe.warns.some((w) => /onFail threw: cancel broke/.test(w)));
+  probe.boom = null;
+  withWheelProbe(ctx, undo);
 });
