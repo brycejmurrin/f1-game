@@ -4,7 +4,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { parse as parseYAML } from "yaml";
-import { upstreamRed, STOP_ON, watchVerdict, kickArgs, watchRun, newestCiRun, ciRunJobs, trainStale, staleLine, runPr, movedCars, firstAsk } from "../../tools/ci/leg-early-exit.mjs";
+import { upstreamRed, STOP_ON, watchVerdict, kickArgs, watchRun, newestCiRun, ciRunJobs, trainStale, staleLine, runPr, movedCars, firstAsk, speculativeStack, TRAIN_MARK } from "../../tools/ci/leg-early-exit.mjs";
+import { isStackPr, renderManifest, TRAIN_MARK as MERGE_TRAIN_MARK } from "../../tools/ci/merge-train.mjs";
 
 const ciWorkflow = fs.readFileSync(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8");
 const job = (name, conclusion, status = "completed") => ({ name, conclusion, status, html_url: `u/${name}` });
@@ -111,7 +112,7 @@ function runWatch({ runs = [[ci()]], jobReads = [[redJob]], prReads = ["open", "
       if (endpoint.endsWith("/pulls/9")) {
         const state = prReads.length > 1 ? prReads.shift() : prReads[0];
         if (state === null) return get(null);
-        return get({ number: 9, state: typeof state === "string" ? state : "closed", merged: false,
+        return get({ number: 9, state: typeof state === "string" ? state : state.state || "closed", merged: false, labels: state.labels || [], body: state.body || "",
           head: { ref: headRef, sha: state.sha || sha, repo: { full_name: repo } }, base: { ref: base } });
       }
       if (endpoint.endsWith("/actions/runs/777")) return get(detail.length > 1 ? detail.shift() : detail[0]);
@@ -201,6 +202,39 @@ test("a failed dispatch never cancels a run", () => {
   assert.equal(got.result.cancelled, false);
   assert.deepEqual(got.writes, [kickArgs(repo, "9")]);
   assert.equal(got.logs.at(-1), "::warning::train-red-watch: Structural guards (tooling D) failed but the kick dispatch failed (HTTP 403); the next cron or sweep build closes this train");
+});
+
+const stackBody = renderManifest({ base: "c".repeat(40), cars: [{ pr: 5, head: "d".repeat(40), ref: "car" }], onto: 8 });
+const stackPr = { state: "open", body: stackBody };
+const promotedPr = { state: "open", body: stackBody, labels: [{ name: "train" }, { name: "land" }] };
+
+test("#10654 row 2: a red speculative stack is never kicked; the same watch kicks once a promote adds land", () => {
+  const held = runWatch({ prReads: [stackPr] });
+  assert.equal(held.result.act, "wait");
+  assert.deepEqual(held.writes, [], "the build skips a stack (isStackPr): no wasted kick, no cancel");
+  assert.equal(held.logs.filter((l) => l.includes("speculative stack #9")).length, 1, "the hold is logged once");
+  const promoted = runWatch({ prReads: [stackPr, stackPr, promotedPr, "closed"] });
+  assert.equal(promoted.result.kicked, true);
+  assert.equal(promoted.result.cancelled, true);
+  assert.deepEqual(promoted.writes, [kickArgs(repo, "9"), ["api", "--method", "POST", "repos/o/r/actions/runs/777/cancel"]]);
+});
+
+test("#10654 row 2: speculativeStack agrees with merge-train's isStackPr, and TRAIN_MARK is merge-train's", () => {
+  assert.equal(TRAIN_MARK.source, MERGE_TRAIN_MARK.source);
+  const plain = renderManifest({ base: "c".repeat(40), cars: [{ pr: 5, head: "d".repeat(40), ref: "car" }] });
+  const rows = [
+    { head: { ref: "train/x-on8" }, labels: [{ name: "train" }], body: stackBody },
+    { head: { ref: "train/x-on8" }, labels: ["train"], body: stackBody },
+    { head: { ref: "train/x-on8" }, labels: [{ name: "train" }, { name: "land" }], body: stackBody },
+    { head: { ref: "train/x" }, labels: [], body: plain },
+    { head: { ref: "train/x" }, labels: [{ name: "train" }, { name: "land" }], body: plain },
+    { head: { ref: "claude/x" }, labels: [], body: stackBody },
+    { head: { ref: "train/x" }, labels: [], body: "" },
+    { head: { ref: "train/x" }, labels: [], body: "<!-- merge-train {not json} -->" },
+    {},
+  ];
+  assert.deepEqual(rows.map(speculativeStack), rows.map(isStackPr));
+  assert.deepEqual(rows.map(speculativeStack), [true, true, false, false, false, false, false, false, false]);
 });
 
 test("train CI selection binds workflow, current PR, source, event floor and attempt", () => {
