@@ -1892,6 +1892,8 @@
     "tests/unit/trail-brake-turnin.test.mjs",
     "// #8055 S3: tools/ci/train-status.mjs — open/last train PR, cars, CI tally, gate, land.yml screen result line. Fixture API, <0.1 s.",
     "tests/unit/train-status.test.mjs",
+    "// tools/ci/transcript-digest.mjs: manifests of saved list_events pages → redacted per-slice digests (counts and names only) + the --check leak scan. Fixture page, < 1 s.",
+    "tests/unit/transcript-digest.test.mjs",
     "// tools/transcripts/cli.mjs: stream search/export/digest over Grok JSONL dumps.",
     "tests/unit/transcripts-cli.test.mjs",
     "// #7397 phase 1 / #7398: the ORDER each race transition resets things in (golden call logs of the reset-shaped",
