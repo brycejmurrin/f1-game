@@ -204,7 +204,8 @@ test("fanFolds (#10890): a child that exits before reading its stdin is that job
 
 test("PARALLEL SCREEN (#10890): the real --fold-fan → --fold-check chain measures each fold in its own lane, in order", () => {
   const r = repo();
-  const env = { ...process.env };
+  const KEYS = ["NODE_TEST_CONTEXT", "APEX_FOLD_CHECKS"];
+  const was = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
   try {
     // the fold checks (FOLD CHECKS SEAM): red on red.txt; each answer names its lane's worktree, its lint cache, and a child process
     const mod = path.join(r.dir, "checks.mjs");
@@ -223,7 +224,7 @@ export const check = ({ cwd }) => ({ ok: !fs.existsSync(path.join(cwd, "red.txt"
     assert.deepEqual(rows, ["1:true", "3:false", "2:true"]);
     assert.deepEqual(lanesOf(r.dir), [], "cleanup after the chain");
   } finally {
-    for (const k of ["NODE_TEST_CONTEXT", "APEX_FOLD_CHECKS"]) { if (env[k] === undefined) delete process.env[k]; else process.env[k] = env[k]; }
+    for (const k of KEYS) { if (was[k] === undefined) delete process.env[k]; else process.env[k] = was[k]; }
     r.rm();
   }
 });
