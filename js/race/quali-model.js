@@ -89,12 +89,14 @@ const Quali = (function () {
   const QUALI_BIAS = 0.003;
 
   // Time-trial MEDALS as multiples of the medal pole (referencePole("medal") below):
-  // gold beats the modelled pole, silver is within 3 %, bronze within 7 %.
-  const MEDALS = [["gold", 1.0], ["silver", 1.03], ["bronze", 1.07]];
-  const MEDAL_RANK = { bronze: 1, silver: 2, gold: 3 };
-  function medalFor(t, pole) {
+  // platinum beats it by 1 % (#10582), gold beats it, silver is within 3 %, bronze within 7 %.
+  // Platinum is the TIME TRIAL's fourth tier only: it needs opts.platinum (SessionRecords.finish passes it), so the
+  // daily challenge and its share card keep three tiers.
+  const MEDALS = [["platinum", 0.99], ["gold", 1.0], ["silver", 1.03], ["bronze", 1.07]];
+  const MEDAL_RANK = { bronze: 1, silver: 2, gold: 3, platinum: 4 };
+  function medalFor(t, pole, opts) {
     if (!(t > 0) || !(pole > 0)) return null;
-    for (const [m, k] of MEDALS) if (t <= pole * k) return m;
+    for (const [m, k] of MEDALS) if (t <= pole * k && (m !== "platinum" || (opts && opts.platinum))) return m;
     return null;
   }
 
