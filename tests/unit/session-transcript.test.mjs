@@ -243,7 +243,7 @@ test("--digest: summary, prompts, replies, tally and failures within a hard size
   assert.doesNotMatch(big, /q{100}/, "an error's output is an excerpt, never the body");
 });
 
-import { attribution, tallySkills, tallyAgents, cacheBreaks, renderCacheBreaks, parseArgs } from "../../tools/ci/session-transcript.mjs";
+import { olderPage, attribution, tallySkills, tallyAgents, cacheBreaks, renderCacheBreaks, parseArgs } from "../../tools/ci/session-transcript.mjs";
 
 // tx-bryce-routines-failed X3 (2026-10-26): list_events on Bryce's archived ios session 017TA52 returned B·H11's events
 // ($77.68 cumulative on the page against $53.68 on the session). The page has no claude.ai id, so get_session is the witness.
@@ -364,4 +364,35 @@ test("bashShapes counts calls, sessions, failures, hook refusals and retries per
   const text = tallyBashShapes(rows, 1);
   assert.match(text, /^ +3× +2 sess +fail 1 \(refused 0, retried 1\) +1 s +gh api pulls\/N --jq\n= bash-shapes 6 calls · 4 shapes · top 1 shown/);
   assert.match(tallyBashShapes([]), /= bash-shapes 0 calls · 0 shapes \(none on these pages\)/);
+});
+
+test("attribution: housekeeping events after updated_at are not evidence; a one-id cost overage warns, two ids refuse", () => {
+  const A = "11111111-2222-3333-4444-555555555555", B = "99999999-2222-3333-4444-555555555555";
+  const turn = (id) => [
+    { created_at: "2026-12-10T10:00:00Z", assistant: { internal_anthropic_catchall: { session_id: id }, message: { content: [] } } },
+    { created_at: "2026-12-10T10:05:00Z", result: { internal_anthropic_catchall: { session_id: id, total_cost_usd: 36.87 } } },
+  ];
+  const sess = { created_at: "2026-12-10T09:00:00Z", updated_at: "2026-12-10T11:00:00Z", usage: { cost_usd: 36.87 } };
+  const archive = { created_at: "2026-12-10T11:30:00Z", control_request: { internal_anthropic_catchall: { request: { subtype: "end_session" } } } };
+  assert.equal(attribution([...turn(A), archive], sess).ok, true, "an end_session event 30 min after updated_at");
+  const lagging = { ...sess, usage: { cost_usd: 34.81 } };
+  const w = attribution(turn(A), lagging);
+  assert.equal(w.ok, true);
+  assert.equal(w.warn.length, 1);
+  assert.equal(attribution(turn("none"), lagging).ok, false, "no runtime id: the overage still refuses");
+  assert.equal(attribution([...turn(A), ...turn(B)], lagging).ok, false, "two runtime ids refuse");
+  const lateTalk = { created_at: "2026-12-10T12:00:00Z", user: { message: {} } };
+  assert.equal(attribution([...turn(A), lateTalk], sess).ok, false, "a conversation event after the window still refuses");
+});
+
+test("--digest: only the oldest page decides 'older events remain'; an inline newest page or an empty page does not", () => {
+  const ev = (t) => ({ created_at: t, user: { message: { content: "x" } } });
+  const oldest = { events: [ev("2026-12-10T09:00:00Z"), ev("2026-12-10T09:30:00Z")], hasMore: false, firstId: "a" };
+  const newest = { events: [ev("2026-12-10T10:00:00Z")], hasMore: true, firstId: "b" };
+  const empty = { events: [], hasMore: true, firstId: "c" };
+  for (const order of [[newest, oldest], [oldest, newest], [empty, oldest, newest], [oldest, empty, newest]]) {
+    const o = order.reduce(olderPage, null);
+    assert.equal(o, oldest);
+    assert.doesNotMatch(digest([], [], o), /older events remain/);
+  }
 });
