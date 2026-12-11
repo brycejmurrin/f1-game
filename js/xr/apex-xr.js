@@ -84,58 +84,67 @@ const ApexXR = (function () {
    *  XrUi.mount looks; `force` asks anyway. The live ask is XrBoot.probeCaps (one cache,
    *  one timeout). Without that owner, detect reads the latch only. */
   async function detect(force) {
-    if (_detecting) return _detecting;
-    _detecting = (async () => {
-      const caps = syncCapsFromCache();
-      caps.xr = typeof navigator !== "undefined" && !!navigator.xr;
-      caps.gpu = typeof navigator !== "undefined" && !!navigator.gpu;
-      caps.xrgpu = typeof globalThis !== "undefined" && typeof globalThis.XRGPUBinding !== "undefined";
-      caps.mobileQuest = typeof navigator !== "undefined" && questUa(navigator.userAgent);
-      // Only rewrite apex26.xrCaps when the probe settles. A throw must not wipe
-      // a positive latch (bootPick / VR rows still need the last good detect).
-      const stored = lsGet(LS_CAPS);
-      const boot = xrBoot();
-      const shared = !!(boot && typeof boot.probeCaps === "function" && typeof boot.cachedVr === "function");
-      let known = true;
-      let adopted = false;
-      if (!force) {
-        if (shared) {
-          const cached = boot.cachedVr();
-          if (cached !== null) { caps.vr = cached; adopted = true; }
-        } else if (stored === "1" || stored === "0") {
-          caps.vr = stored === "1";
-          adopted = true;
-        }
-        // A stored yes outlives navigator.xr (browser swap, WebXR switched off): no navigator.xr is a definite no.
-        if (adopted && caps.vr && !caps.xr) { caps.vr = false; storeCaps(false); }
+    if (_detecting && !force) return _detecting;
+    // A forced call while a probe is in flight runs its own forced probe after
+    // it, never the in-flight unforced answer (#10644 X5). With nothing in
+    // flight the probe starts synchronously, so a cached answer still seeds
+    // XrSession before detect() returns.
+    const p = _detecting
+      ? _detecting.catch(() => { /* the forced probe answers instead */ }).then(() => probe(force))
+      : probe(force);
+    _detecting = p;
+    try {
+      return await p;
+    } finally {
+      if (_detecting === p) _detecting = null;
+    }
+  }
+
+  async function probe(force) {
+    const caps = syncCapsFromCache();
+    caps.xr = typeof navigator !== "undefined" && !!navigator.xr;
+    caps.gpu = typeof navigator !== "undefined" && !!navigator.gpu;
+    caps.xrgpu = typeof globalThis !== "undefined" && typeof globalThis.XRGPUBinding !== "undefined";
+    caps.mobileQuest = typeof navigator !== "undefined" && questUa(navigator.userAgent);
+    // Only rewrite apex26.xrCaps when the probe settles. A throw must not wipe
+    // a positive latch (bootPick / VR rows still need the last good detect).
+    const stored = lsGet(LS_CAPS);
+    const boot = xrBoot();
+    const shared = !!(boot && typeof boot.probeCaps === "function" && typeof boot.cachedVr === "function");
+    let known = true;
+    let adopted = false;
+    if (!force) {
+      if (shared) {
+        const cached = boot.cachedVr();
+        if (cached !== null) { caps.vr = cached; adopted = true; }
+      } else if (stored === "1" || stored === "0") {
+        caps.vr = stored === "1";
+        adopted = true;
       }
-      if (!adopted && shared) {
-        const v = await boot.probeCaps(force ? { force: true } : undefined);
-        if (v === null) { known = false; caps.vr = stored === "1"; }
-        else {
-          caps.vr = !!v;
-          // probeCaps stores a live yes/no. "no navigator.xr" is a definite no it does not store.
-          if (!caps.xr) storeCaps(false);
-        }
-      } else if (!adopted) {
-        caps.vr = false;
-        // Only "no navigator.xr" is a definite no. An xr object without isSessionSupported answers nothing
-        // (XrBoot.probeCaps returns null there), and a stored "0" would stick until Settings > Display rechecks.
+      // A stored yes outlives navigator.xr (browser swap, WebXR switched off): no navigator.xr is a definite no.
+      if (adopted && caps.vr && !caps.xr) { caps.vr = false; storeCaps(false); }
+    }
+    if (!adopted && shared) {
+      const v = await boot.probeCaps(force ? { force: true } : undefined);
+      if (v === null) { known = false; caps.vr = stored === "1"; }
+      else {
+        caps.vr = !!v;
+        // probeCaps stores a live yes/no. "no navigator.xr" is a definite no it does not store.
         if (!caps.xr) storeCaps(false);
       }
-      _caps = caps;
-      _plan = null; // invalidate so plan() re-resolves
-      if (known && typeof XrSession !== "undefined" && XrSession.seed) XrSession.seed(caps.vr);
-      if (typeof XROpts !== "undefined" && XROpts.onCaps) {
-        try { XROpts.onCaps(caps); } catch (_) { /* UI optional */ }
-      }
-      return caps;
-    })();
-    try {
-      return await _detecting;
-    } finally {
-      _detecting = null;
+    } else if (!adopted) {
+      caps.vr = false;
+      // Only "no navigator.xr" is a definite no. An xr object without isSessionSupported answers nothing
+      // (XrBoot.probeCaps returns null there), and a stored "0" would stick until Settings > Display rechecks.
+      if (!caps.xr) storeCaps(false);
     }
+    _caps = caps;
+    _plan = null; // invalidate so plan() re-resolves
+    if (known && typeof XrSession !== "undefined" && XrSession.seed) XrSession.seed(caps.vr);
+    if (typeof XROpts !== "undefined" && XROpts.onCaps) {
+      try { XROpts.onCaps(caps); } catch (_) { /* UI optional */ }
+    }
+    return caps;
   }
 
   function caps() {
