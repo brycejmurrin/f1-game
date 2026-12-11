@@ -457,15 +457,23 @@ export function trainInFlight(p) {
     && names.includes(TRAIN_LABEL) && names.includes("land") && !names.includes("hold");
 }
 
+/** THE moved-head comparison (#10764): a car's live head (lowercase; "" when the pull names none) when it is not the
+ *  head the car was screened or boarded at (`car.head`), else null. trainRow, eligibleManifest and the build's
+ *  pre-push re-read (staleCars) share it, so the three cannot disagree on what "moved" means. Pure. */
+export function movedHead(car, pull) {
+  const now = String(pull?.head?.sha || "").toLowerCase();
+  return now !== car.head ? now : null;
+}
+
 function eligibleManifest(p, pulls) {
   if (!trainInFlight(p) || p.mergeable === false) return null;
   const m = trainManifest(p.body);
   if (m?.cars.some(c => {
     const current = pulls.find(r => r.number === c.pr);
     if (!current) return false;
-    const issue = deployDestinationIssue(current), sha = current.head?.sha;
-    // A partial inventory cannot release a reservation on its own.
-    return (issue && issue !== DESTINATION_UNREADABLE) || (sha && sha !== c.head);
+    const issue = deployDestinationIssue(current);
+    // A partial inventory cannot release a reservation on its own (nor can a pull that names no head).
+    return (issue && issue !== DESTINATION_UNREADABLE) || Boolean(movedHead(c, current));
   })) return null;
   return m;
 }
@@ -974,8 +982,8 @@ export function trainRow({ manifest, head, headRef, tip, verify, carGate, carPul
     const p = carPull(c.pr);
     if (p.error) return { error: `car #${c.pr}: ${p.error}` };
     const pull = p.json || {};
-    const now = String(pull.head?.sha || "").toLowerCase();
-    if (now !== c.head) { bad.push(`#${c.pr} head moved to ${now.slice(0, 8)}`); continue; }
+    const now = movedHead(c, pull);
+    if (now !== null) { bad.push(`#${c.pr} head moved to ${now.slice(0, 8)}`); continue; }
     const destination = deployDestinationIssue(pull);
     if (destination === DESTINATION_UNREADABLE) return { error: `car #${c.pr}: ${destination}` };
     if (destination) { bad.push(`#${c.pr} ${destination}`); continue; }
@@ -2372,6 +2380,42 @@ function postContextual({ request, train, d, log }) {
   if (c?.error) log(`  (contextual comment on #${d.pr} not posted: ${c.error})`);
 }
 
+/* TRAIN-STALE (#10764, train #10761 on 2026-12-11): the screen and the plan read each car's head minutes before the
+ * build pushes train/<stamp>. #10687's fix d1bf2ca6 was pushed at 00:54Z, after that read, so the train boarded its old
+ * head b823eb9e and spent a whole CI cycle before the gate's trainRow refused the moved car. So the build re-reads every
+ * car's live head just before the push (staleCars, the same movedHead the gate uses), drops a car whose head moved,
+ * and folds the train again without it; the dropped car re-queues at its new head. A car whose pull is unreadable
+ * stays aboard (logged): the gate re-reads it anyway, and a transient 5xx must not empty a train. */
+
+/** Re-read each car's live pull: → { kept, stale: [{pr, old, now}], unread: [{pr, error}] }. */
+export function staleCars({ cars, request }) {
+  const kept = [], stale = [], unread = [];
+  for (const c of cars || []) {
+    const r = request(`pulls/${c.pr}`);
+    if (r?.error || !r?.json) { unread.push({ pr: c.pr, error: r?.error || "no pull" }); kept.push(c); continue; }
+    const now = movedHead(c, r.json);
+    if (now === null) kept.push(c); else stale.push({ pr: c.pr, old: c.head, now });
+  }
+  return { kept, stale, unread };
+}
+/** The build's log line for a dropped stale car. Pure. */
+export const trainStaleLine = (s) => `TRAIN-STALE #${s.pr} ${String(s.old).slice(0, 7)}→${String(s.now).slice(0, 7) || "none"} dropped`;
+
+/** The plan with every stale car dropped and the rest folded again onto the plan's base with the same screen accept
+ *  (the fold up to the first dropped car is the screened fold; a car after it needs a screen of the new fold and
+ *  waits). → the plan unchanged when no car moved, else { ...plan, cars, head, dropped } (cars [] opens no train). */
+export function dropStale({ plan, request, cwd = ROOT, git = gitIn(cwd), accept = null, log = (_s) => {} }) {
+  const r = staleCars({ cars: plan.cars, request });
+  for (const u of r.unread) log(`  (car #${u.pr} not re-read before the push: ${u.error}; it stays aboard, the gate re-reads it)`);
+  if (!r.stale.length) return plan;
+  for (const s of r.stale) log(trainStaleLine(s));
+  const gone = r.stale.map((s) => ({ pr: s.pr, head: s.old, why: `head moved to ${s.now.slice(0, 8)} after the screen (TRAIN-STALE): it re-queues at its new head` }));
+  if (!r.kept.length) return { ...plan, cars: [], head: plan.base, dropped: [...gone, ...plan.dropped] };
+  const f = foldCars({ base: plan.base, cars: r.kept.map(({ resnapped: _r, ...c }) => c), cwd, git, accept });
+  if (f.error) return { ...plan, error: f.error };
+  return { ...plan, cars: f.cars, head: f.head, dropped: [...gone, ...f.dropped, ...plan.dropped] };
+}
+
 /** Push `head` as train/<stamp>-<cars> and open its PR with `land` + `train`; with `onto`, the SPECULATIVE stacked PR
  *  (train/<stamp>-<cars>-on<N>, `train` only, no `land`). → { number, ref } or { error }. */
 function openTrain({ request, cwd, now, head, base, cars, dropped = [], rebased = false, note = "", onto = 0, failed = [] }) {
@@ -3095,10 +3139,15 @@ async function mainRun(argv, { request = api, cwd = ROOT, log = console.log, now
   const line = `cars=${plan.cars.map((c) => `#${c.pr}`).join(",") || "none"} cap=${plan.cap} tip=${plan.tip.slice(0, 12)} head=${plan.head.slice(0, 12)}`;
   if (!build) { log(`= merge-train plan — ${line}${plan.running.length ? ` (train #${plan.running.join(",")} is open: --build waits for it)` : ""}${plan.enough ? "" : " (too few cars: no train)"}`); return 0; }
   if (!plan.enough) { log(`= merge-train idle — ${line}: too few cars${unscreenedNote(screen ? plan.dropped : [])}`); return 0; }
-  const o = openTrain({ request, cwd, now, head: plan.head, base: plan.tip, cars: plan.cars, dropped: plan.dropped, failed: plan.failed });
+  // TRAIN-STALE (#10764): a car whose head moved since the screen is dropped here, before the push.
+  const fresh = dropStale({ plan, request, cwd, accept: screen ? screenAccept(screen) : null, log });
+  if (fresh.error) { log(`= merge-train error — ${fresh.error}`); return 1; }
+  if (!fresh.cars.length) { log(`= merge-train idle — no car left once the moved heads were dropped (${plan.cars.map((c) => `#${c.pr}`).join(",")}): no train; they re-queue`); return 0; }
+  const freshLine = fresh === plan ? line : `cars=${fresh.cars.map((c) => `#${c.pr}`).join(",")} cap=${plan.cap} tip=${plan.tip.slice(0, 12)} head=${fresh.head.slice(0, 12)}`;
+  const o = openTrain({ request, cwd, now, head: fresh.head, base: plan.tip, cars: fresh.cars, dropped: fresh.dropped, failed: plan.failed });
   if (o.error) { log(`= merge-train error — ${o.error}`); return 1; }
-  postExclusions({ request, train: o.number, dropped: plan.dropped, log });
-  log(`= merge-train opened #${o.number} — ${line}`);
+  postExclusions({ request, train: o.number, dropped: fresh.dropped, log });
+  log(`= merge-train opened #${o.number} — ${freshLine}`);
   return 0;
 }
 

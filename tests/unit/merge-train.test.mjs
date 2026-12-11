@@ -17,7 +17,7 @@ import {
   baselineText, carTree, shrinkOver, transitionDirectCalls, SHRINK_REGISTRY, TRANSITIONS,
   STACK_PREFIX, REBASE_WAIT_MAX_MIN, stackRef, parseStackRef, readStack, stackPlan, selectedLegsStarted, trainInFlight, broadAlone, retestBudget, screenTipSide, planTrain,
   UNLABELED_TRAIN_MIN, unlabeledTrain, trainRatchetBase, readMemo, MEMO_MAX, TRAIN_OPENED, screenSalt, screenerFiles, SCREENER_ENTRIES, SCREENER_PINS,
-  screenVoid, voidWatch, VOID_POLL_MS, mmss, readTrainState,
+  screenVoid, voidWatch, VOID_POLL_MS, mmss, readTrainState, movedHead, staleCars, trainStaleLine,
 } from "../../tools/ci/merge-train.mjs";
 import { evaluate, isProtectedConfigPath, isConfigPath } from "../../tools/ci/merge-gate.mjs";
 import { REPO } from "../../tools/ci/github-api.mjs";
@@ -1620,6 +1620,62 @@ test("#6584 FALLBACK: unreadable stacked refs never fail a run — the build wai
     assert.equal(b.code, 0, b.logs.join("\n"));
     affix(b.logs.at(-1), "= merge-train opened #200 — cars=#3,#4,#5 ");
   } finally { f.rm(); }
+});
+
+// ---- #10764 TRAIN-STALE: a car whose head moved after the screen is dropped before the push -------------------------
+
+test("#10764 movedHead: one comparison for trainRow, eligibleManifest and the build's re-read", () => {
+  const c = { pr: 7, head: sha("a") };
+  assert.equal(movedHead(c, { head: { sha: sha("a") } }), null, "unmoved");
+  assert.equal(movedHead(c, { head: { sha: sha("A") } }), null, "case does not move a head");
+  assert.equal(movedHead(c, { head: { sha: sha("b") } }), sha("b"));
+  assert.equal(movedHead(c, {}), "", "a pull with no head is moved (trainRow refuses it); eligibleManifest ignores the empty case");
+  const r = staleCars({ cars: [c, { pr: 8, head: sha("c") }, { pr: 9, head: sha("d") }], request: (p) => p === "pulls/7" ? { json: { head: { sha: sha("b") } } } : p === "pulls/8" ? { json: { head: { sha: sha("c") } } } : { error: "HTTP 502" } });
+  assert.deepEqual(r.kept.map((k) => k.pr), [8, 9], "an unreadable car stays aboard: the gate re-reads it");
+  assert.deepEqual(r.stale, [{ pr: 7, old: sha("a"), now: sha("b") }]);
+  assert.deepEqual(r.unread, [{ pr: 9, error: "HTTP 502" }]);
+  assert.equal(trainStaleLine(r.stale[0]), "TRAIN-STALE #7 aaaaaaa→bbbbbbb dropped");
+});
+
+test("#10764 main --build: a screened car whose live head moved is dropped before the push; the unmoved cars board; all moved opens no train", async () => {
+  const f = stackFixture();
+  try {
+    const tip = f.merge();
+    fs.writeFileSync(f.screenFile, JSON.stringify({ tip, cars: f.rows([3, 4, 5], tip) }));
+    const moved = sha("e");
+    // The plan's listing still shows the screened heads; the live per-PR read (just before the push) has moved #5.
+    const moving = (prs) => (p, o) => {
+      const n = /^pulls\/(\d+)$/.exec(p)?.[1];
+      if (!o?.method && n && prs.includes(Number(n))) return { json: { ...f.state.pulls[n], head: { ...f.state.pulls[n].head, sha: moved } } };
+      return f.request(p, o);
+    };
+    const r = await f.build("2026-11-25T12:00:00Z", moving([5]));
+    assert.equal(r.code, 0, r.logs.join("\n"));
+    const stale = `TRAIN-STALE #5 ${f.heads[5].slice(0, 7)}→${moved.slice(0, 7)} dropped`;
+    assert.deepEqual(r.logs.filter((l) => l.startsWith("TRAIN-STALE")), [stale], r.logs.join("\n"));
+    affix(r.logs.at(-1), "= merge-train opened #200 — cars=#3,#4 ");
+    const post = f.writes.find((w) => w.p === "pulls" && w.method === "POST");
+    const m = trainManifest(post.body.body);
+    assert.deepEqual(m.cars.map((c) => [c.pr, c.head]), [[3, f.heads[3]], [4, f.heads[4]]], "the unmoved cars board at their screened heads");
+    const pushed = spawnSync("git", ["rev-parse", `refs/heads/${post.body.head}`], { cwd: f.remote, encoding: "utf8" }).stdout.trim();
+    assert.equal(verifyTrain({ base: tip, head: pushed, cars: m.cars, tip, cwd: f.dir }).ok, true, "the pushed train is the fold without #5");
+  } finally { f.rm(); }
+  const g = stackFixture();
+  try {
+    const tip = g.merge();
+    fs.writeFileSync(g.screenFile, JSON.stringify({ tip, cars: g.rows([3, 4, 5], tip) }));
+    const every = (p, o) => {
+      const n = /^pulls\/(\d+)$/.exec(p)?.[1];
+      if (!o?.method && n && [3, 4, 5].includes(Number(n))) return { json: { ...g.state.pulls[n], head: { ...g.state.pulls[n].head, sha: sha("f") } } };
+      return g.request(p, o);
+    };
+    const r = await g.build("2026-11-25T12:00:00Z", every);
+    assert.equal(r.code, 0, r.logs.join("\n"));
+    assert.equal(r.logs.filter((l) => l.startsWith("TRAIN-STALE")).length, 3, r.logs.join("\n"));
+    affix(r.logs.at(-1), "= merge-train idle — no car left once the moved heads were dropped");
+    assert.deepEqual(g.writes.filter((w) => w.p === "pulls" && w.method === "POST"), [], "no train opened");
+    assert.equal(spawnSync("git", ["for-each-ref", "refs/heads/train/"], { cwd: g.remote, encoding: "utf8" }).stdout.split("\n").filter((l) => l && !l.includes("train/n-1-2")).length, 0, "nothing pushed");
+  } finally { g.rm(); }
 });
 
 // ---- #6652: the four follow-up nits from the #6591 review -------------------------------------------------------
