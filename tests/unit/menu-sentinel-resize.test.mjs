@@ -31,7 +31,7 @@ const PATH_STUB = { pts: [[0, 0, 0]] };
 function loadTrackAt(state) {
   const arms = [];
   const _menuGate = { track: { old: true }, ready: "stale", warm: 2 };
-  const Tracks = { LIST: [{ id: "monza", path: PATH_STUB }] };
+  const Tracks = { LIST: [{ id: "monza", path: PATH_STUB }], circuitPayloadResident: () => true };
   const PerfGov = { sentinelArm(on) { arms.push(!!on); } };
   function raceArmedSentinel() { return state === "race" || state === "count"; }
   let built = 0;
