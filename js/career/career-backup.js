@@ -34,8 +34,9 @@ const CareerBackup = (function () {
   function destinationVersionIssue(data) {
     // Career.blockedSlot calls a non-object slot "damaged" and keeps it on device: never overwrite it.
     if (data != null && !isObj(data)) return "damaged-destination";
-    // An ended career is read-only (#10581): the stored `ended` field Career.isEnded() reads (#10748).
-    if (data != null && data.ended) return "ended";
+    // An ended career is read-only (#10581, #10748): the stored `ended` Career's isEnded() reads,
+    // in the only shape SaveMigrate keeps (junk is dropped there and loads as a running career).
+    if (data != null && /^(cap|retired)$/.test(data.ended?.reason) && Number.isInteger(data.ended.year)) return "ended";
     if (data == null ||!Object.prototype.hasOwnProperty.call(data, "v")) return null;
     const v = versionOf(data);
     if (v === null) return "invalid-version";
@@ -863,6 +864,8 @@ const CareerBackup = (function () {
       // all six slots, so writing its nulls wiped saves the backup never had.
       if (row.data == null) { skipped.push(id); continue; }
       const versionIssue = s && destinationVersionIssue(s.get(Career.slotKey(f, idx), null));
+      // An ended slot is skipped, not fatal: the file's other slots still restore.
+      if (versionIssue === "ended") { reject(id, "ended"); continue; }
       if (versionIssue) return { ok: false, reason: versionIssue, slot: id };
       if (Object.prototype.hasOwnProperty.call(expected, id)) {
         const now = revisionOf(f, idx);
