@@ -3152,6 +3152,7 @@
         "tests/unit/net-wire-schema.test.mjs",
         "tests/unit/netplay-deps-bag.test.mjs",
         "tests/unit/netplay-lap-clock.test.mjs",
+        "tests/unit/netplay-rebase-finish-10869.test.mjs",
         "tests/unit/netplay-resilience.test.mjs",
         "tests/unit/rendezvous-worker.test.mjs",
         "tests/unit/track-codec.test.mjs"
