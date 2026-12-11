@@ -1017,7 +1017,7 @@ test("job status wait limits reserve slots for other jobs and local exit wakes w
   const { handlers } = createExtras(ctx);
   const body = (result) => JSON.parse(result.content[0].text);
   const localId = body(handlers.apex_job_start({ kind: "float_all" })).jobId;
-  const status = (jobId, signal) => handlers.apex_job_status({ jobId, wait: 100, detail: "summary" }, { signal });
+  const status = (jobId, signal) => handlers.apex_job_status({ jobId, wait: 45, detail: "summary" }, { signal });
   const controllers = [];
   const waiters = [];
   const subscribe = (jobId) => {
@@ -2694,6 +2694,8 @@ test("a hud_mock cell shot resolves by cellId and packs without changing index o
   assert.ok(chaseShot?.bytes.equals(chase));
   assert.equal(resolveJobEvidence(jobId, "shot"), null);
   assert.equal(resolveJobEvidence(jobId, "shot", "missing"), null);
+  assert.equal(resolveJobEvidence(jobId, "shot", ".."), null);
+  assert.equal(resolveJobEvidence(jobId, "shot", "a/b"), null);
   assert.equal(resolveJobEvidence(jobId, "index", "phoneL"), null);
   assert.equal(resolveJobEvidence(jobId, "index").text, index);
   assert.equal(resolveJobEvidence(jobId, "report").text, report);

@@ -1407,7 +1407,7 @@ export function createExtras(ctx) {
     const body = result.structuredContent ?? bodyOf(result);
     if (body.ok === false || body.mock || body.reused) return result;
     return toolResult({ ...body, report, recipe, requested: plan.cells.length,
-      routed: "apex_job_start capture_set", hint: "Poll apex_job_status {jobId, wait:100} for per-cell evidence." });
+      routed: "apex_job_start capture_set", hint: `Poll apex_job_status {jobId, wait:${JOB_STATUS_WAIT_MAX}} for per-cell evidence.` });
   }
   const invalidRequestId = () => refuse("bad_args", "requestId must be 16–96 letters, digits, underscores or hyphens.",
     "Use a random opaque capture request ID.");
@@ -2077,7 +2077,7 @@ export function createExtras(ctx) {
         const r = jobStart({ ...a, kind: "profile" });
         let b; try { b = JSON.parse(r.content[0].text); } catch { return r; }
         if (b.ok === false || b.dryRun || b.mock) return r;
-        return toolResult({ ...b, routed: "apex_job_start profile", hint: "Runs in the background: apex_job_status {jobId, wait:100} until state is done; then `node tools/perf/query.mjs` on the artifact named in the log." });
+        return toolResult({ ...b, routed: "apex_job_start profile", hint: `Runs in the background: apex_job_status {jobId, wait:${JOB_STATUS_WAIT_MAX}} until state is done; then \`node tools/perf/query.mjs\` on the artifact named in the log.` });
       },
       apex_job_status: (a, { signal } = {}) => jobStatusWait(a, signal),
       apex_job_cancel: (a, { signal } = {}) => jobCancel(a, signal),

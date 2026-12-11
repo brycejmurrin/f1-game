@@ -313,7 +313,7 @@ function occupancyRefuse() {
     return refuse(
       "job_running",
       `browser job ${job.id} (${job.kind}) is still running (pid ${job.pid})`,
-      "apex_job_status {jobId, wait:100} until it is done, or apex_job_cancel {jobId}.",
+      `apex_job_status {jobId, wait:${JOB_STATUS_WAIT_MAX}} until it is done, or apex_job_cancel {jobId}.`,
     );
   }
   // The shared debug Chromium is a browser outside the lock: one browser at a time. Canned-ps unit runs skip it.
@@ -2969,7 +2969,7 @@ function dispatch(name, args = {}, { signal = null } = {}) {
     const body = JSON.parse(r.content[0].text);
     if (body.ok === false) return r;
     return toolResult({ ...body, routed: "apex_job_start verify_change_fast",
-      hint: "Runs in the background (~10 min): apex_job_status {jobId, wait:100} until state is done; the verdict JSON is in out. sync:true blocks instead." });
+      hint: `Runs in the background (~10 min): apex_job_status {jobId, wait:${JOB_STATUS_WAIT_MAX}} until state is done; the verdict JSON is in out. sync:true blocks instead.` });
   }
   if (name === "apex_graph_parity" && args.all === true) {
     // Every circuit twice outlasts the 180 s cap (killed at ~46 of 52,

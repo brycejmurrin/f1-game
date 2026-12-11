@@ -108,4 +108,14 @@ test("apex_job_status wait schema maximum equals the handler cap", async () => {
   assert.equal(wait.maximum, JOB_STATUS_WAIT_MAX);
   assert.equal(JOB_STATUS_WAIT_MAX, 45);
   assert.equal(JOB_STATUS_WAIT_MAX <= 100, true);
+  const hinted = [];
+  let examples = 0;
+  for (const name of fs.readdirSync(path.join(ROOT, "tools/mcp"))) {
+    if (!name.endsWith(".mjs")) continue;
+    const text = fs.readFileSync(path.join(ROOT, "tools/mcp", name), "utf8");
+    for (const match of text.matchAll(/apex_job_status \{jobId, wait:(\d+)\}/g)) hinted.push(`${name} wait:${match[1]}`);
+    for (const _hit of text.matchAll(/apex_job_status \{jobId, wait:\$\{JOB_STATUS_WAIT_MAX\}\}/g)) examples += 1;
+  }
+  assert.deepEqual(hinted, []);
+  assert.equal(examples, 4);
 });
