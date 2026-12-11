@@ -244,7 +244,7 @@ function buildTools(host) {
     inp.oninput = () => {   // live apply per tick; the save waits for the release (#5042)
       setComfort(d, parseFloat(inp.value));
       b.textContent = fmtCt(d, inp.readLayer());
-      updateCtProfileLabel();
+      updateCtProfileLabel(true);
       applyLive();
     };
     inp.onchange = () => CamTune.persist(scoped() ? _scope : "comfort");
@@ -316,7 +316,7 @@ function buildCamTunePanel() {
         else setFraming(d, curMode(), parseFloat(inp.value));
         const v = inp.readLayer();
         b.textContent = fmtCt(d, v);
-        updateCtProfileLabel();
+        updateCtProfileLabel(true);
         applyLive();
       };
       inp.onchange = () => CamTune.persist(scoped() ? _scope : _scope === "global" ? "global" : "modes");
@@ -367,7 +367,9 @@ function buildCamTunePanel() {
   document.getElementById("camtune-inner").classList.toggle("lt-show-help", $("ct-help-on").checked);
   refreshCamTunePanel();
 }
-function updateCtProfileLabel() {
+/** `tick`: a slider input. The active mode tab cannot change mid-drag, so the tab is not
+ *  scrolled into view again — scrollIntoView forced a layout per input event (#10711 C9). */
+function updateCtProfileLabel(tick) {
   const host = $("ct-profile"); if (!host) return;
   if (_scope === "global") {
     const n = CamTune.countGlobal();
@@ -389,7 +391,7 @@ function updateCtProfileLabel() {
     b.setAttribute("aria-selected", on ? "true" : "false");
     b.tabIndex = on ? 0 : -1;
     if (on) {
-      if (_scope === "mode") b.scrollIntoView({ block: "nearest", inline: "center" });
+      if (_scope === "mode" && !tick) b.scrollIntoView({ block: "nearest", inline: "center" });
       $("ct-rows").setAttribute("aria-labelledby", b.id);
     }
   }

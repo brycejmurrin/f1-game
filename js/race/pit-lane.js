@@ -290,6 +290,7 @@ var PitLane = (function () {
     const SERVED_S = 1.2;       // "GO GO GO" lasts this long after the release
     const MERGE_S = 3;          // a car this close behind on the exit is CLOSING
     const BOX_SHORT_M = 1.5;    // #8345 F1
+    const STACK_M = BOX_TOL + BOX_SHORT_M + 6;   // #10711 P1: the queue point — behind the latch band, a car length clear
     // THE FIRST STOP, TAUGHT. Three lines — the road, the line, the gate — each
     // once per session, and none at all once a stop has been completed
     // (apex26.pitTaught). The road, the crest and the gate are in the world
@@ -464,8 +465,13 @@ var PitLane = (function () {
       // latched) is held at ZERO after the tyres go on, until a rescue pulses it
       // past the mark (every stop, both circuits measured).
       if (c.pitState === "out" || c.pitState === "box") return Infinity;
-      const togo = toBox(c);
+      let togo = toBox(c);
       if (togo < 0) return pastBoxV(c, togo);        // not in the window, or past the box's centre
+      // DOUBLE STACK (#10711 P1): the team-mate on the jacks holds the bay, and update() refuses the latch,
+      // so braking onto the box centre parked this car ON the team-mate (3.8 m nose-to-gearbox, a probed
+      // Bahrain pair 1.3 s apart). Queue a car short of the bay instead (outside the latch band) while the
+      // team-mate is on the jacks OR is still ahead braking for the same box, and roll in once it is free.
+      if (boxHeld(c, togo)) { togo -= STACK_M; if (togo <= 0) return 0; }
       const v = Math.sqrt(2 * BOX_BRAKE * Math.max(0, togo - BOX_TOL * 0.5));
       if (v >= CRAWL_V) return v;
       // Not laterally in the box yet: keep crawling (CRAWL_V) so the lateral
@@ -752,6 +758,26 @@ var PitLane = (function () {
         const o = cars[i];
         if (o === c || !o || o.retired || o.pitState !== "box") continue;
         if (Math.abs(boxThroughFor(o, zz, t.total) - mine) < 1e-6) return true;
+      }
+      return false;
+    }
+
+    /** The bay is taken for an AI's APPROACH (#10711 P1): the team-mate is on the jacks (boxBusy), or
+     *  in the lane AHEAD of this car with the same box still to reach — it will latch first, and a
+     *  follower that only reacted to the latch was already too close to stop short of it. */
+    function boxHeld(c, togo) {
+      if (boxBusy(c)) return true;
+      const cars = G.cars, zz = z(), t = G.track;
+      if (!cars || !zz || !t) return false;
+      const mine = boxThroughFor(c, zz, t.total);
+      for (let i = 0; i < cars.length; i++) {
+        const o = cars[i];
+        if (o === c || !o || o.retired || o.pitState !== "lane") continue;
+        const g = toBox(o);
+        // Past the centre, only while still rolling into the latch: a mate stopped there unserved (a
+        // parked human) is not coming in, and must not hold the follower forever.
+        if ((g >= 0 || (g >= -BOX_TOL * 2 && Math.abs(o.speed || 0) > 0.3)) && g < togo &&
+            Math.abs(boxThroughFor(o, zz, t.total) - mine) < 1e-6) return true;
       }
       return false;
     }
@@ -1050,8 +1076,8 @@ var PitLane = (function () {
       // a 6-lap Bahrain with the field stopping:
       // Audi and Cadillac both had their pair in the complex at once. A busy
       // box is not a box: the car keeps its limiter and its lane, misses the
-      // latch below, and takes the stop on the next pass of it — which is what
-      // a real crew's "hold, hold" is.
+      // latch below. An AI queues a car short of the bay (approachV, #10711 P1) and
+      // rolls in once it is free — a real crew's double stack; a human is told to wait.
       if (boxBusy(c)) return;
       // The box: reached when the car has driven far enough in — and not too
       // far: a car halted two garages down is not at its crew — and only once

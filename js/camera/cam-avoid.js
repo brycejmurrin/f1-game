@@ -41,9 +41,12 @@ const CamAvoid = (function () {
    * True when, on the road corridor, the eye sits in a prop box's margin only or
    * in a box that reaches the tarmac beside it.
    */
-  function roadClear(track, eye, margin) {
+  function roadClear(track, eye, margin) { return roadClearHit(track, eye, blocked(track, eye, margin)); }
+  /** roadClear with the margin query already answered (`hit`, blocked() at the same eye): freeEye
+   *  has just asked it, and asking again was one of five repeat prop queries a blocked frame paid (#10711 C7). */
+  function roadClearHit(track, eye, hit) {
     if (typeof Tracks === "undefined" || !Tracks.project || !Tracks.sample) return false;
-    if (!blocked(track, eye, margin)) return false;
+    if (!hit) return false;
     const pr = Tracks.project(track, eye[0], eye[2], null, eye[1], _pr);
     if (!pr || !isFinite(pr.s)) return false;
     Tracks.sample(track, pr.s, _rs);
@@ -69,13 +72,15 @@ const CamAvoid = (function () {
    */
   function freeEye(track, eye, frame) {
     if (!track || !eye) return eye;
-    // Not inside anything (the common frame): one query, not three.
-    if (!blocked(track, eye, MARGIN) || roadClear(track, eye, MARGIN)) return eye;
+    // Not inside anything (the common frame): one query, not three. `hit` stays the answer for the
+    // eye as it stands, so no query is asked twice of one position (#10711 C7).
+    let hit = blocked(track, eye, MARGIN);
+    if (!hit || roadClearHit(track, eye, hit)) return eye;
     const street = !!(track.def && track.def.street);
     if (!street && frame && frame.p && frame.r) {
       const hw = frame.hw > 0 ? frame.hw : 7;
       for (let i = 0; i < MAX_STEP; i++) {
-        if (!blocked(track, eye, MARGIN)) break;
+        if (i > 0 && !(hit = blocked(track, eye, MARGIN))) break;
         const dx = frame.p[0] - eye[0], dz = frame.p[2] - eye[2];
         const len = Math.hypot(dx, dz);
         if (len < 0.05) break;
@@ -89,10 +94,13 @@ const CamAvoid = (function () {
         eye[2] += (dz / len) * step;
         // Lost width → a little crane height (street corr does the same trade).
         eye[1] += step * 0.25;
+        hit = undefined;   // moved: the last answer is stale
       }
     }
-    // The step-in can end on the corridor edge, under a different overhead box.
-    if (typeof FlybyClear !== "undefined" && !roadClear(track, eye, MARGIN)) {
+    if (hit === undefined) hit = blocked(track, eye, MARGIN);
+    // The step-in can end on the corridor edge, under a different overhead box. Clear of every box,
+    // there is nothing to lift (clearEye's first query would say so).
+    if (hit && typeof FlybyClear !== "undefined" && !roadClearHit(track, eye, hit)) {
       FlybyClear.clearEye(track, eye, MARGIN);
     }
     return eye;
