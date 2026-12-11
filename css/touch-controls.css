@@ -275,9 +275,10 @@ body.lt-open .touchbtn { display: none; }
    an invisible control is the classic discoverability failure. The affordance
    that fixes it without permanently occluding the road is a transient mark at
    the anchor — Mario Kart Tour ships exactly this, as its "Steer/Drift Button
-   Display" option. Fades on its own; never takes a pointer event. */
+   Display" option. Fades on its own; never takes a pointer event.
+   z 11: over #hud (z 10) and its helmet visor, under .touchbtn (z 12) (#10975). */
 #drag-anchor {
-  position: fixed; z-index: 6; top: 0; left: 0;
+  position: fixed; z-index: 11; top: 0; left: 0;
   width: 44px; height: 44px; margin: -22px 0 0 -22px;
   border-radius: 50%; pointer-events: none;
   border: 2px solid rgba(255, 255, 255, 0.65);
