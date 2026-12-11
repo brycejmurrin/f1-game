@@ -21,8 +21,8 @@
     country: "Spain",
     night: false,
     theme: "green",
-    lengthKm: 4.7,
-    gpLaps: 66,   // real race distance (4.657 km); lengthKm's 1 dp derives 65
+    lengthKm: 4.657, // FIA 2026 competition notes, circuit map (centreline length)
+    gpLaps: 66,   // real race distance (4.657 km); the 3-dp lengthKm now derives the same 66
     tyreSeverity: 2.00,  // Barcelona softs 0.247 s/lap (F1 Chronicle half-season) — heaviest 2026; clamped to model max
     baseHW: 7.5,
     sceneryCoordinates: "racing",
