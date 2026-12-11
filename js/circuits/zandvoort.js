@@ -77,7 +77,6 @@
     // strongest (T3/T14), constrain an approach-to-exit interpolation to measured
     // car height minus the possible lane lifts, avoiding a second high-line crest.
     // Fit overlapping cosine knots to the two laps' mean, relative to the line.
-    crossover: true,
     elevations: [
       0.19, -0.12, 0.13, -0.19, 0.57, 0.69, 0.47, 0.24, -0.47, 0.05, -0.46, 0.02, 1.51, -1.14, 0.33, 3.49,
       3.07, 1.26, -1.06, -0.48, -0.65, -0.05, 2.41, 3.7, 2.69, -0.73, -0.7, 0.87, 1.05, 0.51, -0.22, -0.5,

@@ -672,7 +672,7 @@ const TrackLine = (function () {
       // overlap there too, not a lap-length straight.
       let straight = c.s0 - prev.s1;
       if (straight < 0) straight = ci === 0 && prev.s1 >= prev.s0 ? straight + L : 0;
-      if (sorted.length === 1) straight = L - (c.s1 - c.s0);
+      if (sorted.length === 1) straight = L - (((c.s1 - c.s0) % L) + L) % L;   // a corner across s=0 wraps (#11011 G348)
       const iMid = Math.floor(TrackSpace.wrapS({ total: L }, c.s0 - ZONE_M / 2) / L * n) % n;
       const width = clamp((hw[iMid] - 4) / 2.5, 0, 1);
       const qc = clamp((straight - 60) / 390, 0, 1) * width;
@@ -693,6 +693,7 @@ const TrackLine = (function () {
     if (!track.attackQ) { _atk.q = 0.5; _atk.toTurnIn = 1e9; return _atk; }
     const n = track.n, L = track.total;
     s %= L; if (s < 0) s += L;
+    if (s >= L) s = 0;   // s = -1e-14 wraps to exactly L (#11011 G345)
     const i = Math.floor(s / L * n) % n;
     const ds = L / n;
     let to = track.toTurnIn[i] - (s - i * ds);

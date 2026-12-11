@@ -83,6 +83,22 @@ test("R10: SAVE IMAGE is busy while saving (no double download) and survives a t
   assert.equal(h.nodes["scp-status"].textContent, "Saving failed on this device.");
 });
 
+test("G465 (#11032): a rejected or cancelled save never reads Saved", async () => {
+  const h = harness();
+  h.chips.preview(model, "n", "t");
+  h.api.renders.shift()(); await tick();
+  const save = h.nodes["scp-save"], status = h.nodes["scp-status"];
+  h.api.downloadImpl = () => Promise.resolve("saved");
+  await save.onclick();
+  assert.equal(status.textContent, "Saved apex26-n.png.");
+  h.api.downloadImpl = () => Promise.resolve("cancelled");
+  await save.onclick();
+  assert.equal(status.textContent, "", "a dismissed native sheet clears the earlier Saved");
+  h.api.downloadImpl = () => Promise.reject(new Error("disk full"));
+  await save.onclick();
+  assert.equal(status.textContent, "Saving failed on this device.");
+});
+
 test("R11: the QR never paints past its tile, at any spec", () => {
   const sb = vm.createContext({ Object, Array, String, Number, Math, Promise, setTimeout, clearTimeout, Uint8Array, TextEncoder });
   for (const f of ["js/net/qr.js", "js/share/share-card-layout.js", "js/share/share-card.js"])

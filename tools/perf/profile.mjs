@@ -29,6 +29,7 @@ import { fileURLToPath } from "node:url";
 import { spawnSync, execFileSync } from "node:child_process";
 import { launchChromium, shutdown, startStaticServer } from "../lib/harness.mjs";
 import { exitIfHelp, parseFlags, argReader } from "../lib/cli-args.mjs";
+import { quantile } from "../lib/stats.mjs";
 import { aggregate, diff, formatDiff, formatTable, intervalStats, supportsCaptureKey, profileScenario, profileScenarioSignature, profileComparability, profileOptionProblem } from "./lib.mjs";
 const CAPTURE_SRC = ["js/render/three/tlx.js", "js/render/glx/glx.js", "js/render/webgpu/wgx.js"];   // where a ref reads the apex26.wgxCapture switch
 
@@ -183,10 +184,15 @@ function measureSteps({ n, w }) {
     }))
       throw new Error("profile: fixed steps did not advance the racing field");
     digest();
-    const s = per.slice().sort((a, b) => a - b), q = (p) => +s[Math.min(s.length - 1, Math.floor(s.length * p))].toFixed(4);
-    return { spans: { step: { n: per.length, p50: q(0.5), p95: q(0.95), p99: q(0.99), max: +s[s.length - 1].toFixed(4) } },
-             digest: h.toString(16), cars: after.length };
+    // Raw batch times: node reduces them (stepSpans) with the shared nearest-rank quantile.
+    return { per, digest: h.toString(16), cars: after.length };
   } finally { A.clearInput(); A.headless(false); }
+}
+
+/** Step-mode percentiles of the raw ms/step batch times: the same nearest-rank rank as spans mode (tools/lib/stats.mjs). */
+function stepSpans(per) {
+  const q = (p) => +quantile(per, p).toFixed(4);
+  return { step: { n: per.length, p50: q(0.5), p95: q(0.95), p99: q(0.99), max: q(1) } };
 }
 
 /** --mode step: one page per repeat; the in-page loop times batches of 10 steps between digest reads. */
@@ -201,7 +207,8 @@ async function runStep(root, label) {
       await page.goto(srv.url);
       await page.waitForFunction(() => window.__apex != null, null, { timeout: WAIT_MS, polling: 100 });
       await prepareRace(page);
-      const res = await page.evaluate(measureSteps, { n: steps, w: warm });
+      const raw = await page.evaluate(measureSteps, { n: steps, w: warm });
+      const res = { spans: stepSpans(raw.per), digest: raw.digest, cars: raw.cars };
       runs.push(res);
       log(`  ${label}: repeat ${r + 1}/${repeat} — ${res.cars} cars, step p50 ${res.spans.step.p50} ms, digest ${res.digest}`);
       await context.close();

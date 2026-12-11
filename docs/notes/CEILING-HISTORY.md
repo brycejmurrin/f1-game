@@ -1,5 +1,37 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-11 — PR #<n> (cursor/radio-spotify-r10-e7b307): unit pins for #11007 G352 G354 G355 G357
+
+`(tree) assertPins` 8616 → **8619** (+3). Deliberate raise past the absorb: four assert.match pins in radio-can-speak and spotify-refresh for issue #11007.
+`(tree) assertPinsAll` 11146 → **11149** (+3). Deliberate raise past the absorb: same #11007 unit coverage.
+Fragment: `ratchets.d/cursor--radio-spotify-r10-e7b307.json`.
+
+## 2026-12-11 — PR #11066 (cursor/wgx-lifecycle-r10-a1b2c3-353a): #11008 WGX R10 lifecycle pins
+
+`(tree) assertPins` 8615 → **8623** (+8). Deliberate raise past the absorb: mock-device `#11008` rows in `webgpu-lifecycle.test.mjs` (G318–G325, G320, G323) and the giAcc `velRej` source pin in `tsl-gi.test.mjs`.
+`(tree) assertPinsAll` 11144 → **11154** (+10). Deliberate raise past the absorb: the same `#11008` source pins.
+Fragment: `ratchets.d/cursor--wgx-lifecycle-r10-a1b2c3-353a.json`.
+## 2026-12-11 — PR #11086 (cursor/netplay-r10-d225e7): #11010 QABORT guest release and wire-schema
+
+`js/net/lobby.js lines` 2369 → **2385** (+16). Deliberate raise past the absorb: `releaseFriendQualiUI` (quali sheet dismiss, guest ingress rate gate).
+`(tree) assertPinsAll` 11149 → **11150** (+1). Deliberate raise past the absorb: #11010 wire and guest-release runtime tests.
+Fragment: `ratchets.d/cursor--netplay-r10-d225e7.json`.
+
+## 2026-12-11 — PR #<n> (cursor/ui-flows-r9-a3f1c2): UI flows R9 #11034 (pause shield, settings stack, parc wire, arranger Esc, daily streak)
+
+`(tree) assertPins` 8615 → **8617** (+2). Deliberate raise past the absorb: two new unit pins for settings lazy-stack and parc `wireLayer` coverage.
+`(tree) assertPinsAll` 11144 → **11148** (+4). Deliberate raise past the absorb: the same test additions and G481 Escape coverage in `screen-arranger-pages.test.mjs`.
+`(tree) eagerCodeBytes` 4076169 → **4076750** (+581). Deliberate raise past the absorb: five small UI-flow fixes across pause, settings, parc, arranger, and daily share surfaces.
+`(tree) typeofGuards` 2297 → **2299** (+2). Deliberate raise past the absorb: `TopModal.wireLayer` guards in `parc-ferme.js`.
+Fragment: `ratchets.d/cursor--ui-flows-r9-a3f1c2.json`.
+
+## 2026-12-11 — PR #11069 (cursor/ui-flows-r9-a3f1c2): pr-reviewer follow-up — pendingEnter stale callback, composing Escape
+
+`(tree) assertPinsAll` 11145 → **11147** (+2). Deliberate raise past the absorb: composing Escape must-not-close assertion in `screen-arranger-pages.test.mjs`.
+`(tree) eagerCodeBytes` 4076750 → **4076695** (−55). Exact ceiling retuned after reviewer edits (`--lower-only`); count is below the first-landing raise.
+`(tree) eagerCodeBytes` 4076695 → **4076725** (+30). Deliberate raise past the absorb: pause-opts synthetic event stubs `stopImmediatePropagation` for shield-block path (#11069 ship blocker).
+`(tree) assertPinsAll` 11145 → **11147** (+2). Deliberate raise past the absorb: shared `ready()` mock and composing-Escape coverage plus shield mock assert.
+Fragment: `ratchets.d/cursor--ui-flows-r9-a3f1c2.json`.
 ## 2026-12-11 — PR #<n> (cursor/loopback-event-cap-d5c336): loopback EVENT_OUT_CAP mirrors rtc wire (#11022)
 
 `(tree) typeofGuards` 2297 → **2298** (+1). Deliberate raise past the absorb: loopback reads `NetRtc.EVENT_*` wire tables at send time (`typeof NetRtc`).

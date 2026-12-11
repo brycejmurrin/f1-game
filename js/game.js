@@ -2218,6 +2218,8 @@ async function menuIdle(current) {
 async function menuLampBake(current) {
   const step = current() && _atmo.prebakeLamps();
   while (step && current() && !step(8)) await new Promise((r) => setTimeout(r, 8));
+  // #10908: a dark explicit time of day lights here, on the bake's cache.
+  if (current() && raceTimeOfDay !== "default" && sessionDarkFor(Tracks.LIST[trackIdx])) applyRaceSettings();
   return !!step;
 }
 // AFTER THE BUILD, in this order: car assets; the warm frames (shader compile —
@@ -2342,6 +2344,9 @@ function scheduleFlybyTrack(settle) {
       prep.building = true;
       prep.step = loadTrackStepped(want, () => (prep.owner ? prep.owner() : current()), () => prep.beforeReplace).finally(() => { prep.building = false; });
       if (!(await prep.step) || !current()) return;
+      // The build reset `frame` to def.palette (loadTrack); only applyRaceSettings lights the CHOSEN time of day
+      // (#10908: a Day pick showed Bahrain's night palette). Day now; a dark one after the sliced lamp pre-bake (menuLampBake).
+      if (raceTimeOfDay !== "default" && !sessionDarkFor(Tracks.LIST[want])) applyRaceSettings();
       const key = prep.key;
       _menuGate.ready = key; _menuGate.track = track; if (!$("race-settings").hidden) raceSettings.repaintPlan();   // the stint bar waited for THIS circuit's pit complex
       // Its own slice, like each car below: the pit-sign atlas is a 1024^2 canvas.
@@ -4129,8 +4134,8 @@ function raceIntro(go) {
   // (startRace) "once the card is up", and startRace only reaches
   // applyRaceSettings() after loadTrack() and makeCars() — so the whole cinematic
   // played over a world nothing had lit for THIS session yet: pick dawn, watch a
-  // day loading screen. The TIME chip only calls scheduleFlybyTrack(), which
-  // rebuilds geometry and resolves no lighting at all. applyRaceSettings() is
+  // day loading screen. The TIME chip only calls scheduleFlybyTrack(), whose
+  // prep lights an explicit time only once its build lands (#10908). applyRaceSettings() is
   // idempotent by construction (every lighting-slider tick re-runs it), so this
   // costs one pass and startRace still re-applies after its rebuild.
   if (world) applyRaceSettings();
@@ -7649,7 +7654,7 @@ function render(dt) {
   }
   if (dbgCam) {
     GameCams.applyFreeCam(dbgCam, camEye, camTgt);
-    fovY = dbgCam.fov * Math.PI / 180;
+    if (dbgCam.fitFov) { _fovO.cine = cine; _fovO.boost = 0; fovY = CamFovFit.fitFovY(dbgCam.fov * Math.PI / 180, gfx.aspect, _fovO); } else fovY = dbgCam.fov * Math.PI / 180;   // fitFov: Director's TV lens (G329)
     if (!cine) farPlane = dbgCam.far;
   } else {
     // camFov is vertical; CamFovFit caps HFOV on wide screens and floors it on
@@ -7674,8 +7679,8 @@ function render(dt) {
   // of depth resolution for free.
   const _projMode = camId;
   const _nearM = (_projMode === "cockpit" || _projMode === "hood" || _projMode === "helmet") ? 0.3 : 0.9;
-  const _near = cine ? FlybySeq.NEAR : (dbgCam ? 0.3 : _nearM);
-  M4.perspectiveTo(_mProj, fovY, gfx.aspect, _near, farPlane);
+  const _near = cine ? FlybySeq.NEAR : (dbgCam ? 0.3 : _nearM), _nz = dbgCam?.near > 0 ? dbgCam.near : _near;   // dbgCam.near: a camera's own explicit plane (onboard flyby seat G328, TV director G329)
+  M4.perspectiveTo(_mProj, fovY, gfx.aspect, _nz, farPlane);
   if (homeTrack && !dbgCam) { const view = uiExperience.trackCamera(); _mProj[8] = view.shiftX; _mProj[9] = view.shiftY; }
   V3.rolledUpTo(_camUp, camEye, camTgt, feel.camRoll);
   M4.lookAtTo(_mView, camEye, camTgt, _camUp);
@@ -7763,7 +7768,7 @@ function render(dt) {
   // debug nicety: the live flyby and the EDITOR'S preview of the same shot ran
   // different lenses for months with nothing able to see it, because every hook
   // reported where the camera POINTED. Written after all five are resolved.
-  _lens.near = _near; _lens.far = farPlane; _lens.fovY = fovY;
+  _lens.near = _nz; _lens.far = farPlane; _lens.fovY = fovY;
   _lens.fog = _fogMul; _lens.cull = frame.cullDist; _lens.cine = cine;
   // Clear-night moon factor for cast shadows (0..1): 1 under a bright clear
   // moon, fading out as cloud rolls in or the road gets wet, forced 0 in fog.

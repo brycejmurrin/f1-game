@@ -10,7 +10,7 @@ import { ROOT } from "../helpers/root.mjs";
 const help = (rel) => spawnSync(process.execPath, [rel, "--help"], { cwd: ROOT, encoding: "utf8", timeout: 15000, killSignal: "SIGKILL", stdio: ["ignore", "pipe", "pipe"] });
 
 for (const [rel, flags] of [
-  ["tools/perf/live-render-matrix.mjs", ["--leg", "--cap-scale", "--min-frames"]],
+  ["tools/perf/live-render-matrix.mjs", ["--leg", "--cap-scale", "--max-frames", "--min-frames"]],
   ["tools/net/rtc-e2e-3p.mjs", ["--relay", "--turn="]],
   ["tools/gen/ensure-built.mjs", ["--quiet", "--list", "--all", "--with"]],
 ]) {

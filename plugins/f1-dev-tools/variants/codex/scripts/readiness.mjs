@@ -85,6 +85,29 @@ export function collect({ checkout, names = null, run = execute, present = fs.ex
   return report;
 }
 
+// Confine --out to artifacts/ or scratch/ under the working directory, refusing symlink escapes
+// (mirrors outputPath() in skills/f1-dev-tools/scripts/compare.mjs). Throws before creating anything.
+export function outputPath(file, cwd = process.cwd()) {
+  const base = fs.realpathSync(cwd);
+  const roots = ["artifacts", "scratch"].map((dir) => path.join(base, dir) + path.sep);
+  const inside = (dir) => roots.some((root) => (dir + path.sep).startsWith(root));
+  const resolved = path.resolve(base, file);
+  if (!inside(path.dirname(resolved))) throw new Error("--out must be a file under artifacts/ or scratch/ in the working checkout");
+  let ancestor = path.dirname(resolved);
+  const missing = [];
+  while (!fs.lstatSync(ancestor, { throwIfNoEntry: false })) {
+    missing.unshift(path.basename(ancestor)); ancestor = path.dirname(ancestor);
+  }
+  // Check the physical ancestor BEFORE mkdir: a recursive mkdir follows an escaping symlink.
+  const proposed = path.resolve(fs.realpathSync(ancestor), ...missing);
+  if (!inside(proposed)) throw new Error("--out parent must not escape through a symlink");
+  fs.mkdirSync(proposed, { recursive: true });
+  const parent = fs.realpathSync(proposed);
+  if (!inside(parent)) throw new Error("--out parent must not escape through a symlink");
+  if (fs.lstatSync(resolved, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error("Refusing symlink --out");
+  return path.join(parent, path.basename(resolved));
+}
+
 function execute(command, args, cwd) {
   return execFileSync(command, args, { cwd, encoding: "utf8", timeout: 20000, maxBuffer: MAX_BYTES,
     stdio: ["ignore", "pipe", "pipe"] });
@@ -115,7 +138,7 @@ export function main(argv = process.argv.slice(2)) {
   const json = JSON.stringify(report, null, 2) + "\n";
   if (output) {
     // Preserve existing evidence; caller chooses a new path for each run.
-    fs.writeFileSync(path.resolve(output), json, { flag: "wx" });
+    fs.writeFileSync(outputPath(output), json, { flag: "wx" });
   }
   process.stdout.write(json);
   return report.localChecks === "FAIL" ? 1 : 0;
@@ -123,7 +146,7 @@ export function main(argv = process.argv.slice(2)) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try { process.exitCode = main(); }
-  catch { process.stderr.write("Readiness report could not be saved; choose a writable, new artifacts/ or scratch/ path.\n"); process.exitCode = 1; }
+  catch (error) { process.stderr.write(`Readiness report could not be saved (${error.message}); choose a writable, new artifacts/ or scratch/ path.\n`); process.exitCode = 1; }
 }
 
 

@@ -952,6 +952,7 @@
     "tests/unit/learn-csp.test.mjs",
     "tests/unit/learn-curriculum.test.mjs",
     "tests/unit/learn-door-footer-pin.test.mjs",
+    "tests/unit/learn-labs-honesty.test.mjs",
     "tests/unit/lease.test.mjs",
     "tests/unit/legends.test.mjs",
     "tests/unit/lexical-window-guard.test.mjs",
@@ -2284,6 +2285,7 @@
         "tests/unit/desktop-version.test.mjs",
         "tests/unit/followup-platform.test.mjs",
         "tests/unit/notices.test.mjs",
+        "tests/unit/platform-shells.test.mjs",
         "tests/unit/shipped-notices.test.mjs"
       ],
       "kind": "node"

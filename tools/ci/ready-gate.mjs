@@ -302,7 +302,8 @@ function scopedGuards(sha, pull, request) {
   return { state: "none", evidence: "no Structural guards executed in the intended PR's ci.yml suites on tip", code: 1 };
 }
 
-/** Decide the tip: Structural guards in a verified PR CI suite, else the local stamp. */
+/** Decide the tip: Structural guards in a verified PR CI suite; with no suite at all, the local stamp. A pending suite
+ *  waits (D-046: the draft run finishes before the flip), whatever the stamp says. */
 export function evaluate({ sha, pull, localOnly = false, request = api, localOpts } = {}) {
   if (!sha) return { state: "none", evidence: "no tip sha", code: 1, sha: null, source: null };
   const local = localVerdict(sha, localOpts);
@@ -313,7 +314,10 @@ export function evaluate({ sha, pull, localOnly = false, request = api, localOpt
     return { state: "unknown", evidence: remote.error, code: 3, sha, source: "api" };
   }
   if (remote.state === "passed" || remote.state === "failed") return { ...remote, sha, source: "ci" };
-  // pending/none: a local green stamp unblocks a worker who ran tooling-fast before CI finished
+  // pending: the draft CI run on this head is still live, and D-046 (Bryce 2026-11-21 ~04:20Z) flips draft→ready only
+  // after it finishes (the flip cancels the same head's draft run), so a local stamp never unblocks it (#10653-3);
+  // --wait polls it to a verdict. none (no ci.yml run on the tip): a local green stamp stands in.
+  if (remote.state === "pending") return { ...remote, sha, source: "ci", evidence: `${remote.evidence} — D-046: the draft CI run must finish before the ready flip${local.state === "passed" ? " (a local stamp does not stand in for a live run)" : ""}; re-run with --wait` };
   if (local.state === "passed") return { ...local, sha, source: "local" };
   return { ...remote, sha, source: "ci" };
 }

@@ -18,6 +18,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startStaticServer, launchChromium, shutdown, sleep } from "../lib/harness.mjs";
 import { exitIfHelp, parseFlags, argReader } from "../lib/cli-args.mjs";
+import { median, quantile } from "../lib/stats.mjs";
 import { chromiumArgsForBackend, installProbeInit, gotoGame, openGarage } from "../shot/probe-page.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -95,7 +96,10 @@ function installFrameWrap() {
   P.getProgramParameter = function () { const t0 = performance.now(); const r = gpp.apply(this, arguments); gl.compileMs += performance.now() - t0; return r; };
 }
 
-const pct = (a, p) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); return +s[Math.min(s.length - 1, Math.floor(p * s.length))].toFixed(2); };
+/** Nearest-rank percentile (tools/lib/stats.mjs), rounded; null when empty. A short sample's p90 is not its max. */
+function pct(a, p) { const v = quantile(a, p); return v == null ? null : +v.toFixed(2); }
+/** Median (mean of the middle pair on an even count), rounded; null when empty. */
+function med(a) { const v = median(a); return v == null ? null : +v.toFixed(2); }
 
 async function census() {
   const srv = await startStaticServer(root);
@@ -146,7 +150,7 @@ async function census() {
           programs: info.programs ? info.programs.length : null } : null,
       };
     }, frames);
-    phase("steady", { rendered: steady.rendered.length, rafMedian: pct(steady.rendered, 0.5), finishMedian: pct(steady.finishMs, 0.5),
+    phase("steady", { rendered: steady.rendered.length, rafMedian: med(steady.rendered), finishMedian: med(steady.finishMs),
       draws: +steady.drawsPerFrame.toFixed(1), tris: Math.round(steady.trisPerFrame), programsOpen: opened.programs - glBoot.programs,
       compileMsOpen: +(opened.compileMs - glBoot.compileMs).toFixed(1) });
     const heap = await cdp.send("Runtime.getHeapUsage").catch(() => null);
@@ -249,14 +253,14 @@ async function census() {
       bootMs: tOpen - tBoot, openMs,
       programs: { boot: glBoot.programs, garageOpen: opened.programs - glBoot.programs, steadyNew: s.newPrograms,
         compileMsOpen: +(opened.compileMs - glBoot.compileMs).toFixed(1) },
-      frame: { n: s.frames, rendered: s.rendered.length, rafMedian: pct(s.rendered, 0.5), rafP90: pct(s.rendered, 0.9),
-        finishMedian: pct(s.finishMs, 0.5), finishP90: pct(s.finishMs, 0.9),
-        garageDrawMedian: pct(s.drawMs, 0.5), drawsPerFrame: +s.drawsPerFrame.toFixed(1), trisPerFrame: Math.round(s.trisPerFrame) },
+      frame: { n: s.frames, rendered: s.rendered.length, rafMedian: med(s.rendered), rafP90: pct(s.rendered, 0.9),
+        finishMedian: med(s.finishMs), finishP90: pct(s.finishMs, 0.9),
+        garageDrawMedian: med(s.drawMs), drawsPerFrame: +s.drawsPerFrame.toFixed(1), trisPerFrame: Math.round(s.trisPerFrame) },
       tlxInfo: s.tlxInfo,
       heapMB: heap ? +(heap.usedSize / 1048576).toFixed(1) : null,
       dom, sheet,
       builds, finishes,
-      change: { hookMedian: pct(change.hookMs, 0.5), frameMedian: pct(change.frameMs, 0.5), raw: change },
+      change: { hookMedian: med(change.hookMs), frameMedian: med(change.frameMs), raw: change },
     };
   } finally {
     await browser.close();

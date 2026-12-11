@@ -168,7 +168,9 @@ const ShareCardChips = (function () {
         const mine = ++drawing;
         busy(true);
         try {
-          await ShareCard.download(blob, fileName());
+          // Awaited: a rejected save never reads "Saved" (G465); the status line
+          // sits inside the modal dialog, so the failure is not hidden under it.
+          if (await ShareCard.download(blob, fileName()) === "cancelled") { status.textContent = ""; return; }
           outcome = "saved";
           if (closed) return;
           status.textContent = "Saved " + fileName() + ".";

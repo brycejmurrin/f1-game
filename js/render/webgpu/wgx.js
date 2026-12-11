@@ -2272,9 +2272,23 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     function _rebuildFrameBG() {
       const groups = _makeFrameBGs(ssrView);
       if (!groups) return;
+      const prevEnvBG = _envFrameBG;
       frameBindGroup = groups.main;
       _envFrameBG = groups.env;
-      if (!_activeFrameBG || _activeFrameBG !== _envFrameBG) _activeFrameBG = frameBindGroup;
+      if (!_activeFrameBG) _activeFrameBG = frameBindGroup;
+      else if (_activeFrameBG === prevEnvBG) _activeFrameBG = _envFrameBG;
+      else _activeFrameBG = frameBindGroup;
+    }
+    function _applySwapFrameBGs(next) {
+      const groups = _makeFrameBGs(next.ssrView || ssrView);
+      if (!groups) return;
+      const prevEnvBG = _envFrameBG;
+      const prevActive = _activeFrameBG;
+      frameBindGroup = groups.main;
+      _envFrameBG = groups.env;
+      if (!prevActive) _activeFrameBG = frameBindGroup;
+      else if (prevActive === prevEnvBG) _activeFrameBG = _envFrameBG;
+      else _activeFrameBG = frameBindGroup;
     }
 
     function _destroyTargetSet(t) {
@@ -2465,7 +2479,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         // A missing post pipeline keeps the safe tonemap blit path. The scene
         // pair still swaps transactionally.
         if (!pComposite) {
-          next.frameGroups = _makeFrameBGs(ssrView);
+          /* frame bind groups built at swap — not here (G318) */
         } else {
           next.ssaoTex = device.createTexture({ size: [halfW, halfH], format: SSAO_FORMAT,
             usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
@@ -2624,9 +2638,8 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
             });
             next.ssrReady = true;
           }
-          // `|| ssrView` keeps the 1×1 placeholder bound when the target above
-          // was skipped — binding 6 must always resolve to a real texture view.
-          next.frameGroups = _makeFrameBGs(next.ssrView || ssrView);
+          // Frame bind groups are built in _swapTargets from the swapped views
+          // (G318: a mid-await _rebuildFrameBG must not be clobbered by a stale set).
           next.postReady = true;
         }
       } catch (_) {
@@ -2663,11 +2676,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       godrayBlurSrcBG = next.godrayBlurSrcBG || null; godrayBlurDstBG = next.godrayBlurDstBG || null;
       godrayBG = next.godrayBG || null; compositeBG = next.compositeBG || null;
       fxaaBG = next.fxaaBG || null; ssrBG = next.ssrBG || null;
-      if (next.frameGroups) {
-        frameBindGroup = next.frameGroups.main;
-        _envFrameBG = next.frameGroups.env;
-        _activeFrameBG = frameBindGroup;
-      }
+      _applySwapFrameBGs(next);
       _postReady = next.postReady;
       _ssrReady = next.ssrReady;
       _texW = width; _texH = height;
@@ -4053,24 +4062,27 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         _envFrame = null;
       }
       if (!envCubeTex || !litPass || !_envEncoder) return false;
-      _flushLitRings();
-      litPass.end();
-      _envFacesMask |= 1 << face;
-      // Regenerate mips EVERY completed cube (GLX/TLX parity). Gating this on
-      // !_envProbeLive left mip0 updating while higher LODs froze at the first
-      // capture — lacquer roughness LOD stayed at the start-line reflection.
-      // W3: recorded into the face's own encoder, after its pass (queue order kept): one submit, not two.
-      if (_envFacesMask === 63) _generateMips(envCubeTex, 6, _envEncoder);
-      device.queue.submit([_envEncoder.finish()]);
-      litPass = null; encoder = null; _envEncoder = null;
-      _activeFrameBG = frameBindGroup;
-      if (_envFacesMask === 63) {
-        _envFacesMask = 0;
-        if (!_envProbeLive) {
-          _envProbeLive = true;
-          envCubeView = envSampleView;   // main frame group now mirrors the real world
-          _rebuildFrameBG();
+      try {
+        _flushLitRings();
+        litPass.end();
+        _envFacesMask |= 1 << face;
+        // Regenerate mips EVERY completed cube (GLX/TLX parity). Gating this on
+        // !_envProbeLive left mip0 updating while higher LODs froze at the first
+        // capture — lacquer roughness LOD stayed at the start-line reflection.
+        // W3: recorded into the face's own encoder, after its pass (queue order kept): one submit, not two.
+        if (_envFacesMask === 63) _generateMips(envCubeTex, 6, _envEncoder);
+        device.queue.submit([_envEncoder.finish()]);
+        if (_envFacesMask === 63) {
+          _envFacesMask = 0;
+          if (!_envProbeLive) {
+            _envProbeLive = true;
+            envCubeView = envSampleView;   // main frame group now mirrors the real world
+            _rebuildFrameBG();
+          }
         }
+      } finally {
+        litPass = null; encoder = null; _envEncoder = null;
+        _activeFrameBG = frameBindGroup;
       }
     }
 

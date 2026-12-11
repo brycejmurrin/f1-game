@@ -413,10 +413,11 @@ test("in-race chrome and the blocker are anchored inside the safe area", () => {
   assert.match(decl(ov, "#btn-boost", "right"), /var\(--sar\)/);
   const blocker = decl(css("css/overlays.css"), "#rotate-device", "padding");
   for (const t of ["--safe-t", "--safe-r", "--safe-b", "--safe-l"]) assert.ok(blocker.includes(`var(${t})`), `#rotate-device padding uses ${t}`);
-  // The insets themselves are env() reads with a 0px fallback, declared once.
+  // The insets themselves are env() reads with a 0px fallback, declared once; Capacitor's
+  // injected --safe-area-inset-* wins when present (#11032 G463).
   const tk = css("css/tokens.css");
   for (const [t, side] of [["--sat", "top"], ["--sar", "right"], ["--sab", "bottom"], ["--sal", "left"]]) {
-    assert.equal(decl(tk, ":root", t), `env(safe-area-inset-${side}, 0px)`);
+    assert.equal(decl(tk, ":root", t), `var(--safe-area-inset-${side}, env(safe-area-inset-${side}, 0px))`);
   }
   // Title landscape: a centred 30rem #ios-install sat over RACE A FRIEND /
   // SEASON (layout-audit ios-iphone-landscape, 2026-10-06). Park it under

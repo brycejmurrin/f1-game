@@ -43,7 +43,7 @@ const NetWire = (function () {
   };
   // Lobby-local types (NetLobby): not on NetPlay.EV, declared here all the same.
   const LOBBY_EV = {
-    QABORT: "qabort",   // guest -> host "left quali sheet"
+    QABORT: "qabort",   // guest→host NO TIME; host→guest releases the quali sheet
     QGO: "qgo",         // host -> guest "quali is over, I am starting the race"
   };
 
@@ -57,7 +57,7 @@ const NetWire = (function () {
     strategy: Object.freeze({ host: 8 }),
     model: Object.freeze({ host: 4 }),                // a start + its ack each count (#6623)
     digest: Object.freeze({ guest: 2 }),              // host publishes at 1 Hz; one extra covers the window edge
-    qabort: Object.freeze({ host: 2 }),
+    qabort: Object.freeze({ host: 2, guest: 2 }),
   });
 
   // The shared rate primitive: at most `limit` takes in any rolling windowMs.
@@ -295,7 +295,7 @@ const NetWire = (function () {
     [EV.LEFT]: { from: "host", maxBytes: 256, rate: null, decode: (d) => !isObj(d) ? null : frozen({
       wire: Number.isInteger(d.wire) && d.wire >= 0 && d.wire <= 255 ? d.wire : undefined, why: typeof d.why === "string" && d.why ? d.why.slice(0, 32) : undefined,
       from: peerId(d.from), evicted: d.evicted === true ? true : undefined }) },
-    [LOBBY_EV.QABORT]: { from: "guest", maxBytes: 128, rate: "qabort", decode: () => EMPTY },
+    [LOBBY_EV.QABORT]: { from: "any", maxBytes: 128, rate: "qabort", decode: () => EMPTY },
     [LOBBY_EV.QGO]: { from: "host", maxBytes: 4096, rate: null, decode(d) {
       if (d == null || (isObj(d) && d.grid == null && d.revision == null)) return EMPTY;
       if (!isObj(d) || !Number.isSafeInteger(d.revision) || d.revision < 0 ||

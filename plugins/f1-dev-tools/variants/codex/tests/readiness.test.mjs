@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { collect, toolNames } from "../scripts/readiness.mjs";
 
@@ -77,5 +80,22 @@ test("help is launch-free; missing explicit checkout fails with structured evide
   assert.equal(missing.status, 1); assert.equal(JSON.parse(missing.stdout).overall, "FAIL");
   assert.match(JSON.parse(missing.stdout).reason, /--checkout is required/);
 });
-
-
+test("--out outside artifacts/ or scratch/ throws and creates no file, symlink escapes included", () => {
+  const entry = fileURLToPath(new URL("../scripts/readiness.mjs", import.meta.url));
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "readiness-out-"));
+  try {
+    const outside = path.join(cwd, "outside");
+    fs.mkdirSync(outside); fs.mkdirSync(path.join(cwd, "scratch"));
+    fs.symlinkSync(outside, path.join(cwd, "scratch", "escape"));
+    const run = (out) => spawnSync(process.execPath, [entry, "--checkout", path.join(cwd, "none"), "--out", out], { cwd, encoding: "utf8" });
+    for (const out of [path.join(outside, "r.json"), "r.json", "scratch/escape/r.json", "scratch/escape/new/r.json", "../r.json"]) {
+      const r = run(out);
+      assert.equal(r.status, 1, out); assert.match(r.stderr, /could not be saved/, out); assert.equal(r.stdout, "", out);
+    }
+    assert.deepEqual(fs.readdirSync(outside), []);
+    assert.ok(!fs.existsSync(path.join(cwd, "r.json")) && !fs.existsSync(path.join(path.dirname(cwd), "r.json")));
+    const ok = run("artifacts/readiness/r.json");
+    assert.equal(ok.status, 1); assert.equal(JSON.parse(ok.stdout).overall, "FAIL");
+    assert.equal(JSON.parse(fs.readFileSync(path.join(cwd, "artifacts/readiness/r.json"), "utf8")).overall, "FAIL");
+  } finally { fs.rmSync(cwd, { recursive: true, force: true }); }
+});

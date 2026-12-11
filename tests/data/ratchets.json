@@ -12,21 +12,21 @@
       "lines": 1638
     },
     "css/hud.css": {
-      "codeLines": 2312,
-      "lines": 2587
+      "codeLines": 2332,
+      "lines": 2611
     },
     "css/overlays.css": {
       "lines": 2024
     },
     "css/tuner.css": {
-      "lines": 1531
+      "lines": 1532
     },
     "js/agent/agentview.js": {
       "lines": 2357
     },
     "js/agent/apex.js": {
-      "codeLines": 1630,
-      "lines": 2347
+      "codeLines": 1651,
+      "lines": 2371
     },
     "js/audio/engine.js": {
       "lines": 2641
@@ -35,9 +35,9 @@
       "lines": 2287
     },
     "js/game.js": {
-      "codeLines": 5601,
+      "codeLines": 5608,
       "gMembers": 254,
-      "lines": 9737,
+      "lines": 9751,
       "topLets": 114
     },
     "js/net/lobby.js": {
@@ -47,35 +47,35 @@
       "lines": 625
     },
     "js/render/glx/glx.js": {
-      "lines": 2641
+      "lines": 2644
     },
     "js/render/three/tlx-post.js": {
       "lines": 1944
     },
     "js/render/three/tlx-shadow.js": {
-      "lines": 1418
+      "lines": 1417
     },
     "js/render/three/tlx.js": {
-      "lines": 6581
+      "lines": 6595
     },
     "js/render/three/tsl-lit.js": {
       "lines": 3449
     },
     "js/track/core/mesh.js": {
-      "lines": 1177
+      "lines": 1180
     },
     "js/track/scenery/build-props.js": {
       "lines": 2102
     },
     "js/track/tracks.js": {
-      "lines": 567
+      "lines": 565
     },
     "js/ui/hud-layout.js": {
       "lines": 1240
     },
     "js/ui/hud.js": {
-      "codeLines": 844,
-      "lines": 1263
+      "codeLines": 852,
+      "lines": 1274
     },
     "js/ui/photo-studio-ui.js": {
       "lines": 1183
@@ -99,7 +99,7 @@
     "assertPinsAll": {
       "absorb": 5,
       "baseline": "2026-11-10 (audit item 9): re-seeded at the TRUE count after the counter learned the indirect shape (a bool from includes()/test()/indexOf() that a later assert reads); was 10320 under the old counter, +39 indirect sites. Shrink-only: lower it as those sites are rewritten, never raise it to absorb them. The per-PR absorb: 5 is deliberate D-037 pin slack: a branch's own growth of up to 5 pin-shaped asserts since its merge base is the commit hook's fragment; past 5 the raise is Bryce's; \"never raise it to absorb them\" refers to the ceiling, not absorb.",
-      "ceiling": 11130,
+      "ceiling": 11144,
       "slack": 200
     },
     "bareCatches": {
@@ -116,7 +116,7 @@
     },
     "eagerCodeBytes": {
       "absorb": 5000,
-      "ceiling": 4052557,
+      "ceiling": 4072598,
       "slack": 0
     },
     "eagerScripts": {
@@ -132,11 +132,11 @@
       "slack": 0
     },
     "rawColor": {
-      "ceiling": 272,
+      "ceiling": 269,
       "slack": 0
     },
     "rawColorDistinct": {
-      "ceiling": 176,
+      "ceiling": 175,
       "slack": 0
     },
     "rawGameReads": 295,
@@ -162,7 +162,7 @@
     },
     "typeofGuards": {
       "absorb": 10,
-      "ceiling": 2292,
+      "ceiling": 2296,
       "slack": 0
     },
     "vmSrcLoads": 596,

@@ -22,6 +22,25 @@ const SceneryIdentity = (function () {
     const overheadBox = (c, sz, col, b) =>
       rejBox(c, sz, b) ? RAW.addBox(out, c, sz, col, b) : addBox(out, c, sz, col, b);
 
+    function basisAlong(dir, refUp) {
+      const span = Math.hypot(dir[0], dir[1], dir[2]) || 1;
+      const axis = [dir[0] / span, dir[1] / span, dir[2] / span];
+      let r = [
+        refUp[1] * axis[2] - refUp[2] * axis[1],
+        refUp[2] * axis[0] - refUp[0] * axis[2],
+        refUp[0] * axis[1] - refUp[1] * axis[0],
+      ];
+      let rlen = Math.hypot(r[0], r[1], r[2]);
+      if (rlen < 1e-9) r = [1, 0, 0];
+      else r = [r[0] / rlen, r[1] / rlen, r[2] / rlen];
+      const f = [
+        axis[1] * r[2] - axis[2] * r[1],
+        axis[2] * r[0] - axis[0] * r[2],
+        axis[0] * r[1] - axis[1] * r[0],
+      ];
+      return [r, axis, f];
+    }
+
     const underpassPortal = (s, opts) => {
       opts = opts || {};
       const k = M4.wrapIndex(s * n, n);
@@ -214,8 +233,11 @@ const SceneryIdentity = (function () {
         const a = (i / ribs) * Math.PI * 2;
         const ox = Math.cos(a) * rx * 0.85, oz = Math.sin(a) * rz * 0.85;
         const tip = vadd(vadd(crown, r, ox), f, oz);
+        const ribDir = [tip[0] - crown[0], tip[1] - crown[1], tip[2] - crown[2]];
+        const ribLen = Math.hypot(ribDir[0], ribDir[1], ribDir[2]) || 1;
         const mid = [(crown[0] + tip[0]) / 2, (crown[1] + tip[1]) / 2 - 0.4, (crown[2] + tip[2]) / 2];
-        addBox(out, mid, [0.22, 0.22, Math.hypot(ox, oz) || 1], [0.35, 0.35, 0.40], b);
+        const ribBasis = basisAlong(ribDir, u);
+        addBox(out, mid, [0.22, ribLen, 0.22], [0.35, 0.35, 0.40], ribBasis);
       }
     };
 
@@ -253,8 +275,9 @@ const SceneryIdentity = (function () {
           overheadBox(node, [2.2, 1.2, 2.0], col, b);
           if (prev) {
             const mid = [(prev[0] + node[0]) / 2, (prev[1] + node[1]) / 2, (prev[2] + node[2]) / 2];
-            const span = Math.hypot(node[0] - prev[0], node[1] - prev[1], node[2] - prev[2]) || 1;
-            overheadBox(mid, [0.35, 0.35, span], strutCol, b);
+            const strutDir = [node[0] - prev[0], node[1] - prev[1], node[2] - prev[2]];
+            const span = Math.hypot(strutDir[0], strutDir[1], strutDir[2]) || 1;
+            overheadBox(mid, [0.35, span, 0.35], strutCol, basisAlong(strutDir, u));
           }
           prev = node;
         }

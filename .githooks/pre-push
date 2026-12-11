@@ -52,6 +52,18 @@ while read -r lref lsha rref rsha; do
   if [ "$lsha" = "$ZERO" ]; then
     echo "pre-push: BLOCKED — deleting $rref (prune-branches.yml deletes merged branches)." >&2; rc=1; continue
   fi
+  # Warn-only (#10709 F3-7): no full tooling-fast stamp covers the pushed head. ready-gate reads the same file
+  # (tools/ci/ready-gate.mjs LOCAL_STAMP: "<sha>[ tree=<hash>]") only at the ready flip; this says so at the push.
+  # Never changes rc. APEX_PREPUSH_STAMP=0 silences it; APEX_PREPUSH_STAMP_FILE points it elsewhere (tests).
+  if [ "${APEX_PREPUSH_STAMP:-}" != 0 ]; then
+    stampf="${APEX_PREPUSH_STAMP_FILE:-$(git rev-parse --show-toplevel 2>/dev/null)/artifacts/logs/tooling-fast-ready.sha}"
+    stamp=$(cat "$stampf" 2>/dev/null | head -n 1)
+    s_sha=${stamp%% *}; s_tree=$(printf '%s' "$stamp" | sed -nE 's/.*tree=([0-9a-f]{40,64}).*/\1/p')
+    covered=0
+    if [ -n "$s_tree" ]; then [ "$(git rev-parse "$lsha^{tree}" 2>/dev/null)" = "$s_tree" ] && covered=1
+    elif [ -n "$s_sha" ]; then case "$lsha" in "$s_sha"*) covered=1 ;; esac; fi
+    [ "$covered" = 1 ] || echo "pre-push: notice — no tooling-fast stamp covers ${lsha:0:9} (${rref#refs/heads/}); the ready flip needs one (ready-gate). Run: node tools/ci/tooling-fast.mjs --jobs=3 --quiet --await" >&2
+  fi
   [ "$rsha" = "$ZERO" ] && continue   # a new branch
   if [ "$rref" = "$BOT_ROLLING" ] && [ "${GITHUB_ACTIONS:-}" = "true" ]; then continue; fi
   if ! git cat-file -e "$rsha^{commit}" 2>/dev/null; then

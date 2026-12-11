@@ -219,13 +219,8 @@ const NetNostr = (function () {
     const sources = new Map();
     const accept = (content, createdAt, src) => {
       if (typeof content !== "string" || !content || content.length > MAX_CONTENT_CHARS) return false;
-      // created_at must be a finite number, not from the future, and not older
-      // than hostStartedAt − slack. Missing/garbage/future: drop without decrypt
-      // (keep the socket); stale likewise.
-      if (typeof createdAt !== "number" || !Number.isFinite(createdAt)) return true;
-      if (createdAt > Date.now() / 1000 + CREATED_FUTURE_SLACK_S) return true;
-      if (minCreatedAt != null && createdAt < minCreatedAt) return true;
-      // Per-source flood budget: past it, the relay is poison — the caller closes it.
+      // Per-source flood budget: count every accepted frame, including stale
+      // created_at drops, before decrypt. Past budget the relay is poison.
       const now = Date.now();
       let st = sources.get(src);
       if (!st) {
@@ -235,6 +230,12 @@ const NetNostr = (function () {
       }
       if (now - st.t0 > SOURCE_WINDOW_MS) { st.t0 = now; st.n = 0; }
       if (++st.n > SOURCE_BUDGET) return false;
+      // created_at must be a finite number, not from the future, and not older
+      // than hostStartedAt − slack. Missing/garbage/future: drop without decrypt
+      // (keep the socket); stale likewise.
+      if (typeof createdAt !== "number" || !Number.isFinite(createdAt)) return true;
+      if (createdAt > Date.now() / 1000 + CREATED_FUTURE_SLACK_S) return true;
+      if (minCreatedAt != null && createdAt < minCreatedAt) return true;
       if (seen.has(content)) return true;
       if (active >= MAX_HEARD_ACTIVE || st.active >= MAX_ACTIVE_PER_SOURCE) return "busy";
       remember(content);

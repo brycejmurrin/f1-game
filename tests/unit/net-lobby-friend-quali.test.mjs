@@ -376,6 +376,35 @@ test("quitting an unfinished friend qualifying with a deleted lap reports NO TIM
 });
 
 // bug-hunt 2 follow-ups: a guest's BACK from the quali sheet, and the host-side relay cap.
+test("#11010: a role-bound guest NetSession accepts host qabort on the wire", () => {
+  const [hostT, guestT] = NetTransport.loopback({ latencyMs: 0 });
+  const guest = NetSession.create({ transport: guestT, role: "guest" });
+  const host = NetSession.create({ transport: hostT, role: "host" });
+  const got = [];
+  guest.onEvent("qabort", () => got.push(1));
+  assert.equal(host.sendEvent("qabort", null), true);
+  const now = performance.now();
+  host.pump(now);
+  guest.pump(now);
+  assert.equal(got.length, 1, "host qabort must not be dropped at guest ingress (role)");
+});
+
+test("#11010 G337: host abortQuali broadcasts qabort to connected guests", async () => {
+  const { lobby, far } = await hostUp(async () => ({ ok: true }));
+  const got = [];
+  far.onMessage((ch, data) => {
+    if (ch !== "event") return;
+    try { got.push(JSON.parse(typeof data === "string" ? data : new TextDecoder().decode(data)).t); } catch (e) { /* binary */ }
+  });
+  try {
+    assert.equal(lobby.startFromRoom(), true);
+    lobby.abortQuali();
+    await sleep(80);
+    far.pump(performance.now() + 200);
+    assert.ok(got.includes("qabort"), "host cancel reaches guests on the wire (got " + got.join(",") + ")");
+  } finally { lobby.cancel(); }
+});
+
 test("a guest that backs out of friend quali releases the host's wait on its lap", async () => {
   const { lobby, peerSays, qualiNet } = await hostUp(async () => ({ ok: true }));
   const laps = [];
@@ -384,6 +413,7 @@ test("a guest that backs out of friend quali releases the host's wait on its lap
     assert.equal(lobby.startFromRoom(), true);
     assert.equal(lobby.qualifying(), true);
     peerSays("qabort", null); await sleep(30);
+    assert.equal(lobby.qualifying(), true, "a guest abort does not end the host's quali session");
     assert.equal(laps.length, 1, "the host's sheet hears it");
     assert.equal(laps[0].driverId, "bravo:1");
     assert.equal(laps[0].t, Infinity, "no time: the wait clears, the rival grids last");

@@ -1245,6 +1245,26 @@ test("mute invalidates squelch for accepted speech still waiting on its lead", (
   assert.equal(sources.length, 1, "fresh positive-volume speech can arm its frame");
 });
 
+test("#11007 G354: comm lines take voice focus when announcer is on and team radio is off", async (t) => {
+  const { RV: R, G, synth, ctx } = load({
+    stored: { radioVoice: false },
+    voices: [{ name: "Local", lang: "en-GB", localService: true }],
+  });
+  G.announcer = { enabled: () => true };
+  const held = new Set();
+  ctx.GameAudio.setVoiceFocusHold = (on, owner) => (on ? held.add(owner) : held.delete(owner));
+  const utterances = [];
+  synth.speak = (u) => { utterances.push(u); synth.calls.push({ m: "speak", text: u.text }); };
+  const v = R.create(G);
+  t.after(() => v.stop());
+  assert.equal(v.say("GASLY PASSES BOTTAS AT TURN ONE", 4, "comm"), true);
+  await flush();
+  assert.equal(utterances.length, 1);
+  assert.equal(held.size, 0, "focus waits for audible start");
+  utterances[0].onstart();
+  assert.equal(held.size, 1, "announcer-on comm uses per-kind enabled, not team radio");
+});
+
 test("selective focus follows actual audible synth start and rejects stale mute/context callbacks", (t) => {
   const { v, ctx, G, synth, advance } = squelchClock(); t.after(() => v.stop());
   const held = new Set(), utterances = []; let gen = 1;

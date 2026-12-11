@@ -172,6 +172,7 @@ var RaceCeremony = (function () {
       let p = next;
       if (p === "podium" && podiumCount(order, meta) < 3) p = "results";
       endBeats();
+      if (p !== "results" && G.els && G.els.results) Screens.go("results", true);   // a seek back from the sheet re-runs a beat over a clear screen (G332)
       phase = p;
       age = 0; parkPainted = false;
       publish();

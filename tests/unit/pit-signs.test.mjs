@@ -401,6 +401,26 @@ test("the garage-bay cache holds typed arrays, places them identically, and a ph
   finally { c.sandbox.GLX.mobileTier = false; }
 });
 
+test("clearLowTier clears the bay cache when mobileTier is passed without GLX (#11030 G446)", () => {
+  const ctx = vm.createContext({
+    console, Math, Array, Object, Number, Map, Set, Float32Array, Float64Array,
+    Uint8Array, Uint16Array, Uint32Array,
+    GarageScene: {
+      buildStatic: () => ({ pos: [0, 0, 0], nrm: [0, 1, 0], col: [1, 1, 1], mat: [0], idx: [0, 1, 2] }),
+    },
+  });
+  vm.runInContext(
+    readFileSync(path.join(ROOT, "js/track/scenery/pit-bays.js"), "utf8").replace(/^const\b/gm, "var"),
+    ctx, { filename: absSrc("js/track/scenery/pit-bays.js") },
+  );
+  const Bays = ctx.SceneryPitBays;
+  const row = { team: "t", col: [1, 0, 0], col2: [0, 0, 1] };
+  assert.ok(Bays.bayMesh(row));
+  assert.equal(Bays.bayCacheSize(), 1);
+  Bays.clearLowTier(true);
+  assert.equal(Bays.bayCacheSize(), 0);
+});
+
 // #5897: the entry-line board printed "PIT LANE 80 km/h" under SPEED UNITS: MPH, beside a HUD cue
 // (pit-lane.js limitText) and a speedo that both read 50. It now speaks the player's unit.
 test("the pit-lane limit board follows SPEED UNITS (km/h by default, MPH when chosen)", () => {

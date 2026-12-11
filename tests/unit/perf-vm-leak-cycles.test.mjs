@@ -49,3 +49,14 @@ test("positive control: a skipped Tracks.free and a listener added per quit are 
   assert.ok(named(/ batches \d+ vs \d+ on cycle 2/), "instanced batches never freed must fail the gate:\n" + fails);
   assert.ok(named(/ menu: listeners \d+ vs \d+ on cycle 2/), "a listener added per quit must fail the gate:\n" + fails);
 });
+
+test("a 2-cycle run compares nothing, so it is refused, never `clean` (hunt #10784 row 4)", async () => {
+  const { parseArgs } = await import("../../tools/perf/vm-leak-census.mjs");
+  const row = (cycle, meshes) => ({ cycle, id: "monza", at: "race", meshes, textures: 1, batches: 1, listeners: 1, intervals: 0, timers: 0 });
+  // Cycles 1–2 with a mesh jump: there is no cycle 3 to compare with cycle 2, so the verdict must not be empty.
+  const fails = leakVerdict([row(1, 10), row(2, 40)]);
+  assert.deepEqual(fails, ["need at least 3 cycles: no reading after cycle 2 to compare"], "cycles 1–2 alone must not read as clean");
+  assert.throws(() => parseArgs(["--cycles", "2"]), /--cycles must be at least 3/);
+  assert.equal(parseArgs(["--cycles", "3"]).cycles, 3);
+  assert.equal(parseArgs(["--cycles", "99"]).cycles, 12);
+});
