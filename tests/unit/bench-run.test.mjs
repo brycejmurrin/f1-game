@@ -553,12 +553,14 @@ test("bench.html's iframe URL opens wantAgentSurface() on github.io with no webd
   const lazy = readFileSync(join(ROOT, "js/core/lazy-bundles.js"), "utf8");
   const fn = lazy.match(/function wantAgentSurface\(\) \{[\s\S]*?\n\}/);
   assert.ok(fn, "js/core/lazy-bundles.js defines wantAgentSurface()");
-  const gate = (search) => vm.runInNewContext(fn[0] + "\n;wantAgentSurface()", {
-    window: {}, navigator: { webdriver: false }, localStorage: makeStorage(),
-    location: { search, hostname: url.hostname },
-  }, { filename: absSrc("js/core/lazy-bundles.js") });
-  assert.equal(gate("?bench=1234"), false, "control: the bare cache-bust URL keeps the gate shut on github.io");
-  assert.equal(gate(url.search), true, `bench.html's iframe URL ${src} must open the agent surface`);
+  // One load of the real function; each call reads the context's location (github.io, no webdriver, empty storage).
+  const page = { window: {}, navigator: { webdriver: false }, localStorage: makeStorage(),
+    location: { search: "", hostname: url.hostname } };
+  const want = vm.runInNewContext(fn[0] + "\n;wantAgentSurface", page, { filename: absSrc("js/core/lazy-bundles.js") });
+  page.location.search = "?bench=1234";
+  assert.equal(want(), false, "control: the bare cache-bust URL keeps the gate shut on github.io");
+  page.location.search = url.search;
+  assert.equal(want(), true, `bench.html's iframe URL ${src} must open the agent surface`);
 });
 
 // #10997 G241: Settings → Preview Cockpit loads cockpit-view.html in an iframe. Offline it needs the page in the
