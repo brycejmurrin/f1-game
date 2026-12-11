@@ -319,11 +319,13 @@ const NetHandshake = (function () {
     // Offer identity BEFORE the state check: an answer to a different offer is
     // wrong whatever this one's state, and saying so beats "already used".
     // An answer that names no offer is refused: skipping the check let any
-    // answer through to a newer pending invite.
+    // answer through to a newer pending invite. An offer id this side cannot
+    // compute (no local offer, unreadable SDP, no hash) is refused too: the
+    // check used to be skipped then, which failed open (#10821 S4.5-3).
     const wants = parsed.payload.o;
     if (wants == null) return hsLog("answer", WRONG_OFFER());
     const mine = offerId(pc.localDescription && pc.localDescription.sdp);
-    if (mine && String(wants) !== mine) return hsLog("answer", WRONG_OFFER());
+    if (!mine || String(wants) !== mine) return hsLog("answer", WRONG_OFFER());
     if (pc.signalingState !== "have-local-offer") {
       return hsLog("answer", NetBytes.ERR(NetBytes.CODE.ALREADY_ANSWERED,
                "That answer was already used, or arrived too late."));

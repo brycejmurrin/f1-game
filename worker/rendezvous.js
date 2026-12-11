@@ -89,19 +89,56 @@ function rateAllowed(request) {
   return rec.n <= limit;
 }
 
+// The origins the game is served from (#10821 PR-04-1). A browser on any other
+// page gets no allow-origin header and a 403, so a third-party site cannot
+// drive this relay from its visitors' browsers. The list mirrors
+// js/core/native.js canonicalOrigin(): the hosted site, the Electron shell
+// (app://apex), Capacitor on Android (https://localhost) and iOS
+// (capacitor://localhost). Local dev (`node tools/serve.mjs`) is any port on a
+// loopback host. An operator serving a fork elsewhere adds its origins with the
+// ALLOWED_ORIGINS var (comma-separated) in wrangler.toml or the dashboard.
+// A request with NO Origin header is not a browser cross-origin call: CORS
+// cannot constrain such a client (it can forge any header), so it passes.
+const GAME_ORIGINS = new Set([
+  "https://brycejmurrin.github.io",
+  "app://apex",
+  "https://localhost",
+  "capacitor://localhost",
+]);
+const DEV_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$/;
+
+function originAllowed(origin, env) {
+  if (GAME_ORIGINS.has(origin) || DEV_ORIGIN.test(origin)) return true;
+  const extra = env && typeof env.ALLOWED_ORIGINS === "string" ? env.ALLOWED_ORIGINS : "";
+  return extra.split(",").some((o) => o.trim() !== "" && o.trim() === origin);
+}
+
 const CORS = {
-  "access-control-allow-origin": "*",
   "access-control-allow-methods": "GET,POST,OPTIONS",
   "access-control-allow-headers": "content-type",
   "access-control-expose-headers": "x-apex-rendezvous",
   "x-apex-rendezvous": "3",
   "access-control-max-age": "86400",
+  vary: "Origin",
 };
 
 const json = (obj, status = 200, extraHeaders = null) => new Response(obj == null ? "" : JSON.stringify(obj), {
   status,
   headers: { ...CORS, "content-type": "application/json", "cache-control": "no-store", ...(extraHeaders || {}) },
 });
+
+// Echo an allowed Origin on a response (the Room's included): never "*".
+function withOrigin(res, origin) {
+  if (!origin) return res;
+  const out = new Response(res.body, res);
+  out.headers.set("access-control-allow-origin", origin);
+  return out;
+}
+
+// POST bodies are JSON (#10821 PR-04-1). Requiring the JSON media type also
+// makes every browser POST a preflighted one, so the Origin gate above runs
+// before any write a page could otherwise send as a "simple" text/plain form.
+const isJson = (request) => /^application\/json\s*(;|$)/i.test(request.headers.get("content-type") || "");
 
 async function boundedBody(request) {
   const rawLength = request.headers.get("content-length");
@@ -185,6 +222,17 @@ export class Room {
           const sameOwner = owner && existing.owner && owner === existing.owner;
           if (!sameOwner) return json({ error: "taken" }, 409);
         }
+        // #10821 PR-04-2: an answer belongs to a live offer, and the first one
+        // stands. With no live offer there is nobody to answer (a stray or
+        // pre-planted answer would otherwise wait for the next host on this
+        // room id); a second answer would replace the guest's. The worker sees
+        // only ciphertext, so the offer-id binding itself is checked where the
+        // answer is opened (js/net/handshake.js acceptAnswer, offer id `o`).
+        if (slot === "answer") {
+          const offer = await storage.get("offer");
+          if (!offer || Date.now() >= offer.expires) return json({ error: "no_offer" }, 409);
+          if (existing && Date.now() < existing.expires) return json({ error: "taken" }, 409);
+        }
         await storage.put(slot, { payload, owner: owner || null, expires: Date.now() + TTL_MS });
         let next = Infinity;
         for (const name of SLOTS) {
@@ -231,7 +279,12 @@ export class Room {
 
 export default {
   async fetch(request, env) {
-    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
+    const origin = request.headers.get("origin");
+    if (origin != null && !originAllowed(origin, env)) {
+      // No allow-origin header: the browser refuses the response as well.
+      return json({ error: "origin" }, 403);
+    }
+    if (request.method === "OPTIONS") return withOrigin(new Response(null, { status: 204, headers: CORS }), origin);
     // Refuse every other method HERE, before the rate limiter is consulted
     // and before a Durable Object is named: a PUT/DELETE/HEAD used to skip
     // rateAllowed() (which only keys GET/POST) and still allocate a billable
@@ -245,16 +298,19 @@ export default {
     // still burned Worker request quota on the Free plan; DO naming stays
     // behind the match below.
     if (!rateAllowed(request)) {
-      return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
+      return withOrigin(json({ error: "rate_limited" }, 429, { "retry-after": "60" }), origin);
+    }
+    if (request.method === "POST" && !isJson(request)) {
+      return withOrigin(json({ error: "content_type" }, 415), origin);
     }
 
     const url = new URL(request.url);
     // Legacy routes reveal the encryption secret to the operator. Never serve
     // or create them, even for a stale client. The new route contains only a
     // domain-separated id derived from a random 32-character private token.
-    if (/^\/r\//.test(url.pathname)) return json({ error: "upgrade_required" }, 426);
+    if (/^\/r\//.test(url.pathname)) return withOrigin(json({ error: "upgrade_required" }, 426), origin);
     const m = url.pathname.match(/^\/v3\/r\/([0-9a-f]{64})\/(offer|answer)$/);
-    if (!m) return json({ error: "not_found" }, 404);
+    if (!m) return withOrigin(json({ error: "not_found" }, 404), origin);
     const [, roomId, slot] = m;
 
     // Prefix the namespace too: old six-character rooms are never reused.
@@ -262,6 +318,6 @@ export default {
     const stub = env.ROOM.get(id);
     const inner = new URL(request.url);
     inner.searchParams.set("slot", slot);
-    return stub.fetch(new Request(inner, request));
+    return withOrigin(await stub.fetch(new Request(inner, request)), origin);
   },
 };
