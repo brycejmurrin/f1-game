@@ -1161,3 +1161,28 @@ test("Grok CLI wire evidence separates turn completion, logical errors and tool-
   assert.throws(() => parse(finish), SyntaxError);
   assert.throws(() => parse(), SyntaxError);
 });
+
+test("#11031 G456 a garage child exiting during a second open yields an error result, not a TypeError", { timeout: 5000 }, async () => {
+  const { EventEmitter } = await import("node:events");
+  const { PassThrough } = await import("node:stream");
+  const { garageOpen, garageClose, releaseLock } = await import("../../tools/mcp/apex-tools-mcp.mjs");
+  const psBefore = process.env.APEX_MCP_PS;
+  process.env.APEX_MCP_PS = "";
+  const body = (r) => JSON.parse(r.content[0].text);
+  const child = new EventEmitter();
+  child.stdin = new PassThrough(); child.stdout = new PassThrough(); child.stderr = new PassThrough();
+  child.pid = process.pid; child.kill = () => true;
+  try {
+    const opened = await garageOpen({}, { spawnChild: () => { setImmediate(() => child.stdout.write('{"ready":true}\n')); return child; } });
+    assert.equal(body(opened).ok, true);
+    // The status probe of the second open reaches the child, which dies before replying.
+    child.stdin.once("data", () => setImmediate(() => child.emit("exit", 1)));
+    const again = await garageOpen({});
+    assert.equal(again.isError, true);
+    assert.equal(body(again).error, "garage_failed");
+    assert.equal(fs.existsSync(LOCK), false, "the dead child released the lock");
+  } finally {
+    garageClose("fixture teardown"); releaseLock();
+    if (psBefore === undefined) delete process.env.APEX_MCP_PS; else process.env.APEX_MCP_PS = psBefore;
+  }
+});
