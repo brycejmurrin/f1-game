@@ -1,5 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { inspectAgents } from "../scripts/agent-readiness.mjs";
 
 test("unknown snapshots never become unavailable or verified", () => {
@@ -120,4 +125,23 @@ test("branch primitives are outside issue and PR coordination, and read adapters
   assert.equal(result.external.readAdapters.claude.exposure, "EXPOSED_UNVERIFIED");
   assert.equal(result.external.cursor.routes.launch, "INCOMPLETE");
   assert.equal(result.external.claude.routes.launch, "INCOMPLETE");
+});
+test("--out outside artifacts/ or scratch/ throws and creates nothing", () => {
+  const entry = fileURLToPath(new URL("../scripts/agent-readiness.mjs", import.meta.url));
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "agent-readiness-out-"));
+  try {
+    const outside = path.join(cwd, "outside");
+    fs.mkdirSync(outside); fs.mkdirSync(path.join(cwd, "artifacts"));
+    fs.symlinkSync(outside, path.join(cwd, "artifacts", "escape"));
+    const run = (out) => spawnSync(process.execPath, [entry, "--out", out], { cwd, encoding: "utf8" });
+    for (const out of [path.join(outside, "a.json"), "a.json", "artifacts/escape/a.json", "artifacts/escape/sub/a.json"]) {
+      const r = run(out);
+      assert.equal(r.status, 1, out); assert.match(r.stderr, /--out/, out); assert.equal(r.stdout, "", out);
+    }
+    assert.deepEqual(fs.readdirSync(outside), []);
+    assert.ok(!fs.existsSync(path.join(cwd, "a.json")));
+    const ok = run("scratch/agents/a.json");
+    assert.equal(ok.status, 0);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(cwd, "scratch/agents/a.json"), "utf8")).snapshot, "UNKNOWN");
+  } finally { fs.rmSync(cwd, { recursive: true, force: true }); }
 });

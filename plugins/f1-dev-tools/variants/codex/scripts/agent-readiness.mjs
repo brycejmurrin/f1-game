@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { toolNames } from "./readiness.mjs";
+import { outputPath, toolNames } from "./readiness.mjs";
 
 // Exact provider-qualified names only. Hosted forms are candidate adapters,
 // not evidence that a provider is connected or that its schema is compatible.
@@ -113,7 +113,7 @@ export function main(argv = process.argv.slice(2)) {
     names = toolNames(JSON.parse(fs.readFileSync(values.catalog, "utf8")));
   }
   const text = JSON.stringify(inspectAgents(names), null, 2) + "\n";
-  if (values.out) fs.writeFileSync(values.out, text, { flag: "wx" });
+  if (values.out) fs.writeFileSync(outputPath(values.out), text, { flag: "wx" });
   process.stdout.write(text);
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
