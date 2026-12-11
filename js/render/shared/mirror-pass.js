@@ -21,7 +21,7 @@ const MirrorPass = (function () {
   //         instEvery:2 freezes instanced prop cull/upload on odd frames
   //         (cars + chunked world still every frame) via frame.mirrorFreezeInstanced;
   //         apex26.mirrorInstEvery=1 restores a full re-cull every frame.
-  //   lite  a phone (gfx.mobileTier) or governor tier 1: every frame, but no
+  //   lite  a phone (gfx.isMobile) or governor tier 1: every frame, but no
   //         instanced prop batches (a second frustum re-culls and re-uploads
   //         every pack each frame), a LITE_CULL (120 m) radius, rivals within it, a target
   //         at 60% of the frame's pixels (the composite filters it up).
@@ -223,7 +223,7 @@ const MirrorPass = (function () {
     let _mirTune = null, _mirTuneSrc;
 
     // The target for a frame of cssW x cssH CSS px: device pixels at the BASE DPR
-    // cap (CanvasCssSize.dprBase: 1.5 on a mobileTier phone, else 2) x the rung's
+    // cap (CanvasCssSize.dprBase: 1.5 on a phone (isMobile), else 2) x the rung's
     // res (x the render scale, scaledRes) x SS. Deliberately NOT the main canvas's
     // cap: TLX's dprCapFor also takes GRAPHICS HIGH's and RESOLUTION MAX's boosts
     // (2 / 3), and the mirror ignores them because its x2 supersample covers the
@@ -232,7 +232,7 @@ const MirrorPass = (function () {
     // cap of 2 gave an iPhone (DPR 3) 1.78 times the lite rung's designed pixels. It reallocates
     // when the frame resizes, the rung changes or the main frame's scale moves.
     function targetSize(cssW, cssH, res) {
-      const dpr = CanvasCssSize.dprBase(G.gfx && G.gfx.mobileTier);
+      const dpr = CanvasCssSize.dprBase(G.gfx && G.gfx.isMobile);
       res = scaledRes(res);
       const ss = _q.ss || SS;
       let w = cssW * dpr * res * ss, h = cssH * dpr * res * ss;
@@ -586,12 +586,12 @@ const MirrorPass = (function () {
     // floor + evidence), floored at lite. tier() folds in the GRAPHICS preset,
     // and on a phone that preset is not a statement about the mirror: MEDIUM is
     // every phone's default (userTier 2 put a phone measured at tier 0 on the
-    // half-rate "low" rung), and ULTRA clears gfx.mobileTier, so the old
-    // `g.mobileTier` floor handed an ULTRA phone the desktop "full" rung. Only
+    // half-rate "low" rung), and a phone's ULTRA used to clear its memory-tier
+    // flag, so the old floor handed an ULTRA phone the desktop "full" rung. Only
     // LOW, never a default, is still honoured as the player's ask for "min".
     // A desktop keeps tier(): its preset is a choice (GRAPHICS: LOW pins min).
     function qualityTier(g) {
-      if (!(g && (g.mobileTier || g.isMobile))) return PerfGov.tier();
+      if (!(g && g.isMobile)) return PerfGov.tier();
       const measured = PerfGov.autoTier ? PerfGov.autoTier() : PerfGov.tier();
       const user = PerfGov.userTier ? PerfGov.userTier() : 0;
       return Math.max(1, measured, user >= 4 ? 4 : 0);
