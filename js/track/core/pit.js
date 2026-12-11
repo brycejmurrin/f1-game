@@ -358,9 +358,13 @@ const TrackPit = (function () {
     // 190 m window: 10.0 m against 10.8), so it places no bays — two would
     // interpenetrate by the difference on every party wall.
     const hasBays = r.hasBays && fullRowFits;
+    // A window shorter than lo + the floored pitch's span (a lap under ~520 m) refits the pitch so the last box
+    // stays short of the exit line, as the rest of the row does (#11011 G347; it stood 134 m through every one).
+    const tMax = Math.max(0, lenM - 1e-3);
+    if (lo + (count - 1) * pitch > tMax) pitch = Math.max(0, (tMax - Math.min(lo, tMax)) / Math.max(1, count - 1));
     const span = (count - 1) * pitch;
     const poleT = through(wrap(-GRID_POLE_M, L));
-    const first = Math.min(Math.max(poleT + GRID_CLEAR, lo), Math.max(lo, hi - span));
+    const first = Math.min(Math.max(poleT + GRID_CLEAR, lo), Math.max(lo, hi - span), tMax - span);
     const boxes = rows.map((row_, i) => {
       const t = first + i * pitch;
       return Object.assign({}, row_, { through: t, s: wrap(sIn + t, L), k: Math.round(wrap(sIn + t, L) / ds) % n });

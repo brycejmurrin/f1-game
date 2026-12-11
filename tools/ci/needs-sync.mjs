@@ -89,6 +89,15 @@
  *              the head's CI tests the combination (then fix what it shows). Only when nothing else decided and
  *              the CLI or sync-pr asked for the merge (`mergeCheck`; pr-board skips it: it runs gen:check); an
  *              unreadable merge (fetch, worktree) is no verdict: it stays `no` and names the error (fail safe).
+ *              Reason `fold-red` (#10964, the verdict's `reason` field; the why starts `fold-red:`): a green `land` PR
+ *              that the NEWEST train PR body lists as `- #<n>: red alone on the fold (screen on <tip>)` at its current
+ *              head. The train's screen IS that merge onto the tip, measured with nothing but the tip under the car
+ *              (merge-train screenAccept), so its red is this verdict's red, and the car never boards again until its
+ *              head changes; the local merge would only repeat it (it is skipped). The row names no head, so it counts
+ *              only when the head was pushed (its first ci.yml run, else its commit date) no later than the train PR
+ *              was created: the screen then measured this very head. A newer head, no row, a PR without `land`, or an
+ *              unreadable PR or train list is no fold-red (fail safe, with a note). #10683 (dom-ownership baseline) and
+ *              #10901 (helper ratchets past their absorb) sat out every train for hours on `no`.
  *   tip-red    the branch is behind, but the deploy tip is red on CODE (the newest completed pages.yml run failed
  *              in a job other than a Pages-side publish failure; tools/ci/lib/deploy-tip.mjs, #5425): syncing
  *              would import the red. Wait for the fix to land; sync-pr refuses (only the fixer's own branch may
@@ -112,7 +121,7 @@ import { branchPrPath } from "./lib/gh-rows.mjs";
 import { createSnapshot } from "../lib/pr-snapshot.mjs";
 import { workflowVerdict } from "./lib/green.mjs";
 import { readDeployTip } from "./lib/deploy-tip.mjs";
-import { STARVE_TRAINS } from "./merge-train.mjs";
+import { STARVE_TRAINS, TRAIN_PREFIX } from "./merge-train.mjs";
 import { trainBoardable } from "./lib/merge-status.mjs";
 import { ciRecordedBase, localMergeGenCheck, newerTipPaths, retestBound, RETEST_REFUSE_MS } from "./merge-gate.mjs";
 import { RED } from "./lib/conclusions.mjs";
@@ -161,7 +170,9 @@ export function ciState(runs) {
  *   and whether (how many) first-parent tip commits the head lacks lie past it (#5832).
  *   merge = mergeCrossing() of a local merge onto the tip: the merge-gate rows (gen / ratchets) it FAILs (null: not run
  *   or unreadable).
- * @returns {{ verdict: "conflict"|"union-conflict"|"github-dirty"|"stale-red"|"retest-refused"|"gate-refused"|"tip-crossed"|"tip-red"|"no", why: string }}
+ *   foldRed = foldRedFact(): the newest train's "red alone on the fold" row for this PR at this head (null: none) —
+ *   `tip-crossed` with reason `fold-red` (#10964).
+ * @returns {{ verdict: "conflict"|"union-conflict"|"github-dirty"|"stale-red"|"retest-refused"|"gate-refused"|"tip-crossed"|"tip-red"|"no", why: string, reason?: "fold-red" }}
  */
 export function decideSync(f) {
   if (!f.behind) return { verdict: "no", why: "the branch already contains the deploy tip" };
@@ -198,6 +209,11 @@ export function decideSync(f) {
   const gateRows = (f.gate?.rows || []).filter((r) => r === "gen" || r === "ratchets");
   if (f.gate?.refused && gateRows.length) {
     return { verdict: "gate-refused", why: `the gate refused this head on ${gateRows.map((r) => `${r}=FAIL`).join(" ")} (the merge onto the tip): sync and push, so this head's CI tests the combination, then fix what it shows` };
+  }
+  if (f.foldRed) {
+    // #10964: the train screen's merge onto the tip, measured alone, is red; a train car's `no` below would park it forever.
+    const r = f.foldRed;
+    return { verdict: "tip-crossed", reason: FOLD_RED, why: `${FOLD_RED}: train #${r.train} left this head out, red alone on the fold (screen on ${r.screen})${r.why ? `: ${r.why}` : ""}; its own CI never ran on that merge, so no train takes it until its head changes: sync and push, so its CI tests the combination, then fix what it shows` };
   }
   if (f.retest?.refused && f.boardable && f.screenAlone) {
     // #8583 A2: the train screen defers this car ALONE (merge-train retestBudget: too broad to share a train). A sync
@@ -381,6 +397,53 @@ export function mergeCrossing(g) {
   return { rows: [], evidence: "" };
 }
 
+/** The `reason` of a `tip-crossed` verdict read from a train body's "red alone on the fold" row (#10964). */
+export const FOLD_RED = "fold-red";
+/** How many recent PRs into the deploy branch are read to find the newest train. */
+const TRAIN_SCAN = 30;
+
+/**
+ * The newest train PR's `- #<pr>: red alone on the fold (screen on <tip>)[: <why>]` row (merge-train screenAccept, written
+ * under "Not in this train" by trainBody) → { screen, why } | null. Pure.
+ */
+export function foldRedRow(body, pr) {
+  if (!Number.isInteger(pr) || pr < 1) return null;
+  const m = new RegExp(`^- #${pr}: red alone on the fold \\(screen on ([0-9a-f]{7,40})\\)(?::[ \\t]*([^\\n]*))?$`, "m").exec(String(body || ""));
+  return m ? { screen: m[1], why: String(m[2] || "").trim().slice(0, 200) } : null;
+}
+
+/** The newest train PR (head ref `train/…`, into the deploy branch, any state) of a `sort=created` desc pulls list,
+ *  or null. Pure. */
+export function newestTrain(pulls) {
+  return (Array.isArray(pulls) ? pulls : []).filter((p) => String(p?.head?.ref || "").startsWith(TRAIN_PREFIX) && p?.base?.ref === DEPLOY)
+    .sort((a, b) => Date.parse(b.created_at || "") - Date.parse(a.created_at || ""))[0] || null;
+}
+
+/** When a head was pushed, as best known: its first ci.yml run's creation (a push starts one), else its commit date
+ *  (never later than the push). → ms since epoch, or NaN. Pure. */
+export function headPushedAt(runs, committedAt = "") {
+  const t = (Array.isArray(runs) ? runs : []).map((r) => Date.parse(r?.created_at || "")).filter(Number.isFinite);
+  return t.length ? Math.min(...t) : Date.parse(committedAt || "");
+}
+
+/**
+ * The fold-red fact for PR `pr` at a head pushed at `pushedAt`: the newest train's row, counted only when the head was
+ * there before that train was created (the row names no head; the screen measured the head the car had then).
+ * → { train, screen, why } | null. Pure.
+ */
+export function foldRedFact({ train, pr, pushedAt }) {
+  const row = train ? foldRedRow(train.body, pr) : null;
+  const built = Date.parse(train?.created_at || "");
+  if (!row || !Number.isFinite(built) || !Number.isFinite(pushedAt) || pushedAt > built) return null;
+  return { train: train.number, ...row };
+}
+
+/** The newest train PR from the API → { train } | { error }. */
+function readNewestTrain(request) {
+  const r = request(`pulls?state=all&base=${encodeURIComponent(DEPLOY)}&sort=created&direction=desc&per_page=${TRAIN_SCAN}`);
+  return r?.error ? { error: r.error } : { train: newestTrain(r?.json) };
+}
+
 // The {code,out,err} git helper is tools/lib/git-run.mjs (audit3 T11).
 function git(args, run = spawnSync) { return gitRun(args, { cwd: ROOT, run }); }
 
@@ -390,7 +453,7 @@ function git(args, run = spawnSync) { return gitRun(args, { cwd: ROOT, run }); }
  *   ci?: string, verdict?: string, why?: string, note?: string|null }}
  */
 export function needsSync(branch, { fetch = true, offline = false, readGit = git, request = null, mergeCheck = null,
-  headRef = null, pull = null, deployTip: knownTip = undefined, trainCarSkipsMerge = false, mergeCache = null } = {}) {
+  headRef = null, pull = null, deployTip: knownTip = undefined, trainCarSkipsMerge = false, mergeCache = null, trains = null } = {}) {
   // Default transport: the shared ETag-cached snapshot (tools/lib/pr-snapshot.mjs).
   let snap = null;
   if (!request) { snap = createSnapshot(); request = snap.get; }
@@ -429,7 +492,7 @@ export function needsSync(branch, { fetch = true, offline = false, readGit = git
     bases = mb.bases;
   }
   let ciBase = "", baseMoved = false, baseMoves = 0, gate = null, boardable = false, screenAlone = null, githubDirty = null;
-  let ci = "unknown", runStartedAt = null, note = note0, failedJobs = null, jobsError = null, attempt = 1, retryFailedJobs = null, deployTip = null, retest = null;
+  let headRuns = [], ci = "unknown", runStartedAt = null, note = note0, failedJobs = null, jobsError = null, attempt = 1, retryFailedJobs = null, deployTip = null, retest = null;
   const addNote = (t) => { note = note ? `${note}; ${t}` : t; };
   // A sweep hands in the PR it already read (`pull`) and the one deploy-tip read (`deployTip`).
   const readPr = () => (pull ? { pr: pull } : openPr(request, branch));
@@ -463,6 +526,7 @@ export function needsSync(branch, { fetch = true, offline = false, readGit = git
     if (r.error) addNote(`CI state unreadable (${r.error}): only a conflict can be detected`);
     else {
       const runs = r.json?.workflow_runs || [];
+      headRuns = runs;
       const s = ciState(runs);
       ci = s.state;
       const run = runs.find((x) => x.id === s.runId);
@@ -516,7 +580,23 @@ export function needsSync(branch, { fetch = true, offline = false, readGit = git
   } else if (offline) addNote("offline: CI state not read, only a conflict can be detected");
   const tipNewestAt = behind ? readGit(["log", "-1", "--format=%cI", `${head.out}..${tip.out}`]).out || null : null;
   const facts = { behind, conflict, unionConflicts, githubDirty, ci, runStartedAt, tipNewestAt, failedJobs, jobsError, attempt, retryFailedJobs, tip: deployTip, retest, gate, ciBase, baseMoved, baseMoves, boardable, screenAlone };
-  let d = decideSync(facts), merge = null, mergeSkipped = null;
+  let d = decideSync(facts), merge = null, mergeSkipped = null, foldRed = null;
+  // #10964 fold-red: a green `land` PR the newest train left out "red alone on the fold" at this head. Read only where
+  // it can change the verdict (a green behind head that read `no`), before the local merge it makes moot.
+  if (!offline && behind && !conflict && ci === "success" && d.verdict === "no") {
+    const p = readPr();
+    const pr = p.pr || null;
+    if (p.error) addNote(`PR unreadable (${p.error}): fold-red cannot be detected`);
+    else if (pr && pr.state !== "closed" && (pr.labels || []).some((l) => (l?.name || l) === "land")) {
+      const t = trains ? trains() : readNewestTrain(request);
+      snap?.save();
+      if (t.error) addNote(`train PRs unreadable (${t.error}): fold-red cannot be detected`);
+      else if (t.train) {
+        foldRed = foldRedFact({ train: t.train, pr: pr.number, pushedAt: headPushedAt(headRuns, readGit(["log", "-1", "--format=%cI", head.out]).out) });
+        if (foldRed) { facts.foldRed = foldRed; d = decideSync(facts); }
+      }
+    }
+  }
   // tip-crossed: only a green head nothing else decided, and only when the caller asked (it runs gen:check). The
   // merge is merge-gate's own throw-away worktree (no ci time: its retest row is not this verdict's).
   if (mergeCheck && !offline && d.verdict === "no" && behind && ci === "success") {
@@ -540,7 +620,7 @@ export function needsSync(branch, { fetch = true, offline = false, readGit = git
     }
     snap?.save();
   }
-  const out = { ok: true, branch, head: head.out, tip: tip.out, behind, conflict, unionConflicts, mergeBases: bases, githubDirty, ci, failedJobs, attempt, retryFailedJobs, deployTip, retest, gate, ciBase, baseMoved, merge, ...d, note };
+  const out = { ok: true, branch, head: head.out, tip: tip.out, behind, conflict, unionConflicts, mergeBases: bases, githubDirty, ci, failedJobs, attempt, retryFailedJobs, deployTip, retest, gate, ciBase, baseMoved, merge, foldRed, ...d, note };
   if (mergeSkipped) out.mergeSkipped = mergeSkipped;
   return out;
 }
@@ -667,11 +747,13 @@ export function needsSyncSweep(targets, { offline = false, readGit = git, reques
   }
   snap?.save();
   const results = [], counts = {}, merges = { run: 0, cached: 0, skippedTrainCar: 0 };
+  let trainRead = null;
+  const trains = () => (trainRead ||= readNewestTrain(request)); // one train-list read per sweep (#10964)
   for (const r of rows) {
     let ran = false;
     const check = mergeCheck ? (a) => { ran = true; return mergeCheck(a); } : null;
     const v = r.error ? { ok: false, error: r.error }
-      : needsSync(r.branch, { fetch: false, offline, readGit, request, mergeCheck: check, headRef: r.ref, pull: r.pull, deployTip, trainCarSkipsMerge: true, mergeCache });
+      : needsSync(r.branch, { fetch: false, offline, readGit, request, mergeCheck: check, headRef: r.ref, pull: r.pull, deployTip, trainCarSkipsMerge: true, mergeCache, trains });
     if (v.ok && r.gone) v.note = `origin/${r.branch} is gone: the head is read from refs/pull/${r.pr}/head${v.note ? `; ${v.note}` : ""}`;
     if (ran) merges.run++;
     if (v.mergeSkipped === "cached") merges.cached++;

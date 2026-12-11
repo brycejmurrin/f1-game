@@ -68,3 +68,17 @@ test("postLimits pulls the road-side wall in and keeps an outside car out", () =
   assert.equal(out.minOut, 0, "far from the post: no limit");
   assert.equal(out.r, Infinity);
 });
+
+// #11011 G349: a NaN s failed both cull tests (`d > halfS`, `d < -halfS`), so
+// every post on the lap applied to the car. A non-finite s applies none.
+test("postLimits applies no post at a non-finite s (#11011 G349)", () => {
+  const S = loadSpline();
+  const t = baseTrack({
+    posts: [{ s: 100, halfS: 5, side: 1, lat: 6, halfX: 0.3 }, { s: 300, halfS: 5, side: -1, lat: 6, halfX: 0.3 }],
+  });
+  for (const s of [NaN, Infinity, -Infinity]) {
+    const out = { r: 0, l: 0, minOut: 9, side: 9 };
+    S.postLimits(t, s, 3, out);
+    assert.deepEqual({ ...out }, { r: Infinity, l: Infinity, minOut: 0, side: 0 }, `s = ${s}`);
+  }
+});

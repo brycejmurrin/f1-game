@@ -153,3 +153,47 @@ test("a whole-lap kerbStrip [0, 1, side] marks every node, not node 0 alone (#90
   const marked = m.reduce((a, v) => a + v, 0);
   assert.equal(marked, n, `${marked} of ${n} nodes marked`);
 });
+
+// #11011 G343: kerbEdge returns a kerb's outer edge while the car is still in
+// the gap inside it, so kerbGrassDepth read `ax - edge` < 0 there. The depth
+// is how far onto the grass the car is: never negative.
+test("albert_park: kerbGrassDepth in the gap inside a kerb's edge is 0, never negative (#11011 G343)", () => {
+  const { track } = buildCapturing("albert_park");
+  const Tracks = engine();
+  let inGap = 0;
+  for (let k = 0; k < track.n; k++) {
+    const s = (k + 0.5) * track.total / track.n, hw = track.hw[k];
+    for (const sg of [1, -1]) for (const off of [0.2, 0.6, 1.0, 1.4, 1.8]) {
+      const x = sg * (hw + off), edge = Tracks.kerbEdge(track, s, x);
+      if (!(edge > hw + off)) continue;
+      inGap++;
+      assert.equal(Tracks.kerbGrassDepth(track, s, x, hw), 0, `node ${k} x ${x.toFixed(2)} edge ${edge.toFixed(2)}`);
+    }
+  }
+  assert.ok(inGap > 100, `the sweep reached the in-gap band (${inGap} samples)`);
+});
+
+// #11011 G344: a varying-bank row spreads columns 2..11 evenly, so columns 5..8
+// sit at ±w/3 and ±w/9. The running-surface fold clamp covered 0..4 / 9..13
+// only, so a fold limit under w/3 pulled column 4 inside column 5.
+test("foldClamp keeps a varying row's columns in order at a narrow fold (#11011 G344)", () => {
+  const { foldClamp } = engine()._vmContext.TrackMesh;
+  const w = 6, row = () => {
+    const offs = new Float64Array(14);
+    offs[0] = -w - 2; offs[1] = -w - 1; offs[12] = w + 1; offs[13] = w + 2;
+    for (let v = 2; v <= 11; v++) offs[v] = w * ((v - 2) * 2 / 9 - 1);
+    return offs;
+  };
+  const ordered = (o) => { for (let v = 1; v < 14; v++) if (o[v] < o[v - 1] - 1e-12) return v; return 0; };
+  for (const [fold, side] of [[[1.0, Infinity], "left"], [[Infinity, 1.0], "right"], [[0.5, 1.5], "both"]]) {
+    const o = foldClamp(row(), w, fold, true);
+    assert.equal(ordered(o), 0, `${side}: column ${ordered(o)} inverts: ${Array.from(o).map((v) => v.toFixed(2)).join(" ")}`);
+    if (fold[0] !== Infinity) assert.ok(o[0] >= -Math.max(0.4, fold[0]) - 1e-12, `${side}: left verge inside the fold`);
+    if (fold[1] !== Infinity) assert.ok(o[13] <= Math.max(0.4, fold[1]) + 1e-12, `${side}: right verge inside the fold`);
+  }
+  // A flat row (no varying bank) clamps 0..4 / 9..13 as before; its centre columns are untouched.
+  const flat = new Float64Array([-9, -8, -6, -4, -2, -0.35, 0, 0, 0.35, 2, 4, 6, 8, 9]);
+  const o = foldClamp(Float64Array.from(flat), w, [1.0, Infinity], false);
+  assert.deepEqual(Array.from(o.slice(5)), Array.from(flat.slice(5)));
+  assert.deepEqual(Array.from(o.slice(0, 5)), [-1, -1, -1, -1, -1]);
+});

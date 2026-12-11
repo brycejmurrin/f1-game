@@ -1137,3 +1137,26 @@ for (const id of ["brands_hatch", "mont_tremblant"]) {
     assert.ok(mean < 10, `${id}: ridges follow the road on average (mean ${mean.toFixed(1)} deg)`);
   });
 }
+
+// #11011 G347: a window shorter than `lo` + ROW_END floors the pitch at
+// BOX_LEN + 1, and the row then ran past the exit line (every synthetic lap
+// under ~520 m placed its last box at 134 m through). The pitch is refitted
+// so each box keeps its own place inside the window it stands in.
+test("a short pit window keeps every box short of the exit line (#11011 G347)", () => {
+  const ctx = ctxOnce();
+  for (const L of [200, 300, 400, 600]) {
+    const n = L / 4;
+    const track = { n, total: L, hw: new Float32Array(n).fill(7),
+                    px: new Float32Array(n), py: new Float32Array(n), pz: new Float32Array(n) };
+    const pit = ctx.TrackPit.build(track, { id: "short-window" }, () => 0);
+    assert.ok(pit, `L ${L}: a model`);
+    const boxes = pit.row.boxes;
+    for (const b of boxes) {
+      assert.ok(b.through >= 0 && b.through < pit.lenM, `L ${L}: box ${b.team} at ${b.through} m of a ${pit.lenM} m window`);
+      assert.ok(b.k >= 0 && b.k < n, `L ${L}: box node ${b.k}`);
+    }
+    // The row is refitted, not stacked: every box keeps its own place.
+    for (let i = 1; i < boxes.length; i++) assert.ok(boxes[i].through > boxes[i - 1].through, `L ${L}: box ${i} shares a place`);
+    assert.ok(pit.row.first + (boxes.length - 1) * pit.row.pitch < pit.lenM, `L ${L}: the row's span fits the window`);
+  }
+});

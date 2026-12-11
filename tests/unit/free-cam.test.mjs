@@ -433,3 +433,44 @@ test("povExit carries the input's delta over from the seat's eye and aim", () =>
   assert.deepEqual(plain(out.eye), plain(pc.pos));
   assert.ok(out.target[2] < out.eye[2], "target is ahead of the eye");
 });
+
+test("an onboard seat under the flyby lens keeps the 0.3 m cockpit near plane; a free flyby keeps none (G328)", () => {
+  const { G, FC } = boot();
+  FC.cmd({ pov: "cockpit", lens: "flyby" });
+  assert.equal(G.dbgCam.onboard, "cockpit");
+  assert.equal(G.dbgCam.cine, true, "the flyby lens look stays");
+  assert.equal(G.dbgCam.near, 0.3, "not FlybySeq.NEAR (0.9 m), which slices the wheel 0.46 m from the eye");
+  FC.cmd({ pov: null });
+  assert.equal(G.dbgCam.onboard, undefined);
+  assert.equal(G.dbgCam.near, undefined, "a free flyby uses the cine near again");
+});
+
+test("place() ignores a non-finite pose: NaN never reaches the photo camera (G333)", () => {
+  const { photoState, FC } = boot();
+  FC.cmd({ eye: [1, 2, 3], target: [1, 2, 10] });
+  const pos = photoState.cam.pos.slice(), yaw = photoState.cam.yaw, pitch = photoState.cam.pitch;
+  for (const bad of [[NaN, 2, 3], [1, Infinity, 3], [1, 2, undefined]]) {
+    FC.cmd({ eye: bad, target: [1, 2, 10] });
+    FC.cmd({ eye: [1, 2, 3], target: bad });
+  }
+  assert.deepEqual([...photoState.cam.pos], pos);
+  assert.ok(Number.isFinite(photoState.cam.yaw) && Number.isFinite(photoState.cam.pitch));
+  assert.equal(photoState.cam.yaw, yaw); assert.equal(photoState.cam.pitch, pitch);
+});
+
+test("CamTune DISTANCE push-in stops short of the target instead of crossing it (G327)", () => {
+  const { sb } = boot();
+  const CT = vm.runInContext("CamTune", sb);   // boot()'s sandbox is the contextified object
+  CT.set("chase", "dist", -12);
+  const eye = [0, 3, 0], tgt = [0, 1, 11];   // a ~11 m chase follow along +Z
+  CT.apply("chase", eye, tgt, 60);
+  assert.ok(eye[2] < tgt[2], `the eye stays behind the target: eye z ${eye[2]}, target z ${tgt[2]}`);
+  assert.ok(tgt[2] - eye[2] >= 0.5 - 1e-9, "DIST_GAP short of it");
+  const far = [0, 3, 0], ftgt = [0, 1, 30];
+  CT.apply("chase", far, ftgt, 60);
+  assert.ok(Math.abs(far[2] - 12) < 1e-9, "a long follow still takes the full −12 m");
+  const near = [0, 3, 0], ntgt = [0, 1, 0.3];   // already inside DIST_GAP: a push-in does nothing, never a pull-back
+  CT.apply("chase", near, ntgt, 60);
+  assert.equal(near[2], 0);
+  CT.reset("chase");
+});
