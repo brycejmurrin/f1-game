@@ -373,3 +373,17 @@ test("50 imported ghosts against a near-full budget: same verdicts, each ghost s
     assert.ok(chars < 4 * once, `stringified ${chars} chars for ${once} chars of ghosts: O(N), not O(N·size)`);
   }
 });
+
+// #11027 G419: LEARN medals rank on DrillCard's own table, which has no platinum. A crafted platinum row is
+// rejected on import (and dropped on export), so it can neither hide the LEARN badge nor outrank a real gold.
+test("#11027 G419: a platinum learnMedals import is rejected; a real gold merges beside it", () => {
+  const key = "learnMedals.v1";
+  const b = device({ [key]: { "aero|classic": { best: 10, medal: "silver", n: 1 } } });
+  const r = b.P.apply({ learnMedals: { "aero|classic": { best: 30, medal: "platinum", n: 2 } } });
+  assert.equal(r.rejected, 1, "the only row was a platinum: nothing valid to merge");
+  assert.deepEqual(b.disk(key), { "aero|classic": { best: 10, medal: "silver", n: 1 } }, "the stored row is untouched");
+  b.P.apply({ learnMedals: { "aero|classic": { best: 30, medal: "platinum", n: 2 }, "grip|dry": { best: 4, medal: "gold", n: 1 } } });
+  assert.deepEqual(b.disk(key), { "aero|classic": { best: 10, medal: "silver", n: 1 }, "grip|dry": { best: 4, medal: "gold", n: 1 } });
+  assert.equal("learnMedals" in device({ [key]: { "aero|classic": { best: 30, medal: "platinum", n: 2 } } }).P.collect(), false,
+    "a stored platinum row does not travel either");
+});

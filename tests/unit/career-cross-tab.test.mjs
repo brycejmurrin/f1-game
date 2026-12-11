@@ -1515,3 +1515,25 @@ test("deleting the live slot repoints careerSlot to the slot load() lands on (#7
   assert.equal(Career.load().money, 222);
   assert.equal(disk.get("apex26.careerSlot"), before);
 });
+
+// #11027 G417 + G421: an ended career (5-season cap) in a tab that lost the writer lock. The CAREER SUMMARY is
+// read-only, so GO still opens it; the hub header reads the sealed ended.year, not the rolled-over year.
+test("#11027 G417/G421: an ended career opens its summary while writerRefused, headed by ended.year", async () => {
+  const ended = save(0, 100); ended.year = 2031; ended.ended = { reason: "cap", year: 2030 };
+  const disk = new Map([["apex26.career.driver.0", JSON.stringify(ended)], ["apex26.careerSlot", JSON.stringify("driver:0")]]);
+  const locks = writerLocks(), clock = writerClock();
+  locks.client().request("apex26-career-writer", { mode: "exclusive", ifAvailable: true }, () => new Promise(() => {}));
+  const h = load({ disk, navigator: { locks: locks.client() }, AbortController, ...clock });
+  await settle(); clock.deadline(); await h.store.mirror.ready;
+  h.Career.load();
+  assert.equal(h.store.careerWriter.state, "busy", "this tab does not own the career writer");
+  assert.equal(h.Career.state().ended.year, 2030);
+  const { screen, dom } = careerScreen(h);
+  screen.openHub();
+  assert.equal(dom.byId("cr-title").textContent, "CAREER 2030", "G421: the ended hub's header is ended.year");
+  const shown = [];
+  h.ctx.Screens.go = ((go) => (id, ...a) => { shown.push(id); return go ? go(id, ...a) : undefined; })(h.ctx.Screens.go);
+  dom.byId("cr-go").onclick();
+  assert.equal(shown.at(-1), "career-history", "G417: GO opens the read-only CAREER SUMMARY");
+  assert.equal(dom.byId("ch-ended").children[0].textContent, "CAREER COMPLETE · 5 SEASONS · 2030", "the summary names the same year");
+});

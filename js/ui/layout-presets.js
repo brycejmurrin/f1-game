@@ -240,7 +240,7 @@ const LayoutPresets = (function () {
   function normalizeShapes(raw) {
     const ok = isObj(raw) && raw.v === 2 && raw.mode === "separate", a = studio();
     return { separate: ok, live: ok && (raw.live === "wide" || raw.live === "tall") ? raw.live : null,
-      park: ok && isObj(raw.park) && a ? pick(a.normalizeSnapshot(pick(raw.park))) : null };
+      park: ok && isObj(raw.park) && SHAPE_KEYS.some((k) => Object.hasOwn(raw.park, k)) && a ? pick(a.normalizeSnapshot(pick(raw.park))) : null };
   }
   const shapes = () => normalizeShapes(store() ? store().get(SHAPES_KEY, null) : null);
   /** SEPARATE only: the settled orientation is `now`. Park the outgoing values
