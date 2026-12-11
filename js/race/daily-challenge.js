@@ -208,6 +208,15 @@ const DailyChallenge = (function () {
       return e;
     }
 
+    // One streak number for share card, share text and encode — live chain before today's lap included.
+    function shareStreak(p) {
+      if (p.evening || p.weekly) return 0;
+      const st = data(keyOf(p)).streak;
+      if (st.count <= 0) return 0;
+      if (st.last === p.day || st.last === prevDay(p.day)) return st.count;
+      return 0;
+    }
+
     // Every share surface describes the same day's class PB, not a slower replay.
     function shareResult() {
       const p = active || plan();
@@ -218,7 +227,7 @@ const DailyChallenge = (function () {
       const medal = best != null && typeof Quali !== "undefined" && G.referencePole
         ? Quali.medalFor(best, G.referencePole("medal")) : null;
       const r = { day: p.day, track: p.trackId, trackName: p.trackName, weather: p.weather,
-        best, medal, streak: p.evening || p.weekly ? 0 : liveStreak(), class: p.class || "standard" };
+        best, medal, streak: shareStreak(p), class: p.class || "standard" };
       if (p.evening) r.evening = true;   // ShareCode refuses it: a daily code would restage the plain Daily (#8619)
       if (p.weekly) r.weekly = true;   // same refusal: a weekly result is not that day's Daily
       return r;
@@ -228,7 +237,6 @@ const DailyChallenge = (function () {
     function shareText(medal) {
       const p = active || plan(), result = shareResult();
       const context = G.records && G.records.key();
-      const st = data(keyOf(p)).streak;
       const parts = [(p.weekly ? "APEX 26 WEEKLY CUP " : p.evening ? "APEX 26 EVENING RUN " : "APEX 26 DAILY ") + p.day, p.trackName.toUpperCase(),
         result.best != null ? G.fmtTime(result.best) : "NO LAP"];
       if (context) parts.push((p.class === "standard" ? "STANDARD CLASS " : "OPEN CLASS ") + Hash32.fnv1a(context).toString(16));
@@ -237,7 +245,7 @@ const DailyChallenge = (function () {
       // a later Daily on the same circuit and conditions read another day's GOLD.
       if (medal === undefined) medal = result.medal;
       if (medal) parts.push(medal.toUpperCase());
-      if (!p.evening && !p.weekly && st.last === p.day && st.count > 0) parts.push("STREAK " + st.count);
+      if (result.streak > 0) parts.push("STREAK " + result.streak);
       return parts.join(" · ");
     }
 
