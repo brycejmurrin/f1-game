@@ -979,7 +979,7 @@ const TrackBuildProps = (function () {
     // top, jitter and driving limit stay those of `sz` — so two boxes placed
     // on one spot do not share the 0.8 m-sunk underside plane: the retail
     // block + skirt pair was 794 flat-coplanar pairs up to 63 m2.
-    const place = (k, side, dist, sz, col, deeper) => {
+    const place = (k, side, dist, sz, col, deeper) => { k = M4.wrapIndex(k, n);   // wraps like post/K (#10719 R6)
       const r = [track.rx[k], track.ry[k], track.rz[k]];
       const t = [track.tx[k], track.ty[k], track.tz[k]];
       const u = upOf(track, k);
@@ -1075,7 +1075,7 @@ const TrackBuildProps = (function () {
     // Box is track-aligned ([t,u,r] basis) so its large face always runs parallel
     // to the road — a forward camera only ever sees the thin sz[2] edge, never
     // the full sz[0]×sz[1] face regardless of the track's world-space heading.
-    const backdrop = (k, side, dist, sz, col, opts) => {
+    const backdrop = (k, side, dist, sz, col, opts) => { k = M4.wrapIndex(k, n);   // wraps like post/K (#10719 R6)
       const r = [track.rx[k], track.ry[k], track.rz[k]];
       const t = [track.tx[k], track.ty[k], track.tz[k]];
       const u = upOf(track, k);
