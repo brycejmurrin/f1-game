@@ -151,6 +151,9 @@ test("create().tick writes dbgCam from camVantage and never mutates car speed", 
   api.tick(D.SHOT_MIN_S + 1);
   assert.ok(G.dbgCam, "director owns dbgCam while TV is on");
   assert.ok(G.dbgCam.eye && G.dbgCam.target);
+  // G329: a TV lens is fitted to the screen and its clip planes keep a race-like ratio (was 6000 m / 0.3 m).
+  assert.equal(G.dbgCam.fitFov, true, "game.js routes the director's fov through CamFovFit.fitFovY");
+  assert.ok(G.dbgCam.near >= 0.5 && G.dbgCam.far / G.dbgCam.near <= 3000, `far/near ${G.dbgCam.far}/${G.dbgCam.near}`);
   assert.ok(vantageCalls >= 1, "shots go through camVantage (broadcast-only curvature)");
   assert.equal(car.speed, speed0, "director never writes car forces");
   const st = api.status();

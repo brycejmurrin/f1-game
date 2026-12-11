@@ -714,11 +714,13 @@ function importText(text) {
     tracks: r.tracks, cars: r.cars };
 }
 
+const DIST_GAP = 0.5;   // metres the DISTANCE push-in keeps between the eye and the target (horizontal)
 function apply(mode, eye, tgt, fov) {
   const prof = mergedProf(mode);
   const bias = fovBias();
   if (!prof && !bias) return fov;
-  const h = (prof && prof.height) || 0, d = (prof && prof.dist) || 0, sd = (prof && prof.side) || 0;
+  const h = (prof && prof.height) || 0, sd = (prof && prof.side) || 0;
+  let d = (prof && prof.dist) || 0;
   const pi = (prof && prof.pitch) || 0, ya = (prof && prof.yaw) || 0;
   const fo = ((prof && prof.fov) || 0) + bias;
   // Horizontal view direction, and the right vector perpendicular to it.
@@ -731,6 +733,9 @@ function apply(mode, eye, tgt, fov) {
     let fx = tgt[0] - eye[0], fz = tgt[2] - eye[2];
     let fl = Math.hypot(fx, fz);
     if (fl < 1e-4) { fx = 0; fz = 1; fl = 1; }   // straight-down aim (overhead): fall back to +Z
+    // A push-in (d < 0) stops DIST_GAP short of the target: the slider reaches −12 m and a chase follow is ~11 m,
+    // so an unclamped push crossed the target and flipped the view (G327). The overhead fallback keeps its d.
+    else if (d < 0) d = Math.max(d, Math.min(0, DIST_GAP - fl));
     fx /= fl; fz /= fl;
     const rx = -fz, rz = fx;
     if (h || d || sd) {
