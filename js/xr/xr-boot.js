@@ -401,7 +401,8 @@ const XrBoot = (function () {
       _presentCount++;
       return true;
     }
-    return false;
+    // No eyes while presenting (missing pose): drop the frame, never the flat present (#10913).
+    return !eyes && comfort();
   }
 
   function diag() {
