@@ -2799,24 +2799,28 @@ test("land.yml resolve: a body edit that leaves the Plan checklist and train man
   assert.deepEqual(JSON.parse(push.out.prs), [{ number: 7, head: HEAD7 }], "the screen applies to `edited` only");
 });
 
-test("land.yml resolve: a CI completion on a PR that does not ask posts only when there is a gate to turn red", () => {
+test("land.yml resolve (#10852): a CI completion on a PR without `land` re-gates nothing; adding `land` re-gates via `labeled`", () => {
   const RESOLVE_RUN = LAND.jobs.resolve.steps.find((s) => s.id === "pick").run;
   const ci = (pr, statuses, o = {}) => runStep(RESOLVE_RUN, { EVENT: "workflow_run", RUN_BRANCH: "feature", RUN_REPO: "o/r", RUN_NAME: "CI",
     RUN_CONCLUSION: "success", RUN_SHA: HEAD7, CANDIDATES: JSON.stringify([{ number: 7, base: { ref: DEPLOY_BRANCH } }]),
     PR_NUMBER: "", IN_PR: "", IN_HEAD: "", IN_ATTEMPT: "", FAKE_PR: pr, FAKE_STATUSES: JSON.stringify(statuses), ...o });
   const gate = (state) => [{ context: "gate", state }];
-  for (const [statuses, posts] of [[[], false], [gate("failure"), false], [gate("success"), true], [gate("pending"), true]]) {
+  for (const statuses of [[], gate("failure"), gate("success"), gate("pending")]) {
     const r = ci(pr7({ labels: [] }), statuses);
     assert.equal(r.status, 0, r.stderr);
-    assert.equal(JSON.parse(r.out.notasked).length, posts ? 1 : 0, `gate ${statuses[0]?.state || "none"}: post ${posts ? "runs" : "is skipped"}`);
+    assert.deepEqual([r.out.prs, r.out.notasked, r.out.disarm], ["[]", "[]", "[]"], `gate ${statuses[0]?.state || "none"}: nothing to re-gate`);
   }
-  assert.equal(JSON.parse(ci(pr7({ labels: [] }), [], { GH_DISCOVERY_FAILURE: "status" }).out.notasked || "[1]").length, 1, "an unreadable status still goes to post");
+  const unreadable = ci(pr7({ labels: [] }), [], { GH_DISCOVERY_FAILURE: "status" });
+  assert.equal(unreadable.out.notasked, "[]", "the status is never read");
   const armed = ci(pr7({ labels: [], auto_merge: { merge_method: "merge" } }), []);
   assert.deepEqual(JSON.parse(armed.out.disarm), [7], "an armed PR is always disarmed");
   assert.equal(JSON.parse(armed.out.notasked).length, 1);
   const draftLand = ci(pr7({ draft: true }), []);
   assert.equal(JSON.parse(draftLand.out.notasked)[0].draft, true, "`land` on a draft always gets its gate and comment");
   assert.deepEqual(JSON.parse(ci(pr7(), []).out.prs), [{ number: 7, head: HEAD7 }], "a `land` PR is re-gated as before");
+  const labeled = runStep(RESOLVE_RUN, { EVENT: "pull_request_target", ACTION: "labeled", PR_NUMBER: "7", FAKE_PR: pr7() });
+  assert.equal(labeled.status, 0, labeled.stderr);
+  assert.deepEqual(JSON.parse(labeled.out.prs), [{ number: 7, head: HEAD7 }], "adding `land` re-gates through `labeled`");
 });
 
 test("land.yml resolve (#9659 row 6): a CI completion on a PR without `land` skips the merge-pause read; an asking PR reads it once", () => {
