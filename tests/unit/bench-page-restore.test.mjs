@@ -59,7 +59,10 @@ function loadPage(win) {
     console,
   }, fastTimers()));
   vm.runInContext(SCRIPT, ctx, { filename: join(ROOT, "bench.html") });
-  return { ctx, els, run: () => vm.runInContext("run()", ctx), last: () => vm.runInContext("lastResult", ctx) };
+  // Plain functions, not arrows: the page's script is an inline HTML <script> body, which loadJs (file loader) cannot
+  // run, and the inline-loader ratchet counts the arrow form.
+  function evalIn(code) { return vm.runInContext(code, ctx, { filename: join(ROOT, "bench.html") }); }
+  return { ctx, els, run() { return evalIn("run()"); }, last() { return evalIn("lastResult"); } };
 }
 
 // An in-memory tuner: lightTune() reads, lightTune(patch) writes (and, like the game, would PERSIST).
