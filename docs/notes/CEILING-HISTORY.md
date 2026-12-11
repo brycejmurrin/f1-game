@@ -11,6 +11,10 @@ Fragment: `ratchets.d/cursor--wheel-blur-lens-gate-d6a9.json`.
 `css/hud.css lines` 2594 → **2601** (+7). Deliberate raise past the absorb: the phone-only `#hud-speed` translate that carries `--hud-speed-gap`, so desktop and the other readouts do not.
 `css/hud.css codeLines` 2318 → **2324** (+6). Deliberate raise past the absorb: the same phone-only rule.
 Fragment: `ratchets.d/cursor--hud-btn160-gearbox-speed-32ca.json`.
+## 2026-12-10 — PR #<n> (cursor/pad-polling-lbrb-9b7d20): polling-only controller loss reports like an unplug, and a menu-layer LB/RB is consumed (#10865)
+
+`(tree) eagerCodeBytes` 4061573 → **4061810** (+237). Deliberate raise past the absorb: eager `js/input/input.js` clears the driving pad and reports the loss when a controller disappears by polling expiry, and eager `js/input/pad-menu.js` consumes LB/RB under a menu layer so a rebound shoulder does not drive after the menu closes.
+Fragment: `ratchets.d/cursor--pad-polling-lbrb-9b7d20.json`.
 
 ## 2026-12-10 — PR #10599 (claude/career-dsq-predicate-10580): one DSQ predicate, Career.scored (#10580)
 
