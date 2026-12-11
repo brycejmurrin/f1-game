@@ -344,12 +344,12 @@ const MeshDetail = (function () {
   }
 
   // Face unit normals (Float64 3T) and corner angles (Float64 3T) on geometry positions.
-  function faceFrames(tg, G) {
+  function faceFrames(tg, geo) {
     const T = tg.length / 3, fn = new Float64Array(T * 3), ang = new Float64Array(T * 3), fa = new Float64Array(T);
     for (let t = 0; t < T; t++) {
       const i0 = tg[t * 3] * 3, i1 = tg[t * 3 + 1] * 3, i2 = tg[t * 3 + 2] * 3;
-      const ax = G[i1] - G[i0], ay = G[i1 + 1] - G[i0 + 1], az = G[i1 + 2] - G[i0 + 2];
-      const bx = G[i2] - G[i0], by = G[i2 + 1] - G[i0 + 1], bz = G[i2 + 2] - G[i0 + 2];
+      const ax = geo[i1] - geo[i0], ay = geo[i1 + 1] - geo[i0 + 1], az = geo[i1 + 2] - geo[i0 + 2];
+      const bx = geo[i2] - geo[i0], by = geo[i2 + 1] - geo[i0 + 1], bz = geo[i2 + 2] - geo[i0 + 2];
       let nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
       const l = Math.sqrt(nx * nx + ny * ny + nz * nz);
       fa[t] = l * 0.5;
@@ -357,8 +357,8 @@ const MeshDetail = (function () {
       fn[t * 3] = nx; fn[t * 3 + 1] = ny; fn[t * 3 + 2] = nz;
       for (let k = 0; k < 3; k++) {
         const p = tg[t * 3 + k] * 3, q = tg[t * 3 + (k + 1) % 3] * 3, r = tg[t * 3 + (k + 2) % 3] * 3;
-        const ux = G[q] - G[p], uy = G[q + 1] - G[p + 1], uz = G[q + 2] - G[p + 2];
-        const vx = G[r] - G[p], vy = G[r + 1] - G[p + 1], vz = G[r + 2] - G[p + 2];
+        const ux = geo[q] - geo[p], uy = geo[q + 1] - geo[p + 1], uz = geo[q + 2] - geo[p + 2];
+        const vx = geo[r] - geo[p], vy = geo[r + 1] - geo[p + 1], vz = geo[r + 2] - geo[p + 2];
         const cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
         ang[t * 3 + k] = Math.atan2(Math.sqrt(cx * cx + cy * cy + cz * cz), ux * vx + uy * vy + uz * vz);
       }
@@ -384,11 +384,11 @@ const MeshDetail = (function () {
   function creaseEdges(m, angleDeg, opts) {
     const ang = angleDeg == null ? 30 : angleDeg;
     const seams = !(opts && opts.seams === false);
-    const G = geomOf(m, opts && opts.eps);
-    const mm = clean(m, G.gOf);
-    const tg = geomTris(mm.indices, G.gOf);
-    const E = buildEdges(tg, G.nG);
-    const { fn } = faceFrames(tg, G.gPos);
+    const geo = geomOf(m, opts && opts.eps);
+    const mm = clean(m, geo.gOf);
+    const tg = geomTris(mm.indices, geo.gOf);
+    const E = buildEdges(tg, geo.nG);
+    const { fn } = faceFrames(tg, geo.gPos);
     const cosT = Math.cos(ang * Math.PI / 180);
     const out = [];
     for (let e = 0; e < E.count; e++) {
@@ -502,12 +502,12 @@ const MeshDetail = (function () {
   // normals(mesh, { creaseAngle = 40, creases }) → mesh with attr nrm (angle-weighted, split per wedge).
   function normals(m0, opts) {
     const o = opts || {};
-    const G = geomOf(m0, o.eps);
-    const m = clean(withoutAttr(m0, NRM), G.gOf);
-    const tg = geomTris(m.indices, G.gOf);
-    const E = buildEdges(tg, G.nG);
-    const fr = faceFrames(tg, G.gPos);
-    const W = wedges(E, tg, creaseFlags(m, G.gOf, E, tg, fr, o.creaseAngle, o.creases));
+    const geo = geomOf(m0, o.eps);
+    const m = clean(withoutAttr(m0, NRM), geo.gOf);
+    const tg = geomTris(m.indices, geo.gOf);
+    const E = buildEdges(tg, geo.nG);
+    const fr = faceFrames(tg, geo.gPos);
+    const W = wedges(E, tg, creaseFlags(m, geo.gOf, E, tg, fr, o.creaseAngle, o.creases));
     const wn = wedgeNormals(tg, W, fr);
     const S = splitByWedge(m.indices, vcount(m), W);
     const n = S.src.length, P = new Float32Array(n * 3), A = newAttrs(m, n), Nn = new Float32Array(n * 3);
@@ -528,10 +528,10 @@ const MeshDetail = (function () {
   function bevel(m0, opts) {
     const o = opts || {};
     const segs = Math.max(1, o.segments == null ? 2 : o.segments | 0);
-    const G = geomOf(m0, o.eps);
-    const m = clean(withoutAttr(m0, NRM), G.gOf);
-    const gPos = G.gPos, nG = G.nG, I = m.indices;
-    const tg = geomTris(I, G.gOf);
+    const geo = geomOf(m0, o.eps);
+    const m = clean(withoutAttr(m0, NRM), geo.gOf);
+    const gPos = geo.gPos, nG = geo.nG, I = m.indices;
+    const tg = geomTris(I, geo.gOf);
     const E = buildEdges(tg, nG);
     const fr = faceFrames(tg, gPos);
     const bb = bbox(m.positions);
@@ -540,8 +540,8 @@ const MeshDetail = (function () {
     const spec = o.creases == null ? 30 : o.creases;
     const cr = new Uint8Array(E.count);
     {
-      const s = typeof spec === "number" ? null : sharpFor(m, G.gOf, E, spec);
-      const fl = typeof spec === "number" ? creaseFlags(m, G.gOf, E, tg, fr, spec, null) : null;
+      const s = typeof spec === "number" ? null : sharpFor(m, geo.gOf, E, spec);
+      const fl = typeof spec === "number" ? creaseFlags(m, geo.gOf, E, tg, fr, spec, null) : null;
       const open = new Uint8Array(nG);
       for (let e = 0; e < E.count; e++) if (E.eFc[e] !== 2) { open[E.eA[e]] = 1; open[E.eB[e]] = 1; }
       for (let e = 0; e < E.count; e++) {
@@ -774,15 +774,15 @@ const MeshDetail = (function () {
   // → mesh (+ .reached: the face count hit the target, .maxError: the largest RMS plane distance accepted).
   function simplify(m0, opts) {
     const o = opts || {};
-    const G = geomOf(m0, 0);
-    const m = clean(m0, G.gOf);
-    const nG = G.nG, gp = G.gPos;
+    const geo = geomOf(m0, 0);
+    const m = clean(m0, geo.gOf);
+    const nG = geo.nG, gp = geo.gPos;
     const T = m.indices.length / 3;
     let target = o.targetTris != null ? Math.max(0, o.targetTris | 0) : (o.ratio != null ? Math.round(T * o.ratio) : (o.error != null ? 0 : (T >> 1)));
     const maxErr2 = o.error != null ? o.error * o.error : Infinity;
     const aw = o.attributeWeight == null ? 1 : o.attributeWeight;
     const ai = Uint32Array.from(m.indices);           // attribute corners (mutable)
-    const tg = geomTris(m.indices, G.gOf);   // Uint32Array like every other caller: keeps cornerAt monomorphic
+    const tg = geomTris(m.indices, geo.gOf);   // Uint32Array like every other caller: keeps cornerAt monomorphic
     const fAlive = new Uint8Array(T).fill(1);
     const E = buildEdges(tg, nG);
     const fr = faceFrames(tg, gp);
@@ -793,7 +793,7 @@ const MeshDetail = (function () {
       for (let k = 0; k < 3; k++) { const v = tg[t * 3 + k]; addPlane(Q, v, a, b, c, d, w); Wt[v] += w; area[v] += w; }
     }
     const nb = new Uint8Array(nG), ns = new Uint8Array(nG), locked = new Uint8Array(nG);
-    if (o.locked) for (const v of o.locked) if (v < G.gOf.length) locked[G.gOf[v]] = 1;
+    if (o.locked) for (const v of o.locked) if (v < geo.gOf.length) locked[geo.gOf[v]] = 1;
     const constrain = (e, f, wgt) => {   // plane through edge e, perpendicular to face f
       const a = E.eA[e] * 3, b = E.eB[e] * 3;
       const ex = gp[b] - gp[a], ey = gp[b + 1] - gp[a + 1], ez = gp[b + 2] - gp[a + 2];
@@ -1002,7 +1002,7 @@ const MeshDetail = (function () {
   // stats(mesh) → { tris, verts, degenerate, unreferenced, bbox, edges, boundaryEdges, manifoldEdges,
   //   nonManifoldEdges, watertight, openIndexEdges } (edges counted on the exactly-welded surface).
   function stats(m) {
-    const G = geomOf(m, 0);
+    const geo = geomOf(m, 0);
     const I = m.indices, T = I.length / 3;
     const bb = bbox(m.positions);
     const diag = Math.hypot(bb.max[0] - bb.min[0], bb.max[1] - bb.min[1], bb.max[2] - bb.min[2]);
@@ -1010,7 +1010,7 @@ const MeshDetail = (function () {
     let degenerate = 0;
     for (let t = 0; t < T; t++) {
       const a = I[t * 3], b = I[t * 3 + 1], c = I[t * 3 + 2], P = m.positions;
-      if (G.gOf[a] === G.gOf[b] || G.gOf[b] === G.gOf[c] || G.gOf[a] === G.gOf[c]) { degenerate++; continue; }
+      if (geo.gOf[a] === geo.gOf[b] || geo.gOf[b] === geo.gOf[c] || geo.gOf[a] === geo.gOf[c]) { degenerate++; continue; }
       const ax = P[b * 3] - P[a * 3], ay = P[b * 3 + 1] - P[a * 3 + 1], az = P[b * 3 + 2] - P[a * 3 + 2];
       const bx = P[c * 3] - P[a * 3], by = P[c * 3 + 1] - P[a * 3 + 1], bz = P[c * 3 + 2] - P[a * 3 + 2];
       if (Math.hypot(ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx) <= tiny) degenerate++;
@@ -1019,13 +1019,13 @@ const MeshDetail = (function () {
     for (let i = 0; i < I.length; i++) used[I[i]] = 1;
     let unreferenced = 0;
     for (let i = 0; i < used.length; i++) if (!used[i]) unreferenced++;
-    const tg = geomTris(clean(m, G.gOf).indices, G.gOf);
-    const E = buildEdges(tg, G.nG);
+    const tg = geomTris(clean(m, geo.gOf).indices, geo.gOf);
+    const E = buildEdges(tg, geo.nG);
     let b = 0, mf = 0, nmf = 0;
     for (let e = 0; e < E.count; e++) { const c = E.eFc[e]; if (c === 1) b++; else if (c === 2) mf++; else nmf++; }
     // the same count on vertex INDICES: an open index edge with a closed surface edge is a seam (or a crack in
     // an op that should have shared the vertex); 0 means index-level closed
-    const IE = buildEdges(clean(m, G.gOf).indices, vcount(m));
+    const IE = buildEdges(clean(m, geo.gOf).indices, vcount(m));
     let ib = 0;
     for (let e = 0; e < IE.count; e++) if (IE.eFc[e] === 1) ib++;
     return { tris: T, verts: vcount(m), degenerate, unreferenced, bbox: bb, edges: E.count, boundaryEdges: b, manifoldEdges: mf, nonManifoldEdges: nmf, watertight: b === 0 && nmf === 0, openIndexEdges: ib };
