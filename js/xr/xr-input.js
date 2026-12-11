@@ -115,6 +115,7 @@ const XrInput = (function () {
   /** Apply a mapFrame result to Input (remoteSample / remoteEvent). The stick
    *  goes in as `steer`, an analog command: dressed as a roll (steerToTilt) it
    *  rode the phone's One-Euro filter, tilt slew and lamp-1 recalibration. */
+  const _inject = { source: "xr", thr: 0, brk: 0, held: 0 };
   function inject(input, mapped) {
     if (!input || !mapped) return false;
     const s = mapped.sample;
@@ -123,10 +124,12 @@ const XrInput = (function () {
       // have supplied a newer sample since our last frame; never clear it.
       if (input.remoteLost) input.remoteLost("xr");
     } else {
-      // Fresh on purpose: remoteSample is another module's API and may keep it.
-      const sample = { source: "xr", thr: s.thr, brk: s.brk, held: s.held | 0 };
-      if (typeof s.roll === "number") sample.steer = s.roll;
-      input.remoteSample(sample);
+      // Reused: remoteSample only reads fields (it keeps s.camera, never on XR).
+      _inject.thr = s.thr; _inject.brk = s.brk; _inject.held = s.held | 0;
+      // No stick: no steer key (a pedals-only pad never steers).
+      if (typeof s.roll === "number") _inject.steer = s.roll;
+      else delete _inject.steer;
+      input.remoteSample(_inject);
     }
     const ev = mapped.events || [];
     // "xr": a menu SELECT from the local player's own controllers, even when XR
