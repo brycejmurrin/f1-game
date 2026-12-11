@@ -236,6 +236,25 @@ export function compareToBaseline(measured, baseline, env, { strict = false } = 
   return report;
 }
 
+/** Visibility lines for a `no-baseline` report (#10894). Null for every other
+ *  outcome, including "pass" and "regressed": this wording is never a verdict
+ *  and never a ratio. `warning` is a GitHub Actions workflow command; `summary`
+ *  is the job-summary line and starts with UNGATED so a green leg that compared
+ *  nothing is greppable. The cure is the existing CI `bless` job
+ *  (browser-group.yml), which records the runner class.
+ *  @returns {{ warning: string, summary: string } | null} */
+export function ungatedNotice(report) {
+  if (!report || report.outcome !== "no-baseline") return null;
+  const key = typeof report.environment === "string" && report.environment
+    ? report.environment
+    : "(unnamed environment)";
+  const body = `${key}: no baseline entry; frame time NOT compared; bless this runner class (the existing CI bless job)`;
+  return {
+    warning: `::warning title=perf-frametime ungated::${body}`,
+    summary: `UNGATED ${body}`,
+  };
+}
+
 export function writeArtifact(dir, payload) {
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, "perf-frametime.json");
