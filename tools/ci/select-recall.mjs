@@ -25,7 +25,7 @@
 //   node tools/ci/select-recall.mjs --json
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { pick } from "./pick-tests.mjs";
+import { pick, commentOnlyGroups } from "./pick-tests.mjs";
 import { specsOf, fit, specsImporting, prioritise, TRACKED } from "./select-specs.mjs";
 import { selectToolingFastChanged } from "./tooling-fast.mjs";
 import fs from "node:fs";
@@ -89,12 +89,21 @@ export function guardsRecall(cases = GUARDS_CASES, select = selectToolingFastCha
   });
 }
 
-/** Replay the selector against a case's changed-file list (no git needed). */
-export function replay(changed, budgetMin = 15) {
+/** Replay the selector against a case's changed-file list (no git needed). `opts.diffs` is the per-file
+ *  unified diff `pick()` takes. This replay has no git base of its own — the cases are path lists — so a
+ *  path with no diff stays on the code path. */
+export function replay(changed, budgetMin = 15, opts = {}) {
   const tracked = changed.filter((f) => TRACKED.some((re) => re.test(f)));
   if (tracked.length) return { reason: "infra", tracked, selected: [] };
   const scripts = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).scripts;
-  const g = pick(changed);
+  const diffs = opts.diffs ?? {};
+  const g = pick(changed, { diffs });
+  // Docs tier: every file's own diff is comment-only. A file pick() did not prove (no diff, a non-JS
+  // path, a tracked path already returned above) keeps the code path.
+  if (changed.length && changed.every((f) => commentOnlyGroups(pick([f], { diffs })))) {
+    return { reason: "docs", tracked: [], groups: [], oversize: [], overflow: [], spill: [],
+      overBudgetRun: [], selected: [], skipped: [], unreachable: [], overBudget: [] };
+  }
   const groups = [...g.keys()].map((n) => `test:${n}`)
     .filter((s) => scripts[s] && scripts[s].includes("run-playwright")).sort();
   const changedSpecs = changed.filter((f) => /^tests\/specs\/.+\.spec\.js$/.test(f));

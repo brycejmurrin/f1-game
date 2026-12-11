@@ -138,6 +138,22 @@ function load(stored = {}, opts = {}) {
   return { H: ctx.HudLayout, written, els, ctx };
 }
 
+test("LAST OUT is a timing-tower part whose box is #hud-lastout", () => {
+  const { H } = load({}, { editor: true });
+  const tower = H.WIDGETS.find((w) => w.id === "tower");
+  assert.deepEqual(Array.from(tower.parts, (p) => [p[0], p[1]]), [
+    ["pos", "POSITION"], ["lap", "LAP"], ["time", "LAP TIME"], ["best", "BEST"], ["delta", "DELTA"], ["lastout", "LAST OUT"],
+  ]);
+  assert.deepEqual(Array.from(H.visibilityIds("tower")), ["pos", "lap", "time", "best", "delta", "lastout"]);
+  const fill = Array.from(H.colors.options("tower")).find((o) => o.id === "lastout-fill");
+  const text = Array.from(H.colors.options("tower")).find((o) => o.id === "lastout-text");
+  assert.equal(fill.selector, "#hud-lastout");
+  assert.equal(text.selector, "#hud-lastout .hud-value");
+  const rules = cssRules(CSS);
+  assert.equal(decl(rules, "#hud-lastout[hidden]", "display"), "none");
+  assert.equal(decl(rules, /body\[data-hud-hide~="lastout"\] #hud-lastout/, "display"), "none");
+});
+
 test("a cold HUD shares the editor request, retries after failure and restores saved race colors", async () => {
   let attempts = 0, finish;
   const loader = { create: () => ({ load(files) {
@@ -1948,10 +1964,10 @@ test('grouped tower visibility stays mixed until explicitly changed and writes o
   const before = e.changes.length;
   e.choose('pm-hl-visibility-sel', 'off');
   assert.equal(e.changes.length - before, 1, 'one tower edit is one persistent update');
-  assert.equal(['pos', 'lap', 'time', 'best', 'delta'].some(e.E.isOn), false);
+  assert.equal(['pos', 'lap', 'time', 'best', 'delta', 'lastout'].some(e.E.isOn), false);
   assert.equal(e.E.isOn('speed'), true, 'unrelated readouts are untouched');
   e.choose('pm-hl-visibility-sel', 'on');
-  assert.equal(['pos', 'lap', 'time', 'best', 'delta'].every(e.E.isOn), true);
+  assert.equal(['pos', 'lap', 'time', 'best', 'delta', 'lastout'].every(e.E.isOn), true);
   e.choose('pm-hl-el-sel', 'flag');
   assert.equal(e.document.getElementById('pm-hl-visibility').hidden, true, 'race-event messages cannot be disabled accidentally');
   assert.equal(e.H.setVisibility('speed', 'auto'), false, 'binary preferences cannot acquire AUTO');

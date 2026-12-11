@@ -82,6 +82,26 @@ test("lightning strikes in a storm, and never flashes under REDUCED MOTION", asy
   } finally { motion.setChoice(previous); }
 });
 
+test("LIGHTNING FLASH 0: the real frame's sky dome never flashes (#10819)", async () => {
+  const LT = vm.runInContext("LightTune.LT", g.ctx);
+  assert.ok(LT, "the game's LT knob table is reachable");
+  const prev = LT.lightningFlash;
+  try {
+    await race("storm");
+    LT.lightningFlash = 0;   // after the green: a race start re-applies the knob table
+    g.G._ltFlash = 0;
+    let strikes = 0, maxSky = 0;
+    for (let t = 0; t < 90; t += 0.5) {
+      g.apex.step(1 / 60, 30);
+      g.apex.snapCam(true);
+      if (g.G._ltFlash > 0) strikes++;
+      maxSky = Math.max(maxSky, g.G.frameSky.lightning || 0);
+    }
+    assert.ok(strikes > 0, "strikes still land (the flash state runs)");
+    assert.equal(maxSky, 0, "frameSky.lightning stays 0");
+  } finally { LT.lightningFlash = prev; }
+});
+
 test("a friend room keeps a storm staged: the lobby accepts it", () => {
   g.G.raceWeather = "storm";
   g.made.RaceSettings.setNetRoom(true);
@@ -109,4 +129,20 @@ test("MIXED: the sheet's FORECAST line shows the plan the green arms, and STABLE
   g.G.raceChangeable = false;
   g.G.openRaceSettings("select");
   assert.ok(doc.getElementById("rs-forecast").hidden, "STABLE has no forecast");
+});
+
+test("Forecast: stated event times never run out of timeline order, over seeds (#10851 B13b)", () => {
+  const Forecast = (g.sandbox || g.ctx).Forecast;
+  let pairs = 0;
+  for (const [from, to] of [["dry", "storm"], ["dry", "rain"], ["storm", "dry"], ["rain", "dry"]]) {
+    for (const dur of [20, 60, 240]) {
+      for (let seed = 0; seed < 200; seed++) {
+        const f = Forecast.compute({ arc: { from, to, dur, t: 0 }, raceT: 0, seed });
+        const ev = f ? f.events : [];
+        for (let i = 1; i < ev.length; i++, pairs++)
+          assert.ok(ev[i].in >= ev[i - 1].in, `${from}->${to} dur ${dur} seed ${seed}: ${ev[i - 1].kind} ${ev[i - 1].in}s, ${ev[i].kind} ${ev[i].in}s`);
+      }
+    }
+  }
+  assert.ok(pairs > 1000, "the sweep compared event pairs: " + pairs);
 });

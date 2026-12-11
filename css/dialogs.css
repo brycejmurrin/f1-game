@@ -524,6 +524,24 @@ body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) {
   #pm-replay-scrub { order: -1; flex: 1 0 100%; width: 100%; height: max(32px, var(--tap)); margin: 0; accent-color: var(--red); }
   #pm-replay-dock button { padding-inline: calc(var(--gap) * 0.5); }
 }
+/* MOVE / FOLD (#10923, js/ui/panel-dock.js): the grip (drag, or tap to flip top / bottom) and the fold button,
+   at the 44 px touch floor; touch-action none so a drag on the grip never scrolls or pinches the page. The panel
+   follows the finger through --pd-dy (the independent `translate`, so a panel's own transform survives).
+   ADJUST BACKGROUND's bar uses the same attributes (css/experience.css). */
+[data-pd="tools"] { display: flex; gap: calc(var(--gap) * 0.5); flex: 0 0 auto; }
+[data-pd="grip"], [data-pd="fold"], #pm-replay-dock button[data-pd] {
+  min-width: max(44px, var(--tap)); min-height: max(44px, var(--tap)); padding: 0;
+  touch-action: none; font-weight: 700;
+}
+[data-pd="grip"] { cursor: grab; }
+[data-pd-drag] { translate: 0 var(--pd-dy, 0px); }
+[data-pd-drag] [data-pd="grip"] { cursor: grabbing; }
+#pm-replay-dock[data-pd-edge="top"] { bottom: auto; top: calc(var(--safe-t) + var(--gap)); }
+/* FOLDED: one row (grip, fold, PLAY, the scrub). At 852x393 that is ~56 px, 14% of the height (Done-when: <= 20%). */
+#pm-replay-dock[data-pd-fold] { flex-wrap: nowrap; width: min(100%, 36rem); }
+#pm-replay-dock[data-pd-fold] > :not([data-pd="tools"], #pm-replay-play, #pm-replay-scrub) { display: none; }
+#pm-replay-dock[data-pd-fold] #pm-replay-scrub { order: 0; flex: 1 1 auto; width: auto; }
+#pm-replay-dock[data-pd-fold] #pm-replay-play { min-height: max(44px, var(--tap)); }
 } /* @layer components */
 
 /* ---- VS Friend chrome (@layer overlays on purpose) ----

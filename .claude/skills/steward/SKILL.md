@@ -87,7 +87,8 @@ do not do: record it in the PR body and add `needs-decision`.
   node tools/ci/gh-body.mjs --pr <n> --append "<item>"
   ```
   Never fetch → edit → PATCH the body by hand; write a body or comment file in ONE call and post it in the NEXT
-  (`node tools/ci/gh-post.mjs --pr <n> --body-file <file>`); many posts are one literal file and one call each, never a
+  (`node tools/ci/gh-post.mjs --pr <n> --body-file <file>`; it refuses a body starting `decision:`, which reads as
+  Bryce's own, so relay one as §Lane 6 says); many posts are one literal file and one call each, never a
   `for … gh api` write loop (`bash-guard` and the classifier refuse it, #8584 E2). Read a PR's or issue's comments with
   `node tools/ci/gh-comments.mjs --issue <n> --last 5` (`gh pr view` / `gh issue view` are refused). Refresh the
   Hand-off block at every push and whenever you add `land`, `needs-owner` or `needs-decision`.
@@ -141,7 +142,7 @@ do not do: record it in the PR body and add `needs-decision`.
    the Hand-off `owner:` must name this session, else refused; refused and a push is needed: re-subscribe first).
    **Cursor, Codex, Grok:** `ship-pr` without `--apply` ([`references/vendors.md`](references/vendors.md) §Floor waits).
 3. `gh api -X POST repos/{o}/{r}/pulls/<n>/ccr/ready_for_review`, then add `land` (the §Lane 1 one-label call).
-4. Refresh the Hand-off block (`--handoff` writes it in one PATCH: the `land:` tick, `head:` and `owner: landing <host>:<id> until <ISO UTC>`; by hand, `gh-body --lease 4h --owner 'landing <host>:<id>' --head`; at most 4 h ahead like any lease and renewed the same way; past it `child-health` flags a red gate or CI as `LAND-RED`). Record any merge-dependent follow-up as `after-merge: orchestrator — <action>`. Send the `send:` lines `--handoff` prints, in order: `WATCH #<n> <sha8>` straight to the live PR sentinel (`node tools/ci/brief.mjs send sentinel`; #10211), then the orchestrator `UNOWNED #<n> <head7>` (the brief's `land added` report). `= brief no-sentinel`: re-subscribe and stay until the ready run concludes (red: §Red; green: send `UNOWNED`, unsubscribe and end). The orchestrator owns the recorded follow-up after confirming `merged_at`. On any later wake,
+4. Refresh the Hand-off block (`--handoff` writes it in one PATCH: the `land:` tick, `head:` and `owner: landing <host>:<id> until <ISO UTC>`; by hand, `gh-body --lease 4h --owner 'landing <host>:<id>' --head`; at most 4 h ahead like any lease and renewed the same way; past it `child-health` flags a red gate or CI as `LAND-RED`). Record any merge-dependent follow-up as `after-merge: orchestrator — <action>`. Send the `send:` lines `--handoff` prints, in order: `WATCH #<n> <sha8>` straight to the live PR sentinel (`node tools/ci/brief.mjs send sentinel`; #10211), then the orchestrator `UNOWNED #<n> <head7>` (the brief's `land added` report; it archives you only once `pr-line.mjs <n>` shows `watched=sentinel@…`, the sentinel's published list). `= brief no-sentinel`: re-subscribe and stay until the ready run concludes (red: §Red; green: send `UNOWNED`, unsubscribe and end). The orchestrator owns the recorded follow-up after confirming `merged_at`. On any later wake,
    `unsubscribe_pr_activity`, and end: no re-subscribe (wake turns were 19% of worker cost, retro 2026-11-25). Report "land requested on #<n>"; write "landed" or "merged" only after reading `merged_at` back (#7409).
    A batch PR that is not the batch's last: [`references/land.md`](references/land.md) §Batch and skip.
    `config-ok` (a diff on a merge-gate `CONFIG_PATH`): `ready-gate` and `ship-pr` do not read it, so ship first; on ROUTINE paths

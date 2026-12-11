@@ -221,8 +221,8 @@ test("an iPhone 15 keeps every input default: no Back key hook, HOLD gas, the to
 });
 
 // ---- graphics default ------------------------------------------------------------------------------------------
-function quality(ua) {
-  const store = { get: (k, d) => d, set() { return true; }, raw: () => null, rawSet() {} };
+function quality(ua, saved = {}) {
+  const store = { get: (k, d) => (k in saved ? saved[k] : d), set(k, v) { saved[k] = v; return true; }, raw: () => null, rawSet() {} };
   const IB = bindingsFor({ ua }).IB;
   const ctx = vm.createContext({ GameStore: { store }, Log: { info() {}, warn() {} }, setTimeout() {}, InputBindings: IB,
     navigator: { userAgent: ua } });
@@ -230,12 +230,68 @@ function quality(ua) {
   return ctx.GfxQuality;
 }
 
-test("graphics: a Fire TV starts on LOW; the MacBook stays HIGH and the iPhone 15 stays LOW", () => {
-  assert.equal(quality(UA.fireTvStick4k).defaultId(false), "low", "a TV that is not a phone class");
-  assert.equal(quality(UA.fireTvStick4k).defaultId(true, { weak: false }), "low", "a TV the renderer calls mobile");
+test("graphics: a Fire TV starts on TV (#10770); the MacBook stays HIGH and the iPhone 15 stays LOW", () => {
+  assert.equal(quality(UA.fireTvStick4k).defaultId(false), "tv", "a TV that is not a phone class");
+  assert.equal(quality(UA.fireTvStick4k).defaultId(true, { weak: false }), "tv", "a TV the renderer calls mobile");
   assert.equal(quality(UA.macbook).defaultId(false), "high");
   assert.equal(quality(UA.iphone15).defaultId(true), "low");
   assert.equal(quality(UA.pixel).defaultId(true, { weak: false }), "medium", "a capable Android phone keeps MEDIUM");
+});
+
+const CAR_DEFAULT = { wheel: 50, flaps: 80, flame: 60, decal: 120, far: 250, shadow: 50, mirror: 6, ring: 40, flare: 240 };
+const TV_OFF = ["msaa", "sunMap", "carMap", "envMap", "envProbe", "anisotropy", "rivalLod"];
+
+test("GRAPHICS TV: a TV boots on it; readers see LOW plus the TV levers (MSAA, maps, rival reach, car cuts)", () => {
+  const saved = {};
+  const Q = quality(UA.fireTvStick4k, saved);
+  Q.init();
+  assert.equal(Q.tvTier(), true);
+  assert.equal(Q.current(), "low", "every current() === \"low\" reader (pack 128 px, droplets, visor) applies");
+  for (const n of TV_OFF) assert.equal(Q.option(n, true), false, n);
+  const car = plain(Q.LodLadder.car);
+  for (const k of Object.keys(CAR_DEFAULT)) assert.ok(car[k] < CAR_DEFAULT[k], `${k}: ${car[k]} < ${CAR_DEFAULT[k]}`);
+  assert.equal(saved.gfxPreset, undefined, "the default is not written: a later default change still reaches the TV");
+});
+
+test("GRAPHICS TV: a TV that picks LOW gets exactly LOW; a saved preset wins", () => {
+  const Q = quality(UA.fireTvStick4k, { gfxPreset: "low" });
+  Q.init();
+  assert.equal(Q.tvTier(), false);
+  assert.equal(Q.current(), "low");
+  assert.equal(Q.option("msaa", true), true);
+  assert.deepEqual(plain(Q.LodLadder.car), CAR_DEFAULT);
+  const saved = { gfxPreset: "low" }, Q2 = quality(UA.fireTvStick4k, saved);
+  Q2.init(); Q2.set("tv", { noReload: true });
+  assert.equal(saved.gfxPreset, "tv");
+  assert.equal(Q2.tvTier(), true, "picking TV again turns its levers back on");
+});
+
+test("GRAPHICS TV off a TV: never offered, a stored or imported \"tv\" is LOW, and nothing else moves", () => {
+  for (const ua of [UA.macbook, UA.iphone15, UA.pixel]) {
+    const saved = { gfxPreset: "tv" }, Q = quality(ua, saved);
+    Q.init();
+    assert.equal(Q.tvTier(), false, ua);
+    assert.equal(Q.current(), "low", ua);
+    assert.equal(saved.gfxPreset, "low", "the cap is persisted");
+    assert.equal(Q.set("tv", { noReload: true }), true);
+    assert.equal(Q.current(), "low", "set(\"tv\") caps to LOW");
+    for (const n of TV_OFF) assert.equal(Q.option(n, true), true, `${ua} ${n}`);
+    assert.deepEqual(plain(Q.LodLadder.car), CAR_DEFAULT, ua);
+  }
+  const Q = quality(UA.macbook);
+  Q.init();
+  assert.equal(Q.current(), "high");
+  assert.deepEqual(plain(Q.LodLadder.car), CAR_DEFAULT);
+});
+
+test("GRAPHICS TV render size: DPR 1 and an AUTO ceiling near 720x405 within the 0.5..1 clamp", () => {
+  const { render } = bindingsFor().IB.tv;
+  const px = (w, h) => { const r = render(w, h); return Math.round(w * r.ceil) * Math.round(h * r.ceil); };
+  assert.deepEqual(plain(render(960, 540)), { dpr: 1, ceil: 0.75 });
+  assert.equal(px(960, 540), 720 * 405, "a 960x540 web view draws 720x405");
+  assert.deepEqual(plain(render(1920, 1080)), { dpr: 1, ceil: 0.5 });
+  assert.equal(px(1920, 1080), 960 * 540, "a 1920x1080 web view draws 960x540 (the 0.5 floor)");
+  assert.equal(render(640, 360).ceil, 1, "a small view is never upscaled past 1");
 });
 
 test("ten-foot UI SIZE: 100 % at the 960x540 web view, 200 % at a 1920x1080 one", () => {

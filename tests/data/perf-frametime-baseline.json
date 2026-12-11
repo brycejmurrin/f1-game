@@ -34,10 +34,42 @@
     "heapUsedMB": 72.27,
     "heapTotalMB": 75.64
   },
-  "_blessed": {
+  "blessed": {
     "sha": "f2eed836b283d9f02fd134d46c664c1e3e922ecf",
     "reason": "re-bless with runner cpu in env (#5903): same sha read 1.84x on one runner VM and green on another",
-    "at": "2026-11-19T18:00:23.894Z",
-    "hash": "075e021a43c11dea1d8863e70ad4aa431558475c8abfb6268587a874a9b29a7e"
+    "at": "2026-11-19T18:00:23.894Z"
+  },
+  "environments": [
+    {
+      "env": {
+        "renderer": "webgl2",
+        "api": "webgl2",
+        "adapter": "ANGLE (Mesa, llvmpipe (LLVM 20.1.2 256 bits), OpenGL 4.5)",
+        "browser": "chromium 153",
+        "viewport": "844x390@1",
+        "cpu": "AMD EPYC 4565P 16-Core Processor x2"
+      },
+      "metrics": {
+        "p50": 383.2,
+        "p95": 1199.9,
+        "p99": 3399.8,
+        "max": 3399.8,
+        "frames": 49,
+        "longTasks": 22,
+        "heapUsedMB": 79.62,
+        "heapTotalMB": 82.92
+      },
+      "blessed": {
+        "sha": "a2efbed6e93bb865c9d24aad4fa3b1a73df83321",
+        "reason": "EPYC llvmpipe LLVM 20 runner env entry (#10818 per-(adapter,cpu) keys; #10858)",
+        "at": "2026-12-11T07:25:20.328Z"
+      }
+    }
+  ],
+  "_blessed": {
+    "sha": "a2efbed6e93bb865c9d24aad4fa3b1a73df83321",
+    "reason": "EPYC llvmpipe LLVM 20 runner env entry (#10818 per-(adapter,cpu) keys; #10858)",
+    "at": "2026-12-11T07:25:20.328Z",
+    "hash": "e41ea555beef65b3779cc6bc4bcf84d94580d13d0b266922efb57be60e5537e0"
   }
 }

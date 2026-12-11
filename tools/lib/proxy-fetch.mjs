@@ -15,6 +15,13 @@
 // follows redirects (an artifact zip lands on blob storage); curl drops the
 // Authorization header when a redirect changes host, as fetch does.
 // TLS verification is never disabled.
+//
+// BODY (#10727 L7): stdin is taken by the config, so a request body rides IN it
+// as `data-raw = "<escaped>"` (data-raw: a leading @ is data, never a file name).
+// A string or UTF-8 bytes go; any other body (a stream, FormData, invalid UTF-8,
+// a NUL) rejects rather than leaving curl to send an empty request. With no
+// Content-Type header the body is labelled as fetch labels a string:
+// text/plain;charset=UTF-8 (curl's -d default would be form-urlencoded).
 import { spawn } from "node:child_process";
 
 /** True when the process's fetch would bypass a configured proxy. */
@@ -24,10 +31,28 @@ export function fetchBypassesProxy(env = process.env) {
 }
 
 const q = (v) => `"${String(v).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/[\r\n]/g, " ")}"`;
+/** A config-file string that keeps every byte: curl unescapes \\ \" \n \r \t inside quotes. */
+const qBody = (s) => `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n").replace(/\r/g, "\\r").replace(/\t/g, "\\t")}"`;
 
-/** The curl argv + stdin config for one request. Pure. */
-export function curlRequest(url, { method = "GET", headers = {}, timeoutMs = 90_000 } = {}) {
-  const config = Object.entries(headers).map(([k, v]) => `header = ${q(`${k}: ${v}`)}`).join("\n") + "\n";
+/** A fetch body as a string, or a TypeError for anything curl's config cannot carry. Pure. */
+export function bodyText(body) {
+  let s;
+  if (typeof body === "string") s = body;
+  else if (body instanceof Uint8Array) {
+    try { s = new TextDecoder("utf-8", { fatal: true }).decode(body); } catch { throw new TypeError("proxy-fetch: a byte body must be valid UTF-8"); }
+  } else throw new TypeError(`proxy-fetch: unsupported body type ${Object.prototype.toString.call(body)}`);
+  if (s.includes("\0")) throw new TypeError("proxy-fetch: a body with a NUL byte cannot ride the curl config");
+  return s;
+}
+
+/** The curl argv + stdin config for one request; throws a TypeError on a body it cannot send. Pure. */
+export function curlRequest(url, { method = "GET", headers = {}, timeoutMs = 90_000, body } = {}) {
+  const lines = Object.entries(headers).map(([k, v]) => `header = ${q(`${k}: ${v}`)}`);
+  if (body != null) {
+    if (!Object.keys(headers).some((k) => k.toLowerCase() === "content-type")) lines.push(`header = "Content-Type: text/plain;charset=UTF-8"`);
+    lines.push(`data-raw = ${qBody(bodyText(body))}`);
+  }
+  const config = lines.join("\n") + "\n";
   const args = ["-sS", "-L", "--max-time", String(Math.max(1, Math.ceil(timeoutMs / 1000))),
     "-X", method, "-K", "-", "-o", "-", "-w", "%{stderr}\n__APEX_HTTP_CODE__%{http_code}", "--", url];
   return { args, config };
@@ -49,17 +74,19 @@ const response = (status, body) => ({
 /**
  * curl-backed fetch. `spawnImpl` is injectable for tests.
  * @param {string} url
- * @param {{ method?: string, headers?: Record<string,string>, signal?: AbortSignal, timeoutMs?: number }} [init]
+ * @param {{ method?: string, headers?: Record<string,string>, body?: string|Uint8Array, signal?: AbortSignal, timeoutMs?: number }} [init]
  */
 export function curlFetch(url, init = {}, spawnImpl = spawn) {
-  const { args, config } = curlRequest(url, init);
   return new Promise((resolve, reject) => {
     if (init.signal?.aborted) return reject(init.signal.reason || new Error("aborted"));
+    const { args, config } = curlRequest(url, init);   // a body it cannot carry throws: the promise rejects
     const child = spawnImpl("curl", args, { stdio: ["pipe", "pipe", "pipe"] });
     const out = [], err = [];
     const onAbort = () => { child.kill("SIGKILL"); reject(init.signal.reason || new Error("aborted")); };
     child.stdout.on("data", (d) => out.push(d));
     child.stderr.on("data", (d) => err.push(d));
+    // curl gone before it read its config (EPIPE): the close handler rejects with curl's exit; never an unhandled error.
+    child.stdin.on?.("error", () => {});
     child.on("error", (e) => {
       init.signal?.removeEventListener?.("abort", onAbort);
       reject(e);
@@ -71,10 +98,7 @@ export function curlFetch(url, init = {}, spawnImpl = spawn) {
       if (code !== 0 || !status) return reject(new Error(`curl: ${stderr.replace(/__APEX_HTTP_CODE__\d*\s*$/, "").trim() || `exit ${code}`}`));
       resolve(response(status, Buffer.concat(out)));
     });
-    if (init.signal) {
-      init.signal.addEventListener("abort", onAbort, { once: true });
-      if (init.signal.aborted) return onAbort();
-    }
+    init.signal?.addEventListener("abort", onAbort, { once: true });
     child.stdin.end(config);
   });
 }

@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { liveSentinel, ownerGone, ownerGoneLines, ownerless, evaluate, brief, foreignLapsed, foreignLapsedLines, FOREIGN_RED_HOURS, needsOrchRow, needsOrchLines, measureNeedsOrch, ACK_DEADLINE_MIN } from "../../tools/ci/pr-board.mjs";
+import { liveSentinel, ownerGone, ownerGoneLines, ownerless, ownerlessDraft, evaluate, brief, foreignLapsed, foreignLapsedLines, FOREIGN_RED_HOURS, needsOrchRow, needsOrchLines, measureNeedsOrch, ACK_DEADLINE_MIN } from "../../tools/ci/pr-board.mjs";
 
 const S = (id, status) => ({ id, session_status: `SESSION_STATUS_${status}` });
 const SESSIONS = [S("session_017Live0001", "RUNNING"), S("session_017Gone0001", "ARCHIVED"), { id: "session_017Gone0002", status: "archived" }];
@@ -70,6 +70,11 @@ test("ownerless: the sentinel's reconcile test", () => {
   assert.equal(ownerless({ number: 3, owner: "cloud:session_017Live0001" }), false);
   assert.equal(ownerless({ number: 4, owner: "-", draft: true }), null, "a draft is its worker's");
   assert.equal(ownerless({ number: 5, owner: "codex:thread-1" }), null, "another host: FOREIGN-LAPSED");
+  assert.equal(ownerless({ number: 6, owner: "cursor:bc-1", land: true }), true, "a ready land PR on another host: its host never subscribes here (#10886 a)");
+  assert.equal(ownerless({ number: 7, owner: "landing codex:thread-1", land: true }), true);
+  assert.equal(ownerless({ number: 8, owner: "grok:g-1", land: true, draft: true }), null, "a foreign draft stays null");
+  assert.equal(ownerless({ number: 9, owner: "cloud:session_017Live0001", branch: "train/20261211T0453-1-2" }), true, "a train/ PR is always ownerless (#10886 c)");
+  assert.equal(ownerless({ number: 10, owner: "-", draft: true, branch: "train/x" }), true);
 });
 
 test("ownerGone reads the owner evaluate() takes from a real Hand-off block", () => {
@@ -279,4 +284,16 @@ test("ownerGone: drafts and train/ PRs are skipped; a cse_ owner id matches its 
     { number: 4, owner: "cloud:cse_017Gone0001" },
   ];
   assert.deepEqual(ownerGone(rows, SESSIONS).map((g) => [g.number, g.why]), [[4, "archived"]]);
+});
+
+test("ownerlessDraft: a draft whose owner session is dead names the death word; live, foreign, unlisted and ready rows are null (#10886 b)", () => {
+  const SS = [...SESSIONS, { id: "session_017Fail0001", status_bucket: "SESSION_STATUS_BUCKET_FAILED" }];
+  assert.equal(ownerlessDraft({ number: 1, draft: true, owner: "cloud:session_017Gone0001" }, SS), "archived");
+  assert.equal(ownerlessDraft({ number: 2, draft: true, owner: "claude:session_017Fail0001" }, SS), "failed");
+  assert.equal(ownerlessDraft({ number: 3, draft: true, owner: "cloud:session_017Live0001" }, SS), null);
+  assert.equal(ownerlessDraft({ number: 4, draft: true, owner: "cloud:session_017Never0001" }, SS), null, "unlisted: unknown, not dead");
+  assert.equal(ownerlessDraft({ number: 5, draft: true, owner: "cursor:bc-1" }, SS), null);
+  assert.equal(ownerlessDraft({ number: 6, draft: false, owner: "cloud:session_017Gone0001" }, SS), null, "a ready row is ownerless's");
+  assert.equal(ownerlessDraft({ number: 7, draft: true, owner: "cloud:session_017Gone0001" }, null), null, "no saved sessions");
+  assert.equal(ownerless({ number: 1, draft: true, owner: "cloud:session_017Gone0001" }), null, "ownerless still skips the draft");
 });

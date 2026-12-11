@@ -146,11 +146,17 @@ const AnnounceBanner = (function () {
       return true;
     }
 
+    // A queued card whose moment passed (still() false, or a stale report).
+    const dead = (q) => (q.still && !q.still()) || (q.pri <= ANN_PRI.info && q.age * 1000 > ANN_STALE_MS);
     function tick(dt) {
       for (let i = 0; i < _annQueue.length; i++) _annQueue[i].age += dt;
       if (announceT > 0) {
         announceT -= dt;
-        if (_annFloor > 0 && (_annFloor -= dt) <= 0 && _annQueue.length && _annQueue[0].pri > _annPri) announceT = 0;
+        // Prune the dead head BEFORE it may preempt: a stale card must not hide the live one and leave a blank (#10912 G187).
+        if (_annFloor > 0 && (_annFloor -= dt) <= 0) {
+          while (_annQueue.length && dead(_annQueue[0])) _annQueue.shift();
+          if (_annQueue.length && _annQueue[0].pri > _annPri) announceT = 0;
+        }
         if (announceT <= 0) {
           const e = deps.els();
           e.announce.hidden = true;
@@ -159,8 +165,7 @@ const AnnounceBanner = (function () {
           _annPri = 0; _annFloor = 0;
           while (_annQueue.length) {
             const q = _annQueue.shift();
-            if (q.still && !q.still()) continue;
-            if (q.pri <= ANN_PRI.info && q.age * 1000 > ANN_STALE_MS) continue;
+            if (dead(q)) continue;
             showAnnounce(q.msg, q.dur, q.kind, q.quiet); break;
           }
         }

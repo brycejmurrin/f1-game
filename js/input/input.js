@@ -2350,10 +2350,15 @@ const Input = (function () {
     if (pollGamepad()) _navLatch = window.UiLayers?.anyOpen()?1:0;
     if ((wasMenu || menu) && !_navLatch) clearReleasedSteering();
     // An empty snapshot can be transient. Use the existing fast re-probe
-    // window before relaying polling-only loss to the UI.
+    // window before relaying polling-only loss to the UI. The grace ending is
+    // the same interruption as gamepaddisconnected: the driving pad's key is
+    // cleared and the race is told, which a snapshot hole never fires itself (#10865).
     if (physicalPadAvailable && !padConnected && nowMs() - _padLostAt >= PAD_PROBE_FAST_MS) {
+      const lostDrivingPad = drivingPadKey !== null;
+      if (lostDrivingPad) drivingPadKey = null;
       setPhysicalPadAvailable(false);
       padMenu.reset();   // the grace is over: the controller's focus ring goes with it
+      if (lostDrivingPad) reportControllerLoss("physical");
     }
     if (photoCamera?.isActive()) {
       const remote = remoteCamera();

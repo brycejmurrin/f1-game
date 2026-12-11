@@ -153,7 +153,7 @@ function check(spec, value, key) {
     return;
   }
   if (spec.type === "integer" ? !Number.isInteger(value) : typeof value !== spec.type) throw Error(`Invalid type for ${key}`);
-  if (spec.enum && !spec.enum.includes(value)) throw Error(`Invalid ${key}`);
+  if (spec.enum && !spec.enum.includes(value)) throw Error(`Invalid ${key}; valid: ${spec.enum.join(", ")}`);
   if (spec.type === "integer" && (value < spec.minimum || value > spec.maximum)) throw Error(`Out of range: ${key}`);
   if (spec.type === "string" && (value.length < (spec.minLength || 0) || value.length > spec.maxLength)) throw Error(`Invalid length: ${key}`);
 }

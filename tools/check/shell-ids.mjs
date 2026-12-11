@@ -44,8 +44,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 /** Lookup helpers that take an id. `el(` is deliberately NOT here: several
  *  files use `el("div")` as a createElement wrapper, which would read as a
  *  lookup of an id called "div". */
-const READ_RE = /(?:document\.getElementById|(?<![.\w$])\$)\(\s*"([^"]+)"\s*\)/g;
-const QS_RE = /querySelector(?:All)?\(\s*"#([A-Za-z0-9_-]+)"/g;
+const READ_RE = /(?:document\.getElementById|(?<![.\w$])\$)\(\s*(["'])((?:(?!\1)[^\\\n])+)\1\s*\)/g;
+const QS_RE = /querySelector(?:All)?\(\s*(["'])#([A-Za-z0-9_-]+)/g;   // either quote (#10918); the id is group 2
 /** A lookup whose argument is not a string literal — unknowable statically. */
 const DYNAMIC_RE = /(?:document\.getElementById|(?<![.\w$])\$)\(\s*(?!["'])([^)]{1,60})\)/g;
 
@@ -127,6 +127,9 @@ export const RUNTIME_IDS = {
   // Runtime soft-present overlay: GLX (HeadlessChrome) and TLX (WebGPU soft
   // path) insert #game-soft; reads are null-guarded with a documented else.
   "game-soft":         "js/render/glx/glx.js + js/render/three/tlx.js — null-guarded soft-present overlay",
+  // Seen once single-quoted querySelector reads were scanned (#10918):
+  "cg-contents":       "career-ui mountContentsNav(\"cg-body\", \"cg-contents\") sets nav.id from its argument; closeGuide's querySelectorAll finds nothing until then",
+  "tt-presets":        "thumb-trainer builds the chip group with el(\"div\", { id: \"tt-presets\" }); the querySelectorAll reads run after the build",
 };
 
 const jsFiles = (dir, out = []) => {
@@ -175,13 +178,14 @@ export function scan(root = ROOT) {
         re.lastIndex = 0;
         let m;
         while ((m = re.exec(line))) {
+          const id = m[2];
           const site = `${rel}:${i + 1}`;
-          if (!read.has(m[1])) read.set(m[1], site);
-          if (auxiliary && auxiliary.ids.includes(m[1])) {
-            const absent = hosts.filter(host => !host.ids.has(m[1]));
-            if (absent.length && !auxiliaryMissing.some(v => v.id === m[1] && v.site === site))
-              auxiliaryMissing.push({ id: m[1], site, hosts: absent.map(host => host.shell) });
-          } else if (!mainReads.has(m[1])) mainReads.set(m[1], site);
+          if (!read.has(id)) read.set(id, site);
+          if (auxiliary && auxiliary.ids.includes(id)) {
+            const absent = hosts.filter(host => !host.ids.has(id));
+            if (absent.length && !auxiliaryMissing.some(v => v.id === id && v.site === site))
+              auxiliaryMissing.push({ id, site, hosts: absent.map(host => host.shell) });
+          } else if (!mainReads.has(id)) mainReads.set(id, site);
         }
       }
       DYNAMIC_RE.lastIndex = 0;

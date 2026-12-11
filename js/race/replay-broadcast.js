@@ -124,7 +124,7 @@ const ReplayBroadcast = (function () {
         for (let j = r.k + 1; j <= L.k; j++) { const c = crossAt(L.d, j); if (c != null && c <= r.at) down++; }
         if (!down) { const lc = crossAt(L.d, r.k); if (lc != null) gap = r.at - lc; }
         const A = _lead[i - 1];
-        if (!down && A.k >= r.k) { const ac = crossAt(A.d, r.k); if (ac != null) interval = r.at - ac; }
+        if (!down && A.k >= r.k) { const ac = crossAt(A.d, r.k); if (ac != null && r.at >= ac) interval = r.at - ac; }   // a mid-lap pass: blank (#10904)
       }
       const row = _row(n++);
       row.pos = i + 1; row.num = r.d.num; row.code = r.d.code; row.lap = r.k;
@@ -154,7 +154,7 @@ const ReplayBroadcast = (function () {
     if (r.pos === 1) return mode === "interval" ? "INTERVAL" : "LEADER";
     if (r.down) return "+" + r.down + " LAP" + (r.down > 1 ? "S" : "");
     const v = mode === "interval" ? r.interval : r.gap;
-    if (v == null) return "";
+    if (v == null || !(v >= 0)) return "";
     // The HUD chip's spelling (hundredths under ~10 s, tenths above); inline when HudReadouts has not loaded.
     return "+" + (typeof HudReadouts !== "undefined" && HudReadouts ? HudReadouts.fmtGapSec(v, profile) : v.toFixed(profile === "broadcast" || v < 9.995 ? 2 : 1));
   }

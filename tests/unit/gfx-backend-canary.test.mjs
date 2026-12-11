@@ -6700,7 +6700,7 @@ test("all track loaders release selector ownership before building, even on fail
   const _menuGate = { track: { old: true }, ready: "0|default|dry", warm: 2 };
   // LAZY_CIRCUIT: loadTrack refuses meta-only stubs — give a minimal path so
   // the ownership-clear + _loadTrackBody throw path is what we assert.
-  const Tracks = { LIST: [{ id: "stub", path: { pts: [[0, 0, 0]] } }] };
+  const Tracks = { LIST: [{ id: "stub", path: { pts: [[0, 0, 0]] } }], circuitPayloadResident: () => true };
   const PerfGov = { sentinelArm() {} }, state = "menu";
   const _loadTrackBody = () => {
     assert.equal(_menuGate.track, null);

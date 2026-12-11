@@ -4,8 +4,10 @@
 import test from "node:test";
 import { spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { sizeListing, estTokens, listServer, usageText } from "../../tools/mcp/mcp-listing-cost.mjs";
+import { sizeListing, estTokens, listServer, preflightServers, formatPreflightLine, usageText } from "../../tools/mcp/mcp-listing-cost.mjs";
 import { SERVER_PREFACES, GATEWAY_INSTRUCTIONS } from "../../tools/mcp/output-level-mcp.mjs";
 
 const GATEWAY = fileURLToPath(new URL("../../tools/mcp/output-level-mcp.mjs", import.meta.url));
@@ -71,6 +73,42 @@ test("a server with no instructions of its own gets its preface, then the gatewa
     assert.ok(SERVER_PREFACES[server].length <= 300, `${server}: preface stays one short sentence pair`);
   }
   assert.equal((await as("unlisted")).instructions, GATEWAY_INSTRUCTIONS, "no preface invented for an unlisted server");
+});
+
+test("a server that exits at once rejects with the exit reason, never EPIPE", async () => {
+  const die = "process.stderr.write('BOOM at start\\n'); process.exit(3);";
+  await assert.rejects(
+    () => listServer(process.execPath, ["-e", die], { timeoutMs: 5000 }),
+    (err) => {
+      assert.equal(err.message, "exited 3 mid-listing; BOOM at start");
+      return true;
+    },
+  );
+});
+
+test("preflight records that server's FAIL line and still probes the next", async () => {
+  const root = fileURLToPath(new URL("../..", import.meta.url));
+  const dir = fs.mkdtempSync(path.join(root, "scratch/mcp-listing-exit-"));
+  const cfg = path.join(dir, "mcp.json");
+  const die = "process.stderr.write('BOOM at start\\n'); process.exit(3);";
+  try {
+    fs.writeFileSync(cfg, JSON.stringify({
+      mcpServers: {
+        dead: { command: process.execPath, args: ["-e", die] },
+        good: { command: process.execPath, args: ["-e", FIXTURE] },
+      },
+    }));
+    const rows = await preflightServers({ configPath: cfg, timeoutMs: 8000 });
+    const dead = rows.find((r) => r.server === "dead");
+    const good = rows.find((r) => r.server === "good");
+    assert.equal(dead.ok, false);
+    assert.equal(dead.reason, "exited 3 mid-listing; BOOM at start");
+    assert.equal(formatPreflightLine(dead), "FAIL dead: exited 3 mid-listing; BOOM at start");
+    assert.equal(good.ok, true);
+    assert.equal(good.tools, 2);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("--help prints a usage block: no shebang, no @doc/@skill lines", () => {

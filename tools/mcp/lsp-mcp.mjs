@@ -130,6 +130,10 @@ export function ensureWritableDir(dir) {
   }
 }
 
+/** `s` as one single-quoted bash word: nothing inside expands (`$`, backticks, `\\`), unlike
+ *  JSON.stringify's double quotes. #10823 */
+export const shellQuote = (s) => `'${String(s).replace(/'/g, "'\\''")}'`;
+
 /** Install relative-path proxies under `<host>/tools/mcp/` for Cursor Cloud. */
 export function installCloudCwdShim({ repoRoot = ROOT, hostCwd, scripts = CLOUD_CWD_SHIM_SCRIPTS } = {}) {
   const layout = cloudAgentLayout(repoRoot);
@@ -148,7 +152,7 @@ export function installCloudCwdShim({ repoRoot = ROOT, hostCwd, scripts = CLOUD_
       "#!/usr/bin/env bash",
       `# Cursor Cloud host-cwd shim for apex-lsp (and any MCP that hops through ${name}).`,
       "set -euo pipefail",
-      `exec bash ${JSON.stringify(target)} "$@"`,
+      `exec bash ${shellQuote(target)} "$@"`,
       "",
     ].join("\n");
     fs.writeFileSync(shim, body, { mode: 0o755 });
@@ -501,6 +505,9 @@ export class Lsp {
     const f = path.relative(this.root, path.resolve(this.root, file));
     if (f.startsWith("..") || path.isAbsolute(f)) throw Error(`file must be inside the workspace: ${file}`);
     if (!fs.existsSync(path.join(this.root, f))) throw Error(`no such file: ${file}`);
+    // Lexical containment is not enough: a symlink inside the root can point anywhere (#10823).
+    const real = path.relative(fs.realpathSync(this.root), fs.realpathSync(path.join(this.root, f)));
+    if (real === ".." || real.startsWith(`..${path.sep}`) || path.isAbsolute(real)) throw Error(`file must be inside the workspace: ${file} (a symlink resolves outside it)`);
     return f;
   }
   uriOf(file) { return pathToFileURL(path.resolve(this.root, file)).href; }

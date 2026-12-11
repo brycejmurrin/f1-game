@@ -893,6 +893,26 @@ test("hold(): release and lowering take effect at once — with debris off, and 
   off.hold(0); assert.equal(off.info().level, 0);
 });
 
+test("hold(): toggling CAUTIONS off and on keeps a scripted SC; a hazard-only flag still clears (#10720 R1)", () => {
+  // real-race re-holds only when its wanted level changes, so a hold the toggle
+  // dropped was never re-asserted.
+  const rc = load({ active: () => false, hazards: () => hazards(0, 0) }).create(makeCtx());
+  rc.hold(3, "SAFETY CAR"); run(rc, 1);
+  assert.equal(rc.info().level, 3);
+  rc.setEnabled(false); run(rc, 1);
+  assert.equal(rc.info().level, 3, "the scripted SC flies with the switch off");
+  rc.setEnabled(true); run(rc, 1);
+  assert.equal(rc.info().level, 3, "and after it is switched back on");
+  assert.equal(rc.info().cause, "SAFETY CAR");
+  rc.hold(0);
+  assert.equal(rc.info().level, 0, "release still steps the kept hold down");
+  const hz = load({ active: () => true, hazards: () => hazards(10, 2) }).create(makeCtx());
+  run(hz, 1);
+  assert.equal(hz.info().level, 3);
+  hz.setEnabled(false); run(hz, 1);
+  assert.equal(hz.info().level, 0, "a hazard-only safety car clears on disable");
+});
+
 test("a red flag applied with the CAUTIONS switch off still runs its procedure and asks for the restart", () => {
   const rc = load({ active: () => true, hazards: () => hazards(0, 0) }).create(makeCtx({}, false));
   rc.apply({ level: 4, cause: "RED FLAG", phase: "stopping" });
@@ -1356,6 +1376,22 @@ test("default settings ship DEBRIS off, so the stopped-car source must not depen
   const ctx = vm.createContext({ Object });
   const D = vm.runInContext(SETTINGS_SRC + "\n;SettingsDefaults", ctx, { filename: absSrc("js/data/settings-defaults.js") });
   assert.equal(D.get("debris"), "0");
+});
+
+test("StoppedCars: creeping across s=0 is not a move; a real 3 m move is (#10720 R4)", () => {
+  const track = { total: 3000, def: { sectors: [0.3, 0.7] } };
+  // 4 s at speed 0; s moves from s0 to s1 after the first frame. Returns the last non-null picture.
+  const steps = (pic, car, s0, s1) => {
+    let out = null;
+    for (let i = 0; i < 240; i++) { car.s = i ? s1 : s0; out = pic.picture([car], track, 1 / 60) || out; }
+    return out;
+  };
+  const crept = { num: 7, s: 0, x: 0, speed: 0, finished: false, retired: false };
+  assert.equal(steps(stoppedCars().create(), crept, 2999.5, 0.5), null,
+    "1 m across the line, stopped 4 s: no hazard");
+  const car = { num: 8, s: 0, x: 0, speed: 0, finished: false, retired: false };
+  const pic = steps(stoppedCars().create(), car, 100, 103);
+  assert.equal(pic && pic.level, 1, "a car that moved 3 m then stopped 3 s raises a yellow");
 });
 
 test("a car parked on the road raises a local yellow in its sector, then VSC, and clears when it leaves", () => {
@@ -1925,4 +1961,21 @@ test("green laps survive a red-flag restart's lap rewind without counting the re
   // A rewind below the count is clamped to the laps completed.
   lead.lap = 2;
   assert.equal(R.shortRun(cars, 20).greenLaps, 1);
+});
+
+test("#10866 G022: a storm easing under a RED flag owes no SC-in cue when RED drops to green", () => {
+  const r = stormHazardRace(20);                  // twenty hazards: RED (RED_MIN 16)
+  r.adv(2);
+  assert.equal(r.rc.level, 4, "a red flag on top of the storm SC");
+  r.G.raceWeather = "rain";
+  r.adv(1 / 60);
+  assert.equal(r.rc.snapshot().wxR, 0, "no cue owed to a level above the SC");
+  let guard = 0;
+  while (r.rc.level && guard++ < 60) {
+    r.adv(1);
+    if (r.rc.takeRestart()) { r.setTotal(0); r.rc.clearHold(); }
+  }
+  assert.equal(r.rc.level, 0, "the restart brings the race back to GREEN");
+  r.adv(3);
+  assert.equal(stormIns(r.notes), 0, "no STORM EASING — SAFETY CAR IN THIS LAP under GREEN");
 });

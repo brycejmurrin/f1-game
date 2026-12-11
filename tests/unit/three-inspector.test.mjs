@@ -129,6 +129,21 @@ function lifecycle({ fail = null, timestamp = false } = {}) {
 }
 const settle = async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); };
 
+test("close button clears the phone safe-area insets, with 6px as the minimum", async () => {
+  const f = lifecycle();
+  f.TI.set(f.gfx, true);
+  await settle();
+  const btn = f.nodes[0];
+  assert.equal(btn.id, "three-inspector-close");
+  // The applied style is the pin: 6px stays the floor, and the iPhone insets
+  // (59px top in portrait, 59px sides in landscape) push the button clear.
+  assert.equal(btn.style.cssText,
+    "position:fixed;right:max(6px, env(safe-area-inset-right, 0px));top:max(6px, env(safe-area-inset-top, 0px));z-index:10001;width:32px;height:32px;padding:0;" +
+    "border-radius:16px;border:1px solid #888;background:rgba(0,0,0,.7);color:#fff;font:16px/1 sans-serif;" +
+    "cursor:pointer;pointer-events:auto;touch-action:manipulation");
+  f.TI.set(f.gfx, false);
+});
+
 test("closing the inspector restores the actual r186 InspectorBase and timestamp state", async () => {
   for (const timestamp of [false, true]) {
     const f = lifecycle({ timestamp });

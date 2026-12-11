@@ -243,6 +243,7 @@ const SaveSchemaRegistry = (function () {
     "inputGhost.v1": entry("js/car/input-ghost.js", "json", 1, "json"),
     lastSession: entry("js/ui/share-code.js", "json", 1, "json"),
     logLevel: entry("js/core/log.js", "raw", 1, "rawScalar"),
+    panelDock: entry("js/ui/panel-dock.js", "raw", 1, "string"),   // #10923 JSON text {replay|frame: "top|bottom[:f]"}
     photoBackground: entry("js/ui/photo-studio.js", "raw", 1, "string"),   // landscape slot (the original key)
     photoBackgroundPortrait: entry("js/ui/photo-studio.js", "raw", 1, "string"),
     // #10272 ADJUST BACKGROUND: "x,y,zoom" per slot; PhotoStudio.parseFrame reads it strictly, a new image deletes it.

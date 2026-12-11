@@ -155,23 +155,28 @@ test("an ordinary expiring hire can still accept the renewal offer", () => {
   assert.equal(Career.hirePending(), null);
 });
 
-test("the career record outlives the HISTORY_MAX archive (12 titles stay 12 titles)", () => {
+test("the career record outlives the HISTORY_MAX archive (11 titles stay 11 titles)", () => {
   const Career = load();
   Career.start({ flavour: "driver", teamId: "haas", seed: 5, seat: 0, slot: 0 });
   Career.engage(true);
   const c = Career.data();
   const me = c.team + ":" + c.seat;
-  const YEARS = Career.HISTORY_MAX + 2;
-  for (let y = 0; y < YEARS; y++) {
-    c.season.round = 24;
-    c.season.pts[me] = 9999;                       // champion every year
-    c.results = [{ r: 0, p: 1, pts: 25 }, { r: 1, p: 2, pts: 18 }];
-    c.deal.left = 3;                               // no winter offers to answer
-    Career.rollover();
-  }
+  // A save from before the 5-season cap (#10581) with a full archive: the cap
+  // now ends a new career long before HISTORY_MAX, so the trim is seeded.
+  const PAST = Career.HISTORY_MAX;
+  c.history = Array.from({ length: PAST }, (_, k) => ({ year: 2016 + k, team: "haas", pos: 1, pts: 400, wins: 1, podiums: 2 }));
+  c.tally = { seasons: PAST, wins: PAST, podiums: PAST * 2, titles: PAST, cTitles: 0, pts: PAST * 400 };
+  c.season.round = 24;
+  c.season.pts[me] = 9999;                         // champion again
+  c.results = [{ r: 0, p: 1, pts: 25 }, { r: 1, p: 2, pts: 18 }];
+  c.deal.left = 3;                                 // no winter offers to answer
+  assert.ok(Career.rollover());
+  const YEARS = PAST + 1;
   assert.equal(c.history.length, Career.HISTORY_MAX, "the screen's archive is still trimmed");
+  assert.equal(c.history[0].year, 2017, "oldest first off");
+  assert.equal(Career.ended().reason, "cap", "a save past the cap ends at its next winter");
   const slot = Career.slots("driver")[0];
-  assert.equal(slot.seasons, YEARS + 1, "the slot card counts every year, plus the one in progress");
+  assert.equal(slot.seasons, YEARS, "the slot card counts every year; none is in progress after the end");
   assert.equal(slot.titles, YEARS);
   assert.equal(slot.wins, YEARS, "one win a season, none of them lost to the trim");
   assert.equal(Career.state().seasons, YEARS, "state() reports closed seasons");

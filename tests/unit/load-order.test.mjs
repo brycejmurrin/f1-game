@@ -946,3 +946,62 @@ test("TRACK_VM entries exist in FULL or LAZY_TRACK_BUILD", () => {
     assert.ok(known.has(entry), `TRACK_VM entry ${entry} missing from FULL ∪ LAZY_TRACK_BUILD`);
   }
 });
+
+// #10919 G213 + G220: the generated optional seed lists each file once, and seeds the broadcast overlay page
+// and its own script so overlay.html opens offline like controller.html.
+test("sw.js optional seed lists each file once and seeds overlay.html with its script", () => {
+  const sw = readFileSync(join(ROOT, "sw.js"), "utf8");
+  const block = sw.match(/@gen-shell:sw-optional([\s\S]*?)\/@gen-shell:sw-optional/);
+  const seeded = [...stripComments(block[1]).matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+  const twice = seeded.filter((f, i) => seeded.indexOf(f) !== i);
+  assert.deepEqual(twice, [], "a file listed in two optional groups (dedupe in gen-shell swOptionalBlock)");
+  const want = ["controller.html", "overlay.html", ...MANIFEST.OVERLAY_PAGE];
+  assert.deepEqual(want.filter((f) => !seeded.includes(f)), [], "unseeded: overlay.html must answer offline");
+});
+
+// #10919 G216: an extensionless lesson URL (learn/<slug>/) is never the game shell; offline it answers from
+// the lesson's precached index.html. sw.js is RUN on a minimal cache/fetch stub, not pattern-matched.
+test("sw.js serves learn/<slug>/ its own lesson page, never the game shell", async () => {
+  const ORIGIN = "https://apex.test";
+  const key = (v) => (typeof v === "string" ? new URL(v, `${ORIGIN}/`).href : v.url);
+  const source = readFileSync(join(ROOT, "sw.js"), "utf8");
+  const navRace = Number(/const NAV_RACE_MS = (\d+);/.exec(source)[1]);
+  const run = async (seed, path) => {
+    const store = new Map(Object.entries(seed).map(([k, v]) => [key(k), new Response(v)]));
+    const listeners = new Map();
+    const caches = {
+      async open() { return { async put(r, res) { store.set(key(r), res.clone()); }, async match(r) { return store.get(key(r)); } }; },
+      async match(r) { return store.has(key(r)) ? store.get(key(r)).clone() : undefined; },
+      async keys() { return ["apex26-321"]; },
+      async delete() { return true; },
+    };
+    const ctx = vm.createContext({
+      URL, AbortController, Request, Response, caches, fetch: () => Promise.reject(new TypeError("offline")),
+      self: { location: { origin: ORIGIN, hostname: "apex.test", href: `${ORIGIN}/sw.js?v=321` }, clients: { async claim() {} },
+        addEventListener(t, l) { listeners.set(t, l); }, skipWaiting() {} },
+      setTimeout: (cb, ms, ...a) => (ms === navRace ? (queueMicrotask(() => cb(...a)), 1) : setTimeout(cb, ms, ...a)),
+      clearTimeout,
+      navigator: { onLine: false },
+    });
+    vm.runInContext(source, ctx, { filename: absSrc("sw.js") });
+    let answer;
+    listeners.get("fetch")({ request: { method: "GET", mode: "navigate", url: `${ORIGIN}${path}` },
+      respondWith(x) { answer = Promise.resolve(x); }, waitUntil() {} });
+    return answer;
+  };
+  const GAME = "the game shell";
+  for (const path of ["/learn/aero/", "/f1-game/learn/aero/"]) {
+    const lesson = path + "index.html";
+    assert.equal(await (await run({ "index.html": GAME, [lesson]: "aero lesson" }, path)).text(), "aero lesson",
+      `${path} offline answers from its precached index.html`);
+    const miss = await run({ "index.html": GAME }, path);
+    assert.equal(miss.status, 0, `${path} uncached offline fails honestly (Response.error), never the game shell`);
+  }
+  for (const path of ["/learn", "/learn/aero"]) {
+    const res = await run({ "index.html": GAME }, path);
+    assert.equal(res.status, 0, `${path} is a Learn path, not a game deep link`);
+  }
+  assert.equal(await (await run({ "index.html": GAME, "/learn/aero/index.html": "aero lesson" }, "/learn/aero")).text(),
+    "aero lesson", "a lesson URL without its trailing slash still answers from the lesson page");
+  assert.equal(await (await run({ "index.html": GAME }, "/f1-game/")).text(), GAME, "the game's own address keeps the shell");
+});

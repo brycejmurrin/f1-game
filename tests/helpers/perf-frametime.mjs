@@ -123,16 +123,29 @@ export function envOf(raw) {
   };
 }
 
-/** Env drift that is the runner's, not the code's or the baseline's (#10405): GitHub
- *  hands this lane VMs of at least three CPU classes (Xeon 6975P-C, EPYC 7763, EPYC
- *  9V74; #5905) and only one is blessed, so a cpu model that differs (both sides
- *  RECORDED) stays not-comparable even under STRICT. Measured: every cpu-recorded CI
- *  leg since #5905 that this PR could read (3 of 3) ran on an EPYC class; failing on it
- *  would turn the lane red about 2 runs in 3 with no code change. Any other drift (renderer, api,
- *  adapter, browser, viewport, or a field either side cannot record) means the
- *  baseline is stale or the measurement is blind: under STRICT that is a failing
- *  "env-drift", cured by a re-bless, never by a wider set here. */
-export const BENIGN_MISMATCH_KEYS = Object.freeze(["cpu"]);
+/** The fields that name a baseline ENVIRONMENT (#10477): llvmpipe rasterises on the CPU, so
+ *  the runner's CPU class and the llvmpipe build in the adapter string ARE the measurement.
+ *  GitHub hands this lane VMs of several classes (Xeon 6975P-C, EPYC 7763, EPYC 9V74 with
+ *  LLVM 20 or 21; #5905, train #10790), so the baseline holds one entry per (adapter, cpu)
+ *  and each leg compares against its own environment's numbers. */
+export const ENV_ID_KEYS = Object.freeze(["adapter", "cpu"]);
+
+const envKeyOf = (env) => (env && ENV_ID_KEYS.every((k) => env[k] != null) ? ENV_ID_KEYS.map((k) => env[k]).join(" | ") : null);
+
+/** Every environment the baseline file records, as { env, metrics, blessed }. The top level
+ *  is the first (the entry tools/perf/session-budgets.mjs quotes); `environments` holds the rest. */
+export function baselineEntries(baseline) {
+  if (!baseline) return [];
+  const first = { env: baseline.env, metrics: baseline.metrics, blessed: baseline.blessed || baseline._blessed || null };
+  const rest = Array.isArray(baseline.environments) ? baseline.environments : [];
+  return [first, ...rest.filter((e) => e && e.env && e.metrics)];
+}
+
+/** The entry whose (adapter, cpu) is this run's, or null. */
+export function pickBaselineEntry(baseline, env) {
+  const key = envKeyOf(env);
+  return key ? baselineEntries(baseline).find((e) => envKeyOf(e.env) === key) || null : null;
+}
 
 /** Field-by-field mismatches between this run's env and the baseline's; a
  *  field missing on either side is a mismatch (unknown is not "the same"). */
@@ -152,29 +165,42 @@ export function envMismatchRows(env, baselineEnv) {
   return out;
 }
 
-/** A mismatch row the STRICT lane may let through as not-comparable. */
-export const isBenignMismatch = (row) => row.recorded && BENIGN_MISMATCH_KEYS.includes(row.key);
-
-/** outcome: "pass" | "regressed" | "not-comparable" | "env-drift".
- *  A different renderer, adapter, browser, viewport or cpu — or one side
- *  unrecorded — compares nothing: "not-comparable". With `strict` (the STRICT
- *  lanes), only benign drift (BENIGN_MISMATCH_KEYS, both sides recorded) stays
- *  not-comparable; any other mismatch is "env-drift", a failing verdict (#10405).
- *  `mismatchKeys` names the drifted fields for the job summary.
- *  @returns {{ outcome: string, mismatches: string[], mismatchKeys: string[], regressions: string[], deltas: object }} */
+/** outcome: "pass" | "regressed" | "no-baseline" | "not-comparable" | "env-drift".
+ *  The run picks the baseline entry recorded for its own (adapter, cpu) environment
+ *  (ENV_ID_KEYS). A recorded environment the file has no entry for is "no-baseline":
+ *  neither a pass nor a fail, under STRICT too, cured by a CI bless run on that runner
+ *  class. When this run cannot name its environment (adapter or cpu unread), or no entry
+ *  names one, it is compared to the first entry. Any env mismatch against the entry it
+ *  compares to (renderer, api, browser, viewport, or a field either side cannot record)
+ *  compares nothing: "not-comparable" on soft lanes, a failing "env-drift" under `strict`
+ *  (#10405): a stale baseline or a blind read, cured by a re-bless.
+ *  `mismatchKeys` names the drifted fields for the job summary; `environment` the entry's key.
+ *  @returns {{ outcome: string, mismatches: string[], mismatchKeys: string[], regressions: string[], deltas: object, environment: string|null }} */
 export function compareToBaseline(measured, baseline, env, { strict = false } = {}) {
   const regressions = [];
-  const rows = envMismatchRows(env, baseline.env);
+  const key = envKeyOf(env);
+  const keyed = baselineEntries(baseline).some((e) => envKeyOf(e.env));
+  const entry = pickBaselineEntry(baseline, env);
+  if (key && keyed && !entry) {
+    return {
+      scenario: SCENARIO, measured, baseline: null, env: env || null, baselineEnv: null, deltas: {},
+      mismatches: [`no baseline entry for this environment (${key}); bless one from a CI run on this runner class`],
+      mismatchKeys: [], environment: key, regressions, outcome: "no-baseline",
+    };
+  }
+  const base = entry || baselineEntries(baseline)[0] || { env: null, metrics: {} };
+  const rows = envMismatchRows(env, base.env);
   const mismatches = rows.map((r) => r.text);
-  const report = { scenario: SCENARIO, measured, baseline: baseline.metrics, env: env || null, baselineEnv: baseline.env || null, deltas: {}, mismatches, mismatchKeys: rows.map((r) => r.key) };
+  const report = { scenario: SCENARIO, measured, baseline: base.metrics, env: env || null, baselineEnv: base.env || null, deltas: {}, mismatches, mismatchKeys: rows.map((r) => r.key), environment: envKeyOf(base.env) };
   if (rows.length) {
-    report.outcome = strict && !rows.every(isBenignMismatch) ? "env-drift" : "not-comparable";
+    report.outcome = strict ? "env-drift" : "not-comparable";
     report.regressions = regressions;
     return report;
   }
+  const bm = base.metrics || {};
 
   const ratio = (key) => {
-    const b = baseline.metrics[key];
+    const b = bm[key];
     const m = measured[key];
     if (b == null || m == null || !(b > 0)) return null;
     return m / b;
@@ -185,23 +211,23 @@ export function compareToBaseline(measured, baseline, env, { strict = false } = 
     if (r != null) {
       report.deltas[key] = +r.toFixed(4);
       const cap = REGRESSION[`${key}Ratio`];
-      if (r > cap) regressions.push(`${key} ${measured[key]}ms > ${(cap * 100 - 100).toFixed(0)}% vs baseline ${baseline.metrics[key]}ms (ratio ${r.toFixed(3)})`);
+      if (r > cap) regressions.push(`${key} ${measured[key]}ms > ${(cap * 100 - 100).toFixed(0)}% vs baseline ${bm[key]}ms (ratio ${r.toFixed(3)})`);
     }
   }
 
-  if (baseline.metrics.longTasks != null && measured.longTasks != null) {
-    const d = measured.longTasks - baseline.metrics.longTasks;
+  if (bm.longTasks != null && measured.longTasks != null) {
+    const d = measured.longTasks - bm.longTasks;
     report.deltas.longTasks = d;
     if (d > REGRESSION.longTasksDelta) {
-      regressions.push(`longTasks +${d} vs baseline ${baseline.metrics.longTasks} (cap +${REGRESSION.longTasksDelta})`);
+      regressions.push(`longTasks +${d} vs baseline ${bm.longTasks} (cap +${REGRESSION.longTasksDelta})`);
     }
   }
 
-  if (baseline.metrics.heapUsedMB != null && measured.heapUsedMB != null && baseline.metrics.heapUsedMB > 0) {
-    const r = measured.heapUsedMB / baseline.metrics.heapUsedMB;
+  if (bm.heapUsedMB != null && measured.heapUsedMB != null && bm.heapUsedMB > 0) {
+    const r = measured.heapUsedMB / bm.heapUsedMB;
     report.deltas.heapUsedMB = +r.toFixed(4);
     if (r > REGRESSION.heapRatio) {
-      regressions.push(`heap ${measured.heapUsedMB}MB > ${(REGRESSION.heapRatio * 100 - 100).toFixed(0)}% vs baseline ${baseline.metrics.heapUsedMB}MB`);
+      regressions.push(`heap ${measured.heapUsedMB}MB > ${(REGRESSION.heapRatio * 100 - 100).toFixed(0)}% vs baseline ${bm.heapUsedMB}MB`);
     }
   }
 
@@ -210,11 +236,58 @@ export function compareToBaseline(measured, baseline, env, { strict = false } = 
   return report;
 }
 
+/** Visibility lines for a `no-baseline` report (#10894). Null for every other
+ *  outcome, including "pass" and "regressed": this wording is never a verdict
+ *  and never a ratio. `warning` is a GitHub Actions workflow command; `summary`
+ *  is the job-summary line and starts with UNGATED so a green leg that compared
+ *  nothing is greppable. The cure is the existing CI `bless` job
+ *  (browser-group.yml), which records the runner class.
+ *  @returns {{ warning: string, summary: string } | null} */
+export function ungatedNotice(report) {
+  if (!report || report.outcome !== "no-baseline") return null;
+  const key = typeof report.environment === "string" && report.environment
+    ? report.environment
+    : "(unnamed environment)";
+  const body = `${key}: no baseline entry; frame time NOT compared; bless this runner class (the existing CI bless job)`;
+  return {
+    warning: `::warning title=perf-frametime ungated::${body}`,
+    summary: `UNGATED ${body}`,
+  };
+}
+
 export function writeArtifact(dir, payload) {
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, "perf-frametime.json");
   fs.writeFileSync(file, JSON.stringify(payload, null, 2) + "\n");
   return file;
+}
+
+/** The baseline file after a bless run on `env`: the entry for this run's (adapter, cpu)
+ *  is replaced, or appended to `environments` when the file has none for it; every other
+ *  environment's numbers are kept as they are. The top-level `_blessed` stamps the file
+ *  (bless-artifacts reads its reason) and hashes all its data; each entry keeps its own
+ *  `blessed` { sha, reason, at }. `stamp(data, reason)` is baseline-blessing's `blessing`. */
+export function upsertBaselineEntry(prev, { scenario, env, metrics }, reason, stamp) {
+  const prov = (b) => (b ? { sha: b.sha, reason: b.reason, at: b.at } : null);
+  const doc = prev ? JSON.parse(JSON.stringify(prev)) : null;
+  delete (doc || {})._blessed;
+  const key = envKeyOf(env);
+  const s = stamp({}, reason);
+  const mine = { sha: s.sha, reason: s.reason, at: s.at };
+  let out;
+  if (!doc || !doc.env || !envKeyOf(doc.env) || envKeyOf(doc.env) === key || !key) {
+    out = { scenario, env, metrics, blessed: mine };
+    if (doc && Array.isArray(doc.environments) && doc.environments.length) out.environments = doc.environments;
+  } else {
+    out = { ...doc, blessed: doc.blessed || prov(prev._blessed) };
+    const list = Array.isArray(doc.environments) ? doc.environments.slice() : [];
+    const i = list.findIndex((e) => e && envKeyOf(e.env) === key);
+    const row = { env, metrics, blessed: mine };
+    if (i >= 0) list[i] = row; else list.push(row);
+    out.environments = list;
+  }
+  // One sha and time for the entry and the file stamp; the hash covers every entry.
+  return { ...out, _blessed: { ...stamp(out, reason), sha: s.sha, at: s.at } };
 }
 
 export function loadBaseline() {

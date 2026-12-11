@@ -78,10 +78,9 @@
     // opted into GRAPHICS: HIGH took a 2048² sun map plus two per-frame depth
     // passes that GLX refuses on EVERY phone — i.e. the config most likely to
     // be jetsam-killed got the allocations GLX withholds from it.
-    // mobileTier is kept as the fallback for a caller that predates
-    // ctx.isMobile: GLX.mobileTier === GLX.isMobile (glx-facade.js), so the
-    // OR can only ever be conservative, never wrong.
-    const isMobile = !!ctx.isMobile || !!ctx.mobileTier;
+    // ctx.isMobile is the one predicate: GLX.mobileTier === GLX.isMobile
+    // (glx-facade.js), so no fallback to the memory-tier key is needed.
+    const isMobile = !!ctx.isMobile;
     // Software GL (SwiftShader / llvmpipe / WARP) is fill-bound: a 2048² sun
     // map plus a 1024² car map is ~5 M depth writes per armed frame, and a
     // Monza present on CI's headless-shell spent minutes in the GPU process

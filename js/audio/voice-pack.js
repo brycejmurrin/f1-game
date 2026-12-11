@@ -438,6 +438,8 @@ var VoicePack = (() => {
           // the old one and would schedule the line minutes ahead, holding the
           // channel (and the spotter) for all of it.
           if (ctxGen() !== gen0) { release(); return; }
+          // A pack releaseExcept() evicted mid-decode is a voice the player left: never play it (#10912 G191).
+          if (voices[id] !== v || v.state !== "ready") { release(); return; }
           if (opt.valid && !opt.valid()) { release(); return; }
           const start = Math.max(at, clock() + 0.02);
           // Decode time belongs to the original card, not a fresh budget.

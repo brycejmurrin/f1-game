@@ -535,12 +535,14 @@ var AudioPanel = (() => {
     }
     const audioInner = $("audioset-inner");
     if (audioInner && audioInner.addEventListener) {
+      // toggle does not bubble, so a listener on the parent only runs during
+      // capture. Without it an opened fold stays below the pane.
       audioInner.addEventListener("toggle", (ev) => {
         const det = ev.target;
         if (!det || det.tagName !== "DETAILS" || !det.open) return;
         if (audioInner.contains && !audioInner.contains(det)) return;
         scrollOpenedAudioFold(det);
-      });
+      }, true);
     }
     spotify()?.onChange?.(() => { if (!$("audioset").hidden) syncMusicSrcRow(); });
     SettingRow.wire("as-src", { values: SRC_VALUES, read: srcOn,

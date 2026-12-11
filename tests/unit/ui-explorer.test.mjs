@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { claimMissionOutput, parseOptions, main } from "../../tools/ui/explorer.mjs";
+import { claimMissionOutput, parseOptions, main, inspectionProvenance } from "../../tools/ui/explorer.mjs";
 import { MISSIONS, missionBrief, missionReplayOutcome, missionReplayPlan, MODE_TITLES } from "../../tools/ui/explorer/catalog.mjs";
 import { validateScenario } from "../../tools/ui/explorer/core.mjs";
 import { runSessionWork } from "../../tools/ui/explorer/modes.mjs";
@@ -941,4 +941,110 @@ test("brief without --url or with an unknown mission is an invalid invocation (2
     assert.equal(await main(["brief"]), 2);
     assert.equal(await main(["brief", "--url", "https://preview.example", "--mission", "no-such-mission"]), 2);
   } finally { console.error = err; }
+});
+
+test("provenance measured agrees with the record beside it on a portrait-to-landscape round trip", async () => {
+  const { inspectResponsive } = await import("../../tools/ui/explorer/inspector.mjs");
+  const original = { width: 1280, height: 800 };
+  let current = { ...original };
+  const page = {
+    viewportSize: () => current,
+    setViewportSize: async (v) => { current = { width: v.width, height: v.height }; },
+    evaluate: async (fn, args) => {
+      if (fn.name === "captureAuditEnvironment") return {};
+      if (!args) return;
+      return { controls: [], viewport: { width: current.width, height: current.height }, issues: [] };
+    },
+    locator: () => ({ ariaSnapshot: async () => "" }),
+  };
+  const measure = async () => ({
+    viewport: { width: current.width, height: current.height },
+    screen: { width: 393, height: 852 },
+    deviceScaleFactor: 3,
+    userAgent: "Mozilla/5.0 ".repeat(40),
+    breakpoints: {
+      portrait760: current.height > current.width && current.width <= 760,
+      landscape500: current.width > current.height && current.height <= 500,
+    },
+    appearance: { uiScale: "70" },
+  });
+  const viewports = [{ width: 393, height: 852 }, { width: 852, height: 393 }];
+  const roundTrip = await inspectResponsive(page, { viewports, roundTrip: true, measure });
+  assert.deepEqual(current, original, "the sweep restores the session viewport after the records");
+  const provenance = inspectionProvenance({
+    sha: "abc", screen: "title", requested: null, engine: "chromium", settingsImport: null, safeArea: null, report: roundTrip,
+  });
+  assert.equal(provenance.emulation.measured.length, roundTrip.records.length);
+  for (let i = 0; i < roundTrip.records.length; i++) {
+    const rec = roundTrip.records[i];
+    const beside = provenance.emulation.measured[i];
+    assert.equal(beside.index, i);
+    assert.deepEqual(beside.requested, rec.requestedViewport);
+    assert.equal(beside.measured.width, rec.requestedViewport.width);
+    assert.equal(beside.measured.height, rec.requestedViewport.height);
+    assert.equal(beside.measured.width, rec.measured.viewport.width);
+    assert.equal(beside.measured.height, rec.measured.viewport.height);
+    assert.equal(beside.measured.width, rec.inspection.viewport.width);
+    assert.equal(beside.measured.height, rec.inspection.viewport.height);
+    assert.equal(beside.measured.portrait760, rec.measured.breakpoints.portrait760);
+    assert.equal(JSON.stringify(beside).includes("userAgent"), false);
+    assert.equal(JSON.stringify(beside).includes("Mozilla"), false);
+  }
+  const { summarizeUIInspection } = await import("../../tools/mcp/ui-tools.mjs");
+  const summary = summarizeUIInspection({ ...roundTrip, provenance });
+  for (let i = 0; i < summary.records.length; i++) {
+    const m = summary.provenance.emulation.measured[i].measured;
+    assert.equal(m.width, summary.records[i].viewport.width);
+    assert.equal(m.height, summary.records[i].viewport.height);
+    assert.equal(typeof m.portrait760, "boolean");
+    assert.equal(m.width, roundTrip.records[i].requestedViewport.width);
+  }
+  assert.equal(provenance.emulation.measured[0].checkpoint, "forward:0");
+  assert.equal(provenance.emulation.measured[0].measured.portrait760, true);
+  assert.deepEqual(
+    { width: provenance.emulation.measured[1].measured.width, height: provenance.emulation.measured[1].measured.height },
+    { width: 852, height: 393 },
+  );
+  assert.equal(provenance.emulation.measured[1].measured.portrait760, false);
+  assert.equal(provenance.emulation.measured[1].checkpoint, "forward:1");
+  assert.equal(provenance.emulation.measured[2].checkpoint, "reverse:0");
+  assert.deepEqual(
+    { width: provenance.emulation.measured[2].measured.width, height: provenance.emulation.measured[2].measured.height },
+    { width: 393, height: 852 },
+  );
+  assert.notDeepEqual(
+    { width: provenance.emulation.measured[1].measured.width, height: provenance.emulation.measured[1].measured.height },
+    original,
+  );
+});
+
+test("a .json out is refused, and ui_diff names a non-JSON file", async () => {
+  const { createUITools } = await import("../../tools/mcp/ui-tools.mjs");
+  const dir = mkTmpDir("ui-inspect-contract-");
+  const result = (body) => ({ content: [{ type: "text", text: JSON.stringify(body) }] });
+  const ctx = {
+    ROOT: dir, assertSafeOut: (p) => path.resolve(dir, p), mockMode: () => false,
+    toolResult: result, refuse: (error, message) => result({ ok: false, error, message }),
+    runSpawn: () => { throw new Error("must not spawn"); }, occupancyRefuse: () => null,
+  };
+  const handlers = createUITools(ctx).handlers;
+  const OUT_DIRECTORY = "out is an output directory inside artifacts/ or scratch/, not a .json file.";
+  const INSPECTION_JSON = "needs inspection JSON (inspection.json from apex_ui_inspect)";
+  try {
+    const refused = JSON.parse((await handlers.apex_ui_inspect({ out: "artifacts/inspection.json", dryRun: true })).content[0].text);
+    assert.equal(refused.error, "bad_args");
+    assert.equal(refused.message, OUT_DIRECTORY);
+    const slash = JSON.parse((await handlers.apex_ui_inspect({ out: "artifacts/inspection.JSON/", dryRun: true })).content[0].text);
+    assert.equal(slash.message, OUT_DIRECTORY);
+    const ok = JSON.parse((await handlers.apex_ui_inspect({ out: "artifacts/ui-inspect", dryRun: true })).content[0].text);
+    assert.equal(ok.ok, true);
+    assert.equal(ok.dryRun, true);
+    fs.writeFileSync(path.join(dir, "shot.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a]));
+    fs.writeFileSync(path.join(dir, "notes.txt"), "not json");
+    const png = JSON.parse(handlers.apex_ui_diff({ before: "shot.png", after: "shot.png" }).content[0].text);
+    assert.equal(png.error, "bad_args");
+    assert.equal(png.message, INSPECTION_JSON);
+    const text = JSON.parse(handlers.apex_ui_diff({ before: "notes.txt", after: "notes.txt" }).content[0].text);
+    assert.equal(text.message, INSPECTION_JSON);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
