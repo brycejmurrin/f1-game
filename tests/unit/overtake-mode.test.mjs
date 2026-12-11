@@ -475,3 +475,32 @@ test("two-phase OT charges this tick's actual thrust and pauses coast/brake imme
   const fraction = OM.consume(c, 1 / 60, true, 4);
   assert.ok(fraction > 0 && fraction < 1); assert.equal(c.otE, 0);
 });
+
+// #11033 G472 (orchestrator decision B): the gate reopens on the LEADER's crossing, so for
+// every other car it reopens mid-lap. The held allowance is not deployable before that car's
+// own first Activation with the gate open, gets exactly one lap from there, then lapses.
+test("G472: a mid-lap gate reopen keeps the hold until the next Activation, then exactly one lap", () => {
+  const { OM } = load();
+  const t = track(), c = car({ s: 4400, lap: 4 });
+  OM.reset(c);
+  OM.lines(c, t, 0.5, true); OM.arm(c, true, true);
+  c.s = 4520; OM.lines(c, t, 0.5, true); OM.arm(c, false, true);      // earned, then the SC
+  c.s = 10; c.lap = 5; OM.lines(c, t, 0.5, false); OM.arm(c, false, true);
+  assert.equal(c.otE, 0.125, "granted under the SC");
+  assert.equal(c._otHold, true);
+  c.s = 2500; OM.lines(c, t, 5, false);
+  assert.equal(OM.arm(c, true, true), false, "mid-lap reopen: the held allowance is not deployable yet");
+  assert.equal(c._otHold, true, "and the hold survives the reopen");
+  assert.equal(OM.prepare(c, true, true, true, 4), false, "a fire press cannot start it");
+  assert.equal(c.otE, 0.125, "nothing spent");
+  c.s = 4400; OM.lines(c, t, 5, true); assert.equal(OM.arm(c, true, true), false);
+  c.s = 4520; OM.lines(c, t, 5, true); OM.arm(c, true, true);
+  c.s = 10; c.lap = 6; OM.lines(c, t, 5, true);
+  assert.equal(c.otE, 0.125, "kept through the first open Activation");
+  assert.equal(OM.arm(c, true, true), true, "its one lap starts here");
+  assert.equal(c._otHold, false);
+  c.s = 4400; OM.lines(c, t, 5, true); OM.arm(c, true, true);
+  c.s = 4520; OM.lines(c, t, 5, true); OM.arm(c, true, true);
+  c.s = 10; c.lap = 7; OM.lines(c, t, 5, true);
+  assert.equal(c.otE, 0, "lapses after that one lap");
+});
