@@ -1156,6 +1156,11 @@
       "presentation": "native",
       "preserve": "train number, outcome and close reason, every car with its head, the CI tally, the gate state and description, each screen/build job's = merge-train lines; exit 3 when it cannot judge"
     },
+    "tools/ci/transcript-digest.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "The = transcript-digest summary line with its unread count; each = leak line naming the file and patterns; exit 3 on a leak (nothing written); usage errors exit 2"
+    },
     "tools/ci/sentinel-reconcile.mjs": {
       "action": "keep-native",
       "presentation": "native",
