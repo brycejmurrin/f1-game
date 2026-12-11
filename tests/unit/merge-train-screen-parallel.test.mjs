@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { initRepo } from "../helpers/git-fixture-env.mjs";
 import { ROOT } from "../helpers/root.mjs";
-import { fanFolds, foldCars, gitIn as gitOf, foldFan, measureFold, readFoldResult, SCREEN_K_MAX, screenFold, screenK, screenLintCache } from "../../tools/ci/merge-train.mjs";
+import { fanFolds, foldCars, gitIn as gitOf, foldFan, measureFold, readFoldResult, SCREEN_K_MAX, screenFold, screenK, screenLintCache, withScreens } from "../../tools/ci/merge-train.mjs";
 
 const scratch = (prefix) => { const d = path.join(ROOT, "artifacts", "tmp"); fs.mkdirSync(d, { recursive: true }); return fs.mkdtempSync(path.join(d, prefix)); };
 const pin = { GIT_AUTHOR_DATE: "2026-12-11T00:00:00Z", GIT_COMMITTER_DATE: "2026-12-11T00:00:00Z" };
@@ -120,9 +120,11 @@ test("PARALLEL SCREEN: a budget stop lands on the same car for any K, and a memo
   } finally { r.rm(); }
 });
 
-test("screenK: one lane per core but one, 2..SCREEN_K_MAX; APEX_SCREEN_K overrides (1 = serial)", () => {
+test("screenK: one lane per core but one, 2..SCREEN_K_MAX (serial on ≤ 2 cores); APEX_SCREEN_K overrides (1 = serial)", () => {
   assert.equal(screenK({ env: {}, cores: 4 }), 3, "ubuntu-latest, public repository: 4 vCPU");
-  assert.equal(screenK({ env: {}, cores: 2 }), 2);
+  assert.equal(screenK({ env: {}, cores: 3 }), 2);
+  assert.equal(screenK({ env: {}, cores: 2 }), 1, "#10890: two cores or fewer screen serially");
+  assert.equal(screenK({ env: {}, cores: 1 }), 1);
   assert.equal(screenK({ env: {}, cores: 64 }), SCREEN_K_MAX);
   assert.equal(screenK({ env: { APEX_SCREEN_K: "1" }, cores: 4 }), 1);
   assert.equal(screenK({ env: { APEX_SCREEN_K: "9" }, cores: 4 }), SCREEN_K_MAX);
@@ -170,4 +172,58 @@ test("PARALLEL SCREEN: a fan error is the asking car's red only, and is never ke
     assert.deepEqual(f.dropped, [{ pr: 1, why: "screen: fold fan failed: oom" }]);
     assert.equal(calls, 2, "#2 and #4 were re-measured, not answered from the failed fan");
   } finally { r.rm(); }
+});
+
+const lanesOf = (dir) => (fs.existsSync(path.join(dir, "artifacts", "merge-train")) ? fs.readdirSync(path.join(dir, "artifacts", "merge-train")) : []);
+const worktrees = (dir) => gitOf(dir)(["worktree", "list", "--porcelain"]).stdout.split("\n").filter((l) => l.startsWith("worktree ")).length;
+
+test("SCREEN CLEANUP (#10890): a check that throws mid-screen leaks no lane's worktree or lint cache", async () => {
+  const r = repo();
+  try {
+    const fan = (jobs) => jobs.map((j) => measureFold({ ...j, git: gitOf(r.dir), check: () => ({ ok: true }) }));
+    const made = [];
+    await assert.rejects(withScreens(async (fold) => {
+      const sf = fold({ tip: r.base, cwd: r.dir, check: () => assert.fail("the fan measures"), k: 3, fan, env: {} });
+      foldCars({ base: r.base, cars: [1, 2, 4].map((pr) => ({ pr, head: r.heads[pr], ref: `c${pr}` })), cwd: r.dir, env: pin, accept: (o) => { if (made.push(lanesOf(r.dir).length) === 2) throw new Error("the second fold throws mid-screen"); return sf.accept(o); } });
+    }), { message: "the second fold throws mid-screen" });
+    assert.equal(made.at(-1), 3, `three lanes were set up before the throw: ${JSON.stringify(made)}`);
+    assert.deepEqual(lanesOf(r.dir), [], "every lane's worktree and cache is gone");
+    assert.equal(worktrees(r.dir), 1, "git knows only the main worktree");
+    // a body that cleans up itself and returns: each cleanup runs once, the value comes back
+    let cleaned = 0;
+    const v = await withScreens(async (fold) => { fold({}).cleanup(); return 7; }, () => ({ accept: () => ({ ok: true }), cleanup: () => cleaned++ }));
+    assert.deepEqual([v, cleaned], [7, 1]);
+  } finally { r.rm(); }
+});
+
+test("fanFolds (#10890): a child that exits before reading its stdin is that job's error, not an EPIPE crash", async () => {
+  const big = "x".repeat(4 << 20); // past any pipe buffer, so the write is still going when the child is gone
+  const { results } = await fanFolds({ jobs: [{ tree: big }, { tree: big }], argv: ["-e", "process.exit(4)"] });
+  assert.deepEqual(results, [{ error: "fold check exit 4" }, { error: "fold check exit 4" }]);
+});
+
+test("PARALLEL SCREEN (#10890): the real --fold-fan → --fold-check chain measures each fold in its own lane, in order", () => {
+  const r = repo();
+  const env = { ...process.env };
+  try {
+    // the fold checks (FOLD CHECKS SEAM): red on red.txt; each answer names its lane's worktree, its lint cache, and a child process
+    const mod = path.join(r.dir, "checks.mjs");
+    fs.writeFileSync(mod, `import fs from "node:fs"; import path from "node:path";
+export const prepare = () => ({ ok: true });
+export const check = ({ cwd }) => ({ ok: !fs.existsSync(path.join(cwd, "red.txt")), evidence: [path.basename(cwd), path.basename(process.env.APEX_LINT_CACHE || ""), process.pid === ${process.pid} ? "in-test" : "child", fs.readdirSync(cwd).filter((f) => f.endsWith(".txt")).sort().join("+")].join(" ") });\n`);
+    Object.assign(process.env, { NODE_TEST_CONTEXT: process.env.NODE_TEST_CONTEXT || "child-v8", APEX_FOLD_CHECKS: mod });
+    const out = [];
+    const sf = screenFold({ tip: r.base, cwd: r.dir, check: () => assert.fail("the chain measures"), out, k: 3, fan: foldFan({ cwd: r.dir }), env: {} });
+    const f = foldCars({ base: r.base, cars: [1, 3, 2].map((pr) => ({ pr, head: r.heads[pr], ref: `c${pr}` })), cwd: r.dir, env: pin, accept: sf.accept });
+    sf.cleanup();
+    assert.deepEqual(f.cars.map((c) => c.pr), [1, 2]);
+    assert.equal(f.dropped.length, 1);
+    assert.equal(f.dropped[0].why, "screen-wt-1 screen-lintcache-1 child a.txt+c1.txt+red.txt+shared.txt", "#3 red on the fold #1+#3, measured in lane 1 with lane 1's cache");
+    const rows = out.map((v) => `${v.pr}:${v.ok}`);
+    assert.deepEqual(rows, ["1:true", "3:false", "2:true"]);
+    assert.deepEqual(lanesOf(r.dir), [], "cleanup after the chain");
+  } finally {
+    for (const k of ["NODE_TEST_CONTEXT", "APEX_FOLD_CHECKS"]) { if (env[k] === undefined) delete process.env[k]; else process.env[k] = env[k]; }
+    r.rm();
+  }
 });

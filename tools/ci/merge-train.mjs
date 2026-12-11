@@ -66,7 +66,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { api, DEPLOY, isRateLimit, quotaWaiter, REPO } from "./github-api.mjs";
 import { readDeployTip, RED_CONCLUSIONS } from "./lib/deploy-tip.mjs";
 import { runTipGate, tipView, gitReason } from "./lib/tip-gate.mjs";
@@ -1196,10 +1196,12 @@ export const screenLintCache = (cwd = ROOT) => path.join(cwd, "artifacts", "merg
 /** The most lanes a screen measures at once (each lane runs gen:check and the ratchets: CPU-bound node processes). */
 export const SCREEN_K_MAX = 3;
 /** The screen's lanes: APEX_SCREEN_K (1 = serial) when set, else one per core but one, at least 2, at most SCREEN_K_MAX
- *  (ubuntu-latest has 4 vCPU for this public repository: 3 lanes). Pure. */
+ *  (ubuntu-latest has 4 vCPU for this public repository: 3 lanes); a host of 2 cores or fewer screens serially (#10890:
+ *  two CPU-bound lanes on one or two cores only contend). Pure. */
 export function screenK({ env = process.env, cores = os.availableParallelism?.() ?? os.cpus().length } = {}) {
   const set = Number.parseInt(String(env.APEX_SCREEN_K ?? ""), 10);
   if (Number.isInteger(set) && set >= 1) return Math.min(set, SCREEN_K_MAX);
+  if ((Number(cores) || 1) <= 2) return 1;
   return Math.max(2, Math.min(SCREEN_K_MAX, (Number(cores) || 1) - 1));
 }
 /** Materialise the fold `tree` in worktree `wt` (HEAD is the tip) and measure it: read-tree, clean, `prepare`
@@ -1356,6 +1358,8 @@ export async function fanFolds({ jobs = [], reds = [], argv = [SELF, "--fold-che
       const { reds: _r, ...res } = j;
       resolve(res);
     });
+    // A child that exits before reading its stdin (#10890) is an EPIPE here: its own `close` above is the verdict.
+    ch.stdin.on("error", () => {});
     ch.stdin.end(JSON.stringify({ job, reds: [...all] }));
   });
   const results = await Promise.all(jobs.map(one));
@@ -1380,9 +1384,11 @@ export function foldFan({ cwd = ROOT, run = spawnSync, timeoutMs = FOLD_TIMEOUT_
 async function foldCheckMain({ input, log }) {
   const { job, reds = [] } = JSON.parse(input);
   if (typeof job?.lintCache === "string") process.env.APEX_LINT_CACHE = job.lintCache; // before untrustedEnv copies it
-  const gate = await import("./merge-gate.mjs");
   const tipReds = new Map(reds);
-  const { prepare, check } = screenChecks(gate, { reds: tipReds });
+  // FOLD CHECKS SEAM (#10890): under node:test only, APEX_FOLD_CHECKS names a module whose { prepare, check } stand in
+  // for merge-gate's, so a unit test drives the real --fold-fan → --fold-check chain on a small fixture.
+  const seam = process.env.NODE_TEST_CONTEXT ? process.env.APEX_FOLD_CHECKS : "";
+  const { prepare, check } = seam ? await import(pathToFileURL(seam).href) : screenChecks(await import("./merge-gate.mjs"), { reds: tipReds });
   const res = measureFold({ ...job, git: gitIn(job.wt), prepare, check });
   log(`${FOLD_RESULT}${JSON.stringify({ ...res, reds: [...tipReds] })}`);
   return 0;
@@ -3309,9 +3315,25 @@ async function stackBuild({ request, cwd, log, now, max, running, screenFile, no
   return 0;
 }
 
+/** SCREEN CLEANUP (#10890): runs `body(fold)`, where `fold` is screenFold that remembers each screen it makes, and
+ *  cleans every one of them up in a finally, so a throw mid-screen leaks none of up to SCREEN_K_MAX worktrees. A
+ *  screen's own cleanup() still runs where the body calls it; each runs once. */
+export async function withScreens(body, make = screenFold) {
+  const made = [];
+  const fold = (o) => {
+    const sf = make(o);
+    let done = false;
+    const cleanup = () => { if (!done) { done = true; sf.cleanup(); } };
+    made.push(cleanup);
+    return { ...sf, cleanup };
+  };
+  try { return await body(fold); } finally { for (const c of made) c(); }
+}
+
 /** `--screen`: the train-screen job. Skips (writes `{skip}`) while a train is open: the build closes it first and the
  *  next run screens. `check` defaults to merge-gate's ratchetsOnMerge, `gen` to gen:check (both run the fold's own scripts). Exit 0 with a file written, 1 on an error. */
-export async function screenMain({ out, request = api, cwd = ROOT, log = console.log, now = Date.now(), max = TRAIN_MAX, stackMax = STACK_MAX, stackBudgetMs = STACK_BUDGET_MS, check = null, gen = null, clock = Date.now, carGate = null, bound = null, limitMs = null, jobLog = ghJobLog, readQuarantineOf = readQuarantine, memoFile = null, salt = screenSalt() }) {
+export function screenMain(opts) { return withScreens((fold) => screenRun({ ...opts, fold })); }
+async function screenRun({ fold = screenFold, out, request = api, cwd = ROOT, log = console.log, now = Date.now(), max = TRAIN_MAX, stackMax = STACK_MAX, stackBudgetMs = STACK_BUDGET_MS, check = null, gen = null, clock = Date.now, carGate = null, bound = null, limitMs = null, jobLog = ghJobLog, readQuarantineOf = readQuarantine, memoFile = null, salt = screenSalt() }) {
   if (!out) { log(USAGE); return 1; }
   // SCREEN MEMO (row C): the last screen's green folds, salted with the screening code this process runs (screenSalt).
   let memoText = null;
@@ -3387,7 +3409,7 @@ export async function screenMain({ out, request = api, cwd = ROOT, log = console
     const lateVerdicts = [];
     let lateSf = null;
     const w = voidWatch({ request, ontoPr: live[0].number, plain: false, known, clock, log });
-    const latePlan = await planTrain({ request, cwd, max, now, log, onto: ontoJoin, carGate, bisect: false, order: memoOrder, acceptFor: (tip) => (lateSf = screenFold({ tip, cwd, check: ratchets, prepare, out: lateVerdicts, now: clock, retest: retestFor(tip, ontoJoin), memo, salt, stop: w.check, onVerdict: stamp, ...par })).accept });
+    const latePlan = await planTrain({ request, cwd, max, now, log, onto: ontoJoin, carGate, bisect: false, order: memoOrder, acceptFor: (tip) => (lateSf = fold({ tip, cwd, check: ratchets, prepare, out: lateVerdicts, now: clock, retest: retestFor(tip, ontoJoin), memo, salt, stop: w.check, onVerdict: stamp, ...par })).accept });
     lateSf?.cleanup();
     if (w.why) return voided(w);
     const lateCars = latePlan?.cars || [];
@@ -3402,7 +3424,7 @@ export async function screenMain({ out, request = api, cwd = ROOT, log = console
   }
   if (due) { // the cars the build's rebase keeps, folded onto the tip in order, each cumulative fold screened
     const w = voidWatch({ request, known, clock, log });
-    sf = screenFold({ tip: due.tip, cwd, check: ratchets, prepare, out: verdicts, now: clock, retest: retestFor(due.tip), memo, salt, stop: w.check, onVerdict: stamp, ...par });
+    sf = fold({ tip: due.tip, cwd, check: ratchets, prepare, out: verdicts, now: clock, retest: retestFor(due.tip), memo, salt, stop: w.check, onVerdict: stamp, ...par });
     const f = foldCars({ base: due.tip, cars: due.plan.keep, cwd, accept: sf.accept });
     sf.cleanup();
     if (w.why) return voided(w);
@@ -3423,7 +3445,7 @@ export async function screenMain({ out, request = api, cwd = ROOT, log = console
    * measured, so the screen folds with the build's own bisect policy (suspect cap, bisectMode, the starvation bound,
    * probes, the targeted suspect, the innocents-first and mixed fallbacks): its folds are the build's. A car the build
    * then cannot match is named on the build's idle line (missingVerdicts), never silently left out. */
-  let plan = await planTrain({ request, cwd, max, foldMax: cap, now, log, onto, carGate, order: memoOrder, acceptFor: (tip) => (sf = screenFold({ tip, cwd, check: ratchets, prepare, out: verdicts, now: clock, budgetMs: budget, retest: retestFor(tip, onto), memo, salt, stop: w.check, onVerdict: stamp, ...par })).accept });
+  let plan = await planTrain({ request, cwd, max, foldMax: cap, now, log, onto, carGate, order: memoOrder, acceptFor: (tip) => (sf = fold({ tip, cwd, check: ratchets, prepare, out: verdicts, now: clock, budgetMs: budget, retest: retestFor(tip, onto), memo, salt, stop: w.check, onVerdict: stamp, ...par })).accept });
   sf?.cleanup();
   if (w.why) return voided(w);
   if (plan.error) { log(`= merge-train error — ${plan.error}`); return 1; }
@@ -3440,7 +3462,7 @@ export async function screenMain({ out, request = api, cwd = ROOT, log = console
     const seen = new Set(verdicts.map((v) => `${v.pr}@${v.head}`));
     sf = null;
     const more = await planTrain({ request, cwd, max, foldMax: cap, now, log: () => {}, onto, carGate, lane: 0, seen, from: { base: plan.base, head: plan.head, cars: plan.cars },
-      acceptFor: (tip) => (sf = screenFold({ tip, cwd, check: ratchets, prepare, out: verdicts, now: clock, budgetMs: left, retest: retestFor(tip, onto), memo, salt, stop: w.check, onVerdict: stamp, ...par })).accept });
+      acceptFor: (tip) => (sf = fold({ tip, cwd, check: ratchets, prepare, out: verdicts, now: clock, budgetMs: left, retest: retestFor(tip, onto), memo, salt, stop: w.check, onVerdict: stamp, ...par })).accept });
     sf?.cleanup();
     if (w.why) return voided(w);
     if (more.error) { log(`  late green: no re-poll (${more.error})`); break; }
