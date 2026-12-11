@@ -246,6 +246,66 @@ test("LandmarkKit wheelStrut matches the hand-rolled ferris member (#7874 m3)", 
   assert.equal(kit.wheelStrut({}, { ...spec, radial: [1, 0] }), false);
 });
 
+test("LandmarkKit arch posts stay on a 90-degree yawed basis (#11030 G444)", () => {
+  const { emitted, kit } = landmarkHarness();
+  const yaw = Math.PI / 2;
+  const r = [Math.cos(yaw), 0, Math.sin(yaw)];
+  const u = [0, 1, 0];
+  const t = [-Math.sin(yaw), 0, Math.cos(yaw)];
+  const basis = [r, u, t];
+  const foot = [10, 5, -20];
+  const spec = { center: foot, size: [12, 10, 2], postWidth: 1.2, color: [1, 1, 1], basis };
+  assert.equal(kit.arch({}, spec), true);
+  assert.equal(emitted.length, 3);
+  const vadd = (p, v, s) => [p[0] + v[0] * s, p[1] + v[1] * s, p[2] + v[2] * s];
+  const post = Math.min(spec.size[0] * 0.2, spec.size[1] * 0.5, spec.postWidth);
+  const halfSpan = (spec.size[0] - post) / 2;
+  const expect = [
+    vadd(vadd(foot, r, -halfSpan), u, -post / 2),
+    vadd(vadd(foot, r, halfSpan), u, -post / 2),
+    vadd(foot, u, (spec.size[1] - post) / 2),
+  ];
+  for (let i = 0; i < 3; i++) {
+    for (let j = 0; j < 3; j++) {
+      assert.ok(Math.abs(emitted[i].center[j] - expect[i][j]) < 1e-9, `post ${i} axis ${j}`);
+    }
+  }
+});
+
+test("sailCanopy ribs align crown to tip along each rib direction (#11030 G445)", () => {
+  const boxes = [];
+  const Geom = load("js/track/core/geom.js", "TrackGeom");
+  const vadd = Geom.vadd;
+  const Identity = load("js/track/scenery/identity.js", "SceneryIdentity", {
+    TrackGeom: Geom,
+    M4: { wrapIndex: (i, n) => ((i % n) + n) % n },
+  });
+  const api = Identity.create({
+    out: {}, track: { def: { id: "test" }, rx: [1], ry: [0], rz: [0], tx: [0], ty: [0], tz: [1],
+      px: [0], py: [0], pz: [0], hw: [10] },
+    n: 1, hw: [10], px: [0], py: [0], pz: [0], NIGHT: false,
+    addBox: (_o, c, sz, _col, b) => { boxes.push({ center: [...c], size: [...sz], basis: b.map((a) => [...a]) }); },
+    addCyl() {}, addFrustum() {}, RAW: { addBox() {} }, rejBox: () => false, rejRad: () => false,
+    blockAt() {}, recordBarrier() {}, overheadSpan() {}, every: (n, fn) => { for (let i = 0; i < n; i++) fn(i); },
+    hash: (i) => i, upOf: () => [0, 1, 0], vadd,
+    anchor: () => ({ c: [0, 0, 0], r: [1, 0, 0], u: [0, 1, 0], t: [0, 0, 1] }),
+    along: (s, d) => s + d, building() {}, indexSolid() {}, noteSuppressed() {},
+  });
+  const basis = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  api.sailCanopy([0, 0, 0], basis, { rad: 12, h: 10, ribs: 4, thick: 0.5 });
+  const ribs = boxes.filter((b) => b.size[2] > 2);
+  assert.ok(ribs.length >= 4);
+  const crown = vadd([0, 0, 0], basis[1], 10);
+  for (const rib of ribs) {
+    const axis = rib.basis[1];
+    const toMid = [rib.center[0] - crown[0], rib.center[1] - crown[1], rib.center[2] - crown[2]];
+    const tlen = Math.hypot(toMid[0], toMid[1], toMid[2]) || 1;
+    const tipDir = [toMid[0] / tlen, toMid[1] / tlen, toMid[2] / tlen];
+    const dot = Math.abs(axis[0] * tipDir[0] + axis[1] * tipDir[1] + axis[2] * tipDir[2]);
+    assert.ok(dot > 0.99, `rib axis alignment dot=${dot}`);
+  }
+});
+
 // Far-horizon ridge ring (#7874 m3): the loop thirteen circuits copied.
 // Angles stay 6.2832 / 1.5708, hash runs before skip and onTrack, and a
 // ridge that returns false stops the ring the way the other kit primitives do.
