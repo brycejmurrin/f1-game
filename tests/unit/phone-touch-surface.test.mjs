@@ -282,6 +282,16 @@ test("every :hover rule in css/ is gated on (hover: hover) — a tap sticks :hov
   assert.deepEqual(coarseHover, [], "hover styles require a fine pointer");
 });
 
+test("career offers, save slots and DELETE carry an ungated :active press paint (#10979)", () => {
+  const rules = cssRules(read("css/career.css"));
+  const parts = (sel) => sel.split(",").map((s) => s.trim());
+  for (const sel of [".co-offer:active", ".cr-record:active", ".cr-slot-main:active", ".cr-slot-del:active", "[data-cr-act]:active"]) {
+    const hit = rules.find((r) => parts(r.selector).includes(sel) && !r.context.some((c) => /hover\s*:\s*hover/.test(c)));
+    assert.ok(hit, `${sel}: a tap needs press paint outside the (hover: hover) gate`);
+    assert.equal(hit.decls.get("border-color"), "var(--red)", `${sel}: paints the red edge like its :hover twin`);
+  }
+});
+
 test("JS hover-only UI skips touch / (hover: none) so a tap does not latch a tooltip", () => {
   const sheet = read("js/garage/setup-sheet.js");
   assert.match(sheet, /pointerenter[\s\S]{0,220}pointerType === ["']touch["']/,
