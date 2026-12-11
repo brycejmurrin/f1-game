@@ -1,0 +1,1 @@
+Fixed: TRACK DESIGNER UNDO after RANDOMISE keeps the saved circuit's link, a width zone squeezed to zero length by a delete is dropped, an imported width zone ending past the lap no longer narrows the whole lap, and the SAME CIRCUIT question no longer lingers after closing or opens twice (#11028).

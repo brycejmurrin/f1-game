@@ -122,3 +122,15 @@ test("remapZones: an off-line insert splits by the point's foot; the closing seg
   const del = Z.remapZones({ bridges: [{ s: 0.3 }] }, old, [[0, 0], [400, 0], [0, 400]]);
   assert.equal(del.bridges.length, 0);
 });
+
+// #11028 G427: a width zone with one end on the delete's edge and the other inside the removed span
+// clamped both ends onto one point (s0 === s1): a pinch in preview that vanished on save. It is dropped.
+test("remapZones: a width zone squeezed to zero length at the edit's edge is dropped (#11028 G427)", () => {
+  const { Z } = load();
+  const old = [[0, 0], [400, 0], [400, 400], [0, 400]];   // point 1 at s 0.25, point 2 at 0.5
+  const neu = [[0, 0], [400, 0], [0, 400]];               // delete point 2: (0.25, 0.75) is removed
+  const r = Z.remapZones({ hwZones: [{ s0: 0.25, s1: 0.4, hw: 5 }, { s0: 0.05, s1: 0.4, hw: 6 }] }, old, neu);
+  assert.equal(r.hwZones.length, 1, JSON.stringify(r.hwZones));
+  assert.equal(r.hwZones[0].hw, 6, "a zone that keeps length is clipped, not dropped");
+  assert.ok(r.hwZones[0].s1 - r.hwZones[0].s0 > 0.1);
+});
