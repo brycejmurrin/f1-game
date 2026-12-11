@@ -7,7 +7,8 @@
 # Skips: APEX_SKIP_SESSION_INSTALL=1 (any host), or a missing package.json.
 # APEX_SESSION_START_DRY=1 changes nothing on disk (no install, no git config, no build, no browser): each step
 # reports what it would do, so tests can drive the real script.
-# The install is bounded (timeout 120 inside the hook's 300 s): a killed install still prints the line below.
+# Each install is bounded (npm ci and the browser install: timeout 120 each, inside the hook's 300 s): a killed
+# install still prints the line below.
 
 ROOT="${CLAUDE_PROJECT_DIR:-$(cd "$(dirname "$0")/../.." && pwd)}"
 cd "$ROOT" || exit 0
@@ -79,7 +80,7 @@ if [ -n "$CHROMIUM" ] && [ -f "$CHROMIUM" ] && [ -x "$CHROMIUM" ]; then
   status+=("Chromium: present ($CHROMIUM)")
 elif [ "${APEX_SKIP_BROWSER_INSTALL:-}" = "1" ] || [ -n "$DRY" ]; then
   status+=("Chromium: MISSING (install skipped)")
-elif bash "$ROOT/tools/env/install-browsers.sh" >artifacts/session-browsers.log 2>&1; then
+elif timeout -k 5 120 bash "$ROOT/tools/env/install-browsers.sh" >artifacts/session-browsers.log 2>&1; then
   status+=("Chromium: installed")
 else
   status+=("Chromium: MISSING — run bash tools/env/install-browsers.sh (artifacts/session-browsers.log)")

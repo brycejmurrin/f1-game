@@ -39,6 +39,7 @@ boundary: a verb built at run time, a script file, or a path outside this list p
 Exit 2 refuses with the reason on stderr; exit 0 with no output lets the permission flow decide. The hook never
 returns a changed command: it only allows or refuses (auto mode refuses a hook-changed action from 2027-01-15, #9348).
 """
+import fnmatch
 import json
 import os
 import re
@@ -379,7 +380,7 @@ def rule_commit(cmds):
         if sub == "push" and not has_help(args):
             why = push_unsafe(args)
             if why:
-                refuse("git push %s: never (AGENTS.md §Gotchas: never force-push or --no-verify; .githooks/pre-push is the "
+                refuse("git push %s: never (AGENTS.md rule 12 and §Git branch & deploy: never force-push or --no-verify; .githooks/pre-push is the "
                        "push gate). Push your own branch plainly with 'git push -u origin <branch>'; a conflict is cured by "
                        "'node tools/ci/sync-pr.mjs <branch>', a merge commit, never a rewrite." % why)
 
@@ -426,14 +427,15 @@ PUSH_ARG_LONG = {"--repo", "--push-option", "--receive-pack", "--exec"}
 
 
 def push_hits_deploy(args):
-    """True when a `git push` argument list names the deploy branch as a destination (any refspec form) or mirrors."""
+    """True when a `git push` argument list names the deploy branch as a destination (any refspec form, a glob or the
+    `:` matching refspec included) or pushes every branch (`--mirror`, `--all`, `--branches`; #10480)."""
     pos, i = [], 0
     while i < len(args):
         a = args[i]
         if a == "--":
             pos += args[i + 1:]
             break
-        if a == "--mirror":
+        if a in ("--mirror", "--all", "--branches"):
             return True
         if a.startswith("--"):
             i += 2 if (a in PUSH_ARG_LONG) else 1
@@ -444,9 +446,14 @@ def push_hits_deploy(args):
         pos.append(a)
         i += 1
     for spec in pos[1:]:                    # pos[0] is the remote
-        dst = spec.lstrip("+").rsplit(":", 1)[-1]
+        bare = spec.lstrip("+")
+        if bare == ":":                     # the matching refspec: every branch both sides have, the deploy one too
+            return True
+        dst = bare.rsplit(":", 1)[-1]
         if re.sub(r"^refs/heads/", "", dst) == DEPLOY_BRANCH:
             return True
+        if "*" in dst and any(fnmatch.fnmatchcase(t, dst) for t in (DEPLOY_BRANCH, "refs/heads/" + DEPLOY_BRANCH)):
+            return True                     # a glob refspec (`refs/heads/*:refs/heads/*`) whose pattern covers it
     return False
 
 
