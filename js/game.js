@@ -2218,6 +2218,8 @@ async function menuIdle(current) {
 async function menuLampBake(current) {
   const step = current() && _atmo.prebakeLamps();
   while (step && current() && !step(8)) await new Promise((r) => setTimeout(r, 8));
+  // #10908: a dark explicit time of day lights here, on the bake's cache.
+  if (current() && raceTimeOfDay !== "default" && sessionDarkFor(Tracks.LIST[trackIdx])) applyRaceSettings();
   return !!step;
 }
 // AFTER THE BUILD, in this order: car assets; the warm frames (shader compile —
@@ -2342,6 +2344,9 @@ function scheduleFlybyTrack(settle) {
       prep.building = true;
       prep.step = loadTrackStepped(want, () => (prep.owner ? prep.owner() : current()), () => prep.beforeReplace).finally(() => { prep.building = false; });
       if (!(await prep.step) || !current()) return;
+      // The build reset `frame` to def.palette (loadTrack); only applyRaceSettings lights the CHOSEN time of day
+      // (#10908: a Day pick showed Bahrain's night palette). Day now; a dark one after the sliced lamp pre-bake (menuLampBake).
+      if (raceTimeOfDay !== "default" && !sessionDarkFor(Tracks.LIST[want])) applyRaceSettings();
       const key = prep.key;
       _menuGate.ready = key; _menuGate.track = track; if (!$("race-settings").hidden) raceSettings.repaintPlan();   // the stint bar waited for THIS circuit's pit complex
       // Its own slice, like each car below: the pit-sign atlas is a 1024^2 canvas.
@@ -4129,8 +4134,8 @@ function raceIntro(go) {
   // (startRace) "once the card is up", and startRace only reaches
   // applyRaceSettings() after loadTrack() and makeCars() — so the whole cinematic
   // played over a world nothing had lit for THIS session yet: pick dawn, watch a
-  // day loading screen. The TIME chip only calls scheduleFlybyTrack(), which
-  // rebuilds geometry and resolves no lighting at all. applyRaceSettings() is
+  // day loading screen. The TIME chip only calls scheduleFlybyTrack(), whose
+  // prep lights an explicit time only once its build lands (#10908). applyRaceSettings() is
   // idempotent by construction (every lighting-slider tick re-runs it), so this
   // costs one pass and startRace still re-applies after its rebuild.
   if (world) applyRaceSettings();
