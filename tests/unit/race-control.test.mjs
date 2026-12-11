@@ -1962,3 +1962,20 @@ test("green laps survive a red-flag restart's lap rewind without counting the re
   lead.lap = 2;
   assert.equal(R.shortRun(cars, 20).greenLaps, 1);
 });
+
+test("#10866 G022: a storm easing under a RED flag owes no SC-in cue when RED drops to green", () => {
+  const r = stormHazardRace(20);                  // twenty hazards: RED (RED_MIN 16)
+  r.adv(2);
+  assert.equal(r.rc.level, 4, "a red flag on top of the storm SC");
+  r.G.raceWeather = "rain";
+  r.adv(1 / 60);
+  assert.equal(r.rc.snapshot().wxR, 0, "no cue owed to a level above the SC");
+  let guard = 0;
+  while (r.rc.level && guard++ < 60) {
+    r.adv(1);
+    if (r.rc.takeRestart()) { r.setTotal(0); r.rc.clearHold(); }
+  }
+  assert.equal(r.rc.level, 0, "the restart brings the race back to GREEN");
+  r.adv(3);
+  assert.equal(stormIns(r.notes), 0, "no STORM EASING — SAFETY CAR IN THIS LAP under GREEN");
+});
