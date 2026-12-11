@@ -47,6 +47,7 @@ import {
 } from "../lib/output-paths.mjs";
 import { launchChromium, shutdown, sleep, startStaticServer } from "../lib/harness.mjs";
 import { fileURLToPath } from "node:url";
+import { isMain } from "../lib/is-main.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/[\\/]$/, "");
@@ -68,8 +69,7 @@ export function summarizeFlicker(scores) {
   return { mean, p90: sorted[Math.floor(scores.length * 0.1)], max: sorted[0] };
 }
 
-const invokedDirectly = !!process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1]);
-if (invokedDirectly) await main();
+if (isMain(import.meta.url)) await main();
 
 async function main() {
   const argv = process.argv.slice(2);

@@ -43,6 +43,7 @@ import {
 import { assertSafePathToken, resolveRepoDefault } from "../lib/output-paths.mjs";
 import { fileURLToPath } from "node:url";
 import { awaitPresentedFrame, screenshotPresentedCanvas } from "./probe-page.mjs";
+import { isMain } from "../lib/is-main.mjs";
 import { argReader, exitIfHelp } from "../lib/cli-args.mjs";
 import { loadAllModels, reportCaptureFallbacks } from "./capture-fallbacks.mjs";
 
@@ -56,8 +57,7 @@ export const BLANK_SHOT_BYTES = 5000;
 export function blankShots(shots) { return shots.filter((s) => !(s.bytes >= BLANK_SHOT_BYTES)); }
 export function compareExitCode(shots) { return blankShots(shots).length ? 1 : 0; }
 
-const invokedDirectly = !!process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1]);
-if (invokedDirectly) await main();
+if (isMain(import.meta.url)) await main();
 
 async function main() {
   const argv = process.argv.slice(2);
