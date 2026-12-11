@@ -18,7 +18,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Session } from "node:inspector";
-import { measure, measureLedger, LEDGER_SCENARIO, LEDGER_MAX_DELTA_KB, compare, loadBaseline, SCENARIO, MAX_RATIO, poster, sampleAllocations, calibrateBoxedSize, splitSamples } from "../../tools/perf/vm-alloc-census.mjs";
+import { measure, measureLedger, LEDGER_SCENARIO, LEDGER_MAX_DELTA_KB, compare, loadBaseline, SCENARIO, MAX_RATIO, poster, sampleAllocations, calibrateBoxedSize, splitSamples, censusExitCode } from "../../tools/perf/vm-alloc-census.mjs";
 
 test("the baseline describes the scenario the census runs", () => {
   const base = loadBaseline();
@@ -72,4 +72,14 @@ test("#6941 ledger row: recording the frame phases adds no objects per frame, an
   for (const k of ["input", "physics", "update", "ai", "car.brake", "car.long", "car.lat", "car.bike", "car.adv", "collide", "camera", "audio", "render", "present", "hud"]) {
     assert.ok(Number.isFinite(m.p99[k]), `phase ${k} has a p99 in the artifact`);
   }
+});
+
+test("the ledger row the log calls gated really gates: a recorder delta over the limit exits 1 (hunt #10784 row 11)", () => {
+  const ok = { ok: true };
+  assert.equal(censusExitCode(ok, { marksDeltaKb: LEDGER_MAX_DELTA_KB + 0.01 }), 1, "a stub ledger over the limit must exit 1");
+  assert.equal(censusExitCode(ok, { marksDeltaKb: NaN }), 1, "a ledger with no reading must not pass");
+  assert.equal(censusExitCode(ok, { marksDeltaKb: LEDGER_MAX_DELTA_KB }), 0);
+  assert.equal(censusExitCode(ok, { marksDeltaKb: -0.01 }), 0);
+  assert.equal(censusExitCode(ok, null), 0, "--update runs no ledger");
+  assert.equal(censusExitCode({ ok: false }, { marksDeltaKb: 0 }), 1, "the step verdict still gates");
 });
