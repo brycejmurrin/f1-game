@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { isMain } from "../lib/is-main.mjs";
 import { CAPTURE_CELL_ID_SCHEMA, validCaptureCellId } from "./capture-set-evidence.mjs";
+import { HUD_MOCK_CELL_ID, validHudMockCellId } from "./hud-resource-evidence.mjs";
 
 const MAX_SOURCES = 12;
 const MAX_EVIDENCE_BYTES = 6 * 1024 * 1024;
@@ -44,7 +45,8 @@ export const EVIDENCE_PACK_SCHEMA = {
         properties: {
           jobId: { type: "string", pattern: JOB_ID.source, description: "Job ID returned by apex_job_start." },
           role: { type: "string", enum: Object.keys(EVIDENCE_TYPES), description: "Role shown in the job's evidence link." },
-          cellId: CAPTURE_CELL_ID_SCHEMA,
+          cellId: { ...CAPTURE_CELL_ID_SCHEMA, maxLength: 120, pattern: HUD_MOCK_CELL_ID.source,
+            description: "Capture-set cell id when role is capture (lowercase, hyphen, at most 32 characters), or the hud_mock cell id when role is shot." },
           version: { type: "string", pattern: VERSION.source, minLength: 71, maxLength: 71,
             description: "Optional exact SHA-256 version from an earlier evidence pack or page." },
         },
@@ -61,11 +63,17 @@ function hasOnlyKeys(value, keys) {
     && Object.keys(value).every(key => keys.includes(key));
 }
 
+function validEvidenceCellId(role, cellId) {
+  if (role === "capture") return validCaptureCellId(cellId);
+  if (role === "shot") return validHudMockCellId(cellId);
+  return false;
+}
+
 function validSource(source) {
   return hasOnlyKeys(source, ["jobId", "role", "version", "cellId"])
     && Object.hasOwn(source, "jobId") && typeof source.jobId === "string" && JOB_ID.exec(source.jobId)?.[0] === source.jobId
     && Object.hasOwn(source, "role") && typeof source.role === "string" && Object.hasOwn(EVIDENCE_TYPES, source.role)
-    && (!Object.hasOwn(source, "cellId") || (source.role === "capture" && validCaptureCellId(source.cellId)))
+    && (!Object.hasOwn(source, "cellId") || validEvidenceCellId(source.role, source.cellId))
     && (!Object.hasOwn(source, "version") || (typeof source.version === "string" && source.version.length === 71 && VERSION.test(source.version)));
 }
 

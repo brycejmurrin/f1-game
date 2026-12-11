@@ -474,7 +474,8 @@ const RaceControl = (function () {
       enabled = !!on;
       port.writeCaution(enabled);
       // …not a RED: its procedure still owes the restart (#8345 F4).
-      if (!enabled && !isRed(st.caution.level)) reset();
+      // …and a script hold outlives it: real-race re-holds only on a change (#10720).
+      if (!enabled && !isRed(st.caution.level)) { const h = st.scriptHeld, c = st.scriptCause; reset(); st.scriptHeld = h; st.scriptCause = c; rehold(); }
       return enabled;
     }
 
@@ -692,7 +693,7 @@ const RaceControl = (function () {
       // The episode clock off the wire: at least the host's time at this level
       // (a guest that takes race control over keeps capping from there).
       if (st.caution.level === LEVEL.GREEN || prev === LEVEL.GREEN) { st.flagAgeT = 0; st.flagPeak = 0; }
-      if (st.caution.level > st.flagPeak) st.flagPeak = st.caution.level;
+      if (st.caution.level > st.flagPeak) { st.flagPeak = st.caution.level; st.flagAgeT = 0; }
       st.flagAgeT = Math.max(st.flagAgeT, st.caution.sinceT);
       flag(prev, st.caution.level);
       // Same snapshot (#8342 row 1). A field that is absent leaves the local
@@ -773,6 +774,8 @@ const RaceControl = (function () {
       // owed to a SC a hazard or script hold still carries (#8171), paid on the
       // tick that holder lets the level go. An ease (not known ahead) holds a
       // carried SC 0.5 s past its cue; a window end (known) is cued 15 s ahead.
+      // RED replaced the SC that cue was owed to (G022).
+      if (st.wxR < 0 && st.caution.level > SC) st.wxR = 0;
       if (st.wxR < 0 && st.caution.level < SC) wxCue(0);
       if (!storm) {
         if (st.stormSince != null) Log.info("race", "storm eased raceT=" + t.toFixed(1));
@@ -802,7 +805,7 @@ const RaceControl = (function () {
     const wxCarries = () => st.holdOwned && st.wxHeld >= SC && st.caution.level === SC && st.scriptHeld < SC;
     function wxCue(r) { st.wxR = r; port.announce("STORM EASING — SAFETY CAR IN THIS LAP", 3, "info"); }
     // Drop the storm hold. Uncued while another holder keeps the SC: owe the cue (-1).
-    function wxRelease() { const owe = !(st.wxR > 0); st.wxHeld = 0; rehold(); st.wxR = owe && st.caution.level >= SC ? -1 : 0; }
+    function wxRelease() { const owe = !(st.wxR > 0); st.wxHeld = 0; rehold(); st.wxR = owe && st.caution.level === SC ? -1 : 0; }
 
     // The one-shot restart request at the end of a red-flag procedure.
     function takeRestart() { const r = st.restartWanted; st.restartWanted = false; return r; }

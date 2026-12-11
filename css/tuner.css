@@ -1392,10 +1392,11 @@ body:has(> #garrival:not([hidden])) #overlay { opacity: 0; pointer-events: none;
 
 /* ---------- UI Fit r6: lighting over flyby stacked dock (#lighting / #lt-*) ----------
    Survey rank 5: both inners are position:fixed to the same insets, so on a
-   short landscape dock they paint on top of each other and #lt-rows is
-   unusable (measured 852x344: two 380x307 sheets at 405,8). Standalone
+   short landscape dock the later #flyby paints over #lighting (a child z-index
+   cannot leave #lighting) and #lt-rows is unusable (measured 852x344). Standalone
    lighting / camera / flyby keep their own carves; this block matches only
    when BOTH #lighting and #flyby are open. Flyby tap floors (#1774) stay. */
+  body:has(> #lighting:not([hidden])):has(> #flyby:not([hidden])) #lighting { z-index: var(--z-tuner-stack); }
   body:has(> #lighting:not([hidden])):has(> #flyby:not([hidden])) #lighting-inner {
     z-index: var(--z-tuner-stack);
   }

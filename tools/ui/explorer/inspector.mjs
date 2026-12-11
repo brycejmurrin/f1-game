@@ -287,6 +287,19 @@ export function inspectUI(options = {}) {
 
 export async function installInspector(page) { return page.evaluate(inspectUI, { install: true }); }
 
+/** Checkpoint keys a record can disagree on. No userAgent or appearance, so provenance stays bounded.
+ *  Kept here, not in ui-device-profile.mjs: that module imports playwright, and the MCP server imports this file. */
+export function boundUIMeasurement(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const width = raw.viewport?.width, height = raw.viewport?.height, dpr = raw.deviceScaleFactor;
+  const bp = raw.breakpoints || {};
+  return {
+    viewport: { width: Number.isFinite(width) ? width : null, height: Number.isFinite(height) ? height : null },
+    deviceScaleFactor: Number.isFinite(dpr) ? dpr : null,
+    breakpoints: { portrait760: bp.portrait760 === true, landscape500: bp.landscape500 === true },
+  };
+}
+
 /** Browser-computed values plus matched source declarations; never guesses cascade winners. */
 export async function inspectPage(page, { root, styles, source = null, audits = null } = {}) {
   const report = await page.evaluate(inspectUI, { root });
@@ -337,7 +350,7 @@ export function diffInspections(before, after) {
 }
 
 /** Explicit viewport mutation only. Reuse the current tab/state; never guess a screen's opener or change saved settings. */
-export async function inspectResponsive(page, { viewports, root, styles, roundTrip = false, source = null, audits = null } = {}) {
+export async function inspectResponsive(page, { viewports, root, styles, roundTrip = false, source = null, audits = null, measure = null } = {}) {
   if (!Array.isArray(viewports) || viewports.length < 1 || viewports.length > 8 || viewports.some(v => !v || !Number.isInteger(v.width) || !Number.isInteger(v.height) || v.width < 240 || v.width > 3840 || v.height < 240 || v.height > 2160))
     throw new RangeError("viewports must contain 1..8 sizes: integer width 240..3840, height 240..2160");
   if (typeof roundTrip !== "boolean") throw new TypeError("roundTrip must be boolean");
@@ -349,7 +362,10 @@ export async function inspectResponsive(page, { viewports, root, styles, roundTr
     for (const { viewport, sourceIndex, phase } of sequence) {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       const { settlement, inspection } = await inspectSettled(page, { root, styles, source, audits });
+      // Measure while this viewport is current. A reading after the sweep sees the restored session, not this record.
+      const measured = typeof measure === "function" ? boundUIMeasurement(await measure()) : undefined;
       records.push({ requestedViewport: { width: viewport.width, height: viewport.height }, sourceIndex, phase, settlement, inspection,
+        ...(measured ? { measured } : {}),
         diff: records.length ? diffInspections(records.at(-1).inspection, inspection) : null });
     }
   } finally { await page.setViewportSize(originalViewport); }

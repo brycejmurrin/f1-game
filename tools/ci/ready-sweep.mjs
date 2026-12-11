@@ -44,7 +44,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { api as githubApi, REPO } from "./github-api.mjs";
-import { getAll, labelsOf, batchMembers, closingIssues } from "./lib/gh-rows.mjs";
+import { getAll, labelsOf, batchMembers, linkedIssues } from "./lib/gh-rows.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
 import { measure as measureQueue } from "./queue-depth.mjs";
 import { claimState, refsIssue } from "./open-pr.mjs";
@@ -102,7 +102,8 @@ export const LAUNCH_SKIP = ["claimed", "blocked", "needs-decision", "epic", "bat
 export function launchableReady(issues, prs, repo = REPO) {
   const member = new Set();
   for (const b of issues) if (has(b, "batch")) for (const n of batchMembers(b.body)) member.add(n);
-  const closed = new Set(prs.flatMap((p) => closingIssues(p.body, repo)));
+  // `Refs #n` counts too: open-pr writes it for a batch member, whose PR closes nothing (#10649 1).
+  const closed = new Set(prs.flatMap((p) => linkedIssues(p.body, repo)));
   const taken = (i) => closed.has(Number(i.number)) || (has(i, "batch") && batchMembers(i.body).some((n) => closed.has(n)));
   return issues.filter((i) => !i.pull_request && has(i, "ready") && !LAUNCH_SKIP.some((l) => has(i, l))
     && !member.has(Number(i.number)) && !taken(i));
@@ -271,8 +272,23 @@ const USAGE = `usage: node tools/ci/ready-sweep.mjs [--json] [--days <n>] [--now
   Writes nothing: no label, comment or close. Run it on the deploy tip; a stale checkout judges the wrong tree.
   exit 0 = swept; 1 = usage; 3 = GitHub could not be read.`;
 
+const BOOL_FLAGS = new Set(["--json", "--claims"]);
+const VALUE_FLAGS = new Set(["--days", "--now", "--issue", "--hours", "--sessions"]);
+/** The first argument that is not a known flag (or a known flag's value), else null. Pure. */
+export function unknownFlag(argv) {
+  for (let i = 0; i < argv.length; i++) {
+    if (BOOL_FLAGS.has(argv[i])) continue;
+    if (VALUE_FLAGS.has(argv[i])) { i++; continue; }
+    return argv[i];
+  }
+  return null;
+}
+
 export function main(argv, { api = githubApi, log = console.log, now = Date.now, tree = diskTree(), queue = () => measureQueue({ request: api }), read = (f) => fs.readFileSync(f, "utf8") } = {}) {
   exitIfHelp(argv, USAGE);
+  // An unknown or misspelt flag is a usage error, never a silent full sweep (#10649 2).
+  const unknown = unknownFlag(argv);
+  if (unknown) { log(`ready-sweep: unknown argument ${unknown}`); log(USAGE); return 1; }
   const val = (name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined; };
   const days = val("--days") === undefined ? 7 : Number(val("--days"));
   const when = val("--now") ? Date.parse(val("--now")) : now();

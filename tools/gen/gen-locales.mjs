@@ -27,6 +27,36 @@ function sha8(text) {
 
 const walkJs = (dir) => walkSource(dir, { match: (name) => name.endsWith(".js") });
 
+const SIMPLE_ESCAPES = { n: "\n", t: "\t", r: "\r", b: "\b", f: "\f", v: "\v", 0: "\0" };
+
+/** Decode the JS escape whose body starts at `k` (just past the backslash): { value, end } or null (#10917). */
+function decodeEscape(text, k) {
+  if (k >= text.length) return null;
+  const c = text[k];
+  if (c === "u") {
+    if (text[k + 1] === "{") {
+      const close = text.indexOf("}", k + 2);
+      const hex = close < 0 ? "" : text.slice(k + 2, close);
+      if (!/^[0-9a-fA-F]{1,6}$/.test(hex)) return null;
+      return { value: String.fromCodePoint(parseInt(hex, 16)), end: close + 1 };
+    }
+    const hex = text.slice(k + 1, k + 5);
+    if (!/^[0-9a-fA-F]{4}$/.test(hex)) return null;
+    return { value: String.fromCharCode(parseInt(hex, 16)), end: k + 5 };
+  }
+  if (c === "x") {
+    const hex = text.slice(k + 1, k + 3);
+    if (!/^[0-9a-fA-F]{2}$/.test(hex)) return null;
+    return { value: String.fromCharCode(parseInt(hex, 16)), end: k + 3 };
+  }
+  if (c === "\r") return { value: "", end: text[k + 1] === "\n" ? k + 2 : k + 1 };   // line continuation
+  if (c === "\n" || c === "\u2028" || c === "\u2029") return { value: "", end: k + 1 };
+  if (Object.prototype.hasOwnProperty.call(SIMPLE_ESCAPES, c) && !(c === "0" && /[0-9]/.test(text[k + 1] || ""))) {
+    return { value: SIMPLE_ESCAPES[c], end: k + 1 };
+  }
+  return { value: c, end: k + 1 };   // \' \" \\ and identity escapes
+}
+
 /** Read a JS string literal starting at `i` (must point at ' or "). Returns { value, end } or null. */
 export function readStringLiteral(text, i) {
   const q = text[i];
@@ -36,9 +66,10 @@ export function readStringLiteral(text, i) {
   while (j < text.length) {
     const ch = text[j];
     if (ch === "\\") {
-      if (j + 1 >= text.length) return null;
-      out += text[j + 1];
-      j += 2;
+      const esc = decodeEscape(text, j + 1);
+      if (!esc) return null;
+      out += esc.value;
+      j = esc.end;
       continue;
     }
     if (ch === q) return { value: out, end: j + 1 };
@@ -64,6 +95,8 @@ export function extractMessageCalls(text) {
     if (!keyLit) continue;
     if (/[+]/.test(text.slice(keyLit.end, Math.min(text.length, keyLit.end + 8)))) continue;
     i = keyLit.end;
+    // depth counts ( [ { together: only a string at depth 1 is a call argument; one inside a
+    // vars object or a nested call is not the English default (#10917).
     let depth = 1;
     let lastStr = null;
     while (i < text.length && depth > 0) {
@@ -71,12 +104,12 @@ export function extractMessageCalls(text) {
       if (ch === '"' || ch === "'") {
         const lit = readStringLiteral(text, i);
         if (!lit) break;
-        lastStr = lit.value;
+        if (depth === 1) lastStr = lit.value;
         i = lit.end;
         continue;
       }
-      if (ch === "(") depth++;
-      else if (ch === ")") {
+      if (ch === "(" || ch === "[" || ch === "{") depth++;
+      else if (ch === ")" || ch === "]" || ch === "}") {
         depth--;
         if (depth === 0) break;
       }
@@ -136,6 +169,17 @@ function radioPools() {
   return out;
 }
 
+/** A translated locale's manifest row with hash and key count recomputed from its file, so the
+ *  runtime's `?v=<hash>` busts the cache when the translation changes (#10917). */
+export function localeRow(root, id, prev) {
+  const abs = path.join(root, "locales", id + ".json");
+  if (!fs.existsSync(abs)) return prev;
+  const text = fs.readFileSync(abs, "utf8");
+  let keys = prev && prev.keys;
+  try { keys = Object.keys(JSON.parse(text)).filter((k) => !k.startsWith("_")).length; } catch (_) { /* lint reports it */ }
+  return { ...prev, hash: sha8(text), keys };
+}
+
 export function generate(root = ROOT) {
   const keys = scanCallSites(root);
   for (const [k, v] of Object.entries(radioPools())) keys.set(k, v);
@@ -151,7 +195,7 @@ export function generate(root = ROOT) {
       const prev = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
       for (const id of Object.keys(prev)) {
         if (id === "en") continue;
-        manifest[id] = prev[id];
+        manifest[id] = localeRow(root, id, prev[id]);
       }
     } catch (_) { /* fresh */ }
   }

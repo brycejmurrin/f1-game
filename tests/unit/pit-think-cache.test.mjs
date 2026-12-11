@@ -37,7 +37,7 @@ function session({ level = 0, weather = "dry", wetness = 0, fallback = false } =
     pitPlan: { stops: 1, seq: ["medium", "hard"], lapsAt: [12], pitLossLaps: 0.2 },
     ...props,
   });
-  return { pits, G, state, counts, car, T };
+  return { pits, G, state, counts, car, T, ctx };
 }
 
 test("one lazy weather/caution read serves the AI field in a step", () => {
@@ -146,4 +146,56 @@ test("bracketed and live paths produce identical real strategy decisions and car
   assert.equal(treadPairs.size, 9, "every desired/fitted tread match and mismatch pair");
   assert.ok(weatherPays > 0 && weatherRefused > 0, `both payback branches covered: ${weatherPays} paid, ${weatherRefused} refused`);
   assert.equal(cases, 288);
+});
+
+test("a lap-1 wet-arc step reads the reference pole once for 20 AI cars, with the same tread calls (#10752)", () => {
+  const s = session({ weather: "rain", wetness: 0.5 });
+  let poles = 0;
+  s.G.referencePole = () => { poles++; return 90; };
+  s.G.weatherArc = { cell: { at: 0 }, w0: 0.1, t: 30 };
+  const seen = [];
+  s.pits.stepBegin(); s.pits.stepEnd();   // the bracket alone reads nothing
+  s.ctx.WeatherArc = { showerStopPays: (arc, want, entry, finish) => { seen.push(entry, finish); return entry < arc.t + 46 && finish > entry; } };
+  const field = () => Array.from({ length: 20 }, (_, i) => s.car({ lap: 1, s: 200 + i * 250, lastLap: 0 }));
+  const live = field().map((c) => s.pits.recommendedTread(c));
+  const liveSeen = seen.splice(0);
+  assert.equal(poles, 20, "outside the bracket every call is live");
+  poles = 0;
+  s.pits.stepBegin();
+  for (const c of field()) s.pits.think(c);
+  s.pits.stepEnd();
+  assert.equal(poles, 1, "one pole read serves the step (think reaches recommendedTread)");
+  seen.splice(0);
+  s.pits.stepBegin();
+  const cached = field().map((c) => s.pits.recommendedTread(c));
+  s.pits.stepEnd();
+  assert.deepEqual(cached, live, "recommendedTread is unchanged by the memo");
+  assert.deepEqual(seen, liveSeen, "the same entry/finish times reach showerStopPays");
+  assert.deepEqual([...new Set(live)].sort(), [0, 1], "both shower verdicts are covered");
+});
+
+test("SimState's pitStep part round-trips the live memo record and stays neutral between steps (#10752)", () => {
+  const s = session({ weather: "rain", wetness: 0.5 });
+  for (const path of ["js/race/lap-record.js", "js/race/car-fields.js", "js/core/sim-state.js"])
+    vm.runInContext(readFileSync(new URL("../../" + path, import.meta.url), "utf8"), s.ctx, { filename: absSrc(path) });
+  const SS = vm.runInContext("SimState", s.ctx);
+  s.G.referencePole = () => 90;
+  s.pits.stepBegin(); s.pits.think(s.car({ lap: 1 })); s.pits.stepEnd();
+  const snap = SS.capture(s.G).parts.pitStep;
+  assert.equal(snap.flag, false, "between steps the bracket is off");
+  assert.equal(snap.reads, 0, "between steps no read is served from the memo");
+  assert.equal(snap.tread, 1); assert.equal(snap.wetLast, 0.5);
+  s.pits.stepBegin(); s.G.raceWeather = "dry"; s.state.wetness = 0; s.pits.recommendedTread(s.car()); s.pits.stepEnd();
+  assert.equal(SS.capture(s.G).parts.pitStep.tread, 0);
+  SS.restore({ v: SS.VERSION, parts: { pitStep: snap } }, s.G);
+  assert.deepEqual(SS.capture(s.G).parts.pitStep, snap, "restore puts the record back exactly");
+  assert.equal(s.pits.recommendedTread(s.car()), 0, "outside the bracket a restored memo is never read");
+  s.pits.stepBegin(); s.pits.recommendedTread(s.car()); const mid = SS.capture(s.G).parts.pitStep; s.pits.stepEnd();
+  assert.equal(mid.flag, true, "a capture inside the bracket sees it on");
+  SS.restore({ v: SS.VERSION, parts: { pitStep: mid } }, s.G);
+  const back = SS.capture(s.G).parts.pitStep;
+  assert.equal(back.flag, false, "a restore is neutral by construction"); assert.equal(back.reads, 0);
+  SS.clear(s.G);
+  assert.equal(SS.capture(s.G).parts.pitStep.reads, 0);
+  assert.equal(SS.capture(s.G).parts.pitStep.tread, 0);
 });

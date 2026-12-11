@@ -5,7 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { GH_MAX_BUFFER, admitOf, boardSnapshot, changedRows, main, archiveLine, archiveRows, collect, costOf, dedupeTries, esc, freeStaleClaims, inputsLine, isRed, launchVerdict, mergeRate, orchHealth, parseChangelog, renderBoard, roleOf, rowsOf, safeUrl, spendByRole, spendRoleOf, spendRows, whereOf } from "../../tools/ci/status-board.mjs";
+import { GH_MAX_BUFFER, LAUNCH, admitOf, boardSnapshot, changedRows, main, archiveLine, archiveRows, collect, costOf, dedupeTries, esc, freeStaleClaims, inputsLine, isRed, launchVerdict, mergeRate, orchHealth, parseChangelog, renderBoard, roleOf, rowsOf, safeUrl, spendByRole, spendRoleOf, spendRows, whereOf } from "../../tools/ci/status-board.mjs";
 
 test("roleOf maps launch tags and titles to roles", () => {
   const cases = [
@@ -350,4 +350,18 @@ test("--since <file> prints only rows whose state changed, plus admit; the plain
   assert.deepEqual(changedRows(boardSnapshot({ board: [pr(9)] }), boardSnapshot({ board: [pr(9)] })), []);
   // A typo is a usage error, not a silent full board.
   assert.throws(() => main(["--sinse", snap], { gh: offline, now: NOW, log: () => {} }), (e) => e.exitCode === 2);
+});
+
+test("Launch rules text derives from the verdict's LAUNCH numbers, with no rule the verdict lacks (#10651 item 2)", () => {
+  const html = renderBoard({});
+  const nothing = html.match(/<tr><td>Nothing new<\/td><td class="t">(.*?)<\/td>/)[1];
+  // launchVerdict has no 7-PR rule, so the row names none.
+  assert.deepEqual([parseInt(nothing, 10), / admit is 0: /.test(nothing), nothing.includes("7+ PRs")], [LAUNCH.intakePause, true, false]);
+  const worker = html.match(/<tr><td>Worker<\/td><td class="t">.*?fewer than (\d+) in flight.*?<\/td><td>(\d+) a cycle<\/td>/).slice(1).map(Number);
+  assert.deepEqual(worker, [LAUNCH.inFlightMax, LAUNCH.admitMax]);
+  // The verdict stops at exactly the row's intake number, and admit clamps at the row's cap.
+  const stop = (n) => launchVerdict({ tipState: "success", batches: Array.from({ length: n }, (_, i) => ({ number: i })) }).some(([k, t]) => k === "stop" && /Intake pause/.test(t));
+  assert.deepEqual([stop(LAUNCH.intakePause - 1), stop(LAUNCH.intakePause)], [false, true]);
+  const merged = Array.from({ length: 600 }, (_, i) => ({ title: `pr ${i}`, at: new Date(Date.UTC(2026, 11, 10, 12) - i * 30e3).toISOString() }));
+  assert.equal(admitOf({ merged, now: Date.UTC(2026, 11, 10, 12) }).admit, LAUNCH.admitMax);
 });

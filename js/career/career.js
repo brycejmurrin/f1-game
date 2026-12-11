@@ -66,6 +66,7 @@ const CRAFT_REP = 6;         // reputation per unit of craft either side of BASE
 const CRAFT_REP_MIN = -0.75, CRAFT_REP_MAX = 1.5;
 
 const HISTORY_MAX = 10;
+const CAREER_SEASONS = 5;   // then read-only (#10581)
 const DEV_MAX = 12;
 const EXP_MAX = 40;
 
@@ -304,6 +305,8 @@ function holdPointer(wanted) {
   return true;
 }
 let lastSave = { ok: true, durable: true, reason: null };
+let sealing = false;
+const isEnded = () => !!(career && career.ended);
 function writeResult(key, value, options) {
   if (typeof store.write === "function") return store.write(key, value, options);
   const durable = store.set(key, value, options) !== false;
@@ -315,6 +318,10 @@ function save(options) {
   if (calendarProtection) { lastSave = { ok: false, durable: false, reason: "calendar-unavailable" }; return career; }
   if (unsupportedSlot(slotFlavour, slotIdx)) {
     lastSave = { ok: false, durable: false, reason: blockedReason(slotFlavour, slotIdx) };
+    return career;
+  }
+  if (isEnded() && !sealing) {
+    if (!options?.migration) lastSave = { ok: false, durable: false, reason: "ended" };
     return career;
   }
   if (career) {
@@ -350,6 +357,12 @@ function keep(before) {
   if (seasonRef && career.season) { replace(seasonRef, career.season); career.season = seasonRef; }
   return false;
 }
+// A deleted slot's setup sheets go with it.
+function dropSheets(f, n) {
+  if (typeof store.knownKeys !== "function") return;
+  const prefix = `careerSetup.${f}.${n}.`;
+  for (const k of store.knownKeys()) if (k.startsWith(prefix)) store.set(k, undefined);
+}
 // Wipes the LIVE slot only. The other five are untouched — deleting one career
 // must never be a way to lose the others.
 function clear() {
@@ -365,6 +378,7 @@ function clear() {
   // Write first: a refused delete leaves the career in memory (still on disk), not a ghost-cleared one.
   lastSave = writeResult(liveSlotKey(), null);
   if (!lastSave.ok) return lastSave;
+  if (lastSave.durable) dropSheets(slotFlavour, slotIdx);
   career = null;
   armRevision();
   applyRegs();      // no career, no regulations
@@ -391,7 +405,8 @@ function slotInfo(c, f, i) {
     team: c.team, teamName: c.myTeamIdentity && c.myTeamIdentity.customTeam ? c.myTeamIdentity.customTeam.name : team ? team.name : (c.team == null ? "" : String(c.team)),
     code: c.driver ? c.driver.code : "", name: c.driver ? c.driver.name : "",
     money: c.money, rep: c.rep,
-    seasons: tally.seasons + 1,
+    ended: c.ended?.reason,
+    seasons: tally.seasons + (c.ended && !c.results?.length ? 0 : 1),
     titles: tally.titles,
     wins: tally.wins + (c.results || []).filter((r) => r.p === 1).length,
   };
@@ -428,7 +443,7 @@ function selectSlot(flavour, i) {
     // row 6). A read-only career (revision conflict, calendar protection,
     // newer-build slot) holds nothing newer than disk, so it may leave with a
     // warning; any other refusal (the writer lock) keeps the switch from happening.
-    if (!saveKept() && !careerConflict && !calendarProtection && !unsupportedSlot(slotFlavour, slotIdx)) return { ...saveStatus(), ok: false };
+    if (!saveKept() && !careerConflict && !calendarProtection && !isEnded() && !unsupportedSlot(slotFlavour, slotIdx)) return { ...saveStatus(), ok: false };
   }
   slotFlavour = f;
   slotIdx = n;
@@ -456,30 +471,29 @@ function deleteSlot(flavour, i, expectedRevision, options) {
   const key = slotKey(f, n);
   // The slot card can outlive a foreign write. Its observed revision must
   // still be current when the second DELETE tap commits.
-  if ((f === slotFlavour && n === slotIdx && (careerConflict ||
-       stale())) ||
+  // Another slot's result never touches the live save's status (#10656 K3).
+  const live = f === slotFlavour && n === slotIdx;
+  if ((live && (careerConflict || stale())) ||
       (expectedRevision != null && (store.keyRevision?.(key) ?? expectedRevision) !== expectedRevision)) {
-    lastSave = { ok: false, durable: false, reason: "conflict" };
-    if (f === slotFlavour && n === slotIdx) careerConflict = true;
-    return Object.assign({}, lastSave);
+    const refused = { ok: false, durable: false, reason: "conflict" };
+    if (live) { lastSave = refused; careerConflict = true; }
+    return Object.assign({}, refused);
   }
-  lastSave = writeResult(key, null, options);
-  if (!lastSave.ok) return Object.assign({}, lastSave);
+  const res = writeResult(key, null, options);
+  if (live) lastSave = res;
+  if (!res.ok) return Object.assign({}, res);
   protectedRaw.delete(key);
-  if (lastSave.durable && typeof store.knownKeys === "function") {
-    const prefix = `careerSetup.${f}.${n}.`;
-    for (const k of store.knownKeys()) if (k.startsWith(prefix)) store.set(k, undefined);
-  }
-  if (f === slotFlavour && n === slotIdx) {
+  if (res.durable) dropSheets(f, n);
+  if (live) {
     career = null; calendarProtection = null;
     // load() is pure (#7338 C), so the delete owns the repoint: the pointer names the slot
     // the next load() lands on, never the deleted one (other tabs and exports read it).
     // slot() follows the pointer, and the revision is armed for that slot.
-    const first = lastSave.durable && firstSaved();
+    const first = res.durable && firstSaved();
     if (first) { store.set("careerSlot", `${first[0]}:${first[1]}`); slotFlavour = first[0]; slotIdx = first[1]; }
     armRevision(); applyRegs(); identityChanged();
   }
-  return Object.assign({}, lastSave);
+  return Object.assign({}, res);
 }
 function slotRevision(flavour, i) { return store.keyRevision?.(slotKey(flavourIn(flavour), slotIn(i))) ?? null; }
 // The live slot's revision as this module last ARMED it (load / own save), or
@@ -1053,7 +1067,9 @@ function grant(n) {
   // Only an omitted amount means the default: grant(0) granted GRANT (#7366).
   // Nothing to add (0, negative, not a number) is a refusal, not a success.
   const add = n === undefined ? GRANT : Math.round(Number(n));
-  if (!(add > 0)) return null;
+  // Infinity passes `add > 0` and poisons career.money. apex.js filters its
+  // own caller; the rule itself refuses anything that is not a finite credit.
+  if (!Number.isFinite(add) || !(add > 0)) return null;
   return commit(() => { career.money += add; }) ? career.money : null;
 }
 const charge = (cost) => (freeMoney() ? 0 : cost);
@@ -1115,19 +1131,22 @@ function sponsorAt(round) {
   const team = teamOf(career.team) || { tier: 2 };
   let { start, idx, kind } = sponsorSlot(round);
   if (!kind) return null;
-  // The LAST window is cut at the finale (rollover clears the books); a cut window asks and pays pro rata.
+  // The slot is tiled by the primary kind, then cut at the finale. A pick can
+  // shorten it to the kind actually running (double's 6 → clean's 4) and never
+  // extends it. Scan, ask and settlement all use that length.
   const rounds = calendarOf(career).length;   // 0: no calendar known, leave the window whole
-  const window = rounds > 0 ? Math.max(1, Math.min(kind.window, rounds - start)) : kind.window;
-  const part = window / kind.window;
-  const full = kind.value(team);
-  const value = part < 1 && kind.type !== "clean" ? Math.max(1, Math.ceil(full * part)) : full;
-  const pay = part < 1 ? Math.round(kind.pay * part) : kind.pay;
+  const slot = rounds > 0 ? Math.max(1, Math.min(kind.window, rounds - start)) : kind.window;
   const selected = career.sponsorPicks && career.sponsorPicks[career.year + ":" + idx];
   if (selected === 1) kind = SPONSOR_KINDS[(SPONSOR_KINDS.indexOf(kind) + 1) % SPONSOR_KINDS.length];
-  const target = kind.value(team);
-  const altPart = Math.min(1, window / kind.window), cw = selected === 1 ? Math.min(window, kind.window) : window;
-  const selectedValue = selected === 1 ? (kind.type === "clean" ? cw : Math.max(1, Math.ceil(target * altPart))) : value;
-  const selectedPay = selected === 1 ? Math.round(kind.pay * altPart) : pay;
+  const window = Math.min(slot, kind.window);
+  const part = window / kind.window;
+  const full = kind.value(team);
+  const scaled = part < 1 && kind.type !== "clean" ? Math.max(1, Math.ceil(full * part)) : full;
+  const pay = part < 1 ? Math.round(kind.pay * part) : kind.pay;
+  // Clean asks for every round of its window. On the primary offer the stored
+  // value stays the catalog figure, including when the finale cuts the window.
+  const need = kind.type === "clean" ? window : scaled;
+  const value = kind.type === "clean" && selected !== 1 ? full : need;
   const rows = (career.results || []).filter((r) => r.r >= start && r.r < start + window);
   let done = 0;
   for (const r of rows) {
@@ -1136,17 +1155,23 @@ function sponsorAt(round) {
     else if (kind.type === "double") done += r.double ? 1 : 0;
     else if (kind.type === "clean") done += (!r.dnf && r.clean) ? 1 : 0;
   }
-  const need = kind.type === "clean" ? cw : selectedValue;
   return {
-    type: kind.type, value: selectedValue, window, pay: selectedPay,
+    type: kind.type, value, window, pay,
     start, end: start + window - 1, idx,
     done, need, met: done >= need,
     possible: kind.type === "points" || done + Math.max(0, window - rows.length) >= need,
     roundsLeft: Math.max(0, start + window - 1 - round),
-    label: sponsorLabel({ type: kind.type, value: selectedValue, window: kind.type === "clean" ? cw : window }),
+    label: sponsorLabel({ type: kind.type, value, window: kind.type === "clean" ? need : window }),
   };
 }
-function sponsor() { return career && !seasonDone() ? sponsorAt(career.season.round) : null; }   // none past the finale: its last window is settled
+function sponsor() {
+  // None past the finale. A shortened pick also closes before the primary slot
+  // ends: those later rounds are not this contract's last round.
+  if (!career || seasonDone()) return null;
+  const round = career.season.round;
+  const sp = sponsorAt(round);
+  return sp && round <= sp.end ? sp : null;
+}
 function settleSponsor() {
   // The round just RACED, not the one the calendar has moved on to.
   const raced = career.season.round - 1;
@@ -1641,7 +1666,7 @@ function tallyOf(c) {
 // Guarded like scoreRound: a refused save restores in place (season alias kept) (#4825).
 function rollover() {
   // A partial season is never archived (__apex.careerRollover reaches here unguarded).
-  if (!career || blocked() || stale() || !seasonDone()) {
+  if (!career || isEnded() || blocked() || stale() || !seasonDone()) {
     if (career && stale()) {
       careerConflict = true;
       lastSave = { ok: false, durable: false, reason: "conflict" };
@@ -1672,6 +1697,17 @@ function rollover() {
   applyRegs();
   return null;
 }
+
+function retire() {
+  if (!career || isEnded()) return false;
+  const before = snap();
+  career.ended = { reason: "retired", year: career.year };
+  career.offers = [];
+  sealing = true;
+  try { return keep(before); } finally { sealing = false; }
+}
+const ended = () => (isEnded() ? { ...career.ended } : null);
+const seasonsLeft = () => Math.max(0, CAREER_SEASONS - tallyOf(career).seasons);
 
 function rolloverApply() {
   const dStand = driverStandings();
@@ -1812,10 +1848,15 @@ function rolloverApply() {
   career.obj = null;
   career.objPick = null;
   career.paidSponsors = [];
+  if (tally.seasons >= CAREER_SEASONS) {
+    career.ended = { reason: "cap", year: devYear };
+    career.offers = [];
+  }
   // Season boundary is one-way: a quota-refused session-only write must not
   // leave year++ / winter transfers that vanish on reload (adoption uses the
   // same requireDurable gate).
-  save({ requireDurable: true });
+  sealing = isEnded();
+  try { save({ requireDurable: true }); } finally { sealing = false; }
   return { year: career.year, champion: entry.champion, summary: entry,
            offers: career.offers, history: career.history, moves: career.moves };
 }
@@ -1978,6 +2019,7 @@ function state() {
     sponsor: sponsor(),
     offers: career.offers.length, moves: (career.moves || []).length,
     seasons: tallyOf(career).seasons,
+    ended: ended(), seasonsLeft: seasonsLeft(),
     // No other-slot count here: it read and migrated every save slot per call
     // for a field nobody read (#9462). Career.slots(flavour) when one is needed.
     slot: slotIdx, slotFlavour,
@@ -1988,7 +2030,7 @@ function state() {
 return {
   PRIZE, RESEARCH_MULT, TDEV_MAX, TDEV_REACH, TDEV_TO_PACE, START_MONEY, tdevStep,
   planning,
-  OBJ_BONUS, OBJ_REP, HISTORY_MAX, craftScore, seasonCraft,
+  OBJ_BONUS, OBJ_REP, HISTORY_MAX, CAREER_SEASONS, retire, ended, seasonsLeft, craftScore, seasonCraft,
   SLOTS, FLAVOURS, slotKey, flavourIn, slotIn, scored, slot, slots, selectSlot, useSlot, deleteSlot, slotRevision, armedRevision, firstFree,
   data, active, inCareer, conflicted, engage, load, persistMigrations, save, saveStatus, clear, start, state, rnd, hash, seasonSeed,
   GRANT, freeMoney, grant,

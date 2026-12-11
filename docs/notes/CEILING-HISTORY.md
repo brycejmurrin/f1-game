@@ -1,5 +1,35 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-11 — PR #<n> (cursor/cockpit-mirror-pill-gap-9e5f13): portrait #hud-mirror cap clears #btn-cam (#10907)
+
+`css/hud.css codeLines` 2318 → **2329** (+11). Deliberate raise past the absorb: a portrait-phone rule caps `--mir-w` so the centred mirror's painted right edge stops left of `#btn-cam`.
+`css/hud.css lines` 2594 → **2606** (+12). Deliberate raise past the absorb: the same cap and the comment that names the pill tokens.
+Fragment: `ratchets.d/cursor--cockpit-mirror-pill-gap-9e5f13.json`.
+## 2026-12-10 — PR #<n> (cursor/wheel-blur-lens-gate-d6a9): Lens-scaled wheel spin blur and compound stripe so a narrow TV lens matches the LOD tier (#10724).
+
+`(tree) eagerCodeBytes` 4058557 → **4058616** (+59). Deliberate raise past the absorb: `js/car/car-wheels.js` scales the compound-stripe and spin-blur gates by `FieldLod.lensK2(fovY)` (one distance, two gates) so a narrow TV lens agrees with the LOD tier.
+Fragment: `ratchets.d/cursor--wheel-blur-lens-gate-d6a9.json`.
+## 2026-12-10 — PR #<n> (cursor/garage-livery-preview-4c1e7a): garage fin preview and a kept pattern taper (#10864)
+
+`(tree) eagerCodeBytes` 4061573 → **4061713** (+140). Inside the 5000 B absorb. The cold cover cancels its queued frame (`js/garage/prebuild.js`) and `pickLivery` keeps a numeric 0 (`js/car/custom-liveries.js`). `finHandoff` and `coverBind` leave the mesh-free draft set.
+Fragment: `ratchets.d/cursor--garage-livery-preview-4c1e7a.json`.
+## 2026-12-10 — PR #10924 (cursor/career-window-podium-seat-d41e08): Career sponsor windows, finite grants, and per-team finish banks add eager bytes (#10871 #10872)
+
+`(tree) eagerCodeBytes` +641 in `ratchets.d/cursor--career-window-podium-seat-d41e08.json` (4061573 → 4062146, then 4062290 → **4062358**). Deliberate raise past the absorb: `js/career/season-cal.js` (menu bundle, on the boot wall) keeps a seat's finishes with the team that scored them when the player changes teams. The bank and the brought mask live inside `season.finishes`. The follow-up commit adds the closed-window guard in `js/career/career.js` (+68, absorbed with the same fragment). Absorb is 5000 and the folded tip already sits past it.
+Fragment: `ratchets.d/cursor--career-window-podium-seat-d41e08.json`.
+## 2026-12-10 — PR #<n> (cursor/race-rules-jumpstart-pit-handback-e2a5f1): #10867 AI incident handback floors reverse speed at 0
+
+`(tree) eagerCodeBytes` 4061573 → **4061583** (+10). Deliberate raise past the absorb: `js/physics/incident-sim.js` hands an AI still rolling backwards back at 0 (`c.human ? REVERSE_MAX : 0`) instead of `REVERSE_MAX`.
+Fragment: `ratchets.d/cursor--race-rules-jumpstart-pit-handback-e2a5f1.json`.
+## 2026-12-10 — PR #<n> (cursor/surface-grade-jump-8d3c15): sign-flip blend searches a bounded extra radius so the road-edge grade holds 0.05 (#10881)
+
+`(tree) eagerCodeBytes` 4061573 → **4062251** (+678). The sign-flip blend in `js/track/core/surface.js` starts from `|a-b|` and searches up to 24 more nodes, keeping the radius whose seam holds the 5% edge-grade cap. Inside the 5000 B absorb.
+Fragment: `ratchets.d/cursor--surface-grade-jump-8d3c15.json`.
+## 2026-12-10 — PR #<n> (cursor/pad-polling-lbrb-9b7d20): polling-only controller loss reports like an unplug, and a menu-layer LB/RB is consumed (#10865)
+
+`(tree) eagerCodeBytes` 4061573 → **4061810** (+237). Deliberate raise past the absorb: eager `js/input/input.js` clears the driving pad and reports the loss when a controller disappears by polling expiry, and eager `js/input/pad-menu.js` consumes LB/RB under a menu layer so a rebound shoulder does not drive after the menu closes.
+Fragment: `ratchets.d/cursor--pad-polling-lbrb-9b7d20.json`.
+
 ## 2026-12-10 — PR #10599 (claude/career-dsq-predicate-10580): one DSQ predicate, Career.scored (#10580)
 
 `(tree) typeofGuards` 2290 → **2291** (+1). `js/race/ceremony.js` `podiumCount` now reads `Career.scored`; Career is the lazy career bundle (no boot stub, every consumer typeof-guarded), so a quick race can reach the podium fallback before it lands, and no existing guard in ceremony.js covers Career.
@@ -4388,3 +4418,7 @@ Human step: `ratchet-raise`.
 `(tree) eagerScripts` 295 → **296** (+1). The wide fit pass moves into `js/ui/hud-fit.js`, which loads before `hud.js` so `GameHud.create` can call `HudFit.create` at eval. eagerScripts is exact (slack 0, no absorb). The same carve wave already raised this slot once for HudLayoutPack (#7923 m7, Bryce 11:10 PM PT Dec 5: https://github.com/brycejmurrin/f1-game/issues/7923#issuecomment-7453493025). Fragment: `ratchets.d/cursor--hud-fit-362b.json`. Human step: `ratchet-raise`.
 
 `(tree) eagerCodeBytes` 4021411 → **4023859** (+2448). The verbatim move's net is the IIFE wrapper plus the `fitLets` prefixes a strict script needs so the shared lets stay one binding (the fit's own `const live` is the CSS zoom, so the bag cannot share that name). Inside the 5000-byte absorb, so this metric is not a separate raise. `js/ui/hud.js` lines 2258 → 1506 and codeLines 1447 → 1000 in the same fragment.
+
+## 2026-12-10 — PR #<n> (cursor/lastout-chip-hud-tables-c974): LAST OUT tower part and ARRANGE selector (#10466)
+
+`(tree) eagerCodeBytes` 4058557 → **4058580** (+23). Deliberate raise past the absorb: the timing-tower `lastout` part and the ARRANGE editor's `#hud-lastout` box selector in the eager HUD scripts. The +23 sits inside the 5000-byte absorb, so this is not a `ratchet-raise`. Fragment: `ratchets.d/cursor--lastout-chip-hud-tables-c974.json`.

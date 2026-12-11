@@ -151,3 +151,27 @@ test("--claims: a live claim past --hours that no open PR names is STALE-CLAIM; 
   assert.equal(main(["--claims"], { api: () => ({ error: "HTTP 502" }), log: () => {} }), 3);
   assert.equal(main(["--claims", "--hours", "0"], { api, log: () => {} }), 1);
 });
+
+// #10649 1: open-pr writes `Refs #n` for a batch member; that PR takes the member (and its batch) like `Closes`.
+test("launchableReady: a Refs-linked PR takes its issue and the batch that lists it", async () => {
+  const { linkedIssues, closingIssues } = await import("../../tools/ci/lib/gh-rows.mjs");
+  assert.deepEqual(linkedIssues("Refs #5\nCloses #6\nref #7\nsee #8"), [5, 6, 7]);
+  assert.deepEqual(closingIssues("Refs #5\nCloses #6"), [6], "closing keywords alone still close");
+  const ready = (number, extra = {}) => ({ number, title: `T${number}`, body: "", labels: [{ name: "ready" }], ...extra });
+  const issues = [ready(5), ready(10, { labels: [{ name: "ready" }, { name: "batch" }], body: "## Members\n- #11 a\n- #12 b" }), ready(20)];
+  assert.deepEqual(launchableReady(issues, [{ body: "## Goal\nRefs #5" }, { body: "Refs #12" }]).map((i) => i.number), [20]);
+  assert.deepEqual(launchableReady(issues, [{ body: "mentions #5 only" }]).map((i) => i.number), [5, 10, 20]);
+});
+
+// #10649 2: an unknown or misspelt flag is a usage error, not a silent full sweep.
+test("the CLI refuses unknown flags before reading GitHub", async () => {
+  const { unknownFlag } = await import("../../tools/ci/ready-sweep.mjs");
+  assert.equal(unknownFlag(["--json", "--days", "3", "--sessions", "a.json", "--now", "2026-01-01T00:00:00Z"]), null);
+  assert.equal(unknownFlag(["--claims", "--hours", "4"]), null);
+  assert.equal(unknownFlag(["--jsn"]), "--jsn");
+  assert.equal(unknownFlag(["--issue", "4", "stray"]), "stray");
+  const calls = [], out = [];
+  assert.equal(main(["--clams"], { api: (p) => (calls.push(p), { json: [] }), log: (s) => out.push(s), tree, queue: () => ({}) }), 1);
+  assert.equal(calls.length, 0, "no GitHub read");
+  assert.equal(out[0], "ready-sweep: unknown argument --clams");
+});

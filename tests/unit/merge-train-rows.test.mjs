@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { carVerdict, carRowsOnly, carRefusalsOf, trainDisposition, CAR_GATE_ROWS, FOLD_GUARDS, foldGuardsFor, foldGuards, bothChecks, SHRINK_REGISTRY, bisectAccept, PARALLEL, WAITING } from "../../tools/ci/merge-train.mjs";
+import { carVerdict, carRowsOnly, carRefusalsOf, trainDisposition, CAR_GATE_ROWS, FOLD_GUARDS, foldGuardsFor, foldGuards, ownTestsFor, OWN_TESTS_MAX, bothChecks, SHRINK_REGISTRY, bisectAccept, PARALLEL, WAITING } from "../../tools/ci/merge-train.mjs";
 import { DEPLOY, REPO } from "../../tools/ci/github-api.mjs";
 
 const sha = (c) => c.repeat(40);
@@ -55,7 +55,9 @@ test("row 5: the fold guards are scoped by the paths a car adds; unknown paths r
   const names = (c) => foldGuardsFor(c).map((g) => g.test.split("/").pop());
   assert.deepEqual(names(null), FOLD_GUARDS.map((g) => g.test.split("/").pop()));
   assert.deepEqual(names(["js/core/log.js"]), ["transition-direct-calls.test.mjs", "dom-ownership.test.mjs", "frozen-globals.test.mjs"]);
-  assert.deepEqual(names(["tests/unit/merge-train.test.mjs", ".claude/skills/steward/SKILL.md"]), ["wait-polling.test.mjs", "skill-progressive.test.mjs", "test-helper-ratchets.test.mjs"]);
+  assert.deepEqual(names(["tests/unit/merge-train.test.mjs", ".claude/skills/steward/SKILL.md"]), ["wait-polling.test.mjs", "skill-progressive.test.mjs", "test-helper-ratchets.test.mjs", "tmpdir-ratchet.test.mjs", "root-const-count.test.mjs"]);
+  // train #10778: #10762's diff (a tool and its unit test) reaches the whole-tree tests/unit count guards
+  assert.deepEqual(names(["tests/unit/evaluate-scope-lint.test.mjs", "tools/check/evaluate-scope-lint.mjs"]), ["wait-polling.test.mjs", "test-helper-ratchets.test.mjs", "tmpdir-ratchet.test.mjs", "root-const-count.test.mjs"]);
   // #9340 row F: each red train's lone red car touched its guard's scope (#9182's learn-drill-refs.json included)
   assert.deepEqual(names(["tests/data/learn-drill-refs.json"]), ["wait-polling.test.mjs", "test-helper-ratchets.test.mjs"]);
   assert.deepEqual(names(["css/hud.css"]), ["dom-ownership.test.mjs"]);
@@ -76,6 +78,31 @@ test("row 5: foldGuards runs ratchets.mjs --base HEAD and the scoped guards, scr
   for (const c of calls) { assert.equal(c.cwd, "/wt"); assert.deepEqual(c.env, { KEEP: "y" }); }
   assert.deepEqual(v, { ok: false, evidence: "red on the fold: ratchets.mjs --base: eagerCodeBytes: raised past its absorb | ratchets: 1 raise refused" });
   assert.deepEqual(foldGuards({ cwd: "/wt", changed: [], run: () => ({ status: 0 }) }), { ok: true, evidence: "ratchets.mjs --base hold on the fold" });
+});
+
+test("train #10776: the fold also runs the car's own changed unit tests; a new test red on the fold is the car's", () => {
+  assert.deepEqual(ownTestsFor(null), []);
+  const fake = (...p) => p.join("/"); // paths that need not exist (docs-integrity reads literal paths)
+  assert.deepEqual(ownTestsFor([fake("js", "x.js"), "tests/unit/tracks-preview-cache.test.mjs", fake("tests/unit/fixtures", "x.test.mjs"), fake("tests/specs", "a.spec.mjs"), "tests/unit/tmpdir-ratchet.test.mjs"]),
+    ["tests/unit/tracks-preview-cache.test.mjs"], "unit test files only, top level, a FOLD_GUARDS row once");
+  const many = Array.from({ length: OWN_TESTS_MAX + 3 }, (_, i) => `tests/unit/t${i}.test.mjs`);
+  assert.deepEqual(ownTestsFor(many), many.slice(0, OWN_TESTS_MAX));
+  // #10751 replayed: its own modified test red on the fold, green on the tip -> the car is refused
+  let atTip = false;
+  const run = (exe, argv) => (exe === "git" ? { status: 0, stdout: "tip1\n" }
+    : { status: !atTip && argv.at(-1).includes("tracks-preview-cache") ? 1 : 0, stdout: "not ok 6 - preview cache\n" });
+  const tip = () => ({ reds: new Map(), reset: () => { atTip = true; } });
+  const changed = [fake("js", "x.js"), "tests/unit/tracks-preview-cache.test.mjs", fake("tests/unit", "gone.test.mjs")];
+  const exists = (p) => !p.endsWith("gone.test.mjs");
+  const v = foldGuards({ cwd: "/wt", changed, run, tip: tip(), exists });
+  assert.deepEqual(v, { ok: false, evidence: "red on the fold: own tracks-preview-cache: not ok 6 - preview cache" });
+  // a test file the car adds (absent on the tip) is never excused as the tip's red, even when the tip run fails
+  atTip = false;
+  const run2 = (exe, argv) => (exe === "git" ? { status: 0, stdout: "tip1\n" } : { status: argv.at(-1).includes("brand-new") ? 1 : 0, stdout: "" });
+  let onTip = false;
+  const t2 = { reds: new Map(), reset: () => { onTip = true; } };
+  const v2 = foldGuards({ cwd: "/wt", changed: [fake("tests/unit", "brand-new.test.mjs")], run: run2, tip: t2, exists: () => !onTip });
+  assert.deepEqual(v2, { ok: false, evidence: "red on the fold: own brand-new: exit 1" }, "no 'red on the tip too' note");
 });
 
 test("#9340 row F: a car red alone on a count guard is refused; a guard red on the tip too refuses no car (pre-check, once per tip)", () => {

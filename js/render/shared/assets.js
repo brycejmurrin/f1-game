@@ -505,7 +505,7 @@ const Assets = (function () {
   // the low tier here. GfxQuality is read at CALL time (no load-order edge);
   // absent or throwing => stay low.
   function _phoneLowPreset() {
-    if (!(_gfx.isMobile || _gfx.mobileTier)) return false;
+    if (!_gfx.isMobile) return false;
     try {
       return !(typeof GfxQuality !== "undefined" && GfxQuality.current() !== "low");
     } catch (_) { return true; }

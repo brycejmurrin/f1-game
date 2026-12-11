@@ -141,7 +141,7 @@ const KNOWN_EXTERNAL_READS = {
   "js/career/career-backup.js": ["__APEX_BUILD"],     // backup envelope stamps the shell build id
   "js/editor/codec.js": ["__APEX_BUILD"],             // the track file envelope stamps the shell build id, like the backup
   "js/perf/governor.js": ["__APEX_BUILD"],            // index.html inline shell script sets these —
-  "js/agent/apex.js": ["__APEX_BUILD", "__apexErrors", "__apexROLoops"],   // the shell is outside the manifest,
+  "js/agent/apex.js": ["__APEX_BUILD", "__apexErrors", "__apexROLoops", "__TEST_MODE"],   // __TEST_MODE: #10820 netplay gate; the shell is outside the manifest,
   "js/game.js": ["__APEX_BUILD", "__apexReportError", "scheduler"], // shell build id + error card; scheduler.yield (Chrome 129+) typeof-guarded in startRaceBody, Safari → setTimeout(0)
   // visor-optics.js and race-entry-profile.js once listed "G"/"loadingScreen" here: both are function-scoped consts in
   // game.js's IIFE, so those typeof reads were always false (#5964, #5965). game.js now hands them in (bind/bindGame).
@@ -237,8 +237,9 @@ test("each lazy bundle resolves its eval-time reads on its own (FULL, or earlier
   assert.equal(mk({ ONE: ["a.js", "b.js"] }).length, 0);
 });
 
-test("LAZY_BUNDLES names every manifest lazy roster except the two named omissions", () => {
-  const OMITTED = ["LAZY_DEV", "LAZY_WORKER"]; // dev flag surface / worker build: never joined into the scan
+test("LAZY_BUNDLES names every manifest lazy roster except the worker build", () => {
+  // LAZY_WORKER is a worker build (its own global scope); LAZY_DEV (gfx-debug-overlay) is scanned since #10918.
+  const OMITTED = ["LAZY_WORKER"];
   const rosters = Object.keys(MANIFEST).filter((k) => /^LAZY_/.test(k) && !/_EDGES$/.test(k) && Array.isArray(MANIFEST[k]));
   assert.deepEqual(rosters.filter((k) => !LAZY_BUNDLES.includes(k) && !OMITTED.includes(k)), [],
     "a new LAZY_* roster is not covered by the per-bundle check: add it to LAZY_BUNDLES in scan-globals.mjs");

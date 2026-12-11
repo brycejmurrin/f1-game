@@ -521,7 +521,7 @@ var GameAudio = (function () {
     // opaque EncodingError; throw on !ok so the degrade path below logs WHY.
     const grab = (url) => fetch(url)
       .then((r) => { if (!r.ok) throw new Error("HTTP " + r.status + " for " + url); return r.arrayBuffer(); })
-      .then((ab) => ctx === owner ? new Promise((res, rej) => owner.decodeAudioData(ab, res, rej)) : null);
+      .then((ab) => ctx === owner ? new Promise((res, rej) => { const p = owner.decodeAudioData(ab, res, rej); if (p && typeof p.catch === "function") p.catch(rej); }) : null);
     // ONE sample. f1_rev.mp3 stays on disk and nothing loads it: the
     // rev-crossfade measures DARKER under load (see the note in the tick), and
     // an inaudible layer fetched inside the Promise.all that gates

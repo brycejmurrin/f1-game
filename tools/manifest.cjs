@@ -1533,6 +1533,7 @@ const LAZY_UI_PRESETS = [
   "js/ui/appearance-studio-ui.js", // AppearanceStudioBody: presets / profiles / preview DOM (#4978 row 5)
   "js/ui/photo-library.js",        // PhotoLibrary: the IndexedDB album + download hand-off (#7923 m6)
   "js/ui/photo-studio-ui.js",      // PhotoStudioBody: capture UI (#4978 row 5)
+  "js/ui/panel-dock.js",           // PanelDock: move / fold an overlay panel (#10923); ReplayBuf and PhotoFrameEditor also load it alone
   "js/ui/photo-frame-editor.js",   // PhotoFrameEditor: ADJUST BACKGROUND (#10272); PhotoStudio.adjust also loads it alone
 ];
 const LAZY_UI_PRESETS_EDGES = [

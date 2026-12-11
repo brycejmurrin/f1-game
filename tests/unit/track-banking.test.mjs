@@ -5,6 +5,8 @@
  *   - zandvoort: `bankZones` turn anchors, one with insideAngleDeg (a `varying` bowl);
  *   - singapore: frac zones with a non-zero `_sceneryShift` and `sceneryLapMirror`;
  *   - zandvoort with `banked: true` and no zones: the legacy two-corner auto-pick.
+ * #10881 re-recorded the legacy lift digest and Bahrain T6: the sign-flip blend
+ * lowers shoulder lift. Peak samples (the rows below) stayed put.
  * Each row samples the profile's peak node and its neighbours: bankingProfile's
  * arrays (digest + peak), bankAngle at x = 0 / ±0.6 w / off the road, banking()
  * lerp and smooth at the same points.
@@ -111,7 +113,7 @@ const GOLDEN = JSON.parse(String.raw`
     [116,0.6,0.041019236,[0.147752126,0.041019236],[0.148256511,0.041159106]],
     [116,1.5,0,[0.246253543,0],[0.247094185,0]]
   ]},
-  "legacy": {"n":1054,"peak":563,"bowl":-1,"peakLift":4.548875809,"peakSign":-1,"lift":[93.711286549,7657.648305174,42],"bsign":[-38,-3204,42],"varying":null,"flat":[0,null], "rows": [
+  "legacy": {"n":1054,"peak":563,"bowl":-1,"peakLift":4.548875809,"peakSign":-1,"lift":[68.02433664,5397.531345543,42],"bsign":[-38,-3204,42],"varying":null,"flat":[0,null], "rows": [
     [556,0,-0.110930409,[0,-0.110930409],[0,-0.110454061]],
     [556,-0.6,-0.110930409,[0.467828258,-0.110930409],[0.465802881,-0.110454061]],
     [556,0.6,-0.110930409,[-0.467828258,-0.110930409],[-0.465802881,-0.110454061]],
@@ -155,7 +157,9 @@ test("Bahrain banking sits on T1, T4, the T5–T7 sweep and T15 and preserves ad
   }
   assert.ok(Tracks.curvature(track, def.turns[9] * track.total) > 0, "the left-high bank at the left-hand T10 is adverse");
 
-  for (const [turn, expected] of [[5, 0.56], [6, -4], [7, 0.89]]) {
+  // T6 sits on the sign flip. #10881's wider blend lowers that apex from -4° to -2.56°
+  // so the edge grade holds 0.05; T5 and T7 stay on their authored shoulders.
+  for (const [turn, expected] of [[5, 0.56], [6, -2.56], [7, 0.89]]) {
     const angle = angleAt(def.turns[turn - 1]);
     assert.ok(Math.abs(angle - expected) < 0.1, `T${turn} belongs to the alternating tapered sweep, got ${angle}°`);
   }

@@ -2035,9 +2035,7 @@ function loadTrack(idx) {
   const def = Tracks.LIST[idx];
   // Sync build: caller must have awaited ensureCircuit (or game-vm hydrated).
   // A title meta stub has no path — refuse rather than throw deep in realPoints.
-  if (def && !def.custom && !(Tracks.circuitPayloadResident
-      ? Tracks.circuitPayloadResident(def)
-      : (def.path && def.path.pts && def.path.pts.length && !def._metaOnly))) {
+  if (def && !def.custom && !Tracks.circuitPayloadResident(def)) {
     throw new Error("loadTrack: circuit \"" + (def && def.id) + "\" still meta-only — await ensureCircuit(idx) first");
   }
   // Menu/flyby reaches here too; only a live race/count session arms the sentinel.
@@ -2260,7 +2258,7 @@ function menuPrep() {
   const key = trackIdx >= 0 ? menuKey(trackIdx) : "", p = _menuGate.prep, def = Tracks.LIST[trackIdx];
   return { state, trackId: def ? def.id : null, key, world: menuWorld(), building: !!(p && p.building), done: !!key && _menuGate.done === key,
     warmable: !!gfx.warm, warmKey: _warmKey, warmed: !!key && _warmKey === key, warmFrames: _menuGate.warm, warming: !!(gfx.warming && gfx.warming()),
-    garageReady: !!_menuGate.garageReady, cars: carDraw.menuCarAssets || null, door: doorWorld() };
+    garageReady: !!_menuGate.garageReady, garageCold: !!_menuGate.garageCold, cars: carDraw.menuCarAssets || null, door: doorWorld() };
 }
 // THE WORLD BEHIND THE GARAGE DOOR (#6383, the bridge's #5835 check): the circuit actually built, its dark flag, the
 // session (tod|weather) its menu readiness was for, against the session now asked for (a mismatch = the wrong world); driveOut = the garage-out is on screen.
@@ -3699,7 +3697,7 @@ function flybyGridOrder() {
 // RACE! before the menu's idle build: prepare under the card, then drive out
 // and fly. The race reuses this build; its outgoing shot never waits for shaders.
 let _introKey = "", _introRun = 0;
-function cancelIntro() { if (_studio) studioClose(_studio.n); _introRun++; _introKey = ""; sheetRelease(false); }
+function cancelIntro() { if (_studio) studioClose(_studio.n); _introRun++; _introKey = ""; RaceEntryProfile.abandonUi?.(); sheetRelease(false); }
 // HIDDEN TIME DOES NOT COUNT against the intro's safety caps. The shader warm is spent in present()
 // and the drive-out advances only on rendered frames, both stopped with requestAnimationFrame in a
 // hidden tab, while the caps ran on the wall clock: tap START, switch apps for 30 s during the cold
@@ -4429,8 +4427,8 @@ function quitToMenu() {
   PerfGov.sentinelArm(false); netPlay.stop("local"); hideCamPicker();   // inactive: forgets a stale disconnect reason
   if (setupTrialSession) setupTrialSession.cancel();
   if (typeof SetupTrials !== "undefined") SetupTrials.invalidate("Session ended before attempt completed");
-  // Release the pit garage scope before the race exit switches it to Home.
-  if (garageReturn === "pit") { globalThis.TLXShaders?.memScope?.pop("garage"); setupCam.cancelArrival(); $("carsetup").hidden = true; setupPreviewOn = false; pitWorkSpec = null; garageReturn = "select"; }
+    // Pit quit uses DONE's close while garageReturn is still "pit" (no menu plate). Price and return stay here: a leftover "pit" DONE would start the engine.
+    if (garageReturn === "pit") { leaveGarage(); pitWorkSpec = null; garageReturn = "select"; }
   // A mid-quali quit: the 1-car trim is not the menu's field. A takeover is keyed by the TRIM's index, so it is
   // handed back before the swap; after it, index 0 named the full field's first car (perf-debug-e5b2).
   if (qualiField) { try { IncidentSim.reset(); } catch (_) { /* module absent */ } cars = qualiField; qualiField = null; }
@@ -5108,9 +5106,9 @@ function updateCar(c, dt, ranked) {
     // never to a literal, so the window holds at every OVERALL SPEED.
     // BLUE FLAGS ONLY (AiDrive.letPassCase): the car behind must be LAPPING us. AiDrive.lapperBehind, not the mirrors' chaser: the 1.2 s window (#10300).
     const lap = AiDrive.lapperBehind(c, ranked, L, vTop(), !!track.street); lapO = lap.o;
-    const letPassCase = AiDrive.letPassCase(state === "race", blocker, lapO, lap.gap, lapO ? lapO._snapSpeed : 0, !!lapO);
+    const blueOn = state === "race" && raceCtl.level < FLAG.VSC, letPassCase = AiDrive.letPassCase(blueOn, blocker, lapO, lap.gap, lapO ? lapO._snapSpeed : 0, !!lapO);   // no blue flags under a VSC / SC (#10914)
     if (letPassCase) c.letPassT = (c.letPassT || 0) + dt;
-    else c.letPassT = Math.max(0, (c.letPassT || 0) - dt * 1.5);
+    else c.letPassT = blueOn ? Math.max(0, (c.letPassT || 0) - dt * 1.5) : 0;
     if (AiDrive.trailYieldStep(c, ranked[c.rank], !!track.street)) { letPass = true; vmax *= AiDrive.trailYieldEase(c._trYT, aiT); } else letPass = (c.letPassT || 0) > AiDrive.letPassDelay(aiT);   // ...or a quicker car has trailed us past its patience: the lift goes in BEFORE _vmaxNow, so paceVmax shows the trailer the slower car (AiDrive.trailYieldStep)
     // PASSED: the car alongside went from behind to ahead — by a player or an AI, latched or not. The re-pass lockout (AiDrive.repassLock), shorter with a pace edge.
     if (alongO && alongO === c._alPrev && c._alPrevDp < 0 && alongDprog >= 0) { c.passFailOf = alongO; c.passFailT = Math.max(c.passFailT || 0, AiDrive.repassLock(aiT, (vmax - paceVmax(alongO)) / vT)); }
@@ -7794,7 +7792,7 @@ function render(dt) {
   // (Hoisted above the env probe so both world passes share it.)
   const _floodEmit = _atmo.floodEmit(frame.sunDir ? frame.sunDir[1] : null);
   _lastFloodEmit = _floodEmit;   // exposed via __apex.lightState()
-  frameSky.lightning = stormFx._ltFlash || 0;
+  frameSky.lightning = stormFx.sky(LT);
   // ── Live env probe: one 64px cubemap face / 4th race frame (full cube / 24);
   // clearcoat samples real surroundings SSR can't see. carEnvCube=0 skips; dbgCam
   // skips (OOM). Stage-1 renderScale<0.98 → every 8th frame (_envMask). park() →

@@ -591,3 +591,17 @@ test("Career.owned() is memoised: 100 reads walk the catalog once; a research in
   assert.equal(s2.has("paid_b"), true);
   assert.equal(h.Career.owned("not_my_team"), null, "another team is still null");
 });
+
+test("Career.clear() drops the live slot's setup sheets, like deleteSlot (#10656 K4)", () => {
+  const h = started();
+  const store = h.ctx.GameStore.store;
+  const set = store.set;
+  store.set = (k, v) => (v === undefined ? (h.stored.delete(k), true) : set(k, v));
+  store.knownKeys = () => [...h.stored.keys()];
+  const [f, i] = String(store.get("careerSlot", "driver:0")).split(":");
+  const mine = `careerSetup.${f}.${i}.x`, other = `careerSetup.${f}.${(+i + 1) % 3}.x`;
+  h.stored.set(mine, { wing: 3 }); h.stored.set(other, { wing: 4 });
+  assert.equal(h.Career.clear().ok, true);
+  assert.equal(h.stored.has(mine), false, "the cleared slot's sheet is gone");
+  assert.equal(h.stored.has(other), true, "another slot's sheet is kept");
+});

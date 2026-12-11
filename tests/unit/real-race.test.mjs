@@ -146,7 +146,7 @@ test("the real strategy becomes the pit plan the pit lane executes, at full and 
   const { R, script } = load();
   const rus = script.drivers.find((d) => d.num === 63);
   const full = R.planFor(rus, 51, 51, 0.2);
-  assert.deepEqual(host(full), { start: "medium", seq: ["medium", "soft", "soft"], stints: [31, 5, 15], stops: 2, lapsAt: [31, 36], cost: 0, pitLossLaps: 0.2, scripted: true });
+  assert.deepEqual(host(full), { start: "medium", seq: ["medium", "soft", "soft"], stints: [31, 5, 15], stops: 2, lapsAt: [31, 36], realFrom: [32, 37], cost: 0, pitLossLaps: 0.2, scripted: true });
   const short = R.planFor(rus, 10, 51, 0);
   assert.deepEqual(host(short.lapsAt), [6, 7]);
   assert.equal(short.stints.reduce((a, b) => a + b, 0), 10, "the stints cover the distance exactly");
@@ -645,6 +645,45 @@ test("the review's fixes: a filled cum row, a DSQ that saw the flag, the kept st
   // A window the race has left is done: a red-flag rewind of the lap counter never re-raises it.
   const wins = R.cautionsFor(script, 51);
   assert.equal(wins[0].done, false);
+});
+
+// #10849: a condensed jump-in whose real stop was made before the jump lap but
+// mapped (rounded, slid to prev+1) onto the jump lap or later. The refit put the
+// car on its post-stop set while pitStops still owed that stop, so it boxed on
+// lap one for the same compound. Baku, 10 laps, jump at 22: Sainz's real stop
+// lands on sim lap 4, the lap he is dropped onto.
+test("a condensed jump-in never owes a stop the car's set says it made (#10849)", () => {
+  const { R, script, Teams } = load();
+  // Owed in error: the car wears the NEXT stop's set (where it differs from the current one) with
+  // that stop due, or the next stop it owes is one whose real stint had already begun at the jump.
+  // A same-compound pair (RUS M→S→S) due this lap is a real stop still ahead, not a repeat.
+  const owed = (cars, startLap) => cars.filter((c) => {
+    const p = c.pitPlan, k = c.pitStops;
+    if (c.human || c.retired || !c.tyre || !p || !p.seq || !(p.lapsAt[k] <= c.lap)) return false;
+    const twin = c.tyre.cls === p.seq[k + 1] && p.seq[k + 1] !== p.seq[k];
+    const begun = Array.isArray(p.realFrom) && p.realFrom[k] <= R.fieldAt(script, startLap).by[script.drivers.find((d) => d.code === c.code).num].lap;
+    return twin || begun;
+  }).map((c) => `${c.code} lap ${c.lap} stops ${c.pitStops} lapsAt ${JSON.stringify(host(c.pitPlan.lapsAt))} ${c.tyre.cls}`);
+  const jump = (startLap, laps) => {
+    const cars = makeCars(Teams, "ferrari:0");
+    const { G } = makeG(Teams, cars);
+    const rr = R.create(G);
+    rr.stage(script, { seat: "LEC", startLap, laps });
+    G.state = "count"; rr.update(1 / 60);
+    return cars;
+  };
+  const cars = jump(22, 10);
+  const sai = cars.find((c) => c.code === "SAI");
+  assert.equal(sai.lap, 4);
+  assert.deepEqual(host(sai.pitPlan.lapsAt), [4, 6, 7]);
+  assert.equal(sai.tyre.cls, "soft", "on the set of his first real stop");
+  assert.equal(sai.pitStops, 1, "that stop is made: the next one he owes is lap 6");
+  assert.equal(sai.tyreStints, sai.pitStops + 1);
+  assert.deepEqual(owed(cars, 22), []);
+  // The issue's sweep: every jump lap at every condensed distance it named, 0 cases.
+  const bad = [];
+  for (const laps of [5, 8, 10, 15, 20, 25]) for (let at = 2; at <= 50; at++) for (const row of owed(jump(at, laps), at)) bad.push(`laps ${laps} at ${at}: ${row}`);
+  assert.deepEqual(bad, []);
 });
 
 // #10507: the script carries no retirement cause, so one scripted DNF gets ONE cause whether it is

@@ -178,6 +178,29 @@ test("session: CANCEL restores the saved frames, DONE writes only the slots that
   assert.equal(store.get(FKEY.portrait), portraitBefore, "the untouched portrait frame is not rewritten");
 });
 
+// #10483: portrait with only a landscape image. The frame belongs to the IMAGE (image-relative x / y and a zoom over
+// cover), and the portrait screen paints the landscape frame (the fallback test above), so the editor edits that
+// frame: what you see is what is saved. It never writes the empty portrait slot, and an untouched DONE writes nothing.
+test("portrait fallback: the editor edits the shown landscape frame only; an untouched DONE overwrites nothing", () => {
+  const storage = [[KEY.landscape, IMG_L], [FKEY.landscape, "0.1000,0.3000,2.0000"]];
+  const a = boot({ w: 393, h: 852, storage });
+  const s0 = a.E.session(a.P);
+  assert.equal(s0.slot(), "landscape", "the session starts on the slot whose image portrait shows");
+  assert.equal(s0.changed(), false);
+  assert.ok(s0.done());
+  assert.equal(a.store.get(FKEY.landscape), "0.1000,0.3000,2.0000", "opening and DONE leaves the landscape frame byte-identical");
+  assert.equal(a.store.has(FKEY.portrait), false, "and writes no portrait frame");
+  assert.equal(a.events.length, 0, "no frame event either");
+
+  const b = boot({ w: 393, h: 852, storage });
+  const s = b.E.session(b.P);
+  s.set({ x: 0.7, y: 0.6, zoom: 1.5 });
+  assert.ok(s.done());
+  assert.deepEqual(plain(b.P.frame("landscape")), { x: 0.7, y: 0.6, zoom: 1.5 }, "the edit lands on the frame portrait paints");
+  assert.deepEqual(plain(b.P.frame()), { x: 0.7, y: 0.6, zoom: 1.5 }, "so the portrait screen shows exactly what was framed");
+  assert.equal(b.store.has(FKEY.portrait), false, "the empty portrait slot gets no frame");
+});
+
 test("the editor dialog: labelled, Escape door is CANCEL, cancel restores the saved frame and returns focus", async () => {
   const { E, P, dom, store } = boot({ storage: [[KEY.landscape, IMG_L], [FKEY.landscape, "0.1000,0.1000,2.0000"]] });
   const opener = dom.makeElement("button"); dom.body.appendChild(opener); opener.focus();

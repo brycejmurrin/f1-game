@@ -176,6 +176,11 @@ const PhotoFrameEditor = (function () {
     }
     live = { close, session: s, dialog: dlg };
     document.body.appendChild(dlg);
+    // MOVE / FOLD the bar off the photo (#10923): PanelDock is lazy; attach once it is here.
+    const mover = () => { if (live && live.dialog === dlg) PanelDock.attach(bar, { id: "frame", label: "background controls" }); };
+    if (typeof PanelDock !== "undefined") mover();
+    else if (typeof ScriptLoader !== "undefined") ScriptLoader.create().load(["js/ui/panel-dock.js"], [], { strict: true })
+      .then(() => typeof PanelDock !== "undefined" && mover(), (e) => Log.warn("ui", "background editor mover did not load: " + (e && e.message || e)));
     follow();
     try { dlg.showModal(); } catch (_) { dlg.setAttribute("open", ""); }
     stage.focus();

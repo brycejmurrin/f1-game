@@ -82,7 +82,14 @@ if [ ! -d node_modules ]; then
   echo "pre-commit: BLOCKED — node_modules is missing, so test:guards cannot run. Install first (npm install, or bash tools/env/cloud-agent-install.sh)." >&2
   exit 1
 fi
-GENERATED=" $(node tools/gen/targets.mjs 2>/dev/null | tr '\n' ' ') "
+# targets.mjs names the generated files; a staged generated .md is code, not prose. Its failure must not read as
+# "nothing is generated" and class a generated doc as prose (that skipped the guards: fail-open, #10822).
+if ! GEN_LIST=$(node tools/gen/targets.mjs 2>/dev/null); then
+  CURE="fix tools/gen/targets.mjs (run: node tools/gen/targets.mjs) and retry"
+  echo "pre-commit: BLOCKED — tools/gen/targets.mjs failed, so generated files cannot be told from prose. Run node tools/gen/targets.mjs to see why." >&2
+  exit 1
+fi
+GENERATED=" $(printf '%s\n' "$GEN_LIST" | tr '\n' ' ') "
 DOCS_ONLY=1
 while IFS= read -r f; do
   [ -z "$f" ] && continue

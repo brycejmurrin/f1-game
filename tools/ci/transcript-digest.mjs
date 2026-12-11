@@ -66,25 +66,6 @@ export function turnTiming(events) {
     activeMin: mins(turns.reduce((n, t) => n + t.ms, 0)), idleMin: mins(gaps.reduce((n, g) => n + g, 0)), maxGapMin: mins(Math.max(0, ...gaps)) };
 }
 
-const TALK = ["user", "assistant", "result"];
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-/**
- * Do these events belong to this session? `attribution` (session-transcript.mjs) with two measured false positives
- * taken out (FLEET-TRANSCRIPT-REVIEW-2026-12-10 finding 1): only conversation events are held to the time window (an
- * archive `control_request`, `env_manager_log` and `system` rows arrive after `updated_at`), and a cost overage alone
- * is a warning when every conversation event carries ONE runtime session id (get_session's cost lags a session that
- * kept working). Two runtime ids, or a conversation event outside the window, is still MISATTRIBUTED. Pure.
- */
-export function attributed(events, sess) {
-  const talk = events.filter((ev) => TALK.some((k) => ev[k]));
-  const a = attribution(talk, { created_at: sess.created_at, updated_at: sess.updated_at, ...(Number.isFinite(sess.cost_usd) ? { usage: { cost_usd: sess.cost_usd } } : {}) });
-  const ids = new Set(talk.map((ev) => TALK.map((k) => ev[k]?.internal_anthropic_catchall?.session_id).find(Boolean)).filter((id) => UUID.test(id || "")));
-  const why = a.why.filter((w) => !/cumulative cost/.test(w)), warn = a.why.filter((w) => /cumulative cost/.test(w));
-  if (ids.size > 1) why.push(`${ids.size} runtime session ids in the pages`);
-  if (warn.length && ids.size !== 1) why.push(...warn.splice(0));
-  return { ok: !why.length, why, warn };
-}
-
 /** One manifest session + its page texts → a digest object holding numbers and redacted names only. Pure. */
 export function digestSession(sess, texts) {
   const word = (v) => (v ? redact(String(v)).split(/\s*[(,]/)[0].trim() || null : null);   // a manifest note after the value is not data
@@ -95,7 +76,7 @@ export function digestSession(sess, texts) {
   if (!texts.length) return { ...head, unread: "no saved pages" };
   let events;
   try { events = texts.flatMap((t) => extractPage(t).events); } catch (e) { return { ...head, unread: `unparseable page: ${redact(e.message)}` }; }
-  const a = attributed(events, sess);
+  const a = attribution(events, { created_at: sess.created_at, updated_at: sess.updated_at, ...(Number.isFinite(sess.cost_usd) ? { usage: { cost_usd: sess.cost_usd } } : {}) });
   if (!a.ok) return { ...head, unread: `MISATTRIBUTED: ${redact(a.why.join("; "))}` };
   if (a.warn.length) head.warn = a.warn.map(redact);
   const rows = normalize(events);

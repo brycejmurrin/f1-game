@@ -56,7 +56,10 @@ var StoppedCars = (function () {
         if (!c || !Number.isFinite(c.s)) continue;
         const id = c.num != null ? c.num : i;
         if (!from.has(id)) from.set(id, c.s);
-        if (c.retired || Math.abs(c.s - from.get(id)) > MOVED_M) moved.add(id);
+        // Arc distance wraps at the line (#10720 R4): creeping across s=0 is not a move.
+        let d = Math.abs(c.s - from.get(id));
+        if (track && track.total > 0) d = Math.min(d, track.total - d);
+        if (c.retired || d > MOVED_M) moved.add(id);
       }
       const seen = new Set();
       let yellow = null, vsc = 0, n = 0;

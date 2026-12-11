@@ -1,7 +1,7 @@
 /* tlx-texhandle.test.mjs — characterization pin for TLX's texture-handle methods (createTexture, uploadTexture,
  * refillTexture), written BEFORE they moved out of tlx.js into their own TLXTexHandle module (#9718 m1, #7151). Stub THREE.Texture
  * and stub renderer: the pooled vs fresh path, the disposeSource listener, the anisotropy clamp (4..16, never lowered),
- * the flags, initTexture only on mobileTier/isMobile, the refillTexture false returns and the subrect y flip H - y - h.
+ * the flags, initTexture only on isMobile, the refillTexture false returns and the subrect y flip H - y - h.
  * rig()'s loader is the only part that knows where the methods live (since the move: TLXTexHandle.create, given the
  * getters TLX.create passes); the move re-pointed the loader alone, and every test body below is unchanged across it. */
 import test from "node:test";
@@ -118,8 +118,9 @@ test("anisotropy: clamped to 4..16, default 4, never lowered on a reused texture
   assert.equal(hi.anisotropy, 16, "an AI borrowing the player's texture keeps its sampler");
 });
 
-test("initTexture fires in createTexture only on mobileTier or isMobile; a throw is swallowed", () => {
-  for (const [mobileTier, isMobile, n] of [[false, false, 0], [true, false, 1], [false, true, 1], [true, true, 1]]) {
+// isMobile is the one predicate (#10699): the facade publishes mobileTier === isMobile, so mobileTier alone is not a phone.
+test("initTexture fires in createTexture only on isMobile; a throw is swallowed", () => {
+  for (const [mobileTier, isMobile, n] of [[false, false, 0], [true, false, 0], [false, true, 1], [true, true, 1]]) {
     const { gfx, inits } = rig({ mobileTier, isMobile });
     const t = gfx.createTexture(canvas()).tex;
     assert.equal(inits.length, n, `mobileTier ${mobileTier} isMobile ${isMobile}`);
@@ -157,7 +158,7 @@ test("refillTexture (full): false unless same size and kind; true re-points the 
   assert.equal(gfx.refillTexture(h, { width: 64, height: 32 }), true);
   assert.equal(inits.length, 1, "already on the GPU, desktop: deferred");
   assert.equal(t.matrixAutoUpdate, true, "a non-canvas refill restores automatic UV updates");
-  const m = rig({ mobileTier: true });
+  const m = rig({ mobileTier: true, isMobile: true });
   const mh = m.gfx.createTexture(canvas()); mh.tex.__tlxUp = true; m.inits.length = 0;
   assert.equal(m.gfx.refillTexture(mh, canvas()), true);
   assert.equal(m.inits.length, 1, "phones upload every refill now");
