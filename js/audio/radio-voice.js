@@ -833,12 +833,17 @@ var RadioVoice = (function () {
           clearDeadline();
           if (GameAudio && GameAudio.setRadioDuck) GameAudio.setRadioDuck(false);
         },
+        onStart: !audition ? () => {
+          const pl = pack.plan(id, p.text);
+          const secs = pl && pl.secs > 0 ? pl.secs : 0;
+          if (!(secs > 0)) return;
+          armSquelch(Object.assign({}, p, { leadMs: 0, secs }));
+        } : undefined,
       });
       if (!ok) return false;
       retireIntro();
       current = tok;
       if (GameAudio && GameAudio.setRadioDuck) GameAudio.setRadioDuck(true);
-      if (!audition) armSquelch(p);
       deadline = setTimeout(stop, p.leadMs + p.budgetMs + PACK_STOP_TAIL_S * 1000);
       return true;
     }
