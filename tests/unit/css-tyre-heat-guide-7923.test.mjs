@@ -19,7 +19,7 @@ import { cssRules } from "../helpers/css-rules.mjs";
 const GUIDE = "learn-tyre-heat-guide";
 const RETRY = "learn-tyre-heat-retry";
 
-/** Recorded from css/overlays.css on f43a1452, before the copy was folded in. */
+/** Recorded from css/overlays.css on f43a1452, before the copy was folded in; z-index 8 -> 12 over #hud (#10975). */
 const FIXTURE = {
   base: {
     background: "var(--plate)",
@@ -35,7 +35,7 @@ const FIXTURE = {
     top: "max(calc(var(--sat) + 3.25rem), 17%)",
     transform: "translateX(-50%)",
     width: "max-content",
-    "z-index": "8",
+    "z-index": "12",
   },
   notHidden: {
     "align-items": "center",
@@ -189,4 +189,21 @@ test("text-align:center stays a one-declaration row on the eight cards, not the 
   assert.equal(rules.length, 1);
   assert.deepEqual([...rules[0].decls.keys()], ["text-align"]);
   assert.equal(commaSplit(rules[0].selector).some((p) => p === `#${GUIDE}`), false);
+});
+
+/* #10975 (#10779 row 1): the guide cards are body-level fixed layers; under #hud the helmet visor (#hud::before,
+   inset 0) tints them, so every guide stacks over #hud, in the #drill-card band. */
+test("every LEARN guide card stacks over #hud", () => {
+  const readCss = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
+  const hud = cssRules(readCss("css/hud.css")).find((r) => r.selector === "#hud" && r.decls.has("z-index"));
+  const hudZ = Number(hud?.decls.get("z-index"));
+  assert.ok(Number.isFinite(hudZ), "#hud declares a numeric z-index");
+  const rules = cssRules(readCss("css/overlays.css"));
+  for (const g of ["aero", "grip", "taper", "torque", "telemetry", "charge", "harvest", "dive", "tyre-heat"]) {
+    const id = `#learn-${g}-guide`;
+    const rule = rules.find((r) => commaSplit(r.selector).includes(id) && r.decls.has("z-index"));
+    assert.ok(rule, `${id} declares a z-index`);
+    const z = Number(rule.decls.get("z-index"));
+    assert.ok(z > hudZ, `${id} z ${z} must exceed #hud z ${hudZ}`);
+  }
 });

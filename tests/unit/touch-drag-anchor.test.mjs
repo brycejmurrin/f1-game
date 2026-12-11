@@ -373,3 +373,20 @@ test("held drag updates at speed without another move, tracks the thumb under pa
   touch("touchend", 900); touch("touchstart", 150);
   assert.equal(Input.steer(0.016), 0, "fresh press between physics steps starts centered");
 });
+
+/* #10975 (#10779 row 2): the body-level ring paints over #hud (and the helmet visor) but under the touch buttons. */
+test("#hud z < #drag-anchor z < .touchbtn z", () => {
+  const zOf = (file, sel) => {
+    const css = fs.readFileSync(path.join(ROOT, file), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const esc = sel.replace(/[.#]/g, (c) => `\\${c}`);
+    const m = css.match(new RegExp(`(?:^|[}\\s])${esc}\\s*\\{([^}]*)\\}`, "m"));
+    assert.ok(m, `${sel} rule in ${file}`);
+    const z = m[1].match(/z-index:\s*(-?\d+)/);
+    assert.ok(z, `${sel} declares a numeric z-index`);
+    return Number(z[1]);
+  };
+  const hud = zOf("css/hud.css", "#hud");
+  const ring = zOf("css/touch-controls.css", "#drag-anchor");
+  const btn = zOf("css/touch-controls.css", ".touchbtn");
+  assert.ok(hud < ring && ring < btn, `#hud ${hud} < #drag-anchor ${ring} < .touchbtn ${btn}`);
+});
