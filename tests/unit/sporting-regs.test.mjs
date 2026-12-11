@@ -121,6 +121,9 @@ test("#10840: a yellow place still owed at a red-flag restart is charged by sett
   assert.deepEqual([ev.type, ev.n, ev.sec], ["penalty", 1, 5], "the owed place is charged at the flat yellow tariff");
   assert.equal(w.info().owed, 0, "and the debt is cleared");
   assert.equal(w.settle(), null, "nothing owed: nothing to charge");
+  const red = symbolSource("function redFlagRestart(");
+  const at = red.indexOf("yellowPassCall(yellowWatch.settle())"), exit = red.indexOf("Scopes.exit(\"race\", { why: \"restart-red\"");
+  assert.ok(at > 0 && at < exit, "redFlagRestart charges the owed yellow place before the pass-watch scope exit resets it");
 });
 
 // game.js's own yellowPassCall / scPassCall with a stub net session (#10840 review blocker): a pass charged at
