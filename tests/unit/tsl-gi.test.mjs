@@ -170,7 +170,7 @@ test("SSGI accumulation: history clamped to the spatial neighbourhood, weight 0.
   const src = read("js/render/three/tsl-gi.js");
   const acc = src.slice(src.indexOf("function giAccPass("), src.indexOf("if (plan.ssgi) {"));
   const textual = (acc.match(/\.sample\(/g) || []).length;   // velocity, centre, the loop body once, history
-  assert.equal(textual + 7 + 1, B.giAccTaps, "the loop body runs 8 times; depthAt is the 12th tap");
+  assert.equal(textual + 7 + 1, B.giAccTaps, "the loop body runs 8 times; depthAt is the 13th tap");
   assert.match(acc, /velRej.*lessThanEqual\(float\(96\)\)\.not\(\)/s, "#11008 G320: giAcc rejects absurd object motion");
 });
 

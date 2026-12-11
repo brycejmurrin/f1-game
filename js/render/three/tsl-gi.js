@@ -31,7 +31,7 @@
     gtaoSlices: 3, gtaoSteps: 6,
     ssgiRays: 6, ssgiSteps: 8, ssgiRadius: 3.0, ssgiStr: 0.35,
     // Temporal SSGI: fewer rays a frame (rotated per frame by giPhase), the history carries the rest. Per pixel
-    // 4 x 8 march steps + the accumulate pass's 12 taps (depth, velocity, 3x3 current, history) against today's
+    // 4 x 8 march steps + the accumulate pass's 13 taps (depth, velocity x2, 3x3 current, history) against today's
     // 6 x 8 (tsl-gi.test.mjs pins the inequality).
     ssgiRaysT: 4, giAccTaps: 13,
     dofTaps: 24, mbTaps: 12,

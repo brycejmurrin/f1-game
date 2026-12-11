@@ -1,6 +1,6 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
-## 2026-12-11 — PR #<n> (cursor/wgx-lifecycle-r10-a1b2c3-353a): #11008 WGX R10 lifecycle pins
+## 2026-12-11 — PR #11066 (cursor/wgx-lifecycle-r10-a1b2c3-353a): #11008 WGX R10 lifecycle pins
 
 `(tree) assertPins` 8615 → **8623** (+8). Deliberate raise past the absorb: mock-device `#11008` rows in `webgpu-lifecycle.test.mjs` (G318–G325, G320, G323) and the giAcc `velRej` source pin in `tsl-gi.test.mjs`.
 `(tree) assertPinsAll` 11144 → **11154** (+10). Deliberate raise past the absorb: the same `#11008` source pins.

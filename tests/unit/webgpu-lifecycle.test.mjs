@@ -4691,5 +4691,6 @@ test("#11008 G323: GLX checks godray and SSR FBOs when attached", async () => {
   const godrayRebind = create.indexOf("gl.bindFramebuffer(gl.FRAMEBUFFER, godrayFBO)", blurAttach);
   assert.ok(blurAttach > 0 && create.indexOf("_fboIncomplete()", blurAttach) < godrayRebind);
   const ssrAttach = create.indexOf("ssrTex, 0)");
-  assert.ok(ssrAttach > 0 && create.indexOf("_fboIncomplete()", ssrAttach) > ssrAttach - 80);
+  const ssrCheck = create.indexOf("if (_fboIncomplete()) return;", ssrAttach);
+  assert.ok(ssrAttach > 0 && ssrCheck > ssrAttach && ssrCheck < ssrAttach + 120);
 });
