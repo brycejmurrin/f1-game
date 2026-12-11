@@ -115,7 +115,9 @@ test("platform-session's safe(asked): menu state, no friend session or RACE A FR
   const ctx = vm.createContext({
     // s.friend is #vsfriend's `hidden`; the lobby (its DOM owner) answers screenOpen() (dom-ownership).
     G: { get state() { return s.state; }, netPlay: { active: () => s.net }, netLobby: { screenOpen: () => !s.friend } },
-    $: (id) => (id === "carsetup" || id === "trackdesigner" ? { hidden: !s.open.includes(id) } : null),
+    // s.open lists the editors up; each DOM owner answers for its own screen (dom-ownership, #10474).
+    MenuSheetGate: { garageOpen: () => s.open.includes("carsetup") },
+    TrackDesigner: { isOpen: () => s.open.includes("trackdesigner") },
     UiLayers: { top: () => ({ id: s.top }) },
     navigator: { userActivation: { get isActive() { return s.active; } } },
   });

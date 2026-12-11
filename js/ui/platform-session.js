@@ -315,7 +315,7 @@ const updates = UpdateCheck.create({
   // A refused lazy load reloads here (#9174, #9270): on the title, or at the refusal itself when a tap asked for
   // the door. Never with RACE A FRIEND open (drops the pairing), the GARAGE or the DESIGNER (unsaved edits, #10474).
   safe: (asked) => G.state === "menu" && !G.netPlay.active() && !G.netLobby?.screenOpen?.()
-    && ![$("carsetup"), $("trackdesigner")].some((el) => el && !el.hidden)
+    && !MenuSheetGate.garageOpen() && !(typeof TrackDesigner !== "undefined" && TrackDesigner.isOpen())
     && (UiLayers.top()?.id === "overlay" || (asked && !!navigator.userActivation?.isActive)),
   persist: () => { Ghost.flush(); if (typeof InputGhost !== "undefined") InputGhost.flush(); return store.mirrorFlush && store.mirrorFlush(); },
 });
