@@ -111,11 +111,13 @@ test("platform-session's safe(asked): menu state, no friend session or RACE A FR
   const src = read("js/ui/platform-session.js");
   const at = src.indexOf("safe: (asked) =>") + "safe: ".length;
   const end = src.indexOf(",\n", at);
-  const s = { state: "menu", net: false, friend: true, top: "overlay", active: false };
+  const s = { state: "menu", net: false, friend: true, top: "overlay", active: false, open: [] };
   const ctx = vm.createContext({
     // s.friend is #vsfriend's `hidden`; the lobby (its DOM owner) answers screenOpen() (dom-ownership).
     G: { get state() { return s.state; }, netPlay: { active: () => s.net }, netLobby: { screenOpen: () => !s.friend } },
-    $: () => null,
+    // s.open lists the editors up; each DOM owner answers for its own screen (dom-ownership, #10474).
+    MenuSheetGate: { garageOpen: () => s.open.includes("carsetup") },
+    TrackDesigner: { isOpen: () => s.open.includes("trackdesigner") },
     UiLayers: { top: () => ({ id: s.top }) },
     navigator: { userActivation: { get isActive() { return s.active; } } },
   });
@@ -128,9 +130,13 @@ test("platform-session's safe(asked): menu state, no friend session or RACE A FR
     [{ top: "settings" }, false, false, "a dialog, no tap"],
     [{ top: "settings", active: true }, false, false, "a dialog, an unrelated tap (not asked)"],
     [{ top: "settings", active: true }, true, true, "a dialog, the asking tap"],
+    // #10474: the asking tap inside an editor reloaded over unsaved work (a livery draft, the open design).
+    [{ top: "carsetup", open: ["carsetup"], active: true }, true, false, "the GARAGE, the asking tap"],
+    [{ top: "trackdesigner", open: ["trackdesigner"], active: true }, true, false, "the TRACK DESIGNER, the asking tap"],
+    [{ top: "learn", open: ["carsetup"], active: true }, true, false, "a sheet over the GARAGE, the asking tap"],
   ];
   for (const [over, asked, want, why] of cases) {
-    Object.assign(s, { state: "menu", net: false, friend: true, top: "overlay", active: false }, over);
+    Object.assign(s, { state: "menu", net: false, friend: true, top: "overlay", active: false, open: [] }, over);
     assert.equal(safe(asked), want, why);
   }
 });
