@@ -237,7 +237,7 @@ const SceneryIdentity = (function () {
         const ribLen = Math.hypot(ribDir[0], ribDir[1], ribDir[2]) || 1;
         const mid = [(crown[0] + tip[0]) / 2, (crown[1] + tip[1]) / 2 - 0.4, (crown[2] + tip[2]) / 2];
         const ribBasis = basisAlong(ribDir, u);
-        addBox(out, mid, [0.22, 0.22, ribLen], [0.35, 0.35, 0.40], ribBasis);
+        addBox(out, mid, [0.22, ribLen, 0.22], [0.35, 0.35, 0.40], ribBasis);
       }
     };
 
@@ -277,7 +277,7 @@ const SceneryIdentity = (function () {
             const mid = [(prev[0] + node[0]) / 2, (prev[1] + node[1]) / 2, (prev[2] + node[2]) / 2];
             const strutDir = [node[0] - prev[0], node[1] - prev[1], node[2] - prev[2]];
             const span = Math.hypot(strutDir[0], strutDir[1], strutDir[2]) || 1;
-            overheadBox(mid, [0.35, 0.35, span], strutCol, basisAlong(strutDir, u));
+            overheadBox(mid, [0.35, span, 0.35], strutCol, basisAlong(strutDir, u));
           }
           prev = node;
         }

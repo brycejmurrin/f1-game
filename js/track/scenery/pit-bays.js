@@ -33,15 +33,19 @@ const SceneryPitBays = (function () {
     if (typeof G !== "undefined" && G && G.gfx && G.gfx.mobileTier) return true;
     return legacyLowTier();
   }
-  function ensureTracksBuildWrap() {
-    if (_tracksBuildWrapped || typeof Tracks === "undefined" || typeof Tracks.build !== "function") return;
-    _tracksBuildWrapped = true;
-    const orig = Tracks.build;
-    Tracks.build = function(def, opts) {
+  function wrapBuild(fn) {
+    return function(def, opts) {
       _activeGfx = (opts && opts.gfx) || (typeof GLX !== "undefined" ? GLX : null);
-      try { return orig.call(Tracks, def, opts); }
+      try { return fn.call(Tracks, def, opts); }
       finally { _activeGfx = null; }
     };
+  }
+  function ensureTracksBuildWrap() {
+    if (_tracksBuildWrapped || typeof Tracks === "undefined") return;
+    if (typeof Tracks.build !== "function") return;
+    _tracksBuildWrapped = true;
+    Tracks.build = wrapBuild(Tracks.build);
+    if (typeof Tracks.buildPaced === "function") Tracks.buildPaced = wrapBuild(Tracks.buildPaced);
   }
   function bayMesh(rowEntry) {
     ensureTracksBuildWrap();

@@ -293,11 +293,12 @@ test("sailCanopy ribs align crown to tip along each rib direction (#11030 G445)"
   });
   const basis = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
   api.sailCanopy([0, 0, 0], basis, { rad: 12, h: 10, ribs: 4, thick: 0.5 });
-  const ribs = boxes.filter((b) => b.size[2] > 2);
+  const ribs = boxes.filter((b) => b.size[1] > 2);
   assert.ok(ribs.length >= 4);
   const crown = vadd([0, 0, 0], basis[1], 10);
   for (const rib of ribs) {
     const axis = rib.basis[1];
+    assert.ok(rib.size[1] > 2, "rib length sits on basis u (sz[1])");
     const toMid = [rib.center[0] - crown[0], rib.center[1] - crown[1], rib.center[2] - crown[2]];
     const tlen = Math.hypot(toMid[0], toMid[1], toMid[2]) || 1;
     const tipDir = [toMid[0] / tlen, toMid[1] / tlen, toMid[2] / tlen];
