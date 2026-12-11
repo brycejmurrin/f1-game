@@ -93,18 +93,27 @@ export function planCells(F) {
  *  js/game.js reads apex26.portraitOk once, at eval, and page.setViewportSize does not
  *  re-read it, so a portrait RACE phone (raw portraitOk "1") cannot share a page with a
  *  gate cell — the rotate card must stay — or a landscape cell, whose boot must not write
- *  the key. Pointer type is its own split: the context's touch flag is chosen here. */
+ *  the key. A gate cell is its own page even when bootStore matches a landscape cell:
+ *  the rotate card pauses the race (syncRotateBlocker), and the viewport change onto
+ *  landscape then shows #pausemenu. Pointer type is its own split. */
 export function mockBootGroups(cells) {
   const groups = [];
   for (const cell of cells) {
     const touch = DEVICES[cell.device].touch === true;
     const store = bootStore(cell);
-    const sig = JSON.stringify([touch, store]);
+    const gate = cell.portrait === "gate";
+    const sig = JSON.stringify([touch, store, gate]);
     let g = groups.find((x) => x.sig === sig);
-    if (!g) groups.push(g = { sig, touch, store, cells: [] });
+    if (!g) groups.push(g = { sig, touch, store, gate, cells: [] });
     g.cells.push(cell);
   }
   return { groups };
+}
+
+/** The cache record for one cell. `boot` is part of the key: inputsHash covers js/css/index.html
+ *  only, so a tools/ edit does not drop a stored rotate-card shot on its own. */
+export function mockCacheRecord(cell, rest) {
+  return { ...rest, boot: bootStore(cell) };
 }
 
 // The same init script hud-survey runs for a boot group: json keys are JSON.stringify'd,
@@ -209,14 +218,14 @@ async function main() {
         if (ready) return ready;
         const tb = Date.now();
         const page = await bootPage(browser, plan, group);
-        const label = `${touch ? "touch" : "desktop"}${group.store.raw.portraitOk ? " portrait-ok" : ""}`;
+        const label = `${touch ? "touch" : "desktop"}${group.store.raw.portraitOk ? " portrait-ok" : ""}${group.gate ? " gate" : ""}`;
         log(`boot ${label} in ${((Date.now() - tb) / 1000).toFixed(0)} s`);
         booted.set(group.sig, page);
         return page;
       };
       for (const cell of mine) {
         const t1 = Date.now();
-        const key = cache.key({ cell, frac: plan.frac, boxes: plan.boxes, mock: plan.mock, fmt, css: plan.css, probe: plan.probe, boot: bootStore(cell) });   // --css / --probe / the boot store are inputs: editing any must miss
+        const key = cache.key({ ...mockCacheRecord(cell, { cell, frac: plan.frac, boxes: plan.boxes, mock: plan.mock, fmt, css: plan.css, probe: plan.probe }) });   // --css / --probe / the boot store are inputs: editing any must miss
         const hit = cache.get(key);
         if (hit) {
           const file = path.join(out, cell.id + ext);

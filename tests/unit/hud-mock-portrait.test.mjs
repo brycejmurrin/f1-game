@@ -4,9 +4,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { makeFlags } from "../../tools/lib/cli-args.mjs";
+import { cellKey } from "../../tools/lib/ui-mock-core.mjs";
 import { DEVICES, normalizeCell, portraitBlocked } from "../../tools/lib/hud-survey-matrix.mjs";
 import { bootStore } from "../../tools/shot/hud-survey.mjs";
-import { mockBootGroups, planCells, writeBootStore } from "../../tools/shot/hud-mock.mjs";
+import { mockBootGroups, mockCacheRecord, planCells, writeBootStore } from "../../tools/shot/hud-mock.mjs";
 
 const KNOWN = ["--devices", "--cams", "--hud-scale", "--ui-scale", "--btn-scale", "--sets", "--preset", "--matrix", "--track"];
 
@@ -25,21 +26,25 @@ test("a portrait-blocked race boot writes portraitOk \"1\" through bootStore; a 
   const race = normalizeCell({ device: "bryce-393x852", cam: "chase" });
   const other = normalizeCell({ device: "phone-portrait-390x844", cam: "chase" });
   const gate = normalizeCell({ device: "bryce-393x852", cam: "chase", portrait: "gate" });
+  const gate2 = normalizeCell({ device: "phone-portrait-430x932", cam: "chase", portrait: "gate" });
   const land = normalizeCell({ device: "phone-landscape-844x390", cam: "chase" });
   const desk = normalizeCell({ device: "desktop-1280", cam: "chase" });
   assert.equal(portraitBlocked(DEVICES[race.device]), true);
   assert.equal(portraitBlocked(DEVICES[other.device]), true);
   assert.equal(portraitBlocked(DEVICES[land.device]), false);
   assert.equal(normalizeCell({ device: "tablet-portrait-820x1180", portrait: "gate" }).portrait, "race", "a wide tablet is not portrait-blocked");
-  const { groups } = mockBootGroups([race, gate, land, other, desk]);
+  const { groups } = mockBootGroups([race, gate, gate2, land, other, desk]);
   const of = (cell) => groups.find((g) => g.cells.includes(cell));
   const raceG = of(race);
   const gateG = of(gate);
   const landG = of(land);
   assert.equal(raceG, of(other), "portrait-blocked race phones share one portraitOk boot");
+  assert.equal(gateG, of(gate2), "gate cells share a page that does not write portraitOk");
   assert.notEqual(raceG, gateG, "a gate cell keeps the rotate card: its page does not write portraitOk");
   assert.notEqual(raceG, landG, "a landscape cell does not ride the portraitOk boot");
-  assert.equal(gateG, landG, "gate and landscape share the boot whose raw store is empty");
+  assert.notEqual(gateG, landG, "a gate cell does not share a page with landscape: the rotate card pauses the race");
+  assert.equal(gateG.gate, true);
+  assert.equal(landG.gate, false);
   assert.notEqual(landG, of(desk), "pointer type is still its own boot: desktop does not share the touch page");
   assert.equal(raceG.touch, true);
   assert.equal(of(desk).touch, false);
@@ -74,6 +79,22 @@ test("planCells sends a portrait phone to the portraitOk boot and a landscape ph
   assert.deepEqual(l.store, bootStore(landscape[0]));
   assert.equal(p.store.raw.portraitOk, "1");
   assert.equal(l.store.raw.portraitOk, undefined);
+});
+
+test("the cell cache record carries the boot store, so a rotate-card shot misses a portraitOk cell", () => {
+  const race = normalizeCell({ device: "bryce-393x852", cam: "chase" });
+  const land = normalizeCell({ device: "phone-landscape-844x390", cam: "chase" });
+  const rest = { frac: 0.18, boxes: true, mock: true, fmt: "png", css: "", probe: "" };
+  const raceRec = mockCacheRecord(race, { cell: race, ...rest });
+  const landRec = mockCacheRecord(land, { cell: land, ...rest });
+  assert.deepEqual(raceRec.boot, bootStore(race));
+  assert.equal(raceRec.boot.raw.portraitOk, "1");
+  assert.equal(landRec.boot.raw.portraitOk, undefined);
+  const tree = "tree";
+  assert.notEqual(cellKey("hud-mock", tree, raceRec), cellKey("hud-mock", tree, landRec));
+  const { boot, ...withoutBoot } = raceRec;
+  assert.notEqual(cellKey("hud-mock", tree, raceRec), cellKey("hud-mock", tree, withoutBoot));
+  assert.equal(boot.raw.portraitOk, "1");
 });
 
 test("writeBootStore persists portraitOk verbatim and leaves a gate or landscape boot without it", () => {
