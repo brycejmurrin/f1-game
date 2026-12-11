@@ -2833,3 +2833,21 @@ test("clearGearSpeed drops a stale speed nudge on bail and divides by the publis
   assert.ok(Math.abs(written * 0.5 + 16.3) < 0.2, "0.5 zoom paints the 16.3px screen slide, got " + written);
   assert.equal(zoomed.speed["--hud-speed-gap"], undefined, "a full gear slide writes no speed nudge");
 });
+
+// #10887 trains: bryce-portrait (393×852, custom dock) painted gearbox 182.3–210.7
+// over speed 157.4–209.8. SPEED sits mostly LEFT of the gear column there; the
+// remainder slide only ever moves SPEED right, so it must not run for that SPEED.
+test("portrait SPEED left of the gear column is neither nudged into it nor pulls the gear", () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/ui/hud-fit.js"), "utf8") + "\nthis.HudFit = HudFit;\n", ctx, { filename: absSrc("js/ui/hud-fit.js") });
+  const { gearSpeedShift, speedGapNext } = ctx.HudFit;
+  const gear = { l: 182.3, r: 210.7, t: 659.9, b: 693.0 }, gearC = (gear.l + gear.r) / 2;
+  for (const speed of [{ l: 157.4, r: 209.8, t: 669.3, b: 695.3 }, { l: 100, r: 152.4, t: 669.3, b: 695.3 }]) {
+    assert.equal(gearSpeedShift(gear, speed, 0, 6, null), 0, `gear stays for speed ${speed.l}`);
+    assert.equal(speedGapNext(gear.r, gearC, speed, 6, 305.1), 0, `speed is not pushed right from ${speed.l}`);
+  }
+  // Landscape chase (gear left of a fixed SPEED) keeps the remainder slide, capped by the right dock.
+  assert.ok(Math.abs(speedGapNext(478.5, 448.8, { l: 468.2, r: 554.9 }, 6, 700) - 16.3) < 1e-9, "the remainder slide stays");
+  assert.ok(Math.abs(speedGapNext(478.5, 448.8, { l: 468.2, r: 554.9 }, 6, 565) - 4.1) < 1e-9, "the right dock caps it");
+  assert.equal(speedGapNext(440, 410, { l: 468.2, r: 554.9 }, 6, null), 0, "a clear gap writes nothing");
+});

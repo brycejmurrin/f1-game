@@ -17,6 +17,9 @@ const HudFit = (function () {
     // A gear already wholly right of SPEED (portrait chase parks speed at x −20,
     // left of the cluster) must not be pulled further left.
     if (gear.l - shiftPx >= speed.r) return 0;
+    // Portrait on a custom dock (bryce-portrait, 393×852) puts SPEED mostly LEFT
+    // of the gear column: only a gear whose raw centre is left of SPEED's slides.
+    if ((gear.l + gear.r) / 2 - shiftPx >= (speed.l + speed.r) / 2) return 0;
     const rawGap = speed.l - (gear.r - shiftPx);
     let next = rawGap >= air ? 0 : rawGap - air;
     if (limitLeft != null && Number.isFinite(limitLeft)) {
@@ -24,6 +27,16 @@ const HudFit = (function () {
       if (newLeft < limitLeft) next = shiftPx + (limitLeft - gear.l);
       if (next > 0) next = 0;
     }
+    return next;
+  }
+  // The SPEED slide (screen px, >= 0) left after the gear stops at the dock.
+  // `gearR` is the gear's right edge after its slide; `speed` and `gearC` are raw
+  // (no nudge). SPEED only ever moves right, so a SPEED left of the gear's centre
+  // gets nothing (it used to be pushed into the gear: bryce-portrait, #10887).
+  function speedGapNext(gearR, gearC, speed, air, dockLeft) {
+    if (!(speed.r > speed.l) || !(gearC < (speed.l + speed.r) / 2)) return 0;
+    let next = speed.l - gearR >= air ? 0 : air - (speed.l - gearR);
+    if (next > 0 && dockLeft != null && Number.isFinite(dockLeft)) next = Math.min(next, Math.max(0, dockLeft - air - speed.r));
     return next;
   }
   function clearGearSpeed() {
@@ -48,7 +61,10 @@ const HudFit = (function () {
     const zPub = +document.documentElement.style.getPropertyValue("--hud-z-bot");
     const z = zPub > 0 ? zPub : 1;
     const shift = (parseFloat(gear.style.getPropertyValue("--hud-gear-clear")) || 0) * z;
-    const g = gear.getBoundingClientRect(), s = speed.getBoundingClientRect();
+    const g = gear.getBoundingClientRect(), b = speed.getBoundingClientRect();
+    // SPEED's raw box: both slides read it without the nudge they painted.
+    const prev = parseFloat(speed.style.getPropertyValue("--hud-speed-gap")) || 0;
+    const s = { left: b.left - prev, right: b.right - prev, top: b.top, bottom: b.bottom };
     const dock = document.getElementById("dock-left");
     let limit = null;
     if (dock && !dock.hidden && dock.getBoundingClientRect) {
@@ -70,17 +86,14 @@ const HudFit = (function () {
     // --hud-clear-x and strips it, so this is a separate variable. The
     // translate divides by --hud-z and the tile's zoom multiplies it back,
     // so the written px are screen px.
-    const prev = parseFloat(speed.style.getPropertyValue("--hud-speed-gap")) || 0;
-    const gearRight = g.right - shift + next, speedLeft = s.left - prev, speedRight = s.right - prev;
-    let speedNext = speedLeft - gearRight >= GEAR_SPEED_AIR ? 0 : GEAR_SPEED_AIR - (speedLeft - gearRight);
     const dockR = document.getElementById("dock-right");
-    if (speedNext > 0 && dockR && !dockR.hidden && dockR.getBoundingClientRect) {
+    let dockLeft = null;
+    if (dockR && !dockR.hidden && dockR.getBoundingClientRect) {
       const dr = dockR.getBoundingClientRect();
-      if (dr.width && dr.left > (speedLeft + speedRight) / 2) {
-        const room = dr.left - GEAR_SPEED_AIR - speedRight;
-        if (room < speedNext) speedNext = Math.max(0, room);
-      }
+      if (dr.width && dr.left > (s.left + s.right) / 2) dockLeft = dr.left;
     }
+    const speedNext = speedGapNext(g.right - shift + next, (g.left + g.right) / 2 - shift,
+      { l: s.left, r: s.right }, GEAR_SPEED_AIR, dockLeft);
     if (speedNext > 0.5) {
       const css = (Math.ceil(speedNext * 10) / 10) + "px";
       if (speed.style.getPropertyValue("--hud-speed-gap") !== css) speed.style.setProperty("--hud-speed-gap", css);
@@ -1134,6 +1147,6 @@ let _fitCanon = null;   // the cap pass's { top, bot, topMax }, consumed by the 
     return { fitHud, phoneFitStampSync, voidStamp: () => { _fitStamped = false; } };
   }
 
-  return { create, gearSpeedShift, clearGearSpeed };
+  return { create, gearSpeedShift, speedGapNext, clearGearSpeed };
 })();
 Object.freeze(HudFit);
