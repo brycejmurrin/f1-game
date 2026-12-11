@@ -370,7 +370,7 @@ const Ghost = (function () {
   // read it synchronously and never retain it.
   const atOut = { s: 0, x: 0, done: false };
   function at(t) {
-    if (!best) return null;
+    if (!best || !Number.isFinite(t)) return null;
     const ts = best.t, ss = best.s, xs = best.x, n = ts.length;
     if (n === 0) return null;
     if (t >= ts[n - 1]) {
@@ -390,7 +390,7 @@ const Ghost = (function () {
   }
 
   function timeAt(s) {
-    if (!best || !best.s || !best.s.length) return null;
+    if (!best || !best.s || !best.s.length || !Number.isFinite(s)) return null;
     const ss = best.s, ts = best.t, n = ss.length;
     if (n === 0) return null;
     if (s <= ss[0]) return ts[0];

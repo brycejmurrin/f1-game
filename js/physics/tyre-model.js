@@ -1167,10 +1167,11 @@ const TyreModel = (function () {
   function brakeBeta(prev, rearUtil, dt) {
     const K = PhysicsConsts;
     const target = 1 - K.BRAKE_STAB * clamp(((rearUtil || 0) - K.BRAKE_STAB_LO) / (K.BRAKE_STAB_HI - K.BRAKE_STAB_LO), 0, 1);
-    return prev == null ? target : M4.lerp(prev, target, 1 - Math.exp(-12 * dt));
+    return prev == null ? target : dt > 0 ? M4.lerp(prev, target, 1 - Math.exp(-12 * dt)) : prev;   // dt <= 0 or NaN holds (#10995)
   }
   function brakeFront(beta, loadF, loadR) {
-    return 1 + PhysicsConsts.BRAKE_STAB_SHIFT * (1 / (loadF + beta * loadR) - 1);
+    const d = loadF + beta * loadR;   // no axle load or NaN: the neutral 1, never Infinity (#10995)
+    return d > 1e-6 ? 1 + PhysicsConsts.BRAKE_STAB_SHIFT * (1 / d - 1) : 1;
   }
 
   // Every top-level export has a js/ reader, save three: treadOf (docs/PHYSICS.md §Deliberate AI / player
