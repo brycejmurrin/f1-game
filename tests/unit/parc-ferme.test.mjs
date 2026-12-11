@@ -144,6 +144,42 @@ test("parkAnchor falls back to car world pose without a track", () => {
 // #5557: nothing moves the car to its box before parc fermé, so the anchor is
 // the pit box only for a subject inside the pit window. Tracks: a straight road
 // along +x (p = [s, 0, 0], right = +z); the pit window is s 900..1000, box 950.
+test("ensureHost registers #ceremony-parc with TopModal.wireLayer", () => {
+  const wired = [];
+  class El {
+    constructor(tag) {
+      Object.assign(this, { tagName: tag.toUpperCase(), id: "", hidden: true, children: [], attrs: {}, style: { cssText: "" } });
+    }
+    setAttribute(k, v) { this.attrs[k] = String(v); }
+    appendChild(c) { this.children.push(c); return c; }
+  }
+  const body = new El("body");
+  const document = {
+    body,
+    getElementById: () => null,
+    createElement: (t) => new El(t),
+  };
+  const sb = {
+    Math, console, Object, Array, Number, String, JSON, isFinite, parseFloat, parseInt,
+    Log: { info() {}, debug() {}, warn() {}, enabled() { return false; } },
+    PerfGov: { tier: () => 0 },
+    document,
+    Dom: { skipButton: () => { const b = new El("button"); b.id = "ceremony-parc-skip"; return b; } },
+    TopModal: { wireLayer: (el) => wired.push(el.id) },
+  };
+  sb.window = sb;
+  const ctx = vm.createContext(sb);
+  vm.runInContext(src("js/camera/results-cam.js"), ctx, { filename: absSrc("js/camera/results-cam.js") });
+  vm.runInContext(src("js/race/parc-ferme.js"), ctx, { filename: absSrc("js/race/parc-ferme.js") });
+  const PF = vm.runInContext("ParcFerme", ctx);
+  const player = car();
+  const api = PF.create({ player, cars: [player], dbgCam: null, gfx: { isMobile: false }, track: null });
+  api.start();
+  assert.deepEqual(wired, ["ceremony-parc"]);
+  api.ensureHost();
+  assert.deepEqual(wired, ["ceremony-parc", "ceremony-parc"], "an existing host is wired idempotently");
+});
+
 test("parkAnchor frames the car where it stands; the pit box only when the car is in the pit window", () => {
   const sb = { Math, Object, Number, Log: { info() {}, debug() {} }, PerfGov: { tier: () => 0 }, document: undefined,
     Tracks: { sample: (_t, s, o) => { o.p[0] = s; o.p[1] = 0; o.p[2] = 0; o.r[0] = 0; o.r[2] = 1; } },

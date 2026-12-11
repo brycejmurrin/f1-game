@@ -17,10 +17,10 @@ import { ROOT } from "../helpers/root.mjs";
 import {
   REQUIRED_CHECK, CI_APP, HOLD_LABEL, CONFIG_LABEL, ROWS, openVerdict, holdVerdict, configVerdict, ownerVeto, RETAP_WINDOW_MS, planRow, ciVerdict, isConfigPath,
   configFiles, filePaths, configPushState, isProtectedConfigPath, configLabelKind, ratchetsOnMerge, localMergeGenCheck, evaluate, rowLines, main, progressLine, untrustedEnv, CI_WORKFLOW, TRUSTED_ROWS, ciRetryVerdict, generatedPkgVerdict, retestOnMerge, retestPlan, retestSelect, gateEstimate, declaredTimeoutMs, RETEST_JOBS, RETEST_FILE_TIMEOUT_S, RETEST_TIMEOUT_MS, newerTipPaths, ciRecordedBase, RETEST_MARGIN_MIN, RETEST_REFUSE_MS, retestBound, LOCAL_ROWS, RAISE_LABEL, treeCeilingsAt, prRaisesAt, treeRaises, raiseVerdict, raisesCovered,
-  baseVerdict, BASE_ESCAPE_LABELS, FIXER_LABEL, fixerProof, cleanTipSync, creditPriorCi, CREDIT_CHAIN_MAX, ciRecord, sameMergeTree, LOCAL_CACHE_KIND, localCacheHit, localCacheRecord, rootFailures, DERIVED_CI_JOBS, TRAIN_DEFER, trainDeferral,
+  memoryRow, baseVerdict, BASE_ESCAPE_LABELS, FIXER_LABEL, fixerProof, cleanTipSync, creditPriorCi, CREDIT_CHAIN_MAX, ciRecord, sameMergeTree, LOCAL_CACHE_KIND, localCacheHit, localCacheRecord, rootFailures, DERIVED_CI_JOBS, TRAIN_DEFER, trainDeferral,
 } from "../../tools/ci/merge-gate.mjs";
 import { tipState, codeRedJobs, platformStepFailed, readDeployTip, PLATFORM_STEP as TIP_PLATFORM_STEP } from "../../tools/ci/lib/deploy-tip.mjs";
-import { landCiEvidence } from "../../tools/ci/lib/land-ci-evidence.mjs";
+import { landCiEvidence, ciJobTimeouts, ciTimeouts, jobTimeoutMin, cancelledAtTimeout, isRedJob, RED_CONCLUSIONS, DEFAULT_JOB_TIMEOUT_MIN } from "../../tools/ci/lib/land-ci-evidence.mjs";
 import { REPO } from "../../tools/ci/github-api.mjs";
 /** A pages.yml run of this repository from one of its own triggers (deploy-tip tipRun). */
 const OWN_PAGES = { event: "push", head_repository: { full_name: REPO } };
@@ -711,7 +711,7 @@ test("evaluate: a gen:check or conflict refusal refuses on its own row, never ma
   const logs = [];
   assert.equal(main(["--pr", "7", "--sha", HEAD, "--check"], { ...f.deps, localMerge: genFail, log: (l) => logs.push(l) }), 2, "a refusal (exit 2), not an error (exit 1)");
   assert.ok(logs.some((l) => l.startsWith("= gate gen: FAIL gen:check fails")), logs.join("\n"));
-  assert.equal(logs.at(-1), `= merge-gate refused — open=ok hold=ok plan=ok ci=ok base=ok config=ok raise=ok gen=FAIL ratchets=FAIL retest=FAIL pr=#7 sha=${HEAD} tip=${GEN_TIP}`);
+  assert.equal(logs.at(-1), `= merge-gate refused — open=ok hold=ok plan=ok ci=ok base=ok config=ok raise=ok memory=ok gen=FAIL ratchets=FAIL retest=FAIL pr=#7 sha=${HEAD} tip=${GEN_TIP}`);
   const noTip = evaluate({ pr: 7, ...f.deps, localMerge: () => ({ ok: false, evidence: "conflicts with the current tip", tip: "" }) });
   assert.equal(noTip.error, undefined, noTip.error);
   assert.deepEqual([ROWS.filter((k) => !noTip.rows[k].ok), noTip.tip], [["gen", "ratchets", "retest"], ""]);
@@ -724,7 +724,7 @@ test("main: one `= gate <row>:` line per row and a summary; exit 0 all ok, 2 a r
   const deps = { ...f.deps, log: (l) => logs.push(l), write: (p, text) => { written[p] = JSON.parse(text); } };
   assert.equal(main(["--pr", "7", "--sha", HEAD, "--check"], deps), 0);
   assert.deepEqual(logs.slice(0, ROWS.length).map((l) => l.split(" ").slice(0, 4).join(" ")), ROWS.map((k) => `= gate ${k}: ok`));
-  assert.ok(logs[ROWS.length].startsWith("= merge-gate passed — open=ok hold=ok plan=ok ci=ok base=ok config=ok raise=ok gen=ok ratchets=ok retest=ok pr=#7 sha=" + HEAD), logs[ROWS.length]);
+  assert.ok(logs[ROWS.length].startsWith("= merge-gate passed — open=ok hold=ok plan=ok ci=ok base=ok config=ok raise=ok memory=ok gen=ok ratchets=ok retest=ok pr=#7 sha=" + HEAD), logs[ROWS.length]);
   logs.length = 0;
   f.files.push({ filename: ".claude/hooks/bash-guard.sh" });
   assert.equal(main(["--pr", "7", "--json", "artifacts/g.json"], deps), 2);
@@ -1112,7 +1112,7 @@ test("Land CI protocol help and invalid arguments do not read stdin", () => {
 // ---- WP-L2: --trusted runs no PR code; post takes open/hold/plan/ci/config from it, never from the artifact -----
 
 test("--trusted: only the rows no PR code decides (GitHub reads only), no throw-away merge, no fetch", () => {
-  assert.deepEqual([...TRUSTED_ROWS], ["open", "hold", "plan", "ci", "base", "config", "raise"]);
+  assert.deepEqual([...TRUSTED_ROWS], ["open", "hold", "plan", "ci", "base", "config", "raise", "memory"]);
   const f = fakes();
   const v = evaluate({ pr: 7, ...f.deps, trusted: true });
   assert.equal(v.ok, true, JSON.stringify(v.rows));
@@ -1127,7 +1127,7 @@ test("--trusted: only the rows no PR code decides (GitHub reads only), no throw-
   f.files.pop();
   const logs = [];
   assert.equal(main(["--pr", "7", "--sha", HEAD, "--trusted"], { ...f.deps, log: (l) => logs.push(l) }), 0);
-  assert.equal(logs.at(-1), `= merge-gate passed — open=ok hold=ok plan=ok ci=ok base=ok config=ok raise=ok ci-proof=500:1:2 pr=#7 sha=${HEAD} tip=${TIP}`);
+  assert.equal(logs.at(-1), `= merge-gate passed — open=ok hold=ok plan=ok ci=ok base=ok config=ok raise=ok memory=ok ci-proof=500:1:2 pr=#7 sha=${HEAD} tip=${TIP}`);
   f.checks[1].status = "in_progress";
   assert.equal(main(["--pr", "7", "--sha", HEAD, "--trusted"], { ...f.deps, log: () => {} }), 3, "CI running is waiting");
 });
@@ -3594,7 +3594,7 @@ test("base row: a PENDING pages.yml run on a red tip holds merges — the tip's 
   assert.deepEqual(f.tipCalls.map((a) => [a.sha, a.base, a.root]), [[TIP, "deploy-x", "/nowhere"]], "the gate runs on the base branch's own head");
   const logs = [];
   assert.equal(main(["--pr", "7", "--sha", HEAD, "--trusted"], { ...f.deps, log: (l) => logs.push(l) }), 3, "land.yml's trusted-rows leg holds too (it owns the base row)");
-  assert.equal(logs.at(-1), `= merge-gate waiting — open=ok hold=ok plan=ok ci=ok base=WAIT config=ok raise=ok pr=#7 sha=${HEAD} tip=${TIP}`, "trusted reports the tip the gate judged");
+  assert.equal(logs.at(-1), `= merge-gate waiting — open=ok hold=ok plan=ok ci=ok base=WAIT config=ok raise=ok memory=ok pr=#7 sha=${HEAD} tip=${TIP}`, "trusted reports the tip the gate judged");
   // The fixer: `deploy:red` and a head that contains the TIP sha (not the old Pages run's), CI green on top of it.
   f.pull.labels = [{ name: "deploy:red" }]; f.events.push(ev("deploy:red", "2026-11-19T00:40:00Z", { app: APP }));
   assert.equal(evaluate({ pr: 7, ...f.deps }).rows.base.ok, false, "an agent's label on a head cut before the red tip: held");
@@ -5501,4 +5501,102 @@ test("land.yml resolve: only a train whose sole open row is its running CI is pr
   const out = spawnSync("jq", ["-c", prog], { input: JSON.stringify(rows), encoding: "utf8" });
   assert.equal(out.status, 0, out.stderr);
   assert.deepEqual(JSON.parse(out.stdout), [{ number: 1, head: "a".repeat(40), tip: t }]);
+});
+
+// ---- #10709 H1-6: the memory row (ready-gate memoryVerdict) is re-checked at land -----------------------------
+
+test("memory row (#10709 H1-6): ROWS pins it as a trusted row; .claude/memory/ edits need the memory-change marker or label", () => {
+  assert.deepEqual([...ROWS], ["open", "hold", "plan", "ci", "base", "config", "raise", "memory", "gen", "ratchets", "retest"]);
+  assert.deepEqual([TRUSTED_ROWS.indexOf("memory") >= 0, LOCAL_ROWS.indexOf("memory")], [true, -1], "GitHub reads only: no PR code runs for it");
+  assert.deepEqual(memoryRow(["docs/TESTING.md"]), { ok: true, evidence: "no .claude/memory/ edits" });
+  assert.equal(memoryRow([".claude/memory/x.md"], "## Plan\n").ok, false);
+  assert.deepEqual(memoryRow([".claude/memory/x.md"], "memory-change: retire a stale entry\n"), { ok: true, evidence: "memory-change: body marker" });
+  assert.deepEqual(memoryRow([".claude/memory/x.md"], "", [{ name: "memory-change" }]), { ok: true, evidence: "memory-change label" }, "label objects as GitHub returns them");
+  const f = fakes();
+  f.files.push({ filename: ".claude/memory/MEMORY.md" });
+  const v = evaluate({ pr: 7, ...f.deps });
+  assert.deepEqual(ROWS.filter((k) => !v.rows[k].ok), ["config", "memory"], "a memory edit is a config path too; the memory row names the marker");
+  assert.equal(v.rows.memory.evidence, ".claude/memory/ edited without memory-change: marker or label (.claude/memory/MEMORY.md) — add `memory-change: <reason>` to the PR body (docs/notes/AGENT-MEMORY.md) or drop the paths");
+  f.files[f.files.length - 1] = { filename: "docs/notes/AGENT-MEMORY.md", previous_filename: ".claude/memory/old.md" };
+  assert.equal(evaluate({ pr: 7, ...f.deps, trusted: true }).rows.memory.ok, false, "a rename out of the memory dir counts; --trusted evaluates the row");
+  f.pull.body += "memory-change: move the note to docs\n";
+  assert.equal(evaluate({ pr: 7, ...f.deps, trusted: true }).rows.memory.ok, true);
+  const train = evaluate({ pr: 7, ...f.deps, trusted: true, trainCheck: () => ({ ok: true, evidence: "cars ok" }), request: (p) => (p === "pulls/7" ? { json: { ...f.pull, head: { ...f.pull.head, ref: "train/x" } } } : f.deps.request(p)) });
+  assert.equal(train.rows.memory.evidence, "read per car (each car's own memory row, config row above)");
+});
+
+// ---- #10653-1: any red on the head SHA wins over a newer green ------------------------------------------------
+
+test("Land CI (#10653-1): [older red, newer green] on one SHA reports the red; a same-run re-run green is a retry red", () => {
+  const f = fakes();
+  const own = f.runs[0];
+  f.checks[1].conclusion = "failure";
+  const newer = workflowRun(f.pull, { id: 501, check_suite_id: 51 });
+  f.runs.push(newer);
+  f.checks.push(workflowCheck(newer, { id: 3 }));
+  const e = landCiEvidence(f.pull, HEAD, f.deps.request);
+  assert.deepEqual([e.run.id, e.check.id, e.check.conclusion], [own.id, 2, "failure"], "the older red wins over the newer green");
+  const credit = () => { throw new Error("a red head must not ask for credit"); };
+  assert.deepEqual([evaluate({ pr: 7, ...f.deps, credit }).rows.ci.ok, evaluate({ pr: 7, ...f.deps, credit }).rows.ci.evidence], [false, "CI failure"]);
+  f.checks[1].conclusion = "cancelled";
+  assert.equal(landCiEvidence(f.pull, HEAD, f.deps.request).check.id, 3, "a superseded cancel is not a red: the newer green stands");
+  f.checks[1].conclusion = "success";
+  assert.equal(landCiEvidence(f.pull, HEAD, f.deps.request).check.id, 3, "two greens: the newest");
+});
+
+// ---- #10589: a cancel at the job's timeout-minutes is red; a superseded cancel is not ----------------------------
+
+test("ci.yml timeouts (#10589): the parser reads every job's timeout-minutes and name as the YAML does", () => {
+  const table = ciJobTimeouts(ciWorkflow);
+  const doc = parseYAML(ciWorkflow);
+  assert.deepEqual(table.map((j) => j.id), Object.keys(doc.jobs), "one entry per job, in order");
+  for (const j of table) {
+    const t = doc.jobs[j.id]["timeout-minutes"];
+    if (typeof t === "number") assert.equal(j.timeoutMin, t, j.id);
+    else if (t == null) assert.equal(j.timeoutMin, DEFAULT_JOB_TIMEOUT_MIN, j.id);
+    else {
+      const lits = (String(t).match(/(?<![\w.'-])\d+(?![\w.'-])/g) || []).map(Number);
+      assert.equal(j.timeoutMin, lits.length ? Math.min(...lits) : null, `${j.id}: the smallest literal of ${t}`);
+    }
+  }
+  assert.equal(jobTimeoutMin("Structural guards (tooling A)", table), 18, "draft 30 || 18: the smaller");
+  assert.equal(jobTimeoutMin("Structural guards", table), 5, "the exact name beats the matrix-suffix rule");
+  assert.equal(jobTimeoutMin("CI", table), 5);
+  assert.equal(jobTimeoutMin("ci / CI (draft fast tier)", table), 5, "both literals of the aggregator's name expression");
+  assert.equal(jobTimeoutMin("Per-circuit geometry sweeps (2of4)", table), 35);
+  assert.equal(jobTimeoutMin("Renderer specs on a real GPU (macos-latest, Metal)", table), 22);
+  assert.equal(jobTimeoutMin("Selected specs (change-aware gate) (selected-1, a.spec.js)", table), null, "${{ matrix.timeout }} is unknown");
+  assert.equal(jobTimeoutMin("not a ci.yml job", table), DEFAULT_JOB_TIMEOUT_MIN);
+  assert.deepEqual(ciTimeouts(), table, "the gate reads its own checkout's ci.yml");
+});
+
+test("cancelled at its timeout (#10589): red in merge-gate and in land-ci-evidence; a superseded zero-failure cancel is not", () => {
+  const table = ciJobTimeouts(ciWorkflow);
+  const at = (min, extra = {}) => ({ started_at: "2026-12-01T10:00:00Z", completed_at: new Date(Date.parse("2026-12-01T10:00:00Z") + min * 60_000).toISOString(), ...extra });
+  assert.deepEqual(RED_CONCLUSIONS, ["failure", "timed_out", "startup_failure"]);
+  const timedOut = { name: "Structural guards (tooling B)", conclusion: "cancelled", ...at(18.1) };
+  const superseded = { name: "Structural guards (tooling B)", conclusion: "cancelled", ...at(4) };
+  assert.equal(cancelledAtTimeout(timedOut, table), 18);
+  assert.equal(cancelledAtTimeout({ ...timedOut, ...at(17.5) }, table), 18, "within the 60 s slack");
+  assert.equal(cancelledAtTimeout(superseded, table), 0);
+  assert.equal(cancelledAtTimeout({ name: timedOut.name, conclusion: "cancelled" }, table), 0, "no timestamps: not provably a timeout");
+  assert.equal(isRedJob(timedOut, table), true);
+  assert.equal(isRedJob(superseded, table), false);
+  assert.equal(isRedJob({ name: "Selected specs (change-aware gate) (selected-1)", conclusion: "cancelled", ...at(300) }, table), false, "an unknown (matrix) timeout is never inferred");
+  // merge-gate: rootFailures and the retry row.
+  assert.deepEqual(rootFailures([timedOut], table), { red: [{ name: timedOut.name, conclusion: "cancelled at its 18-min timeout" }], derived: 0 });
+  assert.deepEqual(rootFailures([superseded], table), { red: [], derived: 0 });
+  const verdict = (rows) => ciRetryVerdict({ id: 902, run_attempt: 2 }, (p) => (/^actions\/runs\/902\/attempts\/1\/jobs/.test(p) ? { json: { jobs: rows } } : { json: { jobs: [] } }));
+  assert.deepEqual(verdict([timedOut, { name: "CI", conclusion: "failure" }]), { ok: false, evidence: "CI passed only on re-run 2 of ci.yml run 902: Structural guards (tooling B) (attempt 1: cancelled at its 18-min timeout) failed before — a pass that needed a retry is a red: push a fresh commit, or quarantine the test by name in tests/data/flaky-quarantine.json" });
+  assert.equal(verdict([superseded, { name: "CI", conclusion: "failure", steps: [{ name: DERIVED_CI_JOBS.jobs["ci-verdict"].step, conclusion: "failure" }] }]).ok, true, "#8501 kept: a superseded cancel restated by the aggregator");
+  // land-ci-evidence: an older `CI` check cancelled at its 5-min timeout stands in for a pending newer run; a short cancel does not.
+  const f = fakes();
+  const own = f.runs[0];
+  const newer = workflowRun(f.pull, { id: 501, check_suite_id: 51 });
+  f.runs.push(newer);
+  f.checks.push(workflowCheck(newer, { id: 3, status: "in_progress", conclusion: null }));
+  Object.assign(f.checks[1], { conclusion: "cancelled", ...at(5) });
+  assert.deepEqual([landCiEvidence(f.pull, HEAD, f.deps.request).run.id, landCiEvidence(f.pull, HEAD, f.deps.request).check.id], [own.id, 2], "the timeout cancel is red");
+  Object.assign(f.checks[1], at(1));
+  assert.equal(landCiEvidence(f.pull, HEAD, f.deps.request).check.id, 3, "a superseded cancel leaves the newer run pending");
 });

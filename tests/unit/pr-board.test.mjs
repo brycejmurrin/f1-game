@@ -705,7 +705,7 @@ test("CLI: --pr list and --merged-since usage errors exit 2 before any read", ()
 // `raise`, so the orchestrator asks Bryce for those taps in one batch.
 
 const TAP_NOW = Date.parse("2026-12-03T23:00:00Z");
-const GATE_ROWS = ["open", "hold", "plan", "ci", "base", "config", "raise", "gen", "ratchets", "retest"];
+const GATE_ROWS = ["open", "hold", "plan", "ci", "base", "config", "raise", "memory", "gen", "ratchets", "retest"];
 /** The `gate` status line land.yml posts (merge-gate's `= merge-gate refused — row=ok|FAIL …`), cut at 140 chars. */
 const gateLine = (fail) => `= merge-gate refused — ${GATE_ROWS.map((r) => `${r}=${fail.includes(r) ? "FAIL" : "ok"}`).join(" ")}`.slice(0, 140);
 const tapItem = (n, { fail, ci = "success", jobs = [], labels = ["land"], draft = false, description } = {}) => ({
