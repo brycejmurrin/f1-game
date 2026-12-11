@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-10 — PR #<n> (cursor/wheel-blur-lens-gate-d6a9): Lens-scaled wheel spin blur and compound stripe so a narrow TV lens matches the LOD tier (#10724).
+
+`(tree) eagerCodeBytes` 4058557 → **4058616** (+59). Deliberate raise past the absorb: `js/car/car-wheels.js` scales the compound-stripe and spin-blur gates by `FieldLod.lensK2(fovY)` (one distance, two gates) so a narrow TV lens agrees with the LOD tier.
+Fragment: `ratchets.d/cursor--wheel-blur-lens-gate-d6a9.json`.
+
 ## 2026-12-10 — PR #10599 (claude/career-dsq-predicate-10580): one DSQ predicate, Career.scored (#10580)
 
 `(tree) typeofGuards` 2290 → **2291** (+1). `js/race/ceremony.js` `podiumCount` now reads `Career.scored`; Career is the lazy career bundle (no boot stub, every consumer typeof-guarded), so a quick race can reach the podium fallback before it lands, and no existing guard in ceremony.js covers Career.
