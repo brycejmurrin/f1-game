@@ -84,6 +84,42 @@ export const savedOutputInput = {
   },
 };
 
+// The flat list names every argument a provider accepts, without a union operation
+// enum. variants (apex_help {variant}) and the refusal name each provider's operations.
+const harnessArgRules = new Map();
+
+function noteHarnessProviders(modes) {
+  harnessArgRules.clear();
+  for (const [provider, schema] of modes) {
+    harnessArgRules.set(provider, {
+      operations: [...(schema.properties.operation?.enum ?? [])],
+      arguments: new Set(Object.keys(schema.properties)),
+    });
+  }
+}
+
+function harnessDescription(modes) {
+  const lines = modes.map(([provider, schema]) => `${provider}: ${schema.properties.operation.enum.join(", ")}`);
+  return `Tree — one provider. ${lines.join(". ")}. See apex_help variant. dryRun first.`;
+}
+
+function harnessDiscoverySchema(selector, leaves, modes, merged) {
+  const owners = (key) => modes.filter(([, schema]) => Object.hasOwn(schema.properties, key)).map(([provider]) => provider);
+  const properties = { [selector]: { type: "string", enum: Object.keys(leaves) } };
+  for (const [key, shape] of Object.entries(merged)) {
+    if (key === "operation") {
+      const lines = modes.map(([provider, schema]) => `${provider}: ${schema.properties.operation.enum.join(", ")}`);
+      properties.operation = { type: "string", description: `${lines.join(". ")}.` };
+      continue;
+    }
+    const who = owners(key);
+    properties[key] = { ...shape, description: who.length === modes.length ? "Every provider." : `${who.join(", ")} only.` };
+  }
+  return {
+    type: "object", additionalProperties: false, required: [selector, "operation"], properties,
+  };
+}
+
 export function resolveWorkflow(name, args) {
   if (!Object.hasOwn(workflows, name)) return null;
   const { selector, leaves } = workflows[name];
@@ -103,6 +139,20 @@ export function resolveWorkflow(name, args) {
       captureArgs.kind = "capture_shot";
     }
     return { name: leaves[choice], args: captureArgs };
+  }
+  if (name === "apex_harness_control") {
+    const rule = harnessArgRules.get(choice);
+    if (rule) {
+      const ops = rule.operations.join(", ");
+      const unknown = Object.keys(forwarded).filter((key) => !rule.arguments.has(key));
+      const badOperation = !rule.operations.includes(forwarded.operation);
+      if (badOperation || unknown.length) {
+        const parts = [];
+        if (badOperation) parts.push(`${choice} operation must be one of ${ops}`);
+        if (unknown.length) parts.push(`unknown argument ${unknown.join(", ")}`);
+        return { error: `${parts.join("; ")}.` };
+      }
+    }
   }
   if (name === "apex_evidence" && choice !== "read") delete forwarded.outputLevel;
   return { name: leaves[choice], args: forwarded };
@@ -144,11 +194,14 @@ export function workflowCatalog(schemaFor, captureShotSchema) {
       return [mode, { ...captureShotSchema, properties, required: captureShotSchema.required.filter(key => key !== "kind") }];
     });
     const properties = mergedProperties(modes.map(([, schema]) => schema));
+    const harness = name === "apex_harness_control";
+    if (harness) noteHarnessProviders(modes);
     return {
       name, ...entry,
-      inputSchema: {
+      ...(harness && { description: harnessDescription(modes) }),
+      inputSchema: harness ? harnessDiscoverySchema(selector, leaves, modes, properties) : {
         type: "object", additionalProperties: false,
-        required: name === "apex_harness_control" ? [selector, "operation"] : [selector],
+        required: [selector],
         properties: {
           [selector]: { type: "string", enum: Object.keys(leaves) },
           ...(name === "apex_capture" ? {
