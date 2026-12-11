@@ -169,6 +169,18 @@ function apply(bag) {
       const local = s.get(GHOST_KEY, null);
       const merged = isObj(local) ? clone(local) : {};
       let moved = false;
+      // Running byte total of JSON.stringify(merged): "{" + entries joined by "," + "}". Each ghost is
+      // stringified once, not the whole map per ghost (#10715). Ghost's UTF-8 budget, with its
+      // fallback (2 bytes per UTF-16 unit) where TextEncoder is absent.
+      const size = (str) => ghostEncoder ? ghostEncoder.encode(str).byteLength : str.length * 2;
+      const unit = size(","), entry = new Map();
+      let sum = 0;
+      for (const [id, g] of Object.entries(merged)) {
+        const json = JSON.stringify(g);
+        if (json === undefined) continue;   // JSON.stringify drops such a key from the map too
+        const e = size(JSON.stringify(id) + ":" + json);
+        entry.set(id, e); sum += e;
+      }
       for (const [id, g] of Object.entries(bag.ghosts)) {
         if (!ghostIdOk(id) || !ghostOk(g)) { r.rejected++; continue; }
         const have = merged[id];
@@ -178,12 +190,11 @@ function apply(bag) {
           else r.skipped++;
           continue;
         }
-        const next = Object.assign({}, merged, { [id]: clone(g) });
-        // Match Ghost's UTF-8 budget and its fallback where TextEncoder is absent.
-        const json = JSON.stringify(next);
-        const bytes = ghostEncoder ? ghostEncoder.encode(json).byteLength : json.length * 2;
+        const e = size(JSON.stringify(id) + ":" + JSON.stringify(g)), old = entry.get(id) || 0;
+        const n = entry.size + (entry.has(id) ? 0 : 1), nextSum = sum - old + e;
+        const bytes = nextSum + unit * (2 + Math.max(0, n - 1));
         if (bytes > GHOST_MAX_BYTES) { r.skipped++; continue; }   // local ghosts keep the budget
-        merged[id] = next[id]; moved = true;
+        merged[id] = clone(g); entry.set(id, e); sum = nextSum; moved = true;
       }
       if (moved) put(GHOST_KEY, merged);
     }
