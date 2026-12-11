@@ -183,6 +183,22 @@ test("XrInput.inject feeds Input.remoteSample / remoteEvent", () => {
   assert.deepEqual(events, ["pause"]);
 });
 
+test("XrInput.inject reuses one scratch sample across frames, fields updated (#10644 X3)", () => {
+  const { XrInput } = bootXr();
+  const calls = [];
+  const input = { remoteSample: (s) => { calls.push({ obj: s, snap: { ...s } }); return true; }, remoteEvent() {} };
+  XrInput.inject(input, { sample: { roll: 0.5, thr: 0.2, brk: 0, held: 0 }, events: [] });
+  XrInput.inject(input, { sample: { roll: null, thr: 0, brk: 0.7, held: 1 }, events: [] });
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].obj, calls[1].obj, "one object, not a fresh sample per frame");
+  assert.deepEqual(calls[0].snap, { source: "xr", thr: 0.2, brk: 0, held: 0, steer: 0.5 });
+  assert.equal(calls[1].snap.thr, 0);
+  assert.equal(calls[1].snap.brk, 0.7);
+  assert.equal(calls[1].snap.held, 1);
+  assert.equal(Object.hasOwn(calls[1].snap, "steer"), false, "no stick this frame: no stale steer");
+  assert.equal(calls[1].snap.source, "xr");
+});
+
 test("XrSession.sessionInit never lists webgpu while the attach is WebGL-only; featureGranted reads enabledFeatures", () => {
   // sessionInit is pure — reuse the XR VM (no navigator.xr required).
   // gfx.attachXrSession builds an XRWebGLLayer and nothing makes an XRGPUBinding:

@@ -275,12 +275,9 @@ function ensureGarageExterior() {
 // hydrate here before buildCenterline / Tracks.build / TrackMaps.compute.
 const CIRCUITS_DIR = ApexRoster.CIRCUITS_DIR || "js/circuits";
 const _circuitLoads = new Map();
-function circuitResident(def) {
-  return !!(Tracks.circuitPayloadResident && Tracks.circuitPayloadResident(def));   // both callers read Tracks.LIST first
-}
 function ensureCircuit(idx) {
   const def = Tracks.LIST[idx];
-  if (!def || circuitResident(def) || def.custom) return Promise.resolve();
+  if (!def || Tracks.circuitPayloadResident(def) || def.custom) return Promise.resolve();
   if (lightFailed) ensureLightPresets();   // a circuit load after a failed presets fetch: try again (#7889: not on a resident pick)
   let p = _circuitLoads.get(def.id);
   if (!p) {
@@ -291,12 +288,7 @@ function ensureCircuit(idx) {
       }
       // The authored file pushes onto TrackDefs; find the full raw and hydrate
       // the existing LIST entry in place (SEASON / indexes stay valid).
-      const all = window.TrackDefs || [];
-      let raw = null;
-      for (let i = all.length - 1; i >= 0; i--) {
-        const d = all[i];
-        if (d && d.id === def.id && d.path && d.path.pts && d.path.pts.length) { raw = d; break; }
-      }
+      const raw = Tracks.fullRaw(def.id, window.TrackDefs);
       if (!raw) {
         Log.warn("track", "circuit payload missing path after load: " + def.id);
         return false;
@@ -308,7 +300,7 @@ function ensureCircuit(idx) {
   // Reject when hydrate/load fails so ensureScenery / startRace never build a
   // meta stub (a swallowed false left Tracks.build throwing "has no path").
   return p.then((ok) => {
-    if (ok === false || !circuitResident(Tracks.LIST[idx])) {
+    if (ok === false || !Tracks.circuitPayloadResident(Tracks.LIST[idx])) {
       throw new Error("circuit payload not resident: " + def.id);   // def: the early return above
     }
   });

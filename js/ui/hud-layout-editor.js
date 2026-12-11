@@ -244,8 +244,8 @@ const HudLayoutEditor = (() => {
         panel(id, label, selector, id === "energy" ? "#hud-energy .hud-energy-label" : selector);
       }
     }
-    for (const [id, label] of [["pos", "POSITION"], ["lap", "LAP"], ["time", "LAP TIME"], ["best", "BEST"], ["delta", "DELTA"]]) {
-      const box = id === "delta" ? "#hud-delta" : "#hud-box-" + id;
+    for (const [id, label] of [["pos", "POSITION"], ["lap", "LAP"], ["time", "LAP TIME"], ["best", "BEST"], ["delta", "DELTA"], ["lastout", "LAST OUT"]]) {
+      const box = id === "delta" ? "#hud-delta" : id === "lastout" ? "#hud-lastout" : "#hud-box-" + id;
       add(id + "-fill", label + " · Background", box + (id === "pos" ? ", #bc-tower .bc-pos" : ""), "background-color");
       add(id + "-text", label + " · Text", id === "pos" ? "#hud-pos:not([data-delta]), #bc-tower .bc-row:not([data-delta]) .bc-pos" : box + " .hud-value", "color");
     }
@@ -365,7 +365,7 @@ const HudLayoutEditor = (() => {
     let sheet = null;
     function options(element) {
       return parts.filter(part => part.id.startsWith(element + "-") ||
-        (element === "tower" && /^(pos|lap|time|best|delta)-/.test(part.id)));
+        (element === "tower" && /^(pos|lap|time|best|delta|lastout)-/.test(part.id)));
     }
     function read() {
       const raw = store && store.get("hudColors", null);

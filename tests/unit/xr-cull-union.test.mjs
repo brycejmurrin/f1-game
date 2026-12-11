@@ -115,6 +115,24 @@ test("one drawn eye (IWER mono: a zero-width right view) keeps eye 0's matrix ex
   assert.equal(flat.viewProj, flatVP, "not presenting: frame.viewProj is the game's own");
 });
 
+test("one drawn eye that is eyes[1] (eyes[0] 0x0): every frame matrix comes from the drawn eye (#10644 X4)", () => {
+  const ctx = load();
+  ctx.eyes = eyesFor(ctx, [
+    { pose: pose(-0.03), proj: QUEST.L, viewport: { x: 0, y: 0, width: 0, height: 0 } },
+    { pose: pose(0.03), proj: QUEST.R, viewport: { x: 0, y: 0, width: 100, height: 100 } },
+  ]);
+  const A = ctx.eyes[0], B = ctx.eyes[1];
+  const frame = { viewProj: null };
+  ctx.XrBoot.applyEyes(frame, [0, 0, 0], [0, 0, 1], [0, 1, 0]);
+  assert.equal(frame.view, B.view);
+  assert.equal(frame.eye, B.eye);
+  assert.equal(frame.viewProj, B.viewProj);
+  assert.equal(frame.proj, B.proj);
+  assert.equal(frame.invProj, B.invProj);
+  assert.equal(frame.invViewProj, B.invViewProj);
+  assert.notEqual(frame.view, A.view);
+});
+
 test("a non-perspective eye falls back to eye 0 rather than culling with a broken frustum", () => {
   const ctx = load();
   const ortho = new Float32Array(16); ortho[0] = ortho[5] = 0.01; ortho[10] = -0.001; ortho[15] = 1;

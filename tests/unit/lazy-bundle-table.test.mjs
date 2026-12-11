@@ -43,7 +43,7 @@ function world({ roster = {}, load = () => Promise.resolve(true), globals = {} }
     navigator: { userAgent: "apex-game-vm" },
     location: { search: "", hostname: "example.com" },
     Log: { warn(_c, m) { warns.push(m); }, info() {}, error() {}, debug() {} },
-    Tracks: { LIST: [{ id: "monza" }], circuitPayloadResident: () => true, hydrate: () => true },
+    Tracks: { LIST: [{ id: "monza" }], circuitPayloadResident: () => true, hydrate: () => true, fullRaw: () => null },
     DataHub: { init() {} }, ScriptLoader: { retryMs: [] },
     document: { createElement() { return { dataset: {}, remove() {} }; }, head: { appendChild() {} } },
     ...globals,

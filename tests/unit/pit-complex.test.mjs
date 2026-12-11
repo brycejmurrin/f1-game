@@ -340,16 +340,62 @@ test("pitLaneAt reads the model: inner edge on the road at the peel, at the wall
   const T = tracksOnce(), t = buildOnce(FULL), p = t.pit, L = t.total, sd = p.side;
   const peel = T.pitLaneAt(t, wrap(p.sA + 2, L));
   assert.ok(peel, "the lane exists just past the peel");
-  const k0 = Math.round(wrap(p.sA + 2, L) / (L / t.n)) % t.n;
-  assert.ok(Math.abs(peel.inner - sd * t.hw[k0]) < 0.05, `at the peel the lane starts at the road edge, got ${peel.inner.toFixed(2)} vs ${(sd * t.hw[k0]).toFixed(2)}`);
+  // TrackPit.at lerps between nodes (#10718), so the road edge is lerped too.
+  const hwAt = (s) => { const fi = wrap(s, L) / (L / t.n), k = Math.floor(fi) % t.n, f = fi - Math.floor(fi);
+    return t.hw[k] + (t.hw[(k + 1) % t.n] - t.hw[k]) * f; };
+  const h0 = hwAt(p.sA + 2);
+  assert.ok(Math.abs(peel.inner - sd * h0) < 0.05, `at the peel the lane starts at the road edge, got ${peel.inner.toFixed(2)} vs ${(sd * h0).toFixed(2)}`);
   const mid = T.pitLaneAt(t, wrap(p.sIn + p.lenM / 2, L));
-  const km = Math.round(wrap(p.sIn + p.lenM / 2, L) / (L / t.n)) % t.n;
-  assert.ok(Math.abs(mid.inner - sd * (t.hw[km] + p.off.fastIn)) < 1e-6, "in the window the inner edge is the wall line");
-  assert.ok(Math.abs(mid.outer - sd * (t.hw[km] + p.off.workOut)) < 1e-6, "…and the outer edge is the garage line");
+  const hm = hwAt(p.sIn + p.lenM / 2);
+  assert.ok(Math.abs(mid.inner - sd * (hm + p.off.fastIn)) < 1e-6, "in the window the inner edge is the wall line");
+  assert.ok(Math.abs(mid.outer - sd * (hm + p.off.workOut)) < 1e-6, "…and the outer edge is the garage line");
   assert.ok(Math.abs(mid.width - (p.off.workOut - p.off.fastIn)) < 1e-6);
   assert.ok(T.inPitLane(t, wrap(p.sIn + p.lenM / 2, L), mid.workCentre), "the working lane is in the lane");
   assert.equal(T.inPitLane(t, wrap(p.sIn + p.lenM / 2, L), 0), false, "the racing line is not");
   assert.equal(T.pitLaneAt(t, wrap(p.sB + 50, L)), null, "nothing past the blend");
+});
+
+test("#10718 TrackPit.at lerps between nodes: mid-node edges on the entry taper match the drawn ribbon", () => {
+  const { TrackPit: P } = ctxOnce(), t = buildOnce(FULL), p = t.pit, n = t.n, ds = t.total / n;
+  // The entry-taper node pair where w changes fastest, both inside the lane.
+  let k = -1, best = 0;
+  for (let s = p.sA; s < p.sIn; s += ds) {
+    const i = Math.floor(wrap(s, t.total) / ds) % n, j = (i + 1) % n;
+    if (p.w[i] > 0.01 && p.w[j] > 0.01 && Math.abs(p.w[j] - p.w[i]) > best) { best = Math.abs(p.w[j] - p.w[i]); k = i; }
+  }
+  assert.ok(k >= 0, "the entry taper has a node pair inside the lane");
+  // pit-mesh paintBand's rule: the band at each node, lerped along the arc.
+  const a = P.at(t, k * ds), b = P.at(t, ((k + 1) % n) * ds), f = 0.5;
+  const at = P.at(t, (k + f) * ds);
+  assert.ok(Math.abs(b.outer - a.outer) > 0.02, `the pair is a real taper (step ${(b.outer - a.outer).toFixed(3)} m)`);
+  for (const key of ["inner", "outer", "fastOut"]) {
+    const ribbon = a[key] + (b[key] - a[key]) * f;
+    assert.ok(Math.abs(at[key] - ribbon) < 0.01, `${key} ${at[key].toFixed(4)} vs ribbon ${ribbon.toFixed(4)}`);
+  }
+});
+
+test("#10718 TrackPit.at fills an out scratch; Tracks.inPitLane passes one", () => {
+  const { TrackPit: P } = ctxOnce(), t = buildOnce(FULL), p = t.pit;
+  for (const s of [wrap(p.sA + 3.3, t.total), wrap(p.sIn + p.lenM / 2 + 0.4, t.total)]) {
+    const out = {}, got = P.at(t, s, out);
+    assert.equal(got, out, "returns the scratch it was given");
+    assert.deepEqual(plainData(out), plainData(P.at(t, s)), "the same fields as the allocating call");
+  }
+  assert.equal(P.at(t, wrap(p.sB + 50, t.total), {}), null, "null outside the complex, scratch or not");
+  // inPitLane hands TrackPit.at one module scratch, the same object every call.
+  // TrackPit is frozen, so the stub is a whole stand-in global for two calls.
+  const env = ctxOnce(), T = tracksOnce(), outs = [];
+  const stub = Object.assign({}, P, { at: (track, s, out) => { outs.push(out); return P.at(track, s, out); } });
+  env.sandbox.__pitStub = stub;
+  runInContext("var __pitReal = TrackPit; TrackPit = __pitStub;", env.sandbox);
+  try {
+    const s = wrap(p.sIn + p.lenM / 2, t.total), x = P.at(t, s).workCentre;
+    assert.equal(T.inPitLane(t, s, x), true);
+    assert.equal(T.inPitLane(t, wrap(s + 1.7, t.total), x), true);
+  } finally { runInContext("TrackPit = __pitReal;", env.sandbox); }
+  assert.equal(runInContext("TrackPit", env.sandbox), P, "the real TrackPit is back");
+  assert.equal(outs.length, 2);
+  assert.ok(outs[0] && typeof outs[0] === "object" && outs[0] === outs[1], "one scratch, reused");
 });
 
 test("the driving boundary is opened across the complex, on the pit side only", () => {

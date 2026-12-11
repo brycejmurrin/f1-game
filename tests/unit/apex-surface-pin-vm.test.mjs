@@ -45,6 +45,25 @@ test("every agentHelp() manifest entry names a pinned hook", () => {
   assert.deepEqual(ghosts, [], "agentHelp() lists a hook __apex does not have");
 });
 
+// #10820: a race-state mutator refuses during a live multiplayer race (outside test mode) and works offline;
+// readers stay open, and an arg-gated hook still reads with no argument.
+test("race-state mutators refuse under live netPlay and work offline", () => {
+  const np = g.G.netPlay, wasActive = np.active, wasTest = g.sandbox.__TEST_MODE, seed0 = g.apex.seed();
+  assert.equal(g.apex.seed(7), 7, "offline: seed(n) writes");
+  try {
+    g.sandbox.__TEST_MODE = false; np.active = () => true;
+    const r = g.apex.seed(9);
+    assert.equal(r.ok, false); assert.equal(r.error, "netplay_active");
+    assert.equal(g.apex.seed(), 7, "an arg-gated hook still reads, and the refused write changed nothing");
+    for (const k of ["setLap", "setSpeed", "jump", "step", "go", "reset"]) assert.equal(g.apex[k](1).error, "netplay_active", k);
+    assert.ok(g.apex.info(), "readers stay open");
+    g.sandbox.__TEST_MODE = true;
+    assert.equal(g.apex.seed(8), 8, "test mode bypasses the gate");
+  } finally { np.active = wasActive; g.sandbox.__TEST_MODE = wasTest; }
+  assert.equal(g.apex.seed(11), 11, "offline again: seed(n) writes");
+  if (Number.isFinite(seed0)) g.apex.seed(seed0);
+});
+
 // #7445 (garage hooks into ApexCam, visorScene into the api literal): a carve keeps the DOCUMENTED surface too.
 // The generated index in docs/DEBUG-HOOKS.md must list exactly the pinned keys, so a move that drops a hook from
 // the parse (or leaves a stale row) fails here as well as in hooks-documented.test.mjs.

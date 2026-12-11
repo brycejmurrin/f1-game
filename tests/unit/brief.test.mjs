@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { main, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, blockTriggers, REAP_SESSIONS, COUNT_FIRST,
   adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
-  BRIEF_HEADER, STEWARD_LINE, SURVEY_LINE, REVIEWER_LINE, SHIP_LINE, isSurvey, isReviewer, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
+  BRIEF_HEADER, STEWARD_LINE, SURVEY_LINE, LEDGER_END, REVIEWER_LINE, SHIP_LINE, WRITE_PROBE_LINE, isSurvey, isSentinel, isReviewer, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
   REPO_URL, EXTRA_ALLOWED_TOOLS, admitArg, admitRefusal, isIntakeTask, attendedPaths, syncMessage, liveSync, watchLine, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests } from "../../tools/ci/brief.mjs";
 import { SYNC_VERDICTS } from "../../tools/ci/needs-sync.mjs";
 import { loadRoles, pickAccount, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, routableBlocks, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, FRESH_ROOT_AT } from "../../tools/ci/lib/roles.mjs";
@@ -283,6 +283,20 @@ test("a read-only TASK and the sentinel get the survey output rule, never `load 
   const editing = { ...KIND_SPECS.TASK, readOnly: false, owned: ["docs/PHYSICS.md"] };
   assert.equal(isSurvey(editing), false);
   assert.ok(second(editing).endsWith(STEWARD_LINE), "a TASK that edits owns a PR: it keeps steward");
+});
+
+test("a hunter or planner brief ends with the 3-line ledger line; a worker brief does not", () => {
+  assert.equal(LEDGER_END, "Finish with a message of at most 3 lines and put the detail in the ledger comment.");
+  assert.ok(LEDGER_END.split("\n").length <= 3, "the end line is at most 3 lines");
+  for (const role of ["hunter", "planner", "auditor", "triage"]) {
+    const brief = splitLaunch(renderBrief({ ...KIND_SPECS.TASK, role, subagents: role === "hunter" ? KIND_SPECS.TASK.subagents : undefined })).brief;
+    assert.equal(brief.trimEnd().split("\n").at(-1), LEDGER_END, role);
+  }
+  const worker = splitLaunch(renderBrief(SPEC)).brief;
+  assert.equal(worker.split("\n").includes(LEDGER_END), false);
+  const sentinel = { ...KIND_SPECS.TASK, slug: "pr-sentinel", role: "pr-sentinel" };
+  assert.equal(isSurvey(sentinel), true);
+  assert.equal(splitLaunch(renderBrief(sentinel)).brief.split("\n").includes(LEDGER_END), false, "the sentinel does not write a staging ledger");
 });
 
 test("skills: a SKILLS line right after the address line; PROFILE stays the settings export and a skill name there warns", () => {
@@ -1303,6 +1317,22 @@ test("#10211 B2: the reviewer role gets REVIEWER_LINE, no SHIP: line, no count-f
   for (const role of ["pr-reviewer", "reviewer", "hunter", "pr-sentinel"]) assert.equal(isReviewer({ role }), false, `${role}: a one-off review brief stays count-first`);
   assert.equal(isSurvey(sentinel), true);
   assert.ok(renderBrief(sentinel).split("\n")[1].endsWith(SURVEY_LINE));
+});
+
+test("#10479 m1: the read-only sentinel brief has no WRITES probe, no ESCALATE and no count-first step; a sonnet hunter keeps all three", () => {
+  const sentinel = launchSpec("pr-sentinel.md");
+  assert.equal(isSentinel(sentinel), true);
+  const { brief } = splitLaunch(renderBrief(sentinel));
+  const lines = brief.split("\n");
+  assert.deepEqual(lines.filter((l) => l === WRITE_PROBE_LINE), [], "it makes no GitHub write");
+  assert.deepEqual(lines.filter((l) => l.startsWith("ESCALATE:")), [], "it pushes nothing, so a red is never its to hand back");
+  assert.deepEqual(lines.filter((l) => l.startsWith("FIRST STEP:")), [], "it routes, it reads no code");
+  const hunter = { ...sentinel, slug: "hunt-x", role: "hunter", model: "sonnet", modelWhy: "a cheap slice", tags: undefined };
+  assert.equal(isSentinel(hunter), false);
+  const other = splitLaunch(renderBrief(hunter)).brief.split("\n");
+  assert.equal(other.filter((l) => l === WRITE_PROBE_LINE).length, 1, "every other brief keeps the probe");
+  assert.ok(other.some((l) => l.startsWith("ESCALATE:")), "below Opus keeps ESCALATE");
+  assert.ok(other.some((l) => l.startsWith("FIRST STEP:")), "a hunter stays count-first");
 });
 
 test("#10211 A1: `send sentinel` resolves the newest block's sentinel: line; none is code no-sentinel naming the fallback", () => {

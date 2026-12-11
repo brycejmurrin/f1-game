@@ -17,7 +17,8 @@
 // first plan item becomes the `**now:**` item, the rest open items before the `land:` item (default body only).
 //
 // Skill steward §Open as one command. The body must carry `Closes #<n>` or `Refs #<n>` for the issue. If an open PR
-// already has this branch as its head it is reported (its URL), never duplicated; the label and claim steps still
+// already has this branch as its head it is reported (its URL), never duplicated; an open PR on another branch that
+// already closes #<n> refuses before anything is opened (one PR per issue, #10649); the label and claim steps still
 // run, each a no-op when already done. Then, under the Worker grant (AGENTS.md §Coordination): the `lane:<lane>`
 // label on the PR, and on the issue the `claimed` label plus one `claims #<n> — <owner>` comment unless a claim
 // comment exists. The claim is read FIRST: an older claim by another owner refuses before anything is opened
@@ -32,7 +33,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { api, DEPLOY, REPO } from "./github-api.mjs";
-import { branchPrPath, getAll, labelsOf } from "./lib/gh-rows.mjs";
+import { branchPrPath, closingIssues, getAll, labelsOf } from "./lib/gh-rows.mjs";
 import { LEASE_MAX_H } from "./gh-body.mjs";
 import { bodyRefusal, labelRefusal, ownerKey, parseArgs, sameOwner, sessionOwner, withFooter } from "./lib/write-guard.mjs";
 
@@ -85,6 +86,10 @@ export function initBody(template, ctx = {}) {
 }
 
 /** The body names the issue in a `Closes #n` / `Fixes #n` / `Resolves #n` / `Refs #n` line. Pure. */
+/** The first open PR on another branch whose body closes issue `n`, else null (#10649 3). Pure. */
+export function duplicateFor(prs, n, branch) {
+  return (prs || []).find((p) => p?.head?.ref !== branch && closingIssues(p.body).includes(Number(n))) || null;
+}
 export const refsIssue = (body, n) => new RegExp(`\\b(close[sd]?|fix(e[sd])?|resolve[sd]?|refs?)\\s+#${n}\\b`, "i").test(String(body || ""));
 /** A claim comment (skill steward §Lane 1). */
 export const claimRe = (n) => new RegExp(`^claims #${n}\\b(?:\\s+—\\s+(\\S+))?`, "m");
@@ -270,6 +275,18 @@ export function main(argv, { call = api, branchOf = currentBranch, headOf = curr
   const found = call(branchPrPath(branch, { owner: REPO.split("/")[0], perPage: 10, order: "state", encodeHead: "pair" }));
   if (found.error) { log(`open-pr: listing open PRs for ${branch} failed: ${found.error}`); return 3; }
   let pr = (found.json || [])[0];
+
+  // One PR per issue (#10649 3): another branch's open PR that already closes #<n> refuses before anything is opened.
+  // A batch member's `Refs #<n>` PR does not close it, so sibling members still open side by side.
+  if (!noIssue && !pr) {
+    let open;
+    try { open = getAll(call, "pulls?state=open"); } catch (e) { log(`open-pr: listing open PRs failed: ${e.message}`); return 3; }
+    const dup = duplicateFor(open, n, branch);
+    if (dup) {
+      log(`open-pr refused: #${n} already has open PR #${dup.number} (${dup.head?.ref || "?"}) closing it ${dup.html_url || ""} — adopt or close that PR, never a second one; nothing opened`);
+      return 1;
+    }
+  }
   if (pr) log(`open-pr: #${pr.number} is already open for ${branch}: ${pr.html_url} (not duplicated)`);
   else if (dry) log(`open-pr --dry-run: would open a draft PR ${branch} → ${DEPLOY}: ${v["--title"]}`);
   else {

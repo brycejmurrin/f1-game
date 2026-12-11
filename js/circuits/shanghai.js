@@ -14,7 +14,7 @@
     country: "China",
     night: false,
     theme: "modern",
-    lengthKm: 5.5,
+    lengthKm: 5.451, // FIA 2026 competition notes, circuit map (centreline length)
     // TYRE SEVERITY: what the SURFACE and the speeds do to a tyre, on top of the
     // work the LAYOUT already makes it do (js/physics/tyre-model.js derives that
     // emergently from the forces the car made). Real 2026 rate / the 0.0493 s/lap
