@@ -13,6 +13,8 @@ import { menuReady, previewMapSettled } from '../../tools/ui/menu-readiness.mjs'
 import { parseSurveyTrackArgs } from '../../tools/track/survey-track.mjs';
 import { parseCaptureArgs, pixelEvidence, rendererEvidence, ROOT } from '../../tools/shot/capture-contract.mjs';
 import { parseBenchmarkArgs, summarizeBenchmarkSamples, captureSample } from '../../tools/shot/capture-benchmark.mjs';
+import { BLANK_SHOT_BYTES, blankShots, compareExitCode } from '../../tools/shot/backend-compare.mjs';
+import { scoreFlicker, summarizeFlicker } from '../../tools/shot/motion-capture.mjs';
 import { cameraDelta } from '../../tools/shot/replay-camera-probe.mjs';
 import { parseCaptureOptions, captureViewport, captureContextOptions as profileContextOptions, captureScreenshotOptions, captureExtension, captureLaunchOptions, applyCaptureProfile } from '../../tools/shot/capture-options.mjs';
 import { captureBrowserDiagnostics, assertCaptureGpuCapability, startCaptureTrace } from '../../tools/shot/capture-diagnostics.mjs';
@@ -308,6 +310,29 @@ test('benchmark validates unique capability cells offline and excludes failures 
   samples.push({ status: 'failed', manifest: { ms: 1, shots: [] } });
   assert.deepEqual(summarizeBenchmarkSamples(samples), { attempted: 4, passed: 3, medianMs: 20, medianPresentMs: 10, medianBytes: 2000 });
   assert.equal(summarizeBenchmarkSamples([{ status: 'failed' }]).medianMs, null);
+});
+
+test('benchmark medianMs drops non-finite timings like its sibling medians (#11019)', () => {
+  const run = (list) => summarizeBenchmarkSamples(list.map((ms) => ({ status: 'passed', manifest: { ms, shots: [] } }))).medianMs;
+  assert.equal(run([undefined, 100, 300]), 200);
+  assert.equal(run([NaN, 10, 20]), 15);
+});
+
+test('backend-compare exits 1 when any shot is blank, 0 when every shot carries content (#11019)', () => {
+  const blank = { backend: 'webgpu', bytes: 4999 }, full = { backend: 'webgl2', bytes: 80_000 };
+  assert.equal(BLANK_SHOT_BYTES, 5000);
+  assert.equal(compareExitCode([full, blank]), 1);
+  assert.deepEqual(blankShots([full, blank]).map((s) => s.backend), ['webgpu']);
+  assert.equal(compareExitCode([full, { backend: 'three', bytes: BLANK_SHOT_BYTES }]), 0);
+  assert.equal(compareExitCode([{ backend: 'three' }]), 1, 'a shot with no byte count is not evidence');
+});
+
+test('motion-capture flicker scoring throws on a clip too short to score (#11019)', () => {
+  assert.throws(() => summarizeFlicker([]), /clip too short/);
+  assert.throws(() => scoreFlicker([Uint8Array.of(0, 0)]), /clip too short/);
+  const r = scoreFlicker([Uint8Array.of(0, 0), Uint8Array.of(255, 0), Uint8Array.of(255, 0)]);
+  assert.deepEqual(r.scores, [50, 0]);
+  assert.deepEqual({ mean: r.mean, p90: r.p90, max: r.max }, { mean: 25, p90: 50, max: 50 });
 });
 
 test('benchmark deadline escalates only its IPC-owned browsers and child after graceful teardown stalls', async () => {
