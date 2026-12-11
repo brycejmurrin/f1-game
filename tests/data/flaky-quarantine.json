@@ -18,6 +18,17 @@
       "expires": "2026-12-21",
       "review": "Renewed 2026-12-07 (#8969 / DAD): delete was wrong — three cited cold legs (runs 46394479333, 46598826152, 46606192519) all predate the last hard fail train run 46704449814 (job 142849007460). No oversize-perf-boost-press-pipelines-gl cold pass found after that run in targeted reads. Exit unchanged: bound llvmpipe Wait-for-function waits (boost-press-census.mjs), then three cold CI passes without retry after the last failure, then remove; any further extension needs fresh failed-run evidence.",
       "why": "Train CI run 46704449814 job 142849007460: oversize-perf-boost-press-pipelines-gl leg failed attempt 1 (~30.3 min selection step 17:49:46–18:20:04Z; failure artifacts uploaded). 7-day flake-tally: 2 hard fails, 0 flaky-passes, last seen run 46704449814. Prior cold jobs 142475343652 and 142500007371 completed before this fail."
+    },
+    {
+      "spec": "tests/specs/perf-frametime.spec.js",
+      "title": "perf frametime — SwiftShader race regression › records p50/p95/p99, long tasks, and heap vs baseline",
+      "signature": "^perf-frametime env drift outside the benign set \\(re-bless the baseline\\): adapter: ",
+      "owner": "brycejmurrin",
+      "since": "2026-12-11",
+      "evidence": "https://github.com/brycejmurrin/f1-game/actions/runs/48693270544/job/149673882418",
+      "expires": "2026-12-25",
+      "review": "Exit: #10477 (perf-frametime env compare) lands and the baseline is re-blessed or the llvmpipe/CPU drift is classed benign, then three cold CI passes without retry; remove the row then. Never extend without fresh failed-run evidence.",
+      "why": "Train #10767 sank 2026-12-11 01:49Z on this test; base-run 48693270544 job 149673882418 failed the same way on deploy tip 23ca00bc (runner llvmpipe LLVM 20.1.2 on AMD EPYC vs baseline LLVM 21.1.8 on Intel Xeon): a runner-image drift, not a car. Train #10768 passed it on another runner. Quarantine exempts only this env-drift message; any other failure still blocks."
     }
   ]
 }
