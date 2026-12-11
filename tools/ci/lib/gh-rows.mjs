@@ -23,7 +23,12 @@ export const RELEASE_RE = /^releases PR #(\d+)\b/m;
 
 /** Closing declarations in prose for this repository; comments and code examples do not reserve work.
  * Syntax: https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue */
-export function closingIssues(body, repo = REPO) {
+export function closingIssues(body, repo = REPO) { return issueRefs(body, repo, CLOSE_KW); }
+/** The issues a PR body names: its closing keywords plus `Refs #n` (open-pr writes `Refs` for a batch member, so a
+ *  member's PR links its issue without closing it; ready-sweep counts both as taken, #10649 1). Pure. */
+export function linkedIssues(body, repo = REPO) { return issueRefs(body, repo, `${CLOSE_KW}|refs?`); }
+const CLOSE_KW = "close[sd]?|fix(?:e[sd])?|resolve[sd]?";
+function issueRefs(body, repo, keywords) {
   let fence = null, paragraph = false, listIndent = 0;
   const prose = String(body || "").replace(/<!--[\s\S]*?-->/g, "").split(/\r?\n/).map((line) => {
     if (fence) {
@@ -50,7 +55,7 @@ export function closingIssues(body, repo = REPO) {
     .replace(/https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/issues\/(\d+)\b/gi, "$1#$2");
   const ids = new Set();
   // `GH-N` is GitHub's repo-local form; closing-refs.mjs reads the same three forms (#7877 R10).
-  for (const m of text.matchAll(/\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)(?:\s*:\s*|\s+)(?:(?:([\w.-]+\/[\w.-]+))?#(\d+)|GH-(\d+))\b/gi)) {
+  for (const m of text.matchAll(new RegExp(String.raw`\b(?:${keywords})(?:\s*:\s*|\s+)(?:(?:([\w.-]+\/[\w.-]+))?#(\d+)|GH-(\d+))\b`, "gi"))) {
     if (m[1] && m[1].toLowerCase() !== repo.toLowerCase()) continue;
     const n = Number(m[2] || m[3]);
     if (Number.isSafeInteger(n) && n > 0) ids.add(n);

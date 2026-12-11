@@ -793,3 +793,31 @@ test("owner forms: claude-code-cloud: and cloud: name one session; --handoff wri
   assert.equal(ship(H_ARGV, f.deps), 0);
   assert.equal(f.patches[0].body, H_LANDED);
 });
+
+// #10649 3: one PR per issue — an open PR on another branch that closes the issue refuses; a sibling member's Refs PR does not.
+test("open-pr refuses a second PR for an issue another branch's open PR already closes", async () => {
+  const { duplicateFor } = await import("../../tools/ci/open-pr.mjs");
+  const other = { number: 50, head: { ref: "claude/other" }, html_url: "pr/50", body: "## Goal\nCloses #7" };
+  assert.equal(duplicateFor([other], 7, "claude/x"), other);
+  assert.equal(duplicateFor([other], 7, "claude/other"), null, "the branch's own PR is the idempotent path");
+  assert.equal(duplicateFor([{ ...other, body: "Refs #7" }], 7, "claude/x"), null, "a member's Refs PR closes nothing");
+  assert.equal(duplicateFor([other], 8, "claude/x"), null);
+  const go = (prs, extra = []) => {
+    const writes = [], out = [];
+    const call = (p, o) => {
+      if (o) { writes.push(p); return { json: { number: 9, html_url: "pr/9", labels: [] } }; }
+      if (p === "issues/7") return { json: { labels: [] } };
+      if (p.startsWith("pulls?state=open&per_page")) return { json: prs };
+      return { json: [] };
+    };
+    const code = openPr(["--issue", "7", "--title", "t", "--body-file", "b", "--branch", "claude/x", "--owner", "cloud:me", ...extra],
+      { call, readFile: () => "Closes #7", log: (l) => out.push(l) });
+    return { code, writes, out };
+  };
+  const dup = go([other]);
+  assert.equal(dup.code, 1);
+  assert.deepEqual(dup.writes, [], "nothing opened, labelled or claimed");
+  assert.equal(dup.out.at(-1), "open-pr refused: #7 already has open PR #50 (claude/other) closing it pr/50 — adopt or close that PR, never a second one; nothing opened");
+  assert.equal(go([{ ...other, body: "Refs #7" }], ["--member", "2"]).code, 0, "a sibling member's PR does not block");
+  assert.equal(go([]).code, 0);
+});
