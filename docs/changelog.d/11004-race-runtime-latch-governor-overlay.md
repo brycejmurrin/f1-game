@@ -1,0 +1,1 @@
+Fixed: a car that laps you, gets past and later laps you again is charged for ignoring blue flags again; the graphics governor no longer restores shed effects at half resolution while chasing a fast display; the stream overlay withholds a partial first update and never shows a negative interval like "+-0.50" (#11004).
