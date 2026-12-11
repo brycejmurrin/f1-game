@@ -122,7 +122,7 @@ const DYNAMIC_CAMS = new Set(["tv", "trackside"]);
 // HudElements.ELEMENTS ids (js/ui/hud-elements.js) → the probe key each hides
 // (css/hud.css body[data-hud-hide~=id]).
 export const ELEMENT_TOGGLES = Object.freeze({
-  pos: "pos", lap: "lap", time: "time", best: "best", delta: "delta", sectors: "sectors", speed: "speed",
+  pos: "pos", lap: "lap", time: "time", best: "best", delta: "delta", lastout: "lastout", sectors: "sectors", speed: "speed",
   gear: "gearbox", energy: "energy", tyre: "tyre", ot: "ot", aero: "aero", bb: "bb", limits: "limits",
   damage: "damage", rel: "rel", strat: "strat", inputs: "inputs",
 });
@@ -183,7 +183,7 @@ export const BOOT_KNOBS = Object.freeze(["device", "track", "profile", "layout",
 // overlay = measured for context, never paired.
 export const HUD_TARGETS = Object.freeze([
   ["tower", ".hud-top"], ["pos", "#hud-box-pos"], ["lap", "#hud-box-lap"], ["time", "#hud-box-time"],
-  ["best", "#hud-box-best"], ["delta", "#hud-delta"],
+  ["best", "#hud-box-best"], ["delta", "#hud-delta"], ["lastout", "#hud-lastout"],
   ["map", "#minimap"], ["gaps", ".hud-gaps"], ["gapAhead", "#hud-gap-ahead"], ["gapBehind", "#hud-gap-behind"],
   ["sectors", "#hud-sectors"], ["limits", "#hud-limits"], ["flag", "#hud-flag"], ["mirror", "#hud-mirror"],
   ["announce", "#announce"], ["gearbox", "#hud-gearbox"], ["speed", "#hud-speed"], ["energy", "#hud-energy"],

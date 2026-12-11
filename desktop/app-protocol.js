@@ -50,6 +50,31 @@ const MIME = Object.freeze({
   ".txt": "text/plain; charset=utf-8",
 });
 
+/*
+ * Response headers (#10826). index.html's <meta> CSP keeps governing the page
+ * (script hashes, wasm-unsafe-eval, workers) and policies intersect, so the
+ * header adds only what a <meta> policy cannot carry (frame-ancestors), plus the
+ * lockdown directives copied verbatim from that meta policy. It goes on HTML
+ * documents only: a CSP header on a worker script would become that worker's
+ * whole policy. nosniff is safe because every served script is .js/.mjs.
+ */
+const DOC_CSP = "frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'";
+const BASE_HEADERS = Object.freeze({
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "strict-origin-when-cross-origin",
+});
+
+/** Security headers merged under the per-response ones. */
+function securityHeaders(type, extra) {
+  const h = { ...BASE_HEADERS };
+  if (type && type.startsWith("text/html")) h["content-security-policy"] = DOC_CSP;
+  return { ...h, ...extra };
+}
+
+function textResponse(status, body) {
+  return new Response(body, { status, headers: securityHeaders(null, { "content-type": "text/plain" }) });
+}
+
 /** Register before app ready (once). */
 function registerScheme() {
   electronProtocol().registerSchemesAsPrivileged([
@@ -83,7 +108,12 @@ function resolveSafePath(root, pathname) {
   } catch {
     return null;
   }
-  let rel = decodeURIComponent(pathname || "/");
+  let rel;
+  try {
+    rel = decodeURIComponent(pathname || "/");
+  } catch {
+    return null; // malformed %-escape: refuse, never surface the URIError
+  }
   if (rel === "/" || rel === "") rel = "/index.html";
   const cleaned = rel.replace(/^\/+/, "");
   const target = path.resolve(rootReal, cleaned);
@@ -136,52 +166,50 @@ function handleScheme(root) {
     try {
       const url = new URL(req.url);
       if (url.hostname !== HOST) {
-        return new Response("Bad host", { status: 400, headers: { "content-type": "text/plain" } });
+        return textResponse(400, "Bad host");
       }
       const target = resolveSafePath(root, url.pathname);
       if (!target) {
-        return new Response("Forbidden", { status: 403, headers: { "content-type": "text/plain" } });
+        return textResponse(403, "Forbidden");
       }
       let st;
       try {
         st = await fs.promises.stat(target);
         if (!st.isFile()) throw new Error("not a file");
       } catch {
-        return new Response("Not found", { status: 404, headers: { "content-type": "text/plain" } });
+        return textResponse(404, "Not found");
       }
       const type = mimeFor(target);
       const range = parseByteRange(req.headers.get("range"), st.size);
       if (range && range.unsatisfiable) {
         return new Response(null, {
           status: 416,
-          headers: { "content-range": `bytes */${st.size}`, "accept-ranges": "bytes" },
+          headers: securityHeaders(null, { "content-range": `bytes */${st.size}`, "accept-ranges": "bytes" }),
         });
       }
       if (range && !range.unsatisfiable) {
         const { start, end } = range;
         return new Response(Readable.toWeb(fs.createReadStream(target, { start, end })), {
           status: 206,
-          headers: {
+          headers: securityHeaders(type, {
             "content-type": type,
             "content-length": String(end - start + 1),
             "content-range": `bytes ${start}-${end}/${st.size}`,
             "accept-ranges": "bytes",
-          },
+          }),
         });
       }
       return new Response(Readable.toWeb(fs.createReadStream(target)), {
         status: 200,
-        headers: {
+        headers: securityHeaders(type, {
           "content-type": type,
           "content-length": String(st.size),
           "accept-ranges": "bytes",
-        },
+        }),
       });
-    } catch (err) {
-      return new Response(String(err && err.message ? err.message : err), {
-        status: 500,
-        headers: { "content-type": "text/plain" },
-      });
+    } catch {
+      // Generic body: an error message can carry absolute filesystem paths.
+      return textResponse(500, "Internal error");
     }
   });
 }
@@ -190,6 +218,7 @@ module.exports = {
   SCHEME,
   HOST,
   MIME,
+  DOC_CSP,
   registerScheme,
   handleScheme,
   resolveSafePath,

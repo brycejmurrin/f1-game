@@ -106,7 +106,7 @@ const RealRacePace = (function () {
     const stints = (driver.stints || []).filter(classOf);
     if (!stints.length) return null;
     const seq = [classOf(stints[0])];
-    const lapsAt = [];
+    const lapsAt = [], realFrom = [];   // realFrom[k]: the real lap stop k's stint began (a jump-in counts the stops made by it)
     for (let i = 1; i < stints.length; i++) {
       const prev = lapsAt.length ? lapsAt[lapsAt.length - 1] : 0;
       // No stop on the last lap and never two in one lap — so a stop that maps
@@ -121,13 +121,13 @@ const RealRacePace = (function () {
         seq[seq.length - 1] = classOf(stints[i]);
         continue;
       }
-      lapsAt.push(inLap); seq.push(classOf(stints[i]));
+      lapsAt.push(inLap); realFrom.push(stints[i].from); seq.push(classOf(stints[i]));
     }
     const stintLens = [];
     let prev = 0;
     for (const at of lapsAt) { stintLens.push(at - prev); prev = at; }
     stintLens.push(simLaps - prev);
-    return { start: seq[0], seq, stints: stintLens, stops: lapsAt.length, lapsAt, cost: 0,
+    return { start: seq[0], seq, stints: stintLens, stops: lapsAt.length, lapsAt, realFrom, cost: 0,
              pitLossLaps: pitLossLaps > 0 ? pitLossLaps : 0.18, scripted: true };   // scripted: js/physics/ai-drive.js pitNow stops on these laps and no other
   }
 

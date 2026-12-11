@@ -86,6 +86,9 @@ function relay(opts = {}) {
       if (!room[slot]) return send(404, { error: "not_found" });
       return send(200, { payload: room[slot].payload });
     }
+    seen.contentType = req.headers["content-type"];
+    // #10821 PR-04-1: the worker answers a non-JSON POST with 415.
+    if (!/^application\/json\s*(;|$)/i.test(req.headers["content-type"] || "")) return send(415, { error: "content_type" });
     let body = "";
     req.on("data", (c) => { body += c; });
     req.on("end", () => {
@@ -100,6 +103,9 @@ function relay(opts = {}) {
         const sameOwner = owner && room.offer.owner && owner === room.offer.owner;
         if (!sameOwner) return send(409, { error: "taken" });
       }
+      // #10821 PR-04-2: an answer needs a live offer, and the first one stands.
+      if (slot === "answer" && !room.offer) return send(409, { error: "no_offer" });
+      if (slot === "answer" && room.answer) return send(409, { error: "taken" });
       room[slot] = { payload, owner };
       rooms.set(code, room);
       send(200, { ok: true });
@@ -297,6 +303,7 @@ test("waitFor resolves as soon as the other side posts", async () => {
   try {
     const code = NetRendezvous.makeCode();
     const token = { cancelled: false };
+    await NetRendezvous.put(code, "offer", "THE-INVITE");
     const pending = NetRendezvous.waitFor(code, "answer", token);
     setTimeout(() => NetRendezvous.put(code, "answer", "LATE-ARRIVAL"), 300);
     const got = await pending;
@@ -340,6 +347,42 @@ test("a second host on a live code is refused rather than stealing the guest", a
     assert.equal(clash.error, "taken");
     // The first host's guest still finds the right room.
     assert.equal((await NetRendezvous.get(code, "offer")).body.payload, "FIRST-HOST");
+  } finally { await r.close(); }
+});
+
+test("client writes carry the JSON content type the worker requires (#10821 PR-04-1)", async () => {
+  const r = await relay();
+  try {
+    const code = NetRendezvous.makeCode();
+    assert.equal((await NetRendezvous.put(code, "offer", "THE-INVITE")).ok, true);
+    assert.equal((await NetRendezvous.put(code, "answer", "THE-ANSWER")).ok, true);
+    const posts = r.requests.filter((q) => q.body);
+    assert.equal(posts.length, 2);
+    for (const q of posts) assert.equal(q.contentType, "application/json");
+  } finally { await r.close(); }
+});
+
+test("an answer with no live offer is refused, never parked for a later host (#10821 PR-04-2)", async () => {
+  const r = await relay();
+  try {
+    const code = NetRendezvous.makeCode();
+    const stray = await NetRendezvous.put(code, "answer", "PRE-PLANTED");
+    assert.equal(stray.ok, false);
+    assert.equal(stray.error, "taken");
+    assert.equal((await NetRendezvous.get(code, "answer")).error, "not_found", "nothing was stored");
+  } finally { await r.close(); }
+});
+
+test("a second answer cannot overwrite the guest's answer (#10821 PR-04-2)", async () => {
+  const r = await relay();
+  try {
+    const code = NetRendezvous.makeCode();
+    await NetRendezvous.put(code, "offer", "THE-INVITE");
+    assert.equal((await NetRendezvous.put(code, "answer", "GUEST-ANSWER")).ok, true);
+    const clash = await NetRendezvous.put(code, "answer", "ATTACKER-ANSWER");
+    assert.equal(clash.ok, false);
+    assert.equal(clash.error, "taken");
+    assert.equal((await NetRendezvous.get(code, "answer")).body.payload, "GUEST-ANSWER");
   } finally { await r.close(); }
 });
 
@@ -511,6 +554,7 @@ test("waitFor() rides out a transient 429 instead of aborting the wait", async (
   const r = await relay({ flakyGets: 2 });
   try {
     const code = NetRendezvous.makeCode();
+    assert.equal((await NetRendezvous.put(code, "offer", "APEX1.s.OFFER")).ok, true);
     assert.equal((await NetRendezvous.put(code, "answer", "APEX1.s.ANSWER")).ok, true);
     const got = await NetRendezvous.waitFor(code, "answer", null, null);
     assert.equal(got.ok, true, "two rate-limited polls then the payload: " + JSON.stringify(got));

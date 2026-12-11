@@ -1477,6 +1477,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     _mirFreeze = !!frame.mirrorFreezeInstanced;   // instPerPass: hold the mirror view's pack this pass
     // begin() binds the mirror FBO while mirror.active(); the caller ends only a pass whose mirrorBegin RETURNED, so a throw lowers the flag here
     try { begin(frame); } catch (e) { PST.mirror.abort(); bindOutputViewport(); throw e; }
+    _mirSeqArmed = false;   // the first mirror cull of this pass advances _mirPassSeq once
     return true;
   }
   function mirrorEnd() {
@@ -1977,7 +1978,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
   // repacked + re-uploaded twice a frame. In the mirror pass a celled batch now culls/draws its VIEW (own
   // ibo/cbo/VAO/pack/planes/key; vbo/ib, cells, source shared). game.js skips its freeze replay under
   // gfx.instPerPass; a freeze frame keeps the view's resident pack, the bytes that replay re-uploaded.
-  let _instPerPass = !IS_MOBILE, _mirFreeze = false;
+  let _instPerPass = !IS_MOBILE, _mirFreeze = false, _mirPassSeq = 0, _mirSeqArmed = true;
   try { if (localStorage.getItem("apex26.glxInstPerPass") === "0") _instPerPass = false; } catch (_) { /* no storage: on */ }
   function _passBatch(b) {
     if (!_instPerPass || !b.cells || !b.srcMatrices || !b.vbo || !PST || !PST.mirror.active()) return b;
@@ -1993,7 +1994,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     gl.bindVertexArray(null);
     return (b._mir = { vao, ibo, cbo, count: b.count, indexType: b.indexType, instances: b.instances, visible: b.instances, cells: b.cells,
       srcMatrices: b.srcMatrices, srcColors: b.srcColors, packMatrices: new Float32Array(b.srcMatrices.length),
-      packColors: b.srcColors ? new Float32Array(b.srcColors.length) : null, lod: b.lod, _mirCulled: false });
+      packColors: b.srcColors ? new Float32Array(b.srcColors.length) : null, lod: b.lod });
   }
   function cullInstances(batch, planes, opts) {
     if (ctxGone()) return 0;
@@ -2004,8 +2005,8 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     if (!shadow) {
       const v = _passBatch(batch);
       if (v !== batch) {
-        if (_mirFreeze && v._mirCulled && v.visible > 0) return v.visible;   // the frozen pack is resident in v.ibo
-        v._mirCulled = true;
+        if (!_mirSeqArmed) { _mirPassSeq++; _mirSeqArmed = true; }   // one seq for every batch this pass culls
+        if (InstCells.holdMirror(v, _mirPassSeq, _mirFreeze)) return v.visible;   // consecutive freeze pass: v.ibo still holds that cull
         batch = v;
       }
     }

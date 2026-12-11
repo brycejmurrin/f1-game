@@ -39,9 +39,9 @@ function declsAfter(open) {
   return out;
 }
 
-test("the light and system light-token blocks declare the same 20 properties with the same values", () => {
+test("the light and system light-token blocks declare the same 21 properties with the same values", () => {
   const light = declsAfter(':root[data-ui-theme="light"] {');
   const system = declsAfter('  :root[data-ui-theme="system"] {');
-  assert.equal(light.size, 20, "light block token count");
+  assert.equal(light.size, 21, "light block token count");
   assert.deepEqual([...system].sort(), [...light].sort());
 });

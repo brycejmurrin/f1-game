@@ -66,7 +66,6 @@
       const ROOF_D  = [0.24, 0.25, 0.29];
       const TARMAC  = [0.30, 0.31, 0.33];
       const ASPH    = [0.25, 0.26, 0.28];
-      const KINDS   = ["clad", "hall", "setback", "podium"];
 
       const W = (s) => ((s % 1) + 1) % 1;              // wrap a lap fraction
       const TOTAL = 4554;                              // lap metres (def.lengthKm)

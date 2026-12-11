@@ -750,3 +750,24 @@ test("startRaceBody's warm request is the race fallback; game.js notes the intro
   assert.match(symbolSource("function introBuild(go)"), /RaceEntryProfile\.noteFallback\("unbuilt"\)/,
     "a RACE! with no menu world notes its build and warm");
 });
+
+test("a cancelled or failed UI intro closes its window: the retry's beginUi gets a fresh winT0 (#10519 T1)", () => {
+  // game.js cancelIntro (failed() reaches it too) calls abandonUi.
+  const env = { now: 1000 };
+  const P = load({ performance: { now: () => env.now } });
+  P.beginUi("race");
+  assert.equal(P.armed(), true);
+  assert.equal(P.snapshot().winT0, 1000);
+  env.now = 9000;
+  P.abandonUi();
+  assert.equal(P.armed(), false, "the window closed on cancel");
+  assert.equal(P.menuEntrySession(), false);
+  env.now = 20000;
+  P.beginUi("race");
+  assert.equal(P.armed(), true);
+  assert.equal(P.snapshot().winT0, 20000, "a fresh window, not the abandoned tap's");
+  // Once startRace's runSession took the handoff (continueWindow), runSession owns end(): abandonUi is a no-op.
+  P.continueWindow("startRace");
+  P.abandonUi();
+  assert.equal(P.armed(), true);
+});

@@ -285,6 +285,30 @@ test("bridge: a resume hello from a known overlay forces a full frame", () => {
   assert.equal(host.takeFresh(), true, "resume hello re-arms a full frame for a known peer");
 });
 
+test("bridge: an overlay back on screen asks for a full frame at once, past a throttled heartbeat (#10710 O1)", () => {
+  const { FakeChannel } = bus();
+  const { Bridge } = load();
+  let t = 0;
+  const host = Bridge.host({ BroadcastChannel: FakeChannel, now: () => t });
+  const listeners = new Map();
+  const doc = { visibilityState: "visible",
+    addEventListener: (type, fn) => listeners.set(type, fn), removeEventListener: (type, fn) => { if (listeners.get(type) === fn) listeners.delete(type); } };
+  const tv = timers();
+  const sub = Bridge.subscribe(() => {}, { BroadcastChannel: FakeChannel, timers: tv, id: "ov-bg", document: doc });
+  assert.equal(host.peers(), 1);
+  host.takeFresh();
+  // Hidden past 5 min: intensive throttling wakes the interval about once a minute, so the TTL lapses between hellos.
+  doc.visibilityState = "hidden";
+  listeners.get("visibilitychange")();
+  t += 60_000;
+  assert.equal(host.peers(), 0, "a minute-long heartbeat gap outlives PEER_TTL_MS: the host stops publishing");
+  doc.visibilityState = "visible";
+  listeners.get("visibilitychange")();
+  assert.deepEqual([host.peers(), host.takeFresh()], [1, true], "visible again: back at once, with a full frame");
+  sub.close();
+  assert.equal(listeners.has("visibilitychange"), false, "close drops the listener");
+});
+
 test("an overlay that connects while the game boots gets its feed once the agent loader exists (#7416)", async () => {
   const { FakeChannel } = bus();
   const loops = [];

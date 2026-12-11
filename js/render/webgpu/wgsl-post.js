@@ -1437,7 +1437,7 @@ fn fs_main(in : VOut) -> @location(0) vec4<f32> {
   // Fresnel lift toward the horizon + seam fade at the hard upper cutoff.
   // Off Nr, the same normal the ray used — Nv carries the road's facets and the
   // depth-derivative noise, and this term swings the amount across 0.55..0.97.
-  let fres = pow(1.0 - max(dot(Nr, V), 0.0), 3.0);
+  let fres = pow(clamp(1.0 - max(dot(Nr, V), 0.0), 0.0, 1.0), 3.0);   // #7438: a dot > 1 made the base < 0
   var amt = ssrGate * select(0.55 + 0.42 * fres, 0.50 + 0.45 * fres, carDom);
   // Dry sheen fade (GLX): at faint dry levels (reflect < 0.2) the darker-
   // mirror substitution reads as a sheen, not dark towers on sunlit tarmac.

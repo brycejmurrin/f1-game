@@ -588,7 +588,7 @@ export async function watchSha(sha, { interval, deadline, once, since = null, gr
       const at = new Date(since).toISOString().replace(/\.000Z$/, "Z");
       if (!announced.has("floor")) { announced.add("floor"); note(`ignoring ${listed.length} run(s) created before ${at} (the PR's last ready flip / reopen); waiting for the run it starts`); }
       if (once || now() - start > grace) {
-        report(`= ci none — no run for ${sha.slice(0, 7)} created after ${at} within ${Math.round(grace / 60000)} min; the ${listed.length} older run(s) do not cover it, so theirs is not the verdict (re-arm, or --since none to read them; a flip that started no run: sync a dirty PR with sync-pr.mjs and push, else dispatch ci.yml by hand)`);
+        report(`= ci none — no run for ${sha.slice(0, 7)} created after ${at} within ${Math.round(grace / 60000)} min; the ${listed.length} older run(s) do not cover it, so theirs is not the verdict (re-arm, or --since none to read them; a flip that started no run: sync a dirty PR with sync-pr.mjs and push, else ask the orchestrator to dispatch ci.yml; a worker never dispatches)`);
         return 124;
       }
       await wait(interval);
@@ -660,7 +660,7 @@ export async function watchSha(sha, { interval, deadline, once, since = null, gr
       }
       const external = cancelledExternal(runs, jobsByRun);
       if (external != null) {
-        report(`= ci cancelled-external — run #${runs[0].id} (${runs[0].event}): every job cancelled ${external}s after it started and no newer run exists on ${sha.slice(0, 7)}; someone or something cancelled it, not a timeout — re-dispatch ci.yml (or re-push)${via(runs)} sha=${sha}`);
+        report(`= ci cancelled-external — run #${runs[0].id} (${runs[0].event}): every job cancelled ${external}s after it started and no newer run exists on ${sha.slice(0, 7)}; someone or something cancelled it, not a timeout — re-push, or the orchestrator re-runs it (ci-rerun.mjs for a zero-failure cancel); a worker never dispatches${via(runs)} sha=${sha}`);
         return 2;
       }
     }

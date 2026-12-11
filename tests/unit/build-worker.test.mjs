@@ -1130,7 +1130,7 @@ test("F3: a custom (designer) def posts no circuit URL, even when its id shadows
 
 test("F4: two builds of one circuit share one import and one hydrate, and answer in post order", async () => {
   const circuitFile = MANIFEST.circuitPath("okayama");
-  let imports = 0, hydrates = 0;
+  let imports = 0, hydrates = 0, lookups = 0;
   const w = spawnWorker({
     importScripts(ctx, ...files) {
       for (const f of files) {
@@ -1143,6 +1143,8 @@ test("F4: two builds of one circuit share one import and one hydrate, and answer
   await w.send(metaInit());
   const T = vm.runInContext("Tracks", w.ctx), real = T.hydrate;
   T.hydrate = (d) => { hydrates++; return real(d); };
+  const realRaw = T.fullRaw;   // #10626 R2: the worker finds the pushed def through the shared lookup
+  T.fullRaw = (id, defs) => { lookups++; return realRaw(id, defs); };
   w.posted.length = 0;
   w.imports.length = 0;
   const m = okayamaBuild(11);
@@ -1151,6 +1153,7 @@ test("F4: two builds of one circuit share one import and one hydrate, and answer
   assert.deepEqual(w.posted.map((m) => m.type + ":" + m.seq), ["built:11", "built:12"], w.posted.map((m) => m.message).join(" "));
   assert.equal(imports, 1, "one import of the circuit file");
   assert.equal(hydrates, 1, "one hydrate of the stub");
+  assert.equal(lookups, 1, "one Tracks.fullRaw lookup for the shared flight");
   assert.equal(w.posted[0].recs.length, w.posted[1].recs.length, "both builds saw the same hydrated def");
 });
 

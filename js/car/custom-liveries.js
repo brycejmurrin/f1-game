@@ -202,7 +202,7 @@ const CustomLiveries = (function () {
     }
     function pickLivery(l) {
       const v = { id: l.id || null, c1: l.c1, c2: l.c2 };
-      for (let i = 0; i < LIVERY_FIELDS.length; i++) { const k = LIVERY_FIELDS[i]; v[k] = l[k] || null; }
+      for (let i = 0; i < LIVERY_FIELDS.length; i++) { const k = LIVERY_FIELDS[i]; v[k] = l[k] != null && l[k] !== "" ? l[k] : null; }
       return v;
     }
 

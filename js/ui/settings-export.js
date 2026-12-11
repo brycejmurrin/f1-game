@@ -46,7 +46,7 @@
 const SettingsExport = (function () {
   "use strict";
   // DEPS (#7923 m8): optional siblings (null = absent), read at call time.
-  const dep=Object.freeze({get AppearanceStudio(){return typeof AppearanceStudio!="undefined"?AppearanceStudio:null},get ControllerProfiles(){return typeof ControllerProfiles!="undefined"?ControllerProfiles:null},get DockLayout(){return typeof DockLayout!="undefined"?DockLayout:null},get GameAudio(){return typeof GameAudio!="undefined"?GameAudio:null},get GfxQuality(){return typeof GfxQuality!="undefined"?GfxQuality:null},get HudElements(){return typeof HudElements!="undefined"?HudElements:null},get Input(){return typeof Input!="undefined"?Input:null},get LazyBundles(){return typeof LazyBundles!="undefined"?LazyBundles:null},get Liveries(){return typeof Liveries!="undefined"?Liveries:null},get PedalTravel(){return typeof PedalTravel!="undefined"?PedalTravel:null},get PostFxOpts(){return typeof PostFxOpts!="undefined"?PostFxOpts:null},get RaceSettings(){return typeof RaceSettings!="undefined"?RaceSettings:null},get SaveSchemaRegistry(){return typeof SaveSchemaRegistry!="undefined"?SaveSchemaRegistry:null},get ScreenRegions(){return typeof ScreenRegions!="undefined"?ScreenRegions:null},get SetupPresets(){return typeof SetupPresets!="undefined"?SetupPresets:null},get SetupTune(){return typeof SetupTune!="undefined"?SetupTune:null},get Teams(){return typeof Teams!="undefined"?Teams:null},get UiScale(){return typeof UiScale!="undefined"?UiScale:null}});
+  const dep=Object.freeze({get AppearanceStudio(){return typeof AppearanceStudio!="undefined"?AppearanceStudio:null},get ControllerProfiles(){return typeof ControllerProfiles!="undefined"?ControllerProfiles:null},get DockLayout(){return typeof DockLayout!="undefined"?DockLayout:null},get GameAudio(){return typeof GameAudio!="undefined"?GameAudio:null},get GfxQuality(){return typeof GfxQuality!="undefined"?GfxQuality:null},get HudElements(){return typeof HudElements!="undefined"?HudElements:null},get Input(){return typeof Input!="undefined"?Input:null},get LazyBundles(){return typeof LazyBundles!="undefined"?LazyBundles:null},get Liveries(){return typeof Liveries!="undefined"?Liveries:null},get PedalTravel(){return typeof PedalTravel!="undefined"?PedalTravel:null},get PostFxOpts(){return typeof PostFxOpts!="undefined"?PostFxOpts:null},get RaceSettings(){return typeof RaceSettings!="undefined"?RaceSettings:null},get SaveSchemaRegistry(){return typeof SaveSchemaRegistry!="undefined"?SaveSchemaRegistry:null},get ScreenRegions(){return typeof ScreenRegions!="undefined"?ScreenRegions:null},get SetupPresets(){return typeof SetupPresets!="undefined"?SetupPresets:null},get SettingsDefaults(){return typeof SettingsDefaults!="undefined"?SettingsDefaults:null},get SetupTune(){return typeof SetupTune!="undefined"?SetupTune:null},get Teams(){return typeof Teams!="undefined"?Teams:null},get UiScale(){return typeof UiScale!="undefined"?UiScale:null}});
 
 const FORMAT = "apex26-settings-v1";
 
@@ -345,7 +345,7 @@ const SPEC = [
   // #4529 PORTRAIT & LANDSCAPE: null = SHARED (shipped); SEPARATE = {v:2, mode, live, park}. A v:1 (#4897, reverted) or junk is skipped.
   { k: "appearanceShapes", lane: "json", group: "appearance", def: null, src: "js/ui/layout-presets.js PORTRAIT & LANDSCAPE",
     normalize: (v) => v === null ? null : v && typeof v === "object" && v.v === 2 && v.mode === "separate"
-      ? { v: 2, mode: "separate", live: v.live === "wide" || v.live === "tall" ? v.live : null, park: v.park && typeof v.park === "object" && !Array.isArray(v.park) ? v.park : null } : undefined },
+      ? { v: 2, mode: "separate", live: v.live === "wide" || v.live === "tall" ? v.live : null, park: shapePark(v.park) } : undefined },
   { k: "appearanceProfiles", lane: "json", group: "appearance", def: [], src: "js/ui/appearance-studio.js", normalize: (v) => Array.isArray(v) ? (!v.length ? [] : dep.AppearanceStudio ? dep.AppearanceStudio.normalizeProfiles(v) : undefined) : undefined },
   // `oneOf`: the file is player input and game.js reads DIFF[difficulty] — a
   // string the ladder does not name is skipped here rather than stored.
@@ -465,6 +465,13 @@ function normalizePlacement(raw, registry) {
   return Object.keys(screens).length ? { v: 1, screens } : null;
 }
 const isObj = M4.isObj;
+/** appearanceShapes.park keeps only the schema's perShape keys, as LayoutPresets reads them (#10715). */
+function shapePark(park) {
+  if (!isObj(park) || !dep.SettingsDefaults || typeof dep.SettingsDefaults.tagged !== "function") return null;
+  const out = {};
+  for (const k of dep.SettingsDefaults.tagged("perShape")) if (Object.hasOwn(park, k)) out[k] = park[k];
+  return out;
+}
 /** GameAudio's default table, or undefined while only the stub's empty answer is there. */
 function engineTable(fn) {
   const ga = dep.GameAudio;

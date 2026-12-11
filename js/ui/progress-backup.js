@@ -58,10 +58,11 @@ function masteryEntries(raw) {
     nonNegInt(e.completed) ? e : { ...e, completed: 0 })).filter(e => e.key.length <= 512);
 }
 
-// TT medals (#9564, js/race/session-records.js): {"<circuit>": {"<class key>": "gold"|"silver"|"bronze"}}.
+// TT medals (#9564, js/race/session-records.js): {"<circuit>": {"<class key>": "platinum"|"gold"|"silver"|"bronze"}}.
 // Only well-formed rows travel (256 circuits × 64 classes, #10482); a merge keeps the better medal per circuit × class.
-const TT_MEDALS_KEY = "ttMedals.v1", MEDAL_RANK = { bronze: 1, silver: 2, gold: 3 };
-const medalRank = (m) => (typeof m === "string" && Object.prototype.hasOwnProperty.call(MEDAL_RANK, m) ? MEDAL_RANK[m] : 0);
+const TT_MEDALS_KEY = "ttMedals.v1", MEDAL_RANK = { bronze: 1, silver: 2, gold: 3, platinum: 4 };
+const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+const medalRank = (m) => (typeof m === "string" && own(MEDAL_RANK, m) ? MEDAL_RANK[m] : 0);
 function ttMedalsOf(raw) {
   const out = {};
   if (!isObj(raw)) return out;
@@ -169,21 +170,32 @@ function apply(bag) {
       const local = s.get(GHOST_KEY, null);
       const merged = isObj(local) ? clone(local) : {};
       let moved = false;
+      // Running byte total of JSON.stringify(merged): "{" + entries joined by "," + "}". Each ghost is
+      // stringified once, not the whole map per ghost (#10715). Ghost's UTF-8 budget, with its
+      // fallback (2 bytes per UTF-16 unit) where TextEncoder is absent.
+      const size = (str) => ghostEncoder ? ghostEncoder.encode(str).byteLength : str.length * 2;
+      const unit = size(","), entry = new Map();
+      let sum = 0;
+      for (const [id, g] of Object.entries(merged)) {
+        const json = JSON.stringify(g);
+        if (json === undefined) continue;   // JSON.stringify drops such a key from the map too
+        const e = size(JSON.stringify(id) + ":" + json);
+        entry.set(id, e); sum += e;
+      }
       for (const [id, g] of Object.entries(bag.ghosts)) {
         if (!ghostIdOk(id) || !ghostOk(g)) { r.rejected++; continue; }
-        const have = merged[id];
+        const have = own(merged, id) ? merged[id] : null;
         if (ghostOk(have) && have.time <= g.time) {
           // Retry the merged map once, preserving the faster session lap.
           if (!moved && pending.has(GHOST_KEY)) moved = true;
           else r.skipped++;
           continue;
         }
-        const next = Object.assign({}, merged, { [id]: clone(g) });
-        // Match Ghost's UTF-8 budget and its fallback where TextEncoder is absent.
-        const json = JSON.stringify(next);
-        const bytes = ghostEncoder ? ghostEncoder.encode(json).byteLength : json.length * 2;
+        const e = size(JSON.stringify(id) + ":" + JSON.stringify(g)), old = entry.get(id) || 0;
+        const n = entry.size + (entry.has(id) ? 0 : 1), nextSum = sum - old + e;
+        const bytes = nextSum + unit * (2 + Math.max(0, n - 1));
         if (bytes > GHOST_MAX_BYTES) { r.skipped++; continue; }   // local ghosts keep the budget
-        merged[id] = next[id]; moved = true;
+        merged[id] = clone(g); entry.set(id, e); sum = nextSum; moved = true;
       }
       if (moved) put(GHOST_KEY, merged);
     }
@@ -195,12 +207,14 @@ function apply(bag) {
     else {
       const merged = ttMedalsOf(s.get(TT_MEDALS_KEY, null));
       let moved = false;
+      // Own-key reads only: an id like "toString" must not resolve to an inherited member (#10825).
       for (const [id, row] of Object.entries(incoming)) {
-        if (!merged[id] && Object.keys(merged).length >= 256) continue;
-        const have = merged[id] || (merged[id] = {});
+        if (!own(merged, id) && Object.keys(merged).length >= 256) continue;
+        const have = own(merged, id) ? merged[id] : (merged[id] = {});
         for (const [cls, m] of Object.entries(row)) {
-          if (!(cls in have) && Object.keys(have).length >= 64) continue;
-          if (medalRank(m) > medalRank(have[cls])) { have[cls] = m; moved = true; }
+          const had = own(have, cls);
+          if (!had && Object.keys(have).length >= 64) continue;
+          if (medalRank(m) > (had ? medalRank(have[cls]) : 0)) { have[cls] = m; moved = true; }
         }
       }
       if (moved || pending.has(TT_MEDALS_KEY)) put(TT_MEDALS_KEY, merged); else r.skipped++;

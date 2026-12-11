@@ -402,3 +402,12 @@ test("serve stdout is JSON-RPC only (no log lines)", () => {
     assert.doesNotThrow(() => JSON.parse(line), `non-JSON stdout: ${line.slice(0, 120)}`);
   }
 });
+
+test("published job status wait cap is 45 and profile does not advertise a working backend", () => {
+  const listed = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }])[0].result.tools;
+  const wait = listed.find((tool) => tool.name === "apex_job_status").inputSchema.properties.wait;
+  const backend = listed.find((tool) => tool.name === "apex_job_start").inputSchema.properties.backend;
+  assert.equal(wait.minimum, 1);
+  assert.equal(wait.maximum, 45);
+  assert.equal(backend.description, "Only memory_census, renderer_probe, shot_survey, capture_shot. profile does not take backend.");
+});

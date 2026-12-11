@@ -568,7 +568,9 @@ const ThumbTrainer = (function () {
         nodes["tt-view"].textContent = exploring ? "DRILL" : "PEDALS";
         nodes["tt-view"].setAttribute("aria-label", exploring ? "Timing drill" : "Pedal explorer");
         cue.hidden = exploring;
-        if (exploring) requestAnimationFrame(drawChart); else { idle(); place(); }
+        cancelAnimationFrame(chartFrame);
+        if (exploring) chartFrame = requestAnimationFrame(drawChart);
+        else { chartFrame = 0; idle(); place(); }
       }],
     ];
     // TRY IT ON TRACK: close without reopening LEARN, then start the drill; a refused start reopens it after all.
@@ -584,8 +586,11 @@ const ThumbTrainer = (function () {
       window.removeEventListener("resize", queue);
       document.removeEventListener("visibilitychange", onVis);
       cue.hidden = false; nodes["tt-explore"].hidden = true; nodes["tt-drill"].hidden = false; nodes["tt-view"].textContent = "PEDALS";
+      nodes["tt-view"].setAttribute("aria-label", "Pedal explorer");
       observer?.disconnect();
       cancelAnimationFrame(pending);
+      cancelAnimationFrame(chartFrame);
+      pending = 0; chartFrame = 0;
       root.hidden = true;
       document.body.removeAttribute("data-thumb-trainer");
       preview?.(false);
@@ -598,8 +603,11 @@ const ThumbTrainer = (function () {
       Log.info("ui", "ThumbTrainer closed");
       onClose?.();
     }
-    let pending = 0;
-    function queue() { cancelAnimationFrame(pending); pending = requestAnimationFrame(() => requestAnimationFrame(place)); }
+    let pending = 0, chartFrame = 0;
+    function queue() {
+      cancelAnimationFrame(pending);
+      pending = requestAnimationFrame(() => { pending = requestAnimationFrame(place); });
+    }
 
     Log.info("ui", "ThumbTrainer open " + name);
     document.body.setAttribute("data-thumb-trainer", "");

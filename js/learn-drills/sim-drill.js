@@ -51,15 +51,30 @@ const SimDrill = (function () {
     RealRace.seatOnRoad(G.track, you);
   }
 
-  /** The branch queue over one DrillFork. run(F, list, cb): list [{key, decisions, until, opts}], cb({key: job}). */
-  function create(G) {
+  /** The branch queue over one DrillFork. run(F, list, cb): list [{key, decisions, until, opts}], cb({key: job}).
+   *  o.onFail(err): a branch step or its done callback threw; the queue is already cancelled (#10640 L2). */
+  function create(G, o) {
     let df = null, queue = [], pending = false;
-    const exact = { exact: true };
+    const exact = { exact: true }, onFail = o && o.onFail;
+    function cancel() { const q = queue; queue = []; for (const x of q) df.cancel(x.job); }
+    /** A throw never leaves a job at queue[0] (every later run() would pump it again) nor a card on RUNNING. */
+    function fail(e) {
+      Log.warn("ui", "sim drill branch threw: " + (e && e.stack || e));
+      try { cancel(); } catch (c) { queue = []; Log.warn("ui", "sim drill cancel threw: " + (c && c.message || c)); }
+      try { if (onFail) onFail(e); } catch (f) { Log.warn("ui", "sim drill onFail threw: " + (f && f.message || f)); }
+    }
+    /** One step of the head job; false when it threw (the queue is gone). */
+    function stepHead(ms, whole) {
+      const q = queue[0];
+      try {
+        if (whole) df.run(q.job);
+        if (whole || df.step(q.job, ms)) { queue.shift(); q.done(q.job); }
+        return true;
+      } catch (e) { fail(e); return false; }
+    }
     function pump() {
       pending = false;
-      const q = queue[0];
-      if (!q) return;
-      if (df.step(q.job, SLICE_MS)) { queue.shift(); q.done(q.job); }
+      if (!queue.length || !stepHead(SLICE_MS, false)) return;
       if (queue.length) schedule();
     }
     function schedule() { if (!syncMode && !pending) { pending = true; frame(pump); } }
@@ -78,9 +93,9 @@ const SimDrill = (function () {
       run,
       busy: () => queue.length > 0,
       /** Tests and tools: run every queued branch now. */
-      drain() { while (queue.length) { const q = queue[0]; df.run(q.job); queue.shift(); q.done(q.job); } },
-      slice(ms) { const q = queue[0]; if (q && df.step(q.job, ms || 0)) { queue.shift(); q.done(q.job); } },
-      cancel() { const q = queue; queue = []; for (const x of q) df.cancel(x.job); },
+      drain() { while (queue.length && stepHead(0, true)); },
+      slice(ms) { if (queue.length) stepHead(ms || 0, false); },
+      cancel,
       capture: () => G.coach.captureWorld(),
       restore: (w) => G.coach.restoreWorld(w, exact),
     };
@@ -162,5 +177,23 @@ const SimDrill = (function () {
     return () => { if (G.raceTyreWear !== previous) keepWear(G, previous); };
   }
 
-  return Object.freeze({ create, place, panel, hide, PARK, stageRealWear, shown: () => (el ? shownText : null), sync: (on) => { syncMode = !!on; return syncMode; } });
+  /** The sim drills' one teardown (#10640 L6: vsc, stint, undercut). Every step runs on its own, so a throw in one
+   *  never leaves the card, the queued branches, the caution hold, the freeze or the staged wear behind.
+   *  o: {tag, caution: release holdCaution("DRILL"), release(r): the drill's own step after cancel, unwear()}. */
+  function teardown(G, r, o) {
+    o = o || {};
+    const steps = [
+      () => hide(),
+      () => { if (r && r.sim) r.sim.cancel(); },
+      () => { if (r && o.release) o.release(r); },
+      () => { if (o.caution && G.holdCaution) G.holdCaution(0, "DRILL"); },
+      () => { if (G.agentCtl) G.agentCtl.freeze(false); },
+      () => { if (o.unwear) o.unwear(); },
+    ];
+    for (const f of steps) {
+      try { f(); } catch (e) { Log.warn("ui", (o.tag || "sim drill") + " teardown: " + (e && e.message || e)); }
+    }
+  }
+
+  return Object.freeze({ create, place, panel, hide, teardown, PARK, stageRealWear, shown: () => (el ? shownText : null), sync: (on) => { syncMode = !!on; return syncMode; } });
 })();

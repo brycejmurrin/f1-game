@@ -34,6 +34,14 @@ export function isCircuitId(id) {
   return createRequire(import.meta.url)("../manifest.cjs").CIRCUITS.includes(id);
 }
 
+/** Whether `ref` is safe to hand git as a revision: not an option (`--upload-pack=…`,
+ *  `-c…`; execFile has no shell, but git still parses a leading dash as a flag) and a
+ *  well-formed ref name or sha per `git check-ref-format --allow-onelevel`. #10823 */
+export function isSafeRef(ref) {
+  if (typeof ref !== "string" || !ref || ref.startsWith("-")) return false;
+  return spawnSync("git", ["check-ref-format", "--allow-onelevel", ref], { stdio: "ignore" }).status === 0;
+}
+
 /** The worktree path checked out on `branch`, or null. */
 export function worktreeFor(branchName, porcelain) {
   let cur = null;
@@ -46,12 +54,13 @@ export function worktreeFor(branchName, porcelain) {
 
 /** The ordered plan, as [label, argv] pairs — what --dry-run prints and the real run executes. */
 export function plan(circuit, baseSha, surveyorBranch, wt) {
+  for (const ref of [baseSha, surveyorBranch]) if (!isSafeRef(ref)) throw Error(`not a safe git ref: ${JSON.stringify(ref)}`);
   const steps = [
     ["scope", ["node", "tools/track/surveyor-scope.mjs", circuit, baseSha, surveyorBranch]],
     ["merge", ["git", "merge", "--no-ff", "--no-edit", surveyorBranch]],
     ["verify", ["node", "tools/track/verify-track.cjs", circuit]],
   ];
-  if (wt) steps.push(["cleanup", ["git", "worktree", "remove", wt]]);
+  if (wt) steps.push(["cleanup", ["git", "worktree", "remove", "--", wt]]);
   return steps;
 }
 
@@ -59,9 +68,18 @@ function main() {
   const argv = process.argv.slice(2);
   const flags = new Set(argv.filter((a) => a.startsWith("--")));
   const [id, base, branch] = argv.filter((a) => !a.startsWith("--"));
+  const unknown = [...flags].filter((f) => !["--dry-run", "--keep-worktree", "--help"].includes(f));
+  if (unknown.length) {
+    console.error(`merge-surveyor: unknown option ${unknown.join(" ")}`);
+    process.exit(2);
+  }
   if (flags.has("--help") || flags.has("-h") || !id || !base || !branch) {
     console.error("usage: merge-surveyor.mjs <circuit-id> <base-sha> <surveyor-branch> [--dry-run] [--keep-worktree]");
     process.exit(flags.has("--help") || flags.has("-h") ? 0 : 2);
+  }
+  for (const ref of [base, branch]) if (!isSafeRef(ref)) {
+    console.error(`merge-surveyor: not a safe git ref ${JSON.stringify(ref)} (a leading dash or a malformed ref name)`);
+    process.exit(2);
   }
   if (!isCircuitId(id)) {
     console.error(`merge-surveyor: unknown circuit id ${JSON.stringify(id)} (not in tools/manifest.cjs CIRCUITS)`);

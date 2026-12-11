@@ -242,3 +242,57 @@ test("R9: density < 1 keeps custom posts and measures the wrap span", () => {
   const gaps = ks.map((k, i) => (ks[(i + 1) % ks.length] - k + track.n) % track.n);
   assert.ok(ks.includes(21) && gaps[gaps.length - 1] >= 8, `custom k=21 kept and wrap span >= 8: ks ${ks} gaps ${gaps}`);
 });
+
+// #10660 L2: a lamp's look hashes on the lamp (k, side), not its loop index, so a
+// density nudge that only re-sorts the posts recolours nothing.
+function streetTrack(dropHw) {
+  const t = fakeTrack();
+  t.def = { theme: "street_night", id: "test_street" };
+  // Unsorted, as lamps.js (custom then masts) and build-props (pit lamps appended) deliver them.
+  const p = t.lampPosts.map(({ kind, ...rest }) => rest);
+  t.lampPosts = p.slice(17).concat(p.slice(0, 17).reverse());
+  if (dropHw) t.hw = Array.from(t.hw, () => undefined);
+  return t;
+}
+function byLamp(track, lights) {
+  const out = new Map();
+  for (let r = 0; r < lights.length; r += 15) {
+    const post = track.lampPosts.find((q) => q.x === lights[r] && q.z === lights[r + 2]);
+    if (post) out.set(post.k + ":" + post.side, Array.from(lights.slice(r + 3, r + 15)));
+  }
+  return out;
+}
+
+test("#10660 L2: density 1.00 vs 1.02 gives every lamp (matched by k and side) the same bri, colour and kind", () => {
+  const api = loadLightTune();
+  api.LT.lampGapFill = 0;
+  api.LT.lampDensity = 1;
+  const track = streetTrack(false);
+  const a = byLamp(track, api.buildTrackLights(track));
+  api.LT.lampDensity = 1.02;
+  const b = byLamp(track, api.buildTrackLights(track));
+  assert.equal(a.size, track.lampPosts.length, "every post lit at 1.00");
+  assert.equal(b.size, a.size, "1.02 neither thins nor fills this set");
+  for (const [key, rec] of a) assert.deepEqual(b.get(key), rec, `lamp ${key} kept its energy/colour/cone/bleed`);
+  // With no fill applyLampDensity hands back the caller's order, so 1.02 alone cannot
+  // tell an index hash from a lamp hash. Density 2 inserts fills and returns the
+  // k-sorted copy: every real lamp must still keep its look.
+  api.LT.lampDensity = 2;
+  const c = byLamp(track, api.buildTrackLights(track));
+  assert.equal(c.size, a.size, "every real post still lit at 2.00");
+  for (const [key, rec] of a) assert.deepEqual(c.get(key), rec, `lamp ${key} kept its look when fills re-sorted the set`);
+});
+
+test("#10660 L3: a street track with hw[k] undefined puts every edge washer at a finite position and aim", () => {
+  const api = loadLightTune();
+  api.LT.lampGapFill = 0;
+  api.LT.lampDensity = 1;
+  const track = streetTrack(true);
+  const lights = api.buildTrackLights(track);
+  let washers = 0;
+  for (let r = 0; r < lights.length; r += 15) {
+    if (Math.abs(lights[r + 1] - 4.5) < 1e-9) washers++;
+    for (let j = 0; j < 15; j++) assert.ok(Number.isFinite(lights[r + j]), `record ${r / 15} field ${j} = ${lights[r + j]}`);
+  }
+  assert.ok(washers > 0, "the street track rolled at least one edge washer");
+});

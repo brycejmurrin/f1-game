@@ -382,6 +382,8 @@ var RadioVoice = (function () {
     const out = { speak: false, reason: "", text: "", speaker: "radio", rate: 1, pitch: 1, volume: o.volume == null ? 1 : o.volume, budgetMs: 0, leadMs: 0 };
     if (!o.enabled) { out.reason = "off"; return out; }
     if (!o.soundOn) { out.reason = "master-off"; return out; }
+    // Volume 0 is silence: no duck under a line nobody hears (#10911 G186).
+    if (o.volume != null && !(o.volume > 0)) { out.reason = "muted"; return out; }
     if (!o.api) { out.reason = "no-api"; return out; }
     if (o.noVoice) { out.reason = "no-voice"; return out; }   // spoken language has no system voice: the card stays written
     // The radio is about something happening NOW at 300 km/h. The title
@@ -801,6 +803,12 @@ var RadioVoice = (function () {
       pending = setTimeout(() => { pending = null; speakPlanned(p); }, Math.max(0, p.leadMs));
       return true;
     }
+    // The recorded intro plays on its own pack channel: a line that actually
+    // speaks retires the whole read, never talks over it (#10911 G188).
+    function retireIntro() {
+      const ann = G.announcer;
+      if (ann && ann.speaking && ann.speaking() && ann.stop) { ann.stop(); justCancelled = true; }
+    }
     function noteUnrecorded(key) {
       if (!unrecorded[key]) Log.info("audio", "RadioVoice: no clip for " + key + " (written only)");
       unrecorded[key] = (unrecorded[key] || 0) + 1;
@@ -827,6 +835,7 @@ var RadioVoice = (function () {
         },
       });
       if (!ok) return false;
+      retireIntro();
       current = tok;
       if (GameAudio && GameAudio.setRadioDuck) GameAudio.setRadioDuck(true);
       if (!audition) armSquelch(p);
@@ -870,6 +879,7 @@ var RadioVoice = (function () {
             && GameAudio && GameAudio.setVoiceFocusHold) GameAudio.setVoiceFocusHold(true, u);
       };
       if (GameAudio && GameAudio.setRadioDuck) GameAudio.setRadioDuck(true);
+      retireIntro();
       try {
         asked++;
         ours.add(u);
@@ -1095,11 +1105,11 @@ var RadioVoice = (function () {
         stop(); return true;
       },
       setVolume(v) {
+        const was = volume;
         volume = Math.max(0, Math.min(1, +v || 0));
-        if (!volume) {
-          squelchEpoch++; stopSquelch(true);
-          if (current && GameAudio && GameAudio.setVoiceFocusHold) GameAudio.setVoiceFocusHold(false, current);
-        }
+        // Turning it to 0 ends the line and lifts its duck (#10911 G185); stop()
+        // also releases focus hold and the squelch. Once, not per slider event.
+        if (!volume && was) { squelchEpoch++; stop(); }
         return volume;
       },
       available: () => true,

@@ -710,7 +710,8 @@ test("cancelled-external: the only run, every job cancelled within 60 s, no newe
   assert.equal(cancelledExternal([dead], { 60: [job(1, "a", "completed", "failure")] }), null);
   const r = await watch(fixture([dead], jobs), { checkSuperseded: false });
   assert.equal(r.code, 2);
-  assert.match(r.lines.at(-1), /^= ci cancelled-external — run #60/);
+  // #10706 H7-9: workers may not dispatch (AGENTS.md §Coordination); the cure is a re-push or the orchestrator's re-run.
+  assert.match(r.lines.at(-1), /^= ci cancelled-external — run #60(?!.*(?:re-dispatch|dispatch ci\.yml)).*re-push, or the orchestrator re-runs it \(ci-rerun\.mjs/, "the message names no worker dispatch");
 });
 
 test("superseded: a merged PR or a moved PR head ends the watch; the merge commit itself is not superseded", async () => {
@@ -745,11 +746,12 @@ test("--jobs: one line per queued/pending leg with its wait age; running and fin
   assert.equal(waitingJobs(SHA, { request: () => ({ error: "HTTP 500" }), report: (l) => bad.push(l) }), 3);
 });
 
-test("a run cancelled once is reported once per process pair: floor line names the dispatch escape hatch", async () => {
+test("a run cancelled once is reported once per process pair: floor line routes the dispatch escape hatch to the orchestrator", async () => {
   const old = { ...PR_RUN, created_at: "2026-10-16T07:00:00Z" };
   const r = await watch(fixture([old], {}), { since: Date.parse("2026-10-16T08:00:00Z") });
   assert.equal(r.code, 124);
-  assert.match(r.lines.at(-1), /dispatch ci\.yml/);
+  // #10706: the escape hatch is the orchestrator's dispatch; the message names no worker dispatch.
+  assert.equal(r.lines.at(-1), `= ci none — no run for ${SHA.slice(0, 7)} created after 2026-10-16T08:00:00Z within 5 min; the 1 older run(s) do not cover it, so theirs is not the verdict (re-arm, or --since none to read them; a flip that started no run: sync a dirty PR with sync-pr.mjs and push, else ask the orchestrator to dispatch ci.yml; a worker never dispatches)`);
 });
 
 test("inheritedNotes (#2665): says `base red since <sha>` only when the deploy tip's same job is red, and names a quarantined test", () => {
