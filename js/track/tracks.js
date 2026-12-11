@@ -218,7 +218,7 @@ const Tracks = (function () {
    *  signed, or null outside the complex. Everything that has to agree about
    *  the lane reads THIS: the physics exemption, PitLane's box and the AI's
    *  lane line. The mesh is built from the same profile. */
-  function pitLaneAt(track, s) { return TrackPit.at(track, s); }
+  function pitLaneAt(track, s, out) { return TrackPit.at(track, s, out); }
 
   /** The lane's EXTENT between the entry line and the exit line, or null. */
   function pitLaneSpan(track) {
@@ -226,11 +226,11 @@ const Tracks = (function () {
     return p ? { sIn: p.sIn, lenM: p.lenM, side: p.side } : null;
   }
 
-  /** Is this car's lateral position inside the lane? A TOLERANCE of half a
-   *  car is allowed at the inner edge, because the alternative is a car whose
-   *  inside wheels are over the line reading as beached on the grass. */
+  /** Is this car's lateral position inside the lane? Half a car of TOLERANCE at the inner edge, else inside wheels over
+   *  the line read as beached on the grass. Per car per frame: one scratch, kept nowhere (#10718). */
+  const pitLaneScratch = {};
   function inPitLane(track, s, x) {
-    const l = pitLaneAt(track, s);
+    const l = pitLaneAt(track, s, pitLaneScratch);
     if (!l) return false;
     const a = Math.min(l.inner, l.outer) - (l.side > 0 ? 0.9 : 0);
     const b = Math.max(l.inner, l.outer) + (l.side > 0 ? 0 : 0.9);
