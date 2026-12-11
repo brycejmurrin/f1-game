@@ -1,6 +1,11 @@
 // token-burn.mjs — Land's `github token: core.used=…` lines per UTC hour and per event (#9713). Pure over stubbed reads.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { parse as parseYAML } from "yaml";
+import { ROOT } from "../helpers/root.mjs";
 import { parseLine, sampleFromLog, spread, tables, main } from "../../tools/ci/token-burn.mjs";
 
 const T = "2026-12-09T06:10:01.1234567Z ";
@@ -87,4 +92,67 @@ test("main: --max caps the reads and says so; an unreadable log is exit 3; bad f
   assert.equal(run(["--hours", "x"]).code, 2);
   assert.equal(run(["--hours", "2", "--since", "2026-12-09T00:00:00Z"]).code, 2);
   assert.equal(run(["--bogus"]).code, 2);
+});
+
+// #10891 (Bryce, 2026-12-11 06:59Z: post only): GITHUB_TOKEN's 1,000 calls/h per repo are kept for what needs that
+// token. A bare `${{ github.token }}` in land.yml is allowed only in this ledger; anything else rides the app token
+// with github.token as its fail-soft fallback (`steps.app.outputs.token || … || github.token`).
+// gh(script, env): run a bash snippet with a fake `gh` that logs `token=<GH_TOKEN> gh <args>` and prints nothing.
+function gh(script, env) {
+  const dir = (fs.mkdirSync(path.join(ROOT, "artifacts"), { recursive: true }), fs.mkdtempSync(path.join(ROOT, "artifacts", "tb-gh-"))), logf = path.join(dir, "log");
+  fs.writeFileSync(path.join(dir, "gh"), `#!/usr/bin/env bash\necho "token=\${GH_TOKEN:-} gh $*" >> "${logf}"\n`, { mode: 0o755 });
+  const r = spawnSync("bash", ["-c", script], { env: { PATH: `${dir}${path.delimiter}${process.env.PATH}`, ...env }, encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  const out = fs.existsSync(logf) ? fs.readFileSync(logf, "utf8").trim().split("\n") : [];
+  fs.rmSync(dir, { recursive: true, force: true });
+  return out;
+}
+const BARE = {
+  resolve: "Bryce kept it (#10891): no secret where deploy-branch code runs with statuses: write (#7916 m2); it posts the waiting `gate`",
+  "land-gate": "runs merge-result code: never a secret",
+  "land-prewarm": "runs merge-result code: never a secret",
+  "train-screen": "runs the fold's code: never a secret",
+  kick_defer: "secret-free, no land environment (not moved by #10891)",
+  "train-kick": "secret-free, no land environment (not moved by #10891)",
+};
+const FALLBACK = new Set(["${{ steps.app.outputs.token || github.token }}", "${{ steps.app.outputs.token || secrets.LAND_TOKEN || github.token }}"]);
+const BARE_VARS = { GATE_TOKEN: "the `gate` status writer (ruleset integration 15368)", RESERVE_TOKEN: "rate_limit of GITHUB_TOKEN's own budget (free)" };
+
+test("land.yml (#10891): a bare github.token only for `gate` writes, the reserve read, or jobs that hold no secret", () => {
+  const land = parseYAML(fs.readFileSync(path.join(ROOT, ".github/workflows/land.yml"), "utf8"));
+  const stray = [];
+  for (const [job, j] of Object.entries(land.jobs)) for (const st of j.steps || []) for (const [k, v] of Object.entries(st.env || {})) {
+    if (typeof v !== "string" || !/github\.token/.test(v)) continue;
+    if (v === "${{ github.token }}") { if (!BARE[job] && !BARE_VARS[k]) stray.push(`${job} ${st.id || st.name} ${k}`); }
+    else assert.ok(FALLBACK.has(v), `${job} ${k}: github.token only as the app token's fallback, got ${v}`);
+  }
+  assert.deepEqual(stray, [], "a bare github.token outside the ledger: use the app token (land environment) or add a reasoned row");
+  for (const job of Object.keys(BARE)) assert.ok(land.jobs[job], `ledger row ${job} names a real job`);
+  for (const job of ["land-gate", "land-prewarm", "train-screen", "resolve"]) assert.equal(land.jobs[job].environment, undefined, `${job}: no land environment, so no app secret`);
+
+  // post, run for real against a fake gh that logs the token of each call: every read rides GH_TOKEN (the app
+  // token), only write_gate's `gate` POST rides GATE_TOKEN; app_limit reads both budgets.
+  const post = land.jobs.post.steps.find((s) => s.id === "post");
+  assert.equal(post.env.GH_TOKEN, "${{ steps.app.outputs.token || github.token }}");
+  assert.equal(post.env.GATE_TOKEN, "${{ github.token }}");
+  const lines = post.run.split("\n"), from = lines.findIndex((l) => /^\s*write_gate\(\) \{$/.test(l));
+  const to = lines.findIndex((l, i) => i > from && l === lines[from].replace(/write_gate.*/, "}"));
+  assert.ok(from > 0 && to > from, "write_gate is one function in post");
+  const log = gh(`${lines.slice(from, to + 1).join("\n")}
+R=o/r; AT_S=0; gate_errors=/dev/null; GITHUB_SERVER_URL=https://github.com; GITHUB_RUN_ID=1; GITHUB_STEP_SUMMARY=/dev/null
+write_gate abc123 completed success title summary`, { GH_TOKEN: "app", GATE_TOKEN: "gate" });
+  assert.deepEqual(log.map((l) => l.split(" ").slice(0, 4).join(" ")),
+    ["token=app gh api repos/o/r/commits/abc123/statuses?per_page=100", "token=gate gh api --method"]);
+  assert.ok(log[1].includes("repos/o/r/statuses/abc123"), "the GATE_TOKEN call is the status POST");
+  assert.equal(gh(`${lines.slice(from, to + 1).join("\n")}
+R=o/r; AT_S=0; gate_errors=/dev/null; GITHUB_SERVER_URL=x; GITHUB_RUN_ID=1; GITHUB_STEP_SUMMARY=/dev/null
+write_gate abc123 completed success t s`, { GH_TOKEN: "app" })[1].split(" ")[0], "token=app", "no GATE_TOKEN (a fixture): GH_TOKEN posts");
+  const mint = land.jobs.post.steps.find((s) => s.id === "app");
+  for (const p of ["statuses", "checks", "actions"]) assert.equal(mint.with[`permission-${p}`], "read", `post's app token reads ${p}`);
+  assert.equal(mint.with["permission-issues"], "write", "post's draft comment");
+  // MEASURE: both budgets; post's GITHUB_TOKEN line is not token-burn's resolve sample.
+  const limit = land.jobs.post.steps.find((s) => s.id === "app_limit");
+  assert.deepEqual(gh(limit.run, { APP_TOKEN: "app", GATE_TOKEN: "gate" }).map((l) => l.split(" ").slice(0, 4).join(" ")),
+    ["token=gate gh api rate_limit", "token=app gh api rate_limit"]);
+  assert.equal(parseLine("github token (post): core.used=5 core.remaining=995"), null);
 });

@@ -159,7 +159,9 @@ run-name: >-
 # and for its reads and dispatches. FAIL-SOFT: a missing secret or an uninstalled app leaves the token empty, the next
 # step warns, and every use falls back to the token it replaced (LAND_TOKEN, then GITHUB_TOKEN). KEPT ON GITHUB_TOKEN:
 # every `gate` status write (the ruleset requires `gate` from integration 15368, GitHub Actions: an app-posted `gate`
-# would not count), so resolve's and post's GH_TOKEN; and the jobs that run PR or merge-result code (land-gate,
+# would not count): post's GATE_TOKEN (#10891: post's reads and other writes ride the app token, only write_gate's POST
+# uses GATE_TOKEN), and resolve's whole GH_TOKEN (resolve holds no secret: its rows step runs deploy-branch code with
+# statuses: write, #7916 m2; Bryce kept it there, #10891); and the jobs that run PR or merge-result code (land-gate,
 # land-prewarm, train-screen), which never hold a secret. LAND_TOKEN stays only as the fallback; Bryce retires it.
 
 on:
@@ -996,7 +998,8 @@ jobs:
       red: ${{ steps.post.outputs.red }}
       kick: ${{ steps.post.outputs.kick }}
     steps:
-      # APP TOKEN (header): here only the disarm uses it; GH_TOKEN stays GITHUB_TOKEN, which posts `gate`.
+      # APP TOKEN (header; #10891): GH_TOKEN (every read, the draft comment) and the disarm ride it; GATE_TOKEN
+      # (GITHUB_TOKEN) posts only `gate`. The permissions cover post's reads (statuses, checks, runs, comments).
       - name: Mint the apex26-ci app token (fail-soft)
         id: app
         continue-on-error: true
@@ -1006,11 +1009,18 @@ jobs:
           private-key: ${{ secrets.APEX_APP_KEY }}
           permission-contents: write
           permission-pull-requests: write
+          permission-issues: write
+          permission-statuses: read
+          permission-checks: read
+          permission-actions: read
       - name: App token rate limit, or the fallback warning
         id: app_limit
         env:
           APP_TOKEN: ${{ steps.app.outputs.token }}
+          GATE_TOKEN: ${{ github.token }}
         run: |
+          # MEASURE (#10891): both budgets. `github token (post):` is not token-burn's `github token:` line (resolve's).
+          GH_TOKEN="$GATE_TOKEN" gh api rate_limit --jq '"github token (post): core.used=\(.resources.core.used) core.remaining=\(.resources.core.remaining)"' 2>/dev/null || true
           if [ -n "$APP_TOKEN" ]; then
             GH_TOKEN="$APP_TOKEN" gh api rate_limit --jq '"app token: core.limit=\(.resources.core.limit) core.remaining=\(.resources.core.remaining)"' || echo "::warning::app token minted; its rate_limit read failed"
           else
@@ -1045,7 +1055,8 @@ jobs:
         timeout-minutes: 10
         env:
           POST_DEADLINE: ${{ steps.post_budget.outputs.deadline }}
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
+          GATE_TOKEN: ${{ github.token }}
           DISARM_TOKEN: ${{ steps.app.outputs.token || secrets.LAND_TOKEN || github.token }}
           PRS: ${{ needs.resolve.outputs.validated_tip && (needs.resolve.outputs.selected || '[]') || needs.resolve.outputs.prs }}
           NOTASKED: ${{ needs.resolve.outputs.notasked }}
@@ -1112,8 +1123,9 @@ jobs:
             body=$(jq -n --arg st "$state" --arg t "$title" --arg u "$GITHUB_SERVER_URL/$R/actions/runs/$GITHUB_RUN_ID" \
               '{state: $st, context: "gate", description: ($t | .[0:140]), target_url: $u}')
             # gh's exit status is the verdict: a 2xx is written even with an empty body (Land 45695967080, #6700), so
-            # no --jq parses it; nothing reads the response.
-            gh api --method POST "repos/$R/statuses/$head" --input - >/dev/null 2>"$gate_errors" <<<"$body" || return 1
+            # no --jq parses it; nothing reads the response. GATE_TOKEN (GITHUB_TOKEN): the ruleset counts only an
+            # Actions-posted `gate` (header APP TOKEN); unset (a fixture) falls back to GH_TOKEN.
+            GH_TOKEN="${GATE_TOKEN:-$GH_TOKEN}" gh api --method POST "repos/$R/statuses/$head" --input - >/dev/null 2>"$gate_errors" <<<"$body" || return 1
             # shellcheck disable=SC2016 # the backticks are Markdown for the step summary, not a command substitution
             printf '### gate %s → %s\n\n%s\n\n```\n%s\n```\n' "${head:0:12}" "$state" "$title" "$summary" >> "$GITHUB_STEP_SUMMARY"
             WROTE=$state
