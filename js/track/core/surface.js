@@ -161,11 +161,14 @@ const TrackSurface = (function () {
       if (!cuts.length) return;
       const capDx = BANK_MAX_EDGE_GRADE * ds, limit = n >> 2;
       const radii = cuts.map((c) => Math.max(2, Math.ceil(Math.abs(signed[c] - signed[(c + 1) % n]) / (2 * capDx))));
+      // A radius can exceed n on a tiny loop (only the extension search is capped by
+      // `limit`), so every index wraps with a true modulo, never `(x + n) % n` (#11011 G346).
+      const wrapK = (x) => ((x % n) + n) % n;
       const blend = (buf, c, R) => {
         for (let i = -R; i <= R; i++) {
-          const k = (c + i + n) % n;
+          const k = wrapK(c + i);
           let sum = 0;
-          for (let j = -R; j <= R; j++) sum += signed[(k + j + n) % n];
+          for (let j = -R; j <= R; j++) sum += signed[wrapK(k + j)];
           const v = sum / (2 * R + 1);
           if (Math.abs(v) < Math.abs(buf[k])) buf[k] = v;
         }
@@ -176,7 +179,7 @@ const TrackSurface = (function () {
         let worst = 0, at = 0;
         for (let ci = 0; ci < cuts.length; ci++) {
           for (let i = -radii[ci] - 1; i <= radii[ci]; i++) {
-            const k = (cuts[ci] + i + n) % n, g = Math.abs(buf[(k + 1) % n] - buf[k]);
+            const k = wrapK(cuts[ci] + i), g = Math.abs(buf[(k + 1) % n] - buf[k]);
             if (g > worst) { worst = g; at = k; }
           }
         }
@@ -522,8 +525,10 @@ const TrackSurface = (function () {
           const edge = pit.keep[i], wk = pit.w[i], ew = wk * wk * (3 - 2 * wk);
           const level = lerp(p.heightAt(k, dist, 0), base - 0.03, ew);
           if (dist <= edge) return level;
-          if (dist < edge + 8) {
-            const t = (dist - edge) / 8, e = t * t * (3 - 2 * t);
+          // The ease ends by outerW, where the ground is the floor (#11011 G342).
+          const span = Math.min(8, outerW - edge);
+          if (dist < edge + span) {
+            const t = (dist - edge) / span, e = t * t * (3 - 2 * t);
             return lerp(level, p.heightAt(k, dist, 0), e);
           }
         }
