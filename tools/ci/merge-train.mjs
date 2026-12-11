@@ -101,7 +101,7 @@ export const TRAIN_MARK = /<!-- merge-train (\{[^\n]*\}) -->/;
 /** The outcome a builder appends when it closes a train: `{"outcome":"red"|"stale","why":"…"}`. */
 export const RESULT_MARK = /<!-- merge-train-result (\{[^\n]*\}) -->/;
 /** The trusted rows a car must pass on its own. `base` is the train's (a red tip holds the train, not the car). */
-export const CAR_ROWS = Object.freeze(["open", "hold", "plan", "ci", "config", "raise"]);
+export const CAR_ROWS = Object.freeze(["open", "hold", "plan", "ci", "config", "raise", "memory"]);
 /** land.yml resolve's per-run gate cap (`sort_by(…) | .[:4]`). A train can hold TRAIN_MAX cars, so the cap alone can starve it. */
 export const RESOLVE_CAP = 4;
 
