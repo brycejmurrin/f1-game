@@ -20,6 +20,7 @@ import {
   guardSource,
   guardMigrated,
   run,
+  htmlSectionById,
   MIGRATED,
   ALLOWLIST,
 } from "../../tools/check/i18n-lint.mjs";
@@ -30,7 +31,11 @@ import {
   generate,
   stale,
   write,
+  localeRow,
 } from "../../tools/gen/gen-locales.mjs";
+import vm from "node:vm";
+import { createHash } from "node:crypto";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
 const FIX = path.join(ROOT, "tests/fixtures/i18n");
 
@@ -214,4 +219,70 @@ test("ship locales/en.json has no dead keys and includes remaining hud aria keys
   ]) {
     assert.equal(typeof have[k], "string", k);
   }
+});
+
+// #10917 G205: gen-locales decodes JS escapes, takes the default only from a top-level argument,
+// and recomputes a translated locale's manifest hash/keys from its file.
+test("gen-locales readStringLiteral decodes JS escapes", () => {
+  const lit = (src) => readStringLiteral(src, 0).value;
+  assert.equal(lit(String.raw`"a\nb"`), "a\nb");
+  assert.equal(lit(String.raw`"x\u2014y"`), "x\u2014y");
+  assert.equal(lit(String.raw`"\u{1F3C1} \x41\t'\\"`), "\u{1F3C1} A\t'\\");
+  assert.equal(lit(String.raw`'it\'s'`), "it's");
+});
+
+test("gen-locales extractMessageCalls never takes a string inside a vars object as the default", () => {
+  const got = extractMessageCalls(`
+    I18n.t("hud.unitOnly", { unit: "km" });
+    I18n.t("hud.withDefault", { unit: "km", list: ["a", "b"] }, "Speed in {unit}");
+  `);
+  assert.equal(got.has("hud.unitOnly"), false, "no top-level English default, so no en.json entry");
+  assert.equal(got.get("hud.withDefault"), "Speed in {unit}");
+});
+
+test("gen-locales localeRow recomputes a translated locale's hash and key count", () => {
+  const tmp = mkTmpDir("apex-locale-row-");
+  try {
+    fs.mkdirSync(path.join(tmp, "locales"));
+    const text = JSON.stringify({ _meta: "x", "a.b": "Bonjour", "c.d": "Salut" }, null, 2) + "\n";
+    fs.writeFileSync(path.join(tmp, "locales", "fr.json"), text);
+    const prev = { name: "Français", dir: "ltr", status: "draft", hash: "deadbeef", keys: 1 };
+    const row = localeRow(tmp, "fr", prev);
+    assert.equal(row.hash, createHash("sha256").update(text).digest("hex").slice(0, 8));
+    assert.equal(row.keys, 2, "translation keys, not the _meta row");
+    assert.equal(row.name, "Français");
+    assert.deepEqual(localeRow(tmp, "de", prev), prev, "a row whose file is absent is kept as-is");
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+// #10917 G206: the lint reads plurals with the runtime's own parser, so nested placeholders and a
+// category written without a space parse the same in both.
+function runtimeI18n() {
+  const ctx = vm.createContext({ Intl });
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/core/i18n.js"), "utf8") + ";globalThis.I18n=I18n", ctx,
+    { filename: path.join(ROOT, "js/core/i18n.js") });
+  return ctx.I18n;
+}
+
+test("plural parse: lint and runtime agree on nested {name} and one{…} without a space", () => {
+  const I18n = runtimeI18n();
+  const nested = "{n, plural, one {# lap for {who}} other {# laps for {who}}}";
+  const tight = "{n, plural, one{# lap} other{# laps}}";
+  I18n._installCatalog("en", { nested, tight });
+  assert.equal(I18n.t("nested", { n: 2, who: "Max" }), "2 laps for Max");
+  assert.equal(I18n.t("nested", { n: 1, who: "Max" }), "1 lap for Max");
+  assert.equal(I18n.t("tight", { n: 1 }), "1 lap");
+  assert.equal(I18n.t("tight", { n: 3 }), "3 laps");
+  assert.deepEqual({ ...extractPluralForms(nested).forms }, { one: "# lap for {who}", other: "# laps for {who}" });
+  assert.deepEqual(extractPlaceholders(nested), ["n", "who"]);
+  assert.deepEqual({ ...extractPluralForms(tight).forms }, { one: "# lap", other: "# laps" });
+  assert.equal(extractPluralForms("{n, plural, one {# lap}"), null, "an unterminated plural is not a plural");
+});
+
+test("htmlSectionById returns the whole element, past nested closing tags", () => {
+  const html = '<div data-id="sec">no</div><div id="sec"><p>Kept</p><div><span>inner</span></div>Bare tail</div><p>after</p>';
+  const chunk = htmlSectionById(html, "sec");
+  assert.equal(chunk, "<p>Kept</p><div><span>inner</span></div>Bare tail",
+    "the whole inner HTML, past the first nested </…>, up to the element's own close");
+  assert.equal(htmlSectionById(html, "absent"), null);
 });

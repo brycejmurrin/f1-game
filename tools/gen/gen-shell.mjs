@@ -247,10 +247,13 @@ function overlayBlock() {
  *  deliberately absent (dev/test surface; an install-time put full-compiles), and so is
  *  LAZY_DEV (js/perf/gfx-debug-overlay.js, the `?gfxdebug=1` dev flag only). */
 const controllerPageOnly = MANIFEST.CONTROLLER.filter(file => MANIFEST.OVERLAY_PAGE.includes(file));
+/** Companion-page scripts outside the game shell: the shared controller/overlay files plus overlay.html's
+ *  own (js/overlay/render.js), so the broadcast overlay opens offline like the controller (#10919). */
+const companionPageOnly = [...new Set([...controllerPageOnly, ...MANIFEST.OVERLAY_PAGE])];
 
 export function swOptionalFiles() {
   return [
-    ...Object.values(MANIFEST.DEFERRED).flat(), ...controllerPageOnly,
+    ...Object.values(MANIFEST.DEFERRED).flat(), ...companionPageOnly,
     ...MANIFEST.LAZY_RACE, ...(MANIFEST.LAZY_RACE_SESSION || []),
     ...(MANIFEST.LAZY_TRACK_BUILD || []), ...(MANIFEST.LAZY_GARAGE_EXTERIOR || []),
     ...MANIFEST.LAZY_CIRCUIT, ...MANIFEST.LAZY_SCENERY, ...MANIFEST.LAZY_DATA, ...MANIFEST.LAZY_NET,
@@ -264,15 +267,16 @@ export function swOptionalFiles() {
 }
 
 /** Root pages other than the shell that an installed PWA must answer offline
- *  (the manifest's "Phone controller" shortcut and the QR landing page). Seeded
+ *  (the manifest's "Phone controller" shortcut and the QR landing page; the
+ *  broadcast overlay APPEARANCE opens beside the game, #10919). Seeded
  *  OPTIONAL and bare: sw.js serves them cache-first-after-race under their own
  *  URL and never substitutes the game shell for them. */
-export const SW_ROOT_PAGES = Object.freeze(["controller.html"]);
+export const SW_ROOT_PAGES = Object.freeze(["controller.html", "overlay.html"]);
 
 function swOptionalBlock() {
   const groups = [
     ["ROOT PAGES — answered offline under their own URL, never by the game shell", SW_ROOT_PAGES],
-    ["Shared companion scripts outside the game shell", controllerPageOnly],
+    ["Companion-page scripts outside the game shell (controller.html, overlay.html)", companionPageOnly],
     ["DEFERRED renderer backends (no <script> tag; injected on opt-in)", Object.values(MANIFEST.DEFERRED).flat()],
     // ORDER IS INSTALL DOWNLOAD PRIORITY (sw.js install walks this Set in order):
     // every race needs the race-entry bundles, a player needs ~2 of the ~100
@@ -304,10 +308,17 @@ function swOptionalBlock() {
     ["LAZY_DEBRIS — the debris side-world's pools, ensured beside the Rapier import (DEBRIS on)", MANIFEST.LAZY_DEBRIS || []],
     ["LOCALES — manifest only until a non-English language ships", MANIFEST.SW_LOCALES || []],
   ];
+  // One entry per file (#10919): a file in two groups (lod-select.js is DEFERRED webgl2 AND three) is
+  // listed under the first, which is its install priority.
   const out = [];
+  const seen = new Set();
   for (const [title, files] of groups) {
     out.push(`    // ${title}`);
-    for (const f of files) out.push(`    "${f}",`);
+    for (const f of files) {
+      if (seen.has(f)) continue;
+      seen.add(f);
+      out.push(`    "${f}",`);
+    }
   }
   return out.join("\n") + "\n";
 }
