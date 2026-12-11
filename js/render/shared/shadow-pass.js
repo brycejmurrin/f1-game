@@ -121,17 +121,10 @@ const ShadowPass = (function () {
     // Instanced prop shadow cast: cull to the active light frustum (sun ortho or
     // lamp cone via gfx.shadowCullVP) before castShadowInstanced — shared by the
     // snap-cached sun pass and the per-frame lamp pass.
-    // NO CADENCE GATE. There was one — skip odd frames at tier >= 1 — and it cost
-    // scenery shadows for nothing. The sun caller is INSIDE the snap-cached static
-    // pass, which only runs when the eye crosses its cell or the sun moves, so on the
-    // frames the gate fired the function was not being called at all: it saved zero
-    // work. What it did do was land on odd-numbered REBUILD frames, where the chunked
-    // props, terrain and road were cast into the map and the instanced batches (trees,
-    // barriers, signs, grandstand furniture) were not. That map then persists until
-    // the next rebuild, so at tier >= 1 roughly half of all snap cells rendered with
-    // every instanced prop's ground shadow missing, blinking back at the next cell.
-    // Halving the cost of a snap-cached pass means skipping a whole rebuild, never
-    // half of one.
+    // NO CADENCE GATE. An odd-frame skip at tier >= 1 saved nothing (the sun caller
+    // runs inside the snap-cached pass) and landed on REBUILD frames, so half the
+    // snap cells kept a map with no instanced-prop shadows. Halve a snap-cached pass
+    // by skipping a whole rebuild, never half of one.
     function _castPropBatchesShadow(reach) {
       const _pb = G.track.meshes.propBatches;
       if (!_pb || !G.gfx.castShadowInstanced) return;
@@ -139,6 +132,8 @@ const ShadowPass = (function () {
       const planes = (G.gfx.shadowCullVP && G.gfx.makeFrustumPlanes)
         ? G.gfx.makeFrustumPlanes(G.gfx.shadowCullVP, _shPlanes) : null;
       for (let i = 0; i < _pb.length; i++) {
+        const lod = _pb[i].lod;   // band > 0: a coarse LOD twin, only ever beside its band-0 twin (an unbanded shadow cull)
+        if (lod && lod.band > 0) continue;   // one shadow per tree (#10469)
         if (planes && G.gfx.cullInstances) {
           // upload:false → shadow pack only. WGX/GLX use a second instance buffer;
           // TLX packs CPU-side into a second InstancedMesh. Camera ibo/cache stay.
