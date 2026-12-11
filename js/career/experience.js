@@ -33,7 +33,8 @@ const CareerExperience = (function () {
       podiums: results.filter((r) => r.p > 0 && r.p <= 3).length + n("podiums"),
       titles: n("titles"),
       teamTitles: n("cTitles"),
-      seasons: n("seasons") + (c ? 1 : 0),
+      // Rollover counted an ended career's last season (G253).
+      seasons: n("seasons") + (c && !(c.ended && !results.length) ? 1 : 0),
     };
   }
 

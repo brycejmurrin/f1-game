@@ -59,7 +59,8 @@ function create(ctx) {
     const me = ctx.seasonDriverId(career.team, career.seat);
     const i = dStand.findIndex((r) => r.id === me);
     const n = dStand.length;
-    const pct = n > 1 ? (n - 1 - Math.max(i, 0)) / (n - 1) : 1;
+    // Missing ranks last (G252).
+    const pct = i < 0 ? 0 : n > 1 ? (n - 1 - i) / (n - 1) : 1;
     return clamp(0.5 * career.rep + 0.5 * pct * 100, 0, 100);
   }
 

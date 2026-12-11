@@ -159,6 +159,8 @@ const CareerAiDev = (function () {
       const shelf = bag.shelved && typeof bag.shelved === "object" ? bag.shelved : {};
       const works = worksSetup(team);
       const legal = (o) => !!o && Parts.isOptionAvailable(o, team);
+      // Never over the cap (G246); resolveSetup still races a ban left fitted.
+      const cap = teamCap(team, career);
       for (const cat of Parts.CATALOG) {
         const w = works[cat.id];
         const wKey = w != null ? Parts.ownIdOf(cat.id, w) : null;
@@ -172,6 +174,7 @@ const CareerAiDev = (function () {
         for (const opt of cat.options) {
           if (opt.id === cur || bag.owned.indexOf(Parts.ownId(opt)) < 0 || !legal(opt)) continue;
           const trial = Object.assign({}, bag.fitted, { [cat.id]: opt.id });
+          if (Parts.getCost(trial, team) > cap) continue;
           const sc = scoreMods(Parts.getMods(trial, team));
           if (sc > bestScore) { best = trial; bestScore = sc; }
         }
