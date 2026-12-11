@@ -1,0 +1,106 @@
+// board-log (#10556): one launch row on the live Board block's models: line, one PATCH, and a second identical call
+// writes nothing. No network: `api` is a stub client holding the #1780 comments.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { main, parseArgs, launchRow, appendToBlock, liveBlock } from "../../tools/ci/board-log.mjs";
+import { parseOrchestratorBlocks } from "../../tools/ci/lib/roles.mjs";
+
+const block = (session, at, extra = "") => [
+  "Rotation note.", "", "```orchestrator", `session: ${session}`, "account: brycejmurrin", "env-role: orchestrator",
+  "triggers: trig_01AAA, trig_01BBB", "lineage: 1/8", "watch: none", ...(extra ? [extra] : []),
+  "predecessor: session_01OLD", `at: ${at}`, "```", "", "trailer",
+].join("\n");
+
+const stub = (bodies) => {
+  const comments = bodies.map((body, i) => ({ id: 100 + i, body }));
+  const calls = [];
+  const api = (p, o = {}) => {
+    calls.push([o.method || "GET", p]);
+    if (p === "issues/1780") return { json: { comments: comments.length } };
+    if (p.startsWith("issues/1780/comments")) return { json: comments.map((c) => ({ ...c })) };
+    const m = /^issues\/comments\/(\d+)$/.exec(p);
+    const c = m && comments.find((x) => x.id === Number(m[1]));
+    if (!c) return { error: "HTTP 404" };
+    if (o.method === "PATCH") { c.body = o.body.body; return { json: { ...c } }; }
+    return { json: { ...c } };
+  };
+  return { api, calls, comments, patches: () => calls.filter(([m]) => m === "PATCH") };
+};
+const modelsLine = (body) => body.split("\n").find((l) => l.startsWith("models:"));
+const lineAfter = (body, key) => { const ls = body.split("\n"); return ls[ls.findIndex((l) => l.startsWith(key)) + 1]; };
+const run = (s, argv) => { const out = []; const code = main(argv, { api: s.api, log: (l) => out.push(l) }); return { code, out }; };
+const ARGS = ["--launch", "10556", "--model", "inherited", "--session", "session_01NEW", "--why", "CI tooling"];
+
+test("appends one row to the newest block's models: line and PATCHes only that comment", () => {
+  const s = stub([
+    block("session_01A", "2026-12-10T06:00:00Z", "models: #1 sonnet — old (session_01X)"),
+    block("session_01B", "2026-12-10T18:00:00Z", "models: #10552 inherited — CI tooling (session_01Y)"),
+  ]);
+  const r = run(s, ARGS);
+  assert.equal(r.code, 0, r.out.join("\n"));
+  assert.deepEqual(s.patches(), [["PATCH", "issues/comments/101"]]);
+  assert.equal(modelsLine(s.comments[1].body), "models: #10552 inherited — CI tooling (session_01Y); #10556 inherited — CI tooling (session_01NEW)");
+  assert.equal(s.comments[0].body, block("session_01A", "2026-12-10T06:00:00Z", "models: #1 sonnet — old (session_01X)"));
+  assert.equal(s.comments[1].body.split("\n").at(-1), "trailer");
+  const { blocks, problems } = parseOrchestratorBlocks([s.comments[1].body]);
+  assert.deepEqual(problems, []);
+  assert.equal(blocks[0].session, "session_01B");
+  assert.equal(r.out.at(-1), "= board-log appended — #10556 inherited — CI tooling (session_01NEW) (comment 101)");
+});
+
+test("running twice with the same arguments changes nothing the second time", () => {
+  const s = stub([block("session_01B", "2026-12-10T18:00:00Z", "models: #10552 inherited — CI tooling (session_01Y)")]);
+  assert.equal(run(s, ARGS).code, 0);
+  const after = s.comments[0].body;
+  const second = run(s, ARGS);
+  assert.equal(second.code, 0);
+  assert.equal(s.patches().length, 1);
+  assert.equal(s.comments[0].body, after);
+  assert.equal(second.out.at(-1).split(" — ")[0], "= board-log unchanged");
+  // A different --why for the same launch and session is still the same row.
+  assert.equal(run(s, [...ARGS.slice(0, 6), "--why", "other words"]).code, 0);
+  assert.equal(s.patches().length, 1);
+});
+
+test("a relaunch under a new session is a new row", () => {
+  const s = stub([block("session_01B", "2026-12-10T18:00:00Z", "models: #10556 inherited — CI tooling (session_01OLDW)")]);
+  assert.equal(run(s, ARGS).code, 0);
+  assert.equal(s.patches().length, 1);
+  assert.equal(modelsLine(s.comments[0].body), "models: #10556 inherited — CI tooling (session_01OLDW); #10556 inherited — CI tooling (session_01NEW)");
+});
+
+test("a block with no models: line gets one before predecessor:", () => {
+  const s = stub([block("session_01B", "2026-12-10T18:00:00Z")]);
+  assert.equal(run(s, ["--launch", "plan-10241", "--model", "sonnet", "--session", "session_01NEW"]).code, 0);
+  assert.equal(lineAfter(s.comments[0].body, "watch:"), "models: plan-10241 sonnet (session_01NEW)");
+  assert.equal(lineAfter(s.comments[0].body, "models:"), "predecessor: session_01OLD");
+});
+
+test("--dry-run and a moved comment write nothing", () => {
+  const s = stub([block("session_01B", "2026-12-10T18:00:00Z")]);
+  assert.equal(run(s, [...ARGS, "--dry-run"]).code, 0);
+  assert.equal(s.patches().length, 0);
+  const moved = stub([block("session_01B", "2026-12-10T18:00:00Z")]);
+  const orig = moved.api;
+  let reads = 0;
+  moved.api = (p, o = {}) => {
+    if (p === "issues/comments/100" && !o.method && reads++ === 0) return { json: { id: 100, body: "edited meanwhile" } };
+    return orig(p, o);
+  };
+  const r = run(moved, ARGS);
+  assert.equal(r.code, 3);
+  assert.equal(moved.patches().length, 0);
+  assert.equal(r.out.at(-1), "board-log: comment 100 changed since the read; nothing written (run again)");
+});
+
+test("refusals: missing or malformed arguments, no block", () => {
+  assert.equal(parseArgs(["--launch", "1", "--model", "sonnet"]).error, "--session is required");
+  assert.equal(parseArgs(["--launch", "1", "--model", "sonnet", "--session", "abc"]).error, '--session "abc" is not a session_… id');
+  assert.equal(parseArgs([...ARGS.slice(0, 6), "--why", "a; b"]).error, "--why may not hold ; ( ) ` or a newline (row separators)");
+  assert.equal(launchRow({ launch: "#7", model: "haiku", session: "session_01Z" }), "#7 haiku (session_01Z)");
+  assert.equal(appendToBlock("models: #7 haiku (session_01Z)", { launch: "7", model: "haiku", session: "session_01Z" }).changed, false);
+  assert.equal(liveBlock([{ id: 1, body: "no block" }]).error, "no ```orchestrator block on #1780");
+  const s = stub(["plain comment"]);
+  assert.equal(run(s, ARGS).code, 1);
+  assert.equal(s.patches().length, 0);
+});

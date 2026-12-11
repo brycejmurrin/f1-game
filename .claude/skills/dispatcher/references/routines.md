@@ -59,7 +59,10 @@ instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds 
 4. A staging issue whose rows are all handed off is closed with its row ledger (D-059); no new hunt, survey or plan
    session while 30+ `batch` issues are open; queue health: `node tools/ci/queue-depth.mjs`; one Claude Link window per
    wave; launch per orchestrator-brief §Launch precedence, every launch through §Launch, archive and notifications;
-   update the task list.
+   update the task list. Log each launch with
+   `node tools/ci/board-log.mjs --launch <n> --model <m> --session <id> [--why "<text>"]`, the only Board append
+   route: it adds the row to the live block's `models:` line in one PATCH, and a repeat writes nothing (never a
+   hand edit of the block or a `gh api` comment PATCH).
 5. Context: compact in place; rotate only on a lineage need ([rotation.md](rotation.md) §Threshold).
 6. Rebuild the status page (orchestrator-brief §Status page) and PATCH the playbook mirror.
 
