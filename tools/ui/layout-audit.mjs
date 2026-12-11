@@ -629,7 +629,7 @@ export function geometryEmulation(vpEntry, { wantShots = false } = {}) {
   const emulated = softwareGl ? 2 : descriptor;
   const why = softwareGl
     ? "emulated DPR 2 for the software-GL geometry pass"
-      + (descriptor != null ? ` (viewport descriptor is DPR ${descriptor}, not what this cell used)` : "")
+      + (descriptor != null && descriptor !== 2 ? ` (viewport descriptor is DPR ${descriptor}, not what this cell used)` : "")
       + "; paint sizes are CSS px and do not use DPR"
     : emulated != null
       ? `emulated DPR ${emulated} from the viewport descriptor`

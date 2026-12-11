@@ -980,20 +980,42 @@ test("provenance measured agrees with the record beside it on a portrait-to-land
     const beside = provenance.emulation.measured[i];
     assert.equal(beside.index, i);
     assert.deepEqual(beside.requested, rec.requestedViewport);
-    assert.deepEqual(beside.measured, rec.measured);
-    assert.deepEqual(beside.measured.viewport, rec.requestedViewport);
-    assert.deepEqual(beside.measured.viewport, { width: rec.inspection.viewport.width, height: rec.inspection.viewport.height });
+    assert.equal(beside.measured.width, rec.requestedViewport.width);
+    assert.equal(beside.measured.height, rec.requestedViewport.height);
+    assert.equal(beside.measured.width, rec.measured.viewport.width);
+    assert.equal(beside.measured.height, rec.measured.viewport.height);
+    assert.equal(beside.measured.width, rec.inspection.viewport.width);
+    assert.equal(beside.measured.height, rec.inspection.viewport.height);
+    assert.equal(beside.measured.portrait760, rec.measured.breakpoints.portrait760);
     assert.equal(JSON.stringify(beside).includes("userAgent"), false);
     assert.equal(JSON.stringify(beside).includes("Mozilla"), false);
   }
+  const { summarizeUIInspection } = await import("../../tools/mcp/ui-tools.mjs");
+  const summary = summarizeUIInspection({ ...roundTrip, provenance });
+  for (let i = 0; i < summary.records.length; i++) {
+    const m = summary.provenance.emulation.measured[i].measured;
+    assert.equal(m.width, summary.records[i].viewport.width);
+    assert.equal(m.height, summary.records[i].viewport.height);
+    assert.equal(typeof m.portrait760, "boolean");
+    assert.equal(m.width, roundTrip.records[i].requestedViewport.width);
+  }
   assert.equal(provenance.emulation.measured[0].checkpoint, "forward:0");
-  assert.equal(provenance.emulation.measured[0].measured.breakpoints.portrait760, true);
-  assert.deepEqual(provenance.emulation.measured[1].measured.viewport, { width: 852, height: 393 });
-  assert.equal(provenance.emulation.measured[1].measured.breakpoints.portrait760, false);
+  assert.equal(provenance.emulation.measured[0].measured.portrait760, true);
+  assert.deepEqual(
+    { width: provenance.emulation.measured[1].measured.width, height: provenance.emulation.measured[1].measured.height },
+    { width: 852, height: 393 },
+  );
+  assert.equal(provenance.emulation.measured[1].measured.portrait760, false);
   assert.equal(provenance.emulation.measured[1].checkpoint, "forward:1");
   assert.equal(provenance.emulation.measured[2].checkpoint, "reverse:0");
-  assert.deepEqual(provenance.emulation.measured[2].measured.viewport, { width: 393, height: 852 });
-  assert.notDeepEqual(provenance.emulation.measured[1].measured.viewport, original);
+  assert.deepEqual(
+    { width: provenance.emulation.measured[2].measured.width, height: provenance.emulation.measured[2].measured.height },
+    { width: 393, height: 852 },
+  );
+  assert.notDeepEqual(
+    { width: provenance.emulation.measured[1].measured.width, height: provenance.emulation.measured[1].measured.height },
+    original,
+  );
 });
 
 test("a .json out is refused, and ui_diff names a non-JSON file", async () => {

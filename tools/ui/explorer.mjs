@@ -152,6 +152,18 @@ export function claimMissionOutput(outDir) {
   fs.mkdirSync(outDir);
 }
 
+/** Primitives only. summarizeUIInspection runs bounded() at depth 5, which drops a nested viewport object. */
+function flatMeasured(m) {
+  if (!m || typeof m !== "object") return null;
+  return {
+    width: Number.isFinite(m.viewport?.width) ? m.viewport.width : null,
+    height: Number.isFinite(m.viewport?.height) ? m.viewport.height : null,
+    deviceScaleFactor: Number.isFinite(m.deviceScaleFactor) ? m.deviceScaleFactor : null,
+    portrait760: m.breakpoints?.portrait760 === true,
+    landscape500: m.breakpoints?.landscape500 === true,
+  };
+}
+
 /** One bounded measurement per record, in record order. A single reading after the sweep is the restored session, not a record. */
 export function inspectionProvenance({ sha, screen, requested, engine, settingsImport, safeArea, report }) {
   const records = Array.isArray(report.records) ? report.records : null;
@@ -160,12 +172,12 @@ export function inspectionProvenance({ sha, screen, requested, engine, settingsI
         index,
         checkpoint: r.phase != null ? `${r.phase}:${r.sourceIndex}` : "record",
         requested: r.requestedViewport ? { width: r.requestedViewport.width, height: r.requestedViewport.height } : null,
-        measured: r.measured ?? null,
+        measured: flatMeasured(r.measured),
       }))
     : [{
         index: 0, checkpoint: "inspection",
         requested: report.viewport ? { width: report.viewport.width, height: report.viewport.height } : null,
-        measured: report.measured ?? null,
+        measured: flatMeasured(report.measured),
       }];
   return { sha, screen, route: "catalog setup; use replay for real interaction proof",
     emulation: { requested, engine, measured, settingsImport, safeArea } };

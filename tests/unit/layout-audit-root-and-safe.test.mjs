@@ -82,4 +82,7 @@ test("bryce-standalone prints the emulated DPR 2, and paint stays CSS px", () =>
   assert.equal(shots.emulated, 3);
   const shotNote = printedDprNote({ w: 852, h: 393, dpr: shots.emulated }, shots);
   assert.equal(shotNote, "dpr 3 — emulated DPR 3 from the viewport descriptor");
+  const mac = geometryEmulation(["desktop-macbook-pro-16-m4", { deviceScaleFactor: 2 }, "retina", undefined, { nativeDensity: true }], { wantShots: false });
+  assert.equal(mac.emulated, 2);
+  assert.equal(printedDprNote({ w: 1728, h: 1117, dpr: 2 }, mac), "dpr 2 — emulated DPR 2 for the software-GL geometry pass; paint sizes are CSS px and do not use DPR");
 });
