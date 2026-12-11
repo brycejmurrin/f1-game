@@ -474,7 +474,8 @@ const RaceControl = (function () {
       enabled = !!on;
       port.writeCaution(enabled);
       // …not a RED: its procedure still owes the restart (#8345 F4).
-      if (!enabled && !isRed(st.caution.level)) reset();
+      // …and a script hold outlives it: real-race re-holds only on a change (#10720).
+      if (!enabled && !isRed(st.caution.level)) { const h = st.scriptHeld, c = st.scriptCause; reset(); st.scriptHeld = h; st.scriptCause = c; rehold(); }
       return enabled;
     }
 
