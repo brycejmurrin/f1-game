@@ -474,7 +474,8 @@ function closeLightTuner(showPauseMenu) {
   // Restore the race's real time & weather (preview was transient).
   if (_ltPrevTOD != null && setTimeOfDay() !== _ltPrevTOD) setTimeOfDay(_ltPrevTOD, { defer: true });   // a tap back before the build ran builds nothing
   if (_ltPrevWx != null && weather() !== _ltPrevWx) weather(_ltPrevWx);
-  if (_ltArcSaved) { G.weatherArc = _ltPrevArc; _ltArcSaved = false; _ltPrevArc = undefined; }
+  // Only a changed arc is restored: the setter cuts the dry-line fade (#10660).
+  if (_ltArcSaved) { if (G.weatherArc !== _ltPrevArc) G.weatherArc = _ltPrevArc; _ltArcSaved = false; _ltPrevArc = undefined; }
   _ltPrevTOD = null; _ltPrevWx = null;
   Screens.go("lighting", true);
   document.body.classList.remove("lt-open");   // restore race HUD + touch controls
