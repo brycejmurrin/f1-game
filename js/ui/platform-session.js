@@ -94,7 +94,10 @@ if ($("pm-fullscreen")) {
   const nav = navigator;
   const ios = /iPad|iPhone|iPod/.test(nav.userAgent) ||
     (nav.platform === "MacIntel" && nav.maxTouchPoints > 1);   // iPadOS reports as a Mac
-  const standalone = !!(nav.standalone || (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches));
+  // Same installed-app test as GameStore's career writer: display_override lists
+  // fullscreen ahead of standalone, and Chromium reports the first one.
+  const mq = window.matchMedia ? window.matchMedia.bind(window) : null;
+  const standalone = !!(nav.standalone || (mq && (mq("(display-mode: standalone)").matches || mq("(display-mode: fullscreen)").matches)));
   // No wake lock in Home Screen apps on iOS 16.4-18.3 (WebKit 254545).
   const v = /OS (\d+)_(\d+)|Version\/(\d+)\.(\d+)/.exec(nav.userAgent || "") || [];
   const ver = (v[1] || v[3]) * 100 + +(v[2] || v[4]);

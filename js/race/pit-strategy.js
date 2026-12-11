@@ -103,7 +103,9 @@ var PitStrategy = (function () {
     function lapsToFlag(c) { return Math.max(0, (G.lapsTarget || 0) - ((c && c.lap) || 0) + 1); }
     /** The player still owes the second compound with the race nearly run. */
     function owesCompound(c) {
-      return !!c && compoundRuleFor(c) && typeof SportingRegs !== "undefined" && SportingRegs.compoundShort(c.tyreLog);
+      // The log is the cheap half: a car that has already run two drys (or a
+      // boot with no SportingRegs) must not sample the flag or the weather.
+      return !!c && typeof SportingRegs !== "undefined" && SportingRegs.compoundShort(c.tyreLog) && compoundRuleFor(c);
     }
     function compoundDue(c) {
       if (!c || typeof SportingRegs === "undefined" || lapsToFlag(c) > COMPOUND_WARN_LAPS) return false;
@@ -259,8 +261,11 @@ var PitStrategy = (function () {
       // The flying-start run-up hands the player's car to the AI for a few
       // seconds (js/race/flying-start.js); its plan is still the player's.
       if (G.flyingStart && G.flyingStart.owns(c)) return "";
-      // Once the leader takes the flag, even lapped cars stop pitting.
-      if ((G.lapsTarget > 0 && (c.lap || 0) >= G.lapsTarget) || flagNow()) return "";
+      // Once the leader takes the flag, even lapped cars stop pitting — unless
+      // this car still owes its second dry compound. pit-lane.js keeps that arm;
+      // a late red flag clears it, and think() has to put it back (B6.3.6, #10867).
+      const lastLap = (G.lapsTarget > 0 && (c.lap || 0) >= G.lapsTarget) || flagNow();
+      if (lastLap && !owesCompound(c)) return "";
       // A red flag (4) is not a pit window: the field is held and the restart clears arms.
       if (cautionNow() >= 4) return "";
       const wantTread = recommendedTread(c);
@@ -271,7 +276,10 @@ var PitStrategy = (function () {
       const trackM = w.track && w.track.total;
       w.treadLapsLeft = wrongTread && trackM > 0
         ? Math.max(0, lapsToFlag(c) - (clamp(c.s, 0, trackM) + (toService ? toService(c) : 0)) / trackM) : null;
-      const why = AiPitWall.think(c, w);
+      let why = AiPitWall.think(c, w);
+      // The wall's own final-lap guard is outside this file. The owed stop still
+      // has to re-arm: the restart cleared it, and missing it is a DSQ.
+      if (!why && lastLap && owesCompound(c) && !plan.scripted) why = "plan";
       if (!why) return "";
       const want = aiClassFor(c, wantTread, wrongTread);
       arm(c, true);

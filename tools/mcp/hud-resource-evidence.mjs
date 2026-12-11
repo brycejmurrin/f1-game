@@ -4,6 +4,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { pngBytesProblem } from "../lib/track-shot-survey.mjs";
 
+/** Filesystem-safe id from `cellId()` in tools/lib/hud-survey-matrix.mjs (a name, or device + cam + knobs). */
+export const HUD_MOCK_CELL_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/;
+export const validHudMockCellId = (id) => typeof id === "string" && HUD_MOCK_CELL_ID.exec(id)?.[0] === id;
+
 const TYPES = new Map([
   ["image/png", { ext: ".png", limit: 1536 * 1024, binary: true }],
   ["image/jpeg", { ext: ".jpg", limit: 1536 * 1024, binary: true }],

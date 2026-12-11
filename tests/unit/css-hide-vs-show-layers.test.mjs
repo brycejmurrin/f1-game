@@ -37,3 +37,30 @@ test("row 10: two floating chips reserve two chip heights", () => {
   assert.equal(both.length, 1, "one both-chips rule");
   assert.equal(bodyHas(both[0], ") * 2)"), true, "doubles the single-chip reserve");
 });
+
+// #10877 G090: .touchbtn's `display: flex` is @layer overlays, so a hud-layer hide loses to it.
+test("G090: photo-mode / lap-times hides of .touchbtn sit in the overlays layer, after its display:flex", () => {
+  const tc = rules(read("touch-controls.css"));
+  const flex = tc.find((r) => r.sel === ".touchbtn" && bodyHas(r, "display: flex"));
+  assert.ok(flex, "premise: overlays-layer .touchbtn display:flex");
+  const hides = tc.filter((r) => r.at > flex.at && bodyHas(r, "display: none")).flatMap(sels).filter((s) => /^body\.(pc-uihidden|lt-open) \.touchbtn$/.test(s));
+  assert.deepEqual(hides.sort(), ["body.lt-open .touchbtn", "body.pc-uihidden .touchbtn"], "both hides follow the flex");
+  const hudHides = rules(read("hud.css")).flatMap(sels).filter((s) => /^body\.(pc-uihidden|lt-open) \.touchbtn$/.test(s));
+  assert.deepEqual(hudHides, [], "no dead hud-layer .touchbtn hide left behind");
+});
+
+// #10877 G088: a #hud-limits top in @layer overlays beats every hud-layer top, so the
+// left-column (:root[data-limits-left]) and compact broadcast flag-clearance tops lost in portrait.
+test("G088: no file but hud.css sets #hud-limits top; the portrait top follows the base rule there", () => {
+  for (const f of fs.readdirSync(CSS).filter((f) => f.endsWith(".css") && f !== "hud.css")) {
+    const bad = rules(read(f)).filter((r) => sels(r).some((s) => /#hud-limits(?![\w-])/.test(s) && !s.includes("[data-hl-v4]")) && /(^|;)\s*top\s*:/.test(r.body));
+    assert.deepEqual(bad.map((r) => `${f}: ${r.sel}`), [], "#hud-limits top outside hud.css (a later layer beats every hud-layer top)");
+  }
+  const hud = read("hud.css"), rs = rules(hud);
+  const base = rs.find((r) => r.sel === "#hud-limits" && /(^|;)\s*top\s*:/.test(r.body) && bodyHas(r, "position: fixed"));
+  assert.ok(base, "premise: base #hud-limits top");
+  const portrait = rs.filter((r) => r.sel === "#hud-limits" && r !== base && /(^|;)\s*top\s*:/.test(r.body));
+  assert.equal(portrait.length, 1, "one portrait #hud-limits top");
+  assert.ok(portrait[0].at > base.at, "after the base rule, so equal specificity resolves to it");
+  assert.equal(hud.slice(0, portrait[0].at).split("@media").pop().trim(), "(orientation: portrait) {", "inside @media (orientation: portrait)");
+});

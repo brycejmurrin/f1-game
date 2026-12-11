@@ -1,4 +1,4 @@
-/* handshake-hardening.test.mjs — #6840: S5+r11 (decode shape), S4 (build), S6 (answer needs o), S10 (hash-only link). */
+/* handshake-hardening.test.mjs — #6840: S5+r11 (decode shape), S4 (build), S6 (answer needs o), S4.5-3 (offer id fails closed), S10 (hash-only link). */
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -74,6 +74,31 @@ test("S6: an answer with no offer id is wrong_offer; a matching one pairs", asyn
   const good = await H.acceptAnswer(t, await mk(id));
   assert.equal(good.ok, true);
   assert.equal(calls.length, 1);
+});
+
+test("S4.5-3 (#10821): an answer is refused when this side cannot compute its own offer id", async () => {
+  const b = await H.localBuild();
+  const good = H._test.offerId("v=0\r\na=ice-ufrag:abcd\r\n");
+  assert.ok(good);
+  const mk = (o) => H.encodeCode({ k: "answer", b, s: "v=0\r\na=ice-ufrag:abcd\r\n", o });
+  // No local description, an empty one, or an SDP with no ICE identity: the
+  // check used to be skipped (`mine` null) and the answer was applied.
+  for (const localDescription of [null, { sdp: "" }, { sdp: "v=0\r\n" }]) {
+    const calls = [];
+    const t = { pc: { signalingState: "have-local-offer", localDescription,
+      setRemoteDescription: async (d) => { calls.push(d); } } };
+    for (const o of [good, "00000000", "anything"]) {
+      const r = await H.acceptAnswer(t, await mk(o));
+      assert.equal(r.ok, false, JSON.stringify(localDescription) + " " + o);
+      assert.equal(r.error, "wrong_offer");
+    }
+    assert.equal(calls.length, 0, "no remote description is applied");
+  }
+  // A mismatched id against a computable offer stays refused.
+  const calls = [];
+  const bad = await H.acceptAnswer(fakeTransport(calls), await mk("deadbeef"));
+  assert.equal(bad.error, "wrong_offer");
+  assert.equal(calls.length, 0);
 });
 
 test("S10: inviteFromUrl reads the fragment only", () => {

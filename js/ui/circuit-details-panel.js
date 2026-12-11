@@ -33,7 +33,7 @@ function paintMedal(t) {
   const medal = bestTtMedal(t.id);
   el.hidden = !medal;
   el.textContent = medal ? "TIME TRIAL BEST — " + medal.toUpperCase() + " MEDAL" : "";
-  el.style.color = medal ? `var(--${medal}, var(--silver))` : "";   // platinum (#10582) has no token: silver
+  el.style.color = medal ? `var(--${medal}, var(--silver))` : "";
 }
 
 function openTrackDetail() {

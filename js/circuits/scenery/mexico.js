@@ -1051,6 +1051,17 @@
         });
       }
 
+      // Min distance to a lap node. clearOfLap and nearAnyLeg used to scan this
+      // themselves; the thresholds differ, the walk does not.
+      const distToLap = (x, z) => {
+        let best = Infinity;
+        for (let k = 0; k < n; k++) {
+          const d = Math.hypot(px[k] - x, pz[k] - z);
+          if (d < best) best = d;
+        }
+        return best;
+      };
+
       // HERO (OPTIONAL): AIRLINER ON APPROACH TO BENITO JUÁREZ INTERNATIONAL
       // Hermanos Rodríguez sits directly under Mexico City's main landing
       // corridor — no other circuit on the calendar can use this. One low-poly
@@ -1071,12 +1082,7 @@
       // fuselage, and the tail as its own cluster), capped at 2 in
       // tools/track/float-baseline.json.
       {
-        const clearOfLap = (x, z) => {
-          for (let k = 0; k < n; k++) {
-            if (Math.hypot(px[k] - x, pz[k] - z) < 250) return false;
-          }
-          return true;
-        };
+        const clearOfLap = (x, z) => distToLap(x, z) >= 250;
         let a = anchor(K(0.20), -1, 700);
         for (let d = 700; d <= 860 && !clearOfLap(a.c[0], a.c[2]); d += 20) {
           a = anchor(K(0.20), -1, d);
@@ -1099,12 +1105,7 @@
       // 91/143 m off the Mixiuhca park stretch (0.10-0.30, T1 -> Esses) and one
       // (h 44) 30 m off the 0.48-0.68 park. The ring is the FAR skyline, so it
       // keeps >= 150 m from every leg of the lap, not only the one it hangs off.
-      const nearAnyLeg = (x, z) => {
-        for (let k = 0; k < n; k++) {
-          if (Math.hypot(px[k] - x, pz[k] - z) < 150) return true;
-        }
-        return false;
-      };
+      const nearAnyLeg = (x, z) => distToLap(x, z) < 150;
       for (let i = 0; i < 10; i++) {
         const f = i / 10;
         const k = K(f);

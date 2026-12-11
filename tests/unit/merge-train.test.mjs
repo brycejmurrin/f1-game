@@ -17,7 +17,7 @@ import {
   baselineText, carTree, shrinkOver, transitionDirectCalls, SHRINK_REGISTRY, TRANSITIONS,
   STACK_PREFIX, REBASE_WAIT_MAX_MIN, stackRef, parseStackRef, readStack, stackPlan, selectedLegsStarted, trainInFlight, broadAlone, retestBudget, screenTipSide, planTrain,
   UNLABELED_TRAIN_MIN, unlabeledTrain, trainRatchetBase, readMemo, MEMO_MAX, TRAIN_OPENED, screenSalt, screenerFiles, SCREENER_ENTRIES, SCREENER_PINS,
-  screenVoid, voidWatch, VOID_POLL_MS, mmss, readTrainState,
+  screenVoid, voidWatch, VOID_POLL_MS, mmss, readTrainState, movedHead, staleCars, trainStaleLine,
 } from "../../tools/ci/merge-train.mjs";
 import { evaluate, isProtectedConfigPath, isConfigPath } from "../../tools/ci/merge-gate.mjs";
 import { REPO } from "../../tools/ci/github-api.mjs";
@@ -130,7 +130,7 @@ test("carVerdict: every CAR_ROWS row must pass; base and the merge rows are the 
 test("trainHistory bisects: a red train of n caps the next at floor(n/2); a lone red car is left out", () => {
   const now = Date.parse("2026-11-18T12:00:00Z");
   const car = (pr) => ({ pr, head: sha(String(pr % 10)) });
-  assert.equal(TRAIN_MAX, 20, "Bryce 2026-11-18 ~19:50Z: bigger trains 5→10; #6528 (2026-11-25): 10→12, trains are the default lane; 2026-12-01 ~22:22Z \"Bigger trains\": 12→20");
+  assert.equal(TRAIN_MAX, 8, "Bryce 2026-11-18 ~19:50Z: bigger trains 5→10; #6528 (2026-11-25): 10→12, trains are the default lane; 2026-12-01 ~22:22Z \"Bigger trains\": 12→20; #10815 (2026-12-11): 20→8, red trains averaged 12 cars, green 5");
   assert.deepEqual(trainHistory([], { now }), { cap: TRAIN_MAX, exclude: new Set(), suspects: new Set() });
   const red = (n, closed = "2026-11-18T11:00:00Z") => ({ cars: Array.from({ length: n }, (_, i) => car(i + 1)), outcome: "red", closed });
   assert.equal(trainHistory([red(12)], { now }).cap, 6, "a red train of 12 halves to 6");
@@ -533,7 +533,7 @@ test("foldCars merges clean cars in order, drops a conflicting one, and verifyTr
   } finally { r.rm(); }
 });
 
-test("foldCars takes up to TRAIN_MAX (20) clean cars by default and caps a 21st", () => {
+test("foldCars takes up to TRAIN_MAX (8) clean cars by default and caps the next one", () => {
   const r = repo();
   try {
     const cars = Array.from({ length: TRAIN_MAX + 1 }, (_, i) => {
@@ -1559,7 +1559,8 @@ test("#6584: the screen stacks on the one open train: it folds onto that head an
 test("BOUNDED STACK SCREEN (#9503 rec 3): a screen stacked on train N folds at most STACK_MAX cars; the rest wait; onto the tip the cap is TRAIN_MAX", async () => {
   const f = stackFixture();
   try {
-    assert.ok(STACK_MAX >= 1 && STACK_MAX < TRAIN_MAX && STACK_BUDGET_MS < SCREEN_BUDGET_MS);
+    // STACK_MAX ≤ TRAIN_MAX: equal since #10815 (TRAIN_MAX 20→8), so a stack folds a full train; the cap below is injected.
+    assert.ok(STACK_MAX >= 1 && STACK_MAX <= TRAIN_MAX && STACK_BUDGET_MS < SCREEN_BUDGET_MS);
     const out = path.join(f.root, "s.json"), logs = [];
     let checks = 0;
     const gate = () => ({ head: "", rows: Object.fromEntries(CAR_ROWS.map((k) => [k, { ok: true }])) });
@@ -1620,6 +1621,62 @@ test("#6584 FALLBACK: unreadable stacked refs never fail a run — the build wai
     assert.equal(b.code, 0, b.logs.join("\n"));
     affix(b.logs.at(-1), "= merge-train opened #200 — cars=#3,#4,#5 ");
   } finally { f.rm(); }
+});
+
+// ---- #10764 TRAIN-STALE: a car whose head moved after the screen is dropped before the push -------------------------
+
+test("#10764 movedHead: one comparison for trainRow, eligibleManifest and the build's re-read", () => {
+  const c = { pr: 7, head: sha("a") };
+  assert.equal(movedHead(c, { head: { sha: sha("a") } }), null, "unmoved");
+  assert.equal(movedHead(c, { head: { sha: sha("A") } }), null, "case does not move a head");
+  assert.equal(movedHead(c, { head: { sha: sha("b") } }), sha("b"));
+  assert.equal(movedHead(c, {}), "", "a pull with no head is moved (trainRow refuses it); eligibleManifest ignores the empty case");
+  const r = staleCars({ cars: [c, { pr: 8, head: sha("c") }, { pr: 9, head: sha("d") }], request: (p) => p === "pulls/7" ? { json: { head: { sha: sha("b") } } } : p === "pulls/8" ? { json: { head: { sha: sha("c") } } } : { error: "HTTP 502" } });
+  assert.deepEqual(r.kept.map((k) => k.pr), [8, 9], "an unreadable car stays aboard: the gate re-reads it");
+  assert.deepEqual(r.stale, [{ pr: 7, old: sha("a"), now: sha("b") }]);
+  assert.deepEqual(r.unread, [{ pr: 9, error: "HTTP 502" }]);
+  assert.equal(trainStaleLine(r.stale[0]), "TRAIN-STALE #7 aaaaaaa→bbbbbbb dropped");
+});
+
+test("#10764 main --build: a screened car whose live head moved is dropped before the push; the unmoved cars board; all moved opens no train", async () => {
+  const f = stackFixture();
+  try {
+    const tip = f.merge();
+    fs.writeFileSync(f.screenFile, JSON.stringify({ tip, cars: f.rows([3, 4, 5], tip) }));
+    const moved = sha("e");
+    // The plan's listing still shows the screened heads; the live per-PR read (just before the push) has moved #5.
+    const moving = (prs) => (p, o) => {
+      const n = /^pulls\/(\d+)$/.exec(p)?.[1];
+      if (!o?.method && n && prs.includes(Number(n))) return { json: { ...f.state.pulls[n], head: { ...f.state.pulls[n].head, sha: moved } } };
+      return f.request(p, o);
+    };
+    const r = await f.build("2026-11-25T12:00:00Z", moving([5]));
+    assert.equal(r.code, 0, r.logs.join("\n"));
+    const stale = `TRAIN-STALE #5 ${f.heads[5].slice(0, 7)}→${moved.slice(0, 7)} dropped`;
+    assert.deepEqual(r.logs.filter((l) => l.startsWith("TRAIN-STALE")), [stale], r.logs.join("\n"));
+    affix(r.logs.at(-1), "= merge-train opened #200 — cars=#3,#4 ");
+    const post = f.writes.find((w) => w.p === "pulls" && w.method === "POST");
+    const m = trainManifest(post.body.body);
+    assert.deepEqual(m.cars.map((c) => [c.pr, c.head]), [[3, f.heads[3]], [4, f.heads[4]]], "the unmoved cars board at their screened heads");
+    const pushed = spawnSync("git", ["rev-parse", `refs/heads/${post.body.head}`], { cwd: f.remote, encoding: "utf8" }).stdout.trim();
+    assert.equal(verifyTrain({ base: tip, head: pushed, cars: m.cars, tip, cwd: f.dir }).ok, true, "the pushed train is the fold without #5");
+  } finally { f.rm(); }
+  const g = stackFixture();
+  try {
+    const tip = g.merge();
+    fs.writeFileSync(g.screenFile, JSON.stringify({ tip, cars: g.rows([3, 4, 5], tip) }));
+    const every = (p, o) => {
+      const n = /^pulls\/(\d+)$/.exec(p)?.[1];
+      if (!o?.method && n && [3, 4, 5].includes(Number(n))) return { json: { ...g.state.pulls[n], head: { ...g.state.pulls[n].head, sha: sha("f") } } };
+      return g.request(p, o);
+    };
+    const r = await g.build("2026-11-25T12:00:00Z", every);
+    assert.equal(r.code, 0, r.logs.join("\n"));
+    assert.equal(r.logs.filter((l) => l.startsWith("TRAIN-STALE")).length, 3, r.logs.join("\n"));
+    affix(r.logs.at(-1), "= merge-train idle — no car left once the moved heads were dropped");
+    assert.deepEqual(g.writes.filter((w) => w.p === "pulls" && w.method === "POST"), [], "no train opened");
+    assert.equal(spawnSync("git", ["for-each-ref", "refs/heads/train/"], { cwd: g.remote, encoding: "utf8" }).stdout.split("\n").filter((l) => l && !l.includes("train/n-1-2")).length, 0, "nothing pushed");
+  } finally { g.rm(); }
 });
 
 // ---- #6652: the four follow-up nits from the #6591 review -------------------------------------------------------
@@ -3482,4 +3539,16 @@ test("a car at its own ceiling is reported as a cumulative refusal when a predec
     }
     affix(v.why, `red on the cumulative fold onto train #100's head ${t.slice(0, 8)} (fold bbbbbbbb→cccccccc;`, "): over");
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("causeJobs leaves out legs that only stopped early (train #10776: 1 unit failure + 26 early exits)", async () => {
+  const { causeJobs } = await import("../../tools/ci/merge-train.mjs");
+  const job = (name, step, conclusion = "failure") => ({ name, conclusion, steps: [{ name: step, conclusion }] });
+  const unit = job("Structural guards (tooling A)", "Tooling-fast shard 1/4");
+  const legs = Array.from({ length: 26 }, (_, i) => job(`Selected specs (leg-${i})`, i % 2 ? "Is this run already red? (before setup)" : "Is this run already red? (before the spec)"));
+  assert.deepEqual(causeJobs([unit, ...legs, { name: "lint", conclusion: "success", steps: [] }]), [unit], "only the job that ran its own work");
+  assert.equal(causeJobs(legs).length, 26, "all early exits: kept, something must explain the red");
+  const spec = job("Selected specs (leg-x)", "Run playwright");
+  assert.deepEqual(causeJobs([spec, legs[0]]), [spec]);
+  assert.deepEqual(causeJobs([]), []);
 });

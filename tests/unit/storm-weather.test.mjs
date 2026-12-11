@@ -165,6 +165,51 @@ test("lightning: interval filtering preserves exact strike records and endpoint 
     assert.equal(S.strikeIn(1, t0, t1, 1, "storm"), null);
 });
 
+test("lightning: no two strikes fall within 4 s of each other, at any seed or rate (#10819)", () => {
+  const { S } = bootArc(), MIN_GAP = 4;
+  let pairs = 0, closest = Infinity;
+  for (let seed = 1; seed <= 400; seed++) for (const rate of [1, 2, 3, 10]) {
+    const ts = S.schedule(seed, 0, 600, rate, "storm").map((x) => x.t);
+    for (let i = 1; i < ts.length; i++) { pairs++; closest = Math.min(closest, ts[i] - ts[i - 1]); }
+  }
+  assert.ok(pairs > 10000, "the sweep sees neighbouring-window strikes, " + pairs);
+  assert.ok(closest >= MIN_GAP - 1e-9, "closest strikes " + closest + " s apart, floor " + MIN_GAP);
+});
+
+test("lightning: LIGHTNING FLASH scales the sky dome; 0 = no sky flash, reduced motion = none (#10819)", () => {
+  const ctx = context();
+  run(ctx, "js/core/hash32.js");
+  run(ctx, "js/race/storm.js");
+  run(ctx, "js/race/storm-flash.js");
+  const fx = ctx.StormFlash.create();
+  fx._ltFlash = 1;
+  assert.equal(fx.sky({ lightningFlash: 0 }), 0, "knob 0: no sky flash");
+  assert.equal(fx.sky({ lightningFlash: 0.5 }), 0.5, "scaled like the ambient spike");
+  assert.equal(fx.sky({}), 1, "unset knob = shipped 1");
+  assert.equal(fx.sky({ lightningFlash: 2 }), 1, "never past the shaders' shipped range");
+  // A real strike through step(): knob 0 keeps the sky dark while thunder still rolls.
+  const frame = { ambientSky: [0.2, 0.2, 0.2], ambientGround: [0.1, 0.1, 0.1], exposure: 1 };
+  const base = { ambientSky: [0.2, 0.2, 0.2], ambientGround: [0.1, 0.1, 0.1], exposure: 1 };
+  const S = ctx.Storm, seed = 1234, first = S.schedule(seed, 0, 600, 1, "storm")[0];
+  const walk = (LT, reduced) => {
+    const f = ctx.StormFlash.create(); f._ltBase = base;
+    let maxSky = 0, maxExp = 0, thunder = 0;
+    const audio = { thunder: () => { thunder++; } };
+    for (let t = 1 / 60; t < first.t + 8; t += 1 / 60) {
+      f.step(1 / 60, { raining: true, state: "race", raceT: t, seed, weather: "storm", reduced, frame, LT, audio, clamp: (v, a, b) => Math.min(b, Math.max(a, v)) });
+      maxSky = Math.max(maxSky, f.sky(LT)); maxExp = Math.max(maxExp, frame.exposure - 1);
+    }
+    return { maxSky, maxExp, thunder };
+  };
+  const on = walk({ lightning: 1, lightningFlash: 1 }, false);
+  assert.ok(on.maxSky > 0.5 && on.maxExp > 0.1, "knob 1 flashes " + JSON.stringify(on));
+  const off = walk({ lightning: 1, lightningFlash: 0 }, false);
+  assert.deepEqual([off.maxSky, off.maxExp], [0, 0], "knob 0: no sky, ambient or exposure flash");
+  assert.equal(off.thunder, 1, "thunder still rolls");
+  const reduced = walk({ lightning: 1, lightningFlash: 1 }, true);
+  assert.deepEqual([reduced.maxSky, reduced.maxExp], [0, 0], "reduced motion zeroes it all");
+});
+
 test("Storm no longer exports asRain (WeatherArc / TyreModel own the storm→rain map)", () => {
   const { S } = bootArc();
   assert.equal(Object.prototype.hasOwnProperty.call(S, "asRain"), false);
@@ -176,7 +221,7 @@ test("lightning never flashes under reduced motion (source guard on renderLighti
   assert.equal(S.flashOk(false), true);
   const game = fs.readFileSync(new URL("../../js/race/storm-flash.js", import.meta.url), "utf8");
   assert.match(game, /Storm\.strikeIn\(seed, s\._ltNextT, ltNow, LT\.lightning, weather\)/, "strikes come from the seeded schedule");
-  assert.match(game, /if \(Storm\.flashOk\(reduced\)\) s\._ltFlash = 1\.0;/, "the flash is gated on motionReduced()");
+  assert.match(game, /if \(Storm\.flashOk\(reduced\)\) s\._ltFlash = 1;/, "the flash is gated on motionReduced()");
   assert.doesNotMatch(game, /_ltNextT = \(4 \+ Math\.random\(\)/, "no Math.random strike countdown left");
 });
 

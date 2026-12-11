@@ -1191,8 +1191,11 @@ lastSummary, findings, sources }`. `gpuCapture("spector")` / `gpuCapture(true)` 
 `vendor/gpu-capture/spector.bundle.js` (same-origin so CSP `script-src 'self'` allows it) and spies canvases;
 `gpuCapture("capture")` runs `captureCanvas` and returns a compact JSON summary (`ok`, `commandCount`,
 `commandNames`, canvas size — no thumbnails). `gpuCapture("webgl-lint")` loads vendored webgl-lint;
-`gpuCapture("findings")` returns `{ ok, findings, findingCount, redundant }`. `gpuCapture(false)` / `"off"`
-clears `apex26.gpuCapture` and tears the mode down. `?gpuCapture=spector|lint|0` overrides and is remembered.
+`gpuCapture("findings")` returns `{ ok, findings, findingCount, redundant }`; `redundant` reads webgl-lint's
+`getAndResetRedundantCallInfo()` on the live `#game` context only when the bound api is `webgl2` (else `null`, and
+no context is made), and that read RESETS the counters, so each call covers the calls since the last one.
+`gpuCapture(false)` / `"off"` clears `apex26.gpuCapture` and tears the mode down; an in-flight capture resolves
+`{ ok: false, reason: "disabled" }` and leaves `lastSummary` `null`. `?gpuCapture=spector|lint|0` overrides and is remembered.
 Does not edit `gfx.js` / `tlx.js`. Works under SwiftShader. Notes: `docs/notes/GPU-CAPTURE-2026-10-19.md`.
 
 ### `gpuTimer(on?) → {supported, on, ms, software}`

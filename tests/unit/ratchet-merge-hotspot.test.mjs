@@ -37,8 +37,12 @@ function repo() {
   const dir = fs.mkdtempSync(path.join(ROOT, "artifacts", "ratchet-hotspot-"));
   const git = gitIn(dir);
   const write = (rel, text) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), text); };
+  // #10949: sync-pr exports APEX_RATCHET_BRANCH (the PR branch) process-wide, and its floor run inherits it,
+  // so the fixture's fragments were named after the caller's PR. The fixture's branch is its checkout.
+  const env = { ...cleanEnv(), GITHUB_EVENT_NAME: "", GITHUB_ACTIONS: "", APEX_RATCHETS_BASE: "ship" };
+  delete env.APEX_RATCHET_BRANCH;
   const tool = (...a) => cp.execFileSync(process.execPath, ["tools/check/ratchets.mjs", ...a],
-    { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...cleanEnv(), GITHUB_EVENT_NAME: "", GITHUB_ACTIONS: "", APEX_RATCHETS_BASE: "ship" } });
+    { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env });
   git("init", "-q", "-b", "ship");
   git("config", "user.email", "t@example.invalid"); git("config", "user.name", "t"); git("config", "commit.gpgsign", "false");
   // No background writer: an auto gc / maintenance child of `git commit` still
@@ -93,6 +97,18 @@ test("two PRs auto-raising the SAME module's ceiling merge clean, in either orde
   assert.equal(v.ok, true, `merged tip red: ${JSON.stringify(v.over.concat(v.loose))}`);
   const game = v.rows.filter((x) => x.file === "js/ui/hud.js");
   for (const x of game) assert.equal(x.ceiling, x.value, `${x.metric}: ceiling ${x.ceiling} tracks the merged value ${x.value} exactly`);
+});
+
+// #10949: a caller's APEX_RATCHET_BRANCH (sync-pr's floor run) must not name the fixture's fragment.
+test("a caller's APEX_RATCHET_BRANCH never names the fixture's fragment", (t) => {
+  const saved = process.env.APEX_RATCHET_BRANCH;
+  process.env.APEX_RATCHET_BRANCH = "cursor/caller-pr-0000";
+  t.after(() => { if (saved === undefined) delete process.env.APEX_RATCHET_BRANCH; else process.env.APEX_RATCHET_BRANCH = saved; });
+  const r = repo();
+  t.after(() => rmTemp(r.dir));
+  r.pr("cursor/own-1234", "js/ui/hud.js", 7, 50);
+  const frags = r.git("ls-tree", "-r", "--name-only", "cursor/own-1234", "tests/data/ratchets.d").split("\n").filter(Boolean);
+  assert.deepEqual(frags.map((f) => path.basename(f)), ["cursor--own-1234.json"], "the fixture branch books its own fragment");
 });
 
 test("PRs raising different modules, and a tip that LOWERED one, never share a hunk", (t) => {

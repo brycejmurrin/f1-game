@@ -9,7 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { ALWAYS_RULES, COMMENT_ONLY_REASON, TOOLS_HELP_RATCHET, coupledTests, DEPLOY_BRANCH, RULES, SPECIFIC_RULES, SPEC_OWNER_REASON, blanketOnly, commentOnlyDiff, pick, specOwners, stripSpecOwner } from "../../tools/ci/pick-tests.mjs";
+import { ALWAYS_RULES, COMMENT_ONLY_REASON, TOOLS_HELP_RATCHET, coupledTests, DEPLOY_BRANCH, RULES, SPECIFIC_RULES, SPEC_OWNER_REASON, blanketOnly, commentOnlyDiff, jsDiffs, pick, specOwners, stripSpecOwner } from "../../tools/ci/pick-tests.mjs";
 import { pickAll } from "../../tools/ci/select-specs.mjs";
 import { changedPaths } from "../../tools/lib/changed-files.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
@@ -439,8 +439,14 @@ test("a comment-only JS diff routes to the docs tier; one code token keeps the c
   const code = pick([f], { diffs: { [f]: ONE_TOKEN_DIFF } });
   assert.deepEqual([...code.keys()].sort(), [...pick([f]).keys()].sort(), "the code fixture keeps the path rules' answer");
   assert.ok(!code.get("tooling-fast")?.has(COMMENT_ONLY_REASON));
-  // No diff handed in (explicit paths, node-plan, select-recall): the path rules answer as before.
+  // No diff handed in (explicit paths, a selector with no base): the path rules answer as before.
   assert.ok(!pick([f]).get("tooling-fast")?.has(COMMENT_ONLY_REASON));
+});
+
+test("jsDiffs builds nothing without a base, and skips non-JS paths (#10604)", () => {
+  assert.deepEqual(jsDiffs(["js/ui/hud.js"], null), {});
+  assert.deepEqual(jsDiffs(["js/ui/hud.js"]), {});
+  assert.deepEqual(jsDiffs(["docs/PHYSICS.md"], ["HEAD"]), {});
 });
 
 test("commentOnlyDiff is conservative: code after a comment close, no hunks, non-JS paths (#10572)", () => {

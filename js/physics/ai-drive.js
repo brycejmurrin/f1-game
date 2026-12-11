@@ -1370,7 +1370,7 @@ const AiDrive = (function () {
     for (let j = 0; j < ranked.length; j++) {
       const o = ranked[j], p = Number.isFinite(o._snapProg) ? o._snapProg : o.prog;
       if (!(p - c.prog > L * 0.5)) break;
-      if (o === c || o.finished || o.retired) continue;
+      if (o === c || SportingRegs.exempt(o)) continue;   // + pit lane (#10914)
       const gap = -(((p - c.prog + L / 2) % L + L) % L - L / 2);
       if (gap > 0.5 && gap < reach && gap < _lapper.gap && Math.abs((o._snapX ?? o.x) - c.x) < laneW) { _lapper.o = o; _lapper.gap = gap; }
     }

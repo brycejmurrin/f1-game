@@ -102,7 +102,7 @@ test("gitignore covers www, Gradle build, local.properties, public assets", () =
 
 test("index.html skips SW registration on Capacitor as well as Electron", () => {
   assert.match(html, /Capacitor\.isNativePlatform/);
-  assert.match(html, /serviceWorker" in navigator && !nativeDesktop && !nativeCap/);
+  assert.match(html, /serviceWorker" in navigator && !nativeDesktop && \(!nativeCap \|\| capRemotePages\)/);
 });
 
 test("MainActivity keeps the screen on and hides system bars transiently", () => {

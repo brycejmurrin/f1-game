@@ -4,6 +4,9 @@
 // large deltas vs tests/data/perf-frametime-baseline.json, and on env drift (#10405).
 // The baseline holds one entry per (adapter, cpu) environment; a runner class with no
 // entry reports `no-baseline`, neither pass nor fail, until a CI bless records it (#10477).
+// That leg stays green and says so (#10894): it prints a ::warning workflow command
+// and writes an UNGATED job-summary line naming the environment key. It does not
+// compare frame time.
 //
 // Measurement follows bench.html (rAF deltas in the live game loop + closed-loop
 // driver) and agent-drive-bench boot patterns (fixtures, pinned GLX, landscape).
@@ -24,6 +27,7 @@ import {
   loadBaseline,
   runnerCpu,
   upsertBaselineEntry,
+  ungatedNotice,
 } from "../helpers/perf-frametime.mjs";
 import { blessing } from "../helpers/baseline-blessing.mjs";
 
@@ -209,11 +213,19 @@ test.describe("perf frametime — SwiftShader race regression", () => {
     const report = compareToBaseline(measured, baseline, compared, { strict: STRICT });
     if (report.outcome === "no-baseline" || report.outcome === "not-comparable" || report.outcome === "env-drift") {
       const msg = report.mismatches.join("; ");
+      // no-baseline stays neither a pass nor a fail (#10477). The notice makes the ungated leg
+      // greppable: a workflow warning plus a job-summary line that starts with UNGATED (#10894).
+      const notice = report.outcome === "no-baseline" ? ungatedNotice(report) : null;
+      // Workflow command on the test stdout (the same channel as the log line below).
+      if (notice) console.log(notice.warning);
       // The drifted keys go to the job summary too, so a lane that never compares is visible without the junit (#10405).
       const summary = process.env.GITHUB_STEP_SUMMARY;
       if (summary) {
         try {
-          fs.appendFileSync(summary, `perf-frametime ${report.outcome} (${report.mismatchKeys.join(", ") || report.environment}): ${msg}\n`);
+          const line = notice
+            ? `${notice.summary}\n`
+            : `perf-frametime ${report.outcome} (${report.mismatchKeys.join(", ") || report.environment}): ${msg}\n`;
+          fs.appendFileSync(summary, line);
         } catch (_) { /* a summary write is a report, never the verdict */ }
       }
       if (report.outcome === "env-drift") {

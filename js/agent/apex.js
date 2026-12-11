@@ -174,6 +174,23 @@ function lazyTrackEnsure(o) {
   return o;
 }
 
+// LIVE-MULTIPLAYER GATE (#10820): while G.netPlay.active() (outside test mode) these race-state MUTATORS refuse;
+// NET_MUTATORS on any call, NET_MUTATORS_WITH_ARG only when the first argument is set (no argument reads). Readers stay open.
+const NET_MUTATORS = new Set(["jump", "park", "sky", "setPhysics", "setSpeed", "spin", "nudge", "pair", "jam", "rival", "rivals", "go",
+  "race", "tt", "retire", "aim", "rollout", "setInput", "step", "redFlag", "finishRace", "resetPlayer", "act", "aiPlace", "setBoost",
+  "setEnergy", "setLap", "reset"]), NET_MUTATORS_WITH_ARG = new Set(["repro", "pit", "tyres", "damage", "weather", "weatherArc",
+  "freeze", "reliability", "caution", "debris", "incident", "aeroMode", "aero", "setTimeOfDay", "seed"]);
+const netLocked = () => !(typeof window !== "undefined" && window.__TEST_MODE) && !!(G.netPlay && G.netPlay.active());
+const netGate = (o) => Object.keys(o).forEach((k) => {
+  const always = NET_MUTATORS.has(k), fn = o[k];
+  if (always || NET_MUTATORS_WITH_ARG.has(k)) o[k] = function (...a) {
+    if (!((always || a[0] !== undefined) && netLocked())) return fn.apply(this, a);
+    Log.warn("apex", "refused " + k + "(): live multiplayer");
+    return { ok: false, error: "netplay_active", message: "__apex." + k + "() is disabled during a live multiplayer race",
+      fix: "leave the VS FRIEND session first; readers such as world(), field() and probe() still work" };
+  };
+});
+
 // Clear the starting-lights DOM; callers reset the lit-counter themselves right after.
 function resetStartLights(hidden) {
   els.lights.hidden = hidden;
@@ -2345,6 +2362,7 @@ const api = {
 };
 try { if (typeof ThreeInspector !== "undefined") ThreeInspector.boot(gfx); } catch (_) { /* dev tool: never blocks boot */ }
 lazyTrackEnsure(api);
+netGate(api);   // outermost: a refused mutator never forces the lazy track build
 return api;
 }
 

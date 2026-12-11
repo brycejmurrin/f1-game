@@ -35,6 +35,16 @@ test("loopback validation refuses remote/rebinding/credentials and wrong protoco
   for (const u of ["http://example.com", "http://127.0.0.1.evil.test", "http://user@localhost", "https://localhost", "http://localhost/?secret=1"]) assert.throws(() => localUrl(u));
   for (const u of ["http://127.0.0.1:9222", "http://localhost:9222", "http://[::1]:9222"]) assert.equal(localUrl(u).protocol, "http:");
 });
+test("an unknown enum value names the valid values", async () => {
+  const s = new DebugSession();
+  const control = await callTool(s, "debugger_control", { action: "unknown" });
+  assert.equal(control.isError, true);
+  assert.equal(control.structuredContent.error, "Invalid action; valid: pause, resume, over, into, out, cancel");
+  const exceptions = await callTool(s, "debugger_exceptions", { state: "sometimes" });
+  assert.equal(exceptions.structuredContent.error, "Invalid state; valid: none, uncaught, all");
+  const wait = await callTool(s, "debugger_wait", { operationId: 1, until: "unknown" });
+  assert.equal(wait.structuredContent.error, "Invalid until; valid: settled, pause");
+});
 test("tools expose actual debugger operations; malformed arguments fail before attachment", async () => {
   assert.equal(TOOLS.length, 26);
   assert.equal(TOOLS.find(tool => tool.name === "debugger_wait")?.annotations.readOnlyHint, true);

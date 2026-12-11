@@ -943,13 +943,31 @@
         const { cx, cz } = lapBounds();
         const FLOOR = pyMin - 1;
         const RING_IN = 235;              // clear of favela patches, hill mounds, cityFront rows
+        // One buffer, reused. Distance to the nearest even sample is 1-Lipschitz
+        // in metres, so a ray step that cannot have re-entered RING_IN is skipped.
+        // The 12 m grid and the last inside step stay the same.
+        const nearBuf = [0, 0];
         const near = (x, z) => {
           let best = 1e18, bk = 0;
           for (let i = 0; i < n; i += 2) {
-            const dx = px[i] - x, dz = pz[i] - z, d = dx * dx + dz * dz;
+            const ddx = px[i] - x, ddz = pz[i] - z, d = ddx * ddx + ddz * ddz;
             if (d < best) { best = d; bk = i; }
           }
-          return [Math.sqrt(best), bk];
+          nearBuf[0] = Math.sqrt(best);
+          nearBuf[1] = bk;
+          return nearBuf;
+        };
+        const inside = (x, z, lim) => {
+          const lim2 = lim * lim;
+          let best = 1e18, bk = 0;
+          for (let i = 0; i < n; i += 2) {
+            const ddx = px[i] - x, ddz = pz[i] - z, d = ddx * ddx + ddz * ddz;
+            if (d < best) { best = d; bk = i; }
+            if (best < lim2) return true;
+          }
+          nearBuf[0] = Math.sqrt(best);
+          nearBuf[1] = bk;
+          return false;
         };
         const lake = anchor(K(0.42), -1, 520).c;
         const sky = anchor(K(0.60), 1, 240).c;
@@ -963,12 +981,22 @@
         for (let i = 0; i < SITES; i++) {
           const ang = (i + 0.5) / SITES * 6.2832;
           const dx = Math.cos(ang), dz = Math.sin(ang);
+          const ray = Math.hypot(dx, dz) || 1;
           let rEdge = 0;
-          for (let r = 0; r < 1700; r += 12)
-            if (near(cx + dx * r, cz + dz * r)[0] < RING_IN) rEdge = r;
+          for (let r = 0; r < 1700; ) {
+            if (inside(cx + dx * r, cz + dz * r, RING_IN)) {
+              rEdge = r;
+              r += 12;
+            } else {
+              const slack = nearBuf[0] - RING_IN - 1e-4;
+              const kSkip = slack > 0 ? Math.floor(slack / (ray * 12)) : 0;
+              r += (kSkip + 1) * 12;
+            }
+          }
           const r0 = rEdge + 14 + hash(i * 3.7) * 10;
           const ox = cx + dx * r0, oz = cz + dz * r0;
-          const [d0, kn] = near(ox, oz);
+          const hit = near(ox, oz);
+          const d0 = hit[0], kn = hit[1];
           if (d0 < RING_IN - 5) continue;
           if (Math.hypot(ox - lake[0], oz - lake[2]) < 360) continue;   // Guarapiranga water
           if (Math.hypot(ox - sky[0], oz - sky[2]) < 150) continue;     // the hero skyline
@@ -978,7 +1006,7 @@
           let clear = true;
           for (const rr of [r0, far]) for (const tt of [-L / 2, L / 2]) {
             const x = cx + dx * rr + T[0] * tt, z = cz + dz * rr + T[2] * tt;
-            if (near(x, z)[0] < RING_IN - 25 || Math.hypot(x - lake[0], z - lake[2]) < 330) clear = false;
+            if (inside(x, z, RING_IN - 25) || Math.hypot(x - lake[0], z - lake[2]) < 330) clear = false;
           }
           if (!clear) continue;
           const yRef = Math.max(py[kn], FLOOR + 6);

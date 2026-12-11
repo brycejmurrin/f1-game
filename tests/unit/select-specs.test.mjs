@@ -15,16 +15,16 @@ import { cssSpecs, CSS_LAYOUT_SPECS, CSS_SMOKE_ONLY, specsOf, fit, maxDeclaredTi
   FAT_UI_SELECTED_JOB_MIN, RETRY_SELECTED_JOB_MIN, retryFits, FAT_UI_SEC_PER_TEST, FAT_UI_MIN_PIECES, HUD_LAYOUT_MIN_PIECES,
   SOLO_OWN_TIMEOUT_SEC, SELECTED_SETUP_MIN, SELECTED_WRAP_MIN, piecesToFitCap,
   partitionMegaSweepArgs, megasForThisShard, megaShardPlan, megaSoloFlags, playwrightShard, isMegaSweepSpec,
-  expectedSec, measuredCheap, circuitsTouched, dataCircuits, racingCircuitIds, foundationSpec, CIRCUIT_FILTERED_TESTS, CIRCUIT_DEF,
+  expectedSec, measuredCheap, circuitsTouched, contentDiffs, dataCircuits, racingCircuitIds, foundationSpec, CIRCUIT_FILTERED_TESTS, CIRCUIT_DEF,
   DEFAULT_BUDGET_MIN,
   SELECTED_GATE, FIXED_GATE_SPECS, MANUAL_OPT_IN_SPECS, dropBootFallback, BOOT_FALLBACK_REASONS,
   scopeCarryForward, SOURCE_AFFECTED, specsAffectedBySource, specsRacing, circuitsOf, select } from "../../tools/ci/select-specs.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { specsAffectedByImpact } from "../../tools/lib/impact-map.mjs";
 import { ADAPTED, ADAPTED_RUNNER, TWINNED } from "../../tools/ci/twinned-specs.mjs";
-import { pick } from "../../tools/ci/pick-tests.mjs";
+import { pick, COMMENT_ONLY_REASON, commentOnlyDiff } from "../../tools/ci/pick-tests.mjs";
 import { failedSpecsFrom, unattributedFailuresFrom } from "../../tools/ci/junit-failed.mjs";
-import { recall } from "../../tools/ci/select-recall.mjs";
+import { recall, replay } from "../../tools/ci/select-recall.mjs";
 import { MEASURED, capacity, declaredTests, declaredTestsIn, honoursCircuitScope } from "../../tools/ci/select-budget.mjs";
 import { loadDb, TIMINGS_FILE } from "../../tools/ci/spec-timings.mjs";
 import { FAT_UI_SPEC, BALANCED_SHARD_SPEC, specTitles, unlistable, fatShardPlan, titleCosts, lptPieces, countSplitPieces, fatShardArgs, listFile, PW_ROOT_DIR } from "../../tools/ci/fat-shard.mjs";
@@ -2960,4 +2960,82 @@ test("a js/ui/hud.js select-specs plan matches the CI overlay when origin/bot/sp
     assert.deepEqual(filesOf(local.plan), filesOf(ci.plan), "local select-specs and the CI overlay name the same specs");
     assert.deepEqual(local.plan.shards, ci.plan.shards);
   } finally { fs.rmSync(preset, { force: true }); }
+});
+
+// The same fixture pick-tests.test.mjs pins (#10572): comment rewording is the docs tier, one code token is not.
+const COMMENT_ONLY_DIFF = `diff --git a/js/physics/tyre-model.js b/js/physics/tyre-model.js
+index 1111111..2222222 100644
+--- a/js/physics/tyre-model.js
++++ b/js/physics/tyre-model.js
+@@ -10,7 +10,8 @@
+ /**
+- * Old wording of the wear curve.
++ * New wording of the wear curve,
++ * now on two lines.
+  */
+ function wear(t) {
+-  // grip falls off past the cliff
++  // grip falls off past the cliff (#123)
+   return t * 0.5;
+@@ -40,5 +41,5 @@
+    * the middle of a long JSDoc block: the hunk opens inside it
+-   * stale line
++   * fresh line
+    */
+   const k = 2; /* trailing block */
+-  /* one-line block */
++  /* one-line block, reworded */
+`;
+const ONE_TOKEN_DIFF = COMMENT_ONLY_DIFF.replace("   return t * 0.5;", "-  return t * 0.5;\n+  return t * 0.6;");
+
+test("select() and recall: a comment-only JS diff selects the docs tier; one code token stays on the code path (#10604)", () => {
+  const f = "js/ui/hud.js";
+  assert.equal(commentOnlyDiff(COMMENT_ONLY_DIFF), true);
+  assert.equal(commentOnlyDiff(ONE_TOKEN_DIFF), false);
+  assert.ok(pick([f], { diffs: { [f]: COMMENT_ONLY_DIFF } }).get("tooling-fast")?.has(COMMENT_ONLY_REASON));
+  const docs = select(undefined, DEFAULT_BUDGET_MIN, { files: [f], diffs: { [f]: COMMENT_ONLY_DIFF } });
+  assert.equal(docs.reason, "docs");
+  assert.deepEqual(docs.groups, []);
+  assert.deepEqual(docs.selected, []);
+  assert.deepEqual(docs.coverageGaps, []);
+  const plain = select(undefined, DEFAULT_BUDGET_MIN, { files: [f] });
+  const code = select(undefined, DEFAULT_BUDGET_MIN, { files: [f], diffs: { [f]: ONE_TOKEN_DIFF } });
+  const absent = select(undefined, DEFAULT_BUDGET_MIN, { files: [f], diffs: {} });
+  assert.equal(code.reason, plain.reason);
+  assert.notEqual(code.reason, "docs");
+  assert.deepEqual(code.groups, plain.groups);
+  assert.deepEqual(absent.groups, plain.groups, "a path with no diff stays on the code path");
+  assert.equal(plain.groups.some((g) => g === "test:tiny"), true, "the code path still routes the boot group");
+  const tracked = "tools/ci/select-specs.mjs";
+  const infra = select(undefined, DEFAULT_BUDGET_MIN, { files: [tracked], diffs: { [tracked]: COMMENT_ONLY_DIFF } });
+  const infraPlain = select(undefined, DEFAULT_BUDGET_MIN, { files: [tracked] });
+  assert.equal(infra.reason, "infra");
+  assert.deepEqual(infra.groups, infraPlain.groups, "a tracked path keeps its path rules");
+  const recalled = replay([f], 15, { diffs: { [f]: COMMENT_ONLY_DIFF } });
+  assert.equal(recalled.reason, "docs");
+  assert.deepEqual(recalled.groups, []);
+  assert.deepEqual(recalled.selected, []);
+  const recalledCode = replay([f], 15, { diffs: { [f]: ONE_TOKEN_DIFF } });
+  const recalledPlain = replay([f]);
+  assert.equal(recalledCode.reason, recalledPlain.reason);
+  assert.deepEqual(recalledCode.groups, recalledPlain.groups);
+  assert.deepEqual(replay([f], 15, { diffs: {} }).groups, recalledPlain.groups);
+  assert.equal(recalledPlain.groups.some((g) => g === "test:tiny"), true);
+});
+
+const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+
+test("Pages select-all does not content-diff a change that includes a tracked path (#10812)", () => {
+  const hud = "js/ui/hud.js";
+  const built = contentDiffs([hud], [EMPTY_TREE]);
+  assert.equal(typeof built, "object");
+  assert.notEqual(built, null);
+  assert.equal(typeof built[hud], "string");
+  const files = [hud, "tools/ci/select-specs.mjs"];
+  assert.equal(contentDiffs(files, [EMPTY_TREE]), null, "a tracked path makes the docs tier unreachable, so no per-file diff is built");
+  const leg = { before: EMPTY_TREE, files };
+  const plan = select(EMPTY_TREE, DEFAULT_BUDGET_MIN, { history: [leg] });
+  const plain = select(EMPTY_TREE, DEFAULT_BUDGET_MIN, { history: [leg], diffs: {} });
+  assert.equal(plan.reason, "infra");
+  assert.deepEqual(plan.groups, plain.groups);
 });

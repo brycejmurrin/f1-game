@@ -27,7 +27,7 @@ import path from "node:path";
 import { gitOut } from "../lib/git-run.mjs";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
-import { pick, stripSpecOwner, extraSpecs } from "./pick-tests.mjs";
+import { pick, stripSpecOwner, extraSpecs, jsDiffs, commentOnlyGroups } from "./pick-tests.mjs";
 import { MEASURED, capacity, declaredTests, declaredTestsIn, caseModules, caseModuleIds, scopedCaseModules, specSecPerTest, timings } from "./select-budget.mjs";
 import { loadDb, TIMINGS_FILE } from "./spec-timings.mjs";
 import { ADAPTED, ADAPTED_RUNNER, isAdapted, isTwinned, twinOf } from "./twinned-specs.mjs";
@@ -1491,10 +1491,10 @@ export function nodeTestsNaming(file, root = ROOT) {
  *  nor a unit test naming one of its touched files. selected-verdict reds a
  *  pull request on any (ci-7d C7: a dir that reaches only the boot specs ships
  *  with no evidence about itself). `routeOf(file)` is injectable for tests. */
-export function jsCoverageGaps(changed, { root = ROOT, routeOf = null, impactPins = null } = {}) {
+export function jsCoverageGaps(changed, { root = ROOT, routeOf = null, impactPins = null, diffs = null } = {}) {
   const scripts = routeOf ? null : JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")).scripts;
   const browserOf = routeOf || ((f) => {
-    const g = pick([f]);
+    const g = pick([f], { diffs });
     stripSpecOwner(g);
     const groups = [...g.keys()].map((n) => `test:${n}`).filter((sc) => scripts[sc] && scripts[sc].includes("run-playwright"));
     impactPins ??= readImpactPins(root);
@@ -1503,6 +1503,8 @@ export function jsCoverageGaps(changed, { root = ROOT, routeOf = null, impactPin
   const dirs = new Map();
   for (const f of changed) {
     if (!/^js\/.+\.js$/.test(f) || GENERATED_JS.has(f) || !fs.existsSync(path.join(root, f))) continue;
+    // A comment-only JS diff changed no statement, so it is not a hole in the dir's coverage.
+    if (!routeOf && commentOnlyGroups(pick([f], { diffs }))) continue;
     const dir = path.posix.dirname(f);
     const row = dirs.get(dir) || { dir, files: [], browser: new Set(), node: new Set() };
     row.files.push(f);
@@ -1740,12 +1742,41 @@ export const CSS_LAYOUT_SPECS = [
 /** Sheets whose surface no phone-shape layout spec measures yet: the smoke (and menu-baseline where listed) only. */
 export const CSS_SMOKE_ONLY = /^css\/(appearance-studio|career-experience|career|cockpit-preview|data|editor|experience|loading|photo-studio|player-tools|race-setup|save-health|select|track-detail|tuner|watch-transport)\.css$/;
 
-function routesFor({ files: changed, before, after }, { scripts, impactPins, readyPr }) {
+/** The revision list `changedPaths` already used for this change, without the trailing `--`.
+ *  Explicit file lists have no base: the caller passes fixture diffs or the path rules answer. */
+function revisionArgs(change, { readyPr, explicitFiles }) {
+  if (explicitFiles) return null;
+  if (change.after && change.before) return [change.before, change.after, "--no-renames"];
+  if (!change.before) return null;
+  return readyPr ? [change.before, "HEAD"] : [change.before];
+}
+
+/** Per-file content diffs for one change, or null when they cannot change the tier.
+ *  A TRACKED path forces reason "infra", and comment-only cannot apply to it, so a
+ *  content diff cannot take the docs tier. Pages' empty-tree select-all is that
+ *  case: one `git diff` per JS file, then the same infra answer. Null means the
+ *  diffs were not built; the caller keeps the code path. */
+export function contentDiffs(files, diffArgs) {
+  if (!diffArgs) return null;
+  if (files.some((f) => TRACKED.some((re) => re.test(f)))) return null;
+  return jsDiffs(files, diffArgs);
+}
+
+function routesFor({ files: changed, before, after, diffs: givenDiffs }, { scripts, impactPins, readyPr }) {
   // `routing` is what the group map, the source pins and the extras see. A css
   // file does NOT route as its js owner: CSS_LAYOUT_SPECS keeps a css diff
   // narrow (Bryce, decision on #5304, 2026-11-10: "option 1, tip wins").
   const routing = changed;
-  const g = pick(routing);   // Map: group -> reasons (pick-tests' native shape)
+  const circ = circuitsTouched(changed, before, ROOT, after);
+  const tracked = changed.filter((f) => TRACKED.some((re) => re.test(f)) && !circ.dataResolved.includes(f));
+  // A TRACKED path stays on its path rules even when the diff looks like comments: the selection
+  // machinery is the fail-safe, and the classifier's blind spots must not narrow it.
+  const diffs = {};
+  for (const f of changed) {
+    if (givenDiffs?.[f] == null || TRACKED.some((re) => re.test(f))) continue;
+    diffs[f] = givenDiffs[f];
+  }
+  const g = pick(routing, { diffs });   // Map: group -> reasons (pick-tests' native shape)
   // An edited spec already runs first, alone (changedSpecs, rank 0); its
   // group-mates are not this diff's business (pick-tests SPEC_OWNER_REASON).
   stripSpecOwner(g);
@@ -1756,10 +1787,11 @@ function routesFor({ files: changed, before, after }, { scripts, impactPins, rea
   // Same three-way contract as pick-tests --json: "unmatched" means files
   // changed but no rule claimed them — the selection is NOT trustworthy and
   // the caller must fall back to a full run, not to running nothing.
-  const circ = circuitsTouched(changed, before, ROOT, after);
-  const tracked = changed.filter((f) => TRACKED.some((re) => re.test(f)) && !circ.dataResolved.includes(f));
   const kind = changeKind(changed);
-  const lightDiff = readyPr ? readyBrowserExempt(changed) : kind === "docs";
+  // Every file's own diff is comment-only (a tracked path was withheld above, so it cannot pass this).
+  const commentOnly = changed.length > 0 && tracked.length === 0
+    && changed.every((f) => commentOnlyGroups(pick([f], { diffs })));
+  const lightDiff = (readyPr ? readyBrowserExempt(changed) : kind === "docs") || commentOnly;
   // The three always-run inputs, unioned into the candidate set BEFORE the cut
   // so they compete for the budget on merit rather than being bolted on after.
   // An edited case module (tests/specs/foundation/<id>.js) is an edit to the spec
@@ -1782,7 +1814,7 @@ function routesFor({ files: changed, before, after }, { scripts, impactPins, rea
   const standalone = extraRows.filter((r) => r.kind === "loads-module-standalone").map((r) => r.spec);
   // Paths no rule claims. All of them: fail closed ("unmatched"). Some of them:
   // "partial" — the floor runs and the paths are named (W31 row 2).
-  const unmatched = changed.filter((f) => !pick([f]).size && !TRACKED.some((re) => re.test(f))
+  const unmatched = changed.filter((f) => !pick([f], { diffs }).size && !TRACKED.some((re) => re.test(f))
     && !DOCS_ONLY.some((re) => re.test(f)));
   const runner = changed.some((f) => RUNNER_PATHS.some((re) => re.test(f)));
   const runnerPlan = runner ? perGroupPlan() : { specs: [], unrepresented: [] };
@@ -1800,7 +1832,7 @@ function routesFor({ files: changed, before, after }, { scripts, impactPins, rea
   const candidates = lightDiff ? [] : kind === "css"
     ? [...new Set([...cssSpecs(changed), ...sourceAffected, ...impactAffected])] : routed;
   return { circ, tracked, unmatched, browserGroups, changedSpecs, imported, racing, runner, runnerPlan, candidates,
-    standalone, ownFoundations, sourceAffected, impactAffected,
+    standalone, ownFoundations, sourceAffected, impactAffected, commentOnly,
     kind, floorOnly: !lightDiff && changed.length > 0 && unmatched.length < changed.length && !candidates.length,
     routed: lightDiff ? [] : routed };
 }
@@ -1809,8 +1841,11 @@ export function select(changedRef, budgetMin = DEFAULT_BUDGET_MIN, opts = {}) {
   // Paths from ordinary diffs include rename sources (ledger M36). Pages
   // routes each first-parent diff against the runnable specs at the tip,
   // then packs their union once under the existing budget and gate policy.
-  const changes = opts.history ?? [{ before: changedRef,
-    files: opts.files ?? changedPaths(opts.readyPr ? [changedRef, "HEAD", "--"] : [changedRef, "--"]) }];
+  const explicitFiles = opts.files != null && !opts.history;
+  const changes = (opts.history ?? [{ before: changedRef,
+    files: opts.files ?? changedPaths(opts.readyPr ? [changedRef, "HEAD", "--"] : [changedRef, "--"]) }])
+    .map((change) => ({ ...change,
+      diffs: opts.diffs ?? contentDiffs(change.files, revisionArgs(change, { readyPr: !!opts.readyPr, explicitFiles })) ?? {} }));
   const changed = [...new Set(changes.flatMap((change) => change.files))];
   const scripts = pkgScripts();
   const impactPins = readImpactPins();
@@ -1833,10 +1868,12 @@ export function select(changedRef, budgetMin = DEFAULT_BUDGET_MIN, opts = {}) {
   const mustRun = [...new Set(opts.mustRun || [])].filter((f) => /^tests\/specs\/.+\.spec\.js$/.test(f) && fs.existsSync(path.join(ROOT, f)));
   let candidates = [...new Set([...union((r) => r.candidates), ...mustRun])];
   const browserExempt = opts.readyPr && readyBrowserExempt(changed);
-  const lightDiff = opts.readyPr ? browserExempt : changeKind(changed) === "docs";
+  const commentOnly = routes.length > 0 && routes.every((r) => r.commentOnly);
+  const proseDocs = !opts.readyPr && changeKind(changed) === "docs";
+  const lightDiff = browserExempt || proseDocs || commentOnly;
   const reason = !changed.length ? "none"
     : browserExempt ? "browser-exempt"
-    : lightDiff ? "docs"
+    : (proseDocs || commentOnly) ? "docs"
     : tracked.length ? "infra"
     : unmatched.length === changed.length ? "unmatched"
     : unmatched.length ? "partial"
@@ -1881,7 +1918,11 @@ export function select(changedRef, budgetMin = DEFAULT_BUDGET_MIN, opts = {}) {
     for (const j of r.shards) j.lane = NO_LANE; // a merge train never queues in the PR lanes (PR #5809)
     r.shards = riskOrder(r.shards, rank);
   }
-  r.coverageGaps = lightDiff ? [] : jsCoverageGaps(changed, { impactPins });
+  const mergedDiffs = {};
+  for (const change of changes) for (const [k, v] of Object.entries(change.diffs || {})) {
+    mergedDiffs[k] = mergedDiffs[k] ? `${mergedDiffs[k]}\n${v}` : v;
+  }
+  r.coverageGaps = lightDiff ? [] : jsCoverageGaps(changed, { impactPins, diffs: mergedDiffs });
   // AGENTS.md rule 3's pre-push floor is ONE spec. Name it only when the diff evidences one (edited, failed before,
   // imports or is pinned to a changed file: rank <= 2); a routed-only group member is no better than its peers.
   const best = [...r.selected, ...r.oversize].filter((x) => x.rank <= 2).sort((a, b) => a.rank - b.rank)[0];

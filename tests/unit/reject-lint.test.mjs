@@ -100,6 +100,21 @@ test("guarding the rejection still clears the guarded spellings", () => {
   assert.deepEqual(sites, []);
 });
 
+// `a?.b()` is a ChainExpression around the call, and `void p` is a
+// UnaryExpression. Neither owns the promise. A walker that stops on the
+// wrapper marks the statement discarded and then never sees the call.
+test("a?.b() discards the promise the chain wraps", () => {
+  assert.equal(lintSource(`function f(a){ a?.playEffect("dual-rumble", {}); }`).sites.length, 1, "a?.b()");
+  assert.equal(lintSource(`function f(ctx){ ctx?.close(); }`).sites.length, 1);
+  assert.deepEqual(lintSource(`function f(ctx){ ctx?.close().catch(() => {}); }`).sites, []);
+});
+
+test("void p discards the promise it wraps", () => {
+  assert.equal(lintSource(`function f(ctx){ void ctx.close(); }`).sites.length, 1, "void p");
+  assert.equal(lintSource(`function f(ctx){ void ctx?.close(); }`).sites.length, 1);
+  assert.deepEqual(lintSource(`function f(ctx){ void ctx.close().catch(() => {}); }`).sites, []);
+});
+
 test("a parse failure is reported, never swallowed as clean", () => {
   const r = lintSource(`function f( {`);
   assert.ok(r.parseError, "a file the lint cannot parse must not read as zero sites");
