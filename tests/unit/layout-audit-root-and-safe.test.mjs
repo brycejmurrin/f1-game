@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { diffAudits, diffVerdict, formatDiff } from "../../tools/ui/audit-diff.mjs";
 import { paintInsets, judgePaint } from "../../tools/lib/paint-floor.mjs";
+import { geometryEmulation, printedDprNote } from "../../tools/ui/layout-audit.mjs";
 import { createLayoutAuditTimings } from "../../tools/ui/layout-audit-timings.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
@@ -61,4 +62,24 @@ test("#8149: a --safe= override beats the owner preset and the stock entry inset
   const safe = { l: 0, t: 0, r: 0, b: 0 };
   assert.deepEqual(paintInsets(entry, owner), owner.insets);
   assert.deepEqual(paintInsets(entry, owner, safe), { top: 0, right: 0, bottom: 0, left: 0 });
+});
+
+test("bryce-standalone prints the emulated DPR 2, and paint stays CSS px", () => {
+  const entry = ["bryce-standalone", { deviceScaleFactor: 3, viewport: { width: 852, height: 393 } }, "owner phone",
+    { t: 0, r: 59, b: 20, l: 59 }, { nativeDensity: true, bryce: "standalone" }];
+  const geo = geometryEmulation(entry, { wantShots: false });
+  assert.deepEqual(geo.contextOverride, { deviceScaleFactor: 2 });
+  assert.equal(geo.emulated, 2);
+  assert.equal(geo.descriptor, 3);
+  const box = { w: 852, h: 393, dpr: geo.emulated };
+  const note = printedDprNote(box, geo);
+  assert.equal(note, "dpr 2 — emulated DPR 2 for the software-GL geometry pass (viewport descriptor is DPR 3, not what this cell used); paint sizes are CSS px and do not use DPR");
+  assert.equal(box.dpr, 2);
+  assert.equal(box.w, 852);
+  assert.equal(box.h, 393);
+  const shots = geometryEmulation(entry, { wantShots: true });
+  assert.deepEqual(shots.contextOverride, {});
+  assert.equal(shots.emulated, 3);
+  const shotNote = printedDprNote({ w: 852, h: 393, dpr: shots.emulated }, shots);
+  assert.equal(shotNote, "dpr 3 — emulated DPR 3 from the viewport descriptor");
 });

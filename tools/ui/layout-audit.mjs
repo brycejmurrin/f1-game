@@ -40,6 +40,7 @@
 import { styles as galleryStyles, escapeHtml as galleryEscape } from "../lib/screenshot-gallery.cjs";
 import { captureAuditEnvironment, captureAuditSource, captureAuditSelectors, auditFindingSelectors } from "./explorer/audit-evidence.mjs";
 import { fileURLToPath } from "node:url";
+import { isMain } from "../lib/is-main.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { applyScale, appliedTag, parseScales, scaleTag } from "./ui-scale-axis.mjs";
@@ -617,7 +618,33 @@ const PROBE = (rootSel) => {
   return out;
 };
 
+/** Context DPR for one cell. Native-density geometry (no screenshots) forces deviceScaleFactor 2:
+ *  SwiftShader starves at the phone's DPR 3 (tools/lib/bryce-phone.mjs). CSS geometry and paint
+ *  sizes are CSS px and do not use DPR (tools/lib/paint-floor.mjs), so the override does not
+ *  change those numbers. Shots keep the descriptor DPR. */
+export function geometryEmulation(vpEntry, { wantShots = false } = {}) {
+  const raw = vpEntry?.[1]?.deviceScaleFactor;
+  const descriptor = Number.isFinite(raw) ? raw : null;
+  const softwareGl = !wantShots && !!vpEntry?.[4]?.nativeDensity;
+  const emulated = softwareGl ? 2 : descriptor;
+  const why = softwareGl
+    ? "emulated DPR 2 for the software-GL geometry pass"
+      + (descriptor != null ? ` (viewport descriptor is DPR ${descriptor}, not what this cell used)` : "")
+      + "; paint sizes are CSS px and do not use DPR"
+    : emulated != null
+      ? `emulated DPR ${emulated} from the viewport descriptor`
+      : "no deviceScaleFactor on this cell";
+  return { contextOverride: softwareGl ? { deviceScaleFactor: 2 } : {}, emulated, descriptor, why };
+}
+
+/** The DPR line printed beside box.dpr and paint. The number is the DPR the cell emulated. */
+export function printedDprNote(box, emulation) {
+  const dpr = box && Number.isFinite(box.dpr) ? box.dpr : emulation.emulated;
+  return `dpr ${dpr} — ${emulation.why}`;
+}
+
 // ------------------------------------------------------------------ the runner
+async function runLayoutAudit() {
 const argv = process.argv.slice(2);
 const opts = (() => {
   try { return parseArgv(argv); } catch (e) {
@@ -739,8 +766,8 @@ async function sweepViewport(vpEntry0, scale, theme) {
   let vpLabel = vpName + themeTag(theme);
   const boot = timings.sequence(vpLabel);
   boot.start("context-setup");
-  const geometryDpr = !wantShots && vpEntry[4]?.nativeDensity ? { deviceScaleFactor: 2 } : {};
-  const ctx = await browser.newContext({ ...vpOpts, ...geometryDpr, colorScheme: theme });
+  const emulation = geometryEmulation(vpEntry, { wantShots });
+  const ctx = await browser.newContext({ ...vpOpts, ...emulation.contextOverride, colorScheme: theme });
   await ctx.addInitScript(themeInitScript, { key: THEME_KEY, theme });
   // An owner cell (bryce-*) boots on his live settings export; --scale= still overrides its UI SIZE.
   const owner = await seedOwnerProfile(ctx, vpEntry);
@@ -894,7 +921,10 @@ async function sweepViewport(vpEntry0, scale, theme) {
       measurement.start("geometry-probe");
       await ensureTapFloor(page);
       Object.assign(cell, await page.evaluate(PROBE, screen.root));
+      // box.dpr stays the page's devicePixelRatio (the emulated factor). The note says why it is not the phone's DPR.
+      if (cell.box) cell.emulation = { dpr: cell.box.dpr, descriptor: emulation.descriptor, why: emulation.why };
       // PAINTED sizes (what the screen shows after zoom), every cell (#5234): additive, no existing row changes.
+      // Paint is CSS px (paint-floor.mjs); it does not scale with the software-GL DPR override.
       cell.paint = await page.evaluate(measurePaintInPage, { roots: screen.root, insets: paintBox }).then((raw) => summarisePaint(raw)).catch(() => null);
       cell.environment = await page.evaluate(captureAuditEnvironment, { root: screen.root, source, adjustments: ["content-visibility:visible!important"] }).catch(() => null);
       cell.selectorIndex = await page.evaluate(captureAuditSelectors, { root: screen.root, selectors: auditFindingSelectors(cell) }).catch(() => ({}));
@@ -917,7 +947,9 @@ async function sweepViewport(vpEntry0, scale, theme) {
     }
     cell.errors = errors;
     rows.push(cell);
-    if (cell.paint) console.log(`${cell.screen.padEnd(13)} ${vpLabel.padEnd(28)} paint: ${paintLine(cell.paint)}`);
+    const dprNote = cell.emulation && (emulation.contextOverride.deviceScaleFactor != null || emulation.descriptor != null)
+      ? ` ${printedDprNote(cell.box, emulation)}` : "";
+    if (cell.paint) console.log(`${cell.screen.padEnd(13)} ${vpLabel.padEnd(28)} paint: ${paintLine(cell.paint)}${dprNote ? `;${dprNote}` : ""}`);
     const n = (a) => (a ? a.length : 0);
     console.log(`${cell.screen.padEnd(13)} ${vpLabel.padEnd(28)} ` +
       (cell.skipped ? `SKIPPED: ${cell.skipped}`
@@ -936,7 +968,7 @@ async function sweepViewport(vpEntry0, scale, theme) {
                 (m.aspectSkewPct > 2 ? ` SKEW${m.aspectSkewPct}%` : "") +
                 (m.cropped ? ` CROP${m.longestEdgeRunPct}%` : "") +
                 (m.fillPct != null ? ` fill${m.fillPct}%` : "")).join(" ")
-            : "")));
+            : "")) + dprNote);
   }
   await page.close();
   await ctx.close();
@@ -1088,3 +1120,6 @@ the app &mdash; re-run that cell alone at <code>--jobs=1</code> before drawing a
 conclusion from it.</p>
 <div class="table-scroll"><table><thead><tr><th></th>${head}</tr></thead><tbody>${body}</tbody></table></div></body></html>`);
 }
+}
+
+if (isMain(import.meta.url)) await runLayoutAudit();

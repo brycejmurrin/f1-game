@@ -110,10 +110,18 @@ export function createUITools(ctx) {
       afterDiagnostics: compactDiagnostics(body.after?.diagnostics), comparisons: body.comparisons?.map(compactComparison),
       limitation: 'Inspection details exceed the 512 KiB MCP budget. Read the saved inspection artifacts; this is not a correctness verdict.' });
   };
+  const INSPECTION_JSON = 'needs inspection JSON (inspection.json from apex_ui_inspect)';
+  const OUT_DIRECTORY = 'out is an output directory inside artifacts/ or scratch/, not a .json file.';
   const read = raw => {
     const file = assertSafeOut(raw);
     if (!fs.statSync(file).isFile() || fs.statSync(file).size > 5 * 1024 * 1024) throw new Error('Inspection must be a file of at most 5 MiB');
-    return JSON.parse(fs.readFileSync(file, 'utf8'));
+    let text;
+    try { text = fs.readFileSync(file, 'utf8'); } catch { throw new Error(INSPECTION_JSON); }
+    try { return JSON.parse(text); } catch { throw new Error(INSPECTION_JSON); }
+  };
+  const assertOutDirectory = (raw, resolved) => {
+    const named = String(raw || '').replace(/[/\\]+$/, '');
+    if (named.toLowerCase().endsWith('.json') || path.extname(resolved).toLowerCase() === '.json') throw new Error(OUT_DIRECTORY);
   };
   const bad = e => e.refuse || refuse('bad_args', e.message, 'Use bounded inspection JSON and paths under artifacts/ or scratch/.');
   return { handlers: {
@@ -142,6 +150,7 @@ export function createUITools(ctx) {
       try {
         if (args.roundtrip && !args.viewports) throw new Error('roundtrip requires viewports');
         const out = assertSafeOut(args.out || 'artifacts/ui-inspect');
+        assertOutDirectory(args.out, out);
         // explorer owns the shared lock itself; acquiring it in this parent
         // would deadlock the child. dryRun returns the argv plan without occupancy.
         const argv = [process.execPath, path.join(ROOT, 'tools/ui/explorer.mjs'), 'inspect', '--screen', args.screen || 'title', '--out', out, '--summary'];
