@@ -388,6 +388,7 @@ body:not(.hud-hidden) #hud-restore { display: none; }
     justify-self: center;
   }
   :where(body:not([data-density="compact"])) #menu-buttons {
+    margin-inline: 0;
     --home-label: min(clamp(var(--fs-4), 1.85vw, 2.25rem), calc(var(--col-max) * .045 / var(--ui-scale, 1)));
   }
 }

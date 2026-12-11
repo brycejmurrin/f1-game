@@ -412,6 +412,7 @@
     "tests/unit/css-prefers-cascade.test.mjs",
     "tests/unit/css-px-font-tokens-7923.test.mjs",
     "tests/unit/css-select-race-setup-dedupe.test.mjs",
+    "tests/unit/css-title-swap-11005.test.mjs",
     "tests/unit/css-token-adoption.test.mjs",
     "tests/unit/css-tokens.test.mjs",
     "tests/unit/css-tyre-heat-guide-7923.test.mjs",
