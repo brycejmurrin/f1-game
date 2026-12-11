@@ -141,18 +141,12 @@ var PitLane = (function () {
     }
 
     /** Where THIS CAR's box sits, as a distance into the window. The zone's
-     *  sBox is the row's ANCHOR; a team's garage is offset from it by its row,
-     *  centred so the row straddles the anchor rather than growing off one end.
-     *
-     *  A car with NO team gets the anchor itself — which is the behaviour every
-     *  caller had before there was a row, and is what keeps a stubbed or
-     *  synthetic car (the VM tests, a replicated net rival before its team
-     *  arrives) landing somewhere sane instead of in row 0's garage.
-     *
-     *  Clamped into the window with room at both ends: a box before the entry
-     *  road could not be committed to, and one past the exit could not be
-     *  reached. On a short circuit the window is capped at a third of the lap,
-     *  so this is what stops the row spilling out of it. */
+     *  sBox is the row's ANCHOR; a team's garage is offset by its row, centred
+     *  so the row straddles it. A car with NO team (VM stubs, a net rival before
+     *  its team arrives) gets the anchor itself, not row 0's garage. Clamped into
+     *  the window with room at both ends (a box before the entry road cannot be
+     *  committed to, one past the exit cannot be reached); on a short circuit
+     *  (window capped at a third of the lap) that stops the row spilling out. */
     /** The ribbon's extent in THIS WINDOW's through-metres, or null where the
      *  circuit has no separate lane and the painted one covers the whole window. */
     function ribbonRange(zz, L) {
@@ -467,10 +461,8 @@ var PitLane = (function () {
       if (c.pitState === "out" || c.pitState === "box") return Infinity;
       let togo = toBox(c);
       if (togo < 0) return pastBoxV(c, togo);        // not in the window, or past the box's centre
-      // DOUBLE STACK (#10711 P1): the team-mate on the jacks holds the bay, and update() refuses the latch,
-      // so braking onto the box centre parked this car ON the team-mate (3.8 m nose-to-gearbox, a probed
-      // Bahrain pair 1.3 s apart). Queue a car short of the bay instead (outside the latch band) while the
-      // team-mate is on the jacks OR is still ahead braking for the same box, and roll in once it is free.
+      // DOUBLE STACK (#10711 P1): braking onto a held bay parked this car ON its mate (3.8 m nose-to-gearbox,
+      // a probed Bahrain pair): queue a car short of the bay, outside the latch band, and roll in once free.
       if (boxHeld(c, togo)) { togo -= STACK_M; if (togo <= 0) return 0; }
       const v = Math.sqrt(2 * BOX_BRAKE * Math.max(0, togo - BOX_TOL * 0.5));
       if (v >= CRAWL_V) return v;
@@ -762,41 +754,26 @@ var PitLane = (function () {
       return false;
     }
 
-    /** The bay is taken for an AI's APPROACH (#10711 P1): the team-mate is on the jacks (boxBusy), or
-     *  in the lane AHEAD of this car with the same box still to reach — it will latch first, and a
-     *  follower that only reacted to the latch was already too close to stop short of it. */
+    /** #10711 P1: the bay is held for an AI's approach — mate on the jacks, or ahead in the lane for the same
+     *  box (it latches first). Past the centre only while still rolling: a parked unserved mate holds no one. */
     function boxHeld(c, togo) {
-      if (boxBusy(c)) return true;
       const cars = G.cars, zz = z(), t = G.track;
-      if (!cars || !zz || !t) return false;
+      if (boxBusy(c) || !cars || !zz || !t) return boxBusy(c);
       const mine = boxThroughFor(c, zz, t.total);
-      for (let i = 0; i < cars.length; i++) {
-        const o = cars[i];
-        if (o === c || !o || o.retired || o.pitState !== "lane") continue;
-        const g = toBox(o);
-        // Past the centre, only while still rolling into the latch: a mate stopped there unserved (a
-        // parked human) is not coming in, and must not hold the follower forever.
-        if ((g >= 0 || (g >= -BOX_TOL * 2 && Math.abs(o.speed || 0) > 0.3)) && g < togo &&
-            Math.abs(boxThroughFor(o, zz, t.total) - mine) < 1e-6) return true;
-      }
-      return false;
+      return cars.some((o) => o !== c && o && !o.retired && o.pitState === "lane" && ((g) =>
+        (g >= 0 || (g >= -BOX_TOL * 2 && Math.abs(o.speed || 0) > 0.3)) && g < togo &&
+        Math.abs(boxThroughFor(o, zz, t.total) - mine) < 1e-6)(toBox(o)));
     }
 
     /** SQUARE IN THE BOX — the stop's real lateral condition, for every car.
      *
-     *  `inBoxLat` only asks that the car has REACHED the working lane, and on
-     *  its own it let a stop happen anywhere from the corridor edge to the
-     *  garage wall, at any angle. Two more things have to be true before a crew
-     *  can work on a car: it is centred on its OWN box (the row is a row —
-     *  `laneCentre` reads this car's), and its nose points down the lane.
-     *
-     *  The angle is checked only where a live heading exists. `c.head` is the
-     *  world heading the bicycle model integrates for the local player
-     *  (js/game.js); an AI's is written at resets and rescues only, so reading
-     *  it for an AI would fail a stop on a stale number rather than on how the
-     *  car is actually parked. What binds the AI is the lateral test above it,
-     *  and `laneX` now finishes its move SQUARE_BY_M before the box so the car
-     *  arrives on the centre instead of four fifths of the way across. */
+     *  `inBoxLat` alone (REACHED the working lane) let a stop happen anywhere
+     *  from corridor edge to garage wall, at any angle. A crew also needs the car
+     *  centred on its OWN box (`laneCentre` reads this car's) and nose down the
+     *  lane. The angle is checked only with a live heading: `c.head` is integrated
+     *  for the local player (js/game.js) but an AI's is written only at resets and
+     *  rescues, so the AI is bound by the lateral test, and `laneX` finishes its
+     *  move SQUARE_BY_M before the box so it arrives on the centre. */
     function boxSquare(c, smp, side) {
       if (!inBoxLat(c, (smp && smp.hw) || 0, side)) return false;
       // THE STRICT TEST IS THE DRIVER'S. An AI is placed by `laneX` and arrives
@@ -1070,14 +1047,11 @@ var PitLane = (function () {
       // Called the stop and reached the window: the limiter is on from here.
       c.pitState = "lane";
       if (tt() && c.human) c.incidentInvalidLap = true;   // a lap run through the pit lane is no flying lap (#5789)
-      // WAIT YOUR TURN. Teammates SHARE a box — the row is one bay per team, by
-      // design — so two cars of one team stopping on the same lap aim at the
-      // same patch of tarmac, and the second drove into the first. Measured on
-      // a 6-lap Bahrain with the field stopping:
-      // Audi and Cadillac both had their pair in the complex at once. A busy
-      // box is not a box: the car keeps its limiter and its lane, misses the
-      // latch below. An AI queues a car short of the bay (approachV, #10711 P1) and
-      // rolls in once it is free — a real crew's double stack; a human is told to wait.
+      // WAIT YOUR TURN. Teammates SHARE a box (one bay per team, by design), so a
+      // pair stopping on one lap aimed at the same tarmac and the second drove into
+      // the first (6-lap Bahrain: Audi and Cadillac pairs). A busy box misses the
+      // latch below: an AI queues short of the bay (approachV, #10711 P1) and rolls
+      // in once it is free, a real double stack; a human is told to wait.
       if (boxBusy(c)) return;
       // The box: reached when the car has driven far enough in — and not too
       // far: a car halted two garages down is not at its crew — and only once
