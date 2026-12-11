@@ -14,6 +14,10 @@
  * CSP regenerated; #5050), before any stamp, so the ?v= hashes and SRI cover
  * the shipped bytes.
  * `--no-minify` stages the source bytes as they are (the A/B baseline).
+ * After the js/ pass and before the shell pass, the EAGER scripts are bundled
+ * into a few js/bundle/shell-<n>.js files (tools/gen/bundle-shell.mjs, #11105,
+ * D-075); `--no-bundle` keeps one tag per file. Bundling needs the minified
+ * files' maps, so an unminified stage is never bundled.
  *
  * Without `--stamp`, tags stay `?v=dev` (matches a local serve of the repo).
  * With `--stamp`, runs `bump-cache.mjs --apply` so packaged shells are
@@ -35,6 +39,7 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { STAGE_DIRS, STAGE_ROOT_FILES, stageExcluded } from "./stage-files.mjs";
 import { minifyStaged, minifyStagedShell } from "./minify.mjs";
+import { bundleStaged } from "../gen/bundle-shell.mjs";
 import { buildInto } from "../gen/ensure-built.mjs";
 import { isMain } from "../lib/is-main.mjs";
 import { makeFlags, argReader } from "../lib/cli-args.mjs";
@@ -141,15 +146,17 @@ export function stageSite(outDir, opts = {}) {
 /**
  * stageSite, then minify the staged js/ (what the CLI and so pages.yml ship).
  * @param {string} outDir
- * @param {{ root?: string, minify?: boolean }} [opts] minify defaults to true
- * The shell pass (css/*.css + index.html, #5050) runs after js/ and before any stamp.
- * @returns {Promise<{ dest: string, minified: null | { skipped: string } | { files: number, before: number, after: number }, shell: null | Awaited<ReturnType<typeof minifyStagedShell>> }>}
+ * @param {{ root?: string, minify?: boolean, bundle?: boolean }} [opts] minify and bundle default to true
+ * The eager bundle pass (#11105) runs on the minified js/ only; the shell pass (css/*.css + index.html, #5050)
+ * runs after it and before any stamp.
+ * @returns {Promise<{ dest: string, minified: null | { skipped: string } | { files: number, before: number, after: number }, bundled: null | Awaited<ReturnType<typeof bundleStaged>>, shell: null | Awaited<ReturnType<typeof minifyStagedShell>> }>}
  */
 export async function stageSiteMinified(outDir, opts = {}) {
   const dest = stageSite(outDir, opts);
   const minified = opts.minify === false ? null : await minifyStaged(dest);
+  const bundled = opts.bundle === false || !minified || !("files" in minified) ? null : await bundleStaged(dest);
   const shell = opts.minify === false ? null : await minifyStagedShell(dest);
-  return { dest, minified, shell };
+  return { dest, minified, bundled, shell };
 }
 
 /** `git <args>` in `root`, trimmed stdout; throws on a non-zero exit. */
@@ -248,6 +255,7 @@ function usage() {
   console.log(`usage: node tools/desktop/stage.mjs --out <dir> [--stamp] [--at N] [--sha HEX]
   --out     destination folder (replaced)
   --no-minify   stage js/, css/ and index.html unminified (default: minify, tools/desktop/minify.mjs)
+  --no-bundle   keep one <script> tag per eager file (default: bundle them, tools/gen/bundle-shell.mjs)
   --stamp       run bump-cache --apply on the staged copy
   --stamp-only  stamp the tree already staged at --out (no re-copy)
   --at N        build number for the stamp (default: 2000 + git rev-list --count HEAD; refuses a shallow clone)
@@ -279,9 +287,9 @@ async function main() {
       sha: opt("--sha") || undefined,
     });
   }
-  const { dest, minified, shell } = stampOnly
-    ? { dest: outAbs, minified: null, shell: null }
-    : await stageSiteMinified(outAbs, { minify: !has("--no-minify") });
+  const { dest, minified, bundled, shell } = stampOnly
+    ? { dest: outAbs, minified: null, bundled: null, shell: null }
+    : await stageSiteMinified(outAbs, { minify: !has("--no-minify"), bundle: !has("--no-bundle") });
   const build = stamp ? stampStaged(dest, stamp) : null;
   const ver = JSON.parse(fs.readFileSync(path.join(dest, "version.json"), "utf8"));
   console.log(JSON.stringify({
@@ -292,6 +300,7 @@ async function main() {
     build: ver.build,
     stamped: build,
     minified,
+    bundled,
     shell,
     desktopVersion: desktopVersionFromBuild(ver.build),
   }));

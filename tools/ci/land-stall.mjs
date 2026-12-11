@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * @doc Land stall watchdog: land PR unmoved > 60 min or on a closed train, idle train, land.yml job queued > 10 min.
+ * @doc Land stall watchdog: land PR unmoved > 60 min or parked with no train open, idle train, land.yml job queued > 10 min.
  * @section runner
  * @skill steward
  *
