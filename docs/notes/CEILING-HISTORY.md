@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-10 — PR #<n> (cursor/career-cap-spare-existing-5d1e84): spare mark for careers already past the 5-season cap lives in the boot migrator (#10893)
+
+`(tree) eagerCodeBytes` 4061717 → **4062155** (+438). Deliberate raise past the absorb: `js/career/save-migrate.js` (boot) gained `SPARE_PAST_CAP`, `CAREER_SEASON_CAP`, the one `capExempt` assignment, and those two export names. The rollover check stays in the lazy career bundle.
+Fragment: `ratchets.d/cursor--career-cap-spare-existing-5d1e84.json`.
+
 ## 2026-12-10 — PR #10599 (claude/career-dsq-predicate-10580): one DSQ predicate, Career.scored (#10580)
 
 `(tree) typeofGuards` 2290 → **2291** (+1). `js/race/ceremony.js` `podiumCount` now reads `Career.scored`; Career is the lazy career bundle (no boot stub, every consumer typeof-guarded), so a quick race can reach the podium fallback before it lands, and no existing guard in ceremony.js covers Career.

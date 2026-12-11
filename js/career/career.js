@@ -1696,7 +1696,18 @@ function retire() {
   try { return keep(before); } finally { sealing = false; }
 }
 const ended = () => (isEnded() ? { ...career.ended } : null);
-const seasonsLeft = () => Math.max(0, CAREER_SEASONS - tallyOf(career).seasons);
+// #10893. The mark is written once by SaveMigrate. SPARE_PAST_CAP is the only
+// reversal: false and this is never true, so the cap applies again.
+function capSpared(c) {
+  return !!(c && c.capExempt === true && !c.ended && SaveMigrate.SPARE_PAST_CAP === true);
+}
+const seasonsLeft = () => {
+  const done = tallyOf(career).seasons;
+  // career-ui.js:1033: >1 is "N seasons left", else "final season". A spared
+  // career reports CAREER_SEASONS. slotInfo reads tally.seasons, not this.
+  if (capSpared(career)) return CAREER_SEASONS;
+  return Math.max(0, CAREER_SEASONS - done);
+};
 
 function rolloverApply() {
   const dStand = driverStandings();
@@ -1837,7 +1848,7 @@ function rolloverApply() {
   career.obj = null;
   career.objPick = null;
   career.paidSponsors = [];
-  if (tally.seasons >= CAREER_SEASONS) {
+  if (tally.seasons >= CAREER_SEASONS && !capSpared(career)) {
     career.ended = { reason: "cap", year: devYear };
     career.offers = [];
   }
