@@ -64,10 +64,37 @@ const NUM = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };
  */
 export function confinedPath(root, base, rel) {
   const r = path.resolve(root), out = path.resolve(base, rel);
-  const back = path.relative(r, out);
-  if (!back || back === ".." || back.startsWith(".." + path.sep) || path.isAbsolute(back))
-    throw new Error(`path escapes ${r}: ${rel}`);
+  const outside = (from, to) => {
+    const back = path.relative(from, to);
+    return !back || back === ".." || back.startsWith(".." + path.sep) || path.isAbsolute(back);
+  };
+  // Lexical first, then through symlinks (#10993): a link inside the root that points out of it passes the
+  // lexical test and is followed by read/write, so the real paths must agree too.
+  let real;
+  try { real = outside(realish(r), realish(out)); } catch { real = true; }   // ELOOP, EACCES: refuse, same message
+  if (outside(r, out) || real) throw new Error(`path escapes ${r}: ${rel}`);
   return out;
+}
+
+// fs.realpathSync of the nearest existing ancestor, with the not-yet-existing tail re-appended (a write target).
+// A DANGLING symlink on the way is followed to its target (a write through it would create that target), not
+// mistaken for a missing name; `hops` bounds a link cycle.
+function realish(p, hops = 0) {
+  let head = p, tail = "";
+  for (;;) {
+    try { return path.join(fs.realpathSync(head), tail); } catch (e) {
+      if (e.code !== "ENOENT" && e.code !== "ENOTDIR") throw e;
+      let link = null;
+      try { if (fs.lstatSync(head).isSymbolicLink()) link = fs.readlinkSync(head); } catch { /* truly missing */ }
+      if (link != null) {
+        if (hops > 32) throw Object.assign(new Error("symlink loop: " + p), { code: "ELOOP" });
+        return realish(path.join(path.resolve(path.dirname(head), link), tail), hops + 1);
+      }
+      const up = path.dirname(head);
+      if (up === head) return p;
+      tail = path.join(path.basename(head), tail); head = up;
+    }
+  }
 }
 
 // A model palette is a few hundred pixels; 8192² is far past any real atlas and
