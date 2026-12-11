@@ -516,6 +516,10 @@ test("the gate ladder is a ladder, and no doc commits its sizes", async () => {
   const disk = ls("tests/unit", /\.test\.(mjs|cjs)$/).length;
   assert.ok(guards < fast.length, `test:guards (${guards}) must be a strict subset of tooling-fast (${fast.length})`);
   assert.ok(fast.length < gate.size, `tooling-fast (${fast.length}) must be a strict subset of the gate (${gate.size})`);
+  // #10706 H8-9: the prose names the same shape the code and this test enforce.
+  const ver = read("docs/VERIFICATION.md").replace(/\s+/g, " ");
+  for (const s of ["each is a strict subset of the next (guards < tooling-fast < gate ≤ disk)", "(guards < tooling-fast < gate ≤ disk)"])
+    assert.ok(ver.includes(s), `docs/VERIFICATION.md must keep the ladder wording: ${s}`);
   assert.ok(gate.size <= disk, `the gate names ${gate.size} unit files; tests/unit holds ${disk}`);
   const { figures } = await import("../../tools/gen/gen-ladder-figures.mjs");
   const f = figures();
