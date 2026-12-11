@@ -58,9 +58,9 @@ function masteryEntries(raw) {
     nonNegInt(e.completed) ? e : { ...e, completed: 0 })).filter(e => e.key.length <= 512);
 }
 
-// TT medals (#9564, js/race/session-records.js): {"<circuit>": {"<class key>": "gold"|"silver"|"bronze"}}.
+// TT medals (#9564, js/race/session-records.js): {"<circuit>": {"<class key>": "platinum"|"gold"|"silver"|"bronze"}}.
 // Only well-formed rows travel (256 circuits × 64 classes, #10482); a merge keeps the better medal per circuit × class.
-const TT_MEDALS_KEY = "ttMedals.v1", MEDAL_RANK = { bronze: 1, silver: 2, gold: 3 };
+const TT_MEDALS_KEY = "ttMedals.v1", MEDAL_RANK = { bronze: 1, silver: 2, gold: 3, platinum: 4 };
 const medalRank = (m) => (typeof m === "string" && Object.prototype.hasOwnProperty.call(MEDAL_RANK, m) ? MEDAL_RANK[m] : 0);
 function ttMedalsOf(raw) {
   const out = {};

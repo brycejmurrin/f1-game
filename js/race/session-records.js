@@ -169,7 +169,7 @@ var SessionRecords = (function () {
       const priorBest = G.ttRecord;
       GameStore.ttBoardAdd(G.track.def.id, { t: lapTime, teamId: c.team.id, code: c.code, name: c.name, ts: Date.now(), context: key });
       // #5588 B: a ghost is only replaced by a FASTER lap, so it keeps the better of the held and the new medal.
-      const fresh = Quali.medalFor(lapTime, pole), held = Ghost.medal(), R = Quali.MEDAL_RANK, prev = Ghost.bestTime();
+      const fresh = Quali.medalFor(lapTime, pole, { platinum: true }), held = Ghost.medal(), R = Quali.MEDAL_RANK, prev = Ghost.bestTime();
       const medal = (R[held] || 0) > (R[fresh] || 0) ? held : fresh;
       if (medal) recordMedal(G.store, G.track.def.id, key, medal);   // #9564: the held ghost's medal migrates in too
       // prevBest: the PB this lap replaced, so YOUR PB can show the gain (it read +0.000 on every record, #5672).
