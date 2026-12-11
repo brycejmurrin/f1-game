@@ -1320,3 +1320,52 @@ test("a second locAt in the same GPS segment does no dA/dB search", () => {
   M.locAt(view, tel, 20);
   assert.ok(dateReads > 10, "moving to another segment recomputes dA and dB");
 });
+
+// #10710 T9: the onboard view drew the map-resolution base under scale(2.6), a 2.6x upsample. It now draws a base
+// rendered at the onboard density (bounded), built once per base and freed when the view leaves onboard.
+test("the onboard map draws a base rendered at the onboard zoom, not the upsampled map base (#10710 T9)", () => {
+  const renderer = vm.runInContext("DataTelemetryRender", ctx).create({ cssColor: () => "lane" });
+  const p = driver(80);
+  const inert = new Proxy({}, { get: () => () => {} });
+  const made = [], drawn = [];
+  const canvasDoc = { createElement: () => { const c = { width: 0, height: 0, transform: null,
+    getContext: () => new Proxy({}, { get: (_, k) => k === "setTransform" ? (a) => { c.transform = a; } : () => {} }) }; made.push(c); return c; } };
+  const mapCtx = new Proxy({}, { get: (_, k) => k === "drawImage" ? (img) => drawn.push(img) : () => {} });
+  const mapBase = { width: 640, height: 640, ownerDocument: canvasDoc, getContext: () => inert };
+  const view = {
+    primary: p, compare: null, laps: [p], laneCols: [[1, 1, 1]], onboard: true, cursorT: 3,
+    visible: {}, visibleC: {}, tMax: 80, speedMax: 1, rpmMax: 1, ratio: 2, mapRatio: 2,
+    cw: 320, ch: 200, mw: 320, mh: 320,
+    chart: { getContext: () => inert }, map: { getContext: () => mapCtx },
+    chartBase: { getContext: () => inert }, mapBase
+  };
+  renderer.buildBases(view);
+  renderer.paintFrame(view);
+  assert.equal(made.length, 1, "one onboard base");
+  const hi = made[0];
+  assert.deepEqual([hi.width, hi.height, hi.transform], [Math.round(320 * 2 * 2.6), Math.round(320 * 2 * 2.6), 2 * 2.6],
+    "the base matches the onboard scale: map ratio x zoom");
+  assert.equal(drawn[0], hi, "the zoomed view draws it, not the map-res base");
+  renderer.paintFrame(view);
+  assert.equal(made.length, 1, "reused across frames");
+  view.onboard = false; drawn.length = 0;
+  renderer.paintFrame(view);
+  assert.equal(drawn[0], mapBase, "the full map draws the map-res base");
+  assert.equal(view.mapBaseOnboard, null, "and frees the zoomed one");
+  view.onboard = true;
+  renderer.paintFrame(view);
+  renderer.buildBases(view);
+  assert.equal(view.mapBaseOnboard, null, "a base rebuild drops it");
+  // The pixel budget bounds the zoomed base, and a map already past it keeps the plain base.
+  const count = made.length;
+  Object.assign(view, { mw: 900, mh: 700 });
+  renderer.buildBases(view);
+  renderer.paintFrame(view);
+  const big = made.at(-1);
+  assert.equal(made.length, count + 1);
+  assert.ok(big.width * big.height <= 8_000_000 * 1.001 && big.transform < 2 * 2.6, "bounded: " + big.width + "x" + big.height);
+  Object.assign(view, { mw: 2000, mh: 1500 });
+  renderer.buildBases(view); drawn.length = 0;
+  renderer.paintFrame(view);
+  assert.deepEqual([made.length, drawn[0]], [count + 1, mapBase], "no budget left above the map ratio: the plain base");
+});
