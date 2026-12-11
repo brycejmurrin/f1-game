@@ -353,7 +353,7 @@ const TrackSpline = (function () {
   function postLimits(track, s, x, out) {
     out.r = Infinity; out.l = Infinity; out.minOut = 0; out.side = 0;
     const P = track.posts;
-    if (!P || !P.length) return out;
+    if (!P || !P.length || !Number.isFinite(s)) return out;   // a NaN s fails both cull tests (#11011 G349)
     const L = track.total;
     for (let i = 0; i < P.length; i++) {
       const p = P[i];
