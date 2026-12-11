@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { OWNER_ONLY_LABELS, guardOwnerOnly, bodyRefusal, labelRefusal, withFooter, FOOTER, footerFor, parseArgs, sessionOwner, sessionHost, isClaudeOwner, ownerKey, sameOwner } from "../../tools/ci/lib/write-guard.mjs";
+import { OWNER_ONLY_LABELS, BRAKE_LABELS, ORCH_ONLY_LABELS, guardOwnerOnly, guardLabelSet, bodyRefusal, labelRefusal, withFooter, FOOTER, footerFor, parseArgs, sessionOwner, sessionHost, isClaudeOwner, ownerKey, sameOwner } from "../../tools/ci/lib/write-guard.mjs";
 import { main as body, applyOp, applyOps, appendWarning, planOps, openItems, shrinkRefusal } from "../../tools/ci/gh-body.mjs";
 import { main as post } from "../../tools/ci/gh-post.mjs";
 import { main as openPr, claimState, scopedMembers, memberKey } from "../../tools/ci/open-pr.mjs";
@@ -22,6 +22,18 @@ test("parity: the JS OWNER_ONLY_LABELS equals github_rules.py's set (both GitHub
   assert.deepEqual([...guardOwnerOnly(GUARD)].sort(), [...OWNER_ONLY_LABELS].sort(), "github_rules.py OWNER_ONLY_LABELS changed: update tools/ci/lib/write-guard.mjs");
   const grown = GUARD.replace(/^OWNER_ONLY_LABELS\s*=\s*\{/m, '$&"freeze", ');
   assert.notDeepEqual([...guardOwnerOnly(grown)].sort(), [...OWNER_ONLY_LABELS].sort(), "a new guard name must fail the parity check");
+});
+
+test("parity (#10800): the JS BRAKE_LABELS and ORCH_ONLY_LABELS equal github_rules.py's; a worker CLI never lifts a brake or adds the pause", () => {
+  for (const [name, js] of [["BRAKE_LABELS", BRAKE_LABELS], ["ORCH_ONLY_LABELS", ORCH_ONLY_LABELS]]) {
+    assert.deepEqual([...guardLabelSet(GUARD, name)].sort(), [...js].sort(), `github_rules.py ${name} changed: update tools/ci/lib/write-guard.mjs`);
+    const grown = GUARD.replace(new RegExp(`^${name}\\s*=\\s*\\{`, "m"), '$&"freeze", ');
+    assert.notDeepEqual([...guardLabelSet(grown, name)].sort(), [...js].sort(), `${name}: a new guard name must fail the parity check`);
+  }
+  for (const l of ["deploy:red", "dispatch:merge-pause"]) assert.ok(labelRefusal(l, { remove: true }), `remove ${l}`);
+  assert.ok(labelRefusal("dispatch:merge-pause"), "add the pause");
+  assert.equal(labelRefusal("deploy:red"), null, "a fixer's deploy:red claim (D-039) stays a worker add");
+  assert.equal(labelRefusal("land", { remove: true }), null);
 });
 
 test("parity: decision: bodies and owner-only labels are refused; ordinary ones pass", () => {
