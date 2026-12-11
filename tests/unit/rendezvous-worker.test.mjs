@@ -365,6 +365,18 @@ const fromOrigin = (origin, init = {}) => new Request(route, {
   headers: { "cf-connecting-ip": "192.0.2." + (++originIp % 250), ...(origin ? { origin } : {}), ...(init.headers || {}) },
 });
 
+// G225 (#10994): the 405 carries the origin header like every other answer, so
+// a browser sees the 405 itself, not a CORS failure.
+test("Worker 405 echoes an allowed origin", async () => {
+  const { env } = originEnv();
+  for (const method of ["PUT", "DELETE", "PATCH"]) {
+    const res = await worker.fetch(fromOrigin("https://brycejmurrin.github.io", { method }), env);
+    assert.equal(res.status, 405, method);
+    assert.equal(res.headers.get("access-control-allow-origin"), "https://brycejmurrin.github.io", method);
+    assert.equal(res.headers.get("vary"), "Origin");
+  }
+});
+
 test("PR-04-1: the game's own origins are echoed, never a wildcard", async () => {
   const { env } = originEnv();
   for (const origin of ["https://brycejmurrin.github.io", "app://apex", "https://localhost",
