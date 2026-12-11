@@ -32,8 +32,8 @@ const location = { url: str(SCRIPT_URL, 1000),
   line: integer("ONE-based line"), column: integer("ONE-based column") };
 const IDEMPOTENT = new Set(["debugger_detach", "debugger_breakpoint", "debugger_remove_breakpoint", "debugger_exceptions", "debugger_collect_cancel"]);
 const COLLECTION_CONTROLS = new Set(["debugger_control", "debugger_evaluate", "debugger_properties"]);
-const def = (name, description, properties = {}, required = [], readOnlyHint = false) => ({ name, description,
-  inputSchema: { type: "object", properties, required, additionalProperties: false },
+const def = (name, description, properties = {}, required = [], readOnlyHint = false, inputSchemaExtras = {}) => ({ name, description,
+  inputSchema: { type: "object", properties, required, additionalProperties: false, ...inputSchemaExtras },
   annotations: { readOnlyHint, ...(readOnlyHint ? {} : { destructiveHint: DESTRUCTIVE.has(name), idempotentHint: IDEMPOTENT.has(name) }), openWorldHint: true } });
 export const TOOLS = [
   def("debugger_targets", "List targets at a local Chrome (--remote-debugging-port) or Node inspector (node --inspect-brk=PORT, incl. a node --test child) endpoint. Default: pages and node targets; targetType service_worker|worker|node|all. No browser is launched; endpoint defaults to the shared debug-chrome.mjs browser when it runs.", { endpoint, targetType: { type: "string", enum: ["page", "service_worker", "worker", "node", "all"] } }, [], true),
@@ -55,7 +55,8 @@ export const TOOLS = [
     { filter: { type: "string", maxLength: 1000 }, regex: { type: "boolean" }, includeAnonymous: { type: "boolean" }, limit: { type: "integer", minimum: 1, maximum: 200, description: "Rows to return (default 50)" } }, [], true),
   def("debugger_source", "Read a bounded script source excerpt. Lines and columns in this MCP are ONE-based.",
     { scriptId: str("Script id from debugger_scripts or a stack frame (or pass url)"), url: str("Exact script URL including query and fragment, or a repo-relative path that matches one distinct URL. Returns the resolved URL and its newest scriptId.", 1000),
-      startLine: integer("First line"), endLine: integer("Last line (alternative to count)"), count: integer("Line count, max 200", 1, 200) }, [], true),
+      startLine: integer("First line"), endLine: integer("Last line (alternative to count)"), count: integer("Line count, max 200", 1, 200) }, [], true,
+    { anyOf: [{ required: ["scriptId"] }, { required: ["url"] }] }),
   def("debugger_breakpoint", "Set a URL breakpoint, optionally conditional. ONE-based line/column; URL breakpoints survive reload. Pass the URL without its ?v= query (or a bare repo path) so a reload with a different ?v= still binds. Conditions execute page JavaScript on every hit. Setting the same location again replaces it. Empty locations + warning = wrong URL or script not parsed.",
     { url: str(SCRIPT_URL, 1000), line: integer("Source line"), column: integer("Source column"), condition: { type: "string", maxLength: 4000, description: "JavaScript evaluated in the frame on every hit; pauses when truthy" } }, ["url", "line"]),
   def("debugger_remove_breakpoint", "Remove a breakpoint created by this debugger session.", { id: str("Breakpoint id") }, ["id"]),
@@ -104,7 +105,8 @@ export const TOOLS = [
       children: { type: "boolean", description: "Auto-attach Node child processes the test spawns (NODE_OPTIONS bootloader)" },
       vmPauseBudget: integer("Script executions pause-bound before falling back to scriptParsed binding (default 300)", 1, 100000),
       vmTopLevel: { type: "boolean", description: "Bind probes in unnamed vm scripts by pausing each script before it runs (default true in the entry process: one short pause per script execution; false = bind off scriptParsed, which can miss a call in the load's own tick)" }, exceptions: { type: "string", enum: ["none", "uncaught", "all"], description: "Exception records (default uncaught)" },
-      maxValues: integer("Values kept per probe (default 20)", 1, 200), concurrency: integer("Parallel files (default 4)", 1, 8), timeoutMs: integer("Per-file kill deadline (default 120000)", 1000, 600000) }, []),
+      maxValues: integer("Values kept per probe (default 20)", 1, 200), concurrency: integer("Parallel files (default 4)", 1, 8), timeoutMs: integer("Per-file kill deadline (default 120000)", 1000, 600000) }, [], false,
+    { anyOf: [{ required: ["file"] }, { required: ["files"] }] }),
   def("debugger_run", "Execute potentially mutating JS while running. Returns immediately with operationId so a breakpoint cannot block resume. Read result via debugger_state. ALWAYS mutating: it has no allowSideEffects flag (only debugger_evaluate has one, default off). A new run abandons a pending/unknown one without cancelling its JS. A full runCapacity rejects new execution before dispatch.",
     { expression, awaitPromise: { type: "boolean", description: "Wait for a returned Promise in the background operation (default false)" },
       timeoutMs: integer("Response deadline in ms (default 600000). Past it the op is timedOut but still tracked and a late result is recorded", 1000, 600000) }, ["expression"]),
@@ -122,13 +124,23 @@ export const TOOLS = [
 // T12: parameter names agents guess. Accepted as aliases only when the tool has the real one;
 // any other unknown key is refused with the list of valid names.
 const ALIASES = { frameIndex: "frame", frame_index: "frame", mode: "state", token: "pauseToken", scriptUrl: "url", target_id: "targetId" };
+function branchRequired(args, properties, required) {
+  for (const key of required) if (!Object.hasOwn(args, key)) throw Error(`Missing argument: ${key}${properties[key]?.description ? ` (${properties[key].description.slice(0, 80)})` : ""}`);
+}
 function validate(tool, args) {
   if (!args || typeof args !== "object" || Array.isArray(args)) throw Error("arguments must be an object");
-  const { properties, required } = tool.inputSchema;
+  const { properties, required, anyOf } = tool.inputSchema;
   for (const [alias, real] of Object.entries(ALIASES)) {
     if (Object.hasOwn(args, alias) && !properties[alias] && properties[real] && !Object.hasOwn(args, real)) { args[real] = args[alias]; delete args[alias]; }
   }
-  for (const key of required) if (!Object.hasOwn(args, key)) throw Error(`Missing argument: ${key}${properties[key]?.description ? ` (${properties[key].description.slice(0, 80)})` : ""}`);
+  if (anyOf?.length) {
+    let mismatch;
+    for (const branch of anyOf) {
+      try { branchRequired(args, properties, branch.required || []); mismatch = undefined; break; }
+      catch (error) { mismatch = error; }
+    }
+    if (mismatch) throw mismatch;
+  } else branchRequired(args, properties, required);
   for (const [key, value] of Object.entries(args)) {
     const spec = properties[key];
     if (!spec) throw Error(key === "allowSideEffects" && tool.name === "debugger_run"
@@ -157,6 +169,15 @@ function check(spec, value, key) {
   if (spec.type === "integer" && (value < spec.minimum || value > spec.maximum)) throw Error(`Out of range: ${key}`);
   if (spec.type === "string" && (value.length < (spec.minLength || 0) || value.length > spec.maxLength)) throw Error(`Invalid length: ${key}`);
 }
+export function bindShutdownSignals(cleanup) {
+  for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => {
+    cleanup().catch(error => {
+      process.stderr.write(`${String(error?.message || error).slice(0, 2000)}\n`);
+      process.exitCode = 1;
+    }).finally(() => process.exit(process.exitCode || 0));
+  });
+}
+export { validate };
 // #8554 Node-target gaps, handled at the tool layer (re-tested live 2026-12-08, Node 22; a page target
 // cancels a debugger_run busy loop, smoke T10). Node dispatches no inspector command while a
 // Runtime.evaluate it is serving (a debugger_run) still executes, so cancel and pause time out behind
@@ -274,7 +295,7 @@ export async function serve() {
       process.exitCode = 1;
     }
   };
-  for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => { cleanup().finally(() => process.exit(process.exitCode || 0)); });
+  bindShutdownSignals(cleanup);
   for await (const line of input) {
     if (!line.trim()) continue;
     let msg;
