@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { compareToBaseline, envOf, readPageEnv, runnerCpu, summariseFrameMs, REGRESSION, ENV_KEYS, ENV_ID_KEYS, pickBaselineEntry, upsertBaselineEntry } from "../helpers/perf-frametime.mjs";
+import { compareToBaseline, envOf, readPageEnv, runnerCpu, summariseFrameMs, REGRESSION, ENV_KEYS, ENV_ID_KEYS, pickBaselineEntry, upsertBaselineEntry, ungatedNotice } from "../helpers/perf-frametime.mjs";
 
 const ENV = envOf({ renderer: "webgl2", api: "webgl2", adapter: "SwiftShader", browser: "chromium", browserVersion: "140.0.7339.16", viewport: { width: 844, height: 390, dpr: 1 }, cpu: "AMD EPYC 7763 64-Core Processor x4" });
 
@@ -99,6 +99,42 @@ test("each leg compares against its own (adapter, cpu) entry; an unknown environ
       assert.equal(r.baseline, null);
     }
   }
+});
+
+// #10894: a runner class the file does not name is ungated. The notice says so; the leg stays green.
+test("a recorded environment with no entry is no-baseline under strict and not, and the notice names the key, says UNGATED, and names the bless step", () => {
+  const XEON = { ...ENV, adapter: "ANGLE (Mesa, llvmpipe (LLVM 21.1.8 256 bits), OpenGL 4.5)", cpu: "Intel(R) Xeon(R) 6975P-C x4" };
+  const OTHER = { ...XEON, cpu: "AMD EPYC 9V74 80-Core Processor x4" };
+  const file = { env: XEON, metrics: { p50: 500, p95: 3700, p99: 4700, longTasks: 22, heapUsedMB: 72 } };
+  const measured = { p50: 99999, p95: 99999, p99: 99999, longTasks: 99, heapUsedMB: 200 };
+  const key = `${OTHER.adapter} | ${OTHER.cpu}`;
+  const bless = "bless this runner class (the existing CI bless job)";
+  for (const strict of [false, true]) {
+    const report = compareToBaseline(measured, file, OTHER, { strict });
+    assert.equal(report.outcome, "no-baseline", `strict=${strict}`);
+    assert.notEqual(report.outcome, "pass");
+    assert.deepEqual(report.regressions, []);
+    assert.deepEqual(report.deltas, {});
+    const notice = ungatedNotice(report);
+    assert.ok(notice);
+    // Exact lines: the key, UNGATED on the summary, the bless step, and no "pass" verdict word.
+    assert.equal(notice.warning, `::warning title=perf-frametime ungated::${key}: no baseline entry; frame time NOT compared; ${bless}`);
+    assert.equal(notice.summary, `UNGATED ${key}: no baseline entry; frame time NOT compared; ${bless}`);
+    assert.equal(notice.summary.slice(0, "UNGATED".length), "UNGATED");
+  }
+  const same = { p50: 500, p95: 3700, p99: 4700, longTasks: 22, heapUsedMB: 72 };
+  const pass = compareToBaseline(same, file, XEON, { strict: true });
+  assert.equal(pass.outcome, "pass");
+  assert.equal(ungatedNotice(pass), null, "a pass is not reported as ungated");
+  assert.equal(ungatedNotice({ outcome: "regressed", environment: key }), null);
+  assert.equal(ungatedNotice({ outcome: "env-drift", environment: key }), null);
+  assert.equal(ungatedNotice({ outcome: "not-comparable", environment: key }), null);
+  assert.equal(ungatedNotice(null), null);
+  // The notice does not widen a tolerance: the ratios stay the ones this file shipped.
+  assert.deepEqual(
+    [REGRESSION.p50Ratio, REGRESSION.p95Ratio, REGRESSION.p99Ratio, REGRESSION.longTasksDelta, REGRESSION.heapRatio],
+    [1.2, 1.25, 1.35, 8, 1.3],
+  );
 });
 
 test("a bless upserts only its own environment's entry and stamps the file", () => {
