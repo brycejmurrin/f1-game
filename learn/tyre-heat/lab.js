@@ -60,7 +60,11 @@
       const otherTemp = coldTrack ? 50 : 15;
       const other = runStint(sliding, load, elapsed, otherTemp);
       const { surface, core, grain, blister, surfacePoints, corePoints } = runStint(sliding, load, elapsed, trackTemp);
-      const inBand = t => t >= lower && t <= upper;
+      const displayC = t => Math.round(t * 10) / 10;
+      const inBand = t => {
+        const shown = displayC(t);
+        return shown >= lower && shown <= upper;
+      };
       const success = elapsed === 90 && inBand(surface) && inBand(core);
       const labels = [40, 65, 90, 105, 130].map(t => `<text x="50" y="${y(t) + 5}" text-anchor="end">${t}</text>`).join('');
       const grains = Math.ceil(grain * 9);
@@ -95,9 +99,9 @@
         <text x="424" y="183">Blisters · ${blisters ? 'present' : 'clear'}</text></g>`;
       let feedback = 'Both layers are in range. Move time to the end to check whether they stay there.';
       if (success) feedback = 'The tread and core both finish inside the illustrative working band.';
-      else if (surface > upper) feedback = 'The tread is too hot. Reduce sliding and compare the surface trace.';
-      else if (core > upper) feedback = 'The core is too hot. Reduce the sustained cornering workload.';
-      else if (core < lower || surface < lower) feedback = 'Advance time or raise the sustained workload. Watch how slowly the core responds.';
+      else if (!inBand(surface) && displayC(surface) > upper) feedback = 'The tread is too hot. Reduce sliding and compare the surface trace.';
+      else if (!inBand(core) && displayC(core) > upper) feedback = 'The core is too hot. Reduce the sustained cornering workload.';
+      else if (!inBand(core) || !inBand(surface)) feedback = 'Advance time or raise the sustained workload. Watch how slowly the core responds.';
       return {
         svg,
         metrics: [['Tread surface', `${surface.toFixed(1)} °C`], ['Tyre core', `${core.toFixed(1)} °C`], [`${otherTemp} °C track · tread`, `${other.surface.toFixed(1)} °C`], [`${otherTemp} °C track · core`, `${other.core.toFixed(1)} °C`]],
