@@ -7674,8 +7674,8 @@ function render(dt) {
   // of depth resolution for free.
   const _projMode = camId;
   const _nearM = (_projMode === "cockpit" || _projMode === "hood" || _projMode === "helmet") ? 0.3 : 0.9;
-  const _near = dbgCam && dbgCam.near > 0 ? dbgCam.near : cine ? FlybySeq.NEAR : (dbgCam ? 0.3 : _nearM);   // dbgCam.near: an onboard flyby seat (G328), the TV director (G329)
-  M4.perspectiveTo(_mProj, fovY, gfx.aspect, _near, farPlane);
+  const _near = cine ? FlybySeq.NEAR : (dbgCam ? 0.3 : _nearM), _nz = dbgCam?.near > 0 ? dbgCam.near : _near;   // dbgCam.near: a camera's own explicit plane (onboard flyby seat G328, TV director G329)
+  M4.perspectiveTo(_mProj, fovY, gfx.aspect, _nz, farPlane);
   if (homeTrack && !dbgCam) { const view = uiExperience.trackCamera(); _mProj[8] = view.shiftX; _mProj[9] = view.shiftY; }
   V3.rolledUpTo(_camUp, camEye, camTgt, feel.camRoll);
   M4.lookAtTo(_mView, camEye, camTgt, _camUp);
@@ -7763,7 +7763,7 @@ function render(dt) {
   // debug nicety: the live flyby and the EDITOR'S preview of the same shot ran
   // different lenses for months with nothing able to see it, because every hook
   // reported where the camera POINTED. Written after all five are resolved.
-  _lens.near = _near; _lens.far = farPlane; _lens.fovY = fovY;
+  _lens.near = _nz; _lens.far = farPlane; _lens.fovY = fovY;
   _lens.fog = _fogMul; _lens.cull = frame.cullDist; _lens.cine = cine;
   // Clear-night moon factor for cast shadows (0..1): 1 under a bright clear
   // moon, fading out as cloud rolls in or the road gets wet, forced 0 in fog.
