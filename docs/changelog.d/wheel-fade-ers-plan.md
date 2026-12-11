@@ -1,0 +1,1 @@
+Fixed: with brake thermal on, faded pads now lock the wheels later at the same pedal, and a locked wheel no longer heats its disc. A locked wheel no longer spins backwards. An ERS plan changed mid-sector now acts in that sector, and a sector that runs the battery flat under BOOST is learned as a BOOST sector.

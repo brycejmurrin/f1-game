@@ -226,3 +226,36 @@ test("forecast confidence uses n/2 sample scale", () => {
   const want = 1 - Math.exp(-4 / 2);
   assert.ok(Math.abs(conf - want) < 1e-12, `conf ${conf} vs n/2 scale ${want}`);
 });
+
+// #11033 G475: setPlan never cleared the per-car stamp, so a mid-sector change waited a sector.
+test("G475: setPlan mid-sector takes effect in that sector", () => {
+  const P = load();
+  const c = { _secIdx: 1, boostOn: false, energy: 0.8 };
+  assert.equal(P.toggleFor(c, false), false, "MANUAL ×3: stamped, no flip");
+  assert.equal(P.setPlan(["manual", "deploy", "manual"]), true);
+  assert.equal(P.toggleFor(c, false), true, "the new DEPLOY acts in the sector it was set in");
+  c.boostOn = true;
+  assert.equal(P.toggleFor(c, false), false, "and only once");
+  c.boostOn = false;   // the player overrides…
+  assert.equal(P.setPlan(["manual", "deploy", "manual"]), true, "…and re-applying the same plan");
+  assert.equal(P.toggleFor(c, false), false, "does not fight the player (the plan did not change)");
+});
+
+test("G475: a sector whose store ran flat under BOOST learns as boosted, not off", () => {
+  const P = load();
+  const c = { _secIdx: 0, boostOn: true, energy: 0.2 };
+  P.toggleFor(c, false); P.sectorExit(c, true, false);   // sector start: e0 = 0.2
+  P.toggleFor(c, false);
+  c.energy = 0; c.boostOn = false;                         // game.js: the empty tick releases the toggle
+  P.toggleFor(c, false);                                    // next step sees the release
+  P.sectorExit(c, true, false);
+  const s0 = P.learned()[0];
+  assert.equal(s0.on.n, 1, "the drain is billed to deploy");
+  assert.equal(s0.off.n, 0, "and not to off");
+  assert.ok(Math.abs(s0.on.mean + 0.2) < 1e-12, `dE ${s0.on.mean}`);
+  // A player who switches BOOST off with charge left is an ordinary "off" sector.
+  c._secIdx = 1; c.energy = 0.5; c.boostOn = true; P.toggleFor(c, false); P.sectorExit(c, true, false);
+  c.boostOn = false; P.toggleFor(c, false); c.energy = 0.55;
+  c._secIdx = 1; P.sectorExit(c, true, false);
+  assert.equal(P.learned()[1].off.n, 1, "a manual release with charge left stays off");
+});

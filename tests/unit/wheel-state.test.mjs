@@ -418,3 +418,75 @@ test("axleStep allocates no closures and its latScale matches the closure form b
     }
   }
 });
+
+// #11033 G470: pad fade cuts the torque the axle sees, not just the chassis correction,
+// and brake power is force × RIM speed, so a locked disc does no work.
+test("G470: a faded brake at the same pedal locks later than a cold one", () => {
+  const lockStep = (T0) => {
+    const { WheelState } = load();
+    WheelState.setEnabled(true); WheelState.setThermal(true, false);
+    const c = { speed: 28, vwF: 28, vwR: 28, kappaF: 0, kappaR: 0, brakeTF: T0, brakeTR: T0, brakeFade: 1 };
+    for (let i = 1; i <= 120; i++) {
+      WheelState.stepPlayer(c, opts({ braking: true, aReqF: -0.15 * i, aReqR: -0.05 * i, muLongF: 9, muLongR: 20 }));
+      if (c.wheelLock > 0.5) return i;
+    }
+    return Infinity;
+  };
+  const cold = lockStep(100), faded = lockStep(950);
+  assert.ok(Number.isFinite(cold), "the cold disc locks inside the ramp");
+  assert.ok(faded > cold + 10, `faded pads lock later at the same pedal ramp: cold step ${cold}, faded step ${faded}`);
+});
+
+test("G470: a locked wheel does not heat its disc; a rolling one under the same demand does", () => {
+  const run = (aReqF) => {
+    const { WheelState } = load();
+    WheelState.setEnabled(true); WheelState.setThermal(true, false);
+    const c = { speed: 28, vwF: 28, vwR: 28, kappaF: 0, kappaR: 0, brakeTF: 100, brakeTR: 100, brakeFade: 1 };
+    const T = [];
+    for (let i = 0; i < 60; i++) { WheelState.stepPlayer(c, opts({ braking: true, aReqF, muLongF: 9, muLongR: 20 })); T.push(c.brakeTF); }
+    return { c, T };
+  };
+  const locked = run(-40);
+  assert.ok(locked.c.vwF < 0.5, `the front is locked: vwF ${locked.c.vwF}`);
+  const tail = locked.T.slice(20);
+  assert.ok(tail.every((t, i) => i === 0 || t <= tail[i - 1]), `a locked disc only cools: ${tail[0]} → ${tail[tail.length - 1]}`);
+  const rolling = run(-8);
+  assert.ok(rolling.c.vwF > 20, "inside capacity the rim rolls");
+  assert.ok(rolling.T[59] > locked.T[59] + 5, `rolling disc heats: ${rolling.T[59]} vs locked ${locked.T[59]}`);
+});
+
+test("G470: with the disc cold, thermal ON changes nothing (shortfall and lock match thermal OFF)", () => {
+  const run = (thermal) => {
+    const { WheelState } = load();
+    WheelState.setEnabled(true); WheelState.setThermal(thermal, false);
+    const c = { speed: 28, vwF: 28, vwR: 28, kappaF: 0, kappaR: 0, brakeTF: 100, brakeTR: 100 };
+    const r = WheelState.stepPlayer(c, opts({ braking: true, aReqF: -6, aReqR: -4, muLongF: 9, muLongR: 20 }));
+    return [r.shortfall, c.kappaF, c.kappaR];
+  };
+  assert.deepEqual(run(true), run(false));
+});
+
+// #11033 G471: the runaway brake branch stopped vw crossing vx only; nothing floored it at 0.
+test("G471: a 1 s lock-up never spins the rim backwards (vw ≥ 0)", () => {
+  const { WheelState } = load();
+  const st = { vw: 28, kappa: 0 }, out = {};
+  let minVw = Infinity;
+  for (let i = 0; i < 60; i++) {
+    WheelState.axleStep(st, { dt: DT, vx: 28, aReq: -40, muLong: 9 }, out);
+    st.vw = out.vw; st.kappa = out.kappa;
+    minVw = Math.min(minVw, out.vw);
+  }
+  assert.ok(minVw >= 0, `axleStep vw ≥ 0, got ${minVw}`);
+  assert.equal(out.vw, 0, "fully locked: the rim stands still");
+  assert.equal(out.kappa, -1, "κ saturates at −1, not past it");
+  WheelState.setEnabled(true);
+  const c = { speed: 28, vwF: 28, vwR: 28, kappaF: 0, kappaR: 0 };
+  for (let i = 0; i < 60; i++) {
+    WheelState.stepPlayer(c, opts({ braking: true, aReqF: -40, aReqR: -40, muLongF: 9, muLongR: 9 }));
+    assert.ok(c.vwF >= 0 && c.vwR >= 0, `stepPlayer step ${i}: vwF ${c.vwF} vwR ${c.vwR}`);
+  }
+  // At walking pace the KAPPA_VMIN floor must not push a braked rim below 0 either.
+  const slow = { vw: 1, kappa: -0.9 }, o2 = {};
+  WheelState.axleStep(slow, { dt: DT, vx: 1, aReq: -0.5, muLong: 34 }, o2);
+  assert.ok(o2.vw >= 0, `torque-limited branch at 1 m/s: vw ${o2.vw}`);
+});

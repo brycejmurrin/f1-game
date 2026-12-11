@@ -31,8 +31,13 @@ const EnergyPlan = (function () {
   let current = NEUTRAL.slice();
   // Per car: the sector the plan last acted on (or found already satisfied),
   // so it fires at most once per entry.
-  const seen = new WeakMap();
+  // A new plan drops every stamp (#11033 G475): a mid-sector MANUAL→DEPLOY acts this sector.
+  let seen = new WeakMap();
   const secE0 = new WeakMap();   // per car: battery at its sector start (#1629)
+  // Per car: BOOST as the last step saw it, and whether this sector's store ran
+  // flat under it — game.js releases the toggle on the empty tick, so boostOn
+  // at the exit alone would bill that drain to "off" (#11033 G475).
+  const wasOn = new WeakMap(), drained = new WeakMap();
 
   /** A clean 3-entry plan, or null when `p` is not one. */
   function clean(p) {
@@ -45,6 +50,7 @@ const EnergyPlan = (function () {
   function setPlan(p) {
     const c = clean(p);
     if (!c) return false;
+    if (c.some((v, i) => v !== current[i])) seen = new WeakMap();
     current = c;
     return true;
   }
@@ -59,7 +65,11 @@ const EnergyPlan = (function () {
 
   /** Per step for the local player car: true on the step the plan flips BOOST. */
   function toggleFor(c, tt) {
-    if (!c || tt) return false;
+    if (!c) return false;
+    const on0 = !!c.boostOn;
+    if (wasOn.get(c) && !on0 && !(c.energy > 0)) drained.set(c, true);
+    wasOn.set(c, on0);
+    if (tt) return false;
     const sec = c._secIdx;
     if (sec == null) return false;
     if (seen.get(c) === sec) return false;
@@ -113,8 +123,9 @@ const EnergyPlan = (function () {
   /** game.js, the player at a sector change. A WeakMap, not a car field: cars sit at V8's fast-property cap. */
   function sectorExit(c, fwd, tt) {
     const e0 = secE0.get(c);
-    if (fwd && !tt && e0 != null) learn(c._secIdx, c.energy - e0, !!c.boostOn);
+    if (fwd && !tt && e0 != null) learn(c._secIdx, c.energy - e0, !!c.boostOn || !!drained.get(c));
     secE0.set(c, c.energy);
+    drained.delete(c);
   }
   /** __apex.ersForecast; `o` = {override, reset}. */
   function report(c, o) {

@@ -241,6 +241,7 @@ const WheelState = (function () {
       const a = 1 - Math.exp(-travel / KAPPA_RELAX_M);
       const k0 = Number.isFinite(state.kappa) ? clamp(state.kappa, -KAPPA_MAX, KAPPA_MAX) : kappa;
       vw = vx + (k0 + (kStar - k0) * a) * Math.max(Math.abs(vx), KAPPA_VMIN);
+      if (vx >= 0 && aReq < 0 && vw < 0) vw = 0;   // the KAPPA_VMIN floor must not push a braked rim below 0 (G471)
       // Recompute Fx at the relaxed state for telemetry.
       kappa = clamp(kappaOf(vw, vx), -KAPPA_MAX, KAPPA_MAX);
       const kn2 = kappa / KAPPA_PEAK;
@@ -256,6 +257,8 @@ const WheelState = (function () {
       if (vx >= 0 && vw < vx && vw1 > vx) vw1 = vx;
       if (vx < 0 && vw < vx && vw1 > vx) vw1 = vx;
       if (vx < 0 && vw > vx && vw1 < vx) vw1 = vx;
+      // A brake stops the rim; it never spins it backwards under a forward-rolling body (#11033 G471).
+      if (vx >= 0 && aReq < 0 && vw1 < 0) vw1 = 0;
       vw = vw1;
       kappa = clamp(kappaOf(vw, vx), -KAPPA_MAX, KAPPA_MAX);
     }
@@ -297,18 +300,20 @@ const WheelState = (function () {
     const dt = opts.dt;
     sync(c, dt);
     const vx = c.speed || 0;
-    let thermalKeep = 1;
-    if (thermalEnabled()) {
-      const b = opts.braking, wF = b ? Math.max(-opts.aReqF, 0) : 0, wR = b ? Math.max(-opts.aReqR, 0) : 0;
-      c.brakeTF = discStep(c.brakeTF, wF * vx, vx, dt);
-      c.brakeTR = discStep(c.brakeTR, wR * vx, vx, dt);
-      const fF = fadeOf(c.brakeTF), fR = fadeOf(c.brakeTR);
-      c.brakeFade = wF + wR > 1e-6 ? (fF * wF + fR * wR) / (wF + wR) : Math.min(fF, fR);
-      if (b) thermalKeep = c.brakeFade;
-    }
     let aReqF = +opts.aReqF || 0, aReqR = +opts.aReqR || 0;
     // The chassis integrated the original demand, so include pressure/torque cuts in its correction.
     const want = Math.abs(aReqF) + Math.abs(aReqR);
+    if (thermalEnabled()) {
+      // Brake power is force × RIM speed: a locked disc does no work and does not heat (#11033 G470).
+      const b = opts.braking, wF = b ? Math.max(-aReqF, 0) : 0, wR = b ? Math.max(-aReqR, 0) : 0;
+      c.brakeTF = discStep(c.brakeTF, wF * Math.abs(c.vwF), vx, dt);
+      c.brakeTR = discStep(c.brakeTR, wR * Math.abs(c.vwR), vx, dt);
+      const fF = fadeOf(c.brakeTF), fR = fadeOf(c.brakeTR);
+      c.brakeFade = wF + wR > 1e-6 ? (fF * wF + fR * wR) / (wF + wR) : Math.min(fF, fR);
+      // Faded pads clamp less torque at the same pedal: the axle sees the faded demand, so
+      // it locks later, and the undelivered fade reaches the chassis through `ach` below.
+      if (b) { if (aReqF < 0) aReqF *= fF; if (aReqR < 0) aReqR *= fR; }
+    }
     if (assistLevel() !== "off") {
       const A = ASSIST[_level];
       const lf = c._absF || (c._absF = { on: 0, t: 0 });
@@ -356,7 +361,6 @@ const WheelState = (function () {
     c.slipFactor = Math.sqrt(Math.max(0, 1 - c.axFracR * c.axFracR));
 
     _results.shortfall = want > 1e-6 ? clamp(1 - (_fOut.ach + _rOut.ach) / want, 0, 1) : 0;
-    if (thermalKeep < 1) _results.shortfall = 1 - (1 - _results.shortfall) * thermalKeep;
     _results.latScaleF = clamp(_fOut.latScale != null ? _fOut.latScale : 1, 0.05, 1);
     _results.latScaleR = clamp(_rOut.latScale != null ? _rOut.latScale : 1, 0.05, 1);
     _results.fxF = _fOut.fx || 0;
