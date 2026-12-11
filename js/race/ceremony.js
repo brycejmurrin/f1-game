@@ -39,7 +39,11 @@ var RaceCeremony = (function () {
     if (typeof ResultsStory !== "undefined" && ResultsStory.summary) {
       return ResultsStory.summary(order || [], meta || {}).podium.length;
     }
-    return (order || []).filter((c) => c && !c.retired && !c.dsq && c.classified !== false).slice(0, 3).length;
+    // Career.scored is the one classified-and-not-DSQ predicate (#10580). Career is
+    // a lazy bundle, so a quick race before it lands keeps the same rule inline.
+    const scored = typeof Career !== "undefined" ? Career.scored
+      : (c) => !c.dsq && (c.classified != null ? !!c.classified : !c.retired);
+    return (order || []).filter((c) => c && scored(c)).slice(0, 3).length;
   }
 
   function get() { return _api; }

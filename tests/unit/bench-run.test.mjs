@@ -520,3 +520,21 @@ test("bench-run: a livery edit that throws still removes the GPU hooks and stops
   rafs.slice().forEach((fn) => fn(16));
   assert.equal(rafs.length, queued, "the record loop requests no further frame");
 });
+
+// #10618 T4: a leg with no phases, fill, mirror or entry leaves every median null (BenchSummary mid()); the rendered
+// summary rows read "–", never the literal "null".
+test("bench-run summary rows render a leg with no phases without the text \"null\" (#10618)", () => {
+  const ctx = { performance: { now: () => 0 } };
+  const B = benchIn(ctx);
+  const sum = vm.runInNewContext("BenchSummary", ctx).summarize([{ path: "webgl2", api: "webgl2", state: "done", gpuTest: { phases: [] } }]);
+  const rows = J(B.summaryRows(sum));
+  assert.ok(rows.length >= 6, "the fixed rows render");
+  const cells = rows.flatMap(([, c]) => c);
+  assert.deepEqual(cells.filter((c) => c.includes("null") || c.includes("undefined")), [], "no cell prints a missing median");
+  assert.deepEqual(rows.find((r) => r[0] === "fill (ms per full frame)"), ["fill (ms per full frame)", ["–"]]);
+  assert.deepEqual(rows.find((r) => r[0] === "race entry cold / warm (ms)"), ["race entry cold / warm (ms)", ["– / –"]]);
+  // A real leg still prints its numbers.
+  const real = J(B.summaryRows(S.summarize([leg("webgpu", [8, 12])])));
+  assert.deepEqual(real.find((r) => r[0] === "default"), ["default", ["8 / 12"]]);
+  assert.deepEqual(real.find((r) => r[0] === "fill (ms per full frame)"), ["fill (ms per full frame)", ["6"]]);
+});

@@ -185,6 +185,7 @@ The test runner and the release pipeline: what to run, how to run it in the back
 | **ci/lib/merge-status.mjs** | The merge-gate `gate` commit status (land.yml): its state, age, measured tip and the STALE / REFUSED / ARM-RACE flags. | — |
 | **ci/live-run-check.mjs** | Prints WARN if this branch has in-progress ci.yml runs (3 s API lookup); exit 0 always. | check-changes |
 | **ci/nightly-group.mjs** | Pick the browser GROUP tonight's scheduled ci.yml run should cover. | — |
+| **ci/orch-launch.mjs** | Orchestrator launch/archive/notifications: `prep` writes create_session args, `digest` one line per result. | dispatcher |
 | **ci/pages-rearm.mjs** | Re-arm the Pages train when its queue dropped the deploy tip's own run (#5530). | — |
 | **ci/path-overlap.mjs** | Advisory delegation overlap against open-PR diffs and supplied sibling briefs; GET-only, never a reservation. | steward |
 | **ci/playwright-occupancy.mjs** | Classifies process-table lines for Playwright occupancy — the MCP lock oracle; an idle server is not busy. | check-changes |
@@ -195,6 +196,7 @@ The test runner and the release pipeline: what to run, how to run it in the back
 | **ci/ready-gate.mjs** | Pre-flip gate: open draft, Plan closed, Structural guards or the local tooling-fast stamp green on the tip, memory ok. | steward |
 | **ci/remote-group.mjs** | One test:* browser group on 4 llvmpipe runners (browser-group.yml), time-packed shards; line per shard, then `= group`. | check-changes |
 | **ci/run-group.mjs** | Runs every node `npm run test:<group>` from tests/groups.json; `--skip-tf` drops what the guards shards ran. | — |
+| **ci/sentinel-reconcile.mjs** | PR sentinel reconcile: one line per PR (head, state, labels, CI verdict, merged_at) from one pull GET + ci-watch. | dispatcher |
 | **ci/session-status.mjs** | Prints the branch's handoff block (sessions, commits, dirty/unpushed, verdicts, live run); `--pr` adds live PR state. | check-changes |
 | **ci/session-transcript.mjs** | Digest saved `list_events` pages into a timeline: prompts, replies, commands, MCP calls, subagents, errors. | steward |
 | **ci/ship-pr.mjs** | Runs ready-gate on a draft PR; on a pass prints the two `gh api` REST calls that land it, or makes them (--apply). | ship |
@@ -792,6 +794,7 @@ Per-agent PreToolUse hooks the agent cards wire (`hooks:` frontmatter): read-onl
 | **ci/base-green.sh** | Was this commit gated green? Prints `green`, `red` or `unknown` for a sha from its ci.yml / pages.yml runs. |
 | **ci/base-verdict.sh** | Whose red is it? One line naming the last deploy-branch CI verdict below this head, with its failed job names. |
 | **ci/behind-ship.mjs** | Print how many commits a PR head is behind the ship branch; warn over 10, never fail. |
+| **ci/board-log.mjs** | Appends one launch row (`#n model — why (session_…)`) to the live Board block's models: line on #1780; idempotent. |
 | **ci/child-health.mjs** | Quota watchdog: which open PRs name a child session that died (usage limit, failed turn, lost worker) as owner. |
 | **ci/ci-coverage.mjs** | What does the deploy gate execute? Resolves every `npm run test:*` / by-path invocation in `ci.yml` against the specs. |
 | **ci/ci-pr-base.sh** | The base a pull_request checkout diffs against: the test commit's FIRST PARENT, else the fallback given. |
@@ -866,6 +869,7 @@ Per-agent PreToolUse hooks the agent cards wire (`hooks:` frontmatter): read-onl
 | **ci/tooling-fast-select.mjs** | tooling-fast's `--changed` selection: selectToolingFastChanged, selectSyncMerge, guardsScope, the pin index. |
 | **ci/tooling-fast.mjs** | Structural floor or `--changed` edit loop, `--jobs=N`; `--bg` detaches, prints a waiter; `--last` re-reads; exports it. |
 | **ci/tooling-timings.mjs** | Refresh tests/data/tooling-fast-timings.json from CI: median per-file durations out of green guards-shard logs. |
+| **ci/transcript-digest.mjs** | Fetch-many digest: a manifest of sessions and their saved `list_events` pages → redacted numbers-only digests. |
 | **ci/verify-change.mjs** | ONE diff-aware `--fast` gate; `tooling-fast --changed` is the local floor, CI runs the tiers; plan JSON has the budget. |
 | **lib/circuit-scope.cjs** | `scope(ids)` keeps the circuits APEX_CIRCUITS names (all when unset); audit `--all` and sweep loops read it. |
 | **lib/stale-rows.mjs** | Which stale baseline rows a fleet sweep fails: all locally, a PR's own circuits on a PR, none on the train (#2183). |

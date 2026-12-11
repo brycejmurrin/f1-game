@@ -258,6 +258,28 @@ test("#8056 P3: session-reader and finding-verifier may lead with PARTIAL <reaso
     new RegExp(esc(`The card's example row, verbatim: ${card}.`)), "the refusal quotes the card's own example row");
 });
 
+// #10570 (#10553, fleet transcript review finding 7): a refused reporter re-emitted the same bad row because the
+// refusal did not say which line failed or what a row looks like. Every refusal now names the expected row shape and
+// the first offending line, with the same labels, so a reporter fixes the right line in one try.
+test("#10570: every refusal prints the expected row shape and the first offending line", () => {
+  const verifierShape = "Expected row shape: CLAIM <n> | CONFIRMED|STALE|REFUTED|NEEDS-BROWSER | evidence: ...";
+  const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // wrong shape: the FIRST bad row, not a later one
+  const shape = stop("finding-verifier", `${claim(1)}\nCLAIM 2 | WRONG | x\nCLAIM 3 | ALSO-WRONG | y\nrefuted: 0/3 stale: 0/3${TU}`);
+  blocks(shape, new RegExp("^(?!.*ALSO-WRONG).*" + esc(verifierShape) + ".*First offending line: 'CLAIM 2 \\| WRONG \\| x'\\."),
+    "row shape, and only the first bad row");
+  // over the cap: the first row past it
+  const many = Array.from({ length: 31 }, (_, i) => known(i + 1)).join("\n");
+  const cap = stop("prior-art-scout", many + "\nsources read: x\nnot read: none");
+  blocks(cap, /Expected row shape: KNOWN file:line — claim — where recorded.*First offending line: 'KNOWN x\/a\.js:31 — claim — PR #31 — OPEN'\./, "cap");
+  // no row at all: the shape, nothing to quote
+  blocks(stop("code-hunter", "All clear.\ncovered: a\nnot covered: b\nmeasured: none" + TU), /no FINDING row.*Expected row shape: FINDING <n> \| bug/, "no row");
+  // a missing required line: the card's own line for it, and the offending line named as absent
+  const need = stop("code-hunter", finding(1) + "\ncovered: a\nnot covered: b\nmeasured: none");
+  blocks(need, /missing the required line matching \/\^tools used:.*Expected line, as the card shows it: tools used: lsp \d+ · grep \d+ · read \d+.*First offending line: none \(the line is absent\)\./, "need");
+  for (const r of [shape, cap, need]) assert.equal(r.json.reason.split("\n").length, 1, "still one paragraph");
+});
+
 // #9191 (#9173 F9): a card's example rows are the shape a reporter copies, so each one must pass the hook's own
 // row regex. The table is read from the hook with Python's ast (never a JS copy of a Python regex) and matched with
 // Python's re, exactly as the hook does. An example row is a line (stripped like the hook's lines()) that starts

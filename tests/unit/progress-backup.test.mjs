@@ -229,3 +229,77 @@ test("LEARN medals survive Progress transfer and merge without inflating attempt
   assert.deepEqual(target.disk(key), { "aero|classic": { best: 22, medal: "gold", n: 4 }, "grip|dry": { best: 5, medal: null, n: 2 } });
   assert.equal(target.P.apply(progress).applied, 0);
 });
+
+test("#10482: an oversized TT medal object is truncated at the circuit and class caps", () => {
+  const row = Object.fromEntries(Array.from({ length: 100 }, (_, i) => ["cls" + i, "gold"]));
+  const medals = Object.fromEntries(Array.from({ length: 300 }, (_, i) => ["c" + i, row]));
+  const out = device({ "ttMedals.v1": medals }).P.collect().ttMedals;
+  assert.equal(Object.keys(out).length, 256, "circuits capped at 256");
+  assert.equal(Object.keys(out.c0).length, 64, "classes capped at 64 per circuit");
+  const b = device();
+  b.P.apply({ ttMedals: medals });
+  assert.equal(Object.keys(b.disk("ttMedals.v1")).length, 256, "an import is capped too");
+  const junk = Object.fromEntries([...Array.from({ length: 300 }, (_, i) => ["j" + i, null]), ["monza", { all: "gold" }]]);
+  assert.deepEqual(device({ "ttMedals.v1": junk }).P.collect().ttMedals, { monza: { all: "gold" } }, "the cap counts kept rows");
+  const full = device({ "ttMedals.v1": Object.fromEntries(Array.from({ length: 256 }, (_, i) => ["c" + i, { all: "bronze" }])) });
+  full.P.apply({ ttMedals: { extra: { all: "gold" }, c0: { all: "gold" } } });
+  const merged = full.disk("ttMedals.v1");
+  assert.equal(Object.keys(merged).length, 256, "a merge stays at the cap");
+  assert.equal(merged.c0.all, "gold", "an existing circuit still upgrades");
+});
+
+// #10482 guard units (here because a new test file needs tests/groups.json, outside this batch's scope): the STRATEGY
+// pin reads (pit-strategy.js, the session-stub PitLane) and TitleMenu.wireEarly must not throw when a global they read
+// is missing or throws. Test VMs set G.store without loading GameStore.
+
+const fakeStore = () => {
+  const values = new Map();
+  return { values, get: (k, d) => (values.has(k) ? values.get(k) : d), set: (k, v) => { values.set(k, v); return true; } };
+};
+
+test("PitStrategy pin reads do not throw with G.store set and no GameStore global", () => {
+  const ctx = vm.createContext({ M4: { clamp: (v, a, b) => Math.max(a, Math.min(b, v)) }, PitGeom: { STRAIGHT_V: 80 } });
+  vm.runInContext(read("js/race/pit-strategy.js"), ctx, { filename: absSrc("js/race/pit-strategy.js") });
+  const G = { store: fakeStore(), track: { def: { id: "monza" } } };
+  const s = vm.runInContext("PitStrategy", ctx).create(G, {});
+  assert.equal(s.pinnedStops("monza"), null);
+  assert.doesNotThrow(() => s.setPinnedStops(1, "monza"));
+  assert.equal(G.store.values.size, 0, "no GameStore, no write");
+});
+
+test("the title PitLane stub's pin reads do not throw with G.store set and no GameStore global", () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(read("js/race/session-stub.js"), ctx, { filename: absSrc("js/race/session-stub.js") });
+  const lane = vm.runInContext("PitLane", ctx).create({ store: fakeStore() });
+  assert.equal(lane.pinnedStops("monza"), null);
+  assert.doesNotThrow(() => lane.setPinnedStops(2, "monza"));
+});
+
+test("the title PitLane stub still reads the pin through GameStore when it is loaded", () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(read("js/race/session-stub.js"), ctx, { filename: absSrc("js/race/session-stub.js") });
+  const calls = [];
+  ctx.GameStore = { pitPlan: { get: (_G, id) => (calls.push(["get", id]), 1), set: (_G, v, id) => calls.push(["set", v, id]) } };
+  const lane = vm.runInContext("PitLane", ctx).create({});
+  assert.equal(lane.pinnedStops("spa"), 1);
+  lane.setPinnedStops(0, "spa");
+  assert.deepEqual(calls, [["get", "spa"], ["set", 0, "spa"]]);
+});
+
+test("TitleMenu.wireEarly still wires HELP when PedalTravel.watchButtonProfile throws", () => {
+  const door = { id: "mb-help", removeAttribute() {}, setAttribute() {}, getAttribute: () => null, hasAttribute: () => false }, camera = { prepend(node) { this.hint = node; } };
+  const sheet = { hidden: true, addEventListener() {}, querySelector: () => camera };
+  const doc = { createTextNode: data => ({ data }), getElementById: id => (id === door.id ? door : null) };
+  const warned = [];
+  const ctx = vm.createContext({
+    Log: { info() {}, warn: (...a) => warned.push(a.join(" ")) },
+    PedalTravel: { watchButtonProfile() { throw new Error("migrate failed"); } },
+  });
+  vm.runInContext(read("js/ui/title-menu.js"), ctx, { filename: absSrc("js/ui/title-menu.js") });
+  const TitleMenu = vm.runInContext("TitleMenu", ctx);
+  assert.doesNotThrow(() => TitleMenu.wireEarly(doc, sheet, null));
+  assert.equal(typeof door.onclick, "function", "HELP is wired");
+  door.onclick();
+  assert.equal(sheet.hidden, false, "HELP opens");
+  assert.equal(warned.length, 1, "the throw is logged once");
+});

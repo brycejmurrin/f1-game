@@ -4,15 +4,15 @@
  * @section runner
  * @skill steward
  *
- * AGENTS.md rule 8/9 and the flake policy: re-run a failed job at most once, and
- * only for infra/timeout. The trap this closes (2026-10-15, PR #1800): a base
- * update superseded run 38656987018 — ci.yml's PR concurrency group is
- * `ci-<head.ref>` with cancel-in-progress — so it read "cancelled, 0 failed",
+ * AGENTS.md rule 8/9 and the flake policy: re-run only a run cancelled with zero
+ * failed jobs, at most once; a failed job gets a fresh commit, never a re-run. The trap this closes (2026-10-15, PR #1800): a base
+ * update superseded run 38656987018 — ci.yml's PR concurrency group (then keyed
+ * on the head ref, now `ci-pr-<n>`) cancels in progress — so it read "cancelled, 0 failed",
  * which looks like a timeout. Re-running it put a run for the OLD head_sha back
  * into that group, and it cancelled the fresh run on the new head. A superseded
  * PR run must never be re-run; watch the new head's run instead.
  *
- *   node tools/ci/ci-rerun.mjs <run_id>            # re-run the failed jobs (default) after the checks
+ *   node tools/ci/ci-rerun.mjs <run_id>            # re-run the cancelled/failed jobs (default) after the checks
  *   node tools/ci/ci-rerun.mjs <run_id> --all      # re-run the whole run
  *   node tools/ci/ci-rerun.mjs <run_id> --dry-run  # print the verdict, POST nothing
  *   node tools/ci/ci-rerun.mjs <run_id> --again    # allow a run already on attempt ≥ 2 (say why in the PR)
@@ -22,6 +22,8 @@
  *   - the run concluded success (nothing to re-run)
  *   - the run is a pull_request run whose head_sha is no longer its PR's head (superseded)
  *   - a newer run of this workflow exists for the same PR and head (#6081)
+ *   - any job concluded failure or timed_out, or the jobs could not be read (#10584):
+ *     merge-gate and rule 9 refuse a green that took attempt 2, so push a fresh commit
  *   - run_attempt ≥ 2 without --again (the one-re-run rule)
  * Exit: 0 posted (or --dry-run ok), 1 refused, 2 bad args, 3 no token / API error.
  *
@@ -38,19 +40,28 @@ import { api, REPO } from "./github-api.mjs";   // import-safe GET (token on std
 import { githubToken, NO_TOKEN_HINT } from "./github-token.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
 
+const FAILED_JOB = new Set(["failure", "timed_out"]);
+
 /** Pure verdict. `run` is a GET-a-workflow-run body; `prHead` the PR's current
- *  head sha (null when the run is not a PR run or the PR could not be read). */
-export function decide(run, prHead, { again = false, latestRunId } = {}) {
+ *  head sha (null when the run is not a PR run or the PR could not be read);
+ *  `jobs` the run's latest-attempt jobs (null when they could not be read). */
+export function decide(run, prHead, { again = false, latestRunId, jobs } = {}) {
   if (!run || typeof run !== "object") return { ok: false, reason: "no run" };
   if (run.status !== "completed") return { ok: false, reason: `run is ${run.status || "not completed"} — GitHub refuses a re-run until every job ends` };
   if (run.conclusion === "success") return { ok: false, reason: "run already succeeded — nothing to re-run" };
+  const group = prNumberOf(run) ? `ci-pr-${prNumberOf(run)}` : null;
   if (run.event === "pull_request" || run.event === "pull_request_target") {
     if (!prHead) return { ok: false, reason: "PR run but the PR head could not be read — refusing rather than risk cancelling a newer run" };
     if (prHead !== run.head_sha) {
-      return { ok: false, reason: `superseded: run head ${String(run.head_sha).slice(0, 9)} ≠ PR head ${prHead.slice(0, 9)} — re-running it would join ci-<head.ref> and cancel the live run; watch the new head instead` };
+      return { ok: false, group, reason: `superseded: run head ${String(run.head_sha).slice(0, 9)} ≠ PR head ${prHead.slice(0, 9)} — re-running it would join ${group || "ci-pr-<n>"} and cancel the live run; watch the new head instead` };
     }
     if (!latestRunId) return { ok: false, reason: "could not establish the latest workflow run for this PR head" };
     if (latestRunId !== run.id) return { ok: false, reason: `superseded by run ${latestRunId} on the same PR head` };
+  }
+  if (!Array.isArray(jobs)) return { ok: false, reason: "the run's jobs could not be read — refusing rather than re-run a red" };
+  const failed = jobs.filter((j) => FAILED_JOB.has(j?.conclusion)).map((j) => j.name);
+  if (failed.length) {
+    return { ok: false, failed, group, reason: `${failed.length} job(s) failed (${failed.slice(0, 3).join(", ")}) — a re-run green is a red (rule 9) and merge-gate refuses it; push a fresh commit, whose run replaces this one in ${group || "its concurrency group"}` };
   }
   if ((run.run_attempt || 1) >= 2 && !again) return { ok: false, reason: `already re-run (attempt ${run.run_attempt}) — the one-re-run rule; pass --again only with a reason in the PR` };
   return { ok: true, reason: `run ${run.id} on ${String(run.head_sha).slice(0, 9)} (attempt ${run.run_attempt || 1}, ${run.conclusion})` };
@@ -86,6 +97,18 @@ export function latestPrRunId(run, pr, get = api) {
   return null;
 }
 
+/** Every job of the run's latest attempt, or null when any page cannot be read. */
+export function runJobs(id, get = api) {
+  const jobs = [];
+  for (let page = 1; page <= 10; page++) {
+    const { json, error } = get(`actions/runs/${id}/jobs?per_page=100&page=${page}`);
+    if (error || !Array.isArray(json?.jobs) || !Number.isInteger(json.total_count)) return null;
+    jobs.push(...json.jobs);
+    if (jobs.length >= json.total_count || json.jobs.length < 100) return jobs;
+  }
+  return null;
+}
+
 function post(pathQs, { run = spawnSync, env = process.env } = {}) {
   const token = githubToken({ env });
   if (!token) return { error: NO_TOKEN_HINT };
@@ -101,7 +124,7 @@ function post(pathQs, { run = spawnSync, env = process.env } = {}) {
 async function main(argv) {
   exitIfHelp(argv, `usage: node tools/ci/ci-rerun.mjs <run_id> [--all] [--dry-run] [--again]
   Re-runs a CI run's failed jobs (--all: the whole run) only when it is completed, not green,
-  the latest applicable run on the current PR head, and not already re-run.
+  has no failed job (a zero-failure cancel), the latest applicable run on the current PR head, and not already re-run.
   Exit: 0 posted / dry-run ok, 1 refused, 2 bad args, 3 no token or API error.`);
   const id = argv.find((a) => /^\d+$/.test(a));
   const unknown = argv.find((a) => a.startsWith("-") && !["--all", "--dry-run", "--again"].includes(a));
@@ -113,7 +136,7 @@ async function main(argv) {
   const n = prNumberOf(run);
   if (n) { const p = api(`pulls/${n}`); if (!p.error) prHead = p.json?.head?.sha || null; }
   const latestRunId = n && prHead === run.head_sha ? latestPrRunId(run, n) : null;
-  const v = decide(run, prHead, { again: argv.includes("--again"), latestRunId });
+  const v = decide(run, prHead, { again: argv.includes("--again"), latestRunId, jobs: runJobs(run.id) });
   if (!v.ok) { console.log(`= rerun refused — ${v.reason}`); return 1; }
   if (argv.includes("--dry-run")) { console.log(`= rerun ok (dry run) — ${v.reason}`); return 0; }
   const res = post(`actions/runs/${id}/${argv.includes("--all") ? "rerun" : "rerun-failed-jobs"}`);

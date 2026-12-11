@@ -13,9 +13,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import vm from "node:vm";
 import { seedLogGlobal } from "../helpers/seed-log.mjs";
 import { seedStoreGlobal } from "../helpers/seed-store.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { absSrc } from "../helpers/abs-src.mjs";
 seedLogGlobal();
 seedStoreGlobal();
 const SRC = fs.readFileSync(path.join(ROOT, "js/perf/governor.js"), "utf8");
@@ -208,4 +210,26 @@ test("#7885: a one-evaluation shed whose verify is still over the line latches (
   for (; i < 400 && PerfGov.autoTier() < 2; i++) PerfGov.tick([30, 24, 24, 24, 24][PerfGov.autoTier()] + [0, 1, -1, 0][i % 4]);
   assert.equal(PerfGov.autoTier(), 2, "the second shed was taken");
   assert.equal(PerfGov.phoneSlowLatch(), true, "the first shed's still-over verify latched");
+});
+
+test("P4 (#10522): a failed LOD-reach step does not skip the LOD rung in the next race", () => {
+  const raw = { "apex26.gfxx.lodReach": "1" };
+  const store = { raw: (k) => (k in raw ? raw[k] : null), rawSet() {}, rawDel() {}, get: (k, d) => d, set() {} };
+  const ctx = vm.createContext({ Log: { info() {}, warn() {}, debug() {} }, GameStore: { store }, window: { __APEX_BUILD: 1 },
+    GfxQuality: { detail: () => 1, shed: () => 0, feature: () => false, SHED_ORDER: [] } });
+  const PerfGov = vm.runInContext(SRC + ";PerfGov", ctx, { filename: absSrc("js/perf/governor.js") });
+  let scale = 1;
+  PerfGov.init({ isMobile: false, getRenderScale: () => scale,
+    setRenderScale: (v) => { v = Math.max(0.5, Math.min(1, v)); if (Math.abs(v - scale) < 0.02) return false; scale = v; return true; } });
+  PerfGov.setAutoRes(true);
+  // LOD reach buys nothing (cost tracks scale only): the verify fails and latches _lodFutile.
+  function race() {
+    scale = 1; PerfGov.sentinelArm(true);
+    let sawReach = false;
+    for (let i = 0; i < 3000; i++) { PerfGov.tick(i % 20 === 0 ? 10 : 32 * scale); if (PerfGov.lodReach() === 0.75) sawReach = true; }
+    return sawReach;
+  }
+  assert.equal(race(), true, "race 1 trials the LOD reach");
+  assert.equal(PerfGov.lodReach(), 1, "the unhelpful cut was restored");
+  assert.equal(race(), true, "race 2 trials it again: sentinelArm(true) cleared _lodFutile");
 });

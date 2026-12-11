@@ -35,7 +35,8 @@
 # per-row `| UNREAD` mark does not. A worker that is BLOCKED before any commit may
 # write `branch: <name> @ none`. A reader marked "partial" (session-reader, finding-verifier) may LEAD with
 # `PARTIAL <reason>` (a budget or quota stop) and rows `<PREFIX> none`: that skips the required lines like UNREAD
-# (#8056 P3). A row refusal quotes the card's own first example row, verbatim. Once a SubagentHandback was judged for an agent,
+# (#8056 P3). A row refusal quotes the card's own first example row, verbatim, and every refusal names the expected
+# row shape (or the card's line for a missing required line) and the first offending line (#10570). Once a SubagentHandback was judged for an agent,
 # its SubagentStop is not judged again (the closing text is not the report).
 import json, re, sys
 
@@ -143,6 +144,27 @@ def card_example(c):
     return None
 
 
+def card_line(c, need):
+    """The first line of the card that the `need` regex accepts (stripped as lines() strips): its example line."""
+    import os
+    try:
+        here = os.path.dirname(os.path.abspath(__file__))
+        for s in lines(open(os.path.join(here, "..", "agents", c["file"]), encoding="utf8").read()):
+            if re.search(need, s):
+                return s
+    except Exception:
+        pass
+    return None
+
+
+def shape_tail(c, bad=None):
+    """#10570: every row refusal names the expected row shape and the first offending line, labelled the same way."""
+    ex = card_example(c)
+    return " Expected row shape: %s.%s%s" % (
+        c["shape"], " The card's example row, verbatim: %s." % ex if ex else "",
+        " First offending line: %r." % bad[:160] if bad is not None else "")
+
+
 def check(name, msg):
     c = C[name]
     ls = lines(msg)
@@ -152,13 +174,11 @@ def check(name, msg):
         hit = re.compile(r"^" + re.escape(p) + (r"\d" if p == "#" else r"\b"))
         rows = [s for s in ls if hit.search(s)]
         if len(rows) > c["cap"]:
-            return "%d %s rows, over the cap of %d in %s. Keep the %d strongest and drop the rest (name what you dropped on one line)." % (
-                len(rows), p, c["cap"], where, c["cap"])
+            return "%d %s rows, over the cap of %d in %s. Keep the %d strongest and drop the rest (name what you dropped on one line).%s" % (
+                len(rows), p, c["cap"], where, c["cap"], shape_tail(c, rows[c["cap"]]))
         bad = [s for s in rows if not re.search(c["row"], s)]
         if bad:
-            ex = card_example(c)
-            return "this %s row does not match the shape in %s: %r. Each row must read: %s.%s" % (
-                p, where, bad[0][:160], c["shape"], " The card's example row, verbatim: %s." % ex if ex else "")
+            return "this %s row does not match the shape in %s.%s" % (p, where, shape_tail(c, bad[0]))
 
     f = c.get("forbid")
     if f and re.search(f[0], msg):
@@ -168,13 +188,15 @@ def check(name, msg):
     first = next((s for s in ls if s), "")
     if c.get("partial") and re.match(r"PARTIAL\s+\S", first):
         if p and not rows:
-            return "a PARTIAL report still lists its rows, or the line `%s none` (%s, Return format)." % (p, where)
+            return "a PARTIAL report still lists its rows, or the line `%s none` (%s, Return format).%s" % (p, where, shape_tail(c))
         return None                          # a budget/quota stop: its rows were shape-checked above
     for need in c["need"]:
         if not any(re.search(need, s) for s in ls):
-            return "the report is missing the required line matching /%s/ (%s, Return format)." % (need, where)
+            ex = card_line(c, need)
+            return "the report is missing the required line matching /%s/ (%s, Return format).%s First offending line: none (the line is absent)." % (
+                need, where, " Expected line, as the card shows it: %s." % ex if ex else "")
     if p and not rows:
-        return "the report has no %s row (%s, Return format). Emit at least one, or the line `%s none`." % (p, where, p)
+        return "the report has no %s row (%s, Return format). Emit at least one, or the line `%s none`.%s" % (p, where, p, shape_tail(c))
     return None
 
 

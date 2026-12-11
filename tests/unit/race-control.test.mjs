@@ -1232,7 +1232,9 @@ const MACHINE_GLOBALS = ["Log", "blank", "blankState", "copyState", "logFlag", "
   "RED_STOP", "RED_HOLD", "QUERY_EVERY", "DebrisWorld", "RED_MIN", "SC_MIN", "VSC_MIN", "YELLOW_MIN",
   "MIN_HOLD", "SC_HOLD", "Storm", "TyreModel", "Number", "Math", "Array", "Object",
   // The stopped-car source (W34) leaves the machine only the empty debris picture.
-  "NO_HAZARDS", "resolveHazards"];
+  "NO_HAZARDS", "resolveHazards",
+  // The green-lap flag the machine publishes for lineTransition (#10446 F5): SimState's raceControl part owns the lets.
+  "neutralNow", "neutralSeq", "noteLevel"];
 function freeNames(source) {
   const ast = espree.parse(source, { ecmaVersion: 2022, range: true });
   return [...new Set(eslintScope.analyze(ast, { ecmaVersion: 2022 }).globalScope.through.map((r) => r.identifier.name))];
@@ -1300,13 +1302,13 @@ test("the actual private machine checks against its port and rejects authority e
   // noImplicitAny/strictNullChecks remain off for its existing untyped internals.
   const helpers = ["function blank()", "function blankState()", "function copyState(v)", "function logFlag(prev, next)"].map((decl) => fnSource(CONTROL_SRC, decl)).join("\n");
   const constants = ["LEVEL", "LABEL", "SC_MAX", "YELLOW_MAX", "CAP_REARM_HOLD", "RED_STOP", "RED_HOLD", "QUERY_EVERY", "RED_MIN", "SC_MIN", "VSC_MIN", "YELLOW_MIN", "MIN_HOLD", "SC_HOLD",
-    "NO_HAZARDS"];
+    "NO_HAZARDS", "neutralNow"];
   const ast = espree.parse(CONTROL_SRC, { ecmaVersion: 2022, range: true });
   const body = ast.body[0].declarations[0].init.callee.body.body;
   const declarations = body.filter((n) => n.type === "VariableDeclaration" && n.declarations.some((d) => constants.includes(d.id.name)))
     .map((n) => CONTROL_SRC.slice(...n.range)).join("\n") + "\n" +
     // The level predicates (#7930 m5) are one-liners: read them by AST, not by closing column.
-    body.filter((n) => n.type === "FunctionDeclaration" && ["isNeutral", "isSC", "isRed", "resolveHazards"].includes(n.id.name))
+    body.filter((n) => n.type === "FunctionDeclaration" && ["isNeutral", "isSC", "isRed", "resolveHazards", "noteLevel"].includes(n.id.name))
       .map((n) => CONTROL_SRC.slice(...n.range)).join("\n");
   writeFileSync(join(dir, "legacy.d.ts"), `declare const Log: { info(scope: string, message: string): void };
     declare const DebrisWorld: { active(): boolean; hazards(): { total: number; redTotal?: number; sectors: number[]; worst: { count: number; sector: number; frac: number } } };
@@ -1857,4 +1859,70 @@ test("#8342 row 1: a guest ages capHoldT, so a late hand-off keeps the host's re
   assert.equal(peer.level, 0, "two seconds into the remainder the same picture stays down");
   adv(peerG, peer, 10);
   assert.equal(peer.level, 3, "the hold was the host's remainder, not a fresh 45 s");
+});
+
+test("green laps: a lap counts only when no VSC/SC/red flew during it; shortRun carries the leader's (#10446 F5)", () => {
+  // FIA 2026 A2.2.1: no points unless the leader completed two laps with no SC
+  // or VSC. A guest port: update() notes the applied level and stops there.
+  const R = load({ active: () => true, hazards: () => hazards(0, 0) });
+  const rc = R.create(makeCtx({ netPlay: { active: () => true, ownsRaceControl: () => false, reportCaution() {} } }));
+  const lead = { lap: 0, prog: 0 }, back = { lap: 0, prog: -10 };
+  const cars = [back, lead];
+  const flagTo = (level) => { rc.apply({ level, sinceT: 0 }); rc.update(1 / 60); };
+  const cross = (c) => { R.lineTransition(c, 995, 5, 10, 1000, 20, cars, 0); c.prog += 1000; };
+  flagTo(0);
+  cross(lead); cross(back);                  // the start: lap 1, nothing completed
+  assert.equal(lead.greenLaps, 0);
+  assert.equal(R.shortRun(cars, 20).greenLaps, 0);
+  flagTo(3); cross(lead); flagTo(2); cross(lead); cross(lead);   // three laps under SC/VSC
+  assert.deepEqual({ ...R.shortRun(cars, 20) }, { laps: 3, greenLaps: 0, of: 20 }, "all neutralised: no green lap");
+  flagTo(0);
+  cross(lead);                               // began under VSC: not green
+  assert.equal(lead.greenLaps, 0, "a lap begun neutralised is never green");
+  cross(lead); cross(lead);                  // two clean laps
+  assert.deepEqual({ ...R.shortRun(cars, 20) }, { laps: 6, greenLaps: 2, of: 20 });
+  flagTo(2); flagTo(0); cross(lead);         // a VSC that came and went inside the lap
+  assert.equal(lead.greenLaps, 2, "a VSC deployed during the lap spoils it");
+  // A backward crossing undoes the stamp; the recross re-judges the same lap.
+  cross(lead);
+  assert.equal(lead.greenLaps, 3);
+  R.lineTransition(lead, 5, 995, -10, 1000, 20, cars, 0);
+  assert.equal(lead.greenLaps, 2);
+  R.lineTransition(lead, 995, 5, 10, 1000, 20, cars, 0);
+  assert.equal(lead.greenLaps, 3, "the recross counts the green lap once");
+  // A lap that was NOT green, undone and recrossed, stays not green; the lap after it is judged afresh.
+  flagTo(2); cross(lead); flagTo(0);
+  R.lineTransition(lead, 5, 995, -10, 1000, 20, cars, 0);
+  R.lineTransition(lead, 995, 5, 10, 1000, 20, cars, 0);
+  assert.equal(lead.greenLaps, 3, "the neutralised lap is still not green after a recross");
+  cross(lead);
+  assert.equal(lead.greenLaps, 4, "…and the next clean lap counts");
+  // An unstamped field keeps the old shape.
+  assert.deepEqual({ ...R.shortRun([{ lap: 4 }], 20) }, { laps: 3, of: 20 });
+});
+
+test("green laps survive a red-flag restart's lap rewind without counting the re-run (#10446 F5)", () => {
+  // game.js redFlagRestart sets c.lap = lapNew (the lap in progress is re-run
+  // from the grid) and leaves the stamp alone; the red's seq bump spoils the
+  // interrupted lap and shortRun clamps greenLaps to laps.
+  const R = load({ active: () => true, hazards: () => hazards(0, 0) });
+  const rc = R.create(makeCtx({ netPlay: { active: () => true, ownsRaceControl: () => false, reportCaution() {} } }));
+  const lead = { lap: 0, prog: 0 };
+  const cars = [lead];
+  const flagTo = (level) => { rc.apply({ level, sinceT: 0 }); rc.update(1 / 60); };
+  const cross = () => R.lineTransition(lead, 995, 5, 10, 1000, 20, cars, 0);
+  flagTo(0);
+  cross(); cross(); cross(); cross();        // lap 4: three green laps done
+  assert.equal(lead.greenLaps, 3);
+  flagTo(4);
+  lead.lap = 3;                              // redFlagRestart: the lap in progress is re-run
+  flagTo(0);
+  cross();                                   // the grid box to the line: lap 4 again
+  assert.equal(lead.greenLaps, 3, "the interrupted lap is not green");
+  assert.deepEqual({ ...R.shortRun(cars, 20) }, { laps: 3, greenLaps: 3, of: 20 });
+  cross();
+  assert.deepEqual({ ...R.shortRun(cars, 20) }, { laps: 4, greenLaps: 4, of: 20 });
+  // A rewind below the count is clamped to the laps completed.
+  lead.lap = 2;
+  assert.equal(R.shortRun(cars, 20).greenLaps, 1);
 });

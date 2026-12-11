@@ -5,10 +5,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
+import { createRequire } from "node:module";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
 
 import { ROOT } from "../helpers/root.mjs";
+const { loadJs } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 
 function loadMaterials() {
@@ -18,7 +20,7 @@ function loadMaterials() {
   };
   cx.globalThis = cx;
   vm.createContext(cx);
-  vm.runInContext(read("js/car/car-material-shade.js"), cx, { filename: absSrc("js/car/car-material-shade.js") });
+  loadJs(cx, "js/car/car-material-shade.js");
   vm.runInContext(read("js/car/car-materials.js"), cx, { filename: absSrc("js/car/car-materials.js") });
   const grab = (n) => vm.runInContext(n, cx);
   return { CarMaterials: grab("CarMaterials"), CarMaterialShade: grab("CarMaterialShade") };
@@ -728,4 +730,36 @@ test("no half-vector normalize(L… + V) lacks the V==-L epsilon in tsl-lit.js o
   const glsl = [...read("js/render/glx/shaders/glsl-lit.js").matchAll(/normalize\(L\w*\s*\+\s*V(?!\s*\+\s*vec3\(1e-5\))/g)].map((m) => m[0]);
   assert.deepEqual(tsl, [], "TSL half-vectors missing +1e-5");
   assert.deepEqual(glsl, [], "GLSL half-vectors missing +1e-5");
+});
+
+test("an id over VertexPack.MAT_SCALE does not throw at load (checkMatIds stays the tool-time guard)", () => {
+  const cx = { console, Math, Object, Array, Float32Array, Float64Array, Map, Set, Uint32Array, Uint8Array, Int32Array, JSON, Number, String, Boolean,
+    VertexPack: { MAT_SCALE: 50 } }; // below the shipped top finish (85)
+  cx.globalThis = cx;
+  vm.createContext(cx);
+  loadJs(cx, "js/car/car-material-shade.js");
+  const warns = [];
+  cx.Log = { warn: (ns, m) => warns.push(m) };
+  assert.doesNotThrow(() => loadJs(cx, "js/car/car-materials.js"));
+  assert.equal(warns.length, 1, "the over-ceiling table is logged, not thrown");
+  assert.equal(warns[0].endsWith("0..50"), true, "names the ceiling");
+  const CM = vm.runInContext("CarMaterials", cx);
+  assert.throws(() => CM.checkMatIds(Object.assign({}, CM.SURFACES, CM.FINISH_SURFACE), 50), /outside 0\.\.50/);
+});
+
+test("#10499: every real surface and finish id keeps headroom under VertexPack.MAT_SCALE and the WGX car-id ceiling", () => {
+  const cx = { console };
+  vm.createContext(cx);
+  vm.runInContext(read("js/render/shared/vertex-pack.js") + "\n;globalThis.__P = VertexPack;", cx,
+    { filename: absSrc("js/render/shared/vertex-pack.js") });
+  const VP = cx.__P;
+  const { SURFACES, FINISH_SURFACE, FINISH_RESERVED } = loadMaterials().CarMaterials;
+  const rows = { ...SURFACES, ...FINISH_SURFACE, ...FINISH_RESERVED };
+  assert.ok(Object.keys(rows).length > 40, "the real tables loaded");
+  for (const [name, id] of Object.entries(rows)) {
+    assert.ok(Number.isInteger(id) && id >= 0, `${name}=${id} must be a whole id`);
+    assert.ok(id < VP.MAT_SCALE - 1, `${name}=${id} is within one of MAT_SCALE ${VP.MAT_SCALE}: raise the scale first`);
+    if (id >= VP.WGX_CAR_ID_MIN)
+      assert.ok(id <= VP.WGX_CAR_ID_MAX, `${name}=${id} is past the WGX car-id gate ${VP.WGX_CAR_ID_MAX}: raise VertexPack.WGX_CAR_ID_MAX (lane ceiling ${VP.WGX_CAR_ID_CEIL})`);
+  }
 });

@@ -1544,7 +1544,8 @@ jobs:
 
   smoke:
     name: Smoke (page boots, __apex responds)
-    runs-on: ubuntu-latest
+    # ubuntu-24.04, not -latest: 26.04 lacks the --with-deps font packages (#10605). Re-measure-by: 2027-03-10.
+    runs-on: ubuntu-24.04
     # Not in a draft PR's FAST tier; the train (a Pages call) runs it.
     if: ${{ needs.select.outputs.browser_exempt != 'true' && (!(inputs.concurrency_key == '' && ((github.event_name == 'push' && github.ref_name == 'claude/f1-game-project-26h3ng') || (github.event_name == 'pull_request' && github.event.pull_request.draft)))) }}
     # NO job-level `if` (2026-09-10). Two guards lived here and both were wrong
@@ -1886,7 +1887,8 @@ jobs:
   driving-model:
     name: Driving model (characterization traces)
     needs: [select, node-slices]
-    runs-on: ubuntu-latest
+    # ubuntu-24.04, not -latest: 26.04 lacks the --with-deps font packages (#10605). Re-measure-by: 2027-03-10.
+    runs-on: ubuntu-24.04
     # Also skipped when the node-slice plan (node-slices job, #9559) says this diff does not need the characterization
     # (ci-verdict treats that skip as a pass). Not on the Pages call
     # (`concurrency_key` set; decision D2 in the CI selection plan,
@@ -2121,7 +2123,8 @@ jobs:
     name: Emulated VR (IWER / xr-emulated)
     needs: select
     if: ${{ needs.select.outputs.browser_exempt != 'true' && (!inputs.concurrency_key && needs.select.outputs.xr == 'true') }}
-    runs-on: ubuntu-latest
+    # ubuntu-24.04, not -latest: 26.04 lacks the --with-deps font packages (#10605). Re-measure-by: 2027-03-10.
+    runs-on: ubuntu-24.04
     # Unmeasured on CI; local IWER suite is minutes. Cap generously.
     timeout-minutes: 25
     steps:
@@ -2924,7 +2927,8 @@ jobs:
     # cron or "deploy now" dispatch: a workflow_call carries the caller's event_name, so the train is told apart by
     # its `concurrency_key` input). Pages run 44835564654 (2026-11-20) failed in mesa-xvfb setup on a Ubicloud leg
     # whose apt mirrors were unreachable. docs/TESTING.md §CI runners; tests/unit/ci-runner-variable.test.mjs pins it.
-    runs-on: ${{ inputs.concurrency_key == '' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && vars.APEX_CI_BROWSER_RUNNER || 'ubuntu-latest' }}
+    # ubuntu-24.04, not -latest: 26.04 lacks the --with-deps font packages (#10605). Re-measure-by: 2027-03-10.
+    runs-on: ${{ inputs.concurrency_key == '' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && vars.APEX_CI_BROWSER_RUNNER || 'ubuntu-24.04' }}
     strategy:
       fail-fast: false
       matrix:
@@ -3416,7 +3420,8 @@ jobs:
     # dispatch answer without a runner slot on every push while 200-290 jobs
     # queue (docs/notes/CI-CAPACITY-2026-09-29.md).
     if: ${{ (inputs.concurrency_key == '' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')) }}
-    runs-on: ubuntu-latest
+    # ubuntu-24.04, not -latest: 26.04 lacks the --with-deps font packages (#10605). Re-measure-by: 2027-03-10.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -3469,7 +3474,8 @@ jobs:
   staged-boot:
     name: Staged build boots (minified _site, as Pages ships it)
     needs: [select]
-    runs-on: ubuntu-latest
+    # ubuntu-24.04, not -latest: 26.04 lacks the --with-deps font packages (#10605). Re-measure-by: 2027-03-10.
+    runs-on: ubuntu-24.04
     if: ${{ needs.select.outputs.browser_exempt != 'true' && (!(inputs.concurrency_key == '' && ((github.event_name == 'push' && github.ref_name == 'claude/f1-game-project-26h3ng') || (github.event_name == 'pull_request' && github.event.pull_request.draft)))) }}
     timeout-minutes: 20
     steps:

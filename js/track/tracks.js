@@ -53,9 +53,7 @@ const Tracks = (function () {
       if (opts.banking !== false && hit.bankP === undefined) hit.bankP = bankingProfile(hit);
       return Object.assign({}, hit, { meshes: hit.meshes || {} });
     }
-    const track = buildCenterlineFresh(def, opts);
-    if (key && opts.preview === true) adoptPreviewCenterline(def, track, key);
-    return track;
+    return buildCenterlineFresh(def, opts);
   }
   function buildCenterlineFresh(def, opts) {
     const P = def.points, N = P.length;

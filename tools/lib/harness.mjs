@@ -455,8 +455,9 @@ export async function launchChromium(opts = {}, {
   chromium, closeTimeoutMs = 5000, kill = process.kill.bind(process), onPhase,
 } = {}) {
   onPhase?.("browser-launch", "started");
-  // A subagent never starts a browser (AGENTS.md rule 10). .claude/hooks/bash-guard.py exports APEX_SUBAGENT=1 into
-  // a subagent's commands, so every launcher that comes through here refuses without the hook naming it. An injected
+  // A subagent never starts a browser (AGENTS.md rule 10). .claude/hooks/bash-guard.py refuses a subagent's node / npm
+  // / shell / script command unless it starts with `export APEX_SUBAGENT=1` (it never rewrites one, #9348), so every
+  // launcher that comes through here refuses without the hook naming it. An injected
   // `chromium` (a unit test's fake) launches nothing and is exempt.
   if (!chromium && process.env.APEX_SUBAGENT) {
     throw new Error("a subagent never starts a browser (AGENTS.md rule 10; APEX_SUBAGENT is set): run the node-only route "

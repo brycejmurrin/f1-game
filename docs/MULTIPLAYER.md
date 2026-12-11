@@ -281,7 +281,7 @@ cost of the two screens disagreeing by ~1 m under heavy contact. A rival is
 POSED from replicated state, so updateCar() early-outs on netPlay.owns(c),
 exactly as it already does for an incident-sim takeover. The posed sample and
 the predicted one (`predict()`, which the contact solver reads) go through ONE
-clamp, `NetPlay.clampWire` — s to the lap, x/speed to ±200, head wrapped, lap
+clamp, `clampWire` (`NetPlay._test.clampWire` in tests) — s to the lap, x/speed to ±200, head wrapped, lap
 to target+1. The QUALI/QLIVE receivers and senders are NetPlay's too
 (`bindQuali` / `qualiReporters`): the lobby registers the same handlers during
 qualifying, so a peer's `t` is coerced and bounded (20 s .. 1 h) at ONE site in

@@ -59,17 +59,23 @@ function masteryEntries(raw) {
 }
 
 // TT medals (#9564, js/race/session-records.js): {"<circuit>": {"<class key>": "gold"|"silver"|"bronze"}}.
-// Only well-formed rows travel; a merge keeps the better medal per circuit × class.
+// Only well-formed rows travel (256 circuits × 64 classes, #10482); a merge keeps the better medal per circuit × class.
 const TT_MEDALS_KEY = "ttMedals.v1", MEDAL_RANK = { bronze: 1, silver: 2, gold: 3 };
 const medalRank = (m) => (typeof m === "string" && Object.prototype.hasOwnProperty.call(MEDAL_RANK, m) ? MEDAL_RANK[m] : 0);
 function ttMedalsOf(raw) {
   const out = {};
   if (!isObj(raw)) return out;
+  let n = 0;
   for (const [id, row] of Object.entries(raw)) {
+    if (n >= 256) break;
     if (!ID_RE.test(id) || id === "__proto__" || !isObj(row)) continue;
     const keep = {};
-    for (const [cls, m] of Object.entries(row)) if (cls.length <= GHOST_CLASS_ID_MAX && cls !== "__proto__" && medalRank(m)) keep[cls] = m;
-    if (Object.keys(keep).length) out[id] = keep;
+    let k = 0;
+    for (const [cls, m] of Object.entries(row)) {
+      if (k >= 64) break;
+      if (cls.length <= GHOST_CLASS_ID_MAX && cls !== "__proto__" && medalRank(m)) { keep[cls] = m; k++; }
+    }
+    if (k) { out[id] = keep; n++; }
   }
   return out;
 }
@@ -190,8 +196,12 @@ function apply(bag) {
       const merged = ttMedalsOf(s.get(TT_MEDALS_KEY, null));
       let moved = false;
       for (const [id, row] of Object.entries(incoming)) {
+        if (!merged[id] && Object.keys(merged).length >= 256) continue;
         const have = merged[id] || (merged[id] = {});
-        for (const [cls, m] of Object.entries(row)) if (medalRank(m) > medalRank(have[cls])) { have[cls] = m; moved = true; }
+        for (const [cls, m] of Object.entries(row)) {
+          if (!(cls in have) && Object.keys(have).length >= 64) continue;
+          if (medalRank(m) > medalRank(have[cls])) { have[cls] = m; moved = true; }
+        }
       }
       if (moved || pending.has(TT_MEDALS_KEY)) put(TT_MEDALS_KEY, merged); else r.skipped++;
     }

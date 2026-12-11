@@ -88,11 +88,11 @@
       // past the edge at az 45); scenery survey uses 45 m. Hot fracs clear further.
       const blocksOrbitView = (side, dist, k) =>
         side === 1 && (camHot(k) ? dist < 62 : dist < 36);
-      // Heading of the road at k, for world-space ridges/banks.
+      // Heading of the road at k, for world-space ridges/banks: ridge() angles run from +x (#9486, #10472).
       const heading = (k, side, dist) => {
         const a = anchor((k + 4) % n, side, dist);
         const b = anchor((k - 4 + n) % n, side, dist);
-        return Math.atan2(a.c[0] - b.c[0], a.c[2] - b.c[2]);
+        return Math.atan2(a.c[2] - b.c[2], a.c[0] - b.c[0]);
       };
       // Mid-road point at k lifted by dy, plus the road basis, so a box can
       // be laid ACROSS the road: addBox's size maps to [right, up, tangent].

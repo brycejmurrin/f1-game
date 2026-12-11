@@ -30,6 +30,13 @@ const DataTelemetryPlayer = (function () {
       }
     }
 
+    // Track View skips the hidden chart and delta paints (renderer.paintFrame),
+    // so the way back repaints them once even while playback is paused.
+    function toggleTrack(view) {
+      view.toggleTrack();
+      if (!view.trackOnly) paintFrame(view);
+    }
+
     function updateTextSummary(view) {
       if (!view || !view.a11ySummary) return;
       const selected = view.laps.map(function (t, i) {
@@ -101,7 +108,7 @@ const DataTelemetryPlayer = (function () {
         focus.setAttribute("data-track-toggle", "");
         focus.type = "button"; focus.setAttribute("aria-pressed", "false");
         focus.addEventListener("click", function () {
-          view.toggleTrack();
+          toggleTrack(view);
           Dom.paintPressed(focus, view.trackOnly);
           focus.textContent = view.trackOnly ? "CHARTS & TRACK" : "TRACK VIEW";
         });
@@ -360,7 +367,7 @@ const DataTelemetryPlayer = (function () {
       if (view.updateSummary) view.updateSummary();
     }
 
-    return { buildTransport, buildGauges, attachScrub, playAnim, pauseAnim, paintFrame, updateTextSummary };
+    return { buildTransport, buildGauges, attachScrub, playAnim, pauseAnim, paintFrame, toggleTrack, updateTextSummary };
   }
 
   return { create };

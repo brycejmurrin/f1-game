@@ -12,9 +12,9 @@
 // arms; land.yml's `gate` judges the PR. A push or Plan edit after the gate passed: re-run this command.
 // --apply is OWNER-ONLY (Bryce, 2026-12-01 ~20:40Z, #8078): its two writes pass neither bash-guard.py nor the
 // auto-mode classifier, so it first checks that the ```handoff `owner:` line names this session
-// (write-guard sessionOwner: `cloud:session_…` or `cursor:bc-…`; a `landing` word before it is fine, `released` is not). Not the
-// owner, off a cloud session, or no readable owner line: exit 1, nothing written, and the two `gh api` lines are
-// printed for the lease owner to run by hand. No orchestrator or host exception. It checks the NAME only, not the
+// (write-guard sessionOwner: `cloud:session_…`; a `landing` word before it is fine, `released` is not). Not the
+// owner, off Claude Code cloud (a Cursor `cursor:bc-…` session too, #10655: the ccr flip is the Claude proxy's), or no
+// readable owner line: exit 1, nothing written, and the two calls on this host's route are printed for the lease owner. No orchestrator or host exception. It checks the NAME only, not the
 // lease's `until` time (a lapsed lease is renewed with gh-body first). A body with two ```handoff fences is refused:
 // handoffLease reads the first, which could be an example.
 // --handoff (with --apply; #9585 m1) then writes the landing hand-off itself, in ONE PATCH built from gh-body.mjs's
@@ -37,7 +37,12 @@
 // adopter writes its lease (`owner: <host>:<session> until <ISO>`, skill steward §Lane 3). An unreadable PR or
 // incomplete adoption history stops the ship attempt.
 //
-//   node tools/ci/ship-pr.mjs --pr <n> [--apply --unsubscribed [--handoff]] [--repo owner/name]
+// --review "blockers=N nits=M agents=K" (#10558) writes the one fixed line `review: REVIEW <sha7> blockers=N nits=M
+// agents=K` into the Hand-off block, on the live head: alone it runs no gate and flips nothing (owner-only, one
+// expected-body PATCH, read back); with --apply --handoff it joins the hand-off PATCH. reviewCovers() is the reader:
+// a REVIEW on the current head with 0 blockers means the PR reviewer ships without a second subagent review.
+//
+//   node tools/ci/ship-pr.mjs --pr <n> [--review "blockers=N nits=M agents=K"] [--apply --unsubscribed [--handoff]] [--repo owner/name]
 //
 // Exit: ready-gate's own (0 pass, 1 refused, 3 no token / API error); closing-refs, the lease and --apply's owner check refuse with 1,
 // closing-refs cannot judge with 3; --apply exits 3 when the flip or the label write fails.
@@ -52,11 +57,11 @@ import { api, REPO } from "./github-api.mjs";
 import { planVerdict, planBodySource, planHash, LAND_ITEM, NOW_ITEM } from "./ready-gate.mjs";
 import { ADOPT_RE, RELEASE_RE, getAll, labelsOf } from "./lib/gh-rows.mjs";
 import { adoptedUnleased, handoffField, handoffLease, leaseOwnerKey as leaseKey, leaseWord, ownerEvents } from "./lib/lease.mjs";
-import { sessionOwner } from "./lib/write-guard.mjs";
+import { isClaudeOwner, sessionHost, sessionOwner } from "./lib/write-guard.mjs";
 import { applyOps, openItems } from "./gh-body.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const USAGE = "usage: node tools/ci/ship-pr.mjs --pr <n> [--apply --unsubscribed [--handoff]] [--repo owner/name]\n  Runs ready-gate on the draft PR; on exit 0 prints the two `gh api` calls that land it, or with --apply makes them (flip ready, add `land`).\n  --apply is owner-only: the PR's Hand-off `owner:` line must name this cloud session, else it refuses and writes nothing.\n  --unsubscribed: you called unsubscribe_pr_activity on the PR first (your own flip and `land` would wake you for nothing); --apply refuses without it.\n  --handoff (with --apply): after \`land\`, ONE body PATCH ticks the land: item and writes owner: landing <me> until +4h and head:, then prints the UNOWNED line to send and any trig_ id to delete.";
+const USAGE = "usage: node tools/ci/ship-pr.mjs --pr <n> [--review \"blockers=N nits=M agents=K\"] [--apply --unsubscribed [--handoff]] [--repo owner/name]\n  Runs ready-gate on the draft PR; on exit 0 prints the two `gh api` calls that land it, or with --apply makes them (flip ready, add `land`).\n  --apply is owner-only: the PR's Hand-off `owner:` line must name this cloud session, else it refuses and writes nothing.\n  --unsubscribed: you called unsubscribe_pr_activity on the PR first (your own flip and `land` would wake you for nothing); --apply refuses without it.\n  --handoff (with --apply): after \`land\`, ONE body PATCH ticks the land: item and writes owner: landing <me> until +4h and head:, then prints the UNOWNED line to send and any trig_ id to delete.\n  --review \"blockers=N nits=M agents=K\": write `review: REVIEW <sha7> …` into the Hand-off on the live head (alone: no gate, owner-only; with --apply --handoff: in its PATCH).";
 
 /** The lease key of an owner token; `claude-code-cloud:` is the Claude cloud host too (#9570 row 1, E8). Pure. */
 export const leaseOwnerKey = (owner) => leaseKey(String(owner ?? "").replace(/(^|\s)claude-code-cloud:/i, "$1cloud:"));
@@ -67,10 +72,15 @@ export const HANDOFF_LEASE = "4h";
 /** The --handoff edit of a landed PR's body: { body, changes, ops } through gh-body's applyOps (one PATCH), or
  *  { error }. Ticks an open `land:` item, writes `owner: landing <me> until now+4h` unless a live landing lease of
  *  `me` stands, and `head: <head8>`. An unchanged body means a re-run: nothing to write. Pure. */
-export function handoffEdit(body, { me, head, now }) {
+export function handoffEdit(body, { me, head, now, review = null }) {
   const sha8 = String(head || "").slice(0, 8);
   if (!/^[0-9a-f]{8}$/i.test(sha8)) return { error: `no head sha (${JSON.stringify(head)})` };
   const ops = [];
+  if (review != null) {
+    const r = reviewLine(review, head);
+    if (r.error) return { error: r.error };
+    if (handoffField(body, "review") !== r.line) ops.push({ flag: "--review", op: "set", value: `review: ${r.line}` });
+  }
   const land = openItems(body).filter((x) => LAND_ITEM.test(x.text));
   if (land.length === 1) ops.push({ flag: "--tick", op: "tick", value: land[0].text, extra: { evidence: `${sha8}: land requested` } });
   const { owner, until } = handoffLease(body);
@@ -80,6 +90,33 @@ export function handoffEdit(body, { me, head, now }) {
   if (!ops.length) return { body, changes: [], ops };
   const res = applyOps(body, ops, { now });
   return res.error ? { error: `${res.at}: ${res.error}` } : { ...res, ops };
+}
+
+/** The --review spec: exactly `blockers=N nits=M agents=K`, small integers. */
+export const REVIEW_SPEC = /^blockers=(\d{1,3}) nits=(\d{1,3}) agents=(\d{1,2})$/;
+/** The Hand-off `review:` value: the one fixed REVIEW line (#10558). */
+const REVIEW_FIELD = /^REVIEW ([0-9a-f]{7}) blockers=(\d{1,3}) nits=(\d{1,3}) agents=(\d{1,2})$/i;
+
+/** `REVIEW <sha7> blockers=N nits=M agents=K` from a --review spec and the head it judged, or { error }. Pure. */
+export function reviewLine(spec, head) {
+  const m = REVIEW_SPEC.exec(String(spec ?? "").trim().replace(/\s+/g, " "));
+  if (!m) return { error: `--review wants exactly "blockers=N nits=M agents=K", got ${JSON.stringify(spec ?? null)}` };
+  const sha7 = String(head || "").slice(0, 7);
+  if (!/^[0-9a-f]{7}$/i.test(sha7)) return { error: `no head sha (${JSON.stringify(head)})` };
+  return { line: `REVIEW ${sha7.toLowerCase()} blockers=${+m[1]} nits=${+m[2]} agents=${+m[3]}` };
+}
+
+/** The body's Hand-off REVIEW line as { sha7, blockers, nits, agents }, or null (none or malformed). Pure. */
+export function handoffReview(body) {
+  const m = REVIEW_FIELD.exec(handoffField(body, "review") || "");
+  return m ? { sha7: m[1].toLowerCase(), blockers: +m[2], nits: +m[3], agents: +m[4] } : null;
+}
+
+/** True when the body's REVIEW line judged this exact head with 0 blockers: the reviewer ships it without a second
+ *  subagent review (dispatcher references/pr-reviewer.md §Candidates). Pure. */
+export function reviewCovers(body, head) {
+  const r = handoffReview(body);
+  return !!r && r.blockers === 0 && String(head || "").toLowerCase().startsWith(r.sha7);
 }
 
 /** The first send after --handoff (#10211 A1: a shipped PR went red at 07:22Z with nobody watching): `WATCH #n <sha8>`
@@ -102,13 +139,33 @@ export function handoffSends(pr, head, body) {
 /** A shell-safe single-quoted argument. Pure. */
 export const sq = (s) => `'${String(s).replace(/'/g, "'\\''")}'`;
 
-/** The two calls after a passing ready-gate, as lines to print: literal `gh api` REST, after the unsubscribe. Pure. */
-export function nextCalls(pr, repo = REPO) {
-  return [
+/** The two calls after a passing ready-gate, as lines to print, on the route `host` (write-guard sessionHost) can
+ *  make (#10655): "claude" gets the literal `gh api` REST lines (the `ccr` flip is the Claude cloud proxy's) and the
+ *  one-call --apply form; "cursor" gets its ManagePullRequest / EditPullRequestLabels tools; any other host (Codex,
+ *  local) gets the REST line with the connector form beside it. --apply is Claude-only, so only Claude is offered it. Pure. */
+export function nextCalls(pr, repo = REPO, host = "claude") {
+  const flipRest = `gh api -X POST repos/${repo}/pulls/${pr}/ccr/ready_for_review`;
+  const landRest = `gh api -X POST repos/${repo}/issues/${pr}/labels -f 'labels[]=land'`;
+  const flipNote = `(now, on the head ready-gate just judged; receipt good for ${MAX_AGE_MIN} min; a later push: re-run ship-pr)`;
+  const landNote = "(after the flip: `land` on a draft does nothing; one issue per call, skill steward references/labels.md)";
+  if (host === "claude") return [
     `0. unsubscribe_pr_activity on #${pr} FIRST (host tool): your own flip and \`land\` otherwise wake you for nothing (#8502 row 4)`,
-    `1. gh api -X POST repos/${repo}/pulls/${pr}/ccr/ready_for_review   (now, on the head ready-gate just judged; receipt good for ${MAX_AGE_MIN} min; a later push: re-run ship-pr)`,
-    `2. gh api -X POST repos/${repo}/issues/${pr}/labels -f 'labels[]=land'   (after the flip: \`land\` on a draft does nothing; one issue per call, skill steward references/labels.md)`,
+    `1. ${flipRest}   ${flipNote}`,
+    `2. ${landRest}   ${landNote}`,
     `or both in one call, after step 0: node tools/ci/ship-pr.mjs --pr ${pr} --apply --unsubscribed (the Hand-off owner only); then node tools/ci/gh-body.mjs --pr ${pr} --set 'owner: landing <host>:<id>'; GitHub merges it, not you.`,
+  ];
+  const off = "--apply is Claude-cloud only (it refuses here): make both calls yourself, then node tools/ci/gh-body.mjs --pr " + pr + " --set 'owner: landing <host>:<id>'; GitHub merges it, not you.";
+  if (host === "cursor") return [
+    `0. unsubscribe the PR watches for #${pr} first (skill steward references/host-watch.md §Codex and Cursor)`,
+    `1. ManagePullRequest update_pr #${pr} draft:false   ${flipNote}`,
+    `2. EditPullRequestLabels #${pr} add land   ${landNote}`,
+    off,
+  ];
+  return [
+    `0. stop your own PR watches for #${pr} first (skill steward references/host-watch.md)`,
+    `1. ${flipRest}   (connector: ManagePullRequest draft:false) ${flipNote}`,
+    `2. ${landRest}   (connector: EditPullRequestLabels add land) ${landNote}`,
+    off,
   ];
 }
 
@@ -176,14 +233,16 @@ export function leaseRefusal(pr, body, comments) {
     `  write the lease first: node tools/ci/gh-body.mjs --pr ${pr} --set ${sq(`owner: ${u.session} until <ISO UTC, at most 4 h ahead>`)} (skill steward §Lane 3), then re-run ship-pr`];
 }
 
-/** --apply is owner-only: the refusal lines (the two manual `gh api` calls included) unless the Hand-off `owner:`
- *  line names `me` (sessionOwner: `cloud:session_…` or `cursor:bc-…`) as a lease or `landing <me>`, else []. Pure. */
-export function applyOwnerRefusal(pr, body, me) {
+/** --apply is owner-only: the refusal lines (the two manual calls on `host`'s route included) unless the Hand-off
+ *  `owner:` line names `me` (sessionOwner) as a lease or `landing <me>`, else []. `claudeOnly` (the default, --apply)
+ *  also refuses a non-Claude `me` such as `cursor:bc-…` (#10655); --review passes false: any lease owner writes it. Pure. */
+export function applyOwnerRefusal(pr, body, me, { host = "claude", claudeOnly = true } = {}) {
   const { owner } = handoffLease(body);
   const word = leaseWord(owner);
   const named = owner === "-" ? null : owner.replace(/^(landing|released)\b\s*/i, "").split(/\s+/)[0];
   let why = null;
   if (!me) why = "this is not a cloud session (CLAUDE_CODE_REMOTE_SESSION_ID unset), so it cannot hold the lease";
+  else if (claudeOnly && !isClaudeOwner(me)) why = `--apply runs on Claude Code cloud only, whose proxy serves the ccr flip (this session is ${me})`;
   else if (!named) why = "the PR body has no ```handoff block with an owner: line";
   else if ((String(body).match(/```handoff\r?\n/g) || []).length > 1) why = "the PR body has more than one ```handoff block; keep only the real one";
   else if (word === "released") why = `the lease is released (owner: ${owner}); adopt it and write your lease first (skill steward §Lane 3)`;
@@ -191,7 +250,7 @@ export function applyOwnerRefusal(pr, body, me) {
   if (!why) return [];
   return [`ship --apply refused #${pr}: owner-only — ${why}. Nothing written.`,
     "  the lease owner makes the two calls (after ready-gate exits 0):",
-    ...nextCalls(pr).slice(1, 3).map((l) => `  ${l}`)];
+    ...nextCalls(pr, REPO, host).slice(1, 3).map((l) => `  ${l}`)];
 }
 
 const ghFlip = (n) => {
@@ -218,15 +277,38 @@ function checkLease(pr, p, getComments, log, { apply = false } = {}) {
 
 const patchBody = (n, body, expectedBody) => api(`pulls/${n}`, { method: "PATCH", body: { body }, expectedBody });
 
+/** --review alone (no gate, no flip): write the Hand-off `review: REVIEW <sha7> …` line on the live head in one
+ *  expected-body PATCH, owner-only like --apply, and read it back. */
+function writeReview(pr, spec, { getPr, patch, me, log }) {
+  const got = getPr(Number(pr));
+  const p = got.json;
+  if (got.error || !p || typeof p.body !== "string") { log(`ship --review could not read #${pr} (${got.error || "missing PR body"}). Nothing written.`); return 3; }
+  const refuse = applyOwnerRefusal(Number(pr), p.body, me, { claudeOnly: false }).map((l) => l.replace(/^ship --apply refused/, "ship --review refused"));
+  if (refuse.length) { log(refuse[0]); return 1; }
+  const r = reviewLine(spec, p.head?.sha);
+  if (r.error) { log(`ship --review refused #${pr}: ${r.error}`); return 1; }
+  if (handoffField(p.body, "review") === r.line) { log(`ship --review: #${pr} already carries ${r.line} (no PATCH)`); return 0; }
+  const res = applyOps(p.body, [{ flag: "--review", op: "set", value: `review: ${r.line}` }]);
+  if (res.error) { log(`ship --review refused #${pr}: ${res.error}`); return 1; }
+  const w = patch(Number(pr), res.body, p.body);
+  const back = getPr(Number(pr)).json;
+  if (w?.error || back?.body !== res.body || back?.head?.sha !== p.head.sha) {
+    log(`ship --review: #${pr} PATCH unverified (${w?.error || "the saved body or head differs"}); re-run on the current head`);
+    return 3;
+  }
+  log(`ship --review: #${pr} Hand-off now carries ${r.line}`);
+  return 0;
+}
+
 /** --handoff after a landed apply: confirm authorization on both sides of the one expected-body PATCH. */
-function handoff(pr, { recheck, patch, head, me, now, log }) {
+function handoff(pr, { recheck, patch, head, me, now, log, review = null }) {
   const checked = recheck({ landing: true });
   if (checked.code) {
     log(`ship --handoff: #${pr} reached the land-label step, but the live PR could not be revalidated. No hand-off PATCH or send.`);
     return checked.code;
   }
   const cur = checked.pr.body;
-  const e = handoffEdit(cur, { me, head, now: now() });
+  const e = handoffEdit(cur, { me, head, now: now(), review });
   if (e.error) { log(`ship --handoff refused #${pr}: ${e.error}; land stands, nothing written`); return 1; }
   // The WATCH send prints just above the verdict line, so the verdict and the UNOWNED tail keep their places.
   if (e.body === cur) { log(watchSend(pr, head)); log(`ship --handoff: #${pr} hand-off already written (no PATCH)`); }
@@ -272,16 +354,24 @@ export function main(argv, { run = (a) => spawnSync(process.execPath, [path.join
   if (!/^\d{1,7}$/.test(pr || "")) { log(USAGE); return 1; }
   const doApply = argv.includes("--apply"), doHandoff = argv.includes("--handoff");
   if (doHandoff && !doApply) { log(`ship refused #${pr}: --handoff writes the landing hand-off after --apply; run --apply --unsubscribed --handoff`); return 1; }
+  const ri = argv.indexOf("--review"), review = ri >= 0 ? (argv[ri + 1] ?? "") : null;
+  if (review != null) {
+    const spec = reviewLine(review, "0".repeat(40));
+    if (spec.error) { log(`ship refused #${pr}: ${spec.error}`); return 1; }
+    if (doApply && !doHandoff) { log(`ship refused #${pr}: --review with --apply needs --handoff (one PATCH); or run --review alone before the ship`); return 1; }
+    if (!doApply) return writeReview(pr, review, { getPr, patch, me: sessionOwner(env), log });
+  }
   const j = argv.indexOf("--repo");
   // The gate (ready-gate, closing-refs) reads REPO from the protected github-api.mjs: a foreign --repo would only change
   // the printed calls while every check ran against this repository (#7505 R11), so refuse it.
   if (j >= 0 && argv[j + 1] !== REPO) { log(`ship refused: --repo ${argv[j + 1] ?? "(missing)"} — the gate judges ${REPO} only (REPO is fixed in github-api.mjs); drop --repo`); return 1; }
   let p0 = null;
   const me = doApply ? sessionOwner(env) : null;
+  const host = sessionHost(env);
   if (doApply) {
     p0 = getPr(Number(pr));
     const refuse = p0.error ? [`ship --apply refused #${pr}: owner-only, and the PR could not be read to check its Hand-off owner (${p0.error}). Nothing written.`]
-      : applyOwnerRefusal(Number(pr), p0.json?.body || "", me);
+      : applyOwnerRefusal(Number(pr), p0.json?.body || "", me, { host });
     if (refuse.length) { refuse.forEach((l) => log(l)); return 1; }
     if (!argv.includes("--unsubscribed")) {
       log(`ship --apply refused #${pr}: call unsubscribe_pr_activity on #${pr} first, then re-run with --apply --unsubscribed (your own flip and \`land\` would otherwise wake you for nothing, #8502 row 4). Nothing written.`);
@@ -325,7 +415,7 @@ export function main(argv, { run = (a) => spawnSync(process.execPath, [path.join
         log(`ship --handoff refused #${pr}: the PR no longer carries land`);
         return { code: 1 };
       }
-      const refusal = applyOwnerRefusal(Number(pr), p.body, me);
+      const refusal = applyOwnerRefusal(Number(pr), p.body, me, { host });
       if (refusal.length) { refusal.forEach(log); return { code: 1 }; }
       // The ready receipt covers the original Plan. Handoff readback checks the
       // planned land tick against the edited Plan and still pins the same head.
@@ -340,10 +430,10 @@ export function main(argv, { run = (a) => spawnSync(process.execPath, [path.join
     };
     const checked = recheck();
     const landed = checked.code || apply(pr, checked.pr, { recheck, flip, label, log, handoffNext: doHandoff });
-    return landed || !doHandoff ? landed : handoff(pr, { recheck, patch, head, me, now, log });
+    return landed || !doHandoff ? landed : handoff(pr, { recheck, patch, head, me, now, log, review });
   }
   if (code !== 0 && doApply) log(`ship --apply: nothing flipped; you unsubscribed for the flip, so subscribe_pr_activity on #${pr} again before you end the turn`);
-  if (code === 0) nextCalls(pr).forEach((l) => log(l));
+  if (code === 0) nextCalls(pr, REPO, host).forEach((l) => log(l));
   else if (code === 1) {
     const r = getPr(Number(pr));
     if (!r.error) planEdit(r.json?.body || "", r.json?.head?.sha || "", pr).forEach((l) => log(l));

@@ -13,7 +13,7 @@
 //
 // Pure Node: tools/lib/track-build-vm.cjs runs the real track build, no browser.
 
-import { trisOf, surfaceY } from "../helpers/mesh-surface.mjs";
+import { trisOf, surfaceY, trkAt } from "../helpers/mesh-surface.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -1024,3 +1024,70 @@ test("the ENTRY road has a drivable floor: no circuit's peel is squeezed into a 
     assert.ok(p.entryRoadM - p.grow >= 30, `${id}: peel ramp ${p.entryRoadM - p.grow} m`);
   }
 });
+
+// #10472: a PAINTED pit kept nominal edge width on every node of the lap, skipping the fold-clamped shoulder
+// stripe (#9731) track-wide; and brands_hatch / mont_tremblant fed ridge() atan2(dx, dz), the angle from +z,
+// while ridge() reads its angle from +x (#9486), so their ridges ran mirrored across x = z.
+test("a painted pit keeps nominal edge width only inside its own span (#10472)", () => {
+  // fuji (#9731) has fold-clamped shoulders outside its pit span.
+  const base = ctxOnce().Tracks.LIST.find((d) => d.id === "fuji");
+  const t = ctxOnce().Tracks.build(Object.assign({}, base, { pit: { mode: "narrow" } }));
+  ctxOnce().trim(0);
+  assert.ok(t.pit.painted && t.pit.lenM > 0, "the narrow model is the painted lane");
+  const road = ctxOnce().TrackMesh.buildRoad(t);
+  const L = t.total, ds = L / t.n;
+  let inside = 0, outside = 0, clamped = 0;
+  for (let k = 0; k < t.n; k++) {
+    const inSpan = ((k * ds - t.pit.sIn) % L + L) % L <= t.pit.lenM;
+    for (const v of [2, 11]) {
+      const r = trkAt(road, k, v);
+      if (inSpan) {
+        inside++;
+        assert.ok(Math.abs(r.hw - t.hw[k]) < 1e-4, `node ${k} col ${v} in the lane keeps nominal width`);
+      } else {
+        outside++;
+        // edgeW is the (possibly clamped) shoulder offset itself: -offs[2] left, offs[11] right.
+        assert.ok(Math.abs(r.hw - Math.abs(r.x)) < 1e-4, `node ${k} col ${v} outside the lane gets edgeW`);
+        if (Math.abs(r.hw - t.hw[k]) > 1e-3) clamped++;
+      }
+    }
+  }
+  assert.ok(inside > 0 && outside > 0, "both regions sampled");
+  assert.ok(clamped > 0, "a clamped shoulder outside the lane carries its clamped width");
+});
+
+for (const id of ["brands_hatch", "mont_tremblant"]) {
+  test(`${id}: ridge() headings run from +x along the road (#9486, #10472)`, () => {
+    const base = ctxOnce().Tracks.LIST.find((d) => d.id === id);
+    const orig = ctxOnce().sandbox.TrackScenery[id];
+    assert.equal(typeof orig, "function", `${id} scenery is resident`);
+    const errs = [];
+    let lastT = null;
+    const def = Object.assign({}, base, {
+      scenery(api, ...rest) {
+        const spy = new Proxy(api, {
+          get(o, key) {
+            const v = o[key];
+            if (key === "anchor") return function (...a) { const r = v.apply(this, a); lastT = r.t; return r; };
+            if (key !== "ridge") return v;
+            return function (x, z, y, ang, ...more) {
+              // Angle between the ridge's long axis [cos a, sin a] and the latest anchor's road tangent.
+              const sin = Math.abs(Math.cos(ang) * lastT[2] - Math.sin(ang) * lastT[0]) / Math.hypot(lastT[0], lastT[2]);
+              errs.push(Math.asin(Math.min(1, sin)) * 180 / Math.PI);
+              return v.call(this, x, z, y, ang, ...more);
+            };
+          },
+        });
+        return orig.call(this, spy, ...rest);
+      },
+    });
+    ctxOnce().Tracks.build(def);
+    ctxOnce().trim(0);
+    assert.ok(errs.length > 0, `${id} lays ridges`);
+    const worst = Math.max(...errs);
+    // The 8-node chord heading leaves a few degrees on bends; the mirrored convention misses by up to 90.
+    const mean = errs.reduce((a, b) => a + b, 0) / errs.length;
+    assert.ok(worst < 25, `${id}: every ridge runs with the road (worst ${worst.toFixed(1)} deg)`);
+    assert.ok(mean < 10, `${id}: ridges follow the road on average (mean ${mean.toFixed(1)} deg)`);
+  });
+}

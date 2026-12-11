@@ -24,13 +24,14 @@ const SetupExperiments = (function () {
       if (!p) return;
       tunePend = null;
       clearTimeout(p.timer);
-      SetupTune.set(p.team, p.patch);
-      p.after();
+      const ok = SetupTune.set(p.team, p.patch);
+      p.after();   // a refused write snaps the sliders back; say so after refresh rewrites the advice
+      if (!ok && p.refused) p.refused();
     }
-    function queueTune(teamId, k, v, after, now) {
+    function queueTune(teamId, k, v, after, now, refused) {
       if (tunePend && tunePend.team !== teamId) flushTune();
-      if (!tunePend) tunePend = { team: teamId, patch: {}, timer: null, after };
-      tunePend.patch[k] = v; tunePend.after = after;
+      if (!tunePend) tunePend = { team: teamId, patch: {}, timer: null, after, refused };
+      tunePend.patch[k] = v; tunePend.after = after; tunePend.refused = refused;
       clearTimeout(tunePend.timer);
       if (now) flushTune(); else tunePend.timer = setTimeout(flushTune, 75);
     }
@@ -89,7 +90,7 @@ const SetupExperiments = (function () {
           const v = parseFloat(inp.value);
           showValue(v);   // the readout follows the thumb; the store follows the debounce
           if (coachRefresh) coachRefresh();   // a manual edit ends an applied experiment at once
-          queueTune(team.id, k, v, refresh, now);
+          queueTune(team.id, k, v, refresh, now, () => { advice.textContent = REFUSED; });
         };
         inp.oninput = () => edit(false);
         inp.onchange = () => edit(true);

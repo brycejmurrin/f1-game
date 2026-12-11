@@ -206,6 +206,7 @@ const DataTelemetryModel = (function () {
 
   // Loaded GPS traces are immutable; the map and its animated dots share the cadence threshold.
   const gapLimits = new WeakMap();
+  const segDists = new WeakMap();   // lane -> its last GPS segment's travelled distances (locAt)
   function locAt(view, tel, t) {
     const own = !!(tel.loc && tel.loc.length);
     const loc = own ? tel.loc : (view.primary.loc || []);
@@ -238,8 +239,16 @@ const DataTelemetryModel = (function () {
     // delta chart); the fallback only covers a lane locAt sees first.
     const cum = tel.cum || (tel.cum = cumDist(tel.car || []));
     if (cum.t.length > 1) {
-      const dA = distAtT(cum, tAtDate(tel.car, +loc[lo].date));
-      const dB = distAtT(cum, tAtDate(tel.car, +loc[hi].date));
+      // dA/dB depend only on the (lo, hi) fix pair: a playing cursor stays in one
+      // segment for several frames, so keep the last pair's distances per lane.
+      let seg = segDists.get(tel);
+      if (!seg || seg.lo !== lo || seg.loc !== loc || seg.car !== tel.car || seg.cum !== cum) {
+        seg = { lo, loc, car: tel.car, cum,
+          dA: distAtT(cum, tAtDate(tel.car, +loc[lo].date)),
+          dB: distAtT(cum, tAtDate(tel.car, +loc[hi].date)) };
+        segDists.set(tel, seg);
+      }
+      const dA = seg.dA, dB = seg.dB;
       // Past the last car sample distAtT is NaN: keep the time-based f (#7315).
       const d = distAtT(cum, t);
       if (dB > dA && Number.isFinite(d)) f = clamp((d - dA) / (dB - dA), 0, 1);

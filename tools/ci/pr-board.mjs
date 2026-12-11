@@ -76,8 +76,9 @@
  * a recorded sentinel observed on the pages) that reconciles them itself (HOW 4b). An unlisted recorded id requires verification.
  *
  * FOREIGN-LAPSED (#8075 row 3): one `FOREIGN-LAPSED #n <owner> (<why>) → <runner>` line per open PR whose owner is on
- * another host (cursor:, codex:, grok:) and whose lease lapsed, or which carries `land` with a refused merge gate. Its
- * liveness is unknown here, so the orchestrator routes it to that host's runner (DAD for cursor/grok, #7854) and never
+ * another host (cursor:, codex:, grok:) and whose lease lapsed, which carries `land` with a refused merge gate, or whose
+ * head ci.yml has been red FOREIGN_RED_HOURS or longer, whatever its lease (#10510 F2-3: a live-lease red Cursor/Codex/Grok
+ * draft waited about 5 h on #8597 with no report listing it). Its liveness is unknown here, so the orchestrator routes it to that host's runner (DAD for cursor/grok, #7854) and never
  * re-owns it on silence. --brief and the table print them; --json adds `foreignLapsed` per row.
  * NEEDS-ORCH (#8075 row 9): --brief (without --pr) adds one `NEEDS-ORCH #n <age> acked|pending|STALE` line per open issue
  * or PR carrying `needs-orchestrator`: the age of its oldest unanswered request, matched by comment ID or nonce,
@@ -361,7 +362,7 @@ export function brief(result, { sync = {}, now = Date.now(), needsOrch = null } 
   const bad = degraded(result).length;
   const flagged = (w) => result.rows.filter((r) => (r.mergeFlags || []).some((f) => f.startsWith(w))).length;
   const merge = ["STALE", "REFUSED", "ARM-RACE", "CLEAN-UNARMED"].filter((w) => flagged(w)).map((w) => `${flagged(w)} ${w}`).join(", ");
-  lines.push(...foreignLapsedLines(foreignLapsed(result.rows)));
+  lines.push(...foreignLapsedLines(foreignLapsed(result.rows, { now })));
   if (needsOrch) lines.push(...(needsOrch.error ? [`NEEDS-ORCH unknown (read error: ${needsOrch.error})`] : needsOrchLines(needsOrch.rows)));
   lines.push(`= pr-board: ${result.rows.length} open${tally ? ` (${tally})` : ""}${merge ? `; merge gate: ${merge}` : ""}${bad ? `, ${bad} degraded (a read failed)` : ""}`);
   return lines.join("\n");
@@ -608,16 +609,22 @@ const FOREIGN_OWNER = /^(?:landing\s+)?(cursor|codex|grok):/i;
 /** Where a FOREIGN-LAPSED line goes: the host's runner (steward/references/vendors.md; #7854). */
 export const FOREIGN_ROUTE = { cursor: "DAD (Grok launcher)", grok: "DAD (Grok launcher)", codex: "scoped takeover" };
 
-/** FOREIGN-LAPSED (#8075 row 3): rows owned on another host whose lease lapsed, or a `land` PR whose merge gate refused
- *  it. Their liveness cannot be read here (steward §Lane 3), so the orchestrator routes each to that host's runner;
+/** How long a foreign-owned head may sit red on ci.yml before FOREIGN-LAPSED lists it whatever its lease (#10510 F2-3). */
+export const FOREIGN_RED_HOURS = 2;
+
+/** FOREIGN-LAPSED (#8075 row 3): rows owned on another host whose lease lapsed, a `land` PR whose merge gate refused
+ *  it, or a head whose ci.yml run has been red FOREIGN_RED_HOURS or longer, live lease or not (#10510 F2-3). Their
+ *  liveness cannot be read here (steward §Lane 3), so the orchestrator routes each to that host's runner;
  *  nobody re-owns it on silence. Pure. @returns {{ number: number, owner: string, host: string, why: string, route: string }[]} */
-export function foreignLapsed(rows) {
+export function foreignLapsed(rows, { now = Date.now(), redHours = FOREIGN_RED_HOURS } = {}) {
   const out = [];
   for (const r of rows || []) {
     const owner = String(r.owner || "-").trim();
     const m = FOREIGN_OWNER.exec(owner);
     if (!m) continue;
-    const why = [r.lease === "lapsed" && "lease lapsed", r.land && r.merge?.state === "refused" && "land, gate refused"].filter(Boolean);
+    const redFor = r.ci === "failure" && r.ciAt ? now - Date.parse(r.ciAt) : NaN;
+    const why = [r.lease === "lapsed" && "lease lapsed", r.land && r.merge?.state === "refused" && "land, gate refused",
+      redFor >= redHours * 3600e3 && `ci red ${ageLabel(r.ciAt, now)}`].filter(Boolean);
     if (!why.length) continue;
     const host = m[1].toLowerCase();
     out.push({ number: r.number, owner, host, why: why.join("; "), route: FOREIGN_ROUTE[host] });
@@ -782,8 +789,8 @@ folds into ONE \`AT-LAND …\` line naming the live sentinel (tagged on the page
 draft, a cursor:/codex:/grok: row, or an unlisted owner): the PR sentinel's reconcile test, which counts a dead owner only with --sessions.
 
 --brief prints ONE line per PR (state, ci, ready, merge, suggestion, sha7, plan done/total, owner session, flags, why, the Plan's now: item),
-then one \`FOREIGN-LAPSED #n <owner> (<why>) → <runner>\` line per cursor:/codex:/grok:-owned PR whose lease lapsed or whose
-land gate refused it (the table prints them too; --json adds foreignLapsed), one \`NEEDS-ORCH #n <age> acked|pending|STALE\`
+then one \`FOREIGN-LAPSED #n <owner> (<why>) → <runner>\` line per cursor:/codex:/grok:-owned PR whose lease lapsed, whose
+land gate refused it, or whose head ci.yml has sat red ${FOREIGN_RED_HOURS} h or more (any lease) (the table prints them too; --json adds foreignLapsed), one \`NEEDS-ORCH #n <age> acked|pending|STALE\`
 line per open issue or PR carrying needs-orchestrator (STALE: no orchestrator-ack: within ${ACK_DEADLINE_MIN} min; skipped with --pr),
 and a \`= pr-board: <n> open (<tally>)\` line: what an orchestrator acts on, ~1 KB for 7 PRs against ~10 KB of --json.
 Read-only board of every open PR into ${DEPLOY}: draft/ready, mergeable_state,

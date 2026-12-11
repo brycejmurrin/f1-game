@@ -10,13 +10,13 @@
 //   a = material id / MAT_SCALE | off 28 FLOAT32 x3 track coords (ROAD ONLY)
 // 28 B a vertex (40 with track coords) vs 36-40 / 52 all-float: 29.5 % off every world VBO. Position stays
 // float32: coordinates run to ~7 km and quantising cracks the road ribbon.
-// 4369 and 771 are EXACT divisors of 65535, so a whole id round-trips bit for bit (FLAG cloth-wave keys on id 15
-// and its fraction; an ASPHALT 16 decoding as 15.99998 would ripple). 4.0 or 16.0 would NOT. Headroom measured
-// over all circuits and cars: colours reach 3.4 (ceiling 15.0); material ids reach 85 = the ceiling (0-16 track,
-// 20-44 and 60-85 car surfaces/finishes). qm() clamps, so CarMaterials throws on a table id past MAT_SCALE.
+// 4369 and 257 EXACTLY divide 65535: a whole id round-trips bit for bit (FLAG keys on id 15 + its fraction).
+// Colours reach 3.4 (ceiling 15); ids reach 85 (0-16 track, 20-44/60-85 car) under MAT_SCALE 255 (#10499); qm()
+// clamps. WGX_CAR_ID_MIN/MAX: wgx.js's car-id gate; its id*256 snorm16 lane caps it at CEIL.
 const VertexPack = (function () {
   const COL_SCALE = 15.0, COL_Q = 4369;     // 65535 / 15
-  const MAT_SCALE = 85.0, MAT_Q = 771;      // 65535 / 85
+  const MAT_SCALE = 255.0, MAT_Q = 257;     // 65535 / 255
+  const WGX_CAR_ID_MIN = 20, WGX_CAR_ID_MAX = 85, WGX_CAR_ID_CEIL = 127;
   const STRIDE = 28, STRIDE_TRK = 40;
 
   function qs(v) { const q = Math.round(v * 32767); return q < -32767 ? -32767 : q > 32767 ? 32767 : q; }
@@ -89,7 +89,7 @@ const VertexPack = (function () {
 
   // qc / qm stay local (pack() only). unorm16col / unorm16mat had no reader;
   // snorm16 + toHalf stay — WGX packs normals / half-float colours through them.
-  return { COL_SCALE, MAT_SCALE, COL_Q, MAT_Q, STRIDE, STRIDE_TRK,
+  return { COL_SCALE, MAT_SCALE, COL_Q, MAT_Q, WGX_CAR_ID_MIN, WGX_CAR_ID_MAX, WGX_CAR_ID_CEIL, STRIDE, STRIDE_TRK,
            pack, bindAttribs, snorm16: qs, toHalf };
 })();
 

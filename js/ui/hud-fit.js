@@ -829,7 +829,8 @@ const FIT_CLASH_TRIES = 5;
 // A chip css/track-detail.css hides (touch cockpit strip: body[data-hl-set=cockpit]:not(.desktop),
 // not player-placed) counts as hidden too: its ERS glyph / AERO countdown re-ran the full fit
 // ~0.5/s for a box nobody sees (perf hunt 8). Mirrors that selector without a layout read.
-const _HL_CSS_HID = new Set(["hud-energy", "hud-tyre", "hud-ot", "hud-aero", "hud-bb"]);
+// _HL_LIST: containers keyed by row count; REL's ~200-node subtree was walked by textContent every 10 Hz tick (#10620 C1).
+const _HL_CSS_HID = new Set(["hud-energy", "hud-tyre", "hud-ot", "hud-aero", "hud-bb"]), _HL_LIST = new Set(["hud-rel"]);
 function hlKey() {
   const strip = typeof document !== "undefined" && document.body?.dataset?.hlSet === "cockpit" && !Dom.isDesktop();
   let k = "";
@@ -838,6 +839,8 @@ function hlKey() {
     if (el.hidden || (strip && _HL_CSS_HID.has(el.id) && !el.hasAttribute?.("data-hl-user"))) k += "h";
     // #hud-speed-n reserves three tabular digits for the whole 0–999 range. Only the unit can resize the plate.
     else if (el.id === "hud-speed" && el.lastElementChild) k += "s" + el.lastElementChild.textContent + ",";
+    // REL's rows sit in fixed columns: its row count re-keys, the ResizeObserver catches a box that still grows.
+    else if (_HL_LIST.has(el.id)) k += "c" + el.childElementCount + ",";
     else k += "v" + (el.textContent || "").length + ",";
   }
   return k;

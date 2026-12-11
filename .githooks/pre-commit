@@ -15,7 +15,7 @@
 # Set by package.json "prepare" (every `npm install`/`npm ci`) and re-asserted by
 # .claude/hooks/session-start.sh at every session start.
 #
-# AGENTS.md rule 12: a commit runs test:guards; a prose-only commit (every staged
+# AGENTS.md §The loop step 5: a commit runs test:guards; a prose-only commit (every staged
 # path a .md, or a survey image/report) runs docs-integrity alone; ratchet growth
 # <= 20 lines is auto-raised into the commit (ratchets.mjs --auto-raise, bare = 20). There is no skip: a red guard is
 # fixed, including when the guards are the change. Inside an agent's Bash tool the suite runs under THAT call's timeout

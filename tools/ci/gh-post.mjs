@@ -16,13 +16,15 @@
 // create_labels_refusal). An empty body is refused. --new-issue resolves --body-file itself (cwd, then the repo
 // root), creates the issue, then adds every --label in ONE POST for that issue (#9594, Bryce's N5) and prints the
 // number. --each posts `<dir>/<n>.md` on issue n in ascending n, stops at the first failure and lists what it did
-// not post. Exit: 0 posted (or --dry-run printed), 1 refused / usage, 3 API error.
+// not post. A new issue labelled `ready` must pass `brief.mjs spec`'s refusal check (specFromIssue: a `Files (OWNED):`
+// line naming a backticked path) before it is posted (#10552: 4 issues reached launch without one). Exit: 0 posted (or --dry-run printed), 1 refused / usage, 3 API error.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { api as githubApi } from "./github-api.mjs";
 import { OWNER_ONLY_LABELS, bodyRefusal, parseArgs, withFooter } from "./lib/write-guard.mjs";
 import { ORCH_ADD_LABELS } from "./issue-labels.mjs";
+import { specFromIssue } from "./lib/brief-from-issue.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const USAGE = `usage: node tools/ci/gh-post.mjs (--issue <n> | --pr <n>) [--body-file <file>] [--dry-run]
@@ -49,6 +51,12 @@ export function createLabelsRefusal(names) {
   return bad.length ? `refused: creating an issue that carries ${bad.join(", ")} reads as Bryce's own click; create it without, then ask (needs-decision plus one comment).` : null;
 }
 
+/** Why a `ready` issue body would be refused at launch (`brief.mjs spec`'s check, specFromIssue), else null. Pure. */
+export function readyBodyRefusal(title, body) {
+  const r = specFromIssue({ number: 0, title: String(title || ""), body: String(body || ""), state: "open" });
+  return r.error ? `refused: a \`ready\` issue must pass brief.mjs spec, which reads: ${r.error.replace(/^#0: /, "")}. Add a \`Files (OWNED):\` line naming each backticked path, or file it without \`ready\`.` : null;
+}
+
 /** The `<n>.md` files of a --each directory, ascending n, and the names it ignores. Pure. */
 export function eachPlan(names) {
   const files = names.filter((f) => /^\d{1,7}\.md$/.test(f)).map((f) => ({ n: Number(f.slice(0, -3)), file: f })).sort((a, b) => a.n - b.n);
@@ -63,7 +71,8 @@ function newIssue(a, { api, readFile, log, root }) {
   let raw;
   try { raw = readFile(file); } catch (e) { log(`gh-post: cannot read ${file}: ${e.message}`); return 1; }
   if (!String(raw || "").trim()) { log(`gh-post refused: ${file} is empty`); return 1; }
-  const why = bodyRefusal(raw) || createLabelsRefusal(labels);
+  const ready = labels.some((x) => x.toLowerCase() === "ready");
+  const why = bodyRefusal(raw) || createLabelsRefusal(labels) || (ready ? readyBodyRefusal(title, raw) : null);
   if (why) { log(`gh-post ${why}`); return 1; }
   const body = withFooter(raw);
   if (a.flags.has("--dry-run")) {

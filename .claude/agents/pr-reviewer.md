@@ -128,3 +128,15 @@ covered: <each changed exported js/ symbol = its lsp_references count, or none>
 findings: <n> (blocker-candidate <k>)
 tools used: lsp <n> · grep <m> · read <k>
 ```
+
+## Filled example — the shape the contract hook accepts
+
+A complete report, filled (cites and counts are illustrative; yours are the `path:line` you read and your own call counts):
+
+```
+REVIEW #10000 @ 41e1c4f · files 2 · routed: unit; specs 0
+FINDING 1 | nit | js/ui/dom.js:149 — fmtLap wrapper left in the touched file — a signature change still has to edit it — test: none
+covered: Dom.fmtLap = 4 references, none broken
+findings: 1 (blocker-candidate 0)
+tools used: lsp 3 · grep 1 · read 4
+```

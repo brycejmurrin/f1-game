@@ -108,8 +108,8 @@ var PitStrategy = (function () {
       return compoundRuleFor(c) && SportingRegs.compoundShort(c.tyreLog);
     }
     /** The STRATEGY row's pin for this circuit: a stop count, or null for AUTO. */
-    function pinnedStops(id) { return typeof GameStore === "undefined" && !G.store ? null : GameStore.pitPlan.get(G, id); }
-    function setPinnedStops(v, id) { if (typeof GameStore !== "undefined" || G.store) GameStore.pitPlan.set(G, v, id); }
+    function pinnedStops(id) { return typeof GameStore === "undefined" ? null : GameStore.pitPlan.get(G, id); }
+    function setPinnedStops(v, id) { if (typeof GameStore !== "undefined") GameStore.pitPlan.set(G, v, id); }
     /** The lane's net cost in seconds at racing speed — the number that makes
      *  a 2-stop at Monaco read as the mistake it is. `estimate` refines it
      *  under a caution; this is the plain figure the STRATEGY row shows. */

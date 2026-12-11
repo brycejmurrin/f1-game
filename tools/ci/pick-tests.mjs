@@ -447,13 +447,75 @@ export function stripSpecOwner(groups) {
   return dropped;
 }
 
-export function pick(files) {
+/* A COMMENT-ONLY JS DIFF IS PROSE (#10572, fleet transcript review 2026-12-10 finding 8). A diff that only
+ * rewords comments in a js/ file took the code path (12.1 minutes of CI) though no statement changed. When the
+ * caller hands pick() the file's unified diff and every changed line is a comment or blank, the file gets the
+ * docs tier (tooling-fast: docs integrity, the tools index's @doc lines, the type contracts) and no path rule.
+ * The classifier is line-based and conservative: it tracks block comments through the hunk, and any changed
+ * line it cannot prove is comment or blank is code. No diff (an explicit path, an untracked or binary file, a
+ * hunkless rename) is code. */
+export const COMMENT_ONLY_REASON = "comment-only JS diff: docs tier (no statement changed)";
+const JS_FILE_RE = /\.(?:m|c)?js$/;
+
+/** The rest of a line after `inBlock` state: [isCommentOrBlank, inBlockAfter]. */
+function classifyLine(text, inBlock) {
+  let s = text;
+  for (;;) {
+    if (inBlock) {
+      const end = s.indexOf("*/");
+      if (end < 0) return [true, true];
+      s = s.slice(end + 2); inBlock = false;
+      continue;
+    }
+    const t = s.trim();
+    if (!t || t.startsWith("//")) return [true, false];
+    if (t.startsWith("/*")) { s = t.slice(2); inBlock = true; continue; }
+    // Code: carry an unclosed `/*` on it into the next line (a string holding "/*" is the accepted blind spot).
+    const open = s.lastIndexOf("/*");
+    return [false, open >= 0 && s.indexOf("*/", open + 2) < 0];
+  }
+}
+
+/** True when `diffText` (one file's unified diff) has hunks and every added or removed line is a comment
+ *  or blank. Each side (old, new) tracks its own block-comment state; a hunk whose first comment marker on a
+ *  side is a closing star-slash started inside a block comment. Pure. */
+export function commentOnlyDiff(diffText) {
+  const lines = String(diffText || "").split("\n");
+  let hunks = 0, i = 0;
+  while (i < lines.length) {
+    if (!lines[i].startsWith("@@")) { i++; continue; }
+    hunks++;
+    const body = [];
+    for (i++; i < lines.length && !lines[i].startsWith("@@") && !lines[i].startsWith("diff --git"); i++) {
+      const c = lines[i][0];
+      if (c === " " || c === "+" || c === "-") body.push(lines[i]);
+      else if (lines[i] !== "" && c !== "\\") return false;   // an unknown line: not provably prose
+    }
+    for (const side of ["-", "+"]) {
+      const own = body.filter((l) => l[0] === " " || l[0] === side);
+      const firstMark = own.map((l) => { const o = l.indexOf("/*", 1), e = l.indexOf("*/", 1);
+        return e >= 0 && (o < 0 || e < o) ? "close" : o >= 0 ? "open" : ""; }).find(Boolean);
+      let inBlock = firstMark === "close";
+      for (const l of own) {
+        const [prose, after] = classifyLine(l.slice(1), inBlock);
+        if (l[0] === side && !prose) return false;
+        inBlock = after;
+      }
+    }
+  }
+  return hunks > 0;
+}
+
+/** `opts.diffs`: changed path → its unified diff text. A JS path whose diff is comment-only routes to the
+ *  docs tier alone (COMMENT_ONLY_REASON); a path with no diff keeps its path rules. */
+export function pick(files, { diffs } = {}) {
   const groups = new Map();   // group -> reasons
   const add = (g, why) => {
     if (!groups.has(g)) groups.set(g, new Set());
     groups.get(g).add(why);
   };
   for (const f of files) {
+    if (JS_FILE_RE.test(f) && diffs && diffs[f] != null && commentOnlyDiff(diffs[f])) { add("tooling-fast", COMMENT_ONLY_REASON); continue; }
     for (const [re, gs, why] of RULES) {
       if (!re.test(f)) continue;
       for (const g of gs) add(g, why || f);
@@ -677,9 +739,9 @@ export function validateSelectionArgs(argv, flags = ["--staged", "--bg", "--json
   if (argv.includes("--staged") && argv.includes("--since")) throw new Error("Choose --staged or --since");
 }
 
-export function selectionReceipt(files, scripts) {
+export function selectionReceipt(files, scripts, diffs) {
   const receipts = files.map((file) => {
-    const selected = pick([file]);
+    const selected = pick([file], { diffs });
     const groups = [...selected.keys()].filter((g) => scripts[`test:${g}`]).sort();
     return { file, claimed: groups.length > 0, groups,
       because: [...new Set(groups.flatMap((g) => [...selected.get(g)]))] };
@@ -710,8 +772,8 @@ function changedFiles(argv) {
     return explicit;
   }
   // Rename sources too (ledger M36): --name-only lists only the destination.
-  if (argv.includes("--staged")) return changedPaths(["--cached"], { cwd: ROOT });
-  if (since >= 0 && argv[since + 1]) return changedPaths([argv[since + 1], "--"], { cwd: ROOT });
+  if (argv.includes("--staged")) { changedFiles.diffArgs = ["--cached"]; return changedPaths(["--cached"], { cwd: ROOT }); }
+  if (since >= 0 && argv[since + 1]) { changedFiles.diffArgs = [argv[since + 1]]; return changedPaths([argv[since + 1], "--"], { cwd: ROOT }); }
   // Default: everything not yet on the branch point, plus the working tree.
   //
   // THE DEPLOY BRANCH IS THE BASE, not `main`. main is a stale diverged fork
@@ -728,10 +790,24 @@ function changedFiles(argv) {
   const base = resolveDeployBase(DEPLOY_BRANCH, { cwd: ROOT });
   if (!base) { const e = new Error(noDeployBaseMessage(DEPLOY_BRANCH, "pick-tests")); e.code = "NO_DEPLOY_BASE"; throw e; }
   changedFiles.base = base;
+  changedFiles.diffArgs = [base.sha];
   const out = new Set(changedPaths(["HEAD"], { cwd: ROOT }));
   for (const f of changedPaths([base.sha], { cwd: ROOT })) out.add(f);
   for (const f of untrackedPaths({ cwd: ROOT })) out.add(f);
   return [...out];
+}
+
+/** Each changed JS path → its unified diff for the mode changedFiles() chose (explicit paths: none, so the
+ *  path rules answer). A path git gives no diff for (untracked, gone) is left out: it stays on the code path. */
+function jsDiffs(files, diffArgs) {
+  const out = {};
+  if (!diffArgs) return out;
+  for (const f of files) {
+    if (!JS_FILE_RE.test(f)) continue;
+    const d = gitLines(["diff", "--no-ext-diff", "--no-color", "-U3", ...diffArgs, "--", f]).join("\n");
+    if (d) out[f] = d;
+  }
+  return out;
 }
 
 /** Prose for the specs the group rules cannot name, and the new-module checklist when the diff adds one. */
@@ -792,6 +868,7 @@ An unknown option prints this usage and exits 2.`;
     process.exit(4);
   }
   const base = changedFiles.base || null;
+  const diffs = jsDiffs(files, changedFiles.diffArgs);
 
   // --json short-circuits BEFORE any prose path, deliberately. The two early
   // exits below ("no changed files", "no rule matched") are the cases a
@@ -800,7 +877,7 @@ An unknown option prints this usage and exits 2.`;
   // contain a `test:` token. Emitting the same three fields for all outcomes is
   // what lets CI branch on `reason` instead of grepping English.
   if (argv.includes("--json")) {
-    const g = pick(files);
+    const g = pick(files, { diffs });
     const pkgJ = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
     const named = [...g.keys()].filter((n) => pkgJ.scripts[`test:${n}`]).sort();
     const specs = extraSpecs(files).map((r) => ({ spec: r.spec, kind: r.kind, because: r.module }));
@@ -808,7 +885,7 @@ An unknown option prints this usage and exits 2.`;
       // "none" — nothing changed, run nothing. "unmatched" — files changed but
       // no rule claimed them, so the selection is NOT trustworthy and the
       // caller must fall back to a full run. "matched" — groups is the answer.
-      ...selectionReceipt(files, pkgJ.scripts),
+      ...selectionReceipt(files, pkgJ.scripts, diffs),
       ...(base ? { base: `${base.ref}@${base.sha}` } : {}),
       files,
       groups: named.map((n) => ({ group: n, script: `test:${n}`, because: [...g.get(n)][0] })),
@@ -823,7 +900,7 @@ An unknown option prints this usage and exits 2.`;
     console.log(`no changed files${base ? ` vs ${base.ref} (merge-base ${base.sha.slice(0, 12)})` : ""} — nothing to run`);
     process.exit(0);
   }
-  const groups = pick(files);
+  const groups = pick(files, { diffs });
   console.log(`${files.length} changed file(s)${base ? ` vs ${base.ref} (merge-base ${base.sha.slice(0, 12)}, untracked included)` : ""}:`);
   for (const f of files.slice(0, 20)) console.log(`    ${f}`);
   if (files.length > 20) console.log(`    … and ${files.length - 20} more`);
@@ -836,7 +913,7 @@ An unknown option prints this usage and exits 2.`;
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
   const names = [...groups.keys()].filter((g) => pkg.scripts[`test:${g}`]).sort();
 
-  const receipt = selectionReceipt(files, pkg.scripts);
+  const receipt = selectionReceipt(files, pkg.scripts, diffs);
   if (receipt.unclaimed.length) console.error(`Unclaimed paths: ${receipt.unclaimed.join(", ")} — selection is ${receipt.reason}; additional verification required.`);
   console.log(`\n${names.length} group(s) to run:`);
   for (const g of names) console.log(`    test:${g.padEnd(14)} ${[...groups.get(g)][0]}`);

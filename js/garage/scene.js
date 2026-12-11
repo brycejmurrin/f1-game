@@ -1239,7 +1239,9 @@ function uploadLive(team, liv, ctx, now) {
     // same 512² atlas again immediately, including synchronous phone mipmaps.
     if ((!ctx || ctx.ambient !== false) && !(ctx && ctx.studio) && traceFail < 3) {
       lastTrace = ctx && Number.isFinite(ctx.sceneNow) ? ctx.sceneNow : now;
-      try { paintTrace(liveCanvas, liv, lastTrace); traceFail = 0; }
+      // No traceFail reset here: only a trace tick that uploads clears it, so a refill that always throws
+      // stops at three strikes instead of a full re-upload every tick (#10500).
+      try { paintTrace(liveCanvas, liv, lastTrace); }
       catch (e) { traceFail++; Log.warn("game", `GarageScene live trace failed: ${e && e.message}`); }
     }
     const prev = liveTex;
@@ -1254,6 +1256,28 @@ function uploadLive(team, liv, ctx, now) {
   } catch (e) {
     if (liveTex && _gfx.freeTexture) _gfx.freeTexture(liveTex);
     liveFail++; liveRetryAt = now + 1000; liveTex = null; Log.warn("game", `GarageScene live atlas failed: ${e && e.message}`); }
+}
+// Trace tick: refill in place (subrect #7945 m1, then whole atlas), else upload. A throwing refill frees the
+// handle (#7339): the slot is null across it and uploadLive rebuilds it (#10171). Other failures keep the last handle.
+function tickTrace(liv, now) {
+  const p = liveTex;
+  let r = 0;
+  lastTrace = now;
+  try {
+    paintTrace(liveCanvas, liv, now);
+    liveTex = null; r = 1;
+    const f = _gfx.refillTexture && (_gfx.refillTexture(p, traceRegion(), TRACE) || _gfx.refillTexture(p, liveCanvas));
+    r = 0;
+    const t = f ? p : _gfx.createTexture(liveCanvas);
+    if (!t || t._phase === 4) throw new Error("trace upload: no handle");
+    if (t !== p && _gfx.freeTexture) _gfx.freeTexture(p);
+    liveTex = t;
+    traceFail = 0;
+  } catch (e) {
+    if (!r) liveTex = p; else if (_gfx.freeTexture) _gfx.freeTexture(p);
+    traceFail++;
+    Log.warn("game", `GarageScene live trace failed: ${e && e.message}`);
+  }
 }
 function rebuild(team, liv, info, ctx) {
   const { geom, live, dressId, board, key } = roomKeys(team, liv, info, ctx);
@@ -1467,30 +1491,12 @@ function draw(team, liv, eye, getParts, driverIdx, ctx, carMesh, arrival, carMat
   }
   // The engineers' traces tick over every 1.5 s: repaint one region of the
   // live atlas and re-upload it (1 MB, a quarter of the dress).
-  // Three strikes, as the dress: the atlas stays up with its last traces. A
-  // Keep the last working handle until the replacement uploads successfully:
-  // a transient upload failure can then retry without losing the live atlas.
+  // Three strikes, as the dress: the atlas stays up with its last traces.
   // Phone: stretch the tick (it was a whole 512² atlas per trace); desktop keeps 1.5 s. A backend that takes a
   // subrect (refillTexture's `at`) now uploads the 256×128 trace alone (#7945 m1).
   const traceMs = (_gfx.isMobile || _gfx.mobileTier) ? 4000 : 1500;
-  if ((!ctx || ctx.ambient !== false) && liveTex && liveCanvas && traceFail < 3 && (now < lastTrace || now - lastTrace > traceMs)) {
-    lastTrace = now;
-    try {
-      paintTrace(liveCanvas, liv, now);
-      // A backend that re-fills a texture in place (TLX, GLX) allocates nothing per tick: first the trace subrect
-      // (#7945 m1), then the whole atlas (a backend that refuses `at`); else a fresh upload. Team change, allocation
-      // and recovery keep the full upload (uploadLive).
-      const nextTex = _gfx.refillTexture && (_gfx.refillTexture(liveTex, traceRegion(), TRACE) || _gfx.refillTexture(liveTex, liveCanvas))
-        ? liveTex : _gfx.createTexture(liveCanvas);
-      if (!nextTex || nextTex._phase === 4) throw new Error("trace texture upload returned no handle");
-      if (nextTex !== liveTex && _gfx.freeTexture) _gfx.freeTexture(liveTex);
-      liveTex = nextTex;
-      traceFail = 0;
-    } catch (e) {
-      traceFail++;
-      Log.warn("game", `GarageScene live trace failed: ${e && e.message}`);
-    }
-  }
+  if ((!ctx || ctx.ambient !== false) && liveTex && liveCanvas && traceFail < 3 && (now < lastTrace || now - lastTrace > traceMs))
+    tickTrace(liv, now);
   }
   if (sheen > 0.02) {
     _gfx.draw(carMesh, arrivalMirror, MIRROR_RESOLVE);

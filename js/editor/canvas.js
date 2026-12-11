@@ -376,7 +376,7 @@ const DesignerCanvas = (function () {
         const d = Math.hypot(a.x - b.x, a.y - b.y) || 1;
         const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
         cam.pinchTo(pinch0, d, mx, my);
-        render();
+        schedule();
         return;
       }
       if (mode === "press") {
@@ -386,12 +386,12 @@ const DesignerCanvas = (function () {
       if (mode === "drag" && work) {
         if (!moved && Math.hypot(p.x - start.x, p.y - start.y) > dragThresh()) { moved = true; stale = true; }
         if (moved || inserted) placeGroup(toWX(p.x), toWZ(p.y));
-        render();
+        schedule();
         return;
       }
       if (mode === "pan") {
         cam.panBy(p.x - prev.x, p.y - prev.y);
-        render();
+        schedule();
         return;
       }
       if (mode === "draw" && path) {
@@ -400,7 +400,7 @@ const DesignerCanvas = (function () {
           if (path.length === 1 && hooks.onBegin) hooks.onBegin();
           path.push([wx, wz]);
         }
-        render();
+        schedule();
       }
     }
     function onUp(ev) {
@@ -793,8 +793,17 @@ const DesignerCanvas = (function () {
     // Setters inside batch() repaint once at the end (an edit used to redraw ~3-7 times).
     let held = 0, dirty = false;
     function paint() { if (held) dirty = true; else render(); }
+    // A pointermove burst coalesces into one paint per frame (#10174); every
+    // other repaint is immediate and drops a pending frame.
+    let rafId = 0;
+    function schedule() {
+      if (destroyed || rafId) return;
+      if (typeof requestAnimationFrame !== "function") { render(); return; }
+      rafId = requestAnimationFrame(() => { rafId = 0; render(); });
+    }
     function render() {
       if (destroyed) return;
+      if (rafId) { if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(rafId); rafId = 0; }
       dirty = false;
       // MenuNav (js/ui/menu-nav.js) reads this: a focused canvas owns the
       // arrows only while they move something.
@@ -865,6 +874,7 @@ const DesignerCanvas = (function () {
       destroy() {
         if (destroyed) return;
         destroyed = true;
+        if (rafId) { if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(rafId); rafId = 0; }
         for (const [type, fn] of [["pointerdown", onDown], ["pointermove", onMove], ["pointerup", onUp], ["pointercancel", onCancel], ["lostpointercapture", onCancel], ["wheel", onWheel], ["dblclick", onDblClick], ["keydown", onKey], ["pointerleave", onLeave]]) canvas.removeEventListener(type, fn);
         cam.disconnect();
         reset();

@@ -109,9 +109,9 @@ test("STABLE FOLD ORDER: the last screen's green cars keep their order inside a 
   assert.deepEqual(carCandidates(rows, { order, starved: new Set([14]) }).cars.map((c) => c.pr), [13, 14, 12, 11, 10], "a starved car still seats right after priority");
 });
 
-test("screenOrder: a screen file's GREEN cars in fold order; a red, a skip or garbage gives none", () => {
+test("screenOrder: every measured car in fold order, a red one in its seat (#10533); a skip or garbage gives none", () => {
   const file = { tip: sha("a"), cars: [{ pr: 5, head: sha("b"), ok: true, why: "" }, { pr: 6, head: sha("c"), ok: false, why: "over" }, { pr: 4, head: sha("d"), ok: true, why: "" }] };
-  assert.deepEqual(screenOrder(JSON.stringify(file)), [`5@${sha("b")}`, `4@${sha("d")}`]);
+  assert.deepEqual(screenOrder(JSON.stringify(file)), [`5@${sha("b")}`, `6@${sha("c")}`, `4@${sha("d")}`]);
   assert.deepEqual(screenOrder(JSON.stringify({ tip: sha("a"), skip: "void" })), []);
   assert.deepEqual(screenOrder("{"), []);
   assert.deepEqual(screenOrder(null), []);

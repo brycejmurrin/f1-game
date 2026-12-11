@@ -40,7 +40,9 @@ three wordings, one contradicting the skill). Evidence: `docs/notes/ORCHESTRATIO
   Bryce's own tap (#5455): batch those taps from `node tools/ci/pr-board.mjs --taps` into one message per wave.
 - Launch with `create_session` into the `worker` role's environment (`node tools/ci/brief.mjs role worker` prints the
   id for this account; a "not found" means the other account: rerun with the `--account` it names), permission_mode
-  `auto`; a `plan` or `default` child stalls on an unanswered prompt.
+  `auto`; a `plan` or `default` child stalls on an unanswered prompt. The call itself, its archive and every
+  notification drain go through `tools/ci/orch-launch.mjs` and one subagent ([`routines.md`](routines.md) §Launch,
+  archive and notifications): one line per session in your context, never the brief or the session record.
 - One Claude Link window per wave: ONE bridge `drive` run for every pending device check, every physical step up
   front; post each PR's `device check:` comment yourself (skill `phone-bridge`).
 - A TAKEOVER brief states evidence (lease line, newest commit and comment time), not a verdict; post the `ADOPT:` line
@@ -96,7 +98,8 @@ launch metadata. Use the normal render path for a read-only investigation with p
 Generate it from the issue, never hand-write it: `node tools/ci/brief.mjs launch --issue <n> [--batch-member mK]
 [--ask "<Bryce's words>"] --admit <N> --sessions <list_sessions.json>` derives the spec from the body (title, member
 row or Done-when, `Files (OWNED):`, `Skill`, `Collides:`; the live tip), runs render's checks and prints the brief and
-a `CREATE_SESSION: {…}` line to pass to `create_session` as is (`brief.mjs spec --issue <n> --out <file>` writes the
+a `CREATE_SESSION: {…}` line to pass to `create_session` as is (for a wave, `orch-launch.mjs prep` runs it per
+issue and writes that line's args to a file) (`brief.mjs spec --issue <n> --out <file>` writes the
 spec alone). A body with no OWNED line is refused: write that spec by hand and run
 `node tools/ci/brief.mjs render --spec <spec.json> --sessions <list_sessions.json>`, the one home of the template, its spec fields (the tool's header) and its refusals (a missing STOP AT or tip
 state, a future `askAt`, `allow-protected`, "merged" in a worker's report, a literal `session_…`, a duplicate launch,
@@ -104,6 +107,11 @@ state, a future `askAt`, `allow-protected`, "merged" in a worker's report, a lit
 tip live (pages.yml) and warns when the spec's `tip` differs; a carve's OWNED gains its ratchet fragment and the tests
 naming a moved file; a worker brief adds `SHIP:`. Carry an earlier worker's finding on the same gap, and the next
 decision id (`D-NNN`, one per brief), into EVIDENCE.
+The `render` (or `launch`) output is final: send it as printed, never edit it after render (no `sed`; #10552). Set
+the lines by flag instead: `--grant "<words>" --grant-at <time|now>` writes `ASK (Bryce's grant, <time>)` for a launch
+under his standing grant (`--ask` stays his words for this task; one or the other), `--stop "<text>"` the STOP AND
+TELL ME line, `--stop-at start+<N>k` and `--report "<a> | <b>"` the MESSAGE ME moments. The MESSAGE line already names
+the send route, so it carries no session id; render lints its own text and refuses one that fails.
 Pass `stopAt` from [`rotation.md`](rotation.md) §Threshold. Send the text above the `LAUNCH:` block; the block is the
 `create_session` metadata. `render --spec <f> --prompt-out <file>` writes exactly that send text to `<file>` (no awk/sed cut of the `LAUNCH:` block); `brief.mjs watch <pr>` prints the one `WATCH #<pr> <head7> …` line to send the PR sentinel. `brief.mjs lint <file>` checks a hand-edited one. Its output, which `brief.test.mjs`
 pins to this fence:
@@ -130,7 +138,7 @@ HUMAN STEPS: <e.g. "config-ok: send me the head sha once pushed"> | none predict
 TIP: green at <sha> | red — <what to do until it is green> | paused — <what to do until it is green>
 STOP AT: start+150k (start+<N>k: a context budget above the session's measured start; `context-cap.py` reads this form) [6]
 WRITES: probe ONE sanctioned write first (your claim, label or draft PR); report a classifier or hook denial to the orchestrator at once, never re-word and retry.
-MESSAGE ME ONLY WHEN: blocked, refused (facts only), a decision is needed, land added (PR open; GitHub merges), handing off (send_message to the session `node tools/ci/brief.mjs orchestrator` prints) [8]
+MESSAGE ME ONLY WHEN: blocked, refused (facts only), a decision is needed, land added (PR open; GitHub merges), handing off (send_message to the session `node tools/ci/brief.mjs send orchestrator "<msg>"` prints) [8]
 SUBAGENTS: <the role's row in `.claude/agents/README.md` §Roles, e.g. "prior-art-scout, code-hunter per slice, finding-verifier">
 
 LAUNCH: (create_session metadata; not part of the sent text)
@@ -160,7 +168,8 @@ answer reaches the worker only as `Relayed decision (from Bryce, <time PT>): "<v
   on another model or after the reset) and WAITING row (answer it, or park and relaunch). Archive a worker only after its
   `UNOWNED #n` or `DONE` line, or its turn's `result` event (`list_events` kinds `["result"]`), never mid-turn: a
   session archived with a turn open reads `failed`, the same as a death, and `child-health` can no longer tell them
-  apart (#8584 D3); never wait for the merge. A shipped worker also waits until the sentinel holds its PR
+  apart (#8584 D3); never wait for the merge. The archive goes through [`routines.md`](routines.md) §Launch, archive
+  and notifications (an `archive_session` result is the whole session record). A shipped worker also waits until the sentinel holds its PR
   ([`routines.md`](routines.md) §LIGHT step 3, the one home).
 - Big reads go through a subagent that writes a file under `scratch/` and hands back at most 20 lines: child
   transcripts agent `session-reader`, job logs agent `ci-red-triage`; never raw `list_events` or a `cat` of briefs

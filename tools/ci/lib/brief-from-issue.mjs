@@ -17,6 +17,11 @@ const ROOT_FILES = /^(?:AGENTS\.md|CLAUDE\.md|index\.html|sw\.js|package\.json|R
 /** A member row: `- [ ] **m2 — title.** text` or `**m1: title.**`. */
 const MEMBER_RE = /^\s*[-*] \[[ xX]\] \*\*(m\d+)\b\s*(?:—|-|:)?\s*([\s\S]*?)\*\*\s*(.*)$/;
 const OWNED_RE = /^.*?\b(?:Files \(OWNED\)|OWNED):\s*(.*)$/m;
+/** The label at the start of a line (after an optional `- ` / `* ` bullet and `**`): preferred over a prose mention
+ *  earlier in the body (#10552: "…without a `Files (OWNED):` line…" in a Symptom paragraph won over the real line). */
+const LEAD_OWNED_RE = /^[ \t]*(?:[-*+][ \t]+)?\*{0,2}(?:Files \(OWNED\)|OWNED):\*{0,2}[ \t]*(.*)$/m;
+/** The OWNED label's match: a line that starts with it, else the first mention anywhere. Pure. */
+const ownedMatch = (text) => LEAD_OWNED_RE.exec(text) || OWNED_RE.exec(text);
 
 /** A backticked token as a repo path, else null: a trailing line suffix (colon, digits) is dropped; prose, symbols and bare names → null. Pure. */
 export function asPath(tok) {
@@ -47,7 +52,7 @@ export function members(body) {
 /** The OWNED line's text, cut before a `Collides:` clause; null when the body has none. Pure. */
 export function ownedLine(body) {
   const text = String(body || "");
-  const m = OWNED_RE.exec(text);
+  const m = ownedMatch(text);
   if (!m) return null;
   const inline = m[1].split(/\bCollides:/)[0].trim();
   if (inline.replace(/\*/g, "").trim()) return inline;
@@ -118,7 +123,7 @@ export function specFromIssue(issue, { member, ask, askAt, tip, state, skills = 
   const memberFiles = row && /\bFiles:/.test(row.text) ? pathsIn(row.text.split(/\bFiles:/)[1]) : [];
   // OWNED prose that points back ("the 5 sites named above") folds in the paths cited before it (#9584 field row 5).
   const above = !memberFiles.length && /\b(?:named|cited|listed) above\b/i.test(owned.replace(/\btests (?:named|cited|listed) above\b/gi, ""))
-    ? pathsIn(row ? row.row : body.slice(0, OWNED_RE.exec(body).index)).filter((p) => !/^tests\//.test(p)) : [];
+    ? pathsIn(row ? row.row : body.slice(0, ownedMatch(body).index)).filter((p) => !/^tests\//.test(p)) : [];
   const base = memberFiles.length ? memberFiles : [...new Set([...pathsIn(owned), ...above])];
   const tests = pathsIn(row ? row.row : body).filter((p) => /^tests\//.test(p));
   const ownedPaths = [...new Set([...base, ...tests])];

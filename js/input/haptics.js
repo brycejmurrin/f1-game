@@ -114,7 +114,8 @@ const InputHaptics = (function () {
     let mixDirty = false, frameEmitted = false, nextChange = 0, mixSeq = 0;
     let noTrigActuator = null;     // the actuator that refused trigger-rumble
     const clockMs = typeof now === "function" ? now : () => 0;
-    let lastActuator = null, padIndex = null, kerbPhase = false;
+    let lastActuator = null, lastPadId = null, padIndex = null, kerbPhase = false;
+    let gapSince = null;   // a null pad snapshot holds the mix 250 ms (#10473)
     // Trigger motors are felt weakly below ~0.2: lift the floor so the onset of a lock-up or wheelspin registers.
     const trigFeel = (m) => (m > 0 ? Math.min(1, 0.2 + 0.8 * m) : 0);
     function clearMix() {
@@ -122,9 +123,10 @@ const InputHaptics = (function () {
       mixDirty = false;
       nextChange = 0;
       padIndex = null;
+      gapSince = null;
       ++mixSeq; // an older effect resolving "preempted" cannot resurrect it
       const a = lastActuator;
-      lastActuator = null;
+      lastActuator = null; lastPadId = null;
       if (!a) return;
       try {
         const p = typeof a.reset === "function" ? a.reset() : typeof a.playEffect === "function"
@@ -136,6 +138,10 @@ const InputHaptics = (function () {
     function disconnect(pad) {
       if (pad && pad.index === padIndex) clearMix();
     }
+    // Another device at the same index (a swap inside the null-snapshot gap): lastActuator is not this pad's (#10500).
+    // The id must differ too, so an engine that re-wraps one pad's actuator per snapshot never reads as a swap.
+    const swapped = (pad) => !!lastActuator && pad.id !== lastPadId &&
+      lastActuator !== pad.vibrationActuator && lastActuator !== pad.hapticActuators?.[0];
     function addPulse(motor, mag, until) { if (mag > 0) pulses.push({ motor, mag, until }); }
     // Best-effort rumble on the active pad. channel:
     //   "brake"    → left trigger (lock-up) when trigger-rumble is available
@@ -155,7 +161,7 @@ const InputHaptics = (function () {
       const pad = activePad();
       if (!pad) return;
       // Bind even deferred pulses to their pad before they enter the mix.
-      if (padIndex !== null && padIndex !== pad.index) clearMix();
+      if (padIndex !== null && (padIndex !== pad.index || swapped(pad))) clearMix();
       padIndex = pad.index;
       const t = clockMs(), until = t + dur;
       if (channel === "brake") addPulse("left", mag, until);
@@ -174,12 +180,9 @@ const InputHaptics = (function () {
       frameEmitted = false;
       const t = clockMs();
       prune(t);
-      // Hot-unplug: padConnected is the decided latch (updated in pollGamepad after
-      // this flush). Only sample activePad() for a changed mix, so a one-frame
-      // getGamepads() hole does not stop an effect that's already running.
-      if (!padConnected()) {
-        if (pulses.length || lastActuator) clearMix();
-      } else if (mixDirty || (nextChange && t >= nextChange)) emit(t, activePad());
+      // An unplug clears in disconnect(); a snapshot hole goes through emit's grace.
+      const gone = !padConnected();
+      if (gone || mixDirty || (nextChange && t >= nextChange)) emit(t, gone ? null : activePad());
     }
     function prune(t) {
       for (let i = pulses.length - 1; i >= 0; i--) if (pulses[i].until <= t) pulses.splice(i, 1);
@@ -187,9 +190,15 @@ const InputHaptics = (function () {
     function emit(t, pad) {
       mixDirty = false; nextChange = 0;
       prune(t);
-      if (!hapticScale || !pulses.length) return;     // the last effect simply runs out
+      if (!hapticScale || !pulses.length) { gapSince = null; return; }     // the last effect simply runs out
+      if (!pad) {
+        gapSince ??= t;
+        if (t - gapSince < 250) mixDirty = true; else clearMix();
+        return;
+      }
       // The active snapshot can switch before its disconnect event arrives.
-      if (!pad || pad.index !== padIndex) { clearMix(); return; }
+      if (pad.index !== padIndex || swapped(pad)) { clearMix(); return; }
+      gapSince = null;
       frameEmitted = true;
       const m = { strong: 0, weak: 0, left: 0, right: 0 };
       let first = Infinity, last = 0;
@@ -210,7 +219,7 @@ const InputHaptics = (function () {
         m.left = m.right = 0;
       }
       if (typeof a?.playEffect === "function") {
-        lastActuator = a;
+        lastActuator = a; lastPadId = pad.id;
         const seq = ++mixSeq;
         try {
           const p = trig
@@ -230,7 +239,7 @@ const InputHaptics = (function () {
       // It returns a Promise in Gecko too: the try only sees a synchronous throw.
       const legacy = pad.hapticActuators?.[0];
       if (typeof legacy?.pulse === "function") {
-        lastActuator = legacy;
+        lastActuator = legacy; lastPadId = pad.id;
         try {
           const p = legacy.pulse(Math.max(m.strong, m.left, m.right), duration);
           p?.catch?.(() => {});

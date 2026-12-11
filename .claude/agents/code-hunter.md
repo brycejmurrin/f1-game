@@ -141,3 +141,15 @@ returns your output marked partial, which is only what your last message said.
 
 Flat prohibitions: AGENTS.md §Verification 10, 5 and 4 (no Playwright/test-bg/chrome-start, no --wait); what a card may write is its `tools:` list, not a hook.
 Run one simple command per Bash call (no `&&`, `|`, `;`, `$()` or `git -C`) so an allowlist can approve it. If a Bash call is denied, mark only that item UNREAD and continue with Read/Grep/Glob; if every route is denied, return your contract block marked UNREAD. Never route around a denial.
+
+## Filled example — the shape the contract hook accepts
+
+A complete report, filled (cites and counts are illustrative; yours are the `path:line` you read and your own call counts):
+
+```
+FINDING 1 | dead-code | sev low | js/ui/dom.js:149 | fmtLap has no caller left outside its own file (lsp_references fmtLap: 1, the def) → dead export kept alive | delete it | unit test that fails when Dom.fmtLap is absent | CODE-TRACED
+covered: js/ui/dom.js
+not covered: js/ui/hud.js (slice cap)
+measured: none
+tools used: lsp 4 · grep 1 · read 3
+```

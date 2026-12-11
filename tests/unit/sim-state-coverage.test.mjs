@@ -36,7 +36,7 @@ const OWNED = {
   // The pools' counters (LAZY_DEBRIS, #8255): DebrisWorld.reset() calls DebrisPools' reset(), which assigns them.
   "js/physics/debris-pools.js": { part: "debris", lets: ["_furnBuilt", "_lastForce", "_lastImpact", "_marbleRoll", "_marbleSeq",
     "_panelSeq", "_panelsBroken", "_seq", "_spawnedTotal"] },
-  "js/race/race-control.js": { part: "raceControl", lets: ["st"] },
+  "js/race/race-control.js": { part: "raceControl", lets: ["neutralNow", "neutralSeq", "st"] },
 };
 // KNOWN_UNOWNED: file → lets no part owns yet. Shrink-only. A file with none
 // still stays listed: it is in the census.

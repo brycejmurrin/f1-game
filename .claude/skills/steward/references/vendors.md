@@ -12,8 +12,8 @@
 
 ## Claude cloud session (`lane:claude`, the default)
 
-The whole of SKILL.md. `subscribe_pr_activity` on the PR while CI runs on your head; no timers while it works
-(AGENTS.md rule 13). A fired session's only input is its one-line address (`ISSUE n` / `CONTINUE PR n` /
+The whole of SKILL.md. `subscribe_pr_activity` on the PR while CI runs on your head, plus the one timer AGENTS.md
+rule 13 allows (a ≤ 50 min `send_later` backstop per push) and no other. A fired session's only input is its one-line address (`ISSUE n` / `CONTINUE PR n` /
 `DEPLOY-RED` / `TASK <slug>`); it reads the rest from GitHub.
 
 ## Cursor cloud agent (`lane:cursor`, self-contained issues only)
@@ -39,9 +39,9 @@ A CI notification is not a new task. A red on its own head: fix it, at most
 `node tools/ci/ship-pr.mjs --pr <n>` (exit 0), then ManagePullRequest `draft:false`, then
 EditPullRequestLabels add `land`. On an already-ready PR use `node tools/ci/ready-gate.mjs --pr <n>` instead.
 Many PRs carry `land` at once; the train batches up to 20; never push to `train/**` or `train-next/**`, or to a car of
-an open `train/` PR. Cap spent: refresh Plan and Hand-off, unsubscribe, stop. Never sleep-poll, use timers or shell loops, and never
+an open `train/` PR. Cap spent: refresh Plan and Hand-off, unsubscribe, stop. Never sleep-poll or shell-loop, and no timer beyond AGENTS.md rule 13's one backstop per push, and never
 comment on its own PR (it echoes back as a wake). Fence owner line:
-`owner: cursor:<agent id> until <ISO UTC, at most 4 h ahead>`; at `land` it reads `owner: landing cursor:<agent id>`,
+`owner: cursor:<agent id> until <ISO UTC, at most 4 h ahead>`; at `land` it reads `owner: landing cursor:<agent id> until <ISO UTC>`,
 and a hand-back reads `owner: released cursor:<agent id>` beside a `releases PR #<n>` comment.
 
 Symbols go through apex-lsp (`lsp_outline`, `lsp_definition`, `lsp_callers`, then `lsp_diagnostics` once after
@@ -91,7 +91,10 @@ the step: for CI, see [`host-watch.md`](host-watch.md) §Codex and Cursor.
 - **GitHub.** Codex writes through the GitHub connector in its cloud task, the `chatgpt-codex-connector` app
   (measured on #6334; issue comments work, #7854 Codex §4; merge, protected labels and Actions cancels untried). The gate does not count
   that app as an agent, so a `config-ok` or `ratchet-raise` a Codex lane adds does nothing: put the request in
-  `next:`. `lane:codex` works as for any lane. After `node tools/ci/ship-pr.mjs --pr <n>` exits 0 on that head, Codex flips the PR ready and adds `land` through the connector, and only once its thread has ended (D-065). It does not hand that flip to Claude.
+  `next:`. `lane:codex` works as for any lane. After `node tools/ci/ship-pr.mjs --pr <n>` exits 0 on that head, Codex flips the PR ready and adds `land` through the connector, and only once its thread has ended (D-065). It does not hand that flip to Claude. These two calls are the LAST step of the Codex route, in this order, and a thread that ends without them leaves the PR draft (0 of ~50 Codex PRs did them on 2026-12-09, #10585):
+  1. `gh api -X POST repos/brycejmurrin/f1-game/pulls/<n>/ccr/ready_for_review` (connector: `ManagePullRequest` `draft:false`);
+  2. add the `land` label (`gh api -X POST repos/brycejmurrin/f1-game/issues/<n>/labels -f "labels[]=land"`; connector: `EditPullRequestLabels` add `land`).
+  Skip both only when `ship-pr` did not exit 0 or the PR is already ready (then only the label). `.agents/skills` links here, so the Codex mirror carries the same text.
 - **Hooks.** `.codex/hooks.json` loads only in a trusted project, after `/hooks` review; a changed hook is skipped
   until it is re-trusted. Repo hooks in Codex cloud tasks are not documented, so treat them as absent: the
   `.githooks/` pre-commit and pre-push hooks and CI still bind.

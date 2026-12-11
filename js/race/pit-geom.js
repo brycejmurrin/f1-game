@@ -55,8 +55,9 @@ var PitGeom = (function () {
   }
 
   // The speed limit, as a fraction of the speed ENVELOPE rather than a literal
-  // m/s. 80 km/h against a 259 km/h car is the real ratio (FIA 2025 Sporting
-  // Regs Art. 34.7, carried into 2026 as B1.6.3a), and expressing it this way is
+  // m/s. The limiter is scaled to 80 km/h out of the game's 259 km/h envelope; the
+  // real limit is a flat 80 km/h (FIA 2025 Sporting Regs Art. 34.7, carried into
+  // 2026 as B1.6.3a). Expressing it as a fraction of the envelope is
   // what makes it a vStd() threshold: at any OVERALL SPEED setting the limiter
   // sits at the same place on the dial, so the pit loss a player measures does
   // not move when they change the pace slider.
@@ -72,7 +73,7 @@ var PitGeom = (function () {
   // (record 1.80 s); this is deterministic on purpose — a random stop time
   // would make a strategy call a coin flip and would break replay determinism,
   // which js/race/reliability.js is equally careful about.
-  const BOX_S = 2.2;   // was 2.4: the 2025 field's median stationary time is ~2.2 s
+  const BOX_S = 2.2;   // was 2.4: 2.2 s is at the fast end of a typical 2.0-2.5 s stop (about the median of each race's fastest stop)
 
   // How slow the car has to be at the box for the stop to count. A fraction of
   // the speed envelope, so it rides OVERALL SPEED like the limiter does.

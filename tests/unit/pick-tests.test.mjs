@@ -9,7 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { ALWAYS_RULES, DEPLOY_BRANCH, RULES, SPECIFIC_RULES, SPEC_OWNER_REASON, blanketOnly, pick, specOwners, stripSpecOwner } from "../../tools/ci/pick-tests.mjs";
+import { ALWAYS_RULES, COMMENT_ONLY_REASON, DEPLOY_BRANCH, RULES, SPECIFIC_RULES, SPEC_OWNER_REASON, blanketOnly, commentOnlyDiff, pick, specOwners, stripSpecOwner } from "../../tools/ci/pick-tests.mjs";
 import { pickAll } from "../../tools/ci/select-specs.mjs";
 import { changedPaths } from "../../tools/lib/changed-files.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
@@ -399,4 +399,58 @@ test("audio files with their own audio-unit rule do not inherit the js/audio/ ca
   for (const f of ["panel", "spotify", "radio-voice", "announcer", "engine", unnamed])
     assert.ok(pick([`js/audio/${f}.js`]).has("ui"), `js/audio/${f}.js must still route to ui`);
   assert.ok(pick([`js/audio/${unnamed}.js`]).has("lifecycle-unit"), "an unnamed audio file keeps the catch-all");
+});
+
+// #10572: a diff that only rewords comments in a JS file took the code path (12.1 min of CI).
+const COMMENT_ONLY_DIFF = `diff --git a/js/physics/tyre-model.js b/js/physics/tyre-model.js
+index 1111111..2222222 100644
+--- a/js/physics/tyre-model.js
++++ b/js/physics/tyre-model.js
+@@ -10,7 +10,8 @@
+ /**
+- * Old wording of the wear curve.
++ * New wording of the wear curve,
++ * now on two lines.
+  */
+ function wear(t) {
+-  // grip falls off past the cliff
++  // grip falls off past the cliff (#123)
+   return t * 0.5;
+@@ -40,5 +41,5 @@
+    * the middle of a long JSDoc block: the hunk opens inside it
+-   * stale line
++   * fresh line
+    */
+   const k = 2; /* trailing block */
+-  /* one-line block */
++  /* one-line block, reworded */
+`;
+// The same file, one token of code changed (0.5 -> 0.6) beside the comment edits.
+const ONE_TOKEN_DIFF = COMMENT_ONLY_DIFF.replace("   return t * 0.5;", "-  return t * 0.5;\n+  return t * 0.6;");
+
+test("a comment-only JS diff routes to the docs tier; one code token keeps the code path (#10572)", () => {
+  const f = "js/physics/tyre-model.js";
+  assert.equal(commentOnlyDiff(COMMENT_ONLY_DIFF), true);
+  const docs = pick([f], { diffs: { [f]: COMMENT_ONLY_DIFF } });
+  assert.deepEqual([...docs.keys()], ["tooling-fast"], `comment-only routes to tooling-fast alone: ${[...docs.keys()]}`);
+  assert.deepEqual([...docs.get("tooling-fast")], [COMMENT_ONLY_REASON]);
+
+  assert.equal(commentOnlyDiff(ONE_TOKEN_DIFF), false, "a one-token code change is code");
+  const code = pick([f], { diffs: { [f]: ONE_TOKEN_DIFF } });
+  assert.deepEqual([...code.keys()].sort(), [...pick([f]).keys()].sort(), "the code fixture keeps the path rules' answer");
+  assert.ok(!code.get("tooling-fast")?.has(COMMENT_ONLY_REASON));
+  // No diff handed in (explicit paths, node-plan, select-recall): the path rules answer as before.
+  assert.ok(!pick([f]).get("tooling-fast")?.has(COMMENT_ONLY_REASON));
+});
+
+test("commentOnlyDiff is conservative: code after a comment close, no hunks, non-JS paths (#10572)", () => {
+  const hunk = (...l) => `--- a/x.js\n+++ b/x.js\n@@ -1,3 +1,3 @@\n${l.join("\n")}\n`;
+  assert.equal(commentOnlyDiff(hunk("-/* a */ x = 1;", "+/* b */ x = 1;")), false, "code after */ on a changed line is code");
+  assert.equal(commentOnlyDiff(hunk("+", "-   ", "+// note")), true, "blank and line comments are prose");
+  assert.equal(commentOnlyDiff(hunk("+ * a multiplication continuation")), false, "a bare * line outside a known block is code");
+  assert.equal(commentOnlyDiff(hunk(" const s = 1; /*", "+ * inside the block opened above", " */")), true);
+  assert.equal(commentOnlyDiff("diff --git a/x.js b/x.js\nold mode 100644\nnew mode 100755\n"), false, "no hunks: not provably prose");
+  assert.equal(commentOnlyDiff(""), false);
+  const md = pick(["docs/PHYSICS.md"], { diffs: { "docs/PHYSICS.md": hunk("+// looks like a comment") } });
+  assert.ok(![...md.values()].some((r) => r.has(COMMENT_ONLY_REASON)), "only JS paths are reclassified");
 });

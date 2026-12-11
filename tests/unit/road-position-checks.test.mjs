@@ -44,7 +44,7 @@ test("Both procedural stripes have geometric coverage at clamped nodes", () => {
   const road = mesh.buildRoad(fuji);
   const control = centre("dijon");
   const dijon = mesh.buildRoad(control);
-  const painted = mesh.buildRoad({ ...fuji, pit: { painted: true, side: 1, keep: new Float32Array(fuji.n) } });
+  const painted = mesh.buildRoad({ ...fuji, pit: { painted: true, side: 1, sIn: 0, lenM: fuji.total, keep: new Float32Array(fuji.n) } });
   const z = (geo, node, col) => geo.trk[(node * V + col) * 3 + 2];
   const strip = (geo, node) => geo.idx.slice(node * (V - 1) * 6, (node + 1) * (V - 1) * 6);
   const hasStripe = (geo, node, side) => {

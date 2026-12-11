@@ -6,6 +6,8 @@ const RealRaceBody = (function () {
   // Watch mode (real-replay finish) and driven arm() share this reason so endRace
   // treats a script DSQ the same way (out of the timed order, last, no points).
   const SCRIPT_DSQ = "real race classification";
+  // The script carries no retirement cause: driven and WATCH (race-radio outWhy) both say "mechanical" (#10507).
+  const SCRIPT_DNF_WHY = "mechanical";
   const K_FALLBACK = 1.4;   // sim seconds per real second when no reference lap can be modelled (measured: this box runs ~1.5x real)
   const JUMP_MAX_WEAR = 0.9;   // a set older than its life is fitted worn, never past the cliff
   const RAIN_ARC_S = 60;    // s the sky takes to turn when the real race's rain starts or stops
@@ -238,7 +240,7 @@ const RealRaceBody = (function () {
           // A DSQ that saw the flag (dnfAtFor → null) is not an accident retirement — mark c.dsq
           // like watch mode (real-replay finish) so classification keeps them out of the timed order.
           c.dnfAt = !f.d || f.d.dns ? DNS_AT : dnfAtFor(f.d, realLaps);
-          c.dnfWhy = !f.d || f.d.dns ? "dns" : (f.d && f.d.dsq ? null : "accident");
+          c.dnfWhy = !f.d || f.d.dns ? "dns" : (f.d && f.d.dsq ? null : SCRIPT_DNF_WHY);
           // Lap 1 at its real pace: the open loop starts at the line (the closed loop cannot measure
           // before the first crossing), so the run to turn 1 is the data's, not the launch draw's.
           const rel1 = f.d && tables.pace.rel[f.d.num] ? tables.pace.rel[f.d.num][realLapFor(1, simLaps, realLaps)] : null;
@@ -328,7 +330,7 @@ const RealRaceBody = (function () {
     // retireCar() parks one, without the broadcast (seven of them at once said nothing).
     function parkCar(c, why, lap) {
       const track = G.track;
-      CarFields.retire(c, why || "accident");
+      CarFields.retire(c, why || "accident");   // callers always pass a cause (SCRIPT_DNF_WHY or "dns")
       // Where it stopped: half way round the lap it was on, so the retirements
       // classify in the order they happened and line the wall out on the circuit.
       if (lap > 0) { c.lap = lap; c.s = G.wrapS(0.5 * track.total); c.prog = (lap - 1) * track.total + 0.5 * track.total; }
@@ -362,7 +364,7 @@ const RealRaceBody = (function () {
         const f = field.get(c);
         const a = f && f.d ? at.by[f.d.num] : null;
         if (!a) { if (!c.human) { parkCar(c, "dns", 0); parked++; } continue; }
-        if (a.retired) { parkCar(c, "accident", simLapFor(a.lap, simLaps, realLaps)); parked++; f.lap = c.lap; continue; }
+        if (a.retired) { parkCar(c, SCRIPT_DNF_WHY, simLapFor(a.lap, simLaps, realLaps)); parked++; f.lap = c.lap; continue; }
         const tr = built ? built.byNum.get(f.d.num) : null;
         // Filled untimed laps and restart gaps can move the synthetic pace clock
         // away from the positions feed's published seconds from lights out.

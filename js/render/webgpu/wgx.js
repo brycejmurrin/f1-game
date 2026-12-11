@@ -9,6 +9,8 @@
 "use strict";
 
 const WGX = (function () {
+// #10505: a recovery reload is the game's, not a player leaving: no in-race "Leave site?" (typeof: sandboxed bodies).
+function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.allowLeave(); }
   // READ GLX's mobile-tier detection rather than mirroring it. This block used
   // to be a hand-copy ("Mirror GLX's…"), which is how js/game.js's copy came to
   // omit forceMobileTier without anything noticing. WGX is DEFERRED — injected
@@ -167,7 +169,7 @@ const WGX = (function () {
   // Normal.w carries the integer car surface id in the existing snorm16x4
   // padding lane. Indexed vertex_index can stay zero on this adapter, so the
   // storage pull alone cannot distinguish a car's paint, carbon, glass and lights.
-  // The id uses /256 of a signed short (20..85 fits); WGSL decodes it before
+  // The id uses /256 of a signed short (VertexPack.WGX_CAR_ID_MIN..MAX = 20..85; the lane holds up to 127); WGSL decodes it before
   // passing the existing flat material varying. RGB still ignores float16x4.w.
   // No fourth attribute: Dawn zeroes that separate location on this adapter.
   //
@@ -667,7 +669,7 @@ const WGX = (function () {
           try { Log.warn("gfx", "WGX " + why + " — retrying " + (nextRung === "1" ? "slim" : "minimal") + " WebGPU"); } catch (_) { /* harness */ }
           // The menu explains both escalation reloads, as GLX and TLX do (#3513).
           try { sessionStorage.setItem("apex26.ctxLostNotice", "1"); } catch (_) { /* blocked storage: the reload still runs; the menu just cannot explain it */ }
-          try { location.reload(); } catch (_) { /* no location */ }
+          try { leaveOk(); location.reload(); } catch (_) { /* no location */ }
           return;
         }
       }
@@ -697,7 +699,7 @@ const WGX = (function () {
       }
       if (!how) return "";
       try { sessionStorage.setItem("apex26.ctxLostNotice", "1"); } catch (_) { /* blocked storage: the reload still runs; the menu just cannot explain it */ }
-      try { location.reload(); } catch (_) { /* no location */ }
+      try { leaveOk(); location.reload(); } catch (_) { /* no location */ }
       return how;
     }
     function _outputBlackSurrender() {
@@ -815,7 +817,7 @@ const WGX = (function () {
       if (!hidden && _nowMs() - _shownAt < 3000) {
         _lost = true;
         _rejectCapture("renderer unavailable");
-        setTimeout(function () { try { location.reload(); } catch (_) { /* harness */ } }, 300);
+        setTimeout(function () { try { leaveOk(); location.reload(); } catch (_) { /* harness */ } }, 300);
         return;
       }
       if (!hidden) {
@@ -853,7 +855,7 @@ const WGX = (function () {
           document.removeEventListener("visibilitychange", onVisible);
           _reloadOnVisible = null;
           if (_bootAbandoned || !initActive()) return;
-          try { location.reload(); } catch (_) { /* harness */ }
+          try { leaveOk(); location.reload(); } catch (_) { /* harness */ }
         };
         document.addEventListener("visibilitychange", onVisible);
         _reloadOnVisible = onVisible;
@@ -2821,7 +2823,7 @@ const WGX = (function () {
         i16[h + 6] = VertexPack.snorm16(nrm[i*3]);
         i16[h + 7] = VertexPack.snorm16(nrm[i*3+1]);
         i16[h + 8] = VertexPack.snorm16(nrm[i*3+2]);
-        const carId = mat && Number.isInteger(mat[i]) && mat[i] >= 20 && mat[i] <= 85 ? mat[i] : 0;
+        const carId = mat && Number.isInteger(mat[i]) && mat[i] >= VertexPack.WGX_CAR_ID_MIN && mat[i] <= VertexPack.WGX_CAR_ID_MAX ? mat[i] : 0;
         // Existing car codes stay byte-identical. Prefix world ids by one so
         // explicit MAT.FLAT (0) differs from missing data; retain FLAG/foliage
         // fractions at 1/256 precision without another attribute or buffer.

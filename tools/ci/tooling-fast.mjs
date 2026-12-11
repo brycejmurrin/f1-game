@@ -31,6 +31,7 @@
  *   node tools/ci/tooling-fast.mjs --changed --with-vm  # also the gate-only game-vm suites that name a changed path (minutes each)
  *   node tools/ci/tooling-fast.mjs --jobs=3         # …three at a time
  *   node tools/ci/tooling-fast.mjs --changed --jobs=3 --quiet --bg  # detached: pid + the ONE wait-for line to arm; log artifacts/logs/floor-<branch>.log (#8052)
+ *   node tools/ci/tooling-fast.mjs --changed --jobs=3 --quiet --await  # ONE background call: start (or attach to the live run), block, print the verdict (#10554)
  *   node tools/ci/tooling-fast.mjs --last           # that log's verdict and FAIL blocks again (never pgrep, never tail a task .output)
  *   node tools/ci/tooling-fast.mjs --stop           # stop the registered run's whole process tree (artifacts/run/tooling-fast.json); never pkill -f / a PID kill
  *   node tools/ci/tooling-fast.mjs --print-scope    # CI guards shards: mode=full|changed (see guardsScope)
@@ -716,11 +717,12 @@ export const EMPTY_DIFF_MESSAGE = `[tooling-fast] --changed: EMPTY diff against 
 /** Flags the CLI accepts. Anything else (incl. `--help` typo forms) must ERROR —
  *  never silently start the suite: `--help` used to launch all 300+ files. */
 const TOOLING_FAST_FLAGS = Object.freeze([
-  "--jobs", "--order", "--record", "--test-timeout", "--file-timeout", "--shard", "--changed", "--bail", "--quiet", "--stop", "--print-scope", "--no-sync-shortcut", "--with-vm", "--bg", "--last", "--help", "-h",
+  "--jobs", "--order", "--record", "--test-timeout", "--file-timeout", "--shard", "--changed", "--bail", "--quiet", "--stop", "--print-scope", "--no-sync-shortcut", "--with-vm", "--bg", "--await", "--last", "--help", "-h",
 ]);
 
 export const TOOLING_FAST_USAGE = `usage: node tools/ci/tooling-fast.mjs [--stop] [--jobs=N] [--changed] [--with-vm] [--no-sync-shortcut] [--bail] [--quiet] [--shard=i/n] [--order=list|longest-first] [--record] [--test-timeout=S] [--file-timeout=S] [file…]
        node tools/ci/tooling-fast.mjs --changed --jobs=3 --quiet --bg   # detached; logs to artifacts/logs/floor-<branch>.log, prints the pid and ONE wait-for line to arm
+       node tools/ci/tooling-fast.mjs --changed --jobs=3 --quiet --await   # ONE background call: starts (or attaches to the live run), blocks, prints the verdict; exit = --last's
        node tools/ci/tooling-fast.mjs --last          # re-print the last --bg run's verdict and FAIL blocks (exit 0 pass, 1 fail, 2 no log, 3 still running)
        node tools/ci/tooling-fast.mjs --print-scope   # CI guards: mode=full|changed for this event and diff
        node tools/ci/tooling-fast.mjs --help`;
@@ -758,6 +760,7 @@ export function parseToolingFastArgv(argv) {
     withVm: argv.includes("--with-vm"),
     stop: argv.includes("--stop"),
     bg: argv.includes("--bg"),
+    await: argv.includes("--await"),
     last: argv.includes("--last"),
     printScope: argv.includes("--print-scope"),
     jobs: val("jobs") ? Number(val("jobs")) : DEFAULT_JOBS,
@@ -860,6 +863,41 @@ export function lastReport(text, log = "artifacts/logs/floor-<branch>.log", live
   return { code: 3, lines: [...lines, `[tooling-fast] --last: no verdict yet (still running${livePid ? `, pid ${livePid}` : ""}); arm: ${waiterCommand(log, FLOOR_VERDICT_RE)}`] };
 }
 
+/** A floor log that names a --bg start and no verdict, written to in the last `freshMs`: a run being started. */
+export const AWAIT_FRESH_MS = 30_000;
+const hasVerdict = (text) => /^= (tooling-fast (passed|failed)|bg exit \d+)/m.test(text || "");
+
+/** --await (#10554): start the floor (or attach to the live one: never a second), block until its verdict, then
+ *  print the --last report. → { code, lines, attached }: lastReport's code; 124 at the timeout; 2 when the live run
+ *  logs elsewhere (a foreground run). Every effect is injectable for the unit test. */
+export async function awaitFloor(argv, { log = floorLogPath(), livePid = () => liveFloorPid(), start = (a) => startBg(a),
+  read = (p) => { try { return fs.readFileSync(p, "utf8"); } catch { return null; } },
+  mtime = (p) => { try { return fs.statSync(p).mtimeMs; } catch { return 0; } },
+  sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now, pollMs = 2000, timeoutMs = 45 * 60_000, out = () => {} } = {}) {
+  const rel = path.isAbsolute(log) ? path.relative(ROOT, log) : log;
+  const began = now();
+  const first = read(log);
+  const starting = first != null && /^\[tooling-fast\] --bg start /.test(first) && !hasVerdict(first) && now() - mtime(log) < AWAIT_FRESH_MS;
+  const pid = livePid();
+  const attached = Boolean(pid || starting);
+  if (attached && pid && hasVerdict(first)) {
+    // The live run is not the one this log holds (a foreground run): wait it out, then say so; never start another.
+    while (livePid() && now() - began < timeoutMs) await sleep(pollMs);
+    return { code: 2, attached, lines: [`[tooling-fast] --await: the live run (pid ${pid}) did not log to ${rel}; it has ended: start the floor again with --await`] };
+  }
+  if (attached) out(`[tooling-fast] --await: attached to the live run${pid ? ` (pid ${pid})` : ""}; log=${rel}`);
+  else { const r = start(argv.filter((a) => a !== "--await")); out(`[tooling-fast] --await pid=${r.pid} log=${rel}`); }
+  for (;;) {
+    const text = read(log);
+    if (hasVerdict(text)) return { ...lastReport(text, rel), attached };
+    if (now() - began >= timeoutMs) {
+      const r = lastReport(text, rel, livePid());
+      return { code: 124, attached, lines: [...r.lines, `[tooling-fast] --await: no verdict in ${Math.round(timeoutMs / 60_000)} min; run --await again to keep waiting`] };
+    }
+    await sleep(pollMs);
+  }
+}
+
 /** The `--changed` selection for this checkout: a sync merge's scope, else the diff against the deploy base.
  *  Throws NO_DEPLOY_BASE like changedVsDeploy. */
 function changedSelection(parsed) {
@@ -914,6 +952,18 @@ if (isMain) {
       console.log(closingLine(false, 0, 0));
       process.exit(5);
     }
+  }
+  if (parsed.await) {
+    if (!liveFloorPid() && parsed.changed) {
+      try {
+        const { meta } = changedSelection(parsed);
+        const n = meta.files.length + (parsed.withVm ? (meta.vm || []).filter((f) => !meta.files.includes(f)).length : 0);
+        for (const l of [widenedLine(meta, n), changedHeader(meta, n), ...routeLines(meta)]) if (l) console.log(l);
+      } catch (_) { /* the background run reports it */ }
+    }
+    const r = await awaitFloor(process.argv.slice(2).filter((a) => a !== "--bg"), { out: (l) => console.log(l) });
+    for (const l of r.lines) console.log(l);
+    process.exit(r.code);
   }
   if (parsed.bg) {
     // One floor at a time (AGENTS.md rule 4): a second detached run would only race the first for the box.

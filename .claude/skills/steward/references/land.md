@@ -42,7 +42,9 @@ A diff touching `js/`, `css/`, `index.html` or `sw.js`: while the FIRST floor ru
 local diff (`git diff origin/claude/f1-game-project-26h3ng...`; with no PR yet its header is `REVIEW #0 @ <local sha7>`,
 `.claude/agents/pr-reviewer.md` §Return format), so accepted findings join the first push (retro r2 row 9: a
 review after the push cost a second floor and CI round); tick `- [x] review: <n> findings, <k> accepted (<reviewed sha>)`; accepted findings go in ONE
-push, whose draft run then gates the flip (steward §Land 1). Advisory: no gate row, no label (Bryce's `decision: A1`, PR #6377;
+push, whose draft run then gates the flip (steward §Land 1). After the push that carries the reviewed diff, record the verdict in the
+Hand-off with `node tools/ci/ship-pr.mjs --pr <n> --review "blockers=N nits=M agents=K"` (one fixed line,
+`review: REVIEW <sha7> …`, on the live head; #10558): the PR reviewer then skips a second review of that head. Advisory: no gate row, no label (Bryce's `decision: A1`, PR #6377;
 blocking is re-decided after 2 weeks). Bryce's own `land` skips it: when the PR timeline has a `labeled land` event
 whose actor is `brycejmurrin` with no `performed_via_github_app` (his click, not an app's or an agent's), do not run
 the reviewer; tick `- [x] review: skipped — Bryce's own land at <ISO>` with that event as evidence. A

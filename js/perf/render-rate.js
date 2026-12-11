@@ -33,6 +33,7 @@ const RenderRate = (function () {
   const MAX_GAP_S = 1 / 20;  // render()'s own dt clamp: one drawn frame never carries more
   const SETTINGS_HZ = 20;    // paused SETTINGS sheet cadence (#5049)
   let mode = "auto";         // one of MODES
+  let drift = false;         // `mode` is ThermalDrift's cap (§gov-34), which it may lift; the player's never
   let desktopTarget = "display", targetBudgetMs = 0;
   let credit = 0, live = 0;  // tier: banked draw credit, consecutive racing frames seen
   let mobile = false;
@@ -59,7 +60,7 @@ const RenderRate = (function () {
     mobile = !!(opts && opts.isMobile);
     let v = "";
     try { v = localStorage.getItem(KEY) || ""; } catch (_) { /* no storage: auto */ }
-    mode = MODES.indexOf(v) >= 0 ? v : "auto";
+    mode = MODES.indexOf(v) >= 0 ? v : "auto"; drift = false;
     desktopTarget = "display"; targetBudgetMs = 0;
     if (!mobile) {
       try { setDesktopTarget(localStorage.getItem("apex26.desktopFpsTarget")); } catch (_) { /* use display refresh */ }
@@ -77,9 +78,11 @@ const RenderRate = (function () {
   const desktopRate = () => !mobile && mode === "auto" && desktopTarget !== "display" ? Number(desktopTarget) : 0;
   const tierRate = () => mode === "45" ? 45 : mode === "30" ? 30 : desktopRate();
 
-  /** Set the mode at run time (the __apex.renderRate hook). Persisting is the caller's. */
-  function setMode(v) {
+  /** Set the mode at run time (the __apex.renderRate hook). Persisting is the caller's.
+      `src` "drift" marks ThermalDrift's cap; any other caller is the player. */
+  function setMode(v, src) {
     if (MODES.indexOf(v) < 0) return false;
+    drift = src === "drift";
     mode = v; targetBudgetMs = 0; credit = 0; live = 0; phase = 0; accDt = 0; accMs = 0;
     return true;
   }
@@ -177,7 +180,7 @@ const RenderRate = (function () {
     drawCount: () => drawn,
     ms: () => outMs,
     active,
-    state: () => ({ mode, tier: tierRate() || 60, mobile, half, active: active(), emaMs: +ema.toFixed(2), skipped, drawn }),
+    state: () => ({ mode, drift, tier: tierRate() || 60, mobile, half, active: active(), emaMs: +ema.toFixed(2), skipped, drawn }),
   };
 })();
 

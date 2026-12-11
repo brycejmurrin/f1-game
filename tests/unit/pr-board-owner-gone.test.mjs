@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { liveSentinel, ownerGone, ownerGoneLines, ownerless, evaluate, brief, foreignLapsed, foreignLapsedLines, needsOrchRow, needsOrchLines, measureNeedsOrch, ACK_DEADLINE_MIN } from "../../tools/ci/pr-board.mjs";
+import { liveSentinel, ownerGone, ownerGoneLines, ownerless, evaluate, brief, foreignLapsed, foreignLapsedLines, FOREIGN_RED_HOURS, needsOrchRow, needsOrchLines, measureNeedsOrch, ACK_DEADLINE_MIN } from "../../tools/ci/pr-board.mjs";
 
 const S = (id, status) => ({ id, session_status: `SESSION_STATUS_${status}` });
 const SESSIONS = [S("session_017Live0001", "RUNNING"), S("session_017Gone0001", "ARCHIVED"), { id: "session_017Gone0002", status: "archived" }];
@@ -96,6 +96,23 @@ test("foreignLapsed: other hosts' lapsed leases and refused land gates are route
     "FOREIGN-LAPSED #1 cursor:bc-1 (lease lapsed) → DAD (Grok launcher)",
     "FOREIGN-LAPSED #2 landing grok:DAD (land, gate refused) → DAD (Grok launcher)",
     "FOREIGN-LAPSED #3 codex:thread-7 (lease lapsed; land, gate refused) → scoped takeover",
+  ]);
+});
+
+// #10510 F2-3: a foreign draft red on ci.yml past FOREIGN_RED_HOURS is listed whatever its (live) lease.
+test("foreignLapsed: a live-lease red foreign draft past the window is listed; a fresh red or a green one is not", () => {
+  const now = Date.parse("2026-12-10T12:00:00Z");
+  const ago = (h) => new Date(now - h * 3600e3).toISOString();
+  const rows = [
+    { number: 1, owner: "cursor:bc-9", lease: "live", draft: true, ci: "failure", ciAt: ago(5) },
+    { number: 2, owner: "codex:thread-9", lease: "live", draft: true, ci: "failure", ciAt: ago(FOREIGN_RED_HOURS - 0.5) },
+    { number: 3, owner: "grok:DAD", lease: "live", draft: true, ci: "success", ciAt: ago(5) },
+    { number: 4, owner: "cloud:session_017Live0001", lease: "live", draft: true, ci: "failure", ciAt: ago(5) },
+    { number: 5, owner: "codex:thread-10", lease: "lapsed", draft: true, ci: "failure", ciAt: ago(3) },
+  ];
+  assert.deepEqual(foreignLapsedLines(foreignLapsed(rows, { now })), [
+    "FOREIGN-LAPSED #1 cursor:bc-9 (ci red 5h) → DAD (Grok launcher)",
+    "FOREIGN-LAPSED #5 codex:thread-10 (lease lapsed; ci red 3h) → scoped takeover",
   ]);
 });
 

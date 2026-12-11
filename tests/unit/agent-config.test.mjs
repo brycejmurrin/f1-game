@@ -872,3 +872,20 @@ test("no top-level docs/*.md but DECISIONS.md names the retired GitHub MCP actio
     .filter((f) => f.endsWith(".md") && f !== "DECISIONS.md" && read(`docs/${f}`).includes("actions_run_trigger"));
   assert.deepEqual(hits, []);
 });
+
+test("each reporter card ends with a filled example report the subagent-contract hook accepts (#10569)", () => {
+  for (const name of ["pr-reviewer", "code-hunter", "finding-verifier", "prior-art-scout"]) {
+    const src = read(`.claude/agents/${name}.md`);
+    const blocks = [...src.matchAll(/```\n([\s\S]*?)\n```/g)];
+    assert.ok(blocks.length, `${name}: no fenced block`);
+    const last = blocks[blocks.length - 1];
+    assert.ok(src.trimEnd().endsWith("```") && src.lastIndexOf("```", src.lastIndexOf("```") - 1) === last.index,
+      `${name}: the filled example must be the card's last block`);
+    const r = spawnSync("python3", [path.join(ROOT, ".claude/hooks/subagent-contract.py")], {
+      input: JSON.stringify({ hook_event_name: "SubagentStop", agent_type: name, agent_id: `ex-${name}`, last_assistant_message: last[1] }),
+      encoding: "utf8", cwd: ROOT,
+    });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout.trim(), "", `${name}: hook refused its own card's example: ${r.stdout}`);
+  }
+});

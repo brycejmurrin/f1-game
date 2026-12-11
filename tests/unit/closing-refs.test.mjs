@@ -136,7 +136,7 @@ test("reviewWarning: a lane:cursor js/ diff with no review: item warns; with one
   assert.deepEqual(reviewWarning(9, prOf("lane:cursor", true), files("js/roster.js")), []);
   assert.deepEqual(reviewWarning(9, prOf("lane:claude", false), files("js/roster.js")), []);
   assert.deepEqual(reviewWarning(9, prOf("lane:codex", false), files("tools/ci/ship-pr.mjs")), []);
-  assert.equal(reviewWarning(9, prOf("lane:codex", false), files("sw.js", "index.html", "css/a11y-loading.css", "css/appearance-studio.css")).length, 1);
+  assert.equal(reviewWarning(9, prOf("lane:codex", false), files("sw.js", "index.html", "css/loading.css", "css/appearance-studio.css")).length, 1);
   assert.equal(reviewWarning(9, prOf("lane:codex", false), null).length, 1, "an unreadable list says so");
 });
 
@@ -151,4 +151,13 @@ test("ship-pr prints the warning and still runs the gate (advisory only)", () =>
   ship(["--pr", "9"], { run: () => 0, log: (l) => quiet.push(l), closing: () => ({ ok: true, lines: [] }),
     getPr: () => ({ json: prOf("lane:cursor", true) }), getComments: () => ({ json: [] }), getFiles: () => ({ json: files("js/roster.js") }) });
   assert.equal(quiet.filter((l) => l.startsWith("ship warning")).length, 0);
+});
+
+test("#10729 C2: a keyword in an HTML comment, a code fence or an inline code span is no ref; prose line numbers hold", () => {
+  const hidden = ["<!-- Fixes #5 -->", "```", "Closes #6", "```", "see `fixes #7` here", "<!--", "resolves #8", "-->"].join("\n");
+  assert.deepEqual(closingRefs(hidden, REPO), [], "GitHub closes nothing here");
+  const mixed = `${hidden}\nCloses #9 for real`;
+  assert.deepEqual(closingRefs(mixed, REPO), [{ lineNo: 9, line: "Closes #9 for real", keyword: "Closes", number: 9, text: "Closes #9" }]);
+  const lookup = () => ({ pr: true, open: true });
+  assert.deepEqual(offendingRefs(hidden, { self: 1, repo: REPO, lookup }).bad, [], "no open-PR refusal from code or comments");
 });

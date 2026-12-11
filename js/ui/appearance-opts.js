@@ -257,11 +257,10 @@ const AppearanceOpts = (function () {
         if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
         // MenuNav uses the pad's synthetic vertical arrows to leave the row.
         if (e.isTrusted === false && (e.key === "ArrowUp" || e.key === "ArrowDown")) return;
-        const at = chips.indexOf(btn), last = chips.length - 1;
-        const next = e.key === "Home" ? 0 : e.key === "End" ? last
-          : e.key === "ArrowLeft" || e.key === "ArrowUp" ? Math.max(0, at - 1)
-          : e.key === "ArrowRight" || e.key === "ArrowDown" ? Math.min(last, at + 1) : -1;
-        if (next < 0) return;
+        // Up/Down act as Left/Right; the shared helper wraps at both ends.
+        const key = e.key === "ArrowUp" ? "ArrowLeft" : e.key === "ArrowDown" ? "ArrowRight" : e.key;
+        const next = Dom.rovingStep(key, chips.indexOf(btn), chips.length);
+        if (next === null) return;
         e.preventDefault(); e.stopPropagation();
         chips[next].click();
       });

@@ -1,5 +1,0 @@
-@layer overlays {
-/* Loading-screen contrast over the live 3D scene. Empty since #10458: the flyby's
-   TAP TO RACE hint (a pseudo-element on #ld-card, #1896) and its dark plate are gone; the one
-   skip affordance is #ld-skip (css/loading.css), which wears the global button look. */
-} /* @layer overlays */

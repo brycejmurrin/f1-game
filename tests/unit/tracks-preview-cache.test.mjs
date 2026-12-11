@@ -1,5 +1,5 @@
-/* tracks-preview-cache.test.mjs — race-select preview cache: adopt / explicit
- * {preview:true} primes typed arrays; plain {line:false} must NOT auto-store
+/* tracks-preview-cache.test.mjs — race-select preview cache: adoptPreviewCenterline
+ * (the build worker's route) primes typed arrays; plain {line:false} must NOT auto-store
  * (editors and factory tests mutate same-id defs).
  *
  * Run: node --test tests/unit/tracks-preview-cache.test.mjs
@@ -42,12 +42,19 @@ function loadTracks() {
   return ctx;
 }
 
-test("buildCenterline({line:false, preview:true}) reuses typed arrays across calls", () => {
+// The production route (build-client.js previewMap): build fresh, then adopt.
+function prime(Tracks, def) {
+  const track = Tracks.buildCenterline(def, { line: false });
+  assert.equal(Tracks.adoptPreviewCenterline(def, track), true);
+  return track;
+}
+
+test("an adopted centreline: buildCenterline({line:false}) reuses typed arrays across calls", () => {
   const { Tracks } = loadTracks();
   const def = Tracks.LIST.find((t) => t && t.id === "monza");
   assert.ok(def, "monza must be in LIST");
   if (Tracks.forgetPreviewCenterline) Tracks.forgetPreviewCenterline("monza");
-  const a = Tracks.buildCenterline(def, { line: false, preview: true });
+  const a = prime(Tracks, def);
   const b = Tracks.buildCenterline(def, { line: false });
   assert.notEqual(a, b, "shallow clone so callers can null bankP safely");
   assert.equal(a.px, b.px, "typed arrays stay shared (the cache win)");
@@ -68,9 +75,9 @@ test("plain {line:false} does not auto-store into the preview cache", () => {
 test("forgetPreviewCenterline drops the cache entry", () => {
   const { Tracks } = loadTracks();
   const def = Tracks.LIST.find((t) => t && t.id === "monza");
-  const a = Tracks.buildCenterline(def, { line: false, preview: true });
+  const a = prime(Tracks, def);
   Tracks.forgetPreviewCenterline("monza");
-  const b = Tracks.buildCenterline(def, { line: false, preview: true });
+  const b = Tracks.buildCenterline(def, { line: false });
   assert.notEqual(a.px, b.px, "after forget, a fresh centreline is built");
 });
 
@@ -96,8 +103,7 @@ test("adoptPreviewCenterline primes the cache without rebuilding", () => {
 test("the two most recently used preview centrelines survive browsing a third circuit", () => {
   const { Tracks } = loadTracks();
   const [a, b, c] = Tracks.LIST.slice(0, 3);
-  const prime = def => Tracks.buildCenterline(def, { line: false, preview: true });
-  const first = prime(a), second = prime(b);
+  const first = prime(Tracks, a), second = prime(Tracks, b);
   assert.equal(Tracks.buildCenterline(a, { line: false }).px, first.px);
   const third = Tracks.buildCenterline(c, { line: false, banking: false });
   assert.equal(Tracks.adoptPreviewCenterline(c, third), true);

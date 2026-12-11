@@ -30,3 +30,8 @@ export function surfaceY(tris) {
     return best;
   };
 }
+/** The road ribbon's track-space record at node k, column v: `{ s, x, hw }` (TrackMesh.buildRoad's `trk`, V columns a node). */
+export function trkAt(out, k, v, V = 14) {
+  const i = (k * V + v) * 3;
+  return { s: out.trk[i], x: out.trk[i + 1], hw: out.trk[i + 2] };
+}

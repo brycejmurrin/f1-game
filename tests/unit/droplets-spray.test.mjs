@@ -462,6 +462,22 @@ test("spray: shuffled Float32 distances preserve the capped nearest-N threshold 
   }
 });
 
+// #10661 F2: paused frames (update(0)) used to append every car again, filling the 32 slots with duplicates, so the
+// first roll after unpause took about the 2nd-3rd nearest car as the threshold instead of the N-th.
+test("#10661 F2: spray admission after a pause matches a single unpaused frame", () => {
+  const d2 = Array.from({ length: 20 }, (_, i) => (8 + i * 7) ** 2);
+  const admittedAfter = (P, pausedFrames) => {
+    for (let f = 0; f < pausedFrames; f++) { d2.forEach((d) => P.sprayAdmit(d)); P.update(0); }
+    d2.forEach((d) => P.sprayAdmit(d)); P.update(0.016);
+    return d2.map((d) => P.sprayAdmit(d)).filter(Boolean).length;
+  };
+  for (const mobile of [false, true]) {
+    const single = admittedAfter(makeParticles(mobile), 0);
+    assert.equal(single, makeParticles(mobile).sprayCars(), "one unpaused frame admits the nearest N");
+    assert.equal(admittedAfter(makeParticles(mobile), 3), single, `mobile=${mobile}: three paused frames change nothing`);
+  }
+});
+
 test("game.js wires the nearest-N gate, sprayStr/sprayRate and the Droplets tick", () => {
   const g = gameSource();
   assert.match(g, /Particles\.sprayAdmit\(_sdx \* _sdx \+ _sdz \* _sdz\)/);

@@ -87,35 +87,45 @@ const AgentCorners = (function () {
       return mergeOverlaps(out);
     }
 
+    // Fold corner c (its _entry/_exit shifted by `shift` m) into prev: widest span, re-swept.
+    function fuse(prev, c, shift) {
+      const entry = Math.min(prev._entry, c._entry + shift);
+      const exit = Math.max(prev._exit, c._exit + shift);
+      const arc = Math.max(exit - entry, 1);
+      const psi = sweep(entry, exit);
+      const radius = Math.abs(psi) < 1e-3 ? 99999 : Math.min(99999, arc / Math.abs(psi));
+      prev.turn = prev.turn.split("-")[0] + "-" + c.turn;
+      prev.radiusM = r1(radius);
+      prev.k = +(psi / arc).toFixed(5);   // keep k swept-consistent post-merge
+      prev.sweepDeg = r1(psi * 180 / Math.PI);
+      prev.severity = severityOf(radius);
+      prev.lengthM = r1(arc);
+      prev.entryS = r1(wrapS(entry));
+      prev.exitS = r1(wrapS(exit));
+      prev.apexSpeedKph = r1(Math.sqrt(LAT_GRIP * Math.min(radius, 2000)) * 3.6);
+      prev._entry = entry; prev._exit = exit;
+    }
+
+    function overlaps(prev, c, shift) {
+      const ce = c._entry + shift, cx = c._exit + shift;
+      const overlap = Math.min(prev._exit, cx) - Math.max(prev._entry, ce);
+      const shorter = Math.min(prev._exit - prev._entry, cx - ce);
+      return overlap > 0 && shorter > 0 && overlap / shorter > 0.5 && prev.dir === c.dir;
+    }
+
     function mergeOverlaps(list) {
       const out = [];
       for (const c of list) {
         const prev = out[out.length - 1];
-        if (prev) {
-          const overlap = Math.min(prev._exit, c._exit) - Math.max(prev._entry, c._entry);
-          const shorter = Math.min(prev._exit - prev._entry, c._exit - c._entry);
-          if (overlap > 0 && shorter > 0 && overlap / shorter > 0.5
-              && prev.dir === c.dir) {
-            const entry = Math.min(prev._entry, c._entry);
-            const exit = Math.max(prev._exit, c._exit);
-            const arc = Math.max(exit - entry, 1);
-            const psi = sweep(entry, exit);
-            const radius = Math.abs(psi) < 1e-3 ? 99999
-                                                : Math.min(99999, arc / Math.abs(psi));
-            prev.turn = prev.turn.split("-")[0] + "-" + c.turn;
-            prev.radiusM = r1(radius);
-            prev.k = +(psi / arc).toFixed(5);   // keep k swept-consistent post-merge
-            prev.sweepDeg = r1(psi * 180 / Math.PI);
-            prev.severity = severityOf(radius);
-            prev.lengthM = r1(arc);
-            prev.entryS = r1(wrapS(entry));
-            prev.exitS = r1(wrapS(exit));
-            prev.apexSpeedKph = r1(Math.sqrt(LAT_GRIP * Math.min(radius, 2000)) * 3.6);
-            prev._entry = entry; prev._exit = exit;
-            continue;
-          }
-        }
+        if (prev && overlaps(prev, c, 0)) { fuse(prev, c, 0); continue; }
         out.push(c);
+      }
+      // One corner split by the start/finish line: the last row may overlap the first, modulo total.
+      if (out.length > 1) {
+        const first = out[0], last = out[out.length - 1], total = G.track.total;
+        for (const shift of [total, -total]) {
+          if (overlaps(first, last, shift)) { fuse(first, last, shift); out.pop(); break; }
+        }
       }
       // Honest road facts, no prescribed line. The research verdict (GT Sophy
       // was given NO ideal line and learned it from geometry) is that a crude
@@ -253,8 +263,15 @@ const AgentCorners = (function () {
     // by the apex the decision has already been made.
     // Distance to a corner entry, folded so "just past the line into a wrap
     // corner" stays a small negative (in it) instead of ~total ahead.
-    function entryDist(entryS, s, total) {
+    function entryDist(c, s, total) {
+      const entryS = c.entryS;
       let d = ((entryS - s) % total + total) % total; // [0, total)
+      if (c.exitS != null) {                          // inside [entryS, exitS] → in it
+        const span = ((c.exitS - entryS) % total + total) % total;
+        const rel = (total - d) % total;              // metres past entry
+        if (rel <= span) return -rel;
+        return d;
+      }
       if (d > total - 20) d -= total;                 // ≤20 m past entry → in it
       return d;
     }
@@ -265,7 +282,7 @@ const AgentCorners = (function () {
       const total = G.track.total;
       let best = null, bestD = Infinity;
       for (const c of list) {
-        const d = entryDist(c.entryS, s, total);
+        const d = entryDist(c, s, total);
         if (d < bestD) { bestD = d; best = c; }
       }
       if (!best) return null;
@@ -308,7 +325,7 @@ const AgentCorners = (function () {
       if (!list.length) return [];
       const total = G.track.total;
       const rows = list.map((c) => {
-        return { c, d: entryDist(c.entryS, s, total) };
+        return { c, d: entryDist(c, s, total) };
       }).sort((a, b) => a.d - b.d).slice(0, Math.max(1, n | 0));
       return rows.map(({ c, d }) => {
         const vApex = Math.sqrt(LAT_GRIP * Math.min(c.radiusM, 2000));

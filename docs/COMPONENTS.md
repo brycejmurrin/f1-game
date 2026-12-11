@@ -38,7 +38,7 @@ ownership table lists the physical files that contain the rules now.
 |---|---|
 | components | `components.css` → `dialogs.css` → `settings.css` → `settings-controls.css` → `dialog-platform.css` |
 | menus | `title.css` → `menus.css` → `select.css` → `race-setup.css` |
-| overlays | `touch-controls.css` → `overlays.css` → `loading.css` → `a11y-loading.css` |
+| overlays | `touch-controls.css` → `overlays.css` → `loading.css` |
 
 ## Shared layout primitives
 

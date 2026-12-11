@@ -31,6 +31,11 @@ test("labelsOf, ADOPT_RE and getAll: string or object labels; the adoption line;
   assert.deepEqual(calls, ["issues?state=open&per_page=100&page=1", "issues?state=open&per_page=100&page=2"]);
   assert.deepEqual(getAll(() => ({ json: { check_runs: [{ id: 1 }] } }), "commits/x/check-runs", { pick: (j) => j.check_runs }), [{ id: 1 }]);
   assert.throws(() => getAll(() => ({ error: "HTTP 500" }), "pulls"), /pulls\?per_page=100&page=1: HTTP 500/);
+  // #10729 C2/C3: a stub of full pages forever is refused at the cap, never returned as if complete.
+  let pages = 0;
+  const endless = () => { pages++; return { json: Array.from({ length: PAGE_SIZE }, (_, i) => i) }; };
+  assert.throws(() => getAll(endless, "issues?state=open", { maxPages: 3 }), /issues\?state=open: truncated at 3 full pages \(300 rows\)/);
+  assert.equal(pages, 3);
 });
 
 test("branchPrPath: each caller's pinned pulls?head= string, including key order and head encoding", () => {

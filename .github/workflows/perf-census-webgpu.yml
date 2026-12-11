@@ -34,7 +34,8 @@ permissions:
 jobs:
   census:
     if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft || startsWith(github.head_ref, 'train/') }}
-    runs-on: ubuntu-latest
+    # ubuntu-24.04, not -latest: 26.04 lacks the --with-deps font packages (#10605). Re-measure-by: 2027-03-10.
+    runs-on: ubuntu-24.04
     # 4.3-7.4 min a run (the last 15 non-skipped runs, 2026-12-08); 10 caps a hang instead of burning 25 (#9371).
     # continue-on-error keeps a timeout green, so the last step names it as a warning.
     timeout-minutes: 10

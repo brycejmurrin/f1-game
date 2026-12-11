@@ -176,7 +176,7 @@ test("protect-files.py: generated files (derived list), generated blocks, packag
   }
   assert.equal(pf({ tool_name: "Write", tool_input: { file_path: path.join(ROOT, "tests/data/ratchets.d", "cursor--x.json"), content: "{}" } }).status, 2, "a ratchet fragment is tool-written");
   assert.equal(pf({ tool_name: "NotebookEdit", tool_input: { notebook_path: path.join(ROOT, "version.json"), new_source: "x" } }).status, 2, "NotebookEdit-shaped input");
-  for (const f of ["docs/PHYSICS.md", "js/core/log.js", "tests/groups.json", "css/a11y-loading.css", ".cursor/rules/apex-shared.mdc"]) assert.equal(pf(edit(f)).status, 0, `${f} is authored`);
+  for (const f of ["docs/PHYSICS.md", "js/core/log.js", "tests/groups.json", "css/loading.css", ".cursor/rules/apex-shared.mdc"]) assert.equal(pf(edit(f)).status, 0, `${f} is authored`);
   // a generated doc block: prose outside it is authored, the block is not
   const doc = path.join(ROOT, "docs/DEBUG-HOOKS.md");
   const text = fs.readFileSync(doc, "utf8");

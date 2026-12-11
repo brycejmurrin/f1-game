@@ -1,7 +1,7 @@
 // @doc gh-body --adopt (#9591 m3): a lapsed, released or Codex-held lease is adopted with one checked PATCH and one adopt comment; a live lease refuses and writes nothing. Fixture API only.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { main, adoptCheck } from "../../tools/ci/gh-body.mjs";
+import { main, adoptCheck, redLandingReason } from "../../tools/ci/gh-body.mjs";
 import { ADOPT_RE } from "../../tools/ci/lib/gh-rows.mjs";
 import { FOOTER } from "../../tools/ci/lib/write-guard.mjs";
 
@@ -9,7 +9,7 @@ const NOW = Date.parse("2026-12-09T02:00:00Z");
 const ME = "cloud:session_me";
 const body = (owner) => ["## Plan", "- [ ] **now:** x", "- [ ] land: y", "## Hand-off", "```handoff", "head: abc1234", `owner: ${owner}`, "next: push", "```"].join("\n");
 
-function fixture(owner, { labels = [], comments = [], state = "open", conflict = false, postError = false, persist = false } = {}) {
+function fixture(owner, { labels = [], comments = [], state = "open", conflict = false, postError = false, persist = false, pr = {}, checkRuns = [], statuses = [] } = {}) {
   let saved = body(owner);
   const writes = [], out = [];
   let head = "feedc0de1122";
@@ -17,7 +17,8 @@ function fixture(owner, { labels = [], comments = [], state = "open", conflict =
     writes, out, comments,
     changeHead: (sha) => { head = sha; },
     deps: {
-      get: (kind, n) => ({ json: { number: Number(n), state, body: saved, labels: labels.map((name) => ({ name })), head: { sha: head } } }),
+      get: (kind, n) => ({ json: { number: Number(n), state, body: saved, labels: labels.map((name) => ({ name })), head: { sha: head }, ...pr } }),
+      checks: () => ({ json: checkRuns }), statuses: () => ({ json: statuses }),
       patch: (kind, n, b, allowShrink, expected) => {
         writes.push(["PATCH", `${kind}/${n}`, b, expected]);
         if (conflict) return { error: "body changed", bodyConflict: true };
@@ -132,4 +133,54 @@ test("a pending receipt refuses a replacement head or competing adoption without
     { comments: [{ body: "releases PR #7", created_at: "2026-12-09T01:30:00Z" }] });
   assert.equal(main(["--adopt", "--pr", "7"], f.deps), 3);
   assert.deepEqual(f.writes, []);
+});
+
+test("redLandingReason: a conflict, a failed check or a refused newest gate is red; cancelled, success and an older refusal are green", () => {
+  assert.equal(redLandingReason({ pr: { mergeable_state: "dirty" } }), "conflict (mergeable_state dirty)");
+  assert.equal(redLandingReason({ checkRuns: [{ name: "fast", conclusion: "success" }, { name: "unit", conclusion: "failure" }] }), "failed check unit (failure)");
+  assert.equal(redLandingReason({ checkRuns: [{ name: "e2e", conclusion: "timed_out" }] }), "failed check e2e (timed_out)");
+  const gate = (state, at, description) => ({ context: "gate", state, created_at: at, description });
+  assert.equal(redLandingReason({ statuses: [gate("failure", "2026-12-09T01:00:00Z", "refused: ci")] }), "refused gate (failure: refused: ci)");
+  assert.equal(redLandingReason({ pr: { mergeable_state: "clean" }, checkRuns: [{ name: "x", conclusion: "cancelled" }, { name: "y", conclusion: "success" }],
+    statuses: [gate("failure", "2026-12-09T01:00:00Z"), gate("success", "2026-12-09T01:30:00Z"), { context: "other", state: "error" }] }), null);
+});
+
+test("--adopt re-owns a landing lease before its until-time on a red car and records why; a green car refuses with nothing written", () => {
+  const landing = "landing cloud:session_old until 2026-12-09T03:00Z";
+  const gate = { context: "gate", state: "failure", created_at: "2026-12-09T01:00:00Z", description: "refused: ci" };
+  for (const [opts, why] of [
+    [{ checkRuns: [{ name: "unit", conclusion: "failure" }] }, "failed check unit (failure)"],
+    [{ statuses: [gate] }, "refused gate (failure: refused: ci)"],
+    [{ pr: { mergeable_state: "dirty" } }, "conflict (mergeable_state dirty)"],
+    [{ labels: ["land"], checkRuns: [{ name: "unit", conclusion: "failure" }] }, "failed check unit (failure)"],
+  ]) {
+    const owner = opts.labels ? "cloud:session_old until 2026-12-09T03:00Z" : landing;
+    const f = fixture(owner, opts);
+    assert.equal(main(["--adopt", "--pr", "7"], f.deps), 0, f.out.join("\n"));
+    assert.deepEqual(f.writes.map((w) => w[0]), ["PATCH", "POST"]);
+    assert.ok(f.writes[0][2].includes(`red:${encodeURIComponent(why)} -->`), "the marker keeps the reason for a retried receipt");
+    const [first, reason] = f.writes[1][2].split("\n");
+    const receipt = /<!-- adoption: feedc0de1122 [a-f0-9]{64} ([a-f0-9-]{36}) red:/.exec(f.writes[0][2])?.[1];
+    assert.equal(first, `adopts PR #7 — cloud:session_me head feedc0d (receipt ${receipt})`);
+    assert.equal(reason, `reason: re-owned a landing lease on a red car (steward §After land): ${why}`);
+    assert.deepEqual(ADOPT_RE.exec(f.writes[1][2]).slice(1), ["7", "cloud:session_me"]);
+  }
+  for (const owner of [landing, "cloud:session_old until 2026-12-09T03:00Z"]) {
+    const f = fixture(owner, { labels: owner === landing ? [] : ["land"], pr: { mergeable_state: "clean" },
+      checkRuns: [{ name: "unit", conclusion: "success" }, { name: "e2e", conclusion: "cancelled" }] });
+    assert.equal(main(["--adopt", "--pr", "7"], f.deps), 1);
+    assert.deepEqual(f.writes, []);
+    const lease = owner === landing ? "landing cloud:session_old" : "cloud:session_old";
+    assert.equal(f.out.at(-1), `gh-body refused: PR #7 lease is landing (owner: ${lease} until 2026-12-09T03:00Z); it carries \`land\`: ` +
+      "re-own only on a red check, a refused gate or a conflict (steward §After land); the car is green (no failed check, refused gate or conflict). Nothing written.");
+  }
+  const held = fixture(landing, { labels: ["hold"], checkRuns: [{ name: "unit", conclusion: "failure" }] });
+  assert.equal(main(["--adopt", "--pr", "7"], held.deps), 1, "hold still vetoes a red car");
+  assert.deepEqual(held.writes, []);
+  const lost = fixture(landing, { checkRuns: [{ name: "unit", conclusion: "failure" }], postError: true });
+  assert.equal(main(["--adopt", "--pr", "7"], lost.deps), 3);
+  lost.deps.post = (n, b) => (lost.writes.push(["POST", n, b]), { json: {} });
+  assert.equal(main(["--adopt", "--pr", "7"], lost.deps), 0, lost.out.join("\n"));
+  assert.equal(lost.writes.at(-1)[2].split("\n")[1], "reason: re-owned a landing lease on a red car (steward §After land): failed check unit (failure)",
+    "a retried receipt still records the reason");
 });

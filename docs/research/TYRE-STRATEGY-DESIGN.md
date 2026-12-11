@@ -40,7 +40,7 @@ C5→C6 gap measured ~0.2 s against Pirelli's own ≥0.5 s requirement
 Three of the five are nominated per event and re-badged Hard/Medium/Soft.
 
 **The single most useful modelling fact: "Soft" is not a fixed compound.**
-Silverstone's 2026 Soft is C3; Australia's Hard is C5. Pirelli slides the
+Silverstone's 2026 Soft is C3; Australia's Soft is C5 (its Hard is C3, per the 2026 Pirelli nomination). Pirelli slides the
 nomination with circuit severity
 ([F1.com British GP](https://www.formula1.com/en/latest/article/what-tyres-will-the-teams-and-drivers-have-for-the-2026-british-grand-prix.3qD9d5o8X4x3se0F7Zg5i1),
 [F1.com Dutch GP](https://www.formula1.com/en/latest/article/what-tyres-will-the-teams-and-drivers-have-for-the-2026-dutch-grand-prix.402ufleb78rXrqaispof9U)).

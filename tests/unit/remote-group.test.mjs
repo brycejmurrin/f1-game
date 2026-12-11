@@ -72,7 +72,7 @@ test("the workflow reads its matrix from the plan input, has no plan job, and ne
   assert.match(YML, /^run-name: "browser group \$\{\{ github\.event_name == 'schedule' && 'webkit' \|\| inputs\.group \}\} on /m);
 });
 
-test("webkit group has a weekly schedule: one count shard, ubuntu-latest, WebKit install (#7473 Q1=A)", async () => {
+test("webkit group has a weekly schedule: one count shard, ubuntu-24.04 (#10605), WebKit install (#7473 Q1=A)", async () => {
   const wf = YAML.parse(YML);
   const { EXCLUDED } = await import("../../tools/ci/nightly-group.mjs");
   const gone = (text, needle) => assert.equal(text.split(needle).length, 1, needle);
@@ -93,7 +93,7 @@ test("webkit group has a weekly schedule: one count shard, ubuntu-latest, WebKit
   const groupExpr = "${{ github.event_name == 'schedule' && 'webkit' || inputs.group }}";
   const planExpr = `\${{ github.event_name == 'schedule' && '${plan}' || inputs.plan }}`;
   assert.equal(wf.jobs.group.strategy.matrix.include, `\${{ fromJSON(github.event_name == 'schedule' && '${plan}' || inputs.plan).matrix }}`);
-  assert.equal(wf.jobs.group["runs-on"], "${{ github.event_name == 'workflow_dispatch' && vars.APEX_BROWSER_RUNNER || 'ubuntu-latest' }}", "a schedule is not a dispatch, so the trial runner stays off");
+  assert.equal(wf.jobs.group["runs-on"], "${{ github.event_name == 'workflow_dispatch' && vars.APEX_BROWSER_RUNNER || 'ubuntu-24.04' }}", "a schedule is not a dispatch, so the trial runner stays off");
   assert.equal(wf.jobs.group.name, `${groupExpr} (\${{ matrix.shard }}/\${{ matrix.total }})`);
   assert.equal(wf.concurrency.group, `browser-group-\${{ github.ref_name }}-${groupExpr}`);
   const webkit = wf.jobs.group.steps.find((s) => s.name === "Playwright WebKit (webkit group only)");

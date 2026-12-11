@@ -124,7 +124,7 @@ function wgxCarPacking() {
   const expandStart = source.indexOf("    function _expandPull(vert, attr, idx) {");
   const expandEnd = source.indexOf("    function _makeAttrBG(attr)", expandStart);
   assert.ok(expandStart >= 0 && expandEnd > expandStart, "real WGX indexed expansion body must be found");
-  return { pack: vm.runInContext(`(${source.slice(start, end)})`, context, { filename: absSrc("js/render/webgpu/wgx.js") }),
+  return { VP: vm.runInContext("VertexPack", context), pack: vm.runInContext(`(${source.slice(start, end)})`, context, { filename: absSrc("js/render/webgpu/wgx.js") }),
     expand: vm.runInContext(`(${source.slice(expandStart, expandEnd)})`, context, { filename: absSrc("js/render/webgpu/wgx.js") }), stride };
 }
 function carIdMesh(ids) {
@@ -136,7 +136,7 @@ function carIdMesh(ids) {
 }
 
 test("WGX carries every packed car id independently of indexed vertex_index without growing its vertices", () => {
-  const { pack, stride } = wgxCarPacking(), ids = Array.from({ length: 66 }, (_, i) => i + 20);
+  const { pack, stride, VP } = wgxCarPacking(), ids = Array.from({ length: VP.WGX_CAR_ID_MAX - VP.WGX_CAR_ID_MIN + 1 }, (_, i) => i + 20);
   const data = carIdMesh(ids), packed = pack(data), plain = pack({ ...data, mat: null });
   assert.equal(stride, 28); assert.equal(packed.vert.byteLength, ids.length * 28);
   assert.equal(packed.count, data.idx.length); assert.deepEqual(Array.from(packed.idx), Array.from(data.idx));
@@ -149,7 +149,7 @@ test("WGX carries every packed car id independently of indexed vertex_index with
     assert.equal(decoded, id, `${id} must survive GPU f32 decode, including protected carbon/glass/light ids`);
     // Even when the broken storage route returns vertex zero's material, this
     // vertex's valid padding route selects its own authored classification.
-    assert.equal(decoded >= 20 && decoded <= 85 ? decoded : ids[0], id);
+    assert.equal(decoded >= VP.WGX_CAR_ID_MIN && decoded <= VP.WGX_CAR_ID_MAX ? decoded : ids[0], id);
     for (let b = 0; b < stride; b++) if (b !== 18 && b !== 19)
       assert.equal(raw[i * stride + b], baseline[i * stride + b], `id ${id}: byte ${b} outside normal.w changed`);
     assert.equal(packed.attr[i * 4], data.mat[i], "data.mat remains authoritative in the storage buffer too");
@@ -157,9 +157,9 @@ test("WGX carries every packed car id independently of indexed vertex_index with
 });
 
 test("WGX world prefix preserves natural surfaces and fractional fields without capturing invalid ids", () => {
-  const { pack, stride } = wgxCarPacking();
+  const { pack, stride, VP } = wgxCarPacking();
   const ids = [...Array.from({ length: 17 }, (_, i) => i), 6.225, 6.45, 15.2, 15.4, 16.999,
-    -1, 17, 19, 19.5, 85.5, 86, NaN, Infinity];
+    -1, 17, 19, 19.5, VP.WGX_CAR_ID_MAX + .5, VP.WGX_CAR_ID_MAX + 1, NaN, Infinity];
   const data = carIdMesh(ids), packed = pack(data), short = new Int16Array(packed.vert.buffer);
   const plain = pack({ ...data, mat: null });
   const raw = new Uint8Array(packed.vert.buffer), baseline = new Uint8Array(plain.vert.buffer);
@@ -266,9 +266,9 @@ function wgxVertexTransport() {
 }
 
 test("WGX vertex transport delivers classified ids and rotates normals independently of normal.w", () => {
-  const { pack } = wgxCarPacking(), transport = wgxVertexTransport();
-  const ids = Array.from({ length: 66 }, (_, i) => i + 20)
-    .concat([0, 1, 6, 8, 9, 10, 11, 15.4, 6.45, 16, 16.999, -1, 17, 19.5, 85.5, 86]);
+  const { pack, VP } = wgxCarPacking(), transport = wgxVertexTransport();
+  const ids = Array.from({ length: VP.WGX_CAR_ID_MAX - VP.WGX_CAR_ID_MIN + 1 }, (_, i) => i + VP.WGX_CAR_ID_MIN)
+    .concat([0, 1, 6, 8, 9, 10, 11, 15.4, 6.45, 16, 16.999, -1, 17, 19.5, VP.WGX_CAR_ID_MAX + .5, VP.WGX_CAR_ID_MAX + 1]);
   const data = carIdMesh(ids), packed = pack(data);
   const identity = [[1, 0, 0], [0, 1, 0], [0, 0, 1]], yaw = [[0, 0, 1], [0, 1, 0], [-1, 0, 0]];
   const base = transport(packed, 0, 21, identity).nrm;

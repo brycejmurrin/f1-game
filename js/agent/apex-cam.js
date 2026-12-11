@@ -2,7 +2,9 @@
    Pure move out of apex.js (#1660). hooks() is spread onto the same API object. */
 const ApexCam = (function () {
   "use strict";
-  function hooks(G, deps) {
+  // Self-calls go through self.cam, never `this`: a detached hook (`const {orbit} = __apex`) has no receiver (#10594).
+  // hooks() keeps its direct `return {…}` (tools/gen/gen-hooks-table.mjs reads it); the export fills self.cam.
+  function hooks(G, deps, self) {
     const { smp, smp2, camVantage, setCamMode, snapGameCam, stepArgs } = deps;
     const { CAM_MODES } = CamModes;
 
@@ -27,6 +29,7 @@ function clearShot(n, place) {
 }
 const CLEAR_AZ = [0, 20, -20, 40, -40, 60, -60, 90, -90];             // orbit: swing round the subject
 const CLEAR_SIDE = [[1, 1], [1, 0.7], [1, 0.45], [-1, 1], [-1, 0.7], [-1, 0.45]];   // roadside/view: step in, then the other side
+const badFrac = (hook, name) => ({ ok: false, error: "bad_argument", message: hook + "(): " + name + " must be a finite fraction of the lap (0-1)", fix: "pass e.g. " + hook + "(0.45, ...)" });   // never touches G.dbgCam (#10525)
 
     return {
 cameraState() { return G.cameraDampingState(); },
@@ -179,10 +182,11 @@ view(opts) {
       G.dbgCam = dc;
       return { eye: dc.eye.slice(), target: dc.target.slice(), fov: dc.fov, far: dc.far, fog: dc.fog };
     }
+    if ((opts.s != null) && !Number.isFinite(+opts.s)) return badFrac("view", "s");
     if (opts.s != null && opts.side != null) {
       if (opts.clear) {
         let res;
-        const c = clearShot(CLEAR_SIDE.length, (i) => (res = this.view(Object.assign({}, opts, { clear: false,
+        const c = clearShot(CLEAR_SIDE.length, (i) => (res = self.cam.view(Object.assign({}, opts, { clear: false,
           side: (opts.side === "L" ? -1 : opts.side === "R" ? 1 : (opts.side || 1)) * CLEAR_SIDE[i][0],
           dist: (opts.dist != null ? opts.dist : 14) * CLEAR_SIDE[i][1] }))));
         return res && Object.assign(res, { clear: c });
@@ -227,6 +231,7 @@ view(opts) {
   },
 eyeAt(f, lat = 0, h = 2.5, lookF, lookLat = 0, lookH = 1) {
     if (!G.track) return false;
+    if (!Number.isFinite(+f) || f === null) return badFrac("eyeAt", "f");
     const sPos = ((f % 1) + 1) % 1 * G.track.total;
     Tracks.sample(G.track, sPos, smp);
     const bk = Tracks.banking(G.track, sPos, lat);
@@ -241,9 +246,10 @@ eyeAt(f, lat = 0, h = 2.5, lookF, lookLat = 0, lookH = 1) {
   },
 orbit(f, az = 35, el = 18, dist = 30, h = 1.5, opts = {}) {
     if (!G.track) return false;
+    if (!Number.isFinite(+f) || f === null) return badFrac("orbit", "f");
     if (opts.clear) {
       let res;
-      const c = clearShot(CLEAR_AZ.length, (i) => (res = this.orbit(f, az + CLEAR_AZ[i], el, dist, h, Object.assign({}, opts, { clear: false }))));
+      const c = clearShot(CLEAR_AZ.length, (i) => (res = self.cam.orbit(f, az + CLEAR_AZ[i], el, dist, h, Object.assign({}, opts, { clear: false }))));
       return res && Object.assign(res, { clear: c });
     }
     Tracks.sample(G.track, ((f % 1) + 1) % 1 * G.track.total, smp);
@@ -319,6 +325,7 @@ carOrbit(idx = 0, az = 180, el = 14, dist = 25, h = 1.0, opts = {}) {
   },
 dolly(f, fwd = 0, right = 0, up = 5, opts = {}) {
     if (!G.track) return false;
+    if (!Number.isFinite(+f) || f === null) return badFrac("dolly", "f");
     const fr = ((f % 1) + 1) % 1;
     Tracks.sample(G.track, fr * G.track.total, smp);
     const p = smp.p, t = smp.t, r = smp.r;
@@ -336,9 +343,10 @@ dolly(f, fwd = 0, right = 0, up = 5, opts = {}) {
   },
 roadside(f, side = 1, dist = 10, h = 2.5, opts = {}) {
     if (!G.track) return false;
+    if (!Number.isFinite(+f) || f === null) return badFrac("roadside", "f");
     if (opts.clear) {
       let res;
-      const c = clearShot(CLEAR_SIDE.length, (i) => (res = this.roadside(f, side * CLEAR_SIDE[i][0], dist * CLEAR_SIDE[i][1], h, Object.assign({}, opts, { clear: false }))));
+      const c = clearShot(CLEAR_SIDE.length, (i) => (res = self.cam.roadside(f, side * CLEAR_SIDE[i][0], dist * CLEAR_SIDE[i][1], h, Object.assign({}, opts, { clear: false }))));
       return res && Object.assign(res, { clear: c });
     }
     const fr = ((f % 1) + 1) % 1;
@@ -406,7 +414,7 @@ roadside(f, side = 1, dist = 10, h = 2.5, opts = {}) {
     if (!G.setupPreviewOn) return { ok: false, error: "garage_closed" };
     const [step, count] = stepArgs(dt, n);
     for (let i = 0; i < count; i++) G.setupCam.stepSetupAero(step);
-    return this.garageAero();
+    return self.cam.garageAero();
   },
   // Switch garage car without opening #teampicker — same store writes as the tile
   // click in select-screen.js (G.teamIdx, buildSetup, tickUi). Multi-team
@@ -471,7 +479,7 @@ roadside(f, side = 1, dist = 10, h = 2.5, opts = {}) {
     steps(o.strafe, (s) => G.setupCam.setupPan(0.15 * s, 0));
     steps(o.dolly, (s) => G.setupCam.setupPan(0, 0.15 * s));
     if (Array.isArray(o.pan)) G.setupCam.setupPan(+o.pan[0] || 0, +o.pan[1] || 0);
-    const c = this.garageCam();
+    const c = self.cam.garageCam();
     return { ok: true, view, az: c.az, el: c.el, dist: c.effDist, pan: c.pan };
   },
   // Merge catalog part ids into the current team's garage setup and rebuild.
@@ -493,6 +501,6 @@ roadside(f, side = 1, dist = 10, h = 2.5, opts = {}) {
     };
   }
 
-  return { hooks };
+  return { hooks(G, deps) { const self = {}; return (self.cam = hooks(G, deps, self)); } };
 })();
 Object.freeze(ApexCam);
