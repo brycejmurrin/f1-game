@@ -296,17 +296,18 @@ const SportingRegs = (function () {
    *  null: {type:"warn", code} once the blue has been held past BLUE_WARN_S,
    *  {type:"penalty", sec, code} once past BLUE_HOLD_S. Hold time is per
    *  lapping car (a new lapper restarts the clock, #2163). The penalty latches
-   *  on that car until it is ahead on prog (#8342 row 2): a tick with no
-   *  lapper does not clear it. A different car starts a new episode.
+   *  on that car until it is ahead on the road (#8342 row 2, #11004): a tick
+   *  with no lapper does not clear it. A new car or lap is a new episode.
    *  `ctx`: {total, vRef, caution, owed, race}. Exemptions: blueSuppressed
    *  (any caution, a local yellow included, or a give-back owed; #6630),
    *  pit lane / finished / retired (on either car), quali/TT (`race` false),
    *  and a player the caller's `troubled` predicate names (stuck / stricken). */
   function createBlueFlagWatch(troubled) {
     const bad = typeof troubled === "function" ? troubled : () => false;
-    let hold = 0, warned = false, pen = false, code = null, who = null;
-    const stillBehind = (p, car, total) => !!car && total > 0 && (car.prog || 0) - (p.prog || 0) > total * 0.5;
-    function reset() { hold = 0; warned = false; pen = false; code = null; who = null; }
+    let hold = 0, warned = false, pen = false, code = null, who = null, laps = 0;
+    const lead = (p, car) => (car.prog || 0) - (p.prog || 0);
+    const stillBehind = (p, car, total) => !!car && total > 0 && lead(p, car) < total * laps;
+    function reset() { hold = 0; warned = false; pen = false; code = null; who = null; laps = 0; }
     function tick(p, field, ctx, dt) {
       if (!p || !ctx || !ctx.race || p.finished || p.retired || inPit(p)
           || blueSuppressed(ctx.caution, ctx.owed) || bad(p)) {
@@ -322,7 +323,8 @@ const SportingRegs = (function () {
         reset();
         return null;
       }
-      if (who !== lapper) { hold = 0; warned = false; who = lapper; pen = false; }
+      const up = Math.round(lead(p, lapper) / ctx.total);
+      if (who !== lapper || up !== laps) { hold = 0; warned = false; who = lapper; pen = false; laps = up; }
       code = lapper.code || null;
       hold += dt > 0 ? dt : 0;
       if (!warned && hold >= BLUE_WARN_S) {

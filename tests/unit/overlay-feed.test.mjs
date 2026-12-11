@@ -385,3 +385,10 @@ test("the overlay companion loads the shared broadcast helpers without the repla
   const shells = fs.readdirSync(ROOT).filter((f) => f.endsWith(".html") && /js\/race\/broadcast\.js/.test(source(f)));
   assert.deepEqual(shells.sort(), ["index.html", "overlay.html"]);
 });
+
+test("#11004 G310: the prog fallback never yields a negative interval", () => {
+  const Feed = load();
+  const rows = Feed.rowsFrom([{ code: "LEC", prog: 1000, speed: 50 }, { code: "VER", prog: 1025, speed: 50 }]);
+  assert.equal(rows[1].interval, 0, "a car ahead in the order but behind on prog reads +0");
+  assert.equal(rows[1].gap, 0);
+});
