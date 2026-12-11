@@ -54,17 +54,10 @@ const StintDrill = (function () {
   function stage(G) {
     const unwear = SimDrill.stageRealWear(G);
     return () => {
-      teardown(G);
-      unwear();
+      const r = run;
+      run = null;
+      SimDrill.teardown(G, r, { tag: "stint drill", unwear });
     };
-  }
-  function teardown(G) {
-    const r = run;
-    run = null;
-    const safe = (f) => { try { f(); } catch (e) { Log.warn("ui", "stint drill teardown: " + (e && e.message || e)); } };
-    safe(() => SimDrill.hide());
-    if (r && r.sim) safe(() => r.sim.cancel());
-    safe(() => { if (G.agentCtl) G.agentCtl.freeze(false); });
   }
 
   function failed(r, why) {
@@ -81,7 +74,8 @@ const StintDrill = (function () {
     if (!G.track || !you || G.state !== "count" || !G.tyres || !G.tyres.on() || !G.coach.captureWorld) return false;
     if (!G.goRolling()) return false;
     G.agentCtl.freeze(true);   // the live race is held: the branches are the only ticks
-    const sim = SimDrill.create(G);
+    // A branch that throws ends on the failure card (RETRY / QUIT), never on RUNNING (#10640 L2).
+    const sim = SimDrill.create(G, { onFail: (e) => { if (run && run.sim === sim) failed(run, "A branch threw: " + (e && e.message || e)); } });
     run = { G, port, sim, base: sim.capture(), round: 0, F: null, picks: [], results: [], phase: "loading" };
     const r = run;
     sim.ready().then((ok) => {

@@ -303,3 +303,35 @@ test("TitleMenu.wireEarly still wires HELP when PedalTravel.watchButtonProfile t
   assert.equal(sheet.hidden, false, "HELP opens");
   assert.equal(warned.length, 1, "the throw is logged once");
 });
+
+// #10715 (S1): LOAD FILE measured the 512 KiB budget by stringifying the WHOLE merged map once per incoming
+// ghost, rejected ones included: O(N·size). The running byte total stringifies each ghost once and keeps
+// the same applied / skipped verdicts, with TextEncoder and on its 2-bytes-per-unit fallback.
+test("50 imported ghosts against a near-full budget: same verdicts, each ghost stringified once", () => {
+  const incoming = {};
+  for (let i = 0; i < 50; i++) incoming["c" + i] = trace(90 + i / 10, 40 + 37 * (i % 9));
+  // Each device's own map sits close enough to its budget that only part of the import fits.
+  // Verdicts pinned from the pre-#10715 whole-map loop on the same fixture.
+  const range = (a, z) => Array.from({ length: z - a + 1 }, (_, i) => "c" + (a + i));
+  for (const [encoder, n, kept, skipped] of [[{ TextEncoder }, 1900, range(0, 48), 2], [{}, 1100, [...range(0, 14), "c18", "c19", "c27"], 33]]) {
+    const local = {};
+    for (let i = 0; i < 12; i++) local["l" + i] = trace(80 + i, n);
+    local.l0 = trace(95, n);   // a slower local lap the import may replace
+    const bag = { ...incoming, l0: trace(85, n), l1: trace(99, n) };   // faster replaces; slower is skipped
+    let chars = 0, armed = false;
+    const spy = { parse: JSON.parse, stringify: (...a) => { const s = JSON.stringify(...a); if (armed && typeof s === "string") chars += s.length; return s; } };
+    const b = device({ "ghost.v1": local }, { ...encoder, JSON: spy });
+    const file = viaFile({ ghosts: bag });
+    armed = true;
+    const r = b.P.apply(file);
+    armed = false;
+    const g = b.disk("ghost.v1");
+    const bytes = encoder.TextEncoder ? Buffer.byteLength(JSON.stringify(g)) : JSON.stringify(g).length * 2;
+    assert.ok(bytes <= 512 * 1024, "the merged map stays inside the budget");
+    assert.deepEqual(r, { applied: 1, skipped, rejected: 0, failed: 0 });   // the slower l1 plus each ghost that did not fit
+    assert.deepEqual(Object.keys(g).filter((k) => k[0] === "c").sort(), kept.sort());
+    assert.equal(g.l0.time, 85, "the faster imported lap replaced the local one"); assert.equal(g.l1.time, 81, "the faster local lap stays");
+    const once = JSON.stringify(local).length + JSON.stringify(bag).length;
+    assert.ok(chars < 4 * once, `stringified ${chars} chars for ${once} chars of ghosts: O(N), not O(N·size)`);
+  }
+});

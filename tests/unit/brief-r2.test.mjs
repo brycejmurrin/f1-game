@@ -8,7 +8,7 @@ import { renderBrief, lintBrief, splitLaunch, specProblems, main, WRITE_PROBE_LI
 
 const SPEC = {
   kind: "ISSUE", number: 9001, role: "worker", task: "fix the thing", scope: "one PR", owned: ["tools/ci/brief.mjs"],
-  stopAt: "start+150k", tip: { state: "green", sha: "c1e4f959aaaa" }, env: "worker",
+  stopAt: "start+150k", tip: { state: "green", sha: "c1e4f959aaaa" }, env: "worker", model: "inherited",
 };
 // Fixture paths are built from prefixes so the docs-integrity path scan does not read them as real files.
 const J = "js/ui/", T = "tests/unit/", RD = "tests/data/ratchets.d/";

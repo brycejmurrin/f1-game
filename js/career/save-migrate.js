@@ -399,8 +399,8 @@ const SaveMigrate = (function () {
     // was, so a save written before the choice existed keeps the brief it had.
     career.objPick = career.objPick && typeof career.objPick === "object"
       && !Array.isArray(career.objPick) ? career.objPick : null;
-    career.budgetLvl = clampTo(finiteNumber(career.budgetLvl) | 0, 0, BUDGET_LVL_MAX);
-    career.facility = clampTo(finiteNumber(career.facility) | 0, 0, FACILITY_LIMIT);
+    career.budgetLvl = clampTo(Math.trunc(finiteNumber(career.budgetLvl)), 0, BUDGET_LVL_MAX);
+    career.facility = clampTo(Math.trunc(finiteNumber(career.facility)), 0, FACILITY_LIMIT);
     career.moves = rows(career.moves);
     // MY TEAM's hired seat: rows or null — `roster: {}` threw in wageBill().
     // Its numbers as cleanDeal's: wageBill() sums `salary`, and one "x" turned
@@ -425,6 +425,9 @@ const SaveMigrate = (function () {
     const paidRaw = Array.isArray(career.paidSponsors) ? career.paidSponsors : [];
     career.paidSponsors = [...new Set(paidRaw.filter((id) => Number.isSafeInteger(id) && id >= 0 && id < PAID_SPONSORS_MAX))].slice(0, PAID_SPONSORS_MAX);
     if (career.myTeamIdentity && typeof CareerTeamIdentity !== "undefined") career.myTeamIdentity = CareerTeamIdentity.sanitize(career.myTeamIdentity);
+    const end = career.ended;   // #10581; absent = running
+    if (/^(cap|retired)$/.test(end?.reason) && Number.isInteger(end.year)) career.ended = { reason: end.reason, year: end.year };
+    else delete career.ended;
     const winter = career.winterReport;
     if (winter && typeof winter === "object" && Number.isInteger(winter.year)) {
       const text = (v) => typeof v === "string" ? v.replace(/[\u0000-\u001f]/g, "").slice(0, 120) : "";

@@ -8,6 +8,8 @@
 "use strict";
 
 const GLXBackend = (function () {
+// #10505: a recovery reload is the game's, not a player leaving: no in-race "Leave site?" (typeof: sandboxed bodies).
+function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.allowLeave(); }
   // GLSL sources live in js/render/glx/shaders/{lit,sky,fx,post}.js (loaded before this
   // file). The post/shadow sources are destructured by the split subsystem modules
   // (js/render/glx/post.js, js/render/glx/shadow.js) instead of here.
@@ -630,7 +632,7 @@ const GLXBackend = (function () {
       // two bounded retries on a loss that was never a crash. Defer the
       // reload to the moment the tab is visible again, uncounted.
       if (_bgLoss() && !document.hidden) {   // seen on the way back: reload now, uncounted
-        setTimeout(function () { try { location.reload(); } catch (_) { /* harness */ } }, 300);
+        setTimeout(function () { try { leaveOk(); location.reload(); } catch (_) { /* harness */ } }, 300);
         return;
       }
       if (document.hidden) {
@@ -638,7 +640,7 @@ const GLXBackend = (function () {
           var _onVis = function () {
             if (document.hidden) return;
             document.removeEventListener("visibilitychange", _onVis); canvas.__glxVisReload = false;
-            try { location.reload(); } catch (_) { /* harness */ }
+            try { leaveOk(); location.reload(); } catch (_) { /* harness */ }
           };
           document.addEventListener("visibilitychange", _onVis); canvas.__glxVisReload = true;   // restore defers to it (#5699 row 16)
         } catch (_) { /* no document events: the restore handler below is the remaining path */ }
@@ -648,7 +650,7 @@ const GLXBackend = (function () {
       _lossCounted = true;
       if (_n <= 2) setTimeout(function () {
         try { sessionStorage.setItem("apex26.ctxLostNotice", "1"); } catch (_) { /* blocked storage: menu still loads; the player just gets no explanation */ }
-        try { location.reload(); } catch (_) { /* No location (harness/worker): nothing to reload, the latches above still took effect for the next real boot. */ }
+        try { leaveOk(); location.reload(); } catch (_) { /* No location (harness/worker): nothing to reload, the latches above still took effect for the next real boot. */ }
       }, 1200);
       else {
         try {
@@ -674,7 +676,7 @@ const GLXBackend = (function () {
       if (document.hidden && canvas.__glxVisReload) return;   // the hidden loss's visibility reload covers it (#5699 row 16)
       var n = GfxEscalation.reloadCount(); if (n > 2) return;
       if (_lossCounted) try { sessionStorage.setItem("apex26.ctxLostNotice", "1"); } catch (_) { /* blocked storage */ }
-      try { location.reload(); } catch (e) { Log.warn("gfx", "GLX: context restored but reload failed:", e && e.message); }
+      try { leaveOk(); location.reload(); } catch (e) { Log.warn("gfx", "GLX: context restored but reload failed:", e && e.message); }
     });
 
     // FRAGMENT UNIFORM BUDGET. LIT_FS's default block is 292 vec4 rows (a row
@@ -2009,10 +2011,10 @@ const GLXBackend = (function () {
     }
     // There is one camera GPU instance buffer, so only its resident pack can be
     // a hit. The shadow path never consults or writes that cache.
-    const banded = !shadow && !!batch.lod, reachScale = banded ? LodSelect.reach() : 1, mir = banded && !!PST && PST.mirror.active();   // #10216 mir: the reference view (TLX) and the mirror's own band history
+    const banded = !shadow && !!batch.lod, reachScale = banded ? LodSelect.reach() : 1, mir = banded && !!PST && PST.mirror.active(), lodV = mir ? LodSelect.REF : _lodView, lodKey = banded ? reachScale * (lodV.hPx || 1) / (lodV.tanHalf || 1) : 1;   // #10216 mir: the reference view (TLX) and the mirror's own band history; #10469 lodKey: an hPx change re-picks
     const sameView = !shadow && !!batch._cullPlanes && InstCells.sameRadial(batch, eye, cd, fog)
       && InstCells.samePlanes(batch, planes);
-    if (sameView && (!banded || batch._lodReach === reachScale)) { batch.visible = batch._cullN; return batch._cullN; }
+    if (sameView && (!banded || batch._lodKey === lodKey)) { batch.visible = batch._cullN; return batch._cullN; }
     // CELL-SET KEY (ON; apex26.instCellCache=0 disables — docs/notes/PERF-FINDINGS 2c): the pack is a
     // deterministic function of the surviving cell set; a hit skips the copy and upload, not the sweep.
     // THE CELL PICK is LodSelect's (#6547 step 6, js/render/shared/lod-select.js): frustum + radial budget, plus
@@ -2023,7 +2025,7 @@ const GLXBackend = (function () {
     if (!shadow && InstCells.enabled() && InstCells.sameKey(batch, ks, cellKeyN)) {
       // NOT writing _cullPlanes here is load-bearing: it must keep describing
       // whichever frustum physically wrote the buffer (canary-pinned).
-      if (banded && sameView) batch._lodReach = reachScale;
+      if (banded && sameView) batch._lodKey = lodKey;
       batch.visible = batch._cullN; return batch._cullN;
     }
     // LAMP REACH (opts.reach = [x, y, z, r], shadow culls only; hunt 2 G5 = TLX
@@ -2094,7 +2096,7 @@ const GLXBackend = (function () {
       for (let k = 0; k < 4; k++, po++) snap[po] = p[k];
     }
     InstCells.recordRadial(batch, eye, cd, fog);
-    if (banded) batch._lodReach = reachScale;
+    if (banded) batch._lodKey = lodKey;
     batch._cullN = n;
     if (InstCells.enabled()) {
       InstCells.recordKey(batch, ks, cellKeyN);

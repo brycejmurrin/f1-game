@@ -10,6 +10,12 @@ const ApexNet = (function () {
     let _lobbyPeerTimer = null;   // keeps the fake lobby peer pumping (see lobbyFake)
     // The far end of a faked lobby connection — see lobbyFake().
     let _lobbyPeer = null;
+    // Stop the pump; drop = also forget the far end (lobbyFake(false), netStop). A closed peer is kept
+    // so lobbyPeerEvent still answers false through its own status rather than a missing endpoint.
+    const stopLobbyPump = (drop) => {
+      if (_lobbyPeerTimer != null) { clearInterval(_lobbyPeerTimer); _lobbyPeerTimer = null; }
+      if (drop) _lobbyPeer = null;
+    };
 
     return {
       net() {
@@ -111,8 +117,7 @@ const ApexNet = (function () {
       lobbyFake(on) {
         if (!G.netLobby) return false;
         if (!on) {
-          if (_lobbyPeerTimer != null) { clearInterval(_lobbyPeerTimer); _lobbyPeerTimer = null; }
-          _lobbyPeer = null; G.netLobby.setTransportFactory(null); return false;
+          stopLobbyPump(true); G.netLobby.setTransportFactory(null); return false;
         }
         G.netLobby.setTransportFactory((o) => {
           const pair = NetTransport.loopback({ latencyMs: 0 });
@@ -130,10 +135,16 @@ const ApexNet = (function () {
           // running its own loop the whole time.
           NetSession.autoPong(_lobbyPeer);
           if (_lobbyPeerTimer != null) clearInterval(_lobbyPeerTimer);
-          _lobbyPeerTimer = setInterval(() => {
-            if (!_lobbyPeer) return;
-            try { _lobbyPeer.pump(performance.now()); } catch (e) {}
+          const peer = _lobbyPeer;
+          const id = setInterval(() => {
+            // A lobby cancel/close (or a newer factory call) ends this peer: stop pumping,
+            // or the 25 ms timer ticks for the life of the page (#10714).
+            if (_lobbyPeer !== peer || peer.status === NetTransport.STATUS.CLOSED) {
+              clearInterval(id); if (_lobbyPeerTimer === id) _lobbyPeerTimer = null; return;
+            }
+            try { peer.pump(performance.now()); } catch (e) {}
           }, 25);
+          _lobbyPeerTimer = id;
           return Object.assign(pair[0], { role: o && o.role });
         });
         return true;
@@ -303,7 +314,7 @@ const ApexNet = (function () {
       },
 
       netStop() {
-        _netPeer = null;
+        _netPeer = null; stopLobbyPump(false);
         return G.netPlay ? G.netPlay.stop("local") : false;
       },
     };

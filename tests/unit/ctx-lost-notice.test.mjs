@@ -39,7 +39,7 @@ function tlxLossVm(store, out) {
   const ss = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } };
   const timers = [];
   const ctx = vm.createContext({
-    initOwner: { active: true }, _threeOnLost: null, _deviceLost: false, _warmRequested: true, _warmPending: {}, _warmDone: false,
+    leaveOk() {}, initOwner: { active: true }, _threeOnLost: null, _deviceLost: false, _warmRequested: true, _warmPending: {}, _warmDone: false,
     document: { hidden: false, addEventListener() {}, removeEventListener() {}, getElementById: (id) => ({ id }) },
     _nowMs: () => 1e6, _shownAt: 0, _lossCounted: false,
     localStorage: { setItem() {}, removeItem() {} }, sessionStorage: ss,

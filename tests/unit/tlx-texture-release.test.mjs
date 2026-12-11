@@ -186,13 +186,13 @@ test("an owned bitmap stays open through upload and closes once when its texture
 });
 
 test("owned source disposal works before upload and after eager mobile upload", () => {
-  for (const mobileTier of [false, true]) {
+  for (const isMobile of [false, true]) {
     let uploads = 0;
-    const bitmap = new Bitmap(), gfx = liftTextures({ mobileTier, initTexture: (tex) => {
+    const bitmap = new Bitmap(), gfx = liftTextures({ mobileTier: isMobile, isMobile, initTexture: (tex) => {
       uploads++; tex.onUpdate(tex); assert.equal(bitmap.closeCalls, 0);
     } });
     const h = gfx.createTexture(bitmap, { disposeSource: (source) => source.close() });
-    assert.equal(uploads, mobileTier ? 1 : 0);
+    assert.equal(uploads, isMobile ? 1 : 0);
     h.tex.dispose(); gfx.freeTexture(h);
     assert.equal(bitmap.closeCalls, 1);
   }
@@ -293,7 +293,7 @@ test("createTexture wires the release hook, and uploads at creation on every pho
     "the hook must be set before the upload can run");
   // liverytex.js paints every phone atlas on ONE scratch canvas: a deferred
   // upload would copy whichever car was painted last.
-  assert.match(body, /if \(mobileTier \|\| isMobile\) \{ try \{ renderer\.initTexture\(t\); \}/);
+  assert.match(body, /if \(isMobile\) \{ try \{ renderer\.initTexture\(t\); \}/);
   const lt = fs.readFileSync(path.join(ROOT, "js/car/liverytex.js"), "utf8");
   assert.match(lt, /IS_MOBILE = typeof GLX !== "undefined" && !!GLX\.mobileTier/,
     "liverytex's scratch gate changed — re-check TLX's eager-upload gate matches it");
@@ -434,7 +434,7 @@ test("refillTexture refuses a subrect it cannot copy: the caller refills in full
 });
 
 test("refillTexture uploads at once on a phone, as createTexture does", () => {
-  const inits = [], gfx = liftTextures({ mobileTier: true, initTexture: (t) => inits.push(t) });
+  const inits = [], gfx = liftTextures({ mobileTier: true, isMobile: true, initTexture: (t) => inits.push(t) });
   const h = gfx.createTexture(canvas(512, 512));
   inits.length = 0;
   assert.equal(gfx.refillTexture(h, canvas(512, 512)), true);
