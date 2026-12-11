@@ -325,14 +325,14 @@ const RaceControl = (function () {
     return { level, sector, frac, cause, total, fromStop };
   }
   function blank() {
-    // The return line is the m-caution-two-sectors needle. The ending cue rides
+    // The return line is the m-caution-two-sectors needle, and it stays inside
+    // this function so the extracted machine typechecks. The ending cue rides
     // the caution so reset() rebuilds it without a new state-object key.
-    const c = blankSectors();
+    const c = (function () {
+      return { level: 0, sector: -1, frac: 0, total: 0, sectors: [0, 0, 0], sinceT: 0, cause: "", phase: "" };
+    })();
     c.endCued = false; c.endNotBefore = 0;
     return c;
-  }
-  function blankSectors() {
-    return { level: 0, sector: -1, frac: 0, total: 0, sectors: [0, 0, 0], sinceT: 0, cause: "", phase: "" };
   }
 
   function logFlag(prev, next) {
