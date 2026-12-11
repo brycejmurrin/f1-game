@@ -710,3 +710,15 @@ test("a player who retires with a place owed takes no give-back penalty (HUNT-20
   assert.deepEqual(run(w, f, 3, 10), [], "no penalty event for a retired car");
   assert.equal(w.info().owed, 0);
 });
+
+test("#10866 G018: the give-back countdown freezes under a red flag and resumes after it", () => {
+  const w = R.createPassWatch(5), f = field(2);
+  w.tick(f.p, f.all, 3, DT);                      // primes the order
+  f.p.prog = 115;                                 // past r0 under the Safety Car
+  assert.equal(w.tick(f.p, f.all, 3, DT).type, "warn");
+  run(w, f, 3, 2);                                // 2 s of the 5 s window spent
+  assert.deepEqual(run(w, f, 4, 15), [], "15 s stopped under RED: no penalty, the cars cannot move");
+  assert.equal(w.info().owed, 1, "the debt is still owed");
+  const evs = run(w, f, 3, 3.5);
+  assert.equal(evs.filter((e) => e.type === "penalty").length, 1, "the remaining ~3 s run out after the red flag");
+});
