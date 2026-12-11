@@ -9,6 +9,8 @@
 // #9660 m2 extends it again (recorded on 5dd5b443, before that move): every aero option (rear wing, beam wing,
 // endplates, diffuser) and every gearbox option (casing, strakes, fins) on one car, for the rear assembly.
 //
+// #11029 G437 re-records audi, cadillac and cockpit: level-0 caliper pads now follow calA (those teams set caliperPos).
+//
 // Run: node --test tests/unit/car3d-exhaust-leaf-pin.test.mjs   (~20 s, no browser)
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -63,10 +65,10 @@ const PIN = {
   racingbulls: "a1dad6b2c09c29b5",
   haas: "8aac710e24ad8ec7",
   williams: "e22b31fd82a145eb",
-  audi: "e062c7a617c61f5b",
+  audi: "e4a43706daf2a0a6",
   astonmartin: "4e48c4f4e97cd1e3",
-  cadillac: "e16412f61ca500ef",
-  cockpit: "c40c3a7591dde7a4",
+  cadillac: "b1c4e74452975a63",
+  cockpit: "74173b267454e3d3",
   exhaustSweep: "36e629f88f701c99",
   engineSweep: "988c0fa3a753b1eb",
   floorSweep: "881b2e4227ede588",
