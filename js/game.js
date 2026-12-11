@@ -8883,7 +8883,7 @@ $("mb-data").onclick = () => {
   openDataHub(tab);
 };
 CustomTracks.create(G, { load: loadBackendScripts, door: $("mb-designer") });   // TRACK DESIGNER door (LAZY_EDITOR) + the saved-circuit registry
-$("mb-help").onclick = () => { els.howtoplay.hidden = false; if (soundOn) GameAudio.uiSelect(); };
+$("mb-help").onclick = () => { Screens.go("howtoplay"); if (soundOn) GameAudio.uiSelect(); };
 // USE AS CONTROLLER (this phone): a plain navigation to the wheel page beside
 // index.html — no net stack, no room; the code is typed there (or arrives by
 // QR as controller.html#pad=CODE). Same door from Settings › CONTROLS.
@@ -8893,14 +8893,14 @@ $("pm-phonepad-go").onclick = goPhonePad;
 // Same sheet from the pause stack — the controls reference is most wanted
 // mid-session. #howtoplay outranks #pausemenu in z-index, so CLOSE returns
 // to the pause menu with nothing else to restore.
-$("pm-howto").onclick = () => { els.howtoplay.hidden = false; if (soundOn) GameAudio.uiSelect(); };
+$("pm-howto").onclick = () => { Screens.go("howtoplay"); if (soundOn) GameAudio.uiSelect(); };
 $("htp-close").onclick = () => {
   els.howtoplay.hidden = true; const fromRotate = document.body.classList.contains("rotate-help-open");
   document.body.classList.remove("rotate-help-open"); if (fromRotate) syncRotateBlocker(true);
 };
 $("rotate-controls").onclick = () => {
   setPaused(true, "rotate-help"); document.body.classList.add("rotate-help-open");
-  syncRotateBlocker(false); els.howtoplay.hidden = false;
+  syncRotateBlocker(false); Screens.go("howtoplay");
   const close = $("htp-close"); if (close) close.focus();
 };
 $("rotate-exit").onclick = () => quitToMenu(true);
@@ -9010,7 +9010,7 @@ uiExperience = UiExperience.create(G, { photoState, setupCam, curtain, coach, op
   captureTrackCamera: () => ({ eye: camEye.slice(), tgt: camTgt.slice(), fov: camFov }),
   restoreTrackCamera: (v) => { if (v) { camEye.splice(0, 3, ...v.eye); camTgt.splice(0, 3, ...v.tgt); camFov = v.fov; } },
   openWatch: () => openDataHub("race"),
-  openSettingsPage: (page, fold) => { openSettings(); settingsNav.showDirect(page, true); const f = fold && $(fold); if (f) { if (f.tagName === "DETAILS") f.open = true; else if (f.parentElement.tagName === "DETAILS") f.parentElement.open = true; f.scrollIntoView({ block: "start" }); f.focus(); } },
+  openSettingsPage: (page, fold) => { openSettings(); settingsNav.showDirect(page, true); const f = fold && $(fold); if (f) { if (f.tagName === "DETAILS") f.open = true; else if (f.parentElement.tagName === "DETAILS") f.parentElement.open = true; f.scrollIntoView({ block: "start" }); (f.tagName === "DETAILS" && f.querySelector(":scope > summary") || f).focus(); } },
 });
 AppearanceStudio.attach({ previewScene: (s) => uiExperience.previewScene(s), openPhoto: (trigger) => openExperiencePhoto(state === "menu" ? "home" : "race", trigger), openDisplay: () => settingsNav.show("display", true),
   applyVisuals: (v) => { uiScale.applyUiScale(); uiScale.applyHudScale(); uiScale.applyBtnScale(); uiScale.applyBtnOpacity(); uiScale.applyPanelOpacity(); for (const k of ["hudProfile", "hudMetricsLayout", "hudMapVis", "hudGapsVis"]) hudPrefs[k] = v[k]; if (v.hudMirror) mirrorPass.setMode(v.hudMirror); paintHudDetailsSummary(); syncMetricsOverlayCompact(); },
