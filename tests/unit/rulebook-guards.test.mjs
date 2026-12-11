@@ -146,3 +146,23 @@ test("the local floor command has one home: AGENTS.md rule 3 (no restated copies
   }
   assert.deepEqual(bad, [], `point to "AGENTS.md rule 3" instead of restating the floor command:\n${bad.join("\n")}`);
 });
+
+test("every `owner: landing <owner>` example under .claude/skills carries `until` (#10704 F2-6)", () => {
+  // tools/ci/lib/lease.mjs lapses a landing lease only when `until` is set: an example without it teaches a lease
+  // that never lapses, so LAND-RED never fires. A bare `owner: landing` or `owner: landing …` is a reference, not
+  // an example, and is exempt.
+  const SPAN = /`owner: landing ([^`]*)`/g;
+  const bad = [];
+  let seen = 0;
+  for (const [f, body] of text) {
+    if (!f.startsWith(".claude/skills/")) continue;
+    for (const m of body.matchAll(SPAN)) {
+      const rest = m[1].trim();
+      if (!rest || rest === "…") continue;
+      seen++;
+      if (!/\buntil\b/.test(rest)) bad.push(`${f}: ${m[0]}`);
+    }
+  }
+  assert.ok(seen >= 3, `only ${seen} landing-owner examples found: the scan went blind`);
+  assert.deepEqual(bad, [], `add \`until <ISO UTC>\` to:\n${bad.join("\n")}`);
+});

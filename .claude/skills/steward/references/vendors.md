@@ -12,8 +12,8 @@
 
 ## Claude cloud session (`lane:claude`, the default)
 
-The whole of SKILL.md. `subscribe_pr_activity` on the PR while CI runs on your head; no timers while it works
-(AGENTS.md rule 13). A fired session's only input is its one-line address (`ISSUE n` / `CONTINUE PR n` /
+The whole of SKILL.md. `subscribe_pr_activity` on the PR while CI runs on your head, plus the one timer AGENTS.md
+rule 13 allows (a ≤ 50 min `send_later` backstop per push) and no other. A fired session's only input is its one-line address (`ISSUE n` / `CONTINUE PR n` /
 `DEPLOY-RED` / `TASK <slug>`); it reads the rest from GitHub.
 
 ## Cursor cloud agent (`lane:cursor`, self-contained issues only)
@@ -39,9 +39,9 @@ A CI notification is not a new task. A red on its own head: fix it, at most
 `node tools/ci/ship-pr.mjs --pr <n>` (exit 0), then ManagePullRequest `draft:false`, then
 EditPullRequestLabels add `land`. On an already-ready PR use `node tools/ci/ready-gate.mjs --pr <n>` instead.
 Many PRs carry `land` at once; the train batches up to 20; never push to `train/**` or `train-next/**`, or to a car of
-an open `train/` PR. Cap spent: refresh Plan and Hand-off, unsubscribe, stop. Never sleep-poll, use timers or shell loops, and never
+an open `train/` PR. Cap spent: refresh Plan and Hand-off, unsubscribe, stop. Never sleep-poll or shell-loop, and no timer beyond AGENTS.md rule 13's one backstop per push, and never
 comment on its own PR (it echoes back as a wake). Fence owner line:
-`owner: cursor:<agent id> until <ISO UTC, at most 4 h ahead>`; at `land` it reads `owner: landing cursor:<agent id>`,
+`owner: cursor:<agent id> until <ISO UTC, at most 4 h ahead>`; at `land` it reads `owner: landing cursor:<agent id> until <ISO UTC>`,
 and a hand-back reads `owner: released cursor:<agent id>` beside a `releases PR #<n>` comment.
 
 Symbols go through apex-lsp (`lsp_outline`, `lsp_definition`, `lsp_callers`, then `lsp_diagnostics` once after
