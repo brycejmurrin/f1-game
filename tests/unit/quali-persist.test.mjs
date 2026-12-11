@@ -788,6 +788,30 @@ test("id-less tracks with the same sample count do not share the curvature cache
   assert.equal(q.carLap(c, a, 1), tS);
 });
 
+// #10721 R5: the id-keyed cache also keys on lineK (baked into it) and the geometry (total): one def id with a new
+// line bake or a re-laid centreline is a different lap, not the last one's.
+test("one def id with a different lineK or geometry does not reuse the curvature cache (#10721)", () => {
+  const { q, ctx } = loadQuali();
+  ctx.Tracks.curvature = (t) => t.k;
+  ctx.TrackLine = { PATH_FLOOR: 0.85, pathK: (t) => t.lineK[0] };
+  const c = car("p1", "VER", "Verstappen", "rb", true);
+  const base = { n: 80, total: 4000, k: 0.02, def: { id: "same" } };
+  const tBase = q.carLap(c, base, 1);
+  const lined = { ...base, lineK: new Float64Array(80).fill(0.002) };
+  const tLined = q.carLap(c, lined, 1);
+  assert.ok(tLined < tBase, `an opened line is quicker: ${tLined} vs ${tBase}`);
+  const relaid = { n: 80, total: 4400, k: 0.005, def: { id: "same" } };
+  const tRelaid = q.carLap(c, relaid, 1);
+  assert.notEqual(tRelaid, tBase, "a re-laid circuit under the same id reads its own geometry");
+  assert.equal(q.carLap(c, base, 1), tBase, "and the first geometry still reads its own");
+  // An id-less track baked after its first lap (TrackLine assigns lineK on the same object) re-reads too.
+  const anon = { n: 80, total: 4000, k: 0.02 };
+  const tAnon = q.carLap(c, anon, 1);
+  anon.lineK = new Float64Array(80).fill(0.002);
+  assert.ok(q.carLap(c, anon, 1) < tAnon, "the anon cache sees the new bake");
+  // The limit: a curvature change with the same id, sample count, total and lineK is not in the key.
+});
+
 test("quali bias (#1566): a one-lap specialist is quicker on Saturday, zero-mean, keyed by driver not by seat", () => {
   const ratings = (qb) => ({ get: (code) => ({ consistency: 90, qualiBias: code === "HAM" ? qb : 0 }), style01: (v) => Math.max(-1, Math.min(1, (v || 0) / 30)) });
   const lap = (qb, isPlayer = false) => {
