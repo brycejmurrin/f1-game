@@ -212,7 +212,7 @@ var PitStrategy = (function () {
     // stepBegin/stepEnd; nothing inside that loop finishes or retires a car
     // (finishes settle in settleLineStep after it), so every think() in it reads
     // the same answer. Outside the bracket (tests, dev hooks) it scans live.
-    let _flagStep = false, _flagMemo = null, _pitReads = 0, _cautionMemo = 0, _treadMemo = 0, _refLapMemo = 0, _wetLast = NaN;
+    let _flagStep = false, _flagMemo = null, _pitReads = 0, _cautionMemo = 0, _treadMemo = 0, _wetLast = NaN;
     function stepBegin() { _flagStep = true; _flagMemo = null; _pitReads = 0; }
     function stepEnd() { _flagStep = false; _flagMemo = null; _pitReads = 0; }
     function flagNow() {
@@ -235,21 +235,13 @@ var PitStrategy = (function () {
       if (_flagStep) { _treadMemo = out; _pitReads |= 2; }
       return out;
     }
-    // referenceLapS is a full-lap integration (Quali.lapTime, two Float64Array(m)): on lap 1 under a live shower
-    // cell every AI car asks for it per step, so the step bracket reads it once (#10721 R2).
-    function refLapNow() {
-      if (_flagStep && (_pitReads & 4)) return _refLapMemo;
-      const out = referenceLapS();
-      if (_flagStep) { _refLapMemo = out; _pitReads |= 4; }
-      return out;
-    }
     /** The same weather recommendation for the pit wall, auto fit and HUD. */
     function recommendedTread(c) {
       const want = treadNow();
       if (want === 0 || !c || !c.tyre || c.tyre.tread > 0) return want;
       const arc = G.weatherArc;
       if (!arc || !arc.cell || arc.w0 >= 0.25 || typeof WeatherArc === "undefined" || !WeatherArc.showerStopPays || !z()) return want;
-      const lapS = c.lastLap > 0 ? c.lastLap : refLapNow();
+      const lapS = c.lastLap > 0 ? c.lastLap : referenceLapS();
       const trackM = G.track.total;
       const progress = c.lap >= 1 ? clamp(c.s / trackM, 0, 1) : 0;
       const finish = arc.t + Math.max(0, lapsToFlag(c) - progress) * lapS;
