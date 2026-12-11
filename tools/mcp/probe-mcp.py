@@ -471,6 +471,52 @@ def _tmux(*args: str) -> subprocess.CompletedProcess:
     return subprocess.run([*base, *args], capture_output=True, text=True)
 
 
+CALL_BODY_MAX = 4 * 1024 * 1024
+_LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "[::1]", "::1"}
+
+
+def _loopback_hostport(value: str) -> bool:
+    host = value.strip().lower()
+    if host.startswith("["):
+        host = host[: host.find("]") + 1] if "]" in host else host
+    elif host.count(":") == 1:
+        host = host.split(":", 1)[0]
+    return host in _LOOPBACK_HOSTS
+
+
+def parse_call_request(headers: Any, rfile: Any) -> tuple[int, dict[str, Any]]:
+    """Validate a daemon POST /call; (200, body) or (status, {"error": …}).
+    The daemon drives a real browser, so a no-cors text/plain POST from any web
+    page (DNS rebinding included) must never reach backend.call: loopback Host,
+    no foreign Origin, application/json only, a bounded body, a JSON object."""
+    host = headers.get("Host") or ""
+    if not host or not _loopback_hostport(host):
+        return 403, {"error": "Host must be a loopback address"}
+    origin = headers.get("Origin")
+    if origin is not None:
+        m = re.match(r"^https?://([^/]+)$", origin.strip(), re.I)
+        if not m or not _loopback_hostport(m.group(1)):
+            return 403, {"error": "cross-origin request refused"}
+    ctype = (headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+    if ctype != "application/json":
+        return 415, {"error": "Content-Type must be application/json"}
+    try:
+        n = int(headers.get("Content-Length") or 0)
+    except ValueError:
+        return 400, {"error": "bad Content-Length"}
+    if n < 0 or n > CALL_BODY_MAX:
+        return 413, {"error": f"body must be 0..{CALL_BODY_MAX} bytes"}
+    try:
+        body = json.loads(rfile.read(n) or b"{}")
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return 400, {"error": "body must be JSON"}
+    if not isinstance(body, dict):
+        return 400, {"error": "body must be a JSON object"}
+    if not isinstance(body.get("arguments") or {}, dict):
+        return 400, {"error": "arguments must be a JSON object"}
+    return 200, body
+
+
 def cmd_chrome_daemon(args: argparse.Namespace) -> int:
     """Foreground HTTP wrapper around ONE Chromium MCP client (127.0.0.1 only).
     `call`/`list-tools` auto-route chrome_* here whenever /healthz answers, so
@@ -512,11 +558,10 @@ def cmd_chrome_daemon(args: argparse.Namespace) -> int:
             if self.path != "/call":
                 self._send(404, {"error": f"no route {self.path}"})
                 return
-            n = int(self.headers.get("Content-Length") or 0)
-            try:
-                body = json.loads(self.rfile.read(n) or b"{}")
-            except json.JSONDecodeError:
-                self._send(400, {"error": "body must be JSON"})
+            code, body = parse_call_request(self.headers, self.rfile)
+            if code != 200:
+                self.close_connection = True  # an unread body must not poison keep-alive
+                self._send(code, body)
                 return
             name = str(body.get("name") or "")
             if name.startswith(CHROME_PREFIX):
