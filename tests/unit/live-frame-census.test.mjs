@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseArgs, pct, dist, analyseTrace, analyseProfile, sweepSteps, analyseAlloc } from "../../tools/gfx/live-frame-census.mjs";
+import { parseArgs, pct, dist, analyseTrace, analyseProfile, sweepSteps, analyseAlloc, rowsExitCode } from "../../tools/gfx/live-frame-census.mjs";
 
 test("live-frame-census parseArgs: defaults are the phone census rows", () => {
   const o = parseArgs([]);
@@ -84,4 +84,12 @@ test("live-frame-census analyseAlloc: bytes by allocating function per frame, na
   assert.deepEqual(a.top, [["tick game.js:10", 2], ["(anon) (native):1", 0.5]]);
   assert.equal(analyseAlloc({}, 0).kbPerFrame, 0);
   assert.equal(parseArgs(["--alloc", "8", "--win", "10"]).win, 30, "the window holds trace + profile + alloc");
+});
+
+// #11017: a row that threw only set row.error, and the finally exited 0.
+test("live-frame-census exits non-zero when a row errored, zero when every row ran (#11017)", () => {
+  const ok = { backend: "tlx-gl", track: "monaco", frame: { p50: 16.7 } };
+  assert.equal(rowsExitCode({ rows: [ok, { backend: "tlx-gpu", track: "monaco", error: "Error: row cap 240 s" }] }), 1);
+  assert.equal(rowsExitCode({ rows: [ok, ok] }), 0);
+  assert.equal(rowsExitCode({ rows: [] }), 0);
 });

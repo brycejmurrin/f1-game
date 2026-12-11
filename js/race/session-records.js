@@ -176,7 +176,7 @@ var SessionRecords = (function () {
       const held = dailyOn && heldRaw === "platinum" ? "gold" : heldRaw;
       const R = Quali.MEDAL_RANK, prev = Ghost.bestTime();
       const medal = (R[held] || 0) > (R[fresh] || 0) ? held : fresh;
-      if (medal) recordMedal(G.store, G.track.def.id, key, medal);   // #9564: the held ghost's medal migrates in too
+      const raised = !!medal && recordMedal(G.store, G.track.def.id, key, medal);   // #9564: the held ghost's medal migrates in too
       // prevBest: the PB this lap replaced, so YOUR PB can show the gain (it read +0.000 on every record, #5672).
       const up = Ghost.finishLap(lapTime, { medal, pole: +pole.toFixed(3), context: key,
         pace: G.PACE, difficulty: G.difficulty, weather: G.raceWeather, prevBest: isFinite(prev) ? prev : null });
@@ -192,7 +192,8 @@ var SessionRecords = (function () {
       // line crossing — and before the queue took a second entry of equal
       // priority, one of them was simply eaten. They are one sentence now,
       // because they are one lap.
-      const won = up && medal && medal !== held ? medal.toUpperCase() + " MEDAL" : "";
+      // A raised class medal is announced without a PB, once (#11027).
+      const won = medal && medal !== held && (up || raised) ? medal.toUpperCase() + " MEDAL" : "";
       if (G.daily.isActive()) G.daily.record(lapTime, key);
       const record = lapTime < priorBest;
       if (record) G.ttRecord = lapTime;

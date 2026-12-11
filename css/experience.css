@@ -216,6 +216,7 @@
   #photo-frame-editor::backdrop { background: var(--carbon); }
   #pfe-stage { position: absolute; inset: 0; touch-action: none; cursor: grab; }
   #pfe-stage:active { cursor: grabbing; }
+  /* A real outline: forced-colors drops box-shadow but paints an outline in a system colour (#11005 G314). */
   #pfe-stage:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
   #pfe-bar {
     position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); width: min(100%, 44rem);
