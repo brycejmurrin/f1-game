@@ -63,7 +63,10 @@ function load({ helmet = true, visor = "clear", reflections = "light", refractio
   // The light model and port geometry load first (the LAZY_RACE_SESSION order, #9278 m2).
   for (const f of ["js/fx/visor-optics-light.js", "js/fx/visor-optics-port.js"]) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
   const V = vm.runInContext(read("js/fx/visor-optics.js") + ";VisorOptics", ctx, { filename: absSrc("js/fx/visor-optics.js") });
-  return { V, calls, listeners, live, ctx, win: ctx.window };
+  // lightMap returns its POOLED map (the live tick reads it synchronously, #10661 F3); these tests keep several maps
+  // at once, so the harness asks for a detached copy. `rawV` is the module as the live tick sees it.
+  const detached = { ...V, lightMap: (scene, w, h, opts) => V.lightMap(scene, w, h, { detach: true, ...opts }) };
+  return { V: detached, rawV: V, calls, listeners, live, ctx, win: ctx.window };
 }
 
 const DAY = { eye: [0, 1, 0], tgt: [0, 1, -10], fov: 62, sunDir: [0.3, 0.7, -0.65], sunColor: [1.1, 1.0, 0.9], exposure: 1, ambientSky: [0.5, 0.6, 0.8], lights: null, tailStart: 0, floodEmit: 0 };
@@ -1486,4 +1489,55 @@ test("#9278 m2: visor light model and port geometry are pinned for fixed inputs"
   const got = { port: pinDigest(port), light: pinDigest(light), field: pinDigest(field) };
   if (process.env.PIN_PRINT) console.log("optics", JSON.stringify(got));
   assert.deepEqual(got, OPTICS_PIN, "the visor light/port snapshot moved");
+});
+
+// #10661 F1: the disk's "up" axis had ux/uz sign-flipped (u·dir = −sin 2·elev), so vertical samples slid along the ray.
+test("#10661 F1: occlusion disk samples stay perpendicular to the source at every elevation", () => {
+  const { ctx } = load();
+  const L = vm.runInContext("VisorLight", ctx);
+  for (const elev of [0, 20, 45, 70]) {
+    for (const az of [0, 35, 120, 250]) {
+      const e = elev * Math.PI / 180, a = az * Math.PI / 180;
+      const dir = [Math.cos(e) * Math.sin(a), Math.sin(e), -Math.cos(e) * Math.cos(a)];
+      const { rx, rz, ux, uy, uz } = L.diskBasis(dir[0] * 3, dir[1] * 3, dir[2] * 3);   // an unnormalised direction
+      assert.ok(Math.abs(ux * dir[0] + uy * dir[1] + uz * dir[2]) < 1e-9, `up ⟂ dir at ${elev}°/${az}°`);
+      assert.ok(Math.abs(rx * dir[0] + rz * dir[2]) < 1e-9, `right ⟂ dir at ${elev}°/${az}°`);
+      assert.ok(Math.abs(Math.hypot(ux, uy, uz) - 1) < 1e-9, "up is a unit vector");
+    }
+  }
+});
+
+test("#10661 F1: a blocker over the lower half of a 45° sun gives a partial eclipse", () => {
+  const { V } = load();
+  const s = Math.SQRT1_2, dir = [0, s, -s], up = [0, s, s], right = [1, 0, 0];
+  // A 10 m plane facing the sun, covering the disk below an edge just under its centre: the three lower samples.
+  const P = (a, b) => [0, 1, 2].map((k) => 10 * dir[k] + a * right[k] + b * up[k]);
+  const [p0, p1, p2, p3] = [P(-5, -5), P(5, -5), P(5, -0.01), P(-5, -0.01)];
+  const tri = [...p0, ...p1, ...p2, ...p0, ...p2, ...p3];
+  const bounds = [0, 1, 2].map((k) => Math.min(p0[k], p1[k], p2[k], p3[k])).concat([0, 1, 2].map((k) => Math.max(p0[k], p1[k], p2[k], p3[k])));
+  V.setCockpitOccluder({ triangles: new Float32Array(tri), bounds }, identityModel());
+  V.lightMap(visorScene(V, { ...DAY, eye: [0, 0, 0], tgt: [0, 0, -10], sunDir: dir }), 852, 393, { visibilitySamples: 9, smoothVisibility: true });
+  const vis = V.peekCoverage(Infinity, 0, 0);
+  assert.ok(vis > 0 && vis < 1, `half-covered sun is partially visible (got ${vis})`);
+});
+
+// #10661 F3: the live tick reads lightMap synchronously, so it gets the pooled map; photo capture still detaches.
+test("#10661 F3: live lightMap reuses its pooled map; captureLight returns a detached copy", () => {
+  const { rawV, calls } = load({ helmet: false });
+  const frame = { ...NIGHT, lights: lamp(0, -25) };
+  const scene = visorScene(rawV, frame);
+  const a = rawV.lightMap(scene, 852, 393), g0 = a.glints[0];
+  assert.ok(g0, "the lamp lights a glint");
+  const b = rawV.lightMap(scene, 852, 393);
+  assert.equal(b, a); assert.equal(b.glints[0], g0, "consecutive live calls reuse the pooled glint");
+  const k = g0.k;
+  const g = ctx2d(calls), canvas = { width: 852, height: 393, getContext: () => g };
+  const shot = rawV.captureLight(canvas, { camEye: frame.eye, camTgt: frame.tgt, camFov: frame.fov, camRoll: 0, frame }, { level: "light" });
+  assert.ok(shot.glints.length > 0);
+  assert.notEqual(shot.glints[0], rawV.lightMap(scene, 852, 393).glints[0], "the photo map is not the pool");
+  shot.glints[0].k = 999; shot.glints[0].rgb[0] = 999;
+  const next = rawV.lightMap(scene, 852, 393);
+  assert.equal(next.glints[0].k, k); assert.notEqual(next.glints[0].rgb[0], 999, "mutating the photo copy leaves the next map unchanged");
+  const det = rawV.lightMap(scene, 852, 393, { detach: true });
+  assert.notEqual(det.glints[0], next.glints[0], "detach returns a fresh map");
 });

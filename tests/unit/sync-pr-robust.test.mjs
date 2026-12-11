@@ -9,7 +9,7 @@ import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { runProbe } from "../../tools/ci/preflip-probe.mjs";
 import { DEPLOY_BRANCH } from "../../tools/ci/pick-tests.mjs";
-import { staleSyncBranch, remoteMoved, publishSync, loadWaitMinutes, waitForLoad, syncRefusal, KNOWN_FLAGS, preCureTipPaths, PRE_CURE_SUBJECT, keepBranchFragment, leaveConflict, conflictHandback } from "../../tools/ci/sync-pr.mjs";
+import { staleSyncBranch, remoteMoved, publishSync, loadWaitMinutes, waitForLoad, syncRefusal, verdictReport, KNOWN_FLAGS, preCureTipPaths, PRE_CURE_SUBJECT, keepBranchFragment, leaveConflict, conflictHandback } from "../../tools/ci/sync-pr.mjs";
 import { capForeground, FOREGROUND_CAP_SEC, parseArgs } from "../../tools/ci/wait-for.mjs";
 import { parseToolingFastArgv } from "../../tools/ci/tooling-fast.mjs";
 import { gitRun, gitMust } from "../../tools/lib/git-run.mjs";
@@ -348,4 +348,11 @@ test("--leave-conflict hands back the conflicted merge in place: PR branch check
     assert.equal(g("rev-list", "--parents", "-n1", "HEAD").split(" ").length, 3);
     assert.deepEqual(conflictHandback("x", []).slice(0, 1), ["merge LEFT IN PROGRESS on x (MERGE_HEAD kept, the deploy tip merged in); unmerged files (0):"]);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test("sync-pr prints needs-sync's note after the verdict line, so a skipped tip-red check is never silent (#10655)", () => {
+  const note = "deploy tip state unreadable (HTTP 502): tip-red cannot be detected";
+  assert.deepEqual(verdictReport({ ok: true, verdict: "conflict", why: "x", note }), ["= sync needed: conflict (x)", `needs-sync note: ${note}`]);
+  assert.deepEqual(verdictReport({ ok: true, verdict: "no", why: "clean" }), ["= sync needed: no (clean)"], "no note, no extra line");
+  assert.deepEqual(verdictReport({ ok: false, error: "boom" }), ["needs-sync could not decide (boom); continuing"]);
 });

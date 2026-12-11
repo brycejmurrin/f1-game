@@ -20,6 +20,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { api, jobLog, testLines } from "./ci-watch.mjs";
 import { FAILED_JOB } from "./lib/conclusions.mjs";
+import { getAll } from "./lib/gh-rows.mjs";
 import { makeFlags, CliArgError } from "../lib/cli-args.mjs";
 
 const KNOWN_FLAGS = ["--run", "--job", "--all", "--list", "--grep", "--context", "--max", "--tail", "--save", "--json", "--help"];
@@ -104,9 +105,10 @@ export function main(argv, { log = console.log, request = api, logs = jobLog, wr
   const errors = [], out = [], text = [];
   let jobs = ids.map((id) => ({ id: Number(id), name: null, conclusion: null }));
   if (run) {
-    const r = request(`actions/runs/${run}/jobs?per_page=100&filter=latest`);
-    if (r?.error || !Array.isArray(r?.json?.jobs)) { log(`= job-log cannot read run ${run}: ${r?.error || "no jobs list"}`); return 3; }
-    const all = r.json.jobs;
+    // Every page: a run past 100 jobs hid its later failures from --list, --job and the default (#10729 C6).
+    let all;
+    try { all = getAll(request, `actions/runs/${run}/jobs?filter=latest`, { pick: (j) => { if (!Array.isArray(j?.jobs)) throw new Error("no jobs list"); return j.jobs; }, maxPages: 10 }); }
+    catch (e) { log(`= job-log cannot read run ${run}: ${e.message}`); return 3; }
     if (F.has("--list")) {
       const rr = request(`actions/runs/${run}`), R = rr?.error ? null : rr?.json;
       const rows = all.map(jobRow);

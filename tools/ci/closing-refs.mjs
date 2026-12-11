@@ -23,7 +23,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { api, REPO } from "./github-api.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
-import { getAll } from "./lib/gh-rows.mjs";
+import { getAll, proseLines } from "./lib/gh-rows.mjs";
 
 const USAGE = "usage: node tools/ci/closing-refs.mjs --pr <n> | --open\n  Lists closing keywords in a PR body that target an OPEN pull request (they would close it on merge).";
 
@@ -37,11 +37,14 @@ export const listOpenPulls = (client = api) => {
   try { return { json: getAll(client, "pulls?state=open") }; } catch (e) { return { error: e.message }; }
 };
 
-/** Every closing-keyword ref in `body` that targets `repo`: [{ lineNo, line, keyword, number, text }]. Pure. */
+/** Every closing-keyword ref in `body`'s prose that targets `repo`: [{ lineNo, line, keyword, number, text }]. A
+ *  keyword inside an HTML comment, a code block or an inline code span closes nothing on GitHub, so it is not a ref
+ *  (proseLines, the stripper closingIssues reads, #10729 C2); `line` is the source line. Pure. */
 export function closingRefs(body, repo = REPO) {
-  const want = String(repo).toLowerCase(), out = [];
-  String(body || "").split(/\r?\n/).forEach((line, i) => {
-    for (const m of line.matchAll(RE)) {
+  const want = String(repo).toLowerCase(), out = [], src = String(body || "").split(/\r?\n/);
+  proseLines(body).forEach((prose, i) => {
+    const line = src[i] ?? "";
+    for (const m of prose.matchAll(RE)) {
       const target = (m[2] || m[4] || "").toLowerCase();
       if (target && target !== want) continue;   // another repository's issue: not ours to judge
       out.push({ lineNo: i + 1, line: line.trim(), keyword: m[1], number: Number(m[3] || m[5] || m[6]), text: m[0] });
