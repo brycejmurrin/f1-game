@@ -376,7 +376,7 @@ const DesignerCanvas = (function () {
         const d = Math.hypot(a.x - b.x, a.y - b.y) || 1;
         const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
         cam.pinchTo(pinch0, d, mx, my);
-        render();
+        schedule();
         return;
       }
       if (mode === "press") {
@@ -391,7 +391,7 @@ const DesignerCanvas = (function () {
       }
       if (mode === "pan") {
         cam.panBy(p.x - prev.x, p.y - prev.y);
-        render();
+        schedule();
         return;
       }
       if (mode === "draw" && path) {
@@ -400,7 +400,7 @@ const DesignerCanvas = (function () {
           if (path.length === 1 && hooks.onBegin) hooks.onBegin();
           path.push([wx, wz]);
         }
-        render();
+        schedule();
       }
     }
     function onUp(ev) {

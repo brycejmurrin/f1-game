@@ -83,6 +83,23 @@ test("saveMark refuses non-finite or short eye/target (HUNT-PHOTO #1)", () => {
   assert.equal(list[0].name, "ok");
 });
 
+test("deleteMark takes marksFor's index: a corrupt row ahead never shifts it (#10662 C2)", () => {
+  const PK = load(), store = memStore();
+  const A = { name: "A", eye: [1, 2, 3], target: [4, 5, 6], fov: 50, roll: 0 };
+  const B = { name: "B", eye: [7, 8, 9], target: [1, 1, 1], fov: 60, roll: 0 };
+  store.set("freecamMarks", { monza: [{ name: "bad", eye: [NaN, 0, 0], target: [1, 2, 3] }, A, B] });
+  assert.deepEqual(PK.marksFor(store, "monza").map((m) => m.name), ["A", "B"], "the picker lists A at index 0");
+  PK.deleteMark(store, "monza", 0);
+  assert.deepEqual(PK.marksFor(store, "monza").map((m) => m.name), ["B"], "A removed, B remains");
+  PK.saveMark(store, "monza", { eye: [0, 1, 2], target: [3, 4, 5], name: "C" });
+  const raw = store.get("freecamMarks").monza;
+  assert.deepEqual(raw.map((m) => m.name), ["B", "C"], "no corrupt row left on disk");
+  // saveMark alone also drops corrupt rows, so they never count toward MAX_MARKS.
+  store.set("freecamMarks", { spa: [{ name: "bad", eye: [1], target: [1, 2, 3] }, A] });
+  PK.saveMark(store, "spa", { eye: [0, 1, 2], target: [3, 4, 5], name: "D" });
+  assert.deepEqual(store.get("freecamMarks").spa.map((m) => m.name), ["A", "D"]);
+});
+
 test("saveMark fov/roll: non-finite falls back, numeric strings coerce, then clamp (#7151 row #7114 pin)", () => {
   const PK = load(), store = memStore();
   const at = (fov, roll) => {
