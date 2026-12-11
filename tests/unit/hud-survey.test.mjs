@@ -13,7 +13,7 @@ import { spawnSync } from "node:child_process";
 import { ROOT } from "../helpers/root.mjs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { analyzeOverlap, controlClash, probeHudElements, rectHit } from "../../tools/lib/hud-geometry.mjs";
+import { analyzeClearance, analyzeOverlap, CLEARANCE_GAP_PX, controlClash, pairGapPx, probeHudElements, rectHit } from "../../tools/lib/hud-geometry.mjs";
 import { gameSource } from "../helpers/game-source.mjs";
 import * as M from "../../tools/lib/hud-survey-matrix.mjs";
 import { applyCell, bootStore, chromiumArgs, hudFitState, parseArgs, probeWithTransients, runExtras, runHudShotCell, shotTimeoutMs, waitForHudShotFrame } from "../../tools/shot/hud-survey.mjs";
@@ -92,6 +92,41 @@ test("geometry: spec rules — circles for round buttons, rects otherwise, conta
   assert.deepEqual(r.unsafe, ["btn-ot"], "the 20px left inset binds a box at x=0");
   const ov = analyzeOverlap([rec("rotateDevice", 0, 0, 1280, 720, { role: "overlay" }), tower], 1280, 720);
   assert.deepEqual(ov.hudClash, [], "an overlay is never paired");
+});
+
+test("gearbox x energy on the phone cluster is a clearance gap the probe keeps", () => {
+  // Authored column gutter on the landscape phone cluster: --gap 8px * 2/3
+  // (css/tokens.css max-height 560, css/touch-controls.css grid). Gear spans
+  // both rows; energy sits in the lower cell beside it. The boxes do not
+  // intersect, and the gap is wider than rectHit's 0.5px slack.
+  const gutter = 8 * 2 / 3;
+  const gear = { id: "hud-gearbox", _r: [100, 300, 60, 64] };
+  const energy = { id: "hud-energy", _r: [100 + 60 + gutter, 332, 132, 15] };
+  const probed = inVm(fakeDom([gear, energy]), probeHudElements, { targets: [
+    { key: "gearbox", sel: "#hud-gearbox", role: "hud" },
+    { key: "energy", sel: "#hud-energy", role: "hud" },
+  ] });
+  assert.equal(probed.length, 2);
+  assert.ok(probed.every((r) => r.exists && r.visible), "the probe does not drop either tile");
+  assert.equal(rectHit(probed[0], probed[1]), false);
+  assert.ok(pairGapPx(probed[0], probed[1]) > 0.5, "outside the overlap slack");
+  const ov = analyzeOverlap(probed, 852, 393);
+  assert.deepEqual(ov.overlaps, []);
+  assert.deepEqual(ov.hudClash, []);
+  const clear = analyzeClearance(probed);
+  assert.deepEqual(clear.map((c) => c.pair), ["gearbox+energy"]);
+  assert.equal(clear[0].gapPx, 5.3);
+  assert.ok(clear[0].gapPx < CLEARANCE_GAP_PX);
+
+  const hit = rec("gearbox", 100, 300, 60, 64);
+  const into = rec("energy", 158, 332, 132, 15);
+  assert.ok(analyzeOverlap([hit, into], 852, 393).hudClash.includes("gearbox+energy"), "a 2px intersection stays an overlap");
+  assert.deepEqual(analyzeClearance([hit, into]), [], "an overlap is not also clearance");
+
+  const touch = rec("energy", 160, 332, 132, 15);
+  assert.equal(rectHit(hit, touch), false, "a shared edge is inside the 0.5px slack");
+  assert.equal(pairGapPx(hit, touch), 0);
+  assert.deepEqual(analyzeClearance([hit, touch]).map((c) => c.pair), ["gearbox+energy"]);
 });
 
 test("hud-layout.spec.js measures through the shared probe, not a copy", () => {
@@ -848,12 +883,13 @@ test("hud-live-sample: the CLI refuses a bad device before it launches anything,
   assert.match(help.stdout + help.stderr, /UNFROZEN/);
 });
 
-// 2026-10-10: lead10-announce-s150-1920 failed a flat 60 s CDP capture cap twice on an idle box under SwiftShader (200 s
-// cells) and passed under llvmpipe. A 1920x1080 frame gets a longer cap; every phone / 1280-wide cell keeps 60 s.
-test("shotTimeoutMs: 60 s up to 1280x800, 180 s for a 1920x1080 frame", () => {
-  for (const [w, h] of [[390, 844], [844, 390], [640, 360], [1180, 820], [1280, 800]]) assert.equal(shotTimeoutMs(w, h), 60000, `${w}x${h}`);
-  assert.equal(shotTimeoutMs(1920, 1080), 180000);
-  assert.equal(shotTimeoutMs(2560, 1440), 180000);
+// 2026-10-10: lead10-announce-s150-1920 failed a flat 60 s CDP capture cap twice on an idle box under SwiftShader
+// and passed under llvmpipe, so frames above 1.5 Mpx got 180 s. 2026-12-10: a 1280x720 survey cell (0.92 Mpx,
+// under that step) took 113 s on SwiftShader and died at 60 s. Frames at or above 1280x720 now get that same
+// 180 s; a 852x393 @ DPR 3 phone frame stays at 180 s; smaller frames stay at 60 s.
+test("shotTimeoutMs: 60 s under a 1280x720 frame, 180 s from that cell up", () => {
+  for (const [w, h] of [[390, 844], [844, 390], [640, 360], [1280, 719]]) assert.equal(shotTimeoutMs(w, h), 60000, `${w}x${h}`);
+  for (const [w, h] of [[1280, 720], [1180, 820], [1280, 800], [1920, 1080], [2560, 1440], [852 * 3, 393 * 3]]) assert.equal(shotTimeoutMs(w, h), 180000, `${w}x${h}`);
 });
 
 // ── hud-mock.mjs / apex_hud_mock: the HUD on black, mocked widgets ─────────
