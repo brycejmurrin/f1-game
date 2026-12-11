@@ -301,12 +301,30 @@ body:is([data-width="narrow"], [data-density="compact"]) #ld-map { max-width: 38
 body:is([data-width="narrow"], [data-density="compact"]) :is(#ld-title, #ld-meta > div) {
   min-width: 0; overflow-wrap: anywhere;
 }
+/* Fact labels are one word (LENGTH, TURNS, WEATHER; a mid-race card's
+   FOLLOWING). The cell's anywhere wrap keeps a long title or value inside
+   the card, and it was inheriting onto the dt: at a 31px content width the
+   portrait flyby preview painted LENG/TH, TURN/S, WEAT/HER (#10905).
+   The column floor is FOLLOWING's advance in Titillium Web 400 at --ls-3
+   (5.708em). min(100%, …) is one column when the row is narrower than that
+   word, and the label then scales down from --fs-micro with the row
+   (100cqi / 5.75) so the word still fits. A wider row keeps the type floor:
+   several columns exist only once each is at least that word. */
 body:is([data-width="narrow"], [data-density="compact"]) #ld-meta {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 4.5em), 1fr));
+  container-type: inline-size;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 5.75em), 1fr));
   font-size: var(--fs-micro);
   line-height: 1.2;
   gap: calc(var(--gap) * 0.5) var(--gap);
   margin-top: calc(var(--gap) * 0.65);
+}
+body:is([data-width="narrow"], [data-density="compact"]) #ld-meta dt {
+  overflow-wrap: normal;
+  word-break: normal;
+  hyphens: none;
+  white-space: nowrap;
+  letter-spacing: var(--ls-3);
+  font-size: min(var(--fs-micro), calc(100cqi / 5.75));
 }
 body:is([data-width="narrow"], [data-density="compact"]) #ld-text[data-map-label]::after { line-height: 1.25; }
 body[data-width="wide"][data-density="compact"] #ld-meta {
@@ -314,6 +332,11 @@ body[data-width="wide"][data-density="compact"] #ld-meta {
   flex-wrap: wrap;
   justify-content: space-between;
   column-gap: calc(var(--gap) * 0.5);
+}
+/* The cell's min-width: 0 lets a grid track shrink. On this flex row it
+   would crush the same label; max-content wraps it onto the next line. */
+body[data-width="wide"][data-density="compact"] #ld-meta > div {
+  min-width: max-content;
 }
 body[data-width="wide"][data-density="compact"] #ld-card { padding-block: calc(var(--gap) * 0.6); }
 body[data-width="wide"][data-density="compact"] #ld-wordmark {

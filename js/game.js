@@ -5106,9 +5106,9 @@ function updateCar(c, dt, ranked) {
     // never to a literal, so the window holds at every OVERALL SPEED.
     // BLUE FLAGS ONLY (AiDrive.letPassCase): the car behind must be LAPPING us. AiDrive.lapperBehind, not the mirrors' chaser: the 1.2 s window (#10300).
     const lap = AiDrive.lapperBehind(c, ranked, L, vTop(), !!track.street); lapO = lap.o;
-    const letPassCase = AiDrive.letPassCase(state === "race", blocker, lapO, lap.gap, lapO ? lapO._snapSpeed : 0, !!lapO);
+    const blueOn = state === "race" && raceCtl.level < FLAG.VSC, letPassCase = AiDrive.letPassCase(blueOn, blocker, lapO, lap.gap, lapO ? lapO._snapSpeed : 0, !!lapO);   // no blue flags under a VSC / SC (#10914)
     if (letPassCase) c.letPassT = (c.letPassT || 0) + dt;
-    else c.letPassT = Math.max(0, (c.letPassT || 0) - dt * 1.5);
+    else c.letPassT = blueOn ? Math.max(0, (c.letPassT || 0) - dt * 1.5) : 0;
     if (AiDrive.trailYieldStep(c, ranked[c.rank], !!track.street)) { letPass = true; vmax *= AiDrive.trailYieldEase(c._trYT, aiT); } else letPass = (c.letPassT || 0) > AiDrive.letPassDelay(aiT);   // ...or a quicker car has trailed us past its patience: the lift goes in BEFORE _vmaxNow, so paceVmax shows the trailer the slower car (AiDrive.trailYieldStep)
     // PASSED: the car alongside went from behind to ahead — by a player or an AI, latched or not. The re-pass lockout (AiDrive.repassLock), shorter with a pace edge.
     if (alongO && alongO === c._alPrev && c._alPrevDp < 0 && alongDprog >= 0) { c.passFailOf = alongO; c.passFailT = Math.max(c.passFailT || 0, AiDrive.repassLock(aiT, (vmax - paceVmax(alongO)) / vT)); }

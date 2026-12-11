@@ -94,3 +94,18 @@ test("visibility contracts differ on purpose: visible-blurred pauses (XrBoot: st
   h.session.visibilityState = "hidden"; h.session.fire("visibilitychange");
   assert.equal(h.ctx.XrSession.isVisible(), false);
 });
+
+// #10913: a presenting frame with no eyes (applyEyes null: a missing viewer pose) must not fall through to the
+// flat gfx.present(po) inside the XR session; out of XR the flat present still runs.
+test("a presenting frame with no eyes drops the frame instead of the flat present; out of XR the flat present runs", async () => {
+  const h = await boot();
+  const gfx = { presentXR() { this.xr++; }, xr: 0 };
+  assert.equal(h.ctx.XrSession.isPresenting(), true, "anti-vacuity: the session presents");
+  assert.equal(h.ctx.XrBoot.present(gfx, null, {}), true, "no eyes while presenting: handled, the caller skips gfx.present");
+  assert.equal(gfx.xr, 0);
+  assert.equal(h.ctx.XrBoot.present(gfx, [{}], {}), true, "eyes: presentXR");
+  assert.equal(gfx.xr, 1);
+  assert.equal(h.ctx.XrBoot.present({}, [{}], {}), false, "eyes but no presentXR on the backend: the flat present still runs");
+  h.session.fire("end");
+  assert.equal(h.ctx.XrBoot.present(gfx, null, {}), false, "out of XR the flat present runs");
+});
