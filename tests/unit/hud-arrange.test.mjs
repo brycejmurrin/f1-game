@@ -984,7 +984,7 @@ test('editor: visible optional readouts lift and restore producer drop state wit
 
 
 test('editor: tower hide/show includes DELTA and leaves SPEED independent', () => {
-  const tower = ['pos', 'lap', 'time', 'best', 'delta'];
+  const tower = ['pos', 'lap', 'time', 'best', 'delta', 'lastout'];
   const e = editor('tower', { on: [...tower, 'speed'] });
   e.api.setEditing(true);
   const vis = e.ids.get('hud-arrange-vis');

@@ -32,7 +32,6 @@
       const WATER     = [0.04, 0.08, 0.14];
       const FERRARI   = [0.85, 0.08, 0.10];
       const DARK      = [0.10, 0.10, 0.14];
-      const DUSK      = [0.30, 0.16, 0.20];    // deep dusk masonry
       // Yas Hotel gridshell: steel primary structure + fritted glass veil.
       // LEDs sit at lattice vertices only (Asymptote / Arup — not neon beams).
       const STEEL     = [0.46, 0.48, 0.52];

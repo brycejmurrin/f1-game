@@ -46,7 +46,7 @@ import { fileURLToPath } from "node:url";
 import { launchChromium, shutdown, sleep, startStaticServer } from "../lib/harness.mjs";
 import { resolveUIProfile } from "../lib/ui-device-profile.mjs";
 import { CliArgError, makeFlags, runCli } from "../lib/cli-args.mjs";
-import { probeHudElements, analyzeOverlap, overlapArea } from "../lib/hud-geometry.mjs";
+import { probeHudElements, analyzeOverlap, analyzeClearance, overlapArea, CLEARANCE_GAP_PX } from "../lib/hud-geometry.mjs";
 import { DEVICES, HUD_TARGETS, normalizeCell, cellId } from "../lib/hud-survey-matrix.mjs";
 import { holdLoopInit, drawBoxes, captureShot, contactSheet, inputsHash, cellCache } from "../lib/ui-mock-core.mjs";
 import { installProbeInit } from "./probe-page.mjs";
@@ -178,7 +178,7 @@ async function main() {
       };
       for (const cell of mine) {
         const t1 = Date.now();
-        const key = cache.key({ cell, frac: plan.frac, boxes: plan.boxes, mock: plan.mock, fmt, css: plan.css, probe: plan.probe });   // --css / --probe are inputs: editing either must miss
+        const key = cache.key({ cell, frac: plan.frac, boxes: plan.boxes, mock: plan.mock, fmt, css: plan.css, probe: plan.probe, clearanceGap: CLEARANCE_GAP_PX });   // --css / --probe / the clearance threshold are inputs: editing any must miss
         const hit = cache.get(key);
         if (hit) {
           const file = path.join(out, cell.id + ext);
@@ -230,6 +230,10 @@ async function main() {
           const ra = recs.find((r) => r.key === a), rb = recs.find((r) => r.key === b);
           return { pair: p, px2: ra && rb ? Math.round(overlapArea(ra, rb)) : null };
         });
+        // A gutter inside CLEARANCE_GAP_PX is not an overlap (rectHit's 0.5px
+        // slack already rejected it). Name it so a touching-looking pair is
+        // not reported as "0 overlaps" with nothing else said.
+        const clearance = analyzeClearance(recs);
         const bad = [...new Set(pairs.flatMap((p) => p.pair.split("+")))];
         if (plan.boxes) await page.evaluate(drawBoxes, { recs: recs.map((r) => ({ key: r.key, role: r.role, x: r.x, y: r.y, r: r.r, b: r.b })), bad });
         const file = path.join(out, cell.id + ext);
@@ -244,12 +248,13 @@ async function main() {
             dropped: [...document.querySelectorAll("[data-col-drop]")].map((e) => e.id) };
         });
         const probe = plan.probe ? await page.evaluate((src) => { try { return JSON.parse(JSON.stringify((0, eval)(src))); } catch (e) { return "probe error: " + e.message; } }, plan.probe) : undefined;
-        const row = { id: cell.id, cell, shot: path.relative(ROOT, file), overlaps: pairs, unsafe: ov.unsafe, minFont, smallTaps, probe,
+        const row = { id: cell.id, cell, shot: path.relative(ROOT, file), overlaps: pairs, clearance, unsafe: ov.unsafe, minFont, smallTaps, probe,
           visible: recs.map((r) => r.key), ...slots,
           applyErrors: applied.errors, pageErrors: errs.splice(0), ms: Date.now() - t1 };
         rows.push(row);
         cache.put(key, row, file);
-        log(`${cell.id}: ${pairs.length} overlaps${pairs.length ? " (" + pairs.map((p) => p.pair).join(", ") + ")" : ""}, ${row.ms} ms`);
+        const clearTxt = clearance.length ? `; clearance ${clearance.map((p) => `${p.pair} ${p.gapPx}px`).join(", ")}` : "";
+        log(`${cell.id}: ${pairs.length} overlaps${pairs.length ? " (" + pairs.map((p) => p.pair).join(", ") + ")" : ""}${clearTxt}, ${row.ms} ms`);
       }
       if (booted) await booted.ctx.close().catch(() => {});
     }
@@ -258,8 +263,8 @@ async function main() {
     await srv.close?.();
   }
   fs.writeFileSync(path.join(out, "report.json"), JSON.stringify({ when: new Date().toISOString(), cells: rows }, null, 1));
-  const md = ["| cell | overlaps | unsafe | smallest text | taps < 44 px |", "|---|---|---|---|---|",
-    ...rows.map((r) => `| [${r.id}](${path.basename(r.shot)}) | ${r.overlaps.map((p) => `${p.pair} ${p.px2}px²`).join("<br>") || "—"} | ${r.unsafe.join(", ") || "—"} | ${r.minFont.map(([k, v]) => `${k} ${v}`).join(", ")} | ${r.smallTaps.map(([k, w, h]) => `${k} ${w}×${h}`).join(", ") || "—"} |`)];
+  const md = ["| cell | overlaps | clearance | unsafe | smallest text | taps < 44 px |", "|---|---|---|---|---|---|",
+    ...rows.map((r) => `| [${r.id}](${path.basename(r.shot)}) | ${r.overlaps.map((p) => `${p.pair} ${p.px2}px²`).join("<br>") || "—"} | ${(r.clearance || []).map((p) => `${p.pair} ${p.gapPx}px`).join("<br>") || "—"} | ${r.unsafe.join(", ") || "—"} | ${r.minFont.map(([k, v]) => `${k} ${v}`).join(", ")} | ${r.smallTaps.map(([k, w, h]) => `${k} ${w}×${h}`).join(", ") || "—"} |`)];
   fs.writeFileSync(path.join(out, "index.md"), md.join("\n") + "\n");
   const sheet = contactSheet(rows.map((r) => ({ id: r.id, file: path.join(ROOT, r.shot) })), path.join(out, "sheet.jpg"));
   log(`= hud-mock done: ${rows.length} shots (${cachedN} cached) in ${((Date.now() - t0) / 1000).toFixed(0)} s → ${path.relative(ROOT, out)}${sheet ? " (sheet.jpg)" : ""}`);
@@ -267,7 +272,7 @@ async function main() {
     const rel = (f) => path.relative(ROOT, path.join(out, f));
     console.log(JSON.stringify({ ok: rows.length === cells.length, out: path.relative(ROOT, out), report: rel("report.json"), index: rel("index.md"),
       sheet: sheet ? rel("sheet.jpg") : null, durationMs: Date.now() - t0,
-      cells: rows.map((r) => ({ id: r.id, shot: r.shot, overlaps: r.overlaps, unsafe: r.unsafe, minFont: r.minFont, smallTaps: r.smallTaps,
+      cells: rows.map((r) => ({ id: r.id, shot: r.shot, overlaps: r.overlaps, clearance: r.clearance || [], unsafe: r.unsafe, minFont: r.minFont, smallTaps: r.smallTaps,
         errors: [...r.applyErrors, ...r.pageErrors] })) }));
   }
 }

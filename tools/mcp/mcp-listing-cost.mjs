@@ -61,6 +61,11 @@ export function summarizeStderr(stderr, { max = 240 } = {}) {
   return pick.slice(0, max);
 }
 
+/** A write to a child that has already exited. Swallow it; the close handler reports the exit. */
+function isPipeError(e) {
+  return e?.code === "EPIPE" || e?.code === "ERR_STREAM_DESTROYED" || e?.code === "ECONNRESET";
+}
+
 /** Run initialize + every tools/list page against one stdio command. */
 export function listServer(command, args, { timeoutMs = TIMEOUT_MS, env = process.env } = {}) {
   return new Promise((resolve, reject) => {
@@ -68,19 +73,79 @@ export function listServer(command, args, { timeoutMs = TIMEOUT_MS, env = proces
     let buf = "", stderr = "", nextId = 1, instructions = "";
     const tools = [];
     const waiting = new Map();
-    const fail = (prefix) => {
+    let settled = false;
+    let exitCode = null;
+    let exitSignal = null;
+    const exitError = () => {
+      const how = exitSignal ? `signal ${exitSignal}` : String(exitCode);
+      const prefix = `exited ${how} mid-listing`;
       const detail = summarizeStderr(stderr);
-      reject(new Error(detail ? `${prefix}; ${detail}` : prefix));
+      return new Error(detail ? `${prefix}; ${detail}` : prefix);
     };
-    const timer = setTimeout(() => { child.kill("SIGTERM"); fail(`timeout after ${timeoutMs} ms`); }, timeoutMs);
-    const send = (method, params) => {
+    // Reject the listing and every send still waiting. A second call is a no-op
+    // so the close handler and the async catch cannot both settle the promise.
+    let timer;
+    function fail(err) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      const error = err instanceof Error ? err : new Error(String(err));
+      const pending = [...waiting.values()];
+      waiting.clear();
+      for (const { rej } of pending) rej(error);
+      reject(error);
+    }
+    function finish(value) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(value);
+    }
+    timer = setTimeout(() => {
+      try { child.kill("SIGTERM"); } catch { /* already gone */ }
+      fail(new Error(`timeout after ${timeoutMs} ms`));
+    }, timeoutMs);
+    // The child can exit before initialize is written. stdin then emits EPIPE
+    // and, with no listener, that kills the process before --all prints a FAIL
+    // line. The listener keeps the reason on the exit, not the pipe error.
+    child.stdin.on("error", () => {});
+    const send = (method, params) => new Promise((res, rej) => {
+      if (settled || exitCode !== null || exitSignal || child.stdin.destroyed || !child.stdin.writable) {
+        rej(exitCode !== null || exitSignal ? exitError() : new Error("stdin closed"));
+        return;
+      }
       const id = nextId++;
-      child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, ...(params ? { params } : {}) }) + "\n");
-      return new Promise((res) => waiting.set(id, res));
+      waiting.set(id, { res, rej });
+      const payload = JSON.stringify({ jsonrpc: "2.0", id, method, ...(params ? { params } : {}) }) + "\n";
+      try {
+        child.stdin.write(payload);
+      } catch (e) {
+        // Stay pending: close rejects with the exit reason, never EPIPE.
+        if (isPipeError(e)) return;
+        waiting.delete(id);
+        rej(e);
+      }
+    });
+    const writeStdin = (payload) => {
+      try {
+        if (child.stdin.writable && !child.stdin.destroyed) child.stdin.write(payload);
+      } catch (e) {
+        if (!isPipeError(e)) throw e;
+      }
     };
     child.stderr.on("data", (d) => { stderr += d; });
-    child.on("error", (e) => { clearTimeout(timer); reject(e); });
-    child.on("exit", (code) => { if (waiting.size) { clearTimeout(timer); fail(`exited ${code} mid-listing`); } });
+    child.on("error", (e) => { if (!isPipeError(e)) fail(e); });
+    child.on("exit", (code, signal) => {
+      exitCode = code;
+      exitSignal = signal;
+    });
+    // close follows exit, after stderr has been read, so a server that dies at
+    // start rejects with `exited <code> mid-listing` plus that stderr.
+    child.on("close", (code, signal) => {
+      if (code !== null) exitCode = code;
+      if (signal) exitSignal = signal;
+      if (!settled) fail(exitError());
+    });
     child.stdout.on("data", (d) => {
       buf += d;
       let nl;
@@ -88,15 +153,15 @@ export function listServer(command, args, { timeoutMs = TIMEOUT_MS, env = proces
         const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
         if (!line.startsWith("{")) continue;
         let msg; try { msg = JSON.parse(line); } catch { continue; }
-        const res = waiting.get(msg.id);
-        if (res) { waiting.delete(msg.id); res(msg); }
+        const pending = waiting.get(msg.id);
+        if (pending) { waiting.delete(msg.id); pending.res(msg); }
       }
     });
     (async () => {
       const init = await send("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "mcp-listing-cost", version: "1" } });
       if (init.error) throw new Error(`initialize: ${init.error.message}`);
       instructions = init.result?.instructions || "";
-      child.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n");
+      writeStdin(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n");
       let cursor;
       do {
         const page = await send("tools/list", cursor ? { cursor } : undefined);
@@ -104,10 +169,14 @@ export function listServer(command, args, { timeoutMs = TIMEOUT_MS, env = proces
         tools.push(...(page.result?.tools || []));
         cursor = page.result?.nextCursor;
       } while (cursor);
-      clearTimeout(timer);
-      child.stdin.end(); child.kill("SIGTERM");
-      resolve({ tools, instructions });
-    })().catch((e) => { clearTimeout(timer); child.kill("SIGTERM"); reject(e); });
+      finish({ tools, instructions });
+      try { child.stdin.end(); } catch (e) { if (!isPipeError(e)) throw e; }
+      try { child.kill("SIGTERM"); } catch { /* already gone */ }
+    })().catch((e) => {
+      if (settled || isPipeError(e)) return;
+      try { child.kill("SIGTERM"); } catch { /* already gone */ }
+      fail(e);
+    });
   });
 }
 

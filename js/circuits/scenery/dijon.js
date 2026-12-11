@@ -47,7 +47,6 @@
       const ASPH   = [0.30, 0.30, 0.31];   // paddock access road
       const HEDGE  = [0.17, 0.29, 0.13];
       const HEDGE2 = [0.20, 0.33, 0.16];
-      const HEDGE3 = [0.14, 0.25, 0.11];
       const FOL    = [0.24, 0.37, 0.19];
       const FOL_D  = [0.19, 0.31, 0.15];
       const FOL_L  = [0.31, 0.43, 0.22];   // poplar / willow, lighter crown
