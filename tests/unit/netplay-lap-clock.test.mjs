@@ -266,6 +266,28 @@ test("#10162 m3: two NetPlay instances keep separate lap targets", () => {
 // #10206 m7: netGreen (game.js's shared-green anchor, made from netStart.at as the
 // race goes green) is on the same tick clock, so a backwards step moves it too.
 // The real G.netNow setter runs against a real NetPlay tick.
+test("#11010 G334: host reportLap stamps epoch so guest aiRemotes adopt the lap", () => {
+  const Gh = stubG(4, 0), Gg = stubG(4, 1);
+  Gh.lapsTarget = Gg.lapsTarget = 5;
+  const nh = NetPlay.create(Gh), ng = NetPlay.create(Gg);
+  const [ha, ga] = NetTransport.loopback({ latencyMs: 0 });
+  const hs = NetSession.create({ transport: ha, role: "host" });
+  const gs = NetSession.create({ transport: ga, role: "guest" });
+  assert.equal(nh.start({
+    role: "host", session: hs,
+    sessions: [{ id: "g1", session: hs, kind: "driver" }],
+    peers: [{ id: "g1", kind: "driver" }],
+  }).ok, true);
+  assert.equal(ng.start({ role: "guest", session: gs, peers: [{ id: "host" }] }).ok, true);
+  assert.ok(ng.status().hostAi >= 1, "precondition: the guest mirrors the host's AI");
+  const ai = Gh.cars[2];
+  assert.ok(nh.reportLap({ lap: 2, time: 88.5, code: ai.code, driverId: ai.driverId }));
+  let t = 1000;
+  for (let i = 0; i < 12; i++) { t += 25; hs.pump(t); gs.pump(t); ng.tick(t); }
+  assert.equal(Gg.cars[2].lastLap, 88.5, "the stamped LAP reaches aiRemotes without the guest supplying epoch");
+  nh.stop(); ng.stop();
+});
+
 test("#10206 m7: a backwards tick-clock step moves netGreen.base with netStart.at", () => {
   const body = gameSource().match(/set netNow\(v\) (\{.*?netNow = v; \})/);
   assert.ok(body, "game.js's G.netNow setter");

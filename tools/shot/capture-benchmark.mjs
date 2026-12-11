@@ -41,7 +41,7 @@ export function summarizeBenchmarkSamples(samples) {
   };
   const timings = passed.map((sample) => sample.manifest);
   return { attempted: samples.length, passed: passed.length,
-    medianMs: median(timings.map((manifest) => manifest.ms)),
+    medianMs: median(timings.map((manifest) => manifest.ms).filter(Number.isFinite)),
     medianPresentMs: median(timings.map((manifest) => manifest.shots[0]?.timings?.presentMs).filter(Number.isFinite)),
     medianBytes: median(timings.map((manifest) => manifest.shots[0]?.bytes).filter(Number.isFinite)) };
 }
