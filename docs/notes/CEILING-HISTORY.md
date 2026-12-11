@@ -16,6 +16,10 @@ Fragment: `ratchets.d/cursor--career-window-podium-seat-d41e08.json`.
 
 `(tree) eagerCodeBytes` 4061573 → **4061583** (+10). Deliberate raise past the absorb: `js/physics/incident-sim.js` hands an AI still rolling backwards back at 0 (`c.human ? REVERSE_MAX : 0`) instead of `REVERSE_MAX`.
 Fragment: `ratchets.d/cursor--race-rules-jumpstart-pit-handback-e2a5f1.json`.
+## 2026-12-10 — PR #10932 (cursor/career-cap-spare-existing-5d1e84): spare mark for careers already past the 5-season cap lives in the boot migrator (#10893)
+
+`(tree) eagerCodeBytes` 4061717 → **4062155** (+438). Deliberate raise past the absorb: `js/career/save-migrate.js` (boot) gained `SPARE_PAST_CAP`, `CAREER_SEASON_CAP`, the one `capExempt` assignment, and those two export names. The rollover check stays in the lazy career bundle.
+Fragment: `ratchets.d/cursor--career-cap-spare-existing-5d1e84.json`.
 
 ## 2026-12-10 — PR #10599 (claude/career-dsq-predicate-10580): one DSQ predicate, Career.scored (#10580)
 
