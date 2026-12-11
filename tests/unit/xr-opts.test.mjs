@@ -119,6 +119,23 @@ test("ApexXR.detect: navigator.xr without isSessionSupported stores no xrCaps \"
   assert.equal(ls.getItem("apex26.xrCaps"), "0", "no navigator.xr at all is");
 });
 
+test("ApexXR.detect(true) while an unforced probe is in flight still runs the forced probe (#10644 X5)", async () => {
+  const { ctx } = bootOpts({ "apex26.xrCaps": "1" });
+  const probes = [];
+  ctx.XrBoot = {
+    cachedVr: () => true,
+    probeCaps: async (opts) => { probes.push(opts); return false; },
+  };
+  const first = ctx.ApexXR.detect();
+  const forced = ctx.ApexXR.detect(true);
+  const [a, b] = await Promise.all([first, forced]);
+  assert.equal(a.vr, true, "the unforced call adopts the cached answer");
+  assert.equal(probes.length, 1, "the forced call asked probeCaps");
+  assert.equal(probes[0] && probes[0].force, true);
+  assert.equal(b.vr, false, "the forced answer skipped the cached caps");
+  assert.notEqual(a, b);
+});
+
 test("ApexXR has no rendererMatchesPlan (no caller; it passed a state that cannot attach)", () => {
   const { ctx } = bootOpts({ "apex26.xr": "1", "apex26.xrCaps": "1" });
   assert.equal(ctx.ApexXR.rendererMatchesPlan, undefined);
