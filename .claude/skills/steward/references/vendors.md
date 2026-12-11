@@ -40,12 +40,14 @@ add and delete; agent bc-62039230 on #10418) all succeed and are recorded as act
 `performed_via_github_app` null, so they read as Bryce's own act. Without `GH_TOKEN` the same review comment returns 403.
 Because the write looks owner-made, the worker holds itself to this allow-list:
 - Comment only with a body starting `cursor:bc-<id>`, never `decision:`.
-- Add only `claimed`, `needs-decision`, `needs-owner`, `needs-orchestrator`, `lane:*`, and `land` on its own green PR
-  (`ready-gate` exit 0), each followed within 60 s by one agent comment saying why.
+- Add only `claimed`, `lane:*`, `needs-owner`, `needs-decision`, and `land` on its own PR once `ready-gate` exits 0
+  (the AGENTS.md §Coordination worker grant); one agent comment says why.
 - Never `hold`, `config-ok`, `priority`, `ratchet-raise`, `dispatch:*`, `deploy:red` or `ready`.
 - Prefer `ManagePullRequest` / `EditPullRequestLabels` (app `cursor`) for PR writes.
-`byOwner` in `tools/ci/lib/provenance.mjs` reads the login, so the gate's own checks, not this token, keep a Cursor
-`config-ok`, `hold` or `ratchet-raise` from granting anything. It is not a GitHub App token (`APEX_APP_*` stays `land.yml`'s).
+`byOwner` in `tools/ci/lib/provenance.mjs:31-34` is login === owner AND `performed_via_github_app` null, and a
+`GH_TOKEN` write has exactly that shape, so `byOwner` returns TRUE for it: a Cursor label or `decision:` comment is
+indistinguishable from Bryce's own click. No gate protects against it; the allow-list is the only guard, and the
+token's scope is open for Bryce. It is not a GitHub App token (`APEX_APP_*` stays `land.yml`'s).
 
 **Drafter** — after opening the draft PR, subscribe once with `subscribe_github_ci` (its branch) and
 `subscribe_github_pr` (the PR). Run `node tools/ci/preflip-probe.mjs` at most once per head, with `--skip-units` on a draft.
