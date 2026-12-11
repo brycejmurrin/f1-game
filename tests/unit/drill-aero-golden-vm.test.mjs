@@ -79,3 +79,32 @@ test("Aero drill launch and quit: the VM trace is bit-identical to the pre-move 
   assert.ok(GOLDEN, "no golden trace captured");
   assert.deepEqual(t, GOLDEN);
 });
+
+// #10710 L4: the scope returned on an unchanged pose BEFORE the dirty-air level check, so RE-RUN IN CFD AIR with the
+// car parked kept the old level's wake footprint. A rebuilt footprint is one new canvas.
+test("Aero scope: a dirty-air level change at the same pose rebuilds the wake footprint (#10710 L4)", async () => {
+  const vm = await import("node:vm");
+  const { aeroDrill } = await import("../helpers/learn-drill-vm.mjs");
+  const run = await aeroDrill();
+  try {
+    const { g, G, host } = run;
+    for (let i = 0; i < 30; i++) { g.apex.act({ throttle: true, brake: false, steer: 0 }, 1 / 60, 1); host.tick(); }
+    // game.js's drivingLineApi(track), rebuilt from the same parts (it is not reachable from the VM).
+    const api = vm.runInContext(`(function (trk) { return { id: trk.def.id, total: trk.total, track: trk,
+      sample: (s, o) => Tracks.sample(trk, s, o), curvature: (s) => Tracks.curvature(trk, s),
+      lineAt: trk.line ? (s) => TrackLine.at(trk, s) : null, latMax: PhysicsConsts.LAT_MAX, brake: PhysicsConsts.BRAKE,
+      accel: 10, vTop: G.vTop(), grip: 1 }; })(G.track)`, Object.assign(g.ctx, { G }));
+    let canvases = 0;
+    const doc = g.ctx.document, make = doc.createElement.bind(doc);
+    doc.createElement = (tag, ...rest) => { if (String(tag).toLowerCase() === "canvas") canvases++; return make(tag, ...rest); };
+    const guide = host.guide();
+    assert.equal(G.raceDirtyAir, "classic");
+    guide.draw({}, api, 1, true);
+    assert.equal(canvases, 1, "the first draw builds the footprint");
+    guide.draw({}, api, 1, true);
+    assert.equal(canvases, 1, "an unchanged pose and level redraws nothing");
+    G.raceDirtyAir = "cfd";
+    guide.draw({}, api, 1, true);
+    assert.equal(canvases, 2, "the new level rebuilds the footprint without the car moving");
+  } finally { run.close(); }
+});

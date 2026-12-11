@@ -130,7 +130,7 @@ const DataTelemetryView = (function () {
         tMax: 0, speedMax: 1, rpmMax: 1,
         playing: false, rate: 1, _raf: 0, _last: 0, onboard: false,
         chart: null, map: null, delta: null,
-        chartBase: null, mapBase: null, deltaBase: null, mapT: null,
+        chartBase: null, mapBase: null, mapBaseOnboard: null, deltaBase: null, mapT: null,
         sectors: null, mapMode: "speed", g: null, playBtn: null, a11ySummary: null, updateSummary: null
       };
       view.updateSummary = function () { updateTextSummary(view); };
