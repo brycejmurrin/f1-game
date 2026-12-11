@@ -7,6 +7,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import * as espree from "espree";
 import { aggregate, diff, verdict, formatDiff, formatTable, median, intervalStats } from "../../tools/perf/lib.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
+import { quantile, median as statsMedian } from "../../tools/lib/stats.mjs";
 
 const run = (p50, p95 = p50 * 2) => ({ spans: { physics: { p50, p95, p99: p95, max: p95, n: 100 } } });
 
@@ -114,11 +115,11 @@ test("saved profiles require complete matching workload, capture and observed re
 function profileCallbacks(apex) {
   const source = readFileSync(new URL("../../tools/perf/profile.mjs", import.meta.url), "utf8");
   const ast = espree.parse(source, { ecmaVersion: "latest", sourceType: "module", range: true });
-  const declarations = ["prepareRace", "measureSteps"].map(name => {
+  const declarations = ["prepareRace", "measureSteps", "stepSpans"].map(name => {
     const node = ast.body.find(n => n.type === "FunctionDeclaration" && n.id.name === name);
     assert.ok(node, name); return source.slice(...node.range);
   });
-  const ctx = vm.createContext({ window: { __apex: apex }, track: "monza", WAIT_MS: 30000, performance });
+  const ctx = vm.createContext({ window: { __apex: apex }, track: "monza", WAIT_MS: 30000, performance, quantile });
   vm.runInContext(declarations.join("\n"), ctx, { filename: absSrc("tools/perf/profile.mjs") });
   return ctx;
 }
@@ -163,7 +164,7 @@ test("profile fixed-step samples require real motion, count the final partial ba
   });
   const result = ctx.measureSteps({ n: 101, w: 3 });
   assert.equal(steps.reduce((a, b) => a + b, 0), 104, "three warm steps plus exactly 101 measured steps");
-  assert.equal(steps.at(-1), 1); assert.equal(result.spans.step.n, 11); assert.equal(result.cars, 2);
+  assert.equal(steps.at(-1), 1); assert.equal(result.per.length, 11); assert.equal(result.cars, 2);
   assert.deepEqual(cleanup, [["headless", true], ["clear"], ["headless", false]]);
   moves = false; cleanup.length = 0;
   assert.throws(() => ctx.measureSteps({ n: 100, w: 0 }), /did not advance/);
@@ -172,6 +173,28 @@ test("profile fixed-step samples require real motion, count the final partial ba
   assert.throws(() => ctx.measureSteps({ n: 100, w: 0 }), /reset failed/);
   reset = true; prog = NaN;
   assert.throws(() => ctx.measureSteps({ n: 100, w: 0 }), /invalid field/);
+});
+
+test("step-mode percentiles use the shared nearest rank (spans mode's intervalStats agrees)", () => {
+  const ctx = profileCallbacks({});
+  const spike = [1, 2, 3, 4, 5, 6, 7, 8, 9, 100];
+  const step = ctx.stepSpans(spike).step;
+  assert.equal(step.p50, 5, "floor(n*p) would give 6"); assert.equal(step.p95, 100); assert.equal(step.max, 100); assert.equal(step.n, 10);
+  assert.equal(step.p50, intervalStats(spike).p50);
+});
+
+test("garage-census p90 of a short spike series is not its max; the median fields take the median", () => {
+  const source = readFileSync(new URL("../../tools/perf/garage-census.mjs", import.meta.url), "utf8");
+  const ast = espree.parse(source, { ecmaVersion: "latest", sourceType: "module", range: true });
+  const decls = ["pct", "med"].map(name => {
+    const node = ast.body.find(n => n.type === "FunctionDeclaration" && n.id.name === name);
+    assert.ok(node, name); return source.slice(...node.range);
+  });
+  const ctx = vm.createContext({ quantile, median: statsMedian });
+  vm.runInContext(decls.join("\n"), ctx, { filename: absSrc("tools/perf/garage-census.mjs") });
+  const spike = [1, 2, 3, 4, 5, 6, 7, 8, 9, 100];
+  assert.equal(ctx.pct(spike, 0.9), 9, "floor(p*n) made the one spike the p90");
+  assert.equal(ctx.med(spike), 5.5); assert.equal(ctx.pct([], 0.9), null); assert.equal(ctx.med([]), null);
 });
 
 test("query CLI never awards a win to incompatible or unknown saved profiles; matching captures retain noise rule", () => {
@@ -264,7 +287,7 @@ function profileCliFixture() {
   const dir = mkdtempSync(join(scratch, "profile-cli-unit-"));
   const cli = join(dir, "tools/perf/profile.mjs"), marker = join(dir, "acquisitions.jsonl");
   for (const sub of ["tools/perf", "tools/lib", "tools/shot", "tools/gfx"]) mkdirSync(join(dir, sub), { recursive: true });
-  for (const file of ["tools/perf/profile.mjs", "tools/perf/lib.mjs", "tools/lib/cli-args.mjs"])
+  for (const file of ["tools/perf/profile.mjs", "tools/perf/lib.mjs", "tools/lib/cli-args.mjs", "tools/lib/stats.mjs"])
     writeFileSync(join(dir, file), readFileSync(join(root, file), "utf8"));
   writeFileSync(join(dir, "tools/lib/harness.mjs"), `
     import { appendFileSync } from "node:fs";
