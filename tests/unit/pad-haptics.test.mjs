@@ -562,3 +562,23 @@ test("one pad whose actuator is re-wrapped per snapshot keeps rumbling: same id 
   assert.equal(resets, 0, "an unchanged pad is never stopped");
   assert.equal(calls.length, 10, "every rumble plays");
 });
+
+// #11002 G291: Input.reset (window blur / hidden tab) stops a live rumble instead of
+// letting the mix run on for up to MIX_MAX_MS.
+test("reset() stops active rumble and drops its queued pulses (#11002)", () => {
+  for (const how of ["reset", "blur"]) {
+    const { Input, sb, fire } = boot();
+    const { calls, pad } = attachPad(sb, fire);
+    let resets = 0;
+    pad.vibrationActuator.reset = () => { resets++; return Promise.resolve(); };
+    Input.setHaptics(1);
+    Input.poll();
+    Input.rumble(0.9, 4000, "handles");
+    assert.equal(calls.length, 1, "rumble started");
+    if (how === "reset") Input.reset(); else fire("blur");
+    assert.equal(resets, 1, `${how} stops the playing effect`);
+    const n = calls.length;
+    Input.poll(); Input.poll();
+    assert.equal(calls.length, n, `${how}: nothing re-plays the dropped mix`);
+  }
+});

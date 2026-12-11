@@ -67,7 +67,7 @@ const Input = (function () {
   let holdMode = InputBindings.holdModeDefaults();
   const TV = InputBindings.tv;   // Fire TV profile (#10261): remote codes, Back, GAS latch; docs/notes/FIRE-TV.md
   let keyThrottleToggle = false, keyLookBackToggle = false;
-  let padThrottleToggle = false, padLookBackToggle = false;
+  let padThrottleToggle = false, padLookBackToggle = false, padThrottleAxisHigh = false;
   let _menuWasOpen = false, _wasInRace = false;
   const throttleIsToggle = () => holdMode.throttle === "toggle";
   const lookBackIsToggle = () => holdMode.lookBack === "toggle";
@@ -1380,8 +1380,10 @@ const Input = (function () {
     const printable = (e.key && e.key.length === 1) || /^(Key|Digit)/.test(e.code || "");
     const inTextField = tag === "INPUT" || tag === "TEXTAREA" || !!(active && active.isContentEditable) ||
       (tag === "SELECT" && act === "pause" && printable);
-    if (down && !e.repeat && (act === "pause" || e.code === "Escape") && !inTextField) {
-      if (act === "pause") {
+    // Ctrl/Cmd/Alt+P is the browser's, not PAUSE (#11002).
+    const chord = e.metaKey || e.ctrlKey || e.altKey;
+    if (down && !e.repeat && ((act === "pause" && !chord) || e.code === "Escape") && !inTextField) {
+      if (act === "pause" && !chord) {
         // A menu spent it (an arrow PAUSE moved focus): not also pause (#6282).
         if (e.defaultPrevented) return;
         clearDriveToggles();
@@ -1414,8 +1416,8 @@ const Input = (function () {
     /* A COMMAND CHORD IS NOT DRIVING. Cmd+D / Cmd+S / Cmd+Left belong to the
        browser, and on macOS the key-up of the letter never arrives while Command
        is held, so latching it would leave the car steering or braking until the
-       key is pressed again. Placed BELOW the pause/Escape block (Escape and P are
-       never chords) and above the gate, so releases still clear their latches. */
+       key is pressed again. Placed BELOW the pause/Escape block (a chorded
+       PAUSE falls through to here) and above the gate, so releases still clear their latches. */
     if (down && (e.metaKey || e.ctrlKey || e.altKey)) return;
     if (menuOverlayOpen() || typing) {
       if (down) return;
@@ -2065,8 +2067,13 @@ const Input = (function () {
     const padOwnsDrive = !cameraPad && !padCameraHeld && !axisCaptureHeld() && !padCaptureCb && !menuOpen;
     // pedals: analog triggers, a wheel's pedal AXES, or the A/B face buttons.
     const throttleInput = pedalLevel(Math.max(padActVal(pad, "throttle", consumed), padPedalAxis(axes, "throttle")), padPedalDeadzone.throttle);
+    // A throttle AXIS toggles past half travel; a push that is button and axis flips once (#11002).
+    const axisWasHigh = padThrottleAxisHigh;
+    padThrottleAxisHigh = pedalLevel(padPedalAxis(axes, "throttle"), padPedalDeadzone.throttle) > 0.5;
     if (throttleIsToggle()) {
-      if (padOwnsDrive && padActEdge(pad, "throttle")) padThrottleToggle = !padThrottleToggle;
+      const btnRise = padActEdge(pad, "throttle") && !axisWasHigh;
+      const axisRise = padThrottleAxisHigh && !axisWasHigh && !(padActVal(pad, "throttle", consumed) > 0);
+      if (padOwnsDrive && (btnRise || axisRise)) padThrottleToggle = !padThrottleToggle;
       padThrottle = padThrottleToggle;
       padThrottleVal = padThrottleToggle ? 1 : 0;
     } else {
@@ -2961,6 +2968,7 @@ const Input = (function () {
     releasePadDrive();
     keyLookBack = false;
     clearDriveToggles();
+    haptics.stop();   // else rumble runs on up to 5 s (#11002)
     lookMouseDx = 0; lookMouseDy = 0; lookMouseDown = false;
     clearRemoteControls();   // paired remotes may take control again with their next fresh sample
     remoteWas = false;       // a blur is not a link loss: no onPadLost edge for a phone that is still sending
