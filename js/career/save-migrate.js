@@ -399,8 +399,8 @@ const SaveMigrate = (function () {
     // was, so a save written before the choice existed keeps the brief it had.
     career.objPick = career.objPick && typeof career.objPick === "object"
       && !Array.isArray(career.objPick) ? career.objPick : null;
-    career.budgetLvl = clampTo(finiteNumber(career.budgetLvl) | 0, 0, BUDGET_LVL_MAX);
-    career.facility = clampTo(finiteNumber(career.facility) | 0, 0, FACILITY_LIMIT);
+    career.budgetLvl = clampTo(Math.trunc(finiteNumber(career.budgetLvl)), 0, BUDGET_LVL_MAX);
+    career.facility = clampTo(Math.trunc(finiteNumber(career.facility)), 0, FACILITY_LIMIT);
     career.moves = rows(career.moves);
     // MY TEAM's hired seat: rows or null — `roster: {}` threw in wageBill().
     // Its numbers as cleanDeal's: wageBill() sums `salary`, and one "x" turned

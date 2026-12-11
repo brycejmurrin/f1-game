@@ -350,6 +350,12 @@ function keep(before) {
   if (seasonRef && career.season) { replace(seasonRef, career.season); career.season = seasonRef; }
   return false;
 }
+// A deleted slot's setup sheets go with it.
+function dropSheets(f, n) {
+  if (typeof store.knownKeys !== "function") return;
+  const prefix = `careerSetup.${f}.${n}.`;
+  for (const k of store.knownKeys()) if (k.startsWith(prefix)) store.set(k, undefined);
+}
 // Wipes the LIVE slot only. The other five are untouched — deleting one career
 // must never be a way to lose the others.
 function clear() {
@@ -365,6 +371,7 @@ function clear() {
   // Write first: a refused delete leaves the career in memory (still on disk), not a ghost-cleared one.
   lastSave = writeResult(liveSlotKey(), null);
   if (!lastSave.ok) return lastSave;
+  if (lastSave.durable) dropSheets(slotFlavour, slotIdx);
   career = null;
   armRevision();
   applyRegs();      // no career, no regulations
@@ -456,30 +463,29 @@ function deleteSlot(flavour, i, expectedRevision, options) {
   const key = slotKey(f, n);
   // The slot card can outlive a foreign write. Its observed revision must
   // still be current when the second DELETE tap commits.
-  if ((f === slotFlavour && n === slotIdx && (careerConflict ||
-       stale())) ||
+  // Another slot's result never touches the live save's status (#10656 K3).
+  const live = f === slotFlavour && n === slotIdx;
+  if ((live && (careerConflict || stale())) ||
       (expectedRevision != null && (store.keyRevision?.(key) ?? expectedRevision) !== expectedRevision)) {
-    lastSave = { ok: false, durable: false, reason: "conflict" };
-    if (f === slotFlavour && n === slotIdx) careerConflict = true;
-    return Object.assign({}, lastSave);
+    const refused = { ok: false, durable: false, reason: "conflict" };
+    if (live) { lastSave = refused; careerConflict = true; }
+    return Object.assign({}, refused);
   }
-  lastSave = writeResult(key, null, options);
-  if (!lastSave.ok) return Object.assign({}, lastSave);
+  const res = writeResult(key, null, options);
+  if (live) lastSave = res;
+  if (!res.ok) return Object.assign({}, res);
   protectedRaw.delete(key);
-  if (lastSave.durable && typeof store.knownKeys === "function") {
-    const prefix = `careerSetup.${f}.${n}.`;
-    for (const k of store.knownKeys()) if (k.startsWith(prefix)) store.set(k, undefined);
-  }
-  if (f === slotFlavour && n === slotIdx) {
+  if (res.durable) dropSheets(f, n);
+  if (live) {
     career = null; calendarProtection = null;
     // load() is pure (#7338 C), so the delete owns the repoint: the pointer names the slot
     // the next load() lands on, never the deleted one (other tabs and exports read it).
     // slot() follows the pointer, and the revision is armed for that slot.
-    const first = lastSave.durable && firstSaved();
+    const first = res.durable && firstSaved();
     if (first) { store.set("careerSlot", `${first[0]}:${first[1]}`); slotFlavour = first[0]; slotIdx = first[1]; }
     armRevision(); applyRegs(); identityChanged();
   }
-  return Object.assign({}, lastSave);
+  return Object.assign({}, res);
 }
 function slotRevision(flavour, i) { return store.keyRevision?.(slotKey(flavourIn(flavour), slotIn(i))) ?? null; }
 // The live slot's revision as this module last ARMED it (load / own save), or
