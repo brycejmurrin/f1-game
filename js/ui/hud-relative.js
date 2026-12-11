@@ -4,6 +4,8 @@
  * The 10 Hz HUD tick builds rows inside #hud-rel the first time they can be shown. */
 const HudRelative = (function () {
   "use strict";
+  /** HudReadouts.inPit (loads first, tools/manifest.cjs); false in a bare unit load without it. */
+  const inPit = (c) => typeof HudReadouts !== "undefined" && HudReadouts.inPit(c);
 
   const AHEAD = 2, BEHIND = 2, ROWS = AHEAD + 1 + BEHIND, SELF = AHEAD;
   const EMA = 0.3;
@@ -145,7 +147,7 @@ const HudRelative = (function () {
       if (c.who !== car) { c.who = car; dom.code.textContent = car.code || "---"; dirty = true; }
       const team = teamCss(G, car.team);
       if (c.team !== team) { c.team = team; dom.el.style.setProperty("--rel-team", team || "transparent"); }
-      const tyre = (typeof HudReadouts !== "undefined" ? HudReadouts.inPit : (c) => !!(c && c.pitState && c.pitState !== "none"))(car) ? "PIT" : (car.tyre && car.tyre.code) || "-";
+      const tyre = inPit(car) ? "PIT" : (car.tyre && car.tyre.code) || "-";
       if (c.tyre !== tyre) { c.tyre = tyre; dom.tyre.textContent = tyre; dirty = true; }
       if (c.lap !== r.laps) {
         c.lap = r.laps; dirty = true;
@@ -379,5 +381,6 @@ const HudRelative = (function () {
 
   /** Re-fit only when something fitKey sees moved since the last fit (or when forced). */
   function refit(force) { if (isOn() && (force || fitKey() !== fitSeen)) fitRows(); }
+  // Test seams (read only by tests/unit): ROWS, relDist, lapsApart, lapText, rowLabel.
   return Object.freeze({ ROWS, SELF, relDist, lapsApart, select, fmtGap, lapText, rowLabel, tick, fitRows, refit, fitKey, rows, phoneStackMap });
 })();
