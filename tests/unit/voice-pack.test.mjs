@@ -1805,3 +1805,33 @@ test("VoicePack without a host record (or before one binds) keeps the GameAudio 
   assert.deepEqual(ats, [2.02], "scheduled on the global clock (now + 0.02)");
   p.stop();
 });
+
+test("#10912 G191: a pack evicted by releaseExcept() mid-decode does not play its line", async () => {
+  for (const evict of [true, false]) {
+    let decode, plays = 0;
+    const sb = sandbox(["js/audio/voice-pack.js"], {
+      GameAudio: { now: () => 0, ctxGen: () => 1, decodeClip: () => new Promise((r) => { decode = r; }),
+        radioVoice: () => { plays++; return { end: 0.5, stop() {} }; } },
+      fetch: () => Promise.resolve({ ok: true, json: async () => ({ binary: integrity(4), clips: { "car left": [0, 4, 0.5] } }), arrayBuffer: async () => new ArrayBuffer(4) }),
+    });
+    const pack = sb.VoicePack.create({}); await pack.load("george");
+    assert.equal(pack.speak("george", "car left", { channel: "spotter" }), true);
+    if (evict) pack.releaseExcept(["heart"]);   // the player picked another voice
+    decode({ duration: 0.5 });
+    await new Promise((r) => setImmediate(r)); await new Promise((r) => setImmediate(r));
+    assert.equal(plays, evict ? 0 : 1, evict ? "an evicted voice stays silent" : "a kept voice still plays");
+    assert.equal(pack.busy("spotter"), !evict, "an evicted line releases its channel");
+  }
+});
+
+test("#10911 G188: only a recorded line that actually plays retires the announcer intro", () => {
+  let live = true, stops = 0;
+  const announcer = { enabled: () => true, speaking: () => live, stop: () => { stops++; live = false; } };
+  const miss = radio({ covers: false, announcer });
+  assert.equal(miss.v.say("BOX BOX BOX", 5, "info"), false, "precondition: the pack cannot say this line");
+  assert.equal(stops, 0, "a line left written does not cut the intro read");
+  const hit = radio({ announcer });
+  assert.equal(hit.v.say("BOX BOX BOX", 5, "info"), true);
+  assert.equal(stops, 1, "a recorded radio line retires the intro before it plays");
+  hit.v.stop();
+});

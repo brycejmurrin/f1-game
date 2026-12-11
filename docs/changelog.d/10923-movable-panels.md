@@ -1,0 +1,1 @@
+Improved: the instant-replay controls and ADJUST BACKGROUND bar can be dragged to the top or bottom (or flipped with their ▲/▼ grip) and shrunk to one compact row, so the car or photo underneath stays visible; each panel remembers where you left it (#10923).

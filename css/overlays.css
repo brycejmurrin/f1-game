@@ -1958,16 +1958,16 @@ body[data-width="narrow"] .res-stints { width: calc(3 * var(--fs-micro)); }
 #results .res-name [data-stint-text] { white-space: normal; overflow-wrap: anywhere; }
 
 #results .res-name:has([data-stint-details]) { display: block; -webkit-line-clamp: unset; line-clamp: unset; }
-/* RESULTS STICKY, SCOPED. The shared .res-row.you is sticky top; on this sheet
-   that piled the TIME TRIAL headline (a .res-row.you outside any list) onto the
-   leaderboard's own you row, and an open TYRE STINTS fold under a sticky row
-   covered the rows after it. Here only a RANKING list's row sticks, to BOTH
-   edges: its containing block is the list, so it cannot leave it to cover the
-   story podium above, and it shows at open without results-sheet.js scrolling
-   the sheet away from the winner. An open stint fold drops it back into flow. */
+/* RESULTS STICKY, SCOPED. Only a RANKING list's .res-row.you sticks (top and
+   bottom); the TT headline stays in flow, and an open stint fold drops the row
+   back. A tall sheet reserves a --you-clear pane gap the previous row gives
+   back, so the pin cannot sit on a neighbour while the list is still entering. */
 #results-table .res-row.you { position: relative; }
 #results-table [data-results-part="ranking"] > .res-row.you { position: sticky; top: 0; bottom: 0; }
 #results-table .res-row.you:has([data-stint-details][open]) { position: relative; }
+#results .sheet[data-shape="tall"] #results-table { height: 100%; container-type: size; }
+#results .sheet[data-shape="tall"] #results-table [data-results-part="ranking"] > .res-row.you:not(:first-child) { margin-top: calc(var(--you-clear, 1) * (100cqh + 0.75 * var(--pad)) / (var(--you-clear, 1) + 1)); }
+#results .sheet[data-shape="tall"] #results-table [data-results-part="ranking"] > .res-row:has(+ .res-row.you) { margin-bottom: calc(-1 * var(--you-clear, 1) * (100cqh + 0.75 * var(--pad)) / (var(--you-clear, 1) + 1)); }
 /* The winner at open: "P1 <CODE>" beside the title, outside the scroller. */
 #results #res-winner {
   font-family: var(--font-hud); font-size: var(--fs-micro); font-weight: 700; color: var(--gold);

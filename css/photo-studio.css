@@ -41,6 +41,10 @@ body.photo-studio-open { background: var(--bg); }
 #ps-group-photo {
   display: grid; grid-template-columns: minmax(0, 1fr);
   align-items: start; gap: calc(var(--gap) * .55);
+  /* #10906: a flex item's min-width:auto is its min-content. In the review
+     sheet that min-content is 14px past #ps-body (scrollWidth 372, clientWidth
+     358) and the Frame › paints past the panel. Shrink with the pane. */
+  min-width: 0; max-width: 100%;
 }
 #ps-preview { max-height: min(29svh, 250px); }
 #ps-background-slot { margin: 0; }
@@ -80,6 +84,17 @@ body[data-density="compact"] #ps-panel button[data-step] {
    min-height only: landscape already met --tap and must not shrink. */
 #ps-panel :is(#ps-subject, #ps-aspect, #ps-grid-select, #ps-postcard, #ps-tod, #ps-weather, #ps-look-room, #ps-look-crew, #ps-look-mood, #ps-resolution) {
   min-height: max(var(--tap), var(--tap-paint));
+}
+/* #10906 portrait: the shared select is flex 0 1 8rem and may shrink to 4rem.
+   On a phone sheet that paints ~90px, so FULL SCENE reads FULL SCEN (the
+   glyphs need ~125px). Size to the longest option and do not shrink; the
+   set-row already wraps when the cluster no longer fits beside its label.
+   max-width lets a wrapped cluster use the row without clipping a wide one. */
+#ps-panel :is(#ps-subject, #ps-aspect, #ps-grid-select, #ps-postcard, #ps-tod, #ps-weather, #ps-look-room, #ps-look-crew, #ps-look-mood, #ps-resolution) {
+  flex: 0 0 auto;
+  width: max-content;
+  min-width: max-content;
+  max-width: 100%;
 }
 #ps-panel .tune-row { display: flex; flex-direction: column; gap: calc(var(--gap) * .5); }
 /* Circuit position: ◀ slider ▶ on one line; the nudges are square tap targets at the house floor. */
@@ -123,7 +138,7 @@ body[data-density="compact"] #ps-panel #ps-pos-row > [data-nudge] { min-width: v
 #ps-panel summary { min-height: var(--tap); padding-block: calc(var(--gap) * .5); cursor: pointer; font-weight: 700; font-size: var(--fs-micro); }
 #ps-context, #ps-help, #ps-message { margin: 0; font-size: var(--fs-micro); }
 #ps-message { color: var(--dim); }
-#ps-preview { width: 100%; object-fit: contain; border-radius: var(--r-md); }
+#ps-preview { width: 100%; min-width: 0; object-fit: contain; border-radius: var(--r-md); }
 #ps-library > div { display: flex; gap: var(--gap); flex-wrap: wrap; margin-top: var(--gap); }
 #ps-library img { width: 100%; max-height: 160px; object-fit: contain; }
 #ps-guide { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 100%; height: 100%; border: thin solid var(--text); box-shadow: 0 0 0 100vmax color-mix(in oklab, var(--bg) 45%, transparent); pointer-events: none; }
@@ -220,6 +235,17 @@ body.photo-mode.photo-studio-open .pc-look-wrap { left: auto; right: calc((var(-
   body.photo-mode.photo-studio-open .pc-altcol .pc-btn { width: max(56px, var(--tap-min)); height: max(56px, var(--tap-min)); }
 }
 #photo-studio[data-review="true"] { pointer-events: auto; }
+/* #10906 landscape review: Frame and Caption move into #ps-review-frame, in the
+   1.4fr column. Label + select + two tap-floor chevrons are the 14px that
+   make #ps-body scrollWidth 372 against clientWidth 358, so the › (painted
+   ~x 748–802) crosses the panel edge (~793). Give the cluster the whole
+   column and let it wrap: chevrons stay at --tap / --tap-paint, the value
+   takes the next line instead of leaving the pane. */
+#photo-studio[data-review="true"] #ps-review-frame > div > div:has(> select) {
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  max-width: 100%;
+}
 body.photo-mode.photo-studio-open:has(> #photo-studio[data-review="true"]) > #photo-controls { visibility: hidden; }
 @media (max-height: 500px) and (min-width: 641px) {
   #photo-studio[data-review="true"] #ps-panel { width: min(580px, calc(78 * var(--vwz))); }

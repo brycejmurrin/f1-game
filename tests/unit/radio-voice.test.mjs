@@ -1204,7 +1204,7 @@ test("setting radio volume to zero stops its live squelch and cannot revive a st
   assert.equal(v.setVolume(0), 0);
   assert.equal(sources[0].stops.at(-1), actx.currentTime, "mute stops the live BufferSource immediately");
   assert.equal(v.debug().squelch.cut, true);
-  assert.equal(synth.calls.length, speechCalls, "squelch mute does not cancel or redesign legacy speech");
+  assert.deepEqual(synth.calls.slice(speechCalls).map((c) => c.m), ["cancel"], "mute ends the line it was speaking (#10911 G185)");
   lateClose(); advance(closeAt + 1);
   assert.equal(sources.length, 1, "no source or audible volume floor after mute");
   assert.equal(peaks.length, 1); assert.ok(!v.debug().squelch.fired.includes("close"));
@@ -1228,8 +1228,8 @@ test("setting radio volume to zero stops its live squelch and cannot revive a st
   v.setVolume(0);
   assert.equal(timers.has(replacementClose), false,
     "stale close must not erase the replacement handle before mute cancels its timer");
-  assert.equal(timers.has(speechDeadline), true, "mute preserves the legacy speech deadline task");
-  assert.equal(synth.calls.length, beforeMute, "only owned squelch is canceled");
+  assert.equal(timers.has(speechDeadline), false, "mute ends the line, so its deadline goes with it (#10911 G185)");
+  assert.deepEqual(synth.calls.slice(beforeMute).map((c) => c.m), ["cancel"], "mute cancels only the radio's own line");
 });
 
 test("mute invalidates squelch for accepted speech still waiting on its lead", (t) => {
@@ -1238,8 +1238,8 @@ test("mute invalidates squelch for accepted speech still waiting on its lead", (
   assert.equal(v.say("BOX BOX BOX", 3, "info", 0.43), true);
   v.setVolume(0); v.setVolume(0.8); advance(430);
   assert.equal(sources.length, 0, "a pre-mute delayed line cannot re-arm bursts after unmute");
-  assert.equal(synth.calls.filter((call) => call.m === "speak").length, 1,
-    "the change leaves the accepted legacy speech task intact");
+  assert.equal(synth.calls.filter((call) => call.m === "speak").length, 0,
+    "mute drops accepted speech still waiting on its lead (#10911 G185)");
   advance(1400); assert.equal(sources.length, 0);
   assert.equal(v.say("TYRES AT 50%", 3, "info"), true); advance(1400);
   assert.equal(sources.length, 1, "fresh positive-volume speech can arm its frame");
@@ -1260,7 +1260,7 @@ test("selective focus follows actual audible synth start and rejects stale mute/
   const next = utterances.at(-1); next.onstart(); assert.equal(held.size, 1);
   first.onend(); assert.ok(held.has(next), "stale end cannot release replacement");
   gen++; held.clear(); next.onstart(); assert.equal(held.size, 0, "rebuilt context rejects old onstart");
-  v.setVolume(0); v.say("BOX BOX BOX", 3, "info"); advance(0);
+  v.setVolume(0); assert.equal(v.say("BOX BOX BOX", 3, "info"), false, "zero volume refuses the line (#10911 G186)"); advance(0);
   utterances.at(-1).onstart(); assert.equal(held.size, 0, "zero-volume synth never focuses");
   v.setVolume(0.8); G.soundOn = false; utterances.at(-1).onstart(); assert.equal(held.size, 0);
 });
@@ -1625,4 +1625,73 @@ test("AudioHost: on the title stub radio-voice queues its layer once for the eng
   run();   // a re-evaluation replaces its row
   assert.deepEqual(Array.from(ga._layerQueue, (r) => r.name), ["radio-voice"]);
   assert.equal(typeof ga._layerQueue[0].hooks.bindHost, "function");
+});
+
+// ── #10911 / #10912: volume 0, the intro channel and a stale queued card ────
+
+test("#10911 G185: setVolume(0) mid-line ends the line and lifts the duck", async () => {
+  const { RV: R, G, synth, ctx } = load({ stored: { radioVoice: true } });
+  const ducks = []; ctx.GameAudio.setRadioDuck = (on) => ducks.push(on);
+  const v = R.create(G);
+  assert.equal(v.say("BOX BOX BOX", 3, "info"), true);
+  await flush();
+  assert.equal(ducks.at(-1), true, "precondition: the line ducks the mix");
+  assert.equal(v.busy(), true);
+  v.setVolume(0);
+  assert.equal(ducks.at(-1), false, "volume 0 lifts the duck");
+  assert.equal(v.busy(), false, "volume 0 ends the line");
+  assert.equal(synth.calls.at(-1).m, "cancel", "the spoken line is cancelled, not left to run out");
+});
+
+test("#10911 G186: at volume 0 plan() refuses and say() neither ducks nor speaks", async () => {
+  assert.equal(P({ volume: 0 }).speak, false);
+  assert.equal(P({ volume: 0 }).reason, "muted");
+  assert.equal(P({ volume: 0.5 }).speak, true, "any audible volume still speaks");
+  const { RV: R, G, synth, ctx } = load({ stored: { radioVoice: true } });
+  const ducks = []; ctx.GameAudio.setRadioDuck = (on) => ducks.push(on);
+  const v = R.create(G);
+  v.setVolume(0);
+  assert.equal(v.say("BOX BOX BOX", 3, "info"), false);
+  await flush();
+  assert.equal(ducks.filter(Boolean).length, 0, "no duck under a line nobody hears");
+  assert.equal(synth.calls.filter((c) => c.m === "speak").length, 0, "nothing reaches speechSynthesis");
+  assert.equal(v.debug().last.reason, "muted");
+});
+
+test("#10911 G188: a radio line that speaks retires a playing announcer intro", async () => {
+  const { RV: R, G } = load({ stored: { radioVoice: true } });
+  let live = true, stops = 0;
+  G.announcer = { enabled: () => true, speaking: () => live, stop: () => { stops++; live = false; } };
+  const v = R.create(G);
+  assert.equal(v.say("BOX BOX BOX", 3, "info"), true);
+  assert.equal(stops, 0, "the line waits out its cue first");
+  await flush();
+  assert.equal(stops, 1, "the intro read stops as the radio speaks");
+  assert.equal(v.say("TYRES AT 50%", 3, "info"), true); await flush();
+  assert.equal(stops, 1, "an idle announcer is left alone");
+  live = true; v.setVolume(0);
+  assert.equal(v.say("BOX BOX BOX", 3, "info"), false); await flush();
+  assert.equal(stops, 1, "a refused line does not cut the intro");
+});
+
+test("#10912 G187: a stale higher-priority queued card does not blank the live banner", () => {
+  const bctx = vm.createContext({ performance: { now: () => 0 }, RadioVoice: RV, GameAudio: { radioLeadS: () => 0, radioSting() {} } });
+  vm.runInContext(read("js/race/announce-banner.js"), bctx, { filename: absSrc("js/race/announce-banner.js") });
+  const els = { announceText: { textContent: "" }, announceWho: { textContent: "" }, announceNum: { textContent: "" },
+    announce: { className: "", hidden: true, dataset: {} }, announceLive: { textContent: "" } };
+  const said = [];
+  const banner = vm.runInContext("AnnounceBanner", bctx).create({
+    els: () => els, player: () => ({ name: "A B", num: 1 }), state: () => "race", hudProfile: () => "standard",
+    camMode: () => 0, camModes: () => [{ id: "chase" }], history: () => null,
+    radioVoice: () => ({ say: (msg) => { said.push(msg); return false; } }),
+  });
+  assert.equal(banner.announce("TYRES AT 50%", 6, "info"), true);
+  let valid = true;
+  assert.equal(banner.announce("PENALTY WARNING", 3, "penalty-warn", () => valid), true, "queued behind the floor");
+  valid = false;   // its moment passes before the floor runs out
+  for (let i = 0; i < 40; i++) banner.tick(0.1);   // past the 3 s floor, inside the live card's life
+  assert.equal(els.announce.hidden, false, "the live card stays up");
+  assert.equal(els.announceText.textContent, "TYRES AT 50%");
+  assert.ok(banner.t > 0, "the live card keeps its time");
+  assert.deepEqual(said, ["TYRES AT 50%"], "the stale card never spoke");
 });

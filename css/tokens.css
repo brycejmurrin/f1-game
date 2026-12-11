@@ -1045,7 +1045,7 @@ html, body {
 
 /* Full-screen layer height (#8113, docs/notes/IOS-STANDALONE-FILL-2026-12-02.md) */
 :root { --vp-fill-h: 100%; }
-@media (display-mode: standalone) {
+@media (display-mode: standalone), (display-mode: fullscreen) {
   :root { --vp-fill-h: min(100lvh, calc(100% + env(safe-area-inset-top, 0px))); }
   html { min-height: var(--vp-fill-h); }
   #game, #fx-droplets { bottom: auto; }

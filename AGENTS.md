@@ -99,10 +99,11 @@ worker asks with `needs-decision` + one comment, never at turn end; the orchestr
 Bryce's (`hold`, merges, PROTECTED `config-ok`, secrets, device acts, ratchet raises over budget): AskUserQuestion
 while he is on (D-066), else Needs. A hook or classifier denial is final for that action. An orchestrator does
 reversible things without asking and reports after; it never merges or changes a label Bryce set.
-WORKERS NEVER CANCEL AN ACTIONS RUN; the orchestrator cancels, re-runs failed jobs or dispatches with `gh api` REST, each act
-logged (skill `steward` §CI, D-064).
-Launches: skill `dispatcher`; a launched session loads skill `steward` with the Skill tool.
-Worker grant (Bryce, Grok Bot 2026-11-30): workers may `gh api` REST (D-063) claim (`claimed` + comment) and on their PR set `lane:*`, `needs-owner`, `needs-decision`, `land` once ready-gate exits 0; not Bryce-set labels (D-062). Codex adds `land` after `ship-pr` when its thread ended (D-065).
+WORKERS NEVER CANCEL AN ACTIONS RUN; the orchestrator cancels, re-runs failed jobs or dispatches, each act
+logged (steward §CI, D-064).
+Launches: skill `dispatcher`; a launched session loads skill `steward` (Skill tool). Any host reviews or adopts any
+PR by one test (steward `lease.md`).
+Worker grant (Bryce, Grok Bot 2026-11-30): workers may claim (`claimed` + comment) and on their PR set `lane:*`, `needs-owner`, `needs-decision`, `land` once ready-gate exits 0; not Bryce-set labels (D-062). Codex adds `land` after `ship-pr` when its thread ended (D-065).
 
 ## Agent extensions
 Available workflows are skills (index `.claude/skills/README.md`; Codex mirror `.agents/skills`); subagents

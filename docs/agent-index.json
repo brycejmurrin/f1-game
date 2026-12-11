@@ -1875,6 +1875,7 @@
         "tests/unit/hud-inputs.test.mjs",
         "tests/unit/hud-layout-hidden.test.mjs",
         "tests/unit/hud-layout.test.mjs",
+        "tests/unit/hud-mirror-pill-10907.test.mjs",
         "tests/unit/hud-pins.test.mjs",
         "tests/unit/hud-portrait-cluster.test.mjs",
         "tests/unit/hud-race-keep-5678.test.mjs",
@@ -1974,6 +1975,7 @@
         "tests/unit/onboard.test.mjs",
         "tests/unit/pad-calibrate.test.mjs",
         "tests/unit/pad-haptics.test.mjs",
+        "tests/unit/pad-loss-lbrb-10865.test.mjs",
         "tests/unit/pad-menu-takeover-gap.test.mjs",
         "tests/unit/pad-predicates.test.mjs",
         "tests/unit/pause-resume-fence.test.mjs",
@@ -5949,6 +5951,11 @@
       "path": "js/ui/onboard.js",
       "global": "Onboard",
       "roster": "tag"
+    },
+    {
+      "path": "js/ui/panel-dock.js",
+      "global": "PanelDock",
+      "roster": "LAZY_UI_PRESETS"
     },
     {
       "path": "js/ui/pause-opts.js",

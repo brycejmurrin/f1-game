@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-11 — PR #<n> (cursor/cockpit-mirror-pill-gap-9e5f13): portrait #hud-mirror cap clears #btn-cam (#10907)
+
+`css/hud.css codeLines` 2318 → **2329** (+11). Deliberate raise past the absorb: a portrait-phone rule caps `--mir-w` so the centred mirror's painted right edge stops left of `#btn-cam`.
+`css/hud.css lines` 2594 → **2606** (+12). Deliberate raise past the absorb: the same cap and the comment that names the pill tokens.
+Fragment: `ratchets.d/cursor--cockpit-mirror-pill-gap-9e5f13.json`.
 ## 2026-12-10 — PR #<n> (cursor/wheel-blur-lens-gate-d6a9): Lens-scaled wheel spin blur and compound stripe so a narrow TV lens matches the LOD tier (#10724).
 
 `(tree) eagerCodeBytes` 4058557 → **4058616** (+59). Deliberate raise past the absorb: `js/car/car-wheels.js` scales the compound-stripe and spin-blur gates by `FieldLod.lensK2(fovY)` (one distance, two gates) so a narrow TV lens agrees with the LOD tier.
@@ -20,6 +25,10 @@ Fragment: `ratchets.d/cursor--race-rules-jumpstart-pit-handback-e2a5f1.json`.
 
 `(tree) eagerCodeBytes` 4061573 → **4062251** (+678). The sign-flip blend in `js/track/core/surface.js` starts from `|a-b|` and searches up to 24 more nodes, keeping the radius whose seam holds the 5% edge-grade cap. Inside the 5000 B absorb.
 Fragment: `ratchets.d/cursor--surface-grade-jump-8d3c15.json`.
+## 2026-12-10 — PR #<n> (cursor/pad-polling-lbrb-9b7d20): polling-only controller loss reports like an unplug, and a menu-layer LB/RB is consumed (#10865)
+
+`(tree) eagerCodeBytes` 4061573 → **4061810** (+237). Deliberate raise past the absorb: eager `js/input/input.js` clears the driving pad and reports the loss when a controller disappears by polling expiry, and eager `js/input/pad-menu.js` consumes LB/RB under a menu layer so a rebound shoulder does not drive after the menu closes.
+Fragment: `ratchets.d/cursor--pad-polling-lbrb-9b7d20.json`.
 
 ## 2026-12-10 — PR #10599 (claude/career-dsq-predicate-10580): one DSQ predicate, Career.scored (#10580)
 

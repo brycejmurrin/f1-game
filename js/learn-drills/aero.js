@@ -82,10 +82,12 @@ const AeroDrill = (function () {
       const x = 140, y = 24, scaleX = 13, scaleY = 2.9;
       const px = Math.round(M4.clamp(x + offset * scaleX, 14, 266));
       const py = Math.round(M4.clamp(y + gap * scaleY, 12, 126));
-      if (px === lastX && py === lastY) return;
+      // The level first (#10710 L4): RE-RUN IN CFD AIR at a parked pose must still redraw the footprint.
+      const stale = !footprint || footLevel !== G.raceDirtyAir;
+      if (!stale && px === lastX && py === lastY) return;
       lastX = px;
       lastY = py;
-      if (!footprint || footLevel !== G.raceDirtyAir) {
+      if (stale) {
         footLevel = G.raceDirtyAir;
         footprint = document.createElement("canvas");
         footprint.width = scope.width;
@@ -262,7 +264,7 @@ const AeroDrill = (function () {
       return true; // the drill owns the road markings on this approach
     }
 
-    function hide() { root.hidden = true; }
+    function hide() { root.hidden = true; lastX = lastY = undefined; }   // a reopened scope paints its first pose
     return { draw, hide, car: () => demo, remove: () => root.remove() };
   }
 

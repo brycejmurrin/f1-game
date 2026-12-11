@@ -572,7 +572,15 @@ const ReplayBuf = (function () {
     }
     function showDock() {
       const d = ensureDock();
-      if (d) d.hidden = false;
+      if (d) { d.hidden = false; dockMover(d); }
+    }
+    // MOVE / FOLD (#10923): PanelDock (lazy, js/ui/panel-dock.js) adds the grip and fold buttons; attach is idempotent.
+    function dockMover(d) {
+      const go = () => PanelDock.attach(d, { id: "replay", label: "replay controls" });
+      if (typeof PanelDock !== "undefined") return go();
+      if (typeof ScriptLoader === "undefined") return;
+      ScriptLoader.create().load(["js/ui/panel-dock.js"], [], { strict: true })
+        .then(() => typeof PanelDock !== "undefined" && go(), (e) => Log.warn("game", "replay dock mover did not load: " + (e && e.message || e)));
     }
     function hideDock() {
       if (typeof document === "undefined") return;

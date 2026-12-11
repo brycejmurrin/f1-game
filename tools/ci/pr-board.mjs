@@ -67,7 +67,8 @@
  * Hand-off has no owner (`none`: no owner line, `owner: none`, `owner: released …`);
  * `OWNER-UNKNOWN #n …` when saved pages do not list the owner; `UNOWNED-DEAD #n …` when the pages show the session archived, failed or disconnected
  * (child-health sessionDeath; #1780 c7405520684 rank 4). --json's `ownerless` joins both with the owner words
- * (`landing`, `released`, `none`, `bot:`, empty) into the sentinel's one reconcile test. A cursor:/codex:/grok: owner's liveness is unknown here and is skipped. The LIGHT routine
+ * (`landing`, `released`, `none`, `bot:`, empty) into the sentinel's one reconcile test (also true for a train/ PR and a ready `land`
+ * cursor:/codex:/grok: row, #10886; `ownerlessDraft` names a draft's dead owner). A cursor:/codex:/grok: owner's liveness is unknown here and is skipped. The LIGHT routine
  * sends each one to the PR sentinel as `WATCH #n` (skill `dispatcher` orchestrator-brief §Standing routines): on
  * 2026-12-01 nine open PRs named an archived owner and their events reached nobody. --json adds `ownerGone` per row.
  * AT-LAND (2026-12-08 00:19Z: 18 OWNER-GONE lines a cycle for landing PRs whose owners were archived by design): a
@@ -591,17 +592,35 @@ export function liveSentinel(sessions, recorded = new Set()) {
   return null;
 }
 
-/** The PR sentinel's reconcile test (orchestrator-brief §PR sentinel, HOW 4b): does this open row need a watcher?
- *  Never a draft or a cursor:/codex:/grok: row (those hosts' leases are watched by their own rules). True for an
+/** The PR sentinel's reconcile test (pr-sentinel.md HOW 4b): does this open row need a watcher?
+ *  A train/ PR always (the land machinery owns it, nobody subscribes: #10886 scope add c). A ready `land` row leased
+ *  to cursor:/codex:/grok: too (those hosts never subscribe here, pr-sentinel.md §Scope; #10886 a); their drafts and
+ *  their ready rows without `land` stay null, as does any other draft (ownerlessDraft reports a dead one). True for an
  *  owner line that names no live owner by its words (`landing …`, `released …`, `none`, `bot:`, empty), and, with
  *  saved sessions (`gone` = this row's ownerGone entry), for a dead or archived owner session. An unlisted owner is unknown. A bare
  *  `cloud:session_…` is NOT proof of a live owner (retro #8584 D1). null when the row is a draft or foreign. Pure. */
 export function ownerless(row, gone = null) {
-  if (!row || row.draft) return null;
+  if (!row) return null;
+  if (/^train\//.test(String(row.branch || ""))) return true;
+  if (row.draft) return null;
   const owner = String(row.owner || "-").trim();
-  if (FOREIGN_OWNER.test(owner) || gone?.why === "missing") return null;
+  if (FOREIGN_OWNER.test(owner)) return row.land ? true : null;
+  if (gone?.why === "missing") return null;
   if (owner === "-" || owner === "" || /^(?:landing|released|none)\b/i.test(owner) || /^bot:/i.test(owner)) return true;
   return !!gone;
+}
+
+/** A draft whose Claude owner session the saved pages read archived, failed or disconnected → that word, else null
+ *  (#10886 b): nobody subscribes to a draft, so the sentinel reports it once per head instead (pr-sentinel.md HOW 4b).
+ *  Not a train/ PR, a foreign owner or an unlisted session. Pure. */
+export function ownerlessDraft(row, sessions) {
+  if (!row?.draft || !sessions || /^train\//.test(String(row.branch || ""))) return null;
+  const owner = String(row.owner || "-").trim();
+  if (FOREIGN_OWNER.test(owner)) return null;
+  const session = ownerSession(owner);
+  if (!session) return null;
+  const s = (sessions || []).find((x) => x?.id && sessionKey(x.id) === sessionKey(session));
+  return (s && sessionDeath(s)) || null;
 }
 
 /** A Hand-off owner on another host (cursor:, codex:, grok:), with or without the `landing` word. */
@@ -785,8 +804,9 @@ closed or merged number with a stderr note; a single --pr that is not open exits
 --sessions (repeatable: every page of list_sessions {mine:true}) adds one \`UNOWNED-DEAD #n <owner> (archived|failed|disconnected) → WATCH #n\`
 line per open PR whose Hand-off owner session child-health's DEAD test reads dead, and one \`OWNER-GONE #n <owner> (none) → WATCH #n\`
 per unowned PR. OWNER-UNKNOWN flags an unlisted owner for reconciliation. --json adds ownerGone. A \`land\` PR whose owner is archived or none
-folds into ONE \`AT-LAND …\` line naming the live sentinel (tagged on the pages, or --state's \`sentinel\` id): expected, no WATCH. --json always adds \`ownerless\` (true|false; null for a
-draft, a cursor:/codex:/grok: row, or an unlisted owner): the PR sentinel's reconcile test, which counts a dead owner only with --sessions.
+folds into ONE \`AT-LAND …\` line naming the live sentinel (tagged on the pages, or --state's \`sentinel\` id): expected, no WATCH. --json always adds \`ownerless\` (true|false; true for a
+train/ PR and a ready \`land\` cursor:/codex:/grok: row; null for a draft, another foreign row, or an unlisted owner): the PR sentinel's reconcile
+test, which counts a dead owner only with --sessions; with --sessions also \`ownerlessDraft\` (archived|failed|disconnected for a draft whose owner session is dead, else null).
 
 --brief prints ONE line per PR (state, ci, ready, merge, suggestion, sha7, plan done/total, owner session, flags, why, the Plan's now: item),
 then one \`FOREIGN-LAPSED #n <owner> (<why>) → <runner>\` line per cursor:/codex:/grok:-owned PR whose lease lapsed, whose
@@ -861,7 +881,7 @@ Exit 0 printed, 1 --alarm hit, 2 bad args, 3 token or the open-PR list read fail
   const foreign = foreignLapsed(v.rows);
   const foreignBy = new Map(foreign.map((f) => [f.number, f]));
   if (args.brief) console.log(brief(v, { sync, needsOrch }));
-  else if (args.json) console.log(JSON.stringify({ rows: v.rows.map((r) => ({ ...r, ...(sync[r.number] ? { sync: sync[r.number] } : {}), foreignLapsed: foreignBy.get(r.number) || null, ownerless: ownerless(r, goneBy.get(r.number) || null), ...(sessionRows ? { ownerGone: goneBy.get(r.number) || null } : {}) })) }, null, 2));
+  else if (args.json) console.log(JSON.stringify({ rows: v.rows.map((r) => ({ ...r, ...(sync[r.number] ? { sync: sync[r.number] } : {}), foreignLapsed: foreignBy.get(r.number) || null, ownerless: ownerless(r, goneBy.get(r.number) || null), ...(sessionRows ? { ownerGone: goneBy.get(r.number) || null, ownerlessDraft: ownerlessDraft(r, sessionRows) } : {}) })) }, null, 2));
   else {
     console.log(render(v));
     for (const n of Object.keys(sync)) console.log(`#${n} ${syncLine(n)}`);

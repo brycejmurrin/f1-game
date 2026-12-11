@@ -130,7 +130,10 @@ function seatColor(G, c) { return c.team && c.team.color ? G.cssCol(c.team.color
 // 844x390 phone opened the sheet ~1260px down with the podium and the winner
 // off-screen. The ranking list's .res-row.you sticks to BOTH edges of the
 // scroller (css/overlays.css), so it shows once its list is in view without
-// moving the sheet. Double-rAF: endRace shows #results after buildResults returns.
+// moving the sheet. On a tall sheet a --you-clear margin (the row before YOU
+// gives the same margin back) keeps that pin off the neighbour it used to
+// cover while the list is still entering (#10903). Double-rAF: endRace shows
+// #results after buildResults returns.
 function resultsAtTop(table) {
   if (!table) return;
   const run = () => { table.scrollTop = 0; };

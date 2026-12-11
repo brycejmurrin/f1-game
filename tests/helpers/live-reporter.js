@@ -317,6 +317,18 @@ class LiveReporter {
     process.stdout.write(line + "\n");
   }
 
+  /** Worker stdout and stderr. `printsToStdio()` is true, so Playwright does not
+   *  add the line reporter, and a passing test's `console.log` (including a
+   *  `::warning` workflow command, #10894) never reached the Actions step log.
+   *  The chunk is written unchanged so a command stays at column 0. */
+  onStdOut(chunk) { this.forwardStdio(chunk, process.stdout); }
+  onStdErr(chunk) { this.forwardStdio(chunk, process.stderr); }
+
+  forwardStdio(chunk, stream) {
+    if (chunk == null || chunk.length === 0) return;
+    stream.write(chunk);
+  }
+
   printsToStdio() { return true; }
 }
 
