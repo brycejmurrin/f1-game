@@ -1,0 +1,1 @@
+Fixed: touch pause respects the ghost-tap shield; double-tapping a lazy settings tab no longer stacks twice; parc fermé ceremony layer takes focus; held Escape after Preview no longer discards layout edits; daily challenge share card and text report the same streak before today's lap.

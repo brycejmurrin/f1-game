@@ -55,6 +55,8 @@
 //             own removal vetoes agent re-adds), and newer than the last push touching a ratchet file.
 //             Per-file ceilings (`files`, the commit hook's --auto-raise) are not this row's. Bryce's pick, 2026-11-11
 //             ~09:10Z: "Build the check (Recommended)" (#5405 option b; .claude/rules/game-code.md).
+//   memory    `.claude/memory/` edits carry the `memory-change: <reason>` body marker or the `memory-change` label
+//             (ready-gate.mjs memoryVerdict, the same rule the ready flip checks; #10709 H1-6); a train reads it per car
 //   gen       clean merge onto the current base tip; `gen:check` passes and the scenery catalog builds there
 //   ratchets  tools/check/ratchets.mjs and the whole-tree count tests hold on that same merge result
 //             (two PRs under a ceiling alone can be over it together, #3236 + #3237, 2026-10-20)
@@ -78,7 +80,7 @@
 // The `distance` row (merge-base at most N game merges behind the tip) was retired 2026-11-03 (plan §6): gen and
 // ratchets already run on the real merge result, which is what catches composition reds; the row only bought syncs.
 //
-// `--trusted` evaluates only the rows that run no code from the PR (open, hold, plan, ci, base, config, raise): GitHub reads only,
+// `--trusted` evaluates only the rows that run no code from the PR (open, hold, plan, ci, base, config, raise, memory): GitHub reads only,
 // nothing checked out or run. land.yml's `trusted-rows` job runs it, so `post` never takes those rows from the
 // artifact of the leg that ran the PR's scripts (WP-L2).
 //
@@ -96,13 +98,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { api, DEPLOY } from "./github-api.mjs";
-import { planVerdict, nowHint } from "./ready-gate.mjs";
+import { memoryVerdict, planVerdict, nowHint } from "./ready-gate.mjs";
 import { renderPkg } from "../gen/gen-test-groups.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
 import { AGENT_APP_SLUG, OWNER, byAgent, byOwner, describeActor, holdLiftShadow, labelEvents, newestLabelEvent, ownerSet, scriptedShadow } from "./lib/provenance.mjs";
 import { readDeployTip } from "./lib/deploy-tip.mjs";
 import { runTipGate, tipView, ownWorktreePath, gitReason } from "./lib/tip-gate.mjs";
-import { ciEvidenceKey, landCiEvidence } from "./lib/land-ci-evidence.mjs";
+import { ciEvidenceKey, isRedJob, landCiEvidence, redLabel } from "./lib/land-ci-evidence.mjs";
 import { TRAIN_PREFIX, trainManifest, trainRow, verifyTrain, boardedTrainOf, RETEST_BROAD, treeDiffPaths } from "./merge-train.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -158,7 +160,7 @@ export const configFiles = (files) => (files || []).filter(isConfigPath);
 /** The paths a pulls/<n>/files or compare row names: `filename`, and `previous_filename` for a rename. Pure. */
 export const filePaths = (rows) => (rows || []).flatMap((f) => [f?.filename, f?.previous_filename]).filter(Boolean);
 /** Row order, which is also print order. */
-export const ROWS = Object.freeze(["open", "hold", "plan", "ci", "base", "config", "raise", "gen", "ratchets", "retest"]);
+export const ROWS = Object.freeze(["open", "hold", "plan", "ci", "base", "config", "raise", "memory", "gen", "ratchets", "retest"]);
 /** The rows that need the throw-away merge (git + the merge result's code); `--trusted` evaluates none of them. */
 export const LOCAL_ROWS = Object.freeze(["gen", "ratchets", "retest"]);
 /** The rows `--trusted` evaluates: none of them runs code from the PR. */
@@ -641,6 +643,15 @@ export function planRow(body, author = "") {
   return row(true, p.state === "none" ? "no ## Plan checklist in the body (a fold bot's PR)" : `Plan closed (${p.items} items)`);
 }
 
+/** memory: `.claude/memory/` edits carry the `memory-change: <reason>` body marker or the `memory-change` label
+ *  (ready-gate.mjs memoryVerdict, the one rule; docs/notes/AGENT-MEMORY.md), so a PR that edited the tracked memory
+ *  after its ready flip, or flipped without ready-gate, is caught at land (#10709 H1-6). A trusted row: it reads the
+ *  PR's file list, body and labels from GitHub, no PR code. Pure. */
+export function memoryRow(files, body = "", labels = []) {
+  const m = memoryVerdict(files, { body: body || "", labels: (labels || []).map((l) => (typeof l === "string" ? l : l?.name || "")) });
+  return row(m.code === 0, m.evidence);
+}
+
 /**
  * ci: the required check-run on the head from `app` (CI_APP), newest attempt (highest id), success only. `suites`
  * (a Set of check-suite ids of the ci.yml workflow runs on the head) pins it to ci.yml: a check-run of
@@ -781,8 +792,9 @@ export function generatedPkgCheck({ head, base, request }) {
   return generatedPkgVerdict({ basePkg, headPkg, baseGroups: baseGroups.text, headGroups: headGroups.text });
 }
 
-/** Job conclusions that make an earlier attempt red (a cancelled or skipped job is not a failure). */
-const RED_JOB = new Set(["failure", "timed_out", "startup_failure"]);
+// A job that makes an earlier attempt red is land-ci-evidence.mjs isRedJob, the one shared rule (#10589): `failure`,
+// `timed_out`, `startup_failure`, or a `cancelled` job whose started_at → completed_at reached its ci.yml
+// `timeout-minutes` (GitHub reports a timeout kill as `cancelled`). A superseded cancel (#8501) or a skip is not red.
 
 /**
  * ci.yml's DERIVED jobs: a `failure` of one only restates another job's result, so it is not a failure of its own
@@ -838,22 +850,24 @@ const OK_JOB = new Set(["success", "skipped", "neutral"]);
  *  - it is a DERIVED_CI_JOBS job that concluded `failure`, any failed step it reports is its restating step, AND the
  *    attempt holds a job it restates (`of`) that did not pass: failed, cancelled or stopped. With no such job the
  *    aggregator failed for a reason of its own and stays red.
- * `timed_out` and `startup_failure` are never derived. Rule 9 is unchanged: any other red job refuses. Pure.
+ * `timed_out`, `startup_failure` and a cancel at its timeout are never derived. Rule 9 is unchanged: any other red job
+ * refuses. `timeouts`: the ci.yml timeout table (land-ci-evidence ciJobTimeouts; default the checkout's ci.yml). Pure
+ * given `timeouts`.
  */
-export function rootFailures(jobs) {
+export function rootFailures(jobs, timeouts) {
   const rows = (jobs || []).map((j) => ({ j, name: String(j?.name || "").replace(/^ci \/ /, "") }));
   const spec = (name) => Object.values(DERIVED_CI_JOBS.jobs).find((d) => d.names.includes(name));
   const red = [];
   let derived = 0;
   for (const { j, name } of rows) {
-    if (!RED_JOB.has(j?.conclusion)) continue;
+    if (!isRedJob(j, timeouts)) continue;
     const steps = failedSteps(j);
     const d = j.conclusion === "failure" ? spec(name) : undefined;
     const stopped = j.conclusion === "failure" && !d && steps.length > 0 && steps.every((s) => s.startsWith(DERIVED_CI_JOBS.earlyExitStep));
     const restates = !!d && steps.every((s) => s === d.step)
       && rows.some((o) => o.j !== j && !OK_JOB.has(o.j?.conclusion) && (!d.of.length || d.of.some((p) => o.name.startsWith(p))));
     if (stopped || restates) derived++;
-    else red.push({ name: j.name, conclusion: j.conclusion });
+    else red.push({ name: j.name, conclusion: redLabel(j, timeouts) });
   }
   return { red, derived };
 }
@@ -1516,8 +1530,9 @@ export function evaluate({ pr, sha = "", request = api, root = ROOT, localMerge 
   // A merge train (tools/ci/merge-train.mjs; docs/notes/MERGE-TRAIN-2026-11-18.md): its config and raise rows are
   // its cars' own rows, read per car, after proving the head is exactly the clean fold of those car heads onto a deploy-branch commit.
   const isTrain = String(pull.head?.ref || "").startsWith(TRAIN_PREFIX);
+  let t = null;
   if (isTrain) {
-    const t = trainCheck({ pr, pull, head, base, request, root, owner });
+    t = trainCheck({ pr, pull, head, base, request, root, owner });
     if (t.error) return { error: t.error };
     rows.config = row(t.ok, t.evidence);
     rows.raise = row(t.ok, t.ok ? "read per car (each car's own raise row, config row above)" : "not evaluated: the train's car rows refused (config row)");
@@ -1560,6 +1575,9 @@ export function evaluate({ pr, sha = "", request = api, root = ROOT, localMerge 
     const raise = raiseRow({ pr, head, headRef: pull.head?.ref || "", base: baseTip, root, changed: filePaths(files.rows), labels: pull.labels, events: ev.rows, owner, request, credited: credited?.sha || "" });
     if (raise.error) return { error: raise.error };
     rows.raise = raise;
+    rows.memory = memoryRow(filePaths(files.rows), pull.body, pull.labels);
+  } else {
+    rows.memory = row(t.ok, t.ok ? "read per car (each car's own memory row, config row above)" : "not evaluated: the train's car rows refused (config row)");
   }
   if (generated) rows.config = { ...rows.config, evidence: `${rows.config.evidence}; ${generated.ok ? generated.evidence : `package.json counted as a config edit: ${generated.evidence}`}` };
   let tip = "", local = null;

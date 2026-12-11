@@ -25,8 +25,30 @@ const SceneryPitBays = (function () {
     return { pos: narrow(m.pos, Float64Array), nrm: narrow(m.nrm, Float64Array), col: narrow(m.col, Float32Array),
              mat: narrow(m.mat, mx < 256 ? Uint8Array : Uint16Array), idx: narrow(m.idx, hi < 65536 ? Uint16Array : Uint32Array) };
   }
-  const lowTier = () => typeof GLX !== "undefined" && !!GLX && !!GLX.mobileTier;
+  const legacyLowTier = () => typeof GLX !== "undefined" && !!GLX && !!GLX.mobileTier;
+  let _activeGfx = null;
+  let _tracksBuildWrapped = false;
+  function activeMobileTier() {
+    if (_activeGfx && _activeGfx.mobileTier) return true;
+    if (typeof G !== "undefined" && G && G.gfx && G.gfx.mobileTier) return true;
+    return legacyLowTier();
+  }
+  function wrapSyncBuild(fn) {
+    return function(def, opts) {
+      _activeGfx = (opts && opts.gfx) || (typeof GLX !== "undefined" ? GLX : null);
+      try { return fn.call(Tracks, def, opts); }
+      finally { _activeGfx = null; }
+    };
+  }
+  function ensureTracksBuildWrap() {
+    if (_tracksBuildWrapped || typeof Tracks === "undefined") return;
+    if (typeof Tracks.build !== "function") return;
+    _tracksBuildWrapped = true;
+    // Sync path only: buildPaced takes alive/onAbandon/budget/pace — a (def, opts) wrapper would drop them (#11067).
+    Tracks.build = wrapSyncBuild(Tracks.build);
+  }
   function bayMesh(rowEntry) {
+    ensureTracksBuildWrap();
     if (typeof GarageScene === "undefined" || typeof GarageScene.buildStatic !== "function") return null;
     const key = rowEntry.team + "|" + rowEntry.col.join(",") + "|" + rowEntry.col2.join(",");
     let m = BAY_CACHE.get(key);
@@ -39,8 +61,10 @@ const SceneryPitBays = (function () {
     }
     return m;
   }
-  function clearLowTier() {
-    if (lowTier()) BAY_CACHE.clear();
+  function clearLowTier(mobileTier) {
+    ensureTracksBuildWrap();
+    const tier = mobileTier !== undefined ? !!mobileTier : activeMobileTier();
+    if (tier) BAY_CACHE.clear();
   }
 
   return { packBay, bayMesh, bayCacheSize: () => BAY_CACHE.size, clearLowTier };

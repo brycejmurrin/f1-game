@@ -25,6 +25,17 @@ const LandmarkKit = (function () {
     return count > 0 && count <= maximum ? count : 0;
   }
 
+  const UP = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  const axes = (spec) => (Array.isArray(spec.basis) && spec.basis.length === 3 &&
+    spec.basis.every((axis) => finiteVector(axis, 3))) ? spec.basis : UP;
+  const along = (p0, axis, s) => [p0[0] + axis[0] * s, p0[1] + axis[1] * s, p0[2] + axis[2] * s];
+  function offsetFrom(foot, b, off) {
+    let q = foot;
+    if (!off) return q;
+    for (let i = 0; i < 3; i++) if (off[i]) q = along(q, b[i], off[i]);
+    return q;
+  }
+
   function create(primitives) {
     Log.info("track", "landmark-kit create");
     const p = primitives || {};
@@ -47,13 +58,10 @@ const LandmarkKit = (function () {
       if (!ready(stage, spec)) return false;
       const bays = boundedCount(spec.bays, 6, 24);
       if (!bays) return false;
+      const b = axes(spec);
       for (let i = 0; i < bays; i++) {
         const offset = (i + 0.5) / bays - 0.5;
-        const center = [
-          spec.center[0],
-          spec.center[1],
-          spec.center[2] + offset * spec.size[2],
-        ];
+        const center = offsetFrom(spec.center, b, [0, 0, offset * spec.size[2]]);
         const size = [spec.size[0], spec.size[1], spec.size[2] / bays * 0.82];
         if (!emit(p.box, [stage, center, size, spec.color, spec.basis])) return false;
       }
@@ -69,25 +77,26 @@ const LandmarkKit = (function () {
       const levels = boundedCount(spec.levels, 4, 12);
       if (!levels) return false;
       const kind = spec.kind || "lattice";
+      const b = axes(spec);
       if (kind === "tapered" && p.frustum) {
         // One tapered shaft plus a proud cap slab — a modern control tower.
         const half = spec.size[1] / 2;
         return emit(p.frustum, [stage,
-          [spec.center[0], spec.center[1] - half, spec.center[2]],
+          offsetFrom(spec.center, b, [0, -half, 0]),
           spec.size[0] * 0.5, spec.size[0] * 0.28, spec.size[1] * 0.88,
           spec.color, 8, spec.basis]) &&
           emit(p.box, [stage,
-            [spec.center[0], spec.center[1] + half * 0.80, spec.center[2]],
+            offsetFrom(spec.center, b, [0, half * 0.80, 0]),
             [spec.size[0] * 0.86, spec.size[1] * 0.08, spec.size[2] * 0.86],
             spec.color, spec.basis]);
       }
       if (kind === "drum" && p.cylinder) {
         const half = spec.size[1] / 2;
         return emit(p.cylinder, [stage,
-          [spec.center[0], spec.center[1] - half, spec.center[2]],
+          offsetFrom(spec.center, b, [0, -half, 0]),
           spec.size[0] * 0.46, spec.size[1] * 0.86, spec.color, 10, spec.basis]) &&
           emit(p.box, [stage,
-            [spec.center[0], spec.center[1] + half * 0.74, spec.center[2]],
+            offsetFrom(spec.center, b, [0, half * 0.74, 0]),
             [spec.size[0] * 1.05, spec.size[1] * 0.10, spec.size[2] * 1.05],
             spec.color, spec.basis]);
       }
@@ -103,11 +112,7 @@ const LandmarkKit = (function () {
         const scale = kind === "stepped"
           ? 1 - (i + (i % 2) * 0.5) / levels * 0.35
           : 1 - i / levels * 0.35;
-        const center = [
-          spec.center[0],
-          spec.center[1] - spec.size[1] / 2 + (i + 0.5) * slot,
-          spec.center[2],
-        ];
+        const center = offsetFrom(spec.center, b, [0, -spec.size[1] / 2 + (i + 0.5) * slot, 0]);
         const size = [
           spec.size[0] * scale,
           slot,
@@ -122,13 +127,12 @@ const LandmarkKit = (function () {
       if (!ready(stage, spec)) return false;
       const rows = boundedCount(spec.rows, 8, 16);
       if (!rows) return false;
+      const b = axes(spec);
       for (let i = 0; i < rows; i++) {
         const offset = (i + 0.5) / rows;
-        const center = [
-          spec.center[0],
-          spec.center[1] - spec.size[1] / 2 + offset * spec.size[1],
-          spec.center[2] - spec.size[2] / 2 + offset * spec.size[2],
-        ];
+        const center = offsetFrom(spec.center, b, [
+          0, -spec.size[1] / 2 + offset * spec.size[1], -spec.size[2] / 2 + offset * spec.size[2],
+        ]);
         const size = [spec.size[0], spec.size[1] / rows * 0.7, spec.size[2] / rows];
         if (!emit(p.box, [stage, center, size, spec.color, spec.basis])) return false;
       }
@@ -145,13 +149,12 @@ const LandmarkKit = (function () {
         spec.postWidth === undefined ? 1.2 : spec.postWidth,
       );
       const postHeight = spec.size[1] - post;
+      const b = axes(spec);
+      const halfSpan = (spec.size[0] - post) / 2;
       const centers = [
-        [spec.center[0] - (spec.size[0] - post) / 2,
-          spec.center[1] - post / 2, spec.center[2]],
-        [spec.center[0] + (spec.size[0] - post) / 2,
-          spec.center[1] - post / 2, spec.center[2]],
-        [spec.center[0],
-          spec.center[1] + (spec.size[1] - post) / 2, spec.center[2]],
+        offsetFrom(spec.center, b, [-halfSpan, -post / 2, 0]),
+        offsetFrom(spec.center, b, [halfSpan, -post / 2, 0]),
+        offsetFrom(spec.center, b, [0, (spec.size[1] - post) / 2, 0]),
       ];
       const sizes = [
         [post, postHeight, spec.size[2]],
@@ -169,11 +172,8 @@ const LandmarkKit = (function () {
     function canopy(stage, spec) {
       if (!ready(stage, spec)) return false;
       const mastHeight = spec.size[1] * 0.8;
-      const mastCenter = [
-        spec.center[0],
-        spec.center[1] - spec.size[1] / 2,
-        spec.center[2],
-      ];
+      const b = axes(spec);
+      const mastCenter = offsetFrom(spec.center, b, [0, -spec.size[1] / 2, 0]);
       const radius = Math.min(spec.size[0], spec.size[2]) * 0.06;
       if (!emit(p.cylinder, [
         stage, mastCenter, radius, mastHeight,
@@ -182,13 +182,13 @@ const LandmarkKit = (function () {
       const ridge = spec.size[1] * 0.30;
       return emit(p.prism, [
         stage,
-        [spec.center[0], spec.center[1] + spec.size[1] * 0.30, spec.center[2]],
+        offsetFrom(spec.center, b, [0, spec.size[1] * 0.30, 0]),
         [spec.size[0], ridge, spec.size[2]],
         spec.color,
         spec.basis,
       ]) && emit(p.box, [
         stage,
-        [spec.center[0], spec.center[1] + spec.size[1] * 0.28, spec.center[2]],
+        offsetFrom(spec.center, b, [0, spec.size[1] * 0.28, 0]),
         [spec.size[0] * 1.02, spec.size[1] * 0.06, spec.size[2]],
         spec.color,
         spec.basis,
@@ -204,16 +204,6 @@ const LandmarkKit = (function () {
     // `door.mat` / `silo.mat` set `stage._mat` before that part; a form that
     // set any resets it to 0 when done. A silo's cone cap is still the
     // caller's: the kit's primitives carry no cone.
-    const UP = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
-    const axes = (spec) => (Array.isArray(spec.basis) && spec.basis.length === 3 &&
-      spec.basis.every((axis) => finiteVector(axis, 3))) ? spec.basis : UP;
-    const along = (p0, axis, s) => [p0[0] + axis[0] * s, p0[1] + axis[1] * s, p0[2] + axis[2] * s];
-    function offsetFrom(foot, b, off) {
-      let q = foot;
-      if (!off) return q;
-      for (let i = 0; i < 3; i++) if (off[i]) q = along(q, b[i], off[i]);
-      return q;
-    }
     const validOffset = (off) => off === undefined || finiteVector(off, 3);
     const positive = (size) => finiteVector(size, 3) && size.every((v) => v > 0);
     function useMat(stage, mat, state) {

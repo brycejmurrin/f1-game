@@ -630,11 +630,21 @@ test("--failing / --only triage: only the moved row, with its --update --fragmen
   const v = verdict([row("fileA", "lines", 120, 100), row("fileB", "lines", 50, 60), row("fileC", "bytes", 10, 20)]);
   const t = triage(v, { failing: true });
   assert.equal(t.ok, false);
-  assert.deepEqual(t.lines, [`OVER   fileA lines: 120 > ceiling 100 (+20) — extract, or raise it: ${RAISE_CURE}`]);
+  assert.deepEqual(t.lines, [`OVER   fileA lines: 120 > ceiling 100 (+20) — extract, or over budget: add \`needs-decision\` + one comment before the push, then raise it deliberately: ${RAISE_CURE}`]);
   assert.equal(RAISE_CURE, 'node tools/check/ratchets.mjs --update --fragment --reason="<why>"');
   assert.equal(triage(v, { failing: true, only: "bytes" }).ok, true, "the moved row is filtered out");
   assert.deepEqual(triage(v, { only: "fileB" }).lines, ["OK     fileB lines: 50 / ceiling 60"]);
   assert.deepEqual(triage(v, { only: "nomatch" }).lines, ["ratchets: no row matches /nomatch/"]);
+});
+
+test("OVER and RAISED lines name the needs-decision ask and the --update --fragment --reason route (#10709 rank 8)", async () => {
+  const { OVER_BUDGET_ASK, RAISE_CURE, raisedLine, triage, verdict } = await import("../../tools/check/ratchets.mjs");
+  assert.equal(OVER_BUDGET_ASK, `over budget: add \`needs-decision\` + one comment before the push, then raise it deliberately: ${RAISE_CURE}`);
+  assert.equal(RAISE_CURE, 'node tools/check/ratchets.mjs --update --fragment --reason="<why>"');
+  const v = verdict([{ file: "fileA", metric: "lines", value: 120, ceiling: 100, over: 20, slack: 0, slackMax: 60 }]);
+  assert.ok(triage(v, { failing: true }).lines[0].endsWith(OVER_BUDGET_ASK), "the triage OVER line");
+  assert.equal(raisedLine({ file: "js/core/log.js", metric: "lines", ceiling: 100, value: 112 }, 20, "tests/data/ratchets.json"),
+    `RAISED js/core/log.js lines: 100 -> 112 (+12, within the 20-line auto-raise; it is in this commit's diff: tests/data/ratchets.json) — past the 20-line absorb it is ${OVER_BUDGET_ASK}`);
 });
 
 // #8473: a pin verdict reads its value and its growth from ONE snapshot, and under CI that snapshot is the index
