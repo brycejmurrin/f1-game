@@ -16,6 +16,10 @@ Fragment: `ratchets.d/cursor--career-window-podium-seat-d41e08.json`.
 
 `(tree) eagerCodeBytes` 4061573 → **4061583** (+10). Deliberate raise past the absorb: `js/physics/incident-sim.js` hands an AI still rolling backwards back at 0 (`c.human ? REVERSE_MAX : 0`) instead of `REVERSE_MAX`.
 Fragment: `ratchets.d/cursor--race-rules-jumpstart-pit-handback-e2a5f1.json`.
+## 2026-12-10 — PR #<n> (cursor/surface-grade-jump-8d3c15): sign-flip blend searches a bounded extra radius so the road-edge grade holds 0.05 (#10881)
+
+`(tree) eagerCodeBytes` 4061573 → **4062251** (+678). The sign-flip blend in `js/track/core/surface.js` starts from `|a-b|` and searches up to 24 more nodes, keeping the radius whose seam holds the 5% edge-grade cap. Inside the 5000 B absorb.
+Fragment: `ratchets.d/cursor--surface-grade-jump-8d3c15.json`.
 
 ## 2026-12-10 — PR #10599 (claude/career-dsq-predicate-10580): one DSQ predicate, Career.scored (#10580)
 
