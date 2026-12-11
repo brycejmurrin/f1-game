@@ -51,6 +51,15 @@ const CASES = [
   ["a worker adds ratchet-raise", "", `gh api -X POST ${R}/labels -f 'labels[]=ratchet-raise'`, "issue_write", upd([...LIVE, "ratchet-raise"]), LIVE, null, "deny"],
   ["the orchestrator adds priority", "orchestrator", `gh api -X POST ${R}/labels -f 'labels[]=priority'`, "issue_write", upd([...LIVE, "priority"]), LIVE, null, "allow"],
   ["a worker removes priority", "", `gh api -X DELETE ${R}/labels/priority`, "issue_write", upd(LIVE), [...LIVE, "priority"], null, "allow"],
+  // #10800: Bryce's brakes. No session lifts one; only the orchestrator adds the pause; a fixer still claims deploy:red.
+  ["a worker adds dispatch:merge-pause", "", `gh api -X POST ${R}/labels -f 'labels[]=dispatch:merge-pause'`, "issue_write", upd([...LIVE, "dispatch:merge-pause"]), LIVE, null, "deny"],
+  ["the orchestrator adds dispatch:merge-pause", "orchestrator", `gh api -X POST ${R}/labels -f 'labels[]=dispatch:merge-pause'`, "issue_write", upd([...LIVE, "dispatch:merge-pause"]), LIVE, null, "allow"],
+  ["a worker removes dispatch:merge-pause", "", `gh api -X DELETE ${R}/labels/dispatch:merge-pause`, "issue_write", upd(LIVE), [...LIVE, "dispatch:merge-pause"], null, "deny"],
+  ["the orchestrator removes dispatch:merge-pause", "orchestrator", `gh api -X DELETE ${R}/labels/dispatch%3Amerge-pause`, "issue_write", upd(LIVE), [...LIVE, "dispatch:merge-pause"], null, "deny"],
+  ["a worker removes deploy:red", "", `gh api -X DELETE ${R}/labels/deploy:red`, "issue_write", upd(LIVE), [...LIVE, "deploy:red"], null, "deny"],
+  ["the orchestrator removes Deploy:Red (any case)", "orchestrator", `gh api -X DELETE ${R}/labels/Deploy:Red`, "issue_write", upd(LIVE), [...LIVE, "deploy:red"], null, "deny"],
+  ["a fixer worker claims deploy:red on its PR (D-039)", "", `gh api -X POST ${R}/labels -f 'labels[]=deploy:red'`, "issue_write", upd([...LIVE, "deploy:red"]), LIVE, null, "allow"],
+  ["a worker creates an issue with dispatch:merge-pause", "", "gh api repos/brycejmurrin/f1-game/issues -f title=x -f 'labels[]=dispatch:merge-pause'", "issue_write", { method: "create", title: "x", labels: ["dispatch:merge-pause"] }, [], null, "deny"],
   ["a worker adds land (worker grant)", "", `gh api -X POST ${R}/labels -f 'labels[]=land'`, "issue_write", upd([...LIVE, "land"]), LIVE, null, "allow"],
   ["an issue created with hold", "orchestrator", "gh api repos/brycejmurrin/f1-game/issues -f title=x -f 'labels[]=hold'", "issue_write", { method: "create", title: "x", labels: ["hold"] }, [], null, "deny"],
   ["a worker creates an issue with priority", "", "gh api repos/brycejmurrin/f1-game/issues -f title=x -f 'labels[]=priority'", "issue_write", { method: "create", title: "x", labels: ["priority"] }, [], null, "deny"],
@@ -89,6 +98,6 @@ test("both guards import the one table; neither keeps its own copy of the label 
   for (const f of [".claude/hooks/bash-guard.py", ".claude/hooks/github-mcp-guard.sh"]) {
     const src = fs.readFileSync(path.join(ROOT, f), "utf8");
     assert.match(src, /from github_rules import/, `${f} imports github_rules`);
-    assert.doesNotMatch(src, /OWNER_ONLY_LABELS\s*=|ORCH_ADD_LABELS\s*=|decision\\s\*:/, `${f} keeps no private copy of a rule`);
+    assert.doesNotMatch(src, /OWNER_ONLY_LABELS\s*=|ORCH_ADD_LABELS\s*=|BRAKE_LABELS\s*=|ORCH_ONLY_LABELS\s*=|decision\\s\*:/, `${f} keeps no private copy of a rule`);
   }
 });
