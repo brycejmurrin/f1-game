@@ -35,7 +35,7 @@ import { fileURLToPath } from "node:url";
 import { api, DEPLOY, REPO } from "./github-api.mjs";
 import { branchPrPath, closingIssues, getAll, labelsOf } from "./lib/gh-rows.mjs";
 import { LEASE_MAX_H } from "./gh-body.mjs";
-import { bodyRefusal, labelRefusal, ownerKey, parseArgs, sameOwner, sessionOwner, withFooter } from "./lib/write-guard.mjs";
+import { bodyRefusal, isClaudeOwner, labelRefusal, ownerKey, parseArgs, sameOwner, sessionOwner, withFooter } from "./lib/write-guard.mjs";
 
 /** The PR template --body-init fills (#9589 m1). */
 export const TEMPLATE = ".github/pull_request_template.md";
@@ -161,6 +161,11 @@ export const claimPrs = (body) => [...String(body || "").matchAll(/\bPR\s+#(\d+)
 export const claimTags = (body, n) => [...claimLine(body, n).matchAll(/\bPR\s+([A-Z]\d?)\b(?![-\w])/g)].map((m) => m[1]);
 /** The tag a PR title carries for issue n: "… (#7928 B)" → "B"; null when none. Pure. */
 export const titleTag = (title, n) => { const m = new RegExp(`\\(#${n}\\s+([A-Z]\\d?)\\)\\s*$`).exec(String(title || "")); return m ? m[1] : null; };
+/** The host a launcher's claim hands the issue to: `claims #n — grok:DAD (launching cursor)` → "cursor"; null otherwise
+ *  (#10802). Read on the claim line only. Pure. */
+export const launchingHost = (body, n) => { const m = /\(launching\s+(claude|cursor|codex|grok)\b[^)]*\)/i.exec(claimLine(body, n)); return m ? m[1].toLowerCase() : null; };
+/** The host an owner token names: any Claude cloud spelling → "claude", else its `<host>:` prefix. Pure. */
+export const ownerHost = (owner) => (isClaudeOwner(owner) ? "claude" : (/^([a-z][a-z-]*):/i.exec(ownerKey(owner))?.[1] || "").toLowerCase() || null);
 /**
  * Walk the issue's comments in order: claims, scoped claims, releases. Pure.
  * Returns the BLOCKING claim (the oldest unscoped claim no later release voided) as {owner, url}, or null, plus
@@ -170,8 +175,10 @@ export const titleTag = (title, n) => { const m = new RegExp(`\\(#${n}\\s+([A-Z]
  * no `PR #<n>` (a numbered PR is the claim's own; its letter is then a label, #8655). A claim
  * naming no PR is never voided this way; a voided claim lands in `released` with `merged: [n… or X…]`. `member` (optional, #8502 row 9): a scoped claim then blocks when it
  * names that member. Each claim carries `at` (created_at) and `members`; `live` lists every live claim, oldest first.
+ * `owner` (optional, #10802): a launcher's hop claim (`(launching <host>)`, `launching` on the claim) does not block a
+ * caller on that host: the worker the launcher started adopts it without a release; any other caller still stands down.
  */
-export const claimState = (comments, n, { merged, mergedTags, member = null } = {}) => {
+export const claimState = (comments, n, { merged, mergedTags, member = null, owner = null } = {}) => {
   const live = [], released = [];
   for (const c of comments || []) {
     const body = c.body || "";
@@ -182,7 +189,7 @@ export const claimState = (comments, n, { merged, mergedTags, member = null } = 
     }
     const m = claimRe(n).exec(body);
     if (!m) continue;
-    const claim = { owner: m[1] || claimHead(body, n)?.owner || "?", url: c.html_url || "", at: c.created_at || null, scoped: isScoped(body, n), members: scopedMembers(body, n) };
+    const claim = { owner: m[1] || claimHead(body, n)?.owner || "?", url: c.html_url || "", at: c.created_at || null, scoped: isScoped(body, n), members: scopedMembers(body, n), launching: launchingHost(body, n) };
     const prs = claimPrs(body), tags = claimTags(body, n);
     // A numbered `PR #m` is the claim's own PR and wins; its `PR <X>` letter is then only a label (#7928 PR A → #7990).
     const named = prs.length ? prs : tags, done = prs.length ? prs.map((p) => merged?.has(p)) : tags.map((t) => mergedTags?.has(t));
@@ -190,8 +197,10 @@ export const claimState = (comments, n, { merged, mergedTags, member = null } = 
     else live.push(claim);
   }
   const k = memberKey(member);
-  const blocks = (x) => !x.scoped || (k !== null && x.members.includes(k));
-  return { blocking: live.find(blocks) || null, scoped: live.filter((x) => x.scoped), released, live };
+  const host = owner ? ownerHost(owner) : null;
+  const hop = (x) => !!(x.launching && host && x.launching === host && !sameOwner(x.owner, owner));
+  const blocks = (x) => !hop(x) && (!x.scoped || (k !== null && x.members.includes(k)));
+  return { blocking: live.find(blocks) || null, scoped: live.filter((x) => x.scoped), released, live, hops: live.filter(hop) };
 };
 const currentBranch = () => gitTry(["branch", "--show-current"], { cwd: process.cwd() });
 const currentHead = () => gitTry(["rev-parse", "HEAD"], { cwd: process.cwd() });
@@ -262,7 +271,8 @@ export function main(argv, { call = api, branchOf = currentBranch, headOf = curr
         if (tag) mergedTags.add(tag);
       }
     }
-    const state = claimState(comments, n, { merged, mergedTags, member });
+    const state = claimState(comments, n, { merged, mergedTags, member, owner });
+    for (const x of state.hops) log(`open-pr: claim by ${x.owner} ${x.url} is a launcher hop for ${x.launching} (adopted by ${owner}, not blocking)`);
     first = state.blocking;
     for (const x of state.released) log(`open-pr: claim by ${x.owner} ${x.url} was ${x.merged ? `voided by merged PR ${x.merged.map((p) => (typeof p === "number" ? `#${p}` : p)).join(", ")}` : "released"} (not blocking)`);
     for (const x of state.scoped) if (x !== first) log(`open-pr: claim by ${x.owner} ${x.url} is scoped to named picks${x.members.length ? ` (m${x.members.join(", m")})` : ""} (not blocking ${member ? `m${member}` : "other members"})`);

@@ -147,15 +147,17 @@ test("a broadcast ACK clears its request only with an exact ACK-ID line", () => 
   assert.deepEqual(restoreBus([ask, other, ...acks], "session_017BBBBBBB").pending, []);
 });
 
-test("legacy routine startup never requires a global leader or Board read", () => {
-  for (const self of ["cse_017AAAAAAA", "cse_017BBBBBBB", ""]) {
+test("the retired legacy startup flag is a usage error with no Board read (#10731)", () => {
+  for (const self of ["cse_017AAAAAAA", ""]) {
     const logs = [];
     const code = briefMain(["orchestrator", "--assert-current"], {
       env: { CLAUDE_CODE_REMOTE_SESSION_ID: self },
-      api: () => assert.fail("legacy startup must not read the Board"),
+      api: () => assert.fail("a usage error must not read the Board"),
       log: (line) => logs.push(line),
     });
-    assert.equal(code, 0);
-    assert.deepEqual(logs, ["= brief coordination is scoped to each work item"]);
+    assert.equal(code, 2);
+    assert.equal(logs.length, 1);
+    assert.equal(logs[0].startsWith("usage: node tools/ci/brief.mjs "), true);
+    assert.equal(logs[0].indexOf("assert-current"), -1, "the retired flag is gone from USAGE");
   }
 });

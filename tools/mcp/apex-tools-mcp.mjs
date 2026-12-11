@@ -27,6 +27,7 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { shotErrors } from "../gen/bake-flyby.mjs";
 import { MAX_SURVEY_TRACKS } from "../lib/track-shot-survey.mjs";
+import { CLEARANCE_GAP_PX } from "../lib/hud-geometry.mjs";
 import { AGENT_FRAME_COMMANDS, AGENT_WEATHERS, AGENT_TODS } from "../shot/agent.mjs";
 import { readSavedMcpOutput, saveOutputArtifact } from "../agent/output.mjs";
 import { emptyPlaywright, PLAYWRIGHT_PS_COLUMNS, scanPlaywrightLines } from "../ci/playwright-occupancy.mjs";
@@ -1748,8 +1749,16 @@ function hudMockArgv(args) {
   argv.push("--out", assertSafeOut(args.out || `artifacts/hud-mock/mcp-${hudStamp()}`));
   return argv;
 }
+/** One cell's summary line: overlaps, then the clearance verdict (HUD pairs closer than CLEARANCE_GAP_PX, #10804). */
+function hudMockCellLine(c) {
+  const overlaps = c.overlaps.length ? c.overlaps.map((o) => `${o.pair} ${o.px2}px²`).join(", ") : "no overlaps";
+  const near = Array.isArray(c.clearance) ? c.clearance : [];
+  const clear = near.length ? `; clearance < ${CLEARANCE_GAP_PX}px: ${near.map((p) => `${p.pair} ${p.gapPx}px`).join(", ")}` : "";
+  const taps = c.smallTaps && c.smallTaps.length ? `; taps < 44px ${c.smallTaps.map((t) => t[0]).join(", ")}` : "";
+  return `- ${c.id}: ${overlaps}${clear}${taps}`;
+}
 /** hud-mock.mjs --json → structuredContent + its text copy + a summary + resource_links (sheet first). */
-function hudMockResult(result, args = {}) {
+export function hudMockResult(result, args = {}) {
   let body;
   try { body = JSON.parse(result.content[0].text); } catch { return result; }
   const sum = body.out;
@@ -1757,8 +1766,7 @@ function hudMockResult(result, args = {}) {
   const structured = { ok: !!sum.ok && body.ok !== false, tool: "apex_hud_mock", mock: body.mock || undefined, argv: body.argv,
     durationMs: sum.durationMs ?? body.durationMs, out: sum.out, sheet: sum.sheet || null, report: sum.report, index: sum.index, cells: sum.cells };
   const text = `HUD mock: ${sum.cells.length} shots in ${Math.round((structured.durationMs || 0) / 1000)} s → ${sum.out}\n` +
-    sum.cells.map((c) => `- ${c.id}: ${c.overlaps.length ? c.overlaps.map((o) => `${o.pair} ${o.px2}px²`).join(", ") : "no overlaps"}`
-      + (c.smallTaps && c.smallTaps.length ? `; taps < 44px ${c.smallTaps.map((t) => t[0]).join(", ")}` : "")).join("\n");
+    sum.cells.map(hudMockCellLine).join("\n");
   const links = hudEvidenceLinks(body, sum, [[sum.sheet, "image/jpeg", "contact sheet"],
     [sum.index, "text/markdown", "per-cell table"], [sum.report, "application/json", "report.json"],
     ...sum.cells.slice(0, 24).map((c) => [c.shot, "image/png", `HUD layout ${c.id}`])]);
