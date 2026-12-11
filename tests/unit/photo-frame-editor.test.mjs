@@ -14,6 +14,7 @@ import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { makeStorage } from "../helpers/storage-faults.mjs";
 import { withM4 } from "../helpers/mat4-vm.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 
 const read = (p) => fs.readFileSync(new URL("../../" + p, import.meta.url), "utf8");
 const STUDIO = read("js/ui/photo-studio.js").replace(/^const PhotoStudio/m, "var PhotoStudio");
@@ -278,20 +279,95 @@ test("a new photo under the open editor closes it as CANCEL; its own frame write
   assert.equal(E.isOpen(), false);
 });
 
-test("DONE that fails on the second slot keeps the first as the saved frame, so CANCEL does not claim to undo it", () => {
-  const { E, P } = boot({ storage: [[KEY.landscape, IMG_L], [KEY.portrait, IMG_P]] });
-  let writes = 0, shown = "landscape";
+test("DONE that fails on the second slot rolls the first back, so CANCEL restores both slots (#10999 G257)", () => {
+  const { E, P } = boot({ storage: [[KEY.landscape, IMG_L], [KEY.portrait, IMG_P], [FKEY.landscape, "0.3000,0.3000,2.0000"]] });
+  const before = { landscape: plain(P.frame("landscape")), portrait: plain(P.frame("portrait")) };
+  let shown = "landscape";
+  const writes = [];
   const api = { frame: P.frame, orient: () => shown, shownSlot: () => shown,
-    setFrame: (f, slot) => (++writes === 1 ? P.setFrame(f, slot) : false) };
+    setFrame: (f, slot) => { writes.push(slot); return slot === "portrait" ? false : P.setFrame(f, slot); } };
   const s = E.session(api);
   s.set({ x: 0.1, y: 0.1, zoom: 1.5 });
   shown = "portrait"; s.follow();
   s.set({ x: 0.9, y: 0.9, zoom: 1.2 });
   assert.equal(s.done(), false, "the portrait write failed");
+  assert.deepEqual(writes, ["landscape", "portrait", "landscape"], "the landscape write is rolled back");
+  assert.deepEqual(plain(P.frame("landscape")), before.landscape, "storage holds the pre-DONE landscape frame");
   s.cancel();
-  assert.deepEqual(plain(P.frame("landscape")), { x: 0.1, y: 0.1, zoom: 1.5 }, "the landscape write stays saved");
+  assert.deepEqual(plain(s.frame()), before.portrait, "CANCEL restores the portrait slot");
   shown = "landscape"; s.follow();
-  assert.deepEqual(plain(s.frame()), { x: 0.1, y: 0.1, zoom: 1.5 }, "CANCEL's saved frame is the written one");
+  assert.deepEqual(plain(s.frame()), before.landscape, "and the landscape slot");
+  assert.deepEqual(plain(P.frame("landscape")), before.landscape);
+  assert.deepEqual(plain(P.frame("portrait")), before.portrait);
+});
+
+test("a rollback that cannot write keeps the new frame as saved, so CANCEL does not claim to undo it", () => {
+  const { E, P } = boot({ storage: [[KEY.landscape, IMG_L], [KEY.portrait, IMG_P]] });
+  let shown = "landscape", n = 0;
+  const api = { frame: P.frame, orient: () => shown, shownSlot: () => shown,
+    setFrame: (f, slot) => (++n === 1 ? P.setFrame(f, slot) : false) };
+  const s = E.session(api);
+  s.set({ x: 0.1, y: 0.1, zoom: 1.5 });
+  shown = "portrait"; s.follow();
+  s.set({ x: 0.9, y: 0.9, zoom: 1.2 });
+  assert.equal(s.done(), false);
+  s.cancel();
+  shown = "landscape"; s.follow();
+  assert.deepEqual(plain(s.frame()), plain(P.frame("landscape")), "the session's saved frame matches storage");
+  assert.deepEqual(plain(P.frame("landscape")), { x: 0.1, y: 0.1, zoom: 1.5 });
+});
+
+// G254: Photo Studio ADJUST opens the editor over live photo mode. photo-cam's window capture handler must leave the
+// focused stage's Arrow and Space keys alone, or it flies the hidden camera and the stage never sees them.
+function bootPhotoCam() {
+  const dom = makeDom(), listeners = new Map();
+  const sb = {
+    Math, console, Object, Array, Number, String, JSON, Map, Set, Promise, Date, Error, parseFloat, parseInt, isFinite,
+    document: dom.document,
+    addEventListener(type, fn) { if (!listeners.has(type)) listeners.set(type, []); listeners.get(type).push(fn); },
+    removeEventListener(type, fn) { const l = listeners.get(type); const i = l ? l.indexOf(fn) : -1; if (i >= 0) l.splice(i, 1); },
+    setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, requestAnimationFrame: () => 0,
+    getComputedStyle: () => ({ display: "block", visibility: "visible" }),
+    navigator: { getGamepads: () => [], maxTouchPoints: 5, userAgent: "node" },
+    matchMedia: () => ({ matches: true, addEventListener() {} }),
+    screen: { orientation: { type: "landscape-primary", angle: 0, addEventListener() {} } },
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    location: { search: "" }, performance: { now: () => 0 }, innerWidth: 1000, innerHeight: 600,
+    GameAudio: { uiSelect() {}, uiTick() {} }, PerfGov: { tier: () => 0, setAutoRes() {} },
+    GameStore: { store: { get(_k, d) { return d; }, set() { return true; }, rev: 0 } }, Teams: { LIST: [] },
+  };
+  sb.window = sb;
+  const ctx = vm.createContext(sb);
+  loadDom(ctx);
+  for (const f of ["js/core/log.js", "js/core/mat4.js", "js/camera/offsets.js", "js/input/bindings.js", "js/input/pad-menu.js",
+    "js/input/haptics.js", "js/input/pedal-travel.js", "js/input/hold-buttons.js", "js/input/input.js",
+    "js/render/shared/driving-line.js", "js/camera/photo-cam.js"]) vm.runInContext(read(f).replace(/^const\b/gm, "var"), ctx, { filename: absSrc(f) });
+  for (const id of ["pc-move", "pc-look"]) { const nub = dom.document.createElement("div"); nub.className = "pc-nub"; dom.byId(id).appendChild(nub); }
+  const photomode = vm.runInContext("Photomode", ctx), photoState = photomode.createState();
+  photoState.cam = { pos: [0, 0, 0], pitch: 0, yaw: 0, fov: 60 };
+  const api = photomode.create({ $: (id) => dom.byId(id), gfx: {}, applyResMode() {}, snapGameCam() {}, camEye: [0, 0, 0], camTgt: [0, 0, -1], camFov: 60 }, { photoState });
+  const send = (e) => { for (const fn of [...(listeners.get(e.type) || [])]) fn(e); return e; };
+  return { dom, api, send };
+}
+
+test("Arrow and Space keys reach the frame-editor stage while photo mode is live (#10999 G254)", () => {
+  const { dom, api, send } = bootPhotoCam();
+  api.enterPhotoMode();
+  const dlg = dom.document.createElement("dialog"); dlg.id = "photo-frame-editor";
+  const stage = dom.document.createElement("div"); stage.id = "pfe-stage"; stage.setAttribute("tabindex", "0");
+  dlg.appendChild(stage); dom.document.body.appendChild(dlg); stage.focus();
+  send({ type: "focusin", target: stage });
+  const ev = (code, type = "keydown") => ({ code, type, target: stage, prevented: false, stopped: false,
+    preventDefault() { this.prevented = true; }, stopPropagation() { this.stopped = true; } });
+  for (const code of ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"]) {
+    const e = send(ev(code));
+    assert.equal(e.prevented || e.stopped, false, code + " is the stage's, not the camera's");
+  }
+  const k = api.input.keys;
+  assert.equal(k.pu || k.pd || k.yl || k.yr || k.up, false, "the hidden camera does not fly");
+  stage.blur();
+  const fly = send(ev("ArrowUp"));
+  assert.equal(fly.prevented, true, "with the editor unfocused the arrow is a camera control again");
 });
 
 test("imageAspect caches a failed decode: one Image per source, not one per gesture", async () => {

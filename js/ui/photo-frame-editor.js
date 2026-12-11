@@ -65,7 +65,21 @@ const PhotoFrameEditor = (function () {
       // Rotation: follow the slot whose image the new orientation shows.
       follow: () => { slot = api.shownSlot() || slot; return slot; },
       changed: () => SLOTS.some((s) => !same(work[s], saved[s])),
-      done: () => SLOTS.every((s) => same(work[s], saved[s]) || (api.setFrame(work[s], s) && (saved[s] = { ...work[s] }))),
+      // All or nothing (#10999 G257): a failed slot rolls back the slots already written, so CANCEL restores both.
+      done: () => {
+        const wrote = [];
+        for (const s of SLOTS) {
+          if (same(work[s], saved[s])) continue;
+          if (!api.setFrame(work[s], s)) {
+            // A rollback that cannot write leaves the new frame stored: CANCEL must not claim to undo it.
+            for (const w of wrote) if (!api.setFrame(saved[w], w)) saved[w] = { ...work[w] };
+            return false;
+          }
+          wrote.push(s);
+        }
+        for (const s of wrote) saved[s] = { ...work[s] };
+        return true;
+      },
       cancel: () => { for (const s of SLOTS) work[s] = { ...saved[s] }; },
     };
   }

@@ -1669,6 +1669,18 @@ test("contact sheet captures three sequential renderer frames and labels one bou
   assert.equal(b.downloads.length, 1, "cancel does not download");
 });
 
+test("contact sheet with the Studio closed survives a capture retry (#10999 G255)", async () => {
+  const b = boot(); let calls = 0;
+  b.G.gfx.renderCaptureFrame = (draw) => { if (calls++ % 2 === 0) return false; draw(); return true; };
+  assert.equal(b.api.state().open, false, "the replay contact sheet runs with the Studio closed");
+  assert.equal(await b.api.contactSheet([1, 2, 3], () => {}, () => false), true, "a shader-warm retry is not a cancel");
+  assert.equal(calls, 6, "each of three frames skipped one draw and retried");
+  assert.deepEqual(b.downloads, ["apex26-replay-moment.png"]);
+  b.api.open({ source: "garage" }); calls = 0;
+  b.G.gfx.renderCaptureFrame = (draw) => { if (calls++ === 0) { b.api.close(false); return false; } draw(); return true; };
+  assert.equal(await b.api.capture(), false, "the Studio's own capture still cancels when it closes mid-retry");
+});
+
 for (const outcome of ["success", "write failure", "share cancellation"]) test(`contact sheet awaits native export ${outcome}`, async () => {
   let resolve, reject, calls = 0, saved, settled = false;
   const held = new Promise((yes, no) => { resolve = yes; reject = no; });
