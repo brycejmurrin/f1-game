@@ -7794,7 +7794,7 @@ function render(dt) {
   // (Hoisted above the env probe so both world passes share it.)
   const _floodEmit = _atmo.floodEmit(frame.sunDir ? frame.sunDir[1] : null);
   _lastFloodEmit = _floodEmit;   // exposed via __apex.lightState()
-  frameSky.lightning = stormFx._ltFlash || 0;
+  frameSky.lightning = stormFx.sky(LT);
   // ── Live env probe: one 64px cubemap face / 4th race frame (full cube / 24);
   // clearcoat samples real surroundings SSR can't see. carEnvCube=0 skips; dbgCam
   // skips (OOM). Stage-1 renderScale<0.98 → every 8th frame (_envMask). park() →
