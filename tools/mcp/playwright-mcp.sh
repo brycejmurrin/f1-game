@@ -21,7 +21,8 @@
 # browser_network_request part=response-body is not gated by a flag or --caps.
 # The tool is capability "core" (always listed). The pinned package --help
 # lists --caps as vision, pdf, devtools. The README's --caps=network section adds
-# offline/mock tools only (browser_network_state_set, browser_route), not bodies.
+# offline/mock tools only (browser_network_state_set, browser_route,
+# browser_route_list, browser_unroute), not bodies.
 # The pin's playwright-core can return only a Page block:
 #   renderRequestPart (packages/playwright-core/src/tools/backend/network.ts)
 #   adds a Result only when response.text() succeeds for a textual MIME type, or
