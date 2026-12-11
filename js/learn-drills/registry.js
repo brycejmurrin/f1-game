@@ -110,6 +110,7 @@ const DrillRegistry = (function () {
       result: (scored, action) => settle(scored, action),   // a sim drill hands in its own score and optional card action
     });
     let current = null;
+    const hideCard = () => { if (typeof DrillCard !== "undefined") DrillCard.hide(); };   // DrillCard is LAZY_LEARN
     let lastResult = null;
     let failure = "";   // why the last launch() returned false, for the title's announce (#9174)
 
@@ -203,10 +204,10 @@ const DrillRegistry = (function () {
         current = null;   // first: quitToMenu's end("quit") then reopens nothing (the LEARN door does)
         failure = "ERROR: " + String(e && e.message || e).slice(0, 80);
         Log.warn("ui", "drill " + id + " launch threw: " + (e && e.stack || e));
-        try {
-          if (racing) G.quitToMenu();   // startRace's sync head already showed the loading screen and set practice
-          a.restore();
-        } catch (r) { Log.warn("ui", "drill " + id + " rollback threw: " + (r && r.message || r)); }
+        // #11026 G416: end()'s order, restore() first and on its own, so a throwing quit never skips it
+        try { a.restore(); } catch (r) { Log.warn("ui", "drill " + id + " rollback threw: " + (r && r.message || r)); }
+        try { if (racing) G.quitToMenu(); }   // startRace's sync head already showed the loading screen and set practice
+        catch (r) { Log.warn("ui", "drill " + id + " rollback quit threw: " + (r && r.message || r)); }
         return false;
       }
       return true;
@@ -217,7 +218,7 @@ const DrillRegistry = (function () {
     function end(reason) {
       if (!current) return false;
       const { d, failed } = current, result = lastResult;
-      if (typeof DrillCard !== "undefined") DrillCard.hide();
+      hideCard();
       try { current.restore(); }
       finally {   // #10220 L1: a throwing restore left `current` set, and launch() refused every later drill
         current = null;
@@ -230,11 +231,23 @@ const DrillRegistry = (function () {
       return true;
     }
 
+    /** Pause RESTART (game.js): the drill races again from its countdown. A sim drill's abort(G) drops its live run
+     *  (queued branches, card, freeze), which begin() would otherwise only orphan (#11026 G407). */
+    function restart() {
+      const a = current;
+      if (!a) return false;
+      hideCard();
+      a.result = null;
+      a.run = null;
+      a.d.abort?.(G);
+      return true;
+    }
+
     /** RETRY (the card, the guide's chip): back to the begin() checkpoint, a fresh run.
      *  A drill with vary() reapplies it first, so the Dive Test's higher run asks for a new prediction. */
     function retry() {
       if (!current) return false;
-      if (typeof DrillCard !== "undefined") DrillCard.hide();
+      hideCard();
       current.result = null;
       current.run = null;
       if (typeof current.d.retry === "function") return !!current.d.retry(G, port);   // a sim drill replays its own rounds
@@ -298,7 +311,7 @@ const DrillRegistry = (function () {
       if (!p || !s || !s.drill || s.drill.mode !== a.d.goal) return null;
       if (!s.drill.done) {
         if (!a.run || p.prog < a.run.prog - 10) {
-          if (a.result && typeof DrillCard !== "undefined") DrillCard.hide();   // a new run took the card's place
+          if (a.result) hideCard();   // a new run took the card's place
           a.result = null;
           a.run = { acc: {}, prog: p.prog };
         }
@@ -315,6 +328,7 @@ const DrillRegistry = (function () {
       field,
       begin: () => (current ? current.begin() : false),
       end,
+      restart,
       tick,
       retry,
       rerun,

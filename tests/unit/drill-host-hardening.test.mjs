@@ -1,4 +1,4 @@
-/* drill-host-hardening.test.mjs — #7246: a failed Thumb start cleans up, the two drill hosts exclude each other,
+/* drill-host-hardening.test.mjs — #7246 (and #11026 R9 lifecycle/scoring, at the end): a failed Thumb start cleans up, the two drill hosts exclude each other,
  * card keys stay inert under pause / in inputs, NaN keeps the stored best, a throwing sample never escapes tick().
  * Run: node --test tests/unit/drill-host-hardening.test.mjs */
 import { test } from "node:test";
@@ -291,4 +291,233 @@ test("#10640 L2: a branch step that throws ends on the drill's failure card, the
   assert.ok(probe.warns.some((w) => /onFail threw: cancel broke/.test(w)));
   probe.boom = null;
   withWheelProbe(ctx, undo);
+});
+
+// #11026 (Gemini R9, G407–G416): LEARN drill lifecycle leaks across RESTART and RETRY,
+// and scoring that misjudged runs. The real drill modules on a stub G in a Node VM (no game boot):
+//   G407 pause RESTART mid-drill (host.restart(), game.js pm-restart) leaves no running pump and no card;
+//   G408 the pit duel's RETRY after ready() = false shows the failure card again, no TypeError;
+//   G409 a 3-substep frame that empties the store (deploying already false) still medals;
+//   G410 the stint round's parked player is seated, so tick 1's bicycle pose is the parked one;
+//   G411 the pit duel's simSeed is restored on exit;
+//   G412 the charge chips read the NEUTRAL plan stage() set before the first click;
+//   G414 a grip run with no firm brake earns no medal;
+//   G415 a failed higher Dive run keeps its own verdict;
+//   G416 a launch rollback runs restore() even when quitToMenu throws, and before it.
+const run = (ctx, rel) => vm.runInContext(src(rel), ctx, { filename: absSrc(rel) });
+const flush = () => new Promise((r) => setImmediate(r));
+const SETUP = { flow: "gp", session: "race", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "calm" };
+
+/** A DOM node rich enough for SimDrill.panel, DrillCard.liveCard stubs and the charge chips. */
+function node(tag) {
+  const e = { tagName: String(tag || "div").toUpperCase(), hidden: false, children: [], dataset: {}, style: {}, textContent: "",
+    setAttribute() {}, getAttribute() { return null; }, appendChild(c) { e.children.push(c); return c; }, append(...c) { e.children.push(...c); },
+    addEventListener(t, f) { (e.l ||= {})[t] = f; }, remove() { e.removed = true; }, focus() {}, click() { e.l?.click?.({}); } };
+  return e;
+}
+
+function context(extra = {}) {
+  const warns = [], frames = [];
+  const ctx = { Log: { info() {}, debug() {}, warn: (...a) => warns.push(a.join(" ")) }, performance: { now: () => 0 },
+    requestAnimationFrame: (f) => frames.push(f), cancelAnimationFrame() {},
+    document: { createElement: node, body: { appendChild() {}, append() {} }, getElementById: () => null, addEventListener() {}, removeEventListener() {} },
+    Tracks: { LIST: ["redbull", "hungaroring", "monza"].map((id) => ({ id })) },
+    MenuQuitTail: { keepFlow() {} }, UiExperience: { leavePracticePick() {} }, Wind: { level: () => "calm", setLevel() {} },
+    RealRace: { seatOnRoad() {} }, TrackLine: { at: () => ({ x: 0 }) }, ...extra };
+  vm.createContext(ctx);
+  ensureGameModes(ctx);
+  return { ctx, warns, frames };
+}
+
+/** The registry, SimDrill and the three sim drills, with a counting DrillFork (fork, branch, step) when `fork`. */
+function simWorld({ fork = true } = {}) {
+  const forkLog = { steps: 0, cancels: 0 };
+  const DrillFork = { create: () => ({ fork: () => ({}), branch: () => ({ state: "running" }), cancel() { forkLog.cancels++; },
+    step() { forkLog.steps++; return false; }, run() {} }) };
+  const w = context(fork ? { DrillFork } : {});
+  run(w.ctx, "js/learn-drills/registry.js");
+  w.ctx.__sims = [];
+  const core = src("js/learn-drills/sim-drill.js").replace("const SimDrill = (function", "const SimDrillCore = (function");
+  assert.notEqual(core, src("js/learn-drills/sim-drill.js"), "sim-drill.js still declares `const SimDrill = (function`");
+  vm.runInContext(core + "\nconst SimDrill = Object.freeze({ ...SimDrillCore, create(G, o) { const s = SimDrillCore.create(G, o); __sims.push(s); return s; } });",
+    w.ctx, { filename: absSrc("js/learn-drills/sim-drill.js") });
+  for (const f of ["vsc", "stint", "undercut"]) run(w.ctx, `js/learn-drills/${f}.js`);
+  vm.runInContext("UndercutDrill.define(); Object.assign(this, { DrillRegistry, SimDrill, VscDrill, StintDrill, UndercutDrill })", w.ctx);
+  let seed = 7, stream = 7, wear = "off", frozen = false;
+  const cars = [0, 1, 2, 3].map((id) => ({ id, x: 0, px: 0 }));
+  const G = { state: "count", netPlay: { active: () => false }, flow: "career", session: "quali", trackIdx: 0, raceDirtyAir: "x",
+    track: { total: 4000 }, cars, player: cars[0], tyres: { on: () => true }, pits: { toEntry: () => 100, arm() {} },
+    vTop: () => 80, startRace() {}, goRolling: () => true, quitToMenu() {},
+    simSeed(v, s) { if (v !== undefined) { seed = v; stream = typeof s === "number" ? s : v; } return s === true ? stream : seed; },
+    coach: { captureWorld: () => ({}), restoreWorld() {}, practiceGoal: () => "none", setPracticeGoal() {} },
+    agentCtl: { freeze: (v) => { frozen = v; } }, holdCaution() {},
+    get raceTyreWear() { return wear; }, set raceTyreWear(v) { wear = v; } };
+  return { ...w, G, forkLog, frozen: () => frozen };
+}
+
+test("G407: pause RESTART mid-drill leaves no running pump and no card (vsc, stint, pit duel)", async () => {
+  for (const [id, name] of [["vsc", "VscDrill"], ["stint", "StintDrill"], ["pit-duel", "UndercutDrill"]]) {
+    const w = simWorld(), { ctx, G } = w;
+    const host = ctx.DrillRegistry.create(G, { retry() {}, setDirtyAir() {}, reopenLesson() {} });
+    G.state = "menu";
+    assert.equal(host.launch(id), true, id);
+    G.state = "count";
+    assert.equal(host.active().begin(), true, id);
+    await flush();   // ready(): the counting DrillFork loads; the round staging on this stub G may end on a card
+    assert.ok(ctx[name].state(), id + ": a live run");
+    const sim = ctx.__sims.at(-1);
+    sim.run({}, [{ key: "a", decisions: [], until: { seconds: 1 } }], () => {});   // a branch in flight
+    assert.equal(sim.busy(), true);
+    assert.ok(w.frames.length > 0, id + ": the pump is scheduled");
+    ctx.SimDrill.panel({ title: "RUNNING", lines: [] });
+    const steps = w.forkLog.steps;
+    assert.equal(host.restart(), true, id);   // what game.js pm-restart calls before startRace()
+    for (const f of w.frames.splice(0)) f();
+    assert.equal(w.forkLog.steps, steps, id + ": no frame pump stepped a branch after RESTART");
+    assert.equal(sim.busy(), false, id + ": the queue is empty");
+    assert.equal(ctx.SimDrill.shown(), null, id + ": no card over the countdown");
+    assert.equal(ctx[name].state(), null, id + ": the run is forgotten");
+    assert.equal(w.frozen(), false, id + ": the freeze is released");
+    assert.ok(host.active(), id + ": the drill itself stays live for the restarted race");
+  }
+});
+
+test("G407: a second begin() supersedes the first run (no orphaned card or queue)", async () => {
+  const w = simWorld(), { ctx, G } = w;
+  const d = ctx.DrillRegistry.get("stint");
+  d.stage(G);
+  assert.equal(d.begin(G, {}), true);
+  await flush();
+  ctx.SimDrill.panel({ title: "ROUND 1", lines: [] });
+  const cancels = w.forkLog.cancels;
+  d.abort(G);
+  assert.equal(ctx.SimDrill.shown(), null);
+  assert.equal(ctx.StintDrill.state(), null);
+  assert.ok(w.forkLog.cancels >= cancels);
+  assert.equal(d.begin(G, {}), true, "begin() after abort");
+});
+
+test("G408: the pit duel's RETRY after ready() = false shows the failure card, no TypeError", async () => {
+  const w = simWorld({ fork: false }), { ctx, G } = w;
+  const d = ctx.DrillRegistry.get("pit-duel");
+  d.stage(G);
+  assert.equal(d.begin(G, {}), true);
+  await flush();
+  assert.equal(ctx.UndercutDrill.state().phase, "failed");
+  assert.notEqual(ctx.SimDrill.shown(), null, "the failure card is up");
+  let ok;
+  assert.doesNotThrow(() => { ok = d.retry(G, {}); });
+  assert.equal(ok, true);
+  await flush();
+  assert.equal(ctx.UndercutDrill.state().phase, "failed", "back on the failure card, not MEASURING");
+  assert.notEqual(ctx.SimDrill.shown(), null, "the failure card is still up");
+  assert.deepEqual(w.warns.filter((m) => m.indexOf("TypeError") >= 0 || m.indexOf("Cannot read") >= 0), [], "no TypeError logged");
+});
+
+test("G411: the pit duel restores simSeed (seed and stream) on exit", () => {
+  const { ctx, G } = simWorld();
+  G.simSeed(4242, 99);
+  const undo = ctx.DrillRegistry.get("pit-duel").stage(G);
+  G.simSeed(117);   // what measure() and every round do
+  undo();
+  assert.equal(G.simSeed(), 4242);
+  assert.equal(G.simSeed(undefined, true), 99);
+});
+
+test("G410: the stint round seats the parked player, so tick 1 keeps the parked pose", async () => {
+  const seated = [];
+  const w = simWorld(), { ctx, G } = w;
+  ctx.RealRace.seatOnRoad = (_t, c) => { c.px = c.x; seated.push(c.id); };
+  G.tyres = { on: () => true, fit() {}, classRecord: () => ({}) };
+  const d = ctx.DrillRegistry.get("stint");
+  d.stage(G);
+  G.player.x = G.player.px = 3;   // the grid pose
+  assert.equal(d.begin(G, {}), true);
+  await flush();   // ready() → startRound(0): park, seat
+  assert.equal(G.player.x, 20, "parked at PARK_X");
+  assert.equal(G.player.px, 20, "the bicycle pose is the parked one, not the grid's");
+  assert.equal(seated.filter((id) => id === G.player.id).length, 1, "the player was seated on the road once");
+});
+
+test("G409: a 3-substep frame that empties the store still medals", () => {
+  const { ctx } = context({ PhysicsConsts: { VMAX: 80, DEPLOY_A: 5, ES_MJ: 4, TAPER_LO: 41 }, PaceMath: { taperAt: () => 1 },
+    AppearanceOpts: { speed: (k) => Math.round(k), units: () => "kmh" } });
+  run(ctx, "js/learn-drills/drill-card.js");
+  run(ctx, "js/learn-drills/taper.js");
+  const T = vm.runInContext("TaperDrill", ctx), C = vm.runInContext("DrillCard", ctx);
+  const c = { speed: 40, energy: 0.25, deploying: true, throttleDemand: 1, brakeDemand: 0 };
+  const G = { player: c, raceT: 0, vTop: () => 80 };
+  const acc = {};
+  T.sample(G, acc);
+  G.raceT = 1; c.energy = 0.05;
+  T.sample(G, acc);
+  // One 30 Hz frame of three substeps: the store hit empty and deploying cleared before this sample.
+  G.raceT = 1 + 1 / 30; c.energy = 0; c.deploying = false;
+  T.sample(G, acc);
+  const r = T.score(G, { clean: true, seconds: 4 }, acc);
+  assert.equal(acc.emptied, true, "the empty store is latched");
+  assert.equal(r.clean, true, r.reason);
+  assert.ok(C.medalOf(r, T.MEDALS), "a medal: " + r.value);
+});
+
+test("G414: a grip run with no firm brake earns no medal", () => {
+  const { ctx } = context({ PhysicsConsts: {}, AppearanceOpts: { speed: (k) => Math.round(k), units: () => "kmh" } });
+  run(ctx, "js/learn-drills/grip.js");
+  const R = vm.runInContext("GripDrill", ctx);
+  const acc = { n: 3, rimS: 0, zoneS: 0, trailS: 0, stabS: 0, lockS: 0, peak: 0, fail: "", vMin: Infinity, vGate: 50 };
+  const r = R.score({}, { clean: true }, acc, "free");
+  assert.equal(r.clean, false);
+  assert.equal(R.medals({ ...r, variant: "free" }, []), null, "no BRONZE · 0.0 %");
+  assert.equal(r.reason, "no firm brake");
+});
+
+test("G415: a failed higher Dive run keeps its own verdict", () => {
+  const { ctx } = context({ PhysicsConsts: { FRONT_WEIGHT: 0.45, VMAX: 80 } });
+  run(ctx, "js/learn-drills/dive.js");
+  const D = vm.runInContext("DiveDrill", ctx);
+  const low = { run: { variant: "low", clean: true, moved: 12, pitchDeg: 1.2, clearMm: 20, decelG: 4, stop: 30 } };
+  const failed = { verdict: "The run ended: spun. Brake firmly.", metrics: [["Front load moved", "0", "%"]],
+    run: { variant: "high", clean: false, moved: 0, pitchDeg: 0, clearMm: null, decelG: 0, stop: null, guess: "same" } };
+  const out = D.compare({ ...failed }, [low]);
+  assert.equal(out.verdict, failed.verdict);
+  assert.deepEqual(out.metrics, failed.metrics, "no A | B table of 0 % / 0.00°");
+});
+
+test("G412: the charge chips read NEUTRAL before the first click", () => {
+  let plan = ["save", "deploy", "manual"];
+  const EnergyPlan = { NEUTRAL: ["manual", "manual", "manual"], POLICIES: ["manual", "deploy", "save"],
+    plan: () => plan.slice(), setPlan: (p) => { plan = p.slice(); }, forecast: () => ({ rows: [] }) };
+  const cards = [];
+  const card = () => { const c = { root: node(), scope: { width: 100, height: 50 }, ctx: {}, task: node(), readout: node(), retry: node("button"), copy: node() }; cards.push(c); return c; };
+  const { ctx } = context({ EnergyPlan, PhysicsConsts: {}, DrillCard: { liveCard: card, hide() {} } });
+  run(ctx, "js/learn-drills/registry.js");
+  run(ctx, "js/learn-drills/charge.js");
+  vm.runInContext("ChargeDrill.define()", ctx);
+  const G = { state: "menu", netPlay: { active: () => false }, flow: "career", session: "quali", trackIdx: 0, raceDirtyAir: "x",
+    cars: [], startRace() {}, coach: { practiceGoal: () => "none", setPracticeGoal() {} } };
+  const host = vm.runInContext("DrillRegistry", ctx).create(G, { retry() {}, setDirtyAir() {}, reopenLesson() {} });
+  assert.equal(host.launch("charge"), true);
+  const made = cards.at(-1), chips = made.copy.children[0].children.slice(0, 3);
+  host.active().begin();   // the countdown: begin() hides the guide (then places the cars: false on this stub G)
+  assert.deepEqual(plan, EnergyPlan.NEUTRAL, "stage() set the neutral plan");
+  assert.deepEqual(chips.map((b) => b.textContent), ["S1 MANUAL", "S2 MANUAL", "S3 MANUAL"], "the chips show the plan in force");
+  chips[0].click();
+  assert.equal(plan[0], "deploy", "the first click moves S1 off MANUAL");
+  assert.equal(chips[0].textContent, "S1 DEPLOY");
+});
+
+test("G416: a launch rollback runs restore() even when quitToMenu throws, and before it (end()'s order)", () => {
+  const order = [];
+  const { ctx } = context({ MenuQuitTail: { keepFlow: () => order.push("keepFlow") } });
+  run(ctx, "js/learn-drills/registry.js");
+  const R = vm.runInContext("DrillRegistry", ctx);
+  R.define({ id: "t", lesson: "t", setup: SETUP, begin: () => true, score() {}, stage: () => () => order.push("undo") });
+  const G = { state: "menu", netPlay: { active: () => false }, flow: "career", session: "quali", trackIdx: 1, raceDirtyAir: "x",
+    coach: { practiceGoal: () => "none", setPracticeGoal() {} },
+    startRace() { throw new Error("start broke"); }, quitToMenu() { order.push("quit"); throw new Error("quit broke"); } };
+  const host = R.create(G, { retry() {}, setDirtyAir() {}, reopenLesson() {} });
+  assert.equal(host.launch("t"), false);
+  assert.deepEqual(order, ["undo", "keepFlow", "quit"], "restore (stage undo, quit tail) ran, then the quit");
+  assert.deepEqual([G.flow, G.session, G.trackIdx], ["career", "quali", 1], "the player's settings are back");
+  assert.equal(host.active(), null);
 });

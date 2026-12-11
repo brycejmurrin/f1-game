@@ -197,7 +197,7 @@ const ChargeDrill = (function () {
       next = now + 100;   // 10 Hz is enough for a ledger
       const c = G.player, track = G.track;
       if (!c || !track) return false;
-      if (c.prog < lastProg - 10 || e0 == null) { L = ledger(); trace = []; e0 = c.energy; }   // RETRY: a new run
+      if (c.prog < lastProg - 10 || e0 == null) { L = ledger(); trace = []; e0 = c.energy; label(); }   // RETRY: a new run
       lastProg = c.prog;
       ledgerAdd(L, c, G.raceT);
       const frac = ((c.s % track.total) + track.total) % track.total / track.total;
@@ -211,7 +211,8 @@ const ChargeDrill = (function () {
       if (readout.textContent !== status) readout.textContent = status;
       return false;   // no road markings
     }
-    return { draw, car: () => null, hide() { root.hidden = true; }, remove() { root.remove(); } };
+    // guide() is built before stage() sets NEUTRAL: begin()'s hide() relabels, so the first click is not a no-op (#11026 G412)
+    return { draw, car: () => null, hide() { root.hidden = true; label(); }, remove() { root.remove(); } };
   }
 
   function define() {
