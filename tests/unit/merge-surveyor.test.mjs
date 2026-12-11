@@ -19,7 +19,7 @@ test("plan: scope → merge --no-ff → verify-track → worktree remove, in tha
   assert.deepEqual(steps[0][1], ["node", "tools/track/surveyor-scope.mjs", "monza", "abc1234", "agent-x/monza"]);
   assert.deepEqual(steps[1][1], ["git", "merge", "--no-ff", "--no-edit", "agent-x/monza"]);
   assert.deepEqual(steps[2][1], ["node", "tools/track/verify-track.cjs", "monza"]);
-  assert.deepEqual(steps[3][1], ["git", "worktree", "remove", "/w/monza"]);
+  assert.deepEqual(steps[3][1], ["git", "worktree", "remove", "--", "/w/monza"]);
   assert.equal(plan("monza", "a", "b", null).length, 3, "no worktree → no cleanup step");
 });
 
@@ -67,4 +67,27 @@ test("an underscore circuit id is accepted; an id not in the roster is usage (me
   assert.equal(ok.stdout.trim().split("\n").at(-1), "= scope ok (0 files, 0 outside watkins_glen)");
   assert.equal(sc("nosuch").status, 2);
   assert.equal(sc("Monza!").status, 2);
+});
+
+// #10823: a ref is handed to git diff / merge as an argv entry with no shell, but git
+// still parses a leading dash as an option (`--upload-pack=x`). Both tools refuse it.
+test("an option-shaped or malformed ref is refused (plan, merge-surveyor, surveyor-scope)", async () => {
+  const { isSafeRef } = await import("../../tools/track/merge-surveyor.mjs");
+  for (const ok of ["abc1234", "agent-x/monza", "HEAD", "origin/claude/x-1"]) assert.ok(isSafeRef(ok), ok);
+  for (const bad of ["--upload-pack=x", "-c", "a..b", "x y", "", undefined]) assert.equal(isSafeRef(bad), false, String(bad));
+  assert.throws(() => plan("monza", "abc1234", "--upload-pack=x", null), /not a safe git ref/);
+  assert.throws(() => plan("monza", "-oops", "agent-x/monza", null), /not a safe git ref/);
+  const r = run("monza", "0000000", "--upload-pack=x", "--dry-run");
+  assert.equal(r.status, 2, "an unknown --option is usage, never a branch");
+  assert.equal(r.stderr.split("\n")[0], "merge-surveyor: unknown option --upload-pack=x");
+  assert.equal(r.stdout, "", "no plan is printed");
+  const dash = run("monza", "-upload-pack=x", "agent-x/monza", "--dry-run");
+  assert.equal(dash.status, 2);
+  assert.equal(dash.stderr.split("\n")[0], 'merge-surveyor: not a safe git ref "-upload-pack=x" (a leading dash or a malformed ref name)');
+  const SCOPE = path.join(ROOT, "tools/track/surveyor-scope.mjs");
+  const head = spawnSync("git", ["rev-parse", "HEAD"], { cwd: ROOT, encoding: "utf8" }).stdout.trim();
+  const sc = spawnSync(process.execPath, [SCOPE, "monza", "--upload-pack=x", head], { cwd: ROOT, encoding: "utf8" });
+  assert.equal(sc.status, 2, sc.stdout);
+  assert.equal(sc.stderr.split("\n")[0], 'surveyor-scope: not a safe git ref "--upload-pack=x" (a leading dash or a malformed ref name)');
+  assert.equal(sc.stdout, "", "git diff never ran");
 });
