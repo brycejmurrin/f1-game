@@ -993,7 +993,6 @@ test("race-load gate does not request fable.bin until the gate opens (D·DP8)", 
   P.raceLoadGate(true);
   P.ensureStaged([["george"], ["heart", "fable"]]);
   P.ensure("fable");
-  assert.equal(await P.load("fable"), false, "graceful no-voice while gated");
   await new Promise(setImmediate);
   assert.equal(requested.some((u) => u.includes("fable.")), false, "fable.bin not requested during race load");
   assert.ok(requested.some((u) => u.includes("george.")), "engineer still prefetches under the gate");
@@ -1001,6 +1000,55 @@ test("race-load gate does not request fable.bin until the gate opens (D·DP8)", 
   P.raceLoadGate(false);
   assert.ok(await until(() => P.ready("fable")), "flush after gate opens");
   assert.ok(requested.some((u) => u.endsWith("fable.bin")), "fable.bin fetched only after the gate opens");
+});
+
+// #10159 V1: the gate held a COLD announcer pack over the whole flyby, so announcer-recorded's load() resolved
+// false and the pre-race welcome was silent. load() is a read about to play: it passes the gate; ensure() does not.
+test("load() fetches a cold announcer pack through the race-load gate; ensure() still waits", async () => {
+  const requested = [];
+  const man = { binary: integrity(4), clips: { hello: [0, 4, 0.5] } };
+  const sb = sandbox(["js/audio/voice-pack.js"], {
+    GameAudio: { now: () => 0 },
+    fetch: (url) => {
+      requested.push(url);
+      return Promise.resolve({ ok: true, json: async () => man, arrayBuffer: async () => new ArrayBuffer(4) });
+    },
+  });
+  const P = sb.VoicePack.create({});
+  P.raceLoadGate(true);
+  P.ensure("fable");
+  await new Promise(setImmediate);
+  assert.equal(requested.some((u) => u.includes("fable.")), false, "a bare ensure() stays queued under the gate");
+  assert.equal(await P.load("fable"), true, "the flyby's load() fetches the cold pack while the gate is still shut");
+  assert.ok(requested.some((u) => u.endsWith("fable.bin")));
+  assert.deepEqual(J(P.debug().deferred), [], "a loaded pack leaves the deferred queue");
+  assert.equal(J(P.debug()).raceLoad, true, "the gate itself stays shut for everything else");
+});
+
+test("a cold announcer pack starts loading at the flyby, before race/count (#10159 V1)", async () => {
+  const requested = [];
+  const man = { binary: integrity(4), clips: { hello: [0, 4, 0.5] } };
+  const sb = sandbox(["js/core/mat4.js", "js/audio/voice-pack.js", "js/audio/radio-voice.js"], {
+    window: { speechSynthesis: { speak() {}, cancel() {}, resume() {}, getVoices: () => [] }, SpeechSynthesisUtterance: function (t) { this.text = t; } },
+    GameAudio: { setRadioDuck() {}, radioStingStop() {} },
+    fetch: (url) => {
+      requested.push(url);
+      return Promise.resolve({ ok: true, json: async () => man, arrayBuffer: async () => new ArrayBuffer(4) });
+    },
+  });
+  // The loading cover is up (the flyby): state reads "menu" and the gate poll holds the gate shut.
+  const G = { soundOn: true, state: "menu", loadingScreen: { phase: () => "flyby" }, announcer: { enabled: () => true },
+    store: { get: (k, d) => d, set() {} } };
+  const v = sb.RadioVoice.create(G);
+  v.setEnabled(true);
+  v.prepare();
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(requested.some((u) => u.includes("fable.")), false, "race entry itself does not pull the announcer pack");
+  // What announcer-recorded's play() does at the flyby: load() the announcer's pack.
+  const id = v.recordedPack("announcer");
+  assert.equal(await v.pack.load(id), true, "the pack is ready while G.state is still " + G.state);
+  assert.ok(requested.some((u) => u.endsWith(id + ".bin")), "the announcer pack was fetched before race/count");
+  v.releaseRaceLoadGate();
 });
 
 test("RadioVoice.prepare does not request fable.bin during race load (D·DP8)", async () => {

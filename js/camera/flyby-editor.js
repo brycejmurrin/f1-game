@@ -193,6 +193,7 @@ function numberRow(host, id, label, d, onInput) {
   inp.id = "fb-in-" + id;
   inp.setAttribute("aria-label", label);
   inp.oninput = () => onInput(parseFloat(inp.value));
+  inp.addEventListener("change", flushEdits);   // the release: the last drag value saved and previewed now
   lab.appendChild(span); lab.appendChild(inp);
   item.appendChild(lab);
   host.appendChild(item);
@@ -220,7 +221,42 @@ function selectRow(host, id, label, values, onChange) {
   return item;
 }
 
-function edited() { persist(); refreshChips(); refreshRows(); preview(); }
+/* A slider drag (#10157 m3): each `input` re-planned the shot list
+   (playable() re-clones it, so every identity-keyed FlybySeq cache misses):
+   12-38 ms median, 100 ms worst per tick. During a drag the preview runs at
+   most once per PREVIEW_GAP_MS with a trailing call, and persist waits for
+   the drag to settle; `change` (the release) and close flush both. */
+const PREVIEW_GAP_MS = 100, PERSIST_IDLE_MS = 400;
+const nowMs = () => (typeof performance !== "undefined" && performance.now ? performance.now() : Date.now());
+let _lastPreview = -Infinity, _previewTimer = null, _persistTimer = null;
+function previewSoon() {
+  if (_previewTimer !== null) return;
+  const wait = PREVIEW_GAP_MS - (nowMs() - _lastPreview);
+  if (wait <= 0) { _lastPreview = nowMs(); preview(); return; }
+  _previewTimer = setTimeout(() => { _previewTimer = null; if (!isOpen()) return; _lastPreview = nowMs(); preview(); }, wait);
+}
+function cancelSoon() {
+  const had = { preview: _previewTimer !== null, persist: _persistTimer !== null };
+  if (had.preview) clearTimeout(_previewTimer);
+  if (had.persist) clearTimeout(_persistTimer);
+  _previewTimer = _persistTimer = null;
+  return had;
+}
+function flushEdits() {
+  const had = cancelSoon();
+  if (had.persist) persist();
+  if (had.preview) { _lastPreview = nowMs(); preview(); }
+}
+// A tab closed inside a drag's PERSIST_IDLE_MS keeps the edit (the old per-tick save did).
+if (typeof window !== "undefined" && window.addEventListener) {
+  window.addEventListener("pagehide", () => { if (cancelSoon().persist) persist(); });
+}
+function editing() {
+  if (_persistTimer !== null) clearTimeout(_persistTimer);
+  _persistTimer = setTimeout(() => { _persistTimer = null; persist(); }, PERSIST_IDLE_MS);
+  refreshChips(); refreshRows(); previewSoon();
+}
+function edited() { cancelSoon(); persist(); refreshChips(); refreshRows(); _lastPreview = nowMs(); preview(); }
 
 // ---- the TRACK CARD and the ANNOUNCER -------------------------------------
 //
@@ -374,10 +410,10 @@ function buildRows() {
   const head = document.createElement("h3");
   head.textContent = "SHOT"; head.className = "fb-group";
   host.appendChild(head);
-  numberRow(host, "dur", "DURATION (share of the run)", DUR, (v) => { cur().dur = v; setU(midOf(sel)); edited(); });
+  numberRow(host, "dur", "DURATION (share of the run)", DUR, (v) => { cur().dur = v; setU(midOf(sel)); editing(); });
   selectRow(host, "ease", "EASING", EASES, (v) => { cur().ease = v; edited(); });
-  numberRow(host, "fov0", "FOV FROM", FOV, (v) => { cur().fov[0] = v; edited(); });
-  numberRow(host, "fov1", "FOV TO", FOV, (v) => { cur().fov[1] = v; edited(); });
+  numberRow(host, "fov0", "FOV FROM", FOV, (v) => { cur().fov[0] = v; editing(); });
+  numberRow(host, "fov1", "FOV TO", FOV, (v) => { cur().fov[1] = v; editing(); });
 
   // ---- the announcer ----
   buildAnnRows(host);
@@ -404,7 +440,7 @@ function buildRows() {
     for (const f of FIELD_IDS) {
       numberRow(host, slot.key + "-" + f, slot.label + " " + FIELD[f].label, FIELD[f], (v) => {
         poseOf(slot)[f] = v;
-        edited();
+        editing();
       });
     }
   }
@@ -563,6 +599,7 @@ function closeFlyby(showPauseMenu) {
   // closers. Releasing the camera below is a real side effect, so a panel that
   // was never open stops here rather than snapping a camera nobody parked.
   if (!isOpen()) return;
+  { const had = cancelSoon(); if (had.persist) persist(); }   // a drag's pending save lands; its preview would re-park the camera
   Log.info("game", "FlybyPanel.close");
   $("flyby").hidden = true;
   document.body.classList.remove("lt-open");

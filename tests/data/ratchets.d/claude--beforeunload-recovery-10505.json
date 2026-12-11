@@ -1,0 +1,14 @@
+{
+  "files": {
+    "js/render/glx/glx.js": {
+      "lines": 2
+    },
+    "js/render/three/tlx.js": {
+      "lines": 2
+    }
+  },
+  "tree": {
+    "eagerCodeBytes": 190,
+    "typeofGuards": 4
+  }
+}

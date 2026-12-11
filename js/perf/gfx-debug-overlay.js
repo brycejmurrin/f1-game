@@ -409,9 +409,10 @@ const GfxDebug = (() => {
     else document.addEventListener("DOMContentLoaded", () => setTimeout(install, 0), { once: true });
   }
 
-  // install / stop / wanted stay module-local (auto-install on load); text() is the test/probe seam;
+  // install / wanted stay module-local (auto-install on load); stop() clears the paint interval and the panel
+  // (#10618: it had no caller); text() is the test/probe seam;
   // tiers() the census's structured record (tiersRecord / tiersProbe: its pure halves, for the node tests).
-  return { text: build, tiers, tiersRecord, tiersProbe };
+  return { text: build, stop, tiers, tiersRecord, tiersProbe };
 })();
 
 if (typeof window !== "undefined") window.GfxDebug = GfxDebug;
