@@ -1703,7 +1703,7 @@ function capSpared(c) {
 }
 const seasonsLeft = () => {
   const done = tallyOf(career).seasons;
-  // career-ui.js:1033: >1 is "N seasons left", else "final season". A spared
+  // career-ui.js retireButton(): >1 is "N seasons left", else "final season". A spared
   // career reports CAREER_SEASONS. slotInfo reads tally.seasons, not this.
   if (capSpared(career)) return CAREER_SEASONS;
   return Math.max(0, CAREER_SEASONS - done);
