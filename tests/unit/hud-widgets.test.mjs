@@ -45,20 +45,20 @@ test("every toggle key is an id in HudElements.ELEMENTS", () => {
   for (const w of HL.WIDGETS) if (w.toggle) assert.ok(keys.has(w.toggle), w.toggle);
 });
 
-// #7924 m6: HudElements' checklist derives from WIDGETS. This is the hand list it replaced, row for row
-// (order, label, opt-in default): the SETTINGS › DISPLAY › HUD checklist must not move.
+// #7924 m6: HudElements' checklist derives from WIDGETS, row for row (order, label, opt-in default).
+// LAST OUT sits with the tower parts (#10466).
 test("HudElements.ELEMENTS derived from WIDGETS equals the retired literal checklist", () => {
   const c = vm.createContext({});
   c.HudLayout = HL;
   vm.runInContext(read("js/ui/hud-elements.js") + "\n;this.HE = HudElements;", c, { filename: absSrc("js/ui/hud-elements.js") });
   assert.deepEqual(J(c.HE.ELEMENTS), [
-    ["pos", "POSITION"], ["lap", "LAP"], ["time", "LAP TIME"], ["best", "BEST"], ["delta", "DELTA"],
+    ["pos", "POSITION"], ["lap", "LAP"], ["time", "LAP TIME"], ["best", "BEST"], ["delta", "DELTA"], ["lastout", "LAST OUT"],
     ["sectors", "SECTORS"], ["speed", "SPEED"], ["gear", "GEARBOX"], ["energy", "ENERGY"], ["tyre", "TYRES"],
     ["ot", "OVERTAKE"], ["aero", "AERO"], ["bb", "BRAKE BIAS"], ["limits", "TRACK LIMITS"], ["damage", "DAMAGE"],
     ["rel", "RELATIVE", "off"], ["strat", "STRATEGY", "off"], ["inputs", "INPUTS", "off"],
   ]);
   assert.ok(Object.isFrozen(c.HE.ELEMENTS));
-  assert.deepEqual(J(HL.visibilityIds("tower")), ["pos", "lap", "time", "best", "delta"], "the tower toggles its parts as one");
+  assert.deepEqual(J(HL.visibilityIds("tower")), ["pos", "lap", "time", "best", "delta", "lastout"], "the tower toggles its parts as one");
   assert.deepEqual(J(HL.visibilityIds("gearbox")), ["gear"]);
   assert.deepEqual(J(HL.visibilityIds("map")), []);
 });

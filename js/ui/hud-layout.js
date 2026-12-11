@@ -9,7 +9,7 @@ const HudLayout = (function () {
   // which is the screen's centre line, so they stay centred as they grow.
   // The one HUD element table (#7924 m6): js/ui/hud-elements.js derives its checklist (check rank, checkLabel, optIn = shipped hidden,
   const WIDGETS = Object.freeze([   // parts = [token, label] rows toggled as one); flags: card, clearCtrl, clearReadout (placement rank), seed, toggle (body[data-hud-hide] token)
-    ["tower", "TIMING TOWER", ".hud-top", "top left", { parts: [["pos", "POSITION"], ["lap", "LAP"], ["time", "LAP TIME"], ["best", "BEST"], ["delta", "DELTA"]] }],
+    ["tower", "TIMING TOWER", ".hud-top", "top left", { parts: [["pos", "POSITION"], ["lap", "LAP"], ["time", "LAP TIME"], ["best", "BEST"], ["delta", "DELTA"], ["lastout", "LAST OUT"]] }],
     ["map", "TRACK MAP", "#minimap", "top left", { clearReadout: 1 }],
     ["gaps", "GAPS", ".hud-gaps", "top left", { card: 1 }],
     ["sectors", "SECTORS", "#hud-sectors", "top right", { card: 1, clearCtrl: 1, toggle: "sectors", check: 1 }],
