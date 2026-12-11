@@ -2350,3 +2350,23 @@ test("#10908: the track-default menu flyby keeps its palette look (no re-light)"
     assert.deepEqual(Array.from(G.frame.ambientSky), Array.from(G.track.def.palette.ambientSky), "default: frame stays def.palette");
   } finally { g.close(); }
 });
+
+test("#11087: a Fog pick at default time of day survives the menuKey rebuild", async () => {
+  const g = await menuVm.createGame({ carMeshes: false });
+  try {
+    const S = g.sandbox, G = g.G, A = S.__apex;
+    const idx = S.Tracks.LIST.findIndex((d) => d.id === "bahrain");
+    assert.ok(idx >= 0, "bahrain is on the roster");
+    assert.equal(G.raceTimeOfDay, "default");
+    await landMenuWorld(g, idx);
+    const palFog = G.track.def.palette.fogDensity ?? 0;
+    G.weather("fog");
+    assert.equal(G.raceWeather, "fog");
+    await landMenuWorld(g, idx);
+    let now = 2e5;
+    for (let i = 0; i < 6000 && !A.menuPrep().done; i++) { g.flushTimers(); g.pumpFrame(now += 16); await menuTurn(); }
+    assert.equal(A.menuPrep().done, true, "menuFinish re-lit fog after the lamp pre-bake on a night-default circuit");
+    assert.ok(G.frame.fogDensity > palFog + 0.0005, "Fog fogDensity " + G.frame.fogDensity + " beats palette " + palFog);
+    assert.notDeepEqual(Array.from(G.frame.ambientSky), Array.from(G.track.def.palette.ambientSky), "ambient is the Fog profile, not def.palette");
+  } finally { g.close(); }
+});

@@ -12,6 +12,10 @@
 
 /** Labels only Bryce's own click adds or removes; mirrors .claude/hooks/github_rules.py OWNER_ONLY_LABELS (unit-tested parity). */
 export const OWNER_ONLY_LABELS = new Set(["config-ok", "hold"]);
+/** Bryce's brakes; no session removes one (#10800). Mirrors github_rules.py BRAKE_LABELS (unit-tested parity). */
+export const BRAKE_LABELS = new Set(["deploy:red", "dispatch:merge-pause"]);
+/** Added only by Bryce or the orchestrator, never through these worker CLIs. Mirrors github_rules.py ORCH_ONLY_LABELS. */
+export const ORCH_ONLY_LABELS = new Set(["dispatch:merge-pause"]);
 /** The guard's `decision:` test (bash-guard.py rest_write: re.match(r"\s*decision\s*:", b, re.I)). */
 export const DECISION_RE = /^\s*decision\s*:/i;
 /** The standard footer every agent comment ends with (system prompt; skill steward). */
@@ -32,12 +36,18 @@ export function bodyRefusal(body) {
   return null;
 }
 
-/** Why adding/removing this label would be refused, else null. Pure. */
-export function labelRefusal(name) {
+/** Why adding (or, with `remove`, removing) this label would be refused, else null. Pure. */
+export function labelRefusal(name, { remove = false } = {}) {
   const n = String(name ?? "").replace(/%20/g, " ").trim();
   if (!n) return "refused: an empty label name.";
   if (OWNER_ONLY_LABELS.has(n)) {
     return `refused: '${n}' is added or removed only by Bryce's own click (a token write reads as his act; bash-guard.py OWNER_ONLY_LABELS parity).`;
+  }
+  if (remove && BRAKE_LABELS.has(n)) {
+    return `refused: '${n}' is removed only by Bryce's own click or its workflow (a token write reads as his act; github_rules.py BRAKE_LABELS parity).`;
+  }
+  if (!remove && ORCH_ONLY_LABELS.has(n)) {
+    return `refused: '${n}' is Bryce's pause; only he or the orchestrator adds it (github_rules.py ORCH_ONLY_LABELS parity).`;
   }
   return null;
 }
@@ -51,12 +61,14 @@ export function withFooter(body, host = "claude") {
   return FOOTER_ANY.test(b) ? b : b + foot;
 }
 
-/** OWNER_ONLY_LABELS as bash-guard.py spells it: the names in its `OWNER_ONLY_LABELS = {…}` line. Pure. */
-export function guardOwnerOnly(pyText) {
-  const m = /^OWNER_ONLY_LABELS\s*=\s*\{([^}]*)\}/m.exec(String(pyText || ""));
+/** A label set as github_rules.py spells it: the names in its `<NAME> = {…}` line, else null. Pure. */
+export function guardLabelSet(pyText, name) {
+  const m = new RegExp(`^${name}\\s*=\\s*\\{([^}]*)\\}`, "m").exec(String(pyText || ""));
   if (!m) return null;
   return new Set([...m[1].matchAll(/["']([^"']+)["']/g)].map((x) => x[1]));
 }
+/** OWNER_ONLY_LABELS as bash-guard.py spells it: the names in its `OWNER_ONLY_LABELS = {…}` line. Pure. */
+export const guardOwnerOnly = (pyText) => guardLabelSet(pyText, "OWNER_ONLY_LABELS");
 
 /** Cursor cloud agent id (`CURSOR_CONVERSATION_ID` on this host): `bc-` plus a UUID. */
 const CURSOR_CLOUD_ID = /^bc-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

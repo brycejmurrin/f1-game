@@ -39,14 +39,15 @@ exercised that night, a worker's `gh api` issue comment, issue label and PR writ
 add and delete; agent bc-62039230 on #10418) all succeed and are recorded as actor `brycejmurrin` with
 `performed_via_github_app` null, so they read as Bryce's own act. Without `GH_TOKEN` the same review comment returns 403.
 Because the write looks owner-made, the worker holds itself to this allow-list:
-- Comment only with a body starting `cursor:bc-<id>`, never `decision:`.
+- Comment only with a body starting `cursor:bc-<id>`, never `decision:`. That prefix is the agent signature
+  `provenance.mjs` `AGENT_SIGNATURE_RE` reads, so the write beside it is not counted as Bryce's click (#10799).
 - Add only `claimed`, `lane:*`, `needs-owner`, `needs-decision`, and `land` on its own PR once `ready-gate` exits 0
   (the AGENTS.md §Coordination worker grant); one agent comment says why.
 - Never `hold`, `config-ok`, `priority`, `ratchet-raise`, `dispatch:*`, `deploy:red` or `ready`.
 - Prefer `ManagePullRequest` / `EditPullRequestLabels` (app `cursor`) for PR writes.
-`byOwner` in `tools/ci/lib/provenance.mjs:31-34` is login === owner AND `performed_via_github_app` null, and a
+`byOwner` in `tools/ci/lib/provenance.mjs` is login === owner AND `performed_via_github_app` null, and a
 `GH_TOKEN` write has exactly that shape, so `byOwner` returns TRUE for it: a Cursor label or `decision:` comment is
-indistinguishable from Bryce's own click. No gate protects against it; the allow-list is the only guard, and the
+indistinguishable from Bryce's own click. Only the `cursor:bc-` comment beside it (`scriptedShadow`) and the allow-list guard it, and the
 token's scope is open for Bryce (Bryce, Dec 11: document the risk, decide later; the code fix is #10986, waiting on his ruling). It is not a GitHub App token (`APEX_APP_*` stays `land.yml`'s).
 
 **Drafter** — after opening the draft PR, subscribe once with `subscribe_github_ci` (its branch) and

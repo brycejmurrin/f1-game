@@ -474,7 +474,7 @@ test("2d. no hook in .claude/hooks/ returns updatedInput: hooks allow or refuse,
   assert.deepEqual(hits, [], "auto mode refuses a hook-changed action from 2027-01-15");
 });
 
-test("3b. a git push refspec to the deploy branch is refused in any spelling; your own branch and reads pass (#8021 m12)", () => {
+test("3b. a git push refspec to the deploy branch is refused in any spelling; your own branch and reads pass (#8021 m12, #10480)", () => {
   const D = "claude/f1-game-project-26h3ng";
   for (const cmd of [
     `git push origin HEAD:${D}`,
@@ -486,11 +486,22 @@ test("3b. a git push refspec to the deploy branch is refused in any spelling; yo
     `git -C /tmp/x push origin HEAD:${D}`,
     `git push --mirror origin`,
     `cd x && git push origin HEAD:${D}`,
+    // #10480: every branch, the matching refspec, and a glob whose pattern covers the deploy branch
+    "git push --all origin",
+    "git push origin --all",
+    "git push --branches origin",
+    "git push origin :",
+    "git push origin 'refs/heads/*:refs/heads/*'",
+    "git push origin '+refs/heads/*:refs/heads/*'",
+    "git push origin 'claude/*'",
+    "git push origin 'HEAD:refs/heads/claude/*'",
   ]) refused(cmd, /deploy branch/);
   for (const cmd of [
     "git push -u origin claude/hooks-batch-8021",
     `git push origin HEAD:claude/other-branch`,
     `git push origin ${D}-copy`,
+    "git push origin 'refs/heads/feature/*:refs/heads/feature/*'",
+    "git push --tags origin",
     `git fetch origin ${D}`,
     `git log origin/${D} -1`,
     "git push --help",
@@ -539,4 +550,12 @@ test("2e. a subagent's write through git checkout / restore / update-index or ch
   for (const cmd of [...forms("js/core/log.js"), "git checkout -b claude/x", "git restore --help", "git checkout main",
     "git restore js", "git checkout HEAD -- tools/ci"]) allowed(cmd, SUB);
   allowed("chmod -x .githooks/pre-commit");                                                  // the main session's own call
+});
+
+test("#10480: the force-push refusal cites a real AGENTS.md section", () => {
+  const src = fs.readFileSync(path.join(ROOT, ".claude/hooks/bash-guard.py"), "utf8");
+  const heads = new Set([...fs.readFileSync(path.join(ROOT, "AGENTS.md"), "utf8").matchAll(/^##+ (.+)$/gm)].map((m) => m[1].trim()));
+  const cites = [...src.matchAll(/AGENTS\.md[^§"\n]{0,20}§([A-Z][\w &]*?)(?= step| \d|[:;).])/g)].map((m) => m[1].trim());
+  assert.ok(cites.length > 0, "bash-guard.py cites AGENTS.md sections");
+  for (const c of cites) assert.ok([...heads].some((h) => h === c || h.startsWith(c)), `AGENTS.md has no section '${c}'`);
 });
