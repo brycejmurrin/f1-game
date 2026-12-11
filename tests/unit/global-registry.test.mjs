@@ -141,7 +141,7 @@ const KNOWN_EXTERNAL_READS = {
   "js/career/career-backup.js": ["__APEX_BUILD"],     // backup envelope stamps the shell build id
   "js/editor/codec.js": ["__APEX_BUILD"],             // the track file envelope stamps the shell build id, like the backup
   "js/perf/governor.js": ["__APEX_BUILD"],            // index.html inline shell script sets these —
-  "js/agent/apex.js": ["__APEX_BUILD", "__apexErrors", "__apexROLoops"],   // the shell is outside the manifest,
+  "js/agent/apex.js": ["__APEX_BUILD", "__apexErrors", "__apexROLoops", "__TEST_MODE"],   // __TEST_MODE: #10820 netplay gate; the shell is outside the manifest,
   "js/game.js": ["__APEX_BUILD", "__apexReportError", "scheduler"], // shell build id + error card; scheduler.yield (Chrome 129+) typeof-guarded in startRaceBody, Safari → setTimeout(0)
   // visor-optics.js and race-entry-profile.js once listed "G"/"loadingScreen" here: both are function-scoped consts in
   // game.js's IIFE, so those typeof reads were always false (#5964, #5965). game.js now hands them in (bind/bindGame).
