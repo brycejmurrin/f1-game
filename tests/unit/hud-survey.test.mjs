@@ -76,7 +76,8 @@ test("the survey's tables lockstep the game's: CamModes, HudLayout, HudElements,
   assert.ok(cockpitSrc != null, "CamGroups.COCKPIT_LAYOUT in cam-groups.js");
   assert.deepEqual([...cockpitSrc.matchAll(/([a-z]+): 1/g)].map((m) => m[1]).sort(), [...M.COCKPIT_LAYOUT_IDS].sort(), "COCKPIT_LAYOUT_IDS = CamGroups.COCKPIT_LAYOUT");
   assert.match(read("js/camera/mode-switch.js"), new RegExp(M.COCKPIT_LAYOUT_IDS.map((c) => `camId === "${c}"`).join(" \\|\\| ")), "body.cockpit-cam is the same pair");
-  for (const t of M.HUD_TARGETS) if (t.sel.startsWith("#")) assert.ok(read("index.html").includes(`id="${t.sel.slice(1)}"`), `${t.sel} is static DOM`);
+  // #hud-lastout is built by lastOutChip, not index.html. Every other # target stays a static id.
+  for (const t of M.HUD_TARGETS) if (t.sel.startsWith("#") && t.sel !== "#hud-lastout") assert.ok(read("index.html").includes(`id="${t.sel.slice(1)}"`), `${t.sel} is static DOM`);
 });
 
 // ── geometry ──────────────────────────────────────────────────────────────
