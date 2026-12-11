@@ -2283,6 +2283,7 @@
         "tests/unit/desktop-version.test.mjs",
         "tests/unit/followup-platform.test.mjs",
         "tests/unit/notices.test.mjs",
+        "tests/unit/platform-shells.test.mjs",
         "tests/unit/shipped-notices.test.mjs"
       ],
       "kind": "node"

@@ -132,10 +132,19 @@ const ShareCard = (function () {
     } finally { canvas.width = 0; canvas.height = 0; }
   }
 
+  const nativeSave = () => typeof NativeDownload !== "undefined" && NativeDownload.viable();
+  // Resolves once the card is saved, "cancelled" on a dismissed native sheet,
+  // and REJECTS on a failed native save (G465): the anchor route below would hand
+  // a Capacitor save to NativeDownload's fire-and-forget click capture instead.
   async function browserDownload(blob, name) {
+    if (nativeSave()) {
+      try { await NativeDownload.saveBlob(blob, name); return "saved"; }
+      catch (error) { if (NativeDownload.isCancelled(error)) return "cancelled"; throw error; }
+    }
     const url = URL.createObjectURL(blob), anchor = document.createElement("a");
     anchor.href = url; anchor.download = name; document.body.appendChild(anchor); anchor.click(); anchor.remove();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
+    return "saved";
   }
   async function deliver(blob, name, share, env) {
     if (!blob) throw new Error("No share-card image");
@@ -161,7 +170,7 @@ const ShareCard = (function () {
         failed = true;
       }
     }
-    if (!env.download && typeof NativeDownload !== "undefined" && NativeDownload.viable()) {
+    if (!env.download && nativeSave()) {
       try { await NativeDownload.saveBlob(blob, name); return failed ? "fallback" : "shared"; }
       catch (error) {
         if (NativeDownload.isCancelled(error)) return "cancelled";
@@ -180,7 +189,7 @@ const ShareCard = (function () {
     const nav = env.navigator || (typeof navigator !== "undefined" ? navigator : null);
     const FileCtor = env.File || (typeof File === "function" ? File : null);
     if (nav && FileCtor && typeof nav.canShare === "function" && typeof nav.share === "function") return true;
-    return !env.navigator && typeof NativeDownload !== "undefined" && NativeDownload.viable();
+    return !env.navigator && nativeSave();
   }
 
   return Object.freeze({ MAX_BYTES, paint, render, deliver, extension, canShareFiles, download: browserDownload });
