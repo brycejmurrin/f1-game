@@ -1069,6 +1069,25 @@ test("oversized exception logs survive a storage failure during clear or stop", 
   }
 });
 
+test("shutdown signal handlers log a rejecting detach and exit without unhandledRejection", async t => {
+  const unhandled = [];
+  const onRejection = reason => unhandled.push(reason);
+  process.on("unhandledRejection", onRejection);
+  t.after(() => process.off("unhandledRejection", onRejection));
+  const stderr = [];
+  const exit = t.mock.method(process, "exit", () => {});
+  const write = t.mock.method(process.stderr, "write", chunk => { stderr.push(String(chunk)); return true; });
+  const { bindShutdownSignals } = await import("../../tools/mcp/js-debugger-mcp.mjs");
+  bindShutdownSignals(async () => { throw Error("detach cleanup failed"); });
+  const handler = process.listeners("SIGTERM").at(-1);
+  t.after(() => { process.off("SIGTERM", handler); exit.mock.restore(); write.mock.restore(); process.exitCode = 0; });
+  handler();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(unhandled.length, 0);
+  assert.equal(exit.mock.calls.at(-1)?.arguments[0], 1);
+  assert.match(stderr.join(""), /detach cleanup failed/);
+});
+
 test("attach does not warn about a registered debugger whose pid is a zombie (#4481)", { skip: !existsSync("/proc/self/stat") && "needs /proc" }, async () => {
   // A python parent forks a child that exits at once and never wait()s: the child stays a zombie, which kill(pid, 0) still reports alive.
   const parent = spawn("python3", ["-I", "-c", "import os,sys,time\npid=os.fork()\nif pid==0: os._exit(0)\nprint(pid,flush=True)\ntime.sleep(30)"], { stdio: ["ignore", "pipe", "ignore"] });
