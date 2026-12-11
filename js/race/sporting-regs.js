@@ -203,7 +203,15 @@ const SportingRegs = (function () {
     function info() { return { owed: owed.length, t: +Math.max(0, t).toFixed(2), code: owed.length ? owed[0].code || null : null }; }
     /** Places owed, allocation-free (the race step's blue gate, #6630). */
     function owedN() { return owed.length; }
-    return { tick, reset, info, owedN };
+    /** THE WINDOW CANNOT RUN ON (#10711 R4): a red-flag restart grids the field in its order at the
+     *  flag, so a place taken under the caution and not yet given back would stand for free once
+     *  reset() drops the debt. Charge it as the window would have, then clear. Null when nothing is owed. */
+    function settle() {
+      const n = owed.length;
+      reset();
+      return n ? { type: "penalty", n, sec: passPenaltyS(n) } : null;
+    }
+    return { tick, reset, info, owedN, settle };
   }
 
   // ── 3. CHAMPIONSHIP-ORDER GRID ─────────────────────────────────────────
