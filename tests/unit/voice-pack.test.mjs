@@ -674,6 +674,27 @@ test("VoicePack keeps one transmission per channel: the engineer never cuts the 
   assert.equal(handles.every((h) => h.stopped), true, "stop() with no channel cuts everything");
 });
 
+test("a context rebuild does not leave an old-clock end holding the channel (#11006 G353)", async () => {
+  const man = { binary: integrity(8), clips: { "car left": [0, 4, 0.5] } };
+  let now = 100, gen = 1, ends = 0;
+  const handles = [];
+  const sb = sandbox(["js/audio/voice-pack.js"], {
+    GameAudio: { now: () => now, ctxGen: () => gen, decodeClip: () => Promise.resolve({ duration: 0.5 }),
+      radioVoice: (_parts, at) => { const h = { end: at + 0.5, stop() { throw new Error("closed context"); } }; handles.push(h); return h; } },
+    fetch: () => Promise.resolve({ ok: true, json: () => Promise.resolve(man), arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) }),
+  });
+  const P = sb.VoicePack.create({}); await P.load("george");
+  assert.equal(P.speak("george", "car left", { channel: "spotter", onEnd: () => { ends++; } }), true);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(handles.length, 1, "precondition: the call is on the air");
+  assert.ok(P.remaining("spotter") > 0 && P.remaining("spotter") < 1, "precondition: a sub-second lead on the live clock");
+  gen = 2; now = 0;   // rebuilt context: new generation, near-0 clock
+  assert.equal(P.remaining("spotter"), 0, "the stale end no longer reads as ~100 s of lead");
+  assert.equal(P.busy("spotter"), false, "the channel is free for the next line");
+  assert.equal(ends, 1, "the dead line still reports its end once, even though its stop() throws");
+  assert.equal(P.speak("george", "car left", { channel: "spotter", budgetS: 1 }), true, "the next line is spoken");
+});
+
 test("VoicePack start notification requires decoded, valid, actually scheduled audio", async (t) => {
   for (const outcome of ["played", "decode-failed", "no-handle", "preempted", "invalid", "rebuilt", "budget-expired"]) {
     await t.test(outcome, async () => {

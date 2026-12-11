@@ -536,6 +536,7 @@ var GameAudioSoundtrack = (function () {
       delete musicBuffers[PLAYLIST[i].url];
       const k = _bufKeys.indexOf(PLAYLIST[i].url);   // …and its LRU slot, or it starves a live buffer
       if (k >= 0) _bufKeys.splice(k, 1);
+      if (preUrl === PLAYLIST[i].url) dropPreload();   // its blob URL is about to be revoked (#11006 G358)
       PLAYLIST.splice(i, 1);
       if (i < musicIndex) musicIndex--;
       if (!PLAYLIST.length) { stopInternal(); musicIndex = 0; return true; }
