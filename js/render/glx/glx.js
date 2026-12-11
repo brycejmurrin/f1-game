@@ -8,6 +8,8 @@
 "use strict";
 
 const GLXBackend = (function () {
+// #10505: a recovery reload is the game's, not a player leaving: no in-race "Leave site?" (typeof: sandboxed bodies).
+function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.allowLeave(); }
   // GLSL sources live in js/render/glx/shaders/{lit,sky,fx,post}.js (loaded before this
   // file). The post/shadow sources are destructured by the split subsystem modules
   // (js/render/glx/post.js, js/render/glx/shadow.js) instead of here.
@@ -630,7 +632,7 @@ const GLXBackend = (function () {
       // two bounded retries on a loss that was never a crash. Defer the
       // reload to the moment the tab is visible again, uncounted.
       if (_bgLoss() && !document.hidden) {   // seen on the way back: reload now, uncounted
-        setTimeout(function () { try { location.reload(); } catch (_) { /* harness */ } }, 300);
+        setTimeout(function () { try { leaveOk(); location.reload(); } catch (_) { /* harness */ } }, 300);
         return;
       }
       if (document.hidden) {
@@ -638,7 +640,7 @@ const GLXBackend = (function () {
           var _onVis = function () {
             if (document.hidden) return;
             document.removeEventListener("visibilitychange", _onVis); canvas.__glxVisReload = false;
-            try { location.reload(); } catch (_) { /* harness */ }
+            try { leaveOk(); location.reload(); } catch (_) { /* harness */ }
           };
           document.addEventListener("visibilitychange", _onVis); canvas.__glxVisReload = true;   // restore defers to it (#5699 row 16)
         } catch (_) { /* no document events: the restore handler below is the remaining path */ }
@@ -648,7 +650,7 @@ const GLXBackend = (function () {
       _lossCounted = true;
       if (_n <= 2) setTimeout(function () {
         try { sessionStorage.setItem("apex26.ctxLostNotice", "1"); } catch (_) { /* blocked storage: menu still loads; the player just gets no explanation */ }
-        try { location.reload(); } catch (_) { /* No location (harness/worker): nothing to reload, the latches above still took effect for the next real boot. */ }
+        try { leaveOk(); location.reload(); } catch (_) { /* No location (harness/worker): nothing to reload, the latches above still took effect for the next real boot. */ }
       }, 1200);
       else {
         try {
@@ -674,7 +676,7 @@ const GLXBackend = (function () {
       if (document.hidden && canvas.__glxVisReload) return;   // the hidden loss's visibility reload covers it (#5699 row 16)
       var n = GfxEscalation.reloadCount(); if (n > 2) return;
       if (_lossCounted) try { sessionStorage.setItem("apex26.ctxLostNotice", "1"); } catch (_) { /* blocked storage */ }
-      try { location.reload(); } catch (e) { Log.warn("gfx", "GLX: context restored but reload failed:", e && e.message); }
+      try { leaveOk(); location.reload(); } catch (e) { Log.warn("gfx", "GLX: context restored but reload failed:", e && e.message); }
     });
 
     // FRAGMENT UNIFORM BUDGET. LIT_FS's default block is 292 vec4 rows (a row

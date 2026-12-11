@@ -195,7 +195,7 @@ function refuse(o = {}) {
     out.errors.push([where, msg]);
   };
   const ctx = vm.createContext({
-    _glPin: o.pin ?? null, forceWebGL: !!o.forceWebGL, _autoStayGL: !!o.autoStayGL,
+    leaveOk() {}, _glPin: o.pin ?? null, forceWebGL: !!o.forceWebGL, _autoStayGL: !!o.autoStayGL,
     _latchWebKitGL: (why) => out.latched.push(why),
     sessionStorage: ss,
     localStorage: { removeItem: (k) => { delete out.local[k]; } },
