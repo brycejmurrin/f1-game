@@ -96,7 +96,7 @@ const NetWire = (function () {
   const isObj = M4.isObj;
   const str = (v, max) => (typeof v === "string" && v.length <= max ? v : undefined);
   const fin = (v) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
-  const scalar = (v, max = 64) => (typeof v === "number" || typeof v === "boolean" || v === null) ? v
+  const scalar = (v, max = 64) => (fin(v) !== undefined || typeof v === "boolean" || v === null) ? v
     : (typeof v === "string" && v.length <= max ? v : undefined);
   // An id the host mints ("gN") or a numeric wire id.
   const peerId = (v) => (typeof v === "number" ? fin(v) : str(v, 64));
@@ -293,7 +293,7 @@ const NetWire = (function () {
     [EV.DIGEST]: { from: "host", maxBytes: 2048, rate: "digest", decode: digestValue },
     [EV.BYE]: { from: "any", maxBytes: 128, rate: null, decode: () => EMPTY },
     [EV.LEFT]: { from: "host", maxBytes: 256, rate: null, decode: (d) => !isObj(d) ? null : frozen({
-      wire: fin(d.wire), why: typeof d.why === "string" && d.why ? d.why.slice(0, 32) : undefined,
+      wire: Number.isInteger(d.wire) && d.wire >= 0 && d.wire <= 255 ? d.wire : undefined, why: typeof d.why === "string" && d.why ? d.why.slice(0, 32) : undefined,
       from: peerId(d.from), evicted: d.evicted === true ? true : undefined }) },
     [LOBBY_EV.QABORT]: { from: "guest", maxBytes: 128, rate: "qabort", decode: () => EMPTY },
     [LOBBY_EV.QGO]: { from: "host", maxBytes: 4096, rate: null, decode(d) {

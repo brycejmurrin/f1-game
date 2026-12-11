@@ -1,0 +1,1 @@
+Fixed: the bench, overlay, cockpit preview and LEARN pages show the Apex 26 icon instead of requesting a missing favicon. Phone buzzes wait until you first tap the page, and the cockpit preview no longer errors on a page without its frame.

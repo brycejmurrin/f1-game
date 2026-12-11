@@ -1,0 +1,1 @@
+Fixed: the engine note no longer dies after an audio device change or interruption mid-race, the next spotter or radio line is not dropped after one, a bad collision side can no longer throw from the contact sound, and removing a queued upload clears its preload (#11006).

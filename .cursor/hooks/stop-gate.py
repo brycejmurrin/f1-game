@@ -41,6 +41,7 @@ ANSI = re.compile(r"\x1b\[[0-9;]*m")
 REL_IMPORT = re.compile(r"""(?:from|import|require\()\s*(?:\(\s*)?['"](\.[^'"]+)['"]""")
 QUOTED_PROD = re.compile(r"""['"]((?:\.cursor/|\.claude/hooks/|js/|tools/)[^'"]+\.(?:mjs|js|cjs|py|sh))['"]""")
 HEADER = re.compile(r"^(?:#{1,6}\s*)?(OWNED|FORBIDDEN)\b\s*:?\s*(.*)$", re.I)
+ATX = re.compile(r"^#{1,6}\s")
 FAIL_SUM = re.compile(r"(?m)^[ℹ#]\s*fail\s+(\d+)")
 MARK_LINE = re.compile(r"^\s*([✔✓✖✘×])\s+(\S+)")
 TAP_LINE = re.compile(r"^(not ok|ok)\s+\d+\s+-\s+(\S+)")
@@ -261,7 +262,8 @@ def section(text, name):
             if stripped.startswith("```"):
                 mode = None
             continue
-        if stripped.startswith("#"):
+        if ATX.match(stripped):
+            mode = None
             continue
         out.extend(split_paths(stripped))
     return out

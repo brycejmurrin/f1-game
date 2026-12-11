@@ -16,6 +16,10 @@ Fragment: `ratchets.d/cursor--hud-btn160-gearbox-speed-32ca.json`.
 
 `(tree) eagerCodeBytes` 4061717 → **4062155** (+438). Deliberate raise past the absorb: `js/career/save-migrate.js` (boot) gained `SPARE_PAST_CAP`, `CAREER_SEASON_CAP`, the one `capExempt` assignment, and those two export names. The rollover check stays in the lazy career bundle.
 Fragment: `ratchets.d/cursor--career-cap-spare-existing-5d1e84.json`.
+## 2026-12-11 — PR #<n> (cursor/vh-svh-garage-bars-a59e07): garage cinema bars vh/svh pair (#10981)
+
+`css/carsetup.css lines` 2173 → **2177** (+4). Deliberate raise past the absorb: `body[data-ga-bars]` letterbox pseudo-elements gain the `11vh` / `11svh` fallback pair (same contract as `css/loading.css`).
+Fragment: `ratchets.d/cursor--vh-svh-garage-bars-a59e07.json`.
 ## 2026-12-11 — PR #<n> (cursor/cockpit-mirror-pill-gap-9e5f13): portrait #hud-mirror cap clears #btn-cam (#10907)
 
 `css/hud.css codeLines` 2318 → **2329** (+11). Deliberate raise past the absorb: a portrait-phone rule caps `--mir-w` so the centred mirror's painted right edge stops left of `#btn-cam`.

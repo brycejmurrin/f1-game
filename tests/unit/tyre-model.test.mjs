@@ -1776,3 +1776,17 @@ function info(s, c) { return s.info(c); }
     assert.equal(sha(wet()), "3f10a2795af3435ddfb73dc9b68cef13985ea1e8efed3096fe0a427956bc3285");
   });
 }
+
+test("brakeFront stays finite at zero axle load and brakeBeta holds on a non-positive step (#10995 G231)", () => {
+  const { T } = load();
+  for (const [beta, f, r] of [[0, 0, 0], [1, 0, 0], [0.5, 0, 0], [NaN, 0.5, 0.5], [0.8, -1, 0]]) {
+    const v = T.brakeFront(beta, f, r);
+    assert.ok(Number.isFinite(v), `brakeFront(${beta}, ${f}, ${r}) = ${v}`);
+    assert.equal(v, 1, "no load is the neutral scale");
+  }
+  assert.equal(T.brakeFront(1, 0.5, 0.5), 1, "a straight-line stop is unchanged");
+  const prev = 0.9;
+  for (const dt of [-1, 0, NaN]) assert.equal(T.brakeBeta(prev, 1, dt), prev, `dt ${dt} holds prev`);
+  const step = T.brakeBeta(prev, 1, 1 / 60);
+  assert.ok(Number.isFinite(step) && step <= prev, "a positive step still eases toward the target");
+});

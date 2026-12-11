@@ -203,8 +203,7 @@ body[data-width="wide"][data-density="normal"] .dh-card {
   border-bottom: 3px solid transparent; color: var(--dim);
 }
 .sheet-head > .dh-tabs .dh-tab.active { background: none; border-bottom-color: var(--red); color: var(--text); }
-/* ⋯ holds GPS TRACE EXPORT. !important: menu-destinations.css (responsive layer,
-   outranks this one) pads the old full-width row. */
+/* ⋯ overflow menu: GPS TRACE EXPORT and other developer tools. */
 .sheet-head > .dh-developer-tools { position: relative; flex: 0 0 auto; align-self: center; }
 .sheet-head > .dh-developer-tools > summary {
   list-style: none; display: grid; place-items: center;

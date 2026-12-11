@@ -89,8 +89,10 @@ const CockpitPreview = (function () {
   }
 
   function initFrame() {
-    const canvas = document.getElementById("view");
-    document.getElementById("hud").hidden = true; document.getElementById("tip").hidden = true;
+    // Only cockpit-view.html carries the frame shell; index.html?cockpitpreview=1 has #hud but no #view/#tip (#10996).
+    const canvas = document.getElementById("view"), hud = document.getElementById("hud"), tip = document.getElementById("tip");
+    if (!canvas || !hud || !tip) return;
+    hud.hidden = true; tip.hidden = true;
     if (!GLX.init(canvas)) { document.getElementById("err").style.display = "grid"; document.getElementById("err").textContent = "3D preview requires WebGL2"; return; }
     CarMesh.init(GLX);
     const base = new Float32Array([-1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]);

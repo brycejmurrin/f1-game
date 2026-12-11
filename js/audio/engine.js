@@ -638,12 +638,11 @@ var GameAudio = (function () {
     // place, the new near-0 clock stays under them and BRAKE CUE is mute for
     // as long as the old context had run (#6886 row 3).
     cues.reset();   // signal.resetContext() is createCtx's (once per rebuild)
-    dbgAnalyser = null;    // ctx-bound; stopEngine() nulls it but this path inlines its own
-                            // teardown, so without this a stale analyser on the closed ctx would
-                            // survive and centroidHz() would read a dead node (latent: only
-                            // tests/tools call centroidHz() today, not the game loop)
-    // stopEngineGraph is inlined above, so clear its per-graph state here (#8567 m1).
-    lastGearSeen = NaN; kerbLive = false;
+    dbgAnalyser = null;    // ctx-bound; stopEngine() nulls it but this path inlines its own teardown,
+                            // so centroidHz() (tests/tools only) would read a dead node on the closed ctx
+    // stopEngineGraph is inlined above, so clear its per-graph state here (#8567 m1). The sub-osc and reverb are built
+    // only on the sample core / off a phone: a kept sub-osc re-start()s on the closed context, killing the engine (#11006 G351).
+    lastGearSeen = NaN; kerbLive = false; subOctOsc = subOctGain = convolver = revSend = revReturn = null;
     { const p = ev(); if (p) p.setFieldArmed(false); }
   }
 
@@ -2256,7 +2255,7 @@ var GameAudio = (function () {
   // path byte-identical; non-zero routes through the contact voice pool + panner.
   function collision(impact, scrape, side) {
     const k = clamp01(impact != null ? impact : 0.6);
-    const panSide = side == null || side === 0 ? 0 : Math.max(-1, Math.min(1, +side));
+    const panSide = side == null || !Number.isFinite(+side) ? 0 : Math.max(-1, Math.min(1, +side));   // NaN pan throws (#11006 G356)
     const pool = ev();
     if (panSide !== 0 && pool && pool.scheduleContact(scrape ? "scrape" : "bump", k, panSide, 1, true)) {
       _lastPlayerContactPan = panSide;

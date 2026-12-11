@@ -127,6 +127,26 @@ test("15-F9: the bot never force-pushes a branch it did not create", async () =>
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+// G227 (#10994): ls-remote's exit 2 alone means "absent"; a network or auth
+// failure (128) fails the step instead of skipping the not-the-bot's-tip guard.
+test("the force-push guard branches on ls-remote's exit code: 0 exists, 2 absent, else fail", async () => {
+  const guard = /# BEGIN force-push guard[^\n]*\n([\s\S]*?)\n\s*# END force-push guard/.exec(workflow)?.[1]
+    .replace(/^ {10}/gm, "");
+  assert.ok(guard);
+
+  const cp = await import("node:child_process");
+  const dir = mkTmpDir("import-models-lsrc-");
+  try {
+    cp.execFileSync("git", ["init", "-q", dir]);
+    // origin points nowhere: ls-remote exits 128, which must stop the step.
+    cp.execFileSync("git", ["-C", dir, "remote", "add", "origin", path.join(dir, "no-such-repo.git")]);
+    const r = cp.spawnSync("bash", ["-c", `set -euo pipefail\n${guard}\necho "LEASE=\${PUSH_LEASE}"`],
+      { cwd: dir, encoding: "utf8", env: { ...cleanEnv(), COMMIT_BRANCH: "bot/model-import" } });
+    // Exit 128 is the guard's own exit: a skipped guard would print LEASE= and exit 0.
+    assert.equal(r.status, 128, r.stdout + r.stderr);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test("a failing assets.mjs verify fails the job before the upload, commit and push", () => {
   const verify = workflow.indexOf("- name: Verify the pack");
   const upload = workflow.indexOf("- name: Upload baked models as an artifact");

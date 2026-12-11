@@ -273,6 +273,38 @@ test("a gh ready flip is noted, and a preToolUse MCP merge is still denied", () 
   assert.equal(JSON.parse(read.stdout).permission, "allow");
 });
 
+test("a markdown heading ends the OWNED block so Plan and Verified paths are ignored", () => {
+  const dir = state();
+  const a = unit("a.test.mjs");
+  const b = unit("b.test.mjs");
+  const body = "OWNED:\n- " + a + "\n\n## Verified\n- " + b + "\n";
+  fs.writeFileSync(claim(dir), "claim");
+  writeLedger(dir, [{ file: a, result: "pass" }]);
+  const fx = path.join(dir, "fx.json");
+  fs.writeFileSync(fx, JSON.stringify({ changed_files: 1, draft: false, ci_runs: [{ status: "completed" }], pr_body: body }));
+  assert.equal(py(dir, [], { status: "completed", loop_count: 0 }, { APEX_STOP_FIXTURE: fx }).stdout.trim(), "{}");
+
+  writeLedger(dir, []);
+  const miss = JSON.parse(py(dir, [], { status: "completed", loop_count: 0 }, { APEX_STOP_FIXTURE: fx }).stdout);
+  const msg = miss.followup_message || "";
+  has(msg, /tests\/unit\/a\.test\.mjs/);
+  assert.equal(/tests\/unit\/b\.test\.mjs/.test(msg), false, msg);
+});
+
+test("a line starting with # that is not an ATX heading does not end the OWNED block", () => {
+  const dir = state();
+  const a = unit("a.test.mjs");
+  const c = unit("c.test.mjs");
+  const body = "OWNED:\n- " + a + "\n#1234\n- " + c + "\n";
+  fs.writeFileSync(claim(dir), "claim");
+  writeLedger(dir, [{ file: a, result: "pass" }]);
+  const fx = path.join(dir, "fx.json");
+  fs.writeFileSync(fx, JSON.stringify({ changed_files: 1, draft: false, ci_runs: [{ status: "completed" }], pr_body: body }));
+  const miss = JSON.parse(py(dir, [], { status: "completed", loop_count: 0 }, { APEX_STOP_FIXTURE: fx }).stdout);
+  const msg = miss.followup_message || "";
+  has(msg, /tests\/unit\/c\.test\.mjs/);
+});
+
 test("shell-guard still denies pkill when the ledger is empty", () => {
   const dir = state();
   const r = bash(SHELL, dir, { command: "pkill -f chrome", cwd: ROOT });

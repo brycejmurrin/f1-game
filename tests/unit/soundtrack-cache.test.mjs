@@ -328,6 +328,23 @@ test("a failing preload is not re-requested on every timeupdate, and stop releas
   assert.equal(pre.src, "", "the spare drops its src when music stops");
 });
 
+test("removing the preloaded next track clears the preload (#11006 G358)", async () => {
+  StreamAudio.all = [];
+  const { A, mediaEls } = boot({ Audio: StreamAudio, mediaSource: true });
+  A.init(); await flush();
+  A.addTracks([{ id: "user:a", name: "a", url: "blob:a" }, { id: "user:b", name: "b", url: "blob:b" }]);
+  A.setMusicSource("user");
+  A.playTrackId("user:a"); await flush();
+  const cur = mediaEls[0];
+  cur.duration = 200; cur.currentTime = 190;
+  cur.ontimeupdate();
+  const pre = mediaEls[1];
+  assert.equal(pre.src, "blob:b", "precondition: the next upload is preloaded");
+  assert.equal(A.removeTrack("user:b"), true);
+  assert.equal(pre.src, "", "the spare drops the removed (soon revoked) blob URL");
+  assert.equal(A.currentTrackId(), "user:a", "the playing track is untouched");
+});
+
 test("a successful active stream restores preloading for the same URL", async () => {
   StreamAudio.all = [];
   const { A, mediaEls } = boot({ Audio: StreamAudio, mediaSource: true });

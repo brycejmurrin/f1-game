@@ -59,6 +59,8 @@ const MIME = Object.freeze({
  * whole policy. nosniff is safe because every served script is .js/.mjs.
  */
 const DOC_CSP = "frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'";
+/** An SVG is a document with scripts: served on its own, it gets no script, no fetch, no frame. */
+const SVG_CSP = "default-src 'none'; sandbox";
 const BASE_HEADERS = Object.freeze({
   "x-content-type-options": "nosniff",
   "referrer-policy": "strict-origin-when-cross-origin",
@@ -68,6 +70,7 @@ const BASE_HEADERS = Object.freeze({
 function securityHeaders(type, extra) {
   const h = { ...BASE_HEADERS };
   if (type && type.startsWith("text/html")) h["content-security-policy"] = DOC_CSP;
+  else if (type && type.startsWith("image/svg+xml")) h["content-security-policy"] = SVG_CSP;
   return { ...h, ...extra };
 }
 
@@ -164,6 +167,15 @@ function mimeFor(filePath) {
 function handleScheme(root) {
   electronProtocol().handle(SCHEME, async (req) => {
     try {
+      // Read-only static site: GET and HEAD only; HEAD gets headers, never a body.
+      const method = String(req.method || "GET").toUpperCase();
+      if (method !== "GET" && method !== "HEAD") {
+        return new Response("Method not allowed", {
+          status: 405,
+          headers: securityHeaders(null, { "content-type": "text/plain", allow: "GET, HEAD" }),
+        });
+      }
+      const head = method === "HEAD";
       const url = new URL(req.url);
       if (url.hostname !== HOST) {
         return textResponse(400, "Bad host");
@@ -189,7 +201,7 @@ function handleScheme(root) {
       }
       if (range && !range.unsatisfiable) {
         const { start, end } = range;
-        return new Response(Readable.toWeb(fs.createReadStream(target, { start, end })), {
+        return new Response(head ? null : Readable.toWeb(fs.createReadStream(target, { start, end })), {
           status: 206,
           headers: securityHeaders(type, {
             "content-type": type,
@@ -199,7 +211,7 @@ function handleScheme(root) {
           }),
         });
       }
-      return new Response(Readable.toWeb(fs.createReadStream(target)), {
+      return new Response(head ? null : Readable.toWeb(fs.createReadStream(target)), {
         status: 200,
         headers: securityHeaders(type, {
           "content-type": type,

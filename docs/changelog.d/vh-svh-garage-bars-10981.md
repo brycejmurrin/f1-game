@@ -1,0 +1,1 @@
+Fixed: Garage cinema letterbox bars use `11svh` after `11vh` so they match the visible viewport on iOS when the browser toolbar is showing.

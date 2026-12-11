@@ -1,0 +1,1 @@
+Fixed: multiplayer and desktop hardening. Malformed strategy and leave messages are refused before they change anything, the desktop app:// server answers only GET and HEAD and sandboxes SVG files, and the rendezvous relay's 405 reply reaches the browser.
