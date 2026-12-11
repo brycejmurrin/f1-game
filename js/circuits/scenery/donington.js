@@ -66,7 +66,6 @@
       const ROUGH     = [0.32, 0.36, 0.24];
       const ARMCO     = [0.74, 0.75, 0.76];
       const FENCE_C   = [0.56, 0.58, 0.58];
-      const TYRE      = [0.17, 0.17, 0.18];
       const WALL      = [0.78, 0.77, 0.74];   // pale rendered club buildings
       const WALL_2    = [0.70, 0.71, 0.70];
       const BRICK     = [0.44, 0.34, 0.30];   // estate red brick, muted
