@@ -362,10 +362,16 @@ var GameAudioRadioFx = (function () {
       _shapes.set(k, c);
       return c;
     }
-    /** Decode one clip's bytes. Rejects without a context. */
+    /** Decode one clip's bytes. Rejects without a context, or when the bytes
+     *  will not decode. The returned promise is the caller's fallback. */
     function decodeClip(ab) {
       if (!host.context()) return Promise.reject(new Error("no audio context"));
-      return new Promise((res, rej) => host.context().decodeAudioData(ab, res, rej));
+      // The callback form still returns a promise; leaving it uncaught is an
+      // unhandled rejection on a bad buffer (voice-pack.js codecs()).
+      return new Promise((res, rej) => {
+        const p = host.context().decodeAudioData(ab, res, rej);
+        if (p && typeof p.catch === "function") p.catch(rej);
+      });
     }
     let voicesLive = 0;
     const _liveTeardowns = new Set();   // a mid-clip context rebuild never fires onended: resetContext runs these

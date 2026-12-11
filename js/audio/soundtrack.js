@@ -419,7 +419,13 @@ var GameAudioSoundtrack = (function () {
         .then((ab) => {
           const decode = _decodeTail.then(() => {
             if (_musicLoads[url] !== _load || host.context() !== ctx || !musicOn || !PLAYLIST[musicIndex] || PLAYLIST[musicIndex].url !== url) return null;
-            return new Promise((res, rej) => { ctx.decodeAudioData(ab, res, rej); });
+            // Callbacks and the returned promise both reject on a bad buffer.
+            // Catch the promise (voice-pack.js codecs()); the wrapper's rejection
+            // is what the load catch below logs before skipping the track.
+            return new Promise((res, rej) => {
+              const p = ctx.decodeAudioData(ab, res, rej);
+              if (p && typeof p.catch === "function") p.catch(rej);
+            });
           });
           _decodeTail = decode.catch(() => null);
           return decode;

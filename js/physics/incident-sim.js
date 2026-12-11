@@ -479,8 +479,9 @@ const IncidentSim = (function () {
           // brake branch in game.js, so it reversed into traffic for seconds.
           //   - Settled, or moving forward: relaunch FORWARD in the band. A
           //     settled HUMAN facing back up the road is turned to face it.
-          //   - Still genuinely rolling backwards when the window closed: the
-          //     sign is physics, but the speed is the reverse crawl at most.
+          //   - Still genuinely rolling backwards when the window closed: a HUMAN
+          //     keeps the sign, at the reverse crawl at most. An AI floors at 0
+          //     (it moves on s — the same floor as the anomaly handback).
           // An AI car's direction is the ROAD's (it integrates s += speed·dt;
           // its heading is not its direction of travel), so its signed speed
           // is the body velocity projected on the tangent, not on its yaw.
@@ -501,7 +502,7 @@ const IncidentSim = (function () {
             if (inV > 0) outV = clamp(outV || inV * RETAIN_FLOOR, inV * RETAIN_FLOOR, inV * RETAIN_MAX);
             c.speed = fin(outV) ? outV : inV * RETAIN_FLOOR;
           } else {
-            c.speed = Math.max(REVERSE_MAX, v);
+            c.speed = Math.max(c.human ? REVERSE_MAX : 0, v);
           }
           c.vLat = 0; c.yawRateCur = 0;
           c.wasOnWall = false; c.rescueT = 0;

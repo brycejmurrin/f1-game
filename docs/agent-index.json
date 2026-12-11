@@ -557,6 +557,7 @@
         "tests/unit/asset-credits.test.mjs",
         "tests/unit/audio-aim.test.mjs",
         "tests/unit/audio-ctx-lifecycle.test.mjs",
+        "tests/unit/audio-decode-toggle-10875.test.mjs",
         "tests/unit/audio-low-tier.test.mjs",
         "tests/unit/audio-mix-improvements.test.mjs",
         "tests/unit/audio-panel-boot.test.mjs",
@@ -1642,6 +1643,7 @@
         "tests/unit/net-wire-schema.test.mjs",
         "tests/unit/netplay-deps-bag.test.mjs",
         "tests/unit/netplay-lap-clock.test.mjs",
+        "tests/unit/netplay-rebase-finish-10869.test.mjs",
         "tests/unit/netplay-resilience.test.mjs",
         "tests/unit/rendezvous-worker.test.mjs",
         "tests/unit/track-codec.test.mjs"
