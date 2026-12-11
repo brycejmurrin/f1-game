@@ -938,7 +938,7 @@ const LiveryTex = (function () {
     const img = new Image();
     img.onload = () => {
       if (logoGen[id] !== gen) return;   // CLEARed or replaced while this one decoded: never reinstall the stale emblem
-      if (img.naturalWidth * img.naturalHeight > LOGO_MAX_PX) { img.onerror(); return; }
+      if (!(img.naturalWidth > 0 && img.naturalHeight > 0) || img.naturalWidth * img.naturalHeight > LOGO_MAX_PX) { img.onerror(); return; }
       img._avg = avgColour(img);
       LOGOS[id] = img;
       markChanged();
@@ -1000,6 +1000,7 @@ const LiveryTex = (function () {
     return off;
   }
   function drawLogoImage(ctx, img, R, tint, halo, outline) {
+    if (!(img && img.naturalWidth > 0 && img.naturalHeight > 0)) return;   // 0×0 (#11029)
     // CLIP FIRST. The halo below is five passes of up to 14 px blur, which
     // reaches ~5 px outside R — across the atlas gutter and into whatever
     // region is next door (finBadge bled onto the sidepod strip). Every other
@@ -2097,6 +2098,7 @@ const LiveryTex = (function () {
     // …a band may run to the flank's tail, CONTENT stops at FLANK_SEEN on every
     // crown: a name behind the wheel is half a word (#5712). `su` band, `sc` content.
     const sideTo = sideFrom ? FLANK_SEEN : 1;
+    // su takes band-local u; absolute u goes to F.fx (#11029).
     const su = (F, u) => F.fx(sideFrom + u * (1 - sideFrom));
     const sc = (F, u) => F.fx(Math.min(FLANK_SEEN, sideFrom + u * (sideTo - sideFrom)));
     const sbox = (F, u0, u1, v0, v1) => {
@@ -2418,13 +2420,13 @@ const LiveryTex = (function () {
         const uEnd = sideFrom ? sideTo : FLANK_SEEN;
         const vTop = Sf.y + Sf.h * 0.04, vBot = Sf.y + Sf.h * 0.58;
         ctx.beginPath();
-        ctx.moveTo(su(F, u0), vBot);
-        ctx.lineTo(su(F, uEnd), vTop);
-        ctx.lineTo(su(F, uEnd), vBot);
+        ctx.moveTo(F.fx(u0), vBot);
+        ctx.lineTo(F.fx(uEnd), vTop);
+        ctx.lineTo(F.fx(uEnd), vBot);
         ctx.closePath(); ctx.fill();
         ctx.strokeStyle = cssA(INK_DARK, 0.38); ctx.lineWidth = Math.max(2, Sf.h * 0.016);
         ctx.beginPath();
-        ctx.moveTo(su(F, u0), vBot); ctx.lineTo(su(F, uEnd), vTop);
+        ctx.moveTo(F.fx(u0), vBot); ctx.lineTo(F.fx(uEnd), vTop);
         ctx.stroke();
         ctx.restore();
       });
@@ -2453,10 +2455,10 @@ const LiveryTex = (function () {
         const u0 = sideFrom || 0.02;
         const uEnd = sideFrom ? sideTo : FLANK_SEEN;
         const y0 = Sf.y + Sf.h * 0.04, y1 = Sf.y + Sf.h * 0.33;
-        ctx.fillRect(Math.min(su(F, u0), su(F, uEnd)), y0, Math.abs(su(F, uEnd) - su(F, u0)), y1 - y0);
+        ctx.fillRect(Math.min(F.fx(u0), F.fx(uEnd)), y0, Math.abs(F.fx(uEnd) - F.fx(u0)), y1 - y0);
         ctx.strokeStyle = cssA(INK_DARK, 0.35); ctx.lineWidth = Math.max(2, Sf.h * 0.014);
         ctx.beginPath();
-        ctx.moveTo(su(F, u0), y1); ctx.lineTo(su(F, uEnd), y1);
+        ctx.moveTo(F.fx(u0), y1); ctx.lineTo(F.fx(uEnd), y1);
         ctx.stroke();
         ctx.restore();
       });
@@ -2474,7 +2476,7 @@ const LiveryTex = (function () {
         ctx.save(); clipToRegion(ctx, Sf);
         const u0 = sideFrom || 0.02;
         const uEnd = sideFrom ? sideTo : FLANK_SEEN;
-        const x0 = su(F, u0), x1 = su(F, uEnd);
+        const x0 = F.fx(u0), x1 = F.fx(uEnd);
         const y0 = Sf.y + Sf.h * 0.06, y1 = Sf.y + Sf.h * 0.58;
         const w = Math.abs(x1 - x0), h = y1 - y0;
         const cols = Math.max(8, Math.round(w / Math.max(4, w * 0.032)));

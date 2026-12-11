@@ -2786,19 +2786,24 @@ function garageOnLine(line) {
 }
 function garageSend(cmd, timeoutMs) {
   return new Promise((resolve, reject) => {
-    const id = ++garage.seq;
+    const g = garage; // garageClose nulls `garage` on child exit; pin this session
+    if (!g) { reject(new Error("garage closed: no session")); return; }
+    const id = ++g.seq;
     const timer = setTimeout(() => {
-      if (garage) garage.pending.delete(id);
+      g.pending.delete(id);
       reject(new Error(`garage: no reply to ${Object.keys(cmd).join("+")} within ${timeoutMs}ms`));
     }, timeoutMs);
-    garage.pending.set(id, { resolve, reject, timer });
-    garage.child.stdin.write(JSON.stringify({ id, ...cmd }) + "\n");
+    g.pending.set(id, { resolve, reject, timer });
+    try { g.child.stdin.write(JSON.stringify({ id, ...cmd }) + "\n"); }
+    catch (e) { clearTimeout(timer); g.pending.delete(id); reject(e); }
   });
 }
 export async function garageOpen(args, { spawnChild = spawn, readyTimeoutMs = 180000 } = {}) {
   if (garage) {
+    const g = garage, argv = g.argv; // capture before the await: a child exit nulls `garage`
     const st = await garageSend({ status: true }, 30000).catch((e) => ({ ok: false, error: e.message }));
-    return toolResult({ ok: true, op: "open", alreadyOpen: true, argv: garage.argv, ...st });
+    if (garage !== g) return refuse("garage_failed", `garage session ended during open: ${st.error || "child exited"}`, "op open again (apex_status shows the lock).");
+    return toolResult({ ok: true, op: "open", alreadyOpen: true, argv, ...st });
   }
   const argv = garageArgv(args); // validate paths before taking ownership
   const busy = occupancyRefuse();

@@ -324,7 +324,8 @@ const CarGeometry = (function () {
         const d = ux * tx + uy * ty + uz * tz;
         ux -= d * tx; uy -= d * ty; uz -= d * tz;
         let ul = Math.hypot(ux, uy, uz);
-        if (ul < 1e-5) { ux = -tz; uy = 0; uz = tx; ul = Math.hypot(ux, uy, uz) || 1; }
+        if (ul < 1e-5) { ux = -tz; uy = 0; uz = tx; ul = Math.hypot(ux, uy, uz); }
+        if (ul < 1e-5) { ux = 1; uy = 0; uz = 0; ul = 1; }   // vertical tangent
         ux /= ul; uy /= ul; uz /= ul;
         const vx = ty * uz - tz * uy, vy = tz * ux - tx * uz, vz = tx * uy - ty * ux;
         const p = path[i];

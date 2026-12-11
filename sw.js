@@ -1280,6 +1280,7 @@ async function precacheAssetLists() {
     "learn/telemetry/style.css",
     "learn/telemetry/model.js",
     "learn/telemetry/lab.js",
+    "icons/icon-180.png",
     // LAZY_DRILL_FORK — the strategy drills' what-if service behind a kind:sim drill
     "js/race/drill-fork.js",
     // LAZY_DEBRIS — the debris side-world's pools, ensured beside the Rapier import (DEBRIS on)

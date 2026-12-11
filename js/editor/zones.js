@@ -33,7 +33,11 @@ const TrackZones = (function () {
       if (b == null) b = at(z.s1, "s1");
       if (a == null || b == null) return null;
       if (flip) { const t = a; a = b; b = t; }
-      return Object.assign({}, z, { s0: M4.wrapMod(a, 1), s1: M4.wrapMod(b, 1) });
+      a = M4.wrapMod(a, 1); b = M4.wrapMod(b, 1);
+      // An end on the edit's edge with the other end clamped onto it: a
+      // zero-length window pinches the preview and vanishes on save (G427).
+      if (Math.abs(b - a) < 1e-9) return null;
+      return Object.assign({}, z, { s0: a, s1: b });
     };
     const each = (list, fn) => (Array.isArray(list) ? list : []).map(fn).filter(Boolean);
     // Authored scenery props (slice H) are arc-fraction keyed like elevations —
