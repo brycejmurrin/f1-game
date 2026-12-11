@@ -91,6 +91,13 @@ export function nextDelay(res, { baseMs, now, errors }) {
   return { ms: baseMs, why: null };
 }
 
+/** A flag's value as an integer (> 0 when `positive`); a typo throws instead of becoming a default or NaN (#10976). */
+function intFlag(k, v, positive) {
+  const n = /^-?\d+$/.test(String(v ?? "")) ? Number(v) : NaN;
+  if (!Number.isSafeInteger(n) || (positive && n <= 0)) throw new Error(`${k} takes ${positive ? "a positive " : "an "}integer, got ${JSON.stringify(v ?? "")}`);
+  return n;
+}
+
 export function parseArgs(argv) {
   const o = { repo: "brycejmurrin/f1-game", every: 5, minutes: 60, since: null, issue: null, exitOn: null };
   for (let i = 0; i < argv.length; i++) {
@@ -98,9 +105,9 @@ export function parseArgs(argv) {
     if (k === "--issue") { o.issue = Number(v); i++; }
     else if (k === "--repo") { o.repo = v; i++; }
     else if (k === "--since") { o.since = v; i++; }
-    else if (k === "--every") { o.every = Math.max(2, Number(v) || 5); i++; }
-    else if (k === "--minutes") { o.minutes = Number(v) || 60; i++; }
-    else if (k === "--exit-on") { o.exitOn = Number(v); i++; }
+    else if (k === "--every") { o.every = Math.max(2, intFlag(k, v, true)); i++; }
+    else if (k === "--minutes") { o.minutes = intFlag(k, v, true); i++; }
+    else if (k === "--exit-on") { o.exitOn = intFlag(k, v, false); i++; }
     else throw new Error(`unknown argument ${k}`);
   }
   if (!Number.isInteger(o.issue) || o.issue <= 0) throw new Error("--issue <n> is required");
@@ -133,11 +140,19 @@ export async function watch(o, io) {
     }
     if (res) {
       if (res.status === 200) {
-        errors = 0;
-        etag = res.headers.get("etag") || null;
-        for (const ev of pickEvents(await res.json(), state)) {
-          io.out(ev.line);
-          if (o.exitOn != null && Number(ev.msg.re) === o.exitOn) return "exit-on";
+        let body = null;
+        try { body = await res.json(); } catch (e) {
+          // A malformed 200 body is one error, not the end of the watch (#10976); keep the old ETag so it re-fetches.
+          errors++;
+          io.err(`bad response body: ${String(e && e.message).slice(0, 120)}`);
+        }
+        if (body != null) {
+          errors = 0;
+          etag = res.headers.get("etag") || null;
+          for (const ev of pickEvents(body, state)) {
+            io.out(ev.line);
+            if (o.exitOn != null && Number(ev.msg.re) === o.exitOn) return "exit-on";
+          }
         }
       } else if (res.status === 304) errors = 0;
       else if (res.status === 401 || res.status === 404) { io.err(`GitHub ${res.status}: check the token's repo access and the issue number`); return "auth"; }

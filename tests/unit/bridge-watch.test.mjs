@@ -90,3 +90,31 @@ test("watch stops on 401 and on its time budget", async () => {
   const ok = async () => ({ status: 304, headers: hdrs({ "x-ratelimit-remaining": 4000 }) });
   assert.equal(await watch(parseArgs(["--issue", "1", "--minutes", "1"]), { ...base, fetch: ok }), "time");
 });
+
+test("parseArgs refuses a typo'd number instead of defaulting it or storing NaN (#10976)", () => {
+  for (const [k, v] of [["--every", "not-a-number"], ["--every", "0"], ["--every", "-3"], ["--every", "2.5"], ["--minutes", "x"],
+    ["--minutes", "0"], ["--exit-on", "x"], ["--exit-on", "1e3"], ["--exit-on", ""]])
+    assert.throws(() => parseArgs(["--issue", "1", k, v]), new RegExp(k), `${k} ${v}`);
+  assert.throws(() => parseArgs(["--issue", "1", "--exit-on"]), /--exit-on/, "a missing value");
+  const o = parseArgs(["--issue", "1", "--every", "10", "--minutes", "30", "--exit-on", "7628455127"]);
+  assert.deepEqual([o.every, o.minutes, o.exitOn], [10, 30, 7628455127]);
+  assert.deepEqual([parseArgs(["--issue", "1"]).every, parseArgs(["--issue", "1"]).minutes, parseArgs(["--issue", "1"]).exitOn], [5, 60, null]);
+});
+
+test("watch: a 200 whose body will not parse is one error, and the loop keeps going (#10976)", async () => {
+  let t = 0;
+  const errs = [], lines = [];
+  const pages = [
+    { status: 200, headers: hdrs({ etag: '"e1"' }), json: async () => { throw new SyntaxError("Unexpected token < in JSON"); } },
+    { status: 200, headers: hdrs({ etag: '"e2"' }), json: async () => [C(12, fence({ re: 11, cmd: "frames", ok: true }), "2026-11-25T12:00:30Z")] },
+  ];
+  const calls = [];
+  const why = await watch(parseArgs(["--issue", "1", "--since", "2026-11-25T12:00:00Z", "--exit-on", "11"]), {
+    token: TOKEN, fetch: async (url, opts) => { calls.push(opts); return pages.shift(); },
+    out: (s) => lines.push(s), err: (s) => errs.push(s), sleep: async (ms) => { t += ms; }, now: () => t, maxPolls: 5,
+  });
+  assert.equal(why, "exit-on", "the bad body did not reject watch()");
+  assert.equal(errs.filter((l) => /^bad response body: /.test(l)).length, 1, "one error recorded");
+  assert.equal(calls[1].headers["If-None-Match"], undefined, "the bad body's ETag is not kept");
+  assert.equal(lines.length, 1);
+});
