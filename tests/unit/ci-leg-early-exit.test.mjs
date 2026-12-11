@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { parse as parseYAML } from "yaml";
-import { upstreamRed, STOP_ON, watchVerdict, kickArgs, watchRun, newestCiRun, ciRunJobs, trainStale, staleLine, runPr, movedCars } from "../../tools/ci/leg-early-exit.mjs";
+import { upstreamRed, STOP_ON, watchVerdict, kickArgs, watchRun, newestCiRun, ciRunJobs, trainStale, staleLine, runPr, movedCars, firstAsk } from "../../tools/ci/leg-early-exit.mjs";
 
 const ciWorkflow = fs.readFileSync(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8");
 const job = (name, conclusion, status = "completed") => ({ name, conclusion, status, html_url: `u/${name}` });
@@ -240,41 +240,72 @@ test("the watch passes PR trigger identity from the webhook, never from runner s
 });
 
 // #10763: a merge train's leg stops (red, never green) when a car's live head moved since the train folded it.
-test("#10763 train-stale: a moved car stops the leg, unchanged heads carry on, a non-train PR reads nothing", async () => {
+const trainFixture = async () => {
   const { trainManifest, renderManifest } = await import("../../tools/ci/merge-train.mjs");
   const [base, h1, h2, moved] = ["a", "b", "c", "d"].map((x) => x.repeat(40));
   const body = `train\n\n${renderManifest({ base, cars: [{ pr: 10687, head: h1, ref: "x" }, { pr: 10700, head: h2, ref: "y" }] })}\n`;
   assert.ok(trainManifest(body), "the fixture is a valid manifest");
   const env = { GITHUB_REPOSITORY: "o/r", GITHUB_HEAD_REF: "train/20261211T0101-10687", GITHUB_REF: "refs/pull/10761/merge" };
-  const fake = (heads) => {
+  // `open`: the open PRs' heads (pr → sha); `listTrain`: whether the one page carries the train itself.
+  const fake = (open, { listTrain = true, listOk = true } = {}) => {
     const calls = [];
     const gh = (args) => {
-      calls.push(args.join(" "));
-      const n = Number(/pulls\/(\d+)$/.exec(args[1])?.[1]);
-      if (n === 10761) return { status: 0, stdout: JSON.stringify({ number: 10761, body }) };
-      return n in heads ? { status: 0, stdout: JSON.stringify({ number: n, head: { sha: heads[n] } }) } : { status: 1, stdout: "", stderr: "404" };
+      calls.push(args[1]);
+      if (args[1].startsWith("repos/o/r/pulls?")) {
+        if (!listOk) return { status: 1, stdout: "", stderr: "403" };
+        const rows = Object.entries(open).map(([n, sha]) => ({ number: Number(n), head: { sha } }));
+        if (listTrain) rows.push({ number: 10761, body, head: { sha: "e".repeat(40) } });
+        return { status: 0, stdout: JSON.stringify(rows) };
+      }
+      if (args[1] === "repos/o/r/pulls/10761") return { status: 0, stdout: JSON.stringify({ number: 10761, body }) };
+      return { status: 1, stdout: "", stderr: "unexpected" };
     };
     return { gh, calls };
   };
+  return { trainManifest, env, fake, h1, h2, moved };
+};
 
+test("#10763 train-stale: a moved car stops the leg, unchanged heads carry on, a non-train PR reads nothing", async () => {
+  const { trainManifest: parse, env, fake, h1, h2, moved } = await trainFixture();
   const stale = fake({ 10687: moved, 10700: h2 });
-  const got = trainStale({ env, gh: stale.gh, parse: trainManifest });
+  const got = trainStale({ env, gh: stale.gh, parse });
   assert.deepEqual(got, [{ pr: 10687, from: h1, to: moved }]);
-  const line = staleLine(got);
-  assert.equal(line.split(" — ")[0], "::error title=TRAIN-STALE::TRAIN-STALE #10687 head moved bbbbbbb→ddddddd");
+  assert.equal(staleLine(got).split(" — ")[0], "::error title=TRAIN-STALE::TRAIN-STALE #10687 head moved bbbbbbb→ddddddd");
 
-  assert.deepEqual(trainStale({ env, gh: fake({ 10687: h1, 10700: h2 }).gh, parse: trainManifest }), [], "unchanged heads: carry on");
-  assert.deepEqual(trainStale({ env, gh: fake({ 10700: h2 }).gh, parse: trainManifest }), [], "an unreadable car is carry-on");
-  assert.equal(trainStale({ env, gh: () => ({ status: 1 }), parse: trainManifest }), null, "an unreadable train is carry-on");
-  assert.equal(trainStale({ env: { ...env, GITHUB_REF: "refs/heads/x" }, gh: stale.gh, parse: trainManifest }), null);
+  assert.deepEqual(trainStale({ env, gh: fake({ 10687: h1, 10700: h2 }).gh, parse }), [], "unchanged heads: carry on");
+  assert.deepEqual(trainStale({ env, gh: fake({ 10700: h2 }).gh, parse }), [], "a car not open (merged, or past the page) is carry-on");
+  assert.equal(trainStale({ env, gh: fake({}, { listOk: false }).gh, parse }), null, "an unreadable listing is carry-on");
+  assert.equal(trainStale({ env: { ...env, GITHUB_REF: "refs/heads/x" }, gh: stale.gh, parse }), null);
 
   const plain = fake({ 10687: moved });
-  assert.equal(trainStale({ env: { ...env, GITHUB_HEAD_REF: "claude/topic" }, gh: plain.gh, parse: trainManifest }), null);
+  assert.equal(trainStale({ env: { ...env, GITHUB_HEAD_REF: "claude/topic" }, gh: plain.gh, parse }), null);
   assert.deepEqual(plain.calls, [], "a non-train PR makes no head lookups");
+});
+
+test("#10763 API budget: one call per train check (two when the page lacks the train), whatever the car count", async () => {
+  const { trainManifest: parse, env, fake, h1, h2 } = await trainFixture();
+  const one = fake({ 10687: h1, 10700: h2 });
+  trainStale({ env, gh: one.gh, parse });
+  assert.deepEqual(one.calls, ["repos/o/r/pulls?state=open&base=claude/f1-game-project-26h3ng&per_page=100"]);
+  const two = fake({ 10687: h1, 10700: h2 }, { listTrain: false });
+  assert.deepEqual(trainStale({ env, gh: two.gh, parse }), []);
+  assert.equal(two.calls.length, 2);
+  assert.equal(two.calls[1], "repos/o/r/pulls/10761");
+});
+
+test("#10763 only a job's first ask checks the train: the pre-spec ask finds the marker", () => {
+  const made = new Set();
+  const files = { existsSync: (p) => made.has(p), writeFileSync: (p) => { made.add(p); } };
+  const env = { RUNNER_TEMP: "/rt" };
+  assert.equal(firstAsk(env, files), true);
+  assert.equal(firstAsk(env, files), false);
+  assert.equal(firstAsk({}, files), true, "a local run always checks");
+  const readOnly = { existsSync: () => false, writeFileSync: () => { throw new Error("EROFS"); } };
+  assert.equal(firstAsk(env, readOnly), true, "an unwritable marker still checks");
 });
 
 test("#10763 run PR and moved-car helpers", () => {
   assert.equal(runPr({ GITHUB_REF: "refs/pull/42/merge" }), 42);
   assert.equal(runPr({ GITHUB_REF: "refs/heads/train/x" }), null);
-  assert.deepEqual(movedCars({ cars: [{ pr: 1, head: "a".repeat(40) }] }, () => "A".repeat(40)), [], "sha case is ignored");
+  assert.deepEqual(movedCars({ cars: [{ pr: 1, head: "a".repeat(40) }] }, new Map([[1, "A".repeat(40)]])), [], "sha case is ignored");
 });

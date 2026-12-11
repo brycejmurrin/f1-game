@@ -225,7 +225,7 @@ export function ciRunJobs(watch, gh = ghSpawn) {
 /* TRAIN-STALE (#10763): a merge train's run spent a whole screen and CI cycle on a car whose head had already moved
  * (#10761 carried #10687 at b823eb9e after its fix d1bf2ca6 was pushed); merge-train's trainRow refuses that train at
  * merge time anyway (`#n head moved to …`), so its legs' minutes buy nothing. On a train PR's run (head ref `train/`)
- * the leg re-reads the train body's manifest and each car's live head, and stops (red, never green) on the first
+ * a leg's first ask re-reads the train body's manifest and the cars' live heads (API BUDGET below), and stops (red, never green) on the first
  * moved one; train-red-watch.yml then kicks the build that closes the train. Every lookup problem is "carry on". */
 
 /** The PR number of a pull_request run (`refs/pull/<n>/merge`), or null. Pure. */
@@ -234,16 +234,22 @@ export function runPr(env) {
   return m ? Number(m[1]) : null;
 }
 
-/** The cars of `manifest` whose live head (`carHead(pr)`: a sha, or null when unreadable) differs from the head the
- *  train folded. An unreadable car is skipped (carry on). Pure but for `carHead`. */
-export function movedCars(manifest, carHead) {
+/** The cars of `manifest` whose live head (`heads`: a Map pr → sha of the open PRs read) differs from the head the
+ *  train folded. A car not in `heads` (merged, closed, or past the one page read) is skipped: carry on. Pure. */
+export function movedCars(manifest, heads) {
   const moved = [];
   for (const c of manifest?.cars || []) {
-    const now = String(carHead(c.pr) || "").toLowerCase();
+    const now = String(heads?.get(c.pr) || "").toLowerCase();
     if (/^[0-9a-f]{40}$/.test(now) && now !== c.head) moved.push({ pr: c.pr, from: c.head, to: now });
   }
   return moved;
 }
+
+/** API BUDGET (orchestrator review of #10765): a train runs ~25 legs x 2 asks, and GITHUB_TOKEN has ~1,000 REST
+ *  calls an hour per repo, so one GET per car (up to 20) per ask was ~1,000 calls a train run. The check reads ONE
+ *  page of the deploy branch's open PRs (it carries the train's body and every open car's head), plus one GET of the
+ *  train only when the page lacks it: at most 2 calls, and only on a job's FIRST ask (firstAsk). */
+export const OPEN_PULLS = (repo) => `repos/${repo}/pulls?state=open&base=${DEPLOY_BRANCH}&per_page=${PER_PAGE}`;
 
 /** This run's train staleness: null for a non-train PR run (no lookups) or any unreadable step, else the moved cars
  *  ([] when every car's head is unchanged). `parse` is merge-train's trainManifest (injected: the watch's sparse
@@ -253,10 +259,22 @@ export function trainStale({ env = process.env, gh = ghSpawn, parse }) {
   if (!String(env.GITHUB_HEAD_REF || "").startsWith("train/") || !repo || typeof parse !== "function") return null;
   const pr = runPr(env);
   if (!pr) return null;
-  const train = getJson(gh, `repos/${repo}/pulls/${pr}`);
+  const open = getJson(gh, OPEN_PULLS(repo));
+  if (!Array.isArray(open)) return null;
+  const heads = new Map(open.filter((p) => Number.isInteger(p?.number)).map((p) => [p.number, p.head?.sha]));
+  const train = open.find((p) => p?.number === pr) || getJson(gh, `repos/${repo}/pulls/${pr}`);
   const manifest = train?.number === pr ? parse(train.body) : null;
-  if (!manifest) return null;
-  return movedCars(manifest, (car) => getJson(gh, `repos/${repo}/pulls/${car}`)?.head?.sha || null);
+  return manifest ? movedCars(manifest, heads) : null;
+}
+
+/** True on a job's first ask, false on its later ones (the pre-spec ask): the first leaves a marker in the job's
+ *  RUNNER_TEMP. No RUNNER_TEMP (a local run) is always a first ask; a marker that cannot be written still checks. */
+export function firstAsk(env = process.env, files = fs) {
+  if (!env.RUNNER_TEMP) return true;
+  const mark = `${env.RUNNER_TEMP}/leg-early-exit-train.asked`;
+  try { if (files.existsSync(mark)) return false; } catch { return true; }
+  try { files.writeFileSync(mark, "1\n"); } catch { /* carry on: one more check, still bounded */ }
+  return true;
 }
 
 /** The ::error:: line for moved cars. Pure. */
@@ -299,7 +317,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(proces
   const red = upstreamRed(jobs);
   if (!red) {
     let moved = null;
-    if (String(process.env.GITHUB_HEAD_REF || "").startsWith("train/")) {
+    if (String(process.env.GITHUB_HEAD_REF || "").startsWith("train/") && firstAsk()) {
       try { moved = trainStale({ parse: (await import("./merge-train.mjs")).trainManifest }); } catch { moved = null; }
     }
     if (moved?.length) { console.log(staleLine(moved)); process.exit(argv.includes("--dry-run") ? 0 : 1); }
