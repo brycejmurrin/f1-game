@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // orch-launch.mjs — the orchestrator's launch, archive and notification route: one line per session in context.
-// @doc Orchestrator launch/archive/notifications: `prep` writes create_session args, `digest` one line per result.
+// @doc Launch/archive/notifications: `prep` writes args, `archive` lists session ids, `digest` one line each.
 // @skill dispatcher
 //
 //   node tools/ci/orch-launch.mjs prep --issue <n> [--issue <n>…] --admit <N> --sessions <list_sessions.json> [--ask "<Bryce's words>"] [--dir <d>]
+//   node tools/ci/orch-launch.mjs archive --sessions <list_sessions.json> [--sessions <page>…]
 //   node tools/ci/orch-launch.mjs digest <saved result>… [--kind launch|archive|notif]
 //
 // Why (#10548, fleet transcript review 2026-12-10 finding 2): an orchestrator compacted every 16 to 23 minutes. In
@@ -15,24 +16,31 @@
 //   2. ONE subagent (routines.md §Launch, archive and notifications) makes the MCP calls: create_session with each
 //      file's args, archive_session per id, ReadNotifications until 0 remain; it saves each raw result to a file
 //      under `<dir>` and returns only `digest`'s output.
-//   3. `digest` (run by that subagent): one line per saved result, `LAUNCHED #<n> <session> <status> — <title>`,
+//   3. `archive` (#10725 F1): reads the saved `list_sessions` pages and prints ONE `ARCHIVE <id>…` line of the
+//      UNOWNED / finished session ids. The orchestrator hands that list to the same subagent; it never calls
+//      `archive_session` itself (each result is the whole session record, ~2–3 KB).
+//   4. `digest` (run by that subagent): one line per saved result, `LAUNCHED #<n> <session> <status> — <title>`,
 //      `ARCHIVED <session> <status> — <title>`, `NOTIF <source> <ref> <kind> — <text>`, then one `= orch-launch` tally.
-// Read-only toward GitHub (brief.mjs reads issues and the tip); writes only under `<dir>`.
+// Read-only toward GitHub (brief.mjs reads issues and the tip); writes only under `<dir>`. `archive` only reads.
 // Exit: 0 ok, 2 usage, 3 a refused issue or an unreadable result (the others still print).
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { fleetRole, isArchived, normalizeSessionBucket } from "./lib/roles.mjs";
 
 export const DEFAULT_DIR = "artifacts/tmp/orch/launch";
 const BRIEF = path.join(path.dirname(fileURLToPath(import.meta.url)), "brief.mjs");
 const WIDTH = 110;
 const USAGE = "usage: node tools/ci/orch-launch.mjs prep --issue <n> [--issue <n>…] --admit <N> --sessions <file> [--ask \"<words>\"] [--dir <d>]\n" +
+  "       node tools/ci/orch-launch.mjs archive --sessions <list_sessions.json> [--sessions <page>…]\n" +
   "       node tools/ci/orch-launch.mjs digest <saved result>… [--kind launch|archive|notif]\n" +
   "  prep     brief.mjs launch per issue; writes <dir>/issue-<n>.json (create_session args, as is); one PREP or REFUSED line each\n" +
+  "  archive  one ARCHIVE line of UNOWNED / finished session ids from the saved list_sessions pages (the orchestrator\n" +
+  "           hands that list to the subagent; it never calls archive_session itself)\n" +
   "  digest   a saved create_session / archive_session / ReadNotifications result → one line each (kind from --kind, else the\n" +
   "           file name: issue-<n>.result.* is a launch, archive-*.* an archive, notif-*.* notifications; else sniffed)\n" +
-  `  --dir    default ${DEFAULT_DIR}\n` +
+  `  --dir    default ${DEFAULT_DIR} (prep writes there; archive names it in the next line)\n` +
   "exit: 0 ok, 2 usage, 3 a refused issue or an unreadable result";
 
 const SESSION_RE = /\bsession_[A-Za-z0-9]{8,}\b/;
@@ -165,6 +173,83 @@ export function kindOf(file, text, forced) {
   return /archiv/i.test(text) ? "archive" : "launch";
 }
 
+const HAND_UNOWNED = /\bUNOWNED #\d+\b/;
+const HAND_DONE = /\bDONE\b/;
+const ID_RE = /^session_[A-Za-z0-9]{8,}$/;
+
+/** Rows of a saved list_sessions page: a bare array, or `{data:[]}` / `{sessions:[]}`. */
+export function sessionRows(text) {
+  let j;
+  try { j = JSON.parse(String(text || "").trim()); }
+  catch (e) { throw new Error(`list_sessions JSON: ${e.message}`); }
+  const rows = Array.isArray(j) ? j : Array.isArray(j?.data) ? j.data : Array.isArray(j?.sessions) ? j.sessions : null;
+  if (!rows) throw new Error("list_sessions page has no array (a bare list, data, or sessions)");
+  return rows;
+}
+
+function summaryOf(s) {
+  const p = s?.post_turn_summary || {};
+  return [s?.title, s?.task_summary, p.recent_action, p.status_detail, p.needs_action].filter(Boolean).join("\n");
+}
+
+/** A row the archive list must leave out: already archived, mid-turn, failed or disconnected, or a fleet
+ *  session the orchestrator does not archive (itself, the sentinel, the reviewer). Pure. */
+function archiveSkip(s) {
+  if (isArchived(s)) return true;
+  const bucket = normalizeSessionBucket(s?.status_bucket);
+  if (bucket === "working" || bucket === "blocked" || bucket === "failed") return true;
+  if (s?.connection_status === "disconnected") return true;
+  if (fleetRole(s)) return true;
+  return /orchestrator/i.test(`${s?.title || ""} ${(s?.tags || []).join(" ")}`);
+}
+
+/** UNOWNED / finished: the summary carries `UNOWNED #<n>` or `DONE` (the hand-backs the orchestrator archives on),
+ *  or `post_turn_summary.status_category` is `finished`. Pure. */
+function archiveSignal(s) {
+  const text = summaryOf(s);
+  if (HAND_UNOWNED.test(text) || HAND_DONE.test(text)) return true;
+  return /^finished$/i.test(String(s?.post_turn_summary?.status_category || ""));
+}
+
+/** Session ids to archive, in page order, once each. Pure. */
+export function archiveIds(rows) {
+  const out = [], seen = new Set();
+  for (const s of rows || []) {
+    const id = String(s?.id || "");
+    if (!ID_RE.test(id) || seen.has(id) || archiveSkip(s) || !archiveSignal(s)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out;
+}
+
+/** The one `ARCHIVE` line (the list) and the `= orch-launch archive` next line. Pure. */
+export function archiveReport(rows, { unread = 0, dir = DEFAULT_DIR } = {}) {
+  const ids = archiveIds(rows);
+  const list = ids.length ? `ARCHIVE ${ids.join(" ")}` : "ARCHIVE none";
+  const tally = `= orch-launch archive ${ids.length}${unread ? `, ${unread} unread` : ""} — next: ONE subagent archive_session each id, saves each result to ${dir}/archive-<id>.txt, returns \`node tools/ci/orch-launch.mjs digest ${dir}/archive-*.txt\` only`;
+  return { ids, lines: [list, tally] };
+}
+
+function archive(argv, { log, read }) {
+  const files = [];
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === "--sessions") {
+      if (!argv[i + 1] || argv[i + 1].startsWith("--")) { log(USAGE); return 2; }
+      files.push(argv[++i]);
+    } else { log(USAGE); return 2; }
+  }
+  if (!files.length) { log(USAGE); return 2; }
+  const rows = [];
+  let unread = 0;
+  for (const f of files) {
+    try { rows.push(...sessionRows(read(f))); }
+    catch (e) { unread++; log(`UNREAD ${f} — ${clip(e.message, 80)}`); }
+  }
+  for (const l of archiveReport(rows, { unread }).lines) log(l);
+  return unread ? 3 : 0;
+}
+
 function prep(argv, { log, run, write, mkdir }) {
   const issues = [], rest = [];
   let dir = DEFAULT_DIR, admit = null, sessions = null, ask = null;
@@ -235,6 +320,7 @@ export function main(argv, deps = {}) {
   };
   const [cmd, ...rest] = argv;
   if (cmd === "prep") return prep(rest, d);
+  if (cmd === "archive") return archive(rest, d);
   if (cmd === "digest") return digest(rest, d);
   d.log(USAGE);
   return cmd === "--help" ? 0 : 2;

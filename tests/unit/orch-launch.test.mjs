@@ -2,7 +2,7 @@
 // Injected brief runner and file reads, no network.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { main, parseLaunch, sessionLine, notifLines, notifBlocks, kindOf, clip } from "../../tools/ci/orch-launch.mjs";
+import { main, parseLaunch, sessionLine, notifLines, notifBlocks, kindOf, clip, archiveIds } from "../../tools/ci/orch-launch.mjs";
 
 /** A prefix check that is not a source-text pin (the pin ratchet counts regex matches). */
 const starts = (s, p) => assert.equal(String(s).slice(0, p.length), p);
@@ -111,6 +111,40 @@ test("kindOf: --kind wins, then the file name, then the text", () => {
   assert.equal(kindOf("d/archive-a.txt", "", null), "archive");
   assert.equal(kindOf("d/x.txt", "2 notifications remaining", null), "notif");
   assert.equal(clip("  a\n b <tag x='1'>c  "), "a b c");
+});
+
+const PAGE = JSON.stringify({ data: [
+  { id: "session_unownedAAAA", title: "ISSUE 10725", status_bucket: "SESSION_STATUS_BUCKET_IDLE", post_turn_summary: { recent_action: "UNOWNED #10725 abcdef1" } },
+  { id: "session_doneBBBBBB", title: "TASK hunt-x", status_bucket: "completed", task_summary: "DONE" },
+  { id: "session_finHHHHHH", title: "TASK plan-x", status_bucket: "idle", post_turn_summary: { status_category: "finished", recent_action: "filed the staging issue" } },
+  { id: "session_workingCCCC", title: "CONTINUE PR 1", status_bucket: "working", post_turn_summary: { recent_action: "UNOWNED #1 abcdef1" } },
+  { id: "session_archivedDD", title: "old", session_status: "SESSION_STATUS_ARCHIVED", task_summary: "UNOWNED #2 abcdef1" },
+  { id: "session_orchEEEEEE", title: "orchestrator", status_bucket: "idle", task_summary: "UNOWNED #3 abcdef1" },
+  { id: "session_sentFFFFFF", title: "TASK pr-sentinel", tags: ["apex:task-pr-sentinel"], status_bucket: "idle", task_summary: "DONE" },
+  { id: "session_idleGGGGGG", title: "CONTINUE PR 9", status_bucket: "idle", task_summary: "waiting on CI" },
+  { id: "not-a-session", title: "x", task_summary: "UNOWNED #4 abcdef1" },
+] });
+
+test("archive prints the UNOWNED / finished session ids as one list", () => {
+  const h = harness({}, { "sessions.json": PAGE, "more.json": JSON.stringify([{ id: "session_unownedAAAA", task_summary: "UNOWNED #8 abcdef1", status_bucket: "idle" }, { id: "session_extraIIIIII", status_bucket: "completed", task_summary: "DONE" }]) });
+  const code = main(["archive", "--sessions", "sessions.json", "--sessions", "more.json"], h.d);
+  assert.equal(code, 0);
+  assert.deepEqual(archiveIds(JSON.parse(PAGE).data), ["session_unownedAAAA", "session_doneBBBBBB", "session_finHHHHHH"]);
+  assert.equal(h.out[0], "ARCHIVE session_unownedAAAA session_doneBBBBBB session_finHHHHHH session_extraIIIIII");
+  assert.equal(h.out[1], "= orch-launch archive 4 — next: ONE subagent archive_session each id, saves each result to artifacts/tmp/orch/launch/archive-<id>.txt, returns `node tools/ci/orch-launch.mjs digest artifacts/tmp/orch/launch/archive-*.txt` only");
+  assert.equal(h.out.length, 2, "one list line and the next line");
+});
+
+test("archive: an unreadable page is UNREAD and the rest still list; usage without --sessions exits 2", () => {
+  const h = harness({}, { "ok.json": JSON.stringify([{ id: "session_doneBBBBBB", status_bucket: "idle", task_summary: "DONE" }]) });
+  assert.equal(main(["archive", "--sessions", "missing.json", "--sessions", "ok.json"], h.d), 3);
+  assert.equal(h.out[0], "UNREAD missing.json — ENOENT missing.json");
+  assert.equal(h.out[1], "ARCHIVE session_doneBBBBBB");
+  starts(h.out[2], "= orch-launch archive 1, 1 unread — next: ONE subagent archive_session each id");
+  const bad = harness({}, { "bad.json": "not json" });
+  assert.equal(main(["archive", "--sessions", "bad.json"], bad.d), 3);
+  assert.equal(bad.out[1], "ARCHIVE none");
+  for (const argv of [["archive"], ["archive", "--sessions"], ["archive", "sessions.json"]]) assert.equal(main(argv, harness().d), 2, argv.join(" "));
 });
 
 test("usage: an unknown command or digest flag exits 2", () => {

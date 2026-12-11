@@ -609,7 +609,7 @@
     "tools/ci/orch-launch.mjs": {
       "action": "keep-native",
       "presentation": "native",
-      "preserve": "One PREP or REFUSED line per issue then one = orch-launch prep tally; one LAUNCHED/ARCHIVED/NOTIF line per saved result then one = orch-launch digest tally; exit 3 on a refused issue or an unread result"
+      "preserve": "One PREP or REFUSED line per issue then one = orch-launch prep tally; one ARCHIVE line of UNOWNED/finished session ids then one = orch-launch archive tally; one LAUNCHED/ARCHIVED/NOTIF line per saved result then one = orch-launch digest tally; exit 3 on a refused issue or an unread result"
     },
     "tools/ci/orch-restore.mjs": {
       "action": "keep-native",
@@ -1175,6 +1175,11 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "The == job header with its line and match counts, numbered --grep lines and the --max cut notice, failing test titles and the ##[error] tail; log unavailable is exit 3"
+    },
+    "tools/ci/unowned-check.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "One line per PR (#<n> head sha, draft, labels, non-plain config paths only) then one = unowned-check tally; read-only gh api REST; exit 3 when a PR cannot be read"
     },
     "tools/ci/twinned-specs.mjs": {
       "action": "targeted-summary",
