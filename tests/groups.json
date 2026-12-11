@@ -3269,7 +3269,8 @@
         "tests/unit/service-worker.test.mjs",
         "tests/unit/sw-build-meta.test.mjs",
         "tests/unit/sw-kill-stamp.test.mjs",
-        "tests/unit/sw-update-machine.test.mjs"
+        "tests/unit/sw-update-machine.test.mjs",
+        "tests/unit/sw-voice-prune-10879.test.mjs"
       ],
       "kind": "node"
     },
