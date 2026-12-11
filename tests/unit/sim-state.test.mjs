@@ -101,8 +101,8 @@ test("describe() lists every part in run order with its life; register refuses a
   const by = Object.fromEntries(d.map((p) => [p.name, p]));
   assert.equal(by.incidents.life, "reset"); assert.equal(by.debris.life, "reset");
   assert.equal(by.raceControl.life, "continues"); assert.equal(by.raceControl.clears, true);   // #7931 m2, D2 A
-  for (const n of ["rng", "cars", "pace", "clock", "sectorValid"]) assert.equal(by[n].life, "race", n);
-  assert.equal(by.pace.clears, true); assert.equal(by.rng.clears, false);
+  for (const n of ["rng", "cars", "pace", "clock", "sectorValid", "pitStep"]) assert.equal(by[n].life, "race", n);
+  assert.equal(by.pace.clears, true); assert.equal(by.pitStep.clears, true); assert.equal(by.rng.clears, false);
   SS.register("tagged", { life: "reset", capture: () => null, restore: () => {} });
   assert.equal(SS.describe().find((p) => p.name === "tagged").life, "reset");
   assert.throws(() => SS.register("bad", { life: "forever", capture: () => 1, restore: () => {} }), /unknown life/);
@@ -128,6 +128,28 @@ test("the sectorValid part captures and restores LapRecord.current().sectorValid
   SS.restore({ v: SS.VERSION, parts: { sectorValid: null } }, {});
   assert.equal(bag.sectorValid, false, "a null capture restores nothing");
   assert.equal(vm.runInContext("LapRecord.current()", ctx), bag, "current() is the newest bag");
+});
+
+// #10752: the pit wall's per-step memo is one part, reached through the live PitStrategy's stepMemo(G).
+test("pitStep: capture, restore and clear go through PitStrategy.stepMemo(G), and a G without one is left alone", () => {
+  const ctx = vm.createContext({});
+  for (const [src, f] of [[fs.readFileSync(new URL("../../js/race/lap-record.js", import.meta.url), "utf8"), "js/race/lap-record.js"],
+    [CF_SRC, "js/race/car-fields.js"], [SRC, "js/core/sim-state.js"]]) vm.runInContext(src, ctx, { filename: absSrc(f) });
+  const SS = ctx.SimState;
+  assert.equal(SS.capture({}).parts.pitStep, null, "no PitStrategy yet: nothing captured");
+  ctx.PitStrategy = { stepMemo: (g) => g.memo || null };
+  let rec = { flag: false, reads: 0, refLap: 95 };
+  const G = { memo: { capture: () => ({ ...rec }), restore: (d) => { rec = { ...d }; }, clear: () => { rec = { cleared: true }; } } };
+  const snap = SS.capture(G);
+  assert.deepEqual(snap.parts.pitStep, { flag: false, reads: 0, refLap: 95 });
+  rec.refLap = 1;
+  SS.restore({ v: SS.VERSION, parts: { pitStep: snap.parts.pitStep } }, G);
+  assert.equal(rec.refLap, 95);
+  SS.restore({ v: SS.VERSION, parts: { pitStep: null } }, G);
+  assert.equal(rec.refLap, 95, "a null capture restores nothing");
+  SS.clear(G);
+  assert.deepEqual(rec, { cleared: true });
+  assert.doesNotThrow(() => { SS.restore({ v: SS.VERSION, parts: { pitStep: snap.parts.pitStep } }, {}); SS.clear({}); });
 });
 
 // #7931 member 2, #7397 D2 A: race control CONTINUES through a restore (RETRY LAP and the practice
