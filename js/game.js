@@ -714,12 +714,12 @@ function aiYellowHold(c, o) {
   return sec < 0 || sectorAt(c.s) === sec;
 }
 // Local yellow (#10588 C2): warn, then +5 s if the place is not given back.
-const yellowWatch = SportingRegs.createYellowWatch(0);
+const yellowWatch = SportingRegs.createYellowWatch(0, stricken);
 function yellowPassCall(ev) {
   if (!ev || !player) return;
   Log.info("game", "Yellow pass " + ev.type + " n=" + (ev.n || 0) + (ev.sec ? " pen=+" + ev.sec + "s" : "") + " lap=" + player.lap);
   if (ev.type === "cleared") { announce("POSITION RETURNED — NO PENALTY", 1.5, "penalty-warn"); return; }
-  if (ev.type === "warn") { announce("YELLOW FLAG — GIVE THE POSITION BACK", 2.5, "penalty-warn"); return; }
+  if (ev.type === "warn") { announce("YELLOW FLAG — GIVE THE POSITION BACK", 2.5, "penalty-warn", () => yellowWatch.info().owed > 0); return; }
   SportingRegs.addPenalty(player, "caution-pass", ev.sec, "overtaking under yellow");
   resultT = 0; announce("+" + ev.sec + "s PENALTY — OVERTAKING UNDER YELLOW", 3, "penalty-hit");
   if (soundOn) GameAudio.penalty();
@@ -765,7 +765,7 @@ function updateCaution(dt) {
   yellowPassCall(yellowWatch.tick(player, ranked, sec === -1 || (sec >= 0 && sectorAt(player.s) === sec), dt));
 }
 function applyCaution(d) { const applied = raceCtl.apply(d); if (applied) syncRedOrder(); return applied; }
-function cautionInfo() { const i = raceCtl.info(), w = scWatch.info(); i.owed = w.owed; i.owedT = w.t; i.owedCode = w.code; return i; }   // + the give-back window (hud.js flag chip)
+function cautionInfo() { const i = raceCtl.info(), w = scWatch.info(), y = yellowWatch.info(), u = w.owed > 0 ? w : y; i.owed = u.owed; i.owedT = u.t; i.owedCode = u.code; return i; }   // + the give-back window (hud.js flag chip; a local yellow uses the same chip)
 function cautionLevel() { return raceCtl.level; }   // allocation-free, for per-tick readers
 function otEnabled() { return raceCtl.otEnabled(); }
 let camEye = [0, 6, -10], camTgt = [0, 0, 0], camFov = 62, camFovBoost = 0;   // dynamic share of camFov, kept over the HFOV cap (#5015)
@@ -4262,7 +4262,7 @@ Scopes.register("race", { id: "race-cams", on: ["start", "quit"], exit: (c) => {
   if (c.why === "quit") realRace.stop();
 } });
 Scopes.register("race", { id: "pass-watch", on: ["start", "restart-red"], phase: "grid", touches: ["passes"],
-  exit: () => { scWatch.reset(); blueWatch.reset(); }, snapshot: () => ({ sc: scWatch.info(), blue: blueWatch.info() }) });
+  exit: () => { scWatch.reset(); blueWatch.reset(); yellowWatch.reset(); }, snapshot: () => ({ sc: scWatch.info(), blue: blueWatch.info() }) });
 Scopes.register("race", { id: "sim-state", on: ["episode"], exit: () => { if (typeof SimState !== "undefined") SimState.clear(G); } });   // LAZY_RACE_SESSION: unloaded = no race ran
 // Car-to-car contact (js/physics/collide.js). collideFx stays here (shake /
 // hit-stop are camera state) and rides in as the second argument, not a G member.

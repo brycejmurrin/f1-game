@@ -78,6 +78,38 @@ test("#10588 C2: a place gained in a local yellow is warned, then +5 s", () => {
   assert.equal(green.tick(c, [c, d], false, 0.1), null, "outside the yellow sector nothing is owed");
 });
 
+test("#10588 C2: a stricken car and a place taken back are not a yellow offence, and a later pass still is", () => {
+  const me = { prog: 10 }, slow = { prog: 20, stricken: true };
+  const fair = (o) => !!o.stricken;
+  const skip = R.createYellowWatch(5, fair);
+  skip.tick(me, [me, slow], true, 0);
+  me.prog = 30;
+  assert.equal(skip.tick(me, [me, slow], true, 0.1), null, "passing a stricken car is legal");
+
+  const me2 = { prog: 30 }, them = { prog: 10 };
+  const back = R.createYellowWatch(5);
+  back.tick(me2, [me2, them], true, 0);
+  me2.prog = 10; them.prog = 30;
+  assert.equal(back.tick(me2, [me2, them], true, 0.1), null, "they came past us");
+  me2.prog = 40; them.prog = 20;
+  assert.equal(back.tick(me2, [me2, them], true, 0.1), null, "taking the place back is not a second offence");
+
+  const again = R.createYellowWatch(1);
+  const a = { prog: 15 }, b = { prog: 20 }, c = { prog: 30 };
+  again.tick(a, [a, b, c], true, 0);
+  a.prog = 25;
+  assert.equal(again.tick(a, [a, b, c], true, 0).type, "warn");
+  assert.equal(again.tick(a, [a, b, c], true, 1.1).type, "penalty");
+  a.prog = 40;
+  assert.equal(again.tick(a, [a, b, c], true, 0).type, "warn", "a later pass in the same yellow is still charged");
+  again.reset();
+  const e = { prog: 40 };
+  a.prog = 10;
+  again.tick(a, [a, e], true, 0);
+  a.prog = 50;
+  assert.equal(again.tick(a, [a, e], true, 0).type, "warn", "a new race can be charged again");
+});
+
 test("the verdict: DSQ in a race the rule covers, 30 s if it ended suspended, nothing otherwise", () => {
   // compoundVerdict stays module-local; applyCompoundRule owns the public surface.
   const car = { tyreLog: log("M"), penalty: 0 };

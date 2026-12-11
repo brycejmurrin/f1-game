@@ -1955,6 +1955,26 @@ test("#10588 C1/C4: SC and VSC ending messages go out while the flag is still up
   assert.equal(vsc.info().level, 0);
 });
 
+test("#10588 C1/C4: a clear sample that comes back does not spend the ending message", () => {
+  const notes = [];
+  const announce = (text) => { notes.push(text); return true; };
+  let hz = hazards(6, 2);
+  const vsc = load({ active: () => true, hazards: () => hz }).create(makeCtx({ announce, ranked: [{ lap: 3 }] }));
+  run(vsc, 1);
+  assert.equal(vsc.info().level, 2);
+  hz = hazards(0, 0);
+  run(vsc, 1);
+  assert.equal(notes.filter((m) => m === "VSC ENDING").length, 1);
+  assert.equal(vsc.info().level, 2);
+  hz = hazards(6, 2);
+  run(vsc, 2);
+  assert.equal(vsc.info().level, 2, "the picture came back, so the flag stays a VSC");
+  hz = hazards(0, 0);
+  run(vsc, 1);
+  assert.equal(notes.filter((m) => m === "VSC ENDING").length, 2, "the real end speaks again");
+  assert.equal(vsc.info().level, 2);
+});
+
 test("#10588 TR3: Overtake is on in qualifying and off in a time trial", () => {
   const notes = [];
   const quali = load({ active: () => false, hazards: () => null }).create(makeCtx({

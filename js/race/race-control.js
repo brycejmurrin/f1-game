@@ -543,16 +543,25 @@ const RaceControl = (function () {
     }
     function preemptEnd(desired) {
       const lv = st.caution.level;
-      if (st.caution.endCued || lv < LEVEL.VSC || lv > LEVEL.SC) return;
+      if (lv < LEVEL.VSC || lv > LEVEL.SC) return;
       if (lv === LEVEL.SC && st.wxR !== 0) return;
       if (st.holdOwned && lv <= st.held) return;
       const age = Math.max(st.flagAgeT, st.caution.sinceT);
       const cap = isNeutral(Math.max(st.flagPeak, lv)) ? SC_MAX : YELLOW_MAX;
+      const capLead = age >= cap - END_LEAD_S;
+      // A sample that wanted out, then a picture that is still a VSC or a
+      // safety car, was not the withdrawal. Leave the cue in place only for
+      // the hard cap, which drops whether or not the picture clears.
+      if (desired >= LEVEL.VSC && !capLead) {
+        st.caution.endCued = false; st.caution.endNotBefore = 0;
+        return;
+      }
+      if (st.caution.endCued) return;
       if (desired < LEVEL.VSC) {
         const hold = lv === LEVEL.SC ? SC_HOLD : MIN_HOLD;
         if (st.caution.sinceT >= hold - END_LEAD_S) cueEnd(lv, Math.max(hold, st.caution.sinceT));
-        else if (age >= cap - END_LEAD_S) cueEnd(lv, cap);
-      } else if (age >= cap - END_LEAD_S) cueEnd(lv, cap);
+        else if (capLead) cueEnd(lv, cap);
+      } else if (capLead) cueEnd(lv, cap);
     }
     function endLeadClear(next) {
       const lv = st.caution.level;
