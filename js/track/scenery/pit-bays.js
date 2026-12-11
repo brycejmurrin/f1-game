@@ -33,7 +33,7 @@ const SceneryPitBays = (function () {
     if (typeof G !== "undefined" && G && G.gfx && G.gfx.mobileTier) return true;
     return legacyLowTier();
   }
-  function wrapBuild(fn) {
+  function wrapSyncBuild(fn) {
     return function(def, opts) {
       _activeGfx = (opts && opts.gfx) || (typeof GLX !== "undefined" ? GLX : null);
       try { return fn.call(Tracks, def, opts); }
@@ -44,8 +44,8 @@ const SceneryPitBays = (function () {
     if (_tracksBuildWrapped || typeof Tracks === "undefined") return;
     if (typeof Tracks.build !== "function") return;
     _tracksBuildWrapped = true;
-    Tracks.build = wrapBuild(Tracks.build);
-    if (typeof Tracks.buildPaced === "function") Tracks.buildPaced = wrapBuild(Tracks.buildPaced);
+    // Sync path only: buildPaced takes alive/onAbandon/budget/pace — a (def, opts) wrapper would drop them (#11067).
+    Tracks.build = wrapSyncBuild(Tracks.build);
   }
   function bayMesh(rowEntry) {
     ensureTracksBuildWrap();
