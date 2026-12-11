@@ -122,7 +122,8 @@ the red, once the group is green, flip draft and back. A worker ends its turn at
 
 ## 4. The gate is a ladder, and the rungs are not the same size
 
-Three commands are all called "the gate", and each is a strict subset of the next:
+Three commands are all called "the gate", and each is a strict subset of the next
+(guards < tooling-fast < gate ≤ disk):
 
 ```sh
 npm run test:guards                     # the commit hook's rung (cross-file guards)
