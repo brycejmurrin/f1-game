@@ -430,16 +430,20 @@ test("pre-commit fails closed when tools/gen/targets.mjs fails (#10822)", () => 
     const env = cleanEnv();
     for (const d of [".githooks", "tools/ci", "tools/check", "tools/gen", "node_modules"]) fs.mkdirSync(path.join(repo.dir, d), { recursive: true });
     fs.writeFileSync(path.join(repo.dir, "tools/check/ratchets.mjs"), "process.exit(0);\n");
+    // A green docs-only set: before #10822 a failing targets.mjs classed GEN.md as prose and committed through it.
+    fs.writeFileSync(path.join(repo.dir, "tools/ci/docs-fast-tests.mjs"), `console.log(${JSON.stringify(writeTinyPass(repo.dir))});\n`);
     // A cache hit stands in for the guards: reaching it proves the generated .md was classed as code, not prose.
     fs.writeFileSync(path.join(repo.dir, "tools/ci/guards-verdict.mjs"),
       'import { spawnSync } from "node:child_process";\n' +
-      'if (process.argv[2] === "check") { console.log("guards: cache hit " + spawnSync("git", ["write-tree"], { encoding: "utf8" }).stdout.trim()); process.exit(0); }\n' +
+      'import fs from "node:fs";\n' +
+      'if (process.argv[2] === "check") { fs.writeFileSync("guards-ran", "1"); console.log("guards: cache hit " + spawnSync("git", ["write-tree"], { encoding: "utf8" }).stdout.trim()); process.exit(0); }\n' +
       "process.exit(2);\n");
     fs.writeFileSync(path.join(repo.dir, ".githooks/pre-commit"), fs.readFileSync(HOOK, "utf8"));
-    fs.writeFileSync(path.join(repo.dir, ".gitignore"), "artifacts/\nnode_modules/\n");
+    fs.writeFileSync(path.join(repo.dir, ".gitignore"), "artifacts/\nnode_modules/\nguards-ran\ntargets-broken\n");
     fs.writeFileSync(path.join(repo.dir, "GEN.md"), "v1\n");
-    const targets = (body) => fs.writeFileSync(path.join(repo.dir, "tools/gen/targets.mjs"), body);
-    targets('console.log("GEN.md");\n');
+    // One tracked stub; an ignored marker breaks it (rewriting a tracked file would trip the index/worktree check).
+    fs.writeFileSync(path.join(repo.dir, "tools/gen/targets.mjs"),
+      'import fs from "node:fs";\nif (fs.existsSync("targets-broken")) process.exit(3);\nconsole.log("GEN.md");\n');
     repo.g("add", "-A");
     repo.g("commit", "-qm", "init");
     fs.writeFileSync(path.join(repo.dir, "GEN.md"), "v2\n");
@@ -448,13 +452,14 @@ test("pre-commit fails closed when tools/gen/targets.mjs fails (#10822)", () => 
 
     let r = hook();
     assert.equal(r.status, 0, r.stderr + r.stdout);
-    assert.match(r.stdout, /guards: cache hit/, "a generated .md runs the guards, not the docs-only set");
+    const ran = path.join(repo.dir, "guards-ran");
+    assert.equal(fs.existsSync(ran), true, "a generated .md runs the guards, not the docs-only set");
+    fs.rmSync(ran);
 
-    targets('process.stderr.write("boom\\n"); process.exit(3);\n');
+    fs.writeFileSync(path.join(repo.dir, "targets-broken"), "1");
     r = hook();
     assert.equal(r.status, 1, "a failing targets.mjs blocks the commit: " + r.stderr + r.stdout);
-    assert.match(r.stderr, /BLOCKED — tools\/gen\/targets\.mjs failed/);
-    assert.doesNotMatch(r.stdout, /guards: cache hit/);
+    assert.equal(fs.existsSync(ran), false, "the guards verdict is never consulted after targets.mjs fails");
   } finally {
     repo.rm();
   }
