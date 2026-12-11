@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { OWNER_ONLY_LABELS, guardOwnerOnly, bodyRefusal, labelRefusal, withFooter, FOOTER, parseArgs, sessionOwner, ownerKey, sameOwner } from "../../tools/ci/lib/write-guard.mjs";
+import { OWNER_ONLY_LABELS, guardOwnerOnly, bodyRefusal, labelRefusal, withFooter, FOOTER, parseArgs, sessionOwner, sessionHost, isClaudeOwner, ownerKey, sameOwner } from "../../tools/ci/lib/write-guard.mjs";
 import { main as body, applyOp, applyOps, appendWarning, planOps, openItems, shrinkRefusal } from "../../tools/ci/gh-body.mjs";
 import { main as post } from "../../tools/ci/gh-post.mjs";
 import { main as openPr, claimState, scopedMembers, memberKey } from "../../tools/ci/open-pr.mjs";
@@ -176,8 +176,11 @@ test("ship-pr --apply is owner-only: owned passes; not owned, no session, releas
   const cursorId = "bc-01234567-89ab-cdef-0123-456789abcdef";
   const cursorEnv = { CURSOR_AGENT: "1", CURSOR_CONVERSATION_ID: cursorId };
   acts.length = 0;
-  assert.equal(go(OWNED.replace("cloud:session_01ME", `cursor:${cursorId}`), cursorEnv), 0, "a Cursor cloud session holds the lease when the owner line names it");
-  assert.deepEqual(acts.filter((a) => a[0] !== "closing" && a[0] !== "gate"), [["flip", 7], ["land", 7]]);
+  assert.equal(go(OWNED.replace("cloud:session_01ME", `cursor:${cursorId}`), cursorEnv), 1, "--apply refuses off Claude even when a Cursor cloud session holds the lease (#10655)");
+  assert.deepEqual(acts, [], "Cursor: no gate, no flip, no label");
+  assert.deepEqual(out, [`ship --apply refused #7: owner-only — --apply runs on Claude Code cloud only, whose proxy serves the ccr flip (this session is cursor:${cursorId}). Nothing written.`,
+    "  the lease owner makes the two calls (after ready-gate exits 0):", ...nextCalls(7, undefined, "cursor").slice(1, 3).map((l) => `  ${l}`)], "Cursor: the refusal prints Cursor's own route");
+  assert.deepEqual(out.filter((l) => /\/ccr\//.test(l)), [], "no ccr proxy call printed for Cursor");
   assert.equal(go(OWNED.replace("owner: ", "owner: landing "), ME), 0, "landing <me> is still mine");
   assert.equal(go(OWNED.replace(/\n/g, "\r\n"), ME), 0, "CRLF body");
   const NO_FENCE = "the PR body has no ```handoff block with an owner: line";
@@ -192,12 +195,12 @@ test("ship-pr --apply is owner-only: owned passes; not owned, no session, releas
     ["an example fence naming me ahead of the real one", OWNED + "\n" + OWNED.replace("session_01ME", "session_01OTHER"), ME, "the PR body has more than one ```handoff block; keep only the real one"],
     ["owner names a prefix of me", OWNED.replace("session_01ME", "session_01M"), ME, "the Hand-off owner is cloud:session_01M, not this session (cloud:session_01ME)"],
   ];
-  const manual = ["  the lease owner makes the two calls (after ready-gate exits 0):", ...nextCalls(7).slice(1, 3).map((l) => `  ${l}`)];
+  const manual = (env) => ["  the lease owner makes the two calls (after ready-gate exits 0):", ...nextCalls(7, undefined, sessionHost(env)).slice(1, 3).map((l) => `  ${l}`)];
   for (const [what, b, env, why] of refused) {
     acts.length = 0;
     assert.equal(go(b, env), 1, what);
     assert.deepEqual(acts, [], `${what}: no gate, no flip, no label`);
-    assert.deepEqual(out, [`ship --apply refused #7: owner-only — ${why}. Nothing written.`, ...manual], `${what}: the reason, then the two gh api lines`);
+    assert.deepEqual(out, [`ship --apply refused #7: owner-only — ${why}. Nothing written.`, ...manual(env)], `${what}: the reason, then this host's two calls`);
   }
   acts.length = 0;
   assert.equal(go(OWNED.replace("session_01ME", "session_01OTHER"), ME, { draft: false }), 1, "an already-ready PR (the label-only branch) is refused too");
@@ -265,6 +268,33 @@ test("ship-pr --apply refuses without --unsubscribed before anything runs; a ref
   assert.deepEqual(acts, ["closing", "gate", "flip", "land"]);
   assert.equal(out.at(-1), "land requested on #7: refresh the Hand-off (node tools/ci/gh-body.mjs --pr 7 --set 'owner: landing <host>:<id>'), send UNOWNED #7 <head7>, end the turn; GitHub merges it, not you.");
   assert.equal(nextCalls(7)[0], "0. unsubscribe_pr_activity on #7 FIRST (host tool): your own flip and `land` otherwise wake you for nothing (#8502 row 4)");
+});
+
+test("ship-pr prints each host's own ready route; --apply is offered on Claude only (#10655)", () => {
+  assert.equal(sessionHost({ CLAUDE_CODE_REMOTE_SESSION_ID: "cse_01AB" }), "claude");
+  assert.equal(sessionHost({ CURSOR_AGENT: "1" }), "cursor");
+  assert.equal(sessionHost({ CURSOR_AGENT: "0" }), null);
+  assert.equal(sessionHost({}), null);
+  assert.equal(isClaudeOwner("cloud:session_01AB"), true);
+  assert.equal(isClaudeOwner("cursor:bc-x"), false);
+  const claude = nextCalls(7, undefined, "claude"), cursor = nextCalls(7, undefined, "cursor"), other = nextCalls(7, undefined, null);
+  assert.deepEqual(claude, nextCalls(7), "Claude is the default");
+  for (const lines of [claude, cursor, other]) assert.equal(lines.length, 4);
+  const head = (l) => l.split("   (")[0];
+  assert.deepEqual(cursor.slice(1, 3).map(head), ["1. ManagePullRequest update_pr #7 draft:false", "2. EditPullRequestLabels #7 add land"]);
+  assert.deepEqual(cursor.filter((l) => /\/ccr\/|unsubscribe_pr_activity/.test(l)), [], "Cursor gets no Claude proxy or Claude host tool");
+  assert.deepEqual(other.slice(1, 3).map(head), ["1. gh api -X POST repos/brycejmurrin/f1-game/pulls/7/ccr/ready_for_review", "2. gh api -X POST repos/brycejmurrin/f1-game/issues/7/labels -f 'labels[]=land'"], "Codex/local: the REST lines");
+  assert.deepEqual(other.slice(1, 3).map((l) => /\(connector: [^)]*\)/.exec(l)?.[0]), ["(connector: ManagePullRequest draft:false)", "(connector: EditPullRequestLabels add land)"], "with the connector form beside each");
+  for (const lines of [cursor, other]) {
+    assert.deepEqual(lines.filter((l) => /--apply --unsubscribed/.test(l)), [], "no --apply offer off Claude");
+    assert.equal(lines[3].split(" (it refuses here)")[0], "--apply is Claude-cloud only");
+  }
+  const out = [];
+  const plain = (env) => { out.length = 0; ship(["--pr", "7"], { run: () => 0, log: (l) => out.push(l), closing: () => ({ ok: true, lines: [] }), getPr: () => ({ json: { state: "open", draft: true, labels: [], body: "" } }), getComments: () => ({ json: [] }), env }); return out; };
+  assert.deepEqual(plain({ CURSOR_AGENT: "1" }), cursor, "a passing ship on Cursor prints Cursor's route");
+  assert.deepEqual(plain(ME), claude);
+  const ownedCursor = OWNED.replace("cloud:session_01ME", "cursor:bc-01234567-89ab-cdef-0123-456789abcdef");
+  assert.deepEqual(applyOwnerRefusal(7, ownedCursor, "cursor:bc-01234567-89ab-cdef-0123-456789abcdef", { claudeOnly: false }), [], "--review: a Cursor lease owner still passes");
 });
 
 test("ship-pr rechecks adoption, the head, Plan and owner before each write", () => {

@@ -1,5 +1,5 @@
-/* tracks-preview-cache.test.mjs — race-select preview cache: adopt / explicit
- * {preview:true} primes typed arrays; plain {line:false} must NOT auto-store
+/* tracks-preview-cache.test.mjs — race-select preview cache: adoptPreviewCenterline
+ * (the build worker's route) primes typed arrays; plain {line:false} must NOT auto-store
  * (editors and factory tests mutate same-id defs).
  *
  * Run: node --test tests/unit/tracks-preview-cache.test.mjs
@@ -42,12 +42,19 @@ function loadTracks() {
   return ctx;
 }
 
-test("buildCenterline({line:false, preview:true}) reuses typed arrays across calls", () => {
+// The production route (build-client.js previewMap): build fresh, then adopt.
+function prime(Tracks, def) {
+  const track = Tracks.buildCenterline(def, { line: false });
+  assert.equal(Tracks.adoptPreviewCenterline(def, track), true);
+  return track;
+}
+
+test("an adopted centreline: buildCenterline({line:false}) reuses typed arrays across calls", () => {
   const { Tracks } = loadTracks();
   const def = Tracks.LIST.find((t) => t && t.id === "monza");
   assert.ok(def, "monza must be in LIST");
   if (Tracks.forgetPreviewCenterline) Tracks.forgetPreviewCenterline("monza");
-  const a = Tracks.buildCenterline(def, { line: false, preview: true });
+  const a = prime(Tracks, def);
   const b = Tracks.buildCenterline(def, { line: false });
   assert.notEqual(a, b, "shallow clone so callers can null bankP safely");
   assert.equal(a.px, b.px, "typed arrays stay shared (the cache win)");
@@ -68,9 +75,9 @@ test("plain {line:false} does not auto-store into the preview cache", () => {
 test("forgetPreviewCenterline drops the cache entry", () => {
   const { Tracks } = loadTracks();
   const def = Tracks.LIST.find((t) => t && t.id === "monza");
-  const a = Tracks.buildCenterline(def, { line: false, preview: true });
+  const a = prime(Tracks, def);
   Tracks.forgetPreviewCenterline("monza");
-  const b = Tracks.buildCenterline(def, { line: false, preview: true });
+  const b = Tracks.buildCenterline(def, { line: false });
   assert.notEqual(a.px, b.px, "after forget, a fresh centreline is built");
 });
 
@@ -96,8 +103,7 @@ test("adoptPreviewCenterline primes the cache without rebuilding", () => {
 test("the two most recently used preview centrelines survive browsing a third circuit", () => {
   const { Tracks } = loadTracks();
   const [a, b, c] = Tracks.LIST.slice(0, 3);
-  const prime = def => Tracks.buildCenterline(def, { line: false, preview: true });
-  const first = prime(a), second = prime(b);
+  const first = prime(Tracks, a), second = prime(Tracks, b);
   assert.equal(Tracks.buildCenterline(a, { line: false }).px, first.px);
   const third = Tracks.buildCenterline(c, { line: false, banking: false });
   assert.equal(Tracks.adoptPreviewCenterline(c, third), true);
@@ -106,16 +112,20 @@ test("the two most recently used preview centrelines survive browsing a third ci
   assert.notEqual(Tracks.buildCenterline(b, { line: false }).px, second.px);
 });
 
-// #10719 R3: previewKey hashes def.hwZones. Those used to be remapped on the first `points` read, so the key the
-// first preview stored under (before buildCenterlineFresh read the points) never matched the second lookup.
+// #10719 R3: previewKey hashes def.hwZones. Those used to be remapped on the first `points` read, so a preview
+// adopted before the main thread read the points (the build worker's route, previewMap) stored under a key the
+// next lookup, after that read, never matched. The worker's centreline comes from its own copy of the def.
 test("a reversed def with hwZones hits the preview cache on its second preview", () => {
   const { Tracks } = loadTracks();
+  const worker = loadTracks().Tracks;
   for (const id of ["paul_ricard", "monaco"]) {
     const def = Tracks.LIST.find((t) => t && t.id === id);
     assert.ok(def && def.reverse && def.hwZones, `${id}: a reversed def with hwZones`);
     assert.ok(Object.getOwnPropertyDescriptor(def, "points").get, `${id}: points not yet materialised`);
     Tracks.forgetPreviewCenterline(id);
-    const a = Tracks.buildCenterline(def, { line: false, preview: true });
+    const a = worker.buildCenterline(worker.LIST.find((t) => t && t.id === id), { line: false });
+    assert.equal(Tracks.adoptPreviewCenterline(def, a), true);
+    assert.ok(def.points.length > 2, `${id}: the main thread reads the points after the adopt`);
     const b = Tracks.buildCenterline(def, { line: false });
     assert.equal(b.px, a.px, `${id}: the second preview reuses the first one's typed arrays`);
   }

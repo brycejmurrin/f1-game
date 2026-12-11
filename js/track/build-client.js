@@ -28,8 +28,15 @@ const TrackBuildClient = (function () {
   // How long the page waits on the worker (its init, then one build) before it
   // gives up on it and builds in steps. A build is seconds even under SwiftShader;
   // the cap only exists so a wedged worker cannot hold loadTrackStepped (and, via
-  // busy(), every synchronous build) forever.
+  // busy(), every synchronous build) forever. ONE deadline per request covers both
+  // phases (#10717 R5): an init that took 29 s leaves the build 1 s, not 30 s more.
   const ANSWER_MS = 30000;
+  const now = () => (typeof performance !== "undefined" && performance.now ? performance.now() : Date.now());
+  // Session failure memory (#10717 R1): after FAIL_CAP worker faults in a row (an init error,
+  // onerror, a spawn throw or a silent init) spawn() answers null until set(true) or a
+  // reload, so a deterministic init failure is not paid again on every build and preview.
+  const FAIL_CAP = 2;
+  let _fails = 0;
 
   // Explicit "1"/"0" wins; unset → ON when a Worker exists and there is a spare
   // core (MULTITHREADING-PLAN §3: single-core phones can lose on worker parse).
@@ -53,7 +60,7 @@ const TrackBuildClient = (function () {
   // raw lane, "1"/"0". It takes effect on the next build: loadTrackStepped reads it.
   function set(on) {
     try { localStorage.setItem(KEY, on ? "1" : "0"); } catch (_) { /* private mode: the row still reads back what stuck */ }
-    if (on) spawn();   // parse the build modules now, not at the next RACE!
+    if (on) { _fails = 0; spawn(); }   // parse the build modules now, not at the next RACE!
     else if (_w) drop("turned off");   // the worker holds a whole TRACK_VM heap (~20 MB) for nothing
   }
   // LAB coldBuild (perf lane B 2026-11-18, OFF by default): the FIRST build of a circuit — the menu's
@@ -109,7 +116,9 @@ const TrackBuildClient = (function () {
     return files.map((f) => own.get(f) || url(f));
   }
 
-  function drop(why) {
+  // `fault`: the worker itself failed (counts toward FAIL_CAP); "turned off",
+  // "superseded" and a wedged build's answer cap do not count.
+  function drop(why, fault) {
     for (const p of _pending.values()) p.resolve(null);
     _pending.clear();
     try { if (_w) _w.terminate(); } catch (_) { /* already gone */ }
@@ -119,6 +128,7 @@ const TrackBuildClient = (function () {
     if (_readyRes) _readyRes(false);
     _w = null; _ready = null; _readyRes = null;
     Log.warn("track", "build worker off: " + why);
+    if (fault && ++_fails === FAIL_CAP) Log.warn("track", "build worker: " + FAIL_CAP + " failures, off for this session (building in steps)");
   }
 
   // Idle warm: parse TRACK_VM in the worker while the title is quiet. Only for
@@ -152,6 +162,7 @@ const TrackBuildClient = (function () {
   // Idempotent. Resolves true once every build module has loaded in the worker.
   function spawn() {
     if (_ready) return _ready;
+    if (_fails >= FAIL_CAP) return null;
     const R = typeof ApexRoster !== "undefined" ? ApexRoster : null;
     const files = R && R.TRACK_VM && workerFiles(R.TRACK_VM).concat(R.TRACK_WORKER_EXTRA || []);
     if (!enabled() || typeof Worker === "undefined" || !files) return null;
@@ -161,14 +172,14 @@ const TrackBuildClient = (function () {
     // runs, and must not rewrite the UPDATE READY chip the way a refused script does.
     if (typeof UpdateCheck !== "undefined" && UpdateCheck.blocksLazyLoad?.({ quiet: true })) return null;
     _workerModels = new Set();
-    try { _w = new Worker(url("js/track/build-worker.js")); } catch (e) { drop("spawn " + e.message); return null; }
+    try { _w = new Worker(url("js/track/build-worker.js")); } catch (e) { drop("spawn " + e.message, true); return null; }
     let ok;
     const worker = _w, ready = _ready = new Promise((res) => { ok = _readyRes = res; });
-    const failed = (why) => { if (_w === worker) { ok(false); drop(why); } };
+    const failed = (why) => { if (_w === worker) { ok(false); drop(why, true); } };
     worker.onmessage = (e) => {
       if (_w !== worker) return;
       const m = e.data || {};
-      if (m.type === "ready") { ok(true); return; }
+      if (m.type === "ready") { _fails = 0; ok(true); return; }   // only consecutive faults trip FAIL_CAP
       // importScripts failures are caught by the worker before a build has a
       // seq. Settle readiness too, so the caller can fall back to paced builds.
       if (m.type === "error" && m.seq == null) { failed("init " + m.message); return; }
@@ -264,19 +275,21 @@ const TrackBuildClient = (function () {
     _inflight++;
     try { return await mine.p; } finally { _inflight--; if (_last === mine) _last = null; }
   }
-  // Spawn (or reuse) the worker and wait for its init, at most ANSWER_MS. A worker
-  // whose init never answered is dropped. Resolves the worker when it is up and
-  // still the current one, else null: the caller builds in steps (post, previewMap).
-  // Callers re-check `worker === _w`: they resume a microtask later, after a drop() could land.
-  async function awaitWorkerReady() {
+  // Spawn (or reuse) the worker and wait for its init until `deadline` (now() + ANSWER_MS
+  // at the request's start). A worker whose init never answered is dropped. Resolves the
+  // worker when it is up and still the current one, else null: the caller builds in steps
+  // (post, previewMap). Callers re-check `worker === _w`: they resume a microtask later,
+  // after a drop() could land. left(deadline) is what the answer may still take.
+  const left = (deadline) => Math.max(0, Math.round(deadline - now()));
+  async function awaitWorkerReady(deadline) {
     const r = spawn();
     if (!r) return null;
     let initTimer = null, timedOut = false;
     const up = await Promise.race([r, new Promise((res) => {
-      if (typeof setTimeout === "function") initTimer = setTimeout(() => { timedOut = true; res(false); }, ANSWER_MS);
+      if (typeof setTimeout === "function") initTimer = setTimeout(() => { timedOut = true; res(false); }, left(deadline));
     })]);
     if (initTimer != null) clearTimeout(initTimer);
-    if (timedOut && _ready === r) drop("worker init gave no answer in " + ANSWER_MS / 1000 + " s");
+    if (timedOut && _ready === r) drop("worker init gave no answer in " + ANSWER_MS / 1000 + " s", true);
     return up && _w && _ready === r ? _w : null;
   }
   // THE post path for both message kinds (#9287 m1): a pending entry, one answer timer, one send.
@@ -303,14 +316,18 @@ const TrackBuildClient = (function () {
   async function postBuild(idx, def, opts, gfx, sceneryFile, live) {
     if (!isLive(live)) return null;
     if (opts && opts.retainGraph && !_graphNoted) { _graphNoted = true; Log.info("track", "build worker: scenery graph not retained (__apex.trackGraph is null)"); }
-    const worker = await awaitWorkerReady();
+    const deadline = now() + ANSWER_MS;
+    const worker = await awaitWorkerReady(deadline);
     if (!worker || worker !== _w || !isLive(live)) return null;
+    // The init spent the whole budget: build in steps, keep the (healthy) worker.
+    const ms = left(deadline);
+    if (ms <= 0) return null;
     const seq = ++_seq;
     // { detail, detailFeatures } (js/track/scenery/detail.js, lazy); none = the worker's level 0 (no GfxQuality there).
     let det;
     try { det = TrackDetail.config(); } catch (_) { /* detail 0 */ }
     const treesHi = det?.detailFeatures?.treesHi;
-    return post(worker, "build", seq, { def, live, treesHi }, ANSWER_MS,
+    return post(worker, "build", seq, { def, live, treesHi }, ms,
       () => { if (_w === worker) drop("no answer for " + def.id + " in " + ANSWER_MS / 1000 + " s"); }, () => ({
         type: "build", seq, idx, id: def.id, checkLive: !!live,
         opts: { night: opts.night, gridSlots: opts.gridSlots, chunkRibbons: !!opts.chunkRibbons, retainGraph: false,
@@ -545,11 +562,14 @@ const TrackBuildClient = (function () {
     if (typeof Tracks === "undefined" || !Tracks.LIST || !Tracks.adoptPreviewCenterline) return false;
     const idx = Tracks.LIST.indexOf(def);
     if (idx < 0) return false;
-    const worker = await awaitWorkerReady();
+    const deadline = now() + ANSWER_MS;
+    const worker = await awaitWorkerReady(deadline);
     if (!worker || worker !== _w) return false;
+    const ms = Math.min(left(deadline), 8000);
+    if (ms <= 0) return false;
     const seq = ++_seq;
     // A shorter cap, and a silent preview never drops the worker (D8): the build behind it may still answer.
-    const msg = await post(worker, "preview", seq, { def, live: null }, Math.min(ANSWER_MS, 8000), null,
+    const msg = await post(worker, "preview", seq, { def, live: null }, ms, null,
       () => ({ type: "preview", seq, idx, id: def.id, banking: false, circuit: circuitUrl(def) }));
     if (!msg || msg.type !== "preview" || !msg.track) return false;
     // The adopted centreline never derives the shift here: carry the worker's (#5081).

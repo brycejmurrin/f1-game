@@ -555,6 +555,19 @@ test('BACKMARKERS never scores a FASTER car that merely crosses the half-lap wra
   assert.ok(s.drill && !s.drill.done, 'still running');
 });
 
+test('BACKMARKERS picks the NEAREST slower car ahead, not the first in G.cars order (#10723)', () => {
+  const f = fixture();
+  const far = { prog: 80, x: 5, retired: false, _vmaxNow: 60, code: 'FAR' };
+  const near = { prog: 20, x: -3, retired: false, _vmaxNow: 60, code: 'NER' };
+  f.G.cars = [far, near, f.c];
+  f.c.prog = 0; f.c._vmaxNow = 70; f.c.x = 0;
+  f.api.update(f.c);
+  assert.equal(f.api.startDrill('backmarkers'), true);
+  const d = f.api.summary().drill;
+  assert.equal(d.rivalCode, 'NER', 'the +20 m car is the rival');
+  assert.equal(d.gap0, 20, 'gap0 is measured against the nearest car');
+});
+
 test('BACKMARKERS refuses when nothing ahead is actually slower', () => {
   const f = fixture();
   const peer = { prog: 10, x: 0, retired: false, _vmaxNow: 70 };

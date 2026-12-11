@@ -1175,3 +1175,42 @@ test("docs/PHYSICS.md states the ERS deploy formula game.js runs (#10322)", () =
   assert.ok(gameSource().includes(token), `js/game.js (or a module carved from it) no longer contains "${token}": update docs/PHYSICS.md and this row`);
   assert.ok(read("docs/PHYSICS.md").includes(token), `docs/PHYSICS.md does not state "${token}" (the deploy formula in js/game.js)`);
 });
+
+test("dispatcher routines name land.yml's cron minutes and each status line's real emitter (#10705)", async () => {
+  const cron = read(".github/workflows/land.yml").match(/^\s*- cron: "([\d,]+) \* \* \* \*"/m);
+  assert.ok(cron, "land.yml carries no minute-list cron");
+  const want = cron[1].split(",").map((m) => `:${m.padStart(2, "0")}`).join("/");
+  const said = read(".claude/skills/dispatcher/references/routines.md").match(/cron kicks the train at (:\d\d\/:\d\d)/);
+  assert.ok(said, "routines.md no longer states when land.yml's cron kicks the train");
+  assert.equal(said[1], want, `routines.md says the cron kicks at ${said[1]}; land.yml's cron runs at ${want}`);
+
+  // Each line's emitter, proven by running it (not by grepping its source).
+  const board = await import("../../tools/ci/pr-board.mjs");
+  const health = await import("../../tools/ci/child-health.mjs");
+  const emitted = {
+    RETRIGGER: ["pr-board", board.SUGGESTIONS],
+    "AT-LAND": ["pr-board", board.ownerGoneLines([{ number: 1, owner: "x", why: "archived", atLand: true }])],
+    "LAND-RED": ["child-health", health.landRedLines([{ pr: 1, owner: "x", red: "gate", act: "RECONCILE", next: "n" }])],
+  };
+  for (const [token, [script, out]] of Object.entries(emitted)) {
+    assert.deepEqual(out.filter((l) => l.startsWith(token)).length, 1, `${script}.mjs no longer emits ${token}`);
+  }
+  const SCRIPTS = ["pr-board", "child-health", "land-stall"];
+  const docs = { "routines.md": ["RETRIGGER", "LAND-RED", "AT-LAND"], "pr-sentinel.md": ["AT-LAND"] };
+  const wrong = [];
+  for (const [doc, tokens] of Object.entries(docs)) {
+    const lines = read(`.claude/skills/dispatcher/references/${doc}`).split("\n");
+    for (const token of tokens) {
+      const script = emitted[token][0];
+      const named = lines.filter((l) => new RegExp("`(?:→ )?" + token + "\\b").test(l));
+      if (!named.length) wrong.push(`${doc}: no ${token} line`);
+      for (const l of named) {
+        // Another script named on the line is fine only when a token it emits is on the line too.
+        const stray = SCRIPTS.filter((x) => x !== script && l.includes(x)
+          && !Object.entries(emitted).some(([t, [e]]) => e === x && l.includes(t)));
+        if (!l.includes(script) || stray.length) wrong.push(`${doc}: ${token} is ${script}.mjs's: ${l.trim()}`);
+      }
+    }
+  }
+  assert.deepEqual(wrong, []);
+});

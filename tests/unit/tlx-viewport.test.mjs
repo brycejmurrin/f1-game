@@ -247,8 +247,9 @@ import { ROOT, read } from "../helpers/root.mjs";
 
 function postFixture() {
   const ctx = { Log: { info() {}, warn() {} }, localStorage: { getItem() { return null; } } };
-  ctx.window = ctx; vm.createContext(withTlxUtil(ctx));
-  for (const f of ["js/lighting/knobs.js", "js/render/shared/post-common.js", "js/render/three/tsl-viewport.js",
+  // tlx-util.js runs IN this context (not withTlxUtil's own realm): TLXUtil.gfxFeature reads the ctx.GfxQuality a test sets (#10700).
+  ctx.window = ctx; vm.createContext(ctx);
+  for (const f of ["js/render/three/tlx-util.js", "js/lighting/knobs.js", "js/render/shared/post-common.js", "js/render/three/tsl-viewport.js",
     "js/render/three/tsl-chunks.js", "js/render/three/tsl-gi.js", "js/render/three/tsl-post.js", "js/render/three/tlx-post-discard.js", "js/render/three/tlx-post.js"])
     vm.runInContext(read(f), ctx, { filename: absSrc(f) });
   const VP = ctx.TLXShaders.viewport(RealThree, RealThree.TSL, { enabled: true });

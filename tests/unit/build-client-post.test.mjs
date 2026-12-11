@@ -15,7 +15,7 @@ import { makeStorage } from "../helpers/storage-faults.mjs";
 
 const src = readFileSync(new URL("../../js/track/build-client.js", import.meta.url), "utf8");
 
-function page({ throwOn = null } = {}) {
+function page({ throwOn = null, clock = { t: 0 } } = {}) {
   const workers = [], timers = [], warns = [];
   const store = new Map([["apex26.buildWorker", "1"]]);
   class FakeWorker {
@@ -36,6 +36,7 @@ function page({ throwOn = null } = {}) {
     ApexRoster: { TRACK_VM: ["fixture-track-a.js"], TRACK_WORKER_EXTRA: [] },
     Log: { warn: (_ns, m) => warns.push(m), info() {} },
     Tracks: { LIST: [{ id: "spa" }, def], adoptPreviewCenterline: () => true },
+    performance: { now: () => clock.t },   // manual: a test advances clock.t
     setTimeout: (fn, ms) => { timers.push({ fn, ms, live: true }); return timers.length; },
     clearTimeout: (id) => { if (timers[id - 1]) timers[id - 1].live = false; },
   });
@@ -129,4 +130,60 @@ test("post: build and preview draw seq from one counter and answer by seq", asyn
   assert.equal((await built).type, "built");
   assert.equal(await prev, true);
   assert.deepEqual(p.liveTimers(), []);
+});
+
+// ---- one deadline for init + answer (#10717 R5) ---------------------------------
+// A worker that inits at 29 s and then wedges must not hold busy() for a second 30 s.
+test("post: init at 29 s leaves the build 1 s, so a silent build gives up at 30 s total", async () => {
+  const clock = { t: 0 };
+  const p = page({ clock });
+  const built = p.client.build(1, { id: "monza" }, opts, gfx, null);
+  await settle();
+  assert.deepEqual(p.liveTimers(), [30000], "the init wait is the whole budget");
+  clock.t = 29000;
+  await up(p);
+  assert.equal(p.workers[0].posts.at(-1).type, "build");
+  const [answerMs] = p.liveTimers();
+  assert.ok(clock.t + answerMs <= 30000, `answer cap ${answerMs} ms ends by 30 s`);
+  assert.equal(answerMs, 1000);
+  p.fire();
+  assert.equal(await built, null);
+  assert.equal(p.client.busy(), false);
+});
+
+test("post: an init that used the whole budget posts nothing and keeps the worker", async () => {
+  const clock = { t: 0 };
+  const p = page({ clock });
+  const built = p.client.build(1, { id: "monza" }, opts, gfx, null);
+  await settle();
+  clock.t = 30000;
+  await up(p);
+  assert.equal(await built, null);
+  assert.deepEqual(p.workers[0].posts.map((m) => m.type), ["init"]);
+  assert.equal(p.workers[0].terminated, false);
+});
+
+test("previewMap: an init that used the whole budget answers false and keeps the worker", async () => {
+  const clock = { t: 0 };
+  const p = page({ clock });
+  const prev = p.client.previewMap(p.def);
+  await settle();
+  clock.t = 30000;
+  await up(p);
+  assert.equal(await prev, false);
+  assert.deepEqual(p.workers[0].posts.map((m) => m.type), ["init"]);
+  assert.equal(p.workers[0].terminated, false);
+});
+
+test("previewMap: the preview cap is min(8 s, what the init left)", async () => {
+  const clock = { t: 0 };
+  const p = page({ clock });
+  const prev = p.client.previewMap(p.def);
+  await settle();
+  clock.t = 25000;
+  await up(p);
+  assert.deepEqual(p.liveTimers(), [5000]);
+  p.fire();
+  assert.equal(await prev, false);
+  assert.equal(p.workers[0].terminated, false, "a slow preview still keeps the worker (D8)");
 });

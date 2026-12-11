@@ -240,7 +240,9 @@ function stepDriveOut(held = false) {
   const now = performance.now(), gap = driveOut.last ? (now - driveOut.last) / 1000 : 0;
   driveOut.last = now;
   if (!held) driveOut.t += Math.min(0.1, Math.max(0, gap)) * driveOut.cfg.speed * GarageArrival.rate(driveOut.cfg, "out", driveOut.t);
-  const pose = Object.assign(GarageArrival.poseOut(driveOut.t, driveOut.cfg, reducedMotion()), { active: true });
+  // One pose per drive-out, filled in place (#5462 out-param); nothing keeps it past the frame.
+  const pose = driveOut.pose = GarageArrival.poseOut(driveOut.t, driveOut.cfg, reducedMotion(), driveOut.pose || {});
+  pose.active = true;
   // CUT: Blender table owns x/z/yaw/distance (+ camera). Other angles fall through
   // to horizontal travel below so the split wheel layers still roll.
   if (typeof GarageDepartureWheels !== "undefined" && GarageDepartureWheels.samplePose) {
