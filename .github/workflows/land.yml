@@ -1125,7 +1125,7 @@ jobs:
             # gh's exit status is the verdict: a 2xx is written even with an empty body (Land 45695967080, #6700), so
             # no --jq parses it; nothing reads the response. GATE_TOKEN (GITHUB_TOKEN): the ruleset counts only an
             # Actions-posted `gate` (header APP TOKEN); unset (a fixture) falls back to GH_TOKEN.
-            GH_TOKEN="${GATE_TOKEN:-$GH_TOKEN}" gh api --method POST "repos/$R/statuses/$head" --input - >/dev/null 2>"$gate_errors" <<<"$body" || return 1
+            GH_TOKEN="${GATE_TOKEN:-${GH_TOKEN:-}}" gh api --method POST "repos/$R/statuses/$head" --input - >/dev/null 2>"$gate_errors" <<<"$body" || return 1
             # shellcheck disable=SC2016 # the backticks are Markdown for the step summary, not a command substitution
             printf '### gate %s → %s\n\n%s\n\n```\n%s\n```\n' "${head:0:12}" "$state" "$title" "$summary" >> "$GITHUB_STEP_SUMMARY"
             WROTE=$state
