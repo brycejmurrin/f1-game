@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- @gen-shell:csp -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-JBy1q0kcKSe1ARXNWbLxHVfkaxok6O0+yCEsUNACT2A=' 'wasm-unsafe-eval' https://sdk.scdn.co https://browser.sentry-cdn.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' data: blob: https: wss: ws://127.0.0.1:* ws://localhost:* http://127.0.0.1:* http://localhost:*; worker-src 'self' blob:; frame-src 'self' https://sdk.scdn.co; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-DoAodww5TDZyKBQ1kY+rH31fJk1+AP4exhe597QXqUs=' 'wasm-unsafe-eval' https://sdk.scdn.co https://browser.sentry-cdn.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' data: blob: https: wss: ws://127.0.0.1:* ws://localhost:* http://127.0.0.1:* http://localhost:*; worker-src 'self' blob:; frame-src 'self' https://sdk.scdn.co; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <!-- /@gen-shell:csp -->
 <title>Apex 26 — frame cost bench</title>
 <!--
@@ -162,6 +162,12 @@ const say = (s) => { statusEl.textContent = s; };
 // Below this many frames in a phase there is no distribution to quote.
 const MIN_FRAMES = 12;
 
+// A coarse timer can make the median frame delta 0: 1000 / 0 is Infinity, which
+// JSON.stringify writes as null with no hint why (#10870). Say null outright.
+function fpsOf(p50) {
+  return p50 > 0 ? +(1000 / p50).toFixed(1) : null;
+}
+
 function measureIn(win, ms) {
   return new Promise((resolve) => {
     const t = [];
@@ -196,7 +202,7 @@ function measureIn(win, ms) {
         }
         const q = (p) => +s[Math.min(s.length - 1, Math.floor(s.length * p))].toFixed(2);
         finish({ frames: s.length, p50: q(0.5), p95: q(0.95), p99: q(0.99),
-                 fps: +(1000 / q(0.5)).toFixed(1) });
+                 fps: fpsOf(q(0.5)) });
       }
     };
     win.requestAnimationFrame(tick);
@@ -254,6 +260,48 @@ const PHASES = [
   { key: "half", label: "render scale 0.5 (fill-rate probe)", keys: [],
     set: () => ({}), scale: 0.5 },
 ];
+
+// Apply one phase. `st.snap` is filled with the LIVE values of exactly the keys
+// this phase touches BEFORE anything is written, so a throw anywhere after that
+// (the patch, the scale, the post-write verification) still leaves the caller a
+// snapshot to restore. `st.vac` records whether the phase shed anything:
+// There are two ways a row measures nothing at all, and both used to render as a
+// clean "0%" — which reads as "this subsystem is free", the one conclusion they
+// must not support.
+//   alreadyOff — the knob was ALREADY at the value being set, so nothing was
+//     turned off: lamp volumetrics by day, a lamp shadow on a circuit with no
+//     lamps, god-rays with the sun below the horizon.
+//   refused    — the write did not stick (a clamp, or a key the tuner does not
+//     accept for this track|tod|weather).
+function setPhase(apex, ph, alive, st) {
+  const live = apex.lightTune();
+  const snap = {}; for (const k of ph.keys) snap[k] = live[k];
+  st.snap = snap;
+  const vac = st.vac;
+  const patch = ph.set(apex);
+  const near = (a, b) => Math.abs((+a || 0) - (+b || 0)) < 1e-6;
+  if (ph.keys.length && ph.keys.every((k) => near(live[k], patch[k]))) vac.alreadyOff = true;
+  if (ph.live && alive[ph.live] === false) vac.inert = true;
+  if (patch && Object.keys(patch).length) apex.lightTune(patch);
+  if (ph.scale != null) apex.renderScale(ph.scale);
+  const after = apex.lightTune();
+  const refused = ph.keys.filter((k) => !near(after[k], patch[k]));
+  if (refused.length) vac.refused = refused;
+  if (ph.scale != null) {
+    try { if (!near(apex.perf().scale, ph.scale)) vac.scaleRefused = true; } catch (e) {}
+  }
+}
+
+// Restore the SNAPSHOT, never a default: the tuner store is keyed
+// track|timeOfDay|weather and the authored preset supplies the live number, so
+// writing a slider `def` back both mis-prices every later row AND PERSISTS a
+// permanent override into the player's own store. A diagnostic must not change
+// what it measures or leave anything behind. The scale is put back whenever the
+// phase sets one, even if its setup threw before the snapshot finished.
+function restorePhase(apex, ph, snap) {
+  try { if (snap && Object.keys(snap).length) apex.lightTune(snap); } catch (e) {}
+  try { if (ph.scale != null) apex.renderScale(1); } catch (e) {}
+}
 
 // REACHING THE GAME'S GLOBALS FROM THIS PAGE.
 //
@@ -478,55 +526,31 @@ async function run() {
     say("measuring: " + ph.label + " …");
     // Snapshot the LIVE values of exactly the keys this phase touches, so the
     // restore is what was there rather than what a slider def says.
-    let snap = null, vac = {};
+    const st = { snap: null, vac: {} };
+    let m, perf = null, drive = null;
     try {
-      const live = apex.lightTune();
-      snap = {}; for (const k of ph.keys) snap[k] = live[k];
-      const patch = ph.set(apex);
-      // DID THIS PHASE ACTUALLY SHED ANYTHING? There are two ways a row measures
-      // nothing at all, and both used to render as a clean "0%" — which reads as
-      // "this subsystem is free", the one conclusion they must not support.
-      //   alreadyOff — the knob was ALREADY at the value being set, so nothing
-      //     was turned off: lamp volumetrics by day, a lamp shadow on a circuit
-      //     with no lamps, god-rays with the sun below the horizon.
-      //   refused    — the write did not stick (a clamp, or a key the tuner does
-      //     not accept for this track|tod|weather).
-      const near = (a, b) => Math.abs((+a || 0) - (+b || 0)) < 1e-6;
-      if (ph.keys.length && ph.keys.every((k) => near(live[k], patch[k]))) vac.alreadyOff = true;
-      if (ph.live && alive[ph.live] === false) vac.inert = true;
-      if (patch && Object.keys(patch).length) apex.lightTune(patch);
-      if (ph.scale != null) apex.renderScale(ph.scale);
-      const after = apex.lightTune();
-      const refused = ph.keys.filter((k) => !near(after[k], patch[k]));
-      if (refused.length) vac.refused = refused;
-      if (ph.scale != null) {
-        try { if (!near(apex.perf().scale, ph.scale)) vac.scaleRefused = true; } catch (e) {}
-      }
-    } catch (e) { rows.push({ key: ph.key, label: ph.label, error: String(e.message).slice(0, 90) }); continue; }
-    await new Promise((r) => setTimeout(r, 900));   // let the knob take effect
-    if (driver) driver.reset();                     // per-phase driving health
-    const m = await measureIn(win, ms);
-    const drive = driver ? driver.stats() : null;
-    let perf = null;
-    try {
-      const p = apex.perf();
-      // tierFloor and crashStrikes ride every row: if the tier is pinned by the
-      // strike floor it will not move across phases no matter what is shed, and
-      // that constancy is itself the answer.
-      perf = { tier: p.tier, scale: +p.scale.toFixed(2), tierFloor: p.tierFloor,
-               userTier: p.userTier, autoTier: p.autoTier, autoShed: p.autoShed,
-               strikes: p.crashStrikes, floorMs: p.floorMs };
-    } catch (e) {}
-    // Restore the SNAPSHOT, never a default: the tuner store is keyed
-    // track|timeOfDay|weather and the authored preset supplies the live number,
-    // so writing a slider `def` back both mis-prices every later row AND
-    // PERSISTS a permanent override into the player's own store. A diagnostic
-    // must not change what it measures or leave anything behind.
-    try {
-      if (snap && Object.keys(snap).length) apex.lightTune(snap);
-      if (ph.scale != null) apex.renderScale(1);
-    } catch (e) {}
-    rows.push(Object.assign({ key: ph.key, label: ph.label }, m, perf, { drive }, vac));
+      try { setPhase(apex, ph, alive, st); }
+      catch (e) { rows.push({ key: ph.key, label: ph.label, error: String(e.message).slice(0, 90) }); continue; }
+      await new Promise((r) => setTimeout(r, 900));   // let the knob take effect
+      if (driver) driver.reset();                     // per-phase driving health
+      m = await measureIn(win, ms);
+      drive = driver ? driver.stats() : null;
+      try {
+        const p = apex.perf();
+        // tierFloor and crashStrikes ride every row: if the tier is pinned by the
+        // strike floor it will not move across phases no matter what is shed, and
+        // that constancy is itself the answer.
+        perf = { tier: p.tier, scale: +p.scale.toFixed(2), tierFloor: p.tierFloor,
+                 userTier: p.userTier, autoTier: p.autoTier, autoShed: p.autoShed,
+                 strikes: p.crashStrikes, floorMs: p.floorMs };
+      } catch (e) {}
+    } finally {
+      // Every exit — a phase whose setup threw (`continue`), a throw while
+      // measuring, or the normal path — restores, so no later phase and no
+      // persisted tuner store inherits this phase's knobs (#10870).
+      restorePhase(apex, ph, st.snap);
+    }
+    rows.push(Object.assign({ key: ph.key, label: ph.label }, m, perf, { drive }, st.vac));
     await new Promise((r) => setTimeout(r, 600));
   }
 
