@@ -141,7 +141,7 @@ const HudReadouts = (function () {
   // BLUE FLAG. The AI yields (AiDrive.letPassCase in js/game.js) to a chaser a
   // HALF LAP or more up in progress inside 9 m; the flag marshal shows it a
   // little earlier, at about a second. The test is SportingRegs.blueFlagCar's.
-  const BLUE_S = 1.2;   // mirrors SportingRegs BLUE_GAP_S (exported for readers)
+  const BLUE_S = 1.2;   // mirrors SportingRegs BLUE_GAP_S
   const _blueOpts = { total: 0, vFloor: 0 };
   /** The car that should be let through, or null. `held` (the car flagged last tick) keeps
    *  its flag out to SportingRegs.BLUE_KEEP_S (read here, at call time: the race bundle owns it): a lapper hovering at 1.2 s blinked the chip every corner,
@@ -363,7 +363,7 @@ const HudReadouts = (function () {
       dltT[i] = ok ? SPLIT_DELTA_MS : 0;
     }
     const lastOut = lastOutChip(G, io);
-    function paintDelta(player, timeTrial) {
+    function paintDelta(player) {
       lastOut.paint(player);   // the LAST OUT box sits after DELTA and paints on the same tick
       const box = rx.delta;   // static in index.html (.hud-top) — no injected markup
       if (!box) return;
@@ -404,9 +404,6 @@ const HudReadouts = (function () {
       const deltaTxt = signedFixed(player.lapTime - ghostT);
       hText(n, deltaTxt);
       hData(box, "sign", deltaTxt[0] === "-" || +deltaTxt === 0 ? "fast" : "slow");   // the ROUNDED sign, like the text
-      // Practice / TT: the gaps strip already says GHOST — keep DELTA as the
-      // glanceable centre-top number. Race: same chip, quieter label stays DELTA.
-      void timeTrial;
     }
     function buildRows() {
       // Sector labels carry no identity colour: .sec-lbl inherits the row's ink.
@@ -572,9 +569,11 @@ const HudReadouts = (function () {
     const rear = car.rearUtil * TyreModel.CURVE_PEAK_X / TyreModel.CURVE_HOLD_R;
     return rear > 1 && rear > car.frontUtil ? "slip" : "";
   }
+  // Test seams (read only by tests/unit): spdUnits, KPH_PER_MPH, sectorTimingKind,
+  // flagCueKind, paintSectorRow.
   return { inPit, pedalGrip, lapsApart, lapGapText, gapDecimals, fmtGapSec, fmtGap,
-    ersState, energy, bbText, blueFlag, lapTrace, speaker, BLUE_S, gapClock, gaps,
+    ersState, energy, bbText, blueFlag, lapTrace, speaker, gapClock, gaps,
     spdUnits, spdUnit, spdDigits, spdPlate, KPH_PER_MPH,
-    sectorTimingKind, flagCueKind, paintSectorRow, paintFlag, signedFixed, sectors, lastOutState };
+    sectorTimingKind, flagCueKind, paintSectorRow, paintFlag, signedFixed, sectors };
 })();
 Object.freeze(HudReadouts);

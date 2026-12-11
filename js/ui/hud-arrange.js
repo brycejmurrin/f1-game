@@ -1795,6 +1795,8 @@ const HudArrange = (() => {
     return Object.freeze({ setEditing, finishDraft, isEditing: () => editing, selected: () => selected });
   }
 
+  // Test seams: every member but create (tests/unit/hud-arrange.test.mjs;
+  // TOUCH_CARRIED also tests/specs/hud-layout.spec.js). Runtime reads only create.
   return Object.freeze({ STEP, MIN_CLASH, BAR_H, TOUCH_CARRIED, dragTo, pinchTo, stepSize, paintedSize, clashes, barSlot, fitBox, create });
 })();
 Object.freeze(HudArrange);

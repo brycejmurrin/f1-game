@@ -110,8 +110,15 @@ const AgentRaster = (function () {
 
       const roadPts = clamp(o.roadSamples | 0 || 90, 10, 400);
       const player = G.player;
-      const s0 = player && player.s != null ? player.s : 0;
-      const BEHIND = 60;
+      // A free camera (G.dbgCam) parked away from the car samples the road
+      // around the EYE, both ways (#10624 row 7). Near the car (director and
+      // trackside shots) keep the player's dense near-eye sampling.
+      const pS = player && player.s != null ? player.s : 0;
+      const pr = G.dbgCam ? Tracks.project(G.track, eye[0], eye[2], null, eye[1]) : null;
+      const away = pr ? Math.abs(wrapS(pr.s - pS + G.track.total / 2) - G.track.total / 2) : 0;
+      const freeEye = away > 150;
+      const s0 = freeEye ? pr.s : pS;
+      const BEHIND = freeEye ? range : 60;
       // Clip-space w. A road edge behind the eye does not project, and the next
       // sample in front can sit several metres up the road — past the band the
       // bottom rows can see (only asphalt within ~2 m of a chase lens reaches
