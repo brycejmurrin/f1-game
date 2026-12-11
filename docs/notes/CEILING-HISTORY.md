@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-10 — PR #<n> (cursor/pad-polling-lbrb-9b7d20): polling-only controller loss reports like an unplug, and a menu-layer LB/RB is consumed (#10865)
+
+`(tree) eagerCodeBytes` 4061573 → **4061810** (+237). Deliberate raise past the absorb: eager `js/input/input.js` clears the driving pad and reports the loss when a controller disappears by polling expiry, and eager `js/input/pad-menu.js` consumes LB/RB under a menu layer so a rebound shoulder does not drive after the menu closes.
+Fragment: `ratchets.d/cursor--pad-polling-lbrb-9b7d20.json`.
+
 ## 2026-12-10 — PR #10599 (claude/career-dsq-predicate-10580): one DSQ predicate, Career.scored (#10580)
 
 `(tree) typeofGuards` 2290 → **2291** (+1). `js/race/ceremony.js` `podiumCount` now reads `Career.scored`; Career is the lazy career bundle (no boot stub, every consumer typeof-guarded), so a quick race can reach the podium fallback before it lands, and no existing guard in ceremony.js covers Career.
