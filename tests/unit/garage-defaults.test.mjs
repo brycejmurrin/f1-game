@@ -173,22 +173,25 @@ test("resetGarage clears extras then restores the shipped garage", async () => {
   assert.equal(JSON.parse(localStorage.getItem("apex26.difficulty")), "easy", "settings survive a garage reset");
 });
 
-test("resetGarage reports refused extra-key deletions even when defaults save", async () => {
-  const { SettingsExport, localStorage } = load({
+test("resetGarage restores the garage when an extra-key deletion is refused (#11000 G268)", async () => {
+  const seed = {
     "apex26.customTeam": JSON.stringify({ name: "Keep until deleted" }),
     "apex26.setup.extra": JSON.stringify({ arbF: 4 }),
-  });
+    "apex26.parts.mercedes": JSON.stringify({ engine: "player_build" }),
+  };
+  const { SettingsExport, localStorage } = load(seed);
   const remove = localStorage.removeItem;
   localStorage.removeItem = (key) => {
-    if (key === "apex26.customTeam" || key === "apex26.setup.extra") throw new Error("Removal denied");
+    if (key === "apex26.customTeam") throw new Error("Removal denied");
     remove(key);
   };
   const result = await SettingsExport.resetGarage();
-  assert.equal(result.ok, true);
-  assert.ok(result.applied >= 30, "default writes still proceed");
-  assert.equal(result.failed, 2, "both refused deletes remain part of the reset result");
-  assert.notEqual(localStorage.getItem("apex26.customTeam"), null);
-  assert.notEqual(localStorage.getItem("apex26.setup.extra"), null);
+  assert.equal(result.ok, false, "a half-cleared garage is not a reset");
+  assert.equal(result.applied, 0, "no shipped default lands over a half-cleared garage");
+  assert.equal(result.failed, 1, "the refused delete is reported");
+  assert.equal(result.restored, true);
+  assert.equal(result.reason, "storage refused — 1 not saved");
+  for (const [k, v] of Object.entries(seed)) assert.equal(localStorage.getItem(k), v, k + " is put back");
 });
 
 test("RESET GARAGE restores the SHIPPED garage, not the player's edits (bug-hunt 1.1)", async () => {

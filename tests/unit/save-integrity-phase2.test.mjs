@@ -95,7 +95,7 @@ test("row 3: LOAD GARAGE FILE refused on the 3rd of 4 keys keeps every key's pri
   const file = { format: "apex26-garage-v1", garage: {
     team: 2, driver: 0, "parts.mercedes": { engine: "sig_mercedes_zero" }, "setup.mercedes": { arbF: 3 } } };
   const r = plain(SettingsExport.applyGarage(file));
-  assert.deepEqual({ ok: r.ok, applied: r.applied, failed: r.failed }, { ok: true, applied: 0, failed: 1 });
+  assert.deepEqual({ ok: r.ok, applied: r.applied, failed: r.failed }, { ok: false, applied: 0, failed: 1 });
   for (const [k, v] of Object.entries(seed)) assert.equal(localStorage.getItem(k), v, k + " keeps its prior value");
   assert.equal(localStorage.getItem("apex26.parts.mercedes"), null);
   const s = GameStore.store;
