@@ -10,7 +10,7 @@ const SPEC = {
 const lineOf = (text, prefix) => String(text).split("\n").find((l) => l.startsWith(prefix));
 const run = (spec, argv = [], opts = {}) => {
   const out = [];
-  const rc = main(["render", "--spec", "s.json", "--no-hold", ...argv], { log: (l) => out.push(l), read: () => JSON.stringify(spec), listOpen: () => ({ json: [] }),
+  const rc = main(["render", "--spec", "s.json", "--no-hold", ...argv], { log: (l) => out.push(l), read: () => JSON.stringify({ model: "inherited", ...spec }), listOpen: () => ({ json: [] }),
     readHold: () => null, env: {}, ...opts });
   return [rc, out.join("\n")];
 };
