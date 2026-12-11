@@ -464,7 +464,8 @@ async function matchLearnScript(url) {
   if (!shell) return undefined;
   const html = await shell.text();
   const version = url.href === mat4.href
-    ? /<script\b[^>]*\bsrc="js\/core\/mat4\.js\?v=([^"]+)"/.exec(html)?.[1]
+    // A bundled deploy (#11105) tags js/bundle/shell-<n>.js, not mat4.js: its key is in the lazy map then.
+    ? /<script\b[^>]*\bsrc="js\/core\/mat4\.js\?v=([^"]+)"/.exec(html)?.[1] || parseLazyVersions(html).get("js/core/mat4.js")
     : parseLazyVersions(html).get("js/data/telemetry-model.js") ||
       /<meta name="apex-build" content="(\d+)"/.exec(html)?.[1];
   if (!version) return undefined;
@@ -1326,6 +1327,9 @@ async function precacheAssetLists() {
   // @gen-shell:sw-lazy-agent
   const LAZY_AGENT = ["js/render/shared/puddles.js","js/render/three/tsl-mat-detail-math.js","js/agent/agent-race.js","js/agent/agentview-raster.js","js/agent/agentview-corners.js","js/agent/agentview.js","js/net/transport-loopback.js","js/agent/apex-net.js","js/agent/apex-cam.js","js/agent/apex-track.js","js/agent/apex-lobby.js","js/agent/apex-play.js","js/agent/apex-drill.js","js/agent/apex-gpu-capture.js","js/agent/apex-lifecycle.js","js/perf/three-inspector.js","js/agent/apex.js","js/agent/bridge-link.js","js/agent/apex-bridge.js","js/ui/survey-hud.js"];
   // /@gen-shell:sw-lazy-agent
+  // A bundled deploy (#11105) tags js/bundle/shell-<n>.js; the eager files the track worker still imports by path
+  // are keyed in the lazy map, so seed them like the lazy optionals (a no-op for a path already listed).
+  if (/\bsrc="js\/bundle\//.test(html)) for (const k of lazyV.keys()) if (!LAZY_AGENT.includes(k)) optional.add(k);
   for (const u of [...essential]) {
     if (LAZY_AGENT.some((p) => u.includes(p))) essential.delete(u);
   }

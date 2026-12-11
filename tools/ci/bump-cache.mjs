@@ -96,6 +96,15 @@ function lazyFiles() {
   const M = createRequire(import.meta.url)("../manifest.cjs");
   const lists = [...Object.values(M.DEFERRED || {}),
     ...Object.keys(M).filter((k) => /^LAZY_/.test(k) && !/_EDGES$/.test(k)).map((k) => M[k] || [])];
+  // A BUNDLED stage (#11105, tools/gen/bundle-shell.mjs) tags js/bundle/shell-<n>.js instead of the eager files.
+  // The eager files still fetched BY PATH (the track worker imports TRACK_VM + its extras through ScriptLoader.url;
+  // the learn page pins mat4.js) are keyed like any lazy file, and only those: the map is inline in the shell's
+  // head, so keying all ~290 would add its bytes to every cold boot. An unbundled shell tags them all: no change.
+  if (STAGED) {
+    const tagged = new Set([...fs.readFileSync(INDEX, "utf8").matchAll(TAG_RE)].map((m) => m[2]));
+    const byPath = new Set([...(M.TRACK_VM || []), ...(M.TRACK_WORKER_EXTRA || []), "js/core/mat4.js"]);
+    lists.push((M.FULL || []).filter((f) => byPath.has(f) && !tagged.has(f)));
+  }
   return [...new Set(lists.flat().filter((f) => typeof f === "string"))].sort();
 }
 // The map for the files this root actually holds (a fixture shell holds none).

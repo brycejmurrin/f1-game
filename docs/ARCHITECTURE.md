@@ -2361,6 +2361,17 @@ BACKEND_SURFACE list (`docs/backend-surface.txt`, D-058, `docs/GFX-CONTRACT.md`
    skill). `__apex.diag({download:false}).env.backend` is what actually
    bound — a fallback to GLX is silent, so never trust the pick alone.
 
+### Boot — the deployed eager shell is bundled (D-075)
+
+The committed `index.html` tags every eager file (`?v=dev`), and dev, unit tests and specs load it that way. The
+deploy stage (`tools/desktop/stage.mjs`, after minify) replaces the `@gen-shell:scripts` block with
+`js/bundle/shell-<n>.js` tags (`tools/gen/bundle-shell.mjs`, 4 today, ≤ 8 pinned by
+`tests/unit/bundle-shell.test.mjs`). Each file keeps its own try/catch, so a throw stops only that file and still
+reaches the shell's error catcher through `reportError` (`e.apexFile` names it); script-retry and boot recovery work
+per bundle tag. `bump-cache` keys the per-file eager sources in `apex-lazy-v`, so `ScriptLoader.url()` and the track
+worker still fetch them by path; `sw.js` precaches the bundles from the shell's tags. A bundle frame maps back to its
+file through the bundle's index map (`resolveBundlePosition`). `stage.mjs --no-bundle` stages the old shape.
+
 ### Boot evidence — a unit test of a backend is not evidence that it runs
 
 WGX's mock device passed every assertion while FOUR separate defects made the

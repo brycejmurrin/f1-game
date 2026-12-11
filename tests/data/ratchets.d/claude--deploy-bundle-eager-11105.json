@@ -1,0 +1,10 @@
+{
+  "files": {
+    "js/audio/engine.js": {
+      "lines": -1
+    }
+  },
+  "tree": {
+    "assertPinsAll": 2
+  }
+}

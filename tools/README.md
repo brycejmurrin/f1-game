@@ -300,6 +300,7 @@ Author-time generation: the generated doc blocks, the shell, and the asset bakes
 | **gen/blender/garage-light-cues.py** | Blender-authors the garage LIGHT CUES into js/garage/scene-moods.js (lazy) and their index into scene.js. | — |
 | **gen/blender/garage-previz.py** | Editable Blender previz of the garage arrival / drive-out (bay, shutter, car, keyed camera) from arrival-poses JSON. | — |
 | **gen/blender/garage_entrance_camera_export.py** | Export saved entrance camera F-curves without rebuilding the source. | — |
+| **gen/bundle-shell.mjs** | Deploy-only bundling of the EAGER shell scripts into a few content-hashed files (#11105; D-075). | check-changes |
 | **gen/compress-audio.mjs** | Cap soundtrack bitrate: re-encode listed assets/music tracks to 128 kbps from their git originals; --check scans frames. | — |
 | **gen/ensure-built.mjs** | Builds missing or stale gitignored site outputs (BUILT_PATHS) for serve, test and deploy entries. | check-changes |
 | **gen/garage-defaults.mjs** | Apply an exported GARAGE file to the shipped defaults in `js/data/garage-defaults.js`; `--check` reports drift. | — |
