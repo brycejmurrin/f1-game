@@ -32,7 +32,8 @@
 // extra_allowed_tools [send_message] (F8: a worker's one report sat on an approval prompt); an owned PROTECTED path
 // (isProtectedConfigPath, merge-gate.mjs) requires `--attended` and emits a handoff without launch metadata. The admit gate
 // (F5): `--admit <n>` (or a pasted status-board `admit N (…)` line, or APEX_ADMIT) at 0 refuses an ISSUE or a CONTINUE
-// PR that is not a redFix with exit 2, unless the spec quotes Bryce in admitOverride; DEPLOY-RED and TASK never wait.
+// PR that is not a redFix with exit 2, unless the spec quotes Bryce in admitOverride; DEPLOY-RED never waits. With the gate on, a hunt, survey or planner TASK
+// waits while 30+ `batch` issues are open (D-059 intake pause, #10511 H8-2; exit 2, the same override); other TASKs never wait.
 // Named cards in `subagents` supply the first report row to pass into each spawn prompt (#8584 E1).
 // Transcript review 2026-12-03 (#8502) item 10, the quota gate: `--quota=<state>` (or APEX_QUOTA) is the caller's
 // rate-limit status; at allowed_warning (or rejected) `render` refuses with exit 2 unless the spec carries
@@ -131,13 +132,13 @@ import { boardHold, BOARD } from "./prepush-live-run.mjs";
 import { closingIssues } from "./lib/gh-rows.mjs";
 import { fetchPr } from "./ci-watch.mjs";
 import { prRow } from "./pr-line.mjs";
-import { findEnvLiterals, resolveRole, loadRoles, loadAccount, accountKeys, parseOrchestratorBlocks, reapActs, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, lineageOrchestrators, blockTexts } from "./lib/roles.mjs";
+import { findEnvLiterals, resolveRole, loadRoles, loadAccount, accountKeys, parseOrchestratorBlocks, reapActs, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, lineageOrchestrators, blockTexts, routableBlocks, trustedAuthor } from "./lib/roles.mjs";
 import { isConfigPath, isProtectedConfigPath, RATCHET_FILE, localMergeGenCheck } from "./merge-gate.mjs";
 import { ORCH_WRITES } from "./orch-restore.mjs";
 import { SYNC_VERDICTS, needsSync } from "./needs-sync.mjs";
 import { fragmentName } from "../check/ratchets.mjs";
 import { DEPLOY } from "./github-api.mjs";
-import { specFromIssue, plannerSpecFromIssue, launchTitle, PLANNER_LABELS } from "./lib/brief-from-issue.mjs";
+import { specFromIssue, plannerSpecFromIssue, launchTitle, PLANNER_LABELS, INTAKE_PAUSE_AT } from "./lib/brief-from-issue.mjs";
 
 const USAGE = "usage: node tools/ci/brief.mjs spec --issue <n> [--batch-member mK | --planner [--admit-override <words> --admit-override-at <time>] [--sessions <file>] [--no-dup]] [--ask <words> [--ask-at <time>|now]] [--state <text>] [--out <file>] | launch --issue <n> [--batch-member mK] [--ask <words>] --admit <n> [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--account <key>] | render --spec <spec.json> [--grant <words> --grant-at <time|now>] [--stop <text>] [--stop-at start+<N>k] [--report \"<a> | <b>\"] [--attended] [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--allow-merged] [--quota=<state>] [--admit <n>] [--prompt-out <file>] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | watch <pr> | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug>|--sync <pr> [--sessions <file>] [--allow-merged] | sync <pr> [--head <sha> --verdict <v> --branch <b>] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file> | --assert-current] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--json] | send <orchestrator|sentinel|session_…> <message…> [--blocks <file>] [--json]";
 /** The Board issue: rotation records (```orchestrator blocks) are comments on it (skill handoff). */
@@ -261,12 +262,19 @@ export function admitArg(argv, env = {}) {
   const m = /^\s*(?:admit\s+)?(\d+)\b/i.exec(String(v));
   return m ? Number(m[1]) : NaN;
 }
+/** #10511 H8-2: the TASK roles the D-059 intake pause stops (they file new batches), matched in the role or slug. */
+export const INTAKE_ROLES_RE = /\b(?:hunt|survey|plan)/i;
+/** Is a spec an intake TASK (a hunter, surveyor or planner)? Pure. */
+export const isIntakeTask = (s) => s?.kind === "TASK" && !isReviewer(s) && INTAKE_ROLES_RE.test(`${s.role || ""} ${s.slug || s.number || ""}`);
+const overridden = (o) => !!(o && String(o.words || "").trim() && String(o.at || "").trim());
 /** The admit gate (orchestrator-brief §Launch precedence row 3): null when the launch may go, else the refusal line.
- *  Only an ISSUE, or a CONTINUE PR that is not a redFix, waits at admit 0. Pure. */
-export function admitRefusal(spec, admit) {
+ *  Only an ISSUE, or a CONTINUE PR that is not a redFix, waits at admit 0. An intake TASK (hunt, survey, planner)
+ *  waits while `openBatches` >= INTAKE_PAUSE_AT (D-059, #10511 H8-2); Bryce's admitOverride lifts both. Pure. */
+export function admitRefusal(spec, admit, { openBatches = null } = {}) {
+  if (isIntakeTask(spec) && Number(openBatches) >= INTAKE_PAUSE_AT && !overridden(spec.admitOverride))
+    return `= brief intake-paused — ${openBatches} open \`batch\` issues (D-059 pauses intake at ${INTAKE_PAUSE_AT}): no hunter, surveyor or planner TASK launches unless Bryce says so; quote his words and time as admitOverride: { "words": "…", "at": "…" } (--admit-override on \`spec --planner\`)`;
   if (admit !== 0 || !WORKER_KINDS.includes(spec.kind) || (spec.kind === "CONTINUE PR" && spec.redFix === true)) return null;
-  const o = spec.admitOverride;
-  if (o && String(o.words || "").trim() && String(o.at || "").trim()) return null;
+  if (overridden(spec.admitOverride)) return null;
   return `= brief admit-refused — status-board reads admit 0: launch only red-fix CONTINUE PRs (redFix: true), DEPLOY-RED and read-only TASKs, unless Bryce says so; quote his words and time as admitOverride: { "words": "…", "at": "…" } (#9189 F5)`;
 }
 /** The quota states that gate a launch (the rate-limit status the caller passes; opt-in). */
@@ -737,8 +745,9 @@ export function readSessionsText(text) {
 const BOARD_PAGE_SIZE = 100;
 const BOARD_MAX_PAGES = 20;
 
-/** Complete #1780 comment bodies in GitHub's ascending comment-ID order.
- * An older page can contain a newer declared rotation, so none can be skipped. */
+/** #1780 comment bodies and their authors (`user.login`, H5-1) in GitHub's ascending comment-ID order. An older
+ * page can contain a newer declared rotation, so none is skipped within BOARD_MAX_PAGES; past it (#10511 H5-7) the
+ * NEWEST BOARD_MAX_PAGES pages are read and `warning` says how many comments were left unread, never a silent cut. */
 export function fetchBoardTexts({ api = ghApi } = {}) {
   const issuePath = `issues/${ORCH_ISSUE}`;
   const issue = api(issuePath);
@@ -746,41 +755,49 @@ export function fetchBoardTexts({ api = ghApi } = {}) {
   const count = issue.json?.comments;
   if (!Number.isSafeInteger(count) || count < 0) return { error: "invalid Board comment count" };
   const pages = Math.ceil(count / BOARD_PAGE_SIZE);
-  if (pages > BOARD_MAX_PAGES) return { error: `Board comment history exceeds ${BOARD_MAX_PAGES} pages` };
-  const texts = [];
+  const first = Math.max(1, pages - BOARD_MAX_PAGES + 1);
+  const texts = [], authors = [];
   let lastId = 0;
-  for (let page = 1; page <= pages; page++) {
+  for (let page = first; page <= pages; page++) {
     const r = api(`${issuePath}/comments?per_page=${BOARD_PAGE_SIZE}&page=${page}`);
     if (r.error) return { error: r.error };
-    if (!Array.isArray(r.json) || r.json.length !== Math.min(BOARD_PAGE_SIZE, count - texts.length))
+    if (!Array.isArray(r.json) || r.json.length !== Math.min(BOARD_PAGE_SIZE, count - (page - 1) * BOARD_PAGE_SIZE))
       return { error: `incomplete Board comment page ${page}` };
     for (const c of r.json) {
       if (!Number.isSafeInteger(c?.id) || c.id <= lastId || typeof c.body !== "string")
         return { error: `invalid or unordered Board comment on page ${page}` };
       lastId = c.id;
       texts.push(c.body);
+      authors.push(String(c.user?.login || ""));
     }
   }
   const after = api(issuePath);
   if (after.error) return { error: after.error };
   if (after.json?.comments !== count) return { error: "Board comment count changed while reading" };
-  return { texts };
+  const unread = (first - 1) * BOARD_PAGE_SIZE;
+  return { texts, authors, ...(unread ? { warning: `#${ORCH_ISSUE} has ${count} comments, over the ${BOARD_MAX_PAGES}-page read: read the newest ${count - unread}, the oldest ${unread} left unread (a rotation block there is not seen)` } : {}) };
 }
 
-/** Both routing and authority use declared at-time, then Board order for a tie.
- * A malformed older record with a known time does not invalidate a valid winner. */
-function rotationVerdict(texts) {
-  const normalized = texts.map((text) => text.replace(/\r\n/g, "\n"));
-  const { blocks, problems } = parseOrchestratorBlocks(normalized);
-  const newest = newestBlock(blocks);
-  const fences = normalized.reduce((n, text) => n + [...text.matchAll(/^[ \t]*```orchestrator[ \t]*$/gm)].length, 0);
-  if (fences !== blocks.length || blocks.some((b) => !Number.isFinite(Date.parse(b.at))))
-    return { blocks, newest, error: `unresolved rotation record on #${ORCH_ISSUE}` };
-  if (newest && (!newest.session || !newest.account || newest.envRole !== "orchestrator" ||
-      problems.some((p) => p.startsWith(`block ${newest.index}:`))))
-    return { blocks, newest, error: `invalid latest rotation record on #${ORCH_ISSUE}` };
-  return { blocks, newest };
+/** Routing follows the declared at-time, then Board order for a tie, over the routable blocks only (#10511 H5-1):
+ * a block by a non-Board login, or a malformed or unparsable one, is skipped with a `skipped` line, never an error,
+ * so one forged or broken comment cannot steer or stall `send orchestrator` for every worker. */
+function rotationVerdict(texts, authors = null) {
+  const { blocks, skipped } = routableBlocks(texts, { authors });
+  return { blocks, newest: newestBlock(blocks), skipped };
 }
+
+/** The Board texts for a router: the --blocks file's bodies, else the live read; `notes` (the read's warning and the
+ *  skipped blocks) are printed AFTER the verdict lines, so line 1 stays the id or the JSON a script reads. */
+function boardFor(bf, { read, api }) {
+  if (bf) {
+    try { return { texts: blockTexts(read(bf)), authors: null }; } catch (e) { return { error: e.message }; }
+  }
+  const r = fetchBoardTexts({ api });
+  if (r.error) return { error: `#${ORCH_ISSUE} comments: ${r.error}` };
+  return r;
+}
+/** The note lines after a router's verdict: the read's warning, then each skipped block. Pure. */
+const boardNotes = (board, skipped) => [...(board.warning ? [`warning: ${board.warning}`] : []), ...skipped.map((x) => `skipped: ${x}`)];
 
 // Space form only; the next token is the value even when it is a flag, and a flag at the end reads undefined.
 const flag = (argv, name) => argReader(argv, { eq: false, stop: "", missing: "next" })(name);
@@ -921,9 +938,11 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
       if (sf) { const sj = JSON.parse(read(sf)); sessions = Array.isArray(sj) ? sj : sj.data || sj.sessions || []; }
     } catch (e) { log(`= brief cannot-judge — ${e.message}`); return 3; }
     if (!texts) {
-      const r = fetchBoardTexts({ api });
-      if (r.error) { log(`= brief cannot-judge — #${ORCH_ISSUE} comments: ${r.error}`); return 3; }
-      texts = r.texts;
+      const r = boardFor(null, { read, api });
+      if (r.error) { log(`= brief cannot-judge — ${r.error}`); return 3; }
+      if (r.warning) log(`warning: ${r.warning}`);
+      // #10511 H5-1: a block by a non-Board login names no trigger to reap.
+      texts = r.texts.filter((_, i) => trustedAuthor(r.authors[i]));
     }
     let roles = null;
     try { roles = loadRoles(); } catch { /* the block's env-role is then unchecked */ }
@@ -951,21 +970,17 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     const [to, ...msg] = words;
     const message = msg.join(" ").trim();
     if (!to || !message) { log(USAGE); return 2; }
-    let texts;
-    try { if (bf) texts = blockTexts(read(bf)); } catch (e) { log(`= brief cannot-judge — ${e.message}`); return 3; }
-    if (!texts) {
-      const r = fetchBoardTexts({ api });
-      if (r.error) { log(`= brief cannot-judge — #${ORCH_ISSUE} comments: ${r.error}`); return 3; }
-      texts = r.texts;
-    }
-    const { blocks, error } = rotationVerdict(texts);
-    if (error) { log(`= brief cannot-judge — ${error}`); return 3; }
+    const board = boardFor(bf, { read, api });
+    if (board.error) { log(`= brief cannot-judge — ${board.error}`); return 3; }
+    const { blocks, skipped } = rotationVerdict(board.texts, board.authors);
+    const notes = () => { if (!rest.includes("--json")) boardNotes(board, skipped).forEach((x) => log(x)); };
     const res = resolveRecipient(to, blocks);
-    if (res.error) { log(`= brief ${res.code} — ${res.error}`); return res.code === "usage" ? 2 : 1; }
+    if (res.error) { log(`= brief ${res.code} — ${res.error}`); notes(); return res.code === "usage" ? 2 : 1; }
     if (rest.includes("--json")) { log(JSON.stringify({ session_id: res.session, message })); return 0; }
     log(res.session);
     log(`= brief send ${res.session} — ${res.why}; call send_message {session_id: "${res.session}"} with the message below`);
     log(message);
+    notes();
     return 0;
   }
   if (cmd === "orchestrator" || cmd === "lineage") {
@@ -983,24 +998,19 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
       if (!sf) { log(`no --sessions file and no ${REAP_SESSIONS}: save list_sessions {mine:true} and pass it\n${USAGE}`); return 2; }
       if (!rest.includes("--json")) log(`note: sessions from ${REAP_SESSIONS} (pass --sessions <fresh list_sessions page> for the current state)`);
     }
-    let texts, sessions = [];
-    try {
-      if (bf) texts = blockTexts(read(bf));
-      if (sf) sessions = readSessionsText(read(sf));
-    } catch (e) { log(`= brief cannot-judge — ${e.message}`); return 3; }
-    if (!texts) {
-      const r = fetchBoardTexts({ api });
-      if (r.error) { log(`= brief cannot-judge — #${ORCH_ISSUE} comments: ${r.error}`); return 3; }
-      texts = r.texts;
-    }
-    const { blocks, newest, error } = rotationVerdict(texts);
-    if (error) { log(`= brief cannot-judge — ${error}`); return 3; }
-    if (!newest?.session) { log(`= brief no-orchestrator — no \`\`\`orchestrator block with a session on #${ORCH_ISSUE}`); return 1; }
+    let sessions = [];
+    try { if (sf) sessions = readSessionsText(read(sf)); } catch (e) { log(`= brief cannot-judge — ${e.message}`); return 3; }
+    const board = boardFor(bf, { read, api });
+    if (board.error) { log(`= brief cannot-judge — ${board.error}`); return 3; }
+    const { blocks, newest, skipped } = rotationVerdict(board.texts, board.authors);
+    const notes = () => { if (!rest.includes("--json")) boardNotes(board, skipped).forEach((x) => log(x)); };
+    if (!newest?.session) { log(`= brief no-orchestrator — no \`\`\`orchestrator block with a session on #${ORCH_ISSUE}`); notes(); return 1; }
     if (cmd === "orchestrator") {
       log(newest.session);
       log(`= brief orchestrator ${newest.session} — block at ${newest.at || "?"}; ${lineageLine(newest)}`);
       const need = freshRootNeed(newest);
       if (need) log(`needs: ${need}`);
+      notes();
       return 0;
     }
     const rows = lineageSessions({ blocks, sessions });
@@ -1008,6 +1018,7 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     for (const r of rows) log(`${r.current ? "CHILD " : "ORPHAN"} ${r.id} ${r.bucket} parent ${r.parent} — ${r.title.replace(/\s+/g, " ").slice(0, 70)}`);
     const orphans = rows.filter((r) => !r.current).length;
     log(`= brief lineage — ${rows.length} live session(s) under the block chain, ${orphans} under a predecessor (message them as the newest block's ${newest.session})`);
+    notes();
     return 0;
   }
   if (cmd === "spec" || cmd === "launch") {
@@ -1164,7 +1175,14 @@ function renderChecked(spec, rest, { log, listOpen, api, readHold, readTip, now,
     if (QUOTA_GATED.includes(q)) log(`warning: the rate limit reads ${q}; launching on Bryce's override (${spec.quotaOverride.at})`);
     const admit = admitArg(rest, env);
     if (Number.isNaN(admit)) { log(`--admit takes a number or status-board's \`admit N (…)\` line\n${USAGE}`); return 2; }
-    const noAdmit = admitRefusal(spec, admit);
+    let openBatches = null;
+    // Read only when the admit gate is on (--admit / APEX_ADMIT, the orchestrator's launch path): a bare render reads nothing.
+    if (admit != null && isIntakeTask(spec)) {
+      openBatches = openBatchCount({ api });
+      if (openBatches == null) log(`warning: open \`batch\` count unread: the D-059 intake pause is NOT checked for this ${spec.role || "TASK"}`);
+      else if (openBatches >= INTAKE_PAUSE_AT && overridden(spec.admitOverride)) log(`warning: ${openBatches} open batches (D-059 intake pause); launching on Bryce's override (${spec.admitOverride.at})`);
+    }
+    const noAdmit = admitRefusal(spec, admit, { openBatches });
     if (noAdmit) { log(noAdmit); return 2; }
     if (admit === 0 && spec.admitOverride && WORKER_KINDS.includes(spec.kind)) log(`warning: status-board reads admit 0; launching on Bryce's override (${spec.admitOverride.at})`);
     specWarnings(spec).forEach((x) => log(`warning: ${x}`));
