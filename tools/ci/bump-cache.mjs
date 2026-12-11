@@ -59,8 +59,8 @@ const STAGED = !!opt("--root");
 const ROOT = STAGED ? path.resolve(opt("--root")) : path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const INDEX = path.join(ROOT, "index.html");
 const VERSION = path.join(ROOT, "version.json");
-// Every other ROOT page whose tags carry `?v=` — hashed like the shell, no
-// generation meta of its own. DERIVED, never hand-kept: every root .html the
+// Every other ROOT page whose tags carry `?v=` — hashed like the shell; a page
+// with its own apex-build meta is stamped and checked against version.json. DERIVED, never hand-kept: every root .html the
 // stage allow-list ships (tools/desktop/stage-files.mjs STAGE_ROOT_FILES) and,
 // in a staged copy, every root .html it actually holds — a hand list once left
 // overlay.html deploying `?v=dev` keys with no SRI while --check passed. A page
@@ -142,21 +142,28 @@ function readState() {
     return out;
   };
   const sriTags = sri(html);
+  // An extra page's own apex-build meta (apply() stamps it at :240): --check reads it too (#10918).
+  const pageBuilds = [];
   for (const page of EXTRA_PAGES) {
     const text = fs.readFileSync(page, "utf8");
     for (const m of text.matchAll(TAG_RE)) tags.push({ rel: m[2], actual: m[3], page: path.basename(page) });
     sriTags.push(...sri(text, path.basename(page)));
+    const pm = text.match(META_RE);
+    if (pm) pageBuilds.push({ page: path.basename(page), build: Number(pm[2]) });
   }
   let build = null;
   try { build = JSON.parse(fs.readFileSync(VERSION, "utf8")).build; } catch (_) { /* verdict reports it */ }
   const meta = html.match(META_RE);
   const shellBuild = meta ? Number(meta[2]) : null;
-  return { html, tags, sriTags, build, shellBuild };
+  return { html, tags, sriTags, build, shellBuild, pageBuilds };
 }
 
 function verdict() {
-  const { html, tags, sriTags, build, shellBuild } = readState();
+  const { html, tags, sriTags, build, shellBuild, pageBuilds } = readState();
   const mismatches = [];
+  for (const pb of pageBuilds) {
+    if (pb.build !== build) mismatches.push({ rel: "apex-build meta", actual: pb.build, expected: build, page: pb.page });
+  }
   for (const tag of tags) {
     if (!STAGED) {
       // The repo shell is content-addressed at DEPLOY, never in the tree.

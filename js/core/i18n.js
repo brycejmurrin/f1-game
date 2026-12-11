@@ -106,12 +106,24 @@ const I18n = (function () {
     });
   }
 
-  function parsePluralForms(body) {
-    const forms = Object.create(null);
-    const re = /(\w+)\s*\{([^}]*)\}/g;
-    let m;
-    while ((m = re.exec(body))) forms[m[1]] = m[2];
-    return forms;
+  // ICU-lite `{n, plural, cat {body} …}` spans, bodies brace-balanced; i18n-lint shares it (#10917).
+  function parsePlurals(msg) {
+    const s = String(msg), out = [], head = /\{\s*(\w+)\s*,\s*plural\s*,/g, cat = /\s*(\w+)\s*\{|\s*\}/y;
+    let m, c;
+    while ((m = head.exec(s))) {
+      const forms = Object.create(null);
+      let i = head.lastIndex, end = 0;
+      while ((cat.lastIndex = i, c = cat.exec(s))) {
+        if (!c[1]) { end = cat.lastIndex; break; }
+        let j = cat.lastIndex, d = 1;
+        for (; j < s.length && d; j++) d += s[j] === "{" ? 1 : s[j] === "}" ? -1 : 0;
+        if (d) break;
+        forms[c[1]] = s.slice(cat.lastIndex, j - 1);
+        i = j;
+      }
+      if (end && Object.keys(forms).length) { out.push({ start: m.index, end, anchor: m[1], forms }); head.lastIndex = end; }
+    }
+    return out;
   }
 
   // One PluralRules per language: construction is ~25 µs (desktop Node) and the
@@ -124,15 +136,16 @@ const I18n = (function () {
     return pr;
   }
   function resolvePlural(msg, lang, vars) {
-    return String(msg).replace(/\{(\w+),\s*plural,\s*((?:\w+\s+\{[^}]*\}\s*)+)\}/g, (full, anchor, body) => {
-      const n = Number(vars && vars[anchor] != null ? vars[anchor] : 0);
-      const forms = parsePluralForms(body);
-      const cat = pluralRules(lang).select(n);
-      let pick = forms[cat];
-      if (pick == null) pick = forms.other;
-      if (pick == null) pick = forms.one || "";
-      return fillPlaceholders(pick.replace(/#/g, String(n)), vars);
-    });
+    const s = String(msg);
+    let out = "", at = 0;
+    for (const p of parsePlurals(s)) {
+      const n = Number(vars && vars[p.anchor] != null ? vars[p.anchor] : 0), f = p.forms;
+      let pick = f[pluralRules(lang).select(n)];
+      if (pick == null) pick = f.other != null ? f.other : f.one || "";
+      out += s.slice(at, p.start) + fillPlaceholders(pick.replace(/#/g, String(n)), vars);
+      at = p.end;
+    }
+    return out + s.slice(at);
   }
 
   function formatMessage(msg, vars, lang) {
@@ -329,7 +342,7 @@ const I18n = (function () {
     t, raw, n, date,
     lang, set, ready, onChange, dir, boot,
     pluralCategories, SHIPPED_LANGS,
-    _installCatalog, _resetForTest, _detect: resolveDetectOrder,
+    _installCatalog, _resetForTest, _detect: resolveDetectOrder, _parsePlurals: parsePlurals,
   };
 })();
 
