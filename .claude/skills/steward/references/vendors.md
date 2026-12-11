@@ -29,14 +29,25 @@ flip, `post_comment`, `resolve_comment`, `get_ci_status`, `set_pr_status`; it ca
 (used on #6114, #6127, #6130). `cursor-github` is read-only for agents. Labels only through `EditPullRequestLabels`; never `land`,
 `priority` or `ratchet-raise` by `gh api` (`bash-guard.sh` refuses them from any session but the orchestrator; #7854 G1); `land` only once `ready-gate` exits 0 (AGENTS.md §Coordination worker grant). Call them directly; never search
 `GetDynamicTools` (Cursor's MCP discovery) for them. **Issues:** Cursor has no built-in issue-write tool; claim, comment
-on, file or label an issue with `gh api` REST, the one-label recipe in [`labels.md`](labels.md) (#8087). The ban
-above still holds: never `priority` or `ratchet-raise` by `gh api`. Never a token read or a browser.
+on, file or label an issue with `gh api` REST, the one-label recipe in [`labels.md`](labels.md) (#8087), under the
+allow-list in **GitHub identity** below. The ban above still holds: never `priority` or `ratchet-raise` by `gh api`.
+Never a token read or a browser.
 
-**GitHub identity:** Cursor's `GH_TOKEN` is a classic PAT (`repo` + `workflow`) of the bot account
-`brycejmurrincursor-ctrl`, a write collaborator with its own 5,000/h REST budget, separate from Bryce's. Its writes are
-not Bryce's own click (`byOwner` in `tools/ci/lib/provenance.mjs` needs the owner login), so its `config-ok`, `hold`,
-`priority` or `ratchet-raise` grant nothing. It may still add `land` and `lane:*` under the worker grant. It is not a
-GitHub App token (`APEX_APP_*` stays `land.yml`'s).
+**GitHub identity:** Cursor's identity is `GH_TOKEN` (`tools/env/cloud-agent-install.sh:105-110`: with it set, stored
+`gh` logins are logged out and it is the only identity). Since Dec 10 2026 (8:29 PM PT) it is Bryce's own token:
+exercised that night, a worker's `gh api` issue comment, issue label and PR write (body PATCH, review comment, label
+add and delete; agent bc-62039230 on #10418) all succeed and are recorded as actor `brycejmurrin` with
+`performed_via_github_app` null, so they read as Bryce's own act. Without `GH_TOKEN` the same review comment returns 403.
+Because the write looks owner-made, the worker holds itself to this allow-list:
+- Comment only with a body starting `cursor:bc-<id>`, never `decision:`.
+- Add only `claimed`, `lane:*`, `needs-owner`, `needs-decision`, and `land` on its own PR once `ready-gate` exits 0
+  (the AGENTS.md §Coordination worker grant); one agent comment says why.
+- Never `hold`, `config-ok`, `priority`, `ratchet-raise`, `dispatch:*`, `deploy:red` or `ready`.
+- Prefer `ManagePullRequest` / `EditPullRequestLabels` (app `cursor`) for PR writes.
+`byOwner` in `tools/ci/lib/provenance.mjs:31-34` is login === owner AND `performed_via_github_app` null, and a
+`GH_TOKEN` write has exactly that shape, so `byOwner` returns TRUE for it: a Cursor label or `decision:` comment is
+indistinguishable from Bryce's own click. No gate protects against it; the allow-list is the only guard, and the
+token's scope is open for Bryce (Bryce, Dec 11: document the risk, decide later; the code fix is #10986, waiting on his ruling). It is not a GitHub App token (`APEX_APP_*` stays `land.yml`'s).
 
 **Drafter** — after opening the draft PR, subscribe once with `subscribe_github_ci` (its branch) and
 `subscribe_github_pr` (the PR). Run `node tools/ci/preflip-probe.mjs` at most once per head, with `--skip-units` on a draft.
@@ -135,7 +146,7 @@ issue and for OWNED-path overlap and prefers replying to the live owner over a s
 - **Run acts** (cancel, re-run, dispatch): one rule for every host, SKILL.md §CI.
 - **Asking the Claude orchestrator** (#7854 P1): add the `needs-orchestrator` label to your PR or issue with ONE comment
   saying what you need (protocol, ack deadline: skill `dispatcher` [`other-hosts.md`](../../dispatcher/references/other-hosts.md#cross-host-requests-and-ownership)).
-  A Cursor worker that cannot label or comment writes the ask in `next:`, and DAD or a Claude lane adds the label.
+  A Cursor worker labels and comments itself under the allow-list in §Cursor (GH_TOKEN, exercised Dec 10); only if a write returns 403 does it write the ask in `next:` for DAD or a Claude lane.
 
 ## `LAND_TOKEN` and the ruleset
 

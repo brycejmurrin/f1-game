@@ -79,7 +79,7 @@ Deleted by Bryce 2026-11-25 (rows gone, so the labels sync never re-creates them
 ## Hunt and survey output
 
 The one home for what a `TASK` session writes (hunt, audit, survey, review, Gardener survey, plan); its brief may name
-another output, and the brief wins. Default, D-059 (2026-11-26):
+another output, and the brief wins. Default, D-059 (2026-11-26); a Cursor hunter posts its own rows with `gh api` under the `vendors.md` §Cursor allow-list:
 
 1. **Staging issue.** Create every issue with `node tools/ci/gh-post.mjs --new-issue --title "…" --body-file <f>
    --label <name>…` (fan comments out with `gh-post --each <dir>`), never a raw `gh api` POST. One `tracking` issue, `source:hunt` (a Gardener: `source:gardener`) plus its areas, whose body
