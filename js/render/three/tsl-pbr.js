@@ -58,7 +58,8 @@
       return c;
     };
     // APEX cloudShadowHi (#7919 m3): sky-family fbm (127.1/311.7, tsl-sky.js). Off, this branch is not built.
-    const CLOUD_HI = (() => { try { return GfxQuality.feature("cloudShadowHi") === true; } catch (_) { return false; } })();
+    // The APEX gate GfxQuality.feature("cloudShadowHi") === true, read through TLXUtil.gfxFeature (#10700).
+    const CLOUD_HI = TLXUtil.gfxFeature("cloudShadowHi", { strict: true });
     const skyHash2 = !CLOUD_HI ? null : Fn(([pIn]) => {
       const p = fract(vec2(pIn).mul(vec2(127.1, 311.7))).toVar(); p.addAssign(dot(p, p.add(34.5))); return fract(p.x.mul(p.y));
     }).setLayout({ name: "apexLitSkyHash2", type: "float", inputs: [{ name: "pIn", type: "vec2" }] });
