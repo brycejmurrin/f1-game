@@ -12,6 +12,7 @@ import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
 import { fnSource } from "../helpers/fn-source.mjs";
 import { read } from "../helpers/root.mjs";
+import { cssRules, decl } from "../helpers/css-rules.mjs";
 import { loadJs } from "../../tools/lib/game-vm.cjs";
 
 const plain = (v) => JSON.parse(JSON.stringify(v));   // values cross the VM realm
@@ -45,7 +46,9 @@ function records(store = memStore()) {
   const S = vm.runInContext("SessionRecords", ctx);
   const rec = S.create(G);
   rec.begin();
-  return { S, G, rec, store, clearGhost: () => { ghost = null; } };
+  return { S, G, rec, store, clearGhost: () => { ghost = null; },
+    seedGhost: (time, medal) => { ghost = { time, meta: { medal } }; },
+    ghostMedal: () => (ghost ? ghost.meta.medal : null) };
 }
 
 test("bronze → gold → silver for one circuit × class leaves gold; another class is independent", () => {
@@ -245,7 +248,7 @@ test("#10582: Circuit Details ranks platinum over gold and colours it with a fal
   ctx.paintMedal({ id: "monza" });
   const el = nodes.get("track-detail-medal");
   assert.equal(el.textContent, "TIME TRIAL BEST — PLATINUM MEDAL");
-  assert.equal(el.style.color, "var(--platinum, var(--silver))", "no --platinum token yet: the silver metal");
+  assert.equal(el.style.color, "var(--platinum, var(--silver))");
 });
 
 test("#10582: every copy of the medal ranks agrees with Quali.MEDAL_RANK", () => {
@@ -253,4 +256,68 @@ test("#10582: every copy of the medal ranks agrees with Quali.MEDAL_RANK", () =>
   for (const f of ["js/race/quali-model.js", "js/ui/progress-backup.js", "js/ui/circuit-details-panel.js"]) {
     assert.ok(read(f).includes("MEDAL_RANK = " + want), f);
   }
+});
+
+// #10895: a platinum medal needs its own token (it was falling through to --silver), and a daily lap
+// shows gold. Platinum stays time-trial only (#10754). A stored apex26.ttMedals.v1 platinum is not rewritten.
+const PLATINUM_BRIGHT = "#b9d4ea";   // cool white-blue, distinct from --silver #c0c0c0
+const PLATINUM_INK = "#1a4568";      // readable on light plates, same job as light --gold #7a5600
+
+test("#10895: --platinum sits beside every --gold, and the sheet colours a TT platinum with that token", () => {
+  const rules = cssRules(read("css/tokens.css"));
+  assert.equal(decl(rules, ":root", "--platinum"), PLATINUM_BRIGHT);
+  assert.notEqual(PLATINUM_BRIGHT.toLowerCase(), "#c0c0c0");
+  assert.notEqual(PLATINUM_BRIGHT.toLowerCase(), decl(rules, ":root", "--gold"));
+  assert.equal(decl(rules, ':root[data-ui-theme="light"]', "--platinum"), PLATINUM_INK);
+  assert.equal(decl(rules, ':root[data-ui-theme="system"]', "--platinum"), PLATINUM_INK,
+    "SYSTEM-light copies the readable platinum, as it does --gold");
+  assert.equal(decl(rules, ":is(#hud, #announce, #game-metrics)", "--platinum"), PLATINUM_BRIGHT,
+    "race chrome keeps the bright metal, as it does --gold");
+  for (const rule of rules) {
+    if (!rule.decls.has("--gold")) continue;
+    assert.equal(rule.decls.get("--platinum") != null, true, rule.selector + " " + rule.context.join(" "));
+    assert.notEqual(rule.decls.get("--platinum").toLowerCase(), "#c0c0c0", rule.selector);
+  }
+  const sheet = read("js/ui/results-sheet.js");
+  const ctx = vm.createContext({});
+  vm.runInContext(fnSource(sheet, "function medalShown(medal, dailyActive) {") + "\n"
+    + fnSource(sheet, "function medalColour(medal) {")
+    + "\nglobalThis.medalShown = medalShown; globalThis.medalColour = medalColour;", ctx,
+  { filename: absSrc("js/ui/results-sheet.js") });
+  assert.equal(ctx.medalColour(ctx.medalShown("platinum", false)), "var(--platinum, var(--silver))");
+  assert.equal(ctx.medalShown("platinum", true), "gold", "a daily reader shows a stored platinum as gold");
+  assert.equal(ctx.medalColour(ctx.medalShown("platinum", true)), "var(--gold, var(--silver))");
+});
+
+test("#10895: a daily lap at 0.98 x pole shows gold everywhere, and a stored platinum is not rewritten", () => {
+  const pole = 80, lap = pole * 0.98;
+  const h = records();
+  h.G.daily.isActive = () => true;
+  const key = h.rec.key();
+  h.store.set("ttMedals.v1", { monza: { [key]: "platinum" } });
+  const frozen = h.store.data.get("ttMedals.v1");
+  assert.equal(h.rec.classMedal(), "gold", "BEST EVER (classMedal) shows gold for a stored daily platinum");
+  assert.equal(h.store.data.get("ttMedals.v1"), frozen, "reading did not rewrite apex26.ttMedals.v1");
+  h.seedGhost(pole, "platinum");
+  assert.equal(h.rec.finish(lap, [], pole), true);
+  assert.equal(h.ghostMedal(), "gold", "the ghost of a daily lap at 0.98 x pole is gold");
+  assert.equal(h.rec.classMedal(), "gold");
+  assert.equal(h.store.data.get("ttMedals.v1"), frozen, "the daily write did not replace the stored platinum");
+  assert.equal(plain(h.store.get("ttMedals.v1")).monza[key], "platinum");
+  const qc = vm.createContext({});
+  seedLog(qc);
+  loadJs(qc, "js/race/quali-model.js");
+  const shareMedal = vm.runInContext("Quali", qc).medalFor(lap, pole);
+  assert.equal(shareMedal, "gold", "medalFor without the platinum option, as the daily share path calls it");
+  const cardCtx = vm.createContext({ Object, Array, String, Number, JSON, Math, isFinite });
+  vm.runInContext(read("js/ui/share-code.js"), cardCtx, { filename: absSrc("js/ui/share-code.js") });
+  vm.runInContext(read("js/share/share-card-data.js"), cardCtx, { filename: absSrc("js/share/share-card-data.js") });
+  const model = vm.runInContext("ShareCardData", cardCtx).fromDaily(
+    { day: "2026-12-11", trackId: "monza", trackName: "Monza", weather: "dry" },
+    { best: lap }, shareMedal, 1);
+  assert.equal(model.hero.medal, "GOLD");
+  const tt = records();
+  assert.equal(tt.rec.finish(lap, [], pole), true);
+  assert.equal(tt.ghostMedal(), "platinum", "a time-trial lap at 0.98 x pole still records platinum");
+  assert.equal(tt.rec.classMedal(), "platinum");
 });
