@@ -1,5 +1,12 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-10 — cursor/hud-btn160-gearbox-speed-32ca: chase gearbox and speed clear at button 160 (#10854)
+
+`(tree) eagerCodeBytes` 4059094 → **4062341** (+3247). Deliberate raise past the absorb: the chase fit slides the in-flow gearbox off the fixed speed tile, and when the steer dock stops that slide it nudges the speed the rest of the way. A bail drops that nudge, and the gear slide divides by the published bottom-band zoom. The single delta is inside the 5000 B absorb; the tree was already past the base absorb, so the entry is required.
+`(tree) typeofGuards` 2290 → **2291** (+1). Deliberate raise past the absorb: the clearance bails on desktop with `typeof Dom === "undefined"`, the form the lexical-window guard requires for that top-level name.
+`css/hud.css lines` 2594 → **2601** (+7). Deliberate raise past the absorb: the phone-only `#hud-speed` translate that carries `--hud-speed-gap`, so desktop and the other readouts do not.
+`css/hud.css codeLines` 2318 → **2324** (+6). Deliberate raise past the absorb: the same phone-only rule.
+Fragment: `ratchets.d/cursor--hud-btn160-gearbox-speed-32ca.json`.
 ## 2026-12-10 — PR #10932 (cursor/career-cap-spare-existing-5d1e84): spare mark for careers already past the 5-season cap lives in the boot migrator (#10893)
 
 `(tree) eagerCodeBytes` 4061717 → **4062155** (+438). Deliberate raise past the absorb: `js/career/save-migrate.js` (boot) gained `SPARE_PAST_CAP`, `CAREER_SEASON_CAP`, the one `capExempt` assignment, and those two export names. The rollover check stays in the lazy career bundle.

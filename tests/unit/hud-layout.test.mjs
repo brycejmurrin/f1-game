@@ -2747,3 +2747,107 @@ test("visible pit cues and controls reserve room against movable HUD panels", ()
   button.hidden = false;
   assert.deepEqual([...H.ctrlRects()], [pit, work]);
 });
+
+// #10854: chase 852×393, hud-mock on 74dd2121. SPEED is fixed (x 468.2). GEAR's
+// box slides right with BUTTON SIZE: 100 → right 448.7, 130 → 456.1, 160 → 478.5
+// (414px² over the speed tile). The shift stays 0 while the gap is already >= 6px.
+test("gearSpeedShift clears the button-160 gearbox/speed overlap and leaves 100 and 130", () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/ui/hud-fit.js"), "utf8") + "\nthis.HudFit = HudFit;\n", ctx, { filename: absSrc("js/ui/hud-fit.js") });
+  const shift = ctx.HudFit.gearSpeedShift;
+  const air = 6;
+  const gear = (l, r) => ({ l, r, t: 309.1, b: 352.3 });
+  const speed = { l: 468.2, r: 554.9, t: 312, b: 352 };
+  assert.equal(shift(gear(389.3, 448.7), speed, 0, air, null), 0, "button 100 gap stays");
+  assert.equal(shift(gear(396.8, 456.1), speed, 0, air, null), 0, "button 130 gap stays");
+  const at160 = shift(gear(419.2, 478.5), speed, 0, air, null);
+  assert.ok(at160 <= -16 && at160 >= -17, "button 160 moves the gear left by the overlap plus air, got " + at160);
+  assert.ok(478.5 + at160 <= speed.l - air + 1e-9, "the shifted gear clears the speed tile");
+  const moved = gear(419.2 + at160, 478.5 + at160);
+  assert.equal(shift(moved, speed, at160, air, null), at160, "a second fit paints the same shift");
+  const clamped = shift(gear(419.2, 478.5), speed, 0, air, 410);
+  assert.equal(419.2 + clamped, 410, "the gear stops at the steer dock");
+  assert.equal(shift(gear(419.2, 478.5), { ...speed, t: 10, b: 40 }, 0, air, null), 0, "no shared vertical range, no shift");
+  assert.equal(shift({ l: 560, r: 620, t: 309.1, b: 352.3 }, speed, 0, air, null), 0, "a gear wholly right of speed is not pulled left");
+});
+
+// #10854 review: a bail has to drop the speed nudge too, and the gear slide is
+// divided by the published bottom-band zoom, not currentCSSZoom.
+test("clearGearSpeed drops a stale speed nudge on bail and divides by the published zoom", () => {
+  const src = fs.readFileSync(path.join(ROOT, "js/ui/hud-fit.js"), "utf8") + "\nthis.HudFit = HudFit;\n";
+  const styleFor = (seed) => {
+    const bag = Object.assign({}, seed);
+    return {
+      bag,
+      getPropertyValue(k) { return bag[k] || ""; },
+      removeProperty(k) { delete bag[k]; },
+      setProperty(k, v) { bag[k] = v; },
+    };
+  };
+  const run = (setup) => {
+    const gearStyle = styleFor(setup.gearProps);
+    const speedStyle = styleFor(setup.speedProps);
+    const gear = {
+      hidden: false, style: gearStyle, currentCSSZoom: 1,
+      hasAttribute(n) { return setup.gearAttrs?.has(n) || false; },
+      getBoundingClientRect() { if (setup.noMeasure) throw new Error("measured on a bail"); return setup.gearRect; },
+    };
+    const speed = {
+      hidden: false, style: speedStyle,
+      hasAttribute(n) { return setup.speedAttrs?.has(n) || false; },
+      getBoundingClientRect() { return setup.speedRect; },
+    };
+    const ctx = vm.createContext({
+      document: {
+        getElementById(id) { return id === "hud-gearbox" ? gear : id === "hud-speed" ? speed : null; },
+        documentElement: { style: { getPropertyValue(k) { return k === "--hud-z-bot" ? (setup.zBot || "") : ""; } } },
+      },
+      Dom: { isDesktop() { return !!setup.desktop; } },
+      getComputedStyle() { if (setup.noMeasure) throw new Error("measured on a bail"); return { display: "block", visibility: "visible" }; },
+    });
+    vm.runInContext(src, ctx, { filename: absSrc("js/ui/hud-fit.js") });
+    ctx.HudFit.clearGearSpeed();
+    return { gear: gearStyle.bag, speed: speedStyle.bag };
+  };
+  const stale = { "--hud-gear-clear": "-16.4px", "--hud-speed-gap": "31.2px" };
+  const desk = run({ desktop: true, noMeasure: true, gearProps: stale, speedProps: { "--hud-speed-gap": "31.2px" } });
+  assert.equal(desk.gear["--hud-gear-clear"], undefined, "desktop drops the gear slide");
+  assert.equal(desk.speed["--hud-speed-gap"], undefined, "desktop drops the speed nudge");
+  const owned = run({
+    noMeasure: true,
+    gearProps: { "--hud-gear-clear": "-16.4px" },
+    speedProps: { "--hud-speed-gap": "31.2px" },
+    speedAttrs: new Set(["data-hl-user"]),
+  });
+  assert.equal(owned.gear["--hud-gear-clear"], undefined, "a player-moved speed drops the gear slide");
+  assert.equal(owned.speed["--hud-speed-gap"], undefined, "a player-moved speed drops the nudge");
+  const zoomed = run({
+    zBot: "0.5",
+    gearProps: {},
+    speedProps: {},
+    gearRect: { left: 419.2, right: 478.5, top: 309.1, bottom: 352.3 },
+    speedRect: { left: 468.2, right: 554.9, top: 312, bottom: 352 },
+  });
+  const written = parseFloat(zoomed.gear["--hud-gear-clear"]);
+  assert.ok(written < -30, "css px are the screen shift divided by --hud-z-bot, got " + written);
+  assert.ok(Math.abs(written * 0.5 + 16.3) < 0.2, "0.5 zoom paints the 16.3px screen slide, got " + written);
+  assert.equal(zoomed.speed["--hud-speed-gap"], undefined, "a full gear slide writes no speed nudge");
+});
+
+// #10887 trains: bryce-portrait (393×852, custom dock) painted gearbox 182.3–210.7
+// over speed 157.4–209.8. SPEED sits mostly LEFT of the gear column there; the
+// remainder slide only ever moves SPEED right, so it must not run for that SPEED.
+test("portrait SPEED left of the gear column is neither nudged into it nor pulls the gear", () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/ui/hud-fit.js"), "utf8") + "\nthis.HudFit = HudFit;\n", ctx, { filename: absSrc("js/ui/hud-fit.js") });
+  const { gearSpeedShift, speedGapNext } = ctx.HudFit;
+  const gear = { l: 182.3, r: 210.7, t: 659.9, b: 693.0 }, gearC = (gear.l + gear.r) / 2;
+  for (const speed of [{ l: 157.4, r: 209.8, t: 669.3, b: 695.3 }, { l: 100, r: 152.4, t: 669.3, b: 695.3 }]) {
+    assert.equal(gearSpeedShift(gear, speed, 0, 6, null), 0, `gear stays for speed ${speed.l}`);
+    assert.equal(speedGapNext(gear.r, gearC, speed, 6, 305.1), 0, `speed is not pushed right from ${speed.l}`);
+  }
+  // Landscape chase (gear left of a fixed SPEED) keeps the remainder slide, capped by the right dock.
+  assert.ok(Math.abs(speedGapNext(478.5, 448.8, { l: 468.2, r: 554.9 }, 6, 700) - 16.3) < 1e-9, "the remainder slide stays");
+  assert.ok(Math.abs(speedGapNext(478.5, 448.8, { l: 468.2, r: 554.9 }, 6, 565) - 4.1) < 1e-9, "the right dock caps it");
+  assert.equal(speedGapNext(440, 410, { l: 468.2, r: 554.9 }, 6, null), 0, "a clear gap writes nothing");
+});

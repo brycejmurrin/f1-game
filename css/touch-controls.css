@@ -490,6 +490,9 @@ body.steer-touch #btn-brake { bottom: calc(16px + var(--sab)); }
      A player-placed gear or speed (data-hl-user) keeps its own plate. */
   body:not(.desktop) #hud-gearbox:not([data-hl-user]) { background: none; border: 0; border-radius: 0; padding: 0 calc(var(--gap) * 2 / 3) 0 0;
     box-shadow: inset -1px 0 0 var(--card-line); }
+  /* In-flow GEAR only. Chase's SPEED is position:fixed; fitHud writes
+     --hud-gear-clear (css px, negative) when the cluster has slid into it. */
+  body:not(.desktop) #hud-gearbox:not([data-hl]) { translate: var(--hud-gear-clear, none); }
   body:not(.desktop) #hud-speed:not([data-hl-user]) { background: none; box-shadow: none; }
   body:not(.desktop) #hud-gear { font-size: 34px; }
   body:not(.desktop) #hud-tach { width: 54px; }
