@@ -28,6 +28,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { fleetRole, isArchived, normalizeSessionBucket } from "./lib/roles.mjs";
+import { extractPage } from "./session-transcript.mjs";
 
 export const DEFAULT_DIR = "artifacts/tmp/orch/launch";
 const BRIEF = path.join(path.dirname(fileURLToPath(import.meta.url)), "brief.mjs");
@@ -177,19 +178,33 @@ const HAND_UNOWNED = /\bUNOWNED #\d+\b/;
 const HAND_DONE = /\bDONE\b/;
 const ID_RE = /^session_[A-Za-z0-9]{8,}$/;
 
-/** Rows of a saved list_sessions page: a bare array, or `{data:[]}` / `{sessions:[]}`. */
+/** Rows of a saved list_sessions page. The subagent writes the raw MCP result: an `<other-session>` envelope,
+ *  a harness content-block array (`[{type:"text"}]`), `{ccr:{data}}`, `{data:[]}` / `{sessions:[]}`, or a bare array. */
 export function sessionRows(text) {
-  let j;
-  try { j = JSON.parse(String(text || "").trim()); }
-  catch (e) { throw new Error(`list_sessions JSON: ${e.message}`); }
-  const rows = Array.isArray(j) ? j : Array.isArray(j?.data) ? j.data : Array.isArray(j?.sessions) ? j.sessions : null;
-  if (!rows) throw new Error("list_sessions page has no array (a bare list, data, or sessions)");
-  return rows;
+  const t = String(text || "").trim();
+  let j = null;
+  try { j = JSON.parse(t); } catch { /* the envelope is prose around the JSON; extractPage slices it */ }
+  if (Array.isArray(j) && !j.some((b) => b && b.type === "text")) return j;
+  if (j && !Array.isArray(j) && Array.isArray(j.sessions) && !Array.isArray(j.data) && !j.ccr && !j.content && !j.result) return j.sessions;
+  try {
+    const page = extractPage(t);
+    if (!Array.isArray(page.events)) throw new Error("no array");
+    return page.events;
+  } catch (e) {
+    throw new Error(`list_sessions JSON: ${e.message}`);
+  }
 }
 
 function summaryOf(s) {
   const p = s?.post_turn_summary || {};
   return [s?.title, s?.task_summary, p.recent_action, p.status_detail, p.needs_action].filter(Boolean).join("\n");
+}
+
+/** The orchestrator's own session: its title leads with the role, or a tag names that role. A worker whose
+ *  issue title merely contains the word (launchTitle: `ISSUE n: … orchestrator …`) is not one. Pure. */
+function isOrchestrator(s) {
+  if (/^orchestrator\b/i.test(String(s?.title || "").trim())) return true;
+  return (s?.tags || []).some((t) => /^(?:apex:)?orchestrator$/i.test(String(t)) || /env-role:\s*orchestrator\b/i.test(String(t)));
 }
 
 /** A row the archive list must leave out: already archived, mid-turn, failed or disconnected, or a fleet
@@ -200,7 +215,7 @@ function archiveSkip(s) {
   if (bucket === "working" || bucket === "blocked" || bucket === "failed") return true;
   if (s?.connection_status === "disconnected") return true;
   if (fleetRole(s)) return true;
-  return /orchestrator/i.test(`${s?.title || ""} ${(s?.tags || []).join(" ")}`);
+  return isOrchestrator(s);
 }
 
 /** UNOWNED / finished: the summary carries `UNOWNED #<n>` or `DONE` (the hand-backs the orchestrator archives on),
