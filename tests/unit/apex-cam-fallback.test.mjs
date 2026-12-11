@@ -133,3 +133,17 @@ test("api hooks never use `this`: destructured viewState / setPhysics run with n
   assert.doesNotThrow(() => viewState());
   assert.doesNotThrow(() => setPhysics());
 });
+
+test("previewCam() refuses a non-finite frac/speed/lat and leaves dbgCam unchanged (#10714)", () => {
+  const G = grid();
+  const api = loadCam(G);
+  const keep = { eye: [1, 2, 3], target: [4, 5, 6], fov: 50, far: 6000 };
+  G.dbgCam = keep;
+  for (const args of [["chase", NaN], ["chase", "x"], ["chase", null], ["chase", 0.2, NaN], ["chase", 0.2, 60, Infinity]]) {
+    const r = api.previewCam(...args);
+    assert.equal(r.ok, false, JSON.stringify(args));
+    assert.equal(r.error, "bad_argument");
+    assert.equal(G.dbgCam, keep, "dbgCam was replaced for " + JSON.stringify(args));
+  }
+  assert.ok(api.previewCam("chase", 0.2).eye, "a finite frac still previews");
+});
