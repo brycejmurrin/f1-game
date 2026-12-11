@@ -2011,10 +2011,10 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     }
     // There is one camera GPU instance buffer, so only its resident pack can be
     // a hit. The shadow path never consults or writes that cache.
-    const banded = !shadow && !!batch.lod, reachScale = banded ? LodSelect.reach() : 1, mir = banded && !!PST && PST.mirror.active();   // #10216 mir: the reference view (TLX) and the mirror's own band history
+    const banded = !shadow && !!batch.lod, reachScale = banded ? LodSelect.reach() : 1, mir = banded && !!PST && PST.mirror.active(), lodV = mir ? LodSelect.REF : _lodView, lodKey = banded ? reachScale * (lodV.hPx || 1) / (lodV.tanHalf || 1) : 1;   // #10216 mir: the reference view (TLX) and the mirror's own band history; #10469 lodKey: an hPx change re-picks
     const sameView = !shadow && !!batch._cullPlanes && InstCells.sameRadial(batch, eye, cd, fog)
       && InstCells.samePlanes(batch, planes);
-    if (sameView && (!banded || batch._lodReach === reachScale)) { batch.visible = batch._cullN; return batch._cullN; }
+    if (sameView && (!banded || batch._lodKey === lodKey)) { batch.visible = batch._cullN; return batch._cullN; }
     // CELL-SET KEY (ON; apex26.instCellCache=0 disables — docs/notes/PERF-FINDINGS 2c): the pack is a
     // deterministic function of the surviving cell set; a hit skips the copy and upload, not the sweep.
     // THE CELL PICK is LodSelect's (#6547 step 6, js/render/shared/lod-select.js): frustum + radial budget, plus
@@ -2025,7 +2025,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     if (!shadow && InstCells.enabled() && InstCells.sameKey(batch, ks, cellKeyN)) {
       // NOT writing _cullPlanes here is load-bearing: it must keep describing
       // whichever frustum physically wrote the buffer (canary-pinned).
-      if (banded && sameView) batch._lodReach = reachScale;
+      if (banded && sameView) batch._lodKey = lodKey;
       batch.visible = batch._cullN; return batch._cullN;
     }
     // LAMP REACH (opts.reach = [x, y, z, r], shadow culls only; hunt 2 G5 = TLX
@@ -2096,7 +2096,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       for (let k = 0; k < 4; k++, po++) snap[po] = p[k];
     }
     InstCells.recordRadial(batch, eye, cd, fog);
-    if (banded) batch._lodReach = reachScale;
+    if (banded) batch._lodKey = lodKey;
     batch._cullN = n;
     if (InstCells.enabled()) {
       InstCells.recordKey(batch, ks, cellKeyN);

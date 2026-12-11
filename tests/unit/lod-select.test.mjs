@@ -693,3 +693,85 @@ for (const perPass of [true, false]) {
     assert.deepEqual(Array.from(mixed.batch.lod.prev), wantPrev);
   });
 }
+
+// ---- #10469 member 1: the shadow pass casts one of a fine/coarse tree twin pair -----------------------------------
+// A shadow cull has no eye, so select() applies no bands: the real GLX and TLX cullInstances keep every in-frustum
+// cell of BOTH twins (pine_lod0 and its pine_lod1, same placements). The real _castPropBatchesShadow (lifted from
+// js/render/shared/shadow-pass.js) therefore skips the coarse twin (its lod band range starts past band 0).
+function twinPair(backend) {
+  if (backend === "GLX") {
+    const h = bootGlx(), mk = () => h.GLX.createInstancedBatch(BOX, mirRow(), null, { cellSize: 8, radius: 4 });
+    return { LS: h.sandbox.LodSelect, cull: h.GLX.cullInstances, planesOf: h.GLX.makeFrustumPlanes, fine: mk(), coarse: mk(), plain: mk() };
+  }
+  const { ctx, batch } = tlxRig({}, { m: mirRow(), cellSize: 8 });
+  const mk = () => { const m = mirRow(); return { instances: MIR_N, visible: MIR_N, imesh: {}, srcMatrices: m, srcColors: null,
+    packMatrices: new Float32Array(m.length), packColors: null, cells: ctx.Frustum.bucketInstances(m, MIR_N, BOX.pos, 8, 4) }; };
+  return { LS: ctx.LodSelect, cull: ctx.cull, planesOf: ctx.Frustum.makeFrustumPlanes, fine: batch, coarse: mk(), plain: mk() };
+}
+for (const backend of ["GLX", "TLX"]) {
+  test(`${backend} shadow pass: a fine/coarse tree twin pair casts only the fine batch (#10469)`, () => {
+    const r = twinPair(backend);
+    const spec = (model, x) => ({ lod: { model, count: MIR_N, level: 1, ...x } });
+    assert.equal(r.LS.attachOpts(r.fine, spec("mesh:pine_lod0", { twin: true })), "tree");
+    assert.equal(r.LS.attachOpts(r.coarse, spec("mesh:pine_lod1", { coarse: true })), "tree");
+    const planes = r.planesOf(MAIN_A.viewProj);
+    const fineN = r.cull(r.fine, planes, { upload: false }), coarseN = r.cull(r.coarse, planes, { upload: false });
+    assert.ok(fineN > 0 && coarseN === fineN, `the shadow cull itself keeps both twins' cells: ${fineN}/${coarseN}`);
+
+    const sp = fs.readFileSync(path.join(ROOT, "js/render/shared/shadow-pass.js"), "utf8");
+    const casts = [];
+    const ctx = vm.createContext({
+      _shPlanes: [0, 0, 0, 0, 0, 0].map(() => new Float32Array(4)), CULL_NO_UPLOAD: { upload: false }, CULL_NO_UPLOAD_REACH: { upload: false, reach: [0, 0, 0, 0] },
+      G: { track: { meshes: { propBatches: [r.fine, r.coarse, r.plain] } }, gfx: {
+        shadowCullVP: MAIN_A.viewProj, makeFrustumPlanes: r.planesOf, cullInstances: r.cull,
+        castShadowInstanced: (b, n) => casts.push({ b, n }) } } });
+    vm.runInContext(fnSource(sp, "function _castPropBatchesShadow(reach) {") + "\nthis.cast = _castPropBatchesShadow;", ctx,
+      { filename: absSrc("js/render/shared/shadow-pass.js") });
+    ctx.cast(false);
+    assert.deepEqual(casts.map((c) => c.b === r.fine ? "fine" : c.b === r.plain ? "plain" : "coarse"), ["fine", "plain"],
+      "the coarse twin casts nothing; an unbanded batch still casts");
+    assert.equal(casts[0].n, fineN);
+    casts.length = 0;
+    ctx.G.gfx.cullInstances = null;   // the unculled fallback skips the coarse twin too
+    ctx.cast(false);
+    assert.deepEqual(casts.map((c) => c.b), [r.fine, r.plain]);
+  });
+}
+
+// ---- #10469 member 2: the unchanged-view early-out keys on the LOD view, not reach alone ---------------------------
+// A render-scale or DPR change keeps the aspect, so the projection and the frustum planes are unchanged; only the
+// drawing-buffer height (_lodView.hPx) moves. The early-out must re-pick: half the height halves every cell's px.
+for (const backend of ["GLX", "TLX"]) {
+  test(`${backend} a canvas-height change under identical planes re-picks the banded cells (#10469)`, () => {
+    const f = framePath(0);
+    let batch, cull, setH;
+    if (backend === "TLX") {
+      let ctx;
+      ({ ctx, batch } = tlxRig({}));
+      ctx.frameEye = f.eye;
+      Object.assign(ctx._lodView, { hPx: ctx.LodSelect.REF.hPx, tanHalf: ctx.LodSelect.REF.tanHalf });
+      const planes = ctx.Frustum.makeFrustumPlanes(f.viewProj);
+      cull = () => ctx.cull(batch, planes);
+      setH = (hPx) => { ctx._lodView.hPx = hPx; };
+    } else {
+      const h = bootGlx();
+      batch = h.GLX.createInstancedBatch(BOX, instances(), null, { cellSize: 72, radius: 4 });
+      const planes = h.GLX.makeFrustumPlanes(f.viewProj);
+      setH = (hPx) => { h.canvas.height = hPx; h.GLX.begin(h.frame(f)); };
+      setH(h.sandbox.LodSelect.REF.hPx);
+      cull = () => h.GLX.cullInstances(batch, planes);
+    }
+    const ref = 393 * 3;
+    const px = 6 * ref / (2 * Math.tan(Math.PI / 6) * 400);   // LodSelect.fromMetres(6, 400)
+    batch.lod = { r: 6, bands: [{ band: "near", px }, { band: "far", px: 0 }], band: 0, prev: new Int8Array(batch.cells.length).fill(-1) };
+    const full = cull();
+    assert.ok(full > 0);
+    assert.equal(cull(), full, "an unchanged view is the same pick");
+    setH(Math.round(ref / 2));
+    const half = cull();
+    assert.ok(half < full, `half the canvas height draws fewer near-band cells: ${half} < ${full}`);
+    setH(ref);
+    const back = cull();
+    assert.ok(back > half, `back to the full height re-picks finer (within the +-10 % hysteresis): ${back} > ${half}`);
+  });
+}
