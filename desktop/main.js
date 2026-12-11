@@ -28,6 +28,9 @@ const permissions = require("./lib/permissions.cjs");
 const debugFlags = require("./lib/debug-flags.cjs");
 
 const ORIGIN = `${SCHEME}://${HOST}`;
+/** Page-side F11 toggle (G466); rejects when element fullscreen is unavailable. */
+const FULLSCREEN_TOGGLE_JS = "(function(){var d=document,e=d.documentElement;"
+  + "return d.fullscreenElement?d.exitFullscreen():e.requestFullscreen();})()";
 const SMOKE = process.argv.includes("--smoke");
 const ownsInstance = app.requestSingleInstanceLock();
 let primaryWindow = null;
@@ -63,9 +66,23 @@ if (app.isPackaged && debugFlags.requestedFlags(process.env).length) {
   console.warn("[apex-desktop] ignoring debug env in a packaged build:", debugFlags.requestedFlags(process.env).join(", "));
 }
 
-/** Allow-listed session permissions for app://apex/ only (lib/permissions.cjs); open http(s) externally only. */
+/** True for a URL on our own app://apex/ origin. */
+function isAppUrl(url) {
+  return typeof url === "string" && (url === ORIGIN || url === `${ORIGIN}/` || url.startsWith(`${ORIGIN}/`));
+}
+
+/** Allow-listed session permissions for app://apex/ only (lib/permissions.cjs).
+ *  Opens: our own app:// pages (Credits licences, window.open) in a child window
+ *  (G461: denying them dropped every same-origin target=_blank); http(s) goes to
+ *  the system browser; anything else is denied. */
 function hardenWebContents(contents) {
   contents.setWindowOpenHandler(({ url }) => {
+    if (isAppUrl(url)) {
+      return {
+        action: "allow",
+        overrideBrowserWindowOptions: { autoHideMenuBar: true, backgroundColor: "#0c0c14" },
+      };
+    }
     try {
       const u = new URL(url);
       if (u.protocol === "http:" || u.protocol === "https:") {
@@ -75,9 +92,7 @@ function hardenWebContents(contents) {
     return { action: "deny" };
   });
   contents.on("will-navigate", (event, url) => {
-    const ok = typeof url === "string"
-      && (url === ORIGIN || url === `${ORIGIN}/` || url.startsWith(`${ORIGIN}/`));
-    if (!ok) event.preventDefault();
+    if (!isAppUrl(url)) event.preventDefault();
   });
   contents.session.setPermissionRequestHandler(permissions.requestHandler(ORIGIN));
   contents.session.setPermissionCheckHandler(permissions.checkHandler(ORIGIN));
@@ -120,7 +135,12 @@ function createWindow() {
           // One explicit player choice creates one replacement; never auto-retry.
           createWindow();
           win.destroy();
-        } else app.quit();
+        } else {
+          // G460: destroy first. A hung page's beforeunload (race/countdown)
+          // would otherwise veto the quit and leave the dead window up.
+          win.destroy();
+          app.quit();
+        }
       } catch (_) { /* closing the app can retire an outstanding dialog */ }
       finally { asking = false; }
     };
@@ -133,11 +153,28 @@ function createWindow() {
   win.setMenuBarVisibility(false);
   hardenWebContents(win.webContents);
 
+  // G460: the game prevents beforeunload mid-race (LEAVE THE RACE?). Without
+  // this handler Electron silently cancels close/quit; ask, and on Leave let it go.
+  win.webContents.on("will-prevent-unload", (event) => {
+    const choice = dialog.showMessageBoxSync(win, {
+      type: "question", title: "Apex 26",
+      message: "Leave the race?",
+      detail: "The race in progress will be lost.",
+      buttons: ["Leave", "Stay"], defaultId: 1, cancelId: 1, noLink: true,
+    });
+    if (choice === 0) event.preventDefault();
+  });
+
+  // G466: F11 toggles the PAGE's element fullscreen (Electron makes the window
+  // fullscreen with it), so document.fullscreenElement, the pause FULLSCREEN
+  // row and the Escape lock all agree. One toggle per press: a held key's
+  // autorepeat and modified F11 (Ctrl/Alt/Meta/Shift) are ignored.
   win.webContents.on("before-input-event", (event, input) => {
-    if (input.type === "keyDown" && input.key === "F11") {
-      win.setFullScreen(!win.isFullScreen());
-      event.preventDefault();
-    }
+    if (input.type !== "keyDown" || input.key !== "F11") return;
+    event.preventDefault();
+    if (input.isAutoRepeat || input.control || input.alt || input.meta || input.shift) return;
+    win.webContents.executeJavaScript(FULLSCREEN_TOGGLE_JS, true)
+      .catch(() => { if (!win.isDestroyed()) win.setFullScreen(!win.isFullScreen()); });
   });
 
   win.loadURL(`${ORIGIN}/`);
