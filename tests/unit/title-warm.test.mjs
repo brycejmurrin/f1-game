@@ -16,7 +16,7 @@ import { ROOT, read } from "../helpers/root.mjs";
 
 
 
-function rig({ phone = false, saveData = false, stored = null, build = "1700", home = false, warmable = true } = {}) {
+function rig({ phone = false, saveData = false, stored = null, build = "1700", home = false, warmable = true, win = {} } = {}) {
   const els = {
     overlay: { hidden: false, inert: false, hasAttribute: () => false },
     select: { hidden: true }, "race-settings": { hidden: true },
@@ -32,6 +32,7 @@ function rig({ phone = false, saveData = false, stored = null, build = "1700", h
     document: { hidden: false, querySelector: (q) => (q === 'meta[name="apex-build"]' ? { content: build } : null) },
     Log: { info() {}, warn() {} },
     MenuSheetGate: { open: () => false },
+    ...win,
   });
   for (const f of ["js/garage/prebuild.js", "js/perf/title-warm.js"]) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
   const G = { state: "menu", setupPreviewOn: false, headlessMode: false, gfx: { isMobile: phone, warm() {} } };
@@ -186,4 +187,37 @@ test("the booted game starts the title-warm poll: its state() advances when the 
     g.flushTimers();
     assert.notStrictEqual(w.state().last, s1, "the poll re-arms: a second timer pass polls again");
   } finally { g.close(); }
+});
+
+// #10641 P8: the five capture listeners live only while the poll does; stop() aborts them and start() re-adds them.
+test("start/stop cycles leave no input listeners on the window after stop()", () => {
+  const live = new Set();
+  const intervals = new Set();
+  let next = 0;
+  const win = {
+    AbortController,
+    addEventListener(type, fn, opts) {
+      const row = { type, fn };
+      live.add(row);
+      opts?.signal?.addEventListener("abort", () => live.delete(row), { once: true });
+    },
+    setInterval: () => { const id = ++next; intervals.add(id); return id; },
+    clearInterval: (id) => { intervals.delete(id); },
+  };
+  const h = rig({ win });
+  assert.equal(live.size, 0, "create() adds no listeners");
+  for (let i = 0; i < 3; i++) {
+    h.W.start();
+    h.W.start();   // idempotent: a second start adds nothing
+    assert.equal(live.size, 5, "start() adds the five input listeners once");
+    assert.equal(intervals.size, 1);
+    h.W.stop();
+    assert.equal(live.size, 0, "stop() removes every listener");
+    assert.equal(intervals.size, 0);
+  }
+  h.W.start();
+  h.setReady(true);
+  h.idle(); h.tick(1000);
+  assert.equal(h.W.state().doneBuild, "1700");
+  assert.equal(live.size, 0, "the poll's own stop() on completion also drops them");
 });

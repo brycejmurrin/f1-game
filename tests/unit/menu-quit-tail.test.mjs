@@ -177,3 +177,28 @@ test("keepFlow: a quit that throws before quit-session still consumes the kept f
   assert.deepEqual(calls.setFlow, ["gp"]);
   assert.equal(deps.session, "race");
 });
+
+// #10641 P5 + P4: the GARAGE bit was never armed, so its two release-only exports went; QUIT is the only bit,
+// so arm() takes no bit and the one timer is QUIT's 180 s safety.
+test("MenuTeardown: QUIT is the only bit, and its 180 s guard clears the cover", () => {
+  const timers = [];
+  const ctx = {
+    PerfGov: { softwareRaster: () => true },
+    requestAnimationFrame: () => {},
+    setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout: () => {},
+    performance: { now: () => 0 },
+    document: { getElementById: () => null },
+  };
+  const src = readFileSync(join(ROOT, "js/perf/menu-teardown.js"), "utf8");
+  const MT = vm.runInNewContext(src + "\n;MenuTeardown", ctx, { filename: absSrc("js/perf/menu-teardown.js") });
+  assert.deepEqual(Object.keys(MT).filter((k) => /GarageClose/.test(k)), [], "no *GarageClose export");
+  assert.match(src, /function arm\(\) \{/, "arm takes no bit argument");
+  assert.doesNotMatch(src, /const GARAGE\b/, "no GARAGE bit");
+  MT.beginQuit();
+  assert.equal(MT.teardownActive(), true);
+  const guard = timers.at(-1);
+  assert.equal(guard.ms, 180000);
+  guard.fn();   // a quit whose endQuit never ran: the safety releases it
+  assert.equal(MT.teardownActive(), false);
+  assert.equal(MT.report().mask, 0);
+});

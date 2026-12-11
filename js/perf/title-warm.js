@@ -40,10 +40,15 @@ const TitleWarm = (function () {
   // prepReady() is true once the prep's world is built, menuFinish has run and no compile is in flight.
   function create(G, d) {
     const now = () => performance.now();
-    let wanted = false, timer = 0, last = null, quietSince = null, doneBuild = null;
+    let wanted = false, timer = 0, last = null, quietSince = null, doneBuild = null, listening = null;
     const noisy = () => { quietSince = now(); };
-    if (typeof addEventListener === "function") {
-      for (const ev of ["pointerdown", "keydown", "wheel", "touchstart", "visibilitychange"]) addEventListener(ev, noisy, { capture: true, passive: true });
+    // The input listeners live as long as the poll: start() adds them, stop() aborts them (#10641 P8).
+    function listen() {
+      if (listening || typeof addEventListener !== "function" || typeof AbortController !== "function") return;
+      listening = new AbortController();
+      for (const ev of ["pointerdown", "keydown", "wheel", "touchstart", "visibilitychange"]) {
+        addEventListener(ev, noisy, { capture: true, passive: true, signal: listening.signal });
+      }
     }
     const store = () => d.store || (typeof GameStore !== "undefined" ? GameStore.store : null);
     function titleShowing() {
@@ -107,9 +112,17 @@ const TitleWarm = (function () {
       try { Log.info("gfx", "title warm start (build " + e.build + (e.phone ? ", phone" : "") + ")"); } catch (_) { /* optional */ }
       d.schedule();
     }
-    function stop() { if (timer) clearInterval(timer); timer = 0; }
+    function stop() {
+      if (timer) clearInterval(timer);
+      timer = 0;
+      if (listening) { listening.abort(); listening = null; }
+    }
     return {
-      start() { if (!timer && typeof setInterval === "function") timer = setInterval(poll, POLL_MS); },
+      start() {
+        if (timer || typeof setInterval !== "function") return;
+        listen();
+        timer = setInterval(poll, POLL_MS);
+      },
       stop,
       poll,
       // scheduleFlybyTrack's current(): a title warm in progress keeps the prep alive on the title.
