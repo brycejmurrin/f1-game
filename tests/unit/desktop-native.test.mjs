@@ -23,7 +23,7 @@ test("index.html skips service-worker registration when __APEX_NATIVE__.desktop"
   assert.match(HTML, /__APEX_NATIVE__/);
   assert.match(HTML, /nativeDesktop/);
   assert.match(HTML, /nativeCap/);
-  assert.match(HTML, /serviceWorker" in navigator && !nativeDesktop && !nativeCap/);
+  assert.match(HTML, /serviceWorker" in navigator && !nativeDesktop && \(!nativeCap \|\| capRemotePages\)/);
   // Playwright serviceWorkers:"block" resolves register() with undefined.
   assert.match(HTML, /if \(!r\) \{ swl\("warn", "register returned no registration"\); return; \}/);
 });

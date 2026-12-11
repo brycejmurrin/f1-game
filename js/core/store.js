@@ -401,9 +401,11 @@ const GameStore = (function () {
     // Non-browser consumers have no other documents. Browsers without the lock
     // API fail closed, with an explicit status, rather than persisting unlocked.
     if (typeof navigator === "undefined") return Promise.resolve(true);
-    try {   // the Home Screen app (#10317 M1)
+    try {   // the Home Screen app (#10317 M1). Chromium installs with display_override
+      // fullscreen first (manifest.json), so that mode is the same app.
+      const mq = typeof window !== "undefined" && window.matchMedia ? window.matchMedia.bind(window) : null;
       careerWriter.standalone = !!(navigator.standalone ||
-        (typeof window !== "undefined" && window.matchMedia && window.matchMedia("(display-mode: standalone)").matches));
+        (mq && (mq("(display-mode: standalone)").matches || mq("(display-mode: fullscreen)").matches)));
     } catch (_) { /* no media queries: a browser tab */ }
     return new Promise((resolve) => {
       let done = false;
@@ -1003,7 +1005,7 @@ const GameStore = (function () {
     return ttRead(trackId).filter(e => context === undefined || ttCtx(e) === context);
   }
   function ttBoardAddResult(trackId, entry) {
-    const t = entry.t;
+    const t = entry && typeof entry === "object" ? entry.t : NaN;
     if (!(typeof t === "number" && Number.isFinite(t) && t > 0.0))
       return { ok: false, durable: false, reason: "invalid-lap", laps: ttBoard(trackId) };
     const b = ttBoard(trackId);

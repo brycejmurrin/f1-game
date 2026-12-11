@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <!-- @gen-shell:csp -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-vzIQtaYQxCXfyBWN4SBAzu3GEPyGK0fJQnxYUb0+GDY=' 'sha256-q0ndYNrAdl0CgzcMQvTQppH3yoeiArTr3lND3YTE0d8=' 'sha256-M/szdHH1ElX9aFkojNwSPor5SRumIU/wLIT6sInBmQs=' 'sha256-FYcjpjMcCSOFaP89c2gNh4NqzqPew1lfjcfThCr9HTg=' 'sha256-cI+LxgF9Cc/Puc8rcPosRsvhkv9T//gQTUZTzuoUC+s=' 'sha256-ypkirRBC5/VydV96+QYe5cS75JoGBDFbQ1T8CrMF9WU=' 'sha256-fdjnL+DyHyVypDKJ+raB4EBUJYLzTtT3memEypclyqg=' 'sha256-bjdQSwLkXL1qmMcFQJPHJkki3M/aYwlAsAJYFiVWCyk=' 'wasm-unsafe-eval' https://sdk.scdn.co https://browser.sentry-cdn.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' data: blob: https: wss: ws://127.0.0.1:* ws://localhost:* http://127.0.0.1:* http://localhost:*; worker-src 'self' blob:; frame-src 'self' https://sdk.scdn.co; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-vzIQtaYQxCXfyBWN4SBAzu3GEPyGK0fJQnxYUb0+GDY=' 'sha256-q0ndYNrAdl0CgzcMQvTQppH3yoeiArTr3lND3YTE0d8=' 'sha256-4J56HaJMKJwx/Kq9a8eGOQ7F2/N/4/HoQCRKewSxqXo=' 'sha256-FYcjpjMcCSOFaP89c2gNh4NqzqPew1lfjcfThCr9HTg=' 'sha256-cI+LxgF9Cc/Puc8rcPosRsvhkv9T//gQTUZTzuoUC+s=' 'sha256-ypkirRBC5/VydV96+QYe5cS75JoGBDFbQ1T8CrMF9WU=' 'sha256-fdjnL+DyHyVypDKJ+raB4EBUJYLzTtT3memEypclyqg=' 'sha256-bjdQSwLkXL1qmMcFQJPHJkki3M/aYwlAsAJYFiVWCyk=' 'wasm-unsafe-eval' https://sdk.scdn.co https://browser.sentry-cdn.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' data: blob: https: wss: ws://127.0.0.1:* ws://localhost:* http://127.0.0.1:* http://localhost:*; worker-src 'self' blob:; frame-src 'self' https://sdk.scdn.co; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <!-- /@gen-shell:csp -->
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script>
@@ -184,12 +184,20 @@
     // byte-diff. sw.js itself derives its cache generation from version.json,
     // so this is just about prompting a timely update check, not correctness.
     // Native Electron shell (desktop/preload.js → window.__APEX_NATIVE__.desktop)
-    // or Capacitor (window.Capacitor.isNativePlatform): packaged files are local,
-    // and an SW on https://localhost would double-cache. Skip registration;
-    // persist() still helps when offered. Inline: Native.js has not loaded yet.
+    // or a packaged Capacitor shell (https://localhost, capacitor://localhost):
+    // bundled files are local, and an SW on that origin would double-cache.
+    // Fire TV is Capacitor too, but its server.url is the remote Pages origin
+    // (apps/firetv/capacitor.config.json), so it still needs this registration
+    // and the persist() call inside reg() to play offline. The web build is
+    // not nativeCap, so its registration is unchanged. Inline: Native.js has
+    // not loaded yet.
     var nativeDesktop = !!(window.__APEX_NATIVE__ && window.__APEX_NATIVE__.desktop);
     var nativeCap = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === "function" && window.Capacitor.isNativePlatform());
-    if ("serviceWorker" in navigator && !nativeDesktop && !nativeCap) {
+    var capRemotePages = false;
+    try {
+      capRemotePages = nativeCap && location.hostname === "brycejmurrin.github.io";
+    } catch (e) { capRemotePages = false; }
+    if ("serviceWorker" in navigator && !nativeDesktop && (!nativeCap || capRemotePages)) {
       // AFTER the page has what IT needs. Registering here in the head starts
       // the worker's ~10 MB precache while the shell is still fetching its own
       // 3.5 MB of scripts — the two compete for the same connection on the
