@@ -54,7 +54,7 @@ const NetLobby = (function () {
     const PEER_ONE = "peer";
     // Rates (per connection, per window) are NetWire.RATES: roster 5, QUALI + QLIVE
     // together 12 (a guest's relay link 48), qabort 2 — a guest leaves the sheet once.
-    const QABORT = NetWire.LOBBY_EV.QABORT;   // guest→host "left quali sheet" (lobby-local, declared in wire-schema.js)
+    const QABORT = NetWire.LOBBY_EV.QABORT;   // bidirectional quali cancel (lobby-local; wire-schema.js)
     const QGO = NetWire.LOBBY_EV.QGO;         // host→guest "quali is over, I am starting the race"
     let qualiAborted = false;  // this guest backed out of friend quali and is waiting in the room for the host
     const _peers = new Map();
@@ -614,7 +614,9 @@ const NetLobby = (function () {
       // gate). Guests coalesce relay traffic, while the host caps each sender.
       const rosterGate = () => NetWire.gate("roster", role);
       const helloGate = rosterGate(), readyGate = rosterGate(), settingsGate = rosterGate();
-      const qualiGate = NetWire.gate("quali", role), qabortGate = NetWire.gate("qabort", "host");
+      const qualiGate = NetWire.gate("quali", role);
+      const qabortGate = NetWire.gate("qabort", "host");
+      const qabortIngressGate = NetWire.gate("qabort", role);
       const rosterWindows = new Map(), pendingRoster = new Map();
       // Guest links carry several attributed peers. Preserve each peer's latest
       // state after a burst; host ingress still uses its strict connection cap.
@@ -808,6 +810,12 @@ const NetLobby = (function () {
       // Guest abortQuali → host grades that HELLO's driver no-time (relayed QUALI).
       // Rate-gated per connection like QUALI: each one is relayed to every other guest.
       NetWire.on(made, QABORT, () => {
+        if (role === "guest") {
+          if (!friendQualifying) return;
+          if (qabortIngressGate && !qabortIngressGate.take()) return;
+          releaseFriendQualiUI();
+          return;
+        }
         if (role !== "host" || !friendQualifying) return;
         if (!qabortGate.take()) return;
         const seat = heldSeat(id);
@@ -1709,7 +1717,7 @@ const NetLobby = (function () {
       try { invite = await NetHandshake.createInvite(initialTransport, localProfile()); }
       catch (err) { invite = NetBytes.ERR(NetBytes.CODE.INVITE_FAILED, "Could not create an invite (" + ((err && err.message) || err) + "). Tap NEW CODE to try again."); }
       if (!operationCurrent(gen) || transport !== initialTransport) return cancelledResult();
-      if (!invite.ok) { say(invite.message || "Could not create an invite.", true); return invite; }
+      if (!invite.ok) { say(invite.message || "Could not create an invite.", true); dropPending(); return invite; }
 
       codeWait = { cancelled: false };
 
@@ -1876,11 +1884,12 @@ const NetLobby = (function () {
       if (!got.ok) {
         if (!opts.quiet) paintHostCode("");
         if (got.error !== "cancelled") say(got.message, true);
+        dropPending();
         return got;
       }
       const acc = await NetHandshake.acceptAnswer(initialTransport, got.payload);
       if (!operationCurrent(gen) || transport !== initialTransport) return cancelledResult();
-      if (!acc.ok) { say(acc.message || "That answer could not be read.", true); return acc; }
+      if (!acc.ok) { say(acc.message || "That answer could not be read.", true); dropPending(); return acc; }
       if (acc.peer) _peers.set(pendingId || PEER_ONE, LobbyRoster.cleanCodeProfile(acc.peer));
       waitForOpen();
       return { ok: true, code };
@@ -2101,15 +2110,28 @@ const NetLobby = (function () {
     // that wipes _peers — and do NOT cancel() — that tears the RTC down.
     // Just put the waiting room back on screen and mark netRoom so garage /
     // race-settings return here instead of starting a solo GP.
-    function abortQuali() {
-      friendQualifying = false; starting = false;
-      if (role === "guest") { qualiAborted = true; broadcast(QABORT, null); }   // host waits on every rival
+    function releaseFriendQualiUI() {
+      friendQualifying = false;
+      starting = false;
+      qualiAborted = true;
+      if (qn().takeGoCallback) qn().takeGoCallback();
+      else if (qn().resetSoft) qn().resetSoft();
+      try {
+        if (typeof Screens !== "undefined" && Screens.go) Screens.go("quali", true);
+      } catch (e) { /* Screens absent in isolated tests */ }
+      const quali = $("quali");
+      if (quali) quali.hidden = true;
+      if (qn().refreshQualiGate) qn().refreshQualiGate();
       if (rs().setNetRoom) rs().setNetRoom(true);
       const e = els();
       if (e.screen) e.screen.hidden = false;
       show("room");
       renderRoom();
       say("Qualifying cancelled.");
+    }
+    function abortQuali() {
+      releaseFriendQualiUI();
+      if (role === "guest" || role === "host") broadcast(QABORT, null);
       Log.info("net", "lobby abortQuali");
       return true;
     }

@@ -11,6 +11,12 @@ Fragment: `ratchets.d/cursor--radio-spotify-r10-e7b307.json`.
 `(tree) assertPins` 8615 → **8623** (+8). Deliberate raise past the absorb: mock-device `#11008` rows in `webgpu-lifecycle.test.mjs` (G318–G325, G320, G323) and the giAcc `velRej` source pin in `tsl-gi.test.mjs`.
 `(tree) assertPinsAll` 11144 → **11154** (+10). Deliberate raise past the absorb: the same `#11008` source pins.
 Fragment: `ratchets.d/cursor--wgx-lifecycle-r10-a1b2c3-353a.json`.
+## 2026-12-11 — PR #11086 (cursor/netplay-r10-d225e7): #11010 QABORT guest release and wire-schema
+
+`js/net/lobby.js lines` 2369 → **2385** (+16). Deliberate raise past the absorb: `releaseFriendQualiUI` (quali sheet dismiss, guest ingress rate gate).
+`(tree) assertPinsAll` 11149 → **11150** (+1). Deliberate raise past the absorb: #11010 wire and guest-release runtime tests.
+Fragment: `ratchets.d/cursor--netplay-r10-d225e7.json`.
+
 ## 2026-12-11 — PR #<n> (cursor/ui-flows-r9-a3f1c2): UI flows R9 #11034 (pause shield, settings stack, parc wire, arranger Esc, daily streak)
 
 `(tree) assertPins` 8615 → **8617** (+2). Deliberate raise past the absorb: two new unit pins for settings lazy-stack and parc `wireLayer` coverage.
