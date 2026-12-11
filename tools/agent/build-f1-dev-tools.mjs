@@ -135,8 +135,22 @@ export function check(out) {
   return issues;
 }
 
+const within = (dir, base) => { const r = path.relative(base, dir); return Boolean(r) && !r.startsWith("..") && !path.isAbsolute(r); };
+/** Throw unless `out` is safe to delete: strictly inside the repository or the OS temp dir, never a source root or its ancestor. */
+export function assertSafeOut(out, root = ROOT) {
+  const o = path.resolve(out);
+  for (const r of new Set([ROOT, path.resolve(root)])) {
+    if (o === r || within(r, o)) throw new Error(`--out ${o} is the repository or an ancestor of it; refusing to delete it`);
+  }
+  if (!within(o, ROOT) && !within(o, path.resolve(os.tmpdir()))) {
+    throw new Error(`--out ${o} is outside the repository and the OS temp dir; refusing to delete it`);
+  }
+  return o;
+}
+
 /** Build into `out` (replaced). Returns {out, files, issues}. */
 export function build({ root = ROOT, out = path.join(ROOT, DEFAULT_OUT) } = {}) {
+  assertSafeOut(out, root);
   const p = plan(root);
   fs.rmSync(out, { recursive: true, force: true });
   for (const { rel, from } of p.files) {
@@ -273,7 +287,7 @@ export function pull({ root = ROOT, from, dryRun = false } = {}) {
 }
 
 /** A tool call that may have changed Codex's installed copy: an edit in its plugin cache, or a reinstall. */
-export const HOOK_TRIGGER = /plugins\/cache\/[^\s"']*f1-dev-tools|codex\s+plugin\s+(?:add|marketplace\s+upgrade)\b/;
+const HOOK_TRIGGER = /plugins\/cache\/[^\s"']*f1-dev-tools|codex\s+plugin\s+(?:add|marketplace\s+upgrade)\b/;
 
 /** Codex PostToolUse: pull when the call touched the installed copy. Returns the hook's stdout object, or null. */
 export function hook(payload, { root = ROOT, codexHome } = {}) {

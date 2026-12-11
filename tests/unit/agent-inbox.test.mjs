@@ -93,6 +93,18 @@ test('malformed/scope-forged envelopes stay visible as diagnostics and never bec
   assert.equal(store.list(42,{messagesOnly:true}).items.length,1);
 });
 
+test('a corrupt cached envelope is that row\'s parseError, not a failed page',t=>{
+  const store=usingStore(t);
+  refresh(store,[comment(1),comment(2,formatMessage(envelope('a','m-2'))),comment(3,formatMessage(envelope('b','m-3')))]);
+  store.db.prepare('UPDATE inbox_comments SET envelope=? WHERE issue=42 AND id=2').run('{not-json}');
+  const rows=store.list(42).items;
+  assert.deepEqual(rows.map(x=>x.id),[1,2,3]);
+  assert.equal(rows[1].message,null);
+  assert.equal(rows[1].parseError.split(': ')[0],'Corrupt cached envelope');
+  assert.equal(rows[2].message.id,'m-3');
+  assert.equal(rows[0].parseError,null);
+});
+
 test('PR source metadata binds envelopes to pull_request rather than issue',t=>{
   const store=usingStore(t), e={...envelope(),thread:{kind:'pull_request',number:42}};
   const row={...comment(1,formatMessage(e)),html_url:`https://github.com/${REPO}/pull/42#issuecomment-1`};
