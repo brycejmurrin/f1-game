@@ -1963,6 +1963,70 @@ test("green laps survive a red-flag restart's lap rewind without counting the re
   assert.equal(R.shortRun(cars, 20).greenLaps, 1);
 });
 
+test("#10588 C1/C4: SC and VSC ending messages go out while the flag is still up", () => {
+  const notes = [];
+  const announce = (text) => { notes.push(text); return true; };
+  let hz = hazards(10, 2);
+  const sc = load({ active: () => true, hazards: () => hz }).create(makeCtx({ announce, ranked: [{ lap: 3 }] }));
+  run(sc, 1);
+  assert.equal(sc.info().level, 3);
+  hz = hazards(0, 0);
+  run(sc, 31);
+  assert.equal(sc.info().level, 3, "still the safety car when the message goes out");
+  assert.equal(notes.filter((m) => m === "SAFETY CAR IN THIS LAP").length, 1);
+  // Review nit 6: the cue rides the snapshot (RETRY / replay load), so a loaded state neither re-speaks nor loses the lead.
+  const snap = sc.snapshot();
+  assert.equal(snap.caution.endCued, true);
+  assert.ok(sc.load(snap) && sc.snapshot().caution.endNotBefore === snap.caution.endNotBefore, "load keeps the cue and its lead");
+  run(sc, 16);
+  assert.equal(sc.info().level, 0, "green only after the lead, so a pass is not free on the message");
+  assert.equal(notes.filter((m) => m === "SAFETY CAR IN THIS LAP").length, 1);
+
+  notes.length = 0;
+  hz = hazards(6, 2);
+  const vsc = load({ active: () => true, hazards: () => hz }).create(makeCtx({ announce, ranked: [{ lap: 3 }] }));
+  run(vsc, 1);
+  assert.equal(vsc.info().level, 2);
+  hz = hazards(0, 0);
+  run(vsc, 1);
+  assert.equal(vsc.info().level, 2, "VSC ENDING is not the green");
+  assert.equal(notes.filter((m) => m === "VSC ENDING").length, 1);
+  run(vsc, 6);
+  assert.equal(vsc.info().level, 0);
+});
+
+test("#10588 C1/C4: a clear sample that comes back does not spend the ending message", () => {
+  const notes = [];
+  const announce = (text) => { notes.push(text); return true; };
+  let hz = hazards(6, 2);
+  const vsc = load({ active: () => true, hazards: () => hz }).create(makeCtx({ announce, ranked: [{ lap: 3 }] }));
+  run(vsc, 1);
+  assert.equal(vsc.info().level, 2);
+  hz = hazards(0, 0);
+  run(vsc, 1);
+  assert.equal(notes.filter((m) => m === "VSC ENDING").length, 1);
+  assert.equal(vsc.info().level, 2);
+  hz = hazards(6, 2);
+  run(vsc, 2);
+  assert.equal(vsc.info().level, 2, "the picture came back, so the flag stays a VSC");
+  hz = hazards(0, 0);
+  run(vsc, 1);
+  assert.equal(notes.filter((m) => m === "VSC ENDING").length, 2, "the real end speaks again");
+  assert.equal(vsc.info().level, 2);
+});
+
+test("#10588 TR3: Overtake is on in qualifying and off in a time trial", () => {
+  const notes = [];
+  const quali = load({ active: () => false, hazards: () => null }).create(makeCtx({
+    session: "quali", timeTrial: false, ranked: [{ lap: 1 }], announce: (m) => notes.push(m),
+  }));
+  assert.equal(quali.otEnabled(), true, "LTCS: on from lap 1");
+  const tt = load({ active: () => false, hazards: () => null }).create(makeCtx({
+    session: "tt", timeTrial: true, ranked: [{ lap: 4 }],
+  }));
+  assert.equal(tt.otEnabled(), false, "time trial stays shut");
+});
+
 test("#10866 G022: a storm easing under a RED flag owes no SC-in cue when RED drops to green", () => {
   const r = stormHazardRace(20);                  // twenty hazards: RED (RED_MIN 16)
   r.adv(2);

@@ -178,7 +178,10 @@ window.PhysicsConsts = {
   DEPLOY_A: 3.0,       // extra accel from electric deploy
   TAPER_LO: 41, TAPER_HI: 53,  // deploy tapers to 0 across this speed band
                                        //   (a vStd() band — pace-normalised, so the
-                                       //   taper sits at the same place on the dial)
+                                       //   taper sits at the same place on the dial).
+                                       //   GAME BALANCE, not the 2026 curve (flat to
+                                       //   ~290 km/h, then to 0 at ~345): 41 m/s is
+                                       //   about 148 km/h. See docs/PHYSICS.md.
 
   TAPER_FLOOR: 0.35,   // deploy never tapers below this — see PaceMath.taperAt (js/race/pace-math.js)
 

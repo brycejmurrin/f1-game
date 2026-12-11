@@ -638,9 +638,7 @@ function onIncidentLineCross(c, cross, newS) {
     // The lap is incident-invalid, so do not publish it as a timed lap. A
     // finish stamp is still authoritative and must reach the other peer; null
     // time/best keep the invalid lap out of timing comparisons.
-    if (c.local && netPlay.active()) {
-      netPlay.reportLap({ lap: c.lap, time: null, best: null, code: c.code, fin: raceT, invalid: true, ...netPlay.penWire(c) });
-    }
+    penLap(c, { fin: raceT });
     if (c.isPlayer && !raceRadio.callsResult()) announce("FINISH!", 2, "race");
   }
 }
@@ -707,10 +705,25 @@ const cautionFair = (o) => SportingRegs.exempt(o) || stricken(o);   // a car it 
 // LOCAL YELLOW, AI side (#10300 A5): no pass, attack or Overtake in the yellow sector but on a cautionFair car;
 // info() allocates, so one read per raceT; a sector < 0 holds everywhere.
 const _ylw = { t: NaN, sec: -1 };
+function yellowSector() { if (_ylw.t !== raceT) { _ylw.t = raceT; _ylw.sec = raceCtl.info().sector; } return _ylw.sec; }
 function aiYellowHold(c, o) {
   if (raceCtl.level !== FLAG.YELLOW || (o && cautionFair(o))) return false;
-  if (_ylw.t !== raceT) { _ylw.t = raceT; _ylw.sec = raceCtl.info().sector; }
-  return _ylw.sec < 0 || sectorAt(c.s) === _ylw.sec;
+  const sec = yellowSector();
+  return sec < 0 || sectorAt(c.s) === sec;
+}
+// Local yellow (#10588 C2): warn, then +5 s if the place is not given back.
+const yellowWatch = SportingRegs.createYellowWatch(0, stricken);
+// An invalid LAP with the penalty ledger: a flagged finish, or a pass charged at the flag (#10267).
+function penLap(c, x) { if (c.local && netPlay.active()) netPlay.reportLap({ lap: c.lap, time: null, best: null, code: c.code, invalid: true, ...x, ...netPlay.penWire(c) }); }
+function yellowPassCall(ev) {
+  if (!ev || !player) return;
+  Log.info("game", "Yellow pass " + ev.type + " n=" + (ev.n || 0) + (ev.sec ? " pen=+" + ev.sec + "s" : "") + " lap=" + player.lap);
+  if (ev.type === "cleared") { announce("POSITION RETURNED — NO PENALTY", 1.5, "penalty-warn"); return; }
+  if (ev.type === "warn") { announce("YELLOW FLAG — GIVE THE POSITION BACK", 2.5, "penalty-warn", () => yellowWatch.info().owed > 0); return; }
+  SportingRegs.addPenalty(player, "caution-pass", ev.sec, "overtaking under yellow");
+  resultT = 0; if (player.finished) penLap(player);
+  announce("+" + ev.sec + "s PENALTY — OVERTAKING UNDER YELLOW", 3, "penalty-hit");
+  if (soundOn) GameAudio.penalty();
 }
 const scWatch = SportingRegs.createPassWatch(0, stricken);
 // BLUE FLAGS, player only (AI: AiDrive.letPassCase): held up while lapped → warn, then +5 s
@@ -721,7 +734,7 @@ function scPassCall(ev) {
   if (ev.type === "warn") { announce("GIVE THE POSITION BACK" + (ev.n > 1 ? " — " + ev.n + " PLACES" : ""), 2.5, "penalty-warn", () => scWatch.info().owed > 0); return; }
   SportingRegs.addPenalty(player, "caution-pass", ev.sec, "overtaking under caution");
   // Restart a running results countdown: the penalty may reorder the finish. A give-back charged at the flag missed the finishing LAP: resend the ledger (#10267).
-  resultT = 0; if (player.finished && player.local && netPlay.active()) netPlay.reportLap({ lap: player.lap, time: null, best: null, code: player.code, invalid: true, ...netPlay.penWire(player) });
+  resultT = 0; if (player.finished) penLap(player);
   announce("+" + ev.sec + "s PENALTY — OVERTAKING UNDER CAUTION", 3, "penalty-hit");
   if (soundOn) GameAudio.penalty();
 }
@@ -746,9 +759,14 @@ function syncRedOrder() {
   if (!redOrder.size) cars.filter((c) => !c.retired).sort((a, b) => b.prog - a.prog)
     .forEach((c, rank) => redOrder.set(c, { rank, lap: c.lap, prog: c.prog }));
 }
-function updateCaution(dt) { raceCtl.update(dt); syncRedOrder(); }
+function updateCaution(dt) {
+  raceCtl.update(dt); syncRedOrder();
+  if (state !== "race" || !player || player.retired || isPractice() || isQuali() || realRace.owns(player)) return;
+  const sec = raceCtl.level === FLAG.YELLOW ? yellowSector() : -2;
+  yellowPassCall(yellowWatch.tick(player, ranked, sec === -1 || (sec >= 0 && sectorAt(player.s) === sec), dt));
+}
 function applyCaution(d) { const applied = raceCtl.apply(d); if (applied) syncRedOrder(); return applied; }
-function cautionInfo() { const i = raceCtl.info(), w = scWatch.info(); i.owed = w.owed; i.owedT = w.t; i.owedCode = w.code; return i; }   // + the give-back window (hud.js flag chip)
+function cautionInfo() { const i = raceCtl.info(), w = scWatch.info(), y = yellowWatch.info(), u = w.owed > 0 ? w : y; i.owed = u.owed; i.owedT = u.t; i.owedCode = u.code; return i; }   // + the give-back window (hud.js flag chip; a local yellow uses the same chip)
 function cautionLevel() { return raceCtl.level; }   // allocation-free, for per-tick readers
 function otEnabled() { return raceCtl.otEnabled(); }
 let camEye = [0, 6, -10], camTgt = [0, 0, 0], camFov = 62, camFovBoost = 0;   // dynamic share of camFov, kept over the HFOV cap (#5015)
@@ -1736,6 +1754,7 @@ function redFlagRestart() {
   redOrder.clear();
   seedPlayerPose();
   raceCtl.rewound();   // the leader re-runs its lap: a pending Overtake hold follows it (#2166)
+  yellowPassCall(yellowWatch.settle());   // a yellow place still owed is charged, not wiped by the pass-watch exit (#10840)
   feel.restartPending = true; replayBuf.breakTimeline();   // same clock, every car teleported: a scrub must not blend track position into the grid box
   // takeRestart() returns before the results clock, and state "count" never ticks it, so a countdown already in hand
   // (the 2.2 s all-done arm, or the 0.1 s cap) would classify the restart a second after the lights. postFinish.since
@@ -4244,7 +4263,7 @@ Scopes.register("race", { id: "race-cams", on: ["start", "quit"], exit: (c) => {
   if (c.why === "quit") realRace.stop();
 } });
 Scopes.register("race", { id: "pass-watch", on: ["start", "restart-red"], phase: "grid", touches: ["passes"],
-  exit: () => { scWatch.reset(); blueWatch.reset(); }, snapshot: () => ({ sc: scWatch.info(), blue: blueWatch.info() }) });
+  exit: () => { scWatch.reset(); blueWatch.reset(); yellowWatch.reset(); }, snapshot: () => ({ sc: scWatch.info(), blue: blueWatch.info() }) });
 Scopes.register("race", { id: "sim-state", on: ["episode"], exit: () => { if (typeof SimState !== "undefined") SimState.clear(G); } });   // LAZY_RACE_SESSION: unloaded = no race ran
 // Car-to-car contact (js/physics/collide.js). collideFx stays here (shake /
 // hit-stop are camera state) and rides in as the second argument, not a G member.
@@ -5183,7 +5202,7 @@ function updateCar(c, dt, ranked) {
   // at every OVERALL SPEED setting (vstd-invariant A13). Never while the pit
   // limiter holds the car (pits.held: entry line to exit) — a queue in the lane
   // is inside OT_GAP (docs/research/PIT-NEXT-STEPS-2026-09.md §4e).
-  OvertakeMode.lines(c, track, gapAhead, otOpen && !pitHeld, detected);   // no detection-line EARN in the lane either
+  OvertakeMode.lines(c, track, gapAhead, otOpen && !pitHeld, detected, isQuali() && otEnabled());   // no detection-line EARN in the lane either; qualifying is an LTCS (B7.2.3(b))
   const otGate = otEnabled() && !c.finished && !pitHeld, otFast = vStd(c.speed) > OT_MIN_SPEED;
   OvertakeMode.arm(c, otGate, otFast);
   const fire = c.human ? (c.local ? Input.consumeOvertake() : !!inp.overtake)
@@ -5960,7 +5979,7 @@ function updateCarLateral(c, dt, ranked, S) {
       if (!c.passOf) overtake = moveOn && AiCorridor.planFor(_aiOtPull, c, blocker, cars, track.total, CLEAR) ? AiDrive.otPull(_aiOtPull) : 0;   // this blocker, scored (AiCorridor.planFor)
     }
     else c.atkOn = c.atkWant = false;
-    if (c.passOf && raceCtl.level >= FLAG.VSC) c.passOf = null;   // a move under way when the SC/VSC comes out is abandoned
+    if (c.passOf && (raceCtl.level >= FLAG.VSC || aiYellowHold(c, c.passOf))) c.passOf = null;   // a move under way when the SC/VSC or a local yellow comes out is abandoned
     if (c.passOf) overtake = AiDrive.passTarget(c.passOf._snapX, c.passSide, CLEAR, hw) - targetX;
     // LET PASS moves aside instead of defending; the `!letPass` below is what
     // stops the AI covering a line it has already decided to concede.

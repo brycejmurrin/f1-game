@@ -21,6 +21,7 @@ import vm from "node:vm";
 import { createRequire } from "node:module";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { symbolSource } from "../helpers/game-source.mjs";
 
 const ctx = vm.createContext({});
 vm.runInContext(readFileSync(join(ROOT, "js/race/sporting-regs.js"), "utf8"), ctx, { filename: absSrc("js/race/sporting-regs.js") });
@@ -31,6 +32,15 @@ const log = (...codes) => codes.map((code, i) => ({ code, lap0: i * 5, lap1: nul
 
 // ── 1. TWO DRY COMPOUNDS ────────────────────────────────────────────────────
 
+test("#10588 R2: the wet-tyre waiver is that car's stint log, not the other car's", () => {
+  const wet = { driverId: "w", tyreLog: log("M", "I"), penalty: 0 };
+  const dry = { driverId: "d", tyreLog: log("M"), penalty: 0 };
+  const out = R.applyCompoundRule([wet, dry], { applies: true });
+  assert.equal(out.map((c) => c.driverId).join(","), "d");
+  assert.equal(wet.dsq, undefined, "B6.3.6: an intermediate set lifts only the car that used it");
+  assert.equal(dry.dsq, "one dry compound");
+});
+
 test("one dry compound is short; two different ones are not; a wet set lifts the rule", () => {
   assert.equal(R.compoundShort(log("M")), true, "a no-stop race");
   assert.equal(R.compoundShort(log("M", "M")), true, "a stop onto the SAME compound is still one");
@@ -40,6 +50,112 @@ test("one dry compound is short; two different ones are not; a wet set lifts the
   assert.equal(R.compoundShort(null), true, "no log is no second compound");
   // compoundsRun stays module-local; compoundShort covers the dry-count rule.
   assert.equal(R.compoundShort(log("S", "M", "S")), false, "two distinct dry compounds: not short");
+});
+
+test("#10588 C2: a place gained in a local yellow is warned, then +5 s", () => {
+  const me = { prog: 10, code: "PLY" }, them = { prog: 20, code: "AAA" };
+  const back = R.createYellowWatch(5);
+  assert.equal(back.tick(me, [me, them], true, 0.1), null, "the first sample only primes");
+  me.prog = 30;
+  assert.equal(back.tick(me, [me, them], true, 0.1).type, "warn");
+  me.prog = 5;
+  assert.equal(back.tick(me, [me, them], true, 0.1).type, "cleared", "giving the place back cancels it");
+
+  const held = R.createYellowWatch(1);
+  const a = { prog: 10 }, b = { prog: 20 };
+  held.tick(a, [a, b], true, 0);
+  a.prog = 30;
+  assert.equal(held.tick(a, [a, b], true, 0).type, "warn");
+  const pen = held.tick(a, [a, b], true, 1.1);
+  assert.equal(pen.type, "penalty");
+  assert.equal(pen.sec, 5);
+  R.addPenalty(a, "caution-pass", pen.sec, "overtaking under yellow");
+  assert.equal(a.penalty, 5);
+
+  const green = R.createYellowWatch(5);
+  const c = { prog: 10 }, d = { prog: 20 };
+  green.tick(c, [c, d], false, 0);
+  c.prog = 30;
+  assert.equal(green.tick(c, [c, d], false, 0.1), null, "outside the yellow sector nothing is owed");
+});
+
+test("#10588 C2: a stricken car and a place taken back are not a yellow offence, and a later pass still is", () => {
+  const me = { prog: 10 }, slow = { prog: 20, stricken: true };
+  const fair = (o) => !!o.stricken;
+  const skip = R.createYellowWatch(5, fair);
+  skip.tick(me, [me, slow], true, 0);
+  me.prog = 30;
+  assert.equal(skip.tick(me, [me, slow], true, 0.1), null, "passing a stricken car is legal");
+
+  const me2 = { prog: 30 }, them = { prog: 10 };
+  const back = R.createYellowWatch(5);
+  back.tick(me2, [me2, them], true, 0);
+  me2.prog = 10; them.prog = 30;
+  assert.equal(back.tick(me2, [me2, them], true, 0.1), null, "they came past us");
+  me2.prog = 40; them.prog = 20;
+  assert.equal(back.tick(me2, [me2, them], true, 0.1), null, "taking the place back is not a second offence");
+
+  const again = R.createYellowWatch(1);
+  const a = { prog: 15 }, b = { prog: 20 }, c = { prog: 30 };
+  again.tick(a, [a, b, c], true, 0);
+  a.prog = 25;
+  assert.equal(again.tick(a, [a, b, c], true, 0).type, "warn");
+  assert.equal(again.tick(a, [a, b, c], true, 1.1).type, "penalty");
+  a.prog = 40;
+  assert.equal(again.tick(a, [a, b, c], true, 0).type, "warn", "a later pass in the same yellow is still charged");
+  again.reset();
+  const e = { prog: 40 };
+  a.prog = 10;
+  again.tick(a, [a, e], true, 0);
+  a.prog = 50;
+  assert.equal(again.tick(a, [a, e], true, 0).type, "warn", "a new race can be charged again");
+});
+
+test("#10840: a yellow place still owed at a red-flag restart is charged by settle(), not wiped", () => {
+  const w = R.createYellowWatch(5);
+  const a = { prog: 10 }, b = { prog: 20 };
+  w.tick(a, [a, b], true, 0);
+  a.prog = 30;
+  assert.equal(w.tick(a, [a, b], true, 0.1).type, "warn");
+  const ev = w.settle();
+  assert.deepEqual([ev.type, ev.n, ev.sec], ["penalty", 1, 5], "the owed place is charged at the flat yellow tariff");
+  assert.equal(w.info().owed, 0, "and the debt is cleared");
+  assert.equal(w.settle(), null, "nothing owed: nothing to charge");
+  const red = symbolSource("function redFlagRestart(");
+  const at = red.indexOf("yellowPassCall(yellowWatch.settle())"), exit = red.indexOf("Scopes.exit(\"race\", { why: \"restart-red\"");
+  assert.ok(at > 0 && at < exit, "redFlagRestart charges the owed yellow place before the pass-watch scope exit resets it");
+});
+
+// game.js's own yellowPassCall / scPassCall with a stub net session (#10840 review blocker): a pass charged at
+// the flag missed the finishing LAP, so either watch must resend the ledger with the penalty (#10267).
+function passCalls(finished) {
+  const src = ["function penLap(", "function yellowPassCall(", "function scPassCall("].map(symbolSource).join("\n");
+  const sent = [];
+  const c = vm.createContext({
+    player: { penalty: 0, penaltyWhy: null, lap: 12, code: "PLY", local: true, finished }, resultT: 9, soundOn: false,
+    Log: { info() {} }, announce() {}, raceCtl: { level: 1 }, SportingRegs: R,
+    yellowWatch: { info: () => ({ owed: 0 }) }, scWatch: { info: () => ({ owed: 0 }) },
+    netPlay: { active: () => true, reportLap: (d) => sent.push(d), penWire: (p) => ({ pen: p.penalty, pw: p.penaltyWhy }) },
+  });
+  vm.runInContext(src + "\nthis.yellow = yellowPassCall; this.sc = scPassCall;", c, { filename: "game.js:pass-calls" });
+  return { c, sent };
+}
+test("#10840: a yellow pass charged at the flag in a friend race resends the ledger with the penalty", () => {
+  const { c, sent } = passCalls(true);
+  c.yellow({ type: "penalty", n: 1, sec: 5 });
+  assert.equal(sent.length, 1, "one LAP resend");
+  assert.deepEqual([sent[0].lap, sent[0].invalid, sent[0].pen, sent[0].pw], [12, true, 5, "overtaking under yellow"]);
+  c.sc({ type: "penalty", n: 1, sec: 5 });
+  assert.equal(sent.length, 2, "the SC watch shares the same resend");
+  assert.equal(sent[1].pen, 10, "carrying the running total");
+  const mid = passCalls(false);
+  mid.c.yellow({ type: "penalty", n: 1, sec: 5 });
+  assert.equal(mid.sent.length, 0, "mid-race, the next LAP carries it");
+  const guest = passCalls(true); guest.c.player.local = false;
+  guest.c.yellow({ type: "penalty", n: 1, sec: 5 });
+  const solo = passCalls(true); solo.c.netPlay.active = () => false;
+  solo.c.yellow({ type: "penalty", n: 1, sec: 5 });
+  assert.deepEqual([guest.sent.length, solo.sent.length], [0, 0], "not our car, or no friend race: nothing to send");
 });
 
 test("the verdict: DSQ in a race the rule covers, 30 s if it ended suspended, nothing otherwise", () => {

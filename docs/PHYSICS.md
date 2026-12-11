@@ -370,6 +370,23 @@ Sources: formula1.com "All you need to know about F1's new power units" (detecti
 point nominally the final corner, +0.5 MJ, following lap only); the-race.com
 "Boost, overtake mode, active aero — key 2026 F1 terms explained".
 
+**The 0.5 MJ figure is a separate deploy pot, and the taper band is game balance.**
+`OT_MJ` (0.5) lives in `c.otE`, not in the battery: one push of `otTimeFor(c)`
+seconds above the normal taper. Technical article C5.2.10's extra energy is a
+recharge into the single store; this pot is the game's model of that allowance
+(`js/race/overtake-mode.js`). `TAPER_LO` 41 m/s is about 148 km/h and `TAPER_HI`
+53 m/s about 191 km/h, floored at `TAPER_FLOOR` 0.35 (`js/physics/consts.js`,
+`PaceMath.taperAt`). That band is where deploy is meant to matter in the game.
+It is not the 2026 electrical curve, which stays flat to about 290 km/h and
+then falls to zero at about 345 km/h.
+
+**Qualifying may use Overtake; Time Trial may not.** Qualifying is a lap-time
+session (sporting B7.2.3(b)): `otEnabled()` is on from the start of the session,
+and the 0.5 MJ pot is granted once per lap with no car ahead. Time Trial is a
+solo game mode, not an FIA session, and `otEnabled()` stays false there. A race
+is unchanged: off until the leader starts lap 2, off under the Safety Car, off
+in low grip.
+
 `otEnabled()` (a game.js delegate to `RaceControl`, `js/race/race-control.js`) is the race-wide gate — it reads `ranked[0].lap` (the
 LEADER's, because a field-wide switch is what race control throws, and it is
 O(1) since `ranked` is already sorted), `caution.level` and `lowGrip()`.
@@ -1068,6 +1085,19 @@ racing line would reach the player (§Curvature channels), so the flat cap stays
 alone was only an acceleration ceiling, and the field was still rolling at the
 restart.
 
+**Lapped cars do not unlap behind the Safety Car.** Sporting B5.13.4(c) sends
+"LAPPED CARS MAY NOW OVERTAKE" and lights the Safety Car green so cars the
+leader has lapped can pass the field and rejoin at the back of the queue. The
+game does not run that procedure: a lapped car stays a lap down, lead-lap cars
+are not told to hold the racing line, and there is no such message. The queue
+(`scQueueFrac`) is the whole Safety Car model.
+
+**"SAFETY CAR IN THIS LAP" and "VSC ENDING" go out before the flag drops.**
+A VSC or Safety Car that race control is about to withdraw announces that
+message while the flag is still showing (B5.12.4, B5.13.6; the storm path keeps
+its own "STORM EASING — SAFETY CAR IN THIS LAP"). Passing stays on the caution
+watch until the level actually falls, so the message is not the green.
+
 ### Car-to-car contact: what a touch costs
 
 The resolver (`Collide.resolveCollisions` → `_colResolvePair` / `_colSepPair`,
@@ -1295,10 +1325,12 @@ gated on the TYRE WEAR race setting (`off` / `light` / `real`), which **ships
   (wet, rain), so in rain they sit on their window and out-grip a slick, and on
   a dry track they run hot. Slicks settle 2-5 °C under their optimum because the
   cooling solve omits the surface-to-carcass drain (`EXCH`).
-- **A fresh set comes out of blankets at 70 °C, below its window.** That is the
+- **A fresh slick comes out of blankets at 70 °C, an intermediate at 60 °C, and a wet at ambient (no blanket).** The slick and the intermediate both start below their windows. That is the
   out-lap, and it is the counterweight the undercut needs — without it a stop is
   free and therefore always correct, which is a worse game than the one with the
-  trade in it.
+  trade in it. FIA C10.8.4 says what a blanket may be, not the set-point; the
+  60 °C intermediate and the unblanketed wet are the 2026 tyre-supplier practice
+  the rules batch adopted. A qualifying set is still put on at its optimum.
 - **Wear is per-axle, as a bias on one integration.** Braking loads the front
   (and brake bias says how much), traction loads the rear; the two shares
   average to exactly 1, so `c.tyreWear` — what the planner, the AI, the HUD and
