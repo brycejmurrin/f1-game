@@ -18,6 +18,7 @@ import cp from "node:child_process";
 import { ROOT } from "../helpers/root.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
+import { nodeRun } from "../helpers/node-run.mjs";
 
 
 function pngRGBA(w, h, rgba) {
@@ -449,9 +450,8 @@ test("the importer refuses a buffer or image uri that leaves the pack, and a --p
   const tmp = mkTmpDir("apex-imp-");
   const src = path.join(tmp, "pack"), out = path.join(tmp, "out");
   fs.mkdirSync(src, { recursive: true }); fs.mkdirSync(out, { recursive: true });
-  const run = (dir, prefix = "t_") => cp.spawnSync(process.execPath,
-    [path.join(ROOT, "tools", "gen", "import-models.mjs"), dir, "--height", "12", "--prefix", prefix],
-    { env: { ...cleanEnv(), APEX_PACK_DIR: out }, encoding: "utf8" });
+  const run = (dir, prefix = "t_") => nodeRun(path.join(ROOT, "tools", "gen", "import-models.mjs"),
+    [dir, "--height", "12", "--prefix", prefix], { APEX_PACK_DIR: out });
   try {
     buildFixture(src);
     // The bin and a red palette sit OUTSIDE the pack; the glTF points at them with ../
