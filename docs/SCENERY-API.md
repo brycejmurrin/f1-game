@@ -48,7 +48,10 @@ irregularly spaced, so a window authored as a lap fraction lands hundreds of
 metres from where it was meant (baku's 0.8232-0.8825 lands at arc 0.736-0.776).
 Convert an arc position to its control-index fraction before authoring a window.
 `ease` is the soft blend shoulder in the same index fraction (default `0.025`).
-Zones are remapped with `startFrac`/`reverse` like elevations.
+Zones are SOURCE-frame fractions remapped about the def's own `startFrac`/`reverse`
+(`TrackSpace.range(def, s0, s1, "source")`), NOT about `sceneryStartFrac` as elevations
+and bridges are: on a def with both, author zones in the `startFrac` frame
+(`tests/unit/hw-zones.test.mjs`).
 
 ---
 

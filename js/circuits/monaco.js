@@ -81,6 +81,7 @@
       { s: 0.5587, halfM: 223, rise: -1.6 },   // harbour chicane
       { s: 0.4190, halfM: 463, rise: -2.9 },   // pool
     ],
+    // hwZones frame: about startFrac, not sceneryStartFrac (hw-zones.test.mjs).
     // hwZones are SOURCE index fractions (TrackSpace.range "source": racing
     // index = 0.2516 - s), then interpolated by arc; the arc windows below are
     // MEASURED on the built hw (full-narrow span, re-measured 2026-11-10 after
