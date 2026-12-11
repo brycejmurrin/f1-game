@@ -4,6 +4,10 @@
 
 `(tree) eagerCodeBytes` 4058557 → **4058616** (+59). Deliberate raise past the absorb: `js/car/car-wheels.js` scales the compound-stripe and spin-blur gates by `FieldLod.lensK2(fovY)` (one distance, two gates) so a narrow TV lens agrees with the LOD tier.
 Fragment: `ratchets.d/cursor--wheel-blur-lens-gate-d6a9.json`.
+## 2026-12-10 — PR #<n> (cursor/garage-livery-preview-4c1e7a): garage fin preview and a kept pattern taper (#10864)
+
+`(tree) eagerCodeBytes` 4061573 → **4061713** (+140). Inside the 5000 B absorb. The cold cover cancels its queued frame (`js/garage/prebuild.js`) and `pickLivery` keeps a numeric 0 (`js/car/custom-liveries.js`). `finHandoff` and `coverBind` leave the mesh-free draft set.
+Fragment: `ratchets.d/cursor--garage-livery-preview-4c1e7a.json`.
 
 ## 2026-12-10 — PR #10599 (claude/career-dsq-predicate-10580): one DSQ predicate, Career.scored (#10580)
 
