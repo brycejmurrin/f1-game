@@ -776,6 +776,7 @@ var RadioVoice = (function () {
       const hold = pack ? pack.remaining("spotter") : 0;
       if (hold > 0) lead = Math.max(+lead || 0, Number.isFinite(hold) ? hold + 0.08 : SPOTTER_DECODE_LEAD_S);
       const p = plan({ msg, life, kind, lead, enabled: on, soundOn: audioOn(G), state: G.state, preRace: !!preRace, api: true, volume, tune, noVoice: !!api && !recordedOk() && noVoice() });
+      if (p.speak) p.enabled = on;
       last = { text: p.text, reason: p.reason || "spoke", rate: p.rate, budgetMs: p.budgetMs, leadMs: p.leadMs, secs: p.secs || 0 };
       // A card that will not be spoken still REPLACES the one on screen: its
       // words stop with it (and its deadline, which would later cut this card's
@@ -882,7 +883,7 @@ var RadioVoice = (function () {
       current = u;
       u.onstart = () => {
         started++;
-        if (u === current && p.squelchEpoch === squelchEpoch && canSpeak({ soundOn: audioOn(G), enabled, volume }) && u.volume > 0
+        if (u === current && p.squelchEpoch === squelchEpoch && canSpeak({ soundOn: audioOn(G), enabled: p.enabled, volume: p.volume }) && u.volume > 0
             && (!a.ctxGen || a.ctxGen() === focusGen)
             && GameAudio && GameAudio.setVoiceFocusHold) GameAudio.setVoiceFocusHold(true, u);
       };
