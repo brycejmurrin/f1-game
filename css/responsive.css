@@ -326,7 +326,8 @@ body:not(.hud-hidden) #hud-restore { display: none; }
 :root[data-appearance-peek] #pmsettings::backdrop { background: transparent; }
 :root[data-appearance-peek] #pmsettings > * { opacity: 0.14; transition: opacity var(--dur-1); }
 :root[data-appearance-peek][data-motion="reduce"] #pmsettings > * { transition: none; }
-:root[data-appearance-peek] #pmsettings :focus-visible { outline-color: transparent; }   /* a ring would read through the ghost; it returns with the page */
+/* Keyboard focus must not vanish for the whole peek (#10977): the focused control keeps a solid 2px ring, ghosted with its page. */
+:root[data-appearance-peek] #pmsettings :focus-visible { outline-style: solid; outline-color: var(--focus); }
 /* Title edit: groups drag; #tl-editor stays unzoomed (its handle tracks a corner). */
 :root[data-tl-edit] :is(#menu-buttons, #menu-brand, #tl-art) {
   outline: 2px dashed color-mix(in oklab, var(--text) 55%, transparent);

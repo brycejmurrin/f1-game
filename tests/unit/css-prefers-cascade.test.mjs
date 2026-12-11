@@ -171,3 +171,23 @@ test("the root color scheme follows the selected Appearance theme", () => {
   assert.match(css, /:root\[data-ui-theme="system"\]\s*\{\s*color-scheme\s*:\s*dark\s+light\s*;/s,
     "SYSTEM must advertise both palettes so OS changes remain coherent");
 });
+
+test("#10977: no scrim-in entrance is reachable under html[data-motion=reduce]", () => {
+  // The responsive.css backstop matches .screen DESCENDANTS only; the .dim dialogs are body-level, so every
+  // scrim-in selector carries its own data-motion gate.
+  const hits = files.flatMap((f) => parseCss(f.text).filter((r) => /\banimation(-name)?\s*:[^;]*\bscrim-in\b/.test(r.body))
+    .flatMap((r) => splitTop(r.selector, ",").map((sel) => ({ file: f.name, line: r.line, sel }))));
+  assert.ok(hits.some((h) => h.file === "components.css" && /\.screen\.dim$/.test(h.sel)), "the .screen.dim scrim rule is found");
+  const open = hits.filter((h) => !/:root:not\(\[data-motion="reduce"\]\)/.test(h.sel));
+  assert.deepEqual(open.map((h) => `${h.file}:${h.line} ${h.sel}`), [], "gate it with :root:not([data-motion=\"reduce\"])");
+});
+
+test("#10977: no appearance-peek rule hides the focus ring without a replacement", () => {
+  const peek = files.flatMap((f) => parseCss(f.text).filter((r) => /data-appearance-peek/.test(r.selector) && /:focus/.test(r.selector))
+    .map((r) => ({ where: `${f.name}:${r.line}`, decls: new Map(declarations(r.body)) })));
+  assert.ok(peek.length, "the peek re-asserts its focus ring");
+  for (const { where, decls } of peek) {
+    assert.equal(decls.get("outline-color"), "var(--focus)", `${where}: the ring is painted in --focus, never transparent`);
+    assert.equal(decls.get("outline-style"), "solid", `${where}: the ring keeps a style`);
+  }
+});

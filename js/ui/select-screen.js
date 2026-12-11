@@ -777,9 +777,9 @@ function trackTile(t, i, opts) {
   row.dataset.trackIdx = String(i);
   row.dataset.kind = t.custom ? "custom" : classic ? "classic" : t.night ? "night" : t.street ? "street" : "season";
   row.setAttribute("aria-label", t.name);
-  // Calendar tooltips use data-tip so they do not cover the adjacent tile.
+  // Calendar tooltips use data-tip so they do not cover the adjacent tile; the read-only div takes Tab (#10977).
   const tip = t.name + (t.country ? " · " + t.country : "");
-  if (opts && opts.readOnly) row.dataset.tip = tip;
+  if (opts && opts.readOnly) { row.dataset.tip = tip; row.tabIndex = 0; }
   else row.title = tip;
   const fl = document.createElement("span");
   fl.className = "track-row-meta";

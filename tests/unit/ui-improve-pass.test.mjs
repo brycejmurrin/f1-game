@@ -907,7 +907,7 @@ test("track select + circuit detail: readable selected title, sheet chrome, wrap
   assert.match(maps, /wrap:\s*z\.end > total/, "activationZones marks a run past S/F");
   const nav = code("js/ui/menu-nav.js");
   assert.match(nav, /if \(overStrip\) \{/, "wheel over #sel-tracks pans the strip before the ancestor walk");
-  assert.match(menus, /opts && opts\.readOnly\) row\.dataset\.tip/,
+  assert.match(menus, /opts && opts\.readOnly\) \{? ?row\.dataset\.tip/,
     "season calendar tiles use data-tip, not native title over the neighbour");
   assert.equal(decl(sel, '#sel-tracks[data-mode="season"]', "padding-inline"), "var(--pad)");
   assert.equal(decl(sel, '#sel-tracks[data-mode="season"]', "scrollbar-color"),
@@ -939,6 +939,9 @@ test("track select + circuit detail: readable selected title, sheet chrome, wrap
   assert.ok(rulesFor(sel, /data-tip\]:hover::before/).every((r) =>
     r.context.some((c) => /hover\s*:\s*hover/.test(c))),
     "season data-tip :hover is gated; :active is the touch twin");
+  assert.ok(rulesFor(sel, /data-tip\]:focus-visible::before/).some((r) =>
+    !r.context.some((c) => /hover\s*:\s*hover/.test(c)) && /data-tip\]:active::before/.test(r.selector)),
+    "#10977: :focus-visible is the keyboard twin, ungated, beside :active");
   assert.match(menus, /function snapTrackToFilter/, "CLASSICS (and the other chips) snap the hero onto a visible tile");
   assert.match(menus, /function trackInFilter/, "filter membership is one helper for the strip and the snap");
   assert.match(tmSrc, /fmtElev/, "sparkline labels keep the minus on a trough");
