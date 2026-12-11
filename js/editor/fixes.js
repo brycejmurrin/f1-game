@@ -313,6 +313,10 @@ const TrackFixes = (function () {
       if (add.length) ins.set(w(i), add);
     }
     if (!ins.size) return null;
+    // Up to 2 inserts per segment over 6 segments: never hand back more than ptsMax (#10643 E1).
+    let added = 0;
+    ins.forEach((a) => { added += a.length; });
+    if (N + added > (LIM().ptsMax || PTS_CAP)) return null;
     const out = [], pairs = [];
     pts.forEach((p, i) => { pairs.push([i, out.length]); out.push(p); if (ins.has(i)) out.push(...ins.get(i)); });
     return { design: rebuilt(d, pts, out, pairs), msg: "Evened out the points into the corner at " + km(issue.s) };
