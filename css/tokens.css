@@ -239,12 +239,13 @@
   --dim: #bdbdca; /* APCA Lc 67 on --bg, >= 60 on the HUD plate (#4258) */
   --hud-glance: color-mix(in oklab, var(--text) 68%, var(--dim));
   /* Capacitor Android (SystemBars insetsHandling "css") injects
-     --safe-area-inset-*; the WebView's env() can read 0 there (G463). max():
-     an injected 0 never hides a real env() inset. */
-  --sal: max(var(--safe-area-inset-left, 0px), env(safe-area-inset-left, 0px));
-  --sar: max(var(--safe-area-inset-right, 0px), env(safe-area-inset-right, 0px));
-  --sat: max(var(--safe-area-inset-top, 0px), env(safe-area-inset-top, 0px));
-  --sab: max(var(--safe-area-inset-bottom, 0px), env(safe-area-inset-bottom, 0px));
+     --safe-area-inset-*; the WebView's env() can read 0 there (G463). No max():
+     a custom property's computed value keeps max() unresolved, and
+     the safe-insets reader in js/ui/dom.js parses these four as px. */
+  --sal: var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
+  --sar: var(--safe-area-inset-right, env(safe-area-inset-right, 0px));
+  --sat: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+  --sab: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
   /* ---- safe-area layout tokens ----------------------------------------
      The shell ships `viewport-fit=cover`, so the viewport spans the WHOLE
      screen — notch, Dynamic Island and home indicator included. Every

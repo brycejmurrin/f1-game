@@ -196,7 +196,8 @@ test("G463: tokens.css reads Capacitor's --safe-area-inset-* alongside env()", (
     const m = /^\s*--(sa[lrtb]):\s*(.*);\s*$/.exec(line);
     if (m) tokens[m[1]] = m[2];
   }
-  const want = (side) => `max(var(--safe-area-inset-${side}, 0px), env(safe-area-inset-${side}, 0px))`;
+  // A plain var()/env() chain: it computes to a px length Dom.safeInsets() can parse (max() would not).
+  const want = (side) => `var(--safe-area-inset-${side}, env(safe-area-inset-${side}, 0px))`;
   assert.deepEqual(tokens, { sal: want("left"), sar: want("right"), sat: want("top"), sab: want("bottom") });
 });
 
