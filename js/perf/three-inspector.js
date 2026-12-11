@@ -10,7 +10,7 @@ const ThreeInspector = (function () {
 
   const URL_ID = "three/addons/inspector/Inspector.js";
   const CLOSE_ID = "three-inspector-close";
-  const CLOSE_CSS = "position:fixed;right:6px;top:6px;z-index:10001;width:32px;height:32px;padding:0;" +
+  const CLOSE_CSS = "position:fixed;right:max(6px, env(safe-area-inset-right, 0px));top:max(6px, env(safe-area-inset-top, 0px));z-index:10001;width:32px;height:32px;padding:0;" +
     "border-radius:16px;border:1px solid #888;background:rgba(0,0,0,.7);color:#fff;font:16px/1 sans-serif;" +
     "cursor:pointer;pointer-events:auto;touch-action:manipulation";
 
