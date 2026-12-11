@@ -54,7 +54,7 @@ const NetLobby = (function () {
     const PEER_ONE = "peer";
     // Rates (per connection, per window) are NetWire.RATES: roster 5, QUALI + QLIVE
     // together 12 (a guest's relay link 48), qabort 2 — a guest leaves the sheet once.
-    const QABORT = NetWire.LOBBY_EV.QABORT;   // guest→host "left quali sheet" (lobby-local, declared in wire-schema.js)
+    const QABORT = NetWire.LOBBY_EV.QABORT;   // bidirectional quali cancel (lobby-local; wire-schema.js)
     const QGO = NetWire.LOBBY_EV.QGO;         // host→guest "quali is over, I am starting the race"
     let qualiAborted = false;  // this guest backed out of friend quali and is waiting in the room for the host
     const _peers = new Map();
@@ -809,7 +809,7 @@ const NetLobby = (function () {
       // Rate-gated per connection like QUALI: each one is relayed to every other guest.
       NetWire.on(made, QABORT, () => {
         if (role === "guest") {
-          if (friendQualifying) qualiAborted = true;
+          if (friendQualifying) releaseFriendQualiUI();
           return;
         }
         if (role !== "host" || !friendQualifying) return;
@@ -2106,16 +2106,22 @@ const NetLobby = (function () {
     // that wipes _peers — and do NOT cancel() — that tears the RTC down.
     // Just put the waiting room back on screen and mark netRoom so garage /
     // race-settings return here instead of starting a solo GP.
-    function abortQuali() {
-      friendQualifying = false; starting = false;
-      if (role === "guest") qualiAborted = true;
-      if (role === "guest" || role === "host") broadcast(QABORT, null);
+    function releaseFriendQualiUI() {
+      friendQualifying = false;
+      starting = false;
+      qualiAborted = true;
+      if (qn().takeGoCallback) qn().takeGoCallback();
+      else if (qn().resetSoft) qn().resetSoft();
       if (rs().setNetRoom) rs().setNetRoom(true);
       const e = els();
       if (e.screen) e.screen.hidden = false;
       show("room");
       renderRoom();
       say("Qualifying cancelled.");
+    }
+    function abortQuali() {
+      releaseFriendQualiUI();
+      if (role === "guest" || role === "host") broadcast(QABORT, null);
       Log.info("net", "lobby abortQuali");
       return true;
     }

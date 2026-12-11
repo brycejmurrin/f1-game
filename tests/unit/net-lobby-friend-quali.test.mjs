@@ -376,6 +376,19 @@ test("quitting an unfinished friend qualifying with a deleted lap reports NO TIM
 });
 
 // bug-hunt 2 follow-ups: a guest's BACK from the quali sheet, and the host-side relay cap.
+test("#11010: a role-bound guest NetSession accepts host qabort on the wire", () => {
+  const [hostT, guestT] = NetTransport.loopback({ latencyMs: 0 });
+  const guest = NetSession.create({ transport: guestT, role: "guest" });
+  const host = NetSession.create({ transport: hostT, role: "host" });
+  const got = [];
+  guest.onEvent("qabort", () => got.push(1));
+  assert.equal(host.sendEvent("qabort", null), true);
+  const now = performance.now();
+  host.pump(now);
+  guest.pump(now);
+  assert.equal(got.length, 1, "host qabort must not be dropped at guest ingress (role)");
+});
+
 test("#11010 G337: host abortQuali broadcasts qabort to connected guests", async () => {
   const { lobby, far } = await hostUp(async () => ({ ok: true }));
   const got = [];

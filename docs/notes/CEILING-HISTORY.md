@@ -1,5 +1,11 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-11 — PR #11086 (cursor/netplay-r10-d225e7): #11010 QABORT guest release and wire-schema
+
+`js/net/lobby.js lines` 2369 → **2375** (+6). Deliberate raise past the absorb: shared `releaseFriendQualiUI` for host cancel and guest ingress.
+`(tree) assertPinsAll` 11149 → **11150** (+1). Deliberate raise past the absorb: #11010 wire and guest-release runtime tests.
+Fragment: `ratchets.d/cursor--netplay-r10-d225e7.json`.
+
 ## 2026-12-11 — PR #<n> (cursor/ui-flows-r9-a3f1c2): UI flows R9 #11034 (pause shield, settings stack, parc wire, arranger Esc, daily streak)
 
 `(tree) assertPins` 8615 → **8617** (+2). Deliberate raise past the absorb: two new unit pins for settings lazy-stack and parc `wireLayer` coverage.
