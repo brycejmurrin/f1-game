@@ -90,11 +90,14 @@ const NetBytes = (function () {
           const { done, value } = await reader.read();
           if (done) break;
           const bytes = value instanceof Uint8Array ? value : new Uint8Array(value);
-          total += bytes.byteLength;
-          if (total > maxBytes) {
+          if (total + bytes.byteLength > maxBytes) {
+            const room = maxBytes - total;
+            if (room > 0) chunks.push(bytes.subarray(0, room));
+            total = maxBytes;
             try { await reader.cancel("body too large"); } catch (_) { /* already settled */ }
             return { tooBig: true, text: null };
           }
+          total += bytes.byteLength;
           chunks.push(bytes);
         }
       } finally {

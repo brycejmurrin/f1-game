@@ -53,11 +53,11 @@ function boot({ joinMs, listenMs, stableMs, throwUrls, checkMs, noRelayMs, relay
   // The two vendored Trystero helpers the exchange calls, with Trystero's
   // own REQ shape (kinds / since / #x), so the test proves what is stripped.
   const mod = {
-    subscribe: (subId, topic) => JSON.stringify(["REQ", subId, { kinds: [22222], since: Math.floor(Date.now() / 1000), "#x": [topic] }]),
+    subscribe: (subId, topic) => JSON.stringify(["REQ", subId, { kinds: [topicToKind(topic)], since: Math.floor(Date.now() / 1000), "#x": [topic] }]),
     createEvent: async (topic, content) => {
       const n = ++signs.n;
       if (n === 1 && firstHeld) await firstHeld;
-      return JSON.stringify(["EVENT", { id: "id" + n + "-" + Math.random().toString(36).slice(2), kind: 22222, content, tags: [["x", topic]] }]);
+      return JSON.stringify(["EVENT", { id: "id" + n + "-" + Math.random().toString(36).slice(2), kind: topicToKind(topic), content, tags: [["x", topic]] }]);
     },
   };
   const sb = {
@@ -100,13 +100,17 @@ function roomEvent(topic, contentB64, createdAt, kind, tags) {
   return {
     content: contentB64,
     created_at: createdAt,
-    kind: kind ?? 22222,
+    kind: kind ?? topicToKind(topic),
     tags: tags ?? [["x", topic]],
   };
 }
 
 async function offerTopic(h) {
   return h.NetRendezvous.topic("ABCDEF", "offer");
+}
+
+function topicToKind(topic) {
+  return topic.split("").reduce((a, c) => a + c.charCodeAt(0), 0) % 10000 + 20000;
 }
 
 test("a WebSocket constructor throw schedules the same backoff retry as onclose", async () => {

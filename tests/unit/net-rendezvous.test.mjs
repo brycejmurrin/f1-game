@@ -404,21 +404,24 @@ test("#11016: a 2 MB relay body returns relay error without reading more than th
   NetRendezvous.setUrl("https://relay.test");
   const cap = 12800;
   let bytesRead = 0;
-  const huge = "x".repeat(2 * 1024 * 1024);
+  const hugeLen = 2 * 1024 * 1024;
   globalThis.fetch = async () => ({
     ok: true,
     status: 200,
-    headers: { get: (name) => (String(name).toLowerCase() === "x-apex-rendezvous" ? "3" : null) },
+    headers: {
+      get: (name) => {
+        const n = String(name).toLowerCase();
+        if (n === "x-apex-rendezvous") return "3";
+        if (n === "content-length") return String(hugeLen);
+        return null;
+      },
+    },
     body: {
       getReader() {
-        let off = 0;
         return {
           async read() {
-            if (off >= huge.length) return { done: true, value: undefined };
-            const n = Math.min(65536, huge.length - off);
-            off += n;
-            bytesRead += n;
-            return { done: false, value: new TextEncoder().encode(huge.slice(off - n, off)) };
+            bytesRead += 1;
+            throw new Error("must not read a body when content-length exceeds the cap");
           },
           async cancel() {},
           releaseLock() {},
@@ -430,7 +433,7 @@ test("#11016: a 2 MB relay body returns relay error without reading more than th
     const res = await NetRendezvous.get(NetRendezvous.makeCode(), "offer");
     assert.equal(res.ok, false);
     assert.equal(res.error, "relay");
-    assert.ok(bytesRead <= cap + 65536, `client read ${bytesRead} bytes`);
+    assert.equal(bytesRead, 0, "content-length over the cap rejects before streaming");
   } finally {
     globalThis.fetch = nativeFetch;
     NetRendezvous.setUrl(previousUrl);
