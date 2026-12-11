@@ -251,6 +251,17 @@ var SimState = (function () {
     restore: (d) => { const r = lapBag(); if (r && typeof d === "boolean") r.sectorValid = d; },
   });
 
+  // THE PIT WALL'S STEP MEMO (#10752): js/race/pit-strategy.js keeps its per-step flag, caution, tread, wetness
+  // and reference-lap reads in one record, and hands its owner out per G (PitStrategy.stepMemo; PitLane rebuilds
+  // PitStrategy per session and the newest instance wins). Neutral between steps (the bracket is off, and a
+  // restore forces it off), so a restore can never feed a stale read into a step; the round trip keeps it exact.
+  const pitMemo = (G) => (G && typeof PitStrategy !== "undefined" ? PitStrategy.stepMemo(G) : null);
+  register("pitStep", {
+    capture: (G) => { const m = pitMemo(G); return m ? m.capture() : null; },
+    restore: (d, G) => { const m = pitMemo(G); if (m && d) m.restore(d); },
+    clear: (G) => { const m = pitMemo(G); if (m) m.clear(); },
+  });
+
   return Object.freeze({ register, names, has, describe, capture, restore, clear, VERSION, LIFE,
     jsonClone, captureCar, applyCar, KEEP_FORWARD, RUNTIME, DEEP, STATE, STATIC });
 })();

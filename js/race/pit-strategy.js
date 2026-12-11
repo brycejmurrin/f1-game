@@ -9,6 +9,7 @@ var PitStrategy = (function () {
 
   const clamp = M4.clamp;
   const { STRAIGHT_V } = PitGeom;
+  const _memoOf = new WeakMap();   // G → its newest PitStrategy's step memo: SimState "pitStep" reads stepMemo(G) (#10752)
 
   /** `lane`: the PitLane instance's own reads and writes this half calls (all hoisted declarations there). */
   function create(G, lane) {
@@ -23,7 +24,8 @@ var PitStrategy = (function () {
      *  is a few per cent off pole (fuel, tyres, no tow): 1.03 puts Bahrain at 123.9 s against a measured 124.1.
      *  Falls back to that flat estimate where no pole model is wired. */
     const RACE_PACE = 1.03;
-    function referenceLapS() {
+    function referenceLapS() { return stepRead(4, "refLap", referenceLapLive); }   // per step: every lap-1 AI asks (#10752)
+    function referenceLapLive() {
       const pole = G.referencePole ? G.referencePole() : 0;
       if (pole > 0) return pole * RACE_PACE;
       const t = G.track;
@@ -196,7 +198,7 @@ var PitStrategy = (function () {
     /** Re-cut the plan. The decision lives in AiPitWall; this builds its world record. */
     function replan(c) {
       const plan = c.pitPlan, zz = z();
-      if (!plan || !zz || !G.tyres || !c.tyre || typeof AiStrategy === "undefined") return false;
+      if (!plan || !zz || !G.tyres || !c.tyre) return false;   // AiStrategy is FULL, as planFor reads it
       return AiPitWall.replan(c, {
         persona: c.human ? "player" : "ai",
         wantTread: recommendedTread(c),
@@ -212,29 +214,27 @@ var PitStrategy = (function () {
     // stepBegin/stepEnd; nothing inside that loop finishes or retires a car
     // (finishes settle in settleLineStep after it), so every think() in it reads
     // the same answer. Outside the bracket (tests, dev hooks) it scans live.
-    let _flagStep = false, _flagMemo = null, _pitReads = 0, _cautionMemo = 0, _treadMemo = 0, _wetLast = NaN;
-    function stepBegin() { _flagStep = true; _flagMemo = null; _pitReads = 0; }
-    function stepEnd() { _flagStep = false; _flagMemo = null; _pitReads = 0; }
-    function flagNow() {
-      if (_flagStep && _flagMemo !== null) return _flagMemo;
-      const out = typeof RaceControl !== "undefined" && RaceControl.flagOut(G.cars);
-      if (_flagStep) _flagMemo = out;
+    // ONE record, owned by SimState's "pitStep" part (js/core/sim-state.js, #10752) through stepMemo(G).
+    const blankStep = () => ({ flag: false, reads: 0, flagOut: false, caution: 0, tread: 0, wetLast: NaN, refLap: 0 });
+    let _sm = blankStep();
+    function stepBegin() { _sm.flag = true; _sm.reads = 0; }
+    function stepEnd() { _sm.flag = false; _sm.reads = 0; }
+    _memoOf.set(G, { capture: () => Object.assign({}, _sm), restore: (d) => { _sm = Object.assign(blankStep(), d, { flag: false, reads: 0 }); },
+      clear: () => { _sm = blankStep(); } });
+    /** One read per step inside the bracket (`bit` marks `key` read: 1 caution, 2 tread, 4 reference lap, 8 flag). */
+    function stepRead(bit, key, live) {
+      if (_sm.flag && (_sm.reads & bit)) return _sm[key];
+      const out = live();
+      if (_sm.flag) { _sm[key] = out; _sm.reads |= bit; }
       return out;
     }
+    const flagLive = () => typeof RaceControl !== "undefined" && RaceControl.flagOut(G.cars);
+    function flagNow() { return stepRead(8, "flagOut", flagLive); }
     // Weather and caution tick before the car loop. Read lazily so human,
     // finished and red-flag guards keep their short-circuits; dev calls stay live.
-    function cautionNow() {
-      if (_flagStep && (_pitReads & 1)) return _cautionMemo;
-      const out = cautionLevel();
-      if (_flagStep) { _cautionMemo = out; _pitReads |= 1; }
-      return out;
-    }
-    function treadNow() {
-      if (_flagStep && (_pitReads & 2)) return _treadMemo;
-      const out = TyreModel.treadFor(G.raceWeather, _wetLast = G.trackWetness && G.trackWetness());
-      if (_flagStep) { _treadMemo = out; _pitReads |= 2; }
-      return out;
-    }
+    function cautionNow() { return stepRead(1, "caution", cautionLevel); }
+    const treadLive = () => TyreModel.treadFor(G.raceWeather, _sm.wetLast = G.trackWetness && G.trackWetness());
+    function treadNow() { return stepRead(2, "tread", treadLive); }
     /** The same weather recommendation for the pit wall, auto fit and HUD. */
     function recommendedTread(c) {
       const want = treadNow();
@@ -266,7 +266,7 @@ var PitStrategy = (function () {
       const wantTread = recommendedTread(c);
       const wrongTread = !!c.tyre && (c.tyre.tread || 0) !== wantTread;
       const w = aiWorld;   // one scratch record refilled per call: think() only reads it, nothing keeps it (#9440)
-      w.laps = G.lapsTarget; w.caution = cautionNow(); w.wantTread = wantTread; w.wetness = _wetLast;
+      w.laps = G.lapsTarget; w.caution = cautionNow(); w.wantTread = wantTread; w.wetness = _sm.wetLast;
       w.track = G.track; w.cars = G.cars; w.tyres = G.tyres;
       const trackM = w.track && w.track.total;
       w.treadLapsLeft = wrongTread && trackM > 0
@@ -399,5 +399,5 @@ var PitStrategy = (function () {
              stepBegin, stepEnd, flagNow, recommendedTread, think, ownedTyres, ownedRecords, pickFor, aiClassFor };
   }
 
-  return Object.freeze({ create });
+  return Object.freeze({ create, stepMemo: (G) => _memoOf.get(G) || null });
 })();
