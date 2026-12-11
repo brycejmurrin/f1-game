@@ -470,6 +470,12 @@ var GameAudio = (function () {
   const { brakeCue, assistPlaybackQuiet, driveBrakeTone, cornerCall } = cues;
   const { startMusic, stopMusic, setMusicEnabled, skipTrack, prevTrack, trackName, tracks, addTracks, removeTrack, playTrackId, currentTrackId, setMusicBackend, musicBackend, setMusicSource, musicSource, sourceCounts, setMusicVolume, setRadioDuck: soundtrackRadioDuck } = soundtrack;
   host.musicBackend = () => musicBackend();
+  host.remoteMusicPlayback = () => {
+    const b = musicBackend();
+    if (!b) return false;
+    if (typeof SpotifyMusic !== "undefined" && SpotifyMusic.remoteMusicActive) return SpotifyMusic.remoteMusicActive();
+    return false;
+  };
   // Duck holds, the −8 dB SFX dip and the selective focus bus: js/audio/mix-duck.js.
   // GameAudio keeps the public methods; the host is the live context and buses.
   const mix = GameAudioMix.create(host);
@@ -477,6 +483,10 @@ var GameAudio = (function () {
     setRadioDuck, setSpotterDuck, setVoiceFocusHold, setVoiceFocusSpan, setRadioFocusDb, getRadioFocusDb,
     applySfxDuck, applyMusicDuck, writeSfx, refreshFocus, primeBuses, releaseBuses, dropHolds,
   } = mix;
+  function setMusicBackendPub(b) {
+    setMusicBackend(b);
+    applyMusicDuck();
+  }
   // Circuit reverb (venue map, generated IR cache, send/return aims): js/audio/venue.js.
   // The engine builds and tears down the three reverb nodes; the venue reads them live.
   const venueFx = GameAudioVenue.create({
@@ -2629,7 +2639,7 @@ var GameAudio = (function () {
     removeTrack,
     playTrackId,
     currentTrackId,
-    setMusicBackend,
+    setMusicBackend: setMusicBackendPub,
     musicBackend,
     setSessionType,
     setMusicSource,

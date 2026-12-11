@@ -1445,8 +1445,11 @@ window.SpotifyMusic = (function () {
   // wire handlers and the music BACKEND call them by name; no outside
   // SpotifyMusic.* site exists for those. The top level lists only what
   // js/audio/panel.js reads; `_test` is the unit/spec surface (#10395).
+  function remoteMusicActive() {
+    return mode() === "remote" && sourceActive();
+  }
   return {
-    status, onChange, connected, sourceActive, useAsMusic, syncAudioSession: syncSession,
+    status, onChange, connected, sourceActive, useAsMusic, syncAudioSession: syncSession, remoteMusicActive,
     openPanel() {
       if (arrangeAfterLogin && state === "connected") {
         arrangeAfterLogin = false;

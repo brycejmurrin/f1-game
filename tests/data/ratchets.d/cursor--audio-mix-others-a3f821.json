@@ -1,12 +1,12 @@
 {
   "files": {
     "js/audio/engine.js": {
-      "lines": 4
+      "lines": 14
     }
   },
   "tree": {
-    "eagerCodeBytes": 535,
+    "eagerCodeBytes": 859,
     "shellNodes": 7,
-    "typeofGuards": 6
+    "typeofGuards": 8
   }
 }

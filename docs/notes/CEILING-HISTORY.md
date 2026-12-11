@@ -1,6 +1,6 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
-## 2026-12-11 — PR #<n> (cursor/audio-mix-others-a3f821): Issue #11116 MIX WITH OTHER APPS
+## 2026-12-11 — PR #11123 (cursor/audio-mix-others-a3f821): Issue #11116 MIX WITH OTHER APPS
 
 `(tree) eagerCodeBytes` 4080332 → **4080657** (+325). Deliberate raise past the absorb: lazy `js/audio/audio-session-policy.js`, audio settings row in `index.html`, and panel/session wiring.
 `(tree) shellNodes` 2350 → **2357** (+7). Deliberate raise past the absorb: MIX WITH OTHER APPS setting row and hint in the audio settings DOM.

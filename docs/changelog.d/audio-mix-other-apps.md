@@ -1,1 +1,1 @@
-Fixed: an AUDIO › MIX WITH OTHER APPS setting keeps race engine and SFX audible while Spotify or other apps own the music, with a silent-switch hint when mixing is on.
+New: an AUDIO › MIX WITH OTHER APPS setting keeps race engine and SFX audible while Spotify or other apps own the music, with a silent-switch hint when mixing is on.

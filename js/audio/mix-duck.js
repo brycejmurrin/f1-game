@@ -117,8 +117,8 @@ var GameAudioMix = (function () {
     }
     function applyMusicDuck() {
       const on = radioDuckHolds.size > 0 || spotterDuckHold;
-      const externalMusic = host.musicBackend && host.musicBackend();
-      if (externalMusic) applySfxDuck(false);
+      const remoteMusic = host.remoteMusicPlayback && host.remoteMusicPlayback();
+      if (remoteMusic) applySfxDuck(false);
       else applySfxDuck(on);
       return host.soundtrackRadioDuck(on);
     }
