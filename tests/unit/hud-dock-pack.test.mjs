@@ -235,10 +235,31 @@ test("phone packing watches only present readouts' hidden attributes, before siz
   assert.ok(hud.trace.indexOf("observe hud-flag") < hud.trace.indexOf("resize observer"),
     "hidden attributes are observed before readout sizes");
   hud.trace.length = 0;
+  const queued = hud.frames.length;
   hud.observers[0]([{ type: "attributes", attributeName: "hidden", target: { hidden: true } }]);
+  assert.deepEqual(hud.trace, [], "the delivery queues one frame, it does not pack inline (#10710 C4)");
+  assert.equal(hud.frames.length, queued + 1);
+  hud.frames.pop()();
   assert.deepEqual(hud.trace, packTrace(480, 240), "even a delivered hide mutation repacks");
   hud.loaded();
   assert.equal(hud.observers.length, 1, "successful registration stays coalesced on init");
+});
+
+test("hide mutation batches in one frame pack once, in that frame before its paint (#10710 C4)", () => {
+  const hud = loadPackLifecycle();
+  hud.loaded();
+  hud.trace.length = 0;
+  const queued = hud.frames.length;
+  for (let i = 0; i < 3; i++) hud.observers[0]([{ type: "attributes", attributeName: "hidden" }]);
+  assert.deepEqual(hud.trace, [], "three batches, no inline pack");
+  assert.equal(hud.frames.length, queued + 1, "three batches share one frame");
+  hud.frames.pop()();
+  assert.deepEqual(hud.trace, packTrace(480, 240), "one pack for the three batches");
+  hud.trace.length = 0;
+  hud.observers[0]([{ type: "attributes", attributeName: "hidden" }]);
+  assert.equal(hud.frames.length, queued + 1, "a later batch queues a fresh frame");
+  hud.frames.pop()();
+  assert.deepEqual(hud.trace, packTrace(480, 240));
 });
 
 test("a partially attached hide observer may still deliver and the next initialization can retry attaching", () => {
@@ -247,7 +268,11 @@ test("a partially attached hide observer may still deliver and the next initiali
   assert.deepEqual(hud.observed.map(([id]) => id), ["hud-strat", "hud-rel"]);
   assert.ok(!hud.trace.includes("disconnect"));
   hud.trace.length = 0;
+  const queued = hud.frames.length;
   hud.observers[0]([{ type: "attributes", attributeName: "hidden" }]);
+  assert.deepEqual(hud.trace, [], "the delivery queues one frame (#10710 C4)");
+  assert.equal(hud.frames.length, queued + 1);
+  hud.frames.pop()();
   assert.deepEqual(hud.trace, packTrace(480, 240));
   hud.loaded();
   assert.equal(hud.observers.length, 2, "the failed registration clears the observer slot");
