@@ -1067,7 +1067,9 @@ function grant(n) {
   // Only an omitted amount means the default: grant(0) granted GRANT (#7366).
   // Nothing to add (0, negative, not a number) is a refusal, not a success.
   const add = n === undefined ? GRANT : Math.round(Number(n));
-  if (!(add > 0)) return null;
+  // Infinity passes `add > 0` and poisons career.money. apex.js filters its
+  // own caller; the rule itself refuses anything that is not a finite credit.
+  if (!Number.isFinite(add) || !(add > 0)) return null;
   return commit(() => { career.money += add; }) ? career.money : null;
 }
 const charge = (cost) => (freeMoney() ? 0 : cost);
@@ -1129,19 +1131,22 @@ function sponsorAt(round) {
   const team = teamOf(career.team) || { tier: 2 };
   let { start, idx, kind } = sponsorSlot(round);
   if (!kind) return null;
-  // The LAST window is cut at the finale (rollover clears the books); a cut window asks and pays pro rata.
+  // The slot is tiled by the primary kind, then cut at the finale. A pick can
+  // shorten it to the kind actually running (double's 6 → clean's 4) and never
+  // extends it. Scan, ask and settlement all use that length.
   const rounds = calendarOf(career).length;   // 0: no calendar known, leave the window whole
-  const window = rounds > 0 ? Math.max(1, Math.min(kind.window, rounds - start)) : kind.window;
-  const part = window / kind.window;
-  const full = kind.value(team);
-  const value = part < 1 && kind.type !== "clean" ? Math.max(1, Math.ceil(full * part)) : full;
-  const pay = part < 1 ? Math.round(kind.pay * part) : kind.pay;
+  const slot = rounds > 0 ? Math.max(1, Math.min(kind.window, rounds - start)) : kind.window;
   const selected = career.sponsorPicks && career.sponsorPicks[career.year + ":" + idx];
   if (selected === 1) kind = SPONSOR_KINDS[(SPONSOR_KINDS.indexOf(kind) + 1) % SPONSOR_KINDS.length];
-  const target = kind.value(team);
-  const altPart = Math.min(1, window / kind.window), cw = selected === 1 ? Math.min(window, kind.window) : window;
-  const selectedValue = selected === 1 ? (kind.type === "clean" ? cw : Math.max(1, Math.ceil(target * altPart))) : value;
-  const selectedPay = selected === 1 ? Math.round(kind.pay * altPart) : pay;
+  const window = Math.min(slot, kind.window);
+  const part = window / kind.window;
+  const full = kind.value(team);
+  const scaled = part < 1 && kind.type !== "clean" ? Math.max(1, Math.ceil(full * part)) : full;
+  const pay = part < 1 ? Math.round(kind.pay * part) : kind.pay;
+  // Clean asks for every round of its window. On the primary offer the stored
+  // value stays the catalog figure, including when the finale cuts the window.
+  const need = kind.type === "clean" ? window : scaled;
+  const value = kind.type === "clean" && selected !== 1 ? full : need;
   const rows = (career.results || []).filter((r) => r.r >= start && r.r < start + window);
   let done = 0;
   for (const r of rows) {
@@ -1150,14 +1155,13 @@ function sponsorAt(round) {
     else if (kind.type === "double") done += r.double ? 1 : 0;
     else if (kind.type === "clean") done += (!r.dnf && r.clean) ? 1 : 0;
   }
-  const need = kind.type === "clean" ? cw : selectedValue;
   return {
-    type: kind.type, value: selectedValue, window, pay: selectedPay,
+    type: kind.type, value, window, pay,
     start, end: start + window - 1, idx,
     done, need, met: done >= need,
     possible: kind.type === "points" || done + Math.max(0, window - rows.length) >= need,
     roundsLeft: Math.max(0, start + window - 1 - round),
-    label: sponsorLabel({ type: kind.type, value: selectedValue, window: kind.type === "clean" ? cw : window }),
+    label: sponsorLabel({ type: kind.type, value, window: kind.type === "clean" ? need : window }),
   };
 }
 function sponsor() { return career && !seasonDone() ? sponsorAt(career.season.round) : null; }   // none past the finale: its last window is settled

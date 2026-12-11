@@ -582,9 +582,28 @@ function netPts(season, id) {
 
 // #5877: points follow the player. `you` is the seat holding their tally; a new seat moves it
 // there and parks that seat's AI; a save without `you` adopts the current seat (no point lost).
-const PARK = ":parked";
+const PARK = ":parked", BROUGHT = ":brought", BANK = ":bank";
 const SEAT_MAPS = ["pts", "roundPts", "finishes", "driverCodes"];
+function seatTeam(id) {
+  const seat = id.endsWith(PARK) ? id.slice(0, -PARK.length) : id, c = seat.lastIndexOf(":");
+  return c > 0 ? seat.slice(0, c) : seat;
+}
+function retargetFinishes(season, from, to) {
+  const fin = season.finishes;
+  if (!fin || typeof fin !== "object") return;
+  const hist = fin[from], prev = fin[from + BROUGHT];
+  if (seatTeam(from) !== seatTeam(to) && Array.isArray(hist)) {
+    const key = seatTeam(from) + BANK;
+    for (let i = 0; i < hist.length; i++) {
+      const d = (hist[i] || 0) - ((prev && prev[i]) || 0);
+      if (d > 0) { const row = fin[key] || (fin[key] = []); row[i] = (row[i] || 0) + d; }
+    }
+    fin[to + BROUGHT] = hist.slice();
+    delete fin[from + BROUGHT];
+  } else if (prev) { fin[to + BROUGHT] = prev; delete fin[from + BROUGHT]; }
+}
 function moveId(season, from, to) {
+  retargetFinishes(season, from, to);
   for (const k of SEAT_MAPS) {
     const m = season[k];
     if (!m || typeof m !== "object") continue;
@@ -651,12 +670,13 @@ function teamFinishes(season, team) {
   const row = [];
   const fin = (season && season.finishes) || {};
   for (const id of Object.keys(fin)) {
+    if (id.endsWith(BROUGHT)) continue;   // mask, not a second copy of the histogram
     // Parked seat ids are "team:seat:parked" (#5877): drop the suffix first.
     const seat = id.endsWith(PARK) ? id.slice(0, -PARK.length) : id;
     const k = seat.lastIndexOf(":");
     if ((k > 0 ? seat.slice(0, k) : seat) !== team) continue;
-    const f = fin[id] || [];
-    for (let i = 0; i < f.length; i++) if (f[i]) row[i] = (row[i] || 0) + f[i];
+    const f = fin[id] || [], b = fin[id + BROUGHT];
+    for (let i = 0; i < f.length; i++) { const n = (f[i] || 0) - ((b && b[i]) || 0); if (n) row[i] = (row[i] || 0) + n; }
   }
   return row;
 }
