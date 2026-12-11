@@ -856,6 +856,14 @@ export function verdict(rows, { looseAdvisory: advisory = false } = {}) {
 /** `--only <re>` / `--failing` triage (#8056 P5): the rows whose "file metric" matches `only` (all when null), and
  *  with `failing` only the OVER and LOOSE ones; each moved row carries the exact cure command. PURE. */
 export const RAISE_CURE = 'node tools/check/ratchets.mjs --update --fragment --reason="<why>"';
+/** A raise past the commit hook's absorb is over budget, and an over-budget raise is Bryce's call (AGENTS.md
+ *  §Coordination): ask BEFORE the push, not after it (#10709 rank 8; docs/notes/orchestration-stall-2026-12-08.md
+ *  row 8: a raise refused after the push cost a second floor and CI run). Every OVER line and the RAISED line say it. */
+export const OVER_BUDGET_ASK = `over budget: add \`needs-decision\` + one comment before the push, then raise it deliberately: ${RAISE_CURE}`;
+/** The pre-commit hook's RAISED line (`--auto-raise`): the absorbed raise, where it is booked, and the ask past it. PURE. */
+export function raisedLine(x, maxRaise, booked) {
+  return `RAISED ${x.file} ${x.metric}: ${x.ceiling} -> ${x.value} (+${x.value - x.ceiling}, within the ${maxRaise}-line auto-raise; it is in this commit's diff: ${booked}) — past the ${maxRaise}-line absorb it is ${OVER_BUDGET_ASK}`;
+}
 export function triage(v, { only = null, failing = false, branch = null } = {}) {
   const exact = exactCure(branch);
   const re = only == null ? null : new RegExp(only);
@@ -863,7 +871,7 @@ export function triage(v, { only = null, failing = false, branch = null } = {}) 
   const bad = new Set([...v.over, ...v.loose]);
   const rows = (failing ? [...bad] : v.rows).filter(pick);
   const lines = rows.map((r) => v.over.includes(r)
-    ? `OVER   ${overLine(r)} — extract, or raise it: ${RAISE_CURE}`
+    ? `OVER   ${overLine(r)} — extract, or ${OVER_BUDGET_ASK}`
     : v.loose.includes(r) ? `LOOSE  ${looseLine(r)} — ${r.slackMax === 0 ? exact : "node tools/check/ratchets.mjs --update --lower-only"}`
       : `OK     ${r.file} ${r.metric}: ${r.value} / ceiling ${r.ceiling}`);
   const ok = !rows.some((r) => v.over.includes(r) || (!v.looseAdvisory && v.loose.includes(r)));
@@ -1383,13 +1391,13 @@ async function main() {
     // An explicit `--auto-raise=N` keeps N, including the historical 40.
     const maxRaise = auto.includes("=") ? (Number(auto.split("=")[1]) || 40) : 20;
     const r = await autoRaise({ maxRaise });
-    for (const x of r.raised) console.log(`RAISED ${x.file} ${x.metric}: ${x.ceiling} -> ${x.value} (+${x.value - x.ceiling}, within the ${maxRaise}-line auto-raise; it is in this commit's diff: ${fragmentName(currentBranch()) ? `tests/data/ratchets.d/${fragmentName(currentBranch())}` : "tests/data/ratchets.json"})`);
+    for (const x of r.raised) console.log(raisedLine(x, maxRaise, fragmentName(currentBranch()) ? `tests/data/ratchets.d/${fragmentName(currentBranch())}` : "tests/data/ratchets.json"));
     const branch = currentBranch();
     // A tree lowering stops at the branch's own drop (ownMin, mergeFragment); the rest is the tip's.
     const to = (x) => (x.tree && x.ownMin < 0 ? Math.max(x.value, x.ceiling + x.ownMin) : x.value);
     for (const x of r.lowered) console.log(`LOWERED ${x.file} ${x.metric}: ${x.ceiling} -> ${to(x)}${fragmentName(branch) ? ` (this branch's own drop, in ${FRAG_REL}/${fragmentName(branch)})` : ""}`);
     for (const x of r.kept || []) console.log(`KEPT   ${x.file} ${x.metric}: ${x.ceiling} (${x.value} now, not this branch's own drop)${x.slackMax === 0 ? ` — ${exactCure(branch)}` : ""}`);
-    for (const x of r.blocked) console.log(`OVER   ${x.file} ${x.metric}: ${x.value} > ceiling ${x.ceiling} (+${x.over}) — ${x.reason}: ${x.tree || x.slackMax === 0 ? "shrink it back" : "extract"}, or raise it deliberately (node tools/check/ratchets.mjs --update --fragment --reason="<why>") and say why in the commit${x.slackMax === 0 ? ` — ${exactCure(branch)}` : ""}`);
+    for (const x of r.blocked) console.log(`OVER   ${x.file} ${x.metric}: ${x.value} > ceiling ${x.ceiling} (+${x.over}) — ${x.reason}: ${x.tree || x.slackMax === 0 ? "shrink it back" : "extract"}, or ${OVER_BUDGET_ASK}, and say why in the commit${x.slackMax === 0 ? ` — ${exactCure(branch)}` : ""}`);
     process.exitCode = r.ok ? 0 : 1;
     return;
   }
@@ -1417,7 +1425,7 @@ async function main() {
   const where = (r) => (!r.tree ? "" : Object.hasOwn(PIN_METRICS, r.metric)
     ? ` — breakdown: node --test ${{ assertPins: "tests/unit/assert-match-ratchet.test.mjs", assertPinsAll: "tests/unit/assert-match-ratchet.test.mjs (per file: node tools/check/ratchets.mjs --pin-sites=assertPinsAll)", rawGameReads: "tests/unit/source-pin-hygiene.test.mjs", vmSrcLoads: "tests/unit/vm-filename-lint.test.mjs" }[r.metric]}`
     : " — breakdown: node tools/check/tree-counts.mjs --offenders");
-  for (const r of v.over) console.log(`${r.unbooked ? "UNBOOKED" : "OVER  "} ${r.file} ${r.metric}: ${r.value}${r.unbooked ? ` vs ceiling ${r.ceiling}` : ` > ceiling ${r.ceiling}`} (+${r.over}${r.grew ? `, ${r.grew}` : ""}) — extract, or raise it deliberately and say why in the commit${where(r)}`);
+  for (const r of v.over) console.log(`${r.unbooked ? "UNBOOKED" : "OVER  "} ${r.file} ${r.metric}: ${r.value}${r.unbooked ? ` vs ceiling ${r.ceiling}` : ` > ceiling ${r.ceiling}`} (+${r.over}${r.grew ? `, ${r.grew}` : ""}) — extract, or ${OVER_BUDGET_ASK}, and say why in the commit${where(r)}`);
   for (const r of v.rows.filter((x) => x.inherited)) {
     const msg = `INHERITED ${r.file} ${r.metric}: ${r.value} vs ceiling ${r.ceiling} — ${r.inherited}; not this change's (APEX_RATCHET_ABSOLUTE=1 judges the tree alone)`;
     console.log(process.env.GITHUB_ACTIONS === "true" ? `::warning file=tests/data/ratchets.json,title=ratchet inherited::${msg}` : msg);

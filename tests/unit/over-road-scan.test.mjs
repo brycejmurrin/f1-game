@@ -11,6 +11,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
+import fs from "node:fs";
+import path from "node:path";
+import { crossoverIds } from "../helpers/circuit-crossovers.js";
+import { ROOT } from "../helpers/root.mjs";
 
 const { scanOverRoad, roadFails } = createRequire(import.meta.url)("../../tools/lib/over-road-scan.cjs");
 const TOL = 0.18;
@@ -90,4 +94,14 @@ test("another deck of a crossover is skipped by provenance, not by magnitude (#1
   assert.equal(scan(slab(3), l, { name: "road", knownCrossover: true }).max, 0);
   // On a circuit with no crossover the same geometry is a real defect.
   assert.equal(scan(slab(3), l, { name: "road", knownCrossover: false }).max, 3);
+});
+
+test("crossover:true circuits declare a bridges table and zandvoort is not flagged (#11030 G449)", () => {
+  for (const id of crossoverIds()) {
+    const src = fs.readFileSync(path.join(ROOT, "js/circuits", `${id}.js`), "utf8");
+    const idx = src.indexOf("bridges:");
+    assert.notEqual(idx, -1, `${id} has crossover:true but no bridges key`);
+    assert.equal(src.charAt(idx + 9), "[", `${id} bridges is not an array opener`);
+  }
+  assert.equal(crossoverIds().includes("zandvoort"), false);
 });

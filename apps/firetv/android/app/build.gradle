@@ -7,9 +7,34 @@ def androidxActivityVersion = rootProject.ext.androidxActivityVersion
 def coreSplashScreenVersion = rootProject.ext.coreSplashScreenVersion
 
 def apexVersionCode = (System.getenv("APEX_VERSION_CODE") ?: (project.findProperty("APEX_VERSION_CODE") ?: "1")).toString()
-def apexVersionName = System.getenv("APEX_VERSION_NAME") ?: (project.findProperty("APEX_VERSION_NAME") ?: "0.0.0-dev")
+def apexVersionName = (System.getenv("APEX_VERSION_NAME") ?: (project.findProperty("APEX_VERSION_NAME") ?: "0.0.0-dev")).toString()
+// Version guards (#10465; tools/android/check-firetv.mjs asserts they stay): a bad env value fails here,
+// not as a NumberFormatException or an APK Fire TV refuses to update over.
+if (!(apexVersionCode ==~ /[0-9]{1,9}/) || apexVersionCode.toInteger() < 1) {
+    throw new GradleException("APEX_VERSION_CODE must be 1-9 digits and >= 1, got '${apexVersionCode}'")
+}
+if (!(apexVersionName ==~ /(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?/)) {
+    throw new GradleException("APEX_VERSION_NAME must be semver (MAJOR.MINOR.PATCH[-pre][+build]), got '${apexVersionName}'")
+}
 // Release keystore slot (apps/firetv/README.md §Signing). Unset in CI today: only the debug APK is built.
+// Signing guard (#10465): a set path needs every other variable and an existing file, and a release
+// task with no path fails instead of producing an unsigned release APK.
 def apexKeystorePath = System.getenv("APEX_TV_KEYSTORE_PATH")
+if (apexKeystorePath) {
+    def apexSigningMissing = ["APEX_TV_KEYSTORE_PASSWORD", "APEX_TV_KEY_ALIAS", "APEX_TV_KEY_PASSWORD"].findAll { !System.getenv(it) }
+    if (apexSigningMissing) {
+        throw new GradleException("APEX_TV_KEYSTORE_PATH is set but ${apexSigningMissing.join(', ')} unset (apps/firetv/README.md §Signing)")
+    }
+    if (!file(apexKeystorePath).isFile()) {
+        throw new GradleException("APEX_TV_KEYSTORE_PATH points at no file: ${apexKeystorePath}")
+    }
+}
+gradle.taskGraph.whenReady { graph ->
+    def releaseTask = graph.allTasks.find { it.project == project && it.name ==~ /(assemble|bundle|package|sign)\w*Release\w*/ }
+    if (releaseTask && !apexKeystorePath) {
+        throw new GradleException("${releaseTask.path} needs APEX_TV_KEYSTORE_PATH and its signing variables (apps/firetv/README.md §Signing)")
+    }
+}
 
 android {
     namespace = "io.github.brycejmurrin.apex26.tv"

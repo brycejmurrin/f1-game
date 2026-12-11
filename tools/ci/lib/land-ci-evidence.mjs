@@ -1,7 +1,8 @@
 // @doc Read and bind Land's CI evidence to a PR, run, suite and attempt.
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
-import { pathToFileURL } from "node:url";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const id = (value) => Number.isSafeInteger(value) && value > 0;
 const fullSha = (value) => /^[0-9a-f]{40}$/.test(value || "");
@@ -71,9 +72,91 @@ function corroborator(pull, sha, request) {
   };
 }
 
-/** Conclusions that make an applicable check a red. A cancel (a superseded draft run) is not one. */
-const RED = new Set(["failure", "timed_out", "startup_failure"]);
+/** Conclusions that make a job or an applicable check a red on their own. A plain `cancelled` (a superseded draft run,
+ *  a cancel-in-progress replacement: #8501) is not one; a cancel that reached the job's `timeout-minutes` is (isRedJob). */
+export const RED_CONCLUSIONS = Object.freeze(["failure", "timed_out", "startup_failure"]);
+const RED = new Set(RED_CONCLUSIONS);
 const done = (c) => c?.status === "completed";
+
+/** GitHub's job timeout when `timeout-minutes` is absent. */
+export const DEFAULT_JOB_TIMEOUT_MIN = 360;
+/** How close to its timeout a cancelled job's started_at → completed_at must come to count as a timeout: the API's
+ *  timestamps are whole seconds and GitHub starts its timer around started_at, not exactly on it (#10589). */
+export const TIMEOUT_SLACK_S = 60;
+const CI_YML = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../.github/workflows/ci.yml");
+
+const unquote = (s) => s.replace(/\s+#.*$/, "").trim().replace(/^(["'])(.*)\1$/, "$2");
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * ci.yml's per-job timeouts → [{ id, names: string[] (exact), pattern: RegExp|null, timeoutMin: number|null }]. The
+ * jobs API reports no timeout, so it is read from the workflow (#10589). A `timeout-minutes` expression counts its
+ * SMALLEST integer literal (guards-a: draft 30 || 18 → 18, so a cancel at or past 18 min reads as a timeout; this errs
+ * toward red); an expression with no literal (`${{ matrix.timeout }}`, the selected legs' computed cap) is unknown:
+ * null, and such a cancel stays not-red. No `timeout-minutes` is GitHub's 360. A name that is one expression yields its
+ * quoted literals ('CI (draft fast tier)' || 'CI'); a name with an embedded expression matches it as `.+`. Pure.
+ */
+export function ciJobTimeouts(yaml) {
+  const out = [];
+  let inJobs = false, cur = null;
+  for (const line of String(yaml || "").split("\n")) {
+    if (/^\S/.test(line)) { inJobs = /^jobs:\s*$/.test(line); cur = null; continue; }
+    if (!inJobs) continue;
+    const job = /^ {2}([\w-]+):\s*$/.exec(line);
+    if (job) { cur = { id: job[1], names: [job[1]], pattern: null, timeoutMin: DEFAULT_JOB_TIMEOUT_MIN }; out.push(cur); continue; }
+    if (!cur) continue;
+    const name = /^ {4}name:\s*(.+)$/.exec(line);
+    if (name) {
+      const v = unquote(name[1]);
+      const whole = /^\$\{\{([\s\S]*)\}\}$/.exec(v);
+      if (whole && !whole[1].includes("}}")) cur.names = [...whole[1].matchAll(/'([^']*)'/g)].map((m) => m[1]);
+      else if (v.includes("${{")) { cur.names = []; cur.pattern = new RegExp(`^${v.split(/\$\{\{[\s\S]*?\}\}/).map(escapeRe).join(".+")}$`); }
+      else cur.names = [v];
+      continue;
+    }
+    const t = /^ {4}timeout-minutes:\s*(.+)$/.exec(line);
+    if (t) {
+      const v = unquote(t[1]);
+      const nums = /^\d+$/.test(v) ? [Number(v)] : v.includes("${{") ? [...v.matchAll(/(?<![\w.'-])\d+(?![\w.'-])/g)].map((m) => Number(m[0])) : [];
+      cur.timeoutMin = nums.length ? Math.min(...nums) : null;
+    }
+  }
+  return out;
+}
+
+let ciTable = null;
+/** The table for the ci.yml of this module's checkout (read once; unreadable → [], so every job gets GitHub's 360). */
+export function ciTimeouts() {
+  if (!ciTable) { try { ciTable = ciJobTimeouts(fs.readFileSync(CI_YML, "utf8")); } catch { ciTable = []; } }
+  return ciTable;
+}
+
+/** A job or check-run name (a `ci / ` caller prefix dropped) → its timeout in minutes, null when unknown. Exact names
+ *  first, then embedded-expression patterns, then GitHub's matrix suffix `<name> (<values>)`. Pure given `table`. */
+export function jobTimeoutMin(name, table = ciTimeouts()) {
+  const n = String(name || "").replace(/^ci \/ /, "");
+  const hit = table.find((j) => j.names.includes(n)) || table.find((j) => j.pattern?.test(n)) ||
+    table.find((j) => j.names.some((x) => n.startsWith(`${x} (`) && n.endsWith(")")));
+  return hit ? hit.timeoutMin : DEFAULT_JOB_TIMEOUT_MIN;
+}
+
+/** A `cancelled` job (or check-run) whose started_at → completed_at reached its timeout (within TIMEOUT_SLACK_S):
+ *  GitHub reports a `timeout-minutes` kill as `cancelled`. → the timeout in minutes, or 0. Pure given `table`. */
+export function cancelledAtTimeout(job, table = ciTimeouts()) {
+  if (job?.conclusion !== "cancelled") return 0;
+  const ms = Date.parse(job.completed_at || "") - Date.parse(job.started_at || "");
+  const min = jobTimeoutMin(job.name, table);
+  return Number.isFinite(ms) && min && ms >= min * 60_000 - TIMEOUT_SLACK_S * 1000 ? min : 0;
+}
+
+/** The one red rule for a job or check-run (merge-gate rootFailures, this module's evidence): a RED_CONCLUSIONS
+ *  conclusion, or a cancel at its timeout (AGENTS.md rules 8 and 9). A superseded cancel is not red. */
+export const isRedJob = (job, table) => RED.has(job?.conclusion) || cancelledAtTimeout(job, table) > 0;
+/** `cancelled at its N-min timeout` for a timeout cancel, else the conclusion. */
+export function redLabel(job, table) {
+  const min = cancelledAtTimeout(job, table);
+  return min ? `cancelled at its ${min}-min timeout` : String(job?.conclusion || "");
+}
 
 /** A run's applicable `CI` checks: `current` from its newest attempt, `earlier` from attempts before it. */
 function runChecks(run, pull, sha, request) {
@@ -91,9 +174,14 @@ function runChecks(run, pull, sha, request) {
   return { current: matches.find((c) => ids.has(c.id)), earlier: matches.filter((c) => !ids.has(c.id)) };
 }
 
-/** The most recent applicable check. A run with no current check is still pending. While the newest result is
- *  pending, the newest COMPLETED applicable result on the same SHA (an earlier attempt, then an older run) stands
- *  in if it is red, so a pending re-run or newer run never hides a current red from D-045 credit. */
+/** The most recent applicable check, unless the SHA holds a red. A run with no current check is still pending.
+ *  ANY red applicable result on the same SHA wins over it (#10653-1): an older run's red (any of its attempts) is
+ *  returned even under a newer completed green, so [older red, newer green] on one SHA is a red (AGENTS.md rule 9: a
+ *  pass that needed a re-run is a red). The one exception is the newest run's own re-run: a green current attempt over
+ *  a red earlier attempt of the SAME run is returned as that run, and merge-gate's ciRetryVerdict reads the earlier
+ *  attempts' jobs and refuses it as a retry. While the newest result is pending, its own earlier red attempt (the
+ *  newest completed one) stands in, so a pending re-run or newer run never hides a current red from D-045 credit.
+ *  A red is isRedJob: a cancel counts only when it reached its timeout. */
 export function landCiEvidence(pull, sha, request) {
   const repo = pull?.base?.repo?.full_name;
   if (!id(pull?.number) || !fullSha(sha) || !id(pull.head?.repo?.id) || !id(pull.base?.repo?.id) ||
@@ -101,7 +189,7 @@ export function landCiEvidence(pull, sha, request) {
   const runs = list(`actions/workflows/ci.yml/runs?head_sha=${sha}`, "workflow_runs", request);
   if (runs.error) return runs;
   const corroborate = corroborator(pull, sha, request);
-  let pending = null;
+  let newest = null;
   for (const run of runs.rows.sort((a, b) => (b?.id || 0) - (a?.id || 0))) {
     if (run?.status === "completed" && run.conclusion === "skipped") continue;
     const scope = scopedRun(run, pull, sha, request, corroborate);
@@ -111,19 +199,19 @@ export function landCiEvidence(pull, sha, request) {
     if (found.error) return found;
     const { current: check, earlier } = found;
     if (run.status === "completed" && done(check) && check.conclusion === "skipped") continue;
-    if (!pending) {
-      if (done(check)) return { run, check };
-      pending = { run, check };
-      const prior = earlier.find(done);
-      if (prior) return RED.has(prior.conclusion) ? { run, check: prior } : pending;
+    if (!newest) {
+      newest = { run, check };
+      // Pending: the newest completed earlier attempt stands in when it is red. Completed: its earlier attempts are
+      // ciRetryVerdict's (a red one refuses the green as a retry).
+      const prior = done(check) ? null : earlier.find(done);
+      if (prior && isRedJob(prior)) return { run, check: prior };
       continue;
     }
-    // An older run: its newest completed applicable result decides whether a red stands in for the pending one.
-    const last = [check, ...earlier].find(done);
-    if (!last) continue;
-    return RED.has(last.conclusion) ? { run, check: last } : pending;
+    // An older run: any red applicable result in it wins over the newest result, green or pending.
+    const red = [check, ...earlier].find((c) => done(c) && isRedJob(c));
+    if (red) return { run, check: red };
   }
-  return pending || {};
+  return newest || {};
 }
 
 /** Post must still see the exact result the trusted gate evaluated. */
