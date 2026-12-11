@@ -61,7 +61,8 @@ function masteryEntries(raw) {
 // TT medals (#9564, js/race/session-records.js): {"<circuit>": {"<class key>": "platinum"|"gold"|"silver"|"bronze"}}.
 // Only well-formed rows travel (256 circuits × 64 classes, #10482); a merge keeps the better medal per circuit × class.
 const TT_MEDALS_KEY = "ttMedals.v1", MEDAL_RANK = { bronze: 1, silver: 2, gold: 3, platinum: 4 };
-const medalRank = (m) => (typeof m === "string" && Object.prototype.hasOwnProperty.call(MEDAL_RANK, m) ? MEDAL_RANK[m] : 0);
+const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+const medalRank = (m) => (typeof m === "string" && own(MEDAL_RANK, m) ? MEDAL_RANK[m] : 0);
 function ttMedalsOf(raw) {
   const out = {};
   if (!isObj(raw)) return out;
@@ -183,7 +184,7 @@ function apply(bag) {
       }
       for (const [id, g] of Object.entries(bag.ghosts)) {
         if (!ghostIdOk(id) || !ghostOk(g)) { r.rejected++; continue; }
-        const have = merged[id];
+        const have = own(merged, id) ? merged[id] : null;
         if (ghostOk(have) && have.time <= g.time) {
           // Retry the merged map once, preserving the faster session lap.
           if (!moved && pending.has(GHOST_KEY)) moved = true;
@@ -206,12 +207,14 @@ function apply(bag) {
     else {
       const merged = ttMedalsOf(s.get(TT_MEDALS_KEY, null));
       let moved = false;
+      // Own-key reads only: an id like "toString" must not resolve to an inherited member (#10825).
       for (const [id, row] of Object.entries(incoming)) {
-        if (!merged[id] && Object.keys(merged).length >= 256) continue;
-        const have = merged[id] || (merged[id] = {});
+        if (!own(merged, id) && Object.keys(merged).length >= 256) continue;
+        const have = own(merged, id) ? merged[id] : (merged[id] = {});
         for (const [cls, m] of Object.entries(row)) {
-          if (!(cls in have) && Object.keys(have).length >= 64) continue;
-          if (medalRank(m) > medalRank(have[cls])) { have[cls] = m; moved = true; }
+          const had = own(have, cls);
+          if (!had && Object.keys(have).length >= 64) continue;
+          if (medalRank(m) > (had ? medalRank(have[cls]) : 0)) { have[cls] = m; moved = true; }
         }
       }
       if (moved || pending.has(TT_MEDALS_KEY)) put(TT_MEDALS_KEY, merged); else r.skipped++;
