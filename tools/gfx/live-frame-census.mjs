@@ -408,6 +408,11 @@ async function runRow(browser, server, backend, track) {
   return row;
 }
 
+/** 1 when any row threw (row.error), else 0. The JSON is saved either way; a failed census used to exit 0 (#11017). */
+export function rowsExitCode(rep) {
+  return rep && Array.isArray(rep.rows) && rep.rows.some((r) => r && r.error) ? 1 : 0;
+}
+
 async function main() {
   exitIfHelp(process.argv.slice(2), "Usage: node tools/gfx/live-frame-census.mjs [--tracks=a,b] [--backends=..] [--json=file] [options; see the header comment]\nLaunches Chromium; --help does not.");
   const o = parseArgs(process.argv.slice(2));
@@ -440,6 +445,6 @@ async function main() {
       } catch (e) { row.error = String((e && e.stack) || e).slice(0, 600); log(`${backend} ${track} FAILED ${row.error}`); }
       finally { row.ms = Date.now() - t0; save(); if (browser) await Promise.race([browser.close(), new Promise((r) => setTimeout(r, 15000))]); }
     }
-  } finally { save(); server.close && server.close(); process.exit(0); }
+  } finally { save(); server.close && server.close(); process.exit(rowsExitCode(report)); }
 }
 if (isMain(import.meta.url)) main().catch((e) => { console.error(e); process.exit(1); });
