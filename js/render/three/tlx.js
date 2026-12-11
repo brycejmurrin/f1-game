@@ -1066,7 +1066,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       // Every AUTOMATIC loss reload stashes apex26.ctxLostNotice first, as GLX does, so the menu
       // says "Graphics reset" instead of a silent restart (#3513). Hidden-tab reloads stay quiet,
       // and so does the early-frame GPU-error heal: it fires on the title, before any race.
-      let _lossCounted = false;
+      let _lossCounted = false, _visReload = false;
       try {
         let onShown = null, onPageShow = null;
         document.addEventListener("visibilitychange", onShown = function () { if (!document.hidden) _shownAt = _nowMs(); });
@@ -1106,6 +1106,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
               try { leaveOk(); location.reload(); } catch (_) { /* harness */ }
             };
             document.addEventListener("visibilitychange", onVisible);
+            _visReload = true;   // restore defers to this listener while the tab stays hidden
             return;
           }
           const n = GfxEscalation.nextReloadCount();
@@ -1182,11 +1183,19 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       try {
         let onRestored = null;
         canvas.addEventListener("webglcontextrestored", onRestored = function () {
-          // Same two-reload budget as the loss handler: an unguarded restore
-          // reload looped on a device that loses the context every boot.
-          // Storage failure must not skip the reload (GLX: dead canvas).
+          // Hidden: defer the reload until visible, like the loss path.
           const n = GfxEscalation.reloadCount();
           if (n > 2) return;
+          if (document.hidden) {
+            if (_visReload) return;
+            const onRestoredVis = function () {
+              if (document.hidden) return;
+              document.removeEventListener("visibilitychange", onRestoredVis);
+              onRestored();
+            };
+            document.addEventListener("visibilitychange", onRestoredVis);
+            return;
+          }
           if (_lossCounted) try { sessionStorage.setItem("apex26.ctxLostNotice", "1"); } catch (_) { /* blocked storage: the reload still runs; the menu just cannot explain it */ }
           try { leaveOk(); location.reload(); } catch (_) { /* same: nothing to reload, and the loss latches already landed */ }
         }, false);

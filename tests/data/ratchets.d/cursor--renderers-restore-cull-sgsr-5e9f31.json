@@ -1,0 +1,10 @@
+{
+  "files": {
+    "js/render/glx/glx.js": {
+      "lines": 1
+    },
+    "js/render/three/tlx.js": {
+      "lines": 9
+    }
+  }
+}
