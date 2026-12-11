@@ -557,6 +557,7 @@
         "tests/unit/asset-credits.test.mjs",
         "tests/unit/audio-aim.test.mjs",
         "tests/unit/audio-ctx-lifecycle.test.mjs",
+        "tests/unit/audio-decode-toggle-10875.test.mjs",
         "tests/unit/audio-low-tier.test.mjs",
         "tests/unit/audio-mix-improvements.test.mjs",
         "tests/unit/audio-panel-boot.test.mjs",
