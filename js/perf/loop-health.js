@@ -196,7 +196,7 @@ const LoopHealth = (() => {
     } catch (_) { /* blocked storage: the reload still lands on the menu */ }
     Log.warn("game", `stall watchdog: still glacial after the shed (worst ${Math.round(worstMs)} ms) — reloading to the menu`);
     try { sessionStorage.setItem(RELOAD_KEY, String(spent + 1)); sessionStorage.setItem(NOTICE_KEY, "1"); } catch (_) { /* see the budget read */ }
-    try { location.reload(); } catch (_) { /* file:// / test host */ }
+    try { if (typeof PlatformSession === "object") PlatformSession.allowLeave(); location.reload(); } catch (_) { /* file:// / test host */ }
   }
   // The gap since the previous completed frame, judged once per frame
   function watch(t) {

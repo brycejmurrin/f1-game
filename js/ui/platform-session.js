@@ -6,6 +6,10 @@ const PlatformSession = (function () {
 function isActivation({ type: t, key: k, pointerType: p }) {
   return t === "keydown" ? k !== "Escape" : t === "pointerdown" ? p === "mouse" : t === "pointerup" ? p !== "mouse" : t === "touchend" || t === "click";
 }
+// The game's OWN reload (renderer recovery, stall watchdog, a settings reload) is not a player leaving: call allowLeave()
+// right before it and the in-race leave prompt stays quiet for 3 s, else a device loss stalls on "Leave site?" (#10505).
+let leaveAllowedUntil = 0;
+function allowLeave() { leaveAllowedUntil = Date.now() + 3000; }
 function create(G, deps) {
 const { $, els, store } = G;
 const { canvas, raceWakeLock, disarmProbeOnLeave, cancelMirrorPrep, setPaused, postFinishWait, skipToResults, ensureNet, settingsBack, closeSettings, showTouchControls, refreshGearsBtn, paintSteer, openSettingsPage } = deps;
@@ -350,7 +354,7 @@ window.addEventListener("pagehide", () => {
 });
 // LEAVE THE RACE? (#5945): a reload loses the race. Not in TT, menus or automation (a reload would hang).
 window.addEventListener("beforeunload", (e) => {
-  if (navigator.webdriver || G.timeTrial || !(G.state === "race" || G.state === "count")) return;
+  if (Date.now() < leaveAllowedUntil || navigator.webdriver || G.timeTrial || !(G.state === "race" || G.state === "count")) return;
   e.preventDefault(); e.returnValue = "";
 });
 // LOSING FOCUS WHILE VISIBLE pauses too (visibilitychange misses an Alt-Tab): settled 250 ms, not in a friend race or automation.
@@ -501,6 +505,6 @@ for (const t of GESTURE_EVTS) document.addEventListener(t, onFirstGesture, true)
 
 return { wireFirstGesture, paintBuild, wireInstall, wirePhone, paintTiltCalibration, wireLifecycle, initInput };
 }
-  return { create, isActivation };
+  return { create, isActivation, allowLeave };
 })();
 Object.freeze(PlatformSession);
