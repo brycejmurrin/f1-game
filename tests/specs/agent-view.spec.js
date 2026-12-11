@@ -1462,7 +1462,7 @@ test.describe("worldModel()", () => {
       // scaffoldStand, terrace, tieredBowl) became spans later and nothing here
       // followed. tests/unit/span-kinds.test.mjs now fails if the two diverge again.
       expect(SPAN_KINDS).toContain(s.kind);
-      expect(["left", "right"]).toContain(s.side);
+      expect(["left", "right", "across", "off-course"]).toContain(s.side);   // describe()'s sideOf (#10624)
       expect(s.lengthM).toBeGreaterThan(0);
     }
   });
