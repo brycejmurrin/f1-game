@@ -1,5 +1,11 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-10 — cursor/hud-btn160-gearbox-speed-32ca: chase gearbox and speed clear at button 160 (#10854)
+
+`(tree) eagerCodeBytes` 4059094 → **4061959** (+2865). Deliberate raise past the absorb: the chase fit slides the in-flow gearbox off the fixed speed tile, and when the steer dock stops that slide it nudges the speed the rest of the way. The single delta is inside the 5000 B absorb; the tree was already past the base absorb, so the entry is required.
+`(tree) typeofGuards` 2290 → **2291** (+1). Deliberate raise past the absorb: the clearance bails on desktop with `typeof Dom === "undefined"`, the form the lexical-window guard requires for that top-level name.
+Fragment: `ratchets.d/cursor--hud-btn160-gearbox-speed-32ca.json`.
+
 ## 2026-12-10 — PR #10599 (claude/career-dsq-predicate-10580): one DSQ predicate, Career.scored (#10580)
 
 `(tree) typeofGuards` 2290 → **2291** (+1). `js/race/ceremony.js` `podiumCount` now reads `Career.scored`; Career is the lazy career bundle (no boot stub, every consumer typeof-guarded), so a quick race can reach the podium fallback before it lands, and no existing guard in ceremony.js covers Career.

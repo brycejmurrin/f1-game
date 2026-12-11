@@ -1719,7 +1719,7 @@ body:has(> #pmsettings:not([hidden]) > :where(#pmsettings-inner) > :where(#pm-se
 }
 /* fit() publishes screen-pixel clearance independently of the saved layout. */
 :is(#minimap, #hud-speed, #hud-limits, #announce, #hud-damage, #hud-rel, #hud-strat, #hud-inputs), [data-hl] {
-  translate: calc((var(--hl-x, 0) * 1vw + var(--hud-clear-x, 0px) + var(--hl-phone-right, 0px)) / var(--hud-z, 1)) calc((var(--hl-y, 0) * 1svh + var(--hud-clear-y, 0px)) / var(--hud-z, 1));
+  translate: calc((var(--hl-x, 0) * 1vw + var(--hud-clear-x, 0px) + var(--hud-speed-gap, 0px) + var(--hl-phone-right, 0px)) / var(--hud-z, 1)) calc((var(--hl-y, 0) * 1svh + var(--hud-clear-y, 0px)) / var(--hud-z, 1));
   scale: var(--hl-s, 1);
   transform-origin: var(--hl-o, center);
 }

@@ -2731,3 +2731,25 @@ test("visible pit cues and controls reserve room against movable HUD panels", ()
   button.hidden = false;
   assert.deepEqual([...H.ctrlRects()], [pit, work]);
 });
+
+// #10854: chase 852×393, hud-mock on 74dd2121. SPEED is fixed (x 468.2). GEAR's
+// box slides right with BUTTON SIZE: 100 → right 448.7, 130 → 456.1, 160 → 478.5
+// (414px² over the speed tile). The shift stays 0 while the gap is already >= 6px.
+test("gearSpeedShift clears the button-160 gearbox/speed overlap and leaves 100 and 130", () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/ui/hud-fit.js"), "utf8") + "\nthis.HudFit = HudFit;\n", ctx, { filename: absSrc("js/ui/hud-fit.js") });
+  const shift = ctx.HudFit.gearSpeedShift;
+  const air = 6;
+  const gear = (l, r) => ({ l, r, t: 309.1, b: 352.3 });
+  const speed = { l: 468.2, r: 554.9, t: 312, b: 352 };
+  assert.equal(shift(gear(389.3, 448.7), speed, 0, air, null), 0, "button 100 gap stays");
+  assert.equal(shift(gear(396.8, 456.1), speed, 0, air, null), 0, "button 130 gap stays");
+  const at160 = shift(gear(419.2, 478.5), speed, 0, air, null);
+  assert.ok(at160 <= -16 && at160 >= -17, "button 160 moves the gear left by the overlap plus air, got " + at160);
+  assert.ok(478.5 + at160 <= speed.l - air + 1e-9, "the shifted gear clears the speed tile");
+  const moved = gear(419.2 + at160, 478.5 + at160);
+  assert.equal(shift(moved, speed, at160, air, null), at160, "a second fit paints the same shift");
+  const clamped = shift(gear(419.2, 478.5), speed, 0, air, 410);
+  assert.equal(419.2 + clamped, 410, "the gear stops at the steer dock");
+  assert.equal(shift(gear(419.2, 478.5), { ...speed, t: 10, b: 40 }, 0, air, null), 0, "no shared vertical range, no shift");
+});
