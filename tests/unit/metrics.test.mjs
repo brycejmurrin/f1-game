@@ -749,3 +749,63 @@ test("the METRICS painter ships in LAZY_PERF, not on the eager boot", async () =
   // That snapshot()'s body left the eager half is pinned by behaviour in the test above:
   // without the panel, snapshot() answers {on, page} and nothing else.
 });
+
+// #10619: the 4 Hz panel paint forced layout, rewrote unchanged text and re-scanned
+// the log ring on every tick. One harness drives the painter directly at a fixed size.
+function paintRig() {
+  const writes = [];
+  const el = (tag) => {
+    let text = "";
+    const e = { tag, dataset: {}, children: [], style: { getPropertyValue: () => "", cssText: "" },
+      setAttribute() {}, addEventListener() {},
+      appendChild(c) { this.children.push(c); },
+      removeChild(c) { this.children.splice(this.children.indexOf(c), 1); },
+      getBoundingClientRect: () => ({ width: 160 }) };   // 8 px per ch
+    Object.defineProperty(e, "textContent", { get: () => text,
+      set: (v) => { text = String(v); writes.push(tag); } });
+    return e;
+  };
+  const win = { innerWidth: 1440, innerHeight: 900 };
+  const { ctx } = load({ window: win,
+    document: { body: el("body"), documentElement: el("html"), createElement: el },
+    apex: { info: () => ({ track: "monza" }) } });
+  let css = 0;
+  ctx.getComputedStyle = () => { css++; return { width: "600px", fontSize: "14px" }; };
+  let records = 0;
+  ctx.Log.records = (f) => {
+    if (f && f.ns === "track") records++;
+    return [{ id: 1, ns: "track", level: "info", msg: "build done monza 1200ms" }];
+  };
+  const P = vm.runInContext("GameMetricsPanel", ctx).create({ PAGES: ["gov", "car", "phys", "log"],
+    on: () => true, page: () => "gov", size: () => "l", logNs: () => "*", logLvl: () => "warn",
+    applyPos() {}, applySize() {}, setPage() {}, nextSize() {} });
+  return { P, win, writes, css: () => css, records: () => records };
+}
+
+test("the wide/narrow read forces style at most once over 10 paints at a fixed size", () => {
+  const r = paintRig();
+  for (let i = 0; i < 10; i++) r.P.paint();
+  assert.equal(r.css(), 1, "getComputedStyle once, then the cached answer");
+  r.win.innerWidth = 1280;
+  r.P.paint();
+  assert.equal(r.css(), 2, "a viewport change measures again");
+  r.P.el().style.width = "300px";   // a resize: both drag
+  r.P.paint();
+  assert.equal(r.css(), 3, "a dragged width measures again");
+});
+
+test("two identical paints produce one body textContent write", () => {
+  const r = paintRig();
+  r.P.paint();
+  const first = r.writes.filter((t) => t === "pre").length;
+  r.P.paint();
+  assert.equal(first, 1);
+  assert.equal(r.writes.filter((t) => t === "pre").length, 1, "an unchanged page is not rewritten");
+  assert.equal(r.P.el().children[1].textContent.split("\n").pop(), "build:   monza 1200ms");
+});
+
+test("GOV asks Log.records() once over repeated snapshots of one track", () => {
+  const r = paintRig();
+  for (let i = 0; i < 5; i++) assert.equal(r.P.snapshot().buildDone, "build done monza 1200ms");
+  assert.equal(r.records(), 1);
+});
