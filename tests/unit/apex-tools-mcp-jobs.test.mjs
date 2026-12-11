@@ -2628,3 +2628,94 @@ test("capture request IDs are discoverable and dry-run calls reserve no receipt"
   assert.equal(invalid.error, "bad_args");
   assert.equal(JSON.stringify(invalid).includes(short), false);
 });
+
+test("a job status wait above the host cap returns at the cap with stillRunning", async (t) => {
+  const { createExtras, JOB_STATUS_WAIT_MAX } = await import("../../tools/mcp/apex-extras.mjs");
+  const fake = mkTmpDir("apex-job-wait-cap-");
+  const jobId = jid("float_all", 10806);
+  const prefix = `artifacts/logs/apex-jobs/${jobId}`;
+  fs.mkdirSync(path.dirname(path.join(fake, `${prefix}.json`)), { recursive: true });
+  fs.writeFileSync(path.join(fake, `${prefix}.json`), JSON.stringify({
+    id: jobId, kind: "float_all", state: "running", pid: process.pid, exitReceipt: true, exit: null,
+    started: Date.now(), log: `${prefix}.log`, stderr: `${prefix}.err`,
+  }));
+  const { handlers } = createExtras(extrasCtx({ ROOT: fake }).ctx);
+  const read = (result) => JSON.parse(result.content[0].text);
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const pending = handlers.apex_job_status({ jobId, wait: 120, detail: "summary" });
+  t.mock.timers.tick((JOB_STATUS_WAIT_MAX - 1) * 1000);
+  const early = await Promise.race([pending.then(() => "done"), Promise.resolve("waiting")]);
+  assert.equal(early, "waiting", "the handler does not block for the rejected 120s ask");
+  t.mock.timers.tick(1000);
+  const capped = read(await pending);
+  assert.equal(capped.state, "running");
+  assert.equal(capped.stillRunning, true);
+  assert.equal(typeof capped.waitedS, "number");
+  assert.ok(capped.waitedS <= JOB_STATUS_WAIT_MAX);
+});
+
+test("a hud_mock cell shot resolves by cellId and packs without changing index or report", async (t) => {
+  const { createExtras } = await import("../../tools/mcp/apex-extras.mjs");
+  const { splitOut } = await import("../../tools/mcp/apex-tools-mcp.mjs");
+  const { default: sharp } = await import("sharp");
+  const fake = mkTmpDir("apex-hud-mock-shot-");
+  const out = "artifacts/hud-mock/run";
+  const outDir = path.join(fake, out);
+  fs.mkdirSync(outDir, { recursive: true });
+  const phone = await sharp({ create: { width: 30, height: 20, channels: 3, background: "#263610" } }).png().toBuffer();
+  const chase = await sharp({ create: { width: 30, height: 20, channels: 3, background: "#10263a" } }).png().toBuffer();
+  const index = "# HUD index\n\nMeasure the chosen cell.\n";
+  const report = JSON.stringify({ cells: ["phoneL", "chase-default"] });
+  fs.writeFileSync(path.join(outDir, "phoneL.png"), phone);
+  fs.writeFileSync(path.join(outDir, "chase-default.png"), chase);
+  fs.writeFileSync(path.join(outDir, "index.md"), index);
+  fs.writeFileSync(path.join(outDir, "report.json"), report);
+  const jobId = jid("hud_mock", 10806);
+  const base = `artifacts/logs/apex-jobs/${jobId}`;
+  fs.mkdirSync(path.dirname(path.join(fake, `${base}.log`)), { recursive: true });
+  const now = Date.now();
+  const output = {
+    ok: true, out, report: `${out}/report.json`, index: `${out}/index.md`,
+    cells: [
+      { id: "phoneL", shot: `${out}/phoneL.png` },
+      { id: "chase-default", shot: `${out}/chase-default.png` },
+    ],
+  };
+  fs.writeFileSync(path.join(fake, `${base}.log`), JSON.stringify(output));
+  fs.writeFileSync(path.join(fake, `${base}.json`), JSON.stringify({
+    id: jobId, kind: "hud_mock", state: "done", exit: 0, exitReceipt: true, started: now, ended: now,
+    argv: [], log: `${base}.log`,
+  }));
+  const { handlers, resolveJobEvidence, readJobEvidence } = createExtras(extrasCtx({ ROOT: fake, splitOut }).ctx);
+  const read = (result) => JSON.parse(result.content[0].text);
+  const phoneShot = resolveJobEvidence(jobId, "shot", "phoneL");
+  const chaseShot = resolveJobEvidence(jobId, "shot", "chase-default");
+  assert.ok(phoneShot?.bytes.equals(phone));
+  assert.ok(chaseShot?.bytes.equals(chase));
+  assert.equal(resolveJobEvidence(jobId, "shot"), null);
+  assert.equal(resolveJobEvidence(jobId, "shot", "missing"), null);
+  assert.equal(resolveJobEvidence(jobId, "index", "phoneL"), null);
+  assert.equal(resolveJobEvidence(jobId, "index").text, index);
+  assert.equal(resolveJobEvidence(jobId, "report").text, report);
+  const uri = `apex://job-evidence/${jobId}/shot/phoneL`;
+  assert.deepEqual(readJobEvidence(uri), { uri, mimeType: "image/png", blob: phone.toString("base64") });
+  const page = read(handlers.apex_job_status({ jobId, evidence: { role: "shot", cellId: "phoneL" } }));
+  assert.equal(page.evidence.cellId, "phoneL");
+  assert.deepEqual(Buffer.from(page.evidence.data, "base64"), phone);
+  const detail = handlers.apex_job_status({ jobId });
+  assert.ok(detail.content.some((item) => item.uri === uri));
+  const packed = read(await handlers.apex_evidence_pack({
+    sources: [{ jobId, role: "shot", cellId: "phoneL" }], contactSheet: false,
+  }));
+  assert.equal(packed.ok, true, JSON.stringify(packed));
+  assert.equal(packed.entries[0].status, "ready");
+  assert.equal(packed.entries[0].cellId, "phoneL");
+  assert.equal(packed.entries[0].role, "shot");
+  const bare = read(await handlers.apex_evidence_pack({
+    sources: [{ jobId, role: "shot" }], contactSheet: false,
+  }));
+  assert.equal(bare.entries[0].status, "missing");
+  assert.equal(read(await handlers.apex_evidence_pack({
+    sources: [{ jobId, role: "index", cellId: "phoneL" }], contactSheet: false,
+  })).error, "bad_args");
+});

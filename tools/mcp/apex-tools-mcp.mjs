@@ -41,7 +41,7 @@ import { CURSOR_CONTROL, controlCursor } from "./apex-cursor-control.mjs";
 import { DEBUG_LAUNCH_ID, runningEndpoint } from "./debug-chrome.mjs";
 import { EXTERNAL_BROWSER_ENDPOINTS } from "./apex-job-browser-policy.mjs";
 import { CAPTURE_REQUEST_ID_SCHEMA, lockPayload, readLock, reapStaleLock as reapLockFile, writeLock } from "./job-admission.mjs";
-import { createExtras, JOB_EVIDENCE_INPUT_SCHEMA, JOB_STATUS_BATCH_MAX, JOB_KINDS, HUD_JOB_ARGV, processTree, killTreeAndWait } from "./apex-extras.mjs";
+import { createExtras, JOB_EVIDENCE_INPUT_SCHEMA, JOB_STATUS_BATCH_MAX, JOB_STATUS_WAIT_MAX, JOB_KINDS, HUD_JOB_ARGV, processTree, killTreeAndWait } from "./apex-extras.mjs";
 import { createUITools, UI_INSPECT_SCHEMA, UI_DIFF_SCHEMA, UI_MISSION_SCHEMA } from "./ui-tools.mjs";
 import { DISCOVERY_SCHEMA, CAR_FILTER_SCHEMA, discoverCatalog } from "./catalog-discovery.mjs";
 import { GARAGE_PLAN_SCHEMA, createGaragePlanHandler } from "./garage-plan.mjs";
@@ -1120,7 +1120,7 @@ const CATALOG = [
     name: "apex_job_status",
     week: 7,
     kind: "tree",
-    description: "Tree — background job verdict, progress and logs. Use detail:evidence_index to list recorded capture-set evidence without opening PNGs. Use detail:summary with jobId or up to 16 jobIds for metadata snapshots. The host can background a wait at ~120 s; use wait ≤100 s. Completed captures and HUD jobs expose verified evidence as resource links or byte pages. If a terminal job result is capped, use stdoutRead to page its recorded producer output. Capture status includes a bounded preview by default; image:true requests the full PNG, image:false is link only. Without jobId, page through retained history (newest first) and filter by state or kind. Skill: check-changes.",
+    description: `Tree — background job verdict, progress and logs. Wait is at most ${JOB_STATUS_WAIT_MAX}s: a 120s wait hit the host client timeout (MCP -32001) while ${JOB_STATUS_WAIT_MAX}s returned, so a longer wait is rejected and the handler never blocks past that cap. The reply includes waitedS and stillRunning. Use detail:evidence_index to list recorded capture-set evidence without opening PNGs. Use detail:summary with jobId or up to 16 jobIds for metadata snapshots. Completed captures and HUD jobs expose verified evidence as resource links or byte pages. If a terminal job result is capped, use stdoutRead to page its recorded producer output. Capture status includes a bounded preview by default; image:true requests the full PNG, image:false is link only. Without jobId, page through retained history (newest first) and filter by state or kind. Skill: check-changes.`,
     inputSchema: { type: "object", additionalProperties: false, properties: { jobId: { type: "string" },
       requestId: { ...CAPTURE_REQUEST_ID_SCHEMA, description: "Read a capture receipt by request ID. Omit jobId, waits, evidence and filters." },
       jobIds: { type: "array", minItems: 1, maxItems: JOB_STATUS_BATCH_MAX, uniqueItems: true, items: { type: "string", maxLength: 80 }, description: "Ordered summary snapshots. Requires detail:summary. Omit jobId, wait, filters, paging, image and evidence." },
@@ -1132,7 +1132,7 @@ const CATALOG = [
       evidence: JOB_EVIDENCE_INPUT_SCHEMA,
       detail: { type: "string", enum: ["summary", "diagnosis", "retry", "evidence_index", "capture_progress"], description: "Summary returns job metadata. With one jobId, evidence_index lists terminal capture-set cells. capture_progress lists the last saved capture-set checkpoint, including completed cells after interruption. Both include versioned read arguments without opening PNGs." },
       image: { type: "boolean", description: "Completed capture only. True includes the full PNG up to 6 MiB; false omits the image. Default includes a PNG or preview up to 512 KiB." },
-      wait: { type: "integer", minimum: 1, maximum: 300, description: "With jobId: wait up to N seconds for the job and cleanup to settle. The reply reports waitedS and stillRunning while starting, running or cleaning up. The host backgrounds long calls: pass ≤ 100." },
+      wait: { type: "integer", minimum: 1, maximum: JOB_STATUS_WAIT_MAX, description: `Max ${JOB_STATUS_WAIT_MAX}s. Returns waitedS and stillRunning.` },
       dryRun: { type: "boolean" }, target: { type: "string", enum: ["local", "deploy"] }, url: { type: "string" } } },
   },
   {
@@ -1444,6 +1444,12 @@ const admittedJobKeys = new Set(Object.values(jobVariants).flatMap(({ properties
 jobSchema.properties = Object.fromEntries(Object.entries(jobProperties).filter(([key]) => admittedJobKeys.has(key)));
 jobSchema.properties.mode = { ...jobProperties.mode,
   enum: [...new Set(["profile", "memory_census"].flatMap(kind => jobVariants[kind].properties.mode.enum))] };
+function jobKindsFor(key) {
+  return JOB_KINDS.filter((kind) => Object.hasOwn(jobVariants[kind].properties, key));
+}
+const backendKinds = jobKindsFor("backend");
+jobSchema.properties.backend = { ...jobSchema.properties.backend,
+  description: `Only ${backendKinds.join(", ")}. profile does not take backend.` };
 CATALOG.push(...workflowCatalog(schemaFor, jobVariants.capture_shot));
 
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -1563,6 +1569,14 @@ function validateValue(value, schema, label) {
 function validateArgs(tool, args) {
   const selectedJob = tool.name === "apex_job_start" && typeof args?.kind === "string" &&
     Object.hasOwn(jobVariants, args.kind) ? jobVariants[args.kind] : null;
+  if (selectedJob && isObject(args)) {
+    for (const key of Object.keys(args)) {
+      if (Object.hasOwn(selectedJob.properties, key)) continue;
+      const kinds = jobKindsFor(key);
+      if (!kinds.length) continue;
+      badArgs(`${key} is not an argument of ${args.kind}`, `Kinds that accept ${key}: ${kinds.join(", ")}.`);
+    }
+  }
   validateValue(args, selectedJob ?? tool.inputSchema, "arguments");
   // Keep cross-field checks here: hosted clients project root anyOf branches as
   // separate argument objects and discard the selectors defined on their parent.
@@ -3380,6 +3394,10 @@ function publishedInputSchema(t) {
   if (t.name === "apex_shot_survey" || t.name === "apex_job_start") {
     for (const field of ["tracks", "seed"]) schema.properties[field] = compactSchema(t.inputSchema.properties[field]);
   }
+  if (t.name === "apex_job_start" && schema.properties.backend) {
+    const note = t.inputSchema.properties.backend.description;
+    schema.properties.backend = { ...compactSchema(t.inputSchema.properties.backend), ...(note ? { description: note } : {}) };
+  }
   if (t.name === "apex_sim_trace") {
     for (const field of ["input", "before", "after"]) schema.properties[field] = compactSchema(t.inputSchema.properties[field], 0, true);
   }
@@ -3575,6 +3593,7 @@ const RESOURCE_TEMPLATES = [
   { uriTemplate: "apex://debug-hooks/{section}", name: "debug-hooks-section", title: "__apex reference: one section", description: "One `## ` section of docs/DEBUG-HOOKS.md by slug (index: apex://debug-hooks), e.g. apex://debug-hooks/cameras.", mimeType: "text/markdown" },
   { uriTemplate: "apex://job-evidence/{jobId}/{role}", name: "job-evidence", title: "Completed job evidence", description: "Use an evidence URI returned by apex_job_status to read a verified screenshot, HUD report, findings or index." },
   { uriTemplate: "apex://job-evidence/{jobId}/capture/{cellId}", name: "capture-set-png", title: "Capture set cell PNG", description: "Read the original PNG for a verified capture set cell.", mimeType: "image/png" },
+  { uriTemplate: "apex://job-evidence/{jobId}/shot/{cellId}", name: "hud-mock-shot", title: "HUD mock cell shot", description: "Read one hud_mock cell PNG by the cell id on its evidence link.", mimeType: "image/png" },
   { uriTemplate: "apex://hud-evidence/{run}/{artifact}", name: "hud-evidence", title: "Synchronous HUD evidence", description: "Read the exact link returned by a synchronous HUD call before it expires." },
 ];
 function readResource(uri) {

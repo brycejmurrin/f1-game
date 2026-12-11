@@ -7,7 +7,7 @@ import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { ROOT, extrasCtx } from "../helpers/apex-tools-mcp.mjs";
+import { ROOT, extrasCtx, rpc } from "../helpers/apex-tools-mcp.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const body = (r) => JSON.parse(r.content[0].text);
@@ -99,4 +99,13 @@ test("browser-http: eval of undefined keeps text, a hung eval cannot hang close(
   } finally {
     await Promise.race([mcp.close(), new Promise((_, rej) => setTimeout(() => rej(new Error("close() hung")), 3000))]);
   }
+});
+
+test("apex_job_status wait schema maximum equals the handler cap", async () => {
+  const { JOB_STATUS_WAIT_MAX } = await import("../../tools/mcp/apex-extras.mjs");
+  const listed = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }])[0].result.tools;
+  const wait = listed.find((tool) => tool.name === "apex_job_status").inputSchema.properties.wait;
+  assert.equal(wait.maximum, JOB_STATUS_WAIT_MAX);
+  assert.equal(JOB_STATUS_WAIT_MAX, 45);
+  assert.equal(JOB_STATUS_WAIT_MAX <= 100, true);
 });

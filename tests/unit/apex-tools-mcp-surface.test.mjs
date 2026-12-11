@@ -664,7 +664,7 @@ test("tools/list preserves every accepted top-level input for compact discovery 
 
 test("tool descriptions state the host ceiling and the per-call boot (#2673)", () => {
   const src = fs.readFileSync(path.join(ROOT, "tools/mcp/apex-tools-mcp.mjs"), "utf8");
-  assert.match(src, /name: "apex_job_status"[\s\S]{0,400}~120 s/);
+  assert.match(src, /name: "apex_job_status"[\s\S]{0,500}at most \$\{JOB_STATUS_WAIT_MAX\}s/);
   assert.match(src, /name: "apex_agent"[\s\S]{0,300}COLD-BOOTS/);
 });
 
