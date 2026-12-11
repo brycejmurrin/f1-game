@@ -3312,3 +3312,16 @@ test("the contextual Garage loader reads a mixed file above the legacy garage ca
   assert.deepEqual(JSON.parse(b.disk.get("apex26.setup.haas")), { wingF: 5 });
   assert.match(button.textContent, /RELOADING/);
 });
+
+// #11027 G420: a park with no perShape key is null, never {} (an empty park applied shipped defaults on the next
+// rotation). LayoutPresets clamps each kept value on read (normalizeSnapshot).
+test("#11027 G420: an empty or all-foreign appearanceShapes park imports as null", () => {
+  const b = boot({ appearance: true });
+  const file = (v) => ({ format: b.SettingsExport.FORMAT, settings: { appearance: { appearanceShapes: v } } });
+  for (const park of [{}, { career: { money: 1 }, blob: "x" }]) {
+    b.loadSettings(file({ v: 2, mode: "separate", live: "wide", park }));
+    assert.equal(JSON.parse(b.disk.get("apex26.appearanceShapes")).park, null, JSON.stringify(park));
+  }
+  b.loadSettings(file({ v: 2, mode: "separate", live: "wide", park: { uiScale: 90, career: 1 } }));
+  assert.deepEqual(JSON.parse(b.disk.get("apex26.appearanceShapes")).park, { uiScale: 90 }, "a park with one perShape key is kept");
+});
