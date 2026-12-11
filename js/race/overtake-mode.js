@@ -80,7 +80,10 @@ const OvertakeMode = (function () {
     // _otHold: a grant made while the gate was shut, kept until it reopens.
     // _otShut: the gate shut as arm() last saw it (null = not yet); _otAct: an
     // Activation this tick. _otS/_otLap are re-seeded from the car next tick.
-    c._otHold = false; c._otS = c._otLap = c._otShut = c._otAct = c._otLtcs = null;
+    c._otHold = false; c._otS = c._otLap = c._otShut = c._otAct = null;
+    // Only a lap that already granted the LTCS pot carries this key. A fresh
+    // grid must not grow a field the car-field digest pins.
+    if (c._otLtcs != null) c._otLtcs = null;
   }
 
   function detectionCrossed(c, track) {
