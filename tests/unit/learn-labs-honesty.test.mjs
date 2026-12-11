@@ -65,6 +65,72 @@ function bootSandbox(dom) {
   return ctx;
 }
 
+// Boots the real learn/aero/lab.js against a mini DOM, the real LearnReplay and the real PhysicsConsts.
+function bootAero({reduced = false} = {}) {
+  const dom = makeDom();
+  const doc = dom.document;
+  const section = {straight: {value: "straight", checked: true}, corner: {value: "corner", checked: false}};
+  const sectionState = {on: "corner"};
+  const settings = dom.byId("aero-settings");
+  const origQuery = doc.querySelector.bind(doc);
+  doc.querySelector = sel => {
+    if (sel === "input[name=section]:checked") return section[sectionState.on];
+    if (sel === "input[name=section][value=corner]") return section.corner;
+    if (sel === ".settings") return settings;
+    if (sel === "main") return dom.byId("main");
+    return origQuery(sel);
+  };
+  doc.hidden = false;
+  doc.createElementNS = (ns, tag) => doc.createElement(tag);
+  const paints = {clear: 0};
+  const rafs = [];
+  const cancelled = [];
+  const gctx = new Proxy({}, {
+    get(target, key) {
+      if (key === "clearRect") return () => { paints.clear++; };
+      if (key === "createLinearGradient") return () => ({addColorStop() {}});
+      if (key in target) return target[key];
+      return () => {};
+    },
+    set(target, key, value) { target[key] = value; return true; },
+  });
+  const flow = dom.byId("flow");
+  flow.getContext = () => gctx;
+  Object.defineProperties(flow, {clientWidth: {value: 600}, clientHeight: {value: 200}});
+  flow.getBoundingClientRect = () => ({left: 0, top: 0, width: 600, height: 200});
+  const range = (id, min, max, value) => { const el = dom.byId(id); el.min = String(min); el.max = String(max); el.value = String(value); return el; };
+  range("gap", 5, 45, 10);
+  range("offset", -4, 4, 0);
+  range("flow-speed", 70, 100, 80);
+  dom.byId("direction").value = "left";
+  dom.byId("aero-zone").value = "normal";
+  dom.byId("aero-enabled").checked = true;
+  const appearance = {cb: null, mount(cb) { appearance.cb = cb; cb(reduced); }};
+  const consts = {};
+  const ctx = {
+    document: doc, window: consts, PhysicsConsts: undefined, LearnAppearance: appearance,
+    getComputedStyle: () => ({backgroundColor: "#111", color: "#eee"}),
+    requestAnimationFrame: fn => { rafs.push(fn); return rafs.length; },
+    cancelAnimationFrame: id => { cancelled.push(id); },
+    ResizeObserver: class { observe() {} disconnect() {} },
+    Path2D: class { moveTo() {} lineTo() {} },
+    matchMedia: () => ({matches: false, addEventListener() {}}),
+    localStorage: {getItem: () => null, setItem() {}},
+  };
+  consts.addEventListener = () => {};
+  consts.devicePixelRatio = 1;
+  consts.frameElement = null;
+  vm.runInNewContext(readFileSync(new URL("../../js/physics/consts.js", import.meta.url), "utf8"), ctx, {filename: fileURLToPath(new URL("../../js/physics/consts.js", import.meta.url))});
+  ctx.PhysicsConsts = consts.PhysicsConsts;
+  const replayPath = new URL("../../learn/replay.js", import.meta.url);
+  vm.runInNewContext(`${readFileSync(replayPath, "utf8")}\nglobalThis.LearnReplay = LearnReplay;`, ctx, {filename: fileURLToPath(replayPath)});
+  const labPath = new URL("../../learn/aero/lab.js", import.meta.url);
+  vm.runInNewContext(readFileSync(labPath, "utf8"), ctx, {filename: fileURLToPath(labPath)});
+  const replayHost = dom.byId("corner-replay");
+  const slider = replayHost.querySelector("input");
+  return {dom, paints, rafs, cancelled, replayHost, slider, motion: dom.byId("motion"), flow, section, sectionState};
+}
+
 test("G399 stint finish fuel does not read runs out at 0 kg", () => {
   const stint = loadLesson("stint");
   const stint0 = Object.fromEntries(stint.controls.map(c => [c.id, c.value]));
@@ -115,30 +181,51 @@ test("G402 hybrid deployment blame uses the same epsilon as success", () => {
   const nearDeploy = hybrid.evaluate({...h0, budget: "8", start: 0.5, deploy: 140, brake: 245, clip: 340});
   assert.equal(nearDeploy.feedback,
     "Deployment is below target. Try a greater request or enter with more charge if a deployment phase ran short.");
+  // Harvest sits on the 7.5 MJ edge (shown 7.50 MJ), deployment is short: blame deployment, never recovery.
+  const edge = hybrid.evaluate({...h0, budget: "8", start: 3.5, deploy: 225, brake: 325, clip: 100});
+  assert.equal(edge.metrics[0][1], "7.50 MJ / 8.00 MJ");
+  assert.equal(edge.success, false);
+  assert.equal(edge.feedback,
+    "Deployment is below target. Try a greater request or enter with more charge if a deployment phase ran short.");
+  // Clearly short harvest still blames recovery.
+  const short = hybrid.evaluate({...h0, budget: "8", start: 3.5, deploy: 225, brake: 275, clip: 0});
+  assert.equal(short.feedback, "Recovery is below target. Try stronger braking harvest or add full-throttle harvesting.");
 });
 
-test("G403 replay draw is suppressed while flow animation runs", () => {
-  const dom = makeDom();
-  dom.byId("corner-replay");
-  const sandboxCtx = bootSandbox(dom);
-  let animate = true;
-  let draws = 0;
-  const draw = () => { draws++; };
-  const cornerReplay = sandboxCtx.LearnReplay.mount(dom.byId("corner-replay"), {
-    label: "corner",
-    describe: value => String(Math.round(value * 100)),
-    draw() {
-      if (!animate) draw();
-    },
-  });
-  draws = 0;
-  cornerReplay.seek(0.4);
-  assert.equal(draws, 0);
-  draw();
-  assert.equal(draws, 1);
-  animate = false;
-  cornerReplay.seek(0.5);
-  assert.equal(draws, 2);
+test("G403 real aero lab: replay scrub does not add a second paint while flow animates", () => {
+  const lab = bootAero({reduced: false});
+  assert.equal(lab.motion.textContent, "Pause flow");
+  assert.equal(lab.rafs.length >= 1, true);
+  const seekTo = fraction => {
+    lab.slider.value = String(Math.round(fraction * 1000));
+    lab.dom.dispatch(lab.slider, {type: "input", bubbles: true});
+  };
+  lab.paints.clear = 0;
+  seekTo(0.4);
+  assert.equal(lab.paints.clear, 0);
+  const pending = lab.rafs.length;
+  lab.rafs.at(-1)(16);
+  assert.equal(lab.paints.clear, 1);
+  assert.equal(lab.rafs.length, pending + 1);
+  lab.paints.clear = 0;
+  lab.dom.dispatch(lab.motion, {type: "click"});
+  assert.equal(lab.motion.textContent, "Play flow");
+  assert.equal(lab.paints.clear, 1);
+  assert.equal(lab.cancelled.length >= 1, true);
+  lab.paints.clear = 0;
+  seekTo(0.5);
+  assert.equal(lab.paints.clear, 1);
+});
+
+test("G403 real aero lab: reduced motion paints once per scrub and starts no frame loop", () => {
+  const lab = bootAero({reduced: true});
+  assert.equal(lab.motion.textContent, "Play flow");
+  const frames = lab.rafs.length;
+  lab.paints.clear = 0;
+  lab.slider.value = "700";
+  lab.dom.dispatch(lab.slider, {type: "input", bubbles: true});
+  assert.equal(lab.paints.clear, 1);
+  assert.equal(lab.rafs.length, frames);
 });
 
 test("G406 tyre-heat band and pit-duel timing use displayed values", () => {
@@ -148,9 +235,26 @@ test("G406 tyre-heat band and pit-duel timing use displayed values", () => {
   assert.equal(tread.metrics[0][1], "90.0 °C");
   assert.equal(tread.feedback,
     "Advance time or raise the sustained workload. Watch how slowly the core responds.");
+  // Cold track: the core shows 90.0 °C and the tread 100.6 °C, so both are in the 90-105 band.
+  const cold = tyre.evaluate({...t0, track: "cold", sliding: 85, load: 65, elapsed: 90});
+  assert.equal(cold.metrics[0][1], "100.6 °C");
+  assert.equal(cold.metrics[1][1], "90.0 °C");
+  assert.equal(cold.success, true);
+  assert.equal(cold.feedback, "The tread and core both finish inside the illustrative working band.");
+  // Tread shows 105.0 °C (the band's upper edge): not "too hot", and the cold core is the open item.
+  const hotEdge = tyre.evaluate({...t0, track: "hot", sliding: 100, load: 20, elapsed: 90});
+  assert.equal(hotEdge.metrics[0][1], "105.0 °C");
+  assert.doesNotMatch(hotEdge.feedback, /too hot/);
 
   const pit = loadLesson("pit-duel");
   const p0 = Object.fromEntries(pit.controls.map(c => [c.id, c.value]));
   const pitOut = pit.evaluate({...p0, gap: -1.1e-14, warm: 0.3, traffic: 0});
   for (const [, value] of pitOut.metrics) assert.doesNotMatch(value, /-0\.0/);
+  // old lap equals the early stopper's lap to within float noise: pace gained reads exactly 0.0 s.
+  const level = pit.evaluate({...p0, old: 89.1, warm: 0.2, traffic: 0.7});
+  assert.equal(level.metrics[1][1], "0.0 s");
+  const levelUp = pit.evaluate({...p0, old: 88.9, warm: 0.1, traffic: 0.6});
+  assert.equal(levelUp.metrics[1][1], "0.0 s");
+  const real = pit.evaluate({...p0, old: 89.6, warm: 0.3, traffic: 1});
+  assert.equal(real.metrics[1][1], "+0.1 s");
 });
