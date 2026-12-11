@@ -525,6 +525,14 @@ export function pick(files, { diffs } = {}) {
   return groups;
 }
 
+/** True when `groups` (a `pick()` result) is the docs tier alone: `tooling-fast`, and only because every
+ *  changed line was a comment or blank. A code file that also lands in tooling-fast carries a path reason. */
+export function commentOnlyGroups(groups) {
+  if (!groups || groups.size !== 1 || !groups.has("tooling-fast")) return false;
+  const reasons = groups.get("tooling-fast");
+  return reasons.size === 1 && reasons.has(COMMENT_ONLY_REASON);
+}
+
 // SPECS THE GROUP RULES CANNOT NAME (orchestration review 2026-10-29, Part 2 finding 2).
 // RULES map a path to a GROUP; two cases escape them and cost a CI cycle each:
 //  1. a spec that loads a module STANDALONE (`addScriptTag({ url: "/js/ui/photo-studio.js" })`, a
@@ -806,9 +814,12 @@ function changedFiles(argv) {
   return [...out];
 }
 
-/** Each changed JS path → its unified diff for the mode changedFiles() chose (explicit paths: none, so the
- *  path rules answer). A path git gives no diff for (untracked, gone) is left out: it stays on the code path. */
-function jsDiffs(files, diffArgs) {
+/** Each changed JS path → its unified diff. `diffArgs` is the revision list the caller already used for
+ *  the name-only diff (`git diff <diffArgs> -- <file>`), with no trailing `--`. Explicit paths and a
+ *  selector with no base pass no args: nothing is built, and the path rules answer. A path git gives no
+ *  diff for (untracked, gone, clean) is left out: it stays on the code path. Shared by this CLI,
+ *  node-plan, select-recall's callers and select-specs. */
+export function jsDiffs(files, diffArgs) {
   const out = {};
   if (!diffArgs) return out;
   for (const f of files) {

@@ -110,7 +110,11 @@ minutes those four put ~300k characters in one orchestrator's context and it com
 archive returns the whole session record, a notification read a fixed preamble plus each body verbatim, a launch
 the brief read back and then sent). Their results land in the caller's context and a script cannot call an MCP tool,
 so the orchestrator never calls them itself; ONE subagent (`general-purpose`, `model: sonnet`) per batch does, and
-the orchestrator sees one line per session:
+the orchestrator sees one line per session. The ids to archive come from
+`node tools/ci/orch-launch.mjs archive --sessions <each saved list_sessions page>`: one `ARCHIVE <id>…` line (a row
+whose summary says `UNOWNED #<n>` or `DONE`, or whose status category is `finished`; not already archived, not
+mid-turn, never the orchestrator, sentinel or reviewer). Pass that one list to the subagent; never call
+`archive_session` yourself.
 
 1. **Launch:** `node tools/ci/orch-launch.mjs prep --issue <n> [--issue <n>…] --admit <N> --sessions <page>` runs
    `brief.mjs launch` per issue, writes `artifacts/tmp/orch/launch/issue-<n>.json` (the create_session args, as is)

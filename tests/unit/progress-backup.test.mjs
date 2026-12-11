@@ -42,7 +42,7 @@ function device(disk = {}, globals = {}, { loadMastery = true, acceptWrite } = {
   const GameStore = vm.runInContext("GameStore", ctx);
   const disk1 = (k) => { const v = map.get("apex26." + k); return v === undefined ? undefined : JSON.parse(v); };
   const P = ctx.ProgressBackup, plain = (v) => JSON.parse(JSON.stringify(v));   // results cross the VM realm
-  return { P: { collect: () => plain(P.collect()), apply: (bag) => plain(P.apply(bag)), ghostOk: P.ghostOk }, GameStore, disk: disk1 };
+  return { P: { collect: () => plain(P.collect()), apply: (bag) => plain(P.apply(bag)), ghostOk: P.ghostOk }, GameStore, disk: disk1, ctx };
 }
 const viaFile = (bag) => JSON.parse(JSON.stringify(bag));
 
@@ -246,6 +246,44 @@ test("#10482: an oversized TT medal object is truncated at the circuit and class
   const merged = full.disk("ttMedals.v1");
   assert.equal(Object.keys(merged).length, 256, "a merge stays at the cap");
   assert.equal(merged.c0.all, "gold", "an existing circuit still upgrades");
+});
+
+test("#10825: TT medal ids named like Object.prototype members merge as own keys", () => {
+  const ids = ["toString", "constructor", "hasOwnProperty", "valueOf"];
+  const local = { monza: { all: "bronze" } };
+  const d = device({ "ttMedals.v1": local });
+  // The sandbox's Object global is the host's; {} literals use the context's own prototype.
+  const proto = vm.runInContext("Object.getPrototypeOf({})", d.ctx);
+  const protoNames = () => JSON.stringify(ids.map((k) => Object.getOwnPropertyNames(proto[k])).concat([Object.getOwnPropertyNames(proto)]));
+  const before = protoNames();
+  const r = d.P.apply({ ttMedals: { toString: { all: "gold" }, constructor: { toString: "silver", all: "gold" }, monza: { constructor: "gold" } } });
+  assert.equal(r.applied, 1);
+  const out = d.disk("ttMedals.v1");
+  assert.deepEqual(out.toString, { all: "gold" }, "a circuit id 'toString' keeps its medal");
+  assert.deepEqual(out.constructor, { toString: "silver", all: "gold" }, "a circuit id 'constructor' keeps its medals");
+  assert.deepEqual(out.monza, { all: "bronze", constructor: "gold" }, "a class key 'constructor' keeps its medal");
+  assert.equal(protoNames(), before, "no Object.prototype member gains a property");
+  // The class cap counts own keys only: an inherited name must not bypass it.
+  const fullRow = Object.fromEntries(Array.from({ length: 64 }, (_, i) => ["cls" + i, "bronze"]));
+  const capped = device({ "ttMedals.v1": { monza: fullRow } });
+  capped.P.apply({ ttMedals: { monza: { toString: "gold", constructor: "gold", cls0: "gold" } } });
+  const row = capped.disk("ttMedals.v1").monza;
+  assert.equal(Object.keys(row).length, 64, "the 64-class cap holds");
+  assert.equal(row.cls0, "gold", "an existing class still upgrades");
+  assert.equal(Object.hasOwn(row, "toString"), false, "an inherited name does not skip the cap");
+  // The circuit cap counts own keys only.
+  const fullMap = Object.fromEntries(Array.from({ length: 256 }, (_, i) => ["c" + i, { all: "bronze" }]));
+  const fullDev = device({ "ttMedals.v1": fullMap });
+  const fullRes = fullDev.P.apply({ ttMedals: { toString: { all: "gold" }, constructor: { all: "gold" } } });
+  assert.equal(fullRes.skipped, 1, "a full map takes no inherited-name circuit");
+  assert.equal(vm.runInContext("Object.hasOwn(Object.getPrototypeOf({}).toString, 'all')", fullDev.ctx), false);
+  const merged = fullDev.disk("ttMedals.v1");
+  assert.equal(Object.keys(merged).length, 256, "the 256-circuit cap holds");
+  assert.equal(Object.hasOwn(merged, "toString"), false);
+  // Ghosts: an id named like a prototype member merges as an own key too.
+  const g = device();
+  g.P.apply({ ghosts: { toString: trace(80) } });
+  assert.equal(g.disk("ghost.v1").toString.time, 80, "a ghost id 'toString' keeps its lap");
 });
 
 // #10482 guard units (here because a new test file needs tests/groups.json, outside this batch's scope): the STRATEGY

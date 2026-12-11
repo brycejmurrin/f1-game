@@ -154,6 +154,10 @@ export const BRIEF_HEADER = "This message is your launch brief from the orchestr
 /** The PR-lifecycle instruction (ISSUE, CONTINUE PR, DEPLOY-RED, a TASK that edits) and the read-only one. */
 export const STEWARD_LINE = "Load skill `steward` (Skill tool) first; it and AGENTS.md bind; this brief adds only task facts.";
 export const SURVEY_LINE = "Output rule: `.claude/skills/steward/references/labels.md` §Hunt and survey output, unless this brief names another output; AGENTS.md binds; this brief adds only task facts.";
+/** #10725 F3: a read-only TASK (hunter, planner, and the other isSurvey tasks) ends on this one line. The sentinel
+ *  is a survey too but it does not write a staging ledger, so it does not carry the line. A worker brief does not. */
+export const LEDGER_END = "Finish with a message of at most 3 lines and put the detail in the ledger comment.";
+const surveyTaskEnd = (s) => isSurvey(s) && s.kind === "TASK" && !/sentinel/i.test(String(s.role || ""));
 /** The PR reviewer (#10211 B2; role `pr-review-ship`, the 2026-12-10 Judge's: a one-off `pr-reviewer` review brief
  *  stays a count-first survey): a standing read-only reviewer that also ships green drafts by lease transfer, so it
  *  is neither a survey (it ships) nor a worker (it owns no PR of its own): its one protocol is pr-reviewer.md. Not in
@@ -594,6 +598,7 @@ export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
     ...(isSurvey(s) || isReviewer(s) ? [] : [SHIP_LINE]),
     `MESSAGE ME ONLY WHEN: ${(s.report || DEFAULT_REPORT).join(", ")} (send_message to ${MESSAGE_TARGET})`,
     ...(s.subagents ? [`SUBAGENTS: ${s.subagents}`, ...subagentReportRows(s.subagents)] : []),
+    ...(surveyTaskEnd(s) ? [LEDGER_END] : []),
     "",
   ];
   if (attended || protectedPaths.length) {

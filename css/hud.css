@@ -638,7 +638,7 @@ body[data-hud-hide~="pos"] #hud-box-pos,
 body[data-hud-hide~="lap"] #hud-box-lap { display: none; }
 body[data-hud-hide~="time"] #hud-box-time,
 body[data-hud-hide~="best"] #hud-box-best { display: none; }
-body[data-hud-hide~="delta"] #hud-delta,
+body[data-hud-hide~="delta"] #hud-delta, body[data-hud-hide~="lastout"] #hud-lastout,
 body[data-hud-hide~="sectors"] #hud-sectors { display: none; }
 body[data-hud-hide~="speed"] #hud-speed,
 body[data-hud-hide~="gear"] #hud-gearbox { display: none; }

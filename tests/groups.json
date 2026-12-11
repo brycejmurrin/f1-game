@@ -1985,6 +1985,7 @@
     "tests/unit/ui-shape.test.mjs",
     "tests/unit/ui-sheets-audit.test.mjs",
     "tests/unit/uilayers-modal-order.test.mjs",
+    "tests/unit/unowned-check.test.mjs",
     "tests/unit/usage-strings-match-parser.test.mjs",
     "tests/unit/validation-cli-assets.test.mjs",
     "tests/unit/validation-cli-check.test.mjs",

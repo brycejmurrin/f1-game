@@ -17,6 +17,27 @@
 #
 # Pin is the network fallback so a fresh machine cannot silently run a
 # different MCP release than CI/tests saw (same class as chrome-devtools-mcp.sh).
+#
+# browser_network_request part=response-body is not gated by a flag or --caps.
+# The tool is capability "core" (always listed). The pinned package --help
+# lists --caps as vision, pdf, devtools. The README's --caps=network section adds
+# offline/mock tools only (browser_network_state_set, browser_route,
+# browser_route_list, browser_unroute), not bodies.
+# The pin's playwright-core can return only a Page block:
+#   renderRequestPart (packages/playwright-core/src/tools/backend/network.ts)
+#   adds a Result only when response.text() succeeds for a textual MIME type, or
+#   when a non-textual body() is non-empty. A throw is swallowed, so there is no
+#   body section.
+#   Response._build (packages/playwright-core/src/tools/backend/response.ts)
+#   still appends ### Page when the tab header changed. This tool never asks
+#   for a snapshot.
+#   If Network.getResponseBody returns an empty body while Content-Length is
+#   set, InterceptableRequest.createResponseBodyCallback
+#   (packages/playwright-core/src/server/chromium/crNetworkManager.ts) refetches
+#   only for prefetch or sec-fetch-dest in audio, audioworklet, font, image,
+#   manifest, paintworklet, script, serviceworker, sharedworker, style, track,
+#   video, worker, xslt. A fetch (dest "empty", as for version.json) gets an
+#   empty buffer instead of those bytes.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
