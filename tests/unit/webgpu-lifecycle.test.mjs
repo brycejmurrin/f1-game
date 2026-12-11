@@ -4621,10 +4621,24 @@ function scopedDevice(popResult, extra = {}) {
 }
 
 for (const err of [null, { message: "invalid pipeline" }]) test(`post chain fails closed on a scoped validation error (err=${!!err})`, async () => {
-  const h = isolatedPost(); h.core.device = Object.assign(scopedDevice(err), { createBuffer: h.core.device.createBuffer });
+  const destroyed = [];
+  const h = isolatedPost();
+  const dev = scopedDevice(err);
+  const baseCreate = dev.createBuffer.bind(dev);
+  h.core.device = Object.assign(dev, {
+    createBuffer: (desc) => {
+      const b = baseCreate(desc);
+      const d = b.destroy.bind(b);
+      b.destroy = () => { destroyed.push(desc?.size || 0); d(); };
+      return b;
+    },
+  });
   h.core.fsPipe = () => ({ invalid: true });
   h.post.buildPost(); await flush();
-  if (err) assert.equal(h.core.pComposite, null); else assert.ok(h.core.pComposite);
+  if (err) {
+    assert.equal(h.core.pComposite, null);
+    assert.ok(destroyed.length > 0, "async validation failure must destroy uniform buffers (#11008 G324)");
+  } else assert.ok(h.core.pComposite);
 });
 
 for (const err of [null, { message: "invalid pipeline" }]) test(`shadow blocker pipeline fails closed on a scoped validation error (err=${!!err})`, async () => {
@@ -4639,4 +4653,43 @@ for (const err of [null, { message: "invalid pipeline" }]) test(`shadow blocker 
   assert.equal(rebinds, err ? 1 : 0);
   if (err) { assert.notEqual(viewAtRebind, before); assert.equal(viewAtRebind, shd.blockerView); } else assert.equal(shd.blockerView, before);
   if (err) assert.equal(shd.blockerPipeline, null); else assert.ok(shd.blockerPipeline);
+});
+
+// #11008 (WGX R10 lifecycle): mock-device / source pins (no real WebGPU).
+test("#11008 G318: swap builds frame bind groups from live SSR views, not next.frameGroups", () => {
+  assert.doesNotMatch(WGX_MAIN_SOURCE, /next\.frameGroups\s*=/);
+  assert.match(WGX_MAIN_SOURCE, /function _applySwapFrameBGs\(/);
+});
+test("#11008 G319/G322: env rebuild and envFaceEnd pins", async () => {
+  const { fnSource } = await import("../helpers/fn-source.mjs");
+  const rebuild = fnSource(WGX_MAIN_SOURCE, "function _rebuildFrameBG()");
+  assert.match(rebuild, /const prevEnvBG = _envFrameBG/);
+  assert.match(rebuild, /_activeFrameBG === prevEnvBG/);
+  const end = fnSource(WGX_MAIN_SOURCE, "function envFaceEnd(face)");
+  assert.match(end, /try\s*\{/);
+  assert.match(end, /finally\s*\{/);
+});
+test("#11008 G325: blocker-only validation scope in wgx-shadow", async () => {
+  const { fnSource } = await import("../helpers/fn-source.mjs");
+  const setup = fnSource(WGX_SHADOW_SOURCE, "function setup()");
+  const scopeAt = setup.indexOf('dev.pushErrorScope("validation")');
+  const shadowPipe = setup.indexOf("shadowPipeline = ");
+  const blockerTry = setup.indexOf("blockerG0Layout = ");
+  assert.ok(scopeAt > shadowPipe && scopeAt < blockerTry);
+});
+test("#11008 G320: TAA velocity reject uses lessThanEqual so NaN does not pass", async () => {
+  const tslAa = await readFile(path.join(ROOT, "js/render/three/tsl-aa.js"), "utf8");
+  assert.doesNotMatch(tslAa, /objPx\.greaterThan\(float\(VEL_MAX_PX\)\)/);
+  assert.match(tslAa, /objPx\.lessThanEqual\(float\(VEL_MAX_PX\)\)\.not\(\)/);
+});
+test("#11008 G323: GLX checks godray and SSR FBOs when attached", async () => {
+  const { fnSource } = await import("../helpers/fn-source.mjs");
+  const glxPost = await readFile(path.join(ROOT, "js/render/glx/post.js"), "utf8");
+  assert.match(glxPost, /function _fboIncomplete\(/);
+  const create = fnSource(glxPost, "function createTargets(");
+  const blurAttach = create.indexOf("godrayBlurTex, 0)");
+  const godrayRebind = create.indexOf("gl.bindFramebuffer(gl.FRAMEBUFFER, godrayFBO)", blurAttach);
+  assert.ok(blurAttach > 0 && create.indexOf("_fboIncomplete()", blurAttach) < godrayRebind);
+  const ssrAttach = create.indexOf("ssrTex, 0)");
+  assert.ok(ssrAttach > 0 && create.indexOf("_fboIncomplete()", ssrAttach) > ssrAttach - 80);
 });

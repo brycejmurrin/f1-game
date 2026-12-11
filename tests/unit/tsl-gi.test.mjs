@@ -171,6 +171,7 @@ test("SSGI accumulation: history clamped to the spatial neighbourhood, weight 0.
   const acc = src.slice(src.indexOf("function giAccPass("), src.indexOf("if (plan.ssgi) {"));
   const textual = (acc.match(/\.sample\(/g) || []).length;   // velocity, centre, the loop body once, history
   assert.equal(textual + 7 + 1, B.giAccTaps, "the loop body runs 8 times; depthAt is the 12th tap");
+  assert.match(acc, /velRej.*lessThanEqual\(float\(96\)\)\.not\(\)/s, "#11008 G320: giAcc rejects absurd object motion");
 });
 
 test("build plan against the real GfxQuality: HIGH / phones / fixed targets build nothing", () => {

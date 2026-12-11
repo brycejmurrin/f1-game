@@ -1,5 +1,11 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-11 — PR #<n> (cursor/wgx-lifecycle-r10-a1b2c3-353a): #11008 WGX R10 lifecycle pins
+
+`(tree) assertPins` 8615 → **8623** (+8). Deliberate raise past the absorb: mock-device `#11008` rows in `webgpu-lifecycle.test.mjs` (G318–G325, G320, G323) and the giAcc `velRej` source pin in `tsl-gi.test.mjs`.
+`(tree) assertPinsAll` 11144 → **11154** (+10). Deliberate raise past the absorb: the same `#11008` source pins.
+Fragment: `ratchets.d/cursor--wgx-lifecycle-r10-a1b2c3-353a.json`.
+
 ## 2026-12-10 — cursor/hud-btn160-gearbox-speed-32ca: chase gearbox and speed clear at button 160 (#10854)
 
 `(tree) eagerCodeBytes` 4059094 → **4062341** (+3247). Deliberate raise past the absorb: the chase fit slides the in-flow gearbox off the fixed speed tile, and when the steer dock stops that slide it nudges the speed the rest of the way. A bail drops that nudge, and the gear slide divides by the published bottom-band zoom. The single delta is inside the 5000 B absorb; the tree was already past the base absorb, so the entry is required.

@@ -33,7 +33,7 @@
     // Temporal SSGI: fewer rays a frame (rotated per frame by giPhase), the history carries the rest. Per pixel
     // 4 x 8 march steps + the accumulate pass's 12 taps (depth, velocity, 3x3 current, history) against today's
     // 6 x 8 (tsl-gi.test.mjs pins the inequality).
-    ssgiRaysT: 4, giAccTaps: 12,
+    ssgiRaysT: 4, giAccTaps: 13,
     dofTaps: 24, mbTaps: 12,
   });
 
@@ -389,11 +389,20 @@
             mn.assign(min(mn, sN)); mx.assign(max(mx, sN));
           }
         }
+        let velRej = null;
+        if (velT) {
+          const vel = vec2(velT.sample(TL(vUV)).xy).toVar();
+          const nCur = vUV.mul(2.0).sub(1.0).toVar();
+          const camV = nCur.sub(pc.xy.div(pc.w));
+          const objPx = length(vel.sub(camV).mul(0.5).div(aU.texel));
+          velRej = d.lessThan(float(GI_ACC.skyD)).and(objPx.lessThanEqual(float(96)).not());
+        }
         const h = vec4(histT.sample(TL(pUv))).toVar();
         const wPrev = min(pc.w, float(GI_ACC.wMax));
-        const rej = aU.reset.greaterThan(0.5).or(d.greaterThanEqual(float(GI_ACC.skyD)))
+        let rej = aU.reset.greaterThan(0.5).or(d.greaterThanEqual(float(GI_ACC.skyD)))
           .or(pUv.x.lessThan(0.0)).or(pUv.x.greaterThan(1.0)).or(pUv.y.lessThan(0.0)).or(pUv.y.greaterThan(1.0))
           .or(pc.w.lessThanEqual(0.0)).or(abs(h.a.sub(wPrev)).div(max(wPrev, 1e-3)).greaterThan(aU.depthTol));
+        if (velRej) rej = rej.or(velRej);
         const blended = mix(c, clamp(h.rgb, mn, mx), aU.weight);
         return vec4(select(rej, c, blended), wCur);
       })(), "tlx-gi-ssgi-acc");
