@@ -47,7 +47,7 @@ Because the write looks owner-made, the worker holds itself to this allow-list:
 `byOwner` in `tools/ci/lib/provenance.mjs:31-34` is login === owner AND `performed_via_github_app` null, and a
 `GH_TOKEN` write has exactly that shape, so `byOwner` returns TRUE for it: a Cursor label or `decision:` comment is
 indistinguishable from Bryce's own click. No gate protects against it; the allow-list is the only guard, and the
-token's scope is open for Bryce. It is not a GitHub App token (`APEX_APP_*` stays `land.yml`'s).
+token's scope is open for Bryce (Bryce, Dec 11: document the risk, decide later; the code fix is #10986, waiting on his ruling). It is not a GitHub App token (`APEX_APP_*` stays `land.yml`'s).
 
 **Drafter** — after opening the draft PR, subscribe once with `subscribe_github_ci` (its branch) and
 `subscribe_github_pr` (the PR). Run `node tools/ci/preflip-probe.mjs` at most once per head, with `--skip-units` on a draft.
