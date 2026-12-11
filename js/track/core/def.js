@@ -344,7 +344,7 @@ const TrackDef = (function () {
     return src;
   }
 
-  // The circuit REGISTRY: Tracks.LIST / SEASON / seasonIndex / hydrate / circuitPayloadResident, moved verbatim
+  // The circuit REGISTRY: Tracks.LIST / SEASON / seasonIndex / hydrate / fullRaw / circuitPayloadResident, moved verbatim
   // out of tracks.js (#7927 m1c; folded here, not a new eager file: eagerScripts sits at its exact ceiling). Tracks
   // calls this ONCE at its own eval, after circuit-meta.js has filled window.TrackDefs (def.js loads before it), so
   // LIST is built at the same moment as before. forgetPreviewCenterline is Tracks' preview-centreline cache drop.
@@ -361,6 +361,16 @@ const TrackDef = (function () {
     // LAZY_CIRCUIT: title meta stubs; hydrate in place so SEASON / saved indexes hold.
     function circuitPayloadResident(def) {
       return !!(def && def.path && def.path.pts && def.path.pts.length && !def._metaOnly);
+    }
+    // The full raw for `id`: the LAST push in `defs` (TrackDefs) with that id and a non-empty path.pts (a circuit
+    // file pushes after its circuit-meta.js stub). The one lookup for ensureCircuit (page) and circuitOnce (worker).
+    function fullRaw(id, defs) {
+      const all = defs || [];
+      for (let i = all.length - 1; i >= 0; i--) {
+        const d = all[i];
+        if (d && d.id === id && d.path && d.path.pts && d.path.pts.length) return d;
+      }
+      return null;
     }
     function hydrate(raw) {
       if (!raw || !raw.id) return false;
@@ -395,7 +405,7 @@ const TrackDef = (function () {
       const t = SEASON[round];
       return t ? LIST.indexOf(t) : -1;
     }
-    return { LIST, SEASON, seasonIndex, hydrate, circuitPayloadResident };
+    return { LIST, SEASON, seasonIndex, hydrate, fullRaw, circuitPayloadResident };
   }
 
   // dayPal / nightPal / realPoints / applyHwZones / materializeListPoints stay
