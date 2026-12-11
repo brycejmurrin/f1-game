@@ -15,6 +15,7 @@ const LITE = Object.freeze({ lite: true });   // __apex.perf / physState without
 let _panel = null;
 let _body = null;
 let _bar = null;
+let _buildTrack = "", _buildMsg = "";
 
 // Mirrors the HUD gap-form pattern (js/ui/hud.js): innerWidth / hudScale
 // is the slot proxy. Two display densities:
@@ -274,14 +275,23 @@ function snapshot() {
         out.logs.reverse();
         out.logShown = out.logs.length;
       }
+      // Memoised per track (#10619 P3): a 4 Hz GOV paint copied and scanned the
+      // whole track ring each time. Once a track's line is found it is kept until
+      // the track or the game state changes (a rebuild passes through a state
+      // change); an unfound one is asked again on the next paint.
+      const buildKey = out.track + "|" + out.state;
       if (wantGov && out.track) {
-        const tr = Log.records({ ns: "track", level: "info" });
-        for (let i = tr.length - 1; i >= 0; i--) {
-          if (/^build done /.test(tr[i].msg) && tr[i].msg.indexOf(out.track) >= 0) {
-            out.buildDone = tr[i].msg;
-            break;
+        if (_buildTrack !== buildKey) { _buildTrack = buildKey; _buildMsg = ""; }
+        if (!_buildMsg) {
+          const tr = Log.records({ ns: "track", level: "info" });
+          for (let i = tr.length - 1; i >= 0; i--) {
+            if (/^build done /.test(tr[i].msg) && tr[i].msg.indexOf(out.track) >= 0) {
+              _buildMsg = tr[i].msg;
+              break;
+            }
           }
         }
+        if (_buildMsg) out.buildDone = _buildMsg;
       }
     }
   } catch (_) { /* log module absent */ }
@@ -382,10 +392,10 @@ function stallRow(s, narrow) {
 // this runs at 4 Hz and must not reflow every paint.
 const WIDE_CH = 53;
 let _chW = 0, _chKey = "";
-function chWidth() {
+// The body inherits the panel's font, so the panel's computed style keys this.
+function chWidth(fontSize) {
   if (!_body || typeof document === "undefined") return 0;
-  const cs = (typeof getComputedStyle === "function") ? getComputedStyle(_body) : null;
-  const key = (cs && cs.fontSize) || "";
+  const key = fontSize || "";
   if (_chW && key === _chKey) return _chW;
   try {
     const probe = document.createElement("span");
@@ -398,21 +408,42 @@ function chWidth() {
   } catch (_) { /* detached / no layout: fall through to the proxy below */ }
   return _chW;
 }
+// The answer is cached on what decides the granted width without reading layout
+// (#10619 P1): the S/M/L step, the side, the viewport, and the root's inline
+// style, which carries the HUD/UI scale variables the panel's font follows. A
+// 4 Hz paint then forces no style recalc while nothing it depends on changed.
+let _wideKey = "", _wide = false;
+function wideKey() {
+  let k = size() + "|" + ((_panel && _panel.dataset && _panel.dataset.pos) || "");
+  // resize: both — a drag writes an inline width the CSS step no longer decides.
+  if (_panel && _panel.style) k += "|" + (_panel.style.width || "");
+  try { k += "|" + window.innerWidth + "x" + window.innerHeight; } catch (_) { /* no window */ }
+  try {
+    const root = document.documentElement;
+    k += "|" + (root.style.cssText || "") + "|" + (root.className || "");
+  } catch (_) { /* no document */ }
+  return k;
+}
 function fitsWide() {
-  const ch = chWidth();
   // The GRANTED width, never the PAINTED one. Reading _body.clientWidth here
   // latched: the panel sizes to its content, so narrow content gave a small box,
   // a small box failed this test, and the layout could never climb back to wide
   // — a one-way door that measured its own output. The panel's resolved width
   // comes from the CSS step and does not depend on what was painted into it.
-  if (!ch || !_panel || typeof getComputedStyle !== "function") return metricsRatio() >= 480;
+  if (!_body || !_panel || typeof getComputedStyle !== "function") return metricsRatio() >= 480;
+  const key = wideKey();
+  if (key === _wideKey) return _wide;
   const cs = getComputedStyle(_panel);
+  const ch = chWidth(cs.fontSize);
   const granted = parseFloat(cs.width) || 0;
-  if (!granted) return metricsRatio() >= 480;   // unmeasurable is UNKNOWN, not small
+  // Unmeasurable is UNKNOWN, not small, and is not cached: the next paint retries.
+  if (!ch || !granted) return metricsRatio() >= 480;
   // The step is the border box; the text lives inside the padding and border.
   const chrome = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0) +
                  (parseFloat(cs.borderLeftWidth) || 0) + (parseFloat(cs.borderRightWidth) || 0);
-  return Math.floor(Math.max(0, granted - chrome) / ch) >= WIDE_CH;
+  _wide = Math.floor(Math.max(0, granted - chrome) / ch) >= WIDE_CH;
+  _wideKey = key;
+  return _wide;
 }
 function sep() { return "─".repeat(24); }
 
@@ -426,13 +457,16 @@ function paintOverlay() {
   el.hidden = false;
   const s = snapshot();
   applyPos(el);
-  applySize(el);
+  // Guarded here, the 4 Hz caller (#10619 P2): applySize itself writes
+  // unconditionally and lives in the eager half, at its byte ceiling.
+  if (!el.dataset || el.dataset.size !== size()) applySize(el);
   if (_bar) {
     const kids = _bar.children || [];
     for (let i = 0; i < kids.length; i++) {
       const b = kids[i];
       if (b.dataset && b.dataset.sizeCycle) {
-        b.textContent = size().toUpperCase();
+        const label = size().toUpperCase();
+        if (b.textContent !== label) b.textContent = label;
         continue;
       }
       const onPage = !!(b.dataset && b.dataset.page === s.page);
@@ -560,7 +594,9 @@ function paintOverlay() {
     }
   }
   const out = _body || el;
-  out.textContent = lines.filter(Boolean).join("\n");
+  // Guarded (#10619 P2): an unchanged page must not re-layout the panel at 4 Hz.
+  const text = lines.filter(Boolean).join("\n");
+  if (out.textContent !== text) out.textContent = text;
 }
 
 return { snapshot, paint: paintOverlay, el: () => _panel };
