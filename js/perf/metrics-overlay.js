@@ -603,13 +603,13 @@ function buildSubmenu() {
 
 // Read-only Playwright seam: PerfGov.frameStats() + a longtask ring for
 // tests/specs/perf-frametime.spec.js. Does not touch gameplay; reset only
-// clears the governor's diagnostic history.
+// clears the governor's diagnostic history (resetFrameHistory: ThermalDrift is kept).
 let _ftLt = 0;
 let _ftObs = null;
 
 function frametimeBenchReset() {
   try {
-    if (typeof PerfGov !== "undefined" && PerfGov.resetFrameStats) PerfGov.resetFrameStats();
+    if (typeof PerfGov !== "undefined" && PerfGov.resetFrameHistory) PerfGov.resetFrameHistory();
   } catch (_) { /* pre-boot harness */ }
   _ftLt = 0;
   if (_ftObs) {

@@ -1409,6 +1409,27 @@ test("raw frame percentiles retain hitches and report discarded simulation time"
   p.resetFrameStats();assert.equal(p.frameStats().frames,0);assert.equal(p.frameStats().droppedSimS,0);
 });
 
+test("skipped rAFs stay out of the frame percentiles (#10639 P2)", () => {
+  const { PerfGov: p } = makeGov();
+  p.resetFrameStats();
+  for (let i = 0; i < 200; i++) { p.tick(8.33, false); p.tick(16.67, true); }
+  const s = p.frameStats();
+  assert.equal(s.frames, 200, "frames counts drawn intervals only");
+  assert.equal(s.p50, 16.67, "a skipped rAF's vsync interval is not a frame cost");
+  assert.equal(s.p95, 16.67);
+});
+
+test("frameStats is repeatable and reads a scratch copy (#10639 P3)", () => {
+  const { PerfGov: p } = makeGov();
+  p.resetFrameStats();
+  for (let i = 0; i < 2100; i++) p.tick(10 + (i * 7) % 13);
+  const a = p.frameStats(), b = p.frameStats();
+  assert.deepEqual(b, a, "two successive calls return identical values");
+  assert.equal(a.frames, 2048, "the window is bounded");
+  p.tick(500);
+  assert.equal(p.frameStats().maxMs, 500, "sorting the scratch did not reorder the ring");
+});
+
 test("the recovery hold is wall-clock: the same seconds at 60, 120 and 144 Hz", () => {
   // The holds, backoff and cooldowns were FRAME counts translated into seconds
   // at 60 fps: a 144 Hz display ran the 10 s recovery hold in ~4 s. A heavy
@@ -1836,6 +1857,20 @@ test("thermal drift: a race start lifts a drift-set 45", () => {
   assert.equal(RenderRate.state().mode, "45");
   PerfGov.resetFrameStats();
   assert.equal(RenderRate.state().mode, "auto", "the next race starts uncapped");
+  delete globalThis.RenderRate; delete globalThis.ThermalDrift;
+});
+
+test("thermal drift: a bench reset keeps ThermalDrift; the race-start reset clears it (#10639 P1)", () => {
+  const { PerfGov, RenderRate } = makeThermalGov(null);
+  feedUntilDriftStep(PerfGov, 20, 6000);
+  assert.equal(RenderRate.state().mode, "45");
+  const before = JSON.stringify(PerfGov.thermalDrift());
+  PerfGov.resetFrameHistory();
+  assert.equal(PerfGov.frameStats().frames, 0, "the bench reset clears the history");
+  assert.equal(JSON.stringify(PerfGov.thermalDrift()), before, "the bench reset leaves ThermalDrift unchanged");
+  assert.equal(RenderRate.state().mode, "45", "a bench window does not lift the drift cap");
+  PerfGov.resetFrameStats();
+  assert.equal(RenderRate.state().mode, "auto", "the race-start reset still clears it");
   delete globalThis.RenderRate; delete globalThis.ThermalDrift;
 });
 
