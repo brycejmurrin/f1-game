@@ -641,14 +641,14 @@ test("LIVE completed badge has a distinct muted treatment", () => {
 
 test("mergeIntervalBatch ignores values:null and never writes meta keys into gaps", () => {
   const live = liveMergeHelpers();
-  const state = { intervals: { 44: 1.2 }, intervalCursor: "a" };
-  live._mergeIntervalBatch(state, { values: null, cursor: "b" });
+  const state = { intervals: { 44: 1.2 }, intervalCursor: "2026-10-04T13:00:00Z" };
+  live._mergeIntervalBatch(state, { values: null, cursor: "2026-10-04T13:00:01Z" });
   assert.deepEqual(state.intervals, { 44: 1.2 }, "prior gaps survive a null values batch");
-  assert.equal(state.intervalCursor, "b", "cursor still advances");
+  assert.equal(state.intervalCursor, "2026-10-04T13:00:01Z", "cursor still advances");
   assert.equal(state.intervals.values, undefined);
   assert.equal(state.intervals.cursor, undefined);
 
-  live._mergeIntervalBatch(state, { values: { 4: 0.5 }, cursor: "c" });
+  live._mergeIntervalBatch(state, { values: { 4: 0.5 }, cursor: "2026-10-04T13:00:02Z" });
   assert.equal(state.intervals[4], 0.5);
   assert.equal(state.intervals[44], 1.2);
 
