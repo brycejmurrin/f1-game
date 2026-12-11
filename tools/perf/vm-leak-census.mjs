@@ -126,7 +126,9 @@ export function leakVerdict(readings) {
   const fails = [];
   const ref = new Map();
   for (const r of readings) if (r.cycle === 2) ref.set(r.id + "@" + r.at, r);
-  if (!ref.size) return ["need at least 2 cycles"];
+  if (!ref.size) return ["need at least 3 cycles"];
+  // Cycle 2 is only the reference; a run with nothing after it compared nothing and must not pass.
+  if (!readings.some((r) => r.cycle >= 3)) return ["need at least 3 cycles: no reading after cycle 2 to compare"];
   const timerCap = Math.max(...readings.filter((r) => r.cycle >= 1 && r.cycle <= 2 && r.at === "menu").map((r) => r.timers));
   for (const r of readings) {
     if (r.cycle < 3) continue;
@@ -142,7 +144,7 @@ export function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i], v = argv[i + 1];
     if (a === "--circuits") { o.circuits = String(v).split(",").filter(Boolean); i++; }
-    else if (a === "--cycles") { o.cycles = Math.max(2, Math.min(12, +v || 3)); i++; }
+    else if (a === "--cycles") { o.cycles = +v || 3; if (o.cycles < 3) throw new Error("--cycles must be at least 3 (cycle 2 is the reference)"); o.cycles = Math.min(12, o.cycles); i++; }
     else if (a === "--steps") { o.steps = Math.max(1, Math.min(6000, +v || 240)); i++; }
     else if (a === "--json") { o.json = String(v); i++; }
     else throw new Error("unknown flag: " + a);

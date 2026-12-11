@@ -3,6 +3,9 @@ const LearnSandbox = (() => {
   "use strict";
 
   function mount(lesson) {
+    if (!document.createElementNS) {
+      document.createElementNS = (_ns, tag) => document.createElement(tag);
+    }
     const root = document.getElementById("lab");
     const state = {};
     const controls = new Map();
@@ -81,11 +84,28 @@ const LearnSandbox = (() => {
         for (const key of ["min", "max", "step"]) input[key] = control[key] ?? 1;
         output = element("span", label);
       }
+      function snapValue(raw) {
+        if (control.options) {
+          const options = control.options.map(([v]) => String(v));
+          return options.includes(String(raw)) ? String(raw) : control.value;
+        }
+        const min = control.min ?? 0;
+        const max = control.max ?? min + 1;
+        const step = control.step ?? 1;
+        const num = Number(raw);
+        if (!Number.isFinite(num)) return control.value;
+        const clamped = Math.max(min, Math.min(max, num));
+        const snapped = min + Math.round((clamped - min) / step) * step;
+        const decimals = Math.max(0, String(step).split(".")[1]?.length ?? 0);
+        return decimals ? Number(snapped.toFixed(decimals)) : snapped;
+      }
       function setValue(value) {
+        value = snapValue(value);
         state[control.id] = value;
         input.value = value;
         if (output) {
-          output.textContent = String(value) + (control.unit ? " " + control.unit : "");
+          const text = String(value);
+          output.textContent = text + (control.unit ? " " + control.unit : "");
           input.setAttribute("aria-valuetext", output.textContent);
         }
       }

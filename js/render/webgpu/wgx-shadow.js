@@ -85,7 +85,6 @@ const WGXShadow = (function () {
       // and the pipeline is nulled. No error scopes (unit mock): sync path.
       const dev = core.device;
       const scoped = typeof dev.pushErrorScope === "function" && typeof dev.popErrorScope === "function";
-      if (scoped) dev.pushErrorScope("validation");
       try {
         blockerTex = core.device.createTexture({
           size: [512, 512], format: "r32float",
@@ -156,6 +155,7 @@ const WGXShadow = (function () {
       const blockerUBOData = new Float32Array([1.0 / SHADOW_SIZE, 1.0 / SHADOW_SIZE, 0.0, 0.0]);
       core.device.queue.writeBuffer(blockerUBO, 0, blockerUBOData);
 
+      if (scoped) dev.pushErrorScope("validation");
       try {
         blockerG0Layout = core.device.createBindGroupLayout({
           entries: [

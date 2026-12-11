@@ -6948,6 +6948,7 @@ test("selector preparation rejects stale requests, reuses the world, and waits f
   // The idle gate and the upload slice are module-level policy (tested below);
   // here the player is idle and a slice is immediate.
   const menuIdle = async (current) => current(), menuSlice = async () => {};
+  const sessionDarkFor = () => raceTimeOfDay === "night", applyRaceSettings = () => {};   // prep re-lights an explicit tod (#10908)
   const ensureScenery = id => new Promise(resolve => requests.push({ id, resolve }));
   const loadTrack = id => { builds.push(id); track = { id }; builtTrackId = id; };
   const bareStale = () => false;   // a dressed world (#3570: session-entry-vm covers the bare one)

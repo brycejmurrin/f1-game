@@ -83,6 +83,13 @@ test("the pinned table: one refusal per condition, and only the flags given are 
   assert.equal(RV.canSpeak(undefined), false);
 });
 
+test("#11007 G355: radioVoice stop() stops the held opening burst", () => {
+  const src = read("js/audio/radio-fx.js");
+  assert.match(src, /let head = null, tail = null/);
+  assert.match(src, /head = radioBurst\(ch\.click \* radioFx, 0\.04/);
+  assert.match(src, /if \(head\) \{ try \{ head\.stop\(tt\)/);
+});
+
 test("the seven speaking paths ask canSpeak instead of re-deriving the gate", () => {
   const count = (p) => (read(p).match(/\bcanSpeak\(\{/g) || []).length;
   assert.equal(count("js/audio/announcer.js"), 2, "announcer speak() and readMs()");

@@ -39,10 +39,15 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { loadBake, censusCircuit } from "../../tools/gfx/road-lut-census.mjs";
+import { loadBake, censusCircuit, censusExitCode, SWAP_DEG } from "../../tools/gfx/road-lut-census.mjs";
 
 // A frame SWAP is the defect. Real curvature at a hairpin tops out near 60.
-const SWAP_DEG = 75;
+test("the census CLI exits on the same swap bar this test gates (75deg), not on the 45deg histogram", () => {
+  assert.equal(SWAP_DEG, 75);
+  assert.equal(censusExitCode([{ id: "fixture", worstDeg: 80, rotated: 3 }]), 1, "an 80deg frame is a swap");
+  assert.equal(censusExitCode([{ id: "fixture", worstDeg: 60, rotated: 3 }]), 0, "a 60deg hairpin is geometry");
+  assert.equal(censusExitCode([{ id: "a", worstDeg: 60 }, { id: "b", error: "x" }, { id: "c", worstDeg: 76 }]), 1);
+});
 const FAST_SET = ["monza", "baku", "singapore"];
 
 test("the road LUT never hands the shader a rotated track frame", () => {

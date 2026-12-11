@@ -143,6 +143,7 @@ const WGXPost = (function () {
       if (scoped) {
         dev.popErrorScope().then((err) => {
           if (!err || core.device !== dev) return;
+          for (const buffer of Object.values(buffers)) { try { buffer.destroy(); } catch (_) { /* rollback */ } }
           core.pComposite = null;   // fail closed: ensureTargets stays inert
           if (!postFailureLogged) {
             postFailureLogged = true;

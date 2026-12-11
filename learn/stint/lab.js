@@ -3,6 +3,7 @@
 
   const laps = 50;
   const sample = 0.70 * 0.75;
+  const EPS = 1e-9;
   const compounds = {
     soft: { label: "Soft", cliff: 18, penalty: 0, wear: 0.055 },
     medium: { label: "Medium", cliff: 26, penalty: 0.35, wear: 0.036 },
@@ -45,7 +46,7 @@
       const vegas = state.fixture === "vegas";
       const mandatory = vegas ? "Medium or Hard" : "Hard";
       const tyreOk = state.start !== state.finish && (used.includes("hard") || vegas && used.includes("medium"));
-      const fuelOk = remaining >= sample;
+      const fuelOk = remaining + EPS >= sample;
       const lengths = [state.stopLap, laps - state.stopLap];
       const worn = Math.max(0, lengths[0] - first.cliff) + Math.max(0, lengths[1] - second.cliff);
       const rows = [first, second].map((compound, index) =>
@@ -79,7 +80,9 @@
       const netChange = net[lastCompare] - net[firstCompare];
       const tyreChange = tyres[lastCompare] - tyres[firstCompare];
       const signedSeconds = value => (value > 0 ? "+" : "") + value.toFixed(2) + " s";
-      const result = remaining < 0 ? "Fuel runs out" : fuelOk ? "Sample covered" : "Sample short";
+      const fuelRunsOut = remaining < -EPS;
+      const result = fuelRunsOut ? "Fuel runs out" : fuelOk ? "Sample covered" : "Sample short";
+      const finishFuel = Math.max(0, remaining);
       const success = tyreOk && fuelOk && !worn;
       const next = !tyreOk ? "Use two specifications and include " + mandatory + "." :
         !fuelOk ? "Add starting fuel or use more saving laps." :
@@ -128,8 +131,8 @@
         metrics: [
           ["Dry tyre rule", tyreOk ? "Two specifications, including " + mandatory : "Plan fails"],
           ["Laps beyond the tyre cliff", String(worn)],
-          ["Fuel at finish", remaining.toFixed(3) + " kg · " + result],
-          ["Projected loss against reference", remaining < 0 ? "Cannot complete distance" : projected.toFixed(1) + " s"],
+          ["Fuel at finish", finishFuel.toFixed(3) + " kg · " + result],
+          ["Projected loss against reference", fuelRunsOut ? "Cannot complete distance" : projected.toFixed(1) + " s"],
           ["Pre-cliff · laps " + (firstCompare + 1) + "–" + (lastCompare + 1),
             signedSeconds(tyreChange) + " tyre-only · " + signedSeconds(netChange) + " net"],
         ],

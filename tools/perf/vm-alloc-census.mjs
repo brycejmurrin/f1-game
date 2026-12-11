@@ -258,6 +258,15 @@ export function compare(m, base, maxRatio = MAX_RATIO) {
   return { ok, ratio, limit, note };
 }
 
+/** The census exit code: 1 when the step verdict is over budget OR the ledger's recorder delta (the
+ *  number the log calls "gated") is over LEDGER_MAX_DELTA_KB or missing; 0 otherwise. `lg` null = no
+ *  ledger run (--update). */
+export function censusExitCode(v, lg, maxDeltaKb = LEDGER_MAX_DELTA_KB) {
+  if (!v.ok) return 1;
+  if (lg && !(lg.marksDeltaKb <= maxDeltaKb)) return 1;
+  return 0;
+}
+
 async function main(argv) {
   const ci = argv.indexOf("--child");
   if (ci >= 0) return childMain(JSON.parse(argv[ci + 1]));
@@ -286,7 +295,7 @@ async function main(argv) {
   if (json) { mkdirSync(path.dirname(json), { recursive: true }); writeFileSync(json, JSON.stringify({ scenario: SCENARIO, ...m, verdict: v, ledger: { scenario: LEDGER_SCENARIO, maxDeltaKb: LEDGER_MAX_DELTA_KB, ...lg } }, null, 1)); }
   console.log(`= vm-alloc-census ${v.ok ? "ok" : "OVER"} objects=${m.objectsKbPerFrame} boxed=${m.boxedKbPerFrame} heap=${m.meanKbPerFrame} KB/frame windows=${m.windows.map((w) => w.objectsKb + "/" + w.boxedKb + (w.gcInside ? "(gc)" : "")).join(",")} ${v.note}`);
   console.log(`= vm-alloc-census ledger objects off=${lg.objectsOffKb} on=${lg.objectsOnKb} delta=${lg.deltaObjectsKb} KB/frame (whole frames: reported, noisy) marks delta=${lg.marksDeltaKb} KB/frame (gated, limit ${LEDGER_MAX_DELTA_KB}) boxed off=${lg.boxedOffKb} on=${lg.boxedOnKb} p99(ms) ${Object.keys(lg.p99).map((k) => k + "=" + lg.p99[k]).join(" ")}`);
-  if (!v.ok) process.exitCode = 1;
+  if (censusExitCode(v, lg)) process.exitCode = 1;
 }
 
 if (isMain(import.meta.url)) main(process.argv.slice(2)).catch((e) => { console.error(e); process.exit(1); });

@@ -3,8 +3,7 @@
 // @doc #2572 render matrix: rebuild A/B, context loss, quality tiers, visibility/resize, night/mirror per backend.
 // @skill renderer-debug
 //
-//   node tools/perf/live-render-matrix.mjs --backend three|webgl2 | --leg glx|tlx-gl|tlx-native [--gl-fallback 1|0] [--cap-scale N] [--min-frames N]
-//        [--leg glx|tlx-gl|tlx-native] [--cap-scale N] [--min-frames N]
+//   node tools/perf/live-render-matrix.mjs --backend three|webgl2 | --leg glx|tlx-gl|tlx-native [--gl-fallback 1|0] [--cap-scale N] [--max-frames N]
 //        [--tracks bahrain,monaco] [--cycles 3] [--rows 1,2,3,4,5] [--json PATH]
 //
 // Rows (issue #2572 "Done when"):
@@ -18,6 +17,8 @@
 //               (sun direction, camera matrices, light positions arrive as uniform*fv / uniformMatrix*fv).
 //   4 vis       visibilitychange hidden/visible and pageshow{persisted:true}; resize 844x390 <-> 390x844.
 //   5 night     race(…, "night") with mirror on/off and matTex(0/1).
+// --max-frames N caps every frames-advance wait (the 15- and 20-frame waits shrink to N; a value above a
+// wait raises nothing). --min-frames is its old name, kept as an alias (gpu-census.yml passes it as a cap).
 // Every row ends in a verdict: pass | fail | skip (with why). A scenario that throws is a fail with the
 // error, never silently dropped. The JSON is checkpointed after every row so a CI timeout keeps the rest.
 // No js/ edit: this only drives __apex and wraps WebGL2 at the prototype, before any page script runs.
@@ -30,19 +31,19 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const KINDS = ["VertexArray", "Program", "Shader", "Buffer", "Texture", "Framebuffer", "Renderbuffer"];
 
 function parseArgs(argv) {
-  const o = { backend: "three", glFallback: null, leg: "", capScale: 1, minFrames: 20, tracks: ["bahrain", "monaco"], cycles: 3, rows: [1, 2, 3, 4, 5], json: null };
+  const o = { backend: "three", glFallback: null, leg: "", capScale: 1, maxFrames: 20, tracks: ["bahrain", "monaco"], cycles: 3, rows: [1, 2, 3, 4, 5], json: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i], next = () => argv[++i];
     if (a === "--backend") o.backend = next();
     else if (a === "--leg") o.leg = next();
     else if (a === "--cap-scale") o.capScale = Math.max(0.5, +next() || 1);
-    else if (a === "--min-frames") o.minFrames = Math.max(2, +next() | 0);
+    else if (a === "--max-frames" || a === "--min-frames") o.maxFrames = Math.max(2, +next() | 0);   // a CAP on each wait; --min-frames is the old name
     else if (a === "--gl-fallback") o.glFallback = next() !== "0";
     else if (a === "--tracks") o.tracks = next().split(",").map((s) => s.trim()).filter(Boolean);
     else if (a === "--cycles") o.cycles = Math.max(2, +next() | 0);
     else if (a === "--rows") o.rows = next().split(",").map(Number).filter(Boolean);
     else if (a === "--json") o.json = next();
-    else if (a === "-h" || a === "--help") { console.log("usage: node tools/perf/live-render-matrix.mjs --backend three|webgl2 | --leg glx|tlx-gl|tlx-native [--gl-fallback 1|0] [--cap-scale N] [--min-frames N] [--tracks a,b] [--cycles N] [--rows 1,2,3,4,5] [--json PATH]"); process.exit(0); }
+    else if (a === "-h" || a === "--help") { console.log("usage: node tools/perf/live-render-matrix.mjs --backend three|webgl2 | --leg glx|tlx-gl|tlx-native [--gl-fallback 1|0] [--cap-scale N] [--max-frames N] [--tracks a,b] [--cycles N] [--rows 1,2,3,4,5] [--json PATH]\n  --max-frames N  cap each frames-advance wait at N frames (default 20; a larger value raises nothing). --min-frames N is an alias (the old name)."); process.exit(0); }
     else throw new Error("unknown argument " + a);
   }
   if (o.leg) {
@@ -113,7 +114,7 @@ async function main() {
   const save = () => { if (o.json) { mkdirSync(dirname(o.json), { recursive: true }); writeFileSync(o.json, JSON.stringify(report, null, 2)); } };
   const frames = (page) => page.evaluate(() => window.__lrm.frames);
   const framesAdvance = async (page, n = 20, ms = 90000) => {
-    n = Math.min(n, o.minFrames); ms *= o.capScale;
+    n = Math.min(n, o.maxFrames); ms *= o.capScale;
     const f0 = await frames(page);
     try { await page.waitForFunction(([f, k]) => window.__lrm.frames >= f + k, [f0, n], { polling: 100, timeout: ms }); return true; } catch (_) { return false; }
   };
