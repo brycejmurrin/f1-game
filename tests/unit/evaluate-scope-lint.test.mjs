@@ -14,7 +14,10 @@
 // catches nothing.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { lintSource, lintAll } from "../../tools/check/evaluate-scope-lint.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
@@ -104,6 +107,42 @@ test("and catches it in the REAL file, wherever history is available", (t) => {
   }
   const bad = lintSource(broken);
   assert.deepEqual(bad.map((b) => b.name).sort(), ["CLIMB_LAUNCH", "FLAT_LAUNCH"]);
+});
+
+test("a Node binding named like a page global is still a Node binding (#10728 K4)", () => {
+  const bad = lintSource(`const Teams = require("x");
+    await page.evaluate(() => Teams.length);`);
+  assert.equal(bad.length, 1);
+  assert.equal(bad[0].name, "Teams");
+  assert.equal(bad[0].shadowsPageGlobal, true);
+  assert.equal(lintSource(`import Teams from "./x.js";
+    await page.evaluate(() => Teams);`).length, 1);
+});
+
+// A spec root with the violation one directory down, as tests/specs/foundation/ has.
+function fixtureRoot(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "eval-scope-lint-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(dir, "sub"));
+  fs.writeFileSync(path.join(dir, "ok.spec.js"), "await page.evaluate(() => window.__apex);\n");
+  fs.writeFileSync(path.join(dir, "sub", "x.js"),
+    "const nodeVar = 1;\nexport const f = (page) => page.evaluate(() => nodeVar);\n");
+  return dir;
+}
+
+test("spec subdirectories and non-.spec.js helpers are linted (#10728 K2)", (t) => {
+  const root = fixtureRoot(t);
+  const rows = lintAll(root);
+  assert.equal(rows.length, 1);
+  assert.equal(path.relative(root, rows[0].file), path.join("sub", "x.js"));
+  assert.deepEqual(rows[0].violations.map((v) => v.name), ["nodeVar"]);
+});
+
+test("--json exits 1 when it reports a violation (#10728 K3)", (t) => {
+  const cli = path.join(ROOT, "tools/check/evaluate-scope-lint.mjs");
+  const r = spawnSync(process.execPath, [cli, "--json", "--root", fixtureRoot(t)], { encoding: "utf8" });
+  assert.equal(r.status, 1, r.stderr);
+  assert.equal(JSON.parse(r.stdout)[0].violations[0].name, "nodeVar");
 });
 
 test("the tree is clean", () => {
