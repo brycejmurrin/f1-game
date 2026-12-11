@@ -446,9 +446,9 @@ var GameAudioRadioFx = (function () {
         host.setSpotterDuck(true);
       }
       srcs[srcs.length - 1].onended = teardown;
-      let tail = null;   // the closing squelch: cancelled with the line, or it lands inside whatever cut it
+      let head = null, tail = null;   // opening / closing squelch: cancelled with the line, or they land inside whatever cut it
       if (ch.click > 0 && radioFx > 0) {
-        radioBurst(ch.click * radioFx, 0.04, ch.hi, Math.max(host.now(), t0 - 0.05));
+        head = radioBurst(ch.click * radioFx, 0.04, ch.hi, Math.max(host.now(), t0 - 0.05));
         tail = radioBurst(ch.click * 1.3 * radioFx, 0.06, ch.hi, t + 0.02);
       }
       return {
@@ -458,6 +458,7 @@ var GameAudioRadioFx = (function () {
           const tt = host.now();
           try { g.gain.setTargetAtTime(0, tt, 0.015); } catch (e) { /* torn down */ }
           for (const s of srcs) { try { s.stop(tt + 0.06); } catch (e) { /* not started, or ended */ } }
+          if (head) { try { head.stop(tt); } catch (e) { /* already played */ } }
           if (tail) { try { tail.stop(tt); } catch (e) { /* already played */ } }
           releaseSpotterDuck();
           if (host.setVoiceFocusHold) host.setVoiceFocusHold(false, focusOwner);

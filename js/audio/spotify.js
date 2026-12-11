@@ -77,6 +77,7 @@ window.SpotifyMusic = (function () {
   // the old token can erase the fresh token written by the winning request.
   let refreshInFlight = null;
   let refreshTokenInFlight = null;
+  let bootPlayerInFlight = null;
   // Teardown invalidates callbacks from the former connection, including
   // requests that already passed through fetch before sign-out.
   let sessionGen = 0;
@@ -395,10 +396,11 @@ window.SpotifyMusic = (function () {
 
   function bootPlayer() {
     if (player) { installBackend(); return Promise.resolve(); }
+    if (bootPlayerInFlight) return bootPlayerInFlight;
     const gen = sessionGen;
     explained = false;
     setStatus("connecting", "Loading the Spotify player…");
-    return loadSdk().then(() => {
+    bootPlayerInFlight = loadSdk().then(() => {
       if (gen !== sessionGen || mode() !== "browser") return;
       const gaVol = typeof GameAudioSignal !== "undefined" && GameAudioSignal.audio ? GameAudioSignal.audio() : null;
       if (gaVol && gaVol.volumes) {
@@ -486,7 +488,8 @@ window.SpotifyMusic = (function () {
       setStatus("error", e && e.message === "blocked"
         ? "Could not load the Spotify player script — offline, or blocked by an extension."
         : "The Spotify player did not start (timed out). Check your connection and retry.");
-    });
+    }).finally(() => { bootPlayerInFlight = null; });
+    return bootPlayerInFlight;
   }
 
   function teardown() {
@@ -503,6 +506,16 @@ window.SpotifyMusic = (function () {
     ready = false;
     deviceId = null;
     track = null;
+    title = "";
+    artist = "";
+    art = null;
+    progressMs = 0;
+    durationMs = 0;
+    devVol = null;
+    devName = "";
+    devSupportsVol = true;
+    devices = [];
+    results = [];
     if (player) { try { player.disconnect(); } catch (e) { /* already disconnected, or never fully connected */ } }
     player = null;
     removeBackend();
@@ -1249,7 +1262,9 @@ window.SpotifyMusic = (function () {
       SettingRow.disable(el("sp-repeat"), !live);
     }
     const volEl = el("sp-vol");
-    if (volEl && devVol !== null && document.activeElement !== volEl) volEl.value = String(devVol);
+    if (volEl && document.activeElement !== volEl) {
+      volEl.value = devVol === null ? "" : String(devVol);
+    }
     txt("sp-vol-v", devVol === null ? "—" : String(devVol));
     if (volEl) volEl.disabled = !live || !devSupportsVol;
     txt("sp-vol-note", !live ? ""
