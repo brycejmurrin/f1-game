@@ -193,6 +193,7 @@ const NetPlay = (function () {
     const peerCar = new Map();            // peerId -> wireId
     const remoteFor = (id) => (peerCar.has(id) ? peerCar.get(id) : null);
     let role = null;                      // "host" | "guest" | "spectator"
+    const isFollower = () => role === "guest" || role === SpectatePolicy.SPECTATOR;
     let active = false;
     let localCar = null;
     const remotes = new Map();
@@ -731,9 +732,15 @@ const NetPlay = (function () {
       // bound above like QUALI; on a guest the sender is the host, whose
       // own car is found by `code` (the only id reportLap carries).
       const fin = Number(d.fin);
-      const fr = role === "host" ? remotes.get(remoteFor(id))
-        : remoteList().find((x) => x.car.code === d.code) ||
-          (d.epoch === epoch && typeof d.driverId === "string" && [...aiRemotes.values()].find((x) => x.car.driverId === d.driverId));
+      let fr = role === "host" ? remotes.get(remoteFor(id))
+        : remoteList().find((x) => x.car.code === d.code);
+      if (!fr && role !== "host" && typeof d.driverId === "string") {
+        const ai = [...aiRemotes.values()].find((x) => x.car.driverId === d.driverId);
+        const retired = typeof d.retired === "string" && d.retired;
+        const epochOk = retired ? (d.epoch != null && d.epoch === epoch)
+          : (d.epoch == null || d.epoch === epoch);
+        if (ai && epochOk) fr = ai;
+      }
       // The lap time and best too: poseRemote only carries position, so
       // the rival's car kept lastLap 0 and best Infinity all race — the
       // radio handed YOU the fastest lap and never timed their laps.
@@ -1032,7 +1039,7 @@ const NetPlay = (function () {
       deps.netNow = null;
       active = true;
       broadcast(EV.MODEL, { physics: modelRevision(), strategy: STRATEGY_VERSION, epoch });
-      if (role === "guest") { try { broadcast(EV.ARMED, {}); } catch (e) { /* a dead session must not stop start() */ } }
+      if (isFollower()) { try { broadcast(EV.ARMED, {}); } catch (e) { /* a dead session must not stop start() */ } }
       Log.info("net", "play start " + role + " n=" + remotes.size);
       const ids = remoteList().map((r) => deps.cars.indexOf(r.car));
       return { ok: true, role, localId: deps.cars.indexOf(localCar), remoteId: ids[0], remoteIds: ids };
@@ -1094,7 +1101,7 @@ const NetPlay = (function () {
       allArmed: () => startSync.armedPeers.size >= remotes.size,
       arm: hostStart, onStart: armStart, onArmed: armedFrom, name: nameTheMoment, tick: startTick,
       // The game holds its lights while this is true.
-      awaiting: () => active && !deps.netStart && (role === "guest" || startSync.deadline > 0) &&
+      awaiting: () => active && !deps.netStart && (isFollower() || startSync.deadline > 0) &&
         (!startSync.holdUntil || nowMs() < startSync.holdUntil),
     };
 
@@ -1210,7 +1217,7 @@ const NetPlay = (function () {
       // split start once the guest's HOLD_MAX_MS runs out. Say it again each
       // second until the moment is named;
       // armedPeers.add is idempotent and a late one just re-sends START.
-      if (role === "guest" && !deps.netStart && !startSync.seen && now - startSync.armedSentAt >= ARMED_RESEND_MS) {
+      if (isFollower() && !deps.netStart && !startSync.seen && now - startSync.armedSentAt >= ARMED_RESEND_MS) {
         startSync.armedSentAt = now;
         try { broadcast(EV.ARMED, {}); } catch (e) { /* a dead session must not stop the tick */ }
       }
@@ -1223,9 +1230,9 @@ const NetPlay = (function () {
 
     function reportLap(data) {
       if (!SpectatePolicy.canPublish(role)) return false;
-      // The host also owns AI retirements. Bind their reliable state to each
-      // receiver's race, so a queued DNF cannot park next race's fresh car.
-      if (role === "host" && data && data.retired) {
+      // The host stamps each receiver's race epoch on every LAP so a guest's
+      // aiRemotes fallback (driverId + epoch) can match host-owned AI cars.
+      if (role === "host" && data) {
         let sent = false;
         for (const [id, s] of sessions) {
           const to = peerEpochs.get(id);
@@ -1266,7 +1273,7 @@ const NetPlay = (function () {
     const RESULT_WAIT_MS = 3000;
     let resultWaitFrom = null;
     function awaitingResult(now) {
-      if (!active || role !== "guest" || peerResult) return false;
+      if (!active || !isFollower() || peerResult) return false;
       const t = now != null ? now : (deps.netNow || 0);
       if (resultWaitFrom == null) resultWaitFrom = t;
       return (t - resultWaitFrom) < RESULT_WAIT_MS;
@@ -1576,7 +1583,7 @@ const NetPlay = (function () {
       // close): a host that quits as it publishes must not hand the guest its
       // own, differing order (#2199). Only for the field it classifies — the
       // next race builds a new deps.cars — and never after this side quit.
-      lastResult: () => (!active && role === "guest" && lastReason !== "local" && deps.cars === resultCars) ? peerResult : null,
+      lastResult: () => (!active && isFollower() && lastReason !== "local" && deps.cars === resultCars) ? peerResult : null,
       // updateCar() consults this: a car posed from the network must not also
       // be simulated locally, or the two fight every frame. A membership test
       // now rather than an identity one, the same shape incidentSim.owns has.

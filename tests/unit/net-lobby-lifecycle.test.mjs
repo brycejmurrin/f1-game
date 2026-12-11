@@ -2820,6 +2820,20 @@ test("codeHost does not set #vs-code-value or enable COPY until invite.ok and th
   } finally { h.lobby.cancel(); }
 });
 
+test("#11010 G341: a failed codeHost invite clears the pending transport", async () => {
+  const inviteGate = deferred();
+  const h = codeHostRevealHarness({ inviteGate, inviteOk: false });
+  try {
+    const hostP = h.lobby.codeHost();
+    await new Promise((r) => setImmediate(r));
+    assert.equal(h.lobby.status().pending, true, "precondition: codeHost arms the invite transport");
+    inviteGate.resolve();
+    const res = await hostP;
+    assert.equal(res.ok, false);
+    assert.equal(h.lobby.status().pending, false, "invite failure must dropPending before returning");
+  } finally { h.lobby.cancel(); }
+});
+
 test("codeHost never reveals a dead code when invite or publish fails", async () => {
   const inviteFail = codeHostRevealHarness({ inviteOk: false });
   try {

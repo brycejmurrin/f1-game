@@ -600,6 +600,19 @@ test("a burst of 39 valid events from one relay keeps it connected and the offer
   await p;
 });
 
+test("#11010 G339: stale created_at frames count toward the per-source flood budget", () => {
+  const { NetNostr } = boot();
+  const min = Math.floor(Date.now() / 1000);
+  const inbox = NetNostr.createBoundedInbox(() => {}, min);
+  const A = {};
+  const stale = min - 99_999;
+  let ok = 0;
+  for (let i = 0; i < 45; i++) {
+    if (inbox.accept("stale-" + i, stale, A) !== false) ok++;
+  }
+  assert.equal(ok, 40, "only SOURCE_BUDGET stale drops are accepted before the socket is poisoned");
+});
+
 test("#7711 row 3: dropping a relay with decrypts in flight never drives the active count below zero", async () => {
   const { NetNostr } = boot();
   const pending = [];

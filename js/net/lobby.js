@@ -808,6 +808,10 @@ const NetLobby = (function () {
       // Guest abortQuali → host grades that HELLO's driver no-time (relayed QUALI).
       // Rate-gated per connection like QUALI: each one is relayed to every other guest.
       NetWire.on(made, QABORT, () => {
+        if (role === "guest") {
+          if (friendQualifying) qualiAborted = true;
+          return;
+        }
         if (role !== "host" || !friendQualifying) return;
         if (!qabortGate.take()) return;
         const seat = heldSeat(id);
@@ -1709,7 +1713,7 @@ const NetLobby = (function () {
       try { invite = await NetHandshake.createInvite(initialTransport, localProfile()); }
       catch (err) { invite = NetBytes.ERR(NetBytes.CODE.INVITE_FAILED, "Could not create an invite (" + ((err && err.message) || err) + "). Tap NEW CODE to try again."); }
       if (!operationCurrent(gen) || transport !== initialTransport) return cancelledResult();
-      if (!invite.ok) { say(invite.message || "Could not create an invite.", true); return invite; }
+      if (!invite.ok) { say(invite.message || "Could not create an invite.", true); dropPending(); return invite; }
 
       codeWait = { cancelled: false };
 
@@ -1876,11 +1880,12 @@ const NetLobby = (function () {
       if (!got.ok) {
         if (!opts.quiet) paintHostCode("");
         if (got.error !== "cancelled") say(got.message, true);
+        dropPending();
         return got;
       }
       const acc = await NetHandshake.acceptAnswer(initialTransport, got.payload);
       if (!operationCurrent(gen) || transport !== initialTransport) return cancelledResult();
-      if (!acc.ok) { say(acc.message || "That answer could not be read.", true); return acc; }
+      if (!acc.ok) { say(acc.message || "That answer could not be read.", true); dropPending(); return acc; }
       if (acc.peer) _peers.set(pendingId || PEER_ONE, LobbyRoster.cleanCodeProfile(acc.peer));
       waitForOpen();
       return { ok: true, code };
@@ -2103,7 +2108,8 @@ const NetLobby = (function () {
     // race-settings return here instead of starting a solo GP.
     function abortQuali() {
       friendQualifying = false; starting = false;
-      if (role === "guest") { qualiAborted = true; broadcast(QABORT, null); }   // host waits on every rival
+      if (role === "guest") qualiAborted = true;
+      if (role === "guest" || role === "host") broadcast(QABORT, null);
       if (rs().setNetRoom) rs().setNetRoom(true);
       const e = els();
       if (e.screen) e.screen.hidden = false;

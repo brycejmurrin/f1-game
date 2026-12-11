@@ -376,6 +376,22 @@ test("quitting an unfinished friend qualifying with a deleted lap reports NO TIM
 });
 
 // bug-hunt 2 follow-ups: a guest's BACK from the quali sheet, and the host-side relay cap.
+test("#11010 G337: host abortQuali broadcasts qabort to connected guests", async () => {
+  const { lobby, far } = await hostUp(async () => ({ ok: true }));
+  const got = [];
+  far.onMessage((ch, data) => {
+    if (ch !== "event") return;
+    try { got.push(JSON.parse(typeof data === "string" ? data : new TextDecoder().decode(data)).t); } catch (e) { /* binary */ }
+  });
+  try {
+    assert.equal(lobby.startFromRoom(), true);
+    lobby.abortQuali();
+    await sleep(80);
+    far.pump(performance.now() + 200);
+    assert.ok(got.includes("qabort"), "host cancel reaches guests on the wire (got " + got.join(",") + ")");
+  } finally { lobby.cancel(); }
+});
+
 test("a guest that backs out of friend quali releases the host's wait on its lap", async () => {
   const { lobby, peerSays, qualiNet } = await hostUp(async () => ({ ok: true }));
   const laps = [];
