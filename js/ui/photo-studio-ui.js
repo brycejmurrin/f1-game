@@ -872,7 +872,7 @@ function create(G, deps) {
           try { await gfx.awaitSoftPresent(Math.min(15000, CAPTURE_MS - (Date.now() - t0)), "frame"); }
           catch (_) { throw new Error("The scene is still getting ready"); }
         } else await nextFrame();
-        if (!st.open || st.closing || (pass && activePass !== pass)) throw new Error("Capture cancelled");
+        if ((pass || studioRead) && (!st.open || st.closing || (pass && activePass !== pass))) throw new Error("Capture cancelled"); // closed-Studio contactSheet retries (#10999 G255)
         pending = arm();
       }
     } else if (deps.renderFrame) deps.renderFrame();
