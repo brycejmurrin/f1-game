@@ -6,7 +6,7 @@ import { EventEmitter } from "node:events";
 import nodeFs from "node:fs";
 import nodePath from "node:path";
 import { fileURLToPath } from "node:url";
-import { announcedBrowserWs, chromeArgs, refusal, stop, stopDebugSession, verifiedLaunch, owns, DEVICES, headlessGamePlan, discoveryFile, browserOccupant, launch, openDebugSession } from "../../tools/mcp/debug-chrome.mjs";
+import { announcedBrowserWs, chromeArgs, refusal, stop, stopDebugSession, verifiedLaunch, owns, DEVICES, headlessGamePlan, discoveryFile, browserOccupant, launch, openDebugSession, emulationTargets, selectStartTabs, viewportVerdict } from "../../tools/mcp/debug-chrome.mjs";
 import { readLock, lockPayload, reapStaleLock, CORRUPT_LOCK_STALE_MS } from "../../tools/mcp/job-admission.mjs";
 import { processBirth } from "../../tools/mcp/job-admission.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
@@ -413,6 +413,57 @@ test("a spawn error with the static server already up does not invent a server t
   assert.equal(err && err.message, `refusing to start: spawn ${bin} ENOENT`);
   assert.deepEqual(calls.map((c) => c.cmd), [bin]);
   assert.deepEqual(stopped, []);
+});
+
+test("a repeated start reuses the earlier game tab and does not add a second", () => {
+  const gameUrl = "http://127.0.0.1:3456/";
+  const game = (id, href = gameUrl) => ({ type: "page", id, url: href, title: "Apex" });
+  const first = selectStartTabs([game("game-1")], { gameUrl });
+  assert.equal(first.keep.id, "game-1");
+  assert.deepEqual(first.close, []);
+  // The next start restored game-1 and Chrome opened game-2 for the same launch URL.
+  const again = selectStartTabs([
+    { type: "browser", id: "br" },
+    game("game-1"),
+    game("game-2", "http://127.0.0.1:3456"),
+    { type: "iframe", id: "frame" },
+    { type: "page", id: "blank", url: "about:blank" },
+    { type: "page", id: "bu", url: "http://127.0.0.1:3456/other", title: "other" },
+  ], { gameUrl });
+  assert.equal(again.keep.id, "game-1");
+  assert.deepEqual(again.close.map(t => t.id), ["game-2", "blank"]);
+  const left = emulationTargets([
+    game("game-1"), game("game-2"), { type: "page", id: "bu", url: "http://127.0.0.1:3456/other" }, { type: "page", id: "blank", url: "about:blank" },
+  ]).filter(t => !again.close.some(c => c.id === t.id));
+  assert.deepEqual(left.map(t => t.id), ["game-1", "bu"]);
+  const third = selectStartTabs([...left, game("game-3")], { gameUrl });
+  assert.equal(third.keep.id, "game-1");
+  assert.deepEqual(third.close.map(t => t.id), ["game-3"]);
+  assert.equal(emulationTargets([{ type: "page", targetId: "from-cdp", url: gameUrl }])[0].id, "from-cdp");
+});
+
+test("viewportOk is false when any page misses the preset, and names it", () => {
+  const phone = DEVICES["phone-landscape"];
+  const gameUrl = "http://127.0.0.1:3456/";
+  const missed = viewportVerdict([
+    { id: "game-1", url: gameUrl, width: 852, height: 393, dpr: 3 },
+    { id: "bu", url: "http://127.0.0.1:3456/other", width: 852, height: 306, dpr: 1 },
+  ], phone);
+  assert.equal(missed.viewportOk, false);
+  assert.deepEqual(missed.unemulated, ["bu"]);
+  assert.equal(missed.targets.find(t => t.id === "bu").geometry, "852x306x1");
+  assert.equal(missed.targets.find(t => t.id === "game-1").ok, true);
+  assert.equal(missed.viewport, "852x393x3,852x306x1");
+  const dprOnly = viewportVerdict([{ id: "only", url: gameUrl, width: 852, height: 393, dpr: 1 }], phone);
+  assert.equal(dprOnly.viewportOk, false);
+  assert.deepEqual(dprOnly.unemulated, ["only"]);
+  const both = viewportVerdict([
+    { id: "game-1", url: gameUrl, width: 852, height: 393, dpr: 3 },
+    { id: "bu", url: "http://127.0.0.1:3456/other", width: 852, height: 393, dpr: 3 },
+  ], phone);
+  assert.equal(both.viewportOk, true);
+  assert.deepEqual(both.unemulated, []);
+  assert.equal(viewportVerdict([], phone).viewportOk, false);
 });
 
 test("apex_debug_chrome start takes the browser lock; status and stop stay tree", () => {
