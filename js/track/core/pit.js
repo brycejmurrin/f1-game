@@ -429,7 +429,8 @@ const TrackPit = (function () {
     if (!p) return null;
     const n = track.n, L = track.total;
     const fi = (((s % L) + L) % L) / L * n;
-    const fl = Math.floor(fi), f = fi - fl, i = ((fl % n) + n) % n, j = (i + 1) % n;
+    const r0 = Math.round(fi), near = Math.abs(fi - r0) < 1e-9;
+    const fl = near ? r0 : Math.floor(fi), f = near ? 0 : fi - fl, i = ((fl % n) + n) % n, j = (i + 1) % n;
     const wk = p.w[i] + (p.w[j] - p.w[i]) * f;
     if (!(wk > 0.01)) return null;
     const vk = p.v[i] + (p.v[j] - p.v[i]) * f, sd = p.side, o = p.off;
