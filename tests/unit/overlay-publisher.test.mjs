@@ -93,6 +93,15 @@ test("the tower clears outside a session: menus get no rows, race and results ke
   assert.equal(rows("race"), 4); assert.equal(rows("count"), 4); assert.equal(rows("results"), 4);
 });
 
+test("no battle scan outside a session: the menus' leftover cars give battle null (#10642 O4)", () => {
+  const { Pub, Feed } = load();
+  assert.ok(FIELD.positions.length > 0);
+  const frame = Feed.frame(Pub.input({ field: FIELD, info: { state: "menu" }, teams: TEAMS }));
+  assert.equal(frame.battle, null, "the leftover field after quitToMenu is never scanned for a battle");
+  assert.deepEqual(j(Feed.frame(Pub.input({ field: FIELD, info: { state: "race" }, teams: TEAMS })).battle),
+    { ahead: "LEC", behind: "YOU", gapS: 0.84 }, "in a race the battle still shows");
+});
+
 test("the caption tap turns #announce changes into captions with fresh ids, and null when hidden", () => {
   const { Pub } = load();
   const els = { "announce-num": { textContent: "" }, "announce-who": { textContent: "" }, "announce-text": { textContent: "" } };
