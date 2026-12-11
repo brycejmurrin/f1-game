@@ -1626,6 +1626,18 @@ body:not(.desktop):not(.hud-radio-top):not([data-radio-corner]):not(.hud-mirror-
     left: calc(var(--announce-lane-x, max(34vw, var(--sal) + var(--hud-map-x) * var(--hud-z-top, var(--hud-scale)))) / var(--hud-z));
     transform: translateX(var(--announce-lane-shift, 0%));
   }
+  /* #10907: the 120px floor crosses #btn-cam. Cap --mir-w in this element's
+     zoom so the painted edge stops --mir-cam-air left of the pill. Same
+     query as the radio fallback (a third copy breaks the portrait count).
+     Landscape, desktop, and the centred top/left stay on the base rule. */
+  #hud-mirror {
+    --mir-cam-air: 8px;
+    --mir-cam-r: calc(var(--hud-island-chrome-inset, 10px + var(--sar)) + var(--tap-hud) + var(--gap) / 2);
+    --mir-cam-label: calc(76px * var(--fs-hud-micro) / 14px * var(--hud-btn-z, 1));
+    --mir-cam-w: calc(var(--mir-cam-label) + 2 * var(--gap) * var(--hud-btn-z, 1) + 2px);
+    --mir-room: calc((100vw - 2 * (var(--mir-cam-r) + var(--mir-cam-w) + var(--mir-cam-air))) / var(--hud-z));
+    --mir-w: min(clamp(120px, min(calc(18 * var(--vwzh)), calc(36svh / var(--hud-z))), 300px), max(48px, var(--mir-room)));
+  }
 }
 /* The plate. Italic is the racing number's own convention, not emphasis. */
 #announce-num {

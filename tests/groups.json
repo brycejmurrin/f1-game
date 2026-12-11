@@ -3334,6 +3334,7 @@
         "tests/unit/hud-inputs.test.mjs",
         "tests/unit/hud-layout-hidden.test.mjs",
         "tests/unit/hud-layout.test.mjs",
+        "tests/unit/hud-mirror-pill-10907.test.mjs",
         "tests/unit/hud-pins.test.mjs",
         "tests/unit/hud-portrait-cluster.test.mjs",
         "tests/unit/hud-race-keep-5678.test.mjs",
