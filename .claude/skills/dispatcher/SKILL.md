@@ -33,7 +33,9 @@ re-owns a silent PR (`needs-owner`, one `CONTINUE PR n`). A launched session loa
 ## Model choice
 
 The one home for which model a launch runs on (Bryce, 2026-12-10 06:57Z, #10182, D-072). The spec's `model` is
-`inherited` (default), `opus`, `sonnet`, `haiku`, `fable` or a `claude-…` id, for any role. A pick that is not
+`inherited`, `opus`, `sonnet`, `haiku`, `fable` or a `claude-…` id, for any role. Every launch names it: `render`
+refuses a spec with no `model` (nor a role row's), so each sent brief carries a `MODEL:` line, and `spec` proposes
+`sonnet` when every OWNED path is under `docs/` or ends in `.md`, else `inherited` (#10551). A pick that is not
 Opus-tier and not the role row's own (`tests/data/fleet-roles.json`: `sync` runs sonnet) needs a one-line `modelWhy`:
 `brief.mjs render` refuses without it, prints it in the LAUNCH block, and sends `MODEL: <model> — <why>`; a launch
 below Opus also gets an `ESCALATE:` line (hand back for a relaunch on inherited at a STOP, a second red on one test,
@@ -46,7 +48,10 @@ or a denial).
 | haiku | read-only `TASK`s that only read GitHub or session state |
 | fable | only on Bryce's word, until measured |
 
-In doubt, inherited. A `HANDBACK` from a below-Opus worker relaunches as `CONTINUE PR` on inherited. Log each pick
+In doubt, inherited. A `HANDBACK` from a below-Opus worker relaunches as `CONTINUE PR` on inherited. Post-train
+conflicts (a train's fallout: appended tests, decision numbers) go as `SYNC #<n>` messages (`brief.mjs sync <n>`) to
+the wave's ONE standing Sonnet sync worker, launched on the first need, never as a cold session per PR; Opus only for
+a conflict in `js/` ([`sync-worker.md`](../steward/references/sync-worker.md) §Hand back). Log each pick
 (`#<n> <model> — <why>`) on a `models:` line of the wave's ```orchestrator block on the Board. Subagent tiers stay in
 [`.claude/agents/README.md`](../../agents/README.md) §Models.
 

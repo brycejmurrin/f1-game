@@ -315,3 +315,36 @@ test("LazyBundles injects LAZY_DEV only under the gfxdebug flag", async () => {
   assert.deepEqual(await boot(false), [], "no flag: the player never fetches the overlay");
   assert.deepEqual(await boot(true), ["js/perf/gfx-debug-overlay.js"], "?gfxdebug=1: injected once at boot");
 });
+
+// #10618 T5: ?gfxdebug=1 starts a PAINT_MS interval; stop() is exported and is the one teardown that clears it.
+test("gfx-debug stop() clears the paint interval and removes the panel (#10618)", () => {
+  const intervals = new Map(), cleared = [];
+  let nextId = 7;
+  const mk = (tag) => ({ tag, style: {}, children: [], parentNode: null, textContent: "",
+    appendChild(c) { c.parentNode = this; this.children.push(c); return c; },
+    removeChild(c) { this.children = this.children.filter((x) => x !== c); c.parentNode = null; return c; },
+    addEventListener() {} });
+  const body = mk("body");
+  const store = { getItem: () => null };
+  const sandbox = {
+    document: { body, createElement: mk, getElementById: () => null, querySelector: () => null, addEventListener() {} },
+    location: { search: "" }, localStorage: store, sessionStorage: store, performance,
+    DevFlags: { get: (k) => k === "gfxdebug" },
+    setTimeout: (fn) => { fn(); return 1; },
+    setInterval: (fn, ms) => { const id = nextId++; intervals.set(id, ms); return id; },
+    clearInterval: (id) => { cleared.push(id); intervals.delete(id); },
+    Log: { info() {}, warn() {}, error() {}, debug() {} },
+  };
+  sandbox.window = sandbox;
+  const ctx = vm.createContext(sandbox);
+  vm.runInContext(SRC.replace(/^const GfxDebug\b/m, "var GfxDebug"), ctx, { filename: absSrc("js/perf/gfx-debug-overlay.js") });
+  assert.equal(intervals.size, 1, "the flag installs the overlay and its paint interval");
+  assert.equal(body.children.length, 1, "the panel is in the page");
+  const [id] = intervals.keys();
+  vm.runInContext("GfxDebug.stop()", ctx);
+  assert.deepEqual(cleared, [id], "stop() clears exactly the interval install() started");
+  assert.equal(intervals.size, 0);
+  assert.equal(body.children.length, 0, "and removes the panel");
+  vm.runInContext("GfxDebug.stop()", ctx);
+  assert.deepEqual(cleared, [id], "a second stop() is a no-op");
+});
