@@ -1,1 +1,0 @@
-Fixed: MCP schema validation now rejects empty calls to `debugger_source`, `debugger_node_test`, and `lsp_outline` before handlers run; js-debugger shutdown catches detach cleanup failures instead of leaving an unhandled rejection.

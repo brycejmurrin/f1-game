@@ -1079,9 +1079,16 @@ test("shutdown signal handlers log a rejecting detach and exit without unhandled
   const write = t.mock.method(process.stderr, "write", chunk => { stderr.push(String(chunk)); return true; });
   const { bindShutdownSignals } = await import("../../tools/mcp/js-debugger-mcp.mjs");
   bindShutdownSignals(async () => { throw Error("detach cleanup failed"); });
-  const handler = process.listeners("SIGTERM").at(-1);
-  t.after(() => { process.off("SIGTERM", handler); exit.mock.restore(); write.mock.restore(); process.exitCode = 0; });
-  handler();
+  const termHandler = process.listeners("SIGTERM").at(-1);
+  const intHandler = process.listeners("SIGINT").at(-1);
+  t.after(() => {
+    process.off("SIGTERM", termHandler);
+    process.off("SIGINT", intHandler);
+    exit.mock.restore();
+    write.mock.restore();
+    process.exitCode = 0;
+  });
+  termHandler();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(unhandled.length, 0);
   assert.equal(exit.mock.calls.at(-1)?.arguments[0], 1);
