@@ -88,7 +88,8 @@ Write the Hand-off block at the first push, add `lane:codex`, and use
 `owner: codex:<session id> until <ISO UTC>`. The board reports lapsed Codex leases as `FOREIGN-LAPSED`. Any authorized session can
 use the [scoped takeover procedure](../../dispatcher/references/other-hosts.md). The takeover is one call:
 `node tools/ci/gh-body.mjs --adopt --pr <n>` writes the new `owner:` lease and the `adopts PR #<n>` comment, and
-refuses a live non-Codex lease. AGENTS.md stays under 32 KiB; where it names a
+refuses a live non-Codex lease (the tool's check); whether to adopt at all is the one liveness test of
+[`lease.md`](lease.md) §When to adopt, for a Codex owner too (the notice to it is a courtesy, not a wait). AGENTS.md stays under 32 KiB; where it names a
 Claude-only tool (`Monitor`, `run_in_background`, `subscribe_pr_activity`), Codex uses its own equivalent or skips
 the step: for CI, see [`host-watch.md`](host-watch.md) §Codex and Cursor.
 - **Subagents.** Use the current host's native collaboration tools when delegation is requested. Use the

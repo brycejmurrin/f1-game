@@ -141,8 +141,8 @@ For a `needs-orchestrator` request, keep the comment's ID or nonce and reply `or
 within one LIGHT cycle ([other-hosts.md](other-hosts.md#cross-host-requests-and-ownership); each LIGHT cycle answers
 every `NEEDS-ORCH … pending|STALE` line of `pr-board.mjs --brief`). A `FOREIGN-LAPSED #n` line goes through the
 [bus (#8679)](https://github.com/brycejmurrin/f1-game/issues/8679) (HANDOFF to DAD for Cursor/Grok lanes). For a lapsed
-Codex lease, post one notice addressed to Codex; after one LIGHT cycle without a reply, check the PR head and newest
-comments before taking over. [#7854](https://github.com/brycejmurrin/f1-game/issues/7854) is design context only.
+Codex lease, post one notice addressed to Codex as a courtesy, not a wait; take over only by the one liveness test of
+steward [`lease.md`](../../steward/references/lease.md) §When to adopt. [#7854](https://github.com/brycejmurrin/f1-game/issues/7854) is design context only.
 Before clearing its own label, the requesting host checks that every request it made has a matching acknowledgement
 (the Cursor relay does the same when DAD holds the label; receipt:
 [P1 canary](https://github.com/brycejmurrin/f1-game/issues/7858#issuecomment-7302922990)).
