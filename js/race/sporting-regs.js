@@ -304,10 +304,11 @@ const SportingRegs = (function () {
    *  and a player the caller's `troubled` predicate names (stuck / stricken). */
   function createBlueFlagWatch(troubled) {
     const bad = typeof troubled === "function" ? troubled : () => false;
-    let hold = 0, warned = false, pen = false, code = null, who = null, laps = 0;
+    // pen: 0, or the laps up `who` was when charged (prog is cumulative, #11004).
+    let hold = 0, warned = false, pen = 0, code = null, who = null;
     const lead = (p, car) => (car.prog || 0) - (p.prog || 0);
-    const stillBehind = (p, car, total) => !!car && total > 0 && lead(p, car) < total * laps;
-    function reset() { hold = 0; warned = false; pen = false; code = null; who = null; laps = 0; }
+    const stillBehind = (p, car, total) => !!car && total > 0 && lead(p, car) < total * pen;
+    function reset() { hold = 0; warned = false; pen = 0; code = null; who = null; }
     function tick(p, field, ctx, dt) {
       if (!p || !ctx || !ctx.race || p.finished || p.retired || inPit(p)
           || blueSuppressed(ctx.caution, ctx.owed) || bad(p)) {
@@ -324,7 +325,7 @@ const SportingRegs = (function () {
         return null;
       }
       const up = Math.round(lead(p, lapper) / ctx.total);
-      if (who !== lapper || up !== laps) { hold = 0; warned = false; who = lapper; pen = false; laps = up; }
+      if (who !== lapper || (pen && up !== pen)) { hold = 0; warned = false; who = lapper; pen = 0; }
       code = lapper.code || null;
       hold += dt > 0 ? dt : 0;
       if (!warned && hold >= BLUE_WARN_S) {
@@ -332,13 +333,13 @@ const SportingRegs = (function () {
         return { type: "warn", code };
       }
       if (!pen && hold >= BLUE_HOLD_S) {
-        pen = true;
+        pen = Math.max(1, up);
         return { type: "penalty", sec: BLUE_PEN_S, code };
       }
       return null;
     }
     function info() {
-      return { hold: +Math.max(0, hold).toFixed(2), warned, pen, code };
+      return { hold: +Math.max(0, hold).toFixed(2), warned, pen: !!pen, code };
     }
     return { tick, reset, info };
   }
