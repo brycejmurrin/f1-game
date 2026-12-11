@@ -754,3 +754,45 @@ test("agentview.js opens its IIFE with the use-strict directive", async () => {
   assert.match(src, /const AgentView = \(function \(\) \{\s*"use strict";/);
   assert.equal(src.split('"use strict"').length - 1, 1);
 });
+
+// ── #10624: one side label across hooks, and a free camera's road ───────────
+
+test("a side-0 span reads the same side in render circuit and describe (#10624 row 6)", async () => {
+  await load();
+  const spans = g.G.track.props.spans;
+  spans.push({ kind: "probeWall", side: 0, s0: 0.31, s1: 0.32, h: 1 });
+  try {
+    const w = g.apex.render({ what: "circuit" });
+    const i = w.spans.findIndex((s) => s.kind === "probeWall");
+    assert.ok(i >= 0, "the injected span is listed");
+    const d = g.apex.describe("span:" + i);
+    assert.equal(d.kind, "probeWall");
+    assert.equal(w.spans[i].side, "across");
+    assert.equal(w.spans[i].side, d.side);
+  } finally { spans.pop(); }
+});
+
+test("objects[i].side matches describe(prop:i).side for a landform (#10624 row 9)", async () => {
+  await load();
+  const list = g.G.track.props.list;
+  const i = list.findIndex((p) => ["ridge", "peak", "mountain"].includes(p.kind) && p.side == null);
+  assert.ok(i >= 0, "monza records a landform with no side");
+  const w = g.apex.render({ what: "circuit", detail: "full", offset: i, limit: 1 });
+  const d = g.apex.describe("prop:" + i);
+  assert.equal(w.objects[0].kind, d.kind);
+  assert.notEqual(d.side, "off-course");
+  assert.equal(w.objects[0].side, d.side);
+});
+
+test("a free camera 1 km up-lap still sees road in render view (#10624 row 7)", async () => {
+  await load();
+  const s = (g.G.player.s + 1000) / g.G.track.total % 1;
+  g.apex.view({ s, side: 1, dist: 14, height: 9, look: "in" });
+  try {
+    truthy(g.G.dbgCam, "view() set the free camera");
+    pump(3);   // the live view reads the frame drawn from the free camera
+    truthy(g.G.dbgCam, "the free camera survived the frames");
+    const f = g.apex.render({ what: "view", cols: 48, rows: 16 });
+    gt(f.coveragePct.road || 0, 0);
+  } finally { g.apex.view("chase"); }
+});
