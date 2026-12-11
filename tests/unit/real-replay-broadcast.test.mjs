@@ -817,3 +817,21 @@ test("WATCH driver lookup preserves first-match identity, raw IDs, and guarded e
   assert.equal(state.colourOf(7), "red");
   replay.stop();
 });
+
+test("BROADCAST towerAt: a mid-lap pass never yields a negative interval or a '+-' string (#10904)", () => {
+  const B = loadReplayBroadcast(vm.createContext({}));
+  // L leads. R crosses line 1 before A, A passes R mid-lap and crosses line 2 first.
+  const script = { drivers: [
+    { code: "LLL", num: 3, grid: 1, lapStart: [0, 90, 190], laps: [90, 100] },
+    { code: "RRR", num: 1, grid: 2, lapStart: [0, 100, 200], laps: [100, 100] },
+    { code: "AAA", num: 2, grid: 3, lapStart: [0, 101, 198], laps: [101, 97] },
+  ] };
+  const rows = host(B.towerAt(script, 199));
+  assert.deepEqual(rows.map((r) => r.code), ["LLL", "AAA", "RRR"]);
+  const r = rows[2];
+  assert.equal(r.lap, 1);
+  assert.ok(r.gap > 0, "gap to the leader is unaffected: " + r.gap);
+  assert.ok(r.interval == null || r.interval >= 0, "no negative interval: " + r.interval);
+  assert.doesNotMatch(B.fmtGap(r, "interval"), /\+-/);
+  assert.equal(B.fmtGap({ pos: 2, interval: -0.43 }, "interval"), "", "fmtGap never prints '+-'");
+});

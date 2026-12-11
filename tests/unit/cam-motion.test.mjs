@@ -35,3 +35,27 @@ test("chase corner lead swings the aim into a bend, left bend one way, right the
   assert.ok(swing(right) > 0.1, `right bend aims right, got ${swing(right).toFixed(3)} m`);
   assert.ok(Math.abs(swing(straight)) < 0.02, `straight stays centred, got ${swing(straight).toFixed(3)} m`);
 });
+
+// #10913: TURN CHASING yaws camTgt - camEye, which is the seated XR anchor's forward (XrBoot.applyEyes). While an
+// XR session presents, or under reduce-motion, the onboard aim stays nose-locked whatever the slider says.
+test("cockpit turn chasing is nose-locked while XR presents and under reduce-motion, in both onboard branches", () => {
+  const opts = { lead: 0.35, turnChaseLead() { return this.lead; }, layout: () => ({ eyeF: 0.2, eyeU: 0.85 }), shakeScale: () => 1 };
+  const rig = loadRig({ CockpitOpts: opts }), track = makeTrack(BEND);
+  const aimLat = (s, extra, carPos) => {
+    const sm = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };
+    rig.ctx.Tracks.sample(track, s, sm);
+    if (rig.feel) rig.feel.resetFollow();
+    const base = { snap: true, att: {} };
+    if (carPos) Object.assign(base, { carPos: [sm.p[0], sm.p[2]], carHead: Math.atan2(sm.t[0], sm.t[2]) });
+    const v = rig.cams.vantage(track, "cockpit", s, 0, 60, 0, Object.assign(base, extra));
+    return (v.tgt[0] - v.eye[0]) * sm.r[0] + (v.tgt[2] - v.eye[2]) * sm.r[2];
+  };
+  for (const carPos of [true, false]) {
+    opts.lead = 0; const locked = aimLat(480, {}, carPos); opts.lead = 0.35;
+    assert.ok(Math.abs(aimLat(480, {}, carPos) - locked) > 0.5, `anti-vacuity (carPos ${carPos}): the shipped lead swings the aim in a bend`);
+    assert.ok(Math.abs(aimLat(480, { reduceMotion: true }, carPos) - locked) < 1e-9, `reduce-motion is nose-locked (carPos ${carPos})`);
+    rig.ctx.XrBoot = { comfort: () => true };
+    try { assert.ok(Math.abs(aimLat(480, {}, carPos) - locked) < 1e-9, `an XR session is nose-locked: the anchor never yaws with the head still (carPos ${carPos})`); }
+    finally { delete rig.ctx.XrBoot; }
+  }
+});

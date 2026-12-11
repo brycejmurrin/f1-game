@@ -352,7 +352,7 @@ const IncidentSim = (function () {
         const vFwd = vWx * fxh + vWz * fzh;     // signed: negative IS facing-backwards
         const vSide = vWz * fxh - vWx * fzh;    // V · RIGHT (-fz, fx): + = sliding right, the c.vLat convention
         const vHoriz = Math.hypot(vWx, vWz);    // magnitude only — the settle band below wants it
-        let speed = fin(vFwd) ? vFwd : (lg ? lg.speed : 0);
+        let speed = fin(vFwd) ? vFwd : (lg && fin(lg.speed) ? lg.speed : 0);   // #10915
         // AN AI CAR MOVES ALONG THE ROAD (c.s += c.speed*dt), not its nose, so
         // its signed speed is the velocity ON THE TANGENT. Against the body's
         // heading, a rival spun 180 deg while still sliding forwards came back
@@ -382,7 +382,7 @@ const IncidentSim = (function () {
         c.px = wx; c.pz = wz; c.vLat = fin(vSide) ? vSide : 0;   // Rapier's, inverted — not a stale one, and not discarded
         // Advance the last-good snapshot to this validated pose.
         inc.good.set(i, snapOf(c));
-        inc.raw.set(i, { px, pz });
+        inc.raw.set(i, { px, pz, speed });
         // Settle detection: sleeping OR both velocities below the settle bands.
         const settling = pose.sleeping ||
           (vHoriz < SETTLE_V && Math.hypot(pose.wx || 0, pose.wy || 0, pose.wz || 0) < SETTLE_W);
