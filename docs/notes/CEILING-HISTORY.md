@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-10 — PR #<n> (cursor/race-rules-jumpstart-pit-handback-e2a5f1): #10867 AI incident handback floors reverse speed at 0
+
+`(tree) eagerCodeBytes` 4061573 → **4061583** (+10). Deliberate raise past the absorb: `js/physics/incident-sim.js` hands an AI still rolling backwards back at 0 (`c.human ? REVERSE_MAX : 0`) instead of `REVERSE_MAX`.
+Fragment: `ratchets.d/cursor--race-rules-jumpstart-pit-handback-e2a5f1.json`.
+
 ## 2026-12-10 — PR #10599 (claude/career-dsq-predicate-10580): one DSQ predicate, Career.scored (#10580)
 
 `(tree) typeofGuards` 2290 → **2291** (+1). `js/race/ceremony.js` `podiumCount` now reads `Career.scored`; Career is the lazy career bundle (no boot stub, every consumer typeof-guarded), so a quick race can reach the podium fallback before it lands, and no existing guard in ceremony.js covers Career.
