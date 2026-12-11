@@ -1745,3 +1745,23 @@ test("#10912 G189: a recorded read clears its caption at its natural end and whe
   a.stop();
   assert.equal(done - mid, 1, "stopping a live read clears its caption");
 });
+
+// #11027 G423: a read that spoke nothing arms no budget timer and reports false, so the loading screen can tell
+// "off" from "spoke" and a stale 5 s stop() never cuts a later read.
+test("#11027 G423: volume 0 or a throwing speak() returns false and arms no budget timer", () => {
+  for (const mode of ["volume-zero", "speak-throws"]) {
+    const clock = fakeClock(), armed = [];
+    const setT = clock.setTimeout;
+    clock.setTimeout = (fn, ms) => { armed.push(ms); return setT(fn, ms); };
+    const { A: An, G, synth } = load({ clock, stored: { volRadio: mode === "volume-zero" ? 0 : 0.8 } });
+    if (mode === "speak-throws") synth.speak = () => { throw new Error("synth gone"); };
+    assert.equal(An.create(G).play(info(), 5000), false, mode);
+    assert.deepEqual(armed.filter((ms) => ms === 5000), [], mode + ": no budget timer");
+  }
+  const clock = fakeClock(), armed = [];
+  const setT = clock.setTimeout;
+  clock.setTimeout = (fn, ms) => { armed.push(ms); return setT(fn, ms); };
+  const { A: An, G } = load({ clock, stored: { volRadio: 0.8 } });
+  assert.equal(An.create(G).play(info(), 5000), true, "a read that speaks still returns true");
+  assert.equal(armed.filter((ms) => ms === 5000).length, 1, "and arms its budget");
+});
