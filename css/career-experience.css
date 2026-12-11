@@ -12,7 +12,6 @@
   /* Grow to fill the row when the chips fit, never shrink: too narrow still pans. */
   flex: 1 0 auto;
   font-style: normal;
-  text-transform: none;
 }
 [data-career-part="nav"] [aria-current="location"] { border-color: var(--red); background: var(--carbon); }
 .cr-nextrace { padding: 0; overflow: hidden; border-color: var(--career-team, var(--red)); }
