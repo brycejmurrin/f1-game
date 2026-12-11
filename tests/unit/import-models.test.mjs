@@ -432,3 +432,72 @@ test("xformDir keeps normals perpendicular under non-uniform and mirrored node s
   const a = unit(xformDir(r, [0.3, 0.5, 0.8])), b = unit(xf(r, [0.3, 0.5, 0.8]));
   a.forEach((x, i) => assert.ok(Math.abs(x - b[i]) < 1e-12, "uniform scale direction unchanged"));
 });
+
+// #10824: a glTF uri and --prefix are pack/CLI text; joined raw, `../` walked
+// out of the pack on read and out of assets/pack/models on write.
+test("confinedPath refuses ../, absolute and sibling-prefix escapes and keeps paths inside the root", async () => {
+  const { confinedPath } = await import("../../tools/gen/import-models.mjs");
+  const root = path.resolve("/pack"), dir = path.join(root, "sub");
+  assert.equal(confinedPath(root, dir, "model.bin"), path.join(dir, "model.bin"));
+  assert.equal(confinedPath(root, dir, "../tex/p.png"), path.join(root, "tex", "p.png"), "up to the pack root is allowed");
+  for (const bad of ["../../etc/passwd", "/etc/passwd", "../../pack2/x.bin", ".."])
+    assert.throws(() => confinedPath(root, dir, bad), /escapes/, `${bad} must be refused`);
+  assert.throws(() => confinedPath(root, root, "."), /escapes/, "the root itself is not a file");
+});
+
+test("the importer refuses a buffer or image uri that leaves the pack, and a --prefix with a path", async () => {
+  const tmp = mkTmpDir("apex-imp-");
+  const src = path.join(tmp, "pack"), out = path.join(tmp, "out");
+  fs.mkdirSync(src, { recursive: true }); fs.mkdirSync(out, { recursive: true });
+  const run = (dir, prefix = "t_") => cp.spawnSync(process.execPath,
+    [path.join(ROOT, "tools", "gen", "import-models.mjs"), dir, "--height", "12", "--prefix", prefix],
+    { env: { ...cleanEnv(), APEX_PACK_DIR: out }, encoding: "utf8" });
+  try {
+    buildFixture(src);
+    // The bin and a red palette sit OUTSIDE the pack; the glTF points at them with ../
+    fs.copyFileSync(path.join(src, "model.bin"), path.join(tmp, "outside.bin"));
+    fs.writeFileSync(path.join(tmp, "outside.png"), pngRGBA(1, 1, Buffer.from([255, 0, 0, 255])));
+    const g = JSON.parse(fs.readFileSync(path.join(src, "building.gltf"), "utf8"));
+    fs.writeFileSync(path.join(src, "building.gltf"),
+      JSON.stringify({ ...g, buffers: [{ ...g.buffers[0], uri: "../outside.bin" }] }));
+    const buf = run(src);
+    assert.equal(buf.status, 2, `a traversing buffer uri must be skipped:\n${buf.stdout}${buf.stderr}`);
+    const skipped = JSON.parse(fs.readFileSync(path.join(out, "manifest.json"), "utf8"));
+    assert.ok(!skipped.models.t_building && !fs.existsSync(path.join(out, "models", "t_building.bin")),
+      "a model whose buffer lives outside the pack is not imported");
+
+    fs.writeFileSync(path.join(src, "building.gltf"), JSON.stringify({ ...g, images: [{ uri: "../outside.png" }] }));
+    const img = run(src);
+    assert.equal(img.status, 0, `${img.stdout}${img.stderr}`);
+    const man = JSON.parse(fs.readFileSync(path.join(out, "manifest.json"), "utf8"));
+    const geo = await readAX26(path.join(out, man.models.t_building.file));
+    assert.ok(geo.col[1] > 0.7, `the outside red palette must not be read; factor white expected, got ${[geo.col[0], geo.col[1], geo.col[2]]}`);
+
+    for (const prefix of ["../../evil_", "a/b_", "..\\x"]) {
+      const r = run(src, prefix);
+      assert.equal(r.status, 1, `--prefix ${prefix} must be refused:\n${r.stdout}${r.stderr}`);
+    }
+    assert.ok(!fs.existsSync(path.join(tmp, "evil_building.bin")), "nothing written outside the pack");
+    assert.deepEqual(fs.readdirSync(path.join(out, "models")), ["t_building.bin"], "a refused --prefix writes no model");
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+test("decodePNG refuses oversize dimensions, a deflate bomb and truncated data, and still decodes a palette", async () => {
+  const { decodePNG, PNG_MAX_DIM } = await import("../../tools/gen/import-models.mjs");
+  const ok = decodePNG(pngRGBA(2, 1, Buffer.from([200, 40, 40, 255, 40, 200, 60, 255])));
+  assert.deepEqual([ok.w, ok.h, ...ok.rgba], [2, 1, 200, 40, 40, 255, 40, 200, 60, 255]);
+  // Patch IHDR width/height (offset 16/20) after building a small valid PNG; the CRC is not checked.
+  const withDims = (w, h) => { const b = Buffer.from(pngRGBA(1, 1, Buffer.from([1, 2, 3, 255])));
+    b.writeUInt32BE(w, 16); b.writeUInt32BE(h, 20); return b; };
+  assert.throws(() => decodePNG(withDims(PNG_MAX_DIM + 1, 1)), /outside 1\.\./);
+  assert.throws(() => decodePNG(withDims(1, 0x7fffffff)), /outside 1\.\./);
+  assert.throws(() => decodePNG(withDims(0, 1)), /outside 1\.\./);
+  // A 1x1 header over 4 MiB of scanlines: refused at the header's size, not inflated.
+  const bomb = pngRGBA(1024, 1024, Buffer.alloc(1024 * 1024 * 4));
+  bomb.writeUInt32BE(1, 16); bomb.writeUInt32BE(1, 20);
+  assert.throws(() => decodePNG(bomb), /larger than its IHDR/);
+  // Header promises 4 rows, data holds 1.
+  assert.throws(() => decodePNG(withDims(1, 4)), /shorter than its IHDR/);
+  const full = pngRGBA(1, 1, Buffer.from([1, 2, 3, 255]));
+  assert.throws(() => decodePNG(full.subarray(0, full.length - 20)), /truncated|IDAT|IHDR|inflate/);
+});
