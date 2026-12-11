@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-11 — PR #<n> (cursor/core-store-mat4-r11-e25afb): #11003 store.js parseStored reviver and retryFailed loop
+
+`(tree) eagerCodeBytes` 4076169 → **4076491** (+322). Deliberate raise past the absorb: `js/core/store.js` gained a JSON reviver in `parseStored`, a `retryFailed` pass order/loop for brake-cue keys, and the visible-return writer restore before `writerAdopt` notify.
+Fragment: `ratchets.d/cursor--core-store-mat4-r11-e25afb.json`.
+
 ## 2026-12-10 — cursor/hud-btn160-gearbox-speed-32ca: chase gearbox and speed clear at button 160 (#10854)
 
 `(tree) eagerCodeBytes` 4059094 → **4062341** (+3247). Deliberate raise past the absorb: the chase fit slides the in-flow gearbox off the fixed speed tile, and when the steer dock stops that slide it nudges the speed the rest of the way. A bail drops that nudge, and the gear slide divides by the published bottom-band zoom. The single delta is inside the 5000 B absorb; the tree was already past the base absorb, so the entry is required.
