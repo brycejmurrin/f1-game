@@ -365,7 +365,7 @@ test("ensureScenery: the scenery closure is requested beside the circuit payload
   const asked = [], held = new Map();
   let resident = false;
   const w = world({
-    globals: { Tracks: { LIST: [{ id: "monza" }], circuitPayloadResident: () => resident, hydrate: () => { resident = true; return true; } } },
+    globals: { Tracks: { LIST: [{ id: "monza" }], circuitPayloadResident: () => resident, hydrate: () => { resident = true; return true; }, fullRaw: (id, defs) => (defs || []).filter((d) => d.id === id && d.path).pop() || null } },
     body: () => "",
     deps: {
       loadBackendScripts: (files) => new Promise((res) => { const f = [...files][0]; asked.push(f); held.set(f, res); }),
@@ -680,7 +680,7 @@ test("ensureCircuit: a rejected payload load rejects, is not memoised, and the n
   let calls = 0, resident = false;
   const w = world({
     globals: {
-      Tracks: { LIST: [{ id: "monza" }], circuitPayloadResident: () => resident, hydrate: () => { resident = true; return true; } },
+      Tracks: { LIST: [{ id: "monza" }], circuitPayloadResident: () => resident, hydrate: () => { resident = true; return true; }, fullRaw: (id, defs) => (defs || []).filter((d) => d.id === id && d.path).pop() || null },
       TrackDefs: [],
     },
     body: () => "",
@@ -706,7 +706,7 @@ test("ensureCircuit resolves on the retry after one transient script error", asy
   const w = world({
     failTimes: { "js/circuits/monza.js": 1 },
     globals: {
-      Tracks: { LIST: [{ id: "monza" }], circuitPayloadResident: () => resident, hydrate: () => { resident = true; return true; } },
+      Tracks: { LIST: [{ id: "monza" }], circuitPayloadResident: () => resident, hydrate: () => { resident = true; return true; }, fullRaw: (id, defs) => (defs || []).filter((d) => d.id === id && d.path).pop() || null },
       TrackDefs: [],
     },
     body: () => "TrackDefs.push({ id: 'monza', path: { pts: [[0, 0]] } });",
