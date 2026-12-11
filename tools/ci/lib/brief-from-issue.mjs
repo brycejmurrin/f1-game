@@ -49,12 +49,19 @@ export function members(body) {
   }
   return out;
 }
+/** A text up to its first sentence end (`. ` before a capital, outside backticks), else the whole text: prose after the
+ *  list is not the list (#10984: "…`mcp-stdio-host.test.mjs`. No `tests/` or `tools/` file reads…" added two bare dirs). Pure. */
+function firstSentence(text) {
+  const masked = String(text).replace(/`[^`\n]*`/g, (s) => "x".repeat(s.length));
+  const end = /\.\s+(?=\**[A-Z`])/.exec(masked);
+  return end ? text.slice(0, end.index) : text;
+}
 /** The OWNED line's text, cut before a `Collides:` clause; null when the body has none. Pure. */
 export function ownedLine(body) {
   const text = String(body || "");
   const m = ownedMatch(text);
   if (!m) return null;
-  const inline = m[1].split(/\bCollides:/)[0].trim();
+  const inline = firstSentence(m[1].split(/\bCollides:/)[0]).trim();
   if (inline.replace(/\*/g, "").trim()) return inline;
   // A heading (`**Files (OWNED):**`) over a bullet list: the bullets up to the first non-bullet line.
   const after = text.slice(m.index + m[0].length).split("\n").slice(1);
