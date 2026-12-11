@@ -92,7 +92,8 @@ const WheelState = (function () {
   const _carGen = new WeakMap();
 
   // BRAKE THERMAL (#1577, default OFF, needs wheel state): disc heat from brake power, airflow cooling, pad fade past T_FADE0.
-  const T_AMB = 100, T_FADE0 = 650, T_FADE1 = 950, FADE_MAX = 0.35, HEAT_K = 0.07, COOL_0 = 0.03, COOL_V = 0.0012;
+  // HEAT_K 0.0718: re-fit for RIM-speed power (G470), a braked rim runs ~2.5% under the body, so a rolling stop heats as before.
+  const T_AMB = 100, T_FADE0 = 650, T_FADE1 = 950, FADE_MAX = 0.35, HEAT_K = 0.0718, COOL_0 = 0.03, COOL_V = 0.0012;
   let _thermal = false, _thermalResolved = false;
   function thermalEnabled() {
     if (!_thermalResolved) {
