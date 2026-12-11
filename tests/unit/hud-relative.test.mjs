@@ -10,6 +10,7 @@ import { withI18n } from "../helpers/i18n-ctx.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
+import { makeDom } from "../helpers/mini-dom.mjs";
 
 const SRC = fs.readFileSync(path.join(ROOT, "js/ui/hud-relative.js"), "utf8");
 
@@ -708,4 +709,31 @@ test("fitKey's clearance signature is stable across hidden, class, missing and r
   assert.equal(lookups, warm + 2, "a re-attached element is resolved again");
   assert.equal(R.fitKey(), "off|v|h|v|v|v|v|v|vwing|vfast|v");
   assert.equal(lookups, warm + 2, "the re-attached element stays cached");
+});
+
+// #10620 W3: clearSig ran its ot-/ax- strip regex on all ten clearance ids at every fitKey, which
+// hud-fit builds on every phone tick. The stripped class is kept per id beside the className it came from.
+// Measured (mini-dom, 100 stamps, unchanged classes): 1000 replace calls before, 10 (the first stamp) after.
+test("clearSig: 100 fitKey stamps with unchanged classes run the strip regex once per id; a class change re-runs one", () => {
+  const dom = makeDom();
+  for (const id of CLEAR_IDS) dom.byId(id).className = id === "hud-aero" ? "wing ax-open" : "touchbtn";
+  const ctx = { console, document: dom.document, HudElements: { isOn: () => false } };
+  vm.createContext(ctx); withI18n(ctx); loadDom(ctx);
+  vm.runInContext(SRC, ctx, { filename: absSrc("js/ui/hud-relative.js") });
+  const R = vm.runInContext("HudRelative", ctx);
+  const proto = vm.runInContext("String.prototype", ctx), rawReplace = proto.replace;
+  let n = 0;
+  proto.replace = function (...a) { n++; return rawReplace.apply(this, a); };
+  try {
+    const k0 = R.fitKey();
+    assert.equal(n, CLEAR_IDS.length, "the first stamp strips each id once");
+    assert.equal(k0.split("|")[8], "vwing", "ax-* is still stripped");
+    for (let i = 0; i < 99; i++) assert.equal(R.fitKey(), k0);
+    assert.equal(n, CLEAR_IDS.length, "99 more stamps with unchanged classes ran replace " + (n - CLEAR_IDS.length) + " times");
+    dom.byId("hud-aero").className = "wing ax-closed";
+    assert.equal(R.fitKey(), k0, "a volatile-only change keeps the key");
+    assert.equal(n, CLEAR_IDS.length + 1, "one changed class runs one strip");
+    dom.byId("hud-ot").className = "touchbtn big";
+    assert.notEqual(R.fitKey(), k0, "a real class change re-keys");
+  } finally { proto.replace = rawReplace; }
 });
