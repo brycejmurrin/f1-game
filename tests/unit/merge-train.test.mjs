@@ -3483,3 +3483,15 @@ test("a car at its own ceiling is reported as a cumulative refusal when a predec
     affix(v.why, `red on the cumulative fold onto train #100's head ${t.slice(0, 8)} (fold bbbbbbbb→cccccccc;`, "): over");
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("causeJobs leaves out legs that only stopped early (train #10776: 1 unit failure + 26 early exits)", async () => {
+  const { causeJobs } = await import("../../tools/ci/merge-train.mjs");
+  const job = (name, step, conclusion = "failure") => ({ name, conclusion, steps: [{ name: step, conclusion }] });
+  const unit = job("Structural guards (tooling A)", "Tooling-fast shard 1/4");
+  const legs = Array.from({ length: 26 }, (_, i) => job(`Selected specs (leg-${i})`, i % 2 ? "Is this run already red? (before setup)" : "Is this run already red? (before the spec)"));
+  assert.deepEqual(causeJobs([unit, ...legs, { name: "lint", conclusion: "success", steps: [] }]), [unit], "only the job that ran its own work");
+  assert.equal(causeJobs(legs).length, 26, "all early exits: kept, something must explain the red");
+  const spec = job("Selected specs (leg-x)", "Run playwright");
+  assert.deepEqual(causeJobs([spec, legs[0]]), [spec]);
+  assert.deepEqual(causeJobs([]), []);
+});

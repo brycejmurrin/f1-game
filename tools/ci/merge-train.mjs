@@ -1917,6 +1917,18 @@ const SPEC_SIG = new Set(["quarantine", "base"]);
 /** A failed step no car's code runs in (#8084, 2026-12-01 22:09Z: a network drop in actions/checkout, no test ran). */
 export const INFRA_STEP = /^set up job$|\bcheckout\b|setup-node|\bapt\b|apt-cached-install|\bcache\b|^download\b|^initialize containers$/i;
 /** Every failed job of a red run failed in an INFRA_STEP (`jobs`: the run's jobs with their `steps`). Pure. */
+/* EARLY-EXIT LEGS ARE NO CAUSE (train #10776, 2026-12-11). A browser leg whose failed step is leg-early-exit's
+ * "Is this run already red?" ran no spec: it stopped BECAUSE another job failed. #10776 had 1 real failure (a unit
+ * test) and 26 such legs, so redCauseOf's "more than 6 failed jobs" bail fired before it read the unit log, the red
+ * mark carried no `units`, and TARGETED SUSPECT halved 20 cars instead of naming #10751 alone. */
+export const EARLY_EXIT_STEP = /^Is this run already red\?/;
+/** The failed jobs that ran their own work: a leg that only stopped early (EARLY_EXIT_STEP) is left out, unless every
+ *  failed job is one (then they are all kept: something must explain the red). Pure. */
+export function causeJobs(jobs) {
+  const bad = (jobs || []).filter((j) => ["failure", "timed_out"].includes(j?.conclusion));
+  const own = bad.filter((j) => { const st = (j.steps || []).find((x) => ["failure", "timed_out"].includes(x?.conclusion)); return !(st && EARLY_EXIT_STEP.test(String(st.name || "").trim())); });
+  return own.length ? own : bad;
+}
 export function infraOnly(jobs) {
   const bad = (jobs || []).filter((j) => ["failure", "timed_out"].includes(j?.conclusion));
   return bad.length > 0 && bad.every((j) => { const st = (j.steps || []).find((x) => ["failure", "timed_out"].includes(x?.conclusion)); return Boolean(st) && INFRA_STEP.test(String(st.name || "").trim()); });
@@ -2803,7 +2815,7 @@ function redCauseOf({ request, sha, ciRun, base, specs, cwd, now, tipCheck, jobL
     if (!run) { const wr = request(`actions/workflows/ci.yml/runs?head_sha=${sha}&per_page=20`); run = wr.error ? null : newestRun(wr.json); }
     if (!run?.id) return null;
     const j = request(`actions/runs/${run.id}/jobs?filter=latest&per_page=100`);
-    const bad = (j.json?.jobs || []).filter((x) => ["failure", "timed_out"].includes(x?.conclusion));
+    const bad = causeJobs(j.json?.jobs);
     if (j.error || !bad.length) return null;
     if (infraOnly(bad)) { const c = { cause: "infra", sig: [], why: `every failed job failed in a set-up step (${bad.map((b) => b.name).slice(0, 3).join(", ")}): no test ran` }; log(`  red run ${run.id}: ${c.why}`); return c; }
     if (bad.length > 6) return null;
