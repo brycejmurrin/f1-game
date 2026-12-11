@@ -134,7 +134,7 @@ for (const id of ["vegas", "singapore"]) {
 
 // #10711 C7: a blocked eye asked FlybyClear.insideProp the same question of the same position up to
 // three times (freeEye's gate, roadClear's gate, the loop's first test) and then once more after the
-// step-in, plus clearEye when nothing was left to lift. Each position is asked once per margin now.
+// step-in. Each position is asked once per margin now; clearEye stays the one roof safety net.
 test("#10711 C7: freeEye asks each eye position once per margin", async () => {
   const vm = await import("node:vm");
   const fs = await import("node:fs");
@@ -156,5 +156,5 @@ test("#10711 C7: freeEye asks each eye position once per margin", async () => {
   ctx.CamAvoid.freeEye(track, eye, frame);
   assert.ok(eye[0] < 30 - ctx.CamAvoid.MARGIN + 1e-6, `stepped out of the stand (x ${eye[0].toFixed(2)})`);
   assert.equal(new Set(asked).size, asked.length, "no position asked twice at one margin:\n" + asked.join("\n"));
-  assert.equal(lifts, 0, "clear of every box: no lift pass");
+  assert.equal(lifts, 1, "clearEye runs once, as the roof safety net (cam-avoid.test.mjs)");
 });

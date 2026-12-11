@@ -761,7 +761,7 @@ var PitLane = (function () {
       if (boxBusy(c) || !cars || !zz || !t) return boxBusy(c);
       const mine = boxThroughFor(c, zz, t.total);
       return cars.some((o) => o !== c && o && !o.retired && o.pitState === "lane" && ((g) =>
-        (g >= 0 || (g >= -BOX_TOL * 2 && Math.abs(o.speed || 0) > 0.3)) && g < togo &&
+        (g >= 0 || (g >= -BOX_TOL * 2 && Math.abs(o.speed || 0) > G.vTop() * BOX_SPEED_FRAC * 0.05)) && g < togo &&
         Math.abs(boxThroughFor(o, zz, t.total) - mine) < 1e-6)(toBox(o)));
     }
 

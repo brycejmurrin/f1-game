@@ -97,10 +97,10 @@ const CamAvoid = (function () {
         hit = undefined;   // moved: the last answer is stale
       }
     }
-    if (hit === undefined) hit = blocked(track, eye, MARGIN);
-    // The step-in can end on the corridor edge, under a different overhead box. Clear of every box,
-    // there is nothing to lift (clearEye's first query would say so).
-    if (hit && typeof FlybyClear !== "undefined" && !roadClearHit(track, eye, hit)) {
+    // The step-in can end on the corridor edge, under a different overhead box (clearEye is the
+    // roof safety net, always run here). A known `hit` is reused rather than asked again.
+    if (typeof FlybyClear !== "undefined" &&
+        !(hit === undefined ? roadClear(track, eye, MARGIN) : roadClearHit(track, eye, hit))) {
       FlybyClear.clearEye(track, eye, MARGIN);
     }
     return eye;
