@@ -848,3 +848,84 @@ test("#9848: one fail plus two retry-only branches is no three-fail-branch propo
   assert.equal(formatBaseRedBody(baseRedRows([{ ...rows[0], failBranches: ["p", "q", "r"] }]), { now: new Date(0) }).split("\n").find((l) => l.startsWith("| u |")),
     "| u | tests/specs/hud-layout.spec.js | 1 | 3 | 3 |", "the base-red table counts fail branches");
 });
+
+// #10727 L7 (tools/lib/proxy-fetch.mjs): a request body used to be dropped, so every flake-tally issue PATCH/POST
+// went out empty in a cloud container; an early curl exit's EPIPE was unhandled; a post-listener abort check was dead.
+const { EventEmitter: PfEmitter } = await import("node:events");
+const { PassThrough: PfPass, Writable: PfWritable } = await import("node:stream");
+const { curlRequest: pfRequest, curlFetch: pfFetch, bodyText: pfBodyText } = await import("../../tools/lib/proxy-fetch.mjs");
+
+/** The `data-raw` value curl reads back: its config unescapes \\ \" \n \r \t inside quotes. */
+function pfConfigBody(config) {
+  const m = /^data-raw = "((?:[^"\\]|\\.)*)"$/m.exec(config);
+  if (!m) return null;
+  return m[1].replace(/\\(.)/g, (_, c) => ({ n: "\n", r: "\r", t: "\t" })[c] ?? c);
+}
+
+/** A fake curl child: answers `status` once stdin ends, or exits `exitCode` before reading stdin. */
+function pfFakeSpawn({ status = 200, reply = "{}", exitCode = null } = {}) {
+  const seen = { args: null, stdin: null };
+  const spawnImpl = (_cmd, args) => {
+    seen.args = args;
+    const c = new PfEmitter();
+    c.stdout = new PfPass(); c.stderr = new PfPass(); c.kill = () => {};
+    if (exitCode != null) {
+      // curl died first: the stdin write fails with EPIPE, then the child closes.
+      c.stdin = new PfWritable({ write(_chunk, _enc, cb) { cb(Object.assign(new Error("write EPIPE"), { code: "EPIPE" })); } });
+      setImmediate(() => { c.stderr.end("curl: (2) option error"); c.stdout.end(); setImmediate(() => c.emit("close", exitCode)); });
+      return c;
+    }
+    c.stdin = { on() {}, end: (s) => { seen.stdin = s; setImmediate(() => {
+      c.stdout.end(Buffer.from(reply)); c.stderr.end(`\n__APEX_HTTP_CODE__${status}`); setImmediate(() => c.emit("close", 0));
+    }); } };
+    return c;
+  };
+  return { spawnImpl, seen };
+}
+
+test("L7: curlRequest carries a string body in the stdin config, byte for byte, never in argv", () => {
+  const payload = '@not-a-file {"t":"a \\"q\\" b\\\\c","n":"x\ny\r\tz ✓"}';
+  const { args, config } = pfRequest("https://api.github.com/x", { method: "POST", headers: { Authorization: "Bearer S" }, body: payload });
+  assert.equal(pfConfigBody(config), payload, "every byte survives the config's escaping (a leading @ is data: data-raw)");
+  assert.equal(args.some((a) => a.includes("not-a-file")), false, "the payload never reaches argv");
+  const types = (cfg) => cfg.split("\n").filter((l) => /^header = "content-type:/i.test(l)).map((l) => l.slice(24, -1));
+  assert.deepEqual(types(config), ["text/plain;charset=UTF-8"], "labelled as fetch labels a string payload");
+  const own = pfRequest("https://x/", { method: "PATCH", headers: { "content-type": "application/json" }, body: "{}" }).config;
+  assert.deepEqual(types(own), ["application/json"], "a caller's Content-Type wins");
+  const bytesInit = { method: "POST", body: Buffer.from("bytes ✓") };
+  assert.equal(pfConfigBody(pfRequest("https://x/", bytesInit).config), "bytes ✓");
+  assert.equal(pfConfigBody(pfRequest("https://x/", {}).config), null, "no payload, no data line: a GET stays a GET");
+});
+
+test("L7: a body curl cannot carry throws (never a silent empty request)", () => {
+  assert.throws(() => pfBodyText(new URLSearchParams("a=1")), TypeError);
+  assert.throws(() => pfBodyText({ a: 1 }), TypeError);
+  assert.throws(() => pfBodyText(Uint8Array.from([0xff, 0xfe])), /UTF-8/);
+  assert.throws(() => pfBodyText("a\0b"), /NUL/);
+});
+
+test("L7: curlFetch POSTs the body to curl, and rejects (spawning nothing) on a body it cannot send", async () => {
+  const { spawnImpl, seen } = pfFakeSpawn({ status: 201, reply: '{"number":7}' });
+  const res = await pfFetch("https://api.github.com/repos/o/r/issues", { method: "POST", headers: { Authorization: "Bearer T" }, body: '{"title":"x"}' }, spawnImpl);
+  assert.equal(res.status, 201);
+  assert.deepEqual(await res.json(), { number: 7 });
+  assert.equal(pfConfigBody(seen.stdin), '{"title":"x"}', "the payload reached curl's stdin");
+  assert.deepEqual(seen.args.slice(4, 6), ["-X", "POST"]);
+  let spawned = 0;
+  const formInit = { method: "POST", body: new URLSearchParams("a=1") };
+  await assert.rejects(pfFetch("https://x/", formInit, () => { spawned++; }), TypeError);
+  assert.equal(spawned, 0);
+});
+
+test("L7: curl exiting before it reads stdin rejects with curl's error, never an unhandled EPIPE", async () => {
+  const unhandled = [];
+  const onErr = (e) => unhandled.push(e);
+  process.on("uncaughtException", onErr);
+  try {
+    const { spawnImpl } = pfFakeSpawn({ exitCode: 2 });
+    const bigPost = { method: "POST", body: "x".repeat(1 << 16) };
+    await assert.rejects(pfFetch("https://x/", bigPost, spawnImpl), /curl: .*option error/);
+    await new Promise((r) => setImmediate(r));
+    assert.deepEqual(unhandled, []);
+  } finally { process.off("uncaughtException", onErr); }
+});
