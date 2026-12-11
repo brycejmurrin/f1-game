@@ -93,6 +93,43 @@ export async function openGarageTab(p, tab) {
   await p.waitForSelector(`#cs-options[aria-labelledby="cs-tab-${tab}"] > *`, { state: "attached", timeout: 15000 });
 }
 
+// Contract offers exist only after a finished season rolls over. Career.rollover
+// refuses a season still in progress (#9049), and a fresh __apex.career() is
+// round 0, so careerRollover() returns null and #cr-go takes GO RACING. Close
+// the calendar on the live save first (the same door tests/specs/ui-audit.spec.js
+// uses), then open the sheet through CareerUI. #cr-go stays the boot stub until
+// CareerScreen.create rebinds it, and a click in that window never reaches offers.
+export function prepareCareerOffers() {
+  const apex = window.__apex;
+  if (!apex || typeof apex.career !== "function" || typeof apex.careerRollover !== "function") {
+    return { ok: false, reason: "__apex career hooks are not available" };
+  }
+  apex.career({ teamId: "haas", seat: 1, seed: 42 });
+  const live = apex.career();
+  if (!live || !live.season || typeof live.season !== "object") return { ok: false, reason: "career did not start" };
+  const state = typeof apex.careerState === "function" ? apex.careerState() : null;
+  if (!state) return { ok: false, reason: "career state is not available" };
+  const rounds = state.rounds;
+  if (!(typeof rounds === "number" && rounds > 0)) return { ok: false, reason: "calendar is empty" };
+  live.season.round = rounds;
+  const rolled = apex.careerRollover();
+  const offers = rolled && Array.isArray(rolled.offers) ? rolled.offers.length : 0;
+  if (!rolled) return { ok: false, reason: "rollover refused the season" };
+  if (!offers) return { ok: false, reason: "rollover produced no offers" };
+  return { ok: true, offers };
+}
+
+// The offers door lives on the object CareerUI.create returns, inside game.js,
+// so a page script cannot call it. #cr-go is that door: the boot stub re-fires
+// the real handler after CareerScreen.create rebinds it, and pending offers
+// outrank GO RACING.
+export function clickCareerOffersGo() {
+  const go = document.getElementById("cr-go");
+  if (!go || typeof go.click !== "function") return false;
+  go.click();
+  return true;
+}
+
 export const SCREENS = [
   { id: "photostudio", name: "Photo Studio", root: "#photo-studio", open: async (p) => {
       await p.evaluate(() => document.getElementById("mb-photo").click());
@@ -367,12 +404,12 @@ export const SCREENS = [
       await p.waitForSelector("#career-history:not([hidden])", { timeout: 15000 }); } },
 
   { id: "careeroffers", name: "Career contract offers", root: "#career-offers", open: async (p) => {
-      // Offers exist only after a season rolls over, so the rollover is forced.
-      await p.evaluate(() => { window.__apex.career({ teamId: "haas", seat: 1, seed: 42 });
-        window.__apex.careerRollover(); });
-      await p.waitForFunction(() => !document.getElementById("career").hidden, null, { timeout: 15000 });
-      await p.waitForTimeout(600);
-      await p.evaluate(() => document.getElementById("cr-go")?.click());
+      const prep = await p.evaluate(prepareCareerOffers);
+      if (!prep || prep.ok !== true) {
+        throw new Error(`careeroffers: ${(prep && prep.reason) || "could not prepare contract offers"}`);
+      }
+      const clicked = await p.evaluate(clickCareerOffersGo);
+      if (clicked !== true) throw new Error("careeroffers: #cr-go is not available");
       await p.waitForSelector("#career-offers:not([hidden])", { timeout: 15000 }); } },
 
   // ---- sub-views: same root, materially different layout ----

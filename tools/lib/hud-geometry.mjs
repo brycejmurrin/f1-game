@@ -175,3 +175,37 @@ export function overlapArea(a, d) {
   const h = Math.min(a.b, d.b) - Math.max(a.y, d.y);
   return w > 0 && h > 0 ? w * h : 0;
 }
+
+/** Border-box separation in px. 0 when the boxes overlap or share an edge.
+ *  Side-by-side boxes (overlapping on the other axis) report that axis gap;
+ *  boxes apart on both axes report the corner distance. */
+export function pairGapPx(a, d) {
+  const sx = Math.max(a.x - d.r, d.x - a.r);
+  const sy = Math.max(a.y - d.b, d.y - a.b);
+  if (sx > 0 && sy > 0) return Math.hypot(sx, sy);
+  return Math.max(sx, sy, 0);
+}
+
+/** A hud×hud pair closer than this is a clearance miss, not an overlap.
+ *  The phone cluster's column gutter is calc(var(--gap) * 2/3): ~5.3px when
+ *  the landscape token is 8px (css/tokens.css, max-height 560px). rectHit's
+ *  0.5px is overlap slack, so that gutter is not a clash. One --gap (8px)
+ *  is the named threshold hud-mock reports under. */
+export const CLEARANCE_GAP_PX = 8;
+
+/** Visible hud×hud pairs whose gap is under `gapMax` and that rectHit does
+ *  not already call an overlap. Pair names match analyzeOverlap (`a+b` in
+ *  record order). `gapPx` is rounded to 0.1px. */
+export function analyzeClearance(records, gapMax = CLEARANCE_GAP_PX) {
+  const hb = records.filter((e) => e.visible && e.role === "hud");
+  const clearance = [];
+  for (let x = 0; x < hb.length; x++) {
+    for (let y = x + 1; y < hb.length; y++) {
+      const a = hb[x], d = hb[y];
+      if (nested(a, d) || rectHit(a, d)) continue;
+      const gap = pairGapPx(a, d);
+      if (gap < gapMax) clearance.push({ pair: `${a.key}+${d.key}`, gapPx: Math.round(gap * 10) / 10 });
+    }
+  }
+  return clearance;
+}

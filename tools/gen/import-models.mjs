@@ -54,19 +54,46 @@ const COMP = { 5120: [Int8Array, 1], 5121: [Uint8Array, 1], 5122: [Int16Array, 2
                5123: [Uint16Array, 2], 5125: [Uint32Array, 4], 5126: [Float32Array, 4] };
 const NUM = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };
 
+/**
+ * Resolve `rel` against `base` and refuse a result outside `root`. A glTF uri
+ * and the --prefix are pack-author/CLI text; joined raw, `../` walks out of the
+ * pack (#10824).
+ * @param {string} root directory the result must stay inside
+ * @param {string} base directory `rel` is relative to
+ * @param {string} rel the relative path to resolve
+ */
+export function confinedPath(root, base, rel) {
+  const r = path.resolve(root), out = path.resolve(base, rel);
+  const back = path.relative(r, out);
+  if (!back || back === ".." || back.startsWith(".." + path.sep) || path.isAbsolute(back))
+    throw new Error(`path escapes ${r}: ${rel}`);
+  return out;
+}
+
+// A model palette is a few hundred pixels; 8192² is far past any real atlas and
+// bounds the w*h*4 output buffer (256 MiB) and the inflated scanlines.
+export const PNG_MAX_DIM = 8192;
+// --prefix becomes part of a file name under assets/pack/models/.
+const PREFIX_RE = /^[a-z0-9_-]*$/i;
+
 // ── minimal PNG decoder (palette textures are PNG; canvas-emitted, 8-bit) ─────
 // Colour types: 2 = RGB, 6 = RGBA, 3 = indexed (PLTE). Kenney City Kit Roads /
 // Modular Buildings ship indexed colormaps — without type-3 support those
 // imports silently fall back to flat 0.75 grey (materialColour catches the
 // throw) and barriers/cones arrive colourless.
-function decodePNG(buf) {
-  if (buf.readUInt32BE(0) !== 0x89504e47) throw new Error("not a PNG");
+export function decodePNG(buf) {
+  if (buf.length < 8 || buf.readUInt32BE(0) !== 0x89504e47) throw new Error("not a PNG");
   let off = 8, w = 0, h = 0, colour = 0; const idat = [];
   let plte = null, trns = null;
   while (off < buf.length) {
+    if (off + 12 > buf.length) throw new Error("truncated PNG chunk");
     const len = buf.readUInt32BE(off), type = buf.toString("ascii", off + 4, off + 8);
+    if (off + 12 + len > buf.length) throw new Error("truncated PNG chunk");
     const data = buf.subarray(off + 8, off + 8 + len);
-    if (type === "IHDR") { w = data.readUInt32BE(0); h = data.readUInt32BE(4);
+    if (type === "IHDR") { if (len < 13) throw new Error("short IHDR");
+      w = data.readUInt32BE(0); h = data.readUInt32BE(4);
+      if (!w || !h || w > PNG_MAX_DIM || h > PNG_MAX_DIM)
+        throw new Error(`PNG ${w}x${h} outside 1..${PNG_MAX_DIM}`);
       if (data[8] !== 8) throw new Error("bit depth"); colour = data[9];
       if (colour !== 2 && colour !== 6 && colour !== 3) throw new Error("colour type"); }
     else if (type === "PLTE") plte = Buffer.from(data);
@@ -75,10 +102,16 @@ function decodePNG(buf) {
     else if (type === "IEND") break;
     off += 12 + len;
   }
+  if (!w || !h) throw new Error("PNG missing IHDR");
   if (colour === 3 && (!plte || plte.length < 3)) throw new Error("indexed PNG missing PLTE");
   const ch = colour === 6 ? 4 : colour === 3 ? 1 : 3;
-  const raw = zlib.inflateSync(Buffer.concat(idat));
-  const stride = w * ch, out = Buffer.alloc(w * h * 4); let prev = Buffer.alloc(stride);
+  const stride = w * ch, rawLen = (stride + 1) * h;
+  // maxOutputLength bounds a deflate bomb to the size the header promises.
+  let raw;
+  try { raw = zlib.inflateSync(Buffer.concat(idat), { maxOutputLength: rawLen }); }
+  catch (e) { throw new Error(e.code === "ERR_BUFFER_TOO_LARGE" ? "PNG data larger than its IHDR" : `PNG inflate: ${e.message}`); }
+  if (raw.length < rawLen) throw new Error("PNG data shorter than its IHDR");
+  const out = Buffer.alloc(w * h * 4); let prev = Buffer.alloc(stride);
   for (let y = 0; y < h; y++) {
     const f = raw[y * (stride + 1)];
     const line = Buffer.from(raw.subarray(y * (stride + 1) + 1, y * (stride + 1) + 1 + stride));
@@ -108,7 +141,8 @@ function decodePNG(buf) {
 }
 
 // ── glTF reader ───────────────────────────────────────────────────────────────
-function parseGLTF(file) {
+// `root` confines every external uri (buffers, images): the pack directory.
+function parseGLTF(file, root = path.dirname(file)) {
   const dir = path.dirname(file);
   let json, bins = [];
   if (file.toLowerCase().endsWith(".glb")) {
@@ -128,10 +162,10 @@ function parseGLTF(file) {
     bins = (json.buffers || []).map((b) => {
       if (!b.uri) throw new Error("buffer with no uri in a .gltf");
       if (b.uri.startsWith("data:")) return Buffer.from(b.uri.split(",")[1], "base64");
-      return fs.readFileSync(path.join(dir, decodeURIComponent(b.uri)));
+      return fs.readFileSync(confinedPath(root, dir, decodeURIComponent(b.uri)));
     });
   }
-  return { json, bins, dir };
+  return { json, bins, dir, root };
 }
 
 // glTF 2.0 §3.11: a `normalized` integer accessor maps to [0, 1] (unsigned) or
@@ -218,7 +252,7 @@ function normalTransform(m) {
 // Load a material's base colour, and — when it points at a texture — the decoded
 // pixels so a vertex can be tinted by its UV (the low-poly palette convention).
 function materialColour(gltf, matIdx, images) {
-  const { json, dir } = gltf;
+  const { json, dir, root } = gltf;
   const m = json.materials && json.materials[matIdx];
   const pbr = (m && m.pbrMetallicRoughness) || {};
   const factor = pbr.baseColorFactor || [0.75, 0.75, 0.75, 1];
@@ -228,7 +262,7 @@ function materialColour(gltf, matIdx, images) {
       const t = json.textures[pbr.baseColorTexture.index];
       const img = json.images[t.source];
       if (img && img.uri && !img.uri.startsWith("data:") && /\.png$/i.test(img.uri)) {
-        const file = path.resolve(dir, decodeURIComponent(img.uri));
+        const file = confinedPath(root, dir, decodeURIComponent(img.uri));
         if (!images.has(file)) {
           // The decoded palette is read-only: material factors apply only to
           // vertex colours below. Cache failed reads too, for factor fallback.
@@ -244,7 +278,7 @@ function materialColour(gltf, matIdx, images) {
 }
 
 function importFile(file, opts) {
-  const gltf = parseGLTF(file);
+  const gltf = parseGLTF(file, opts && opts.root);
   const { json } = gltf;
   const pos = [], nrm = [], col = [], idx = [];
   // A model owns its material/image caches. Distinct factors share immutable
@@ -359,9 +393,11 @@ function main() {
   const height = parseFloat(arg("--height", "0")) || 0;
   const scale = parseFloat(arg("--scale", "0")) || 0;   // uniform metres per source unit (--height wins)
   const prefix = arg("--prefix", "");
+  if (!PREFIX_RE.test(prefix)) { console.error("--prefix may hold only letters, digits, _ and -"); process.exit(1); }
   const maxVerts = parseInt(arg("--max-verts", "40000"), 10);
 
-  const files = walkDir(path.resolve(dir));
+  const srcRoot = path.resolve(dir);
+  const files = walkDir(srcRoot);
   if (!files.length) { console.error(`no .glb/.gltf under ${dir}`); process.exit(1); }
   console.log(`found ${files.length} model file(s)`);
 
@@ -375,12 +411,12 @@ function main() {
   for (const f of files) {
     const id = prefix + path.basename(f).replace(/\.(glb|gltf)$/i, "").replace(/[^a-z0-9_-]/gi, "_").toLowerCase();
     try {
-      const mesh = importFile(f, { height, scale });
+      const mesh = importFile(f, { height, scale, root: srcRoot });
       const nv = mesh.pos.length / 3;
       if (nv > maxVerts) { rows.push({ id, verts: nv, skipped: `over --max-verts ${maxVerts}` }); continue; }
       const buf = writeAX26(mesh, MAT[matName]);
       const rel = path.join("models", `${id}.bin`).split(path.sep).join("/");
-      fs.writeFileSync(path.join(PACK, rel), buf);
+      fs.writeFileSync(confinedPath(path.join(PACK, "models"), PACK, rel), buf);
       man.models[id] = { file: rel, verts: nv, tris: mesh.idx.length / 3, mat: matName,
         sizeM: mesh.sizeM, source: arg("--source", "quaternius (CC0)"),
         licence: "CC0", author: arg("--author", "Quaternius"),

@@ -1112,15 +1112,16 @@ const CarWheels = (function () {
       // Drop fixed + compound only for bare (mirror) or far (tier 2). Lite
       // (tier 1) keeps them — matches FieldLod.parts().fixedWheels / .compound.
       const dropFixed = bare || (!c.isPlayer && haveTier && lodT >= 2);
+      const lensD2 = camD2 * FieldLod.lensK2(G.lens && G.lens.fovY);
       const tyreCol = !dropFixed && c.tyre && c.tyre.colour
-        && (c.isPlayer || lite || camD2 < compoundM2) ? c.tyre.colour : null;
+        && (c.isPlayer || lite || lensD2 < compoundM2) ? c.tyre.colour : null;
       // SPIN BLUR (CarMesh.getSpinDisc): how far the rim turns THIS frame. Past
       // ~0.6 rad the spokes start to strobe, by 1.8 rad they alias outright, so
       // the disc fades in over that band. Per frame on purpose: a low frame
       // rate aliases sooner, and the blur has to cover what the display shows.
-      // Within the spin_disc lodDrop (decal, 120 m); the player always. Lite (tier ≥ 1) drops it.
+      // Within the spin_disc lodDrop (decal, 120 reference-lens metres); the player always. Lite (tier ≥ 1) drops it.
       let frontBlur = 0, rearBlur = 0;
-      if (!lite && camD2 < spinM2 && dt) {
+      if (!lite && lensD2 < spinM2 && dt) {
         const spin = CarWheels.phaseStep(c.speed, dt, PhysicsConsts.WHEEL_R, c.wheelLock || 0);
         frontBlur = M4.clamp((Math.abs(spin.front) - 0.6) / 1.2, 0, 1);
         rearBlur = M4.clamp((Math.abs(spin.rear) - 0.6) / 1.2, 0, 1);

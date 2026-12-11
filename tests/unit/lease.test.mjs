@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { handoffLease, leaseState, leaseWord, ownerEvents, adoptedUnleased, LEASE_STATES } from "../../tools/ci/lib/lease.mjs";
+import { handoffLease, leaseState, leaseWord, ownerEvents, adoptedUnleased, ownerLiveness, LEASE_STATES } from "../../tools/ci/lib/lease.mjs";
 import { evaluate, brief, leaseLabel } from "../../tools/ci/pr-board.mjs";
 import { classifyChild, deadOwnedPrs } from "../../tools/ci/child-health.mjs";
 import { main as ship, leaseRefusal } from "../../tools/ci/ship-pr.mjs";
@@ -139,4 +139,26 @@ test("adoptedUnleased: a claude-cloud: owner line names a cloud: adopter; anothe
   for (const o of ["claude-cloud:session_01Q", "claude:cse_01Q", "landing claude-code:session_01Q"]) assert.equal(adoptedUnleased(body(o), adopt, 9), null, o);
   assert.ok(adoptedUnleased(body("claude-cloud:session_01R"), adopt, 9));
   assert.ok(adoptedUnleased(body("claude-cloud:session_01Q2"), adopt, 9), "a whole token");
+});
+
+// #10861: the reviewer's one liveness check for any host's owner before it adopts (#10844, a live Cursor owner).
+test("ownerLiveness: cursor lease future/expired, recent commit, recent comment, no lease; Claude owners take the same test plus get_session", () => {
+  const now = Date.parse("2026-12-11T06:00:00Z");
+  const old = "2026-12-11T05:00:00Z", recent = "2026-12-11T05:45:00Z";
+  const cur = (owner, extra = {}) => ownerLiveness({ ...handoffLease(handoff(owner)), ...extra }, now);
+  assert.deepEqual(cur("cursor:bc-123 until 2026-12-11T07:00:00Z"), { host: "cursor", verdict: "live", why: "lease until 2026-12-11T07:00:00Z" });
+  assert.equal(cur("cursor:bc-123 until 2026-12-11T05:30:00Z", { headAt: old }).verdict, "gone", "expired lease, stale head");
+  assert.equal(cur("cursor:bc-123 until 2026-12-11T05:30:00Z", { headAt: recent }).verdict, "live", "a commit 15 min ago");
+  assert.equal(cur("codex:th-9", { headAt: old, comments: [at(recent, "renewed — codex:th-9")] }).verdict, "live", "an owner comment 15 min ago");
+  assert.equal(cur("codex:th-9", { headAt: old, comments: [at(recent, "adopts PR #1 — cursor:other")] }).verdict, "gone", "another owner's comment is not this owner's");
+  assert.equal(cur("grok:g1", { headAt: old, comments: [at(old, "grok:g1 here")] }).why, "no lease, no activity in 30 min");
+  // Claude owners take the same test; get_session `working` is one more live signal, never the only one.
+  assert.equal(cur("claude-code:cse_ABC until 2026-12-11T07:00:00Z").verdict, "live", "a cloud lease ahead is live without get_session");
+  assert.deepEqual(cur("cloud:session_ABC until 2026-12-11T05:00:00Z", { headAt: old }), { host: "cloud", verdict: "session", why: "get_session session_ABC" });
+  assert.equal(cur("cloud:session_ABC until 2026-12-11T05:00:00Z", { headAt: old, sessionStatus: "working" }).verdict, "live");
+  assert.deepEqual(cur("cloud:session_ABC until 2026-12-11T05:00:00Z", { headAt: old, sessionStatus: "idle" }), { host: "cloud", verdict: "gone", why: "lease lapsed 2026-12-11T05:00:00Z, no activity in 30 min, get_session idle" });
+  assert.equal(cur("cloud:session_ABC", { headAt: recent, sessionStatus: "idle" }).verdict, "live", "a fresh commit beats an idle session");
+  assert.equal(cur("released cursor:bc-123").verdict, "gone");
+  assert.equal(cur("none").verdict, "gone");
+  assert.equal(ownerLiveness({ owner: "-" }, now).verdict, "gone");
 });

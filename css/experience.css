@@ -234,6 +234,18 @@
   }
   #pfe-actions #pfe-done { background: var(--red); border-color: var(--red); }
   #pfe-actions button:focus-visible { outline: var(--r-xs) solid var(--text); outline-offset: var(--r-xs); }
+  /* MOVE / FOLD (#10923, js/ui/panel-dock.js; grip + fold button styles: css/dialogs.css [data-pd]). TOP docks the
+     bar under the notch with its rounded edge down; FOLDED keeps grip, fold, ZOOM and DONE on one row. */
+  #pfe-bar [data-pd="tools"] button {
+    border-radius: var(--r-md); font: inherit; font-weight: 700; color: var(--text);
+    background: var(--plate-hover); border: 1px solid var(--plate-line);
+  }
+  #pfe-bar[data-pd-edge="top"] {
+    bottom: auto; top: 0; padding: var(--safe-t) var(--safe-r) calc(var(--gap) / 2) var(--safe-l);
+    border-top: 0; border-bottom: 1px solid var(--plate-line); border-radius: 0 0 var(--r-md) var(--r-md);
+  }
+  #pfe-bar[data-pd-fold] { flex-wrap: nowrap; }
+  #pfe-bar[data-pd-fold] > :not([data-pd="tools"], label, #pfe-actions), #pfe-bar[data-pd-fold] #pfe-actions > :not(#pfe-done) { display: none; }
 }
 /* 12 PAINTED px DISCLAIMER FLOOR (#6434 row 5). At UI SIZE 70 it painted 8.9 px. The brand zooms by TITLE SIZE x fit
    (css/menu-destinations.css #soundbtn), so the floor divides by that, not --ui-scale. Here, not in the blocking sheet:

@@ -15,7 +15,7 @@ import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { Lsp, TOOLS, callTool, classify, codeMask, inCommentOrString, fileScopedSymbol } from "../../tools/mcp/lsp-mcp.mjs";
+import { Lsp, TOOLS, callTool, classify, codeMask, inCommentOrString, fileScopedSymbol, installCloudCwdShim, shellQuote } from "../../tools/mcp/lsp-mcp.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
@@ -800,4 +800,44 @@ test("closure distinguishes a bounded frontier from a completed alias scan", asy
   lsp.request = async (_, { position }) => [loc(position.line + 1)];
   assert.deepEqual(await lsp.memberClosure([loc(0)], { rounds: 1 }), { rows: [loc(1)], limited: true });
   assert.deepEqual(await lsp.memberClosure([loc(0)], { rounds: 2 }), { rows: [loc(1), loc(2)], limited: false });
+});
+
+// #10823 X5-4: inRoot was lexical only, so a symlink inside the root reached any file.
+test("inRoot refuses a symlink that escapes the workspace; an in-root link still resolves", () => {
+  const { dir, w } = lspFixture("lsp-inroot-");
+  const outside = lspFixture("lsp-outside-");
+  try {
+    w("src/a.js", "var a = 1;\n");
+    fs.writeFileSync(path.join(outside.dir, "secret.js"), "var s = 1;\n");
+    fs.symlinkSync(path.join(outside.dir, "secret.js"), path.join(dir, "src/escape.js"));
+    fs.symlinkSync(outside.dir, path.join(dir, "linkdir"));
+    fs.symlinkSync(path.join(dir, "src/a.js"), path.join(dir, "src/alias.js"));
+    const lsp = new Lsp({ root: dir, src: "src", anchor: "src/a.js", idleMs: 0 });
+    assert.equal(lsp.inRoot("src/a.js"), "src/a.js");
+    assert.equal(lsp.inRoot("src/alias.js"), "src/alias.js", "a link that stays inside the root is fine");
+    assert.throws(() => lsp.inRoot("src/escape.js"), /inside the workspace.*symlink/);
+    assert.throws(() => lsp.inRoot("linkdir/secret.js"), /inside the workspace.*symlink/);
+    assert.throws(() => lsp.inRoot("../x.js"), /inside the workspace/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(outside.dir, { recursive: true, force: true });
+  }
+});
+
+// #10823 X5-6: the cloud shim double-quoted the target, so `$` in the path expanded.
+test("installCloudCwdShim single-quotes the target: `$`, backticks and quotes stay literal", () => {
+  const { dir } = lspFixture("lsp-shim-");
+  try {
+    const repo = path.join(dir, "re'po$HOME`x`"), host = path.join(dir, "host");
+    fs.mkdirSync(path.join(repo, "tools/mcp"), { recursive: true });
+    const name = "fixture-probe.sh", target = path.join(repo, "tools", "mcp", name);
+    fs.writeFileSync(target, 'printf "%s" "$0"\n');
+    const { written } = installCloudCwdShim({ repoRoot: repo, hostCwd: host, scripts: [name] });
+    assert.equal(shellQuote("a'b"), "'a'\\''b'");
+    const r = spawnSync("bash", [written[0]], { encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout, target, "the shim execs the literal path");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

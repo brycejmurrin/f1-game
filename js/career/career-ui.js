@@ -1262,7 +1262,7 @@ function create(G) {
       seasons: tally.seasons + (end && !live.length ? 0 : 1),
       starts: (tally.starts ?? tally.seasons * Career.roundsTotal()) + live.length,
       wins: tally.wins + live.filter((r) => r.p === 1).length,
-      podiums: tally.podiums + live.filter((r) => r.p <= 3).length,
+      podiums: tally.podiums + live.filter((r) => r.p > 0 && r.p <= 3).length,
       points: tally.pts + ((c && c.season.pts[me]) || 0),
       titles: tally.titles, cTitles: tally.cTitles,
       best: 0, bestYear: 0,

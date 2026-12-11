@@ -102,3 +102,32 @@ export function adoptedUnleased(body, comments, number) {
   const id = leaseOwnerKey(last.session);
   return id && id === leaseOwnerKey(handoffLease(body).owner) ? null : { session: last.session, at: last.at };
 }
+
+/** Minutes a head commit or an owner comment keeps a non-Claude owner live (#10861). */
+export const OWNER_RECENT_MIN = 30;
+
+/** The one owner-liveness test for every host (#10861; steward lease.md §When to adopt, dispatcher pr-reviewer.md).
+ *  Input: the Hand-off `owner`/`until` (handoffLease), the head commit's ISO time `headAt`, the PR's comments and, for
+ *  a `cloud:` owner, its `get_session` status when the caller read it. → { host, verdict, why }: `live` when the lease
+ *  `until` is ahead, or the head commit or an owner comment (one naming its id) is under OWNER_RECENT_MIN old, or a
+ *  `cloud:` owner's session reads `working`; `session` for a `cloud:` owner that failed the rest and whose session was
+ *  not read (read `get_session`, then ask again); else `gone`. `released`, `landing` and no owner read `gone`. Pure. */
+export function ownerLiveness({ owner, until = null, headAt = null, comments = [], sessionStatus = undefined }, now = Date.now()) {
+  const word = leaseWord(owner);
+  const key = leaseOwnerKey(owner);
+  if (!key || key === "-" || /^none$/i.test(key)) return { host: null, verdict: "gone", why: "no owner" };
+  const host = key.includes(":") ? key.slice(0, key.indexOf(":")).toLowerCase() : null;
+  if (word) return { host, verdict: "gone", why: `owner ${word}` };
+  if (until && now < Date.parse(until)) return { host, verdict: "live", why: `lease until ${until}` };
+  const fresh = (iso) => iso && now - Date.parse(iso) < OWNER_RECENT_MIN * 60e3;
+  if (fresh(headAt)) return { host, verdict: "live", why: `head commit ${headAt}` };
+  const id = key.slice(key.indexOf(":") + 1);
+  const c = byTime(comments).reverse().find((x) => id && String(x?.body || "").includes(id));
+  if (c && fresh(c.created_at)) return { host, verdict: "live", why: `owner comment ${c.created_at}` };
+  if (host === "cloud") {
+    if (sessionStatus === undefined) return { host, verdict: "session", why: `get_session ${id}` };
+    if (sessionStatus === "working") return { host, verdict: "live", why: "get_session working" };
+  }
+  const quiet = `no activity in ${OWNER_RECENT_MIN} min${host === "cloud" ? `, get_session ${sessionStatus || "missing"}` : ""}`;
+  return { host, verdict: "gone", why: until ? `lease lapsed ${until}, ${quiet}` : `no lease, ${quiet}` };
+}

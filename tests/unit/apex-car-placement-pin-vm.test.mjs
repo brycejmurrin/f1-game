@@ -98,3 +98,29 @@ test("car-placement hooks: every car's placement and the return value match the 
     assert.deepEqual(got, PIN);
   } finally { g.close(); }
 });
+
+// #10714: park() refused a bad frac only inside jump(), after the field was shoved 600 m back, the lights
+// cleared and the scene frozen. A non-finite or string frac must now leave every car and the controller alone.
+test("park(NaN) and park(\"0.5\") refuse before touching the field, the lights or the freeze", async () => {
+  const g = await createGame({ track: "monza" });
+  try {
+    await g.race("monza");
+    const A = g.apex, G = g.G;
+    A.headless(true);
+    A.reset(0.1, 0, 0, 42); A.step(30);
+    G.agentCtl.freeze(false);
+    const calls = [];
+    const park = G.agentCtl.park, freeze = G.agentCtl.freeze;
+    G.agentCtl.park = (...a) => { calls.push("park"); return park.apply(G.agentCtl, a); };
+    G.agentCtl.freeze = (...a) => { calls.push("freeze"); return freeze.apply(G.agentCtl, a); };
+    try {
+      for (const bad of [NaN, "0.5", Infinity]) {
+        const before = G.cars.map((c) => [c.s, c.speed, c.prog]);
+        assert.equal(A.park(bad), false, `park(${String(bad)})`);
+        assert.equal(A.park(0.5, NaN), false, "park(0.5, NaN)");
+        assert.deepEqual(G.cars.map((c) => [c.s, c.speed, c.prog]), before, `park(${String(bad)}) moved a car`);
+      }
+      assert.deepEqual(calls, [], "agentCtl.park / freeze ran for a refused frac");
+    } finally { G.agentCtl.park = park; G.agentCtl.freeze = freeze; }
+  } finally { g.close(); }
+});

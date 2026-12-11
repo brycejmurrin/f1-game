@@ -3357,3 +3357,33 @@ test("a guest applies and restores every RULES row", async () => {
   } finally { h.lobby.cancel(); }
   for (const [name, prop] of RULES) if (name !== "track") assert.equal(h.G[prop], own[prop], `G.${prop} restored`);
 });
+
+test("#10474 row 2: a startRace that throws with the lobby still up leaves START enabled, not greyed", async () => {
+  // startFromRoom greys START (starting = true) before the build. The catch cleared `starting` but never
+  // re-rendered the room, so START stayed disabled over a lobby saying "Could not start the race".
+  const made = [];
+  const h = harness({ scanFactory: () => ({ stop() {}, start() {} }), teams: TWO_TEAMS,
+    netSession: fakeNetSession(made), transportStatus: "open" });
+  const start = { id: "vs-start", hidden: true, disabled: false, textContent: "", title: "" };
+  h.elements.set("vs-start", start);
+  let quits = 0;
+  h.G.quitToMenu = () => { quits++; };
+  h.G.startRace = async () => { throw new Error("build exploded"); };
+  h.G.netPlay = { start: () => ({ ok: true }), hostStart() {} };
+  try {
+    h.lobby.wire();
+    await h.lobby.host();
+    h.lobby.watchForOpen();
+    for (let i = 0; i < 40 && !made.length; i++) await new Promise((r) => setTimeout(r, 50));
+    made[0].deliver("hello", { team: "beta", driver: 0 });
+    made[0].deliver("ready", { ready: true });
+    h.lobby.setReady(true);
+    h.elements.get("vsfriend").hidden = false;          // the room is on screen when the build throws
+    assert.equal(h.lobby.startFromRoom(), true, "host starts the race");
+    assert.equal(start.disabled, true, "START greys while the build runs");
+    for (let i = 0; i < 40 && !/Could not start/.test(h.status.textContent); i++) await new Promise((r) => setTimeout(r, 25));
+    assert.equal(h.status.textContent, "Could not start the race: build exploded");
+    assert.equal(quits, 0, "the visible room stays up");
+    assert.equal(start.disabled, false, "START is pressable again for a retry");
+  } finally { h.lobby.cancel(); }
+});

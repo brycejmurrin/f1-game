@@ -17,6 +17,10 @@ paths:
     ignore:
       # The same false positive: sweep jobs join the GROUP LANES. Remove with ci.yml's.
       - 'unexpected key "queue" for "concurrency" section'
+  .github/workflows/tip-alarm.yml:
+    ignore:
+      # The same false positive: queue: max so a red callback is never dropped (#10476). Remove with ci.yml's.
+      - 'unexpected key "queue" for "concurrency" section'
   .github/workflows/land.yml:
     ignore:
       # The same false positive for the serialized land-arm queue. Remove with ci.yml's.

@@ -84,12 +84,13 @@ const DataTelemetryRender = (function () {
         mg.scale(ZOOM, ZOOM);
         mg.rotate(-ang - Math.PI / 2);     // heading -> up
         mg.translate(-p0[0], -p0[1]);
-        mg.drawImage(view.mapBase, 0, 0, MW, MH);
+        mg.drawImage(onboardBase(view, ZOOM), 0, 0, MW, MH);
         // extra lanes first, reference last so it stays on top
         for (let i = view.laps.length - 1; i >= 0; i--)
           drawCarDot(mg, view, i, T, 1 / ZOOM, lane0);
         mg.restore();
       } else {
+        view.mapBaseOnboard = null;   // the full map is back: free the zoomed bitmap
         mg.drawImage(view.mapBase, 0, 0, MW, MH);
         for (let i = view.laps.length - 1; i >= 0; i--)
           drawCarDot(mg, view, i, T, 1, lane0);
@@ -124,7 +125,26 @@ const DataTelemetryRender = (function () {
 
     function buildMapBase(view) {
       computeMapTransform(view);
+      view.mapBaseOnboard = null;   // stale with the base: the next onboard frame re-renders it
       renderMap(view.mapBase.getContext("2d"), view.mw, view.mh, view);
+    }
+    // THE ONBOARD MAP'S OWN BASE (#10710 T9). The heading-up view draws the base under scale(zoom), so the map-res
+    // bitmap came out zoom x upsampled and soft. This one is rendered at the onboard density (bounded like sizeMap's,
+    // a larger budget for the zoom), built on the first onboard frame and dropped with the base or when the view leaves
+    // onboard. No canvas factory (a test stub base): the plain base.
+    const ONBOARD_PX = 8_000_000;
+    function onboardBase(view, zoom) {
+      if (view.mapBaseOnboard) return view.mapBaseOnboard;
+      const doc = view.mapBase && view.mapBase.ownerDocument, W = view.mw, H = view.mh;
+      const base = view.mapRatio || view.ratio || 1;
+      const r = Math.min(base * zoom, Math.sqrt(ONBOARD_PX / (W * H)));
+      if (!doc || typeof doc.createElement !== "function" || !(r > base)) return view.mapBase;
+      const c = doc.createElement("canvas");
+      c.width = Math.max(1, Math.round(W * r)); c.height = Math.max(1, Math.round(H * r));
+      const g = c.getContext("2d");
+      g.setTransform(r, 0, 0, r, 0, 0);
+      renderMap(g, W, H, view);
+      return (view.mapBaseOnboard = c);
     }
 
     // rebuild the cached static layers (chart traces + coloured track map + delta)

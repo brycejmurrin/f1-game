@@ -160,3 +160,15 @@ test("a flag that lowers naturally to green ends the episode: age and peak zero"
   run(85);
   assert.equal(rc.info().level, 2, "the VSC runs its full SC_MAX from its own raise");
 });
+
+test("#10866 G021: a guest's apply() starts a new episode on escalation, as the host's episode() does", () => {
+  const rc = load().create(makeCtx());
+  rc.apply({ level: 1, sector: 1, sinceT: 24.8, cause: "YELLOW" });
+  assert.equal(rc.snapshot().flagAgeT, 24.8, "the yellow's age off the wire");
+  rc.apply({ level: 3, sector: -1, sinceT: 0, cause: "SAFETY CAR" });
+  assert.deepEqual([rc.snapshot().flagPeak, rc.snapshot().flagAgeT], [3, 0], "SC escalation: peak 3, age restarts at 0");
+  rc.apply({ level: 3, sector: -1, sinceT: 2, cause: "SAFETY CAR" });
+  assert.equal(rc.snapshot().flagAgeT, 2, "then it follows the host's time at the new level");
+  rc.apply({ level: 2, sector: -1, sinceT: 0, cause: "VSC" });
+  assert.equal(rc.snapshot().flagAgeT, 2, "a step down is the same episode: the age is kept");
+});

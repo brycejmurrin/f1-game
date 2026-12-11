@@ -90,6 +90,12 @@
       "line": "assert.ok(writes > 280, `only ${writes} write sites extracted`);",
       "to": 280,
       "reason": "Not a tolerance: an extractor-health inventory floor on G write sites (338 on 2026-11-20). #9562 m2 moves the last 17 direct G.flow/G.session write lines into GameModes (js/race/session-entry.js) by design (292 on this branch), so the floor drops 300 -> 280 (about 4% headroom); the extractor itself is unchanged."
+    },
+    {
+      "file": "tests/unit/merge-train.test.mjs",
+      "line": "assert.ok(STACK_MAX >= 1 && STACK_MAX <= TRAIN_MAX && STACK_BUDGET_MS < SCREEN_BUDGET_MS);",
+      "to": "<=",
+      "reason": "Not a tolerance: a config-ordering invariant. #10815 drops TRAIN_MAX 20 -> 8, which makes STACK_MAX (8) == TRAIN_MAX by design, so a stacked screen may fold a full train; STACK_MAX stays 8 (the measured ~9-car optimum)."
     }
   ]
 }

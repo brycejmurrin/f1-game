@@ -476,6 +476,16 @@ test("Watkins Glen final turn reproduces the bank across its central eight metre
   assert.ok(Math.abs(rise + 0.749) < 0.12, `T11 crossfall over eight metres: ${rise} m`);
 });
 
+// #10628: lengthKm feeds the ghost gate (±4 %, js/car/ghost-share.js) and the
+// announcer, so it must name the lap the trace drives. Watkins Glen only:
+// magny_cours (4.4 vs 4464 m) is still outside 1 %, so not every def passes yet.
+test("Watkins Glen lengthKm is within 1 % of its path length", () => {
+  const def = buildContext().LIST.find((t) => t.id === "watkins_glen");
+  const len = def.path.len;
+  const err = Math.abs(def.lengthKm * 1000 - len) / len;
+  assert.ok(err < 0.01, `lengthKm ${def.lengthKm} vs path.len ${len} m: ${(err * 100).toFixed(2)} %`);
+});
+
 test("Indianapolis carries Turn 13 banking through the exit", () => {
   const tracks = buildContext();
   const road = tracks.buildCenterline(tracks.LIST.find(d => d.id === "indianapolis"), { line: false });

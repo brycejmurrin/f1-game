@@ -57,3 +57,66 @@ test("nesting with a stub clock: car.* sum <= ai, update <= physics, accumulator
   assert.ok(carSum <= s.ai.mean * 2 + 1e-9, "car.* per frame <= ai per frame");   // ai is per call (one per step, 2 steps a frame)
   assert.ok(s.update.p50 <= s.physics.p50 + 1e-9, "update <= physics");
 });
+
+// #10915: a non-finite speed or vLat on one car must not spread to the other through the pair contact.
+test("collide: a pair contact never spreads a non-finite speed or vLat to the other car (#10915)", async () => {
+  const { readFileSync } = fs;
+  const { join } = await import("node:path");
+  const { PhysicsConsts } = await import("../helpers/physics-consts.mjs");
+  const { ROOT } = await import("../helpers/root.mjs");
+  const run = (cars) => {
+    const ctx = vm.createContext({ PhysicsConsts, Math, Number, Object, WeakMap,
+      Log: { info() {}, enabled: () => false }, Tracks: { wallAt: () => 100 },
+      IncidentSim: { owns: () => false, notifyCar() {} }, DebrisWorld: { active: () => false, carImpact() {} } });
+    for (const file of ["js/core/mat4.js", "js/physics/ai-start.js", "js/physics/ai-band.js", "js/physics/ai-drive.js", "js/physics/contact-geometry.js", "js/physics/collide.js"])
+      vm.runInContext(readFileSync(join(ROOT, file), "utf8"), ctx, { filename: absSrc(file) });
+    const G = { track: { total: 6000 }, player: null, netPlay: { owns: () => false }, PACE: 1, pace: { k: 1 }, raceT: 0,
+      wrapS: (s) => (s % 6000 + 6000) % 6000, worldFromTrack: (s, x) => ({ x, z: s }) };
+    vm.runInContext("Collide", ctx).create(G, () => {}).resolveCollisions(cars, 1 / 60);
+    return cars;
+  };
+  for (const bad of [Infinity, -Infinity, NaN]) {
+    const [, b] = run([
+      { id: "a", human: false, yawVis: 0, prog: 100, s: 100, x: 0, speed: bad, vLat: 0, yawRateCur: 0 },
+      { id: "b", human: false, yawVis: 0, prog: 104.5, s: 104.5, x: 0.2, speed: 20, vLat: 0, yawRateCur: 0 },
+    ]);
+    assert.ok(Number.isFinite(b.speed) && Number.isFinite(b.vLat), `rear-end, rear speed ${bad}: front car keeps finite speed ${b.speed} / vLat ${b.vLat}`);
+    const [, o] = run([
+      { id: "p", human: true, isPlayer: true, yawVis: 0.9, prog: 100, s: 100, x: 0, speed: 30, vLat: bad, yawRateCur: 0 },
+      { id: "o", human: true, yawVis: 0, prog: 100.4, s: 100.4, x: 1.9, speed: 30, vLat: 0, yawRateCur: 0 },
+    ]);
+    assert.ok(Number.isFinite(o.speed) && Number.isFinite(o.vLat), `yawed side strike, vLat ${bad}: other car keeps finite speed ${o.speed} / vLat ${o.vLat}`);
+  }
+});
+
+// #10915 G203: an Infinity Rapier velocity at handback falls back to the last raw speed, never undefined.
+test("incident-sim: a non-finite Rapier velocity keeps a finite car speed (#10915 G203)", async () => {
+  const { readFileSync } = fs;
+  const { join } = await import("node:path");
+  const { PhysicsConsts } = await import("../helpers/physics-consts.mjs");
+  const { ROOT } = await import("../helpers/root.mjs");
+  const { seedLog } = await import("../helpers/seed-log.mjs");
+  const pose = { x: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vz: 12 };
+  const DebrisWorld = { active: () => true, rapierReady: () => true, worldGen: () => 1,
+    promoteCarDynamic: () => true, demoteCarKinematic() {}, carBodyPose: () => pose };
+  const ctx = vm.createContext({ PhysicsConsts, Math, JSON, Object, Array, String, Number, Map, Set, Uint8Array,
+    isNaN, isFinite, console, DebrisWorld, TrackPit: { EXIT_WALL_W: 0.35 },
+    Tracks: { sample() {}, wallAt: () => 8, postLimits() {} } });
+  seedLog(ctx);
+  for (const file of ["js/core/mat4.js", "js/race/race-control.js", "js/physics/contact-geometry.js", "js/physics/incident-sim.js"])
+    vm.runInContext(readFileSync(join(ROOT, file), "utf8"), ctx, { filename: absSrc(file) });
+  const mkCar = (s, human) => ({ px: 0, pz: 0, head: 0, speed: 40, s, x: 0, vLat: 0, yawRateCur: 0, prog: s, finished: false, retired: false, human });
+  const cars = [mkCar(100, true), mkCar(103, false)];
+  const G = { cars, player: cars[0], track: { total: 5000 }, PACE: 1, pace: { k: 1 }, vTop: () => 72,
+    worldFromTrack: () => ({ x: 0, z: 0 }), rescuePlayer() {}, smp: {} };
+  const sim = vm.runInContext("IncidentSim", ctx).create(G, null, { trackFrom: () => ({ s: 100, x: 0 }) });
+  sim.notifyCar(cars[0], cars[1], 30);
+  sim.preStep(1 / 60);
+  assert.equal(sim.status().owned, 2, "the pair is incident-owned");
+  sim.postStep(1 / 60);
+  assert.ok(Math.abs(cars[0].speed - 12) < 1e-9, "the first tick takes Rapier's forward speed: " + cars[0].speed);
+  pose.vz = Infinity;
+  sim.postStep(1 / 60);
+  assert.ok(Number.isFinite(cars[0].speed), "an Infinity velocity keeps the last raw speed: " + cars[0].speed);
+  assert.ok(Number.isFinite(cars[0].vLat), "vLat stays finite: " + cars[0].vLat);
+});

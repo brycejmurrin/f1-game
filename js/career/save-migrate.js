@@ -6,6 +6,9 @@
 const SaveMigrate = (function () {
 
   const CAREER_V = 3;
+  // #10893. CAP mirrors career.js CAREER_SEASONS. SPARE_PAST_CAP false drops the mark.
+  const SPARE_PAST_CAP = true;
+  const CAREER_SEASON_CAP = 5;
   const CAREER_MIGRATIONS = [
     // v0 -> v1: the first shipped shape. A v0 save predates `v` entirely.
     (c) => { c.season = c.season || { round: 0, pts: {}, teamPts: {}, driverCodes: {} }; },
@@ -428,6 +431,9 @@ const SaveMigrate = (function () {
     const end = career.ended;   // #10581; absent = running
     if (/^(cap|retired)$/.test(end?.reason) && Number.isInteger(end.year)) career.ended = { reason: end.reason, year: end.year };
     else delete career.ended;
+    // #10893: spare a running career already past the cap. One boolean. Ended stays ended.
+    if (SPARE_PAST_CAP && career.tally.seasons >= CAREER_SEASON_CAP && (!career.ended || career.capExempt === true)) career.capExempt = true;
+    else delete career.capExempt;
     const winter = career.winterReport;
     if (winter && typeof winter === "object" && Number.isInteger(winter.year)) {
       const text = (v) => typeof v === "string" ? v.replace(/[\u0000-\u001f]/g, "").slice(0, 120) : "";
@@ -523,6 +529,7 @@ const SaveMigrate = (function () {
 
   // tallyOf derives a tally from history (cleanTally, and Career.tallyOf's fallback for a career without one, #10224 C17).
   return { migrateCareer, tallyOf, migrateSeasonPoints, remapPoints, roundMap, finishMap, CAREER_V,
+           SPARE_PAST_CAP, CAREER_SEASON_CAP,
            careerVersion,cloneJson,SEASON_FIELDS, SEASON_BACKUP_KEYS, SEASON_CONFIG, SEASON_ID_RE,
            validateCareerSave, sameSeasonValue, recoverySeasonAlias,
            LIMITS: Object.freeze({ TDEV_MAX: TDEV_LIMIT, DEV_MAX: DEV_LIMIT, EXP_MAX: EXP_LIMIT, MONEY_MAX, SALARY_MAX, FACILITY_MAX: FACILITY_LIMIT, BONUS_MAX, YEARS_MAX, BUDGET_LVL_MAX, PAID_SPONSORS_MAX, YEAR_MIN, YEAR_MAX }) };

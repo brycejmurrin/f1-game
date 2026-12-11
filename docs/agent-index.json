@@ -557,6 +557,7 @@
         "tests/unit/asset-credits.test.mjs",
         "tests/unit/audio-aim.test.mjs",
         "tests/unit/audio-ctx-lifecycle.test.mjs",
+        "tests/unit/audio-decode-toggle-10875.test.mjs",
         "tests/unit/audio-low-tier.test.mjs",
         "tests/unit/audio-mix-improvements.test.mjs",
         "tests/unit/audio-panel-boot.test.mjs",
@@ -1642,6 +1643,7 @@
         "tests/unit/net-wire-schema.test.mjs",
         "tests/unit/netplay-deps-bag.test.mjs",
         "tests/unit/netplay-lap-clock.test.mjs",
+        "tests/unit/netplay-rebase-finish-10869.test.mjs",
         "tests/unit/netplay-resilience.test.mjs",
         "tests/unit/rendezvous-worker.test.mjs",
         "tests/unit/track-codec.test.mjs"
@@ -1779,7 +1781,8 @@
         "tests/unit/service-worker.test.mjs",
         "tests/unit/sw-build-meta.test.mjs",
         "tests/unit/sw-kill-stamp.test.mjs",
-        "tests/unit/sw-update-machine.test.mjs"
+        "tests/unit/sw-update-machine.test.mjs",
+        "tests/unit/sw-voice-prune-10879.test.mjs"
       ],
       "twinned": false
     },
@@ -1872,6 +1875,7 @@
         "tests/unit/hud-inputs.test.mjs",
         "tests/unit/hud-layout-hidden.test.mjs",
         "tests/unit/hud-layout.test.mjs",
+        "tests/unit/hud-mirror-pill-10907.test.mjs",
         "tests/unit/hud-pins.test.mjs",
         "tests/unit/hud-portrait-cluster.test.mjs",
         "tests/unit/hud-race-keep-5678.test.mjs",
@@ -1971,6 +1975,7 @@
         "tests/unit/onboard.test.mjs",
         "tests/unit/pad-calibrate.test.mjs",
         "tests/unit/pad-haptics.test.mjs",
+        "tests/unit/pad-loss-lbrb-10865.test.mjs",
         "tests/unit/pad-menu-takeover-gap.test.mjs",
         "tests/unit/pad-predicates.test.mjs",
         "tests/unit/pause-resume-fence.test.mjs",
@@ -5946,6 +5951,11 @@
       "path": "js/ui/onboard.js",
       "global": "Onboard",
       "roster": "tag"
+    },
+    {
+      "path": "js/ui/panel-dock.js",
+      "global": "PanelDock",
+      "roster": "LAZY_UI_PRESETS"
     },
     {
       "path": "js/ui/pause-opts.js",
