@@ -6,7 +6,7 @@ import { EventEmitter } from "node:events";
 import nodeFs from "node:fs";
 import nodePath from "node:path";
 import { fileURLToPath } from "node:url";
-import { announcedBrowserWs, chromeArgs, refusal, stop, stopDebugSession, verifiedLaunch, owns, DEVICES, headlessGamePlan, discoveryFile, browserOccupant, launch, openDebugSession, emulationTargets, selectStartTabs, viewportVerdict } from "../../tools/mcp/debug-chrome.mjs";
+import { announcedBrowserWs, chromeArgs, refusal, stop, stopDebugSession, verifiedLaunch, owns, DEVICES, headlessGamePlan, discoveryFile, browserOccupant, launch, openDebugSession, emulationTargets, selectStartTabs, viewportVerdict, settleStart } from "../../tools/mcp/debug-chrome.mjs";
 import { readLock, lockPayload, reapStaleLock, CORRUPT_LOCK_STALE_MS } from "../../tools/mcp/job-admission.mjs";
 import { processBirth } from "../../tools/mcp/job-admission.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
@@ -464,6 +464,17 @@ test("viewportOk is false when any page misses the preset, and names it", () => 
   assert.equal(both.viewportOk, true);
   assert.deepEqual(both.unemulated, []);
   assert.equal(viewportVerdict([], phone).viewportOk, false);
+  const matched = (id) => ({ id, url: gameUrl, width: 852, height: 393, dpr: 3 });
+  const late = settleStart([
+    { type: "page", id: "game-1", url: gameUrl },
+    { type: "page", id: "game-2", url: gameUrl },
+  ], [matched("game-1"), matched("game-2")], { gameUrl, preset: phone });
+  assert.equal(late.viewportOk, true);
+  assert.equal(late.settled, false);
+  assert.deepEqual(late.close.map(t => t.id), ["game-2"]);
+  const held = settleStart([{ type: "page", id: "game-1", url: gameUrl }], [matched("game-1")], { gameUrl, preset: phone });
+  assert.equal(held.settled, true);
+  assert.deepEqual(held.close, []);
 });
 
 test("apex_debug_chrome start takes the browser lock; status and stop stay tree", () => {

@@ -220,6 +220,13 @@ export function selectStartTabs(rows, { gameUrl } = {}) {
   for (const b of blanks) if (b.id !== game[0].id) close.push(b);
   return { keep: game[0], close };
 }
+// A start is settled only when there is nothing left to close and every page matches the preset.
+// viewportOk alone is not enough: a restored game tab can appear after the first cleanup and still measure.
+export function settleStart(rows, measurements, { gameUrl, preset } = {}) {
+  const plan = selectStartTabs(rows, { gameUrl });
+  const verdict = viewportVerdict(measurements, preset);
+  return { ...plan, ...verdict, settled: plan.close.length === 0 && verdict.viewportOk };
+}
 // viewportOk is true only when every measured page is width x height x DPR. `unemulated` names the misses.
 export function viewportVerdict(measurements, preset) {
   const width = preset?.width, height = preset?.height, dpr = preset?.deviceScaleFactor;
@@ -267,8 +274,8 @@ async function pageSocket(port, targetId) {
   await conn.ready;
   return conn;
 }
-async function measureTargets(port) {
-  const pages = emulationTargets(await listRows(port));
+async function measureTargets(port, rows) {
+  const pages = emulationTargets(rows || await listRows(port));
   const out = [];
   for (const page of pages) {
     if (!page.webSocketDebuggerUrl) { out.push({ id: page.id, url: page.url, title: page.title, error: "no page socket" }); continue; }
@@ -547,8 +554,9 @@ async function start(args) {
     if (Array.isArray(t) && t.length) {
       manifest.browserWs = ws;
       publishJobManifest(PID_FILE, manifest);
-      // Close a restored duplicate before the holder and before DevToolsActivePort, so a client
-      // that attaches afterwards is not the tab this start removes. A later page still gets the override.
+      // Close a restored duplicate before the holder. DevToolsActivePort is written only after
+      // the page list has stayed at one game tab, so a client that attaches afterwards is not removed.
+      // A page that appears later still receives the override from the holder.
       let keepId = null;
       try { keepId = (await reuseGameTab(port, ws, gameUrl)).keep?.id ?? null; } catch { keepId = null; }
       let holder;
@@ -556,25 +564,42 @@ async function start(args) {
       catch (e) { await stopDebugSession(); throw refusalFrom(e); }
       procs.push({ role: "holder", ...holder, birth: processBirth(holder.pid) });
       publishJobManifest(PID_FILE, manifest);
-      try { keepId = (await reuseGameTab(port, ws, gameUrl)).keep?.id ?? keepId; } catch { /* the first plan still names the game tab */ }
-      let discovery;
-      try { discovery = writeDiscovery(port, chrome.pid, ws); }
-      catch (e) { discovery = `failed: ${e.message}`; }
       let headless = null;
       if (headlessGame) { try { await runPlan(port, headlessGamePlan(gameUrl), keepId); headless = true; } catch (e) { headless = `failed: ${e.message}`; } }
       const preset = DEVICES[device];
       let verdict = { viewport: null, viewportOk: false, targets: t, unemulated: [] };
-      for (let j = 0; j < 20 && !verdict.viewportOk; j++) {
+      let streak = 0;
+      for (let j = 0; j < 20 && streak < 2; j++) {
         await new Promise(r => setTimeout(r, 500));
-        try { verdict = viewportVerdict(await measureTargets(port), preset); }
-        catch (e) { verdict = { viewport: `unavailable: ${e.message}`, viewportOk: false, targets: t, unemulated: [] }; }
+        let rows;
+        try { rows = await listRows(port); }
+        catch { streak = 0; continue; }
+        let measurements;
+        try { measurements = await measureTargets(port, rows); }
+        catch (e) {
+          verdict = { viewport: `unavailable: ${e.message}`, viewportOk: false, targets: t, unemulated: [] };
+          streak = 0;
+          continue;
+        }
+        const step = settleStart(rows, measurements, { gameUrl, preset });
+        verdict = step;
+        if (step.close.length) {
+          try { await closeOwnedTabs(ws, step.close.map(c => c.id).filter(Boolean)); } catch { /* the next pass lists whatever remains */ }
+          if (step.keep?.id) keepId = step.keep.id;
+          streak = 0;
+          continue;
+        }
+        streak = step.settled ? streak + 1 : 0;
       }
+      let discovery;
+      try { discovery = writeDiscovery(port, chrome.pid, ws); }
+      catch (e) { discovery = `failed: ${e.message}`; }
       const verified = verifiedLaunch(manifest, await endpointBrowserWs(port));
       console.log(JSON.stringify({ started: true, launchId: verified, ...(headlessGame ? { headlessGame: headless } : {}),
         endpoint: `http://127.0.0.1:${port}`, device, viewport: verdict.viewport, viewportOk: verdict.viewportOk,
         browserUseDiscovery: discovery, serverReused: serverUp, targets: verdict.targets, unemulated: verdict.unemulated,
         pidFile: path.relative(ROOT, PID_FILE) }, null, 2));
-      return verified && verdict.viewportOk ? 0 : 1;
+      return verified && streak >= 2 ? 0 : 1;
     }
     await new Promise(r => setTimeout(r, 500));
   }
