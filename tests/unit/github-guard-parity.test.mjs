@@ -101,3 +101,17 @@ test("both guards import the one table; neither keeps its own copy of the label 
     assert.doesNotMatch(src, /OWNER_ONLY_LABELS\s*=|ORCH_ADD_LABELS\s*=|BRAKE_LABELS\s*=|ORCH_ONLY_LABELS\s*=|decision\\s\*:/, `${f} keeps no private copy of a rule`);
   }
 });
+
+test("#10708 H4-5: the Claude settings.json matcher for github-mcp-guard.sh is GUARDED minus BODY_ONLY", () => {
+  const guard = fs.readFileSync(path.join(ROOT, ".claude/hooks/github-mcp-guard.sh"), "utf8");
+  const names = (re) => { const m = re.exec(guard); assert.ok(m, `github-mcp-guard.sh lost ${re}`); return m[1].split("|"); };
+  const guarded = names(/^GUARDED = re\.compile\(r"__\(([^)]+)\)\$"\)/m);
+  const bodyOnly = new Set(names(/^BODY_ONLY = "([^"]+)"/m));
+  const settings = JSON.parse(fs.readFileSync(path.join(ROOT, ".claude/settings.json"), "utf8"));
+  const hooks = settings.hooks.PreToolUse.filter((h) => h.hooks.some((x) => /github-mcp-guard\.sh/.test(x.command)));
+  assert.equal(hooks.length, 1, "one settings.json matcher reaches github-mcp-guard.sh");
+  const m = /^\^mcp__github__\(([^)]+)\)\$$/.exec(hooks[0].matcher);
+  assert.ok(m, `matcher shape: ${hooks[0].matcher}`);
+  assert.deepEqual(m[1].split("|").sort(), guarded.filter((x) => !bodyOnly.has(x)).sort(), "settings.json matcher drifted from GUARDED minus BODY_ONLY");
+  assert.ok([...bodyOnly].every((x) => guarded.includes(x)), "BODY_ONLY is a subset of GUARDED");
+});
