@@ -73,7 +73,8 @@ const GripDrill = (function () {
   /** The result: rim use in %, measured metrics only, one verdict sentence. last is RaceInsights' lastDrill. */
   function score(G, last, acc, variant) {
     const rim = acc.zoneS > 0 ? acc.rimS / acc.zoneS : 0, rimPct = +(100 * rim).toFixed(1);
-    const clean = !!last.clean && !acc.fail, reason = acc.fail || last.reason || "";
+    // No firm brake opens no zone: rim 0 must not save a clean BRONZE (#11026 G414).
+    const clean = !!last.clean && !acc.fail && acc.brakeAt != null, reason = acc.fail || last.reason || (acc.brakeAt == null ? "no firm brake" : "");
     // A failed run saves no best (#8330 row 8, as taper/torque #7713): rimPct keeps the measurement for the card.
     const value = clean ? rimPct : 0;
     // AppearanceOpts and PhysicsConsts are eager; a score runs only inside a booted race, so neither is guarded.
@@ -83,8 +84,8 @@ const GripDrill = (function () {
     const ideal = acc.peak > 1 && acc.brakeV > acc.vMin ? (acc.brakeV ** 2 - acc.vMin ** 2) / (2 * acc.peak) : used;
     const slack = Math.max(0, used - ideal);
     const name = (VARIANTS.find(v => v.id === variant) || VARIANTS[2]).label;
-    const verdict = !clean ? "The run ended: " + reason + ". Ease the pedal as the wheel turns, so the circle never asks for more than it has."
-      : acc.brakeAt == null ? "No firm brake: the zone never opened. Brake hard for the Parabolica, then turn."
+    const verdict = acc.brakeAt == null && !acc.fail && last.clean ? "No firm brake: the zone never opened. Brake hard for the Parabolica, then turn."
+      : !clean ? "The run ended: " + reason + ". Ease the pedal as the wheel turns, so the circle never asks for more than it has."
       : rim >= MEDALS.silver / 100 ? "You rode the rim at " + rimPct.toFixed(0) + " %: the brake handed its grip to the turn as the turn needed it."
       : "You used " + rimPct.toFixed(0) + " % of the circle: braking alone, then turning alone, leaves the middle of it unused.";
     return {

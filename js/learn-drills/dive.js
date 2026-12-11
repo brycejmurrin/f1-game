@@ -102,7 +102,7 @@ const DiveDrill = (function () {
   /** The A | B table for the higher run's card: the lower run beside it, when this launch has one. */
   function compare(r, history) {
     const b = r.run, a = (history || []).map(h => h.run).filter(h => h && h.variant === "low" && h.clean).pop();
-    if (!b || b.variant !== "high" || !a) return r;
+    if (!b || b.variant !== "high" || !b.clean || !a) return r;   // a failed higher run keeps its own verdict (#11026 G415)
     const pair = (x, y, f) => f(x) + " | " + f(y);
     const fix = n => v => (v == null ? "—" : Number(v).toFixed(n));
     r.metrics = [

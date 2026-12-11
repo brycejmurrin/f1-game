@@ -60,6 +60,15 @@ const StintDrill = (function () {
     };
   }
 
+  /** Drop the live run (card, queued branches, freeze); the staged wear stays. Pause RESTART and a
+   *  second begin() call it: an orphaned run kept pumping branches into the new race (#11026 G407). */
+  function abort(G) {
+    const r = run;
+    if (!r) return;
+    run = null;
+    SimDrill.teardown(G, r, { tag: "stint drill" });
+  }
+
   function failed(r, why) {
     Log.warn("ui", "stint drill: " + why);
     r.phase = "failed";
@@ -72,6 +81,7 @@ const StintDrill = (function () {
   function begin(G, port) {
     const you = youOf(G);
     if (!G.track || !you || G.state !== "count" || !G.tyres || !G.tyres.on() || !G.coach.captureWorld) return false;
+    abort(G);
     if (!G.goRolling()) return false;
     G.agentCtl.freeze(true);   // the live race is held: the branches are the only ticks
     // A branch that throws ends on the failure card (RETRY / QUIT), never on RUNNING (#10640 L2).
@@ -198,6 +208,7 @@ const StintDrill = (function () {
     r.sim.restore(r.base);
     p.x = p.xVis = p.rPrevX = PARK_X;
     p.speed = 0;
+    RealRace.seatOnRoad(G.track, p);   // the bicycle reads px/pz: unseated, tick 1 put the car back on its grid pose (#11026 G410)
     G.tyres.fit(you, G.tyres.classRecord(sc.compound));
     r.F = r.sim.fork();
     const fork = r.F;
@@ -355,7 +366,7 @@ const StintDrill = (function () {
     DrillRegistry.define({
       id: "stint", lesson: "stint", kind: "sim", title: "STINT: TWO CURVES",
       setup: { laps: LAPS, flow: "gp", session: "race", track: "hungaroring", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "off" },
-      stage, begin, retry, medals: MEDALS,
+      stage, abort, begin, retry, medals: MEDALS,
     });
   }
   define();
