@@ -562,7 +562,6 @@
   flex-wrap: nowrap;
   column-gap: calc(var(--sel-gap) * 0.6);
 }
-#sel-inner[data-density="compact"]:not([data-shape="tall"]) #practice-brief .set-row > .tune-label { flex: 0 0 auto; }
 #sel-inner[data-density="compact"]:not([data-shape="tall"]) #practice-brief .set-row > div { gap: calc(var(--sel-gap) * 0.35); }
 /* A stored STRIP POSITION bottom swaps rows 2 and 3 (the shelf's flex order
    no longer exists here). */

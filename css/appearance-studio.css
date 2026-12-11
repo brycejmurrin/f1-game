@@ -309,8 +309,7 @@
   min-height: max(var(--tap-paint), calc(var(--tap) * 2.1));
   min-width: var(--tap-paint);
 }
-#pmsettings-inner[data-shape="tall"] #appearance-studio [data-as="label"],
-#pmsettings-inner[data-shape="tall"] #pm-panel-appearance .set-row > :is(label, .tune-label) { flex: 0 0 100%; }
+#pmsettings-inner[data-shape="tall"] #appearance-studio [data-as="label"] { flex: 0 0 100%; }
 #pmsettings-inner[data-shape="tall"] #pm-panel-appearance .set-row > div { flex: 1 1 100%; }
 #appearance-studio input,
 #appearance-studio select {
@@ -390,9 +389,5 @@ body[data-density="compact"] #pm-panel-appearance .set-row button[data-step] {
   min-height: calc(var(--tap) * 2.2);
   aspect-ratio: auto;
   padding: calc(var(--pad) * .6);
-}
-#pmsettings-inner[data-shape="tall"] #pm-panel-appearance .adv-help > button {
-  display: block;
-  margin-top: calc(var(--gap) * .35);
 }
 }

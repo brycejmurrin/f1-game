@@ -510,8 +510,6 @@ body:has(> :where(#datahub) > dialog[open]) #save-warning { display: none; }
 #howtoplay-inner #htp-contents { padding-inline-end: calc(var(--pad) + var(--chip-h)); scroll-padding-inline-end: calc(var(--pad) + var(--chip-h)); }
 #howtoplay-inner[data-density="compact"] #htp-contents > :first-child,
 #howtoplay-inner[data-shape="tall"] #htp-contents > :first-child { margin-inline-start: 0; }
-#htp-contents.sf-r, #cg-contents.sf-r, #ch-contents.sf-r { --sfade-r: 52px; }
-#htp-contents.sf-l, #cg-contents.sf-l, #ch-contents.sf-l { --sfade-l: 52px; }
 #howtoplay-inner[data-shape="wide"] > .sheet-body { grid-column: 2; grid-row: 2; min-width: 0; }
 #howtoplay-inner[data-shape="wide"] > .sheet-foot { grid-column: 1 / -1; grid-row: 3; }
 /* Compact keeps the horizontal strip: a side rail on a short landscape sheet
