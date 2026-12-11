@@ -15,6 +15,21 @@ const trN = (x) => { const i18n = dep.I18n; return i18n ? i18n.n(x) : x.toLocale
 const { appendCoachCards } = ResultsCoach;   // results-coach.js, LAZY_RESULTS_SHEET_EDGES
 
 const medalName = (medal) => tr("results.medal." + medal, null, medal.toUpperCase());
+// #10895: platinum is time-trial only (#10754). A daily session shows a stored platinum as gold.
+function medalShown(medal, dailyActive) {
+  return dailyActive && medal === "platinum" ? "gold" : medal;
+}
+function medalColour(medal) {
+  // Literals, not one template: css-tokens.test.mjs only sees var(--name) written out,
+  // and a platinum medal has to name --platinum or the token reads as unused.
+  const colour = {
+    platinum: "var(--platinum, var(--silver))",
+    gold: "var(--gold, var(--silver))",
+    silver: "var(--silver, var(--silver))",
+    bronze: "var(--bronze, var(--silver))",
+  };
+  return colour[medal] || "";
+}
 
 const PODIUM = ["", " p1", " p2", " p3"];   // indexed by 1-based position; 4th place on has none
 
@@ -709,20 +724,23 @@ function buildTTResults() {
   // within 7 %. The medal held is the GHOST lap's (Ghost.medal), so it is
   // always the lap the player can race against.
   const pole = G.referencePole ? G.referencePole("medal") : 0;
+  const dailyOn = !!(G.daily && G.daily.isActive && G.daily.isActive());
   if (pole > 0) {
-    const held = Ghost.medal();
-    const next = Quali.MEDALS.slice().reverse().find(([m]) => !held || Quali.MEDAL_RANK[m] > Quali.MEDAL_RANK[held]);
+    const held = medalShown(Ghost.medal(), dailyOn);
+    // A daily cannot earn platinum (#10754), so the next target stays on the three-tier ladder.
+    const ladder = dailyOn ? Quali.MEDALS.filter(([m]) => m !== "platinum") : Quali.MEDALS;
+    const next = ladder.slice().reverse().find(([m]) => !held || Quali.MEDAL_RANK[m] > Quali.MEDAL_RANK[held]);
     const { row: mr, label: ml } = pairRow(tr("results.replayMedal", { medal: held ? medalName(held) : tr("results.noMedal", null, "NONE YET") }, "REPLAY MEDAL — {medal}"),
       next ? tr("results.nextMedal", { medal: medalName(next[0]), time: fmtLap(pole * next[1], "-") }, "NEXT {medal} ≤ {time}") : tr("results.poleTime", { time: fmtLap(pole, "-") }, "POLE {time}"));
-    if (held) ml.style.color = `var(--${held}, var(--silver))`;   // platinum (#10582) has no token: silver
+    if (held) ml.style.color = medalColour(held);
     els.resultsTable.appendChild(mr);
   }
   // BEST EVER (#9564): the class's stored medal (apex26.ttMedals.v1) outlives a cleared or replaced ghost.
-  const ever = G.records.classMedal ? G.records.classMedal() : null;
+  const ever = medalShown(G.records.classMedal ? G.records.classMedal() : null, dailyOn);
   if (ever) {
     const { row: er, value: ev } = pairRow(tr("results.bestEverMedal", null, "BEST EVER MEDAL"), medalName(ever));
     er.id = "res-tt-best-medal";
-    ev.style.color = `var(--${ever}, var(--silver))`;
+    ev.style.color = medalColour(ever);
     els.resultsTable.appendChild(er);
   }
 
