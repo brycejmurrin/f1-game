@@ -2448,3 +2448,40 @@ test("a guest's +5 s rides its LAP to the host, survives classify + netOrder, an
   assert.equal(guestCar.penalty, 5);
   assert.deepEqual(guestOrder, hostOrder, "both peers show the same order");
 });
+
+// #10714: __apex.lobbyFake(true)'s 25 ms pump was cleared only by lobbyFake(false), so a lobby cancel
+// or peer close left it ticking for the life of the page. Fake timers: the pump must stop on its own.
+test("lobbyFake pump stops after the peer closes, and after netStop", () => {
+  const timers = new Map(); let nextId = 1; let pumps = 0; let far = null;
+  const { OPEN, CLOSED } = NetTransport.STATUS;
+  const ctx = vm.createContext({
+    setInterval: (fn) => { const id = nextId++; timers.set(id, fn); return id; },
+    clearInterval: (id) => { timers.delete(id); },
+    performance: { now: () => 0 },
+    NetSession: { autoPong() {} },
+    NetTransport: { STATUS: NetTransport.STATUS, loopback: () => [{}, (far = { status: OPEN, pump() { pumps++; } })] },
+    Object,
+  });
+  vm.runInContext(src("js/agent/apex-net.js") + ";globalThis.ApexNet = ApexNet;", ctx, { filename: absSrc("js/agent/apex-net.js") });
+  const advance = (ms) => { for (let t = 0; t < ms; t += 25) for (const fn of [...timers.values()]) fn(); };
+  let factory = null;
+  const G = { netLobby: { setTransportFactory(f) { factory = f; } }, netPlay: { stop: () => true } };
+  const hooks = ctx.ApexNet.hooks(G, { resetStartLights() {} });
+
+  assert.equal(hooks.lobbyFake(true), true);
+  factory({ role: "host" });                  // the lobby builds its transport
+  advance(100);
+  assert.equal(pumps, 4, "the pump runs while the peer is open");
+  far.status = CLOSED;                        // a lobby cancel/close closes the far end
+  advance(100);
+  assert.equal(pumps, 4, "the pump callback did not run again on a closed peer");
+  assert.equal(timers.size, 0, "the interval is cleared");
+
+  factory({ role: "guest" });                 // netStop ends a live pump too
+  advance(50);
+  assert.equal(pumps, 6);
+  hooks.netStop();
+  advance(100);
+  assert.equal(pumps, 6);
+  assert.equal(timers.size, 0);
+});

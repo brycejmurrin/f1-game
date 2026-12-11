@@ -769,3 +769,50 @@ test("a gate line cut before retest= cannot prove 'only': it is TAP?, not due", 
     "= taps: 0 due, 1 unsure",
   ]);
 });
+
+// #10727 L9 (a 304 refreshes the ETag store's LRU position) and L8 (openPrs flags a list it stopped reading).
+import { batchGet, capStore, OPEN_PR_PAGES } from "../../tools/lib/pr-snapshot.mjs";
+const SNAP_A = "https://api.github.com/repos/brycejmurrin/f1-game/pulls/1";
+const SNAP_B = "https://api.github.com/repos/brycejmurrin/f1-game/pulls/2";
+const snapEntry = (n) => ({ etag: `W/"${n}"`, json: { number: n, pad: "x".repeat(200) } });
+const storeBytes = (store) => JSON.stringify(Object.fromEntries(store)).length;
+
+test("pr-snapshot L9: a URL just revalidated by a batch 304 survives capStore over an older untouched entry", () => {
+  const store = new Map([[SNAP_A, snapEntry(1)], [SNAP_B, snapEntry(2)]]);   // A is the oldest
+  const got = batchGet([SNAP_A], { store, env: { GH_TOKEN: "t" }, run: () => ({ status: 0, stdout: `=0 304 W/"1"\n` }) });
+  assert.deepEqual(got.get(SNAP_A), { json: snapEntry(1).json, cached: true });
+  capStore(store, storeBytes(store) - 1);   // room for one entry: the oldest goes
+  assert.deepEqual([...store.keys()], [SNAP_A], "the revalidated URL is kept; the untouched one is dropped");
+});
+
+test("pr-snapshot L9: a serial get() 304 moves its URL to the newest end of the saved store", () => {
+  const dir = path.join(ROOT, "artifacts", "tmp", `pr-snapshot-lru-${process.pid}`);
+  const file = path.join(dir, "etags.json");
+  try {
+    saveStore(new Map([[SNAP_A, snapEntry(1)], [SNAP_B, snapEntry(2)]]), file);
+    const snap = createSnapshot({ cacheFile: file, env: { GH_TOKEN: "t" }, run: () => ({ status: 0, stdout: '\n304 W/"1"' }) });
+    assert.equal(snap.pr(1).cached, true);
+    snap.save();
+    assert.deepEqual([...loadStore(file).keys()], [SNAP_B, SNAP_A]);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("pr-snapshot L9: capStore's budget is the written JSON's exact length", () => {
+  const store = new Map([[SNAP_A, snapEntry(1)], [SNAP_B, snapEntry(2)]]);
+  capStore(store, storeBytes(store));
+  assert.equal(store.size, 2);
+  capStore(store, 1);
+  assert.equal(store.size, 0);
+});
+
+test("pr-snapshot L8: openPrs carries truncated when every page it reads is full", () => {
+  const full = Array.from({ length: 100 }, (_, i) => ({ number: i }));
+  const asked = [];
+  const r = createSnapshot({ request: (q) => { asked.push(q); return { json: full }; } }).openPrs();
+  assert.equal(r.truncated, true);
+  assert.equal(r.json.length, 100 * OPEN_PR_PAGES);
+  assert.equal(asked.length, OPEN_PR_PAGES);
+  const short = createSnapshot({ request: (q) => ({ json: q.endsWith("page=1") ? full : full.slice(0, 3) }) }).openPrs();
+  assert.equal(short.truncated, undefined, "a short last page is the whole list");
+  assert.equal(short.json.length, 103);
+});

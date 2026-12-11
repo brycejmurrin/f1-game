@@ -10,7 +10,7 @@
 //                                      #   tests/data/ratchets.d/<branch>.json (a delta), never ratchets.json
 //   node tools/check/ratchets.mjs --update --fragment --reason="<why>"   # a deliberate tree-metric raise as this branch's delta
 //   node tools/check/ratchets.mjs --json     # {ok, rows:[{file, metric, value, ceiling, over, slack}]}
-//   node tools/check/ratchets.mjs --failing [--only <re>]   # triage: only OVER/LOOSE rows (--only: "file metric" matches <re>), each with its cure command
+//   node tools/check/ratchets.mjs --failing [--only <re>] | --explain   # triage: only OVER/LOOSE rows, each with its cure; --explain: old -> new, owning fragment, ONE command
 //   node tools/check/ratchets.mjs --base <ref> [--max-raise=40] [--advisory]   # --advisory: a raise past the absorb
 //                                      #   annotates instead of failing — for PUSH runs, where no PR body can carry the reason
 //                                      # every ceiling that moved since <ref> (git show); raises are
@@ -621,7 +621,10 @@ export function fragmentName(branch) {
   return branch.replace(/[^A-Za-z0-9._-]+/g, "--") + ".json";
 }
 
+/** The checked-out branch. `APEX_RATCHET_BRANCH` names it instead (#10550): sync-pr merges on a local
+ *  `sync-pr-<branch>`, and the merge commit's hook must book into the PR branch's fragment, not a stray one. */
 function currentBranch() {
+  if (process.env.APEX_RATCHET_BRANCH) return process.env.APEX_RATCHET_BRANCH;
   try {
     return cp.execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
   } catch { return null; }
@@ -865,6 +868,30 @@ export function triage(v, { only = null, failing = false, branch = null } = {}) 
       : `OK     ${r.file} ${r.metric}: ${r.value} / ceiling ${r.ceiling}`);
   const ok = !rows.some((r) => v.over.includes(r) || (!v.looseAdvisory && v.loose.includes(r)));
   return { ok, rows, lines: lines.length ? lines : [`ratchets: no ${failing ? "failing " : ""}row${only == null ? "" : ` matches /${only}/`}`] };
+}
+
+/** The ONE command that cures a red row (#10550): a loose ceiling lowers; unbooked pin growth inside the absorb is the
+ *  hook's own booking; any other growth is a deliberate raise (or an extraction). PURE. */
+export function cureCommand(r, { loose = false } = {}) {
+  if (loose) return "node tools/check/ratchets.mjs --update --lower-only";
+  if (r.unbooked > 0 && r.absorb > 0 && r.unbooked <= r.absorb) return "node tools/check/ratchets.mjs --auto-raise";
+  return RAISE_CURE;
+}
+
+/** `--explain` (#10550): per red row, the metric, ceiling -> measured, the fragment that owns this branch's ceiling
+ *  (and any other fragment that moved it), and the one command to run. `frags` is readFragments(). PURE. */
+export function explain(v, { branch = null, frags = [] } = {}) {
+  const name = fragmentName(branch);
+  const owner = name ? `${FRAG_REL}/${name}` : "tests/data/ratchets.json";
+  const red = [...v.over, ...(v.looseAdvisory ? [] : v.loose.filter((r) => !v.over.includes(r)))];
+  if (!red.length) return ["ratchets --explain: nothing over budget"];
+  return red.map((r) => {
+    const loose = !v.over.includes(r);
+    const moved = (f) => Object.hasOwn((r.tree ? f.data?.tree : f.data?.files?.[r.file]) || {}, r.metric);
+    const also = frags.filter((f) => f.name !== name && moved(f)).map((f) => f.name);
+    return `${loose ? "LOOSE" : "OVER "} ${r.file} ${r.metric}: ceiling ${r.ceiling} -> measured ${r.value} (${loose ? `-${r.ceiling - r.value}` : `+${r.over}${r.unbooked ? " unbooked" : ""}`})`
+      + ` · owner ${owner}${also.length ? ` (also moved by ${also.join(", ")})` : ""} · run: ${cureCommand(r, { loose })}`;
+  });
 }
 
 export function updateReceipt(rows, { lowerOnly = false } = {}) {
@@ -1369,6 +1396,11 @@ async function main() {
   let v;
   try { v = verdict(await relativize(await measure()), { looseAdvisory: looseAdvisory() }); }
   catch (e) { console.error(`ratchets: ${e.message}`); process.exitCode = 2; return; }
+  if (argv.includes("--explain")) {
+    console.log(explain(v, { branch: currentBranch(), frags: readFragments() }).join("\n"));
+    process.exitCode = v.ok ? 0 : 1;
+    return;
+  }
   const onlyAt = argv.indexOf("--only");
   if (onlyAt >= 0 || argv.includes("--failing")) {
     const only = onlyAt >= 0 ? argv[onlyAt + 1] : null;
