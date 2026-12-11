@@ -32,7 +32,7 @@ Headless Chrome, Bryce iPhone 15 profile (393×852, DPR 3, seeded localStorage).
 ## Hand-off
 
 ```
-head: 25cd9d7ffb
+head: 67dabc186f
 owner: cursor:bc-1dde479a-1d3e-5f7d-a42a-aadb829c37f9 until 2026-12-11T08:59:00Z
 verified: line numbers via git grep on 10f80cb5; file presence ls for tlx.js / tlx-post.js; issue #10811 body via GitHub API
 not-run: browser/Playwright repro; scratch repro script; CI
