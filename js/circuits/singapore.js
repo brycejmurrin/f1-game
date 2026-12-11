@@ -119,6 +119,7 @@
       0.2, 0.3, 0, 0, 0, 0, 0.1, 0, 0, -0.1,
       0.1, 0.2, -0.2, -1.1, -0.7, -0.5, -0.4, -0.1, -0.1, -0.1,
     ].map((rise, i) => ({ s: i / 80, halfM: 61.33, rise })),
+    // hwZones frame: SOURCE index, remapped about startFrac (not sceneryStartFrac); hw-zones.test.mjs pins the corners.
     hwZones: [   // s0/s1 are CONTROL-INDEX fractions (def.js applyHwZones); "racing arc" = where the narrowed nodes really sit
       { s0: 0.5890, s1: 0.6642, hw: 5.2, ease: 0.012 },  // racing arc 0.378-0.429 FIA T8-T9
       { s0: 0.1020, s1: 0.1774, hw: 5.1, ease: 0.012 },  // racing arc 0.846-0.874 bridge link
