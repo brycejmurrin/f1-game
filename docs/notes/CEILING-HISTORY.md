@@ -2,8 +2,10 @@
 
 ## 2026-12-10 — cursor/hud-btn160-gearbox-speed-32ca: chase gearbox and speed clear at button 160 (#10854)
 
-`(tree) eagerCodeBytes` 4059094 → **4061959** (+2865). Deliberate raise past the absorb: the chase fit slides the in-flow gearbox off the fixed speed tile, and when the steer dock stops that slide it nudges the speed the rest of the way. The single delta is inside the 5000 B absorb; the tree was already past the base absorb, so the entry is required.
+`(tree) eagerCodeBytes` 4059094 → **4062341** (+3247). Deliberate raise past the absorb: the chase fit slides the in-flow gearbox off the fixed speed tile, and when the steer dock stops that slide it nudges the speed the rest of the way. A bail drops that nudge, and the gear slide divides by the published bottom-band zoom. The single delta is inside the 5000 B absorb; the tree was already past the base absorb, so the entry is required.
 `(tree) typeofGuards` 2290 → **2291** (+1). Deliberate raise past the absorb: the clearance bails on desktop with `typeof Dom === "undefined"`, the form the lexical-window guard requires for that top-level name.
+`css/hud.css lines` 2594 → **2601** (+7). Deliberate raise past the absorb: the phone-only `#hud-speed` translate that carries `--hud-speed-gap`, so desktop and the other readouts do not.
+`css/hud.css codeLines` 2318 → **2324** (+6). Deliberate raise past the absorb: the same phone-only rule.
 Fragment: `ratchets.d/cursor--hud-btn160-gearbox-speed-32ca.json`.
 
 ## 2026-12-10 — PR #10599 (claude/career-dsq-predicate-10580): one DSQ predicate, Career.scored (#10580)

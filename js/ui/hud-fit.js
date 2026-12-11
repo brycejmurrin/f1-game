@@ -13,27 +13,40 @@ const HudFit = (function () {
   function gearSpeedShift(gear, speed, shift, air, limitLeft) {
     if (!gear || !speed || !(gear.r > gear.l) || !(speed.r > speed.l)) return 0;
     if (!(Math.min(gear.b, speed.b) - Math.max(gear.t, speed.t) > 0)) return 0;
-    const rawGap = speed.l - (gear.r - shift);
+    const shiftPx = shift || 0;
+    // A gear already wholly right of SPEED (portrait chase parks speed at x −20,
+    // left of the cluster) must not be pulled further left.
+    if (gear.l - shiftPx >= speed.r) return 0;
+    const rawGap = speed.l - (gear.r - shiftPx);
     let next = rawGap >= air ? 0 : rawGap - air;
     if (limitLeft != null && Number.isFinite(limitLeft)) {
-      const newLeft = gear.l + (next - shift);
-      if (newLeft < limitLeft) next = shift + (limitLeft - gear.l);
+      const newLeft = gear.l + (next - shiftPx);
+      if (newLeft < limitLeft) next = shiftPx + (limitLeft - gear.l);
       if (next > 0) next = 0;
     }
     return next;
   }
   function clearGearSpeed() {
-    if (!globalThis.document || typeof Dom === "undefined" || Dom.isDesktop()) return;
+    if (!globalThis.document || typeof Dom === "undefined") return;
     const gear = document.getElementById("hud-gearbox"), speed = document.getElementById("hud-speed");
-    if (!gear || !speed || !gear.getBoundingClientRect || !gear.style || !gear.style.getPropertyValue) return;
-    const drop = () => { if (gear.style.getPropertyValue("--hud-gear-clear")) gear.style.removeProperty("--hud-gear-clear"); };
+    if (!gear || !speed || !gear.style || !speed.style || !gear.style.getPropertyValue || !speed.style.getPropertyValue) return;
+    // Both variables, every bail. A desktop return or a hidden gear used to
+    // leave --hud-speed-gap on the tile, and the translate kept painting it.
+    const dropGear = () => { if (gear.style.getPropertyValue("--hud-gear-clear")) gear.style.removeProperty("--hud-gear-clear"); };
+    const dropSpeed = () => { if (speed.style.getPropertyValue("--hud-speed-gap")) speed.style.removeProperty("--hud-speed-gap"); };
+    const drop = () => { dropGear(); dropSpeed(); };
+    if (Dom.isDesktop()) { drop(); return; }
     // The factory chase seed is stored, so SPEED carries data-hl-user AND data-hl-seed.
     // Only a placement the player actually moved (user, not the seed) is left alone.
     const playerOwned = (el) => el.hasAttribute?.("data-hl-user") && !el.hasAttribute?.("data-hl-seed");
     if (gear.hidden || speed.hidden || gear.hasAttribute?.("data-hl") || playerOwned(gear) || playerOwned(speed)) { drop(); return; }
     const gcs = getComputedStyle(gear), scs = getComputedStyle(speed);
     if (gcs.display === "none" || gcs.visibility === "hidden" || scs.display === "none" || scs.visibility === "hidden") { drop(); return; }
-    const z = gear.currentCSSZoom > 0 ? gear.currentCSSZoom : 1;
+    if (!gear.getBoundingClientRect) { drop(); return; }
+    // Parent zoom is the published bottom band. currentCSSZoom lags that value
+    // a frame and is absent before iOS Safari 26.4 (fitPass, hud-pins F-01).
+    const zPub = +document.documentElement.style.getPropertyValue("--hud-z-bot");
+    const z = zPub > 0 ? zPub : 1;
     const shift = (parseFloat(gear.style.getPropertyValue("--hud-gear-clear")) || 0) * z;
     const g = gear.getBoundingClientRect(), s = speed.getBoundingClientRect();
     const dock = document.getElementById("dock-left");
@@ -46,7 +59,7 @@ const HudFit = (function () {
       { l: g.left, r: g.right, t: g.top, b: g.bottom },
       { l: s.left, r: s.right, t: s.top, b: s.bottom },
       shift, GEAR_SPEED_AIR, limit);
-    if (!next) drop();
+    if (!next) dropGear();
     else {
       const css = (Math.floor(next / z * 10) / 10) + "px";
       if (gear.style.getPropertyValue("--hud-gear-clear") !== css) gear.style.setProperty("--hud-gear-clear", css);
@@ -1121,6 +1134,6 @@ let _fitCanon = null;   // the cap pass's { top, bot, topMax }, consumed by the 
     return { fitHud, phoneFitStampSync, voidStamp: () => { _fitStamped = false; } };
   }
 
-  return { create, gearSpeedShift };
+  return { create, gearSpeedShift, clearGearSpeed };
 })();
 Object.freeze(HudFit);

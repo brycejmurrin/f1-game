@@ -1719,9 +1719,16 @@ body:has(> #pmsettings:not([hidden]) > :where(#pmsettings-inner) > :where(#pm-se
 }
 /* fit() publishes screen-pixel clearance independently of the saved layout. */
 :is(#minimap, #hud-speed, #hud-limits, #announce, #hud-damage, #hud-rel, #hud-strat, #hud-inputs), [data-hl] {
-  translate: calc((var(--hl-x, 0) * 1vw + var(--hud-clear-x, 0px) + var(--hud-speed-gap, 0px) + var(--hl-phone-right, 0px)) / var(--hud-z, 1)) calc((var(--hl-y, 0) * 1svh + var(--hud-clear-y, 0px)) / var(--hud-z, 1));
+  translate: calc((var(--hl-x, 0) * 1vw + var(--hud-clear-x, 0px) + var(--hl-phone-right, 0px)) / var(--hud-z, 1)) calc((var(--hl-y, 0) * 1svh + var(--hud-clear-y, 0px)) / var(--hud-z, 1));
   scale: var(--hl-s, 1);
   transform-origin: var(--hl-o, center);
+}
+/* Phone chase only (#10854). The remainder after the gearbox slide stops at
+   the steer dock. Desktop and the other readouts stay on the rule above, so
+   a stale --hud-speed-gap cannot move them. Specificity beats the :is(#hud-speed)
+   rule: one id plus the body class. */
+body:not(.desktop) #hud-speed {
+  translate: calc((var(--hl-x, 0) * 1vw + var(--hud-clear-x, 0px) + var(--hud-speed-gap, 0px) + var(--hl-phone-right, 0px)) / var(--hud-z, 1)) calc((var(--hl-y, 0) * 1svh + var(--hud-clear-y, 0px)) / var(--hud-z, 1));
 }
 /* Only automatic cockpit chips relinquish their horizontal offset to touch controls. */
 body:has(> :where(#hud) > :where(#hud-dock) > .dock .touchbtn:not([hidden])) :is(#hud-ot, #hud-aero)[data-hl]:not([data-hl-v4]) {

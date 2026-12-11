@@ -2752,4 +2752,68 @@ test("gearSpeedShift clears the button-160 gearbox/speed overlap and leaves 100 
   const clamped = shift(gear(419.2, 478.5), speed, 0, air, 410);
   assert.equal(419.2 + clamped, 410, "the gear stops at the steer dock");
   assert.equal(shift(gear(419.2, 478.5), { ...speed, t: 10, b: 40 }, 0, air, null), 0, "no shared vertical range, no shift");
+  assert.equal(shift({ l: 560, r: 620, t: 309.1, b: 352.3 }, speed, 0, air, null), 0, "a gear wholly right of speed is not pulled left");
+});
+
+// #10854 review: a bail has to drop the speed nudge too, and the gear slide is
+// divided by the published bottom-band zoom, not currentCSSZoom.
+test("clearGearSpeed drops a stale speed nudge on bail and divides by the published zoom", () => {
+  const src = fs.readFileSync(path.join(ROOT, "js/ui/hud-fit.js"), "utf8") + "\nthis.HudFit = HudFit;\n";
+  const styleFor = (seed) => {
+    const bag = Object.assign({}, seed);
+    return {
+      bag,
+      getPropertyValue(k) { return bag[k] || ""; },
+      removeProperty(k) { delete bag[k]; },
+      setProperty(k, v) { bag[k] = v; },
+    };
+  };
+  const run = (setup) => {
+    const gearStyle = styleFor(setup.gearProps);
+    const speedStyle = styleFor(setup.speedProps);
+    const gear = {
+      hidden: false, style: gearStyle, currentCSSZoom: 1,
+      hasAttribute(n) { return setup.gearAttrs?.has(n) || false; },
+      getBoundingClientRect() { if (setup.noMeasure) throw new Error("measured on a bail"); return setup.gearRect; },
+    };
+    const speed = {
+      hidden: false, style: speedStyle,
+      hasAttribute(n) { return setup.speedAttrs?.has(n) || false; },
+      getBoundingClientRect() { return setup.speedRect; },
+    };
+    const ctx = vm.createContext({
+      document: {
+        getElementById(id) { return id === "hud-gearbox" ? gear : id === "hud-speed" ? speed : null; },
+        documentElement: { style: { getPropertyValue(k) { return k === "--hud-z-bot" ? (setup.zBot || "") : ""; } } },
+      },
+      Dom: { isDesktop() { return !!setup.desktop; } },
+      getComputedStyle() { if (setup.noMeasure) throw new Error("measured on a bail"); return { display: "block", visibility: "visible" }; },
+    });
+    vm.runInContext(src, ctx, { filename: absSrc("js/ui/hud-fit.js") });
+    ctx.HudFit.clearGearSpeed();
+    return { gear: gearStyle.bag, speed: speedStyle.bag };
+  };
+  const stale = { "--hud-gear-clear": "-16.4px", "--hud-speed-gap": "31.2px" };
+  const desk = run({ desktop: true, noMeasure: true, gearProps: stale, speedProps: { "--hud-speed-gap": "31.2px" } });
+  assert.equal(desk.gear["--hud-gear-clear"], undefined, "desktop drops the gear slide");
+  assert.equal(desk.speed["--hud-speed-gap"], undefined, "desktop drops the speed nudge");
+  const owned = run({
+    noMeasure: true,
+    gearProps: { "--hud-gear-clear": "-16.4px" },
+    speedProps: { "--hud-speed-gap": "31.2px" },
+    speedAttrs: new Set(["data-hl-user"]),
+  });
+  assert.equal(owned.gear["--hud-gear-clear"], undefined, "a player-moved speed drops the gear slide");
+  assert.equal(owned.speed["--hud-speed-gap"], undefined, "a player-moved speed drops the nudge");
+  const zoomed = run({
+    zBot: "0.5",
+    gearProps: {},
+    speedProps: {},
+    gearRect: { left: 419.2, right: 478.5, top: 309.1, bottom: 352.3 },
+    speedRect: { left: 468.2, right: 554.9, top: 312, bottom: 352 },
+  });
+  const written = parseFloat(zoomed.gear["--hud-gear-clear"]);
+  assert.ok(written < -30, "css px are the screen shift divided by --hud-z-bot, got " + written);
+  assert.ok(Math.abs(written * 0.5 + 16.3) < 0.2, "0.5 zoom paints the 16.3px screen slide, got " + written);
+  assert.equal(zoomed.speed["--hud-speed-gap"], undefined, "a full gear slide writes no speed nudge");
 });
