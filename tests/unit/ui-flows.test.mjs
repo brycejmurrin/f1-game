@@ -170,3 +170,13 @@ test("CLI --help/--list/bad flag never launch a browser", () => {
   const b = spawnSync(process.execPath, [cli, "--checks=nope"], { encoding: "utf8", timeout: 30000 });
   assert.equal(b.status, 2);
 });
+
+test("dpad BFS reseeds a body-focus start from the first control (#11506 m5)", async () => {
+  const { dpadSeed } = await import("../../tools/ui/flows/probes.mjs");
+  // The title screen opens with body focus: IDENT reads body text as idx-1 (probed 2026-12-12).
+  const nodes = ["#soundbtn", "#mb-career", "#mb-daily"];
+  assert.deepEqual(dpadSeed("idx-1:(function () {", nodes), { start: "#soundbtn", reseededFrom: "idx-1:(function () {" });
+  assert.deepEqual(dpadSeed(null, nodes), { start: "#soundbtn", reseededFrom: "none" });
+  assert.deepEqual(dpadSeed("#mb-career", nodes), { start: "#mb-career", reseededFrom: null });
+  assert.deepEqual(dpadSeed("idx-1:x", []), { start: "idx-1:x", reseededFrom: null });
+});

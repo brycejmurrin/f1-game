@@ -294,9 +294,20 @@ export function probeRotate(env, screens) {
 
 // Stable control id inside the top layer: #id, else index among MenuNav.FOCUSABLE + text.
 const IDENT = `(e)=>{ if(!e) return null; if(e.id) return '#'+e.id; const t=UiLayers.top(); const all=[...t.querySelectorAll(MenuNav.FOCUSABLE||'button')]; return 'idx'+all.indexOf(e)+':'+(e.textContent||'').trim().slice(0,14); }`;
+/**
+ * The BFS seed. A screen that opens with no focused control (the title, probed 2026-12-12: start
+ * "idx-1:(function () {", body text) yields an id no control matches, so the first focus failed
+ * and every control read unreachable (#11506 m5). Such a start is reseeded from the first control. Pure.
+ */
+export function dpadSeed(start, nodes) {
+  if (nodes.includes(start) || !nodes.length) return { start, reseededFrom: null };
+  return { start: nodes[0], reseededFrom: start ?? "none" };
+}
+
 async function bfs(p, maxN = 90) {
-  const start = await p.evaluate(`(${IDENT})(document.activeElement)`);
+  const initial = await p.evaluate(`(${IDENT})(document.activeElement)`);
   const nodes = await p.evaluate(`(()=>{ const id=${IDENT}; const t=UiLayers.top(); return [...t.querySelectorAll(MenuNav.FOCUSABLE||'button')].filter(e=>{const r=e.getBoundingClientRect(); return r.width>0&&r.height>0&&!e.disabled}).map(id); })()`);
+  const { start, reseededFrom } = dpadSeed(initial, nodes);
   const seen = new Set([start]), q = [start]; let steps = 0;
   while (q.length && steps < maxN) {
     const cur = q.shift(); steps++;
@@ -308,7 +319,7 @@ async function bfs(p, maxN = 90) {
       if (to && !seen.has(to)) { seen.add(to); q.push(to); }
     }
   }
-  return { start, n: nodes.length, reached: nodes.filter((x) => seen.has(x)).length, unreached: nodes.filter((x) => !seen.has(x)), truncated: q.length > 0 };
+  return { start, ...(reseededFrom ? { reseededFrom: String(reseededFrom).slice(0, 40) } : {}), n: nodes.length, reached: nodes.filter((x) => seen.has(x)).length, unreached: nodes.filter((x) => !seen.has(x)), truncated: q.length > 0 };
 }
 
 /** dpad: BFS over the arrow keys from each screen's initial focus. */

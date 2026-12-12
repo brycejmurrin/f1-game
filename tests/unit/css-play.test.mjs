@@ -52,6 +52,12 @@ test("parseCssPlayArgs: positional screen and --list / --help", () => {
   assert.equal(parseCssPlayArgs(["--desktop"]).viewport.width, 1280);
 });
 
+test("parseCssPlayArgs: a --root run is screen custom, not title (#11506 m3)", () => {
+  assert.equal(parseCssPlayArgs(["--root", "#x"]).screen, "custom");
+  assert.equal(parseCssPlayArgs(["--root", "#x", "--screen", "settings"]).screen, "settings");
+  assert.equal(parseCssPlayArgs([]).screen, "title");
+});
+
 test("resolveScreen aliases map onto the catalog", () => {
   assert.equal(resolveScreen("pmsettings"), "settings");
   assert.equal(resolveScreen("carsetup"), "garage");
