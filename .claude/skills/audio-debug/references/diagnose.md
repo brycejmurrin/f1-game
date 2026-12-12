@@ -87,8 +87,8 @@ revRange, curve, pitch })` (ranges: `__apex.audio().range`) covers a wide spread
    `touchend` lands before the bundle evaluates leaves the context suspended:
    the bundle's own `init()` (restoreOnEngine, gated on
    `navigator.userActivation.hasBeenActive`) runs outside a gesture, so only the
-   NEXT tap unlocks it — that is the first-tap-silent shape. engine.js's
-   `resumeIfNeeded` listeners only recover a
+   NEXT tap unlocks it — that is the first-tap-silent shape. The
+   `resumeIfNeeded` listeners (`engine-ctx.js`) only recover a
    context that already exists (iOS lock / interruption). After the first tap
    read `GameAudio._stub`, `GameAudio.context().state` and
    `navigator.userActivation.hasBeenActive` (phone profile, 852×393 touch).
@@ -142,7 +142,7 @@ Pausing does NOT stop music: `setPaused(true)` (`js/game.js`) stops the engine,
 skid, rain and the radio voice, never music; the soundtrack keeps playing under the pause card. Music stops
 for exactly these reasons, so find which one applies:
 
-1. Hidden tab / lock (`onVisibility` in `engine.js`): `stopMusic()` + `ctx.suspend()`,
+1. Hidden tab / lock (`onVisibility`, `engine.js` + `engine-ctx.js`): `stopMusic()` + `ctx.suspend()`,
    remembering `resumeMusic`; show → `resumeIfNeeded()` then `startMusic(lastTrackIdx)`.
    A hidden tab also calls `setPaused(true)` (game.js `document.hidden`), so this
    reads as "paused → music died". A missing `contextState: "running"` after show

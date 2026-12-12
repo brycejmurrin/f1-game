@@ -20,7 +20,8 @@ scales by `config.speed * rate(config, dir, time)`, and calls `finish()` — a j
 the last stepped pose was not yet the parked one: sample `pose(t)` in Node (load `js/garage/arrival.js` into a `vm` context as
 `tests/unit/garage-arrival.test.mjs` does; `apex_eval {vm:true}` has no `GarageArrival`) across the
 last second and assert the final-pose delta against the parked pose (tolerance: the
-test below).
+test below). `node tools/garage/arrival-snap.mjs [--dir in] [--angle cut] [--json]` does that sampling and flags a
+final step far above the clip's typical last-second step.
 Authored-path contracts (phase joins, parked finish, fallback, camera) live in
 `tests/unit/garage-entrance-motion.test.mjs`; the parked-pose and same-arc assertions in
 `tests/unit/garage-arrival.test.mjs` ("…backs into the bay and parks"); extend those, not a browser capture.

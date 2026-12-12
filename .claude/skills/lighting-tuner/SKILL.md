@@ -1,7 +1,6 @@
 ---
 name: lighting-tuner
 description: "Use when lighting looks wrong: night washed out or like day, dawn sun too high, floodlights dark, flat day scene, exposure or fog off, or baking pasted LightPresets into presets.js. Not for: bloom → renderer-debug; floodlight masts → scenery-dress; textures → asset-pack."
-
 ---
 
 # Tune and validate scene lighting via __apex probes
@@ -11,13 +10,12 @@ description: "Use when lighting looks wrong: night washed out or like day, dawn 
 - `apex-eval … --vm` needs no browser (a subagent may run it); without `--vm`, `apex-eval`, `slider-effect --live`,
   the live `__apex` probes and every capture boot Chromium: parent session only (AGENTS.md rule 10). The VM's
   `lightState()` has no lamps (`numLights` 0, `meanLampRGB`/`meanPerChunkRGB` null): those are browser-only.
-- A value a `"<track>|<tod>|<wx>"` row does not pin is INHERITED from the shared `"*|<tod>|<wx>"`
-  stamp in `js/lighting/presets.js`, not the knob default. Read the resolved value with
-  `__apex.lightTune()` and the stamp's value in presets.js; never quote a remembered number.
-- Editing a `"*|tod|wx"` stamp or running `lightCopy()` changes EVERY circuit: only for a fleet
-  complaint, and say so in the PR. A one-track complaint edits that track's row.
-- localStorage (`apex26.lightTune`) outranks shipped presets until RESET in the LIGHTING TUNER
-  (`reset()` in `js/lighting/profiles.js`: drops this condition and the player `"*"` layer).
+- A value a `"<track>|<tod>|<wx>"` row does not pin is inherited from the shared `"*|<tod>|<wx>"` stamp, not the
+  knob default, so a remembered number is usually wrong: read the resolved value with `__apex.lightTune()`.
+- A `"*|tod|wx"` stamp edit or `lightCopy()` reaches every circuit; use them only for a fleet complaint, and say so
+  in the PR. A one-track complaint edits that track's row (layers: [references/precedence.md](references/precedence.md)).
+- localStorage (`apex26.lightTune`) outranks shipped presets, so a stale local value hides your edit: RESET in the
+  LIGHTING TUNER (`reset()` in `js/lighting/profiles.js`) before measuring shipped presets.
 - `numLights` counts only `G.frame.lights`: read the other lamp fields (references/symptoms.md
   §lightState) before calling floodlights off.
 - COPY VALUES exports a `window.LightEdits` DELTA; `bake.mjs` is a FULL REPLACE: never feed it a
@@ -25,18 +23,19 @@ description: "Use when lighting looks wrong: night washed out or like day, dawn 
 
 ## Workflow
 
-1. **Pin the condition**: track, time of day, weather (wet/rain is a different row) and backend
-   (the owner plays TLX WebGPU on an iPhone; whether precedence layer 5, `"*|tod"`, applies is `condLayer` in
-   `js/lighting/profiles.js` — read it, do not assume a backend gate). The key is `<track>|<tod>|<weather>` (`key()` in `js/lighting/profiles.js`:
-   tod `default` → `def.night`, storm → rain).
+1. **Pin the condition**: track, time of day and weather (wet/rain is a different row). The key is
+   `<track>|<tod>|<weather>` (`key()` in `js/lighting/profiles.js`: tod `default` → `def.night`, storm → rain).
+   Lighting is backend-independent (`condLayer` has no device gate), so a GLX or desktop result transfers to the
+   owner's iPhone TLX WebGPU play; confirm on that path only for a renderer-looking defect.
 2. **Measure before any knob** (`--vm`: no browser; drop it for lamp counts and RGB, parent only):
    ```sh
    node tools/shot/apex-eval.mjs singapore "(a.setTimeOfDay('night'), a.lightState())" --raw --vm
    ```
-3. **Read both rows** in `js/lighting/presets.js`: the track's key and the `"*|<tod>|<wx>"` stamp.
-4. **Map symptom → field → knob** with [references/symptoms.md](references/symptoms.md). Night
-   washed out: resolved `nightAmbLift` first, then `mistDensity`/`fogDensityMul`,
-   `bloomMul`/`bloomKnee`, `cityGlowMul`, `exposureMul`.
+3. **Read both rows** in `js/lighting/presets.js`: the track's key and the `"*|<tod>|<wx>"` stamp. Steps 2-4 for named
+   knobs: `node tools/lighting/resolve-knob.mjs <track> <tod> <wx> [knob,…] [--changed]` prints each layer and the
+   resolved shipped value, naming the winning layer.
+4. **Map symptom → field → knob** with [references/symptoms.md](references/symptoms.md) (it holds the
+   night-washed-out knob order: start at the resolved `nightAmbLift`).
 5. **Try the knob live**: `__apex.lightTune({ nightAmbLift: 1.1 })` (knobs are `TUNE_DEFS` in
    `js/lighting/knobs.js`, read via `LT.<id>`; `slider-effect --class` says per-frame vs
    apply/build-only). It PERSISTS to localStorage: RESET in the LIGHTING TUNER before you measure
@@ -70,11 +69,9 @@ description: "Use when lighting looks wrong: night washed out or like day, dawn 
 - [references/graphics-atmosphere-playbook.md](references/graphics-atmosphere-playbook.md): read
   when translating Three.js atmosphere/grading/shadow advice into Apex knobs.
 
-Not this skill: isolated car paint in CAR STUDIO →
-[../playwright-probe/references/car-studio.md](../playwright-probe/references/car-studio.md)
-(`--refl` is not a scene knob); camera framing for captures →
-[../playwright-probe/references/cameras.md](../playwright-probe/references/cameras.md); compile or
-GL errors → **renderer-debug**.
+Adjacent: car paint in CAR STUDIO (`--refl` is not a scene knob) →
+[../playwright-probe/references/car-studio.md](../playwright-probe/references/car-studio.md); capture camera framing →
+[../playwright-probe/references/cameras.md](../playwright-probe/references/cameras.md).
 
 ## Scripts (run, don't read)
 

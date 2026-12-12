@@ -9,12 +9,9 @@ Hand-written `sw.js`, no build step. Discover essentials from `index.html`,
 embed the build number in the cache name, network-first for the shell guard,
 cache-first for immutable `?v=<sha256>` assets.
 
-**Internals** (precache pools, the shell version guard, `UpdateCheck` in-session updates): [references/sw-internals.md](references/sw-internals.md) §Install, guard and update.
 
-**Fetch.** Per-class policy is the table below; dev-host `?v=dev`, the generation
-handshake, cache retention and fetch races → [references/sw-internals.md](references/sw-internals.md).
-
-**`sw.js` anchors** (grep the symbol): `currentCacheName()` (`version.json` no-store →
+### Edit 2 — agent, not skill
+OLD: (grep the symbol): `currentCacheName()` (`version.json` no-store →
 `apex26-<build>`), `cacheBuild()` (numeric parse of the name), `sweepStaleCaches()` (after
 `INSTALL_SETTLED`: deletes OLDER caches but keeps the newest prior settled one while a window is open,
 and an orphaned NEWER one), the `install` / `activate` listeners, and the
@@ -38,18 +35,12 @@ refuses it. `load-order.test.mjs` pins its shape.
 4. Run the targeted service-worker node checks below; the parent owns the offline browser probe
    under [AGENTS.md verification rules](../../../AGENTS.md#verification--scale-it-to-the-change).
 
-## When to Use
+## Scope
 
-- Editing `sw.js`, install/activate/fetch, or precache lists.
-- Stale PWA installs, offline boot, shell-not-updating.
-- Adding/removing DEFERRED files or optional seeds.
-- A test pointed at a moving `version.json` (the live host, or a stub) reloads mid-run.
-
-## When NOT to Use
-
-- Cross-origin API caching (Jolpica/OpenF1 excluded by origin).
-- `blob:` music — SW declines non-HTTP schemes.
-- In-race game bugs. JS/CSS-only edits need no cache bump (`.claude/rules/game-code.md`).
+Also here: adding or removing DEFERRED files or optional seeds, and a test that reloads mid-run because its `version.json`
+(the live host, or a stub) moves. Out of scope: cross-origin API caching (Jolpica/OpenF1 are excluded by origin), `blob:`
+music (the worker declines non-HTTP schemes), and in-race bugs. A JS/CSS-only edit needs no cache bump
+(`.claude/rules/game-code.md`).
 
 | Asset class | Install | Fetch |
 |---|---|---|
@@ -63,12 +54,10 @@ refuses it. `load-order.test.mjs` pins its shape.
 
 ```sh
 npm run test:service-worker
-npm run test:tooling-fast
 ```
 
-`tools/check/offline-precache-check.cjs` (native offline boot) LAUNCHES CHROMIUM. The browser group
-`test:offline-precache` (`tests/specs/offline-precache.spec.js`) runs it on a stamped staged copy: CI's job,
-not a pre-push step (AGENTS.md rule 5); by hand, parent session only.
+The local floor (AGENTS.md loop step 3) covers the rest. `tools/check/offline-precache-check.cjs` launches Chromium; its
+browser group `test:offline-precache` (`tests/specs/offline-precache.spec.js`) is CI's job (AGENTS.md rule 5).
 
 Related: `npm run gen:check`, **check-changes**.
 
@@ -76,4 +65,4 @@ Related: `npm run gen:check`, **check-changes**.
 
 - DEFERRED triple, offline check, mid-run bump, mistakes, stale-shell diagnosis →
   [references/workflow.md](references/workflow.md).
-- Handshake, cache name, fetch races → [references/sw-internals.md](references/sw-internals.md).
+- Handshake, cache name, fetch races, precache pools, shell guard → [references/sw-internals.md](references/sw-internals.md).

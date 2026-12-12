@@ -1,6 +1,6 @@
 ---
 name: check-changes
-description: "Use when asked did I break anything or a test fails again locally, which tests a change needs, pre-push checks, track edits, a cache bump, a Playwright timeout or a background run. Not for: red Actions → ci-red-triage; landing a PR → steward."
+description: "Use when asked did I break anything, a test fails again locally, which tests a change needs, pre-push checks, a cache bump, a Playwright timeout or a background run. Not for: red Actions → ci-red-triage; landing → steward."
 ---
 
 # Validate changes before committing/pushing
@@ -18,7 +18,6 @@ Codex run the command by hand — it is `pick-tests`, 0.1 s, read-only):
 
 !`node tools/ci/pick-tests.mjs 2>&1 | head -24`
 
-PR status only → **check**; diagnosing or fixing a failed PR → **steward**.
 
 ## Prerequisites
 
@@ -33,7 +32,7 @@ fallback is `bash tools/env/cloud-agent-install.sh`.
 ## The minimum before a push (one floor)
 
 The floor is AGENTS.md rule 3 (its one home; the command and the circuit case live there): loop step 3's
-`tooling-fast --changed` run in the background, then the `wait:` line it prints, which prints the verdict.
+`tooling-fast --changed ... --await`, one background call that prints the verdict.
 `verify-change.mjs --fast --json` wraps the same floor plus verify-track, graph-parity and bump-cache in one JSON
 verdict (agent `verify-agent`); it is not a second floor.
 
@@ -48,13 +47,18 @@ node tools/ci/verify-change.mjs --plan       # what this change needs (JSON); ex
 
 A few named unit files: `tooling-fast <file…> --quiet`, not a `node --test | grep` loop ([`docs/VERIFICATION.md`](../../../docs/VERIFICATION.md) §2).
 
-Anything over 2 minutes is ONE background Bash task logging to `artifacts/logs/` (AGENTS.md rule 4). The floor:
-never pgrep or tail a task .output: run AGENTS.md loop step 3 (it ends `--bg`) and arm the `wait:` line it prints;
-on a hold it prints the floor's verdict and FAIL lines, so no `--last`, `| tail` or `| grep` after it (`tooling-fast
---last` only re-reads a log you did not wait on; exit 0/1, 2 no log, 3 running). `--timeout` is in minutes. Other waits:
-`node tools/ci/wait-for.mjs --background --timeout 45 --log-matches <log> '^= '` as the task or the `Monitor` command
-(`--print-tail <n>` prints a non-floor log's last lines): it ENDS at the verdict. A Cursor worker never uses `--background`: run `node tools/ci/wait-for.mjs --log-matches <log> '<re>' --timeout 9` in the foreground (exit 124 means run once more, then report). Never a bare `tail -f` pipe: it cannot end, expires at 30 min and wakes you for nothing. The verdict is the log's closing `= …` line
-(`= tooling-fast passed|failed (<n> files, <m> failed)`; a `test-bg` log's `= bg exit N`); never the process table.
+Anything over 2 minutes is ONE background Bash task logging to `artifacts/logs/` (AGENTS.md rule 4).
+
+- **The floor:** loop step 3 (`--await`) blocks and prints the verdict and FAIL lines itself, so add no `--last`,
+  `| tail` or `| grep`, and never pgrep or tail a task `.output`. `tooling-fast --last` only re-reads a floor log you
+  did not wait on (exit 0/1, 2 no log, 3 running); `--bg` detaches and prints a `wait-for` line to arm.
+- **Any other log:** `node tools/ci/wait-for.mjs --background --timeout 45 --log-matches <log> '^= '` as the task or
+  the `Monitor` command (`--timeout` is minutes; `--print-tail <n>` prints the last lines). It ends at the verdict.
+  A Cursor worker drops `--background` and runs it in the foreground with `--timeout 9` (exit 124: run once more,
+  then report). A bare `tail -f` pipe cannot end and wakes you for nothing.
+- **The PR body's lines:** `node tools/ci/check-state.mjs` prints the `floor:` and `not run:` lines (a stale floor log says so).
+- **The verdict** is the log's closing `= …` line (`= tooling-fast passed|failed (<n> files, <m> failed)`; a
+  `test-bg` log's `= bg exit N`), never the process table.
 An edit made while a floor runs waits: never restart the floor; let it reach its verdict, then run
 `tooling-fast --changed` once for the new edits (rule 2). A UI or browser tool's exit 75 means deferred, not failed:
 a floor or a browser run holds the box; wait for that `wait:` line, then retry once.
@@ -74,7 +78,8 @@ Full wrap map (every `apex_*`, never-wrap): `docs/AGENT-SURFACE.md`.
 ## A test fails twice
 
 The same test file red after your own edit: read the FIRST failure (AGENTS.md rule 1) and check the brief's OWNED tests and FORBIDDEN list. A failure like `X is not defined`
-in a test that loads production files through a VM loader means the loader's stub list is missing the new global (note N2). Third red run of the
+in a test that loads production files through a VM loader means the loader's stub list is missing the new global
+([`references/triage.md`](references/triage.md) §X is not defined). Third red run of the
 same file: STOP. Do not edit production code to silence a test the brief forbids; never widen a tolerance (rule 9). Push what is verified, list the test, its
 assertion line and the loader under **Not run**, write `next: BLOCKED — <test>` in the Hand-off and end.
 

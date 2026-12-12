@@ -16,7 +16,7 @@ Garage geometry and livery source edits remain owned by
 ## Before you run
 
 1. Check `/proc/loadavg` < 3; a busy box measures the machine, not the code.
-2. Reap orphan Chromium from prior probes.
+2. Check for orphan Chromium from prior probes; kill only a PID you launched (never by name, AGENTS.md rule 6).
 3. Never run while Playwright browser groups are in flight.
 4. Headless SwiftShader needs a usable GL context. The tool clears a dead local
    `DISPLAY=:N`; if GL is still missing, use `unset DISPLAY` or

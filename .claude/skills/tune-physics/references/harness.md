@@ -53,9 +53,7 @@ try {
 
 For browser fallback, use `launchChromium`, finite `waitForFunction(fn,null,
 {polling:100,timeout:45000})`, and close each page/browser in `finally`.
-Parent only (AGENTS.md rules 5 and 10), never a test spec; never fan out unbounded pages. Green
-headless replay does not verify wall-clock live hitStop: that legacy cue scales
-the frame driver; do not extend it to new cosmetic feedback.
+Parent only (AGENTS.md rules 5 and 10); never fan out unbounded pages.
 
 ## House-style assertions
 

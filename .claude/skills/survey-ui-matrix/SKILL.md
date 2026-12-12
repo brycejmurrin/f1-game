@@ -12,13 +12,14 @@ The phone-landscape contract (the ONE layout per screen, the windows to test, th
 
 ## Gotchas
 
-- **Parent-only runs.** No hook names these CLIs; a subagent may run `--help`/`--list`/`--plan` and analyse
-  finished artifacts, and any run that launches Chromium (layout-audit, fit-audit, hud-mock, hud-survey,
-  menu-mock, explorer) throws from `launchChromium` under `APEX_SUBAGENT` (`tools/lib/harness.mjs`; AGENTS.md rule 10).
+- **Parent-only runs.** No hook names these CLIs; a subagent may run `--help`/`--list`/`--report`/`--diff` (layout-audit;
+  `--plan` exists only on `hud-survey`) and analyse finished artifacts. Any run that launches Chromium (layout-audit,
+  fit-audit, hud-mock, hud-survey, menu-mock, explorer) throws from `launchChromium` under `APEX_SUBAGENT`
+  (`tools/lib/harness.mjs`; AGENTS.md rule 10).
 - **Saved and shipped settings.** The default iPhone 15 landscape viewport uses shipped settings. `ios-iphone-landscape-844`
   is the generic 844x390 iPhone cell (not his phone; every window: `tests/data/phone-windows.json`); his own are `bryce-standalone` (852x393,
-  Home Screen app), `bryce-portrait` (393x852) and `bryce-safari` (`layout-audit --list`), which boot on his live export (`OWNER_PROFILES.live`
-  in `tools/lib/bryce-phone.mjs`). Name them explicitly and run them first. `tests/data/settings-defaults-export.json`
+  Home Screen app), `bryce-portrait` (393x852), `bryce-safari` and `bryce-safari-short` (`layout-audit --list` prints the exact names), which boot on his live export (`OWNER_PROFILES.live`
+  in `tools/lib/bryce-phone.mjs`). The `ios-iphone-*` cells have his window sizes but boot fresh shipped settings, so they are not his cell. Name the `bryce-*` cells explicitly and run them first. `tests/data/settings-defaults-export.json`
   is his legacy 2026-10-05 export (`hud-survey.mjs --settings`, `explorer.mjs --settings`); every other cell and
   menu-mock boot fresh shipped settings.
 - **Sizes are catalog names, scale is a percent.** `--scale=125`, not `1.25` (range: `tools/ui/ui-scale-axis.mjs`);

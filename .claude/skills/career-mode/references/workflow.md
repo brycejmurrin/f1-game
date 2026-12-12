@@ -1,11 +1,5 @@
 # Career-mode workflow — active-save gate, weekend flow, settlement, common mistakes
 
-Load from the SKILL.md index when the task needs this detail.
-
-## Contents
-- Workflow / Implementation
-- Common Mistakes
-
 ## Workflow / Implementation
 
 1. **Read `career.flavour` first** (`__apex.careerState().flavour`: `driver` or `myteam`; sponsor and research traces: [traces.md](traces.md)), then decide whether the save is active.
@@ -67,16 +61,13 @@ Load from the SKILL.md index when the task needs this detail.
    - Career often touches `js/career/career*.js`, `js/race/quali-model.js`,
      `js/race/reliability.js`, or `css/career.css`; run `node tools/gen/gen-shell.mjs --check` ([shell/cache](../../check-changes/references/bump.md): `?v=dev`, no bump).
 
-9. **Sprint / quali format inside a career.** The weekend FORMAT is season-only:
-   `js/career/season-cal.js` gates it on `fmtActive()` (`flow === "season"`), the
-   calendar on `calCustom()` (`flow !== "career"`). Trace: `js/game.js` `setFlow()`
-   calls `SeasonCal.engage(flow)`; `SeasonCal.sprintOn/stage/quali/formatLaps/pointsTable`
-   all return the neutral value in a career. Pins: `tests/unit/season-cal.test.mjs`
-   (`the calendar is the player's in season AND in gp, but never in career`,
+9. **Sprint / quali format inside a career.** The weekend FORMAT is season-only (`fmtActive()`: `flow === "season"`;
+   `setFlow()` in `js/game.js` calls `SeasonCal.engage(flow)`), so every `SeasonCal` format accessor is neutral in a career.
+   A sprint appearing in a career means a gate was widened; restore the gate, because giving career a format is a feature,
+   not a fix. Gate table: [season-screen.md](season-screen.md) §Two gates. Pins in `tests/unit/season-cal.test.mjs`:
+   `the calendar is the player's in season AND in gp, but never in career`,
    `format accessors are neutral outside a season, whatever the config holds`,
-   `a retired fastest-lap setter earns nothing, and a career never pays the point`).
-   A sprint appearing in a career means a gate was widened; do not "fix" it by
-   giving career a format (that is a feature, and the file header explains why not).
+   `a retired fastest-lap setter earns nothing, and a career never pays the point`.
 
 ## Common Mistakes
 
