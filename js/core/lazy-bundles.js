@@ -387,6 +387,11 @@ function ensureTrackBuild() {
       return false;
     }
     return true;
+  }).catch((err) => {
+    // A rejected load must not stay memoised: every later ensureTrackBuild() would return it and never retry (#11118).
+    Log.warn("track", "the track-build bundle failed: " + ((err && err.message) || err));
+    trackBuildLoad = null;
+    return false;
   });
   return trackBuildLoad;
 }

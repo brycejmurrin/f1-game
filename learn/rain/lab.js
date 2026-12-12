@@ -88,7 +88,8 @@
       }
       return {svg,
         replay(progress) {
-          const x = 18 + progress * 364;
+          // The r=21 risk ring stays on the 0..400 track: 18..382 clipped the left edge and crossed the panel at 402 (#11118).
+          const x = 24 + progress * 350;
           const y = lineY(x, offset);
           const heading = Math.atan2(lineY(x + 1, offset) - lineY(x - 1, offset), 2) * 180 / Math.PI;
           const bulk = bulkAt(progress);

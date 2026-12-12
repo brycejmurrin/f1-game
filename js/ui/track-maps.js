@@ -928,7 +928,11 @@ const TrackMaps = (function () {
     // Signed min/max in a reserved gutter — on a short preview the two 8px
     // labels sat on the fill at the same x and the minus read as a plus
     // (Imola "+16m/+14m" for a −14 m trough).
-    eg.fillStyle = "rgba(57,183,240,0.75)"; eg.textAlign = "right";
+    // The numbers take the theme's --text ink: cyan at 75% sat on the cyan fill and failed contrast (#11118).
+    const cs = typeof getComputedStyle === "function" ? getComputedStyle(cv) : null;
+    const ink = cs && (String(cs.getPropertyValue("--text") || "").trim() || cs.color);   // no --text: the inherited text colour
+    if (ink) eg.fillStyle = ink;
+    eg.textAlign = "right";
     if (eh < 28) eg.fillText(topLbl + " / " + botLbl, ew - 2, Math.max(9, eh - 2));
     else {
       eg.fillText(topLbl, ew - 2, 9);
