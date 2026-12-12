@@ -8362,14 +8362,14 @@ function render(dt) {
   const underCover = (rainfall > 0 || frame.rain > 0) && wxArc.sheltered(camEye);
   if (wxArc.arc && wxArc.arc.cell && GfxQuality.feature("rainCurtains")) Particles.rainCurtain(track, wxArc, camEye, frame.fogColor);
   // fxDt like Particles.update: a held pause (tuner, photo, settings) freezes the streaks and skips the re-upload;
-  // setup preview, net play and a replay scrub keep a live dt, so their rain still falls.
+  // setup preview, net play and a replay scrub keep a live dt, so their rain still falls. The marshal panels + lens drops too (#11414).
   if (rainField) Particles.rainUpdate(fxDt, camEye, underCover ? 0 : rainfall, camId, rainCameraCut);
   startLights.update();   // the gantry's lit lamps: one-frame flares each count frame
-  marshalPanels.update(dt);   // the posts' light panels: yellow / red / green from race control
+  marshalPanels.update(fxDt);   // the posts' light panels: a held pause must not spend the 4 s green (#11414)
   Particles.update(fxDt);
   Particles.draw(!_xrEyes && _carCullPlanes ? _carCullPlanes[4] : null);   // XR replays one packet for both eyes
-  if (typeof VisorOptics !== "undefined") VisorOptics.tick(paused ? 0 : dt, onboard && !photoState.mode, player ? vStd(player.speed) : 0, motionReduced());   // shield optics, ungated (its own off-board exit); before Droplets reads its lightField
-  Droplets.tick(paused ? 0 : dt, onboard && !photoState.mode, underCover ? 0 : frame.rain || 0, Storm.is(raceWeather), player ? vStd(player.speed) : 0, motionReduced(), camId);   // lens/visor rain (js/fx/droplets.js)
+  if (typeof VisorOptics !== "undefined") VisorOptics.tick(fxDt, onboard && !photoState.mode, player ? vStd(player.speed) : 0, motionReduced());   // shield optics, ungated (its own off-board exit); before Droplets reads its lightField
+  Droplets.tick(fxDt, onboard && !photoState.mode, underCover ? 0 : frame.rain || 0, Storm.is(raceWeather), player ? vStd(player.speed) : 0, motionReduced(), camId);   // lens/visor rain (js/fx/droplets.js)
 
   // Per-time cinematic grade + bloom. DRAMATIC = high contrast, deep shadows,
   // bloom ONLY on genuinely bright sources (floodlights, sun disc, neon) against
