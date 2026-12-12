@@ -176,7 +176,7 @@ test("a WGX validation-shaped message names the labelled object", () => {
 test("wgx.js installs labels after a healthy requestDevice", () => {
   const src = read("js/render/webgpu/wgx.js");
   assert.match(src, /WGXDebugLabels\.install\(device, \{ passGroups: _passGroups \}\)/);
-  assert.match(src, /apex26\.wgxPassGroups/, "the pass wrapper sits behind a debug flag");
+  assert.match(src, /_passGroups = !!_cap && _cap !== "0"/, "the pass wrapper sits behind the gpuCapture dev flag");
   assert.match(read("tools/manifest.cjs"), /wgx-debug-labels\.js/);
 });
 

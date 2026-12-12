@@ -4,7 +4,7 @@
    encoders so beginRenderPass / beginComputePass push/pop a debug group named
    after the pass — only with install(device, { passGroups: true }), since that
    costs a closure and a bind per pass per frame; wgx.js sets it behind
-   apex26.wgxPassGroups=1 (#11342). Labels are free on the GPU path and feed
+   the apex26.gpuCapture dev flag (#11342). Labels are free on the GPU path and feed
    Dawn / WebKit validation messages (`[Invalid Buffer (wgx-buffer-3)] …`).
    No-op if the device was already wrapped. */
 const WGXDebugLabels = (function () {

@@ -240,11 +240,13 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
   //   wgxTransient   — the MSAA colour, mirror depth and env depth targets carry
   //     GPUTextureUsage.TRANSIENT_ATTACHMENT where the browser has it (P6).
   let _insetInPass = true, _packAsync = true, _transientOn = true;
-  // wgxPassGroups=1 — push/pop a debug group around every pass (a per-pass
-  //     closure + bind, so off in production; create* labels are always on).
+  // Pass debug groups (push/pop around every pass) cost a closure + bind per
+  // pass per frame and only a GPU capture reads them, so they ride the same
+  // apex26.gpuCapture dev flag (#2964, #11342 R3); create* labels are always on.
   let _passGroups = false;
   try {
-    _passGroups = localStorage.getItem("apex26.wgxPassGroups") === "1";
+    const _cap = localStorage.getItem("apex26.gpuCapture");
+    _passGroups = !!_cap && _cap !== "0";
     if (localStorage.getItem("apex26.wgxInsetInPass") === "0") _insetInPass = false;
     if (localStorage.getItem("apex26.wgxPackAsync") === "0") _packAsync = false;
     if (localStorage.getItem("apex26.wgxTransient") === "0") _transientOn = false;
@@ -429,7 +431,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       await null; await null;
       if (_bornLost) return _fail("device arrived lost (" + _bornLost + ")");
       // Every GPU object gets a `label`; passes push/pop debug groups only
-      // behind apex26.wgxPassGroups=1 (#2964, #11342 R3).
+      // behind the apex26.gpuCapture dev flag (#2964, #11342 R3).
       try {
         if (typeof WGXDebugLabels !== "undefined" && WGXDebugLabels.install) WGXDebugLabels.install(device, { passGroups: _passGroups });
       } catch (_) { /* labels must never refuse a healthy device */ }
@@ -2369,7 +2371,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       Promise.all([vPop, oPop]).then(([vErr, oErr]) => {
         const err = vErr || oErr;
         p.state = err ? "bad" : "ok";
-        if (err) Log.warn("gfx", "WGX target realloc " + p.w + "x" + p.h + " failed (" + (oErr ? "out-of-memory" : "validation") + "): " + (err.message || err) + " — keeping the previous set");
+        if (err) Log.warn("gfx", "WGX target realloc " + p.w + "x" + p.h + " failed (" + (oErr ? "out-of-memory" : "validation") + "): " + (err.message || err) + (sceneView ? " — keeping the previous set" : " — no set to draw"));
       }, () => { p.state = "bad"; });
     }
     // A device that cannot hold this size's scene + depth + MSAA set failed it
