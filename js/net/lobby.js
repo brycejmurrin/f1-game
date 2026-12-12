@@ -135,13 +135,13 @@ const NetLobby = (function () {
     };
     let deferredInviteButton = null;
     function show(step) {
-      const e = els();
+      const e = els(), was = shownStep(e);
       for (const k of ["pick", "hosting", "joining", "room", "code"]) if (e[k]) e[k].hidden = (k !== step);
       // BACK and Escape return from invite substeps without leaving the room.
       if (backBtn) backBtn.hidden = step === "room" || (step === "pick" && !transports.size);
       if (e.screen) e.screen.setAttribute("data-esc-close", backBtn && !backBtn.hidden ? "vs-back" : "vs-close");
       if (deferredInviteButton) deferredInviteButton.hidden = !deferredInvite;
-      if (e.screen && !e.screen.hidden && typeof Screens !== "undefined" && Screens.scrollTop) Screens.scrollTop(e.screen); focusInto(e[step]);   // a new step starts at the top (G577)
+      if (was !== e[step] && e.screen && !e.screen.hidden && typeof Screens !== "undefined" && Screens.scrollTop) Screens.scrollTop(e.screen); focusInto(e[step]);   // a NEW step starts at the top (G577); a re-show keeps the reader's place
     }
     const shownStep = (e) => ["pick", "hosting", "joining", "room", "code"].map((k) => e[k]).find((x) => x && !x.hidden);
     const {

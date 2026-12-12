@@ -872,8 +872,9 @@ test('#11112 G577: every #howtoplay door opens through Screens.go; the lobby res
   const show = lobby.slice(lobby.indexOf('function show(step)'), lobby.indexOf('const shownStep'));
   const reset = /Screens\.scrollTop\(e\.screen\)/;
   assert.deepEqual([(game.match(/Screens\.go\("howtoplay"\)/g) || []).length, /els\.howtoplay\.hidden = false/.test(game),
-    reset.test(show), /e\.screen\.hidden = false; if \(typeof Screens !== "undefined" && Screens\.scrollTop\) Screens\.scrollTop\(e\.screen\);/.test(lobby)],
-    [3, false, true, true]);
+    reset.test(show), /e\.screen\.hidden = false; if \(typeof Screens !== "undefined" && Screens\.scrollTop\) Screens\.scrollTop\(e\.screen\);/.test(lobby),
+    /was = shownStep\(e\)[\s\S]*if \(was !== e\[step\] && e\.screen/.test(show)],
+    [3, false, true, true, true], 'howtoplay via Screens.go; lobby resets on open and on a step CHANGE only (a re-show keeps the place)');
 });
 test('#11112: openSettingsPage focuses the fold <summary>, not the <details>', () => {
   const line = gameSource().split('\n').find((l) => l.trim().startsWith('openSettingsPage: (page, fold)'));
@@ -883,15 +884,13 @@ test('#11112: openSettingsPage focuses the fold <summary>, not the <details>', (
     querySelector: (sel) => (sel === ':scope > summary' ? summary : null) };
   const leaf = { tagName: 'BUTTON', focused: 0, focus() { this.focused++; }, scrollIntoView() {}, parentElement: { tagName: 'DIV' } };
   const fn = vm.runInNewContext(`(page, fold) => ${body}`, { openSettings() {}, settingsNav: { showDirect() {} }, $: (id) => ({ d: details, b: leaf })[id] }, { filename: 'vm-snippet:openSettingsPage' });
-  fn('controls', 'd');
-  assert.equal(details.open, true); assert.equal(summary.focused, 1); assert.equal(details.focused, 0);
-  fn('controls', 'b'); assert.equal(leaf.focused, 1, 'a non-details target still takes focus itself');
+  fn('controls', 'd'); fn('controls', 'b');
+  assert.deepEqual([details.open, summary.focused, details.focused, leaf.focused], [true, 1, 0, 1], 'the summary takes focus; a non-details target still takes it itself');
 });
 test('#11112 G551: the tyre-heat drill button and result sit inside the page <main>', () => {
   const html = rootFile('learn/tyre-heat/index.html');
-  assert.equal(html.match(/<main\b/g).length, 1);
   const main = html.slice(html.indexOf('<main'), html.indexOf('</main>'));
-  for (const id of ['lab', 'launch-tyre-heat-drill', 'tyre-heat-drill-result']) assert.match(main, new RegExp(`id="${id}"`), id);
+  assert.deepEqual([(html.match(/<main\b/g) || []).length, ...['lab', 'launch-tyre-heat-drill', 'tyre-heat-drill-result'].map((id) => main.includes(`id="${id}"`))], [1, true, true, true]);
 });
 test('#11112 G584: #adv-more keeps the native <summary> role', () => {
   const tag = rootFile('index.html').match(/<summary id="adv-more"[^>]*>/)[0];
@@ -899,7 +898,10 @@ test('#11112 G584: #adv-more keeps the native <summary> role', () => {
 });
 test('#11112 G584: the static shell has exactly one <main>, the title #overlay, and screen-regions roots there', () => {
   const html = rootFile('index.html').replace(/<!--[\s\S]*?-->/g, '');
+  // The companion's palette (css/screen-arranger.css) must never match the game shell's <main id="overlay"> (review of #11137).
+  const css = fs.readdirSync(new URL('../../css/', import.meta.url)).map((f) => rootFile('css/' + f).replace(/\/\*[\s\S]*?\*\//g, '')).join('\n');
   assert.deepEqual([(html.match(/<main\b/g) || []).length, (html.match(/role="main"/g) || []).length,
-    /<main id="overlay"[^>]*aria-label="Title menu">/.test(html), /\}, "main#overlay"\);/.test(rootFile('js/ui/screen-regions.js'))],
-    [1, 0, true, true], 'one <main> (the title #overlay), no role duplicate, and the screen-regions root follows it');
+    /<main id="overlay"[^>]*aria-label="Title menu">/.test(html), /\}, 'main#overlay:not\(\[role="region"\]\)'\);/.test(rootFile('js/ui/screen-regions.js')),
+    /<main id="overlay" role="region"/.test(rootFile('overlay.html')), css.match(/main#overlay(?!\[role="region"\])/g)],
+    [1, 0, true, true, true, null], 'one <main> (the title #overlay), no role duplicate; the home-style root and every css/ main#overlay skip only the OBS companion\'s main');
 });
