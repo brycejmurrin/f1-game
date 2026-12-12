@@ -739,7 +739,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       ctxGone,
       useProg, bindVAO, setBlend, setDepthMask, setCull, setPolyOffset,
       // Tracked GL state, read instead of gl.getParameter (#9038).
-      activeProg: () => _activeProg, cullOn: () => _cullOn,
+      activeProg: () => _activeProg, cullOn: () => _cullOn, blendOn: () => _blendOn, depthWriteOn: () => _depthWrite,
       compile, link, locs, beginLinks, resolveLinks,
       toF32, createMesh, litMaterial,
       // ARITY 3 ON PURPOSE — a REVERT, not an oversight (decision record).
@@ -1211,24 +1211,23 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     const n = layers || MAT_TEX_LAYERS;
     const tex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
-    // texStorage3D allocates the whole mip chain immutably up front — required for layers
-    // arriving one at a time; a layer never filled is well-defined zero, not garbage.
-    const mips = Assets.mipCount(size); drainGlErrors("pre-materialArray");   // GL errors come via getError(), not throws: isolate ours
-    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, mips, gl.RGBA8, size, size, n);
-    if (gl.getError()) { gl.deleteTexture(tex); gl.bindTexture(gl.TEXTURE_2D_ARRAY, null); return null; }   // e.g. OOM
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    // texStorage3D allocates the whole mip chain immutably up front (layers arrive one at a time; an unfilled one is zero).
+    const drop = () => { gl.deleteTexture(tex); gl.bindTexture(gl.TEXTURE_2D_ARRAY, null); return null; };   // any failure, a throw too (#11343)
     let filled = 0, grey = null;
-    for (let i = 0; i < n; i++) {
-      const img = images[i];
-      if (!img) continue;
-      try { gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, size, size, 1, gl.RGBA, gl.UNSIGNED_BYTE, img); if (!gl.getError()) { filled++; continue; } } catch (_) { /* one bad layer must not sink the pack */ }
-      // Failed layer (scale still set, so zero = black): TLX's neutral 128 grey page.
-      if (!grey) { grey = new Uint8Array(size * size * 4).fill(128); for (let k = 3; k < grey.length; k += 4) grey[k] = 255; }
-      gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, size, size, 1, gl.RGBA, gl.UNSIGNED_BYTE, grey); gl.getError();
-    }
-    if (!filled) { gl.deleteTexture(tex); gl.bindTexture(gl.TEXTURE_2D_ARRAY, null); return null; }
-    // texStorage3D allocated the whole chain for ALL n layers up front, so the
-    // resident cost is n layers wide whether or not every one was filled.
+    try { drainGlErrors("pre-materialArray");   // GL errors come via getError(), not throws: isolate ours
+      gl.texStorage3D(gl.TEXTURE_2D_ARRAY, Assets.mipCount(size), gl.RGBA8, size, size, n);
+      if (gl.getError()) return drop();   // e.g. OOM
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      for (let i = 0; i < n; i++) {
+        const img = images[i]; if (!img) continue;
+        try { gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, size, size, 1, gl.RGBA, gl.UNSIGNED_BYTE, img); if (!gl.getError()) { filled++; continue; } } catch (_) { /* one bad layer must not sink the pack */ }
+        // Failed layer (scale still set, so zero = black): TLX's neutral 128 grey page.
+        if (!grey) { grey = new Uint8Array(size * size * 4).fill(128); for (let k = 3; k < grey.length; k += 4) grey[k] = 255; }
+        gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, size, size, 1, gl.RGBA, gl.UNSIGNED_BYTE, grey); gl.getError();
+      }
+    } catch (_) { return drop(); }
+    if (!filled) return drop();
+    // texStorage3D allocated the whole chain for ALL n layers, so the resident cost is n layers wide, filled or not.
     _texNote(tex, "materialArray", size, size, n);
     gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
     gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
@@ -2173,8 +2172,9 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     if (batch.cbo) gl.deleteBuffer(batch.cbo);
     if (batch.shadowIbo) { gl.deleteBuffer(batch.shadowIbo); batch.shadowIbo = null; }
     if (batch.shadowCbo) { gl.deleteBuffer(batch.shadowCbo); batch.shadowCbo = null; }
+    const mv = batch._mir;   // drop a bind cache naming either VAO before deleting it (freeMesh: mesh.vao only; #11343)
+    if ((batch._shVao && _activeVAO === batch._shVao) || (mv && _activeVAO === mv.vao)) { gl.bindVertexArray(null); _activeVAO = null; }
     if (batch._shVao) { gl.deleteVertexArray(batch._shVao); batch._shVao = null; }
-    const mv = batch._mir;
     if (mv) { gl.deleteBuffer(mv.ibo); if (mv.cbo) gl.deleteBuffer(mv.cbo); gl.deleteVertexArray(mv.vao); batch._mir = null; }
     batch._shadowPacked = null;
     batch._shadowColors = null;

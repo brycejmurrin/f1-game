@@ -2,9 +2,11 @@
    install(device) wraps GPUDevice create* so every buffer / texture / sampler /
    pipeline / bind group / query set carries a `label`, and wraps command
    encoders so beginRenderPass / beginComputePass push/pop a debug group named
-   after the pass. Labels are free on the GPU path and feed Dawn / WebKit
-   validation messages (`[Invalid Buffer (wgx-buffer-3)] …`). No-op if the
-   device was already wrapped. */
+   after the pass — only with install(device, { passGroups: true }), since that
+   costs a closure and a bind per pass per frame; wgx.js sets it behind
+   the apex26.gpuCapture dev flag (#11342). Labels are free on the GPU path and feed
+   Dawn / WebKit validation messages (`[Invalid Buffer (wgx-buffer-3)] …`).
+   No-op if the device was already wrapped. */
 const WGXDebugLabels = (function () {
   "use strict";
 
@@ -21,7 +23,7 @@ const WGXDebugLabels = (function () {
     return desc;
   }
 
-  /** Dawn-shaped validation string that names the labelled object — the form
+  /** TEST-ONLY export. Dawn-shaped validation string that names the labelled object — the form
    *  real GPUValidationError messages use when user-defined labels are on. */
   function validationMessage(kind, label, detail) {
     return "[Invalid " + kind + " (" + label + ")] " + (detail || "is invalid.");
@@ -63,7 +65,7 @@ const WGXDebugLabels = (function () {
     return enc;
   }
 
-  function install(device) {
+  function install(device, opts) {
     if (!device || device.__wgxDebugLabels) return device;
     device.__wgxDebugLabels = true;
 
@@ -102,7 +104,7 @@ const WGXDebugLabels = (function () {
     }
 
     const origEnc = device.createCommandEncoder;
-    if (typeof origEnc === "function") {
+    if (opts && opts.passGroups && typeof origEnc === "function") {
       device.createCommandEncoder = function (desc) {
         const enc = origEnc.call(device, desc ? ensureLabel(desc, "command-encoder") : desc);
         return wrapEncoder(enc);
@@ -111,13 +113,14 @@ const WGXDebugLabels = (function () {
     return device;
   }
 
-  /** Reset auto-label counters — unit tests only. */
+  /** TEST-ONLY export: reset auto-label counters. */
   function _resetCounters() {
     for (const k of Object.keys(COUNTERS)) delete COUNTERS[k];
   }
 
   // ensureLabel stays local: install/wrapPass call it; nothing outside reads
-  // WGXDebugLabels.ensureLabel (tests cover install + validationMessage + _resetCounters).
+  // WGXDebugLabels.ensureLabel. validationMessage and _resetCounters are
+  // test-only (tests/unit/wgx-labels.test.mjs); no game code reads them.
   return { install, validationMessage, _resetCounters };
 })();
 

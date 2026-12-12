@@ -129,10 +129,10 @@ test("install preserves an author-supplied label", () => {
   assert.equal(created.buffers[0].desc.label, "frame-ubo");
 });
 
-test("beginRenderPass push/popDebugGroup names the pass label", () => {
+test("beginRenderPass push/popDebugGroup names the pass label behind passGroups", () => {
   const L = loadLabels();
   const { device, debugGroups } = mockDevice();
-  L.install(device);
+  L.install(device, { passGroups: true });
   const enc = device.createCommandEncoder();
   const pass = enc.beginRenderPass({ colorAttachments: [] });
   pass.end();
@@ -140,6 +140,24 @@ test("beginRenderPass push/popDebugGroup names the pass label", () => {
     ["push", "wgx-render-pass-1"],
     ["pop"],
   ]);
+});
+
+// #11342 R3: the pass wrapper is a closure + bind per pass per frame, so production skips it.
+test("without passGroups no pass wrapper is installed; create* labels still are", () => {
+  const L = loadLabels();
+  const { device, created, debugGroups } = mockDevice();
+  const origEnc = device.createCommandEncoder;
+  L.install(device);
+  assert.equal(device.createCommandEncoder, origEnc, "the encoder factory is untouched");
+  const enc = device.createCommandEncoder();
+  const begin = enc.beginRenderPass;
+  const pass = enc.beginRenderPass({ colorAttachments: [] });
+  assert.equal(enc.beginRenderPass, begin, "beginRenderPass is the device's own");
+  assert.ok(!enc.__wgxDebugLabels, "no encoder wrap");
+  pass.end();
+  assert.deepEqual(debugGroups, [], "no debug groups pushed");
+  device.createBuffer({ size: 4, usage: 0x40 });
+  assert.equal(created.buffers[0].desc.label, "wgx-buffer-1");
 });
 
 test("a WGX validation-shaped message names the labelled object", () => {
@@ -157,7 +175,8 @@ test("a WGX validation-shaped message names the labelled object", () => {
 
 test("wgx.js installs labels after a healthy requestDevice", () => {
   const src = read("js/render/webgpu/wgx.js");
-  assert.match(src, /WGXDebugLabels\.install\(device\)/);
+  assert.match(src, /WGXDebugLabels\.install\(device, \{ passGroups: _passGroups \}\)/);
+  assert.match(src, /_passGroups = !!_cap && _cap !== "0"/, "the pass wrapper sits behind the gpuCapture dev flag");
   assert.match(read("tools/manifest.cjs"), /wgx-debug-labels\.js/);
 });
 

@@ -837,7 +837,7 @@ test("the WGX debug-label wrapper pops its group when beginRenderPass throws", a
     beginRenderPass() { throw new Error("injected begin failure"); },
   };
   const device = { createCommandEncoder: () => enc };
-  sb.L.install(device);
+  sb.L.install(device, { passGroups: true });
   const wrapped = device.createCommandEncoder();
   assert.throws(() => wrapped.beginRenderPass({}), /injected begin failure/, "the error still propagates");
   assert.equal(depth, 0, "push and pop stay balanced");
@@ -906,6 +906,61 @@ test("a verdict for a size the canvas already left is discarded and the current 
   assert.equal(gfx.begin({}), true);
   assert.ok(fresh.every((t) => t.destroyed), "the stale 640 set is freed, never swapped");
   assert.ok(h.textureCount() > n, "the 800 set is built at once (a moved size skips the cooldown)");
+});
+
+// #11342 R1: the shrink frees the old set first, so `!!sceneTex` read false and the smaller set was
+// built unscoped: an OOM is reported, never thrown, so the invalid set was swapped in and the dark
+// escalation never counted it. Every build after the first is scoped now, set alive or not.
+test("a post-shrink set is scoped: an OOM verdict never swaps in and climbs to the dark escalation", async () => {
+  const storage = new Map(), session = new Map();
+  let reloads = 0;
+  const h = makeGpuHarness({ errorScopes: true, storage, session, onReload: () => { reloads += 1; } });
+  const gfx = await h.create();
+  h.holdPops();
+  gfx.resize();
+  assert.equal(gfx.begin({}), true); gfx.present({});
+  h.canvas.clientWidth = Math.max(16, h.canvas.clientWidth >> 1);
+  gfx.resize();
+  const before = h.textures.length;
+  assert.equal(gfx.begin({}), false, "the shrink freed the old set: no frame until the verdict lands");
+  const fresh = h.textures.slice(before);
+  assert.ok(fresh.length > 0, "the smaller set was built");
+  assert.deepEqual(h.pendingPops().sort(), ["out-of-memory", "validation"], "the post-shrink build is scoped");
+  assert.equal(h.scopeDepth(), 0, "no scope left pushed");
+  const oom = (f) => (f === "out-of-memory" ? { message: "injected GPUOutOfMemoryError" } : null);
+  await h.settlePops(oom);
+  assert.equal(gfx.begin({}), false, "the failed set is never swapped in");
+  assert.ok(fresh.every((t) => t.destroyed), "the failed set is destroyed");
+  assert.ok(h.logs().some((r) => /target realloc \d+x\d+ failed \(out-of-memory\)/.test(r.msg || r.message || String(r))),
+    "the failure is logged for COPY DIAG");
+  for (let i = 0; i < 10 && !reloads; i++) {
+    h.advanceTime(60000);   // past the same-size cooldown: consume the verdict, rebuild scoped
+    gfx.begin({});
+    await h.settlePops(oom);
+  }
+  assert.equal(reloads, 1, "TARGET_DARK_MAX failed verdicts with no set escalate like a device loss");
+  assert.match(storage.get("apex26.gfxWgxFail") || "", /target alloc/);
+});
+
+// #11342 R2: present()'s `!encoder` early return skipped the retire flush, so a texture retired
+// between frames outlived a whole run of failed begin()s.
+test("present() after a failed begin() destroys what was retired before it", async () => {
+  const h = makeGpuHarness();
+  const gfx = await h.create();
+  gfx.resize();
+  assert.equal(gfx.begin({}), true); gfx.present({});
+  const px = new Uint8Array([128, 128, 128, 255]);
+  const albedo = gfx.createTextureArray(1, [px], 17), normal = gfx.createTextureArray(1, [px], 17);
+  gfx.setMaterialMaps({ albedo, normal, scales: new Float32Array(17) });
+  gfx.setMaterialMaps(null);
+  assert.equal(albedo.texture.destroyed, false, "unload retires the owned maps");
+  h.canvas.clientWidth = Math.max(16, h.canvas.clientWidth >> 1);
+  gfx.resize();
+  h.failNextTexture();
+  assert.equal(gfx.begin({}), false, "the shrink freed the old set and the new one failed");
+  gfx.present({});
+  assert.equal(albedo.texture.destroyed, true, "the failed frame's present flushes the retire list");
+  assert.equal(normal.texture.destroyed, true);
 });
 
 test("SGSR: the gather variant commits only on a clean scope; a failed one falls to the 4-tap", async () => {
