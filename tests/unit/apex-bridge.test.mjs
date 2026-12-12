@@ -2321,7 +2321,7 @@ test("#11369 A1: becoming visible re-arms the hidden 60 s poll timer at the visi
   const n = timers.length;
   doc.hidden = false;
   listeners.visibilitychange();
-  assert.ok(cleared.includes(hiddenId), "the hidden timer is cleared");
+  assert.deepEqual(cleared.filter((id) => id === hiddenId), [hiddenId], "the hidden timer is cleared, once");
   const next = timers.slice(n).filter((t) => t.ms !== b.api.REQ_MS);
   assert.ok(next.length >= 1 && next[0].ms <= b.api.POLL_MS, "the next poll fires within POLL_MS: " + next.map((t) => t.ms));
   // A second flip while the visible timer is armed does not stack a second chain.
@@ -2349,7 +2349,7 @@ test("#11369 A2: an ACTION that never settles answers at CMD_MS and the queued A
   await b.api.drain();
   assert.deepEqual(ran, ["next"]);
   const rs = replies(gh);
-  assert.match(rs.find((r) => r.re === 301).error, /^cmd timeout/);
+  assert.equal(rs.find((r) => r.re === 301).error, "cmd timeout (" + b.api.CMD_MS + " ms)");
   assert.equal(rs.find((r) => r.re === 302).ok, true, "the queued ACTION gets a reply");
   assert.ok(b.api.CMD_MS > 600000, "over the longest single command (a 600 s drive)");
 });
@@ -2374,4 +2374,21 @@ test("#11369 A3: a stale run's hello 401 after a re-link leaves the new token st
   assert.equal(b.store.get("apex26.bridgeToken"), "tok", "the new link's token survives");
   assert.equal(b.api.active(), true, "the new link stays up");
   assert.deepEqual(asks, [], "no token dialog");
+});
+
+test("#11369 A2 review: a perf rig that never lands times out on its own ceiling, and a timed-out drive gives the car back", async () => {
+  const timers = [], stops = [];
+  let driving = true;
+  const b = load({ search: "", extra: {
+    setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; },
+    LazyBundles: { create() {}, live: () => ({ ensurePerfRig: () => new Promise(() => {}) }) },
+    SoakRun: { driving: () => driving, driveStop: (why) => { stops.push(why); driving = false; } },
+  } });
+  const p = b.api.handle({ cmd: "bench", args: { op: "tests" } });
+  await flush();
+  timers.find((t) => t.ms === b.api.CMD_MS).fn();
+  const r = await p;
+  assert.equal(r.ok, false);
+  assert.equal(r.error, "cmd timeout (" + b.api.CMD_MS + " ms)");
+  assert.deepEqual(stops, ["cmd timeout"], "a drive still running at the ceiling is stopped before the next ACTION");
 });

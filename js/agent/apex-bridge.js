@@ -1213,8 +1213,7 @@ const ApexBridge = (function () {
         r = await Promise.race([handle({ cmd: s.cmd, args: s.args }),
           new Promise((res) => { timer = setTimeout(() => res({ ok: false, error: PLAN_LATE }), left); })]);
         clearTimeout(timer);
-        // Out of time mid-drive: give the car back, as a stop would.
-        if (r.error === PLAN_LATE) try { if (typeof SoakRun !== "undefined" && SoakRun.driving()) SoakRun.driveStop("plan limit"); } catch (_) { /* no driver */ }
+        if (r.error === PLAN_LATE) giveBack("plan limit");
       }
       out.push(Object.assign({ i, cmd: s.cmd }, r));
       if (!r.ok || (r.value && r.value.ok === false)) failed = i;
@@ -1271,22 +1270,32 @@ const ApexBridge = (function () {
   }
 
   // #11369 A2: one command's ceiling, over the longest one (a 600 s drive, a PLAN_MS plan), so a promise that never
-  // settles (a perf rig that never lands) answers and frees the ACTION queue. A batch is bounded by its steps' own.
+  // settles answers and frees the ACTION queue. The perf rig gets its own ceiling first, so a slow rig never eats into
+  // a long drive's. A batch is bounded by its steps' own; a plain value cannot hang and is not raced.
   const CMD_MS = PLAN_MS + 60000, CMD_LATE = "cmd timeout (" + CMD_MS + " ms)";
+  // Out of time mid-drive (a plan's limit, a command's ceiling): give the car back, as a stop would.
+  function giveBack(why) {
+    try { if (typeof SoakRun !== "undefined" && SoakRun.driving()) SoakRun.driveStop(why); } catch (_) { /* no driver */ }
+  }
+  async function ceiling(p) {
+    if (!p || !p.then) return p;
+    let timer = null;
+    try { return await Promise.race([p, new Promise((_, rej) => { timer = setTimeout(() => rej(new Error(CMD_LATE)), CMD_MS); })]); }
+    finally { clearTimeout(timer); }
+  }
   async function handle(msg) {
     const fn = msg && Object.prototype.hasOwnProperty.call(CMDS, msg.cmd) ? CMDS[msg.cmd] : null;
     if (!fn) return { ok: false, error: "unknown cmd: " + (msg && msg.cmd) };
     const t0 = performance.now();
-    let timer = null;
     try {
-      const work = PERF_CMDS.has(msg.cmd) ? perfRig().then(() => fn(msg.args || {})) : fn(msg.args || {});
-      const v = msg.cmd === "batch" || !work || typeof work.then !== "function" ? await work   // a plain value cannot hang
-        : await Promise.race([work, new Promise((_, rej) => { timer = setTimeout(() => rej(new Error(CMD_LATE)), CMD_MS); })]);
+      if (PERF_CMDS.has(msg.cmd)) await ceiling(perfRig());
+      const work = fn(msg.args || {});
+      const v = msg.cmd === "batch" ? await work : await ceiling(work);
       return Object.assign({ ok: true, ms: r2(performance.now() - t0) }, safeJson(v));
     } catch (e) {
-      return { ok: false, error: String((e && e.message) || e) };
-    } finally {
-      clearTimeout(timer);
+      const error = String((e && e.message) || e);
+      if (error === CMD_LATE) giveBack("cmd timeout");   // before the next ACTION starts
+      return { ok: false, error };
     }
   }
 
