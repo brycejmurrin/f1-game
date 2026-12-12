@@ -282,10 +282,21 @@ test("cockpit and other cameras keep separate layouts; setCam swaps them", () =>
   assert.equal(H.isShipped("cockpit"), false);
 });
 
+test("#11316: set() clears a card field passed as null and keeps one left out", () => {
+  const { H } = load();
+  H.set("rel", { s: 100, width: 40, textSize: 120 });
+  assert.equal(H.get("rel").width, 40);
+  H.set("rel", { s: 110 });
+  assert.equal(H.get("rel").width, 40, "an omitted field keeps its value");
+  H.set("rel", { s: 110, width: null });
+  assert.equal("width" in H.get("rel"), false, "null clears the field");
+  assert.equal(H.get("rel").textSize, 120, "only the null field is cleared");
+});
+
 test("junk in the store reads as shipped", () => {
   const { H } = load({ hudLayout: { cockpit: { nope: { x: 3 }, map: "x" }, other: 7 } });
   assert.equal(H.isShipped(), true);
-  assert.equal(H.scaleOf("map"), 1);
+  assert.equal(H.get("map").s, 100);
 });
 
 test("css/hud.css reads the tokens through one data-hl rule, compensated for band zoom", () => {
@@ -576,6 +587,7 @@ test("apply a preset to the edited set, tweak it, CUSTOM detection", () => {
 
 test("CORNERS on a touch cockpit does not pull ENERGY or TYRES onto the steer column", () => {
   const T = load3({ classes: [], live: false });
+  const touchHelmEnergy = plain(T.H.get("energy", "helmet"));   // the touch shipped seat, before any preset
   const lay = T.H.presetLayout("corners", "cockpit");
   assert.deepEqual(plain(lay.energy), plain(T.H.get("energy", "cockpit")));
   assert.deepEqual(plain(lay.tyre), plain(T.H.get("tyre", "cockpit")));
@@ -585,7 +597,7 @@ test("CORNERS on a touch cockpit does not pull ENERGY or TYRES onto the steer co
   assert.equal(stored.energy, undefined, "unchanged preset instruments retain automatic fitting");
   assert.equal(stored.tyre, undefined, "unchanged preset tyres retain automatic fitting");
   const helm = T.H.presetLayout("corners", "helmet");
-  assert.deepEqual(plain(helm.energy), plain(T.H.TOUCH_SHIPPED.helmet.energy));
+  assert.deepEqual(plain(helm.energy), touchHelmEnergy);
   assert.deepEqual(plain(helm.gearbox), { x: 0, y: 0, s: 100 });
   const D = load3({ classes: ["desktop"], live: false });
   assert.equal(D.H.presetLayout("corners", "cockpit").energy.x, -32, "desktop corners still moves ENERGY");
@@ -1102,7 +1114,7 @@ test("CamGroups: one onboard table, a wheel-only cockpit-layout table; hud.js an
   assert.deepEqual([...H.SETS], ["cockpit", "helmet", "other"]);
   for (const id of ["chase", "far", "heli", "tv", "rear"]) assert.equal(CG.isOnboard(id), false, id);
   assert.ok(Object.isFrozen(CG.ONBOARD) && Object.isFrozen(CG.COCKPIT_LAYOUT));
-  assert.equal(H.COCKPIT_CAMS, CG.COCKPIT_LAYOUT);
+  assert.deepEqual(["cockpit", "helmet", "hood"].map(H.camSet), ["cockpit", "helmet", "other"]);
   const ms = fs.readFileSync(path.join(ROOT, "js/camera/mode-switch.js"), "utf8");
   const ids = [...ms.matchAll(/\{ id: "(\w+)"/g)].map((m) => m[1]);
   for (const id in CG.ONBOARD) assert.ok(ids.includes(id), id + " is a CAM_MODES id");
@@ -1288,7 +1300,7 @@ test("apply() asks GameHud to re-fit at once (typeof-guarded)", () => {
 // HELMET — the visor HUD (reported 2026-10-05 from a phone: "the HUD isn't
 // really showing with helmet camera"). Its own set: no cockpit-cam, so gear and
 // speed paint; a desktop stacks them left of the wheel over the cockpit strip;
-// a touch screen takes TOUCH_SHIPPED (ENERGY above the wheel, TYRES in the left
+// a touch screen takes its touch strip (ENERGY above the wheel, TYRES in the left
 // corner) and leaves gear / OT / AERO / BB to the LCD glyph and the buttons.
 test("HELMET ships its own layout: the cockpit strip plus GEAR and SPEED on a desktop, a touch strip of its own on a phone", () => {
   const D = load3({ classes: ["desktop"], live: false });
@@ -1299,7 +1311,8 @@ test("HELMET ships its own layout: the cockpit strip plus GEAR and SPEED on a de
   D.H.setCam("helmet");
   assert.equal(D.els["#hud-gearbox"].props["--hl-x"], String(D.H.SHIPPED.standard.helmet.gearbox.x));
   const T = load3({ classes: [], live: false });   // a touch screen: no body.desktop
-  assert.deepEqual(plain(T.H.get("energy", "helmet")), plain(T.H.TOUCH_SHIPPED.helmet.energy));
+  const touchEnergy = plain(T.H.get("energy", "helmet"));
+  assert.notDeepEqual(touchEnergy, plain(D.H.get("energy", "helmet")), "touch takes its own helmet strip");
   assert.ok(T.H.get("energy", "helmet").y >= -10 && T.H.get("energy", "helmet").y <= -2,
     "ENERGY stays in the bottom strip beside TYRES, not mid-visor over the wheel");
   assert.ok(T.H.get("tyre", "helmet").x === 0 && T.H.get("tyre", "helmet").y < 0, "TYRES stays in the left corner, lifted off the steer buttons");
@@ -1311,8 +1324,8 @@ test("HELMET ships its own layout: the cockpit strip plus GEAR and SPEED on a de
   assert.equal(T.H.isShipped("helmet"), true);
   T.H.set("energy", { y: -40 }, "helmet");
   assert.equal(T.H.isShipped("helmet"), false);
-  T.H.set("energy", plain(T.H.TOUCH_SHIPPED.helmet.energy), "helmet");
-  assert.deepEqual(plain(T.written.hudLayout.standard.helmet.energy), plain(T.H.TOUCH_SHIPPED.helmet.energy),
+  T.H.set("energy", touchEnergy, "helmet");
+  assert.deepEqual(plain(T.written.hudLayout.standard.helmet.energy), touchEnergy,
     "writing the touch default retains explicit placement ownership");
   T.H.resetEl("energy", "helmet");
   assert.equal(T.written.hudLayout, null, "explicit reset restores automatic placement");
