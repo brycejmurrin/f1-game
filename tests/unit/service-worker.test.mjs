@@ -2245,20 +2245,21 @@ test("a reused body already stamped verified is copied with no digest; an unstam
 });
 
 // #11300 H1: offline retry refuses a js/ key that is not 12-hex, so an optional keyed by the deploy's lazy map
-// (tools/ci/bump-cache.mjs) is the one it can fill after an install miss.
+// (tools/ci/bump-cache.mjs) is the one it can fill after an install miss. Any stamped seed shows it; the overlay
+// pair the bug hit is pinned on the stamper side (load-order.test.mjs).
 test("offline retry fills a missing 12-hex optional js file and refuses a build-keyed one", async () => {
-  const overlay = hash12("body of js/overlay/render.js");
+  const monza = hash12("body of js/circuits/monza.js");
   let down = true;
-  const shell = lazyShellFetch({ "js/overlay/render.js": overlay });
+  const shell = lazyShellFetch({ "js/circuits/monza.js": monza });
   const fetchImpl = (request) => {
     const u = typeof request === "string" ? request : request.url;
-    if (down && /js\/(overlay\/render|ui\/companion-return)\.js/.test(u)) return Promise.resolve(new Response("gone", { status: 503 }));
+    if (down && /js\/circuits\/(monza|spa)\.js/.test(u)) return Promise.resolve(new Response("gone", { status: 503 }));
     return shell(request);
   };
   const h = createHarness({ fetchImpl, workerURL: `${ORIGIN}/sw.js?v=322` });
   await h.lifecycleEvent("install").done();
   const cache = h.stores.get("apex26-322");
-  const hashed = `${ORIGIN}/js/overlay/render.js?v=${overlay}`, built = `${ORIGIN}/js/ui/companion-return.js?v=322`;
+  const hashed = `${ORIGIN}/js/circuits/monza.js?v=${monza}`, built = `${ORIGIN}/js/circuits/spa.js?v=322`;
   assert.ok(!cache.has(hashed) && !cache.has(built), "both missed at install");
   down = false;
   // One ask: the fake cache hands back its stored status Response, so a second read would find the body consumed.
