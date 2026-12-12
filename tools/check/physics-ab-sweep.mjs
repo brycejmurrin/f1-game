@@ -17,6 +17,7 @@
  */
 import { createRequire } from "node:module";
 import { isMain } from "../lib/is-main.mjs";
+import { argReader } from "../lib/cli-args.mjs";
 
 const HELP = `physics-ab-sweep — one setPhysics parameter, skidpad deltas vs a base value (Node VM)
 
@@ -61,19 +62,16 @@ export function deltaTable(rows, base) {
   return out;
 }
 
-function flag(argv, name, dflt) {
-  const i = argv.indexOf(`--${name}`);
-  return i >= 0 && i + 1 < argv.length ? argv[i + 1] : dflt;
-}
 
 async function main(argv) {
   if (argv.includes("--help") || argv.includes("-h")) { console.log(HELP); return; }
-  const param = flag(argv, "param", "frontGrip");
-  const values = parseList(flag(argv, "values", "0.94,1,1.06"), "values");
-  const weights = parseList(flag(argv, "weights", "5,10"), "weights");
-  const baseArg = flag(argv, "base", null);
+  const arg = argReader(argv, { prefix: "--", stop: "--" });
+  const param = arg("param", "frontGrip");
+  const values = parseList(arg("values", "0.94,1,1.06"), "values");
+  const weights = parseList(arg("weights", "5,10"), "weights");
+  const baseArg = arg("base", null);
   const base = pickBase(values, baseArg == null ? null : Number(baseArg));
-  const seat = flag(argv, "seat", "pin"), track = flag(argv, "track", "monza"), vmax = Number(flag(argv, "vmax", 30));
+  const seat = arg("seat", "pin"), track = arg("track", "monza"), vmax = Number(arg("vmax", 30));
   const require = createRequire(import.meta.url);
   const { createGame } = require("../lib/game-vm.cjs");
   const { measure } = await import("./player-dyn.mjs");

@@ -21,6 +21,7 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../lib/is-main.mjs";
+import { argReader } from "../lib/cli-args.mjs";
 
 const HELP = `compound-rule-probe — does the two-compound rule fire at the flag? (Node VM)
 
@@ -47,12 +48,12 @@ export function verdict({ applies, playerCode, dsq, compounds }) {
   return hit ? "ok: 1 compound, player DSQ'd" : "NOT ENFORCED: 1 compound and no player DSQ";
 }
 
-function flag(argv, name, dflt) { const i = argv.indexOf(`--${name}`); return i >= 0 && i + 1 < argv.length ? argv[i + 1] : dflt; }
 
 async function main(argv) {
   if (argv.includes("--help") || argv.includes("-h")) { console.log(HELP); return; }
-  const track = flag(argv, "track", "monza"), laps = Math.max(1, +flag(argv, "laps", 8) || 8);
-  const fit = flag(argv, "fit", null), seconds = Math.max(1, +flag(argv, "seconds", 5) || 5);
+  const arg = argReader(argv, { prefix: "--", stop: "--" });
+  const track = arg("track", "monza"), laps = Math.max(1, +arg("laps", 8) || 8);
+  const fit = arg("fit", null), seconds = Math.max(1, +arg("seconds", 5) || 5);
   const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
   const { createGame } = createRequire(import.meta.url)(path.join(ROOT, "tools/lib/game-vm.cjs"));
   const g = await createGame({ track, carMeshes: false, storage: { tyreWear: "real" } });

@@ -6,7 +6,7 @@
 //
 //   node tools/docs/hunt-note.mjs --mode perf [--title "..."] [--findings rows.json] [--date YYYY-MM-DD] [--sha <sha>]
 //        [--write] [--json]
-//   rows.json: [{ "repro": "...", "at": "js/game.js:12", "mechanism": "...", "impact": "black", "fix": "...",
+//   rows.json: [{ "repro": "...", "at": "<file>:<line>", "mechanism": "...", "impact": "black", "fix": "...",
 //                 "test": "...", "measured": true }, ...]   impact: crash | black | freeze | hitch | leak | noise
 // Prints the markdown (or writes it with --write; an existing note is never overwritten). The date defaults to
 // today in Pacific time, the sha to HEAD. A row without `measured: true` gets `est.` (SKILL.md: a number without

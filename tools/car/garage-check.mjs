@@ -9,7 +9,7 @@
 // source names a `js/…` file changed against --base (committed, staged, unstaged and untracked); `--all` runs every
 // extra. The browser specs (parts-catalog, parts-physics) stay on the PR's CI (AGENTS.md rule 5).
 //
-//   node tools/car/garage-check.mjs                 # changed vs origin/claude/f1-game-project-26h3ng
+//   node tools/car/garage-check.mjs                 # changed vs origin/<deploy>
 //   node tools/car/garage-check.mjs --all
 //   node tools/car/garage-check.mjs --plan --json   # print the commands, run nothing
 //   node tools/car/garage-check.mjs --base HEAD~1
@@ -19,13 +19,14 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../lib/is-main.mjs";
+import { DEPLOY_BRANCH } from "../lib/repo.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const HELP = `garage-check — garage node gates before any browser
 
   node tools/car/garage-check.mjs [--base <ref>] [--all] [--plan] [--json]
 
-  --base  git ref the changed paths are taken against (default origin/claude/f1-game-project-26h3ng)
+  --base  git ref the changed paths are taken against (default origin/<deploy>)
   --all   run every extra livery/crest test, not only the ones the change touches
   --plan  print the commands and why, run nothing
 
@@ -66,7 +67,7 @@ function changedFiles(base) {
 function main(argv) {
   if (argv.includes("--help") || argv.includes("-h")) { console.log(HELP); return; }
   const i = argv.indexOf("--base");
-  const base = i >= 0 ? argv[i + 1] : "origin/claude/f1-game-project-26h3ng";
+  const base = i >= 0 ? argv[i + 1] : `origin/${DEPLOY_BRANCH}`;
   const all = argv.includes("--all"), json = argv.includes("--json");
   const changed = all ? [] : changedFiles(base);
   const extraRefs = Object.fromEntries(EXTRAS.filter((f) => fs.existsSync(path.join(ROOT, f)))

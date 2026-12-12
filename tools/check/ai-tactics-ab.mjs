@@ -20,6 +20,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../lib/is-main.mjs";
+import { argReader } from "../lib/cli-args.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const HELP = `ai-tactics-ab — before/after AI racecraft deltas over the same circuits and seeds (Node VM)
@@ -87,19 +88,19 @@ function print(rows, json) {
   }
 }
 
-function flag(argv, name, dflt) { const i = argv.indexOf(`--${name}`); return i >= 0 && i + 1 < argv.length ? argv[i + 1] : dflt; }
 const readJson = (f) => JSON.parse(fs.readFileSync(f, "utf8"));
 function writeJson(f, v) { fs.mkdirSync(path.dirname(path.resolve(f)), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 1)); }
 
 function main(argv) {
   if (!argv.length || argv.includes("--help") || argv.includes("-h")) { console.log(HELP); return; }
+  const arg = argReader(argv, { prefix: "--", stop: "--" });
   const json = argv.includes("--json");
   const cmp = argv.indexOf("--compare");
   if (cmp >= 0) { print(diffSaved(readJson(argv[cmp + 1]), readJson(argv[cmp + 2])), json); return; }
-  const save = flag(argv, "save", null), against = flag(argv, "against", null);
+  const save = arg("save", null), against = arg("against", null);
   if (save) {
-    const cfg = { tracks: flag(argv, "track", "monza,spa").split(",").filter(Boolean), laps: +flag(argv, "laps", 3), runs: +flag(argv, "runs", 5),
-      seed: +flag(argv, "seed", 1), wear: flag(argv, "wear", "off") };
+    const cfg = { tracks: arg("track", "monza,spa").split(",").filter(Boolean), laps: +arg("laps", 3), runs: +arg("runs", 5),
+      seed: +arg("seed", 1), wear: arg("wear", "off") };
     writeJson(save, runTactics(cfg));
     console.log(`ai-tactics-ab: baseline saved to ${save} (${cfg.tracks.join(",")}, ${cfg.laps} laps x ${cfg.runs} runs); edit, then --against ${save}`);
     return;
@@ -107,7 +108,7 @@ function main(argv) {
   if (!against) throw new Error("ai-tactics-ab: pass --save, --against or --compare (see --help)");
   const base = readJson(against);
   const now = runTactics(base.config);
-  const out = flag(argv, "out", null);
+  const out = arg("out", null);
   if (out) writeJson(out, now);
   print(diffSaved(base, now), json);
 }
