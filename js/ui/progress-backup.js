@@ -8,12 +8,13 @@
    - ghosts: per circuit/context id, the faster valid trace, inside Ghost's 512 KiB budget;
    - onboarding: a mark seen on either device stays seen;
    - ttMedals: per circuit × record class, the better TT medal (#9564);
-   - circuits: CustomTracks.importCollection, existing designs win. Registry checks only (sanitize,
-     loop bound, TrackDef build), with no TrackValidate gate: a design that fails today's track rules
-     is kept, never dropped, and CustomTracks.judgeStored flags it stale ("fix it in TRACK DESIGNER"),
-     the same as an older stored design. A backup never loses a circuit to a rule change.
+   - circuits: screened ONE DESIGN AT A TIME (#11226): a design that fails CustomTracks.sanitize, or
+     TrackValidate.check when the lazy editor bundle is resident, is skipped and named with its reason
+     in circuitNote; the rest go through CustomTracks.importCollection (existing designs win). With the
+     editor not loaded, judgeStored flags a stale design once the stored designs are re-checked.
    Old settings files without `progress` still import. Career, the season save itself, photos and
-   replays are not here. Needs GameStore at call time; SeasonCal and CustomTracks are optional. */
+   replays are not here. Needs GameStore at call time; SeasonCal, CustomTracks and TrackValidate
+   are optional. */
 const ProgressBackup = (function () {
 "use strict";
 
@@ -24,6 +25,7 @@ const ID_RE = /^[\x20-\x7E]{1,256}$/;
 const isObj = M4.isObj;
 const nonNegInt = (v) => Number.isInteger(v) && v >= 0;
 const store = () => (typeof GameStore !== "undefined" && GameStore.store) || null;
+const customTracks = () => (typeof CustomTracks !== "undefined" && CustomTracks) || null;
 const clone = (v) => SaveMigrate.cloneJson(v);
 
 function ghostIdOk(id) {
@@ -122,9 +124,10 @@ function collect() {
     const v = s.get(k, null);
     if (nonNegInt(v) && v > 0) out[k] = v;
   }
-  if (typeof CustomTracks !== "undefined" && CustomTracks.exportCollection) {
+  const ct = customTracks();
+  if (ct && ct.exportCollection) {
     try {
-      const c = CustomTracks.exportCollection();
+      const c = ct.exportCollection();
       if (c && Array.isArray(c.items) && c.items.length) out.circuits = clone(c);
     } catch (_) { /* a broken registry exports nothing rather than failing the file */ }
   }
@@ -261,22 +264,55 @@ function apply(bag) {
   flag("pitTaught", (a, b) => (Math.max(a, b) ? 1 : 0));
 
   if ("circuits" in bag) {
-    if (typeof CustomTracks === "undefined" || !CustomTracks.importCollection) r.skipped++;
+    const ct = customTracks();
+    if (!ct || !ct.importCollection) r.skipped++;
     else {
+      const { coll, dropped } = screenCircuits(ct, bag.circuits);
       let res = null;
-      // No validator, deliberately: see the header (#11226).
-      try { res = CustomTracks.importCollection(bag.circuits); } catch (_) { res = null; }
+      try { res = ct.importCollection(coll); } catch (_) { res = null; }
+      const notes = [];
       if (!res || !res.ok) {
         r.rejected++;
-        r.circuitNote = res && res.reason === "full" ? "Custom circuits omitted (library limit " + res.limit + ")"
-          : "Custom circuits omitted (" + ((res && res.reason) || "unavailable") + ")";
+        notes.push(res && res.reason === "full" ? "Custom circuits omitted (library limit " + res.limit + ")"
+          : "Custom circuits omitted (" + ((res && res.reason) || "unavailable") + ")");
       }
       else if (!res.durable) r.failed++;
       else if (res.added || res.retried) r.applied++;
-      else r.skipped++;
+      else if (!dropped.length) r.skipped++;
+      if (dropped.length) {
+        r.rejected += dropped.length;
+        const shown = dropped.slice(0, NOTE_NAMES), more = dropped.length - shown.length;
+        notes.push("Custom circuits skipped: " + shown.join("; ") + (more > 0 ? "; +" + more + " more" : ""));
+      }
+      if (notes.length) r.circuitNote = notes.join(" · ");
     }
   }
   return r;
+}
+
+/** One design at a time: a row that sanitize refuses or TrackValidate (when resident) judges RED is
+ *  dropped and named, so one stale design never refuses the whole collection (#11226). A malformed
+ *  envelope passes through for importCollection to refuse. */
+const NOTE_NAMES = 5;
+function screenCircuits(ct, raw) {
+  if (!raw || !Array.isArray(raw.items) || !ct.sanitize) return { coll: raw, dropped: [] };
+  const check = typeof TrackValidate !== "undefined" && TrackValidate.check;
+  const items = [], dropped = [];
+  raw.items.forEach((row, i) => {
+    let it = null, why = null;
+    try { it = ct.sanitize(row); } catch (_) { it = null; }
+    if (!it) why = "unreadable or out of bounds";
+    else if (check) {
+      try {
+        const v = check(it), bad = !v.ok && v.issues.find((x) => x.level === "red");
+        if (!v.ok) why = (bad && bad.msg) || "cannot be built";
+      } catch (_) { why = "cannot be checked"; }
+    }
+    if (!why) { items.push(row); return; }
+    const label = it && it.name ? it.name : (isObj(row) && typeof row.name === "string" && row.name.trim().slice(0, 40)) || "circuit " + (i + 1);
+    dropped.push(label + " (" + why + ")");
+  });
+  return { coll: dropped.length ? Object.assign({}, raw, { items }) : raw, dropped };
 }
 
 return Object.freeze({ collect, apply, ghostOk });

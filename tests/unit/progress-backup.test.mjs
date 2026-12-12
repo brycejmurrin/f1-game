@@ -211,27 +211,36 @@ test("custom circuits travel in their apex26.tracks collection and merge through
   assert.deepEqual(b.P.apply({ circuits: { format: "apex26.tracks", v: 9, items: [] } }), { applied: 0, skipped: 0, rejected: 1, failed: 0, circuitNote: "Custom circuits omitted (format)" });
 });
 
-test("a restored design failing TrackValidate is kept and flagged stale, never dropped, even with the editor resident", async () => {
-  // H2 (#11226): a backup restore runs registry checks only. A design that fails today's track
-  // rules is restored beside the valid ones, and judgeStored flags it, the same as an older stored design.
+test("restore screens circuits one design at a time: the good one lands, the bad one is skipped and named (#11226)", async () => {
   const ok = design({ name: "GOOD LOOP", pts: ellipse(36, 820, 500) });
   const short = design({ name: "TOO SHORT", pts: ellipse(36, 300, 200) });
+  const file = viaFile({ format: "apex26.tracks", v: 1, items: [short, ok] });
   const dst = bootEditor();
   const V = dst.ctx.TrackValidate;
   assert.equal(V.check(ok).ok, true, "fixture: a raceable loop");
   assert.equal(V.check(short).ok, false, "fixture: fails today's track rules");
-  // TrackValidate is resident on the restoring device: the restore still does not gate on it.
+  // Editor resident: the bad design never refuses the collection.
   const b = device({}, { CustomTracks: dst.C, TrackValidate: V });
-  assert.deepEqual(b.P.apply({ circuits: viaFile({ format: "apex26.tracks", v: 1, items: [ok, short] }) }), { applied: 1, skipped: 0, rejected: 0, failed: 0 });
-  const byName = new Map(Array.from(dst.C.list(), (it) => [it.name, it]));
-  assert.deepEqual(Array.from(byName.keys()).sort(), ["GOOD LOOP", "TOO SHORT"], "both designs restored");
-  assert.equal(dst.C.stale(byName.get("TOO SHORT").id), null, "not judged before the sweep");
+  const r = b.P.apply({ circuits: file });
+  assert.deepEqual({ ...r, circuitNote: undefined }, { applied: 1, skipped: 0, rejected: 1, failed: 0, circuitNote: undefined });
+  assert.match(r.circuitNote, /^Custom circuits skipped: TOO SHORT \(.+\)$/, "the note names the skipped design and why");
+  assert.deepEqual(Array.from(dst.C.list(), (it) => it.name), ["GOOD LOOP"], "only the good design is restored");
+  // An unreadable row is skipped by position, not a refusal of the rest.
+  const odd = bootEditor();
+  const r2 = device({}, { CustomTracks: odd.C, TrackValidate: odd.ctx.TrackValidate }).P.apply({ circuits: viaFile({ format: "apex26.tracks", v: 1, items: [ok, { pts: [] }] }) });
+  assert.equal(r2.applied, 1); assert.equal(r2.rejected, 1);
+  assert.match(r2.circuitNote, /circuit 2 \(unreadable/);
+  // Editor bundle not loaded: registry checks admit both, and judgeStored flags only the bad one.
+  const lazy = bootEditor();
+  assert.deepEqual(device({}, { CustomTracks: lazy.C }).P.apply({ circuits: file }), { applied: 1, skipped: 0, rejected: 0, failed: 0 });
+  const byName = new Map(Array.from(lazy.C.list(), (it) => [it.name, it]));
+  assert.deepEqual(Array.from(byName.keys()).sort(), ["GOOD LOOP", "TOO SHORT"]);
   // The sweep's ensureEditor resolves once the lazy bundle "loads" (bootEditor already evaluated it).
-  dst.ctx.ApexRoster = { LAZY_EDITOR: ["js/editor/validate.js"] };
-  dst.C.create({ soundOn: false }, { load: async () => true });
-  assert.equal(await dst.C.judgeStored(), 2);
-  assert.ok(dst.C.stale(byName.get("TOO SHORT").id), "judgeStored flags the failing design");
-  assert.equal(dst.C.stale(byName.get("GOOD LOOP").id), null, "the valid design is not flagged");
+  lazy.ctx.ApexRoster = { LAZY_EDITOR: ["js/editor/validate.js"] };
+  lazy.C.create({ soundOn: false }, { load: async () => true });
+  assert.equal(await lazy.C.judgeStored(), 2);
+  assert.ok(lazy.C.stale(byName.get("TOO SHORT").id), "judgeStored flags the failing design");
+  assert.equal(lazy.C.stale(byName.get("GOOD LOOP").id), null);
 });
 
 test("circuit-only restore counts the registry's duplicate-write retry by durability", () => {
