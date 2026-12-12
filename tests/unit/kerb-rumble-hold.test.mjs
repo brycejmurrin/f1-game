@@ -145,6 +145,8 @@ test("GameAudio.rumble stays gated through onKerb flicker inside kerb hold", asy
     legacyRumble.push(1);
     return origRumble.call(this);
   };
+  GameAudio.rumble();
+  assert.equal(legacyRumble.length, 0, "rumble before setEngine is muted when KerbRumble is attached");
   eng(true, 0);
   eng(false, 0.02);
   assert.equal(GameAudio.kerbSpray().kerbLive, true);

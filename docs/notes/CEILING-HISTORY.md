@@ -2,7 +2,8 @@
 
 ## 2026-12-11 — PR #11141 (cursor/kerb-rumble-a4f61b): kerbLive from inspect after KerbRumble.update (#11138)
 
-`js/audio/engine.js lines` 2644 → **2648** (+4). Deliberate raise past the absorb: read `kerbLive` from `KerbRumble.inspect()` after `update` so the sticky hold gates legacy `rumble()`.
+`js/audio/engine.js lines` 2644 → **2649** (+5). Deliberate raise past the absorb: `kerbLive` from `KerbRumble.inspect()` after `update`, plus `rumble()` skipped when the KerbRumble graph is attached (setEngine runs after `updateCar`).
+`(tree) typeofGuards` 2312 → **2313** (+1). Deliberate raise past the absorb: guarded `KerbRumble` reference in `rumble()`.
 Fragment: `ratchets.d/cursor--kerb-rumble-a4f61b.json`.
 
 ## 2026-12-11 — PR #11123 (cursor/audio-mix-others-a3f821): Issue #11116 MIX WITH OTHER APPS

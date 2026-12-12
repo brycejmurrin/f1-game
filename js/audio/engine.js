@@ -2288,10 +2288,11 @@ var GameAudio = (function () {
     blip(95, "square", 0.14, 0.01, 0.1, 60);
   }
 
-  // Legacy kerb one-shot. While the continuous kerb layer is live (onKerb from
-  // setEngine), this is a no-op so the 70 ms re-arm in game.js does not stack.
+  // Legacy kerb one-shot. KerbRumble owns kerb SFX when attached (setEngine runs
+  // after updateCar in game.js, so kerbLive is not set yet on the entry frame).
   function rumble() {
     if (kerbLive) return;
+    if (kerbGain && typeof KerbRumble !== "undefined" && sfxOk()) return;
     noise(0.09, 0.05, 320);
   }
 
