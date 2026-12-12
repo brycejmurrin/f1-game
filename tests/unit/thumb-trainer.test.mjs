@@ -131,8 +131,8 @@ test("Escape and BACK are one door, and closing puts the title, HUD and dock bac
 });
 
 // #7406: a run cut short by a frame gap (the app backgrounded) scored only the samples before it and saved a false best.
-function runHarness(ctx2d) {
-  const dom = makeDom(), store = new Map(), frames = [], clock = { now: 1000 };
+function runHarness(ctx2d, seed) {
+  const dom = makeDom(), store = new Map(seed ? [["apex26.thumbTrainer.best", seed]] : []), frames = [], clock = { now: 1000 };
   let timeouts = [];
   const sb = { Math, Object, Array, Map, Set, JSON, Promise, String, Number, document: dom.document, devicePixelRatio: 1, innerWidth: 852, innerHeight: 393,
     Log: { info() {}, warn() {} }, localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)) },
@@ -167,6 +167,24 @@ test("a run interrupted by a frame gap is dropped unscored; a full run still sav
   while (h.s.state().running && n++ < 2000) h.frame(16);
   assert.equal(h.s.state().running, false);
   assert.ok(h.TT.readBest().T6 > 0, "a normal run still scores and saves its best");
+});
+
+test("a best key holding a primitive, an array or a bad score never throws in finish() (#11304 H2)", () => {
+  // The key is a raw save family, so a backup import can carry any JSON: "5" parsed to a number and
+  // finish()'s best[name] = … threw in strict mode; a string score painted "best NaN%".
+  for (const seed of ["5", '"x"', "[]", "null", '{"T6":"x","track":7}', '{"track":{"lap":"x","T6":0.5}}']) {
+    const h = runHarness(null, seed);
+    h.go();
+    let n = 0;
+    assert.doesNotThrow(() => { while (h.s.state().running && n++ < 2000) h.frame(16); }, seed);
+    assert.equal(h.s.state().running, false, seed);
+    const best = h.TT.readBest();
+    assert.ok(Number.isFinite(best.T6) && best.T6 > 0, `${seed}: a finite best is saved`);
+    assert.ok(!("track" in best) || (best.track && typeof best.track === "object"), `${seed}: a bad track table is dropped`);
+    if (best.track) assert.ok(Object.values(best.track).every(Number.isFinite), `${seed}: only finite track scores survive`);
+    assert.doesNotMatch(h.dom.byId("tt-score")?.textContent || "", /NaN/, seed);
+    h.s.close();
+  }
 });
 
 test("hiding the page mid-run drops the run unscored (#7406)", () => {
