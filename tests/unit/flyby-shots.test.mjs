@@ -344,8 +344,9 @@ test("#1575: boundaries drive a 150 ms dip, slower under reduced motion, and exp
   ];
   assert.deepEqual([...F.boundaries(shots)], [0.25, 0.5]);
   F.setDuration(20000);
-  const normal = F.presentation(0.25, shots, false);
-  const reduced = F.presentation(0.25, shots, true);
+  // presentation() returns one pooled object (#11403 F2): copy before the next call.
+  const normal = { ...F.presentation(0.25, shots, false) };
+  const reduced = { ...F.presentation(0.25, shots, true) };
   assert.equal(normal.dipMs, 150);
   assert.equal(reduced.dipMs, 300);
   assert.equal(normal.dip, 1, "the dip peaks exactly at the cut");
@@ -368,8 +369,19 @@ test("perf P6: presentation() given solve()'s shotAt result is identical to comp
   const shots = [{ id: "wide", dur: 0.25 }, { id: "turn", dur: 0.25 }, { id: "wide2", dur: 0.5 }];
   for (const list of [shots, F.DEFAULT, null]) for (let i = 0; i <= 64; i++) for (const r of [false, true]) {
     const u = i / 64;
-    assert.deepEqual(F.presentation(u, list, r, F.shotAt(u, list)), F.presentation(u, list, r), `u=${u} reduced=${r}`);
+    assert.deepEqual({ ...F.presentation(u, list, r, F.shotAt(u, list)) }, { ...F.presentation(u, list, r) }, `u=${u} reduced=${r}`);
   }
+});
+
+test("#11403 F2: presentation() reuses one pooled object across solves", () => {
+  const F = loadFlybyRuntime();
+  F.setDuration(20000);
+  const shots = [{ id: "wide", dur: 0.25 }, { id: "turn", dur: 0.25 }, { id: "wide2", dur: 0.5 }];
+  const a = F.presentation(0.1, shots, false), b = F.presentation(0.25, shots, true);
+  assert.strictEqual(a, b, "no per-frame allocation");
+  assert.equal(b.dipMs, 300, "the pooled object carries the latest solve");
+  assert.equal(b.dip, 1);
+  assert.equal(F.cornerTurn, undefined, "the test-only cornerTurn re-export is gone; read FlybyMarks.cornerTurn");
 });
 
 test("perf P6: solve() resolves the reduce-motion media query once, not every frame", async () => {
@@ -807,9 +819,9 @@ test("a corner ROLE lands on a real corner, not a kink or a chicane flick", asyn
   // mid 21, montreal late 42 of 75 swept (a chicane).
   const cases = { mont_tremblant: "first", sochi: "first", jeddah: "late", buenos_aires: "mid", montreal: "late" };
   const bad = await withFleet(Object.keys(cases), (id, track, g) => {
-    const F = g.sandbox.FlybySeq, out = [];
+    const F = g.sandbox.FlybySeq, M = g.sandbox.FlybyMarks, out = [];
     for (const role of ["first", "mid", "late"]) {
-      const t = F.cornerTurn(track, F.cornerS(track, role));
+      const t = M.cornerTurn(track, F.cornerS(track, role));
       const deg = (a) => (a * 180 / Math.PI).toFixed(0);
       if (t.net < 35 * Math.PI / 180) out.push(`${id} ${role}: turns ${deg(t.net)} deg net`);
       else if (t.swept > 1.5 * t.net && t.net < 45 * Math.PI / 180) out.push(`${id} ${role}: a chicane, ${deg(t.net)} of ${deg(t.swept)} deg`);
@@ -1524,7 +1536,7 @@ for (const id of CIRCUITS) {
       const corners = [];
       for (let n = 1; n <= 12; n++) {
         const s = F.cornerS(track, n);
-        corners.push([s, F.cornerTurn(track, s), F.cornerSide(track, n)]);
+        corners.push([s, g.sandbox.FlybyMarks.cornerTurn(track, s), F.cornerSide(track, n)]);
       }
       const snap = {
         lm, base: lm.map((r) => F.lmBase(track, r)), bounds: F.bounds(track), corners,

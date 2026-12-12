@@ -473,9 +473,10 @@ const ReplayBuf = (function () {
       try { const ok = await PhotoStudio.contactSheet(times, seek, cancelled); if (cancelled()) return false; say("Contact sheet PNG download requested."); return ok; }
       catch (e) { say(sheetCancelled || (typeof PhotoStudio.shareCancelled === "function" && PhotoStudio.shareCancelled(e)) ? "Capture cancelled." : "Contact sheet unavailable. Try again."); Log.warn("ui", "Contact sheet failed", e); return false; }
       finally {
-        if (owns()) {
-          seek(saved.t); scrubPlaying = saved.playing; scrubRate = saved.rate;
-        }
+        // A throwing restore seek must not skip the dock reset (#11403 F1).
+        try {
+          if (owns()) { seek(saved.t); scrubPlaying = saved.playing; scrubRate = saved.rate; }
+        } catch (e) { Log.warn("ui", "Contact sheet restore failed", e); }
         if (generation === sheetGeneration) { sheetBusy = false; paintDock(); }
       }
     }

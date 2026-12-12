@@ -154,7 +154,7 @@ const FlybySeq = (function () {
   const viaStore = (fn) => function (track, a, b, c, d) { adopt(track); return fn(track, a, b, c, d); };
 
   // Landmarks, bounds and corners live in js/camera/flyby-marks.js (#9278 m1), loaded just before this file.
-  const { landmarks, lmBase, lmH, lmMid, bounds, lmFace, lmNear, lmDist, cornerS, cornerTurn, cornerSide, bindCorners, shotCorner,
+  const { landmarks, lmBase, lmH, lmMid, bounds, lmFace, lmNear, lmDist, cornerS, cornerSide, bindCorners, shotCorner,
     LM_MIN_SIZE, LM_SPAN, LM_REACH, LM_REACH_MIN } = FlybyMarks;
 
   const wrapS = (track, s) => TrackSpace.wrapS(track, s);
@@ -963,6 +963,8 @@ const FlybySeq = (function () {
   }
   const DIP_MS = 150, REDUCED_DIP_MS = 300;
   // `on` (optional): the caller's shotAt(u, shots).
+  // Pooled (#11403 F2): solve() calls this every flyby frame; callers read it at once.
+  const _pres = { dip: 0, dipMs: DIP_MS, sectors: 0 };
   function presentation(u, shots, reduced, on) {
     if (!on) on = shotAt(u, shots);
     const cuts = boundaries(shots);
@@ -970,11 +972,10 @@ const FlybySeq = (function () {
     for (const cut of cuts) near = Math.min(near, Math.abs((+u || 0) - cut) * _flyS * 1000);
     const dipMs = reduced ? REDUCED_DIP_MS : DIP_MS;
     const id = on.id || "";
-    return {
-      dip: near < dipMs ? 1 - near / dipMs : 0,
-      dipMs,
-      sectors: id === "wide" ? on.t : (/^wide/.test(id) ? 1 : 0),
-    };
+    _pres.dip = near < dipMs ? 1 - near / dipMs : 0;
+    _pres.dipMs = dipMs;
+    _pres.sectors = id === "wide" ? on.t : (/^wide/.test(id) ? 1 : 0);
+    return _pres;
   }
   function swayAt(shot, t, reduced) {
     if (reduced || !(shot && shot.sway > 0)) return 0;
@@ -1663,7 +1664,7 @@ const FlybySeq = (function () {
   return {
     solve: viaStore(solve), shotAt, warmProgress, airCorner, reset,
     landmarks, bounds, lmBase, landmarkFallback: viaStore(landmarkFallback), planShot: viaStore(planShot),
-    anchorS, posePoint, cornerS, cornerSide, cornerTurn,
+    anchorS, posePoint, cornerS, cornerSide,
     poseFromWorld, shotFromView, select, whenMatch, vary, setPlayerSlot, slotIndex, slotKnown, withoutSlot, withoutGrid, countdownCue,
     bindCorners: viaStore(bindCorners), warm: viaStore(warm), cancelWarm, setDuration, planSteps: viaStore(planSteps),
     boundaries, presentation, syncPresentation, swayAt, setHeroCars, driveHero: viaStore(driveHero), rollHero: viaStore(rollHero), gridProgress,
