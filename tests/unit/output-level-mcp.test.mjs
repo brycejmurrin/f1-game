@@ -11,7 +11,7 @@ import { cleanEnv } from "../helpers/clean-env.mjs";
 import { readLock, CORRUPT_LOCK_STALE_MS } from "../../tools/mcp/job-admission.mjs";
 
 const gateway = fileURLToPath(new URL('../../tools/mcp/output-level-mcp.mjs', import.meta.url));
-const { withoutDefaultHints, browserProcesses, onlyAboutBlank, SERVER_PREFACES } = await import(new URL('../../tools/mcp/output-level-mcp.mjs', import.meta.url));
+const { withoutDefaultHints, browserProcesses, onlyAboutBlank, SERVER_PREFACES, LISTED_TOOLS } = await import(new URL('../../tools/mcp/output-level-mcp.mjs', import.meta.url));
 const fixture = String.raw`
 const {createInterface}=require('node:readline');
 let calls=0;
@@ -608,6 +608,70 @@ function browserHarness(t) {
   const h = harness(t, browserFixture, 'playwright-official', [], { ...cleanEnv(), APEX_BROWSER_LOCK: 'scratch/lease.lock', APEX_PW_CDP: '' });
   return { ...h, lock: path.join(h.root, 'scratch/lease.lock') };
 }
+
+// #11182: what each browser server lists. A change here is a listing-cost change: re-measure with
+// `node tools/mcp/mcp-listing-cost.mjs --json` (docs/notes/MCP-CONDENSE-2026-12-12.md).
+test('the listing allow-lists are pinned (#11182)', () => {
+  assert.deepEqual(LISTED_TOOLS['chrome-devtools'], [
+    'click', 'close_heapsnapshot', 'close_page', 'compare_heapsnapshots', 'emulate', 'evaluate_script',
+    'get_console_message', 'get_heapsnapshot_class_nodes', 'get_heapsnapshot_duplicate_strings',
+    'get_heapsnapshot_retaining_paths', 'get_heapsnapshot_summary', 'get_network_request', 'lighthouse_audit',
+    'list_console_messages', 'list_network_requests', 'list_pages', 'navigate_page', 'new_page',
+    'performance_analyze_insight', 'performance_start_trace', 'performance_stop_trace', 'press_key',
+    'select_page', 'take_heapsnapshot', 'take_screenshot', 'take_snapshot', 'wait_for',
+  ]);
+  assert.deepEqual(LISTED_TOOLS['playwright-official'], [
+    'browser_close', 'browser_drag', 'browser_evaluate', 'browser_find', 'browser_navigate',
+    'browser_network_request', 'browser_resize', 'browser_run_code_unsafe', 'browser_snapshot',
+    'browser_tabs', 'browser_take_screenshot',
+  ]);
+  assert.deepEqual(Object.keys(LISTED_TOOLS).sort(), ['chrome-devtools', 'playwright-official'], 'other servers list everything');
+});
+
+const tailFixture = String.raw`
+const {createInterface}=require('node:readline');
+function send(m){process.stdout.write(JSON.stringify(m)+'\n')}
+const tools=['browser_navigate','browser_close','browser_click','browser_hover'].map(name=>({name,description:name+' tool',inputSchema:{type:'object',properties:{ref:{type:'string'}}}}));
+createInterface({input:process.stdin}).on('line',line=>{
+ const m=JSON.parse(line);
+ if(m.method==='tools/list') return send({jsonrpc:'2.0',id:m.id,result:{tools}});
+ if(m.method!=='tools/call') return;
+ send({jsonrpc:'2.0',id:m.id,result:{content:[{type:'text',text:'ran '+m.params.name}],structuredContent:{name:m.params.name,args:m.params.arguments}}});
+});
+`;
+
+test('a hidden tool is unlisted yet runs through tool_call, with the browser lease and output level (#11182)', async t => {
+  const h = harness(t, tailFixture, 'playwright-official', [], { ...cleanEnv(), APEX_BROWSER_LOCK: 'scratch/lease.lock', APEX_PW_CDP: '' });
+  const lock = path.join(h.root, 'scratch/lease.lock');
+  const tools = (await h.request('list', 'tools/list')).result.tools;
+  assert.deepEqual(tools.map(x => x.name), ['browser_navigate', 'browser_close', 'output_read', 'release_browser', 'tool_call']);
+  const dispatch = tools.at(-1);
+  assert.deepEqual(dispatch.inputSchema.properties.tool.enum, ['browser_click', 'browser_hover']);
+  assert.deepEqual(dispatch.inputSchema.required, ['tool']);
+
+  const described = (await h.call('describe', 'tool_call', { tool: 'browser_hover', describe: true })).result.structuredContent;
+  assert.equal(described.tool, 'browser_hover');
+  assert.equal(described.description, 'browser_hover tool');
+  assert.deepEqual(described.inputSchema.properties.ref, { type: 'string' });
+  assert.ok(!fs.existsSync(lock), 'describing never reserves the browser');
+
+  const ran = (await h.call('click', 'tool_call', { tool: 'browser_click', args: { ref: 'e7' }, outputLevel: 'full' })).result;
+  assert.deepEqual(ran.structuredContent, { name: 'browser_click', args: { ref: 'e7' } }, 'the target runs with its own args; the level key is not forwarded');
+  assert.ok(fs.existsSync(lock), 'a dispatched browser call reserves the lease like a direct one');
+
+  // Hidden is a listing filter only: the name still works directly (mcp-cli.mjs, cdmcp-*.py).
+  assert.equal((await h.call('direct', 'browser_hover', { ref: 'e1' })).result.structuredContent.name, 'browser_hover');
+  const listedViaDispatch = await h.call('listed', 'tool_call', { tool: 'browser_navigate' });
+  assert.equal(listedViaDispatch.error.code, -32602, 'a listed tool is called directly, not dispatched');
+  assert.equal((await h.call('unknown', 'tool_call', { tool: 'nope' })).error.code, -32602);
+  assert.equal((await h.call('badargs', 'tool_call', { tool: 'browser_click', args: [1] })).error.code, -32602);
+});
+
+test('a server without an allow-list lists every tool and gets no tool_call (#11182)', async t => {
+  const h = harness(t, tailFixture, 'fixture');
+  const names = (await h.request('list', 'tools/list')).result.tools.map(x => x.name);
+  assert.deepEqual(names, ['browser_navigate', 'browser_close', 'browser_click', 'browser_hover', 'output_read']);
+});
 
 test('a cancelled playwright browser call no longer pins the lease: a later close releases it (#8560)', async t => {
   const h = browserHarness(t);

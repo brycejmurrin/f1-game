@@ -37,7 +37,27 @@ export const SERVER_PREFACES = {
   'playwright-official': 'Host browser (browser_*): menus and HUD (owner iPhone 15: debug-chrome phone-landscape, 852x393@3x) at http://127.0.0.1:3456/ (`node tools/serve.mjs`). browser_find beats a full snapshot. browser_close or release_browser before apex_* browser tools; never beside chrome-devtools.',
   'chrome-devtools': 'Live canvas over DevTools: __apex hooks (__apex.agentHelp() lists them), console, network, traces, heap, at http://127.0.0.1:3456/ (`node tools/serve.mjs`). One browser at a time: never beside a Playwright run or the host browser_*. release_browser frees the lock (close_page keeps the last tab).',
 };
-export const GATEWAY_INSTRUCTIONS = 'Output gateway: outputLevel=compact(default)|diagnostic|full is presentation only. output_read rereads artifact.path (structuredContent or _meta["apex/agent-output"]): page bytes, collection rows at pointer, or original (outputLevel full; needed if page.requiresReplay).';
+// The upstream tools a server LISTS (#11182, docs/notes/MCP-CONDENSE-2026-12-12.md): every schema-loading
+// client pays each listed entry. The rest stay callable by name (mcp-cli.mjs, cdmcp-*.py, the gateway's own
+// browser_tabs / browser_close) and through ONE dispatch tool, tool_call {tool, args}. An upstream tool not
+// named here (a new release's) is hidden, never lost. The gateway's own output_read / release_browser /
+// tool_call are always listed. A server absent from this table lists everything.
+export const LISTED_TOOLS = {
+  'chrome-devtools': [
+    'click', 'close_heapsnapshot', 'close_page', 'compare_heapsnapshots', 'emulate', 'evaluate_script',
+    'get_console_message', 'get_heapsnapshot_class_nodes', 'get_heapsnapshot_duplicate_strings',
+    'get_heapsnapshot_retaining_paths', 'get_heapsnapshot_summary', 'get_network_request', 'lighthouse_audit',
+    'list_console_messages', 'list_network_requests', 'list_pages', 'navigate_page', 'new_page',
+    'performance_analyze_insight', 'performance_start_trace', 'performance_stop_trace', 'press_key',
+    'select_page', 'take_heapsnapshot', 'take_screenshot', 'take_snapshot', 'wait_for',
+  ],
+  'playwright-official': [
+    'browser_close', 'browser_drag', 'browser_evaluate', 'browser_find', 'browser_navigate',
+    'browser_network_request', 'browser_resize', 'browser_run_code_unsafe', 'browser_snapshot',
+    'browser_tabs', 'browser_take_screenshot',
+  ],
+};
+export const GATEWAY_INSTRUCTIONS ='Output gateway: outputLevel=compact(default)|diagnostic|full is presentation only. output_read rereads artifact.path (structuredContent or _meta["apex/agent-output"]): page bytes, collection rows at pointer, or original (outputLevel full; needed if page.requiresReplay).';
 // MCP 2025-06-18 ToolAnnotations defaults; a hint equal to its default says nothing.
 const HINT_DEFAULTS = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true };
 // annotations.title is the older display name; Tool.title, when present, takes precedence, so an equal copy is dropped too.
@@ -252,6 +272,23 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
       _meta: { [BROWSER_WRAPPER_META]: 'release' },
     };
   }
+  // Listing allow-list and the dispatch tool for the hidden tail (#11182).
+  const listed = own(LISTED_TOOLS, server) ? new Set(LISTED_TOOLS[server]) : null;
+  const isHidden = name => !!listed && !listed.has(name);
+  function dispatchName() {
+    let name = 'tool_call';
+    while (schemas.has(name)) name = `_${name}`;
+    return name;
+  }
+  const hiddenNames = () => [...schemas.keys()].filter(isHidden).sort();
+  function dispatchTool() {
+    return {
+      name: dispatchName(),
+      description: `Call or describe an unlisted ${server} tool by name: {tool, args}. {tool, describe:true} returns its description and inputSchema without calling it.`,
+      inputSchema: { type: 'object', required: ['tool'], additionalProperties: false, properties: {
+        tool: { enum: hiddenNames() }, args: { type: 'object' }, describe: { type: 'boolean' }, outputLevel: LEVEL } },
+    };
+  }
   const probes = new Map();
   let probeSeq = 0, releasing, idleTimer;
   const idleMs = idleMsFromEnv();
@@ -435,16 +472,36 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
       armIdle();
     }
     if (message.method === 'tools/call') {
-      const name = message.params?.name;
+      let name = message.params?.name;
       try {
         if (own(message, 'id')) discovering.add(key(message.id));
         await findSchema(name);
-        const args = message.params?.arguments;
+        let args = message.params?.arguments;
         const helpTarget = server === 'apex-tools' && name === 'apex_help' ? args?.tool : undefined;
         // Check every unseen upstream page for a native tool with this name before handling help locally.
         if (helpTarget === retrievalName && !discoveryComplete) await findSchema(retrievalName);
         discovering.delete(key(message.id));
         if (own(message, 'id') && cancelled.delete(key(message.id))) { error(message, -32800, 'Request cancelled before dispatch'); return; }
+        // tool_call: describe a hidden tool here, or rewrite the call to it and run it like any upstream call
+        // (output level, browser lease and presentation all apply to the target).
+        if (listed && name === dispatchName() && !schemas.has(name)) {
+          const call = args && typeof args === 'object' && !Array.isArray(args) ? args : {};
+          const target = call.tool;
+          if (typeof target !== 'string' || !schemas.has(target) || !isHidden(target)) throw new Error(`${name}: ${JSON.stringify(target)} is not an unlisted ${server} tool (listed tools are called directly)`);
+          if (call.args !== undefined && (!call.args || typeof call.args !== 'object' || Array.isArray(call.args))) throw new Error(`${name}: args must be an object`);
+          const { parameter } = schemas.get(target);
+          if (call.describe === true) {
+            const { name: tool, description, inputSchema } = decorate(schemas.get(target).tool);
+            const body = { ok: true, tool, description, inputSchema };
+            const result = presentMcpResult({ content: [{ type: 'text', text: JSON.stringify(body) }], structuredContent: body },
+              { root, tool: `${server}/${name}`, level: validateOutputLevel(call.outputLevel) });
+            if (own(message, 'id')) send({ jsonrpc: '2.0', id: message.id, result });
+            return;
+          }
+          args = { ...call.args, ...(own(call, 'outputLevel') ? { [parameter]: call.outputLevel } : {}) };
+          name = target;
+          message = { ...message, params: { ...message.params, name, arguments: args } };
+        }
         if (ownsLocalBrowser && pagesProbe && name === releaseBrowserName()) {
           const { body, releasedLeaseId } = await releaseOwnedBrowser();
           const result = { content: [{ type: 'text', text: JSON.stringify(body) }], structuredContent: body,
@@ -555,10 +612,11 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
         } else if (request.method === 'tools/list') {
           try { rememberPage(request.cursor, message.result, request.revision); }
           catch (e) { error(message, -32000, e.message); return; }
-          const tools = message.result.tools.map(decorate);
+          const tools = message.result.tools.filter(tool => !isHidden(tool.name)).map(decorate);
           if (message.result.nextCursor === undefined && discoveryComplete) {
             tools.push(retrieval());
             if (ownsLocalBrowser && pagesProbe) tools.push(releaseBrowserTool());
+            if (hiddenNames().length) tools.push(dispatchTool());
           }
           message = { ...message, result: { ...message.result, tools } };
         } else {

@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { sizeListing, estTokens, listServer, preflightServers, formatPreflightLine, usageText } from "../../tools/mcp/mcp-listing-cost.mjs";
-import { SERVER_PREFACES, GATEWAY_INSTRUCTIONS } from "../../tools/mcp/output-level-mcp.mjs";
+import { SERVER_PREFACES, GATEWAY_INSTRUCTIONS, LISTED_TOOLS } from "../../tools/mcp/output-level-mcp.mjs";
 
 const GATEWAY = fileURLToPath(new URL("../../tools/mcp/output-level-mcp.mjs", import.meta.url));
 const FIXTURE = String.raw`
@@ -110,6 +110,32 @@ test("preflight records that server's FAIL line and still probes the next", asyn
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// #11182: the upstream catalogs measured 2026-12-12 (chrome-devtools 45, playwright-official 24 tools), minus
+// what LISTED_TOOLS keeps, must be exactly the tail the issue hides; listed = kept + output_read,
+// release_browser and tool_call.
+const HIDDEN = {
+  "chrome-devtools": ["analyze_heapsnapshot_contexts", "drag", "fill", "fill_form", "get_css_styles", "get_heapsnapshot_details",
+    "get_heapsnapshot_dominators", "get_heapsnapshot_edges", "get_heapsnapshot_object_details", "get_heapsnapshot_retainers",
+    "handle_dialog", "hover", "query_heapsnapshot_objects", "resize_page", "screencast_start", "screencast_stop", "type_text", "upload_file"],
+  "playwright-official": ["browser_click", "browser_console_messages", "browser_drop", "browser_file_upload", "browser_fill_form",
+    "browser_handle_dialog", "browser_hover", "browser_navigate_back", "browser_network_requests", "browser_press_key",
+    "browser_select_option", "browser_type", "browser_wait_for"],
+};
+for (const [server, listedCount] of [["chrome-devtools", 30], ["playwright-official", 14]]) {
+  test(`the gateway lists ${listedCount} ${server} tools of the full catalog (#11182)`, async () => {
+    const names = [...LISTED_TOOLS[server], ...HIDDEN[server]];
+    const catalog = FIXTURE.replace(/const tools=\[[\s\S]*?\];/, `const tools=${JSON.stringify(names.map((name) => ({ name, inputSchema: { type: "object" } })))};`);
+    const env = { ...process.env };
+    delete env.APEX_PW_CDP; delete env.APEX_CDT_BROWSER_URL;
+    const { tools } = await listServer(process.execPath, [GATEWAY, "--server", server, "--", process.execPath, "-e", catalog], { timeoutMs: 15000, env });
+    const listed = tools.map((t) => t.name);
+    assert.equal(tools.length, listedCount, listed.join(","));
+    assert.deepEqual(listed.slice(-3), ["output_read", "release_browser", "tool_call"]);
+    assert.deepEqual(HIDDEN[server].filter((name) => listed.indexOf(name) >= 0), [], "the tail is hidden");
+    assert.deepEqual(tools.at(-1).inputSchema.properties.tool.enum, [...HIDDEN[server]].sort(), "tool_call names exactly the hidden tail");
+  });
+}
 
 test("--help prints a usage block: no shebang, no @doc/@skill lines", () => {
   const r = spawnSync(process.execPath, [fileURLToPath(new URL("../../tools/mcp/mcp-listing-cost.mjs", import.meta.url)), "--help"], { encoding: "utf8" });
