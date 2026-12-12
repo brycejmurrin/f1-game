@@ -175,7 +175,11 @@ const NetSdp = (function () {
     //
     // So group by kind and round-robin. Every kind present keeps at least one
     // slot, and the budget is still MAX_CANDS.
+    // A stack can list one address twice (two foundations, or an IPv4-mapped
+    // v6 line beside its v4 twin): pack one slot per kind+addr+port, or the
+    // duplicates crowd distinct candidates out of the budget (#11329 H4).
     const byKind = new Map();
+    const seen = new Set();
     const re = /^a=candidate:(.+)$/gmi;
     let m;
     while ((m = re.exec(text))) {
@@ -185,6 +189,9 @@ const NetSdp = (function () {
       // Number("abc") is NaN, and NaN fails both range tests — it was packed
       // as port 0. A port is an integer 1..65535 or the candidate is noise.
       if (!c || !Number.isInteger(c.port) || c.port < 1 || c.port > 65535) continue;
+      const key = c.kind + "|" + c.addr.join(".") + "|" + c.port;
+      if (seen.has(key)) continue;
+      seen.add(key);
       if (!byKind.has(c.kind)) byKind.set(c.kind, []);
       byKind.get(c.kind).push(c);
     }
@@ -268,6 +275,10 @@ const NetSdp = (function () {
       if (IS_V6[kind] ? unreachableV6(addr) : (kind !== C_MDNS && addr[0] === 127)) continue;
       cands.push({ kind, addr, port });
     }
+    // pack() writes exactly the struct (pinned since c7fe75f0, 2026-08-13) and
+    // handshake.js slices exactly n bytes, so anything left over is not ours:
+    // refuse it, or two different codes decode to one SDP (#11329 H5).
+    if (o !== bytes.length) return null;
     if (!cands.length) return null;
 
     return [

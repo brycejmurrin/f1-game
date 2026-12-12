@@ -248,6 +248,7 @@ function editor(pieceId = "piece", options = {}) {
   Object.assign(layout, { cardSizing: policy.cardSizing, colors: policy.colors, relativeSize: policy.relativeSize, LIM: policy.LIM, visibilityIds: policy.visibilityIds, visibility: policy.visibility, setVisibility: policy.setVisibility,
     screenBounds: policy.screenBounds, holdArrangePreview(on) { options.onPreviewHold?.(on, ids); }, fit() { stats.fits = (stats.fits || 0) + 1; } });
   if (options.preferences) for (const name of ["arrangeSnapshot", "restoreSnapshot", "endArrangeDraft", "get"]) layout[name] = policy[name];
+  if (options.realSet) layout.set = policy.set;
   if (options.hidden) ids.get(pieceId).hidden = true;
   const ctx = { document: doc, window: viewport,
     RetiredCard: options.previewFinish && { preview: on => options.previewFinish(on, ids) },
@@ -1554,4 +1555,36 @@ test("#7240: a no-op size step adds no undo entry", () => {
   for (let i = 0; i < 5; i++) e.ids.get('hud-arrange-smaller').onclick();   // changes nothing
   e.ids.get('hud-arrange-undo').onclick();
   assert.ok(e.get('map').s > 5, 'one undo steps back over the last REAL change, not a duplicate: ' + e.get('map').s);
+});
+
+test("#11316 H8: Copy panel size from a bank with no width clears the destination's custom width", () => {
+  const rel = (extra) => ({ rel: { x: 0, y: 0, s: 100, ...extra } });
+  const preferences = { hudLayout: { v: 4, broadcast: { other: {} }, byIsland: {
+    left: { broadcast: { other: rel({ width: 40, minHeight: 12, textSize: 120 }) } },
+    right: { broadcast: { other: rel({ s: 120 }) } },
+  } } };
+  const e = editor("rel", { island: "left", preferences, realSet: true, rect: { left: 20, top: 25, width: 160, height: 40 } });
+  e.context("other", "broadcast");
+  e.api.setEditing(true); e.ids.get("hud-arrange-move").onclick(); e.chooseTool("presets");
+  const copy = e.ids.get("hud-arrange-copy-format");
+  assert.equal(copy.hidden, false, "the other bank has a REL entry to copy");
+  copy.onclick();
+  e.ids.get("hud-arrange-done").onclick();
+  const now = plain(preferences.hudLayout.byIsland.left.broadcast.other.rel);
+  assert.equal(now.s, 120, "the size is copied");
+  for (const key of ["width", "minHeight", "textSize"]) assert.equal(key in now, false, key + " is cleared, matching the source bank");
+});
+
+test("#11316 H12: size(+1) on a card metric with the element absent throws nothing and leaves Undo alone", () => {
+  const e = editor("rel", { width: 800, height: 400, rect: { left: 20, top: 25, width: 160, height: 40 } });
+  e.api.setEditing(true);
+  const button = name => e.ids.get("hud-arrange-" + name);
+  button("move").onclick();
+  const metric = button("metric");
+  metric.value = "width"; metric.onchange();
+  const undoBefore = button("undo").disabled, writes = e.writes.length;
+  e.ids.delete("rel");
+  assert.doesNotThrow(() => button("larger").onclick());
+  assert.equal(button("undo").disabled, undoBefore, "no Undo entry for an edit that could not happen");
+  assert.equal(e.writes.length, writes, "nothing written");
 });

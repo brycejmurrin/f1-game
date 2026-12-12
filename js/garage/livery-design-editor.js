@@ -341,8 +341,8 @@ const GarageLiveryDesignEditor = (function () {
         dragging = !!drag;
         try { sync(); } finally { dragging = false; }
       },
-      // Edits since the editor opened: CANCEL arms before it throws them away (setup-sheet.js).
-      dirty: () => JSON.stringify(draft) !== JSON.stringify(h.original()),
+      // Edits since the editor opened (CANCEL arms first); per key, as restore() reorders keys (#11330 H7).
+      dirty: (o = h.original()) => Object.keys({ ...draft, ...o }).some((k) => JSON.stringify(draft[k]) !== JSON.stringify(o[k])),
     });
   }
   return Object.freeze({ attach, attrIf, propIf, label: (id) => LABELS[id] || (typeof LiveryDesign !== "undefined" && LiveryDesign.LABELS && LiveryDesign.LABELS[id]) || id });
