@@ -93,7 +93,7 @@ const HudReadouts = (function () {
   // fascia uses "KPH". Showing both at once read as dual conflicting plates
   // (cockpit shots 2026-10-05: MPH on the LCD + KM/H on the float, or SPD
   // stacked on KPH). Race plates share one short unit: MPH or KPH.
-  const KPH_PER_MPH = 1.609344;
+  // The mile is AppearanceOpts.KPH_PER_MPH, the settings conversion's own (#11466).
   /** "mph" | "kmh" — AppearanceOpts when present, else kmh. */
   function spdUnits() {
     if (typeof AppearanceOpts !== "undefined" && AppearanceOpts && typeof AppearanceOpts.units === "function") {
@@ -118,7 +118,7 @@ const HudReadouts = (function () {
     if (units == null && typeof AppearanceOpts !== "undefined" && AppearanceOpts && typeof AppearanceOpts.speed === "function") {
       n = AppearanceOpts.speed(v);
     } else {
-      n = Math.round((Number.isFinite(v) ? v : 0) / (u === "mph" ? KPH_PER_MPH : 1));
+      n = Math.round((Number.isFinite(v) ? v : 0) / (u === "mph" ? AppearanceOpts.KPH_PER_MPH : 1));
     }
     if (!Number.isFinite(n)) n = 0;
     // Math.max clears JS's -0 (Math.round of (−0.5, 0) → -0; `-0 < 0` is false).
@@ -569,11 +569,11 @@ const HudReadouts = (function () {
     const rear = car.rearUtil * TyreModel.CURVE_PEAK_X / TyreModel.CURVE_HOLD_R;
     return rear > 1 && rear > car.frontUtil ? "slip" : "";
   }
-  // Test seams (read only by tests/unit): spdUnits, KPH_PER_MPH, sectorTimingKind,
+  // Test seams (read only by tests/unit): spdUnits, sectorTimingKind,
   // flagCueKind, paintSectorRow.
   return { inPit, pedalGrip, lapsApart, lapGapText, gapDecimals, fmtGapSec, fmtGap,
     ersState, energy, bbText, blueFlag, lapTrace, speaker, gapClock, gaps,
-    spdUnits, spdUnit, spdDigits, spdPlate, KPH_PER_MPH,
+    spdUnits, spdUnit, spdDigits, spdPlate,
     sectorTimingKind, flagCueKind, paintSectorRow, paintFlag, signedFixed, sectors };
 })();
 Object.freeze(HudReadouts);
