@@ -179,6 +179,34 @@ test("light theme: #title's text-shadow carries no rgba(0,0,0,>=0.5) layer, with
   assert.ok(blackAlpha(block(titleRules, "#title").get("text-shadow")).some((a) => a >= 0.5));
 });
 
+/** A translucent colour as {c, a}: rgba(), `color-mix(in oklab, X p%, transparent)`, var(), else opaque. */
+function paint(value, get) {
+  const v = String(value).trim();
+  let m;
+  if ((m = v.match(/^var\((--[\w-]+)\)$/))) return paint(get(m[1]), get);
+  if ((m = v.match(/^rgba\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*\)$/))) return { c: [+m[1], +m[2], +m[3]], a: +m[4] };
+  if ((m = v.match(/^color-mix\(\s*in oklab\s*,\s*(.+?)\s+([\d.]+)%\s*,\s*transparent\s*\)$/i))) return { c: resolve(m[1], get), a: +m[2] / 100 };
+  return { c: resolve(v, get), a: 1 };
+}
+const over = ({ c, a }, base) => c.map((x, i) => x * a + base[i] * (1 - a));
+
+test("the filled PLAY/PAUSE (.as-tbtn-main) stands off its plate in light AND dark (#11463)", () => {
+  const main = block(cssRules(read("css/tuner.css")), ".as-tbtn-main");
+  const themes = { light: lookup(new Map(), "brand"), dark: (n) => ROOT_DECLS.get(n) };
+  const seen = {};
+  for (const [theme, get] of Object.entries(themes)) {
+    const plate = over(paint(get("--plate"), get), resolve(get("--bg"), get));
+    for (const prop of ["background", "border-color"]) {
+      const r = ratio(over(paint(main.get(prop), get), plate), plate);
+      seen[`${theme} ${prop}`] = r.toFixed(2);
+      assert.ok(r >= 1.15, `${theme}: .as-tbtn-main ${prop} (${main.get(prop)}) is ${r.toFixed(2)}:1 on the plate, invisible`);
+    }
+  }
+  // Guard the guard: the old white wash really did vanish on the light plate.
+  const get = themes.light, plate = over(paint(get("--plate"), get), resolve(get("--bg"), get));
+  assert.ok(ratio(over(paint("rgba(255,255,255,0.15)", get), plate), plate) < 1.15, `the 1.15 floor no longer catches a white wash (${JSON.stringify(seen)})`);
+});
+
 test("light theme: the iOS install banner's text clears 4.5:1 against its (opaque) background", () => {
   const get = lookup(new Map(), "brand");
   const ink = resolve(get("--text"), get);
