@@ -742,6 +742,8 @@
     "tests/unit/gen-arch-table.test.mjs",
     "tests/unit/gen-lib-marked-eval.test.mjs",
     "tests/unit/gen-lib-run-main.test.mjs",
+    "// gen-shell main renders once per run (#11444 G2); injected generator and tmp root.",
+    "tests/unit/gen-shell-main.test.mjs",
     "tests/unit/gen-test-groups-add.test.mjs",
     "tests/unit/generated-docs.test.mjs",
     "// Geometry buffers and the one typedRibbon (#7927 m3a). VM, no browser.",

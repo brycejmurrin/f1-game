@@ -253,29 +253,10 @@ function overlayBlock() {
     `<script${defer ? " defer" : ""} src="${file}?v=${DEV_TOKEN}"></script>`).join("\n") + "\n";
 }
 
-/** Every tagless file sw.js must seed: loadBackendScripts() injects each one as
- *  `<path>?v=<build>`, and the tag parser cannot see any of them. LAZY_AGENT is
- *  deliberately absent (dev/test surface; an install-time put full-compiles), and so is
- *  LAZY_DEV (js/perf/gfx-debug-overlay.js, the `?gfxdebug=1` dev flag only). */
 const controllerPageOnly = MANIFEST.CONTROLLER.filter(file => MANIFEST.OVERLAY_PAGE.includes(file));
 /** Companion-page scripts outside the game shell: the shared controller/overlay files plus overlay.html's
  *  own (js/overlay/render.js), so the broadcast overlay opens offline like the controller (#10919). */
 const companionPageOnly = [...new Set([...controllerPageOnly, ...MANIFEST.OVERLAY_PAGE])];
-
-export function swOptionalFiles() {
-  return [
-    ...Object.values(MANIFEST.DEFERRED).flat(), ...companionPageOnly,
-    ...MANIFEST.LAZY_RACE, ...(MANIFEST.LAZY_RACE_SESSION || []),
-    ...(MANIFEST.LAZY_TRACK_BUILD || []), ...(MANIFEST.LAZY_GARAGE_EXTERIOR || []),
-    ...MANIFEST.LAZY_CIRCUIT, ...MANIFEST.LAZY_SCENERY, ...MANIFEST.LAZY_DATA, ...MANIFEST.LAZY_NET,
-    ...(MANIFEST.LAZY_AUDIO || []),
-    ...MANIFEST.LAZY_WORKER, ...MANIFEST.LAZY_EDITOR, ...(MANIFEST.LAZY_XR || []),
-    ...(MANIFEST.LAZY_CAM_EDITOR || []), ...(MANIFEST.LAZY_CAREER_UI || []), ...(MANIFEST.LAZY_CAREER || []),
-    ...(MANIFEST.LAZY_UI_PRESETS || []), ...(MANIFEST.LAZY_SAVES_DATA || []),
-    ...(MANIFEST.LAZY_RESULTS_SHEET || []), ...(MANIFEST.LAZY_PERF || []), ...(MANIFEST.LAZY_REAL_RACE || []), ...(MANIFEST.LAZY_LEARN || []), ...(MANIFEST.LAZY_DRILL_FORK || []), ...(MANIFEST.LAZY_DEBRIS || []),
-    ...(MANIFEST.LAZY_GFX_HI || []), ...(MANIFEST.LAZY_PACK_DECODE || []), ...(MANIFEST.LAZY_DECAL_CACHE || []),
-  ];
-}
 
 /** Root pages other than the shell that an installed PWA must answer offline
  *  (the manifest's "Phone controller" shortcut and the QR landing page; the
@@ -285,6 +266,10 @@ export function swOptionalFiles() {
  *  URL and never substitutes the game shell for them. */
 export const SW_ROOT_PAGES = Object.freeze(["controller.html", "overlay.html", "cockpit-view.html"]);
 
+/** The `@gen-shell:sw-optional` block: every tagless file sw.js must seed: loadBackendScripts() injects each one as
+ *  `<path>?v=<build>`, and the tag parser cannot see any of them. LAZY_AGENT is
+ *  deliberately absent (dev/test surface; an install-time put full-compiles), and so is
+ *  LAZY_DEV (js/perf/gfx-debug-overlay.js, the `?gfxdebug=1` dev flag only). */
 function swOptionalBlock() {
   const groups = [
     ["ROOT PAGES — answered offline under their own URL, never by the game shell", SW_ROOT_PAGES],
@@ -407,18 +392,20 @@ export function generate() {
 
 /** Targets whose committed bytes differ from a fresh generation. The roster is a build product, not a committed
  *  target: ensure-built (and `--check`) rebuilds its local copy, so it is never reported here. */
-export function stale() {
+export function stale(rendered = generate(), root = ROOT) {
   const out = [];
-  for (const [rel, content] of Object.entries(generate())) {
+  for (const [rel, content] of Object.entries(rendered)) {
     if (rel === ROSTER_TARGET) continue;
-    const abs = path.join(ROOT, rel);
+    const abs = path.join(root, rel);
     const current = fs.existsSync(abs) ? fs.readFileSync(abs, "utf8") : "";
     if (current !== content) out.push({ rel, diff: firstDiff(current, content) });
   }
   return out;
 }
 
-export function main(argv = process.argv.slice(2)) {
+/** One render per run: `--check` diffs it, write mode emits it (#11444 G2 — write mode used to render twice).
+ *  `opts.generate` / `opts.root` are test seams (tests/unit/gen-shell-main.test.mjs). */
+export function main(argv = process.argv.slice(2), { generate: render = generate, root = ROOT } = {}) {
   const USAGE = "usage: node tools/gen/gen-shell.mjs [--check]\n  Regenerates the @gen-shell blocks (index.html, sw.js, ...) from tools/manifest.cjs; --check only reports drift.";
   if (argv.includes("--help") || argv.includes("-h")) { process.stdout.write(USAGE + "\n"); return 0; }
   // An unknown flag used to fall through to WRITE mode (an agent's `--help`
@@ -426,8 +413,9 @@ export function main(argv = process.argv.slice(2)) {
   const unknown = argv.filter((a) => a !== "--check");
   if (unknown.length) { process.stderr.write(`gen-shell: unknown argument ${unknown.join(" ")}\n${USAGE}\n`); return 2; }
   const check = argv.includes("--check");
-  const drift = stale();
+  const out = render();
   if (check) {
+    const drift = stale(out, root);
     if (rosterTracked()) {
       process.stdout.write(`${ROSTER_TARGET}: tracked by git, but it is a build product (BUILT_PATHS, gitignored). Untrack it: git rm --cached ${ROSTER_TARGET}\n`);
       return 1;
@@ -438,8 +426,7 @@ export function main(argv = process.argv.slice(2)) {
     for (const d of drift) process.stdout.write(`${d.rel}: STALE — run \`node tools/gen/gen-shell.mjs\`\n${d.diff}\n`);
     return 1;
   }
-  const out = generate();
-  return emitAll(TARGETS.map((rel) => [rel, out[rel]]), argv, { gate: false });
+  return emitAll(TARGETS.map((rel) => [rel, out[rel]]), argv, { gate: false, root });
 }
 
 if (isMain(import.meta.url)) process.exit(main());
