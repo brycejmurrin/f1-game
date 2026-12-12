@@ -65,8 +65,9 @@ const ContactGeometry = (function () {
   // speed), a ramp between. Zero to a tenth: bumps are near-inelastic.
   // DELIBERATELY GROUND SPEED, not PACE-scaled (#11365 R2): bounce is a material
   // property of the impact as the world simulates it (real m/s per step), like
-  // Box2D's threshold, and the curve tops out at 3 m/s, under any race closing.
-  // humanPuntCap below is a gameplay budget, so it is the one that scales.
+  // Box2D's threshold. It is flat 0.1 above 3 m/s, so PACE could only move the
+  // 1-3 m/s ramp edge. humanPuntCap below is a gameplay budget, so it is the one
+  // that scales; collide.js multiplies the two on purpose (capOrientedPunt).
   function bumpRestitution(relV) {
     const v = relV || 0;
     if (v <= 1) return 0;
