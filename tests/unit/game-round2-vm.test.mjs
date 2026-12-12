@@ -354,3 +354,39 @@ test("DAILY: record() survives a restored entry of the wrong shape", async () =>
     d.stop();
   } finally { g.close(); }
 });
+
+test("SSR-UP: a menu frame reads world-up for the wet-road normal, not the stale race car's road (#11415)", async () => {
+  // quitToMenu keeps `player` (the last race's car), and the flyby may be on another circuit: its `s` names an
+  // unrelated spot. Own boot: the UiExperience instance is captured at eval and stubbed to draw the home track.
+  let ux = null;
+  const onEval = (f, ctx) => {
+    if (f !== "js/ui/experience.js") return;
+    const mod = ctx.UiExperience, orig = mod.create;
+    ctx.UiExperience = Object.freeze(Object.assign({}, mod, { create() { return (ux = orig.apply(this, arguments)); } }));
+  };
+  const g = await createGame({ track: "spa", onEval });
+  try {
+    const G = g.G, T = ev(g, "Tracks"), smp = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0] };
+    let steep = 0, steepS = 0;
+    for (let s = 0; s < G.track.total; s += 5) {
+      T.sample(G.track, s, smp);
+      if (Math.abs(smp.t[1]) > steep) { steep = Math.abs(smp.t[1]); steepS = s; }
+    }
+    assert.ok(steep > 0.08, "spa has a real grade to sample (" + steep.toFixed(3) + ")");
+    G.quitToMenu();
+    assert.equal(G.state, "menu");
+    assert.ok(G.player, "quitToMenu leaves the race car in place");
+    G.player.s = steepS;
+    // Draw the home track: renderHome hands the frame on, trackCamera(dt) defers to the flyby, trackCamera() shifts nothing.
+    ux.renderHome = () => false; ux.trackActive = () => true;
+    ux.trackCamera = (dt) => (dt === undefined ? { shiftX: 0, shiftY: 0 } : null);
+    g.pumpFrame(1000);
+    const f = G.frame, up = f.upViewDir;
+    assert.ok(up, "the menu frame reached the SSR up-vector");
+    // view = invProj · viewProj (column-major); world-up in view space is its second column.
+    const V = new Array(16).fill(0);
+    for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) V[c * 4 + r] += f.invProj[k * 4 + r] * f.viewProj[c * 4 + k];
+    const l = Math.hypot(V[4], V[5], V[6]);
+    for (let i = 0; i < 3; i++) assert.ok(Math.abs(up[i] - V[4 + i] / l) < 1e-4, "upViewDir is world-up [" + [...up].map((v) => v.toFixed(4)) + "]");
+  } finally { g.close(); }
+});
