@@ -1087,7 +1087,7 @@ test("the server instructions name every tool in the table, and a tool the prose
     { jsonrpc: "2.0", id: 2, method: "tools/list" }]);
   const instructions = out.find((m) => m.id === 1).result.instructions;
   const names = out.find((m) => m.id === 2).result.tools.map((t) => t.name).filter((n) => n.startsWith("apex_"));
-  assert.ok(names.length >= 31, names.join(",")); // 31 listed since #11184 (capture routes unlisted)
+  assert.equal(names.length, 31, names.join(",")); // exactly 31 listed since #11184 (capture routes unlisted)
   const missing = names.filter((n) => !new RegExp(`\\b${n}\\b`).test(instructions));
   assert.deepEqual(missing, [], "every registered apex_* tool appears in the instructions");
   assert.ok(instructions.length <= 4096, `Claude Code keeps 4,096 chars of instructions (got ${instructions.length})`);
