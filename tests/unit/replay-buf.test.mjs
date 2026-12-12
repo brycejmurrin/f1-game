@@ -1263,3 +1263,21 @@ test("#8343 a non-finite raceT is refused and does not clear the ring", () => {
   api.reset(field);
   assert.notEqual(api.sample(0, field), false, "t = 0 stays a valid clock");
 });
+
+test("#11165 m3: PLAY at the window's end restarts playback from t0", () => {
+  const R = boot(), field = cars(2), api = R.create({ cars: field, paused: true, netPlay: { active: () => false } });
+  for (let i = 0; i <= R.HZ * 2; i++) { for (const c of field) c.s += 1; api.sample(i / R.HZ, field); }
+  assert.equal(api.beginScrub(false), true);
+  const w = api.window();
+  for (let n = 0; api.status().scrubPlaying; n++) { assert.ok(n < 1000, "playback reaches the end"); api.tickScrub(1 / 20); }
+  assert.equal(api.status().scrubT, w.t1, "playback stops at t1");
+  assert.equal(api.togglePlay(), true, "PLAY at the end plays");
+  assert.equal(api.status().scrubT, w.t0, "and seeks back to t0");
+  api.tickScrub(1 / 20);
+  assert.ok(api.status().scrubT > w.t0 && api.status().scrubPlaying, "playback advances again");
+  assert.equal(api.togglePlay(), false, "PAUSE mid-window does not seek");
+  const t = api.status().scrubT;
+  assert.equal(api.togglePlay(), true);
+  assert.equal(api.status().scrubT, t, "PLAY mid-window resumes in place");
+  api.endScrub();
+});
