@@ -682,12 +682,16 @@ var RaceRadio = (function () {
           if (key && b && b.play(key, volume)) return "";   // a finite motif, no extra sentence
         }
       }
-      const text = f.ahead && f.gapA != null && f.behind && f.gapB != null
-        ? lines.pick("eng.status", { pos: f.pos, gapA: gapT(f.gapA), gapB: gapT(f.gapB) })
+      // Peek, then commit only if the card is shown: a refused reply must not burn a phrase variant.
+      const pooled = f.ahead && f.gapA != null && f.behind && f.gapB != null;
+      const text = pooled
+        ? lines.pick("eng.status", { pos: f.pos, gapA: gapT(f.gapA), gapB: gapT(f.gapB) }, true)
         : f.ahead && f.gapA != null ? "P" + f.pos + ". " + gapT(f.gapA) + " TO " + S(f.ahead)
         : f.behind && f.gapB != null ? "P" + f.pos + ". " + gapT(f.gapB) + " TO " + S(f.behind) + " BEHIND"
         : "P" + f.pos;
-      return G.announce(text, durFor(text, "race"), "race") ? text : "";
+      if (!G.announce(text, durFor(text, "race"), "race")) return "";
+      if (pooled) lines.commit();
+      return text;
     }
 
     /** A replay highlight as commentary (js/race/real-replay.js fire): h = {kind,

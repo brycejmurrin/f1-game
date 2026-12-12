@@ -56,10 +56,14 @@ const SetupTrialSession = (() => {
       if (reason) return { ok: false, reason };
       const team = Teams.LIST.findIndex(t => t.id === o.teamId);
       if (team < 0 || !same(SetupTune.get(o.teamId), o.tune)) return { ok: false, reason: "The proposed team or setup changed." };
-      const op = { generation: ++generation, isCurrent: o.isCurrent, pending: true };
+      // The pre-call seat and mode: a session that never started hands them back (a refused start leaks no TT).
+      // A restart that supersedes one still starting inherits ITS prior, not the TT seat that one just took.
+      const prior = operation && !operation.started && operation.prior || { teamIdx: G.teamIdx, flow: G.flow, session: G.session };
+      const op = { generation: ++generation, isCurrent: o.isCurrent, pending: true, prior };
       operation = op; initial = null;
-      G.teamIdx = team; GameModes.enter(G, "tt");
-      const fail = reason => { if (operation === op) { operation = null; initial = null; } return { ok: false, reason }; };
+      const seat = p => { G.teamIdx = p ? p.teamIdx : team; GameModes[p ? "restore" : "enter"](G, p || "tt"); };
+      seat(null);
+      const fail = reason => { if (operation === op) { operation = null; initial = null; if (!op.started) seat(prior); } return { ok: false, reason }; };
       try {
         if (!current(op)) return fail("Setup trial was cancelled.");
         const before = staging(o.teamId);
@@ -67,6 +71,7 @@ const SetupTrialSession = (() => {
         const outcome = request && request.outcome ? await request.outcome : await request;
         if (!current(op)) return fail("Setup trial was superseded.");
         if (outcome === false || (outcome && outcome.kind && outcome.kind !== "committed")) return fail("The fresh session did not start.");
+        op.started = true;
         if (G.flow !== "gp" || G.session !== "tt") return fail("Another session now owns the game.");
         // Even a rejected comparison owns an unscored TT, never a leaderboard attempt.
         G.practice = true; G.records.invalidate();
