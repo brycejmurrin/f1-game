@@ -289,6 +289,22 @@ commands that want the same levels use `node tools/agent-run.mjs -- <command>`
 `bash tools/mcp/<wrapper>.sh serve|run`), so it stays a candidate rather than a
 done reset.
 
+**Unlisted tail and `tool_call` (#11182).** For **chrome-devtools** and
+**playwright-official** the gateway leaves the upstream tools named in
+`UNLISTED_TOOLS` (`tools/mcp/output-level-mcp.mjs`, pinned by
+`tests/unit/output-level-mcp.test.mjs`) out of `tools/list` and adds one
+`tool_call` beside its `output_read` and `release_browser`. The unlisted tail
+(form fill, hover, typing, dialogs, uploads, screencasts, most heap-snapshot
+reads; `resize_page`, which `emulate` replaces) still runs: by name from a CLI
+(`mcp-cli.mjs`, `probe-mcp.py`), or from an MCP host through
+`tool_call {tool, args}`; `{tool, describe:true}` returns its schema without
+calling it. A dispatched call takes the browser lease and output level like a
+direct one. The list names what to hide rather than what to keep, so a tool a new
+upstream release adds stays listed (`chat-gateway.mjs` routes only listed
+tools). Measured 2026-12-12:
+chrome-devtools 47 → 30, playwright-official 26 → 14 listed
+(`docs/notes/MCP-CONDENSE-2026-12-12.md`).
+
 ## Layers
 
 | Layer | Lives | Answers |
