@@ -189,6 +189,12 @@ function migrateSlots() {
     const v = typeof SaveMigrate !== "undefined" && SaveMigrate.careerVersion ? SaveMigrate.careerVersion(c.v) : Number(c.v);
     if (v == null || Number.isNaN(v) || v > GameStore.CAREER_V) continue;
     const f = flavourIn(c && c.flavour);
+    // A migration killed between its two writes left the copy in a slot: clear the
+    // source, never relocate it twice (#11281 H5).
+    const json = JSON.stringify(c);
+    if (Array.from({ length: SLOTS }, (_, k) => store.get(slotKey(f, k), null)).some((s) => s && JSON.stringify(s) === json)) {
+      store.set(item.source, null, { migration: true }); continue;
+    }
     // Never overwrite: a set that already holds saves is the current layout, and
     // a stale key left behind by a half-finished migration must not clobber it.
     while (next[f] < SLOTS && store.get(slotKey(f, next[f]), null)) next[f]++;
@@ -422,9 +428,10 @@ function slots(flavour) {
     }
   return out;
 }
+// Occupancy only: a damaged or newer slot holds a value, so it stays "used" as in slotInfo.
 function firstFree(flavour) {
-  const set = slots(flavour);
-  for (const s of set) if (!s.used) return s.i;
+  const f = flavourIn(flavour);
+  for (let i = 0; i < SLOTS; i++) if (!(f === slotFlavour && i === slotIdx && career) && store.get(slotKey(f, i), null) == null) return i;
   return -1;
 }
 
@@ -512,8 +519,7 @@ function start(opts) {
   const o = opts || {};
   const flavour = flavourIn(o.flavour);
   // A new career may not overwrite a protected target, even through the public API.
-  const free = firstFree(flavour);   // once — each call walks the slot store
-  const target = o.slot != null ? slotIn(o.slot) : free;
+  const target = o.slot != null ? slotIn(o.slot) : firstFree(flavour);
   if (target < 0 || unsupportedSlot(flavour, target)) return null;
   const targetSave = readSlot(flavour, target);
   if (o.newSlotOnly && targetSave) return null;
