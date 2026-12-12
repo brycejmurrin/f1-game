@@ -65,7 +65,8 @@ Load from the SKILL.md index when the task needs this detail.
    Licence, overlap table, and why racelines stay offline:
    `docs/notes/TUMFTM-RACETRACK-DATABASE.md`.
 
-2. **Register it** (new tracks only): add the id to the `CIRCUITS` array in
+2. **Register it** (new tracks only; `node tools/track/new-circuit-checklist.mjs <id>` prints one ok/TODO/info row per
+   touchpoint below, `--capture-golden` writes the def-factory hash): add the id to the `CIRCUITS` array in
    `tools/manifest.cjs` (the roster source of truth), then run `npm run gen`. A circuit
    has NO `<script>` tag: `gen-circuit-meta.mjs` (first step of `npm run gen`) rewrites the
    picker roster `js/track/circuit-meta.js`, and the full def hydrates per pick via

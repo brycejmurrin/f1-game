@@ -31,6 +31,9 @@ three wordings, one contradicting the skill). Evidence: `docs/archive/notes/ORCH
   [`references/lease.md`](../../steward/references/lease.md)). A `land` PR is re-owned only on a red check, a failed or
   REFUSED `gate`, a conflict or a red train car; `lease lapsed` with an archived owner alone is `WATCH #n` to the PR
   sentinel, never a `CONTINUE PR` (#8360 row 2); a churn PR (3+ adopters) gets one worker that stays until `land`.
+- OWNED includes the unit test the issue's Done-when names (4 of the 5 workers in one orchestrator's first wave
+  stopped on a missing one). A NEW `tests/unit` file also needs `tests/groups.json` (shared contract), `npm run gen`
+  and a docs/TESTING.md §5 coverage row (docs/TESTING.md §Adding a test file): put all three in OWNED.
 - Re-verify on the deploy tip first. A hunt, survey or plan issue is a STAGING issue (D-059). Settle every human step
   before launch (device check, `config-ok`, decision) and cite its comment URL.
 - `config-ok` on a ROUTINE config path and `ratchet-raise` you add yourself, after reading the PR's config diff or its
@@ -219,8 +222,12 @@ GitHub is the record; scratch/ is a cache of it (retro #8019 drops 6, 7).
   the sentinel's watch list, grants quoted with their times, the newest 24 h), at most 8 KB; never rules.
 - **The Needs comment** on #7148 starts `Needs Bryce`, is edited in place, one line per item:
   `- [<what>](<link>) — <the exact decision: line or label>` (`orch-restore.mjs` parses it into `state.json`).
-- **Asking Bryce:** bodies go through a file written in an EARLIER call (`-F body=@<abs file>`) and the API path is
-  spelled literally. When he is away nothing blocks on him: the item goes on Needs and work continues.
+- **Asking Bryce** (D-076): what stays Bryce's ALWAYS reaches him, and only the orchestrator asks or notifies him;
+  workers (any host), the sentinel and the shepherd route to it. Bodies go through a file written in an EARLIER call
+  (`-F body=@<abs file>`) and the API path is spelled literally. When he is away, or the ask would block a routine
+  turn, nothing blocks on him: ONE PushNotification (one line under 200 chars: the act and the PR or issue number,
+  e.g. `config-ok needed: #11148 settings PR`), the item on Needs, work continues, and the AskUserQuestion is
+  repeated when he next speaks. One push per new item, batched per wave; never for routine progress.
   `AskUserQuestion` only while he is active in the session: 1-4 questions, each standing alone, your pick first and
   marked "(Recommended)", never for status; links first (D-066): the chat message before the call lists every item
   with its URL, and an ask for his own act (a label tap, a ready flip, a token) offers exactly `Done` and `Later`.
@@ -228,11 +235,16 @@ GitHub is the record; scratch/ is a cache of it (retro #8019 drops 6, 7).
 ## Cross-host requests
 
 `needs-orchestrator` acks, `FOREIGN-LAPSED` lines and the bus: [`routines.md`](routines.md) §Cross-host requests.
+Codex, Cursor and Grok workers have no unattended ask or push tool: they ask only on GitHub (`needs-decision` + one
+comment on their PR or issue; cross-host: `needs-orchestrator` on #8679), never in their own chat. You are the one
+relay (D-076): each LIGHT cycle turns each new such item into one PushNotification + AskUserQuestion (§Durable state),
+so it reaches Bryce within ~30 min; his answer comes back as his own `decision:` comment or label. Gap: the Grok/DAD
+#8679 listener is still to fill; with no live orchestrator only GitHub's own notifications reach him.
 
 ## PR sentinel and PR shepherd
 
 Shipped, ownerless and non-Claude-leased PRs are watched by one read-only sentinel session; its report lines, rotation,
 launch spec and HOW (incl. the HOW 4b reconcile): skill [`pr-sentinel`](../../pr-sentinel/SKILL.md). Act on a `RED` or `SENTINEL`
 line as read: a `RED` line is a `CONTINUE PR` brief's EVIDENCE, with no re-read. Green drafts are reviewed and shipped
-by one PR shepherd session (role `pr-review-ship`): skill [`pr-shepherd`](../../pr-shepherd/SKILL.md); send it `REVIEW #n` for a draft you want judged.
-Record both ids in your ```orchestrator block (`sentinel:`, `reviewer:`).
+by one PR shepherd session (role `pr-shepherd`): skill [`pr-shepherd`](../../pr-shepherd/SKILL.md); send it `REVIEW #n` for a draft you want judged.
+Record both ids in your ```orchestrator block (`sentinel:`, `shepherd:`; `reviewer:` still parses until 2026-12-26). Titles: dispatcher SKILL [§Session names](../SKILL.md#session-names).

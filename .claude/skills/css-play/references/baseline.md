@@ -13,3 +13,4 @@ No CI job writes goldens. On a red, download the shard's `playwright-artifacts-b
 (`gh run download`), REVIEW each `-actual`/`-diff` PNG (never accept one blind), copy only the moved `-actual` over
 its golden, commit it with the CSS, and ask for the group again (`needs-decision`). Skipping the re-bless has left
 `menu-baseline` red on the deploy branch and blocked Pages.
+- Re-bless: `node tools/ci/rebless-baseline.mjs --run <run-id>` lists each moved -actual with its -diff to REVIEW; re-run with `--apply` (or `--only a,b --apply`) to copy them over the goldens.

@@ -18,6 +18,8 @@ behaviour and only lower ratchets. A load-bearing quirk that looks like bloat is
 ```sh
 node tools/check/bloat-scan.mjs --json              # size + ratchet slack (evidence, NOT candidates)
 node tools/check/ratchets.mjs --json                # per-metric lines/codeLines/gMembers/topLets slack
+node tools/check/ratchets.mjs --failing [--explain]  # triage: only OVER/LOOSE rows, each with its cure and ONE command
+node tools/check/extract-module.mjs --rank js/game.js [--top N]  # top-level functions by crossings, cheapest carve first
 node tools/check/extract-module.mjs js/game.js <start> <end>   # free refs of ONE whole function: its range from apex-lsp lsp_outline (skill code-nav)
 #   write mode: … [--mutable a,b] [--out <file>] [--g-out <file>]  (carves.md §1)
 ```

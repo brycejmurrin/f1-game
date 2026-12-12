@@ -34,11 +34,28 @@ re-owns a silent PR (`needs-owner`, one `CONTINUE PR n`). A launched session loa
 
 ## Session or subagent
 
-The one home for this rule. A role with a skill and an agent twin (`pr-sentinel` / `sentinel-pass`, `pr-shepherd` /
-`shepherd-pass`) runs as a SESSION loading the skill (`brief.mjs render`; its line 2 says `Load skill …`) when the job
-waits on PR events or CI, or holds a PR for more than ~10 min: `subscribe_pr_activity` and `send_later` deliver only
-to sessions. Spawn the SUBAGENT for a one-shot check that finishes inside your own turn (one reconcile of the watch
-list, one PR's review and ship/no-ship verdict); it returns a report and never subscribes, waits, sends or writes.
+The one home for this rule (Bryce, 2026-12-12 ~03:05Z). The standing PR sentinel and PR shepherd are ALWAYS sessions:
+the orchestrator launches each with its OWN `create_session` (`brief.mjs render`, then create_session; the
+orchestrator is the parent), one of each per account, recorded as `sentinel:` / `shepherd:` lines in its
+```orchestrator block. Agents `sentinel-pass` / `shepherd-pass` are one-shot helpers inside the orchestrator's own
+turn (one reconcile of the watch list, one PR's ship/no-ship verdict): they return a report and never subscribe,
+wait, send or write, and never stand in for a missing or idle session: `SENTINEL-NONE` / `SHEPHERD-NONE` means
+launch the session, not the agent. Agent `pr-reviewer` is the read-only diff reviewer the shepherd spawns, not the
+shepherd session.
+
+## Session names
+
+The one home for session titles (Bryce, 2026-12-12 ~03:09Z). Tags stay the machine key (`apex:issue-<n>`,
+`apex:task-<slug>`): tools match tags first and a title only as a fallback.
+
+| Session | Title |
+|---|---|
+| orchestrator | `Orchestrator <account> · L<depth>` (`orch-launch.mjs` keys on the leading `Orchestrator`); a successor sets its own at its first act |
+| PR sentinel, PR shepherd | `PR sentinel <account> · <k>`, `PR shepherd <account> · <k>`: k is the rotation number of the slug's `-<k>` (a bare slug is 1); `brief.mjs render` prints it as the LAUNCH block's `title:` |
+| worker | `ISSUE <n>: <title>`, `CONTINUE PR <n>: <title>`, `TASK <slug>: …`, `SYNC #<n>`, `DEPLOY-RED <run id>` |
+| started by Bryce by hand | the lane word first (`Skills: …`) |
+
+An agent retitles only its own session or one it launched, never another account's.
 
 ## Model choice
 

@@ -56,6 +56,8 @@ Focus after a close, and the scripted FLOWS check (`node tools/ui/flows.mjs`, pa
 
 - Adding a screen, wiring Escape, "Escape does nothing", the pause-settings back-stack, an unannounced chip, a
   cramped screen, focus return, common mistakes → [references/workflow.md](references/workflow.md).
+- "Escape does nothing": `node tools/ui/escape-owner.mjs --screen <id>` (parent only, launches Chromium) prints the top
+  layer, data-esc/-close, door, nested :modal and what Escape will do.
 - Proving feedback text or focus in an explorer replay (`--axe`, the `feedback` oracle, `rememberFocus` +
   `focus afterReplacement`) → [references/measurement-oracles.md](references/measurement-oracles.md). Automated
   results never replace the keyboard, touch, screen-reader, focus and scroll checks.

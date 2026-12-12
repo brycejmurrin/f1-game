@@ -13,7 +13,9 @@ same reconcile once, read-only, and returns the rows instead of acting on them.
 3. **The board:** save every page of `list_sessions {mine:true, limit:100}` to `scratch/sentinel/sessions-<page>.txt`
    and `node tools/ci/pr-board.mjs --json --sessions <each page> > scratch/sentinel/board.json` (read-only), then read
    only `jq -r '.rows[] | select(.ownerless != null or .ownerlessDraft != null) | "#\(.number) \(.ownerless) \(.ownerlessDraft) \(.sha[0:8]) \(.ci)"' scratch/sentinel/board.json`,
-   never the pages or the JSON whole.
+   never the pages or the JSON whole. Steps 3-4 in one read: `node tools/ci/sentinel-reconcile.mjs --board
+   scratch/sentinel/board.json --watch-file scratch/sentinel/watch.txt --drafts scratch/sentinel/drafts.txt` prints
+   one act per row (SUBSCRIBE, UNWATCH, REPORT-DRAFT).
 4. **Act per row:**
    - an `ownerlessDraft` word: the ownerless-draft §Report lines row once per head (the heads sent are kept in
      `scratch/sentinel/drafts.txt`), no subscribe.

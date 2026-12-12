@@ -34,13 +34,13 @@ launch a browser (AGENTS.md rule 10, hook-enforced).
    - frame time → `tools/perf/profile.mjs`; car only → `tools/car/render-car.mjs`
    - camera rig numbers with no pixels → `tools/shot/cam-motion.mjs`, `tools/shot/cam-corners.mjs`
    Menus/DOM resize surveys are the `browser_*` MCP (skill `survey-ui-matrix`); one-screen CSS is skill `css-play`.
-2. Find the place with no browser first: `frac` from `turns:` in `js/circuits/<id>.js` (read it
-   there, never from prose), or
-   `node tools/shot/flicker-gate.mjs --list` for tunnel/bridge sites.
+2. Find the place with no browser first: `node tools/track/turn-frac.mjs <id> T1 "<corner name>"` (frac from `turns:`
+   in `js/circuits/<id>.js`, never from prose), or `node tools/shot/flicker-gate.mjs --list` for tunnel/bridge sites.
 3. A multi-minute capture (GLX `webgl2` boot, `backend-compare`, `motion-capture`,
    `profile.mjs --repeat`) runs as ONE `run_in_background` task logging to `artifacts/logs/`
    (AGENTS.md rules 4, 5, 7 hold the rest).
-4. Write captures under `artifacts/` (or the tool's `scratch/` default); A/B: commands.md §Before/after.
+4. Write captures under `artifacts/` (or the tool's `scratch/` default); A/B: commands.md §Before/after; a pair from
+   two worktrees needs no stash: `node tools/shot/ab-gallery.mjs --add --a <png> --b <png> --id <slug>`.
 5. Check the output: blank-frame / `free-cam inactive` warnings, the capture manifest, and
    console errors; view images within the image budget (recipes.md §Galleries and image budget).
 6. Return paths plus every cell left unverified.

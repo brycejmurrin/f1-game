@@ -74,8 +74,8 @@ node tools/check/brake-cue-calibrate.mjs [--json] [--track id] [--notch n]   # b
 node tools/check/corner-speeds.mjs [--help]                      # per-corner apex/min speed from a headless lap vs real pole-lap minimums: "too fast/slow through X", pace
 ```
 
-`player-dyn.mjs` exports `measure(g, frac)`: to A/B one setting, copy the sweep script in
-[references/understeer-recipe.md](references/understeer-recipe.md) step 2 and diff the JSON (read `aF`/`aR`, `uF`/`uR`, `yaw`; understeer =
+`player-dyn.mjs` exports `measure(g, frac)`: to A/B one setting, `node tools/check/physics-ab-sweep.mjs --param frontGrip
+--values 0.94,1,1.06 [--seat pin|shipped] [--json]` ([references/understeer-recipe.md](references/understeer-recipe.md) step 2) and diff the JSON (read `aF`/`aR`, `uF`/`uR`, `yaw`; understeer =
 front slip `aF` past its peak with `uR` settled below ~1). `tools/check/physics-tune-sweep.mjs` is BROWSER + long (sharded
 DOM-slider laps, `APEX_WORKERS`): not for one setting. Verdict: a directional change in the
 same tables.

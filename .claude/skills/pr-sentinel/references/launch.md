@@ -18,8 +18,12 @@ one subscriber, so this hop is the gap. No predecessor is archived before its su
 
 ## Launch
 
+The orchestrator launches the sentinel with its OWN `create_session` (render, then create_session; the parent is the
+orchestrator), never through the worker-wave subagent route (dispatcher routines.md §Launch, archive and
+notifications); a `SENTINEL-NONE` is that launch, never sentinel-pass.
 Render it, never hand-paste it: save the spec below as `scratch/orch/spec-pr-sentinel.json`, fill `scope`, `state`
-and `tip` (the deploy tip's state now), then `node tools/ci/brief.mjs render --spec <it>`. The brief's second line
+and `tip` (the deploy tip's state now), then `node tools/ci/brief.mjs render --spec <it>`; pass the LAUNCH block's
+`title:` (`PR sentinel <account> · <k>`, dispatcher SKILL §Session names) to create_session. The brief's second line
 tells the session to load skill `pr-sentinel` (brief.mjs `SENTINEL_LINE`), never `Load skill steward` (26 of 27
 sentinels loaded 21K of steward they must not follow). What worked live on 2026-12-10 (Sentinel 2, #10211 first
 comment): sonnet, the safety net, the RED triage step.

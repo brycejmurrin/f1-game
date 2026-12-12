@@ -57,7 +57,7 @@ __apex.weatherArc()                  // live arc or null; weatherArc("dry","rain
 ```
 
 No hook reads the two-compound state. Probe it: `__apex.tyres({level:"real"})` + a dry race of
-≥ `TWO_COMPOUND_MIN_LAPS` (closure-private in `js/race/pit-strategy.js`), one compound, finish; the console shows `DSQ car=… why=…` (`Log.info("game", …)`), or for a suspended race `pen=…s` and `suspended` on the `Race finished` line.
+≥ `TWO_COMPOUND_MIN_LAPS` (closure-private in `js/race/pit-strategy.js`), one compound, finish; the console shows `DSQ car=… why=…` (`Log.info("game", …)`), or for a suspended race `pen=…s` and `suspended` on the `Race finished` line. No browser: `node tools/check/compound-rule-probe.mjs [--track monza] [--laps 8] [--fit hard] [--json]`.
 
 Verification selection and browser ownership: [AGENTS.md §Verification](../../../AGENTS.md#verification--scale-it-to-the-change).
 

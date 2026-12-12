@@ -2,11 +2,15 @@
 
 ## Source priority (`Input.steer()`)
 
-keyboard (held or returning to centre) > gamepad (deflected stick) >
-PHONE AS CONTROLLER (`Input.remoteSteers()`: a paired phone's sample younger than
-`REMOTE_STALE_MS` that CARRIED a roll — a sensorless phone is pedals and buttons only
-and never sits here, `js/input/phone-pad.js`) > on-screen buttons (`steerMode
-"buttons"`) > tilt (fresh gyro) > canvas touch (drag from touch-down).
+One ordered device list, `DEVICE_SOURCES` in `js/input/input.js` (`deviceSource`): a held key > an ENGAGED
+PHONE AS CONTROLLER (`Input.remoteSteers()`: a paired phone's sample younger than `REMOTE_STALE_MS` that CARRIED a
+roll — a sensorless phone is pedals and buttons only and never sits here, `js/input/phone-pad.js`) > gamepad
+(deflected stick) > on-screen buttons (`steerMode "buttons"`) > tilt (fresh gyro) > canvas touch (drag from
+touch-down). Two pad-quiet rules: a key's release ramp beats the phone only while the pad is not deflected, and a
+sensor phone that is centred, level or blocked still holds the wheel (at 0 when blocked) but yields to a deflected
+pad. So an engaged phone outranks a deflected pad; a deflected pad outranks an idle phone.
+`node tools/shot/steer-triage.mjs --from <saved __apex.inputState() JSON>` (or `-` for stdin) names the winning
+source and the symptom reference.
 
 - The phone's roll enters the SAME tilt pipeline (`remoteSample` writes what `onOrient` writes), so the TILT
   sliders and RECALIBRATE act on it; the roll math itself is `js/input/tilt-roll.js`, shared with `controller.html`.

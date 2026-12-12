@@ -55,6 +55,7 @@ rules and skill `steward`. Before the first edit:
 - **No collisions.** List the files of every open non-docs PR (`gh api repos/brycejmurrin/f1-game/pulls/<n>/files`, or the survey's
   Collides line refreshed). Skip any file one of them touches until it lands: D-033 allows parallel edits, but a
   cleanup that conflicts with a feature costs the feature.
+- Both in one read: `node tools/ci/carve-gate.mjs <files…> [--ignore-pr <n>]` prints `= carve-gate go|wait`.
 - **`G` sub-façade moves** follow the E-then-A decision in `G-FACADE-REVIEW-2026-11-20.md`: a lane already in that
   domain, or Bryce's `decision:` (skill `steward` §Lane, item 6).
 

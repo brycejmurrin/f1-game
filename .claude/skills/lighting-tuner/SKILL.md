@@ -31,7 +31,9 @@ description: "Use when lighting looks wrong: night washed out or like day, dawn 
    ```sh
    node tools/shot/apex-eval.mjs singapore "(a.setTimeOfDay('night'), a.lightState())" --raw --vm
    ```
-3. **Read both rows** in `js/lighting/presets.js`: the track's key and the `"*|<tod>|<wx>"` stamp.
+3. **Read both rows** in `js/lighting/presets.js`: the track's key and the `"*|<tod>|<wx>"` stamp. Steps 2-4 for named
+   knobs: `node tools/lighting/resolve-knob.mjs <track> <tod> <wx> [knob,…] [--changed]` prints each layer and the
+   resolved shipped value, naming the winning layer.
 4. **Map symptom → field → knob** with [references/symptoms.md](references/symptoms.md) (it holds the
    night-washed-out knob order: start at the resolved `nightAmbLift`).
 5. **Try the knob live**: `__apex.lightTune({ nightAmbLift: 1.1 })` (knobs are `TUNE_DEFS` in

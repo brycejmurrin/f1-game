@@ -12,7 +12,9 @@ host corrections.
 ## First evidence (every "never connects")
 
 1. Capture BOTH sides before classifying: the lobby's status text, `__apex.logs({ns:"net"})` and
-   `await __apex.lobbyPairs()` on the game page; `window.__apexPad.state()` plus `#status` on a pad.
+   `await __apex.lobbyPairs()` on the game page; `window.__apexPad.state()` plus `#status` on a pad. In one call:
+   `node tools/net/triage-snapshot.mjs --page-expr` (run it via mcp-probe `evaluate_script`, save the JSON), then
+   `--from <file>` names the layer and whether TURN is STUN-only.
 2. TURN is NOT configured by default. `js/net/ice.js` ships `TURN_API = ""` (honest STUN-only);
    a relay exists only through `localStorage` `apex26.turnApi` (your credentials URL), `apex26.turn`
    (one static server) or the opt-in `apex26.freeTurn` (measured dead; the ice.js comment says

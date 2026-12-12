@@ -19,7 +19,7 @@ loaded runs and passed solo in 8.1 s / 69 s / 25.6 s — zero code delta.
 ## A test throws `X is not defined` after you edited a js/ file
 
 Many unit tests load production files through a VM sandbox with a hand-written stub list (`tests/helpers/*-load*.mjs`, or a `vm` context inside the test). A new global,
-a moved function or a renamed `G` member breaks the stub list, not the code. Find the loader: `rg -l "<changed file>" tests/helpers tests/unit`. Add the name to that
+a moved function or a renamed `G` member breaks the stub list, not the code. Find the loader: `node tools/check/vm-loader-hunt.mjs <changed js file> --name <X>` lists each loader with `stub=yes|no` (or `rg -l "<changed file>" tests/helpers tests/unit`). Add the name to that
 loader's list only when the brief OWNS it. If another lane owns it or it is FORBIDDEN: stop BLOCKED and report the test, the loader path and the missing name.
 
 ## Step 0 — "it timed out": which timeout? (read-only, seconds)

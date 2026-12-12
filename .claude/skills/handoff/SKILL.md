@@ -28,6 +28,7 @@ does not expose.
    **One fence.** The PR body holds exactly one ```handoff block. Edit it with `node tools/ci/gh-body.mjs --pr <n> --set 'next: …'`
    (or replace it in place); never paste a second. `ship-pr --apply` refuses two. Read the PR body back: an
    updated body records the hand-off, but proves no successor was launched or acknowledged it.
+   `node tools/ci/handoff-check.mjs [--pr <n>]` checks all three: origin head == HEAD, one fence, a current `head:`.
 3. **The prompt**, in this order:
    - repo `brycejmurrin/f1-game`, branch, pushed head sha, PR number and URL
    - first: ADOPT the PR exactly as skill `steward` §Lane 3 says (adopt comment, drop `needs-owner` if still set,

@@ -14,7 +14,7 @@
 //   node tools/ci/brief.mjs reap [--triggers <list_triggers.json>] [--blocks <comments.json|txt>] [--sessions <list_sessions.json>]
 //   node tools/ci/brief.mjs orchestrator [--blocks <comments.json|txt>]   (the session to message: the newest block's)
 //   node tools/ci/brief.mjs lineage [--sessions <list_sessions mine:true>, default scratch/orch/sessions.json] [--blocks <comments.json|txt>] [--json]
-//   node tools/ci/brief.mjs send <orchestrator|sentinel|session_…> <message…> [--blocks <comments.json|txt>] [--json]   (resolve at send time)
+//   node tools/ci/brief.mjs send <orchestrator|sentinel|shepherd|session_…> <message…> [--blocks <comments.json|txt>] [--json]   (resolve at send time)
 //
 // WHY (retro 2026-11-25, item 10). Hand-written briefs dropped STOP AT and the tip state, left the human steps a diff
 // would need unpredicted, and PR #6349 was launched twice. This is the template of skill `dispatcher`
@@ -77,7 +77,8 @@
 // `send` (#1780 c7405520684 rank 3; retro #8584 D2: a DONE at 07:35Z reached the 5/8 orchestrator four minutes after it
 // rotated) resolves the recipient at SEND time, never from an id kept in context: `orchestrator` is the newest block's
 // session, and a `session_…` that any OLDER block names is a retired orchestrator, so it resolves to the newest too
-// (a session no block names, e.g. the sentinel or a worker, passes through). It prints the resolved id, a `= brief send`
+// `sentinel` / `shepherd` are the newest block's `sentinel:` / `shepherd:` line
+// (a session no block names, e.g. a worker, passes through). It prints the resolved id, a `= brief send`
 // line, then the message; --json prints the send_message arguments { session_id, message }. A shell cannot call MCP:
 // the caller passes those to send_message in its next call. A predecessor forwards a stray message the same way
 // (skill handoff, Orchestrator ending).
@@ -141,7 +142,7 @@ import { fragmentName } from "../check/ratchets.mjs";
 import { DEPLOY } from "./github-api.mjs";
 import { specFromIssue, plannerSpecFromIssue, launchTitle, PLANNER_LABELS, INTAKE_PAUSE_AT } from "./lib/brief-from-issue.mjs";
 
-const USAGE = "usage: node tools/ci/brief.mjs spec --issue <n> [--batch-member mK | --planner [--admit-override <words> --admit-override-at <time>] [--sessions <file>] [--no-dup]] [--ask <words> [--ask-at <time>|now]] [--state <text>] [--out <file>] | launch --issue <n> [--batch-member mK] [--ask <words>] --admit <n> [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--account <key>] | render --spec <spec.json> [--grant <words> --grant-at <time|now>] [--stop <text>] [--stop-at start+<N>k] [--report \"<a> | <b>\"] [--attended] [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--allow-merged] [--quota=<state>] [--admit <n>] [--prompt-out <file>] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | watch <pr> | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug>|--sync <pr> [--sessions <file>] [--allow-merged] | sync <pr> [--head <sha> --verdict <v> --branch <b>] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file>] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--json] | send <orchestrator|sentinel|session_…> <message…> [--blocks <file>] [--json]";
+const USAGE = "usage: node tools/ci/brief.mjs spec --issue <n> [--batch-member mK | --planner [--admit-override <words> --admit-override-at <time>] [--sessions <file>] [--no-dup]] [--ask <words> [--ask-at <time>|now]] [--state <text>] [--out <file>] | launch --issue <n> [--batch-member mK] [--ask <words>] --admit <n> [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--account <key>] | render --spec <spec.json> [--grant <words> --grant-at <time|now>] [--stop <text>] [--stop-at start+<N>k] [--report \"<a> | <b>\"] [--attended] [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--allow-merged] [--quota=<state>] [--admit <n>] [--prompt-out <file>] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | watch <pr> | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug>|--sync <pr> [--sessions <file>] [--allow-merged] | sync <pr> [--head <sha> --verdict <v> --branch <b>] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file>] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--json] | send <orchestrator|sentinel|shepherd|session_…> <message…> [--blocks <file>] [--json]";
 /** The Board issue: rotation records (```orchestrator blocks) are comments on it (skill handoff). */
 export const ORCH_ISSUE = 1780;
 /** Where a brief tells a worker to send its reports: a command, never a session id (#8019 A1). */
@@ -158,20 +159,22 @@ export const SURVEY_LINE = "Output rule: `.claude/skills/steward/references/labe
  *  is a survey too but it does not write a staging ledger, so it does not carry the line. A worker brief does not. */
 export const LEDGER_END = "Finish with a message of at most 3 lines and put the detail in the ledger comment.";
 const surveyTaskEnd = (s) => isSurvey(s) && s.kind === "TASK" && !/sentinel/i.test(String(s.role || ""));
-/** The PR reviewer (#10211 B2; role `pr-review-ship`, the 2026-12-10 Judge's: a one-off `pr-reviewer` review brief
- *  stays a count-first survey): a standing read-only reviewer that also ships green drafts by lease transfer, so it
- *  is neither a survey (it ships) nor a worker (it owns no PR of its own): its one protocol is skill `pr-shepherd`. Not in
- *  MODEL_ROLE_RE on purpose: it decides ship vs blocker on other sessions' PRs, so it inherits the session model and
- *  its pr-reviewer / finding-verifier subagents run sonnet. No COUNT_FIRST line: its subagents count. Pure. */
-export const REVIEWER_ROLE = "pr-review-ship";
-export const isReviewer = (s) => String(s.role || "").trim().toLowerCase() === REVIEWER_ROLE;
-export const REVIEWER_LINE = "Load skill `pr-shepherd` (Skill tool) first and follow its §HOW (skill `steward` references/lease.md for an adoption); it and AGENTS.md bind; this brief adds only task facts.";
+/** The PR shepherd (#10211 B2; role `pr-shepherd`, was `pr-review-ship` until 2026-12-12: a one-off `pr-reviewer`
+ *  review brief stays a count-first survey): a standing read-only reviewer that also ships green drafts by lease
+ *  transfer, so it is neither a survey (it ships) nor a worker (it owns no PR of its own): its one protocol is skill
+ *  `pr-shepherd`. Not in MODEL_ROLE_RE on purpose: it decides ship vs blocker on other sessions' PRs, so it inherits
+ *  the session model and its pr-reviewer / finding-verifier subagents run sonnet. No COUNT_FIRST line: its subagents
+ *  count. The old role `pr-review-ship` still matches (back-compat for one rotation; drop after 2026-12-26). Pure. */
+export const SHEPHERD_ROLE = "pr-shepherd";
+const SHEPHERD_ROLES = Object.freeze([SHEPHERD_ROLE, "pr-review-ship"]);
+export const isShepherd = (s) => SHEPHERD_ROLES.includes(String(s.role || "").trim().toLowerCase());
+export const SHEPHERD_LINE = "Load skill `pr-shepherd` (Skill tool) first and follow its §HOW (skill `steward` references/lease.md for an adoption); it and AGENTS.md bind; this brief adds only task facts.";
 /** The PR sentinel's line 2 (it is a survey, so no SHIP: line and no steward; but it writes no staging ledger, so not
  *  SURVEY_LINE either): its one protocol is skill `pr-sentinel`. Pure. */
 export const SENTINEL_LINE = "Load skill `pr-sentinel` (Skill tool) first and follow its §HOW and §Report lines; it and AGENTS.md bind; this brief adds only task facts.";
 /** A read-only TASK (auditor, hunter, planner, triage) or the sentinel: no PR lifecycle, so no skill `steward`. The
- *  reviewer is not one: it ships (REVIEWER_LINE). Pure. */
-export const isSurvey = (s) => !isReviewer(s) && ((s.kind === "TASK" && s.readOnly === true) || isSentinel(s));
+ *  shepherd is not one: it ships (SHEPHERD_LINE). Pure. */
+export const isSurvey = (s) => !isShepherd(s) && ((s.kind === "TASK" && s.readOnly === true) || isSentinel(s));
 /** The PR sentinel: read-only router (skill `pr-sentinel`: no GitHub write, no commit), so its brief carries no
  *  WRITE_PROBE_LINE, no ESCALATE line (it pushes nothing and owns no test) and no count-first step (it reads no code)
  *  (#10479 m1). Pure. */
@@ -294,7 +297,7 @@ export function admitArg(argv, env = {}) {
 /** #10511 H8-2: the TASK roles the D-059 intake pause stops (they file new batches), matched in the role or slug. */
 export const INTAKE_ROLES_RE = /\b(?:hunt|survey|plan)/i;
 /** Is a spec an intake TASK (a hunter, surveyor or planner)? Pure. */
-export const isIntakeTask = (s) => s?.kind === "TASK" && !isReviewer(s) && INTAKE_ROLES_RE.test(`${s.role || ""} ${s.slug || s.number || ""}`);
+export const isIntakeTask = (s) => s?.kind === "TASK" && !isShepherd(s) && INTAKE_ROLES_RE.test(`${s.role || ""} ${s.slug || s.number || ""}`);
 const overridden = (o) => !!(o && String(o.words || "").trim() && String(o.at || "").trim());
 /** The admit gate (orchestrator-brief §Launch precedence row 3): null when the launch may go, else the refusal line.
  *  Only an ISSUE, or a CONTINUE PR that is not a redFix, waits at admit 0. An intake TASK (hunt, survey, planner)
@@ -521,7 +524,7 @@ export const COUNT_FIRST = "FIRST STEP: list the changed or in-scope JS symbols 
  *  counts with grep, and a scope that spans both names both routes. */
 export const COUNT_FIRST_GREP = "FIRST STEP: list the changed or in-scope symbols and their caller counts (`grep -rnw <symbol> tools/ tests/ | wc -l`, per file with `grep -rcw`; apex-lsp covers js/ only) before reading bodies; the counts pick what to read first, and each finding cites the query behind its number.";
 export const COUNT_FIRST_MIXED = "FIRST STEP: list the changed or in-scope symbols and their caller counts (js/: MCP lsp_callers {symbol}, or lsp_references {symbol, files: true}; elsewhere `grep -rnw <symbol> tools/ tests/ | wc -l`, since apex-lsp covers js/ only) before reading bodies; the counts pick what to read first, and each finding cites the query behind its number.";
-export const countFirst = (s) => !isReviewer(s) && !isSentinel(s) && (/hunt|review|audit|verif/i.test(String(s.role || "")) || s.readOnly === true);
+export const countFirst = (s) => !isShepherd(s) && !isSentinel(s) && (/hunt|review|audit|verif/i.test(String(s.role || "")) || s.readOnly === true);
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const isRepoDir = (seg) => { try { return fs.statSync(path.join(REPO_ROOT, seg)).isDirectory(); } catch { return false; } };
 /** The repo paths a spec's scope, owned list and task name (a token whose first segment is a top-level repo dir). */
@@ -565,6 +568,18 @@ function subagentReportRows(subagents) {
   return rows;
 }
 
+/** dispatcher SKILL.md §Session names: the create_session title of a standing role, `PR sentinel <account> · <k>` or
+ *  `PR shepherd <account> · <k>` (k = the slug's rotation number, `pr-shepherd-3` → 3; a bare slug is 1); null for
+ *  any other spec (a worker keeps launchTitle). `account`: the fleet-roles account key. Pure. */
+export function roleTitle(s, account) {
+  const kind = isShepherd(s) ? "shepherd" : isSentinel(s) && s.kind === "TASK" ? "sentinel" : null;
+  if (!kind) return null;
+  const k = Number((/-(\d+)$/.exec(String(s.slug ?? "")) || [0, 1])[1]);
+  return `PR ${kind} ${String(account || "").trim() || "<account>"} · ${k}`;
+}
+/** The account key `render` titles a standing role with: the spec's `account`, else the picked fleet-roles account. */
+const titleAccount = (s) => { if (s.account) return s.account; try { return loadAccount().key || ""; } catch { return ""; } };
+
 /** The brief text, then a blank line and the `LAUNCH:` block (create_session metadata, not sent). */
 export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
   const env = roleEnv(envRoleOf(s), roles);
@@ -574,7 +589,7 @@ export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
   const tip = s.tip;
   const lines = [
     BRIEF_HEADER,
-    `${address(s.kind, specId(s))} for the orchestrator (${ORCH_ADDRESS}). ${isReviewer(s) ? REVIEWER_LINE : isSentinel(s) ? SENTINEL_LINE : isSurvey(s) ? SURVEY_LINE : STEWARD_LINE}`,
+    `${address(s.kind, specId(s))} for the orchestrator (${ORCH_ADDRESS}). ${isShepherd(s) ? SHEPHERD_LINE : isSentinel(s) ? SENTINEL_LINE : isSurvey(s) ? SURVEY_LINE : STEWARD_LINE}`,
     ...((s.skills || []).length ? [`SKILLS: load ${s.skills.map((k) => `skill \`${k}\``).join(", then ")}, before the first edit`] : []),
     "",
     `ROLE: ${s.role}`,
@@ -598,7 +613,7 @@ export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
     `TIP: ${tip.state}${tip.sha ? ` at ${String(tip.sha).slice(0, 8)}` : ""}${tip.note ? ` — ${tip.note}` : ""}`,
     `STOP AT: ${s.stopAt}`,
     ...(isSentinel(s) ? [] : [WRITE_PROBE_LINE]),
-    ...(isSurvey(s) || isReviewer(s) ? [] : [SHIP_LINE]),
+    ...(isSurvey(s) || isShepherd(s) ? [] : [SHIP_LINE]),
     `MESSAGE ME ONLY WHEN: ${(s.report || DEFAULT_REPORT).join(", ")} (send_message to ${MESSAGE_TARGET})`,
     ...(s.subagents ? [`SUBAGENTS: ${s.subagents}`, ...subagentReportRows(s.subagents)] : []),
     ...(surveyTaskEnd(s) ? [LEDGER_END] : []),
@@ -611,6 +626,7 @@ export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
   }
   lines.push(
     "LAUNCH: (create_session metadata; not part of the sent text)",
+    ...(roleTitle(s, titleAccount(s)) ? [`  title: ${roleTitle(s, titleAccount(s))}`] : []),
     `  env: ${env.role} ("${env.name}") · permission_mode ${s.permissionMode || env.permissionMode} · tags ["${sessionTag(s.kind, specId(s))}"]`,
     `  model: ${modelOf(s, env) === "inherited" ? "inherited (omit create_session model)" : `${modelOf(s, env)} (create_session model)`}`,
     ...(String(s.modelWhy || "").trim() ? [`  model why: ${String(s.modelWhy).trim()}`] : []),
@@ -884,7 +900,7 @@ function dupCheck({ kind, number, sessionsFile, log, listOpen, api, allowMerged 
   return 0;
 }
 
-/** Who a message to `to` goes to NOW (#1780 c7405520684 rank 3): `orchestrator` → the newest block's session; `sentinel` → its `sentinel:` line (#10211 A1; none → code `no-sentinel`); a
+/** Who a message to `to` goes to NOW (#1780 c7405520684 rank 3): `orchestrator` → the newest block's session; `sentinel` → its `sentinel:` line (#10211 A1; none → code `no-sentinel`); `shepherd` → its `shepherd:` line; a
  *  `session_…` an older block names (a retired orchestrator) → the newest block's too; any other session passes
  *  through. Pure. @returns {{ session: string, why: string } | { error: string, code: string }} */
 export function resolveRecipient(to, blocks) {
@@ -893,6 +909,10 @@ export function resolveRecipient(to, blocks) {
   if (to === "sentinel") {
     if (!newest?.sentinel) return { error: `the newest \`\`\`orchestrator block on #${ORCH_ISSUE} names no \`sentinel:\`: no PR sentinel is live, so keep (or re-take) subscribe_pr_activity on your PR and stay until its ready run concludes (a red is yours, skill \`steward\` §Red; green → unsubscribe and end)`, code: "no-sentinel" };
     return { session: newest.sentinel, why: `the live PR sentinel (${where})` };
+  }
+  if (to === "shepherd") {
+    if (!newest?.shepherd) return { error: `the newest \`\`\`orchestrator block on #${ORCH_ISSUE} names no \`shepherd:\`: no PR shepherd is live; the orchestrator launches one (skill \`pr-shepherd\` references/launch.md §Launch)`, code: "no-shepherd" };
+    return { session: newest.shepherd, why: `the live PR shepherd (${where})` };
   }
   if (to === "orchestrator") {
     if (!newest?.session) return { error: `no \`\`\`orchestrator block with a session on #${ORCH_ISSUE}`, code: "no-orchestrator" };

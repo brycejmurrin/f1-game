@@ -48,6 +48,7 @@ Logpoints, exception logs, listener/instance counts, `debugger_run` side effects
   `debugger_collect` logpoint on a page, or a probe with no condition on a Node test.
   A per-car function (`updateCar` runs for every car, every tick) needs `c.isPlayer &&` (a VS FRIEND rival is also `c.human`); worked
   in-race example: [references/step-loop.md](references/step-loop.md) §Pause the player at a speed.
+- In-race pause at a dash speed: `node tools/mcp/js-debugger-break-recipe.mjs --fn updateCar --kph 80` prints the debugger_break JSON (line, kph/3.6 condition, headless race trigger).
 - "How often, with what values" on a running page → `debugger_collect {logpoints, trigger}`.
 - When the next step depends on what a pause shows: the step-by-step loop (targets → attach →
   source → breakpoint → run → state/token → control → resume), the in-race pause recipe and
@@ -73,6 +74,7 @@ Save bounded evidence under `artifacts/`: source SHA/dirty diff, page identity,
 trigger, breakpoint/stack/locals, result, expected versus actual, and cleanup.
 Label synthetic packets/replay samples and source/VM/software-browser evidence.
 No physical-device, GPU-performance or long-session claim follows from these.
+- Evidence: save the break/info/cleanup replies, then `node tools/mcp/js-debugger-packet.mjs --label <slug> --kind software-browser --trigger "<expr>" --break break.json --page info.json --cleanup cleanup.json`.
 
 Native debugger transport/lifecycle check: `bash tools/mcp/js-debugger-mcp.sh smoke`
 (parent-only, serialized; it launches its own fixture browser).
