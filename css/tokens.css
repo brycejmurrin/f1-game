@@ -138,6 +138,8 @@
    @property is not part of the element cascade, so it sits outside the layers. */
 @property --sfade-t { syntax: "<length>"; inherits: false; initial-value: 0px; }
 @property --sfade-b { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --sfade-l { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --sfade-r { syntax: "<length>"; inherits: false; initial-value: 0px; }
 /* Scroll-thumb geometry, written by js/ui/scroll-fade.js on each scroll region.
    `inherits: false` is the load-bearing part, not the typing: a plain custom
    property inherits, so setting one on a scroll container invalidates style
@@ -856,6 +858,8 @@ body:not(.desktop) {
      metal is ~1.3:1 on those plates; #1a4568 clears 4.5:1. */
   --gold: #7a5600;
   --platinum: #1a4568;
+  --silver: #525866;
+  --bronze: #824d18;
 }
 @media (prefers-color-scheme: light) {
   :root[data-ui-theme="system"] {
@@ -880,7 +884,15 @@ body:not(.desktop) {
     --red-fill: color-mix(in oklab, var(--red) 86%, #3a0000);
     --gold: #7a5600;
     --platinum: #1a4568;
+    --silver: #525866;
+    --bronze: #824d18;
   }
+}
+:root {
+  --wash-subtle: color-mix(in oklab, var(--text) 6%, transparent);
+  --wash-hover: color-mix(in oklab, var(--text) 11%, transparent);
+  --wash-active: color-mix(in oklab, var(--text) 16%, transparent);
+  --sheet-foot-bg: var(--carbon);
 }
 :root[data-ui-theme="system"] { color-scheme: dark light; }
 /* ---- APPEARANCE: text size + high contrast (js/ui/appearance-opts.js) ----
@@ -987,6 +999,8 @@ body:not(.desktop) {
   /* LIGHT remaps --gold and --platinum for menu plates; race chrome keeps the bright metals. */
   --gold: #ffd700;
   --platinum: #b9d4ea;
+  --silver: #c0c0c0;
+  --bronze: #cd9b5a;
   /* and the INHERITED ink: .hud-value, #hud-speed and friends set no colour of
      their own, so they would inherit body's already-resolved (light) --text. */
   color: var(--text);

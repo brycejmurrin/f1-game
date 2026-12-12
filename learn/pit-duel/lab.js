@@ -51,7 +51,7 @@
           <text x="28" y="116">Level</text>
           <polyline points="${points.map(([x, delta]) => x + "," + y(delta)).join(" ")}" fill="none" stroke="var(--red, #e64b43)" stroke-width="4"/>
           ${points.map(([x, delta], i) => `<circle cx="${x}" cy="${y(delta)}" r="6"/>
-            <text x="${x}" y="${y(delta) - 12}" text-anchor="middle">${signed(delta)}</text>
+            <text x="${x}" y="${delta < 0 ? y(delta) + 22 : y(delta) - 12}" text-anchor="middle" paint-order="stroke" stroke="var(--panel, #fff)" stroke-width="5" stroke-linejoin="round">${signed(delta)}</text>
             <text x="${x}" y="211" text-anchor="middle">${labels[i]}</text>`).join("")}
         </g>`,
         replay(progress) {

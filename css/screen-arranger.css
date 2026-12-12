@@ -1,7 +1,7 @@
 @layer layout {
 #companion-appearance-return:not([hidden]) {
   position: fixed;
-  z-index: 7;
+  z-index: var(--z-popup);
   inset-inline-start: max(.5rem, env(safe-area-inset-left));
   bottom: max(.5rem, env(safe-area-inset-bottom));
   display: inline-flex;
@@ -248,7 +248,7 @@ body:has(> main#overlay[role="region"]) {
 @layer components {
 /* Keep selection recognizable when team and flag colours coincide. The underline
    stays within the label, leaving the independent keyboard focus ring visible. */
-button[role="tab"][aria-selected="true"] {
+:is(#screen-arranger, :root[data-ui-contrast="high"]) button[role="tab"][aria-selected="true"] {
   text-decoration: underline;
   text-decoration-thickness: .12em;
   text-underline-offset: .2em;

@@ -126,10 +126,10 @@
         <circle cx="${x}" cy="${y}" r="5" fill="#ffcc76" stroke="#151e22"/>
         <path d="M${straightFinish} 19V40" stroke="#d9e8df" stroke-width="3"/>
         <path d="M${exitX} ${exitY - 13}v26" stroke="#d9e8df" stroke-width="2" stroke-dasharray="4 3"/>
-        <text x="${exitX}" y="${exitY + 29}" text-anchor="middle" fill="#edf5f4" font-size="12">Corner exit</text>
+        <text x="${exitX}" y="${Math.max(20, exitY - 14)}" text-anchor="middle" fill="#edf5f4" font-size="12">Corner exit</text>
         ${ghost(reference, elapsed, true)}${ghost(run, elapsed, false)}
         <g fill="#edf5f4" font-family="system-ui" font-size="14">
-        <text x="20" y="205">Entry →</text><text x="35" y="51">← Exit straight · ${straight} m</text>
+        <text x="20" y="205">Entry →</text><text x="44" y="51">← Exit straight · ${straight} m</text>
         <text x="30" y="102" fill="#70efc9">Solid · your line</text>
         <text x="30" y="125">Dashed · early reference</text>
         <text x="30" y="148" fill="#ffcc76">Dot · apex</text>

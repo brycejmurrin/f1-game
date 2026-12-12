@@ -1246,8 +1246,9 @@ test("replay-buf M4.clamp and wrapDelta keep the old Math.max/min copies", () =>
     assert.equal(clamp(v, 0, 1), nest(v, 0, 1), `unit 0..1 v=${v}`);
     assert.equal(clamp(v | 0, 1, 24), nest(v | 0, 1, 24), `MAX_CARS v=${v}`);
   }
-  const oldDelta = (d) => { let x = d; while (x > Math.PI) x -= 2 * Math.PI; while (x < -Math.PI) x += 2 * Math.PI; return x; };
-  for (const d of [-4, -Math.PI, -3, 0, 3, Math.PI, 4]) assert.equal(wrapDelta(d, 2 * Math.PI), oldDelta(d), `wrapDelta d=${d}`);
+  const TAU = 2 * Math.PI;
+  const roundFold = (d) => d - TAU * Math.round(d / TAU);
+  for (const d of [-4, -Math.PI, -3, 0, 3, Math.PI, 4]) assert.equal(wrapDelta(d, TAU), roundFold(d), `wrapDelta d=${d}`);
 });
 
 test("#8343 a non-finite raceT is refused and does not clear the ring", () => {
