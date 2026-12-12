@@ -1,6 +1,6 @@
-# Feedback recipes — depth for `game-feel`
+# Feedback recipes — depth for game feel
 
-Detail [the game-feel SKILL.md](../SKILL.md) defers here: the shake math, which easing
+Detail [game-feel.md](game-feel.md) defers here: the shake math, which easing
 curve for which job, the rest of the feedback menu, importance tiers and accessibility.
 Plain JS/CSS for this codebase.
 
@@ -72,4 +72,4 @@ Read the existing gates instead of adding settings: `motionReduced()` (OS
 reduce-motion) and `camComfort()` (XR / reduce-motion / touch auto-comfort) in
 `js/game.js`; new settings UI is **ui-menu-a11y**'s. Honour
 `prefers-reduced-motion` for DOM effects. Haptics on the phone: iOS Safari has no
-`navigator.vibrate` (SKILL.md); check `js/input/haptics.js` before promising a buzz.
+`navigator.vibrate` ([game-feel.md](game-feel.md)); check `js/input/haptics.js` before promising a buzz.

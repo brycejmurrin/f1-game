@@ -1,6 +1,6 @@
 ---
 name: race-weekend
-description: "Use when changing tyre wear/compounds (tyre-model.js), pit stop time and pit lane (pit-lane.js), the strategy HUD, quali or results sheets, start lights, weather, or sporting rules (two-compound rule, penalty). Not handling → tune-physics; flags → race-incidents-control; calendar → season-mode."
+description: "Use when changing tyre wear/compounds (tyre-model.js), pit stop time and pit lane (pit-lane.js), the strategy HUD, quali or results sheets, start lights, weather, or sporting rules (two-compound rule, penalty). Not handling → tune-physics; flags → race-incidents-control; calendar → career-mode."
 ---
 
 # Race weekend — tyres, pits, quali, start, weather, regs
@@ -38,7 +38,7 @@ Rules modules stay out of `game.js`; the entry file **wires** them. Open these s
   (`suspended` = ended under the red flag, never resumed: a time penalty, not a DSQ; realRace WATCH skips it).
 
 SC/VSC pass penalty (`SportingRegs.createPassWatch`) is here; SC/VSC DEPLOYMENT, flags, blue-flag calls,
-`raceCtl`, finish order/delay, scripted holds → **race-incidents-control**. Sprint legs inside a Season → season-mode.
+`raceCtl`, finish order/delay, scripted holds → **race-incidents-control**. Sprint legs inside a Season → career-mode (`references/season-screen.md`).
 
 ## Hooks (live page)
 
@@ -86,4 +86,4 @@ runs the picked groups; a whole group (`remote-group.mjs`) is Bryce's opt-in
   persisted as `apex26.tyreWear`. A spec that ends with `finishRace()` meets it via `tyres({fit})`.
 - Quali/results sheets never compute order; a wrong classification is the
   model (`Quali.rows`, `RaceControl.finishOrder`), not the DOM.
-- Sprint points / quali-on-off inside a career save → career-mode (a standalone Season → season-mode).
+- Sprint points / quali-on-off inside a career save → career-mode (a standalone Season too: its `references/season-screen.md`).

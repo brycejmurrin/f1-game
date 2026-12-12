@@ -1,6 +1,6 @@
 ---
 name: data-hub
-description: "Use when a Data Hub tab is empty, stale or the wrong year, the F1 data feeds (Jolpica, OpenF1) change, or WATCH/HIGHLIGHTS loads the wrong race. Not for: season setup → season-mode; menu layout → ui-menu-a11y; in-race telemetry → agent-view."
+description: "Use when a Data Hub tab is empty, stale or the wrong year, the F1 data feeds (Jolpica, OpenF1) change, or WATCH/HIGHLIGHTS loads the wrong race. Not for: season setup → career-mode; menu layout → ui-menu-a11y; in-race telemetry → agent-view."
 ---
 
 # Data Hub / F1API

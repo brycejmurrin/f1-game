@@ -1,8 +1,3 @@
----
-name: phone-browser
-description: "Use when someone with only a phone wants to play the working tree in Chromium through the Grok connector, or its tunnel link won't open. Not for: the deployed site → deploy-research; an iPhone UI review → survey-ui-matrix; VS FRIEND → multiplayer-debug."
----
-
 # Phone browser
 
 The user has a phone and no computer. Grok, on their phone, is the MCP client: its custom connector calls this
@@ -15,10 +10,10 @@ For the live build use `deploy-research`; for a UI audit use survey-ui-matrix / 
 
 - They want to PLAY: give them the live URL (README.md, line 3) to open in the phone's own browser. Done.
 - They want Claude to MEASURE OR DRIVE THE LIVE GAME ON THEIR OWN PHONE: the GitHub-issue bridge
-  — skill `phone-bridge`, not this skill.
-- They want to SEE this working tree driven for them: this skill, and it needs a Grok custom connector.
+  — the bridge in [SKILL.md](../SKILL.md), not this file.
+- They want to SEE this working tree driven for them: this file, and it needs a Grok custom connector.
 - Up front: in a proxied Claude cloud container the tunnel CANNOT start (the download's Node `fetch` ignores the
-  proxy, and cloudflared needs direct egress to Cloudflare's edge — `references/failures.md`). There, offer the live
+  proxy, and cloudflared needs direct egress to Cloudflare's edge — [`phone-browser-failures.md`](phone-browser-failures.md)). There, offer the live
   URL instead of trying.
 
 ## Already connected
@@ -42,7 +37,7 @@ A line that starts `phone-browser new` means the public host changed. Give them 
 their Grok connectors page (grok.com/connectors), edit the custom connector, and paste it. That is the only step
 they do.
 
-The script throws, takes long, or a URL needs checking (`browser_status`, `orientation`): `references/failures.md`.
+The script throws, takes long, or a URL needs checking (`browser_status`, `orientation`): [`phone-browser-failures.md`](phone-browser-failures.md).
 
 ## The tunnel URL is a credential
 

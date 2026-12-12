@@ -1,8 +1,3 @@
----
-name: retro
-description: "Use when running a fleet retro: needless syncs, queue waits, train boarding, tool tallies. Not for: one worker → session-reader."
----
-
 # Retro — one session and one script, not ten subagents
 
 A retro measures a window (`--since <iso>`, Pacific in prose, UTC on the command line) and files rows on its issue.

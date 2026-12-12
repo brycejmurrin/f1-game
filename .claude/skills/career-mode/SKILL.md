@@ -1,6 +1,6 @@
 ---
 name: career-mode
-description: "Use when changing DRIVER CAREER or MY TEAM: saves and slots, contracts, sponsors, R&D or DNF money, or a season, sprint or qualifying inside a career save. Not for: the Season screen → season-mode; reliability failures → race-incidents-control; parts → garage-parts-livery."
+description: "Use when changing DRIVER CAREER, MY TEAM or the standalone Season screen: saves and slots, contracts, sponsors, R&D or DNF money, calendar, weekend format, sprint or qualifying toggles, lap count, points. Not for: reliability failures → race-incidents-control; parts → garage-parts-livery."
 ---
 
 ## Overview
@@ -22,8 +22,9 @@ Use this for:
 
 Do **not** use this for:
 
-- One-off Grand Prix, standalone Season, or Time Trial unless career state leaks
-  into them (standalone Season → **season-mode**).
+- One-off Grand Prix or Time Trial unless career state leaks into them. The standalone Season screen (calendar,
+  weekend format, sprint/quali toggles, laps, points; `Tracks.SEASON`, `remote-group.mjs modes`) is this skill's
+  other half: [references/season-screen.md](references/season-screen.md).
 - Qualifying/results sheets outside a career save → **race-weekend**.
 - Generic parts physics; use this only for the economy/cap that buys and fits
   parts in career.
@@ -83,3 +84,8 @@ Deep reference: `docs/CAREER.md`.
 - Active-save gate, weekend/quali/reliability flow, settlement, common mistakes → [references/workflow.md](references/workflow.md).
 - Sponsor / research / facility money traces → [references/traces.md](references/traces.md).
 - Lost upgrades / save not surviving reload → [references/persistence.md](references/persistence.md).
+- The standalone Season screen (calendar vs format gates, toggles, sprint points, presets) →
+  [references/season-screen.md](references/season-screen.md); toggles and APPLY
+  [references/season-config-and-toggles.md](references/season-config-and-toggles.md); sprint points
+  [references/season-sprint-scoring.md](references/season-sprint-scoring.md); presets, `normalize()`, points tables
+  [references/season-presets-normalize-points.md](references/season-presets-normalize-points.md).

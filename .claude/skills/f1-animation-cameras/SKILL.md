@@ -1,6 +1,6 @@
 ---
 name: f1-animation-cameras
-description: "Use when changing camera or animation motion: garage pit-work arrivals, chase, broadcast or Flyby cameras, camera tuners, follow blends, jumpy cuts, replay cameras that snap or keep a stale anchor after a seek. Not measuring lag or stills → playwright-probe; handling → tune-physics."
+description: "Use when changing camera, animation or game-feel motion: garage pit-work arrivals, chase, broadcast or Flyby cameras, follow blends, jumpy cuts, replay snaps or a stale anchor after a seek, or weak crashes, kerbs or shifts (screen shake, hit-stop, sparks, tyre marks, haptics). Not measuring lag → playwright-probe; handling → tune-physics."
 ---
 
 # Animation and cameras in f1-game
@@ -21,3 +21,8 @@ browser; subagents can inspect fixture, source and recorded evidence.
 
 Camera file owners and the cut-jump recipe: [references/cut-jump.md](references/cut-jump.md).
 Named symbols (`seekTo`, `GarageArrival.pose`, `G.snapGameCam`): apex-lsp, skill **code-nav**.
+
+Game feel (crashes, kerbs or gear shifts that feel weak: screen shake, hit-stop, sparks, tyre marks, haptics, punchier
+sound, never a physics change): [references/game-feel.md](references/game-feel.md), its channel table
+[references/game-feel-workflow.md](references/game-feel-workflow.md) and the recipes
+[references/game-feel-recipes.md](references/game-feel-recipes.md).

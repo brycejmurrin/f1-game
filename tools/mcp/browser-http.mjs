@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // @doc Phone-sized Chromium over streamable HTTP on 127.0.0.1. Not a .mcp.json server.
-// @skill phone-browser
+// @skill phone-bridge
 /**
  * Local browser MCP. One process keeps Chromium on the working tree and
  * answers MCP at http://127.0.0.1:<port>/mcp. Chromium is a phone (touch,

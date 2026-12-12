@@ -807,13 +807,13 @@ test("the survey-track delegation template owns only the surveyor's circuit pair
   });
 }
 
-test("season-mode references quote only unit-test names that exist", () => {
+test("career-mode's season references (the folded season-mode) quote only unit-test names that exist", () => {
   // `name…` in backticks is a test-title prefix; a renamed test would leave the skill pointing at nothing.
   const walk = (d) => fs.readdirSync(path.join(ROOT, d), { withFileTypes: true })
     .flatMap((e) => (e.isDirectory() ? walk(`${d}/${e.name}`) : [`${d}/${e.name}`]));
   const corpus = walk("tests/unit").filter((f) => /\.(mjs|js|cjs)$/.test(f)).map(read).join("\n");
   const missing = [];
-  for (const f of walk(".claude/skills/season-mode").filter((x) => x.endsWith(".md"))) {
+  for (const f of walk(".claude/skills/career-mode/references").filter((x) => /\/season-[^/]*\.md$/.test(x))) {
     for (const m of read(f).matchAll(/`([^`\n]{12,}?)…`/g)) if (!corpus.includes(m[1])) missing.push(`${f}: ${m[1]}`);
   }
   assert.deepEqual(missing, []);

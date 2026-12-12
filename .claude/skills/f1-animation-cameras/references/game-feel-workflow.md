@@ -20,7 +20,7 @@ Generic trauma-shake math: [feedback-recipes.md](feedback-recipes.md).
 
 ## Workflow
 
-The loop and its determinism commands are in [SKILL.md](../SKILL.md) §Loop. One caveat
+The loop and its determinism commands are in [game-feel.md](game-feel.md) §Loop. One caveat
 it leaves out: the VM fixtures pin the simulation paths they exercise, so a headless
 green does not prove live wall-clock timing. A change touching `feel.hitStop` must
 compare equal sim time and equal wall time separately.
@@ -28,7 +28,7 @@ compare equal sim time and equal wall time separately.
 ## Common mistakes
 
 - Adding a second shake accumulator — feed `feel.shake`; `vantage.js` owns only the onboard kerb shiver.
-- Shipping a kerb "punch" as shake or vibrate only — see SKILL.md (touch phone).
+- Shipping a kerb "punch" as shake or vibrate only — see [game-feel.md](game-feel.md) (touch phone).
 - Using `Particles.sparks`/`kickup` to fix kerb feel — kerb is `onKerb`.
 - Editing physics constants because an impact feels soft. Layer audio/shake
   first; **tune-physics** only when measured behaviour is wrong.

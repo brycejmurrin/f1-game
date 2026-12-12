@@ -1,8 +1,3 @@
----
-name: season-mode
-description: "Use when changing the standalone Season screen or its setup: calendar, weekend format, sprint or qualifying toggles, lap count, or points. Not for: a season inside a career save → career-mode; real F1 data → data-hub; menu layout → ui-menu-a11y."
----
-
 # Standalone Season — calendar vs format
 
 `js/career/season-cal.js` is **rules, no DOM**. `js/career/season-ui.js` is the SETUP screen.
@@ -14,7 +9,7 @@ locate with apex-lsp (skill code-nav).
 - Career is **not** customisable: it races its stamped calendar (`Career.calendar()`, `Tracks.SEASON`
   only when unstamped). A NEW season or career defaults to `SeasonCal.REAL_2026`; `Tracks.SEASON` is the
   "24-ROUND" preset and the calendar of every save made before 2026-11-10 (docs/CAREER.md §Calendar). Do not wire `SeasonCal` calendar reads into a career weekend, and do not edit
-  career saves or `Career.*` from here → **career-mode**.
+  career saves or `Career.*` from here: the career half of skill `career-mode` ([SKILL.md](../SKILL.md)).
 - A **format** gate of "not career" is a bug: it gives a one-off Grand Prix the season sprint distance
   and points table. Format applies in flow `"season"` only (table below).
 - "Toggle ignored" is usually the frozen config: a live season races `activeCfg`, not the SETUP
@@ -37,15 +32,15 @@ locate with apex-lsp (skill code-nav).
    `.quali` with `SeasonCal.config()`. `G` is game.js's closure (not on the page, not in `__apex`): on
    the live page read the save `G.season` came from, `GameStore.store.get("season", null).config` (lags after a
    `durable:false` APPLY), or in a unit test `SeasonCal.load().config`. They differ → the APPLY step,
-   not the chip or a consumer. Then follow the sprint or quali chain in `references/config-and-toggles.md`.
+   not the chip or a consumer. Then follow the sprint or quali chain in [`season-config-and-toggles.md`](season-config-and-toggles.md).
 3. For wrong sprint points, start with the unit test `a sprint scores its own table` (a green fixture
    does not exclude other defects), then inspect `award()`'s return (null = refused: `seasonConflict`
    or `!canRace`), stage/config (`fmtActive()` gates the format rules), classification and save
    conflict before the sheet/standings. Sprint points are scored in `SeasonCal.award()`
    (`SPRINT_POINTS`, `stage()`); the results sheet reads `race.sprint` in `js/ui/results-sheet.js`
-   `buildResults`. Checklist: `references/sprint-scoring.md`.
+   `buildResults`. Checklist: [`season-sprint-scoring.md`](season-sprint-scoring.md).
 4. For a preset, a config value that will not stick, or a points table, check `normalize()` and the
-   preset patch first (`references/presets-normalize-points.md`).
+   preset patch first ([`season-presets-normalize-points.md`](season-presets-normalize-points.md)).
 5. Verify:
 
 ```sh
@@ -59,10 +54,10 @@ node tools/ci/pick-tests.mjs                    # the groups this change needs
 
 ## References
 
-- `references/config-and-toggles.md` — read when a sprint or quali toggle is ignored, a weekend shows
+- [`season-config-and-toggles.md`](season-config-and-toggles.md) — read when a sprint or quali toggle is ignored, a weekend shows
   the wrong sessions, APPLY/restart/resume behaves oddly, or you need the consumers of the sprint chain /
   `quali()`.
-- `references/sprint-scoring.md` — read when sprint points (or the fastest-lap point, or a short-race
+- [`season-sprint-scoring.md`](season-sprint-scoring.md) — read when sprint points (or the fastest-lap point, or a short-race
   payout) look wrong.
-- `references/presets-normalize-points.md` — read when touching "2026 REAL" or another calendar preset,
+- [`season-presets-normalize-points.md`](season-presets-normalize-points.md) — read when touching "2026 REAL" or another calendar preset,
   `gpName()`, an old save that loads oddly, a lap/drop/points option, or `pointsTable()` / `netPts()`.

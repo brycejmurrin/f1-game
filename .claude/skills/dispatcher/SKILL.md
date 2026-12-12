@@ -1,6 +1,6 @@
 ---
 name: dispatcher
-description: "Use when asked how workers get launched, why an issue was not picked up, or to plan a wave of workers: the orchestrator session, create_session briefs, ready-sweep, the Board. Not for: owning one PR → steward."
+description: "Use when asked how workers get launched, why an issue was not picked up, or to plan a wave: the orchestrator session, create_session briefs, ready-sweep, the Board, or a fleet retro (needless syncs, queue waits, train boarding, tool tallies). Not for: owning one PR → steward."
 ---
 
 # Dispatch — the orchestrator session launches workers
@@ -27,6 +27,8 @@ re-owns a silent PR (`needs-owner`, one `CONTINUE PR n`). A launched session loa
   issue (#3899) stops `land.yml` arming. They count only as his own click (`tools/ci/lib/provenance.mjs`).
 - The Board is issue #1780: the orchestrator posts `tip-red:` bulletins there; `tip-alarm.yml` posts the tip's red
   and green notes and labels it `deploy:red`.
+- A fleet retro (sync conflict replay, queue waits, train boarding, transcript tallies; `retro-stats.mjs`):
+  [`references/retro.md`](references/retro.md).
 - Context thresholds (window 300k: the orchestrator and sentinel compact in place; worker `STOP AT: start+150k`) and
   orchestrator rotation on a lineage need: [`references/rotation.md`](references/rotation.md) §Threshold (D-068).
 

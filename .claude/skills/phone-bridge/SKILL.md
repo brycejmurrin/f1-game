@@ -1,9 +1,16 @@
 ---
 name: phone-bridge
-description: "Use when measuring live play on Bryce's actual iPhone through the GitHub-issue bridge (apex-cmd / apex-result: fps, WebGPU vs WebGL2 path, BENCHMARK, snap). Not for: playing the working tree from a phone → phone-browser; headless profiles → playwright-probe."
+description: "Use when the game runs on Bryce's phone: measuring live iPhone play through the GitHub-issue bridge (apex-cmd / apex-result: fps, WebGPU vs WebGL2 path, BENCHMARK, snap), or playing the working tree from a phone in Chromium via the Grok connector tunnel. Not for: headless profiles → playwright-probe."
 ---
 
-# Phone bridge — Claude drives the live game on Bryce's phone
+# Phone bridge — the game on Bryce's phone
+
+Two routes. MEASURE or DRIVE the live build on Bryce's own iPhone: the GitHub-issue bridge, this file. Someone with
+only a phone wants to SEE or PLAY this working tree (Chromium through a Grok custom connector and its tunnel, or the
+tunnel link won't open): [`references/phone-browser.md`](references/phone-browser.md), failures in
+[`references/phone-browser-failures.md`](references/phone-browser-failures.md). Just PLAY: the live URL (README.md line 3).
+
+## The issue bridge
 
 The live site (`js/agent/apex-bridge.js`, on Pages since #4235) polls ONE GitHub issue for the OWNER's ` ```apex-cmd `
 comments and answers each with an ` ```apex-result ` comment. Routes ruled out, protocol and safety:
