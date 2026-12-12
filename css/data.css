@@ -150,7 +150,7 @@ body[data-width="wide"][data-density="normal"] .dh-card {
    Year chips (`.dh-pick-years`) stay the hub's sideways strip. */
 .dh-tabs {
   display: flex; gap: calc(var(--gap) * 0.5); padding: 10px 14px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 1px solid var(--wash-hover);
   flex: 0 0 auto;
   min-width: 0; max-width: 100%;
   flex-wrap: wrap;
@@ -200,15 +200,12 @@ body[data-width="wide"][data-density="normal"] .dh-card {
 .sheet-head > .dh-tabs .dh-tab {
   background: none; border: 0; border-radius: 0; box-shadow: none;
   padding: 0 calc(var(--gap) * 0.75); letter-spacing: var(--ls-1);
-  border-bottom: 3px solid transparent; color: var(--dim);
+  border-bottom: 3px solid transparent; color: var(--dim); text-decoration: none;
 }
 .sheet-head > .dh-tabs .dh-tab.active { background: none; border-bottom-color: var(--red); color: var(--text); }
 /* ⋯ overflow menu: GPS TRACE EXPORT and other developer tools. */
 .sheet-head > .dh-developer-tools { position: relative; flex: 0 0 auto; align-self: center; }
-.sheet-head > .dh-developer-tools > summary {
-  list-style: none; display: grid; place-items: center;
-  width: var(--tap-paint); min-height: var(--tap-paint); font-size: var(--fs-4); line-height: 1;
-}
+.sheet-head > .dh-developer-tools > summary { list-style: none; display: grid; place-items: center; cursor: pointer; width: var(--tap-paint); min-height: var(--tap-paint); font-size: var(--fs-4); line-height: 1; background: var(--plate); border: 1px solid var(--plate-line); border-radius: var(--r-sm); color: var(--dim); }
 .sheet-head > .dh-developer-tools > button { position: absolute; right: 0; top: 100%; z-index: 2; white-space: nowrap; }
 /* Open: reserve the button's row so it does not overdraw the intro paragraph (#7694 row 1). */
 .sheet-head > .dh-developer-tools[open] { padding-bottom: var(--tap-paint); }
@@ -350,11 +347,10 @@ body[data-width="wide"][data-density="normal"] .dh-content {
 }
 
 /* loading / error / empty */
-.dh-loading, .dh-error {
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: calc(var(--gap) * 7 / 6); padding: 32px var(--gap); color: var(--dim);
-  flex: 1;  /* grow to fill the content area so the card always looks full */
-}
+.dh-loading, .dh-error { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(var(--gap) * 7 / 6); padding: 32px var(--gap); color: var(--dim); }
+.dh-loading { flex: 1; }
+.dh-error { flex: 0 0 auto; margin: auto; width: min(100%, 460px); border-radius: var(--r-md); background: var(--plate); }
+.dh-error:has(+ *) { margin-block: 0 var(--gap); }
 body[data-density="compact"] .dh-loading,
 body[data-density="compact"] .dh-error { padding: 14px var(--gap); }
 .dh-spinner {
@@ -398,7 +394,7 @@ body[data-density="compact"] .dh-error { padding: 14px var(--gap); }
 /* Meta ink: #6a6a75 / #7a7a85 were WCAG AA fails on the hub panel (~3.7:1 and
    ~4.1–4.4:1 on --panel composites). --dim clears 4.5:1 — same
    migration as --steel (steel-role.test.mjs). */
-.dh-footnote { margin-top: calc(var(--gap) * 4 / 3); padding-top: calc(var(--gap) * 2 / 3); border-top: 1px solid rgba(255,255,255,0.05); font-size: var(--fs-2); color: var(--dim); text-align: right; }
+.dh-footnote { margin-top: calc(var(--gap) * 4 / 3); padding-top: calc(var(--gap) * 2 / 3); border-top: 1px solid var(--wash-subtle); font-size: var(--fs-2); color: var(--dim); text-align: right; }
 body[data-density="compact"] .dh-footnote {
   margin-top: calc(var(--gap) / 3);
   padding-top: calc(var(--gap) / 3);
@@ -419,7 +415,7 @@ body[data-density="compact"] .dh-footnote {
   padding: var(--gap); border: 1px solid var(--plate-line);
   border-radius: var(--r-lg); background: color-mix(in oklab, var(--red) 12%, var(--plate));
 }
-[data-nextgp="kicker"] { color: var(--red); font-size: var(--fs-1); font-weight: 900; font-style: italic; letter-spacing: var(--ls-5); }
+[data-nextgp="kicker"] { color: var(--red-ink); font-size: var(--fs-1); font-weight: 900; font-style: italic; letter-spacing: var(--ls-5); }
 [data-nextgp="name"] { margin: 0; color: var(--text); font-size: var(--fs-6); line-height: 1.05; }
 [data-nextgp="place"] { min-width: 0; color: var(--dim); font-size: var(--fs-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 [data-nextgp="countdown"] {
@@ -462,14 +458,14 @@ body[data-width="narrow"] [data-nextgp="countdown"] { grid-column: 1; grid-row: 
 .dh-race {
   display: flex; align-items: flex-start; gap: 10px;
   padding: calc(var(--gap) * 0.75) calc(var(--gap) * 2 / 3);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  border-bottom: 1px solid var(--wash-subtle);
 }
 .dh-race-round { width: 30px; font-weight: 800; font-style: italic; color: var(--dim); flex: 0 0 auto; padding-top: calc(var(--gap) / 6); }
 .dh-race-main { flex: 1; min-width: 0; }
 .dh-race-name { font-size: var(--fs-4); color: var(--text); display: flex; align-items: center; gap: calc(var(--gap) * 0.5); flex-wrap: wrap; line-height: 1.3; }
 .dh-race-sub { font-size: var(--fs-2); color: var(--dim); margin-top: calc(var(--gap) * 0.25); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dh-race-time { font-size: var(--fs-1); color: var(--dim); margin-top: calc(var(--gap) / 6); }
-.dh-race-date { font-size: var(--fs-2); color: #c4c4c8; flex: 0 0 auto; text-align: right; min-width: 50px; white-space: nowrap; }
+.dh-race-date { font-size: var(--fs-2); color: var(--dim); flex: 0 0 auto; text-align: right; min-width: 50px; white-space: nowrap; }
 /* Hide local time on very narrow phones to save vertical space */
 body[data-width="narrow"] .dh-race-time { display: none; }
 .dh-race-next { background: color-mix(in oklab, var(--red) 10%, transparent); border-radius: var(--r-md); }
@@ -493,7 +489,7 @@ body[data-width="wide"] .dh-standings { flex-direction: row; align-items: flex-s
   display: flex; align-items: center; gap: calc(var(--gap) * 2 / 3);
   padding: 5px 4px 5px 0;
   position: relative;
-  border-bottom: 1px solid rgba(255,255,255,0.05);
+  border-bottom: 1px solid var(--wash-subtle);
   font-size: var(--fs-3);
   border-left: 3px solid var(--row-team, transparent);
   padding-left: 7px;
@@ -515,9 +511,9 @@ body[data-width="wide"] .dh-standings { flex-direction: row; align-items: flex-s
 .dh-cons-main { display: flex; align-items: center; gap: calc(var(--gap) * 2 / 3); flex: 1; min-width: 200px; }
 .dh-livecard .dh-cons-main { min-width: 150px; }
 .dh-h2h-wrap { display: flex; flex-direction: column; gap: calc(var(--gap) / 6); flex: 1; min-width: 140px; align-items: flex-end; }
-.dh-h2h-bar { display: flex; width: 100%; max-width: 160px; height: 6px; border-radius: var(--r-xs); background: rgba(255,255,255,0.1); overflow: hidden; margin-top: calc(var(--gap) / 3); }
-.dh-h2h-fill { height: 100%; background: var(--ink-on-accent); transition: width 0.3s; }
-.dh-h2h-alt { background: rgba(255,255,255,0.3); }
+.dh-h2h-bar { display: flex; width: 100%; max-width: 160px; height: 6px; border-radius: var(--r-xs); background: var(--plate-line); overflow: hidden; margin-top: calc(var(--gap) / 3); }
+.dh-h2h-fill { height: 100%; background: var(--row-team, var(--text)); transition: width 0.3s; }
+.dh-h2h-alt { background: color-mix(in oklab, var(--text) 32%, transparent); }
 .dh-h2h-labels { display: flex; width: 100%; max-width: 160px; justify-content: space-between; font-size: var(--fs-micro); color: var(--dim); font-weight: 700; letter-spacing: var(--ls-3); }
 
 .dh-pos { font-family: var(--font-hud); font-variant-numeric: tabular-nums; width: 24px; text-align: right; color: var(--dim); flex: 0 0 auto; }
@@ -527,7 +523,7 @@ body[data-width="wide"] .dh-standings { flex-direction: row; align-items: flex-s
   padding: calc(var(--gap) / 6) calc(var(--gap) * 0.5); border-radius: var(--r-sm);
   color: var(--ink-on-accent); min-width: 38px; text-align: center;
   border-left: 3px solid var(--plate-line);
-  background: rgba(255, 255, 255, 0.07);
+  background: var(--wash-subtle);
 }
 /* SETTINGS › ACCESSIBILITY › COLOURBLIND CUES: compound chips carry the
    S/M/H/I/W letter (js/data/hub.js compoundChipLabel) — tighten the chip so a
@@ -551,7 +547,7 @@ body[data-width="wide"] .dh-standings { flex-direction: row; align-items: flex-s
    fit, the row's existing wrap drops the H2H bars to their own line. */
 .dh-row-cons .dh-cons-main { min-width: auto; }
 .dh-row-cons .dh-cons-main .dh-name { min-width: 6.5em; }
-.dh-wins { font-size: var(--fs-2); color: #f6d200; font-weight: 700; flex: 0 0 auto; }
+.dh-wins { font-size: var(--fs-2); color: var(--gold, #f6d200); font-weight: 700; flex: 0 0 auto; }
 .dh-pts { font-family: var(--font-hud); min-width: 44px; text-align: right; font-weight: 800; flex: 0 0 auto; color: var(--text); font-variant-numeric: tabular-nums; }
 .dh-gap { font-size: var(--fs-2); color: var(--dim); flex: 0 0 auto; min-width: 36px; text-align: right; font-variant-numeric: tabular-nums; }
 
@@ -579,19 +575,19 @@ body[data-width="wide"] .dh-standings { flex-direction: row; align-items: flex-s
   color: var(--dim); font-weight: 700; padding: calc(var(--gap) / 3) calc(var(--gap) * 0.5) calc(var(--gap) * 2 / 3);
   border-bottom: 1px solid var(--card-line);
 }
-.dh-table tbody tr { border-bottom: 1px solid rgba(255,255,255,0.05); }
+.dh-table tbody tr { border-bottom: 1px solid var(--wash-subtle); }
 @media (hover: hover) and (pointer: fine) {
   /* :not(.dh-cut) — an elimination band is a rule across the table, not a row
      of data, so it does not light up when the pointer passes over it. */
-  .dh-table tbody tr:not(.dh-cut):hover { background: rgba(255,255,255,0.03); }
+  .dh-table tbody tr:not(.dh-cut):hover { background: var(--wash-subtle); }
 }
 .dh-table td { padding: 7px calc(var(--gap) * 0.5); vertical-align: middle; }
 /* RACE IT's lap list: each lap row is a disclosure — a caret says it opens, the opened board hangs under it. */
 .dh-table tbody tr[aria-expanded] { cursor: pointer; }
 .dh-table tbody tr[aria-expanded] > td:first-child::before { content: "\25B8"; display: inline-block; width: 1.1em; text-align: center; vertical-align: middle; line-height: 1; opacity: 0.7; transition: transform var(--dur-2-slow); }
 .dh-table tbody tr[aria-expanded="true"] > td:first-child::before { transform: rotate(90deg); opacity: 1; }
-.dh-table tbody tr[aria-expanded="true"] { background: rgba(255,255,255,0.05); }
-.dh-table tbody tr.dh-lap-board > td { padding: 0 0 calc(var(--gap) * 0.5) calc(var(--gap) * 1.2); background: rgba(255,255,255,0.03); }
+.dh-table tbody tr[aria-expanded="true"] { background: var(--wash-subtle); }
+.dh-table tbody tr.dh-lap-board > td { padding: 0 0 calc(var(--gap) * 0.5) calc(var(--gap) * 1.2); background: var(--wash-subtle); }
 @media (prefers-reduced-motion: reduce) { .dh-table tbody tr[aria-expanded] > td:first-child::before { transition: none; } }
 .dh-td-pos { width: 26px; text-align: right; color: var(--dim); }
 /* chip + driver name side by side in the driver cell */
@@ -614,7 +610,7 @@ body[data-width="wide"] .dh-standings { flex-direction: row; align-items: flex-s
   overflow-wrap: normal; word-break: normal;
 }
 .dh-td-grid { width: 30px; text-align: center; color: var(--dim); }
-.dh-td-time { width: 88px; text-align: right; color: #c4c4c8; font-size: var(--fs-micro); }
+.dh-td-time { width: 88px; text-align: right; color: var(--dim); font-size: var(--fs-micro); }
 .dh-td-pts  { width: 34px; text-align: right; font-weight: 700; }
 /* RESULTS: the picker stays at the top and everything under it is replaced
    whole as the player moves between sessions. The min-height holds the card's
@@ -705,7 +701,7 @@ body[data-width="wide"] .dh-standings { flex-direction: row; align-items: flex-s
 /* live */
 .dh-livecard, .dh-card.dh-livecard { display: flex; flex-direction: column; gap: calc(var(--gap) / 3); }
 .dh-live-title { display: flex; align-items: center; flex-wrap: wrap; gap: calc(var(--gap) * 0.5); font-size: var(--fs-4); font-weight: 800; font-style: italic; color: var(--text); }
-.dh-live-type { font-size: var(--fs-2); color: var(--red); letter-spacing: var(--ls-4); }
+.dh-live-type { font-size: var(--fs-2); color: var(--red-ink); letter-spacing: var(--ls-4); }
 .dh-live-state {
   padding: calc(var(--gap) / 6) calc(var(--gap) * 0.5);
   border: 1px solid currentColor; border-radius: var(--r-pill);
@@ -824,7 +820,7 @@ body[data-density="compact"] .dh-canvas.dh-map { max-width: 220px; }
 @media (hover: hover) and (pointer: fine) {
   button.dh-legend-item:hover { background: var(--plate); }
 }
-button.dh-legend-item:active { background: rgba(255, 255, 255, 0.09); }
+button.dh-legend-item:active { background: var(--wash-hover); }
 .dh-legend-item.dh-off { opacity: 0.35; }
 .dh-legend-item.dh-legend-static { cursor: default; font-style: italic; }
 /* a colour key is not a target: no chip tap floor, so the map key stays a few short lines */
@@ -833,12 +829,12 @@ button.dh-legend-item:active { background: rgba(255, 255, 255, 0.09); }
    toggles both lines, each chip toggles that driver's line */
 .dh-leg-group {
   display: inline-flex; align-items: center;
-  border: 1px solid rgba(255, 255, 255, 0.09); border-radius: var(--r-sm);
+  border: 1px solid var(--wash-hover); border-radius: var(--r-sm);
   overflow: hidden;
 }
 .dh-leg-group .dh-legend-item { padding: calc(var(--gap) * 0.25) calc(var(--gap) * 0.5); border-radius: 0; }
 .dh-leg-lbl { font-weight: 700; }
-.dh-leg-line { border-left: 1px solid rgba(255, 255, 255, 0.09); }
+.dh-leg-line { border-left: 1px solid var(--wash-hover); }
 .dh-leg-line .dh-legend-dot { width: 14px; }
 .dh-legend-dot { width: 10px; height: 3px; border-radius: var(--r-xs); display: inline-block; }
 
@@ -871,15 +867,15 @@ body[data-width="narrow"] .dh-thint { display: none; }
 .dh-dash {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(min(68px, 100%), 1fr)); gap: calc(var(--gap) * 2 / 3);
   margin: calc(var(--gap) * 0.5) 0 calc(var(--gap) * 2 / 3); padding: 10px var(--gap);
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: var(--wash-subtle);
+  border: 1px solid var(--wash-hover);
   border-radius: var(--r-md);
 }
 .dh-gcell { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .dh-glabel { font-size: var(--fs-micro); letter-spacing: var(--ls-4); color: var(--dim); white-space: nowrap; }
 .dh-gval { font-family: var(--font-hud); font-size: var(--fs-6); font-weight: 800; font-variant-numeric: tabular-nums; color: var(--text); line-height: 1; }
 .dh-gspeed .dh-gval { color: #39d0ff; }
-.dh-gbar { height: 8px; border-radius: var(--r-sm); background: rgba(255, 255, 255, 0.09); overflow: hidden; margin-top: auto; }
+.dh-gbar { height: 8px; border-radius: var(--r-sm); background: var(--wash-hover); overflow: hidden; margin-top: auto; }
 .dh-gfill { height: 100%; width: 100%; border-radius: var(--r-sm); transform: scaleX(0); transform-origin: left center; }
 .dh-gdrs-pill { font-size: var(--fs-4); font-weight: 800; letter-spacing: var(--ls-3); color: var(--dim); line-height: 1; margin-top: calc(var(--gap) / 6); display: inline-block; margin-right: calc(var(--gap) * 2 / 3); }
 .dh-gdrs-pill.dh-on { color: #00e0c0; text-shadow: 0 0 8px rgba(0, 224, 192, 0.6); }
@@ -919,7 +915,7 @@ body[data-width="narrow"] .dh-thint { display: none; }
 .dh-lane-ses {
   font-size: var(--fs-micro); font-weight: 800; letter-spacing: var(--ls-4);
   padding: 1px 5px; border-radius: var(--r-pill); margin-left: calc(var(--gap) / 3);
-  background: rgba(255, 255, 255, 0.12); color: #cfe0ff; flex: 0 0 auto;
+  background: color-mix(in oklab, var(--text) 12%, transparent); color: var(--text); flex: 0 0 auto;
 }
 /* remove-lane button on a tray row.
    max(20px, --tap-min): the bare 20px was under the WCAG 24px floor even at
@@ -936,7 +932,7 @@ body[data-width="narrow"] .dh-thint { display: none; }
 @media (hover: hover) and (pointer: fine) {
   .dh-lane-x:hover { background: color-mix(in oklab, var(--red) 80%, transparent); border-color: var(--red); }
 }
-.dh-lane-clear { background: rgba(255, 255, 255, 0.04); }
+.dh-lane-clear { background: var(--wash-subtle); }
 /* the 3-4 lane readout board in the gauge column */
 .dh-laneboard { display: flex; flex-direction: column; gap: calc(var(--gap) * 0.25); margin-top: calc(var(--gap) * 2 / 3); grid-column: 1 / -1; }
 .dh-laneboard-row { display: flex; align-items: center; gap: calc(var(--gap) * 0.5); font-size: var(--fs-2); }
@@ -964,7 +960,7 @@ body[data-width="narrow"] .dh-thint { display: none; }
 .dh-picker {
   display: flex; flex-wrap: wrap; gap: calc(var(--gap) * 2 / 3) var(--gap); align-items: flex-end;
   margin-bottom: var(--gap); padding-bottom: var(--gap);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 1px solid var(--wash-hover);
 }
 /* Keep metadata failures with their picker, with room for a touch retry. */
 .dh-picker > [data-role="picker-error"] {
@@ -1022,7 +1018,7 @@ body[data-width="narrow"] .dh-thint { display: none; }
 .dh-pill { min-width: max(var(--tap-min), var(--tap-floor44)); }
 /* EXPORT tab — browser-side OpenF1 start-line gathering */
 .dh-export { display: flex; flex-direction: column; gap: 10px; }
-.dh-export-note { font-size: var(--fs-2); line-height: 1.5; color: #b6b6c0; }
+.dh-export-note { font-size: var(--fs-2); line-height: 1.5; color: var(--dim); }
 .dh-export-row { display: flex; gap: calc(var(--gap) * 0.5); }
 .dh-export .dh-pill {
   min-width: max(var(--tap-min), var(--tap-paint));
@@ -1034,7 +1030,7 @@ body[data-width="narrow"] .dh-thint { display: none; }
 .dh-export-status {
   margin: 0; padding: 8px 10px; border-radius: var(--r-sm);
   background: var(--surf-1); border: 1px solid var(--card-line);
-  color: #cfcfd6; font-size: var(--fs-2); line-height: 1.45;
+  color: var(--dim); font-size: var(--fs-2); line-height: 1.45;
   font-family: inherit;
   white-space: pre-wrap; overflow-wrap: break-word; word-break: normal;
   /* One axis. The text already `pre-wrap`s and `break-word`s, so there is
@@ -1046,7 +1042,7 @@ body[data-width="narrow"] .dh-thint { display: none; }
 .dh-pick-field { display: flex; flex-direction: column; gap: calc(var(--gap) * 0.25); }
 .dh-pick-label { font-size: var(--fs-micro); letter-spacing: var(--ls-5); color: var(--dim); }
 .dh-pick-select {
-  background: #15151d; color: var(--text);
+  background: var(--plate); color: var(--text);
   border: 1px solid var(--plate-line); border-radius: var(--r-sm);
   padding: calc(var(--gap) * 0.5) calc(var(--gap) * 2 / 3); font: inherit; font-size: var(--fs-3);
   max-width: 220px; min-width: 0;
@@ -1190,7 +1186,7 @@ body[data-density="compact"][data-width="wide"] {
     overscroll-behavior-y: contain; touch-action: manipulation;
     overflow-x: hidden;
     padding: 10px var(--gap);
-    border-right: 1px solid rgba(255, 255, 255, 0.08);
+    border-right: 1px solid var(--wash-hover);
     gap: 8px;
   }
   .dh-split-R {
@@ -1364,7 +1360,7 @@ body[data-width="wide"] {
     flex-shrink: 0;
     overflow-y: auto; overflow-x: hidden;
     overscroll-behavior-y: contain; touch-action: manipulation;
-    border-left: 1px solid rgba(255, 255, 255, 0.08);
+    border-left: 1px solid var(--wash-hover);
   }
 }
 body[data-width="wide"][data-density="compact"] {
@@ -1433,7 +1429,7 @@ body[data-density="compact"] {
 
 /* Active destination stays obvious when the strip scrolls: the filled plate
    plus a red rule. The underline/pill looks outrank this (higher specificity). */
-#datahub .dh-tab.active { box-shadow: inset 0 -3px 0 var(--red); }
+#datahub .dh-tab.active { border-bottom-color: var(--red); }
 
 /* Short landscape: ONE CHROME ROW — title, the tab strip, ⋯, ✕ — and the strip
    is the row's one scroller (UI scaling contract gap 15). Wrapped destinations
@@ -1470,10 +1466,14 @@ body[data-density="compact"]:not([data-shape="tall"]) #datahub .dh-tab { scroll-
   scroll-padding-inline: var(--gap);
 }
 [data-xscroll]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-body[data-width="narrow"] [data-xscroll] .dh-table,
+body[data-width="narrow"] [data-xscroll] .dh-table {
+  table-layout: auto;
+  width: 100%;
+  max-width: 100%;
+}
 body[data-density="compact"] [data-xscroll] .dh-table {
   table-layout: auto;
-  width: max(100%, 36rem);
+  width: max(100%, 30rem);
   max-width: none;
 }
 body[data-width="narrow"] [data-xscroll] .dh-td-driver,
@@ -1633,4 +1633,12 @@ body[data-width="wide"][data-density="compact"] [data-track-focus] [data-map-sca
   [data-replay-expanded] .dh-tpopup-body { flex-direction: column; align-items: stretch; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; touch-action: manipulation; padding: var(--gap) calc(var(--gap) * 4 / 3); }
   [data-replay-expanded] [data-telemetry-replay] { padding-block: 0; }
   [data-replay-expanded] [data-telemetry-replay] > .dh-section { display: none; }
+  /* Cycle 6: Light-theme hairlines, podium sticky cells, DRS/NEXT contrast, mobile NEXT GP 3+2 grid */
+  .dh-tabs, .dh-race, .dh-row, .dh-table tbody tr, .dh-picker { border-color: var(--card-line); }
+  .dh-table tbody tr.dh-lap-board > td { background: color-mix(in oklab, var(--text) 3%, transparent); }
+  .dh-chip-next { background: var(--red-fill); }
+  body[data-width="narrow"] [data-xscroll] .dh-table tbody tr.dh-lr-p1 .dh-td-pos { background: color-mix(in srgb, var(--gold) 10%, var(--panel)); }
+  body[data-width="narrow"] [data-xscroll] .dh-table tbody tr.dh-lr-p2 .dh-td-pos { background: color-mix(in srgb, var(--silver) 10%, var(--panel)); }
+  body[data-width="narrow"] [data-xscroll] .dh-table tbody tr.dh-lr-p3 .dh-td-pos { background: color-mix(in srgb, var(--bronze) 10%, var(--panel)); }
+  body[data-width="narrow"] [data-nextgp="sessions"] { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
 }

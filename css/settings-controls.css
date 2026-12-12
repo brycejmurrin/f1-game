@@ -129,6 +129,8 @@
    the shipped font with its own padding, rather than clipping them to 8rem.
    The shared shrink floor and wrapping control cluster still handle zoom. */
 #pm-drill > div > select { flex-basis: auto; width: auto; }
+#pm-desktop-fps > div > select { flex: 0 1 auto; width: auto; min-width: min(100%, 12rem); max-width: 100%; }
+#pm-renderer-row > div > select { flex: 0 1 auto; width: auto; min-width: min(100%, 10.5rem); max-width: 100%; }
 /* MUSIC & SOUND voice pickers (js/audio/panel.js voiceRow): no chevrons to line
    up, and the values are voice NAMES — at the row's 8rem even the default read
    "SYSTEM DEFAL…". Wider, and it shrinks back toward 8rem on a narrow phone.
@@ -396,6 +398,7 @@ body[data-density="compact"] #pmsettings-inner .pm-groups .set-row > div > butto
 #pmsettings-inner:not([data-density="compact"]) .pm-group :is(.tune-row, .pm-group-h) { grid-column: 1 / -1; }
 #pmsettings-inner:not([data-density="compact"]) .pm-group :is(.set-row, .adv-help, #pm-steer-item, #pm-gfx-status, #pm-phonepad-box) { grid-column: 1 / -1; }
 #pmsettings-inner:not([data-density="compact"]) #pm-panel-graphics > details,
+#pmsettings-inner:not([data-density="compact"]) #pm-panel-visual > details,
 #pmsettings-inner:not([data-density="compact"]) #pm-panel-display > details { grid-column: 1 / -1; }
 #pmsettings-inner:not([data-density="compact"]) #pm-panel-appearance > details { grid-column: 1 / -1; }
 #pmsettings-inner:not([data-density="compact"]) #pm-panel-appearance :is(.pm-look-h, .pm-accent-swatches, .pm-replay-intro) { grid-column: 1 / -1; }
@@ -728,16 +731,21 @@ button:has(> [data-fold]) {
 /* The same fold plates on a wide (≥ 52rem own, not compact) sheet — gap 3's
    gate, never the aspect. */
 @container sheet (min-width: 52rem) {
-#pmsettings-inner:not([data-density="compact"]) #pm-panel-display :is(#pm-display-adv-body, #pm-visual-tuners-body) {
+#pmsettings-inner:not([data-density="compact"]) #pm-panel-graphics #pm-display-adv-body,
+#pmsettings-inner:not([data-density="compact"]) #pm-panel-visual #pm-visual-tuners-body {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: calc(var(--gap) / 3) calc(var(--gap) / 2);
 }
-#pmsettings-inner:not([data-density="compact"]) #pm-panel-display :is(#pm-display-adv-body, #pm-visual-tuners-body) > button {
+#pmsettings-inner:not([data-density="compact"]) #pm-panel-graphics #pm-display-adv-body > button,
+#pmsettings-inner:not([data-density="compact"]) #pm-panel-visual #pm-visual-tuners-body > button {
   width: auto;
 }
-#pmsettings-inner:not([data-density="compact"]) #pm-panel-display #pm-visual-tuners-body {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+#pmsettings-inner:not([data-density="compact"]) #pm-panel-visual #pm-visual-tuners-body {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+#pmsettings-inner:not([data-density="compact"]) #pm-panel-visual #pm-visual-tuners-body:has([data-dep-reason]:not([hidden])) {
+  grid-template-columns: minmax(0, 1fr) auto; align-items: center;
 }
 }
 /* Capture / diag sit under RESET | THREE PATH as secondary rows, not
@@ -893,5 +901,25 @@ body.desktop:not([data-phone-tilt]) #pm-calib-help { display: none !important; }
                   [type=password], [type=date], [type=time], [type=datetime-local], [type=month], [type=week])) {
     font-size: max(16px, var(--touch-field-size, var(--fs-3)), calc(16px / var(--_sheet-z, var(--sheet-scale, var(--td-zoom, var(--ui-scale, 1))))));
   }
+}
+/* Cycle 6: Keep disclosure chevron inline with summary text in Race Settings folds */
+#rs-body > details > summary {
+  flex-wrap: nowrap;
+  align-items: baseline;
+  column-gap: calc(var(--gap) * 0.45);
+}
+#rs-body > details > summary::before { flex: 0 0 auto; }
+/* Cycle 7: full-width stacked steppers on tall sheets */
+#pmsettings-inner[data-shape="tall"] .set-row > div {
+  margin-inline-start: 0;
+}
+:is(#pm-file-save-parts, #pm-file-preview) label {
+  min-height: calc(var(--tap) * 0.8);
+  padding-block: calc(var(--gap) * 0.15);
+}
+:is(#pm-file-save-parts, #pm-file-preview) input[type="checkbox"] {
+  accent-color: var(--red);
+  width: 1.05em;
+  height: 1.05em;
 }
 }

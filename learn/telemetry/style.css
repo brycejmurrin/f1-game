@@ -22,7 +22,7 @@ h2 { font-size: var(--fs-5, 22px); }
 .panel-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .3em; align-items: baseline; margin-bottom: .35rem; }
 .legend { display: flex; flex-wrap: wrap; gap: .65em; font-size: .85em; }
 .lane-a { color: var(--text); }
-.lane-b { color: var(--red); }
+.lane-b { color: var(--red-ink, var(--red)); }
 .legend span::before { content: ""; width: 1.15em; display: inline-block; border-top: 2px solid; margin-inline-end: .3em; vertical-align: middle; }
 .legend .lane-b::before { border-top-style: dashed; }
 canvas { display: block; width: 100%; height: clamp(195px, 38vw, 340px); background: var(--bg); border-radius: var(--r-sm); cursor: crosshair; touch-action: pan-y; }

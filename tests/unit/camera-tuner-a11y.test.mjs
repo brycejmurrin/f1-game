@@ -136,7 +136,7 @@ for (const scope of ["track", "car"]) test(`camera tuner ${scope} RESET clears t
   const inp = h.dom.byId("ct-cin-" + id);
   inp.value = String(Number(inp.max)); inp.oninput(); inp.onchange();
   assert.notEqual(tune.comfortGetScoped(scope, id), def, "the slider wrote a scoped comfort override");
-  assert.match(h.dom.byId("ct-profile").textContent, /\(1 overrides\)/, "a comfort-only override is not '(no overrides)'");
+  assert.match(h.dom.byId("ct-profile").textContent, /\(1 override\)/, "a comfort-only override is not '(no overrides)'");
   tune.setScoped(scope, "cockpit", "height", 1); tune.persist(scope);
   h.dom.byId("ct-reset").onclick();
   assert.equal(tune.comfortGetScoped(scope, id), def, "RESET drops the scoped comfort value");
