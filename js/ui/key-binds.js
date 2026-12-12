@@ -160,7 +160,8 @@ function create(G) {
          the pairing MDN recommends. */
       if (e.isComposing || e.keyCode === 229) return;
       // Enter / Space on a focused CLEAR is its click, not a capture (Esc still cancels).
-      { const p = parts.get(armed.btn); if (p && e.target === p.clear && !esc) return; }
+      // Any other key is still the capture (#11464 U1).
+      { const p = parts.get(armed.btn); if (p && e.target === p.clear && (e.code === "Enter" || e.code === "NumpadEnter" || e.code === "Space")) return; }
       const erase = e.code === "Backspace" || e.code === "Delete";
       if (dev.keys || erase || esc) { e.preventDefault(); e.stopPropagation(); }
       if (e.repeat) return;

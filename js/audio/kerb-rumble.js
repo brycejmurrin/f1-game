@@ -139,7 +139,9 @@ var KerbRumble = (function () {
   function detach() {
     const t0 = ctx && ctx.currentTime != null ? ctx.currentTime : 0;
     silence(t0);
-    const stop = (n) => { try { if (n) n.stop(t0 + 0.02); } catch (e) { /* torn down */ } };
+    // Stop after the 50 ms fade has settled (the stopEngine convention, engine.js): a stop
+    // at t0 + 0.02 caught the gain near 67% and clicked on pause/finish (#11462).
+    const stop = (n) => { try { if (n) n.stop(t0 + 0.35); } catch (e) { /* torn down */ } };
     stop(rattleSrc); stop(modOsc); if (modBias) stop(modBias);
     const dead = [rattleFilter, outGain, modDepth, modBias];
     rattleSrc = rattleFilter = outGain = modOsc = modDepth = modBias = null;
@@ -156,6 +158,7 @@ var KerbRumble = (function () {
   function silence(t) {
     if (outGain) aim(outGain, 0, t, 0.05);
     if (modDepth) modDepth.gain.setTargetAtTime(0, t, 0.05);
+    if (modBias && modBias.offset) GameAudioSignal.aim(modBias.offset, 0, t, 0.05, { key: "_kerbBias", abs: 1e-4, bare: true });
     lastLevel = 0;
   }
 

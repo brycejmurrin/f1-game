@@ -782,3 +782,37 @@ test("#11167: a legacy pulse() actuator feels the weak motor (a kerb's light str
   assert.ok(pulsed.length >= 1, "the legacy actuator was pulsed");
   assert.ok(Math.abs(pulsed.at(-1) - 1) < 1e-9, `the weak motor's 1 drives the pulse, got ${pulsed.at(-1)}`);
 });
+
+// ---- #11464 U1: a focused CLEAR passes only Enter/Space through as its click -------------------
+
+const clearOf = (node, id) => {
+  if (node.dataset && node.dataset.clear === id) return node;
+  for (const k of node.kids || []) { const h = clearOf(k, id); if (h) return h; }
+  return null;
+};
+const keyOn = (fire, code, target) => fire("keydown", { code, key: code, target, isTrusted: true, repeat: false,
+  preventDefault() {}, stopPropagation() {} });
+
+test("#11464 U1: with CLEAR focused, a letter key is still captured into the armed slot", () => {
+  const { Input, $, fire } = bootUi(true, {});
+  slotOf($("pm-keys"), "throttle", 1).onclick();
+  assert.equal(clearOf($("pm-keys"), "throttle").hidden, false, "arming shows CLEAR");
+  slotOf($("pm-keys"), "throttle", 1).onclick();   // disarm (a second tap toggles)
+  Input.clearKeyBinding("throttle", 1);   // KeyW is throttle's default second key: start from an empty slot
+  slotOf($("pm-keys"), "throttle", 1).onclick();
+  assert.equal(Input.getKeyMap().throttle[1], null);
+  keyOn(fire, "KeyW", clearOf($("pm-keys"), "throttle"));
+  assert.equal(Input.getKeyMap().throttle[1], "KeyW", "KeyW pressed on CLEAR is bound");
+});
+
+test("#11464 U1: Enter on a focused CLEAR is its click, not a capture; the click clears", () => {
+  const { Input, $, fire } = bootUi(true, {});
+  slotOf($("pm-keys"), "throttle", 1).onclick();
+  const clear = clearOf($("pm-keys"), "throttle");
+  for (const code of ["Enter", "NumpadEnter", "Space"]) {
+    keyOn(fire, code, clear);
+    assert.notEqual(Input.getKeyMap().throttle[1], code, `${code} on CLEAR is not captured`);
+  }
+  clear.onclick();   // the browser turns that Enter into CLEAR's click
+  assert.equal(Input.getKeyMap().throttle[1], null, "CLEAR still unbinds the slot");
+});

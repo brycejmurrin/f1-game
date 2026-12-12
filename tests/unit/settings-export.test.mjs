@@ -2064,6 +2064,30 @@ test("a career slot with poisoned money is skipped, not restored as a zero-credi
   assert.ok(r.skipped >= 1);
 });
 
+test("#11464 U2: a restore stopped after earlier slots were written reports partial, not refused", async () => {
+  // CareerBackup is frozen: a stub stands in for its applyWithUndo, the result under test.
+  let result = { ok: false, reason: "conflict", slot: "driver:1", written: ["driver:0"] };
+  const backup = { FORMAT: "apex26-careers", MAX_BYTES: 5 * 1024 * 1024, revisionOf: () => 0,
+    validate: () => ({ ok: true }), applyWithUndo: async () => result };
+  const b = boot({ careerLazy: true, globals: { CareerBackup: backup } });   // careerLazy: no real CareerBackup shadows the stub
+  const r = await b.loadCareer({ format: "apex26-career-v1", careers: {
+    "career.driver.0": { flavour: "driver", money: 250, driver: { name: "Ada", code: "ADA", num: 7 }, team: "mercedes" },
+    "career.driver.1": { flavour: "driver", money: 300, driver: { name: "Ada", code: "ADA", num: 7 }, team: "mercedes" },
+  } });
+  assert.equal(r.ok, true, "storage holds driver:0: the result is not a refusal");
+  assert.equal(r.applied, 1, "the written slot counts as applied");
+  assert.equal(r.failed, 1, "the stopped slot counts as failed");
+  assert.equal(r.reason, "conflict");
+  assert.equal(r.slot, "driver:1");
+  // Nothing written is still a whole refusal.
+  result = { ok: false, reason: "conflict", slot: "driver:0", written: [] };
+  const none = await b.loadCareer({ format: "apex26-career-v1", careers: {
+    "career.driver.0": { flavour: "driver", money: 250, driver: { name: "Ada", code: "ADA", num: 7 }, team: "mercedes" },
+  } });
+  assert.equal(none.ok, false);
+  assert.equal(none.applied, 0);
+});
+
 test("a career file of the wrong shape is refused whole", async () => {
   assert.equal((await boot({ career: true }).loadCareer({ format: "apex26-garage-v1", careers: {} })).ok, false);
   assert.equal((await boot({ career: true }).loadCareer(null)).ok, false);

@@ -22,10 +22,12 @@ function param(v) {
   return p;
 }
 
+const stopLog = [];
+
 function mk(kind) {
   return {
     kind, connections: [], connect(t) { this.connections.push(t); return t; }, disconnect() {},
-    start() {}, stop() {}, type: "", loop: false, buffer: null,
+    start() {}, stop(t) { stopLog.push({ kind, t }); }, type: "", loop: false, buffer: null,
     gain: param(1), frequency: param(440), Q: param(1),
   };
 }
@@ -37,7 +39,7 @@ function bootKerb(deps) {
     createBiquadFilter: () => mk("biquad"),
     createOscillator: () => mk("osc"),
     createBufferSource: () => mk("src"),
-    createConstantSource: () => Object.assign(mk("const"), { offset: param(0), start() {}, stop() {} }),
+    createConstantSource: () => Object.assign(mk("const"), { offset: param(0), start() {} }),
   };
   const entryThuds = [];
   const rumbleShots = [];
@@ -106,4 +108,17 @@ test("the title stub's KerbRumble offers live() (engine.js calls it every frame)
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/audio/stub.js"), "utf8"), vctx, { filename: absSrc("js/audio/stub.js") });
   const stub = vm.runInContext("KerbRumble", vctx);
   assert.equal(stub.live(), false);
+});
+
+test("detach() stops every source after the fade settles, and silence() zeroes the bias (#11462)", () => {
+  const { step, KerbRumble, ctx } = bootKerb();
+  step({ onKerb: true, speed01: 0.6, vTopMps: 82, sfxOn: true }, 0.5);
+  stopLog.length = 0;
+  const t0 = ctx.currentTime;
+  const dead = KerbRumble.detach();
+  const bias = dead[3];
+  assert.equal(bias.kind, "const", "modBias is returned for queueDying");
+  assert.equal(bias.offset.value, 0, "silence() aims modBias.offset to 0");
+  assert.deepEqual(stopLog.map((s) => s.kind).sort(), ["const", "osc", "src"], "rattle, mod osc and bias all stopped");
+  for (const s of stopLog) assert.ok(s.t - t0 >= 0.3, `${s.kind} stops ${(s.t - t0).toFixed(3)} s after t0; the 50 ms fade needs >= 0.3 s`);
 });

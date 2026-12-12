@@ -54,7 +54,7 @@ const MOVED = [
   { file: "css/overlays.css", needle: "#hud-ot, #hud-aero { font-size: var(--fs-2);", token: "--fs-2", px: 15 },
   { file: "css/tuner.css", needle: "font-size: var(--fs-2); font-weight: 700; color: var(--text);", token: "--fs-2", px: 15 },
   { file: "css/tuner.css", needle: "padding: 0; font-size: var(--fs-2);", token: "--fs-2", px: 15 },
-  { file: "css/tuner.css", needle: "font-size: var(--fs-3); background: rgba(255,255,255,0.15);", token: "--fs-3", px: 16 },
+  { file: "css/tuner.css", needle: "font-size: var(--fs-3); background: color-mix(in oklab, var(--text) 15%, transparent);", token: "--fs-3", px: 16 },
   { file: "css/tuner.css", needle: "#flyby-inner[data-density=\"compact\"] #fb-head h2 { font-size: var(--fs-3); }", token: "--fs-3", px: 16 },
   { file: "css/tuner.css", needle: "#flyby-inner[data-density=\"compact\"][data-rail=\"on\"] #fb-head h2 { font-size: var(--fs-2); }", token: "--fs-2", px: 15 },
   { file: "css/tuner.css", needle: "#ct-head h2 { font-size: var(--fs-3); }", token: "--fs-3", px: 16 },
