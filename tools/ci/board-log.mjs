@@ -18,7 +18,7 @@
 import { pathToFileURL } from "node:url";
 import { api as githubApi } from "./github-api.mjs";
 import { BOARD } from "./prepush-live-run.mjs";
-import { parseOrchestratorBlocks, newestBlock } from "./lib/roles.mjs";
+import { parseOrchestratorBlocks, newestBlock, blockScope, scopeBlocks } from "./lib/roles.mjs";
 
 const USAGE = `usage: node tools/ci/board-log.mjs --launch <n|slug> --model <m> --session <session_…> [--why "<text>"] [--dry-run]
   Appends "#<n> <model> — <why> (<session>)" to the models: line of the newest \`\`\`orchestrator block on #${BOARD}
@@ -110,9 +110,10 @@ export function fetchBoard({ api = githubApi } = {}) {
   return { comments };
 }
 
-/** The live block: the newest ```orchestrator block across the comments, with the comment that holds it and the
- *  fence's span in that body. { comment, start, end, inner, block } or { error }. Pure. */
-export function liveBlock(comments) {
+/** The live block: the newest ```orchestrator block of `scope`'s account (lib/roles.mjs blockScope; null: any) across
+ *  the comments, with the comment that holds it and the fence's span in that body. { comment, start, end, inner, block }
+ *  or { error }. Pure. */
+export function liveBlock(comments, scope = null) {
   const found = [];
   for (const c of comments) {
     const body = c.body.replace(/\r\n/g, "\n");
@@ -123,28 +124,28 @@ export function liveBlock(comments) {
       found.push({ comment: { id: c.id, body }, start: innerStart, end: innerStart + m[1].length, inner: m[1], block: blocks[0] });
     }
   }
-  const newest = newestBlock(found.map((f) => f.block));
+  const newest = newestBlock(scopeBlocks(found.map((f) => f.block), scope));
   if (!newest) return { error: `no \`\`\`orchestrator block on #${BOARD}` };
   if (!Number.isFinite(Date.parse(newest.at))) return { error: `the newest block's at: "${newest.at}" is not a timestamp` };
   return found.find((f) => f.block === newest);
 }
 
 /** The comment body with the row added to the live block. { body, changed, commentId } or { error }. Pure. */
-export function plan(comments, args) {
-  const live = liveBlock(comments);
+export function plan(comments, args, scope = null) {
+  const live = liveBlock(comments, scope);
   if (live.error) return live;
   const { text, changed } = appendToBlock(live.inner, args);
   const body = live.comment.body.slice(0, live.start) + text + live.comment.body.slice(live.end);
   return { body, changed, commentId: live.comment.id, original: live.comment.body, session: live.block.session };
 }
 
-export function main(argv, { api = githubApi, log = console.log } = {}) {
+export function main(argv, { api = githubApi, log = console.log, env = process.env } = {}) {
   const args = parseArgs(argv);
   if (args.help) { log(USAGE); return 0; }
   if (args.error) { log(`board-log: ${args.error}\n${USAGE}`); return 1; }
   const board = fetchBoard({ api });
   if (board.error) { log(`board-log: ${board.error}`); return 3; }
-  const p = plan(board.comments, args);
+  const p = plan(board.comments, args, blockScope({ env }));
   if (p.error) { log(`board-log: ${p.error}`); return 1; }
   const row = launchRow(args);
   if (!p.changed) { log(`= board-log unchanged — ${launchLabel(args.launch)} (${args.session}) already on the block of ${p.session}`); return 0; }
