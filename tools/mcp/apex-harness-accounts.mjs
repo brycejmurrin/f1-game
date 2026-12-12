@@ -1,15 +1,22 @@
 /** @doc Resolve host-configured harness account aliases without exposing credentials. */
 import { lstatSync, mkdirSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
+import { cursorKeyAliases } from "../lib/cursor-account-key.mjs";
 
 const alias = /^[a-z][a-z0-9-]{0,31}$/;
 export const ACCOUNT_SCHEMA = { type: "string", maxLength: 32, pattern: alias.source };
 
+// Grok Build is the renamed Cursor: its Cloud Agents and Grok Bot APIs take the same key, bound as CURSOR_API_KEY_* or
+// CURSOR_API_TOKEN_*. GROK_API_TOKEN_* stays accepted for grok-cloud hosts that bound a Cloud Agents key under it.
+const cursorKeyEnv = /^CURSOR_API_(?:KEY|TOKEN)(?:_[A-Z0-9_]+)?$/;
 const keyEnvs = {
-  "cursor-cloud": /^CURSOR_API_KEY(?:_[A-Z0-9_]+)?$/,
-  "grok-cloud": /^GROK_API_TOKEN(?:_[A-Z0-9_]+)?$/,
+  "cursor-cloud": cursorKeyEnv,
+  "grok-cloud": /^(?:GROK_API_TOKEN|CURSOR_API_(?:KEY|TOKEN))(?:_[A-Z0-9_]+)?$/,
+  "grok-bot": cursorKeyEnv,
   "claude-managed": /^ANTHROPIC_API_KEY(?:_[A-Z0-9_]+)?$/,
 };
+// Providers that gain an alias for every CURSOR_API_{KEY,TOKEN}_<ALIAS> the environment binds; an explicit entry wins.
+const derivedProviders = ["cursor-cloud", "grok-cloud", "grok-bot"];
 const providers = [...Object.keys(keyEnvs), "claude-code", "cursor-cli"];
 const record = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const failure = (error, message) => ({ ok: false, error, message });
@@ -61,9 +68,20 @@ function managedProfile(env, provider, account, initializeProfile) {
   return { ok: true, profileDir: directory };
 }
 
+function withDerivedAccounts(registry, env) {
+  const derived = cursorKeyAliases(env);
+  for (const provider of derivedProviders) {
+    for (const [name, keyEnv] of derived) {
+      const accounts = registry[provider] ??= {};
+      if (!Object.hasOwn(accounts, name) && Object.keys(accounts).length < 20) accounts[name] = { keyEnv };
+    }
+  }
+  return { ok: true, registry };
+}
+
 export function harnessAccounts(env) {
   const config = env.APEX_HARNESS_ACCOUNTS;
-  if (!config) return { ok: true, registry: {} };
+  if (!config) return withDerivedAccounts({}, env);
   if (Buffer.byteLength(config) > 16_384) return invalid();
   try {
     const registry = JSON.parse(config);
@@ -72,7 +90,7 @@ export function harnessAccounts(env) {
       if (!providers.includes(provider) || !record(accounts) || Object.keys(accounts).length > 20) return invalid();
       if (Object.entries(accounts).some(([name, entry]) => !alias.test(name) || !validEntry(provider, entry))) return invalid();
     }
-    return { ok: true, registry };
+    return withDerivedAccounts(registry, env);
   } catch {
     return invalid();
   }
@@ -85,7 +103,7 @@ export function validateHarnessWriteCredential(env, credential) {
   const namedReadBindings = Object.values(config.registry)
     .flatMap((accounts) => Object.values(accounts).map((entry) => entry.keyEnv))
     .filter(Boolean);
-  const readBindings = ["CURSOR_API_KEY", "GROK_API_TOKEN", "ANTHROPIC_API_KEY", ...namedReadBindings];
+  const readBindings = ["CURSOR_API_KEY", "CURSOR_API_TOKEN", "GROK_API_TOKEN", "ANTHROPIC_API_KEY", ...namedReadBindings];
   if (readBindings.some((name) => env[name]?.trim() === credential)) {
     return failure("credential_scope_required", "Bind a dedicated write key distinct from the default and named harness read credentials.");
   }

@@ -73,7 +73,7 @@ test("a bottoming floor at speed throws embers from its lowest point, carried wi
   const { fx, CarFx } = load({ particlesStub: stub });
   const g = ground();
   // Brake dive (nose down): the FRONT of the plank, along +z, at full speed.
-  fx.emit({ speed: 70, baScrape: 0.8, baPitch: 0.02 }, g, DT, "race");   // c.baPitch > 0 is a dive
+  fx.emit({ speed: 70, baScrape: 0.8, baPitch: 0.02 }, g, DT);   // c.baPitch > 0 is a dive
   assert.equal(calls.length, 1);
   const [x, y, z, vx, vz, count] = calls[0];
   assert.equal(x, 10);
@@ -85,30 +85,30 @@ test("a bottoming floor at speed throws embers from its lowest point, carried wi
   assert.ok(Math.abs(count - DT * CarFx.SPARK_RATE * 0.8) < 1e-9, `rate·dt × scrape at full speed: ${count}`);
   // A squat sparks at the tail, a level compression at the middle.
   calls.length = 0;
-  fx.emit({ speed: 70, baScrape: 0.5, baPitch: -0.01 }, g, DT, "race");
-  fx.emit({ speed: 70, baScrape: 0.5, baPitch: 0 }, g, DT, "race");
+  fx.emit({ speed: 70, baScrape: 0.5, baPitch: -0.01 }, g, DT);
+  fx.emit({ speed: 70, baScrape: 0.5, baPitch: 0 }, g, DT);
   assert.ok(Math.abs(calls[0][2] - (20 - 1.6)) < 1e-6, "a squat sparks at the tail");
   assert.ok(Math.abs(calls[1][2] - (20 - 0.3)) < 1e-6, "a compression sparks mid-floor");
   // No scrape, or too slow: nothing.
   calls.length = 0;
-  fx.emit({ speed: 70, baScrape: 0, baPitch: 0.02 }, g, DT, "race");
-  fx.emit({ speed: CarFx.SPARK_V0 - 1, baScrape: 1, baPitch: 0.02 }, g, DT, "race");
-  fx.emit({ speed: -70, baScrape: 1, baPitch: 0.02 }, g, DT, "race");
+  fx.emit({ speed: 70, baScrape: 0, baPitch: 0.02 }, g, DT);
+  fx.emit({ speed: CarFx.SPARK_V0 - 1, baScrape: 1, baPitch: 0.02 }, g, DT);
+  fx.emit({ speed: -70, baScrape: 1, baPitch: 0.02 }, g, DT);
   assert.equal(calls.length, 0, "no scrape, a slow car or a reversing one throws nothing");
   // Partway up the ramp the rate is partway.
-  fx.emit({ speed: (CarFx.SPARK_V0 + CarFx.SPARK_V1) / 2, baScrape: 1, baPitch: 0 }, g, DT, "race");
+  fx.emit({ speed: (CarFx.SPARK_V0 + CarFx.SPARK_V1) / 2, baScrape: 1, baPitch: 0 }, g, DT);
   assert.ok(Math.abs(calls[0][5] - DT * CarFx.SPARK_RATE * 0.5) < 1e-9, `half-way up the speed ramp: ${calls[0][5]}`);
 });
 
 test("status().sparks counts the embers scrape actually spawned, not its calls (#9520 m3)", () => {
   const { P, fx } = load();
   const car = { speed: 70, baScrape: 1, baPitch: 0 };
-  fx.emit(car, ground(), DT, "race");
+  fx.emit(car, ground(), DT);
   const first = fx.status().sparks;
   assert.ok(first > 0 && first === P.count(), `an empty pool takes every ember: ${first} vs ${P.count()}`);
   for (let i = 0; i < 200; i++) P.scrape(0, 0, 0, 0, 70, 4);   // fill the ember share (60 % of the pool)
   const capped = P.count();
-  fx.emit(car, ground(), DT, "race");
+  fx.emit(car, ground(), DT);
   assert.equal(P.count(), capped, "at the 60 % cap scrape spawns nothing");
   assert.equal(fx.status().sparks, first, "a scrape that spawns 0 embers leaves sparks where it was");
 });
@@ -117,7 +117,7 @@ test("the spark gate is a share of the car's envelope: same fraction of top spee
   const rate = (vTop, speed) => {
     const calls = [];
     const { fx } = load({ vTop, particlesStub: { scrape: (...a) => calls.push(a) } });
-    fx.emit({ speed, baScrape: 1, baPitch: 0 }, ground(), DT, "race");
+    fx.emit({ speed, baScrape: 1, baPitch: 0 }, ground(), DT);
     return calls.length ? calls[0][5] : 0;
   };
   const full = rate(VMAX, 0.65 * VMAX), half = rate(VMAX * 0.5, 0.65 * VMAX * 0.5);
@@ -258,10 +258,12 @@ test("the arc reaches AI front wheels only; a rival's far brake flare fires 40-2
 test("source guards: game.js emits carFx beside the other emitters, before the cockpit continue", () => {
   // game.js: carFx.emit beside the other emitters, before the cockpit branch.
   const game = read("js/game.js");
-  const emit = game.indexOf("carFx.emit(c, _groundMat, dt, state);");
+  const emit = game.indexOf("carFx.emit(c, _groundMat, dt);");
   const cockpit = game.indexOf("if (c.isPlayer && cockpitRigOnly) {");
   assert.ok(emit > 0 && cockpit > 0 && emit < cockpit, "carFx.emit must run before the cockpit view's continue");
   assert.equal(game.split("carFx.emit(").length - 1, 1, "one emit site");
+  // #11210 f2: emit never read game.js's state; the dead 4th param stays gone.
+  assert.match(read("js/fx/car-fx.js"), /function emit\(c, g, dt\) \{/, "CarFx emit takes (c, g, dt)");
   const marks = game.indexOf("carFx.marks(c, _groundMat, fxDt, state);");
   const cull = game.indexOf("if (!c.isPlayer && _carCullPlanes) {");
   assert.equal(game.split("carFx.marks(").length - 1, 1, "one marks site");

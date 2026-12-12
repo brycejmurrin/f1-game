@@ -314,7 +314,7 @@ input contract, with the provider, source, mode, or operation schemas under
 
 | Workflow | Tool | Inputs |
 | --- | --- | --- |
-| Harness reads | `apex_harness_sessions` | Scoped reads by default. Select `source:"claude-cli"` for Claude CLI reads or `source:"cursor-api"` for all agents visible to the server's default Cursor API key. Use the native read verb as `operation`, the native ID as `sessionId`, and native filters under `options`. |
+| Harness reads | `apex_harness_sessions` | Scoped reads by default. Select `source:"claude-cli"` for Claude CLI reads or `source:"cursor-api"` for all agents visible to the server's default Cursor API key (or `account:"a"`/`"b"`). `provider:"grok-bot"` with an `account` reads that account's Grok Bot bots (§Grok Build and Grok Bot accounts). Use the native read verb as `operation`, the native ID as `sessionId`, and native filters under `options`. |
 | Harness sign-in | `apex_harness_auth` | `provider`, `account`, and `operation`. Claude sign-in uses `provider:"claude-code"`. |
 | Hosted harness control | `apex_harness_control` | `provider:"claude-code"`, `"cursor-cloud"`, or `"grok-cloud"` and an operation supported by that provider. Use `dryRun:true` for a scoped preview. |
 | Capture | `apex_capture` | `mode` is `track_frame`, `durable_frame`, `track_survey`, `capture_set`, `hud_mock`, `hud_frame`, `hud_survey`, or `menu_frame`. Common fields are typed directly. Additional native fields go under `options`. Pass each field once. |
@@ -753,6 +753,31 @@ read-only.
   as coverage. Pages contain rendered text chunks. The Cloud session registry
   still lists references, and live transcript fetching uses the official CLI.
   The snapshot's completeness is partial even when no collapse marker appears.
+
+  **Grok Build and Grok Bot accounts.** Grok Build is the renamed Cursor; Grok Bot
+  (xAI's assistant app) runs its bots on it. One Grok Build API key per account
+  reaches both, bound as `CURSOR_API_TOKEN_<ALIAS>` or `CURSOR_API_KEY_<ALIAS>`.
+  Every such binding becomes alias `<alias>` (lower case) for `cursor-cloud`,
+  `grok-cloud` and `grok-bot` without `APEX_HARNESS_ACCOUNTS`; an explicit entry
+  of the same alias wins. Accounts A and B are therefore `account:"a"` and
+  `account:"b"`. `GROK_API_TOKEN_*` keys that are xAI `xai-` model keys reach
+  neither API.
+
+  - `apex_harness_sessions {"provider":"grok-bot","account":"a","operation":"list"}`
+    lists the account's bots; `status` with a bot id returns its setup
+    (instructions, skill and routine names); `transcript` pages its chat back
+    from the newest entry (`limit` ≤ 25, keep `cursor`). Reads only: it calls
+    `GrokBotService` List/Get methods on `api2.cursor.sh` after exchanging the
+    key at `/auth/exchange_user_api_key`, and never sends, edits or runs.
+  - `apex_harness_sessions {"source":"cursor-api","account":"b","operation":"list"}`
+    and `node tools/ci/cursor-agents.mjs --account b list` read every cloud
+    agent account B's key reaches (Grok Bot launches included).
+  - `node tools/ci/grok-bot.mjs whoami` prints which account email each bound
+    key belongs to (`api.cursor.com/v1/me`), so an alias is never a guess.
+  - `node tools/ci/grok-bot.mjs` is the CLI: `accounts`, `whoami`, `bots`, `setup <bot>`,
+    `chat <bot> [--all]`, and `export` (every bot's setup and full chat as JSON
+    and Markdown under ignored `artifacts/grok-bot/<alias>-<date>/`), each with
+    `--account <alias>`.
 
   Use `apex_harness_auth {"operation":"status","provider":"grok-cloud","account":"work"}`
   to check a configured alias. A key binding is checked against the Cursor Cloud

@@ -119,6 +119,9 @@ const AiStrategy = (function () {
   // stint falls, which depends on the split — so it is solved by iterating. It
   // converges in two passes at these sizes; three is cheap and leaves margin.
   function splitStints(laps, lives, fuelWear) {
+    // Never more stints than laps: every stint floors at 1 lap, so [l,l,l] over
+    // 2 laps summed to 3 (hunt H10). Trailing stints are dropped.
+    if (lives.length > laps) lives = lives.slice(0, Math.max(1, Math.floor(laps)));
     const share = (v) => {
       const total = v.reduce((a, x) => a + x, 0) || 1;
       const out = v.map((x) => Math.max(1, Math.round(laps * x / total)));
@@ -195,7 +198,9 @@ const AiStrategy = (function () {
     // must use at least two different compounds. `used` is what a mid-race
     // re-cut has already run; a plan that ends on one compound is refused —
     // by the SAME predicate the verdict at the flag reads (SportingRegs.compoundRuleMet).
-    let twoCompound = !!ctx.twoCompound;
+    // A 1-lap race or tail holds no stop, so no plan can meet the rule: plan on
+    // the set on the car (the start pin) rather than drop it (#11222 H10).
+    let twoCompound = !!ctx.twoCompound && laps > 1;
     const used = ctx.used || [];
     let best = null;
     const walk = (seq) => {
@@ -203,6 +208,7 @@ const AiStrategy = (function () {
       if (pinStops != null && stops !== pinStops) return;
       if (twoCompound && !SportingRegs.compoundRuleMet(used.concat(seq))) return;
       if (pinStart && seq[0] !== pinStart) return;
+      if (seq.length > laps) return;   // a stint per lap at most: splitStints drops the rest
       // No pin, no set already on the car: a sprint this short plans no stop
       // (measured: 2 low rolls of 21 planned hard-hard with a stop after lap 1).
       if (stops > 0 && laps <= ONE_SET_LAPS && pinStops == null && !pinStart && !(ctx.firstLife > 0)) return;

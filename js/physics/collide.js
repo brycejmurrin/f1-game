@@ -558,8 +558,8 @@ const Collide = (() => {
     // Returns a shared scratch object; every call site destructures it immediately,
     // so nothing aliases across a pair and the relaxation loop stays allocation-free.
     const _sep = { iA: 1, iB: 1, iSum: 2, sA: 0.5, sB: 0.5 };
-    const _ct = { dProg: 0, dX: 0, penLong: 0, penLat: 0, iA: 1, iB: 1, iSum: 2, sA: 0.5, sB: 0.5, aSp: 0, bSp: 0, sideContact: false };  // shared like _sep: both pairContact call sites destructure at once, keeping the relaxation loop allocation-free as its own comment promises
-    _ct.dProg = _ct.dX = _ct.penLong = _ct.penLat = _ct.aSp = _ct.bSp = 0.5; _ct.dProg = _ct.dX = _ct.penLong = _ct.penLat = _ct.aSp = _ct.bSp = 0;   // born Double, like _traf
+    const _ct = { dProg: 0, dX: 0, penLong: 0, penLat: 0, iA: 1, iB: 1, iSum: 2, sA: 0.5, sB: 0.5, aSp: 0, bSp: 0, sideContact: false, oriented: false, depth: 0, nx: 0, ny: 0 };  // shared like _sep: both pairContact call sites destructure at once, keeping the relaxation loop allocation-free as its own comment promises
+    _ct.dProg = _ct.dX = _ct.penLong = _ct.penLat = _ct.aSp = _ct.bSp = _ct.depth = _ct.nx = _ct.ny = 0.5; _ct.dProg = _ct.dX = _ct.penLong = _ct.penLat = _ct.aSp = _ct.bSp = _ct.depth = _ct.nx = _ct.ny = 0;   // born Double, like _traf; oriented/depth/nx/ny declared up front so the first oriented contact keeps the shape (hunt 2026-12-12 H6)
     // Reused AiDrive ctxs — not a fresh object literal to wantBoost /
     // otShouldFire / brakeDecision / wantX / adaptLane / otPull / defendPull /
     // isBoxed every physics step (~8 × 20 cars × 60 Hz). Same

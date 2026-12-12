@@ -229,7 +229,7 @@ export function extendHarnessSessions(schema, schemaFor, cursorVerbs) {
   }
   schema.properties.source = {
     type: "string", enum: ["scoped", ...Object.keys(sessionSources)],
-    description: "cursor-api reads all agents the default key can see.",
+    description: "cursor-api reads all agents one key can see (default key, or account a/b).",
   };
   schema.properties.operation = { ...schema.properties.operation, enum: [...new Set([
     ...scopedOperations, ...Object.values(cliVerbs).flat(),
@@ -246,7 +246,7 @@ export function selectHarnessRead(args, { scopedOperations, cliVerbs }) {
   }
   if (!Object.hasOwn(sessionSources, source) || !cliVerbs[source].includes(operation)) return null;
   const { sessionId, dryRun, account, ...unexpected } = rest;
-  if (Object.keys(unexpected).length || (account !== undefined && source !== "claude-cli")) return null;
+  if (Object.keys(unexpected).length || (account !== undefined && !["claude-cli", "cursor-api"].includes(source))) return null;
   return {
     name: sessionSources[source],
     args: {
