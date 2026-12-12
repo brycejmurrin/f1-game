@@ -81,6 +81,38 @@ test("a swept punt gets this step's budget, not the last step's leftover", () =>
   assert.ok(h.speed <= 10 + 2 * 8 + 1e-6, `punt above the per-step cap: h.speed ${h.speed}`);
 });
 
+// #11365 R3: the sweep had no finished-pair skip, while both discrete solvers do ("coasting home"), so two
+// finishers closing over 1 m in a step took the full oriented response: impulse, collideFx, debris, incident.
+function finishedPair(finished) {
+  let fx = 0;
+  const ctx = vm.createContext({ PhysicsConsts, Math, Number, Object, WeakMap,
+    Log: { info() {}, enabled() { return false; } },
+    IncidentSim: { owns: () => false, notifyCar: () => {} },
+    DebrisWorld: { active: () => false }, Tracks: { wallAt: () => 100 } });
+  for (const path of ["js/core/mat4.js", "js/physics/ai-start.js", "js/physics/ai-band.js", "js/physics/ai-drive.js", "js/physics/contact-geometry.js", "js/physics/collide.js"])
+    vm.runInContext(readFileSync(new URL(path, root), "utf8"), ctx, { filename: absSrc(path) });
+  const G = { track: { total: 1000 }, player: null, netPlay: { owns: () => false }, PACE: 1, pace: { k: 1 }, raceT: 0,
+    wrapS: (s) => (s % 1000 + 1000) % 1000, worldFromTrack: (s, x) => ({ x, z: s }) };
+  const collision = vm.runInContext("Collide", ctx).create(G, () => { fx++; });
+  const a = car(0, 600), b = car(9, 0);
+  a.finished = b.finished = finished;
+  collision.resolveCollisions([a, b], 0.03);
+  a.prog = a.s = 18; G.raceT = 0.03;   // a crossed b in one step: the sweep's case
+  collision.resolveCollisions([a, b], 0.03);
+  return { a, b, fx };
+}
+test("#11365 R3: two finished cars are never swept into each other", () => {
+  const { a, b, fx } = finishedPair(true);
+  assert.equal(a.speed, 600); assert.equal(b.speed, 0);
+  assert.equal(fx, 0, "no collideFx between finishers");
+  close(a.prog, 18); close(b.prog, 9);
+});
+test("anti-vacuity: the same crossing between racing cars is swept, with FX", () => {
+  const { a, b, fx } = finishedPair(false);
+  assert.ok(a.prog < b.prog, `tunnelled: a ${a.prog}, b ${b.prog}`);
+  assert.ok(a.speed < 600 && fx > 0, `no response: a.speed ${a.speed}, fx ${fx}`);
+});
+
 // The game.js half: every teleport path forgets the car's sweep history.
 test("rescuePlayer, the AI rescue and retireCar call collide.forgetMotion", () => {
   assert.match(symbolSource("function rescuePlayer(") + symbolSource("function retireCar("), /forgetMotion\(c\)[^]*forgetMotion\(c\)/);
