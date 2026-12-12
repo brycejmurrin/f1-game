@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { main, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, blockTriggers, REAP_SESSIONS, COUNT_FIRST,
   adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
-  BRIEF_HEADER, STEWARD_LINE, SURVEY_LINE, LEDGER_END, SHEPHERD_LINE, SENTINEL_LINE, SHIP_LINE, WRITE_PROBE_LINE, isSurvey, isSentinel, isShepherd, roleTitle, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
+  BRIEF_HEADER, STEWARD_LINE, SURVEY_LINE, LEDGER_END, SHEPHERD_LINE, SENTINEL_LINE, SHIP_LINE, surveyLine, SURVEY_OUTPUT, WRITE_PROBE_LINE, isSurvey, isSentinel, isShepherd, roleTitle, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
   REPO_URL, EXTRA_ALLOWED_TOOLS, admitArg, admitRefusal, isIntakeTask, attendedPaths, syncMessage, liveSync, watchLine, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests } from "../../tools/ci/brief.mjs";
 import { SYNC_VERDICTS } from "../../tools/ci/needs-sync.mjs";
 import { loadRoles, pickAccount, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, routableBlocks, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, FRESH_ROOT_AT, FLEET_PAGES, fleetRef, fleetLoadLine } from "../../tools/ci/lib/roles.mjs";
@@ -181,7 +181,7 @@ test("every launch kind renders, tags itself, and its sent text (minus LAUNCH:) 
     assert.deepEqual(specProblems(spec), [], kind);
     const { brief, launch } = splitLaunch(renderBrief(spec));
     assert.equal(brief.split("\n")[0], BRIEF_HEADER, kind);
-    assert.equal(brief.split("\n")[1], `${kind} ${kind === "TASK" ? "hunt-orchestration" : spec.number} for the orchestrator (${ORCH_ADDRESS}). ${kind === "TASK" ? SURVEY_LINE : STEWARD_LINE}`);
+    assert.equal(brief.split("\n")[1], `${kind} ${kind === "TASK" ? "hunt-orchestration" : spec.number} for the orchestrator (${ORCH_ADDRESS}). ${kind === "TASK" ? surveyLine(spec) : STEWARD_LINE}`);
     assert.deepEqual(lintBrief(brief), [], kind);
     assert.equal(launch.split("\n")[1], `  env: worker ("${loadRoles().worker.name}") · permission_mode auto · tags ["${tags[kind]}"]`, kind);
     assert.equal(sessionTag(kind, kind === "TASK" ? spec.slug : spec.number), tags[kind]);
@@ -275,8 +275,11 @@ test("a read-only TASK and the sentinel get the survey output rule, never `load 
   for (const role of ["auditor", "hunter", "planner", "triage"]) {
     const b = renderBrief({ ...KIND_SPECS.TASK, role });
     assert.deepEqual(b.split("\n").filter((l) => l.split("skill `steward`").length > 1), [], `${role}: no line tells it to load steward`);
-    assert.equal(second({ ...KIND_SPECS.TASK, role }), `TASK hunt-orchestration for the orchestrator (${ORCH_ADDRESS}). ${SURVEY_LINE}`);
+    const want = role === "hunter" || role === "planner" ? fleetLoadLine(role, `, ${SURVEY_OUTPUT}`) : SURVEY_LINE;
+    assert.equal(second({ ...KIND_SPECS.TASK, role }), `TASK hunt-orchestration for the orchestrator (${ORCH_ADDRESS}). ${want}`);
   }
+  assert.equal(surveyLine({ role: "hunter" }), "Load skill `fleet` (Skill tool) first, then read its references/hunter.md and follow it, with the output rule `.claude/skills/steward/references/labels.md` §Hunt and survey output unless this brief names another output; they and AGENTS.md bind; this brief adds only per-launch facts.");
+  assert.equal(surveyLine({ role: "auditor" }), SURVEY_LINE);
   assert.equal(SURVEY_LINE, "Output rule: `.claude/skills/steward/references/labels.md` §Hunt and survey output, unless this brief names another output; AGENTS.md binds; this brief adds only task facts.");
   assert.equal(second({ ...SPEC, role: "PR sentinel" }), `ISSUE 6400 for the orchestrator (${ORCH_ADDRESS}). ${SENTINEL_LINE}`, "the sentinel role, whatever its kind");
   for (const kind of ["ISSUE", "CONTINUE PR", "DEPLOY-RED"]) assert.ok(second(KIND_SPECS[kind]).endsWith(STEWARD_LINE), kind);

@@ -172,6 +172,13 @@ export const SHEPHERD_LINE = fleetLoadLine("shepherd", " (skill `steward` refere
 /** The PR sentinel's line 2 (it is a survey, so no SHIP: line and no steward; but it writes no staging ledger, so not
  *  SURVEY_LINE either): its one protocol is skill `fleet` references/sentinel.md (lib/roles.mjs fleetLoadLine). Pure. */
 export const SENTINEL_LINE = fleetLoadLine("sentinel");
+/** Design B (Bryce 2026-12-12; orchestrator decision 03:47Z): a hunter or planner TASK loads skill `fleet` and reads
+ *  its role page, keeping the survey output rule; any other read-only TASK keeps SURVEY_LINE. Pure. */
+export const SURVEY_OUTPUT = "with the output rule `.claude/skills/steward/references/labels.md` §Hunt and survey output unless this brief names another output";
+export const surveyLine = (s) => {
+  const k = String(s.role || "").toLowerCase();
+  return k === "hunter" || k === "planner" ? fleetLoadLine(k, `, ${SURVEY_OUTPUT}`) : SURVEY_LINE;
+};
 /** A read-only TASK (auditor, hunter, planner, triage) or the sentinel: no PR lifecycle, so no skill `steward`. The
  *  shepherd is not one: it ships (SHEPHERD_LINE). Pure. */
 export const isSurvey = (s) => !isShepherd(s) && ((s.kind === "TASK" && s.readOnly === true) || isSentinel(s));
@@ -589,7 +596,7 @@ export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
   const tip = s.tip;
   const lines = [
     BRIEF_HEADER,
-    `${address(s.kind, specId(s))} for the orchestrator (${ORCH_ADDRESS}). ${isShepherd(s) ? SHEPHERD_LINE : isSentinel(s) ? SENTINEL_LINE : isSurvey(s) ? SURVEY_LINE : STEWARD_LINE}`,
+    `${address(s.kind, specId(s))} for the orchestrator (${ORCH_ADDRESS}). ${isShepherd(s) ? SHEPHERD_LINE : isSentinel(s) ? SENTINEL_LINE : isSurvey(s) ? surveyLine(s) : STEWARD_LINE}`,
     ...((s.skills || []).length ? [`SKILLS: load ${s.skills.map((k) => `skill \`${k}\``).join(", then ")}, before the first edit`] : []),
     "",
     `ROLE: ${s.role}`,

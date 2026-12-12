@@ -1,7 +1,8 @@
 # Sync worker — the wave's one standing `SYNC <n>` session
 
 Read when your brief's address is `SYNC <n>` (role `sync`, tag `apex:sync-worker`, `model: sonnet` from
-`tests/data/fleet-roles.json`). The core every fleet session shares is [SKILL.md](../SKILL.md).
+`tests/data/fleet-roles.json`). Your skill is `steward` (your brief loads it, with `STANDING_LINE`); from the fleet core
+[SKILL.md](../SKILL.md) only §Session names and §Report lines apply.
 
 - **Protocol:** skill `steward` [`references/sync-worker.md`](../../steward/references/sync-worker.md) (§Per PR,
   §Hand back, §Between messages). It stays there: the sync worker adopts and pushes other sessions' PRs, so it runs
