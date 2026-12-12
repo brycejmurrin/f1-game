@@ -1055,3 +1055,15 @@ test("ADJUST BACKGROUND (#10272) opens the frame editor for the chosen photo and
   assert.equal(opened.length, 1);
   assert.equal(opened[0].opener, adjust, "the editor returns focus to this button");
 });
+
+test("Screen to arrange select (#appearance-arrange-screen) is themed, not a UA native control (#11126)", async () => {
+  const { cssRules } = await import("../helpers/css-rules.mjs");
+  const rules = cssRules(fs.readFileSync(new URL("../../css/appearance-studio.css", import.meta.url), "utf8"));
+  const rule = rules.find(r => r.context.every(c => c.startsWith("@layer")) && r.selector === "#appearance-arrange > select");
+  assert.ok(rule, "an unconditional rule reaches the arrange picker's select");
+  const keys = ["appearance", "-webkit-appearance", "background", "color"];
+  assert.deepEqual(Object.fromEntries(keys.map(k => [k, rule.decls.get(k)])),
+    { appearance: "none", "-webkit-appearance": "none", background: "var(--plate-strong)", color: "var(--text)" },
+    "drawn by the theme (tokens re-point in light mode), not as a UA native control");
+  assert.equal(rule.decls.get("background-image")?.split("currentColor").length, 3, "a caret replaces the dropped native arrow");
+});
