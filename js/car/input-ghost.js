@@ -235,28 +235,38 @@ const InputGhost = (function () {
     for (const k of DROP_V3) delete out[k];
     return out;
   }
+  // Decoded channels per packed entry and dt (#11368: a TT begin() decoded one tape up to 4x). Arrays shared, read-only.
+  const _decoded = new WeakMap();
+  let _unpacks = 0;
+  function decodeChannels(g) {
+    _unpacks++;
+    if (g.packedV2) {
+      const p = g.packedV2, n = p.count;
+      if (g.v !== 2 || !Number.isInteger(n) || n < MIN_STEPS || n > MAX_LAP_S / currentDt()) return null;
+      return { steer: unpackChannel(p.steer, n, true).map(v => v > 127 ? v - 256 : v),
+        flags: unpackChannel(p.flags, n, true), throttle: unpackChannel(p.throttle, n, true), brake: unpackChannel(p.brake, n, true) };
+    }
+    const p = g.packedV3, n = p.count;
+    if (g.v !== 3 || !Number.isInteger(n) || n < MIN_STEPS || n > MAX_LAP_S / currentDt()) return null;
+    const ch = { rawSteer: unpackChannel(p.steer, n), rawThrottle: unpackChannel(p.throttle, n), rawBrake: unpackChannel(p.brake, n), flags: unpackChannel(p.flags, n, true) };
+    ch.steer = ch.rawSteer.map(quantizeSteer);
+    ch.throttle = ch.rawThrottle.map((v, i) => quantizePedal(v, ch.flags[i] & 1));
+    ch.brake = ch.rawBrake.map((v, i) => quantizePedal(v, ch.flags[i] & 2));
+    return ch;
+  }
   function unpackedGhost(g) {
     if (!g || (!g.packedV3 && !g.packedV2)) return g;
-    if (g.packedV2) {
-      try {
-        const p = g.packedV2, n = p.count;
-        if (g.v !== 2 || !Number.isInteger(n) || n < MIN_STEPS || n > MAX_LAP_S / currentDt()) return null;
-        const out = Object.assign({}, g, { steer: unpackChannel(p.steer, n, true).map(v => v > 127 ? v - 256 : v),
-          flags: unpackChannel(p.flags, n, true), throttle: unpackChannel(p.throttle, n, true), brake: unpackChannel(p.brake, n, true) });
-        delete out.packedV2;
-        return valid(out) ? committed(out) : null;
-      } catch (_) { return null; }
+    const dt = currentDt();
+    let hit = _decoded.get(g);
+    if (!hit || hit.dt !== dt) {
+      let ch = null;
+      try { ch = decodeChannels(g); } catch (_) { ch = null; }
+      _decoded.set(g, hit = { dt, ch });
     }
-    try {
-      const p = g.packedV3, n = p.count;
-      if (g.v !== 3 || !Number.isInteger(n) || n < MIN_STEPS || n > MAX_LAP_S / currentDt()) return null;
-      const out = Object.assign({}, g, { rawSteer: unpackChannel(p.steer, n), rawThrottle: unpackChannel(p.throttle, n), rawBrake: unpackChannel(p.brake, n), flags: unpackChannel(p.flags, n, true) });
-      delete out.packedV3;
-      out.steer = out.rawSteer.map(quantizeSteer);
-      out.throttle = out.rawThrottle.map((v, i) => quantizePedal(v, out.flags[i] & 1));
-      out.brake = out.rawBrake.map((v, i) => quantizePedal(v, out.flags[i] & 2));
-      return valid(out) ? committed(out) : null;
-    } catch (_) { return null; }
+    if (!hit.ch) return null;
+    const out = Object.assign({}, g, hit.ch);
+    delete out.packedV2; delete out.packedV3;
+    return valid(out) ? committed(out) : null;
   }
   // Dense base64 bounds packed channel sizes. The placeholders count the quotes.
   function packedBytesBound(id, g) {
@@ -592,7 +602,7 @@ const InputGhost = (function () {
     _t: {   // test-only (#10150); a replay consumer promotes a name back
       STORE_KEY, MAX_LAP_S, hasGhost, snapshot, steps,
       persistence: () => ({ ...lastSave }),
-      quantizeSteer, packFlags, currentBuild, currentEngine,
+      quantizeSteer, packFlags, currentBuild, currentEngine, unpacks: () => _unpacks,
     },
   };
 })();
