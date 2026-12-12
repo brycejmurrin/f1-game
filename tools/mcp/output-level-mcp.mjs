@@ -37,24 +37,22 @@ export const SERVER_PREFACES = {
   'playwright-official': 'Host browser (browser_*): menus and HUD (owner iPhone 15: debug-chrome phone-landscape, 852x393@3x) at http://127.0.0.1:3456/ (`node tools/serve.mjs`). browser_find beats a full snapshot. browser_close or release_browser before apex_* browser tools; never beside chrome-devtools.',
   'chrome-devtools': 'Live canvas over DevTools: __apex hooks (__apex.agentHelp() lists them), console, network, traces, heap, at http://127.0.0.1:3456/ (`node tools/serve.mjs`). One browser at a time: never beside a Playwright run or the host browser_*. release_browser frees the lock (close_page keeps the last tab).',
 };
-// The upstream tools a server LISTS (#11182, docs/notes/MCP-CONDENSE-2026-12-12.md): every schema-loading
-// client pays each listed entry. The rest stay callable by name (mcp-cli.mjs, cdmcp-*.py, the gateway's own
-// browser_tabs / browser_close) and through ONE dispatch tool, tool_call {tool, args}. An upstream tool not
-// named here (a new release's) is hidden, never lost. The gateway's own output_read / release_browser /
-// tool_call are always listed. A server absent from this table lists everything.
-export const LISTED_TOOLS = {
+// The upstream tools a server does NOT list (#11182, docs/notes/MCP-CONDENSE-2026-12-12.md): every
+// schema-loading client pays each listed entry, and the repo never references these. They stay callable by
+// name (mcp-cli.mjs, probe-mcp.py) and through ONE dispatch tool, tool_call {tool, args}. Named, not
+// allow-listed: a tool a new upstream release adds stays listed, and chat-gateway.mjs routes only listed
+// tools. A server absent from this table lists everything.
+export const UNLISTED_TOOLS = {
   'chrome-devtools': [
-    'click', 'close_heapsnapshot', 'close_page', 'compare_heapsnapshots', 'emulate', 'evaluate_script',
-    'get_console_message', 'get_heapsnapshot_class_nodes', 'get_heapsnapshot_duplicate_strings',
-    'get_heapsnapshot_retaining_paths', 'get_heapsnapshot_summary', 'get_network_request', 'lighthouse_audit',
-    'list_console_messages', 'list_network_requests', 'list_pages', 'navigate_page', 'new_page',
-    'performance_analyze_insight', 'performance_start_trace', 'performance_stop_trace', 'press_key',
-    'select_page', 'take_heapsnapshot', 'take_screenshot', 'take_snapshot', 'wait_for',
+    'analyze_heapsnapshot_contexts', 'drag', 'fill', 'fill_form', 'get_css_styles', 'get_heapsnapshot_details',
+    'get_heapsnapshot_dominators', 'get_heapsnapshot_edges', 'get_heapsnapshot_object_details',
+    'get_heapsnapshot_retainers', 'handle_dialog', 'hover', 'query_heapsnapshot_objects', 'resize_page',
+    'screencast_start', 'screencast_stop', 'type_text', 'upload_file',
   ],
   'playwright-official': [
-    'browser_close', 'browser_drag', 'browser_evaluate', 'browser_find', 'browser_navigate',
-    'browser_network_request', 'browser_resize', 'browser_run_code_unsafe', 'browser_snapshot',
-    'browser_tabs', 'browser_take_screenshot',
+    'browser_click', 'browser_console_messages', 'browser_drop', 'browser_file_upload', 'browser_fill_form',
+    'browser_handle_dialog', 'browser_hover', 'browser_navigate_back', 'browser_network_requests',
+    'browser_press_key', 'browser_select_option', 'browser_type', 'browser_wait_for',
   ],
 };
 export const GATEWAY_INSTRUCTIONS ='Output gateway: outputLevel=compact(default)|diagnostic|full is presentation only. output_read rereads artifact.path (structuredContent or _meta["apex/agent-output"]): page bytes, collection rows at pointer, or original (outputLevel full; needed if page.requiresReplay).';
@@ -272,9 +270,9 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
       _meta: { [BROWSER_WRAPPER_META]: 'release' },
     };
   }
-  // Listing allow-list and the dispatch tool for the hidden tail (#11182).
-  const listed = own(LISTED_TOOLS, server) ? new Set(LISTED_TOOLS[server]) : null;
-  const isHidden = name => !!listed && !listed.has(name);
+  // The unlisted tail and its dispatch tool (#11182).
+  const unlisted = new Set(own(UNLISTED_TOOLS, server) ? UNLISTED_TOOLS[server] : []);
+  const isHidden = name => unlisted.has(name);
   function dispatchName() {
     let name = 'tool_call';
     while (schemas.has(name)) name = `_${name}`;
@@ -484,7 +482,7 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
         if (own(message, 'id') && cancelled.delete(key(message.id))) { error(message, -32800, 'Request cancelled before dispatch'); return; }
         // tool_call: describe a hidden tool here, or rewrite the call to it and run it like any upstream call
         // (output level, browser lease and presentation all apply to the target).
-        if (listed && name === dispatchName() && !schemas.has(name)) {
+        if (unlisted.size && name === dispatchName() && !schemas.has(name)) {
           const call = args && typeof args === 'object' && !Array.isArray(args) ? args : {};
           const target = call.tool;
           if (typeof target !== 'string' || !schemas.has(target) || !isHidden(target)) throw new Error(`${name}: ${JSON.stringify(target)} is not an unlisted ${server} tool (listed tools are called directly)`);

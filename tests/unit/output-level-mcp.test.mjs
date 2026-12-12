@@ -11,7 +11,7 @@ import { cleanEnv } from "../helpers/clean-env.mjs";
 import { readLock, CORRUPT_LOCK_STALE_MS } from "../../tools/mcp/job-admission.mjs";
 
 const gateway = fileURLToPath(new URL('../../tools/mcp/output-level-mcp.mjs', import.meta.url));
-const { withoutDefaultHints, browserProcesses, onlyAboutBlank, SERVER_PREFACES, LISTED_TOOLS } = await import(new URL('../../tools/mcp/output-level-mcp.mjs', import.meta.url));
+const { withoutDefaultHints, browserProcesses, onlyAboutBlank, SERVER_PREFACES, UNLISTED_TOOLS } = await import(new URL('../../tools/mcp/output-level-mcp.mjs', import.meta.url));
 const fixture = String.raw`
 const {createInterface}=require('node:readline');
 let calls=0;
@@ -609,23 +609,24 @@ function browserHarness(t) {
   return { ...h, lock: path.join(h.root, 'scratch/lease.lock') };
 }
 
-// #11182: what each browser server lists. A change here is a listing-cost change: re-measure with
-// `node tools/mcp/mcp-listing-cost.mjs --json` (docs/notes/MCP-CONDENSE-2026-12-12.md).
-test('the listing allow-lists are pinned (#11182)', () => {
-  assert.deepEqual(LISTED_TOOLS['chrome-devtools'], [
-    'click', 'close_heapsnapshot', 'close_page', 'compare_heapsnapshots', 'emulate', 'evaluate_script',
-    'get_console_message', 'get_heapsnapshot_class_nodes', 'get_heapsnapshot_duplicate_strings',
-    'get_heapsnapshot_retaining_paths', 'get_heapsnapshot_summary', 'get_network_request', 'lighthouse_audit',
-    'list_console_messages', 'list_network_requests', 'list_pages', 'navigate_page', 'new_page',
-    'performance_analyze_insight', 'performance_start_trace', 'performance_stop_trace', 'press_key',
-    'select_page', 'take_heapsnapshot', 'take_screenshot', 'take_snapshot', 'wait_for',
+// #11182: what each browser server hides from tools/list. A change here is a listing-cost change: re-measure
+// with `node tools/mcp/mcp-listing-cost.mjs --json` (docs/notes/MCP-CONDENSE-2026-12-12.md).
+test('the unlisted tails are pinned (#11182)', () => {
+  assert.deepEqual(UNLISTED_TOOLS['chrome-devtools'], [
+    'analyze_heapsnapshot_contexts', 'drag', 'fill', 'fill_form', 'get_css_styles', 'get_heapsnapshot_details',
+    'get_heapsnapshot_dominators', 'get_heapsnapshot_edges', 'get_heapsnapshot_object_details',
+    'get_heapsnapshot_retainers', 'handle_dialog', 'hover', 'query_heapsnapshot_objects', 'resize_page',
+    'screencast_start', 'screencast_stop', 'type_text', 'upload_file',
   ]);
-  assert.deepEqual(LISTED_TOOLS['playwright-official'], [
-    'browser_close', 'browser_drag', 'browser_evaluate', 'browser_find', 'browser_navigate',
-    'browser_network_request', 'browser_resize', 'browser_run_code_unsafe', 'browser_snapshot',
-    'browser_tabs', 'browser_take_screenshot',
+  assert.deepEqual(UNLISTED_TOOLS['playwright-official'], [
+    'browser_click', 'browser_console_messages', 'browser_drop', 'browser_file_upload', 'browser_fill_form',
+    'browser_handle_dialog', 'browser_hover', 'browser_navigate_back', 'browser_network_requests',
+    'browser_press_key', 'browser_select_option', 'browser_type', 'browser_wait_for',
   ]);
-  assert.deepEqual(Object.keys(LISTED_TOOLS).sort(), ['chrome-devtools', 'playwright-official'], 'other servers list everything');
+  assert.deepEqual(Object.keys(UNLISTED_TOOLS).sort(), ['chrome-devtools', 'playwright-official'], 'other servers list everything');
+  // The gateway itself calls these by name (lease probes and close); they stay listed.
+  const gatewayCalls = ['browser_tabs', 'browser_close', 'list_pages'];
+  assert.deepEqual(Object.values(UNLISTED_TOOLS).flat().filter(name => gatewayCalls.indexOf(name) >= 0), []);
 });
 
 const tailFixture = String.raw`
