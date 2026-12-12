@@ -266,6 +266,19 @@ test("a stored career's money and salaries are clamped to what play can produce"
   assert.equal(SaveMigrate.migrateCareer(Object.assign(oldCareer(1), { money: -5 })).money, 0);
 });
 
+test("#11382 K2: grant past MONEY_MAX is capped at the writer, so save/load keeps the balance", () => {
+  const { Career, SaveMigrate, stored } = boot({ "career.driver.0": oldCareer(1), careerSlot: "driver:0" });
+  Career.engage(true);
+  Career.load();
+  const before = Career.grant(2e9);
+  assert.equal(before, SaveMigrate.LIMITS.MONEY_MAX, "the writer clamps to the load cap");
+  const raw = stored.get("apex26.career.driver.0");
+  const saved = typeof raw === "string" ? JSON.parse(raw) : J(raw);
+  const again = boot({ "career.driver.0": saved, careerSlot: "driver:0" }).Career;
+  again.engage(true);
+  assert.equal(again.load().money, before, "money is equal before and after a reload");
+});
+
 test("career-backup skips (and reports) a slot whose money or salary is out of range", () => {
   const ctx = vm.createContext({ Career: careerSlots, Math, JSON, Object, Array, String, Number, Set, Map, isNaN, isFinite, console,
     Blob: class { constructor(p) { this.size = String(p[0]).length; } }, Promise });

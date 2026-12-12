@@ -1077,8 +1077,10 @@ function grant(n) {
   // Infinity passes `add > 0` and poisons career.money. apex.js filters its
   // own caller; the rule itself refuses anything that is not a finite credit.
   if (!Number.isFinite(add) || !(add > 0)) return null;
-  return commit(() => { career.money += add; }) ? career.money : null;
+  return commit(() => { career.money = capMoney(career.money + add); }) ? career.money : null;
 }
+// Load's MONEY_MAX cap, so a balance survives a reload.
+const capMoney = (m) => Math.min(SaveMigrate.LIMITS.MONEY_MAX, m);
 const charge = (cost) => (freeMoney() ? 0 : cost);
 
 // A fitted {cat: id} build as ownership keys (Parts.ownId, #5043).
@@ -1195,7 +1197,7 @@ function settleSponsor() {
   if (career.paidSponsors.indexOf(sp.idx) >= 0) return 0;
   career.paidSponsors.push(sp.idx);
   if (!sp.met) return 0;
-  career.money += sp.pay;
+  career.money = capMoney(career.money + sp.pay);
   return sp.pay;
 }
 
@@ -1335,7 +1337,7 @@ function settleRound(order, player, table = Teams.POINTS) {   // table: a shorte
   const wages = wageBill();
   let p, stake = (p = planning()) ? p.escrow(raced) : 0;
   career.money += prize + matePrize + salary + bonus + (obj.done ? OBJ_BONUS + stake + (stake ? p.refund(raced) : 0) : 0) - wages;
-  career.money = Math.max(0, career.money);
+  career.money = Math.max(0, capMoney(career.money));
   // THREE reputation channels: the result term is relative to the CAR
   // (expectedFinish encodes the tier), the objective term is flat, and race craft
   // is HOW the result was obtained. A team id no longer on Teams.LIST degrades to
