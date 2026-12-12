@@ -902,20 +902,26 @@ const CareerBackup = (function () {
     }
     if (mode === DRY) return { ok: true, plan };
 
+    // A stop after earlier slots were written leaves storage ahead of the live
+    // Career: reload it, as the full path below does, so the UI shows what is stored (#11464 U2).
+    const stopped = (reason, slot) => {
+      if (written.length && !o.recovery && typeof Career !== "undefined" && Career && Career.load) Career.load();
+      return { ok: false, reason, slot, written: written };
+    };
     for (let p = 0; p < plan.length; p++) {
       const step = plan[p];
       const id = step.id;
       const exp = Object.prototype.hasOwnProperty.call(expected, id) ? expected[id] : revisionOf(step.f, step.i);
       // Re-check revision immediately before write (race with another tab).
       if (exp != null && revisionOf(step.f, step.i) !== exp) {
-        return { ok: false, reason: "conflict", slot: id, written: written };
+        return stopped("conflict", id);
       }
       if (liveConflict(step.f, step.i) || !sheetPlan(s, step.f, step.i, step.setups, step.sheets.revs)) {
-        return { ok: false, reason: "conflict", slot: id, written: written };
+        return stopped("conflict", id);
       }
       const result = writeSlotValue(step.f, step.i, step.data, exp, true);
       if (!result.ok || result.reason === "conflict") {
-        return { ok: false, reason: result.reason || "write-failed", slot: id, written: written };
+        return stopped(result.reason || "write-failed", id);
       }
       recordWrite(Career.slotKey(step.f, step.i), result);
       written.push(id);

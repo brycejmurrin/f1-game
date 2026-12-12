@@ -699,6 +699,10 @@ async function applyCareer(file, revisions) {
   // applyWithUndo merges the extras: a newer local season stays, badges combine, daily bests are kept.
   const r = await cb.applyWithUndo(envelope,
     Object.assign({}, revisions || careerRevisions(), { liveSlot, includeExtras: hasExtras }));
+  // A stop after earlier slots were written is partial, not refused: storage holds them (#11464 U2).
+  if (!r.ok && Array.isArray(r.written) && r.written.length) {
+    return { ok: true, applied: r.written.length, skipped, failed: 1, reason: r.reason, slot: r.slot };
+  }
   if (!r.ok) return { ...refused(r.reason), slot: r.slot };
   const failed = r.failed || 0;
   const applied = Array.isArray(r.applied) ? r.applied.length : r.written.length + (r.selectionWritten ? 1 : 0);
@@ -948,7 +952,8 @@ function create(G) {
         if (settingsFile) receipt(restoreSummary(r) + (r.failed && prefsLanded
           ? " Preferences are saved and apply after a reload; retry to save the rest."
           : r.failed && reloadNeeded ? " Reload to use saved changes, or retry to save the rest." : ""), r.applied > 0 && (!r.failed || reloadNeeded));
-        if (r.failed) { flash(b, label, `${settingsFile ? "COULD NOT SAVE" : "STORAGE FULL"} — ${r.failed} NOT SAVED${prefsLanded ? "; PREFERENCES SAVED, RELOAD TO APPLY" : ""}`, prefsLanded ? 6000 : 3200); return; }
+        // A career stop on a changed slot is no storage fault (#11464 U2).
+        if (r.failed) { flash(b, label, `${settingsFile ? "COULD NOT SAVE" : r.reason === "conflict" ? "DESTINATION CHANGED" : "STORAGE FULL"} —${r.failed} NOT SAVED${prefsLanded ? "; PREFERENCES SAVED, RELOAD TO APPLY" : ""}`, prefsLanded ? 6000 : 3200); return; }
         if (!r.applied) { flash(b, label, `NO CHANGES${r.skipped ? ` — ${r.skipped} SKIPPED` : ""}`, 2200); return; }
         if (settingsFile && !reloadNeeded) { flash(b, label, `${r.applied} APPLIED`, 3200); return; }
         // A reload is the honest way to apply this: half these values are read
