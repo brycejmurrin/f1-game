@@ -54,7 +54,19 @@
   font: inherit;
   box-sizing: border-box;
 }
-#appearance-arrange > select { flex: 1 1 14rem; min-width: 0; max-width: 100%; }
+/* #appearance-arrange-screen: without appearance:none the UA draws a native
+   grey (dark) / white (light) control. The shared rule above owns the look; the
+   caret longhands come after its background shorthand, so they survive. */
+#appearance-arrange > select {
+  flex: 1 1 14rem; min-width: 0; max-width: 100%;
+  appearance: none; -webkit-appearance: none;
+  /* appearance:none drops the UA arrow; a currentColor caret keeps the affordance. */
+  padding-inline-end: 2em;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: calc(100% - 1.15em) 50%, calc(100% - .8em) 50%;
+  background-size: .35em .35em;
+  background-repeat: no-repeat;
+}
 #appearance-arrange > button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 #appearance-arrange > p { flex-basis: 100%; margin: 0; color: var(--dim); }
 #appearance-arrange > p:empty { display: none; }

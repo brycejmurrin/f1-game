@@ -31,6 +31,7 @@ const AUDIO_FILES = [
   "js/audio/signal.js",
   "js/audio/soundtrack.js",
   "js/audio/radio-fx.js",
+  "js/audio/kerb-rumble.js",
   "js/audio/mix-duck.js",
   "js/audio/cues.js",
   "js/audio/venue.js",

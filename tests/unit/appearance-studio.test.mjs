@@ -1055,3 +1055,21 @@ test("ADJUST BACKGROUND (#10272) opens the frame editor for the chosen photo and
   assert.equal(opened.length, 1);
   assert.equal(opened[0].opener, adjust, "the editor returns focus to this button");
 });
+
+test("Screen to arrange select (#appearance-arrange-screen) is themed, not a UA native control (#11126)", async () => {
+  const { cssRules } = await import("../helpers/css-rules.mjs");
+  const rules = cssRules(fs.readFileSync(new URL("../../css/appearance-studio.css", import.meta.url), "utf8"));
+  const unconditional = r => r.context.every(c => c.startsWith("@layer"));
+  const shared = rules.findIndex(r => unconditional(r) && r.selector.split(",").map(s => s.trim()).includes("#appearance-arrange select"));
+  const own = rules.findIndex(r => unconditional(r) && r.selector === "#appearance-arrange > select");
+  assert.ok(shared >= 0 && own >= 0, "unconditional rules reach the arrange picker's select");
+  const look = rules[shared], rule = rules[own];
+  assert.deepEqual({ background: look.decls.get("background"), color: look.decls.get("color"), "border-radius": look.decls.get("border-radius") },
+    { background: "var(--plate)", color: "var(--text)", "border-radius": "var(--r-md)" },
+    "drawn by the theme tokens (re-pointed in light mode)");
+  assert.deepEqual({ appearance: rule.decls.get("appearance"), "-webkit-appearance": rule.decls.get("-webkit-appearance") },
+    { appearance: "none", "-webkit-appearance": "none" }, "not a UA native control");
+  assert.ok(!rule.decls.has("background"), "no shorthand here: it would wipe the caret or fight the shared look");
+  assert.ok(own > shared, "the caret longhands follow the shared background shorthand at equal specificity, so they survive");
+  assert.equal(rule.decls.get("background-image")?.split("currentColor").length, 3, "a caret replaces the dropped native arrow");
+});

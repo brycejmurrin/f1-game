@@ -2230,6 +2230,7 @@
         "tests/unit/ers-audio-layer.test.mjs",
         "tests/unit/finish-coast-rev-vm.test.mjs",
         "tests/unit/incident-rpm.test.mjs",
+        "tests/unit/kerb-rumble-hold.test.mjs",
         "tests/unit/keyboard-first-audio-vm.test.mjs",
         "tests/unit/lazy-audio-firstbind-vm.test.mjs",
         "tests/unit/lazy-audio-yield.test.mjs",

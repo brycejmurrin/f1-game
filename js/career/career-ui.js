@@ -541,7 +541,7 @@ function create(G) {
         backup.appendChild(head("BACKUP"));
         backup.appendChild(el("div", "cr-note",
           "Save or restore every career slot as one JSON file. Settings and "
-          + "garage builds are not included — use SETTINGS › BACKUP & RESTORE and GARAGE › TEAM for those."));
+          + "garage builds are not included — use SAVES & DATA and GARAGE › TEAM for those."));
         backup.appendChild(row);
       }
     }

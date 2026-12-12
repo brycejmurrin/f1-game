@@ -1782,7 +1782,7 @@ test("steerMode / hudProfile / drivingLine rows carry oneOf allowlists", () => {
   assert.deepEqual(Array.from(byK.drivingLine.oneOf), ["off", "corner", "full"]);
 });
 
-// BACKUP & RESTORE dropped TEXT SIZE, HIGH CONTRAST and SPEED UNITS (and the
+// SAVES & DATA dropped TEXT SIZE, HIGH CONTRAST and SPEED UNITS (and the
 // flyby shots / loading card) because nobody added their SPEC rows. Every
 // store key APPEARANCE owns must be allowlisted, and a changed one must
 // survive the round trip.
