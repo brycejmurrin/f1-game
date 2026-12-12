@@ -189,6 +189,7 @@ const CareerAiDev = (function () {
   }
 
   // scoreMods stays module-local (pickStep / scrubFitted only).
+  // Test seam, no prod reader: teamCap pickStep atrScale ATR_LEAD ATR_LAST.
   return { developWinter, fittedOf, teamCap, pickStep, scrubFitted, worksSetup, atrScale, ATR_LEAD, ATR_LAST };
 })();
 Object.freeze(CareerAiDev);

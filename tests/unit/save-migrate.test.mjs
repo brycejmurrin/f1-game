@@ -221,6 +221,20 @@ test("remapPoints: a pts key naming an Object.prototype member stays a finite nu
   assert.equal(s.pts.valueOf, 0);
 });
 
+test("#11382 K1: an own __proto__ key in driverCodes cannot re-prototype the copy", () => {
+  const SM = load();
+  const season = JSON.parse('{"round":0,"driverCodes":{"__proto__":{"X":"Y"},"haas:0":"AAA","haas:1":7}}');
+  const c = SM.migrateCareer(Object.assign(RUNG_INPUTS.v1(), { season }));
+  const codes = c.season.driverCodes;
+  // The VM realm has its own Object.prototype: a plain object's prototype is one whose own prototype is null.
+  const proto = Object.getPrototypeOf(codes);
+  assert.equal(Object.getPrototypeOf(proto), null, "driverCodes keeps the realm's Object.prototype");
+  assert.ok(Object.hasOwn(proto, "hasOwnProperty"), "the prototype is Object.prototype, not the injected row");
+  assert.equal(codes.X, undefined, "no inherited code leaks in");
+  assert.equal(codes["haas:0"], "AAA", "a string code is kept");
+  assert.notEqual(codes["haas:1"], 7, "a non-string code is dropped");
+});
+
 test("a stored display code is never overwritten from the shipped roster on load", () => {
   // award() files the player's seat as "YOU" (and market moves / MY TEAM hires
   // re-label seats); remapPoints reset it to the shipped seat code on every

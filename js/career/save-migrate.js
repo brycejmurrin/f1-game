@@ -212,8 +212,9 @@ const SaveMigrate = (function () {
     const oldPts = season.pts && typeof season.pts === "object" && !Array.isArray(season.pts) ? season.pts : {};
     const roster = seasonRoster();
     const nextPts = {};
-    const codes = season.driverCodes && typeof season.driverCodes === "object" && !Array.isArray(season.driverCodes)
-      ? Object.assign({}, season.driverCodes) : {};
+    // Not Object.assign: an own "__proto__" re-prototyped the copy.
+    const codes = {}, dc = season.driverCodes;
+    if (dc && typeof dc === "object" && !Array.isArray(dc)) for (const k of Object.keys(dc)) if (k !== "__proto__" && typeof dc[k] === "string") codes[k] = dc[k];
     // Legacy display-code keys cannot be disambiguated after historical code collisions, so migration is best-effort.
     Object.entries(oldPts).forEach(([key, value]) => {
       const driver = roster.find((candidate) => candidate.id === key || candidate.code === key);
