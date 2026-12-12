@@ -1945,7 +1945,7 @@ test('PREVIEW OUT CUT applies departure distance so spokes advance across 100 ms
   assert.ok(b.distance > a.distance + 0.2, `cruise spokes advance over 100 ms (Δ=${(b.distance - a.distance).toFixed(3)} m)`);
   const spinA = Wheels.spinRadians(a.distance), spinB = Wheels.spinRadians(b.distance);
   assert.ok(Math.abs(spinB - spinA) > 0.5, `rim phase moves (Δθ=${(spinB - spinA).toFixed(3)} rad)`);
-  // Travel fallback when the Blender table is absent still rolls the rims (poseOut body motion).
+  // With no Blender arc (a non-CUT angle) the rims roll from horizontal travel of the poseOut body.
   const plain = previewHarness({ saved: { enabled: true, speed: 1, angle: 'right', fov: 54 } });
   plain.c.GarageDepartureWheels = Wheels;
   assert.equal(plain.start('out'), true);
