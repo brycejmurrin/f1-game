@@ -95,5 +95,20 @@ const GarageEntranceMotion = (function () {
     }
     return true;
   }
-  return Object.freeze({ sample, pose, camera, cameraAvailable: () => !!cameraData(), WHEEL_RADIUS, available: () => !!data() });
+  /** Horizontal-only travel so ground heave cannot spin the rims; seek-safe once `travel.primed` is cleared.
+   *  The one copy: the setup camera's preview (eager caller, guarded) and GarageDepartureWheels both call it.
+   *  sqrt, not Math.hypot: this runs every drive-out frame and V8's hypot makes an array per call (#5462). */
+  function accumulateTravel(owner, pose) {
+    if (!owner || !pose) return 0;
+    const tr = owner.travel || (owner.travel = { x: 0, z: 0, distance: 0, primed: false });
+    if (!tr.primed) {
+      tr.x = pose.x; tr.z = pose.z; tr.distance = 0; tr.primed = true;
+    } else {
+      const dx = pose.x - tr.x, dz = pose.z - tr.z;
+      tr.distance += Math.sqrt(dx * dx + dz * dz);
+      tr.x = pose.x; tr.z = pose.z;
+    }
+    return tr.distance;
+  }
+  return Object.freeze({ sample, pose, camera, cameraAvailable: () => !!cameraData(), WHEEL_RADIUS, accumulateTravel, available: () => !!data() });
 })();

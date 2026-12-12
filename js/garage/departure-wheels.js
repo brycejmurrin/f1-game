@@ -53,18 +53,8 @@ const GarageDepartureWheels = (function () {
     return motion;
   }
 
-  /** Horizontal-only travel so ground heave cannot spin the rims. Seek-safe if reset(). */
-  function accumulateTravel(owner, pose) {
-    if (!owner || !pose) return 0;
-    const tr = owner.travel || (owner.travel = { x: 0, z: 0, distance: 0, primed: false });
-    if (!tr.primed) {
-      tr.x = pose.x; tr.z = pose.z; tr.distance = 0; tr.primed = true;
-    } else {
-      tr.distance += Math.hypot(pose.x - tr.x, pose.z - tr.z);
-      tr.x = pose.x; tr.z = pose.z;
-    }
-    return tr.distance;
-  }
+  // One copy of the travel sum, in GarageEntranceMotion (this file already reads its WHEEL_RADIUS).
+  const accumulateTravel = (owner, pose) => GarageEntranceMotion.accumulateTravel(owner, pose);
   function resetTravel(owner) {
     if (owner && owner.travel) owner.travel.primed = false;
   }

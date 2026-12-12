@@ -563,7 +563,7 @@ function live(liv, now, ctx) {
   lampAim[4] = ax; lampAim[5] = ay; lampAim[6] = az;
   {
     const o = LAMP_AT * 15, hx = lx + Math.sin(yaw) * 0.18, hz = lz + Math.cos(yaw) * 0.18, hy = 1.72;
-    const dx = ax - hx, dy = ay - hy, dz = az - hz, dl = Math.hypot(dx, dy, dz) || 1;
+    const dx = ax - hx, dy = ay - hy, dz = az - hz, dl = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;   // not hypot: per frame (#5462)
     const le = sp ? 7.0 * E : 0;
     rig[o] = hx; rig[o + 1] = hy; rig[o + 2] = hz;
     rig[o + 3] = 1.10 * le; rig[o + 4] = 1.00 * le; rig[o + 5] = 0.82 * le;
