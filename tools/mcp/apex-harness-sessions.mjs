@@ -9,6 +9,7 @@ import { readGrokSession } from "./apex-harness-grok.mjs";
 import { grokLocalCapability, readGrokLocalSession } from "./apex-harness-grok-local.mjs";
 import { claudeLocalCapability, readClaudeLocalSession } from "./apex-harness-claude-local.mjs";
 import { CLAUDE_EXPORT_SOURCE, claudeExportSessionId, readClaudeExport } from "./apex-harness-claude-export.mjs";
+import { GROK_BOT_SOURCE, GrokBotError, grokBotId, readGrokBot } from "./apex-harness-grokbot.mjs";
 import { ACCOUNT_SCHEMA, harnessAccounts, harnessCliEnv, listHarnessAccounts, selectHarnessAccount } from "./apex-harness-accounts.mjs";
 import { limitTranscriptText, safeText, scanText, TRANSCRIPT_SCAN_LIMIT, TRANSCRIPT_TEXT_LIMIT } from "./apex-harness-text.mjs";
 import { REPO } from "../ci/github-api.mjs";
@@ -25,8 +26,8 @@ const CURSOR_ACTIVE_STREAM_BUDGET_MS = 5_000;
 const CURSOR_FINISHED_STREAM_BUDGET_MS = 15_000;
 const CURSOR_STREAM_MAX_BYTES = 8 * 1024 * 1024;
 export const transcriptProviders = ["cursor-cloud", "grok-cloud", "grok-local", "codex-local", "claude-local"];
-export const providers = [...transcriptProviders, "claude-cloud"];
-const accountProviders = { "cursor-cloud": "cursor-cloud", "grok-cloud": "grok-cloud", "claude-cloud": "claude-code" };
+export const providers = [...transcriptProviders, "claude-cloud", "grok-bot"];
+const accountProviders = { "cursor-cloud": "cursor-cloud", "grok-cloud": "grok-cloud", "claude-cloud": "claude-code", "grok-bot": "grok-bot" };
 const CLAUDE_CLOUD_SOURCE = "local_reference_registry";
 const operations = ["capabilities", "list", "status", "transcript"];
 const views = ["messages", "evidence"];
@@ -84,6 +85,9 @@ function capabilities(env) {
     { provider: "claude-cloud", source: CLAUDE_CLOUD_SOURCE, scope: "registered_references", live: false,
       operations: ["list", "transcript"], requires: ["A named Claude Code profile"], listPagination: true,
       transcriptPagination: true, transcriptScope: "private operator-registered rendered export",
+      readiness: { check: "configuration", state: "scope_required" } },
+    { provider: "grok-bot", source: GROK_BOT_SOURCE, scope: "the selected account's bots", requires: ["A named grok-bot account (Grok Build API key)"],
+      listPagination: true, transcriptPagination: true, statusShows: "bot setup: instructions, skills, routines",
       readiness: { check: "configuration", state: "scope_required" } },
   ].map((row) => ({ readiness: { check: "configuration", state: "unchecked" }, ...row }));
 }
@@ -570,7 +574,7 @@ const readers = { "cursor-cloud": readCursor, "grok-cloud": (options) => {
   return readGrokSession({ ...options, ...(profile && { cliEnv: harnessCliEnv(options.env, "grok-cloud", profile) }) });
 },
   "grok-local": (options) => readGrokLocalSession({ ...options, readOrigin }), "codex-local": readCodexSession,
-  "claude-local": readClaudeLocalSession, "claude-cloud": (options) => options.operation === "transcript"
+  "claude-local": readClaudeLocalSession, "grok-bot": readGrokBot, "claude-cloud": (options) => options.operation === "transcript"
     ? readClaudeExport({ ...options, readOrigin }) : readClaudeCloudReferences(options) };
 
 export function validateHarnessRead({ operation, provider, account, sessionId, runId, transcriptScope, cursor, probe, view, limit }) {
@@ -579,7 +583,7 @@ export function validateHarnessRead({ operation, provider, account, sessionId, r
     return fail("bad_args", "Choose a supported operation and a provider for reads or probes.");
   }
   if (account !== undefined && (!Object.hasOwn(accountProviders, provider) || typeof account !== "string" || !accountPattern.test(account))) {
-    return fail("bad_args", "Select a valid account alias for Cursor Cloud, Grok Cloud or Claude Cloud.");
+    return fail("bad_args", "Select a valid account alias for Cursor Cloud, Grok Cloud, Grok Bot or Claude Cloud.");
   }
   if (transcriptScope !== undefined && (provider !== "cursor-cloud" || operation !== "transcript" ||
       !["run", "conversation"].includes(transcriptScope) || (transcriptScope === "conversation" && runId !== undefined))) {
@@ -595,6 +599,9 @@ export function validateHarnessRead({ operation, provider, account, sessionId, r
   }
   if (needsSession && ["cursor-cloud", "grok-cloud"].includes(provider) && !cursorAgentId.test(sessionId)) {
     return fail("bad_args", "Use the bc-<uuid> session ID from the selected provider's list.");
+  }
+  if (needsSession && provider === "grok-bot" && !grokBotId.test(sessionId)) {
+    return fail("bad_args", "Use a bot id (uuid) from the grok-bot list.");
   }
   if (provider === "claude-cloud" && operation === "transcript" && !claudeExportSessionId.test(sessionId)) {
     return fail("bad_args", "Use an exact session_ or cse_ Claude Cloud session ID.");
@@ -631,7 +638,7 @@ export async function readHarnessSessions(args, context = {}) {
     for (const row of choices) {
       const accounts = listHarnessAccounts(config, accountProviders[row.provider] ?? row.provider, env);
       if (accounts.length) row.accounts = accounts;
-      if (row.provider === "claude-cloud") row.configured = accounts.some((entry) => entry.configured);
+      if (row.provider === "claude-cloud" || row.provider === "grok-bot") row.configured = accounts.some((entry) => entry.configured);
     }
     if (selected) {
       const row = choices[0];
@@ -712,7 +719,7 @@ export async function readHarnessSessions(args, context = {}) {
   } catch (error) {
     if (signal?.aborted) return fail("cancelled", "The session read was cancelled.", source);
     if (timeout.aborted) return fail("timeout", "The session read exceeded 25 seconds.", source);
-    if (error instanceof ProviderReadError) return fail(error.code, error.message, source);
+    if (error instanceof ProviderReadError || error instanceof GrokBotError) return fail(error.code, error.message, source);
     return fail("provider_error", "The provider read failed or returned an unexpected response.", source);
   }
 }
