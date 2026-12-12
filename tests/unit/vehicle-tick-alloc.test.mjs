@@ -228,3 +228,23 @@ test("player step reuses the wheel bag when WheelState is on", () => {
   assert.equal(seen[1].dt, DT);
   assert.ok(Number.isFinite(c.yawRateCur));
 });
+
+// Hunt 2026-12-12 H4: the per-step SetupTune helpers return one reused {f, r}.
+// player-forces reads bb.f / bb.r at once while braking with a non-default bias;
+// a fresh literal (and a clamp closure) per call was a step allocation.
+test("SetupTune.bbScales and axleGrip return reused scratch, refilled per call", () => {
+  const ctx = vm.createContext({ Math, JSON, Object, Array, Number, isNaN, isFinite, console });
+  ctx.window = ctx;
+  seedLog(ctx);
+  ctx.GameStore = { store: { get: (_k, d) => d, set: () => {} } };
+  for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/data/teams.js", "js/car/parts.js", "js/garage/setup-tune.js"]) run(ctx, f);
+  const S = grab(ctx, "SetupTune");
+  const a = S.bbScales(0.5), aF = a.f, aR = a.r;
+  const b = S.bbScales(0.6);
+  assert.equal(a, b, "bbScales: same object");
+  assert.ok(aF < 1 && aR > 1 && b.f > 1 && b.r < 1, "refilled, not stale");
+  assert.equal(S.axleGrip(0.3, 22), S.axleGrip(-0.3, 22), "axleGrip: same object");
+  const src = read("js/garage/setup-tune.js");
+  const body = src.slice(src.indexOf("function bbScales("), src.indexOf("\n  }", src.indexOf("function bbScales(")));
+  assert.doesNotMatch(body, /=>|return\s*\{/, "no closure or fresh literal in bbScales");
+});
