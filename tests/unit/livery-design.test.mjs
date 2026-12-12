@@ -223,6 +223,17 @@ test("a throw while UNDO restores does not freeze history: the next edit still r
   click("UNDO"); assert.equal(draft.spineLogo, "stripe", "the edit after the throw was recorded, so UNDO reverts it");
 });
 
+test("undo back to the original reads clean even when restore reorders keys (#11330 H7)", () => {
+  const { draft, editor, click } = editorFixture();
+  assert.equal(editor.dirty(), false);
+  delete draft.c2; editor.changed(false);   // an optional key cleared: the entry lacks it
+  assert.equal(editor.dirty(), true);
+  click("UNDO");
+  assert.equal(draft.c2, "#ffffff");
+  assert.notEqual(Object.keys(draft).indexOf("c2"), 2, "restore re-added the key at the end (the reorder under test)");
+  assert.equal(editor.dirty(), false, "same fields, different key order: not dirty");
+});
+
 test("existing SPINE TOP controls drive undo, palettes and pattern adjustments without duplicate menus", () => {
   const { root, draft, editor, previews, click, spineRow, nextRow, bodyRow, nameRow, D } = editorFixture();
   assert.equal(root.querySelectorAll("select, details").length, 0, "no parallel design, surface or preset menus");
