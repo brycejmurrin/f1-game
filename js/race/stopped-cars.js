@@ -24,9 +24,10 @@ var StoppedCars = (function () {
     for (let i = 0; i < cars.length; i++) {
       const c = cars[i];
       if (!c || c.finished || !(Math.abs(c.speed || 0) < STOP_V) || !Number.isFinite(c.s)) continue;
-      Tracks.sample(track, c.s, smp);
       const x = c.x || 0, ax = Math.abs(x);
+      // The pit-lane skip needs no sample: test it first (#11264 A4).
       if (c.inPit || c.inPitLane || (Tracks.inPitLane && Tracks.inPitLane(track, c.s, x))) continue;
+      Tracks.sample(track, c.s, smp);
       // Off the racing surface: only a retirement in the runoff (inside the barrier) counts.
       const centerOff = ax > (smp.hw || 6);
       if (centerOff && (!c.retired || (Tracks.wallAt && ax > Tracks.wallAt(track, c.s, x >= 0 ? 1 : -1)))) continue;
@@ -48,7 +49,8 @@ var StoppedCars = (function () {
   // arc) or retired: a standing grid, first start or red-flag restart, is not a hazard (#5557).
   const STOP_DWELL = 3, STOP_VSC = 15, STOP_RECOVER = 60, MOVED_M = 2;
   function create() {
-    const stopT = new Map(), rows = [], from = new Map(), moved = new Set();
+    // seen is reused per query (4 Hz from RaceControl): no Set or key array per call (#11264 A4).
+    const stopT = new Map(), rows = [], from = new Map(), moved = new Set(), seen = new Set();
     function picture(cars, track, step) {
       scan(cars, track, rows);
       for (let i = 0; cars && i < cars.length; i++) {
@@ -61,7 +63,7 @@ var StoppedCars = (function () {
         if (track && track.total > 0) d = Math.min(d, track.total - d);
         if (c.retired || d > MOVED_M) moved.add(id);
       }
-      const seen = new Set();
+      seen.clear();
       let yellow = null, vsc = 0, n = 0;
       for (const r of rows) {
         if (!moved.has(r.id)) continue;
@@ -73,7 +75,8 @@ var StoppedCars = (function () {
         if (t >= STOP_VSC && !r.off) vsc++;
         if (!yellow || t > yellow.t) yellow = { t, sector: r.sector, frac: r.frac };
       }
-      for (const id of [...stopT.keys()]) if (!seen.has(id)) stopT.delete(id);
+      // Deleting the entry being visited is safe in a Map walk.
+      for (const id of stopT.keys()) if (!seen.has(id)) stopT.delete(id);
       if (!n) return null;
       return vsc ? { level: 2, sector: -1, frac: 0, cause: "VSC", n }
         : { level: 1, sector: yellow.sector, frac: yellow.frac, cause: "YELLOW", n };

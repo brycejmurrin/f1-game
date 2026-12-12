@@ -1,7 +1,10 @@
 /* Read-only Career planning cards and explicit local save recovery actions. */
 const CareerPlanningUI = (function () {
   "use strict";
-  function append({ left, objective, factory, rebuild, el, row }) {
+  function append({ left, objective, factory, rebuild, onReload, el, row }) {
+    // A swapped save (Reload, Adopt) can change the round: re-enter through openCareer so the game's
+    // season/trackIdx aliases follow it; a bare rebuild only repaints the hub (#11282 H1).
+    const reenter = typeof onReload === "function" ? onReload : rebuild;
     const p = Career.planning();
     if (!p) return;
     const card = (title) => { const n = el("div", "cr-card"); n.appendChild(el("h3", "sel-label", title)); return n; };
@@ -28,14 +31,14 @@ const CareerPlanningUI = (function () {
         note(n, label + ": " + (summary ? `${summary.year} · ${summary.team} · round ${summary.round + 1} · ${summary.money} cr · ${summary.rep} reputation · ${summary.results} results` : "Unavailable"));
       button(n, protection ? "Download original saved JSON" : "Download this tab's JSON", () => download(cmp.rawLocal, "apex26-career-local.json"));
       if (cmp.rawStored != null) button(n, "Download stored JSON", () => download(cmp.rawStored, "apex26-career-stored.json"));
-      button(n, "Reload stored save", () => { Career.load({ persist: false }); rebuild(); });
+      button(n, "Reload stored save", () => { Career.load(); reenter(); });
       if (protection) {
         let armed = false;
         const b = button(n, "Adopt available calendar…", () => {
           if (!armed) { armed = true; b.textContent = "Confirm adoption and removed-round data loss";
             note(n, "Adoption removes unavailable circuits, their round results and per-round points. The active brief is recalculated for its remapped round; its locked stake stays locked. If none remain, season progress resets. Download the original first. A changed stored revision refuses adoption."); return; }
           if (!p.adopt()) note(n, "Adoption refused or could not be stored durably. Original remains protected.");
-          else rebuild();
+          else reenter();
         });
       }
       left.appendChild(n);

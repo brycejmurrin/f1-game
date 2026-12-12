@@ -1022,7 +1022,7 @@ function create(G) {
       : st.offers ? I18n.t("career.go.reviewOffers", null, "REVIEW CONTRACT OFFERS")
       : Career.seasonDone() ? I18n.t("career.go.reviewSeason", null, "REVIEW SEASON") : I18n.t("career.go.race", null, "GO RACING");
     $("cr-go").hidden = false;
-    if (typeof CareerPlanningUI !== "undefined") CareerPlanningUI.append({ left, objective: planningObjective, factory: planningFactory, rebuild: build, el, row });
+    if (typeof CareerPlanningUI !== "undefined") CareerPlanningUI.append({ left, objective: planningObjective, factory: planningFactory, rebuild: build, onReload: () => G.openCareer(), el, row });
     $("cr-go").disabled = Career.conflicted();
     $("cr-garage").hidden = false;
     if (typeof CareerExperience !== "undefined") CareerExperience.mount(G, c, st, team);

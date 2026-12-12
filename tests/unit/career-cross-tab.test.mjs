@@ -116,7 +116,16 @@ function load(options = {}) {
   vm.runInContext(readFileSync(join(ROOT, "js/core/mat4.js"), "utf8"), ctx, { filename: absSrc("js/core/mat4.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/data/driver-ratings.js"), "utf8"), ctx, { filename: absSrc("js/data/driver-ratings.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/career/save-migrate.js"), "utf8"), ctx, { filename: absSrc("js/career/save-migrate.js") });
-  vm.runInContext(readFileSync(join(ROOT, "js/core/store.js"), "utf8"), ctx, { filename: absSrc("js/core/store.js") });
+  // SaveMigrate is frozen and store.js copies migrateCareer by value, so a spy
+  // swaps that one export line in store.js's source (career.js reads it there).
+  let storeSrc = readFileSync(join(ROOT, "js/core/store.js"), "utf8");
+  if (options.wrapMigrate) {
+    const line = "migrateCareer: SaveMigrate.migrateCareer,";
+    if (!storeSrc.includes(line)) throw new Error("store.js no longer exports SaveMigrate.migrateCareer by value: move the spy");
+    ctx.__spyMigrate = options.wrapMigrate(vm.runInContext("SaveMigrate.migrateCareer", ctx));
+    storeSrc = storeSrc.replace(line, "migrateCareer: __spyMigrate,");
+  }
+  vm.runInContext(storeSrc, ctx, { filename: absSrc("js/core/store.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/career/career-planning.js"), "utf8"), ctx, { filename: absSrc("js/career/career-planning.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/career/career-market.js"), "utf8"), ctx, { filename: absSrc("js/career/career-market.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/career/career.js"), "utf8"), ctx, { filename: absSrc("js/career/career.js") });
@@ -210,6 +219,43 @@ test("legacy migration preserves its source when the destination write hits quot
     "the only durable copy must remain under its legacy key");
   assert.equal(disk.has("apex26.career.driver.0"), false,
     "the session cache must not be mistaken for a durable migration");
+});
+
+// #11281 H5: a migration killed between its slot write and the legacy clear
+// left the same career in both keys; the next boot copied it into slot 1.
+test("an interrupted legacy migration is finished, not relocated a second time", () => {
+  const legacy = save(5, 500);
+  const disk = new Map([
+    ["apex26.career", JSON.stringify(legacy)],
+    ["apex26.career.driver.0", JSON.stringify(legacy)],
+  ]);
+  const { Career } = load({ disk });
+  Career.persistMigrations();   // the boot step that runs migrateSlots
+  assert.equal(disk.has("apex26.career.driver.1"), false, "no duplicate career in the next slot");
+  assert.equal(disk.get("apex26.career"), "null", "the legacy key is cleared");
+  assert.equal(JSON.parse(disk.get("apex26.career.driver.0")).money, 500, "the migrated copy stays");
+});
+
+// #11281 H6: firstFree tests occupancy only; it never builds slot summaries.
+test("firstFree and start({slot}) never run migrateCareer to find a free slot", () => {
+  let calls = 0;
+  const disk = new Map([
+    ["apex26.career.driver.0", JSON.stringify(save(1, 100))],
+    ["apex26.career.driver.2", JSON.stringify({ ...save(1, 100), v: "oops" })],
+    ["apex26.careerSlot", JSON.stringify("driver:0")],
+  ]);
+  const { Career } = load({ disk, wrapMigrate: (real) => (c) => { calls++; return real(c); } });
+  Career.load();
+  calls = 0;
+  assert.equal(Career.firstFree("driver"), 1, "slot 0 is used, slot 1 is free");
+  assert.equal(Career.firstFree("myteam"), 0);
+  assert.equal(calls, 0, "firstFree reads occupancy, not migrated summaries");
+  const full = new Map([...disk, ["apex26.career.driver.1", JSON.stringify(save(2, 200))]]);
+  assert.equal(load({ disk: full }).Career.firstFree("driver"), -1, "a damaged slot stays used, as slotInfo reports it");
+  calls = 0;
+  const started = Career.start({ flavour: "myteam", slot: 1 });
+  assert.ok(started, "the explicit slot starts");
+  assert.equal(calls, 1, "start({slot}) reads only its target slot once");
 });
 
 test("legacy migration preserves a save when its destination set is full", () => {
@@ -875,7 +921,8 @@ test("actual planning recovery UI exports different local/stored JSON, reloads w
   assert.deepEqual(f.downloads.map((x) => x.name), ["apex26-career-local.json", "apex26-career-stored.json"]);
   assert.equal(f.revoked.length, 2); assert.equal(f.calls.adopt, 0);
   f.button("Reload stored save").click();
-  assert.equal(f.calls.reload[0].persist, false); assert.equal(f.calls.rebuild, 1);
+  // Career.load() takes no options (#11282 H1 dropped the dead {persist:false}); no onReload here, so it repaints.
+  assert.equal(f.calls.reload.length, 1); assert.equal(f.calls.reload[0], undefined); assert.equal(f.calls.rebuild, 1);
   assert.equal(f.calls.adopt, 0);
 });
 
