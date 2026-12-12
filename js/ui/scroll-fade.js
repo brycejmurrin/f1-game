@@ -27,10 +27,9 @@ window.ScrollFade = (function () {
   // strips (garage tabs are already `.pane`; the others are not).
   // Hidden-scrollbar tab strips that clipped tabs with no cue (#11111): career
   // hub nav, Track Designer mode bar, livery car-area tabs. watch() tags them
-  // .sf-strip (css/components.css: wider sideways fade, no vertical axis).
+  // [data-sf-strip] (css/components.css: wider sideways fade, no vertical axis).
   const STRIPS = ['[data-career-part="nav"]', '#trackdesigner [data-role="mode-bar"] > .td-chips',
     '.cs-liv-editor [role="tablist"]'];
-  const STRIP_SEL = STRIPS.join(",");
   const SEL = [
     ".pane", ".panel-scroll", ".scroll-y",
     ".dh-content",
@@ -320,7 +319,7 @@ window.ScrollFade = (function () {
   function watch(el) {
     if (watched.has(el)) return;
     watched.add(el);
-    if (el.matches && el.matches(STRIP_SEL)) el.classList.toggle("sf-strip", true);
+    if (el.setAttribute && el.matches(STRIPS.join())) el.setAttribute("data-sf-strip", "");
     // Observe the scroller only — child RO storms on garage/select rebuilds;
     // contentMo already sees childList on the pane.
     if (ro) ro.observe(el);

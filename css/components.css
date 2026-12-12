@@ -382,9 +382,9 @@ p, .adv-help, .as-note, .dh-race-sub, .dh-error-msg { text-wrap: pretty; }
 .sf-l { --sfade-l: 36px; }
 .sf-r { --sfade-r: 36px; }
 /* Tab strips (scroll-fade.js STRIPS): a chip is the unit, not a row. */
-.sf-strip { overflow-y: hidden; }
-.sf-strip.sf-l { --sfade-l: 48px; }
-.sf-strip.sf-r { --sfade-r: 48px; }
+[data-sf-strip] { overflow-y: hidden; }
+[data-sf-strip].sf-l { --sfade-l: 48px; }
+[data-sf-strip].sf-r { --sfade-r: 48px; }
 
 /* ---------- scroll POSITION INDICATOR ----------
    A scrollbar thumb down the right edge: the fade says "there is more", this

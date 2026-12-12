@@ -62,27 +62,29 @@ test("--sfade-t/-b/-l/-r are all registered as non-inheriting 0px lengths", () =
   }
 });
 
-test("a .sf-strip gets a wider sideways fade and no vertical axis", () => {
+test("a [data-sf-strip] gets a wider sideways fade and no vertical axis", () => {
   const list = rules(read("css/components.css"));
   const px = (v) => Number.parseFloat(v);
   const row = px(decl(list, ".sf-b", "--sfade-b"));
   assert.equal(row, 36, "the row fade stays 36px (pixel baselines read it)");
   for (const edge of ["l", "r"]) {
-    const w = px(decl(list, `.sf-strip.sf-${edge}`, `--sfade-${edge}`));
+    const w = px(decl(list, `[data-sf-strip].sf-${edge}`, `--sfade-${edge}`));
     assert.ok(w > row, `strip --sfade-${edge} (${w}px) is wider than the ${row}px row fade`);
   }
   // overflow-x: auto alone computes overflow-y to auto; ScrollFade would then
   // paint a vertical thumb and sf-t/sf-b on a sub-pixel chip overflow.
-  assert.equal(decl(list, ".sf-strip", "overflow-y"), "hidden", ".sf-strip pins overflow-y: hidden");
+  assert.equal(decl(list, "[data-sf-strip]", "overflow-y"), "hidden", "[data-sf-strip] pins overflow-y: hidden");
 });
 
-test("ScrollFade queries the three strips and tags only them .sf-strip", () => {
+test("ScrollFade queries the three strips and tags only them [data-sf-strip]", () => {
   const queried = [];
   const classes = new Map();
+  const attrs = new Map();
   const mk = (id, strip) => ({
     id, scrollHeight: 40, scrollWidth: 400, scrollTop: 0, scrollLeft: 0, clientWidth: 200, clientHeight: 40,
     isConnected: true, closest: () => null, matches: (sel) => strip && STRIPS.every((s) => sel.includes(s)),
     classList: { toggle: (c, on) => classes.set(id + "." + c, !!on) },
+    setAttribute: (a, v) => attrs.set(id + "." + a, v),
     style: { setProperty() {}, removeProperty() {} },
   });
   const nav = mk("nav", true), pane = mk("pane", false);
@@ -104,7 +106,7 @@ test("ScrollFade queries the three strips and tags only them .sf-strip", () => {
   const parts = new Set(queried.flatMap((s) => s.split(",").map((p) => p.trim())));
   const missing = STRIPS.filter((s) => !parts.has(s));
   assert.deepEqual(missing, [], "ScrollFade's region selector includes every strip");
-  assert.equal(classes.get("nav.sf-strip"), true, "a strip is tagged .sf-strip");
-  assert.equal(classes.has("pane.sf-strip"), false, "a non-strip region is not");
+  assert.equal(attrs.get("nav.data-sf-strip"), "", "a strip is tagged [data-sf-strip]");
+  assert.equal(attrs.has("pane.data-sf-strip"), false, "a non-strip region is not");
   assert.equal(classes.get("nav.sf-r"), true, "the clipped strip fades its right edge");
 });
