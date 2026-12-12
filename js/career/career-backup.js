@@ -192,8 +192,10 @@ const CareerBackup = (function () {
         if (raw != null) {
           // Deep clone so the envelope never holds the store cache object.
           const clone = SaveMigrate.cloneJson(raw);
-          data = migrate(clone) || clone;
-          if (f === "myteam" && typeof CareerTeamIdentity !== "undefined") data.myTeamIdentity = data.myTeamIdentity ? CareerTeamIdentity.sanitize(data.myTeamIdentity) : CareerTeamIdentity.capture(store());
+          const migrated = migrate(clone);
+          data = migrated || clone;
+          // A newer build's slot (migrate → null) is exported raw: this build's identity KEYS must not rewrite it.
+          if (migrated && f === "myteam" && typeof CareerTeamIdentity !== "undefined") data.myTeamIdentity = data.myTeamIdentity ? CareerTeamIdentity.sanitize(data.myTeamIdentity) : CareerTeamIdentity.capture(store());
         }
         const row = { flavour: f, i: i, data: data };
         const setups = data ? slotSheets(f, i, data.seed) : null;   // an empty slot's leftover sheets stay out

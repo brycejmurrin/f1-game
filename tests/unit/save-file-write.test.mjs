@@ -167,6 +167,15 @@ test("write: a newer build's career slot is carried raw (the legacy career write
   assert.equal(SF.write({ b: { ...backup, slots } }).file.sections.career.data[key].v, 99);
 });
 
+test("write (#11280 H4): a newer build's backup slot keeps its setup sheets as careerSetup rows", () => {
+  const SF = boot();
+  const w = SF.write({ career: { format: "apex26-career-backup-v1", slots: [{ flavour: "driver", i: 0, data: { v: 99 }, setups: { haas: { seed: 1 } } }] } });
+  const data = plain(w.file.sections.career.data);
+  assert.deepEqual(data["career.driver.0"], { v: 99 });
+  assert.deepEqual(data["careerSetup.driver.0.haas"], { seed: 1 });
+  assert.equal(w.file.skipped, undefined, "nothing dropped at save");
+});
+
 test("saveable: a collector's file becomes SaveFile.write's envelope; one section over its cap refuses the whole file", () => {
   const SF = boot();
   const g = fixture("garage-v1.json");
