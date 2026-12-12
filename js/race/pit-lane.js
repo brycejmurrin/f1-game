@@ -1243,7 +1243,7 @@ var PitLane = (function () {
         // frame carries them: (entry s, window length, side, lap length). Null
         // means no lane is armed and nothing is painted — which is the first
         // thing to check when the lane is invisible.
-        lane: laneUniform(),
+        lane: laneUniform()?.slice() ?? null,   // a copy: laneUniform hands out the pooled per-frame row (#11383 P2)
         laneEdgeX: +laneEdge(7, zz.side).toFixed(2),   // at a nominal 7 m half-width
         // THE STOP, SEEN — lift/off/u for a car in its box (null otherwise),
         // and whether the fresh set has been fitted yet. The browser pit-lane
