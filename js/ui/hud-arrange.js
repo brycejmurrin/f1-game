@@ -194,9 +194,10 @@ const HudArrange = (() => {
     }
     function remember() {
       const snap = snapshot(), last = history[history.length - 1];
-      if (last && JSON.stringify(last) === JSON.stringify(snap)) return;
+      if (last && JSON.stringify(last) === JSON.stringify(snap)) return false;
       if (history.length >= 64) history.shift();
       history.push(snap);
+      return true;
     }
     /* An edit that changed nothing (a − at the size floor, a nudge into the same place) leaves no undo entry. */
     function dropIfUnchanged() {
@@ -1719,7 +1720,7 @@ const HudArrange = (() => {
         const distance = dist(a, b);
         if (!pinch.d0) { pinch.d0 = distance; return; }
         if (!drag.orig && Math.abs(distance - pinch.d0) < 3) return;
-        if (!drag.orig) { remember(); drag.orig = dragOrig(drag.id, drag.wh); }
+        if (!drag.orig) { drag.pushed = remember(); drag.orig = dragOrig(drag.id, drag.wh); }
         pinch.s0 ??= drag.orig.s;
         queue(pinch.id, { s: pinchTo(pinch.s0, pinch.d0, distance) });
         return;
@@ -1728,7 +1729,7 @@ const HudArrange = (() => {
       const dx = e.clientX - drag.startX, dy = e.clientY - drag.startY;
       if (!drag.orig) {
         if (Math.hypot(dx, dy) < 3) return;
-        remember(); drag.orig = dragOrig(drag.id, drag.wh);
+        drag.pushed = remember(); drag.orig = dragOrig(drag.id, drag.wh);
       }
       queue(drag.id, dragTo(drag.orig, dx, dy, ...(drag.wh ||= layoutWH())));
     }
@@ -1739,15 +1740,15 @@ const HudArrange = (() => {
       paint();
       pointers.delete(e.pointerId);
       let ended = false;
-      const moved = !!drag?.orig;
+      const pushed = !!(drag?.orig && drag.pushed);   // drop only an entry this drag pushed
       if (pinch && drag && (e.pointerId === pinch.pid || e.pointerId === drag.pid)) {
         const pid = e.pointerId === pinch.pid ? drag.pid : pinch.pid;
         const point = pointers.get(pid), id = drag.id;
         pinch = null;
-        drag = point ? { id, pid, startX: point.x, startY: point.y, orig: drag.orig && current(id) } : null;
+        drag = point ? { id, pid, startX: point.x, startY: point.y, orig: drag.orig && current(id), pushed: drag.pushed } : null;
         ended = true;
       } else if (drag && e.pointerId === drag.pid) { drag = null; ended = true; }
-      if (ended && !drag && moved) dropIfUnchanged();   // a drag out and back leaves no undo entry
+      if (ended && !drag && pushed) dropIfUnchanged();   // a drag out and back leaves no undo entry
       if (ended) after();
     }
     document.addEventListener("pointerdown", onPointerDown, true);
