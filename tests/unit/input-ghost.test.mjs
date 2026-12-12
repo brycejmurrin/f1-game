@@ -478,6 +478,21 @@ function nativeTape(IG, n, seconds, varyingPedals = false) {
   return IG.finishLap(seconds);
 }
 
+// A refused snapshot was dropped silently while the pose Ghost still updated (#11206 g2).
+test("a v3 lap with no initialState is refused with a logged reason", () => {
+  const { InputGhost: IG, sandbox } = createHarness(); IG.setTrack("monza", "no-start");
+  const warns = [];
+  const log = vm.runInContext("Log", vm.createContext(sandbox));
+  const warn = log.warn;
+  log.warn = (tag, msg, ...rest) => { warns.push(String(msg)); return warn.call(log, tag, msg, ...rest); };
+  IG.startLap({ seed: 7, physRev: "test-rev-1", build: 42, dt: 1 / 60 });
+  for (let i = 0; i < 60; i++) IG.record({ native: true, steer: 0.01, throttle: true, brake: false, throttleLevel: 0.5, brakeLevel: 0 });
+  assert.equal(IG.finishLap(1), false, "an invalid v3 snapshot is refused");
+  assert.equal(IG._t.hasGhost(), false);
+  assert.ok(warns.some((m) => /input-ghost recording refused/.test(m) && /initialState/.test(m)), `warned: ${JSON.stringify(warns)}`);
+  assert.equal(IG._t.persistence().reason, "invalid recording");
+});
+
 test("150-second native v3 tape persists losslessly inside unchanged 256KiB budget", (t) => {
   const { InputGhost: IG, disk } = createHarness(); IG.setTrack("monza", "native-persistence");
   assert.equal(nativeTape(IG, 9000, 150), true);
