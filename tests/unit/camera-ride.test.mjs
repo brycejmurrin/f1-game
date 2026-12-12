@@ -439,6 +439,29 @@ test("the ground clamp still catches an eye below the surface", () => {
   }
 });
 
+// #11208 c1: a FIXED trackside post (or a pit-wall / rival / drone eye) has no arc of its own. The clamp used to read
+// the floor at the CAR's s, so with the car on a crest a post down in the dip was lifted to the crest's ground.
+test("a trackside post in a dip keeps its authored height while the car is on a crest", () => {
+  const CREST = (s) => (Math.abs(s - 2000) < 60 ? 10 * (1 + Math.cos(Math.PI * (s - 2000) / 60)) : 0);
+  const track = makeElevationTrack(CREST);
+  const POST = [15, 3, 2100];   // 15 m off the centreline, 3 m up, at s=2100 (flat ground at 0)
+  const { ctx, cams } = loadRig({ TracksideCams: { pose: () => ({ eye: [...POST], tgt: [0, 0, 2000], fov: 20 }) } });
+  ctx.Tracks.project = (t, wx, wz, _hint, _wy, out) => {
+    const o = out || {};
+    o.s = Math.max(0, Math.min(t.total - 1e-6, wz)); o.lat = wx; o.k = 0; o.heading = 0; o.dist = Math.abs(wx);
+    return o;
+  };
+  for (const s of [1960, 2000, 2040]) {
+    const v = cams.vantage(track, "trackside", s, 0, 60, 0, { carPos: [0, s], carHead: 0 });
+    assert.ok(Math.abs(v.eye[1] - POST[1]) < 2, `post at y=${v.eye[1].toFixed(2)} with the car at s=${s} (authored ${POST[1]})`);
+  }
+  // The clamp still catches a post authored inside the hill: it reads the ground under the POST.
+  const sunk = [15, 5, 2000];
+  ctx.TracksideCams.pose = () => ({ eye: [...sunk], tgt: [0, 0, 2100], fov: 20 });
+  const v = cams.vantage(track, "trackside", 2100, 0, 60, 0, { carPos: [0, 2100], carHead: 0 });
+  assert.ok(v.eye[1] >= 20 - 0.12 - 15 * 0.004 - 1e-6, `a post inside the crest stays above it (${v.eye[1].toFixed(2)})`);
+});
+
 test("the cockpit viewmodel yaws with heading, not the road tangent", () => {
   // THE BUG THIS GUARDS. The cockpit interior used the plain road tangent as
   // its basis while the camera looked along c.head (+ turn-chase). Steering
@@ -585,6 +608,9 @@ test("the driver's head shifts outward in a corner and nods under braking, insid
   cams.vantage(track, "cockpit", s, 0, 60, 0, { carPos: [0, s], carHead: 0 });
   cams.vantage(track, "heli", s, 0, 60, 0, {});
   assert.deepEqual(cams.headState(), before, "only the call carrying att publishes the head offset");
+  // #11208 c2: the TV director and results cam pass the car's att with noLook; they are not the player's head.
+  cams.vantage(track, "chase", s, 0, 60, 0, { carPos: [0, s], carHead: 0, att: { baRoll: 0.055 }, noLook: true });
+  assert.deepEqual(cams.headState(), before, "a noLook solve carrying att leaves the player's head offset alone");
   // Chase and the other external cams never shift (chase's own brake dolly reads baPitch; roll is the head's alone).
   const chase0 = cams.vantage(track, "chase", s, 0, 60, 0, { carPos: [0, s], carHead: 0, att: {} }).eye.map((v) => +v.toFixed(9));
   const chase1 = cams.vantage(track, "chase", s, 0, 60, 0, { carPos: [0, s], carHead: 0, att: { baRoll: 0.055 } }).eye.map((v) => +v.toFixed(9));
