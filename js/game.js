@@ -7476,7 +7476,6 @@ function render(dt) {
     // Resolve once per frame; shadow + body reuse _plCS/_plCX (no second trackFrom).
     { const pa = playerAnchor(player); _plCS = pa.cS; _plCX = pa.cX; _plOk = true; _plBodyOk = false; }
     const pS = _plCS, px = _plCX;
-    sampleAt(pS, smp);
     // NOTE: the camera rig is still built from (pS, px) inside camVantage(). That
     // is a much smaller coupling than the body had — (s, x) is now an exact
     // reading of the world position, so the rebuilt anchor lands within a
@@ -7716,7 +7715,8 @@ function render(dt) {
   // not just gradient — the same basis the cockpit rig builds.
   {
     let nx = 0, ny = 1, nz = 0;
-    if (track && player && player.s != null) {
+    // Menu: `player` is the stale race car (quitToMenu keeps it) → world-up (#11415).
+    if (track && player && player.s != null && state !== "menu") {
       Tracks.sample(track, player.s, _smpRoad);
       const t = _smpRoad.t, r = _smpRoad.r;
       const ux = r[1]*t[2] - r[2]*t[1],
@@ -7946,7 +7946,7 @@ function render(dt) {
   // Particle emit ball: 110 m at full quality; shrinks with PerfGov.autoShed so
   // a struggling device stops spawning sub-pixel puffs that only starve the pool.
   // Squared once per frame — same divisor spray/rain already use for density.
-  const _fxCullR = 110 / (1 + ((typeof PerfGov !== "undefined" && PerfGov.autoShed) ? (PerfGov.autoShed() | 0) : 0));
+  const _fxCullR = 110 / (1 + (PerfGov.autoShed ? (PerfGov.autoShed() | 0) : 0));
   const _fxCullR2 = _fxCullR * _fxCullR;
   for (const c of cars) {
     const spk = c.fxSparkI; c.fxSparkI = 0;   // fired below this frame or dropped by a cull (#7716)
