@@ -818,14 +818,20 @@ test.describe("world() nextCorner", () => {
   test("nextCorner stays in a corner past its first 20 m", async ({ page }) => {
     await load(page);
     const r = await page.evaluate(() => {
-      const c = window.__apex.trackInfo({ what: "corners" }).corners[0];
-      const total = window.__apex.trackInfo({ what: "corners" }).track.total;
+      const info = window.__apex.trackInfo({ what: "corners" });
+      const c = info.corners[0];
+      // trackInfo reports the lap as track.lengthM (there is no track.total):
+      // reading a missing field made mid NaN and parked the car before T1.
+      const total = info.track.lengthM;
       let span = c.exitS - c.entryS; if (span < 0) span += total;
       const mid = (c.entryS + span / 2) % total;
       window.__apex.jump(mid / total, 30, 0);
       const nc = window.__apex.world().nextCorner;
-      return { turn: c.turn, nc: nc.turn, status: nc.status };
+      return { turn: c.turn, nc: nc.turn, status: nc.status, total, pastEntry: span / 2 };
     });
+    // the setup itself must be real: a finite lap and a pose more than 20 m in
+    expect(Number.isFinite(r.total) && r.total > 0).toBe(true);
+    expect(r.pastEntry).toBeGreaterThan(20);
     expect(r.nc).toBe(r.turn);
     expect(r.status.slice(0, 3)).toBe("in ");
   });
