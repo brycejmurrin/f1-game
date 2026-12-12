@@ -221,6 +221,16 @@ export function pull({ root = ROOT, from, dryRun = false } = {}) {
     fs.writeFileSync(path.join(root, to), data);
   };
   const repoSha = (to) => (fs.existsSync(path.join(root, to)) ? sha(path.join(root, to)) : null);
+  // A stamp row's `from` is read from the installed copy, so it is untrusted: only a relative path inside the base
+  // tree (which holds the overlay) may be read, written or deleted (#11503).
+  const baseDir = path.resolve(root, BASE);
+  const inTree = (rel, rec) => {
+    const to = rec && rec.from;
+    const abs = typeof to === "string" && !path.isAbsolute(to) ? path.resolve(root, to) : null;
+    if (abs && abs.startsWith(baseDir + path.sep)) return true;
+    r.issues.push(`${rel}: stamp source ${JSON.stringify(to)} is outside ${BASE}; not taken`);
+    return false;
+  };
   for (const rel of installed) {
     if (DERIVED.has(rel)) continue;
     const rec = stamp.files[rel];
@@ -232,14 +242,14 @@ export function pull({ root = ROOT, from, dryRun = false } = {}) {
       continue;
     }
     const now = sha(path.join(from, rel));
-    if (now === rec.sha256) continue;
+    if (now === rec.sha256 || !inTree(rel, rec)) continue;
     const at = repoSha(rec.from);
     if (at === now) continue;
     if (at !== rec.sha256) { r.conflicts.push(`${rel}: changed in the install and in ${rec.from} since the build`); continue; }
     write(rec.from, fs.readFileSync(path.join(from, rel), "utf8"), rel, rec.from.startsWith(`${OVERLAY}/`) ? "edit" : "shared");
   }
   for (const [rel, rec] of Object.entries(stamp.files)) {
-    if (DERIVED.has(rel) || installed.includes(rel)) continue;
+    if (DERIVED.has(rel) || installed.includes(rel) || !inTree(rel, rec)) continue;
     const at = repoSha(rec.from);
     if (at === null) continue;
     if (at !== rec.sha256) r.conflicts.push(`${rel}: deleted in the install, changed in ${rec.from} since the build`);

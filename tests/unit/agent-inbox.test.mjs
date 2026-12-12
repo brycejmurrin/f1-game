@@ -61,10 +61,10 @@ test('denied, bounded and changing fetches preserve last good snapshot and expos
   const store=usingStore(t); refresh(store,[comment(10,'must survive')]);
   const scenarios=[
     {...source([comment(1),comment(2),comment(3)],{failPage:2}),pageSize:2},
-    {...source([comment(1),comment(2)]),pageSize:2,maxPages:1},
+    {...source([comment(1),comment(2),comment(3)]),pageSize:2,maxPages:1},
     {...source([comment(1)],{metadataAfter:{number:42,comments:2,updated_at:TIME}})},
     {...source([comment(1)],{metadataAfter:{number:42,comments:1,updated_at:'2026-10-30T12:00:01Z'}})},
-    {...source([comment(1),comment(2)],{pageTransform:page=>page===1?[comment(1),comment(2)]:[comment(2)]}),pageSize:2},
+    {...source([comment(1),comment(2),comment(3)],{pageTransform:page=>page===1?[comment(1),comment(2)]:[comment(2)]}),pageSize:2},
     {...source([{...comment(1),html_url:'https://attacker.example/source'}])},
     {...source([]),request:()=>({error:'HTTP 404'})},
   ];
@@ -75,6 +75,16 @@ test('denied, bounded and changing fetches preserve last good snapshot and expos
     assert.equal(status.generation,1); assert.ok(status.lastError); assert.equal(status.stale,true);
   }
   refresh(store,[comment(10)]); assert.equal(store.status(42).lastError,null);
+});
+
+test('a thread that exactly fills the page limit syncs complete, and previews stop at 160 code points (#11503)',t=>{
+  const store=usingStore(t), long='😀'.repeat(200);
+  const api=source([comment(1),comment(2),comment(3),comment(4,long)]);
+  const result=syncThread(store,42,{...api,pageSize:2,maxPages:2,now:()=>TIME});
+  assert.equal(result.ok,true); assert.equal(result.indexed,4);
+  assert.equal(api.calls.length,4,'no third page is read once the promised count is in');
+  assert.equal(store.status(42).lastError,null);
+  assert.equal(store.list(42).items.at(-1).preview,'😀'.repeat(160));
 });
 
 test('malformed/scope-forged envelopes stay visible as diagnostics and never become messages',t=>{

@@ -120,3 +120,10 @@ test("CLI writes reach.json, reach.md and SVGs; --json prints the report; bad ar
     assert.equal(spawnSync(process.execPath, [CLI, "--help"], { encoding: "utf8" }).stdout.split("--viewport WxH").length, 2);
   } finally { fs.rmSync(out, { recursive: true, force: true }); }
 });
+
+test("a value flag with no value names the flag (#11506 m2)", () => {
+  assert.throws(() => R.parseArgs(["--in", "x", "--out"]), /--out needs a value/);
+  assert.throws(() => R.parseArgs(["--in"]), /--in needs a value/);
+  assert.throws(() => R.parseArgs(["--in", "x", "--viewport", "--json"]), /--viewport needs a value/);
+  assert.equal(R.parseArgs(["--in=x", "--out=y"]).out, "y");
+});

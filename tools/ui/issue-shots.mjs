@@ -117,6 +117,9 @@ export function imageSize(buf) {
     for (let i = 2; i + 9 < buf.length;) {
       if (buf[i] !== 0xff) { i++; continue; }
       const marker = buf[i + 1];
+      // 0xFF fill bytes and standalone markers (TEM, RSTn, SOI/EOI, stuffed 0xFF00) carry no length (#11506 m4).
+      if (marker === 0xff) { i++; continue; }
+      if (marker === 0x00 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd9)) { i += 2; continue; }
       if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return { width: buf.readUInt16BE(i + 7), height: buf.readUInt16BE(i + 5), type: "jpeg" };
       i += 2 + buf.readUInt16BE(i + 2);
     }

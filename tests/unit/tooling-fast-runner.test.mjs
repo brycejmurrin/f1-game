@@ -20,7 +20,7 @@ import { verificationIdentity, beginVerification, finishVerification, readVerifi
 import { buildToolingFastPinIndex, estimateToolingFast, runToolingFast, scheduleLongestFirst, loadTimings, TIMINGS_FILE, TOOLING_FAST_FILES,
   parseToolingFastArgv, TOOLING_FAST_USAGE, tapFailureDetail, applyFileShard, tapSummary, emptyRunReason, eligibleGuardPass, ALL_SKIP_OK,
   selectToolingFastChanged, shardsCoveringFiles, DEFAULT_JOBS, AUTO_JOBS, AUTO_JOBS_MAX_LOAD, autoJobs, changedHeader, EMPTY_DIFF_MESSAGE,
-  isScriptTagOnlyIndexHtmlDiff, isScriptsOnlyPackageJsonDiff, isVersionOnlySwJsDiff, widenedLine, ciShardFiles,
+  isScriptTagOnlyIndexHtmlDiff, isScriptsOnlyPackageJsonDiff, isVersionOnlySwJsDiff, unifiedDiffContentLines, widenedLine, ciShardFiles,
   LONG_RUN_HINT, LONG_RUN_MS, NARROW_INFRA_TESTS, guardsScope, buildDataDirReaders, closingLine, workflowFailureAnnotations,
   gateVmMatches, gateVmPool, gateVmLine, CSS_SCAN_TEST_RE, ROSTER_SOURCE_RE, ROSTER_READER_MAX_MS, rosterReaders,
   GUARDS_HARD_FULL, TRAIN_HEAD_RE, CSS_TREE_SCAN_VIA_TOOL, cssTreeScanners, groupsMembershipDelta, mergeInProgress, mergeInProgressMessage,
@@ -1232,6 +1232,16 @@ test("--changed CLI: an empty selection reports reason=empty and the message tel
   assert.equal(r.reason, "empty");
   assert.deepEqual(r.files, [], "nothing selected → the CLI exits 3 instead of running an empty floor");
   assert.match(changedHeader({ reason: r.reason, changed: 0, shards: r.shards }, 1), /reason=empty changed=0 files=1 shards=none/);
+});
+
+// #11484 m2 — a removed `--x: 1` (or added `++i`) inside a hunk is content, not a ---/+++ file header.
+test("#11484 unifiedDiffContentLines: ---/+++ are headers only outside a hunk", () => {
+  const diff = "diff --git a/index.html b/index.html\n--- a/index.html\n+++ b/index.html\n@@ -10,2 +10,2 @@\n" +
+    "---x: 1\n+  <script src=\"js/game.js?v=dev\"></script>\n \n";
+  assert.deepEqual(unifiedDiffContentLines(diff), ["--x: 1", "  <script src=\"js/game.js?v=dev\"></script>"]);
+  assert.equal(isScriptTagOnlyIndexHtmlDiff(diff), false, "the dropped style line keeps the diff off the script-tag path");
+  const two = "--- a/a.html\n+++ b/a.html\n@@ -1 +1 @@\n-old\n+new\n--- a/b.html\n+++ b/b.html\n@@ -1,0 +2 @@\n+++i;\n";
+  assert.deepEqual(unifiedDiffContentLines(two), ["old", "new", "++i;"], "the next file's headers after a closed hunk stay headers");
 });
 
 // #2890 — script-tag / scripts-only / version-only infra must not widen to the full suite.

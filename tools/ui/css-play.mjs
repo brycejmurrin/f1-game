@@ -116,7 +116,8 @@ export function assertCssRel(rel) {
 export function parseCssPlayArgs(argv) {
   const out = {
     mode: "play",
-    screen: "title",
+    // null until the end: a --root run with no --screen is "custom", never the title (#11506 m3).
+    screen: null,
     sel: null,
     css: null,
     inject: null,
@@ -160,6 +161,7 @@ export function parseCssPlayArgs(argv) {
     else if (a.startsWith("--")) throw new Error(`unknown flag: ${a}`);
     else out.screen = resolveScreen(a);
   }
+  if (out.screen == null) out.screen = out.root ? "custom" : "title";
   return out;
 }
 

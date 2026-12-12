@@ -11,6 +11,7 @@
  * Run: node --test tests/unit/f1-dev-tools-codex.test.mjs */
 import test from "node:test";
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { ROOT } from "../helpers/root.mjs";
@@ -177,6 +178,29 @@ test("--pull refuses a copy with no build stamp (an older zip build)", () => {
   fs.rmSync(path.join(ins, STAMP));
   const r = pull({ root, from: ins });
   assert.deepEqual([r.writes.length, r.issues.length, r.issues[0].startsWith(`${ins} has no ${STAMP}`)], [0, 1, true]);
+});
+
+test("--pull refuses a stamp source outside the base tree, writing and deleting nothing there (#11503)", () => {
+  const root = path.join(mkTmpDir("f1-codex-escape-"), "repo"); // its own parent, so ../ is private to this test
+  fs.cpSync(path.join(ROOT, BASE), path.join(root, BASE), { recursive: true });
+  const ins = path.join(root, "install");
+  build({ root, out: ins });
+  const escape = path.join(root, "../escape.txt"), gone = path.join(root, "../gone.txt");
+  fs.writeFileSync(escape, "outside\n");
+  fs.writeFileSync(gone, "outside too\n");
+  const stampFile = path.join(ins, STAMP), stamp = JSON.parse(rd(stampFile));
+  const rel = "skills/f1-goals/SKILL.md", digest = (f) => crypto.createHash("sha256").update(fs.readFileSync(f)).digest("hex");
+  stamp.files[rel] = { ...stamp.files[rel], from: "../escape.txt", sha256: digest(escape) };
+  stamp.files["skills/ghost.md"] = { from: "../gone.txt", sha256: digest(gone) };
+  fs.writeFileSync(stampFile, JSON.stringify(stamp));
+  fs.appendFileSync(path.join(ins, rel), "\nEdited in Codex.\n");
+  const r = pull({ root, from: ins });
+  assert.deepEqual([rd(escape), rd(gone)], ["outside\n", "outside too\n"], "nothing outside the root changed");
+  assert.deepEqual(r.writes, []);
+  assert.deepEqual(r.issues.sort(), [
+    `${rel}: stamp source "../escape.txt" is outside ${BASE}; not taken`,
+    `skills/ghost.md: stamp source "../gone.txt" is outside ${BASE}; not taken`,
+  ]);
 });
 
 test("Codex's PostToolUse hook pulls an edit in the plugin cache at once, and stays silent otherwise", () => {

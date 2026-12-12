@@ -753,8 +753,52 @@ const source = await captureAuditSource(ROOT);
 // reload recovery keeps it (theme-axis.mjs).
 const queue = [];
 for (const vp of viewports) for (const sc of SCALES) for (const th of THEMES_AXIS) queue.push([vp, sc, th]);
-await Promise.all(Array.from({ length: Math.min(JOBS, queue.length) }, () => worker()));
-async function worker() { while (queue.length) { const job = queue.shift(); if (job) await sweepViewport(job[0], job[1], job[2]); } }
+// TEARDOWN IN A FINALLY (#11506 m1): a throw in one viewport (newContext, an init
+// script, a CDP call outside the per-cell try) used to skip browser.close() and
+// server.close() and the audit.json merge below. The worker records that
+// viewport's cells as skipped and moves on; the finally closes both whatever happens.
+const reportTiming = timings.sequence("matrix");
+try {
+  await Promise.all(Array.from({ length: Math.min(JOBS, queue.length) }, () => worker()));
+} finally {
+  reportTiming.start("browser-teardown");
+  await browser.close().catch(() => {});
+  await server.close().catch(() => {});
+}
+async function worker() {
+  while (queue.length) {
+    const job = queue.shift();
+    if (!job) continue;
+    try { await sweepViewport(job[0], job[1], job[2]); } catch (e) { recordFailedViewport(job, e); }
+  }
+}
+
+// Expand only the screens that DRAW a circuit. Crossing the whole screen list
+// with the circuit axis would multiply a 15-minute column by five to re-measure
+// fourteen screens that never show a map.
+function expandScreens(list) {
+  const expanded = [];
+  for (const s of list) {
+    if (s.mapAxis && CIRCUITS_AXIS[0] != null) {
+      for (const c of CIRCUITS_AXIS) expanded.push({ ...s, id: s.id + circuitTag(c), circuit: c });
+    } else expanded.push(s);
+  }
+  return expanded;
+}
+
+// A viewport that threw outside its per-cell try still owns its cells: each one
+// not already recorded becomes a skipped row, so the merge writes and the grid
+// shows the hole instead of silently keeping the prior run's value.
+function recordFailedViewport([vpEntry, scale, theme], e) {
+  const vpName = vpEntry[0] + scaleTag(scale);
+  const why = String((e && e.message) || e).split("\n")[0].slice(0, 120);
+  console.log(`${vpName}${themeTag(theme)}: VIEWPORT FAILED — ${why}`);
+  for (const screen of expandScreens(screens)) {
+    const cell = { producer: "layout-audit", root: screen.root, viewport: vpName, theme, why: vpEntry[2], screen: screen.id,
+      screenName: screen.name, skipped: "viewport failed: " + why, errors: [] };
+    if (!rows.some((r) => auditCellKey(r) === auditCellKey(cell))) rows.push(cell);
+  }
+}
 
 async function sweepViewport(vpEntry0, scale, theme) {
   // --safe= replaces the catalog's notch insets for every cell.
@@ -833,15 +877,7 @@ async function sweepViewport(vpEntry0, scale, theme) {
   // them last so the cheap overlay cells are already recorded if it times out.
   const ordered = [...screens].sort((a, b) =>
     (["hud", "pause", "results"].indexOf(a.id) + 1 ? 1 : 0) - (["hud", "pause", "results"].indexOf(b.id) + 1 ? 1 : 0));
-  // Expand only the screens that DRAW a circuit. Crossing the whole screen list
-  // with the circuit axis would multiply a 15-minute column by five to re-measure
-  // fourteen screens that never show a map.
-  const expanded = [];
-  for (const s of ordered) {
-    if (s.mapAxis && CIRCUITS_AXIS[0] != null) {
-      for (const c of CIRCUITS_AXIS) expanded.push({ ...s, id: s.id + circuitTag(c), circuit: c });
-    } else expanded.push(s);
-  }
+  const expanded = expandScreens(ordered);
   for (const screen of expanded) {
     const measurement = timings.sequence(`${vpLabel}/${screen.id}`);
     const cell = { producer: "layout-audit", root: screen.root, viewport: vpName, theme, why, screen: screen.id, screenName: screen.name };
@@ -974,10 +1010,6 @@ async function sweepViewport(vpEntry0, scale, theme) {
   await ctx.close();
 }
 
-const reportTiming = timings.sequence("matrix");
-reportTiming.start("browser-teardown");
-await browser.close();
-await server.close();
 reportTiming.start("artifact-write");
 
 // MERGE, don't clobber: a filtered run (--screens / --viewports) must top up the

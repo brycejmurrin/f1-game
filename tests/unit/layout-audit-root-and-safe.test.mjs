@@ -86,3 +86,16 @@ test("bryce-standalone prints the emulated DPR 2, and paint stays CSS px", () =>
   assert.equal(mac.emulated, 2);
   assert.equal(printedDprNote({ w: 1728, h: 1117, dpr: 2 }, mac), "dpr 2 — emulated DPR 2 for the software-GL geometry pass; paint sizes are CSS px and do not use DPR");
 });
+
+// #11506 m1: a throw mid-matrix must not leak Chromium and the server or skip the audit.json merge. One source
+// pin (the Done-when): the browser and server close calls sit in a `finally` whose `try` covers the matrix loop,
+// and the worker turns a viewport's throw into skipped rows instead of rejecting the Promise.all.
+const auditSrc = readFileSync(new URL("../../tools/ui/layout-audit.mjs", import.meta.url), "utf8");
+
+test("layout-audit closes browser and server in a finally covering the matrix loop", () => {
+  const guarded = /\ntry \{\n {2}await Promise\.all\([^\n]*worker\(\)\)\);\n\} finally \{\n(?: {2}[^\n]*\n)*? {2}await browser\.close\(\)[^\n]*\n {2}await server\.close\(\)[^\n]*\n\}\nasync function worker\(\) \{\n(?: {2,}[^\n]*\n)*? {4}try \{ await sweepViewport\([^\n]*catch \(e\) \{ recordFailedViewport\(job, e\); \}\n/;
+  assert.match(auditSrc, guarded);
+  const after = auditSrc.slice(auditSrc.search(guarded));
+  assert.equal((after.match(/(browser|server)\.close\(\)/g) || []).length, 2, "no second, unguarded teardown after the matrix");
+  assert.ok(after.indexOf('"audit.json"') > 0, "the audit.json merge follows the guarded matrix");
+});
