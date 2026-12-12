@@ -58,3 +58,9 @@ A batch PR that is not the batch's last frees the batch at `land`: remove `claim
 `releases #<batch> — <host>:<id>` with a `remaining: m…` line (the open members), so the next launch takes it (#8022
 m-b). "Skip the gate" from the user: do it and record it under **Not run** with the user's words and the time; never
 silently, and never by widening a tolerance.
+
+## config-ok
+
+`config-ok` (a diff on a merge-gate `CONFIG_PATH`): `ready-gate` and `ship-pr` do not read it, so ship first. On
+ROUTINE paths the orchestrator adds it on your final head (a config push voids it, and so can a sync: sync first),
+never you; on a PROTECTED path it is Bryce's own click. `gate` refuses until then and re-gates on the click.
