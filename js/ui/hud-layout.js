@@ -689,37 +689,44 @@ const HudLayout = (function () {
     const editing = !!(doc.body && doc.body.hasAttribute && doc.body.hasAttribute("data-hud-arrange"));
     const island = doc.documentElement?.getAttribute?.("data-hud-island");
     const islandLayout = (island === "left" || island === "right") && rawLayout().byIsland?.[island]?.[shownProf()]?.[shown()];
-    let obs = null;
+    // Clear all, then measure and write in rounds (#11465 H3): a write between two rect reads forces a layout.
+    // GAPS (beside the tower), then a moved radio card (clear of GAPS too) read others' rects: later rounds.
+    const pieces = [];
     for (const [id, , sel] of ELEMENTS) {
       const el = doc.querySelector(sel);
       if (!el || !el.style || (only && el !== only)) continue;
       if (el.hasAttribute("data-hl-keep")) { el.style.removeProperty("--hud-clear-x"); el.style.removeProperty("--hud-clear-y"); el.removeAttribute("data-hl-keep"); }
+      pieces.push([id, el]);
+    }
+    let obs = null, moves;
+    function measure(id, el) {
       const edge = el.hasAttribute("data-hl-edge"), movedRadio = id === "announce" && !edge;
-      if (movedRadio && !bodyAttr("data-radio-placed")) continue;   // ordinary radio placement belongs to HudRadioLane
-      if (editing || !fixedReadout(el) || el.hidden) continue;
+      if (movedRadio && !bodyAttr("data-radio-placed")) return;   // ordinary radio placement belongs to HudRadioLane
+      if (editing || !fixedReadout(el) || el.hidden) return;
       let r = maxRect(id, el);
-      // The portrait overlay is fitted after this base correction. Measure the
-      // saved spot so a repeated keep pass cannot follow its own translation.
+      // The portrait overlay is fitted after this base correction: measure the saved spot so a repeat cannot follow its own translation.
       if (el.hasAttribute("data-hl-portrait-fit") && portraitPhone() && shown() === "helmet") {
         const x = parseFloat(el.style.getPropertyValue("--hud-portrait-x"));
         const y = parseFloat(el.style.getPropertyValue("--hud-portrait-y"));
         r = { left: r.left - x, right: r.right - x, top: r.top - y, bottom: r.bottom - y };
       }
       const area = (r.right - r.left) * (r.bottom - r.top);
-      if (!(area > 0)) continue;
+      if (!(area > 0)) return;
       // PARKED is a choice: a piece saved mostly off the screen stays there (unrestricted placement, hud-layout.spec).
-      if ((Math.max(0, Math.min(r.right, W) - Math.max(r.left, 0)) * Math.max(0, Math.min(r.bottom, H) - Math.max(r.top, 0))) * 2 < area) continue;
+      if ((Math.max(0, Math.min(r.right, W) - Math.max(r.left, 0)) * Math.max(0, Math.min(r.bottom, H) - Math.max(r.top, 0))) * 2 < area) return;
       if (!obs) obs = ctrlRects();
       const bounds = screenBounds(W, H, 0, edge && island !== "safe" ? r : null);
       const push = island && island !== "safe" ? DockLayout.islandWidget(id, r, bounds, island, W, doc, edge, islandLayout) : 0;
       const target = push ? { ...r, left: r.left + push, right: r.right + push, top: r.top, bottom: r.bottom } : r;
       // A MOVED radio card also clears the instruments, and only on a real hit (#8623 N1: HudRadioLane.keepMoved).
       const k = movedRadio ? typeof HudRadioLane !== "undefined" && HudRadioLane.keepMoved(el, target, bounds, obs, keepClear) : keepClear(target, bounds, obs);
-      if (!k) continue;
+      if (!k) return;
       const dx = push + k.dx;
-      if (!dx && !k.dy) continue;
-      el.style.setProperty("--hud-clear-x", dx + "px"); el.style.setProperty("--hud-clear-y", k.dy + "px");
-      el.setAttribute("data-hl-keep", "");
+      if (dx || k.dy) moves.push([el, dx, k.dy]);
+    }
+    for (const round of [(id) => id !== "gaps" && id !== "announce", (id) => id === "gaps", (id) => id === "announce"]) {
+      moves = []; for (const [id, el] of pieces) if (round(id)) measure(id, el);
+      for (const [el, dx, dy] of moves) { el.style.setProperty("--hud-clear-x", dx + "px"); el.style.setProperty("--hud-clear-y", dy + "px"); el.setAttribute("data-hl-keep", ""); }
     }
   }
 

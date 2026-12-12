@@ -1760,7 +1760,8 @@ const HudArrange = (() => {
       if (!drag || (e.pointerId != null && e.pointerId !== drag.pid && e.pointerId !== pinch?.pid)) return;
       pending = null;
       paint();
-      const previous = drag.orig && history.pop();
+      // Pop only an entry this drag pushed; otherwise the last entry already is the pre-drag layout (#11465).
+      const previous = drag.orig && (drag.pushed ? history.pop() : history[history.length - 1]);
       if (previous) HudLayout.restoreSnapshot(context.set, context.profile, previous.layout);
       drag = null; pinch = null; pointers.clear(); after();
     }
