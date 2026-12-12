@@ -743,6 +743,9 @@ const GLXChunked = (function () {
       // synchronous GPU-process round trip (#9038; gpu-timer.js has the same note).
       const prevProg = core.activeProg();
       const prevCull = core.cullOn();
+      // Blend and depth write go back to what the caller had, not to a guessed default (#11343).
+      const prevBlend = core.blendOn ? core.blendOn() : false;
+      const prevDepthWrite = core.depthWriteOn ? core.depthWriteOn() : true;
       setPolyOffset(null);   // a shadow/mark run leaves ROAD_BIAS on (useProg lifts it; this bypasses useProg)
       gl.useProgram(_occProg);
       gl.uniformMatrix4fv(_occU.vp, false, F.viewProj);
@@ -808,7 +811,8 @@ const GLXChunked = (function () {
         setCull(prevCull);
         gl.depthFunc(gl.LEQUAL);
         gl.colorMask(true, true, true, true);
-        setDepthMask(true);
+        setDepthMask(prevDepthWrite);
+        setBlend(prevBlend);
         if (prevProg) gl.useProgram(prevProg);
         _occDrawn.length = 0;
       }
