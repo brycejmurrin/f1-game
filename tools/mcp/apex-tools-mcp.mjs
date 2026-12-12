@@ -30,6 +30,7 @@ import { MAX_SURVEY_TRACKS } from "../lib/track-shot-survey.mjs";
 import { CLEARANCE_GAP_PX } from "../lib/hud-geometry.mjs";
 import { AGENT_FRAME_COMMANDS, AGENT_WEATHERS, AGENT_TODS } from "../shot/agent.mjs";
 import { readSavedMcpOutput, saveOutputArtifact } from "../agent/output.mjs";
+import { withoutDefaultHints } from "./output-level-mcp.mjs";
 import { emptyPlaywright, PLAYWRIGHT_PS_COLUMNS, scanPlaywrightLines } from "../ci/playwright-occupancy.mjs";
 import { aliveRun } from "../ci/test-bg.mjs";
 import { CLAUDE_CATALOG, createClaudeTools } from "./apex-claude-agents.mjs";
@@ -3190,10 +3191,12 @@ const DESTRUCTIVE = new Set(["apex_job_cancel"]);
 // These tools can read an external provider API.
 const OPEN_WORLD = new Set(["apex_cursor_agents", "apex_harness_sessions", "apex_harness_issue", HARNESS_INBOX.name]);
 function toolAnnotations(entry) {
-  if (entry.annotations) return { title: "Apex 26 · " + entry.name.replace(/^apex_/, "").replace(/_/g, " "), ...entry.annotations };
+  // #11184: no "Apex 26 · " prefix; the server name already says whose tool it is.
+  const title = entry.name.replace(/^apex_/, "").replace(/_/g, " ");
+  if (entry.annotations) return { title, ...entry.annotations };
   const readOnly = toolKind(entry) === "tree" && !NOT_READ_ONLY.has(entry.name);
   return {
-    title: "Apex 26 · " + entry.name.replace(/^apex_/, "").replace(/_/g, " "),
+    title,
     readOnlyHint: readOnly,
     destructiveHint: DESTRUCTIVE.has(entry.name),
     idempotentHint: readOnly || DESTRUCTIVE.has(entry.name),
@@ -3373,13 +3376,6 @@ function compactSchema(spec, depth = 0, dense = false, required = false) {
   }
   return out;
 }
-// The runSpawn envelope keys every wrapped CLI shares are dropped from the published outputSchema (still
-// valid: additionalProperties is true, and structuredContent is validated against the full schema in tests).
-const ENVELOPE_KEYS = ["tool", "dryRun", "argv", "durationMs", "exit", "stdout", "stderr"];
-function compactOutput(schema) {
-  const properties = Object.fromEntries(Object.entries(schema.properties || {}).filter(([k]) => !ENVELOPE_KEYS.includes(k)));
-  return { ...schema, properties };
-}
 // Every accepted top-level input must remain discoverable: with additionalProperties:false,
 // omitting an optional property prevents schema-aware clients from sending it at all.
 function publishedInputSchema(t) {
@@ -3434,26 +3430,28 @@ function publishedInputSchema(t) {
   if (t.inputSchema.properties.requestId) schema.properties.requestId = compactSchema(t.inputSchema.properties.requestId);
   return schema;
 }
-/** tools/list: every tool but the unlisted tree routes (#9419); `all` (tools/list params.includeRoutes, CLI list-tools)
- *  publishes those too, for tests and debugging. A route stays callable by name either way. */
+/** tools/list: every tool but the unlisted routes (#9419 tree, #11184 capture); `all` (tools/list params.includeRoutes,
+ *  CLI list-tools) publishes those too, for tests and debugging. A route stays callable by name either way. The compact
+ *  form carries no outputSchema (#11184); the full form (CLI list-tools) carries every measured one. */
 function listTools(compact = true, all = !compact) {
   return CATALOG.filter((t) => all || !unlistedRoutes.has(t.name)).map((t) => compact ? ({
     name: t.name,
     title: toolAnnotations(t).title,
     description: compactDescription(t.name, t.description),
     inputSchema: publishedInputSchema(t),
-    // The generic CLI envelope ({ok, error, message, fix, out}, additionalProperties) says nothing a
-    // client can use and was 9.5k of the listing on 24 tools; only a tool-specific shape is published.
-    ...(toolOutputSchema(t) === CLI_RESULT_SCHEMA ? {} : { outputSchema: compactOutput(toolOutputSchema(t)) }),
-    // annotations.title repeats Tool.title, which takes precedence; drop the copy as the output gateway does
-    // (Bryce 2026-10-20, withoutDefaultHints) so the listing keeps its discovery byte budget.
-    annotations: (({ title: _title, ...hints }) => hints)(toolAnnotations(t)),
+    // #11184: no outputSchema in the compact listing (9.0k on 14 tools, the gateway envelope copied into each).
+    // structuredContent is still returned and still matches toolOutputSchema (tests); the full listing keeps it.
+    // annotations.title repeats Tool.title and a hint equal to its MCP default says nothing: both dropped, as the
+    // output gateway does (Bryce 2026-10-20, withoutDefaultHints), to keep the discovery byte budget.
+    annotations: withoutDefaultHints(toolAnnotations(t), toolAnnotations(t).title),
   }) : ({
     name: t.name,
     title: toolAnnotations(t).title,
     description: t.description,
     inputSchema: t.inputSchema,
-    outputSchema: toolOutputSchema(t),
+    // #11184: the full listing (CLI list-tools) is where a client or test reads a result shape; the generic CLI
+    // envelope ({ok, error, message, fix, out}, additionalProperties) says nothing, so only a measured shape is published.
+    ...(toolOutputSchema(t) === CLI_RESULT_SCHEMA ? {} : { outputSchema: toolOutputSchema(t) }),
     annotations: toolAnnotations(t),
   }));
 }
@@ -3564,8 +3562,8 @@ const ROUTE_PROSE = [
     "Flyby framing apex_frame_report; Node VM data apex_agent / apex_eval {vm:true}; TrackGraph parity apex_graph_parity; model requests apex_track_model_usage; " +
     "tick traces apex_sim_trace; ids apex_catalog; readiness apex_doctor; offline viewer apex_viewer; plans apex_garage_plan, apex_ui_mission_plan; two inspections apex_ui_diff. " +
     "CLIs: `node tools/track/audit-circuit.cjs <id> --json`, `node tools/car/parts-ladder.mjs --json`, `node tools/perf/query.mjs <file>`.",
-  "BROWSER (apex_status first; one browser at a time; holds the lock) — apex_capture {mode} or its routes apex_shot, apex_shot_survey, apex_capture_set, " +
-    "apex_hud_mock (fastest), apex_hud_shot, apex_hud_survey, apex_ui_shot; menus apex_ui_fit, apex_ui_inspect; live __apex apex_eval, apex_agent, apex_track; " +
+  "BROWSER (apex_status first; one browser at a time; holds the lock) — apex_capture {mode}: track_frame, track_survey, capture_set, " +
+    "hud_mock (fastest), hud_frame, hud_survey, menu_frame, durable_frame (job); menus apex_ui_fit, apex_ui_inspect; live __apex apex_eval, apex_agent, apex_track; " +
     "apex_garage; frame budget apex_profile; debug Chromium apex_debug_chrome. Minutes-long: apex_job_start, then apex_job_status {wait}; stop: apex_job_cancel.",
   "VENDOR — apex_harness_sessions {source} reads (small limit; view:messages or view:evidence); apex_harness_issue reads an issue, apex_harness_inbox the bus; " +
     "apex_harness_auth signs in. apex_harness_control {provider} writes, dryRun first: cursor-cloud writes only for this checkout's GitHub origin: no delete, " +
