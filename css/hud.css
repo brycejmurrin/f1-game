@@ -689,7 +689,7 @@ body[data-hud-hide~="limits"] #hud-limits { display: none; }
   border-radius: var(--r-sm);
   position: relative; overflow: hidden;
 }
-#hud-tyre-fill { transition: width 0.2s linear; background: linear-gradient(90deg in oklab, #00c853, #aeea00); }
+#hud-tyre-fill { transition: width 0.2s linear; background: linear-gradient(90deg in oklab, var(--faster, #00c853), color-mix(in oklab, var(--faster, #00c853) 70%, var(--sec-best, #aeea00))); }
 #hud-tyre[data-wear="warn"] #hud-tyre-fill {
   background: linear-gradient(90deg in oklab,
     color-mix(in oklab, var(--faster) 40%, var(--slower)),
@@ -1450,6 +1450,7 @@ body:not([data-hud-arrange]) :is(#lights, #announce) { pointer-events: none; }
 #lights.count .light { display: none; }
 #lights.count::after {
   content: attr(data-count);
+  font-variant-numeric: tabular-nums;
   min-width: 1.6em;
   text-align: center;
   font-size: 60px;   /* the plate is HUD-zoomed (--hud-z), so this scales with HUD SIZE */
@@ -2079,7 +2080,11 @@ body.lt-open #pausebtn { display: none; }
    painted the POS light cell dark under its dark ink (#4300). */
 :root[data-ui-contrast="high"] .hud-box, :root[data-ui-contrast="high"] #announce {
   background: var(--hc-hud-plate);
-  outline: 1px solid var(--hc-hud-line);   /* outline leaves the inset team stripe intact */
+  outline: 1px solid var(--hc-hud-line);
+}
+:root[data-ui-contrast="high"] :where(#hud-sectors, #hud-tyre, #hud-energy, #hud-rel, #hud-strat, #hud-inputs, #hud-damage, #hud-limits, .hud-gaps, #hud-bb) {
+  background: var(--hc-hud-plate);
+  outline: 1px solid var(--hc-hud-line);
 }
 /* …except the timing strip's POS cell, which keeps its light plate: its ink is --hud-ink-dark
    (design pass 2a), and the solid dark plate above (#announce in :is() outranks the POS rule)
@@ -2106,6 +2111,7 @@ body:is(.bc-on, .watch-controls-on, [data-spectator],
   [data-race-ceremony="cooldown"])[data-helmet-cam] #hud::before { content: none; }
 body:is(.bc-on, .watch-controls-on, [data-spectator]) #hud::after { content: none; }
 #bc-tower {
+  contain: layout style paint;
   --hud-z: var(--hud-z-top, var(--hud-scale)); zoom: var(--hud-z);
   position: absolute;
   left: calc(8px + var(--sal) / var(--hud-z));

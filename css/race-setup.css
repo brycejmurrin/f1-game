@@ -582,6 +582,7 @@
 @media (max-width: 480px) {
   @container sheet (max-width: 559.98px) {
     #rs-body, #rs-body > details { grid-template-columns: minmax(0, 1fr); }
+    #rs-body .set-row > div > select { flex: 0 1 9rem; width: 9rem; max-width: 100%; }
   }
 }
 /* SCREEN LOOKS — RACE SETTINGS (js/ui/screen-looks.js; core knobs in
@@ -636,11 +637,16 @@
   /* 7.25rem keeps DEFAULT / STABLE / PACE ORDER inside the box on a 2-col
      852×393 sheet (7rem clipped DEFAULT to "DEFAUL" once letter-spacing and
      the ‹ › chrome ate the padding). flex:none stops STABLE's column from
-     growing the value past its neighbours. */
-  flex: 0 0 7.25rem;
-  flex-basis: 7.25rem;
-  width: 7.25rem;
-  max-width: 7.25rem;
+     growing the value past its neighbours.
+     #11110: 7.75rem is the FLOOR, not a cap. A native select's auto width is
+     its longest option, so the emoji weather labels ("⛈ STORM", "☁ CLOUDY")
+     grow the box where the platform's emoji and caps run wider (iPhone)
+     instead of ellipsising to "STOR…"; max-width 100% keeps it in the row. */
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 7.75rem;
+  max-width: 100%;
+  letter-spacing: var(--ls-1);
   box-sizing: border-box;
   padding-inline: calc(var(--gap) * 0.25);
   overflow: hidden;
@@ -810,4 +816,58 @@ body:not(.desktop) .sur-country { font-size: var(--fs-micro); }
 body:not(.desktop) #disclaimer,
 body:not(.desktop) #audiostate { font-size: var(--fs-micro); }
 body:not(.desktop) #mb-career-sub { font-size: var(--fs-micro); }
+/* Cycle 6: Chromium ::details-content 2-col grid, preset summaries, portrait select width, duel align, sticky foot, light contrast */
+#rs-body > details[open]::details-content { display: contents; }
+#rs-body #rs-plan-bar,
+#rs-body #rs-pocket { grid-column: 1 / -1; }
+#rs-body {
+  --rs-step: max(var(--tap), var(--tap-paint), calc(44px / var(--ui-scale)));
+}
+#rs-body #rs-duel-open {
+  flex: 0 1 calc(7.75rem + 2 * var(--rs-step) + var(--gap) * 0.7);
+}
+#rs-body #rs-duel-open::before {
+  flex: 0 200 var(--rs-step);
+  width: var(--rs-step);
+}
+#rs-duel-value {
+  min-width: 7.75rem;
+  max-width: calc(7.75rem + var(--rs-step) - var(--gap) * 0.3);
+}
+#rs-duel-open > [aria-hidden="true"] {
+  flex: 0 1 var(--rs-step);
+  width: var(--rs-step);
+}
+@media (max-width: 480px) {
+  @container sheet (max-width: 559.98px) {
+    #rs-body, #rs-body > details { grid-template-columns: minmax(0, 1fr); }
+    #rs-body .set-row > div > select {
+      flex: 0 1 9.5rem;
+      flex-basis: 9.5rem;
+      width: 9.5rem;
+      max-width: 100%;
+    }
+  }
+}
+#race-settings > .sheet:is([data-shape="tall"], [data-page="on"]) > #rs-body {
+  overflow: visible;
+  padding-bottom: calc(var(--tap) + var(--pad));
+}
+#race-settings > .sheet:is([data-shape="tall"], [data-page="on"]) > .sheet-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  background: var(--sheet-foot-bg, var(--carbon));
+  border-top: 1px solid var(--plate-line);
+  padding-bottom: calc(var(--pad) * 0.22 + var(--safe-b));
+}
+#race-settings > .sheet:not([data-shape="tall"]):not([data-page="on"]) > #rs-body {
+  padding-bottom: calc(var(--tap) + var(--pad) * 0.5);
+  scroll-padding-bottom: calc(var(--tap) + var(--pad));
+}
+#rs-body .adv-help { opacity: 1; color: var(--dim); }
+:root[data-ui-theme="light"] #rs-body .tune-label { opacity: 1; color: var(--dim); }
+@media (prefers-color-scheme: light) {
+  :root[data-ui-theme="system"] #rs-body .tune-label { opacity: 1; color: var(--dim); }
+}
 } /* @layer components */

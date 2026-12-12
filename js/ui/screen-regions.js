@@ -218,7 +218,7 @@ window.ScreenRegions = (function () {
     "edit-car": "Edit car", "invite-more": "Invite another driver", ready: "Ready", start: "Start race",
     scan: "Code scanner", "scan-cancel": "Cancel scan", status: "Connection status", close: "Close",
   }));
-  screen("customize", "Customize", { content, preview: part("#cz-preview", "Color preview"), actions });
+  screen("customize", "Customise", { content, preview: part("#cz-preview", "Colour preview"), actions });
   screen("howtoplay", "How to play", { heading, navigation: part("#htp-contents", "Contents"), content, actions,
     ...parts("htp-", { controls: "Quick start", inputs: "Input guide", close: "Close" }) });
   const tunerRegions = {

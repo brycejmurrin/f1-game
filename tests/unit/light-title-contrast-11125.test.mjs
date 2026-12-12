@@ -1,0 +1,192 @@
+/* light-title-contrast-11125.test.mjs — the light-theme title screen, pinned (#11125).
+ *
+ * The #11113 probe measured, in light theme: #mb-career's dark ink at 2.27:1
+ * against the hero gradient's dark end (AA asks 4.5:1), and a black 80% halo
+ * behind #title's dark letters. This computes WCAG contrast from the tokens
+ * themselves (css/tokens.css :root + its light block, css/menus.css's light
+ * hero overrides, css/touch-controls.css's light #ios-install plate) for every named menu accent, so a token or gradient edit
+ * that walks an ink back under 4.5:1 fails here, not on Bryce's phone.
+ *
+ * The OKLab resolver mirrors tests/unit/nontext-contrast.test.mjs (checked
+ * there against Chromium's computed values); this copy carries only the
+ * operands these rules use.
+ *
+ * Run: node --test tests/unit/light-title-contrast-11125.test.mjs
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { cssRules } from "../helpers/css-rules.mjs";
+import { ROOT } from "../helpers/root.mjs";
+
+const read = (name) => fs.readFileSync(path.join(ROOT, name), "utf8");
+const tokenRules = cssRules(read("css/tokens.css"));
+const menuRules = cssRules(read("css/menus.css"));
+const titleRules = cssRules(read("css/title.css"));
+const touchRules = cssRules(read("css/touch-controls.css"));
+
+// `@layer` wrappers are cascade order, not a condition: match on the @media chain alone.
+const conds = (r) => r.context.filter((c) => !c.startsWith("@layer")).join("|");
+const block = (rules, selector, context = []) => {
+  const r = rules.find((x) => x.selector === selector && conds(x) === context.join("|"));
+  assert.ok(r, `missing rule ${selector}${context.length ? ` inside ${context.join(" ")}` : ""}`);
+  return r.decls;
+};
+// Every unconditional bare :root block, merged in source order (later wins).
+const ROOT_DECLS = new Map(tokenRules.filter((x) => x.selector === ":root" && conds(x) === "").flatMap((x) => [...x.decls]));
+const LIGHT_DECLS = block(tokenRules, ':root[data-ui-theme="light"]');
+const SYSTEM_LIGHT = ["@media (prefers-color-scheme: light)"];
+
+/* ── sRGB / OKLab ────────────────────────────────────────────────────────── */
+const s2l = (v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+const l2s = (v) => (v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055);
+function toOklab([r, g, b]) {
+  const R = s2l(r / 255), G = s2l(g / 255), B = s2l(b / 255);
+  const l = Math.cbrt(0.4122214708 * R + 0.5363325363 * G + 0.0514459929 * B);
+  const m = Math.cbrt(0.2119034982 * R + 0.6806995451 * G + 0.1073969566 * B);
+  const s = Math.cbrt(0.0883024619 * R + 0.2817188376 * G + 0.6299787005 * B);
+  return [0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+          1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+          0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s];
+}
+function fromOklab([L, a, bb]) {
+  const l = (L + 0.3963377774 * a + 0.2158037573 * bb) ** 3;
+  const m = (L - 0.1055613458 * a - 0.0638541728 * bb) ** 3;
+  const s = (L - 0.0894841775 * a - 1.2914855480 * bb) ** 3;
+  return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+          -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+          -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s]
+    .map((v) => Math.max(0, Math.min(255, l2s(v) * 255)));
+}
+function lum([r, g, b]) {
+  const c = [r, g, b].map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)));
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+}
+const ratio = (a, b) => {
+  const x = lum(a), y = lum(b);
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+};
+const hex = (h) => (h.length === 4
+  ? [1, 2, 3].map((i) => parseInt(h[i] + h[i], 16))
+  : [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)));
+
+/** Split at top-level commas (commas inside parens belong to the operand). */
+function splitTop(s) {
+  const out = []; let d = 0, last = 0;
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === "(") d++;
+    else if (s[i] === ")") d--;
+    else if (s[i] === "," && d === 0) { out.push(s.slice(last, i).trim()); last = i + 1; }
+  }
+  out.push(s.slice(last).trim());
+  return out;
+}
+
+/** Resolve an OPAQUE colour value against `get` (a custom-property lookup). */
+function resolve(value, get) {
+  const v = String(value).trim();
+  let m;
+  if (v.startsWith("#")) return hex(v);
+  if ((m = v.match(/^var\((--[\w-]+)\)$/))) return resolve(get(m[1]), get);
+  if ((m = v.match(/^color-mix\(\s*in oklab\s*,\s*(.+)\)$/i))) {
+    const ops = splitTop(m[1]).map((s) => {
+      const p = s.match(/^(.*?)\s+([\d.]+)%$/);
+      return p ? { c: resolve(p[1], get), p: +p[2] / 100 } : { c: resolve(s, get), p: null };
+    });
+    assert.equal(ops.length, 2, `two-operand color-mix expected: ${v}`);
+    const pA = ops[0].p != null ? ops[0].p : 1 - ops[1].p;
+    const pB = ops[1].p != null ? ops[1].p : 1 - pA;
+    assert.ok(Math.abs(pA + pB - 1) < 1e-9, `an alpha-scaling mix is not opaque: ${v}`);
+    const A = toOklab(ops[0].c), B = toOklab(ops[1].c);
+    return fromOklab(A.map((x, i) => x * pA + B[i] * pB));
+  }
+  assert.fail(`cannot resolve opaque colour: ${v}`);
+}
+
+/** The colour stops of `linear-gradient(<angle> in oklab, stop [pos], …)`. */
+function stops(gradient, get) {
+  let g = String(gradient).trim(), v;
+  while ((v = g.match(/^var\((--[\w-]+)\)$/))) g = String(get(v[1])).trim();
+  const m = g.match(/^linear-gradient\((.+)\)$/);
+  assert.ok(m, `not a linear-gradient: ${g}`);
+  return splitTop(m[1]).slice(1).map((s) => s.replace(/\s+[\d.]+%$/, ""));
+}
+
+const ACCENTS = { brand: "#e10600", ember: "#ff4d1a", amber: "#ffb000", cyan: "#00a3e0", violet: "#7a5cff", lime: "#b7e11b" };
+const WHITE_INK = ["brand", "violet"];
+const DARK_INK = ["ember", "amber", "cyan", "lime"];
+const HERO_WHITE = ':root[data-ui-theme="light"]:is([data-menu-accent="brand"], [data-menu-accent="violet"]) #mb-career';
+const HERO_DARK = ':root[data-ui-theme="light"]:is([data-menu-accent="ember"], [data-menu-accent="amber"], [data-menu-accent="cyan"], [data-menu-accent="lime"]) #mb-career';
+
+// The ramps themselves are declared once on bare #mb-career; the theme rules pick one.
+const RAMPS = new Map(menuRules.filter((x) => x.selector === "#mb-career" && conds(x) === "").flatMap((x) => [...x.decls]));
+
+/** Custom-property lookup: theme override, the #mb-career ramps, the light block (with the accent's --red), :root. */
+const lookup = (hero, accent) => (name) => {
+  if (hero.has(name)) return hero.get(name);
+  if (RAMPS.has(name)) return RAMPS.get(name);
+  if (name === "--red") return ACCENTS[accent];
+  if (LIGHT_DECLS.has(name)) return LIGHT_DECLS.get(name);
+  assert.ok(ROOT_DECLS.has(name), `css/tokens.css :root must declare ${name}`);
+  return ROOT_DECLS.get(name);
+};
+
+test("light theme: #mb-career's ink clears 4.5:1 at both stops of its resting and hot gradients, every named accent", () => {
+  assert.deepEqual([...WHITE_INK, ...DARK_INK].sort(), Object.keys(ACCENTS).sort(), "every accent is in one ink group");
+  const bad = [];
+  for (const [sel, group] of [[HERO_WHITE, WHITE_INK], [HERO_DARK, DARK_INK]]) {
+    const hero = block(menuRules, sel);
+    for (const accent of group) {
+      const get = lookup(hero, accent);
+      const ink = resolve(get("--menu-accent-ink"), get);
+      for (const g of ["--grad-primary", "--grad-primary-hot"]) {
+        for (const stop of stops(get(g), get)) {
+          const r = ratio(ink, resolve(stop, get));
+          if (r < 4.5) bad.push(`${accent} ${g} ${stop}: ${r.toFixed(2)}:1`);
+        }
+      }
+    }
+  }
+  assert.deepEqual(bad, [], "a light-theme hero stop is under AA 4.5:1 against its ink");
+});
+
+test("the issue's measurement: the shipped :root gradient fails dark ink on ember, so the override is load-bearing", () => {
+  const get = lookup(new Map(), "ember");
+  const dark = stops(get("--grad-primary"), get).map((s) => ratio(resolve(get("--text"), get), resolve(s, get)));
+  assert.ok(Math.min(...dark) < 4.5, `the base gradient now passes (${dark.map((r) => r.toFixed(2))}); the light override may be dead`);
+});
+
+test("SYSTEM theme on a light OS carries the same hero overrides as LIGHT", () => {
+  for (const sel of [HERO_WHITE, HERO_DARK]) {
+    const light = block(menuRules, sel);
+    const system = block(menuRules, sel.replace('[data-ui-theme="light"]', '[data-ui-theme="system"]'), SYSTEM_LIGHT);
+    assert.deepEqual([...system], [...light], `${sel}: the system/light copy drifted`);
+  }
+});
+
+const blackAlpha = (shadow) => [...shadow.matchAll(/rgba\(\s*0\s*,\s*0\s*,\s*0\s*,\s*([\d.]+)\s*\)/g)].map((m) => +m[1]);
+
+test("light theme: #title's text-shadow carries no rgba(0,0,0,>=0.5) layer, with its tokens expanded", () => {
+  for (const [sel, ctx] of [[':root[data-ui-theme="light"] #title', []], [':root[data-ui-theme="system"] #title', SYSTEM_LIGHT]]) {
+    const shadow = block(titleRules, sel, ctx).get("text-shadow");
+    assert.ok(shadow, `${sel} must declare text-shadow`);
+    const expanded = shadow.replace(/var\((--[\w-]+)\)/g, (_, n) => LIGHT_DECLS.get(n) ?? ROOT_DECLS.get(n) ?? "");
+    const heavy = blackAlpha(expanded).filter((a) => a >= 0.5);
+    assert.deepEqual(heavy, [], `${sel}: a dark halo behind dark letters (${expanded})`);
+  }
+  // Guard the guard: the dark-theme rule this overrides still has the heavy layer.
+  assert.ok(blackAlpha(block(titleRules, "#title").get("text-shadow")).some((a) => a >= 0.5));
+});
+
+test("light theme: the iOS install banner's text clears 4.5:1 against its (opaque) background", () => {
+  const get = lookup(new Map(), "brand");
+  const ink = resolve(get("--text"), get);
+  assert.equal(block(touchRules, "#ios-install").get("color"), "var(--text)", "the banner's ink is still --text");
+  for (const [sel, ctx] of [[':root[data-ui-theme="light"] #ios-install', []], [':root[data-ui-theme="system"] #ios-install', SYSTEM_LIGHT]]) {
+    const bg = block(touchRules, sel, ctx).get("background");
+    assert.ok(bg, `${sel} must declare background`);
+    const r = ratio(ink, resolve(bg, get));
+    assert.ok(r >= 4.5, `${sel}: --text on ${bg} is ${r.toFixed(2)}:1`);
+  }
+});

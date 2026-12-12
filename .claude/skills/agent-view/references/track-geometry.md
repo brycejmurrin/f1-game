@@ -66,7 +66,8 @@ disagree on the same corner — name which one "sharpest" means.
 ### Whole-lap recipe: steepest grade and worst terrain-over-road (any id)
 
 `slope` in `trackProfile` is the tangent's Y component (sin of the pitch), so
-grade % = `100·slope/√(1−slope²)`; `+` is uphill in the driving direction.
+grade % = `100·slope/√(1−slope²)`; `+` is uphill in the driving direction. The answer is one command,
+`node tools/track/lap-grade.cjs <id> [--window f0-f1] [--json]`; the script below stays as the VM lifecycle template.
 ```js
 // scratch/lap-grade.cjs — node scratch/lap-grade.cjs interlagos
 const {createGame}=require("../tools/lib/game-vm.cjs");

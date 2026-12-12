@@ -76,6 +76,11 @@
       "presentation": "native",
       "preserve": "Validation errors, unsupported extensions, budgets, input/output hashes and source preservation; reports remain exact local evidence."
     },
+    "tools/assets/mat-lockstep.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Per-MAT table, DRIFT rows naming both tables, exit 1 on drift."
+    },
     "tools/assets/procedural-room.example.json": {
       "action": "keep-native",
       "presentation": "native",
@@ -90,6 +95,16 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "The one SVG path line (and its no-snap note); exit codes; the token appears nowhere."
+    },
+    "tools/bridge/send.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Phone-bridge sender: posts one `apex-cmd` fence (with the driver `by`) and, with --wait, prints its OWNER `apex-result`."
+    },
+    "tools/bridge/snap-decode.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Phone-bridge snap decoder: a `snap` reply's `value.jpeg` data URL written out as a .jpg, from a file or the issue."
     },
     "tools/bridge/watch.mjs": {
       "action": "keep-native",
@@ -130,6 +145,11 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "Spatial row/column interpretation and JSON geometry; do not truncate an image-like grid blindly."
+    },
+    "tools/car/garage-check.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Garage node gates in one call: `test:garage-unit`, parts-ladder + factory-ai-setup, and the livery/crest unit tests whose `js/` sources the working tree touched"
     },
     "tools/car/helmet-sheet.mjs": {
       "action": "keep-native",
@@ -266,6 +286,11 @@
       "presentation": "native",
       "preserve": "@c1"
     },
+    "tools/check/ai-tactics-ab.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Before/after AI racecraft A/B: runs ai-tactics on N circuits x seeds, saves a baseline, and prints the median deltas of contact, swap-backs, lap-1 bunching, att"
+    },
     "tools/check/ai-tactics.mjs": {
       "action": "artifact-first",
       "presentation": "shared-levels",
@@ -315,6 +340,11 @@
       "action": "targeted-summary",
       "presentation": "shared-levels",
       "preserve": "@c1"
+    },
+    "tools/check/compound-rule-probe.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Two-compound rule probe (VM): real tyre wear, a race of N laps, optionally a second compound fitted, finishRace(), then the DSQ / penalty lines and the player's"
     },
     "tools/check/cross-file-paths.mjs": {
       "action": "keep-native",
@@ -416,6 +446,11 @@
       "presentation": "native",
       "preserve": "@c1"
     },
+    "tools/check/physics-ab-sweep.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "One-parameter physics A/B (VM): a fresh game per value x CAR WEIGHT, player-dyn skidpad rows, and a delta table of yaw/uF/uR/aF/aR at the same v and steer."
+    },
     "tools/check/physics-oracle.mjs": {
       "action": "keep-native",
       "presentation": "native",
@@ -451,6 +486,11 @@
       "presentation": "shared-levels",
       "preserve": "@c1"
     },
+    "tools/check/route-subset.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Routing A/B subset: copies the named skills' phone.json rows plus their `near` neighbours into scratch/route-prompts.json."
+    },
     "tools/check/scan-globals.mjs": {
       "action": "artifact-first",
       "presentation": "shared-levels",
@@ -465,6 +505,11 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "@c1"
+    },
+    "tools/check/skill-budget.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Skill description budget report: words/chars per skill, the always-on totals and headroom vs agent-config-budgets.json."
     },
     "tools/check/skill-routing-eval.py": {
       "action": "job-status",
@@ -500,6 +545,11 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "Native exit status (1 when a relative vm filename or an unparsed file is found), stdout/stderr distinction and the path:line of every finding; do not reinterpret a failing lint as a pass."
+    },
+    "tools/check/vm-loader-hunt.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "VM loader hunt: tests/helpers + tests/unit files that name a js/ file, and whether each mentions the missing global."
     },
     "tools/check/vm-portable.mjs": {
       "action": "page-results",
@@ -576,10 +626,25 @@
       "presentation": "native",
       "preserve": "Check versus apply; build identity; inconsistency exit"
     },
+    "tools/ci/carve-gate.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Gardener carve gate: deploy tip green (no open deploy:red, Pages passed on the tip), ≤10 ready/land PRs, no other Gardener PR, open-PR file overlap."
+    },
     "tools/ci/change-kind.mjs": {
       "action": "protocol-only",
       "presentation": "native",
       "preserve": "Caller-readable kind; do not prepend prose"
+    },
+    "tools/ci/check-state.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "PR-body verification state: newest tooling-fast log verdict (fresh vs HEAD or stale) + pick-tests' browser groups as not run."
+    },
+    "tools/ci/check-status.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "/check status: PR state, head pushed/dirty, the `= ci` line, the `gate` commit status, the newest local log verdict, live."
     },
     "tools/ci/child-health.mjs": {
       "action": "keep-native",
@@ -1021,6 +1086,11 @@
       "presentation": "native",
       "preserve": "Any lookup doubt, other base, re-run or red group run forces accept=false; stdout is GITHUB_OUTPUT lines only"
     },
+    "tools/ci/handoff-check.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Handoff pre-check: origin's branch head == local HEAD (ls-remote), PR body has one ```handoff fence and its head: line matches."
+    },
     "tools/ci/reuse-draft-selected.mjs": {
       "action": "protocol-only",
       "presentation": "native",
@@ -1186,6 +1256,21 @@
       "presentation": "native",
       "preserve": "The == job header with its line and match counts, numbered --grep lines and the --max cut notice, failing test titles and the ##[error] tail; log unavailable is exit 3"
     },
+    "tools/ci/pr-review-read.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Reviewer's one-call PR read: head sha, state, labels, changed files, check-run tally (failed names) and the body."
+    },
+    "tools/ci/rebless-baseline.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Per-actual action, golden and review -diff path; copy count; exit 1 on ambiguous/no-golden."
+    },
+    "tools/ci/shepherd-state.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "PR shepherd cycle helper: unreviewed green drafts from pr-board JSON, record a reviewed head, gate one PR (ready-gate + merge-gate --trusted + reviewCovers)."
+    },
     "tools/ci/unowned-check.mjs": {
       "action": "keep-native",
       "presentation": "native",
@@ -1261,6 +1346,11 @@
       "presentation": "native",
       "preserve": "@c4"
     },
+    "tools/docs/hunt-note.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Note markdown or the written path; refuses overwrite."
+    },
     "tools/docs/knowledge-gc.mjs": {
       "action": "keep-native",
       "presentation": "native",
@@ -1335,6 +1425,11 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "@c2"
+    },
+    "tools/garage/arrival-snap.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Garage arrival snap check (Node VM): samples GarageArrival poses per dir x angle and flags a final step (last stepped pose -> finish pose) far larger than the c"
     },
     "tools/garage/author-crew-motion.py": {
       "action": "keep-native",
@@ -1590,6 +1685,11 @@
       "action": "targeted-summary",
       "presentation": "shared-levels",
       "preserve": "Read-only probe validity and explicit software-is-not-hardware warning; full JSON remains available."
+    },
+    "tools/gfx/black-frame-check.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "The page expression verbatim; verdict line and exit 1 on a finding."
     },
     "tools/gfx/census-verdict.mjs": {
       "action": "keep-native",
@@ -1901,6 +2001,11 @@
       "presentation": "native",
       "preserve": "@c3"
     },
+    "tools/lib/function-crossings.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Ranks a file's top-level functions by boundary crossings (outer names used + outside references), for `extract-module.mjs --rank`."
+    },
     "tools/lib/is-main.mjs": {
       "action": "no-direct-output",
       "presentation": "native",
@@ -2120,6 +2225,11 @@
       "action": "no-direct-output",
       "presentation": "native",
       "preserve": "@c2"
+    },
+    "tools/lighting/resolve-knob.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Per-knob layer table, resolved value and winning layer."
     },
     "tools/lighting/slider-effect-live.mjs": {
       "action": "artifact-first",
@@ -2416,6 +2526,11 @@
       "presentation": "native",
       "preserve": "Child inspector port report and release handshake"
     },
+    "tools/mcp/js-debugger-break-recipe.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "debugger_break JSON verbatim on stdout; threshold line on stderr."
+    },
     "tools/mcp/js-debugger-cdp.mjs": {
       "action": "no-direct-output",
       "presentation": "native",
@@ -2455,6 +2570,11 @@
       "action": "page-results",
       "presentation": "shared-levels",
       "preserve": "Per-file exit, test counts, probe hit counts, captured locals, cleanup"
+    },
+    "tools/mcp/js-debugger-packet.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Packet path (or JSON) and exit 1 on a bad label/kind/out."
     },
     "tools/mcp/js-debugger-session.mjs": {
       "action": "page-results",
@@ -2576,6 +2696,11 @@
       "presentation": "native",
       "preserve": "Authenticated HTTP request/response envelopes, endpoint identity, budgets, transcript records and shutdown cleanup."
     },
+    "tools/net/jolpica-probe.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Data Hub probe: Jolpica `/<year>/driverstandings.json` via the agent proxy; season served, rows, verdict."
+    },
     "tools/net/nostr-local.cjs": {
       "action": "keep-native",
       "presentation": "native",
@@ -2600,6 +2725,11 @@
       "action": "job-status",
       "presentation": "shared-levels",
       "preserve": "@c1"
+    },
+    "tools/net/triage-snapshot.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "VS FRIEND / pad triage: a page expression snapshotting net, lobby, SDP, ICE, TURN, logs; one-layer classifier."
     },
     "tools/perf/baselines/hot-bench.json": {
       "action": "no-direct-output",
@@ -2951,6 +3081,11 @@
       "presentation": "shared-levels",
       "preserve": "@c2"
     },
+    "tools/shot/policy-run.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Closed-loop policy runner in the Node VM: seeded reset, `world({detail:\"brief\"})` → `act()` until `terminal().done`, laps or `--seconds`; prints off-track entri"
+    },
     "tools/shot/probe-page.mjs": {
       "action": "no-direct-output",
       "presentation": "native",
@@ -2970,6 +3105,11 @@
       "action": "artifact-first",
       "presentation": "shared-levels",
       "preserve": "@c5"
+    },
+    "tools/shot/replay-probe-summary.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Summarise a `replay-camera-probe.mjs` result: per phase (entry/seek/follow/reentry) the boundary eye jump, within-phase max/median eye step, and render/overlay "
     },
     "tools/shot/repro-shot.mjs": {
       "action": "keep-native",
@@ -3000,6 +3140,11 @@
       "action": "targeted-summary",
       "presentation": "shared-levels",
       "preserve": "@c5"
+    },
+    "tools/shot/steer-triage.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Steer triage: from one `__apex.inputState()` JSON, the source `Input.steer()` picks and the symptom reference."
     },
     "tools/shot/track-session.mjs": {
       "action": "protocol-only",
@@ -3141,6 +3286,11 @@
       "presentation": "native",
       "preserve": "Every kerb-looking row with its circuit, source call, side, span, lateral band, onKerb and blocked shares; the mismatch count line."
     },
+    "tools/track/lap-grade.cjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Steepest-grade top N and worst terrain-over-road (`groundY().overRoad`) over a lap or a frac window; VM, no browser."
+    },
     "tools/track/line-audit.mjs": {
       "action": "keep-native",
       "presentation": "native",
@@ -3155,6 +3305,11 @@
       "action": "no-direct-output",
       "presentation": "native",
       "preserve": "@c3"
+    },
+    "tools/track/new-circuit-checklist.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "New-circuit checklist: def + scenery pair, CIRCUITS, CIRCUIT_MAP + geojson, shell count, flag, golden hash, tyre count, baselines; `--capture-golden`."
     },
     "tools/track/osm-circuits.json": {
       "action": "no-direct-output",
@@ -3186,6 +3341,16 @@
       "presentation": "native",
       "preserve": "Dry-run/check/write semantics, source files and sorted markings."
     },
+    "tools/track/scenery-shift.cjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Print `sceneryStartFrac` and the built `_sceneryShift` for a circuit and convert a frac between the authored (scenery) and racing (engine) frames; no browser."
+    },
+    "tools/track/scenery-triage.cjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "One-call scenery triage: `audit-circuit.cjs <id> --json`; on a failing float or ground check runs `float-audit --why` / `ground-audit --why` and prints each emi"
+    },
     "tools/track/startline-probe.cjs": {
       "action": "targeted-summary",
       "presentation": "shared-levels",
@@ -3210,6 +3375,11 @@
       "action": "no-direct-output",
       "presentation": "native",
       "preserve": "@c6"
+    },
+    "tools/track/survey-packet.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Survey-track packet: scaffolds scratch/survey-track/<id>/evidence.json from the template and prints the filled track-surveyor prompt."
     },
     "tools/track/survey-track.mjs": {
       "action": "artifact-first",
@@ -3245,6 +3415,16 @@
       "action": "page-results",
       "presentation": "shared-levels",
       "preserve": "Source revision, declared pack metadata, lookup and placement counts, limitation and page position"
+    },
+    "tools/track/track-sweep.cjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Evaluate one `__apex` expression (`a`) on a list of circuits or `--all`, sequentially in the Node VM; one line or JSON row per circuit."
+    },
+    "tools/track/turn-frac.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "T<n> frac [name] rows; not-found list and exit 1."
     },
     "tools/track/verify-track.cjs": {
       "action": "targeted-summary",
@@ -3315,6 +3495,11 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "Exact local capture metadata, automated findings and incomplete checks, computed-token coverage, containment and comparison controls."
+    },
+    "tools/ui/escape-owner.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Outcome line with layer, door and focus; JSON with --json."
     },
     "tools/ui/explorer.mjs": {
       "action": "keep-native",

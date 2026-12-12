@@ -183,8 +183,8 @@ test("desktop resolveSiteDir only reuses the clean-produced HEAD fallback", asyn
   delete process.env.APEX_SITE_DIR;
   t.after(() => { if (saved !== undefined) process.env.APEX_SITE_DIR = saved; });
   assert.equal(stagedSha(artifacts), OLD);
-  assert.equal(resolveSiteDir(desktop, { head: HEAD }), path.join(desktop, "dist-site"),
-    "a stale fallback resolves to dist-site, which prebuild then refuses as missing (run npm run stage)");
+  assert.throws(() => resolveSiteDir(desktop, { head: HEAD }), /no staged site.*npm run stage/,
+    "a stale fallback with no dist-site is refused (run npm run stage)");
   assert.equal(resolveSiteDir(desktop, { head: OLD }), artifacts, "the fallback stays when it IS this commit's stage");
 });
 
@@ -204,7 +204,7 @@ test("dirty preview is never reused by a subsequent clean same-HEAD package", as
   assert.equal(stagedSha(src), HEAD);
   assert.equal(fs.readFileSync(path.join(src, "runtime-fixture.js"), "utf8"), "dirty preview");
   assert.equal(resolveSrc({ ...opts, clean: true }), null);
-  assert.equal(resolveSiteDir(desktop, { head: HEAD }), path.join(desktop, "dist-site"));
+  assert.throws(() => resolveSiteDir(desktop, { head: HEAD }), /no staged site/);
   assert.equal(resolveSrc({ ...opts, clean: true, explicit: src }), src, "explicit previews are still allowed");
 
   assert.equal(await prepareSrc({ ...opts, clean: true, stage: stage("clean rebuilt") }), src);

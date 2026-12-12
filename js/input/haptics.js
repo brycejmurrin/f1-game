@@ -244,7 +244,7 @@ const InputHaptics = (function () {
       if (typeof legacy?.pulse === "function") {
         lastActuator = legacy; lastPadId = pad.id;
         try {
-          const p = legacy.pulse(Math.max(m.strong, m.left, m.right), duration);
+          const p = legacy.pulse(Math.max(m.strong, m.weak, m.left, m.right), duration);
           p?.catch?.(() => {});
         } catch (e) { /* same */ }
       }

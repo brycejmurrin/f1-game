@@ -1,0 +1,1 @@
+Fixed: on 852x393 and 844x390 landscape phones (iPhone 15 class), BOOST / OT / AERO use the compact button size instead of the larger pedal size, and a few small menu and career targets now meet the touch-size floor (#11108).

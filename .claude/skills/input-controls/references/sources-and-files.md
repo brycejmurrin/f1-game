@@ -2,19 +2,22 @@
 
 ## Source priority (`Input.steer()`)
 
-keyboard (held or returning to centre) > gamepad (deflected stick) >
-PHONE AS CONTROLLER (`Input.remoteSteers()`: a paired phone's sample younger than
-`REMOTE_STALE_MS` that CARRIED a roll — a sensorless phone is pedals and buttons only
-and never sits here, `js/input/phone-pad.js`) > on-screen buttons (`steerMode
-"buttons"`) > tilt (fresh gyro) > canvas touch (drag from touch-down).
+One ordered device list, `DEVICE_SOURCES` in `js/input/input.js` (`deviceSource`): a held key > an ENGAGED
+PHONE AS CONTROLLER (`Input.remoteSteers()`: a paired phone's sample younger than `REMOTE_STALE_MS` that CARRIED a
+roll — a sensorless phone is pedals and buttons only and never sits here, `js/input/phone-pad.js`) > gamepad
+(deflected stick) > on-screen buttons (`steerMode "buttons"`) > tilt (fresh gyro) > canvas touch (drag from
+touch-down). Two pad-quiet rules: a key's release ramp beats the phone only while the pad is not deflected, and a
+sensor phone that is centred, level or blocked still holds the wheel (at 0 when blocked) but yields to a deflected
+pad. So an engaged phone outranks a deflected pad; a deflected pad outranks an idle phone.
+`node tools/shot/steer-triage.mjs --from <saved __apex.inputState() JSON>` (or `-` for stdin) names the winning
+source and the symptom reference.
 
 - The phone's roll enters the SAME tilt pipeline (`remoteSample` writes what `onOrient` writes), so the TILT
   sliders and RECALIBRATE act on it; the roll math itself is `js/input/tilt-roll.js`, shared with `controller.html`.
 - An XR thumbstick rides the same seam as a STICK (`remoteSample({ steer })`): no tilt filter, slew or recalibration.
 - Digital sources share `KEY_RAMP_IN` / `KEY_RAMP_OUT` so arrows and finger-up are not a light switch. Every ramp
   advances per PHYSICS step (`Input.steer(stepDt)`); opposite arrows held together resolve last-key-wins.
-- A phone cannot pair over Bluetooth from a web page (no peripheral/HID role in any browser): PHONE AS CONTROLLER
-  rides the VS FRIEND wire — room code on Nostr, WebRTC DataChannel — see `docs/MULTIPLAYER.md` §Phone as controller.
+- PHONE AS CONTROLLER rides the VS FRIEND wire, not Bluetooth: `docs/MULTIPLAYER.md` §Phone as controller.
 
 ## Files (`js/input/`)
 
@@ -33,6 +36,7 @@ and never sits here, `js/input/phone-pad.js`) > on-screen buttons (`steerMode
 | `phone-pad-codec.js` | `PhonePadCodec`: the PHONE AS CONTROLLER wire format (samples, dash packets, edges, pairing URL) |
 | `phone-pad-page.js` | `PhonePadPage`: the phone wheel's LCD paint and `controller.html` DOM |
 | `haptics.js` | `Input.vibrate` / `rumble` throttles |
+| `touch-button-actions.js` | `TouchButtonActions`: touch steering guide (ring / wheel, `touchSteeringGuide`) and action-button gestures; mounts with the race HUD or the paired phone |
 
 `game.js` reads `steerMode` from store, calls `Input.steer(stepDt)` in the physics step, and applies the
 assists `steer-tuning.js` sets (`helpFromSlider` → `ROAD_FOLLOW`, `raceLineAssist`); `gripSteer` →

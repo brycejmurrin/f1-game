@@ -170,7 +170,7 @@ function create(G) {
       // so a slot could be moved but never emptied. The price: neither key can be
       // CAPTURED as a binding any more (a saved map holding one still loads).
       if (erase) { unbind(); return; }
-      if (dev.keys) accept(e.code);
+      if (dev.keys) accept(InputBindings.tv.on ? InputBindings.tv.remoteCode(e) : e.code);   // as play maps remote keys
     }
     function unbind() {
       const { id, slot } = armed;

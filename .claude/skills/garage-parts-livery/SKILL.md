@@ -14,18 +14,11 @@ Paint: `js/car/liveries.js` + `js/car/liverytex.js`. Geometry: `js/car/car3d.js`
 Garage sheet, bay scene, camera, arrival, prebuild, car mesh/geometry, finishes, livery design and setup helpers (path → contract table) →
 [references/where-things-live.md](references/where-things-live.md). Entry points: `js/garage/setup-sheet.js`, `js/car/car3d.js`, `js/car/liveries.js`.
 
-Garage CSS is the **UI Survey** lane (not this skill's OWNED). Race-track rendering defects → **renderer-debug**.
+Garage CSS or layout → **css-play** (one element) or **survey-ui-matrix** (every screen). Race-track rendering defects → **renderer-debug**.
 
 Field catalog — `Parts.CATALOG` order, SIGNATURE / `FACTORY_PRESETS`, `ersProfile` /
 `aeroLoad`, `Car3D.FINISH_SURFACE`, fin/spine/cover/draft lockstep, paint-sheet rules
 → [references/livery-fields.md](references/livery-fields.md).
-
-## When to Use
-
-- Catalog options, SIGNATURE clones, `FACTORY_PRESETS`, `visual` recipes.
-- ERS battery / active-aero load from part choices.
-- Career garage: owned parts, budget cap, locked rows, research unlocks.
-- Livery schemes, paint finish, fin/finArt, sponsor/number layout.
 
 ## When NOT to Use
 
@@ -50,7 +43,7 @@ Field catalog — `Parts.CATALOG` order, SIGNATURE / `FACTORY_PRESETS`, `ersProf
 | FACTORY_PRESETS | AI build: mesh + aeroLoad/ERS (no stat `mods`) |
 | `_resolve` | Ownership-blind (no `owned` set); supplier/team lock plus the career regulation via `isOptionAvailable` (the `_legal` predicate `Parts.setLegality` sets) |
 | Owned gate | UI: `G.careerOwned()` → `Parts.isOptionAvailable` |
-| ERS / aero | `ersProfile` / `aeroLoad` → game.js battery / X-mode |
+| ERS / aero | `Parts.ersProfile` / `Parts.aeroLoad` set 0..1 axes; `js/race/pace-math.js` (`drainFor`/`regenFor`/`otTimeFor`, X-mode gains) consumes them via game.js |
 | Finish | `gloss` default; every other finish is a `FINISH_SURFACE` key in `js/car/car-materials.js` (satin, chrome, matte, carbon, pearl, …) |
 | `--refl` | Studio dial — **not** in-game chrome finish |
 
@@ -70,8 +63,8 @@ A NUMBER / MARK unreadable on its paint: `node --test tests/unit/crest-marks.tes
 in the ink pickers of `js/car/liverytex.js` or a team's `logo3` in `js/data/teams.js`. Paint guard set,
 pickers and placement → [references/placement.md](references/placement.md) § Cover-design guards.
 
-Deep reference: **`../../../docs/CAREER.md`**. Related: **playwright-probe**, **career-mode**,
-**tune-physics**, [agent-view state hooks](../agent-view/references/state.md) (`physState()` for live ERS), `node tools/gen/gen-shell.mjs --check`.
+Deep reference: **`../../../docs/CAREER.md`**. Live ERS values: `physState()` ([agent-view state hooks](../agent-view/references/state.md)).
+Every command above that boots Chromium runs one at a time, and never in a subagent (AGENTS.md rules 5 and 10): the hooks refuse it.
 
 ## BEFORE pack — fetch, do not recapture
 

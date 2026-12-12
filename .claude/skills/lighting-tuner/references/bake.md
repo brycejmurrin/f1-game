@@ -6,7 +6,7 @@
 
 - CRITICAL — `bake.mjs` is a FULL REPLACE
 - Capture, review, ship
-- Read-only preflight receipts
+- Receipts
 
 | paste starts with | what it is | tool |
 |---|---|---|
@@ -110,14 +110,6 @@ Values are partial `{knobId: number}` maps (only non-default knobs).
 5. **Commit** `js/lighting/presets.js` on the active feature branch (two calls, AGENTS.md rule 12),
    message `Bake lighting presets: <which tracks/conditions>`.
 
-### Dry run (no write into js/)
-
-`--check` (see Read-only preflight receipts) prints a JSON receipt (`changes`) and writes nothing,
-rc 0; any error lists
-`file: key.id …` and rc 1 with nothing written. `bake.mjs` reads bare JSON or a JS
-literal only: a leading `//` comment line fails to parse, so strip comments from a
-`window.LightPresets` paste first (`window.LightEdits` goes through `merge-proposals`, which tolerates them).
-
 ### Notes
 
 - Helper takes a file arg OR stdin (`bake.mjs - < blob`).
@@ -125,13 +117,10 @@ literal only: a leading `//` comment line fails to parse, so strip comments from
 - Regex failure (`Could not find the window.LightPresets assignment`): the
   file must contain a line-anchored `window.LightPresets = {` … `};` on its
   own line. Hand-fix, `node --check`, re-run `bake.mjs`.
+- `bake.mjs` reads bare JSON or a JS literal only: a leading `//` comment line fails to parse, so strip comments from a `window.LightPresets` paste first (`merge-proposals` tolerates them).
 
-## Read-only preflight receipts
+## Receipts
 
-Both scripts accept `[file] --check` (alias `--dry-run`) and `--json`.
-Before writes, validate registered track/time/weather keys, `*`, `*|tod` and `*|tod|wx`,
-registered knob ids, finite range and slider-grid values through the shared
-`tools/lighting/preset-validation.mjs`. Receipts list added/deleted/changed
-profiles deterministically. `--check` creates no output or shipped-file edits.
-A snapshot deletion receipt requires reviewing every removed key; a player
-COPY VALUES delta belongs in merge-proposals, never full replacement.
+Both scripts take `[file] --check` (alias `--dry-run`, writes nothing, rc 0; errors list `file: key.id …` with rc 1) and
+`--json`, and validate through `tools/lighting/preset-validation.mjs`. Review every key a snapshot receipt lists as
+deleted.

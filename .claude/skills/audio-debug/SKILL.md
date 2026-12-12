@@ -36,36 +36,37 @@ GameAudio.centroidHz()              // spectral centroid of live engine
 ```sh
 node tools/ci/pick-tests.mjs js/audio/engine.js   # the groups an audio edit needs (the PR runs them)
 node --test tests/unit/audio-tune.test.mjs        # one Node file locally; CI runs the whole `npm run test:audio-unit`
-# the audio specs are browser group `ui` (`test:ui`): the PR's own CI runs them; a whole group is Bryce's opt-in
 ```
 
-No local browser runs (AGENTS.md rule 5): the audio specs (`tests/specs/audio-smoke.spec.js`,
-`engine-audio-offline.spec.js`, `music-library.spec.js`) run on CI, and the Chromium pitch probe
-`tools/check/audio-test.cjs` is not a pre-push step (`tests/unit/audio-tune.test.mjs` pins its
-invariants in Node). Shell/cache after an edit: **check-changes**.
+The browser specs (`tests/specs/audio-smoke.spec.js`, `engine-audio-offline.spec.js`, `music-library.spec.js`) run
+on CI only (AGENTS.md rule 5), and `tools/check/audio-test.cjs` (Chromium pitch probe) is not a pre-push step;
+`audio-tune.test.mjs` pins its invariants in Node. Shell/cache after an edit: **check-changes**.
 
-**Context rebuild** (`engine.js` `rebuildCtx`): a failed resume or a device
+**Context rebuild** (`engine-ctx.js` `rebuildCtx`): a failed resume or a device
 change rebuilds the AudioContext; device-driven rebuilds are debounced and
-capped (`DEVICE_REBUILD_MAX` per `DEVICE_REBUILD_WINDOW_MS`). Services read
-the context through functions, so a rebuild never leaves one on the old
-context; a sound that dies after a device switch is this path.
+capped (`DEVICE_REBUILD_MAX` per `DEVICE_REBUILD_WINDOW_MS`, same file) so an
+iOS context that refuses to unlock cannot loop. Services read the context
+through functions, so a rebuild never leaves one on the old context; a sound
+that dies after a device switch is this path.
 
 ## Which `js/audio/` file
 
 | File | Owns |
 |---|---|
+| `engine-ctx.js` | `GameAudioCtx`: AudioContext create/init, gesture listeners, resume, iOS interruption, device and context rebuild |
 | `engine.js` | `GameAudio`: buses, engine voice, limiter, gear-shift cue `GameAudio.shift(up)` (callers: `js/game.js` manual up/down shifts and the auto-gear change in the car update, local car only — find them with apex-lsp `lsp_references`) |
 | `car-sfx.js` | `CarSfx`: player contact levels (scrub/lock/surface/pitLim) for `setCarSfx` + pit-stop wheel guns — NOT gear audio |
-| `soundtrack.js` / `music-lib.js` / `spotify.js` | playlist, decode caches, ducking / player's own files (IndexedDB) / optional Spotify backend |
-| `panel.js` / `race-mix-audition.js` | MUSIC & SOUND mixer page (switches, sliders, source row) / its bounded sample button |
+| `soundtrack.js` / `music-lib.js` / `music-db.js` / `spotify.js` | playlist, decode caches, ducking / player's own files (IndexedDB) / optional Spotify backend |
+| `panel.js` / `panel-tone.js` / `race-mix-audition.js` | MUSIC & SOUND mixer page (switches, sliders, source row) / its bounded sample button |
 | `ers-layer.js` / `rivals.js` / `crowd.js` | MGU-K and boost layer / field around you / crowd bed |
-| `driving-cues.js` / `battle-earcon.js` | assist-gated brake tone + corner calls / gap motifs |
+| `driving-cues.js` / `cues.js` / `battle-earcon.js` | assist-gated brake tone + corner calls / their one-shot cue core / gap motifs |
 | `radio-*.js`, `voice-pack.js`, `announcer*.js`, `mix-duck.js` | team radio speech and FX, recorded clips, pre-race announcer, the radio duck |
 | `signal.js` / `tone-model.js` / `stub.js` | sample analysis and SFX primitives / manufacturer timbre presets / pre-load stubs (LAZY_AUDIO) |
+| `venue.js` / `audio-session-policy.js` | circuit reverb / iOS `audioSession.type` (mix with other apps vs silent switch) |
 
 ## Load on demand
 
-- **Silent on iPhone / first tap**: the unlock is `audioGestureUnlock` + `AUDIO_GESTURES` in
-  `js/core/lazy-bundles.js`, not engine.js's listeners → [references/diagnose.md](references/diagnose.md) §Diagnosing step 3.
-- Layer table, in-race `#audioset`, pitch curve, silence diagnosis, music cutting out on pause/hide →
-  [references/diagnose.md](references/diagnose.md) (incl. gear-shift cue silent).
+Read [references/diagnose.md](references/diagnose.md) when the game is silent, pitch or a layer sounds wrong, a gear
+cue or music cuts out, or a mute lands on the wrong bus. Silent on iPhone / first tap: the unlock is
+`audioGestureUnlock` + `AUDIO_GESTURES` in `js/core/lazy-bundles.js`, not the context listeners in `engine-ctx.js`
+(§Diagnosing step 3). It also holds the layer table, the in-race `#audioset` ids and the pitch curve.

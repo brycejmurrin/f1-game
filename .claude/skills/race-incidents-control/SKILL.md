@@ -1,6 +1,6 @@
 ---
 name: race-incidents-control
-description: "Use when crashes or race control misbehave: debris, cars flipping or freezing, pile-ups, flags, VSC, marshals, a safety car stuck out or never deploying, or reliability retirements. Not for: AI racecraft → ai-racecraft; career DNF money → career-mode; handling → tune-physics."
+description: "Use when crashes or race control misbehave: debris, cars flipping or freezing, pile-ups, red/yellow flags, VSC, a safety car stuck out or never deploying, or reliability retirements. Not for: AI racecraft → ai-racecraft; career DNF money → career-mode; handling → tune-physics."
 ---
 
 ## Overview
@@ -10,29 +10,15 @@ Incidents are split by authority: `DebrisWorld` never moves cars,
 `RaceControl` sets flags (from hazards, a storm or a scripted hold) without
 touching car pose or speed.
 
-## When to Use
+## Scope
 
-Use this for:
+This skill owns debris, marbles, panels and cones; R2/R3/C1 takeovers and pile-ups; the yellow/VSC/SC/red flag
+state and the overtake gate it drives; the blue-flag call (`SportingRegs` owns the time penalty: race-weekend); the
+reliability retirement plan (career-mode owns only what a DNF does to money and standings); incident determinism.
 
-- Cosmetic debris, marbles, breakable panels, clippable cones, or Rapier
-  side-world behavior.
-- R2/R3/C1 incident takeover, airborne/rollover, car-car contact, or pile-up
-  behavior.
-- Yellow/VSC/safety-car state, host-owned race control, caution HUD/copy, or
-  overtake disabling.
-- The reliability retirement plan (`Reliability.arm`/`plan`, `__apex.retirements()`): this skill owns it;
-  career-mode owns only what a career does with a DNF (money, standings).
-- Blue flags (the call; the time penalty is `SportingRegs`, race-weekend).
-- Determinism checks around incident seeds, fixed ticks, or hazard queries.
-
-Do **not** use this for:
-
-- A car that will not move: `caution().level` ≠ 0 or `sinceT` growing (a flag or
-  safety car stuck out) is HERE; level 0 with `speed < 7` and `stuckT` growing is
-  `ai-racecraft` (wedged AI).
-- Ordinary bicycle-model grip/handling tuning.
-- Pure multiplayer lobby/signalling issues; use `multiplayer-debug`.
-- Active aero zones themselves; only use this for overtake/caution gating.
+Route away early: a car that will not move is HERE when `caution().level` ≠ 0 or `sinceT` grows (a flag stuck
+out), but `ai-racecraft` when level is 0 with `speed < 7` and `stuckT` growing (wedged AI). Lobby or signalling
+faults go to `multiplayer-debug`; active-aero zones are not this skill (only their overtake/caution gating is).
 
 ## Quick Reference
 

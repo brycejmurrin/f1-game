@@ -130,10 +130,10 @@ test("previously-fat skills stay split (index + references/)", () => {
     ["playwright-probe", "references/car-viewer-presets.md"],
     ["playwright-probe", "references/cameras.md"],
     ["playwright-probe", "references/debug-cameras-framing.md"],
-    // 2026-10-18: game-feel split back out of tune-physics (Bryce: "fix all"; the
-    // split docs/notes/SKILL-TOOLING-PROPOSALS-2026-10-05.md queued behind the word budget).
-    ["game-feel", "references/workflow.md"],
-    ["game-feel", "references/feedback-recipes.md"],
+    // 2026-10-18: game-feel split back out of tune-physics; 2026-12-12 folded into f1-animation-cameras (the owner
+    // four-fold approval), its references prefixed with the old name.
+    ["f1-animation-cameras", "references/game-feel-workflow.md"],
+    ["f1-animation-cameras", "references/game-feel-recipes.md"],
     ["css-play", "references/restructure.md"],
     ["css-play", "references/restructure-screens-css-rules.md"],
     ["agent-view", "references/track-geometry.md"],
@@ -160,7 +160,7 @@ test("the 2026-09 skill set: folded and deleted skills stay gone, the pointer st
     "cross-backend-parity",
     // 2026-09-03 (Phase 5) — folded because the HUB's description could absorb
     // their trigger words. The five that were NOT folded (ai-racecraft,
-    // input-controls, season-mode, data-hub, asset-pack, slim-bloat) are held
+    // input-controls, season-mode (folded into career-mode 2026-12-12), data-hub, asset-pack, slim-bloat) are held
     // by the coverage tests below: a merge that leaves the vocabulary behind
     // makes the workflow unreachable, which is worse than one more directory.
     "car-viewer", "debug-cameras", "debug-tracks",
@@ -169,6 +169,10 @@ test("the 2026-09 skill set: folded and deleted skills stay gone, the pointer st
     "webgl-debug", "webgpu-debug",
     // 2026-10-14 skills renewal: each folded into its sibling's references/.
     "replay-camera", "pr-owner", "session-comms", "track-realism",
+    // 2026-12-12 (owner approval): four folds to free description words for the pr-sentinel / pr-shepherd roles.
+    "retro", "phone-browser", "season-mode", "game-feel",
+    // 2026-12-12 (Bryce's design B): both role skills folded into skill fleet, one page each under references/.
+    "pr-sentinel", "pr-shepherd",
   ]) {
     assert.equal(fs.existsSync(path.join(SKILLS, gone)), false, `${gone} was folded/deleted 2026-09`);
   }
@@ -223,12 +227,12 @@ test("a folded skill's trigger words live in the hub description", () => {
   // names the hub and one word only the folded skill used to carry.
   const need = {
     "playwright-probe": [/livery/i, /sponsors/i, /camera modes/i, /cockpit/i],
-    "game-feel": [/shake/i, /hit-stop/i, /kerb/i],   // split back out 2026-10-18; the vocabulary moved with it
+    "f1-animation-cameras": [/replay/i, /anchor/i, /seek/i, /shake/i, /hit-stop/i, /kerb/i],   // game-feel folded in 2026-12-12
     "css-play": [/restructur/i, /BEM|CUBE|ITCSS/],
     "agent-view": [/geometry/i, /curvature/i, /groundY/i],
-    "f1-animation-cameras": [/replay/i, /anchor/i, /seek/i],
     "steward": [/own a PR at any stage/i, /CONTINUE PR/, /land/i],   // 2026-11-03: worker + ship folded in
     "survey-track": [/multi-circuit/i, /campaign/i],
+    "fleet": [/sentinel/i, /shepherd/i, /ship green drafts/i, /a missed red PR/i],   // pr-sentinel + pr-shepherd folded in 2026-12-12
   };
   for (const [hub, res] of Object.entries(need)) {
     const fm = frontmatter(fs.readFileSync(path.join(SKILLS, hub, "SKILL.md"), "utf8"));
@@ -315,8 +319,8 @@ test("every custom subagent declares name, description, and model", () => {
   assert.deepEqual(files.sort(), [
     "Explore.md",
     "ci-red-triage.md", "code-hunter.md", "deploy-research.md", "finding-verifier.md", "gardener.md",
-    "physics-contract-auditor.md", "pr-reviewer.md", "prior-art-scout.md", "session-reader.md", "surface-reviewer.md", "track-surveyor.md", "verify-agent.md", "worker.md",
-  ], "fourteen agents since 2026-11-25 (gardener: Bryce's Gardener role, PR #6451; session-reader: docs/notes/AGENT-ROLES-2026-11-25.md); twelve since 2026-11-24 (pr-reviewer: Bryce's decision A1 on PR #6377); eleven since 2026-11-03 (plan §4.6: bloat-auditor folded into code-hunter, agent-surface-reviewer re-specced as the cross-file surface-reviewer; Explore overrides the built-in; ci-watcher and merge-desk deleted 2026-10-26; release-auditor → deploy-research; worker 2026-10-15; code-hunter, finding-verifier, prior-art-scout 2026-10-14; ci-red-triage 2026-09-22; worktree-regression-check → verify-agent --base; doc-drift-auditor → total-audit)");
+    "physics-contract-auditor.md", "pr-reviewer.md", "prior-art-scout.md", "sentinel-pass.md", "session-reader.md", "shepherd-pass.md", "surface-reviewer.md", "track-surveyor.md", "verify-agent.md", "worker.md",
+  ], "sixteen agents since 2026-12-12 (sentinel-pass and shepherd-pass: the one-shot twins of the PR sentinel and PR shepherd, skill fleet references/sentinel.md and shepherd.md); fourteen since 2026-11-25 (gardener: Bryce's Gardener role, PR #6451; session-reader: docs/notes/AGENT-ROLES-2026-11-25.md); twelve since 2026-11-24 (pr-reviewer: Bryce's decision A1 on PR #6377); eleven since 2026-11-03 (plan §4.6: bloat-auditor folded into code-hunter, agent-surface-reviewer re-specced as the cross-file surface-reviewer; Explore overrides the built-in; ci-watcher and merge-desk deleted 2026-10-26; release-auditor → deploy-research; worker 2026-10-15; code-hunter, finding-verifier, prior-art-scout 2026-10-14; ci-red-triage 2026-09-22; worktree-regression-check → verify-agent --base; doc-drift-auditor → total-audit)");
   // Model tiering (2026-09-22; table in plan §4.6, 2026-11-03): a scan-and-report agent runs on a cheaper
   // tier; judgement stays on the session's model. Anything else is a typo.
   const TIER = {
@@ -328,6 +332,9 @@ test("every custom subagent declares name, description, and model", () => {
     "pr-reviewer.md": "sonnet",
     // 2026-11-25 (docs/notes/AGENT-ROLES-2026-11-25.md): the transcript reader is a scout.
     "session-reader.md": "haiku",
+    // 2026-12-12: the one-shot role twins. A reconcile routes (sonnet, like the sentinel session); a ship verdict judges
+    // other sessions PRs, so it inherits (like the shepherd session).
+    "sentinel-pass.md": "sonnet", "shepherd-pass.md": "inherit",
     // 2026-11-25: the Gardener's per-slice structure surveyor (skill gardener SURVEY) runs on sonnet, like code-hunter.
     "gardener.md": "sonnet",
     // Writes only its scratch/**.md report, so it is not in the readonly list below — like track-surveyor.
@@ -406,7 +413,7 @@ test("review-pass contracts: no stale commands or steal phrases", () => {
 });
 
 test("coverage skills exist for input, season, data-hub, and AI", () => {
-  for (const name of ["input-controls", "season-mode", "data-hub", "ai-racecraft"]) {
+  for (const name of ["input-controls", "career-mode", "data-hub", "ai-racecraft"]) {
     const file = path.join(SKILLS, name, "SKILL.md");
     assert.ok(fs.existsSync(file), `missing .claude/skills/${name}/SKILL.md`);
     const text = fs.readFileSync(file, "utf8");
@@ -419,7 +426,7 @@ test("coverage skills exist for input, season, data-hub, and AI", () => {
   const input = fs.readFileSync(path.join(SKILLS, "input-controls/SKILL.md"), "utf8");
   assert.match(input, /remote-group\.mjs input/);
   assert.match(input, /tune-physics/);
-  const season = fs.readFileSync(path.join(SKILLS, "season-mode/SKILL.md"), "utf8");
+  const season = fs.readFileSync(path.join(SKILLS, "career-mode/SKILL.md"), "utf8");   // season-mode folded in 2026-12-12
   assert.match(season, /Tracks\.SEASON/);
   assert.match(season, /remote-group\.mjs modes/);
   const data = fs.readFileSync(path.join(SKILLS, "data-hub/SKILL.md"), "utf8");

@@ -6,9 +6,9 @@
 ## Flows
 
 Drive the game the way a player does: real menu ids from `index.html` (`.click()` through `debugger_evaluate`, or
-chrome-devtools `click` in a chrome-devtools pass) plus `__apex` for state you cannot click. The bridge (`js/agent/apex-bridge.js`) has no tap
-command today; PR #6389 proposes a TAP_OK list. If it lands, that list is the canonical set of tappable ids: reuse
-it so a flow can replay on Bryce's phone through skill `phone-bridge`. Cover at least: quick race, time trial (garage → track), season
+chrome-devtools `click` in a chrome-devtools pass) plus `__apex` for state you cannot click. The bridge
+(`js/agent/apex-bridge.js`) has `tap`, `nav` and `batch`; ids under its TAP_DENY areas are refused. Write each flow as
+bridge steps (phone-bridge `references/commands.md`) so it replays on Bryce's phone unchanged. Cover at least: quick race, time trial (garage → track), season
 weekend entry, restart, quit to title, settings round-trip mid-race.
 
 ## After every transition

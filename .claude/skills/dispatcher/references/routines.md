@@ -43,18 +43,20 @@ instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds 
    reminder whose session is gone (`ended_reason: auto_disabled_session_gone`, no `persistent_session_id`) is
    deleted (`delete_trigger`, logged); a recurring routine or anything bound to a session is only disabled.
 1. Steps 1–4 above.
-2. **Children, Sentinel and Reviewer.** `node tools/ci/child-health.mjs --sessions <page> --blocks <#1780 comments>
+2. **Children, Sentinel and Shepherd.** `node tools/ci/child-health.mjs --sessions <page> --blocks <#1780 comments>
    --watching <the sentinel's list from the playbook> --triggers <the step 0 list_triggers page> [--results <id>=<file> …]`
    (a failed child's `list_events kinds:["result"]` page per `--results`); act on every PARK / RELAUNCH / WAITING row
-   (orchestrator-brief §While workers run), and on `SENTINEL-NONE`, `SENTINEL-IDLE` and `REVIEWER-IDLE` as the line's
-   `→` says ([pr-sentinel.md](pr-sentinel.md), [pr-reviewer.md](pr-reviewer.md)). Read each live worker; archive a
+   (orchestrator-brief §While workers run), and on `SENTINEL-NONE`, `SENTINEL-IDLE`, `SHEPHERD-NONE` and `SHEPHERD-IDLE` as the line's
+   `→` says (a NONE is a session launch, never the `-pass` agent) (skill fleet [sentinel.md](../../fleet/references/sentinel.md), [shepherd.md](../../fleet/references/shepherd.md)). Read each live worker; archive a
    shipped one as LIGHT step 3 says (through §Launch, archive and notifications), nudge one whose blocker cleared,
    relaunch one at its cap.
 3. ONE subagent surveys open PRs (CI, gate, conflicts, `owner:`) and live sessions into `artifacts/tmp/orch/`; act
    reversibly and log it: a `CONTINUE PR` per ownerless red or conflict, nudge idle owners, `rerun_failed_jobs` only
    for infra or a designed cancel ([ci-run-acts.md](ci-run-acts.md)), diff read before `config-ok` (after the PR's
    final sync: a sync can void it); `needs-decision` items: decide them under the standing grant (orchestrator-brief
-   §Decisions); what stays Bryce's: AskUserQuestion while he is active, else the Needs comment. Batch his PROTECTED
+   §Decisions); what stays Bryce's always reaches him (orchestrator-brief §Durable state, Asking Bryce: AskUserQuestion,
+   or one PushNotification + the Needs comment when he is away; D-076). Each new GitHub-only ask from a Codex, Cursor or
+   Grok worker (`needs-decision`, `needs-orchestrator`) is relayed the same way this cycle. Batch his PROTECTED
    taps from `node tools/ci/pr-board.mjs --taps` into one message per wave.
 4. A staging issue whose rows are all handed off is closed with its row ledger (D-059); no new hunt, survey or plan
    session while 30+ `batch` issues are open; queue health: `node tools/ci/queue-depth.mjs`; one Claude Link window per
@@ -77,13 +79,14 @@ instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds 
    `stale=true` dispatch, logged (shared with any STALE-GATE dispatch). Pending `Land stale sweep` runs stacked
    behind a live screen of the same tip are the orchestrator's to cancel ([ci-run-acts.md](ci-run-acts.md), logged).
    `node tools/ci/config-carry.mjs` (a sync voided `config-ok`, #9444 row 1; land-stall's `CONFIG-VOID`): re-add
-   `config-ok` on each `carry routine` row, batch the `carry protected` rows into ONE AskUserQuestion for Bryce, and
+   `config-ok` on each `carry routine` row, batch the `carry protected` rows into ONE AskUserQuestion for Bryce (away: one
+   PushNotification, orchestrator-brief §Durable state), and
    send each `re-read` row to the PR's owner or a `CONTINUE PR`.
 3. `node tools/ci/pr-board.mjs --brief --sessions <each saved list_sessions {mine:true} page>`: every `OWNER-GONE #n`
    or `UNOWNED-DEAD #n` line → `WATCH #n` to the PR sentinel. A shipped worker sends its own `WATCH #n` to the sentinel,
    then `UNOWNED #n` to you (steward §Land 4). **Archive a shipped worker only after the sentinel holds the PR:** its
    `UNOWNED` arrived and `node tools/ci/pr-line.mjs <n>` prints `watched=sentinel@…` (the sentinel's published list,
-   [pr-sentinel.md](pr-sentinel.md) §Scope, the published watch list; #10886). `watched=NONE` or `watched=?`: send `WATCH #n`
+   skill fleet [sentinel.md](../../fleet/references/sentinel.md) §Watch-list feeds, the published watch list; #10886). `watched=NONE` or `watched=?`: send `WATCH #n`
    yourself and archive only after the sentinel replies `SENTINEL-ON #n`; `SENTINEL-BLOCKED #n` or no sentinel live
    (the newest block names none, or FULL step 2 printed `SENTINEL-NONE`/`SENTINEL-IDLE`): launch one first. With no sentinel live the worker stays subscribed
    until the ready run concludes and sends `UNOWNED` only then;
@@ -113,10 +116,11 @@ minutes those four put ~300k characters in one orchestrator's context and it com
 archive returns the whole session record, a notification read a fixed preamble plus each body verbatim, a launch
 the brief read back and then sent). Their results land in the caller's context and a script cannot call an MCP tool,
 so the orchestrator never calls them itself; ONE subagent (`general-purpose`, `model: sonnet`) per batch does, and
-the orchestrator sees one line per session. The ids to archive come from
+the orchestrator sees one line per session. That route is for WORKER waves only: the PR sentinel, the PR shepherd and
+an orchestrator successor come from the orchestrator's own `create_session` (dispatcher SKILL §Session or subagent). The ids to archive come from
 `node tools/ci/orch-launch.mjs archive --sessions <each saved list_sessions page>`: one `ARCHIVE <id>…` line (a row
 whose summary says `UNOWNED #<n>` or `DONE`, or whose status category is `finished`; not already archived, not
-mid-turn, never the orchestrator, sentinel or reviewer). Pass that one list to the subagent; never call
+mid-turn, never the orchestrator, sentinel or shepherd). Pass that one list to the subagent; never call
 `archive_session` yourself.
 
 1. **Launch:** `node tools/ci/orch-launch.mjs prep --issue <n> [--issue <n>…] --admit <N> --sessions <page>` runs

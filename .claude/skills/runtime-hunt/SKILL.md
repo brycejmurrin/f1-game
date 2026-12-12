@@ -28,8 +28,11 @@ A SESSION playbook, never a subagent: a subagent never starts a browser (AGENTS.
    rows you could not settle stay in the note, named.
 5. **Report as an issue**, not a docs PR (Bryce, 2026-11-25): write `docs/notes/RUNTIME-HUNT-<MODE>-<YYYY-MM-DD>.md`
    (Pacific date) with the ranked table below and the build sha you ran, push it on the hunt's branch unmerged, and
-   open one `tracking` issue (`source:hunt` + its areas) whose checklist links each finding and the note (skill
-   `steward` `references/labels.md` §Hunt and survey output). The issue closes once every row is handed off (D-059). Detach js-debugger, close the page.
+   open one `tracking` issue (`source:hunt` + its areas) with `node tools/ci/gh-post.mjs --new-issue` (never a raw
+   `gh api` POST), its checklist linking each finding and the note (skill `steward` `references/labels.md` §Hunt and
+   survey output). The issue closes once every row is handed off (D-059). Detach js-debugger, close the page.
+   Note: `node tools/docs/hunt-note.mjs --mode <perf|play|slug> --findings rows.json --write` writes the ranked table
+   and Hand-off skeleton to that path.
 
 | # | Repro (exact calls) | file:line | Mechanism (trigger → effect) | Player impact | Fix sketch | Test that would catch it |
 |---|---|---|---|---|---|---|
@@ -42,13 +45,16 @@ produced it is `est.`
 Pass 1, js-debugger attached: `debugger_profile` cpu / heap / hitch, `debugger_listeners`, `debugger_instances`.
 Pass 2, chrome-devtools: `take_heapsnapshot` → `compare_heapsnapshots` → `get_heapsnapshot_retainers`. Also `apex_profile`
 (frame budget, CPU/copy spans), `apex_job_start` kinds `memory_census` / `gpu_memory_census` / `vm_lifecycle`,
-`apex-lsp`. Repeat-loop design, the hooks to read and the leak bar: [references/perf-leak.md](references/perf-leak.md).
+`apex-lsp`. Browser-free first: `node tools/perf/vm-leak-census.mjs` (handles, listeners, timers per race → menu cycle)
+and `node tools/gfx/mem-census.mjs` (heap per track load). Repeat-loop design, the hooks to read and the leak bar: [references/perf-leak.md](references/perf-leak.md).
 
 ## Mode B — scripted play
 
 Tools, one browser per pass: js-debugger attached (`debugger_evaluate` for `__apex` calls and `.click()` on the
 real `index.html` menu ids, `debugger_exception_log` / `debugger_exceptions` for throws), OR a chrome-devtools page
 (`click`, `evaluate_script`, `list_console_messages`), OR `apex_track` (a persistent headless `__apex` session); `apex-lsp`.
+After every transition: evaluate `node tools/gfx/black-frame-check.mjs --expr` in the page (awaitPromise), save the
+reply, then `node tools/gfx/black-frame-check.mjs --verdict reply.json` (exit 1 = black with the context not lost).
 The flow list, the per-transition read-out and the black-garage calibration case:
 [references/scripted-play.md](references/scripted-play.md).
 
@@ -66,5 +72,6 @@ from two places the hunter does not drive itself:
 
 ## Worked examples
 
-The first runs, 2026-11-24: the `RUNTIME-HUNT-PERF-2026-11-24` (mode A) and `RUNTIME-HUNT-PLAY-2026-11-24`
-(mode B) notes under `docs/notes/`; the 2026-11-25 audio/MP hunt is tracking issue #6460 (its note stays on its branch).
+Templates under `docs/notes/`: `RUNTIME-HUNT-PERF-2026-11-24` (mode A), `RUNTIME-HUNT-PLAY-2026-11-24` (mode B),
+plus `-RACE-ENTRY-2026-11-25`, `-MODES-2026-11-25` and `-CIRCUIT-SWITCH-2026-11-27`; the audio/MP hunt is tracking
+issue #6460 (its note stays on its branch). Read the closest one before writing yours.

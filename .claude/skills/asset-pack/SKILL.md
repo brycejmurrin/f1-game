@@ -1,6 +1,6 @@
 ---
 name: asset-pack
-description: "Use when tarmac or grass textures look garbled or wrong, PBR materials (MAT layers, assets/pack, matTexMix) differ between GLX/TLX/WGX, or checking a GLB model or procedural Blender room. Not exposure → lighting-tuner; liveries → garage-parts-livery; other render bugs → renderer-debug."
+description: "Use when tarmac or grass textures look garbled, flat or wrong, PBR materials (MAT layers, assets/pack, matTexMix) differ between GLX/TLX/WGX, or checking a GLB model or Blender room. Not exposure → lighting-tuner; liveries → garage-parts-livery; other render bugs → renderer-debug."
 ---
 
 # Baked asset pack
@@ -12,13 +12,13 @@ indexed by per-vertex **MAT id**, blended over the procedural look via
 The pack's standing facts (ships ON, the `matTex(0)` A/B switch, all three backends)
 live in AGENTS.md §Baked asset pack. Deep reference: `docs/research/ASSET-API-RESEARCH.md`.
 
-**Step 0, always** (browser-only, parent session: `mcp-probe`/`apex_eval`; a subagent marks it
-unverified and starts at the static trace): `__apex.assets()` — `uploaded: false` (or `supported:
-false`) means every surface is procedural, so "flat / plasticky / no texture" is a pack-load problem here;
-`uploaded: true` with the look still flat is exposure/sheen → **lighting-tuner**.
+**Start with `__apex.assets()`** (browser-only, parent session: `mcp-probe`/`apex_eval`; a subagent marks it
+unverified and starts at the static trace). It splits the two causes of a flat look: `uploaded: false` (or
+`supported: false`) means every surface is procedural, a pack-load problem for this skill; `uploaded: true`
+with the look still flat is exposure/sheen → **lighting-tuner**.
 
-**A garbled, wrong-layer or wrong-colour material on ANY backend, TLX (`three`, the default) included,
-is this skill's workflow** (`references/workflow.md`, one-backend-only trace); other renderer
+A garbled, wrong-layer or wrong-colour material on any backend, TLX (`three`, the default) included,
+belongs here (`references/workflow.md`, one-backend-only trace); other renderer
 defects (black canvas, GPU errors, shaders) are **renderer-debug**.
 
 A WGX `supported: false` is a device/feature miss, not "WGX has no pack."
@@ -35,7 +35,7 @@ write the exact command into the PR body for Bryce, or ask him for a grant (in a
 - Check a GLB / glTF model: `node tools/assets/gltf-check.mjs <file.glb> --out scratch/<name>.json` (`--help`).
 - Licence/hash/size guards (`verify`).
 - Invisible / wrong / not-loading baked materials.
-- Tuning `matTexMix` / `__apex.matTex` or tier (`high`/`low`; `off` = the pack failed or the backend is unsupported, read `error`; `browser-bake` = layers baked in the browser by `adopt()` in `assets.js`, not the shipped PNGs).
+- Tuning `matTexMix` / `__apex.matTex` or tier (`hd`/`high`/`low`; `off` = the pack failed or the backend is unsupported, read `error`; `browser-bake` = layers baked in the browser by `adopt()` in `assets.js`, not the shipped PNGs).
 - Aligning MAT ids across `TrackGeom.MAT`, `tools/gen/assets.mjs`, and shaders.
 
 ## When NOT to Use
@@ -56,16 +56,16 @@ write the exact command into the PR body for Bryce, or ask him for a grant (in a
 Verify: AGENTS.md loop; the pack's own spec `tests/specs/assets-api.spec.js` runs on CI in the group
 `pick-tests.mjs` names for it (workflow step 6).
 
-Related: [shell/cache](../check-changes/references/bump.md), **renderer-debug**, **lighting-tuner**.
 
 ## Load on demand
 
 - MAT-slot lockstep, bake/A/B, one-backend-only garble trace, mistakes →
   [references/workflow.md](references/workflow.md).
+- MAT-id drift: `node tools/assets/mat-lockstep.mjs [--live assets.json]` compares TrackGeom.MAT, both MAT_LAYERS, gen
+  SCALES and the manifest layers (plus a saved `__apex.assets().scales`); exit 1 on drift.
 
-## Local 3D authoring and interchange
+## Local 3D authoring
 
-For zero-spend procedural room drafts and validation of exported glTF assets,
-use the project adapter in [free design tooling](../../../docs/DESIGN-TOOLS.md).
-This extends authoring evidence, not the baked material-array loader. Preserve
-Function/Form/Runtime review gates; primitive drafts are not final assets.
+Room drafts and glTF checks (flows in [DESIGN-TOOLS](../../../docs/DESIGN-TOOLS.md)) are authoring
+evidence, not the material-array loader. Primitive drafts are not final assets: keep the
+Function/Form/Runtime review gates.

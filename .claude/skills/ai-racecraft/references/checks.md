@@ -33,7 +33,8 @@ node tools/check/ai-race.mjs ratings [--json]                     # Pearson / st
 node tools/check/ai-race.mjs stuck   [--track monza] [--seconds 240] [--runs 3]    # per-car stuckT episodes + rescue teleports (not dwell)
 node tools/check/ai-race.mjs band    [--track monza] [--diff normal] [--seconds 90]  # catch-up rubber-band profile (forces aiPace=catchup)
 # Race subcommands take --wear off|light|real (`--help`; off has no pits/deg, so the pit-lane rescue never runs).
-# Direct: ai-pace/ai-field/ai-line/ai-human/ai-ratings/ai-band/ai-stuck.mjs;
+# Direct: ai-pace/ai-solo/ai-field/ai-line/ai-human/ai-ratings/ai-band/ai-stuck.mjs;
+# field spread vs real GP gaps (not routed by ai-race.mjs; flags --help): node tools/check/ai-spread.mjs --track monza
 # tyre strategy over a race, wear real (flags: --help):
 node tools/check/ai-strategy-census.mjs --track redbull --laps 10 [--json]
 ```

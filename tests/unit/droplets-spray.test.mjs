@@ -638,3 +638,31 @@ test("#10711 F7: helmet highlights paint with one setTransform per drop and no s
   assert.ok(colours.has("rgb(255,26,0)"), [...colours].join(" "));
   assert.ok(arm.calls.highlightStrokes.every((h) => h.alpha > 0 && h.alpha <= 0.55), "per-drop alpha still applies");
 });
+
+test("droplets: frame.rain eased to the 'wet' target (0.5) is damp, not falling rain (#11164 m1)", () => {
+  const { D, el } = makeDroplets();
+  // game.js renderLightingPrep's ease, from a shower down to the wet weather's intensity 0.5 (weather-arc INTENSITY).
+  let rain = 1;
+  for (let i = 0; i < 3600; i++) rain += (0.5 - rain) * Math.min(1, (1 / 60) * 0.8);
+  assert.ok(rain >= 0.5 && rain - 0.5 < 1e-9, `the ease settles on the floor from above (${rain})`);
+  assert.equal(D.rate(rain, false, false), 0, "no spawn rate at the settled wet floor");
+  assert.equal(D.rate(rain, true, false), 0, "nor in the storm tier");
+  run(D, 2, true, rain, false, 10, false);
+  assert.equal(D.stats().n, 0, "no drops fall on a damp track");
+  assert.equal(el.hidden, true, "the overlay stays down");
+});
+
+test("droplets: a dry race after a wet one starts with frame.rain 0 on its first frame (#11164 m2)", async () => {
+  const { createRequire } = await import("node:module");
+  const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+  const g = await createGame({ track: "monza" });
+  try {
+    await g.race("monza", "day", "rain", { laps: 1 });
+    for (let i = 0; i < 240; i++) { g.step(1); g.pumpFrame(); }
+    assert.ok(g.G.frame.rain > 0.3, `the wet race rains at the view (${g.G.frame.rain})`);
+    await g.race("monza", "day", "dry", { laps: 1 });
+    assert.equal(g.G.frame.rain, 0, "the restart seeds this session's rain, not the last race's");
+    g.step(1); g.pumpFrame();
+    assert.equal(g.G.frame.rain, 0, "and the first frame stays dry");
+  } finally { g.close(); }
+});

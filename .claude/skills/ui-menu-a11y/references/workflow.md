@@ -9,6 +9,7 @@ geometry bug.
   - Pause settings overlay (back-stack: Escape closes too much)
   - A selected chip is not announced
   - Cramped single screen
+  - Focus return and flows
 - Common mistakes
 - Reduced motion
 
@@ -68,15 +69,17 @@ geometry bug.
 
 Where Escape goes, in order: inner handlers on `window` CAPTURE, which precede every `document`
 listener whatever the registration order (`js/ui/key-binds.js` `onKey` while a rebind is armed; the
-GARAGE camera panel in `js/garage/setup-camera.js`; the peek in `js/ui/screen-looks.js`; the search-clear
-handlers in `js/ui/select-screen.js` and `js/ui/settings-search.js`) -> `document` CAPTURE: `TopModal`'s
+GARAGE camera panel in `js/garage/setup-camera.js`; and every `TopModal.claimEscape(fn)` claim, run by ONE
+window-capture listener in `js/ui/modal.js` — the peek in `js/ui/screen-looks.js`, the search-clear
+claims in `js/ui/select-screen.js` and `js/ui/settings-search.js`, `js/editor/workspace.js`; a screen's own
+"Escape ends this first" registers a claim, not a listener) -> `document` CAPTURE: `TopModal`'s
 `onEscape` (`js/ui/modal.js`, runs BEFORE the native `cancel`; the dock/HUD edit modes in
 `js/ui/dock-layout.js` and `js/ui/hud-arrange.js` also listen here) -> `door.click()` -> only when no
 screen claimed it: the pause switch in `js/input/input.js` (`window`, BUBBLE). `onEscape`'s `stopPropagation` is what keeps the key from
 toggling pause behind a sheet: "Escape toggles pause instead" starts in `modal.js`, not `input.js`.
 
 "Escape does nothing" — suspects in `onEscape` order:
-1. `e.defaultPrevented` or never reached: a window-capture listener took it (armed key-bind, garage camera panel, a search clear).
+1. `e.defaultPrevented` or never reached: a window-capture listener or an `escClaims` claim took it (armed key-bind, garage camera panel, a search clear or look peek via `claimEscape`).
 2. Alt/Ctrl/Meta held: `onEscape` returns without acting.
 3. `UiLayers.top()` is null, or names another layer than the one on screen (step 1).
 4. A nested `:modal` inside the layer stands aside (`topModalInside`, back-stack item 2).
@@ -154,11 +157,22 @@ Static route: `SheetShape` writes `data-density="compact"` on the sheet
 row names, elevation, and the `.track-row` `min-height` (deliberately below the
 `--tap` rung, flags-only strip). Rungs: `css/tokens.css` (`--tap`, `--chip-h`). Pins: `menu-a11y-audit.test.mjs` (tap/chip rungs
 and the `.sel-chip` boxes), `ui-improve-pass.test.mjs` ("compact catalogue
-keeps a pannable toolbar"), `sheetshape-density-scale.test.mjs` (zoom-aware
+pans and labels repeated flags"), `sheetshape-density-scale.test.mjs` (zoom-aware
 density). Measured fit is BROWSER-only (`tools/ui/layout-audit.mjs`;
 `--safe=L,T,R,B` simulates notch insets;
 `ui-scale-axis.mjs`, `ui-scale.spec.js`); record the cell (viewport, scale,
 pointer — `ios-iphone-landscape-844` touch first; that is the generic iPhone cell, Bryce's own are `bryce-standalone` / `bryce-safari` in `layout-audit --list`) and the unrun tool in the PR.
+
+### Focus return and flows
+
+Focus after a close is `js/ui/modal.js`: the `lastFocus` / `opener` WeakMaps. `onLayerShow` takes the opener from
+`document.activeElement` and `onLayerHide` restores it. iOS does not focus a tapped button and Chromium does, so a
+tap-opened layer can have no opener on a phone. Check this before blaming the close path.
+
+`node tools/ui/flows.mjs [--checks=…] [--diff=<old flows.json>]` scripts door/Escape, double-tap bleed, focus return,
+Back, persistence, search reset, rotation and D-pad reach at 844×390 touch. It needs a browser, so only the parent
+runs it (`--list` and `--help` launch none). Pass `--diff` with an earlier run's json to see what a change moved.
+Deep refs: `docs/research/PLATFORM-INPUT-NOTES.md`, `docs/notes/ARCHITECTURE-REVIEW.md`.
 
 ## Common mistakes
 
