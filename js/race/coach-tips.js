@@ -14,11 +14,14 @@ const CoachTips = (function () {
   function following(c, g) {
     const total = g.track && g.track.total;
     if (!(total > 0) || !Number.isFinite(c.s)) return false;
-    return (g.cars || []).some(other => {
-      if (other === c || other.retired || (other.pitState && other.pitState !== "none")) return false;
+    const cars = g.cars || [], gap = Math.max(10, c.speed);
+    for (let i = 0; i < cars.length; i++) {   // a loop, not a .some() closure per call (#11261 C5)
+      const other = cars[i];
+      if (other === c || other.retired || (other.pitState && other.pitState !== "none")) continue;
       const ahead = ((other.s - c.s) % total + total) % total;
-      return ahead < Math.max(10, c.speed) && Math.abs((other.x || 0) - (c.x || 0)) < 3;
-    });
+      if (ahead < gap && Math.abs((other.x || 0) - (c.x || 0)) < 3) return true;
+    }
+    return false;
   }
   function tipFor(c, g) {
     if (!c || c.finished || c.retired || (c.pitState && c.pitState !== "none") || c.speed <= 0) return "";

@@ -28,7 +28,11 @@ const reportView = (r) => r && { total: r3(r.total), worst: { turn: r.worst.turn
   segments: r.segments.map((x) => [x.turn, r3(x.lost)]) };
 
 /** A fresh, enabled coach in a Time Trial: plays `steps`, then reads the fields that read the report. */
-async function play(steps, { timeTrial = true, enabled = true } = {}) {
+async function play(steps, { timeTrial = true, enabled = true, ghosts = null } = {}) {
+  // `ghosts`: [{at, best}] reference laps; a `swap` step moves to the next, as Ghost.finishLap does on a new best.
+  const refs = ghosts || [{ at: { 100: 0, 500: 20, 980: 40 }, best: 60 }];
+  let gi = 0;
+  const ghost = { timeAt: (s) => refs[gi].at[Math.round(s)] ?? null, bestTime: () => refs[gi].best };
   const nodes = new Map(["pm-lap-report", "pm-driving-trace"].map((id) => [id, { id, textContent: "" }]));
   const said = [];
   const c = { speed: 60, lapTime: 0, brakeDemand: 0, throttleDemand: 1, s: 0, pitState: "none" };
@@ -44,7 +48,7 @@ async function play(steps, { timeTrial = true, enabled = true } = {}) {
   const ctx = vm.createContext({
     RaceInsights: { create: () => ins }, MasteryStore: { DRILLS: { free: "Free practice" } },
     SettingRow: { paint() {}, disable() {}, wire() {} },
-    Ghost: { timeAt: (s) => ({ 100: 0, 500: 20, 980: 40 })[Math.round(s)] ?? null, bestTime: () => 60 },
+    Ghost: ghost,
     SimState: { capture: () => ({}), restore: () => true }, PhysicsConsts: { BRAKE: 22, REVISION: "test" }, DrivingCoach: { GOALS: [] }, IncidentSim: { reset() {} }, DebrisWorld: { reset() {} },
     Blob, URL: { createObjectURL: (b) => { exported = b; return "blob:trace"; }, revokeObjectURL() {} }, setTimeout() {},
     document: { body: { appendChild() {} }, createElement: () => ({ click() {}, remove() {} }) },
@@ -59,6 +63,7 @@ async function play(steps, { timeTrial = true, enabled = true } = {}) {
     if (step.track) G.track = step.track;
     if (step.state) G.state = step.state;
     if (step.reset) coach.reset();
+    if (step.swap) gi++;
     if (step.hold) tick(step.hold);
     if (step.s != null) { c.s = step.s; tick(0.05); }
   }
@@ -96,3 +101,23 @@ for (const [name, steps, opts, want] of TABLE) {
   });
 }
 
+
+// #11261 C1: Ghost.finishLap swaps the reference on a personal best, at the line, between the last corner's mark and
+// turn 1's. The wrap segment must close on the lap its first mark was read against (60 s), not the new best (55 s),
+// which would charge T3 the whole 5 s PB gain: 19.05 - (55 - 40 + 0) = 4.05 s, a false "TURN 3 COST 4.05S".
+const PB = [{ at: { 100: 0, 500: 20, 980: 40 }, best: 60 }, { at: { 100: 0, 500: 18, 980: 36 }, best: 55 }];
+test("lap tracker: a personal best at the line does not inflate the wrap segment (#11261 C1)", async () => {
+  const got = await play([{ s: 0 }, { s: 105 }, { hold: 21, s: 505 }, { hold: 20, s: 985 }, { swap: true, hold: 19, s: 105 }], { ghosts: PB });
+  assert.deepEqual(got.status.segments, [[1, 1.05], [2, 0.05], [3, -0.95]]);
+  assert.deepEqual(got.said, ["TURN 1 COST 1.05S"], "no false TURN 3 cost");
+});
+test("lap tracker: a reference swapped mid-lap (no line between the marks) pushes no segment (#11261 C1)", async () => {
+  const got = await play([{ s: 0 }, { s: 105 }, { hold: 21, s: 505 }, { swap: true, hold: 20, s: 985 }, { hold: 23, s: 105 }], { ghosts: PB });
+  assert.deepEqual(got.status.segments.map((r) => r[0]).sort(), [1, 3], "T2's segment spans two reference laps: dropped");
+});
+test("lap tracker: a mid-lap swap to a much faster reference is dropped, not wrapped (#11261 C1)", async () => {
+  // A loaded reference whose T3 (15 s) reads before the old T2 (20 s): the difference is negative with no line crossed.
+  const fast = [PB[0], { at: { 100: 0, 500: 8, 980: 15 }, best: 30 }];
+  const got = await play([{ s: 0 }, { s: 105 }, { hold: 21, s: 505 }, { swap: true, hold: 20, s: 985 }, { hold: 23, s: 105 }], { ghosts: fast });
+  assert.deepEqual(got.status.segments.map((r) => r[0]).sort(), [1, 3], "T2's segment spans two reference laps: dropped");
+});

@@ -13,7 +13,7 @@
 "use strict";
 const CoachLapTracker = (function () {
   function create(g, { onLap } = {}) {
-    let bounds = null, boundKey = "", prevS = null, lastMark = null;
+    let bounds = null, boundKey = "", prevS = null, lastMark = null, lines = 0;
     let segs = [], lapReport = null;
     // Segment i runs from turn i's apex to the NEXT apex, so it carries the
     // corner AND the straight after it. That is deliberate: exit speed
@@ -46,6 +46,7 @@ const CoachLapTracker = (function () {
       const s = c.s, a = prevS, total = g.track.total;
       prevS = s;
       if (a == null || !Number.isFinite(s)) return;
+      if (s < a) lines++;   // a forward frame that wraps crossed the line (a teleport back returns below)
       // A practice retry, a rescue or an incident takeover moves the car along
       // the arc without driving it. Forward-of-half-a-lap in one frame is that,
       // not a lap: measuring across it would invent a segment worth minutes.
@@ -57,12 +58,18 @@ const CoachLapTracker = (function () {
         if (!crossed(a, s, b.s)) continue;
         // The reference is always the player's OWN personal-best Ghost, never a loaded
         // rival (GhostShare guest) that the ghost car / DELTA chip may be racing.
-        const gt = Ghost.timeAt(b.s), now = { turn: b.turn, t: g.raceT, g: gt };
+        // Each mark carries the best lap its ghost time was read against (#11261 C1).
+        const gt = Ghost.timeAt(b.s), now = { turn: b.turn, t: g.raceT, g: gt, best: Ghost.bestTime ? Ghost.bestTime() : 0, line: lines };
         if (lastMark && lastMark.g != null && gt != null && now.t > lastMark.t) {
           // The ghost's clock restarts at the line, so a segment spanning it
-          // reads negative until the reference lap is added back.
+          // reads negative until the reference lap is added back: the lap the
+          // EARLIER mark was read on. A personal best swaps the ghost at that
+          // line, so the old ghost runs mark→line and the new one line→now;
+          // the new best would charge this corner the whole PB gain. A swap
+          // anywhere but that one line mixes two laps: no segment.
           let ref = gt - lastMark.g;
-          if (ref < 0) ref += Ghost.bestTime ? Ghost.bestTime() : 0;
+          if (ref < 0) ref += lastMark.best;
+          if (now.best !== lastMark.best && now.line !== lastMark.line + 1) ref = 0;
           if (ref > 0) segs.push({ turn: lastMark.turn, lost: (now.t - lastMark.t) - ref });
         }
         lastMark = now;

@@ -67,7 +67,9 @@ test("DrivingCoach.update runs once per G._s8Stamp", () => {
     Ghost: { timeAt: () => null, bestTime: () => 60 },
     IncidentSim: { reset() {} }, DebrisWorld: { reset() {} },
     PhysicsConsts: { BRAKE: 22, REVISION: "test" },
+    EnergyPlan: { rewound: (car) => rewound.push(car) },
   });
+  const rewound = [];
   for (const f of ["js/race/car-fields.js", "js/race/lap-record.js", "js/core/sim-state.js", "js/race/driving-coach-boot.js", "js/race/coach-tips.js", "js/race/coach-lap-tracker.js", "js/race/driving-coach.js"])   // CarFields (FULL: the car-state lists), the registry (#6860), the FULL façade, then its lazy body (#4748) after its tip classifier (#9577 m3) and lap tracker (#9661 m2)
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   const coach = vm.runInContext("DrivingCoach", ctx).create(G);
@@ -84,6 +86,21 @@ test("DrivingCoach.update runs once per G._s8Stamp", () => {
   coach.update(0.12);
   coach.update(0.12);
   assert.equal(insightTicks, 4, "without a stamp every call still runs");
+  // #11261 C5: the readiness gate runs once per update, even on a track-limits edge (which used to ask twice).
+  // raceRadio.trafficBusy is read only inside the gate's busy(), the last clause a watching coach reaches.
+  let gates = 0;
+  G.raceRadio = { trafficBusy: () => { gates++; return false; } };
+  G._s8Stamp = 10; coach.update(0.12);
+  c.cutWarn = 1; gates = 0;
+  G._s8Stamp = 11; coach.update(0.12);
+  assert.equal(gates, 1, "one readiness evaluation per update on an edge frame");
+  G._s8Stamp = 12; gates = 0; coach.update(0.12);
+  assert.equal(gates, 1, "one readiness evaluation per update");
+  // #11261 C4: a rewind or retry clears the energy plan's per-car stamps for every car the world restored.
+  G.cars = [c, { s: 50 }];
+  assert.equal(coach.restoreWorld(coach.captureWorld()), true);
+  assert.equal(rewound.length, 2);
+  assert.ok(rewound[0] === c, "the player's car");
 });
 
 test("RaceControl.update runs once per G._s8Stamp", () => {
