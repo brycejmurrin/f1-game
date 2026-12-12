@@ -10,6 +10,7 @@
     "sound": false,
     "sfx": true,
     "menuSfx": true,
+    "mixOtherApps": false,
     "music": false,
     "volMusic": 0.7,
     "volSfx": 0.4,

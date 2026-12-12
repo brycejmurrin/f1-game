@@ -75,6 +75,21 @@ export function kickArgs(repo, pr) {
     "-f", `ref=${DEPLOY_BRANCH}`, "-f", "inputs[stale]=true", "-f", `inputs[red]=${pr}`];
 }
 
+/** merge-train.mjs TRAIN_MARK. A copy, not an import: train-red-watch.yml runs this file from a sparse checkout of
+ *  tools/ci and tools/lib, and merge-train.mjs imports tools/check. ci-leg-early-exit.test.mjs pins the two equal. */
+export const TRAIN_MARK = /<!-- merge-train (\{[^\n]*\}) -->/;
+
+/** A SPECULATIVE stacked train PR: a `train/` head, no `land` label, and a manifest that names the open train it sits
+ *  `onto` (merge-train.mjs isStackPr; the parity test pins the two on the same rows). The build skips such a PR, so a
+ *  red kick for it is wasted until a promote adds `land` (#10654 row 2). Pure. */
+export function speculativeStack(p) {
+  if (!String(p?.head?.ref || "").startsWith("train/")) return false;
+  if ((p?.labels || []).some((l) => (typeof l === "string" ? l : l?.name) === "land")) return false;
+  const m = TRAIN_MARK.exec(String(p?.body || ""));
+  if (!m) return false;
+  try { const j = JSON.parse(m[1]); return Number.isInteger(j?.onto) && j.onto > 0; } catch { return false; }
+}
+
 const WORKFLOW_PATH = ".github/workflows/ci.yml";
 const ACTIVE_RUN = new Set(["queued", "pending", "requested", "waiting", "in_progress"]);
 
@@ -153,6 +168,7 @@ export function watchRun({ env = process.env, pr, read = ciRunJobs, run = spawnS
   if (!identity) { log("::warning::train-red-watch: PR event identity unavailable; nothing kicked or cancelled"); return { act: "wait" }; }
   const gh = (args, opts) => ghSpawn(args, opts, run);
   let watch = identity.action === "reopened" ? null : identity;
+  let held = false;
   const end = now() + maxMs;
   for (;;) {
     if (!watch) {
@@ -162,7 +178,13 @@ export function watchRun({ env = process.env, pr, read = ciRunJobs, run = spawnS
     }
     const got = watch ? read(watch, gh) : null;
     const v = got ? watchVerdict(got.jobs) : { act: "wait" };
-    if (v.act === "kick" && currentPull(watch, gh)?.state === "open" && sameTrigger(watch, gh) && currentCiRun(watch, got, gh)) {
+    const pull = v.act === "kick" ? currentPull(watch, gh) : null;
+    if (pull?.state === "open" && speculativeStack(pull)) {
+      // #10654 row 2: the build ignores a speculative stack, so a kick now buys only a wasted screen. Keep watching:
+      // a promote adds `land` to this PR with no new event or run, and the promoted train is then kicked from here.
+      if (!held) log(`train-red-watch: ${v.red.name} concluded ${v.red.conclusion} on speculative stack #${pr}; no kick until it is promoted`);
+      held = true;
+    } else if (pull?.state === "open" && sameTrigger(watch, gh) && currentCiRun(watch, got, gh)) {
       const r = gh(kickArgs(watch.repo, pr));
       const kicked = r.status === 0;
       log(kicked ? `train-red-watch: ${v.red.name} concluded ${v.red.conclusion}; the train build is kicked (red=${pr}) and closes train #${pr}`

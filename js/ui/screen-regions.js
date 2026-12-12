@@ -278,7 +278,7 @@ window.ScreenRegions = (function () {
     create: homePart("#menu-create", "Studio and designer buttons"),
     utilities: homePart("#menu-secondary", "Settings and utilities"),
     info: homePart("#menu-meta", "Sound and notice"),
-  }, "div#overlay");
+  }, 'main#overlay:not([role="region"])');
 
   for (const [id, label] of Object.entries({
     continue: "Continue", daily: "Daily time trial", race: "Race", tt: "Time trial", vs: "Race a friend", season: "Season",

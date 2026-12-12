@@ -7,6 +7,7 @@ import { makeDom } from '../helpers/mini-dom.mjs';
 import { absSrc } from '../helpers/abs-src.mjs';
 import { screensStub } from '../helpers/screens-stub.mjs';
 import { loadDom } from '../helpers/dom-vm.mjs';
+import { gameSource } from '../helpers/game-source.mjs';
 const code = fs.readFileSync(new URL('../../js/ui/experience.js', import.meta.url), 'utf8');
 const ctx = vm.createContext({}); loadDom(ctx); vm.runInContext(code + ';globalThis.api=UiExperience;', ctx);
 test('Home solo practice stays in sync with the coach and does not offer goals requiring rivals', () => {
@@ -833,4 +834,74 @@ test('a cold Home garage Photo waits for homeReady, then opens; 20s, navigation 
     assert.equal(waiting, 0);
     assert.equal(opened.source, 'home');
   }
+});
+
+// #11112 (Gemini R13 G577/G551/G584): modals open at the top, settings jumps focus a summary, one <main> each.
+const rootFile = (p) => fs.readFileSync(new URL('../../' + p, import.meta.url), 'utf8');
+function layersVm() {
+  const nodes = new Map();
+  const sheet = (id) => {
+    const body = { scrollTop: 0 };
+    const node = { id, hidden: true, body, querySelectorAll: (sel) => (sel === '.sheet-body' ? [body] : []) };
+    nodes.set(id, node);
+    return node;
+  };
+  const document = { getElementById: (id) => nodes.get(id) || null, querySelectorAll: () => [], addEventListener() {},
+    documentElement: {}, body: { classList: { contains: () => false } } };
+  const local = { document, getComputedStyle: () => ({ zIndex: 'auto', visibility: 'visible' }), Log: { info() {}, warn() {} },
+    MutationObserver: class { observe() {} takeRecords() { return []; } } };
+  local.window = local; local.globalThis = local;
+  vm.createContext(local);
+  vm.runInContext(rootFile('js/ui/layers.js'), local, { filename: absSrc('js/ui/layers.js') });
+  return { Screens: local.Screens, sheet };
+}
+test('#11112 G577: career overlays, #howtoplay and #vsfriend reopen with .sheet-body at scrollTop 0', () => {
+  const { Screens, sheet } = layersVm();
+  for (const id of ['career', 'career-offers', 'career-history', 'career-guide', 'howtoplay', 'vsfriend']) {
+    const el = sheet(id);
+    Screens.go(id); el.body.scrollTop = 420;
+    Screens.go(id, true); assert.equal(el.body.scrollTop, 420, id + ': hiding keeps the box untouched');
+    Screens.go(id); assert.equal(el.body.scrollTop, 0, id + ': reopen starts at the top');
+    el.body.scrollTop = 99; Screens.go(id); assert.equal(el.body.scrollTop, 99, id + ': an already-open sheet is not yanked');
+  }
+  const other = sheet('select'); Screens.go('select'); other.body.scrollTop = 50; Screens.go('select', true); Screens.go('select');
+  assert.equal(other.body.scrollTop, 50, 'unlisted screens keep their scroll');
+});
+test('#11112 G577: every #howtoplay door opens through Screens.go; the lobby resets scroll on open and on each step', () => {
+  const game = gameSource(), lobby = rootFile('js/net/lobby.js');
+  const show = lobby.slice(lobby.indexOf('function show(step)'), lobby.indexOf('const shownStep'));
+  const reset = /Screens\.scrollTop\(e\.screen\)/;
+  assert.deepEqual([(game.match(/Screens\.go\("howtoplay"\)/g) || []).length, /els\.howtoplay\.hidden = false/.test(game),
+    reset.test(show), /e\.screen\.hidden = false; if \(typeof Screens !== "undefined" && Screens\.scrollTop\) Screens\.scrollTop\(e\.screen\);/.test(lobby),
+    /was = shownStep\(e\)[\s\S]*if \(was !== e\[step\] && e\.screen/.test(show)],
+    [3, false, true, true, true], 'howtoplay via Screens.go; lobby resets on open and on a step CHANGE only (a re-show keeps the place)');
+});
+test('#11112: openSettingsPage focuses the fold <summary>, not the <details>', () => {
+  const line = gameSource().split('\n').find((l) => l.trim().startsWith('openSettingsPage: (page, fold)'));
+  const body = line.slice(line.indexOf('=>') + 2).trim().replace(/,$/, '');
+  const summary = { focused: 0, focus() { this.focused++; } };
+  const details = { tagName: 'DETAILS', open: false, focused: 0, focus() { this.focused++; }, scrollIntoView() {},
+    querySelector: (sel) => (sel === ':scope > summary' ? summary : null) };
+  const leaf = { tagName: 'BUTTON', focused: 0, focus() { this.focused++; }, scrollIntoView() {}, parentElement: { tagName: 'DIV' } };
+  const fn = vm.runInNewContext(`(page, fold) => ${body}`, { openSettings() {}, settingsNav: { showDirect() {} }, $: (id) => ({ d: details, b: leaf })[id] }, { filename: 'vm-snippet:openSettingsPage' });
+  fn('controls', 'd'); fn('controls', 'b');
+  assert.deepEqual([details.open, summary.focused, details.focused, leaf.focused], [true, 1, 0, 1], 'the summary takes focus; a non-details target still takes it itself');
+});
+test('#11112 G551: the tyre-heat drill button and result sit inside the page <main>', () => {
+  const html = rootFile('learn/tyre-heat/index.html');
+  const main = html.slice(html.indexOf('<main'), html.indexOf('</main>'));
+  assert.deepEqual([(html.match(/<main\b/g) || []).length, ...['lab', 'launch-tyre-heat-drill', 'tyre-heat-drill-result'].map((id) => main.includes(`id="${id}"`))], [1, true, true, true]);
+});
+test('#11112 G584: #adv-more keeps the native <summary> role', () => {
+  const tag = rootFile('index.html').match(/<summary id="adv-more"[^>]*>/)[0];
+  assert.doesNotMatch(tag, /\srole=/);
+});
+test('#11112 G584: the static shell has exactly one <main>, the title #overlay, and screen-regions roots there', () => {
+  const html = rootFile('index.html').replace(/<!--[\s\S]*?-->/g, '');
+  // The companion's palette (css/screen-arranger.css) must never match the game shell's <main id="overlay"> (review of #11137).
+  const css = fs.readdirSync(new URL('../../css/', import.meta.url)).map((f) => rootFile('css/' + f).replace(/\/\*[\s\S]*?\*\//g, '')).join('\n');
+  assert.deepEqual([(html.match(/<main\b/g) || []).length, (html.match(/role="main"/g) || []).length,
+    /<main id="overlay"[^>]*aria-label="Title menu">/.test(html), /\}, 'main#overlay:not\(\[role="region"\]\)'\);/.test(rootFile('js/ui/screen-regions.js')),
+    /<main id="overlay" role="region"/.test(rootFile('overlay.html')), css.match(/main#overlay(?!\[role="region"\])/g)],
+    [1, 0, true, true, true, null], 'one <main> (the title #overlay), no role duplicate; the home-style root and every css/ main#overlay skip only the OBS companion\'s main');
 });

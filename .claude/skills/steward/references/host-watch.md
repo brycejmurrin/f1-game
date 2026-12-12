@@ -35,7 +35,7 @@ opened (every `claude/audit-*` PR, 45 of 45 calls on 2026-11-09/10; no other PR 
 unsubscribe other PRs to "free" it. Use step 1 above and say so in the Hand-off block. Then at most one timed check-in of 50 minutes or less, re-armed
 only after a state change (AGENTS.md rule 13), and none while a subscription works: a wake after an hour
 of idle re-reads the whole context (measured $3–10 a wake, against $0.25–0.60 inside the hour;
-`docs/notes/ORCHESTRATION-REVIEW-2026-11-11.md` rank 9).
+`docs/archive/notes/ORCHESTRATION-REVIEW-2026-11-11.md` rank 9).
 
 ## Codex and Cursor
 

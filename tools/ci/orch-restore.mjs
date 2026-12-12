@@ -32,7 +32,7 @@ import { ghExec } from "../lib/gh-cli.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseOrchestratorBlocks, newestBlock, isArchived, trustedAuthor } from "./lib/roles.mjs";
+import { parseOrchestratorBlocks, newestBlock, isArchived, trustedAuthor, blockScope, scopeBlocks } from "./lib/roles.mjs";
 import { sessionsFrom } from "./child-health.mjs";
 import { BUS_DESTINATION, busActorKey, matchesBusDestination } from "./lib/bus-routing.mjs";
 
@@ -83,12 +83,12 @@ export function parseNeeds(body) {
 const newestBlockText = (body) => [...String(body || "").matchAll(/```orchestrator[ \t]*\n([\s\S]*?)```/g)].pop()?.[1] || "";
 
 /** The comment carrying the newest ```orchestrator block, and that block; a comment by a non-Board login (#10511 H5-1)
- *  is never one. Pure. */
-export function newestRotation(comments) {
+ *  is never one, nor a block of another account than `scope`'s (lib/roles.mjs blockScope; null: any). Pure. */
+export function newestRotation(comments, scope = null) {
   let best = null;
   for (const c of comments || []) {
     if (!trustedAuthor(c?.user?.login)) continue;
-    const { blocks } = parseOrchestratorBlocks([String(c?.body || "")]);
+    const blocks = scopeBlocks(parseOrchestratorBlocks([String(c?.body || "")]).blocks, scope);
     const b = newestBlock(blocks);
     if (b && (!best || (Date.parse(b.at) || 0) >= (Date.parse(best.block.at) || 0))) best = { comment: c, block: b };
   }
@@ -120,8 +120,8 @@ export function sessionRows(rows) {
 }
 
 /** status-board's state.json from the two issues' comments. `prev` (the old state.json) lends screens and notes. Pure. */
-export function restoreState({ boardComments = [], needsComments = [], prev = {}, now = Date.now() }) {
-  const rot = newestRotation(boardComments);
+export function restoreState({ boardComments = [], needsComments = [], prev = {}, now = Date.now(), scope = null }) {
+  const rot = newestRotation(boardComments, scope);
   const handoff = findHandoff(boardComments);
   const mirror = findMirror(boardComments);
   const needs = findNeeds(needsComments);
@@ -246,7 +246,7 @@ export function main(argv, { log = console.log, warn = console.error, get = ghGe
       needsComments = issueComments(NEEDS_ISSUE, { get, now });
     }
     if (!opt.offline && !opt.bus) busComments = issueComments(BUS_ISSUE, { days: null, get, now });
-    if (busComments !== undefined) bus = restoreBus(busComments, env.CLAUDE_CODE_REMOTE_SESSION_ID || newestRotation(boardComments)?.block.session, now);
+    if (busComments !== undefined) bus = restoreBus(busComments, env.CLAUDE_CODE_REMOTE_SESSION_ID || newestRotation(boardComments, blockScope({ env }))?.block.session, now);
   } catch (e) { warn(`orch-restore: bus or GitHub read failed: ${String(e.message).split("\n")[0]}`); return 3; }
   if (opt.busOnly && !bus) { warn("orch-restore: --bus-only needs --bus when offline"); return 2; }
 
@@ -262,7 +262,7 @@ export function main(argv, { log = console.log, warn = console.error, get = ghGe
     return 0;
   }
   const prev = readJson(at("state.json"), {});
-  const r = restoreState({ boardComments, needsComments, prev, now });
+  const r = restoreState({ boardComments, needsComments, prev, now, scope: blockScope({ env }) });
   if (r.mirror) { fs.writeFileSync(at("OVERNIGHT.md"), String(r.mirror.body)); wrote.push("OVERNIGHT.md"); }
   if (r.needs) { fs.writeFileSync(at("needs-body.md"), String(r.needs.body)); wrote.push("needs-body.md"); }
   fs.writeFileSync(at("state.json"), JSON.stringify(r.state, null, 2) + "\n"); wrote.push("state.json");

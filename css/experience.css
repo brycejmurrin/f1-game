@@ -216,7 +216,8 @@
   #photo-frame-editor::backdrop { background: var(--carbon); }
   #pfe-stage { position: absolute; inset: 0; touch-action: none; cursor: grab; outline: none; }
   #pfe-stage:active { cursor: grabbing; }
-  #pfe-stage:focus-visible { box-shadow: inset 0 0 0 var(--r-xs) var(--red); }
+  /* forced-colors drops box-shadow but paints a transparent outline in a system colour (#11005 G314). */
+  #pfe-stage:focus-visible { outline: 2px solid transparent; outline-offset: -2px; box-shadow: inset 0 0 0 var(--r-xs) var(--red); }
   #pfe-bar {
     position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); width: min(100%, 44rem);
     display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: calc(var(--gap) / 2) var(--gap);
