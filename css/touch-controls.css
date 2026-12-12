@@ -721,6 +721,15 @@ body.steer-touch #btn-brake { bottom: calc(16px + var(--sab)); }
     body:not(.desktop) .dock .steerbtn,
     body.desktop .dock .steerbtn { font-size: max(calc(var(--hold) * 0.3), calc(var(--touch-label-floor) / var(--touch-label-z, 1))); }
   }
+  /* BOOST / OT / AERO alone take the compact hold up to 400 tall: the owner's
+     852x393 iPhone 15 and the 844x390 cell sat above the 380 bound, so the tap
+     group sized to the 72px base hold (#11108). Only the group: moving the whole
+     tier to 400 shrank the pedals and destabilised the HUD fit there (ui-scale
+     cells A and D, train #11195). --hold inherits, so the group's value wins. */
+  @media (max-height: 400px) {
+    body:not(.desktop) #grp-taps,
+    body.desktop .dock #grp-taps { --hold: max(64px, calc(24px / max(1, var(--hud-btn-scale)))); }
+  }
 
   /* ---- THE INSTRUMENT CLUSTER ----
      The readouts were one 467px-wide ROW — gear, speed, energy, OVERTAKE, AERO
