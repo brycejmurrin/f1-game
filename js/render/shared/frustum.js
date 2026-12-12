@@ -116,6 +116,10 @@ const Frustum = (function () {
       }
     }
     const buckets = new Map();
+    // ChunkBins owns the cell key (call-time read: it loads after this file).
+    // The inline twin serves only a test that loads frustum.js alone;
+    // frustum-buckets.test.mjs pins the two equal.
+    const CB = typeof ChunkBins !== "undefined" ? ChunkBins : null;
     for (let i = 0; i < n; i++) {
       const b = i * 16, x = matrices[b + 12], y = matrices[b + 13], z = matrices[b + 14];
       const m0 = matrices[b], m1 = matrices[b + 1], m2 = matrices[b + 2];
@@ -139,9 +143,9 @@ const Frustum = (function () {
         if (wy - ey > y0) y0 = wy - ey; if (wy + ey < y1) y1 = wy + ey;
         if (wz - ez > z0) z0 = wz - ez; if (wz + ez < z1) z1 = wz + ez;
       }
-      const key = (Math.floor(x / cell) + 1024) * 4096 + (Math.floor(z / cell) + 1024);
+      const key = CB ? CB.key(CB.cellOf(x, cell), CB.cellOf(z, cell)) : (Math.floor(x / cell) + 1024) * 4096 + (Math.floor(z / cell) + 1024);
       let bk = buckets.get(key);
-      if (!bk) buckets.set(key, (bk = { idx: [], mn: [Infinity, Infinity, Infinity], mx: [-Infinity, -Infinity, -Infinity] }));
+      if (!bk) buckets.set(key, (bk = { key, idx: [], mn: [Infinity, Infinity, Infinity], mx: [-Infinity, -Infinity, -Infinity] }));
       bk.idx.push(i);
       const mn = bk.mn, mx = bk.mx;
       if (x0 < mn[0]) mn[0] = x0; if (x1 > mx[0]) mx[0] = x1;

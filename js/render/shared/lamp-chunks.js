@@ -15,6 +15,8 @@ const LampChunks = (function () {
   // game.js rationale quote this number — change it there and they follow.
   // Eval-time read: tools/manifest.cjs HARD_EDGES (light-budget.js first).
   const CAP = LightBudget.CHUNK;
+  // buildGrid's default extent bound: TLX's lampGridGridTex edge (tlx.js LG_G).
+  const GRID_MAX = 256;
 
   // 0..1 knob -> effective cap. Verbatim the shipped GLX formula: a partial
   // knob shrinks the set (floor 8 keeps a chunk from losing its own lamp),
@@ -263,7 +265,8 @@ const LampChunks = (function () {
   // over the nearest-first lists so each chunk's nearest lamps come first,
   // de-duplicated, capped at the table's cap — appended to a copy of the
   // table's concat. `concat` is the table's own array when nothing collides.
-  function buildGrid(table, chunks) {
+  // maxW (optional, default GRID_MAX): an extent past it refuses unallocated.
+  function buildGrid(table, chunks, maxW) {
     const nc = chunks.length;
     let gx0 = Infinity, gz0 = Infinity, gx1 = -Infinity, gz1 = -Infinity;
     for (let c = 0; c < nc; c++) {
@@ -279,6 +282,11 @@ const LampChunks = (function () {
     }
     if (!(gx1 >= gx0)) return { gw: 1, gh: 1, gx0: 0, gz0: 0, data: new Uint32Array(2), concat: table.concat };
     const gw = gx1 - gx0 + 1, gh = gz1 - gz0 + 1;
+    // Refuse before allocating: one far-outlier chunk would size gw*gh arrays
+    // that blitGrid / setLampGrid then throw away (gw/gh > the grid texture).
+    // `data: null` with the true extent reads as "does not fit" downstream.
+    const lim = maxW > 0 ? maxW : GRID_MAX;
+    if (gw > lim || gh > lim) return { gw, gh, gx0, gz0, data: null, concat: table.concat, refused: true };
     const data = new Uint32Array(gw * gh * 2);
     // First chunk per cell (index + 1; 0 = empty), and the extra members of
     // any shared cell.

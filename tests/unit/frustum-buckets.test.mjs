@@ -211,3 +211,31 @@ test("sheared and composed nonuniform transforms keep boundary geometry visible"
     assert.equal(Frustum.aabbInFrustum(planes, cell.mn, cell.mx), false, "negative control: wholly outside still culls");
   }
 });
+
+// ── #11258 m2: the bucket key is ChunkBins' key, read at call time ───────────
+// ChunkBins (chunk-bins.js) is the stated single home of the cell key; the
+// inline twin in frustum.js only serves a frustum.js loaded alone.
+test("bucketInstances keys each cell through ChunkBins.key(cellOf(x), cellOf(z))", () => {
+  const ChunkBins = new Function(readFileSync(join(ROOT, "js/render/shared/chunk-bins.js"), "utf8") + "; return ChunkBins;")();
+  const src = readFileSync(join(ROOT, "js/render/shared/frustum.js"), "utf8");
+  const WithBins = new Function("ChunkBins", src + "; return Frustum;")(ChunkBins);
+  const pts = [[0, 0], [71.9, -0.1], [-500, 300], [8000, -8000], [-73, 145]];
+  const mats = new Float32Array(pts.length * 16);
+  pts.forEach(([x, z], i) => mats.set(matrix(0, 0, 1, [x, 0, z]), i * 16));
+  for (const cell of [72, 10]) {
+    const want = new Set(pts.map(([x, z]) => ChunkBins.key(ChunkBins.cellOf(Math.fround(x), cell), ChunkBins.cellOf(Math.fround(z), cell))));
+    const got = WithBins.bucketInstances(mats, pts.length, new Float32Array(CUBE), cell);
+    assert.deepEqual(new Set(got.map((b) => b.key)), want, `cell ${cell}: keys are ChunkBins keys`);
+    for (const b of got) {
+      const m = b.idx[0] * 16;
+      assert.equal(b.key, ChunkBins.key(ChunkBins.cellOf(mats[m + 12], cell), ChunkBins.cellOf(mats[m + 14], cell)));
+    }
+    // The standalone inline twin agrees (a drift in either fails here).
+    const alone = Frustum.bucketInstances(mats, pts.length, new Float32Array(CUBE), cell);
+    assert.deepEqual(alone.map((b) => b.key), got.map((b) => b.key), `cell ${cell}: inline twin equals ChunkBins`);
+  }
+  // Call-time read, not a copy: a ChunkBins with another packing moves the keys.
+  const Spy = { cellOf: (v, c) => Math.floor(v / c) + 7, key: (gx, gz) => gx * 100000 + gz };
+  const spied = new Function("ChunkBins", src + "; return Frustum;")(Spy).bucketInstances(mats, 1, new Float32Array(CUBE), 72);
+  assert.equal(spied[0].key, 7 * 100000 + 7);
+});
