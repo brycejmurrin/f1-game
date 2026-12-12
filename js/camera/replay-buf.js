@@ -393,6 +393,15 @@ const ReplayBuf = (function () {
       return true;
     }
     function isScrubbing() { return scrubbing; }
+    // PLAY at t1 restarts from t0 (#11165).
+    function togglePlay() {
+      if (!scrubbing || sheetBusy) return false;
+      flushScrubInput();
+      scrubPlaying = !scrubPlaying;
+      if (scrubPlaying) { const w = windowInfo(); if (scrubT >= w.t1 - 1e-9) apply(w.t0); }
+      paintDock();
+      return scrubbing && scrubPlaying;
+    }
     function lastTag() {
       return tags.length ? tags[tags.length - 1] : null;
     }
@@ -539,12 +548,7 @@ const ReplayBuf = (function () {
           document.getElementById("pm-replay")?.focus();
         }
       };
-      dock.querySelector("#pm-replay-play").onclick = () => {
-        if (sheetBusy) return;
-        flushScrubInput();
-        scrubPlaying = !scrubPlaying;
-        paintDock();
-      };
+      dock.querySelector("#pm-replay-play").onclick = togglePlay;
       dock.querySelector("#pm-replay-prev").onclick = () => stepFrame(-1);
       dock.querySelector("#pm-replay-next").onclick = () => stepFrame(1);
       dock.querySelector("#pm-replay-last").onclick = () => { if (!sheetBusy) { jumpLastTag(); paintDock(); } };
@@ -665,7 +669,7 @@ const ReplayBuf = (function () {
     return {
       sample, clear, release, breakTimeline, reset, pushTag, window: windowInfo, at,
       beginScrub, apply, endScrub, contactSheet, cancelContactSheet, isScrubbing, lastTag, jumpLastTag, tags: tagsOf,
-      tickScrub, stepFrame, adjacentFrame, status: statusOf,
+      tickScrub, stepFrame, togglePlay, adjacentFrame, status: statusOf,
       refreshButton, ensureButton,
       onRaceStart, onTick, onPause,
     };

@@ -6,6 +6,7 @@ const HudArrange = (() => {
   const TOUCH_CARRIED = ["ot", "aero", "bb"];
   const MIN_CLASH = 3; // px of overlap on BOTH axes before a pair is a clash (touching is not)
   const FIT_GAP = 6;
+  const PEDALS = ["#btn-brake", "#btn-throttle"];   // the toolbar never parks on these while a slot clears them
   const CONTROL_REFERENCES = [
     ["#pedals", "Brake / Gas edge", ["#btn-brake", "#btn-throttle"]],
     ["#steering", "Steering edge", ["#btn-steer-left", "#btn-steer-right"]],
@@ -81,6 +82,9 @@ const HudArrange = (() => {
     }
     return out;
   }
+  /** Pure: the Issues audit — clashes among rects whose piece shows in the race. `valueOf(id)` is its visibility
+   *  value; an "off" piece is only an Arrange preview (shipped phone SPEED / GEAR / STRATEGY / INPUTS, #11129). */
+  const auditPairs = (rects, valueOf, min) => clashes(rects.filter(r => valueOf(r.id) !== "off"), min);
 
   function fits(rect, zone, obstacles, gap = FIT_GAP) {
     return rect.l >= zone.l && rect.r <= zone.r && rect.t >= zone.t && rect.b <= zone.b && obstacles.every(o =>
@@ -114,8 +118,9 @@ const HudArrange = (() => {
   /** Pure: where the w x h toolbar docks inside `bounds` ({left, top, right, bottom}, the safe box) given the
    *  painted rects [{id, l, t, r, b}] and the selected id. Six EDGE slots only (top / bottom x centre / left /
    *  right): the old middle slot sat over the car and, for one rectangle, can never cover less of it than an edge.
-   *  Ranked, in order: the least area of the SELECTED widget covered (the player is judging it, #5198); the least
-   *  other HUD covered; the far side from the selected widget. Returns {l, t}. */
+   *  Ranked, in order: the least BRAKE / GAS covered (the pedals the layout is judged against, #11129); the least
+   *  area of the SELECTED widget covered (the player is judging it, #5198); the least other HUD covered; the far
+   *  side from the selected widget. Returns {l, t}. */
   function barSlot(bounds, w, h, rects, sel) {
     const W = bounds.right - bounds.left;
     const cx = bounds.left + (W - w) / 2, top = bounds.top, bottom = bounds.bottom - h;
@@ -129,10 +134,10 @@ const HudArrange = (() => {
     const area = (q, r) => Math.max(0, Math.min(q.l + w, r.r) - Math.max(q.l, r.l)) * Math.max(0, Math.min(q.t + h, r.b) - Math.max(q.t, r.t));
     let best = slots[0], bestKey = null;
     for (const q of slots) {
-      let other = 0;
-      for (const r of list) if (r && r !== own) other += area(q, r);
+      let other = 0, pedal = 0;
+      for (const r of list) if (r && r !== own) { const a = area(q, r); other += a; if (PEDALS.includes(r.id)) pedal += a; }
       const near = own ? -Math.hypot(q.l + w / 2 - (own.l + own.r) / 2, q.t + h / 2 - (own.t + own.b) / 2) : 0;
-      const key = [own ? area(q, own) : 0, other, near];
+      const key = [pedal, own ? area(q, own) : 0, other, near];
       let better = !bestKey;
       for (let i = 0; !better && i < key.length; i++) { if (key[i] !== bestKey[i]) { better = key[i] < bestKey[i]; break; } }
       if (better) { best = q; bestKey = key; }
@@ -897,7 +902,7 @@ const HudArrange = (() => {
     }
     function markClashes(rects) {
       rects = rects || rectsNow();
-      const pairs = clashes(sampleUndo.length ? rects.filter(r => visibility(r.id)?.value !== "off") : rects);
+      const pairs = auditPairs(rects, id => visibility(id)?.value);
       const hot = new Set();
       for (const [a, b] of pairs) { hot.add(a); hot.add(b); }
       for (const [id, , sel] of ELEMENTS) {
@@ -1799,6 +1804,6 @@ const HudArrange = (() => {
 
   // Test seams: every member but create (tests/unit/hud-arrange.test.mjs;
   // TOUCH_CARRIED also tests/specs/hud-layout.spec.js). Runtime reads only create.
-  return Object.freeze({ STEP, MIN_CLASH, BAR_H, TOUCH_CARRIED, dragTo, pinchTo, stepSize, paintedSize, clashes, barSlot, fitBox, create });
+  return Object.freeze({ STEP, MIN_CLASH, BAR_H, TOUCH_CARRIED, dragTo, pinchTo, stepSize, paintedSize, clashes, auditPairs, barSlot, fitBox, create });
 })();
 Object.freeze(HudArrange);

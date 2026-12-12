@@ -422,6 +422,69 @@ test('audit: optics stops scheduling when paused and responds to motion preferen
   assert.equal(ctx.window.animate,true,'explicit motion override wins over later OS changes');
 });
 
+// #11160: a tiny DOM stand-in that records every src/href a visor-lab script assigns.
+function visorDom(assigned){
+  const els=new Map(),attrs=el=>el._attrs;
+  const make=()=>{const el={_attrs:{},style:{setProperty(){}},children:[],dataset:{},hidden:false,disabled:false,textContent:'',value:'',
+    setAttribute(k,v){attrs(el)[k]=String(v);if(k==='src'||k==='href')assigned.push(String(v));},getAttribute:k=>attrs(el)[k]??null,
+    removeAttribute(k){delete attrs(el)[k];},addEventListener(){},querySelectorAll:()=>[],querySelector:()=>make(),append(...c){el.children.push(...c);pick();},
+    replaceChildren(...c){el.children=c;pick();},classList:{toggle(){}},scrollIntoView(){}};
+    // A select shows its first option until a matching value is set.
+    const pick=()=>{if(!el.children.some(c=>c.value===el.value))el.value=el.children[0]?.value??'';};
+    for(const k of ['src','href'])Object.defineProperty(el,k,{get:()=>attrs(el)[k]??'',set:v=>el.setAttribute(k,v)});
+    return el;};
+  return {els,document:{getElementById:id=>{if(!els.has(id))els.set(id,make());return els.get(id);},createElement:()=>make(),body:make()},
+    Image:class{set src(v){assigned.push(String(v));this._s=v;}get src(){return this._s;}decode(){return Promise.resolve();}},
+    Option:class{constructor(text,value){this.text=text;this.value=value;}}};
+}
+const settle=async()=>{for(let i=0;i<6;i++)await new Promise(resolve=>setImmediate(resolve));};
+
+test('#11160 m1: every optics.html src/href exists or is an exporter alias behind the soft fallback', () => {
+  const dir=path.join(root,'examples/visor-lab'),html=fs.readFileSync(path.join(dir,'optics.html'),'utf8');
+  const exporter=fs.readFileSync(path.join(root,'tools/shot/visor-lab-export.mjs'),'utf8');
+  const aliases=new Set([...exporter.matchAll(/\['[^']+','(visor-[a-z-]+\.(?:js|css))'\]/g)].map(m=>m[1]));
+  const refs=[...html.matchAll(/\s(?:src|href)="([^"]+)"/g)].map(m=>m[1]);
+  assert.ok(refs.length>=7,'tags found');
+  const missing=refs.filter(ref=>!fs.existsSync(path.join(dir,ref)));
+  assert.deepEqual(missing.filter(ref=>!aliases.has(ref)),[],'a missing file is only an exporter alias');
+  // The fallback: with the aliases absent the page names the export command and throws nothing.
+  const main=html.slice(html.indexOf("<script>",html.indexOf('visor-droplets.js'))+8,html.lastIndexOf('</script>'));
+  const dom=visorDom([]);
+  vm.runInContext(main,vm.createContext({document:dom.document,window:{}}),{filename:path.join(dir,'optics.html')});
+  assert.ok(dom.els.get('scene-status').textContent.includes('node tools/shot/visor-lab-export.mjs'),'the fallback names the export command');
+});
+
+test('#11160 m2: a poisoned shots.json file or thumb is never assigned to src or href', async () => {
+  const src=fs.readFileSync(path.join(root,'examples/visor-lab/app.js'),'utf8');
+  const run=async file=>{
+    const assigned=[],dom=visorDom(assigned),scene='bahrain-day-dry';
+    const shots={verdict:'PASS',requestedBackend:'glx',source:{sha:'0'.repeat(40),fingerprint:'0'.repeat(64)},
+      scenes:[{id:scene,label:'S',track:'bahrain',tod:'day',weather:'dry',note:''}],captures:[{scene,variant:'off',file,thumb:file}]};
+    const ctx=vm.createContext({document:dom.document,Image:dom.Image,matchMedia:()=>({matches:false}),Map,Promise,Error,
+      fetch:async()=>({ok:true,json:async()=>shots})});
+    vm.runInContext(src,ctx,{filename:path.join(root,'examples/visor-lab/app.js')});await settle();return assigned;
+  };
+  assert.ok((await run('images/bahrain-day-dry--off.webp')).includes('images/bahrain-day-dry--off.webp'),'control: a clean path is assigned');
+  for(const bad of ['https://evil.example/x.webp','../x.webp','images/../../x.webp','javascript:alert(1)']){
+    const assigned=await run(bad);
+    assert.equal(assigned.some(v=>v.includes(bad)||v.includes('..')),false,`${bad} reached ${JSON.stringify(assigned)}`);
+  }
+});
+
+test('#11160 m3: zero eligible comparison pairs leave no src and no download href', async () => {
+  const src=fs.readFileSync(path.join(root,'examples/visor-lab/comparisons.js'),'utf8');
+  const assigned=[],dom=visorDom(assigned),file=c=>'comparison-images/'+c.repeat(64)+'.webp';
+  const pair={id:'p',title:'P',width:16,height:9,a:{file:file('a'),label:'A'},b:{file:file('b'),label:'B'},selection:{race:'monza'}};
+  const ctx=vm.createContext({document:dom.document,Image:dom.Image,Option:dom.Option,innerWidth:1200,Promise,Error,JSON,Number,Math,Set,String,
+    fetch:async()=>({ok:true,json:async()=>({version:1,pairs:[pair]})})});
+  vm.runInContext(src,ctx,{filename:path.join(root,'examples/visor-lab/comparisons.js')});await settle();
+  assert.equal(dom.els.get('b').getAttribute('src'),file('b'),'the pair was shown first');
+  vm.runInContext('pairs=[];refreshFilters();',ctx);await settle();
+  for(const id of ['a','b'])assert.equal(dom.els.get(id).getAttribute('src'),null,id+' src cleared');
+  for(const id of ['download-a','download-b'])assert.equal(dom.els.get(id).getAttribute('href'),null,id+' href cleared');
+  assert.equal(dom.els.get('label-b').textContent,'B');
+});
+
 test('audit: M8 capture explicitly selects GLX and closes the browser after navigation failure', async () => {
   const code=fs.readFileSync(path.join(root,'spike/capture-m8.mjs'),'utf8');
   const shot=code.slice(code.indexOf('async function shot('),code.indexOf('const srv ='));

@@ -88,6 +88,7 @@ const Director = (function () {
     Log.info("game", "Director.create");
     let wall = 0, lastCut = -1e9, cuts = 0, onAirShot = null, subject = null;
     let ownCamera = null, autoSpectate = true, forcedTv = false, prevMode = -1;
+    const TV_OWNER = {};   // auto-spectate's picture owner, priority 0: XR (100) keeps its view (#11165)
     let spectating = false, presentation = null, presentationRequested = false;
     const scratchEye = [0, 0, 0], scratchTgt = [0, 0, 0];
     const bankScratch = { dy: 0, roll: 0 };
@@ -107,12 +108,14 @@ const Director = (function () {
     // decideCut's argument, reused: past SHOT_MIN_S it is asked every frame until a cut (#7678).
     const _cutSt = { wall: 0, lastCut: 0, cuts: 0, onAirShot: null, subject: null, vScale: 1, running: null };
     const _playerRow = [{ key: null, prog: 0, speed: 0 }];
+    // Retired, flagged or in the pit lane: never on air (#11165).
+    const offAir = (c) => c.retired || c.finished || (!!c.pitState && c.pitState !== "none");
     function runningList() {
       const cars = G.cars || [];
       let n = 0;
       for (let i = 0; i < cars.length; i++) {
         const c = cars[i];
-        if (!c || c.retired || c.finished) continue;
+        if (!c || offAir(c)) continue;
         let r = runRows[n];
         if (!r) { r = { key: null, prog: 0, speed: 0 }; runRows[n] = r; }
         r.key = c; r.prog = c.prog || 0; r.speed = c.speed || 0;
@@ -129,19 +132,13 @@ const Director = (function () {
       // A manual handoff returns to the player's car, possibly far from this shot.
       if (released && snap && G.snapGameCam) G.snapGameCam();
     }
-    /* A CUT SOLVES ONE-SHOT; HOLDING A SHOT SOLVES WITH THE FRAME'S dt.
-       vantage.js eases the corner side of heli/side/cinematic through
-       CamFeel.follow ("a hard sign flip teleported the eye ~36 m") — but only
-       when the solve carries a dt, and this one never did, so mid-shot every
-       curvature sign flip jumped the HELI eye ~24-36 m and TV SIDE ~28-50 m in
-       one frame. dt 0 on a cut keeps the cut whole (every follow lands on its
-       target); `snap` lets the speed-open terms start where they belong.
-       The subject pose is the INTERPOLATED one the car body is drawn at
-       (G.camPoseOf, read after the physics step — game.js ticks this after it):
-       the raw 60 Hz car.s/px/head held-then-jumped on a 90/120 Hz display.
-       The follows run under CamFeel.scoped("tv:"): the player's own rig keeps
-       solving (TV falls to the chase branch) and shared keys like "chaseBend"
-       would otherwise be damped toward two different cars on alternate calls. */
+    /* A CUT SOLVES ONE-SHOT; A HELD SHOT SOLVES WITH THE FRAME'S dt, so
+       vantage.js's CamFeel.follow eases each curvature sign flip (without dt the
+       HELI eye jumped ~24-36 m, TV SIDE ~28-50 m). dt 0 keeps a cut whole; `snap`
+       starts the speed-open terms in place. The pose is the INTERPOLATED one the
+       body is drawn at (G.camPoseOf, after the physics step): raw 60 Hz car.s
+       held-then-jumped at 90/120 Hz. CamFeel.scoped("tv:") keeps shared keys
+       ("chaseBend") from damping toward two cars: the player's rig still solves. */
     function applyShot(car, shot, dt, cut) {
       if (!car || !G.track || !G.camVantage) return false;
       const extra = _shotExtra;   // pooled: vantage reads it synchronously and keeps no reference
@@ -177,7 +174,7 @@ const Director = (function () {
       const i = camIdx("tv");
       if (i < 0 || !G.setCamMode) return;
       prevMode = G.camMode;   // reset() hands the player's own camera back
-      G.setCamMode(i, { persist: false });
+      G.setCamMode(i, { persist: false, owner: TV_OWNER });
       forcedTv = true;
     }
     function updateCamera(dt) {
@@ -213,13 +210,13 @@ const Director = (function () {
       wall += dt > 0 ? dt : 0;
       // Dwell: decideCut is null before SHOT_MIN_S, so a live subject on a held
       // shot only needs its pose refreshed — skip the field scan + sort.
-      if (subject && onAirShot && !subject.retired && !subject.finished && wall - lastCut < SHOT_MIN_S) {
+      if (subject && onAirShot && !offAir(subject) && wall - lastCut < SHOT_MIN_S) {
         applyShot(subject, onAirShot, dt, false);
         return;
       }
       const running = runningList();
       // A subject that retired or took the flag leaves the shot now, not after SHOT_MAX_S.
-      if (subject && (subject.retired || subject.finished) && running.length) {
+      if (subject && offAir(subject) && running.length) {
         subject = null; onAirShot = null; lastCut = -1e9;
       }
       // Empty field (solo retire / everyone flagged): fall back to the player so
@@ -273,8 +270,8 @@ const Director = (function () {
       if (presentation) { presentation.stop(); presentation = null; }
       presentationRequested = false;
       wall = 0; lastCut = -1e9; cuts = 0; onAirShot = null; subject = null;
-      // Auto-spectate forced "tv" non-persistently; the next race starts on the player's mode.
-      if (forcedTv && prevMode >= 0 && modeId() === "tv" && G.setCamMode) G.setCamMode(prevMode, { persist: false });
+      // Releasing auto-spectate's owner hands back the camera under it.
+      if (forcedTv && G.setCamMode) G.setCamMode(prevMode, { owner: TV_OWNER, release: true });
       forcedTv = false; spectating = false; prevMode = -1; clearDbg();
     }
     function status() {

@@ -310,6 +310,12 @@ body.lt-open .touchbtn { display: none; }
      what the comment above this rule has always asked for. */
   pointer-events: none;
 }
+/* Light theme: --text turns dark, so the near-black box above put dark ink on
+   dark (#11125). The banner takes the theme's opaque light plate instead. */
+:root[data-ui-theme="light"] #ios-install { background: var(--plate-strong); }
+@media (prefers-color-scheme: light) {
+  :root[data-ui-theme="system"] #ios-install { background: var(--plate-strong); }
+}
 /* Click-through alone still HID title buttons under the box (390x664: SETTINGS, CONTROLLER, HOW TO
    PLAY, SAVES; 1280x720: SAVES). Wide screens: sit bottom-left, clear of the right-hand button column.
    Tall screens: the title reserves the banner's height (--ios-install-h, measured by

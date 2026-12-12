@@ -296,6 +296,48 @@ test("RTC disconnects instead of dropping reliable events when its inbox overflo
   }
 });
 
+test("closePc leaves no live handler: a channel message after close delivers nothing (#11168)", () => {
+  class FakePC {
+    constructor() {
+      this.connectionState = "new";
+      this.iceConnectionState = "new";
+      this.iceGatheringState = "new";
+    }
+    close() {}
+  }
+  const channel = (label) => ({ label, readyState: "open", bufferedAmount: 0, send() {}, close() { this.readyState = "closed"; } });
+  global.RTCPeerConnection = FakePC;
+  global.localStorage = { getItem: () => null };
+  try {
+    const fresh = load("js/net/transport.js", "NetTransport");
+    const ep = fresh.rtc({ role: "guest" });
+    const pc = ep.pc;
+    const state = channel("state"), event = channel("event");
+    pc.ondatachannel({ channel: state });
+    pc.ondatachannel({ channel: event });
+    state.onopen(); event.onopen();
+    const got = [];
+    ep.onMessage((ch, data) => got.push(data));
+    ep.close();
+    // A late browser event dispatches to whatever handler is still attached.
+    for (const ch of [state, event]) if (ch.onmessage) ch.onmessage({ data: "late" });
+    if (pc.onicecandidate) pc.onicecandidate({ candidate: { candidate: "candidate:1 1 udp 1 1.2.3.4 9 typ host" } });
+    ep.pump(performance.now() + 1000);
+    assert.deepEqual(got, [], "nothing is delivered after close");
+    assert.equal(ep.stats().queued, 0, "nothing is queued after close");
+    for (const ch of [state, event]) {
+      assert.equal(ch.onmessage, null, ch.label + " onmessage is released");
+      assert.equal(ch.onclose, null, ch.label + " onclose is released");
+    }
+    assert.equal(pc.onicecandidate, null, "onicecandidate is released");
+    assert.equal(pc.ondatachannel, null, "ondatachannel is released");
+    assert.equal(pc.onconnectionstatechange, null, "onconnectionstatechange is released");
+  } finally {
+    delete global.RTCPeerConnection;
+    delete global.localStorage;
+  }
+});
+
 test("a congested outbound STATE queue drops the snapshot instead of buffering it", () => {
   class FakePC {
     constructor() {
@@ -863,7 +905,7 @@ test("a peer channel close releases the RTCPeerConnection, exactly once", () => 
     assert.equal(h.pcClosed(), 1, "pc.close() must run on a peer-initiated close");
     assert.deepEqual(reasons, ["peer"]);
     h.ep.close();                       // a later local close must not double-release
-    h.event.onclose();                  // nor the second channel's close event
+    h.event.onclose?.();                // nor the second channel's close event (#11168: released)
     assert.equal(h.pcClosed(), 1, "shutdown must stay idempotent");
     assert.deepEqual(reasons, ["peer"], "close fires once");
   } finally { h.done(); }
@@ -1042,7 +1084,8 @@ function restartPair(courier) {
     return ep;
   };
   const a = make(), b = make();
-  const set = (ep, s) => { ep.pc.connectionState = s; ep.pc.onconnectionstatechange(); };
+  // After close the handler is released (#11168): a late state event lands nowhere.
+  const set = (ep, s) => { ep.pc.connectionState = s; ep.pc.onconnectionstatechange?.(); };
   const connect = async () => {
     await a.pc.setLocalDescription(await a.pc.createOffer());
     await b.pc.setRemoteDescription(a.pc.localDescription);
@@ -1774,7 +1817,7 @@ test("remote close drains accepted messages before terminal close on the next pu
     h.event.onclose();
     assert.equal(h.pcClosed(), 1, "wire resources release immediately");
     assert.deepEqual(got, []);
-    h.state.onopen(); h.event.onopen();
+    h.state.onopen?.(); h.event.onopen?.();   // released by closePc (#11168)
     assert.equal(h.ep.status, "closing", "late opens cannot resurrect the wire");
     assert.equal(h.ep.send(NetTransport.EVENT, "late"), false);
     h.ep.pump();
