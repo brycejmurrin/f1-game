@@ -70,3 +70,13 @@ test("H3: a fresh arc (none live) still starts at `from`'s nominal", () => {
   assert.equal(a, TM._t.T_AMBIENT.dry);
   assert.equal(k, TM._t.T_AMBIENT.dry + TM._t.T_TRACK_DELTA.dry);
 });
+
+// Hunt 2026-12-12 H8 (#11221): an arc with trk0 but no amb0 gave trk0 - undefined = NaN and froze tyre temperature.
+test("H8: an arc carrying trk0 without amb0 still gives a finite track temperature", () => {
+  const { TM } = boot();
+  const arc = { dur: 10, t: 5, from: "dry", to: "rain", trk0: 40 };
+  const tm = TM.create({ weatherArc: arc, raceWeather: "dry" });
+  assert.ok(Number.isFinite(tm.trackTemp()), `trackTemp ${tm.trackTemp()}`);
+  assert.equal(tm.trackTemp(), tm.ambient() + TM._t.T_TRACK_DELTA.dry + (TM._t.T_TRACK_DELTA.rain - TM._t.T_TRACK_DELTA.dry) * 0.5,
+    "falls back to the from/to deltas");
+});
