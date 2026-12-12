@@ -64,7 +64,8 @@ const AppearanceStudio = (function () {
         const lo = k.endsWith("Opacity") ? 20 : k === "hudScale" ? 70 : 40, hi = k.endsWith("Opacity") ? 100 : k === "hudBtnScale" ? 300 : 200;
         out[k] = typeof v === "number" && Number.isFinite(v) ? Math.round(Math.max(lo, Math.min(hi, v)) * 4) / 4 : null;
       } else if (LOOKS[k]) out[k] = isObject(v) && typeof ScreenLooks !== "undefined" ? ScreenLooks.normalize(LOOKS[k], v) : null;
-      else if (k === "hudLayout") out[k] = isObject(v) && v.v === 4 && typeof HudLayout !== "undefined" ? { v: 4, ...HudLayout.migrate(v) } : null;
+      // #11332: "4" is v4; a newer blob (v > 4) passes through.
+      else if (k === "hudLayout") out[k] = v?.v > 4 ? clone(v) : v?.v == 4 && typeof HudLayout === "object" ? { v: 4, ...HudLayout.migrate(v) } : null;
       else if (k === "dockLayout") out[k] = isObject(v) && typeof DockLayout !== "undefined" ? DockLayout.normalize(v) : null;
       else if (k === "screenPlacement") out[k] = isObject(v) && typeof SettingsExport !== "undefined"
         ? SettingsExport.normalizePlacement(v, typeof ScreenRegions === "undefined" ? null : ScreenRegions) || null : null;

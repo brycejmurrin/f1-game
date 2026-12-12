@@ -1073,3 +1073,71 @@ test("Screen to arrange select (#appearance-arrange-screen) is themed, not a UA 
   assert.ok(own > shared, "the caret longhands follow the shared background shorthand at equal specificity, so they survive");
   assert.equal(rule.decls.get("background-image")?.split("currentColor").length, 3, "a caret replaces the dropped native arrow");
 });
+
+test("#11332 a snapshot round trip keeps a \"4\" HUD layout as v4 and a newer one unchanged", () => {
+  const HudLayout = { migrate: (v) => ({ standard: plain(v.standard) }), apply() {} };
+  const standard = { helmet: { tower: { x: 1, y: 2, s: 80 } } };
+  // An empty store, so applying the snapshot really writes the layout row.
+  const four = load({}, true, false, undefined, { HudLayout });
+  four.studio.applySnapshot({ ...four.studio.snapshot(), hudLayout: { v: "4", standard } });
+  assert.deepEqual(plain(four.values.hudLayout), { v: 4, standard }, "a \"4\" blob is written as v4, not cleared");
+  const future = { v: 5, standard, byIsland: { left: {} }, novel: [1, 2] };
+  const five = load({}, true, false, undefined, { HudLayout });
+  five.studio.applySnapshot({ ...five.studio.snapshot(), hudLayout: structuredClone(future) });
+  assert.deepEqual(plain(five.values.hudLayout), future, "a v5 blob passes through untouched");
+  // A stored v5 blob survives a round trip of the Studio's own snapshot.
+  const kept = load({ hudLayout: structuredClone(future) }, true, false, undefined, { HudLayout });
+  assert.deepEqual(plain(kept.studio.snapshot().hudLayout), future);
+  kept.studio.applySnapshot({ ...kept.studio.snapshot(), uiTheme: "light" });
+  assert.deepEqual(plain(kept.values.hudLayout), future);
+  // Older or junk versions are still dropped, as before.
+  for (const junk of [{ standard }, { v: "x", standard }, { v: 3, standard }]) {
+    assert.equal(kept.studio.normalizeSnapshot({ hudLayout: junk }).hudLayout, null, JSON.stringify(junk.v));
+  }
+});
+
+// #11332 F1: the HUD editor's phone preset is the other writer of hudLayout this issue covers.
+const EDITOR = fs.readFileSync(new URL("../../js/ui/hud-layout-editor.js", import.meta.url), "utf8");
+// The real module with the four globals applyPhonePreset reads; SettingsExport applies every row it is given.
+function bootEditor(stored) {
+  const values = structuredClone(stored), warns = [];
+  const store = { get: (k, d) => k in values ? values[k] : d, set: (k, v) => { values[k] = v; return true; } };
+  const ctx = vm.createContext({
+    Log: { info() {}, warn: (_tag, msg) => warns.push(msg) },
+    HudLayout: { arrangeSnapshot: () => ({}) },
+    DockLayout: { load: (s) => s.get("dockLayout", null) || { buttons: { controls: {} } } },
+    SettingsExport: { FORMAT: "apex26-settings-v1", applySettings(file) {
+      let applied = 0;
+      for (const group of Object.values(file.settings)) for (const [k, v] of Object.entries(group)) { store.set(k, v); applied++; }
+      return { ok: true, applied };
+    } },
+  });
+  vm.runInContext(EDITOR + "\nthis.HudLayoutEditor = HudLayoutEditor;", ctx, { filename: absSrc("js/ui/hud-layout-editor.js") });
+  return { apply: () => ctx.HudLayoutEditor.applyPhonePreset(store), values, warns };
+}
+
+test("#11332 applyPhonePreset keeps a NEWER (v5) stored HUD layout and still sets the touch buttons", () => {
+  const future = { v: 5, standard: { helmet: { tower: { x: 3, y: 4, s: 90 } } }, extra: { from: "the future" } };
+  const t = bootEditor({ hudLayout: future });
+  const result = t.apply();
+  assert.equal(result.ok, true);
+  assert.equal(result.keptLayout, true);
+  assert.equal(result.applied, result.expected, "the caller's row count matches with the layout row left out");
+  assert.deepEqual(plain(t.values.hudLayout), future, "the v5 blob stays in the store, byte for byte");
+  assert.equal(t.values.hudBtnShape, "square", "the touch-button rows still apply");
+  assert.ok(t.values.dockLayout, "the dock row still applies");
+  t.apply();
+  assert.equal(t.warns.length, 1, "logged once");
+});
+
+test("#11332 applyPhonePreset treats a \"4\" blob as v4 and keeps its Standard placements", () => {
+  const tower = { x: 3, y: 4, s: 90 };
+  const t = bootEditor({ hudLayout: { v: "4", standard: { helmet: { speed: tower }, other: { gear: { x: 1, y: 1, s: 100 } } } } });
+  const result = t.apply();
+  assert.equal(result.keptLayout, false);
+  assert.equal(result.applied, 5);
+  assert.equal(t.values.hudLayout.v, 4);
+  assert.deepEqual(plain(t.values.hudLayout.standard.helmet.speed), tower, "the stored off-preset helmet entry survives the overlay");
+  assert.deepEqual(plain(t.values.hudLayout.standard.other), { gear: { x: 1, y: 1, s: 100 } });
+  assert.equal(t.warns.length, 0);
+});
