@@ -7,18 +7,20 @@
  *   node tools/bridge/snap-decode.mjs --issue <n> [--re <cmd comment id>] [--repo o/r] [--out <file.jpg>]
  *
  * A file holds an `apex-result` reply, its `value`, or a `batch` reply with a `snap` step (overlay.mjs `pick`).
- * --issue reads the thread's newest OWNER snap reply (or the one answering --re); GETs only, the token only in the
- * Authorization header. Default out: scratch/phone-snap-<re or time>.jpg; --out must stay under artifacts/ or scratch/.
+ * --issue reads the thread's newest OWNER snap reply (or the one answering --re) via overlay.mjs `fetchThread` (newest
+ * pages first, proxy-aware); GETs only, the token only in the Authorization header. Default out:
+ * scratch/phone-snap-<re or time>.jpg (`re` cut to word characters); --out must stay under artifacts/ or scratch/.
  * Prints `<path> <w>x<h> q=<q> <bytes> B`. Exit: 0 written, 1 no snap / GitHub error, 2 bad args, 3 no token.
  */
 import fs from "node:fs";
 import path from "node:path";
+import { ROOT } from "../lib/git-run.mjs";
 import { githubToken, NO_TOKEN_HINT } from "../ci/github-token.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
 import { isMain } from "../lib/is-main.mjs";
 import { proxyFetch } from "../lib/proxy-fetch.mjs";
 import { parseResult } from "./watch.mjs";
-import { pick, safeOut, OUT_ROOTS } from "./overlay.mjs";
+import { pick, safeOut, OUT_ROOTS, fetchThread } from "./overlay.mjs";
 
 const USAGE = `usage: node tools/bridge/snap-decode.mjs (--file <reply.json> | --issue <n> [--re <id>] [--repo o/r]) [--out <file.jpg>]
   Writes a phone-bridge snap reply's JPEG to disk and prints its path.
@@ -66,19 +68,6 @@ export function parseArgs(argv) {
   return o;
 }
 
-async function thread(o, token, fetchImpl) {
-  const all = [];
-  for (let page = 1; page <= 20; page++) {
-    const r = await fetchImpl(`https://api.github.com/repos/${o.repo}/issues/${o.issue}/comments?per_page=100&page=${page}`, {
-      headers: { Accept: "application/vnd.github+json", Authorization: "Bearer " + token, "X-GitHub-Api-Version": "2022-11-28" } });
-    if (!r.ok) throw new Error("GitHub " + r.status);
-    const got = await r.json();
-    all.push(...got);
-    if (got.length < 100) break;
-  }
-  return all;
-}
-
 export async function main(argv, { fetchImpl = proxyFetch, token = null, now = Date.now(), log = console.log, error = console.error } = {}) {
   let o;
   try { o = parseArgs(argv); } catch (e) { error(e.message + "\n" + USAGE); return 2; }
@@ -87,7 +76,7 @@ export async function main(argv, { fetchImpl = proxyFetch, token = null, now = D
   if (o.issue != null) {
     const tok = token || githubToken();
     if (!tok) { error(NO_TOKEN_HINT); return 3; }
-    try { found = findSnap(await thread(o, tok, fetchImpl), o.re); } catch (e) { error(e.message); return 1; }
+    try { found = findSnap(await fetchThread(o, tok, { fetchImpl, done: (c) => findSnap(c, o.re) }), o.re); } catch (e) { error(e.message); return 1; }
   } else {
     let obj;
     try { obj = JSON.parse(fs.readFileSync(o.file, "utf8")); } catch (e) { error(`cannot read --file: ${e.message}`); return 2; }
@@ -97,7 +86,10 @@ export async function main(argv, { fetchImpl = proxyFetch, token = null, now = D
   if (!found) { error("no snap reply found"); return 1; }
   let buf;
   try { buf = decodeJpeg(found.snap); } catch (e) { error(e.message); return 1; }
-  const out = o.out || path.join("scratch", `phone-snap-${found.re ?? new Date(now).toISOString().replace(/[:.]/g, "-")}.jpg`);
+  // The reply's `re` is untrusted thread text: only word characters and `-` reach the file name (#11491 m3).
+  const tag = String(found.re ?? new Date(now).toISOString()).replace(/[^\w-]/g, "-").replace(/^-+|-+$/g, "") || "snap";
+  const out = safeOut(o.out || path.join(ROOT, "scratch", `phone-snap-${tag}.jpg`));
+  if (!out) { error(`the output path left ${OUT_ROOTS.join(" or ")}`); return 2; }
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.writeFileSync(out, buf);
   const s = found.snap;

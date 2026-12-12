@@ -98,3 +98,31 @@ test("main refuses an --out outside artifacts/ or scratch/ and an unparseable --
     assert.equal(safeOut(OUT_ROOTS[0] + "-evil/x.svg"), null, "a sibling with the root as prefix is not inside it");
   } finally { console.error = err; fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("--issue without fetchImpl goes through the proxy-aware fetch, never the bare one (#11491 m1)", async () => {
+  // HTTPS_PROXY set and NODE_USE_ENV_PROXY unset: proxyFetch must take its curl path. A fake `curl` first on PATH
+  // answers the comments GET and logs its URL; a stubbed global fetch records any bypass. No network.
+  const dir = mkTmpDir("overlay-"), urls = path.join(dir, "urls.log"), body = path.join(dir, "body.json");
+  const reply = (o) => ({ author_association: "OWNER", body: "```apex-result\n" + JSON.stringify(o) + "\n```" });
+  fs.writeFileSync(body, JSON.stringify([reply({ re: 1, cmd: "dom", ok: true, value: DOM })]));
+  fs.writeFileSync(path.join(dir, "curl"), `#!/bin/sh\ncat >/dev/null\nfor a; do u="$a"; done\necho "$u" >> '${urls}'\ncat '${body}'\nprintf '\\n__APEX_HTTP_CODE__200' >&2\n`, { mode: 0o755 });
+  const keep = { PATH: process.env.PATH, HTTPS_PROXY: process.env.HTTPS_PROXY, https_proxy: process.env.https_proxy,
+    NODE_USE_ENV_PROXY: process.env.NODE_USE_ENV_PROXY, GH_TOKEN: process.env.GH_TOKEN };
+  const bare = globalThis.fetch, log = console.log, err = console.error, said = [];
+  let bypassed = 0;
+  Object.assign(process.env, { PATH: dir + path.delimiter + process.env.PATH, HTTPS_PROXY: "http://127.0.0.1:9", GH_TOKEN: "T" });
+  delete process.env.NODE_USE_ENV_PROXY; delete process.env.https_proxy;
+  globalThis.fetch = async () => { bypassed++; throw new Error("bare fetch"); };
+  console.log = console.error = (x) => { said.push(String(x)); };
+  try {
+    const out = path.join(dir, "issue.svg");
+    assert.equal(await main(["--issue", "5168", "--out", out]), 0, said.join("\n"));
+    assert.equal(bypassed, 0, "the bare fetch was never called");
+    assert.deepEqual(fs.readFileSync(urls, "utf8").trim().split("\n"),
+      ["https://api.github.com/repos/brycejmurrin/f1-game/issues/5168/comments?per_page=100&page=1"]);
+    assert.equal(fs.readFileSync(out, "utf8"), overlaySvg(DOM, null));
+  } finally {
+    globalThis.fetch = bare; console.log = log; console.error = err;
+    for (const [k, v] of Object.entries(keep)) if (v == null) delete process.env[k]; else process.env[k] = v;
+  }
+});
