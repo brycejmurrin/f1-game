@@ -1171,14 +1171,8 @@ function renderSetupPreview(dt, holdDriveOut = false) {
   if (arriving) {
     const owner = driveOut || ((preview && (preview.dir === "out" || preview.dir === "home")) ? preview : null);
     if (owner && !Number.isFinite(arriving.distance)) {
-      if (typeof GarageDepartureWheels !== "undefined" && GarageDepartureWheels.accumulateTravel) {
-        arriving.distance = GarageDepartureWheels.accumulateTravel(owner, arriving);
-      } else {
-        const tr = owner.travel || (owner.travel = { x: arriving.x, z: arriving.z, distance: 0, primed: false });
-        if (!tr.primed) { tr.x = arriving.x; tr.z = arriving.z; tr.distance = 0; tr.primed = true; }
-        else { tr.distance += Math.hypot(arriving.x - tr.x, arriving.z - tr.z); tr.x = arriving.x; tr.z = arriving.z; }
-        arriving.distance = tr.distance;
-      }
+      // The one helper rides the garage tables (LAZY_RACE, idle / garage door); until it lands the rims hold.
+      if (typeof GarageEntranceMotion !== "undefined") arriving.distance = GarageEntranceMotion.accumulateTravel(owner, arriving);
     }
     if (driveOut && driveOut.motion) {
       if (Number.isFinite(arriving.distance)) driveOut.motion.distance = arriving.distance;
