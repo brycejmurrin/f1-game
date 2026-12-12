@@ -54,7 +54,11 @@
    so a screen reader still reads words rather than spelling capitals. */
 #cr-header [data-career-nav] > .sel-chip { text-transform: uppercase; letter-spacing: var(--ls-2); }
 #cr-mode-switch { grid-column: 1 / -1; }
+/* The switch exists only where it decides something: a TALL stacked sheet
+   hides the other mode's column. Wide (paired, or stacked at 844x390) shows
+   both columns, so the switch would be a redundant third control (#11130). */
 #cr-inner[data-pair="on"] #cr-mode-switch,
+#cr-inner:not([data-shape="tall"]) #cr-mode-switch { display: none; }
 #cr-inner[data-shape="tall"]:not([data-pair="on"])[data-picker-mode="driver"] #cr-right,
 #cr-inner[data-shape="tall"]:not([data-pair="on"])[data-picker-mode="myteam"] #cr-left { display: none; }
 
