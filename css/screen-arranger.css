@@ -37,7 +37,7 @@ body.arranging #companion-appearance-return { visibility: hidden; }
 }
 /* The streaming companion ships without the game shell stylesheet so OBS
    retains its transparent background. Map its own palette into the editor. */
-body:has(> main#overlay) {
+body:has(> main#overlay[role="region"]) {
   --text: var(--ov-ink);
   --dim: var(--ov-dim);
   --bg: #090a10;

@@ -2037,7 +2037,7 @@
          come from the element for free, and the JS handler in
          steer-tuning.js only has to play the click sound. -->
     <details id="adv-details">
-    <summary id="adv-more" class="adv-more-btn" role="button" aria-expanded="false" aria-controls="adv-extra">ADVANCED</summary>
+    <summary id="adv-more" class="adv-more-btn" aria-expanded="false" aria-controls="adv-extra">ADVANCED</summary>
     <div id="adv-extra">
     <h3 class="adv-sec">TILT INPUT <span>how phone motion becomes steering (tilt mode)</span></h3>
     <div class="adv-item">
@@ -2578,7 +2578,7 @@
 <!-- main menu. data-intro ships in the shell so the first paint is already
      the title intro's start state; js/ui/title-fx.js takes it off after one
      pass (css/menus.css THE TITLE INTRO). -->
-<div id="overlay" class="grain" data-intro role="main" aria-label="Title menu">
+<main id="overlay" class="grain" data-intro aria-label="Title menu">
   <!-- THE TITLE CAR — decorative, static, and deliberately not a renderer.
        #game is visibility:hidden on this screen, so the title costs no GL boot;
        drawing the hero in SVG keeps it that way. STATIC because WCAG SC 2.2.2
@@ -2746,7 +2746,7 @@
     <button id="mb-saves" type="button" class="bigbtn alt minibtn">SAVES &amp; DATA</button>
     </div>
   </div>
-</div>
+</main>
 
 <!-- select screen — the CIRCUIT PICKER, built like a broadcast graphic: a
      horizontal STRIP of national flags across the top (one tile per circuit,
