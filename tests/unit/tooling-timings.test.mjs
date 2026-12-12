@@ -9,7 +9,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { parseDurations, median, foldTable, predictShards, USAGE } from "../../tools/ci/tooling-timings.mjs";
+import { parseDurations, median, foldTable, predictShards, USAGE, logArgs, main } from "../../tools/ci/tooling-timings.mjs";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { TOOLING_FAST_FILES, TIMINGS_FILE, CI_SHARDS, applyFileShard } from "../../tools/ci/tooling-fast.mjs";
 
 const TOOL = path.resolve("tools/ci/tooling-timings.mjs");
@@ -80,4 +81,23 @@ test("the committed table keeps the CI shards a partition of the list", () => {
   const union = Array.from({ length: CI_SHARDS }, (_, i) => applyFileShard(TOOLING_FAST_FILES, `${i + 1}/${CI_SHARDS}`, ms)).flat();
   assert.equal(union.length, TOOLING_FAST_FILES.length);
   assert.equal(new Set(union).size, TOOLING_FAST_FILES.length);
+});
+
+// #11470 m3: strictFlags accepts --log=x, but only the space form was read, so
+// the run fell through to the Actions API (and --write rewrote the table from it).
+test("--log=<file> is read like --log <file>, and makes no Actions API call", () => {
+  assert.deepEqual(logArgs(["--log=x.log"]), ["x.log"]);
+  assert.deepEqual(logArgs(["--log", "a.log", "--log=b.log", "--runs", "2"]), ["a.log", "b.log"]);
+  const dir = mkTmpDir("apex-timings-log-");
+  const out = [];
+  const keep = console.log;
+  try {
+    const file = path.join(dir, "x.log");
+    fs.writeFileSync(file, LOG);
+    let harvested = 0;
+    console.log = (m) => out.push(String(m));
+    main([`--log=${file}`], { harvest: () => { harvested++; throw new Error("Actions API reached"); } });
+    assert.equal(harvested, 0, "--log=<file> must not harvest from the Actions API");
+    assert.equal(out.some((l) => l === "= source 1 log file(s)"), true, out.join("\n"));
+  } finally { console.log = keep; fs.rmSync(dir, { recursive: true, force: true }); }
 });
