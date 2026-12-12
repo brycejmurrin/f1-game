@@ -170,10 +170,10 @@ test("M3 (MenuTeardown): a stale deferred tail is a no-op; the newest quit's tai
   step();   // both rAFs → their setTimeouts
   const t = timers.splice(0);
   t[0]();   // tail 1 alone
-  assert.deepEqual(ran, [], "the stale tail ran no overlay work and no continuation");
+  assert.deepEqual(ran, [], "the stale tail ran no overlay work, and its continuation waits for quit 2");
   assert.equal(MT.quitRenderHold(), true, "quit 2 is still in progress");
   t.slice(1).forEach((f) => f());
-  assert.deepEqual(ran, ["tail2", "then2"]);
+  assert.deepEqual(ran, ["tail2", "then1", "then2"], "quit 1's continuation is carried, not dropped (#11346 Q1)");
   assert.equal(MT.quitRenderHold(), false, "quit 2's own tail ended it");
   MT.endQuit(1);   // a stale endQuit by generation is a no-op too
   assert.equal(MT.quitRenderHold(), false);
