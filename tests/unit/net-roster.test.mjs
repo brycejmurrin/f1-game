@@ -185,6 +185,18 @@ test("a local stop() says BYE before closing the sessions", () => {
   assert.equal(s2.sent.some((m) => m.t === "bye"), false);
 });
 
+test("stop() leaves no finished-race remote in the scratch snapshots (#11328)", () => {
+  const G = stubG(3);
+  const net = NetPlay.create(G);
+  const sA = fakeSession(), sB = fakeSession();
+  net.start({ role: "host", session: sA, sessions: [{ id: "a", session: sA }, { id: "b", session: sB }] });
+  assert.equal(net.status().remotes.length, 2);
+  assert.ok(net._scratchSize() > 0, "status() filled a snapshot");
+  net.stop("local");
+  assert.equal(net._scratchSize(), 0, "no remote car reachable through a scratch buffer");
+  assert.equal(net.status().remotes.length, 0);
+});
+
 test("a repeated start cannot abandon the active race's owned session", () => {
   const G = stubG(3);
   const net = NetPlay.create(G);
