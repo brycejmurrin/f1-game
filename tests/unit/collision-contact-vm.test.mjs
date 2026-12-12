@@ -794,6 +794,24 @@ test("clean-room 34: a YAWED player rear-ended by an AI is punted no further tha
   assert.ok(worst <= cap + 1e-6, `a yawed player gained ${worst.toFixed(2)} m/s in one step, cap ${cap.toFixed(2)}`);
 });
 
+// #11365 R1: pairContact's nest-edge `closing` gate read raw m/s against 0.5, so the SAME pace-relative approach
+// (a human behind, nosed into an AI's rear corner) was a forced rear-end at PACE 1.34 and a side rub at 0.7.
+test("#11365 R1: the rear/side call on a nest-edge approach is the same at every OVERALL SPEED", () => {
+  const kinds = {};
+  for (const k of [0.7, 1, 1.34]) for (const rel of [0.4, 0.6]) {
+    const p = { id: "p", prog: 100, s: 100, speed: 40 * k + rel * k, x: 0, human: true, yawVis: 0 };
+    const ai = { id: "ai", prog: 103, s: 103, speed: 40 * k, x: 1.7, human: false, yawVis: 0 };   // penLong 1.8, penLat 0.3
+    const G = miniG(p); G.PACE = k; G.pace.k = k;
+    const { solver } = miniSolver(G);
+    solver.resolveCollisions([], DT);
+    const ct = solver.pairContact(ai, p);
+    assert.ok(ct && !ct.oriented, `k ${k}: an unyawed nest-edge contact`);
+    (kinds[rel] ||= []).push(ct.sideContact);
+  }
+  assert.deepEqual(kinds[0.6], [false, false, false], "closing 0.6 m/s at PACE 1 is a rear-end at every PACE");
+  assert.deepEqual(kinds[0.4], [true, true, true], "closing 0.4 m/s at PACE 1 is a side contact at every PACE");
+});
+
 // Clean-room fix 35: the post-contact wall clamp called wallLimits without the car's pre-shove
 // pose, so a push just past the pit wall face read as "in the pit lane" and snapped the car
 // there (an AI then drove the lane at 155 km/h with no pit state; 4 of 7 staged Bahrain setups).

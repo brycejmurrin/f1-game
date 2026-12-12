@@ -63,6 +63,10 @@ const ContactGeometry = (function () {
   // Box2D's velocity threshold, so a car sitting on a bumper does not jitter
   // off it), 0.1 from 3 m/s up (crash reconstruction's floor for real cars at
   // speed), a ramp between. Zero to a tenth: bumps are near-inelastic.
+  // DELIBERATELY GROUND SPEED, not PACE-scaled (#11365 R2): bounce is a material
+  // property of the impact as the world simulates it (real m/s per step), like
+  // Box2D's threshold, and the curve tops out at 3 m/s, under any race closing.
+  // humanPuntCap below is a gameplay budget, so it is the one that scales.
   function bumpRestitution(relV) {
     const v = relV || 0;
     if (v <= 1) return 0;

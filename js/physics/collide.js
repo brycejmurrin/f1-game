@@ -458,6 +458,7 @@ const Collide = (() => {
             if (Math.abs(deltaS(dp)) > reach) continue;
           }
           if (ownsPose(b) || incidentSim.owns(b) || netPlay.owns(b)) continue;
+          if (a.finished && b.finished) continue;   // as _colResolvePair/_colSepPair: coasting home, never racing each other (#11365 R3)
           sweepMotion(b, pb, dt);
           if (!pb.sweepEligible) continue;
           const db = pb.sweepD, xb = pb.sweepX;
@@ -641,7 +642,8 @@ const Collide = (() => {
       const exact = oriented ? ContactGeometry.overlap(dProg, dX, angleA, angleB, geom) : null;
       if (oriented && !exact) return null;
       const { iA, iB, iSum, sA, sB } = sepShares(a, b);
-      const closing = (dProg >= 0 ? bSp - aSp : aSp - bSp) > 0.5;
+      // 0.5 m/s at PACE 1, pace-scaled (#11365 R1): the same approach is rear or side at any OVERALL SPEED.
+      const closing = (dProg >= 0 ? bSp - aSp : aSp - bSp) > 0.5 * G.pace.k;
       const nestEdge = closing && penLong > 1.0 && penLat < 0.5;
       const forceRear = nestEdge && ((dProg >= 0 && b.human) || (dProg < 0 && a.human));
       _ct.dProg = dProg; _ct.dX = dX; _ct.penLong = penLong; _ct.penLat = penLat;
