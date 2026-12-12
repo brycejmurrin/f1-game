@@ -10,7 +10,8 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 import fs from "node:fs";
 import path from "node:path";
-import { carBundle, circuitData, viewerHtml, teamIds } from "../../tools/viewer/viewer-data.mjs";
+import { CAR_FILES, carBundle, circuitData, viewerHtml, teamIds } from "../../tools/viewer/viewer-data.mjs";
+import { CAR_MODEL_SCRIPTS } from "../../tools/car/lib/fit-geom.mjs";
 import { parseArgs, resolveSelection, DEFAULT_CIRCUITS } from "../../tools/viewer/build-viewer.mjs";
 import { parseSheet, pixelDiffPct, CAT_FRAME } from "../../tools/viewer/viewer-shots.mjs";
 import { loadParts } from "../../tools/car/parts-sweep.mjs";
@@ -32,13 +33,23 @@ test("the page's embedded car roster builds the same mesh the game's loader does
   const team = Teams.LIST.find((t) => t.id === "ferrari");
   const liv = Liveries.forTeam(team)[0];
   const page = build(Car3D, Parts, Teams, liv);
-  const M = loadParts();
+  const M = loadParts({ shade: true });   // the game draws CarShade's rounded sections (default ON)
   const ref = build(M.Car3D, M.Parts, M.Teams, liv);
   assert.equal(page.pos.length, ref.pos.length, "same vertex count");
   assert.deepEqual(Array.from(page.idx), Array.from(ref.idx), "same triangles");
   assert.ok(page.pos.every((v, i) => v === ref.pos[i]), "same positions");
   assert.ok(Liveries.forTeam(team).length > 20, "the page offers the garage's full livery list");
   assert.ok(!carBundle().match(/<\/script/i), "nothing in the bundle can close its <script>");
+});
+
+test("the viewer bundle carries every car-model script the manifest tags (#11492)", () => {
+  // CarShade, CrestPaths and LiveryStations were once missing: car3d.js, car-mesh.js and liverytex.js typeof-gate
+  // on them, so the viewer drew flat cars with no crests or station paint and no test noticed.
+  const missing = CAR_MODEL_SCRIPTS.filter((f) => !CAR_FILES.includes(f));
+  assert.deepEqual(missing, [], "manifest car-model scripts the viewer bundle lacks");
+  for (const f of ["js/car/car-shade.js", "js/car/crest-paths.js", "js/car/livery-stations.js"]) {
+    assert.ok(carBundle().includes(`// ── ${f}\n`), `${f} is in the bundle`);
+  }
 });
 
 test("a circuit payload keeps the built lap and a closed, sampled centreline", () => {
