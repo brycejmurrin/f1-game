@@ -2,7 +2,7 @@
  *
  * Before A1, eighty dry LightPresets pinned LT.wetness (0.545–0.685) so the
  * road looked wet while gripMult stayed dry. Shipped presets must stay AUTO;
- * syncWetness (weather-arc) ramps frame.wetness to roadWetness even under
+ * syncWetness (weather-arc) ramps frame.wetness to trackWetness even under
  * headless (render used to early-return before the ramp).
  *
  * Run: node --test tests/unit/track-wetness-vm.test.mjs
@@ -31,7 +31,7 @@ function settleWetness() {
   g.apex.step(0, 1);
 }
 
-test("trackWetness is on G; roadWetness is the in-file alias (look=drive)", async () => {
+test("trackWetness is on G (look=drive)", async () => {
   await raceDry();
   assert.equal(typeof g.G.trackWetness, "function");
   assert.equal(g.G.trackWetness(), 0);
