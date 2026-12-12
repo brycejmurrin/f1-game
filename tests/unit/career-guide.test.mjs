@@ -142,8 +142,8 @@ test("the guide reads the slot count from Career, never a literal", () => {
   for (const flavour of ["driver", "myteam"]) {
     const { dom, ui } = loadScreen(4);
     ui.openGuide(flavour);
-    const text = serialise(dom.byId("cg-body")).join("\n");
-    assert.doesNotMatch(text, /\bsix\b/i, `${flavour} guide hard-codes "six"`);
-    assert.match(text, /4 for this mode, 8 in all/);
+    const lines = serialise(dom.byId("cg-body"));
+    assert.deepEqual(lines.filter((l) => /\bsix\b/i.test(l)), [], `${flavour} guide hard-codes "six"`);
+    assert.ok(lines.some((l) => l.endsWith('"4 for this mode, 8 in all"')), `${flavour} guide states the stubbed count`);
   }
 });
