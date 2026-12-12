@@ -150,6 +150,15 @@ test("imageSize reads PNG, JPEG and GIF headers", () => {
   assert.equal(imageSize(Buffer.from("not an image at all, just text....")), null);
 });
 
+test("imageSize steps over JPEG fill bytes and standalone markers before SOF0 (#11506 m4)", () => {
+  const sof0 = [0xff, 0xc0, 0x00, 0x11, 0x08, 0x03, 0x9b, 0x07, 0xd0, 0x03, 0, 0];
+  const app0 = [0xff, 0xe0, 0x00, 0x04, 0x00, 0x00];
+  const filled = Buffer.from([0xff, 0xd8, ...app0, 0xff, 0xff, 0xff, ...sof0]);
+  assert.deepEqual(imageSize(filled), { width: 2000, height: 923, type: "jpeg" });
+  const standalone = Buffer.from([0xff, 0xd8, 0xff, 0x01, 0xff, 0xd0, ...app0, ...sof0]);
+  assert.deepEqual(imageSize(standalone), { width: 2000, height: 923, type: "jpeg" });
+});
+
 // A plane with three textured boxes (no period: a seeded hash), and a "phone" plane that draws the same layout at `s`.
 function scene(s) {
   const W = 320, H = 150, data = new Float32Array(W * H).fill(30);

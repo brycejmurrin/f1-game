@@ -293,7 +293,12 @@ export function parseArgs(argv) {
   const o = { in: null, out: DEFAULT_OUT, viewport: DEFAULT_VIEWPORT, json: false, svg: false, help: false, overrides: {} };
   for (let i = 0; i < argv.length; i++) {
     const [k, inline] = argv[i].split(/=(.*)/s, 2);
-    const val = () => (inline !== undefined ? inline : argv[++i]);
+    // A trailing flag (or one followed by another flag) has no value: name it, not a later ERR_INVALID_ARG_TYPE (#11506 m2).
+    const val = () => {
+      const v = inline !== undefined ? inline : argv[++i];
+      if (v === undefined || v === "" || (inline === undefined && v.startsWith("--"))) throw new Error(`${k} needs a value`);
+      return v;
+    };
     if (k === "--help" || k === "-h") o.help = true;
     else if (k === "--json") o.json = true;
     else if (k === "--svg") o.svg = true;
