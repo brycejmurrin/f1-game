@@ -1,7 +1,5 @@
 # Design loop — spine top / side, fin, any paint row
 
-## Design loop — spine top / side, fin, any paint row
-
 1. **Placement, no browser** (0.2 s): `node tools/car/spine-station.mjs --team=X --png=artifacts/spine`
    says where the ink lands (`v` 0 crease → 1 sidepod line) and rasterises the flat art.
 2. **Look at it lit, once**: `garage-angles.mjs --team=X --spineLogo=wrap` — no camera

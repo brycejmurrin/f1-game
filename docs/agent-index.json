@@ -582,6 +582,7 @@
         "tests/unit/ers-audio-layer.test.mjs",
         "tests/unit/finish-coast-rev-vm.test.mjs",
         "tests/unit/incident-rpm.test.mjs",
+        "tests/unit/kerb-rumble-hold.test.mjs",
         "tests/unit/keyboard-first-audio-vm.test.mjs",
         "tests/unit/lazy-audio-firstbind-vm.test.mjs",
         "tests/unit/lazy-audio-yield.test.mjs",
@@ -1991,6 +1992,7 @@
         "tests/unit/player-tools-backup.test.mjs",
         "tests/unit/player-tools-ui.test.mjs",
         "tests/unit/scroll-fade-scoped.test.mjs",
+        "tests/unit/scroll-fade-strips-11111.test.mjs",
         "tests/unit/setting-deps.test.mjs",
         "tests/unit/setting-row-from-schema.test.mjs",
         "tests/unit/setting-row-option-disabled.test.mjs",
@@ -2608,6 +2610,11 @@
     {
       "path": "js/audio/ers-layer.js",
       "global": "ErsLayer",
+      "roster": "LAZY_AUDIO"
+    },
+    {
+      "path": "js/audio/kerb-rumble.js",
+      "global": "KerbRumble",
       "roster": "LAZY_AUDIO"
     },
     {

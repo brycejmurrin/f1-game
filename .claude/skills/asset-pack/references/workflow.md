@@ -106,16 +106,16 @@ Diff these seams, in order:
    `attribute("mat")` (GLX/WGX: `flat vMat`), so a triangle spanning two
    materials interpolates the id and samples a neighbouring layer; then
    `.depth(int(matTexLayer(mid)))` truncates. First suspect for mixed-id seams.
-2. **Sampling state** (`tlx.js` `createTextureArray` vs the 1x1 placeholders
+2. **Sampling state** (`tlx-matpack.js` `createTextureArray` vs the 1x1 placeholders
    `grey()`): wrap, filter and anisotropy must match or WGSL
    compiles a `textureLoad` edge-texel read (flat grass/asphalt on WebGPU).
    Pinned by `gfx-backend-canary.test.mjs` "TLX placeholder material arrays…".
 3. **Pixel bytes**: TLX fills the layer bytes through `Assets.readLayerBytesAsync` (the DEFAULT:
    PIXEL_PACK_BUFFER + fence); a layer it refuses drops to `fill2dLayer` (2d canvas, colour-managed, so
    that layer flattens toward grey). `localStorage apex26.tlxPackAsync = "0"` forces the old sync
-   `readbackTextureLayers` path — that is the A/B. A wrong-but-not-flat pack = check those bytes and the layer order. The array is a
-   `DataArrayTexture` (no `flipY`; GLX resets `UNPACK_FLIP_Y` to false for `texSubImage3D`). The `flipY = true`
-   in `createTexture` is the decal-atlas path, not the pack.
+   `readbackTextureLayers` path — that is the A/B (all three in `tlx-matpack.js`). A wrong-but-not-flat pack = check
+   those bytes and the layer order. The array is a `DataArrayTexture` (no `flipY`; GLX resets `UNPACK_FLIP_Y` to
+   false for `texSubImage3D`).
 4. **Bake side**: the layer itself (`tools/gen/assets.mjs` GRASS row of
    `ATLAS_PRESETS.generated`, `SCALES`). If GLX/WGX look right it is not this.
 

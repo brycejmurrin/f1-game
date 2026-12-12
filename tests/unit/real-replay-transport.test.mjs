@@ -998,7 +998,7 @@ test("WATCH bar docks its secondary controls into the ⋯ popover on the phone b
   assert.equal(body.style.props["--wt-h"], "63.5px", "the bar's painted height reaches CSS");
   assert.match(css, /\[data-spectator="watch"\]\s*\{\s*--spectator-foot:\s*var\(--wt-h, 180px\)/,
     "WATCH uses the measured transport height");
-  assert.match(css, /#bc-tower\s*\{[^}]*max-height:\s*calc\(100dvh - var\(--spectator-foot\)/,
+  assert.match(css, /#bc-tower\s*\{[^}]*max-height:\s*calc\(100svh - var\(--spectator-foot\)/,
     "the tower cap reserves the spectator footer");
   for (const px of ["100px", "150px", "260px"]) assert.ok(!new RegExp("#bc-tower \\{ max-height: calc\\(100svh - " + px).test(css), "no per-band tower guess of " + px);
   assert.match(css, /\[data-wt="more-box"\]\s*\{[^}]*position:\s*absolute;[^}]*right:\s*0;[^}]*bottom:\s*calc\(100% \+ var\(--gap\)\)/, "the popover hangs above the chip, right-aligned");

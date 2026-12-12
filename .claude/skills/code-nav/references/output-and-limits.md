@@ -47,3 +47,14 @@
   escape a static query. Follow the returned binding before claiming no
   consumers; use the bounded cross-check procedure in
   [code investigations](../../../../docs/research/AGENT-CODE-INVESTIGATIONS.md).
+
+## Diagnostics baseline (`lsp_diagnostics`)
+
+- Other edited `js/` files are put back to their HEAD text for the baseline (the header names them), so a
+  dependency's edit still shows as new in the file you check.
+- If configuration, a declaration file, or an added/deleted/moved source differs from HEAD, subtraction is skipped
+  and the output says so.
+- `APX1`/`APX2`: a call or read of a `Module.member` (or factory-instance member) that no declaration defines
+  (`tools/mcp/member-check.mjs`): a TypeError or an always-undefined read the checker cannot see.
+- Configuration edits (including locally resolved extends chains) reload the persistent project before answering.
+- `lsp_definition {body: true}` shows 40 lines (`BODY_LINES`, `lsp-mcp.mjs:169`); pass `maxLines` for more.

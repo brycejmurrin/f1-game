@@ -1077,18 +1077,13 @@ var GameAudio = (function () {
     surfGain = ctx.createGain(); surfGain.gain.value = 0;
     surfSrc.connect(surfFilter).connect(surfGain).connect(sfxBus);
 
-    // KERB RUMBLE (Radio r9). The one-shot rumble() was re-armed every 70 ms from
-    // game.js and read as a fixed burst regardless of speed. This loop's gain,
-    // playbackRate and brightness all climb with speed01; off the kerb it is
-    // exactly 0. While it is live, rumble() is a no-op so the two do not stack.
-    kerbSrc = ctx.createBufferSource();
-    kerbSrc.buffer = loopNoise("kerb", 0.45);
-    kerbSrc.loop = true;
-    kerbSrc.playbackRate.value = 0.85;
-    kerbFilter = ctx.createBiquadFilter();
-    kerbFilter.type = "bandpass"; kerbFilter.frequency.value = 320; kerbFilter.Q.value = 0.85;
-    kerbGain = ctx.createGain(); kerbGain.gain.value = 0;
-    kerbSrc.connect(kerbFilter).connect(kerbGain).connect(sfxBus);
+    // KERB RUMBLE (Radio r9). Stripe thump train in js/audio/kerb-rumble.js (#11138).
+    // While the continuous layer is live, rumble() is a no-op so the two do not stack.
+    kerbSrc = null; kerbFilter = null; kerbGain = null;
+    if (typeof KerbRumble !== "undefined" && KerbRumble.attach) {
+      const kerbHook = KerbRumble.attach(ctx, sfxBus, { loopNoise: loopNoise, noise: noise });
+      if (kerbHook) { kerbSrc = kerbHook.src; kerbFilter = kerbHook.filter; kerbGain = kerbHook.gain; }
+    }
 
     // WET TYRE SPRAY. Filtered noise whose gain is proportional to speed² and
     // capped; dry reads exactly 0. Rain must not retune pitch — only this gain
@@ -1145,7 +1140,6 @@ var GameAudio = (function () {
     skidSrc.start();
     scrubSrc.start();
     surfSrc.start();
-    kerbSrc.start();
     spraySrc.start();
     windSrc.start();
     brakeSrc.start();
@@ -1222,6 +1216,7 @@ var GameAudio = (function () {
     if (scrubGain) scrubGain.gain.setTargetAtTime(0, t0, 0.04);
     if (lockGain) lockGain.gain.setTargetAtTime(0, t0, 0.04);
     if (surfGain) surfGain.gain.setTargetAtTime(0, t0, 0.06);
+    if (typeof KerbRumble !== "undefined" && KerbRumble.silence) KerbRumble.silence(t0);
     if (kerbGain) kerbGain.gain.setTargetAtTime(0, t0, 0.06);
     if (sprayGain) sprayGain.gain.setTargetAtTime(0, t0, 0.06);
     if (brakeGain) brakeGain.gain.setTargetAtTime(0, t0, 0.06);
@@ -1256,7 +1251,9 @@ var GameAudio = (function () {
     if (cylCutOsc) { stopAt(cylCutOsc, t0 + 0.35); cylCutOsc = null; cylCutGain = null; }
     stopAt(scrubSrc, t0 + 0.35);
     stopAt(surfSrc, t0 + 0.35);
-    stopAt(kerbSrc, t0 + 0.35);
+    let kerbDead = [];
+    if (typeof KerbRumble !== "undefined" && KerbRumble.detach) kerbDead = KerbRumble.detach() || [];
+    else stopAt(kerbSrc, t0 + 0.35);
     stopAt(spraySrc, t0 + 0.35);
     scrubSrc = surfSrc = kerbSrc = spraySrc = null;
     stopAt(brakeSrc, t0 + 0.35);
@@ -1297,7 +1294,7 @@ var GameAudio = (function () {
                   voiceFormant, windFilter, windGain, deadSub, subOctGain,
                   deadIdleGain, deadLimGain, deadLimPitch, deadGravGain, brakeFilter, brakeGain,
                   revSend, convolver, revReturn, deadPitLim, deadCylCut, scrubFilter, scrubGain, lockFilter, lockGain,
-                  surfFilter, surfGain, kerbFilter, kerbGain, sprayFilter, sprayGain];
+                  surfFilter, surfGain, kerbFilter, kerbGain].concat(kerbDead).concat([sprayFilter, sprayGain]);
     { const p = ev(); if (p) { p.buryRivals(dead); p.buryContacts(dead); } }
     queueDying(dead);
     engFilter = engGain = whineGain = harvFilter = harvGain = skidFilter = skidGain = skidLfo = skidLfoGain = lfoG = null;
@@ -1755,21 +1752,16 @@ var GameAudio = (function () {
       }
     }
 
-    // KERB RUMBLE (Radio r9). Continuous layer driven by the onKerb + speed01
-    // setEngine already receives — no game.js change. Gain, rate and brightness
-    // all rise with speed; off the kerb every target is 0. kerbLive mutes the
-    // legacy one-shot so the 70 ms re-arm from game.js does not stack on top.
-    kerbLive = onKerb;
-    if (kerbGain) {
-      const kerbLvl = onKerb ? (0.010 + 0.070 * s) : 0;
-      aimGain(kerbGain, kerbLvl, t, 0.05);
-      if (onKerb && kerbSrc && kerbFilter) {
-        aimParam(kerbSrc.playbackRate, 0.80 + 1.10 * s, t, 0.06, 1e-4);
-        const khz = 260 + 640 * s;
-        if (Math.abs((kerbFilter.frequency._apexHz ?? -1) - khz) > 8) {
-          kerbFilter.frequency.setTargetAtTime(khz, t, 0.08);
-          kerbFilter.frequency._apexHz = khz;
-        }
+    // KERB RUMBLE (Radio r9). KerbRumble thump train — onKerb + speed01, no game.js change.
+    if (typeof KerbRumble !== "undefined" && KerbRumble.update) {
+      const vTopMps = (typeof G !== "undefined" && typeof G.vTop === "function") ? G.vTop() : 85;
+      KerbRumble.update({ t: t, onKerb: onKerb, speed01: s, vTopMps: vTopMps, sfxOn: sfxOk() });
+      const ki = KerbRumble.inspect ? KerbRumble.inspect() : null;
+      kerbLive = !!(ki && ki.kerbLive);
+    } else {
+      kerbLive = onKerb;
+      if (kerbGain) {
+        aimGain(kerbGain, onKerb ? (0.010 + 0.070 * s) : 0, t, 0.05);
       }
     }
 
@@ -2296,10 +2288,11 @@ var GameAudio = (function () {
     blip(95, "square", 0.14, 0.01, 0.1, 60);
   }
 
-  // Legacy kerb one-shot. While the continuous kerb layer is live (onKerb from
-  // setEngine), this is a no-op so the 70 ms re-arm in game.js does not stack.
+  // Legacy kerb one-shot. KerbRumble owns kerb SFX when attached (setEngine runs
+  // after updateCar in game.js, so kerbLive is not set yet on the entry frame).
   function rumble() {
     if (kerbLive) return;
+    if (kerbGain && typeof KerbRumble !== "undefined" && sfxOk()) return;
     noise(0.09, 0.05, 320);
   }
 
@@ -2562,10 +2555,11 @@ var GameAudio = (function () {
     carSfx: () => ({ ...carSfxLast, pitGuns: pitGunFired, revFlare: +revFlare.toFixed(4), pitDepth: pitLimGain ? pitLimGain._apexTgt || 0 : 0 }),
     // Test hook: continuous kerb rumble + wet spray targets (Radio r9).
     kerbSpray() {
+      const ki = (typeof KerbRumble !== "undefined" && KerbRumble.inspect) ? KerbRumble.inspect() : null;
       return {
-        kerb: kerbGain ? +(kerbGain._apexAimTgt ?? kerbGain.gain.value).toFixed(5) : 0,
-        kerbRate: kerbSrc ? +(kerbSrc.playbackRate._apexAimTgt ?? kerbSrc.playbackRate.value).toFixed(4) : 0,
-        kerbHz: kerbFilter ? Math.round(kerbFilter.frequency._apexHz ?? kerbFilter.frequency.value) : 0,
+        kerb: ki ? ki.level : (kerbGain ? +(kerbGain._apexAimTgt ?? kerbGain.gain.value).toFixed(5) : 0),
+        kerbRate: ki ? +ki.thumpRate.toFixed(4) : (kerbSrc ? +(kerbSrc.playbackRate._apexAimTgt ?? kerbSrc.playbackRate.value).toFixed(4) : 0),
+        kerbHz: ki ? ki.brightnessHz : (kerbFilter ? Math.round(kerbFilter.frequency._apexHz ?? kerbFilter.frequency.value) : 0),
         spray: sprayGain ? +(sprayGain._apexAimTgt ?? sprayGain.gain.value).toFixed(5) : 0,
         sprayAhead: +sprayAhead.toFixed(4),
         kerbLive: !!kerbLive,

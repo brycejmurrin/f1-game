@@ -2664,7 +2664,7 @@ async function startRaceBody() {
   RaceEntryProfile.mark("gridCountdown:start");
   gridUp(aeroDrill ? cars : friendGrid ? order : gridOrderFor(gridFromQuali() ? quali.order(cars) : null));
   rlap("gridUp");
-  wxArc.startChangeable(0);
+  wxArc.startChangeable(0); frame.rain = Math.min(1, wxArc.viewRainfall());   // else the last race's rain eases over this start (#11164 m2)
   recomputePlayerMods();
   rlap("finish");
   if (isTimeTrial()) { records.begin(true); Ghost.startLap(); /* InputGhost armed in records.begin */ }
@@ -9466,7 +9466,7 @@ function setPaused(p, why) {
   // Music + rain too, as startRaceBody does: SOUND turned ON under the pause card defers
   // all of it here (js/audio/panel.js). Rain is SFX (same bus as the engine) and
   // must not hiss over a frozen race; both starts are no-ops when already playing.
-  else if (soundOn) { GameAudio.setVoice(player && player.team && player.team.engine); GameAudio.startEngine(); GameAudio.startMusic(trackIdx); if (wxArc.viewRainfall() > 0.01) GameAudio.startRain(); }
+  else if (soundOn) { if (!raceRestarting) { GameAudio.setVoice(player && player.team && player.team.engine); GameAudio.startEngine(); GameAudio.startMusic(trackIdx); if (wxArc.viewRainfall() > 0.01) GameAudio.startRain(); } }   // #11166: RESTART's startRaceBody owns audio
   lastFrame = performance.now(); syncRotateBlocker(false);   // the pause card yields to an active rotate blocker on EVERY entry
 }
 els.pausebtn.onclick = () => setPaused(true);
@@ -9532,7 +9532,7 @@ $("hud-restore").onclick = () => setHudUserHidden(false);
 const { setCamMode, cycleCam, hideCamPicker, showCamPicker } = CamModes.create(G);
 
 $("pm-resume").onclick = () => setPaused(false); $("pm-quick-doors").insertBefore(Object.assign(document.createElement("button"), { id: "pm-recover", type: "button", textContent: "RECOVER CAR", onclick: () => { setPaused(false); Input.requestRecover(); } }), $("pm-checkpoint"));   // RECOVER CAR = the R key; touch had none. Built here like REPLAY: shellNodes holds
-$("pm-restart").onclick = () => { if (netPlay.active() || qualiNet.hasArmed()) return; Screens.go("pausemenu"); setPaused(false, "restart"); frozen = true; raceRestarting = true; const done = () => { raceRestarting = frozen = false; }; try { drills?.restart(); startRace().then(done, done); } catch (e) { Log.error("game", "restart failed", e); done(); } };   // frozen: the old race must not run (or be scored at its flag) through the async start; startRaceBody lifts it on a committed start, and a start cancelled for changed settings (or failed) ends on the title via quitToMenu — the old race is not handed back, nor the title left frozen; a SYNC throw (#6544 item 2) returns no promise, so both flags drop here and the old race runs on
+$("pm-restart").onclick = () => { if (netPlay.active() || qualiNet.hasArmed()) return; Screens.go("pausemenu"); frozen = true; raceRestarting = true; setPaused(false, "restart"); const done = () => { raceRestarting = frozen = false; }; try { drills?.restart(); startRace().then(done, done); } catch (e) { Log.error("game", "restart failed", e); done(); } };   // frozen: the old race must not run (or be scored at its flag) through the async start; startRaceBody lifts it on a committed start, and a start cancelled for changed settings (or failed) ends on the title via quitToMenu — the old race is not handed back, nor the title left frozen; a SYNC throw (#6544 item 2) returns no promise, so both flags drop here and the old race runs on
 $("pm-quit").onclick = () => quitToMenu();
 els.pmStandings && (els.pmStandings.onclick = () => { buildStandings(); $("standings").hidden = false; });
 

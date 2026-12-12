@@ -32,7 +32,7 @@
   { "name": "area:track", "color": "c2e0c6", "description": "Circuits, geometry, scenery (skills new-track, scenery-dress, survey-track)" },
   { "name": "area:render", "color": "c5def5", "description": "TLX / GLX / WGX renderers, lighting, assets (skills renderer-debug, lighting-tuner)" },
   { "name": "area:ui", "color": "d1bcf9", "description": "Menus, HUD, a11y, phone layout (skills ui-menu-a11y, css-play)" },
-  { "name": "area:career", "color": "fef2c0", "description": "Career, season, strategy (skills career-mode, season-mode)" },
+  { "name": "area:career", "color": "fef2c0", "description": "Career, season, strategy (skill career-mode)" },
   { "name": "area:race", "color": "fad8c7", "description": "Race control, incidents, flags, broadcast and replay cameras" },
   { "name": "area:audio", "color": "d4c5f9", "description": "Engine, sfx, music (skill audio-debug)" },
   { "name": "area:net", "color": "bfd4f2", "description": "Multiplayer, data hub, PWA (skills multiplayer-debug, data-hub, pwa-cache-service-worker)" },

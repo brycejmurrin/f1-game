@@ -1,6 +1,6 @@
 # UI-matrix CLIs: commands, flags, axes, which tool
 
-No hook matches these CLIs by name. A subagent runs only `--help`/`--list`/`--plan`; a launching run throws from
+No hook matches these CLIs by name. A subagent runs only `--help`/`--list`/`--report`/`--diff` (`--plan` is hud-survey only); a launching run throws from
 `launchChromium` under `APEX_SUBAGENT` (`tools/lib/harness.mjs`) and is parent-only (AGENTS.md rule 10).
 
 ## Contents

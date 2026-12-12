@@ -1,6 +1,6 @@
 ---
 name: agent-view
-description: "Use when reading or driving the game without screenshots: __apex hooks (world, field, rollout), headless laps, telemetry, grip, gaps, sector times, or track geometry (corners, grade, curvature, bounds, wallStats, groundY). Not fixing geometry → new-track; AI → ai-racecraft."
+description: "Use when reading or driving the game without screenshots: __apex hooks (world, field, rollout), headless laps, telemetry, grip, gaps, sector times, or track geometry (corners, grade, curvature, map/bounds, wallStats, groundY, scan, terrain-over-road). Read-only. Not fixing geometry → new-track; AI → ai-racecraft."
 ---
 
 # Agent view — perceive and drive the game as text
@@ -26,8 +26,9 @@ driving policy → [references/surface.md](references/surface.md). Design notes:
 1. Choose the staged shell `node tools/shot/agent.mjs <track> <tool> [flags]` or
    in-page `window.__apex.<tool>(...)`; read `agentHelp()` + `objective()` once.
 2. Read `world({detail:"drive"})`, decide, then `act`/`rollout` and check `terminal()`.
-3. Pin `seed(n)` before an in-page A/B. The VM CLI ignores `--seed`; seed a VM batch
-   with `createGame({search:"?seed=42"})` (surface.md §Three ways in).
+3. Pin `seed(n)` before `race()` in an in-page A/B (seeding after it does nothing; surface.md §Determinism).
+   The CLI's `--seed <uint32>` applies on the browser and `--vm` routes (default 1); a custom VM batch passes
+   `createGame({search:"?seed=42"})`.
 4. Handle `{ok:false, error, message, fix}`. Empty `scene()` while props build and
    stale `render({what:"view"})` under headless are quiet exceptions: stage first.
 
@@ -47,18 +48,16 @@ a browser form is refused (`launchChromium` throws under `APEX_SUBAGENT`; mcp-br
   field, every option, the typed errors).
 - `__apex.agentHelp()` — the live manifest, including the `fields` glossary and
   the `read`/`control` sections listing the raw hooks and the drive/stage verbs.
-- Tests (browser specs run on CI, never locally — AGENTS.md rule 5): `agent-view.spec.js`,
-  `agent-drive-bench.spec.js` (group `hooks`), `agent-determinism.spec.js` (group `ui`); `pick-tests.mjs` names
-  the groups per diff; the PR's own CI runs the browser shard, and a whole group (`remote-group.mjs`) is Bryce's opt-in.
+- Tests (browser specs run on CI only, AGENTS.md rule 5): `agent-view.spec.js`, `agent-drive-bench.spec.js`
+  (group `hooks`), `agent-determinism.spec.js` (group `ui`); `node tools/ci/pick-tests.mjs` names the groups per diff.
 - Seeded replay field diff (VM): `node tools/check/episode-diff.mjs`
 
 ## Load on demand
 
-- Tool catalog, policy, determinism, staging sharp edges → [references/surface.md](references/surface.md)
-- Telemetry / headless `reset`/`act` loop → [references/state.md](references/state.md)
-- Track geometry hooks + sweeps → [references/track-geometry.md](references/track-geometry.md),
-  [references/debug-tracks-sweeps.md](references/debug-tracks-sweeps.md)
+- Driving a lap, writing a policy, seeding, staging, a typed error → [references/surface.md](references/surface.md)
+- Telemetry, sector times, the headless `reset`/`act` loop → [references/state.md](references/state.md)
+- Corners, grade, wallStats, groundY → [references/track-geometry.md](references/track-geometry.md);
+  comparing circuits or a street-width audit → [references/debug-tracks-sweeps.md](references/debug-tracks-sweeps.md)
 
-This skill only READS (e.g. `groundY().overRoad > 0`, terrain-over-road). The fix for what it finds: **new-track**
-(circuit def), **survey-track** (one-circuit grounding pass), **tune-physics** (understeer, grip, pace),
-**mcp-probe** (poking a live canvas).
+Read-only (a finding such as `groundY().overRoad > 0` is fixed elsewhere): **new-track** (circuit def),
+**survey-track** (grounding pass), **tune-physics** (grip, pace), **mcp-probe** (live canvas).

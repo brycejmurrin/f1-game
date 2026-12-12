@@ -50,3 +50,20 @@ run is long, hung, or targets a worker.
 - `debugger_targets targetType:"service_worker"|"worker"|"node"` reaches `sw.js`, workers and Node.
 - `node tools/mcp/debug-chrome.mjs start --device phone-landscape|desktop` guarantees
   the viewport (presets: `debug-chrome.mjs --help`; check with `status`).
+
+## Behaviour the tool schemas leave out (#11187)
+
+- `debugger_control resume` returns at once; with `waitMs` it waits for the next pause
+  (breakpoint, exception, `debugger` statement) and returns its token, or `paused:false` with a
+  note. A step may finish without pausing. An acknowledged `cancel` marks tracked operations
+  `cancelRequested`; the outcome is in `debugger_state` (Node caveats: §Long runs).
+- `debugger_break` with a trigger that returns a Promise: `awaitPromise:true`, and
+  `stopOnTriggerComplete:true` to return when it settles before a pause. `keep` with temporary
+  breakpoints: leave already armed positions out of `breakpoints` to keep them. After `resume:true`,
+  read the operation's terminal state before detaching.
+- `debugger_run`: a full `runCapacity` refuses new execution before dispatch.
+- `debugger_node_test`: up to 8 files, each on its own port; a probe file binds vm-loaded copies
+  under any filename and unnamed vm scripts by source; exceptions are recorded, never left paused.
+  `vmTopLevel:false` binds off `scriptParsed` and can miss a call in the load's own tick.
+- `debugger_breakpoint`/`debugger_logpoint` `url`: a bare repo path such as `js/agent/apex.js`
+  matches by path suffix; a URL with a query matches only that exact `?v=`.

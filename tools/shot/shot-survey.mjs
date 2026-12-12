@@ -32,10 +32,10 @@ const flag = (n, d) => (F ? F.flag(n, d) : d);
 const has = (n) => (F ? F.has(n) : argv.includes(n));
 
 function usage(code = 2) {
-  console.error(`usage: node tools/shot/shot-survey.mjs --tracks id[,id…] [--preset scenery|quick|dual_lite|night_pass|lap|dual|inspect|full|custom]
-       [--label name] [--out dir] [--resume] [--no-panel] [--no-index] [--backend three|webgl2] [--gl llvmpipe|swiftshader]
+  console.error(`usage: node tools/shot/shot-survey.mjs --tracks id[,id…] | --track id [--preset scenery|quick|dual_lite|night_pass|lap|dual|inspect|full|custom]
+       [--label name] [--out dir] [--resume] [--no-panel] [--no-index] [--backend three|webgl2] [--gl llvmpipe|swiftshader|hardware|lavapipe]
        [--location spa/eau-rouge|monaco/turn-1 --angles overview,reverse,overhead --weathers dry,rain]
-       [--profile preview|comparison --seed N --select name,name --plan-file FILE --save-plan FILE --list-locations]
+       [--profile preview|comparison --seed N --select name,name --plan-file FILE --plan-json JSON --save-plan FILE --list-locations]
        [--locations ID,ID --designs native-collection.json --cold-sessions]
        [--reports findings.json[,findings.json…]] [--fracs 0,0.5] [--count N] [--tod day|dusk|dawn|night] [--weather dry|wet|rain|overcast|fog] [--dry-run]`);
   process.exit(code);

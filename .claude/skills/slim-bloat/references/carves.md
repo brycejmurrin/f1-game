@@ -24,11 +24,11 @@ before/after counts (`bloat-scan.mjs --json`).
    hand-edited) + lower
    the ceilings: `node tools/check/ratchets.mjs --update --lower-only` (a delta in tests/data/ratchets.d on a topic branch).
 5. `lsp_references` every removed symbol (grep for text and comments). Then
-   the local floor (AGENTS.md rule 3; the full tier in the background only, AGENTS.md rule 4).
+   the local floor (AGENTS.md loop step 3); the PR's tiers prove the rest, never re-run them locally (rule 3).
    Near `game.js`: `tests/specs/physics-characterization.spec.js` is the master gate. It runs on CI, not
    locally (AGENTS.md rule 5): `node tools/ci/pick-tests.mjs` names the groups, the PR's own CI runs
    the browser shard (a whole group is Bryce's opt-in); the parent names any group not run.
-6. Commit in two calls (AGENTS.md rule 12); the hook must pass with the lowered ceiling.
+6. Stage, then commit in the next call (AGENTS.md loop steps 4-5); the hook must pass with the lowered ceiling.
 7. No bump — `bump-cache` is deploy-only (`.claude/rules/game-code.md`); `npm run gen` only if the manifest changed.
 
 `extract-module.mjs` does **not** write the module, manifest, or tags.
@@ -78,7 +78,7 @@ mirrors that cite a **symbol**.
 
 ```sh
 node tools/check/bloat-scan.mjs --json
-# the local floor (AGENTS.md rule 3)
+# then the local floor: AGENTS.md loop step 3 (tooling-fast --changed). This only prints which groups the PR will run:
 node tools/ci/verify-change.mjs --plan --json
 ```
 

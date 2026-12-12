@@ -2,13 +2,8 @@
 
 Load this when driving a lap, writing a policy, or debugging a typed error. SKILL.md holds the entry points only.
 
-**Use when:** a deterministic, screenshot-free read of race state, geometry, or scenery is needed.
+Read-only; pin the seed and record the call sequence so a result can be replayed.
 
-**Inputs:** track, staged tool call, seed, and the exact world/field/scene payload being inspected.
-
-**Verification:** pin the seed, record the sequence, and distinguish dynamic reads from cached setup state.
-
-**Writes/ownership:** read-only; geometry fixes belong to `new-track` or `survey-track`.
 ## Contents
 - Three ways in (same surface, different cost)
 - The tools, by the question they answer
@@ -20,9 +15,10 @@ Load this when driving a lap, writing a policy, or debugging a typed error. SKIL
 ## Three ways in (same surface, different cost)
 
 - `node tools/shot/agent.mjs <track> <tool> --vm [flags]` — numeric hooks without
-  Chromium; raster commands are refused because no frame is drawn. For custom
+  Chromium; raster commands are refused because no frame is drawn. `--seed <uint32>`
+  is applied at boot (default 1; pinned by `tests/unit/agent-vm-seed.test.mjs`). For custom
   seeded batches use `createGame({search:"?seed=42",track:"monza"})` and close
-  in `finally`. The VM CLI currently does not apply its `--seed` value to boot.
+  in `finally`.
 - `node tools/shot/agent.mjs <track> <tool> [flags]` — browser route; stages `race`/`go`/`jump` +
   frames. **Each call boots its own browser (~30–40 s)**; one read per boot.
   Don't chain several in one shell command. Serialize browser boots; prefer the Node VM for numeric batches.
@@ -137,7 +133,8 @@ loop:
   terminal().done ? stop : repeat
 ```
 
-A runnable starter policy — nulls heading error, recentres, brakes for the corner:
+A runnable starter policy — nulls heading error, recentres, brakes for the corner (in the VM, the whole loop is
+`node tools/shot/policy-run.mjs <track> [--seed 1] [--cap 33] [--laps 1] [--json]`):
 
 ```js
 const CAP = 33;                    // m/s — a FLAT cap, everywhere, not just in corners.
@@ -267,8 +264,7 @@ built to be driven by its own error messages.
 
 ## Lifecycle/tool receipts
 
-The browser route's `agent.mjs --seed <uint32>` applies its seed before race
-staging; do not infer this for `--vm` (see entry routes above).
+`agent.mjs --seed <uint32>` applies its seed before race staging on both the browser and `--vm` routes.
 Keep the actual seed and staged state identical in serialized
 A/B comparisons. The VM `resourceSnapshot()` reports closed/timers/rafFrames/
 rejectionListeners; close in `finally` and compare resource ownership after

@@ -332,13 +332,12 @@ const DesignerProfile = (function () {
       // a flat circuit used to paint dual colliding "0 m"s). Selected point next.
       g.font = LABEL_FONT; g.fillStyle = COL.text || "#c8c8d0"; g.textAlign = "right";
       const hiM = Math.round(fr.max) + " m", loM = Math.round(fr.min) + " m";
-      if (hiM === loM) {
-        g.textBaseline = "middle";
-        g.fillText(hiM, W - 4, H / 2);
-      } else {
-        g.textBaseline = "top"; g.fillText(hiM, W - 4, 2);
-        g.textBaseline = "bottom"; g.fillText(loM, W - 4, H - 2);
-      }
+      // Right-aligned at the end, but never past the left edge on a narrow canvas.
+      const endX = (s) => { const m = g.measureText && g.measureText(s); return Math.min(W, Math.max(W - 4, (m && m.width) || 0)); };
+      // A flat lap draws its line at mid-height, so the lone label takes the top
+      // band above it, never the line itself (G565 "0 m", #11132).
+      g.textBaseline = "top"; g.fillText(hiM, endX(hiM), 2);
+      if (hiM !== loM) { g.textBaseline = "bottom"; g.fillText(loM, endX(loM), H - 2); }
       g.textAlign = "left"; g.textBaseline = "top";
       if (sel >= 0 && sel < ticks.length) {
         const h = (liveH && liveH[sel] != null) ? liveH[sel] : (nodeH[sel] || 0);

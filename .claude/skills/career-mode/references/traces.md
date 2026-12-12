@@ -1,6 +1,6 @@
 # Career traces
 
-Moved out of workflow.md. Read for a sponsor double-pay or a research/facility spend that does not add up.
+Read for a sponsor double-pay or a research/facility spend that does not add up.
 
 ## Sponsor payout / double-pay trace (node trace; browser repro)
 

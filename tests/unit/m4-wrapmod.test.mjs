@@ -28,16 +28,11 @@ test("M4.wrapMod truth table: negatives wrap up from the end, n wraps to 0, no r
   }
 });
 
-test("M4.wrapAngle (#7114): Object.is the replay-buf while-loop through ±3π", () => {
+test("M4.wrapAngle (#7114, #11003 G301): folds into [-π, π] via wrapDelta", () => {
   const TAU = Math.PI * 2;
-  const loop = (a) => {
-    let d = a;
-    while (d > Math.PI) d -= TAU;
-    while (d < -Math.PI) d += TAU;
-    return d;
-  };
+  const fold = (a) => a - TAU * Math.round(a / TAU);
   for (const v of [-Math.PI * 3, -Math.PI, 0, Math.PI, Math.PI * 3, NaN]) {
-    assert.ok(Object.is(M4.wrapAngle(v), loop(v)), `wrapAngle(${v})`);
+    assert.ok(Object.is(M4.wrapAngle(v), fold(v)), `wrapAngle(${v})`);
   }
 });
 
@@ -60,18 +55,19 @@ test("editor (#8338 row 9): TrackShape.wrapI is M4.wrapMod; arc seam s===L and n
 });
 
 // Recorded, NOT unified (skill gardener §CARVE 1): the editor's TrackShape.wrapAngle is a full floor-mod into
-// (-π, π], while M4.wrapAngle (wrapDelta, one period) keeps -π and folds by one period only. They agree on
-// (-3π, 3π] except at -π; merging them is Bryce's choice (#7151 row #7114).
+// (-π, π]; M4.wrapAngle now uses wrapDelta's round fold (#11003 G301). They still agree on most of (-3π, 3π].
 test("editor TrackShape.wrapAngle vs M4.wrapAngle: the recorded disagreement (-π, beyond ±3π)", () => {
   const ctx = vm.createContext({ console, Math, Object, Array, Number });
   vm.runInContext(readFileSync(join(root, "js/core/mat4.js"), "utf8").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/core/mat4.js") });
   vm.runInContext(readFileSync(join(root, "js/editor/shape.js"), "utf8").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/editor/shape.js") });
-  const PI = Math.PI, ed = ctx.TrackShape.wrapAngle, m4 = ctx.M4.wrapAngle;
+  const PI = Math.PI, TAU = PI * 2, ed = ctx.TrackShape.wrapAngle, m4 = ctx.M4.wrapAngle;
   const near = (a, b) => Math.abs(a - b) < 1e-9;
-  for (const k of [-0.5, 0, 0.5, 1, 1.5, 2.5, -1.5, -2.5]) assert.ok(near(ed(k * PI), m4(k * PI)), `agree at ${k}π`);
+  const m4Fold = (a) => a - TAU * Math.round(a / TAU);
+  for (const k of [-0.5, 0, 0.5, 1.5, 2.5, -1.5, -2.5]) assert.ok(near(ed(k * PI), m4(k * PI)), `agree at ${k}π`);
+  assert.ok(near(ed(PI), PI) && near(m4(PI), -PI), "±π boundary: editor keeps π, M4 rounds 0.5 period to -π");
   for (const k of [-1, -3]) { assert.ok(near(ed(k * PI), PI)); assert.ok(near(m4(k * PI), -PI)); }
   for (const k of [5, 7, -5, -7]) {
     assert.ok(near(ed(k * PI), PI), `editor folds ${k}π to π`);
-    assert.ok(near(m4(k * PI), (k > 0 ? k - 2 : k + 2) * PI), `M4 folds ${k}π by one period only`);
+    assert.ok(near(m4(k * PI), m4Fold(k * PI)), `M4 rounds ${k}π into [-π, π]`);
   }
 });

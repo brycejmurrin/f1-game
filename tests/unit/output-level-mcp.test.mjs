@@ -85,18 +85,35 @@ test('paginated schemas retain upstream constraints and full output schema; coll
   // The presentation hint is said once, in initialize's instructions (next test), not per tool.
   assert.equal(first.tools[0].description, 'Echo', 'upstream description untouched');
   assert.equal(Object.hasOwn(first.tools[1], 'description'), false, 'no description invented for a tool that had none');
-  assert.equal(first.tools[0].inputSchema.properties.outputLevel.description, undefined, 'LEVEL carries no per-tool prose');
+  // #11185: the bare enum on every tool; an absent key is compact (validateOutputLevel), said once in the instructions.
+  for (const tool of first.tools) assert.deepEqual(tool.inputSchema.properties.outputLevel, { enum: ['compact', 'diagnostic', 'full'] }, 'LEVEL is the bare enum');
   assert.equal(first.tools[0].outputSchema.anyOf[0].required[0], 'value');
   assert.equal(first.tools[0].outputSchema.anyOf[1].required[0], 'outputLevel');
   assert.equal(Object.hasOwn(first.tools[1], 'outputSchema'), false);
   const second = (await h.request('second', 'tools/list', { cursor: first.nextCursor })).result;
   const collision = second.tools.find(x => x.name === 'collision');
   assert.deepEqual(collision.inputSchema.properties.outputLevel, { type: 'string' });
-  assert.equal(collision.inputSchema.properties.__outputLevel.default, 'compact');
+  assert.deepEqual(collision.inputSchema.properties.__outputLevel, { enum: ['compact', 'diagnostic', 'full'] });
   assert.match(collision.description, /collision/);
   assert.equal(second.tools.at(-1).name, 'output_read');
   const result = await h.call('c', 'collision', { outputLevel: 'upstream-value', _outputLevel: 'also-upstream', __outputLevel: 'full', unknown: 3 });
   assert.deepEqual(result.result.structuredContent.args, { outputLevel: 'upstream-value', _outputLevel: 'also-upstream', unknown: 3 });
+});
+
+test('the listing drops a root $schema dialect and keeps output_read to one short schema (#11185)', async t => {
+  const dialect = "$schema:'http://json-schema.org/draft-07/schema#',";
+  const h = harness(t, fixture.replace("inputSchema:{type:'object',properties:{value", `inputSchema:{${dialect}type:'object',properties:{value`)
+    .replace("outputSchema:{type:'object'", `outputSchema:{${dialect}type:'object'`));
+  const first = (await h.request('dialect', 'tools/list')).result;
+  const echo = first.tools[0];
+  assert.equal(Object.hasOwn(echo.inputSchema, '$schema'), false, 'input dialect dropped');
+  assert.equal(Object.hasOwn(echo.outputSchema.anyOf[0], '$schema'), false, 'output dialect dropped');
+  assert.equal(echo.inputSchema.additionalProperties, false, 'the rest of the schema is untouched');
+  const tools = (await h.request('rest', 'tools/list', { cursor: first.nextCursor })).result.tools;
+  const read = tools.find(row => row.name === 'output_read');
+  // 1,611 chars before #11185; the paging prose moved into GATEWAY_INSTRUCTIONS, the allOf still enforces it.
+  assert.ok(JSON.stringify(read).length <= 960, `output_read is ${JSON.stringify(read).length} chars`);
+  for (const [name, prop] of Object.entries(read.inputSchema.properties)) if (name !== 'outputLevel') assert.equal(prop.description, undefined, `${name}: paging prose lives in the instructions`);
 });
 
 test('compact and diagnostic retain artifacts; full is exact; reading never repeats the action', async t => {
@@ -167,8 +184,9 @@ test('initialize, progress, cancellation, bidirectional ids including null, conc
   const h = harness(t);
   const init = await h.request('init', 'initialize', {});
   assert.deepEqual(init.result.capabilities, { tools: { listChanged: true }, resources: { subscribe: true } });
-  for (const needed of ['compact', 'diagnostic', 'full', 'final-page', 'structuredContent.artifact.path', '_meta["apex/agent-output"].artifact.path']) assert.ok(init.result.instructions.includes(needed), needed);
-  assert.ok(init.result.instructions.length <= 512, 'the hint stays one short paragraph per server');
+  // #11185: output_read's paging prose moved here, said once per server instead of once per listing row.
+  for (const needed of ['outputLevel=compact(default)', 'diagnostic', 'full', 'output_read', 'artifact.path', 'structuredContent', '_meta["apex/agent-output"]', 'page', 'collection', 'pointer', 'original', 'page.requiresReplay']) assert.ok(init.result.instructions.includes(needed), needed);
+  assert.ok(init.result.instructions.length <= 300, 'the hint stays one short sentence per server');
   await h.request('list', 'tools/list');
   h.send({ jsonrpc: '2.0', method: 'notifications/initialized' });
   assert.equal((await h.wait(m => m.method === 'notifications/progress')).params.progressToken, 0);
@@ -422,7 +440,7 @@ test('closed object branches in composed input schemas accept the presentation k
   const validatingCode = code.replace('calls++;', "if(m.params.name==='echo' && Object.keys(m.params.arguments||{}).some(k=>k!=='value'))return send({jsonrpc:'2.0',id:m.id,error:{code:-32602,message:'unknown upstream argument'}});calls++;");
   const h = harness(t, validatingCode);
   const tool = (await h.request('composite', 'tools/list')).result.tools[0];
-  assert.equal(tool.inputSchema.properties.outputLevel.default, 'compact');
+  assert.deepEqual(tool.inputSchema.properties.outputLevel.enum, ['compact', 'diagnostic', 'full']);
   assert.equal(tool.inputSchema.allOf[0].additionalProperties, false);
   assert.deepEqual(tool.inputSchema.allOf[0].properties.outputLevel.enum, ['compact', 'diagnostic', 'full']);
   assert.deepEqual((await h.call('composed-call', 'echo', { value: 'original', outputLevel: 'full' })).result.structuredContent.args, { value: 'original' });

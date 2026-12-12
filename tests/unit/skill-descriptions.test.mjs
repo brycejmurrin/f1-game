@@ -34,7 +34,12 @@ for (const d of fs.readdirSync(SKILLS, { withFileTypes: true })) {
 }
 const agents = new Set(fs.readdirSync(path.join(ROOT, ".claude/agents"))
   .filter((f) => f.endsWith(".md") && f !== "README.md").map((f) => f.replace(/\.md$/, "")));
-const modelVisible = [...skills].filter(([, s]) => s.fm["disable-model-invocation"] !== true).map(([n]) => n);
+// A skill listed `skillOverrides: "name-only"` in .claude/settings.json shows the model its name, not its description,
+// so it is out of the routing set; its description still keeps the shape (the `/` menu and the Codex mirror show it).
+const NAME_ONLY = new Set(Object.entries(JSON.parse(read(".claude/settings.json")).skillOverrides || {})
+  .filter(([, v]) => v === "name-only").map(([k]) => k));
+const described = [...skills].filter(([, s]) => s.fm["disable-model-invocation"] !== true).map(([n]) => n);
+const modelVisible = described.filter((n) => !NAME_ONLY.has(n));
 const PHONE = JSON.parse(read("tests/data/skill-routing/phone.json")).skills;
 
 // A crude, symmetric stemmer: the same word in a prompt and a description must land on the same stem, and that
@@ -72,7 +77,7 @@ test("every model-visible skill has three short phone prompts and one near-miss 
 
 test("every model-visible description starts 'Use when' and ends with a 'Not for … → x' clause whose targets exist", () => {
   const bad = [];
-  for (const name of modelVisible) {
+  for (const name of described) {
     const desc = skills.get(name).fm.description;
     if (!/^Use when\b/.test(desc)) bad.push(`${name}: description must start "Use when"`);
     if (!/\bNot (?:for:?\s*)?[^→]*→/.test(desc)) bad.push(`${name}: description needs a "Not for: X → skill" clause`);

@@ -58,10 +58,6 @@
    "why": "no --help (declares 2 flag(s))"
   },
   {
-   "file": "tools/shot/shot-survey.mjs",
-   "why": "--help omits --plan-json --track"
-  },
-  {
    "file": "tools/shot/track-session.mjs",
    "why": "no --help (declares 6 flag(s))"
   },

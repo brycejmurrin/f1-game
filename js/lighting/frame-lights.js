@@ -781,14 +781,18 @@ function setFrameLights(frame, track, cars, eye, scale, fwd, mobileTier, srcSet)
   // lamp on its own stagger. A >1 s gap since the last copy means the floods
   // were off, so this frame is a fresh switch-on. Per-frame copy only — the
   // baked track records are never touched.
+  // The daylight always-on subset (srcSet) is not the floods: it neither arms nor refreshes the gap, so a
+  // day race with tunnel lamps still ramps at the day-to-night switch-on (#11164 m3).
   const rt = Number.isFinite(frame.time) ? frame.time : null;
-  if (tNow - _lampLastT > 1.0) {
-    const lit = rt === null || track !== prevTrack || !(rt - _lampLastRT <= 1.0);   // a new world, or render ran dark
-    if (!_lampHid && lit) _lampWarmT0 = tNow;
-    _S_MAIN.rankSrc = null;
+  if (!srcSet) {
+    if (tNow - _lampLastT > 1.0) {
+      const lit = rt === null || track !== prevTrack || !(rt - _lampLastRT <= 1.0);   // a new world, or render ran dark
+      if (!_lampHid && lit) _lampWarmT0 = tNow;
+      _S_MAIN.rankSrc = null;
+    }
+    _lampLastT = tNow; _lampLastRT = rt === null ? -1e9 : rt;
   }
   _lampHid = false;
-  _lampLastT = tNow; _lampLastRT = rt === null ? -1e9 : rt;
   if (track !== prevTrack) _lampTrackRef = track ? new WeakRef(track) : null;   // a new weak cell only when the track changed (hunt 2 F10)
   // Skip sin/hash work when intensity would be unchanged: flicker knob at 0 and
   // warmup fully settled (or warmup knob 0 = instant). Max warmDur is 8×knob.

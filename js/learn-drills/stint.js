@@ -146,7 +146,7 @@ const StintDrill = (function () {
   }
 
   function predictionForm(box, submit) {
-    box.style.maxHeight = "calc(100dvh - 36px - env(safe-area-inset-top) - env(safe-area-inset-bottom))";
+    box.style.maxHeight = "calc(100svh - 36px - var(--sat) - var(--sab))";
     box.style.overflowY = "auto";
     box.style.pointerEvents = "auto";
     const form = document.createElement("form");

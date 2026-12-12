@@ -29,7 +29,7 @@ ownership rules skill `steward` §Lane 3 points at.
   `pr-board` flags it `adopted-unleased`), and re-read the head before every push: if someone else moved it, stand
   down.
 - **Park:** a PR waiting on a decision (`needs-decision`) or on another PR (`blocked`) is parked; the owner
-  refreshes the Hand-off (`next:` names the wait) and may end its turn with a dependency wake route (steward §Push):
+  refreshes the Hand-off (`next:` names the wait) and may end its turn with a dependency wake route ([push.md](push.md) §Commit, push, watch):
   the lease holds while the label stays (`pr-board.mjs` LEASE reads `live | parked | lapsed | landing | released`; a
   `land` PR or an `owner: landing …` lease reads `lapsed` at its until-time, a parked PR 24 h after it, #7837 F2,
   #8075, which asks for a nudge, not an adopt). A park whose label still stands is never re-owned; the label's

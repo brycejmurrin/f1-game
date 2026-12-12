@@ -227,7 +227,7 @@
   height: 10px;
   background: rgba(0, 0, 0, 0.45);
   border-radius: var(--r-xs); overflow: hidden;
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.6), inset 0 -1px 0 rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.6), inset 0 -1px 0 var(--wash-subtle);
 }
 #cs-budget-fill {
   height: 100%; width: 100%;
@@ -241,8 +241,8 @@
   font-size: max(var(--label), var(--fs-floor)); letter-spacing: var(--ls-3); color: var(--dim); min-width: 0;
 }
 #cs-budget.tight { color: var(--spark); }
-#cs-budget.over  { color: var(--red); }
-#cs-budget.unlimited { color: #0c8; }
+#cs-budget.over  { color: var(--red-ink); }
+#cs-budget.unlimited { color: light-dark(#006e47, #0c8); font-variant-numeric: tabular-nums; }
 .cs-unlimited-btn {
   flex: 0 0 auto; width: auto; margin: 0;
   font-size: var(--fs-micro); font-weight: 800; letter-spacing: var(--ls-4);
@@ -257,7 +257,7 @@
 
 /* ---------- stat bars ---------- */
 #cs-stats-inner {
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--wash-subtle);
   border: 1px solid var(--card-line); border-radius: var(--r-md);
   padding: calc(var(--gap) * 0.5) calc(var(--gap) * 1.1);
   /* ONE column is the floor; the container query below adds the second when the
@@ -277,12 +277,12 @@
 }
 .cs-stat-base {
   position: absolute; left: 0; top: 0; height: 100%;
-  background: rgba(255,255,255,0.32); border-radius: var(--r-sm);
+  background: color-mix(in oklab, var(--text) 32%, transparent); border-radius: var(--r-sm);
 }
 .cs-stat-boost {
-  position: absolute; top: 0; height: 100%; background: var(--red); opacity: 0.92;
+  position: absolute; top: 0; height: 100%; background: var(--faster, var(--red)); opacity: 0.92;
 }
-.cs-stat-boost.penalty { background: var(--spark); }
+.cs-stat-boost.penalty { background: var(--slower, var(--spark)); }
 .cs-stat-val {
   width: 30px; flex-shrink: 0; text-align: right;
   font-size: var(--fs-2); font-weight: 700; color: var(--text);
@@ -655,7 +655,7 @@
 }
 .cs-opt-dot {
   flex: 0 0 auto; width: 15px; height: 15px; margin-top: 2px; border-radius: 50%;
-  border: 2px solid rgba(255,255,255,0.28); box-sizing: border-box;
+  border: 2px solid var(--plate-line); box-sizing: border-box;
 }
 /* min-width:0 alone is not enough — a long badge string is an unbreakable
    inline-block, and #cs-options is overflow-x:hidden, so it would be silently
@@ -665,9 +665,9 @@
 .cs-opt-deltas { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; }
 .cs-delta {
   font-size: var(--fs-micro); font-weight: 800; letter-spacing: var(--ls-2);
-  padding: 1px 5px; border-radius: var(--r-xs);
+  padding: 1px 5px; border-radius: var(--r-xs); font-variant-numeric: tabular-nums;
 }
-.cs-delta.up { background: rgba(80,210,255,0.16); color: #4df; }
+.cs-delta.up { background: color-mix(in oklab, light-dark(#006699, #4df) 16%, transparent); color: light-dark(#006699, #4df); }
 .cs-delta.down { background: color-mix(in oklab, var(--spark) 16%, transparent); color: var(--spark); }
 .cs-opt-desc { font-size: var(--fs-2); color: var(--dim); line-height: 1.35; margin-top: 6px; }
 .cs-opt-cost {
@@ -719,7 +719,7 @@
    contrast: the name still reads, the stat chips still compare. */
 .cs-opt.locked {
   background: var(--surf-1);
-  border-color: rgba(255, 255, 255, 0.06);
+  border-color: var(--wash-subtle);
   box-shadow: var(--edge);
 }
 .cs-opt.locked .cs-opt-name { color: var(--dim); }
@@ -1626,7 +1626,7 @@ body:has(> .screen.dim:not([hidden])) #cs-stack { visibility: hidden; }
 }
 .cs-view-sep {
   width: 1px; height: 16px; margin: 0 2px;
-  background: rgba(255,255,255,0.16);
+  background: var(--wash-active);
 }
 .cs-view-hint {
   font-size: var(--fs-micro); letter-spacing: var(--ls-4); text-transform: uppercase;
@@ -2153,7 +2153,7 @@ body[data-ga-bars]::after { bottom: 0; }
     border: 1px solid var(--plate-line); border-radius: var(--r-sm);
     font: inherit;
   }
-  #carsetup #cs-inner:has(#cs-category) #cs-options { grid-column: 1 / -1; }
+  #carsetup #cs-inner:has(#cs-category) #cs-options { grid-column: 1 / -1; padding-inline-start: var(--pad); }
   #carsetup #cs-inner[data-pair="on"]:has(#cs-category) {
     grid-template-rows: auto auto minmax(0, 1fr) auto;
   }
@@ -2171,6 +2171,13 @@ body[data-ga-bars]::after { bottom: 0; }
     grid-template-rows: auto auto minmax(0, 1fr);
   }
   #carsetup #cs-inner[data-pair="on"]:has(#cs-category) > .sheet-foot { grid-row: 1; }
+}
+#carsetup::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 58%, rgba(6, 6, 12, 0.38) 100%);
 }
 
 } /* @layer components */

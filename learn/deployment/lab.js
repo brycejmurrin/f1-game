@@ -4,7 +4,7 @@
   const duration = 8;
   const startSpeed = 260;
   const blue = "#65b7ff";
-  const amber = "#f9bb64";
+  const amber = "var(--lab-amber, #f9bb64)";
 
   function ceiling(speed, curve) {
     if (curve === "overtake") return Math.max(0, Math.min(350, 7100 - 20 * speed));

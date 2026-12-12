@@ -2,7 +2,7 @@
 // retro-stats.mjs — the four measurements every fleet retro re-derived by hand, as one script (#8584 R2).
 // @doc Retro numbers: sync merge-tree conflict replay, Actions job queue waits, train boarding gaps, transcript tallies.
 // @section runner
-// @skill retro
+// @skill dispatcher
 //
 // Why: two retros on 2026-12-04 each spent about 10 subagents re-measuring the same four things. Each subcommand
 // prints `= <name> …` summary lines a retro comment can quote, plus `--json` for another tool. Read-only: git reads,

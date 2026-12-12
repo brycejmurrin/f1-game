@@ -1,6 +1,6 @@
 # js-debugger setup
 
-Moved out of SKILL.md so the recipe stays on top. Read when the daemon is down, the tools are not attached, or no Chrome is running.
+Moved out of SKILL.md so the recipe stays on top. Read when the daemon is down, the tools are not attached, no Chrome is running, or you are shutting down.
 
 Requires Node 22+ and Bash for the wrapper. The debugger itself needs no npm
 package; source navigation and the game launcher need the checkout dependencies
@@ -45,3 +45,10 @@ MCP users make the equivalent `debugger_targets` call):
 bash tools/mcp/js-debugger-mcp.sh status
 bash tools/mcp/js-debugger-mcp.sh call debugger_targets '{"endpoint":"http://127.0.0.1:9222"}'
 ```
+
+## Shut down
+
+For shell sessions, call `bash tools/mcp/js-debugger-mcp.sh call debugger_detach '{}'`, then stop the owned
+`serve-http` terminal with Ctrl-C (or SIGTERM to its recorded PID). Stop a browser launched here with
+`node tools/mcp/debug-chrome.mjs stop`; verify with `node tools/mcp/debug-chrome.mjs status` and daemon `status`
+(down is expected after shutdown). Never stop an inherited controller or browser.

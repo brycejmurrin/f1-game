@@ -1,6 +1,7 @@
 # Traffic tactics recipe
 
-All in `ai-drive.js` / `ai-corridor.js`; state in game.js's per-car AI update (find the caller as in `ratings.md`; PHYSICS.md §Racecraft tactics).
+Rules in `ai-drive.js` / `ai-corridor.js`; the lap-1 constants (`startCalm`, `startGapT`, `START_CALM`) are in `ai-start.js`
+(`AiStart`, pinned by `ai-start.test.mjs`; `START_ATTACK` is in ai-drive.js). State is in game.js's per-car AI update (find the caller as in `ratings.md`; PHYSICS.md §Racecraft tactics).
 
 - **Follow gap** is a TIME (`followGap`: s0 + v·T; tighter when a pass is
   latched/armed or towing); the queue window grows from it.
@@ -15,7 +16,8 @@ All in `ai-drive.js` / `ai-corridor.js`; state in game.js's per-car AI update (f
   at a reduced rate. `kTurn` never reaches a human pair in collide.js.
 - **STREETS** (`track.street`) keep the metre gap and the old pass gates (no look-ahead /
   latchLate / runExtra / side bonus / wide lockout blocker): those cost monaco passes.
-- Measure: `ai-race.mjs tactics`.
+- Measure: `ai-race.mjs tactics`. Before/after on the same seeds: `node tools/check/ai-tactics-ab.mjs --save <f> --track
+  monza,spa --laps 3 --runs 5`, edit, then `--against <f>` (minutes: one background task).
 
 ## Pass completion (faster stuck behind slower)
 

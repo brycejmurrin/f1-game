@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <!-- @gen-shell:csp -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-vzIQtaYQxCXfyBWN4SBAzu3GEPyGK0fJQnxYUb0+GDY=' 'sha256-q0ndYNrAdl0CgzcMQvTQppH3yoeiArTr3lND3YTE0d8=' 'sha256-4J56HaJMKJwx/Kq9a8eGOQ7F2/N/4/HoQCRKewSxqXo=' 'sha256-FYcjpjMcCSOFaP89c2gNh4NqzqPew1lfjcfThCr9HTg=' 'sha256-cI+LxgF9Cc/Puc8rcPosRsvhkv9T//gQTUZTzuoUC+s=' 'sha256-ypkirRBC5/VydV96+QYe5cS75JoGBDFbQ1T8CrMF9WU=' 'sha256-fdjnL+DyHyVypDKJ+raB4EBUJYLzTtT3memEypclyqg=' 'sha256-bjdQSwLkXL1qmMcFQJPHJkki3M/aYwlAsAJYFiVWCyk=' 'wasm-unsafe-eval' https://sdk.scdn.co https://browser.sentry-cdn.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' data: blob: https: wss: ws://127.0.0.1:* ws://localhost:* http://127.0.0.1:* http://localhost:*; worker-src 'self' blob:; frame-src 'self' https://sdk.scdn.co; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-hrVmBPb2C9CKAM/L4v/ZUSugaFnCrBguvFlJrFjLrZ8=' 'sha256-q0ndYNrAdl0CgzcMQvTQppH3yoeiArTr3lND3YTE0d8=' 'sha256-4J56HaJMKJwx/Kq9a8eGOQ7F2/N/4/HoQCRKewSxqXo=' 'sha256-FYcjpjMcCSOFaP89c2gNh4NqzqPew1lfjcfThCr9HTg=' 'sha256-cI+LxgF9Cc/Puc8rcPosRsvhkv9T//gQTUZTzuoUC+s=' 'sha256-ypkirRBC5/VydV96+QYe5cS75JoGBDFbQ1T8CrMF9WU=' 'sha256-fdjnL+DyHyVypDKJ+raB4EBUJYLzTtT3memEypclyqg=' 'sha256-bjdQSwLkXL1qmMcFQJPHJkki3M/aYwlAsAJYFiVWCyk=' 'wasm-unsafe-eval' https://sdk.scdn.co https://browser.sentry-cdn.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' data: blob: https: wss: ws://127.0.0.1:* ws://localhost:* http://127.0.0.1:* http://localhost:*; worker-src 'self' blob:; frame-src 'self' https://sdk.scdn.co; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <!-- /@gen-shell:csp -->
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script>
@@ -51,7 +51,7 @@
   document.addEventListener("dblclick", kill, { capture: true });
   document.addEventListener("touchend", function (e) {
     if (e.touches && e.touches.length) return;
-    if (e.target && e.target.closest && e.target.closest("button,a[href],input,select,textarea,summary,label,[role=button]")) {
+    if (e.target && e.target.closest && e.target.closest("button,a[href],input,select,textarea,summary,label,[role=button],[role=tab],[role=option],[role=switch],[role=menuitem],[role=slider]")) {
       lastT = 0; return;
     }
     var t = e.changedTouches && e.changedTouches[0];
@@ -1035,10 +1035,10 @@
         <button id="hud-work" type="button" hidden>WORK ON CAR</button>
         <button id="hud-end-session" type="button" hidden>END SESSION</button>
       </div>
-      <div id="hud-ot" class="ot-off" role="img">OVERTAKE</div>
-      <div id="hud-aero" class="ax-off" role="img">CORNER MODE</div>
+      <div id="hud-ot" class="ot-off" role="img" aria-label="Overtake off">OVERTAKE</div>
+      <div id="hud-aero" class="ax-off" role="img" aria-label="Corner mode">CORNER MODE</div>
       <!-- BRAKE BIAS, the set-up sheet's front share (c.brakeBias). -->
-      <div id="hud-bb" role="img">BB 56%</div>
+      <div id="hud-bb" role="img" aria-label="Brake bias 56% front">BB 56%</div>
     </div>
     <div id="dock-right" class="dock"></div>
   </div>
@@ -2839,7 +2839,7 @@
         <div id="practice-brief" hidden><strong>PRACTICE SESSION</strong><p>Choose a solo goal, then pick your circuit. Save a starting point from Pause to repeat it. Time Trial records are disabled after a checkpoint or rewind. For rival drills, start a Race and arm Practice from Pause → Driving.</p><label for="practice-goal">Goal</label> <select id="practice-goal"></select></div>
         <h3 class="sel-label" id="sel-circuit-label">CIRCUIT</h3>
         <div id="sel-track-preview">
-          <div id="sel-hero">
+          <div id="sel-hero" data-media-surface="dark">
             <!-- The in-game still. `hidden` until its src decodes (js flips
                  it), so a missing or slow file shows the hero's own gradient
                  instead of a broken-image glyph; alt is empty because the
@@ -3714,7 +3714,7 @@
           <br>In the RENDERER fold: RESOLUTION (LOW or MED runs smoother and cooler on a phone; AUTO lowers it only when the frame rate drops), FULLSCREEN, UPSCALE, OCCLUSION (turn it off if scenery flickers or vanishes) and DEBRIS (looks only; OFF never changes lap time, penalties or damage). RENDERER and GRAPHICS may reload the game; RESET RENDERER fixes a broken picture. COCKPIT picks the wheel, seat, halo and interior of the cockpit view.</dd>
         <dt>APPEARANCE</dt>
         <dd>Changes apply at once, with a preview. UI SIZE (under READABILITY) scales every menu and settings screen. THEME: DARK, LIGHT (easier in bright sun) or SYSTEM. MENU ACCENT and HUD ACCENT recolour highlights and HUD stripes; TEAM uses your team&rsquo;s colour and CUSTOM any colour. TEXT SIZE enlarges menu text, HIGH CONTRAST adds solid panels and stronger outlines, SPEED UNITS switches KM/H and MPH, and HELP TEXT: HIDE shortens the settings by dropping the grey explanations. MOTION: REDUCED turns off screen slides, camera shake and the pre-race flyby. Those all live in the GENERAL fold. PAUSE MENU sets the pause card&rsquo;s layout (GRID, LIST, COMPACT, WIDE or SIDEBAR), side, background, button size, gap, corners and style, and whether QUIT and RESTART need a second tap. TITLE INTRO, MENU WASH and TITLE ART tone down the title screen; REPLAY INTRO plays it again. DATA HUB, TRACK SELECTOR, RACE SETTINGS, CAREER, GARAGE and POPUPS each have a fold: WIDTH, DENSITY, BUTTON HEIGHT, CORNERS, BACKGROUND and HEADINGS, plus their own (tile size, panel side, columns, row height&hellip;). While you change one, the settings page fades and the real screen shows behind it; PEEK holds that view, and a tap or Esc brings the settings back. RESET puts one screen back as shipped.</dd>
-        <dt>BACKUP &amp; RESTORE</dt>
+        <dt>SAVES &amp; DATA</dt>
         <dd>Open SAVES &amp; DATA to save preferences, restore a file or import a share code. The Save tab lists what each file includes, with separate exports for settings, the garage and career saves.</dd>
         <dt>MUSIC &amp; SOUND</dt>
         <dd>Choose music and effects, their volumes and playback controls in SETTINGS › MUSIC &amp; SOUND. SOURCE picks which songs play; with your own Spotify connected there, OPEN PLAYER shows what is playing and lets you change it.</dd>
@@ -4035,7 +4035,7 @@
      the close button via data-esc-close, and the platform owns focus
      containment — the hub's hand-rolled trap is gone. The chrome inside is
      still built at runtime by js/data/hub.js. -->
-<dialog id="datahub" class="screen" data-esc-close="dh-close-btn" hidden>
+<dialog id="datahub" class="screen" aria-label="Data Hub" data-esc-close="dh-close-btn" hidden>
   <!-- The escape target must exist at BOOT: the hub itself is built on first
        open (19caa877 took js/data/ off the boot script wall), and UiLayers'
        "every data-esc-close names a real control" check runs on the title
