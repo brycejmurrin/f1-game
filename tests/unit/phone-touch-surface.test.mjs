@@ -87,6 +87,25 @@ test("the portrait blocker's buttons sit on the touch rung, not the 24px WCAG fl
   assert.ok(floor < 44, `sanity: --tap-min (${floor}px) is the floor the blocker used to sit on`);
 });
 
+test("every recorded landscape phone window takes the compact dock tier (#11108)", () => {
+  // The compact tier's height bound was 380px, so the owner's 852x393 iPhone 15 and the
+  // 844x390 cell kept the 72px base hold, and BOOST/OT/AERO sized to it.
+  const docks = rulesFor(css("css/touch-controls.css"), /body:not\(\.desktop\) \.dock/).filter((r) => r.decls.has("--hold"));
+  const compact = docks.find((r) => r.context.some((c) => /max-height/.test(c)));
+  assert.ok(compact, "a compact dock tier is gated on a max-height query");
+  const media = compact.context.find((c) => /max-height/.test(c));
+  const maxW = Number(/max-width:\s*(\d+)px/.exec(media)?.[1] ?? 0), maxH = Number(/max-height:\s*(\d+)px/.exec(media)[1]);
+  const base = docks.find((r) => r !== compact);
+  assert.ok(rung(compact.decls.get("--hold"), "compact --hold") < rung(base.decls.get("--hold"), "base --hold"), "the compact hold is the smaller one");
+  const { windows } = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/data/phone-windows.json"), "utf8"));
+  for (const [id, w] of Object.entries(windows)) {
+    if (w.width <= w.height) continue;
+    assert.ok(w.width <= maxW || w.height <= maxH, `${id} ${w.width}x${w.height} matches "${media}"`);
+  }
+  // BUTTONS mode sizes the tap group at --hold, so it inherits the compact value.
+  assert.equal(decl(css("css/touch-controls.css"), /body\.steer-buttons:not\(\.desktop\) #grp-taps \.touchbtn/, "width"), "var(--hold)");
+});
+
 test("the dock's tap rungs clear 44px at both width tiers", () => {
   // Selector is comma-joined with the desktop :has stub arm — match by regex.
   const docks = rulesFor(css("css/touch-controls.css"), /body:not\(\.desktop\) \.dock/).filter((r) => r.decls.has("--tap"));
