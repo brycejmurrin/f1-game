@@ -452,3 +452,39 @@ for (const missingSource of [false, true]) test(`saving a custom edit ${missingS
   assert.equal(ctx.csLivCreating, false); assert.equal(ctx.csLivDraft, null); assert.equal(ctx.csLivTeamId, null);
   assert.equal(dom.document.activeElement.dataset.csLivery, selected);
 });
+
+test("an edited retry after a failed save (fit and rollback both refused) mints a fresh id (#11330 H6)", () => {
+  const sheet = fs.readFileSync(path.join(ROOT, "js/garage/setup-sheet.js"), "utf8");
+  const disk = new Map([["livery.mclaren", "default"], ["livery.custom.mclaren", []]]);
+  let refuse = true, n = 0, retries = 0;
+  const dom = makeDom(), container = dom.document.createElement("div");
+  const team = { id: "mclaren", color: [1, 0, 0], color2: [0, 0, 1] };
+  const draft = { name: "First paint", c1: "#123456", c2: "#abcdef" };
+  const ctx = vm.createContext({ Teams: { LIST: [team] }, Liveries: { forTeam: () => [] },
+    // The list write lands; the fit write and the rollback list write are refused.
+    store: { rev: 0, get: (k, d) => disk.has(k) ? disk.get(k) : d,
+      set(k, v) { if (refuse && (k === "livery.mclaren" || disk.get(k)?.length)) return false; disk.set(k, v); this.rev++; return true; } },
+    container, team, livSaveIds: new WeakMap(), G: { teamIdx: 0, soundOn: false }, save: {}, csLivTeamId: team.id,
+    csLivEditId: null, csLivCreating: true, csLivDraft: draft, d: draft,
+    hexToRgb: (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255),
+    livIdCounter: () => String(++n), endLivPreview() {}, retrySave() { retries++; },
+    discardLivDraft() { ctx.csLivCreating = false; ctx.csLivDraft = null; ctx.csLivTeamId = null; },
+    buildSetup() { container.replaceChildren(); } });
+  const custom = fs.readFileSync(path.join(ROOT, "js/car/custom-liveries.js"), "utf8");
+  const fields = sheet.slice(sheet.indexOf("const LIV_DRAFT_COLORS"), sheet.indexOf("function csTabId"));
+  vm.runInContext(custom + '\nconst customLiv = CustomLiveries.create({store}); const {getLiveries,getLiveryId} = customLiv;\n'
+    + fields + '\n' + fnSource(sheet, "const focusFitted = () => {") + '\n'
+    + fnSource(sheet, "save.onclick = () => {"), ctx, { filename: absSrc("js/car/custom-liveries.js") });
+  ctx.save.onclick();
+  assert.equal(retries, 1);
+  const first = ctx.livSaveIds.get(draft).id;
+  assert.deepEqual(disk.get("livery.custom.mclaren").map((l) => l.id), [first], "the failed save's row stays stored");
+  ctx.save.onclick();
+  assert.equal(ctx.livSaveIds.get(draft).id, first, "an unedited retry reuses the candidate");
+  draft.c1 = "#ff0000"; refuse = false;
+  ctx.save.onclick();
+  const fitted = disk.get("livery.mclaren"), rows = disk.get("livery.custom.mclaren");
+  assert.notEqual(fitted, first, "the edited retry must not reuse the id naming the old paint");
+  assert.deepEqual(rows.find((l) => l.id === first).c1, [0x12 / 255, 0x34 / 255, 0x56 / 255], "the stale row keeps its own paint");
+  assert.deepEqual(rows.find((l) => l.id === fitted).c1, [1, 0, 0]);
+});
