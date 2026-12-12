@@ -292,6 +292,7 @@
     const BLOCKER_SIZE = SUN_SIZE > 2048 ? 1024 : 512;
     let blockerRT = null, blockerQuad = null;
     if (sunRT && !isMobile && (isWebGPU || colorPcss)) {
+      let bmat = null;
       try {
         blockerRT = new THREE.RenderTarget(BLOCKER_SIZE, BLOCKER_SIZE, {
           format: THREE.RedFormat, type: THREE.FloatType,
@@ -299,7 +300,7 @@
           minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
         });
         blockerRT.texture.name = "TLXSunBlocker";
-        const bmat = new THREE.MeshBasicNodeMaterial();
+        bmat = new THREE.MeshBasicNodeMaterial();
         bmat.fog = false;
         bmat.lights = false;
         bmat.customProgramCacheKey = () => colorPcss ? "tlx-blocker-gl" : "tlx-blocker";
@@ -319,6 +320,7 @@
         S.pcssEnabled = true;
       } catch (e) {
         try { Log.warn("gfx", "TLX: PCSS blocker setup failed —", e); } catch (_) { /* Log absent */ }
+        TLXUtil.safeDispose(blockerRT, bmat);   // as the cascade and lamp catches do (#11341 R3)
         blockerRT = null; blockerQuad = null;
         S.pcssEnabled = false;
       }

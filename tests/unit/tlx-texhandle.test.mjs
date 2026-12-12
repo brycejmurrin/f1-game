@@ -171,7 +171,7 @@ test("refillTexture (subrect): every refusal returns false with no copy; the cop
   const h = gfx.createTexture(canvas(256, 128)), t = h.tex;
   const sub = (w, hh) => canvas(w, hh);
   assert.equal(gfx.refillTexture(h, sub(32, 16), { x: 0, y: 0 }), false, "not uploaded yet (__tlxUp)");
-  t.__tlxUp = true;
+  t.__tlxUp = true; t.__tlxPend = false;   // releaseTexSource: the create's upload landed
   assert.equal(gfx.refillTexture(null, sub(32, 16), { x: 0, y: 0 }), false);
   assert.equal(gfx.refillTexture(h, null, { x: 0, y: 0 }), false);
   assert.equal(gfx.refillTexture(h, sub(0, 16), { x: 0, y: 0 }), false);
@@ -180,9 +180,9 @@ test("refillTexture (subrect): every refusal returns false with no copy; the cop
   assert.equal(gfx.refillTexture(h, sub(32, 16), { x: 0, y: -1 }), false);
   assert.equal(gfx.refillTexture(h, sub(32, 16), { x: 225, y: 0 }), false, "overflows W");
   assert.equal(gfx.refillTexture(h, sub(32, 16), { x: 0, y: 113 }), false, "overflows H");
-  const b = gfx.createTexture(new FakeBitmap(256, 128)); b.tex.__tlxUp = true;
+  const b = gfx.createTexture(new FakeBitmap(256, 128)); b.tex.__tlxUp = true; b.tex.__tlxPend = false;
   assert.equal(gfx.refillTexture(b, sub(32, 16), { x: 0, y: 0 }), false, "bitmap-backed atlas");
-  const nc = rig({ copy: false }); const nh = nc.gfx.createTexture(canvas(256, 128)); nh.tex.__tlxUp = true;
+  const nc = rig({ copy: false }); const nh = nc.gfx.createTexture(canvas(256, 128)); nh.tex.__tlxUp = true; nh.tex.__tlxPend = false;
   assert.equal(nc.gfx.refillTexture(nh, sub(32, 16), { x: 0, y: 0 }), false, "no copyTextureToTexture");
   assert.equal(copies.length, 0);
   assert.equal(t.__tlxSub, undefined);
@@ -204,4 +204,19 @@ test("refillTexture (subrect): every refusal returns false with no copy; the cop
   assert.equal(src0.disposed, 1, "a new source disposes the old sub texture");
   assert.notEqual(t.__tlxSub, src0); assert.equal(t.__tlxSub.image, s2);
   assert.equal(t.image, h.tex.image, "the atlas keeps its own source");
+});
+
+test("#11341 R1: a pool hit before its first full upload refuses a subrect refill until that upload lands", () => {
+  const { gfx, copies, pooled } = rig();
+  const t0 = gfx.createTexture(canvas(256, 128)).tex;
+  t0.__tlxUp = true; t0.__tlxPend = false;   // drawn once: releaseTexSource ran
+  pooled.push(t0);                            // freed: retireTexture keeps both flags
+  const h = gfx.createTexture(canvas(256, 128));
+  assert.equal(h.tex, t0, "a pool hit");
+  assert.equal(h.tex.__tlxPend, true, "the re-create's full upload is queued");
+  assert.equal(gfx.refillTexture(h, canvas(32, 16), { x: 0, y: 0 }), false, "refill in full: the queued upload would cover the copy");
+  assert.equal(copies.length, 0, "no copyTextureToTexture into the stale GPU texture");
+  h.tex.__tlxPend = false;                    // releaseTexSource: the upload landed
+  assert.equal(gfx.refillTexture(h, canvas(32, 16), { x: 0, y: 0 }), true);
+  assert.equal(copies.length, 1);
 });
