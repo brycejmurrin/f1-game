@@ -1022,6 +1022,18 @@ test("MY TEAM backups carry per-slot identity and never replace the one-off GP i
   assert.equal(b.Career.identityValue("customTeam", b.store.get("customTeam")).name, "GP ONLY");
 });
 
+test("a newer build's MY TEAM slot is exported raw: its identity is never rewritten or injected (#11280 H3)", () => {
+  const a = deviceA();
+  const ident = { customTeam: MY_TEAM, futureKey: { x: 1 } };
+  const future = Object.assign(save({ flavour: "myteam", team: "custom", money: 1 }), { v: a.SaveMigrate.CAREER_V + 1, myTeamIdentity: ident });
+  a.disk.set("apex26.career.myteam.1", JSON.stringify(future));
+  const bare = Object.assign(save({ flavour: "myteam", team: "custom", money: 2 }), { v: a.SaveMigrate.CAREER_V + 1 });
+  a.disk.set("apex26.career.myteam.2", JSON.stringify(bare));
+  const rows = JSON.parse(JSON.stringify(a.CareerBackup.build())).slots;
+  assert.deepEqual(rows.find((r) => r.flavour === "myteam" && r.i === 1).data.myTeamIdentity, ident);
+  assert.equal("myTeamIdentity" in rows.find((r) => r.flavour === "myteam" && r.i === 2).data, false);
+});
+
 test("a driver-only or identity-less backup never erases a local MY TEAM identity", () => {
   const local = { name: "Local Racing", drivers: [{ name: "L", code: "LOC", num: 3 }] };
   const seed = (h) => {
