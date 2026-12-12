@@ -8169,7 +8169,7 @@ function render(dt) {
             -tmpF[0] * c.speed * 0.28, -tmpF[2] * c.speed * 0.28, str,
             dt * Particles.sprayRate(str));
         }
-        carFx.emit(c, _groundMat, dt, state);   // plank sparks (js/fx/car-fx.js); the AI lock-up marks are laid above the frustum cull
+        carFx.emit(c, _groundMat, dt);   // plank sparks (js/fx/car-fx.js); the AI lock-up marks are laid above the frustum cull
       }
     }
     if (c.isPlayer && cockpitRigOnly) {
@@ -8361,7 +8361,9 @@ function render(dt) {
   const rainfall = rainField ? wxArc.viewRainfall() : 0;
   const underCover = (rainfall > 0 || frame.rain > 0) && wxArc.sheltered(camEye);
   if (wxArc.arc && wxArc.arc.cell && GfxQuality.feature("rainCurtains")) Particles.rainCurtain(track, wxArc, camEye, frame.fogColor);
-  if (rainField) Particles.rainUpdate(dt, camEye, underCover ? 0 : rainfall, camId, rainCameraCut);
+  // fxDt like Particles.update: a held pause (tuner, photo, settings) freezes the streaks and skips the re-upload;
+  // setup preview, net play and a replay scrub keep a live dt, so their rain still falls.
+  if (rainField) Particles.rainUpdate(fxDt, camEye, underCover ? 0 : rainfall, camId, rainCameraCut);
   startLights.update();   // the gantry's lit lamps: one-frame flares each count frame
   marshalPanels.update(dt);   // the posts' light panels: yellow / red / green from race control
   Particles.update(fxDt);
