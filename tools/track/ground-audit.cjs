@@ -48,6 +48,12 @@ if (require.main === module && process.argv.slice(2).some((a) => a === "--help" 
   console.log("Usage: node tools/track/ground-audit.cjs [options]\nBuried/unsupported/coplanar gates plus advisory partial-footprint warnings; `--why --json`, `--shots jobs.json`.\n--help prints this and exits 0.");
   process.exit(0);
 }
+// An unknown flag (`--gat`) used to be dropped from the ids and the run exited 0 unchecked (#11423).
+const KNOWN_FLAGS = ["--all", "--gate", "--json", "--seed", "--shots", "--update", "--why"];
+if (require.main === module) {
+  const bad = process.argv.slice(2).filter((a) => a.startsWith("--") && !KNOWN_FLAGS.includes(a));
+  if (bad.length) { console.error(`ground-audit: unknown flag(s) ${bad.join(" ")}`); process.exit(2); }
+}
 const fs = require("fs");
 const path = require("path");
 const { buildContext, shipped, primKey, ROOT, RAW_FRAME } = require("../lib/track-build-vm.cjs");

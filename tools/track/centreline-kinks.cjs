@@ -8,6 +8,11 @@ if (require.main === module && process.argv.slice(2).some((a) => a === "--help" 
   console.log("Usage: node tools/track/centreline-kinks.cjs [options]\nLists single-node centreline kinks (node radius < half-width) per circuit; `--gate` pins counts, `--update` lowers.\n--help prints this and exits 0.");
   process.exit(0);
 }
+// An unknown flag (`--gat`) used to be dropped from the ids and the run exited 0 unchecked (#11423).
+if (require.main === module) {
+  const bad = process.argv.slice(2).filter((a) => a.startsWith("--") && !["--gate", "--update"].includes(a));
+  if (bad.length) { console.error(`centreline-kinks: unknown flag(s) ${bad.join(" ")}`); process.exit(2); }
+}
 const fs = require("fs");
 const path = require("path");
 const { buildContext } = require("./verify-track.cjs");
