@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { project, meanError, main as importMain } from "../../tools/track/import-circuit-path.mjs";
+import { signedArgv, parseStart, shapeRing } from "../../tools/track/stitch-osm-ring.mjs";
 import { cli, fixture } from "../helpers/validation-cli.mjs";
 
 test("importer imports without fetching, and help/invalid options are validated before fetching", async () => {
@@ -142,4 +143,31 @@ test("OSM stitch keeps the accepted circuit when another circuit misses toleranc
   assert.deepEqual(features[0], brands);
   assert.equal(features[1].properties.id, "zandvoort");
   assert.equal(features[1].properties.length, 4260);
+});
+
+test("OSM stitch reads a southern --start and refuses an unparseable one (#11424)", (t) => {
+  const argv = signedArgv(["east_london", "--start", "-33.03,27.87", "--bbox", "-33.05,27.85,-33.02,27.89"]);
+  assert.deepEqual(argv, ["east_london", "--start=-33.03,27.87", "--bbox=-33.05,27.85,-33.02,27.89"]);
+  assert.deepEqual(parseStart(argv[1].slice("--start=".length)), [-33.03, 27.87]);
+  for (const bad of [null, "", "-33.03", "a,b", "1,2,3", "-33.03,"]) assert.equal(parseStart(bad), null, String(bad));
+  const out = path.join(fixture(t), "rings.geojson");
+  const refused = cli("tools/track/stitch-osm-ring.mjs", ["x", "--start", "south", "--out", out]);
+  assert.equal(refused.status, 1);
+  assert.equal(refused.stderr.trim(), '--start wants lat,lon (two numbers), not "south"');
+});
+
+test("OSM stitch drops a closing vertex within snap, so the exact close leaves no stub (#11424)", () => {
+  // A 40-vertex circle of radius ~200 m; the 41st point sits 1.2 m from vertex 0.
+  const lat0 = 52, lon0 = 0, kz = 111320, kx = 111320 * Math.cos((lat0 * Math.PI) / 180);
+  const ring = Array.from({ length: 40 }, (_, i) => {
+    const a = (i / 40) * 2 * Math.PI;
+    return { lat: lat0 + (200 * Math.sin(a)) / kz, lon: lon0 + (200 * Math.cos(a)) / kx };
+  });
+  ring.push({ lat: ring[0].lat + 1.2 / kz, lon: ring[0].lon });
+  const m = (a, b) => Math.hypot((a.lat - b.lat) * kz, (a.lon - b.lon) * kx);
+  const pts = shapeRing(ring, { snap: 1.5, minPts: 10, maxPts: 150 });
+  assert.equal(pts.length, 41, "40 vertices plus the exact close");
+  assert.deepEqual(pts[pts.length - 1], pts[0]);
+  const shortest = Math.min(...pts.slice(1).map((p, i) => m(pts[i], p)));
+  assert.ok(shortest >= 2, `shortest segment ${shortest.toFixed(2)} m`);
 });
