@@ -212,3 +212,17 @@ test("a throwing storage read is null, and each policy treats that as the unset 
   assert.equal(Gfx.readBackendPref(), null);
   assert.equal((await Gfx.create({}, {})).name, "tlx");
 });
+
+test("a webgpu pref with no navigator.gpu, or no WGX loaded, logs its webgl2 fallback (#11344 R2)", async () => {
+  for (const [label, extra, want] of [
+    ["no navigator.gpu", { navigator: {} }, "Gfx.bind fallback webgl2 (no navigator.gpu)"],
+    ["no WGX", {}, "Gfx.bind fallback webgl2 (no WGX)"],
+  ]) {
+    const ctx = baseCtx(storage("webgpu"), extra);
+    const Gfx = loadGfx(ctx);
+    const lines = [];
+    ctx.Log = { ...ctx.Log, info: (tag, msg) => lines.push(tag + " " + msg) };
+    assert.equal(await Gfx.create({}, {}), null, `${label}: falls back`);
+    assert.deepEqual(lines, ["gfx " + want], `${label}: one fallback line`);
+  }
+});
