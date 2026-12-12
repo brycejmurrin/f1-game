@@ -107,23 +107,25 @@ test("cached refraction stops on LOW, shedding and lifecycle exits, then recover
 });
 
 test("a bend canvas with no 2D context is tried once per size, not every tick (#11404)", () => {
-  const { V, calls, ctx } = load({ apex: { visorScene: () => DAY }, refraction: "medium" });
+  const { V, calls, ctx, win } = load({ apex: { visorScene: () => DAY }, refraction: "medium" });
   const make = ctx.document.createElement;
-  let canvases = 0;
-  // The reflection canvas keeps its context; the bend map (asked for willReadFrequently) gets none.
+  let canvases = 0, noBendCtx = false;
+  // The reflection canvas keeps its context; the bend map (asked for willReadFrequently) loses its own once
+  // `noBendCtx` is set.
   ctx.document.createElement = (tag) => {
     if (tag === "canvas") canvases++;
     const el = make(tag), get = el.getContext;
-    el.getContext = (kind, opts) => (opts && opts.willReadFrequently ? null : get(kind, opts));
+    el.getContext = (kind, opts) => (noBendCtx && opts && opts.willReadFrequently ? null : get(kind, opts));
     return el;
   };
+  const active = () => calls.attrs["data-visor-bend-active"] === "1";
   V.tick(1 / 60, true, 0, false);
-  const afterFirst = canvases;
+  assert.deepEqual([canvases, calls.bendMaps, active(), V.stats().bend], [2, 1, true, "medium"], "reflection + bend canvas, bend on");
+  // Resize with the context gone: the old map is dropped, the bend goes off, and nothing is retried.
+  noBendCtx = true; win.innerWidth = 852; win.innerHeight = 393;
   for (let i = 0; i < 100; i++) V.tick(1 / 60, true, 0, false);
-  assert.equal(canvases, afterFirst, "100 more ticks allocate no canvas");
-  assert.ok(afterFirst <= 2, `one bend canvas beside the reflection canvas, saw ${afterFirst}`);
-  assert.equal(calls.bendMaps, 0);
-  assert.notEqual(calls.attrs["data-visor-bend-active"], "1", "no map, no bend filter");
+  assert.equal(canvases, 2, "100 ticks without a 2D context allocate no canvas");
+  assert.deepEqual([calls.bendMaps, active(), V.stats().bend], [1, false, ""], "no map, no bend filter, stats say so");
 });
 
 test("paused visor setting edits repaint once without advancing the scene", () => {

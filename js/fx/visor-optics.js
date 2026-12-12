@@ -315,7 +315,7 @@ const VisorOptics = (function () {
     if (!g || !g.createImageData || !g.getImageData) {
       // No 2D context: record this size as tried so the tick does not retry every frame, and drop any map
       // built for an earlier size so _syncBend keeps the bend off (#11404).
-      bendField.data = null; _bendW = _w; _bendH = _h;
+      bendField.data = null; _bendW = _w; _bendH = _h; _bendLevelBuilt = "";
       return;
     }
     // Rasterise the port at map resolution, then blur it into a soft inside/outside field F.
