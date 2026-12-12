@@ -20,6 +20,9 @@ const Droplets = (function () {
 
   const CAP_PHONE = 40, CAP_DESK = 90;   // live drops
   const RAIN_MIN = 0.5;                  // frame.rain: 1 raining, 0.35 drizzle tier, 0 dry (game.js ramp)
+  // The "wet" weather's intensity IS 0.5 (weather-arc.js INTENSITY), and game.js's ease settles a hair
+  // above it (0.5000000000000041), so falling rain is strictly past the floor (#11164 m1).
+  const falls = (rain) => rain > RAIN_MIN + 1e-3;
   const RATE_RAIN = 18, RATE_STORM = 34; // drops/s at full rain (storm is the heavier tier)
   const STRETCH_MAX = 7;               // maximum length multiplier under strong airflow
   const DPR_MAX_DESK = 1.5, DPR_MAX_PHONE = 1;
@@ -168,7 +171,7 @@ const Droplets = (function () {
 
   /** Drops per second for a frame.rain value (0 below falling rain); storm is heavier. */
   function rate(rain, storm, reduced) {
-    if (!(rain >= RAIN_MIN)) return 0;
+    if (!falls(rain)) return 0;
     const k = Math.min(1, (rain - RAIN_MIN) / (1 - RAIN_MIN));
     return (storm ? RATE_STORM : RATE_RAIN) * (0.3 + 0.7 * k) * (reduced ? 0.4 : 1);
   }
@@ -282,7 +285,7 @@ const Droplets = (function () {
         // Surface tension pins small beads more strongly than large beads.
         // Gravity and aerodynamic pressure compete; pressure scales with v².
         const release = Math.min(1, _r[i] / 0.010);
-        if (helmet && rain >= RAIN_MIN) _r[i] = Math.min(0.037, _r[i] + dt * rain * 0.00035);
+        if (helmet && falls(rain)) _r[i] = Math.min(0.037, _r[i] + dt * rain * 0.00035);
         const push = air * (0.18 + 0.82 * release) * runoff;
         const tx = (_x[i] - 0.5) * 2.8 * push;
         const ty = helmet ? ((0.025 + 0.085 * release) * (1 - 0.8 * air) - 0.035 * air) * runoff
@@ -362,7 +365,7 @@ const Droplets = (function () {
     const motionChanged = _reduced !== !!reduced;
     _reduced = !!reduced;
     // Dry frames: no water can move or spawn.
-    const falling = rain >= RAIN_MIN;
+    const falling = falls(rain);
     if (!on || (!falling && !_n)) { _show(false); return; }
     const helmet = _helmet();
     if (lens !== _lens || helmet !== _spriteHelmet) _show(false);
@@ -408,7 +411,7 @@ const Droplets = (function () {
       _draw(!!reduced, helmet);
       _waterAcc = _waterStrength ? 0 : Math.max(0, Math.min(_waterAcc - period, 0.25 * period));
     }
-    if (!_n && rain < RAIN_MIN) _show(false);
+    if (!_n && !falling) _show(false);
   }
 
   // Race exit / results entry: the visor's light layer goes down with the water (render() stops ticking it off-race).

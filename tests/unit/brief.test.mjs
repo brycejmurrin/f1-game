@@ -6,10 +6,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { main, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, blockTriggers, REAP_SESSIONS, COUNT_FIRST,
   adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
-  BRIEF_HEADER, STEWARD_LINE, SURVEY_LINE, LEDGER_END, REVIEWER_LINE, SHIP_LINE, WRITE_PROBE_LINE, isSurvey, isSentinel, isReviewer, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
+  BRIEF_HEADER, STEWARD_LINE, SURVEY_LINE, LEDGER_END, SHEPHERD_LINE, SENTINEL_LINE, SHIP_LINE, surveyLine, SURVEY_OUTPUT, WRITE_PROBE_LINE, isSurvey, isSentinel, isShepherd, roleTitle, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
   REPO_URL, EXTRA_ALLOWED_TOOLS, admitArg, admitRefusal, isIntakeTask, attendedPaths, syncMessage, liveSync, watchLine, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests } from "../../tools/ci/brief.mjs";
 import { SYNC_VERDICTS } from "../../tools/ci/needs-sync.mjs";
-import { loadRoles, pickAccount, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, routableBlocks, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, FRESH_ROOT_AT } from "../../tools/ci/lib/roles.mjs";
+import { loadRoles, pickAccount, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, routableBlocks, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, FRESH_ROOT_AT, FLEET_PAGES, fleetRef, fleetLoadLine, blockAccount, blockScope, scopeBlocks } from "../../tools/ci/lib/roles.mjs";
 import { launchableReady } from "../../tools/ci/ready-sweep.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { ADOPT_RE } from "../../tools/ci/lib/gh-rows.mjs";
@@ -17,6 +17,10 @@ import { specFromIssue, members, ownedLine, pathsIn, asPath, skillsIn, collides,
   from "../../tools/ci/lib/brief-from-issue.mjs";
 import { isProtectedConfigPath } from "../../tools/ci/merge-gate.mjs";
 import { main as main_post, readyBodyRefusal } from "../../tools/ci/gh-post.mjs";
+// Hermetic: the block readers pick an account from APEX_ACCOUNT / APEX_ORCH_ENV (lib/roles.mjs blockScope), which an
+// orchestrator container sets; the fixtures are the default account's. Each test file is its own process.
+delete process.env.APEX_ACCOUNT;
+delete process.env.APEX_ORCH_ENV;
 
 const SPEC = {
   kind: "ISSUE", number: 6400, orchestrator: "session_017Yzwxzch8ixiVZuLUxQGt6", role: "worker", ask: "fix all of those", askAt: "2026-11-25 02:47Z",
@@ -181,7 +185,7 @@ test("every launch kind renders, tags itself, and its sent text (minus LAUNCH:) 
     assert.deepEqual(specProblems(spec), [], kind);
     const { brief, launch } = splitLaunch(renderBrief(spec));
     assert.equal(brief.split("\n")[0], BRIEF_HEADER, kind);
-    assert.equal(brief.split("\n")[1], `${kind} ${kind === "TASK" ? "hunt-orchestration" : spec.number} for the orchestrator (${ORCH_ADDRESS}). ${kind === "TASK" ? SURVEY_LINE : STEWARD_LINE}`);
+    assert.equal(brief.split("\n")[1], `${kind} ${kind === "TASK" ? "hunt-orchestration" : spec.number} for the orchestrator (${ORCH_ADDRESS}). ${kind === "TASK" ? surveyLine(spec) : STEWARD_LINE}`);
     assert.deepEqual(lintBrief(brief), [], kind);
     assert.equal(launch.split("\n")[1], `  env: worker ("${loadRoles().worker.name}") · permission_mode auto · tags ["${tags[kind]}"]`, kind);
     assert.equal(sessionTag(kind, kind === "TASK" ? spec.slug : spec.number), tags[kind]);
@@ -275,10 +279,13 @@ test("a read-only TASK and the sentinel get the survey output rule, never `load 
   for (const role of ["auditor", "hunter", "planner", "triage"]) {
     const b = renderBrief({ ...KIND_SPECS.TASK, role });
     assert.deepEqual(b.split("\n").filter((l) => l.split("skill `steward`").length > 1), [], `${role}: no line tells it to load steward`);
-    assert.equal(second({ ...KIND_SPECS.TASK, role }), `TASK hunt-orchestration for the orchestrator (${ORCH_ADDRESS}). ${SURVEY_LINE}`);
+    const want = role === "hunter" || role === "planner" ? fleetLoadLine(role, `, ${SURVEY_OUTPUT}`) : SURVEY_LINE;
+    assert.equal(second({ ...KIND_SPECS.TASK, role }), `TASK hunt-orchestration for the orchestrator (${ORCH_ADDRESS}). ${want}`);
   }
+  assert.equal(surveyLine({ role: "hunter" }), "Load skill `fleet` (Skill tool) first, then read its references/hunter.md and follow it, with the output rule `.claude/skills/steward/references/labels.md` §Hunt and survey output unless this brief names another output; they and AGENTS.md bind; this brief adds only per-launch facts.");
+  assert.equal(surveyLine({ role: "auditor" }), SURVEY_LINE);
   assert.equal(SURVEY_LINE, "Output rule: `.claude/skills/steward/references/labels.md` §Hunt and survey output, unless this brief names another output; AGENTS.md binds; this brief adds only task facts.");
-  assert.equal(second({ ...SPEC, role: "PR sentinel" }), `ISSUE 6400 for the orchestrator (${ORCH_ADDRESS}). ${SURVEY_LINE}`, "the sentinel role, whatever its kind");
+  assert.equal(second({ ...SPEC, role: "PR sentinel" }), `ISSUE 6400 for the orchestrator (${ORCH_ADDRESS}). ${SENTINEL_LINE}`, "the sentinel role, whatever its kind");
   for (const kind of ["ISSUE", "CONTINUE PR", "DEPLOY-RED"]) assert.ok(second(KIND_SPECS[kind]).endsWith(STEWARD_LINE), kind);
   const editing = { ...KIND_SPECS.TASK, readOnly: false, owned: ["docs/PHYSICS.md"] };
   assert.equal(isSurvey(editing), false);
@@ -580,6 +587,35 @@ test("lint refuses a literal orchestrator session on the address or MESSAGE ME l
   const head = b.replace(`for the orchestrator (${ORCH_ADDRESS})`, "for orchestrator session_017YzwxwuLgCPdFKWcWqqGc5");
   assert.equal(lintBrief(head).length, 1, "the address line too");
   assert.deepEqual(lintBrief(b.replace("STATE:", "STATE: owner session_017Yzwxabcdef1 holds #12;").replace(/^STOP AT/m, "STATE: x\nSTOP AT")), [], "an id in STATE is evidence, not an address");
+});
+
+test("parallel orchestrators: each Claude account routes, reaps and restores within its own blocks (2026-12-12)", () => {
+  const j = JSON.parse(read("tests/data/fleet-roles.json"));
+  const other = Object.keys(j.accounts).find((k) => k !== j.default);
+  const blk = (session, account, at, trig) => `\`\`\`orchestrator\nsession: ${session}\naccount: ${account}\nenv-role: orchestrator\ntriggers: ${trig}\nat: ${at}\n\`\`\`\n`;
+  // The default account's block (a GitHub-login tag, as every block before 2026-12-12) is the NEWER one.
+  const texts = [blk("session_mine", other, "2026-12-12T01:00:00Z", "trig_mine"), blk("session_theirs", "brycejmurrin", "2026-12-12T02:00:00Z", "trig_theirs")];
+  const parsed = parseOrchestratorBlocks(texts).blocks;
+  assert.deepEqual(parsed.map((b) => blockAccount(b, j)), [other, j.default], "an unknown tag is the default account's");
+  assert.equal(blockScope({ env: { APEX_ACCOUNT: other } }).key, other);
+  assert.equal(blockScope({ env: {}, file: "/nonexistent.json" }).key, null, "no roles file: no filter");
+  assert.deepEqual(scopeBlocks(parsed, null).length, 2);
+  assert.deepEqual(scopeBlocks(parsed, { key: other, json: j }).map((b) => b.session), ["session_mine"]);
+  const run = (argv, env) => { const out = []; const code = main(argv, { log: (l) => out.push(l), env, read: (f) => (f === "b" ? JSON.stringify(texts.map((body) => ({ body }))) : f === "t" ? JSON.stringify(triggers) : "[]") }); return { code, out }; };
+  for (const [env, want] of [[{ APEX_ACCOUNT: other }, "session_mine"], [{}, "session_theirs"]]) {
+    assert.equal(run(["orchestrator", "--blocks", "b"], env).out[0], want, `orchestrator for ${JSON.stringify(env)}`);
+    assert.equal(JSON.parse(run(["send", "orchestrator", "m", "--blocks", "b", "--json"], env).out[0]).session_id, want, `send for ${JSON.stringify(env)}`);
+  }
+  assert.ok(run(["orchestrator", "--blocks", "b"], { APEX_ACCOUNT: other }).out.some((l) => /1 block\(s\) of another account/.test(l)), "the left-out block is named");
+  // Each account's list_triggers holds only its own routines: neither reap disables its own live one because the
+  // other account posted the newer block (before 2026-12-12 the newest block of ALL accounts judged them).
+  let triggers = [];
+  for (const [env, own] of [[{ APEX_ACCOUNT: other }, "mine"], [{}, "theirs"]]) {
+    triggers = [{ id: `trig_${own}`, enabled: true, persistent_session_id: `session_${own}`, cron_expression: "34 * * * *" }];
+    const r = run(["reap", "--triggers", "t", "--blocks", "b", "--sessions", "s"], env);
+    assert.equal(r.code, 0);
+    assert.ok(r.out.some((l) => /= brief reap — 0 trigger\(s\) to disable/.test(l)), `reap for ${JSON.stringify(env)}: ${r.out.join(" | ")}`);
+  }
 });
 
 test("orchestrator: the newest block's session, from a saved file or the complete Board read", () => {
@@ -1282,19 +1318,20 @@ test("watch <pr> reads one pull; an unreadable PR is exit 3", () => {
   assert.equal(main(["watch", "x"], { log: () => {}, api }), 3);
 });
 
-// #10211 A6/B1/B2: the sentinel and reviewer launch specs live as JSON in their one reference each; both render and lint
-// clean. The reviewer gets its own protocol line (it ships, so it is no survey; it owns no PR, so no SHIP: line) and
+// #10211 A6/B1/B2: the sentinel and reviewer launch specs live as JSON under ## Launch on their role page, skill fleet
+// references/sentinel.md and references/shepherd.md (design B, 2026-12-12); both render and lint clean. The reviewer gets its own protocol line (it ships, so it is no survey; it owns no PR, so no SHIP: line) and
 // keeps the inherited model; the sentinel launches on sonnet.
-const launchSpec = (file) => {
-  const text = fs.readFileSync(path.join(ROOT, ".claude/skills/dispatcher/references", file), "utf8");
+const launchSpec = (page) => {
+  const file = `fleet/references/${page}.md`;
+  const text = fs.readFileSync(path.join(ROOT, ".claude/skills", file), "utf8");
   const m = /^## Launch\n[\s\S]*?```json\n([\s\S]*?)\n```/m.exec(text);
   assert.ok(m, `${file}: a \`\`\`json spec under ## Launch`);
   return JSON.parse(m[1]);
 };
 
-test("#10211: pr-sentinel.md and pr-reviewer.md §Launch specs render and lint clean", () => {
+test("#10211: the fleet sentinel and shepherd §Launch specs render and lint clean", () => {
   const now = Date.parse("2026-12-10T09:00:00Z");
-  for (const [file, tag, model] of [["pr-sentinel.md", "apex:task-pr-sentinel", "sonnet (create_session model)"], ["pr-reviewer.md", "apex:task-pr-review-ship", "inherited (omit create_session model)"]]) {
+  for (const [file, tag, model] of [["sentinel", "apex:task-pr-sentinel", "sonnet (create_session model)"], ["shepherd", "apex:task-pr-shepherd", "inherited (omit create_session model)"]]) {
     const spec = launchSpec(file);
     assert.deepEqual(specProblems(spec, loadRoles(), { now }), [], file);
     const { brief, launch } = splitLaunch(renderBrief(spec));
@@ -1305,22 +1342,51 @@ test("#10211: pr-sentinel.md and pr-reviewer.md §Launch specs render and lint c
   }
 });
 
-test("#10211 B2: the reviewer role gets REVIEWER_LINE, no SHIP: line, no count-first step; the sentinel stays a survey", () => {
-  const reviewer = launchSpec("pr-reviewer.md"), sentinel = launchSpec("pr-sentinel.md");
-  assert.equal(isReviewer(reviewer), true);
-  assert.equal(isSurvey(reviewer), false, "it ships, so it is no survey");
-  const lines = renderBrief(reviewer).split("\n");
-  assert.equal(lines[1], `TASK pr-review-ship for the orchestrator (${ORCH_ADDRESS}). ${REVIEWER_LINE}`);
+test("#10211 B2: the shepherd role gets SHEPHERD_LINE, no SHIP: line, no count-first step; the sentinel stays a survey with SENTINEL_LINE", () => {
+  const shepherd = launchSpec("shepherd"), sentinel = launchSpec("sentinel");
+  assert.equal(isShepherd(shepherd), true);
+  assert.equal(isSurvey(shepherd), false, "it ships, so it is no survey");
+  const lines = renderBrief(shepherd).split("\n");
+  assert.equal(lines[1], `TASK pr-shepherd for the orchestrator (${ORCH_ADDRESS}). ${SHEPHERD_LINE}`);
   assert.deepEqual(lines.filter((l) => l === SHIP_LINE), [], "it owns no PR of its own");
   assert.equal(lines.some((l) => l.startsWith("FIRST STEP:")), false, "its subagents count");
-  assert.equal(isReviewer({ role: "pr-review-ship" }), true, "the 2026-12-10 Judge's role");
-  for (const role of ["pr-reviewer", "reviewer", "hunter", "pr-sentinel"]) assert.equal(isReviewer({ role }), false, `${role}: a one-off review brief stays count-first`);
+  assert.equal(isShepherd({ role: "pr-shepherd" }), true);
+  // back-compat for one rotation; drop after 2026-12-26
+  assert.equal(isShepherd({ role: "pr-review-ship" }), true, "the 2026-12-10 Judge's role");
+  for (const role of ["pr-reviewer", "reviewer", "hunter", "pr-sentinel"]) assert.equal(isShepherd({ role }), false, `${role}: a one-off review brief stays count-first`);
   assert.equal(isSurvey(sentinel), true);
-  assert.ok(renderBrief(sentinel).split("\n")[1].endsWith(SURVEY_LINE));
+  assert.ok(renderBrief(sentinel).split("\n")[1].endsWith(SENTINEL_LINE));
+});
+
+test("design B (2026-12-12): the sentinel and shepherd briefs load skill fleet, then their role page; every page exists", () => {
+  assert.equal(SENTINEL_LINE, "Load skill `fleet` (Skill tool) first, then read its references/sentinel.md and follow it; they and AGENTS.md bind; this brief adds only per-launch facts.");
+  assert.equal(SHEPHERD_LINE, "Load skill `fleet` (Skill tool) first, then read its references/shepherd.md and follow it (skill `steward` references/lease.md for an adoption); they and AGENTS.md bind; this brief adds only per-launch facts.");
+  assert.equal(fleetLoadLine("sentinel"), SENTINEL_LINE);
+  assert.equal(fleetRef("shepherd"), "skill fleet references/shepherd.md");
+  assert.equal(fleetRef("worker"), null);
+  assert.equal(fleetRef("toString"), null);
+  assert.deepEqual(Object.keys(FLEET_PAGES), ["sentinel", "shepherd", "sync", "planner", "hunter"]);
+  for (const page of Object.values(FLEET_PAGES)) assert.equal(fs.existsSync(path.join(ROOT, ".claude/skills/fleet/references", `${page}.md`)), true, page);
+  for (const page of ["sentinel", "shepherd"]) {
+    const spec = launchSpec(page);
+    assert.equal(/skill `pr-/.test(spec.task), false, `${page}: the spec task names no retired skill`);
+    assert.equal(renderBrief(spec).includes("skill `pr-"), false, `${page}: the brief names no retired skill`);
+  }
+});
+
+test("fleet §Session names: render titles the standing roles `PR sentinel|shepherd <account> · <k>`; a worker gets none", () => {
+  const shepherd = launchSpec("shepherd"), sentinel = launchSpec("sentinel");
+  assert.equal(roleTitle(shepherd, "fullaccess-h"), "PR shepherd fullaccess-h · 1");
+  assert.equal(roleTitle({ ...shepherd, slug: "pr-shepherd-3" }, "fullaccess-h"), "PR shepherd fullaccess-h · 3");
+  assert.equal(roleTitle({ ...sentinel, slug: "pr-sentinel-2" }, "wi"), "PR sentinel wi · 2");
+  assert.equal(roleTitle(sentinel, ""), "PR sentinel <account> · 1");
+  assert.equal(roleTitle({ kind: "ISSUE", number: 5, role: "worker" }, "wi"), null);
+  const { launch } = splitLaunch(renderBrief({ ...shepherd, slug: "pr-shepherd-2", account: "fullaccess-h" }));
+  assert.equal(lineOf(launch, "  title:"), "  title: PR shepherd fullaccess-h · 2");
 });
 
 test("#10479 m1: the read-only sentinel brief has no WRITES probe, no ESCALATE and no count-first step; a sonnet hunter keeps all three", () => {
-  const sentinel = launchSpec("pr-sentinel.md");
+  const sentinel = launchSpec("sentinel");
   assert.equal(isSentinel(sentinel), true);
   const { brief } = splitLaunch(renderBrief(sentinel));
   const lines = brief.split("\n");
@@ -1336,9 +1402,16 @@ test("#10479 m1: the read-only sentinel brief has no WRITES probe, no ESCALATE a
 });
 
 test("#10211 A1: `send sentinel` resolves the newest block's sentinel: line; none is code no-sentinel naming the fallback", () => {
-  const withSentinel = block("session_new222", "2026-12-10T08:00:00Z").replace("at: ", "sentinel: session_sent2222 (Sentinel 2)\nreviewer: session_judge333\nat: ");
+  const withSentinel = block("session_new222", "2026-12-10T08:00:00Z").replace("at: ", "sentinel: session_sent2222 (Sentinel 2)\nshepherd: session_judge333\nat: ");
   const { blocks } = parseOrchestratorBlocks([block("session_old111", "2026-12-10T07:00:00Z").replace("at: ", "sentinel: session_sent1111\nat: "), withSentinel]);
-  assert.deepEqual([newestBlock(blocks).sentinel, newestBlock(blocks).reviewer], ["session_sent2222", "session_judge333"]);
+  assert.deepEqual([newestBlock(blocks).sentinel, newestBlock(blocks).shepherd], ["session_sent2222", "session_judge333"]);
+  const sh = resolveRecipient("shepherd", blocks);
+  assert.equal(sh.session, "session_judge333");
+  assert.equal(sh.why, "the live PR shepherd (block at 2026-12-10T08:00:00Z)");
+  // back-compat for one rotation: the old `reviewer:` line reads as `shepherd:`; drop after 2026-12-26
+  const old = parseOrchestratorBlocks([block("session_new222", "2026-12-10T08:00:00Z").replace("at: ", "reviewer: session_judge444\nat: ")]).blocks;
+  assert.equal(newestBlock(old).shepherd, "session_judge444");
+  assert.equal(resolveRecipient("shepherd", parseOrchestratorBlocks([block("session_new222", "2026-12-10T08:00:00Z")]).blocks).code, "no-shepherd");
   const r = resolveRecipient("sentinel", blocks);
   assert.equal(r.session, "session_sent2222");
   assert.equal(r.why, "the live PR sentinel (block at 2026-12-10T08:00:00Z)");

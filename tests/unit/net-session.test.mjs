@@ -717,7 +717,9 @@ test("a clock step after 12 s of PONG silence stays synced and fires onClockStep
     transport: near, pingEveryMs: 1, syncPingEveryMs: 1, clockStepRun: 3, timeoutMs: 60000,
   });
   let steps = 0;
-  session.onClockStep(() => { steps++; });
+  let seen = null;
+  // The listener reads the offset AT fire time: it must already be the new one (#11168).
+  session.onClockStep(() => { steps++; seen = session.offset(); });
   let lastPing = null;
   const realSend = near.send.bind(near);
   near.send = (channel, data) => {
@@ -749,6 +751,7 @@ test("a clock step after 12 s of PONG silence stays synced and fires onClockStep
   exchange(quiet + 400, 3000, 100);
   assert.ok(Math.abs(session.offset() - 3000) < 5, `the run adopts +3000, got ${session.offset()}`);
   assert.equal(steps, 1, "and the step reaches onClockStep exactly once");
+  assert.ok(Math.abs(seen - 3000) < 5, `a step listener reads the NEW offset, got ${seen}`);
 });
 
 test("a reply held by the peer for a frame does not bias the clock offset", () => {

@@ -58,10 +58,9 @@ Load from the SKILL.md index when the task needs this detail.
      incident sequence, round/driver keys.
    - Keep fixed insertion/order guarantees when interacting with Rapier.
 
-6. **Use hooks to inspect the exact layer:** the SKILL.md Hooks table (`carAt(i).otEnabled` confirms overtake gating under cautions).
+6. **Inspect with the SKILL.md Hooks table** (`carAt(i).otEnabled` confirms overtake gating under cautions).
 
-7. **Verify narrowly; browser coverage runs on CI.**
-   - Commands: SKILL.md Commands (race-control and incident-gate unit tests; the browser specs run in the PR's own CI, group `physics-core`).
+7. **Verify narrowly with the SKILL.md Commands; browser specs run in the PR's CI (`physics-core`).**
    - `race-control.spec.js` and
      `debris.spec.js` do NOT exercise IncidentSim; `collisions-deep.spec.js` /
      `collisions-deep-vm.test.mjs` switch every takeover OFF via

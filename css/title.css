@@ -312,6 +312,15 @@
   letter-spacing: var(--ls-2);
   text-shadow: 0 0 42px color-mix(in oklab, var(--red) 82%, transparent), 0 2px 12px rgba(0, 0, 0, 0.8);
 }
+/* Light theme: a white halo, not a black one, behind dark ink (#11125). */
+:root[data-ui-theme="light"] #title {
+  text-shadow: 0 0 42px color-mix(in oklab, var(--red) 40%, transparent), var(--hud-halo);
+}
+@media (prefers-color-scheme: light) {
+  :root[data-ui-theme="system"] #title {
+    text-shadow: 0 0 42px color-mix(in oklab, var(--red) 40%, transparent), var(--hud-halo);
+  }
+}
 /* The accent rule UNDERLINES THE WORDMARK. It was `width: 70%; margin: 4px auto
    0` — 70% of the h1, centred inside it — so it began and ended under arbitrary
    letters, and in the left-aligned compositions it lined up with neither edge of

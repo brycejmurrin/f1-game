@@ -9,7 +9,8 @@ Node VM only, no browser.
    STANDARD speed `vStd(v) = v / PACE` (read `g.apex.tuning().pace`) falls in the `lockTaper` blend (its thresholds: `updateCarBicycle`, js/game.js;
    the script's `30` mirrors the upper one). At shipped PACE only the `v` 20 rows land there
    (the speeds `[20, 30, 45, 60, 72]` are fixed in `player-dyn.mjs`, no flag): add a slower row to sample the blend.
-2. Sweep with this script (Node only). Save it as `scratch/sweep-frontgrip.mjs`
+2. Sweep: `node tools/check/physics-ab-sweep.mjs --param frontGrip --values 0.94,1,1.06 --weights 5,10 [--seat pin|shipped] [--json]`
+   runs it in one call (braking: `node tools/check/lockup-bench.mjs --json`). By hand: save this script as `scratch/sweep-frontgrip.mjs`
    (the `../tools/…` imports resolve from `scratch/`) and run it from the repo root; swap `frontGrip` for
    `yawInertia` or `wheelbase`:
    ```js

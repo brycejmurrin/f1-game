@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // @doc Keep the phone browser MCP and its public tunnel up. Reuse a live address; start one only when it is dead.
-// @skill phone-browser
+// @skill phone-bridge
 /**
  *   node tools/mcp/browser-http-up.mjs [--idle-min 30] [--allow-query-token]
  *   node tools/mcp/browser-http-up.mjs --stop      # stop the recorded server + tunnel, forget the token

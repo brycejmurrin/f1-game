@@ -11,9 +11,13 @@ test("roleOf maps launch tags and titles to roles", () => {
   const cases = [
     [{ tags: ["apex:task-pr-sentinel"] }, "Sentinel"],
     [{ tags: ["apex:task-pr-sentinel-2"] }, "Sentinel"],
-    [{ tags: ["apex:task-pr-review-ship"], title: "TASK pr-review-ship" }, "Reviewer"],
-    [{ tags: ["apex:task-pr-reviewer-2"] }, "Reviewer"],
-    [{ tags: [], title: "TASK pr-reviewer for the orchestrator" }, "Reviewer"],
+    [{ tags: ["apex:task-pr-shepherd"], title: "PR shepherd fullaccess-h · 1" }, "Shepherd"],
+    [{ tags: ["apex:task-pr-shepherd-2"] }, "Shepherd"],
+    [{ tags: [], title: "PR shepherd fullaccess-h · 3" }, "Shepherd"],
+    // back-compat for one rotation: the old tags and title; drop after 2026-12-26
+    [{ tags: ["apex:task-pr-review-ship"], title: "TASK pr-review-ship" }, "Shepherd"],
+    [{ tags: ["apex:task-pr-reviewer-2"] }, "Shepherd"],
+    [{ tags: [], title: "TASK pr-reviewer for the orchestrator" }, "Shepherd"],
     [{ tags: ["apex:issue-10211"], title: "ISSUE 10211: fix the PR sentinel and add the PR reviewer" }, "Worker"],
     [{ tags: ["apex:task-ui-survey"] }, "Surveyor"],
     [{ tags: ["apex:task-hunt-physics"] }, "Hunter"],
@@ -282,7 +286,7 @@ test("archiveRows: a merged PR's owner and an owner gone to land are listed; wor
     W("session_working", "PR #9001", "SESSION_STATUS_BUCKET_WORKING"),
     W("session_orch2", "orchestrator"),
     W("session_sent", "TASK pr-sentinel", "SESSION_STATUS_BUCKET_IDLE", { tags: ["apex:task-pr-sentinel"] }),
-    W("session_judge", "TASK pr-review-ship (shipped PR #9001)", "SESSION_STATUS_BUCKET_IDLE", { tags: ["apex:task-pr-review-ship"] }),
+    W("session_judge", "PR shepherd fullaccess-h · 1 (shipped PR #9001)", "SESSION_STATUS_BUCKET_IDLE", { tags: ["apex:task-pr-shepherd"] }),
     W("session_gone", "PR #9001", "SESSION_STATUS_BUCKET_IDLE", { session_status: "SESSION_STATUS_ARCHIVED" }),
     W("session_busy", "ISSUE 814"),
   ];

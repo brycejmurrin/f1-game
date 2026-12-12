@@ -208,7 +208,7 @@ function isOrchestrator(s) {
 }
 
 /** A row the archive list must leave out: already archived, mid-turn, failed or disconnected, or a fleet
- *  session the orchestrator does not archive (itself, the sentinel, the reviewer). Pure. */
+ *  session the orchestrator does not archive (itself, the sentinel, the shepherd). Pure. */
 function archiveSkip(s) {
   if (isArchived(s)) return true;
   const bucket = normalizeSessionBucket(s?.status_bucket);

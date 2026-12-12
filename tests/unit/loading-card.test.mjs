@@ -19,7 +19,7 @@
  */
 import { readCssSource } from "../helpers/css-source.mjs";
 import { cssRules } from "../helpers/css-rules.mjs";
-import { gameSource } from "../helpers/game-source.mjs";
+import { gameSource, symbolSource } from "../helpers/game-source.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -1304,4 +1304,70 @@ test("fitCard runs after every reveal and whenever the card's geometry or the wi
 // Its two callers (title-menu.js refresh, select-screen.js trackFilterBar) were checked with apex-lsp lsp_callers.
 test("wxWord names overcast CLOUDY", () => {
   assert.deepEqual(["overcast", "rain", "dry", "hail", ""].map(LC.wxWord), ["CLOUDY", "RAIN", "DRY", "HAIL", ""]);
+});
+
+/* #11166 m1: stop() closes the card under a COULD NOT LOAD prompt. The prompt's row has to go
+ * with it and its promise has to settle ("back"), or the caller awaits a click that never comes. */
+test("failed() then stop(): the promise resolves \"back\" and #ld-fail is gone", async () => {
+  const h = harness();
+  const byId = {};
+  const node = (id) => {
+    const n = { id, hidden: false, textContent: "", children: [], parentNode: null, _l: {} };
+    n.appendChild = (c) => { n.children.push(c); c.parentNode = n; if (c.id) byId[c.id] = c; return c; };
+    n.remove = () => { const p = n.parentNode; if (p) { p.children.splice(p.children.indexOf(n), 1); n.parentNode = null; } if (byId[n.id] === n) delete byId[n.id]; };
+    n.addEventListener = (t, fn) => { n._l[t] = fn; };
+    return n;
+  };
+  for (const id of ["loading", "ld-gp", "ld-text"]) byId[id] = node(id);
+  h.sb.document.getElementById = (id) => byId[id] || null;
+  h.sb.document.createElement = () => node("");
+  const p = h.sb.LoadingScreen.failed();
+  assert.ok(byId["ld-fail"], "the failure row is up");
+  let settled = null;
+  p.then((v) => { settled = v; });
+  h.screen.stop();
+  await Promise.resolve();
+  assert.equal(settled, "back", "stop() settles the pending prompt as BACK");
+  assert.equal(byId["ld-fail"], undefined, "#ld-fail left the card");
+  assert.equal(byId["ld-text"].children.length, 0);
+  h.screen.stop();   // a second stop is a no-op
+  // A click still settles a prompt nobody stopped.
+  const q = h.sb.LoadingScreen.failed();
+  byId["ld-fail"].children[0]._l.click();
+  assert.equal(await q, "retry");
+  assert.equal(byId["ld-fail"], undefined);
+});
+
+/* #11166 m2: pause-menu RESTART calls setPaused(false, "restart") and THEN starts the race
+ * asynchronously; resuming the engine, music and rain here played them over the old race's
+ * frozen frame until startRaceBody took over. setPaused runs here against a scope where every
+ * name is an inert stub except the ones the audio branch reads. */
+function runSetPaused(why, raceRestarting = false) {
+  const calls = [];
+  const inert = new Proxy(function () {}, {
+    get: (_, k) => (k === Symbol.toPrimitive ? () => 0 : inert), apply: () => inert,
+  });
+  const audio = new Proxy({}, { get: (_, k) => (...a) => { calls.push(String(k)); return undefined; } });
+  const vals = { state: "race", paused: true, soundOn: true, GameAudio: audio, performance: { now: () => 0 },
+    wxArc: { viewRainfall: () => 1 }, raceRestarting, undefined: undefined };
+  const scope = new Proxy(vals, {
+    has: () => true,
+    get: (t, k) => (k === Symbol.unscopables ? undefined : (k in t ? t[k] : inert)),
+    set: (t, k, v) => { t[k] = v; return true; },
+  });
+  const src = symbolSource("function setPaused(");
+  const setPaused = vm.runInNewContext(`(function () { with (scope) { return (${src.replace(/^function setPaused/, "function")}); } })()`, { scope }, { filename: "vm-test:setPaused" });
+  setPaused(false, why);
+  return calls.filter((c) => /^start/.test(c));
+}
+
+test("pause-menu RESTART: setPaused(false, \"restart\") starts no engine, music or rain; RESUME and RETRY LAP do", () => {
+  assert.deepEqual(runSetPaused("restart", true), [], "RESTART (raceRestarting) leaves the audio to startRaceBody");
+  const all = ["startEngine", "startMusic", "startRain"];
+  assert.deepEqual(runSetPaused(undefined), all, "RESUME brings the audio back");
+  // js/race/lap-retry.js and quitToMenu's settle-finish also resume with "restart" and start no new race.
+  assert.deepEqual(runSetPaused("restart", false), all, "RETRY CURRENT LAP keeps its audio");
+  const click = symbolSource('$("pm-restart").onclick =');
+  assert.ok(click.indexOf("raceRestarting = true") >= 0 && click.indexOf("raceRestarting = true") < click.indexOf('setPaused(false, "restart")'),
+    "pm-restart raises raceRestarting BEFORE it resumes, so setPaused sees it");
 });

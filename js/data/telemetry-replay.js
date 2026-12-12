@@ -319,6 +319,8 @@ const DataTelemetryReplay = (function () {
       dialog.appendChild(card); document.body.appendChild(dialog);
       dialog.addEventListener("pointerdown", (e) => { if (e.target === opened) opened.close(); });
       dialog.addEventListener("close", () => { if (dialog === opened) restore(); });
+      // pad B's synthetic cancel (pad-menu.js) closes nothing natively (#11166)
+      dialog.addEventListener("cancel", (e) => { e.preventDefault(); opened.close(); });
       expand.hidden = true; dialog.showModal(); resize(); close.focus();
     });
     const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(resize) : null;

@@ -12,6 +12,9 @@ season's FINAL table, headings tagged `LAST SEASON · <y> FINAL` (pinned by
 picker drives RESULTS, LIVE, TELEMETRY (`invalidateOther`) and RACE IT (WATCH; `SESSION_TABS`, kept fresh because
 `showTab` and `close()` drop `state.race`, so its `MAX_AGE` never reuses a node), never STANDINGS or SCHEDULE.
 
+`node tools/net/jolpica-probe.mjs [--year <y>]` prints the season served and a verdict ok / empty / mismatch / shape;
+`--page-expr [--clear]` prints the evaluate_script expression for `F1API.season()` and the cache wipe.
+
 "Standings show last year" — split on the heading tag first:
 
 | Table | Cause | Check |

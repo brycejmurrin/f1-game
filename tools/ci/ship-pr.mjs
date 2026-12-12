@@ -40,7 +40,7 @@
 // --review "blockers=N nits=M agents=K" (#10558) writes the one fixed line `review: REVIEW <sha7> blockers=N nits=M
 // agents=K` into the Hand-off block, on the live head: alone it runs no gate and flips nothing (owner-only, one
 // expected-body PATCH, read back); with --apply --handoff it joins the hand-off PATCH. reviewCovers() is the reader:
-// a REVIEW on the current head with 0 blockers means the PR reviewer ships without a second subagent review.
+// a REVIEW on the current head with 0 blockers means the PR shepherd ships without a second subagent review.
 //
 //   node tools/ci/ship-pr.mjs --pr <n> [--review "blockers=N nits=M agents=K"] [--apply --unsubscribed [--handoff]] [--repo owner/name]
 //
@@ -112,8 +112,8 @@ export function handoffReview(body) {
   return m ? { sha7: m[1].toLowerCase(), blockers: +m[2], nits: +m[3], agents: +m[4] } : null;
 }
 
-/** True when the body's REVIEW line judged this exact head with 0 blockers: the reviewer ships it without a second
- *  subagent review (dispatcher references/pr-reviewer.md §Candidates). Pure. */
+/** True when the body's REVIEW line judged this exact head with 0 blockers: the shepherd ships it without a second
+ *  subagent review (skill fleet references/shepherd.md §Rules Same-head review). Pure. */
 export function reviewCovers(body, head) {
   const r = handoffReview(body);
   return !!r && r.blockers === 0 && String(head || "").toLowerCase().startsWith(r.sha7);

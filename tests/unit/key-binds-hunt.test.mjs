@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
-import { read, boot, plain, bootUi, fakePad, rawPad, setBtn, menuRig } from "../helpers/key-binds-rig.mjs";
+import { read, boot, plain, bootUi, fakePad, rawPad, setBtn, menuRig, slotOf } from "../helpers/key-binds-rig.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { releaseWheelPedal } from "../helpers/key-binds-rig.mjs";
 
@@ -748,4 +748,37 @@ test("#7710: no js/ file outside input.js calls setSteerExpo or setSteerSpeedRef
     }
   })(path.join(ROOT, "js"));
   assert.deepEqual(hits, []);
+});
+
+// ---- #11167 (Gemini #10816 E12, E6): a remote key with no code, Firefox legacy rumble --------
+
+test("#11167: rebinding with code \"Unidentified\" leaves the binding unchanged", () => {
+  const { Input, $, press } = bootUi(true, {});
+  const before = plain(Input.getKeyMap().throttle);
+  slotOf($("pm-keys"), "throttle", 1).onclick();
+  press("Unidentified");
+  assert.deepEqual(plain(Input.getKeyMap().throttle), before, "the capture refused the code-less key");
+  assert.deepEqual(plain(Input.setKeyBinding("throttle", 1, "Unidentified")), { ok: false, reason: "invalid" });
+  assert.deepEqual(plain(Input.getKeyMap().throttle), before, "the API refuses it too");
+});
+
+test("#11167: a legacy pulse() actuator feels the weak motor (a kerb's light strike plays 1, not 0.4)", () => {
+  const { Input, sb, fire } = boot();
+  const clock = { t: 0 };
+  sb.performance.now = () => clock.t;
+  const pulsed = [];
+  const pad = { connected: true, mapping: "standard", id: "Gecko pad", axes: [0, 0, 0, 0],
+    buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })),
+    hapticActuators: [{ pulse: (m, d) => { pulsed.push(m); return Promise.resolve(true); } }] };
+  sb.navigator.getGamepads = () => [pad];
+  fire("gamepadconnected", { gamepad: pad });
+  Input.setHaptics(1);
+  Input.poll();
+  Input.rumble(1, 10, "kerb");          // heavy strike: strong 1, weak 0.35
+  clock.t = 100; Input.poll();          // that pulse has ended
+  pulsed.length = 0;
+  Input.rumble(1, 10, "kerb");          // light strike: strong 0.4, weak 1
+  Input.poll();
+  assert.ok(pulsed.length >= 1, "the legacy actuator was pulsed");
+  assert.ok(Math.abs(pulsed.at(-1) - 1) < 1e-9, `the weak motor's 1 drives the pulse, got ${pulsed.at(-1)}`);
 });

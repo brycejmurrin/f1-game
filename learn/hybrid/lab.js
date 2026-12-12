@@ -5,9 +5,9 @@
   const driveTimes = [8, 7, 9, 7, 8];
   const brakeTimes = [4, 5, 4, 4, 4];
   const clipTimes = [1, 2, 1, 2, 1];
-  const mint = "#7fdec2";
-  const blue = "#65b7ff";
-  const amber = "#f9bb64";
+  const mint = "var(--lab-green, #7fdec2)";
+  const blue = "var(--lab-blue, #65b7ff)";
+  const amber = "var(--lab-amber, #f9bb64)";
   const mj = n => n.toFixed(2) + " MJ";
   const signedMj = n => (n > 1e-9 ? "+" : "") + mj(Math.abs(n) < 1e-9 ? 0 : n);
 

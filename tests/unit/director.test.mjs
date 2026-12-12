@@ -684,3 +684,51 @@ test("manual side and cinematic cameras frame the body without a director overri
     assert.ok(Math.abs(v.tgt[2] - 1000) < 1e-8);
   }
 });
+
+test("#11165 m2: a car in the pit lane is never a TV subject", () => {
+  const { G, car, api } = cameraScene();
+  const pitting = { code: "PIT", prog: 900, s: 900, speed: 20, pitState: "entry" };
+  const rival = { code: "NOR", prog: 500, s: 500, speed: 50, pitState: "none" };
+  G.cars.push(pitting, rival); G.camMode = 1;
+  const picked = new Set();
+  for (let i = 0; i < 40; i++) { api.tick(4); if (api.status().subject) picked.add(api.status().subject); }
+  assert.ok(picked.size >= 1 && !picked.has("PIT"), `pitting car never picked (got ${[...picked]})`);
+  // An on-air subject that enters the pits leaves the shot at the next tick.
+  rival.pitState = "lane"; car.pitState = "none";
+  api.tick(1 / 60);
+  assert.notEqual(api.status().subject, "NOR", "a subject entering the pits is cut away from");
+});
+
+test("#11165 m1: auto-spectate never rewrites the XR picture owner's mode (real mode-switch)", () => {
+  const dom = makeDom();
+  const ctx = { document: dom.document, Log: { info() {}, debug() {} }, CamTunerPanel: { refresh() {} },
+    setTimeout() { return 0; }, clearTimeout() {}, addEventListener() {} };
+  ctx.window = ctx;
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, "js/camera/cam-picker.js"), "utf8"), ctx, { filename: absSrc("js/camera/cam-picker.js") });
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, "js/camera/mode-switch.js"), "utf8"), ctx, { filename: absSrc("js/camera/mode-switch.js") });
+  const CamModes = vm.runInNewContext("CamModes", ctx);
+  const idOf = (id) => CamModes.CAM_MODES.findIndex((m) => m.id === id);
+  const car = { code: "VER", prog: 100, s: 100, speed: 50 };
+  const G = { $: dom.byId, store: { set() {}, get: (_k, d) => d }, state: "race", paused: false, camMode: idOf("chase"),
+    player: car, cars: [car], track: {}, dbgCam: null, netPlay: { active: () => false },
+    camVantage(_shot, s) { return { eye: [s, 5, 0], tgt: [s + 10, 2, 0], fov: 50 }; } };
+  const cams = CamModes.create(G);
+  G.setCamMode = cams.setCamMode;
+  const D = boot({ CamModes });
+  const api = D.create(G, () => true, undefined, { mode: false, cam: { pos: [0, 6, 0], yaw: 0, pitch: 0, fov: 60 } });
+  const xr = {}, cockpit = idOf("cockpit");
+  cams.setCamMode(cockpit, { persist: false, owner: xr, priority: 100 });
+  car.finished = true;
+  api.tick(1);
+  assert.equal(CamModes.activeId(G), "cockpit", "the XR owner keeps its mode through auto-spectate");
+  api.reset();
+  assert.equal(CamModes.activeId(G), "cockpit", "reset releases only the director's own owner");
+  cams.setCamMode(cockpit, { owner: xr, release: true });
+  assert.equal(CamModes.activeId(G), "chase", "XR's exit returns the driving camera");
+  // Without XR, auto-spectate still forces TV, and reset hands the driving camera back.
+  car.finished = true;
+  api.tick(1);
+  assert.equal(CamModes.activeId(G), "tv");
+  api.reset();
+  assert.equal(CamModes.activeId(G), "chase");
+});

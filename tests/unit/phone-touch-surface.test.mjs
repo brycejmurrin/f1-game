@@ -87,6 +87,34 @@ test("the portrait blocker's buttons sit on the touch rung, not the 24px WCAG fl
   assert.ok(floor < 44, `sanity: --tap-min (${floor}px) is the floor the blocker used to sit on`);
 });
 
+test("every recorded landscape phone window gives BOOST/OT/AERO the compact hold (#11108)", () => {
+  // The compact tier's height bound is 380px, so the owner's 852x393 iPhone 15 and the 844x390 cell
+  // kept the 72px base hold and BOOST/OT/AERO sized to it. The tap group alone takes the compact
+  // hold up to 400 tall; the pedals keep the base tier there (moving the whole tier to 400 shrank
+  // them and left dead HUD SIZE travel at 844x390: ui-scale cell D, train #11195).
+  const rules = css("css/touch-controls.css");
+  const docks = rulesFor(rules, /body:not\(\.desktop\) \.dock/).filter((r) => r.decls.has("--hold"));
+  const compact = docks.find((r) => r.context.some((c) => /max-height/.test(c)));
+  const base = docks.find((r) => r !== compact);
+  assert.ok(compact && base, "a base and a compact dock tier both set --hold");
+  const media = compact.context.find((c) => /max-height/.test(c));
+  assert.equal(Number(/max-height:\s*(\d+)px/.exec(media)[1]), 380, "the whole compact tier stays at 380 tall");
+  const taps = rulesFor(rules, /body:not\(\.desktop\) #grp-taps\s*(,|$)/).find((r) => r.decls.has("--hold"));
+  assert.ok(taps, "the tap group sets its own --hold");
+  assert.equal(taps.decls.get("--hold"), compact.decls.get("--hold"), "the tap group's hold is the compact tier's");
+  assert.ok(rung(taps.decls.get("--hold"), "taps --hold") < rung(base.decls.get("--hold"), "base --hold"), "the compact hold is the smaller one");
+  const tapMedia = taps.context.find((c) => /max-height/.test(c));
+  assert.ok(tapMedia, "the tap group's hold is gated on a max-height query");
+  const maxW = Number(/max-width:\s*(\d+)px/.exec(media)?.[1] ?? 0), maxH = Number(/max-height:\s*(\d+)px/.exec(tapMedia)[1]);
+  const { windows } = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/data/phone-windows.json"), "utf8"));
+  for (const [id, w] of Object.entries(windows)) {
+    if (w.width <= w.height) continue;
+    assert.ok(w.width <= maxW || w.height <= maxH, `${id} ${w.width}x${w.height} gives the tap group the compact hold`);
+  }
+  // BUTTONS mode sizes the tap group at --hold, so it inherits the compact value.
+  assert.equal(decl(rules, /body\.steer-buttons:not\(\.desktop\) #grp-taps \.touchbtn/, "width"), "var(--hold)");
+});
+
 test("the dock's tap rungs clear 44px at both width tiers", () => {
   // Selector is comma-joined with the desktop :has stub arm — match by regex.
   const docks = rulesFor(css("css/touch-controls.css"), /body:not\(\.desktop\) \.dock/).filter((r) => r.decls.has("--tap"));

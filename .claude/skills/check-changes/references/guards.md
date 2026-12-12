@@ -5,7 +5,7 @@ expectation vs real regression.
 
 ## Code guards (apply the checks selected for the changed paths)
 
-For prose-only changes, use `docs/VERIFICATION.md` §Docs and skill changes;
+For prose-only changes, use the "docs or skills only" row of `docs/VERIFICATION.md` §By change;
 generated readers and executable changes follow the code gates below.
 
 1. **Build guard for any track touched** — must print `OK <id>: ...`
@@ -41,11 +41,7 @@ generated readers and executable changes follow the code gates below.
 
 4. **Structural guards (local edit loop)** — workers run the change-aware slice,
    not the full suite in the foreground:
-   ```sh
-   # the command: AGENTS.md rule 3
-   ```
-   Run it in the background with `--jobs=3` (AGENTS.md rule 4). It is the
-   local floor (AGENTS.md rule 3); the PR's CI tiers run the full ladder.
+   The command is AGENTS.md loop step 3 (rule 3; background, `--jobs=3`, rule 4); the PR's CI tiers run the full ladder.
    Docs/skills/tools edits: `--changed` selects the docs-integrity family.
    Smoke + load order when you touched `index.html` or `tools/manifest.cjs`: the `smoke` group runs on the
    pushed PR (its ready tier; a whole-group dispatch is Bryce's opt-in).
@@ -72,9 +68,8 @@ log before believing it (a whole-group re-run is Bryce's opt-in): [`triage.md`](
 
 ## Push
 
-Push your `cursor/<topic>-<hash>` branch, never the deploy branch
-`claude/f1-game-project-26h3ng` (refused). Clear the local floor
-(AGENTS.md rule 3) first, then commit + `git push -u origin <branch>`.
+Push your assigned branch, never the deploy branch `claude/f1-game-project-26h3ng` (refused; AGENTS.md §Git branch &
+deploy). Clear the local floor (rule 3) first, then loop steps 4-6.
 
 ## Coverage and structured results
 

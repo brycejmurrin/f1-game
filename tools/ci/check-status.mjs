@@ -1,0 +1,95 @@
+#!/usr/bin/env node
+// check-status.mjs — the /check answer in its six-line shape, from one call.
+// @doc /check status: PR state, head pushed/dirty, the = ci line, the gate status, newest local log verdict, live.
+// @skill check
+//
+//   node tools/ci/check-status.mjs                 # this branch's PR (any state)
+//   node tools/ci/check-status.mjs --pr 11200      # that PR
+//   node tools/ci/check-status.mjs --live-sha <sha> # adds the live line: merge-base --is-ancestor head <live sha>
+//   node tools/ci/check-status.mjs --json
+//
+// Why (skill-creator review 2026-12-12, check): the five-step status read (session-status, ci-watch --once, the gate
+// status GET, the newest log's verdict, the live merge-base) was re-derived on every /check. This composes them:
+// session-status's collect() and parseVerdict(), ci-watch's own `--once` line (spawned, so the verdict word is the
+// one ci-watch prints), and the newest `context: gate` commit status. The live sha comes from agent deploy-research
+// (never curl github.io here): without --live-sha the live line says unknown. Read-only. Exit 0, 2 usage.
+import fs from "node:fs";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { api } from "./github-api.mjs";
+import { collect, parseVerdict } from "./session-status.mjs";
+import { isMain } from "../lib/is-main.mjs";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const USAGE = "usage: node tools/ci/check-status.mjs [--pr <n>] [--live-sha <sha>] [--json]\n" +
+  "  prints the /check shape: PR, head, CI, gate, run, live (a line that does not apply is dropped)";
+
+/** Newest `context: gate` status of a head's statuses list → { state, description } | null. Pure. */
+export function gateStatus(statuses) {
+  const g = (statuses || []).filter((s) => s.context === "gate")
+    .sort((a, b) => Date.parse(b.updated_at || b.created_at) - Date.parse(a.updated_at || a.created_at))[0];
+  return g ? { state: g.state, description: g.description || "" } : null;
+}
+
+/** The `= ci …` line out of ci-watch's output, or null. Pure. */
+export const ciLine = (text) => String(text || "").split("\n").map((l) => l.trim().replace(/^\[ci-watch\]\s*/, ""))
+  .filter((l) => l.startsWith("= ci ")).pop() || null;
+
+/** The newest log written after the head commit → its verdict, or null. Pure over [{ log, verdict, mtimeMs }]. */
+export function newestRun(logs, headTimeMs) {
+  const l = logs.filter((x) => x.mtimeMs > headTimeMs).sort((a, b) => b.mtimeMs - a.mtimeMs)[0];
+  return l ? `${l.verdict || "running (no closing line)"} (${l.log})` : null;
+}
+
+/** The six lines. Pure. */
+export function shape({ pr, branch, head, push, ci, gate, run, live }) {
+  const state = !pr ? "none" : pr.merged_at ? "merged" : pr.state === "closed" ? "closed" : pr.draft ? "draft" : "ready";
+  const out = [`PR ${pr ? `#${pr.number} ` : ""}${state} · ${branch}`, `head ${String(head || "?").slice(0, 7)} · ${push}`];
+  if (pr && pr.head?.sha && head && pr.head.sha !== head) out.push(`  PR head is ${pr.head.sha.slice(0, 7)}, local ${head.slice(0, 7)}: push or sync first`);
+  if (ci) out.push(`CI: ${ci}`);
+  if (pr) out.push(`gate: ${gate ? `${gate.state} (${gate.description})` : "absent (expected on a draft or a PR without land)"}`);
+  out.push(`run: ${run || "none"}`);
+  if (live) out.push(`live: ${live}`);
+  return out;
+}
+
+const git = (...a) => { const r = spawnSync("git", a, { cwd: ROOT, encoding: "utf8" }); return { code: r.status, out: (r.stdout || "").trim() }; };
+
+export function main(argv, { request = api, log = console.log } = {}) {
+  if (argv.includes("--help") || argv.includes("-h")) { log(USAGE); return 0; }
+  const val = (f) => { const i = argv.indexOf(f); return i >= 0 ? argv[i + 1] : undefined; };
+  const prArg = val("--pr"), liveSha = val("--live-sha");
+  if ((argv.includes("--pr") && !/^\d+$/.test(prArg || "")) || (argv.includes("--live-sha") && !/^[0-9a-f]{7,40}$/i.test(liveSha || ""))) { log(USAGE); return 2; }
+  const s = collect();
+  const head = git("rev-parse", "HEAD").out;
+  const push = s.dirty.length ? `dirty (${s.dirty.length})` : s.unpushed == null ? "no upstream" : s.unpushed ? `unpushed (${s.unpushed})` : "pushed";
+  let pr = null;
+  if (prArg) pr = request(`pulls/${prArg}`).json || null;
+  else {
+    const l = request(`pulls?state=all&head=${encodeURIComponent(`brycejmurrin:${s.branch}`)}&per_page=5`);
+    pr = Array.isArray(l.json) && l.json.length ? l.json[0] : null;
+  }
+  const sha = pr?.head?.sha || head;
+  const cw = spawnSync(process.execPath, [path.join(ROOT, "tools/ci/ci-watch.mjs"), "--sha", sha, "--once"], { cwd: ROOT, encoding: "utf8", timeout: 90_000 });
+  const ci = ciLine(`${cw.stdout}\n${cw.stderr}`) || "unknown (ci-watch printed no `= ci` line)";
+  const gate = pr ? gateStatus(request(`commits/${sha}/statuses?per_page=100`).json) : null;
+  const headMs = Number(git("log", "-1", "--format=%ct", head).out) * 1000 || 0;
+  const dir = path.join(ROOT, "artifacts/logs");
+  const logs = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith(".log")).map((f) => {
+    const abs = path.join(dir, f);
+    return { log: `artifacts/logs/${f}`, mtimeMs: fs.statSync(abs).mtimeMs, verdict: parseVerdict(fs.readFileSync(abs, "utf8")) };
+  }) : [];
+  let live = null;
+  if (liveSha) {
+    const r = git("merge-base", "--is-ancestor", sha, liveSha);
+    live = r.code === 0 ? `yes (${liveSha.slice(0, 7)})` : r.code === 1 && git("rev-parse", "--is-shallow-repository").out === "false"
+      ? `no (${liveSha.slice(0, 7)})` : `unknown (${liveSha.slice(0, 7)}; shallow clone or missing commit: fetch and retry)`;
+  } else if (pr?.merged_at) live = "unknown (pass --live-sha from agent deploy-research)";
+  else if (pr) live = "no (open, unmerged)";
+  const lines = shape({ pr, branch: s.branch, head, push, ci, gate, run: newestRun(logs, headMs), live });
+  log(argv.includes("--json") ? JSON.stringify({ lines, pr: pr && { number: pr.number, sha }, ci, gate, live }, null, 1) : lines.join("\n"));
+  return 0;
+}
+
+if (isMain(import.meta.url)) process.exitCode = main(process.argv.slice(2));

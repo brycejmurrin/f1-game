@@ -18,7 +18,8 @@ and fixed here; **css-play** supplies the edit loop and owns a tweak on one NAME
 | In-race HUD DOM | `js/ui/hud.js` | `GameHud.create(G)` → `updateHud`, `invalidateFit`, `syncPhoneFit`; dock/lane fit (`fitHud`, `_dockL`/`_dockR`); `_sec.paintDelta` (`paintDelta` in `js/ui/hud-readouts.js`); flag chip via `cautionInfo()` |
 | HUD layout prefs | `js/ui/hud-layout.js`, `js/ui/hud-elements.js`, `js/ui/dock-layout.js` | `HudLayout.apply`, `HudElements.apply` (both call `GameHud.invalidateFit()`) |
 | Strategy/tyre HUD panels | `js/ui/hud-strategy.js`, `js/ui/hud-tyres.js` | Opt-in race panels — not the main tower |
-| Layer / Escape gate | `js/ui/layers.js`, `js/ui/modal.js` | `UiLayers.top()`, `anyOpen()`; driving keys gated with **input-controls** |
+| Layer / Escape gate | `js/ui/layers.js`, `js/ui/modal.js`, `js/ui/menu-nav.js`, `js/ui/settings-tabs.js` | `UiLayers.top()`, `anyOpen()`; `TopModal.claimEscape`; `MenuNav`; `SettingsNav.back()`; driving keys gated with **input-controls** |
+| Shape / a11y state | `js/ui/sheet-shape.js`, `js/ui/aria-state.js`, `js/ui/scroll-fade.js` | `SheetShape` density, `AriaState.ROOTS`, `ScrollFade.SCREENS` |
 | Agent probes (HUD/menu) | `js/agent/apex.js` | `__apex.render({what:"view"|…})`, `physState()`, `inputState()` (gate + focus), `agentHelp()` manifest |
 | UI scale | `js/ui/scale.js` | the scale knob and `zoom` (workflow step 7) |
 | Static HUD shell | `index.html` + `css/hud.css`, `css/touch-controls.css` | `#game` overlay ids (`#hud-*`, `.touchbtn`); class toggles from `hud.js` |
@@ -28,7 +29,7 @@ Menu-only work rarely needs `game.js`; race HUD numbers come from `G.player` / `
 ## Default-first visual verification
 
 Use Bryce’s saved settings and standard iPhone 15 landscape window (852×393 CSS px at 3×) first:
-`node tools/ui/layout-audit.mjs --viewports=bryce-standalone --screens=<id>` (parent only).
+`node tools/ui/layout-audit.mjs --viewports=bryce-standalone --screens=<id>` (parent only; ids from `--list`, no browser).
 Then test shipped settings and label stress cases separately. See
 **survey-ui-matrix** `references/verification.md` §Default-first visual verification (one copy).
 
@@ -48,21 +49,15 @@ node --test tests/unit/menu-a11y-audit.test.mjs   # STATIC Escape/door/layer pin
 
 No browser spec runs locally (AGENTS.md rule 5): the PR run covers the picked groups. `tests/specs/ui-audit.spec.js`
 (group `gallery`) asserts nothing — it is a capture harness; read its PNGs from the CI artifacts.
-Focus return after a close is `js/ui/modal.js` (`lastFocus` / `opener` WeakMaps, `onLayerShow` takes the opener from
-`document.activeElement`, `onLayerHide` restores it; iOS does not focus a tapped button, Chromium does). FLOWS
-(door/Escape, double-tap bleed, focus return, Back, persistence, search reset, rotation, D-pad reach) at
-844×390 touch: `node tools/ui/flows.mjs [--checks=…] [--diff=<old flows.json>]` (parent-only browser; `--list`/`--help` none).
-Deep refs: `docs/research/PLATFORM-INPUT-NOTES.md`,
-`docs/notes/ARCHITECTURE-REVIEW.md`. First tap silent on iPhone (audio unlock on a user gesture) → **audio-debug**.
+Focus after a close, and the scripted FLOWS check (`node tools/ui/flows.mjs`, parent-only browser), are in
+[references/workflow.md](references/workflow.md) §Focus return and flows. First tap silent on iPhone → **audio-debug**.
 
 ## Load on demand
 
-- Layer/Escape/zoom implementation, "Escape does nothing", pause-settings overlay, mistakes →
-  [references/workflow.md](references/workflow.md).
-
-## Measurement oracles (axe, feedback, focus replacement)
-
-Axe scan flag, the bounded `feedback` inventory and its `feedback` oracle, and the
-`rememberFocus` / `focus` `afterReplacement` witness for rebuilt controls →
-[references/measurement-oracles.md](references/measurement-oracles.md). Automated results never replace the
-keyboard, touch, screen-reader, focus and scroll checks.
+- Adding a screen, wiring Escape, "Escape does nothing", the pause-settings back-stack, an unannounced chip, a
+  cramped screen, focus return, common mistakes → [references/workflow.md](references/workflow.md).
+- "Escape does nothing": `node tools/ui/escape-owner.mjs --screen <id>` (parent only, launches Chromium) prints the top
+  layer, data-esc/-close, door, nested :modal and what Escape will do.
+- Proving feedback text or focus in an explorer replay (`--axe`, the `feedback` oracle, `rememberFocus` +
+  `focus afterReplacement`) → [references/measurement-oracles.md](references/measurement-oracles.md). Automated
+  results never replace the keyboard, touch, screen-reader, focus and scroll checks.

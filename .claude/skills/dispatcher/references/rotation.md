@@ -13,13 +13,13 @@ The one home of every context number a brief, a hand-off or a skill states (D-06
   compaction, or Bryce's ask. No `STOP AT` line in an orchestrator brief.
 - **Worker:** `STOP AT: start+150k` (pass `stopAt: "start+150k"` to `brief.mjs render`) and $10 soft cost. A role that needs
   another budget says so in its own brief.
-- **PR sentinel:** compact in place (`compact-resume.mjs`, as the orchestrator) up to its cap, `STOP AT: start+200k`
+- **PR sentinel:** compact in place (`compact-resume.mjs`, as the orchestrator) up to its cap, `STOP AT: start+120k`
   on `model: sonnet` (#9173 F3; Sentinel 2 ran there on 2026-12-10, #10211); at the cap, rotate as
-  [`pr-sentinel.md`](pr-sentinel.md) §Rotation says. A sentinel is not archived (by itself, the orchestrator or a reaper) before its
+  skill `fleet` [`references/sentinel.md`](../../fleet/references/sentinel.md) §Rotation says. A sentinel is not archived (by itself, the orchestrator or a reaper) before its
   successor has reported (`SENTINEL handover` to it, then `SENTINEL-ON` to the orchestrator): a 29-minute gap with no
   sentinel left #10198 red and unwatched (#10549).
-- **PR reviewer:** `STOP AT: start+160k` on the inherited model; at it, rotate as [`pr-reviewer.md`](pr-reviewer.md)
-  §Launch says.
+- **PR shepherd:** `STOP AT: start+160k` on the inherited model; at it, rotate as skill `fleet`
+  [`references/shepherd.md`](../../fleet/references/shepherd.md) §Launch says.
 
 A worker reads its own brief's `STOP AT` line; it never opens this page for the number.
 
@@ -29,7 +29,7 @@ Retro 2026-11-25 (one orchestrator held 594M of 1,901M cache-read tokens) and #8
 hand-off as a comment on the Board issue (#1780): open PRs, live sessions, decisions pending, Bryce's grants quoted
 with their times, held items, the full task list, the status-page URL the successor republishes to, and the PR
 sentinel's session with its watch list ([`orchestrator-brief.md`](orchestrator-brief.md) §Status page,
-[`pr-sentinel.md`](pr-sentinel.md)); at most 4 KB, linking the playbook mirror and Needs instead of pasting them, and
+skill `fleet` [`references/sentinel.md`](../../fleet/references/sentinel.md)); at most 4 KB, linking the playbook mirror and Needs instead of pasting them, and
 naming scratch/ paths only a tracked tool writes (`node tools/ci/brief.mjs lint --routine <file>` on it and on each
 routine prompt; orchestrator-brief §Durable state). Then, in order (#8019 A2, B1, B2):
 
@@ -69,6 +69,13 @@ watch: #7971, #7958
 predecessor: session_01ExamplePredecessor
 at: 2026-11-27T07:00:00Z
 ```
+
+`account:` scopes the block: one orchestrator per Claude account may run in parallel (Scoped orchestration;
+Bryce, 2026-12-12: "so we can run in parallel"). Write the `tests/data/fleet-roles.json` account key (`brief.mjs role
+orchestrator` prints it); any other value (`brycejmurrin`, every block before 2026-12-12) counts as the file's `default`.
+`brief.mjs orchestrator`/`send`/`reap`, `orch-restore` and `board-log` read only the blocks of the account `pickAccount`
+resolves (APEX_ACCOUNT, else APEX_ORCH_ENV), so each account routes its own workers and reaps only its own routines. A
+worker environment of a non-default account sets `APEX_ACCOUNT` to its key, or its workers route to the default's.
 
 **The predecessor ends within 10 minutes of that block's `at:`** (#8019 D3; predecessors stayed 6–86 min forwarding
 stray SHIP/OPEN lines): it forwards to the successor only worker lines that arrive in that window (never Bryce's: step 5), each message verbatim as

@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { boardRed, classifyChild, reportedCause, withReportedCauses, lastRefusal, REFUSAL, sessionKey, deadOwnedPrs, isSentinel, recordedSentinels, sentinelTarget, withSentinels, landRedLines, landRedPrs, lapsedLandPrs, lastResult, lineageRows, ownerSession, render, resetOf, sessionsFrom, unwatchedLandPrs, unwatchedLines, watchingSet, sessionDeath, unownedDeadPrs, unownedDeadLines, roleLiveness, roleLivenessLines, IDLE_MIN } from "../../tools/ci/child-health.mjs";
-import { fleetRole, REVIEWER_RE } from "../../tools/ci/lib/roles.mjs";
+import { fleetRole, SHEPHERD_RE } from "../../tools/ci/lib/roles.mjs";
 
 const QUOTA_TEXT = 'API Error: 429 {"type":"error","error":{"type":"rate_limit_error","message":"usage_limit_reached"}} · You\'ve hit your Fable limit · resets 5am (UTC)';
 const envelope = (obj) => `<other-session nonce="x" untrusted="true">\nDATA\n    ${JSON.stringify({ ccr: obj })}\n</other-session nonce="x">`;
@@ -422,12 +422,12 @@ test("#8584 m1 CLI: --reports feeds the saved PR comments offline", () => {
 });
 
 // #10211 A4/B3: #10198 went red at 07:22Z with nobody watching; the old sentinel had been idle and disconnected since
-// 07:05Z, and the reviewer had no liveness check at all. Both numbered tags count by prefix.
-test("roleLiveness: SENTINEL-IDLE, SENTINEL-NONE and REVIEWER-IDLE (#10211)", () => {
+// 07:05Z, and the shepherd had no liveness check at all. Both numbered tags count by prefix.
+test("roleLiveness: SENTINEL-IDLE, SENTINEL-NONE and SHEPHERD-IDLE (#10211)", () => {
   const now = Date.parse("2026-12-10T08:00:00Z");
   const ago = (min) => new Date(now - min * 60000).toISOString();
   const sent = (o = {}) => ({ id: "session_sent2AAAA", title: "TASK pr-sentinel-2", tags: ["apex:task-pr-sentinel-2"], status_bucket: "SESSION_STATUS_BUCKET_IDLE", updated_at: ago(5), ...o });
-  const rev = (o = {}) => ({ id: "session_judgeBBBB", title: "TASK pr-review-ship", tags: ["apex:task-pr-review-ship"], status_bucket: "SESSION_STATUS_BUCKET_IDLE", updated_at: ago(5), ...o });
+  const rev = (o = {}) => ({ id: "session_judgeBBBB", title: "PR shepherd fullaccess-h · 1", tags: ["apex:task-pr-shepherd"], status_bucket: "SESSION_STATUS_BUCKET_IDLE", updated_at: ago(5), ...o });
   const land = [pr(10198, "landing claude:session_goneCCCC", ["land"])];
   const kinds = (rows, o = {}) => roleLiveness(rows, { prs: land, now, triggers: [], ...o }).map((r) => `${r.kind} ${r.id || "-"} ${r.why}`);
   assert.deepEqual(kinds([sent(), rev()]), [], "fresh rows are live");
@@ -437,49 +437,55 @@ test("roleLiveness: SENTINEL-IDLE, SENTINEL-NONE and REVIEWER-IDLE (#10211)", ()
   assert.deepEqual(kinds([sent({ updated_at: ago(75) })], { triggers: [net] }), [], "a pending send_later safety net keeps a quiet sentinel live");
   assert.deepEqual(kinds([sent({ updated_at: ago(75) })], { triggers: [{ ...net, run_once_at: ago(30) }] }).length, 1, "a send_later already past is not pending");
   assert.deepEqual(kinds([sent({ updated_at: ago(75) })], { triggers: null }), ["SENTINEL-IDLE session_sent2AAAA quiet 75 min, pending send_later unknown (pass --triggers)"]);
-  assert.deepEqual(kinds([rev({ updated_at: ago(90) })]), ["REVIEWER-IDLE session_judgeBBBB quiet 90 min, no pending send_later or routine", "SENTINEL-NONE - 1 open land PR"]);
+  assert.deepEqual(kinds([rev({ updated_at: ago(90) })]), ["SHEPHERD-IDLE session_judgeBBBB quiet 90 min, no pending send_later or routine", "SENTINEL-NONE - 1 open land PR"]);
   const hourly = { id: "trig_hourly", enabled: true, persistent_session_id: "session_judgeBBBB", cron_expression: "7 * * * *" };
-  assert.deepEqual(kinds([sent(), rev({ updated_at: ago(90) })], { triggers: [hourly] }), [], "the reviewer's hourly backstop routine counts as pending");
+  assert.deepEqual(kinds([sent(), rev({ updated_at: ago(90) })], { triggers: [hourly] }), [], "the shepherd's hourly backstop routine counts as pending");
   assert.deepEqual(kinds([sent({ session_status: "SESSION_STATUS_ARCHIVED" })]), ["SENTINEL-NONE - 1 open land PR"], "an archived sentinel is none");
   assert.deepEqual(kinds([sent({ status_bucket: "SESSION_STATUS_BUCKET_FAILED" })]), ["SENTINEL-NONE - 1 open land PR"], "a failed sentinel is none");
   assert.deepEqual(kinds([], { prs: [] }), [], "no land PR, no sentinel needed");
   assert.deepEqual(kinds([sent(), rev()], { prs: [{ ...land[0], draft: true }] }), [], "a draft needs no sentinel");
   assert.deepEqual(kinds([], { recorded: new Set(["session_recRRRR"]) }), ["SENTINEL-NONE session_recRRRR 1 open land PR"]);
   assert.deepEqual(roleLivenessLines(roleLiveness([rev({ updated_at: ago(90) })], { prs: land, now, triggers: [] })), [
-    "REVIEWER-IDLE session_judgeBBBB (quiet 90 min, no pending send_later or routine) → send_message session_judgeBBBB `REVIEWER cycle` (wakes it); no turn within 10 min → relaunch from dispatcher pr-reviewer.md §Launch",
-    "SENTINEL-NONE (1 open land PR) → launch a PR sentinel (dispatcher pr-sentinel.md §Launch), SCOPE #10198",
+    "SHEPHERD-IDLE session_judgeBBBB (quiet 90 min, no pending send_later or routine) → send_message session_judgeBBBB `SHEPHERD cycle` (wakes it); no turn within 10 min → relaunch from skill fleet references/shepherd.md §Launch",
+    "SENTINEL-NONE (1 open land PR) → launch a PR sentinel (skill fleet references/sentinel.md §Launch), SCOPE #10198",
   ]);
 });
 
-// #10478: roleLiveness named SENTINEL-NONE but never REVIEWER-NONE, so a fleet with no standing reviewer read healthy.
-test("roleLiveness: REVIEWER-NONE while a draft is open and no reviewer lives (#10478)", () => {
+// #10478: roleLiveness named SENTINEL-NONE but never the shepherd's NONE, so a fleet with no standing shepherd read healthy.
+test("roleLiveness: SHEPHERD-NONE while a draft is open and no shepherd lives (#10478)", () => {
   const now = Date.parse("2026-12-10T08:00:00Z");
   const fresh = new Date(now - 5 * 60000).toISOString();
   const sent = { id: "session_sent2AAAA", tags: ["apex:task-pr-sentinel-2"], status_bucket: "SESSION_STATUS_BUCKET_IDLE", updated_at: fresh };
   const draft = [{ ...pr(10478, "claude:session_wrkDDDD"), draft: true }];
   const kinds = (rows, prs = draft) => roleLivenessLines(roleLiveness(rows, { prs, now, triggers: [] }));
-  assert.deepEqual(kinds([sent]), ["REVIEWER-NONE (1 open draft) → launch a PR reviewer (dispatcher pr-reviewer.md §Launch)"]);
+  assert.deepEqual(kinds([sent]), ["SHEPHERD-NONE (1 open draft) → launch a PR shepherd (skill fleet references/shepherd.md §Launch)"]);
   assert.deepEqual(kinds([sent, { id: "session_oneOffEEEE", tags: ["apex:task-pr-reviewer"], status_bucket: "SESSION_STATUS_BUCKET_IDLE", updated_at: fresh }]).map((l) => l.split(" ")[0]),
-    ["REVIEWER-NONE"], "a one-off pr-reviewer task is not the standing reviewer");
+    ["SHEPHERD-NONE"], "a one-off pr-reviewer task is not the standing shepherd");
+  assert.deepEqual(kinds([sent, { id: "session_judgeBBBB", tags: ["apex:task-pr-shepherd"], status_bucket: "SESSION_STATUS_BUCKET_IDLE", updated_at: fresh }]), []);
+  // back-compat for one rotation: the old tag still counts; drop after 2026-12-26
   assert.deepEqual(kinds([sent, { id: "session_judgeBBBB", tags: ["apex:task-pr-review-ship"], status_bucket: "SESSION_STATUS_BUCKET_IDLE", updated_at: fresh }]), []);
-  assert.deepEqual(kinds([sent], []), [], "no draft, no reviewer needed");
+  assert.deepEqual(kinds([sent], []), [], "no draft, no shepherd needed");
 });
 
 test("isSentinel matches the tag by prefix: apex:task-pr-sentinel and apex:task-pr-sentinel-2 (#10211 A4)", () => {
   const tags = ["apex:task-pr-sentinel", "apex:task-pr-sentinel-2", "apex:task-pr-sentinel-17"];
   assert.deepEqual(tags.map((tag) => isSentinel({ id: "s", tags: [tag] })), [true, true, true]);
-  assert.ok(!isSentinel({ id: "s", tags: ["apex:task-pr-review-ship"] }), "the reviewer is not a sentinel");
+  assert.ok(!isSentinel({ id: "s", tags: ["apex:task-pr-shepherd"] }), "the shepherd is not a sentinel");
 });
 
-// #10478: REVIEWER_RE was a bare prefix, so the one-off `apex:task-pr-reviewer` task read as the standing reviewer.
-test("fleetRole: the standing reviewer's tags, not the one-off apex:task-pr-reviewer (#10478)", () => {
+// #10478: the shepherd regex was a bare prefix, so the one-off `apex:task-pr-reviewer` task read as the standing shepherd.
+test("fleetRole: the standing shepherd's tags, not the one-off apex:task-pr-reviewer (#10478)", () => {
   const role = (tags, title = "") => fleetRole({ tags, title });
-  assert.equal(role(["apex:task-pr-reviewer"]), null, "the one-off review task is not the standing reviewer");
+  assert.equal(role(["apex:task-pr-reviewer"]), null, "the one-off review task is not the standing shepherd");
   assert.equal(role(["apex:task-pr-reviewer"], "TASK pr-reviewer"), null, "an apex: tag wins over the title");
-  assert.equal(role(["apex:task-pr-review-ship"]), "Reviewer");
-  assert.equal(role(["apex:task-pr-review-ship-2"]), "Reviewer", "a successor's numbered slug counts");
-  assert.equal(role(["apex:task-pr-reviewer-2"]), "Reviewer");
-  assert.equal(role([], "TASK pr-reviewer for the orchestrator"), "Reviewer", "a title is the fallback without tags");
+  assert.equal(role(["apex:task-pr-shepherd"]), "Shepherd");
+  assert.equal(role(["apex:task-pr-shepherd-2"]), "Shepherd", "a successor's numbered slug counts");
+  assert.equal(role([], "PR shepherd fullaccess-h · 2"), "Shepherd", "a title is the fallback without tags");
+  // back-compat for one rotation: the old tags and title; drop after 2026-12-26
+  assert.equal(role(["apex:task-pr-review-ship"]), "Shepherd");
+  assert.equal(role(["apex:task-pr-review-ship-2"]), "Shepherd");
+  assert.equal(role(["apex:task-pr-reviewer-2"]), "Shepherd");
+  assert.equal(role([], "TASK pr-reviewer for the orchestrator"), "Shepherd");
   assert.equal(role(["apex:task-pr-sentinel-2"]), "Sentinel");
-  assert.ok(!REVIEWER_RE.test("apex:task-pr-reviewer"));
+  assert.ok(!SHEPHERD_RE.test("apex:task-pr-reviewer"));
 });

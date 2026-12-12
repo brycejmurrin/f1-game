@@ -157,3 +157,29 @@ test("#10292 T3: a failed geometry fetch is retried by the next create()", async
   assert.equal(fetches, 2, "the failure cleared the memo; the retry is shared");
   [a, b, c].forEach((r) => r.dispose());
 });
+
+test("#11166 m3: a pad-B cancel at the expanded popup closes it and puts the replay back", () => {
+  const h = harness(), base = h.ctx.el;
+  // mini-dom has no <dialog> or replaceWith; give the nodes the few members the popup drives.
+  h.ctx.el = (tag, cls, text) => {
+    const node = base(tag, cls, text);
+    node.replaceWith = (other) => { const p = node.parentNode; if (!p) return; p.insertBefore(other, node); p.removeChild(node); };
+    if (tag === "dialog") {
+      node.open = false;
+      node.showModal = () => { node.open = true; };
+      node.close = () => { if (!node.open) return; node.open = false; node.dispatchEvent({ type: "close" }); };
+    }
+    return node;
+  };
+  const replay = create(h, [lane(1)]);
+  const expand = replay.element.querySelectorAll("button").find((b) => b.textContent === "EXPAND");
+  expand.click();
+  const popup = h.dom.document.body.querySelector("dialog");
+  assert.ok(popup && popup.open, "EXPAND opens the popup");
+  const ev = { type: "cancel", cancelable: true };
+  popup.dispatchEvent(ev);   // js/input/pad-menu.js: inner.dispatchEvent(new Event("cancel", { cancelable: true }))
+  assert.equal(popup.open, false, "the cancel closes the popup");
+  assert.ok(!popup.parentNode, "the popup leaves the document");
+  assert.equal(expand.hidden, false, "the replay is back in its card");
+  replay.dispose();
+});

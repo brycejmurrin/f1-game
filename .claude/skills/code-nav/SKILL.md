@@ -20,11 +20,11 @@ failure, not a missing symbol. Bootstrap/trust conditions:
 
 Use attached `lsp_*` tools when listed by the session. Configured `.mcp.json`
 or an installed plugin does not establish attachment. Without those tools,
-use `node tools/mcp/lsp-mcp.mjs` with the table's commands (the `tools/mcp/lsp-mcp.sh`
-wrapper runs the same thing, but a reporter subagent's read-only hook refuses it); do not rebuild the
+use `node tools/mcp/lsp-mcp.mjs` with the table's commands (call the `.mjs` directly: the `tools/mcp/lsp-mcp.sh`
+wrapper is a `bash` script, which `readonly_bash.py` refuses for a read-only subagent); do not rebuild the
 server or change global host configuration to perform a lookup.
 
-In Claude Code the `lsp_*` tools are deferred like every MCP server (#9419): load them with one ToolSearch
+In Claude Code the `lsp_*` tools are deferred (their schemas are not loaded until asked for): load them with one ToolSearch
 `select:mcp__apex-lsp__lsp_references,mcp__apex-lsp__lsp_definition` (add the others you need) before the first query.
 
 Cursor: the `lsp_*` tools are attached from `.cursor/mcp.json`; call them directly, do not search
@@ -51,6 +51,9 @@ also support the common terminal entrypoint, for example
 | a name you only half know | `lsp_symbols {query}` | `… sym clamp` |
 | its type / JSDoc | `lsp_hover {symbol}` | `… hover G.wrapS` |
 | did my edit break anything in this file | `lsp_diagnostics {file}` | `… diag js/ui/hud.js` |
+| what to re-check after a multi-file edit | `lsp_diagnostics_change {}` (plan only; `dryRun: false` runs the files it lists) | none |
+| why a script reads a global too early (load order) | `lsp_script_edges {file}` | `… edges js/ui/hud.js` |
+| several lookups at once (up to the tool's item cap) | `lsp_query_batch {items}` (read-only calls, one workspace refresh) | none |
 
 Targets: `Name` (a global such as `GameHud`), `Head.member` (`Liveries.forTeam`),
 `G.member` (the façade: ONLY the rows of `interface GameCtx` in `types/game-ctx.d.ts`),
@@ -60,7 +63,8 @@ an IIFE-local function (most of `js/game.js`: `updateCar`, `dashKph`; not on Gam
 or `file` + `line` [+ `column`] (ONE-based; shell `js/ui/hud.js:<line>:<col>`).
 
 On a miss (`has no member`, `not found`): `lsp_symbols {query: <member>}`, then retry with the
-bare name or the `file` + `line` it lists. Never guess a neighbour or fall back to grep.
+bare name or the `file` + `line` it lists. Do not guess a neighbour (it returns a confident answer about the wrong
+symbol) or fall back to grep (it misses destructures and aliases).
 
 grep stays right for: text, comments, log strings, CSS/HTML, regex shapes, files
 outside `js/`. The `lsp-hint.py` hook names the apex-lsp call after a grep for a
@@ -79,13 +83,9 @@ bare JS symbol. Take it for the next lookup.
    errors the edit **introduced**: per-file `// @ts-check`, high-signal codes
    (unknown name, "did you mean" typo, too many arguments, assign to const,
    calling a non-function, redeclare, syntax), minus the same file at git HEAD.
-   `all: true` lists the pre-existing ones as well. Other edited js/ files are put back to their HEAD text
-   for the baseline (the header names them), so a dependency's edit still shows as new here. If configuration,
-   a declaration file, or an added/deleted/moved source differs from HEAD, subtraction is skipped and the output says so.
-   Rows `APX1`/`APX2` are a call or read of a `Module.member` (or factory-instance member) that no declaration
-   defines (`tools/mcp/member-check.mjs`): a TypeError or an always-undefined read the checker cannot see.
-   Configuration edits (including locally resolved extends chains) reload the persistent project before answering.
-   This is a fast first check, not a substitute for the tests.
+   `all: true` lists the pre-existing ones as well. Rows `APX1`/`APX2` mean a `Module.member` that nothing defines
+   (a TypeError the checker cannot see). Baseline rules: [references/output-and-limits.md](references/output-and-limits.md).
+   A fast first check, not a substitute for the tests.
 
 ## Reading the output and limits
 

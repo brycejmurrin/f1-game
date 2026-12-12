@@ -163,6 +163,9 @@
     "js-debugger",
     "apex-lsp"
   ],
+  "skillOverrides": {
+    "dispatcher": "name-only"
+  },
   "hooks": {
     "SessionStart": [
       {

@@ -6,6 +6,10 @@
 `(tree) typeofGuards` 2312 → **2313** (+1). Deliberate raise past the absorb: guarded `KerbRumble` reference in `rumble()`.
 Fragment: `ratchets.d/cursor--kerb-rumble-a4f61b.json`.
 
+## 2026-12-11 — PR #<n> (cursor/core-store-mat4-r11-e25afb): #11003 store.js parseStored reviver and retryFailed loop
+
+`(tree) eagerCodeBytes` 4076169 → **4076491** (+322). Deliberate raise past the absorb: `js/core/store.js` gained a JSON reviver in `parseStored`, a `retryFailed` pass order/loop for brake-cue keys, and the visible-return writer restore before `writerAdopt` notify.
+Fragment: `ratchets.d/cursor--core-store-mat4-r11-e25afb.json`.
 ## 2026-12-11 — PR #11123 (cursor/audio-mix-others-a3f821): Issue #11116 MIX WITH OTHER APPS
 
 `(tree) eagerCodeBytes` 4080332 → **4080657** (+325). Deliberate raise past the absorb: lazy `js/audio/audio-session-policy.js`, audio settings row in `index.html`, and panel/session wiring.

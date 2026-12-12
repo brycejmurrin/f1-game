@@ -8,17 +8,23 @@ let data,lookup,generation=0;
 const variant=()=>state.mode==='smoke'?state.color+'-'+state.intensity:state.mode;
 function pressed(id,value){for(const b of $(id).querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.value===value));}
 function captureFor(scene,id){return lookup.get(scene+'|'+id);}
+// shots.json paths reach src/href only through this allowlist (same idea as comparisons.js asset()).
+const SAFE_IMAGE=/^images\/[a-z0-9][a-z0-9-]*\.webp$/;
+function asset(file){if(typeof file!=='string'||!SAFE_IMAGE.test(file))throw Error('Invalid image path');return file;}
+const safe=file=>SAFE_IMAGE.test(file)?file:'';
 function setPreview(img,c){
  if(!img||!c)return;
- img.onerror=()=>{if(c.file&&img.getAttribute('src')!==c.file){img.onerror=null;img.src=c.file;}};
- img.src=c.thumb||c.file;
+ const file=safe(c.file),first=safe(c.thumb)||file;if(!first)return;
+ img.onerror=()=>{if(file&&img.getAttribute('src')!==file){img.onerror=null;img.src=file;}};
+ img.src=first;
 }
 function applyVariantId(id){
  if(id==='off'||id==='clear'){state.mode=id;return;}
  const [color,intensity]=id.split('-');state.mode='smoke';state.color=color;state.intensity=intensity;
 }
 async function loadPair(a,b){
- await Promise.all([a.file,b.file].map(src=>{const image=new Image();image.src=src;return image.decode();}));
+ const sources=[asset(a.file),asset(b.file)];
+ await Promise.all(sources.map(src=>{const image=new Image();image.src=src;return image.decode();}));
 }
 async function render(){
  const request=++generation;
@@ -37,12 +43,12 @@ async function render(){
   }else{if(request!==generation)return;$('stage').setAttribute('aria-busy','false');$('stage').style.opacity='1';$('status').textContent='The selected images could not be loaded. Please select the view again.';return;}
  }
  if(request!==generation)return;
- $('original').src=a.file;$('candidate').src=b.file;$('candidate').alt=scene.label+' with '+(state.mode==='smoke'?title(state.color)+' '+title(state.intensity)+' visor':title(state.mode)+' visor');
+ $('original').src=asset(a.file);$('candidate').src=asset(b.file);$('candidate').alt=scene.label+' with '+(state.mode==='smoke'?title(state.color)+' '+title(state.intensity)+' visor':title(state.mode)+' visor');
  $('stage').setAttribute('aria-busy','false');$('stage').style.opacity='1';
  const name=state.mode==='smoke'?title(state.color)+' / '+title(state.intensity):title(state.mode);
  $('lens-name').textContent=name;$('image-label').textContent=name.toUpperCase();$('scene').value=state.scene;$('scene-note').textContent=scene.note;
  $('scene-caption').textContent=title(scene.track)+' · '+title(scene.tod)+' · '+title(scene.weather)+' · 1920 × 1080';
- $('download').href=b.file;$('download').download=state.scene+'--'+want+'.webp';
+ $('download').href=asset(b.file);$('download').download=state.scene+'--'+want+'.webp';
  $('color-field').disabled=state.mode!=='smoke';$('intensity-field').disabled=state.mode!=='smoke';
  $('intensity-note').textContent=title(state.intensity)+' · '+({light:12,medium:18,strong:24}[state.intensity])+'% lens tint';
  $('lens-description').textContent=state.mode==='off'?'The original helmet view, with its existing edge vignette.':state.mode==='clear'?'A curved shield and faint edge reflections, with an untinted centre.':({neutral:'A neutral shaded lens.',amber:'A warm amber lens.',ice:'A cool blue lens.',rose:'A soft rose lens.'}[state.color])+' HUD labels stay clear.';
