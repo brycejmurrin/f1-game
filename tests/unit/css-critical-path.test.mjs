@@ -128,8 +128,11 @@ test("blocking and preload byte census stay under the post-cut ceilings", () => 
   // wide/tablet/fold rules in responsive.css. Menu fit on this branch adds
   // play-door subtitles + mb-vs en-dash guard in the blocking sheets.
   // Post-merge measured blocking/preload: 238718 B; ceiling 239000 B.
-  assert.ok(blocking < 239000, `blocking CSS is ${blocking} B; want < 239000`);
-  assert.ok(preload < 239000, `preload CSS is ${preload} B; want < 239000`);
+  // Light-theme title contrast (2026-12-12, #11125 / PR #11170): per-accent CAREER ramps and the
+  // white #title halo stay blocking so a light title never paints dark-on-dark; measured 240714 B.
+  // Preload is the same set. Bryce chose the raise over deferring the rules ("Raise cap to 241000", 2026-12-12 ~04:12Z).
+  assert.ok(blocking < 241000, `blocking CSS is ${blocking} B; want < 241000`);
+  assert.ok(preload < 241000, `preload CSS is ${preload} B; want < 241000`);
   const settingsBytes = SETTINGS_FOUC.reduce((n, f) => n + fs.statSync(path.join(ROOT, f)).size, 0);
   assert.ok(settingsBytes > 70000, "the dropped preload still exists as print→all bytes");
 });
