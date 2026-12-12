@@ -294,7 +294,7 @@
 #cr-inner[data-density="compact"] .cr-slot { margin-bottom: 4px; }
 #cr-inner[data-density="compact"] .cr-slot-main {
   padding: calc(var(--pad) * 0.35); gap: 2px;
-  min-height: max(36px, var(--tap-paint));
+  min-height: max(36px, var(--tap-paint)); /* 52 painted on touch; 36 floor with a mouse (#11108) */
 }
 #cr-inner:is([data-density="compact"], [data-shape="tall"]) :is(#cr-left, #cr-right) > .sel-label:first-child + .cr-note {
   margin-bottom: 4px; font-size: var(--fs-2); line-height: 1.35;
