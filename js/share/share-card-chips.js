@@ -110,6 +110,8 @@ const ShareCardChips = (function () {
         } catch (error) {
           if (mine !== drawing) return;
           blob = null; img.src = "";
+          // #11349: release the previous size's object URL now, not on the next good draw.
+          if (url) { URL.revokeObjectURL(url); url = null; }
           Log.warn("ui", "share card draw failed: " + (error && error.message));
           status.textContent = error && error.code === "too-large"
             ? "This card is too large to share. Try another size." : "The card could not be drawn on this device.";

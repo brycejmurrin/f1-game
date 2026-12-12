@@ -13,10 +13,9 @@ const BitmapDecode = (function () {
   // pack); a phone core several times that. Generous: a timeout only falls back.
   const STRIP_MS = 15000;
   const STRIP_KEY = "apex26.packDecodeWorker";
-  function closeBitmap(bmp) { try { if (bmp && typeof bmp.close === "function") bmp.close(); } catch (_) { /* best-effort disposal of an abandoned bitmap */ } }
   function settle(seq, err, value) {
     const p = _pending.get(seq);
-    if (!p) { closeBitmap(value && value.close ? value : null); return; }
+    if (!p) return;
     _pending.delete(seq);
     if (p.timer != null) clearTimeout(p.timer);
     if (err) p.reject(err); else p.resolve(value);
@@ -47,15 +46,15 @@ const BitmapDecode = (function () {
       w.onmessage = (e) => {
         const m = e.data || {};
         // A reply from a worker we already terminated (drop + respawn) must not
-        // settle a newer seq, and any transferred bitmap still needs closing.
-        if (_w !== w) { closeBitmap(m.bmp); return; }
-        // Strip is the only live port. A crossed or error reply answers null
-        // and closes any ImageBitmap so it cannot leak.
+        // settle a newer seq.
+        if (_w !== w) return;
+        // Strip is the only live port; the worker sends only "strip" and
+        // "error" (no ImageBitmap since the decode port retired, #11349).
+        // Anything but a strip reply answers null.
         if (m.type === "strip") {
           settle(m.seq, null, m.pix ? { pix: m.pix, stride: m.stride } : null);
           return;
         }
-        closeBitmap(m.bmp);
         settle(m.seq, null, null);
       };
       w.onerror = w.onmessageerror = () => { if (_w === w) drop(); };
@@ -107,6 +106,8 @@ const BitmapDecode = (function () {
     return out;
   }
 
+  // The drop export has no production caller, only the unit test (#11349);
+  // production drops through the timeout and onerror paths above.
   return { strip, stripEnabled, drop };
 })();
 if (typeof window !== "undefined") window.BitmapDecode = BitmapDecode;
