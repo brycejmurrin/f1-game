@@ -2403,16 +2403,18 @@ export class Lsp {
 const str = (description, maxLength = 400) => ({ type: "string", minLength: 1, maxLength, description });
 const int = (description, minimum = 1, maximum = 1000000) => ({ type: "integer", minimum, maximum, description });
 const where = {
-  symbol: str("`Name` (a script global such as GameHud) or `Head.member` (Liveries.forTeam). Or omit and pass file+line"),
-  file: str("Repo-relative path, e.g. js/ui/hud.js (with line; ONE-based)"),
-  line: int("ONE-based line"), column: int("ONE-based column (default 1)"),
+  symbol: str("Name or Head.member (or file+line)"),
+  file: str("Repo path, e.g. js/ui/hud.js"),
+  line: int("Line"), column: int("Column (default 1)"),
 };
+// Positions are ONE-based and rows tagged [def|export|alias|use]: the server instructions say so once, so the
+// per-tool text does not repeat it (#11187). readOnlyHint makes destructiveHint moot, so it is not published.
 const def = (name, description, properties, required = []) => ({ name, description,
   inputSchema: { type: "object", properties, required, additionalProperties: false },
-  annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false } });
-const page = { offset: int("Skip this many rows (paging; the footer names the next offset)", 0, 100000), limit: int(`Rows to print (default ${MAX_ROWS})`, 1, 2000) };
-const format = { format: { type: "string", enum: ["detailed", "concise"], description: "detailed (default): rows carry the source line; concise: location, tag and enclosing function only" } };
-const scoped = { path: str("Optional repo-relative file or directory scope (slash-normalized; applied after semantic and alias resolution)") };
+  annotations: { readOnlyHint: true, openWorldHint: false } });
+const page = { offset: int("Rows to skip (paging)", 0, 100000), limit: int(`Rows (default ${MAX_ROWS})`, 1, 2000) };
+const format = { format: { type: "string", enum: ["detailed", "concise"], description: "Default detailed; concise: no source" } };
+const scoped = { path: str("Optional file or directory scope") };
 const BATCH_TOOLS = ["lsp_definition", "lsp_references", "lsp_callers", "lsp_outline", "lsp_symbols", "lsp_hover"];
 const BATCH_MAX_ITEMS = 6;
 const BATCH_MAX_ROWS = 20;
@@ -2422,41 +2424,57 @@ const CHANGE_START_BUDGET_MS = 30000;
 const CHANGE_PROVIDER_LIMIT = 128;
 const CHANGE_OMISSION_SAMPLES = 24;
 export const TOOLS = [
-  def("lsp_definition", "Where is it defined? Use instead of grep for a global, a module member (Head.member), G.<member> or a local. Rows `file:line:col  [def|export|alias] source`, the real declaration first; same-named top-level functions are all listed. body: true appends the declaration's source (capped at maxLines), saving a Read.",
-    { ...where, ...scoped, ...format, body: { type: "boolean", description: "Append the source of the first [def] (function body, object, const), up to maxLines" }, maxLines: int(`Body line cap (default ${BODY_LINES})`, 1, 400) }),
-  def("lsp_references", "Who uses it? Every reference across js/, sorted by file, each row tagged [def|export|alias|use] and naming its enclosing function `(Module › fn)`. Semantic (skips comments, strings, same-named members of other objects); window.X globals and G.<member> fall back to labelled text matches that follow `const { x } = Head` destructures. files: true prints only per-file counts.",
-    { ...where, ...scoped, includeDeclaration: { type: "boolean", description: "Include the declaration itself (default true)" }, ...page, ...format,
-      files: { type: "boolean", description: "Only the per-file counts (every file), no rows: who uses it, at a glance" } }),
-  def("lsp_callers", "Impact before an edit: the functions that use the symbol, one compact row per caller `file:line  Module › fn  ×N (lines …)`, grouped from its references (uses only, not the declaration or export/alias rows; calls counted separately). format accepts detailed or concise for consistency; caller rows are already concise.",
-    { ...where, ...scoped, ...page, ...format, files: { type: "boolean", description: "Only per-file use/function counts across the entire selected scope, no caller rows" } }),
-  { name: "lsp_outline", description: "A module's shape without reading it. Pass symbol or file: `symbol` (an IIFE global such as Liveries, or a window.X object) or `file` → its members, exported ones first, each with kind, line and its first source line. all: true also lists internal members.",
+  def("lsp_definition", "Where is it defined? A global, Head.member, G.<member> or a local. Rows `file:line:col  [tag] source`, the real declaration first; same-named top-level functions all listed. body: true appends the declaration's source, saving a Read.",
+    { ...where, ...scoped, ...format, body: { type: "boolean", description: "Append the first [def]'s source" }, maxLines: int(`Body line cap (default ${BODY_LINES})`, 1, 400) }),
+  def("lsp_references", "Who uses it? Every reference across js/ by file, each row tagged and naming its enclosing `(Module › fn)`. Semantic (skips comments, strings, other objects' same-named members); window.X globals and G.<member> fall back to labelled text matches. files: true prints per-file counts only.",
+    { ...where, ...scoped, includeDeclaration: { type: "boolean", description: "Include the declaration (default true)" }, ...page, ...format,
+      files: { type: "boolean", description: "Per-file counts only, no rows" } }),
+  def("lsp_callers", "Impact before an edit: one row per calling function `file:line  Module › fn  ×N (lines …)`, grouped from its uses (not the declaration, export or alias rows).",
+    { ...where, ...scoped, ...page, ...format, files: { type: "boolean", description: "Per-file counts only, no rows" } }),
+  { name: "lsp_outline", description: "A module's shape without reading it: pass `symbol` (an IIFE global or window.X object) or `file`. Members, exported first, with kind, line and first source line. all: true adds internal members.",
     inputSchema: { type: "object",
-      properties: { symbol: str("A top-level global, e.g. Liveries, GameHud, PhysicsConsts"), file: where.file, all: { type: "boolean", description: "List internal (non-exported) members too" }, ...page, ...format },
+      properties: { symbol: str("A global, e.g. Liveries"), file: where.file, all: { type: "boolean", description: "Also internal members" }, ...page, ...format },
       required: [], additionalProperties: false },
     requiredOneOf: [{ required: ["symbol"] }, { required: ["file"] }],
-    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false } },
-  def("lsp_symbols", "Workspace symbol search (there is no lsp_workspace_symbols): find a symbol by name or prefix: declarations listed (exact name first, top-level before nested), aliases (`const x = Y.x`, destructuring) collapsed to a count.",
-    { query: str("Symbol name or prefix, e.g. GameHud"), limit: int("Rows (default 30)", 1, MAX_ROWS), offset: page.offset }, ["query"]),
-  def("lsp_hover", "Inferred type and JSDoc (type first, then where it was asked). JS parameters without JSDoc read as any.", where),
-  def("lsp_diagnostics", "After an edit: the errors it INTRODUCED in one file. Checks the file with // @ts-check (the project has checkJs off) for high-signal codes only (unknown name, 'did you mean' typo, wrong arity, assign to const, calling a non-function, redeclare, syntax) and hides the ones already present at git HEAD. If project configuration, other JavaScript or declaration dependencies differ from HEAD, subtraction is skipped and current diagnostics are reported explicitly. all: true lists every high-signal one.",
-    { file: where.file, all: { type: "boolean", description: "Also list diagnostics already present at HEAD" } }, ["file"]),
-  def("lsp_diagnostics_change", "Plan checks for working-tree JavaScript changes against pinned HEAD, including non-ignored untracked sources and direct dependents declared in the current manifest. The default plan starts no compiler. Set dryRun:false to apply single-file diagnostics to the bounded candidate list.",
-    { dryRun: { type: "boolean", description: "Only plan the checks (default true)" },
-      includeDependents: { type: "boolean", description: "Include direct declared manifest dependents (default true)" },
+    annotations: { readOnlyHint: true, openWorldHint: false } },
+  def("lsp_symbols", "Workspace symbol search by name or prefix: declarations (exact name first, top-level before nested); aliases collapsed to a count.",
+    { query: str("Name or prefix, e.g. GameHud"), limit: int("Rows (default 30)", 1, MAX_ROWS), offset: page.offset }, ["query"]),
+  def("lsp_hover", "Inferred type and JSDoc. JS parameters without JSDoc read as any.", where),
+  def("lsp_diagnostics", "After an edit: the errors it INTRODUCED in one file. Checks it as // @ts-check for high-signal codes (unknown name, typo, arity, const assign, non-function call, redeclare, syntax), minus those at git HEAD; when config or dependencies differ from HEAD it reports current diagnostics, labelled. all: true lists every one.",
+    { file: where.file, all: { type: "boolean", description: "Also those present at HEAD" } }, ["file"]),
+  def("lsp_diagnostics_change", "Plan diagnostics for working-tree JS changes vs HEAD (untracked sources and declared manifest dependents included). The default plan starts no compiler; dryRun:false checks the bounded list.",
+    { dryRun: { type: "boolean", description: "Plan only (default true)" },
+      includeDependents: { type: "boolean", description: "Add manifest dependents (default true)" },
       maxFiles: int(`Candidate limit (default ${CHANGE_MAX_FILES})`, 1, CHANGE_MAX_FILES),
-      budgetMs: int(`Time allotted to start checks (default ${CHANGE_START_BUDGET_MS} ms). The active check finishes normally.`, 1, CHANGE_START_BUDGET_MS) }),
-  def("lsp_script_edges", "Show load-edge evidence for a manifest-covered classic script. Lists its bundle positions, declared manifest edges, statically derived evaluation-time and call-time reads, typeof-guarded reads, and unresolved sites. Does not start TypeScript or execute game scripts.",
-    { file: str("Repo-relative classic script in the manifest"),
-      direction: { type: "string", enum: ["dependencies", "dependents"], description: "Incoming (default) or outgoing dependency edges" },
-      kind: { type: "string", enum: EDGE_KINDS, description: "Optional evidence filter before paging" },
-      offset: page.offset, limit: int(`Evidence rows (default ${EDGE_PAGE_SIZE})`, 1, EDGE_PAGE_LIMIT) }, ["file"]),
-  def("lsp_query_batch", `Run up to ${BATCH_MAX_ITEMS} read-only navigation queries together. Allowed: ${BATCH_TOOLS.join(", ")}. Items run in order, share one workspace refresh, and report individual errors. Each item is capped at ${BATCH_MAX_ROWS} rows and ${BATCH_ITEM_BYTES} JSON bytes.`,
+      budgetMs: int(`Start budget ms (default ${CHANGE_START_BUDGET_MS})`, 1, CHANGE_START_BUDGET_MS) }),
+  def("lsp_script_edges", "Load-edge evidence for a manifest classic script: bundle positions, declared edges, static evaluation- and call-time reads, typeof-guarded reads, unresolved sites. Starts no TypeScript, runs no game code.",
+    { file: str("Repo path of a manifest script"),
+      direction: { type: "string", enum: ["dependencies", "dependents"], description: "Default dependencies" },
+      kind: { type: "string", enum: EDGE_KINDS, description: "Filter before paging" },
+      offset: page.offset, limit: int(`Rows (default ${EDGE_PAGE_SIZE})`, 1, EDGE_PAGE_LIMIT) }, ["file"]),
+  def("lsp_query_batch", `Run up to ${BATCH_MAX_ITEMS} navigation queries in order with one workspace refresh: ${BATCH_TOOLS.join(", ")}. Errors are per item; each item is capped at ${BATCH_MAX_ROWS} rows and ${BATCH_ITEM_BYTES} JSON bytes.`,
     { queries: { type: "array", minItems: 1, maxItems: BATCH_MAX_ITEMS, items: { type: "object", properties: {
-      id: str("Unique result ID", 48), tool: str("One named read-only navigation tool", 40),
-      args: { type: "object", description: "Arguments to that tool" },
+      id: str("Unique result ID", 48), tool: str("One of the tools above", 40),
+      args: { type: "object", description: "That tool's arguments" },
     }, required: ["id", "tool"], additionalProperties: false } },
-    budgetMs: int("Time allotted to start items (default 10000 ms). An in-progress item finishes normally.", 1, 30000) }, ["queries"]),
+    budgetMs: int("Start budget ms (default 10000)", 1, 30000) }, ["queries"]),
 ];
+
+// The published listing (#11187): TOOLS minus what only the handler reads. callTool enforces the string and
+// integer bounds and the symbol-or-file rule from TOOLS and names them in its error, so the listing omits them.
+const HANDLER_ONLY_BOUNDS = ["minLength", "maxLength", "minimum", "maximum"];
+function publishedSchema(schema) {
+  if (!schema || typeof schema !== "object") return schema;
+  const out = {};
+  for (const [k, v] of Object.entries(schema)) {
+    if (HANDLER_ONLY_BOUNDS.includes(k) && typeof v === "number") continue;
+    if (k === "properties") out[k] = Object.fromEntries(Object.entries(v).map(([name, prop]) => [name, publishedSchema(prop)]));
+    else if (k === "items") out[k] = publishedSchema(v);
+    else out[k] = v;
+  }
+  return out;
+}
+export const LISTED_TOOLS = TOOLS.map(({ requiredOneOf, ...tool }) => ({ ...tool, inputSchema: publishedSchema(tool.inputSchema) }));
 
 /** symbol + file → file + line + column of that symbol in that file: its declaration first, else its first use
  *  (only on `line` when one is given). Throws when the file does not name it. Pure over lsp.textLines. */
@@ -2925,7 +2943,7 @@ export async function handleRpc(lsp, msg) {
         serverInfo: { name: "apex-lsp", version: "0.1.0" },
         instructions: "TypeScript-checker code intelligence for js/ (script-global IIFEs). Prefer lsp_definition / lsp_references over grep for a named symbol: `Name`, `Head.member` or `G.member`. Rows are tagged [def|export|alias|use]. ONE-based positions. First call ~1-2 s (project load), then tens of ms; tsc exits after 10 idle minutes and restarts on demand." });
       if (method === "ping") return result({});
-      if (method === "tools/list") return result({ tools: TOOLS });
+      if (method === "tools/list") return result({ tools: LISTED_TOOLS });
       if (method === "tools/call") {
         if (!params || typeof params.name !== "string" || (params.arguments !== undefined && (!params.arguments || typeof params.arguments !== "object" || Array.isArray(params.arguments)))) return error(-32602, "tools/call needs name and object arguments");
         return result(await callTool(lsp, params.name, params.arguments ?? {}));
@@ -3015,7 +3033,7 @@ async function cli([cmd, target, ...rest]) {
 
 if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
-  if (argv[0] === "--list-tools") process.stdout.write(JSON.stringify(TOOLS, null, 2) + "\n");
+  if (argv[0] === "--list-tools") process.stdout.write(JSON.stringify(LISTED_TOOLS, null, 2) + "\n");
   else if (argv[0] === "--install-cloud-cwd-shim") {
     try {
       const r = installCloudCwdShim();

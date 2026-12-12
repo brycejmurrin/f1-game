@@ -15,7 +15,7 @@ const endpoint = str("Loopback Chrome debugging origin, e.g. http://127.0.0.1:92
 const token = str("Current pause.token from debugger_state; invalid after resume, step, reload or detach");
 const expression = str("JavaScript expression", 16000);
 const recoveryKey = { type: "string", minLength: 64, maxLength: 64, pattern: "^[a-f0-9]{64}$",
-  description: "A caller-generated secret of 32 random bytes encoded as lowercase hexadecimal. Supply the same key when clearing and when recovering receipts after restart." };
+  description: "Caller secret: 32 random bytes, lowercase hex; reuse it to clear and to recover receipts after a restart" };
 // destructiveHint where the call can lose page state or run page JavaScript: detach (drops owned
 // breakpoints, resumes), control (cancel terminates a running script), evaluate/run (JS can mutate the page),
 // breakpoint (its condition is JavaScript evaluated in the frame on every hit), logpoint (its expression is
@@ -24,12 +24,13 @@ const recoveryKey = { type: "string", minLength: 64, maxLength: 64, pattern: "^[
 const DESTRUCTIVE = new Set(["debugger_detach", "debugger_control", "debugger_evaluate", "debugger_run", "debugger_break", "debugger_collect", "debugger_collect_cancel", "debugger_node_test", "debugger_profile",
   "debugger_breakpoint", "debugger_logpoint", "debugger_instances"]);
 // Breakpoint/logpoint URL guidance: the shell tags scripts ?v=dev and deferred loads use other ?v= values, so a
-// URL WITH a query matches only that exact load; a query-less URL or a bare repo path matches any ?v=.
-const SCRIPT_URL = "Script URL WITHOUT the ?v= query (matches the script under any query), or a bare repo path such as js/agent/apex.js (matched by path suffix). A URL that includes a query matches only that exact query; on a Node target a repo path";
+// URL WITH a query matches only that exact load; a query-less URL or a bare repo path (path-suffix match) matches
+// any ?v=. Positions are ONE-based: the server instructions say so once, not each line/column field (#11187).
+const SCRIPT_URL = "Script URL WITHOUT the ?v= query (matches the script under any query), or a bare repo path";
 const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
 const arr = (items, maxItems, description) => ({ type: "array", items, maxItems, description });
 const location = { url: str(SCRIPT_URL, 1000),
-  line: integer("ONE-based line"), column: integer("ONE-based column") };
+  line: integer("Line"), column: integer("Column") };
 const IDEMPOTENT = new Set(["debugger_detach", "debugger_breakpoint", "debugger_remove_breakpoint", "debugger_exceptions", "debugger_collect_cancel"]);
 const COLLECTION_CONTROLS = new Set(["debugger_control", "debugger_evaluate", "debugger_properties"]);
 const def = (name, description, properties = {}, required = [], readOnlyHint = false, { requiredAnyOf } = {}) => ({ name, description,
@@ -40,32 +41,32 @@ export const TOOLS = [
   def("debugger_targets", "List targets at a local Chrome (--remote-debugging-port) or Node inspector (node --inspect-brk=PORT, incl. a node --test child) endpoint. Default: pages and node targets; targetType service_worker|worker|node|all. No browser is launched; endpoint defaults to the shared debug-chrome.mjs browser when it runs.", { endpoint, targetType: { type: "string", enum: ["page", "service_worker", "worker", "node", "all"] } }, [], true),
   def("debugger_attach", "Attach a target by id: a local page, worker, service worker or Node process. One session at a time. A Node --inspect-brk process is released and stops at Break on start (set breakpoints, then resume). Warns when another client already holds the target. endpoint may be omitted (last used, else the shared debug-chrome.mjs browser).", { endpoint, targetId: str("Target id from debugger_targets") }, ["targetId"]),
   def("debugger_detach", "Remove owned breakpoints, reset exception pauses, resume, disable and detach. Reports cleanup failures; never closes the browser."),
-  def("debugger_state", "Read current pause/stack/scopes and operation results. By default only the latest operation includes its full result. Pass operationId to read another retained result. Reports `detached: target gone` after a lost target and `pageUnresponsive` when a long run blocks the page. An acknowledgment is not a pause verdict. Use evidenceOnly to recover saved logpoint clear receipts without contacting the target.",
+  def("debugger_state", "Current pause, stack, scopes and operation results (the latest operation's in full; operationId reads another). Reports `detached: target gone` and `pageUnresponsive`. evidenceOnly recovers saved logpoint clear receipts without the target.",
     { operationId: integer("ID of a retained operation from debugger_run or debugger_state", 1, Number.MAX_SAFE_INTEGER),
-      evidenceOnly: { type: "boolean", description: "Show up to eight recent oversized logpoint clear receipts. Survives detach. Pass a recoveryKey to read its receipts across a debugger restart. Use without operationId." },
-      probe: { type: "boolean", description: "Default true. False returns local state without checking target responsiveness through CDP." },
-      includeAsyncStack: { type: "boolean", description: "Include bounded inline async ancestry for the current pause when CDP provided it." },
+      evidenceOnly: { type: "boolean", description: "Up to eight recent oversized logpoint clear receipts; survives detach (recoveryKey: across restarts)" },
+      probe: { type: "boolean", description: "Default true; false skips the CDP responsiveness check" },
+      includeAsyncStack: { type: "boolean", description: "Bounded async ancestry of the pause" },
       recoveryKey }, [], true),
-  def("debugger_wait", "Wait for a retained operation on the current attachment. Returns the operation when settled or wait-expired. Use until:pause to also return an observed pause token. Detach or target loss ends the wait. Waiting does not resume or cancel execution.",
+  def("debugger_wait", "Wait for a retained operation until it settles (until:pause also returns on a pause, with its token). Detach or target loss ends the wait; waiting never resumes or cancels.",
     { operationId: integer("A retained operation ID from debugger_run or debugger_state", 1, Number.MAX_SAFE_INTEGER),
       until: { type: "string", enum: ["settled", "pause"], description: "Default settled. pause also returns if the operation pauses before settling." },
-      timeoutMs: integer("Wait deadline in ms (default 5000, max 10000, 0 checks immediately). Separate from the operation's execution deadline.", 0, 10000) }, ["operationId"], true),
+      timeoutMs: integer("Wait ms (default 5000; 0 checks now)", 0, 10000) }, ["operationId"], true),
   def("debugger_incident", "Save the latest exception-log entry, current Apex state and a JPEG of the attached local page under scratch/debug-incidents. Call after an exception while the page is running. The observations are later than the failing frame. Never launches a browser.",
     { includeRepro: { type: "boolean", description: "Save a bounded race scene seed and provide the Explorer replay command when the attached game has one." } }, [], false),
   def("debugger_scripts", "List parsed scripts (named URLs first, default 50, `limit` up to 200; reports total/truncated). Anonymous/eval scripts hidden unless includeAnonymous. Filter = URL substring, or regex with regex:true.",
     { filter: { type: "string", maxLength: 1000 }, regex: { type: "boolean" }, includeAnonymous: { type: "boolean" }, limit: { type: "integer", minimum: 1, maximum: 200, description: "Rows to return (default 50)" } }, [], true),
-  def("debugger_source", "Read a bounded script source excerpt. Pass scriptId or url. Lines and columns in this MCP are ONE-based.",
-    { scriptId: str("Script id from debugger_scripts or a stack frame (or pass url)"), url: str("Exact script URL including query and fragment, or a repo-relative path that matches one distinct URL. Returns the resolved URL and its newest scriptId.", 1000),
+  def("debugger_source", "Read a bounded script source excerpt. Pass scriptId or url.",
+    { scriptId: str("Script id from debugger_scripts or a stack frame (or pass url)"), url: str("Exact script URL, or a repo path matching one URL (returns it and its newest scriptId)", 1000),
       startLine: integer("First line"), endLine: integer("Last line (alternative to count)"), count: integer("Line count, max 200", 1, 200) }, [], true,
     { requiredAnyOf: [{ required: ["scriptId"] }, { required: ["url"] }] }),
-  def("debugger_breakpoint", "Set a URL breakpoint, optionally conditional. ONE-based line/column; URL breakpoints survive reload. Pass the URL without its ?v= query (or a bare repo path) so a reload with a different ?v= still binds. Conditions execute page JavaScript on every hit. Setting the same location again replaces it. Empty locations + warning = wrong URL or script not parsed.",
+  def("debugger_breakpoint", "Set a URL breakpoint (survives reload), optionally conditional: the condition runs page JavaScript on every hit. The same location again replaces it. Empty locations + warning = wrong URL or script not parsed.",
     { url: str(SCRIPT_URL, 1000), line: integer("Source line"), column: integer("Source column"), condition: { type: "string", maxLength: 4000, description: "JavaScript evaluated in the frame on every hit; pauses when truthy" } }, ["url", "line"]),
   def("debugger_remove_breakpoint", "Remove a breakpoint created by this debugger session.", { id: str("Breakpoint id") }, ["id"]),
-  def("debugger_control", "Pause on the next JS statement, resume, step over/into/out, or request cancellation of current execution. An acknowledged cancel request adds cancelRequested on tracked operations; read debugger_state for the evaluation outcome. Node target (#8554): cancel cannot stop a debugger_run that is still executing (Node dispatches no inspector command until it returns, so cancel times out and the run completes), and cancelling JS the program started (a timer, I/O) ends the whole Node process; page targets cancel both. Steps and pause wait up to waitMs (default 1500) for the new pause token. A step may finish without pausing. Resume is immediate unless waitMs is passed: then it waits up to waitMs for the next pause (breakpoint, exception or debugger statement) and returns that pause token, or paused:false with a note when nothing pauses in time.",
-    { action: { type: "string", enum: ["pause", "resume", "over", "into", "out", "cancel"] }, pauseToken: token, waitMs: integer("Wait for the next pause after a step/pause (default 1500; 0 = do not wait). On resume, omit to return immediately; pass a positive value to wait for the next pause.", 0, 10000) }, ["action"]),
+  def("debugger_control", "Pause, resume, step over/into/out, or request cancel of current execution (outcome in debugger_state; Node caveats #8554: skill js-debugger). Steps and pause wait up to waitMs for the new pause token; resume waits only when waitMs is passed.",
+    { action: { type: "string", enum: ["pause", "resume", "over", "into", "out", "cancel"] }, pauseToken: token, waitMs: integer("Wait ms for the next pause (default 1500; resume: 0)", 0, 10000) }, ["action"]),
   def("debugger_exceptions", "Configure pause-on-exceptions for this session: none, uncaught or all.", { state: { type: "string", enum: ["none", "uncaught", "all"] } }, ["state"]),
-  def("debugger_evaluate", "Evaluate in a paused stack frame (frame = zero-based index). Side effects rejected by default (V8 also refuses localStorage reads: retry with allowSideEffects:true). Exceptions are tool errors.",
-    { pauseToken: token, frame: integer("Zero-based frame index (first 10 frames retained)", 0, 9), expression, allowSideEffects: { type: "boolean" } }, ["pauseToken", "expression"]),
+  def("debugger_evaluate", "Evaluate in a paused stack frame. Side effects are rejected by default (V8 also refuses localStorage reads: retry with allowSideEffects:true). Exceptions are tool errors.",
+    { pauseToken: token, frame: integer("Frame index (top 10 retained)", 0, 9), expression, allowSideEffects: { type: "boolean" } }, ["pauseToken", "expression"]),
   def("debugger_properties", "Read own property descriptors without invoking getters. Object must belong to the current pause. snapshot:true captures bounded descriptors for paging with snapshotId. Resume, detach and evaluation invalidate snapshots.",
     { pauseToken: token, objectId: str("Scope/evaluation/property objectId"), offset: integer("Property offset", 0), limit: integer("Page size", 1, 100),
       snapshot: { type: "boolean", description: "Retain the descriptors if they fit the snapshot limits. Oversized objects return a live page with snapshotUnavailable." },
@@ -81,14 +82,14 @@ export const TOOLS = [
     { target: str("window | document | CSS selector (default window)", 500), detail: integer("Also list the first N listeners with script:line (default 0)", 0, 100) }, [], true),
   def("debugger_instances", "Count live objects for a constructor/prototype expression (Runtime.queryObjects; GCs first). Includes subclass instances. For AudioNode/Mesh leak counts. Page must be running.",
     { expression: str("Constructor or prototype expression, e.g. AudioNode", 1000) }, ["expression"]),
-  def("debugger_break", "WORKFLOW, one call: set breakpoints, optionally run a trigger expression, wait for the first pause and return its cause, stack and the locals of the top frames (values, not handles). Without a trigger on a paused target (e.g. Node's Break on start) it resumes and runs to the next pause. Leaves the target paused with `token` for debugger_evaluate, unless resume:true (then it also removes these breakpoints). Attached target required (page or Node).",
+  def("debugger_break", "WORKFLOW, one call on the attached target: set breakpoints, optionally run a trigger, wait for the first pause and return its cause, stack and top-frame locals (values). Leaves it paused with `token` unless resume:true (which also removes these breakpoints). No trigger on a paused target: resumes to the next pause.",
     { breakpoints: arr(obj({ ...location, condition: { type: "string", maxLength: 4000 } }, ["url", "line"]), 10, "Breakpoints to set first (may be empty to wait on existing ones)"),
       trigger: str("Expression run (debugger_run semantics) after the breakpoints are set", 16000), awaitPromise: { type: "boolean" },
-      stopOnTriggerComplete: { type: "boolean", description: "Return if the trigger settles before a pause (default false, so delayed pauses can still be caught). Use awaitPromise:true when the trigger returns a Promise." },
+      stopOnTriggerComplete: { type: "boolean", description: "Return if the trigger settles first (default false)" },
       timeoutMs: integer("Wait for the pause (default 10000)", 100, 30000), frames: integer("Frames whose locals are read (default 1)", 0, 3),
-      executionTimeoutMs: integer("Trigger response deadline including time spent paused (default 600000). Check the operation's terminal state after resume before detaching.", 1000, 600000),
+      executionTimeoutMs: integer("Trigger deadline incl. paused time (default 600000)", 1000, 600000),
       maxLocals: integer("Variables per frame (default 40)", 1, 100), resume: { type: "boolean", description: "Resume after reading and remove these breakpoints" },
-      keep: { type: "boolean", description: "Keep the breakpoints (default: keep unless resume). For temporary breakpoints, omit any already armed positions to preserve them." } }, ["breakpoints"]),
+      keep: { type: "boolean", description: "Keep the breakpoints (default: unless resume)" } }, ["breakpoints"]),
   def("debugger_collect", "WORKFLOW on a running page/Node target: set logpoints, run a trigger, wait, read hit counts plus recorded values, then remove the logpoints (keep:true leaves them). Large collections save their values for output_read. async:true returns a collectionId immediately.",
     { logpoints: arr(obj({ ...location, expression: str("Expression recorded per hit, e.g. `({speed, gear})`", 1000) }, ["url", "line", "expression"]), 10, "Logpoints"),
       trigger: str("Expression run after the logpoints are set; without one, collect for waitMs", 16000), awaitPromise: { type: "boolean", description: "Await a returned Promise (default true)" },
@@ -98,19 +99,19 @@ export const TOOLS = [
     { collectionId: str("ID from debugger_collect {async:true}", 36), waitMs: integer("Wait for completion, 0 reads immediately (default 0)", 0, 10000) }, ["collectionId"], true),
   def("debugger_collect_cancel", "Request cancellation of a running collection and cleanup of its temporary probes. Use debugger_collect_status for the final cleanup receipt. The request does not terminate the trigger or resume the target.",
     { collectionId: str("ID from debugger_collect {async:true}", 36) }, ["collectionId"]),
-  def("debugger_node_test", "WORKFLOW, no attach needed: run Node test files (repo paths) under the inspector, up to 8 in parallel, each on its own port. Pass file or files. Probes count hits and record `expression` values; a probe file matches vm-loaded copies under any filename (absolute, repo-relative, bare) and unnamed vm scripts by source; captureLocals pauses the first N hits to read locals and stack; exceptions are recorded, never left paused. runner:\"test\" uses the real node --test; children:true auto-attaches spawned Node processes. Returns per-file exit code, TAP pass/fail, failing test names and probe results.",
+  def("debugger_node_test", "WORKFLOW, no attach: run Node test files (file or files) under the inspector in parallel. Probes count hits and record values (vm-loaded copies bind by repo path); captureLocals pauses the first N hits for locals and stack. Returns per-file exit code, TAP pass/fail, failing tests and probe results.",
     { file: str("Test file, repo-relative", 1000), files: arr(str("Test file", 1000), 8, "Several test files (run in parallel)"),
-      probes: arr(obj({ file: str("Source file (default: each run's test file)", 1000), line: integer("ONE-based line"), column: integer("ONE-based column"),
-        expression: str("Value recorded per hit", 1000), condition: str("Only count hits where this is truthy", 1000), captureLocals: integer("Pause the first N hits PER vm CONTEXT to capture locals + stack (each context keeps its own counter; default 0)", 0, 5) }, ["line"]), 20, "Probes"),
-      testNamePattern: str("Only tests whose name matches (--test-name-pattern)", 500), runner: { type: "string", enum: ["direct", "test"], description: "direct (default): node --inspect-brk <file>; test: node --test <file>, child auto-attached" },
-      children: { type: "boolean", description: "Auto-attach Node child processes the test spawns (NODE_OPTIONS bootloader)" },
-      vmPauseBudget: integer("Script executions pause-bound before falling back to scriptParsed binding (default 300)", 1, 100000),
-      vmTopLevel: { type: "boolean", description: "Bind probes in unnamed vm scripts by pausing each script before it runs (default true in the entry process: one short pause per script execution; false = bind off scriptParsed, which can miss a call in the load's own tick)" }, exceptions: { type: "string", enum: ["none", "uncaught", "all"], description: "Exception records (default uncaught)" },
+      probes: arr(obj({ file: str("Source file (default: each run's test file)", 1000), line: integer("Line"), column: integer("Column"),
+        expression: str("Value recorded per hit", 1000), condition: str("Only count hits where this is truthy", 1000), captureLocals: integer("Pause first N hits per vm context", 0, 5) }, ["line"]), 20, "Probes"),
+      testNamePattern: str("Only tests whose name matches (--test-name-pattern)", 500), runner: { type: "string", enum: ["direct", "test"], description: "direct (default) or real node --test" },
+      children: { type: "boolean", description: "Auto-attach spawned Node processes" },
+      vmPauseBudget: integer("Pause-bound vm runs (default 300)", 1, 100000),
+      vmTopLevel: { type: "boolean", description: "Pause unnamed vm scripts to bind (default true)" }, exceptions: { type: "string", enum: ["none", "uncaught", "all"], description: "Exception records (default uncaught)" },
       maxValues: integer("Values kept per probe (default 20)", 1, 200), concurrency: integer("Parallel files (default 4)", 1, 8), timeoutMs: integer("Per-file kill deadline (default 120000)", 1000, 600000) }, [], false,
     { requiredAnyOf: [{ required: ["file"] }, { required: ["files"] }] }),
-  def("debugger_run", "Execute potentially mutating JS while running. Returns immediately with operationId so a breakpoint cannot block resume. Read result via debugger_state. ALWAYS mutating: it has no allowSideEffects flag (only debugger_evaluate has one, default off). A new run abandons a pending/unknown one without cancelling its JS. A full runCapacity rejects new execution before dispatch.",
-    { expression, awaitPromise: { type: "boolean", description: "Wait for a returned Promise in the background operation (default false)" },
-      timeoutMs: integer("Response deadline in ms (default 600000). Past it the op is timedOut but still tracked and a late result is recorded", 1000, 600000) }, ["expression"]),
+  def("debugger_run", "Execute JS while running; returns an operationId at once (result via debugger_state). ALWAYS mutating: no allowSideEffects (debugger_evaluate has one). A new run abandons a pending one without cancelling its JS.",
+    { expression, awaitPromise: { type: "boolean", description: "Await a returned Promise (default false)" },
+      timeoutMs: integer("Deadline ms (default 600000); late results land", 1000, 600000) }, ["expression"]),
   def("debugger_profile", "Realtime CDP profiling on the attached local page (CPU Profiler, sampling HeapProfiler counting collected objects too, or rAF hitch windows). action start|stop|status|hitch; kind cpu|heap. Page must be running (resume first). stop returns a bounded summary (top files/fns + hitch windows) and optionally writes scratch/debug-profiles/*.cpuprofile. Does not measure GPU; software-GL stalls are not player conclusions. Prefer over chrome-devtools MCP when already attached here.",
     { action: { type: "string", enum: ["start", "stop", "status", "hitch"] },
       kind: { type: "string", enum: ["cpu", "heap"], description: "cpu (default) or heap sampling; ignored for hitch" },
@@ -208,6 +209,8 @@ function pageOnly(session, what) {
   const type = session.target?.type;
   if (["node", "worker", "service_worker", "shared_worker"].includes(type)) throw Error(`${what} needs a page target; the attached target is type ${type}`);
 }
+// The published listing (#11187): requiredAnyOf is handler-only (validate enforces it from TOOLS).
+export const LISTED_TOOLS = TOOLS.map(({ requiredAnyOf, ...tool }) => tool);
 export async function callTool(session, name, args = {}) {
   try {
     const tool = TOOLS.find(t => t.name === name);
@@ -277,7 +280,7 @@ export async function handleRpc(session, msg) {
         serverInfo: { name: "js-debugger-mcp", version: "0.1.0" },
         instructions: "Local Chrome page debugger. ONE browser, parent-owned; attaches only, never launches. Use a dedicated debug profile. ONE-based source positions, ZERO-based frame index. Inspect pause.token after every control. debugger_run returns immediately; read operation status separately. debugger_profile start/stop/hitch for realtime CDP CPU/heap/rAF hitch on the attached page. Code evaluation can mutate the page. Detach before ending." });
       if (method === "ping") return result({});
-      if (method === "tools/list") return result({ tools: TOOLS });
+      if (method === "tools/list") return result({ tools: LISTED_TOOLS });
       if (method === "tools/call" && Object.hasOwn(params ?? {}, "arguments") &&
           (!params.arguments || typeof params.arguments !== "object" || Array.isArray(params.arguments))) return error(-32602, "tools/call arguments must be an object");
       if (method === "tools/call") return result(await callTool(session, params?.name, params?.arguments ?? {}));
