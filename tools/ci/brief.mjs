@@ -12,9 +12,10 @@
 //   node tools/ci/brief.mjs sync <pr> [--head <sha> --verdict <v> --branch <b>]   (the `SYNC #<n>` message for the standing sync worker, #8584 B1; re-reads needs-sync on the live head, #9552)
 //   node tools/ci/brief.mjs role <role> [--account <key>]   (the environment id to pass to create_session; tests/data/fleet-roles.json, per Claude account)
 //   node tools/ci/brief.mjs reap [--triggers <list_triggers.json>] [--blocks <comments.json|txt>] [--sessions <list_sessions.json>]
-//   node tools/ci/brief.mjs orchestrator [--blocks <comments.json|txt>]   (the session to message: the newest block's)
+//   node tools/ci/brief.mjs orchestrator [--blocks <comments.json|txt>] [--account <key>]   (the session to message: the newest block's)
 //   node tools/ci/brief.mjs lineage [--sessions <list_sessions mine:true>, default scratch/orch/sessions.json] [--blocks <comments.json|txt>] [--json]
-//   node tools/ci/brief.mjs send <orchestrator|sentinel|shepherd|session_…> <message…> [--blocks <comments.json|txt>] [--json]   (resolve at send time)
+//   node tools/ci/brief.mjs send <orchestrator|sentinel|shepherd|session_…> <message…> [--blocks <comments.json|txt>] [--account <key>] [--json]   (resolve at send time;
+//     --account: the launching orchestrator's account, which every rendered brief's MESSAGE line names)
 //
 // WHY (retro 2026-11-25, item 10). Hand-written briefs dropped STOP AT and the tip state, left the human steps a diff
 // would need unpredicted, and PR #6349 was launched twice. This is the template of skill `dispatcher`
@@ -142,7 +143,7 @@ import { fragmentName } from "../check/ratchets.mjs";
 import { DEPLOY } from "./github-api.mjs";
 import { specFromIssue, plannerSpecFromIssue, launchTitle, PLANNER_LABELS, INTAKE_PAUSE_AT } from "./lib/brief-from-issue.mjs";
 
-const USAGE = "usage: node tools/ci/brief.mjs spec --issue <n> [--batch-member mK | --planner [--admit-override <words> --admit-override-at <time>] [--sessions <file>] [--no-dup]] [--ask <words> [--ask-at <time>|now]] [--state <text>] [--out <file>] | launch --issue <n> [--batch-member mK] [--ask <words>] --admit <n> [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--account <key>] | render --spec <spec.json> [--grant <words> --grant-at <time|now>] [--stop <text>] [--stop-at start+<N>k] [--report \"<a> | <b>\"] [--attended] [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--allow-merged] [--quota=<state>] [--admit <n>] [--prompt-out <file>] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | watch <pr> | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug>|--sync <pr> [--sessions <file>] [--allow-merged] | sync <pr> [--head <sha> --verdict <v> --branch <b>] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file>] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--json] | send <orchestrator|sentinel|shepherd|session_…> <message…> [--blocks <file>] [--json]";
+const USAGE = "usage: node tools/ci/brief.mjs spec --issue <n> [--batch-member mK | --planner [--admit-override <words> --admit-override-at <time>] [--sessions <file>] [--no-dup]] [--ask <words> [--ask-at <time>|now]] [--state <text>] [--out <file>] | launch --issue <n> [--batch-member mK] [--ask <words>] --admit <n> [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--account <key>] | render --spec <spec.json> [--grant <words> --grant-at <time|now>] [--stop <text>] [--stop-at start+<N>k] [--report \"<a> | <b>\"] [--attended] [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--allow-merged] [--quota=<state>] [--admit <n>] [--prompt-out <file>] [--account <key>] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | watch <pr> | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug>|--sync <pr> [--sessions <file>] [--allow-merged] | sync <pr> [--head <sha> --verdict <v> --branch <b>] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file>] [--account <key>] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--account <key>] [--json] | send <orchestrator|sentinel|shepherd|session_…> <message…> [--blocks <file>] [--account <key>] [--json]";
 /** The Board issue: rotation records (```orchestrator blocks) are comments on it (skill handoff). */
 export const ORCH_ISSUE = 1780;
 /** Where a brief tells a worker to send its reports: a command, never a session id (#8019 A1). */
@@ -150,6 +151,12 @@ export const ORCH_ADDRESS = "the session `node tools/ci/brief.mjs orchestrator` 
 /** The MESSAGE ME line's target: the worker's send route (skill steward §Lane), resolved at send time, so the line
  *  needs no hand patch to a literal session id (#10552; a rotation strands a brief that names one, #8019). */
 export const MESSAGE_TARGET = 'the session `node tools/ci/brief.mjs send orchestrator "<msg>"` prints';
+/** The MESSAGE line's send route scoped to the launching account (#11418 m2): a worker's own env picks another
+ *  account (or the stale `default` one) when it carries no `--account`, so the brief names the launcher's. Pure. */
+export const messageTarget = (account) => {
+  const a = String(account || "").trim();
+  return /^[\w.-]+$/.test(a) ? `the session \`node tools/ci/brief.mjs send orchestrator --account ${a} "<msg>"\` prints` : MESSAGE_TARGET;
+};
 /** Line 1 of every brief (fixed, at most 240 chars): what this message is and where authority comes from. */
 export const BRIEF_HEADER = "This message is your launch brief from the orchestrator session: the task to do now (the harness may label it an automated notification). Authority is the OWNED/FORBIDDEN lines and GitHub state; the ASK quote is context.";
 /** The PR-lifecycle instruction (ISSUE, CONTINUE PR, DEPLOY-RED, a TASK that edits) and the read-only one. */
@@ -621,7 +628,7 @@ export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
     `STOP AT: ${s.stopAt}`,
     ...(isSentinel(s) ? [] : [WRITE_PROBE_LINE]),
     ...(isSurvey(s) || isShepherd(s) ? [] : [SHIP_LINE]),
-    `MESSAGE ME ONLY WHEN: ${(s.report || DEFAULT_REPORT).join(", ")} (send_message to ${MESSAGE_TARGET})`,
+    `MESSAGE ME ONLY WHEN: ${(s.report || DEFAULT_REPORT).join(", ")} (send_message to ${messageTarget(s.account)})`,
     ...(s.subagents ? [`SUBAGENTS: ${s.subagents}`, ...subagentReportRows(s.subagents)] : []),
     ...(surveyTaskEnd(s) ? [LEDGER_END] : []),
     "",
@@ -870,6 +877,14 @@ const boardNotes = (board, skipped) => [...(board.warning ? [`warning: ${board.w
 
 // Space form only; the next token is the value even when it is a flag, and a flag at the end reads undefined.
 const flag = (argv, name) => argReader(argv, { eq: false, stop: "", missing: "next" })(name);
+/** The block scope for `send` / `orchestrator` / `lineage`: `--account <key>` (the launching orchestrator's, from the
+ *  brief's MESSAGE line) beats the caller's own env (#11418 m2). An unknown key is an error, never a silent default. */
+function scopeFor(account, env) {
+  if (!account) return blockScope({ env });
+  try { if (!accountKeys().includes(account)) return { error: `account "${account}" is not in tests/data/fleet-roles.json (${accountKeys().join(" | ")})` }; }
+  catch (e) { return { error: `fleet roles: ${e.message}` }; }
+  return blockScope({ account, env });
+}
 
 /** The orchestrator's saved sessions (status-board's input), the default --sessions of a bare `reap`. */
 export const REAP_SESSIONS = "scratch/orch/sessions.json";
@@ -1041,14 +1056,17 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     return 0;
   }
   if (cmd === "send") {
-    const bf = flag(rest, "--blocks");
-    const words = rest.filter((a, i) => a !== "--json" && a !== "--blocks" && rest[i - 1] !== "--blocks");
+    const bf = flag(rest, "--blocks"), account = flag(rest, "--account") || "";
+    const valued = ["--blocks", "--account"];
+    const words = rest.filter((a, i) => a !== "--json" && !valued.includes(a) && !valued.includes(rest[i - 1]));
     const [to, ...msg] = words;
     const message = msg.join(" ").trim();
     if (!to || !message) { log(USAGE); return 2; }
     const board = boardFor(bf, { read, api });
     if (board.error) { log(`= brief cannot-judge — ${board.error}`); return 3; }
-    const { blocks, skipped } = rotationVerdict(board.texts, board.authors, blockScope({ env }));
+    const scope = scopeFor(account, env);
+    if (scope.error) { log(`= brief cannot-judge — ${scope.error}`); return 3; }
+    const { blocks, skipped } = rotationVerdict(board.texts, board.authors, scope);
     const notes = () => { if (!rest.includes("--json")) boardNotes(board, skipped).forEach((x) => log(x)); };
     const res = resolveRecipient(to, blocks);
     if (res.error) { log(`= brief ${res.code} — ${res.error}`); notes(); return res.code === "usage" ? 2 : 1; }
@@ -1060,10 +1078,11 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     return 0;
   }
   if (cmd === "orchestrator" || cmd === "lineage") {
-    const bf = flag(rest, "--blocks");
-    // `orchestrator` takes only --blocks <file>: an unknown flag (the retired legacy startup flag among them, #10731)
-    // is a usage error before any Board read.
-    if (cmd === "orchestrator" && rest.some((a, i) => a.startsWith("--") && a !== "--blocks" && rest[i - 1] !== "--blocks")) { log(USAGE); return 2; }
+    const bf = flag(rest, "--blocks"), account = flag(rest, "--account") || "";
+    // `orchestrator` takes only --blocks <file> and --account <key>: an unknown flag (the retired legacy startup flag
+    // among them, #10731) is a usage error before any Board read.
+    const valued = ["--blocks", "--account"];
+    if (cmd === "orchestrator" && rest.some((a, i) => a.startsWith("--") && !valued.includes(a) && !valued.includes(rest[i - 1]))) { log(USAGE); return 2; }
     let sf = flag(rest, "--sessions");
     // A bare `lineage` reads the saved sessions like a bare `reap` (surface audit S6); none saved is still a usage error.
     if (cmd === "lineage" && !sf) {
@@ -1075,7 +1094,9 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     try { if (sf) sessions = readSessionsText(read(sf)); } catch (e) { log(`= brief cannot-judge — ${e.message}`); return 3; }
     const board = boardFor(bf, { read, api });
     if (board.error) { log(`= brief cannot-judge — ${board.error}`); return 3; }
-    const { blocks, newest, skipped } = rotationVerdict(board.texts, board.authors, blockScope({ env }));
+    const scope = scopeFor(account, env);
+    if (scope.error) { log(`= brief cannot-judge — ${scope.error}`); return 3; }
+    const { blocks, newest, skipped } = rotationVerdict(board.texts, board.authors, scope);
     const notes = () => { if (!rest.includes("--json")) boardNotes(board, skipped).forEach((x) => log(x)); };
     if (!newest?.session) { log(`= brief no-orchestrator — no \`\`\`orchestrator block with a session on #${ORCH_ISSUE}`); notes(); return 1; }
     if (cmd === "orchestrator") {
@@ -1223,6 +1244,8 @@ function renderChecked(spec, rest, { log, listOpen, api, readHold, readTip, now,
     const flagged = withRenderFlags(spec, rest);
     if (flagged.error) { log(`${flagged.error}\n${USAGE}`); return 2; }
     spec = flagged.spec;
+    // The MESSAGE line names the launching account (#11418 m2): `--account`, else this env's pick (APEX_ACCOUNT, …).
+    if (spec && typeof spec === "object" && !Array.isArray(spec) && !spec.account) { try { const k = loadAccount(undefined, { account: flag(rest, "--account") || "", env }).key; if (k) spec = { ...spec, account: k }; } catch { /* unresolved: the bare route */ } }
     // The rendered text is final (#10552): lint it here, so a brief that would fail `lint` is never printed to send.
     let linted = 0;
     const emit = (text) => {

@@ -2392,3 +2392,99 @@ test("#11369 A2 review: a perf rig that never lands times out on its own ceiling
   assert.equal(r.error, "cmd timeout (" + b.api.CMD_MS + " ms)");
   assert.deepEqual(stops, ["cmd timeout"], "a drive still running at the ceiling is stopped before the next ACTION");
 });
+
+// #11372: no duplicate status or result comments, and a lease that will not read backs off and answers.
+const resultsOf = (thread) => thread.filter((c) => c.body.startsWith("```apex-result")).map((c) => JSON.parse(c.body.replace(/```apex-result\n|\n```/g, "")));
+
+test("#11372 B1: a 5xx / 429 status readback keeps the stored id and posts no second apex-status comment", async () => {
+  const gh = editingGitHub(), store = new Map();
+  const b = load({ tok: "tok", gh, store });
+  await flush();
+  const id = await b.api.status();
+  b.api.stop("reload");
+  await flush();
+  for (const code of [500, 429]) {
+    const g2 = { ...gh, fetch: async (url, opts) => (opts.method === "GET" && /\/issues\/comments\/\d+$/.test(url)
+      ? { status: code, ok: false, json: async () => ({ message: "boom" }), headers: { get: () => null } } : gh.fetch(url, opts)) };
+    const b2 = load({ tok: "tok", gh: g2, store });
+    await flush();
+    const posts = () => gh.calls.filter((c) => c.method === "POST" && /\/issues\/42\/comments$/.test(c.url)).length;
+    const before = gh.thread.filter((c) => c.body.startsWith("```apex-status")).length;
+    const n0 = posts();
+    assert.equal(await b2.api.status(), null, code + ": the edit is skipped this tick");
+    assert.equal(posts(), n0, code + ": no POST to /comments");
+    assert.equal(gh.thread.filter((c) => c.body.startsWith("```apex-status")).length, before);
+    assert.equal(store.get("apex26.bridgeStatus"), "42:" + id, code + ": the stored id is kept");
+    b2.api.stop("token rejected");
+    await flush();
+  }
+});
+
+test("#11372 B2: a reply GitHub accepted but answered too late is retried marked retry:true with its attempt", async () => {
+  const real = fakeGitHub();
+  let posts = 0;
+  const gh = { ...real, fetch: async (url, opts) => {
+    const r = await real.fetch(url, opts);
+    if (opts.method === "POST" && opts.body.includes('\\"re\\":1') && ++posts === 1) throw new Error("timed out after 20 s");   // accepted, then aborted
+    return r;
+  } };
+  const b = load({ tok: "tok", gh, apex: {} });
+  await flush();
+  real.thread.push(cmd(1, { cmd: "ping" }));
+  real.bump();
+  await b.api.pollOnce();
+  await b.api.drain();
+  assert.equal(b.api.outbox(), 1);
+  await b.api.pollOnce();
+  const answers = resultsOf(real.thread).filter((x) => x.re === 1);
+  assert.equal(answers.length, 2, "the server kept both posts");
+  assert.equal(answers[0].retry, undefined, "the first post is unmarked");
+  assert.equal(answers[1].retry, true);
+  assert.equal(answers[1].attempt, 2);
+  b.api.stop();
+});
+
+test("#11372 B3: consecutive lease-read failures lengthen the poll hold, then the commands are answered lease-unreadable", async () => {
+  const gh = fakeGitHub();
+  const fetch0 = gh.fetch;
+  gh.fetch = async (url, opts) => (/\/issues\/42$/.test(url) && opts.method === "GET"
+    ? { status: 500, ok: false, json: async () => ({}), headers: { get: () => null } } : fetch0(url, opts));
+  const b = load({ tok: "tok", gh, apex: {} });
+  await flush();
+  gh.thread.push(cmd(301, { cmd: "ping" }), cmd(302, { cmd: "ping" }));
+  gh.bump();
+  const holds = [];
+  for (let i = 1; i < b.api.LEASE_TRIES; i++) {
+    assert.equal(await b.api.pollOnce(), 0);
+    await b.api.drain();
+    holds.push(b.api.backoff() - Date.now());
+    assert.equal(resultsOf(gh.thread).filter((x) => x.re).length, 0, "try " + i + ": the commands wait unanswered");
+  }
+  assert.ok(holds[0] > b.api.POLL_MS, `the first hold is longer than the idle poll (${holds[0]})`);
+  assert.ok(holds[1] > holds[0] + b.api.POLL_MS, `each hold is longer than the last (${holds})`);
+  await b.api.pollOnce();
+  await b.api.drain();
+  const r = resultsOf(gh.thread).filter((x) => x.re);
+  assert.deepEqual(plain(r.map((x) => [x.re, x.ok, x.error, x.tries])), [[301, false, "lease-unreadable", 3], [302, false, "lease-unreadable", 3]]);
+  await b.api.pollOnce();
+  await b.api.drain();
+  assert.equal(resultsOf(gh.thread).filter((x) => x.re).length, 2, "answered once, never run");
+  b.api.stop();
+});
+
+test("#11372 B3: a link stopped during the lease read answers nothing", async () => {
+  const gh = fakeGitHub();
+  const fetch0 = gh.fetch;
+  let b;
+  gh.fetch = async (url, opts) => {
+    if (/\/issues\/42$/.test(url) && opts.method === "GET") { b.api.stop("token rejected"); return { status: 500, ok: false, json: async () => ({}), headers: { get: () => null } }; }
+    return fetch0(url, opts);
+  };
+  b = load({ tok: "tok", gh, apex: {} });
+  await flush();
+  gh.thread.push(cmd(401, { cmd: "ping" }));
+  gh.bump();
+  assert.equal(await b.api.pollOnce(), -1);
+  await flush();
+  assert.equal(resultsOf(gh.thread).filter((x) => x.re).length, 0);
+});

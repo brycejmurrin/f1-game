@@ -39,15 +39,6 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { isMain } from "../lib/is-main.mjs";
 
-let _synthModels = null;
-async function getSynthModels() {
-  if (!_synthModels) {
-    const m = await import("./synth-models.mjs").catch(() => null);
-    _synthModels = m || { buildAll: null, CATALOG_IDS: [] };
-  }
-  return _synthModels;
-}
-
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 // APEX_PACK_DIR redirects every write, so tests can exercise a full bake in a
 // temp dir instead of mutating the committed pack.
@@ -616,12 +607,12 @@ function bakeSynthetic(args) {
   writeManifest(m);
   credits();
   report(m);
-  // Optional: also regenerate models in the same offline pass.
-  if (args.includes("--models")) bakeSyntheticModels([]);
+  // Optional: also prune retired procedural model bins in the same offline pass.
+  if (args.includes("--models")) pruneProceduralModels();
 }
 
 // The ONE writer for the AX26 model format — assets.mjs bake-model and
-// bake-synthetic-models, and tools/gen/import-models.mjs, all come through here,
+// tools/gen/import-models.mjs both come through here,
 // so a format change cannot land in one producer and not the others.
 // js/render/shared/assets.js _parseModel is the only reader, and documents both
 // layouts.
@@ -1841,43 +1832,18 @@ function refuseUnknownFlags(args, known) {
   }
 }
 
-async function bakeSyntheticModels(_args) {
-  const { buildAll: buildSynthModels, CATALOG_IDS: SYNTH_MODEL_IDS } = await getSynthModels();
-  if (!buildSynthModels) { console.error("synth-models.mjs not found"); process.exit(1); }
-  console.log(`baking ${SYNTH_MODEL_IDS.length} procedural models (no network) …`);
+// `bake-synthetic-models`: the procedural recipe catalog is empty (#1617) and its
+// builders are gone (#11447), so the live part of this bake is the prune: drop
+// Apex26-Procedural model entries and their bins, plus unregistered .bin
+// orphans. Imported models (Racing Kit `k_*`, CC0 trees …) are kept — a synth
+// bake must not wipe the real pack (#1617).
+function pruneProceduralModels() {
   fs.mkdirSync(path.join(PACK, "models"), { recursive: true });
-  const built = buildSynthModels();
   const m = readManifest();
   m.models = m.models || {};
-
-  // Drop previous model bins that we are replacing (and orphans no longer in catalog).
   const keepFiles = new Set();
-  let verts = 0;
-  for (const id of SYNTH_MODEL_IDS) {
-    const mesh = built[id];
-    if (!mesh || mesh.verts < 3) fail(`synth model "${id}" produced no geometry`);
-    const buf = writeAX26(mesh, mesh.matName);
-    const rel = path.join("models", `${id}.bin`).split(path.sep).join("/");
-    fs.writeFileSync(path.join(PACK, rel), buf);
-    keepFiles.add(path.basename(rel));
-    verts += mesh.verts;
-    m.models[id] = {
-      file: rel,
-      verts: mesh.verts,
-      tris: mesh.tris,
-      mat: mesh.matName,
-      sizeM: mesh.sizeM,
-      source: "procedural:tools/gen/synth-models.mjs",
-      licence: "Apex26-Procedural",
-      author: "Apex 26",
-      md5: crypto.createHash("md5").update(buf).digest("hex"),
-    };
-  }
-  // Drop retired Apex26-Procedural recipes no longer in the catalog. Keep
-  // imported CC0 models (Racing Kit `k_*`, etc.) — a synth bake must not wipe
-  // the real pack (#1617).
+  let removed = 0;
   for (const id of Object.keys(m.models)) {
-    if (SYNTH_MODEL_IDS.includes(id)) continue;
     const entry = m.models[id];
     const procedural = entry.licence === "Apex26-Procedural"
       || String(entry.source || "").startsWith("procedural:");
@@ -1885,10 +1851,10 @@ async function bakeSyntheticModels(_args) {
       keepFiles.add(path.basename(entry.file));
       continue;
     }
-    const f = entry.file;
-    const abs = path.join(PACK, f);
+    const abs = path.join(PACK, entry.file);
     if (fs.existsSync(abs)) fs.unlinkSync(abs);
     delete m.models[id];
+    removed++;
     console.log(`removed retired procedural model ${id}`);
   }
   for (const f of fs.readdirSync(path.join(PACK, "models"))) {
@@ -1897,18 +1863,17 @@ async function bakeSyntheticModels(_args) {
       console.log(`removed orphan ${f}`);
     }
   }
-
   m.credits = buildCredits(m);
   writeManifest(m);
   credits();
-  console.log(`synthetic models: ${SYNTH_MODEL_IDS.length} ids, ${verts} verts total`);
+  console.log(`procedural models: ${removed} retired entr${removed === 1 ? "y" : "ies"} pruned`);
   report(m);
 }
 
 const USAGE = `Apex 26 asset bake CLI
 
   bake-synthetic [--size N]        generate the full material pack (no network, no deps)
-  bake-synthetic-models            generate AX26 scenery models (no network / glTF)
+  bake-synthetic-models            prune retired procedural model bins (catalog empty, #1617)
   bake-atlas [--preset generated]  slice 4x4 albedo/normal atlases into MAT layers
   search <type> <query>            list CC0 candidates on Poly Haven + ambientCG
   fetch <MAT> <host:id> [--res 1k] download CC0 source maps (Diffuse/nor_gl/arm)
@@ -1946,7 +1911,7 @@ async function main() {
   if (cmd && KNOWN[cmd]) refuseUnknownFlags(args, KNOWN[cmd]);
   switch (cmd) {
     case "bake-synthetic": bakeSynthetic(args); break;
-    case "bake-synthetic-models": await bakeSyntheticModels(args); break;
+    case "bake-synthetic-models": pruneProceduralModels(); break;
     case "bake-atlas": bakeAtlas(args); break;
     case "search": await search(args); break;
     case "fetch": await fetchSource(args); break;

@@ -87,6 +87,27 @@ test("land-stall: unmoved land PR, idle train with >= 2 cars, queued land.yml jo
   assert.equal(footer([]), "= land-stall none");
 });
 
+test("land-stall measure: 30 queued land.yml runs never crowd out the in-progress screen (#11420 m2)", () => {
+  const pr = (number) => ({ number, title: `pr ${number}`, draft: false, state: "open", head: { sha: `${number}`.padStart(40, "0"), ref: `claude/${number}` }, labels: [{ name: "land" }], updated_at: ago(5), created_at: ago(500) });
+  const queued = Array.from({ length: 30 }, (_, i) => ({ id: 100 + i, status: "queued" }));
+  const request = (path) => {
+    if (path === RECENT_PULLS) return { json: [{ number: 9, head: { ref: "train/abc" }, created_at: ago(TRAIN_IDLE_MIN + 75), closed_at: ago(TRAIN_IDLE_MIN + 70) }] };
+    if (path.startsWith("pulls?")) return { json: [pr(1), pr(2)] };
+    if (path.includes("/statuses")) return { json: [st("pending", MOVED, 10)] };
+    if (path.startsWith("branches/")) return { json: { commit: { sha: TIP } } };
+    if (path.includes("land.yml/runs?status=queued")) return { json: { workflow_runs: queued } };
+    if (path.includes("land.yml/runs?status=in_progress")) return { json: { workflow_runs: [{ id: 7, status: "in_progress" }] } };
+    const m = path.match(/^actions\/runs\/(\d+)\/jobs/);
+    if (m) return { json: { jobs: m[1] === "7" ? [{ name: "merge train screen", status: "in_progress", created_at: ago(3) }] : [{ name: "post", status: "queued", created_at: ago(1) }] } };
+    return { json: [] };
+  };
+  const v = measure({ request, now: NOW, env: { APEX_PR_SNAPSHOT: "0" } });
+  assert.equal(v.ok, true, v.error);
+  const idle = v.stalls.find((x) => x.kind === "train");
+  assert.ok(idle, JSON.stringify(v.stalls.map((x) => x.line)));
+  assert.equal(idle.act, "screen in flight: run 7 — wait, never dispatch");
+});
+
 // CI review 2026-12-03b #4 (lens 12 B2/N2): the park text named a train, so STALE-GATE ("names a closed train") fired
 // for every parked PR ~30 min after each park; at 23:47Z 12 of 15 lines were cars of the OPEN train #8500, and the line
 // replaced the real LAND-STALL of #8458 (a conflict). The text now names no train; STALE-GATE = parked with no train

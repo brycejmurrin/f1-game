@@ -266,3 +266,23 @@ test("baseline has no stale entries — a cap below the measured count is a lie"
   }
   assert.deepEqual(slack, [], `stale baseline entries:\n  ${slack.join("\n  ")}`);
 });
+
+// #11423: the track audit CLIs dropped an unknown `--flag` from their ids and exited 0 having
+// checked nothing (`ground-audit monaco --gat`), and clip-audit took `--depth abc` as NaN, which
+// filters nothing. Each must refuse with exit 2 before it builds a circuit.
+test("track audit CLIs exit 2 on an unknown flag or a non-numeric threshold (#11423)", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const rows = [
+    ["clip-audit.cjs", ["monaco", "--bogus"]],
+    ["ground-audit.cjs", ["monaco", "--bogus"]],
+    ["centreline-kinks.cjs", ["monaco", "--bogus"]],
+    ["props-tris.cjs", ["monaco", "--bogus"]],
+    ["clip-audit.cjs", ["monaco", "--depth", "abc"]],
+    ["clip-audit.cjs", ["monaco", "--adj", "abc"]],
+  ];
+  for (const [tool, args] of rows) {
+    const r = spawnSync(process.execPath, [path.join(ROOT, "tools", "track", tool), ...args], { encoding: "utf8", timeout: 60000 });
+    assert.equal(r.status, 2, `${tool} ${args.join(" ")} exited ${r.status}, want 2\n${r.stderr}`);
+    assert.match(r.stderr, /unknown flag|needs a non-negative number/, `${tool} ${args.join(" ")} names no reason`);
+  }
+});

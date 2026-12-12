@@ -89,8 +89,8 @@ runtime-only doors (`isRuntimeOnlyOptional`: WGX, editor, XR, camera editors) ar
 everything else in `optional` (TLX, vendor, scenery, fonts) → `stamped` (`?v=<build>`
 key for `js/render/{glx,webgpu,three}/` etc.), pooled, misses swallowed and
 logged once as `precache: N of M optional assets not cached`. The seed is the
-`@gen-shell:sw-optional` block, from `swOptionalFiles()` in `gen-shell.mjs`
-(`DEFERRED` + `LAZY_*`). Unit pins: seed presence = `load-order.test.mjs`;
+`@gen-shell:sw-optional` block, from `swOptionalBlock()` in `gen-shell.mjs`
+(`SW_ROOT_PAGES`, companion pages, `DEFERRED` + `LAZY_*`). Unit pins: seed presence = `load-order.test.mjs`;
 optional-miss tolerance = `service-worker.test.mjs`. Install VM tests also pin GLX promotion and stamped lazy-group keys;
 `tools/check/offline-precache-check.cjs` is native offline boot evidence (Chromium; browser group `test:offline-precache` runs it on CI, never pre-push). Node checks: `node --test tests/unit/load-order.test.mjs`,
 `node tools/gen/gen-shell.mjs --check`. Verdict to record: seed present + check

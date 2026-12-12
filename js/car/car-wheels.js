@@ -19,6 +19,10 @@ const CarWheels = (function () {
     _step.rear = spin; _step.front = spin * (1 - L);
     return _step;
   }
+  // Brake cue by REFERENCE-LENS distance² (FieldLod.m2's units, #11368): "ring", "flare" or null.
+  function brakeCue(lensD2, ringM2, flareM2) {
+    return lensD2 < ringM2 ? "ring" : lensD2 < flareM2 ? "flare" : null;
+  }
   function wrapPhase(rad) {
     const x = (rad || 0) % TWO_PI;
     return x < 0 ? x + TWO_PI : x;
@@ -1102,8 +1106,8 @@ const CarWheels = (function () {
       // jacks and its wheels come off outward along their axles.
       const anim = c.pitState === "box" && G.pits && G.pits.stopAnim ? G.pits.stopAnim(c) : null;
       const lift = anim ? anim.lift : 0, off = anim ? anim.off : 0;
-      // The camera distance, once per car: the brake rings draw within 40 m
-      // of a rival (the flare from 40 m out to 240 m); everything else for a
+      // The camera distance, once per car: the brake rings draw within 40
+      // reference-lens metres of a rival (the flare from 40 out to 240, brakeCue); everything else for a
       // rival is gated by the LOD tier below (wheel extras within 50 m).
       let camD2 = 0;
       if (!c.isPlayer && !bare) {
@@ -1137,8 +1141,8 @@ const CarWheels = (function () {
       // (game.js sets 0.12 after dark, 0 by day), so by day it is a faint fleck
       // and after dark a braking zone lights up down the straight. Out to
       // 240 m; past that a 0.4 m disc is under a pixel.
-      const heatF = c.brakeHeat || 0;
-      const flareA = !bare && !c.isPlayer && heatF > 0.15 && camD2 >= ringM2 && camD2 < flareM2 && typeof Particles !== "undefined"
+      const heatF = c.brakeHeat || 0, cue = brakeCue(lensD2, ringM2, flareM2);
+      const flareA = !bare && !c.isPlayer && heatF > 0.15 && cue === "flare" && typeof Particles !== "undefined"
         ? (heatF - 0.15) / 0.85 * (opt && opt.emissive > 0 ? 0.9 : 0.3) : 0;
       for (let w = 0; w < WHEELS.length; w++) {
         const wd = WHEELS[w];
@@ -1179,7 +1183,7 @@ const CarWheels = (function () {
         // Hot brake discs: an emissive ring floating just off the outer wheel face,
         // ramping with the render-only brakeHeat (bright orange → blooms when hot).
         const heat = c.brakeHeat || 0;
-        const ringOk = heat > 0.05 && camD2 < ringM2;
+        const ringOk = heat > 0.05 && cue === "ring";
         // The COMPOUND'S STRIPE on the sidewall (getCompoundRing): the record
         // the car runs on, so a fresh set reads as what it is the moment the
         // stop fits it. Opaque, queued with the fixed layers.
@@ -1239,6 +1243,6 @@ const CarWheels = (function () {
       advanceWheelPhases, drawPlayerWheels, drawPitCrew, pitCrewDrawn };
   }
 
-  return { create, tints, createGarage, createRaceWheels, phaseStep, wrapPhase, WHEEL_R };
+  return { create, tints, createGarage, createRaceWheels, phaseStep, wrapPhase, brakeCue, WHEEL_R };
 })();
 Object.freeze(CarWheels);

@@ -2,7 +2,7 @@
    cars. A clean two-lap pace sample picks the rival, then the four counterfactuals
    use the same DrillFork world. Only your pit call changes. After bronze, take
    the wheel at the chosen branch's pit exit and compare with its AI time. */
-var UndercutDrill = (function () {
+const UndercutDrill = (function () {
   "use strict";
 
   const LAPS = 11, FIRST = 4, OPEN = 5, LAST = 7;

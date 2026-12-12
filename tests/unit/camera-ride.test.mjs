@@ -139,6 +139,53 @@ test("helmet head motion scales the lean and braking nod around the selected eye
   assert.deepEqual(head("cockpit"), cockpit);
 });
 
+test("the Photo Studio HELMET POV seats the same eye whichever race camera ran last (#11402 V1)", () => {
+  const { cams } = loadRig({ CockpitOpts: {
+    helmetEye: () => "high", helmetMount: () => "left", helmetHeadMotion: () => 1,
+    layout: () => ({ eyeF: -0.2, eyeU: 0.82 }), turnChaseLead: () => 0,
+  } });
+  const track = makeElevationTrack(() => 0);
+  const player = { isPlayer: true, baRoll: 0.055, baPitch: 0.024 };
+  const race = (mode) => cams.vantage(track, mode, 200, 0, 60, 0, { carPos: [0, 200], att: player });
+  // game.js _povExtra: the player's attitude, noLook, reduced motion, one-shot.
+  const pov = (att) => {
+    const v = cams.vantage(track, "helmet", 200, 0, 60, 0, { carPos: [0, 200], att, noLook: true, reduceMotion: true, dt: 0 });
+    return { eye: [...v.eye], head: { ...cams.headState() } };
+  };
+  race("chase");
+  const afterChase = pov(player);
+  race("cockpit");
+  const afterCockpit = pov(player);
+  assert.deepEqual(afterCockpit.eye, afterChase.eye, "same POV eye after a chase and after a cockpit race camera");
+  assert.deepEqual(afterCockpit.head, afterChase.head, "the rig subtracts the same head offset");
+  assert.ok(afterChase.head.lat < 0 && afterChase.head.up > 0, "the left mount and high seat reach the rig");
+  // The literal {att, noLook} solve of a car that is not flagged as the player's still seats the helmet eye
+  // without moving the rig anchor the player's own solve published.
+  race("chase");
+  const other = pov({ baRoll: 0.055 });
+  assert.deepEqual(other.eye, afterChase.eye);
+  assert.deepEqual(other.head, { lat: 0, up: 0, fwd: 0, nod: 0 });
+});
+
+test("a snap cut drops the last-good pose and re-arms the NaN warning; a mode cut keeps it (#11402 V2)", () => {
+  const warns = [];
+  const { cams, ctx } = loadRig({ Log: { info() {}, debug() {}, warn: (_t, m) => warns.push(m) } });
+  const track = makeElevationTrack(() => 0);
+  const held = (s) => { const v = cams.vantage(track, "chase", s, 0, 60, 0, { carPos: [0, 200] }); return [...v.eye]; };
+  const a = held(200);
+  assert.deepEqual(held(NaN), a, "within a race a NaN holds the last finite pose");
+  assert.equal(warns.length, 1);
+  const Scopes = vm.runInContext("Scopes", ctx);
+  Scopes.exit("camera-mode", { why: "cut", mode: "chase" });   // a plain mode switch (mode-switch.js)
+  assert.deepEqual(held(NaN), a, "a mode cut keeps the held pose");
+  assert.equal(warns.length, 1, "and stays quiet");
+  Scopes.exit("camera-mode", { why: "cut", mode: "chase", snap: true, track });   // snapGameCam: race start
+  const b = held(NaN);
+  assert.notDeepEqual(b, a, "a new race never shows the previous one's pose");
+  assert.deepEqual(b, [0, 1, 0]);
+  assert.equal(warns.length, 2, "the warning re-arms");
+});
+
 test("flat road: the chase rig frames exactly as its constants say", () => {
   const track = makeElevationTrack(() => 7.5);
   const cams = loadElevationRig();

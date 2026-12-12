@@ -203,3 +203,19 @@ test("strip() survives a non-finite or far-outlier terrain vertex (#9058 row 1)"
     assert.equal(st.trisAfter, 1, `terrain vertex x=${x}: the triangle above ground is kept`);
   }
 });
+
+// #11423: `--json` wrote the rows and returned before the identity check, so a
+// mismatch exited 0. A stubbed non-identical row must set exit code 1 in both modes.
+test("props-tris exits 1 on a non-identical row, with and without --json (#11423)", () => {
+  const { main } = require("../../tools/track/props-tris.cjs");
+  const row = { id: "stub", tris: 1, trisBefore: 1, vertsBefore: 3, vertsAfter: 3, vboBytesSaved: 0, identical: false, mismatch: "tri 0" };
+  const write = process.stdout.write, log = console.log, saved = process.exitCode;
+  for (const args of [["stub", "--json"], ["stub"]]) {
+    process.exitCode = undefined;
+    process.stdout.write = () => true; console.log = () => {};
+    try { main(args, () => [row]); } finally { process.stdout.write = write; console.log = log; }
+    const code = process.exitCode;
+    process.exitCode = saved;
+    assert.equal(code, 1, `props-tris ${args.join(" ")} with a mismatch row set exit code ${code}`);
+  }
+});

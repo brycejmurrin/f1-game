@@ -479,7 +479,7 @@ interface GameCtx {
   readonly feel: { shake: number; camRoll: number; hitStop: number; startHold: number; restartPending: boolean };
   /** Frames that submitted the pit-crew mesh since the last read; __apex.pit() drains it. */
   readonly pitCrewDrawn: () => number;
-  /** Continuous track wetness 0..1 (look=drive). Local roadWetness() in game.js aliases this. */
+  /** Continuous track wetness 0..1 (look=drive). */
   readonly trackWetness: () => number;
   readonly recordControls: () => Record<string, unknown>;
   /** Explicit solo standing-start setup comparisons; ordinary TT keeps its rolling start. */

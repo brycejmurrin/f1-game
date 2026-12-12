@@ -115,10 +115,9 @@ const HEAD_NOD_FWD = 0.6;     // m forward per rad of brake dive: 1.4 cm at full
 const HEAD_NOD_DOWN = 0.35;   // m down per rad of dive: 0.8 cm
 const HEAD_NOD_AIM = 8;       // m the 30 m aim point drops per rad of dive: a ~0.4 deg nod
 const HEAD_MAX = Object.freeze({ lat: HEAD_ROLL_MAX * HEAD_LAT, fwd: HEAD_DIVE_MAX * HEAD_NOD_FWD, down: HEAD_DIVE_MAX * HEAD_NOD_DOWN });
-// The live camera's head offset [lat (+right), up, fwd, aim drop], car frame.
-// Published only by the call that carries the player's attitude (extra.att —
-// the race camera and snapCam), so a PiP or debug solve between that call and
-// the car loop cannot move the rig anchor under it.
+// The live head offset [lat (+right), up, fwd, aim drop], car frame, that the cockpit rig subtracts.
+// Only the player's own solve (race camera, snapCam) or a driver-seat solve of the player's car (the
+// Photo Studio POV, #11402) publishes it: a PiP or TV solve cannot move the rig anchor.
 const _head = [0, 0, 0, 0], _headScr = [0, 0, 0, 0];
 function headOffset(mode, extra, out) {
   out[0] = out[1] = out[2] = out[3] = 0;
@@ -187,12 +186,14 @@ const _hangOut = Object.create(null);
 const _hangFast = Object.create(null);
 const _bendSgn = Object.create(null), _bendDwell = Object.create(null);   // heli/side/cinematic held side + seconds until it may flip
 // snapGameCam's half of a cut: the CamFeel follows are reset beside this.
-function resetSmoothing() {
+function resetSmoothing(newScene) {
   for (const k in _hangOut) delete _hangOut[k];
   for (const k in _hangFast) delete _hangFast[k];
   for (const k in _bendSgn) delete _bendSgn[k];
   for (const k in _bendDwell) delete _bendDwell[k];
   _eyeProjMode = "";
+  if (!newScene) return;   // a snap (race start, teleport) forgets the last-good pose and re-arms the warning (#11402)
+  _goodEye[0] = _goodEye[2] = _goodTgt[0] = 0; _goodEye[1] = _goodTgt[1] = _goodTgt[2] = 1; _goodFov = 60; _nanWarned = false;
 }
 // Which side of the road a broadcast rig hangs on (+1 = +r, 0 = no bend seen yet), HELD so a
 // chicane cannot flip it before the last move has finished: leaving the held side needs
@@ -359,7 +360,8 @@ function vantage(track, mode, s, x, spd, now, extra) {
   // The PLAYER's look-back key and free-look glance steer only the player's own camera: a solve
   // without `att` (the PiP inset) or flagged `noLook` (the TV director's shots) must not spin.
   const localLook = !!extra.att && !extra.noLook;
-  if (localLook) headOffset(mode, extra, _head);   // only the player's own solve publishes the head offset
+  const ownHead = localLook || (!!extra.att && extra.att.isPlayer === true && (mode === "cockpit" || mode === "helmet"));
+  if (ownHead) headOffset(mode, extra, _head);
   _vTrack = track; _vS = s;
   const wrapS = _vWrapS;
   const bankDy = extra.bankDy || 0;
@@ -478,7 +480,7 @@ function vantage(track, mode, s, x, spd, now, extra) {
     // on — the car's heading in the free world, the road frame otherwise
     // (R = F x up, the track's +x-right). A solve without the player's
     // attitude (PiP, debug previews) still seats the HELMET eye.
-    const h = extra.att ? _head : headOffset(mode, extra, _headScr);
+    const h = ownHead ? _head : headOffset(mode, extra, _headScr);
     if (driver && (h[0] || h[1] || h[2] || h[3])) {
       const fx = extra.carPos ? Math.sin(extra.carHead || 0) : t[0], fz = extra.carPos ? Math.cos(extra.carHead || 0) : t[2];
       const dx = -fz * h[0] + fx * h[2], dz = fx * h[0] + fz * h[2];
@@ -879,4 +881,4 @@ return { init, vantage, resetSmoothing, cockpitViewmodelAxes, eyeInsideCar, seat
   HELMET_EYE_FWD, HEAD_MAX, CHASE_CORNER_LEAD_DEFAULT, publishListenerBasis, rigMode, applyFreeCam, getListenerBasis, playerFrameRivalPan };
 })();
 // A cut (registration order = manifest order, so after cam-feel; `after` would throw in a rig that loads a module subset): the held bend sides and hang smoothing restart (#6890), after the CamFeel follows they pair with.
-if (typeof Scopes !== "undefined") Scopes.register("camera-mode", { id: "game-cams", on: ["cut"], touches: ["bend"], exit: () => GameCams.resetSmoothing() });
+if (typeof Scopes !== "undefined") Scopes.register("camera-mode", { id: "game-cams", on: ["cut"], touches: ["bend"], exit: (c) => GameCams.resetSmoothing(!!(c && c.snap)) });

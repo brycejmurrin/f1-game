@@ -754,6 +754,9 @@ describe("per-frame pit uniforms are pooled (bug-hunt 4.3a)", () => {
       assert.deepEqual(Array.from(lane), Array.from(z), "the lane row is (entry s, window length, side, lap length)");
       assert.equal(lane[3], g2.G.track.total);
       assert.equal(pits.laneUniform(), lane, "the same array on the next frame");
+      // ...but the public snapshot is a copy (#11383 P2): info() never hands out the pooled row.
+      assert.notEqual(z, lane, "info().lane is not the pooled array");
+      assert.notEqual(pits.info().lane, pits.info().lane, "each info() read is its own copy");
       assert.equal(pits.boxUniform(), box);
       assert.ok(box[0] > 0 && box[1] > 0, `box row is live (${box})`);
     } finally { g2.close(); }

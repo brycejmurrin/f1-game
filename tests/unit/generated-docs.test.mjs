@@ -19,12 +19,14 @@
  *
  * Run: node --test tests/unit/generated-docs.test.mjs   (npm run test:tooling-fast)
  */
+import "../helpers/git-fixture-env.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { ROOT } from "../helpers/root.mjs";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 
@@ -166,6 +168,27 @@ test("tools data-file readers cover specs and CommonJS unit tests", async () => 
   const files = testReaderFiles();
   assert.ok(files.includes("tests/specs/f1-track-accuracy.spec.js"), "browser specs fell outside the scan");
   assert.ok(files.includes("tests/unit/shared-track-foundation-characterization.test.cjs"), "CommonJS unit tests fell outside the scan");
+});
+
+test("tools data-file readers list tracked tests only: an untracked scratch test changes nothing", async () => {
+  const { testReaderFiles } = await import("../../tools/gen/gen-tools-readme.mjs");
+  const tmp = mkTmpDir("readers-");
+  const git = (...a) => {
+    const r = spawnSync("git", a, { cwd: tmp, encoding: "utf8" });
+    assert.equal(r.status, 0, `git ${a.join(" ")}: ${r.stderr}`);
+  };
+  try {
+    // Fixture names are built from parts: they live only in the temp root, not in this repo.
+    const kept = ["tests", "unit", "kept" + ".test.mjs"], scratch = ["tests", "unit", "scratch" + ".test.mjs"];
+    fs.mkdirSync(path.join(tmp, "tests", "unit"), { recursive: true });
+    fs.writeFileSync(path.join(tmp, ...kept), "// tracked\n");
+    git("init", "-q");
+    git("add", "tests");
+    const before = testReaderFiles(tmp);
+    assert.deepEqual(before, [kept.join("/")]);
+    fs.writeFileSync(path.join(tmp, ...scratch), "// untracked\n");
+    assert.deepEqual(testReaderFiles(tmp), before, "an untracked test must not enter the reader scan");
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 
 test("tools data readers reuse one source snapshot per collection and refresh the next collection", async () => {

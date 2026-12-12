@@ -82,18 +82,29 @@ export function parseHeader(src) {
   return tags;
 }
 
-/** Executable test files that may consume tool data. */
-export function testReaderFiles(dir = path.join(ROOT, "tests"), rel = "tests") {
-  const out = [];
+/** Executable test files that may consume tool data, relative to `root` (`tests/...`), sorted.
+ *  TRACKED files only (`git ls-files`), like walkTools: an untracked scratch test used to change the
+ *  generated README locally so `--check` disagreed with CI. Outside a git checkout, or one with nothing
+ *  under tests/ tracked, it falls back to the filesystem walk. */
+export function testReaderFiles(root = ROOT) {
   // Tests are not limited to top-level unit .mjs files: specs consume data too,
-  // and the unit tree has portable .cjs fixtures. Walk the whole executable
+  // and the unit tree has portable .cjs fixtures. Take the whole executable
   // test surface while excluding data files, which can only cite one another.
-  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    const abs = path.join(dir, e.name), next = `${rel}/${e.name}`;
-    if (e.isDirectory()) out.push(...testReaderFiles(abs, next));
-    else if (/\.(?:js|mjs|cjs)$/.test(e.name)) out.push(next);
+  const isTest = (rel) => /\.(?:js|mjs|cjs)$/.test(rel);
+  const git = spawnSync("git", ["ls-files", "-z", "--", "tests"], { cwd: root, encoding: "utf8" });
+  if (git.status === 0 && git.stdout.includes("tests/")) {
+    return git.stdout.split("\0").filter((f) => f && isTest(f) && fs.existsSync(path.join(root, f))).sort();
   }
-  return out;
+  const out = [];
+  const walk = (dir, rel) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const next = `${rel}/${e.name}`;
+      if (e.isDirectory()) walk(path.join(dir, e.name), next);
+      else if (isTest(e.name)) out.push(next);
+    }
+  };
+  walk(path.join(root, "tests"), "tests");
+  return out.sort();
 }
 
 /** Which tools/tests name this data file — the derived "read by" column. */

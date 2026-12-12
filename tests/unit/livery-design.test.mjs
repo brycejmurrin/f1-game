@@ -766,3 +766,11 @@ test("a slider drag explains the rows once a frame, not once per input tick (#10
   slider.value = "30"; slider.oninput(); slider.onchange(); await settle();
   assert.equal(scans, 3, "a commit before the drag's frame fires (a hidden tab) still explains on the microtask");
 });
+
+test("numeric pattern fields pass through value(), so a stored 0 taper stays 0 (#11368)", () => {
+  const { D } = load();
+  assert.equal(D.value({ patternTaper: 0 }, "patternTaper"), 0);
+  assert.equal(D.value({ patternWidth: 40 }, "patternWidth"), 40);
+  assert.equal(D.value({ patternWidth: "40" }, "patternWidth"), 40, "editor strings still parse");
+  assert.equal(D.value({ patternWidth: NaN }, "patternWidth"), D.value({}, "patternWidth"), "non-finite → default");
+});

@@ -39,7 +39,8 @@ const LiveryDesign = (function () {
   ]);
   function value(liv, key) {
     const r = RANGES[key], raw = liv && liv[key];
-    const n = typeof raw === "string" && raw.trim() !== "" ? Number(raw) : NaN;
+    // The editor writes strings; a stored or imported design may carry numbers (#11368: 0 is a real taper).
+    const n = typeof raw === "number" ? raw : typeof raw === "string" && raw.trim() !== "" ? Number(raw) : NaN;
     return Number.isFinite(n) ? Math.max(r[0], Math.min(r[1], n)) : r[2];
   }
   function color(v, fallback) {

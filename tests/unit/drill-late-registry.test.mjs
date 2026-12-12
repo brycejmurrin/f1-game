@@ -44,3 +44,47 @@ test("ensureDefined keeps a drill that defined itself at eval (same descriptor o
   reg.ensureDefined();
   modules.forEach((f, i) => assert.equal(reg.get(idsOf(f)[0]), before[i], idsOf(f)[0] + " was not redefined"));
 });
+
+// #11401 D1: ensureDefined skips only a lazy file that has not evaluated (a ReferenceError); a define() that throws
+// anything else (a bad descriptor) is logged, not swallowed. D2: undercut.js is a script-level const (no globalThis
+// property) and its pit-duel drills still register through ensureDefined.
+function loadLogged(order, pre = "") {
+  const warns = [];
+  const ctx = vm.createContext({ console, Log: { warn: (...a) => warns.push(a.join(" ")), info() {}, debug() {}, error() {} } });
+  ctx.globalThis = ctx;
+  if (pre) vm.runInContext(pre, ctx, { filename: "vm-page:stub" });
+  for (const f of order) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  return { reg: vm.runInContext("DrillRegistry", ctx), warns };
+}
+
+test("#11401 D1: a lazy file not evaluated yet (ReferenceError) is skipped silently", () => {
+  const { reg, warns } = loadLogged([REGISTRY]);
+  reg.ensureDefined();
+  assert.equal(reg.ids().length, 0);
+  assert.deepEqual(warns, [], "no drill file loaded: nothing to say");
+});
+
+test("#11401 D1: a lazy drill whose define() throws a plain Error is logged, the rest still register", () => {
+  const lines = modules.find(f => idsOf(f)[0] === "lines");
+  assert.ok(lines, "the lines drill is a descriptor module");
+  // lines.js stands in as a stub whose define() throws (a bad descriptor); every other module loads for real.
+  const rest = modules.filter(f => f !== lines);
+  const { reg, warns } = loadLogged([...rest, REGISTRY], "var LinesDrill = { define() { throw new Error('bad descriptor lines'); } };");
+  reg.ensureDefined();
+  assert.equal(reg.get("lines"), null);
+  assert.ok(warns.some(w => /lines/.test(w) && /bad descriptor lines/.test(w)), "logged: " + JSON.stringify(warns));
+  for (const f of rest) assert.ok(reg.get(idsOf(f)[0]), idsOf(f)[0] + " still registers");
+  const healthy = loadLogged([...modules, REGISTRY]);
+  healthy.reg.ensureDefined();
+  assert.deepEqual(healthy.warns, [], "the healthy load says nothing");
+});
+
+test("#11401 D2: undercut.js as a const (no globalThis property) registers pit-duel through ensureDefined", () => {
+  for (const order of [["js/learn-drills/undercut.js", REGISTRY], [REGISTRY, "js/learn-drills/undercut.js"]]) {
+    const { reg, warns } = loadLogged(order);
+    assert.equal(reg.get("pit-duel"), null, "undercut.js defines nothing at eval");
+    reg.ensureDefined();
+    for (const id of ["pit-duel", "pit-duel-high", "pit-duel-low"]) assert.ok(reg.get(id), id + " registered (" + order.join(" → ") + ")");
+    assert.deepEqual(warns, []);
+  }
+});

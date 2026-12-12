@@ -4,7 +4,8 @@ import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { absSrc } from '../helpers/abs-src.mjs';
 function fixture() {
-  const ctx = vm.createContext({});
+  // AiDrive is eager in the shell; the gift watch reads its letPassDelay (#11381 R2).
+  const ctx = vm.createContext({ AiDrive: { letPassDelay: t => 4.2 + (1.8 - 4.2) * t.awareness } });
   vm.runInContext(readFileSync(new URL('../../js/race/race-control.js', import.meta.url), 'utf8'), ctx, { filename: absSrc('js/race/race-control.js') });   // RaceControl.isOut (#7883 R2)
   vm.runInContext(readFileSync(new URL('../../js/race/mastery-store.js', import.meta.url), 'utf8'), ctx, { filename: absSrc('js/race/mastery-store.js') });   // MasteryStore (#7883 R7)
   vm.runInContext(readFileSync(new URL('../../js/perf/spans.js', import.meta.url), 'utf8'), ctx, { filename: absSrc('js/perf/spans.js') });   // PerfSpans.median (#9200)
@@ -19,7 +20,7 @@ function fixture() {
   const api = vm.runInContext('RaceInsights', ctx).create(G);
   const tick = (fields = {}, seconds = 1) => { Object.assign(c, fields); G.raceT += seconds; api.update(c); };
   api.update(c);
-  return { api, c, G, saves, tick, announcements };
+  return { api, c, G, ctx, saves, tick, announcements };
 }
 test('race journal records event edges in order without repeating sustained contact', () => {
   const { api, tick } = fixture();
@@ -50,6 +51,16 @@ test('stint estimate is measured, waits half a lap and stays unknown with wear d
   G.tyres.on = () => false; assert.equal(api.forecast().remainingLaps, null);
   G.tyres.on = () => true; tick({ prog: 170, tyreWear: 0, tyreStints: 1 });
   assert.equal(api.forecast().remainingLaps, null);
+});
+test('a short roll-back fails the drill truthfully and keeps the stint history (#11381 R1)', () => {
+  const { api, tick } = fixture();
+  api.startDrill('sector');
+  tick({ prog: 100 }); tick({ prog: 200, tyreWear: .05 }, 3);   // arming restarts the stint at prog 100
+  tick({ prog: 197, speed: -2 });
+  const d = api.summary().drill;
+  assert.equal(d.clean, false, 'a reverse cannot score a clean drill');
+  assert.equal(d.reason, 'rolled backwards');
+  assert.ok(Math.abs(api.forecast().observedLaps - 97 / 300) < 1e-10, 'tyreStart was not restarted');
 });
 test('teleports cannot create tyre history or clean sector mastery', () => {
   const { api, G, tick, saves } = fixture();
@@ -483,6 +494,15 @@ test('OVERTAKE fails the attempt when the AI simply let you through', () => {
   assert.ok(d, 'the pass completed');
   assert.equal(d.clean, false, 'a pass you were given is not a pass you made');
   assert.equal(d.reason, 'he let you through');
+});
+
+test('the OVERTAKE gift watch reads AiDrive.letPassDelay, not a copy of it (#11381 R2)', () => {
+  const f = rivalFixture({ aheadAt: 10 }); settle(f);
+  f.api.startDrill('overtake');
+  vm.runInContext('AiDrive.letPassDelay = () => 1', f.ctx);
+  f.lead.letPassT = 1.5;               // under the 2.4 s lerp, over the stubbed 1 s
+  f.tick({ prog: 8 }, 0.5);
+  assert.equal(f.api.summary().drill.reason, 'he let you through');
 });
 
 test('DEFEND needs a real attack, and banks the seconds you survived', () => {

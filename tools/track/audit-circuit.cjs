@@ -77,6 +77,12 @@ function fallbackVerdict(n, cap) {
       (over ? " — a foot fell off the ribbon: fix its x/z or give it an explicit fallback (docs/SCENERY-API.md §Grounding)"
         : slack ? ` — lower ${FALLBACK_BASELINE} to ${n}` : "") };
 }
+/** One circuit's ground-audit row ({id, counts, ids, advisory}) and the spawn result behind it. */
+function measureGround(id) {
+  const r = run("tools/track/ground-audit.cjs", [id, "--json"]);
+  const j = lastJson(r.stdout);
+  return { r, row: Array.isArray(j) ? j.find((x) => x && x.id === id) || null : null };
+}
 let _vmTracks = null;
 /** modelDiagnostics.groundFallback of one circuit, built in verify-track's VM with the baked asset pack, as the
  *  CLI guard and the browser build it (shared across calls; a fresh context gives the same counts). */
@@ -123,17 +129,15 @@ const CHECKS = {
       summary: row ? `${row.tris} tris after compaction, identical=${row.identical}` : "no JSON from props-tris" };
   },
   ground(id) {
-    const r = run("tools/track/ground-audit.cjs", [id, "--json"]);
-    const j = lastJson(r.stdout), row = Array.isArray(j) ? j.find((x) => x && x.id === id) : null;
+    // Through module.exports so a test can stub the audit (tests/unit/audit-circuit.test.mjs).
+    const { r, row } = module.exports.measureGround(id);
     const base = readJson("tests/data/scenery-audit-baseline.json", {});
-    const over = [];
-    if (row && row.counts) {
-      // Absent circuit => cap 0 (ground-audit.cjs --gate); never "no cap".
-      for (const k of Object.keys(row.counts)) {
-        const cap = (base[k] && typeof base[k][id] === "number") ? base[k][id] : 0;
-        if (row.counts[k] > cap) over.push(`${k} ${row.counts[k]} > ${cap}`);
-      }
-    }
+    // ground-audit.cjs --gate's own verdict: each count against its cap (absent
+    // circuit => cap 0), then each flagged id against the named rows, so one
+    // offender fixed and another added fails even at a flat count.
+    const over = row && row.counts
+      ? require("./ground-audit.cjs").overBaseline([row], base).map((o) => o.slice(id.length + 1))
+      : [];
     const findings = row && row.advisory ? row.advisory.footprintSupport : [];
     const warnings = findings.length;
     // Keep the one-call health/API response bounded. The detailed ground CLI
@@ -191,5 +195,5 @@ function main(argv) {
   return ok ? 0 : 1;
 }
 
-module.exports = { main, CHECKS, ORDER, floatOk, fallbackVerdict, measureFallback, FALLBACK_BASELINE };
+module.exports = { main, CHECKS, ORDER, floatOk, fallbackVerdict, measureFallback, measureGround, FALLBACK_BASELINE };
 if (require.main === module) process.exit(main(process.argv.slice(2)));

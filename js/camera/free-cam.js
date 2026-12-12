@@ -205,10 +205,12 @@ if (root) {
   root.appendChild(inner);
 }
 
+function paintSlider(id, v, txt) { const i = E[id]; if (i && document.activeElement !== i) i.value = String(v); const b = E[id + "-val"]; if (b) b.textContent = txt; }
+function paintRoll() { paintSlider("fc-roll", Math.round(st.roll), Math.round(st.roll) + "°"); }
 function paint() {
-  const set = (id, v, txt) => { const i = E[id]; if (i && document.activeElement !== i) i.value = String(v); const b = E[id + "-val"]; if (b) b.textContent = txt; };
+  const set = paintSlider;   // held Q/E repaints only paintRoll (#11402)
   set("fc-speed", sliderFromSpeed(st.speed), Math.round(st.speed) + " m/s");
-  set("fc-roll", Math.round(st.roll), Math.round(st.roll) + "°");
+  paintRoll();
   set("fc-fov", Math.round(photoCam.fov), Math.round(photoCam.fov) + "°");
   const pv = st.dofReal ? "%" : "% PREVIEW";   // GLX / WGX / Depth focus Off: the CSS overlay only (#6908)
   set("fc-dof-focus", Math.round(st.dofFocus * 100), Math.round(st.dofFocus * 100) + pv);
@@ -313,7 +315,7 @@ function decorate(cam, dt) {
     if (at && G.camEye && G.camTgt) Object.assign(cam, povExit(at, photoCam, G.camEye, G.camTgt));
   }
   const d = (rk.e ? 1 : 0) - (rk.q ? 1 : 0);
-  if (d && dt > 0) { st.roll = clampRoll(st.roll + d * ROLL_RATE * dt); paint(); }
+  if (d && dt > 0) { const was = Math.round(st.roll); st.roll = clampRoll(st.roll + d * ROLL_RATE * dt); if (Math.round(st.roll) !== was) paintRoll(); }
   cam.roll = st.roll * Math.PI / 180;
   // An onboard seat keeps the race rig's 0.3 m near under the flyby lens: FlybySeq.NEAR (0.9 m) slices the
   // wheel and fascia 0.46 m from the eye (G328). game.js reads dbgCam.near ahead of its cine near.

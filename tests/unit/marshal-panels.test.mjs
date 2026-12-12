@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { gameSource } from "../helpers/game-source.mjs";
 const SRC = fs.readFileSync(path.join(ROOT, "js/race/marshal-panels.js"), "utf8");
 // MarshalPanels names the flag levels through RaceControl.LEVEL (#7930 m5), eager before it on the page.
 const RC_SRC = fs.readFileSync(path.join(ROOT, "js/race/race-control.js"), "utf8");
@@ -92,6 +93,23 @@ test("when a caution clears every post shows green for a few seconds, then goes 
   const n = P.calls.length;
   mp.update(0.1);
   assert.equal(P.calls.length, n, "dark again once the green has run");
+});
+
+test("a held pause (update(0) frames) does not spend the green: it still shows after the pause (#11414; game.js passes fxDt, pinned below)", () => {
+  const MP = load();
+  let level = 2;
+  const P = stub();
+  const g = G(2, -1); g.cautionLevel = () => level;
+  const mp = MP.create(g, { Particles: P });
+  mp.update(0.1);
+  level = 0;
+  mp.update(0.1);   // arms the 4 s green on the level -> 0 edge
+  for (let i = 0; i < 600; i++) mp.update(0);   // a 10 s pause at 60 Hz: game.js passes fxDt = 0
+  const n = P.calls.length;
+  mp.update(0.1);
+  const green = P.calls.slice(n);
+  assert.equal(green.length, 9, "the first frame after the pause still lights every post");
+  assert.ok(green.every((c) => c[5] > 0.9 && c[4] < 0.3), "green");
 });
 
 test("a red-flag restart: the green is armed on the clear but spent only in the race, not on the countdown grid", () => {
@@ -227,9 +245,9 @@ test("a marshal post carries a dark, still panel — no waving flag in a hash co
 });
 
 test("game.js wires MarshalPanels after the gantry lamps", () => {
-  const game = fs.readFileSync(path.join(ROOT, "js/game.js"), "utf8");
+  const game = gameSource();
   assert.match(game, /let marshalPanels = MarshalPanels\.create\(G\)/);
-  assert.match(game, /startLights\.update\(\);[^\n]*\n\s*marshalPanels\.update\(dt\);[^\n]*\n\s*Particles\.update\((?:fxDt|dt)\);/);
+  assert.match(game, /startLights\.update\(\);[^\n]*\n\s*marshalPanels\.update\(fxDt\);[^\n]*\n\s*Particles\.update\((?:fxDt|dt)\);/);
 });
 
 // The REAL pool and the real panels in one VM, driven the way game.js's render
