@@ -446,10 +446,10 @@ test("a sun-shadow build that throws once is rebuilt on the next sunPass (#11257
   const sp = ctx.ShadowPass.create(G, { vStd: (v) => v, teamMesh() {} });
   const frame = () => ({ sunDir: [0.6, 0.8, 0], sunColor: [1, 1, 1] });
   assert.throws(() => sp.sunPass(frame(), 0, false), /cast boom/);
-  assert.equal(began, 1); assert.equal(ended, 0);
+  assert.equal(began, 1); assert.equal(ended, 1, "the begun pass is closed before the error propagates");
   sp.sunPass(frame(), 0, false);
   assert.equal(began, 2, "the same cell and sun rebuild after the failed build");
-  assert.equal(ended, 1, "and this time the map is finished");
+  assert.equal(ended, 2, "and this time the map is finished");
   sp.sunPass(frame(), 0, false);
   assert.equal(began, 2, "a finished map is cached for the cell again");
 });
