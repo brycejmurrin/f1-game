@@ -129,7 +129,7 @@ function replayFixture() {
   let token = 0;
   const context = vm.createContext({
     document: dom.document,
-    LearnAppearance: {mount(fn) { fn(false); }},
+    LearnAppearance: {mount(fn) { fn(false); }, drill() {}},
     ResizeObserver: class { observe() {} },
     addEventListener() {},
     requestAnimationFrame(fn) { frames.set(++token, fn); return token; },
@@ -137,8 +137,7 @@ function replayFixture() {
   });
   context.window = context;
   return {
-    ...dom, frames,
-    context,
+    ...dom, frames, context,
     load(...paths) {
       for (const path of paths) {
         const url = new URL("../../" + path, import.meta.url);
@@ -203,7 +202,7 @@ test("Telemetry conclusion and checkpoint prose read their numbers from the fixt
 test("VSC Next marker visits the reference restart after the lead has passed", () => {
   const {byId, dispatch, load} = replayFixture();
   byId("fixture").value = "default";
-  load("learn/vsc/model.js", "learn/vsc/lab.js");
+  load("learn/vsc/model.js", "learn/replay.js", "learn/vsc/lab.js");
   const duration = byId("vsc-duration");
   const timeline = byId("timeline");
   duration.value = "23";
@@ -223,6 +222,49 @@ test("VSC Next marker visits the reference restart after the lead has passed", (
   assert.equal(byId("reference-clock").textContent.split(" · ")[0], "Passed marker");
   byId("next").click();
   assert.equal(Number(timeline.value), 32, "no restart marker after both cars have passed");
+});
+
+// #11224 H6: the VSC replay's play, speed, reduced-motion and hidden/pagehide stops are LearnReplay's, not a copy.
+test("VSC lab plays through LearnReplay on the model clock, with no rAF tick of its own", () => {
+  const html = readFileSync(new URL("../../learn/vsc/index.html", import.meta.url), "utf8");
+  assert.deepEqual([...html.matchAll(/<script src="([^"]+)"/g)].map(m => m[1]),
+    ["../appearance.js", "../replay.js", "model.js", "lab.js"], "vsc/index.html loads learn/replay.js before the lab");
+
+  // With LearnReplay stubbed, no lab control asks for a frame: the only tick is LearnReplay's.
+  const stub = replayFixture();
+  let options = null;
+  stub.context.LearnReplay = {mount(host, opts) { options = opts; return {stop() {}, seek() {}, manual() {}, reduced() {}}; }};
+  stub.byId("fixture").value = "default";
+  stub.load("learn/vsc/model.js", "learn/vsc/lab.js");
+  for (const id of ["next", "replay", "next", "box", "reset"]) stub.byId(id).click();
+  stub.dispatch(stub.byId("timeline"), {type: "input"});
+  assert.equal(stub.frames.size, 0, "vsc/lab.js has no rAF tick of its own");
+  assert.deepEqual([options.realTime, options.rate, ...options.rates], [true, 3, 1, 2, 3], "model clock, 3× default");
+
+  const {byId, document, frames, step, load} = replayFixture();
+  byId("fixture").value = "default";
+  load("learn/vsc/model.js", "learn/replay.js", "learn/vsc/lab.js");
+  const play = byId("vsc-replay").querySelector("button");
+  const rate = byId("vsc-replay").querySelector("select");
+  assert.equal(play.textContent, "Play replay");
+  assert.equal(rate.value, "3", "3× by default, as before");
+  play.click();
+  assert.equal(play.textContent, "Pause replay");
+  step(0);
+  step(1000);
+  assert.equal(Number(byId("timeline").value), 3, "one real second at 3× is three model seconds");
+  document.hidden = true;
+  document.dispatchEvent({type: "visibilitychange"});
+  assert.equal(frames.size, 0, "hidden stops the replay");
+  assert.equal(play.textContent, "Play replay");
+  document.hidden = false;
+  byId("next").click();
+  const marked = Number(byId("timeline").value);
+  assert.ok(marked > 3, "Next marker moves on from the played position");
+  play.click();
+  step(5000);
+  step(5500);
+  assert.ok(Math.abs(Number(byId("timeline").value) - (marked + 1.5)) < 1e-6, "Play resumes from the marker");
 });
 
 test("Telemetry time replay keeps 1× speed through slow frames and stops when hidden", () => {

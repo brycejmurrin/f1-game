@@ -13,14 +13,56 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import vm from "node:vm";
 import { join } from "node:path";
 import { ROOT } from "../helpers/root.mjs";
+import { makeDom } from "../helpers/mini-dom.mjs";
 
 const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
 const read = (p) => readFileSync(join(ROOT, p), "utf8");
 const plain = (v) => JSON.parse(JSON.stringify(v));
+
+// #11224 H3: the labs hand-rolled the launcher and skipped r.display; one source now, LearnAppearance.drill.
+test("learn/ posts apex-learn-scenario from one source, learn/appearance.js", () => {
+  const files = readdirSync(join(ROOT, "learn"), { recursive: true }).filter((f) => /\.(js|html)$/.test(f));
+  const posters = files.filter((f) => /postMessage\(\s*\{\s*type:\s*["']apex-learn-scenario["']/.test(read("learn/" + f)));
+  assert.deepEqual(posters, ["appearance.js"]);
+  const listeners = files.filter((f) => /["']apex-learn-result["']/.test(read("learn/" + f)));
+  assert.deepEqual(listeners, ["appearance.js"], "and only it reads apex-learn-result");
+});
+
+/** Boot learn/appearance.js + a migrated lab in the game's LEARN frame; return the posts and a result poster. */
+function bootLab(lab, globals = {}) {
+  const dom = makeDom();
+  const listeners = [], posts = [], parent = { postMessage: (data, origin) => posts.push([data, origin]) };
+  const window = { frameElement: { id: "learn-lab" }, parent, location: { origin: "https://apex.test" },
+    addEventListener: (type, fn) => { if (type === "message") listeners.push(fn); } };
+  const ctx = vm.createContext({ document: dom.document, window, ...globals });
+  for (const p of ["learn/appearance.js", "learn/" + lab + "/lab.js"]) {
+    vm.runInContext(read(p) + (p.endsWith("appearance.js") ? "\nglobalThis.LearnAppearance = LearnAppearance;" : ""), ctx, { filename: join(ROOT, p) });
+  }
+  const send = (id, result) => listeners.forEach((fn) => fn({ origin: window.location.origin, source: parent, data: { type: "apex-learn-result", id, result } }));
+  return { dom, posts, send };
+}
+
+test("a migrated lab's drill launches through LearnAppearance.drill and prints r.display", () => {
+  const { dom, posts, send } = bootLab("deployment", { LearnSandbox: { cursor: () => "", mount() {} } });
+  const launch = dom.byId("launch-taper-drill");
+  assert.equal(launch.textContent, "Try it in the car: Taper Hunt");
+  launch.click();
+  assert.deepEqual(plain(posts), [[{ type: "apex-learn-scenario", id: "taper" }, "https://apex.test"]]);
+  const result = dom.byId("taper-drill-result");
+  assert.equal(result.hidden, true);
+  send("taper", { medal: "gold", value: 20, best: 25, unit: "km/h", verdict: "Clean." });
+  assert.equal(result.textContent, "Your last drill: GOLD · BOOST bought 20.0 km/h (best 25.0 km/h). Clean.");
+  send("taper", { medal: null, value: 20, best: 25, unit: "km/h", display: { unit: "mph", k: 1 / 1.609344 }, verdict: "" });
+  assert.equal(result.textContent, "Your last drill: No medal · BOOST bought 12.4 mph (best 15.5 mph). ");
+  assert.equal(result.hidden, false);
+  send("harvest", { medal: "gold", value: 1, unit: "%" });
+  assert.equal(result.textContent, "Your last drill: No medal · BOOST bought 12.4 mph (best 15.5 mph). ",
+    "another drill's result is not this one's");
+});
 
 async function boot() {
   const g = await createGame({ carMeshes: false });

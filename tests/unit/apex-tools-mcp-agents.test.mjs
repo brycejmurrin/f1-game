@@ -20,6 +20,10 @@ import { createClaudeApproval, createHarnessApproval, submitClaudeApproval } fro
 import { gitIn, initRepo } from "../helpers/git-fixture-env.mjs";
 import { controlClaudeCloud } from "../../tools/mcp/apex-claude-cloud-control.mjs";
 import { controlCursor } from "../../tools/mcp/apex-cursor-control.mjs";
+// The full listing (CLI list-tools) keeps every hint and measured outputSchema; the compact tools/list drops
+// default-valued hints and every outputSchema (#11184).
+const fullTool = (name) => JSON.parse(spawnSync(process.execPath, [MCP, "list-tools"], { encoding: "utf8", cwd: ROOT }).stdout)
+  .find((t) => t.name === name);
 
 test("Claude Code cloud control scopes launch and queued messages to the dedicated CLI profile", async (t) => {
   const base = mkOutsideTemp("apex-claude-cloud-");
@@ -687,10 +691,13 @@ test("Cursor lifecycle is discoverable as an external write and previews without
       operation: "start", prompt: "fixture prompt", ref: "topic", dryRun: true,
     } } },
   ]);
-  const { annotations } = replies.find(({ id }) => id === 1).result.tools.find((tool) => tool.name === name);
+  const { annotations } = fullTool(name);
   assert.equal(annotations.readOnlyHint, false);
   assert.equal(annotations.openWorldHint, true);
   assert.equal(annotations.idempotentHint, false);
+  // Every hint here holds its MCP default, so the compact listing states none of them (#11184).
+  const compact = replies.find(({ id }) => id === 1).result.tools.find((tool) => tool.name === name);
+  for (const k of ["readOnlyHint", "openWorldHint", "idempotentHint"]) assert.equal(compact.annotations?.[k], undefined, k);
   assert.deepEqual(replies.find(({ id }) => id === 2).result.structuredContent, {
     ok: true, dryRun: true, source: "cursor-cloud-api", operation: "start", repository: "brycejmurrin/f1-game", ref: "topic",
   });
@@ -882,7 +889,9 @@ test("apex_harness_sessions advertises reads in MCP and validates selection befo
     } },
   ]);
   const [listed, capabilities, missingId, mock, write] = args.concat(null).map((_, i) => responses.find((reply) => reply.id === i + 1));
-  const published = listed.result.tools.find((entry) => entry.name === name);
+  // Hints and the result shape come from the full listing (#11184: the compact one drops defaults and outputSchema).
+  const published = fullTool(name);
+  assert.ok(listed.result.tools.some((entry) => entry.name === name), `${name} is listed`);
   const scoped = responses.find((reply) => reply.id === "scoped").result.structuredContent;
   const tool = { ...published, inputSchema: scoped.inputSchema };
   assert.equal(tool.annotations.readOnlyHint, true);
@@ -1305,7 +1314,7 @@ test("Cursor returns bounded partial transcripts and preserves finished replay",
 });
 
 test("harness providers: Claude Code only, no hosted-agent API (#9105)", async () => {
-  assert.deepEqual(providers, ["cursor-cloud", "grok-cloud", "grok-local", "codex-local", "claude-local", "claude-cloud"]);
+  assert.deepEqual(providers, ["cursor-cloud", "grok-cloud", "grok-local", "codex-local", "claude-local", "claude-cloud", "grok-bot"]);
   const fetchImpl = async () => assert.fail("capabilities reads no provider");
   const caps = await readHarnessSessions({ operation: "capabilities" }, { env: {}, fetchImpl });
   assert.equal(caps.providers.some((row) => /managed|anthropic/i.test(JSON.stringify(row))), false);
@@ -1610,7 +1619,7 @@ test("apex_claude_agents is reads only: discovery, mock list and the retired sen
   const tool = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list", params: { includeRoutes: true } }])[0].result.tools.find((t) => t.name === "apex_claude_agents");
   assert.deepEqual(Object.keys(tool.inputSchema.properties), ["verb", "account", "id", "options", "dryRun"]);
   assert.ok(Buffer.byteLength(JSON.stringify(tool)) < 800);
-  assert.equal(tool.title, "Apex 26 · claude agents");
+  assert.equal(tool.title, "claude agents");
   assert.deepEqual(tool.annotations, { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
   const result = rpc([{ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "apex_claude_agents", arguments: { verb: "list" } } }])[0].result;
   assert.equal(result.structuredContent.dryRun, true, "mock mode answers without the CLI");
@@ -1630,10 +1639,10 @@ test("apex_claude_agents is reads only: discovery, mock list and the retired sen
   }
 });
 
-test("apex_cursor_agents publishes four properties and stays inside the tools/list byte budget", () => {
+test("apex_cursor_agents publishes five properties and stays inside the tools/list byte budget", () => {
   const listed = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list", params: { includeRoutes: true } }])[0].result;
   const t = listed.tools.find((x) => x.name === "apex_cursor_agents");
-  assert.deepEqual(Object.keys(t.inputSchema.properties), ["verb", "id", "options", "dryRun"]);
+  assert.deepEqual(Object.keys(t.inputSchema.properties), ["verb", "id", "options", "account", "dryRun"]);
   assert.deepEqual(t.inputSchema.required, ["verb"]);
   // The server publishes additionalProperties:false for every tool, so an unknown top-level key is refused generically.
   assert.equal(t.inputSchema.additionalProperties, false);
@@ -1663,6 +1672,7 @@ test("apex_cursor_agents maps each verb to cursor-agents.mjs argv", () => {
   assert.deepEqual(cursorArgv({ verb: "call", id: AID, options: { ref: "4b8dc871#2", max: 500, noFetch: true } }), ["call", AID, "4b8dc871#2", "--no-fetch", "--max", "500"]);
   assert.deepEqual(cursorArgv({ verb: "digest" }), ["digest"]);
   assert.deepEqual(cursorArgv({ verb: "allowed" }), ["allowed"]);
+  assert.deepEqual(cursorArgv({ verb: "list", account: "b" }), ["list", "--account", "b", "--limit", "20"]);
 });
 
 test("apex_cursor_agents refuses what must never reach the CLI, including every write verb (2026-11-03)", () => {
@@ -1695,7 +1705,7 @@ test("apex_cursor_agents refuses what must never reach the CLI, including every 
   const top = cursorBody(callCli("apex_cursor_agents", { verb: "digest", confirm: AID }));
   assert.equal(top.error, "bad_args");
   assert.ok(/unknown argument confirm/.test(top.message));
-  assert.ok(/Valid: verb, id, options, dryRun/.test(top.fix));
+  assert.ok(/Valid: verb, id, options, account, dryRun/.test(top.fix));
   assert.ok(/Did you mean "options"\?/.test(cursorBody(callCli("apex_cursor_agents", { verb: "digest", option: {} })).fix));
 });
 
@@ -1817,8 +1827,10 @@ test("apex_cursor_agents is read-only and open-world (reads of a remote API), an
   const src = fs.readFileSync(MCP, "utf8");
   assert.ok(/name: "apex_cursor_agents",\s*week: 6,\s*kind: "tree"/.test(src), "no browser lock");
   const listed = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list", params: { includeRoutes: true } }])[0].result.tools.find((t) => t.name === "apex_cursor_agents");
-  assert.equal(listed.title, "Apex 26 · cursor agents");
-  assert.deepEqual(listed.annotations, { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true });
+  assert.equal(listed.title, "cursor agents");
+  // openWorldHint: true is the MCP default, so the compact listing omits it; the full listing states it (#11184).
+  assert.deepEqual(listed.annotations, { readOnlyHint: true, destructiveHint: false, idempotentHint: true });
+  assert.deepEqual(fullTool("apex_cursor_agents").annotations, { title: "cursor agents", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true });
 });
 
 test("the apex_cursor_agents pin refuses --wait, dump, a verb outside the catalog and any other script", async () => {

@@ -398,7 +398,9 @@ const TyreModel = (function () {
   // twice. Soft (0.48) lands ~91 C, medium (0.88) 105 C, hard (1.05) ~111 C.
   // Treaded tyres work cold: own optimum by `tread` (1 inter, 2 wet), not the slick line (#7741).
   const T_OPT_MID = 105, T_OPT_SPAN = 35, T_WINDOW = 18;
-  function optTemp(life, tread) { return [, 75, 60][tread] || T_OPT_MID + T_OPT_SPAN * ((life == null ? LIFE_MID : life) - LIFE_MID); }
+  // Module-level tables, not a literal per call: optTemp/coolFor run per car per tick (hunt 2026-12-12 H5).
+  const TREAD_OPT = Object.freeze([, 75, 60]), TREAD_WX = Object.freeze([, "wet", "rain"]);
+  function optTemp(life, tread) { return TREAD_OPT[tread] || T_OPT_MID + T_OPT_SPAN * ((life == null ? LIFE_MID : life) - LIFE_MID); }
 
   // Heating is slip power: how hard the tyre is working times how fast the car
   // is going. Cooling is airflow toward ambient AND conduction toward the
@@ -482,7 +484,7 @@ const TyreModel = (function () {
     return (1 - SINK_TRACK) * amb + SINK_TRACK * tr;
   }
   function coolFor(life, tread) {
-    const wx = [, "wet", "rain"][tread] || "dry", refAmb = T_AMBIENT[wx];
+    const wx = TREAD_WX[tread] || "dry", refAmb = T_AMBIENT[wx];
     const refSink = sinkOf(refAmb, refAmb + T_TRACK_DELTA[wx]);
     const rise = Math.max(20, optTemp(life, tread) - refSink);
     return HEAT_K * warmRate(life) * HEAT_ROLL * T_REF_LOAD * T_REF_V / ((1 + COOL_V * T_REF_V) * rise);
@@ -1185,7 +1187,7 @@ const TyreModel = (function () {
     create,
     _t: Object.freeze({
       LEVELS, CURVE_FLOOR, CURVE_FALL_W, lifeLaps, gripFor, humanLoad, aiLoad, fuelFrac, frozen: (c) => frozenOf(c),
-      warmRate, tempInto, tempGrip, grainStep, blisterStep, axleTilt, AXLE_LONG, AXLE_REST, BB_REF,
+      warmRate, coolFor, tempInto, tempGrip, grainStep, blisterStep, axleTilt, AXLE_LONG, AXLE_REST, BB_REF,
       T_AMBIENT, T_TRACK_DELTA, T_BLANKET, T_INTER_BLANKET, T_OPT_MID, HEAT_K, HEAT_ROLL, HEAT_SLIP, SINK_TRACK, SEVERITY_DEFAULT,
       GRAIN_GRIP, BLIST_GRIP, applyCompound, codeForLife, WET_ROAD,
       aquaplane, aquaplaneSafeV, AQUA_WET, AQUA_ONSET, AQUA_RAMP, asRain, GRIP_FLOOR, LIFE_MIN, LIFE_MAX,

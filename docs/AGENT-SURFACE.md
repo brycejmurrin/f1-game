@@ -289,6 +289,22 @@ commands that want the same levels use `node tools/agent-run.mjs -- <command>`
 `bash tools/mcp/<wrapper>.sh serve|run`), so it stays a candidate rather than a
 done reset.
 
+**Unlisted tail and `tool_call` (#11182).** For **chrome-devtools** and
+**playwright-official** the gateway leaves the upstream tools named in
+`UNLISTED_TOOLS` (`tools/mcp/output-level-mcp.mjs`, pinned by
+`tests/unit/output-level-mcp.test.mjs`) out of `tools/list` and adds one
+`tool_call` beside its `output_read` and `release_browser`. The unlisted tail
+(form fill, hover, typing, dialogs, uploads, screencasts, most heap-snapshot
+reads; `resize_page`, which `emulate` replaces) still runs: by name from a CLI
+(`mcp-cli.mjs`, `probe-mcp.py`), or from an MCP host through
+`tool_call {tool, args}`; `{tool, describe:true}` returns its schema without
+calling it. A dispatched call takes the browser lease and output level like a
+direct one. The list names what to hide rather than what to keep, so a tool a new
+upstream release adds stays listed (`chat-gateway.mjs` routes only listed
+tools). Measured 2026-12-12:
+chrome-devtools 47 → 30, playwright-official 26 → 14 listed
+(`docs/notes/MCP-CONDENSE-2026-12-12.md`).
+
 ## Layers
 
 | Layer | Lives | Answers |
@@ -314,7 +330,7 @@ input contract, with the provider, source, mode, or operation schemas under
 
 | Workflow | Tool | Inputs |
 | --- | --- | --- |
-| Harness reads | `apex_harness_sessions` | Scoped reads by default. Select `source:"claude-cli"` for Claude CLI reads or `source:"cursor-api"` for all agents visible to the server's default Cursor API key. Use the native read verb as `operation`, the native ID as `sessionId`, and native filters under `options`. |
+| Harness reads | `apex_harness_sessions` | Scoped reads by default. Select `source:"claude-cli"` for Claude CLI reads or `source:"cursor-api"` for all agents visible to the server's default Cursor API key (or `account:"a"`/`"b"`). `provider:"grok-bot"` with an `account` reads that account's Grok Bot bots (§Grok Build and Grok Bot accounts). Use the native read verb as `operation`, the native ID as `sessionId`, and native filters under `options`. |
 | Harness sign-in | `apex_harness_auth` | `provider`, `account`, and `operation`. Claude sign-in uses `provider:"claude-code"`. |
 | Hosted harness control | `apex_harness_control` | `provider:"claude-code"`, `"cursor-cloud"`, or `"grok-cloud"` and an operation supported by that provider. Use `dryRun:true` for a scoped preview. |
 | Capture | `apex_capture` | `mode` is `track_frame`, `durable_frame`, `track_survey`, `capture_set`, `hud_mock`, `hud_frame`, `hud_survey`, or `menu_frame`. Common fields are typed directly. Additional native fields go under `options`. Pass each field once. |
@@ -417,9 +433,18 @@ the claude-cli and cursor-api reads; `apex_harness_auth`: Claude sign-in;
 `apex_harness_control`: the three providers) left `tools/list` (54,993 → 46,152 B;
 instructions 3,242 → 2,134 chars). Each stays callable by its name (`tools/call`,
 `apex-tools-mcp.sh call <name>`), keeps its row below and its full schema in
-`apex_help {tool}`; `tools/list {includeRoutes:true}` publishes all 51. The
-capture routes behind `apex_capture` stay listed while the browser-guard hook
-matcher names them and not the router. Measure: `docs/notes/MCP-CONTEXT-DIET-2026-12-08.md`.
+`apex_help {tool}`; `tools/list {includeRoutes:true}` publishes all 51.
+Measure: `docs/notes/MCP-CONTEXT-DIET-2026-12-08.md`.
+**38 → 31 listed on 2026-12-12 (#11184; 32 through the gateway with `output_read`)**:
+the seven capture routes behind `apex_capture` (`apex_shot`, `apex_shot_survey`,
+`apex_capture_set`, `apex_hud_mock`, `apex_hud_shot`, `apex_hud_survey`,
+`apex_ui_shot`) left `tools/list` the same way; the browser-guard matcher and
+`APEX_BROWSER` name `apex_capture` since #9953, and each route still runs by name.
+The compact listing also dropped `outputSchema`, the "Apex 26 · " title prefix and
+every hint equal to its MCP default (46,539 → 29,338 chars raw; 31,920 through the
+gateway). A result shape and the full hints are in the full listing
+(`node tools/mcp/apex-tools-mcp.mjs list-tools`); calls still return
+`structuredContent`. Measure: `docs/notes/MCP-CONDENSE-2026-12-12.md`.
 
 <!-- WRAP-MAP -->
 | MCP tool | CLI | Kind | Skill |
@@ -753,6 +778,31 @@ read-only.
   as coverage. Pages contain rendered text chunks. The Cloud session registry
   still lists references, and live transcript fetching uses the official CLI.
   The snapshot's completeness is partial even when no collapse marker appears.
+
+  **Grok Build and Grok Bot accounts.** Grok Build is the renamed Cursor; Grok Bot
+  (xAI's assistant app) runs its bots on it. One Grok Build API key per account
+  reaches both, bound as `CURSOR_API_TOKEN_<ALIAS>` or `CURSOR_API_KEY_<ALIAS>`.
+  Every such binding becomes alias `<alias>` (lower case) for `cursor-cloud`,
+  `grok-cloud` and `grok-bot` without `APEX_HARNESS_ACCOUNTS`; an explicit entry
+  of the same alias wins. Accounts A and B are therefore `account:"a"` and
+  `account:"b"`. `GROK_API_TOKEN_*` keys that are xAI `xai-` model keys reach
+  neither API.
+
+  - `apex_harness_sessions {"provider":"grok-bot","account":"a","operation":"list"}`
+    lists the account's bots; `status` with a bot id returns its setup
+    (instructions, skill and routine names); `transcript` pages its chat back
+    from the newest entry (`limit` ≤ 25, keep `cursor`). Reads only: it calls
+    `GrokBotService` List/Get methods on `api2.cursor.sh` after exchanging the
+    key at `/auth/exchange_user_api_key`, and never sends, edits or runs.
+  - `apex_harness_sessions {"source":"cursor-api","account":"b","operation":"list"}`
+    and `node tools/ci/cursor-agents.mjs --account b list` read every cloud
+    agent account B's key reaches (Grok Bot launches included).
+  - `node tools/ci/grok-bot.mjs whoami` prints which account email each bound
+    key belongs to (`api.cursor.com/v1/me`), so an alias is never a guess.
+  - `node tools/ci/grok-bot.mjs` is the CLI: `accounts`, `whoami`, `bots`, `setup <bot>`,
+    `chat <bot> [--all]`, and `export` (every bot's setup and full chat as JSON
+    and Markdown under ignored `artifacts/grok-bot/<alias>-<date>/`), each with
+    `--account <alias>`.
 
   Use `apex_harness_auth {"operation":"status","provider":"grok-cloud","account":"work"}`
   to check a configured alias. A key binding is checked against the Cursor Cloud

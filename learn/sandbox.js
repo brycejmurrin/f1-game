@@ -10,6 +10,11 @@ const LearnSandbox = (() => {
     const state = {};
     const controls = new Map();
     const conditionalRows = [];
+    // One range-default source for the slider attributes, the snap and the replay mapping (#11223 H7).
+    const rangeOf = control => {
+      const min = control.min ?? 0;
+      return {min, max: control.max ?? min + 1, step: control.step ?? 1};
+    };
 
     function element(tag, parent, text) {
       const node = document.createElement(tag);
@@ -81,7 +86,8 @@ const LearnSandbox = (() => {
         for (const [value, name] of control.options) element("option", input, name).value = value;
       } else {
         input.type = "range";
-        for (const key of ["min", "max", "step"]) input[key] = control[key] ?? 1;
+        const range = rangeOf(control);
+        for (const key of ["min", "max", "step"]) input[key] = range[key];
         output = element("span", label);
       }
       function snapValue(raw) {
@@ -89,9 +95,7 @@ const LearnSandbox = (() => {
           const options = control.options.map(([v]) => String(v));
           return options.includes(String(raw)) ? String(raw) : control.value;
         }
-        const min = control.min ?? 0;
-        const max = control.max ?? min + 1;
-        const step = control.step ?? 1;
+        const {min, max, step} = rangeOf(control);
         const num = Number(raw);
         if (!Number.isFinite(num)) return control.value;
         const clamped = Math.max(min, Math.min(max, num));
@@ -227,12 +231,14 @@ const LearnSandbox = (() => {
         replayProgress = progress;
         const entry = replayInput();
         if (entry) {
-          const {id, min, step = 1} = entry.control;
+          const {id} = entry.control;
+          const {min, step} = rangeOf(entry.control);
           const max = Number(entry.input.max);
           const value = Number((min + Math.round(progress * (max - min) / step) * step).toFixed(6));
           if (value !== state[id]) {
             entry.setValue(value);
-            render();
+            // A replay frame is not a setup change: keep the Check verdict (#11223 H1).
+            render(false);
           }
         } else if (overlay) {
           const frame = result.replay(progress);
@@ -248,7 +254,8 @@ const LearnSandbox = (() => {
       replay.controls.hidden = !(entry || result.replay);
       replay.manual(!entry);
       if (entry) {
-        const {id, min} = entry.control;
+        const {id} = entry.control;
+        const {min} = rangeOf(entry.control);
         const max = Number(entry.input.max);
         replay.seek((state[id] - min) / (max - min));
       } else if (result.replay) replay.seek(fromInput ? replayProgress : lesson.replay.initial ?? 0);
