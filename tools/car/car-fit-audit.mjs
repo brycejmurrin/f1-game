@@ -33,7 +33,7 @@
 //        the same comparison against a saved run
 //
 // Exit 1 on any FAIL (OPEN is WARN), or with --base/--baseline on any NEW/WORSE row.
-import { exitIfHelp } from "../lib/cli-args.mjs";
+import { exitIfHelp, strictFlags } from "../lib/cli-args.mjs";
 exitIfHelp(process.argv[1]?.endsWith("/car-fit-audit.mjs") ? process.argv.slice(2) : [], "Usage: node tools/car/car-fit-audit.mjs [options]\nDo Car3D parts connect? Per-joint GAP/PENETRATION/ZFIGHT/OPEN audit of the 11 cars; --base = no new failures.\n--help prints this and exits 0.");
 import fs from "node:fs";
 import path from "node:path";
@@ -180,14 +180,15 @@ export function summary(res) {
 }
 
 function main() {
-  const args = process.argv.slice(2);
-  const val = (n) => { const a = args.find((x) => x.startsWith("--" + n + "=")); if (a) return a.slice(n.length + 3);
-    const i = args.indexOf("--" + n); return i >= 0 ? args[i + 1] : undefined; };
-  const has = (n) => args.includes("--" + n);
-  if (has("help") || has("h")) {
-    console.log("Usage: node tools/car/car-fit-audit.mjs [--team=a,b] [--styles=cat/opt,…] [--all-styles] [--bodies=a,b | --all-bodies] [--checks=GAP,PENETRATION,ZFIGHT,OPEN] [--json] [--base <ref> | --baseline <file>] [--write-baseline <file>]\n\nDo Car3D parts connect? Exit 1 on any FAIL, or with a base on any NEW/WORSE failure.");
-    return;
-  }
+  // Both `--k=v` and `--k v`, but a flag is never a value: the old reader took `--base --json` as base "--json".
+  // An unknown flag, or a value flag with no value, exits 2 (#11494).
+  const usage = "Usage: node tools/car/car-fit-audit.mjs [--team=a,b] [--styles=cat/opt,…] [--all-styles] [--bodies=a,b | --all-bodies] [--checks=GAP,PENETRATION,ZFIGHT,OPEN] [--json] [--base <ref> | --baseline <file>] [--write-baseline <file>]\n\nDo Car3D parts connect? Exit 1 on any FAIL, or with a base on any NEW/WORSE failure.";
+  const VALUED = ["team", "styles", "bodies", "checks", "base", "baseline", "write-baseline"];
+  const F = strictFlags(process.argv.slice(2), [...VALUED, "all-styles", "all-bodies", "json"].map((n) => "--" + n), usage);
+  if (!F) return;
+  for (const n of VALUED) if (F.has("--" + n) && F.flag("--" + n) == null) { console.error(`car-fit-audit: --${n} needs a value\n\n${usage}`); process.exit(2); }
+  const val = (n) => F.flag("--" + n);
+  const has = (n) => F.has("--" + n);
   const list = (s) => s ? s.split(",").filter(Boolean) : undefined;
   const opts = { teams: list(val("team")), styles: list(val("styles")), allStyles: has("all-styles"),
                  bodies: list(val("bodies")), allBodies: has("all-bodies"), checks: list(val("checks")) || CHECKS };

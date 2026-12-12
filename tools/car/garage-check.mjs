@@ -6,7 +6,7 @@
 // garage-parts-livery workflow.md step 7 ("Node gates before any browser") as a command, so nobody re-derives the
 // list. Always: `npm run test:garage-unit` (tools/ci/run-group.mjs; includes parts-distinct-mesh), then
 // `node --test tests/unit/parts-ladder.test.mjs tests/unit/factory-ai-setup.test.mjs`. Plus each EXTRA test whose
-// source names a `js/…` file changed against --base (committed, staged, unstaged and untracked); `--all` runs every
+// source, or a tools/ module it imports (transitively), names a `js/…` file changed against --base (committed, staged, unstaged and untracked); `--all` runs every
 // extra. The browser specs (parts-catalog, parts-physics) stay on the PR's CI (AGENTS.md rule 5).
 //
 //   node tools/car/garage-check.mjs                 # changed vs origin/<deploy>
@@ -45,6 +45,30 @@ export function jsRefs(src) {
   return [...new Set(String(src).match(/js\/[\w./-]+\.js/g) || [])];
 }
 
+/** Relative `tools/…mjs` imports of a source at `file` (repo-relative), as repo-relative paths. */
+export function toolImports(src, file) {
+  const out = [];
+  for (const m of String(src).matchAll(/\bfrom\s+["'](\.{1,2}\/[^"']+\.mjs)["']|\bimport\s*\(\s*["'](\.{1,2}\/[^"']+\.mjs)["']/g)) {
+    const rel = path.posix.normalize(path.posix.join(path.posix.dirname(file), m[1] || m[2]));
+    if (rel.startsWith("tools/")) out.push(rel);
+  }
+  return out;
+}
+
+/** The `js/…` paths a test names, itself or through the tools/ modules it imports (transitively): a test that
+ *  drives a vm loader in tools/ (livery-contrast.test → livery-contrast.mjs) names few files itself (#11494). */
+export function testRefs(file, read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8")) {
+  const refs = new Set(), seen = new Set([file]), queue = [file];
+  while (queue.length) {
+    const f = queue.shift();
+    let src;
+    try { src = read(f); } catch { continue; }
+    for (const r of jsRefs(src)) refs.add(r);
+    for (const t of toolImports(src, f)) if (!seen.has(t)) { seen.add(t); queue.push(t); }
+  }
+  return [...refs];
+}
+
 /** The plan: CORE, then each extra whose refs meet `changed` (or every extra when `all`), with the matched paths. */
 export function planChecks(changed, extraRefs, all = false) {
   const set = new Set(changed);
@@ -71,7 +95,7 @@ function main(argv) {
   const all = argv.includes("--all"), json = argv.includes("--json");
   const changed = all ? [] : changedFiles(base);
   const extraRefs = Object.fromEntries(EXTRAS.filter((f) => fs.existsSync(path.join(ROOT, f)))
-    .map((f) => [f, jsRefs(fs.readFileSync(path.join(ROOT, f), "utf8"))]));
+    .map((f) => [f, testRefs(f)]));
   const plan = planChecks(changed, extraRefs, all);
   if (argv.includes("--plan")) {
     if (json) console.log(JSON.stringify({ base, changed: changed.length, plan }, null, 2));
