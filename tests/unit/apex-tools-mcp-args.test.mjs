@@ -131,10 +131,14 @@ test("parity, survey and spec selectors survive local discovery and the configur
   const published = (await client.listTools()).tools;
   assert.ok(!published.some(tool => tool.name === "apex_select_specs"), "hosts see the router");
   assert.ok(["files", "since"].every(key => published.find(tool => tool.name === "apex_verify").inputSchema.properties[key]), "apex_verify carries the specs selectors");
+  // #11184: apex_shot_survey is a route behind apex_capture; hosts see the router, which carries the survey selectors.
+  assert.ok(!published.some(tool => tool.name === "apex_shot_survey"), "hosts see apex_capture, not the survey route");
+  assert.ok(["track", "tracks", "reports"].every(key => published.find(tool => tool.name === "apex_capture").inputSchema.properties[key]), "apex_capture carries the survey selectors");
   const parity = "apex_graph_parity", survey = "apex_shot_survey", specs = "apex_select_specs";
   for (const [name, keys] of [[parity, ["base", "id", "all"]], [survey, ["track", "tracks", "reports"]], [specs, ["files", "since"]]]) {
-    // #9419: apex_select_specs is a route behind apex_verify, unlisted to hosts and still callable by name below.
-    for (const list of name === specs ? [local] : [local, published]) {
+    // #9419 / #11184: apex_select_specs and apex_shot_survey are routes behind a router, unlisted to hosts and still
+    // callable by name below.
+    for (const list of name === specs || name === survey ? [local] : [local, published]) {
       const schema = list.find(tool => tool.name === name).inputSchema;
       assert.equal(schema.type, "object");
       assert.equal(schema.anyOf, undefined, "host projection would discard the root fields");
@@ -211,7 +215,11 @@ test("the gateway advertises and plans five typed survey tracks without widening
 
   const routes = (await client.listTools()).tools;
   const jobName = "apex_tools__apex_job_start";
-  const survey = routes.find(tool => tool.name === "apex_tools__apex_shot_survey").inputSchema;
+  // #11184: apex_shot_survey left the listing; its schema is apex_capture's track_survey variant (apex_help).
+  assert.ok(!routes.some(tool => tool.name === "apex_tools__apex_shot_survey"), "the survey route is reached through apex_capture");
+  const survey = (await client.callTool({ name: "apex_tools__apex_help", arguments: {
+    tool: "apex_capture", variant: "track_survey", outputLevel: "full",
+  } })).structuredContent.inputSchema;
   const job = routes.find(tool => tool.name === jobName).inputSchema;
   const surveyTracks = job.properties.tracks.anyOf.find(branch => branch.type === "array");
   assert.equal(surveyTracks.maxItems, 12);
@@ -235,7 +243,8 @@ test("the gateway advertises and plans five typed survey tracks without widening
   const shotArgs = { tracks, fracs: [0.2, 0.315], cam: "park", profile: "preview",
     backend: "webgl2", gl: "swiftshader", dryRun: true, outputLevel: "full" };
   const unified = await client.callTool({ name: capture, arguments: { mode: "track_survey", ...shotArgs } });
-  const native = await client.callTool({ name: "apex_tools__apex_shot_survey", arguments: shotArgs });
+  // #11184: the chat gateway lists only listed tools, so the by-name route is compared on the apex-tools server itself.
+  const native = await upstream.callTool({ name: "apex_shot_survey", arguments: shotArgs });
   assert.equal(unified.structuredContent.ok, true);
   assert.deepEqual(unified.structuredContent, native.structuredContent);
   assert.deepEqual(unified.structuredContent.tracks, tracks);
