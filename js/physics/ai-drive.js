@@ -660,9 +660,10 @@ const AiDrive = (function () {
   }
   const _bind = { vC: 0, d: 1 };
   const _btAcc = new Float64Array(6);   // brakeTarget's loop-carried scratch
-  let _btCols = [];   // brakeTarget's staging columns [d, k, mu, bank], grown on demand
+  let _btCols = [[]];   // brakeTarget's staging columns [d, k, mu, bank], grown x2
   function btCols(n) {
-    if (!(_btCols.length && _btCols[0].length >= n)) _btCols = [0, 1, 2, 3].map(() => new Float64Array(Math.max(64, n)));
+    const m = _btCols[0].length;
+    if (m < n) _btCols = [0, 1, 2, 3].map(() => new Float64Array(Math.max(64, n, 2 * m)));
     return _btCols;
   }
 

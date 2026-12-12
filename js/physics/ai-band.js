@@ -162,11 +162,11 @@ const AiBand = (function () {
 
   try { Log.info("game", "AiBand ready"); } catch (_) { /* Log absent in isolated VM */ }
   return Object.freeze({
-    isMode, normalize, mode, setMode, factor, applyVmax,
+    isMode, mode, setMode, factor, applyVmax,
     TRAIL_WIN_S, TRAIL_NEAR_S, TRAIL_FAR_S,
     scriptPaceOf, trailStep, trailN, trailYieldStep, trailYieldEase, trailYieldCorner,
     // test-only pins, not API
-    _t: Object.freeze({ trailCase, trailTime, trailPush, trailYield }),
+    _t: Object.freeze({ normalize, trailCase, trailTime, trailPush, trailYield }),
   });
 })();
 Object.freeze(AiBand);

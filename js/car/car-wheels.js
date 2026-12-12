@@ -928,17 +928,20 @@ const CarWheels = (function () {
         _pwKey = playerTyreId + ":" + playerBrakeId + ":" + playerWheelId + wt.key + (pd ? ":d" + pd : "") + (wear ? ":w" + wear : "");
         _pwTyre = playerTyreId; _pwBrake = playerBrakeId; _pwWheel = playerWheelId; _pwTint = wt.key; _pwDetail = pd; _pwWear = wear;
       }
-      const key = _pwKey;
-      return putBoundedMesh(wheelMeshCache, wheelMeshOrder, key, () => {
-        const band = playerTyreVisual && playerTyreVisual.band || Car3D.TYRE_BAND[playerTyreTier];
-        const caliper = wt.cal || (playerBrakeVisual ? playerBrakeVisual.cal : Car3D.BRAKE_CALIPER[playerBrakesTier]);
-        const rim = wt.rim || (playerWheelVisual && playerWheelVisual.rim) || (playerBrakeVisual && playerBrakeVisual.rim);   // the garage's order (CarWheels, Car3D): tint, WHEELS rim, brake rim (#7719)
-        const front = Car3D.buildWheelLayers(0.32, band, caliper, rim, false,
-          playerTyreVisual, playerBrakeVisual, playerWheelVisual, wt.ink, wt.surf, pd, frontWear);
-        const rear = Car3D.buildWheelLayers(0.38, band, caliper, rim, false,
-          playerTyreVisual, playerBrakeVisual, playerWheelVisual, wt.ink, wt.surf, pd, rearWear);
-        return uploadPair(front, rear);
-      }, WHEEL_MESH_CACHE_MAX, freeWheelPair);
+      _pwWt = wt;
+      return putBoundedMesh(wheelMeshCache, wheelMeshOrder, _pwKey, buildPendingPlayerWheels, WHEEL_MESH_CACHE_MAX, freeWheelPair);
+    }
+    let _pwWt = null;   // hoisted like buildPendingFieldWheels: a hit makes no closure (#11367)
+    function buildPendingPlayerWheels() {
+      const wt = _pwWt, pd = _pwDetail, frontWear = _pwWear & 3, rearWear = _pwWear >> 2;
+      const band = playerTyreVisual && playerTyreVisual.band || Car3D.TYRE_BAND[playerTyreTier];
+      const caliper = wt.cal || (playerBrakeVisual ? playerBrakeVisual.cal : Car3D.BRAKE_CALIPER[playerBrakesTier]);
+      const rim = wt.rim || (playerWheelVisual && playerWheelVisual.rim) || (playerBrakeVisual && playerBrakeVisual.rim);   // the garage's order (CarWheels, Car3D): tint, WHEELS rim, brake rim (#7719)
+      const front = Car3D.buildWheelLayers(0.32, band, caliper, rim, false,
+        playerTyreVisual, playerBrakeVisual, playerWheelVisual, wt.ink, wt.surf, pd, frontWear);
+      const rear = Car3D.buildWheelLayers(0.38, band, caliper, rim, false,
+        playerTyreVisual, playerBrakeVisual, playerWheelVisual, wt.ink, wt.surf, pd, rearWear);
+      return uploadPair(front, rear);
     }
     // Spin each wheel about its axle ∝ speed and steer the fronts by the smoothed
     // driver input. local = translate(corner) ∘ rotY(steer) ∘ rotX(spin), composed

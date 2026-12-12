@@ -150,8 +150,8 @@ const WallClamp = (function () {
         // self-aligns" failing alongside it. The wall is a hard constraint; slip
         // against it is not something the car gets to keep.
         if (c.vLat) c.vLat = 0;
-        // Travel into the wall: nose-in, or tail-first in reverse (#6546 P6).
-        const travelIn = noseIn || c.speed < 0;
+        // Travel into the wall: nose-in, or tail-first in reverse (#6546 P6, #11366).
+        const travelIn = noseIn !== c.speed < 0;   // reversing nose-in moves AWAY from the wall
         // first-frame impact: lose only the normal component — a graze is nearly
         // free, a head-on hit bites hard.
         const strike = travelIn && !c.wasOnWall;

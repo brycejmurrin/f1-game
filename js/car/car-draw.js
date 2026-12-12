@@ -1693,6 +1693,14 @@ const CarDraw = (function () {
       _digT[12] = _digT[13] = _digT[14] = 0;
     }
 
+    // Key memoised like cockpitKey, one hoisted builder: a hit concatenates nothing and makes no closure (#11367).
+    let _bbKey = "", _bbId = null, _bbVk = null, _bbNum = null, _bbLid = null, _bbTeam = null;
+    function buildPendingPlayerBody() {
+      const team = _bbTeam, liv = deps.resolveLivery(team), det = carDetail();
+      return V.gfx.createMesh(Car3D.build(liv.c1, liv.c2,
+        { livery: liv, teamId: team.id, noWheels: true, num: _bbNum, helmetKey: _bbLid,
+          parts: playerPartsFor(team, _bbVk), detail: det.player, hero: det.hero }));
+    }
     function playerBodyMesh(team, car, visualKey = playerVisualKey) {
       if (carModelBuf) return null;   // glb model: single piece, no wheel split
       // Player-only draw path, so the cached playerVisualKey is always this team's
@@ -1701,11 +1709,13 @@ const CarDraw = (function () {
       // LEGENDS: ten legends share num 1, so the picked legend's code joins the key
       // and names the lid (Car3D opts.helmetKey); no other team moves (lid undefined).
       const ld = team.id === "legends" && team.drivers ? team.drivers[G.driverIdx | 0] : null, lid = ld && ld.code || undefined;
-      const det = carDetail(), key = team.id + ":" + visualKey + ":" + carDecalNum(team, car) + (lid ? ":" + lid : "") + det.key;
-      const liv = deps.resolveLivery(team);
-      return putBoundedMesh(playerBodies, playerBodyOrder, key, () => V.gfx.createMesh(Car3D.build(liv.c1, liv.c2,
-        { livery: liv, teamId: team.id, noWheels: true, num: carDecalNum(team, car), helmetKey: lid,
-          parts: playerPartsFor(team, visualKey), detail: det.player, hero: det.hero })), PLAYER_BODY_CACHE_MAX);
+      const num = carDecalNum(team, car);
+      if (team.id !== _bbId || visualKey !== _bbVk || num !== _bbNum || lid !== _bbLid) {
+        _bbKey = team.id + ":" + visualKey + ":" + num + (lid ? ":" + lid : "") + carDetail().key;
+        _bbId = team.id; _bbVk = visualKey; _bbNum = num; _bbLid = lid;
+      }
+      _bbTeam = team;
+      return putBoundedMesh(playerBodies, playerBodyOrder, _bbKey, buildPendingPlayerBody, PLAYER_BODY_CACHE_MAX);
     }
 
     // ── mirror-car ──────────────────────────────────────────────────

@@ -132,8 +132,8 @@ const ALLOWED = [
   },
   {
     file: "js/physics/wall-clamp.js", expr: "c.speed < 0",
-    code: "const travelIn = noseIn || c.speed < 0;",
-    why: "sign test — reversing means the tail leads into the wall (#6546 P6)",
+    code: "const travelIn = noseIn !== c.speed < 0;   // reversing nose-in moves AWAY from the wall",
+    why: "sign test — reversing means the tail leads into the wall (#6546 P6); reversing nose-in moves away (#11366)",
   },
   {
     file: "js/game.js", expr: "c.speed > 0.5", code: "if (c.speed > 0.5 && c.speed < 12)",
