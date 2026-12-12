@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { lstat, readFile, unlink, writeFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
+import { validateHarnessWriteCredential } from "./apex-harness-accounts.mjs";
 import { boundedBody, githubRepository, readOrigin } from "./apex-harness-sessions.mjs";
 
 const source = "grok-cloud-agents-api";
@@ -113,7 +114,9 @@ export async function controlGrok(args, { root, signal, mock, env = process.env,
     if (await readOrigin(root, requestSignal) !== apexRepository) return failure("scope_required", "Grok control requires the Apex GitHub origin.");
     if (mock || args.dryRun) return { ok: true, ...target(), dryRun: true };
     const key = env.APEX_GROK_WRITE_API_KEY?.trim();
-    if (!key || key === env.CURSOR_API_KEY?.trim()) return failure("credential_scope_required", "Bind a dedicated APEX_GROK_WRITE_API_KEY for the Apex environment.");
+    if (!key) return failure("credential_scope_required", "Bind a dedicated APEX_GROK_WRITE_API_KEY for the Apex environment.");
+    const credential = validateHarnessWriteCredential(env, key);
+    if (!credential.ok) return failure(credential.error, credential.message);
     const environmentId = env.APEX_GROK_ENVIRONMENT_ID;
     if (!uuid.test(environmentId)) return failure("environment_required", "Configure APEX_GROK_ENVIRONMENT_ID for the Apex Cloud Agents environment.");
     const directory = env.APEX_GROK_CONTROL_STATE_DIR;

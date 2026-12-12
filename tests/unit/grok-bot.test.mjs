@@ -159,3 +159,57 @@ test("whoami maps each bound key to its account email without returning the key"
   ]);
   assert.deepEqual(await whoami({}, { account: "c", fetchImpl }), [{ alias: "c", env: null, error: "missing_credential" }]);
 });
+
+test("grok-bot post rejects a streamed body over 16 MiB without buffering it whole (#11489 m2)", async () => {
+  clearGrokBotTokens();
+  const { grokBotClient } = await import("../../tools/mcp/apex-harness-grokbot.mjs");
+  const chunk = new Uint8Array(1024 * 1024).fill(0x20);
+  let pulled = 0, cancelled = false;
+  const fetchImpl = async (url) => {
+    if (new URL(url).pathname === "/auth/exchange_user_api_key") return Response.json({ accessToken: "session-big" });
+    return new Response(new ReadableStream({
+      pull(controller) { pulled += 1; controller.enqueue(chunk); },
+      cancel() { cancelled = true; },
+    }));
+  };
+  await assert.rejects(grokBotClient({ key: "key-big", fetchImpl })("ListGrokBotAgents"), { code: "output_limit" });
+  assert.ok(pulled <= 18, `stopped at the cap (${pulled} chunks)`);
+  assert.equal(cancelled, true, "the stream is cancelled at the cap");
+});
+
+test("grok-bot post refuses redirects: a 302 maps to provider_error (#11489 m2)", async () => {
+  clearGrokBotTokens();
+  const { grokBotClient } = await import("../../tools/mcp/apex-harness-grokbot.mjs");
+  const seen = [];
+  // Like fetch: redirect:"error" rejects a redirect; anything else would follow it with the bearer attached.
+  const fetchImpl = async (url, init) => {
+    seen.push(init.redirect);
+    if (init.redirect === "error") throw new TypeError("fetch failed: unexpected redirect");
+    return Response.json({ accessToken: "followed" });
+  };
+  await assert.rejects(grokBotClient({ key: "key-302", fetchImpl })("ListGrokBotAgents"), { code: "provider_error" });
+  assert.deepEqual(seen, ["error"]);
+  const manual = async () => new Response(null, { status: 302, headers: { Location: "https://evil.example/" } });
+  await assert.rejects(grokBotClient({ key: "key-302", fetchImpl: manual })("ListGrokBotAgents"), { code: "provider_error" });
+});
+
+test("grok-bot drops a rejected session token and re-exchanges once (#11489 m3)", async () => {
+  clearGrokBotTokens();
+  const { grokBotClient } = await import("../../tools/mcp/apex-harness-grokbot.mjs");
+  let exchanges = 0;
+  const methodAuth = [];
+  const fetchImpl = async (url, init) => {
+    if (new URL(url).pathname === "/auth/exchange_user_api_key") {
+      exchanges += 1;
+      return Response.json({ accessToken: `session-${exchanges}` });
+    }
+    methodAuth.push(init.headers.Authorization);
+    return init.headers.Authorization === "Bearer session-1" ? new Response("", { status: 401 }) : Response.json({ agents: [] });
+  };
+  const call = grokBotClient({ key: "key-rot", fetchImpl });
+  assert.deepEqual(await call("ListGrokBotAgents"), { agents: [] });
+  assert.equal(exchanges, 2, "two exchange calls observed");
+  assert.deepEqual(methodAuth, ["Bearer session-1", "Bearer session-2"]);
+  assert.deepEqual(await call("ListGrokBotAgents"), { agents: [] });
+  assert.equal(exchanges, 2, "the fresh token is cached");
+});

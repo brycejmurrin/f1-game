@@ -20,25 +20,51 @@ export class GrokBotError extends Error {
 
 const statusCodes = { 401: "provider_auth_failed", 403: "provider_auth_failed", 404: "session_not_found", 429: "rate_limited" };
 
+/** Read at most `max` bytes of a response body, cancelling the stream at the cap instead of buffering it whole. */
+async function boundedText(response, max) {
+  if (!response.body) return "";
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let size = 0, text = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) return text + decoder.decode();
+    size += value.byteLength;
+    if (size > max) {
+      void reader.cancel().catch(() => {});
+      throw new GrokBotError("output_limit", "The Grok Bot response exceeded the read size limit.");
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+}
+
 async function post(fetchImpl, path, bearer, body, signal) {
-  const response = await fetchImpl(new URL(path, API), {
-    method: "POST", signal,
-    headers: { "Content-Type": "application/json", Accept: "application/json", Authorization: `Bearer ${bearer}` },
-    body: JSON.stringify(body),
-  });
+  let response;
+  try {
+    // A redirect would re-send the bearer to wherever it points: refuse it like the sibling control modules do.
+    response = await fetchImpl(new URL(path, API), {
+      method: "POST", signal, redirect: "error",
+      headers: { "Content-Type": "application/json", Accept: "application/json", Authorization: `Bearer ${bearer}` },
+      body: JSON.stringify(body),
+    });
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    throw new GrokBotError("provider_error", "The Grok Bot API request failed.");
+  }
   if (!response.ok) {
     await response.body?.cancel?.();
     throw new GrokBotError(statusCodes[response.status] ?? "provider_error", `The Grok Bot API returned HTTP ${response.status}.`);
   }
-  const text = await response.text();
-  if (text.length > MAX_BODY) throw new GrokBotError("output_limit", "The Grok Bot response exceeded the read size limit.");
+  const text = await boundedText(response, MAX_BODY);
   try { return JSON.parse(text || "{}"); }
   catch { throw new GrokBotError("provider_error", "The Grok Bot API returned malformed JSON."); }
 }
 
+const tokenId = (key) => createHash("sha256").update(key).digest("hex");
+
 /** Exchange the account's API key for a session token, cached per key for ten minutes (keyed by its hash). */
 async function sessionToken(key, fetchImpl, signal, now = Date.now()) {
-  const id = createHash("sha256").update(key).digest("hex");
+  const id = tokenId(key);
   const cached = tokens.get(id);
   if (cached && cached.until > now) return cached.token;
   const body = await post(fetchImpl, "/auth/exchange_user_api_key", key, {}, signal);
@@ -51,10 +77,18 @@ async function sessionToken(key, fetchImpl, signal, now = Date.now()) {
 
 export function clearGrokBotTokens() { tokens.clear(); }
 
+/** A method call rejected with an auth error drops the cached session token and re-exchanges the key once. */
 export function grokBotClient({ key, fetchImpl = fetch, signal }) {
   return async (method, body = {}) => {
+    const path = `/aiserver.v1.GrokBotService/${method}`;
     const token = await sessionToken(key, fetchImpl, signal);
-    return post(fetchImpl, `/aiserver.v1.GrokBotService/${method}`, token, body, signal);
+    try { return await post(fetchImpl, path, token, body, signal); }
+    catch (error) {
+      if (error?.code !== "provider_auth_failed") throw error;
+      const id = tokenId(key);
+      if (tokens.get(id)?.token === token) tokens.delete(id);
+      return post(fetchImpl, path, await sessionToken(key, fetchImpl, signal), body, signal);
+    }
   };
 }
 

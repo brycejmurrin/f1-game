@@ -160,6 +160,10 @@ test("Grok control scopes provider mutations and retains ambiguous launches", as
   };
   const c = (operation, args = {}) => controlGrok({ operation, ...args }, { root, env, fetchImpl });
   assert.equal((await c("start", { prompt: "test", dryRun: true })).dryRun, true);
+  for (const read of [{ GROK_API_TOKEN: "fixture-key" }, { CURSOR_API_TOKEN: " fixture-key " }, { CURSOR_API_KEY_B: "fixture-key" }]) {
+    const scoped = await controlGrok({ operation: "start", prompt: "test" }, { root, env: { ...env, ...read }, fetchImpl });
+    assert.equal(scoped.error, "credential_scope_required", `write key equal to ${Object.keys(read)[0]} is refused (#11489 m1)`);
+  }
   assert.equal((await c("archive", { sessionId: AID })).error, "unregistered_session");
   assert.deepEqual(routes, []);
   mixed = true;
