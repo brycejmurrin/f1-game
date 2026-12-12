@@ -49,7 +49,9 @@ test("#11127 the shared Settings select is a floor, not a fixed 8rem", () => {
     assert.equal(decl(controls, SHARED, prop), null, `the shared select+cycle rule must not set ${prop} (it locked selects to 8rem)`);
   }
   assert.equal(decl(controls, SELECT, "width"), "auto", "the select sizes to its longest option, not a fixed 8rem");
-  assert.equal(decl(controls, SELECT, "min-width"), "min(8rem, 100%)", "short-valued rows keep the 8rem chevron column");
+  assert.equal(decl(controls, SELECT, "min-width"), "min(8rem, 35vw)", "short-valued rows keep the 8rem chevron column");
+  assert.doesNotMatch(decl(controls, SELECT, "min-width"), /%/,
+    "a % floor is cyclic: the cluster's intrinsic width drops it and the select overflows its chevrons");
   assert.equal(decl(controls, SELECT, "max-width"), "100%", "a long value is capped by the row, never past it");
   assert.equal(decl(controls, SELECT, "flex"), "0 1 auto", "the basis is the content, not 8rem");
   assert.equal(decl(controls, CYCLE, "width"), "8rem");

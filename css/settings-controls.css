@@ -111,12 +111,16 @@
   cursor: pointer;
 }
 /* Cycle inputs: a FIXED 8rem so chevrons line up. Selects: at least 8rem,
-   growing to the longest option within the row (#11127). */
+   growing to the longest option within the row (#11127). The floor must not
+   be a % (min(8rem, 100%) is cyclic: the cluster's intrinsic width dropped it,
+   the select overflowed its ‹ › cluster by 74px at 844x390 and a chevron tap
+   scrolled the overflow-hidden pane 1px — ui-button-touch stable layout).
+   35vw only bites at extreme UI SIZE on a narrow phone. */
 .set-row > div > input:where([data-setting-cycle]) { flex: 0 1 8rem; width: 8rem; min-width: 4rem; }
 .set-row > div > select {
   flex: 0 1 auto;
   width: auto;
-  min-width: min(8rem, 100%);
+  min-width: min(8rem, 35vw);
   max-width: 100%;
   text-overflow: ellipsis;
 }
