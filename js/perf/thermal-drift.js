@@ -70,12 +70,12 @@ const ThermalDrift = (() => {
         if (ms >= WINDOW_MS) closeWindow();
         return due;
       },
-      /** The governor moved a rung: measure the cheaper state afresh. The cooldown minute is those windows. */
       /** First resort on an undecided phone: cap the presented rate (Why: docs/GOVERNOR-RATIONALE.md §gov-34). */
       cap() {
         const st = rr && rr.state();
         return !!st && st.mobile && st.mode === "auto" && rr.setMode("45", "drift");
       },
+      /** The governor moved a rung: measure the cheaper state afresh. The cooldown minute is those windows. */
       stepped() { steps++; lifted(); },
       /** A step undone on recovery: re-measure and cool as after a step. It keeps its rung of MAX_STEPS, which bounds heat/cool flapping. */
       lifted,

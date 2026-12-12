@@ -451,9 +451,10 @@ function sep() { return "─".repeat(24); }
 function pair(l1, v1, l2, v2) { return l1 + " " + v1 + "   " + l2 + " " + v2; }
 
 function paintOverlay() {
+  // Off: never build the panel (and its two observers) just to hide it (#11348 M1).
+  if (!on()) { if (_panel) _panel.hidden = true; return; }
   const el = ensurePanel();
   if (!el) return;
-  if (!on()) { el.hidden = true; return; }
   el.hidden = false;
   const s = snapshot();
   applyPos(el);

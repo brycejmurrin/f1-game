@@ -752,7 +752,7 @@ test("the METRICS painter ships in LAZY_PERF, not on the eager boot", async () =
 
 // #10619: the 4 Hz panel paint forced layout, rewrote unchanged text and re-scanned
 // the log ring on every tick. One harness drives the painter directly at a fixed size.
-function paintRig() {
+function paintRig(on = () => true) {
   const writes = [];
   const el = (tag) => {
     let text = "";
@@ -777,7 +777,7 @@ function paintRig() {
     return [{ id: 1, ns: "track", level: "info", msg: "build done monza 1200ms" }];
   };
   const P = vm.runInContext("GameMetricsPanel", ctx).create({ PAGES: ["gov", "car", "phys", "log"],
-    on: () => true, page: () => "gov", size: () => "l", logNs: () => "*", logLvl: () => "warn",
+    on, page: () => "gov", size: () => "l", logNs: () => "*", logLvl: () => "warn",
     applyPos() {}, applySize() {}, setPage() {}, nextSize() {} });
   return { P, win, writes, css: () => css, records: () => records };
 }
@@ -808,4 +808,29 @@ test("GOV asks Log.records() once over repeated snapshots of one track", () => {
   const r = paintRig();
   for (let i = 0; i < 5; i++) assert.equal(r.P.snapshot().buildDone, "build done monza 1200ms");
   assert.equal(r.records(), 1);
+});
+
+test("a paint while METRICS is off builds no #game-metrics panel (#11348 M1)", () => {
+  let built = 0;
+  const { ctx } = load({ window: { innerWidth: 1440, innerHeight: 900 },
+    document: { body: { appendChild() {} }, createElement: () => { built++; return {}; } } });
+  let on = false;
+  const P = vm.runInContext("GameMetricsPanel", ctx).create({ PAGES: ["gov"],
+    on: () => on, page: () => "gov", size: () => "s", logNs: () => "*", logLvl: () => "warn",
+    applyPos() {}, applySize() {}, setPage() {}, nextSize() {} });
+  P.paint();
+  assert.equal(built, 0, "no DOM node is created while off");
+  assert.equal(P.el(), null, "no panel exists while off");
+});
+
+test("turning METRICS off after a paint hides the built panel", () => {
+  let on = true;
+  const r = paintRig(() => on);
+  r.P.paint();
+  const el = r.P.el();
+  assert.equal(el.hidden, false);
+  on = false;
+  r.P.paint();
+  assert.equal(r.P.el(), el, "the same panel, not a second one");
+  assert.equal(el.hidden, true);
 });
