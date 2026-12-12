@@ -174,6 +174,17 @@ test("a reserved or cross-action duplicate saved key is cleared to null, not def
   assert.equal(m.brake[1], "KeyS");
 });
 
+test("live rebind and saved map share one code check: a code bound live survives reload (#11287)", () => {
+  const { B } = boot();
+  assert.deepEqual(plain(B.setKeyBinding("boost", 0, "Foo-Bar")), { ok: false, reason: "invalid" });
+  assert.deepEqual(plain(B.setKeyBinding("boost", 0, "x".repeat(25))), { ok: false, reason: "invalid" });
+  assert.equal(B.getKeyMap().boost[0], "Space", "a refused code leaves the slot as it was");
+  assert.equal(B.setKeyBinding("boost", 0, "MediaTrackNext").ok, true);
+  assert.equal(B.setKeyBinding("camera", 1, "Numpad5").ok, true);
+  const live = plain(B.getKeyMap());
+  assert.deepEqual(plain(boot().B.setKeyMap(live)), live, "every code accepted live round-trips through setKeyMap");
+});
+
 test("blank controller slots do not claim button zero on import or rebind", () => {
   const { B } = boot();
   const saved = B.setPadMap({ camera: ["  ", "19"] });
