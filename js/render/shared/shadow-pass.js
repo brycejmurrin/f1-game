@@ -354,17 +354,25 @@ const ShadowPass = (function () {
           // (texel density = sun map size / box: tlx-shadow.js sunMapSize).
           M4.orthoTo(_mLProj, -sBox, sBox, -sBox, sBox, 1.0, SUN_FAR);
           M4.mulTo(_mLVP, _mLProj, _mLView);
-          G.gfx.shadowBegin(_mLVP);
-          // Shadow ribbons: chunk + frustum-cull against the ±shadow-box ortho
-          // (castShadowChunked). PERF-FINDINGS: ~89% of tris sit outside the box;
-          // depth half is bit-identical. Independent of LT.roadChunkLamps (lit pass).
-          // Lazy-build shares roadChunked with the lamp draw path.
-          _castRibbonSh(G.track.terrainGeo, "terrainChunked", G.track.meshes.terrain);
-          _castRibbonSh(G.track.roadGeo, "roadChunked", G.track.meshes.road, G.gfx.chunkedTrackCoords !== false);
-          // Both lighting and shafts need the same prop silhouettes.
-          G.gfx.castShadowChunked(G.track.meshes.props, MAT_IDENT);
-          _castPropBatchesShadow();
-          G.gfx.shadowEnd();
+          try {
+            G.gfx.shadowBegin(_mLVP);
+            // Shadow ribbons: chunk + frustum-cull against the ±shadow-box ortho
+            // (castShadowChunked). PERF-FINDINGS: ~89% of tris sit outside the box;
+            // depth half is bit-identical. Independent of LT.roadChunkLamps (lit pass).
+            // Lazy-build shares roadChunked with the lamp draw path.
+            _castRibbonSh(G.track.terrainGeo, "terrainChunked", G.track.meshes.terrain);
+            _castRibbonSh(G.track.roadGeo, "roadChunked", G.track.meshes.road, G.gfx.chunkedTrackCoords !== false);
+            // Both lighting and shafts need the same prop silhouettes.
+            G.gfx.castShadowChunked(G.track.meshes.props, MAT_IDENT);
+            _castPropBatchesShadow();
+            G.gfx.shadowEnd();
+          } catch (e) {
+            // The keys were stamped above: clear them so the next frame retries
+            // the build instead of holding a half-built map for the cell (#11257 m2).
+            _shadowSnapX = _shadowSnapZ = _shadowBox = null;
+            _shadowSunX = _shadowSunY = _shadowSunZ = null;
+            throw e;
+          }
         }
         if (_hx) _hx.csm(sd, sBox, SUN_FAR, _sunBuilt, _directionalRead, _frameNo, _hasLivePlayerShadow);
         // Dynamic CAR shadow pass — every frame (cars move, so they can't live in

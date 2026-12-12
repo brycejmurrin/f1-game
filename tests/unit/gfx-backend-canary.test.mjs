@@ -8152,3 +8152,44 @@ test("#11127 RENDERER options stay <= 12 chars; the fallback is a hint line, not
     }
   }
 });
+
+// #11257 m1: the mirror pass writes the mirror camera, tune and lamps onto `frame` before mirrorLights ran; a throw
+// there skipped the restoring finally and the main view drew with the rear camera. The try now opens at the save.
+test("a mirror pass whose FrameLights.viewLights throws hands frame.viewProj, tune and lights back (#11257 m1)", async () => {
+  const { boot } = await import("../helpers/mirror-pass-rig.mjs");
+  const h = boot({ mode: "on" });
+  h.ctx.FrameLights = { viewLights: () => { throw new Error("vl boom"); } };
+  const lights = [0, 1, 90, 1, 1, 1, 40, 0, -1, 0, 0.5, 0.2, 0, 0, 1];
+  Object.assign(h.frame, { lights, tailStart: 1, tailCount: 0, mirrorLampCap: 7 });
+  const tune = h.frame.tune;
+  assert.throws(() => h.render(), /vl boom/);
+  assert.equal(h.frame.viewProj, h.mainVP, "main viewProj restored");
+  assert.equal(h.frame.invViewProj, h.mainInv);
+  assert.equal(h.frameSky.invViewProj, h.mainInv);
+  assert.deepEqual(h.frame.eye, [0, 5, 90]);
+  assert.equal(h.frame.cullDist, 0);
+  assert.equal(h.frame.tune, tune, "main tune restored");
+  assert.equal(h.frame.lights, lights, "main lamp list restored");
+  assert.equal(h.frame.tailStart, 1);
+  assert.equal(h.frame.mirrorLampCap, 7);
+  assert.equal(h.frame.mirrorLite, undefined);
+  assert.equal(h.calls.filter((c) => c[0] === "begin").length, 0, "the throw came before mirrorBegin");
+});
+
+// #11257 m3: turning the PiP back on at the size it last drew landed on a cadence skip (QUALITY[3].every = 3) and
+// composited the stale picture for up to two frames. The transition now forces the first PiP frame to draw.
+test("the first frame after the PiP comes back on at a matching size draws a fresh pass (#11257 m3)", async () => {
+  const { boot } = await import("../helpers/mirror-pass-rig.mjs");
+  const h = boot({ bc: true, pipMode: "on" });
+  h.G.cars.push({ s: 1000, team: "s", code: "VER" });
+  h.mp.setSubject(h.G.cars.at(-1), "tcam");
+  const begins = () => h.calls.filter((c) => c[0] === "begin").length;
+  h.render();   // PiP frame 1: drawn
+  assert.equal(begins(), 1);
+  h.mp.setPipMode("off"); h.render();
+  assert.equal(h.mp.state().pip.shown, false);
+  assert.equal(begins(), 1);
+  h.mp.setPipMode("on"); h.render();   // PiP frame 2: a skip frame on the every-3 rung, same target size
+  assert.equal(h.mp.state().pip.shown, true);
+  assert.equal(begins(), 2, "the PiP's first frame back runs mirrorBegin");
+});

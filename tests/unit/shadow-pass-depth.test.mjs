@@ -423,3 +423,33 @@ test("the car-map keep stops once the car pass stops being wanted (#7890)", () =
   sp.sunPass(day, 3, true);
   assert.equal(calls.keep, kept, "an odd frame after a stop must not re-arm the stale map");
 });
+
+// #11257 m2: sunPass stamped the snap keys before the build; a throw inside it left the keys matching, so the rest
+// of the 20 m cell skipped the rebuild and held a half-built map. A failed build now clears them and retries.
+test("a sun-shadow build that throws once is rebuilt on the next sunPass (#11257 m2)", () => {
+  const ctx = vm.createContext({ Math, Float32Array, Array, Object, Number, Infinity });
+  seedLog(ctx);
+  vm.runInContext(read("js/core/mat4.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/core/mat4.js") });
+  vm.runInContext(`var LightTune = { LT: { shadowRange: 80, carShadow: false, moonShadow: 0, lampShadow: false } };
+    var PerfGov = { tier: () => 0 };`, ctx);
+  vm.runInContext(read("js/render/shared/shadow-pass.js").replace(/^const\b/gm, "var"), ctx,
+    { filename: absSrc("js/render/shared/shadow-pass.js") });
+  let began = 0, ended = 0, fail = 1;
+  const G = {
+    track: { meshes: { terrainChunked: null, roadChunked: null, terrain: {}, road: {}, props: {} } },
+    gfx: {
+      shadowBegin: () => { began++; }, shadowEnd: () => { ended++; }, castShadow() {},
+      castShadowChunked: () => { if (fail > 0) { fail--; throw new Error("cast boom"); } },
+    },
+    camEye: [0, 3, -8], camTgt: [0, 0, 0], player: null, state: "race",
+  };
+  const sp = ctx.ShadowPass.create(G, { vStd: (v) => v, teamMesh() {} });
+  const frame = () => ({ sunDir: [0.6, 0.8, 0], sunColor: [1, 1, 1] });
+  assert.throws(() => sp.sunPass(frame(), 0, false), /cast boom/);
+  assert.equal(began, 1); assert.equal(ended, 0);
+  sp.sunPass(frame(), 0, false);
+  assert.equal(began, 2, "the same cell and sun rebuild after the failed build");
+  assert.equal(ended, 1, "and this time the map is finished");
+  sp.sunPass(frame(), 0, false);
+  assert.equal(began, 2, "a finished map is cached for the cell again");
+});
