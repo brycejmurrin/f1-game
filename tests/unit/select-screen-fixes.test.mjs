@@ -789,3 +789,20 @@ test("#10977: read-only season calendar tiles take keyboard focus and carry thei
   h.menus.buildSelect();
   assert.ok(h.tiles().every((r) => r.tagName === "BUTTON" && !r.dataset.tip), "pick-mode tiles stay buttons with a title");
 });
+
+test("#11317 H1: Alt+ArrowLeft on a filter chip is left to the browser (Back), a plain arrow still roves", () => {
+  const h = boot({}, { trackIdx: 1 });
+  const chips = () => h.dom.byId("sel-track-filter").querySelectorAll("[data-filter]");
+  const pressed = () => chips().filter((c) => c.getAttribute("aria-pressed") === "true").map((c) => c.dataset.filter);
+  const before = pressed();
+  const ev = (o) => ({ ...o, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {} });
+  const chip = chips().find((c) => c.getAttribute("aria-pressed") === "true");
+  const alt = ev({ key: "ArrowLeft", altKey: true });
+  chip.onkeydown(alt);
+  assert.deepEqual(pressed(), before, "the filter is unchanged");
+  assert.equal(alt.defaultPrevented, false, "the browser keeps its Back shortcut");
+  const plain = ev({ key: "ArrowRight" });
+  chips().find((c) => c.getAttribute("aria-pressed") === "true").onkeydown(plain);
+  assert.equal(plain.defaultPrevented, true);
+  assert.notDeepEqual(pressed(), before, "a plain arrow still moves the filter");
+});
