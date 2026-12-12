@@ -2594,11 +2594,17 @@ test("KerbRumble pure: summed peak at vTop stays below field-contact gain", () =
   assert.ok(peak < T.CONTACT_NOISE_PEAK, `kerb peak ${peak.toFixed(3)} must stay under contact ${T.CONTACT_NOISE_PEAK}`);
 });
 
-test("kerb rumble gain and rate rise with speed, and are 0 off the kerb", async () => {
-  const A = await sampleEngine();
+test("kerb rumble gain and rate rise with speed, and are 0 off the kerb after the hold", async () => {
+  const b = boot();
+  const A = b.GameAudio;
+  A.init();
+  await b.release();
+  A.startEngine();
   const ph = { slip: 1, ax: 0, onKerb: true, wet: false, tow: 0, deploy: 0, energy: 1 };
+  b.ctxTime(0.01);
   A.setEngine(0.5, 0, false, 0.2, 4, ph);
   const slow = A.kerbSpray();
+  b.ctxTime(0.01);
   A.setEngine(0.5, 0, false, 0.85, 4, ph);
   const fast = A.kerbSpray();
   assert.ok(slow.kerb > 0, "on kerb at low speed is audible");
@@ -2606,10 +2612,16 @@ test("kerb rumble gain and rate rise with speed, and are 0 off the kerb", async 
   assert.ok(fast.kerbRate > slow.kerbRate, "kerb playbackRate rises with speed");
   assert.ok(fast.kerbHz > slow.kerbHz, "kerb brightness rises with speed");
   assert.equal(slow.kerbLive, true);
+  b.ctxTime(0.01);
   A.setEngine(0.5, 0, false, 0.85, 4, { ...ph, onKerb: false });
+  assert.equal(A.kerbSpray().kerbLive, true, "sticky hold keeps kerbLive briefly after leaving kerb");
+  for (let i = 0; i < 4; i++) {
+    b.ctxTime(0.03);
+    A.setEngine(0.5, 0, false, 0.85, 4, { ...ph, onKerb: false });
+  }
   const off = A.kerbSpray();
-  assert.equal(off.kerb, 0, "off the kerb the continuous layer is silent");
-  assert.equal(off.kerbLive, false);
+  assert.equal(off.kerbLive, false, "after the hold expires kerbLive clears");
+  assert.equal(off.kerb, 0, "off the kerb the continuous layer is silent once the hold expires");
 });
 
 test("wet spray is 0 dry, rises with speed when wet, and rivals-ahead only adds wake", async () => {

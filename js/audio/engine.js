@@ -1753,12 +1753,16 @@ var GameAudio = (function () {
     }
 
     // KERB RUMBLE (Radio r9). KerbRumble thump train — onKerb + speed01, no game.js change.
-    kerbLive = onKerb;
     if (typeof KerbRumble !== "undefined" && KerbRumble.update) {
       const vTopMps = (typeof G !== "undefined" && typeof G.vTop === "function") ? G.vTop() : 85;
       KerbRumble.update({ t: t, onKerb: onKerb, speed01: s, vTopMps: vTopMps, sfxOn: sfxOk() });
-    } else if (kerbGain) {
-      aimGain(kerbGain, onKerb ? (0.010 + 0.070 * s) : 0, t, 0.05);
+      const ki = KerbRumble.inspect ? KerbRumble.inspect() : null;
+      kerbLive = !!(ki && ki.kerbLive);
+    } else {
+      kerbLive = onKerb;
+      if (kerbGain) {
+        aimGain(kerbGain, onKerb ? (0.010 + 0.070 * s) : 0, t, 0.05);
+      }
     }
 
     // WET TYRE SPRAY. Gain ~ speed² (capped); dry is exactly 0. A quieter wake

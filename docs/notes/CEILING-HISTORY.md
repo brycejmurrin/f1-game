@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-11 — PR #11141 (cursor/kerb-rumble-a4f61b): kerbLive from inspect after KerbRumble.update (#11138)
+
+`js/audio/engine.js lines` 2644 → **2648** (+4). Deliberate raise past the absorb: read `kerbLive` from `KerbRumble.inspect()` after `update` so the sticky hold gates legacy `rumble()`.
+Fragment: `ratchets.d/cursor--kerb-rumble-a4f61b.json`.
+
 ## 2026-12-11 — PR #11123 (cursor/audio-mix-others-a3f821): Issue #11116 MIX WITH OTHER APPS
 
 `(tree) eagerCodeBytes` 4080332 → **4080657** (+325). Deliberate raise past the absorb: lazy `js/audio/audio-session-policy.js`, audio settings row in `index.html`, and panel/session wiring.

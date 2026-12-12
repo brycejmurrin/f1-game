@@ -14,6 +14,8 @@ var KerbRumble = (function () {
   const ENTRY_THUD_DUR = 0.04;
   const MOD_DEPTH_FRAC = 0.72;
   const CONTACT_NOISE_PEAK = 0.26;
+  /** Sticky gate: kerbLive and layer stay armed briefly after onKerb flickers off (#11138). */
+  const KERB_CUE_HOLD = 0.10;
 
   function clamp01(x) { return GameAudioSignal.clamp01(x); }
 
@@ -57,6 +59,9 @@ var KerbRumble = (function () {
   let modOsc = null, modDepth = null, modBias = null;
   let loopNoiseFn = null, noiseFn = null;
   let wasOnKerb = false;
+  let holdRemain = 0;
+  let lastSpeed01 = 0;
+  let lastUpdateT = 0;
   let lastThumpHz = 0;
   let lastLevel = 0;
 
@@ -121,6 +126,9 @@ var KerbRumble = (function () {
     modOsc.start();
     rattleSrc.start();
     wasOnKerb = false;
+    holdRemain = 0;
+    lastSpeed01 = 0;
+    lastUpdateT = 0;
     lastThumpHz = 0;
     lastLevel = 0;
     return {
@@ -137,6 +145,9 @@ var KerbRumble = (function () {
     rattleSrc = rattleFilter = outGain = modOsc = modDepth = modBias = null;
     ctx = bus = loopNoiseFn = noiseFn = null;
     wasOnKerb = false;
+    holdRemain = 0;
+    lastSpeed01 = 0;
+    lastUpdateT = 0;
     lastThumpHz = 0;
     lastLevel = 0;
     return dead;
@@ -152,14 +163,27 @@ var KerbRumble = (function () {
     if (!ctx || !outGain || !modOsc) return;
     const s = st || {};
     const t = s.t != null ? s.t : ctx.currentTime;
+    let dt = s.dt;
+    if (dt == null || !(dt >= 0)) {
+      dt = lastUpdateT > 0 ? Math.max(0, Math.min(0.05, t - lastUpdateT)) : 0;
+    }
+    lastUpdateT = t;
     const onKerb = !!s.onKerb;
     const sfxOn = s.sfxOn !== false;
     const speed01 = clamp01(s.speed01);
     const vTop = s.vTopMps != null ? s.vTopMps : 85;
-    const lvl = layerGain({ onKerb, speed01, sfxOn });
-    const hz = onKerb && sfxOn ? thumpRateFromSpeed01(speed01, vTop) : 0;
-    const live = onKerb && sfxOn;
-    if (live && !wasOnKerb) fireEntryThud(t);
+    const holdBefore = holdRemain;
+    if (!sfxOn) holdRemain = 0;
+    else if (onKerb) {
+      holdRemain = KERB_CUE_HOLD;
+      lastSpeed01 = speed01;
+    } else holdRemain = Math.max(0, holdRemain - dt);
+    const kerbActive = sfxOn && (onKerb || holdRemain > 0);
+    const speedForLayer = onKerb ? speed01 : (kerbActive ? lastSpeed01 : 0);
+    const lvl = layerGain({ onKerb: kerbActive, speed01: speedForLayer, sfxOn });
+    const hz = kerbActive && sfxOn ? thumpRateFromSpeed01(speedForLayer, vTop) : 0;
+    const live = kerbActive;
+    if (live && !wasOnKerb && holdBefore <= 0) fireEntryThud(t);
     const hadMod = lastThumpHz > 0 || lastLevel > 0;
     aim(outGain, lvl, t, 0.05);
     if (live && hz > 0.5) {
