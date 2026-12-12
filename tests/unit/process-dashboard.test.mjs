@@ -806,3 +806,18 @@ test("#9371: readPriorDashboard reads metrics raw and answers null when the bran
     setProcessDashboardTestHooks();
   }
 });
+
+// #11470 m2: a red streak is timed from its FIRST failure, not its last.
+test("MTTR runs from the first failure of a streak to the success that ends it", () => {
+  const run = (id, conclusion, at) => ({ id, conclusion, head_sha: `s${id}`, run_started_at: at, updated_at: at });
+  const dash = reduceDashboard({
+    generated: "2026-10-17T12:00Z",
+    ciRuns: [],
+    pagesRuns: [
+      run(1, "failure", "2026-10-16T00:10:00Z"),
+      run(2, "failure", "2026-10-16T05:10:00Z"),
+      run(3, "success", "2026-10-16T06:10:00Z"),
+    ],
+  });
+  assert.equal(dash.dora.mttr_p50_s, 21600);
+});
