@@ -264,7 +264,7 @@ test("TIMING and COMPACT drop the tyre readout but never the pit cue or the dwel
 // left KM/H on the float while the LCD said KPH/MPH.
 test("paintInstruments paints SPD via HudReadouts.spdPlate (one MPH|KPH plate)", () => {
   const hud = fs.readFileSync(path.join(root, "js/ui/hud.js"), "utf8");
-  const roCtx = vm.createContext({});
+  const roCtx = vm.createContext({ AppearanceOpts: { KPH_PER_MPH: 1.609344 } });   // the mile HudReadouts reads (#11466)
   vm.runInContext(fs.readFileSync(path.join(root, "js/ui/hud-readouts.js"), "utf8") + "\n;this.RO = HudReadouts;", roCtx, { filename: absSrc("js/ui/hud-readouts.js") });
   const RO = roCtx.RO;
   assert.deepEqual({ ...RO.spdPlate(160.934, "mph") }, { n: 100, unit: "MPH" }, "one MPH plate: the digits and the unit agree");

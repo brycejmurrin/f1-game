@@ -18,6 +18,7 @@ import { ROOT } from "../helpers/root.mjs";
 import { gameSource, symbolSource } from "../helpers/game-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { carDrawVm } from "../helpers/car-draw-vm.mjs";
+import { seedDom } from "../helpers/seed-dom.mjs";
 
 const read = (name) => fs.readFileSync(path.join(ROOT, name), "utf8");
 const HUD = read("js/ui/hud.js");
@@ -57,14 +58,49 @@ test("no readout converts raw ground speed (m/s * 3.6) on its own", () => {
   }
 });
 
-// The one formatting path, as written in HudReadouts.spdDigits.
+// THE REAL SETTINGS MODULE (js/ui/appearance-opts.js) with its speed unit
+// stored as `units`: the conversion the settings sheet shows, and the one
+// km/h-per-mph constant HudReadouts reads (#11466).
+const AO_SRC = read("js/ui/appearance-opts.js");
+function loadAppearance(units) {
+  const ctx = vm.createContext({ Math, Number, String, Object, Array, JSON, isFinite, console,
+    GameStore: { store: { get: (k, d) => (k === "speedUnits" ? units : d), set() {} } } });
+  seedDom(ctx);
+  vm.runInContext(AO_SRC + "; this.AO = AppearanceOpts;", ctx, { filename: absSrc("js/ui/appearance-opts.js") });
+  return ctx.AO;
+}
+// The one formatting path, as written in HudReadouts.spdDigits, over the real AppearanceOpts.
 function loadReadouts(units) {
-  const KPH_PER_MPH = 1.609344;
-  const AO = { units: () => units, speed: (kph) => Math.round(units === "mph" ? (Number(kph) || 0) / KPH_PER_MPH : (Number(kph) || 0)) };
+  const AO = loadAppearance(units);
+  assert.equal(AO.units(), units);
   const ctx = vm.createContext({ Math, Number, Float32Array, AppearanceOpts: AO });
   vm.runInContext(RO.replace(/^const\b/gm, "var") + "; this.R = HudReadouts;", ctx);
   return { R: ctx.R, AO };
 }
+
+test("one km/h-per-mph: HudReadouts converts with AppearanceOpts' value, and js/ declares it once", () => {
+  assert.equal(typeof loadAppearance("kmh").KPH_PER_MPH, "number");
+  const decls = [];
+  const walk = (dir) => {
+    for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
+      const rel = dir + "/" + e.name;
+      if (e.isDirectory()) walk(rel);
+      else if (e.name.endsWith(".js")) {
+        for (const m of read(rel).matchAll(/\b(?:const|let|var)\s+\w+\s*=\s*1\.609344\b/g)) decls.push(rel + ": " + m[0]);
+      }
+    }
+  };
+  walk("js");
+  assert.deepEqual(decls, ["js/ui/appearance-opts.js: const KPH_PER_MPH = 1.609344"]);
+  assert.doesNotMatch(RO, /1\.609/, "hud-readouts.js holds no mile of its own");
+  // Both conversions, run: the settings sheet's AppearanceOpts.speed and the HUD's
+  // explicit-units branch of spdDigits (no AppearanceOpts.speed in that path).
+  const { R, AO } = loadReadouts("mph");
+  for (let kph = 0; kph <= 400; kph += 0.37) {
+    assert.equal(R.spdDigits(kph, "mph"), AO.speed(kph), `${kph.toFixed(2)} km/h`);
+    assert.equal(R.spdDigits(kph), AO.speed(kph), `${kph.toFixed(2)} km/h, units from settings`);
+  }
+});
 
 // THE TWO READOUTS, RUN. The HUD half is hud.js's own paintInstruments (the
 // #hud-speed-n write); the wheel half is the REAL CarDraw.drawCockpitRig
