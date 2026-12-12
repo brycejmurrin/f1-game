@@ -535,15 +535,15 @@ const TrackSurface = (function () {
         if (dist >= outerW) return floorY;
         // BERMS ON BANKED CORNERS (designer / def.berms). A catch-fence mound
         // on the OUTER (high) side only — rise peaks ~6–10 m past the edge and
-        // fades by ~22 m. Street / flatTerrain circuits skip berms; shipped
-        // defs without berms:true are unchanged.
+        // fades by ~22 m. Street / flatTerrain circuits skip berms (this branch
+        // adds none); shipped defs without berms:true are unchanged.
         if (flat || street) {
           const shelf = base - 0.12 - dist * 0.004;
           const edgeStart = outerW * 0.72;
-          if (dist <= edgeStart) return shelf + bermLiftAt(i, dist, side);
+          if (dist <= edgeStart) return shelf;
           const t = clamp01((dist - edgeStart) / Math.max(0.01, outerW - edgeStart));
           const ease = t * t * (3 - 2 * t);
-          return lerp(shelf, floorY, ease) + bermLiftAt(i, dist, side);
+          return lerp(shelf, floorY, ease);
         }
         const t = clamp01(dist / outerW);
         const ease = t * t * (3 - 2 * t);

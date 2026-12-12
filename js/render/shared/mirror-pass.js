@@ -631,6 +631,7 @@ const MirrorPass = (function () {
         const e = pipEl();
         if (e) e.hidden = !pip;
         _pipMeasureAt = -Infinity;
+        _lastW = 0; _run = 0;   // the first PiP frame draws: a cadence skip would composite the stale rear image (#11257 m3)
       }
       if (!want) {
         _run = 0;   // hidden/toggled: the recorded instance pack ages, so the next full pass must refresh it
@@ -721,47 +722,49 @@ const MirrorPass = (function () {
       sv.invViewProj = frame.invViewProj; sv.eye = frame.eye; sv.cullDist = frame.cullDist;
       sv.lite = frame.mirrorLite; sv.freezeInst = frame.mirrorFreezeInstanced;
       sv.sky = frameSky.invViewProj; sv.tune = frame.tune;
-      const cull = _q.cull;
-      frame.viewProj = _vp; frame.view = _view; frame.proj = _proj; frame.invProj = _invProj;
-      frame.invViewProj = _invVP; frame.eye = _eye;
-      frame.cullDist = sv.cullDist > 0 ? Math.min(sv.cullDist, cull) : cull;
-      frame.mirrorLite = _q.lite;
-      // Audit #8: on full, reuse last mirror instance pack every other drawn
-      // frame (cars still redraw). First drawn frame always refreshes.
-      // The cadence counts the current RUN of full passes, not every pass ever drawn: a lite/hidden/failed interval
-      // leaves b._mirMats from before it, and a global parity could freeze the first full pass onto that old pack.
-      // _run is zeroed here and only advanced after a pass that drew, so a throw or a refused begin also resets it.
-      const ie = _q.instEvery || 1;
-      // A replay seek, recovery teleport or sudden heading change can put a
-      // different stretch of track in the mirror between consecutive draws.
-      const dx = _eye[0] - _packEye[0], dy = _eye[1] - _packEye[1], dz = _eye[2] - _packEye[2];
-      const sameView = w === _packW && h === _packH && dx * dx + dy * dy + dz * dz <= 8 * 8
-        && _bx * _packBx + _bz * _packBz >= 0.985; // ~10°
-      const run = sameView ? _run : 0; _run = 0;
-      const freezeInst = !_q.lite && ie > 1 && run > 0 && (run % ie) !== 0;
-      frame.mirrorFreezeInstanced = freezeInst;
-      if (freezeInst) _instFreezeSkips++; else if (!_q.lite) _instRefresh++;
-      if (_mirTune === null || _mirTuneSrc !== sv.tune) {
-        _mirTuneSrc = sv.tune;
-        _mirTune = Object.assign(Object.create(sv.tune || null), MIRROR_TUNE);
-      }
-      frame.tune = _mirTune;
-      frameSky.invViewProj = _invVP;
-      // THE MIRROR'S OWN LAMPS (FrameLights.viewLights): frame.lights is culled
-      // for the forward camera, which ranks lamps behind it last — the very
-      // lamps this camera sees — so they flashed in and out as the car moved.
       sv.lights = frame.lights; sv.tailStart = frame.tailStart; sv.tailCount = frame.tailCount;
-      _aim[0] = _tgt[0] - _eye[0]; _aim[1] = 0; _aim[2] = _tgt[2] - _eye[2];
-      const vl = mirrorLights(frame);
-      const source = vl || frame;
-      const use = capMirrorLights(source.lights, source.tailStart, source.tailCount, !!vl) || vl;
-      if (use) {
-        frame.lights = use.lights; frame.tailStart = use.tailStart; frame.tailCount = use.tailCount;
-      }
       sv.lampCap = frame.mirrorLampCap;
-      frame.mirrorLampCap = _lampCap;   // tsl-lit's per-chunk cap for this pass (0 = uncapped)
+      // The try opens before the first write to `frame`: a throw anywhere below
+      // (mirrorLights, capMirrorLights, a draw) still restores the main camera (#11257 m1).
       let began = false;
       try {
+        const cull = _q.cull;
+        frame.viewProj = _vp; frame.view = _view; frame.proj = _proj; frame.invProj = _invProj;
+        frame.invViewProj = _invVP; frame.eye = _eye;
+        frame.cullDist = sv.cullDist > 0 ? Math.min(sv.cullDist, cull) : cull;
+        frame.mirrorLite = _q.lite;
+        // Audit #8: on full, reuse last mirror instance pack every other drawn
+        // frame (cars still redraw). First drawn frame always refreshes.
+        // The cadence counts the current RUN of full passes, not every pass ever drawn: a lite/hidden/failed interval
+        // leaves b._mirMats from before it, and a global parity could freeze the first full pass onto that old pack.
+        // _run is zeroed here and only advanced after a pass that drew, so a throw or a refused begin also resets it.
+        const ie = _q.instEvery || 1;
+        // A replay seek, recovery teleport or sudden heading change can put a
+        // different stretch of track in the mirror between consecutive draws.
+        const dx = _eye[0] - _packEye[0], dy = _eye[1] - _packEye[1], dz = _eye[2] - _packEye[2];
+        const sameView = w === _packW && h === _packH && dx * dx + dy * dy + dz * dz <= 8 * 8
+          && _bx * _packBx + _bz * _packBz >= 0.985; // ~10°
+        const run = sameView ? _run : 0; _run = 0;
+        const freezeInst = !_q.lite && ie > 1 && run > 0 && (run % ie) !== 0;
+        frame.mirrorFreezeInstanced = freezeInst;
+        if (freezeInst) _instFreezeSkips++; else if (!_q.lite) _instRefresh++;
+        if (_mirTune === null || _mirTuneSrc !== sv.tune) {
+          _mirTuneSrc = sv.tune;
+          _mirTune = Object.assign(Object.create(sv.tune || null), MIRROR_TUNE);
+        }
+        frame.tune = _mirTune;
+        frameSky.invViewProj = _invVP;
+        // THE MIRROR'S OWN LAMPS (FrameLights.viewLights): frame.lights is culled
+        // for the forward camera, which ranks lamps behind it last — the very
+        // lamps this camera sees — so they flashed in and out as the car moved.
+        _aim[0] = _tgt[0] - _eye[0]; _aim[1] = 0; _aim[2] = _tgt[2] - _eye[2];
+        const vl = mirrorLights(frame);
+        const source = vl || frame;
+        const use = capMirrorLights(source.lights, source.tailStart, source.tailCount, !!vl) || vl;
+        if (use) {
+          frame.lights = use.lights; frame.tailStart = use.tailStart; frame.tailCount = use.tailCount;
+        }
+        frame.mirrorLampCap = _lampCap;   // tsl-lit's per-chunk cap for this pass (0 = uncapped)
         began = g.mirrorBegin(frame, w, h, skip != null);   // the rear view skips the player; broadcast PiP includes its subject
         if (began) {
           drawWorldMeshes(frame, night, wet, floodEmit, false);

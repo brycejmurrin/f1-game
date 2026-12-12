@@ -1,6 +1,10 @@
 /* Apex 26 — MeshDetail: the shared geometry-refinement kit for procedural meshes (subdivide, bevel, normals,
  * simplify). Pure functions over indexed triangle meshes; no renderer, no DOM, no store. Lazy: LAZY_TRACK_BUILD
- * and TRACK_VM (so the build worker and the Node VM builds have it too). Callers gate on GfxQuality.detail().
+ * and TRACK_VM (so the build worker and the Node VM builds have it too).
+ * WIRED (production): bevel only, via fromGeom → bevel → toGeom in js/car/car-hero.js (hero-car bevels);
+ * creases / creaseEdges run inside bevel for a numeric crease spec; toGeom falls back to normals() only for a mesh
+ * with no nrm (bevel always writes one). UNWIRED: weld, unweld, subdivide, normals (as a direct call), simplify
+ * and stats are kept for a future LOD pass; test-covered only (tests/unit/mesh-detail*.test.mjs).
  *
  * MESH SHAPE (every function takes and returns this; inputs are never mutated):
  *   { positions: Float32Array(3n), indices: Uint32Array(3t),
@@ -133,8 +137,9 @@ const MeshDetail = (function () {
     return A;
   }
 
-  function attrsDiffer(m, i, j, eps, idOnly) {
-    for (const k of names(m)) {
+  // nm = names(m), computed once by the caller: this runs per weld collision and per seam edge.
+  function attrsDiffer(m, nm, i, j, eps, idOnly) {
+    for (const k of nm) {
       const a = m.attrs[k];
       if (idOnly && !a.id) continue;
       const s = a.size, d = a.data;
@@ -252,7 +257,8 @@ const MeshDetail = (function () {
   function weld(m, eps, opts) {
     const ae = opts && opts.attrEps != null ? opts.attrEps : 1e-6;
     const n = vcount(m);
-    const rep = weldCore(m.positions, n, eps || 0, (i, r) => !attrsDiffer(m, i, r, ae, false));
+    const nm = names(m);
+    const rep = weldCore(m.positions, n, eps || 0, (i, r) => !attrsDiffer(m, nm, i, r, ae, false));
     const I = new Uint32Array(m.indices.length);
     let o = 0;
     for (let t = 0; t < m.indices.length; t += 3) {
@@ -390,6 +396,7 @@ const MeshDetail = (function () {
     const E = buildEdges(tg, geo.nG);
     const { fn } = faceFrames(tg, geo.gPos);
     const cosT = Math.cos(ang * Math.PI / 180);
+    const nm = names(mm);
     const out = [];
     for (let e = 0; e < E.count; e++) {
       const f0 = E.eF0[e], f1 = E.eF1[e], a = E.eA[e], b = E.eB[e];
@@ -402,7 +409,7 @@ const MeshDetail = (function () {
       if (!hit) {
         const ca1 = cornerAt(tg, f1, a), cb1 = cornerAt(tg, f1, b);
         const ua0 = mm.indices[ca0], ua1 = mm.indices[ca1], ub0 = mm.indices[cb0], ub1 = mm.indices[cb1];
-        if ((ua0 !== ua1 && attrsDiffer(mm, ua0, ua1, 1e-6, !seams)) || (ub0 !== ub1 && attrsDiffer(mm, ub0, ub1, 1e-6, !seams))) hit = true;
+        if ((ua0 !== ua1 && attrsDiffer(mm, nm, ua0, ua1, 1e-6, !seams)) || (ub0 !== ub1 && attrsDiffer(mm, nm, ub0, ub1, 1e-6, !seams))) hit = true;
       }
       if (hit) out.push(mm.indices[ca0], mm.indices[cb0]);
     }
@@ -950,8 +957,8 @@ const MeshDetail = (function () {
       nE = 0; nH = 0;
       for (let v = 0; v < nG; v++) {
         if (!alive[v]) continue;
-        neighbours(v, nbuf);
-        for (const w of nbuf.slice()) if (w > v) offer(v, w);
+        neighbours(v, nbuf);   // offer/evaluate never call neighbours(), so nbuf is stable: no copy
+        for (let i = 0; i < nbuf.length; i++) if (nbuf[i] > v) offer(v, nbuf[i]);
       }
       let did = 0;
       while (nH && faces > target) {
@@ -985,7 +992,7 @@ const MeshDetail = (function () {
         if (err > maxErr) maxErr = err;
         did++;
         neighbours(v, nbuf);
-        for (const w of nbuf.slice()) offer(v, w);
+        for (let i = 0; i < nbuf.length; i++) offer(v, nbuf[i]);
       }
       if (!did) break;
     }
