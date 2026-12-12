@@ -175,8 +175,6 @@ test("a built pit model owns the window and the side; the def wins only boxM, li
   assert.equal(z.boxS, 3, "boxS is not geometry: the def wins");
   assert.equal(z.limitFrac, 0.2, "limitFrac is not geometry: the def wins");
   assert.equal(z.sBox, 5000 - 60, "boxM is not geometry: the def wins");
-  const src = readFileSync(join(ROOT, "js/race/pit-geom.js"), "utf8");
-  assert.match(src, /NOT honoured here/, "the comment names the subset rather than claiming every field wins");
 });
 
 test("zoneOf reads the track but never writes it", () => {

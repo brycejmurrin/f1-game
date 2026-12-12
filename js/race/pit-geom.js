@@ -270,8 +270,9 @@ var PitGeom = (function () {
   const EXIT_WALL_W = typeof TrackPit !== "undefined" && TrackPit.EXIT_WALL_W != null ? TrackPit.EXIT_WALL_W : 0.45;
 
   // Resolve the lane for a built track: absolute arc positions, the side, the
-  // width and the limit. A circuit def may override any field through
-  // `def.pitZone`; none currently does, and the defaults above are deliberately
+  // width and the limit. A circuit def may override fields through
+  // `def.pitZone` (all six without a built model, three with one, below);
+  // none currently does, and the defaults above are deliberately
   // uniform so every one of the 42 circuits has a working lane on day one.
   // Per-circuit lengths are what make pit loss vary, and they are authored later.
   function zoneOf(track) {
