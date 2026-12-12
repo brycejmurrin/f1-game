@@ -1,6 +1,7 @@
 @layer layout {
 #companion-appearance-return:not([hidden]) {
   position: fixed;
+  /* Above #hud (10) and the touch docks (--z-dock 40) it shares the screen with (#11108): --z-popup is 60. */
   z-index: var(--z-popup);
   inset-inline-start: max(.5rem, env(safe-area-inset-left));
   bottom: max(.5rem, env(safe-area-inset-bottom));
