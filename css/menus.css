@@ -1,6 +1,6 @@
 @layer components {
 /* Apex 26 — menus styles. Load order: tools/manifest.cjs CSS.
-   Measured rationale for the sizes here: docs/notes/cycle7-menus-rationale.md. */
+   Measured rationale for the sizes here: issue #11114 (comment 7639789091). */
 /* Career retains the hero treatment. Destination groups and compact wrapping
    live in menu-destinations.css; the shared title scroller contains every group. */
 #menu-buttons { display: grid; gap: calc(var(--gap) * 0.9); justify-items: center; width: 100%; }
