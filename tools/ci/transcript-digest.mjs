@@ -2,7 +2,7 @@
 // transcript-digest.mjs — many sessions' saved list_events pages → REDACTED digests that are safe to commit.
 // @doc Fetch-many digest: a manifest of sessions and their saved `list_events` pages → redacted numbers-only digests.
 // @section runner
-// @skill retro
+// @skill dispatcher
 //
 // Why: a fleet review pulls 30+ transcripts, and each time an agent re-derived per-session numbers by hand and the
 // evidence died with its container. `list_events` is an MCP tool, so no script can fetch a page: the fetch step stays

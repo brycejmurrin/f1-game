@@ -93,7 +93,7 @@ const TrackDesigner = (function () {
   const undo = [], redo = [];
   let replacementGeneration = 0, lifecycleWired = false;
   let libraryImportGeneration = 0, libraryImportPlan = null;
-  let previewT = 0, draftT = 0, confirmDel = null, msgT = 0;
+  let previewT = 0, draftT = 0, confirmDel = null, msgT = 0, msgIsHint = false;
   // savedSnap: the design as last saved or loaded unchanged from MY CIRCUITS — anything else is unsaved
   // work a load must not drop. nudge: the arrow-key run one undo entry covers.
   // checksSaid: the red/amber counts last announced through ui.msg.
@@ -154,8 +154,9 @@ const TrackDesigner = (function () {
     delete next.props;
     return next;
   }
-  function message(text, warn) {
+  function message(text, warn, hint) {
     if (!ui.msg) return;
+    msgIsHint = !!(text && hint);
     ui.msg.textContent = text || "";
     ui.msg.dataset.warn = warn ? "1" : "";
     clearTimeout(msgT);
@@ -266,7 +267,7 @@ const TrackDesigner = (function () {
     const n = (k, w) => k + " " + w + (k === 1 ? "" : "s");
     const said = verdict.red ? n(verdict.red, "red issue") + (verdict.amber ? ", " + n(verdict.amber, "warning") : "") : verdict.amber ? n(verdict.amber, "warning") : "all checks pass";
     const base = String(ui.msg.textContent || "").split(" · CHECKS: ")[0];
-    message((base ? base + " · " : "") + "CHECKS: " + said, base ? ui.msg.dataset.warn === "1" : verdict.red > 0);
+    message((base ? base + " · " : "") + "CHECKS: " + said, base ? ui.msg.dataset.warn === "1" : verdict.red > 0, base && msgIsHint);
   }
 
   // ── edits ─────────────────────────────────────────────────────────────────
@@ -619,7 +620,7 @@ const TrackDesigner = (function () {
     canvasTool();
     refreshControls();
     if (ui.coach) dismissCoach(false);
-    if (tool !== was && built && design) message(toolHint());
+    if (tool !== was && built && design) message(toolHint(), false, true);
   }
   function setMode(name) {
     if (workspace) workspace.remember();
@@ -635,7 +636,7 @@ const TrackDesigner = (function () {
     canvasTool();
     refreshControls();
     if (ui.coach) dismissCoach(false);
-    if (built && design) message(toolHint());
+    if (built && design) message(toolHint(), false, true);
     return mode;
   }
   /** Unsaved work about to be replaced → one UNDO away, and kept under
@@ -1026,6 +1027,7 @@ const TrackDesigner = (function () {
     if (workspace) workspace.remember();
     if (pane !== "library" && pane !== "howto") pane = "design";
     if (pane !== "library") confirmDel = null;
+    if (pane !== "design" && msgIsHint) message(""); // a mode hint belongs to the DESIGN pane (#11128)
     if (root) root.dataset.pane = pane;
     ui.workspaceSelect.value = pane;
     for (const [b, p, id] of [[ui.tabDesign, ui.paneDesign, "design"], [ui.tabLib, ui.paneLib, "library"], [ui.tabHow, ui.paneHow, "howto"]]) {

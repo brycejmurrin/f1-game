@@ -37,3 +37,33 @@ test("stacked tall Garage options pane pads its end like the paired one (last ro
   assert.match(decl(carsetup, '#cs-inner[data-pair="on"] #cs-options', "padding") || "",
     /calc\(var\(--pad\) \* 0\.5\) 0$/, "the paired end pad this mirrors");
 });
+
+// #11127 — Settings selects clipped their values under the fixed 8rem lock (~120px of text room at 852x393:
+// FLOATING WHEEL, HELMET CAMERA, SHORT RAYS, FOLLOW LIVERY, PREVIEW CUTOUT GUIDE). A select is now AT LEAST 8rem
+// and grows to its longest option up to the row; a cycle input keeps the fixed 8rem chevron column.
+test("#11127 the shared Settings select is a floor, not a fixed 8rem", () => {
+  const SHARED = ".set-row > div > :is(select, input:where([data-setting-cycle]))";
+  const SELECT = ".set-row > div > select";
+  const CYCLE = ".set-row > div > input:where([data-setting-cycle])";
+  for (const prop of ["width", "flex", "min-width"]) {
+    assert.equal(decl(controls, SHARED, prop), null, `the shared select+cycle rule must not set ${prop} (it locked selects to 8rem)`);
+  }
+  assert.equal(decl(controls, SELECT, "width"), "auto", "the select sizes to its longest option, not a fixed 8rem");
+  assert.equal(decl(controls, SELECT, "min-width"), "min(8rem, 35vw)", "short-valued rows keep the 8rem chevron column");
+  assert.doesNotMatch(decl(controls, SELECT, "min-width"), /%/,
+    "a % floor is cyclic: the cluster's intrinsic width drops it and the select overflows its chevrons");
+  assert.equal(decl(controls, SELECT, "max-width"), "100%", "a long value is capped by the row, never past it");
+  assert.equal(decl(controls, SELECT, "flex"), "0 1 auto", "the basis is the content, not 8rem");
+  assert.equal(decl(controls, CYCLE, "width"), "8rem");
+  assert.equal(decl(controls, CYCLE, "flex"), "0 1 8rem");
+});
+
+/* #11132 G537 — the ▾/▴ accordion caret (summary::before) sat flush on its label ("▾HUD · ON…"). */
+test("settings accordion caret ::before keeps a gap before its label (G537)", () => {
+  const sel = /details > summary::before$/;
+  // One rule list carries both carets: the Settings fold (pm-group, "▾HUD · ON…") and the race-settings body.
+  const m = controls.filter((r) => sel.test(r.selector) && /#rs-body/.test(r.selector)
+    && /#pmsettings-inner \.pm-group/.test(r.selector) && !/\[open\]/.test(r.selector))
+    .map((r) => r.decls.get("margin-inline-end")).find(Boolean);
+  assert.ok(m && !/^0(px|em)?$/.test(m), "caret margin-inline-end set: " + m);
+});

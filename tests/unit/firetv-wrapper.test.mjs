@@ -17,6 +17,20 @@ test("the committed wrapper meets the TV contract", () => {
   assert.deepEqual(checkFiretv(real), []);
 });
 
+// #11163 m1: the offline page's retry button must reload the same URL the wrapper boots (server.url).
+const OFFLINE = "apps/firetv/www/offline.html";
+const retryUrl = (html) => (html.match(/location\.replace\("([^"]+)"\)/) || [])[1];
+const serverUrl = (json) => JSON.parse(json).server?.url;
+
+test("the offline retry URL equals capacitor.config.json server.url", () => {
+  const offline = real(OFFLINE).toString("utf8");
+  const config = real(CONFIG).toString("utf8");
+  assert.ok(retryUrl(offline), `${OFFLINE}: no location.replace("…") retry URL`);
+  assert.equal(retryUrl(offline), serverUrl(config), `${OFFLINE} retry URL must equal ${CONFIG} server.url`);
+  const drifted = offline.replace(retryUrl(offline), "https://example.invalid/f1-game/");
+  assert.notEqual(retryUrl(drifted), serverUrl(config), "a drifted retry URL must not match");
+});
+
 test("pngSize reads IHDR and refuses non-PNG bytes", () => {
   assert.deepEqual(pngSize(real(BANNER)), { width: 320, height: 180 });
   assert.equal(pngSize(Buffer.from("not a png at all, really not")), null);

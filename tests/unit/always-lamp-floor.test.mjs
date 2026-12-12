@@ -16,9 +16,9 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 
-function load(lt) {
+function load(lt, clock = { ms: 1000 }) {
   const ctx = {
-    performance: { now: () => 1000 },
+    performance: { now: () => clock.ms },
     Math, Float32Array, Uint32Array, Array, Object,
     LightKnobs: { LT: { lampWarmup: 0, lampFlicker: 0, ...lt } },
     PerfGov: { tier: () => 0 },
@@ -56,4 +56,23 @@ test("night always-on keeps lampLevel when above floor", () => {
   const frame = {};
   FL.setFrameLights(frame, track, [], [0, 1.2, 0], 0.26, [0, 0, 1], 0, always);
   assert.equal(frame.lights[3], 2 * 0.26);
+});
+
+test("day frames with always-on lamps still let the day-to-night switch-on warm up (#11164 m3)", () => {
+  const clock = { ms: 1000 };
+  const FL = load({ lampLevel: 1, alwaysLampFloor: 0.13, lampWarmup: 1, lampWarmupDim: 0.3 }, clock);
+  const always = oneLamp.slice();
+  const track = { _lights: oneLamp.slice(), _alwaysLights: always };
+  const frame = {};
+  for (let i = 0; i < 600; i++, clock.ms += 1000 / 60)   // 10 s of day: only the tunnel set
+    FL.setFrameLights(frame, track, [], [0, 1.2, 0], 1, [0, 0, 1], 0, always);
+  FL.setFrameLights(frame, track, [], [0, 1.2, 0], 1, [0, 0, 1], 0);   // night: the floods switch on
+  const first = frame.lights[3];
+  for (let i = 0; i < 900; i++) {   // 15 s on: past the 8 s ramp
+    clock.ms += 1000 / 60;
+    FL.setFrameLights(frame, track, [], [0, 1.2, 0], 1, [0, 0, 1], 0);
+  }
+  const settled = frame.lights[3];
+  assert.ok(settled > 0, `floods lit (${settled})`);
+  assert.ok(first < settled * 0.9, `the switch-on frame runs dim, then ramps (${first} -> ${settled})`);
 });

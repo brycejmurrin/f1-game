@@ -26,7 +26,7 @@ Required keys: `id` (= filename), `name`, `gp`, `country`, `night`, `theme`,
 `barrier`, `cityStyle`), `bridges`, `elevations`. The annotated def with every field →
 [references/schema.md](references/schema.md).
 
-The dressing is NOT a def key. It is a second file — the `scenery(api)` closure
+The dressing is not a def key, because the engine fetches it lazily per build. It is a second file — the `scenery(api)` closure
 lives in `js/circuits/scenery/<id>.js` as
 `(window.TrackScenery = window.TrackScenery || {})["<id>"] = function (api) {…}`
 and is fetched per build (`LAZY_SCENERY` in `tools/manifest.cjs`). A circuit is
@@ -41,6 +41,6 @@ Coordinates are +Y up, arc position `s` in metres (0 → `track.total`), lateral
 ## Load on demand
 
 - Every def field, annotated → [references/schema.md](references/schema.md).
-- Add/edit workflow and the measured gotchas → [references/workflow.md](references/workflow.md). Start at its step 0: check the id is not already registered (madrid is). A NEW circuit is the def + `scenery/<id>.js` + a `tests/data/def-factory-golden.json` row, its id appended LAST in `CIRCUITS` (steps 1-2).
+- Add/edit workflow and the measured gotchas → [references/workflow.md](references/workflow.md). Start at its step 0: check the id is not already registered (madrid is). Step 2 lists every file a new circuit touches; the roster-count tests fail loudly if one is missed. A NEW circuit is the def + `scenery/<id>.js` + a `tests/data/def-factory-golden.json` row, its id appended LAST in `CIRCUITS` (steps 1-2).
 - The in-game TRACK DESIGNER (`js/editor/`: custom circuits, share codes, the WYSIWYG validator, themes/props) → [references/editor.md](references/editor.md).
-- Siblings: corner/grade diagnosis → agent-view; a realism or grounding pass → survey-track; props → scenery-dress.
+- Headless verdict for any def edit: `node tools/track/audit-circuit.cjs <id> --json` runs verify, float, clip, coplanar, props and ground in one call, against the baselines named in workflow.md.

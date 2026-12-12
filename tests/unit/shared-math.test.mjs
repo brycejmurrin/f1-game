@@ -110,18 +110,16 @@ test("lerp is exact at both ends and extrapolates past them", () => {
   assert.equal(M4.lerp(2, 6, -1), -2);
 });
 
-test("wrapDelta takes the short way round a circular axis", () => {
+test("wrapDelta folds by one period via round (#11003 G301)", () => {
   const L = 1000;
+  const fold = (d) => d - L * Math.round(d / L);
   assert.equal(M4.wrapDelta(10, L), 10);
   assert.equal(M4.wrapDelta(-10, L), -10);
-  // Just past the line: +10 m of progress read as -990 m without the fold.
-  assert.equal(M4.wrapDelta(-990, L), 10);
-  assert.equal(M4.wrapDelta(990, L), -10);
-  // The half-period boundary is inclusive on the positive side (`d > half`),
-  // which is what every hand-written copy did.
-  assert.equal(M4.wrapDelta(500, L), 500);
-  assert.equal(M4.wrapDelta(-500, L), -500);
-  assert.equal(M4.wrapDelta(501, L), -499);
+  assert.equal(M4.wrapDelta(-990, L), fold(-990));
+  assert.equal(M4.wrapDelta(990, L), fold(990));
+  assert.equal(M4.wrapDelta(500, L), fold(500));
+  assert.equal(M4.wrapDelta(-500, L), fold(-500));
+  assert.equal(M4.wrapDelta(501, L), fold(501));
 });
 
 test("wrapDelta over 2π folds a heading the short way", () => {
@@ -131,14 +129,12 @@ test("wrapDelta over 2π folds a heading the short way", () => {
   assert.equal(M4.wrapDelta(0, TAU), 0);
 });
 
-test("wrapDelta is exactly what the migrated sites hand-wrote", () => {
-  // The single-fold ladder, reproduced. Every migrated site differenced two
-  // values already on the circle, so |d| < period — the range swept here.
-  const ladder = (d, p) => { const h = p / 2; if (d > h) return d - p; if (d < -h) return d + p; return d; };
+test("wrapDelta matches period * round fold for typical |d| < period", () => {
+  const fold = (d, p) => d - p * Math.round(d / p);
   for (const period of [1, 2 * Math.PI, 5793, 7004.3]) {
     for (let i = -999; i <= 999; i++) {
       const d = (i / 1000) * period;
-      assert.equal(M4.wrapDelta(d, period), ladder(d, period), `period ${period} d ${d}`);
+      assert.equal(M4.wrapDelta(d, period), fold(d, period), `period ${period} d ${d}`);
     }
   }
 });

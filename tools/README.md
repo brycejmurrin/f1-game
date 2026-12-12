@@ -31,6 +31,7 @@ Local glTF validation and approval-gated zero-spend procedural Blender room draf
 | Tool | Does | Suggested skill |
 |---|---|---|
 | **assets/gltf-check.mjs** | Validate local glTF/GLB assets, resource containment and budgets; optionally deduplicate into a separate GLB. | asset-pack |
+| **assets/mat-lockstep.mjs** | MAT-id lockstep: TrackGeom.MAT vs bake CLI MAT/MAT_LAYERS/SCALES vs runtime MAT_LAYERS vs manifest. | asset-pack |
 | **assets/procedural-room.py** | Build zero-spend Blender room drafts, mesh-derived plans and approval-gated glTF exports. | asset-pack |
 
 ### `tools/`
@@ -98,6 +99,7 @@ Shared harnesses and helpers other tools load: git, fs, process, VM and browser 
 | **lib/frame-fleet.mjs** | Pure FLEET half of frame-report.mjs: compact per-circuit reports, worst-frame summary, and the old-vs-new diff. | — |
 | **lib/frame-math.mjs** | Pure framing math for frame-report.mjs: projection, ray-cast vs boxes/terrain, occlusion, horizon, motion, flags. | — |
 | **lib/frontmatter.mjs** | One `splitFrontmatter(text)` for skills, agent cards and rules; LF or CRLF, block closed by `---` on its own line. | — |
+| **lib/function-crossings.mjs** | Ranks a file's top-level functions by boundary crossings, for extract-module.mjs --rank. | — |
 | **lib/game-vm-pool.cjs** | Pool of game-vm contexts in worker threads: one circuit's probe per worker, JSON back — assertions stay in the parent. | — |
 | **lib/game-vm.cjs** | Boots js/game.js + `__apex` in a Node VM (renderer/DOM stubbed); `createGame({track})` drives physics, no browser. | — |
 | **lib/gate-receipt.mjs** | Gate receipts under artifacts/{merge,ready}-gate/<pr>.json: a gate writes one as a local record; no hook reads it. | steward |
@@ -160,7 +162,10 @@ The test runner and the release pipeline: what to run, how to run it in the back
 | **ci/branch-audit.mjs** | Verdicts for branches with no PR and no commit in 48 h: ancestry, merge-tree, line presence, CI (--all: every branch). | check-changes |
 | **ci/brief.mjs** | Worker brief: render from a JSON spec, lint a hand-written one (STOP AT, TIP), refuse a duplicate launch. | — |
 | **ci/bump-cache.mjs** | Deploy-time content hashing of a STAGED shell (`--apply --at N --root _site`); `--check` in the repo asserts `?v=dev`. | check-changes |
+| **ci/carve-gate.mjs** | Gardener carve gate: deploy tip green, ≤10 ready/land PRs, no other Gardener PR, open-PR file overlap. | gardener |
 | **ci/change-kind.mjs** | PR diff kind: docs-only, css-only (plus prose), or code — step-level skips, never a pull_request paths filter. | — |
+| **ci/check-state.mjs** | PR-body verification state: newest tooling-fast log verdict (fresh or stale vs HEAD) + browser groups not run. | check-changes |
+| **ci/check-status.mjs** | /check status: PR state, head pushed/dirty, the = ci line, the gate status, newest local log verdict, live. | check |
 | **ci/ci-watch.mjs** | Watches a SHA's or `--pr N`'s CI (`--pages` too); a line per job, `--tests` a red's tests + tail; `= ci <verdict>`. | steward |
 | **ci/claude-agents.mjs** | Claude Code CLI adapter, reads only: auth status, the remembered cloud-address registry and local session reads. | — |
 | **ci/closing-refs.mjs** | Lists closing keywords (fix/close/resolve #N) in a PR body whose target is an open PR; ship-pr refuses on any (#5929). | ship |
@@ -173,6 +178,7 @@ The test runner and the release pipeline: what to run, how to run it in the back
 | **ci/gh-comments.mjs** | Issue reader: title, labels, body, the K newest comments, linked PRs; or comments since T (`--decision`: Bryce's). | steward |
 | **ci/guards-report.mjs** | Names EVERY failing guard in a `node --test` TAP log with its fix command (efficiency review 2026-10-30, finding 4). | — |
 | **ci/guards-verdict.mjs** | Commit-gate verdict cache for test:guards (#2889 slice 1). | check-changes |
+| **ci/handoff-check.mjs** | Handoff pre-check: origin branch head == local HEAD, and the PR body's one handoff fence names that head. | handoff |
 | **ci/job-log.mjs** | Reads job logs by job id or `--run <id>`: failing tests + tail, or `--grep <re>` lines, timestamps stripped. | steward |
 | **ci/lib/brief-from-issue.mjs** | A launch spec (brief.mjs render's JSON) derived from an issue's GitHub state: the planner's body shape is the brief. | — |
 | **ci/lib/bus-routing.mjs** | Validate orchestrator bus destinations and match exact successor addresses. | — |
@@ -191,14 +197,17 @@ The test runner and the release pipeline: what to run, how to run it in the back
 | **ci/playwright-occupancy.mjs** | Classifies process-table lines for Playwright occupancy — the MCP lock oracle; an idle server is not busy. | check-changes |
 | **ci/poll-live-shell.mjs** | Poll github.io until the live shell matches this deploy, a newer train | — |
 | **ci/pr-line.mjs** | One line per PR in any state (head, draft/ready/merged/closed, mergeable, labels, merged_at), `--files` its paths. | steward |
+| **ci/pr-review-read.mjs** | Reviewer's one-call PR read: head sha, state, labels, changed files, check-run tally (failed names) and the body. | challenge |
 | **ci/pr-wait.mjs** | Explain one PR's current wait from bounded GET evidence, without polling or changing GitHub. | steward |
 | **ci/prune-branches.mjs** | Lists or deletes merged/absorbed branches with no open PR; --also verdicts are archived to refs/archive/* first. | check-changes |
 | **ci/ready-gate.mjs** | Pre-flip gate: open draft, Plan closed, Structural guards or the local tooling-fast stamp green on the tip, memory ok. | steward |
+| **ci/rebless-baseline.mjs** | Re-bless menu-baseline goldens from a CI run: list moved -actual/-diff to review, --apply copies them. | css-play |
 | **ci/remote-group.mjs** | One test:* browser group on 4 llvmpipe runners (browser-group.yml), time-packed shards; line per shard, then `= group`. | check-changes |
 | **ci/run-group.mjs** | Runs every node `npm run test:<group>` from tests/groups.json; `--skip-tf` drops what the guards shards ran. | — |
-| **ci/sentinel-reconcile.mjs** | PR sentinel reconcile: one line per PR (head, state, labels, CI verdict, merged_at) from one pull GET + ci-watch. | dispatcher |
+| **ci/sentinel-reconcile.mjs** | PR sentinel reconcile: one line per PR (head, state, labels, CI verdict, merged_at) from one pull GET + ci-watch. | fleet |
 | **ci/session-status.mjs** | Prints the branch's handoff block (sessions, commits, dirty/unpushed, verdicts, live run); `--pr` adds live PR state. | check-changes |
 | **ci/session-transcript.mjs** | Digest saved `list_events` pages into a timeline: prompts, replies, commands, MCP calls, subagents, errors. | steward |
+| **ci/shepherd-state.mjs** | PR shepherd cycle helper: unreviewed green drafts, record a reviewed head, gate one PR (ready-gate + merge-gate). | fleet |
 | **ci/ship-pr.mjs** | Runs ready-gate on a draft PR; on a pass prints the two `gh api` REST calls that land it, or makes them (--apply). | ship |
 | **ci/sweep-shards.mjs** | Deterministic measured-time packing for the geometry sweep CI matrix. | — |
 | **ci/sync-pr.mjs** | Syncs a PR branch to the deploy tip (fetch, merge, verify). Without --push: no push, HEAD left on sync-pr-<branch>. | check-changes |
@@ -221,6 +230,8 @@ The session side of the phone bridge (skill phone-bridge): read-only watchers of
 | Tool | Does | Suggested skill |
 |---|---|---|
 | **bridge/overlay.mjs** | Phone-bridge overlay: a `dom` reply's element boxes drawn over a `snap` JPEG as one SVG, from files or the issue. | phone-bridge |
+| **bridge/send.mjs** | Phone-bridge sender: posts one `apex-cmd` fence (with the driver `by`) and, with --wait, prints its OWNER `apex-result`. | phone-bridge |
+| **bridge/snap-decode.mjs** | Phone-bridge snap decoder: a `snap` reply's `value.jpeg` data URL written out as a .jpg, from a file or the issue. | phone-bridge |
 | **bridge/watch.mjs** | Phone-bridge watcher for Monitor: one line per new OWNER `apex-result`/hello; rate-limit backoff; never posts. | phone-bridge |
 
 ### `tools/check/`
@@ -240,6 +251,7 @@ Static guards over the source — a red exit here is a defect, not a report.
 | **check/ai-spread.mjs** | AI-only race field spread: gaps to the leader at P2/P5/P10/last per lap, lapped cars, lap-time consistency. | ai-racecraft |
 | **check/ai-strategy-census.mjs** | The AI field's tyre strategy over a whole race with TYRE WEAR real: stop counts, stints, compounds, stop reasons. | ai-racecraft |
 | **check/ai-stuck.mjs** | AI stuck / rescue census: per-car stuckT episodes and rescue teleports over N seeds (VM, AI-only). | ai-racecraft |
+| **check/ai-tactics-ab.mjs** | AI racecraft A/B: ai-tactics on N circuits x seeds vs a saved baseline; median deltas of contact, swaps, stuck. | ai-racecraft |
 | **check/ai-tactics.mjs** | AI racecraft over N laps: intervals in s, stuck-behind-slower, attack conversion, swap-backs (+ --mode human). | ai-racecraft |
 | **check/audio-test.cjs** | Objective engine-audio pitch test — we cannot listen headless, so it measures the synthesised pitch instead. | audio-debug |
 | **check/bloat-scan.mjs** | Size report for slim-bloat: ratchets.json line-ceiling slack, SKILL.md / agent line counts. `--json`; never edits. | slim-bloat |
@@ -249,6 +261,7 @@ Static guards over the source — a red exit here is a defect, not a report.
 | **check/check-gctx.mjs** | Holds `types/game-ctx.d.ts` to the real `G` façade and every module's use of `G` to the `.d.ts` (espree, optional tsc). | check-changes |
 | **check/check-js-types.mjs** | Type-checks the JS files that opt in with `// @ts-check` (JSDoc + the repo's local tsc, noEmit). | check-changes |
 | **check/check-physics.mjs** | Physics stability probes: `check-physics.mjs <bank\|grip\|roadfollow\|steer>` — no-NaN, forward motion, steering authority. | tune-physics |
+| **check/compound-rule-probe.mjs** | Two-compound rule probe (VM): race N laps, optional second compound, finishRace(); DSQ/penalty lines + stints. | race-weekend |
 | **check/corner-speeds.mjs** | Per-corner apex and minimum speeds from a headless VM lap, against cited real 2025 pole-lap minimums. | tune-physics |
 | **check/defend-duel.mjs** | Staged two-car duels on a straight: defendPull ON vs OFF, same cell both arms (`--track --fracs --gaps --dxs --pair`). | ai-racecraft |
 | **check/destructure-usage.mjs** | Fails when a file destructures a name its script-global provider does not export (a dropped name after a rebase). | slim-bloat |
@@ -264,20 +277,24 @@ Static guards over the source — a red exit here is a defect, not a report.
 | **check/lod-kinds.mjs** | Lint the shared LodSelect kinds and asset-pack model references. | — |
 | **check/merge-hygiene.mjs** | Keep ratchets.json + groups.json one-entry-per-line and stably sorted; `--check` (default) / `--fix`. | check-changes |
 | **check/occlusion-estimate.mjs** | How much would occlusion culling save? Exact software visibility per 72 m cell, no GPU. | renderer-debug |
+| **check/physics-ab-sweep.mjs** | One-parameter physics A/B (VM): player-dyn skidpad rows per value x CAR WEIGHT and a yaw/uF/uR/aF/aR delta table. | tune-physics |
 | **check/physics-oracle.mjs** | Golden physics traces (VM): raw-double per-step player state + track queries for the apex-26 TypeScript port gate. | tune-physics |
 | **check/physics-tune-sweep.mjs** | How DRIVEABLE is each notch of each handling slider? Drives the real DOM slider, then a curvature-fed closed-loop lap. | tune-physics |
 | **check/player-dyn.mjs** | Player vehicle-dynamics bench (VM): braking, accel, skidpad, step steer, trail-brake, lift-off, power-on, flick. | tune-physics |
 | **check/quali-calibrate.mjs** | Qualifying calibration (VM): measures solo flying laps and writes `tests/data/quali-calibration.json`. | race-weekend |
 | **check/quick-validate.mjs** | Fast refactor gate: boots the game once and probes the critical paths (globals, race, physics, lighting) in ~30-60 s. | check-changes |
 | **check/ratchets.mjs** | Size ratchets: ratchets.json + ratchets.d/ deltas. `--check`, `--update`, `--fold`, `--json`, `--base`, `--failing`. | — |
+| **check/route-subset.mjs** | Routing A/B subset: copies named skills' phone.json rows + their near neighbours into scratch/route-prompts.json. | agent-config |
 | **check/scan-globals.mjs** | Derives the REAL global-reference graph of the IIFE build (espree/eslint-scope): assigns, eval-time reads, edges. | check-changes |
 | **check/shader-validate.mjs** | glslang over the GLX GLSL ES 3.00 shaders, naga (advisory) over the WGX WGSL; offline, skips LOUDLY without the binary. | renderer-debug |
 | **check/shell-ids.mjs** | Every element id the JS looks up must exist: shell, runtime-created, or reported as dynamic. `--json`. | check-changes |
+| **check/skill-budget.mjs** | Skill description budget report: words/chars per skill, the always-on totals and headroom vs agent-config-budgets.json. | agent-config |
 | **check/skill-routing-eval.py** | Routes the phone.json prompts through the REAL skill set via `claude -p`; scores which skill fired (correct/wrong/none). | agent-config |
 | **check/track-oracle.mjs** | Golden track-query grid (VM): Tracks.sample/banking/onKerb/wallAt/inPitLane as raw doubles for the apex-26 port gate. | agent-view |
 | **check/tree-counts.mjs** | Counts behind the `tree` ratchets: CSS classes/spacing/colour, shell nodes, bare catches, waits, sleeps. `--offenders`. | — |
 | **check/trim-comments.mjs** | Strips dividers, closed banners and loc pointers; `--headers` shortens headers; `--narrative` needs explicit paths. | slim-bloat |
 | **check/twin-fidelity.mjs** | Mutation gate: each tests/data/mutants.json row must redden its declared tests (weekly: twin-fidelity-weekly.yml). | — |
+| **check/vm-loader-hunt.mjs** | VM loader hunt: tests/helpers + tests/unit files that name a js/ file, and whether each mentions the missing global. | check-changes |
 | **check/vm-portable.mjs** | Which specs `tests/helpers/vm-page.js` could run under `node --test`: per-spec blocking calls + a portable count. | — |
 | **check/vstd-lint.mjs** | REPORT, not a gate: lists every `.speed`-vs-literal comparison, always exits 0. The gate is tests/unit/vstd-invariant. | tune-physics |
 | **check/workflow-lint.mjs** | actionlint + zizmor over .github/workflows, offline; skips LOUDLY (fails under --require) without the binary. | check-changes |
@@ -344,6 +361,7 @@ Agent-facing generated pages: the coverage table, the hook index and the static 
 |---|---|---|
 | **docs/gen-agent-index.mjs** | Regenerates the agent index and hook page (`--check`), plus a local impact report. | agent-view |
 | **docs/gen-coverage-table.mjs** | Builds the per-file coverage page (artifacts/, never committed) from each suite's header or groups.json note. | check-changes |
+| **docs/hunt-note.mjs** | Runtime-hunt note skeleton: header, Method, impact-ranked findings table and Hand-off block. | runtime-hunt |
 | **docs/knowledge-gc.mjs** | docs/notes retention: lists uncited notes; `--apply` archives them and repoints links; `--index`; `--move`. | slim-bloat |
 
 ### `tools/shot/`
@@ -392,10 +410,12 @@ Headless observation of the running game: framed screenshots, one-expression eva
 | **shot/loading-probe.mjs** | Tap RACE! headless; record preparation, garage, flyby and first presented race frame. `--settle ms --invalidate`. | — |
 | **shot/motion-capture.mjs** | Records a driven clip via `recordVideo` (headless rAF is frozen), extracts frames, scores per-frame flicker. | playwright-probe |
 | **shot/pit-shots.mjs** | Pit-lane shot set, one boot per circuit: entry, exit, lane overview and each team's box, from the resolved geometry. | playwright-probe |
+| **shot/policy-run.mjs** | Closed-loop policy runner (VM): seeded reset, world() → act() until done; prints off-track entries, laps, cuts. | agent-view |
 | **shot/probe-page.mjs** | Probe helpers: reduced-motion init, backend pick, garage open/settle, soft/#game CDP shot. | — |
 | **shot/profile-gameloop.mjs** | Headless V8 CPU profile of the game loop → a `.cpuprofile` for Chrome DevTools. | playwright-probe |
 | **shot/publish-evidence.mjs** | Packages generated evidence with provenance and publishes checksum-verified GitHub Release assets outside Git history. | — |
 | **shot/replay-camera-probe.mjs** | Offline-fixture live-render camera discontinuity probe across replay entry, seek, follow, exit and reentry. | f1-animation-cameras |
+| **shot/replay-probe-summary.mjs** | Summarise a replay-camera-probe result per phase: boundary eye jump, max/median step, failures; no browser. | f1-animation-cameras |
 | **shot/repro-shot.mjs** | Render a player's exact frame from an `__apex.repro()` blob. Its COCKPIT output is WRONG — read the header. | playwright-probe |
 | **shot/run-capture-request.mjs** | Validate bounded CI requests and run native captures plus portable gallery export without shell interpolation. | — |
 | **shot/scenery-source-hash.cjs** | Fingerprint all scenery geometry/build inputs used by the named screenshot catalog. | — |
@@ -403,6 +423,7 @@ Headless observation of the running game: framed screenshots, one-expression eva
 | **shot/shot-jobs.mjs** | Pure helpers for shot.mjs: CLI/batch job parse, output format, track grouping. | — |
 | **shot/shot-survey.mjs** | Multi-track shot survey CLI (job backend): track-session boots, resume, progress/findings JSON. | survey-track |
 | **shot/shot.mjs** | One Chromium session for one or many framed shots (`--batch`); JPEG/raster modes for cheaper sweeps. | playwright-probe |
+| **shot/steer-triage.mjs** | Steer triage: from one `__apex.inputState()` JSON, the source `Input.steer()` picks and the symptom reference. | input-controls |
 | **shot/track-session.mjs** | Persistent track session (`--serve`): boot once, then JSON-line shot/eval/track/sheet/diff ops in seconds each. | survey-track |
 | **shot/visor-lab-export.mjs** | Copy the committed Visor Lab authoring files and the game's visor runtime into an existing Site checkout. | — |
 | **shot/wx-grid.mjs** | Weather×time 24-cell grid + luminance.json (6 weathers incl. storm × 4 TOD). One Chrome boot; --track --turn. | playwright-probe |
@@ -447,6 +468,7 @@ Renderer and GPU probes — GLX, WGX, TLX, and the adapter census.
 | Tool | Does | Suggested skill |
 |---|---|---|
 | **gfx/batch-visible-probe.mjs** | Read-only probe: is one instanced scenery batch (cota yellow tecpro) submitted and lit-visible on software or hardware. | — |
+| **gfx/black-frame-check.mjs** | Black-frame check: prints the #game-soft luma + glCaps.lost page expression; judges its saved reply. | runtime-hunt |
 | **gfx/census-verdict.mjs** | Reads one image's census + four game-check JSONs, prints the Verdict rows and fails on what the game reported. | renderer-debug |
 | **gfx/chunk-reach.cjs** | How much chunked scenery a pass reaches, counted headlessly: re-bins triangles into 72 m cells like `createChunkedMesh`. | — |
 | **gfx/chunk-share-census.mjs** | Do adjacent chunks share a lamp list? Per baked `LampChunks` table: empty chunks, adjacent-equal pairs, longest run. | renderer-debug / lighting-tuner |
@@ -494,24 +516,31 @@ Circuit geometry and scenery: the build guard, the baseline-gated audits, the su
 | **track/ground-audit.cjs** | Buried/unsupported/coplanar gates by count and named prop id, advisory footprint warnings; `--why --json`, `--shots`. | scenery-dress |
 | **track/import-circuit-path.mjs** | Projects a `bacinger/f1-circuits` GeoJSON feature into a circuit def's `path`; `--self-check` diffs committed traces. | new-track |
 | **track/kerb-inventory.cjs** | Every red/white kerb-looking element per circuit: drawn where, onKerb or grass, walled or not (#7703). | scenery-dress |
+| **track/lap-grade.cjs** | Steepest-grade top N and worst terrain-over-road (`groundY().overRoad`) over a lap or a frac window; VM, no browser. | agent-view |
 | **track/line-audit.mjs** | Audits the baked racing line on real circuits: slope, clamp time, corner-time / lap-time gains, tighter corners. | agent-view |
 | **track/measure-props-over-road.mjs** | Prop geometry on/above the racing line for ONE track; JSON report, `--shots` writes PNGs to `artifacts/tmp/`. | scenery-dress |
 | **track/merge-surveyor.mjs** | The track-surveyor hand-back: scope check, merge --no-ff, verify-track, worktree remove; --dry-run prints the plan. | survey-track |
+| **track/new-circuit-checklist.mjs** | New-circuit checklist: def + scenery pair, rosters, geojson, flag, golden hash, baselines; --capture-golden. | new-track |
 | **track/official-corners.cjs** | Fits the F1 timing outline (FastF1's MultiViewer source) onto the built centreline; places each official turn number. | survey-track |
 | **track/props-tris.cjs** | Per-circuit props triangles after hidden-face strip + vertex compaction; proves compaction render-identical. | scenery-dress |
 | **track/refresh-f1-circuit-reference.mjs** | Explicit maintenance tool that refreshes the offline F1 circuit reference data; tests never call it or the network. | new-track |
 | **track/rotate-markings.cjs** | Rotates each circuit's `turns` onto a corrected start line by the scenery arc shift, then re-sorts (`--write` applies). | new-track |
+| **track/scenery-shift.cjs** | Print a circuit's sceneryStartFrac and _sceneryShift; convert a frac between scenery and racing frames. | scenery-dress |
+| **track/scenery-triage.cjs** | One-call scenery triage: audit-circuit, then float/ground --why and each emitting js/ line with source. | scenery-dress |
 | **track/startline-probe.cjs** | Checks that can FAIL a `startFrac`: \|k\| at s=0 (120 m mean, ±40 m max), the 24-slot grid span, first apex hand. | agent-view |
 | **track/startline-snap.cjs** | Derives `startFrac` from a real start/finish coordinate: projects into the def's `path`, snaps to the nearest segment. | new-track |
 | **track/stitch-osm-ring.mjs** | Stitches OpenStreetMap `highway=raceway` ways into ONE closed ring for import-circuit-path.mjs. | new-track |
 | **track/survey-gallery-lib.cjs** | Shared helpers for build-gallery / survey-gallery-page: survey branch list, raw GitHub URLs, git blobs. | — |
 | **track/survey-gallery-page.cjs** | Offline circuit gallery: pre-rendered captures, native circuit navigation and recipe downloads. | — |
+| **track/survey-packet.mjs** | Survey-track packet: scaffolds scratch/survey-track/<id>/evidence.json and prints the track-surveyor prompt. | survey-track |
 | **track/survey-track.mjs** | One-command circuit survey: aerial/orbit/driver-eye shots per spot plus a flagged ground-profile probe; `--oblique`. | survey-track |
 | **track/surveyor-scope.mjs** | Hand-back scope check: lists files a track-surveyor branch changed outside its circuit pair (exit 1 if any). | survey-track |
 | **track/track-accuracy-validator.mjs** | Shape-error maths (per-circuit `shapeBound`, global fallback, `signedArea`, …) for the circuit-accuracy tests. | new-track |
 | **track/track-model-usage.cjs** | Browser-free track VM report of packed model lookups, recorded placements, and declared asset metadata. | scenery-dress |
+| **track/track-sweep.cjs** | Evaluate one __apex expression on listed circuits or --all in the Node VM; one line or JSON row each. | agent-view |
 | **track/track-verts.cjs** | Per-circuit vertex + model-diagnostics dump for exact before/after diffing (`--diff before.json`). | agent-view |
 | **track/tumftm-import.mjs** | Converts TUMFTM racetrack-database CSV centrelines into track-designer apex26.track envelopes (LGPL-attributed). | new-track |
+| **track/turn-frac.mjs** | Racing-lap frac of a circuit's turns by number or corner name (turns: + tools/track/corner-names). | playwright-probe |
 | **track/verify-track.cjs** | Headless build guard: runs `buildRoad/Terrain/Props/Gate` for one circuit (or `--all`) in a VM; any THROW fails. | agent-view |
 
 ### `tools/car/`
@@ -527,6 +556,7 @@ The car and the garage: option sweeps, livery and crest rendering, career econom
 | **car/cockpit-pale-sweep.mjs** | Does anything in the COCKPIT read as a blank pale slab? Ray-casts the real Car3D cockpit from the driver's eye. | playwright-probe |
 | **car/crest-sweep.mjs** | Measures every team crest offline by replaying `LiveryTex.drawCrest` into a recording 2D context + scanline raster. | playwright-probe |
 | **car/flank-occlusion.mjs** | Ray-tests cover-flank stations against the real car mesh + wheels from a garage camera; reports what is hidden. | garage-parts-livery |
+| **car/garage-check.mjs** | Garage node gates in one call: test:garage-unit, parts-ladder, factory-ai-setup and touched livery/crest units. | garage-parts-livery |
 | **car/helmet-sheet.mjs** | Rasterises each js/car/helmets.js design onto the real shell and writes a labelled contact-sheet PNG. | playwright-probe |
 | **car/helmet-trace.mjs** | Projects the helmet shell into a side-on photo, samples the real colour per (t, az), writes a colour map. | playwright-probe |
 | **car/lib/carview-capture.mjs** | Keep the isolated viewer's body, flap and decal identity aligned with capture requests. | — |
@@ -549,6 +579,7 @@ Blender authoring and deterministic runtime motion exports for the garage crew.
 | Tool | Does | Suggested skill |
 |---|---|---|
 | **garage/arrival-poses.mjs** | Samples the real GarageArrival poses (pit stop, race start, after-race home) to JSON frames for the Blender previz. | — |
+| **garage/arrival-snap.mjs** | Garage arrival snap check (VM): flags a final pose step far larger than the clip's typical last-second step. | f1-animation-cameras |
 | **garage/author-crew-motion.py** | Authors editable Blender garage guide actions and exports deterministic runtime motion curves. | — |
 | **garage/author-departure.py** | Authors the garage departure blocking scene and exports allocation-light transform samples. | — |
 
@@ -565,6 +596,7 @@ Menu geometry and the CSS edit loop, plus the axes (viewport, scale, circuit) th
 | **ui/circuit-axis.mjs** | The `--circuits` axis for the two menu screens that draw a circuit (#select preview, #track-detail) in the fit tools. | survey-ui-matrix |
 | **ui/css-play.mjs** | One-screen CSS edit loop: host the tree, open a menu, dump structured DOM, hot-swap a stylesheet, screenshot. | css-play |
 | **ui/design-evidence.mjs** | Computed design tokens, axe accessibility evidence and standalone screenshot reviews. | css-play |
+| **ui/escape-owner.mjs** | Who owns Escape on a screen: top layer, data-esc/-close, door, nested :modal; prints the outcome. | ui-menu-a11y |
 | **ui/explorer.mjs** | UI exploration: missions, navigation atlas, filmstrips, phone/fault/a11y probes, replay reduction, scene reports. | survey-ui-matrix |
 | **ui/explorer/audit-evidence.mjs** | Strict, bounded joins of native audit evidence; no audit heuristics or CLI imports. | — |
 | **ui/explorer/browser.mjs** | UI explorer browser adapter: real actions, bounded DOM evidence, fault injection and Chromium traces. | — |
@@ -610,6 +642,7 @@ The lighting tuner: A/B harnesses, slider effectiveness, and the batch campaign 
 | **lighting/look-survey-n10.mjs** | Capture/stitch 12 N10 lighting surveys → ignored artifacts/lighting/sheets/; --dry-run, --sheets-only, --force. | — |
 | **lighting/look-survey-sheet.py** | 4×5 tod×weather sheet: artifacts/lighting/shots/<id>/ → ignored artifacts/lighting/sheets/<id>_grid.png. | mcp-probe |
 | **lighting/preset-validation.mjs** | Shared lighting snapshot/proposal validation: profile keys, knob bounds and slider grid; deterministic change receipts. | lighting-tuner |
+| **lighting/resolve-knob.mjs** | Shipped lighting layers per knob for track\|tod\|wx, plus LightStore's resolved value (Node VM). | lighting-tuner |
 | **lighting/slider-effect-live.mjs** | The `--live` harness imported by `slider-effect.mjs`: chase+park recipes, restores the pre-push live value on exit. | lighting-tuner |
 | **lighting/slider-effect-view.py** | Visual filter for a slider A/B: `filter.png`, `heat.png`, `sheet.png`, MAD/p99/max stats. | lighting-tuner |
 | **lighting/slider-effect.mjs** | LIGHTING TUNER effectiveness: no-browser catalog (group/class/gate/risk/tag) plus `--live <id>` A/B ramp. | lighting-tuner |
@@ -645,8 +678,8 @@ MCP wrappers and daemons — the repo's own apex_* server, the Chrome DevTools b
 | **mcp/apex-tools-mcp.mjs** | Repo MCP server: wraps a pinned subset of these CLIs as `apex_*` tools; tree (no lock) vs browser (lock). | check-changes |
 | **mcp/apex-tools-mcp.sh** | Cursor / Cloud stdio entry for the `apex_*` MCP (`.mcp.json` → `serve`); `help`/`call`/`smoke` from a shell. | check-changes |
 | **mcp/apex-workflows.mjs** | Preferred Apex workflow routes backed by the existing tool handlers. | — |
-| **mcp/browser-http-up.mjs** | Keep the phone browser MCP and its public tunnel up. Reuse a live address; start one only when it is dead. | phone-browser |
-| **mcp/browser-http.mjs** | Phone-sized Chromium over streamable HTTP on 127.0.0.1. Not a .mcp.json server. | phone-browser |
+| **mcp/browser-http-up.mjs** | Keep the phone browser MCP and its public tunnel up. Reuse a live address; start one only when it is dead. | phone-bridge |
+| **mcp/browser-http.mjs** | Phone-sized Chromium over streamable HTTP on 127.0.0.1. Not a .mcp.json server. | phone-bridge |
 | **mcp/browserstack-mcp.sh** | Official @browserstack/mcp-server wrapper (help/status/run): `browserstack` stdio server, env credentials only. | mcp-probe |
 | **mcp/capture-pilot.mjs** | Route one bounded Bahrain pilot to a dedicated Apex HTTP worker. | — |
 | **mcp/capture-set-evidence.mjs** | Validate terminal capture-set receipts and project bounded capture provenance for MCP readers. | — |
@@ -673,6 +706,7 @@ MCP wrappers and daemons — the repo's own apex_* server, the Chrome DevTools b
 | **mcp/ios-console.mjs** | CLI: tail the console of an iPhone Safari tab via ios-webkit-debug-proxy (status, tabs, console); needs phone and cable. | — |
 | **mcp/job-admission.mjs** | Atomic cross-owner admission and complete manifests for durable Apex jobs. | — |
 | **mcp/js-debugger-boot.cjs** | Child-process auto-attach bootloader for debugger_node_test (NODE_OPTIONS=--require): every Node | — |
+| **mcp/js-debugger-break-recipe.mjs** | Emit debugger_break JSON that pauses a function in-race at a dash km/h (line found, trigger built). | js-debugger |
 | **mcp/js-debugger-cdp.mjs** | Bounded CDP transport and loopback target discovery for js-debugger-mcp. | — |
 | **mcp/js-debugger-cli.mjs** | Separate debugger server CLI: stdio, persistent loopback daemon and state-preserving shell calls. | — |
 | **mcp/js-debugger-evidence.mjs** | Capability-scoped restart receipts for oversized destructive debugger reads. | — |
@@ -680,6 +714,7 @@ MCP wrappers and daemons — the repo's own apex_* server, the Chrome DevTools b
 | **mcp/js-debugger-mcp.mjs** | Opt-in stdio JavaScript debugger MCP: attach, breakpoints, step, scopes; no browser launch. | — |
 | **mcp/js-debugger-mcp.sh** | Separate JavaScript debugger MCP wrapper: serve, serve-http, call, status, list-tools and parent-only smoke. | js-debugger |
 | **mcp/js-debugger-node.mjs** | debugger_node_test: run Node test files under the inspector, in parallel, with counting probes, | — |
+| **mcp/js-debugger-packet.mjs** | Debugger evidence packet: sha + dirty diff, page identity, trigger, break reply, cleanup, under artifacts/. | js-debugger |
 | **mcp/js-debugger-session.mjs** | Agent debugger session: pause generations, breakpoints, scopes and nonblocking execution. | — |
 | **mcp/js-debugger-smoke.mjs** | Parent-only native Chromium smoke for js-debugger-mcp's real stdio/CDP debugging workflow. | — |
 | **mcp/js-debugger-trace.mjs** | Non-pausing debugger tools: logpoints, exception log, listener counts, live-object counts (CDP). | — |
@@ -722,11 +757,13 @@ WebRTC and Nostr end-to-end harnesses plus the local relay and TURN servers.
 
 | Tool | Does | Suggested skill |
 |---|---|---|
+| **net/jolpica-probe.mjs** | Data Hub probe: Jolpica `/<year>/driverstandings.json` via the agent proxy; season served, rows, verdict. | data-hub |
 | **net/nostr-local.cjs** | A Nostr relay on localhost so the ROOM CODE path can be tested without a public relay. | multiplayer-debug |
 | **net/nostr-probe.mjs** | Which public relays will actually carry our signalling? Probes each and reports. | multiplayer-debug |
 | **net/rtc-e2e-3p.mjs** | THREE peers over real WebRTC in one room, end to end. | multiplayer-debug |
 | **net/rtc-e2e-room.mjs** | The ROOM CODE path end to end, against a relay we run (`nostr-local.cjs`). | multiplayer-debug |
 | **net/rtc-e2e.mjs** | A REAL WebRTC handshake between two pages (`npm run rtc:e2e`) — the one path the loopback transport cannot cover. | multiplayer-debug |
+| **net/triage-snapshot.mjs** | VS FRIEND / pad triage: a page expression snapshotting net, lobby, SDP, ICE, TURN, logs; one-layer classifier. | multiplayer-debug |
 
 ### `tools/env/`
 
@@ -892,17 +929,17 @@ No header comment in JSON, so the "read by" column is derived from which tools a
 | **mcp/js-debugger-mcp.json** | `tests/unit/js-debugger-transport.test.mjs` |
 | **perf/baselines/hot-bench.json** | `perf/hot-bench.mjs`, `tests/unit/perf-hot-bench.test.mjs` |
 | **perf/baselines/vm-alloc.json** | `perf/vm-alloc-census.mjs`, `tests/unit/perf-vm-alloc-budget.test.mjs` |
-| **track/clip-baseline.json** | `ci/select-specs.mjs`, `lib/stale-rows.mjs`, `manifest.cjs`, `tests/unit/comment-citations.test.mjs`, `tests/unit/dijon-clips-coplanar.test.mjs`, `tests/unit/docs-integrity.test.mjs`, `tests/unit/monza-coplanar-clip.test.mjs`, `tests/unit/prop-clipping.test.mjs`, `tests/unit/select-specs.test.mjs`, `track/audit-circuit.cjs`, `track/clip-audit.cjs` |
-| **track/coplanar-baseline.json** | `ci/select-specs.mjs`, `manifest.cjs`, `tests/unit/coplanar-faces.test.mjs`, `tests/unit/monza-coplanar-clip.test.mjs`, `track/audit-circuit.cjs`, `track/coplanar-audit.cjs` |
+| **track/clip-baseline.json** | `ci/select-specs.mjs`, `lib/stale-rows.mjs`, `manifest.cjs`, `tests/unit/comment-citations.test.mjs`, `tests/unit/dijon-clips-coplanar.test.mjs`, `tests/unit/docs-integrity.test.mjs`, `tests/unit/monza-coplanar-clip.test.mjs`, `tests/unit/new-circuit-checklist.test.mjs`, `tests/unit/prop-clipping.test.mjs`, `tests/unit/select-specs.test.mjs`, `track/audit-circuit.cjs`, `track/clip-audit.cjs`, `track/new-circuit-checklist.mjs` |
+| **track/coplanar-baseline.json** | `ci/select-specs.mjs`, `manifest.cjs`, `tests/unit/coplanar-faces.test.mjs`, `tests/unit/monza-coplanar-clip.test.mjs`, `track/audit-circuit.cjs`, `track/coplanar-audit.cjs`, `track/new-circuit-checklist.mjs` |
 | **track/corner-names/jerez.json** | — |
 | **track/corner-names/kyalami.json** | — |
 | **track/corner-names/magny_cours.json** | — |
 | **track/corner-names/mexico.json** | — |
 | **track/corner-names/miami.json** | — |
 | **track/corner-names/montreal.json** | — |
-| **track/float-baseline.json** | `manifest.cjs`, `tests/unit/audit-circuit.test.mjs`, `tests/unit/scenery-grounding.test.mjs`, `track/audit-circuit.cjs`, `track/float-audit.cjs` |
+| **track/float-baseline.json** | `manifest.cjs`, `tests/unit/audit-circuit.test.mjs`, `tests/unit/scenery-grounding.test.mjs`, `track/audit-circuit.cjs`, `track/float-audit.cjs`, `track/new-circuit-checklist.mjs` |
 | **track/osm-circuits.json** | `gen/bake-elevation.mjs`, `lib/circuit-features.cjs`, `manifest.cjs`, `tests/unit/circuit-def-fields.test.mjs`, `tests/unit/shared-track-foundation-characterization.test.cjs`, `track/stitch-osm-ring.mjs` |
-| **track/props-tris-baseline.json** | `ci/select-specs.mjs`, `tests/unit/props-tri-ratchet.test.mjs`, `tests/unit/select-specs.test.mjs` |
+| **track/props-tris-baseline.json** | `ci/select-specs.mjs`, `tests/unit/props-tri-ratchet.test.mjs`, `tests/unit/select-specs.test.mjs`, `track/new-circuit-checklist.mjs` |
 | **track/verify-track-baseline.json** | `tests/unit/verify-track-def-checks.test.mjs`, `track/verify-track.cjs` |
 
 ## Conventions

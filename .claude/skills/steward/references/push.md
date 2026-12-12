@@ -1,0 +1,44 @@
+# Push recipes
+
+Read with [SKILL.md](../SKILL.md) §Push; the one-line rules stay there, the commands and the why are here.
+
+## Edit and verify
+
+- Read files with Read, change them with Edit, find a JS symbol with apex-lsp `lsp_references`/`lsp_definition`
+  (`.claude/rules/js-nav.md`), not `cat`/`sed -i`/heredoc scripts. Before the floor, on each edited js/ file:
+  `lsp_diagnostics {file}` (shell `node tools/mcp/lsp-mcp.mjs diag <file>`).
+- The floor is AGENTS.md loop step 3 (its `--await`): ONE background task that starts the run or attaches to the
+  live one, then prints the verdict and failing files; never a hand `until …; sleep` loop or `kill -0 $(pgrep …)`.
+  Cursor / Codex (no task-end wake): [vendors.md](vendors.md) §Floor waits. The PR's tiers prove the rest.
+- ONE push per verified batch: a push over a live run cancels it, and a killed job runs no `if: always()` step. Batch
+  every fix of the round, wait for the run on your head to finish, then push once (D-046). A car aboard an open train
+  (pr-board shows it) waits for the train to merge or close; a push stales the whole train (#9184 3b).
+
+## The PR body
+
+- Refresh the Plan (no push; also `--drop "<prefix>" --why "<reason>"`: strike, never delete; `--set "<key>: <value>"`:
+  a Hand-off line):
+  ```sh
+  node tools/ci/gh-body.mjs --pr <n> --tick "<prefix>" --evidence "<sha: verdict>"
+  node tools/ci/gh-body.mjs --pr <n> --now "<text>"
+  node tools/ci/gh-body.mjs --pr <n> --append "<item>"
+  ```
+- Never fetch → edit → PATCH the body by hand. Write a body or comment file in ONE call and post it in the NEXT
+  (`node tools/ci/gh-post.mjs --pr <n> --body-file <file>`; it refuses a body starting `decision:`, which reads as
+  Bryce's own, so relay one as [lane.md](lane.md) §6 says); many posts are one literal file and one call each
+  (`bash-guard` and the classifier refuse a write loop, #8584 E2).
+- Read a PR's or issue's comments with `node tools/ci/gh-comments.mjs --issue <n> --last 5` (`gh pr view` /
+  `gh issue view` are refused). Refresh the Hand-off block at every push and whenever you add `land`, `needs-owner`
+  or `needs-decision`.
+
+## Commit, push, watch
+
+- After each commit, read the pre-commit hook's `RAISED <scope> <metric>: <old> -> <new> (+N, …)` lines (the hook
+  auto-raises small ratchet growth and stages it): a raise you did not intend is work before the push: shrink the
+  count, or keep it with `node tools/check/ratchets.mjs --update --fragment --reason="<why>"`.
+- Read pending notifications right before `git push` (a hold sent during your turn reaches you only then). A
+  Stop-hook nag ("unpushed commits") while the floor, `sync-pr` or a push hold runs: answer in one line, do not push.
+- After each push, `subscribe_pr_activity` on the PR you own and arm ONE `send_later` of ≤ 50 minutes as the backstop
+  for a missed CI wake (AGENTS.md rule 13; #9167); re-arm only after a state change. Ignore `subscription.created`
+  and per-job `check_run` events. A `workflow_dispatch` run or a dependency's merge wakes no PR subscription:
+  [host-watch.md](host-watch.md).

@@ -41,6 +41,7 @@ body:not(.desktop) #pmsettings-inner:not([data-shape="tall"]) { --compact-at: 62
   grid-template-columns: minmax(0, 1fr);
   gap: var(--gap);
   align-items: start;
+  overflow-anchor: none;
   scrollbar-width: none;
 }
 #pm-settings-body::-webkit-scrollbar { display: none; }
@@ -88,6 +89,7 @@ body:not(.desktop) #pmsettings-inner:not([data-shape="tall"]) { --compact-at: 62
    shared 5rem basis lets RESOLUTION paint over its previous-value button. */
 #pm-panel-graphics .set-row > .tune-label {
   flex-basis: max-content;
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 /* Action rows grow with their labels; the tap ladder remains their floor. */

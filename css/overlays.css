@@ -500,17 +500,14 @@ body:has(> :where(#datahub) > dialog[open]) #save-warning { display: none; }
   overflow-x: hidden; overflow-y: auto;
   overscroll-behavior-x: auto; overscroll-behavior-y: contain; touch-action: manipulation;
   padding: 0 calc(var(--gap) * 0.5) calc(var(--gap) * 0.5) var(--pad);
-  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  border-right: 1px solid var(--wash-hover);
 }
 #howtoplay-inner[data-shape="wide"] > #htp-contents > :first-child { margin-inline-start: 0; }
 /* The jump strip in the other shapes: room past the last chip so it can scroll
    clear of the sheet edge. Its "more to pan" edge is ScrollFade's .sf-l / .sf-r
    (js/ui/scroll-fade.js lists #htp-contents), not a static mask: a fixed mask
    outranked those classes and stayed faded with the strip scrolled to its end. */
-#howtoplay-inner #htp-contents {
-  padding-inline-end: calc(var(--pad) + var(--chip-h));
-  scroll-padding-inline-end: calc(var(--pad) + var(--chip-h));
-}
+#howtoplay-inner #htp-contents { padding-inline-end: calc(var(--pad) + var(--chip-h)); scroll-padding-inline-end: calc(var(--pad) + var(--chip-h)); }
 #howtoplay-inner[data-density="compact"] #htp-contents > :first-child,
 #howtoplay-inner[data-shape="tall"] #htp-contents > :first-child { margin-inline-start: 0; }
 #howtoplay-inner[data-shape="wide"] > .sheet-body { grid-column: 2; grid-row: 2; min-width: 0; }
@@ -803,7 +800,7 @@ body:has(> :where(#datahub) > dialog[open]) #save-warning { display: none; }
   display: grid;
   place-items: center;
   font-size: var(--fs-micro);
-  background: rgba(255, 255, 255, 0.14);
+  background: var(--wash-active);
 }
 /* ---- the waiting room ---- */
 /* A definition list, because that is what this is: four labelled facts about
@@ -1747,7 +1744,7 @@ body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) {
   display: flex; gap: 10px; padding: 8px 6px;
   align-items: center; border-radius: var(--r-sm);
 }
-.res-row:nth-child(even) { background: rgba(255,255,255,0.03); }
+.res-row:nth-child(even) { background: var(--wash-subtle); }
 /* PODIUM ROWS come BEFORE the player's row on purpose: the two are the same
    specificity, so source order decides, and with the metals last a player who
    finished P1-P3 lost the lime ink AND the opaque sticky ground below — the

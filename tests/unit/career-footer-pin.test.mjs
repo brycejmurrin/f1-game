@@ -54,3 +54,28 @@ test("footer block stays career-lane scoped", () => {
   assert.match(careerCss, /#8977 sticky \.sheet-foot/);
   assert.doesNotMatch(careerCss, /#pmsettings|#race-settings|#howtoplay|#photo-studio/);
 });
+
+/* #11130 — the DRIVER CAREER / MY TEAM switch never coexists with two visible
+   columns: columns hide only on a TALL unpaired sheet, so the switch hides on
+   every other shape (wide stacked at 844x390) and when paired. */
+const switchHiders = (sel) => careerRules.filter((r) => r.decls.get("display") === "none"
+  && r.selector.split(",").map((s) => s.trim()).includes(sel));
+
+test("#11130 career mode switch hidden whenever the sheet is not tall (both columns render)", () => {
+  assert.equal(switchHiders('#cr-inner:not([data-shape="tall"]) #cr-mode-switch').length, 1);
+});
+
+test("#11130 career mode switch hidden when the panes pair", () => {
+  assert.equal(switchHiders('#cr-inner[data-pair="on"] #cr-mode-switch').length, 1);
+});
+
+test("#11130 only the tall unpaired sheet hides a column, so the switch shows only there", () => {
+  for (const [mode, col] of [["driver", "#cr-right"], ["myteam", "#cr-left"]]) {
+    const sel = `#cr-inner[data-shape="tall"]:not([data-pair="on"])[data-picker-mode="${mode}"] ${col}`;
+    assert.equal(switchHiders(sel).length, 1, sel);
+  }
+  const columnHiders = careerRules.filter((r) => r.decls.get("display") === "none")
+    .flatMap((r) => r.selector.split(",").map((s) => s.trim()))
+    .filter((s) => /data-picker-mode/.test(s) && /#cr-(left|right)$/.test(s));
+  assert.deepEqual(columnHiders.filter((s) => !s.includes('[data-shape="tall"]')), []);
+});

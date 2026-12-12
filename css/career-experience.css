@@ -6,6 +6,8 @@
   min-width: 0; overflow-x: auto; overflow-y: hidden;
   overscroll-behavior-x: contain; touch-action: manipulation;
   scrollbar-width: none;
+  padding-inline-end: calc(var(--gap) * 1.75);
+  --sfade-r: calc(var(--gap) * 1.75);
 }
 [data-career-part="nav"]::-webkit-scrollbar { display: none; }
 [data-career-part="nav"] .sel-chip {
@@ -13,7 +15,11 @@
   flex: 1 0 auto;
   font-style: normal;
 }
-[data-career-part="nav"] [aria-current="location"] { border-color: var(--red); background: var(--carbon); }
+[data-career-part="nav"] [aria-current="location"] {
+  border-color: var(--red);
+  background: var(--plate-on);
+  box-shadow: inset 0 0 0 1px var(--red);
+}
 .cr-nextrace { padding: 0; overflow: hidden; border-color: var(--career-team, var(--red)); }
 /* display/width come from career.css `#cr-nextrace img, .cr-nextrace img`. */
 .cr-nextrace > img { aspect-ratio: 2.4; object-fit: cover; }
@@ -27,7 +33,7 @@
 [data-career-part="story"] { padding-bottom: var(--pad); }
 [data-career-part="calendar"] {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(7.75rem, 1fr));
   gap: var(--gap);
   /* #8977 hub: R13–R16 and the contract row clear the sticky foot when scrolled. */
   padding: var(--gap) 0 calc(var(--tap) + var(--pad));
@@ -38,9 +44,11 @@
 [data-career-part="calendar"] > li {
   min-width: 0;
   display: flex; flex-direction: column; gap: var(--gap);
-  padding: var(--pad);
+  padding: calc(var(--pad) * 0.75);
   border: 1px solid var(--plate-line); background: var(--carbon);
   font-size: var(--label);
+  overflow-wrap: break-word;
+  hyphens: auto;
 }
 [data-career-part="calendar"] > li[data-stage="complete"] { border-top-color: var(--career-team, var(--red)); }
 [data-career-part="calendar"] > li[aria-current] { border-color: var(--red); background: var(--carbon); }

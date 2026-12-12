@@ -573,6 +573,8 @@ const NetNostr = (function () {
           const i = sockets.indexOf(w);
           if (i >= 0) sockets.splice(i, 1);
           socketUrl.delete(w);
+          // A closed refuser no longer counts against the live set (#11168).
+          rejectedBy.delete(url);
           inbox.dropSource(w);
           if (done || poisoned.has(url)) return;
           if (openAt && Date.now() - openAt >= 5000) attempt = 0;

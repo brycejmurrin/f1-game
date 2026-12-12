@@ -1246,8 +1246,9 @@ test("replay-buf M4.clamp and wrapDelta keep the old Math.max/min copies", () =>
     assert.equal(clamp(v, 0, 1), nest(v, 0, 1), `unit 0..1 v=${v}`);
     assert.equal(clamp(v | 0, 1, 24), nest(v | 0, 1, 24), `MAX_CARS v=${v}`);
   }
-  const oldDelta = (d) => { let x = d; while (x > Math.PI) x -= 2 * Math.PI; while (x < -Math.PI) x += 2 * Math.PI; return x; };
-  for (const d of [-4, -Math.PI, -3, 0, 3, Math.PI, 4]) assert.equal(wrapDelta(d, 2 * Math.PI), oldDelta(d), `wrapDelta d=${d}`);
+  const TAU = 2 * Math.PI;
+  const roundFold = (d) => d - TAU * Math.round(d / TAU);
+  for (const d of [-4, -Math.PI, -3, 0, 3, Math.PI, 4]) assert.equal(wrapDelta(d, TAU), roundFold(d), `wrapDelta d=${d}`);
 });
 
 test("#8343 a non-finite raceT is refused and does not clear the ring", () => {
@@ -1262,4 +1263,22 @@ test("#8343 a non-finite raceT is refused and does not clear the ring", () => {
   assert.equal(api.window().frames, before + 1, "the next finite sample appends instead of clearing");
   api.reset(field);
   assert.notEqual(api.sample(0, field), false, "t = 0 stays a valid clock");
+});
+
+test("#11165 m3: PLAY at the window's end restarts playback from t0", () => {
+  const R = boot(), field = cars(2), api = R.create({ cars: field, paused: true, netPlay: { active: () => false } });
+  for (let i = 0; i <= R.HZ * 2; i++) { for (const c of field) c.s += 1; api.sample(i / R.HZ, field); }
+  assert.equal(api.beginScrub(false), true);
+  const w = api.window();
+  for (let n = 0; api.status().scrubPlaying; n++) { assert.ok(n < 1000, "playback reaches the end"); api.tickScrub(1 / 20); }
+  assert.equal(api.status().scrubT, w.t1, "playback stops at t1");
+  assert.equal(api.togglePlay(), true, "PLAY at the end plays");
+  assert.equal(api.status().scrubT, w.t0, "and seeks back to t0");
+  api.tickScrub(1 / 20);
+  assert.ok(api.status().scrubT > w.t0 && api.status().scrubPlaying, "playback advances again");
+  assert.equal(api.togglePlay(), false, "PAUSE mid-window does not seek");
+  const t = api.status().scrubT;
+  assert.equal(api.togglePlay(), true);
+  assert.equal(api.status().scrubT, t, "PLAY mid-window resumes in place");
+  api.endScrub();
 });

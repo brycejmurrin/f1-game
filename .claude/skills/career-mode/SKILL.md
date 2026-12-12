@@ -1,6 +1,6 @@
 ---
 name: career-mode
-description: "Use when changing DRIVER CAREER or MY TEAM: saves and slots, contracts, sponsors, R&D or DNF money, or a season, sprint or qualifying inside a career save. Not for: the Season screen → season-mode; reliability failures → race-incidents-control; parts → garage-parts-livery."
+description: "Use when changing DRIVER CAREER, MY TEAM or the standalone Season screen: saves and slots, contracts, sponsors, R&D or DNF money, calendar, weekend format, sprint or qualifying toggles, lap count, points. Not for: reliability failures → race-incidents-control; parts → garage-parts-livery."
 ---
 
 ## Overview
@@ -9,25 +9,15 @@ Career mode is a long-form championship flow, not a separate race engine: loaded
 saves are inert until `Career.inCareer()`/`flow === "career"` makes the rules
 active.
 
-## When to Use
+## Scope
 
-Use this for:
+Career owns the save, the money (credits, R&D, fitted cap, facility, sponsors, contracts, hires) and the career weekend
+through settlement, including what a DNF pays. The standalone Season screen (calendar, weekend format, sprint/quali
+toggles, laps, points; `Tracks.SEASON`) is this skill's other half: [references/season-screen.md](references/season-screen.md).
 
-- DRIVER CAREER or MY TEAM setup, hub, saves, slot switching, or delete flows.
-- Credits, R&D ownership, fitted budget cap, research facility, sponsors, offers,
-  contracts, driver/team development, or MY TEAM hires.
-- Career weekend flow: qualifying, race, settlement (incl. what a DNF pays), standings,
-  rollover. WHY a car retired (the reliability plan) → **race-incidents-control**.
-- Debugging `__apex.career*`, `qualiSim`, `ratings`, or career persistence.
-
-Do **not** use this for:
-
-- One-off Grand Prix, standalone Season, or Time Trial unless career state leaks
-  into them (standalone Season → **season-mode**).
-- Qualifying/results sheets outside a career save → **race-weekend**.
-- Generic parts physics; use this only for the economy/cap that buys and fits
-  parts in career.
-- Race-control/debris incidents and the reliability retirement plan (`Reliability.plan`) → **race-incidents-control**.
+Hand off: why a car retired (`Reliability.plan`) and debris/flags → **race-incidents-control**; quali/results sheets
+outside a career save → **race-weekend**; parts physics → **garage-parts-livery** (this skill keeps only the economy and
+cap that buy and fit parts); a one-off Grand Prix or Time Trial is out of scope unless career state leaks into it.
 
 ## Quick Reference
 
@@ -46,7 +36,7 @@ Do **not** use this for:
 | Sponsors | **MY TEAM only** — `sponsorAt()`/`sponsor()` return `null` whenever `career.flavour !== "myteam"`; a DRIVER career never has one, by design (a driver is paid a salary, an owner is paid by sponsors) |
 | Regulation eras | `Regulations.ERAS` legality filter, career-only; `career.owned` never touched — `docs/CAREER.md` §Regulation eras |
 | Season target | `deal.ambition` (signed) vs `career.amb` (pending); absent = rung 1 — `docs/CAREER.md` (`AMBITION`) |
-| Calendar and weekend format | A career races its STAMPED calendar (`Career.calendar()` → `calendarOf` / `stampCalendar` in `js/career/career.js`; `Tracks.SEASON` only when unstamped; `calSet` picks the list a new season stamps, absent = the 24-round one); `SeasonCal` never customises it (`calCustom`, `fmtActive`). Sprint bugs: [workflow step 9](references/workflow.md) |
+| Calendar and weekend format | A career races its STAMPED calendar (`Career.calendar()`: `calendarOf` / `stampCalendar`; `Tracks.SEASON` only when unstamped); `SeasonCal` never customises it. A sprint or custom calendar in a career means a gate widened: [season-screen.md](references/season-screen.md) §Two gates |
 | Randomness | Use `Career.rnd(...parts)`; never `simRnd` or `Math.random` (pinned: `career-determinism.test.mjs`) |
 | Ratings | `DriverRatings` apply in all modes; career adds deltas on top |
 
@@ -65,9 +55,8 @@ Commands:
 
 ```sh
 node tools/car/career-economy.mjs --help     # boots Chromium: session only (AGENTS.md rule 10)
-node tools/ci/pick-tests.mjs                 # the groups this diff needs (career specs: `modes`)
-# the browser specs (`test:modes`) run in the PR's own CI; a whole group (remote-group.mjs) is Bryce's opt-in
-# the local floor (AGENTS.md rule 3)
+node tools/ci/pick-tests.mjs                 # the groups this diff needs (career and season specs: `modes`)
+# a whole group (`remote-group.mjs modes`) is Bryce's opt-in
 node --test tests/unit/season-cal.test.mjs     # VM: the calendar/format gates (career neutral)
 node --test tests/unit/career-settle.test.mjs  # VM: settleRound, mid-weekend `stage`
 ```
@@ -83,3 +72,8 @@ Deep reference: `docs/CAREER.md`.
 - Active-save gate, weekend/quali/reliability flow, settlement, common mistakes → [references/workflow.md](references/workflow.md).
 - Sponsor / research / facility money traces → [references/traces.md](references/traces.md).
 - Lost upgrades / save not surviving reload → [references/persistence.md](references/persistence.md).
+- The standalone Season screen (calendar vs format gates, toggles, sprint points, presets) →
+  [references/season-screen.md](references/season-screen.md); toggles and APPLY
+  [references/season-config-and-toggles.md](references/season-config-and-toggles.md); sprint points
+  [references/season-sprint-scoring.md](references/season-sprint-scoring.md); presets, `normalize()`, points tables
+  [references/season-presets-normalize-points.md](references/season-presets-normalize-points.md).

@@ -36,13 +36,13 @@ const InputBindings = (function () {
     return d.tv;
   })();
   const isBackKey = (e) => !!e && (e.key === "GoBack" || e.key === "BrowserBack" || e.code === "BrowserBack" || e.keyCode === 4);
-  const REMOTE_KEYS = { 179: "MediaPlayPause", 227: "MediaRewind", 228: "MediaFastForward", 37: "ArrowLeft", 38: "ArrowUp", 39: "ArrowRight", 40: "ArrowDown", 13: "Enter" };
+  const REMOTE_KEYS = { 179: "MediaPlayPause", 227: "MediaRewind", 228: "MediaFastForward", 37: "ArrowLeft", 38: "ArrowUp", 39: "ArrowRight", 40: "ArrowDown", 13: "Enter", 23: "Enter" };
   // The code a TV remote press drives. Menu (if a platform ever delivers it as ContextMenu) is Play/Pause's alias.
   function remoteCode(e) {
     if (!e) return "";
     if (isBackKey(e)) return "BrowserBack";
     if (e.key === "ContextMenu" || e.code === "ContextMenu") return "MediaPlayPause";
-    if (e.code) return e.code;
+    if (e.code && e.code !== "Unidentified") return e.code;
     if (/^Media(PlayPause|Rewind|FastForward)$/.test(e.key || "")) return e.key;
     return REMOTE_KEYS[e.keyCode] || "";
   }
@@ -198,6 +198,7 @@ const InputBindings = (function () {
     function setKeyBinding(id, slot, code) {
       if (!keyMap[id] || !(slot === 0 || slot === 1) || !code) return { ok: false, reason: "invalid" };
       code = normCode(String(code));
+      if (code === "Unidentified") return { ok: false, reason: "invalid" };
       if (KEY_RESERVED[code]) return KEY_BROWSER[code] ? { ok: false, reason: "reserved", by: "browser" } : { ok: false, reason: "reserved" };
       const conflict = claim(KEY_ACTIONS, keyMap, id, slot, code);
       rebuildKeyIndex();

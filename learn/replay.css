@@ -2,7 +2,7 @@
 .lesson-replay input[type=range] { flex: 1 1 7rem; inline-size: auto; min-inline-size: 0; accent-color: var(--red); }
 .lesson-replay select {
   inline-size: auto;
-  min-height: 2em;
+  min-height: var(--tap, 44px);
   padding-inline: .45em;
   border: 1px solid var(--plate-line);
   border-radius: var(--r-sm);
