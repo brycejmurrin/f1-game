@@ -18,10 +18,11 @@ var CarSfx = (() => {
   function create(G) {
     let lastPit = "none", lastCar = null, lastRaceT = NaN;
     // LEVELS ONCE PER FRAME (#5052). game.js calls update() on every physics
-    // substep (up to 5 a frame) for the wheel-gun EDGES below; the levels only
-    // need the frame's last one. Substeps of one frame run back to back in well
-    // under a millisecond and frames are >= 8 ms apart, so a 4 ms wall-clock gap
-    // separates frames; an on/off flip of any level is sent at once (onsets).
+    // substep (up to 5 a frame) for the wheel-gun EDGES below; the levels need
+    // one send a frame: the first substep at least SEND_GAP_MS after the last
+    // send. Substeps of one frame run back to back in well under a millisecond
+    // and frames are >= 8 ms apart, so a 4 ms wall-clock gap separates frames;
+    // an on/off flip of any level is sent at once (onsets).
     const SEND_GAP_MS = 4;
     let lastSendMs = -Infinity, lastOnMask = -1;
     const wall = () => (typeof performance !== "undefined" && performance.now ? performance.now() : Date.now());

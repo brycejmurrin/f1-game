@@ -1760,10 +1760,10 @@ var GameAudio = (function () {
 
     // KERB RUMBLE (Radio r9). KerbRumble thump train — onKerb + speed01, no game.js change.
     if (typeof KerbRumble !== "undefined" && KerbRumble.update) {
-      const vTopMps = (typeof G !== "undefined" && typeof G.vTop === "function") ? G.vTop() : 85;
-      KerbRumble.update({ t: t, onKerb: onKerb, speed01: s, vTopMps: vTopMps, sfxOn: sfxOk() });
-      const ki = KerbRumble.inspect ? KerbRumble.inspect() : null;
-      kerbLive = !!(ki && ki.kerbLive);
+      const k = _kerbArg; k.t = t; k.onKerb = onKerb; k.speed01 = s; k.sfxOn = sfxOk();
+      k.vTopMps = (typeof G !== "undefined" && typeof G.vTop === "function") ? G.vTop() : 85;
+      KerbRumble.update(k);   // one record rewritten in place (the _scrubArg pattern): every frame
+      kerbLive = !!KerbRumble.live();
     } else {
       kerbLive = onKerb;
       if (kerbGain) {
@@ -1854,7 +1854,7 @@ var GameAudio = (function () {
   let _scrubWas = false, _scrubGear = null, _scrubRpm = null;
   const _ersArg = { t: 0, deploy: 0, energy: 1, brake: 0, ax: 0, speed: 0, layerOn: true, ersOn: true,
     boost: false, otOn: false, boostTune: 1, partBias: 1 };
-  const _skidQ = { gain: 0, hz: 0, lfo: 0 };
+  const _skidQ = { gain: 0, hz: 0, lfo: 0 }, _kerbArg = { t: 0, onKerb: false, speed01: 0, vTopMps: 85, sfxOn: true };
   const _scrubArg = { slip: 1, ax: 0, onKerb: false, wet: false, tow: 0, deploy: 0, energy: 1, ersDeploy: 0, throttle: 0, brake: 0, regen: 0.5 };
   // Every car's rpm from its replayed speed in its natural gear (no ring field
   // for revs). replay-buf's applyPose calls this so a seek re-revs at once.

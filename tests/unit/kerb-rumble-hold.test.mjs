@@ -81,3 +81,29 @@ test("KerbRumble: on/off/on flicker inside hold fires one entry thud and no extr
   assert.equal(entryThuds.length, 1, "re-entry inside hold must not re-fire entry thud");
   assert.equal(KerbRumble.inspect().kerbLive, true);
 });
+
+test("KerbRumble.live() is inspect().kerbLive across kerb on / hold / off, without allocating (#11284 H1)", () => {
+  const { step, KerbRumble } = bootKerb();
+  const base = { speed01: 0.6, vTopMps: 82, sfxOn: true };
+  const same = (label) => assert.equal(KerbRumble.live(), KerbRumble.inspect().kerbLive, label);
+  same("before any update");
+  assert.equal(KerbRumble.live(), false);
+  step({ onKerb: true, ...base }, 0.016);
+  same("on kerb"); assert.equal(KerbRumble.live(), true);
+  step({ onKerb: false, ...base }, 0.02);
+  same("hold"); assert.equal(KerbRumble.live(), true, "inside the hold");
+  step({ onKerb: false, ...base }, 0.2);
+  same("off after hold"); assert.equal(KerbRumble.live(), false);
+  step({ onKerb: true, ...base, sfxOn: false }, 0.016);
+  same("SFX off"); assert.equal(KerbRumble.live(), false);
+  assert.equal(typeof KerbRumble.live(), "boolean", "a primitive read, not a fresh record");
+});
+
+test("the title stub's KerbRumble offers live() (engine.js calls it every frame)", () => {
+  const sb = { window: null, Math, Object };
+  sb.window = sb;
+  const vctx = vm.createContext(sb);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/audio/stub.js"), "utf8"), vctx, { filename: absSrc("js/audio/stub.js") });
+  const stub = vm.runInContext("KerbRumble", vctx);
+  assert.equal(stub.live(), false);
+});
