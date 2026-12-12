@@ -18,9 +18,8 @@ import fs from "node:fs";
 import { escapeHtml as galleryEscape, screenshotCard, renderGallery } from "../lib/screenshot-gallery.cjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { createRequire } from "node:module";
 import { applyScale, parseScales, scaleTag } from "./ui-scale-axis.mjs";
-import { parseCircuits, circuitTag, pickCircuit } from "./circuit-axis.mjs";
+import { parseCircuits, circuitTag } from "./circuit-axis.mjs";
 import { launchChromium, shutdown, startStaticServer } from "../lib/harness.mjs";
 import { collectDomInfo } from "./css-play.mjs";
 import { resetToTitleState, titleUsable as isTitleUsable } from "./ui-reset.mjs";
@@ -44,8 +43,10 @@ export function listViewports() {
   return VIEWPORTS.map(([name, , why]) => ({ name, why }));
 }
 
-export function cellFileBase(screenId, vpName) {
-  return `${screenId}__${vpName}`;
+/** A `lang` run (layout-audit `--lang=`) is its own cell: it never resumes an English shot. */
+export function cellFileBase(screenId, vpName, lang = null) {
+  const tag = lang ? String(lang).trim() : "";
+  return `${screenId}__${vpName}` + (tag ? `__lang-${tag}` : "");
 }
 
 /** Append `?lang=` for layout-audit pseudo-locale / translation stress runs. */
@@ -58,8 +59,8 @@ export function urlWithLang(baseUrl, lang) {
   return u.href;
 }
 
-export function cellPaths(outDir, screenId, vpName) {
-  const base = cellFileBase(screenId, vpName);
+export function cellPaths(outDir, screenId, vpName, lang = null) {
+  const base = cellFileBase(screenId, vpName, lang);
   return {
     png: path.join(outDir, "shots", `${base}.png`),
     dom: path.join(outDir, "dom", `${base}.dom.json`),
@@ -69,7 +70,7 @@ export function cellPaths(outDir, screenId, vpName) {
 }
 
 export function cellRecorded(outDir, screenId, vpName, options) {
-  const { png, dom } = cellPaths(outDir, screenId, vpName);
+  const { png, dom } = cellPaths(outDir, screenId, vpName, options?.lang);
   if (!fs.existsSync(png) || !fs.existsSync(dom)) return false;
   if (!options?.viewport) return true;
   // A gallery directory may still contain the former 2× iPhone captures.
@@ -89,12 +90,14 @@ function resolveViewport(name) {
   return hit;
 }
 
+/** Stable sort: every `race: true` screen after every menu screen (menu-screens.mjs). */
+export function orderScreens(screens) {
+  return [...screens].sort((a, b) => (a.race ? 1 : 0) - (b.race ? 1 : 0));
+}
+
 function expandScreens(screens, circuitsAxis) {
-  const ordered = [...screens].sort((a, b) =>
-    (["hud", "pause", "results"].some((p) => a.id.startsWith(p)) ? 1 : 0) -
-    (["hud", "pause", "results"].some((p) => b.id.startsWith(p)) ? 1 : 0));
   const expanded = [];
-  for (const s of ordered) {
+  for (const s of orderScreens(screens)) {
     if (s.mapAxis && circuitsAxis[0] != null) {
       for (const c of circuitsAxis) expanded.push({ ...s, id: s.id + circuitTag(c), circuit: c });
     } else expanded.push(s);
@@ -184,10 +187,10 @@ export async function captureOpenScreen(page, screen, { insets, requireReady } =
   await applyInsets(page, insets);
 }
 
-export async function writeMenuCapture(page, screen, outDir, vpName) {
+export async function writeMenuCapture(page, screen, outDir, vpName, lang = null) {
   fs.mkdirSync(path.join(outDir, "shots"), { recursive: true });
   fs.mkdirSync(path.join(outDir, "dom"), { recursive: true });
-  const paths = cellPaths(outDir, screen.id, vpName);
+  const paths = cellPaths(outDir, screen.id, vpName, lang);
   const dom = await page.evaluate(collectDomInfo, { root: screen.root });
   fs.writeFileSync(paths.dom, JSON.stringify(dom, null, 2));
   await page.screenshot({ path: paths.png, timeout: 300000 });
@@ -209,8 +212,8 @@ export async function runMenuShot(opts = {}) {
   const outDir = opts.outDir || DEFAULT_OUT;
   const force = !!opts.force;
 
-  if (!force && cellRecorded(outDir, screen.id, vpTag, vpOpts)) {
-    const paths = cellPaths(outDir, screen.id, vpTag);
+  if (!force && cellRecorded(outDir, screen.id, vpTag, { ...vpOpts, lang: opts.lang })) {
+    const paths = cellPaths(outDir, screen.id, vpTag, opts.lang);
     return { ok: true, skipped: true, screen: screen.id, viewport: vpTag, ...paths };
   }
 
@@ -224,7 +227,7 @@ export async function runMenuShot(opts = {}) {
     await bootPage(page, srv.url, { hideGame: opts.hideGame !== false, scale, lang: opts.lang });
     await resetToTitle(page, srv.url, opts.hideGame !== false, opts.lang);
     await captureOpenScreen(page, screen, { insets });
-    const written = await writeMenuCapture(page, screen, outDir, vpTag);
+    const written = await writeMenuCapture(page, screen, outDir, vpTag, opts.lang);
     await ctx.close();
     return {
       ok: true,
@@ -275,8 +278,10 @@ export async function runMenuGallery(opts = {}) {
   fs.mkdirSync(path.join(outDir, "shots"), { recursive: true });
   fs.mkdirSync(path.join(outDir, "dom"), { recursive: true });
 
-  const srv = await startStaticServer(ROOT);
-  const browser = await launchChromium({ args: ["--use-angle=swiftshader", "--hide-scrollbars"] });
+  // Test seam (#11493 m2): the launchers, so a unit test can prove a failed launch frees the server.
+  const deps = { startStaticServer, launchChromium, shutdown, ...opts.deps };
+  let srv;
+  let browser;
   const rows = [];
   const queue = [];
   for (const vp of viewports) for (const sc of scales) queue.push([vp, sc]);
@@ -303,8 +308,8 @@ export async function runMenuGallery(opts = {}) {
         onCell(`${cell.screen.padEnd(13)} ${vpName.padEnd(28)} SKIPPED: boot failed`);
         continue;
       }
-      if (!force && cellRecorded(outDir, screen.id, vpName, vpOpts)) {
-        const paths = cellPaths(outDir, screen.id, vpName);
+      if (!force && cellRecorded(outDir, screen.id, vpName, { ...vpOpts, lang: opts.lang })) {
+        const paths = cellPaths(outDir, screen.id, vpName, opts.lang);
         cell.shot = paths.relShot;
         cell.dom = paths.relDom;
         cell.skipped = false;
@@ -316,7 +321,7 @@ export async function runMenuGallery(opts = {}) {
       try {
         await resetToTitle(page, srv.url, true, opts.lang);
         await captureOpenScreen(page, screen, { insets, requireReady: opts.requireReady });
-        const written = await writeMenuCapture(page, screen, outDir, vpName);
+        const written = await writeMenuCapture(page, screen, outDir, vpName, opts.lang);
         cell.shot = written.relShot;
         cell.dom = written.relDom;
       } catch (e) {
@@ -330,6 +335,9 @@ export async function runMenuGallery(opts = {}) {
   }
 
   try {
+    // Both launches sit inside the try: a Chromium launch failure still closes the server.
+    srv = await deps.startStaticServer(ROOT);
+    browser = await deps.launchChromium({ args: ["--use-angle=swiftshader", "--hide-scrollbars"] });
     const workers = Array.from({ length: Math.min(jobs, queue.length) }, async () => {
       while (queue.length) {
         const job = queue.shift();
@@ -338,9 +346,9 @@ export async function runMenuGallery(opts = {}) {
     });
     await Promise.all(workers);
   } finally {
-    await browser.close();
-    await srv.close();
-    await shutdown();
+    await browser?.close();
+    await srv?.close();
+    await deps.shutdown();
   }
 
   const manifest = {

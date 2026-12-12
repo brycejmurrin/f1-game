@@ -13,7 +13,9 @@ const {
   cellPaths,
   cellRecorded,
   listScreenIds,
+  orderScreens,
   parseMenuGalleryArgv,
+  runMenuGallery,
   pickScreens,
   SCREENS,
   urlWithLang,
@@ -47,6 +49,57 @@ test("resuming a native phone gallery replaces an older low-density capture", (t
     header.writeUInt32BE(852 * scale, 20);
     fs.writeFileSync(paths.png, header);
     assert.equal(cellRecorded(dir, "title", "bryce-portrait", options), scale === 3);
+  }
+});
+
+test("a --lang run is its own cell: it never resumes the English shot (#11493 m1)", (t) => {
+  const dir = mkTmpDir("menu-capture-lang-");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const vp = "ios-iphone-landscape";
+  const en = cellPaths(dir, "title", vp);
+  fs.mkdirSync(path.dirname(en.png));
+  fs.mkdirSync(path.dirname(en.dom));
+  fs.writeFileSync(en.png, "png");
+  fs.writeFileSync(en.dom, "{}");
+  assert.equal(cellRecorded(dir, "title", vp), true);
+  assert.equal(cellRecorded(dir, "title", vp, { lang: "en-XA" }), false);
+  const xa = cellPaths(dir, "title", vp, "en-XA");
+  assert.notEqual(xa.png, en.png);
+  fs.writeFileSync(xa.png, "png");
+  fs.writeFileSync(xa.dom, "{}");
+  assert.equal(cellRecorded(dir, "title", vp, { lang: "en-XA" }), true);
+  assert.equal(cellFileBase("title", vp, " "), cellFileBase("title", vp), "a blank lang is the default cell");
+});
+
+test("a gallery whose Chromium launch throws still closes the server (#11493 m2)", async () => {
+  let closed = 0;
+  let shut = 0;
+  const dir = mkTmpDir("menu-capture-leak-");
+  try {
+    await assert.rejects(runMenuGallery({
+      outDir: dir,
+      deps: {
+        startStaticServer: async () => ({ url: "http://127.0.0.1:1/", close: async () => { closed++; } }),
+        launchChromium: async () => { throw new Error("no chromium"); },
+        shutdown: async () => { shut++; },
+      },
+    }), /no chromium/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  assert.equal(closed, 1, "srv.close() ran");
+  assert.equal(shut, 1, "shutdown() ran");
+});
+
+test("race screens sort after every menu screen, and the race-starters carry the flag (#11493 m3)", () => {
+  const ordered = orderScreens(SCREENS);
+  const firstRace = ordered.findIndex((s) => s.race);
+  assert.ok(firstRace > 0);
+  assert.ok(ordered.slice(firstRace).every((s) => s.race), "no menu screen after a race screen");
+  for (const id of ["standings", "lightingtuner", "cameratuner", "flybyeditor", "lightingtunerfly", "photocontrols"]) {
+    assert.equal(SCREENS.find((s) => s.id === id)?.race, true, id);
+  }
+  // Any screen whose opener starts a race must carry the flag.
+  for (const s of SCREENS) {
+    if (String(s.open).includes("__apex.race(")) assert.equal(s.race, true, `${s.id} calls __apex.race`);
   }
 });
 
