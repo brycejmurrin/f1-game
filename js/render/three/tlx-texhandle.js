@@ -57,6 +57,9 @@ const TLXTexHandle = (function () {
         // whether the upload came from uploadTexture() or the first draw.
         t.onUpdate = releaseTexSource;
         t.needsUpdate = true;
+        // A pooled texture keeps its old __tlxUp: until releaseTexSource sees this full upload land, a subrect refill
+        // would copy into the stale GPU texture and the queued upload would then cover it (#11341 R1).
+        t.__tlxPend = true;
         // Phones: LiveryTex paints AI atlases on ONE scratch canvas even at
         // GRAPHICS HIGH (the player's atlas alone follows the memory tier).
         // (liverytex.js scratchAtlas) and GLX/WGX copy it inside createTexture.

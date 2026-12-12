@@ -260,14 +260,14 @@ async function mirrorRig(t, ls = {}) {
   seedTlxUtil(latchBox, latchLs);
   const mk = new Function("THREE", "TSL", "localStorage", "TLXUtil", "hooks", "renderer", "scene", `"use strict";
     ${MIRROR}
-    let mirRT = null, mirCam = null, _mirRect = null, _mirActive = false, _warmPending = null, _mirRenders = 0;
+    let mirRT = null, mirCam = null, _mirRect = null, _mirActive = false, _warmPending = null, _mirRenders = 0, _blitRT = null;
     let _mirReleaseWait = null, _mirReady = false, _mirFreeze = false, _litSharedFor = null;
     const W = 1280, H = 720, presentW = 1280, presentH = 720;
     const _instPerPass = true, skipBatches = () => false, _mirWarmSwap = () => {}, wantSpatialUpscale = () => false;
     const post = { hdrOk: () => true, releaseMirror: () => { hooks.post++; } };
     const fx = { updateFrame() {}, releaseTexture: (tex) => { hooks.fx.push(tex); } };
     const lit = { updateFrame() {} }, drawList = { n: 0 }, _mirVP = new Float32Array(16), _kidsMir = [];
-    const _softBlit = false, _envActive = false, mirrorWarmGate = () => false;
+    const _softBlit = false, _envActive = false, mirrorWarmGate = () => false, softGpu = () => hooks.soft === true;
     const isWebGPU = () => !!(renderer && renderer.backend && renderer.backend.isWebGPUBackend);   // tlx.js's one spelling (#7926)
     const resetRecs = () => {}, _kidsBegin = () => {}, _poolShow = () => {}, _hideUndrawnInstanced = () => {}, pinSkyMaterial = () => {}, softOutRT = () => null;
     let _mirDead = false, _mirErr, _mirEye, _mirCull, _mirFog, _mirUsed, _dMatUsed, _fxMatUsed, _gpuLastOperation;
@@ -280,7 +280,7 @@ async function mirrorRig(t, ls = {}) {
     ${tslice("      function prepareMirrorTarget(w, h, forWarm) {", "      // TLX opts out of the live env probe by default")}
     const backend = { ${tslice("        mirrorBegin(frame, w, h, rearView) {", "        // THE COCKPIT'S LIVE GLASS (gfx.js; GLX post.js")} };
     return { backend, prepareMirrorTarget, rt: () => mirRT, cam: () => mirCam, rect(r) { _mirRect = r; }, release: backend.releaseMirror,
-      busy(active, warm) { _mirActive = active; _warmPending = warm; }, rendered() { _mirRenders++; }, renders: () => _mirRenders,
+      busy(active, warm) { _mirActive = active; _warmPending = warm; }, blit(rt) { if (rt !== undefined) _blitRT = rt; return _blitRT; }, rendered() { _mirRenders++; }, renders: () => _mirRenders,
       glass(lod = Infinity) { _mt.glassDrawn(); _mt.noteGlass(lod, lod < Infinity); } };`);
   const M = mk(THREE, TSL, latchLs, latchBox.TLXUtil, hooks, renderer, scene);
   // One mirror frame: mirrorBegin's prepareMirrorTarget(w, h), then mirrorEnd's render into the target.
@@ -389,6 +389,25 @@ test("#4219: releaseMirror frees mirRT and drops its references; the next mirror
   assert.ok(h.M.cam(), "and its camera");
   assert.ok(h.storage.length > n0, "with fresh storage");
   assert.equal(h.M.rt().texture.mipmaps.length, 3, "the same capped chain");
+});
+
+test("#11341 R2: releaseMirror disposes and nulls the garage capture target, mirror or not", async (t) => {
+  const h = await mirrorRig(t);
+  let disposed = 0;
+  const blit = { dispose() { disposed++; } };
+  h.M.blit(blit);
+  h.M.busy(true, null);
+  assert.equal(h.M.release(), false);
+  assert.equal(h.M.blit(), blit, "kept while a mirror pass records");
+  h.M.busy(false, null);
+  assert.equal(h.M.rt(), null, "no mirror target was ever made");
+  assert.equal(h.M.release(), true);
+  assert.equal(disposed, 1, "the quit release disposed _blitRT");
+  assert.equal(h.M.blit(), null, "and nulled it: _ensureBlitRT re-makes it lazily");
+  assert.equal(h.M.release(), true); assert.equal(disposed, 1, "a second release is a no-op");
+  h.M.blit(blit); h.hooks.soft = true;
+  assert.equal(h.M.release(), true);
+  assert.equal(h.M.blit(), blit, "a soft GPU keeps it: re-made next frame, a readback may hold it");
 });
 
 test("a mirror pass started after warm-up supersedes a deferred quit release", async (t) => {

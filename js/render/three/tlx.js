@@ -5612,6 +5612,9 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
             return false;
           }
           _mirReleaseWait = null;
+          // The garage's capture target (#11341 R2); _ensureBlitRT re-makes it. On a soft GPU (the soft blit, post's
+          // softOutRT) it is re-made next frame and may hold a readback, so it stays.
+          if (_blitRT && !softGpu()) { TLXUtil.safeDispose(_blitRT); _blitRT = null; }
           if (!mirRT) return true;
           const t = mirRT.texture;
           try { if (post && post.releaseMirror) post.releaseMirror(); } catch (_) { /* node values only */ }

@@ -631,3 +631,23 @@ test("TLX direct soft present matches the overlay during garage and post recover
   harness.frame(true);
   assert.equal(frames.at(-1), null, "native direct presentation draws to the canvas");
 });
+
+test("#11341 R3: a throwing PCSS blocker setup disposes its render target and material", () => {
+  const rts = [], mats = [];
+  class RT extends CORE.RenderTarget { constructor(...a) { super(...a); this.disposed = 0; rts.push(this); } dispose() { this.disposed++; super.dispose(); } }
+  class BMat { constructor() { this.disposed = 0; mats.push(this); } dispose() { this.disposed++; } }
+  const T = new Proxy(CORE, { get: (t, k) => k === "RenderTarget" ? RT : k === "MeshBasicNodeMaterial" ? BMat
+    : k === "QuadMesh" ? class { constructor() { throw new Error("no QuadMesh"); } } : (k in t ? t[k] : mk()) });
+  const renderer = { backend: {}, getRenderTarget: () => null, setRenderTarget() {}, autoClear: true, render() {} };
+  const ctx = vm.createContext(withTlxUtil({ window: {}, localStorage: { getItem: () => null }, Log: { warn() {} },
+    Float32Array, Math, Array, Object, WeakMap, Map, Set, Number }));
+  vm.runInContext(read("js/render/three/tlx-shadow-math.js"), ctx, { filename: absSrc("js/render/three/tlx-shadow-math.js") });
+  vm.runInContext(read("js/render/three/tlx-shadow.js"), ctx, { filename: absSrc("js/render/three/tlx-shadow.js") });
+  ctx.window.TLXShaders.shadowSys(T, mk(), { renderer, isWebGPU: () => false, isMobile: false, softwareGL: false, isWarming: () => false });
+  const blocker = rts.filter((rt) => rt.texture?.name === "TLXSunBlocker");
+  assert.equal(blocker.length, 1, "the colour-PCSS leg built the blocker target before the throw");
+  assert.equal(blocker[0].disposed, 1, "the catch disposed it");
+  const bmat = mats.filter((m) => typeof m.customProgramCacheKey === "function" && m.customProgramCacheKey() === "tlx-blocker-gl");
+  assert.equal(bmat.length, 1);
+  assert.equal(bmat[0].disposed, 1, "and the blocker material");
+});
