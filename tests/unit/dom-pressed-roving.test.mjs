@@ -149,3 +149,15 @@ test("#10579: appearance-opts chip row delegates to Dom.rovingStep (edges wrap, 
   assert.equal(rovingStep("Home", 3, 5), 0);
   assert.equal(rovingStep("End", 1, 5), 4);
 });
+
+test("#11317 H1: Dom.rovingStep takes the event and lets Alt/Ctrl/Meta+Arrow pass", () => {
+  const { rovingStep } = load();
+  assert.equal(rovingStep({ key: "ArrowRight" }, 1, 4), 2, "a plain event steps like its key");
+  assert.equal(rovingStep({ key: "Home" }, 3, 4), 0);
+  for (const mod of ["altKey", "ctrlKey", "metaKey"]) {
+    for (const key of ["ArrowLeft", "ArrowRight", "Home", "End"]) {
+      assert.equal(rovingStep({ key, [mod]: true }, 1, 4), null, `${mod}+${key} passes`);
+    }
+  }
+  assert.equal(rovingStep({ key: "ArrowLeft", shiftKey: true }, 1, 4), 0, "Shift is not a browser shortcut");
+});
