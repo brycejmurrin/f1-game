@@ -41,8 +41,8 @@ const realMaps = (dpr = 1) => {
   const sb = { devicePixelRatio: dpr, Math, Array, Object, JSON, Number, String, Map, Set, isFinite, isNaN, console };
   sb.window = sb;
   vm.runInNewContext(src("js/ui/track-maps.js"), sb, { filename: absSrc("js/ui/track-maps.js") });
-  const { drsZoneWraps, drsZoneLapMetre, drsZoneRangeHtml } = sb.TrackMaps;
-  return { drsZoneWraps, drsZoneLapMetre, drsZoneRangeHtml };
+  const { drsZoneWraps, drsZoneLapMetre, drsZoneRow } = sb.TrackMaps;
+  return { drsZoneWraps, drsZoneLapMetre, drsZoneRow };
 };
 
 function boot(disk = {}, o = {}) {
@@ -618,12 +618,11 @@ test("DRS zone labels name an S/F wrap with arrow markers", () => {
   const tm = realMaps();
   assert.equal(tm.drsZoneWraps({ a: 0.5, b: 0.4 }), true);
   assert.equal(tm.drsZoneWraps({ a: 0.2, b: 0.8 }), false);
-  const html = tm.drsZoneRangeHtml({ a: 0.93, b: 0.09, wrap: true }, 5771);
-  assert.match(html, /5367 m.*S\/F.*519 m/);
-  assert.match(html, /crossing start\/finish/);
   h.menus.openTrackDetail();
   const [zone] = h.dom.byId("track-detail-drs-list").children;
   const [marker, distance] = zone.children;
+  assert.equal(zone.className, "tdd-zone", "the panel row comes from TrackMaps.drsZoneRow");
+  assert.equal(zone.children.length, 2, "a wrap row is the start text, the S/F marker and the finish");
   assert.equal(zone.textContent, "Zone 1: 5367 m");
   assert.equal(marker.textContent, " → S/F → ");
   assert.equal(marker.getAttribute("aria-label"), "crossing start/finish");
