@@ -283,12 +283,14 @@ export const AT_REF_EXEMPT = Object.freeze({ zeroRefModules: "ceiling 0", twinDe
  * printed cure (`--absolute`) wrote ratchets.json, which a topic branch must not. A count that is a sum over files is
  * measured at `ref` as now minus each changed file's own delta: the current counter, run on that file's blob at the
  * ref and on its working copy. Only the branch's diff is read, so the tip's later moves never enter it. */
-const gitText = (...a) => cp.execFileSync("git", a, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 256 << 20 });
+const gitIn = (cwd, a) => cp.execFileSync("git", a, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 256 << 20 });
+const gitText = (...a) => gitIn(ROOT, a);
 
-/** Paths under `prefix` that differ between `ref` and the working tree: tracked diffs plus untracked files. */
-export function changedSince(ref, prefix) {
-  const out = gitText("diff", "--name-only", "--no-renames", ref, "--", prefix) + "\n"
-    + gitText("ls-files", "--others", "--exclude-standard", "--", prefix);
+/** Paths under `prefix` that differ between `ref` and the working tree: tracked diffs plus untracked files. A rename
+ *  lists both sides (`--no-renames`), so the old path's count at `ref` is subtracted too. `cwd` is for a fixture repo. */
+export function changedSince(ref, prefix, { cwd = ROOT } = {}) {
+  const out = gitIn(cwd, ["diff", "--name-only", "--no-renames", ref, "--", prefix]) + "\n"
+    + gitIn(cwd, ["ls-files", "--others", "--exclude-standard", "--", prefix]);
   return [...new Set(out.split("\n").filter(Boolean))].sort();
 }
 
@@ -506,11 +508,9 @@ function showAt(ref, rel) {
   catch { return null; }
 }
 
-/** The js/ files that differ between `ref` and the working tree (committed or not). */
-function changedJsSince(ref) {
-  const out = cp.execFileSync("git", ["diff", "--name-only", ref, "--", "js/"], { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-  return out.split("\n").filter((f) => f.endsWith(".js"));
-}
+/** The js/ files that differ between `ref` and the working tree (committed, uncommitted or untracked; both sides of
+ *  a rename), so gWritesAt subtracts a renamed file's writes at `ref` and counts a new file (#11485 m1). */
+export const changedJsSince = (ref, opts) => changedSince(ref, "js/", opts).filter((f) => f.endsWith(".js"));
 
 /**
  * gWrites at a git ref (AT_REF.gWrites, #9281 m2), as a difference over the js/ files changed since `ref`:

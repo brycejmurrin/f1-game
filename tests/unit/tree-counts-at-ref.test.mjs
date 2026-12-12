@@ -5,9 +5,12 @@ import "../helpers/git-fixture-env.mjs"; // FIRST: scrubs the GIT_DIR & co. a gi
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import cp from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
 import { load, entry } from "../../tools/check/ratchets.mjs";
-import { AT_REF, AT_REF_EXEMPT, perFileAt, sourceSliceTestsReport } from "../../tools/check/tree-counts.mjs";
+import { AT_REF, AT_REF_EXEMPT, changedJsSince, perFileAt, sourceSliceTestsReport } from "../../tools/check/tree-counts.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { commitAll, initRepo } from "../helpers/git-fixture-env.mjs";
 
 test("every exact tree ratchet has an at-ref measure, or sits at ceiling 0 where no drop exists", () => {
   const tree = load().tree || {};
@@ -40,4 +43,24 @@ test("sourceSliceTests at HEAD equals a full walk of HEAD's tests/", async (t) =
     && !f.split("/").slice(1, -1).some((d) => d === "data" || /fixtures?$/.test(d)));
   const files = scanned.map((file) => ({ file, text: cp.execFileSync("git", ["show", `HEAD:${file}`], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 << 20 }) }));
   assert.equal(await AT_REF.sourceSliceTests("HEAD"), sourceSliceTestsReport(files).length);
+});
+
+// #11485 m1: gWritesAt's changed list once ran `git diff` with rename detection and no untracked files, so a renamed
+// create(G) module's old path (its writes at the ref) and a new untracked module never entered the at-ref count.
+test("changedJsSince lists both sides of a rename and an untracked js/ file", (t) => {
+  const parent = path.join(ROOT, "artifacts", "tree-counts-tests");
+  fs.mkdirSync(parent, { recursive: true });
+  const cwd = fs.mkdtempSync(path.join(parent, "rename-"));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  const js = (...p) => ["js", ...p].join("/"); // joined, so docs-integrity reads no stale path in this file
+  const write = (rel, text) => { fs.mkdirSync(path.dirname(path.join(cwd, rel)), { recursive: true }); fs.writeFileSync(path.join(cwd, rel), text); };
+  const g = initRepo(cwd);
+  write(js("net", "old.js"), "const Mod = (() => { function create(G) { G.netNow = 1; } return { create }; })();\n");
+  write(js("keep.js"), "// unchanged\n");
+  const base = commitAll(cwd, "base");
+  g("mv", js("net", "old.js"), js("net", "new.js"));
+  commitAll(cwd, "rename");
+  write(js("added.js"), "// untracked\n");
+  write(js("notes.txt"), "not js\n");
+  assert.deepEqual(changedJsSince(base, { cwd }), [js("added.js"), js("net", "new.js"), js("net", "old.js")]);
 });

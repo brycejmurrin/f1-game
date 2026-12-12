@@ -67,6 +67,11 @@ if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
   const di = argv.indexOf("--dir");
   const dirArg = di >= 0 ? argv[di + 1] : null;
+  // A bad --dir is a tool error (exit 2, one line), not findings (1) or a readdirSync stack (#11485 m2).
+  if (di >= 0 && (!dirArg || !fs.existsSync(path.resolve(ROOT, dirArg)) || !fs.statSync(path.resolve(ROOT, dirArg)).isDirectory())) {
+    console.error(`workflow-lint: --dir ${dirArg ?? "(missing)"} is not a directory`);
+    process.exit(2);
+  }
   const results = lintWorkflows({ dir: dirArg || ".github/workflows", useRepoConfig: !dirArg });
   if (argv.includes("--json")) console.log(JSON.stringify(results, null, 2));
   let bad = 0;

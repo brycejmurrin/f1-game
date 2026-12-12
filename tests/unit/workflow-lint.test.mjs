@@ -140,6 +140,14 @@ test("an unavailable authoritative shellcheck override is skipped and explicitly
   assert.equal(fs.existsSync(fixture.callsLog), false);
 });
 
+// #11485 m2: a missing --dir is a tool error (exit 2, one line), not findings (1) or a readdirSync stack.
+test("a --dir that does not exist exits 2 with one line and no stack", () => {
+  const r = spawnSync(process.execPath, [path.join(ROOT, "tools/check/workflow-lint.mjs"), "--dir", "does/not/exist"],
+    { cwd: ROOT, env: cleanEnv(), encoding: "utf8", timeout: 10000 });
+  // Exactly one line: a readdirSync ENOENT stack would add lines (exit 1 = findings was the old misreport).
+  assert.deepEqual({ status: r.status, stderr: r.stderr }, { status: 2, stderr: "workflow-lint: --dir does/not/exist is not a directory\n" });
+});
+
 // APP TOKEN (#9633): the apex26-ci app key is a `land` ENVIRONMENT secret (deploy branch only), so every
 // actions/create-github-app-token step sits in a job that runs in that environment, pinned to a full commit sha,
 // fail-soft (continue-on-error, so Land never goes dark), and the key reaches nothing but that step's `private-key`.
