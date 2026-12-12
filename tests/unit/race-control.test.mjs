@@ -1415,6 +1415,33 @@ test("StoppedCars: creeping across s=0 is not a move; a real 3 m move is (#10720
   assert.equal(pic && pic.level, 1, "a car that moved 3 m then stopped 3 s raises a yellow");
 });
 
+// #11264 A4: the pit-lane skip runs before Tracks.sample, and picture() keeps its stopped-car verdicts
+// (yellow, VSC, timer dropped once the car leaves) with the reused Set and in-place Map delete.
+test("StoppedCars: a pit-lane car never reaches Tracks.sample; picture() behaviour is unchanged", () => {
+  const sampled = [];
+  const spy = { sample: (t, s, out) => { sampled.push(s); return TRACKS_STUB.sample(t, s, out); }, inPitLane: TRACKS_STUB.inPitLane };
+  const track = { total: 3000, def: { sectors: [0.3, 0.7] } };
+  const lane = [
+    { num: 1, s: 500, x: 0, speed: 0, inPit: true, retired: true },
+    { num: 2, s: 600, x: 0, speed: 0, inPitLane: true, retired: true },
+    { num: 3, s: 700, x: 9, speed: 0, retired: true },   // past x = 8: Tracks.inPitLane
+  ];
+  const road = { num: 4, s: 1500, x: 0, speed: 0, retired: true };
+  const pic = stoppedCars(spy).create();
+  const at = (secs) => { let p = null; for (let i = 0; i < secs * 4; i++) p = pic.picture([...lane, road], track, 0.25); return p; };
+  assert.equal(at(1), null, "under STOP_DWELL: nothing");
+  assert.deepEqual([...new Set(sampled)], [1500], "only the road car is sampled; the three pit-lane cars skip first");
+  const y = at(3);
+  assert.equal(y.level, 1); assert.equal(y.cause, "YELLOW"); assert.equal(y.n, 1, "the pit-lane cars raise nothing");
+  assert.equal(y.sector, 1);
+  assert.equal(at(12).level, 2, "past STOP_VSC on the road: VSC");
+  road.speed = 20;   // it drives off: its timer goes
+  assert.equal(at(0.25), null);
+  road.speed = 0;
+  assert.equal(at(1), null, "a new stop starts its timer from zero (the old entry was deleted)");
+  assert.equal(at(3).level, 1);
+});
+
 test("a car parked on the road raises a local yellow in its sector, then VSC, and clears when it leaves", () => {
   const parked = { num: 7, s: 1500, x: 1.2, speed: 0, finished: false, retired: true };
   const { rc } = stopRace([runner(1, 100), parked, runner(3, 2900)]);
