@@ -17,7 +17,7 @@ import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
-const SRC = ["js/audio/tone-model.js", "js/audio/signal.js", "js/audio/soundtrack.js", "js/audio/radio-fx.js", "js/audio/mix-duck.js", "js/audio/cues.js", "js/audio/venue.js", "js/audio/engine-ctx.js", "js/audio/engine.js"].map((file) =>
+const SRC = ["js/audio/tone-model.js", "js/audio/signal.js", "js/audio/soundtrack.js", "js/audio/radio-fx.js", "js/audio/kerb-rumble.js", "js/audio/mix-duck.js", "js/audio/cues.js", "js/audio/venue.js", "js/audio/engine-ctx.js", "js/audio/engine.js"].map((file) =>
   fs.readFileSync(path.join(ROOT, file), "utf8")).join("\n").replace(/^const\b/gm, "var");
 const SR = 44100;
 
@@ -61,6 +61,7 @@ function boot() {
     createWaveShaper: () => Object.assign(node("shaper"), { curve: null }),
     createConvolver: () => Object.assign(node("convolver"), { buffer: null }),
     createStereoPanner: () => Object.assign(node("panner"), { pan: param(0) }),
+    createConstantSource: () => Object.assign(node("const"), { offset: param(0) }),
     createDynamicsCompressor: () => Object.assign(node("comp"),
       { threshold: param(-24), knee: param(30), ratio: param(12), attack: param(0.003), release: param(0.25) }),
     createBuffer: (ch, len, sr) => ({ sampleRate: sr, length: len, duration: len / sr, numberOfChannels: ch, getChannelData: () => new Float32Array(len) }),

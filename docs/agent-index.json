@@ -2604,6 +2604,11 @@
       "roster": "LAZY_AUDIO"
     },
     {
+      "path": "js/audio/kerb-rumble.js",
+      "global": "KerbRumble",
+      "roster": "LAZY_AUDIO"
+    },
+    {
       "path": "js/audio/mix-duck.js",
       "global": "GameAudioMix",
       "roster": "LAZY_AUDIO"

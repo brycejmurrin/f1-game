@@ -28,7 +28,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { CAM_MODE_IDS } from "../helpers/camera-modes.mjs";
 
 import { ROOT } from "../helpers/root.mjs";
-const SRC = ["js/audio/tone-model.js", "js/audio/signal.js", "js/audio/soundtrack.js", "js/audio/radio-fx.js", "js/audio/mix-duck.js", "js/audio/cues.js", "js/audio/venue.js", "js/audio/engine-ctx.js", "js/audio/engine.js"].map((file) =>
+const SRC = ["js/audio/tone-model.js", "js/audio/signal.js", "js/audio/soundtrack.js", "js/audio/radio-fx.js", "js/audio/kerb-rumble.js", "js/audio/mix-duck.js", "js/audio/cues.js", "js/audio/venue.js", "js/audio/engine-ctx.js", "js/audio/engine.js"].map((file) =>
   fs.readFileSync(path.join(ROOT, file), "utf8")).join("\n").replace(/^const\b/gm, "var");
 // A REAL device rate. The sub-octave layer derives its frequency from
 // ctx.sampleRate, so the 8 kHz stand-in this harness used to fake put it under
@@ -93,6 +93,7 @@ function boot(opts) {
     createWaveShaper: () => Object.assign(node("shaper", counts), { curve: null }),
     createConvolver: () => Object.assign(node("convolver", counts), { buffer: null }),
     createStereoPanner: () => Object.assign(node("panner", counts), { pan: param(0) }),
+    createConstantSource: () => Object.assign(node("const", counts), { offset: param(0), start() {}, stop() {} }),
     createDynamicsCompressor: () => Object.assign(node("comp", counts),
       { threshold: param(-24), knee: param(30), ratio: param(12), attack: param(0.003), release: param(0.25) }),
     createBuffer: (ch, len, sr) => ({ sampleRate: sr, length: len, duration: len / sr, numberOfChannels: ch, getChannelData: () => new Float32Array(len) }),
@@ -2569,6 +2570,22 @@ test("an identical rival idles and revs on the player's own pitch curve, not 6-9
 
 // ── Radio r9: speed-keyed kerb rumble + wet tyre spray ─────────────────────
 
+test("KerbRumble pure: thump rate doubles when speed doubles (within 5%)", () => {
+  const { vctx } = boot();
+  const T = vm.runInContext("KerbRumble._test", vctx);
+  const slow = T.thumpRateFromSpeed01(0.25, 82);
+  const fast = T.thumpRateFromSpeed01(0.5, 82);
+  assert.ok(Math.abs(fast / slow - 2) / 2 <= 0.05, `rate ratio ${(fast / slow).toFixed(3)} expected ~2`);
+});
+
+test("KerbRumble pure: level is 0 off the kerb and when SFX is off", () => {
+  const { vctx } = boot();
+  const T = vm.runInContext("KerbRumble._test", vctx);
+  assert.equal(T.outputLevel({ onKerb: false, speed01: 0.9, sfxOn: true }), 0);
+  assert.equal(T.outputLevel({ onKerb: true, speed01: 0.9, sfxOn: false }), 0);
+  assert.ok(T.outputLevel({ onKerb: true, speed01: 0.5, sfxOn: true }) > 0);
+});
+
 test("kerb rumble gain and rate rise with speed, and are 0 off the kerb", async () => {
   const A = await sampleEngine();
   const ph = { slip: 1, ax: 0, onKerb: true, wet: false, tow: 0, deploy: 0, energy: 1 };
@@ -3147,7 +3164,7 @@ test("GameAudioSignal.audio() reads the live global at call time", () => {
 // carve. Its own lean harness (v-prefixed) so the IR builds are observable.
 const vRead = (f) => fs.readFileSync(path.join(ROOT, f), "utf8").replace(/^const\b/gm, "var");
 const V_ENGINE = ["js/core/mat4.js", "js/audio/tone-model.js", "js/audio/signal.js", "js/audio/soundtrack.js",
-  "js/audio/radio-fx.js", "js/audio/mix-duck.js", "js/audio/cues.js", "js/audio/venue.js", "js/audio/engine-ctx.js", "js/ui/platform-session.js"];
+  "js/audio/radio-fx.js", "js/audio/kerb-rumble.js", "js/audio/mix-duck.js", "js/audio/cues.js", "js/audio/venue.js", "js/audio/engine-ctx.js", "js/ui/platform-session.js"];
 const V_SR = 8000;
 
 function vParam(v) {
@@ -3172,6 +3189,7 @@ function vBoot() {
       createAnalyser: () => vNode("analyser"),
       createConvolver: () => { const n = vNode("convolver"); c.convolvers.push(n); return n; },
       createDynamicsCompressor: () => Object.assign(vNode("comp"), { threshold: vParam(0), knee: vParam(0), ratio: vParam(0), attack: vParam(0), release: vParam(0) }),
+      createConstantSource: () => Object.assign(vNode("const"), { offset: vParam(0) }),
       createBuffer: (ch, len, sr) => {
         const b = { sampleRate: sr, length: len, duration: len / sr, numberOfChannels: ch, getChannelData: () => new Float32Array(len) };
         if (ch === 2) c.irBuilds.push(b);   // the only stereo buffer the engine builds is a venue IR

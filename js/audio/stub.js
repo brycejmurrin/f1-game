@@ -75,6 +75,13 @@ var ErsLayer = {
   harvestLevel: function () { return 0; }, sustainLevel: function () { return 0; },
   cueCount: function () { return 0; },
 };
+var KerbRumble = {
+  attach: function () { return null; }, detach: function () {}, silence: function () {},
+  update: function () {}, inspect: function () { return {}; },
+  thumpRateHz: function () { return 0; }, thumpRateFromSpeed01: function () { return 0; },
+  layerGain: function () { return 0; }, outputLevel: function () { return 0; },
+  KERB_STRIPE_PITCH_M: 1,
+};
 var RivalAudio = {
   create: () => ({
     collect: () => [], emitFieldSfx() {},
