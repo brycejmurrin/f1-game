@@ -90,6 +90,22 @@ async function openSeasonQualifying(g) {
   return el;
 }
 
+// q-drive's onclick starts the session fire-and-forget (startRaceFromSheet → startRace), so a
+// test cannot hold its promise. A same-key startRace() while that build is in flight latches onto
+// the SAME request (SessionEntry.begin), so awaiting it waits on the build's own progress, not a
+// turn budget that a loaded box outruns (#11429). That second call would start a build of its
+// own if the click started none, so first assert the click's build is in flight: startRace sets
+// the loading screen's "build" phase synchronously, in the same body that begins the request.
+async function driveQualifying(g, el) {
+  const { G } = g, previousField = G.cars, loading = el("loading");
+  assert.ok(loading.hidden && !loading.dataset.phase, "fixture: no build in flight before DRIVE");
+  el("q-drive").onclick();
+  assert.equal(loading.dataset.phase, "build", "DRIVE itself started the race build");
+  await G.startRace();
+  assert.notEqual(G.cars, previousField, "DRIVE rebuilt the field");
+  assert.equal(G.state, "count", "DRIVE reached the countdown");
+}
+
 test("a deleted qualifying lap survives quit and reload without blocking a valid re-drive", async () => {
   const g = await createGame({ track: "monza", carMeshes: false });
   let reloaded;
@@ -103,9 +119,7 @@ test("a deleted qualifying lap survives quit and reload without blocking a valid
     g.G.raceGrid = "quali";
 
     let el = await openSeasonQualifying(g);
-    const previousField = g.G.cars;
-    el("q-drive").onclick();
-    assert.ok(await g.settle(() => g.G.cars !== previousField && g.G.state === "count", 4000));
+    await driveQualifying(g, el);
     g.apex.go();
     g.G.player.lap = 1;
     g.G.rescuePlayer(g.G.player);
@@ -163,9 +177,7 @@ test("a qualifying wall-hit takeover survives quit on a flying lap only", async 
 
     for (const lap of [0, 1]) {
       const el = await openSeasonQualifying(g);
-      const previousField = G.cars;
-      el("q-drive").onclick();
-      assert.ok(await g.settle(() => G.cars !== previousField && G.state === "count", 4000));
+      await driveQualifying(g, el);
       apex.go();
       assert.ok(await g.settle(() => apex.incident().active, 4000), "real Rapier takeover path is available");
 

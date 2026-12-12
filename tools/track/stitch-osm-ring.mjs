@@ -59,6 +59,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import geoTrace from "../lib/geo-trace.cjs";
 import { parseFlags } from "../lib/cli-args.mjs";
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const TABLE = path.join(ROOT, "tools/track/osm-circuits.json");
@@ -314,36 +315,77 @@ function bend(pts, i) {
 
 /* ---------- main ---------- */
 
-// A bbox in the southern hemisphere starts with a minus, and cli-args' space
-// form ends a value at a leading "-" so `--a --b` cannot swallow the next flag.
-// That rule is right for the library and wrong for a coordinate: measured
-// 2026-09-14, `--bbox -33.05,27.85,-33.02,27.89` (East London) and the Adelaide
-// box both failed with "--bbox is required". Rewrite the space form into the
-// `=` form here, which the library reads verbatim, rather than loosening a
-// shared parser everything else depends on.
-const argv = process.argv.slice(2).reduce((out, tok, i, all) => {
-  if (tok === "--bbox" && all[i + 1] && /^-?\d/.test(all[i + 1])) out.push(`--bbox=${all[i + 1]}`);
-  else if (!(i > 0 && all[i - 1] === "--bbox" && /^-?\d/.test(tok))) out.push(tok);
-  return out;
-}, []);
+// A bbox or --start in the southern hemisphere starts with a minus, and
+// cli-args' space form ends a value at a leading "-" so `--a --b` cannot
+// swallow the next flag. That rule is right for the library and wrong for a
+// coordinate: measured 2026-09-14, `--bbox -33.05,27.85,-33.02,27.89` (East
+// London) and the Adelaide box both failed with "--bbox is required", and
+// `--start -33.03,27.87` read null and fell back to the longest-straight guess
+// (#11424). Rewrite the space form into the `=` form here, which the library
+// reads verbatim, rather than loosening a shared parser everything else
+// depends on.
+const SIGNED = ["--bbox", "--start"];
+/** argv with every signed-coordinate flag's space form folded into `--flag=value`. */
+export function signedArgv(raw) {
+  return raw.reduce((out, tok, i, all) => {
+    if (SIGNED.includes(tok) && all[i + 1] && /^-?\d/.test(all[i + 1])) out.push(`${tok}=${all[i + 1]}`);
+    else if (!(i > 0 && SIGNED.includes(all[i - 1]) && /^-?\d/.test(tok))) out.push(tok);
+    return out;
+  }, []);
+}
+
+/** `lat,lon` → [lat, lon], or null when it is not two finite numbers. */
+export function parseStart(value) {
+  if (value == null) return null;
+  const parts = String(value).split(",");
+  if (parts.length !== 2 || parts.some((x) => x.trim() === "")) return null;
+  const ll = parts.map(Number);
+  return ll.every(Number.isFinite) ? ll : null;
+}
+
+/** A stitched ring into the importer's contract: no duplicate closing vertex,
+ *  [minPts, maxPts] vertices, vertex 0 on the start (or the longest straight),
+ *  then closed exactly. The duplicate test uses the same snap ringFromChain
+ *  dedupes on: a 1-`snap` m gap that survived a `< 1` m test left a sub-2 m
+ *  final segment beside the exact close (#11424). */
+export function shapeRing(pts, { snap = 1.5, minPts = 80, maxPts = 150, start = null } = {}) {
+  if (pts.length > 1 && metres(pts[0], pts[pts.length - 1]) <= snap) pts = pts.slice(0, -1);
+  pts = decimateTo(pts, minPts, maxPts);
+  pts = rotateToStraight(pts, start);
+  // import-circuit-path.mjs drops the closing vertex only when it is within 1 m
+  // of the first, and every index shifts if it does not. Close it exactly.
+  pts.push({ lat: pts[0].lat, lon: pts[0].lon });
+  return pts;
+}
+
 // Flags that consume the next token in the space form (`--target 4563`); the
 // positional id must not be read out of one of those slots.
 const VALUED = ["--bbox", "--target", "--name", "--location", "--start", "--out",
   "--cache", "--save", "--keep", "--min-pts", "--max-pts", "--max-edges", "--tolerance", "--snap"];
-const flags = parseFlags(argv, [...VALUED, "--multi-start", "--json", "--all"]);
-const positional = argv.filter((a, i) => !a.startsWith("-") && !(i > 0 && VALUED.includes(argv[i - 1])));
+let flags, table, ids, outFile;
+let failures = 0;
 
-const table = JSON.parse(await fs.readFile(TABLE, "utf8")).circuits;
-const ids = flags.has("--all") ? Object.keys(table) : positional;
-if (!ids.length) {
-  die(`usage: stitch-osm-ring.mjs <id> | --all\n  known: ${Object.keys(table).join(" ")}\n` +
-    `  an id absent from tools/track/osm-circuits.json needs --bbox and --target`);
+async function main() {
+  const argv = signedArgv(process.argv.slice(2));
+  flags = parseFlags(argv, [...VALUED, "--multi-start", "--json", "--all"]);
+  const positional = argv.filter((a, i) => !a.startsWith("-") && !(i > 0 && VALUED.includes(argv[i - 1])));
+  if (flags.has("--start") && !parseStart(flags.flag("--start", null))) {
+    die(`--start wants lat,lon (two numbers), not ${JSON.stringify(flags.flag("--start", ""))}`);
+  }
+
+  table = JSON.parse(await fs.readFile(TABLE, "utf8")).circuits;
+  ids = flags.has("--all") ? Object.keys(table) : positional;
+  if (!ids.length) {
+    die(`usage: stitch-osm-ring.mjs <id> | --all\n  known: ${Object.keys(table).join(" ")}\n` +
+      `  an id absent from tools/track/osm-circuits.json needs --bbox and --target`);
+  }
+
+  outFile = flags.flag("--out", path.join(ROOT, "artifacts/osm-rings.geojson"));
+  for (const id of ids) await stitch(id);
+  process.exit(failures ? 1 : 0);
 }
 
-const outFile = flags.flag("--out", path.join(ROOT, "artifacts/osm-rings.geojson"));
-let failures = 0;
-for (const id of ids) await stitch(id);
-process.exit(failures ? 1 : 0);
+if (isMain(import.meta.url)) await main();
 
 async function stitch(id) {
   // The committed row is the default; an explicit flag overrides it, so an ad
@@ -452,13 +494,10 @@ async function stitch(id) {
   const within = Math.abs(errFrac) <= tolerance;
 
   /* Shape it into the importer's contract. */
-  let pts = win.pts;
-  if (metres(pts[0], pts[pts.length - 1]) < 1) pts = pts.slice(0, -1);   // drop any existing closing vertex first
-  pts = decimateTo(pts, minPts, maxPts);
-  pts = rotateToStraight(pts, pick("--start", null) ? String(pick("--start", "")).split(",").map(Number) : null);
-  // import-circuit-path.mjs drops the closing vertex only when it is within 1 m
-  // of the first, and every index shifts if it does not. Close it exactly.
-  pts.push({ lat: pts[0].lat, lon: pts[0].lon });
+  const startRaw = pick("--start", null);
+  const start = parseStart(startRaw);
+  if (startRaw != null && !start) return fail(id, `--start wants lat,lon (two numbers), not ${JSON.stringify(startRaw)}`);
+  const pts = shapeRing(win.pts, { snap, minPts, maxPts, start });
 
   const coords = pts.map((p) => [Number(p.lon.toFixed(7)), Number(p.lat.toFixed(7))]);
   if (within) {

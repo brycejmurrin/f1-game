@@ -7476,7 +7476,6 @@ function render(dt) {
     // Resolve once per frame; shadow + body reuse _plCS/_plCX (no second trackFrom).
     { const pa = playerAnchor(player); _plCS = pa.cS; _plCX = pa.cX; _plOk = true; _plBodyOk = false; }
     const pS = _plCS, px = _plCX;
-    sampleAt(pS, smp);
     // NOTE: the camera rig is still built from (pS, px) inside camVantage(). That
     // is a much smaller coupling than the body had — (s, x) is now an exact
     // reading of the world position, so the rebuilt anchor lands within a
@@ -7716,7 +7715,8 @@ function render(dt) {
   // not just gradient — the same basis the cockpit rig builds.
   {
     let nx = 0, ny = 1, nz = 0;
-    if (track && player && player.s != null) {
+    // Menu: `player` is the stale race car (quitToMenu keeps it) → world-up (#11415).
+    if (track && player && player.s != null && state !== "menu") {
       Tracks.sample(track, player.s, _smpRoad);
       const t = _smpRoad.t, r = _smpRoad.r;
       const ux = r[1]*t[2] - r[2]*t[1],
@@ -7946,7 +7946,7 @@ function render(dt) {
   // Particle emit ball: 110 m at full quality; shrinks with PerfGov.autoShed so
   // a struggling device stops spawning sub-pixel puffs that only starve the pool.
   // Squared once per frame — same divisor spray/rain already use for density.
-  const _fxCullR = 110 / (1 + ((typeof PerfGov !== "undefined" && PerfGov.autoShed) ? (PerfGov.autoShed() | 0) : 0));
+  const _fxCullR = 110 / (1 + (PerfGov.autoShed ? (PerfGov.autoShed() | 0) : 0));
   const _fxCullR2 = _fxCullR * _fxCullR;
   for (const c of cars) {
     const spk = c.fxSparkI; c.fxSparkI = 0;   // fired below this frame or dropped by a cull (#7716)
@@ -8362,14 +8362,14 @@ function render(dt) {
   const underCover = (rainfall > 0 || frame.rain > 0) && wxArc.sheltered(camEye);
   if (wxArc.arc && wxArc.arc.cell && GfxQuality.feature("rainCurtains")) Particles.rainCurtain(track, wxArc, camEye, frame.fogColor);
   // fxDt like Particles.update: a held pause (tuner, photo, settings) freezes the streaks and skips the re-upload;
-  // setup preview, net play and a replay scrub keep a live dt, so their rain still falls.
+  // setup preview, net play and a replay scrub keep a live dt, so their rain still falls. The marshal panels + lens drops too (#11414).
   if (rainField) Particles.rainUpdate(fxDt, camEye, underCover ? 0 : rainfall, camId, rainCameraCut);
   startLights.update();   // the gantry's lit lamps: one-frame flares each count frame
-  marshalPanels.update(dt);   // the posts' light panels: yellow / red / green from race control
+  marshalPanels.update(fxDt);   // the posts' light panels: a held pause must not spend the 4 s green (#11414)
   Particles.update(fxDt);
   Particles.draw(!_xrEyes && _carCullPlanes ? _carCullPlanes[4] : null);   // XR replays one packet for both eyes
-  if (typeof VisorOptics !== "undefined") VisorOptics.tick(paused ? 0 : dt, onboard && !photoState.mode, player ? vStd(player.speed) : 0, motionReduced());   // shield optics, ungated (its own off-board exit); before Droplets reads its lightField
-  Droplets.tick(paused ? 0 : dt, onboard && !photoState.mode, underCover ? 0 : frame.rain || 0, Storm.is(raceWeather), player ? vStd(player.speed) : 0, motionReduced(), camId);   // lens/visor rain (js/fx/droplets.js)
+  if (typeof VisorOptics !== "undefined") VisorOptics.tick(fxDt, onboard && !photoState.mode, player ? vStd(player.speed) : 0, motionReduced());   // shield optics, ungated (its own off-board exit); before Droplets reads its lightField
+  Droplets.tick(fxDt, onboard && !photoState.mode, underCover ? 0 : frame.rain || 0, Storm.is(raceWeather), player ? vStd(player.speed) : 0, motionReduced(), camId);   // lens/visor rain (js/fx/droplets.js)
 
   // Per-time cinematic grade + bloom. DRAMATIC = high contrast, deep shadows,
   // bloom ONLY on genuinely bright sources (floodlights, sun disc, neon) against
