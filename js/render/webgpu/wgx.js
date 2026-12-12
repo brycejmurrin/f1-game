@@ -240,7 +240,11 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
   //   wgxTransient   — the MSAA colour, mirror depth and env depth targets carry
   //     GPUTextureUsage.TRANSIENT_ATTACHMENT where the browser has it (P6).
   let _insetInPass = true, _packAsync = true, _transientOn = true;
+  // wgxPassGroups=1 — push/pop a debug group around every pass (a per-pass
+  //     closure + bind, so off in production; create* labels are always on).
+  let _passGroups = false;
   try {
+    _passGroups = localStorage.getItem("apex26.wgxPassGroups") === "1";
     if (localStorage.getItem("apex26.wgxInsetInPass") === "0") _insetInPass = false;
     if (localStorage.getItem("apex26.wgxPackAsync") === "0") _packAsync = false;
     if (localStorage.getItem("apex26.wgxTransient") === "0") _transientOn = false;
@@ -424,9 +428,10 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       device.lost.then(function (info) { _bornLost = (info && info.reason) || "unknown"; });
       await null; await null;
       if (_bornLost) return _fail("device arrived lost (" + _bornLost + ")");
-      // Every GPU object gets a `label`; passes push/pop debug groups (#2964).
+      // Every GPU object gets a `label`; passes push/pop debug groups only
+      // behind apex26.wgxPassGroups=1 (#2964, #11342 R3).
       try {
-        if (typeof WGXDebugLabels !== "undefined" && WGXDebugLabels.install) WGXDebugLabels.install(device);
+        if (typeof WGXDebugLabels !== "undefined" && WGXDebugLabels.install) WGXDebugLabels.install(device, { passGroups: _passGroups });
       } catch (_) { /* labels must never refuse a healthy device */ }
       const _devHas = function (name) {
         return !!(device.features && device.features.has && device.features.has(name));
@@ -1128,7 +1133,8 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     // Scene targets (allocated on resize / size change).
     let sceneTex = null, depthTex = null, sceneView = null, depthView = null,
         blitBindGroup = null, _texW = 0, _texH = 0,
-        _targetRetryAt = 0, _targetRetryW = 0, _targetRetryH = 0, _targetFails = 0;
+        _targetRetryAt = 0, _targetRetryW = 0, _targetRetryH = 0, _targetFails = 0,
+        _targetsEver = false;   // a set was swapped in once: later builds are always scoped
 
     //    _buildPost; size-dependent targets + bind groups (re)built in
     //    ensureTargets). _postReady/_fxReady gate a safe fallback to the blit. ──
@@ -2351,6 +2357,10 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     // swaps in at the next frame, and a failed one is destroyed and the size
     // waits out the same cooldown a thrown failure does. The FIRST build has no
     // set to keep, so it is not deferred (its errors still reach the ladder).
+    // Every LATER build is scoped even with no set alive (a shrink that freed
+    // first, or its retries): begin() returns false while the verdict is out,
+    // and a failure counts toward TARGET_DARK_MAX instead of swapping in an
+    // invalid set (#11342 R1).
     let _pendingTargets = null;   // { next, w, h, state: "wait" | "ok" | "bad" }
     function _scopedTargets(next) {
       const p = { next, w: width, h: height, state: "wait" };
@@ -2434,7 +2444,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       const halfW = Math.max(1, width >> 1), halfH = Math.max(1, height >> 1);
       const next = { bloomLv: [], bloomDownUBO: [], bloomUpUBO: [],
         bloomDownBG: [], bloomUpBG: [], postReady: false, ssrReady: false };
-      const scoped = !!sceneTex && typeof device.pushErrorScope === "function" &&
+      const scoped = (!!sceneTex || _targetsEver) && typeof device.pushErrorScope === "function" &&
                      typeof device.popErrorScope === "function";
       if (scoped) { device.pushErrorScope("out-of-memory"); device.pushErrorScope("validation"); }
       try {
@@ -2680,7 +2690,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       _postReady = next.postReady;
       _ssrReady = next.ssrReady;
       _texW = width; _texH = height;
-      _targetRetryAt = 0; _targetFails = 0;
+      _targetRetryAt = 0; _targetFails = 0; _targetsEver = true;
       _destroyTargetSet(old);
       _syncSpatialAa();
     }
@@ -4451,7 +4461,8 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       // would pass its `if (!litPass)` guard and recorded into a pass belonging to a
       // dead device. Harmless while the reload above lands, unbounded when it
       // cannot (see the device.lost handler). Drop the frame state instead.
-      if (_lost || !encoder) { litPass = null; encoder = null; currentView = null; return; }
+      // A failed begin() submits nothing: flush what was retired since (#11342 R2).
+      if (_lost || !encoder) { litPass = null; encoder = null; currentView = null; if (!_lost) _retireIdleFlush(); return; }
       try {
       if (litPass) { _flushLitRings(); litPass.end(); litPass = null; }
       // Acquire the present target at present time — swapchain on hardware, a
