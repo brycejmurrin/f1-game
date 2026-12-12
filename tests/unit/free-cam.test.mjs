@@ -181,6 +181,25 @@ test("open flies from the game camera; roll, lens and Q/E decorate dbgCam; DONE 
   assert.equal(api.state().lens, "race");
 });
 
+test("holding Q repaints only the roll slider, never the whole panel, per frame (#11402 V3)", () => {
+  const { dom, G, api } = boot();
+  api.open();
+  const count = (id) => {
+    const el = dom.byId(id); let n = 0, v = el.textContent;
+    Object.defineProperty(el, "textContent", { configurable: true, get: () => v, set: (x) => { n++; v = x; } });
+    return () => n;
+  };
+  const fullPaints = count("fc-speed-val"), rollPaints = count("fc-roll-val");
+  api.key("KeyQ", true, null);
+  for (let i = 0; i < 10; i++) api.decorate(G.dbgCam, 1 / 60);
+  api.key("KeyQ", false, null);
+  assert.ok(fullPaints() <= 1, "at most one full paint while Q is held, got " + fullPaints());
+  const roll = api.state().roll;
+  assert.ok(roll < 0, "Q rolls left");
+  assert.ok(rollPaints() >= 1 && rollPaints() <= 10, "the roll readout follows: " + rollPaints());
+  assert.equal(dom.byId("fc-roll-val").textContent, Math.round(roll) + "°");
+});
+
 test("photo mode leaving by another door (resume / quit) closes the panel without reopening the menu", () => {
   const { dom, G, api } = boot();
   api.open();
