@@ -2664,7 +2664,7 @@ async function startRaceBody() {
   RaceEntryProfile.mark("gridCountdown:start");
   gridUp(aeroDrill ? cars : friendGrid ? order : gridOrderFor(gridFromQuali() ? quali.order(cars) : null));
   rlap("gridUp");
-  wxArc.startChangeable(0);
+  wxArc.startChangeable(0); frame.rain = Math.min(1, wxArc.viewRainfall());   // else the last race's rain eases over this start (#11164 m2)
   recomputePlayerMods();
   rlap("finish");
   if (isTimeTrial()) { records.begin(true); Ghost.startLap(); /* InputGhost armed in records.begin */ }
