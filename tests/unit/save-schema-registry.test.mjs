@@ -273,9 +273,9 @@ test("LS_DYNAMIC_EXEMPT names only files that still make a dynamic ls write", ()
 
 test("career validator rejects non-objects and accepts a minimal save", () => {
   const R = loadRegistry();
-  assert.equal(R.validateKey("career.driver.0", null, "json"), true);
-  assert.equal(R.validateKey("career.driver.0", { flavour: "driver", team: "haas", money: 1 }, "json"), true);
-  assert.equal(R.validateKey("career.driver.0", [], "json"), false);
+  assert.equal(R.validateKey("career.driver.0", null), true);
+  assert.equal(R.validateKey("career.driver.0", { flavour: "driver", team: "haas", money: 1 }), true);
+  assert.equal(R.validateKey("career.driver.0", []), false);
 });
 
 test("SaveMigrate.validateCareerSave matches registry career slots", () => {

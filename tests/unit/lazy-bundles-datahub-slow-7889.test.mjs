@@ -51,6 +51,19 @@ test("lazy-bundles: DATA after a slow but successful load opens without STILL LO
   assert.equal(later, 0, "a tap after the hub loaded hears no STILL LOADING");
 });
 
+// #11301: a REJECTED loader (not a false) must not latch the memo, or DATA never retries until reload.
+test("lazy-bundles: a rejected DATA loader does not latch — the next ensureDataHub() retries", async () => {
+  let dataLoads = 0, reject = true;
+  const lb = world({ load: async (files) => {
+    if (files[0] === DATA[0]) { dataLoads++; if (reject) throw new Error("injected loader rejection"); }
+    return true;
+  } });
+  assert.equal(await lb.ensureDataHub(), false, "the rejection resolves false, never escapes unhandled");
+  reject = false;
+  assert.equal(await lb.ensureDataHub(), true, "the second tap loads");
+  assert.equal(dataLoads, 2, "the second call re-ran the loader");
+});
+
 test("lazy-bundles: failed light presets are not re-fetched on a resident circuit pick", async () => {
   let resident = true;
   const raceLoads = [];

@@ -196,7 +196,7 @@ const UiScale = (() => {
     // number, so freed room never grows it; it lapses once HUD SIZE changes by any route. fitHud reads --hud-bot-keep.
     function applyHudScale() {
       applyScale("hudScale", "--hud-scale", "pm-hudscale");
-      const k = readScale("hudBotKeep"), z = k && k.hud === scalePct("hudScale") && isSet("hudScale") ? String(k.bot / 100) : "";
+      const k = readScale("hudBotKeep"), h = scalePct("hudScale"), z = k && k.hud === h && k.bot > 0 && isSet("hudScale") ? String(Math.min(h, k.bot) / 100) : "";   // #11304
       if (cssWas.keep !== z) { cssWas.keep = z; const r = document.documentElement; if (z) r.style.setProperty("--hud-bot-keep", z); else r.style.removeProperty("--hud-bot-keep"); }
     }
     // The touch dock keeps its own fixed default and explicit override.
