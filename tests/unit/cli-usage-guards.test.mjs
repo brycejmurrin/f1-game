@@ -51,3 +51,24 @@ test('spine-station usage shows the value forms it reads', () => {
   assert.equal(r.status, 0);
   assert.equal(r.stdout.split('\n')[0], 'usage: node tools/car/spine-station.mjs [--team=<id>|all] [--logo=<id>] [--side=<id>,...] [--occlude] [--png=<dir>]');
 });
+
+// #11494: the space form used to be dropped (`--team mclaren` swept the whole grid) and unknown flags passed.
+test('livery-contrast reads the space form and refuses an unknown flag with exit 2', () => {
+  const r = run('tools/car/livery-contrast.mjs', '--team', 'mclaren', '--dry');
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout.trim(), 'livery-contrast --dry: would sweep mclaren');
+  const bad = run('tools/car/livery-contrast.mjs', '--tema=mclaren');
+  assert.equal(bad.status, 2);
+  assert.match(bad.stderr, /^unknown flag --tema — did you mean --team\?/);
+});
+
+test('spine-station and car-fit-audit refuse an unknown flag, and a flag is never a value', () => {
+  assert.equal(run('tools/car/spine-station.mjs', '--bogus').status, 2);
+  // Every flag main() reads is in the allowlist: --scale (the --png magnification) once was not.
+  const sc = run('tools/car/spine-station.mjs', '--scale');
+  assert.equal(sc.status, 2);
+  assert.equal(sc.stderr.trim(), 'spine-station: --scale needs a value');
+  const r = run('tools/car/car-fit-audit.mjs', '--base', '--json');
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /^car-fit-audit: --base needs a value/);
+});

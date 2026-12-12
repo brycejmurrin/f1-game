@@ -22,6 +22,10 @@ test("a table in lockstep has no drift", () => {
   assert.deepEqual(lockstep(base()).drift, []);
 });
 
+test("a missing SCALES table is drift, not a silent skip (#11494)", () => {
+  assert.deepEqual(lockstep({ ...base(), scales: null }).drift, ["tools/gen/assets.mjs: no SCALES table found"]);
+});
+
 test("each kind of drift names the two tables", () => {
   const t = base();
   t.genMat = { ...t.genMat, ASPHALT: 4 };

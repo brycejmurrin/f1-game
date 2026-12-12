@@ -62,6 +62,8 @@ export function lockstep({ geomMat, genMat, genLayers, runtimeLayers, scales, la
   const drift = [];
   if (!geomMat) drift.push(`${SOURCES.geom}: no MAT table found`);
   if (!genMat) drift.push(`${SOURCES.gen}: no MAT table found`);
+  // A missing SCALES table skipped every scale check below and still printed OK (#11494).
+  if (!scales) drift.push(`${SOURCES.gen}: no SCALES table found`);
   const geom = geomMat || {}, gen = genMat || {};
   const names = [...new Set([...Object.keys(geom), ...Object.keys(gen)])];
   for (const n of names) {

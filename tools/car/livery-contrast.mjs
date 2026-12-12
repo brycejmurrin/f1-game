@@ -30,6 +30,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadCrests, paintAt } from "./crest-sweep.mjs";
 import { isMain } from "../lib/is-main.mjs";
+import { strictFlags } from "../lib/cli-args.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const { RecCtx } = loadCrests();
@@ -140,18 +141,23 @@ export function pickTeams(A, only) {
   return A.Teams.LIST.filter((t) => ids.includes(t.id));
 }
 
+// Both `--team=a` and `--team a`; an unknown flag exits 2. The `--k=v`-only reader it replaces ignored
+// `--team mclaren` and swept the whole grid (~2 min) under the one-team heading (#11494).
+export const USAGE = "usage: node tools/car/livery-contrast.mjs [--team=<id>[,<id>]] [--json] [--dry]\n"
+  + "  Scores every paint panel with >= 15 % area share for contrast (no browser, ~2 min for the grid; a glyph is crest-marks.test.mjs).\n"
+  + "  --dry prints the team ids it would sweep and exits 0.";
+export const FLAGS = ["--team", "--json", "--dry"];
+
 if (isMain(import.meta.url)) {
-  if (process.argv.includes("--help") || process.argv.includes("-h")) {
-    console.log("usage: node tools/car/livery-contrast.mjs [--team=<id>] [--json]\n  Scores every paint panel with >= 15 % area share for contrast (no browser, ~2 min for the grid; a glyph is crest-marks.test.mjs).");
-    process.exit(0);
-  }
-  const arg = (k, d) => { const h = process.argv.find((a) => a.startsWith(`--${k}=`)); return h ? h.slice(k.length + 3) : d; };
+  const F = strictFlags(process.argv.slice(2), FLAGS, USAGE);
+  if (F.has("--team") && F.flag("--team") == null) { console.error(`livery-contrast: --team needs a value\n\n${USAGE}`); process.exit(2); }
   const A = loadAtlas();
-  const only = arg("team", null);
+  const only = F.flag("--team", null);
   let teams;
   try { teams = pickTeams(A, only); } catch (e) { console.error("livery-contrast: " + e.message); process.exit(2); }
+  if (F.has("--dry")) { console.log(`livery-contrast --dry: would sweep ${teams.map((t) => t.id).join(",")}`); process.exit(0); }
   const rows = sweepAll(A, { teams });
-  if (process.argv.includes("--json")) console.log(JSON.stringify(rows, null, 1));
+  if (F.has("--json")) console.log(JSON.stringify(rows, null, 1));
   else {
     console.log(`${rows.length} large-area failure(s) below ${AREA_FLOOR}:1`);
     for (const r of rows)
