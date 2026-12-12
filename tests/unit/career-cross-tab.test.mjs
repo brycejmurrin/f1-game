@@ -875,7 +875,8 @@ test("actual planning recovery UI exports different local/stored JSON, reloads w
   assert.deepEqual(f.downloads.map((x) => x.name), ["apex26-career-local.json", "apex26-career-stored.json"]);
   assert.equal(f.revoked.length, 2); assert.equal(f.calls.adopt, 0);
   f.button("Reload stored save").click();
-  assert.equal(f.calls.reload[0].persist, false); assert.equal(f.calls.rebuild, 1);
+  // Career.load() takes no options (#11282 H1 dropped the dead {persist:false}); no onReload here, so it repaints.
+  assert.equal(f.calls.reload.length, 1); assert.equal(f.calls.reload[0], undefined); assert.equal(f.calls.rebuild, 1);
   assert.equal(f.calls.adopt, 0);
 });
 
