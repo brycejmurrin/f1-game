@@ -691,7 +691,7 @@ const HudArrange = (() => {
       copyFormat = mk("Copy panel size", "Copy panel size from the other notch layout", () => {
         const other = layoutSnapshot(oppositeSide())?.[selected];
         if (!other || locked(selected)) return;
-        const { s, width, minHeight, textSize } = other;
+        const { s, width = null, minHeight = null, textSize = null } = other;   // null clears (#11316)
         remember();
         dragOrig(selected);
         HudLayout.set(selected, { s, width, minHeight, textSize }, context.set, context.profile, true);
@@ -1010,6 +1010,8 @@ const HudArrange = (() => {
     function size(dir) {
       if (!selected || locked(selected)) return;
       flush();
+      const el = elOf(selected);
+      if (!el && metric !== "s" && metric !== "textSize" && current(selected)[metric] == null) return;   // nothing to measure (#11316)
       remember();
       const orig = dragOrig(selected);
       let value;
@@ -1018,7 +1020,7 @@ const HudArrange = (() => {
         let base = orig[metric];
         if (base == null && metric === "textSize") base = 100;
         if (base == null) {
-          const el = elOf(selected), horizontal = metric === "width";
+          const horizontal = metric === "width";
           const extent = horizontal ? el.offsetWidth : el.offsetHeight;
           const viewport = horizontal ? layoutWH()[0] : layoutWH()[1];
           base = Math.round(extent * (el.currentCSSZoom || 1) * 100 / viewport);

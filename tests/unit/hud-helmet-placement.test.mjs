@@ -8,6 +8,7 @@ import { ROOT } from "../helpers/root.mjs";
 import { cssRules, decl } from "../helpers/css-rules.mjs";
 import { readCssSource } from "../helpers/css-source.mjs";
 import { loadUiShape } from "../helpers/ui-shape-load.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 
 const CAMG = fs.readFileSync(path.join(ROOT, "js/camera/cam-groups.js"), "utf8");
 const PACK = fs.readFileSync(path.join(ROOT, "js/ui/hud-layout-pack.js"), "utf8");
@@ -18,10 +19,12 @@ const rules = cssRules(CSS);
 function loadHudLayout() {
   const ctx = {
     console,
-    document: { readyState: "complete", getElementById: () => null, querySelector: () => null, addEventListener() {} },
+    document: { readyState: "complete", body: { classList: { contains: () => false } },   // a touch screen: no body.desktop
+      getElementById: () => null, querySelector: () => null, addEventListener() {} },
     GameStore: { store: { get: (_k, d) => d, set() {} } },
   };
   vm.createContext(ctx);
+  loadDom(ctx);
   loadUiShape(ctx);
   vm.runInContext(LAYOUT_SRC + "; this.HudLayout = HudLayout;", ctx);
   return ctx.HudLayout;
@@ -29,7 +32,7 @@ function loadHudLayout() {
 
 test("touch HELMET docks ENERGY in the bottom strip (not mid-visor y:-37)", () => {
   const H = loadHudLayout();
-  const e = H.TOUCH_SHIPPED.helmet.energy;
+  const e = H.get("energy", "helmet");   // a fresh touch screen: the shipped touch seat
   assert.notEqual(e.y, -37, "y:-37 floated the ERS pill mid-visor (player shots 2026-10-07)");
   assert.ok(e.y >= -10 && e.y <= -2, `ENERGY y=${e.y} should sit in the bottom chip band beside TYRES, not above the wheel`);
   assert.equal(e.x, 0, "touch helmet ENERGY stays centred on the strip anchor until CSS docks it on the left column");

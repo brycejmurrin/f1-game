@@ -331,8 +331,6 @@ const HudLayout = (function () {
   function get(id, set, pn) {
     return normEl(all(pn)[setArg(set)][id]);
   }
-  /** SIZE as a factor (1 = shipped) — js/ui/hud.js sharpens the map canvas by it. */
-  function scaleOf(id) { return get(id).s / 100; }
 
   /** transform-origin for element `id` from its LIVE anchor: TRACK LIMITS
    *  crosses to the left column under :root[data-limits-left] (css/hud.css),
@@ -1009,7 +1007,9 @@ const HudLayout = (function () {
     const carriesGeometry = Object.keys(v).some(k => (["x", "y", "s"].includes(k) ||
       (cardSizing(id) && Object.hasOwn(cardFields, k))) && Number.isFinite(num(v[k], k, NaN)));
     if (typeof v.edge !== "boolean" && !carriesGeometry) return previous;
-    const e = normEl(Object.assign({}, previous, v), previous, cardSizing(id));
+    const kept = { ...previous };   // a null card field clears it (#11316)
+    for (const k of cardKeys) if (v[k] === null) delete kept[k];
+    const e = normEl(Object.assign({}, kept, v), kept, cardSizing(id));
     st[p][sn][id] = e;
     save(st, live, sn, p);
     apply(!!(live && paintOnly && bodyAttr("data-hud-arrange")));
@@ -1235,15 +1235,14 @@ const HudLayout = (function () {
     else init((fn) => doc.addEventListener("DOMContentLoaded", () => { apply(); atGate(fn); }, { once: true }));
   }
 
-  // Public surface: PACK_AIR + packPhoneRects re-exported from HudLayoutPack.
-  // KEY / LIM stay module-local. PACK_SCALE_MIN / PACK_FIXED / PACK_MOVE stay
-  // in hud-layout-pack.js (no js/ or test callers). Survey lockstep still
-  // parses the LIM const from source.
+  // Public surface. PACK_AIR, packPhoneRects, presetLayout, originOf: test reads with no
+  // public path (#11316). KEY / LIM stay module-local; PACK_SCALE_MIN / PACK_FIXED /
+  // PACK_MOVE stay in hud-layout-pack.js. Survey lockstep parses LIM from source.
   return {
-    get colors() { return colorPolicy(); }, ensureEditor, WIDGETS, ELEMENTS, SETS, PROFILES, COCKPIT_CAMS, SHIPPED, TOUCH_SHIPPED, PRESETS, presetFits,
+    get colors() { return colorPolicy(); }, ensureEditor, WIDGETS, ELEMENTS, SETS, PROFILES, SHIPPED, PRESETS, presetFits,
     PACK_AIR, cardSizing,
     holdArrangePreview: (on) => { arrangePreview = !!on; },
-    get, set, commit, resetEl, resetSet, arrangeSnapshot, restoreSnapshot, endArrangeDraft, isShipped, scaleOf, relativeSize, setCam, apply, fit, clearReadouts, build,
+    get, set, commit, resetEl, resetSet, arrangeSnapshot, restoreSnapshot, endArrangeDraft, isShipped, relativeSize, setCam, apply, fit, clearReadouts, build,
     camSet, shown: () => shown(), profile, all, migrate, presetLayout, stagePlacements, applyPreset, presetOf,
     hiddenReason, originOf, packPhoneRects, visibilityIds, visibility, setVisibility, screenBounds,
     keepClear, maxRect, keepUser, ctrlRects,
