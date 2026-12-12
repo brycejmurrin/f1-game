@@ -797,3 +797,26 @@ test("a re-capped full-length list is a copy: writing through it leaves the mast
   assert.deepEqual(Array.from(full.lists[0]), before, "the master list is unchanged");
   assert.deepEqual(Array.from(LampChunks.resolve(lights, chunks, 1).lists[0]), before, "and so is the next full resolve");
 });
+
+// #11258 m3: one far-outlier chunk must not size a gw*gh grid that is then
+// refused (blitGrid / setLampGrid cap gw, gh at the 256-cell grid texture).
+test("buildGrid refuses an outsized extent before allocating the grid", () => {
+  const table = { offsets: new Uint32Array([0, 4]), counts: new Uint32Array([4, 4]), concat: new Uint32Array(8) };
+  const chunks = [gchunk(0, 0), gchunk(3000, 0)];
+  const U32 = globalThis.Uint32Array, I32 = globalThis.Int32Array;
+  let elems = 0;
+  globalThis.Uint32Array = class extends U32 { constructor(n, ...r) { super(n, ...r); if (typeof n === "number") elems += n; } };
+  globalThis.Int32Array = class extends I32 { constructor(n, ...r) { super(n, ...r); if (typeof n === "number") elems += n; } };
+  let g;
+  try { g = LampChunks.buildGrid(table, chunks); }
+  finally { globalThis.Uint32Array = U32; globalThis.Int32Array = I32; }
+  assert.equal(g.refused, true);
+  assert.equal(g.data, null);
+  assert.deepEqual([g.gw, g.gh, g.gx0, g.gz0], [3001, 1, 0, 0], "the true extent is reported");
+  assert.equal(g.concat, table.concat);
+  assert.ok(elems < 64, `no grid-sized allocation (${elems} elements)`);
+  assert.equal(LampChunks.blitGrid(g, new Float32Array(256 * 256 * 2), 256), false, "and the blit refuses it");
+  // The bound is the caller's when given; at or under it the grid builds.
+  assert.equal(LampChunks.buildGrid(table, chunks, 4096).data.length, 3001 * 2);
+  assert.equal(LampChunks.buildGrid(table, [gchunk(0, 0), gchunk(255, 255)]).gw, 256);
+});

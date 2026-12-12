@@ -40,3 +40,18 @@ test("Gfx logs backend=webgl2 for pref webgl2 with no navigator.gpu (row 5)", as
   assert.equal(r, null);
   assert.deepEqual(lines.filter((l) => /backend=/.test(l)), ["Gfx.bind backend=webgl2"]);
 });
+
+test("a repeat GLX.init adds no window listeners (#11258 m1)", () => {
+  // GLX.init's second caller (js/camera/cockpit-preview.js) re-inits the one
+  // module: the CanvasCssSize watcher (resize, orientationchange) and the
+  // pageshow / visibilitychange handlers of the previous init must go first.
+  const h = bootGlx({});
+  assert.equal(h.inited, true);
+  const net = (who) => h.listenerLog.filter((e) => e[1] === who).reduce((n, e) => n + (e[0] === "add" ? 1 : -1), 0);
+  const w0 = net("window"), d0 = net("document");
+  assert.ok(w0 >= 3, "first init watches resize, orientationchange and pageshow");
+  assert.equal(h.GLX.init(h.canvas), true);
+  assert.equal(h.GLX.init(h.canvas), true);
+  assert.equal(net("window"), w0, "window listeners after two more inits");
+  assert.equal(net("document"), d0, "document listeners after two more inits");
+});

@@ -496,6 +496,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     return u;
   }
 
+  const /** @type {Array<() => void>} */ _initListeners = [];   // the last init's listener removers
   function init(canvasEl) {
     canvas = canvasEl;
     LightBudget.setSlots(litSlots = MAX_LIGHTS);   // the cull (frame-lights.js) budgets against the bound backend's slots
@@ -571,7 +572,8 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     // treated as the background loss it is.
     const _nowMs = () => (typeof performance !== "undefined" && performance.now ? performance.now() : Date.now());
     var _shownAt = -1e9;
-    const _undoListeners = [];   // a failed init (link gate) removes everything it attached
+    for (const off of _initListeners.splice(0)) { try { off(); } catch (_) { /* detached target */ } }   // a repeat init drops the last set (#11258)
+    const _undoListeners = _initListeners;   // a failed init (link gate) removes everything it attached
     const _listen = (t, ev, fn) => { t.addEventListener(ev, fn, false); _undoListeners.push(() => t.removeEventListener(ev, fn, false)); };
     try {
       _listen(document, "visibilitychange", function () { if (!document.hidden) _shownAt = _nowMs(); });
@@ -965,6 +967,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
   // clamp and every render-target allocation below.
   let /** @type {ReturnType<typeof CanvasCssSize.create> | null} */ cssSizeCache = null;
   function watchCanvasSize() {
+    if (cssSizeCache) cssSizeCache.dispose();   // a repeat init (cockpit preview) leaks no listener or observer (#11258)
     cssSizeCache = CanvasCssSize.create(canvas, { settleFrames: 8 });
   }
   function cssSize() {
