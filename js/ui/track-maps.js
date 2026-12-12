@@ -930,7 +930,9 @@ const TrackMaps = (function () {
     // (Imola "+16m/+14m" for a −14 m trough).
     // The numbers take the theme's --text ink: cyan at 75% sat on the cyan fill and failed contrast (#11118).
     const cs = typeof getComputedStyle === "function" ? getComputedStyle(cv) : null;
-    eg.fillStyle = (cs && String(cs.getPropertyValue("--text") || "").trim()) || "#f6f6f9"; eg.textAlign = "right";
+    const ink = cs && (String(cs.getPropertyValue("--text") || "").trim() || cs.color);   // no --text: the inherited text colour
+    if (ink) eg.fillStyle = ink;
+    eg.textAlign = "right";
     if (eh < 28) eg.fillText(topLbl + " / " + botLbl, ew - 2, Math.max(9, eh - 2));
     else {
       eg.fillText(topLbl, ew - 2, 9);

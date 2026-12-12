@@ -173,12 +173,11 @@ const CockpitPreview = (function () {
     });
     window.addEventListener("resize",draw);
     // Opened on its own (no parent iframe host calls set()), the page drew nothing: seed a default view so it is
-    // inspectable; ?angle= picks the camera (#11118). Layout = CockpitOpts.layout("f1", "fwd"), not loaded on this page.
+    // inspectable (#11118). Layout = CockpitOpts.layout("f1", "fwd"), not loaded on this page.
     if (window.self === window.top && typeof Teams !== "undefined" && typeof Liveries !== "undefined") {
       const team = Teams.LIST[2] || Teams.LIST[0], livery = Liveries.forTeam(team)[0];
-      const qAngle = /[?&]angle=(front|side|rear|wheel|above)(?:&|$)/i.exec(location.search);
       window.CockpitPreviewFrame.set({ teamId: team.id, livery, cockpitLivery: livery, cockpitHalo: null, wheelFinish: "carbon",
-        units: "kmh", angle: qAngle ? qAngle[1].toLowerCase() : "front", body: "standard", interior: "carbon", wheel: "f1",
+        units: "kmh", angle: "front", body: "standard", interior: "carbon", wheel: "f1",
         seat: "fwd", halo: 2, layout: { eyeF: -0.08, eyeU: 0.80, wheelY: 0.68, wheelZ: 0.38, wheelS: 0.80 } });
     }
   }

@@ -149,13 +149,11 @@ test("finish changes repaint the existing preview with independent resolved body
     vmod.runInContext(readFileSync(join(ROOT, "js/camera/cockpit-preview.js"), "utf8"), ctx, { filename: abs("js/camera/cockpit-preview.js") });
     return { seen, listeners, booted: !!frame };
   };
-  test("cockpit-view.html on its own seeds a default view and honours ?angle=", () => {
+  test("cockpit-view.html on its own seeds a default front view", () => {
     const a = frameBoot({ top: true });
     assert.equal(a.booted, true, "the path alone boots the frame, after DOMContentLoaded too");
     assert.equal(a.seen.length, 1);
     assert.equal(a.seen[0].teamId, "c"); assert.equal(a.seen[0].livery.id, "c-l"); assert.equal(a.seen[0].angle, "front");
-    assert.equal(frameBoot({ top: true, search: "?angle=SIDE" }).seen[0].angle, "side");
-    assert.equal(frameBoot({ top: true, search: "?angle=nope" }).seen[0].angle, "front", "an unknown angle falls back");
   });
   test("the embedded frame is not seeded, and a loading or interactive page waits for DOMContentLoaded", () => {
     const f = frameBoot({ top: false, search: "?cockpitpreview=1" });
