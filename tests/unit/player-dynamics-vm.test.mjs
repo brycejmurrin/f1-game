@@ -599,3 +599,26 @@ test("brake thermal (#1577): repeated heavy stops heat the discs and lengthen th
     assert.ok("brakeTemp" in w.apex.physState());
   });
 });
+
+// #11218 H1: weight transfer reads the DELIVERED pull. axEstTarget re-derived the throttle thrust without
+// updateCarLongitudinal's accelCeil clip, so a human pinned at a manual gear limiter (accelCeil = gearHi + 1.5
+// < vmax) held axEstSm ≈ +0.41 for an acceleration that was not happening, moving load rearward and charging
+// the friction ellipse. Measured: base +0.410, fix +0.052. The off-race half of the finding is unreachable:
+// update() returns before the car loop unless state === "race", so no throttle tick runs on the grid.
+test("pinned at a manual gear limiter, axEstSm reads the real ~0 pull, not the engine's thrust", async () => {
+  const gl = await createGame({ track: "monza", storage: { manual: true, autoThrottle: false } });
+  try {
+    const A = gl.apex, P = gl.G.player;
+    A.reset(0, 0, 0); A.headless(true); A.go();
+    for (const c of gl.G.cars) if (c !== P) { c.retired = true; c.x = 80; }
+    assert.equal(gl.G.recordControls().gearsManual, true, "the VM drives a manual gearbox");
+    A.setInput({ throttle: true, steer: 0 });
+    A.jump(0, 15, 0); P.gear = 1;
+    gl.step(180);   // above 1st's ceiling: bled onto the limiter within ~1.5 s
+    const v0 = P.speed;
+    gl.step(60);    // then hold it pinned for 1 s
+    assert.equal(P.gear, 1, "still in 1st");
+    assert.ok(Math.abs(P.speed - v0) < 0.05, `pinned at the limiter (${v0} → ${P.speed})`);
+    assert.ok(Math.abs(P.axEstSm) < 0.15, `axEstSm ≈ 0 at the limiter (got ${P.axEstSm}; the phantom read ~0.41)`);
+  } finally { gl.close(); }
+});

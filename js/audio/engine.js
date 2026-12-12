@@ -417,10 +417,11 @@ var GameAudio = (function () {
     dropGraph,
     rebuildFailed(snap) { if (snap.wasEngine) engineWanted = true; },
     restoreGraph(snap) {
-      reapplyContextState();
       attachCrowd();
-      if (snap.wasMusic) soundtrack.resumeMusic(snap.wasTrack);
       if (snap.wasEngine) startEngineGraph();
+      // After the rebuilt graph and music exist: the tune, venue and duck reach new nodes, not null ones (#11118).
+      reapplyContextState();
+      if (snap.wasMusic) soundtrack.resumeMusic(snap.wasTrack);
       if (rainWanted) startRain();
     },
   });
@@ -658,6 +659,11 @@ var GameAudio = (function () {
     // stopEngineGraph is inlined above, so clear its per-graph state here (#8567 m1). The sub-osc and reverb are built
     // only on the sample core / off a phone: a kept sub-osc re-start()s on the closed context, killing the engine (#11006 G351).
     lastGearSeen = NaN; kerbLive = false; subOctOsc = subOctGain = convolver = revSend = revReturn = null;
+    // Every other node handle too: none outlives its closed context, so a guard like `if (engGain)` never writes a dead node (#11118).
+    engA = engB = engC = engFilter = engGain = limOsc = limGain = limPitch = whineOsc = whineGain = harvSrc = harvFilter = harvGain = lfo = lfoG = null;
+    skidSrc = skidFilter = skidGain = skidLfo = skidLfoGain = voiceFormant = windSrc = windFilter = windGain = tiltEq = gravOsc = gravGain = null;
+    brakeSrc = brakeFilter = brakeGain = scrubSrc = scrubFilter = scrubGain = lockFilter = lockGain = surfSrc = surfFilter = surfGain = null;
+    kerbSrc = kerbFilter = kerbGain = spraySrc = sprayFilter = sprayGain = pitLimOsc = pitLimGain = cylCutOsc = cylCutGain = engSrcIdle = engGainIdle = null;
     { const p = ev(); if (p) p.setFieldArmed(false); }
   }
 

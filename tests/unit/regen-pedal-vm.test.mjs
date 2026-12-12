@@ -50,3 +50,18 @@ test("brake regen is proportional to pedal travel; a full pedal keeps today's ra
     assert.ok(light < mid && mid <= full, `monotonic in pedal: ${light} < ${mid} <= ${full}`);
   } finally { A.clearInput(); }
 });
+
+// #11218 H2: updateCarLongitudinal integrates c.speed through max/min, which keep a NaN forever, and
+// PlayerForces reads |c.speed| raw. A non-finite speed is zeroed at both entries.
+test("a NaN player speed is zeroed through updateCarLongitudinal; head, vLat and yawRateCur stay finite (#11218)", () => {
+  const A = g.apex, P = g.G.player;
+  A.reset(0, 60, 0); A.headless(true); A.go();
+  for (const c of g.G.cars) if (c !== P) { c.retired = true; c.x = 80; }
+  try {
+    A.setInput({ throttle: true, steer: 0.3 });
+    P.speed = NaN;
+    g.step(30);
+    for (const k of ["speed", "head", "vLat", "yawRateCur", "axEstSm"]) assert.ok(Number.isFinite(P[k]), `NaN speed poisoned ${k}=${P[k]}`);
+    assert.ok(P.speed > 0, `the car drives away from the reset (${P.speed})`);
+  } finally { A.clearInput(); }
+});

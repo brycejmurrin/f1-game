@@ -305,3 +305,16 @@ test("H7 sandbox slider attributes share the snap defaults", () => {
   assert.equal(Number(bare.step), 1);
   assert.equal(Number(bare.value), Number(bare.min));
 });
+
+// #11118: the rain replay car and its risk ring (r = 21) stay between the left edge and the cutaway panel (x 402).
+test("rain lab replay keeps the car and its risk ring on the track view", () => {
+  const lesson = loadLesson("rain");
+  const out = lesson.evaluate({line: "puddle", tyre: "slick", water: 7, film: 2, speed: 170});
+  for (const p of [0, 0.5, 1]) {
+    const r = out.replay(p);
+    const x = Number(/translate\(([-\d.]+) /.exec(r.svg)[1]);
+    const ring = Number((/<circle cx="0" cy="0" r="(\d+)"/.exec(r.svg) || [0, 21])[1]);
+    assert.ok(x - ring >= 0, `progress ${p}: ring left edge ${x - ring} on screen`);
+    assert.ok(x + ring < 402, `progress ${p}: ring right edge ${x + ring} clear of the panel`);
+  }
+});

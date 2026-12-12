@@ -224,6 +224,13 @@ test("NaN driverDelta or non-finite dt must not poison car state", () => {
   assert.equal(cSkip.vLat, before.vLat, "non-finite dt must skip the integrate");
   assert.equal(cSkip.yawRateCur, before.yawRateCur);
   assert.equal(cSkip.head, before.head);
+  // A NaN c.speed (#11218 H2): clamp() passes NaN, so |speed| fed every slip and yaw term and stuck for good.
+  const cNaN = car();
+  cNaN.speed = NaN;
+  for (let i = 0; i < 30; i++) api.step(cNaN, { ...baseCtx, dt: DT, driverDelta: 0.05 });
+  for (const k of ["head", "vLat", "yawRateCur", "speed"]) {
+    assert.ok(Number.isFinite(cNaN[k]), `NaN c.speed poisoned ${k}=${cNaN[k]}`);
+  }
 });
 
 test('coach telemetry records the applied wake loss and assistance without changing forces', () => {

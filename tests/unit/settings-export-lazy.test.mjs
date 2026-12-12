@@ -247,6 +247,7 @@ function bootCareer(opts = {}) {
       hidden: false, disabled: false, type: "", children: [], style: {}, download: "", href: "",
       setAttribute() {}, getAttribute: () => null, addEventListener() {}, remove() {},
       append(...kids) { for (const kid of kids) { node.children.push(kid); touch(kid); } },
+      insertBefore(kid, ref) { if (ref == null) node.append(kid); else { node.children.splice(node.children.indexOf(ref), 0, kid); touch(kid); } return kid; },
       querySelector: () => null,
     };
     node.appendChild = (kid) => { node.append(kid); return kid; };

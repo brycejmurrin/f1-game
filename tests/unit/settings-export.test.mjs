@@ -573,6 +573,23 @@ test("ensureMounted remounts after the files panel was emptied", () => {
   }
 });
 
+// #11118: the backup UI mounts ABOVE the static DAILY HISTORY fold, so the panel opens on its actions.
+test("files panel mounts its backup actions before #daily-history", () => {
+  const b = bootImportUI();
+  const host = b.dom.byId("pm-panel-files");
+  while (host.firstChild) host.removeChild(host.firstChild);
+  const daily = b.dom.document.createElement("details");
+  daily.id = "daily-history";
+  host.appendChild(daily);
+  b.SettingsExport.ensureMounted();
+  const kids = [...host.children];
+  const at = kids.indexOf(daily);
+  assert.ok(at >= 0, "the daily history fold stays in the panel");
+  const save = kids.findIndex((n) => n.contains(b.dom.byId("pm-files-show-save")));
+  assert.ok(save >= 0 && save < at, "the backup navigation precedes the daily history fold");
+  assert.ok(kids.findIndex((n) => n.id === "pm-files-included") < at, "the included-files fold precedes it too");
+});
+
 for (const outcome of ["success", "failure", "cancelled"]) test(`native backup waits for sharing and reports ${outcome}`, async () => {
   let finish, calls = 0, saved;
   const held = new Promise((resolve, reject) => { finish = () => outcome === "success" ? resolve() : reject(new Error(outcome === "cancelled" ? "Share canceled" : "disk full")); });
