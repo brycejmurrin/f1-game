@@ -2619,13 +2619,21 @@ const LiveryTex = (function () {
   // the first paint lands in an offscreen canvas and later ones blit it. Cached only
   // once its NUM_FONTS faces are in (not fonts.status: any page font load flips it, #5983);
   // a logo install or removal (markChanged) drops every card.
-  const _swatchCache = new Map(), SWATCH_CACHE_MAX = 160, _swatchStats = { paints: 0, blits: 0, reused: 0 };
+  const _swatchCache = new Map(), SWATCH_CACHE_MAX = 160, _swatchStats = { paints: 0, blits: 0, reused: 0, stringifies: 0 };
+  // One stringify per livery object: callers build a fresh object per edit (a saved edit gets a new id), never mutate one.
+  const _livKeys = new WeakMap();
+  function livKey(liv) {
+    if (!liv || typeof liv !== "object") return JSON.stringify(liv || null);
+    let k = _livKeys.get(liv);
+    if (k === undefined) { k = JSON.stringify(liv); _swatchStats.stringifies++; _livKeys.set(liv, k); }
+    return k;
+  }
   let _fIn = false;
   const fontsOk = () => _fIn || (_fIn = typeof document !== "undefined" && (!document.fonts || Object.values(NUM_FONTS).every((r) => document.fonts.check(r.font(9)))));
   markReady.push(() => { _swatchCache.clear(); _cardCanvas.clear(); });
   function paintSwatch(ctx, teamId, liv, w, h) {
     if (!fontsOk() || typeof document.createElement !== "function") return paintSwatchNow(ctx, teamId, liv, w, h);
-    const key = teamId + "|" + w + "x" + h + "|" + JSON.stringify(liv || null);
+    const key = teamId + "|" + w + "x" + h + "|" + livKey(liv);
     let c = _swatchCache.get(key);
     if (!c) {
       c = document.createElement("canvas"); c.width = w; c.height = h;
@@ -2646,7 +2654,7 @@ const LiveryTex = (function () {
   const _cardCanvas = new Map();
   function swatchCanvas(teamId, liv, w, h, build) {
     const fontsIn = fontsOk();
-    const key = teamId + "|" + w + "x" + h + "|" + JSON.stringify(liv || null);
+    const key = teamId + "|" + w + "x" + h + "|" + livKey(liv);
     let c = fontsIn ? _cardCanvas.get(key) : null;
     if (c && c.__swatchBuild !== build) {
       c.__swatchBuild = build; _swatchStats.reused++;
@@ -2666,7 +2674,7 @@ const LiveryTex = (function () {
     return c;
   }
   // Counters for tests/specs/garage-pick-cost.spec.js (a pick must reuse or blit, not repaint, its cards).
-  function swatchStats() { return { paints: _swatchStats.paints, blits: _swatchStats.blits, reused: _swatchStats.reused, cached: _swatchCache.size, cards: _cardCanvas.size }; }
+  function swatchStats() { return { paints: _swatchStats.paints, blits: _swatchStats.blits, reused: _swatchStats.reused, stringifies: _swatchStats.stringifies, cached: _swatchCache.size, cards: _cardCanvas.size }; }
   function paintSwatchNow(ctx, teamId, liv, w, h) {
     const c1 = (liv && liv.c1) || [0.20, 0.20, 0.22];
     const c2 = (liv && liv.c2) || c1;

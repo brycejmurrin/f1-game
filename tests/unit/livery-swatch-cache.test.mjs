@@ -50,6 +50,19 @@ test("a logo change drops every cached card", () => {
   assert.notEqual(grab(), before, "repainted after markChanged");
 });
 
+// The cache key stringified the livery on every call, hit or miss (#11206 g3): once per card
+// per sheet build. A livery object is stringified once; a fresh equal object still hits.
+test("paintSwatch stringifies one livery object once across calls", () => {
+  const look = { c1: [0.2, 0.3, 0.9], c2: [1, 1, 1] };
+  const s0 = LT.swatchStats().stringifies;
+  LT.paintSwatch(dest(), "ferrari", look, 112, 80);
+  LT.paintSwatch(dest(), "ferrari", look, 112, 80);
+  assert.equal(LT.swatchStats().stringifies - s0, 1, "the second call reuses the memoised key");
+  const b = dest();
+  LT.paintSwatch(b, "ferrari", { ...look }, 112, 80);
+  assert.equal(b.ops.length, 0, "an equal fresh object still blits the cached card");
+});
+
 // A pick's rebuilt sheet adopts each card's painted canvas (B·H32, 2026-10-21): 113 new canvases, each a
 // getContext + a blit, were ~74 ms of a phone-throttled pick even with the swatch cache above.
 test("swatchCanvas hands the same painted canvas to the next build's card", () => {
