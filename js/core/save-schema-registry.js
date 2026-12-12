@@ -323,7 +323,7 @@ const SaveSchemaRegistry = (function () {
 
   // TEST-ONLY seam (#10404): no js/ caller. store.js asks only family() and noteWrite(); the
   // unit tests call this to pin each row's validator. It validates nothing at runtime.
-  function validateKey(k, value, lane) {
+  function validateKey(k, value) {
     const e = resolve(k);
     if (!e) return false;
     try { return e.validate(value); } catch (_) { return false; }
