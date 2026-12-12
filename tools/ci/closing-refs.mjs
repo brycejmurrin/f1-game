@@ -11,7 +11,8 @@
 // twice on 2026-11-19. Safe wording: "fixed by #5800", "see #5800", "#5800 (in flight)".
 // #8584 m2 (retro R P1): a closing keyword aimed at an OPEN ISSUE is refused too when its line hedges it
 // ("does not close #N", "Closes #N is NOT claimed", "fix #N's open rows except …": not, n't, never, except, remain,
-// stays/left open) or another line says the issue stays open ("Refs #N — stays open"): GitHub closes it all the same.
+// stays/left open, judged in the ref's own clause, #11250) or another line says the issue stays open ("Refs #N —
+// stays open"): GitHub closes it all the same.
 // Safe wording: `Refs #N`, `part of #N`. An unhedged "Closes #N" on an issue passes.
 // This module is NOT in merge-gate's import closure (ready-gate is PROTECTED): ship-pr runs it before ready-gate.
 //
@@ -53,14 +54,28 @@ export function closingRefs(body, repo = REPO) {
   return out;
 }
 
-/** Words on a line that say the closing keyword does not mean "close" (#8584 m2). */
+/** Words in a closing ref's clause that say the keyword does not mean "close" (#8584 m2). */
 export const HEDGE = /\b(?:not|never|except|remain(?:s|ing)?|stays? open|left open)\b|n't\b/i;
 const STAYS_OPEN = /\b(?:stays?|remains?|left|keep(?:s|ing)?)\s+(?:it\s+)?open\b/i;
+/** A clause break: a dash, a semicolon, a colon, or a full stop that ends a sentence (not "v1.2"). */
+const BREAK = /[—–;:]|\.(?=\s|$)/g;
 
-/** Why a closing ref to an open issue is hedged: the hedge word on its line, or a "stays open" line about the same
- *  issue elsewhere in the body; else null. Pure. */
+/** The clause that governs `ref` on its line: the words since the last break before the keyword ("does not close")
+ *  plus the words after the ref up to the next break ("(not yet; …", "except item 3"). A "not" further along the line
+ *  ("Closes #N — X never does Y") describes something else (#11250). The whole line when the ref is not found. Pure. */
+export function clauseOf(ref) {
+  const line = String(ref.line || ""), at = line.indexOf(ref.text);
+  if (at < 0) return line;
+  const before = line.slice(0, at), after = line.slice(at + ref.text.length);
+  const lastBreak = Math.max(-1, ...[...before.matchAll(BREAK)].map((m) => m.index + m[0].length - 1));
+  const next = after.search(BREAK);   // search() ignores lastIndex
+  return before.slice(lastBreak + 1) + ref.text + (next < 0 ? after : after.slice(0, next));
+}
+
+/** Why a closing ref to an open issue is hedged: a hedge word in its clause (clauseOf), or a "stays open" line about
+ *  the same issue elsewhere in the body; else null. Pure. */
 export function hedgeOf(ref, body) {
-  const own = HEDGE.exec(ref.line);
+  const own = HEDGE.exec(clauseOf(ref));
   if (own) return `its line says "${own[0]}"`;
   const num = new RegExp(String.raw`#${ref.number}(?![0-9])`);
   const other = String(body || "").split(/\r?\n/).find((l, i) => i + 1 !== ref.lineNo && num.test(l) && STAYS_OPEN.test(l));
