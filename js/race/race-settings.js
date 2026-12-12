@@ -28,11 +28,13 @@ const RaceSettings = (function () {
   // ERS PLAN (#1580, js/race/energy-plan.js): one policy per timing sector, injected
   // after TYRE WEAR like AI PACE. MANUAL ×3 is today's game.
   const RS_ERS = [["manual", "MANUAL"], ["deploy", "DEPLOY"], ["save", "SAVE"]];
-  const ersRows = [];   // the three rows once built; read by element, never looked up by id
-  function ensureErsRows($) {
-    if (ersRows.length || typeof EnergyPlan === "undefined") return;
+  // The three rows once built, read by element and never looked up by id. Each create() owns its own array
+  // (#11383 P3): a module-level one made a second sheet's ensureErsRows return early and paint the first
+  // sheet's detached rows.
+  function ensureErsRows($, rows) {
+    if (rows.length || typeof EnergyPlan === "undefined") return;
     let after = $("rs-tyres");
-    if (!after || !after.parentNode) return;
+    if (!after?.parentNode) return;
     for (let i = 1; i <= 3; i++) {
       const id = "rs-ers" + i, row = document.createElement("div");
       row.id = id;
@@ -56,7 +58,7 @@ const RaceSettings = (function () {
       }
       after.parentNode.insertBefore(row, after.nextSibling);
       after = row;
-      ersRows.push(row);
+      rows.push(row);
     }
   }
   const RS_WIND = [["off", "OFF"], ["real", "REAL"]];
@@ -229,13 +231,15 @@ const RaceSettings = (function () {
       anchor.parentNode.insertBefore(row, anchor.nextSibling);
     }
 
+    const ersRows = [];   // this sheet's ERS SECTOR rows (ensureErsRows)
+
     function buildRaceSettings() {
       ensureStepperRow("rs-aipace", "rs-diff", "AI PACE",
         "SCRIPTED keeps each rival on a fixed target pace from car and driver ratings. CATCH-UP is the old rubber band: cars behind you speed up toward your gap.",
         "AI pace mode");
       ensureStepperRow("rs-wind", "rs-dirty", "WIND",
         "Head and tail wind move top speed by a few km/h and gusts nudge the car sideways. OFF is still air.");
-      ensureErsRows($);
+      ensureErsRows($, ersRows);
       ensureStepperRow("rs-format", "rs-duel", "FORMAT",
         "LAST OUT races a fixed " + LAST_OUT_FIELD + " cars: every " + LAST_OUT_S + " s of green running the last car is out, and the clock waits under VSC, SC and a red flag. The last car left wins. STANDARD races the full grid.",
         "race format");
