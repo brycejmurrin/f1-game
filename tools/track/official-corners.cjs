@@ -122,6 +122,20 @@ function place(Tracks, id, data) {
 
 function cacheFile(id) { return path.join(CACHE, `${id}-${YEAR}.json`); }
 
+// `-f` (--fail): an HTTP 404/500 exits non-zero instead of writing the error
+// page as the cache, which every later run would then throw on (#11443 T14).
+function curlArgs(url, file) { return ["-f", "-sS", "-m", "30", "-o", file, url]; }
+
+// Download url into file; on any failure remove the partial/error file and rethrow.
+function fetchToCache(url, file, run = execFileSync) {
+  try {
+    run("curl", curlArgs(url, file));
+  } catch (err) {
+    fs.rmSync(file, { force: true });
+    throw err;
+  }
+}
+
 if (require.main === module) {
   const argv = process.argv.slice(2);
   const ids = argv.filter((a) => !a.startsWith("--"));
@@ -131,7 +145,7 @@ if (require.main === module) {
     fs.mkdirSync(CACHE, { recursive: true });
     for (const id of ids) {
       const url = `https://api.multiviewer.app/api/v1/circuits/${KEY[id]}/${YEAR}`;
-      execFileSync("curl", ["-sS", "-m", "30", "-o", cacheFile(id), url]);
+      fetchToCache(url, cacheFile(id));
       console.log(`fetched ${url} -> ${path.relative(ROOT, cacheFile(id))}`);
     }
     process.exit(0);
@@ -148,4 +162,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { place, procrustes, resample, KEY };
+module.exports = { place, procrustes, resample, KEY, curlArgs, fetchToCache };

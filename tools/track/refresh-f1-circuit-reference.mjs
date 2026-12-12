@@ -10,6 +10,8 @@ import { isMain } from "../lib/is-main.mjs";
 const USAGE = "Usage: node tools/track/refresh-f1-circuit-reference.mjs <bacinger-feature-id>...\nRefreshes only the requested pinned F1 circuit references (network); --help fetches nothing.";
 const SOURCE = "https://raw.githubusercontent.com/bacinger/f1-circuits/master/f1-circuits.geojson";
 const OUTPUT = new URL("../../tests/data/f1-circuit-reference.geojson", import.meta.url);
+// A hung upstream must not stall the refresh forever (#11443 T13).
+export const FETCH_TIMEOUT_MS = 30_000;
 const knownIds = new Set(Object.values(circuitFeatures.CIRCUIT_MAP));
 
 export async function refreshReferences(ids, { fetchSource = fetch, output = OUTPUT } = {}) {
@@ -20,7 +22,7 @@ export async function refreshReferences(ids, { fetchSource = fetch, output = OUT
   const unknown = [...requested].filter((id) => !knownIds.has(id));
   if (unknown.length) throw new Error(`unknown pinned reference ids: ${unknown.join(", ")}`);
 
-  const response = await fetchSource(SOURCE);
+  const response = await fetchSource(SOURCE, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
   if (!response.ok) throw new Error(`reference fetch failed: HTTP ${response.status}`);
   const source = await response.json();
   if (source?.type !== "FeatureCollection" || !Array.isArray(source.features))

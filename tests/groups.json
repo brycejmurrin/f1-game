@@ -1160,6 +1160,8 @@
     "tests/unit/npx-pin.test.mjs",
     "// #3373: Nürburgring Eifel horizon — spruce-green mountain rock[] + Burg Nürburg compass NNE (no beige sand pyramids).",
     "tests/unit/nurburgring-eifel-horizon.test.mjs",
+    "// #11443 T14: official-corners --fetch runs curl -f and leaves no cache on a failed fetch.",
+    "tests/unit/official-corners.test.mjs",
     "tests/unit/open-pr-claims.test.mjs",
     "// updateCar OT ahead-scan gate: skip the O(n) walk when gapAhead is unused.",
     "// #10548: tools/ci/orch-launch.mjs folds launch / archive / ReadNotifications results to one line per session. Injected runner, <0.1 s.",

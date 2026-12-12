@@ -23,6 +23,9 @@ if (require.main === module && process.argv.slice(2).some((a) => a === "--help" 
 const path = require("path");
 const { buildContext } = require("./verify-track.cjs");
 
+// Copies of js/physics/aero-zones.js's file-local constants (there
+// X_ZONE_MIN = X_STRAIGHT_T * X_ZONE_VREF); tests/unit/aero-zones-turns.test.mjs
+// fails if the two sets differ (#11443 T15).
 const X_ZONE_K = 0.0014;
 const X_ZONE_STEP = 8;
 const X_ZONE_MIN = 210;
@@ -77,12 +80,16 @@ function report(Tracks, id) {
   if (sorted.some((r) => r.len < X_ZONE_MIN)) console.log(`  * below the ${X_ZONE_MIN} m length filter`);
 }
 
-const Tracks = buildContext();
-const args = process.argv.slice(2);
-if (args.includes("--all")) {
-  for (const def of Tracks.LIST) report(Tracks, def.id);
-} else if (args[0]) {
-  report(Tracks, args[0]);
-} else {
-  console.log("usage: aero-zone-turns.cjs <id> | --all");
+if (require.main === module) {
+  const Tracks = buildContext();
+  const args = process.argv.slice(2);
+  if (args.includes("--all")) {
+    for (const def of Tracks.LIST) report(Tracks, def.id);
+  } else if (args[0]) {
+    report(Tracks, args[0]);
+  } else {
+    console.log("usage: aero-zone-turns.cjs <id> | --all");
+  }
 }
+
+module.exports = { X_ZONE_K, X_ZONE_STEP, X_ZONE_MIN };

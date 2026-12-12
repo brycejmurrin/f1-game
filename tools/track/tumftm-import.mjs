@@ -88,8 +88,11 @@ function printList(rows) {
   console.log("missing/layout-diff = designer-preset candidates Apex does not already ship as that layout.");
 }
 
-async function fetchText(url) {
-  const res = await fetch(url);
+// One hung connection must not stall --fetch-missing forever (#11443 T13).
+const FETCH_TIMEOUT_MS = 30_000;
+
+async function fetchText(url, fetchImpl = fetch) {
+  const res = await fetchImpl(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
   if (!res.ok) throw new Error(`fetch ${url} → HTTP ${res.status}`);
   return res.text();
 }
@@ -220,4 +223,4 @@ if (isMain(import.meta.url)) {
   });
 }
 
-export { main, parseArgs, convertOne, selfCheck };
+export { main, parseArgs, convertOne, selfCheck, fetchText, FETCH_TIMEOUT_MS };
