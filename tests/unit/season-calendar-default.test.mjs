@@ -279,6 +279,18 @@ test("#11382 K2: grant past MONEY_MAX is capped at the writer, so save/load keep
   assert.equal(again.load().money, before, "money is equal before and after a reload");
 });
 
+test("#11382 K2: a paid round at the cap stays at MONEY_MAX (settleRound clamps too)", () => {
+  const { Career, SaveMigrate } = boot();
+  const { MONEY_MAX } = SaveMigrate.LIMITS;
+  race(Career, { classified: true });
+  Career.data().money = MONEY_MAX - 1;
+  Career.data().season.round = 2;
+  const field = Array.from({ length: 6 }, (_, i) => ({ team: { id: "x" + i }, driverId: "x" + i }));
+  const me = { isPlayer: true, team: { id: "haas" }, driverId: "haas:1", classified: true };
+  Career.settleRound([me, ...field], me);
+  assert.equal(Career.data().money, MONEY_MAX, "a P1 prize past the cap is clamped at the writer");
+});
+
 test("career-backup skips (and reports) a slot whose money or salary is out of range", () => {
   const ctx = vm.createContext({ Career: careerSlots, Math, JSON, Object, Array, String, Number, Set, Map, isNaN, isFinite, console,
     Blob: class { constructor(p) { this.size = String(p[0]).length; } }, Promise });
