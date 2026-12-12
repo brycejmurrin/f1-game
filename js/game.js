@@ -2614,7 +2614,7 @@ async function startRaceBody() {
   coach.reset(); PerfGov.resetFrameStats();
   if (aeroDrill) {
     cars = drills.field(cars, player);
-    lapsTarget = aeroDrill.d.setup.laps || 1;
+    lapsTarget = drills.laps();
   } else if (isQuali()) {
     // Keep the full field for the qualifying simulation. The player drives one lap.
     qualiField = cars;
@@ -4180,7 +4180,7 @@ function raceIntro(go) {
 function loadingInfo() {
   const real = realRace.intro();
   const out = {
-    track: Tracks.LIST[trackIdx], laps: drills?.active() ? 1 : raceLaps,
+    track: Tracks.LIST[trackIdx], laps: drills?.laps() || raceLaps,
     gp: real ? real.title : SeasonCal.gpName ? SeasonCal.gpName(Tracks.LIST[trackIdx]) : undefined,   // the 2026 REAL calendar renames two rounds (season-cal.js); a real race is its own event
     real,   // the Data Hub's real race (RealRace.intro): the event, whose car, from which lap — the announcer reads it
     weather: raceWeather, tod: raceTimeOfDay,

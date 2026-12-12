@@ -399,7 +399,7 @@ and "switched off" are different messages; `OT · NEXT LAP` is earned-not-grante
 `OT READY 0.50 MJ` the allowance, `OVERTAKE 0.31 MJ` what is left mid-push.
 
 **LOW GRIP** (B7.1.2(b), B7.2.2(d)): when `TyreModel.treadFor(raceWeather,
-roadWetness())` asks for treaded tyres, `aeroWetK()` halves `xVmaxGain`,
+trackWetness())` asks for treaded tyres, `aeroWetK()` halves `xVmaxGain`,
 `xDfLoss` and `xCoastCut` (partial active aero: half the top-speed gain for half
 the downforce and drag change in eligible zones). The six zones marked
 normal-grip-only in the FIA circuit notes are unavailable in low grip.

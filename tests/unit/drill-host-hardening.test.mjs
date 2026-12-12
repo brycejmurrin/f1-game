@@ -137,7 +137,7 @@ test("#8338: LearnDoor delegates registration to DrillRegistry.ensureDefined onl
   }
   const reg = src("js/learn-drills/registry.js");
   assert.equal(/registryHostBusy/.test(reg) && /thumbHostBusy/.test(reg) && /ensureDefined/.test(reg), true);
-  assert.equal(/globalThis\.UndercutDrill/.test(reg), true, "pit-duel descriptors register only through ensureDefined");
+  assert.equal(/"pit-duel": \(\) => UndercutDrill/.test(reg), true, "pit-duel descriptors register only through ensureDefined (a const: #11401)");
   assert.equal(/DrillRegistry\.registryHostBusy/.test(src("js/learn-drills/thumb-drill.js")), true);
 });
 
@@ -231,6 +231,17 @@ test("#10640 L6: every sim drill's teardown runs each step even when another thr
       assert.equal(drill.state(), null, at + ": the run is forgotten");
     }
   }
+});
+
+test("#11401 D3: the host's laps() is the live drill's race length (pit duel 11), 0 with none: the loading card's laps", () => {
+  const { ctx, G } = simHost();
+  const host = ctx.DrillRegistry.create(G, { retry() {}, setDirtyAir() {}, reopenLesson() {} });
+  assert.equal(host.laps(), 0, "no drill: game.js falls back to raceLaps");
+  G.state = "menu";
+  assert.equal(host.launch("pit-duel"), true);
+  assert.equal(host.laps(), 11, "the pit duel races 11 laps, not 1");
+  host.end("quit");
+  assert.equal(host.laps(), 0);
 });
 
 test("#10640 L1: a throwing setPracticeGoal in restore still runs the stage undo and the quit tail", () => {
