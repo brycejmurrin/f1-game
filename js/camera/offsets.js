@@ -534,10 +534,12 @@ function applyPreset(id) {
   touch();
   if (p.modes === null) _store = {};
   else if (p.modes) {
-    _store = {};
+    // Per mode: a named mode takes the preset's profile, an unnamed one keeps the player's (#11208 c3).
+    _store = { ..._store };
     for (const m of Object.keys(p.modes)) {
       const prof = sanitizeProf(p.modes[m], true);
       if (Object.keys(prof).length) _store[m] = prof;
+      else delete _store[m];
     }
   }
   if (p.global === null) _global = {};

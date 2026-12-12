@@ -1469,7 +1469,8 @@ function pinDigest(v) {
   };
   return createHash("sha256").update(JSON.stringify(walk(v, 0))).digest("hex").slice(0, 16);
 }
-const OPTICS_PIN = { port: "6d8be244412fc5d4", light: "2cf506c781782139", field: "566cc0b58a66a881" };
+// field re-pinned by #11209 v1: the haze-only NIGHT scene now keeps its published field (ambient lane) instead of wiping it.
+const OPTICS_PIN = { port: "6d8be244412fc5d4", light: "2cf506c781782139", field: "769737d6da2b5cb7" };
 test("#9278 m2: visor light model and port geometry are pinned for fixed inputs", () => {
   const { V } = load();
   const sizes = [[844, 390], [852, 393], [1728, 1117], [390, 844]], shapes = ["standard", "slit", "panoramic"];
@@ -1560,4 +1561,61 @@ test("#10711 F6: frameLens asks body.matches at most once per present", () => {
     assert.equal(V.frameLens(), null, `a hidden HUD gates both (helmet ${helmet})`);
     assert.equal(n, 1);
   }
+});
+
+// #11209 v1: a haze-only hide (dim sky, no sun, no lamps) keeps the field it just published: droplets still read the
+// ambient lane, and the revision steps once per paint instead of twice (publish, then clear).
+test("#11209 v1: a haze-only hide keeps the published light field and its ambient", () => {
+  const frame = { ...NIGHT, lights: null };
+  const arm = load({ apex: { visorScene: () => frame }, reflections: "strong" });
+  assert.ok(arm.V.lightMap(frame, 844, 390, { level: 1.6 }).haze < 0.004, "the fixture is a haze-only hide");
+  const field = arm.V.lightField(), rev = field.revision;
+  arm.V.tick(1 / 60, true, 0, false);
+  assert.equal(arm.calls.inserted.hidden, true, "the visor layer stays hidden");
+  assert.equal(field.active, true, "the field stays published");
+  assert.ok(field.ambientStrength > 0 && field.ambient[2] > 0, "the ambient lane survives the hide");
+  assert.equal(field.revision, rev + 1, "one revision step per paint");
+  arm.V.tick(0, false, 0, false);
+  assert.equal(field.active, false, "a real exit still clears it");
+});
+
+// #11209 v2: lightMap pools its lamp candidates and the sun colour; the output is unchanged on a lamp-heavy fixture.
+const LAMP_FIELD_PIN = "42e0bbe273c6eaeb";
+test("#11209 v2: lightMap's pooled lamp loop keeps its output and allocates no per-lamp arrays", () => {
+  const { V } = load();
+  const tints = [[12000, 11500, 10000], [12000, 3000, 1000], [400, 400, 400], [3000, 9000, 12000]];
+  const lamps = new Float32Array(Array.from({ length: 48 }, (_, i) => {
+    const r = lamp((i % 12) * 4 - 22, -12 - Math.floor(i / 12) * 18 + (i % 3), tints[i % 4]);
+    if (i % 7 === 0) r[2] = 30;                 // behind the eye
+    if (i % 11 === 0) r[14] = 0;                // a fixture-less fill
+    return r;
+  }).flat());
+  const scenes = [{ ...NIGHT, lights: lamps }, { ...DAY, sunDir: [0.2, 0.15, -0.97], lights: lamps }, { ...DUSK_PIN, lights: lamps }];
+  const opts = [{ level: 1 }, { level: 1.6, beams: 2, glare: 0.3 }, { level: 1, style: "compact" }, { level: 1, style: "scratches", glintLimit: 3 },
+    { level: 1.2, smoke: true, tint: [80, 61, 32] }];
+  const got = pinDigest(scenes.flatMap((sc) => opts.map((o) => pinDigest(V.lightMap(sc, 852, 393, o)))));
+  if (process.env.PIN_PRINT) console.log("lamps", got);
+  assert.equal(got, LAMP_FIELD_PIN, "lightMap output moved");
+  const src = read("js/fx/visor-optics-light.js");
+  const loop = src.slice(src.indexOf("function lightMap("), src.indexOf("_glintBuf.sort(glintSort)"));
+  assert.ok(loop.length > 1000, "the lamp loop is found");
+  assert.ok(!loop.includes("lum(["), "no temp array for a lamp's luminance");
+  assert.ok(!/rgb: \[L\[/.test(loop) && !/const rgb = \[/.test(loop), "no fresh rgb arrays per lamp or for the sun");
+});
+const DUSK_PIN = { ...DAY, sunDir: [0, 0.094, -0.996], sunColor: [1.2, 0.7, 0.4], ambientSky: [0.12, 0.1, 0.14] };
+
+// #11209 v3: setOccluder returns a bitmask (bit 0 repaint, bit 1 paint now).
+test("#11209 v3: setOccluder's bitmask for set, same-matrix, moved and drop", () => {
+  const { ctx } = load();
+  const L = vm.runInContext("VisorLight", ctx), geo = haloBlocker(), m = identityModel();
+  assert.equal(L.setOccluder(null, null), 0, "no blocker, none before: nothing");
+  assert.equal(L.setOccluder(geo, m), 3, "set: repaint and paint now");
+  assert.equal(L.setOccluder(geo, m), 0, "same geometry, same matrix: nothing");
+  const moved = identityModel(); moved[12] = 0.5;
+  assert.equal(L.setOccluder(geo, moved), 1, "same geometry, moved matrix: repaint only");
+  assert.equal(L.setOccluder(haloBlocker(), moved), 3, "a new geometry: repaint and paint now");
+  assert.equal(L.setOccluder(null, null), 3, "drop: repaint and paint now");
+  assert.equal(L.setOccluder(null, null), 0, "drop again: nothing");
+  L.setOccluder(geo, m);
+  assert.equal(L.setOccluder(geo, new Float32Array(16)), 3, "a singular matrix drops the blocker");
 });

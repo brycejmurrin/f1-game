@@ -372,8 +372,9 @@ const VisorOptics = (function () {
     _bendW = _w; _bendH = _h; _bendLevelBuilt = level;
   }
 
-  function _show(on) {
-    if (!on) clearLightField();
+  // `keepField`: a haze-only hide keeps the light field it just published (its ambient lane still lights the droplets).
+  function _show(on, keepField) {
+    if (!on && !keepField) clearLightField();
     if (on === _shown) return;
     _shown = on;
     _lastHaze = null;
@@ -596,7 +597,7 @@ const VisorOptics = (function () {
       // With the sun behind the driver and no visible lamps, only the sky gradient remains.
       // Its pixels depend on sky brightness and viewport size, even as the helmet moves.
       const hazeOnly = !m.sun && !m.rim && !m.glints.length && m.fringe <= 0.004;
-      if (hazeOnly && m.haze <= 0.004) { _show(false); return; }
+      if (hazeOnly && m.haze <= 0.004) { _show(false, true); return; }
       _show(true);
       const hazeAlpha = hazeOnly ? m.haze.toFixed(3) : null;
       if (hazeOnly && hazeAlpha === _lastHaze && _lightValid) return;

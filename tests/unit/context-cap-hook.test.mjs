@@ -25,12 +25,17 @@ function transcript(dir, brief, ctxK) {
   return p;
 }
 
+// The hook detaches session-report.mjs (cwd = the temp dir) on a soft crossing; it can still be writing
+// artifacts/ there when the test cleans up (ENOTEMPTY). Tests turn it off (APEX_SESSION_REPORT) and the
+// removal retries as a belt.
+const rmDir = (d) => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+
 const SOFT_TAIL = "Over the soft cap: finish the current unit, push, hand off (skill handoff).";
 
 function run(dir, payload, env = {}) {
   const r = spawnSync("python3", [HOOK], {
     input: JSON.stringify(payload), encoding: "utf8",
-    env: { ...cleanEnv(), CLAUDE_PROJECT_DIR: dir, APEX_CTX_CAP: "", APEX_CTX_SOFT: "", APEX_CTX_HARD: "", ...env },
+    env: { ...cleanEnv(), CLAUDE_PROJECT_DIR: dir, APEX_CTX_CAP: "", APEX_CTX_SOFT: "", APEX_CTX_HARD: "", APEX_SESSION_REPORT: "off", ...env },
   });
   assert.equal(r.status, 0, r.stderr);
   return r.stdout.trim();
@@ -41,7 +46,7 @@ test("no brief cap and no env cap: the hook says nothing", () => {
   try {
     const t = transcript(dir, "You are a worker. Fix the HUD.", 400);
     assert.equal(run(dir, { hook_event_name: "UserPromptSubmit", transcript_path: t, session_id: "s1" }), "");
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { rmDir(dir); }
 });
 
 test("STOP AT sets the soft cap; the advisory fires once per level", () => {
@@ -53,7 +58,7 @@ test("STOP AT sets the soft cap; the advisory fires once per level", () => {
     // the whole advisory, exactly: it names the handoff skill and nothing else (docs/WORKERS.md is retired)
     assert.equal(first, "context-cap: context 170k / cap 150k (brief STOP AT; hard 200k). " + SOFT_TAIL);
     assert.equal(run(dir, ev), "", "the soft advisory is once per session");
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { rmDir(dir); }
 });
 
 test("over the hard cap an Agent spawn is denied; create_session is not this hook's business; APEX_CTX_CAP=off silences it", () => {
@@ -73,7 +78,7 @@ test("over the hard cap an Agent spawn is denied; create_session is not this hoo
     const g = settings.hooks.PreToolUse.find((x) => x.hooks.some((h) => h.command.includes("context-cap.py")));
     assert.equal(g.matcher, "Agent", "settings.json guards the Agent tool only");
     assert.equal(g.hooks[0].onFailure, "block");
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { rmDir(dir); }
 });
 
 test("guard mode refuses malformed input while advisory mode stays silent", () => {
@@ -90,7 +95,7 @@ test("--guard fails closed on a missing transcript, advises on a first turn with
   try {
     const g = (payload, env = {}) => {
       const r = spawnSync("python3", [HOOK, "--guard"], { input: JSON.stringify(payload), encoding: "utf8",
-        env: { ...cleanEnv(), CLAUDE_PROJECT_DIR: dir, APEX_CTX_CAP: "", APEX_CTX_SOFT: "", APEX_CTX_HARD: "", ...env } });
+        env: { ...cleanEnv(), CLAUDE_PROJECT_DIR: dir, APEX_CTX_CAP: "", APEX_CTX_SOFT: "", APEX_CTX_HARD: "", APEX_SESSION_REPORT: "off", ...env } });
       assert.equal(r.status, 0, r.stderr);
       if (!r.stdout.trim()) return "none";
       const o = JSON.parse(r.stdout).hookSpecificOutput;
@@ -116,7 +121,7 @@ test("--guard fails closed on a missing transcript, advises on a first turn with
     assert.equal(g(ev(older)), "none", "the newest non-zero count is used: 10k under the cap");
     const first = transcript(dir, "STOP AT: 100k. (The last session was told STOP AT: 400k.)", 160);
     assert.equal(g(ev(first)), "deny", "160k is over the FIRST cap's hard 150k");
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { rmDir(dir); }
 });
 
 test("STOP AT: start+<N>k is a budget above the first assistant entry's context (decision 4, 2026-11-11)", () => {
@@ -132,7 +137,7 @@ test("STOP AT: start+<N>k is a budget above the first assistant entry's context 
       "context-cap: context 360k / cap 350k (brief STOP AT start 100k+250k; hard 400k). " + SOFT_TAIL);
     const one = write([brief, at(260)]);
     assert.equal(run(dir, { hook_event_name: "UserPromptSubmit", transcript_path: one, session_id: "r3" }), "", "a lone entry is the start: 260k is under 260k + 250k");
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { rmDir(dir); }
 });
 
 test("past the hard cap the advisory repeats every +50k, once per step (#8021 m13a)", () => {
@@ -150,5 +155,5 @@ test("past the hard cap the advisory repeats every +50k, once per step (#8021 m1
     assert.equal(at(250), line(250), "hard + 50k repeats it");
     assert.equal(at(260), "", "once per step");
     assert.equal(at(305), line(305), "hard + 100k repeats it again");
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { rmDir(dir); }
 });

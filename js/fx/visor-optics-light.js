@@ -17,7 +17,7 @@ const VisorLight = (function () {
   const LIGHT_STRIDE = 15;           // gfx.js §frame: [x,y,z, r,g,b, rad, dirX,dirY,dirZ, cosInner,cosOuter, bleed, volW, glareW]
   // The visibility counters VisorOptics.stats() reports (the shell owns the paint counters).
   const _stats = { msVisibility: 0, visibilityRays: 0, visibilityCandidates: 0 };
-  const _tmpSun = [0, 0, 0], _glintBuf = [];
+  const _tmpSun = [0, 0, 0], _sunRgb = [0, 0, 0], _glintBuf = [], _glintCandPool = [];
   const glintSort = (a, b) => b.k - a.k;
   const len3 = (x, y, z) => Math.sqrt(x * x + y * y + z * z);   // V8 allocates on 3-arg Math.hypot (#7478)
   const _sunOut = { x: 0, y: 0, k: 0, r: 0, rgb: [0, 0, 0] };
@@ -75,8 +75,9 @@ const VisorLight = (function () {
   const clampTo = (v, a, b) => (v < a ? a : v > b ? b : v);
   const lum = (c) => (c ? 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] : 0);
 
-  /** The cockpit halo's ray blocker for this draw. Returns what the shell must redo: 1 = repaint (settings dirty),
-   *  2 = paint now (cadence reset); 0 = nothing changed. */
+  /** The cockpit halo's ray blocker for this draw. Returns a bitmask of what the shell must redo: bit 0 (1) =
+   *  repaint (settings dirty), bit 1 (2) = paint now (cadence reset). 0 = nothing changed; 1 = the same geometry
+   *  under a moved matrix; 3 = a new geometry, or the blocker dropped (cleared or singular) after one was set. */
   function setOccluder(geometry, matrix) {
     const was = _cockpitBlocked;
     _cockpitBlocked = false;
@@ -407,9 +408,8 @@ const VisorLight = (function () {
     if (sunVisible > 0) {
       const p = projectDir(sd, basis, scene.fov, w, h, _tmpSun);
       const warm = scene.sunColor;
-      const rgb = [clampTo(warm[0] / Math.max(1e-3, Math.max(warm[0], warm[1], warm[2])), 0, 1) * 255,
-                   clampTo(warm[1] / Math.max(1e-3, Math.max(warm[0], warm[1], warm[2])), 0, 1) * 255,
-                   clampTo(warm[2] / Math.max(1e-3, Math.max(warm[0], warm[1], warm[2])), 0, 1) * 255];
+      const wm = Math.max(1e-3, Math.max(warm[0], warm[1], warm[2])), rgb = _sunRgb;
+      rgb[0] = clampTo(warm[0] / wm, 0, 1) * 255; rgb[1] = clampTo(warm[1] / wm, 0, 1) * 255; rgb[2] = clampTo(warm[2] / wm, 0, 1) * 255;
       // The glint: the sun's own reflection, seen near its direction. The shield wraps past the frame, so a sun
       // just outside the view (the usual high sun) still lights the rim nearest it: the glint clamps to that
       // edge and spreads into a broad glow, fading out once the sun is ~45° past the frame.
@@ -467,6 +467,7 @@ const VisorLight = (function () {
     if (L && L.length >= LIGHT_STRIDE) {
       const eye = scene.eye, f = (h / 2) / Math.tan((scene.fov || 62) * Math.PI / 360);
       _glintBuf.length = 0;
+      let nCand = 0;
       for (let i = 0; i + LIGHT_STRIDE <= L.length; i += LIGHT_STRIDE) {
         // Match the world's fixture halo contract: synthetic road fills have no visible lens to reflect.
         const glareW = L[i + 14];
@@ -489,7 +490,7 @@ const VisorLight = (function () {
         // the law the road obeys; the square root compresses a 100× energy range into glints of one family.
         const dl = Math.sqrt(d2), cosT = -(dx * L[i + 7] + dy * L[i + 8] + dz * L[i + 9]) / dl;
         const beam = clampTo((cosT - L[i + 11]) / Math.max(1e-3, L[i + 10] - L[i + 11]), 0, 1);
-        const energy = LAMP_GAIN * Math.sqrt(Math.max(0, lum([L[i + 3], L[i + 4], L[i + 5]]) * exp) / d2) * (0.5 + 0.5 * beam) * glareW;
+        const energy = LAMP_GAIN * Math.sqrt(Math.max(0, (0.2126 * L[i + 3] + 0.7152 * L[i + 4] + 0.0722 * L[i + 5]) * exp) / d2) * (0.5 + 0.5 * beam) * glareW;
         // Compress fixture energy BEFORE the user's gain, so bright floods retain distinct strength settings.
         // Adaptation and edge fading follow the compression so they can still extinguish a very bright source.
         const fogDistance = dl * Math.max(0, scene.fogDensity || 0) * Math.exp(-Math.max(0, dy) * Math.max(0, scene.fogHeight || 0));
@@ -503,7 +504,13 @@ const VisorLight = (function () {
         const by = -(L[i + 7] * basis.up[0] + L[i + 8] * basis.up[1] + L[i + 9] * basis.up[2]);
         const bl = Math.hypot(bx, by);
         const vol = Number.isFinite(L[i + 13]) ? clampTo(L[i + 13], 0, 2) : 0;
-        _glintBuf.push({ x, y, k: kl, d: dl, source: i, rgb: [L[i + 3] / m * 255, L[i + 4] / m * 255, L[i + 5] / m * 255], bx: bl > 1e-3 ? bx / bl : 0, by: bl > 1e-3 ? by / bl : 1, beam, vol });
+        // Candidates are pooled: this loop runs at paint cadence over hundreds of night lamps.
+        const c = _glintCandPool[nCand] || (_glintCandPool[nCand] = { x: 0, y: 0, k: 0, d: 0, source: 0, rgb: [0, 0, 0], bx: 0, by: 0, beam: 0, vol: 0 });
+        nCand++;
+        c.x = x; c.y = y; c.k = kl; c.d = dl; c.source = i;
+        c.rgb[0] = L[i + 3] / m * 255; c.rgb[1] = L[i + 4] / m * 255; c.rgb[2] = L[i + 5] / m * 255;
+        c.bx = bl > 1e-3 ? bx / bl : 0; c.by = bl > 1e-3 ? by / bl : 1; c.beam = beam; c.vol = vol;
+        _glintBuf.push(c);
       }
       _glintBuf.sort(glintSort);
       const n = Math.min(MAX_GLINTS, Math.max(0, glintLimit | 0), _glintBuf.length);

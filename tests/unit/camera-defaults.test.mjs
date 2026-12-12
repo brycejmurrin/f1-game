@@ -1168,3 +1168,19 @@ test("setCamMode away and back clears the held bend side: heli, side, cinematic 
     assert.ok(lat(right, 504, false) < 0, `${mode}: first right-bend frame reads right after a mode switch`);
   }
 });
+
+// #11208 c3: CLOSE UP / FLAT CHASE name a few modes; they used to run `_store = {}` first,
+// wiping the player's tuning for every mode they don't name (heli, side, cinematic...).
+test("a preset that names modes keeps the player's tuning for the modes it does not name", () => {
+  for (const id of ["close", "flat"]) {
+    const CamTune = loadCamTune();
+    CamTune.set("heli", "height", 2);
+    assert.equal(CamTune.applyPreset(id), true);
+    assert.equal(CamTune.getModeOnly("heli", "height"), 2, id + " keeps the heli override");
+  }
+  const CamTune = loadCamTune();
+  CamTune.set("chase", "yaw", 3);
+  CamTune.applyPreset("close");
+  assert.equal(CamTune.getModeOnly("chase", "dist"), -2.5, "a named mode takes the preset's profile");
+  assert.equal(CamTune.getModeOnly("chase", "yaw"), 0, "replaced whole, not merged with the old one");
+});

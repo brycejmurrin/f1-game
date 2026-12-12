@@ -16,6 +16,8 @@ const clamp = M4.clamp, lerp = M4.lerp;       // shared scalar helpers (js/core/
 const cvA = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };
 const cvB = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };
 const _bankScr = { dy: 0, roll: 0 };   // pooled Tracks.banking out-param (ground clamp)
+const _eyeProj = { s: 0, lat: 0, k: 0, heading: 0, dist: 0 };   // pooled Tracks.project out-param (ground clamp)
+let _eyeProjMode = "";   // rival/drone: _eyeProj.s hints the next frame (a hairpin cannot swap legs)
 // Pooled working arrays for vantage()'s per-mode eye/tgt solve — see the note
 // by _vantEye/_vantTgt below. p/aheadPt/straight/dir are read-then-consumed
 // temporaries inside a single branch, but each still gets its own pool: `p`
@@ -190,6 +192,7 @@ function resetSmoothing() {
   for (const k in _hangFast) delete _hangFast[k];
   for (const k in _bendSgn) delete _bendSgn[k];
   for (const k in _bendDwell) delete _bendDwell[k];
+  _eyeProjMode = "";
 }
 // Which side of the road a broadcast rig hangs on (+1 = +r, 0 = no bend seen yet), HELD so a
 // chicane cannot flip it before the last move has finished: leaving the held side needs
@@ -356,7 +359,7 @@ function vantage(track, mode, s, x, spd, now, extra) {
   // The PLAYER's look-back key and free-look glance steer only the player's own camera: a solve
   // without `att` (the PiP inset) or flagged `noLook` (the TV director's shots) must not spin.
   const localLook = !!extra.att && !extra.noLook;
-  if (extra.att) headOffset(mode, extra, _head);   // the live camera publishes the rig's head offset
+  if (localLook) headOffset(mode, extra, _head);   // only the player's own solve publishes the head offset
   _vTrack = track; _vS = s;
   const wrapS = _vWrapS;
   const bankDy = extra.bankDy || 0;
@@ -759,27 +762,24 @@ function vantage(track, mode, s, x, spd, now, extra) {
   // eye is already on the surface by construction.
   if (!onboard && track.surface) {
     const n = track.n;
-    // INTERPOLATE THE FLOOR BETWEEN NODES. surface.heightAt() rounds its node
-    // index and reads py at that node, so asking it once at Math.round(s) makes
-    // the floor a STAIRCASE with one step per ~4 m node. That is invisible while
-    // the eye rides clear of it — which it does at the shipped framing, by about
-    // half a metre on Monaco — and it is why this went unnoticed. Drop the eye
-    // into the clamp (the CAMERA TUNER's HEIGHT/DISTANCE do exactly that, which
-    // is the whole point of applying them above this) and the eye inherits the
-    // staircase: on a gradient each step is nodeSpacing x grade, MEASURED at
-    // 0.45 m on Beau Rivage, snapping ~11 times a second at racing speed. It
-    // vanishes when parked and on the flat (adjacent nodes are level there), so
-    // it reads as a fast vertical judder that only happens while climbing.
-    //
-    // Sampling both neighbours and lerping makes the floor continuous, so a
-    // lowered camera SLIDES along the terrain instead of stepping down it.
-    // js/track/core/mesh.js banking() lerps for exactly this reason ("so cars and
-    // cameras do not jump between the road mesh's ~4 m longitudinal nodes") —
-    // this clamp simply never got the same treatment.
+    // INTERPOLATE THE FLOOR BETWEEN NODES. surface.heightAt() rounds its node index, so one read at
+    // Math.round(s) is a ~4 m STAIRCASE: a tuner-lowered eye in the clamp stepped 0.45 m (Beau Rivage,
+    // MEASURED) ~11x a second while climbing. Lerping both neighbours, as mesh.js banking() does, slides it.
     // The floor is read at the EYE's own arc (reverse s+5.5, low s-8, heli s-16, side s-6), not the
     // car's: on a crest (Spa's Raidillon) the node under the car is metres above the one under the eye.
     // chase/far/drift keep the car's s on purpose — their reference is the smoothed ride height above.
-    const eyeAt = mode === "reverse" || mode === "low" || mode === "heli" || mode === "side" ? eyeS : s;
+    // trackside/rival/pitwall/drone have no arc: project the eye, or a post in a dip reads the crest under the car (#11208).
+    const freeEye = mode === "trackside" || mode === "rival" || mode === "pitwall" || mode === "drone";
+    const moving = mode === "rival" || mode === "drone";
+    const hint = moving && _eyeProjMode === mode && !extra.snap ? _eyeProj.s : null;
+    _eyeProjMode = moving ? mode : "";
+    let eyeAt = mode === "reverse" || mode === "low" || mode === "heli" || mode === "side" ? eyeS : s;
+    if (freeEye && Tracks.project) {
+      Tracks.project(track, eye[0], eye[2], hint, eye[1], _eyeProj);
+      // a stale hint (seek, mode re-entered) misses: re-project fresh
+      if (hint != null && !(_eyeProj.dist < 40)) Tracks.project(track, eye[0], eye[2], null, eye[1], _eyeProj);
+      eyeAt = _eyeProj.s;
+    }
     const fr = eyeAt === s ? cvA : (Tracks.sample(track, wrapS(eyeAt), cvB), cvB);
     const pos = (((eyeAt % track.total) + track.total) % track.total) / track.total * n;
     const k0 = Math.floor(pos) % n, kf = pos - Math.floor(pos);
@@ -808,27 +808,11 @@ function vantage(track, mode, s, x, spd, now, extra) {
     // on it. The eye still never ends up below the floor — the blend only ever
     // pushes it UP, so the "never render from inside a hill" guarantee holds.
     const MIN_CLEAR = 0.8, CLAMP_BLEND = 0.35, FLOOR_LEAD = 0.25;
-    // Over the ROAD the floor reference is the SAME smoothed ride height the
-    // chase rig frames from, not the raw profile. The raw floor undid the whole
-    // RIDE HEIGHT design for any camera parked near it: a CAMERA TUNER height
-    // below ~-1.3 m sits inside the knee on flat road, so the eye stopped
-    // following the smoothed line and rode raw ripple crests through the clamp
-    // — and on a climb the rig's -back*grade pressed it onto that raw floor
-    // just above the car ("lowered the camera and it drops on every hill").
-    // Floored on rideY instead, a clamped eye follows the C1 60 m-smoothed
-    // line: ripple-free on the flat, and on a grade it tracks the CAR's
-    // smoothed height (the clamp samples at the car's s), so the tuned framing
-    // keeps a constant ~MIN_CLEAR above the car instead of sinking below it.
-    // Safety is bounded in STRUCTURE, not by today's data: the smoothed
-    // reference may sit at most FLOOR_LEAD below the raw ground, so the eye
-    // is guaranteed ground + (MIN_CLEAR - FLOOR_LEAD) = 0.55 m of true
-    // clearance even where the smoothed line leads a genuine drop (the -6 m
-    // cliff torture case in tests/unit/camera-ride.test.mjs). On every real
-    // circuit the bound is slack: MEASURED fleet-wide, raw never stands more
-    // than 0.202 m above rideY over the road (suzuka worst), so the smooth
-    // reference governs everywhere and the full 0.8 m holds in practice.
-    // Off the road (beyond > 0: heli/roadside/cinematic) terrain is not
-    // ripple, it is relief — the raw floor stays.
+    // Over the ROAD the floor is the chase rig's smoothed ride height, not the raw profile: a tuner height
+    // below ~-1.3 m otherwise rode raw ripple crests through the clamp and sank onto the floor on climbs.
+    // Safety is structural: smoothed may sit at most FLOOR_LEAD below raw, so true clearance is >= 0.55 m
+    // (the -6 m cliff case in tests/unit/camera-ride.test.mjs); MEASURED fleet-wide raw <= rideY + 0.202 m
+    // (suzuka), so the full 0.8 m holds in practice. Off the road (beyond > 0) relief is real: raw floor.
     let floorY = ground + MIN_CLEAR;
     if (beyond === 0) {
       const smoothG = rideY(track, eyeAt) + (bank ? bank.dy : 0);
