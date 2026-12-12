@@ -1662,3 +1662,22 @@ test("a bridge tap through press() selects a .touchbtn in dock edit mode, and th
   press(els["btn-boost"]);
   assert.deepEqual(seen, ["btn-boost:pointerdown", "btn-boost:pointerup", "btn-boost:click"], "outside edit mode the button sees one press");
 });
+
+// #11305 H5: a rotation fires resize, orientationchange, screen.orientation and
+// visualViewport in one frame; each paint measures the pad, writes and refits.
+test("five viewport events in one frame paint once (rAF latch); a live drag still cancels at once", () => {
+  const { ctx, winL, els } = bootCreate();
+  let fits = 0;
+  const frames = [];
+  ctx.GameHud = { invalidateFit() { fits++; } };
+  ctx.requestAnimationFrame = (cb) => { frames.push(cb); return frames.length; };
+  ctx.window.innerWidth = 800; ctx.window.innerHeight = 400;
+  for (let i = 0; i < 5; i++) (i % 2 ? winL.orientationchange : winL.resize)({});
+  assert.equal(fits, 0, "no synchronous paint per event");
+  assert.equal(frames.length, 1, "one frame is queued for the burst");
+  frames.shift()();
+  assert.equal(fits, 1, "the frame paints once");
+  assert.match(els["dock-left"].style.transform, /-140\.0px\)/, "and in the new viewport's pixels");
+  winL.resize({});
+  assert.equal(frames.length, 1, "the latch re-arms after its frame");
+});

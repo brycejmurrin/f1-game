@@ -615,9 +615,16 @@ const DockLayout = (function () {
       if (G.announce) G.announce("Dock layout reset for " + s.toUpperCase(), 2, "coach");
     };
 
+    /* #11305 H5: six viewport events can land in one frame (a rotation fires
+       resize, orientationchange, screen.orientation and visualViewport), and
+       each paint measures the pad, writes and refits the HUD: fold them into one
+       frame like scale.js layoutRaf. A live drag still cancels at once. */
+    let viewportRaf = 0;
+    function viewportPaint() { viewportRaf = 0; syncGuide(); if (!toolbar?.dragging()) paint(); }
     function viewportChanged() {
-      syncGuide();
-      if (toolbar?.dragging()) toolbar.cancelDrag(); else paint();
+      if (toolbar?.dragging()) { toolbar.cancelDrag(); syncGuide(); return; }
+      if (typeof requestAnimationFrame !== "function") { viewportPaint(); return; }
+      if (!viewportRaf) viewportRaf = requestAnimationFrame(viewportPaint);
     }
     // apply() bakes the fractions into PIXELS of the pad at paint time, so a
     // rotation must repaint: a portrait offset kept its pixels in landscape and

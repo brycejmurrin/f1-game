@@ -382,7 +382,7 @@ const SettingDeps = (function () {
   function explain(rule) {
     let why = null;
     const list = targets(rule);
-    if (!list.length) return;
+    if (!list.length) return list;
     try { why = typeof rule.why === "function" ? rule.why(S) : rule.why; }
     catch (e) { Log.warn("game", "SettingDeps explain " + rule.key + " failed: " + (e && e.message)); }
     const shown = new Set();
@@ -404,14 +404,23 @@ const SettingDeps = (function () {
         if (rule.link && byId(rule.link)) describe(x, rule.link, greyed);
       }
     });
+    return list;
   }
 
+  /* The screens (dialog.screen / div.screen) that hold a target, noted on each
+     refresh; null while some target sits outside every screen (never gate). */
+  let hosts = new Set();
+  const hostOf = (el) => (el && el.closest ? el.closest(".screen") : null);
   function refresh() {
+    const seen = new Set();
+    let loose = false;
+    const note = (el) => { if (!el) return; const h = hostOf(el); if (h) seen.add(h); else loose = true; };
     for (const rule of RULES) {
       const s = state(rule);
-      for (const id of rule.ids) apply(id, rule, s === false);
+      for (const id of rule.ids) { apply(id, rule, s === false); note(byId(id)); }
     }
-    for (const rule of EXPLAIN) explain(rule);
+    for (const rule of EXPLAIN) explain(rule).forEach(note);
+    hosts = loose ? null : seen;
   }
 
   /* Re-evaluate after any settings interaction. Capture phase because a
@@ -426,10 +435,24 @@ const SettingDeps = (function () {
     pending = true;
     setTimeout(() => { pending = false; refresh(); }, 48);
   }
+  /* #11305 H3: the document listeners below hear every tap (race HUD,
+     garage). While every screen holding a target is hidden nothing a player
+     sees can change, so a DOM event or mutation outside an open screen
+     schedules nothing; a screen opening refreshes once (init's screen
+     observer). A node inside an open screen still counts: a lazy panel may
+     have built controls since the last refresh noted its screen. */
+  function shown(node) {
+    if (hosts === null) return true;
+    for (const h of hosts) if (!h.hidden) return true;
+    const h = hostOf(node && node.nodeType === 1 ? node : node && node.parentElement);
+    return !!(h && !h.hidden);
+  }
+  const onEvent = (e) => { if (shown(e && e.target)) soon(); };
+  const onMutate = (records) => { if (!records || records.some((r) => shown(r && r.target))) soon(); };
   function init() {
     const d = doc();
     if (!d) return;
-    for (const t of ["change", "input", "click"]) d.addEventListener(t, soon, true);
+    for (const t of ["change", "input", "click"]) d.addEventListener(t, onEvent, true);
     if (typeof window !== "undefined") {
       for (const t of ["gamepadconnected", "gamepaddisconnected"]) window.addEventListener?.(t, soon);
     }
@@ -437,7 +460,10 @@ const SettingDeps = (function () {
     // Owners grey their controls on their own clocks (Spotify connecting, a
     // DAILY race opening): follow every disabled / aria-disabled change.
     if (typeof MutationObserver !== "undefined" && d.documentElement) {
-      new MutationObserver(soon).observe(d.documentElement, { subtree: true, attributes: true, attributeFilter: ["disabled", "aria-disabled"] });
+      new MutationObserver(onMutate).observe(d.documentElement, { subtree: true, attributes: true, attributeFilter: ["disabled", "aria-disabled"] });
+      // A screen opening (its `hidden` dropped: modal.js) refreshes once.
+      const opened = new MutationObserver((records) => { if (records.some((r) => r.target && !r.target.hidden)) soon(); });
+      for (const s of d.querySelectorAll ? d.querySelectorAll(".screen") : []) opened.observe(s, { attributes: true, attributeFilter: ["hidden"] });
     }
     refresh();
   }

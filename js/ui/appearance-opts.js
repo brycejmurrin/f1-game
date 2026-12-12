@@ -432,24 +432,45 @@ const AppearanceOpts = (function () {
     return help;
   }
 
-  function wireHexPair(colorId, textId, write) {
+  /* #11305 H4: a colour-picker drag tick (`input`) previews the one accent in
+     memory; the store writes and the full applyAll() wait for `change`. A
+     commit with nothing moved since the last one writes nothing. The text
+     field commits a typed full #rrggbb at once (rare: one per valid hex). */
+  function wireHexPair(colorId, textId, menu) {
     const color = byId(colorId);
     const text = byId(textId);
+    const write = menu ? setMenuHex : setHudHex;
+    const cur = () => (menu ? menuHex : hudHex);
+    let dirty = false;
+    function preview(v) {
+      const next = normHex(v, null);
+      if (!next || (next === cur() && (menu ? menuAccent : hudAccent) === "custom")) return;
+      dirty = true;
+      if (menu) { menuHex = next; menuAccent = "custom"; applyMenuAccent(); paintRow("pm-menuaccent", menuAccent); }
+      else { hudHex = next; hudAccent = "custom"; applyHudAccent(); paintRow("pm-hudaccent", hudAccent); }
+      syncSwatches(menu ? "pm-menuaccent-swatches" : "pm-hudaccent-swatches", "custom", menu ? "menu" : "hud");
+      if (text && document.activeElement !== text) text.value = next;
+      const row = byId(menu ? "pm-menuaccent-custom" : "pm-hudaccent-custom");
+      if (row && row.hidden) row.hidden = false;
+    }
+    function commit(v) {
+      const next = normHex(v, null);
+      if (!next || (!dirty && next === cur() && (menu ? menuAccent : hudAccent) === "custom")) return;
+      dirty = false;
+      write(next);
+    }
     if (color) {
-      color.addEventListener("input", () => write(color.value));
-      color.addEventListener("change", () => write(color.value));
+      color.addEventListener("input", () => preview(color.value));
+      color.addEventListener("change", () => commit(color.value));
     }
     if (text) {
-      text.addEventListener("input", () => {
-        const n = normHex(text.value, null);
-        if (n) write(n);
-      });
+      text.addEventListener("input", () => commit(text.value));
       text.addEventListener("change", () => {
-        write(text.value);
-        text.value = write === setMenuHex ? menuHex : hudHex;
+        commit(text.value);
+        text.value = cur();
       });
       text.addEventListener("blur", () => {
-        text.value = write === setMenuHex ? menuHex : hudHex;
+        text.value = cur();
       });
     }
   }
@@ -544,8 +565,8 @@ const AppearanceOpts = (function () {
     SettingRow.wire("pm-helptext", { values: HELPS, read: () => help, write: (v) => setHelp(v) });
     buildSwatches("pm-menuaccent-swatches", "menu");
     buildSwatches("pm-hudaccent-swatches", "hud");
-    wireHexPair("pm-menuaccent-hex", "pm-menuaccent-hextext", setMenuHex);
-    wireHexPair("pm-hudaccent-hex", "pm-hudaccent-hextext", setHudHex);
+    wireHexPair("pm-menuaccent-hex", "pm-menuaccent-hextext", true);
+    wireHexPair("pm-hudaccent-hex", "pm-hudaccent-hextext", false);
     syncCustomRows();
     applyReadability();   // the eval-time apply ran before #hud-speed's unit label existed
     const uiHelp = byId("pm-uiscale-help");
