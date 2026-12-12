@@ -85,6 +85,7 @@ function bootAero({reduced = false} = {}) {
   const paints = {clear: 0};
   const rafs = [];
   const cancelled = [];
+  const observers = [];
   const gctx = new Proxy({}, {
     get(target, key) {
       if (key === "clearRect") return () => { paints.clear++; };
@@ -113,6 +114,7 @@ function bootAero({reduced = false} = {}) {
     requestAnimationFrame: fn => { rafs.push(fn); return rafs.length; },
     cancelAnimationFrame: id => { cancelled.push(id); },
     ResizeObserver: class { observe() {} disconnect() {} },
+    IntersectionObserver: class { constructor(cb) { this.cb = cb; observers.push(this); } observe(el) { this.el = el; } disconnect() {} },
     Path2D: class { moveTo() {} lineTo() {} },
     matchMedia: () => ({matches: false, addEventListener() {}}),
     localStorage: {getItem: () => null, setItem() {}},
@@ -128,7 +130,7 @@ function bootAero({reduced = false} = {}) {
   vm.runInNewContext(readFileSync(labPath, "utf8"), ctx, {filename: fileURLToPath(labPath)});
   const replayHost = dom.byId("corner-replay");
   const slider = replayHost.querySelector("input");
-  return {dom, paints, rafs, cancelled, replayHost, slider, motion: dom.byId("motion"), flow, section, sectionState};
+  return {dom, paints, rafs, cancelled, observers, replayHost, slider, motion: dom.byId("motion"), flow, section, sectionState};
 }
 
 test("G399 stint finish fuel does not read runs out at 0 kg", () => {
@@ -226,6 +228,32 @@ test("G403 real aero lab: reduced motion paints once per scrub and starts no fra
   lab.dom.dispatch(lab.slider, {type: "input", bubbles: true});
   assert.equal(lab.paints.clear, 1);
   assert.equal(lab.rafs.length, frames);
+});
+
+test("#11225 H5 real aero lab: the flow loop stops re-arming while the canvas is off-screen", () => {
+  const lab = bootAero({reduced: false});
+  assert.equal(lab.observers.length, 1, "one IntersectionObserver watches the flow canvas");
+  const [io] = lab.observers;
+  assert.equal(io.el, lab.flow);
+  const visible = isIntersecting => io.cb([{target: lab.flow, isIntersecting}]);
+  lab.rafs.at(-1)(16);
+  const armed = lab.rafs.length;
+  lab.rafs.at(-1)(32);
+  assert.equal(lab.rafs.length, armed + 1, "on screen, each tick arms the next frame");
+  const live = lab.rafs.length;
+  visible(false);
+  assert.ok(lab.cancelled.includes(live), "scrolling away cancels the pending frame");
+  const paused = lab.rafs.length;
+  visible(false);
+  assert.equal(lab.rafs.length, paused, "a repeat off-screen report arms nothing");
+  assert.equal(lab.motion.textContent, "Pause flow", "off-screen is not the player's Pause");
+  visible(true);
+  assert.equal(lab.rafs.length, paused + 1, "back on screen, the loop re-arms once");
+  lab.dom.dispatch(lab.motion, {type: "click"});
+  const stopped = lab.rafs.length;
+  visible(false);
+  visible(true);
+  assert.equal(lab.rafs.length, stopped, "a paused flow stays paused when it scrolls back in");
 });
 
 test("G406 tyre-heat band and pit-duel timing use displayed values", () => {

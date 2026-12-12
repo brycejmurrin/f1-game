@@ -1369,3 +1369,25 @@ test("the onboard map draws a base rendered at the onboard zoom, not the upsampl
   renderer.paintFrame(view);
   assert.deepEqual([made.length, drawn[0]], [count + 1, mapBase], "no budget left above the map ratio: the plain base");
 });
+
+test("Telemetry Detective aligns each frozen lane once across repeated readAt and series calls (#11225 H8)", () => {
+  let builds = 0;
+  const spy = { ...M, cumDist: (car) => { builds++; return M.cumDist(car); } };
+  const src = readFileSync("learn/telemetry/model.js", "utf8");
+  const wrapped = vm.runInContext("(function (DataTelemetryModel) {\n" + src + "\nreturn TelemetryLesson;\n})",
+    ctx, { filename: absSrc("learn/telemetry/model.js") });
+  const spied = wrapped(spy);
+  const { lanes, from, to } = spied.fixture;
+  builds = 0;   // fixtureLane's own cumDist calls at load are not alignment
+  const first = spied.readAt(lanes, 30);
+  assert.equal(builds, 2, "the first read aligns both lanes");
+  for (let i = 0; i < 20; i++) spied.readAt(lanes, i * 4, i % 2 ? "time" : "distance");
+  spied.series(lanes, from, to);
+  spied.analyze(lanes, from, to);
+  assert.equal(builds, 2, "repeat reads reuse each lane's aligned prefix");
+  assert.deepEqual(spied.readAt(lanes, 30), first, "the memoised read matches the first");
+  const loose = { car: lanes[1].car.map(row => ({ ...row })) };
+  spied.readAt([lanes[0], loose], 30);
+  spied.readAt([lanes[0], loose], 30);
+  assert.equal(builds, 4, "an unfrozen lane is re-aligned on every call, so edits in place never read stale");
+});

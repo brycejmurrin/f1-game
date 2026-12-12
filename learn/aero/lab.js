@@ -28,6 +28,8 @@
   let palette;
   let reduceMotion;
   let animate = false;
+  // Off-screen (scrolled away) the flow loop stops: 17 Path2D rows a frame buy nothing nobody sees (#11225 H5).
+  let onScreen = true;
   let frame = 0;
   let previousTime = 0;
   let phase = 0;
@@ -244,7 +246,7 @@
     frame = 0;
     previousTime = 0;
     motion.textContent = animate ? "Pause flow" : "Play flow";
-    if (animate && !document.hidden) frame = requestAnimationFrame(tick);
+    if (animate && onScreen && !document.hidden) frame = requestAnimationFrame(tick);
     else draw();
   }
 
@@ -385,6 +387,14 @@
   }
   LearnAppearance.mount(syncAppearance);
   new ResizeObserver(draw).observe(canvas);
+  if (typeof IntersectionObserver === "function") {
+    new IntersectionObserver(entries => {
+      const visible = entries.at(-1).isIntersecting;
+      if (visible === onScreen) return;
+      onScreen = visible;
+      updateMotion();
+    }).observe(canvas);
+  }
   cornerReplay.seek(0);
   update();
   updateMotion();
