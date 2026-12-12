@@ -93,11 +93,14 @@ async function openSeasonQualifying(g) {
 // q-drive's onclick starts the session fire-and-forget (startRaceFromSheet → startRace), so a
 // test cannot hold its promise. A same-key startRace() while that build is in flight latches onto
 // the SAME request (SessionEntry.begin), so awaiting it waits on the build's own progress, not a
-// turn budget that a loaded box outruns (#11429). The field and state checks still prove the
-// click's build committed.
+// turn budget that a loaded box outruns (#11429). That second call would start a build of its
+// own if the click started none, so first assert the click's build is in flight: startRace sets
+// the loading screen's "build" phase synchronously, in the same body that begins the request.
 async function driveQualifying(g, el) {
-  const { G } = g, previousField = G.cars;
+  const { G } = g, previousField = G.cars, loading = el("loading");
+  assert.ok(loading.hidden && !loading.dataset.phase, "fixture: no build in flight before DRIVE");
   el("q-drive").onclick();
+  assert.equal(loading.dataset.phase, "build", "DRIVE itself started the race build");
   await G.startRace();
   assert.notEqual(G.cars, previousField, "DRIVE rebuilt the field");
   assert.equal(G.state, "count", "DRIVE reached the countdown");
