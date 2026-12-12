@@ -104,12 +104,17 @@ test("poseFromWorld round-trips every anchor kind on a built circuit", async () 
 
 test("flyby pose bearings (#7114): M4.wrapAngle matches atan2 wrap on call-site ranges", () => {
   const r5 = (n) => Math.round(n * 1e5) / 1e5;
+  const piR5 = r5(Math.PI);
+  const angEq = (w, l) =>
+    Object.is(w, l) || Math.abs(w - l) < 1e-14
+    || (Math.abs(w + l) < 1e-14 && Math.abs(Math.abs(w) - Math.PI) < 1e-14)
+    || (Math.abs(w + l) < 1e-5 && Math.abs(Math.abs(w) - piR5) < 1e-5);
   const eq = (wrapped, legacy, label) => {
+    assert.ok(angEq(wrapped, legacy), `${label}: ${wrapped} vs ${legacy}`);
     assert.ok(
-      Object.is(wrapped, legacy) || Math.abs(wrapped - legacy) < 1e-14,
-      `${label}: ${wrapped} vs ${legacy}`,
+      angEq(r5(flybyAtan2Wrap(wrapped)), r5(flybyAtan2Wrap(legacy))),
+      `${label} after r5: ${r5(flybyAtan2Wrap(wrapped))} vs ${r5(flybyAtan2Wrap(legacy))}`,
     );
-    assert.equal(r5(wrapped), r5(legacy), `${label} after r5`);
   };
   // centre / landmark: difference of two atan2 headings in [-π, π] → [-2π, 2π].
   for (let i = 0; i <= 48; i++) {

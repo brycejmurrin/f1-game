@@ -744,6 +744,12 @@
      scroll-padding-bottom keeps the last chips clear of the foot instead. */
   #trackdesigner .td-body { grid-template-rows: auto minmax(0, 1.3fr) minmax(0, 1fr); }
 }
+/* Portrait: the foot stays in flow below .td-body; the rail's end padding is a
+   full chip row, so the last row (SELECT ALL / CLEAR / FOCUS) scrolls wholly clear
+   of the foot's divider instead of being cut by it (G580, #11132). */
+@media (orientation: portrait) {
+  #trackdesigner .td-rail { padding-bottom: calc(var(--tap-paint) + var(--gap)); }
+}
 
 /* Preserve useful canvas and inspector space on short or enlarged interfaces.
    Scrolling belongs to the dialog once those minimums cannot fit together. */
@@ -883,5 +889,9 @@
 }
 :root[data-look-designer-profile="short"] #trackdesigner .td-stage > canvas[data-role="profile"] { height: calc(var(--chip-h) * 1.6); min-height: var(--tap-paint); }
 :root[data-look-designer-profile="tall"] #trackdesigner .td-stage > canvas[data-role="profile"] { height: calc(var(--chip-h) * 3.4); }
+/* Cycle 7: Track Designer step-number spacing */
+[data-role="steps"] button > span:first-child {
+  margin-inline-end: 0.35em;
+}
 
 }

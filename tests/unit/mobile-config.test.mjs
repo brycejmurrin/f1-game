@@ -35,6 +35,14 @@ test("frozen identity is the single appId / scheme source", () => {
     "the device test must expect the installed application's frozen ID");
 });
 
+// #11163 m2: Capacitor's generated string resources copy appId; pin both to the frozen identity.
+test("Android strings.xml package_name and custom_url_scheme equal identity.appId", () => {
+  const strings = readFileSync(join(ROOT, "mobile/android/app/src/main/res/values/strings.xml"), "utf8");
+  const res = (name) => (strings.match(new RegExp(`<string name="${name}">([^<]*)</string>`)) || [])[1];
+  assert.equal(res("package_name"), identity.appId, "strings.xml package_name");
+  assert.equal(res("custom_url_scheme"), identity.appId, "strings.xml custom_url_scheme");
+});
+
 test("capacitor.config.json is a sideload-safe Capacitor 8 shape", () => {
   assert.equal(cap.webDir, "www");
   assert.equal(cap.android.minWebViewVersion, 100);

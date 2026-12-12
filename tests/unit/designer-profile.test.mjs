@@ -10,6 +10,7 @@ import vm from "node:vm";
 import { bootEditor, design, read, plain } from "../helpers/editor-vm.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { cssRules } from "../helpers/css-rules.mjs";
 
 const W = 640, H = 72;
 
@@ -28,12 +29,16 @@ function boot(heights, hooks = {}) {
   const DP = ctx.DesignerProfile;
   const canvas = dom.document.createElement("canvas");
   canvas._rect = { left: 0, top: 0, right: W, bottom: H, width: W, height: H };
-  const rec = { arcs: [], texts: [] };
+  const rec = { arcs: [], texts: [], draws: [] };
   canvas.getContext = () => new Proxy({}, {
     get: (t, k) => {
       if (k === "arc") return (x, y, r) => rec.arcs.push({ x, y, r });
-      if (k === "fillText") return (s) => rec.texts.push(String(s));
-      if (k === "clearRect") return () => { rec.arcs.length = 0; rec.texts.length = 0; };
+      if (k === "fillText") return (s, x, y) => {
+        rec.texts.push(String(s));
+        rec.draws.push({ s: String(s), x, y, align: t.textAlign, base: t.textBaseline });
+      };
+      if (k === "measureText") return (s) => ({ width: String(s).length * 6 });
+      if (k === "clearRect") return () => { rec.arcs.length = 0; rec.texts.length = 0; rec.draws.length = 0; };
       return k in t ? t[k] : () => {};
     },
     set: (t, k, v) => { t[k] = v; return true; },
@@ -204,6 +209,20 @@ test("flat elevation: one height label when max and min round equal (no collidin
   const heightLabels = h.rec.texts.filter((t) => / m$/.test(t) && !/PT /.test(t));
   assert.equal(heightLabels.length, 1, "one coalesced label: " + heightLabels.join(","));
   assert.equal(heightLabels[0], "0 m");
+});
+
+test("flat elevation: the end label stays inside the canvas and above the mid-height line (G565, #11132)", () => {
+  const h = boot();
+  h.pr.render();
+  const d = h.rec.draws.find((r) => r.s === "0 m");
+  assert.ok(d, "the 0 m label is drawn");
+  assert.equal(d.align, "right");
+  const tw = d.s.length * 6, fontPx = 11;
+  assert.ok(d.x <= W && d.x - tw >= 0, "label x inside the canvas: x=" + d.x);
+  const top = d.base === "top" ? d.y : d.base === "bottom" ? d.y - fontPx : d.y - fontPx / 2;
+  assert.ok(top >= 0, "label not clipped at the top: " + top);
+  // The flat line sits at H/2 (frame centred on 0 m).
+  assert.ok(top + fontPx < H / 2, "label bottom " + (top + fontPx) + " clears the line at " + H / 2);
 });
 
 test("span elev: selection API + Up/Down offset every grip in the group by the same delta", () => {
@@ -417,4 +436,27 @@ test("dense polygon: idle grips shrink to the point spacing instead of a solid b
   const arcs = h.rec.arcs.filter((a) => a.r < 20);
   assert.ok(arcs.length >= n, "every control point is still drawn");
   assert.ok(arcs.every((a) => a.r <= gap * 0.5 + 1e-6 || a.r <= 1.5), "no idle grip is wider than ~half its spacing (was 7 px: overlapping band)");
+});
+
+/* #11132 G580 — portrait designer (393x852): the .td-foot divider cut the rail's last row (SELECT ALL / CLEAR /
+   FOCUS). The foot stays IN FLOW below .td-body (never overlaid) and the portrait rail's end pad is a full chip
+   row, so that row scrolls wholly clear of the divider. Rules read from css/editor.css. */
+const editor = cssRules(read("css/editor.css"));
+const portrait = (r) => r.context.some((c) => /orientation:\s*portrait/.test(c));
+
+test("portrait .td-foot is in flow: no rule overlays it on the scrolled rail", () => {
+  const overlay = editor.filter((r) => /\.td-foot(?![\w-])/.test(r.selector) && !/\.td-foot\s+\S/.test(r.selector)
+    && /^(absolute|fixed|sticky)$/.test(r.decls.get("position") || ""));
+  assert.deepEqual(overlay.map((r) => r.selector), [], "the foot must sit below .td-body, not over it");
+});
+
+test("portrait rail end pad is a full chip row and wins the cascade over the base pad", () => {
+  const rail = editor.map((r, i) => ({ ...r, i }))
+    .filter((r) => r.selector === "#trackdesigner .td-rail" && r.decls.has("padding-bottom"));
+  const p = rail.filter(portrait);
+  assert.ok(p.length, "a portrait #trackdesigner .td-rail padding-bottom exists");
+  const last = p[p.length - 1];
+  assert.equal(last.decls.get("padding-bottom"), "calc(var(--tap-paint) + var(--gap))", "pad ≥ one chip row plus a gap");
+  const base = rail.filter((r) => !r.context.length);
+  for (const b of base) assert.ok(last.i > b.i, "the portrait pad comes after the base pad (same specificity)");
 });

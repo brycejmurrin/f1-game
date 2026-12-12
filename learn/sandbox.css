@@ -1,4 +1,18 @@
-:root { font: var(--fs-3, 16px)/1.45 var(--font-ui, system-ui); color: var(--text); background: var(--bg); }
+:root { font: var(--fs-3, 16px)/1.45 var(--font-ui, system-ui); color: var(--text); background: var(--bg); --lab-blue: #65b7ff; --lab-amber: #f9bb64; --lab-green: #7fdec2; }
+:root[data-ui-theme="light"] { --lab-blue: #0b5ea8; --lab-amber: #b34b00; --lab-green: #146c43; }
+@media (prefers-color-scheme: light) {
+  :root[data-ui-theme="system"] { --lab-blue: #0b5ea8; --lab-amber: #b34b00; --lab-green: #146c43; }
+}
+:root[data-ui-theme="light"] #lab svg [stroke="#65b7ff"] { stroke: var(--lab-blue); }
+:root[data-ui-theme="light"] #lab svg [fill="#65b7ff"] { fill: var(--lab-blue); }
+:root[data-ui-theme="light"] #lab svg [stroke="#f9bb64"] { stroke: var(--lab-amber); }
+:root[data-ui-theme="light"] #lab svg [fill="#f9bb64"] { fill: var(--lab-amber); }
+@media (prefers-color-scheme: light) {
+  :root[data-ui-theme="system"] #lab svg [stroke="#65b7ff"] { stroke: var(--lab-blue); }
+  :root[data-ui-theme="system"] #lab svg [fill="#65b7ff"] { fill: var(--lab-blue); }
+  :root[data-ui-theme="system"] #lab svg [stroke="#f9bb64"] { stroke: var(--lab-amber); }
+  :root[data-ui-theme="system"] #lab svg [fill="#f9bb64"] { fill: var(--lab-amber); }
+}
 html, body { min-height: 100%; height: auto; overflow: visible; }
 * { box-sizing: border-box; }
 body { margin: 0; }
@@ -9,7 +23,7 @@ h2 { font-size: var(--fs-5, 20px); }
 #learn-studio { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap, .75rem); align-items: start; }
 #lab svg { width: 100%; height: auto; display: block; color: var(--text); background: var(--bg); border-radius: var(--r-sm); }
 .diagram-view { min-width: 0; }
-.diagram-view.expanded { overflow-x: auto; }
+.diagram-view.expanded { overflow-x: auto; overscroll-behavior-x: contain; }
 #lab .diagram-view.expanded svg { min-width: 600px; }
 .expand-diagram { margin-block: .4rem; }
 .lesson-instrument { container-type: inline-size; }
@@ -23,6 +37,7 @@ dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100
 dt { font-size: var(--fs-2); color: var(--dim); }
 dd { font-weight: 700; font-variant-numeric: tabular-nums; }
 .control { margin-bottom: .55rem; }
+.lesson-setup > button, .control + button { margin-top: .55rem; }
 label { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; font-weight: 600; }
 label span { font-variant-numeric: tabular-nums; font-weight: 400; white-space: nowrap; }
 input, select, button { font: inherit; color: inherit; min-height: var(--tap, 44px); }
@@ -67,4 +82,16 @@ a { color: var(--text); }
   .lesson-setup summary { display: list-item; }
   .lesson-replay { gap: .35em; }
   .lesson-replay span { order: 1; flex-basis: 100%; }
+}
+/* Phase 4: compact replay grid */
+.lesson-replay {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .35rem .5rem;
+}
+.lesson-replay span { grid-column: 1 / -1; }
+@media (min-width: 34rem) and (max-height: 430px) {
+  #lab .diagram-view:not(.expanded) svg { max-block-size: min(36svh, 130px); }
+  #lab h1 { font-size: clamp(1rem, 2.6vw, 1.25rem); margin-block: .25rem; }
 }
