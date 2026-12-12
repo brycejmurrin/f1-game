@@ -28,6 +28,23 @@ function cdnBody(url, cacheDir) {
   return fs.readFileSync(file);
 }
 
+/**
+ * The page.route handler for CDN requests. A fetch failure must not escape the
+ * handler (the request would hang and surface as the 30 s ready timeout): it
+ * aborts the route and records the error in `failures` for the caller to rethrow.
+ * @param {string} cacheDir
+ * @param {Error[]} failures
+ * @param {(url:string, cacheDir:string) => Buffer} [fetchBody]
+ */
+export function cdnRouteHandler(cacheDir, failures, fetchBody = cdnBody) {
+  return async (route) => {
+    let body;
+    try { body = fetchBody(route.request().url(), cacheDir); }
+    catch (e) { failures.push(e); return route.abort(); }
+    return route.fulfill({ status: 200, contentType: "application/javascript", body });
+  };
+}
+
 /** Expand one --sheet spec ("liveries:ferrari", "finishes:ferrari", "parts:aero:ferrari") into car specs, in-page. */
 export function parseSheet(spec) {
   const [kind, a, b] = String(spec).split(":");
@@ -36,13 +53,6 @@ export function parseSheet(spec) {
   throw new Error(`unknown --sheet kind "${kind}" (liveries | finishes | bodies | parts)`);
 }
 
-/**
- * @param {string} htmlPath  a page written by build-viewer.mjs
- * @param {{cars?:string[], circuits?:string[], sheet?:string|null, match?:string|null, outDir:string, cacheDir:string}} opts
- *   cars/circuits: one still each (the factory car, the circuit). sheet: every variant of one axis instead;
- *   match: a regex a variant id must match to be shot (e.g. the ids a change adds).
- * @returns {Promise<{shots:{label:string,png:string}[], sheet:string|null}>}
- */
 // The close-up a sheet frames each axis on (viewer.html FRAMES): the part that
 // changes, so a variant's difference fills the shot. Liveries and finishes
 // change the whole car and keep the hero framing (null).
@@ -82,9 +92,14 @@ export async function shootViewer(htmlPath, { cars = [], circuits = [], sheet = 
     const page = await browser.newPage({ viewport: sheet ? { width: 640, height: 900 } : { width: 960, height: 1100 }, deviceScaleFactor: 1 });
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
-    await page.route(CDN, (route) => route.fulfill({ status: 200, contentType: "application/javascript", body: cdnBody(route.request().url(), cacheDir) }));
+    const cdnFailures = [];
+    await page.route(CDN, cdnRouteHandler(cacheDir, cdnFailures));
     await page.goto(pathToFileURL(path.resolve(htmlPath)).href);
-    await page.waitForFunction(() => window.APEX_VIEWER && window.APEX_VIEWER.ready, null, { polling: 100, timeout: 30000 });
+    try {
+      await page.waitForFunction(() => window.APEX_VIEWER && window.APEX_VIEWER.ready, null, { polling: 100, timeout: 30000 });
+    } catch (e) {
+      throw cdnFailures[0] || e;
+    }
     // Each job: { stem, label, act, frame, base } — `base` is the BEFORE job a variant pairs with.
     const jobs = [];
     if (sheet) {

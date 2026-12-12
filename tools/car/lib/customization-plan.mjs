@@ -36,10 +36,9 @@ export const PART_VIEWS = {
   wheels: { az: 94, el: 12, dist: 3.3, look: 1.65, lookX: -0.65 },
 };
 
-export function validateSelections(M, { team = 'mclaren', bodyStyle = 'team', finish = 'gloss', parts = {} } = {}) {
+export function validateSelections(M, { team = 'mclaren', bodyStyle = 'team', finish = 'gloss', parts = {} } = {}, enums = customizationEnums(M)) {
   const t = M.Teams.LIST.find(t => t.id === team);
   if (!t) throw new Error(`Unknown team: ${team}`);
-  const enums = customizationEnums(M);
   if (!enums.bodyStyle.includes(bodyStyle)) throw new Error(`Unknown body style: ${bodyStyle}`);
   if (!enums.finish.includes(finish)) throw new Error(`Unknown finish: ${finish}`);
   for (const [cat, id] of Object.entries(parts)) {
@@ -51,8 +50,8 @@ export function validateSelections(M, { team = 'mclaren', bodyStyle = 'team', fi
 }
 
 export function planCustomization({ categories, team = 'mclaren', bodyStyle = 'team', finish = 'gloss', parts = {}, livery = {}, stylesOnly = false, bodies = false, finishes = false, M = customizationCatalog() } = {}) {
-  validateSelections(M, { team, bodyStyle, finish, parts });
   const enums = customizationEnums(M);
+  validateSelections(M, { team, bodyStyle, finish, parts }, enums);
   for (const [field, value] of Object.entries(livery)) {
     if (!M.Liveries.FIELDS.includes(field)) throw new Error(`Unknown livery field: ${field}`);
     if (enums[field] && !enums[field].includes(value)) throw new Error(`Unknown ${field}: ${value}`);
@@ -67,14 +66,14 @@ export function planCustomization({ categories, team = 'mclaren', bodyStyle = 't
     if (stylesOnly && opt.tag !== 'STYLE' && !opt.id.startsWith('style_')) continue;
     const t = M.Teams.LIST.find(t => t.id === row.teamId);
     const requested = { ...M.Parts.DEFAULTS, ...parts, [row.cat]: row.optionId };
-    validateSelections(M, { team: t.id, bodyStyle, finish, parts: requested });
+    validateSelections(M, { team: t.id, bodyStyle, finish, parts: requested }, enums);
     const paint = { sponsors: 'clean', spineLogo: 'none', spineSide: 'none', finBadge: 'none', ...livery, bodyStyle, finish };
     const state = { team: t.id, parts: requested, livery: paint, ...PART_VIEWS[row.cat] };
     const meta = { option: opt, baseline: opt.equivalent || M.Parts.DEFAULTS[row.cat], team: t.id };
     add('parts', row.cat, opt.id, opt.label, state, meta);
     if (row.cat === 'aero') add('parts', row.cat, opt.id + '-front', opt.label + ' · front wing', { ...state, az: 158, el: 18, dist: 4.6, look: 1.65, lookY: 0 }, { ...meta, optionId: opt.id });
   }
-  if (bodies) for (const id of customizationEnums(M).bodyStyle) for (const [view, az, el] of [['quarter', 145, 23], ['side', 90, 9]]) {
+  if (bodies) for (const id of enums.bodyStyle) for (const [view, az, el] of [['quarter', 145, 23], ['side', 90, 9]]) {
     add('bodies', 'body', `${id}-${view}`, `${id} · ${view}`, { team, parts: { ...M.Parts.DEFAULTS, ...parts }, livery: { sponsors: 'clean', spineLogo: 'none', finShape: 'standard', spineHeight: 'standard', ...livery, bodyStyle: id, finish }, az, el, dist: 8.2, look: 0, lookY: 0, lookX: 0 }, { bodyStyle: id, team });
   }
   if (bodies) for (const t of M.Teams.LIST) for (const [view, az, el] of [['quarter', 145, 23], ['side', 90, 9]]) {
