@@ -46,6 +46,17 @@ const Forecast = (function () {
     return WeatherArc.wetAt({ w0, to: a.to, dur }, e);
   }
 
+  // A LOCAL RE-TARGET (WeatherArc.startArc over a part-wet road) carries per-segment start wetness `w0s` and no
+  // cell: every segment ramps under the same global lag, so the road tread advice reads is their LAP MEAN — what
+  // WeatherArc's wetness() and wetInLocal() walk — not the scalar `w0` (#11262 B3).
+  function roadWet(a, e) {
+    const g = !a.cell && a.w0s;
+    if (!g || !g.length) return wetAt(a, e);
+    let m = 0;
+    for (const w of g) m += wetAt({ w0: w, to: a.to, dur: a.dur }, e);
+    return m / g.length;
+  }
+
   // What each tread crossing is CALLED. Wetting crosses 0→1 (rain starts) and 1→2 (heavy); drying 2→1 (easing,
   // inters) and 1→0 (drying, slicks). `tread` is what TyreModel.treadFor wants once it has happened.
   const KINDS = {
@@ -61,15 +72,15 @@ const Forecast = (function () {
   function timeline(a) {
     if (!a || !a.to) return [];
     const w0 = typeof a.w0 === "number" ? a.w0 : wetOf(a.from);
-    const sig = [a.from, a.to, a.dur, w0, a.wetIn, !!a.cell].join("|");
+    const sig = [a.from, a.to, a.dur, w0, a.wetIn, !!a.cell, !!a.w0s].join("|");
     const hit = _tl.get(a);
     if (hit && hit.sig === sig) return hit.out;
-    const w1 = wetOf(a.to), t0 = treadOf(w0), t1 = treadOf(w1), out = [];
+    const w1 = wetOf(a.to), t0 = treadOf(roadWet(a, 0)), t1 = treadOf(w1), out = [];
     const hi = Math.max(1, a.dur || 60) + 20 * WeatherArc.TAU_DRY;
     // First second at which pred(tread) holds; pred is monotone along the arc.
     const first = (pred) => {
       let lo = 0, h = hi;
-      for (let i = 0; i < 40; i++) { const m = (lo + h) / 2; if (pred(treadOf(wetAt(a, m)))) h = m; else lo = m; }
+      for (let i = 0; i < 40; i++) { const m = (lo + h) / 2; if (pred(treadOf(roadWet(a, m)))) h = m; else lo = m; }
       return h;
     };
     // A LOCAL SHOWER (js/race/rain-cells.js): tread advice follows the LAP MEAN, which this global mirror does
@@ -165,7 +176,7 @@ const Forecast = (function () {
       });
     }
     // A local shower's road is a grid this mirror does not model: the caller passes the lap mean (o.wetNow).
-    const wetNow = a.cell && Number.isFinite(o.wetNow) ? o.wetNow : wetAt(a, elapsed);
+    const wetNow = (a.cell || a.w0s) && Number.isFinite(o.wetNow) ? o.wetNow : roadWet(a, elapsed);
     // o.where: the sectors a local shower is over now (the engineer reads G.rainSectors) — "rain at sector 2".
     const where = Array.isArray(o.where) && o.where.length ? o.where.slice() : null;
     const text = textOf(events, a, wetNow) + (where ? " · rain at sector " + where.join(" & ") : "");

@@ -193,3 +193,32 @@ test('every facade physics tuner stays guarded across cold-stub bundle replaceme
     assert.equal(h.state.begins, 0);
   }
 });
+
+test('#11262 B2: a refused start hands back the pre-call team, flow and session (no TT mode leaks)', async () => {
+  const { G, state, runtime, options } = fixture();
+  G.teamIdx = 3; G.flow = 'gp'; G.session = 'race';
+  for (const startRace of [() => { state.starts++; return false; }, async () => { state.starts++; return false; },
+    () => { state.starts++; return { outcome: Promise.resolve({ kind: 'refused' }) }; }]) {
+    G.startRace = startRace;
+    const result = await runtime.restart(options());
+    assert.equal(result.ok, false); assert.equal(result.reason, 'The fresh session did not start.');
+    assert.deepEqual({ teamIdx: G.teamIdx, flow: G.flow, session: G.session }, { teamIdx: 3, flow: 'gp', session: 'race' });
+  }
+  assert.equal(state.starts, 3); assert.equal(state.begins, 0);
+});
+
+test('#11262 B2: a refused restart that superseded a still-starting one restores the seat before BOTH', async () => {
+  const { G, state, runtime, options } = fixture();
+  G.teamIdx = 3;
+  const slow = defer();
+  G.startRace = () => { state.starts++; return slow.promise; };
+  const first = runtime.restart(options());
+  assert.equal(G.session, 'tt', 'the first start took the TT seat');
+  G.startRace = () => { state.starts++; return false; };
+  const second = await runtime.restart(options());
+  assert.equal(second.ok, false);
+  assert.deepEqual({ teamIdx: G.teamIdx, flow: G.flow, session: G.session }, { teamIdx: 3, flow: 'gp', session: 'race' });
+  slow.resolve(false);
+  assert.equal((await first).ok, false);
+  assert.deepEqual({ teamIdx: G.teamIdx, flow: G.flow, session: G.session }, { teamIdx: 3, flow: 'gp', session: 'race' });
+});
