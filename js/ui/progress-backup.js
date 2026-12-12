@@ -312,7 +312,8 @@ function screenCircuits(ct, raw) {
     const label = it && it.name ? it.name : (isObj(row) && typeof row.name === "string" && row.name.trim().slice(0, 40)) || "circuit " + (i + 1);
     dropped.push(label + " (" + why + ")");
   });
-  return { coll: dropped.length ? Object.assign({}, raw, { items }) : raw, dropped };
+  const out = { coll: dropped.length ? Object.assign({}, raw, { items }) : raw, dropped };
+  return out;
 }
 
 return Object.freeze({ collect, apply, ghostOk });
