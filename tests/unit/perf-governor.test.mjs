@@ -2174,9 +2174,17 @@ test("P5 (#10522): a refused drift step does not call RenderRate.state() every f
   } finally { delete globalThis.RenderRate; delete globalThis.ThermalDrift; }
 });
 
-test("computeBound is inspectable from __apex.perf beside scaleFutile and tierFutile (#11348 M2)", () => {
-  const apex = fs.readFileSync(path.join(ROOT, "js/agent/apex.js"), "utf8");
-  assert.match(apex, /tierFutile: PerfGov\.tierFutile\(\), computeBound: !!\(PerfGov\.computeBound && PerfGov\.computeBound\(\)\)/,
-    "__apex.perf() reports the governor's computeBound latch");
-  assert.match(apex, /tierFutile: p\.tierFutile, computeBound: p\.computeBound \}/, "info().perf carries it too");
+test("computeBound is inspectable from __apex.perf() beside scaleFutile and tierFutile (#11348 M2)", () => {
+  let bound = false;
+  const PerfGov = { fpsEMA: () => 16.7, floorMs: () => 16.7, frameStats: () => ({}), computeBound: () => bound };
+  for (const k of ["autoRes", "tier", "autoTier", "autoShed", "openWindow", "userTier", "tierFloor", "strikes", "scaleFutile", "tierFutile", "tierHold"]) PerfGov[k] = () => 0;
+  const ctx = vm.createContext({ PerfGov, CamModes: { CAM_MODES: [{ id: "chase" }] }, LightTune: { TUNE_DEFS: [], LT: {} },
+    AgentView: { create: () => ({}) }, Tracks: { building: () => false } });
+  for (const f of ["apex-net.js", "apex-cam.js", "apex-track.js", "apex-lobby.js", "apex.js"]) {
+    vm.runInContext(fs.readFileSync(absSrc("js/agent/" + f), "utf8"), ctx, { filename: absSrc("js/agent/" + f) });
+  }
+  const api = vm.runInContext("ApexApi", ctx).create({ player: {}, track: {}, cars: [], gfx: { getRenderScale: () => 1 } });
+  assert.equal(api.perf().computeBound, false);
+  bound = true;
+  assert.equal(api.perf().computeBound, true, "__apex.perf() reports the governor's latch");
 });
