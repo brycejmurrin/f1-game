@@ -85,10 +85,8 @@ var ErsLayer = {
   cueCount: function () { return 0; },
 };
 var KerbRumble = {
-  attach: function () { return null; }, detach: function () {}, silence: function () {},
-  update: function () {}, inspect: function () { return {}; },
-  thumpRateHz: function () { return 0; }, thumpRateFromSpeed01: function () { return 0; },
-  layerGain: function () { return 0; }, outputLevel: function () { return 0; },
+  attach: () => null, detach() {}, silence() {}, update() {}, inspect: () => ({}), live: () => false,
+  thumpRateHz: () => 0, thumpRateFromSpeed01: () => 0, layerGain: () => 0, outputLevel: () => 0,
   KERB_STRIPE_PITCH_M: 1,
 };
 var RivalAudio = {

@@ -182,11 +182,10 @@ var KerbRumble = (function () {
     const speedForLayer = onKerb ? speed01 : (kerbActive ? lastSpeed01 : 0);
     const lvl = layerGain({ onKerb: kerbActive, speed01: speedForLayer, sfxOn });
     const hz = kerbActive && sfxOn ? thumpRateFromSpeed01(speedForLayer, vTop) : 0;
-    const live = kerbActive;
-    if (live && !wasOnKerb && holdBefore <= 0) fireEntryThud(t);
+    if (kerbActive && !wasOnKerb && holdBefore <= 0) fireEntryThud(t);
     const hadMod = lastThumpHz > 0 || lastLevel > 0;
     aim(outGain, lvl, t, 0.05);
-    if (live && hz > 0.5) {
+    if (kerbActive && hz > 0.5) {
       aim(modOsc.frequency, Math.min(120, hz), t, 0.04, 1e-3);
       const depth = lvl * (modBias ? MOD_DEPTH_FRAC : MOD_DEPTH_FRAC * 1.15);
       const bias = modBias ? lvl * (1 - MOD_DEPTH_FRAC) * 0.55 : 0;
@@ -203,8 +202,11 @@ var KerbRumble = (function () {
       lastThumpHz = 0;
       lastLevel = 0;
     }
-    wasOnKerb = live;
+    wasOnKerb = kerbActive;
   }
+
+  /** Cheap per-frame read of inspect().kerbLive (engine.js setEngine): no allocation. */
+  function live() { return wasOnKerb; }
 
   function inspect() {
     return {
@@ -219,7 +221,7 @@ var KerbRumble = (function () {
   }
 
   const api = {
-    attach, detach, silence, update, inspect,
+    attach, detach, silence, update, inspect, live,
     thumpRateHz, thumpRateFromSpeed01, layerGain, outputLevel, kerbSummedPeakLevel,
     KERB_STRIPE_PITCH_M,
     _test: Object.freeze({

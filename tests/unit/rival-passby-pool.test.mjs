@@ -218,3 +218,17 @@ test("pass-by hiss is softer alongside and follows relative motion", () => {
   const voice = voices()[steady.slot];
   assert.ok(voice.filt.frequency.value <= 2400 && voice.filt.Q.value <= 0.5, "no 12 kHz resonant hiss");
 });
+
+test("detach stops each voice now and cuts its chain: no fade or late stop that can never be heard (#11284 H2)", () => {
+  const me = car({ s: 500 });
+  const { R, collect, voices, ac } = boot([me, car({ s: 506 })]);
+  collect(me);
+  const pool = voices();
+  const t = ac.currentTime = 3.5;
+  const targetsBefore = pool.map((v) => v.gain.gain.targets);
+  R.detach();
+  pool.forEach((v, i) => {
+    assert.equal(v.src.stopAt, t, "stop(t): the disconnect below makes any later stop silent");
+    assert.equal(v.gain.gain.targets, targetsBefore[i], "no gain ramp scheduled on a chain about to be cut");
+  });
+});
