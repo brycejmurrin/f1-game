@@ -132,6 +132,8 @@ const EnergyPlan = (function () {
     secE0.set(c, c.energy);
     drained.delete(c);
   }
+  /** A rewind or retry put `c` back in an earlier world (#11261 C4): the discarded run's stamps go with it. */
+  function rewound(c) { if (!c) return; seen.delete(c); secE0.delete(c); wasOn.delete(c); drained.delete(c); }
   /** __apex.ersForecast; `o` = {override, reset}. */
   function report(c, o) {
     o = o || {};
@@ -140,6 +142,6 @@ const EnergyPlan = (function () {
     return { plan: plan(), energy: c ? c.energy : null, sector: c ? c._secIdx : null, forecast: forecast(c ? c.energy : 0, c && c._secIdx != null ? c._secIdx : 0, c && c.boostOn), learned: learned() };
   }
   function learned() { return stats.map((_, sec) => ({ sec, off: sectorModel(sec, false), on: sectorModel(sec, true), override: override[sec] })); }
-  return Object.freeze({ KEY, POLICIES, NEUTRAL, clean, plan, setPlan, fromStore, isNeutral, wantsFlip, toggleFor, learn, setOverride, reset, forecast, learned, sectorExit, report });
+  return Object.freeze({ KEY, POLICIES, NEUTRAL, clean, plan, setPlan, fromStore, isNeutral, wantsFlip, toggleFor, learn, setOverride, reset, forecast, learned, sectorExit, rewound, report });
 })();
 Object.freeze(EnergyPlan);

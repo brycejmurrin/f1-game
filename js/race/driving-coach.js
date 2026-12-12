@@ -109,7 +109,8 @@ const DrivingCoachBody = (function () {
     // A real-race WATCH follows a replay puppet: its pedals read 0, not the player's driving (#5557).
     const puppet = () => !!(G.realRace && G.realRace.owns && G.realRace.owns(G.player));
     const busy = () => !!((G.raceRadio && G.raceRadio.trafficBusy && G.raceRadio.trafficBusy()) || G.announceBusy || G.cautionLevel() > 0);
-    const coachState = () => readiness({ enabled, state: G.state, player: G.player, puppet, paused: G.paused, busy });
+    const rs = { enabled: false, state: "", player: null, puppet, paused: false, busy };   // one scratch, refilled per call (#11261 C5)
+    const coachState = () => { rs.enabled = enabled; rs.state = G.state; rs.player = G.player; rs.paused = G.paused; return readiness(rs); };
     function feedback() {
       // Most-repeated first: the ranking IS the advice, so the panel does not
       // ask the driver to compare numbers themselves.
@@ -272,12 +273,13 @@ const DrivingCoachBody = (function () {
       // The game's own TRACK LIMITS card holds the channel for ANN_MIN_S (3 s)
       // from the same step, so the window only runs while the coach could
       // speak; `life` still retires a warning a long caution or pit swallowed.
+      const st = coachState();
       if (edge) {
         edge.life -= step;
-        if (coachState() === "watching") edge.t -= step;
+        if (st === "watching") edge.t -= step;
         if (edge.t <= 0 || edge.life <= 0) edge = null;
       }
-      if (coachState() !== "watching" || quiet) { clearCandidate(); return; }
+      if (st !== "watching" || quiet) { clearCandidate(); return; }
       if (pendingReport) {
         if (clock > pendingReport.expires) pendingReport = null;
         else if (!loaded(G.player) && G.announce(pendingReport.text, 3, "coach")) { pendingReport = null; quiet = 8; clearCandidate(); return; }
@@ -333,6 +335,7 @@ const DrivingCoachBody = (function () {
     // so a rewind clears marbles and broken panels instead of putting them
     // back. The alternative is cars rewound into debris that was never there.
     function captureWorld() { return SimState.capture(G); }
+    const spoilTrial = (why) => { if (typeof SetupTrials !== "undefined") SetupTrials.invalidate(why); };   // a measured setup attempt (lazy)
     // `exact` (DrillFork, #6559 B2): a what-if branch is a REPLAY that ends where it began, so the player's penalties
     // go back too and what the live lap owns is not spent (the RETRY LAP drop-in, the invalid-lap mark); a practice
     // rewind (the default) keeps penalties forward and spends both. Either way a practice session's records are
@@ -344,6 +347,7 @@ const DrivingCoachBody = (function () {
         if (typeof LapRetry !== "undefined") LapRetry.invalidate();   // the RETRY LAP drop-in is from a world this rewind replaced
         if (G.player) G.player.incidentInvalidLap = true;
       }
+      if (typeof EnergyPlan !== "undefined") for (const car of G.cars || []) EnergyPlan.rewound(car);   // the plan re-fires where the discarded run went (#11261 C4)
       G.records.invalidate(); clearTrace(); quiet = 2; elapsed = 0; clearCandidate();   // RETRY restarts the 0.1 s insights cycle (#8151)
       tyreAcc = null;   // the tyre watch re-primes: its lap is from the world this replaced, and a lap going BACK is not a lap to judge
       return true;
@@ -355,7 +359,7 @@ const DrivingCoachBody = (function () {
     // a one-car world and behaves exactly as it always did.
     function mark() {
       if (!canPractice()) return false;
-      if (typeof SetupTrials !== "undefined") SetupTrials.invalidate("Checkpoint changed during attempt");
+      spoilTrial("Checkpoint changed during attempt");
       if (!insights.startDrill(drillMode)) return false;
       checkpoint = { world: captureWorld(), mode: drillMode }; elapsed = 0;   // a run starts at the same point in the 0.1 s cycle
       practice = true; G.records.invalidate();
@@ -364,7 +368,7 @@ const DrivingCoachBody = (function () {
     }
     function retry() {
       if (!checkpoint || !canPractice()) return false;
-      if (typeof SetupTrials !== "undefined") SetupTrials.invalidate("Checkpoint retry invalidates a measured attempt");
+      spoilTrial("Checkpoint retry invalidates a measured attempt");
       restoreWorld(checkpoint.world);
       drillMode = checkpoint.mode;
       if (!insights.startDrill(drillMode)) return true;
@@ -383,7 +387,7 @@ const DrivingCoachBody = (function () {
     // restored (the Rapier debris field and any live incident).
     function rewind() {
       if (!canPractice() || !rewindBuf.length) return false;
-      if (typeof SetupTrials !== "undefined") SetupTrials.invalidate("Rewind invalidates a measured attempt");
+      spoilTrial("Rewind invalidates a measured attempt");
       const e = rewindBuf.shift();
       rewindBuf = [];                 // everything after it is a future that no longer happened
       rewindAcc = 0;
@@ -408,7 +412,7 @@ const DrivingCoachBody = (function () {
     }
     function reset() {
       for (const mode of pathwayModes) { const check = $("pm-pathway-check-" + mode); if (check) check.checked = false; }
-      if (typeof SetupTrials !== "undefined") SetupTrials.invalidate("Session reset before attempt completed");
+      spoilTrial("Session reset before attempt completed");
       releasePracticeWorlds(); practice = false; clearTrace(); elapsed = 0; quiet = 0; warnSeen = null; edge = null;
       reminded.clear(); reminderAt = 0; reminders = 0; pendingReport = null; tyreAcc = null; tyreSaid.clear();
       clock = 0; latest = null; log = []; clearCandidate(); lastTip.clear(); tipCounts.clear(); insights.reset();
@@ -590,7 +594,7 @@ const DrivingCoachBody = (function () {
       return mark();
     }
     function setPracticeGoal(mode) {
-      if (typeof SetupTrials !== "undefined") SetupTrials.invalidate("Practice goal changed");
+      spoilTrial("Practice goal changed");
       if (!Object.hasOwn(MasteryStore.DRILLS, mode)) return false;
       drillMode = mode; paint(); return true;
     }

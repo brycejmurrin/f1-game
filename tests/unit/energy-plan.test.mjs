@@ -274,3 +274,25 @@ test("G475: a store that runs flat on the sector-crossing tick bills that sector
   assert.equal(P.learned()[1].on.n, 0, "S2 does not inherit S1's drain");
   assert.equal(P.learned()[1].off.n, 1);
 });
+
+test("#11261 C4: after a rewind the plan re-fires in a sector the discarded run already entered", () => {
+  // SimState keeps car objects across a restore, so the per-car stamps outlive the world they were made in.
+  const run = (rewind) => {
+    const P = load();
+    P.setPlan(["deploy", "deploy", "manual"]);
+    const c = { _secIdx: 1, boostOn: false, energy: 1 };
+    assert.equal(P.toggleFor(c, false), true, "the discarded run enters S2: DEPLOY acts (stamps S2)");
+    P.sectorExit(c, true, false);   // the discarded run's sector start battery
+    // The rewind lands in S1 on a flat battery: its DEPLOY waits unstamped, so S2's stamp survives.
+    Object.assign(c, { _secIdx: 0, boostOn: false, energy: 0 });
+    if (rewind) P.rewound(c);
+    assert.equal(P.toggleFor(c, false), false, "S1 on a flat battery cannot deploy");
+    c._secIdx = 1; c.energy = 0.6;
+    const fired = P.toggleFor(c, false);
+    c.energy = 0.4; P.sectorExit(c, true, false);
+    return { fired, learnedS2: P.learned()[1].on.n + P.learned()[1].off.n };
+  };
+  assert.deepEqual(run(false), { fired: false, learnedS2: 1 }, "baseline: the stale stamp suppresses the re-entry, and S2 learns a cross-world dE");
+  assert.deepEqual(run(true), { fired: true, learnedS2: 0 }, "rewound(): DEPLOY fires on re-entry, and no dE spans the rewind");
+  assert.doesNotThrow(() => load().rewound(null));
+});
