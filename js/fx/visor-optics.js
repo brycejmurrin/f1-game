@@ -303,15 +303,21 @@ const VisorOptics = (function () {
    *  peaks at the port edge, so the bend follows the aperture and never exposes pixels outside the scene.
    *  SVG displacement reads sRGB channels: https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/feDisplacementMap */
   const bendField = { data: null, size: 128, x: 0, y: 0 };
-  let _bendActive = false, _lightValid = false, _folded = false, _bendW = 0, _bendH = 0;
+  let _bendActive = false, _lightValid = false, _folded = false, _bendW = 0, _bendH = 0, _bendMap = null;
   function _bend(level) {
     if (typeof document === "undefined" || !document.createElementNS || !document.createElement) return;
 
     bendField.x = BEND[level] / _w; bendField.y = BEND[level] / _h;
     if (_w === _bendW && _h === _bendH) return;
-    const N = bendField.size, map = document.createElement("canvas"); map.width = map.height = N;
+    // One map canvas for the session; a size or shape change repaints it (#11404).
+    const N = bendField.size, map = _bendMap || (_bendMap = document.createElement("canvas")); map.width = map.height = N;
     const g = map.getContext("2d", { willReadFrequently: true });   // a CPU canvas: getImageData/toDataURL without a GPU readback
-    if (!g || !g.createImageData || !g.getImageData) return;
+    if (!g || !g.createImageData || !g.getImageData) {
+      // No 2D context: record this size as tried so the tick does not retry every frame, and drop any map
+      // built for an earlier size so _syncBend keeps the bend off (#11404).
+      bendField.data = null; _bendW = _w; _bendH = _h; _bendLevelBuilt = "";
+      return;
+    }
     // Rasterise the port at map resolution, then blur it into a soft inside/outside field F.
     g.fillStyle = "#000"; g.fillRect(0, 0, N, N);
     g.save(); g.scale(N / _w, N / _h); g.fillStyle = "#fff";
