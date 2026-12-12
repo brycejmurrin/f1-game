@@ -973,3 +973,49 @@ test("a single-colour-kind model is not split (#7385 S4)", () => {
     g.instance(key, { ...AT([0, 0, 0]), col: [0.2, 0.3, 0.4] }, (rec) => { rec.box([0, 1, 0], [1, 2, 1], col); }, null, emitter(), buf());
   assert.deepEqual(plain(g.batches().batches.map((b) => [b.model, !!b.colors])), [["fixed", false], ["tinted", true]]);
 });
+
+// #11422 T1: a NaN makes `d > tol` false, so the gate printed "parity exact" for a NaN vertex.
+test("graph-parity compareGeo flags a NaN in the head buffer, in positions and in attributes", async () => {
+  const { createRequire } = await import("node:module");
+  const { compareGeo } = createRequire(import.meta.url)("../../tools/track/graph-parity.cjs");
+  const base = { pos: [0, 1, 2], nrm: [0, 1, 0] };
+  assert.deepEqual(compareGeo("propsGeo", base, { pos: [0, 1, 2], nrm: [0, 1, 0] }).problems, [], "finite and equal is exact");
+  const both = compareGeo("propsGeo", base, { pos: [0, NaN, 2], nrm: [NaN, 1, 0] });
+  assert.equal(both.problems.length, 2, both.problems.join("; "));
+  assert.equal(both.maxPos, Infinity);
+  assert.deepEqual(both.metrics.changes.map((c) => [c.field, c.metric]), [["pos", "max_delta"], ["nrm", "slot_delta"]]);
+  assert.equal(both.metrics.changes[1].differingSlots, 1);
+  assert.equal(compareGeo("propsGeo", base, { pos: [0, 1, 2], nrm: [0, NaN, 0] }).problems.length, 1, "an attribute NaN alone fails");
+});
+
+// #11422 T2: a circuit only the head LIST has threw "no such track" on the baseline arm and failed the run.
+test("graph-parity reports a circuit the tree adds as `added` and exits 0", async () => {
+  const fs = await import("node:fs");
+  const { createRequire } = await import("node:module");
+  const { main } = createRequire(import.meta.url)("../../tools/track/graph-parity.cjs");
+  const geo = { propsGeo: { pos: [0, 0, 0] }, glassGeo: { pos: [] }, waterGeo: { pos: [] }, roadGeo: { pos: [] }, terrainGeo: { pos: [] } };
+  const ctx = (ids) => ({ LIST: ids.map((id) => ({ id })), setKeepGeometry() {}, build: () => geo });
+  fs.mkdirSync(path.join(ROOT, "scratch"), { recursive: true });
+  const scratch = fs.mkdtempSync(path.join(ROOT, "scratch", "graph-parity-added-"));
+  const out = [], log = console.log, error = console.error;
+  console.log = (line) => out.push(line);
+  console.error = (line) => out.push(line);
+  let exit;
+  try {
+    exit = main({
+      args: ["--json", "--all"], baseRef: "fixture", explicitBase: true,
+      runGit: (cmd, argv) => (argv[0] === "status" ? "" : "c".repeat(40) + "\n"),
+      materialise: () => fs.mkdtempSync(path.join(scratch, "base-")),
+      loadContext: (root) => ctx(root === ROOT ? ["old", "fresh"] : ["old"]),
+    });
+  } finally {
+    console.log = log; console.error = error;
+    fs.rmSync(scratch, { recursive: true, force: true });
+  }
+  assert.equal(exit, 0, out.join("\n"));
+  const report = JSON.parse(out.at(-1));
+  assert.equal(report.ok, true);
+  assert.equal(report.verdict, "equal");
+  assert.deepEqual(report.tracks.map((t) => [t.id, t.verdict]), [["old", "equal"], ["fresh", "added"]]);
+  assert.deepEqual(report.summary, { total: 2, equal: 1, different: 0, failed: 0, added: 1 });
+});
