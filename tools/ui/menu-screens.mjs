@@ -130,6 +130,9 @@ export function clickCareerOffersGo() {
   return true;
 }
 
+// `race: true` marks a screen that leaves the title for an in-race layer (it calls
+// `__apex.race`, or the survey HUD fakes one). menu-capture's `orderScreens` sweeps
+// those last, so no menu cell starts from a race and resets by full reload (#11493).
 export const SCREENS = [
   { id: "photostudio", name: "Photo Studio", root: "#photo-studio", open: async (p) => {
       await p.evaluate(() => document.getElementById("mb-photo").click());
@@ -254,19 +257,19 @@ export const SCREENS = [
       await openFieldFold(p);
       await p.click("#rs-duel-open");
       await p.waitForSelector("#duel-picker:not([hidden])", { timeout: 15000 }); } },
-  { id: "results", name: "Results", root: "#results", open: async (p) => {
+  { id: "results", race: true, name: "Results", root: "#results", open: async (p) => {
       await p.evaluate(async () => { await window.__apex.race("monza", null, null, { grid: window.__mmGrid || "tier" }); });
       await p.waitForFunction(() => window.__apex.info().track === "monza", null, { timeout: 40000 });
       await p.evaluate(() => { window.__apex.go(); window.__apex.setLap(3); window.__apex.finishRace(); });
       await p.waitForSelector("#results:not([hidden])", { timeout: 20000 }); } },
-  { id: "pause", name: "Pause menu", root: "#pausemenu", open: async (p) => {
+  { id: "pause", race: true, name: "Pause menu", root: "#pausemenu", open: async (p) => {
       await p.evaluate(async () => { await window.__apex.race("monza", null, null, { grid: window.__mmGrid || "tier" }); });
       await p.waitForFunction(() => window.__apex.info().track === "monza", null, { timeout: 40000 });
       await p.evaluate(() => { window.__apex.go(); window.__apex.jump(0.2, 40); });
       await p.evaluate(() => { document.getElementById("pausemenu").hidden = false; });
       await p.waitForTimeout(300); } },
   // APEX_SURVEY_HUD fixture — no race / scenery warm (Wave 3 UI Survey).
-  { id: "hud", name: "Survey HUD (no race)", root: "#hud", open: async (p) => {
+  { id: "hud", race: true, name: "Survey HUD (no race)", root: "#hud", open: async (p) => {
       await p.evaluate(() => {
         const $ = (id) => document.getElementById(id);
         if (typeof SurveyHud === "undefined") throw new Error("SurveyHud missing");
@@ -276,7 +279,7 @@ export const SCREENS = [
         } });
       });
       await p.waitForSelector("#hud:not([hidden])", { timeout: 15000 }); } },
-  { id: "hudpause", name: "Survey pause (no race)", root: "#pausemenu", open: async (p) => {
+  { id: "hudpause", race: true, name: "Survey pause (no race)", root: "#pausemenu", open: async (p) => {
       await p.evaluate(() => {
         const $ = (id) => document.getElementById(id);
         if (typeof SurveyHud === "undefined") throw new Error("SurveyHud missing");
@@ -321,7 +324,7 @@ export const SCREENS = [
       await p.click("#rs-go");
       await p.waitForSelector("#quali:not([hidden])", { timeout: 60000 }); } },
 
-  { id: "standings", name: "Championship standings", root: "#standings", open: async (p) => {
+  { id: "standings", race: true, name: "Championship standings", root: "#standings", open: async (p) => {
       // #mb-standings is hidden until a season exists; the pause menu's copy is
       // always reachable, and it is the same screen.
       await p.evaluate(async () => { await window.__apex.race("monza", null, null, { grid: window.__mmGrid || "tier" }); });
@@ -432,7 +435,7 @@ export const SCREENS = [
       await p.evaluate(() => document.getElementById("dh-tab-schedule")?.click());
       await p.waitForTimeout(1500); } },
 
-  { id: "lightingtuner", name: "Lighting tuner", root: "#lighting", open: async (p) => {
+  { id: "lightingtuner", race: true, name: "Lighting tuner", root: "#lighting", open: async (p) => {
       await p.evaluate(async () => { await window.__apex.race("monza", null, null, { grid: window.__mmGrid || "tier" }); });
       await p.waitForFunction(() => window.__apex.info().track === "monza", null, { timeout: 40000 });
       await p.evaluate(() => { window.__apex.go(); window.__apex.jump(0.2, 40); });
@@ -455,7 +458,7 @@ export const SCREENS = [
       await p.waitForFunction(() => !document.querySelector("#lighting").hidden, null, { timeout: 15000 });
       await p.waitForTimeout(400); } },
 
-  { id: "cameratuner", name: "Camera tuner", root: "#camtune", open: async (p) => {
+  { id: "cameratuner", race: true, name: "Camera tuner", root: "#camtune", open: async (p) => {
       await p.evaluate(async () => { await window.__apex.race("monza", null, null, { grid: window.__mmGrid || "tier" }); });
       await p.waitForFunction(() => window.__apex.info().track === "monza", null, { timeout: 40000 });
       await p.evaluate(() => { window.__apex.go(); window.__apex.jump(0.2, 40); });
@@ -484,7 +487,7 @@ export const SCREENS = [
   // rows are the tallest of the three (four poses x nine sliders behind one
   // anchor picker each), which makes it the worst case for the short-viewport
   // scroll rung rather than a duplicate of the camera tuner's cell.
-  { id: "flybyeditor", name: "Flyby shot editor", root: "#flyby", open: async (p) => {
+  { id: "flybyeditor", race: true, name: "Flyby shot editor", root: "#flyby", open: async (p) => {
       await p.evaluate(async () => { await window.__apex.race("monza", null, null, { grid: window.__mmGrid || "tier" }); });
       await p.waitForFunction(() => window.__apex.info().track === "monza", null, { timeout: 40000, polling: 100 });
       await p.evaluate(() => { window.__apex.go(); window.__apex.jump(0.2, 40); });
@@ -527,7 +530,7 @@ export const SCREENS = [
   // free camera is the point), and Playwright's actionability checks against a
   // rendering SwiftShader page routinely outlast the 12s cell budget — the same
   // trap the skip counting documents.
-  { id: "lightingtunerfly", name: "Lighting tuner — free camera", root: "#lighting",
+  { id: "lightingtunerfly", race: true, name: "Lighting tuner — free camera", root: "#lighting",
     open: async (p) => {
       await p.evaluate(async () => { await window.__apex.race("monza", null, null, { grid: window.__mmGrid || "tier" }); });
       await p.waitForFunction(() => window.__apex.info().track === "monza", null, { timeout: 40000 });
@@ -552,7 +555,7 @@ export const SCREENS = [
   // for the reset but never a root — so none of them had ever been measured,
   // which is how three of them missed the --tap-min floor pass. Same route as
   // the cell above; only the measured root differs.
-  { id: "photocontrols", name: "Free camera — photo controls", root: "#photo-controls",
+  { id: "photocontrols", race: true, name: "Free camera — photo controls", root: "#photo-controls",
     open: async (p) => {
       await p.evaluate(async () => { await window.__apex.race("monza", null, null, { grid: window.__mmGrid || "tier" }); });
       await p.waitForFunction(() => window.__apex.info().track === "monza", null, { timeout: 40000 });
@@ -589,7 +592,7 @@ export const SCREENS = [
   // RESULTS has two layouts behind one root: a Grand Prix classification, and
   // the same screen carrying a championship table after a season round. The
   // second is taller by ten rows and was never measured.
-  { id: "resultsseason", name: "Results — season round", root: "#results", open: async (p) => {
+  { id: "resultsseason", race: true, name: "Results — season round", root: "#results", open: async (p) => {
       await p.evaluate(async () => { await window.__apex.race("monza", null, null, { grid: window.__mmGrid || "tier" }); });
       await p.waitForFunction(() => window.__apex.info().track === "monza", null, { timeout: 40000 });
       await p.evaluate(() => { window.__apex.career({ teamId: "haas", seat: 1, seed: 42 }); });
@@ -610,7 +613,7 @@ export const SCREENS = [
   // layout finding. A screen that has to reload the page is a screen that
   // corrupts its neighbours.
   ...[["touch", "touch steering"], ["buttons", "button steering"]].map(([mode, label]) => ({
-    id: "hud" + mode, name: "In-race HUD — " + label, root: "#hud", open: async (p) => {
+    id: "hud" + mode, race: true, name: "In-race HUD — " + label, root: "#hud", open: async (p) => {
       await p.evaluate(async () => { await window.__apex.race("monza", null, null, { grid: window.__mmGrid || "tier" }); });
       await p.waitForFunction(() => window.__apex.info().track === "monza", null, { timeout: 40000 });
       await p.evaluate(() => { window.__apex.go(); window.__apex.jump(0.2, 45); });
@@ -628,7 +631,7 @@ export const SCREENS = [
   { id: "garagewheels", view: "#cs-tab-wheels", name: "Garage — wheels tab (last)", root: "#carsetup", open: async (p) => {
       await openGarageTab(p, "wheels"); } },
 
-  { id: "hudmanual", name: "In-race HUD — manual gears", root: "#hud", open: async (p) => {
+  { id: "hudmanual", race: true, name: "In-race HUD — manual gears", root: "#hud", open: async (p) => {
       // MANUAL moves the gearbox into the right thumb column and pushes BOOST/OT
       // /AERO elsewhere — a different control stack, not a restyle of the same
       // one, and it is the arrangement most likely to collide on a short screen.
