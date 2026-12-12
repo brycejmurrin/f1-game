@@ -1064,6 +1064,42 @@ test('barSlot: never the selected widget, always an edge, then the far side', ()
   assert.deepEqual(plain(A.barSlot(b, 200, 52, [], null)), { l: 326, t: 8 });
 });
 
+// #11129: Arrange HUD at 852x393 on shipped phone defaults (buttons steering), measured in headless Chromium
+// (touch, DPR 1, monza chase, 2026-12-12 on tip 096c681b): painted [l, t, r, b] and each piece's visibility value.
+// Before the fix the audit read "Issues (6)" (SPEED x steer right, STRATEGY x steer left, ...) and the 702 x 76
+// toolbar sat at 75,309 over BRAKE and GAS.
+const SHIPPED_852 = {
+  hud: { tower: [300, 14, 560, 51, "on"], map: [-1, 19, 109, 129, "on"], sectors: [800, 61, 882, 115, "on"],
+    limits: [148, 135, 212, 150, "on"], flag: [339, 153, 518, 185], announce: [55, 156, 214, 187],
+    gearbox: [459, 141, 519, 187, "off"], speed: [191, 323, 278, 363, "off"], energy: [398, 349, 530, 364, "off"],
+    tyre: [569, 34, 647, 66, "on"], damage: [861, 125, 885, 153, "on"], rel: [114, 188, 177, 210, "on"],
+    strat: [10, 267, 116, 296, "off"], inputs: [685, 166, 792, 203, "off"] },
+  ctl: { "#pausebtn": [798, 8, 842, 52], "#btn-steer-left": [12, 267, 115, 370], "#btn-steer-right": [123, 267, 226, 370],
+    "#btn-boost": [641, 85, 732, 176], "#btn-ot": [641, 183, 732, 274], "#btn-aero": [641, 280, 732, 371],
+    "#btn-brake": [749, 183, 840, 274], "#btn-throttle": [749, 280, 840, 371], "#btn-cam": [711, 8, 794, 52] },
+};
+const shippedRects = () => [...Object.entries(SHIPPED_852.hud), ...Object.entries(SHIPPED_852.ctl)]
+  .map(([id, [l, t, r, b]]) => ({ id, l, t, r, b }));
+const shippedValue = id => SHIPPED_852.hud[id]?.[4];
+
+test("auditPairs: the shipped 852x393 phone layout opens Arrange with 0 issues; race-hidden previews are not issues (#11129)", () => {
+  const A = load(), rects = shippedRects();
+  assert.ok(A.clashes(rects).length >= 6, "the raw clash list still sees the previews (the fixture reproduces the report)");
+  assert.deepEqual(plain(A.auditPairs(rects, shippedValue)), []);
+  // A piece that shows in the race still counts: SPEED switched on over STEER RIGHT is an issue.
+  assert.deepEqual(plain(A.auditPairs(rects, id => (id === "speed" ? "on" : shippedValue(id)))), [["speed", "#btn-steer-right"]]);
+});
+
+test("barSlot: the 852x393 toolbar docks clear of BRAKE and GAS on the shipped layout (#11129)", () => {
+  const A = load(), b = { left: 8, top: 8, right: 844, bottom: 385 }, rects = shippedRects();
+  const pedals = rects.filter(r => r.id === "#btn-brake" || r.id === "#btn-throttle");
+  const hits = (s, w, h) => pedals.filter(p => s.l < p.r && s.l + w > p.l && s.t < p.b && s.t + h > p.t).map(p => p.id);
+  for (const [w, h] of [[702, 76], [596, 52], [780, 120]]) for (const sel of [null, "tower", "speed", "rel"]) {
+    const s = A.barSlot(b, w, h, rects, sel);
+    assert.deepEqual(hits(s, w, h), [], `${w}x${h} selected ${sel}: ${JSON.stringify(plain(s))}`);
+  }
+});
+
 // #5198: the bar is FIXED-SIZE CHROME like CAM / PAUSE (#5179): constant px, one row, 44 px targets, <= 56 px tall.
 // At Bryce's TEXT SIZE large / HUD 155 % / BUTTON 245 % it painted 715x217 on the phone, selects ~100 px tall.
 test('toolbar: one fixed-size strip, never scaled by HUD SIZE, BUTTON SIZE or TEXT SIZE', () => {

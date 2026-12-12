@@ -1220,10 +1220,21 @@ test.describe("HUD — ARRANGE HUD on-screen editor", () => {
     await expect(vis).toHaveValue("off");
     await vis.selectOption("on");
     expect(await page.evaluate(() => ["pos", "lap", "time", "best", "delta"].every(id => HudElements.isOn(id)))).toBe(true);
-    // Touch the sector plate (a press with no movement selects it).
-    const sec = await page.locator("#hud-sectors").boundingBox();
+    // Touch the sector plate (a press with no movement selects it). Press a point the plate itself
+    // receives: since #11129 the toolbar docks at the top to clear BRAKE / GAS and, on this 844 screen,
+    // covers the plate's centre (bar 56..836 x 8..134, plate 791..874 x 61..115; measured 2026-12-12).
+    const sec = await page.evaluate(() => {
+      const plate = document.getElementById("hud-sectors"), b = plate.getBoundingClientRect();
+      for (let y = b.top + 1; y < Math.min(b.bottom, innerHeight) - 1; y++) {
+        for (let x = b.left + 1; x < Math.min(b.right, innerWidth) - 1; x++) {
+          const hit = document.elementFromPoint(x, y);
+          if (hit && plate.contains(hit)) return { x, y };
+        }
+      }
+      return null;
+    });
     expect(sec).not.toBeNull();
-    await page.mouse.move(sec.x + sec.width / 2, sec.y + sec.height / 2);
+    await page.mouse.move(sec.x, sec.y);
     await page.mouse.down();
     await page.mouse.up();
     await expect(page.locator("#hud-arrange-element")).toHaveValue("sectors");
