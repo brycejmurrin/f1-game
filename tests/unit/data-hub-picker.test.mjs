@@ -1179,5 +1179,5 @@ test("the offline card does not flex-grow and a selected tab has one indicator",
   const arranger = cssRules(fs.readFileSync(path.join(ROOT, "css/screen-arranger.css"), "utf8"));
   const under = arranger.filter((r) => /aria-selected="true"\]/.test(r.selector) && r.decls.has("text-decoration"));
   assert.ok(under.length, "the high-contrast tab underline rule exists");
-  for (const r of under) assert.match(r.selector, /:not\(\.dh-tab\)/, "the hub's tabs keep their own single rule");
+  for (const r of under) assert.match(r.selector, /:not\(#datahub \*\)/, "the hub's tabs keep their own single rule");
 });
