@@ -933,14 +933,14 @@ const CarWheels = (function () {
     }
     let _pwWt = null;   // hoisted like buildPendingFieldWheels: a hit makes no closure (#11367)
     function buildPendingPlayerWheels() {
-      const wt = _pwWt, pd = _pwDetail;
+      const wt = _pwWt, pd = _pwDetail, frontWear = _pwWear & 3, rearWear = _pwWear >> 2;
       const band = playerTyreVisual && playerTyreVisual.band || Car3D.TYRE_BAND[playerTyreTier];
       const caliper = wt.cal || (playerBrakeVisual ? playerBrakeVisual.cal : Car3D.BRAKE_CALIPER[playerBrakesTier]);
       const rim = wt.rim || (playerWheelVisual && playerWheelVisual.rim) || (playerBrakeVisual && playerBrakeVisual.rim);   // the garage's order (CarWheels, Car3D): tint, WHEELS rim, brake rim (#7719)
       const front = Car3D.buildWheelLayers(0.32, band, caliper, rim, false,
-        playerTyreVisual, playerBrakeVisual, playerWheelVisual, wt.ink, wt.surf, pd, _pwWear & 3);
+        playerTyreVisual, playerBrakeVisual, playerWheelVisual, wt.ink, wt.surf, pd, frontWear);
       const rear = Car3D.buildWheelLayers(0.38, band, caliper, rim, false,
-        playerTyreVisual, playerBrakeVisual, playerWheelVisual, wt.ink, wt.surf, pd, _pwWear >> 2);
+        playerTyreVisual, playerBrakeVisual, playerWheelVisual, wt.ink, wt.surf, pd, rearWear);
       return uploadPair(front, rear);
     }
     // Spin each wheel about its axle ∝ speed and steer the fronts by the smoothed
