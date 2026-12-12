@@ -9,7 +9,7 @@ import { createInterface } from "node:readline";
 import { targets } from "../../tools/mcp/js-debugger-cdp.mjs";
 import { DebugSession, attachableUrl, breakpointTarget } from "../../tools/mcp/js-debugger-session.mjs";
 import { callTool, TOOLS } from "../../tools/mcp/js-debugger-mcp.mjs";
-import { nodeTest, probeCondition, repoFile } from "../../tools/mcp/js-debugger-node.mjs";
+import { descendsFrom, nodeTest, probeCondition, repoFile } from "../../tools/mcp/js-debugger-node.mjs";
 
 const FX = "tests/fixtures/js-debugger";
 async function inspectBrk(file, { ipc = false } = {}) {
@@ -493,4 +493,32 @@ test("#8554 row 1 live: cancelling program JS ends the Node process", async () =
     await s.detach();
     p.kill("SIGKILL");
   }
+});
+
+// #11490 m3: the APEX_DBG_CHILDREN jsonl is child-written, so a row naming a PID outside the spawned
+// test's group or tree must never be SIGKILLed when its inspector cannot be opened.
+test("#11490 a child row naming an unrelated PID is never killed", async () => {
+  const { writeFileSync } = await import("node:fs");
+  const run = async (owns) => {
+    const kills = [];
+    const spawnNode = (_cmd, _args, { env }) => {
+      const child = new EventEmitter();
+      Object.assign(child, { pid: 2147480000, stdout: new EventEmitter(), stderr: new EventEmitter(), kill() {} });
+      // the row names this test runner: alive, and no descendant of the fake child
+      writeFileSync(env.APEX_DBG_CHILDREN, JSON.stringify({ pid: process.pid, ppid: 1, argv: ["node"], url: "ws://127.0.0.1:1/x" }) + "\n");
+      setTimeout(() => child.emit("exit", 0, null), 300);
+      return child;
+    };
+    const open = async () => { throw Error("no inspector"); };
+    const r = (await nodeTest({ file: `${FX}/sample.fixture.mjs`, runner: "test", children: true },
+      { spawnNode, open, kill: (pid, sig) => kills.push([pid, sig]), ...(owns ? { owns } : {}) })).runs[0];
+    assert.equal(r.processes.length, 1, "the row was read and its attach failed");
+    return kills;
+  };
+  assert.deepEqual(await run(), [], "default ownership check: an unrelated PID is not signalled");
+  assert.deepEqual(await run(() => true), [[process.pid, "SIGKILL"]], "a verified descendant is still released by SIGKILL");
+  assert.equal(descendsFrom(process.pid, 2147480000, { group: () => null, tree: (r) => [r] }), false);
+  assert.equal(descendsFrom(4321, 1234, { group: () => 1234, tree: () => [] }), true, "same process group");
+  assert.equal(descendsFrom(4321, 1234, { group: () => 1, tree: () => [1234, 4321] }), true, "a descendant");
+  assert.equal(descendsFrom(1234, 1234, { group: () => 1234, tree: () => [1234] }), false, "never the root itself");
 });
