@@ -116,6 +116,31 @@ test('dead materializer owner is recovered while a live owner is preserved', t =
   fs.rmSync(lock, { recursive: true, force: true });
 });
 
+// #11504 m3: a live PID is not proof of ownership (PID reuse), and a crash between mkdir(prepared) and the rename
+// must not leave `.prepared-*` dirs behind for ever.
+test('a reused-PID materializer owner is recovered and dead owners\' prepared dirs are swept', t => {
+  const f = fixture(); t.after(() => fs.rmSync(f.root, { recursive: true, force: true }));
+  const bin = materializeRuntime({ sourceRoot: f.source, cacheRoot: f.cache, guards: f.guards });
+  const runtime = path.resolve(path.dirname(bin), '../../..');
+  const cacheKey = path.basename(path.dirname(runtime));
+  const lock = path.join(f.cache, `.${cacheKey}.lock`);
+  fs.rmSync(runtime, { recursive: true, force: true });
+  // Live PID (this process), but a recorded start that is not this process's: a foreign owner whose PID was reused.
+  fs.mkdirSync(lock);
+  const foreign = 'proc:00000000-0000-0000-0000-000000000000:1';
+  fs.writeFileSync(path.join(lock, 'owner.json'), JSON.stringify({ pid: process.pid, birth: foreign, cacheKey }));
+  const deadPrepared = `${lock}.prepared-999999999-deadbeef`;
+  fs.mkdirSync(deadPrepared);
+  fs.writeFileSync(path.join(deadPrepared, 'owner.json'), JSON.stringify({ pid: 999_999_999, cacheKey }));
+  const livePrepared = `${lock}.prepared-${process.ppid}-cafef00d`;
+  fs.mkdirSync(livePrepared);
+  assert.equal(materializeRuntime({ sourceRoot: f.source, cacheRoot: f.cache, guards: f.guards, lockWaitMs: 200, lockPollMs: 5 }), bin);
+  assert.equal(fs.existsSync(lock), false, 'the reused-PID lock is recovered and released');
+  assert.equal(fs.existsSync(deadPrepared), false, 'a dead owner\'s prepared dir is swept');
+  assert.equal(fs.existsSync(livePrepared), true, 'a live owner\'s prepared dir is left alone');
+  fs.rmSync(livePrepared, { recursive: true, force: true });
+});
+
 test('patched click action handles dialog and all locator settlements without leaking listeners', async t => {
   const f = fixture(); t.after(() => fs.rmSync(f.root, { recursive: true, force: true }));
   const bin = materializeRuntime({ sourceRoot: f.source, cacheRoot: f.cache, guards: f.guards });
