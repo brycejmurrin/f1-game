@@ -101,10 +101,16 @@ const Gfx = (function () {
         return null;
       }
 
-      if (typeof navigator === "undefined" || !navigator.gpu) return null;
+      if (typeof navigator === "undefined" || !navigator.gpu) {
+        Log.info("gfx", "Gfx.bind fallback webgl2 (no navigator.gpu)");
+        return null;
+      }
 
-      // WGX must be loaded (script order). If not, fall back silently.
-      if (typeof WGX === "undefined" || !WGX || typeof WGX.create !== "function") return null;
+      // WGX must be loaded (script order). If not, fall back (logged, #11344).
+      if (typeof WGX === "undefined" || !WGX || typeof WGX.create !== "function") {
+        Log.info("gfx", "Gfx.bind fallback webgl2 (no WGX)");
+        return null;
+      }
 
       const backend = await WGX.create(canvas, opts || {});
       _ownedOrDiscard(owner, backend);
@@ -117,7 +123,7 @@ const Gfx = (function () {
     }
   }
 
-  return { create, createInitOwner, readBackendPref };
+  return { create, createInitOwner, readBackendPref };   // readBackendPref: test-only export (gfx-backend-pref.test.mjs)
 })();
 
 // No-build global export.

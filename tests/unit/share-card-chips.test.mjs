@@ -129,6 +129,23 @@ test("#7715: a failed redraw drops the previous size's blob, so SAVE does not do
   assert.equal(h.calls.download, 0, "no stale image is saved under the new size's file name");
 });
 
+test("#11349: a failed redraw revokes the previous object URL at once", async () => {
+  const h = harness();
+  const revoked = [];
+  let n = 0;
+  h.sb.URL = { createObjectURL: () => "blob:" + (++n), revokeObjectURL: (u) => revoked.push(u) };
+  const timers = [];
+  h.sb.setTimeout = (fn, ms) => { timers.push(ms); return 0; };
+  h.chips.preview(model, "n", "t");
+  h.api.renders.shift()(); await tick();
+  assert.deepEqual(revoked, []);
+  h.api.failNext = true;
+  h.nodes["scp-size-square"].onclick(); await tick();
+  assert.deepEqual(revoked, ["blob:1"], "the old card's URL is released by the failed draw");
+  h.nodes["scp-close"].onclick();
+  assert.equal(timers.filter((ms) => ms === 30000).length, 0, "no URL left to revoke on close");
+});
+
 test("#9141 R3: Escape during a pending share closes once — one resolve, one focus, one revoke timer", async () => {
   const h = harness();
   let focused = 0;

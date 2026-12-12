@@ -110,12 +110,14 @@ const OverlayPublisher = (function () {
     const differ = OverlayFeed.createDiffer();
     // Seq continues from the last publish: onPeers re-runs start() under the same bridge.id, and an overlay
     // kept open through the stop drops every frame at or below its floor (#9142).
-    let seq = latest, caption = null;
+    let seq = latest, caption = null, stopped = false;
     const tap = tapCaptions(deps.document, (c) => { caption = c; });
     function tick() {
       // Expire silent peers before the __apex gate. report() otherwise runs only on an incoming message,
       // so a crashed overlay tab kept this loop alive when the agent surface had not loaded (#10876).
-      if (typeof deps.bridge.peers === "function") deps.bridge.peers();
+      // That expiry can stop this publisher (onPeers(0)): no patch goes out after stop.
+      if (typeof deps.bridge.peers === "function" && deps.bridge.peers() === 0) return null;
+      if (stopped) return null;
       const apex = deps.apex();
       if (!apex) return null;
       let field = null, info = null, sectors = null;
@@ -135,7 +137,7 @@ const OverlayPublisher = (function () {
     const timer = timers.setInterval(tick, TICK_MS);
     return {
       tick,
-      stop() { timers.clearInterval(timer); if (tap) tap.disconnect(); },
+      stop() { stopped = true; timers.clearInterval(timer); if (tap) tap.disconnect(); },
     };
   }
 
@@ -143,20 +145,28 @@ const OverlayPublisher = (function () {
   // loaded (GameMetrics holds game.js's memoised loader) and publish; stop at none.
   function boot() {
     if (typeof document === "undefined" || !document.getElementById("announce") || typeof OverlayBridge === "undefined") return null;
-    let pub = null, askedFor = null;
+    let pub = null, askedFor = null, failed = null;
     const loader = () => (typeof GameMetrics !== "undefined" && GameMetrics.agentLoader && GameMetrics.agentLoader()) || null;
     // An overlay that connects before game.js installs the loader (boot) has none to ask: the tick asks once it exists.
-    const ask = () => {
+    // The loader is one memoised function that resolves even when the fetch failed (lazy-bundles swallows it), so a
+    // load that settles with no __apex is marked failed: the tick never re-asks it (no 4 Hz retry storm), a peer
+    // hello (retry) does (#11347).
+    const ask = (retry) => {
       const load = window.__apex ? null : loader();
-      if (!load || load === askedFor) return Promise.resolve();
-      askedFor = load;
-      return Promise.resolve().then(load).catch(() => Log.warn("ui", "overlay: the agent surface did not load"));
+      if (!load || (load === askedFor && !(retry && load === failed))) return Promise.resolve();
+      askedFor = load; failed = null;
+      return Promise.resolve().then(load).catch(() => {}).then(() => {
+        if (window.__apex) return;
+        failed = load;
+        Log.warn("ui", "overlay: the agent surface did not load");
+      });
     };
     const apex = () => { if (window.__apex) return window.__apex; ask(); return null; };
     const bridge = OverlayBridge.host({
       onPeers(n) {
-        if (n > 0 && !pub) {
-          ask().then(() => {
+        if (n > 0 && pub) ask(true);
+        else if (n > 0) {
+          ask(true).then(() => {
             if (pub || bridge.peers() === 0) return;
             Log.info("ui", "overlay listener connected: publishing");
             pub = start({ bridge, apex, document,

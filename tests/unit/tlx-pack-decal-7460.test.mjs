@@ -166,3 +166,26 @@ test("the decal cache keeps a photo-mode set of 30 texture|glow keys without evi
   const again = keys.map(([t, g]) => { fx.updateFrame(frame); return fx.decalMaterialFor(t, g); });
   assert.deepEqual(again.map((m, i) => m === first[i]), first.map(() => true), "every key is still cached: none evicted and re-minted");
 });
+
+// #11344 R1: with every cached entry drawn this frame, the eviction used to find no victim and grow past the cap.
+test("70 distinct decal keys in one frame leave the decal cache at or under DECAL_CACHE_CAP", () => {
+  const CAP = Number(/const DECAL_CACHE_CAP = (\d+);/.exec(read("js/render/three/tsl-fx.js"))[1]);
+  assert.equal(CAP, 64);
+  const chunks = globalThis.TLXShaders.chunks(THREE, TSL);
+  const lit = globalThis.TLXShaders.lit(THREE, TSL, { chunks, shadow: null, ssrTag: false, envCube: null, matMaps: null, lampGrid: null, sharedUniforms: true, maxLights: 16 });
+  const fx = globalThis.TLXShaders.fx(THREE, TSL, { chunks, sharedUniforms: true, lit });
+  const frame = { sunDir: [0, 1, 0], sunColor: [1, 1, 1], ambientSky: [0.3, 0.3, 0.3], ambientGround: [0.2, 0.2, 0.2] };
+  const texs = Array.from({ length: 70 }, () => new THREE.DataTexture(new Uint8Array(4), 1, 1));
+  fx.updateFrame(frame);
+  const mats = texs.map((t) => fx.decalMaterialFor(t, 0));
+  assert.ok(mats.every(Boolean), "every key still gets a material this frame");
+  // A victim drawn this frame stays in the setSsrMrt registry until flushEvicted, so a later pass of the frame
+  // still sets its mrtNode (tlx.js toggles SSR between passes).
+  fx.setSsrMrt(true);
+  assert.ok(mats[69].mrtNode, "the SSR MRT applies to live decals");
+  assert.ok(mats.every((m) => m.mrtNode === mats[69].mrtNode), "and to every material drawn this frame, evicted or not");
+  // releaseTexture drops each cached material bound to a texture and returns how many: their sum is the cache size.
+  const size = texs.reduce((n, t) => n + fx.releaseTexture(t), 0);
+  assert.ok(size <= CAP, `decal cache holds ${size} > cap ${CAP}`);
+  assert.equal(size, CAP, "the cache stays full: one eviction per insert past the cap");
+});

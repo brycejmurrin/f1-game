@@ -331,7 +331,13 @@
     let _decalFrame = 0;
     const _evicted = [];   // evicted decal materials; tlx present() flushes after paint
     function flushEvicted() {
-      for (let i = 0; i < _evicted.length; i++) TLXUtil.safeDispose(_evicted[i]);   // already disposed
+      for (let i = 0; i < _evicted.length; i++) {
+        // An LRU victim may have been drawn this frame: it leaves the setSsrMrt registry only now,
+        // after the frame's last pass, so no pass sees it with a stale mrtNode (#11344).
+        const fi = _fxMats.indexOf(_evicted[i]);
+        if (fi >= 0) _fxMats.splice(fi, 1);
+        TLXUtil.safeDispose(_evicted[i]);   // already disposed
+      }
       _evicted.length = 0;
     }
     // tlx.js freeTexture: retire every decal material bound to a freed
@@ -362,18 +368,27 @@
           // still holds this material until then, and the vendored #33952
           // backport (vendor PATCHES.md) makes the dispose itself leak-free.
           // The texture itself is game-owned either way.
+          // Victim: the oldest entry not drawn this frame; when all CAP were
+          // drawn this frame, the oldest anyway (its dispose is deferred past
+          // this frame's paint), so the cache never grows past the cap (#11344).
+          let vk = null, vv = null;
           for (const [k, v] of decalCache) {
+            if (vk === null) { vk = k; vv = v; }
             if (v && v.__tlxFrame === _decalFrame) continue;
-            _decalDrop(k, v);
-            if (v) {
-              _evicted.push(v);
-              // Drop it from the per-frame setSsrMrt registry too, or every
-              // evicted decal material stays pinned (and walked) forever —
-              // the same leak tlx.js's lit.releaseMaterial closed.
-              const fi = _fxMats.indexOf(v);
+            vk = k; vv = v;
+            break;
+          }
+          if (vk !== null) {
+            _decalDrop(vk, vv);
+            // Drop it from the per-frame setSsrMrt registry too, or every
+            // evicted decal material stays pinned (and walked) forever: the
+            // same leak tlx.js's lit.releaseMaterial closed. A victim drawn
+            // this frame keeps its slot until flushEvicted (after the last pass).
+            if (vv) {
+              _evicted.push(vv);
+              const fi = vv.__tlxFrame === _decalFrame ? -1 : _fxMats.indexOf(vv);
               if (fi >= 0) _fxMats.splice(fi, 1);
             }
-            break;
           }
         }
         m = fxMaterial({ doubleSided: true, key: "tlx-fx-decal" });   // GLX: cull off, depth write off

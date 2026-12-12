@@ -79,7 +79,7 @@
       layoutDirty = true;
       if (L) { L.lw = lw; L.lh = lh; L.pw = pw; L.ph = ph; } else layouts.set(t, { lw, lh, pw, ph });
     }
-    function layoutOf(t) { return (t && layouts.get(t)) || null; }
+    function layoutOf(t) { return (t && layouts.get(t)) || null; }   // test-only (tlx-viewport.test.mjs)
 
     function syncWrapper(w) {
       const L = layouts.get(w.node.value);
@@ -125,6 +125,7 @@
       };
     }
 
+    // layoutOf and wrapperCount are test-only reads (tlx-viewport.test.mjs, #11344).
     return { enabled, view, uv, tex, layout, layoutOf, sync, scope, wrapperCount: () => wrappers.length };
   }
 
