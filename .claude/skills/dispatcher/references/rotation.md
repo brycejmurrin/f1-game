@@ -70,6 +70,13 @@ predecessor: session_01ExamplePredecessor
 at: 2026-11-27T07:00:00Z
 ```
 
+`account:` scopes the block: one orchestrator per Claude account may run in parallel (Scoped orchestration;
+Bryce, 2026-12-12: "so we can run in parallel"). Write the `tests/data/fleet-roles.json` account key (`brief.mjs role
+orchestrator` prints it); any other value (`brycejmurrin`, every block before 2026-12-12) counts as the file's `default`.
+`brief.mjs orchestrator`/`send`/`reap`, `orch-restore` and `board-log` read only the blocks of the account `pickAccount`
+resolves (APEX_ACCOUNT, else APEX_ORCH_ENV), so each account routes its own workers and reaps only its own routines. A
+worker environment of a non-default account sets `APEX_ACCOUNT` to its key, or its workers route to the default's.
+
 **The predecessor ends within 10 minutes of that block's `at:`** (#8019 D3; predecessors stayed 6–86 min forwarding
 stray SHIP/OPEN lines): it forwards to the successor only worker lines that arrive in that window (never Bryce's: step 5), each message verbatim as
 `FWD <sender>: <text>` to the session `node tools/ci/brief.mjs send orchestrator "<text>"` resolves (the successor, not it,

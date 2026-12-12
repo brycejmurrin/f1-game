@@ -134,7 +134,7 @@ import { boardHold, BOARD } from "./prepush-live-run.mjs";
 import { closingIssues } from "./lib/gh-rows.mjs";
 import { fetchPr } from "./ci-watch.mjs";
 import { prRow } from "./pr-line.mjs";
-import { findEnvLiterals, resolveRole, loadRoles, loadAccount, accountKeys, parseOrchestratorBlocks, reapActs, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, lineageOrchestrators, blockTexts, routableBlocks, trustedAuthor, fleetLoadLine, fleetRef } from "./lib/roles.mjs";
+import { findEnvLiterals, resolveRole, loadRoles, loadAccount, accountKeys, parseOrchestratorBlocks, reapActs, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, lineageOrchestrators, blockTexts, routableBlocks, trustedAuthor, fleetLoadLine, fleetRef, blockScope, scopeBlocks } from "./lib/roles.mjs";
 import { isConfigPath, isProtectedConfigPath, RATCHET_FILE, localMergeGenCheck } from "./merge-gate.mjs";
 import { ORCH_WRITES } from "./orch-restore.mjs";
 import { SYNC_VERDICTS, needsSync } from "./needs-sync.mjs";
@@ -847,8 +847,11 @@ export function fetchBoardTexts({ api = ghApi } = {}) {
 /** Routing follows the declared at-time, then Board order for a tie, over the routable blocks only (#10511 H5-1):
  * a block by a non-Board login, or a malformed or unparsable one, is skipped with a `skipped` line, never an error,
  * so one forged or broken comment cannot steer or stall `send orchestrator` for every worker. */
-function rotationVerdict(texts, authors = null) {
-  const { blocks, skipped } = routableBlocks(texts, { authors });
+function rotationVerdict(texts, authors = null, scope = null) {
+  const r = routableBlocks(texts, { authors });
+  const blocks = scopeBlocks(r.blocks, scope), skipped = [...r.skipped];
+  // Parallel orchestrators (one per Claude account): another account's blocks never route here.
+  if (blocks.length < r.blocks.length) skipped.push(`${r.blocks.length - blocks.length} block(s) of another account (this one: ${scope.key})`);
   return { blocks, newest: newestBlock(blocks), skipped };
 }
 
@@ -1016,8 +1019,11 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     }
     let roles = null;
     try { roles = loadRoles(); } catch { /* the block's env-role is then unchecked */ }
-    const { blocks, problems } = parseOrchestratorBlocks(texts, roles);
-    problems.forEach((x) => log(`block: ${x}`));
+    const parsed = parseOrchestratorBlocks(texts, roles);
+    parsed.problems.forEach((x) => log(`block: ${x}`));
+    // Only this account's blocks: another account's newest block would mark this account's routines stale.
+    const scope = blockScope({ env }), blocks = scopeBlocks(parsed.blocks, scope);
+    if (blocks.length < parsed.blocks.length) log(`note: ${parsed.blocks.length - blocks.length} block(s) of another account left out (this one: ${scope.key})`);
     const derived = !triggers;
     if (derived) {
       triggers = blockTriggers(blocks);
@@ -1042,7 +1048,7 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     if (!to || !message) { log(USAGE); return 2; }
     const board = boardFor(bf, { read, api });
     if (board.error) { log(`= brief cannot-judge — ${board.error}`); return 3; }
-    const { blocks, skipped } = rotationVerdict(board.texts, board.authors);
+    const { blocks, skipped } = rotationVerdict(board.texts, board.authors, blockScope({ env }));
     const notes = () => { if (!rest.includes("--json")) boardNotes(board, skipped).forEach((x) => log(x)); };
     const res = resolveRecipient(to, blocks);
     if (res.error) { log(`= brief ${res.code} — ${res.error}`); notes(); return res.code === "usage" ? 2 : 1; }
@@ -1069,7 +1075,7 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     try { if (sf) sessions = readSessionsText(read(sf)); } catch (e) { log(`= brief cannot-judge — ${e.message}`); return 3; }
     const board = boardFor(bf, { read, api });
     if (board.error) { log(`= brief cannot-judge — ${board.error}`); return 3; }
-    const { blocks, newest, skipped } = rotationVerdict(board.texts, board.authors);
+    const { blocks, newest, skipped } = rotationVerdict(board.texts, board.authors, blockScope({ env }));
     const notes = () => { if (!rest.includes("--json")) boardNotes(board, skipped).forEach((x) => log(x)); };
     if (!newest?.session) { log(`= brief no-orchestrator — no \`\`\`orchestrator block with a session on #${ORCH_ISSUE}`); notes(); return 1; }
     if (cmd === "orchestrator") {

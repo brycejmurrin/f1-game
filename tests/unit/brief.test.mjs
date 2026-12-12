@@ -9,7 +9,7 @@ import { main, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, p
   BRIEF_HEADER, STEWARD_LINE, SURVEY_LINE, LEDGER_END, SHEPHERD_LINE, SENTINEL_LINE, SHIP_LINE, surveyLine, SURVEY_OUTPUT, WRITE_PROBE_LINE, isSurvey, isSentinel, isShepherd, roleTitle, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
   REPO_URL, EXTRA_ALLOWED_TOOLS, admitArg, admitRefusal, isIntakeTask, attendedPaths, syncMessage, liveSync, watchLine, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests } from "../../tools/ci/brief.mjs";
 import { SYNC_VERDICTS } from "../../tools/ci/needs-sync.mjs";
-import { loadRoles, pickAccount, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, routableBlocks, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, FRESH_ROOT_AT, FLEET_PAGES, fleetRef, fleetLoadLine } from "../../tools/ci/lib/roles.mjs";
+import { loadRoles, pickAccount, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, routableBlocks, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, FRESH_ROOT_AT, FLEET_PAGES, fleetRef, fleetLoadLine, blockAccount, blockScope, scopeBlocks } from "../../tools/ci/lib/roles.mjs";
 import { launchableReady } from "../../tools/ci/ready-sweep.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { ADOPT_RE } from "../../tools/ci/lib/gh-rows.mjs";
@@ -17,6 +17,10 @@ import { specFromIssue, members, ownedLine, pathsIn, asPath, skillsIn, collides,
   from "../../tools/ci/lib/brief-from-issue.mjs";
 import { isProtectedConfigPath } from "../../tools/ci/merge-gate.mjs";
 import { main as main_post, readyBodyRefusal } from "../../tools/ci/gh-post.mjs";
+// Hermetic: the block readers pick an account from APEX_ACCOUNT / APEX_ORCH_ENV (lib/roles.mjs blockScope), which an
+// orchestrator container sets; the fixtures are the default account's. Each test file is its own process.
+delete process.env.APEX_ACCOUNT;
+delete process.env.APEX_ORCH_ENV;
 
 const SPEC = {
   kind: "ISSUE", number: 6400, orchestrator: "session_017Yzwxzch8ixiVZuLUxQGt6", role: "worker", ask: "fix all of those", askAt: "2026-11-25 02:47Z",
@@ -583,6 +587,35 @@ test("lint refuses a literal orchestrator session on the address or MESSAGE ME l
   const head = b.replace(`for the orchestrator (${ORCH_ADDRESS})`, "for orchestrator session_017YzwxwuLgCPdFKWcWqqGc5");
   assert.equal(lintBrief(head).length, 1, "the address line too");
   assert.deepEqual(lintBrief(b.replace("STATE:", "STATE: owner session_017Yzwxabcdef1 holds #12;").replace(/^STOP AT/m, "STATE: x\nSTOP AT")), [], "an id in STATE is evidence, not an address");
+});
+
+test("parallel orchestrators: each Claude account routes, reaps and restores within its own blocks (2026-12-12)", () => {
+  const j = JSON.parse(read("tests/data/fleet-roles.json"));
+  const other = Object.keys(j.accounts).find((k) => k !== j.default);
+  const blk = (session, account, at, trig) => `\`\`\`orchestrator\nsession: ${session}\naccount: ${account}\nenv-role: orchestrator\ntriggers: ${trig}\nat: ${at}\n\`\`\`\n`;
+  // The default account's block (a GitHub-login tag, as every block before 2026-12-12) is the NEWER one.
+  const texts = [blk("session_mine", other, "2026-12-12T01:00:00Z", "trig_mine"), blk("session_theirs", "brycejmurrin", "2026-12-12T02:00:00Z", "trig_theirs")];
+  const parsed = parseOrchestratorBlocks(texts).blocks;
+  assert.deepEqual(parsed.map((b) => blockAccount(b, j)), [other, j.default], "an unknown tag is the default account's");
+  assert.equal(blockScope({ env: { APEX_ACCOUNT: other } }).key, other);
+  assert.equal(blockScope({ env: {}, file: "/nonexistent.json" }).key, null, "no roles file: no filter");
+  assert.deepEqual(scopeBlocks(parsed, null).length, 2);
+  assert.deepEqual(scopeBlocks(parsed, { key: other, json: j }).map((b) => b.session), ["session_mine"]);
+  const run = (argv, env) => { const out = []; const code = main(argv, { log: (l) => out.push(l), env, read: (f) => (f === "b" ? JSON.stringify(texts.map((body) => ({ body }))) : f === "t" ? JSON.stringify(triggers) : "[]") }); return { code, out }; };
+  for (const [env, want] of [[{ APEX_ACCOUNT: other }, "session_mine"], [{}, "session_theirs"]]) {
+    assert.equal(run(["orchestrator", "--blocks", "b"], env).out[0], want, `orchestrator for ${JSON.stringify(env)}`);
+    assert.equal(JSON.parse(run(["send", "orchestrator", "m", "--blocks", "b", "--json"], env).out[0]).session_id, want, `send for ${JSON.stringify(env)}`);
+  }
+  assert.ok(run(["orchestrator", "--blocks", "b"], { APEX_ACCOUNT: other }).out.some((l) => /1 block\(s\) of another account/.test(l)), "the left-out block is named");
+  // Each account's list_triggers holds only its own routines: neither reap disables its own live one because the
+  // other account posted the newer block (before 2026-12-12 the newest block of ALL accounts judged them).
+  let triggers = [];
+  for (const [env, own] of [[{ APEX_ACCOUNT: other }, "mine"], [{}, "theirs"]]) {
+    triggers = [{ id: `trig_${own}`, enabled: true, persistent_session_id: `session_${own}`, cron_expression: "34 * * * *" }];
+    const r = run(["reap", "--triggers", "t", "--blocks", "b", "--sessions", "s"], env);
+    assert.equal(r.code, 0);
+    assert.ok(r.out.some((l) => /= brief reap — 0 trigger\(s\) to disable/.test(l)), `reap for ${JSON.stringify(env)}: ${r.out.join(" | ")}`);
+  }
 });
 
 test("orchestrator: the newest block's session, from a saved file or the complete Board read", () => {
