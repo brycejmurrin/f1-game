@@ -3,8 +3,8 @@
 
   const lower = 90;
   const upper = 105;
-  const surfaceColour = '#e58342';
-  const coreColour = '#368ec7';
+  const surfaceColour = 'var(--lab-amber, #e58342)';
+  const coreColour = 'var(--lab-blue, #368ec7)';
   const y = temperature => 189 - (temperature - 40) * 1.55;
   const x = seconds => 58 + seconds * (325 / 90);
 

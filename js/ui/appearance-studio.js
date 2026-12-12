@@ -242,7 +242,7 @@ const AppearanceStudio = (function () {
   } catch (e) { Log.warn("ui", "orientation watch: " + e.message); }
 
   if (typeof SettingsSearch !== "undefined") SettingsSearch.register("appearance-studio", [
-    { id: "appearance-menu-customization", label: "Menu customization", page: "appearance", target: "pm-tl-edit", aliases: "main home title buttons layout move size width arrange portrait landscape" },
+    { id: "appearance-menu-customization", label: "Menu customisation", page: "appearance", target: "pm-tl-edit", aliases: "main home title buttons layout move size width arrange portrait landscape" },
     { id: "title-button-style", label: "Title button style", page: "appearance", target: "pm-titlebuttonstyle-sel", aliases: "main menu home racing angled flat straight auto portrait landscape" },
     { id: "appearance-theme", label: "Theme", page: "appearance", target: "pm-uitheme-sel", aliases: "dark light system endurance drafting colour color" },
     { id: "appearance-menu-accent", label: "Menu accent", page: "appearance", target: "pm-menuaccent-sel", aliases: "colour color highlight brand team custom" },
