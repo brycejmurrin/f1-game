@@ -1,6 +1,6 @@
 # Orchestration review — 48 hours of transcripts, PRs and CI (2026-11-11)
 
-Kind: measurement · Re-measure-by: 2026-12-11
+Kind: measurement · Re-measure-by: 2026-12-19
 
 A PROPOSAL plus measurements. Bryce, 2026-11-11 ~03:38Z (Nov 10, 7:38 PM PT): "Can we spawn a fable session to use
 opus subagents to deeply review Claude session transcripts over the last 48 hours and git history to look for ways to

@@ -703,6 +703,9 @@ function restoreOnEngine() {
     const radio = G.radio;
     radio?.setVolume?.(store.get("volRadio"));
   } catch (e) { Log.warn("audio", "early level restore failed: " + (e && e.message)); }
+  if (typeof AudioSessionPolicy !== "undefined" && AudioSessionPolicy.setMixWithOtherApps) {
+    try { AudioSessionPolicy.setMixWithOtherApps(store.get("mixOtherApps", false) === true); } catch (_) { /* policy optional until chunk lands */ }
+  }
   // EVERYTHING ELSE BOOT SAID TO THE STUB. PlatformSession.firstGesture ran
   // GameAudio.init() + startMusic(-1) on the noop (the gesture is what pulls
   // this bundle), so no AudioContext existed and the title AND the first race

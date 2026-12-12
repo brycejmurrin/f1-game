@@ -1,6 +1,6 @@
 # Orchestration review 2026-11-11 — decisions recorded and issues filed
 
-Kind: decision · Re-measure-by: 2026-12-11
+Kind: decision · Re-measure-by: 2026-12-19
 
 Split out of [ORCHESTRATION-REVIEW-2026-11-11.md](ORCHESTRATION-REVIEW-2026-11-11.md) on 2026-11-11, unchanged, because
 that note crossed the 40 KB note cap when it merged (#5424). Section references below (§Proposed patches, §Ranked

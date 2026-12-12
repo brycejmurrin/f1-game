@@ -107,6 +107,8 @@ const SPEC = [
     subsystem: "ships the game MUTED for every new player — an export from a silenced phone looks exactly like this" },
   { k: "sfx", lane: "json", group: "audio", def: true, src: "js/audio/panel.js" },
   { k: "menuSfx", lane: "json", group: "audio", def: true, src: "js/audio/panel.js" },
+  { k: "mixOtherApps", lane: "json", group: "audio", def: false, src: "js/audio/panel.js",
+    search: ["mix-other-apps", "Mix with other apps", "audio", "spotify mix silent switch"] },
   { k: "music", lane: "json", group: "audio", def: false, src: "js/game.js" },
   { k: "volMusic", lane: "json", group: "audio", def: 0.7, src: "js/audio/panel.js", search: ["music", "Music volume", "audio", "sound songs soundtrack"] },
   { k: "volSfx", lane: "json", group: "audio", def: 0.4, src: "js/audio/panel.js", search: ["effects", "Sound effects volume", "audio", "engine tyres tires sounds"] },

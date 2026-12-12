@@ -17,9 +17,18 @@ var GameAudio = (function () {
   // Primer resumed inside the activation gesture (#6448). engine.js adopts it
   // while this stub is still the GameAudio binding; no extra global.
   let primer = null;
+  function applyStoredMixSession() {
+    try {
+      if (typeof navigator === "undefined" || !navigator.audioSession) return;
+      const store = typeof GameStore !== "undefined" && GameStore.store ? GameStore.store : null;
+      if (!store || store.get("mixOtherApps", false) !== true) return;
+      navigator.audioSession.type = "ambient";
+    } catch (e) { /* store or audioSession absent on older builds */ }
+  }
   function prime(c) { try { const p = c.resume(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* a rejected resume still keeps the context */ } return c; }
   function gestureCtx() {
     try {
+      applyStoredMixSession();
       if (primer && primer.state !== "closed") return prime(primer);
       const AC = window.AudioContext || window["webkitAudioContext"];
       if (!AC) return null;

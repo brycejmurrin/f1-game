@@ -53,7 +53,7 @@ const SettingsSearch = (function () {
     ["files-restore", "Restore a backup file", "files", "pm-files-show-restore", "import load settings garage career backup"],
     ["files-share", "Import a share code", "files", "pm-files-show-share", "paste shared code"],
     ["engine-pitch", "Engine pitch", "audio", "as-t-pitch", "rev tone sound"],
-    "engineer-chatter#as-chat-sel", "battle-tones#as-battle-sel", "music-source#as-src-sel", "music#as-mvol", "effects#as-svol",
+    "engineer-chatter#as-chat-sel", "battle-tones#as-battle-sel", "music-source#as-src-sel", "music#as-mvol", "effects#as-svol", "mix-other-apps#as-mix-sel",
     ["rivals-mute", "Rivals sound on/off", "audio", "as-l-rivals", "mute other cars opponents engines"],
     ["rivals-level", "Rivals engine level", "audio", "as-t-rivals", "volume sound other cars opponents"],
     ["boost-level", "Boost sound level", "audio", "as-t-boost", "ers deploy volume electric whine whoosh"],
