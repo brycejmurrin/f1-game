@@ -231,3 +231,18 @@ test("each bundle's ready(src) answer stays on the table", async () => {
     ["perf", "ready-callback", true],
   ]);
 });
+
+test("a rejected track-build load resolves false and the next ensureTrackBuild() retries (#11118)", async () => {
+  let calls = 0;
+  const warns = [];
+  const TB = ["js/track/scenery/graph.js"];   // TrackGraph is never defined here: the bundle is not resident
+  const w = world({
+    load: () => { calls++; return Promise.reject(new Error("network")); },
+    roster: { LAZY_TRACK_BUILD: TB },
+    globals: { Log: { warn: (_c, m) => warns.push(m), info() {}, error() {}, debug() {} } },
+  });
+  assert.equal(await w.lb.ensureTrackBuild(), false, "a rejected load resolves false, not a throw");
+  assert.equal(await w.lb.ensureTrackBuild(), false);
+  assert.equal(calls, 2, "the rejected promise stayed memoised: no retry");
+  assert.ok(warns.some((m) => /track-build bundle failed: network/.test(m)), "the failure is logged");
+});

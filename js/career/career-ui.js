@@ -494,6 +494,7 @@ function create(G) {
   function buildSlotPanes() {
     const left = $("cr-left"), right = $("cr-right");
     left.textContent = ""; right.textContent = "";
+    document.getElementById("cr-backup-span")?.remove();   // never two: the block is rebuilt below
     $("cr-title").textContent = I18n.t("career.modes.title", null, "CAREER MODES");
     const used = Career.slots().filter((x) => x.used).length;
     $("cr-sub").textContent = used
@@ -525,7 +526,9 @@ function create(G) {
     }
     $("cr-header").appendChild(nav);
     $("cr-inner").dataset.pickerMode = pickerMode;
-    const backup = pickerMode === "myteam" ? right : left;
+    // One block, so css/career.css #cr-backup-span (the ruled-off column) has its element (#11118).
+    const backup = el("div");
+    backup.id = "cr-backup-span";
     modeColumn(left, "driver");
     modeColumn(right, "myteam");
 
@@ -545,6 +548,7 @@ function create(G) {
         backup.appendChild(row);
       }
     }
+    if (backup.children.length) (pickerMode === "myteam" ? right : left).appendChild(backup);
 
     $("cr-go").hidden = true;
     $("cr-go").disabled = false;

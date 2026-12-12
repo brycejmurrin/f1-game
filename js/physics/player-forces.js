@@ -16,7 +16,7 @@ const PlayerForces = (function () {
 
   const clamp = M4.clamp;
   const PC = PhysicsConsts;
-  const YL = PC.COAST_YAW_LO ?? 0.65, YH = PC.COAST_YAW_HI ?? 1.1, YD = PC.COAST_YAW_DAMP ?? 0;
+  const YL = PC.COAST_YAW_LO, YH = PC.COAST_YAW_HI, YD = PC.COAST_YAW_DAMP;
   const SLIP_VX_FLOOR = PC.SLIP_VX_FLOOR;
 
   // Soft-saturating lateral tyre force (accel units). Hoisted so the human
@@ -57,6 +57,7 @@ const PlayerForces = (function () {
   //   damage (optional: js/race/damage-handling.js factors, null = no effect)
   // delta is derived after muF via GripSteer.forPlayer (identity at OFF).
   function step(c, ctx) {
+    if (!Number.isFinite(c.speed)) c.speed = 0;   // clamp() passes NaN: head/vLat/yawRateCur would stay poisoned (#11218 H2)
     const dt = ctx.dt;
     const onThrottle = ctx.onThrottle;
     const throttleLvl = ctx.throttleLvl;

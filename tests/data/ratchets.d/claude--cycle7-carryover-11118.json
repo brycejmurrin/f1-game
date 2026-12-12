@@ -1,0 +1,14 @@
+{
+  "files": {
+    "js/audio/engine.js": {
+      "lines": 6
+    },
+    "js/ui/settings-export-body.js": {
+      "lines": 2
+    }
+  },
+  "tree": {
+    "eagerCodeBytes": 824,
+    "typeofGuards": 2
+  }
+}

@@ -50,3 +50,24 @@ test("drawElevProfile: no profile hides the target and paints nothing", () => {
   assert.equal(wrap.hidden, true);
   assert.equal(TM.drawElevProfile(null, def), false);
 });
+
+// #11118: the min/max labels read the computed --text ink of the canvas, with a light fallback, not the fixed cyan.
+test("drawElevProfile: the elevation labels take the computed --text ink", () => {
+  const real = sb.TrackMaps;
+  sb.TrackMaps = { ...real, elevProfile: () => [0, 4, 12, 6, 1], elevRange: () => 12 };
+  const draw = (ink) => {
+    const fills = [];
+    const g = { setTransform() {}, clearRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, closePath() {}, fill() {}, stroke() {},
+      measureText: (t) => ({ width: t.length * 6 }), fillText(text) { fills.push([text, g.fillStyle]); } };
+    const cv = { hidden: false, clientWidth: 240, clientHeight: 48, width: 0, height: 0, getContext: () => g };
+    sb.getComputedStyle = () => ({ color: "rgb(1, 2, 3)", getPropertyValue: (k) => (k === "--text" ? ink : "") });
+    assert.equal(sb.TrackMaps.drawElevProfile(cv, { id: "x" }), true);
+    return fills;
+  };
+  try {
+    const themed = draw(" #101820 ");
+    assert.deepEqual(themed.map(([t]) => t), ["+12m", "0m"]);
+    for (const [, ink] of themed) assert.equal(ink, "#101820", "label ink is the theme token");
+    for (const [, ink] of draw("")) assert.equal(ink, "rgb(1, 2, 3)", "an unset token: the inherited text colour, never the cyan fill");
+  } finally { sb.TrackMaps = real; delete sb.getComputedStyle; }
+});

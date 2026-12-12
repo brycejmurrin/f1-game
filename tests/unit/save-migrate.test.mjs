@@ -452,6 +452,21 @@ test("season.round is moved past every stamped result row", () => {
   assert.equal(JSON.stringify(SM.migrateCareer(JSON.parse(once))), once, "idempotent");
 });
 
+// #11205 s1: sponsorAt and the win tallies sum every row, so a duplicated `r`
+// double-paid. The first row per integer round wins; a row without one stays.
+test("duplicate result rows for one round migrate to the first row", () => {
+  const SM = load();
+  const c = SM.migrateCareer({ v: SM.CAREER_V, flavour: "driver", team: "haas", money: 1,
+    season: { round: 4, pts: {}, teamPts: {}, driverCodes: {} },
+    results: [{ r: 3, p: 5, pts: 10 }, { r: 3, p: 1, pts: 10 }] });
+  assert.equal(c.results.length, 1);
+  assert.equal(c.results[0].p, 5, "the first row wins");
+  // What sponsorAt's points kind sums over the window.
+  assert.equal(c.results.filter((r) => r.r === 3).reduce((s, r) => s + r.pts, 0), 10);
+  const once = JSON.stringify(c);
+  assert.equal(JSON.stringify(SM.migrateCareer(JSON.parse(once))), once, "idempotent");
+});
+
 test("offers and team off Teams.LIST are dropped / defaulted", () => {
   const SM = load();
   const base = { v: SM.CAREER_V, flavour: "driver", team: "haas", money: 1 };
