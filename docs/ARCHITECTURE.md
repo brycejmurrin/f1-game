@@ -564,6 +564,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `ers-layer.js` | `ErsLayer` | LAZY_AUDIO | ErsLayer — player-car MGU-K electric layer and overtake/boost cue. |
 | `kerb-rumble.js` | `KerbRumble` | LAZY_AUDIO | KerbRumble — F1-style red/white kerb thump train (Radio r9, #11138). |
 | `mix-duck.js` | `GameAudioMix` | LAZY_AUDIO | GameAudioMix: radio and spotter duck holds, the SFX-bus dip, and the selective focus bus. create(host) reads live context, sfx bus, sfx level and the… |
+| `audio-session-policy.js` | `AudioSessionPolicy` | LAZY_AUDIO | AudioSessionPolicy — which iOS navigator.audioSession.type the game uses. |
 | `cues.js` | `GameAudioCues` | LAZY_AUDIO | GameAudioCues: the assist-gated one-shot cues (brake click train, drive brake tone, corner call). create(host) reads the live blip, sfxOk and now service… |
 | `venue.js` | `GameAudioVenue` | LAZY_AUDIO | GameAudioVenue: circuit reverb — the venue a track definition maps to, its generated impulse response (cached per venue, cleared on a context rebuild) and the… |
 | `engine-ctx.js` | `GameAudioCtx` | LAZY_AUDIO | GameAudioCtx: the AudioContext lifecycle carved out of engine.js (#9575 m1) — create (live or offline), the iOS interruption handler, init and its gesture… |

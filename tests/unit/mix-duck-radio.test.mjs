@@ -207,6 +207,19 @@ test("SFX OFF mid-line silences the bus; SFX ON mid-line returns ducked", async 
   near(bus.gain.value, DUCK_LIN, "SFX back on while a line is live stays ducked");
 });
 
+test("in-page music backend: radio duck still dips the SFX bus", () => {
+  const { GameAudio: A, gains } = boot();
+  A.init();
+  const bus = sfxBusOf(gains);
+  const backend = { start() {}, stop() {}, active: () => true };
+  A.setMusicBackend(backend);
+  A.setRadioDuck(true);
+  near(bus.gain.value, DUCK_LIN, "browser / in-page backend still ducks SFX under radio");
+  A.setRadioDuck(false);
+  A.setMusicBackend(null);
+  near(bus.gain.value, 1, "clearing the backend releases the duck");
+});
+
 test("an interrupted session releases the SFX duck; running re-latches if the line is still on air", async () => {
   const { GameAudio: A, gains, contexts } = boot();
   A.init();

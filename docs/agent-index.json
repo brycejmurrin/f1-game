@@ -566,6 +566,8 @@
         "tests/unit/audio-register-layer.test.mjs",
         "tests/unit/audio-sample-upgrade.test.mjs",
         "tests/unit/audio-scope-once-vm.test.mjs",
+        "tests/unit/audio-session-interrupt.test.mjs",
+        "tests/unit/audio-session-policy.test.mjs",
         "tests/unit/audio-sound-button-parity.test.mjs",
         "tests/unit/audio-stub-parity.test.mjs",
         "tests/unit/audio-tune.test.mjs",
@@ -2561,6 +2563,11 @@
     {
       "path": "js/audio/announcer.js",
       "global": "Announcer",
+      "roster": "LAZY_AUDIO"
+    },
+    {
+      "path": "js/audio/audio-session-policy.js",
+      "global": "AudioSessionPolicy",
       "roster": "LAZY_AUDIO"
     },
     {

@@ -205,6 +205,17 @@ var AudioPanel = (() => {
     // SFX switch, not beside it — SFX OFF silences menus too.
     let menuSfxOn = store.get("menuSfx", true) !== false;
     GameAudio.setUiEnabled(menuSfxOn);
+    let mixOtherOn = store.get("mixOtherApps", false) === true;
+    if (typeof AudioSessionPolicy !== "undefined" && AudioSessionPolicy.setMixWithOtherApps) {
+      AudioSessionPolicy.setMixWithOtherApps(mixOtherOn);
+    }
+    function pushAudioSession() {
+      const sp = spotify();
+      if (sp && sp.syncAudioSession) sp.syncAudioSession();
+      else if (typeof AudioSessionPolicy !== "undefined" && AudioSessionPolicy.syncTo) {
+        AudioSessionPolicy.syncTo(GameAudio, false);
+      }
+    }
     // Restored here with the other levels rather than inside the engine: the
     // engine owns the chain, the panel owns the persistence, and radioSting is
     // reachable from showAnnounce before this panel is ever opened.
@@ -371,6 +382,9 @@ var AudioPanel = (() => {
       SettingRow.paint($("as-sound"), sfxOn ? "on" : "off", ONOFF);
       SettingRow.paint($("as-ui"), menuSfxOn ? "on" : "off", ONOFF);
       SettingRow.disable($("as-ui"), !sfxLive);
+      SettingRow.paint($("as-mix"), mixOtherOn ? "on" : "off", ONOFF);
+      const mixHint = $("as-mix-hint");
+      if (mixHint) mixHint.hidden = !mixOtherOn;
       setDisabled($("as-mvol"), !musicLive);
       setDisabled($("as-svol"), !sfxLive);
       $("as-mvol").closest(".tune-row").classList.toggle("tune-off", !musicLive);
@@ -856,6 +870,16 @@ var AudioPanel = (() => {
         if (menuSfxOn) GameAudio.uiTick();   // ON answers with the sound it turned on; OFF stays silent
         syncAudioPanel();
       } });
+    SettingRow.wire("as-mix", { values: ONOFF, read: () => (mixOtherOn ? "on" : "off"),
+      write: (v) => {
+        mixOtherOn = v === "on";
+        store.set("mixOtherApps", mixOtherOn);
+        if (typeof AudioSessionPolicy !== "undefined" && AudioSessionPolicy.setMixWithOtherApps) {
+          AudioSessionPolicy.setMixWithOtherApps(mixOtherOn);
+        }
+        pushAudioSession();
+        syncAudioPanel();
+      } });
     // `input` not `change`: the level should follow the thumb while dragged.
     $("as-mvol").oninput = (e) => {
       musicVol = GameAudio.setMusicVolume((+e.target.value || 0) / 10);
@@ -917,6 +941,7 @@ var AudioPanel = (() => {
 
     function init() {
       Log.info("audio", "AudioPanel.init sound=" + !!G.soundOn);
+      pushAudioSession();
       // Before setSound: it can start the engine, and the engine reads the tune
       // on its first frame. Restoring after would run one race's worth of
       // frames on the default voice and only correct on the next setEngine.
@@ -944,6 +969,7 @@ var AudioPanel = (() => {
       };
       if (typeof MusicLib !== "undefined" && MusicLib.init) MusicLib.init().then(applySrc, applySrc);
       else applySrc();
+      pushAudioSession();
     }
 
     return { init };

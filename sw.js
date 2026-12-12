@@ -940,6 +940,7 @@ async function precacheAssetLists() {
     "js/audio/ers-layer.js",
     "js/audio/kerb-rumble.js",
     "js/audio/mix-duck.js",
+    "js/audio/audio-session-policy.js",
     "js/audio/cues.js",
     "js/audio/venue.js",
     "js/audio/engine-ctx.js",

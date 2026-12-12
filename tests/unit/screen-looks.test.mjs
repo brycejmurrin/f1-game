@@ -32,7 +32,7 @@ const CSS_ALL = fs.readdirSync(path.join(ROOT, "css")).filter((f) => f.endsWith(
 const PEEK_LAYER = RESP + "\n" + OVERLAYS;
 
 const TARGETS = { pausemenu: "dialog", datahub: "dialog", select: "div", "race-settings": "dialog",
-  career: "div", carsetup: "div", trackdesigner: "dialog", standings: "dialog", pmsettings: "dialog", overlay: "div" };
+  career: "div", carsetup: "div", trackdesigner: "dialog", standings: "dialog", pmsettings: "dialog", overlay: "main" };
 
 function boot({ stored = {}, settingsOpen = true, withPause = false, win = null, avail = true } = {}) {
   const dom = makeDom();

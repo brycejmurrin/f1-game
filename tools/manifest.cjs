@@ -1310,6 +1310,7 @@ const LAZY_AUDIO = [
   "js/audio/ers-layer.js",
   "js/audio/kerb-rumble.js",
   "js/audio/mix-duck.js",
+  "js/audio/audio-session-policy.js",
   "js/audio/cues.js",
   "js/audio/venue.js",
   "js/audio/engine-ctx.js",   // GameAudioCtx: the AudioContext lifecycle engine.js builds at eval (#9575 m1)
@@ -1342,6 +1343,8 @@ const LAZY_AUDIO_EDGES = [
   ["js/audio/ers-layer.js", "js/audio/engine.js"],
   ["js/audio/kerb-rumble.js", "js/audio/engine.js"],
   ["js/audio/mix-duck.js", "js/audio/engine.js"],
+  ["js/audio/audio-session-policy.js", "js/audio/spotify.js"],
+  ["js/audio/audio-session-policy.js", "js/audio/panel.js"],
   ["js/audio/cues.js", "js/audio/engine.js"],
   ["js/audio/venue.js", "js/audio/engine.js"],
   ["js/audio/engine-ctx.js", "js/audio/engine.js"],

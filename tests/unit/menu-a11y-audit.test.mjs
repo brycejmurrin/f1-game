@@ -563,7 +563,7 @@ function loadLayerIds() {
 }
 
 function openTag(id) {
-  const m = HTML.match(new RegExp(`<(div|dialog|section|aside)\\s[^>]*\\bid="${id}"[^>]*>`));
+  const m = HTML.match(new RegExp(`<(div|dialog|section|aside|main)\\s[^>]*\\bid="${id}"[^>]*>`));
   return m ? m[0] : null;
 }
 const ids = new Set([...HTML.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
@@ -582,7 +582,7 @@ test("every layer in the shell is a named region or dialog, and #announce is a l
     // Pre-race plate: role=status (not region/dialog); named via aria-label.
     loading: "status plate — announces once, not a navigable region",
   };
-  assert.equal(/role="main"[^>]*aria-label="Title menu"/.test(openTag("overlay") || ""), true, "#overlay is the titled main landmark");
+  assert.equal(/^<main\s[^>]*aria-label="Title menu"/.test(openTag("overlay") || ""), true, "#overlay is the titled <main> landmark (#11112)");
   for (const id of loadLayerIds()) {
     // Built on demand: tests/specs/appearance-orientation.spec.js checks the live dialog's name and its Escape door.
     if (id === "screen-arranger") continue;
@@ -864,7 +864,7 @@ test("setting-row chevrons step from a disabled CUSTOM to its real neighbours", 
 test("the steering Advanced disclosure exposes button and expanded state semantics", () => {
   const summary = HTML.match(/<summary[^>]*\bid="adv-more"[^>]*>/);
   assert.ok(summary, "#adv-more exists");
-  assert.match(summary[0], /\brole="button"/);
+  assert.doesNotMatch(summary[0], /\srole=/, "the native <summary> role stays (#11112 G584)");
   assert.match(summary[0], /\baria-expanded="false"/);
   assert.match(summary[0], /\baria-controls="adv-extra"/);
   assert.match(read("js/input/steer-tuning.js"),

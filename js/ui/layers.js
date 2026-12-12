@@ -409,6 +409,15 @@ window.UiLayers = (function () {
   }
   function inRace() { return !!(raceGetter && raceGetter()); }
 
+  /* Sheets that open at the top: a reopened modal kept the .sheet-body scroll
+     of its last visit (G577, #11112). Reset AFTER unhiding — a display:none
+     box drops a scrollTop write and Chrome restores the saved offset. */
+  const SCROLL_TOP_IDS = ["career", "career-offers", "career-history", "career-guide", "howtoplay", "vsfriend"];
+  function scrollTop(el) {
+    const bodies = el && typeof el.querySelectorAll === "function" ? el.querySelectorAll(".sheet-body") : [];
+    for (let i = 0; i < bodies.length; i++) bodies[i].scrollTop = 0;
+  }
+
   /* One writer for a screen's `hidden` flag (#7924 m8a). A boolean second
      argument is that flag (true hides). An object may `hide` other ids
      first (or after, when `hideAfter`) and then show this one. String
@@ -433,7 +442,9 @@ window.UiLayers = (function () {
       if (!el) return;
       el.hidden = opts.hidden != null ? !!opts.hidden : false;
     };
+    const wasHidden = !!(el && el.hidden);
     if (opts.hideAfter) { self(); hide(); } else { hide(); self(); }
+    if (wasHidden && !el.hidden && SCROLL_TOP_IDS.includes(id)) scrollTop(el);
     if (el && !el.hidden && def && opts.onOpen !== false && typeof def.onOpen === "function") def.onOpen(el, opts);
     if (el && !el.hidden && def && opts.focus !== false && typeof def.focus === "function") def.focus(el, opts);
     return el;
@@ -449,7 +460,7 @@ window.UiLayers = (function () {
     };
   }
   // @ts-expect-error sibling global beside UiLayers; the DOM Window type has no slot for it (#7924)
-  window.Screens = { go, row };
+  window.Screens = { go, row, scrollTop };
 
   return { LAYER_IDS, TRANSIENT_IDS, SELF_FOCUS_IDS, top, anyOpen, navOpen, shown, inRace, setRaceGetter, trackDialog };
 })();
