@@ -65,6 +65,8 @@ const CUTOUT_GUIDES = [
 ];
 
 const pedalDeadzonePercent = (v) => Number.isFinite(v) ? Math.max(0, Math.min(30, Math.round(v))) : undefined;
+// {hud, bot} as scale.js writes it, 0 < bot <= hud <= 200; any other shape is skipped (#11304)
+const botKeep = v => v === null ? v : typeof v?.bot == "number" && v.bot > 0 && v.bot <= v.hud && v.hud <= 200 ? { hud: v.hud, bot: v.bot } : undefined;
 
 // One row per preference: k = key after the prefix, lane, group, def = the
 // shipped default (a function when it depends on the device or another
@@ -139,7 +141,7 @@ const SPEC = [
   { k: "uiScale", lane: "json", group: "display", def: null, src: "js/ui/scale.js + css/tokens.css (null follows viewport: 115% on fine-pointer windows at least 1600×900 CSS px, 70% on phones, 109% on other touch screens, 100% otherwise)", scope: ["ui"], search: ["ui-size", "Interface size", "appearance", "menus text bigger smaller zoom"] },
   { k: "hudScale", lane: "json", group: "display", def: null, src: "js/ui/scale.js + css/tokens.css (null = 100%)", scope: ["ui"], search: ["hud-size", "HUD size", "display", "bigger smaller scale readouts"] },
   { k: "hudBtnScale", lane: "json", group: "display", def: null, src: "js/ui/scale.js + css/tokens.css (null = factory size: phone 143.25, tablet 125, fine pointer 100; displayed as 100%)", scope: ["input"], search: ["touch-size", "Touch button size", "display", "bigger smaller pedals arrows"] },
-  { k: "hudBotKeep", lane: "json", group: "display", def: null, src: "js/ui/scale.js gear row kept on BUTTON SIZE moves (null = none)", scope: ["input"] },
+  { k: "hudBotKeep", lane: "json", group: "display", def: null, src: "js/ui/scale.js gear row kept on BUTTON SIZE moves (null = none)", scope: ["input"], normalize: botKeep },
   { k: "hudBtnOpacity", lane: "json", group: "display", def: null, src: "js/ui/scale.js (null = 100%)", scope: ["input"], search: ["touch-opacity", "Touch button opacity", "display", "transparent pedals arrows"] },
   { k: "hudBtnShape", lane: "json", group: "display", def: null, src: "js/ui/dock-layout.js BUTTON SHAPE (null = AUTO)", oneOf: ["round", "squircle", "square", "arch", "shield", "paddle-left", "paddle-right", "leaf"], scope: ["input"], search: ["touch-shape", "Touch button shape", "display", "round square corners pedals arrows"] },
   { k: "hudPanelOpacity", lane: "json", group: "display", def: null, src: "js/ui/scale.js PANEL OPACITY (null = 100%; HIGH CONTRAST keeps plates solid)", scope: ["ui"], search: ["panel-opacity", "HUD panel opacity", "display", "transparent readouts"] },

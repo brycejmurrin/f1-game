@@ -1415,6 +1415,24 @@ test("a difficulty the ladder does not name is skipped, not stored", () => {
   assert.equal(b.disk.get("apex26.difficulty"), JSON.stringify("easy"), "a named level still round-trips");
 });
 
+test("a hudBotKeep outside the BUTTON SIZE writer's shape is skipped, a real one still round-trips (#11304 H1)", () => {
+  // def: null and no normalize let typeOk pass any shape; scale.js wrote bot/100 straight into --hud-bot-keep,
+  // and a bot of -5 under the current HUD SIZE shrank the gear row to the fit's 0.4 floor.
+  const bad = [{ hud: 100, bot: -5 }, { hud: 100, bot: 0 }, { hud: 100, bot: 120 }, { hud: 100, bot: "80" }, { hud: 900, bot: 80 }, [100, 80], 5];
+  for (const v of bad) {
+    const b = boot();
+    const r = b.loadSettings({ format: "apex26-settings-v1", settings: { display: { hudBotKeep: v } } });
+    assert.equal(r.skipped, 1, JSON.stringify(v));
+    assert.equal(b.disk.has("apex26.hudBotKeep"), false, JSON.stringify(v));
+  }
+  for (const good of [{ hud: 115, bot: 92 }, { hud: 100, bot: 30 }]) {   // 30: a narrow window's unfloored capBot
+    const b = boot();
+    const r = b.loadSettings({ format: "apex26-settings-v1", settings: { display: { hudBotKeep: good } } });
+    assert.equal(r.skipped, 0, JSON.stringify(good));
+    assert.deepEqual(JSON.parse(b.disk.get("apex26.hudBotKeep")), good);
+  }
+});
+
 test("the difficulty allowlist is exactly PhysicsConsts.DIFF's ladder", () => {
   const row = boot().SettingsExport.SPEC.find((r) => r.k === "difficulty");
   const src = fs.readFileSync(path.join(ROOT, "js/physics/consts.js"), "utf8");

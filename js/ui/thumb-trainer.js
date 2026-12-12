@@ -160,7 +160,16 @@ const ThumbTrainer = (function () {
   const nodes = {};   // the trainer's own elements by id, kept as build() makes them
   const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   const bestKey = "apex26.thumbTrainer.best";
-  function readBest() { try { return JSON.parse(localStorage.getItem(bestKey) || "{}") || {}; } catch (_) { return {}; } }
+  // A backup import can carry any JSON here (#11304): keep plain objects of finite scores only.
+  function readBest() {
+    let v, t;
+    try { v = JSON.parse(localStorage.getItem(bestKey)); } catch (_) { /* {} */ }
+    if (v?.constructor !== Object) return {};
+    for (const k in v) if (k != "last" && k != "track" && !Number.isFinite(v[k])) delete v[k];
+    if ((t = v.track) !== undefined && t?.constructor !== Object) delete v.track;
+    for (const k in t) if (!Number.isFinite(t[k])) delete t[k];
+    return v;
+  }
   function writeBest(v) { try { localStorage.setItem(bestKey, JSON.stringify(v)); } catch (_) { /* private mode: this session only */ } }
 
   function el(tag, attrs, text) {
