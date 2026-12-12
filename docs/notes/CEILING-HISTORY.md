@@ -1,5 +1,11 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-11 — PR #11141 (cursor/kerb-rumble-a4f61b): kerbLive from inspect after KerbRumble.update (#11138)
+
+`js/audio/engine.js lines` 2644 → **2649** (+5). Deliberate raise past the absorb: `kerbLive` from `KerbRumble.inspect()` after `update`, plus `rumble()` skipped when the KerbRumble graph is attached (setEngine runs after `updateCar`).
+`(tree) typeofGuards` 2312 → **2313** (+1). Deliberate raise past the absorb: guarded `KerbRumble` reference in `rumble()`.
+Fragment: `ratchets.d/cursor--kerb-rumble-a4f61b.json`.
+
 ## 2026-12-11 — PR #<n> (cursor/core-store-mat4-r11-e25afb): #11003 store.js parseStored reviver and retryFailed loop
 
 `(tree) eagerCodeBytes` 4076169 → **4076491** (+322). Deliberate raise past the absorb: `js/core/store.js` gained a JSON reviver in `parseStored`, a `retryFailed` pass order/loop for brake-cue keys, and the visible-return writer restore before `writerAdopt` notify.
