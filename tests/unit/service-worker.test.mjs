@@ -1271,6 +1271,34 @@ for (const lifecycle of ["fetch", "activate"]) {
   }
 }
 
+// #11300 H3: activate's sweep and a fetch-path maybeSweep share one in-flight sweep.
+test("a fetch that lands while activate sweeps joins that sweep instead of starting a second", async () => {
+  let gated = false, arrived = 0, release;
+  const gate = new Promise((r) => { release = r; });
+  const settledKey = `${ORIGIN}/__apex_install_settled__`;
+  // Every sweep parks at its SETTLED check on the current generation while gated, so two could overlap.
+  const h = createHarness({ fetchImpl: generationFetch({ offline: false }), clientWindows: 0,
+    storageMatchImpl: async (request, options) => {
+      if (gated && options && options.cacheName === "apex26-321" && requestKey(request) === settledKey) { arrived++; await gate; }
+    } });
+  for (const [k, v] of sweepHarness({ complete: true, settled: false }).stores) h.stores.set(k, v);
+  await twoFetches(h);   // learns the build name; an unsettled current generation sweeps nothing
+  assert.deepEqual(h.deleted, []);
+  h.stores.get("apex26-321").set(settledKey, new Response("settled"));
+  gated = true;
+  const act = h.lifecycleEvent("activate");
+  for (let i = 0; i < 400 && !arrived; i++) await new Promise((r) => setTimeout(r, 2));
+  assert.equal(arrived, 1, "activate's sweep is parked at the gate");
+  // An asset fetch, not a navigation: a navigation also runs the repair probe, which reads SETTLED itself.
+  const nav = h.fetchEvent(new Request(`${ORIGIN}/assets/sfx-2.ogg`));
+  await new Promise((r) => setTimeout(r, 20));
+  release();
+  await act.done();
+  await nav.responsePromise; await Promise.all(nav.lifetimes);
+  assert.equal(arrived, 1, "the fetch joined the in-flight sweep instead of starting its own");
+  assert.deepEqual(h.deleted.slice().sort(), ["apex26-319", "apex26-320"], "each stale generation deleted once");
+});
+
 test("with no window clients, the sweep also deletes the immediate prior generation", async () => {
   const harness = sweepHarness({ complete: true, clientWindows: 0 });
   await twoFetches(harness);
@@ -2187,6 +2215,61 @@ test("an unchanged hashed file is copied from the older generation, only when it
   assert.equal(await cur.get(`${ORIGIN}/js/circuits/spa.js?v=${spa}`).clone().text(), "body of js/circuits/spa.js");
 });
 
+
+// #11300 H2: a body this worker verified carries its hash, so the next deploy's reuse skips the digest.
+test("a reused body already stamped verified is copied with no digest; an unstamped one is digested once", async () => {
+  const monza = hash12("body of js/circuits/monza.js"), spa = hash12("body of js/circuits/spa.js");
+  const digested = [];
+  const subtle = { digest: (alg, body) => { digested.push(new TextDecoder().decode(body)); return webcrypto.subtle.digest(alg, body); } };
+  const seen = [];
+  const h = createHarness({ fetchImpl: lazyShellFetch({ "js/circuits/monza.js": monza, "js/circuits/spa.js": spa }, seen),
+    globals: { crypto: { subtle } } });
+  h.stores.set("apex26-321", new Map([
+    [`${ORIGIN}/js/circuits/monza.js?v=${monza}`, new Response("body of js/circuits/monza.js", { headers: { "X-Apex-Verified-Sha256": monza } })],
+    [`${ORIGIN}/js/circuits/spa.js?v=${spa}`, new Response("body of js/circuits/spa.js")],
+  ]));
+  await h.lifecycleEvent("install").done();
+  const count = (body) => digested.filter((b) => b === body).length;
+  assert.equal(count("body of js/circuits/monza.js"), 0, "a stamped reused body is not digested again");
+  assert.equal(count("body of js/circuits/spa.js"), 1, "an unstamped reused body is digested once");
+  assert.ok(!seen.some((u) => u.startsWith("js/circuits/monza.js?") || u.startsWith("js/circuits/spa.js?")), "both reused, neither downloaded");
+  const cur = h.stores.get("apex26-322");
+  for (const [rel, hex] of [["monza", monza], ["spa", spa]]) {
+    const hit = cur.get(`${ORIGIN}/js/circuits/${rel}.js?v=${hex}`);
+    assert.equal(hit.headers.get("X-Apex-Verified-Sha256"), hex, rel + ": the copy is stamped for the next deploy");
+    assert.equal(await hit.clone().text(), `body of js/circuits/${rel}.js`);
+  }
+  // A freshly downloaded hashed file is stamped too (the network path verified it).
+  const entry = "js/" + "game" + ".js", entryHash = hash12("body of " + entry);
+  assert.equal(cur.get(`${ORIGIN}/${entry}?v=${entryHash}`).headers.get("X-Apex-Verified-Sha256"), entryHash);
+});
+
+// #11300 H1: offline retry refuses a js/ key that is not 12-hex, so an optional keyed by the deploy's lazy map
+// (tools/ci/bump-cache.mjs) is the one it can fill after an install miss.
+test("offline retry fills a missing 12-hex optional js file and refuses a build-keyed one", async () => {
+  const overlay = hash12("body of js/overlay/render.js");
+  let down = true;
+  const shell = lazyShellFetch({ "js/overlay/render.js": overlay });
+  const fetchImpl = (request) => {
+    const u = typeof request === "string" ? request : request.url;
+    if (down && /js\/(overlay\/render|ui\/companion-return)\.js/.test(u)) return Promise.resolve(new Response("gone", { status: 503 }));
+    return shell(request);
+  };
+  const h = createHarness({ fetchImpl, workerURL: `${ORIGIN}/sw.js?v=322` });
+  await h.lifecycleEvent("install").done();
+  const cache = h.stores.get("apex26-322");
+  const hashed = `${ORIGIN}/js/overlay/render.js?v=${overlay}`, built = `${ORIGIN}/js/ui/companion-return.js?v=322`;
+  assert.ok(!cache.has(hashed) && !cache.has(built), "both missed at install");
+  down = false;
+  // One ask: the fake cache hands back its stored status Response, so a second read would find the body consumed.
+  const before = await askOffline(h, "apex-offline-retry");
+  assert.equal(before.coreReady, true);
+  assert.equal(before.retrying, true);
+  for (let i = 0; i < 400 && !cache.has(hashed); i++) await new Promise((r) => setTimeout(r, 2));
+  assert.ok(cache.has(hashed), "the retry fills the hash-keyed optional");
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(!cache.has(built), "a build-keyed js/ optional is never retried: the deploy map must key it");
+});
 
 test("install rejects mismatched or missing shell generation before opening a cache", async () => {
   for (const meta of ['<meta name="apex-build" content="320">', '']) {

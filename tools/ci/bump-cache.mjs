@@ -105,7 +105,18 @@ function lazyFiles() {
     const byPath = new Set([...(M.TRACK_VM || []), ...(M.TRACK_WORKER_EXTRA || []), "js/core/mat4.js"]);
     lists.push((M.FULL || []).filter((f) => byPath.has(f) && !tagged.has(f)));
   }
+  // sw.js seeds every STAMPED_LAZY file under `?v=<this map's hash>` (its stampKey falls back to the build), and its
+  // offline retry refuses a js/ key that is not 12-hex: an exact-file entry in no roster above (the overlay page's
+  // OVERLAY_PAGE pair, #11300 H1) was never retried. Directory entries are roster-covered (load-order.test.mjs).
+  lists.push(swStampedFiles());
   return [...new Set(lists.flat().filter((f) => typeof f === "string"))].sort();
+}
+// The exact .js entries of sw.js's STAMPED_LAZY block (JSON; the repo copy: a fixture root may hold no sw.js).
+function swStampedFiles() {
+  const sw = fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../sw.js"), "utf8");
+  const m = sw.match(/\nconst STAMPED_LAZY = (\[\n[^\]]*\n\]);/);
+  if (!m) throw new Error("sw.js: no STAMPED_LAZY block to key");
+  return JSON.parse(m[1]).filter((p) => p.endsWith(".js"));
 }
 // The map for the files this root actually holds (a fixture shell holds none).
 function lazyMap(integrity = false) {
