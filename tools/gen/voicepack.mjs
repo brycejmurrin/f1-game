@@ -129,11 +129,13 @@ function sandbox(files) {
 // `runs`: the files whose card literals this channel speaks, recorded as whole
 // phrases (game.js: only its announce() lines). The phrasebook is the
 // engineer's and the commentator's source on top (phrases below).
-const RUNS = {
+// Every listed file must yield at least one card literal (deadRuns, voice-pack.test.mjs):
+// a file that yields none is drift, scanned for nothing (#11446).
+export const RUNS = Object.freeze({
   radio: ["js/game.js", "js/race/pit-lane.js", "js/race/weather-arc.js", "js/race/race-insights.js", "js/race/session-records.js"],
-  announcer: [], control: ["js/game.js", "js/race/race-control.js", "js/race/sporting-regs.js"],
+  announcer: [], control: ["js/game.js", "js/race/race-control.js"],
   coach: ["js/game.js", "js/race/driving-coach.js", "js/race/race-insights.js"],
-};
+});
 export const VOICES = Object.freeze(Object.fromEntries(Object.entries(sandbox(["js/audio/voice-pack.js"]).VoicePack.VOICES)
   .map(([id, v]) => [id, { ...v, runs: RUNS[v.speaker] }])));
 export const SPEAKERS = Object.freeze(Object.keys(RUNS));
@@ -176,6 +178,22 @@ export function feedFiles() {
   };
   walk("js");
   return [...out].sort();
+}
+
+/** The ALL-CAPS card literals file `f` (repo-relative) contributes. game.js
+ *  counts only its announce() lines: most of its literals are menus. */
+export function cardLiterals(f) {
+  let src = fs.readFileSync(path.join(ROOT, f), "utf8");
+  if (f === "js/game.js") src = src.split("\n").filter((l) => /announce\(/.test(l)).join("\n");
+  return [...src.matchAll(/["`]([^"`\n]*[A-Z]{2,}[^"`\n]*)["`]/g)].map((m) => m[1].replace(/\$\{[^}]*\}/g, "{x}"));
+}
+
+/** RUNS entries that yield no card literal, as "speaker: file" — each is a file
+ *  scanned for nothing. Empty on a healthy table. */
+export function deadRuns(runs = RUNS) {
+  const out = [];
+  for (const [sp, files] of Object.entries(runs)) for (const f of files) if (!cardLiterals(f).length) out.push(sp + ": " + f);
+  return out;
 }
 
 /** The lines the game actually spoke, by speaker (tools/gen/voice-corpus.mjs). */
@@ -257,11 +275,6 @@ export function phrases(id = "george", speaker) {
     for (const [k, pool] of Object.entries(P)) if (k.startsWith("tv.")) for (const t of pool) literalRuns(t);
     for (const why of Object.values(sb.RadioLines.WHY || {})) literalRuns(why);
   }
-  const cardLiterals = (f) => {
-    let src = fs.readFileSync(path.join(ROOT, f), "utf8");
-    if (f === "js/game.js") src = src.split("\n").filter((l) => /announce\(/.test(l)).join("\n");
-    return [...src.matchAll(/["`]([^"`\n]*[A-Z]{2,}[^"`\n]*)["`]/g)].map((m) => m[1].replace(/\$\{[^}]*\}/g, "{x}"));
-  };
   for (const f of spec.runs) for (const lit of cardLiterals(f)) literalRuns(lit.replace(/\d+/g, "{n}").replace(/%/g, " PERCENT"));
   // What the channel was heard saying in real races, cut at its slot values
   // (numbers, positions, names), so the fixed wording records as whole phrases.
