@@ -229,12 +229,12 @@ var RivalAudio = (() => {
     const t = actx ? actx.currentTime || 0 : 0;
     for (let i = 0; i < voices.length; i++) {
       const v = voices[i];
-      try { if (v.gain.gain) v.gain.gain.setTargetAtTime(0, t, 0.06); } catch (e) { /* gone */ }
-      try { v.src.stop(t + 0.3); } catch (e) { /* already stopped */ }
-      // Disconnect now (CrowdAudio.detach shape). stop() alone leaves the
-      // panner wired into the bus until GC; a closed/suspended context may
-      // never fire onended, and a rebuild must not leave dead whoosh nodes
-      // rendering into the old focus bus.
+      try { v.src.stop(t); } catch (e) { /* already stopped */ }
+      // Stop and disconnect now (CrowdAudio.detach shape): a fade or a delayed
+      // stop could never be heard once the chain is cut (#11284 H2). stop()
+      // alone leaves the panner wired into the bus until GC; a closed/suspended
+      // context may never fire onended, and a rebuild must not leave dead
+      // whoosh nodes rendering into the old focus bus.
       for (const n of [v.src, v.filt, v.gain, v.pan]) {
         try { if (n && n.disconnect) n.disconnect(); } catch (e) { /* closed ctx */ }
       }

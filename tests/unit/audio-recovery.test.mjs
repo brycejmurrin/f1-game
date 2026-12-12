@@ -692,6 +692,49 @@ test("a rebuild forgets the old clock: revFlare and the limiter hold clock resta
   assert.equal(A.carSfx().revFlare, 0);
 });
 
+// #11285: a failed-resume rebuild inside the devicechange debounce window must
+// disarm the queued device rebuild, or the timer tears the fresh context down.
+test("a failed-resume rebuild disarms a queued device rebuild: exactly one new context", async () => {
+  let now = 1000;
+  const devTimers = new Map(); let nextDev = 0;
+  const { A, contexts, fireDeviceChange } = boot({
+    state: "suspended", userActivation: sticky, clock: () => now,
+    setTimeout: (fn, ms) => {
+      if (ms === DEVICE_REBUILD_DEBOUNCE_MS) { const id = "dev" + (++nextDev); devTimers.set(id, fn); return id; }
+      return typeof fn === "function" ? setTimeout(fn, ms || 0) : 0;
+    },
+    clearTimeout: (id) => { if (devTimers.has(id)) devTimers.delete(id); else if (id) clearTimeout(id); },
+  });
+  A.init(); await flush();
+  A.init(); await flush();   // gesture: resume fails (stays suspended), lastFailedResume armed
+  assert.equal(contexts.length, 1);
+  fireDeviceChange();
+  assert.equal(devTimers.size, 1, "precondition: the device rebuild is armed");
+  now += 1000;
+  A.init(); await flush();   // gesture past 700 ms: the failed-resume rebuild
+  assert.equal(contexts.length, 2, "precondition: the failed-resume path rebuilt");
+  for (const fn of [...devTimers.values()]) fn();
+  await flush();
+  A.init(); await flush();   // a later gesture
+  assert.equal(contexts.length, 2, "exactly one new context: the queued device rebuild was served by the rebuild");
+});
+
+test("a capped device request is served by a failed-resume rebuild, not rebuilt again later", async () => {
+  let now = 1000;
+  const { A, contexts, fireDeviceChange } = boot({ state: "suspended", userActivation: sticky, clock: () => now });
+  A.init(); await flush();
+  for (let i = 0; i < 4; i++) { fireDeviceChange(); await wait(DEVICE_REBUILD_DEBOUNCE_MS + 40); now += 1000; }
+  await flush();
+  assert.equal(contexts.length, 1 + 3, "precondition: the fourth swap hit the cap and stays pending");
+  A.init(); await flush();   // gesture: capped again, resume fails, lastFailedResume armed
+  now += 1000;
+  A.init(); await flush();   // gesture past 700 ms: the failed-resume rebuild
+  assert.equal(contexts.length, 1 + 4, "precondition: the failed-resume path rebuilt");
+  now += 30000;
+  A.init(); await flush();   // past the cap window
+  assert.equal(contexts.length, 1 + 4, "the fresh context served the pending request: no second rebuild");
+});
+
 test("a devicechange while hidden is remembered and served when the tab returns", async () => {
   const { A, contexts, document, listeners, fireDeviceChange } = boot({ userActivation: sticky });
   A.init(); await flush();
