@@ -405,6 +405,26 @@ function importFile(file, opts) {
 }
 
 
+/** The pack id of a model file: the prefix plus its sanitised basename (no directory). */
+export const modelId = (file, prefix = "") =>
+  prefix + path.basename(file).replace(/\.(glb|gltf)$/i, "").replace(/[^a-z0-9_-]/gi, "_").toLowerCase();
+
+/**
+ * Ids that more than one file maps to, as [id, files] pairs in file order. Two `chair.glb` in different
+ * subdirectories share an id, and the later write used to overwrite the earlier in filesystem order.
+ * @param {string[]} files model paths
+ * @param {string} [prefix]
+ */
+export function idCollisions(files, prefix = "") {
+  const byId = new Map();
+  for (const f of files) {
+    const id = modelId(f, prefix);
+    if (!byId.has(id)) byId.set(id, []);
+    byId.get(id).push(f);
+  }
+  return [...byId].filter(([, list]) => list.length > 1);
+}
+
 const walkDir = (dir) => walkSource(dir, { match: (name) => /\.(glb|gltf)$/i.test(name) });
 
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : d; };
@@ -417,15 +437,33 @@ function main() {
   }
   const matName = (arg("--mat", "CONCRETE")).toUpperCase();
   if (!(matName in MAT)) { console.error(`--mat must be one of ${Object.keys(MAT)}`); process.exit(1); }
-  const height = parseFloat(arg("--height", "0")) || 0;
-  const scale = parseFloat(arg("--scale", "0")) || 0;   // uniform metres per source unit (--height wins)
+  // A non-numeric value used to fail open: `--max-verts abc` turned the cap off (nv > NaN is false) and
+  // `--height`/`--scale abc` silently fell back to 0. Refuse it, naming the flag (exit 2).
+  const num = (flag, d) => {
+    const raw = arg(flag, d), v = Number(raw);
+    if (raw.trim() === "" || !Number.isFinite(v) || v < 0) {
+      console.error(`${flag} must be a finite non-negative number, got ${JSON.stringify(raw)}`);
+      process.exit(2);
+    }
+    return v;
+  };
+  const height = num("--height", "0");
+  const scale = num("--scale", "0");   // uniform metres per source unit (--height wins)
   const prefix = arg("--prefix", "");
   if (!PREFIX_RE.test(prefix)) { console.error("--prefix may hold only letters, digits, _ and -"); process.exit(1); }
-  const maxVerts = parseInt(arg("--max-verts", "40000"), 10);
+  const maxVerts = num("--max-verts", "40000");
 
   const srcRoot = path.resolve(dir);
-  const files = walkDir(srcRoot);
+  const files = walkDir(srcRoot).sort();
   if (!files.length) { console.error(`no .glb/.gltf under ${dir}`); process.exit(1); }
+  const clash = idCollisions(files, prefix);
+  if (clash.length) {
+    for (const [id, paths] of clash) {
+      console.error(`import-models: id "${id}" comes from ${paths.length} files: ${paths.map((f) => path.relative(srcRoot, f)).join(", ")}`);
+    }
+    console.error("import-models: rename one of each pair (ids are file basenames); nothing was imported");
+    return 1;
+  }
   console.log(`found ${files.length} model file(s)`);
 
   fs.mkdirSync(path.join(PACK, "models"), { recursive: true });
@@ -436,7 +474,7 @@ function main() {
 
   const rows = [];
   for (const f of files) {
-    const id = prefix + path.basename(f).replace(/\.(glb|gltf)$/i, "").replace(/[^a-z0-9_-]/gi, "_").toLowerCase();
+    const id = modelId(f, prefix);
     try {
       const mesh = importFile(f, { height, scale, root: srcRoot });
       const nv = mesh.pos.length / 3;
