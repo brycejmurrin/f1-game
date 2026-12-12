@@ -248,3 +248,13 @@ test('far-car early-out is bit-identical to the full candidate walk', () => {
   for (const v of ['clear passing lane', 'traffic in the passing lane', 'traffic ahead in the passing lane'])
     assert.ok(verdicts.has(v), 'anti-vacuity: the fuzz reached "' + v + '"');
 });
+
+// H10-H12 hunt (#11222): an infinite lap total used to wrap every gap to NaN,
+// so crosses() compared NaN false and a car beside the target lane read clear.
+test('an infinite lap total still sees a car beside the target lane', () => {
+  const car = { prog: 100, x: 0, speed: 40 }, blocker = { prog: 115, x: 0, speed: 37 };
+  const ctx = { roomL: 6, roomR: 6, roadL: 6, roadR: 6, kAhead: .01, lane: 0 };
+  const p = A.choose(ctx, car, blocker, [car, blocker, { prog: 100, x: -2.8, speed: 40 }], Infinity, 2.8);
+  assert.equal(p.side, 1);
+  assert.match(p.left.reason, /traffic in the passing lane/);
+});

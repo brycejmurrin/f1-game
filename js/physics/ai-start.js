@@ -51,6 +51,6 @@ const AiStart = (function () {
 
   return Object.freeze({
     launchPlan, launchMul, launchDone, startCalm, startCalmS, startGapT,
-    START_CALM, START_GAP_T, START_ATTACK, LAUNCH_FADE,
+    START_ATTACK,
   });
 })();
