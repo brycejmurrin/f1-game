@@ -453,6 +453,22 @@ test('editor: lifting either pinch finger rebases the remaining drag without a p
   }
 });
 
+test("a cancelled drag after a no-op Reset keeps the Reset's undo entry and the layout (#11465 H1)", () => {
+  const e = editor(); e.api.setEditing(true);
+  e.fire("pointerdown"); e.fire("pointerup");
+  const undo = e.ids.get("hud-arrange-undo");
+  e.ids.get("hud-arrange-reset").onclick();   // a shipped piece: Reset changes nothing but leaves one entry
+  assert.equal(undo.disabled, false, "the no-op Reset leaves one undo entry");
+  const before = JSON.stringify(e.get());
+  e.fire("pointerdown"); e.fire("pointermove", { clientX: 150 }); e.tick();
+  assert.notEqual(JSON.stringify(e.get()), before, "the drag past the slop moved the piece");
+  e.fire("pointercancel");
+  assert.equal(JSON.stringify(e.get()), before, "the cancel restores the pre-drag layout");
+  assert.equal(undo.disabled, false, "the cancel pops no entry the drag did not push");
+  undo.onclick();
+  assert.equal(undo.disabled, true, "exactly one entry was left");
+});
+
 test("a session lock protects geometry and can be undone", () => {
   const e = editor();
   e.api.setEditing(true);

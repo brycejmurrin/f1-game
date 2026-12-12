@@ -923,6 +923,63 @@ test("on Notch right a placed map can use the left gutter and expanded telemetry
   assert.equal(sectors.getBoundingClientRect().right, 793);
 });
 
+test("keepUser clears, measures, then writes: no rect read follows a write in the measure pass (#11465 H3)", () => {
+  const ops = [];
+  const btn = { hidden: false, classList: { contains: () => false },
+    getBoundingClientRect: () => { ops.push("R"); return { left: 600, right: 852, top: 250, bottom: 393, width: 252, height: 143 }; } };
+  const doc = { documentElement: { clientWidth: 852, clientHeight: 393, getAttribute: () => null }, querySelectorAll: () => [btn] };
+  const { H, els } = load({}, { doc });
+  const boxes = { "#hud-sectors": [700, 300], "#hud-damage": [620, 280], "#hud-rel": [760, 340] };
+  for (const [sel, [x, y]] of Object.entries(boxes)) {
+    const el = els[sel] = fakeEl(), { props } = el;
+    for (const name of ["setProperty", "removeProperty"]) { const fn = el.style[name]; el.style[name] = (...a) => { ops.push("W"); return fn(...a); }; }
+    for (const name of ["setAttribute", "removeAttribute"]) { const fn = el[name]; el[name] = (...a) => { ops.push("W"); return fn(...a); }; }
+    el.attrs["data-hl-user"] = ""; el.attrs["data-hl-keep"] = ""; props["--hud-clear-x"] = "-5px"; props["--hud-clear-y"] = "-5px";
+    el.getBoundingClientRect = () => {
+      ops.push("R");
+      const left = x + (parseFloat(props["--hud-clear-x"]) || 0), top = y + (parseFloat(props["--hud-clear-y"]) || 0);
+      return { left, top, right: left + 40, bottom: top + 30, width: 40, height: 30 };
+    };
+  }
+  H.keepUser(852, 393);
+  const passes = () => ops.filter((op, i) => op !== ops[i - 1]);   // W W R R W -> W R W
+  assert.deepEqual(passes(), ["W", "R", "W"], "one clear pass, one measure pass, one write pass: " + ops.join(""));
+  for (const sel of Object.keys(boxes)) {
+    assert.equal(els[sel].hasAttribute("data-hl-keep"), true, sel + " moved off the control");
+  }
+  const clear = (sel) => { const r = els[sel].getBoundingClientRect(); return r.right <= 600.5 || r.bottom <= 250.5; };
+  ops.length = 0;
+  H.keepUser(852, 393);
+  assert.deepEqual(passes(), ["W", "R", "W"], "a repeat pass keeps the order");
+  for (const sel of Object.keys(boxes)) assert.ok(clear(sel), sel + " stays clear of the control on a repeat pass");
+});
+
+test("keepUser measures GAPS and then a moved radio card after the corrections they read are written (#11465 H3)", () => {
+  const btn = { hidden: false, classList: { contains: () => false },
+    getBoundingClientRect: () => ({ left: 600, right: 852, top: 250, bottom: 393, width: 252, height: 143 }) };
+  const seen = {};
+  const doc = { documentElement: { clientWidth: 852, clientHeight: 393, getAttribute: () => null }, querySelectorAll: () => [btn],
+    body: { hasAttribute: (n) => n === "data-radio-placed" } };
+  const { H, els } = load({}, { doc, ctx: { HudRadioLane: { keepMoved() {
+    for (const sel of ["#hud-sectors", ".hud-gaps"]) seen[sel] = els[sel].getBoundingClientRect();
+    return null;
+  } } } });
+  const boxes = { "#hud-sectors": [700, 300], ".hud-gaps": [620, 280], "#announce": [100, 100] };
+  for (const [sel, [x, y]] of Object.entries(boxes)) {
+    const el = els[sel] = fakeEl(), { props } = el;
+    el.attrs["data-hl-user"] = "";
+    el.getBoundingClientRect = () => {
+      const left = x + (parseFloat(props["--hud-clear-x"]) || 0), top = y + (parseFloat(props["--hud-clear-y"]) || 0);
+      return { left, top, right: left + 40, bottom: top + 30, width: 40, height: 30 };
+    };
+  }
+  H.keepUser(852, 393);
+  for (const sel of ["#hud-sectors", ".hud-gaps"]) {
+    assert.equal(els[sel].hasAttribute("data-hl-keep"), true, sel + " was corrected");
+    assert.deepEqual(seen[sel], els[sel].getBoundingClientRect(), sel + ": the radio card sees its corrected rect");
+  }
+});
+
 // ---- per-style layouts, camera groups, hidden reasons, live origin ----------
 // A harness with a body (classes + data-hud-hide), #hud (hidden = not racing),
 // :root attributes and an optional GameHud.
