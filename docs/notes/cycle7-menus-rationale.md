@@ -1,4 +1,7 @@
 # Cycle 7 menus.css rationale moved out of comments (#11114)
+
+Kind: design · Re-measure-by: 2027-01-12
+
 - `@media (max-width: 1366px)` retention stack: an unscoped column flex moved the 1440 title-desktop golden 6% (CI 37371854254); keep the stack under 1366px.
 - `#mb-career-sub`: ships its first-time text in the shell and stays one line (nowrap) so the hero never changes height after boot (docs/notes/PERF-FINDINGS.md 4a).
 - `#menu-buttons :is(#menu-hero, …) .bigbtn { border-color: transparent }`: matching border width keeps the 2-up columns on one track (measured 205 vs 203 px at 1280 before).
