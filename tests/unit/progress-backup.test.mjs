@@ -223,13 +223,13 @@ test("restore screens circuits one design at a time: the good one lands, the bad
   const b = device({}, { CustomTracks: dst.C, TrackValidate: V });
   const r = b.P.apply({ circuits: file });
   assert.deepEqual({ ...r, circuitNote: undefined }, { applied: 1, skipped: 0, rejected: 1, failed: 0, circuitNote: undefined });
-  assert.match(r.circuitNote, /^Custom circuits skipped: TOO SHORT \(.+\)$/, "the note names the skipped design and why");
+  const why = V.check(short).issues.find((x) => x.level === "red").msg;
+  assert.equal(r.circuitNote, "Custom circuits skipped: TOO SHORT (" + why + ")", "the note names the skipped design and why");
   assert.deepEqual(Array.from(dst.C.list(), (it) => it.name), ["GOOD LOOP"], "only the good design is restored");
   // An unreadable row is skipped by position, not a refusal of the rest.
   const odd = bootEditor();
   const r2 = device({}, { CustomTracks: odd.C, TrackValidate: odd.ctx.TrackValidate }).P.apply({ circuits: viaFile({ format: "apex26.tracks", v: 1, items: [ok, { pts: [] }] }) });
-  assert.equal(r2.applied, 1); assert.equal(r2.rejected, 1);
-  assert.match(r2.circuitNote, /circuit 2 \(unreadable/);
+  assert.deepEqual(r2, { applied: 1, skipped: 0, rejected: 1, failed: 0, circuitNote: "Custom circuits skipped: circuit 2 (unreadable or out of bounds)" });
   // Editor bundle not loaded: registry checks admit both, and judgeStored flags only the bad one.
   const lazy = bootEditor();
   assert.deepEqual(device({}, { CustomTracks: lazy.C }).P.apply({ circuits: file }), { applied: 1, skipped: 0, rejected: 0, failed: 0 });
