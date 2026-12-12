@@ -1658,10 +1658,20 @@ const HudArrange = (() => {
 
     /* ---- pointers ---- */
     const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+    /* Capture on the piece root, not the leaf under the finger: a leaf replaced mid-drag loses capture (#11315). */
+    function capture(id, t, pid) {
+      const el = elOf(id) || t;
+      try { el.setPointerCapture && el.setPointerCapture(pid); } catch (_) { /* */ }
+    }
     function onPointerDown(e) {
       if (!editing) return;
       const t = e.target;
       if (bar && bar.contains(t)) return;
+      if (e.pointerType === "mouse" && e.button !== 0) {   // a right or middle press starts no drag (#11315)
+        const dock = $("hud-dock");   // ...and still never drives the car through a touch control
+        if (dock && dock.contains(t)) { e.preventDefault(); e.stopImmediatePropagation?.(); }
+        return;
+      }
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       // A small readout may only fit one fingertip. Keep the first finger's
       // selection when the second lands on the empty race surface.
@@ -1686,7 +1696,7 @@ const HudArrange = (() => {
         paint();
         const p0 = pointers.get(drag.pid);
         pinch = { id, pid: e.pointerId, d0: p0 ? dist(p0, { x: e.clientX, y: e.clientY }) : 0, s0: drag.orig ? current(id).s : null };
-        try { t.setPointerCapture && t.setPointerCapture(e.pointerId); } catch (_) { /* */ }
+        capture(id, t, e.pointerId);
         return;
       }
       if (drag) return;   // another finger must not switch the gesture to a different piece
@@ -1696,7 +1706,7 @@ const HudArrange = (() => {
       // The viewport is read once per gesture, never per pointermove; resize ends the drag (#10621).
       drag = { id, pid: e.pointerId, startX: e.clientX, startY: e.clientY, orig: null, wh: layoutWH() };
       pinch = null;
-      try { t.setPointerCapture && t.setPointerCapture(e.pointerId); } catch (_) { /* */ }
+      capture(id, t, e.pointerId);
       const rects0 = rectsNow();
       paintBar(markClashes(rects0), undefined, rects0);
     }
@@ -1729,6 +1739,7 @@ const HudArrange = (() => {
       paint();
       pointers.delete(e.pointerId);
       let ended = false;
+      const moved = !!drag?.orig;
       if (pinch && drag && (e.pointerId === pinch.pid || e.pointerId === drag.pid)) {
         const pid = e.pointerId === pinch.pid ? drag.pid : pinch.pid;
         const point = pointers.get(pid), id = drag.id;
@@ -1736,6 +1747,7 @@ const HudArrange = (() => {
         drag = point ? { id, pid, startX: point.x, startY: point.y, orig: drag.orig && current(id) } : null;
         ended = true;
       } else if (drag && e.pointerId === drag.pid) { drag = null; ended = true; }
+      if (ended && !drag && moved) dropIfUnchanged();   // a drag out and back leaves no undo entry
       if (ended) after();
     }
     document.addEventListener("pointerdown", onPointerDown, true);
@@ -1750,7 +1762,8 @@ const HudArrange = (() => {
       drag = null; pinch = null; pointers.clear(); after();
     }
     document.addEventListener("pointercancel", cancelGesture, true);
-    document.addEventListener("lostpointercapture", cancelGesture, true);
+    // A capture lost because its element left the DOM is no cancel: the gesture goes on (#11315).
+    document.addEventListener("lostpointercapture", (e) => { if (e.target?.isConnected !== false) cancelGesture(e); }, true);
     const watched = [$("pmsettings"), $("pausemenu")].filter(Boolean);
     if (watched.length && typeof MutationObserver !== "undefined") {
       const mo = new MutationObserver(() => { if (editing && watched.some((el) => !el.hidden)) requestClose(false, false); });
