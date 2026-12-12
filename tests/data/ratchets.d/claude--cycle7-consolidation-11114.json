@@ -12,9 +12,6 @@
     },
     "css/overlays.css": {
       "lines": -3
-    },
-    "js/audio/engine.js": {
-      "lines": -1
     }
   },
   "tree": {
