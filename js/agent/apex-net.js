@@ -10,7 +10,7 @@ const ApexNet = (function () {
     let _lobbyPeerTimer = null;   // keeps the fake lobby peer pumping (see lobbyFake)
     // The far end of a faked lobby connection — see lobbyFake().
     let _lobbyPeer = null;
-    // Stop the pump; drop = also forget the far end (lobbyFake(false), netStop). A closed peer is kept
+    // Stop the pump; drop = also forget the far end (lobbyFake(false); netStop keeps it, #10714). A closed peer is kept
     // so lobbyPeerEvent still answers false through its own status rather than a missing endpoint.
     const stopLobbyPump = (drop) => {
       if (_lobbyPeerTimer != null) { clearInterval(_lobbyPeerTimer); _lobbyPeerTimer = null; }
@@ -321,7 +321,7 @@ const ApexNet = (function () {
       netStop() {
         // Stop the session first so its BYE leaves and the close reads as "local", then drop the far end.
         const res = G.netPlay ? G.netPlay.stop("local") : false;
-        dropNetPeer(); stopLobbyPump(true);
+        dropNetPeer(); stopLobbyPump(false);   // the lobbyFake peer outlives the race session (#10714)
         return res;
       },
     };

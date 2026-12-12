@@ -990,3 +990,22 @@ test("__apex netLoopback → netStop closes the loopback pair; netPeerSend then 
     assert.equal(api.netPeerSend({}), false);
   } finally { NetTransport.loopback = realLoopback; }
 });
+
+// netStop ends the race session only: the lobbyFake far end (a separate loopback) must survive it (#10714, #11387 review).
+test("__apex netStop leaves the lobbyFake peer able to send", () => {
+  const Apex = new Function("NetTransport", "NetSession", "NetSnapshot", "performance",
+    fs.readFileSync(path.join(ROOT, "js/agent/apex-net.js"), "utf8") + ";return ApexNet;")(
+    NetTransport, NetSession, NetSnapshot, { now: () => 0 });
+  let factory = null;
+  const G = { cars: [], netPlay: { stop: () => true },
+    netLobby: { setTransportFactory: (f) => { factory = f; } } };
+  const api = Apex.hooks(G, { resetStartLights() {} });
+  assert.equal(api.lobbyFake(true), true);
+  const near = factory({ role: "host" });   // the room opens: the lobby builds its loopback endpoint
+  near.pump(0);
+  try {
+    assert.equal(api.netStop(), true);
+    assert.equal(api.lobbyPeerEvent("hello", {}), true, "the lobby peer still sends after netStop");
+  } finally { api.lobbyFake(false); }
+  assert.equal(api.lobbyPeerEvent("hello", {}), false, "lobbyFake(false) drops it");
+});
