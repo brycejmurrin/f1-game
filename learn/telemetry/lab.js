@@ -93,23 +93,33 @@
       ctx.fillText(col === 4 ? label + (axis === "time" ? " s" : " m") : label, px, height - 8);
     }
     ctx.textAlign = "left";
+    const levelLabels = [];
     bands.forEach(({ title, limits, levels }, row) => {
       ctx.fillStyle = ink;
       ctx.fillText(title[0], 5, top + row * rowHeight + 13);
       ctx.fillStyle = dim;
       if (title[1]) ctx.fillText(title[1], 5, top + row * rowHeight + 26);
-      ctx.textAlign = "right";
       for (const [level, label] of levels) {
         const py = y(row, level, ...limits);
-        ctx.fillText(label, left - 4, py + 3);
+        levelLabels.push([py, label]);
         ctx.strokeStyle = row === 3 && level === 0 ? dim : grid;
         ctx.beginPath();
         ctx.moveTo(left, py);
         ctx.lineTo(right, py);
         ctx.stroke();
       }
-      ctx.textAlign = "left";
     });
+    // Adjacent bands' min and max labels sit 0.22 rows apart (~7 px on an
+    // 852x393 phone): draw bottom-up and skip a label within one 11px-font
+    // line of the last one drawn, so each band keeps its top label (#11131).
+    ctx.textAlign = "right";
+    let lastLabelY = Infinity;
+    for (const [py, label] of levelLabels.sort((a, b) => b[0] - a[0])) {
+      if (lastLabelY - py < 12) continue;
+      ctx.fillText(label, left - 4, py + 3);
+      lastLabelY = py;
+    }
+    ctx.textAlign = "left";
 
     function trace(points, row, color, dash) {
       ctx.strokeStyle = color;
