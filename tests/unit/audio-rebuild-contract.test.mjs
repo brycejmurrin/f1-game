@@ -147,3 +147,47 @@ test("G356: a NaN collision side pans to 0 without throwing", async () => {
   assert.equal(ok, true, "the contact still plays");
   assert.deepEqual(pans, [0], "centred");
 });
+
+// #11118: restoreGraph re-applies the tune / venue / duck only after the engine graph and music are rebuilt,
+// and dropGraph nulls every node handle so no `if (node)` guard writes a node of the closed context.
+test("#11118: restoreGraph re-applies context state after the graph rebuild; dropGraph nulls every node handle", () => {
+  const src = fs.readFileSync(path.join(ROOT, "js/audio/engine.js"), "utf8");
+  const restore = src.slice(src.indexOf("restoreGraph(snap) {"), src.indexOf("if (rainWanted) startRain();"));
+  const at = (s) => { const i = restore.indexOf(s); assert.ok(i >= 0, "restoreGraph lost " + s); return i; };
+  assert.ok(at("startEngineGraph()") < at("reapplyContextState()"), "the tune reached the old (null) engine nodes");
+  assert.ok(at("reapplyContextState()") < at("soundtrack.resumeMusic("), "the duck ran before the music resumed");
+  const drop = src.slice(src.indexOf("function dropGraph() {"), src.indexOf("setFieldArmed(false)", src.indexOf("function dropGraph() {")));
+  const nulled = new Set((drop.match(/(?:^|[\s;])(\w+)(?= = )/g) || []).map((m) => m.trim().replace(/^;/, "")));
+  for (const m of drop.matchAll(/(\w+(?: = \w+)+) = null/g)) for (const n of m[1].split(" = ")) nulled.add(n);
+  for (const n of ["engA", "engGain", "limOsc", "whineOsc", "harvSrc", "lfo", "skidSrc", "windGain", "tiltEq", "gravOsc",
+    "brakeSrc", "scrubGain", "lockFilter", "surfSrc", "kerbSrc", "spraySrc", "pitLimOsc", "cylCutGain", "engSrcIdle", "engGainIdle", "convolver", "revReturn"]) {
+    assert.ok(nulled.has(n), "dropGraph keeps " + n + " across a rebuild");
+  }
+});
+
+// #11118: GameAudioVenue.apply() never hands a convolver of another (closed) context a buffer built at this one's rate.
+function venueWith(convolverCtx) {
+  const v = vm.createContext({ Math, Map, Float32Array });
+  vm.runInContext(read("js/audio/venue.js") + "\nthis.V = GameAudioVenue;", v, { filename: absSrc("js/audio/venue.js") });
+  const ctx = { sampleRate: 8000, createBuffer: (ch, len, sr) => ({ sampleRate: sr, length: len, getChannelData: () => new Float32Array(len) }) };
+  const gains = [];
+  const gain = () => ({ value: 0, setTargetAtTime: (x) => gains.push(x) });
+  const convolver = { context: convolverCtx === "same" ? ctx : convolverCtx, buffer: null };
+  const host = { ctx: () => ctx, convolver: () => convolver, revReturn: () => ({ gain: gain() }), revSend: () => ({ gain: gain() }), wet: (l) => l, now: () => 0 };
+  return { venue: v.V.create(host), convolver, gains };
+}
+
+test("#11118 venue: a convolver from another context gets no buffer and no gain move", () => {
+  const { venue, convolver, gains } = venueWith({ sampleRate: 48000 });
+  venue.setVenue({ theme: "green-hills" });
+  assert.equal(convolver.buffer, null);
+  assert.equal(gains.length, 0);
+});
+
+test("#11118 venue: a convolver of the live context gets the venue IR at its sample rate", () => {
+  const { venue, convolver, gains } = venueWith("same");
+  venue.setVenue({ theme: "green-hills" });
+  assert.ok(convolver.buffer);
+  assert.equal(convolver.buffer.sampleRate, 8000);
+  assert.ok(gains.length >= 1);
+});

@@ -125,3 +125,45 @@ test("finish changes repaint the existing preview with independent resolved body
   assert.equal(restored.cockpitHalo.surface, m.FINISH_SURFACE.chrome);
   assert.deepEqual(reloaded.race, beforeRace);
 });
+
+// #11118: cockpit-view.html opened on its own boots its frame (path match, late eval) and seeds a default view;
+// inside the settings iframe (self !== top) the parent's set() stays the only writer.
+{
+  const { readFileSync } = await import("node:fs");
+  const { default: vmod } = await import("node:vm");
+  const { join } = await import("node:path");
+  const { ROOT } = await import("../helpers/root.mjs");
+  const { absSrc: abs } = await import("../helpers/abs-src.mjs");
+  const frameBoot = ({ top, search = "", path = "/cockpit-view.html", readyState = "complete" }) => {
+    const seen = [], listeners = [], el = () => ({ hidden: false, style: {}, addEventListener() {} });
+    const els = { view: el(), hud: el(), tip: el(), err: el() };
+    const ctx = vmod.createContext({
+      document: { readyState, getElementById: (id) => els[id] || null, addEventListener: (t) => listeners.push(t) },
+      location: { search, pathname: path }, addEventListener() {}, removeEventListener() {}, Float32Array,
+      M4: { ident: () => new Float32Array(16) }, GLX: { init: () => true }, CarMesh: { init() {} },
+      Teams: { LIST: [{ id: "a" }, { id: "b" }, { id: "c" }] }, Liveries: { forTeam: (t) => [{ id: t.id + "-l" }] },
+    });
+    ctx.window = ctx; ctx.self = ctx; ctx.top = top ? ctx : {};
+    let frame = null;
+    Object.defineProperty(ctx, "CockpitPreviewFrame", { get: () => frame, set(v) { frame = v; v.set = (s) => seen.push(s); } });
+    vmod.runInContext(readFileSync(join(ROOT, "js/camera/cockpit-preview.js"), "utf8"), ctx, { filename: abs("js/camera/cockpit-preview.js") });
+    return { seen, listeners, booted: !!frame };
+  };
+  test("cockpit-view.html on its own seeds a default view and honours ?angle=", () => {
+    const a = frameBoot({ top: true });
+    assert.equal(a.booted, true, "the path alone boots the frame, after DOMContentLoaded too");
+    assert.equal(a.seen.length, 1);
+    assert.equal(a.seen[0].teamId, "c"); assert.equal(a.seen[0].livery.id, "c-l"); assert.equal(a.seen[0].angle, "front");
+    assert.equal(frameBoot({ top: true, search: "?angle=SIDE" }).seen[0].angle, "side");
+    assert.equal(frameBoot({ top: true, search: "?angle=nope" }).seen[0].angle, "front", "an unknown angle falls back");
+  });
+  test("the embedded frame is not seeded, and a loading or interactive page waits for DOMContentLoaded", () => {
+    const f = frameBoot({ top: false, search: "?cockpitpreview=1" });
+    assert.equal(f.booted, true); assert.equal(f.seen.length, 0, "the parent's set() is the only writer");
+    const l = frameBoot({ top: true, readyState: "loading" });
+    assert.equal(l.booted, false); assert.deepEqual(l.listeners, ["DOMContentLoaded"]);
+    const d = frameBoot({ top: true, readyState: "interactive" });   // a defer script: later defer scripts not yet run
+    assert.equal(d.booted, false, "booted before the later defer scripts"); assert.deepEqual(d.listeners, ["DOMContentLoaded"]);
+    assert.equal(frameBoot({ top: true, path: "/index.html" }).booted, false, "the game shell never boots the frame");
+  });
+}

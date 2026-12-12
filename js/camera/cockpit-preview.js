@@ -172,9 +172,22 @@ const CockpitPreview = (function () {
       error.style.display = "grid"; error.textContent = "Preview interrupted. Close and reopen to reload. Your choices are saved.";
     });
     window.addEventListener("resize",draw);
+    // Opened on its own (no parent iframe host calls set()), the page drew nothing: seed a default view so it is
+    // inspectable; ?angle= picks the camera (#11118). Layout = CockpitOpts.layout("f1", "fwd"), not loaded on this page.
+    if (window.self === window.top && typeof Teams !== "undefined" && typeof Liveries !== "undefined") {
+      const team = Teams.LIST[2] || Teams.LIST[0], livery = Liveries.forTeam(team)[0];
+      const qAngle = /[?&]angle=(front|side|rear|wheel|above)(?:&|$)/i.exec(location.search);
+      window.CockpitPreviewFrame.set({ teamId: team.id, livery, cockpitLivery: livery, cockpitHalo: null, wheelFinish: "carbon",
+        units: "kmh", angle: qAngle ? qAngle[1].toLowerCase() : "front", body: "standard", interior: "carbon", wheel: "f1",
+        seat: "fwd", halo: 2, layout: { eyeF: -0.08, eyeU: 0.80, wheelY: 0.68, wheelZ: 0.38, wheelS: 0.80 } });
+    }
   }
-  if (typeof document !== "undefined" && /[?&]cockpitpreview=1(?:&|$)/.test(location.search)) {
-    document.addEventListener("DOMContentLoaded",initFrame,{once:true});
+  // The frame shell is cockpit-view.html, with or without ?cockpitpreview=1; a late (post-load) eval still boots. Not on
+  // "interactive": a defer script runs then, before the later defer scripts (Teams, Liveries) it needs.
+  if (typeof document !== "undefined" && (/[?&]cockpitpreview=1(?:&|$)/.test(location.search)
+    || /(?:^|\/)cockpit-view\.html$/i.test(location.pathname || ""))) {
+    if (document.readyState === "complete") initFrame();
+    else document.addEventListener("DOMContentLoaded",initFrame,{once:true});
   }
   return { bind, mount, snapshot, ANGLES };
 })();

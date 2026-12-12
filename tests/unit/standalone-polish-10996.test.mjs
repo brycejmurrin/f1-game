@@ -15,7 +15,7 @@ test("cockpitpreview initFrame on a page without #tip does not throw", () => {
   let boot = null;
   const els = { hud: { hidden: false } };   // index.html?cockpitpreview=1: #hud exists, #view/#tip/#err do not
   const document = {
-    getElementById: (id) => els[id] || null,
+    getElementById: (id) => els[id] || null, readyState: "loading",
     addEventListener: (type, fn) => { if (type === "DOMContentLoaded") boot = fn; },
   };
   const ctx = vm.createContext({ document, location: { search: "?cockpitpreview=1" } });
