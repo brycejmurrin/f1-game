@@ -19,6 +19,7 @@ description: "Use when adding or editing a skill (SKILL.md, fat body, descriptio
 
 The figures live in `tests/data/agent-config-budgets.json` (the test reads them as
 `BUDGET.*`), not here; each failure message prints the current total, so trim one to add one.
+`node tools/check/skill-budget.mjs [--top N]` lists words and chars per description and the headroom (a user-only skill costs 0).
 
 - `AGENTS.md` ≤ `agentsMdBytes` (the root-to-nested chain ≤ `agentsChainBytes`, under Codex's project-doc cap) and
   ≤ `agentsMdRuleLines` rule-bearing lines.
@@ -54,8 +55,8 @@ The figures live in `tests/data/agent-config-budgets.json` (the test reads them 
    (`tools/README.md` is generated from `@doc` / `@skill` headers). The PR's tiers run the rest.
 4. A/B the routing (optional, model calls). It needs the `claude` CLI on PATH, logged in, and spends one `claude -p`
    per prompt per run per side, each booting every `.mcp.json` server and hook: the whole `phone.json` at `--runs 3`
-   on both sides is hundreds of sessions. Score only the moved skills: copy their rows (and their `near`
-   neighbours') into `scratch/route-prompts.json` (same `{"skills": …}` shape), pass `--prompts`, start at `--runs 1`,
+   on both sides is hundreds of sessions. Score only the moved skills: `node tools/check/route-subset.mjs <skill>…` writes their rows and
+   their `near` neighbours' to `scratch/route-prompts.json` (same `{"skills": …}` shape); pass `--prompts`, start at `--runs 1`,
    and run it as one background task. Run it after a fold, a rename or a description rewrite; skip it for body-only edits:
    ```sh
    git worktree add ../wt-base origin/claude/f1-game-project-26h3ng

@@ -56,6 +56,7 @@ Anything over 2 minutes is ONE background Bash task logging to `artifacts/logs/`
   the `Monitor` command (`--timeout` is minutes; `--print-tail <n>` prints the last lines). It ends at the verdict.
   A Cursor worker drops `--background` and runs it in the foreground with `--timeout 9` (exit 124: run once more,
   then report). A bare `tail -f` pipe cannot end and wakes you for nothing.
+- **The PR body's lines:** `node tools/ci/check-state.mjs` prints the `floor:` and `not run:` lines (a stale floor log says so).
 - **The verdict** is the log's closing `= …` line (`= tooling-fast passed|failed (<n> files, <m> failed)`; a
   `test-bg` log's `= bg exit N`), never the process table.
 An edit made while a floor runs waits: never restart the floor; let it reach its verdict, then run

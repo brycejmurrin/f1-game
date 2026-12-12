@@ -22,6 +22,9 @@ Green = `CI` success AND the `gate` status success on the PR head. "gate" means 
 third is the ruleset's: `ready-gate.mjs` (the draft→ready receipt), `Structural guards` (the jobs it reads), and
 `land.yml`'s `gate` COMMIT STATUS. Never start a run, push or re-run anything to answer.
 
+One call first: `node tools/ci/check-status.mjs [--pr <n>] [--live-sha <sha>]` prints the shape above; the steps
+below are what it reads, for a line it leaves unknown.
+
 1. `node tools/ci/session-status.mjs --summary --pr` — branch, push/dirty state and PR/CI
    snapshot. It finds OPEN PRs only: "no open PR" may mean merged — check with `gh api "repos/brycejmurrin/f1-game/pulls?state=all&head=brycejmurrin:<branch>"`
    (or MCP `list_pull_requests` with `state: all`), then pass `--pr <n>` (`ci-watch.mjs --pr <n> --once` also prints the PR line, merged or not). Use `git rev-parse HEAD` when the

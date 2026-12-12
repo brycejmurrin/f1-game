@@ -1,5 +1,8 @@
 # Fix a floating / sunk prop
 
+Steps 1-2 in one call: `node tools/track/scenery-triage.cjs <id> [--force]` audits, runs `--why` on a FAIL and prints
+each emitting line with its source; the fix stays yours.
+
 1. Find it: `node tools/track/float-audit.cjs <id> --why` names each unsupported cluster's emitting
    source line (reports a prop base > `THRESH` above ground that nothing beneath supports; the constants,
    `THRESH` among them, sit at the top of the tool, so a hover under `THRESH` reads clean). Buried/unsupported prims:

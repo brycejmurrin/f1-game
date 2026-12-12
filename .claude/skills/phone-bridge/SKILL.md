@@ -38,6 +38,8 @@ comments and answers each with an ` ```apex-result ` comment. Routes ruled out, 
 - Send: `gh api -X POST repos/brycejmurrin/f1-game/issues/<n>/comments -F body=@scratch/<file>` with the body ` ```apex-cmd\n{"cmd":"…","args":{…},"by":"<host>:<id>"}\n``` `
   (the session's `gh` token is the OWNER's, the only author the page obeys). Only one fence per comment
   is read; use `batch` for several steps. Send `by` even with no lease: a lease added mid-run then still holds.
+- Send one command and wait for its reply: `node tools/bridge/send.mjs --issue <n> --by <driver> --cmd '<json>' --wait`
+  (`--dry-run` prints the fence only); it matches the OWNER reply on `re` and flags a truncated value.
 - The page polls every `POLL_MS`, plus GitHub's lag. Then read the comments again: the reply is the OWNER-authored comment
   whose fenced JSON has `re` = your command's id (ignore other authors). `{ok:false,error}` is the answer: no resend.
 - Wait for a reply under Monitor, not a poll loop (a loop burns the GitHub rate limit the page shares, and AGENTS.md
@@ -46,6 +48,8 @@ comments and answers each with an ` ```apex-result ` comment. Routes ruled out, 
 - Layout as data: send `{"cmd":"dom"}` and then `{"cmd":"snap","args":{"w":640}}` as TWO comments (in one `batch`
   the reply cap cuts the JPEG), then `node tools/bridge/overlay.mjs --issue <n>` writes an SVG of every box over the
   frame (`artifacts/bridge/`). It pairs the newest of each, so send them back to back on an unchanging screen.
+- A snap reply to an image: `node tools/bridge/snap-decode.mjs --issue <n> [--re <cmd id>]` (or `--file reply.json`)
+  writes `scratch/phone-snap-<re>.jpg`.
 - A long command (`frames`, `wait`, a race build) answers late; read again after its duration, never a shell
   sleep loop. Nothing after a minute: the page is hidden or reloaded; ask Bryce.
 - Before quoting a number, read [`references/commands.md`](references/commands.md) §Cannot measure: a

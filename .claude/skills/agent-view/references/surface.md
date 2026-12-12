@@ -133,7 +133,8 @@ loop:
   terminal().done ? stop : repeat
 ```
 
-A runnable starter policy — nulls heading error, recentres, brakes for the corner:
+A runnable starter policy — nulls heading error, recentres, brakes for the corner (in the VM, the whole loop is
+`node tools/shot/policy-run.mjs <track> [--seed 1] [--cap 33] [--laps 1] [--json]`):
 
 ```js
 const CAP = 33;                    // m/s — a FLAT cap, everywhere, not just in corners.

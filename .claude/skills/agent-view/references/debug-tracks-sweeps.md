@@ -36,6 +36,9 @@ Compute min/max/mean of `hw` from the profile array; compare against `w.minOverH
 
 ## Parallel multi-track sweep (compare all circuits fast)
 
+`node tools/track/track-sweep.cjs "<expr>" --tracks a,b | --all [--json]`: one `__apex` expression (`a`) per circuit,
+one VM game each, closed in `finally`.
+
 Use `createGame({track})` from `tools/lib/game-vm.cjs` for numeric profiles,
 close each game in `finally`, and process tracks sequentially. Browser fallbacks
 are parent-owned and serialized; geometry alone needs no Chromium. Recompute elevation each time (`max y - min y` over `trackProfile(1000)`); do not quote old figures.
@@ -57,7 +60,7 @@ a whole-group run is Bryce's opt-in) are the assertions; these hooks are how you
 
 ## Terrain-over-road sweep (VM)
 
-A whole-lap scan for any id is `track-geometry.md` §Whole-lap recipe; this is the narrow version,
+`node tools/track/lap-grade.cjs <id> --window f0-f1 [--lats -12,-6,0,6,12]` runs it; the script below is the narrow version,
 for one known window (the spa id and the 0.13-0.18 frac range below are an example: change both).
 Script under `scratch/`; `f` is the RACING frac (`s = f * total`, already past `_sceneryShift`), `lat` is metres, +right.
 ```js

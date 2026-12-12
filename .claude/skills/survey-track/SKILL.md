@@ -45,7 +45,8 @@ circuits run in parallel or the diagnosis would flood this context.
 4. Build the evidence packet (the delegation prompt cites it): research dated satellite/OSM/
    official-map/onboard sources (WebSearch/WebFetch; cite URLs, year, uncertainty; separate source
    claims from measurements) and fill [evidence-template.json](references/evidence-template.json)
-   into `scratch/survey-track/<id>/evidence.json`.
+   into `scratch/survey-track/<id>/evidence.json` (`node tools/track/survey-packet.mjs <id> --init` scaffolds it;
+   `--prompt --year <y> --goal "<…>"` prints step 5's filled delegation prompt).
 5. Commit prerequisites; that sha is the prompt's `Start SHA`. Spawn one `track-surveyor` with
    [delegation.md](references/delegation.md), passing the packet and
    `scratch/captures/survey-track/<id>/` as absolute main-checkout paths.

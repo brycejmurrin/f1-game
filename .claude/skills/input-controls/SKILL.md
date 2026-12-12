@@ -30,6 +30,7 @@ paired stays here. Menu Escape/focus/layout → **ui-menu-a11y**; arrow keys lea
 2. Read `__apex.inputState()`: `steerMode` first (`buttons` / `touch` = drag / `tilt`), then `btn.*` (buttons),
    `touchSteer` / `touchActive` (drag), `pad.*` (gamepad) or `gate` (menu leak).
 3. Find which source wins in `Input.steer()` and which file owns it → [references/sources-and-files.md](references/sources-and-files.md).
+   Which source wins: save `__apex.inputState()` and run `node tools/shot/steer-triage.mjs --from <file>`.
 4. Route the symptom to its reference (below) and fix there.
 5. Changed a default or a slider? Add the `STEER_SCHEMA` step and check `tests/specs/steer-migration.spec.js`
    → [references/assists.md](references/assists.md).

@@ -20,6 +20,7 @@ after it, may be.
 - The follow id was not re-pointed on seek (`setFollow` not called for the new car).
 
 ## Fields to diff per phase (probe JSON on stdout)
+Saved probe JSON to one line per phase: `node tools/shot/replay-probe-summary.mjs <probe.json> [--json]`.
 `samples[].phase`, `samples[].frame.camera`, `samples[].eyeDeltaMetres` (jump between
 consecutive samples), `samples[].replay`, `preferences.restored`, `exit.replay.active`,
 top-level `ok` (which ignores `eyeDeltaMetres`). A large delta AT seek is expected (the snap

@@ -61,6 +61,8 @@ Verify: AGENTS.md loop; the pack's own spec `tests/specs/assets-api.spec.js` run
 
 - MAT-slot lockstep, bake/A/B, one-backend-only garble trace, mistakes →
   [references/workflow.md](references/workflow.md).
+- MAT-id drift: `node tools/assets/mat-lockstep.mjs [--live assets.json]` compares TrackGeom.MAT, both MAT_LAYERS, gen
+  SCALES and the manifest layers (plus a saved `__apex.assets().scales`); exit 1 on drift.
 
 ## Local 3D authoring
 

@@ -33,7 +33,8 @@ DEFAULT), **GLX** (`js/render/glx/`, explicit WebGL2 and the universal fallback)
    `__apex.diag({download:false}).env.backend` → `"three" | "webgl2" | "webgpu"`. A
    `webgl2 (pick: …)` value is a fallback: read `env.backendFallback`,
    `apex26.gfxWgxFail` / `apex26.gfxTlxFail` and `env.backendState`
-   ([references/backend-triage.md](references/backend-triage.md)).
+   ([references/backend-triage.md](references/backend-triage.md)). A parent's scripted step 0:
+   `node tools/gfx/gfx-probe.mjs --backend webgpu|three` logs the backend and a visible-canvas check.
 3. **Rule out non-shader causes** (DOM overlay, soft-present gap, duplicate IIFE
    declaration: `lsp_definition` before editing a car/body function).
 4. **Go to the backend's reference:**
