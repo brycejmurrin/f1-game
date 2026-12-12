@@ -820,12 +820,17 @@ const SHELL_RACE_MS = Number(/const SHELL_RACE_MS = (\d+);/.exec(SW_SOURCE)?.[1]
 const lateShell = (ms, body) => () => new Promise((resolve) => setTimeout(() => resolve(new Response(body, { status: 200 })), ms));
 test("a plain navigation with a cached shell stops waiting for the network at SHELL_RACE_MS", async () => {
   assert.equal(SHELL_RACE_MS, 300); // Bryce's `decision: #7387 row 8 A` (2026-11-28 02:31Z; was 1000, #6671), not a widened tolerance
-  const harness = createHarness({ immediateTimeoutMs: SHELL_RACE_MS, navigator: { onLine: true }, fetchImpl: () => new Promise(() => {}) });
+  // Which timer answered, not how long it took (#11388): the shell race fires at once, every other wait runs real
+  // time and is recorded when it fires. An answer from the 3 s navigation race would show up in `fired`.
+  const fired = [];
+  const raceTimer = (cb, ms, ...a) => ms === SHELL_RACE_MS
+    ? (queueMicrotask(() => cb(...a)), 1)
+    : setTimeout(() => { fired.push(ms); cb(...a); }, ms);
+  const harness = createHarness({ globals: { setTimeout: raceTimer }, navigator: { onLine: true }, fetchImpl: () => new Promise(() => {}) });
   harness.stores.set("apex26-old", new Map([[`${ORIGIN}/index.html`, new Response("precached shell", { status: 200 })]]));
-  const t0 = Date.now();
   const res = await harness.fetchEvent({ method: "GET", mode: "navigate", url: `${ORIGIN}/` }).responsePromise;
   assert.equal(await res.text(), "precached shell");
-  assert.ok(Date.now() - t0 < 1500, "answered at the shell race, not the 3 s navigation race");
+  assert.deepEqual(fired, [], "answered at the shell race, not the 3 s navigation race");
 });
 test("a network that answers inside the shell race still wins over the cached shell", async () => {
   const harness = createHarness({ navigator: { onLine: true }, fetchImpl: lateShell(30, "network shell") });
@@ -2101,11 +2106,10 @@ test("the window error handler serializes a non-Error e.error instead of String(
 // request that hangs while navigator.onLine is true) to the page's 1.5 s timer.
 function askGeneration(h) {
   const ch = new MessageChannel();
-  const t0 = Date.now();
   let timer;
   const reply = new Promise((resolve) => {
-    ch.port1.once("message", (d) => resolve({ build: d.build, ms: Date.now() - t0 }));
-    timer = setTimeout(() => resolve({ build: "NO REPLY", ms: Date.now() - t0 }), 2000);   // the page's own timer is 1.5 s
+    ch.port1.once("message", (d) => resolve({ build: d.build }));
+    timer = setTimeout(() => resolve({ build: "NO REPLY" }), 2000);   // the page's own timer is 1.5 s
   });
   h.messageEvent({ type: "apex-cache-generation" }, [ch.port2]);
   return reply.finally(() => { clearTimeout(timer); ch.port1.close(); });
@@ -2119,14 +2123,16 @@ function hangingVersion(counter) {
 }
 
 test("a hanging version.json still answers the generation query from the settled cache", async () => {
-  const fetches = { n: 0 };
-  const h = createHarness({ fetchImpl: hangingVersion(fetches) });
+  const fetches = { n: 0 }, swTimers = [];
+  // The SW's only timer on this path is the GENERATION_NET_MS network race; a local answer never arms it (#11388:
+  // counted, not timed, so a loaded runner cannot red it).
+  const h = createHarness({ fetchImpl: hangingVersion(fetches), globals: { setTimeout: (cb, ms, ...a) => { swTimers.push(ms); return setTimeout(cb, ms, ...a); } } });
   h.stores.set("apex26-320", new Map([[`${ORIGIN}/__apex_install_settled__`, new Response("settled")]]));
   h.stores.set("apex26-321", new Map([[`${ORIGIN}/__apex_install_settled__`, new Response("settled")]]));
   h.stores.set("apex26-322", new Map([[`${ORIGIN}/__apex_install_complete__`, new Response("complete")]]));   // half-installed: not served
   const r = await askGeneration(h);
   assert.equal(r.build, 321, "the newest SETTLED generation answers");
-  assert.ok(r.ms < 50, `answered in ${r.ms} ms, not after the network`);
+  assert.deepEqual(swTimers, [], "answered from the cache before any network race was armed");
   assert.equal(fetches.n, 0, "no version.json read while a local answer exists");
 });
 
@@ -2146,8 +2152,12 @@ test("four sequential lazy loads behind a lie-fi worker finish well inside one p
   h.stores.set("apex26-321", new Map([[`${ORIGIN}/__apex_install_settled__`, new Response("settled")]]));
   const controller = { scriptURL: `${ORIGIN}/sw.js?v=321`, postMessage(data, ports) { h.messageEvent(data, ports); } };
   let appended = 0;
+  // The page's generation timer is 1.5 s; record each page timer that FIRES. A load that waited one out shows up
+  // here whatever the runner's load (#11388: no wall-clock bound).
+  const pageFired = [];
+  const pageTimer = (cb, ms, ...a) => setTimeout(() => { pageFired.push(ms); cb(...a); }, ms);
   const ctx = vm.createContext({
-    navigator: { serviceWorker: { controller } }, MessageChannel, setTimeout, clearTimeout,
+    navigator: { serviceWorker: { controller } }, MessageChannel, setTimeout: pageTimer, clearTimeout,
     setInterval: () => 1, clearInterval() {}, Log: { info() {}, warn() {} },
     ApexRoster: { DEFERRED_EDGES: [] }, window: { __APEX_BUILD: 321 },
     document: { createElement: () => ({}), head: { appendChild(el) { appended++; setImmediate(() => el.onload()); } } },
@@ -2155,13 +2165,11 @@ test("four sequential lazy loads behind a lie-fi worker finish well inside one p
   vm.runInContext(await readFile(new URL("../../js/ui/update-check.js", import.meta.url), "utf8"), ctx);
   vm.runInContext(await readFile(new URL("../../js/core/script-loader.js", import.meta.url), "utf8"), ctx);
   vm.runInContext("globalThis.u = UpdateCheck.create({booted:321}); globalThis.loader = ScriptLoader.create();", ctx);
-  const t0 = Date.now();
   for (const f of ["js/circuits/monza.js", "js/circuits/scenery/monza.js", "js/race/pit-lane.js", "js/audio/engine.js"]) {
     assert.equal(await ctx.loader.load([f], []), true, f);
   }
-  const ms = Date.now() - t0;
   assert.equal(appended, 4);
-  assert.ok(ms < 1500, `4 loads took ${ms} ms (each used to wait out the 1.5 s timer)`);
+  assert.deepEqual(pageFired, [], "no load waited out a page timer (each used to wait out the 1.5 s timer)");
   ctx.u.stop();
 });
 
@@ -3253,7 +3261,10 @@ test("a rejected shell match under a ?b= bust still answers the navigation (#749
 // request or a body that stops mid-stream rejects the install like a 404 does.
 // On a base without the bound these tests time out instead of hanging the file.
 const ESSENTIAL_IDLE_MS = Number(/const ESSENTIAL_ASSET_IDLE_MS = (\d+);/.exec(SW_SOURCE)?.[1]);
-const scaledEssentialTimer = { setTimeout: (cb, ms, ...a) => setTimeout(cb, ms === ESSENTIAL_IDLE_MS ? 30 : ms, ...a) };
+const essentialFired = { n: 0 };
+const scaledEssentialTimer = { setTimeout: (cb, ms, ...a) => ms === ESSENTIAL_IDLE_MS
+  ? setTimeout(() => { essentialFired.n++; cb(...a); }, 30)
+  : setTimeout(cb, ms, ...a) };
 function stallingFetch(mode, seen) {
   const ordinary = installFetch();
   return (request, init) => {
@@ -3274,9 +3285,9 @@ for (const mode of ["request", "body"]) {
   test(`a stalled essential ${mode} rejects the install within the idle bound (#7520 2a)`, { timeout: 5000 }, async () => {
     const seen = {}, posted = [];
     const h = createHarness({ fetchImpl: stallingFetch(mode, seen), globals: scaledEssentialTimer, posted });
-    const t0 = Date.now();
+    essentialFired.n = 0;
     await assert.rejects(h.lifecycleEvent("install").done(), /Unable to precache essential asset: js\/game\.js\?v=321/);
-    assert.ok(Date.now() - t0 < 2000, `rejected after ${Date.now() - t0} ms`);
+    assert.ok(essentialFired.n >= 1, "the essential idle bound fired the rejection (#11388: counted, not timed)");
     assert.equal(seen.signal && seen.signal.aborted, true, "the stalled fetch is aborted, not left open");
     assert.equal(h.skipped, 0, "a failed install never skips waiting");
     await settle();
