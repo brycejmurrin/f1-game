@@ -6790,6 +6790,8 @@ test("menu player and cockpit preparation reuse the real race mesh keys", () => 
   const carDecalNum = (t, c) => c.num;
   const putBoundedMesh = (cache, order, key, make) => cache[key] || (cache[key] = make());
   const carDetail = () => ({ player: 0, rival: 0, hero: false, key: "" });   // desktop detail: HIGH (CarGeometry.detailFor 0)
+  let _bbKey = "", _bbId = null, _bbVk = null, _bbNum = null, _bbLid = null, _bbTeam = null;   // playerBodyMesh: memoised key + hoisted factory (#11367)
+  const buildPendingPlayerBody = eval("(function(){" + fnBody(read("js/car/car-draw.js"), "buildPendingPlayerBody") + "})");
   const body = eval("(function(team, car, visualKey = playerVisualKey){" + fnBody(read("js/car/car-draw.js"), "playerBodyMesh") + "})");
   // cockpitBodyMesh memoises its key on the last inputs and builds through a hoisted factory.
   let _cbFinish = -1, _cbTeam = null, _cbId = null, _cbVk = null, _cbHalo = null, _cbBody = null, _cbBs = null, _cbNum = null, _cbKey = "", _cbShKey = "", _cbParts = null;
