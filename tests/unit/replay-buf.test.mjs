@@ -823,6 +823,25 @@ for (const change of ["mode", "debug identity", "debug pose", "photo pose", "fol
   assert.equal(JSON.stringify([G.camMode, G.dbgCam, photoState.cam, G.player, api.status().scrubT]), expected, "finally preserves newer owner and scrub state");
 });
 
+test("#11403 F1: a contact sheet whose restore seek throws still leaves the dock not busy", async () => {
+  // The capture's three seeks reset the follow camera; the 4th (the finally's restore) throws.
+  let follows = 0, calls = 0; const warned = [];
+  const R = boot(undefined, {
+    Log: { info() {}, debug() {}, warn(...a) { warned.push(a[1]); }, enabled() { return false; } },
+    CamFeel: { resetFollow() { if (++follows === 4) throw new Error("restore failed"); }, resetFreeLook() {}, resetLatch() {} },
+    PhotoStudio: { async contactSheet(ts, seek) { calls++; for (const t of ts) seek(t); return true; } } });
+  const field = cars(1), G = { cars: field, player: field[0], paused: true, camMode: 3, dbgCam: null };
+  const api = R.create(G); api.reset(field);
+  for (let t = 0; t <= 4; t++) { field[0].px = t; api.sample(t, field); }
+  api.pushTag("spin", 2, 0); api.beginScrub(false); api.apply(3);
+  assert.equal(await api.contactSheet(0), true);
+  assert.ok(warned.includes("Contact sheet restore failed"), "the restore failure is logged, not thrown");
+  assert.equal(api.togglePlay(), true, "play is enabled again: the dock is not busy");
+  api.togglePlay();
+  assert.equal(await api.contactSheet(0), true, "a second capture can start");
+  assert.equal(calls, 2);
+});
+
 test("obsolete contact sheet cannot clear a reopened scrub's new capture busy state", async () => {
   const jobs = []; const R = boot(undefined, { PhotoStudio: { contactSheet(_times, seek, cancelled) {
     seek(1); return new Promise((resolve) => jobs.push({ resolve, cancelled }));
