@@ -175,6 +175,13 @@ const GarageExperience = (function () {
     const a = achievementsOf(ctx);
     return a ? [a.facility, a.wins, a.podiums, a.titles].join(":") : "-";
   }
+  // What buildFacility reads (facility, wins): the room's GEOMETRY key. A podium or
+  // title only repaints the career board, through careerKey in the live key (#11203 h3).
+  function geomKey(ctx) {
+    const a = achievementsOf(ctx);
+    return a ? [a.facility, a.wins].join(":") : "-";
+  }
+  const careerActive = (ctx) => !!achievementsOf(ctx);
 
   function buildFacility(g, liv, ctx) {
     const a = achievementsOf(ctx);
@@ -209,5 +216,5 @@ const GarageExperience = (function () {
     c.fillText(a.wins + " WINS · " + a.podiums + " PODIUMS · " + a.titles + " TITLES", 256, 365, 490);
   }
 
-  return Object.freeze({ clock, isNight, homeShot, homeSession, canOrbit, freePane, fitHome, statsOf, compare, partSummary, careerKey, buildFacility, paintCareer });
+  return Object.freeze({ clock, isNight, homeShot, homeSession, canOrbit, freePane, fitHome, statsOf, compare, partSummary, careerKey, geomKey, careerActive, buildFacility, paintCareer });
 })();

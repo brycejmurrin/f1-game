@@ -28,7 +28,7 @@ const FLAGS = {
   Brazil: ["h", "#009c3b", "#ffdf00", "#009c3b"], Canada: ["v", "#ff0000", "#fff", "#ff0000"],
   China: ["h", "#de2910", "#de2910"], France: ["v", "#0055a4", "#fff", "#ef4135"],
   Germany: ["h", "#000", "#dd0000", "#ffce00"], Hungary: ["h", "#ce2939", "#fff", "#477050"],
-  India: ["h", "#ff9933", "#fff", "#138808"], Italy: ["v", "#009246", "#fff", "#ce2b37"], Japan: ["h", "#fff", "#bc002d", "#fff"],
+  India: ["h", "#ff9933", "#fff", "#138808"], Italy: ["v", "#009246", "#fff", "#ce2b37"], Japan: ["h", "#fff", "#fff"],
   Malaysia: ["h", "#cc0001", "#fff", "#cc0001", "#fff"], Mexico: ["v", "#006847", "#fff", "#ce1126"],
   Monaco: ["h", "#ce1126", "#fff"], Netherlands: ["h", "#ae1c28", "#fff", "#21468b"],
   Portugal: ["v", "#006600", "#ff0000", "#ff0000"], Qatar: ["v", "#fff", "#8a1538", "#8a1538", "#8a1538"],
@@ -98,7 +98,11 @@ function paintLive(cv, team, liv, ctx) {
   const pack = liv && liv.sponsors && LiveryTex.SPONSOR_PACKS && LiveryTex.SPONSOR_PACKS[liv.sponsors];
   const teamNames = pack || (LiveryTex.SPONSORS && LiveryTex.SPONSORS[team.id]) || ["APEX 26", "PIT LANE", "PADDOCK", "GRID"];
   for (let i = 0; i < teamNames.length && names.length < 4; i++) if (names.indexOf(teamNames[i]) < 0) names.push(teamNames[i]);
-  for (let b = 0; b < 2; b++) {
+  // An active career's board (GarageExperience.paintCareer) owns L_BANNER[1], the
+  // +X wall banner, and paints over it after us: skip it here so it is not painted
+  // twice, and names[2..3] give way to the research tally on purpose (#11203 h2).
+  const nb = typeof GarageExperience !== "undefined" && GarageExperience.careerActive(ctx) ? 1 : 2;
+  for (let b = 0; b < nb; b++) {
     const R = L_BANNER[b];
     ctx2.fillStyle = b ? "#eef0f3" : css(scale(c1, 0.55)); ctx2.fillRect(R.x, R.y, R.w, R.h);
     ctx2.fillStyle = b ? css(scale(c1, 0.75)) : "#f2f3f5";
