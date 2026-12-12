@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { main, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, blockTriggers, REAP_SESSIONS, COUNT_FIRST,
+import { main, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, messageTarget, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, blockTriggers, REAP_SESSIONS, COUNT_FIRST,
   adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
   BRIEF_HEADER, STEWARD_LINE, SURVEY_LINE, LEDGER_END, SHEPHERD_LINE, SENTINEL_LINE, SHIP_LINE, surveyLine, SURVEY_OUTPUT, WRITE_PROBE_LINE, isSurvey, isSentinel, isShepherd, roleTitle, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
   REPO_URL, EXTRA_ALLOWED_TOOLS, admitArg, admitRefusal, isIntakeTask, attendedPaths, syncMessage, liveSync, watchLine, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests } from "../../tools/ci/brief.mjs";
@@ -1475,12 +1475,12 @@ test("#10551: lint refuses a literal orchestrator session on a line a patch adde
 test("render --grant/--grant-at writes the ASK line; --stop, --stop-at and --report set theirs; the output passes lint", () => {
   const run = (spec, argv) => { const out = []; const rc = main(["render", "--spec", "s", "--no-dup", "--no-hold", ...argv], { log: (l) => out.push(l), read: () => JSON.stringify(spec), now: () => NOW }); return [rc, out.join("\n")]; };
   const noAsk = { ...SPEC, ask: undefined, askAt: undefined };
-  const [rc, text] = run(noAsk, ["--grant", "launch workers on everything ready", "--grant-at", "now", "--stop", "a ratchet blocks you: send the numbers", "--stop-at", "start+120k", "--report", "blocked | land added (PR open; GitHub merges)"]);
+  const [rc, text] = run(noAsk, ["--grant", "launch workers on everything ready", "--grant-at", "now", "--stop", "a ratchet blocks you: send the numbers", "--stop-at", "start+120k", "--report", "blocked | land added (PR open; GitHub merges)", "--account", "w-i"]);
   assert.equal(rc, 0, text);
   assert.equal(lineOf(text, "ASK"), `ASK (Bryce's grant, 2026-12-03 12:00Z): "launch workers on everything ready"`);
   assert.equal(lineOf(text, "STOP AND TELL ME:"), "STOP AND TELL ME: a ratchet blocks you: send the numbers");
   assert.equal(lineOf(text, "STOP AT:"), "STOP AT: start+120k");
-  assert.equal(lineOf(text, "MESSAGE ME ONLY WHEN:"), `MESSAGE ME ONLY WHEN: blocked, land added (PR open; GitHub merges) (send_message to ${MESSAGE_TARGET})`);
+  assert.equal(lineOf(text, "MESSAGE ME ONLY WHEN:"), `MESSAGE ME ONLY WHEN: blocked, land added (PR open; GitHub merges) (send_message to ${messageTarget("w-i")})`, "--account names the launching account (#11418 m2)");
   assert.equal(splitLaunch(text).brief.match(/\bsession_[A-Za-z0-9]{6,}/), null, "the sent text names no literal session: the MESSAGE line needs no hand patch");
   assert.deepEqual(lintBrief(splitLaunch(text).brief, { now: NOW }), [], "render's output is final: it passes lint as is");
   assert.equal(run(noAsk, ["--grant", "x", "--grant-at", "2026-12-01 09:00Z"])[1].split("\n").find((l) => l.startsWith("ASK")), `ASK (Bryce's grant, 2026-12-01 09:00Z): "x"`, "a given time prints as given");
@@ -1543,4 +1543,37 @@ test("ownedLine stops at the first sentence end: prose after the list adds no ba
   ]);
   assert.equal(ownedLine("Files (OWNED): `a/b.mjs` (e.g. `a/c.mjs` too)"), "`a/b.mjs` (e.g. `a/c.mjs` too)", "a lowercase continuation is not a sentence end");
   assert.equal(ownedLine("Files (OWNED): `a/b.Mjs`, `c/d.mjs`."), "`a/b.Mjs`, `c/d.mjs`.", "a dot inside backticks or at the end cuts nothing");
+});
+
+// ── #11418 m1: a `Not owned` line never folds its tests into OWNED ──
+test("specFromIssue: OWNED leaves out the tests a Not owned line names (#11418 m1)", () => {
+  // Real paths (docs-integrity reads backticked paths in source): the Not owned one stands for the issue's `x.test.mjs`.
+  const body = "Fix the thing.\n\nFiles (OWNED): `tools/ci/brief.mjs`, `tests/unit/brief.test.mjs`\nNot owned: `tests/unit/brief-r2.test.mjs`\nSee also `tests/unit/assert-match-ratchet.test.mjs`.\n";
+  const r = specFromIssue(ISSUE(11400, body), { tip: TIP, skills: SKILLS });
+  assert.ok(r.spec, JSON.stringify(r));
+  assert.deepEqual(r.spec.owned, ["tools/ci/brief.mjs", "tests/unit/brief.test.mjs", "tests/unit/assert-match-ratchet.test.mjs"], "the Not owned test stays out");
+  const inline = specFromIssue(ISSUE(11401, "Files (OWNED): `tools/ci/brief.mjs`; not owned (sibling): `tests/unit/brief-r2.test.mjs`\n"), { tip: TIP, skills: SKILLS });
+  assert.deepEqual(inline.spec.owned, ["tools/ci/brief.mjs"], "a label mid-line cuts the rest of that line");
+});
+
+// ── #11418 m2: the brief names the launching account; send/orchestrator route by --account ──
+test("renderBrief writes the spec's account into the MESSAGE line; send --account routes that account's newest block (#11418 m2)", () => {
+  assert.equal(lineOf(renderBrief({ ...SPEC, account: "h-2026-12-12" }), "MESSAGE ME ONLY WHEN:"), `MESSAGE ME ONLY WHEN: ${DEFAULT_REPORT.join(", ")} (send_message to the session \`node tools/ci/brief.mjs send orchestrator --account h-2026-12-12 "<msg>"\` prints)`);
+  assert.equal(messageTarget(""), MESSAGE_TARGET, "no account: the bare route");
+  assert.equal(messageTarget("x y`"), MESSAGE_TARGET, "a key that is not a plain token is never written into a command");
+  const j = JSON.parse(read("tests/data/fleet-roles.json"));
+  assert.ok(j.accounts["h-2026-12-12"] && j.default !== "h-2026-12-12", "fixture: h-2026-12-12 is a non-default account");
+  const blk = (session, account, at) => `\`\`\`orchestrator\nsession: ${session}\naccount: ${account}\nenv-role: orchestrator\ntriggers: trig_a\nat: ${at}\n\`\`\`\n`;
+  // The default account's block is the newest overall: an unscoped caller (env {}) would land there.
+  const texts = [blk("session_hOld", "h-2026-12-12", "2026-12-12T01:00:00Z"), blk("session_hNew", "h-2026-12-12", "2026-12-12T02:00:00Z"), blk("session_dflt", j.default, "2026-12-12T03:00:00Z")];
+  const run = (argv) => { const out = []; const code = main(argv, { log: (l) => out.push(l), env: {}, api: (q) => (q.includes("/comments") ? { json: texts.map((body, i) => ({ id: i + 1, body, user: { login: "brycejmurrin" } })) } : { json: { comments: texts.length } }) }); return { code, out }; };
+  const sent = run(["send", "orchestrator", "--account", "h-2026-12-12", "x"]);
+  assert.equal(sent.code, 0, sent.out.join("\n"));
+  assert.equal(sent.out[0], "session_hNew", "that account's newest block, not the default's newer one");
+  assert.equal(sent.out[2], "x", "the message is x: the flag and its value are not part of it");
+  assert.equal(run(["send", "orchestrator", "x"]).out[0], "session_dflt", "without --account, env {} keeps the default account");
+  assert.equal(run(["orchestrator", "--account", "h-2026-12-12"]).out[0], "session_hNew");
+  const bad = run(["send", "orchestrator", "--account", "nobody", "x"]);
+  assert.equal(bad.code, 3);
+  assert.equal(bad.out[0], `= brief cannot-judge — account "nobody" is not in tests/data/fleet-roles.json (${Object.keys(j.accounts).join(" | ")})`);
 });
