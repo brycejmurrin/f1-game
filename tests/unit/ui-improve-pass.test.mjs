@@ -306,6 +306,23 @@ test("Practice brief is one row on the compact phone card", () => {
   assert.equal(decl(rules, `${card} #practice-brief .set-row`, "flex-wrap"), "nowrap");
 });
 
+// #11110: caps truncated "⛈ STORM" (Race Setup, 7.25rem max) and FREE PRACTICE
+// (the brief's 28rem row in @layer overlays, which outranks select.css).
+test("Race Setup and Practice GOAL selects floor their width instead of capping it", () => {
+  // The base rule (it comes later at equal specificity), not the narrow-sheet @container one.
+  const base = rulesFor(css("css/race-setup.css"), "#rs-body .set-row > div > select")
+    .find((r) => !r.context.some((c) => /@container/.test(c)));
+  assert.equal(base.decls.get("min-width"), "7.25rem", "7.25rem is the floor");
+  assert.equal(base.decls.get("width"), "auto", "a native select's auto width is its longest option");
+  assert.equal(base.decls.get("max-width"), "100%", "no fixed cap under the longest emoji label");
+  const ex = css("css/experience.css");
+  const card = '#sel-inner[data-density="compact"]:not([data-shape="tall"]) #practice-brief .set-row';
+  assert.equal(decl(ex, card, "max-width"), "none", "the compact brief row is not capped at 28rem");
+  assert.equal(decl(ex, card, "margin-top"), "0");
+  // FREE PRACTICE is ~7.2em of 16px caps + padding; the floor scales with the type.
+  assert.equal(decl(ex, `${card} > div > select`, "min-width"), "9.5em");
+});
+
 // #5890: opened while the circuit file loads, the detail read "0 turns" and never repainted.
 test("CIRCUIT DETAIL repaints when its circuit file arrives, if still open on that circuit", async () => {
   let land;
