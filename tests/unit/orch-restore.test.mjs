@@ -10,6 +10,10 @@ import {
 } from "../../tools/ci/orch-restore.mjs";
 import { lintRoutine, scratchPaths, expandBraces, main as briefMain } from "../../tools/ci/brief.mjs";
 import { playbookWarning, PLAYBOOK_MAX_BYTES } from "../../tools/ci/status-board.mjs";
+// Hermetic: restore picks an account from APEX_ACCOUNT / APEX_ORCH_ENV (lib/roles.mjs blockScope), which an
+// orchestrator container sets; the fixtures are the default account's. Each test file is its own process.
+delete process.env.APEX_ACCOUNT;
+delete process.env.APEX_ORCH_ENV;
 import { ROOT } from "../helpers/root.mjs";
 
 const url = (id) => `https://github.com/brycejmurrin/f1-game/issues/1780#issuecomment-${id}`;
@@ -160,4 +164,15 @@ test("the retired legacy startup flag is a usage error with no Board read (#1073
     assert.equal(logs[0].startsWith("usage: node tools/ci/brief.mjs "), true);
     assert.equal(logs[0].indexOf("assert-current"), -1, "the retired flag is gone from USAGE");
   }
+});
+
+test("parallel orchestrators: restore reads this account's newest block only (2026-12-12)", () => {
+  const j = JSON.parse(fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), "../data/fleet-roles.json"), "utf8"));
+  const other = Object.keys(j.accounts).find((k) => k !== j.default);
+  const blk = (session, account, at) => `\`\`\`orchestrator\nsession: ${session}\naccount: ${account}\nenv-role: orchestrator\ntriggers: none\nat: ${at}\n\`\`\``;
+  const user = { login: "brycejmurrin" };
+  const comments = [{ id: 1, user, body: blk("session_mine", other, "2026-12-12T01:00:00Z") }, { id: 2, user, body: blk("session_theirs", "brycejmurrin", "2026-12-12T02:00:00Z") }];
+  assert.equal(newestRotation(comments).block.session, "session_theirs", "no scope: the newest of all");
+  assert.equal(newestRotation(comments, { key: other, json: j }).block.session, "session_mine");
+  assert.equal(newestRotation(comments, { key: j.default, json: j }).block.session, "session_theirs");
 });

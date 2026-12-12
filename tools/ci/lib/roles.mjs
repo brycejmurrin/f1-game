@@ -192,6 +192,31 @@ export function routableBlocks(texts, { authors = null, roles = null, logins = B
   return { blocks: kept, skipped };
 }
 
+/** Which account a block belongs to (Scoped orchestration, 2026-12-10: one orchestrator per Claude account may run in
+ *  parallel, Bryce 2026-12-12 "so we can run in parallel"). Its `account:` when that is a fleet-roles account key, else
+ *  the file's `default`: every block before 2026-12-12 carries the GitHub login, and they are all the default
+ *  account's. Pure. */
+export function blockAccount(b, j) {
+  const accts = j?.accounts || {};
+  return Object.hasOwn(accts, String(b?.account || "")) ? b.account : String(j?.default || "");
+}
+
+/** The scope a block reader routes within: the account `pickAccount` resolves (`--account`, APEX_ACCOUNT, APEX_ORCH_ENV,
+ *  the default) and the fleet-roles JSON. `{ key: null }` (no filter) when the file is unreadable or flat. */
+export function blockScope({ file = ROLES_FILE, account = "", env = process.env } = {}) {
+  try {
+    const json = JSON.parse(fs.readFileSync(file, "utf8"));
+    return { key: pickAccount(json, { account, env })?.key || null, json };
+  } catch { return { key: null, json: null }; }
+}
+
+/** The blocks of the scope's account, so one account's orchestrator never routes another account's workers, restores
+ *  its state or reaps its routines (an id from one account is "not found" on the other). A null scope keeps all. Pure. */
+export function scopeBlocks(blocks, scope) {
+  if (!scope?.key || !scope.json?.accounts) return [...(blocks || [])];
+  return (blocks || []).filter((b) => blockAccount(b, scope.json) === scope.key);
+}
+
 /** The newest block: the latest `at`, ties to the later one in the texts. Pure. */
 export function newestBlock(blocks) {
   let best = null;

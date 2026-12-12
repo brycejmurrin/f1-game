@@ -5,6 +5,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { main as ship, watchSend, reviewLine, handoffReview, reviewCovers } from "../../tools/ci/ship-pr.mjs";
 import { main as brief } from "../../tools/ci/brief.mjs";
+// Hermetic: brief's block readers pick an account from APEX_ACCOUNT / APEX_ORCH_ENV (lib/roles.mjs blockScope), which an
+// orchestrator container sets; the fixtures are the default account's. Each test file is its own process.
+delete process.env.APEX_ACCOUNT;
+delete process.env.APEX_ORCH_ENV;
 import { planHash } from "../../tools/ci/ready-gate.mjs";
 
 const HEAD = "abcdef1234567890".padEnd(40, "0");
