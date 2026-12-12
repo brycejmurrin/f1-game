@@ -22,10 +22,11 @@ export function parseTurns(src) {
   return m[1].split(",").map((s) => s.trim()).filter(Boolean).map(Number);
 }
 
-/** { turnNumber: name } from a corner-names JSON ({ names: { Name: [n, …] } }). */
+/** { turnNumber: name } from a corner-names JSON ({ names: { Name: n | [n, …] } }); both value forms ship
+ *  (corner-frames.cjs documents them), so a scalar is one turn. */
 export function nameMap(json) {
   const out = {};
-  for (const [name, nums] of Object.entries((json && json.names) || {})) for (const n of nums) out[n] = name;
+  for (const [name, nums] of Object.entries((json && json.names) || {})) for (const n of [].concat(nums)) out[n] = name;
   return out;
 }
 
