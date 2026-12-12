@@ -39,11 +39,18 @@ const DataRealRace = (function () {
     // transport's FIFO that every other tab would wait behind (15 s timeouts and
     // 10–60 s 429 backoffs); drop them (showTab cancels this tab BEFORE it starts
     // the next tab's load). Idle cancel must not abort another tab's work.
-    function cancel() {
+    function cancel() { abandon({ keepTraces: true }); }
+    // The one abandon-download reset (cancel, a picker change, a refreshed
+    // script): drop queued requests, bump both generations, clear the download
+    // state. A complete recording survives unless the caller replaces the script.
+    function abandon({ keepTraces }) {
       if (loading || bodyFetch) F1API.cancelAll();
       bodyFetch = 0;
       refreshing = null;
-      ++bodyGen; ++requestGen; loading = null; queuedGo = null; replayUi = null; driveAction = null; traceError = "";
+      ++bodyGen; ++requestGen;
+      loading = queuedGo = replayUi = driveAction = null;
+      traceError = "";
+      if (!keepTraces) traces = null;
       releaseIncomplete();
     }
     function releaseIncomplete() { partialTraces = null; if (traces && !traces.complete) traces = null; }
@@ -104,13 +111,8 @@ const DataRealRace = (function () {
     function renderBody(meta, body) {
       // A picker change abandons the old session's download: drop its queued
       // OpenF1 requests, or the new session's bodies wait behind them (#7315).
-      if (loading || bodyFetch) F1API.cancelAll();
-      bodyFetch = 0;
-      refreshing = null;
-      ++requestGen;
-      releaseIncomplete();
-      loading = null; queuedGo = null; replayUi = null; driveAction = null; traceError = "";
-      const myGen = ++bodyGen;
+      abandon({ keepTraces: true });
+      const myGen = bodyGen;
       clear(body);
       if (!meta || meta.sessionKey == null) { body.appendChild(emptyMsg(NO_RACE_MSG)); return; }
       const slot = el("div");
@@ -204,11 +206,11 @@ const DataRealRace = (function () {
         updateReplayRow();
         if (go) go(traces);
       });
-      const cancel = mk("CANCEL DOWNLOAD", "Cancel the real positions download", () => {
+      const cancelBtn = mk("CANCEL DOWNLOAD", "Cancel the real positions download", () => {
         requestGen++; loading = null; queuedGo = null; traceError = "Download cancelled. RETRY keeps the cars already loaded.";
         F1API.cancelAll(); updateReplayRow();
       });
-      replayUi = { script, slot, state, coverage, coverageBody, progress, load, highlights, full, partialWatch, cancel };
+      replayUi = { script, slot, state, coverage, coverageBody, progress, load, highlights, full, partialWatch, cancelBtn };
       updateReplayRow();
       const generation = requestGen;
       if (!have && !loading) traceGet(script.sessionKey, script).then((hit) => {
@@ -240,7 +242,7 @@ const DataRealRace = (function () {
       u.partialWatch.hidden = !!busy || !queuedGo || !failed.length;
       u.load.textContent = queuedGo && !busy ? "RETRY AND WATCH" : tr && !failed.length && gaps ? "REFRESH POSITIONS · ABOUT 60 MB" : traceError || failed.length ? "RETRY POSITIONS" : "LOAD POSITIONS";
       u.load.setAttribute("aria-label", tr && !failed.length && gaps ? "Refresh all real positions, about 60 megabytes; the previous recording remains available if refresh fails" : u.load.textContent + " — real positions of every car");
-      u.highlights.disabled = u.full.disabled = !!loading; u.cancel.hidden = !busy;
+      u.highlights.disabled = u.full.disabled = !!loading; u.cancelBtn.hidden = !busy;
     }
     function loadTraces(script, slot, then, refresh = false) {
       if (loading) {
@@ -548,12 +550,7 @@ const DataRealRace = (function () {
         token.show(true);
         scriptFor(script.sessionKey, true, current).then((next) => {
           if (!current()) return;
-          refreshing = null;
-          ++bodyGen; ++requestGen;
-          if (loading || bodyFetch) F1API.cancelAll();
-          bodyFetch = 0;
-          loading = queuedGo = traces = replayUi = driveAction = null;
-          releaseIncomplete(); traceError = "";
+          abandon({ keepTraces: false });   // the new script replaces the old recording too
           slot.textContent = ""; paint(next, slot);
         }, () => {
           if (!current()) return;
@@ -574,6 +571,7 @@ const DataRealRace = (function () {
     }
 
     return { loadRealRace, scriptFor, jumpIn, watch, loadTraces, cancel,
+             _resetState: () => ({ loading, bodyFetch, refreshing, queuedGo, replayUi, driveAction, traceError, partialTraces, traces, bodyGen, requestGen }),
              traces: () => traces, positionsSettled: () => traceWork, setTraces: (tr) => { traces = tr || null; return traces; },
              setDistance: (f) => { distance = DISTANCES.includes(f) ? f : 1; return distance; },
              setStartLap: (n) => { startLap = Math.max(1, n | 0); return startLap; },
