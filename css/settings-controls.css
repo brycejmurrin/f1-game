@@ -620,7 +620,7 @@ body[data-density="compact"] #pmsettings-inner .pm-groups .set-row > div > butto
 :is(#pmsettings-inner .pm-group) details > summary::after,
 #rs-body details > summary::after { content: none; }
 :is(#pmsettings-inner .pm-group) details > summary::before,
-#rs-body details > summary::before { content: "\25BE"; }
+#rs-body details > summary::before { content: "\25BE"; margin-inline-end: 0.45em; }   /* G537: a gap before the label (#11132) */
 :is(#pmsettings-inner .pm-group) details[open] > summary::before,
 #rs-body details[open] > summary::before { content: "\25B4"; }
 :is(#pmsettings-inner .pm-group) details > summary,
