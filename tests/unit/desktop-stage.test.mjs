@@ -82,7 +82,14 @@ test("default desktop stages must match HEAD while explicit overrides stay inten
   const prior = process.env.APEX_SITE_DIR;
   delete process.env.APEX_SITE_DIR;
   try {
+    // No version.json anywhere (no dist-site, no artifacts/site): refused, never a bare dist-site path.
+    assert.throws(() => resolveSiteDir(desktop, { head }),
+      (e) => e.code === "APEX_SITE_UNSTAGED" && /no staged site.*npm run stage/.test(e.message));
     fs.mkdirSync(dist, { recursive: true });
+    fs.writeFileSync(path.join(dist, "index.html"), `<meta name="apex-sha" content="${head}">`);
+    assert.throws(() => resolveSiteDir(desktop, { head }), /no staged site/, "a dist-site without version.json is unstaged");
+    const { extraResourcesSiteFrom } = createRequire(import.meta.url)("../../desktop/lib/site.cjs");
+    assert.equal(extraResourcesSiteFrom(desktop), "dist-site", "the builder config stays loadable unstaged");
     fs.writeFileSync(path.join(dist, "version.json"), '{"build":321}');
     for (const stamp of ["", "b".repeat(40)]) {
       fs.writeFileSync(path.join(dist, "index.html"), `<meta name="apex-sha" content="${stamp}">`);
