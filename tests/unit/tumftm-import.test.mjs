@@ -19,7 +19,7 @@ import {
   decimate, rowsToDesign, racelineOffsets, fileEnvelope, widthZones,
   syntheticOvalCsv, syntheticRacelineCsv, seedFrom,
 } from "../../tools/lib/tumftm.mjs";
-import { main as tumftmMain } from "../../tools/track/tumftm-import.mjs";
+import { main as tumftmMain, fetchText } from "../../tools/track/tumftm-import.mjs";
 import { bootEditor } from "../helpers/editor-vm.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
@@ -115,6 +115,17 @@ test("fileEnvelope carries LGPL attribution and the designer format key", () => 
 test("seedFrom is stable", () => {
   assert.equal(seedFrom("NORISRING"), seedFrom("NORISRING"));
   assert.notEqual(seedFrom("A"), seedFrom("B"));
+});
+
+test("fetchText passes an abort signal so one hung connection cannot stall --fetch-missing (#11443 T13)", async () => {
+  let seen;
+  const body = await fetchText("https://example.invalid/x.csv", async (url, init) => {
+    seen = { url, init };
+    return { ok: true, status: 200, text: async () => "csv" };
+  });
+  assert.equal(body, "csv");
+  assert.equal(seen.url, "https://example.invalid/x.csv");
+  assert.ok(seen.init?.signal instanceof AbortSignal, "fetch got no signal in its init argument");
 });
 
 test("CLI --help / --list / --self-check exit cleanly", async () => {

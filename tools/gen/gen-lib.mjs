@@ -218,6 +218,7 @@ export function ensureFile(abs, content) {
   fs.mkdirSync(path.dirname(abs), { recursive: true });
   const tmp = `${abs}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, content);
-  fs.renameSync(tmp, abs);
+  // A failed rename (target is a directory, EXDEV, EPERM) must not leave the tmp beside the target (#11444 G5).
+  try { fs.renameSync(tmp, abs); } catch (e) { fs.rmSync(tmp, { force: true }); throw e; }
   return current === null ? "missing" : "stale";
 }

@@ -17,7 +17,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { createHash, webcrypto } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { binaryIntegrity, stampIntegrity, fullPhrases, phrases, recordClips, parseCli, publishFiles, checkPrior } from "../../tools/gen/voicepack.mjs";
+import { binaryIntegrity, stampIntegrity, fullPhrases, phrases, recordClips, parseCli, publishFiles, checkPrior, RUNS, deadRuns } from "../../tools/gen/voicepack.mjs";
 import { writeCorpus } from "../../tools/gen/voice-corpus.mjs";
 import { SAMPLES, requestFor } from "../../tools/gen/voice-audition.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
@@ -1855,4 +1855,10 @@ test("#10911 G188: only a recorded line that actually plays retires the announce
   assert.equal(hit.v.say("BOX BOX BOX", 5, "info"), true);
   assert.equal(stops, 1, "a recorded radio line retires the intro before it plays");
   hit.v.stop();
+});
+
+test("every RUNS file yields at least one card literal for its channel; a dead entry fails (#11446)", () => {
+  assert.deepEqual(deadRuns(), [], "a RUNS file that yields no card literal is scanned for nothing: drop it");
+  assert.deepEqual(deadRuns({ ...RUNS, control: [...RUNS.control, "js/race/sporting-regs.js"] }),
+    ["control: js/race/sporting-regs.js"]);
 });

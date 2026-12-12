@@ -91,3 +91,11 @@ test("an option-shaped or malformed ref is refused (plan, merge-surveyor, survey
   assert.equal(sc.stderr.split("\n")[0], 'surveyor-scope: not a safe git ref "--upload-pack=x" (a leading dash or a malformed ref name)');
   assert.equal(sc.stdout, "", "git diff never ran");
 });
+
+test("-h is help: exit 0 with the usage line (#11442)", () => {
+  for (const flag of ["-h", "--help"]) {
+    const r = run(flag);
+    assert.equal(r.status, 0, `${flag}: ${r.stderr}`);
+    assert.equal(r.stderr, "usage: merge-surveyor.mjs <circuit-id> <base-sha> <surveyor-branch> [--dry-run] [--keep-worktree]\n");
+  }
+});

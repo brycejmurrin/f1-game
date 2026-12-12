@@ -26,6 +26,7 @@ import {
 } from "../../tools/check/i18n-lint.mjs";
 import {
   extractMessageCalls,
+  jsCallSiteDefaults,
   readStringLiteral,
   deadLocaleKeys,
   generate,
@@ -285,4 +286,24 @@ test("htmlSectionById returns the whole element, past nested closing tags", () =
   assert.equal(chunk, "<p>Kept</p><div><span>inner</span></div>Bare tail",
     "the whole inner HTML, past the first nested </…>, up to the element's own close");
   assert.equal(htmlSectionById(html, "absent"), null);
+});
+
+test("gen-locales: two call sites giving one key different English defaults fail, naming both files (#11446)", () => {
+  const tmp = mkTmpDir("apex-locale-conflict-");
+  const A = ["js", "ui", "a.js"].join("/"), B = ["js", "ui", "b.js"].join("/");
+  fs.mkdirSync(path.join(tmp, "js", "ui"), { recursive: true });
+  fs.writeFileSync(path.join(tmp, A), 'I18n.t("menu.go", "GO");\n');
+  fs.writeFileSync(path.join(tmp, B), 'I18n.t("menu.go", "START");\n');
+  assert.throws(() => jsCallSiteDefaults(tmp), (e) => {
+    assert.deepEqual(e.conflicts, [{ key: "menu.go", first: { value: "GO", file: A }, second: { value: "START", file: B } }]);
+    assert.ok(e.message.includes(A) && e.message.includes(B), "the error names both files");
+    return true;
+  });
+  // The same default twice is no conflict.
+  fs.writeFileSync(path.join(tmp, B), 'I18n.t("menu.go", "GO");\n');
+  assert.deepEqual(jsCallSiteDefaults(tmp).get("menu.go"), { value: "GO", file: A });
+});
+
+test("gen-locales: the live js/ tree has no conflicting English defaults", () => {
+  assert.ok(jsCallSiteDefaults(ROOT).size > 0);
 });

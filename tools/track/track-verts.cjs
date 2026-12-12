@@ -35,34 +35,52 @@ function dump() {
   return out;
 }
 
-// --help and a typo'd flag answer before the 40-circuit build (#1708).
-// Node >= 22.12 loads the shared ESM parser through require().
-const { exitIfHelp, parseFlags } = require("../lib/cli-args.mjs");
-const argv = process.argv.slice(2);
-exitIfHelp(argv, `usage: node tools/track/track-verts.cjs [--diff before.json]
-  Dumps per-circuit props/road/terrain vertex counts and model diagnostics as JSON;
-  --diff compares against an earlier dump and exits 1 when any circuit changed.`);
-const F = parseFlags(argv, ["--diff"]);
-const stray = argv.filter((a) => !a.startsWith("-") && a !== F.flag("--diff"));
-if (stray.length || (F.has("--diff") && !F.flag("--diff"))) {
-  console.error(F.has("--diff") && !F.flag("--diff") ? "track-verts: --diff needs a file (--diff before.json)"
-    : `track-verts: takes no positional arguments (got ${stray.join(" ")})`);
-  process.exit(1);
-}
-const diffFile = F.flag("--diff");
-if (diffFile) {
-  const before = JSON.parse(fs.readFileSync(diffFile, "utf8"));
-  const after = dump();
+/** Compare two dumps: NEW (head only), GONE (baseline only), DIFF (a count moved).
+ * Pure, so a test can feed it a baseline holding an extra id (#11442). */
+function diffDumps(before, after) {
   const keys = ["props", "road", "terrain", "suppressed", "invalid", "unsafe", "total"];
+  const lines = [];
   let moved = 0;
   for (const id of Object.keys(after)) {
     const a = before[id], b = after[id];
-    if (!a) { console.log(`NEW  ${id}`); moved++; continue; }
+    if (!a) { lines.push(`NEW  ${id}`); moved++; continue; }
     const d = keys.filter((k) => a[k] !== b[k]).map((k) => `${k} ${a[k]}->${b[k]}`);
-    if (d.length) { console.log(`DIFF ${id.padEnd(13)} ${d.join("  ")}`); moved++; }
+    if (d.length) { lines.push(`DIFF ${id.padEnd(13)} ${d.join("  ")}`); moved++; }
   }
-  console.log(`\n${moved}/${Object.keys(after).length} circuit(s) changed`);
-  process.exit(moved ? 1 : 0);
-} else {
-  console.log(JSON.stringify(dump(), null, 1));
+  // A circuit removed since the baseline is a change too, never a silent pass.
+  for (const id of Object.keys(before)) {
+    if (!(id in after)) { lines.push(`GONE ${id}`); moved++; }
+  }
+  const total = new Set([...Object.keys(before), ...Object.keys(after)]).size;
+  lines.push(`\n${moved}/${total} circuit(s) changed`);
+  return { lines, moved, code: moved ? 1 : 0 };
 }
+
+function main() {
+  // --help and a typo'd flag answer before the 40-circuit build (#1708).
+  // Node >= 22.12 loads the shared ESM parser through require().
+  const { exitIfHelp, parseFlags } = require("../lib/cli-args.mjs");
+  const argv = process.argv.slice(2);
+  exitIfHelp(argv, `usage: node tools/track/track-verts.cjs [--diff before.json]
+  Dumps per-circuit props/road/terrain vertex counts and model diagnostics as JSON;
+  --diff compares against an earlier dump and exits 1 when any circuit changed, appeared or is gone.`);
+  const F = parseFlags(argv, ["--diff"]);
+  const stray = argv.filter((a) => !a.startsWith("-") && a !== F.flag("--diff"));
+  if (stray.length || (F.has("--diff") && !F.flag("--diff"))) {
+    console.error(F.has("--diff") && !F.flag("--diff") ? "track-verts: --diff needs a file (--diff before.json)"
+      : `track-verts: takes no positional arguments (got ${stray.join(" ")})`);
+    process.exit(1);
+  }
+  const diffFile = F.flag("--diff");
+  if (diffFile) {
+    const before = JSON.parse(fs.readFileSync(diffFile, "utf8"));
+    const r = diffDumps(before, dump());
+    for (const l of r.lines) console.log(l);
+    process.exit(r.code);
+  } else {
+    console.log(JSON.stringify(dump(), null, 1));
+  }
+}
+
+if (require.main === module) main();
+module.exports = { diffDumps };

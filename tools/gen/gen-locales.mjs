@@ -86,7 +86,12 @@ export function readStringLiteral(text, i) {
  * Skips dynamic keys (`"prefix." + x`) — those need a static default elsewhere.
  */
 export function extractMessageCalls(text) {
-  const out = new Map();
+  return new Map(extractMessageCallList(text));
+}
+
+/** Every (key, English default) call site in `text`, in source order, repeats kept. */
+export function extractMessageCallList(text) {
+  const out = [];
   const startRe = /\b(?:I18n\.t|tr|hT)\s*\(\s*/g;
   let m;
   while ((m = startRe.exec(text))) {
@@ -116,19 +121,40 @@ export function extractMessageCalls(text) {
       i++;
     }
     if (depth !== 0 || lastStr == null) continue;
-    out.set(keyLit.value, lastStr);
+    out.push([keyLit.value, lastStr]);
+  }
+  return out;
+}
+
+/** key -> { value, file } over every js/ call site, walked in sorted path order.
+ *  Two call sites giving one key different English defaults throw, naming both
+ *  files: before #11446 the last one walked won, so a new conflict flipped
+ *  `--check` silently. */
+export function jsCallSiteDefaults(root = ROOT) {
+  const out = new Map();
+  const jsRoot = path.join(root, "js");
+  if (!fs.existsSync(jsRoot)) return out;
+  const conflicts = [];
+  for (const file of [...walkJs(jsRoot)].sort()) {
+    const rel = path.relative(root, file).split(path.sep).join("/");
+    for (const [k, v] of extractMessageCallList(fs.readFileSync(file, "utf8"))) {
+      const prev = out.get(k);
+      if (!prev) out.set(k, { value: v, file: rel });
+      else if (prev.value !== v) conflicts.push({ key: k, first: prev, second: { value: v, file: rel } });
+    }
+  }
+  if (conflicts.length) {
+    const lines = conflicts.map((c) => `${c.key}: ${JSON.stringify(c.first.value)} (${c.first.file}) vs ${JSON.stringify(c.second.value)} (${c.second.file})`);
+    const err = new Error(`gen-locales: ${conflicts.length} key(s) with conflicting English defaults — give each key one default:\n  ${lines.join("\n  ")}`);
+    err.conflicts = conflicts;
+    throw err;
   }
   return out;
 }
 
 function scanCallSites(root = ROOT) {
   const keys = new Map();
-  const jsRoot = path.join(root, "js");
-  if (fs.existsSync(jsRoot)) {
-    for (const file of walkJs(jsRoot)) {
-      for (const [k, v] of extractMessageCalls(fs.readFileSync(file, "utf8"))) keys.set(k, v);
-    }
-  }
+  for (const [k, { value }] of jsCallSiteDefaults(root)) keys.set(k, value);
   for (const cat of loadParts().Parts.CATALOG) {
     keys.set(`parts.${cat.id}.label`, cat.label);
     for (const o of cat.options) keys.set(`parts.${cat.id}.${o.id}.label`, o.label);
