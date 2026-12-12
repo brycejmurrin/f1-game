@@ -1315,7 +1315,7 @@ const HudArrange = (() => {
     const SAMPLE = [
       // A typical message, not the longest: the sample sizes the card the player arranges (phone report 2026-10-14).
       ["announce", [[document.getElementById("announce-num"), "3"], [document.getElementById("announce-who"), "RACE CONTROL"],
-        [document.getElementById("announce-text"), "\u201cTRACK LIMITS 2/4\u201d"]]],
+        [document.getElementById("announce-text"), "TRACK LIMITS 2/4"]]],
       ["flag", [[document.getElementById("hud-flag"), "YELLOW \u00b7 SECTOR 2"]]],
       ["limits", [[document.querySelector("#hud-limits .limits-dots"), "\u25cf\u25cf\u25cb\u25cb"]]],   // an empty chip paints no box (#5256)
       ["damage", []],

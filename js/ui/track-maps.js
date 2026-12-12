@@ -904,7 +904,7 @@ const TrackMaps = (function () {
     const lo = Math.round(mn), hi = Math.round(mx);
     const fmtElev = (v) => (v > 0 ? "+" : "") + v + "m";
     const topLbl = fmtElev(hi), botLbl = fmtElev(lo);
-    eg.font = "8px monospace";
+    eg.font = "700 11px ui-monospace, SFMono-Regular, Menlo, monospace";
     const gutter = Math.min(ew * 0.42, Math.max(28, Math.ceil(Math.max(
       eg.measureText(topLbl).width, eg.measureText(botLbl).width)) + 6));
     const plotW = Math.max(1, ew - gutter);

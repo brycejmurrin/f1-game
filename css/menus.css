@@ -1,5 +1,6 @@
 @layer components {
-/* Apex 26 — menus styles. Load order: tools/manifest.cjs CSS. */
+/* Apex 26 — menus styles. Load order: tools/manifest.cjs CSS.
+   Measured rationale for the sizes here: issue #11114 (comment 7639789091). */
 /* Career retains the hero treatment. Destination groups and compact wrapping
    live in menu-destinations.css; the shared title scroller contains every group. */
 #menu-buttons { display: grid; gap: calc(var(--gap) * 0.9); justify-items: center; width: 100%; }
@@ -27,10 +28,6 @@
   white-space: nowrap;
   max-width: 100%;
 }
-/* CONTINUE + Daily: row+ellipsis is the desktop title (1440
-   title-desktop golden). Stack only under 1366px so a ~500px / 1280
-   returning save can show ROUND + circuit (CI 37371854254 leaked
-   column flex into the 1440 golden — 6%). Compact-wide already stacks. */
 @media (max-width: 1366px) {
   /* Icon beside the label stack. The span (not the button) is column so
      CONTINUE / DAILY keep label-over-sub; column on the button would park
@@ -38,7 +35,8 @@
   #menu-retention .bigbtn {
     flex-direction: row;
     align-items: center;
-    gap: 0.15em;
+    gap: 0.45em;
+    padding-inline: calc(var(--gap) * 0.75);
   }
   #menu-retention .bigbtn .btn-ico { margin: 0; flex: none; }
   #menu-retention .bigbtn > span { max-width: 100%; min-width: 0; }
@@ -75,19 +73,11 @@
 #menu-hero .bigbtn { padding-block: 13px; }
 /* Career keeps its label and saved-state line in a vertical stack. */
 #mb-career > span { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 2px; }
-/* The sub line under a door's label: what the button will DO, dim and small so
-   it never competes with the label. Five uses — the hero's live save line and
-   the four static mode answers — which is the reuse that justifies a class
-   where the mb- family's one-off pair did not (rule 12 note above). */
 .mb-sub {
   font-size: var(--fs-micro); font-weight: 600; letter-spacing: var(--ls-4);
   font-style: normal; color: color-mix(in oklab, var(--text) 72%, transparent);
   text-transform: none;
 }
-/* The live save line ships its first-time text in the shell (like #mb-season
-   beside it) and refreshCareerButton only rewrites it, so the button never
-   changes height after boot. One line, always: the returning-player string is
-   the long one and must not wrap. See docs/notes/PERF-FINDINGS.md 4a. */
 #mb-career-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 #menu-buttons .bigbtn > span { min-width: 0; max-width: 100%; }
 /* On the red hero the 72% mix measured under 4.5:1 against the gradient's
@@ -107,9 +97,6 @@
    `.balanced-row` ignores [hidden], so the usual three rooms sit on one
    row. width:100% keeps a long label wrapping inside its cell. */
 #menu-buttons .bigbtn { margin: 0; width: 100%; border-width: 1px; border-style: solid; }
-/* Primary has `border: none`; rooms have a 1px .alt hairline. Matching width
-   keeps the two 2-up columns on the same vertical tracks (measured 205 vs 203
-   on 1280 before this). Color stays transparent on the red doors. */
 #menu-buttons :is(#menu-hero, #menu-retention, #menu-primary, #menu-garage, #menu-explore, #menu-create) .bigbtn { border-color: transparent; }
 /* width: 100% is REDUNDANT in the cascade and KEPT: tests/unit/title-menu-even
    pins it as the contract that 2-up cells fill (never `width: auto`). */
@@ -119,11 +106,6 @@
 #menu-buttons :is(#menu-primary, #menu-explore).balanced-row > .bigbtn,
 #menu-buttons #menu-secondary.balanced-row > #mb-phonepad { min-width: min-content; }
 #menu-buttons #menu-secondary.balanced-row > #mb-steerphone { min-width: min-content; }
-/* apex9 ~752–768: 5-across rooms wrapped TRACK DESIGNER / HOW TO PLAY
-   onto two lines; long WATCH label wrapped inside its tile. nowrap +
-   min-content on every room is mid-wide only — on 1440 it forced
-   PHOTO STUDIO onto a leftover banner and dropped SETTINGS (6%
-   title-desktop, CI 37371854254). */
 @media (max-width: 899px) {
   #menu-buttons :is(#menu-primary, #menu-explore, #menu-secondary).balanced-row > .bigbtn { min-width: min-content; }
   /* #1537: wrap+balance — nowrap clipped TRACK DES / HOW TO P under overflow:hidden. */
@@ -159,11 +141,6 @@
   align-items: center;
   justify-content: center;
   gap: 0.35em;
-  /* --tap-paint: 52 PAINTED on touch, --tap-min with a mouse (css/tokens.css),
-     so a desktop room keeps its 36. MEASURED 2026-10-05 (layout-audit): on an
-     iPad the rooms were padding-sized — HOW TO PLAY 550x42 upright, USE AS
-     CONTROLLER / HOW TO PLAY 250x45 in landscape. The phone shapes override
-     this below with their own compact floors. */
   min-height: max(36px, var(--tap-min), var(--tap-paint));
   padding: calc(var(--gap) * 0.65) calc(var(--gap) * 0.95) calc(var(--gap) * 0.65) calc(var(--gap) * 1.15);
   /* type comes from .minibtn, which every room carries */
@@ -177,16 +154,6 @@
   color: var(--text);
 }
 .minibtn .btn-ico { margin-right: 0.35em; }
-/* ONE RED HERO. Solid red is CAREER's alone; the four play-now modes are dark
-   plates one clear step above the rooms — a lighter, near-opaque carbon, full
-   ink, a red icon and a red LEADING EDGE. The edge is a background layer on the
-   border box, so it rides the button's own skewX(-6deg) and rounded corners
-   with no extra element and no change to the box or its padding.
-   These IDs outrank .bigbtn:hover / :active (0,2,0), so the red gradient and
-   its animated glow never reach the plates; transform is left alone, which
-   keeps the shared :active press (skew + scale 0.97). The hover/press "glow"
-   is ::before — a red-tinted wash faded by OPACITY, which the compositor can
-   run without repainting the shadow every frame (::after is the sheen). */
 #menu-buttons :is(#menu-retention, #menu-primary, #menu-garage, #menu-explore, #menu-create) .bigbtn {
   background:
     linear-gradient(90deg, var(--red) 0 4px, transparent 4px) border-box,
@@ -212,11 +179,6 @@
 #menu-buttons :is(#menu-retention, #menu-primary, #menu-garage, #menu-explore, #menu-create) .bigbtn:is(:active, :focus-visible)::before { opacity: 1; }
 #menu-buttons :is(#menu-retention, #menu-primary, #menu-garage, #menu-explore, #menu-create) .bigbtn:active { box-shadow: var(--press-lit); }
 #menu-buttons :is(#menu-retention, #menu-primary, #menu-garage, #menu-explore, #menu-create) .bigbtn .btn-ico { color: color-mix(in oklab, var(--red) 88%, var(--text)); }
-/* The hero keeps its red and its resting glow, but its hover heat is now the
-   same opacity fade: the hot gradient lives on ::before, the face stays on
-   --grad-primary, and box-shadow no longer TRANSITIONS (a gradient never
-   interpolated anyway; the shadow change is one paint, not a per-frame one).
-   An outer bloom cannot ride a pseudo here — .bigbtn clips with overflow. */
 #mb-career { transition: transform var(--dur-1, 120ms) var(--ease-out, ease-out); }
 #mb-career::before {
   content: "";
@@ -241,11 +203,6 @@
 #menu-meta { margin-top: 16px; gap: 6px; }
 #audiostate { color: var(--dim); font-size: var(--fs-micro); }
 #audiostate:empty { display: none; }
-/* No `align-self`: the chip follows #menu-meta's alignment (centre in portrait,
-   flex-start in landscape). `width: auto` stops it spanning the column and
-   `min-height` puts it on the touch ladder (40 CSS px without it). The note is a
-   Lucide "music" mask, not the ♪ glyph (U+266A is in no bundled font, so it fell
-   back to a per-machine font); a pseudo-element adds no shell node. */
 #soundbtn {
   width: auto; margin: 2px 0 0; min-height: var(--tap);
   font-weight: 700; letter-spacing: var(--ls-2);
@@ -261,15 +218,6 @@
 /* Brighter than bare --dim: the judges flagged the unofficial-fan-game line
    as below comfortable reading contrast over the bright sky. Token-mix only
    (no raw literal); still clearly quieter than body text. */
-/* ON A PLATE, like #soundbtn beside it. The title art now runs under the brand
-   column on every phone shape (and the desktop), and a 14px line of small
-   print painted straight onto two cars' worth of strokes was the one thing
-   a real device found hard to read. Same --plate-strong as the sound chip,
-   but no visible hairline: an outlined plate read as a third button (design
-   pass 2c). The border stays, transparent, so forced colours still draw it.
-   Padding in --gap
-   only (rawSpacing is at zero slack); width: fit-content so the plate hugs
-   the text whether the column centres or left-aligns it. */
 #disclaimer {
   color: color-mix(in oklab, var(--text) 75%, var(--dim)); font-size: var(--fs-micro); margin: 0;
   width: fit-content; max-width: 100%;
@@ -410,26 +358,8 @@ html[data-home-live] :where(body[data-shape="tall"]) #menu-buttons {
   height: auto;
   max-height: none;
 }
-/* The height half of this condition now comes from data-density, measured in the
-   units the content is actually laid out in (js/ui/sheet-shape.js). Orientation
-   and width stay media queries: zoom does not distort either.
-
-   `:where()` CARRIES ZERO SPECIFICITY, and that is the whole reason it is used
-   here rather than a bare prefix. A plain `.sheet[data-density=...]` ancestor adds
-   a class and an attribute to every selector in the block, which is enough to beat
-   a LATER rule that used to win — measured: #sel-inner's height cap started
-   overriding a rule it had always lost to, and the desktop select golden moved.
-   Wrapped in :where(), these rules keep exactly the specificity they had. */
-/* SCROLL THE ZOOMED CHILD, NOT #overlay: zoom sits on `#overlay > *`, so #overlay's overflow-y:auto is a
-   dead letter (its scrollHeight equals clientHeight while the doors reach 1262 at UI SIZE 150%, 390x844).
-   Cap+scroll #menu-buttons itself. align-content MUST be `safe center`: plain center with overflow:auto parks
-   CAREER above the scrollport (T=-30, landscape 150%) where scrollIntoView cannot recover it. */
 :where(body[data-density="compact"]) #overlay { gap: var(--gap); }
 :where(body[data-density="compact"]) #menu-buttons {
-  /* Parent #overlay already pads with --safe-*; min(100%, …) caps to that box
-     while the svhz term keeps the static pin (ui-improve-pass) and still
-     subtracts notch/home via --safe-t/b when the overlay gutter is thinner
-     than the token (measured 844×390, inset 47/21). */
   max-height: min(100%, calc(100 * var(--svhz) - var(--safe-t) - var(--safe-b) - 2 * var(--gut)));
   overflow-x: hidden;
   overflow-y: auto;
@@ -437,11 +367,6 @@ html[data-home-live] :where(body[data-shape="tall"]) #menu-buttons {
   scrollbar-width: none;
   align-content: center;
   align-content: safe center;
-  /* .bigbtn skewX(-6deg) hangs past the column AABB. overflow-x:hidden then
-     clips the parallelogram tips — measured 2026-08-18 Playwright MCP at
-     852x393 compact: #mb-career hangL=-6.3 hangR=-2.3. Padding keeps the
-     tips inside the clipper. Cannot use overflow-x:visible here: with
-     overflow-y:auto the other axis computes to auto (same trap as .pane). */
   padding-inline: var(--gap);
 }
 /* Tall portrait: brand row + 1fr door column scrolls (SheetShape data-shape=tall). */
@@ -514,15 +439,7 @@ body[data-shape="tall"]:has(> :where(#overlay) > #home-motion:not([hidden])):has
   :where(body[data-shape="tall"]) #title { font-size: clamp(40px, calc(12 * var(--vwz)), 72px); }
   :where(body[data-shape="tall"]) #title::after { margin-top: calc(var(--gap) * 0.45); }
   :where(body[data-shape="tall"]) #menu-meta { margin-top: calc(var(--gap) * 0.7); gap: calc(var(--gap) * 0.4); }
-  /* The disclaimer is the one line long enough to wrap on a 393px phone, and a
-     wrapped block in a centred column is centred as a BOX while its text stays
-     left-ragged — measured: line one flush left, "Formula 1" under it. */
   :where(body[data-shape="tall"]) #disclaimer { text-align: center; font-size: var(--fs-micro); }
-  /* The tall title's fractions of --tap are LOCAL px under #overlay's zoom:
-     0.8 / 0.85 / 0.9 x 52 x 1.09 painted 45 / 48 / 51 on a 393x659 phone
-     (layout-audit 2026-10-05: #soundbtn 115x45, DAILY / GARAGE / SETTINGS 48
-     tall). max() with --tap-paint (css/tokens.css) keeps 52 painted on touch;
-     with a mouse --tap-paint is the 24px floor and the fraction still wins. */
   :where(body[data-shape="tall"]) #soundbtn { font-size: var(--fs-micro); min-height: max(calc(var(--tap) * 0.8), var(--tap-paint)); }
   :where(body[data-shape="tall"]) #disclaimer { padding-block: calc(var(--gap) * 0.25); }
   /* Full width, not 78vwz: at 78% a 2x2 cell on a 393px phone is 145px and
@@ -567,14 +484,6 @@ body[data-shape="tall"]:has(> :where(#overlay) > #home-motion:not([hidden])):has
     font-size: clamp(calc(0.7rem * var(--arrange-text-size, 1)), calc(2.8 * var(--vwz) * var(--arrange-text-size, 1)), var(--fs-micro));
   }
 
-  /* THE CARS, IN THE CLEAR. The side-on drawing, not the tall one: a portrait
-     phone's leftover band is wider than it is high, which is the shape the
-     side view was drawn for. In flow in row 3: full width at the box's own
-     1400/900 aspect, capped at the band's height and centred in it. A short
-     band clips the box, so `slice` still scales by WIDTH (the pair runs edge
-     to edge) and, with the pair framed on the viewBox's middle below, what the
-     xMidYMid crop takes is the empty sky and ground either side of it.
-     Everything on the element is layout, so zoom stays normal (see #title-car). */
   :where(body[data-shape="tall"]) #title-car {
     display: block;
     position: relative;
@@ -585,18 +494,8 @@ body[data-shape="tall"]:has(> :where(#overlay) > #home-motion:not([hidden])):has
     max-height: 100%;
     --title-art-full: 0.9;
   }
-  /* Framed for a band the full width of the phone: the pair (placed at viewBox
-     x -67..787, y 582..815 by the generator) is scaled 1.2x about the origin so
-     it spans x ~20..1045, centred on the frame's middle (y ~310..590). It was
-     1.69x, edge to edge, and on a real iPhone that hid the red tyre trails
-     entirely (2026-09-23); the ~350 units left on the right are where the
-     trails run out from under the cars, as they do in landscape. */
   :where(body[data-shape="tall"]) #tc-frame { transform: translate(100px, -388px) scale(1.2); }
 }
-/* A SHORT PHONE (iPhone SE class, 667 tall) has about a door's height left
-   under the rooms, and the full-width pair is ~105px tall there, so it would
-   be cropped through the wheels. Smaller and centred instead (x ~230..1170,
-   y ~322..578 of the viewBox), and the three bands close up a little. */
 @media (max-width: 699px) and (max-height: 740px) {
   :where(body[data-shape="tall"]) #overlay { row-gap: calc(var(--gap) * 0.8); }
   :where(body[data-shape="tall"]) #title { font-size: clamp(36px, calc(10.5 * var(--vwz)), 72px); }
@@ -607,14 +506,6 @@ body[data-shape="tall"]:has(> :where(#overlay) > #home-motion:not([hidden])):has
 @media (max-width: 699px) and (prefers-reduced-transparency: reduce) {
   :where(body[data-shape="tall"]) #title-car { display: none; }
 }
-/* THE TALL TABLET GETS THE SAME THREE BANDS (2026-09-24). An upright iPad kept
-   the old composition: a 900/1600 top-down drawing as a full-height layer
-   with the button column over it — the exact complaint that redesigned the
-   portrait phone. The doors keep the large-portrait sizes from
-   css/responsive.css; only the structure and the art change: doors sized to
-   their content, and the side-on pair in the clear in row 3, framed as on the
-   phone. That left the top-down drawing shown nowhere, so it was removed —
-   24 KB of shell every visitor downloaded and nobody saw. */
 @media (min-width: 700px) {
   :where(body[data-shape="tall"]) #overlay { grid-template-rows: auto minmax(0, auto) minmax(0, 1fr); }
   :where(body[data-shape="tall"]) #menu-buttons { height: auto; align-self: start; align-content: start; }
@@ -633,19 +524,7 @@ body[data-shape="tall"]:has(> :where(#overlay) > #home-motion:not([hidden])):has
 @media (min-width: 700px) and (prefers-reduced-transparency: reduce) {
   :where(body[data-shape="tall"]) #title-car { display: none; }
 }
-/* LANDSCAPE COMPACT: side-by-side brand + buttons.
-   Uses body[data-shape="wide"] (zoom-corrected, set by SheetShape classifyBody)
-   in place of @media (orientation: landscape). The two agree in result — the
-   ratio of zoom-corrected dimensions equals the ratio of raw dimensions — but
-   data-shape is combinable with data-density in one selector and is consistent
-   with the sheet-level data-shape convention everywhere else. */
 html[data-home-scene] :where(body[data-shape="wide"][data-density="compact"]) #overlay {
-  /* The doors do not need half the screen. At 1fr 1fr the column measured
-     417px of a 932px phone (2026-09-22, iPhone 15 Pro Max) with every label
-     sitting in ~90px of slack, while the title art behind the brand column had
-     the other half to itself. min(46%, 400px) keeps RACE A FRIEND on one line
-     at the compact 17px once the door is a row flexbox (rule below); the
-     brand column and the cars take the rest. */
   grid-template-columns: minmax(0, 1fr) min(46%, 400px);
   justify-content: safe center;
   align-content: safe center; justify-items: stretch;
@@ -666,58 +545,16 @@ html[data-home-scene] :where(body[data-shape="wide"][data-density="compact"]) #o
   grid-column: 2; grid-row: 1;
   align-self: stretch;
   justify-items: stretch;
-  /* Rooms used to sit on --tap (52px on touch) so a 2×2 of DATA / GARAGE /
-     SETTINGS / HELP overflowed the column (measured gallery 2026-09-03:
-     scrollH 388 → 323 vs clientH 306 at 734×343 after the first cut).
-     Second cut clears the remaining ~17px so sf-b fade does not eat the
-     rooms. Same compact floor family the pause stack already uses. */
   gap: calc(var(--gap) * 0.35);
 }
-/* The wordmark is the only thing in the brand column tall enough to answer the
-   button stack beside it. At the old 64px cap a 1000x444 phone put it in
-   y 85..197 of 444 and left the whole top third of the screen empty. */
-/* …but never wider than its OWN column. The Saira wordmark (#273) sets
-   ~4.47em wide, and the brand track is whatever minmax(0,1fr) leaves beside
-   the doors: on a 734x343 phone 11vwz is 81px, 361px of wordmark in a 316px
-   column, and the "6" ran under CAREER MODES. The column is a size container
-   (its width comes from the grid, never from content), so 21cqi is the cap
-   that fits any phone's split — 100/4.47 = 22.4, less the italic overhang. */
 :where(body[data-shape="wide"][data-density="compact"]) #menu-brand { container-type: inline-size; }
 :where(body[data-shape="wide"][data-density="compact"]) #title { font-size: min(clamp(32px, calc(11 * var(--vwz)), 84px), 21cqi); }
-/* LOWER, AND ONLY AS SMALL AS THE TRAIL NEEDS. The landscape phone puts the
-   button column over viewBox x > ~770, which is exactly where the trail runs
-   once it leaves the cars, so at the full placement the whole ribbon was behind
-   the buttons and the art read as two cars and nothing else. Composed with the
-   generator's translate(202 675) scale(0.99) this is an effective scale 0.80
-   with the cars ending near x 650, which leaves ~120 units — 75px — of trail in
-   the clear before the column, and drops the pair under the disclaimer box
-   instead of through it. It was 0.66 first: that cleared more trail but shrank
-   the drawing until it read washed-out beside the buttons, which is a contrast
-   judgement no luminance number catches (the two sizes measure the same
-   litMean, 84.9 vs 84.6). Going smaller again needs a reason bigger than
-   the trail. */
-/* SIZED TO THE GAP, NOT TO TASTE. The pair has to start inside the left edge
-   and stop before the button column, and where that column starts is a
-   FRACTION of the width, so one scale cannot serve every landscape phone: at
-   1.15 a 740px phone had the cars sprawling under the doors with the front
-   wing off the left edge, while the same number looked right at 1000px.
-   0.90 puts the cars in viewBox x 60..760 of the 829 the column starts at. */
 :where(body[data-shape="wide"][data-density="compact"]) #tc-frame { transform: translate(69px, 145px) scale(0.902); }
 /* The column takes a bigger share of a narrow phone, so the drawing gives way:
    at 740x360 the 0.90 pair reaches x 402 against doors starting at 399. */
 @media (max-width: 860px) {
   :where(body[data-shape="wide"][data-density="compact"]) #tc-frame { transform: translate(68px, 178px) scale(0.78); }
 }
-/* THE TWO PHONE SHAPES CARRY THE SAME 0.9, which is what makes the art read the
-   same in the hand. The 0.4 step this shape used to inherit from the tablet
-   width left it well under portrait once the frame above scaled it down.
-   Measured over each shape's OWN art region (landscape x 0..460 y 276..393,
-   portrait x 0..393 y 690..852, at 852x393 and 393x852): portrait 0.9 reads
-   litMean 84.4 peak 140, and landscape reaches litMean 84.9 peak 140 only at
-   0.9 — 0.55 stops at 68.0 / 92, which is the "still darker" this replaces.
-   Measuring the ELEMENT's rect instead says nothing: it spans the viewport, so
-   the buttons and the wordmark dominate it and the whole 0.4 -> 0.7 sweep moves
-   the mean by one unit. */
 :where(body[data-shape="wide"][data-density="compact"]) #title-car { --title-art-full: 0.9; }
 :where(body[data-shape="wide"][data-density="compact"]) #menu-meta { margin-top: calc(var(--gap) * 1.5); gap: calc(var(--gap) / 2); }
 :where(body[data-shape="wide"][data-density="compact"]) #menu-hero,
@@ -729,10 +566,6 @@ html[data-home-scene] :where(body[data-shape="wide"][data-density="compact"]) #o
 }
 :where(body[data-shape="wide"][data-density="compact"]) #menu-buttons .bigbtn {
   padding: 6px 8px 6px 12px;
-  /* No font-size here: the compact block below (`calc(var(--fs-4) *
-     var(--ui-compact-text))`) is later at equal specificity and wins, so a
-     value on this line is dead — the doors paint 17px, which the phone
-     screenshots were taken at. */
   min-height: max(32px, var(--tap-min));
 }
 :where(body[data-shape="wide"][data-density="compact"]) :is(#menu-primary, #menu-explore) .bigbtn {
@@ -780,20 +613,7 @@ html[data-home-live] :where(body[data-shape="wide"]:not([data-density="compact"]
   margin: 0; flex: none;
 }
 
-/* HIGH UI SIZE ON A CONSTRAINED VIEWPORT. A 1920x1080 display fits the whole
-   200% title; a 393x659 phone does not (at 200% portrait showed only the brand
-   and CAREER's top edge, and RACE could not be scrolled into view). Browser
-   zoom shrinks the CSS viewport, so a 1920px monitor at 200% enters this query
-   as ~960x540; DPR and render resolution do not and must not move geometry.
-   Geometry stops at 125%; text takes the residual multiplier. Viewport units
-   in these two zoomed children divide by that same geometry scale, else they
-   would divide by 200% while painting at 125%. --ui-scale stays untouched for
-   the slider, sheet layouts and density classifier. */
 @media (max-width: 899px), (max-height: 699px) {
-  /* `* var(--tf, 1)` on both: the FIT (css/title.css, js/ui/title-layout.js,
-     #5150) rides on whatever zoom a piece carries. The viewport units below
-     stay keyed on the cap alone, so the fit scales a piece uniformly, --vwz
-     type included (css/title.css says why). */
   :where(body[data-density="compact"]) #menu-brand {
     zoom: calc(var(--ui-compact-brand-scale) * var(--tf, 1));
     --vwz: calc(1vw / var(--ui-compact-brand-scale));
@@ -843,4 +663,5 @@ html[data-home-live] :where(body[data-shape="wide"]:not([data-density="compact"]
 /* #8977 Learn index: last doors clear BACK. */
 #learn > .sheet:not([data-lesson]) > .sheet-body{padding-bottom:calc(var(--tap)*2 + var(--pad));scroll-padding-bottom:calc(var(--tap)*2 + var(--pad) + var(--safe-b));}
 #learn > .sheet:is([data-shape="tall"]):not([data-lesson]) > .sheet-foot{position:sticky;bottom:0;z-index:2;padding-bottom:calc(var(--pad)*.22 + var(--safe-b));}
+#overlay .bigbtn.alt { background: light-dark(color-mix(in oklab, var(--carbon) 76%, var(--bg)), var(--plate)); border-color: var(--plate-line); }
 }
