@@ -457,6 +457,13 @@ test("commentOnlyDiff is conservative: code after a comment close, no hunks, non
   assert.equal(commentOnlyDiff(hunk(" const s = 1; /*", "+ * inside the block opened above", " */")), true);
   assert.equal(commentOnlyDiff("diff --git a/x.js b/x.js\nold mode 100644\nnew mode 100755\n"), false, "no hunks: not provably prose");
   assert.equal(commentOnlyDiff(""), false);
+  // #11484 m1: a "/*" inside a string on a context line opens no block, so the changed code after it is code.
+  assert.equal(commentOnlyDiff(hunk(' const s = "/*";', "+x = 1;")), false, "a string holding /* is not a comment");
+  assert.equal(commentOnlyDiff(hunk(" const s = '/*'; // ok", "+x = 1;")), false);
+  assert.equal(commentOnlyDiff(hunk(" const s = `/*`;", "+x = 1;")), false);
+  assert.equal(commentOnlyDiff(hunk(" f(); // a /* in a line comment", "+x = 1;")), false);
+  assert.equal(commentOnlyDiff(hunk(' const s = "/*"; /*', "+ * inside the real block", " */")), true, "a real open after a string still carries");
+  assert.equal(commentOnlyDiff(hunk(" const t = `multi", "+// looks like a comment, inside a template", " `;")), false, "an open quote fails toward code");
   const md = pick(["docs/PHYSICS.md"], { diffs: { "docs/PHYSICS.md": hunk("+// looks like a comment") } });
   assert.ok(![...md.values()].some((r) => r.has(COMMENT_ONLY_REASON)), "only JS paths are reclassified");
 });

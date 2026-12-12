@@ -458,14 +458,28 @@ export function selectSyncMerge(paths, opts = {}) {
   return { ...sel, files, reason: `sync-merge+${sel.reason}`, genCheck: true, shards: shardsCoveringFiles(files.filter((f) => allFiles.includes(f)), allFiles), changed: paths.length, impure: impure.length };
 }
 
-/** Content lines of a unified diff (added/removed only; ignores ---/+++ headers). */
+/** Content lines of a unified diff (added/removed only). `---`/`+++` are file headers only outside a hunk:
+ *  a hunk runs from its `@@ -a,b +c,d @@` line for b old and d new lines, so a removed `--x: 1` or an added
+ *  `++i;` inside it is content (#11484 m2). A header with no counts keeps the hunk open to the next `diff `. */
 export function unifiedDiffContentLines(diffText) {
   const out = [];
+  let oldLeft = 0, newLeft = 0, inHunk = false;
   for (const line of String(diffText || "").split(/\r?\n/)) {
-    if (!line.length) continue;
-    if (line.startsWith("+++") || line.startsWith("---") || line.startsWith("diff ") ||
-        line.startsWith("index ") || line.startsWith("@@") || line.startsWith("\\")) continue;
-    if (line[0] === "+" || line[0] === "-") out.push(line.slice(1));
+    if (line.startsWith("diff ")) { inHunk = false; continue; }
+    if (line.startsWith("@@")) {
+      const m = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(line);
+      oldLeft = m ? (m[1] == null ? 1 : +m[1]) : Infinity;
+      newLeft = m ? (m[2] == null ? 1 : +m[2]) : Infinity;
+      inHunk = oldLeft > 0 || newLeft > 0;
+      continue;
+    }
+    if (!inHunk) continue;   // ---/+++, index, mode lines: headers
+    if (line[0] === "\\") continue;
+    if (!line.length) { oldLeft--; newLeft--; }   // a blank context line whose leading space was stripped
+    else if (line[0] === "+") { out.push(line.slice(1)); newLeft--; }
+    else if (line[0] === "-") { out.push(line.slice(1)); oldLeft--; }
+    else if (line[0] === " ") { oldLeft--; newLeft--; }
+    if (oldLeft <= 0 && newLeft <= 0) inHunk = false;
   }
   return out;
 }

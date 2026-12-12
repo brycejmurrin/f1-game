@@ -458,7 +458,28 @@ export function stripSpecOwner(groups) {
 export const COMMENT_ONLY_REASON = "comment-only JS diff: docs tier (no statement changed)";
 const JS_FILE_RE = /\.(?:m|c)?js$/;
 
-/** The rest of a line after `inBlock` state: [isCommentOrBlank, inBlockAfter]. */
+/** Block-comment state after a CODE line: true when it leaves a `/*` open, null when the line cannot be
+ *  tokenised (a quote left open: a template literal or a line continuation), so the caller fails toward code.
+ *  Skips '…', "…" and `…` spans and stops at a `//` tail, so a string holding "/*" opens nothing (#11484 m1). */
+function codeLineOpensBlock(s) {
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === "'" || c === '"' || c === "`") {
+      let j = i + 1;
+      while (j < s.length && s[j] !== c) j += s[j] === "\\" ? 2 : 1;
+      if (j >= s.length) return null;
+      i = j;
+    } else if (c === "/" && s[i + 1] === "/") return false;
+    else if (c === "/" && s[i + 1] === "*") {
+      const end = s.indexOf("*/", i + 2);
+      if (end < 0) return true;
+      i = end + 1;
+    }
+  }
+  return false;
+}
+
+/** The rest of a line after `inBlock` state: [isCommentOrBlank, inBlockAfter]; inBlockAfter null = unknown. */
 function classifyLine(text, inBlock) {
   let s = text;
   for (;;) {
@@ -471,9 +492,8 @@ function classifyLine(text, inBlock) {
     const t = s.trim();
     if (!t || t.startsWith("//")) return [true, false];
     if (t.startsWith("/*")) { s = t.slice(2); inBlock = true; continue; }
-    // Code: carry an unclosed `/*` on it into the next line (a string holding "/*" is the accepted blind spot).
-    const open = s.lastIndexOf("/*");
-    return [false, open >= 0 && s.indexOf("*/", open + 2) < 0];
+    // Code: carry an unclosed `/*` on it into the next line; quoted spans are skipped (#11484 m1).
+    return [false, codeLineOpensBlock(s)];
   }
 }
 
@@ -500,6 +520,7 @@ export function commentOnlyDiff(diffText) {
       for (const l of own) {
         const [prose, after] = classifyLine(l.slice(1), inBlock);
         if (l[0] === side && !prose) return false;
+        if (after === null) return false;   // a line it cannot tokenise: not provably prose (#11484 m1)
         inBlock = after;
       }
     }
