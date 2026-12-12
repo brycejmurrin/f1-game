@@ -135,12 +135,17 @@ export function request(pathQs, opts = {}) {
   return requestRetrying(pathQs, opts);
 }
 
+/** Methods whose 5xx may already have written (a POST can duplicate a comment or issue, #10647): a 5xx is returned,
+ *  never re-sent. A 429 is refused before any write, so it stays retryable for every method. */
+const NO_5XX_RETRY = new Set(["POST", "PATCH", "DELETE"]);
+
 function requestRetrying(pathQs, opts) {
   const { retries = RETRY_DELAYS_MS, sleepSync: nap = defaultSleepSync } = opts;
+  const writes = NO_5XX_RETRY.has(String(opts.method || "GET").toUpperCase());
   for (let attempt = 0; ; attempt++) {
     const r = requestOnce(pathQs, opts);
     if (r.rateLimited) return r;
-    const retryable = r.status === 429 || (r.status >= 500 && r.status < 600);
+    const retryable = r.status === 429 || (!writes && r.status >= 500 && r.status < 600);
     if (!retryable || attempt >= retries.length) return r;
     if (r.retryAfter > MAX_RETRY_AFTER_S) return r;
     nap(r.retryAfter > 0 ? r.retryAfter * 1000 : retries[attempt]);   // GitHub's problem, not ours: back off and ask again

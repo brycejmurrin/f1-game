@@ -400,13 +400,58 @@ export function ratchetMode(env = process.env) {
     const sha = ok("HEAD^1");
     if (sha) return { mode: "relative", base: sha, why: "the merge ref's first parent (the base tip GitHub merged onto)" };
   }
+  const r = resolveDeployBase();
+  if (!r.base) return { mode: "absolute", why: "no base reachable" };
+  warnStale(r, env);
+  const why = `merge-base with ${r.ref}${r.merging ? " (HEAD + MERGE_HEAD)" : ""}`;
+  return { mode: "relative", base: r.base, why: r.stale.length ? `${why}; ${staleText(r)}` : why };
+}
+
+/** The ONE local deploy-base resolver (#11095), shared by ratchetMode() and mergeBase():
+ *  `git merge-base <ref> HEAD [MERGE_HEAD]` for every candidate that exists (`origin/<deploy>`,
+ *  then the local `<deploy>`), keeping the NEWEST (a candidate wins when the current pick's base
+ *  is its ancestor; diverged candidates keep the first). Before, the first ref that merge-based
+ *  won, so a stale `origin/<deploy>` shadowed a fresher local one and charged the tip's own growth
+ *  to the branch. `stale` names each candidate behind the pick, and the pick itself when it is
+ *  the merge-base and HEAD merged a commit that descends from it (HEAD holds a newer tip than
+ *  every local ref: only a fetch helps; the base is unchanged). No fetch here: the guards stay
+ *  offline. {base, ref, merging, stale: [{ref, merged?}]}; base null when nothing resolves. */
+export function resolveDeployBase({ root = ROOT, refs = [`origin/${DEPLOY_BRANCH}`, DEPLOY_BRANCH] } = {}) {
+  const git = (...a) => cp.execFileSync("git", a, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  const ok = (ref) => { try { return git("rev-parse", "--verify", "-q", `${ref}^{commit}`); } catch { return null; } };
+  const isAnc = (a, b) => { try { git("merge-base", "--is-ancestor", a, b); return true; } catch { return false; } };
   const merging = ok("MERGE_HEAD");
   const heads = merging ? ["HEAD", merging] : ["HEAD"];
-  for (const ref of [`origin/${DEPLOY_BRANCH}`, DEPLOY_BRANCH]) {
-    if (!ok(ref)) continue;
-    try { return { mode: "relative", base: git("merge-base", ref, ...heads), why: `merge-base with ${ref}${merging ? " (HEAD + MERGE_HEAD)" : ""}` }; } catch { /* next */ }
+  const cands = [];
+  for (const ref of refs) {
+    const tip = ok(ref);
+    if (!tip) continue;
+    try { cands.push({ ref, tip, base: git("merge-base", ref, ...heads) }); } catch { /* unrelated history */ }
   }
-  return { mode: "absolute", why: "no base reachable" };
+  if (!cands.length) return { base: null, ref: null, merging, stale: [] };
+  let pick = cands[0];
+  for (const c of cands.slice(1)) if (c.base !== pick.base && isAnc(pick.base, c.base)) pick = c;
+  const stale = cands.filter((c) => c.base !== pick.base && isAnc(c.base, pick.base)).map((c) => ({ ref: c.ref }));
+  if (pick.base === pick.tip && !stale.some((s) => s.ref === pick.ref)) {
+    let merges = [];
+    try { merges = git("rev-list", "--merges", "--parents", "-n", "50", `${pick.base}..HEAD`).split("\n").filter(Boolean); } catch { /* none */ }
+    const newer = merges.some((line) => line.split(" ").slice(2).some((p) => p !== pick.base && isAnc(pick.base, p)));
+    if (newer) stale.push({ ref: pick.ref, merged: true });
+  }
+  return { base: pick.base, ref: pick.ref, merging, stale };
+}
+
+const fetchHint = (ref) => ref.startsWith("origin/") ? `git fetch origin ${ref.slice(7)}` : `git fetch origin ${ref}:${ref}`;
+/** "origin/<deploy> is behind HEAD's merge-base; run `git fetch origin <deploy>`" per stale candidate. */
+export const staleText = (r) => r.stale.map((s) => s.merged
+  ? `${s.ref} is behind a deploy tip HEAD already merged; run \`${fetchHint(s.ref)}\``
+  : `${s.ref} is behind HEAD's merge-base with ${r.ref}; run \`${fetchHint(s.ref)}\``).join("; ");
+let staleWarned = false;
+/** One stderr line per process for a stale candidate; never on CI, never a verdict change. */
+function warnStale(r, env = process.env) {
+  if (staleWarned || !r.stale.length || env.GITHUB_ACTIONS === "true" || env.CI === "true") return;
+  staleWarned = true;
+  process.stderr.write(`ratchets: ${staleText(r)}\n`);
 }
 
 /** One pin row judged by ratchetMode: {metric, value, ceiling, over, base?, inherited, ok, mode, why}. */
@@ -653,14 +698,15 @@ export function changedFiles() {
  *  tip that grew since then ate the branch's own lowering (ownMin) and the slack rule
  *  refused the sync commit. */
 export function mergeBase(root = ROOT) {
-  const git = (...a) => cp.execFileSync("git", a, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-  let merging = null;
-  try { merging = git("rev-parse", "-q", "--verify", "MERGE_HEAD"); } catch { /* no merge in progress */ }
-  const heads = merging ? ["HEAD", merging] : ["HEAD"];
-  for (const ref of [process.env.APEX_RATCHETS_BASE, `origin/${DEPLOY_BRANCH}`, DEPLOY_BRANCH].filter(Boolean)) {
-    try { return git("merge-base", ref, ...heads); } catch { /* try the next ref */ }
+  if (process.env.APEX_RATCHETS_BASE) {
+    const git = (...a) => cp.execFileSync("git", a, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    let merging = null;
+    try { merging = git("rev-parse", "-q", "--verify", "MERGE_HEAD"); } catch { /* no merge in progress */ }
+    try { return git("merge-base", process.env.APEX_RATCHETS_BASE, "HEAD", ...(merging ? [merging] : [])); } catch { /* fall through to the deploy refs */ }
   }
-  return null;
+  const r = resolveDeployBase({ root });
+  if (r.base) warnStale(r);
+  return r.base;
 }
 
 /* A BRANCH'S OWN TREE LOWERING (#4257, 2026-10-30). A topic fragment never

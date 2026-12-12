@@ -1406,6 +1406,11 @@
       "presentation": "native",
       "preserve": "@c2"
     },
+    "tools/gen/bundle-shell.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Library for tools/desktop/stage.mjs: no stdout of its own; build refusals are thrown Error messages naming the file."
+    },
     "tools/gen/compress-audio.mjs": {
       "action": "keep-native",
       "presentation": "native",
