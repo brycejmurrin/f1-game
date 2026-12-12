@@ -31,6 +31,9 @@ export function asPath(tok) {
   if (!/^\.?[A-Za-z0-9_][\w.-]*\/[\w./*-]*$/.test(t)) return null;
   return t;
 }
+/** A text with each line cut at a `Not owned` label (#11418 m1): what follows it on that line names paths the unit
+ *  must leave alone, so OWNED never folds them in. A line that starts with the label goes whole. Pure. */
+export const withoutNotOwned = (text) => String(text || "").split("\n").map((l) => l.replace(/\bnot[- ]owned\b[\s\S]*$/i, "")).join("\n");
 /** The repo paths backticked in a text, once each, in order. Pure. */
 export function pathsIn(text) {
   const out = [];
@@ -130,9 +133,10 @@ export function specFromIssue(issue, { member, ask, askAt, tip, state, skills = 
   const memberFiles = row && /\bFiles:/.test(row.text) ? pathsIn(row.text.split(/\bFiles:/)[1]) : [];
   // OWNED prose that points back ("the 5 sites named above") folds in the paths cited before it (#9584 field row 5).
   const above = !memberFiles.length && /\b(?:named|cited|listed) above\b/i.test(owned.replace(/\btests (?:named|cited|listed) above\b/gi, ""))
-    ? pathsIn(row ? row.row : body.slice(0, ownedMatch(body).index)).filter((p) => !/^tests\//.test(p)) : [];
-  const base = memberFiles.length ? memberFiles : [...new Set([...pathsIn(owned), ...above])];
-  const tests = pathsIn(row ? row.row : body).filter((p) => /^tests\//.test(p));
+    ? pathsIn(withoutNotOwned(row ? row.row : body.slice(0, ownedMatch(body).index))).filter((p) => !/^tests\//.test(p)) : [];
+  const base = memberFiles.length ? memberFiles : [...new Set([...pathsIn(withoutNotOwned(owned)), ...above])];
+  // A `Not owned: \`tests/…\`` line names tests the unit must leave alone (#11418 m1): never fold them into OWNED.
+  const tests = pathsIn(withoutNotOwned(row ? row.row : body)).filter((p) => /^tests\//.test(p));
   const ownedPaths = [...new Set([...base, ...tests])];
   if (!ownedPaths.length) return { error: `#${n}: the OWNED line names no backticked path ("${clip(owned, 80)}"): write the spec by hand`, code: 1 };
   const labelsEarly = (issue.labels || []).map((l) => (typeof l === "string" ? l : l.name));
