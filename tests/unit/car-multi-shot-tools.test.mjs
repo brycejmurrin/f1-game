@@ -587,6 +587,18 @@ test('customization audit plans every part, body and finish without a browser', 
   assert.throws(() => planCustomization({ M, parts: { aero: 'sig_redbull_concept' } }), /Unavailable/);
 });
 
+test('customization plan builds its enums once and its output matches per-row validation (#11507 m5)', async () => {
+  const { customizationCatalog, customizationEnums, validateSelections, planCustomization } = await import('../../tools/car/lib/customization-plan.mjs');
+  const M = customizationCatalog(), enums = customizationEnums(M);
+  const sel = { team: 'ferrari', bodyStyle: 'needle', finish: 'pearl', parts: { aero: 'style_aero_spoon' } };
+  assert.equal(validateSelections(M, sel, enums), validateSelections(M, sel), 'passed enums validate like freshly built ones');
+  assert.throws(() => validateSelections(M, { finish: 'typo' }, enums), /Unknown finish/);
+  // The plan is a pure function of its inputs: a fresh catalog yields the identical plan.
+  const opts = { bodies: true, finishes: true };
+  assert.deepEqual(JSON.parse(JSON.stringify(planCustomization({ M, ...opts }))),
+    JSON.parse(JSON.stringify(planCustomization({ M: customizationCatalog(), ...opts }))));
+});
+
 test('customization audit carries fixed body, finish and part selections through category sweeps', async () => {
   const { customizationCatalog, planCustomization } = await import('../../tools/car/lib/customization-plan.mjs');
   const M = customizationCatalog();

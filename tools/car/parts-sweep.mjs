@@ -801,6 +801,29 @@ export function sweepExitCode(rows) {
   return rows.some((r) => r.cls === "INVISIBLE" || r.cls === "BROKEN") ? 1 : 0;
 }
 
+/** The `--calibrate` report as lines: deciles, threshold counts and the 40
+ *  smallest scored rows. Pure; an empty scored set yields only "rows scored: 0". */
+export function calibrateSummary(rows) {
+  const real = rows.filter((r) => !(r.isDefault && !r.signature) && !r.broken)
+    .sort((a, b) => a.dHaus - b.dHaus);
+  const out = ["rows scored: " + real.length];
+  if (!real.length) return out;
+  const q = (p) => (real[Math.min(real.length - 1, Math.floor(p * real.length))].dHaus * 1000).toFixed(2);
+  out.push("dHaus deciles (mm): " + [0, .1, .2, .3, .4, .5, .6, .7, .8, .9].map(q).join("  ") +
+    "  max " + (real[real.length - 1].dHaus * 1000).toFixed(1));
+  for (const t of [1, 2, 3, 5, 8, 10, 15, 20, 30, 50]) {
+    const u = real.filter((r) => r.dHaus * 1000 <= t);
+    out.push(`  <= ${String(t).padStart(2)} mm : ${String(u.length).padStart(3)}  (SIGNATURE ${u.filter((r) => r.signature).length})`);
+  }
+  out.push("\n40 smallest:");
+  for (const r of real.slice(0, 40))
+    out.push(`  ${r.cat.padEnd(11)}${r.optionId.padEnd(26)}${(r.signature ? "SIG " : "    ")}` +
+      `${(r.dHaus * 1000).toFixed(2).padStart(7)}mm  vis ${(r.dHausVis * 1000).toFixed(2).padStart(7)}` +
+      `  area ${r.movedArea.toFixed(4)}  col ${r.colArea.toFixed(4)}  mat ${r.matArea.toFixed(4)}` +
+      `  corr ${(r.dCorr * 1000).toFixed(1).padStart(6)}  ${r.where}`);
+  return out;
+}
+
 async function main() {
   const args = process.argv.slice(2);
   if (args.includes("--help") || args.includes("-h")) {
@@ -860,22 +883,7 @@ Exits non-zero when any row is INVISIBLE or BROKEN.`);
   }
 
   if (has("calibrate")) {
-    const real = rows.filter((r) => !(r.isDefault && !r.signature) && !r.broken)
-      .sort((a, b) => a.dHaus - b.dHaus);
-    const q = (p) => (real[Math.min(real.length - 1, Math.floor(p * real.length))].dHaus * 1000).toFixed(2);
-    console.log("rows scored:", real.length);
-    console.log("dHaus deciles (mm):", [0, .1, .2, .3, .4, .5, .6, .7, .8, .9].map(q).join("  "),
-                " max", (real[real.length - 1].dHaus * 1000).toFixed(1));
-    for (const t of [1, 2, 3, 5, 8, 10, 15, 20, 30, 50]) {
-      const u = real.filter((r) => r.dHaus * 1000 <= t);
-      console.log(`  <= ${String(t).padStart(2)} mm : ${String(u.length).padStart(3)}  (SIGNATURE ${u.filter((r) => r.signature).length})`);
-    }
-    console.log("\n40 smallest:");
-    for (const r of real.slice(0, 40))
-      console.log(`  ${r.cat.padEnd(11)}${r.optionId.padEnd(26)}${(r.signature ? "SIG " : "    ")}` +
-        `${(r.dHaus * 1000).toFixed(2).padStart(7)}mm  vis ${(r.dHausVis * 1000).toFixed(2).padStart(7)}` +
-        `  area ${r.movedArea.toFixed(4)}  col ${r.colArea.toFixed(4)}  mat ${r.matArea.toFixed(4)}` +
-        `  corr ${(r.dCorr * 1000).toFixed(1).padStart(6)}  ${r.where}`);
+    for (const line of calibrateSummary(rows)) console.log(line);
     return;
   }
 

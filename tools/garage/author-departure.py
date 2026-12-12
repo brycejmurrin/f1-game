@@ -12,11 +12,13 @@ import bpy, math, json, hashlib, argparse, sys
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2]
 SRC=ROOT/'assets/source/garage-departure.blend'
-OUT=ROOT/'artifacts/garage-departure'; OUT.mkdir(parents=True,exist_ok=True)
+OUT=ROOT/'artifacts/garage-departure'
 args=argparse.ArgumentParser()
-args.add_argument('--export-existing', action='store_true', help='Export edited assets/source/garage-departure.blend without rebuilding or saving it')
-args.add_argument('--polish', action='store_true', help='Re-key launch, wheels and camera on the existing .blend, then save it')
+mode=args.add_mutually_exclusive_group()
+mode.add_argument('--export-existing', action='store_true', help='Export edited assets/source/garage-departure.blend without rebuilding or saving it')
+mode.add_argument('--polish', action='store_true', help='Re-key launch, wheels and camera on the existing .blend, then save it')
 opts=args.parse_args(sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else [])
+OUT.mkdir(parents=True,exist_ok=True)
 B=lambda p:(p[0],-p[2],p[1])
 G=lambda p:[p[0],p[2],-p[1]]
 N=241; FPS=24; ROLL_START=49; ROLL_FRAMES=144

@@ -22,7 +22,7 @@ import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {Server} from '@modelcontextprotocol/sdk/server/index.js';
 import {InMemoryTransport} from '@modelcontextprotocol/sdk/inMemory.js';
 import {ListToolsRequestSchema,CallToolRequestSchema,ToolListChangedNotificationSchema} from '@modelcontextprotocol/sdk/types.js';
-import {localResource,validateAsset,optimizeAsset} from '../../tools/assets/gltf-check.mjs';
+import {localResource,validateAsset,optimizeAsset,main as gltfCheckMain} from '../../tools/assets/gltf-check.mjs';
 import {parseCssPlayArgs} from '../../tools/ui/css-play.mjs';
 import {gatewayProfile} from '../../tools/env/configure-chat-mcp.mjs';
 import {readService} from '../../tools/env/chat-mcp-service.mjs';
@@ -2357,4 +2357,9 @@ test('evidence compare stops on a stale pin, an oversized PNG or a cancelled req
     message:'The job evidence resolver could not complete the comparison.', side:'before'};
   assert.deepEqual(unavailable.structuredContent, expected);
   assert.deepEqual(unavailable.content, [{type:'text', text: JSON.stringify(expected)}]);
+});
+
+test('gltf-check names a missing input instead of a raw ENOENT (#11507 m3)',async()=>{
+  await assert.rejects(gltfCheckMain(['missing.glb','--out','artifacts/x.json']),{message:'asset not found: missing.glb'});
+  assert.equal(fs.existsSync(path.join(root,'artifacts','x.json')),false);
 });
