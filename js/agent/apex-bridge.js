@@ -1270,16 +1270,23 @@ const ApexBridge = (function () {
     } catch (_) { /* the command reports what is missing */ }
   }
 
+  // #11369 A2: one command's ceiling, over the longest one (a 600 s drive, a PLAN_MS plan), so a promise that never
+  // settles (a perf rig that never lands) answers and frees the ACTION queue. A batch is bounded by its steps' own.
+  const CMD_MS = PLAN_MS + 60000, CMD_LATE = "cmd timeout (" + CMD_MS + " ms)";
   async function handle(msg) {
     const fn = msg && Object.prototype.hasOwnProperty.call(CMDS, msg.cmd) ? CMDS[msg.cmd] : null;
     if (!fn) return { ok: false, error: "unknown cmd: " + (msg && msg.cmd) };
     const t0 = performance.now();
+    let timer = null;
     try {
-      if (PERF_CMDS.has(msg.cmd)) await perfRig();
-      const out = safeJson(await fn(msg.args || {}));
-      return Object.assign({ ok: true, ms: r2(performance.now() - t0) }, out);
+      const work = PERF_CMDS.has(msg.cmd) ? perfRig().then(() => fn(msg.args || {})) : fn(msg.args || {});
+      const v = msg.cmd === "batch" || !work || typeof work.then !== "function" ? await work   // a plain value cannot hang
+        : await Promise.race([work, new Promise((_, rej) => { timer = setTimeout(() => rej(new Error(CMD_LATE)), CMD_MS); })]);
+      return Object.assign({ ok: true, ms: r2(performance.now() - t0) }, safeJson(v));
     } catch (e) {
       return { ok: false, error: String((e && e.message) || e) };
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -1618,8 +1625,10 @@ const ApexBridge = (function () {
     const run = _run;
     if (!run) return;
     const plan = run.poll = pollPlan(run, Date.now());
+    run.hiddenArm = plan.why === "hidden";   // onVis re-arms this one at once (#11369 A1)
     if (plan.why !== run.pollWhy) { if (plan.why) say("poll in " + Math.round(plan.ms / 1000) + " s: " + plan.why); run.pollWhy = plan.why; }
     run.timer = setTimeout(async () => {
+      run.hiddenArm = false;
       if (_run !== run) return;
       const hidden = typeof document !== "undefined" && document.hidden;
       if (!hidden && Date.now() >= run.backoff) {
@@ -1635,7 +1644,7 @@ const ApexBridge = (function () {
   async function start(issue, tok) {
     if (_run) return false;
     const run = _run = { issue, token: tok, cutoff: null, since: null, etag: null, seen: new Set(), served: 0, backoff: 0, timer: null, state: "connecting",
-      lastRes: { status: 200, headers: null }, errors: 0, activeAt: 0, poll: null, pollWhy: null,   // POLLING
+      lastRes: { status: 200, headers: null }, errors: 0, activeAt: 0, poll: null, pollWhy: null, hiddenArm: false,   // POLLING
       queue: [], acting: null, running: 0, inflight: new Set(), outbox: [], dropped: 0,   // CONCURRENCY
       lease: null, leaseAt: 0, leaseKnown: false,   // DRIVER LEASE
       gpuTouched: false, gpu0: gpuStored(),   // GPU CAPTURE (#7491): stored before the link? stop() leaves it
@@ -1657,6 +1666,8 @@ const ApexBridge = (function () {
       run.onVis = () => {
         if (_run !== run) return;
         if (!document.hidden) wakeAcquire(run);
+        // #11369 A1: the hidden plan armed a HIDDEN_POLL_MS timer; a command sent on return must not wait it out.
+        if (!document.hidden && run.hiddenArm) { clearTimeout(run.timer); schedule(); }
         if (!run.statusSlow && Date.now() - run.statusAt >= STATUS_MIN_MS) postStatus(run, null, !!document.hidden);
       };
       try { document.addEventListener("visibilitychange", run.onVis); } catch (_) { run.onVis = null; }
@@ -1665,7 +1676,9 @@ const ApexBridge = (function () {
       // 401 on the hello is the token itself (wrong, expired, revoked, cut short): forget it and ask again, or every
       // reload would retry the same token and never show the box.
       if (/^post 401\b/.test(e.message)) {
-        setToken("");
+        // #11369 A3: a stale run's hello (stop() + start() under it) neither wipes the token the new link stored nor asks.
+        if (token() === tok) setToken("");
+        if (_run && _run !== run) return false;
         const why = "GitHub rejected the token (" + e.message.slice(5) + "; pasted text: " + tokenShape(tok) + ")";
         if (_run === run) stop(why);
         askToken(issue, why);
@@ -1792,7 +1805,7 @@ const ApexBridge = (function () {
 
   boot();
   return { V, REPO, CALL_DENY, CALL_DENY_PREFIX, callAllowed, TAP_DENY, CMDS, issueOf, handle, pickCommands, pollOnce, start, stop, boot, frames, facts, display, geom, tokenShape,
-    status: () => (_run ? postStatus(_run) : Promise.resolve(null)), statusDue: () => (_run ? _run.statusDue : 0), BATCH_MAX,
+    status: () => (_run ? postStatus(_run) : Promise.resolve(null)), statusDue: () => (_run ? _run.statusDue : 0), BATCH_MAX, CMD_MS,
     READ_CMDS, CALL_READ, isRead, leaseOf, notDriver, PLANS, PLAN_STEPS_MAX, planSteps, drain, OUTBOX_TRIES, OUTBOX_MAX,
     outbox: () => (_run ? _run.outbox.length : 0), backoff: () => (_run ? _run.backoff : 0),
     pollDelay, snapEncode, SNAP_MAX, POLL_MS, POLL_BUSY_MS, HIDDEN_POLL_MS, REQ_MS, BUSY_TAIL_MS, RATE_LOW, RATE_FLOOR, RATE_MAX_WAIT_MS,
