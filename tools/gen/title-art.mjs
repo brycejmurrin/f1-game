@@ -9,7 +9,9 @@
  * coordinate below comes from somewhere checkable, and re-running this is how
  * you change the picture — never by editing the path data in the shell.
  *
- * WHERE THE NUMBERS COME FROM, all read out of js/car/car3d.js:
+ * WHERE THE NUMBERS COME FROM: copied by hand out of js/car/car3d.js, never
+ * read from it at run time. The axle copy is the const AXLES below, which
+ * tests/unit/title-art.test.mjs checks against Car3D.AXLES (#11446):
  *   AXLES {frontZ 1.7, rearZ -1.6, wheelY 0.34}   -> 3.30 m wheelbase
  *   addWheel  fronts x 0.79 r 0.34 w 0.32, rears x 0.76 r 0.34 w 0.38,
  *             both outer faces on the 0.95 tyre plane
@@ -276,8 +278,10 @@ function brush(pts, w0 = 1.6, wm = 7.0, w1 = 1.2) {
 // clears the rear tyre instead of hiding behind it.
 const RF = 0.79, RR = 0.76;   // front / rear half-track
 const FACE = 0.95;            // outer tyre face, both axles
-const R = 0.34;               // wheel radius
-const UR = 3.30;              // rear axle, metres rearward of the front
+// The copy of Car3D.AXLES (js/car/car3d.js); title-art.test.mjs fails if they differ.
+const AXLES = Object.freeze({ frontZ: 1.7, rearZ: -1.6, wheelY: 0.34 });
+const R = AXLES.wheelY;       // wheel radius
+const UR = AXLES.frontZ - AXLES.rearZ;   // rear axle, metres rearward of the front
 
 /** Sidewall, rim, spokes and the tread band that makes it a cylinder. Fronts
  *  are 0.32 wide and rears 0.38 (car3d addWheel); the inner wall is that far
@@ -297,13 +301,13 @@ function wheel(u, outer) {
 /** A lofted run of {z, y, w, h, t} stations, exactly as car3d's addSpan reads
  *  them: w and h are FULL width and height and t narrows the deck. Taking them
  *  as halves put the body's underside below the ground, which is how that
- *  error was caught. u = 1.7 - z, and v = -x because the camera is on the
+ *  error was caught. u = AXLES.frontZ - z, and v = -x because the camera is on the
  *  car's right. */
 function loft(sects, faces = "rt") {
   const out = [];
   for (let i = 0; i + 1 < sects.length; i++) {
     const a = sects[i], b = sects[i + 1];
-    const u1 = 1.7 - a.z, u2 = 1.7 - b.z;
+    const u1 = AXLES.frontZ - a.z, u2 = AXLES.frontZ - b.z;
     const w1 = a.w/2, h1 = a.h/2, w2 = b.w/2, h2 = b.h/2;
     if (faces.includes("r"))
       out.push(face("r", -w1, quad([u1,-w1,a.y-h1],[u2,-w2,b.y-h2],[u2,-w2,b.y+h2],[u1,-w1,a.y+h1])));
@@ -358,7 +362,7 @@ function build() {
   { z: -1.48, outer: 0.38, bottom: 0.134, top: 0.270, inner: 0.23, innerTop: 0.300 },
   ];
   const POD_R = POD.slice(0, -1).map((a, i) => {
-  const b = POD[i + 1], u1 = 1.7 - a.z, u2 = 1.7 - b.z;
+  const b = POD[i + 1], u1 = AXLES.frontZ - a.z, u2 = AXLES.frontZ - b.z;
   return face("r", -a.outer, quad([u1,-a.outer,a.bottom],[u2,-b.outer,b.bottom],[u2,-b.outer,b.top],[u1,-a.outer,a.top]))
        + " " + face("t", -a.inner, quad([u1,-a.outer,a.top],[u1,-a.inner,a.innerTop],[u2,-b.inner,b.innerTop],[u2,-b.outer,b.top]));
   }).join(" ");
@@ -380,11 +384,11 @@ function build() {
                  [2.34, 0.148, 2.10, 0.212, 0.95, 0.018],   // flap 2
                  [2.20, 0.200, 1.98, 0.272, 0.92, 0.016]]   // flap 3
     .map(([zl, yl, zt, yt, frac, th]) => {
-      const hw = FW_SPAN*frac, ul = 1.7 - zl, ut = 1.7 - zt;
+      const hw = FW_SPAN*frac, ul = AXLES.frontZ - zl, ut = AXLES.frontZ - zt;
       return face("r", -hw, quad([ul,-hw,yl],[ut,-hw,yt],[ut,-hw,yt+th],[ul,-hw,yl+th]))
            + " " + face("t", -0.001, quad([ul,-hw,yl+th],[ul,hw,yl+th],[ut,hw,yt+th],[ut,-hw,yt+th]));
     }).join(" ");
-  const fwep = (s) => plate(s*(FW_SPAN + 0.03), 1.7-2.76, 0.02, 0.40, 1.7-2.30, 0.02, 0.30);
+  const fwep = (s) => plate(s*(FW_SPAN + 0.03), AXLES.frontZ-2.76, 0.02, 0.40, AXLES.frontZ-2.30, 0.02, 0.30);
   const FWEP_R = fwep(-1), FWEP_L = fwep(1);
 
   // REAR WING at aero level 4, from endplateGeom(4) + the rearWing() calls.

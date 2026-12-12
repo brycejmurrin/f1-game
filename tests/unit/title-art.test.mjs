@@ -14,6 +14,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import vm from "node:vm";
+import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
 
@@ -170,4 +172,27 @@ test("no path carries pathLength", () => {
   for (const [name, block] of DRAWINGS) {
     assert.doesNotMatch(block, /pathLength/, `${name}: pathLength is back — the draw is a group wipe, not a dash`);
   }
+});
+
+// title-art.mjs copies the axle geometry out of js/car/car3d.js by hand (#11446).
+// Its AXLES const is that copy (R and UR derive from it); it must equal Car3D.AXLES.
+const TA_SRC = fs.readFileSync(path.join(ROOT, "tools/gen/title-art.mjs"), "utf8");
+function titleArtAxles(src) {
+  const m = src.match(/^const AXLES = Object\.freeze\((\{[^}]*\})\);$/m);
+  assert.ok(m, "title-art.mjs: const AXLES = Object.freeze({ ... }) is missing");
+  return JSON.parse(m[1].replace(/(\w+):/g, '"$1":'));
+}
+function car3dAxles() {
+  const ctx = { console, Math, Object, Array, Float32Array, Uint16Array, Uint32Array, JSON, Number, String, Boolean, isFinite, isNaN, WeakMap, Map, Set };
+  ctx.globalThis = ctx; ctx.window = ctx; vm.createContext(ctx);
+  for (const f of ["js/core/log.js", "js/core/mat4.js", "js/data/teams.js", "js/car/parts.js", "js/car/liveries.js", "js/car/helmets.js", "js/car/car-geometry.js", "js/car/car-wheels.js", "js/car/car-material-shade.js", "js/car/car-materials.js", "js/car/car-shade.js", "js/car/car-body-geom.js", "js/car/car3d.js"])
+    vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
+  return { ...vm.runInContext("Car3D.AXLES", ctx) };
+}
+
+test("title-art's axle numbers equal Car3D.AXLES (#11446)", () => {
+  const car = car3dAxles();
+  assert.deepEqual({ ...titleArtAxles(TA_SRC) }, car, "title-art.mjs AXLES drifted from js/car/car3d.js Car3D.AXLES: copy them, then re-run the generator");
+  // A drifted copy is caught: the same check on a perturbed source fails.
+  assert.notDeepEqual({ ...titleArtAxles(TA_SRC.replace(/frontZ: 1\.7\b/, "frontZ: 1.8")) }, car);
 });
