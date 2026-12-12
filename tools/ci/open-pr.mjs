@@ -90,7 +90,7 @@ export function initBody(template, ctx = {}) {
 export function duplicateFor(prs, n, branch) {
   return (prs || []).find((p) => p?.head?.ref !== branch && closingIssues(p.body).includes(Number(n))) || null;
 }
-export const refsIssue = (body, n) => new RegExp(`\\b(close[sd]?|fix(e[sd])?|resolve[sd]?|refs?)\\s+#${n}\\b`, "i").test(String(body || ""));
+export const refsIssue = (body, n) => new RegExp(`\\b(close[sd]?|fix(e[sd])?|resolve[sd]?|refs?)\\b:?\\s+#${n}\\b`, "i").test(String(body || ""));
 /** A claim comment (skill steward §Lane 1). */
 export const claimRe = (n) => new RegExp(`^claims #${n}\\b(?:\\s+—\\s+(\\S+))?`, "m");
 /** A release comment: `releases #n` voids every earlier claim; `releases #n — <owner>` voids only that owner's (#8252).

@@ -399,6 +399,7 @@ test("dup: MERGED pull requests that reference the issue are rows and a duplicat
   assert.equal(mergedRefs({ number: 6400, pulls }).length, 4, "an unknown creation time counts every merge");
   assert.deepEqual(mergedRefs({ number: 640, pulls, createdAt: "2026-12-01T00:00:00Z" }), [], "#640 is not #6400");
   assert.equal(refsIssue({ title: "x", body: "mentions #6400 in passing" }, 6400), false, "a bare mention is not a reference");
+  for (const body of ["Closes: #6400", "Refs: #6400"]) assert.equal(refsIssue({ title: "x", body }, 6400), true, `${body}: the colon form (#11471 m1)`);
   const calls = [];
   const run = (argv, api = mergedApi(pulls, "2026-12-01T00:00:00Z", calls)) => { const out = []; const rc = main(argv, { log: (l) => out.push(l), listOpen: () => ({ json: [] }), api, read: () => JSON.stringify(SPEC), readHold: () => null }); return [rc, out]; };
   let [rc, out] = run(["dup", "--issue", "6400"]);
