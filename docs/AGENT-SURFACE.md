@@ -417,9 +417,18 @@ the claude-cli and cursor-api reads; `apex_harness_auth`: Claude sign-in;
 `apex_harness_control`: the three providers) left `tools/list` (54,993 → 46,152 B;
 instructions 3,242 → 2,134 chars). Each stays callable by its name (`tools/call`,
 `apex-tools-mcp.sh call <name>`), keeps its row below and its full schema in
-`apex_help {tool}`; `tools/list {includeRoutes:true}` publishes all 51. The
-capture routes behind `apex_capture` stay listed while the browser-guard hook
-matcher names them and not the router. Measure: `docs/notes/MCP-CONTEXT-DIET-2026-12-08.md`.
+`apex_help {tool}`; `tools/list {includeRoutes:true}` publishes all 51.
+Measure: `docs/notes/MCP-CONTEXT-DIET-2026-12-08.md`.
+**38 → 31 listed on 2026-12-12 (#11184; 32 through the gateway with `output_read`)**:
+the seven capture routes behind `apex_capture` (`apex_shot`, `apex_shot_survey`,
+`apex_capture_set`, `apex_hud_mock`, `apex_hud_shot`, `apex_hud_survey`,
+`apex_ui_shot`) left `tools/list` the same way; the browser-guard matcher and
+`APEX_BROWSER` name `apex_capture` since #9953, and each route still runs by name.
+The compact listing also dropped `outputSchema`, the "Apex 26 · " title prefix and
+every hint equal to its MCP default (46,539 → 29,338 chars raw; 31,920 through the
+gateway). A result shape and the full hints are in the full listing
+(`node tools/mcp/apex-tools-mcp.mjs list-tools`); calls still return
+`structuredContent`. Measure: `docs/notes/MCP-CONDENSE-2026-12-12.md`.
 
 <!-- WRAP-MAP -->
 | MCP tool | CLI | Kind | Skill |

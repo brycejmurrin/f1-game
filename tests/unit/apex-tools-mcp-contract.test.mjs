@@ -18,6 +18,12 @@ import { createEvidencePack, EVIDENCE_PACK_SCHEMA, verifyEvidenceBundle } from "
 import { completedGraphParity } from "../../tools/mcp/graph-parity-receipt.mjs";
 import { captureSetRecipe, planCaptureSet } from "../../tools/mcp/capture-set-plan.mjs";
 import { planCaptureSetRetry } from "../../tools/mcp/capture-set-retry.mjs";
+// The full listing (CLI list-tools): every tool, every hint, every measured outputSchema (#11184).
+const fullListing = () => {
+  const r = spawnSync(process.execPath, [MCP, "list-tools"], { encoding: "utf8", cwd: ROOT });
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout);
+};
 
 const retryCells = [
   { id: "title", surface: "menu", screen: "title" },
@@ -151,10 +157,24 @@ test("every tool carries title and honest MCP annotations; tool-specific outputS
   // MCP 2025-06-18 ToolAnnotations default to destructiveHint: true and
   // openWorldHint: true — wrong for 25 of these 26 wraps. The hints derive from
   // the catalog's kind (docs/notes/AGENT-SURFACE-SURVEY-2026-10-05.md §4).
-  const listed = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list", params: { includeRoutes: true } }])[0].result.tools;
+  // #11184: the compact tools/list drops outputSchema and default-valued hints; the full listing (CLI list-tools)
+  // carries every hint and every measured shape, so the contract is read there.
+  const listed = fullListing();
+  const compact = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list", params: { includeRoutes: true } }])[0].result.tools;
+  assert.deepEqual(compact.map((t) => t.name).sort(), listed.map((t) => t.name).sort(), "includeRoutes publishes every tool");
+  for (const t of compact) {
+    const full = listed.find((x) => x.name === t.name);
+    assert.equal(t.title, full.title, t.name);
+    assert.equal(t.outputSchema, undefined, `${t.name}: the compact listing carries no outputSchema`);
+    const defaults = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true };
+    for (const [k, v] of Object.entries(full.annotations)) {
+      if (k === "title") continue;
+      assert.equal(t.annotations?.[k], defaults[k] === v ? undefined : v, `${t.name}.${k}: compact keeps a hint only off its default`);
+    }
+  }
   const readOnly = [], destructive = [], openWorld = [], withSchema = [];
   for (const t of listed) {
-    assert.match(t.title, /^Apex 26 · /, t.name);
+    assert.equal(t.title, t.name.replace(/^apex_/, "").replace(/_/g, " "), t.name);
     // The generic CLI envelope is not published (docs/notes/MCP-SINGLE-TOOL-REDESIGN-2026-10-20.md §6);
     // a tool with a measured shape still advertises it.
     if (t.outputSchema) {
@@ -188,7 +208,7 @@ test("real results of the fast tree tools conform to their advertised outputSche
   // MCP 2025-06-18: a server that advertises outputSchema MUST return
   // conforming structuredContent. The shapes were measured from these same
   // calls on 2026-10-05; a CLI that renames a key fails here, not in a client.
-  const listed = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list", params: { includeRoutes: true } }])[0].result.tools;
+  const listed = fullListing();
   const schemaOf = (n) => listed.find((t) => t.name === n).outputSchema;
   const typeOk = (v, type) => (Array.isArray(type) ? type : [type]).some((t) =>
     t === "null" ? v === null

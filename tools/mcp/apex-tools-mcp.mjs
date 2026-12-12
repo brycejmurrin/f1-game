@@ -3425,8 +3425,9 @@ function publishedInputSchema(t) {
   if (t.inputSchema.properties.requestId) schema.properties.requestId = compactSchema(t.inputSchema.properties.requestId);
   return schema;
 }
-/** tools/list: every tool but the unlisted tree routes (#9419); `all` (tools/list params.includeRoutes, CLI list-tools)
- *  publishes those too, for tests and debugging. A route stays callable by name either way. */
+/** tools/list: every tool but the unlisted routes (#9419 tree, #11184 capture); `all` (tools/list params.includeRoutes,
+ *  CLI list-tools) publishes those too, for tests and debugging. A route stays callable by name either way. The compact
+ *  form carries no outputSchema (#11184); the full form (CLI list-tools) carries every measured one. */
 function listTools(compact = true, all = !compact) {
   return CATALOG.filter((t) => all || !unlistedRoutes.has(t.name)).map((t) => compact ? ({
     name: t.name,
@@ -3443,7 +3444,9 @@ function listTools(compact = true, all = !compact) {
     title: toolAnnotations(t).title,
     description: t.description,
     inputSchema: t.inputSchema,
-    outputSchema: toolOutputSchema(t),
+    // #11184: the full listing (CLI list-tools) is where a client or test reads a result shape; the generic CLI
+    // envelope ({ok, error, message, fix, out}, additionalProperties) says nothing, so only a measured shape is published.
+    ...(toolOutputSchema(t) === CLI_RESULT_SCHEMA ? {} : { outputSchema: toolOutputSchema(t) }),
     annotations: toolAnnotations(t),
   }));
 }
