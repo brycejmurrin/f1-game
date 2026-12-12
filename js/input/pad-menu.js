@@ -2,7 +2,7 @@
 "use strict";
 
 const InputPadMenu = (function () {
-  function create({ btnDown, btnEdge, nowMs, getPadAxisMap, padRest = () => 0, padButtons = () => [], padBrand = () => "xbox", consumeButton = (_button) => {} }) {
+  function create({ btnDown, btnEdge, nowMs, getPadAxisMap, padRest = () => 0, padButtons = (_id) => [], padBrand = () => "xbox", consumeButton = (_button) => {} }) {
     const PAD_NAV_DEADZONE = 0.22; // menu sticks only — larger so a resting stick does not creep
 
     let padNavDir = null;           // held direction while a menu is open, or null
@@ -186,6 +186,23 @@ const InputPadMenu = (function () {
       return false;
     }
 
+    // Factory-scope helpers: padNavDirOf runs every frame a pad is in a menu, so it
+    // builds no closures or arrow callbacks (#11286 H6, audit4 UB2).
+    // A wheel's pedals rest at -1: read as a stick they held a direction and
+    // scrolled the menu on their own. The mapped pedal axes are not sticks.
+    function isPedalAxis(axisMap, i) { return i === axisMap.throttle || i === axisMap.brake; }
+    function stickDir(x, y) {
+      const mx = Math.abs(x) >= PAD_NAV_DEADZONE ? Math.abs(x) : 0;
+      const my = Math.abs(y) >= PAD_NAV_DEADZONE ? Math.abs(y) : 0;
+      if (!mx && !my) return null;
+      return my >= mx ? (y < 0 ? "up" : "down") : (x < 0 ? "left" : "right");
+    }
+    function anyBoundDown(pad, list) {
+      if (!list) return false;
+      for (let i = 0; i < list.length; i++) if (list[i] != null && btnDown(pad, list[i])) return true;
+      return false;
+    }
+
     function padNavDirOf(pad, dpadOnly) {
       const axisMap = getPadAxisMap();
       const std = pad.mapping == null || pad.mapping === "standard";
@@ -203,8 +220,8 @@ const InputPadMenu = (function () {
           const x = (ax[sx] || 0) * axisMap.steerInvert - padRest();
           if (Math.abs(x) >= PAD_NAV_DEADZONE) return x < 0 ? "left" : "right";
         }
-        if ((padButtons("shiftDown") || []).some((b) => b != null && btnDown(pad, b))) return "up";
-        if ((padButtons("shiftUp") || []).some((b) => b != null && btnDown(pad, b))) return "down";
+        if (anyBoundDown(pad, padButtons("shiftDown"))) return "up";
+        if (anyBoundDown(pad, padButtons("shiftUp"))) return "down";
         return null;
       }
       if (btnDown(pad, 12)) return "up";
@@ -212,28 +229,19 @@ const InputPadMenu = (function () {
       if (btnDown(pad, 14)) return "left";
       if (btnDown(pad, 15)) return "right";
       if (dpadOnly) return null;
-      // A wheel's pedals rest at -1: read as a stick they held a direction and
-      // scrolled the menu on their own. The mapped pedal axes are not sticks.
-      const ped = (i) => i === axisMap.throttle || i === axisMap.brake;
       // A reused scratch array: this runs every frame a pad is in a menu (audit4 UB2).
       const src = pad.axes || [], ax = padAxScratch;
       ax.length = src.length;
-      for (let i = 0; i < src.length; i++) ax[i] = ped(i) ? 0 : src[i];
+      for (let i = 0; i < src.length; i++) ax[i] = isPedalAxis(axisMap, i) ? 0 : src[i];
       // CALIBRATE STICK lets a worn pad rest anywhere up to ±0.5 on the steer
       // axis; read raw, a rest past the dead zone auto-repeated one direction
       // forever. CalibratePad stores the offset after steerInvert, so keep the
       // corrected axis in the same left/right convention as driving.
       const sx = axisMap.steer;
-      if (Number.isInteger(sx) && sx >= 0 && sx < ax.length && !ped(sx)) {
+      if (Number.isInteger(sx) && sx >= 0 && sx < ax.length && !isPedalAxis(axisMap, sx)) {
         ax[sx] = (ax[sx] || 0) * axisMap.steerInvert - padRest();
       }
-      const stick = (x, y) => {
-        const mx = Math.abs(x) >= PAD_NAV_DEADZONE ? Math.abs(x) : 0;
-        const my = Math.abs(y) >= PAD_NAV_DEADZONE ? Math.abs(y) : 0;
-        if (!mx && !my) return null;
-        return my >= mx ? (y < 0 ? "up" : "down") : (x < 0 ? "left" : "right");
-      };
-      return stick(ax[0] || 0, ax[1] || 0) || stick(ax[2] || 0, ax[3] || 0);
+      return stickDir(ax[0] || 0, ax[1] || 0) || stickDir(ax[2] || 0, ax[3] || 0);
     }
 
     function padFocusableInLayer() {
@@ -333,7 +341,10 @@ const InputPadMenu = (function () {
       }
     }
 
-    function padNavPoll(pad, { dpadOnly = false } = {}) {
+    // `opts` is a boolean dpadOnly (the per-frame caller, no literal) or the older
+    // `{ dpadOnly }` object, still read for the specs and tests that pass one.
+    function padNavPoll(pad, opts) {
+      const dpadOnly = typeof opts === "boolean" ? opts : !!(opts && opts.dpadOnly);
       const top = window.UiLayers?.top() || null;
       if (top !== padNavSeedLayer) {
         padNavSeedLayer = top;
