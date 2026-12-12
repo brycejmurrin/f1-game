@@ -484,7 +484,12 @@ function ensureDataHub(opts) {
       return true;
     }
     return false;
-  })();
+  })().catch((e) => {
+    // A rejected loader must not latch the memo, or DATA never retries (#11301).
+    Log.warn("data", "data hub threw: " + (e && e.message));
+    dataHubLoad = null;
+    return false;
+  });
   return dataHubLoad;
 }
 

@@ -286,10 +286,6 @@ const I18n = (function () {
 
   function lang() { return activeLang; }
 
-  function dir() {
-    return (manifest && manifest[activeLang] && manifest[activeLang].dir) || "ltr";
-  }
-
   function onChange(fn) {
     if (typeof fn === "function") listeners.add(fn);
     return () => listeners.delete(fn);
@@ -340,7 +336,7 @@ const I18n = (function () {
 
   return {
     t, raw, n, date,
-    lang, set, ready, onChange, dir, boot,
+    lang, set, ready, onChange, boot,
     pluralCategories, SHIPPED_LANGS,
     _installCatalog, _resetForTest, _detect: resolveDetectOrder, _parsePlurals: parsePlurals,
   };
