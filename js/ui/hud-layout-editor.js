@@ -517,14 +517,20 @@ const HudLayoutEditor = (() => {
       typeof b[key] === "number" ? Math.abs(a[key] - b[key]) < 1e-6 : a[key] === b[key]);
   }
 
+  // #11332: a newer stored layout (v > 4) is kept, never relabelled v4.
   function applyPhonePreset(store) {
     if (typeof Dom !== "undefined" && Dom.isDesktop(typeof document !== "undefined" ? document : null)) {
       return { ok: false, failed: true, applied: 0 };
     }
     const layout = store.get("hudLayout", null);
     const mode = store.get("hudIslandLayout", "off");
+    const keepLayout = Number(layout?.v) > 4;
+    if (keepLayout && !applyPhonePreset.warned) {
+      Log.warn("ui", "HUD layout v" + layout.v + " is newer than v4; the phone preset keeps it");
+      applyPhonePreset.warned = true;
+    }
     let standard;
-    if (layout?.v === 4) standard = layout.standard;
+    if (layout?.v === 4 || layout?.v === "4") standard = layout.standard;
     else if (layout?.standard) {
       standard = {
         helmet: layout.standard.helmet ?? HudLayout.arrangeSnapshot("helmet", "standard"),
@@ -566,17 +572,14 @@ const HudLayoutEditor = (() => {
         dockBank.buttons = { ...dockBank.buttons, L: { ...steer, x: sideButtons.L.x } };
       }
     }
-    return SettingsExport.applySettings({
-      format: SettingsExport.FORMAT, mode: "changes", device: { desktop: false },
-      settings: {
-        hud: {
-          hudIslandLayout: mode === "off" ? "iphone15" : mode,
-          hudLayout: { ...layout, v: 4, standard: { ...standard, helmet }, byIsland },
-        },
-        driving: { dockLayout: dock },
-        display: { hudBtnScale: 130, hudBtnShape: "square" },
-      },
+    const hud = { hudIslandLayout: mode === "off" ? "iphone15" : mode };
+    if (!keepLayout) hud.hudLayout = { ...layout, v: 4, standard: { ...standard, helmet }, byIsland };
+    const settings = { hud, driving: { dockLayout: dock }, display: { hudBtnScale: 130, hudBtnShape: "square" } };
+    const result = SettingsExport.applySettings({
+      format: SettingsExport.FORMAT, mode: "changes", device: { desktop: false }, settings,
     });
+    // The caller checks every row sent applied (one fewer when the layout is kept).
+    return result && { ...result, keptLayout: keepLayout, expected: keepLayout ? 4 : 5 };
   }
 
   function build({ host, doc, store, ELEMENTS, IDS, PRESETS, TOUCH_UNFIT, profile, get, set, apply, isShipped,
@@ -632,14 +635,16 @@ const HudLayoutEditor = (() => {
           return;
         }
         const result = await applyPhonePreset(store);
-        if (!result.ok || result.failed || result.applied !== 5) {
+        if (!result.ok || result.failed || result.applied !== result.expected) {
           phoneStatus.textContent = "The phone preset could not be applied here.";
           return;
         }
         apply();
         SettingRow.paint("pm-hl-island", store.get("hudIslandLayout", "off"), PHONE_MODES);
         paintAll();
-        phoneStatus.textContent = "Applied to Standard Helmet HUD and Button steering. Existing notch layouts are kept.";
+        phoneStatus.textContent = result.keptLayout
+          ? "Applied to Button steering. The HUD layout was saved by a newer version and is kept."
+          : "Applied to Standard Helmet HUD and Button steering. Existing notch layouts are kept.";
       } catch (_) {
         phoneStatus.textContent = "The phone preset could not be applied here.";
       } finally {
@@ -785,6 +790,6 @@ const HudLayoutEditor = (() => {
     paintAll();
   }
 
-  return { createColors, createHiddenReason, phoneHelmetPreset, build,
+  return { createColors, createHiddenReason, phoneHelmetPreset, applyPhonePreset, build,
     mirrorSample: doc => [doc.querySelector("#hud-mirror"), doc.querySelector("#hud-mirror-chip")] };
 })();
