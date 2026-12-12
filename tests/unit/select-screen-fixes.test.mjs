@@ -621,6 +621,8 @@ test("DRS zone labels name an S/F wrap with arrow markers", () => {
   h.menus.openTrackDetail();
   const [zone] = h.dom.byId("track-detail-drs-list").children;
   const [marker, distance] = zone.children;
+  assert.equal(zone.className, "tdd-zone", "the panel row comes from TrackMaps.drsZoneRow");
+  assert.equal(zone.children.length, 2, "a wrap row is the start text, the S/F marker and the finish");
   assert.equal(zone.textContent, "Zone 1: 5367 m");
   assert.equal(marker.textContent, " → S/F → ");
   assert.equal(marker.getAttribute("aria-label"), "crossing start/finish");

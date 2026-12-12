@@ -122,6 +122,7 @@ test("CSS contracts: hide selectors and no new class sprawl for the checklist", 
 test("REL ships ON for the broadcast profile only; STRATEGY and INPUTS stay off", () => {
   const std = load();
   assert.equal(std.HudElements.profileOf(), "standard");
+  assert.equal(std.HudElements.state().rel, "off", "STANDARD ships REL off");
   assert.equal(std.HudElements.isOn("rel"), false);
   assert.match(std.__body.dataset.hudHide, /\brel\b/);
 
@@ -132,6 +133,7 @@ test("REL ships ON for the broadcast profile only; STRATEGY and INPUTS stay off"
 
   const bcast = load({ hudProfile: "broadcast" });
   assert.equal(bcast.HudElements.profileOf(), "broadcast");
+  assert.equal(bcast.HudElements.state().rel, "on", "BROADCAST ships REL on");
   assert.equal(bcast.HudElements.isOn("rel"), true, "BROADCAST ships REL on");
   assert.equal(bcast.HudElements.isOn("strat"), false, "STRATEGY stays opt-in");
   assert.equal(bcast.HudElements.isOn("inputs"), false, "INPUTS stays opt-in");
