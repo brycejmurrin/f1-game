@@ -88,7 +88,29 @@ test("CHECKS.ground: a missing baseline row is cap 0, matching ground-audit --ga
   let res;
   try { res = AC.CHECKS.ground("hungaroring"); } finally { fs.readFileSync = orig; }
   assert.equal(res.ok, false, `absent baseline row must fail, got: ${res.summary}`);
-  assert.ok(res.over.some((o) => /^flatCoplanar [1-9]\d* > 0$/.test(o)), `over: ${res.over.join(", ")}`);
+  assert.ok(res.over.some((o) => /^flatCoplanar: [1-9]\d* > baseline 0$/.test(o)), `over: ${res.over.join(", ")}`);
+});
+
+test("CHECKS.ground: a new flagged id fails at a flat count, matching ground-audit --gate's named rows", (t) => {
+  // #11422 T3: one named offender fixed and another added keeps every count at its
+  // cap; the check compared counts only and said ok while ground-audit --gate failed.
+  const base = JSON.parse(fs.readFileSync(new URL("../../tests/data/scenery-audit-baseline.json", import.meta.url), "utf8"));
+  const id = Object.keys(base.named.buried).find((k) => base.named.buried[k].length > 0);
+  assert.ok(id, "fixture: some circuit carries named buried rows");
+  const named = (c) => ((base.named[c] || {})[id] || []).slice();
+  const row = (swap) => {
+    const ids = Object.fromEntries(GA.CHECKS.map((c) => [c, named(c)]));
+    if (swap) ids.buried[0] = "fixture-new-prop@0,0";
+    return { id, counts: Object.fromEntries(GA.CHECKS.map((c) => [c, ids[c].length])), ids };
+  };
+  for (const c of GA.CHECKS) assert.ok(named(c).length <= (base[c][id] || 0), `fixture: ${id} ${c} named rows fit the cap`);
+  let swap = false;
+  t.mock.method(AC, "measureGround", () => ({ r: { status: 0 }, row: row(swap) }));
+  assert.equal(AC.CHECKS.ground(id).ok, true, "the named rows themselves are within the baseline");
+  swap = true;
+  const res = AC.CHECKS.ground(id);
+  assert.equal(res.ok, false, `a new id at the same count must fail, got: ${res.summary}`);
+  assert.deepEqual(res.over, ["buried: new fixture-new-prop@0,0 (not a named baseline row)"]);
 });
 
 test("CHECKS.ground: retain footprint advisories without treating them as baseline failures", () => {

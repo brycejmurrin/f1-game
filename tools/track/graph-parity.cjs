@@ -72,13 +72,15 @@ function compareGeo(name, a, b) {
       delta: metrics.deltaVertices });
     return { problems, maxPos: Infinity, metrics };
   }
+  // `!(d <= x)` rather than `d > x`: a NaN on either side makes every compare
+  // false, so the plain form would count a NaN vertex as exact parity.
   let maxPos = 0;
   for (let i = 0; i < la; i++) {
     const d = Math.abs(a.pos[i] - b.pos[i]);
-    if (d > maxPos) maxPos = d;
+    if (!(d <= maxPos)) maxPos = Number.isNaN(d) ? Infinity : d;
   }
   metrics.maxPositionDelta = maxPos;
-  if (maxPos > POS_TOL) {
+  if (!(maxPos <= POS_TOL)) {
     problems.push(`${name}: max |Δpos| ${maxPos.toExponential(2)} m > ${POS_TOL}`);
     changes.push({ field: "pos", metric: "max_delta", value: maxPos, tolerance: POS_TOL });
   }
@@ -97,7 +99,7 @@ function compareGeo(name, a, b) {
     let bad = 0, worst = 0;
     for (let i = 0; i < fa.length; i++) {
       const d = Math.abs(fa[i] - fb[i]);
-      if (d > tol) { bad++; if (d > worst) worst = d; }
+      if (!(d <= tol)) { bad++; if (!(d <= worst)) worst = Number.isNaN(d) ? Infinity : d; }
     }
     if (bad) {
       problems.push(`${name}: ${field} differs at ${bad} slot(s), worst ${worst.toExponential(2)}`);
@@ -180,7 +182,19 @@ function main({ args = process.argv.slice(2), baseRef = process.env.BASE || "HEA
     const kindTotals = {};
     let totInst = 0, totBake = 0, totBatch = 0, totModelVerts = 0, totInstBytes = 0;
 
+    // Added circuits are listed apart from `tracks`: `tracks` holds comparisons
+    // only, so summary.total = tracks.length (tools/mcp/graph-parity-receipt.mjs).
+    const addedRows = [];
+    let added = 0;
     for (const id of ids) {
+      // A circuit this tree adds has no baseline to diff against: report it,
+      // never count it as a build failure (a PR adding a circuit stays green).
+      if (!baseTracks.LIST.some((d) => d.id === id) && headTracks.LIST.some((d) => d.id === id)) {
+        added++;
+        log(`ADD  ${id}: new in the working tree, no baseline at ${baseRef} — skipped`);
+        if (json) addedRows.push({ id, verdict: "added" });
+        continue;
+      }
       let base, head;
       let arm = "baseline";
       try {
@@ -254,7 +268,8 @@ function main({ args = process.argv.slice(2), baseRef = process.env.BASE || "HEA
       }
     }
 
-    log(`\n${ids.length - failures}/${ids.length} tracks at parity with ${baseRef}`);
+    log(`\n${ids.length - added - failures}/${ids.length - added} tracks at parity with ${baseRef}` +
+      (added ? ` (+${added} added, no baseline)` : ""));
     if (totModels) {
       log(`graph totals: ${totNodes} nodes across ${totModels} models — ` +
         `${totFused} fused verts would be ${totUnique} instanced (reuse ${(totFused / totUnique).toFixed(2)}x)`);
@@ -276,7 +291,9 @@ function main({ args = process.argv.slice(2), baseRef = process.env.BASE || "HEA
       }
     }
     report.tracks = tracks;
-    report.summary = { total: ids.length, equal: ids.length - failures, different: failures - buildFailures, failed: buildFailures };
+    if (added) report.added = addedRows;
+    report.summary = { total: ids.length - added, equal: ids.length - added - failures, different: failures - buildFailures,
+      failed: buildFailures, ...(added ? { added } : {}) };
     if (buildFailures) return failure(1, "graph_comparison_failed", "build_track", `${buildFailures} track build(s) failed`);
     return finish(failures ? 1 : 0, { ok: true, verdict: failures ? "different" : "equal" });
   } catch (e) {
