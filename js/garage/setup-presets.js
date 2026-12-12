@@ -159,6 +159,6 @@ const SetupPresets = (function () {
     section.append(title, help, name, intent, pick, differences, provenance, note, row); host.appendChild(section); render();
     return { section, render };
   }
-  return Object.freeze({ PREFIX, MAX, normalize, cleanContext, contextDiff, list, save, remove, diff, preview, apply, mount });
+  return Object.freeze({ MAX, normalize, list, save, remove, preview, apply, mount });
 })();
 Object.freeze(SetupPresets);
