@@ -25,9 +25,9 @@ const RaceInsights = (function () {
   const TOW_RANGE = 34, ATTACK_M = 12, SIDE_M = 2.4, WAKE_DONE_M = 8, LANE_M = 4;
   // PARITY IS NOT A FAIRNESS GESTURE — it is what makes the overtake real. An AI
   // concedes (js/game.js letPassCase) once a chaser holds +2.5·PACE m/s inside
-  // 9 m for letPassDelay = lerp(4.2, 1.8, awareness) — 2.4 s at the default.
+  // 9 m for AiDrive.letPassDelay(awareness) seconds.
   // Against a rival within 4% of your own _vmaxNow you cannot hold that margin
-  // for 2.4 continuous seconds, so the concession never fires and the drill
+  // for those continuous seconds, so the concession never fires and the drill
   // measures your move instead of the rival's awareness RATING. Delete this and
   // OVERTAKE quietly becomes a readout of an AI stat. Dimensionless: it is a
   // ratio of two _vmaxNow values, so PACE cancels top and bottom.
@@ -435,7 +435,7 @@ const RaceInsights = (function () {
         // delay it has decided to move over, and a pass handed to you is not a
         // pass. Parity makes this nearly unreachable, which is the point — this
         // catches the case where it happens anyway.
-        const delay = 4.2 + (1.8 - 4.2) * (r.awareness != null ? r.awareness : 0.75);
+        const delay = AiDrive.letPassDelay({ awareness: r.awareness != null ? r.awareness : 0.75 });
         if ((r.letPassT || 0) > delay && !drill.conceded) { drill.conceded = true; failDrill("he let you through"); }
         if (drill.phase2 === 0 && Math.abs(gap) < SIDE_M) drill.phase2 = 1;
         // A lateral proxy, and a deliberately WEAK one. js/game.js concedes room
@@ -516,6 +516,9 @@ const RaceInsights = (function () {
       const dt = now - previous.time, ds = current.prog - previous.prog;
       if (dt <= 0) return;
       if (ds >= 0 && ds <= Math.max(20, Math.abs(c.speed) * dt * 2)) distance += ds;
+      // A short roll-back (a spin, a reverse) is the car moving, not a jump: the >10 m
+      // case reset above. Not a clean lap or drill, but the stint keeps its tyre and energy history (#11381 R1).
+      else if (ds < 0) { sector.valid = false; lapClean = false; failDrill("rolled backwards"); }
       else { sector.valid = false; lapClean = false; lapEnergy = lastLapEnergy = null; tyreStart = Object.assign(tyreRow, current); failDrill("position jumped"); }
       if (current.penalty > previous.penalty) event("penalty", "+" + (current.penalty - previous.penalty) + "s time penalty");
       if (current.warnings > previous.warnings) event("limits", "Track-limits warning " + current.warnings);
