@@ -497,6 +497,24 @@ test("reverse tail-first into a wall: wallHits +1, speed loss, first-strike SFX"
   assert.equal(off.speed, 20);
 });
 
+// #11366 R1: reversing with the nose INTO the wall moves the car AWAY from it —
+// no first-contact strike: speed and wallHits stay as they were.
+test("reverse nose-in (moving away from the wall): no strike, no speed loss", () => {
+  let audioHits = 0;
+  const { WallClamp } = load({ onCollision: () => { audioHits++; } });
+  const c = noseInCar({ x: 5.05, speed: -5 });   // wallR 5; head -0.4 = nose into +x wall
+  WallClamp.apply(c, baseCtx({ soundOn: true }));
+  assert.equal(c.x, 5, "pinned to wallR");
+  assert.equal(c.speed, -5, "no first-strike scrub when reversing away");
+  assert.equal(c.wallHits, 0, "no wall hit when reversing away");
+  assert.equal(audioHits, 0, "no first-strike SFX");
+  // The tail-first case still strikes.
+  const tail = noseInCar({ x: 5.05, head: 0.4, speed: -5 });
+  WallClamp.apply(tail, baseCtx());
+  assert.equal(tail.wallHits, 1);
+  assert.ok(tail.speed > -5 && tail.speed < 0, `tail-first scrubbed (${tail.speed})`);
+});
+
 // PACE-scaled scrubs (#7147): the same wall hit at OVERALL SPEED notch 8 and notch 14 must bleed the same
 // fraction of vStd. Ground speed scales by PACE, so the m/s^2 scrub does too; notch 14 (PACE 1) is unchanged.
 test("wall scrubs bleed the same fraction of vStd at any PACE", () => {

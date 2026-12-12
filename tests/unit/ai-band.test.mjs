@@ -24,11 +24,11 @@ function load() {
 const AiBand = load();
 
 test("normalize keeps known modes and defaults unknowns to scripted", () => {
-  assert.equal(AiBand.normalize("scripted"), "scripted");
-  assert.equal(AiBand.normalize("catchup"), "catchup");
-  assert.equal(AiBand.normalize("rubber"), "scripted");
-  assert.equal(AiBand.normalize(null), "scripted");
-  assert.equal(AiBand.normalize(""), "scripted");
+  assert.equal(AiBand._t.normalize("scripted"), "scripted");
+  assert.equal(AiBand._t.normalize("catchup"), "catchup");
+  assert.equal(AiBand._t.normalize("rubber"), "scripted");
+  assert.equal(AiBand._t.normalize(null), "scripted");
+  assert.equal(AiBand._t.normalize(""), "scripted");
 });
 
 test("scripted mode never bands even when the human is hundreds of metres ahead", () => {
