@@ -38,6 +38,8 @@ const RealRaceBody = (function () {
     let redFired = new Set();
     let simRef = [];      // sim race time of the reference car at each completed lap
     let watchFlag = null;   // last recorded flag applied; unchanged frames allocate nothing
+    let watchSpan = null;   // watchTimeline's cached scan: valid for lo <= T < hi on `tables`
+    let watchScans = 0;     // full timeline scans run (status().watchScans; #11263 D2)
     let rainWant = null;  // the weather the script last asked for (mid-race rain)
     let fed = null;       // the narration lines already said (feed keys)
     let handover = null;  // {c, t, said}: the seat car driven by the AI until t runs out, then the player's
@@ -144,7 +146,7 @@ const RealRaceBody = (function () {
     function disarm() {
       if (watchFlag && G.applyCaution) G.applyCaution({ level: 0 });
       else if (heldLevel && G.holdCaution) G.holdCaution(0);
-      watchFlag = null;
+      watchFlag = null; watchSpan = null;
       heldLevel = 0; armed = false; placed = false; raceT0 = 0; field = null; tables = null; K = 0; simRef = []; redFired = new Set(); rainWant = null; fed = null; handover = null;
       if (plateUp) count(null);
       goHold = 0;
@@ -187,7 +189,7 @@ const RealRaceBody = (function () {
     // game's own grid, plans and reliability draws ran in startRaceBody), so
     // everything scripted is laid over it here — one re-grid, no RNG draw.
     function arm() {
-      watchFlag = null;   // startRace reset race control, including a repeated WATCH launch
+      watchFlag = null; watchSpan = null;   // startRace reset race control, including a repeated WATCH launch
       const script = active.script, cars = G.cars;
       const realLaps = script.laps | 0, simLaps = active.laps;
       const byId = new Map(active.seatMap.map((s) => [s.driverId, s]));
@@ -541,18 +543,42 @@ const RealRaceBody = (function () {
 
     // WATCH reads a snapshot from recorded time, never the live-drive latches.
     // This also runs inside replay seeks/cuts, before the new picture is painted.
+    // Every scan below compares T to recorded times only (lap starts, caution
+    // bounds), so its result holds on the half-open interval between the nearest
+    // breakpoints around T. That interval is cached; a frame (or a seek) inside it
+    // skips the scans, one leaving it recomputes (#11263 D2).
     function watchTimeline(T) {
       const script = active.script;
       const starts = tables.watchStarts;
+      let span = watchSpan;
+      if (!span || span.tables !== tables || !(T >= span.lo && T < span.hi)) span = watchScan(T, starts);
+      const lap = span.lap;
+      if (!watchFlag || watchFlag.level !== span.level || watchFlag.cause !== span.cause) {
+        if (G.applyCaution) G.applyCaution({ level: span.level, cause: span.cause, phase: span.level === 4 ? "held" : "", replay: true });
+        watchFlag = { level: span.level, cause: span.cause }; heldLevel = span.level;
+      }
+      // The feed gives weather per lap. A recording cuts to that lap's sky,
+      // including entry in the rain; only a driven race walks a live weather arc.
+      const want = weatherAt(script, lap);
+      if (G.weatherArc) G.weatherArc = null;
+      if (G.raceWeather !== want && G.setWeatherLive) G.setWeatherLive(want);
+      rainWant = want;
+      if (G.frame && G.trackWetness) G.frame.wetness = G.trackWetness();
+    }
+
+    function watchScan(T, starts) {
+      let lo = -Infinity, hi = Infinity;
+      const edge = (v) => { if (v <= T) { if (v > lo) lo = v; } else if (v < hi) hi = v; };
       let lap = starts.length ? 1 : Math.max(1, leaderLap());
-      for (let i = 1; i < starts.length; i++) if (starts[i] != null && starts[i] <= T) lap = i + 1;
+      for (let i = 1; i < starts.length; i++) if (starts[i] != null) { edge(starts[i]); if (starts[i] <= T) lap = i + 1; }
+      watchScans++;
       // Recorded sets are presentation metadata, with stint identity independent
       // of compound (two consecutive soft sets are still different stints).
       for (const [c, f] of field) {
         const d = f.d; if (!d) continue;
         const stints = d.stints || [], row = d.lapStart || [];
         let driverLap = 1;
-        for (let i = 1; i < row.length; i++) if (row[i] != null && row[i] <= T) driverLap = i + 1;
+        for (let i = 1; i < row.length; i++) if (row[i] != null) { edge(row[i]); if (row[i] <= T) driverLap = i + 1; }
         let idx = -1;
         for (let i = 0; i < stints.length; i++) if (stints[i].from <= driverLap) idx = i;
         if (idx < 0 || f.watchStint === idx) continue;
@@ -571,6 +597,8 @@ const RealRaceBody = (function () {
         if (!w || !(w.level >= 2)) continue;
         const from = w.tFrom != null ? w.tFrom : starts[Math.max(0, (w.from | 0) - 1)];
         const to = w.tTo != null ? w.tTo : starts[w.to != null ? w.to | 0 : w.from | 0];
+        if (from != null) edge(from);
+        if (to != null) edge(to);
         const inside = from != null ? T >= from && (to != null ? T < to : lap <= (w.to || w.from))
           : lap >= w.from && lap <= (w.to != null ? w.to : w.from);
         if (inside && w.level > level) {
@@ -578,17 +606,10 @@ const RealRaceBody = (function () {
           cause = w.cause || (level === 4 ? "RED FLAG" : level === 3 ? "SAFETY CAR" : "VSC");
         }
       }
-      if (!watchFlag || watchFlag.level !== level || watchFlag.cause !== cause) {
-        if (G.applyCaution) G.applyCaution({ level, cause, phase: level === 4 ? "held" : "", replay: true });
-        watchFlag = { level, cause }; heldLevel = level;
-      }
-      // The feed gives weather per lap. A recording cuts to that lap's sky,
-      // including entry in the rain; only a driven race walks a live weather arc.
-      const want = weatherAt(script, lap);
-      if (G.weatherArc) G.weatherArc = null;
-      if (G.raceWeather !== want && G.setWeatherLive) G.setWeatherLive(want);
-      rainWant = want;
-      if (G.frame && G.trackWetness) G.frame.wetness = G.trackWetness();
+      // No recorded lap starts: the lap is the live leader's, so nothing is cached.
+      const span = { tables, lo, hi, lap, level, cause };
+      watchSpan = starts.length ? span : null;
+      return span;
     }
 
     // Rain that started or stopped in the real race turns the sky here over an arc.
@@ -633,7 +654,7 @@ const RealRaceBody = (function () {
         start: c.pitPlan ? c.pitPlan.start : null, tyre: c.tyre ? c.tyre.cls || c.tyre.code || null : null, wear: c.tyreWear != null ? +c.tyreWear.toFixed(3) : null, pitStops: c.pitStops | 0 });
       return { active: true, armed, placed, name: active.script.name, trackId: active.script.trackId, laps: active.laps, realLaps: active.script.laps,
                startLap: active.startLap, seat: active.seatCode, K: +K.toFixed(4), caution: heldLevel, weather: rainWant, cars,
-               watch: !!(active.watch || classifyPublished), classify: active.watch || classifyPublished ? classify : undefined, reel: !!active.reel, replay: replay ? replay.status() : null, handover: handover ? +handover.t.toFixed(2) : 0 };
+               watch: !!(active.watch || classifyPublished), classify: active.watch || classifyPublished ? classify : undefined, reel: !!active.reel, watchScans, replay: replay ? replay.status() : null, handover: handover ? +handover.t.toFixed(2) : 0 };
     }
 
     return { stage, launch, stop, update, status, intro, raceT0: () => raceT0, isActive: () => !!active, isWatch: () => !!active && !!active.watch, current: () => active && active.script,
