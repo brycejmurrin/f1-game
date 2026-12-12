@@ -74,7 +74,6 @@
   text-align: center; line-height: 1;
   padding: 0;
   touch-action: none;
-  transition: transform 80ms var(--ease-out), opacity 80ms var(--ease-out);
 }
 /* PHOTO MODE (pc-uihidden) and the LAP-TIMES sheet (lt-open) hide the dock.
    These sat in css/hud.css (@layer hud), where the `display: flex` above
