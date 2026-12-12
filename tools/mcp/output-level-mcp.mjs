@@ -14,10 +14,9 @@ import { killTreeAndWait, processTree as treeOf } from '../lib/process-tree.mjs'
 
 // tools/list is the text every schema-loading client pays, and a deferring client pays it per loaded
 // tool (docs/notes/MCP-SINGLE-TOOL-REDESIGN-2026-10-20.md: the per-tool prose was 56-68 % of each
-// server's listing). So LEVEL stays bare, the hint goes once into initialize's instructions, and only
-// output_read keeps the level prose.
-const LEVEL = { type: 'string', enum: ['compact', 'diagnostic', 'full'], default: 'compact' };
-const LEVEL_DOC = { ...LEVEL, description: 'Presentation only: compact (default), diagnostic, or the original full result.' };
+// server's listing). So LEVEL is the bare enum on all ~150 tools (an absent key is compact: validateOutputLevel),
+// and the level and paging prose goes once into initialize's instructions (#11185).
+const LEVEL = { enum: ['compact', 'diagnostic', 'full'] };
 const ENVELOPE = { type: 'object', required: ['outputLevel', 'summary', 'artifact'], properties: { outputLevel: { enum: ['compact', 'diagnostic'] }, summary: {}, artifact: { type: 'object' } } };
 const own = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
 const CATALOG_TIMEOUT_MS = 20000;
@@ -38,7 +37,7 @@ export const SERVER_PREFACES = {
   'playwright-official': 'Host browser (browser_*): menus and HUD (owner iPhone 15: debug-chrome phone-landscape, 852x393@3x) at http://127.0.0.1:3456/ (`node tools/serve.mjs`). browser_find beats a full snapshot. browser_close or release_browser before apex_* browser tools; never beside chrome-devtools.',
   'chrome-devtools': 'Live canvas over DevTools: __apex hooks (__apex.agentHelp() lists them), console, network, traces, heap, at http://127.0.0.1:3456/ (`node tools/serve.mjs`). One browser at a time: never beside a Playwright run or the host browser_*. release_browser frees the lock (close_page keeps the last tab).',
 };
-export const GATEWAY_INSTRUCTIONS = 'Output gateway: outputLevel=compact(default)|diagnostic|full changes presentation only. The final-page tool (output_read or its underscore-prefixed name) reads structuredContent.artifact.path or _meta["apex/agent-output"].artifact.path. In a summary, producerArtifact.path is the tool-supplied file. If page.requiresReplay, read format:original with outputLevel:full before advancing.';
+export const GATEWAY_INSTRUCTIONS = 'Output gateway: outputLevel=compact(default)|diagnostic|full is presentation only. output_read rereads artifact.path (structuredContent or _meta["apex/agent-output"]): page bytes, collection rows at pointer, or original (outputLevel full; needed if page.requiresReplay).';
 // MCP 2025-06-18 ToolAnnotations defaults; a hint equal to its default says nothing.
 const HINT_DEFAULTS = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true };
 // annotations.title is the older display name; Tool.title, when present, takes precedence, so an equal copy is dropped too.
@@ -74,6 +73,14 @@ function resultSchema(original) {
       properties: { rows: { type: 'integer' }, previewRows: { type: 'integer' }, requiresReplay: { const: true } } } },
   } : ENVELOPE;
   return { type: 'object', anyOf: [relocateSchema(original, '#/anyOf/0'), envelope] };
+}
+
+// A root $schema only names the dialect (2,565 + 1,368 listed chars on the browser servers, #11185); every
+// MCP client already reads tool schemas as JSON Schema, so the gateway drops it from the listing.
+function withoutDialect(schema) {
+  if (!schema || typeof schema !== 'object' || Array.isArray(schema) || !own(schema, '$schema')) return schema;
+  const { $schema: _dialect, ...rest } = schema;
+  return rest;
 }
 
 function inputWithLevel(schema, parameter) {
@@ -333,22 +340,25 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
     const { _meta: upstreamMeta, ...definition } = tool;
     const meta = { ...upstreamMeta };
     delete meta[BROWSER_WRAPPER_META];
+    // chat-gateway.mjs routes browser leases by this per-tool marker, so it stays (#11185 follow-up).
     if (ownsLocalBrowser) meta[BROWSER_WRAPPER_META] = 'managed';
     return { ...definition, ...collision, ...annotations, ...(Object.keys(meta).length && { _meta: meta }),
-      inputSchema: inputWithLevel(input, parameter), ...(tool.outputSchema ? { outputSchema: resultSchema(tool.outputSchema) } : {}) };
+      inputSchema: inputWithLevel(withoutDialect(input), parameter),
+      ...(tool.outputSchema ? { outputSchema: resultSchema(withoutDialect(tool.outputSchema)) } : {}) };
   }
   const retrieval = () => ({
     name: retrievalName,
-    description: 'Read saved evidence without repeating its action. Page reads bytes. Collection reads exact retained JSON rows (up to 100 rows and 262144 bytes per page). Original replays the MCP blocks, including images up to 8 MiB.',
+    // The formats are explained once, in GATEWAY_INSTRUCTIONS; the allOf below still enforces them.
+    description: 'Reread a saved result by artifact.path without repeating its action.',
     inputSchema: {
       type: 'object', required: ['artifact'], additionalProperties: false,
       properties: {
-        artifact: { type: 'string', description: 'artifact.path returned by a previous tool call' },
-        format: { type: 'string', enum: ['page', 'collection', 'original'], default: 'page' },
-        pointer: { type: 'string', description: 'Collection only. RFC 6901 pointer to the retained array. Embedded JSON text is decoded while traversing.' },
-        offset: { type: 'integer', minimum: 0, description: 'Byte offset for page or row offset for collection. Omit for original.' },
-        limit: { type: 'integer', minimum: 1, maximum: 65536, description: '1–65536 bytes for page or 1–100 rows for collection. Omit for original.' },
-        outputLevel: { ...LEVEL_DOC, description: LEVEL_DOC.description + ' Original requires explicit full.' },
+        artifact: { type: 'string' },
+        format: { enum: ['page', 'collection', 'original'] },
+        pointer: { type: 'string' },
+        offset: { type: 'integer', minimum: 0 },
+        limit: { type: 'integer', minimum: 1, maximum: 65536 },
+        outputLevel: { ...LEVEL, description: 'original requires full' },
       },
       // Keep the root property list available to hosts that project tool arguments from it.
       allOf: [
