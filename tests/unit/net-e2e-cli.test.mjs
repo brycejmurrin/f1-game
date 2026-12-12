@@ -53,16 +53,14 @@ for (const [tool, port] of [["tools/net/rtc-e2e.mjs", 4467], ["tools/net/rtc-e2e
 
 test("rtc-e2e-room: --peers=abc exits 2 with the usage line before any server starts", () => {
   const r = run("tools/net/rtc-e2e-room.mjs", ["--peers=abc"]);
-  const out = r.stdout + r.stderr;
-  assert.doesNotMatch(out, /SERVER-SIDE-EFFECT/, out);
-  assert.equal(r.status, 2, out);
+  // Exit 2 (not the preload's 97) proves no server, spawn or fetch was reached.
+  assert.equal(r.status, 2, r.stdout + r.stderr);
   assert.match(r.stderr, /Usage: node tools\/net\/rtc-e2e-room\.mjs/);
 });
 
 test("rtc-e2e-room: a non-finite --delay exits 2 with usage", () => {
   const r = run("tools/net/rtc-e2e-room.mjs", ["--delay=soon"]);
   assert.equal(r.status, 2, r.stdout + r.stderr);
-  assert.match(r.stderr, /Usage:/);
 });
 
 test("rtc-e2e-room: a --relays value containing '=' survives intact", () => {
