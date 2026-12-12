@@ -13,6 +13,7 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { withM4 } from "../helpers/mat4-vm.mjs";
+import { canvasCtx } from "../helpers/canvas-ctx.mjs";
 import { ROOT, read } from "../helpers/root.mjs";
 
 
@@ -100,18 +101,12 @@ test("paintLive paints a real flag, never the #555 fallback, for every circuit c
   assert.deepEqual(bad, []);
 });
 
-/** A 2D context that records every fillRect with the fillStyle it was filled with. */
+/** A 2D context (the shared canvasCtx) that records every fillRect with the fillStyle it was filled with. */
 function recordingCanvas() {
-  const rects = [], texts = [];
-  const c2d = new Proxy({ fillStyle: "" }, {
-    get(t, k) {
-      if (k === "fillRect") return (x, y, w, h) => rects.push({ x, y, w, h, fill: String(t.fillStyle).toLowerCase() });
-      if (k === "fillText") return (s) => texts.push(String(s));
-      if (k === "createRadialGradient") return () => ({ addColorStop() {} });
-      return k in t ? t[k] : () => {};
-    },
-    set(t, k, v) { t[k] = v; return true; },
-  });
+  const rects = [], texts = [], c2d = canvasCtx();
+  c2d.fillRect = (x, y, w, h) => rects.push({ x, y, w, h, fill: String(c2d.fillStyle).toLowerCase() });
+  c2d.fillText = (s) => texts.push(String(s));
+  c2d.createRadialGradient = () => ({ addColorStop() {} });
   return { cv: { getContext: () => c2d }, rects, texts };
 }
 const GarageExperience = vm.runInContext("GarageExperience", vctx);
