@@ -1555,3 +1555,69 @@ test("#7240: a no-op size step adds no undo entry", () => {
   e.ids.get('hud-arrange-undo').onclick();
   assert.ok(e.get('map').s > 5, 'one undo steps back over the last REAL change, not a duplicate: ' + e.get('map').s);
 });
+
+test("#11315 H10: a right or middle mouse press starts no drag", () => {
+  const e = editor(); e.api.setEditing(true);
+  const x0 = e.get("piece")?.x;
+  for (const button of [2, 1]) {
+    e.fire("pointerdown", { pointerType: "mouse", button }); e.fire("pointermove", { pointerType: "mouse", clientX: 200 }); e.tick();
+    e.fire("pointerup", { pointerType: "mouse", clientX: 200 });
+  }
+  assert.equal(e.get("piece")?.x, x0, "the piece did not move");
+  assert.equal(e.writes.length, 0);
+  assert.equal(e.ids.get("hud-arrange-undo").disabled, true);
+  e.fire("pointerdown", { pointerType: "mouse", button: 0 }); e.fire("pointermove", { pointerType: "mouse", clientX: 200 }); e.tick();
+  assert.notEqual(e.get("piece").x, x0, "the primary button still drags");
+});
+
+test("#11315 H10: a right press on a dock control while arranging is still swallowed", () => {
+  const e = editor(); e.api.setEditing(true);
+  const control = { id: "throttle" };
+  e.ids.set("hud-dock", { contains: (n) => n === control });
+  let prevented = 0, stopped = 0;
+  e.fire("pointerdown", { pointerType: "mouse", button: 2, target: control,
+    preventDefault() { prevented++; }, stopImmediatePropagation() { stopped++; } });
+  assert.equal(prevented, 1); assert.equal(stopped, 1);
+  assert.equal(e.ids.get("hud-arrange-undo").disabled, true);
+});
+
+test("#11315 H11: a pinch hand-off keeps its undo entry when the last finger lifts", () => {
+  const e = editor(); e.api.setEditing(true);
+  e.fire("pointerdown"); e.fire("pointermove", { clientX: 200 }); e.tick(); e.fire("pointerup", { clientX: 200 });
+  const placed = e.get("piece").x;
+  e.fire("pointerdown"); e.fire("pointerdown", { pointerId: 2, clientX: 300 });
+  e.fire("pointermove", { pointerId: 2, clientX: 400 }); e.tick();
+  e.fire("pointerup", { pointerId: 2, clientX: 400 });
+  assert.equal(e.ids.get("hud-arrange-undo").disabled, false, "the pinch resize is a real edit");
+  e.fire("pointerup", { clientX: 100 });
+  e.ids.get("hud-arrange-undo").onclick(); e.ids.get("hud-arrange-undo").onclick();
+  assert.equal(e.ids.get("hud-arrange-undo").disabled, true);
+  assert.notEqual(e.get("piece").x, placed, "two Undos walk back pinch and first drag");
+});
+
+test("#11315 H11: a drag out and back leaves no undo entry", () => {
+  const e = editor(); e.api.setEditing(true);
+  e.fire("pointerdown"); e.fire("pointermove", { clientX: 200 }); e.tick(); e.fire("pointerup", { clientX: 200 });
+  const placed = e.get("piece").x;
+  e.fire("pointerdown"); e.fire("pointermove", { clientX: 250 }); e.tick();
+  e.fire("pointermove", { clientX: 100 }); e.tick(); e.fire("pointerup", { clientX: 100 });
+  assert.equal(e.get("piece").x, placed, "the piece is back where the drag started");
+  e.ids.get("hud-arrange-undo").onclick();
+  assert.equal(e.ids.get("hud-arrange-undo").disabled, true, "one Undo reverts the one real drag; the out-and-back left no entry");
+});
+
+test("#11315 H9: losing capture to a leaf removed mid-drag keeps the layout moved", () => {
+  const e = editor(); e.api.setEditing(true);
+  e.fire("pointerdown"); e.fire("pointermove", { clientX: 200 }); e.tick();
+  const moved = e.get("piece").x;
+  e.fire("lostpointercapture", { target: { isConnected: false } });
+  assert.equal(e.get("piece").x, moved);
+  e.fire("pointermove", { clientX: 250 }); e.tick(); e.fire("pointerup", { clientX: 250 });
+  assert.notEqual(e.get("piece").x, moved, "the drag goes on after the leaf left");
+  assert.equal(e.ids.get("hud-arrange-undo").disabled, false);
+  const settled = e.get("piece").x;
+  e.fire("pointerdown"); e.fire("pointermove", { clientX: 300 }); e.tick();
+  assert.notEqual(e.get("piece").x, settled);
+  e.fire("lostpointercapture");
+  assert.equal(e.get("piece").x, settled, "a connected capture loss still cancels the drag");
+});
