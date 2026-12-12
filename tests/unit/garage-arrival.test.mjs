@@ -2251,3 +2251,64 @@ test('drive-out poses are filled in place: one object per playback (#10658 G1)',
   assert.ok(p2.active === true && p2.seconds > t1, 'the reused pose advances and stays active');
   // The PREVIEW keeps a fresh pose per call: it switches sequence in place (pit exit ↔ out ↔ home) and its callers hold poses.
 });
+
+// #11204 p1: the per-frame lamp aim (GarageScene.live) and the SPOTLIGHT cue record (GarageSceneMoods.cueRig)
+// make no Math.hypot call (V8 builds an array per call, #5462), and the lamp still points where it did.
+test('garage live() and the SPOTLIGHT cueRig make no Math.hypot call; the lamp direction is unchanged', () => {
+  const files = ['js/track/core/geom.js', 'js/track/core/pit.js', 'js/garage/scene-prims.js', 'js/garage/scene-equipment.js',
+    'js/garage/scene-live.js', 'js/garage/scene-dress.js', 'js/garage/experience.js', 'js/garage/scene.js', 'js/garage/scene-moods.js'];
+  let calls = 0;
+  const M = Object.create(Math, { hypot: { value: (...a) => { calls++; return Math.hypot(...a); } } });
+  const c = withM4(vm.createContext({ console, Math: M, Object, Array, Number, String, JSON, Float32Array, Uint16Array, Uint32Array,
+    isFinite, parseFloat, parseInt, Date, Log: { info() {}, warn() {}, error() {}, debug() {}, enabled: () => false } }));
+  for (const f of files) vm.runInContext(readFileSync(new URL('../../' + f, import.meta.url), 'utf8'), c, { filename: absSrc(f) });
+  const Scene = vm.runInContext('GarageScene', c);
+  Scene.init({ createMesh: () => ({}), createTexMesh: () => ({}), freeMesh() {}, freeTexture() {}, createTexture: () => ({}),
+    draw() {}, drawDecal() {}, drawGlow() {} });
+  Scene.mood('shipped');
+  Scene.spot('hero');
+  const LIV = { c1: [0.95, 0.45, 0.05], c2: [0.05, 0.05, 0.06], accent: [0.1, 0.7, 0.9] };
+  calls = 0;
+  const rig = Array.from(Scene.live(LIV, 1234, { night: false, ambient: false }));
+  assert.equal(calls, 0, 'GarageScene.live: no Math.hypot per frame');
+  // The hero spot's lamp, re-derived the old way (scene.js SPOTS.hero, head at 1.72 m, 0.18 m ahead of the stand).
+  const [lx, lz, ax, ay, az] = [-2.6, -3.6, 0, 0.7, -1.4], yaw = Math.atan2(ax - lx, az - lz);
+  const hx = lx + Math.sin(yaw) * 0.18, hz = lz + Math.cos(yaw) * 0.18, d = [ax - hx, ay - 1.72, az - hz], dl = Math.hypot(...d);
+  const o = rig.findIndex((v, i) => i % 15 === 0 && Math.abs(v - hx) < 1e-6 && Math.abs(rig[i + 1] - 1.72) < 1e-6 && Math.abs(rig[i + 2] - hz) < 1e-6);
+  assert.ok(o >= 0, 'the lamp record is in the rig');
+  for (let k = 0; k < 3; k++) assert.ok(Math.abs(rig[o + 7 + k] - d[k] / dl) < 1e-6, `lamp direction ${k}: ${rig[o + 7 + k]} vs ${d[k] / dl}`);
+  calls = 0;
+  const lit = Array.from(Scene.live(LIV, 1234, { night: false, ambient: false, cue: { id: 'spotsweep', t: 1.0 } }));
+  assert.equal(calls, 0, 'cueRig with a lit SPOTLIGHT: no Math.hypot');
+  const s = lit.slice(-15), n = Math.sqrt(s[7] * s[7] + s[8] * s[8] + s[9] * s[9]);
+  assert.ok(s[14] > 0 && Math.abs(n - 1) < 1e-6 && s[8] < 0, 'the follow-spot record is lit, unit-length and points down');
+});
+
+// #11204 p2: one travel sum. GarageEntranceMotion.accumulateTravel is the helper the setup camera calls;
+// with GarageDepartureWheels absent it gives the distance the departure-wheels module gives.
+test('accumulateTravel: the shared helper matches GarageDepartureWheels with that module absent', () => {
+  const load = (withWheels) => {
+    const c = vm.createContext({ Car3D: { AXLES: { frontZ: 1.7, rearZ: -1.6, wheelY: 0.34 }, TYRE_BAND: [null, [1, 0, 0]],
+      BRAKE_CALIPER: [null, [1, 1, 0]], buildWheelLayers() { return { rotating: {}, fixed: {} }; } }, GarageArrival: Arrival });
+    vm.runInContext(readFileSync(new URL('../../js/garage/entrance-motion.js', import.meta.url), 'utf8'), c, { filename: absSrc('js/garage/entrance-motion.js') });
+    if (withWheels) for (const f of ['js/core/mat4.js', 'js/car/car-wheels.js', 'js/garage/departure-wheels.js'])
+      vm.runInContext(readFileSync(new URL('../../' + f, import.meta.url), 'utf8'), c, { filename: absSrc(f) });
+    return c;
+  };
+  const bare = load(false), full = load(true);
+  assert.equal(vm.runInContext('typeof GarageDepartureWheels', bare), 'undefined', 'departure-wheels absent');
+  const shared = vm.runInContext('GarageEntranceMotion', bare).accumulateTravel, wheels = vm.runInContext('GarageDepartureWheels', full).accumulateTravel;
+  const cfg = Arrival.settings({ angle: 'right' }), poses = [];
+  for (let t = 3.0; t <= 6.0; t += 0.1) { const p = Arrival.poseOut(t, cfg); poses.push({ x: p.x, z: p.z, y: (p.y || 0) + Math.sin(t * 9) }); }
+  const a = {}, b = {};
+  let da = 0, db = 0, expect = 0;
+  poses.forEach((p, i) => {
+    da = shared(a, p); db = wheels(b, p);
+    if (i) expect += Math.hypot(p.x - poses[i - 1].x, p.z - poses[i - 1].z);
+  });
+  assert.ok(da > 1, `the pose sequence travels (${da.toFixed(3)} m)`);
+  assert.equal(da, db, 'same distance as the departure-wheels module');
+  assert.ok(Math.abs(da - expect) < 1e-9, 'horizontal path length; heave never spins the rims');
+  a.travel.primed = false;
+  assert.equal(shared(a, poses[5]), 0, 'a seek re-primes at zero');
+});

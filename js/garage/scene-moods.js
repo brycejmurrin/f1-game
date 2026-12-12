@@ -88,7 +88,7 @@ function cueRig(rig, cue, env) {
              dx, -0.51, dz, 0.93, 0.78, 0.10, 0, g.beacon.gain * (0.35 + 0.65 * (0.5 - 0.5 * Math.cos(a))));
   }
   if (g.spot > 0) {
-    const se = 16 * E * g.spot, px = g.spotx, pz = SPOT_Y * Math.tan(g._beacon.angle), dl = Math.hypot(px, SPOT_Y, pz);
+    const se = 16 * E * g.spot, px = g.spotx, pz = SPOT_Y * Math.tan(g._beacon.angle), dl = Math.sqrt(px * px + SPOT_Y * SPOT_Y + pz * pz);   // not hypot: per cue frame (#5462)
     out.push(0, SPOT_Y, 0, se, se, 0.98 * se, 10, px / dl, -SPOT_Y / dl, pz / dl, 0.97, 0.90, 0.04, 0, 0.5 * g.spot);
   }
   return out;
