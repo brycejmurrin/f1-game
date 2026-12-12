@@ -23,6 +23,11 @@ if (require.main === module && process.argv.slice(2).some((a) => a === "--help" 
   console.log("Usage: node tools/track/props-tris.cjs [options]\nPer-circuit props triangles after hidden-face strip + vertex compaction; proves compaction render-identical.\n--help prints this and exits 0.");
   process.exit(0);
 }
+// An unknown flag (`--gat`) used to be dropped from the ids and the run exited 0 unchecked (#11423).
+if (require.main === module) {
+  const bad = process.argv.slice(2).filter((a) => a.startsWith("--") && !["--all", "--json"].includes(a));
+  if (bad.length) { console.error(`props-tris: unknown flag(s) ${bad.join(" ")}`); process.exit(2); }
+}
 const { buildContext } = require("../lib/track-build-vm.cjs");
 
 const VBO_BYTES_PER_VERT = 28;
@@ -83,14 +88,17 @@ function measureAll(ids) {
   return out;
 }
 
-function main() {
-  const args = process.argv.slice(2);
+// `measure` is injectable so a test can stub a mismatch row; the exit status is
+// process.exitCode, never process.exit(), so `--json` output is flushed first.
+function main(args = process.argv.slice(2), measure = measureAll) {
   const json = args.includes("--json");
   const pos = args.filter((a) => !a.startsWith("--"));
   const env = args.includes("--all") ? null : pos;
   const ids = env || require("../lib/circuit-scope.cjs").scope(buildContext().Tracks.LIST.map((d) => d.id));   // APEX_CIRCUITS narrows --all
   if (!ids.length) { console.error("usage: props-tris.cjs <id>|--all [--json]"); process.exit(2); }
-  const rows = measureAll(ids);
+  const rows = measure(ids);
+  // A mismatch fails under --json too: it used to return 0 before the check (#11423).
+  if (rows.some((r) => !r.identical)) process.exitCode = 1;
   if (json) { process.stdout.write(JSON.stringify(rows)); return; }
   let vb = 0, va = 0;
   for (const r of rows) {
@@ -103,8 +111,7 @@ function main() {
     console.log(`fleet ${rows.length}: verts ${vb} -> ${va}, mean ${Math.round(vb / rows.length)} -> ` +
       `${Math.round(va / rows.length)}, VBO -${((vb - va) * VBO_BYTES_PER_VERT / 1048576).toFixed(1)} MB total`);
   }
-  if (rows.some((r) => !r.identical)) process.exit(1);
 }
 
 if (require.main === module) main();
-module.exports = { measureAll, identity, VBO_BYTES_PER_VERT };
+module.exports = { main, measureAll, identity, VBO_BYTES_PER_VERT };

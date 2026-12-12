@@ -36,8 +36,20 @@
 "use strict";
 
 if (require.main === module && process.argv.slice(2).some((a) => a === "--help" || a === "-h" || a === "help")) {
-  console.log("Usage: node tools/track/clip-audit.cjs [options]\nPROP-VS-PROP interpenetration detector (emission-order adjacency); `--gate` ratchets against `clip-baseline.json`.\n--help prints this and exits 0.");
+  console.log("Usage: node tools/track/clip-audit.cjs [options]\nPROP-VS-PROP interpenetration detector (emission-order adjacency); `--gate` ratchets against `clip-baseline.json`.\n" +
+    "  <trackId> | --all   one circuit, or every circuit\n" +
+    "  --depth <m> --adj <n>   report depth and emission-order adjacency (non-negative numbers)\n" +
+    "  --why --dump   name call sites / list every severe spot (text only)\n" +
+    "  --json   json keys: [{ id, severe, spots, pairs, stats }] one row per circuit\n" +
+    "  --gate --lower --baseline FILE   ratchet against, or lower, the baseline\n" +
+    "--help prints this and exits 0.");
   process.exit(0);
+}
+// An unknown flag (`--gat`) used to be dropped from the ids and the run exited 0 unchecked (#11423).
+const KNOWN_FLAGS = ["--adj", "--all", "--baseline", "--depth", "--dump", "--gate", "--json", "--lower", "--why"];
+if (require.main === module) {
+  const bad = process.argv.slice(2).filter((a) => a.startsWith("--") && !KNOWN_FLAGS.includes(a));
+  if (bad.length) { console.error(`clip-audit: unknown flag(s) ${bad.join(" ")}`); process.exit(2); }
 }
 const { buildContext, shipped, siteOf, primKey } = require("../lib/track-build-vm.cjs");
 const { overCaps, lowerCaps } = require("../lib/cap-ratchet.cjs");
@@ -248,7 +260,17 @@ const args = process.argv.slice(2);
 // Node >= 22.12 can require() the ESM helper (engines: >=22; CI runs Node 22).
 const { argReader } = require("../lib/cli-args.mjs");
 const argRaw = argReader(args, { eq: false, stop: "" });   // space form only, any next token is the value (as before)
-const num = (name, def) => { const v = argRaw(name); return v !== undefined ? +v : def; };
+// A non-number used to become NaN, and every `depth < NaN` / `<= NaN` is false, so nothing was filtered (#11423).
+const num = (name, def) => {
+  const v = argRaw(name);
+  if (v === undefined) return def;
+  const n = Number(v);
+  if (v === "" || !Number.isFinite(n) || n < 0) {
+    console.error(`clip-audit: ${name} needs a non-negative number, got ${JSON.stringify(v)}`);
+    process.exit(2);
+  }
+  return n;
+};
 const opt = { depth: num("--depth", DEPTH_MIN), adj: num("--adj", ADJ) };
 const asJson = args.includes("--json");
 const gate = args.includes("--gate");
