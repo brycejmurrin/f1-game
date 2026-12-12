@@ -30,7 +30,7 @@ const PlayerForces = (function () {
 
   function create(_g) {   // the ctx (unused since #7894: tunables arrive as step ctx.tune)
     Log.info("game", "PlayerForces.create");
-    return { step, tyreSat, recoverBlocked, assistYawEase };
+    return { step, recoverBlocked, assistYawEase };   // tyreSat stays a module export only (#11251 H13)
   }
 
   // M42 pit-lane guard: RECOVER and the stuck auto-rescue snap the car to x = 0 (the racing

@@ -139,7 +139,7 @@ const BrakeCue = (function () {
       return { level, on: fromSlider(level).on, lookSec: +fromSlider(level).lookSec.toFixed(2), urgency: +lastU.toFixed(3), conditionAware, capacity: Object.assign({}, capacity) };
     }
 
-    inst = { tick, setLevel, setConditionAware, debug, fromSlider, urgencyOf, on: () => cfg.on };
+    inst = { tick, setLevel, setConditionAware, debug, on: () => cfg.on };
     return inst;
   }
 

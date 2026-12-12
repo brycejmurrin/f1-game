@@ -30,27 +30,12 @@ var DrivingCues = (function () {
   }
   function labelOf(v) { return v <= 1 ? "OFF" : "CUES " + v; }
 
-  // The corner speed with the aero load the car carries at it: k·v² = lat·(1 + df·(v/vTop)²),
-  // the AI planner's envelope (AiDrive.cornerSpeed), flat past vTop. df 0 is the bare sqrt(lat·R).
-  function aeroCornerSpeed(radius, latMax, df, vTop) {
-    const L = Math.max(latMax, 1), R = Math.min(radius, 2000), den = 1 / R - L * df / (vTop * vTop);
-    if (den > 0) { const vc = Math.sqrt(L / den); if (vc <= vTop) return vc; }
-    return Math.sqrt(L * (1 + df) * R);
-  }
-
-  // Pure: same aNeed shape as BrakeCue, kept here so the module can unit-test
-  // without loading brake-cue.js. Output 0..1 only — never a brake command.
+  // The urgency maths has ONE home, BrakeCue.urgencyOf (#11251 H15): read at call time, because this
+  // LAZY_AUDIO file can evaluate before the race-tier brake-cue.js. No BrakeCue yet reads as 0 (no cue).
+  // Output 0..1 only — never a brake command.
   function urgencyOf(speed, k, dist, axEstSm, latMax, brake, df, vTop) {
-    const v = Math.abs(speed || 0);
-    if (v < 8 || !(dist > 0)) return 0;
-    const radius = 1 / Math.max(Math.abs(k || 0), 1e-5);
-    const vC = df > 0 && vTop > 0 ? aeroCornerSpeed(radius, latMax, df, vTop)
-      : Math.sqrt(Math.max(latMax, 1) * Math.min(radius, 2000));
-    if (v <= vC + 0.8) return 0;
-    const aNeed = (v * v - vC * vC) / (2 * Math.max(dist, 8));
-    const already = Math.max(0, -(axEstSm || 0));
-    const remain = Math.max(0, aNeed - already * 0.85);
-    return clamp(remain / Math.max(brake, 1), 0, 1);
+    return typeof BrakeCue !== "undefined" && BrakeCue.urgencyOf
+      ? BrakeCue.urgencyOf(speed, k, dist, axEstSm, latMax, brake, df, vTop) : 0;
   }
 
   // Sign of peak curvature ahead: +1 = LEFT (+k), -1 = RIGHT, 0 = straight.
