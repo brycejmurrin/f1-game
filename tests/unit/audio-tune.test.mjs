@@ -2615,6 +2615,11 @@ test("kerb rumble gain and rate rise with speed, and are 0 off the kerb after th
   b.ctxTime(0.01);
   A.setEngine(0.5, 0, false, 0.85, 4, { ...ph, onKerb: false });
   assert.equal(A.kerbSpray().kerbLive, true, "sticky hold keeps kerbLive briefly after leaving kerb");
+  A.rumble();
+  b.ctxTime(0.02);
+  A.setEngine(0.5, 0, false, 0.85, 4, { ...ph, onKerb: true });
+  A.rumble();
+  assert.equal(A.kerbSpray().kerbLive, true, "on/off/on inside hold keeps kerbLive (legacy rumble gated)");
   for (let i = 0; i < 4; i++) {
     b.ctxTime(0.03);
     A.setEngine(0.5, 0, false, 0.85, 4, { ...ph, onKerb: false });
