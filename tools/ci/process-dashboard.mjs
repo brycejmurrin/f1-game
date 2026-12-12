@@ -287,7 +287,9 @@ export function reduceDashboard(input) {
     if (run.conclusion === "cancelled") superseded++;
     if (run.conclusion === "failure") {
       pageFail++;
-      openFailAt = Date.parse(run.updated_at);
+      // The FIRST failure opens the streak; later ones keep it (#11470 m2).
+      const t = Date.parse(run.updated_at);
+      if (openFailAt == null && Number.isFinite(t)) openFailAt = t;
     }
     if (run.conclusion === "success") {
       pageOk++;
