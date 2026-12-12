@@ -105,7 +105,7 @@ function bootAero({reduced = false} = {}) {
   dom.byId("direction").value = "left";
   dom.byId("aero-zone").value = "normal";
   dom.byId("aero-enabled").checked = true;
-  const appearance = {cb: null, mount(cb) { appearance.cb = cb; cb(reduced); }};
+  const appearance = {cb: null, mount(cb) { appearance.cb = cb; cb(reduced); }, drill() {}};
   const consts = {};
   const ctx = {
     document: doc, window: consts, PhysicsConsts: undefined, LearnAppearance: appearance,
