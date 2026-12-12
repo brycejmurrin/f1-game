@@ -1305,7 +1305,7 @@ test("Cursor returns bounded partial transcripts and preserves finished replay",
 });
 
 test("harness providers: Claude Code only, no hosted-agent API (#9105)", async () => {
-  assert.deepEqual(providers, ["cursor-cloud", "grok-cloud", "grok-local", "codex-local", "claude-local", "claude-cloud"]);
+  assert.deepEqual(providers, ["cursor-cloud", "grok-cloud", "grok-local", "codex-local", "claude-local", "claude-cloud", "grok-bot"]);
   const fetchImpl = async () => assert.fail("capabilities reads no provider");
   const caps = await readHarnessSessions({ operation: "capabilities" }, { env: {}, fetchImpl });
   assert.equal(caps.providers.some((row) => /managed|anthropic/i.test(JSON.stringify(row))), false);
@@ -1630,10 +1630,10 @@ test("apex_claude_agents is reads only: discovery, mock list and the retired sen
   }
 });
 
-test("apex_cursor_agents publishes four properties and stays inside the tools/list byte budget", () => {
+test("apex_cursor_agents publishes five properties and stays inside the tools/list byte budget", () => {
   const listed = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list", params: { includeRoutes: true } }])[0].result;
   const t = listed.tools.find((x) => x.name === "apex_cursor_agents");
-  assert.deepEqual(Object.keys(t.inputSchema.properties), ["verb", "id", "options", "dryRun"]);
+  assert.deepEqual(Object.keys(t.inputSchema.properties), ["verb", "id", "options", "account", "dryRun"]);
   assert.deepEqual(t.inputSchema.required, ["verb"]);
   // The server publishes additionalProperties:false for every tool, so an unknown top-level key is refused generically.
   assert.equal(t.inputSchema.additionalProperties, false);
@@ -1663,6 +1663,7 @@ test("apex_cursor_agents maps each verb to cursor-agents.mjs argv", () => {
   assert.deepEqual(cursorArgv({ verb: "call", id: AID, options: { ref: "4b8dc871#2", max: 500, noFetch: true } }), ["call", AID, "4b8dc871#2", "--no-fetch", "--max", "500"]);
   assert.deepEqual(cursorArgv({ verb: "digest" }), ["digest"]);
   assert.deepEqual(cursorArgv({ verb: "allowed" }), ["allowed"]);
+  assert.deepEqual(cursorArgv({ verb: "list", account: "b" }), ["list", "--account", "b", "--limit", "20"]);
 });
 
 test("apex_cursor_agents refuses what must never reach the CLI, including every write verb (2026-11-03)", () => {
@@ -1695,7 +1696,7 @@ test("apex_cursor_agents refuses what must never reach the CLI, including every 
   const top = cursorBody(callCli("apex_cursor_agents", { verb: "digest", confirm: AID }));
   assert.equal(top.error, "bad_args");
   assert.ok(/unknown argument confirm/.test(top.message));
-  assert.ok(/Valid: verb, id, options, dryRun/.test(top.fix));
+  assert.ok(/Valid: verb, id, options, account, dryRun/.test(top.fix));
   assert.ok(/Did you mean "options"\?/.test(cursorBody(callCli("apex_cursor_agents", { verb: "digest", option: {} })).fix));
 });
 

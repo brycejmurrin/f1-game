@@ -9,6 +9,8 @@
 // the v0 conversation route carries text only. It rate-limits (429) when read in
 // parallel, so dump is sequential with a gap and exponential backoff.
 //
+//   Any verb takes --account <alias> (or APEX_CURSOR_ACCOUNT): the key comes from CURSOR_API_KEY_<ALIAS> or
+//   CURSOR_API_TOKEN_<ALIAS> (Grok Build accounts A and B: --account a / --account b) instead of CURSOR_API_KEY.
 //   node tools/ci/cursor-agents.mjs list [--limit 20] [--pr PR_URL] [--include-archived]   (pages past 100)
 //   node tools/ci/cursor-agents.mjs status <agent-id>
 //   node tools/ci/cursor-agents.mjs wait <agent-id> [--timeout 600] [--interval 5]   (exit 0 FINISHED, 1 ERROR/CANCELLED/EXPIRED, 124 timeout)
@@ -42,6 +44,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ONLY, errorHead, findCall, groupCalls, jsonRows, parseRun, parseSse, parseSseFrames, renderLines, summaryLine } from "../lib/cursor-transcript.mjs";
 import { argReader } from "../lib/cli-args.mjs";
+import { cursorKey } from "../lib/cursor-account-key.mjs";
 
 // The stream parser and failure detection live in tools/lib/cursor-transcript.mjs (one copy, shared with the MCP tool).
 export { errorHead, parseSse };
@@ -91,12 +94,14 @@ export function retryAfterMs(headerValue, attempt, now = Date.now()) {
 
 /** One API call. GETs retry 429/5xx; a write retries 429 only (the request was not processed), plus 5xx when `retry5xx` (idempotent create). */
 async function api(route, { accept = "application/json", tries = 6, method = "GET", body, retry5xx = false, signal } = {}) {
-  const key = process.env.CURSOR_API_KEY;
+  const account = process.env.APEX_CURSOR_ACCOUNT || undefined;
+  const { key } = cursorKey(process.env, account);
   const mcpRead = process.env.APEX_CURSOR_MCP === "1" && method === "GET";
   if (!key) {
-    console.log("BLOCKED no CURSOR_API_KEY in the environment");
+    const wanted = account ? `CURSOR_API_KEY_${account.toUpperCase()} or CURSOR_API_TOKEN_${account.toUpperCase()}` : "CURSOR_API_KEY";
+    console.log(`BLOCKED no ${wanted} in the environment`);
     if (mcpRead) console.log(JSON.stringify({
-      providerError: { code: "missing_credential", message: "No CURSOR_API_KEY in the environment." },
+      providerError: { code: "missing_credential", message: `No ${wanted} in the environment.` },
     }));
     process.exit(2);
   }
@@ -948,7 +953,15 @@ const emit = (lines) => {
 const textArg = (args, name) => (flag(args, `${name}-file`) ? fs.readFileSync(flag(args, `${name}-file`), "utf8") : flag(args, name));
 
 async function main() {
-  const [cmd, ...rest] = process.argv.slice(2);
+  const argv = process.argv.slice(2);
+  const at = argv.indexOf("--account");
+  if (at >= 0) {
+    const alias = argv[at + 1];
+    if (!/^[a-z][a-z0-9-]{0,31}$/i.test(alias || "")) throw new Error("--account takes an alias such as a or b");
+    process.env.APEX_CURSOR_ACCOUNT = alias.toLowerCase();
+    argv.splice(at, 2);
+  }
+  const [cmd, ...rest] = argv;
   const dir = path.resolve(flag(rest, "--dir", DEFAULT_DIR));
   if (cmd === "list") {
     const opts = { prUrl: flag(rest, "--pr"), includeArchived: has(rest, "--include-archived") };

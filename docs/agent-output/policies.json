@@ -751,6 +751,11 @@
       "presentation": "native",
       "preserve": "Never reveal token or child auth stdout"
     },
+    "tools/ci/grok-bot.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "typed lines (ACCOUNT, BOT, EXPORTED, DONE, BLOCKED) and exit 1 on a missing key or bad flag; never prints a key or session token; chat and setup text is redacted"
+    },
     "tools/ci/guards-report.mjs": {
       "action": "keep-native",
       "presentation": "native",
@@ -1791,6 +1796,11 @@
       "presentation": "native",
       "preserve": "@c3"
     },
+    "tools/lib/cursor-account-key.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Returns env names and keys to callers; never prints a value"
+    },
     "tools/lib/conflict-cure.mjs": {
       "action": "no-direct-output",
       "presentation": "native",
@@ -2220,6 +2230,11 @@
       "action": "no-direct-output",
       "presentation": "native",
       "preserve": "Repository-scoped session summaries, redacted messages and transcript snapshot cursors."
+    },
+    "tools/mcp/apex-harness-grokbot.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Per-account bot summaries, setup and redacted chat pages with seq cursors; never the key or session token."
     },
     "tools/mcp/apex-harness-sessions.mjs": {
       "action": "no-direct-output",

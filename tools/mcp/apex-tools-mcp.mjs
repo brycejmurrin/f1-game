@@ -411,6 +411,10 @@ function cursorAgentsArgv(args) {
     badArgs(`unknown option ${k} for ${verb}`, `${near ? `Did you mean "${near}"? ` : ""}Valid for ${verb}: ${valid.join(", ") || "none"}.`);
   }
   const argv = [...nodeTool("ci/cursor-agents.mjs"), verb];
+  if (args.account !== undefined) {
+    if (typeof args.account !== "string" || !/^[a-z][a-z0-9-]{0,31}$/.test(args.account)) badArgs("account must be an alias such as a or b");
+    argv.push("--account", args.account);
+  }
   const needId = () => {
     if (typeof args.id !== "string" || !AGENT_ID.test(args.id)) badArgs(`${verb} needs id = a bc-<uuid> agent id (got ${JSON.stringify(args.id)})`);
     argv.push(args.id);
@@ -874,6 +878,7 @@ const CATALOG = [
         verb: { type: "string" },
         id: { type: "string" },
         options: { type: "object", additionalProperties: true },
+        account: { type: "string", description: "Alias: CURSOR_API_TOKEN_<ALIAS>" },
         dryRun: { type: "boolean" },
       },
       required: ["verb"],
