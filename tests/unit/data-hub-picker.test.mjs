@@ -1144,3 +1144,40 @@ test("a LIVE paint that throws on a malformed row shows the refresh error card",
   assert.equal(card.getAttribute("data-state"), "failed");
   h.DataHub.close();
 });
+
+// G560 (#11109): open() runs showTab() before TopModal's showModal microtask, so
+// the strip has no boxes yet (scrollWidth 0) and the overflow-gated reveal never
+// ran: a later tab opened clipped on a phone. The reveal now runs after the open.
+test("open() reveals a clipped active tab once the modal has laid out", async () => {
+  const h = harness();
+  markStripOverflow(h, false);
+  const strip = h.root.find((n) => n.classList.contains("dh-tabs"));
+  strip.scrollWidth = 0; strip.clientWidth = 0;       // the dialog is not open yet: no boxes
+  h.DataHub.open("standings");
+  assert.equal(h.scrolls.length, 0, "the synchronous showTab() cannot see the overflow");
+  markStripOverflow(h, true);                           // showModal ran: the strip lays out and overflows
+  await h.flush();                                      // microtasks only: no tab load settles (that re-runs showTab)
+  const call = h.scrolls.filter((c) => c.id === "dh-tab-standings").pop();
+  assert.ok(call, "the active tab is scrolled into view after the modal opens");
+  assert.equal(call.o.inline, "nearest");
+});
+
+// G561 + G562 (#11109): the offline card sizes to its content, and a selected
+// Data Hub tab carries one indicator in every look and contrast mode.
+test("the offline card does not flex-grow and a selected tab has one indicator", async () => {
+  const { cssRules, rulesFor } = await import("../helpers/css-rules.mjs");
+  const data = cssRules(fs.readFileSync(path.join(ROOT, "css/data.css"), "utf8"));
+  const item = (cls) => new RegExp("(^|,\\s*)\\." + cls + "(\\s*,|$)");
+  const grow = (cls) => rulesFor(data, item(cls)).filter((r) => r.decls.has("flex")).map((r) => String(r.decls.get("flex")).trim().split(/\s+/)[0]);
+  assert.deepEqual(grow("dh-error").filter((g) => g !== "0" && g !== "none"), [], ".dh-error must not flex-grow");
+  assert.ok(grow("dh-loading").includes("1"), ".dh-loading still fills the panel");
+  const underlineActive = rulesFor(data, ':root[data-look-datahub-tabs="underline"] #datahub .dh-tab.active');
+  assert.ok(underlineActive.length, "the underline look styles the active tab");
+  assert.ok(underlineActive.some((r) => r.decls.get("border-bottom-color") === "var(--red)"), "the underline look's one rule is the red border-bottom");
+  assert.equal(rulesFor(data, "#datahub .dh-tab.active").length, 0, "no second, duplicate active-tab rule");
+  for (const r of underlineActive) assert.equal(r.decls.get("box-shadow"), undefined, "no inset rule on top of the border-bottom");
+  const arranger = cssRules(fs.readFileSync(path.join(ROOT, "css/screen-arranger.css"), "utf8"));
+  const under = arranger.filter((r) => /aria-selected="true"\]/.test(r.selector) && r.decls.has("text-decoration"));
+  assert.ok(under.length, "the high-contrast tab underline rule exists");
+  for (const r of under) assert.match(r.selector, /:not\(#datahub \*\)/, "the hub's tabs keep their own single rule");
+});

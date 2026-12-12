@@ -677,7 +677,8 @@ body[data-width="wide"] .dh-standings { flex-direction: row; align-items: flex-s
 :root[data-look-datahub-tabs="underline"] #datahub .dh-tab {
   background: transparent; border-color: transparent; border-radius: 0; box-shadow: none;
 }
-:root[data-look-datahub-tabs="underline"] #datahub .dh-tab.active { box-shadow: inset 0 -2px 0 var(--red); }
+/* The active rule is the head strip's own 3px border-bottom (ONE indicator, G562), not a second inset shadow. */
+:root[data-look-datahub-tabs="underline"] #datahub .dh-tab.active { border-bottom-color: var(--red); }
 :root[data-look-datahub-tabs="pill"] #datahub .dh-tab { border-radius: var(--r-pill); }
 
 /* ROW STRIPES — every other row on the plate surface, at half strength so a
@@ -1426,10 +1427,6 @@ body[data-density="compact"] {
    opaque too, instead of staying the translucent --panel over the live circuit
    (UI scaling contract gap 23). */
 :root[data-ui-contrast="high"] .dh-card { background: var(--surf-1); }
-
-/* Active destination stays obvious when the strip scrolls: the filled plate
-   plus a red rule. The underline/pill looks outrank this (higher specificity). */
-#datahub .dh-tab.active { border-bottom-color: var(--red); }
 
 /* Short landscape: ONE CHROME ROW — title, the tab strip, ⋯, ✕ — and the strip
    is the row's one scroller (UI scaling contract gap 15). Wrapped destinations

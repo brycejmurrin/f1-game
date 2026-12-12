@@ -637,11 +637,15 @@
   /* 7.25rem keeps DEFAULT / STABLE / PACE ORDER inside the box on a 2-col
      852×393 sheet (7rem clipped DEFAULT to "DEFAUL" once letter-spacing and
      the ‹ › chrome ate the padding). flex:none stops STABLE's column from
-     growing the value past its neighbours. */
-  flex: 0 0 7.75rem;
-  flex-basis: 7.75rem;
-  width: 7.75rem;
-  max-width: 7.75rem;
+     growing the value past its neighbours.
+     #11110: 7.75rem is the FLOOR, not a cap. A native select's auto width is
+     its longest option, so the emoji weather labels ("⛈ STORM", "☁ CLOUDY")
+     grow the box where the platform's emoji and caps run wider (iPhone)
+     instead of ellipsising to "STOR…"; max-width 100% keeps it in the row. */
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 7.75rem;
+  max-width: 100%;
   letter-spacing: var(--ls-1);
   box-sizing: border-box;
   padding-inline: calc(var(--gap) * 0.25);
