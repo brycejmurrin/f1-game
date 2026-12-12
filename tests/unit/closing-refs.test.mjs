@@ -138,6 +138,9 @@ test("#11250: a descriptive not/never past a clause break does not hedge; a hedg
   assert.deepEqual(refused("We won't fix #42 here — see the plan"), [42]);
   assert.deepEqual(refused("X never ran; Closes #42 — Y never does Z"), [], "the hedge before a break is another clause");
   assert.deepEqual(refused("Closes #42 — fine\nRefs #42 — stays open"), [42], "the cross-line stays-open check holds");
+  assert.deepEqual(refused("Closes #42; stays open for item 3"), [42], "stays open on its own line, past a break");
+  assert.deepEqual(refused("Closes #42. Item 3 remains open."), [42]);
+  assert.deepEqual(refused("Fixes #42 — not the GLX half, which stays open"), [42]);
   assert.equal(clauseOf({ line: "Goal: Closes #42 — X never does Y", text: "Closes #42" }), " Closes #42 ");
   assert.equal(clauseOf({ line: "v1.2 does not close #42.", text: "close #42" }), "v1.2 does not close #42");
 });

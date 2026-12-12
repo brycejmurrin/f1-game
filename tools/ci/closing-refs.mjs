@@ -72,10 +72,11 @@ export function clauseOf(ref) {
   return before.slice(lastBreak + 1) + ref.text + (next < 0 ? after : after.slice(0, next));
 }
 
-/** Why a closing ref to an open issue is hedged: a hedge word in its clause (clauseOf), or a "stays open" line about
- *  the same issue elsewhere in the body; else null. Pure. */
+/** Why a closing ref to an open issue is hedged: a hedge word in its clause (clauseOf), a "stays open" anywhere on its
+ *  own line ("Closes #N; stays open for item 3"), or a "stays open" line about the same issue elsewhere in the body;
+ *  else null. Pure. */
 export function hedgeOf(ref, body) {
-  const own = HEDGE.exec(clauseOf(ref));
+  const own = HEDGE.exec(clauseOf(ref)) || STAYS_OPEN.exec(ref.line);
   if (own) return `its line says "${own[0]}"`;
   const num = new RegExp(String.raw`#${ref.number}(?![0-9])`);
   const other = String(body || "").split(/\r?\n/).find((l, i) => i + 1 !== ref.lineNo && num.test(l) && STAYS_OPEN.test(l));
