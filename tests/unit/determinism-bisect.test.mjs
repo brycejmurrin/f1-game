@@ -10,7 +10,8 @@ import { createRequire } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
-import { callTools, rpc } from "../helpers/apex-tools-mcp.mjs";
+import { spawnSync } from "node:child_process";
+import { MCP, ROOT, callTools, rpc } from "../helpers/apex-tools-mcp.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { executeSimulationTrace } from "../../tools/mcp/apex-sim-trace.mjs";
 import {
@@ -169,7 +170,12 @@ test("VM trace receipts preserve provenance and pinpoint the first changed field
 test("MCP trace schema exposes nested args and validates dry-run plans before spawning", () => {
   const [catalog] = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list" }]);
   const tool = catalog.result.tools.find(({ name }) => name === "apex_sim_trace");
-  assert.equal(tool.annotations.readOnlyHint, false);
+  // #11184: readOnlyHint false is the MCP default, so the compact listing omits it; the full listing states it.
+  const full = JSON.parse(spawnSync(process.execPath, [MCP, "list-tools"], { encoding: "utf8", cwd: ROOT }).stdout)
+    .find(({ name }) => name === "apex_sim_trace");
+  assert.equal(full.annotations.readOnlyHint, false);
+  assert.equal(full.annotations.destructiveHint, false);
+  assert.equal(tool.annotations.readOnlyHint, undefined, "compact omits a default-valued hint");
   assert.equal(tool.annotations.destructiveHint, false);
   assert.equal(tool.inputSchema.properties.input.properties.steer.type, "number");
   assert.deepEqual(tool.inputSchema.properties.before.required, ["path", "sha256"]);
