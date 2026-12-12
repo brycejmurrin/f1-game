@@ -2586,6 +2586,14 @@ test("KerbRumble pure: level is 0 off the kerb and when SFX is off", () => {
   assert.ok(T.outputLevel({ onKerb: true, speed01: 0.5, sfxOn: true }) > 0);
 });
 
+test("KerbRumble pure: summed peak at vTop stays below field-contact gain", () => {
+  const { vctx } = boot();
+  const T = vm.runInContext("KerbRumble._test", vctx);
+  const peak = T.kerbSummedPeakLevel(1);
+  assert.ok(peak > 0.05);
+  assert.ok(peak < T.CONTACT_NOISE_PEAK, `kerb peak ${peak.toFixed(3)} must stay under contact ${T.CONTACT_NOISE_PEAK}`);
+});
+
 test("kerb rumble gain and rate rise with speed, and are 0 off the kerb", async () => {
   const A = await sampleEngine();
   const ph = { slip: 1, ax: 0, onKerb: true, wet: false, tow: 0, deploy: 0, energy: 1 };

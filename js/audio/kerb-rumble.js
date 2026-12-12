@@ -7,7 +7,7 @@ var KerbRumble = (function () {
   /** Assumed painted stripe length along the kerb (most circuits ~1 m). */
   const KERB_STRIPE_PITCH_M = 1;
   /** Peak continuous gain at vTop — below field-contact one-shots (~0.26). */
-  const KERB_GAIN_PEAK = 0.19;
+  const KERB_GAIN_PEAK = 0.13;
   const KERB_GAIN_FLOOR = 0.014;
   const ENTRY_THUD_GAIN = 0.11;
   const ENTRY_THUD_HZ = 95;
@@ -31,6 +31,14 @@ var KerbRumble = (function () {
   /** Pure: thump rate when only normalized speed01 and vTop are known. */
   function thumpRateFromSpeed01(speed01, vTopMps) {
     return thumpRateHz(speedMpsFrom01(speed01, vTopMps));
+  }
+
+  /** Pure: worst-case summed gain on outGain.gain at full stripe (+1 square). */
+  function kerbSummedPeakLevel(speed01) {
+    const lvl = layerGain({ onKerb: true, speed01: speed01, sfxOn: true });
+    if (!(lvl > 0)) return 0;
+    const biasFrac = (1 - MOD_DEPTH_FRAC) * 0.55;
+    return lvl * (1 + MOD_DEPTH_FRAC + biasFrac);
   }
 
   /** Pure: continuous layer gain (0 off kerb or SFX off). */
@@ -150,12 +158,11 @@ var KerbRumble = (function () {
     const vTop = s.vTopMps != null ? s.vTopMps : 85;
     const lvl = layerGain({ onKerb, speed01, sfxOn });
     const hz = onKerb && sfxOn ? thumpRateFromSpeed01(speed01, vTop) : 0;
-    if (onKerb && sfxOn && !wasOnKerb) fireEntryThud(t);
-    wasOnKerb = onKerb && sfxOn;
-    lastLevel = lvl;
-    lastThumpHz = hz;
+    const live = onKerb && sfxOn;
+    if (live && !wasOnKerb) fireEntryThud(t);
+    const hadMod = lastThumpHz > 0 || lastLevel > 0;
     aim(outGain, lvl, t, 0.05);
-    if (onKerb && sfxOn && hz > 0.5) {
+    if (live && hz > 0.5) {
       aim(modOsc.frequency, Math.min(120, hz), t, 0.04, 1e-3);
       const depth = lvl * (modBias ? MOD_DEPTH_FRAC : MOD_DEPTH_FRAC * 1.15);
       const bias = modBias ? lvl * (1 - MOD_DEPTH_FRAC) * 0.55 : 0;
@@ -163,11 +170,16 @@ var KerbRumble = (function () {
       if (modBias && modBias.offset) GameAudioSignal.aim(modBias.offset, bias, t, 0.05, { key: "_kerbBias", abs: 1e-4, bare: true });
       const bright = 280 + 520 * speed01;
       aimHz(rattleFilter, bright, t);
-    } else if (modDepth && (lastThumpHz > 0 || lastLevel > 0)) {
+      lastLevel = lvl;
+      lastThumpHz = hz;
+    } else if (modDepth && (hadMod || wasOnKerb)) {
       aim(modDepth, 0, t, 0.05);
       if (modBias && modBias.offset) GameAudioSignal.aim(modBias.offset, 0, t, 0.05, { key: "_kerbBias", abs: 1e-4, bare: true });
+      aim(modOsc.frequency, 0, t, 0.06, 1e-3);
       lastThumpHz = 0;
+      lastLevel = 0;
     }
+    wasOnKerb = live;
   }
 
   function inspect() {
@@ -184,11 +196,11 @@ var KerbRumble = (function () {
 
   const api = {
     attach, detach, silence, update, inspect,
-    thumpRateHz, thumpRateFromSpeed01, layerGain, outputLevel,
+    thumpRateHz, thumpRateFromSpeed01, layerGain, outputLevel, kerbSummedPeakLevel,
     KERB_STRIPE_PITCH_M,
     _test: Object.freeze({
       KERB_STRIPE_PITCH_M, KERB_GAIN_PEAK, CONTACT_NOISE_PEAK,
-      speedMpsFrom01, thumpRateHz, thumpRateFromSpeed01, layerGain, outputLevel,
+      speedMpsFrom01, thumpRateHz, thumpRateFromSpeed01, layerGain, outputLevel, kerbSummedPeakLevel,
     }),
   };
   return api;
