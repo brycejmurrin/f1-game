@@ -717,3 +717,39 @@ test("a missing --mcp-json exits 2 with one stderr line, no stack (#10980)", () 
   assert.equal(r.stdout, "");
   assert.equal(r.stderr, "mcp-smoke: cannot read --mcp-json /no/such/file.json: no such file\n", "one line, no stack");
 });
+
+// #11517 m3: the failure cause survives into the row, warnings are pushed, and the written JSON names itself.
+test("a launch that dies carries its stderr in the row; a blocked launch is a warning; out is in the written JSON", (t) => {
+  const dir = fs.mkdtempSync(path.join(ROOT, "scratch/mcp-smoke-cause-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const config = path.join(dir, "mcp.json");
+  fs.writeFileSync(config, JSON.stringify({ mcpServers: {
+    dying: { command: process.execPath, args: ["-e", "process.stderr.write('BOOM-CAUSE: missing thing\\n'); process.exit(4)"] },
+    browserstack: { command: process.execPath, args: ["-e", "process.exit(4)"] },
+  } }));
+  const r = run(["--json", `--mcp-json=${config}`], { BROWSERSTACK_USERNAME: "", BROWSERSTACK_ACCESS_KEY: "" });
+  const report = JSON.parse(r.stdout);
+  const dying = report.launch.find((l) => l.server === "dying");
+  assert.equal(dying.pass, false);
+  assert.equal(dying.why, "exited 4 before tools/list answered");
+  assert.equal(dying.stderr.split("\n").filter((l) => l === "BOOM-CAUSE: missing thing").length, 1, "the stderr is in the row");
+  assert.equal(report.warnings.filter((w) => w.split(" (")[0] === "launch browserstack not exercised: missing_credentials").length, 1, report.warnings.join("\n"));
+  assert.equal(report.out, "artifacts/logs/mcp-smoke.json");
+  const written = JSON.parse(fs.readFileSync(path.join(ROOT, report.out), "utf8"));
+  assert.equal(written.out, "artifacts/logs/mcp-smoke.json", "out is set before the write");
+  assert.ok(Array.isArray(written.warnings) && written.warnings.length >= 1);
+});
+
+test("--real: a failing list-tools keeps its exit status and stderr in a row instead of a TypeError", async () => {
+  const { catalogOf } = await import("../../tools/mcp/mcp-smoke.mjs");
+  const bad = catalogOf({ status: 1, stdout: "", stderr: "Error: Cannot find module 'x'\n" });
+  assert.equal(bad.catalog, undefined);
+  assert.equal(bad.row.tool, "list-tools");
+  assert.equal(bad.row.pass, false);
+  assert.equal(bad.row.status, 1);
+  assert.equal(bad.row.why.split(" (")[0], "apex-tools-mcp list-tools exit 1: unparseable catalog");
+  assert.equal(bad.row.stderr, "Error: Cannot find module 'x'\n");
+  assert.equal(catalogOf({ status: 0, stdout: "{}", stderr: "" }).row.why, "apex-tools-mcp list-tools exit 0: no catalog array");
+  assert.equal(catalogOf({ status: null, signal: "SIGTERM", stdout: "", stderr: "" }).row.why.split(":")[0], "apex-tools-mcp list-tools signal SIGTERM");
+  assert.deepEqual(catalogOf({ status: 0, stdout: "[{\"name\":\"a\"}]" }).catalog, [{ name: "a" }]);
+});

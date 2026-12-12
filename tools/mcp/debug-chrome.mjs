@@ -238,10 +238,19 @@ export function viewportVerdict(measurements, preset) {
   const unemulated = targets.filter(t => !t.ok).map(t => t.id || t.url || "unknown");
   return { viewportOk: targets.length > 0 && unemulated.length === 0, viewport: targets.length ? targets.map(t => t.geometry ?? "unavailable").join(",") : null, targets, unemulated };
 }
-function connectCdp(wsUrl) {
-  const ws = new WebSocket(wsUrl);
+// `ready` is bounded: a socket that never opens (or errors) rejects within timeoutMs and is closed, so no
+// caller awaits forever and no half-open socket outlives the CLI.
+export const CDP_CONNECT_MS = 5000;
+export function connectCdp(wsUrl, { timeoutMs = CDP_CONNECT_MS, WebSocketImpl = WebSocket } = {}) {
+  const ws = new WebSocketImpl(wsUrl);
   let id = 0; const pending = new Map(); const listeners = new Map();
-  const ready = new Promise((res, rej) => { ws.onopen = res; ws.onerror = () => rej(Error("CDP socket error")); });
+  const ready = new Promise((res, rej) => {
+    let done = false;
+    const fail = (msg) => { if (done) return; done = true; clearTimeout(t); try { ws.close(); } catch {} rej(Error(msg)); };
+    const t = setTimeout(() => fail(`CDP socket did not open within ${timeoutMs} ms`), timeoutMs);
+    ws.onopen = (e) => { if (done) return; done = true; clearTimeout(t); res(e); };
+    ws.onerror = () => fail("CDP socket error");
+  });
   ws.onmessage = e => {
     const m = JSON.parse(e.data);
     const p = m.id != null ? pending.get(m.id) : undefined;
@@ -425,13 +434,16 @@ export function resolveChrome({ env = process.env, usable = executableFile, fall
 }
 // Detached spawn. The error listener is on before the next turn, so a bad binary rejects
 // this promise instead of crashing the process on an unhandled 'error'.
-export function launch(cmd, args, marker, log, { spawnFn = spawn, open = openSync, dir = DIR, cwd = ROOT } = {}) {
+// The child gets its own copy of the log fd at spawn, so the parent closes its copy right after the spawn call
+// (or its failure): a long-lived parent (apex-tools) never accumulates one fd per launch.
+export function launch(cmd, args, marker, log, { spawnFn = spawn, open = openSync, close = closeSync, dir = DIR, cwd = ROOT } = {}) {
   const logPath = path.join(dir, log);
   const fd = open(logPath, "a");
   return new Promise((resolve, reject) => {
     let child;
     try { child = spawnFn(cmd, args, { cwd, detached: true, stdio: ["ignore", fd, fd] }); }
     catch (e) { reject(e); return; }
+    finally { try { close(fd); } catch {} }
     if (!child || typeof child.on !== "function") { reject(Error(`spawn ${cmd} returned no process`)); return; }
     let settled = false;
     child.on("error", (err) => {

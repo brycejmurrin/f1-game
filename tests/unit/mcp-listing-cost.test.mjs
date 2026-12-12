@@ -144,3 +144,52 @@ test("--help prints a usage block: no shebang, no @doc/@skill lines", () => {
   assert.deepEqual([r.status, r.stdout.split("\n")[0], junk, r.stdout.includes("--preflight")], [0, "usage:", [], true]);
   assert.equal(usageText("#!x\n/* name\n *\n *   cmd --a\n */\ncode"), "usage:\nname\n\n  cmd --a\n");
 });
+
+// #11517 m2: a timeout stops the whole group and escalates to SIGKILL for a server that ignores SIGTERM.
+const gone = (pid) => { try { process.kill(pid, 0); return false; } catch (e) { return e.code === "ESRCH"; } };
+const groupGone = (pid) => { try { process.kill(-pid, 0); return false; } catch (e) { return e.code === "ESRCH"; } };
+async function until(pred, ms) { const end = Date.now() + ms; while (Date.now() < end) { if (pred()) return true; await new Promise((r) => setTimeout(r, 25)); } return pred(); }
+
+test("a timed-out server that ignores SIGTERM is SIGKILLed with its whole group", async () => {
+  // The leader ignores SIGTERM and starts a grandchild that ignores it too; neither answers initialize.
+  const stubborn = String.raw`
+process.on('SIGTERM',()=>{});
+require('node:child_process').spawn(process.execPath,['-e',"process.on('SIGTERM',()=>{});setInterval(()=>{},1000)"],{stdio:'ignore'});
+setInterval(()=>{},1000);`;
+  let child;
+  const t0 = Date.now();
+  await assert.rejects(
+    () => listServer(process.execPath, ["-e", stubborn], { timeoutMs: 400, killGraceMs: 300, onSpawn: (c) => { child = c; } }),
+    /timeout after 400 ms/,
+  );
+  assert.ok(child?.pid, "spawned");
+  assert.ok(await until(() => groupGone(child.pid), 5000), "the group (leader + grandchild) is gone after the escalation");
+  assert.ok(gone(child.pid));
+  assert.ok(Date.now() - t0 >= 600, "SIGKILL waited out the grace");
+});
+
+const CLI = fileURLToPath(new URL("../../tools/mcp/mcp-listing-cost.mjs", import.meta.url));
+test("the table mode exits 1 with an error row, and honours --config and --timeout-ms outside --preflight", () => {
+  const root = fileURLToPath(new URL("../..", import.meta.url));
+  const dir = fs.mkdtempSync(path.join(root, "scratch/mcp-listing-cli-"));
+  const cfg = path.join(dir, "mcp.json");
+  try {
+    fs.writeFileSync(cfg, JSON.stringify({ mcpServers: {
+      good: { command: process.execPath, args: ["-e", FIXTURE] },
+      hang: { command: process.execPath, args: ["-e", "setInterval(()=>{},1000)"] },
+    } }));
+    const r = spawnSync(process.execPath, [CLI, "--json", `--config=${cfg}`, "--timeout-ms=500"], { encoding: "utf8", timeout: 30000 });
+    assert.equal(r.status, 1, r.stderr);
+    const rows = JSON.parse(r.stdout);
+    assert.deepEqual(rows.map((x) => x.server), ["good", "hang"], "the --config servers, not .mcp.json's");
+    assert.equal(rows[0].tools, 2);
+    assert.equal(rows[1].error, "timeout after 500 ms", "--timeout-ms reached listServer");
+    fs.writeFileSync(cfg, JSON.stringify({ mcpServers: { good: { command: process.execPath, args: ["-e", FIXTURE] } } }));
+    const ok = spawnSync(process.execPath, [CLI, "--config", cfg, "--timeout-ms", "5000"], { encoding: "utf8", timeout: 30000 });
+    assert.equal(ok.status, 0, ok.stderr);
+    const goodRow = ok.stdout.split("\n").map((l) => l.trim().split(/\s+/)).find((cols) => cols[0] === "good");
+    assert.equal(goodRow?.[1], "2", ok.stdout);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
