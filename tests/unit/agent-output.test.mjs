@@ -123,6 +123,17 @@ test('CLI full replays exact streams and never interprets argv as shell', (t) =>
   assert.equal(run.stderr, 'original stderr\n');
   assert.equal(fs.existsSync(path.join(root, 'SHOULD_NOT_EXIST')), false);
 });
+test('exit status: the child code and the 124 timeout outrank a cleanup error, which only lifts success to 1 (#11503)', async () => {
+  const { exitStatus } = await import('../../tools/agent-run.mjs');
+  const cleanupError = 'could not reap the process group';
+  assert.equal(exitStatus({ timedOut: true, exitCode: 0, cleanupError }), 124);
+  assert.equal(exitStatus({ timedOut: false, exitCode: 3, cleanupError }), 3);
+  assert.equal(exitStatus({ timedOut: true, exitCode: 3, cleanupError }), 3);
+  assert.equal(exitStatus({ timedOut: false, exitCode: 0, cleanupError }), 1);
+  assert.equal(exitStatus({ timedOut: false, exitCode: 0 }), 0);
+  assert.equal(exitStatus({ spawnError: 'ENOENT', exitCode: null, cleanupError }), 127);
+});
+
 test('CLI help and invalid options execute nothing; missing executables and explicit timeouts remain failures', (t) => {
   const root = fixture(t);
   assert.equal(cli(root, ['--help', '--', 'missing-command']).status, 0);
