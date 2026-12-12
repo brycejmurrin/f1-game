@@ -1649,3 +1649,21 @@ test("quiet cockpit ticks check the commentary camera only when rules are due or
   step(1 / 64);
   assert.ok(said.some(line => line.kind === "warning"));
 });
+
+test("#11262 C3: a refused status check burns no phrase variant; an accepted one still counts as heard", () => {
+  const cars = [car("AAA", 400, 60), car("PLY", 370, 60, { isPlayer: true, local: true }), car("CCC", 340, 60)];
+  const r = race({ cars });
+  r.step(.1, 150);
+  const offered = [];
+  r.G.announce = (msg) => { offered.push(msg); return false; };
+  for (let i = 0; i < 20; i++) assert.equal(r.radio.request(), "", "a refused card answers nothing");
+  assert.equal(offered.length, 20);
+  assert.ok(offered.every((m) => / BEHIND| BACK/.test(m)), "the pooled two-gap reply: " + offered[0]);
+  // Unremembered, the pool may offer the same variant again; remembered, it never could back to back.
+  assert.ok(offered.some((m, i) => i > 0 && m === offered[i - 1]),
+    "a refused reply was remembered: no variant ever repeated across " + offered.length + " refusals");
+  const heard = [];
+  r.G.announce = (msg) => { heard.push(msg); return true; };
+  for (let i = 0; i < 20; i++) assert.ok(r.radio.request());
+  for (let i = 1; i < heard.length; i++) assert.notEqual(heard[i], heard[i - 1], "a shown reply is committed as heard");
+});

@@ -325,3 +325,26 @@ test("the real derived local-shower preview counts from lap 1 without arming rac
   assert.equal(grid.events[0].in, rain.in);
   assert.equal(grid.events[0].lap, 1, "an explicit grid lap retains the live lap offset");
 });
+
+test("#11262 B3: a re-targeted local arc (w0s, no cell) times its events off the LAP MEAN WeatherArc walks", () => {
+  // startArc's w0 IS the lap mean of w0s, and the ramp is affine in w0 — so the scalar mirror is exact while every
+  // segment moves one way. A "wet" target splits them: soaked segments dry (τ_dry) while damp ones wet (τ_wet).
+  const w0s = Float64Array.from({ length: 128 }, (_, i) => (i < 96 ? 1 : 0.1));
+  const w0 = w0s.reduce((m, w) => m + w, 0) / w0s.length;
+  const G = { raceWeather: "rain" };
+  const wa = weatherArc(G);
+  const a = { from: "rain", to: "wet", dur: 200, t: 0, w0, w0s, i0: 1, seq: ctx.WeatherArc.arcSeq("rain", "wet"), t0: 0 };
+  wa.arc = a;
+  const tl = F.timeline(a);
+  assert.deepEqual(plain(tl.map((e) => e.kind)), ["easing"]);
+  // The truth: WeatherArc's own lap mean (wetness() under a local arc), bisected on its clock.
+  const meanAt = (t) => { a.t = t; return wa.wetness(); };
+  let lo = 0, hi = 2000;
+  for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (T.treadFor(null, meanAt(m)) <= 1) hi = m; else lo = m; }
+  assert.ok(Math.abs(tl[0].T - hi) < 0.05, `easing ${tl[0].T} vs the lap mean's ${hi}`);
+  const scalar = F.timeline({ from: "rain", to: "wet", dur: 200, t: 0, w0 });
+  assert.ok(Math.abs(scalar[0].T - hi) > 5, `the scalar mirror is off on this arc: ${scalar[0].T} vs ${hi}`);
+  // The live readout reads the same mean when the caller passes none.
+  a.t = 60;
+  assert.ok(Math.abs(F.compute({ arc: a, lapS: 90 }).wetNow - meanAt(60)) < 1e-9);
+});
