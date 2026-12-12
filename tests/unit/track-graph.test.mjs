@@ -1016,6 +1016,9 @@ test("graph-parity reports a circuit the tree adds as `added` and exits 0", asyn
   const report = JSON.parse(out.at(-1));
   assert.equal(report.ok, true);
   assert.equal(report.verdict, "equal");
-  assert.deepEqual(report.tracks.map((t) => [t.id, t.verdict]), [["old", "equal"], ["fresh", "added"]]);
-  assert.deepEqual(report.summary, { total: 2, equal: 1, different: 0, failed: 0, added: 1 });
+  assert.deepEqual(report.tracks.map((t) => [t.id, t.verdict]), [["old", "equal"]], "tracks holds comparisons only");
+  assert.deepEqual(report.added, [{ id: "fresh", verdict: "added" }]);
+  assert.deepEqual(report.summary, { total: 1, equal: 1, different: 0, failed: 0, added: 1 });
+  const { completedGraphParity } = await import("../../tools/mcp/graph-parity-receipt.mjs");
+  assert.equal(completedGraphParity(report, exit), true, "the MCP receipt accepts a run that adds a circuit");
 });

@@ -182,6 +182,9 @@ function main({ args = process.argv.slice(2), baseRef = process.env.BASE || "HEA
     const kindTotals = {};
     let totInst = 0, totBake = 0, totBatch = 0, totModelVerts = 0, totInstBytes = 0;
 
+    // Added circuits are listed apart from `tracks`: `tracks` holds comparisons
+    // only, so summary.total = tracks.length (tools/mcp/graph-parity-receipt.mjs).
+    const addedRows = [];
     let added = 0;
     for (const id of ids) {
       // A circuit this tree adds has no baseline to diff against: report it,
@@ -189,7 +192,7 @@ function main({ args = process.argv.slice(2), baseRef = process.env.BASE || "HEA
       if (!baseTracks.LIST.some((d) => d.id === id) && headTracks.LIST.some((d) => d.id === id)) {
         added++;
         log(`ADD  ${id}: new in the working tree, no baseline at ${baseRef} — skipped`);
-        if (json) tracks.push({ id, verdict: "added" });
+        if (json) addedRows.push({ id, verdict: "added" });
         continue;
       }
       let base, head;
@@ -288,7 +291,8 @@ function main({ args = process.argv.slice(2), baseRef = process.env.BASE || "HEA
       }
     }
     report.tracks = tracks;
-    report.summary = { total: ids.length, equal: ids.length - added - failures, different: failures - buildFailures,
+    if (added) report.added = addedRows;
+    report.summary = { total: ids.length - added, equal: ids.length - added - failures, different: failures - buildFailures,
       failed: buildFailures, ...(added ? { added } : {}) };
     if (buildFailures) return failure(1, "graph_comparison_failed", "build_track", `${buildFailures} track build(s) failed`);
     return finish(failures ? 1 : 0, { ok: true, verdict: failures ? "different" : "equal" });
