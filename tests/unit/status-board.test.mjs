@@ -369,3 +369,46 @@ test("Launch rules text derives from the verdict's LAUNCH numbers, with no rule 
   const merged = Array.from({ length: 600 }, (_, i) => ({ title: `pr ${i}`, at: new Date(Date.UTC(2026, 11, 10, 12) - i * 30e3).toISOString() }));
   assert.equal(admitOf({ merged, now: Date.UTC(2026, 11, 10, 12) }).admit, LAUNCH.admitMax);
 });
+
+test("#11419 m1: a failed pulls/N read is not cached; the next collect refetches it", async () => {
+  const { mkTmpDir } = await import("../helpers/tmp-dir.mjs");
+  const dir = mkTmpDir("status-board-");
+  try {
+    let down = true; const asked = [];
+    const gh = (p) => { asked.push(p);
+      return p.includes("is%3Amerged") ? { items: [{ number: 5, title: "m", pull_request: { merged_at: "2026-12-04T08:00:00Z" } }], total_count: 1 }
+        : p.endsWith("/pulls/5") ? (down ? { error: "HTTP 502" } : { merge_commit_sha: "m5", body: "" })
+        : p.includes("/pulls/5/files") ? [{ filename: "js/core/log.js", status: "modified" }]
+        : { error: "HTTP 404" }; };
+    const first = collect(dir, { gh, now: NOW });
+    assert.equal(first.quietMerges, 1, "this run still shows the row");
+    assert.ok(!("5" in JSON.parse(fs.readFileSync(path.join(dir, "try-cache.json"), "utf8"))), "no key 5 after an erroring pulls/5");
+    down = false; asked.length = 0;
+    collect(dir, { gh, now: NOW });
+    assert.ok(asked.some((p) => p.endsWith("/pulls/5")), "the next collect refetches pulls/5");
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dir, "try-cache.json"), "utf8"))["5"].mergeSha, "m5", "a clean read is cached");
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("#11419 m2: 100 items with total_count 130 reads page 2; a page that fails shows an error", async () => {
+  const { mkTmpDir } = await import("../helpers/tmp-dir.mjs");
+  const dir = mkTmpDir("status-board-");
+  try {
+    const item = (n) => ({ number: n, title: `pr ${n}`, labels: [], pull_request: { merged_at: "2026-12-04T08:00:00Z" } });
+    const mergedPage = (p) => /&page=1$/.test(p) ? { total_count: 130, items: Array.from({ length: 100 }, (_, i) => item(1 + i)) }
+      : /&page=2$/.test(p) ? { total_count: 130, items: Array.from({ length: 30 }, (_, i) => item(101 + i)) } : { error: "HTTP 422" };
+    const quiet = (p) => /\/pulls\/\d+$/.test(p) ? { merge_commit_sha: "x" } : /\/files/.test(p) ? [] : { error: "HTTP 404" };
+    const gh = (p) => p.includes("is%3Amerged") ? mergedPage(p) : p.includes("label%3Abatch") ? { items: [], total_count: 0 } : quiet(p);
+    const m = collect(dir, { gh, now: NOW });
+    assert.equal(m.merged.length, 130, "page 2 was read");
+    const broken = (p) => p.includes("is%3Amerged") && /&page=2$/.test(p) ? { error: "HTTP 502" } : gh(p);
+    const b = collect(dir, { gh: broken, now: NOW });
+    assert.equal(b.merged.length, 100);
+    assert.match(inputsLine(b.inputs, NOW), /search\/issues: HTTP 502/, "the short read is named, not silent");
+    const files = (p) => /\/pulls\/1\/files/.test(p) ? (/&page=1$/.test(p) ? Array.from({ length: 100 }, (_, i) => ({ filename: `a${i}.js`, status: "modified" })) : [{ filename: ["docs", "changelog.d", "x.md"].join("/"), status: "added" }])
+      : /\/contents\//.test(p) ? { content: "" } : gh(p);
+    fs.rmSync(path.join(dir, "try-cache.json"), { force: true });
+    collect(dir, { gh: files, now: NOW });
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dir, "try-cache.json"), "utf8"))["1"].files.length, 101, "pulls/N/files pages past 100");
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
