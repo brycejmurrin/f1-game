@@ -546,7 +546,7 @@ test("a cancelled Results fetch neither paints the failure card nor publishes fa
   const tree = await loadResults();
   await new Promise((r) => setTimeout(r, 0));
   assert.equal(find(tree, (n) => hasCls(n, "dh-empty")).length, 0, "no failure card");
-  assert.ok(!outcomes.includes("failed"), "outcomes " + outcomes.join(","));
+  assert.deepEqual(outcomes.filter((s) => s === "failed"), [], "no failed outcome");
   assert.equal(tree.tabOutcome.status, "loading");
   assert.ok(Date.now() >= tree.nextFlipAt, "the hub rebuilds the node on its next show");
 });
