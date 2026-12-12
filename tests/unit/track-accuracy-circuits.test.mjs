@@ -97,6 +97,15 @@ test("a targeted reference refresh preserves the remaining pinned circuits", asy
   assert.deepEqual(JSON.parse(fs.readFileSync(output, "utf8")).features, REFERENCE.features);
 });
 
+test("reference refresh passes an abort signal so a hung upstream cannot stall it (#11443 T13)", async (t) => {
+  const { output } = referenceFixture(t);
+  const monza = references.get(CIRCUIT_MAP.monza);
+  let init;
+  const upstream = mockUpstream([monza]);
+  await refreshReferences([monza.properties.id], { output, fetchSource: (url, i) => { init = i; return upstream(); } });
+  assert.ok(init?.signal instanceof AbortSignal, "fetchSource got no signal in its init argument");
+});
+
 test("reference refresh rejects missing and ambiguous requested features without writing", async (t) => {
   const { output, prior } = referenceFixture(t);
   const ids = [CIRCUIT_MAP.monza, CIRCUIT_MAP.monaco];

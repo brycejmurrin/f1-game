@@ -67,3 +67,28 @@ test("every ZONE_COUNT circuit still resolves to exactly its published count", (
   assert.deepEqual(bad, [], "a circuit did not resolve to its published zone count:\n  " + bad.join("\n  "));
   assert.ok(compared >= 10, `only ${compared} ZONE_COUNT circuits were compared; the loop ran (almost) zero times`);
 });
+
+test("aero-zone-turns.cjs copies the engine's zone constants exactly (#11443 T15)", () => {
+  // The engine keeps X_ZONE_* file-local inside its IIFE, so read its own
+  // top-level declarations; X_ZONE_MIN must stay X_STRAIGHT_T * X_ZONE_VREF.
+  const src = fs.readFileSync(path.join(ROOT, "js/physics/aero-zones.js"), "utf8");
+  const decl = (n) => {
+    const m = src.match(new RegExp(`^const ${n} = ([^;]+);`, "m"));
+    assert.ok(m, `js/physics/aero-zones.js no longer declares ${n} at top level`);
+    return m[1].trim();
+  };
+  const num = (n) => {
+    const v = Number(decl(n));
+    assert.ok(Number.isFinite(v), `${n} is no longer a numeric literal: ${decl(n)}`);
+    return v;
+  };
+  assert.equal(decl("X_ZONE_MIN"), "X_STRAIGHT_T * X_ZONE_VREF", "X_ZONE_MIN derivation changed");
+  const engine = {
+    X_ZONE_K: num("X_ZONE_K"),
+    X_ZONE_STEP: num("X_ZONE_STEP"),
+    X_ZONE_MIN: num("X_STRAIGHT_T") * num("X_ZONE_VREF"),
+  };
+  const tool = require2("../../tools/track/aero-zone-turns.cjs");
+  assert.deepEqual({ X_ZONE_K: tool.X_ZONE_K, X_ZONE_STEP: tool.X_ZONE_STEP, X_ZONE_MIN: tool.X_ZONE_MIN },
+    engine, "tools/track/aero-zone-turns.cjs constants drifted from js/physics/aero-zones.js");
+});
