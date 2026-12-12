@@ -266,9 +266,9 @@ test("a car shoved back over the line and re-crossing is neither re-granted nor 
   assert.equal(c.otE, 0.125, "still the one allowance");
 });
 
-// One tick as game.js runs it (#11264 C2: the legacy spend() adapter is gone): prepare() decides the toggle and the
-// gates before braking/aero (game.js:5229), consume() pays only for this tick's actual thrust — true in the
-// throttle branch with deploy > 0 (game.js:5684), false on the brakes (game.js:5643).
+// One tick as game.js runs it (#11264 C2: the legacy spend() adapter is gone): OvertakeMode.prepare decides the
+// toggle and the gates before braking/aero, OvertakeMode.consume pays only for this tick's actual thrust — true in
+// the throttle branch with deploy > 0, false in the braking branch.
 function tick(OM, c, dt, fire, gate, speedOK, push, thrust = true) {
   const started = OM.prepare(c, fire, gate, speedOK, push);
   OM.consume(c, dt, thrust, push);
