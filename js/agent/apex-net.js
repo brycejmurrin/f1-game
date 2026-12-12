@@ -10,11 +10,16 @@ const ApexNet = (function () {
     let _lobbyPeerTimer = null;   // keeps the fake lobby peer pumping (see lobbyFake)
     // The far end of a faked lobby connection — see lobbyFake().
     let _lobbyPeer = null;
-    // Stop the pump; drop = also forget the far end (lobbyFake(false), netStop). A closed peer is kept
+    // Stop the pump; drop = also forget the far end (lobbyFake(false); netStop keeps it, #10714). A closed peer is kept
     // so lobbyPeerEvent still answers false through its own status rather than a missing endpoint.
     const stopLobbyPump = (drop) => {
       if (_lobbyPeerTimer != null) { clearInterval(_lobbyPeerTimer); _lobbyPeerTimer = null; }
       if (drop) _lobbyPeer = null;
+    };
+    // Close and forget the loopback far end (netStop, a fresh netLoopback, a failed start).
+    const dropNetPeer = () => {
+      if (_netPeer) { try { _netPeer.close(); } catch (e) {} }
+      _netPeer = null;
     };
 
     return {
@@ -34,6 +39,7 @@ const ApexNet = (function () {
           // the defect it is meant to catch.
           rnd: o.seed != null ? NetTransport.seededRnd(o.seed) : undefined,
         });
+        dropNetPeer();
         _netPeer = pair[1];
         // THE FAR END MUST ANSWER PINGS. A bare transport endpoint is not a peer:
         // in a real connection the other browser runs NetSession too, so the near
@@ -54,7 +60,7 @@ const ApexNet = (function () {
           peerProfile: o.peer || null,
           interpDelayMs: o.interpDelayMs,
         });
-        if (!res.ok) { _netPeer = null; return res; }
+        if (!res.ok) { dropNetPeer(); return res; }
         // ...and the near end must PING at t0, not on the caller's first netTick.
         // start() does not pump, so without this the first PING and the first
         // snapshot ride the same pump: the snapshot arrives while synced() is
@@ -93,8 +99,7 @@ const ApexNet = (function () {
       // car back to the AI rather than leave a driverless obstacle on track.
       netPeerClose() {
         if (!_netPeer) return false;
-        try { _netPeer.close(); } catch (e) {}
-        _netPeer = null;
+        dropNetPeer();
         return true;
       },
 
@@ -314,8 +319,10 @@ const ApexNet = (function () {
       },
 
       netStop() {
-        _netPeer = null; stopLobbyPump(false);
-        return G.netPlay ? G.netPlay.stop("local") : false;
+        // Stop the session first so its BYE leaves and the close reads as "local", then drop the far end.
+        const res = G.netPlay ? G.netPlay.stop("local") : false;
+        dropNetPeer(); stopLobbyPump(false);   // the lobbyFake peer outlives the race session (#10714)
+        return res;
       },
     };
   }

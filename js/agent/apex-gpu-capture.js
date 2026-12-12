@@ -122,6 +122,7 @@ const ApexGpuCapture = (function () {
     mode = null;
     spector = null;
     lastSummary = null;
+    lintFindings = [];
     loadPromise = null;
     store(null);
     detachLintCollector();
@@ -133,6 +134,8 @@ const ApexGpuCapture = (function () {
     const want = next === "webgl-lint" || next === "lint" ? "webgl-lint" : "spector";
     if (mode === want && (want !== "spector" || spector)) return status();
     const generation = ++loadGeneration;
+    // A mode switch drops the old mode's state: no lint collector under spector, no spector under lint.
+    if (mode !== want) { detachLintCollector(); spector = null; }
     mode = want;
     const src = want === "webgl-lint" ? LINT_SRC : SPECTOR_SRC;
     const pending = loadScript(src).then(function () {
