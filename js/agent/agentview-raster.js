@@ -5,9 +5,8 @@ const AgentRaster = (function () {
   function create(ctx) {
     Log.info("game", "AgentRaster.create");
     const { G, fail, resolveCamera, model, corners, nextCorner, carWorld, scr,
-            clamp, r1, r2, API_VERSION, CONVENTIONS, wrapS } = ctx;
-    // A non-numeric option (cellAspect "x") passed clamp() unconverted and NaN reached new Array(N): coerce first.
-    const numOr = (v, dflt) => { const n = typeof v === "string" && v.trim() === "" ? NaN : Number(v); return v != null && Number.isFinite(n) ? n : dflt; };
+            clamp, r1, r2, API_VERSION, CONVENTIONS, wrapS, numOr } = ctx;
+    // numOr is agentview's one rule (blank or non-numeric → default): a cellAspect "x" once reached new Array(NaN).
 
     const GLYPHS = {
       road: "=", kerb: ":", car: "C", player: "@",
@@ -46,7 +45,7 @@ const AgentRaster = (function () {
       const mid = projPoint(vp, cx, cy, cz);
       if (!mid) return null;
       let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-      let near = Infinity, seen = 0;
+      let seen = 0;
       for (let i = 0; i < 8; i++) {
         const p = projPoint(vp, cx + (i & 1 ? hw : -hw), cy + (i & 2 ? hh : -hh),
                             cz + (i & 4 ? hd : -hd));
@@ -54,7 +53,6 @@ const AgentRaster = (function () {
         seen++;
         if (p.x < x0) x0 = p.x; if (p.x > x1) x1 = p.x;
         if (p.y < y0) y0 = p.y; if (p.y > y1) y1 = p.y;
-        if (p.w < near) near = p.w;
       }
       if (!seen) return null;
       return { x0, x1, y0, y1, near: mid.w };

@@ -181,7 +181,15 @@ test("scene never returns null — a registry, or NoTrackError with no track", (
 test("states the goal, the trade-offs and the constraints, compactly", () => {
   fresh();
   const o = g.apex.objective();
-  assert.equal(o.goal, "Finish the race ahead of the other 21 cars. Race position is by distance covered (prog), so completing laps fastest wins.");
+  // Before a race there is no field to count (#11522: the count is live, not a fixed 21).
+  assert.equal(o.goal, "Finish the race ahead of the rest of the field. Race position is by distance covered (prog), so completing laps fastest wins.");
+  const cars = g.G.cars, saved = cars.slice();
+  const goalFor = (n) => { cars.length = 0; for (let i = 0; i < n; i++) cars.push({}); return g.apex.objective().goal.split(". ")[0]; };
+  try {
+    assert.equal(goalFor(10), "Finish the race ahead of the other 9 cars");
+    assert.equal(goalFor(22), "Finish the race ahead of the other 21 cars");
+    assert.equal(goalFor(1), "Finish the race (no rivals on track)");
+  } finally { cars.length = 0; cars.push(...saved); }
   truthy(o.winCondition);
   gte(o.tradeoffs.length, 3);
   gt(o.constraints.length, 0);
@@ -665,6 +673,13 @@ test("corners are well-formed and non-overlapping", async () => {
     if (c.dir === "L") gt(c.k, 0);
     if (c.dir === "R") lt(c.k, 0);
   }
+  // #11522: rows are copies — editing one must not edit the cache the next caller reads.
+  const first = info.corners[0], turn = first.turn;
+  first.turn = "EDITED";
+  if (Array.isArray(first.kerbs)) first.kerbs.push("EDITED");
+  const again = g.apex.trackInfo({ what: "corners" }).corners[0];
+  assert.equal(again.turn, turn);
+  assert.ok(!(again.kerbs || []).includes("EDITED"));
 });
 
 test("the lap closes: integrated heading is a full turn", async () => {
@@ -1420,6 +1435,12 @@ test("a bigger radius can only find more, never fewer", async () => {
     far: g.apex.scene({ radius: 400 }).counts.inRadius,
   };
   gt(r.far, r.near);
+  // #11522: a blank radius is no number (it once read as 0), on agentview's numOr and
+  // on the raster's, which is now the same helper handed through create().
+  assert.equal(g.apex.scene({ radius: " " }).error, "BadArgumentError");
+  const v = g.apex.render({ what: "view", rangeM: " ", cellAspect: " " });
+  assert.equal(v.grid.rangeM, 500);
+  assert.equal(v.grid.aspect.cellAspect, 2);
 });
 
 test("the kinds filter narrows results without changing lap totals", async () => {
@@ -1436,10 +1457,21 @@ test("the kinds filter narrows results without changing lap totals", async () =>
 
 test("truncation is reported rather than hidden", async () => {
   await load();
-  const s = g.apex.scene({ radius: 300, limit: 3 });
+  // #11522: only the kept rows are projected (3 props + 3 lamps), nearest first.
+  const T = g.sandbox.Tracks, orig = T.project;
+  let calls = 0;
+  T.project = function () { calls++; return orig.apply(this, arguments); };
+  let s;
+  try { s = g.apex.scene({ radius: 300, limit: 3 }); } finally { T.project = orig; }
   assert.equal(s.props.length, 3);
   gt(s.truncated, 0);
   assert.equal(s.truncated, s.counts.inRadius - 3);
+  lte(calls, 6, `Tracks.project ran ${calls}x for 3 props + 3 lamps`);
+  const pl = g.G.player;
+  const want = g.G.track.props.list.map((p, i) => ({ i, d2: (p.x - pl.px) ** 2 + (p.z - pl.pz) ** 2 }))
+    .filter((r) => r.d2 <= 300 * 300).sort((a, b) => a.d2 - b.d2 || a.i - b.i).slice(0, 3)
+    .map((r) => "prop:" + r.i);
+  deepEq(s.props.map((p) => p.id), want);
 });
 
 test("a street circuit has buildings and no trees", async () => {
