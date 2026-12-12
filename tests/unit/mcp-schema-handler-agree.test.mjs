@@ -145,3 +145,26 @@ test("js-debugger and lsp_outline handlers reject {} before handler precondition
   assert.equal(empty.isError, true);
   assert.match(empty.content[0].text, /Missing argument: symbol/);
 });
+
+test("#11187: the lsp and js-debugger listings drop handler-only keys, and the handlers still enforce them", async () => {
+  const lsp = await import("../../tools/mcp/lsp-mcp.mjs");
+  const dbg = await import("../../tools/mcp/js-debugger-mcp.mjs");
+  assert.deepEqual(lsp.LISTED_TOOLS.map(t => t.name), lsp.TOOLS.map(t => t.name));
+  assert.deepEqual(dbg.LISTED_TOOLS.map(t => t.name), dbg.TOOLS.map(t => t.name));
+  for (const [listed, full] of [[lsp.LISTED_TOOLS, lsp.TOOLS], [dbg.LISTED_TOOLS, dbg.TOOLS]]) {
+    for (const [i, tool] of listed.entries()) {
+      assert.deepEqual(tool.inputSchema.required, full[i].inputSchema.required, `${tool.name} required`);
+      assert.deepEqual(Object.keys(tool.inputSchema.properties), Object.keys(full[i].inputSchema.properties), `${tool.name} properties`);
+      assert.equal("requiredOneOf" in tool || "requiredAnyOf" in tool, false, tool.name);
+    }
+  }
+  const lspText = JSON.stringify(lsp.LISTED_TOOLS), dbgText = JSON.stringify(dbg.LISTED_TOOLS);
+  const carried = ["minLength", "maxLength", "minimum", "maximum", "destructiveHint", "ONE-based"].filter(key => lspText.split(key).length > 1);
+  assert.deepEqual(carried, [], "apex-lsp listing carries handler-only bounds or repeated prose");
+  let started = 0;
+  const never = { prepare() { started++; throw Error("must not start tsc"); } };
+  const long = await lsp.callTool(never, "lsp_symbols", { query: "x".repeat(401) });
+  const low = await lsp.callTool(never, "lsp_symbols", { query: "G", limit: 0 });
+  assert.deepEqual([long.isError, low.isError, started], [true, true, 0], "out-of-bound args are refused before tsc starts");
+  assert.equal(dbgText.split("ONE-based").length, 1, "js-debugger listing repeats ONE-based");
+});
