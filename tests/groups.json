@@ -1035,6 +1035,7 @@
     "// clamped out of localStorage before they reach a CSS custom property, where",
     "// a NaN is not an error but a silently dropped declaration.",
     "tests/unit/loading-card.test.mjs",
+    "tests/unit/loading-screen-busy.test.mjs",
     "tests/unit/loading-screen-pack-gate.test.mjs",
     "// The garage -> flyby hand-off sweep: fires once, after the garage only, in the team colour.",
     "tests/unit/loading-wipe.test.mjs",

@@ -113,21 +113,12 @@ const HudElements = (function () {
     if (applies === before) apply();
   }
 
-  function hiddenList() {
-    const list = [];
-    for (let i = 0; i < ELEMENTS.length; i++) {
-      const id = ELEMENTS[i][0];
-      if (state[id] === "off") list.push(id);
-    }
-    return list;
-  }
-
   let applies = 0;
   function apply() {
     applies++;
     state = readState();
     if (typeof document === "undefined" || !document.body) return;
-    const list = hiddenList();
+    const list = ELEMENTS.filter((e) => state[e[0]] === "off").map((e) => e[0]);
     if (list.length) document.body.dataset.hudHide = list.join(" ");
     else delete document.body.dataset.hudHide;
     if (typeof GameHud !== "undefined" && GameHud.invalidateFit) GameHud.invalidateFit();   // an attribute the fit key cannot see
@@ -314,7 +305,7 @@ const HudElements = (function () {
 
   // Store key `K` stays module-local (settings-export / store use the string).
   return {
-    ELEMENTS, defaults, phone, isOn, set, setMany, apply, hiddenList, initUI, profileOf, compactRelative,
+    ELEMENTS, defaults, phone, isOn, set, setMany, apply, initUI, profileOf, compactRelative,
     effective, configure, refreshVisibility: syncChecks,
     state: () => Object.assign({}, state),
   };
