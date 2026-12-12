@@ -74,7 +74,8 @@ export function parseViewport(arg, desktop = false) {
 
 const USAGE = `usage: node tools/ui/escape-owner.mjs --screen <id> [--click <sel>] [--viewport WxH] [--desktop] [--json]
        node tools/ui/escape-owner.mjs --list
-  Opens the screen the css-play way and prints who owns Escape there. Launches Chromium (parent only).`;
+  Opens the screen the css-play way and prints who owns Escape there. Launches Chromium (parent only).
+  json keys: { screen, state, verdict, claims }`;
 
 async function main(argv) {
   const f = strictFlags(argv, ["--screen", "--click", "--viewport", "--desktop", "--json", "--list"], USAGE);

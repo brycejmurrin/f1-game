@@ -18,9 +18,11 @@ The debugger attaches; it never launches a browser. Browser setup and canvas
 inspection belong to `mcp-probe`.
 
 - Session only: `mcp-browser-guard.sh` refuses `mcp__js-debugger__*` in a subagent except the no-browser set
-  (`JS_DEBUGGER_TREE` in `.claude/hooks/mcp_browser_rules.py`) and the read forms of `debugger_logpoint_read` and
-  `debugger_exception_log` (AGENTS.md rule 10). No hook covers the shell wrapper: a subagent uses only its
-  `list-tools` / `status` (references/setup.md).
+  (`debugger_node_test`, `output_read`, `debugger_targets`, `debugger_state`, `debugger_wait`,
+  `debugger_collect_status`: `JS_DEBUGGER_TREE` in `.claude/hooks/mcp_browser_rules.py`) and two read-backs in read
+  form only (`debugger_logpoint_read` without `clear: true`; `debugger_exception_log` with `action: "read"`)
+  (AGENTS.md rule 10). No hook covers the shell wrapper: a subagent uses only its `list-tools` / `status`
+  (references/setup.md).
 - One browser at a time: never beside a Playwright test run, `playwright-official`
   `browser_*` or chrome-devtools. Attached here, profile with `debugger_profile`
   (cpu / heap / hitch; references/tools.md) instead of opening chrome-devtools.

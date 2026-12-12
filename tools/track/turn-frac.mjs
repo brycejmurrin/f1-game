@@ -54,7 +54,8 @@ export function readCircuit(track, root = ROOT) {
 }
 
 const USAGE = `usage: node tools/track/turn-frac.mjs <track> [T1 7 "Corner name" …] [--json]
-  Prints each turn's racing-lap frac from js/circuits/<track>.js turns: (T<n> = turns[n-1]).`;
+  Prints each turn's racing-lap frac from js/circuits/<track>.js turns: (T<n> = turns[n-1]).
+  json keys: { track, rows, missing }`;
 
 if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);

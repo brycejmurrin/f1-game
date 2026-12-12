@@ -109,7 +109,8 @@ export function format({ key, rows }) {
 }
 
 const USAGE = `usage: node tools/lighting/resolve-knob.mjs <track> <${TODS.join("|")}> <${WXS.join("|")}> [knob,knob…] [--changed] [--json]
-  Shipped layers per knob (def, "*", "*|tod|wx", track row, "*|tod") and LightStore's resolved value, Node VM only.`;
+  Shipped layers per knob (def, "*", "*|tod|wx", track row, "*|tod") and LightStore's resolved value, Node VM only.
+  json keys: { key, rows }`;
 
 if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
