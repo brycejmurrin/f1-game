@@ -156,6 +156,8 @@ const InputBindings = (function () {
     // Either Shift / Ctrl / Alt counts as the one key: the default SHIFT DOWN was
     // "Q or either Shift" and a rebind should not have to choose a side.
     const normCode = (c) => c === "ShiftRight" ? "ShiftLeft" : c === "ControlRight" ? "ControlLeft" : c === "AltRight" ? "AltLeft" : c;
+    // Live rebind and saved slot share it: a code bound now survives reload.
+    const validCode = (c) => /^[A-Za-z0-9]{1,24}$/.test(c);
     function rebuildKeyIndex() {
       codeToAction = {};
       for (const a of KEY_ACTIONS) for (const c of keyMap[a.id]) if (c && !codeToAction[c]) codeToAction[c] = a.id;
@@ -177,7 +179,7 @@ const InputBindings = (function () {
             // JSON objects can shadow toString/valueOf with non-callable values.
             // Saved keyboard codes are strings; never coerce an imported object.
             const c = typeof v[i] === "string" ? normCode(v[i]) : null;
-            if (!c || !/^[A-Za-z0-9]{1,24}$/.test(c) || KEY_RESERVED[c] || seen[c]) return null;
+            if (!validCode(c) || KEY_RESERVED[c] || seen[c]) return null;
             seen[c] = 1;
             return c;
           });
@@ -196,10 +198,9 @@ const InputBindings = (function () {
     // Bind `code` into slot 0/1 of an action. A key another action held is taken
     // from it (the caller shows the move); a reserved key is refused.
     function setKeyBinding(id, slot, code) {
-      if (!keyMap[id] || !(slot === 0 || slot === 1) || !code) return { ok: false, reason: "invalid" };
-      code = normCode(String(code));
-      if (code === "Unidentified") return { ok: false, reason: "invalid" };
-      if (KEY_RESERVED[code]) return KEY_BROWSER[code] ? { ok: false, reason: "reserved", by: "browser" } : { ok: false, reason: "reserved" };
+      code = normCode(String(code || ""));
+      if (!keyMap[id] || !(slot === 0 || slot === 1) || !validCode(code) || code === "Unidentified") return { ok: false, reason: "invalid" };
+      if (KEY_RESERVED[code]) return { ok: false, reason: "reserved", ...KEY_BROWSER[code] && { by: "browser" } };
       const conflict = claim(KEY_ACTIONS, keyMap, id, slot, code);
       rebuildKeyIndex();
       return { ok: true, conflict };
