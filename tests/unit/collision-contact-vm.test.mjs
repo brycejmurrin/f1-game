@@ -845,3 +845,24 @@ test("side-rub scrub bleeds the same fraction of vStd at any PACE", () => {
   assert.ok(Math.abs(r1.drop - r1.expect) < 1e-12, "PACE 1 is rubDecel x dt");   // drop = v0 - v1 carries float noise
   assert.ok(Math.abs(r6.frac - r1.frac) < 1e-12, `notch 8 ${r6.frac} vs notch 14 ${r1.frac}`);
 });
+
+// Hunt 2026-12-12 H6: pairContact's shared _ct scratch is born with every field
+// it will ever carry, so the first oriented/exact contact adds no property (no
+// hidden-class transition mid-race). Key ORDER is the shape, so compare arrays.
+test("the _ct contact scratch keeps one shape across a straight and an oriented contact", () => {
+  const f = replayContactFixture(); f.replay.stop();
+  const solver = f.create(() => false);
+  const [a, b] = f.G.cars;
+  solver.resolveCollisions([], DT);   // binds track / netPlay for pairContact
+  Object.assign(a, { human: true, yawVis: 0, prog: 100, s: 100, x: 0, speed: 30, vLat: 0, yawRateCur: 0 });
+  Object.assign(b, { human: true, yawVis: 0, prog: 100.4, s: 100.4, x: 1.5, speed: 30, vLat: 0, yawRateCur: 0 });
+  const straight = solver.pairContact(a, b);
+  assert.ok(straight && !straight.oriented, "an unyawed overlap is the closed-form contact");
+  const keysBefore = Object.keys(straight);
+  a.yawVis = 0.9;   // ≈ 52°, past the blend floor
+  const yawed = solver.pairContact(a, b);
+  assert.ok(yawed && yawed.oriented, "a spun car's overlap is the oriented/exact contact");
+  assert.equal(yawed, straight, "one shared scratch");
+  assert.ok(Number.isFinite(yawed.depth) && Number.isFinite(yawed.nx) && Number.isFinite(yawed.ny));
+  assert.deepEqual(Object.keys(yawed), keysBefore, "an oriented contact added or reordered a _ct field");
+});
