@@ -82,10 +82,22 @@ export function resolveRole(nameOrRole, roles = loadRoles()) {
   return hit ? { role: hit[0], name: hit[1].name, id: hit[1].id, permissionMode: hit[1].permissionMode || "auto" } : null;
 }
 
+/** Bryce's design B (2026-12-12): every launched fleet role loads ONE skill, `fleet`, then reads its own page
+ *  `.claude/skills/fleet/references/<page>.md`; the brief carries only per-launch facts. The page per role. */
+export const FLEET_SKILL = "fleet";
+export const FLEET_PAGES = Object.freeze({ sentinel: "sentinel", shepherd: "shepherd", sync: "sync", planner: "planner", hunter: "hunter" });
+/** `skill fleet references/<page>.md`, for a page key of FLEET_PAGES (a report line or a `next:` act); null for any
+ *  other key. Pure. */
+export const fleetRef = (key) => (Object.hasOwn(FLEET_PAGES, key) ? `skill ${FLEET_SKILL} references/${FLEET_PAGES[key]}.md` : null);
+/** A brief's line 2 for a fleet role: load the skill, then read the role page; `extra` is one clause appended after
+ *  the page (e.g. the shepherd's lease pointer). Pure. */
+export const fleetLoadLine = (key, extra = "") =>
+  `Load skill \`${FLEET_SKILL}\` (Skill tool) first, then read its references/${FLEET_PAGES[key]}.md and follow it${extra}; they and AGENTS.md bind; this brief adds only per-launch facts.`;
+
 /** #10211: the standing fleet roles a launch tag names, matched by PREFIX so a successor's numbered slug counts too
  *  (`apex:task-pr-sentinel`, `apex:task-pr-sentinel-2`; `apex:task-pr-shepherd`, `apex:task-pr-shepherd-2`). The bare
  *  `apex:task-pr-reviewer` is a ONE-OFF review task, not the standing shepherd (#10478). A title is the fallback for a
- *  row saved without tags (`PR sentinel <account> · <k>`, `PR shepherd <account> · <k>`; dispatcher §Session names).
+ *  row saved without tags (`PR sentinel <account> · <k>`, `PR shepherd <account> · <k>`; skill fleet §Session names).
  *  Readers: child-health (isSentinel, roleLiveness), status-board roleOf, orch-launch archiveSkip.
  *  Back-compat for one rotation (the shepherd was role `pr-review-ship` until 2026-12-12): the old tags
  *  `apex:task-pr-review-ship[-k]`, `apex:task-pr-reviewer-<k>` and a `PR reviewer` title still read as the shepherd;

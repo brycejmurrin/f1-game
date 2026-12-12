@@ -171,6 +171,8 @@ test("the 2026-09 skill set: folded and deleted skills stay gone, the pointer st
     "replay-camera", "pr-owner", "session-comms", "track-realism",
     // 2026-12-12 (owner approval): four folds to free description words for the pr-sentinel / pr-shepherd roles.
     "retro", "phone-browser", "season-mode", "game-feel",
+    // 2026-12-12 (Bryce's design B): both role skills folded into skill fleet, one page each under references/.
+    "pr-sentinel", "pr-shepherd",
   ]) {
     assert.equal(fs.existsSync(path.join(SKILLS, gone)), false, `${gone} was folded/deleted 2026-09`);
   }
@@ -230,6 +232,7 @@ test("a folded skill's trigger words live in the hub description", () => {
     "agent-view": [/geometry/i, /curvature/i, /groundY/i],
     "steward": [/own a PR at any stage/i, /CONTINUE PR/, /land/i],   // 2026-11-03: worker + ship folded in
     "survey-track": [/multi-circuit/i, /campaign/i],
+    "fleet": [/sentinel/i, /shepherd/i, /ship green drafts/i, /a missed red PR/i],   // pr-sentinel + pr-shepherd folded in 2026-12-12
   };
   for (const [hub, res] of Object.entries(need)) {
     const fm = frontmatter(fs.readFileSync(path.join(SKILLS, hub, "SKILL.md"), "utf8"));
@@ -317,7 +320,7 @@ test("every custom subagent declares name, description, and model", () => {
     "Explore.md",
     "ci-red-triage.md", "code-hunter.md", "deploy-research.md", "finding-verifier.md", "gardener.md",
     "physics-contract-auditor.md", "pr-reviewer.md", "prior-art-scout.md", "sentinel-pass.md", "session-reader.md", "shepherd-pass.md", "surface-reviewer.md", "track-surveyor.md", "verify-agent.md", "worker.md",
-  ], "sixteen agents since 2026-12-12 (sentinel-pass and shepherd-pass: the one-shot twins of skills pr-sentinel and pr-shepherd); fourteen since 2026-11-25 (gardener: Bryce's Gardener role, PR #6451; session-reader: docs/notes/AGENT-ROLES-2026-11-25.md); twelve since 2026-11-24 (pr-reviewer: Bryce's decision A1 on PR #6377); eleven since 2026-11-03 (plan §4.6: bloat-auditor folded into code-hunter, agent-surface-reviewer re-specced as the cross-file surface-reviewer; Explore overrides the built-in; ci-watcher and merge-desk deleted 2026-10-26; release-auditor → deploy-research; worker 2026-10-15; code-hunter, finding-verifier, prior-art-scout 2026-10-14; ci-red-triage 2026-09-22; worktree-regression-check → verify-agent --base; doc-drift-auditor → total-audit)");
+  ], "sixteen agents since 2026-12-12 (sentinel-pass and shepherd-pass: the one-shot twins of the PR sentinel and PR shepherd, skill fleet references/sentinel.md and shepherd.md); fourteen since 2026-11-25 (gardener: Bryce's Gardener role, PR #6451; session-reader: docs/notes/AGENT-ROLES-2026-11-25.md); twelve since 2026-11-24 (pr-reviewer: Bryce's decision A1 on PR #6377); eleven since 2026-11-03 (plan §4.6: bloat-auditor folded into code-hunter, agent-surface-reviewer re-specced as the cross-file surface-reviewer; Explore overrides the built-in; ci-watcher and merge-desk deleted 2026-10-26; release-auditor → deploy-research; worker 2026-10-15; code-hunter, finding-verifier, prior-art-scout 2026-10-14; ci-red-triage 2026-09-22; worktree-regression-check → verify-agent --base; doc-drift-auditor → total-audit)");
   // Model tiering (2026-09-22; table in plan §4.6, 2026-11-03): a scan-and-report agent runs on a cheaper
   // tier; judgement stays on the session's model. Anything else is a typo.
   const TIER = {

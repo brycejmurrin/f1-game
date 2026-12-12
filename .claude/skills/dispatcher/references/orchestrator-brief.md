@@ -4,7 +4,7 @@ Read when you launch workers (`create_session`); the orchestrator session is the
 facts: the rules live in AGENTS.md and skill `steward`, so cite them, never restate them (restated rules drifted into
 three wordings, one contradicting the skill). Evidence: `docs/archive/notes/ORCHESTRATION-REVIEW-2026-11-11.md`, #8019, #8502,
 #8584, #9173. Elsewhere: context numbers and rotation [`rotation.md`](rotation.md); the FULL and LIGHT routines
-[`routines.md`](routines.md); the PR sentinel skill [`pr-sentinel`](../../pr-sentinel/SKILL.md); the PR shepherd skill [`pr-shepherd`](../../pr-shepherd/SKILL.md); run acts [`ci-run-acts.md`](ci-run-acts.md).
+[`routines.md`](routines.md); the PR sentinel and PR shepherd: skill [`fleet`](../../fleet/SKILL.md) [`references/sentinel.md`](../../fleet/references/sentinel.md), [`references/shepherd.md`](../../fleet/references/shepherd.md); run acts [`ci-run-acts.md`](ci-run-acts.md).
 
 ## Contents
 
@@ -244,7 +244,7 @@ so it reaches Bryce within ~30 min; his answer comes back as his own `decision:`
 ## PR sentinel and PR shepherd
 
 Shipped, ownerless and non-Claude-leased PRs are watched by one read-only sentinel session; its report lines, rotation,
-launch spec and HOW (incl. the HOW 4b reconcile): skill [`pr-sentinel`](../../pr-sentinel/SKILL.md). Act on a `RED` or `SENTINEL`
+launch spec and HOW (incl. the HOW 4b reconcile): skill `fleet` [`references/sentinel.md`](../../fleet/references/sentinel.md). Act on a `RED` or `SENTINEL`
 line as read: a `RED` line is a `CONTINUE PR` brief's EVIDENCE, with no re-read. Green drafts are reviewed and shipped
-by one PR shepherd session (role `pr-shepherd`): skill [`pr-shepherd`](../../pr-shepherd/SKILL.md); send it `REVIEW #n` for a draft you want judged.
-Record both ids in your ```orchestrator block (`sentinel:`, `shepherd:`; `reviewer:` still parses until 2026-12-26). Titles: dispatcher SKILL [§Session names](../SKILL.md#session-names).
+by one PR shepherd session (role `pr-shepherd`): skill `fleet` [`references/shepherd.md`](../../fleet/references/shepherd.md); send it `REVIEW #n` for a draft you want judged.
+Record both ids in your ```orchestrator block (`sentinel:`, `shepherd:`; `reviewer:` still parses until 2026-12-26). Titles: skill fleet [§Session names](../../fleet/SKILL.md#session-names).

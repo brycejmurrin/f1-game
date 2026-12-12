@@ -9,7 +9,7 @@ import { main, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, p
   BRIEF_HEADER, STEWARD_LINE, SURVEY_LINE, LEDGER_END, SHEPHERD_LINE, SENTINEL_LINE, SHIP_LINE, WRITE_PROBE_LINE, isSurvey, isSentinel, isShepherd, roleTitle, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
   REPO_URL, EXTRA_ALLOWED_TOOLS, admitArg, admitRefusal, isIntakeTask, attendedPaths, syncMessage, liveSync, watchLine, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests } from "../../tools/ci/brief.mjs";
 import { SYNC_VERDICTS } from "../../tools/ci/needs-sync.mjs";
-import { loadRoles, pickAccount, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, routableBlocks, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, FRESH_ROOT_AT } from "../../tools/ci/lib/roles.mjs";
+import { loadRoles, pickAccount, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, routableBlocks, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, FRESH_ROOT_AT, FLEET_PAGES, fleetRef, fleetLoadLine } from "../../tools/ci/lib/roles.mjs";
 import { launchableReady } from "../../tools/ci/ready-sweep.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { ADOPT_RE } from "../../tools/ci/lib/gh-rows.mjs";
@@ -1282,20 +1282,20 @@ test("watch <pr> reads one pull; an unreadable PR is exit 3", () => {
   assert.equal(main(["watch", "x"], { log: () => {}, api }), 3);
 });
 
-// #10211 A6/B1/B2: the sentinel and reviewer launch specs live as JSON in their skill's references/launch.md (skills
-// pr-sentinel and pr-shepherd since 2026-12-12); both render and lint clean. The reviewer gets its own protocol line (it ships, so it is no survey; it owns no PR, so no SHIP: line) and
+// #10211 A6/B1/B2: the sentinel and reviewer launch specs live as JSON under ## Launch on their role page, skill fleet
+// references/sentinel.md and references/shepherd.md (design B, 2026-12-12); both render and lint clean. The reviewer gets its own protocol line (it ships, so it is no survey; it owns no PR, so no SHIP: line) and
 // keeps the inherited model; the sentinel launches on sonnet.
-const launchSpec = (skill) => {
-  const file = `${skill}/references/launch.md`;
+const launchSpec = (page) => {
+  const file = `fleet/references/${page}.md`;
   const text = fs.readFileSync(path.join(ROOT, ".claude/skills", file), "utf8");
   const m = /^## Launch\n[\s\S]*?```json\n([\s\S]*?)\n```/m.exec(text);
   assert.ok(m, `${file}: a \`\`\`json spec under ## Launch`);
   return JSON.parse(m[1]);
 };
 
-test("#10211: the pr-sentinel and pr-shepherd §Launch specs render and lint clean", () => {
+test("#10211: the fleet sentinel and shepherd §Launch specs render and lint clean", () => {
   const now = Date.parse("2026-12-10T09:00:00Z");
-  for (const [file, tag, model] of [["pr-sentinel", "apex:task-pr-sentinel", "sonnet (create_session model)"], ["pr-shepherd", "apex:task-pr-shepherd", "inherited (omit create_session model)"]]) {
+  for (const [file, tag, model] of [["sentinel", "apex:task-pr-sentinel", "sonnet (create_session model)"], ["shepherd", "apex:task-pr-shepherd", "inherited (omit create_session model)"]]) {
     const spec = launchSpec(file);
     assert.deepEqual(specProblems(spec, loadRoles(), { now }), [], file);
     const { brief, launch } = splitLaunch(renderBrief(spec));
@@ -1307,7 +1307,7 @@ test("#10211: the pr-sentinel and pr-shepherd §Launch specs render and lint cle
 });
 
 test("#10211 B2: the shepherd role gets SHEPHERD_LINE, no SHIP: line, no count-first step; the sentinel stays a survey with SENTINEL_LINE", () => {
-  const shepherd = launchSpec("pr-shepherd"), sentinel = launchSpec("pr-sentinel");
+  const shepherd = launchSpec("shepherd"), sentinel = launchSpec("sentinel");
   assert.equal(isShepherd(shepherd), true);
   assert.equal(isSurvey(shepherd), false, "it ships, so it is no survey");
   const lines = renderBrief(shepherd).split("\n");
@@ -1322,8 +1322,24 @@ test("#10211 B2: the shepherd role gets SHEPHERD_LINE, no SHIP: line, no count-f
   assert.ok(renderBrief(sentinel).split("\n")[1].endsWith(SENTINEL_LINE));
 });
 
-test("dispatcher §Session names: render titles the standing roles `PR sentinel|shepherd <account> · <k>`; a worker gets none", () => {
-  const shepherd = launchSpec("pr-shepherd"), sentinel = launchSpec("pr-sentinel");
+test("design B (2026-12-12): the sentinel and shepherd briefs load skill fleet, then their role page; every page exists", () => {
+  assert.equal(SENTINEL_LINE, "Load skill `fleet` (Skill tool) first, then read its references/sentinel.md and follow it; they and AGENTS.md bind; this brief adds only per-launch facts.");
+  assert.equal(SHEPHERD_LINE, "Load skill `fleet` (Skill tool) first, then read its references/shepherd.md and follow it (skill `steward` references/lease.md for an adoption); they and AGENTS.md bind; this brief adds only per-launch facts.");
+  assert.equal(fleetLoadLine("sentinel"), SENTINEL_LINE);
+  assert.equal(fleetRef("shepherd"), "skill fleet references/shepherd.md");
+  assert.equal(fleetRef("worker"), null);
+  assert.equal(fleetRef("toString"), null);
+  assert.deepEqual(Object.keys(FLEET_PAGES), ["sentinel", "shepherd", "sync", "planner", "hunter"]);
+  for (const page of Object.values(FLEET_PAGES)) assert.equal(fs.existsSync(path.join(ROOT, ".claude/skills/fleet/references", `${page}.md`)), true, page);
+  for (const page of ["sentinel", "shepherd"]) {
+    const spec = launchSpec(page);
+    assert.equal(/skill `pr-/.test(spec.task), false, `${page}: the spec task names no retired skill`);
+    assert.equal(renderBrief(spec).includes("skill `pr-"), false, `${page}: the brief names no retired skill`);
+  }
+});
+
+test("fleet §Session names: render titles the standing roles `PR sentinel|shepherd <account> · <k>`; a worker gets none", () => {
+  const shepherd = launchSpec("shepherd"), sentinel = launchSpec("sentinel");
   assert.equal(roleTitle(shepherd, "fullaccess-h"), "PR shepherd fullaccess-h · 1");
   assert.equal(roleTitle({ ...shepherd, slug: "pr-shepherd-3" }, "fullaccess-h"), "PR shepherd fullaccess-h · 3");
   assert.equal(roleTitle({ ...sentinel, slug: "pr-sentinel-2" }, "wi"), "PR sentinel wi · 2");
@@ -1334,7 +1350,7 @@ test("dispatcher §Session names: render titles the standing roles `PR sentinel|
 });
 
 test("#10479 m1: the read-only sentinel brief has no WRITES probe, no ESCALATE and no count-first step; a sonnet hunter keeps all three", () => {
-  const sentinel = launchSpec("pr-sentinel");
+  const sentinel = launchSpec("sentinel");
   assert.equal(isSentinel(sentinel), true);
   const { brief } = splitLaunch(renderBrief(sentinel));
   const lines = brief.split("\n");

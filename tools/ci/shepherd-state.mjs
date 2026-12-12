@@ -1,18 +1,18 @@
 #!/usr/bin/env node
 // shepherd-state.mjs — the PR shepherd's per-cycle bookkeeping: candidates from the board, reviewed heads, one gate row.
 // @doc PR shepherd cycle helper: unreviewed green drafts, record a reviewed head, gate one PR (ready-gate + merge-gate).
-// @skill pr-shepherd
+// @skill fleet
 //
 //   node tools/ci/shepherd-state.mjs candidates --board scratch/reviewer/board.json [--max 4]   # green drafts not reviewed at their head
 //   node tools/ci/shepherd-state.mjs record 11200 <head sha>                                   # write it into scratch/reviewer/state.json
 //   node tools/ci/shepherd-state.mjs gate 11200                                                # one decision row for that PR
 //   add --state <file> to use another state file; --json for data
 //
-// Why (skill-creator review 2026-12-12, pr-shepherd): every cycle re-derived by hand the candidate list (open drafts,
+// Why (skill-creator review 2026-12-12, PR shepherd): every cycle re-derived by hand the candidate list (open drafts,
 // draft CI green, head not in `scratch/reviewer/state.json` `{"<pr>": "<head sha>"}`, oldest green first, at most 4,
 // never a train or hold PR) and chained `ready-gate.mjs --pr <n>`, `merge-gate.mjs --pr <n> --trusted` and the
 // same-head review check (`reviewCovers` in tools/ci/ship-pr.mjs). This does both; the ship decision and every
-// write to GitHub stay the shepherd's (skill pr-shepherd §Rules). `gate` runs both gates read-only. Exit 0, 2 usage.
+// write to GitHub stay the shepherd's (skill fleet references/shepherd.md §Rules). `gate` runs both gates read-only. Exit 0, 2 usage.
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";

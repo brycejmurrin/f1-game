@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // sentinel-reconcile.mjs — the PR sentinel's one reconcile route: one line per watched PR, GET-only.
 // @doc PR sentinel reconcile: one line per PR (head, state, labels, CI verdict, merged_at) from one pull GET + ci-watch.
-// @skill pr-sentinel
+// @skill fleet
 //
 //   node tools/ci/sentinel-reconcile.mjs 10198 10211          # one `PR #n head=… <state> labels=… ci=<verdict> merged=…` line each
 //   node tools/ci/sentinel-reconcile.mjs --watch-file scratch/sentinel/watch.txt   # the PR numbers in that file (`#n` tokens)
@@ -12,7 +12,7 @@
 // `for … gh api pulls/N` loops. This reads each pull ONCE (ci-watch's fetchPr) and, for an open PR only, its CI
 // through ci-watch's own `--once` path (watchSha: the trigger floor, the newest run per workflow, the tier's
 // aggregator), so the verdict word is the one `ci-watch.mjs --pr <n> --once` prints. A merged or closed PR reads no
-// CI (`ci=-`). Failed jobs' annotations and logs are NOT read here: a red goes to ci-red-triage (skill pr-sentinel HOW 2b).
+// CI (`ci=-`). Failed jobs' annotations and logs are NOT read here: a red goes to ci-red-triage (skill fleet references/sentinel.md HOW 2b).
 // Read-only. Exit: 0 every PR read, 2 usage, 3 at least one PR or its CI could not be read (the others still print).
 import fs from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -43,7 +43,7 @@ export function watchFileNumbers(text) {
 /** reconcile.md step 4 over pr-board rows: one act per row. `watched` = Set of PR numbers in watch.txt; `sent` = Set of
  *  `<n> <sha8>` draft heads already reported. SUBSCRIBE an unwatched `ownerless: true` row; UNWATCH a watched
  *  `ownerless: false` row (hand back to its owner); REPORT-DRAFT an `ownerlessDraft` row once per head. A null
- *  `ownerless` is left as it is. Pure. (skill-creator review 2026-12-12, pr-sentinel finding 10) */
+ *  `ownerless` is left as it is. Pure. (skill-creator review 2026-12-12, PR sentinel finding 10) */
 export function boardActs(rows, watched = new Set(), sent = new Set()) {
   const acts = [];
   for (const r of rows || []) {

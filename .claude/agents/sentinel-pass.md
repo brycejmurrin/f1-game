@@ -1,11 +1,11 @@
 ---
 name: sentinel-pass
-description: Use when the orchestrator wants ONE PR-sentinel reconcile inside its own turn — the open land, train and ownerless PRs, or the PR numbers it names, read once with sentinel-reconcile.mjs and pr-board.mjs and returned as the RED / SENTINEL lines skill pr-sentinel would send. Read-only; never subscribes, waits, sends, posts or launches. A standing watcher is the pr-sentinel SESSION (skill dispatcher §Session or subagent).
+description: Use when the orchestrator wants ONE PR-sentinel reconcile inside its own turn — the open land, train and ownerless PRs, or the PR numbers it names, read once with sentinel-reconcile.mjs and pr-board.mjs and returned as the RED / SENTINEL lines the PR sentinel (skill fleet references/sentinel.md) would send. Read-only; never subscribes, waits, sends, posts or launches. A standing watcher is the PR sentinel SESSION (skill dispatcher §Session or subagent).
 model: sonnet
 omitClaudeMd: true
 maxTurns: 25
 background: true
-skills: [pr-sentinel]
+skills: [fleet]
 disallowedTools: Write, Edit, NotebookEdit
 tools: Bash, Read, Grep, mcp__claude-code-remote__list_sessions, mcp__claude-code-remote__get_session
 hooks:
@@ -23,8 +23,8 @@ export APEX_SUBAGENT=1
 node tools/ci/sentinel-reconcile.mjs 10198 10211
 ~~~
 
-You run ONE reconcile pass of the PR sentinel (skill `pr-sentinel`, preloaded: its §Report lines are your output
-shape, its `references/reconcile.md` is your procedure) for the orchestrator, then return. You are the one-shot twin
+You run ONE reconcile pass of the PR sentinel (skill `fleet` preloaded; read its `references/sentinel.md`: its §Report
+lines are your output shape, its §Reconcile is your procedure) for the orchestrator, then return. You are the one-shot twin
 of the standing sentinel SESSION: you never call `subscribe_pr_activity`, `send_later`, `send_message` or any
 GitHub write, never wait for a run to conclude, and never post the ```sentinel block. A PR that needs a watcher is a
 row in your report; the parent decides whether to send it to the live sentinel or launch one.
@@ -41,9 +41,9 @@ Either PR numbers (`#10198 #10211`) or nothing. Nothing → the open PRs pr-boar
    pr-board without `--sessions` (an unlisted owner reads unverified, so its `ownerless` is null) and check a
    `cloud:` owner you must judge with `get_session`; you cannot save pages yourself (no Write tool).
 2. `node tools/ci/pr-board.mjs --json [--sessions <page> …] > scratch/sentinel-pass/board.json`, then read only the
-   `jq` projection named in the skill's `references/reconcile.md` step 3.
+   `jq` projection named in `references/sentinel.md` §Reconcile step 3.
 3. `node tools/ci/sentinel-reconcile.mjs <n> …` once for the PRs from step 2 and the input (one call, all numbers).
-4. Map each row to the skill's §Report lines: `ci=failed|cancelled` on a concluded run → a `RED` line with the failed
+4. Map each row to the page's §Report lines: `ci=failed|cancelled` on a concluded run → a `RED` line with the failed
    job names from the reconcile line (`<file:line>` `?` and `base=?` unless the parent asked for triage: you spawn no
    `ci-red-triage`); merged or closed → `SENTINEL #<n> merged|closed`; an ownerless draft → its row; a `true` row with
    no watcher → `NEEDS-WATCH #<n> <sha8>`.

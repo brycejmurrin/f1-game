@@ -134,7 +134,7 @@ import { boardHold, BOARD } from "./prepush-live-run.mjs";
 import { closingIssues } from "./lib/gh-rows.mjs";
 import { fetchPr } from "./ci-watch.mjs";
 import { prRow } from "./pr-line.mjs";
-import { findEnvLiterals, resolveRole, loadRoles, loadAccount, accountKeys, parseOrchestratorBlocks, reapActs, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, lineageOrchestrators, blockTexts, routableBlocks, trustedAuthor } from "./lib/roles.mjs";
+import { findEnvLiterals, resolveRole, loadRoles, loadAccount, accountKeys, parseOrchestratorBlocks, reapActs, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, lineageOrchestrators, blockTexts, routableBlocks, trustedAuthor, fleetLoadLine, fleetRef } from "./lib/roles.mjs";
 import { isConfigPath, isProtectedConfigPath, RATCHET_FILE, localMergeGenCheck } from "./merge-gate.mjs";
 import { ORCH_WRITES } from "./orch-restore.mjs";
 import { SYNC_VERDICTS, needsSync } from "./needs-sync.mjs";
@@ -162,20 +162,20 @@ const surveyTaskEnd = (s) => isSurvey(s) && s.kind === "TASK" && !/sentinel/i.te
 /** The PR shepherd (#10211 B2; role `pr-shepherd`, was `pr-review-ship` until 2026-12-12: a one-off `pr-reviewer`
  *  review brief stays a count-first survey): a standing read-only reviewer that also ships green drafts by lease
  *  transfer, so it is neither a survey (it ships) nor a worker (it owns no PR of its own): its one protocol is skill
- *  `pr-shepherd`. Not in MODEL_ROLE_RE on purpose: it decides ship vs blocker on other sessions' PRs, so it inherits
+ *  `fleet` references/shepherd.md (lib/roles.mjs fleetLoadLine). Not in MODEL_ROLE_RE on purpose: it decides ship vs blocker on other sessions' PRs, so it inherits
  *  the session model and its pr-reviewer / finding-verifier subagents run sonnet. No COUNT_FIRST line: its subagents
  *  count. The old role `pr-review-ship` still matches (back-compat for one rotation; drop after 2026-12-26). Pure. */
 export const SHEPHERD_ROLE = "pr-shepherd";
 const SHEPHERD_ROLES = Object.freeze([SHEPHERD_ROLE, "pr-review-ship"]);
 export const isShepherd = (s) => SHEPHERD_ROLES.includes(String(s.role || "").trim().toLowerCase());
-export const SHEPHERD_LINE = "Load skill `pr-shepherd` (Skill tool) first and follow its §HOW (skill `steward` references/lease.md for an adoption); it and AGENTS.md bind; this brief adds only task facts.";
+export const SHEPHERD_LINE = fleetLoadLine("shepherd", " (skill `steward` references/lease.md for an adoption)");
 /** The PR sentinel's line 2 (it is a survey, so no SHIP: line and no steward; but it writes no staging ledger, so not
- *  SURVEY_LINE either): its one protocol is skill `pr-sentinel`. Pure. */
-export const SENTINEL_LINE = "Load skill `pr-sentinel` (Skill tool) first and follow its §HOW and §Report lines; it and AGENTS.md bind; this brief adds only task facts.";
+ *  SURVEY_LINE either): its one protocol is skill `fleet` references/sentinel.md (lib/roles.mjs fleetLoadLine). Pure. */
+export const SENTINEL_LINE = fleetLoadLine("sentinel");
 /** A read-only TASK (auditor, hunter, planner, triage) or the sentinel: no PR lifecycle, so no skill `steward`. The
  *  shepherd is not one: it ships (SHEPHERD_LINE). Pure. */
 export const isSurvey = (s) => !isShepherd(s) && ((s.kind === "TASK" && s.readOnly === true) || isSentinel(s));
-/** The PR sentinel: read-only router (skill `pr-sentinel`: no GitHub write, no commit), so its brief carries no
+/** The PR sentinel: read-only router (skill `fleet` references/sentinel.md: no GitHub write, no commit), so its brief carries no
  *  WRITE_PROBE_LINE, no ESCALATE line (it pushes nothing and owns no test) and no count-first step (it reads no code)
  *  (#10479 m1). Pure. */
 export const isSentinel = (s) => /sentinel/i.test(String(s.role || ""));
@@ -568,7 +568,7 @@ function subagentReportRows(subagents) {
   return rows;
 }
 
-/** dispatcher SKILL.md §Session names: the create_session title of a standing role, `PR sentinel <account> · <k>` or
+/** skill fleet SKILL.md §Session names: the create_session title of a standing role, `PR sentinel <account> · <k>` or
  *  `PR shepherd <account> · <k>` (k = the slug's rotation number, `pr-shepherd-3` → 3; a bare slug is 1); null for
  *  any other spec (a worker keeps launchTitle). `account`: the fleet-roles account key. Pure. */
 export function roleTitle(s, account) {
@@ -911,7 +911,7 @@ export function resolveRecipient(to, blocks) {
     return { session: newest.sentinel, why: `the live PR sentinel (${where})` };
   }
   if (to === "shepherd") {
-    if (!newest?.shepherd) return { error: `the newest \`\`\`orchestrator block on #${ORCH_ISSUE} names no \`shepherd:\`: no PR shepherd is live; the orchestrator launches one (skill \`pr-shepherd\` references/launch.md §Launch)`, code: "no-shepherd" };
+    if (!newest?.shepherd) return { error: `the newest \`\`\`orchestrator block on #${ORCH_ISSUE} names no \`shepherd:\`: no PR shepherd is live; the orchestrator launches one (${fleetRef("shepherd")} §Launch)`, code: "no-shepherd" };
     return { session: newest.shepherd, why: `the live PR shepherd (${where})` };
   }
   if (to === "orchestrator") {

@@ -18,7 +18,7 @@
 // published list without it) or ` watched=?` (no list readable): #10886, Bryce 2026-12-10 22:27 PT, "I feel like we are
 // missing when some go red by archiving the owner without getting sentinel on it". The list is the newest ```sentinel
 // block on the Board (#1780) by a Board login, which the sentinel posts after each change to its subscriptions
-// (skill pr-sentinel §HOW 4c); it is read once per call (the issue, then its last page, then one page before it).
+// (skill fleet references/sentinel.md §HOW 4c); it is read once per call (the issue, then its last page, then one page before it).
 // Read-only. Exit: 0 every PR read, 2 usage, 3 at least one PR could not be read (the others still print).
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -145,7 +145,7 @@ function blockMain(F, { log, read, now, post }) {
   try { text = read(file); } catch (e) { text = e.code === "ENOENT" ? "" : null; if (text === null) { log(`${file}: ${e.message}`); return 2; } }
   const block = sentinelBlock(watchEntries(text), { session, at: now().toISOString().slice(0, 16) + "Z" });
   if (!F.has("--publish")) { log(block); return 0; }
-  // --publish (skill-creator review 2026-12-12, pr-sentinel finding 1): `> scratch/sentinel/block.md` failed in a fresh
+  // --publish (skill-creator review 2026-12-12, PR sentinel finding 1): `> scratch/sentinel/block.md` failed in a fresh
   // container (no scratch/sentinel/), losing the first publish; this hands the block to gh-post's main on stdin.
   return ghPostMain(["--issue", String(BOARD_ISSUE), ...(F.has("--dry-run") ? ["--dry-run"] : [])],
     { stdin: () => block, log, ...(post ? { post } : {}) });

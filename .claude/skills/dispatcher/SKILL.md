@@ -14,9 +14,9 @@ re-owns a silent PR (`needs-owner`, one `CONTINUE PR n`). A launched session loa
 - The brief: [`references/orchestrator-brief.md`](references/orchestrator-brief.md) (before a wave, roles, launch
   precedence, `brief.mjs render`, deciding `needs-decision` under Bryce's grant, while workers run, status page,
   durable state). The FULL and LIGHT routines: [`references/routines.md`](references/routines.md). The PR sentinel
-  (watches shipped PRs, reports `RED` lines): skill [`pr-sentinel`](../pr-sentinel/SKILL.md); the PR shepherd
-  (reviews and ships green drafts): skill [`pr-shepherd`](../pr-shepherd/SKILL.md); session or subagent: §Session or
-  subagent below. A hand fire's address prompt: `tools/ci/worker-prompt.md`.
+  (watches shipped PRs, reports `RED` lines), the PR shepherd (reviews and ships green drafts) and every launched
+  role: skill [`fleet`](../fleet/SKILL.md) + `references/<role>.md`, which also holds §Session names; session or
+  subagent: §Session or subagent below. A hand fire's address prompt: `tools/ci/worker-prompt.md`.
 - How many: `node tools/ci/status-board.mjs` prints `admit N` (orchestrator-brief §Launch precedence row 3; an empty
   pipe admits at least 1).
 - The launch rule: a `ready` issue without `claimed`, `blocked`, `needs-decision` or `epic`, not a `batched` member
@@ -42,20 +42,6 @@ turn (one reconcile of the watch list, one PR's ship/no-ship verdict): they retu
 wait, send or write, and never stand in for a missing or idle session: `SENTINEL-NONE` / `SHEPHERD-NONE` means
 launch the session, not the agent. Agent `pr-reviewer` is the read-only diff reviewer the shepherd spawns, not the
 shepherd session.
-
-## Session names
-
-The one home for session titles (Bryce, 2026-12-12 ~03:09Z). Tags stay the machine key (`apex:issue-<n>`,
-`apex:task-<slug>`): tools match tags first and a title only as a fallback.
-
-| Session | Title |
-|---|---|
-| orchestrator | `Orchestrator <account> · L<depth>` (`orch-launch.mjs` keys on the leading `Orchestrator`); a successor sets its own at its first act |
-| PR sentinel, PR shepherd | `PR sentinel <account> · <k>`, `PR shepherd <account> · <k>`: k is the rotation number of the slug's `-<k>` (a bare slug is 1); `brief.mjs render` prints it as the LAUNCH block's `title:` |
-| worker | `ISSUE <n>: <title>`, `CONTINUE PR <n>: <title>`, `TASK <slug>: …`, `SYNC #<n>`, `DEPLOY-RED <run id>` |
-| started by Bryce by hand | the lane word first (`Skills: …`) |
-
-An agent retitles only its own session or one it launched, never another account's.
 
 ## Model choice
 

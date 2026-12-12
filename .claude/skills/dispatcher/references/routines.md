@@ -47,7 +47,7 @@ instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds 
    --watching <the sentinel's list from the playbook> --triggers <the step 0 list_triggers page> [--results <id>=<file> …]`
    (a failed child's `list_events kinds:["result"]` page per `--results`); act on every PARK / RELAUNCH / WAITING row
    (orchestrator-brief §While workers run), and on `SENTINEL-NONE`, `SENTINEL-IDLE`, `SHEPHERD-NONE` and `SHEPHERD-IDLE` as the line's
-   `→` says (a NONE is a session launch, never the `-pass` agent) (skills [pr-sentinel](../../pr-sentinel/references/coverage.md), [pr-shepherd](../../pr-shepherd/references/launch.md)). Read each live worker; archive a
+   `→` says (a NONE is a session launch, never the `-pass` agent) (skill fleet [sentinel.md](../../fleet/references/sentinel.md), [shepherd.md](../../fleet/references/shepherd.md)). Read each live worker; archive a
    shipped one as LIGHT step 3 says (through §Launch, archive and notifications), nudge one whose blocker cleared,
    relaunch one at its cap.
 3. ONE subagent surveys open PRs (CI, gate, conflicts, `owner:`) and live sessions into `artifacts/tmp/orch/`; act
@@ -86,7 +86,7 @@ instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds 
    or `UNOWNED-DEAD #n` line → `WATCH #n` to the PR sentinel. A shipped worker sends its own `WATCH #n` to the sentinel,
    then `UNOWNED #n` to you (steward §Land 4). **Archive a shipped worker only after the sentinel holds the PR:** its
    `UNOWNED` arrived and `node tools/ci/pr-line.mjs <n>` prints `watched=sentinel@…` (the sentinel's published list,
-   skill pr-sentinel [coverage.md](../../pr-sentinel/references/coverage.md), the published watch list; #10886). `watched=NONE` or `watched=?`: send `WATCH #n`
+   skill fleet [sentinel.md](../../fleet/references/sentinel.md) §Watch-list feeds, the published watch list; #10886). `watched=NONE` or `watched=?`: send `WATCH #n`
    yourself and archive only after the sentinel replies `SENTINEL-ON #n`; `SENTINEL-BLOCKED #n` or no sentinel live
    (the newest block names none, or FULL step 2 printed `SENTINEL-NONE`/`SENTINEL-IDLE`): launch one first. With no sentinel live the worker stays subscribed
    until the ready run concludes and sends `UNOWNED` only then;
