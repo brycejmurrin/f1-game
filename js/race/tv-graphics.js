@@ -70,18 +70,22 @@ const TvGraphics = (function () {
     host.append(lower, battle, fastest);
     (parent || doc.body).appendChild(host);
 
-    let previous = null, wait = 0, seq = 0, lowerFor = 0, fastestCode = "";
+    let previous = null, wait = 0, seq = 0, lowerFor = 0, fastestCode = "", idle = false;
+    // Change-guarded writes: a 0.25 s tick with nothing new touches no DOM (#11263 D1).
+    function write(el, v) { if (el.textContent !== v) el.textContent = v; }
+    function show(el, on) { if (el.hidden === on) el.hidden = !on; }
     function reset() {
       previous = null; wait = 0; lowerFor = 0; fastestCode = "";
-      lower.hidden = battle.hidden = fastest.hidden = true;
+      show(lower, false); show(battle, false); show(fastest, false);
     }
     function tick(dt, force, field = G?.ranked) {
       const on = G && (opts?.spectator || G.hudPrefs?.hudProfile === "broadcast") && (G.state === "race" || G.state === "count");
-      host.hidden = !on;
-      if (!on) { reset(); return null; }
+      show(host, !!on);
+      if (!on) { if (!idle) { reset(); idle = true; } return null; }
+      idle = false;
       wait -= Number.isFinite(dt) ? dt : 0;
       lowerFor = Math.max(0, lowerFor - (Number.isFinite(dt) ? dt : 0));
-      if (lowerFor <= 0) lower.hidden = true;
+      if (lowerFor <= 0) show(lower, false);
       if (!force && wait > 0) return null;
       wait = TICK_S;
       const ranked = typeof field === "function" ? field() : Array.isArray(field) ? field : [];
@@ -97,21 +101,21 @@ const TvGraphics = (function () {
       const change = diff(previous, ranked, holder);
       previous = change.snapshot;
       if (change.lower) {
-        lower.textContent = change.lower.code + "  P" + change.lower.from + " → P" + change.lower.to
-          + (change.lower.over ? "  ·  PASSED " + change.lower.over : "");
-        lower.hidden = false; lowerFor = LOWER_S;
+        write(lower, change.lower.code + "  P" + change.lower.from + " → P" + change.lower.to
+          + (change.lower.over ? "  ·  PASSED " + change.lower.over : ""));
+        show(lower, true); lowerFor = LOWER_S;
       }
-      battle.hidden = !frame.battle;
-      battle.textContent = frame.battle
+      show(battle, !!frame.battle);
+      write(battle, frame.battle
         ? "BATTLE  " + frame.battle.ahead + "  ·  " + frame.battle.behind + "   " + frame.battle.gapS.toFixed(2) + "s"
-        : "";
+        : "");
       if (holder !== undefined) fastestCode = holder || "";
       else if (change.fastest) fastestCode = change.fastest.code;
-      fastest.hidden = !fastestCode;
-      fastest.textContent = fastestCode ? "FASTEST LAP  ·  " + fastestCode : "";
+      show(fastest, !!fastestCode);
+      write(fastest, fastestCode ? "FASTEST LAP  ·  " + fastestCode : "");
       return { frame, lower: change.lower, fastest: change.fastest };
     }
-    function stop() { reset(); host.remove(); }
+    function stop() { reset(); idle = false; host.remove(); }
     function status() { return { on: !host.hidden, lower: !lower.hidden, battle: !battle.hidden, fastest: !fastest.hidden }; }
     return { tick, stop, reset, status, element: () => host };
   }
