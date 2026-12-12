@@ -681,9 +681,10 @@ function openPulls(request) {
     if (r?.error) return { error: r.error };
     const batch = Array.isArray(r?.json) ? r.json : [];
     all.push(...batch);
-    if (batch.length < 100) break;
+    if (batch.length < 100) return { json: all };
   }
-  return { json: all };
+  // A full fifth page means the list was cut: a partial list would read PR 501+ as absent (#11420 m1).
+  return { error: "more than 5 pages of open PRs" };
 }
 
 /**

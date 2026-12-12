@@ -595,10 +595,23 @@ export function collect(dir, { gh: rawGh = ghGet, now = Date.now() } = {}) {
   const costs = rowsOf(readJson(path.join(dir, "costs.json"), []));
   const tipRun = gh(`repos/${REPO}/actions/workflows/pages.yml/runs?branch=${BRANCH}&per_page=1`)?.workflow_runs?.[0] || null;
   const since = new Date(now - 24 * 3600e3).toISOString().slice(0, 19) + "Z";
-  const merged = (gh(`search/issues?q=${encodeURIComponent(`repo:${REPO} is:pr is:merged merged:>=${since}`)}&sort=updated&per_page=100`)?.items || [])
+  // #11419 m2: every list read pages until a short page or total_count, so a 100+ day drops no row silently.
+  const pages = (p, max = 10) => {
+    const rows = [];
+    for (let page = 1; page <= max; page++) {
+      const r = gh(`${p}&page=${page}`);
+      if (r == null) return { rows, complete: false };
+      const items = Array.isArray(r) ? r : (r.items || []);
+      rows.push(...items);
+      if (items.length < 100 || (!Array.isArray(r) && rows.length >= (Number(r.total_count) || 0))) return { rows, complete: true };
+    }
+    errors.push(`${p.split("?")[0]}: truncated at ${rows.length} rows (${max} pages)`);
+    return { rows, complete: false };
+  };
+  const merged = pages(`search/issues?q=${encodeURIComponent(`repo:${REPO} is:pr is:merged merged:>=${since}`)}&sort=updated&per_page=100`).rows
     .map((i) => ({ n: i.number, title: i.title, at: i.pull_request?.merged_at || i.closed_at }))
     .sort((a, b) => String(b.at).localeCompare(String(a.at)));
-  const batchesRaw = (gh(`search/issues?q=${encodeURIComponent(`repo:${REPO} is:issue is:open label:batch`)}&sort=created&order=asc&per_page=100`)?.items || [])
+  const batchesRaw = pages(`search/issues?q=${encodeURIComponent(`repo:${REPO} is:issue is:open label:batch`)}&sort=created&order=asc&per_page=100`).rows
     .map((i) => ({ n: i.number, title: i.title.replace(/^batch:\s*/i, ""), claimed: i.labels.some((l) => l.name === "claimed"), area: (i.labels.find((l) => l.name.startsWith("area:")) || {}).name || "" }));
   // #8022 m-b: read each claimed batch's claim comments (ready-sweep --claims grammar) and free the stale ones.
   const claimedRaw = batchesRaw.filter((b) => b.claimed);
@@ -625,13 +638,18 @@ export function collect(dir, { gh: rawGh = ghGet, now = Date.now() } = {}) {
     let c = cache[m.n];
     if (!c) {
       const prj = gh(`repos/${REPO}/pulls/${m.n}`);
-      const files = [].concat(gh(`repos/${REPO}/pulls/${m.n}/files?per_page=100`) || []).filter((f) => f.status !== "removed").map((f) => f.filename);
+      const read = pages(`repos/${REPO}/pulls/${m.n}/files?per_page=100`, 30); // GitHub lists at most 3000 files
+      let ok = prj != null && read.complete;
+      const files = read.rows.filter((f) => f.status !== "removed").map((f) => f.filename);
       const entries = [];
       for (const f of files.filter((x) => /^docs\/changelog\.d\/(?!README).+\.md$/.test(x))) {
         const raw = gh(`repos/${REPO}/contents/${f}?ref=${prj?.merge_commit_sha || BRANCH}`);
+        if (raw == null) ok = false;
         entries.push(...parseChangelog(raw?.content ? Buffer.from(raw.content, "base64").toString("utf8") : ""));
       }
-      c = cache[m.n] = { mergeSha: prj?.merge_commit_sha || null, files, entries, live: false, owner: handoffLease(prj?.body).owner || "" };
+      c = { mergeSha: prj?.merge_commit_sha || null, files, entries, live: false, owner: handoffLease(prj?.body).owner || "" };
+      // #11419 m1: a failed read is this run's row only; caching it would count the PR quiet forever.
+      if (ok) cache[m.n] = c;
     }
     if (c.owner) m.owner = c.owner;
     if (!c.live && c.mergeSha && deployedSha) {
