@@ -428,8 +428,9 @@ test("invalid first edits leave automatic ownership intact while valid defaults 
   assert.equal("data-hl-user" in els["#hud-energy"].attrs, true);
 });
 
+// A NEWER version (v > 4) is kept instead: "#11314 H4" below.
 test("old layout formats are ignored and fresh edits/reset use the current schema", () => {
-  for (const version of [undefined, 1, 2, 3, 999]) {
+  for (const version of [undefined, 1, 2, 3, "3", "x"]) {
     const old = { v: version, cockpit: { tyre: { x: -40, s: 150 } },
       other: { map: { x: -30, s: 125 } }, standard: { other: { map: { x: -30, s: 125 } } } };
     const { H, written } = load({ hudLayout: old });
@@ -913,7 +914,7 @@ test("on Notch right a placed map can use the left gutter and expanded telemetry
 // ---- per-style layouts, camera groups, hidden reasons, live origin ----------
 // A harness with a body (classes + data-hud-hide), #hud (hidden = not racing),
 // :root attributes and an optional GameHud.
-function load3({ stored = {}, classes = [], live = true, hide = "", rootAttrs = {}, bodyAttrs = {}, gameHud = null, mirror = null, hudElements = null, microtasks = null } = {}) {
+function load3({ stored = {}, classes = [], live = true, hide = "", rootAttrs = {}, bodyAttrs = {}, gameHud = null, mirror = null, hudElements = null, microtasks = null, log = null } = {}) {
   const written = Object.assign({}, stored);
   const els = {};
   const byId = {};
@@ -945,6 +946,7 @@ function load3({ stored = {}, classes = [], live = true, hide = "", rootAttrs = 
   if (gameHud) ctx.GameHud = gameHud;
   if (hudElements) ctx.HudElements = hudElements;
   if (microtasks) ctx.queueMicrotask = (fn) => microtasks.push(fn);
+  if (log) ctx.Log = { warn: (...a) => log.push(a.join(" ")) };
   if (mirror) {
     // MirrorPass.instance() shape used by revealMirror / mirrorMode.
     let mode = mirror.mode || "auto";
@@ -969,6 +971,63 @@ function load3({ stored = {}, classes = [], live = true, hide = "", rootAttrs = 
   loadUiShape(ctx); vm.runInContext(SRC + "; this.HudLayout = HudLayout; this.CamGroups = CamGroups;", ctx);
   return { H: ctx.HudLayout, CG: ctx.CamGroups, written, els, cls, hud, rootAttrs, bodyAttrs, byId };
 }
+
+test("#11314 H4: a newer-version blob is kept and logged; an older one is replaced deliberately and logged", () => {
+  const future = { v: 5, standard: { other: { map: { x: 3, y: 0, s: 100 } } } };
+  const log = [];
+  const { H, written } = load3({ stored: { hudLayout: future }, log });
+  assert.equal(H.get("map", "other", "standard").x, 0, "an unknown schema reads as shipped");
+  H.set("map", { x: 9 }, "other", "standard");
+  assert.equal(written.hudLayout, future, "set() does not overwrite a blob from a newer build");
+  H.resetSet("other", "standard");
+  assert.equal(written.hudLayout, future, "nor does a reset");
+  assert.equal(log.length, 1, "logged once");
+  assert.match(log[0], /stored version 5 .*kept/);
+
+  const old = { v: 3, standard: { other: { map: { x: 3, y: 0, s: 100 } } } };
+  const log3 = [];
+  const L3 = load3({ stored: { hudLayout: old }, log: log3 });
+  L3.H.set("map", { x: 9 }, "other", "standard");
+  assert.equal(L3.written.hudLayout.v, 4, "an older, unreadable blob is replaced by the save");
+  assert.equal(L3.written.hudLayout.standard.other.map.x, 9);
+  assert.equal(log3.length, 1);
+  assert.match(log3[0], /stored version 3 .*reset to shipped/);
+});
+
+test("#11314 H4: a string version \"4\" reads and saves as v4", () => {
+  const { H, written } = load3({ stored: { hudLayout: { v: "4", standard: { other: { map: { x: 3, y: 0, s: 100 } } } } } });
+  assert.equal(H.get("map", "other", "standard").x, 3);
+  assert.equal(H.migrate({ v: "4", standard: { other: { map: { x: 3 } } } }).standard.other.map.x, 3);
+  H.set("gaps", { x: 2 }, "other", "standard");
+  assert.equal(written.hudLayout.v, 4);
+  assert.equal(written.hudLayout.standard.other.map.x, 3, "the coerced blob keeps its placements");
+  assert.equal(written.hudLayout.standard.other.gaps.x, 2);
+});
+
+test("#11314 H5: editing then resetting a piece on an island returns the store to null", () => {
+  for (const reset of ["el", "set"]) {
+    const bodyAttrs = { "data-hud-edit-island": "right" };
+    const { H, written } = load3({ bodyAttrs });
+    H.set("map", { x: 12 }, "helmet", "standard");
+    assert.equal(written.hudLayout.byIsland.right.standard.helmet.map.x, 12);
+    if (reset === "el") H.resetEl("map", "helmet", "standard");
+    else H.resetSet("helmet", "standard");
+    assert.equal(written.hudLayout, null, reset + ": no empty bank is left behind");
+  }
+});
+
+test("#11314 H5: an island reset keeps a factory bank that differs from an edited Shared set, and other banks", () => {
+  const original = { v: 4, standard: { helmet: { map: { x: 7, y: 0, s: 100 } } },
+    byIsland: { left: { standard: { helmet: { map: { x: 15, y: 0, s: 100 } } } } } };
+  const bodyAttrs = { "data-hud-edit-island": "right" };
+  const { H, written } = load3({ stored: { hudLayout: original }, bodyAttrs });
+  H.set("map", { x: 12 }, "helmet", "standard");
+  H.resetSet("helmet", "standard");
+  assert.deepEqual(plain(written.hudLayout.byIsland.right.standard.helmet), {}, "factory here, not Shared's x 7");
+  assert.equal(H.get("map", "helmet", "standard").x, 0);
+  assert.equal(written.hudLayout.byIsland.left.standard.helmet.map.x, 15, "the other side is untouched");
+  assert.equal(original.byIsland.left.standard.helmet.map.x, 15, "the stored blob is not mutated");
+});
 
 test("notch layout drafts stay separate, cancel together and follow runtime orientation after save", () => {
   const rootAttrs = {"data-hud-island": "right"}, bodyAttrs = {};
