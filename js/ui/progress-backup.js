@@ -8,13 +8,12 @@
    - ghosts: per circuit/context id, the faster valid trace, inside Ghost's 512 KiB budget;
    - onboarding: a mark seen on either device stays seen;
    - ttMedals: per circuit × record class, the better TT medal (#9564);
-   - circuits: CustomTracks.importCollection, existing designs win. Registry checks always run;
-     TrackValidate.check too when the lazy editor bundle is resident (the designer library
-     import's gate), and a design that fails it refuses the whole collection. With the editor
-     not loaded, judgeStored flags a stale design once the designer bundle loads.
+   - circuits: CustomTracks.importCollection, existing designs win. Registry checks only (sanitize,
+     loop bound, TrackDef build), with no TrackValidate gate: a design that fails today's track rules
+     is kept, never dropped, and CustomTracks.judgeStored flags it stale ("fix it in TRACK DESIGNER"),
+     the same as an older stored design. A backup never loses a circuit to a rule change.
    Old settings files without `progress` still import. Career, the season save itself, photos and
-   replays are not here. Needs GameStore at call time; SeasonCal, CustomTracks and TrackValidate
-   are optional. */
+   replays are not here. Needs GameStore at call time; SeasonCal and CustomTracks are optional. */
 const ProgressBackup = (function () {
 "use strict";
 
@@ -25,7 +24,6 @@ const ID_RE = /^[\x20-\x7E]{1,256}$/;
 const isObj = M4.isObj;
 const nonNegInt = (v) => Number.isInteger(v) && v >= 0;
 const store = () => (typeof GameStore !== "undefined" && GameStore.store) || null;
-const customTracks = () => (typeof CustomTracks !== "undefined" && CustomTracks) || null;
 const clone = (v) => SaveMigrate.cloneJson(v);
 
 function ghostIdOk(id) {
@@ -124,10 +122,9 @@ function collect() {
     const v = s.get(k, null);
     if (nonNegInt(v) && v > 0) out[k] = v;
   }
-  const ct = customTracks();
-  if (ct && ct.exportCollection) {
+  if (typeof CustomTracks !== "undefined" && CustomTracks.exportCollection) {
     try {
-      const c = ct.exportCollection();
+      const c = CustomTracks.exportCollection();
       if (c && Array.isArray(c.items) && c.items.length) out.circuits = clone(c);
     } catch (_) { /* a broken registry exports nothing rather than failing the file */ }
   }
@@ -264,12 +261,11 @@ function apply(bag) {
   flag("pitTaught", (a, b) => (Math.max(a, b) ? 1 : 0));
 
   if ("circuits" in bag) {
-    const ct = customTracks();
-    if (!ct || !ct.importCollection) r.skipped++;
+    if (typeof CustomTracks === "undefined" || !CustomTracks.importCollection) r.skipped++;
     else {
       let res = null;
-      const check = typeof TrackValidate !== "undefined" && TrackValidate.check || undefined;
-      try { res = ct.importCollection(bag.circuits, check); } catch (_) { res = null; }
+      // No validator, deliberately: see the header (#11226).
+      try { res = CustomTracks.importCollection(bag.circuits); } catch (_) { res = null; }
       if (!res || !res.ok) {
         r.rejected++;
         r.circuitNote = res && res.reason === "full" ? "Custom circuits omitted (library limit " + res.limit + ")"
