@@ -228,6 +228,47 @@ test("the importer CLI exits 2 when every model file fails, and 0 with the good 
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 
+test("the importer refuses two models that map to one id, naming both paths, and imports nothing", () => {
+  const tmp = mkTmpDir("apex-imp-");
+  const src = path.join(tmp, "pack"), out = path.join(tmp, "out");
+  for (const d of ["a", "b"]) buildFixture(path.join(src, d));
+  fs.mkdirSync(out, { recursive: true });
+  try {
+    const r = cp.spawnSync(process.execPath,
+      [path.join(ROOT, "tools", "gen", "import-models.mjs"), src, "--height", "12", "--prefix", "d_"],
+      { env: { ...cleanEnv(), APEX_PACK_DIR: out }, encoding: "utf8" });
+    assert.notEqual(r.status, 0, `a duplicate id must fail the run:\n${r.stdout}${r.stderr}`);
+    const named = r.stderr.split("\n").filter((l) => l.startsWith("import-models: id "));
+    assert.deepEqual(named, [`import-models: id "d_building" comes from 2 files: ${path.join("a", "building.gltf")}, ${path.join("b", "building.gltf")}`],
+      `both colliding files must be named:\n${r.stderr}`);
+    assert.ok(!fs.existsSync(path.join(out, "manifest.json")), "nothing is written when ids collide");
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+test("idCollisions groups same-basename files across directories and ignores distinct ids", async () => {
+  const { idCollisions, modelId } = await import("../../tools/gen/import-models.mjs");
+  assert.equal(modelId("/x/y/Chair Big.GLB", "q_"), "q_chair_big");
+  assert.deepEqual(idCollisions(["/p/a/chair.glb", "/p/b/chair.gltf", "/p/table.glb"]),
+    [["chair", ["/p/a/chair.glb", "/p/b/chair.gltf"]]]);
+  assert.deepEqual(idCollisions(["/p/a/chair.glb", "/p/b/table.glb"]), []);
+});
+
+for (const flag of ["--max-verts", "--height", "--scale"]) {
+  test(`the importer exits 2 on a non-numeric ${flag}, naming the flag`, () => {
+    const tmp = mkTmpDir("apex-imp-");
+    const src = path.join(tmp, "pack"), out = path.join(tmp, "out");
+    buildFixture(src); fs.mkdirSync(out, { recursive: true });
+    try {
+      const r = cp.spawnSync(process.execPath,
+        [path.join(ROOT, "tools", "gen", "import-models.mjs"), src, flag, "abc"],
+        { env: { ...cleanEnv(), APEX_PACK_DIR: out }, encoding: "utf8" });
+      assert.equal(r.status, 2, `${flag} abc must be refused:\n${r.stdout}${r.stderr}`);
+      assert.equal(r.stderr.split("\n")[0], `${flag} must be a finite non-negative number, got "abc"`, "the message names the flag");
+      assert.ok(!fs.existsSync(path.join(out, "manifest.json")), "nothing is written on a bad flag");
+    } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  });
+}
+
 test("--scale keeps a kit's relative sizes: a uniform metres-per-unit factor when --height is 0", async () => {
   const tmp = mkTmpDir("apex-imp-");
   const src = path.join(tmp, "pack"), out = path.join(tmp, "out");
