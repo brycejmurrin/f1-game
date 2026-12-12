@@ -717,6 +717,8 @@ test("colour picker drag ticks preview only; change commits once; same hex write
   sets.length = 0;
   color._emit("change");
   assert.deepEqual(sets, [], "a repeated change with nothing moved writes nothing");
+  color.value = "#556677"; color._emit("input"); color._emit("blur");
+  assert.equal(stored.menuAccentHex, "#556677", "a picker closed without change still commits on blur");
 });
 
 test("a drag from a preset accent flips to CUSTOM in the preview and commits on change", () => {

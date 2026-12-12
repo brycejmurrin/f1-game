@@ -462,6 +462,8 @@ const AppearanceOpts = (function () {
     if (color) {
       color.addEventListener("input", () => preview(color.value));
       color.addEventListener("change", () => commit(color.value));
+      // A picker dismissed without `change` still lands its preview.
+      color.addEventListener("blur", () => { if (dirty) commit(color.value); });
     }
     if (text) {
       text.addEventListener("input", () => commit(text.value));
