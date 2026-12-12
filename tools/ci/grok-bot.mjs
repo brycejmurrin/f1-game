@@ -8,6 +8,7 @@
 // edits a bot or runs a routine. MCP twin: apex_harness_sessions {provider:"grok-bot", account}.
 //
 //   node tools/ci/grok-bot.mjs accounts                                  aliases the environment binds
+//   node tools/ci/grok-bot.mjs whoami [--account a] [--json]             each key's account email (GET api.cursor.com/v1/me)
 //   node tools/ci/grok-bot.mjs bots --account a [--json]
 //   node tools/ci/grok-bot.mjs setup <bot-id|name> --account a [--json]  instructions, skills, routines in full
 //   node tools/ci/grok-bot.mjs chat <bot-id|name> --account a [--limit 50 | --all] [--json]
@@ -21,7 +22,7 @@ import { cursorKey, cursorKeyAliases } from "../lib/cursor-account-key.mjs";
 import { botSummary, entryRow, grokBotClient, grokBotId } from "../mcp/apex-harness-grokbot.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const USAGE = "usage: grok-bot.mjs accounts | bots | setup <bot> | chat <bot> [--limit N | --all] | export [--out DIR]  --account <alias> [--json]";
+const USAGE = "usage: grok-bot.mjs accounts | whoami | bots | setup <bot> | chat <bot> [--limit N | --all] | export [--out DIR]  --account <alias> [--json]";
 const PAGE = 200;
 
 export function parseArgs(argv) {
@@ -44,6 +45,21 @@ export function parseArgs(argv) {
   if (out.account !== undefined && !/^[a-z][a-z0-9-]{0,31}$/.test(out.account)) throw new CliArgError("--account takes an alias such as a or b");
   if (out.limit !== undefined && !(Number.isInteger(out.limit) && out.limit > 0)) throw new CliArgError("--limit takes a positive integer");
   return out;
+}
+
+/** Which account each bound key belongs to: alias, env name, account email and key label; never the key. */
+export async function whoami(env, { account, fetchImpl = fetch } = {}) {
+  const aliases = account ? [[account, cursorKey(env, account).name]] : [...cursorKeyAliases(env)];
+  const rows = [];
+  for (const [alias, name] of aliases) {
+    const { key } = cursorKey(env, alias);
+    if (!key) { rows.push({ alias, env: name, error: "missing_credential" }); continue; }
+    const response = await fetchImpl("https://api.cursor.com/v1/me", { headers: { Authorization: `Bearer ${key}`, Accept: "application/json" } });
+    const body = response.ok ? await response.json().catch(() => ({})) : (await response.body?.cancel?.(), {});
+    rows.push(response.ok ? { alias, env: name, email: body.userEmail ?? null, keyName: body.apiKeyName ?? null }
+      : { alias, env: name, error: `HTTP ${response.status}` });
+  }
+  return rows;
 }
 
 const slug = (name) => String(name).replace(/[^\w]+/g, "-").replace(/^-|-$/g, "") || "bot";
@@ -136,6 +152,14 @@ async function main() {
     if (args.json) return print(aliases.map(([alias, env]) => ({ alias, env })));
     if (!aliases.length) return print("no CURSOR_API_TOKEN_<ALIAS> / CURSOR_API_KEY_<ALIAS> bound");
     for (const [alias, env] of aliases) print(`ACCOUNT ${alias} (${env})`);
+    return;
+  }
+  if (cmd === "whoami") {
+    const rows = await whoami(process.env, { account: args.account });
+    if (args.json) return print(rows);
+    if (!rows.length) return print("no CURSOR_API_TOKEN_<ALIAS> / CURSOR_API_KEY_<ALIAS> bound");
+    for (const row of rows) print(row.error ? `ACCOUNT ${row.alias} (${row.env ?? "unbound"}) ERROR ${row.error}`
+      : `ACCOUNT ${row.alias} (${row.env}) ${row.email ?? "?"} key "${row.keyName ?? "?"}"`);
     return;
   }
   if (cmd === "bots") {

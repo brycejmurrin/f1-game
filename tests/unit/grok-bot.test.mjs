@@ -6,7 +6,7 @@ import { cursorKey, cursorKeyAliases } from "../../tools/lib/cursor-account-key.
 import { harnessAccounts, listHarnessAccounts, validateHarnessWriteCredential } from "../../tools/mcp/apex-harness-accounts.mjs";
 import { clearGrokBotTokens, entryRow } from "../../tools/mcp/apex-harness-grokbot.mjs";
 import { readHarnessSessions } from "../../tools/mcp/apex-harness-sessions.mjs";
-import { chatMarkdown, parseArgs, readChat } from "../../tools/ci/grok-bot.mjs";
+import { chatMarkdown, parseArgs, readChat, whoami } from "../../tools/ci/grok-bot.mjs";
 
 const BOT = "d07154cb-0000-4000-8000-000000000001";
 const b64 = (value) => Buffer.from(JSON.stringify(value)).toString("base64");
@@ -130,4 +130,18 @@ test("grok-bot CLI parses strictly and reads a whole chat oldest first", async (
   assert.equal((await readChat(call, BOT, { max: 30 })).length, 30);
   const md = chatMarkdown("DAD", rows.slice(0, 2)).split("\n");
   assert.deepEqual([md[0], md[4]], ["# DAD — chat (2 entries)", "ask 1"]);
+});
+
+test("whoami maps each bound key to its account email without returning the key", async () => {
+  const fetchImpl = async (url, { headers }) => {
+    assert.equal(String(url), "https://api.cursor.com/v1/me");
+    return headers.Authorization === "Bearer key-a" ? Response.json({ userEmail: "a@example.com", apiKeyName: "fleet" })
+      : new Response("", { status: 401 });
+  };
+  const rows = await whoami({ CURSOR_API_TOKEN_A: "key-a", CURSOR_API_KEY_B: "bad" }, { fetchImpl });
+  assert.deepEqual(rows, [
+    { alias: "b", env: "CURSOR_API_KEY_B", error: "HTTP 401" },
+    { alias: "a", env: "CURSOR_API_TOKEN_A", email: "a@example.com", keyName: "fleet" },
+  ]);
+  assert.deepEqual(await whoami({}, { account: "c", fetchImpl }), [{ alias: "c", env: null, error: "missing_credential" }]);
 });

@@ -772,7 +772,9 @@ read-only.
   - `apex_harness_sessions {"source":"cursor-api","account":"b","operation":"list"}`
     and `node tools/ci/cursor-agents.mjs --account b list` read every cloud
     agent account B's key reaches (Grok Bot launches included).
-  - `node tools/ci/grok-bot.mjs` is the CLI: `accounts`, `bots`, `setup <bot>`,
+  - `node tools/ci/grok-bot.mjs whoami` prints which account email each bound
+    key belongs to (`api.cursor.com/v1/me`), so an alias is never a guess.
+  - `node tools/ci/grok-bot.mjs` is the CLI: `accounts`, `whoami`, `bots`, `setup <bot>`,
     `chat <bot> [--all]`, and `export` (every bot's setup and full chat as JSON
     and Markdown under ignored `artifacts/grok-bot/<alias>-<date>/`), each with
     `--account <alias>`.
