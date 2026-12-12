@@ -38,7 +38,7 @@ export function bodyRefusal(body) {
 
 /** Why adding (or, with `remove`, removing) this label would be refused, else null. Pure. */
 export function labelRefusal(name, { remove = false } = {}) {
-  const n = String(name ?? "").replace(/%20/g, " ").trim();
+  const n = String(name ?? "").replace(/%20/g, " ").trim().toLowerCase();
   if (!n) return "refused: an empty label name.";
   if (OWNER_ONLY_LABELS.has(n)) {
     return `refused: '${n}' is added or removed only by Bryce's own click (a token write reads as his act; bash-guard.py OWNER_ONLY_LABELS parity).`;
