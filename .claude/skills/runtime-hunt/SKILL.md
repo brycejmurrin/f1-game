@@ -28,8 +28,9 @@ A SESSION playbook, never a subagent: a subagent never starts a browser (AGENTS.
    rows you could not settle stay in the note, named.
 5. **Report as an issue**, not a docs PR (Bryce, 2026-11-25): write `docs/notes/RUNTIME-HUNT-<MODE>-<YYYY-MM-DD>.md`
    (Pacific date) with the ranked table below and the build sha you ran, push it on the hunt's branch unmerged, and
-   open one `tracking` issue (`source:hunt` + its areas) whose checklist links each finding and the note (skill
-   `steward` `references/labels.md` §Hunt and survey output). The issue closes once every row is handed off (D-059). Detach js-debugger, close the page.
+   open one `tracking` issue (`source:hunt` + its areas) with `node tools/ci/gh-post.mjs --new-issue` (never a raw
+   `gh api` POST), its checklist linking each finding and the note (skill `steward` `references/labels.md` §Hunt and
+   survey output). The issue closes once every row is handed off (D-059). Detach js-debugger, close the page.
 
 | # | Repro (exact calls) | file:line | Mechanism (trigger → effect) | Player impact | Fix sketch | Test that would catch it |
 |---|---|---|---|---|---|---|
@@ -66,5 +67,6 @@ from two places the hunter does not drive itself:
 
 ## Worked examples
 
-The first runs, 2026-11-24: the `RUNTIME-HUNT-PERF-2026-11-24` (mode A) and `RUNTIME-HUNT-PLAY-2026-11-24`
-(mode B) notes under `docs/notes/`; the 2026-11-25 audio/MP hunt is tracking issue #6460 (its note stays on its branch).
+Templates under `docs/notes/`: `RUNTIME-HUNT-PERF-2026-11-24` (mode A), `RUNTIME-HUNT-PLAY-2026-11-24` (mode B),
+plus `-RACE-ENTRY-2026-11-25`, `-MODES-2026-11-25` and `-CIRCUIT-SWITCH-2026-11-27`; the audio/MP hunt is tracking
+issue #6460 (its note stays on its branch). Read the closest one before writing yours.

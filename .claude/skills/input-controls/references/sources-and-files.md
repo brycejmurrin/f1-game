@@ -13,8 +13,7 @@ and never sits here, `js/input/phone-pad.js`) > on-screen buttons (`steerMode
 - An XR thumbstick rides the same seam as a STICK (`remoteSample({ steer })`): no tilt filter, slew or recalibration.
 - Digital sources share `KEY_RAMP_IN` / `KEY_RAMP_OUT` so arrows and finger-up are not a light switch. Every ramp
   advances per PHYSICS step (`Input.steer(stepDt)`); opposite arrows held together resolve last-key-wins.
-- A phone cannot pair over Bluetooth from a web page (no peripheral/HID role in any browser): PHONE AS CONTROLLER
-  rides the VS FRIEND wire — room code on Nostr, WebRTC DataChannel — see `docs/MULTIPLAYER.md` §Phone as controller.
+- PHONE AS CONTROLLER rides the VS FRIEND wire, not Bluetooth: `docs/MULTIPLAYER.md` §Phone as controller.
 
 ## Files (`js/input/`)
 
@@ -33,6 +32,7 @@ and never sits here, `js/input/phone-pad.js`) > on-screen buttons (`steerMode
 | `phone-pad-codec.js` | `PhonePadCodec`: the PHONE AS CONTROLLER wire format (samples, dash packets, edges, pairing URL) |
 | `phone-pad-page.js` | `PhonePadPage`: the phone wheel's LCD paint and `controller.html` DOM |
 | `haptics.js` | `Input.vibrate` / `rumble` throttles |
+| `touch-button-actions.js` | `TouchButtonActions`: touch steering guide (ring / wheel, `touchSteeringGuide`) and action-button gestures; mounts with the race HUD or the paired phone |
 
 `game.js` reads `steerMode` from store, calls `Input.steer(stepDt)` in the physics step, and applies the
 assists `steer-tuning.js` sets (`helpFromSlider` → `ROAD_FOLLOW`, `raceLineAssist`); `gripSteer` →

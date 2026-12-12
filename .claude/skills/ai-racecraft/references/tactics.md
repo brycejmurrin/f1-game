@@ -1,6 +1,7 @@
 # Traffic tactics recipe
 
-All in `ai-drive.js` / `ai-corridor.js`; state in game.js's per-car AI update (find the caller as in `ratings.md`; PHYSICS.md §Racecraft tactics).
+Rules in `ai-drive.js` / `ai-corridor.js`; the lap-1 constants (`startCalm`, `startGapT`, `START_CALM`) are in `ai-start.js`
+(`AiStart`, pinned by `ai-start.test.mjs`; `START_ATTACK` is in ai-drive.js). State is in game.js's per-car AI update (find the caller as in `ratings.md`; PHYSICS.md §Racecraft tactics).
 
 - **Follow gap** is a TIME (`followGap`: s0 + v·T; tighter when a pass is
   latched/armed or towing); the queue window grows from it.

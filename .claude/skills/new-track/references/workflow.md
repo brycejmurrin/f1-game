@@ -144,7 +144,8 @@ Load from the SKILL.md index when the task needs this detail.
    A NEW circuit's foundation is `tests/specs/foundation/<id>.js` (`export default function register()`
    holding its `test(...)` calls) plus its import and `REGISTER` entry in circuit-foundation.spec.js; no
    `tests/groups.json` row (the group globs `tests/specs/*-foundation.spec.js`). Not every circuit has one
-   (madrid does not).
+   (madrid does not). Check the wiring locally, without a browser, with
+   `node --test tests/unit/foundation-roster.test.mjs` (it fails if the spec and the case modules disagree).
 
 ## Editing an existing circuit (no browser)
 
@@ -194,11 +195,8 @@ Both are cosine bumps `{ s, halfM, rise }` (full width 2 x halfM, peak `rise` m)
 
 ## Gotchas
 
-- **`path` is the geometry, full stop.** There is no hand-authored segment
-  fallback any more: a def without `path` fails the build with an error naming
-  the circuit (`verify-track` shows it). Use `reverse`/`startFrac` to
-  orient a trace and `hwZones` to narrow it — never edit `path.pts` by hand
-  (`realPoints()` keeps the trace index-for-index; `startFrac` counts in it).
+- **Never edit `path.pts` by hand.** `realPoints()` keeps the trace index-for-index and `startFrac` counts in it, so a
+  hand edit shifts every fraction. Orient with `reverse`/`startFrac`, narrow with `hwZones`.
 - **Cloning a track:** copy the whole def — `path`, `turns`, `furniture`,
   `kit`, `standSet` and the rest come with it, because the def is the single
   home. Nothing in `js/track/` is keyed by circuit id.

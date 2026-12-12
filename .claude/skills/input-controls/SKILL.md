@@ -7,7 +7,7 @@ description: "Use when steering or controls misbehave: stuck touch steering or b
 
 `js/input/input.js` owns **how a device becomes a steer/throttle/brake command**; **tune-physics** owns the
 bicycle model those commands hit. Phone pairing/connection (QR, room code) → **multiplayer-debug**; the roll once
-paired stays here. Escape/focus paths → **ui-menu-a11y**.
+paired stays here. Menu Escape/focus/layout → **ui-menu-a11y**; arrow keys leaking from a menu to the car stay here.
 
 ## Gotchas
 
@@ -25,24 +25,18 @@ paired stays here. Escape/focus paths → **ui-menu-a11y**.
 
 ## Workflow
 
-1. Reproduce at Bryce's profile first: standard iPhone 15, 852×393 CSS px landscape, touch at DPR 3 — before any desk device. Parent session
-   only (skill **mcp-probe**, or Playwright MCP `browser_*` with touch at 852×393 CSS px); a subagent cannot run a
-   browser (AGENTS.md rule 10).
+1. Reproduce at Bryce's iPhone profile (AGENTS.md §Critical conventions) before any desk device: the bug is usually
+   touch-only. Drive it from the parent session (skill **mcp-probe**); subagents never start a browser (rule 10).
 2. Read `__apex.inputState()`: `steerMode` first (`buttons` / `touch` = drag / `tilt`), then `btn.*` (buttons),
    `touchSteer` / `touchActive` (drag), `pad.*` (gamepad) or `gate` (menu leak).
 3. Find which source wins in `Input.steer()` and which file owns it → [references/sources-and-files.md](references/sources-and-files.md).
 4. Route the symptom to its reference (below) and fix there.
 5. Changed a default or a slider? Add the `STEER_SCHEMA` step and check `tests/specs/steer-migration.spec.js`
    → [references/assists.md](references/assists.md).
-6. Verify: the node pins locally; the browser specs (`test:input`) run on the PR only as far as `select-specs`
-   selects them (gamepad, tilt, drag specs often land in overflow: then `node tools/ci/remote-group.mjs input`), never
-   locally (AGENTS.md rule 5):
-
-```sh
-node --test tests/unit/key-binds.test.mjs tests/unit/ui-improve-pass.test.mjs   # node pins
-node tools/ci/pick-tests.mjs                 # the groups this change needs (docs/VERIFICATION.md §By change)
-# the PR's own CI runs the browser shard; a whole group (remote-group.mjs input) is Bryce's opt-in
-```
+6. Verify with the loop in AGENTS.md. Node pins for this area: `tests/unit/key-binds.test.mjs`,
+   `tests/unit/ui-improve-pass.test.mjs`. The browser specs (`test:input`) run on the PR only, as `select-specs`
+   selects them; a spec it leaves out is named in the PR, and a whole group (`node tools/ci/remote-group.mjs input`) is Bryce's
+   opt-in (rule 5).
 
 ## References
 

@@ -15,16 +15,15 @@ DEFAULT), **GLX** (`js/render/glx/`, explicit WebGL2 and the universal fallback)
 - Container probes pin `apex26.tlxForceGL=1`, so they never run the phone's TLX
   WebGPU path; a software probe is no GPU verdict (AGENTS.md §Verification).
   A phone report → [references/phone-reports.md](references/phone-reports.md).
-- A `GLX.*()` / `WGX.*()` apex-eval expression answers for TLX unless you
-  pass `--backend webgl2|webgpu` (apex-eval now prints a WARNING when it sees the trap).
+- A `GLX.*()` / `WGX.*()` `tools/shot/apex-eval.mjs` expression answers for TLX unless you
+  pass `--backend webgl2|webgpu` (it prints a WARNING when it sees the trap).
 - Both TLX legs report `env.backend` `three`: read `backendState().forceWebGL` /
   `pin` before picking a leg.
 - A black `#game` on a software adapter is the `#game-soft` blit gap
   (`awaitSoftPresent()`), not yet a shader miss; a haze over a menu is a DOM
   overlay (`#fx-visor` / `#fx-droplets`), not a shader.
 - Only `node tools/gfx/wgx-validate.mjs --static` is subagent-safe; the Dawn pass,
-  `gfx-probe.mjs` and `apex-eval.mjs` launch Chromium (parent only: AGENTS.md rule 10).
-- A garbled PBR layer is **asset-pack**; a washed-out night is **lighting-tuner**.
+  `tools/gfx/gfx-probe.mjs` and `tools/shot/apex-eval.mjs` launch Chromium (parent only: AGENTS.md rule 10).
 
 ## Workflow
 
@@ -51,8 +50,7 @@ DEFAULT), **GLX** (`js/render/glx/`, explicit WebGL2 and the universal fallback)
      [references/wgx-defects.md](references/wgx-defects.md). WebKit:
      `IS_WEBKIT` forces `WGX_LITE`; WGSL rules in `.claude/rules/render-wgx.md`.
 5. **Gate the fix:**
-   - TLX: the Gate bullet of `render-tlx.md` (`gfx-probe.mjs --backend three
-     --tlx-webgpu --lavapipe`, parent only), `gpuErrors` 0.
+   - TLX: the Gate line of `.claude/rules/render-tlx.md` (parent only), `gpuErrors` 0.
    - GLX: `tests/unit/glx-output-target.test.mjs`. Anchors: `js/render/glx/glx.js`,
      `glx/post.js`, `glx/shaders/glsl-lit.js`.
    - WGX: `--static` plus `node --test tests/unit/webgpu-lifecycle.test.mjs`;
@@ -91,4 +89,4 @@ DEFAULT), **GLX** (`js/render/glx/`, explicit WebGL2 and the universal fallback)
   under IWER.
 - [references/chrome-devtools-perf.md](references/chrome-devtools-perf.md) — read
   only for heap-leak or LCP work on the PWA shell (not a renderer task; memory
-  census tools, not `gpu-census`, are in `../mcp-probe/SKILL.md`, the **Census tools** paragraph).
+  census tools, not `gpu-census`, are in `../mcp-probe/references/chrome.md` §Census tools).

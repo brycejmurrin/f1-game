@@ -8,9 +8,7 @@ For the live build use `deploy-research`; for a UI audit use survey-ui-matrix / 
 
 ## First, which route
 
-- They want to PLAY: give them the live URL (README.md, line 3) to open in the phone's own browser. Done.
-- They want Claude to MEASURE OR DRIVE THE LIVE GAME ON THEIR OWN PHONE: the GitHub-issue bridge
-  — the bridge in [SKILL.md](../SKILL.md), not this file.
+- PLAY or MEASURE the live game: not this file ([SKILL.md](../SKILL.md) routes both).
 - They want to SEE this working tree driven for them: this file, and it needs a Grok custom connector.
 - Up front: in a proxied Claude cloud container the tunnel CANNOT start (the download's Node `fetch` ignores the
   proxy, and cloudflared needs direct egress to Cloudflare's edge — [`phone-browser-failures.md`](phone-browser-failures.md)). There, offer the live

@@ -12,7 +12,7 @@ Symbols are in `js/career/season-cal.js` unless named; locate them with apex-lsp
 preferences AND `activeCfg`). Use it rather than `setConfig()` + `restart()` + `save()`.
 
 - Changed rules on a season in progress only ARM a two-tap confirm ("RESTART? — SEASON IS LOST",
-  `G.armConfirm`, called from `season-ui.js`; defined in `js/game.js`); one tap, or BACK (with
+  `G.armConfirm`, called from `season-ui.js`; home `Dom.armConfirm` in `js/ui/dom.js`, wrapped in `js/game.js`); one tap, or BACK (with
   unapplied edits it arms its own "DISCARD EDITS?"), changes nothing.
 - The SETUP draft opens from `SeasonCal.config()` (preferences), not `G.season.config`: a resumed
   save freezes its own config, and a foreign `seasonCfg` write reloads the preferences. So a chip can
@@ -40,7 +40,7 @@ preferences AND `activeCfg`). Use it rather than `setConfig()` + `restart()` + `
 
 - Chain: SETUP chip `ss-quali` (`season-ui.js` buildPool) → `draft.quali` → APPLY (`applyConfig`;
   `normalize()`: only an explicit `false` turns it off) → `rulesConfig().quali` → `SeasonCal.quali()` /
-  `qualiNext()` / `qualiLabel(season)`.
+  `qualiLabel(season)`.
 - `stage()` is `"race"|"sprint"` only and never reads `quali`, so a "qualifying stage" that survives
   quali-OFF is a consumer, not the SETUP screen.
 - Consumers: `js/race/race-settings.js` (START label, GRID row locked to QUALIFYING when `quali()`),

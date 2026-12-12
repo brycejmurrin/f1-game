@@ -35,7 +35,7 @@ comment): sonnet, the safety net, the RED triage step.
   "forbidden": ["every GitHub write but its ```sentinel block on #1780 (HOW 4c)", "js/", "tools/", "tests/", "docs/", "re-running or cancelling a run"],
   "report": ["a RED line", "a SENTINEL line", "SENTINEL-ON", "SENTINEL-BLOCKED", "you reach STOP AT (SENTINEL rotate)"],
   "subagents": "ci-red-triage on a red, one per failed run, read-only",
-  "stopAt": "start+200k", "model": "sonnet",
+  "stopAt": "start+120k", "model": "sonnet",
   "modelWhy": "routing and one triage subagent per red; no judgement on code (live 2026-12-10 on sonnet)",
   "tip": { "state": "green" }
 }

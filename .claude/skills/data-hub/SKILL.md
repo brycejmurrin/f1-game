@@ -8,9 +8,8 @@ description: "Use when a Data Hub tab is empty, stale or the wrong year, the F1 
 `js/data/hub.js` is the overlay (`#datahub`). Tab loaders live in the
 split `js/data/*` modules. Styles in `css/data.css` (`dh-` prefix).
 In-race slip/grip/timing is [agent-view state hooks](../agent-view/references/state.md), not this overlay.
-WATCH/HIGHLIGHTS loading the wrong driver/race after a picker change is here; a camera
-that snaps or keeps an old anchor after a SEEK, follow change or exit/re-entry is
-follow-owner state → [f1-animation-cameras replay workflow](../f1-animation-cameras/references/replay.md).
+WATCH/HIGHLIGHTS loading the wrong driver/race after a picker change is here; a camera that snaps after a SEEK is
+[f1-animation-cameras replay](../f1-animation-cameras/references/replay.md).
 
 ## Tabs
 
@@ -22,7 +21,7 @@ follow-owner state → [f1-animation-cameras replay workflow](../f1-animation-ca
 | live | `loadLive` |
 | telemetry | `loadTelemetry` |
 | race | `loadRealRace` |
-| export | `loadExport` |
+| export | `loadExport` (dev-only: GPS TRACE EXPORT under Developer tools, not on the player tab rail) |
 
 `MAX_AGE` (per tab, `js/data/hub.js`) controls reuse of tab DOM nodes (the check is `showTab`:
 `st.node` younger than `maxAge` and not past its own `nextFlipAt`); it is independent of the
@@ -30,16 +29,9 @@ API cache TTLs (`TTL_*` in `js/data/api.js`). Refreshing a tab can reuse a cache
 Standings tagged `LAST SEASON · <y> FINAL` are intended only January → opener; mid-season it is a bug →
 `references/season-year.md`.
 
-The visible Data Hub tab label is WATCH & DRIVE (`id: "race"` in `js/data/hub.js`);
-its loader `js/data/real-race-tab.js` builds one Grand Prix's timing into the
-script `js/race/real-race.js` replays (grid, per-lap pace, stops, flags,
-retirements, rain, passes), shows the race LAP BY LAP (`raceBook` / `lapBoard`,
-both pure) with a JUMP IN and a WATCH on every lap, loads the real positions
-(`fetchTraces`: OpenF1 `/location` per car → IndexedDB) for WATCH / HIGHLIGHTS
-(`js/race/real-replay.js` poses the field), and hands it to `RealRace.launch(script, {seat, laps,
-startLap})` — the one call from `js/data/` into the game. A script is cached
-only when `complete` (a winner classified, every lap in). Design and the pace loop:
-`docs/notes/REAL-RACE-2026-09-27.md`.
+The `race` tab is labelled WATCH & DRIVE: one Grand Prix replayed lap by lap, with JUMP IN and WATCH on every lap.
+Its loader, script cache and the one call into the game → `references/watch-drive.md` (read it when WATCH/HIGHLIGHTS
+loads the wrong race or a stale script).
 
 The whole `js/data/` hub bundle (`F1API`, `DataHub`, every tab module) is `LAZY_DATA`
 (`tools/manifest.cjs`): nothing of it exists at boot; `ensureDataHub` (`js/core/lazy-bundles.js`)
@@ -52,11 +44,11 @@ that kills DataHub.
   `innerHTML` with API strings** (gated by `tools/check/html-sink-lint.mjs`, in `test:guards`).
 - Empty-tab copy is the `NO_RESULT_MSG` / `NO_LIVE_MSG` / `NO_TELEM_MSG` constants — an
   empty tab with no error is delayed free data, not a fetch bug.
-- Tests mock the hub (`tests/helpers/f1-api-mock.js`); a missed path
-  rewrite fails **open** (empty hub, green UI).
+- Tests mock the hub (`tests/helpers/f1-api-mock.js`). A path the mock does not rewrite fails **open** (empty hub,
+  green UI), so a new endpoint needs its mock route in the same change.
 
-Export tab (`loadExport`) → `references/export.md`.
-Season/year, stale-standings triage → `references/season-year.md`.
+Read `references/export.md` for the Export tab, `references/season-year.md` for season/year and stale standings,
+`references/watch-drive.md` for WATCH & DRIVE.
 
 Node-only, seconds, run first:
 `node --test tests/unit/data-api-status.test.mjs` (also `data-standings`, `data-results`,

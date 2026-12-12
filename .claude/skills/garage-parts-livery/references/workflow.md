@@ -21,7 +21,7 @@ Do not invent an id — grep `js/car/parts.js`, or point the
 player at `cost`/`desc` ("cheapest recovery-biased option") instead of a name.
 
 `Parts.ersProfile` only sets the 0..1 axes. Battery dynamics
-(`drainFor`/`regenFor`/`otTimeFor` in `js/game.js`) consume them.
+(`drainFor`/`regenFor`/`otTimeFor` in `js/race/pace-math.js`, called from `js/game.js`) consume them.
 Verify in-race via [agent-view state hooks](../../agent-view/references/state.md) / `__apex.physState()` (`ersDeploy`,
 `ersRegen`, `drain`, `regen`, `otTime`). Measured deltas:
 `../../../../docs/CAREER.md` (`harvest` vs `standard` vs `overcharge`).
@@ -55,7 +55,7 @@ resolution.
    ```sh
    node tools/car/render-car.mjs --team=ferrari --preset=livery
    node tools/car/render-car.mjs --team=ferrari --views=tail
-   # Own static server; dead DISPLAY cleared by launchChromium (see garage-angles.md)
+   # Own static server; dead DISPLAY cleared by launchChromium (tools/lib/harness.mjs; see shot-cli.md)
    node tools/shot/garage-angles.mjs --team=ferrari --views=spine --out=scratch/renders/garage-ferrari
    node tools/car/audit-parts.mjs --cats=aero
    ```

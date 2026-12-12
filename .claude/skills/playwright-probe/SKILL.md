@@ -1,6 +1,6 @@
 ---
 name: playwright-probe
-description: "Use when you need batch headless screenshots or evals, GLX vs TLX comparisons, flicker or z-fighting clips, CPU/frame-time profiles, CAR STUDIO livery and sponsors capture, camera modes (cockpit, chase) and camera lag. Not the parts catalogue → garage-parts-livery; the live canvas → mcp-probe."
+description: "Use when you need batch headless screenshots, GLX vs TLX comparisons, flicker clips, CPU/frame-time profiles, CAR STUDIO livery and sponsors, or camera modes (cockpit) and lag. Not the parts catalogue → garage-parts-livery; live canvas → mcp-probe."
 ---
 
 # Headless Playwright probing
@@ -12,9 +12,9 @@ launch a browser (AGENTS.md rule 10, hook-enforced).
 
 ## Gotchas
 
-- `orbit()` then `snapCam()` breaks the shot: `snapCam()` clears `dbgCam` (`js/agent/apex-cam.js`), so it follows `park()`/`jump()` in any game camera
-  mode, never `orbit()`/`eye()`. A chase
-  eye hundreds of metres from the car means a missing `snapCam()`, not a short wait (cameras.md).
+- Call `snapCam()` after `park()`/`jump()` in a game camera mode, never after `orbit()`/`eye()`: it clears the free-cam
+  `dbgCam` (`js/agent/apex-cam.js`) and throws the framed shot away. A chase eye hundreds of metres from the car means
+  a missing `snapCam()`, not a short wait (cameras.md).
 - A still frame cannot show shimmer (headless rAF freezes at 0 fps), and a CPU chart cannot see
   fill-bound work: use `motion-capture.mjs` (trust p90) or `profile.mjs --repeat 3`.
 - Inside a tunnel bore use cam `eye` at a mid-bore frac, never `park` (recipes.md §Tunnel).
@@ -24,12 +24,16 @@ launch a browser (AGENTS.md rule 10, hook-enforced).
 
 ## Workflow
 
-1. Pick the tool (the `apex_eval` / `apex_shot` MCP wraps are the cheaper route; `apex_shot` cannot pin a backend, `references/commands.md`): one `__apex` value → `tools/shot/apex-eval.mjs`
-   (`--vm` / `apex_eval {vm:true}`: Node VM, no browser, for any value that needs no pixels); one framed still →
-   `tools/shot/shot.mjs`; mode/track fanout → `tools/shot/apex-capture.mjs`; GLX vs TLX →
-   `tools/shot/backend-compare.mjs`; flicker → `tools/shot/motion-capture.mjs`; frame time →
-   `tools/perf/profile.mjs`; car only → `tools/car/render-car.mjs`. Menus/DOM resize surveys are
-   the `browser_*` MCP (skill `survey-ui-matrix`); one-screen CSS is skill `css-play`.
+1. Pick the tool. The `apex_eval` / `apex_shot` MCP wraps are the cheaper route (`apex_shot` cannot pin a backend;
+   `references/commands.md`):
+   - one `__apex` value → `tools/shot/apex-eval.mjs` (`--vm` / `apex_eval {vm:true}`: Node VM, no browser, for any value
+     that needs no pixels)
+   - one framed still → `tools/shot/shot.mjs`; mode/track fanout → `tools/shot/apex-capture.mjs`
+   - GLX vs TLX → `tools/shot/backend-compare.mjs`; matched A/B views in one gallery → `tools/shot/ab-gallery.mjs`
+   - flicker → `tools/shot/motion-capture.mjs` (z-fight, no browser: `tools/track/coplanar-audit.cjs <id>`)
+   - frame time → `tools/perf/profile.mjs`; car only → `tools/car/render-car.mjs`
+   - camera rig numbers with no pixels → `tools/shot/cam-motion.mjs`, `tools/shot/cam-corners.mjs`
+   Menus/DOM resize surveys are the `browser_*` MCP (skill `survey-ui-matrix`); one-screen CSS is skill `css-play`.
 2. Find the place with no browser first: `frac` from `turns:` in `js/circuits/<id>.js` (read it
    there, never from prose), or
    `node tools/shot/flicker-gate.mjs --list` for tunnel/bridge sites.
@@ -53,7 +57,7 @@ launch a browser (AGENTS.md rule 10, hook-enforced).
   custom harness, or doing the Monaco tunnel before/after.
 - [references/motion-capture.md](references/motion-capture.md) — read when chasing flicker,
   z-fighting or shadow shimmer while driving: why headless rAF freezes, the `recordVideo` fix,
-  reading p90, kerb shimmer with `coplanar-audit` and `flicker-gate`.
+  reading p90, kerb shimmer with `tools/track/coplanar-audit.cjs` and `flicker-gate`.
 - [references/perf-profile.md](references/perf-profile.md) — read when hunting a frame-budget
   hog (`tools/perf/profile.mjs --mode spans|cpu|step`), GC jitter, a slow track build, or
   reading flame-chart symbols.

@@ -21,7 +21,7 @@ Offset and roll are `max * shake * noise(t)`. Sample summed sines (or value nois
 time — never a fresh `Math.random()` per frame: that buzzes instead of shaking, and an RNG
 draw in the frame loop is how cosmetic code breaks headless determinism.
 
-Apex already implements this (chain: workflow.md row 1); `CamFeel.shakeNoise`
+Apex already implements this (chain: game-feel-workflow.md row 1); `CamFeel.shakeNoise`
 (js/camera/feel.js) is the summed-sine noise. Feed `feel.shake`; never add a second accumulator.
 Per-event trauma: light ≈ 0.15, heavy ≈ 0.8. That is a target, not today's scale: the existing adds top out at
 car-car `impact × 0.45` (≤ 0.45), wall `0.1 + 0.3 × incidence` (≤ 0.4, street only) and the kerb floor 0.22.
@@ -47,7 +47,8 @@ damped follow (`x += (target - x) * (1 - Math.exp(-k * dt))`) is frame-rate inde
   the collision response belongs to **race-incidents-control** / **tune-physics**.
 - **Particles:** a short burst at the contact point (sparks, dust, debris) via
   `js/fx/particles.js`. Respect the `js/perf/governor.js` budget; never allocate per hit.
-- **Freeze frame:** render-only hold (workflow.md, hit-stop); duration per the tier table (§4).
+- **Freeze frame:** render-only hold (game-feel-workflow.md, hit-stop); duration per the tier table (§4). Extend
+  `CamFx.impact` (`js/camera/feel-fx.js`, already called from wall-clamp.js and the car-contact site) rather than add a second hold or flash.
 - **Audio layer:** a transient on the event (thud, scrape, shift clunk) in
   `js/audio/engine.js`, scaled from the same impact value as the shake.
 - **Chromatic/vignette/zoom punch:** post-process nudges for big moments; keep brief.

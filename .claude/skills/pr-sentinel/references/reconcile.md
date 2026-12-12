@@ -7,9 +7,9 @@ same reconcile once, read-only, and returns the rows instead of acting on them.
    line per watched PR from one pull GET each plus ci-watch's verdict; never a hand `for … gh api pulls/<n>` loop (11
    of 19 sentinel Bash calls on 2026-12-10, #10549). A `merged`/`closed` line is HOW 3; a `ci=failed` or
    `ci=cancelled` line is HOW 2b.
-2. **When:** at most once per 20 min (time of the last one in `scratch/sentinel/last-reconcile`), and always on a
-   WATCH/UNWATCH message or the safety-net wake: on 2026-12-08 reconciling on every wake took a sentinel to 188k of
-   300k tokens in 67 min.
+2. **When:** the SKILL.md §HOW 4b cadence (once per 20 min, the time of the last one in
+   `scratch/sentinel/last-reconcile`); the reason: reconciling on every wake took a sentinel to 188k of 300k tokens in
+   67 min (2026-12-08).
 3. **The board:** save every page of `list_sessions {mine:true, limit:100}` to `scratch/sentinel/sessions-<page>.txt`
    and `node tools/ci/pr-board.mjs --json --sessions <each page> > scratch/sentinel/board.json` (read-only), then read
    only `jq -r '.rows[] | select(.ownerless != null or .ownerlessDraft != null) | "#\(.number) \(.ownerless) \(.ownerlessDraft) \(.sha[0:8]) \(.ci)"' scratch/sentinel/board.json`,

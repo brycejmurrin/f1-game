@@ -8,10 +8,10 @@ description: "Use when adding or editing a skill (SKILL.md, fat body, descriptio
 | Surface | Where | Rule |
 |---|---|---|
 | Instructions | `AGENTS.md` (canonical); `CLAUDE.md` only imports it | add a rule as a hook or test when it must hold every time; a one-clause pointer at the hook replaces its prose; a decision goes to `docs/DECISIONS.md` |
-| Nested instructions | `js/track/`, `js/circuits/` `AGENTS.md` | a symlink to the sibling `CLAUDE.md`, never a copy |
-| Skills | `.claude/skills/<name>/SKILL.md` + `references/` | frontmatter `name` + `description` ("Use when …", one "Not for: X → skill" clause); never `paths:` — a path-gated skill is not offered until a matching file is touched (code.claude.com/docs/en/skills), so every route to it breaks in a fresh session (`skill-descriptions.test.mjs`); file-scoped text goes in `.claude/rules/` |
+| Nested instructions | `js/track/`, `js/circuits/` `AGENTS.md` | the real file is `CLAUDE.md`; `AGENTS.md` is a symlink to it, never a copy (the root is the reverse) |
+| Skills | `.claude/skills/<name>/SKILL.md` + `references/` | frontmatter `name` + `description` ("Use when …", one "Not for: X → skill" clause); never `paths:` (a path-gated skill is not offered in a fresh session, so routes to it break); file-scoped text goes in `.claude/rules/` |
 | Codex mirror | `.agents/skills/<name>` → `../../.claude/skills/<name>` | `bash tools/env/mirror-skills.sh` after an add/rename; no Cursor fork (`.claude/rules/claude-config.md`) |
-| Subagents | `.claude/agents/<name>.md` | a `tools:` list must hold every `mcp__<server>__*` the body names; enforce read-only with `disallowedTools: Write, Edit, NotebookEdit`; `.claude/agents/README.md` §Parent and child is the parent/child protocol; a card edit is a CONFIG path (merge-gate `CONFIG_PATH`, also `.claude/memory/`, `.mcp.json`, `package.json`): the PR needs `config-ok` (an agent's covers these routine paths) |
+| Subagents | `.claude/agents/<name>.md` | a `tools:` list must hold every `mcp__<server>__*` the body names; enforce read-only with `disallowedTools: Write, Edit, NotebookEdit` (or, for a report writer like `surface-reviewer`, a `scratch-md-only.sh` hook); `.claude/agents/README.md` §Parent and child is the parent/child protocol; a card edit is a CONFIG path (merge-gate `CONFIG_PATH`, also `.claude/memory/`, `.mcp.json`, `package.json`): the PR needs `config-ok` (an agent's covers these routine paths) |
 | Area rules | `.claude/rules/*.md` (`paths:` frontmatter) | loads with the matching paths; `npm run gen` regenerates `.cursor/rules` (`gen-cursor-rules.mjs`) |
 | Hooks | `.claude/hooks/*.sh`/`*.py`, wired in `.claude/settings.json` | a must-hold rule lives here, listed in `.claude/rules/claude-config.md`; a hook or settings PR needs Bryce's own `config-ok` label (merge-gate `config` row); retest as in §Workflow step 3 |
 
@@ -24,13 +24,14 @@ The figures live in `tests/data/agent-config-budgets.json` (the test reads them 
   ≤ `agentsMdRuleLines` rule-bearing lines.
 - All skill descriptions together under `skillDescriptionWords` / `skillDescriptionChars`; one
   description ≤ `skillDescriptionCharsEach` (the Agent Skills spec cap, stricter than Claude Code's listing cut
-  — never raise it); every `→ name` must be a skill or agent.
+  — never raise it); every `→ name` must be a skill or agent. A skill set `skillOverrides: "name-only"` in
+  `.claude/settings.json` counts 0, like `disable-model-invocation`, but keeps a valid description.
 - `tests/unit/skill-descriptions.test.mjs` (deterministic, no model calls): every model-visible description starts
   "Use when", has a "Not for … → x" clause whose targets exist, shares stemmed content words with its own
   `tests/data/skill-routing/phone.json` prompts and no OTHER description shares more; no skill carries a
   `paths:` gate; every `node|python3|bash tools/…` path a SKILL.md names exists.
-- SKILL.md body under the Agent Skills line cap (`skill-progressive.test.mjs`); frontmatter keys only from `SKILL_KEYS` in
-  `tests/unit/agent-surface.test.mjs`.
+- SKILL.md body ≤ 500 lines (`skill-progressive.test.mjs`; keep it far smaller, since only the first ~5k tokens re-attach
+  after compaction); frontmatter keys only from `SKILL_KEYS` in `tests/unit/agent-surface.test.mjs`.
 
 ## New skill — in order
 
@@ -48,9 +49,9 @@ The figures live in `tests/data/agent-config-budgets.json` (the test reads them 
 1. Survey: spawn agent `surface-reviewer` on the SET of files the change touches (read-only, writes a report to
    `scratch/`): it tests every claim file A makes about file B against B.
 2. Fix the description first (it is what routes), then the body.
-3. Retest with the local floor (AGENTS.md rule 3), the one list: it selects every unit file that pins an edited path (skills, hooks, `phone.json`); then
-   `bash tools/env/mirror-skills.sh --check` and `npm run gen:check` (`tools/README.md` is generated from `@doc` /
-   `@skill` headers). The PR's tiers run the rest.
+3. Retest with the local floor (AGENTS.md rule 3, `tooling-fast.mjs --changed`): it selects every unit file that pins an
+   edited path (skills, hooks, `phone.json`). Then run `bash tools/env/mirror-skills.sh --check` and `npm run gen:check`
+   (`tools/README.md` is generated from `@doc` / `@skill` headers). The PR's tiers run the rest.
 4. A/B the routing (optional, model calls). It needs the `claude` CLI on PATH, logged in, and spends one `claude -p`
    per prompt per run per side, each booting every `.mcp.json` server and hook: the whole `phone.json` at `--runs 3`
    on both sides is hundreds of sessions. Score only the moved skills: copy their rows (and their `near`

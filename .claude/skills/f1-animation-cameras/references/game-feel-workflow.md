@@ -1,7 +1,7 @@
 # Game-feel channels, workflow, mistakes
 
 Load this when picking a channel for kerb / wall / shift / collision juice.
-Generic trauma-shake math: [feedback-recipes.md](feedback-recipes.md).
+Generic trauma-shake math: [game-feel-recipes.md](game-feel-recipes.md).
 
 ## Where to add feedback
 
@@ -10,6 +10,7 @@ Generic trauma-shake math: [feedback-recipes.md](feedback-recipes.md).
 | Screen shake | accumulator `feel.shake` in `js/game.js`; applied by `CamFeel.shake` (`js/camera/feel.js`) via `CamTune.shakeOffset` (`js/camera/offsets.js`, zero under comfort) | Wall: `addShake` from `js/physics/wall-clamp.js`, street circuits only (`track.street`; elsewhere a wall hit is SFX only). Car-car: `collideFx()`. Kerb: `KERB_SHAKE`. Decay and curve: read `feel.shake` in game.js and `shakeOffset`. |
 | Kerb strike | `js/game.js` `kerbCueT` block (grep `KERB_SHAKE`); `KERB_SHAKE` / `KERB_CUE_HOLD` in `js/physics/consts.js` | **Not particles.** `KERB_SHAKE` is a HELD FLOOR (`Math.max(feel.shake, KERB_SHAKE)` while the cue holds): raising it makes a steadier buzz, not punch. PUNCH = a one-off add on the kerb-ENTRY edge (`kerbCueT` rising from 0), with a cooldown, scaled by speed; keep the floor. AUDIO = the continuous kerb loop in `js/audio/engine.js` (`kerbSrc`/`kerbGain`, `setEngine`'s `onKerb`); `GameAudio.rumble()` is a no-op while `kerbLive`. Haptics `Input.vibrate/rumble` (none on iOS). Onboard shiver: `js/camera/vantage.js` `onboardAttitude`. The lines just above the cue block (the `c.speed` cut and `kerbGripSm`) are PHYSICS — never touch them for feel. |
 | Collision / wall sfx | `GameAudio.collision()` | Gate with `collideT` / `wallT`. |
+| Impact hold + flash, chase surge | `CamFx` (`js/camera/feel-fx.js`; test `cam-surge-hold.test.mjs`) | Render-only; `CamFx.impact(incidence)` is fed by wall-clamp.js and car contact. Not `feel.hitStop` (that slows the sim). |
 | Wall/car-car sparks | `Particles.sparks` | Wall scrape from `Tracks.wallAt` proximity; collision via `c.fxSparkI`. |
 | Off-track kickup | `Particles.kickup` | Only when `c.offroad` (game.js, grep `c.offroad =`; false on a kerb). Kerbs never get kickup. |
 | Tyre marks | `js/fx/skidmarks.js` | Stamp from measured slip; keep the ring bounded. |

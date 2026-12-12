@@ -13,7 +13,7 @@ The one home of every context number a brief, a hand-off or a skill states (D-06
   compaction, or Bryce's ask. No `STOP AT` line in an orchestrator brief.
 - **Worker:** `STOP AT: start+150k` (pass `stopAt: "start+150k"` to `brief.mjs render`) and $10 soft cost. A role that needs
   another budget says so in its own brief.
-- **PR sentinel:** compact in place (`compact-resume.mjs`, as the orchestrator) up to its cap, `STOP AT: start+200k`
+- **PR sentinel:** compact in place (`compact-resume.mjs`, as the orchestrator) up to its cap, `STOP AT: start+120k`
   on `model: sonnet` (#9173 F3; Sentinel 2 ran there on 2026-12-10, #10211); at the cap, rotate as
   skill `pr-sentinel` [`launch.md`](../../pr-sentinel/references/launch.md) §Rotation says. A sentinel is not archived (by itself, the orchestrator or a reaper) before its
   successor has reported (`SENTINEL handover` to it, then `SENTINEL-ON` to the orchestrator): a 29-minute gap with no

@@ -1,17 +1,16 @@
 ---
 name: dispatcher
-description: "Use when asked how workers get launched, why an issue was not picked up, or to plan a wave: the orchestrator session, create_session briefs, ready-sweep, the Board, or a fleet retro (needless syncs, queue waits, train boarding, tool tallies). Not for: owning one PR → steward."
+description: "Use when asked how workers get launched, why my issue wasn't picked up, to plan a wave, or for a retro (needless syncs, train waits, tool tallies): orchestrator, create_session briefs, ready-sweep. Not for: owning one PR → steward."
 ---
 
 # Dispatch — the orchestrator session launches workers
 
-An orchestrator is any authorized session that coordinates a scope of work: issues, PRs, a queue wave or a shared
-operation ([Scoped orchestration](../../../docs/DECISIONS.md#scoped-orchestration)); no session holds exclusive dispatch
-authority. The Claude one is usually the session Bryce steers in his own chat (skill `steward` §CI): it reads GitHub state, launches each worker with
+An orchestrator is any authorized session that coordinates a scope of work (issues, PRs, a queue wave, a shared
+operation; [Scoped orchestration](../../../docs/DECISIONS.md#scoped-orchestration)). The Claude one is usually the session Bryce steers in his own chat (skill `steward` §CI): it reads GitHub state, launches each worker with
 `create_session` and a one-line address (`ISSUE n` / `CONTINUE PR n` / `DEPLOY-RED <run id>` / `TASK <slug>`) plus a brief, and
 re-owns a silent PR (`needs-owner`, one `CONTINUE PR n`). A launched session loads skill `steward` §Lane.
 
-- Run acts (cancel, re-run failed jobs, dispatch; moved out of the steward body): [`references/ci-run-acts.md`](references/ci-run-acts.md).
+- Run acts (cancel, re-run failed jobs, dispatch): [`references/ci-run-acts.md`](references/ci-run-acts.md).
 - The brief: [`references/orchestrator-brief.md`](references/orchestrator-brief.md) (before a wave, roles, launch
   precedence, `brief.mjs render`, deciding `needs-decision` under Bryce's grant, while workers run, status page,
   durable state). The FULL and LIGHT routines: [`references/routines.md`](references/routines.md). The PR sentinel
@@ -59,7 +58,7 @@ or a denial).
 | haiku | read-only `TASK`s that only read GitHub or session state |
 | fable | only on Bryce's word, until measured |
 
-In doubt, inherited. A `HANDBACK` from a below-Opus worker relaunches as `CONTINUE PR` on inherited. Post-train
+In doubt, inherited: a cheaper tier that stalls costs a `HANDBACK` and a relaunch, more than the saving. A `HANDBACK` from a below-Opus worker relaunches as `CONTINUE PR` on inherited. Post-train
 conflicts (a train's fallout: appended tests, decision numbers) go as `SYNC #<n>` messages (`brief.mjs sync <n>`) to
 the wave's ONE standing Sonnet sync worker, launched on the first need, never as a cold session per PR; Opus only for
 a conflict in `js/` ([`sync-worker.md`](../steward/references/sync-worker.md) §Hand back). Log each pick
@@ -74,7 +73,9 @@ Channels, `land` lanes, relayed grants and a shared phone, from a five-worker ru
 ## Why was issue #n not picked up?
 1. Nothing launches on its own: an issue waits until the orchestrator's next wave. Ask whether one is running.
 2. `node tools/ci/ready-sweep.mjs --json`: #n absent from the launchable list means it failed the launch rule above
-   (a label, a batch, or an open PR closing it); `--issue <n>` prints its cites for agent `finding-verifier`.
+   (a label, a batch, or an open PR closing it); `--issue <n>` prints its cites for agent `finding-verifier`. #n
+   present but unlaunched: `node tools/ci/status-board.mjs` prints `admit 0` or the queue hold; only red-fix
+   `CONTINUE PR`s and read-only TASKs launch then (orchestrator-brief §Launch precedence row 3).
 3. Launch reported but no claim comment: reconcile the launch receipt, provider session, issue, and open PR before
    retrying. An unread or incomplete inventory leaves the launch pending. Relaunch once if the provider confirms
    the worker never started or stood down and the issue is still eligible.

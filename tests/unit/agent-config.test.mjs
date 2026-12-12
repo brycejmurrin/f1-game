@@ -28,6 +28,10 @@ const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 // Every size/word budget lives in one data file (raise a number there, with the reason).
 const BUDGET = JSON.parse(read("tests/data/agent-config-budgets.json"));
 const exists = (p) => fs.existsSync(path.join(ROOT, p));
+// `skillOverrides: "name-only"` (.claude/settings.json): the model sees the skill's name, not its description, so
+// that description costs no always-on words or chars (like disable-model-invocation).
+const NAME_ONLY = new Set(Object.entries(JSON.parse(read(".claude/settings.json")).skillOverrides || {})
+  .filter(([, v]) => v === "name-only").map(([k]) => k));
 
 const stripFrontmatter = (text) => {
   const m = text.match(/^---\n([\s\S]*?)\n---\n/);
@@ -591,7 +595,8 @@ test("the always-on instruction surface stays inside its budget", () => {
     const description = parsed?.description;
     assert.equal(typeof description, "string", `${d.name}: description must be a YAML string`);
     // user-only skills (disable-model-invocation) are not in context: see the budgets file comment
-    descWords += parsed["disable-model-invocation"] === true ? 0 : description.split(/\s+/).filter(Boolean).length;
+    const offList = parsed["disable-model-invocation"] === true || NAME_ONLY.has(d.name);
+    descWords += offList ? 0 : description.split(/\s+/).filter(Boolean).length;
   }
   // Budget history: tests/data/agent-config-budgets.json _comment.
   assert.ok(descWords <= BUDGET.skillDescriptionWords,
@@ -650,7 +655,7 @@ test("skill descriptions: a char budget, every arrow resolves", () => {
     const desc = meta.description;
     // The Agent Skills spec caps a description at 1,024 characters.
     assert.ok(desc.length <= BUDGET.skillDescriptionCharsEach, `${name}: description is ${desc.length} chars (spec max ${BUDGET.skillDescriptionCharsEach})`);
-    if (meta["disable-model-invocation"] !== true) chars += desc.length; // user-only: not always-on
+    if (meta["disable-model-invocation"] !== true && !NAME_ONLY.has(name)) chars += desc.length; // user-only or name-only: not always-on
     for (const m of desc.matchAll(/(?:→|->)\s*(?:agent\s+)?\**`?([a-z0-9][a-z0-9-]*)/g))
       assert.ok(skills.includes(m[1]) || agents.includes(m[1]), `${name}: "→ ${m[1]}" names no skill or agent`);
   }

@@ -10,7 +10,6 @@ calls `def.scenery(api)` then merges one mesh. Full reference: `docs/SCENERY-API
 The `api` surface is a FROZEN contract — its home is `js/track/AGENTS.md`; adding a member
 means updating `tests/unit/scenery-api-contract.test.mjs` in the same commit.
 
-For LOD kind scaffolding and validation, see [Scenery API §LOD](../../../docs/SCENERY-API.md#lod).
 
 ## Placement model
 
@@ -19,6 +18,8 @@ Node-based helpers take `(k, side, dist, …)`:
 - `side` — `-1` left / `+1` right of racing direction.
 - `dist` — metres **beyond the road edge**.
 - `s` — lap fraction `0 → 1` where helpers take it.
+- Exceptions: `grandstand` / `grandstandEx` take a lap fraction `(s,side,...)`; range helpers take fraction
+  endpoints; raw primitives take world coordinates.
 
 Destructure `out` from `api` first; `verify-track` catches a `scenery()` throw.
 
@@ -46,8 +47,6 @@ print command: [references/rules.md](references/rules.md) §Frames (one home; ru
   footprint BEFORE you plant around it; `recordBarrier` books a barrier line. A FOOT's height is
   `groundAt(x, z, { size, basis, pick, fallback })`, never raw `terrainYAt` (a test only; the
   `scenery-terrainyat-ratchet` test lets the per-file count only fall, #7333).
-- Argument kinds: `grandstand` / `grandstandEx` take a lap fraction `(s,side,...)`; range
-  helpers take fraction endpoints; raw primitives take world coordinates.
 - **Floodlight masts/lamps:** the generic mast pass owns ordinary lamps; a hand-modelled
   luminaire uses `lampPost(spec)` (`docs/SCENERY-API.md`). Whether lights FIRE
   (dusk/dawn/night gate, lamp cap) → **lighting-tuner**.
@@ -57,19 +56,17 @@ node tools/track/audit-circuit.cjs <id>     # node-VM, seconds: verify + every p
 node tools/track/float-audit.cjs <id> --why # on a FAIL: the emitting source line (ground-audit / clip-audit take --why too)
 ```
 
-Grounded = `audit-circuit.cjs <id>` ends `= audit-circuit <id>: ok` (a `WARN ground` row is the footprint advisory
-and does not fail it; the comment block at the top of `tools/track/audit-circuit.cjs` names each check's baseline); a denser circuit raises the
+Grounded = `audit-circuit.cjs <id>` ends `= audit-circuit <id>: ok` (a `WARN <id> unsupportedFootprint` row is the footprint advisory
+and does not fail it; the header of `tools/track/audit-circuit.cjs` names each check's baseline); a denser circuit raises the
 props-tris baseline (`tests/unit/props-tri-ratchet.test.mjs`) in a commit that says why. Then `npm run gen:check`
 ([shell/cache](../check-changes/references/bump.md)). The rest is the PR's CI: `node tools/ci/pick-tests.mjs`
 names the groups (`circuits`, plus `sweeps` for an engine edit); a whole group (`remote-group.mjs`) is Bryce's opt-in.
 
-**Built on demand:** `tools/shot/scenery-locations.json` is gitignored (`ON_DEMAND_PATHS` in
-`tools/lib/generated-paths.mjs`): its reader rebuilds a stale copy (`node tools/gen/ensure-built.mjs --with
-tools/shot/scenery-locations.json`), and the merge gate builds it on the merge. Never commit or hand-edit it.
+**Built on demand:** `tools/shot/scenery-locations.json` is gitignored (`ON_DEMAND_PATHS`, AGENTS.md rule 11): its
+reader rebuilds it, or run `node tools/gen/ensure-built.mjs --with tools/shot/scenery-locations.json`.
 
 Visual: **playwright-probe** `shot.mjs` (browser steps are parent-only, AGENTS.md rule 10).
-A floating or sunk prop is fixed HERE ([float-fix.md](references/float-fix.md)); picture-driven realism vs the real
-place → **survey-track**.
+Picture-driven realism vs the real place → **survey-track**.
 
 ## Load on demand
 
@@ -79,6 +76,7 @@ place → **survey-track**.
   [references/rules.md](references/rules.md) §Denser vegetation.
 - Rejection / engine-only `rejBox` / `RAW.*` / vertex budget / trees vs barriers →
   [references/rules.md](references/rules.md).
+- A new LOD kind (scaffolding, validation) → [Scenery API §LOD](../../../docs/SCENERY-API.md#lod).
 - `TrackGraph.instance` migration, `apex_graph_parity` / `BASE=` parity,
   `batches()` / `bakeOnly`, `__apex.trackGraph()` stats →
   [references/instancing.md](references/instancing.md).

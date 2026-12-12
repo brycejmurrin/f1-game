@@ -7,9 +7,9 @@ description: "Use when code needs tidying, a carve, Gardener plan or Refactor ba
 
 The Gardener is a hunter that does not hunt bugs, perf or features. It finds structure debt (copies instead of
 helpers, state parked on the wrong owner, coupling through `G`, a file doing fifteen jobs, two predicates for one
-concept) and writes it up as a plan; the cleanup itself is separate implementation work. Role definition: Bryce, 2026-11-25 ~02:15Z ("more like
-a hunter but it doesn't focus on bugs or improvements or optimizations, it focuses on cleaning up code, making things
-clearer, cleaner, decoupling, structure etc"; ~02:17Z "the gardener can also use the lsp mcp/tools heavily"; ~02:41Z "I thought gardeners wouldn't
+concept) and writes it up as a plan; the cleanup itself is separate implementation work. Role definition: Bryce,
+2026-11-25 ~02:15Z ("more like a hunter but it doesn't focus on bugs or improvements or optimizations, it focuses on
+cleaning up code, making things clearer, cleaner, decoupling, structure etc"; ~02:41Z "I thought gardeners wouldn't
 create PRs, just issues or big design plans"). The first plans: tracking issues #6454 (js), #6455 (UI) and #6456
 (tooling); the evidence for the rules below is PR #6442 and those three issues.
 
@@ -20,9 +20,9 @@ while gardening is a `bug` issue of its own. A launch (when, how many) → skill
 
 ## apex-lsp first
 
-Bryce, ~02:33Z: "it can use grep but should use the lsp". Every JS-symbol number in a plan row (callers, consumer
-files, copies, free names) comes from an apex-lsp query and cites it. The tool → job list, the grep boundary and the
-read-only Bash are agent `gardener` §apex-lsp is the method (its one home); call shapes: skill `code-nav`.
+Every JS-symbol number in a plan row (callers, consumer files, copies, free names) comes from an apex-lsp query and
+cites it: grep numbers drift on comments and shadowed names. The method (tool → job list, grep boundary, read-only
+Bash) lives in agent `gardener` §apex-lsp is the method; call shapes: skill `code-nav`.
 
 ## SURVEY — read-only; the output is an issue, never a PR
 
@@ -35,8 +35,9 @@ read-only Bash are agent `gardener` §apex-lsp is the method (its one home); cal
    rows cite the query behind each number); a non-JS slice (`tools/`, `css/`, tests) gets `code-hunter` with
    `focus: duplication` or `mess`. Do the parent's own fan-in checks with the apex-lsp tools too.
 4. Agent `finding-verifier` on the cited rows before any of them enters the plan; unread rows stay PLAUSIBLE.
-5. File ONE tracking issue per area (`gh api -X POST repos/brycejmurrin/f1-game/issues`, then the one-label recipe in skill `steward` `references/labels.md`; labels `tracking` plus its `area:*`; never `ready`, which would
-   launch it): a checklist of items ranked by payoff ÷ risk, each with What/where, Hurts, Shape, PRs (one carve
+5. File ONE tracking issue per area with `node tools/ci/gh-post.mjs --new-issue` (recipe: skill `steward`
+   `references/labels.md` §staging issue; labels `tracking`, `source:gardener` and its `area:*`; never `ready`, which
+   would launch it): a checklist of items ranked by payoff ÷ risk, each with What/where, Hurts, Shape, PRs (one carve
    each), Pin first, Frees (ratchet lines, `gMembers`, `topLets`), Risk, Collides (the open PRs on the same files);
    each number cites its LSP query. The body ends with `Re-measure-by: <date>` and one line
    `Tools used: lsp N · grep M · read K` (parent and agents together). A detail note too long for the body may sit on an
@@ -52,8 +53,8 @@ rules and skill `steward`. Before the first edit:
   passed) AND at most 10 PRs are ready or labelled `land` (`node tools/ci/pr-board.mjs --json`) AND no other
   Gardener PR is open. Otherwise stop and report the count.
 - **No collisions.** List the files of every open non-docs PR (`gh api repos/brycejmurrin/f1-game/pulls/<n>/files`, or the survey's
-  Collides line refreshed). Skip any file one of them touches until it lands. D-033 allows parallel edits; the
-  Gardener declines them on purpose, because a cleanup that conflicts with a feature costs the feature.
+  Collides line refreshed). Skip any file one of them touches until it lands: D-033 allows parallel edits, but a
+  cleanup that conflicts with a feature costs the feature.
 - **`G` sub-façade moves** follow the E-then-A decision in `G-FACADE-REVIEW-2026-11-20.md`: a lane already in that
   domain, or Bryce's `decision:` (skill `steward` §Lane, item 6).
 

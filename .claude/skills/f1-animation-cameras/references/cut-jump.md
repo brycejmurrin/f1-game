@@ -25,6 +25,8 @@ Owners in `js/camera/` (locate symbols with apex-lsp, skill code-nav; when `ls j
 - `photo-cam.js` (`Photomode`) / `photo-kit.js` — photo-mode enter/exit and fly-cam; grids, DoF hint, bookmarks.
 - `results-cam.js` (`ResultsCam`) — chequered-flag cut, results orbit, highlights montage.
 - `replay-buf.js` — the replay buffer (see `replay-diagnosis.md`).
+- `feel-fx.js` (`CamFx`) — chase acceleration surge and the render-only impact hold + flash (`cam-surge-hold.test.mjs`).
+- `flyby-marks.js` (`FlybyMarks`) — landmarks, lap bounds and corners a Flyby shot is about; `flyby-shots-data.js` — the shipped shot table (rewritten by bake-flyby.mjs, not hand-edited).
 
 Recipe for "cut jumps" (e.g. at a hairpin when switching to TV):
 1. Read the target mode's `cut` in `mode-switch.js`; a 0 means a hard cut by design.

@@ -5,6 +5,7 @@
 //
 //   node tools/ci/sentinel-reconcile.mjs 10198 10211          # one `PR #n head=… <state> labels=… ci=<verdict> merged=…` line each
 //   node tools/ci/sentinel-reconcile.mjs --watch-file scratch/sentinel/watch.txt   # the PR numbers in that file (`#n` tokens)
+//   node tools/ci/sentinel-reconcile.mjs --board scratch/sentinel/board.json --watch-file scratch/sentinel/watch.txt --drafts scratch/sentinel/drafts.txt   # act per row
 //   node tools/ci/sentinel-reconcile.mjs 10198 --json         # { rows: [{ number, head, sha, state, draft, labels, ci, ciLine, merged, mergedAt }], errors }
 //
 // Why (#10549, fleet transcript review 2026-12-10 finding 3): 11 of 19 sentinel Bash calls were hand
@@ -19,10 +20,12 @@ import { api, fetchPr, triggerFloor, watchSha } from "./ci-watch.mjs";
 import { prNumbers } from "./pr-line.mjs";
 import { makeFlags, CliArgError } from "../lib/cli-args.mjs";
 
-const KNOWN_FLAGS = ["--watch-file", "--json", "--help"];
+const KNOWN_FLAGS = ["--watch-file", "--json", "--help", "--board", "--drafts"];
 const USAGE = "usage: node tools/ci/sentinel-reconcile.mjs [<n>[,<n>…] …] [--watch-file <file>] [--json]\n" +
   "  <n>            PR numbers, space or comma separated (a leading # is fine)\n" +
   "  --watch-file   also every `#<n>` / bare number in that file (the sentinel's scratch/sentinel/watch.txt)\n" +
+  "  --board        pr-board --json --sessions output: one act per row (SUBSCRIBE, UNWATCH, REPORT-DRAFT) vs --watch-file; reads no API\n" +
+  "  --drafts       with --board: the file of `#<n> <sha8>` draft heads already reported (scratch/sentinel/drafts.txt)\n" +
   "  --json         { rows: [{ number, head, sha, state, draft, labels, ci, ciLine, merged, mergedAt }], errors }\n" +
   "exit: 0 ok, 2 usage, 3 a PR or its CI could not be read";
 
@@ -35,6 +38,39 @@ export function watchFileNumbers(text) {
     for (const m of lineText.matchAll(/(?:^|[\s,])#?([1-9]\d*)\b/g)) if (!out.includes(Number(m[1]))) out.push(Number(m[1]));
   }
   return out;
+}
+
+/** reconcile.md step 4 over pr-board rows: one act per row. `watched` = Set of PR numbers in watch.txt; `sent` = Set of
+ *  `<n> <sha8>` draft heads already reported. SUBSCRIBE an unwatched `ownerless: true` row; UNWATCH a watched
+ *  `ownerless: false` row (hand back to its owner); REPORT-DRAFT an `ownerlessDraft` row once per head. A null
+ *  `ownerless` is left as it is. Pure. (skill-creator review 2026-12-12, pr-sentinel finding 10) */
+export function boardActs(rows, watched = new Set(), sent = new Set()) {
+  const acts = [];
+  for (const r of rows || []) {
+    const sha8 = String(r.sha || "").slice(0, 8);
+    if (r.ownerlessDraft) {
+      if (!sent.has(`${r.number} ${sha8}`)) acts.push({ act: "REPORT-DRAFT", number: r.number, sha8,
+        line: `SENTINEL #${r.number} ${sha8}: ownerless draft (owner ${r.ownerlessDraft}) ci=${r.ci || "?"}` });
+    } else if (r.ownerless === true && !watched.has(r.number)) acts.push({ act: "SUBSCRIBE", number: r.number, sha8, line: `SUBSCRIBE #${r.number} ${sha8} ci=${r.ci || "?"}` });
+    else if (r.ownerless === false && watched.has(r.number)) acts.push({ act: "UNWATCH", number: r.number, sha8, line: `SENTINEL #${r.number} handed to ${r.owner || "?"}` });
+  }
+  return acts;
+}
+
+/** `#<n> <sha8>` lines → Set of `<n> <sha8>`. Pure. */
+export const sentDrafts = (text) => new Set(String(text || "").split("\n").map((l) => /^#?(\d+)\s+([0-9a-f]{7,40})/i.exec(l.trim()))
+  .filter(Boolean).map((m) => `${m[1]} ${m[2].slice(0, 8).toLowerCase()}`));
+
+function boardMain(F, { log, readFile }) {
+  let board, watched = new Set(), sent = new Set();
+  try { board = JSON.parse(readFile(F.flag("--board"))); } catch (e) { log(`--board ${F.flag("--board")}: ${e.code || e.message}\n${USAGE}`); return 2; }
+  const wf = F.flag("--watch-file"), df = F.flag("--drafts");
+  try { if (wf) watched = new Set(watchFileNumbers(readFile(wf))); } catch (e) { if (e.code !== "ENOENT") { log(`--watch-file ${wf}: ${e.code || e.message}`); return 2; } }
+  try { if (df) sent = sentDrafts(readFile(df)); } catch (e) { if (e.code !== "ENOENT") { log(`--drafts ${df}: ${e.code || e.message}`); return 2; } }
+  const acts = boardActs(board.rows, watched, sent);
+  if (F.has("--json")) log(JSON.stringify({ acts }, null, 1));
+  else { acts.forEach((a) => log(a.line)); log(`= board ${acts.length} act(s) over ${(board.rows || []).length} rows, ${watched.size} watched`); }
+  return 0;
 }
 
 /** `= ci passed (…) sha=…` → "passed"; `= ci none-yet — …` → "none-yet"; no `= ci` line → "unknown". Pure. */
@@ -72,6 +108,7 @@ export async function main(argv, { log = console.log, request = api, readFile = 
   let F;
   try { F = makeFlags(argv, KNOWN_FLAGS); } catch (e) { if (!(e instanceof CliArgError)) throw e; log(`${e.message}\n${USAGE}`); return 2; }
   if (F.has("--help")) { log(USAGE); return 0; }
+  if (F.has("--board")) return boardMain(F, { log, readFile });
   const wf = F.flag("--watch-file");
   if (F.has("--watch-file") && !wf) { log(`--watch-file needs a file\n${USAGE}`); return 2; }
   const fileArg = argv.indexOf("--watch-file");

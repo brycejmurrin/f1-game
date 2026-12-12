@@ -5,14 +5,12 @@ description: "Use when poking the live game in Chrome through the DevTools MCP (
 
 # Probing the live game with the Chrome MCP
 
-One MCP server sits alongside the Playwright suite for live poking:
-**chrome-devtools** (working tree, canvas-visible, WebGPU flags
-from `tools/lib/webgpu-chrome-args.cjs`). Tool names differ by client: Claude
-Code attaches them as `mcp__chrome-devtools__<tool>` (e.g.
-`mcp__chrome-devtools__evaluate_script`); the probe-mcp.py CLI and the apex
-docs call the same tools `chrome_<tool>` (`chrome_click` = `click`). `tools/mcp/probe-mcp.py` is a CLI (not
+**chrome-devtools** is the live-poking MCP: the working tree, canvas visible, WebGPU flags
+from `tools/lib/webgpu-chrome-args.cjs`. Claude Code attaches its tools as
+`mcp__chrome-devtools__<tool>` (e.g. `mcp__chrome-devtools__evaluate_script`); the probe-mcp.py CLI and the apex
+docs call them `chrome_<tool>` (`chrome_click` = `click`). `tools/mcp/probe-mcp.py` is a CLI (not
 MCP-attached since 2026-09) whose `chrome-start` daemon keeps ONE Chromium alive across `call`s.
-Page-scoped calls take a `pageId` (chrome.md §pageId and frame hooks); the deployed site is **deploy-research**.
+Page-scoped calls take a `pageId` (chrome.md §pageId and frame hooks).
 
 **Pick one client:** use the attached `mcp__chrome-devtools__*` tools when the session lists them;
 otherwise use one persistent CLI daemon, then `call`. `chrome-start` requires
@@ -57,12 +55,10 @@ initialised, not broken.
 Heap/CPU while a **js-debugger** session is attached to that page → its `debugger_profile` (one owner per page).
 
 If this session's host catalog is empty, use `./tools/mcp/apex-tools-mcp.sh call` or the
-daemon above (MCP config files: `docs/AGENT-SURFACE.md`).
-
-Wrap map (apex-tools vs this skill vs deploy-research vs playwright-official):
-`docs/AGENT-SURFACE.md`. Never run **playwright-official** (`browser_*`) beside this Chrome;
-github.io is unreachable from any container browser ([web-egress.md](references/web-egress.md)).
-Deep playbook: `docs/research/CHROME-DEVTOOLS-MCP.md`.
+daemon above. Which tool owns what (apex-tools, this skill, deploy-research, playwright-official) and the MCP
+config files: `docs/AGENT-SURFACE.md`; deep playbook: `docs/research/CHROME-DEVTOOLS-MCP.md`. Never run
+**playwright-official** (`browser_*`) beside this Chrome. The deployed site is **deploy-research**'s:
+github.io is unreachable from a container browser ([web-egress.md](references/web-egress.md)).
 
 ## Hard rules (always)
 
@@ -70,18 +66,18 @@ Deep playbook: `docs/research/CHROME-DEVTOOLS-MCP.md`.
    then `chrome-stop`, then check CPU (`tools/ci/test-bg.mjs` and `chrome-start` refuse each
    other; `mcp-browser-guard.sh` refuses opening attached `chrome_*` tools beside a live
    run, but nothing sees a page left open, so close it yourself); see [`references/traps.md`](references/traps.md) (chrome / camera / scene slices).
-2. **`snapCam()` after `jump()`/`park()` only** — never after `orbit()`/`view()`.
+2. **`snapCam()` after `jump()`/`park()` only** — `orbit()`/`view()` and the other free-cam calls set a
+   camera that `snapCam()` cancels, so the shot lands somewhere else ([traps-camera.md](references/traps-camera.md)).
 3. SwiftShader WebGPU **executes**; pixels come from the soft-present blit, never the
    hidden swapchain: `await __apex.awaitPresent()` in a live session, or
    `node tools/gfx/gfx-probe.mjs --backend webgpu <track>` (TLX: `--backend three`).
-   Never call `getCurrentTexture()` on software adapters. Commands and traps:
-   [`references/renderer.md`](references/renderer.md).
+   Never call `getCurrentTexture()` on software adapters. Commands, probe flags (`--backend`, secure context,
+   `gfxBound`) and traps: [`references/renderer.md`](references/renderer.md).
 4. **Image budget** — [playwright-probe recipes §Galleries and image budget](../playwright-probe/references/recipes.md#galleries-and-image-budget) (one copy).
 
 Other clients: `mcp-cli.mjs probe --backend …` for batched renderer recipes;
 `tools/mcp/cdmcp-cli.py` for lighting/shot recipes. Do not start a second Chrome client
-beside an active Playwright run. UI matrix → `tools/ui/layout-audit.mjs` (not the archived
-`ui-readable-survey-mcp.py`).
+beside an active Playwright run. UI matrix → `tools/ui/layout-audit.mjs`.
 
 ## Load on demand
 
@@ -97,5 +93,4 @@ beside an active Playwright run. UI matrix → `tools/ui/layout-audit.mjs` (not 
 - Offline capability checks → [`references/offline.md`](references/offline.md).
 - The complete recipe index → [`references/recipes.md`](references/recipes.md).
 - Boot evidence (a backend unit test is not proof it runs) → `docs/ARCHITECTURE.md` §Boot evidence.
-- Renderer probe flags (`--backend`, secure context, `gfxBound`) →
-  [`references/renderer.md`](references/renderer.md).
+

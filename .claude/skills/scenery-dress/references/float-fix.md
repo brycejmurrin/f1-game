@@ -8,7 +8,7 @@
    (the line may be a helper lambda: read its caller).
 2. Read the call in `js/circuits/scenery/<id>.js` (grep the helper name at that frac).
 3. Footing: `place`/`prop`/`anchor` use raycast terrain, else `groundYAt`; `grandstandEx`
-   (`js/track/scenery/nature.js`) seats its shell with `groundYAt(k, gap + offset)` at the stand's CENTRE node,
+   (`js/track/scenery/stands.js`) seats its shell with `groundYAt(k, gap + offset)` at the stand's CENTRE node,
    so a long stand on a cross-slope or a crest does not follow the ground. Try a smaller `gap` or `len`,
    split into two stands, or `anchor()` + `c[1]`.
    **A floating `forestEdge` treeline is different:** the call is DEFERRED (`nature.js` pushes it to

@@ -20,9 +20,7 @@ edits stay with the owning source files.
 - Presets are starting points
 - Fast iteration
 - Multi-team
-- BEFORE pack — fetch, do not recapture
-- When NOT to use
-- Offline preflight
+- Also see
 The garage is where room occlusion, wall crests and lighting get a vote.
 Use subject stations for equipment/layout; use **lit, foreshortened** views
 after flat-atlas placement when reviewing paint.
@@ -102,30 +100,7 @@ per-team rollup contact sheet of `--rollup-view`;
 `--full-views` shoots every camera for every team. `--resume` skips teams that
 already have their first frame in `--out`; `--reset` clears it.
 
-## BEFORE pack — fetch, do not recapture
+## Also see
 
-For a car/garage change, download the ship pack instead of shooting the
-11-team grid here:
-
-```sh
-node tools/garage-angles-fetch.mjs --out artifacts/garage-before
-```
-
-`Garage before` (`.github/workflows/garage-before.yml`, which holds the
-shards, views, runner and schedule) captures on a schedule when the watched
-paths moved (or on dispatch), so the newest pack may trail ship; the fetch
-prints how stale it is. Recapture only the AFTER angles you changed.
-
-
-## When NOT to use
-
-- Placement-only questions → `spine-station.mjs` first.
-- Isolated car geometry with no garage shell → `render-car.mjs`.
-- Live poking / console → mcp-probe skill, not this batch tool.
-
-## Offline preflight
-
-`--plan --reset` validates and reports the capture plan before output reset or
-creation. It must preserve existing artifacts. Design field names, enums and
-part ids are validated in Node; availability is reported per team. Invalid
-designs fail before Chromium boot. Review that plan before a parent-owned run.
+- BEFORE pack, fetch not recapture → [before-pack.md](before-pack.md)
+- Pre-run checks, offline `--plan --reset`, routing to other tools → [shot-cli.md](shot-cli.md)
