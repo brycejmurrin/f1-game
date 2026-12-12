@@ -705,3 +705,14 @@ test("foreign compact merges preserve compatible winners, stamps and pending ret
     else assert.deepEqual(JSON.parse(JSON.stringify(loaded._t.snapshot())), JSON.parse(local));
   }
 });
+
+test("a stored tape decodes once across repeated setTrack on the same packed entry (#11368)", () => {
+  const session = createHarness();
+  session.InputGhost.setTrack("monza");
+  assert.equal(driveLap(session.InputGhost, 60, 42), true);
+  session.InputGhost.flush();
+  const { InputGhost: IG } = createHarness({ store: session.disk });
+  for (let i = 0; i < 4; i++) { IG.setTrack("monza"); assert.equal(IG.bestTime(), 42); }
+  assert.equal(IG._t.unpacks(), 1, "one base64 decode for four loads of the same tape");
+  assert.equal(IG._t.steps(), 60);
+});
