@@ -66,9 +66,12 @@ export function plan(circuit, baseSha, surveyorBranch, wt) {
 
 function main() {
   const argv = process.argv.slice(2);
-  const flags = new Set(argv.filter((a) => a.startsWith("--")));
-  const [id, base, branch] = argv.filter((a) => !a.startsWith("--"));
-  const unknown = [...flags].filter((f) => !["--dry-run", "--keep-worktree", "--help"].includes(f));
+  // `-h` is a flag too, so it reaches the usage path as help (#11442); any other single-dash
+  // token stays positional for the safe-ref check to refuse by name.
+  const isFlag = (a) => a.startsWith("--") || a === "-h";
+  const flags = new Set(argv.filter(isFlag));
+  const [id, base, branch] = argv.filter((a) => !isFlag(a));
+  const unknown = [...flags].filter((f) => !["--dry-run", "--keep-worktree", "--help", "-h"].includes(f));
   if (unknown.length) {
     console.error(`merge-surveyor: unknown option ${unknown.join(" ")}`);
     process.exit(2);

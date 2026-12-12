@@ -1899,6 +1899,7 @@
     "tests/unit/track-build-vm-release.test.mjs",
     "tests/unit/track-build-wait.test.mjs",
     "tests/unit/track-centerline-seam.test.mjs",
+    "tests/unit/track-cli-exits.test.mjs",
     "// js/track/core/def.js (TrackDef) is the ONE raw-def → LIST-entry path for the",
     "// 52 shipped circuits and the designer's runtime defs: a golden hash per",
     "// circuit (metadata + materialised points) pins the extraction byte-for-byte.",

@@ -109,5 +109,21 @@ function main(write, only) {
   else console.log(`\n${changed} circuit file(s) would change (--write to apply)`);
 }
 
-main(process.argv.includes("--write"),
-     process.argv.slice(2).filter((a) => !a.startsWith("--")));
+/** Exit 2 on an id the roster does not hold: a typo would otherwise match nothing
+ * and exit 0 having done nothing (#11442). */
+function cli(argv) {
+  const only = argv.filter((a) => !a.startsWith("--"));
+  if (only.length) {
+    const known = new Set(buildContext().LIST.map((d) => d.id));
+    const bad = only.filter((id) => !known.has(id));
+    if (bad.length) {
+      console.error(`rotate-markings: unknown circuit id(s): ${bad.join(" ")} (not in Tracks.LIST)`);
+      return 2;
+    }
+  }
+  main(argv.includes("--write"), only);
+  return 0;
+}
+
+if (require.main === module) process.exitCode = cli(process.argv.slice(2));
+module.exports = { main, cli };
