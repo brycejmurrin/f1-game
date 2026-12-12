@@ -2,7 +2,7 @@
  * / grip-circle / Fy / yaw integrate carve (carve-headroom Slice A, 2026-09-30).
  * Pins what characterization cannot see alone:
  *
- *   - MODULE SURFACE. create(G) returns step + tyreSat; missing the extract
+ *   - MODULE SURFACE. create(G) returns step (tyreSat is module-level); missing the extract
  *     leaves game.js calling an undefined PlayerForces (this test fails first).
  *   - tyreSat SIGN. Lateral force opposes slip (negative of mu·curve); a sign
  *     flip is a silent invert of the whole player model.
@@ -56,7 +56,7 @@ function load(legacyRearCue = false) {
   };
 }
 
-test("PlayerForces.create exposes step and tyreSat", () => {
+test("PlayerForces.create exposes step; tyreSat is a module export", () => {
   const { PlayerForces } = load();
   assert.equal(typeof PlayerForces, "object");
   assert.equal(typeof PlayerForces.create, "function");
@@ -67,7 +67,7 @@ test("PlayerForces.create exposes step and tyreSat", () => {
   };
   const api = PlayerForces.create(G);
   assert.equal(typeof api.step, "function");
-  assert.equal(typeof api.tyreSat, "function");
+  assert.equal(api.tyreSat, undefined, "tyreSat is a module export only: no instance reader (#11251 H13)");
 });
 
 test("recoverBlocked refuses RECOVER in the pit lane or box (M42, #3978)", () => {

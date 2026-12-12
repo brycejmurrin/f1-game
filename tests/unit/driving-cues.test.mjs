@@ -10,11 +10,16 @@ import vm from "node:vm";
 import { ROOT } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { seedGameAudioSignalBridge } from "../helpers/game-audio-signal-bridge.mjs";
+import { PhysicsConsts } from "../helpers/physics-consts.mjs";
 
 const SRC = fs.readFileSync(path.join(ROOT, "js/audio/driving-cues.js"), "utf8");
 // The audible gate lives on RadioVoice.audioOn (#7934 member 7): load the real
 // one into each rig's context so it reads that rig's GameAudio double.
 const RV_SRC = ["js/audio/radio-fx.js", "js/audio/radio-voice.js"].map((f) => [f, fs.readFileSync(path.join(ROOT, f), "utf8")]);
+// The urgency maths lives in BrakeCue only (#11251 H15): the rigs' BrakeCue doubles carry the REAL urgencyOf.
+const BC_CTX = { window: {}, PhysicsConsts, performance: { now: () => 0 }, M4: { clamp: (v, a, b) => (v < a ? a : v > b ? b : v) } };
+vm.runInNewContext(fs.readFileSync(path.join(ROOT, "js/physics/brake-cue.js"), "utf8").replace(/^const\b/gm, "var"), BC_CTX, { filename: absSrc("js/physics/brake-cue.js") });
+const urgencyOf = BC_CTX.BrakeCue.urgencyOf;
 function withRV(ctx) { for (const [f, src] of RV_SRC) vm.runInNewContext(src, ctx, { filename: absSrc(f) }); return ctx; }
 
 function load() {
@@ -34,7 +39,7 @@ function load() {
         return 0.001;
       },
     },
-    BrakeCue: { on: () => false, debug: () => ({ urgency: 0 }) },
+    BrakeCue: { on: () => false, debug: () => ({ urgency: 0 }), urgencyOf },
     GameAudio: {
       driveBrakeTone() { ctx._brakeN = (ctx._brakeN || 0) + 1; },
       cornerCall(side) { ctx._calls = (ctx._calls || []).concat([side]); },
@@ -120,6 +125,19 @@ test("urgency is 0..1 only — never a brake command", () => {
   const { DrivingCues } = load();
   const u = DrivingCues.urgencyOf(70, 0.04, 40, 0, 22, 22);
   assert.ok(u >= 0 && u <= 1);
+});
+
+test("urgencyOf is BrakeCue's: no local copy of the maths, every call delegates (#11251 H15)", () => {
+  assert.equal(/function\s+(aeroCornerSpeed|urgencyOf)\b[^]*?Math\.sqrt/.test(SRC), false, "no copy of the corner-speed maths");
+  const ctx = load(); const calls = [];
+  ctx.BrakeCue.urgencyOf = (...a) => { calls.push(a); return 0.42; };
+  assert.equal(ctx.DrivingCues.urgencyOf(50, 0.02, 60, -3, 22, 21, 0.65, 70), 0.42);
+  assert.deepEqual(calls, [[50, 0.02, 60, -3, 22, 21, 0.65, 70]], "the inputs pass through unchanged");
+  const cue = ctx.DrivingCues.create({ state: "race", paused: false, soundOn: false, player: { s: 10, speed: 40 }, track: { total: 200 }, vTop: () => 72 });
+  cue.setLevel(6); calls.length = 0; cue.tick();
+  assert.ok(calls.length >= 4, "the tick's samples go through BrakeCue.urgencyOf");
+  delete ctx.BrakeCue.urgencyOf;
+  assert.equal(ctx.DrivingCues.urgencyOf(70, 0.04, 40, 0, 22, 22), 0, "no BrakeCue yet (LAZY_AUDIO before the race tier): no cue");
 });
 
 test("cornerSide maps +k to LEFT and -k to RIGHT", () => {
@@ -337,7 +355,7 @@ test("audio driving cues stay silent during a real-race WATCH (same gate as the 
         return 0.001;
       },
     },
-    BrakeCue: { on: () => false, debug: () => ({ urgency: 0 }) },
+    BrakeCue: { on: () => false, debug: () => ({ urgency: 0 }), urgencyOf },
     GameAudio: {
       assistPlaybackQuiet: () => ctx.RealRace.isWatch(),
       driveBrakeTone() { ctx._brakeN = (ctx._brakeN || 0) + 1; },
@@ -421,7 +439,7 @@ test("the predictive cue is asked whether it is busy only past the brake gate", 
   const run = (speed, s, cueU) => {
     const ctx = load();
     let asked = 0;
-    ctx.BrakeCue = { on: () => true, debug: () => { asked++; return { urgency: cueU }; } };
+    ctx.BrakeCue = { on: () => true, debug: () => { asked++; return { urgency: cueU }; }, urgencyOf };
     const G = {
       paused: false, state: "race", soundOn: true,
       player: { s, speed, axEstSm: 0, finished: false, retired: false },

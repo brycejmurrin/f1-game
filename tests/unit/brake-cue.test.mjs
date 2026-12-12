@@ -70,6 +70,8 @@ test("condition cues default ON (#2177), an explicit false turns them off, and s
   vm.runInNewContext(src, ctx);
   const cue = ctx.BrakeCue.create({ paused: false, state: "race", player: { speed: 40 }, track: { total: 1000 } });
   assert.equal(cue.debug().conditionAware, true, "an unset key is the calibrated default");
+  assert.deepEqual([cue.fromSlider, cue.urgencyOf], [undefined, undefined], "pure helpers are module exports only (#11251 H14)");
+  assert.equal(typeof ctx.BrakeCue.fromSlider, "function"); assert.equal(typeof ctx.BrakeCue.urgencyOf, "function");
   const store = (v) => ({ get: (k, d) => (k === "conditionCues" && v !== undefined ? v : d) });
   assert.equal(ctx.BrakeCue.create({ store: store(false) }).debug().conditionAware, false, "the checkbox turns it off");
   assert.equal(ctx.BrakeCue.create({ store: store(undefined) }).debug().conditionAware, true);
@@ -169,8 +171,8 @@ test("tick ON: paused, off-race and finished cars are silent", () => {
   }
 });
 
-test("BrakeCue.urgencyOf and DrivingCues.urgencyOf are the same function of their inputs", () => {
-  const cx = { window: { PhysicsConsts }, PhysicsConsts, M4: { clamp: (v, a, b) => Math.max(a, Math.min(b, v)) }, performance: { now: () => 0 } };
+test("DrivingCues.urgencyOf reads BrakeCue.urgencyOf: one function, no parity copy (#11251 H15)", () => {
+  const cx = { window: { PhysicsConsts }, PhysicsConsts, BrakeCue, M4: { clamp: (v, a, b) => Math.max(a, Math.min(b, v)) }, performance: { now: () => 0 } };
   vm.runInNewContext(fs.readFileSync(path.join(ROOT, "js/audio/driving-cues.js"), "utf8"), cx, { filename: absSrc("js/audio/driving-cues.js") });
   const DC = vm.runInNewContext("DrivingCues", cx);
   let checked = 0;
