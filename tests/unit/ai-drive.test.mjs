@@ -109,6 +109,19 @@ test("indexed look windows preserve every brake decision and repeated-addition d
   }
 });
 
+// #11366 R3: brakeTarget's staging columns grow geometrically — a rising n
+// regrows O(log n) times, never once per new high past 64.
+test("btCols grows at most O(log n) times for a rising n", () => {
+  let regrows = 0, prev = A._t.btCols(1)[0];
+  for (let n = 1; n <= 5000; n++) {
+    const cols = A._t.btCols(n);
+    assert.equal(cols.length, 4);
+    for (const c of cols) assert.ok(c.length >= n, `column holds n=${n}`);
+    if (cols[0] !== prev) { regrows++; prev = cols[0]; }
+  }
+  assert.ok(regrows <= Math.ceil(Math.log2(5000 / 64)) + 1, `regrows ${regrows}`);
+});
+
 test("brakeTarget: a cached bank grip and the distance-term skip change no result (PERF-HUNT-4 B-F4)", () => {
   // The pooled sample carries mu = bankGrip(bank) (game.js caches it per node in c._lk); a hand-built one may not.
   // The loop skips a sample whose distance term alone reaches the tightest budget so far — exact, and with

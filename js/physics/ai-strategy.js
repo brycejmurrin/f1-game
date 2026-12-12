@@ -417,6 +417,7 @@ const AiStrategy = (function () {
   }
   return {
     bindTraits,
+    // degCost, splitStints: test-pinned (#11366), no game caller
     tyreClass, tyrePace, degCost, splitStints, stintPlan, compoundFor, strategyTemper, tasteRoll, wornPays, treadPays, pitNow,
     cautionWindow, cautionReach, rivalReach,
     STRAT: { MAX_STOPS, CLASSES, CAUTION_REACH, UNDERCUT_REACH, UNDERCUT_LAPS, UNDERCUT_MIN_WEAR, STUCK_GAP_S, STUCK_LAPS, COVER_GAP_S, REPLAN_GAP, TEMPER, DEG_LIN, DEG_CLIFF, GRIP_TO_LAP, FUEL_WEAR, PIT_LOSS_FALLBACK, TASTE_BIAS, TASTE_SOFTEN, MIN_STINT, ONE_SET_LAPS },
