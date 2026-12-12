@@ -1466,7 +1466,7 @@ test("truncation is reported rather than hidden", async () => {
   assert.equal(s.props.length, 3);
   gt(s.truncated, 0);
   assert.equal(s.truncated, s.counts.inRadius - 3);
-  lte(calls, 6, `Tracks.project ran ${calls}x for 3 props + 3 lamps`);
+  lte(calls, s.props.length + s.lamps.length);   // one projection per kept row, none for the rest
   const pl = g.G.player;
   const want = g.G.track.props.list.map((p, i) => ({ i, d2: (p.x - pl.px) ** 2 + (p.z - pl.pz) ** 2 }))
     .filter((r) => r.d2 <= 300 * 300).sort((a, b) => a.d2 - b.d2 || a.i - b.i).slice(0, 3)
