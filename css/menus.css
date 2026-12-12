@@ -35,8 +35,7 @@
   #menu-retention .bigbtn {
     flex-direction: row;
     align-items: center;
-    gap: 0.45em;
-    padding-inline: calc(var(--gap) * 0.75);
+    gap: 0.15em;
   }
   #menu-retention .bigbtn .btn-ico { margin: 0; flex: none; }
   #menu-retention .bigbtn > span { max-width: 100%; min-width: 0; }
@@ -663,5 +662,4 @@ html[data-home-live] :where(body[data-shape="wide"]:not([data-density="compact"]
 /* #8977 Learn index: last doors clear BACK. */
 #learn > .sheet:not([data-lesson]) > .sheet-body{padding-bottom:calc(var(--tap)*2 + var(--pad));scroll-padding-bottom:calc(var(--tap)*2 + var(--pad) + var(--safe-b));}
 #learn > .sheet:is([data-shape="tall"]):not([data-lesson]) > .sheet-foot{position:sticky;bottom:0;z-index:2;padding-bottom:calc(var(--pad)*.22 + var(--safe-b));}
-#overlay .bigbtn.alt { background: light-dark(color-mix(in oklab, var(--carbon) 76%, var(--bg)), var(--plate)); border-color: var(--plate-line); }
 }

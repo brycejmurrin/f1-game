@@ -262,7 +262,7 @@ p, .adv-help, .as-note, .dh-race-sub, .dh-error-msg { text-wrap: pretty; }
   padding: calc(var(--pad) * 0.25) var(--pad) calc(var(--pad) * 0.5);
 }
 .sheet-foot {
-  display: flex; align-items: stretch; gap: var(--gap);
+  display: flex; align-items: center; gap: var(--gap);
   /* Wrap when buttons overflow: sheets clip overflow, so a non-wrapping foot
      can hide actions (garage BACK at 55%, select START in portrait 150%). */
   flex-wrap: wrap;
@@ -328,12 +328,9 @@ p, .adv-help, .as-note, .dh-race-sub, .dh-error-msg { text-wrap: pretty; }
   .sheet:has(> .sheet-foot > :is(button, a):only-child):not(:has(> :nth-child(4 of :not(nav)))) > .sheet-head { grid-column: 1; grid-row: 1; }
   .sheet:has(> .sheet-foot > :is(button, a):only-child):not(:has(> :nth-child(4 of :not(nav)))) > .sheet-body { grid-column: 1 / -1; grid-row: 2; }
   .sheet:has(> .sheet-foot > :is(button, a):only-child):not(:has(> :nth-child(4 of :not(nav)))) > .sheet-foot {
-    grid-column: 2; grid-row: 1; align-self: stretch; align-items: center;
-    padding: calc(var(--pad) * 0.25) var(--pad) calc(var(--pad) * 0.25) 0;
-    background: var(--grad-head); box-shadow: inset 0 -1px 0 var(--plate-line);
-  }
-  .sheet:has(> .sheet-foot > :is(button, a):only-child):not(:has(> :nth-child(4 of :not(nav)))) > .sheet-foot > :is(button, a) {
-    transform: none; min-height: max(36px, calc(var(--tap) * 0.85));
+    grid-column: 2; grid-row: 1; align-self: stretch;
+    padding: calc(var(--pad) * 0.3) var(--pad) calc(var(--pad) * 0.3) 0;
+    background: none; box-shadow: none;
   }
   .sheet:has(> .sheet-foot > :is(button, a):only-child):not(:has(> :nth-child(4 of :not(nav)))) > .sheet-foot::before { content: none; }
 }

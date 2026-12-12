@@ -632,9 +632,6 @@
     padding: 0; background: none; border-radius: 0;
   }
   #sel-inner[data-density="compact"]:not([data-shape="tall"]) #sel-preview-meta { display: none; }
-  #sel-inner[data-density="compact"]:not([data-shape="tall"]) #sel-hero-cap {
-    top: 50%; transform: translateY(-50%); right: calc(var(--pad) + 11.5rem);
-  }
 }
 /* PORTRAIT PHONE: THE ACTION BAR WAS A THIRD OF THE SHEET. MEASURED
    (layout-audit, ios-iphone-portrait 393x659, 2026-10-05, tip a7d27757f):

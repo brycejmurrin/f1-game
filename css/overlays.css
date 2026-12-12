@@ -2017,25 +2017,4 @@ body[data-density="compact"] #ceremony-podium .sheet-foot { margin-top: calc(var
    max() leaves UI SIZE 75 % and up as it was; --fs-floor is 12 / --ui-scale. */
 @layer base {
   #pausemenu .sheet-body > button { font-size: max(1em, var(--fs-floor)); }
-/* Reusable dark-surface scope for 3D/photo overlays (#sel-hero, #carsetup, etc.) */
-[data-media-surface="dark"] {
-  color-scheme: dark;
-  --bg: #0c0c14;
-  --carbon: #15151E;
-  --text: #f6f6f9;
-  --dim: #bdbdca;
-  --panel: color-mix(in oklab, #fff 5%, color-mix(in oklab, var(--carbon) 88%, transparent));
-  --plate: var(--media-pill-bg);
-  --plate-strong: var(--carbon);
-  --plate-line: rgba(255, 255, 255, 0.22);
-  --card-line: var(--wash-active);
-  color: var(--text);
-}
-#sel-hero::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: var(--media-scrim-bottom);
-}
 }

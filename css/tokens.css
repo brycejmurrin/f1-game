@@ -893,8 +893,6 @@ body:not(.desktop) {
   --wash-hover: color-mix(in oklab, var(--text) 11%, transparent);
   --wash-active: color-mix(in oklab, var(--text) 16%, transparent);
   --sheet-foot-bg: var(--carbon);
-  --media-scrim-bottom: linear-gradient(180deg, transparent 28%, rgba(6, 6, 12, 0.86) 100%);
-  --media-pill-bg: rgba(12, 12, 20, 0.78);
 }
 :root[data-ui-theme="system"] { color-scheme: dark light; }
 /* ---- APPEARANCE: text size + high contrast (js/ui/appearance-opts.js) ----

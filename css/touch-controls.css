@@ -566,7 +566,7 @@ body.steer-touch #btn-brake { bottom: calc(16px + var(--sab)); }
      a real car and where a thumb expects them: brake above gas, up above down.
      Steer and the three taps are ROWS. */
   body:not(.desktop) .dock-grp,
-  body.desktop .dock .dock-grp { display: flex; gap: max(var(--gap), calc(var(--tap) * 0.22)); pointer-events: auto; }
+  body.desktop .dock .dock-grp { display: flex; gap: calc(var(--gap) * 2 / 3); pointer-events: auto; }
   body:not(.desktop) .dock-grp.col,
   body.desktop .dock .dock-grp.col { flex-direction: column; align-items: center; }
   body:not(.desktop) .dock-grp.row,
@@ -697,7 +697,7 @@ body.steer-touch #btn-brake { bottom: calc(16px + var(--sab)); }
      vertical room is the scarce axis, and a 740x360 Android is 15px shorter
      than the SE yet took the 54/72 sizes (67/90 painted), which fitHud then
      had to cap back (hud-mock 2026-10-14: 9.7px pedal labels at HUD 150%). */
-  @media (max-width: 700px), (max-height: 430px) {
+  @media (max-width: 700px), (max-height: 380px) {
     :root { --hud-btn-floor: 0.92; }   /* 48px taps paint 44 */
     /* Same HUD-axis floor as the base dock values above. */
     body:not(.desktop) .dock,
@@ -1026,7 +1026,7 @@ body[data-hud-panel-layout~="pause-square"] #pausebtn { border-radius: 0; }
     font-size: max(var(--touch-label-floor), calc(var(--fs-micro) * var(--hud-btn-z))); }
 }
 /* On the measured iPhone profile, the top chrome is above the island. */
-:root:is([data-hud-island="left"], [data-hud-island="right"], [data-hud-island="shared"]) { --hud-island-chrome-inset: max(16px, var(--sar)); }
+:root:is([data-hud-island="left"], [data-hud-island="right"], [data-hud-island="shared"]) { --hud-island-chrome-inset: 16px; }
 @media (orientation: landscape) {
   :root[data-hud-island="safe"] { --hud-island-chrome-inset: max(10px, var(--sar)); }
 }
@@ -1192,7 +1192,7 @@ body.hud-hidden.desktop .touchbtn { display: none !important; }
 @media (hover: hover) and (pointer: fine) { #hud-restore:hover { opacity: 0.95; } }
 #hud-restore:active { opacity: 0.95; }
 body.hud-hidden #hud-restore { display: block; }
-body.hud-hidden #pausebtn { right: calc(10px + var(--tap) + 8px + var(--sar)); opacity: 0.75; }
+body.hud-hidden #pausebtn { right: calc(10px + var(--tap) + 4px + var(--sar)); opacity: 0.75; }
 body.hud-hidden #hud-restore::after {
   content: "HUD HIDDEN · TAP EYE";
   position: absolute; right: 0; top: calc(100% + var(--gap) * 0.35);
