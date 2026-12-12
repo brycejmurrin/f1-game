@@ -21,7 +21,13 @@ const SceneryPits = (function () {
   // yielding after the wall and after each bay's pass; build() drains it. Every
   // yield sits between whole emissions into `out` (nothing half-written), and
   // the deferred boards / panels / crests still emit after the bays, in order.
+  // A phone empties the bay cache in a `finally`: build-run.js abandons a stale
+  // build with it.return(), and that must not keep the cache either (#11260 m1).
   function* buildSteps(ctx) {
+    try { return yield* complexSteps(ctx); }
+    finally { SceneryPitBays.clearLowTier(); }
+  }
+  function* complexSteps(ctx) {
     const { track, out, rawBox, rawEmit, upOf, bankOffsetAt, terrainYAt } = ctx;
     const p = track && track.pit;
     if (!p || !out) return { bays: 0, wall: false, lamps: 0 };
@@ -830,7 +836,6 @@ const SceneryPits = (function () {
     for (const q of crestsWanted) emitCrest(q[0], q[1], q[2], q[3]);
     if (signs.cells.length || signs.boards.length) track.pitSigns = signs;
     if (signal.quads.length) track.pitSignal = signal;
-    SceneryPitBays.clearLowTier();
     return { bays, wall: wallBuilt, lamps, entryLamps, signs: signs.cells.length, boards: signs.boards.length,
              panels: signs.panels.length, crests: signs.crests.length, ...(roof ? { roof } : {}) };
   }

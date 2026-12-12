@@ -401,6 +401,23 @@ test("the garage-bay cache holds typed arrays, places them identically, and a ph
   finally { c.sandbox.GLX.mobileTier = false; }
 });
 
+test("a phone build abandoned mid-pit-row with .return() keeps no bays either (#11260 m1)", () => {
+  // build-run.js abandons a stale paced build with it.return(); the clear sits in a finally.
+  const c = ctxOnce();
+  const Pits = vm.runInContext("SceneryPits", c.sandbox);
+  const def = Array.from(c.Tracks.LIST).find((d) => d.id === FULL);
+  c.sandbox.GLX.mobileTier = true;
+  try {
+    const it = c.Tracks.buildSteps(def);
+    let steps = 0;
+    // Step until the pit row has cached a bay (the generator is suspended inside SceneryPits.buildSteps).
+    while (Pits.bayCacheSize() === 0) { assert.equal(it.next().done, false, "the build reaches the pit row"); steps++; }
+    assert.ok(steps > 0 && Pits.bayCacheSize() > 0, "mid-build, a phone holds bays");
+    it.return();
+    assert.equal(Pits.bayCacheSize(), 0, "an abandoned phone build keeps nothing");
+  } finally { c.sandbox.GLX.mobileTier = false; c.trim(0); }
+});
+
 test("clearLowTier clears the bay cache when mobileTier is passed without GLX (#11030 G446)", () => {
   const ctx = vm.createContext({
     console, Math, Array, Object, Number, Map, Set, Float32Array, Float64Array,
