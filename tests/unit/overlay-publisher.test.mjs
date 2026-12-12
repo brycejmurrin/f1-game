@@ -426,3 +426,60 @@ test("an overlay kept open through a publisher restart keeps its feed: seq stays
   assert.ok(got[before].seq > floor, "the restarted publisher continues above the overlay's floor");
   assert.equal(got[before].full, true, "the resumed overlay gets a full frame first");
 });
+
+test("a loader that settles with no __apex is asked again on the next overlay hello, not every tick (#11347 P1)", async () => {
+  const { FakeChannel } = bus();
+  const loops = [];
+  const win = {};
+  let calls = 0;
+  let loader = () => { calls++; };              // lazy-bundles resolves a failed fetch: no __apex, no throw
+  const { Bridge } = load();
+  load({
+    document: { querySelector: () => null, getElementById: (id) => (id === "announce" ? { hidden: true, dataset: {}, classList: { contains: () => false } } : null) },
+    window: win, BroadcastChannel: FakeChannel,
+    GameMetrics: { agentLoader: () => loader },
+    setInterval: (fn) => { loops.push(fn); return loops.length; }, clearInterval() {},
+  });
+  const settle = () => new Promise((r) => setTimeout(r, 0));
+  const ov1 = Bridge.subscribe(() => {}, { BroadcastChannel: FakeChannel, timers: timers(), id: "ov-1" });
+  await settle();
+  assert.equal(calls, 1, "the first overlay asks the loader");
+  for (const fn of loops) fn();
+  for (const fn of loops) fn();
+  await settle();
+  assert.equal(calls, 1, "the tick does not retry a failed load at 4 Hz");
+  const ov2 = Bridge.subscribe(() => {}, { BroadcastChannel: FakeChannel, timers: timers(), id: "ov-2" });
+  await settle();
+  assert.equal(calls, 2, "a new overlay's hello asks the loader again");
+  ov1.close(); ov2.close();                      // the last overlay leaves: the publisher stops
+  Bridge.subscribe(() => {}, { BroadcastChannel: FakeChannel, timers: timers(), id: "ov-3" });
+  await settle();
+  assert.equal(calls, 3, "an overlay that restarts the publisher from 0 peers asks again too");
+  loader = () => { calls++; win.__apex = { field: () => FIELD, info: () => ({}), sectorState: () => null }; };
+  Bridge.subscribe(() => {}, { BroadcastChannel: FakeChannel, timers: timers(), id: "ov-4" });
+  await settle();
+  Bridge.subscribe(() => {}, { BroadcastChannel: FakeChannel, timers: timers(), id: "ov-5" });
+  await settle();
+  assert.equal(calls, 4, "a load that put __apex up is never asked again");
+});
+
+test("a tick whose peer expiry stops the publisher sends no patch after stop (#11347 P2)", () => {
+  const { Pub } = load();
+  const apex = { field: () => FIELD, info: () => ({ state: "race", track: "monza" }), sectorState: () => null };
+  let count = 1, pub = null;
+  const sent = [];
+  const bridge = {
+    id: "host-x", takeFresh: () => false, send: (p) => { sent.push(p); return true; },
+    // the real host's peers() runs report() → onPeers(0) → pub.stop() inside the tick
+    peers: () => { if (count === 0 && pub) { pub.stop(); } return count; },
+  };
+  pub = Pub.start({ bridge, apex: () => apex, document: null, teams: TEAMS, timers: timers() });
+  assert.ok(pub.tick(), "a live peer: the tick publishes");
+  const before = sent.length;
+  count = 0;
+  assert.equal(pub.tick(), null, "peers dropped to 0: the tick returns null");
+  assert.equal(sent.length, before, "no patch went out after stop");
+  count = 1;                                     // a stopped publisher stays silent even if peers() reads 1 again
+  assert.equal(pub.tick(), null);
+  assert.equal(sent.length, before);
+});
