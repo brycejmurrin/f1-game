@@ -25,16 +25,16 @@ auto-selects on, so a fold that leaves the vocabulary behind makes the workflow 
 | **ai-racecraft** | AI cars racing wrong (`js/physics/ai-*.js`) |
 | **asset-pack** | baked PBR materials, MAT layers, GLB models |
 | **audio-debug** | silence, engine pitch, sfx, music |
-| **career-mode** | DRIVER CAREER / MY TEAM saves, contracts, R&D |
+| **career-mode** | DRIVER CAREER / MY TEAM saves, contracts, R&D; the standalone Season screen (`references/season-screen.md`) |
 | **challenge** | `/challenge <pr>`: an adversarial read-only review of one PR (user-only) |
 | **check** | `/check`: one ≤ 6-line status — PR, CI, gate, live |
 | **check-changes** | which tests a change needs, the local floor, background runs, timeouts |
 | **code-nav** | a JS symbol through `apex-lsp`, not grep |
 | **css-play** | one menu/HUD element's styling, or a CSS restructure (`css/**`) |
 | **data-hub** | Data Hub tabs and the F1 data feeds |
-| **dispatcher** | how workers get launched: the orchestrator session, `create_session` briefs, `ready-sweep.mjs`, the Board; the PR sentinel (`references/pr-sentinel.md`) and the PR reviewer (`references/pr-reviewer.md`) roles |
-| **f1-animation-cameras** | camera and animation motion, replay cameras |
-| **game-feel** | shake, hit-stop, sparks, haptics — without changing physics |
+| **dispatcher** | how workers get launched: the orchestrator session, `create_session` briefs, `ready-sweep.mjs`, the Board; when a role is a session or a subagent; a fleet retro's numbers (`references/retro.md`, `retro-stats.mjs`) |
+| **f1-animation-cameras** | camera and animation motion, replay cameras; game feel: shake, hit-stop, sparks, haptics without changing physics (`references/game-feel.md`) |
+| **fleet** | the shared core of every launched session (session names, report lines, asks, OWNED, compaction) plus one page per role: PR sentinel, PR shepherd, sync, planner, hunter (`references/<role>.md`; agent twins `sentinel-pass`, `shepherd-pass`) |
 | **garage-parts-livery** | the GARAGE parts catalog, liveries, car meshes |
 | **gardener** | structure cleanup: duplication, coupling, a file to split; a survey files a tracking issue, a picked item becomes one carve PR |
 | **handoff** | `/handoff`: a paste-ready cold-start prompt; the cap |
@@ -44,17 +44,14 @@ auto-selects on, so a fold that leaves the vocabulary behind makes the workflow 
 | **mcp-probe** | poking the live game through the DevTools MCP |
 | **multiplayer-debug** | VS FRIEND, pairing, WebRTC, lobby |
 | **new-track** | adding a circuit or changing its layout (`js/circuits/**`); the TRACK DESIGNER |
-| **phone-bridge** | measuring live play on Bryce's iPhone through the issue bridge |
-| **phone-browser** | playing the working tree from a phone through the Grok connector |
+| **phone-bridge** | the game on Bryce's phone: live iPhone measurement through the issue bridge; playing the working tree from a phone through the Grok connector (`references/phone-browser.md`) |
 | **playwright-probe** | batch headless screenshots, evals, profiles, CAR STUDIO |
 | **pwa-cache-service-worker** | `sw.js`, `version.json`, the PWA manifest, stale shells |
 | **race-incidents-control** | debris, flags, VSC, safety car, retirements |
 | **race-weekend** | tyres, pit stops, strategy HUD, quali, weather, sporting rules |
 | **renderer-debug** | a wrong or black canvas on TLX/GLX/WGX (`js/render/**`) |
-| **retro** | a fleet retro's numbers: sync conflict replay, queue waits, train boarding, transcript tallies (`retro-stats.mjs`) |
 | **runtime-hunt** | a full session hunting bugs by RUNNING the game: perf/leak loops or scripted play, ranked note |
 | **scenery-dress** | track scenery: props, grandstands, barriers, `scenery(api)` |
-| **season-mode** | the standalone Season screen |
 | **ship** | `/ship`: push, draft PR, ready, land — a pointer at steward §Open / §Land (user-only) |
 | **slim-bloat** | files or docs too big: ratchets, dead code, unused CSS |
 | **steward** | you own a PR at any stage: lane, open, push, red, land, after land |

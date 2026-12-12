@@ -106,7 +106,7 @@ export function adoptedUnleased(body, comments, number) {
 /** Minutes a head commit or an owner comment keeps a non-Claude owner live (#10861). */
 export const OWNER_RECENT_MIN = 30;
 
-/** The one owner-liveness test for every host (#10861; steward lease.md §When to adopt, dispatcher pr-reviewer.md).
+/** The one owner-liveness test for every host (#10861; steward lease.md §When to adopt, skill fleet references/shepherd.md).
  *  Input: the Hand-off `owner`/`until` (handoffLease), the head commit's ISO time `headAt`, the PR's comments and, for
  *  a `cloud:` owner, its `get_session` status when the caller read it. → { host, verdict, why }: `live` when the lease
  *  `until` is ahead, or the head commit or an owner comment (one naming its id) is under OWNER_RECENT_MIN old, or a

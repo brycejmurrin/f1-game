@@ -17,12 +17,8 @@ hot-swap the stylesheet, screenshot. For cache behavior, read
   families, a screen layer, splitting `index.html`, class counts) →
   [references/restructure.md](references/restructure.md) first.
 
-Routing rule (the same in both descriptions): a visual tweak on a NAMED element (more padding on
-the pause chips, a bigger font) stays here; a screen that does not FIT or clips (short landscape
-phone, UI scale) → **ui-menu-a11y**, which owns the diagnosis and hands back this edit loop.
-Whole matrix → **survey-ui-matrix**.
-One Escape/a11y bug → **ui-menu-a11y**.
-Canvas / 3D → **playwright-probe**.
+A tweak on a NAMED element stays here; a screen that does not FIT or clips → **ui-menu-a11y** (it hands
+back this loop); the whole matrix → **survey-ui-matrix**; canvas / 3D → **playwright-probe**.
 
 ## Command
 
@@ -44,33 +40,22 @@ id) does it REPLACE the path, so give the whole route: settings DISPLAY panel =
 `--click "#mb-settings,#pm-open-display" --root "#pm-panel-display" --sel ".tune-row"`.
 Door and screen ids drift: read them from `--list` (catalog ids are a subset of
 `SCREENS` in `tools/ui/menu-screens.mjs`), not from this file.
-Every step here is a browser run (Chromium via harness.mjs): session only, never a
-subagent (AGENTS.md rule 10; no hook names this CLI, but `launchChromium` throws under `APEX_SUBAGENT`), never beside a Playwright group.
-`--help`/`--list` need none. The default viewport is a phone touch shape (`--help`);
-Bryce's own is `--viewport 852x393` — shoot that first. `--desktop` is the exception.
+Every step here is a browser run: session only, never a subagent (AGENTS.md rule 10;
+`launchChromium` throws under `APEX_SUBAGENT`), never beside a Playwright group.
+`--help`/`--list` need none. The default is already Bryce's phone (852x393, touch);
+only `--desktop` (1280x720 mouse) or `--viewport WxH` changes it.
 
 Who owns a row (tune-row, set-row, the pause sheet and its chips): [references/loop.md §Who owns a row](references/loop.md#who-owns-a-row).
 An edit that changes nothing on screen: a LATER `@layer` or a more specific rule wins (loop.md §3).
 
 ## Hard don'ts
 
-1. **Hide `#game`.** A live canvas starves the compositor (survey-ui-matrix).
+1. **Hide `#game` before shooting.** A live canvas starves the compositor (survey-ui-matrix).
 2. **Open through the app's buttons**, never `hidden = false` on a dialog.
 3. **One browser at a time** — [mcp-probe traps](../mcp-probe/references/traps-chrome.md).
 4. **Do not run `layout-audit` per edit or for one screen.** That is the matrix: once, as a restructure's before-count only.
-5. **A change to TYPE METRICS invalidates a pixel golden — re-bless in the SAME
-   commit.** `tests/specs/menu-baseline.spec.js` holds the blessed PNGs (`ls tests/specs/menu-baseline.spec.js-snapshots`),
-   pixel-compared at a tight tolerance (the spec). A font-size, tracking, weight or
-   gap change relays text and blows that budget. CI group `baseline` proves it; which
-   sheets select it is code, not prose: `node tools/ci/pick-tests.mjs`. Never run the
-   spec locally (AGENTS.md rule 5). No PR run executes it: the nightly `baseline-trial` job does, on the
-   platform the goldens were captured on (SwiftShader; the spec header says why), so name it not-run in the PR.
-   A whole-group dispatch (`remote-group.mjs baseline --gl swiftshader`) is Bryce's opt-in.
-
-   No CI job writes goldens. On a red, download the shard's `playwright-artifacts-baseline-*`
-   artifact (`gh run download`), REVIEW each `-actual`/`-diff` PNG, never accept it blind,
-   copy only the moved `-actual` over its golden, commit it with the CSS, and ask for the group again (`needs-decision`).
-   Skipping the re-bless has left `menu-baseline` red on the deploy branch and blocked Pages.
+5. **A change to TYPE METRICS (font-size, tracking, weight, gap) invalidates a pixel golden: re-bless in the SAME
+   commit.** Read [references/baseline.md](references/baseline.md) first. Never run the spec locally (AGENTS.md rule 5).
 
 Live MCP session (already on localhost): `browser_resize` →
 `browser_evaluate` the `collectDomInfo` body from `css-play.mjs` →

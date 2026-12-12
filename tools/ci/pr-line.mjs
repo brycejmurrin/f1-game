@@ -7,6 +7,7 @@
 //   node tools/ci/pr-line.mjs 9444,9428 --files    # plus each PR's changed files (`+adds -dels path`)
 //   node tools/ci/pr-line.mjs 9444 --json          # json keys: { prs: [{ number, head, sha, ref, state, draft, merged, mergedAt, mergeCommit, mergeable, labels, title, watched?, files? }], sentinel?, errors }
 //   node tools/ci/pr-line.mjs --sentinel-block scratch/sentinel/watch.txt --session session_…   # the ```sentinel block to post (#10886)
+//   node tools/ci/pr-line.mjs --sentinel-block scratch/sentinel/watch.txt --session session_… --publish   # posts it on #1780 (gh-post)
 //
 // Why (bash-mining 2026-12-08, docs/notes/bash-mining-2026-12-08.md row 1): `gh api pulls/<n> --jq '<hand-written>'`
 // was the most repeated read in 40 sessions (120 calls, ~50 distinct jq programs for the same seven fields).
@@ -17,20 +18,22 @@
 // published list without it) or ` watched=?` (no list readable): #10886, Bryce 2026-12-10 22:27 PT, "I feel like we are
 // missing when some go red by archiving the owner without getting sentinel on it". The list is the newest ```sentinel
 // block on the Board (#1780) by a Board login, which the sentinel posts after each change to its subscriptions
-// (pr-sentinel.md §HOW 4c); it is read once per call (the issue, then its last page, then one page before it).
+// (skill fleet references/sentinel.md §HOW 4c); it is read once per call (the issue, then its last page, then one page before it).
 // Read-only. Exit: 0 every PR read, 2 usage, 3 at least one PR could not be read (the others still print).
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { api, prLine, fetchPr } from "./ci-watch.mjs";
 import { makeFlags, CliArgError } from "../lib/cli-args.mjs";
+import { main as ghPostMain } from "./gh-post.mjs";
 
-const KNOWN_FLAGS = ["--files", "--json", "--help", "--sentinel-block", "--session"];
+const KNOWN_FLAGS = ["--files", "--json", "--help", "--sentinel-block", "--session", "--publish", "--dry-run"];
 const USAGE = "usage: node tools/ci/pr-line.mjs <n>[,<n>…] [<n>…] [--files] [--json] | --sentinel-block <watch.txt> --session <session_…>\n" +
   "  <n>        PR numbers, space or comma separated (a leading # is fine); any state: draft, ready, merged, closed\n" +
   "  --files    also list each PR's changed files (`+adds -dels path`, first 100)\n" +
   "  --json     json keys: { prs: [{ number, head, sha, ref, state, draft, merged, mergedAt, mergeCommit, mergeable, labels, title, watched?, files? }], sentinel?, errors }\n" +
   "  an open PR's line ends watched=sentinel@<sha8> | watched=NONE | watched=? (the newest ```sentinel block on #1780)\n" +
   "  --sentinel-block  print the ```sentinel block for the sentinel's watch file (`#<n> <sha8>` per line), to post on #1780\n" +
+  "  --publish  with --sentinel-block: post that block on #1780 through gh-post (no redirect file); add --dry-run to only print it\n" +
   "exit: 0 ok, 2 usage, 3 a PR could not be read";
 
 /** `9444,9428 #9399` → [9444, 9428, 9399] (order kept, duplicates dropped) | null when a token is not a PR number. Pure. */
@@ -135,20 +138,24 @@ export function withWatch(text, state) {
   return i < 0 ? text + w : text.slice(0, i) + w + text.slice(i);
 }
 
-function blockMain(F, { log, read, now }) {
+function blockMain(F, { log, read, now, post }) {
   const file = F.flag("--sentinel-block"), session = F.flag("--session");
   if (!file || !/^(?:session|cse)_[A-Za-z0-9]{6,}$/.test(session || "")) { log(`--sentinel-block needs a watch file and --session <session_…>\n${USAGE}`); return 2; }
   let text;
   try { text = read(file); } catch (e) { text = e.code === "ENOENT" ? "" : null; if (text === null) { log(`${file}: ${e.message}`); return 2; } }
-  log(sentinelBlock(watchEntries(text), { session, at: now().toISOString().slice(0, 16) + "Z" }));
-  return 0;
+  const block = sentinelBlock(watchEntries(text), { session, at: now().toISOString().slice(0, 16) + "Z" });
+  if (!F.has("--publish")) { log(block); return 0; }
+  // --publish (skill-creator review 2026-12-12, PR sentinel finding 1): `> scratch/sentinel/block.md` failed in a fresh
+  // container (no scratch/sentinel/), losing the first publish; this hands the block to gh-post's main on stdin.
+  return ghPostMain(["--issue", String(BOARD_ISSUE), ...(F.has("--dry-run") ? ["--dry-run"] : [])],
+    { stdin: () => block, log, ...(post ? { post } : {}) });
 }
 
-export function main(argv, { log = console.log, request = api, read = (f) => readFileSync(f, "utf8"), now = () => new Date() } = {}) {
+export function main(argv, { log = console.log, request = api, read = (f) => readFileSync(f, "utf8"), now = () => new Date(), post = null } = {}) {
   let F;
   try { F = makeFlags(argv, KNOWN_FLAGS); } catch (e) { if (!(e instanceof CliArgError)) throw e; log(`${e.message}\n${USAGE}`); return 2; }
   if (F.has("--help")) { log(USAGE); return 0; }
-  if (F.has("--sentinel-block")) return blockMain(F, { log, read, now });
+  if (F.has("--sentinel-block")) return blockMain(F, { log, read, now, post });
   const nums = prNumbers(argv.filter((a) => !a.startsWith("--")));
   if (!nums || !nums.length) { log(`${nums ? "no PR number given" : "a PR number is digits (9444, #9444 or 9444,9428)"}\n${USAGE}`); return 2; }
   const prs = [], errors = [], text = [];

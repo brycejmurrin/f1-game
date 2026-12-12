@@ -22,7 +22,22 @@ import * as eslintScope from "eslint-scope";
 
 const [file, startS, endS, ...rest] = process.argv.slice(2);
 if (file === "--help" || file === "-h") {
-  console.log("usage: extract-module.mjs <file> <startLine> <endLine> [--mutable a,b] [--out f] [--g-out f]");
+  console.log("usage: extract-module.mjs <file> <startLine> <endLine> [--mutable a,b] [--out f] [--g-out f]\n" +
+    "       extract-module.mjs --rank <file> [--top N] [--json]   # whole top-level functions, fewest boundary crossings first");
+  process.exit(0);
+}
+if (file === "--rank") {
+  // --rank (skill-creator review 2026-12-12, slim-bloat): name×crossings per top-level function (tools/lib/function-crossings.mjs).
+  const { rankFunctions, rankLines } = await import("../lib/function-crossings.mjs");
+  const argv = process.argv.slice(3), ti = argv.indexOf("--top");
+  const target = argv.find((a, i) => !a.startsWith("--") && (ti < 0 || i !== ti + 1));
+  const top = ti >= 0 ? Number(argv[ti + 1]) : 40;
+  if (!target || !(top > 0)) { console.error("usage: extract-module.mjs --rank <file> [--top N] [--json]"); process.exit(1); }
+  let rows;
+  try { rows = rankFunctions(readFileSync(target, "utf8")); }
+  catch (e) { console.error(`--rank ${target}: ${e.message}`); process.exit(1); }
+  console.log(argv.includes("--json") ? JSON.stringify(rows.slice(0, top), null, 1)
+    : [...rankLines(rows, { top }), `= rank ${rows.length} top-level functions in ${target} (out = file-scope names used, in = references from the rest of the file)`].join("\n"));
   process.exit(0);
 }
 if (!file || !startS || !endS) {

@@ -1,9 +1,8 @@
 # AI pace (scripted vs catch-up)
 
-Loaded from the ai-racecraft SKILL.md when the complaint is the FIELD's overall pace or a
-rubber band, not how a car races.
-
-`js/physics/ai-band.js` owns the gap-to-player catch-up band. **Default is
+`js/physics/ai-pace.js` builds an AI car's vmax as named stages (scripted base, then the band stage); stage order is
+pinned by `ai-pace.test.mjs` and `ai-vmax-stage-trace-vm.test.mjs`. `js/physics/ai-band.js` owns the gap-to-player
+catch-up band. **Default is
 `scripted`**: vmax = `tierV × skill × DIFF.ai` (± `pacePhase`), no boost from
 the player's gap. Opt-in `catchup` restores the legacy reverse-only rubber
 band (`DIFF.band`, start + lapping gates). Setting: Race Settings › FIELD ›

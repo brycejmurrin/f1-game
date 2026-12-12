@@ -22,7 +22,7 @@ clone of `equivalent` — mesh only. **`FACTORY_PRESETS`** is the AI build: its
 mesh AND its `aeroLoad` / ERS deploy-regen (`factory-ai-setup.test.mjs`); only
 the stat `mods` are human-only. ERS/aero axes derive from the catalog
 (`ersProfile` / `aeroLoad`). Livery finish is
-`finish: "gloss" | "satin" | "chrome"` via `Car3D.FINISH_SURFACE`. Shark fin:
+`finish: "gloss"` (default) or any key of `Car3D.FINISH_SURFACE` (`js/car/car-materials.js`: satin, chrome, matte, carbon, brushed, pearl, …). Shark fin:
 `fin` (plate; authored as-is; unset = `c2` or contrast-derived under
 `finHandoff: "contrast"`) and `finArt` (authored as-is; unset clears the plate).
 Design colour fills on the sheet are gated: BAND (`spineTint`), SADDLE, FLANK

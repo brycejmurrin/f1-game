@@ -1,6 +1,5 @@
 # Ratings, ownership and the hot path
 
-Read from the ai-racecraft SKILL.md before tuning any `AiDrive` export.
 
 ## Owns vs stays in `game.js`
 

@@ -1,6 +1,6 @@
 ---
 name: js-debugger
-description: "Use when debugging JavaScript via js-debugger: conditional source breakpoints, stepping into/over, call frame scopes, locals, pause tokens, exception pauses, heap/CPU/hitch profiling. Not poking the live page → mcp-probe."
+description: "Use when debugging JavaScript via js-debugger: set a breakpoint, step through code, locals and call stack, pause on exceptions, heap/CPU/hitch profiling. Not poking the live page → mcp-probe."
 ---
 
 # Source debugging with the separate debugger MCP
@@ -17,12 +17,12 @@ Reuse the parent's authorized local Chrome page and dedicated debug profile.
 The debugger attaches; it never launches a browser. Browser setup and canvas
 inspection belong to `mcp-probe`.
 
-- Session only: `mcp-browser-guard.sh` refuses every `mcp__js-debugger__*` call
-  inside a subagent except the no-browser set (`debugger_node_test`, `output_read`, `debugger_targets`,
-  `debugger_state`, `debugger_wait`, `debugger_collect_status`: `JS_DEBUGGER_TREE` in
-  `.claude/hooks/mcp_browser_rules.py`) and two read-backs in read form only (`debugger_logpoint_read` without
-  `clear: true`; `debugger_exception_log` with `action: "read"`) (AGENTS.md rule 10). No hook covers the shell
-  wrapper: by that rule a subagent uses only its `list-tools` / `status` (references/setup.md).
+- Session only: `mcp-browser-guard.sh` refuses `mcp__js-debugger__*` in a subagent except the no-browser set
+  (`debugger_node_test`, `output_read`, `debugger_targets`, `debugger_state`, `debugger_wait`,
+  `debugger_collect_status`: `JS_DEBUGGER_TREE` in `.claude/hooks/mcp_browser_rules.py`) and two read-backs in read
+  form only (`debugger_logpoint_read` without `clear: true`; `debugger_exception_log` with `action: "read"`)
+  (AGENTS.md rule 10). No hook covers the shell wrapper: a subagent uses only its `list-tools` / `status`
+  (references/setup.md).
 - One browser at a time: never beside a Playwright test run, `playwright-official`
   `browser_*` or chrome-devtools. Attached here, profile with `debugger_profile`
   (cpu / heap / hitch; references/tools.md) instead of opening chrome-devtools.
@@ -43,13 +43,12 @@ Logpoints, exception logs, listener/instance counts, `debugger_run` side effects
   Which vm filenames bind, breakpoint cost and the hang-on-exit trap: `docs/TESTING.md` §Debug a Node test.
 - "Stop here and show me the locals" → `debugger_break {breakpoints, trigger}`: stack, cause and
   locals in one reply, paused with a token (or `resume:true`).
-- A `condition` is an expression evaluated IN the paused frame: write `c.speed`, not `speed`. A
-  condition that throws never pauses, and `debugger_break` just times out (its `timeoutMs`;
-  `list-tools` gives default and max), so dry-run it with `debugger_collect` (same expression as a logpoint) first on an attached page; on
-  `debugger_node_test` a throwing condition is just as silent (`hits: 0`, no error), so dry-run the probe with no
-  condition (or an expression-only probe) first.
+- A `condition` runs IN the paused frame (`c.speed`, not `speed`). One that throws never pauses: `debugger_break`
+  times out and `debugger_node_test` reports `hits: 0` with no error. Dry-run the expression first, as a
+  `debugger_collect` logpoint on a page, or a probe with no condition on a Node test.
   A per-car function (`updateCar` runs for every car, every tick) needs `c.isPlayer &&` (a VS FRIEND rival is also `c.human`); worked
   in-race example: [references/step-loop.md](references/step-loop.md) §Pause the player at a speed.
+- In-race pause at a dash speed: `node tools/mcp/js-debugger-break-recipe.mjs --fn updateCar --kph 80` prints the debugger_break JSON (line, kph/3.6 condition, headless race trigger).
 - "How often, with what values" on a running page → `debugger_collect {logpoints, trigger}`.
 - When the next step depends on what a pause shows: the step-by-step loop (targets → attach →
   source → breakpoint → run → state/token → control → resume), the in-race pause recipe and
@@ -68,16 +67,14 @@ broader scripts and page lifecycle; a timeout alone establishes neither a bug no
 Reload requires fresh script IDs and pause/object handles. Exact-URL
 breakpoints persist. Remove unused breakpoints with `debugger_remove_breakpoint`,
 then always `debugger_detach`; record `cleanupErrors` and any observed resume.
-For shell sessions, call `bash tools/mcp/js-debugger-mcp.sh call debugger_detach '{}'`,
-then stop the owned `serve-http` terminal with Ctrl-C (or SIGTERM to its recorded
-PID). Stop a browser launched here with `node tools/mcp/debug-chrome.mjs stop`;
-verify with `node tools/mcp/debug-chrome.mjs status` and daemon `status` (down is
-expected after shutdown). Never stop an inherited controller or browser.
+Shell sessions and anything you launched shut down per
+[references/setup.md](references/setup.md) §Shut down. Never stop an inherited controller or browser.
 
 Save bounded evidence under `artifacts/`: source SHA/dirty diff, page identity,
 trigger, breakpoint/stack/locals, result, expected versus actual, and cleanup.
 Label synthetic packets/replay samples and source/VM/software-browser evidence.
 No physical-device, GPU-performance or long-session claim follows from these.
+- Evidence: save the break/info/cleanup replies, then `node tools/mcp/js-debugger-packet.mjs --label <slug> --kind software-browser --trigger "<expr>" --break break.json --page info.json --cleanup cleanup.json`.
 
 Native debugger transport/lifecycle check: `bash tools/mcp/js-debugger-mcp.sh smoke`
 (parent-only, serialized; it launches its own fixture browser).

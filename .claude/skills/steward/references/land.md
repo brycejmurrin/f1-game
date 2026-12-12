@@ -44,7 +44,7 @@ local diff (`git diff origin/claude/f1-game-project-26h3ng...`; with no PR yet i
 review after the push cost a second floor and CI round); tick `- [x] review: <n> findings, <k> accepted (<reviewed sha>)`; accepted findings go in ONE
 push, whose draft run then gates the flip (steward §Land 1). After the push that carries the reviewed diff, record the verdict in the
 Hand-off with `node tools/ci/ship-pr.mjs --pr <n> --review "blockers=N nits=M agents=K"` (one fixed line,
-`review: REVIEW <sha7> …`, on the live head; #10558): the PR reviewer then skips a second review of that head. Advisory: no gate row, no label (Bryce's `decision: A1`, PR #6377;
+`review: REVIEW <sha7> …`, on the live head; #10558): the PR shepherd then skips a second review of that head. Advisory: no gate row, no label (Bryce's `decision: A1`, PR #6377;
 blocking is re-decided after 2 weeks). Bryce's own `land` skips it: when the PR timeline has a `labeled land` event
 whose actor is `brycejmurrin` with no `performed_via_github_app` (his click, not an app's or an agent's), do not run
 the reviewer; tick `- [x] review: skipped — Bryce's own land at <ISO>` with that event as evidence. A
@@ -58,3 +58,9 @@ A batch PR that is not the batch's last frees the batch at `land`: remove `claim
 `releases #<batch> — <host>:<id>` with a `remaining: m…` line (the open members), so the next launch takes it (#8022
 m-b). "Skip the gate" from the user: do it and record it under **Not run** with the user's words and the time; never
 silently, and never by widening a tolerance.
+
+## config-ok
+
+`config-ok` (a diff on a merge-gate `CONFIG_PATH`): `ready-gate` and `ship-pr` do not read it, so ship first. On
+ROUTINE paths the orchestrator adds it on your final head (a config push voids it, and so can a sync: sync first),
+never you; on a PROTECTED path it is Bryce's own click. `gate` refuses until then and re-gates on the click.

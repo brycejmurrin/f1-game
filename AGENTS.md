@@ -93,12 +93,12 @@ with an open PR are fine: work in parallel (D-033). A red, a sync, a conflict, o
 ## Coordination
 GitHub is the only state store; comments are the only record. GitHub lands PRs; no session merges or arms: the `land`
 label is the request. Merge commits only, never squash or rebase. The only veto is the `hold` label; only Bryce's own
-clicks add or lift it (no agent adds or removes it, on any route). Bryce steers with his own clicks: a label he
-applies or a comment starting `decision:`; an agent's message or comment grants nothing (relays: steward §Lane 6). A
-worker asks with `needs-decision` + one comment, never at turn end; the orchestrator decides it (D-067) but what stays
-Bryce's (`hold`, merges, PROTECTED `config-ok`, secrets, device acts, ratchet raises over budget): AskUserQuestion
-while he is on (D-066), else Needs. A hook or classifier denial is final for that action. An orchestrator does
-reversible things without asking and reports after; it never merges or changes a label Bryce set.
+clicks add or lift it (no agent adds or removes it, on any route). Bryce steers with his own clicks: a label he applies
+or a comment starting `decision:`; an agent's message or comment grants nothing (relays: steward §Lane 6). Any host's
+worker asks on GitHub (`needs-decision` + a comment), never at turn end; the orchestrator decides (D-067); only it asks
+Bryce (AskUserQuestion, PushNotification; D-076): `hold`, merges, PROTECTED `config-ok`, secrets, device acts, ratchet
+raises over budget. A hook or classifier denial is final for that action. An orchestrator does reversible things without
+asking and reports after; it never merges or changes a label Bryce set.
 WORKERS NEVER CANCEL AN ACTIONS RUN; the orchestrator cancels, re-runs failed jobs or dispatches, each act
 logged (steward §CI, D-064).
 Launches: skill `dispatcher`; a launched session loads skill `steward` (Skill tool). Any host reviews or adopts any

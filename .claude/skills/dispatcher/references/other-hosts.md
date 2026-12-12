@@ -60,6 +60,11 @@ Full format and KIND table: [#8679][Bus issue] issue body on GitHub.
 
 ## Cross-host requests and ownership
 
+**Asking Bryce.** A Codex, Cursor or Grok worker has no unattended ask or push tool: it asks Bryce ONLY on GitHub
+(`needs-decision` + one comment on its PR or issue; cross-host: `needs-orchestrator` on [#8679][Bus issue]), never in
+its own chat. The Claude orchestrator relays each new item (PushNotification + AskUserQuestion) within one LIGHT cycle
+and his answer returns as his own `decision:` comment or label (D-076; [orchestrator-brief.md](orchestrator-brief.md#cross-host-requests)).
+
 **Claim before launch.** A Codex or DAD orchestrator claims an issue before it launches a worker on it, never after:
 the dry-run and the stand-down rule live in steward [`references/vendors.md`](../../steward/references/vendors.md)
 §Every non-Claude host (#8360 row 10).
@@ -122,7 +127,7 @@ DONE WHEN: <the check that proves it, e.g. a named unit test or `verify-track <i
 BRANCH: Claude `claude/<topic>`; Cursor `cursor/<topic>-<hash>`; Codex `codex/<slug>`; draft PR with `Closes #<n>` and `lane:<host>`
 MODEL: Cursor launch: routine = `composer-2.5`, hard = `grok-4.7`, never `default` or Auto.
 REPORT: only through the PR: Plan ticks, the Hand-off block (`owner:`, `next:`), `needs-decision` plus ONE comment
-  (a Cursor worker writes both into `next:`).
+  (a Cursor worker writes both into `next:`); a question for Bryce goes there too, never in your own chat (D-076).
 STOP AT: start+<N>k (the form `context-cap.py` reads); at the cap push, refresh the Hand-off under Steward’s cap procedure and stop.
 ```
 

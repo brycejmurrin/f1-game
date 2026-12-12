@@ -10,10 +10,10 @@ A new session starts with no memory and an unfetched branch, so the hand-off
 carries everything it needs. Never write a `HANDOFF` file to the repo root: a
 cold clone cannot see it.
 
-The cap is the brief's `STOP AT` line (`start+<N>k`: a budget above the first turn's context); `.claude/hooks/context-cap.py` advises on live context against it and refuses
-spawns over the hard cap; a session without a brief has no cap and hands off when the user asks or the context is
-long. Before idling, write the follow-up prompts into the PR's Hand-off block. Model names and messaging routes are
-host-specific; use only exposed host capabilities.
+The cap is the brief's `STOP AT: start+<N>k` line; `.claude/hooks/context-cap.py` advises against it and refuses
+spawns over the hard cap. A session without a brief has no cap: hand off when the user asks or the context is long.
+Before idling, write the follow-up prompts into the PR's Hand-off block. Name no model or messaging route the host
+does not expose.
 
 1. **Push first.** A dirty tree or unverified work: commit it as WIP anyway, in two calls (`git add <paths>`, then
    `git commit`; AGENTS.md rule 12), and list what is unverified as **Not run**. If the commit hook's guards
@@ -26,17 +26,17 @@ host-specific; use only exposed host capabilities.
    DRAFT PR (skill `steward` §Open): the body is the durable log. Refresh its Plan and the ` ```handoff ` fence
    (`head`, `owner`, `next`; `.github/pull_request_template.md`) with `node tools/ci/gh-body.mjs` (skill `steward` §Push).
    **One fence.** The PR body holds exactly one ```handoff block. Edit it with `node tools/ci/gh-body.mjs --pr <n> --set 'next: …'`
-   (or replace it in place); never paste a second. `ship-pr --apply` refuses two.
+   (or replace it in place); never paste a second. `ship-pr --apply` refuses two. Read the PR body back: an
+   updated body records the hand-off, but proves no successor was launched or acknowledged it.
+   `node tools/ci/handoff-check.mjs [--pr <n>]` checks all three: origin head == HEAD, one fence, a current `head:`.
 3. **The prompt**, in this order:
    - repo `brycejmurrin/f1-game`, branch, pushed head sha, PR number and URL
-   - first: ADOPT the PR (skill `steward` §Lane 3): comment `adopts PR #<n> — <host>:<session id>`,
-     remove `needs-owner` if set (the one-label `gh api` recipe in skill `steward` `references/labels.md`; an
-     orchestrator-launched owner may already have done this), set `owner:` in the Hand-off block
+   - first: ADOPT the PR exactly as skill `steward` §Lane 3 says (adopt comment, drop `needs-owner` if still set,
+     write `owner:` in the Hand-off block; an orchestrator-launched owner may already have)
    - Goal in one sentence; Plan: the done / now / next items from the PR body
    - what is not run, unverified or red, with the exact command to reproduce
    - accessible evidence links; ignored `artifacts/` or `scratch/` paths are
-     local to the old workspace unless separately transferred or published. Read back the updated PR body;
-     a successful update records the hand-off, but does not prove a successor was launched or acknowledged it
+     local to the old workspace unless separately transferred or published
    - first commands: inspect `git status` and read `AGENTS.md`; fetch `origin <branch>`, resolve
      `FETCH_HEAD` and compare it with the recorded pushed head. Create an isolated worktree from that SHA
      when another session owns the checkout; never switch its branch. Run
@@ -47,8 +47,8 @@ host-specific; use only exposed host capabilities.
      `needs-decision` and `claimed` labels you set, a run in flight and its log
      path (`artifacts/logs/<name>.log`), armed Monitor / background-task ids (so the
      successor can stop them), OWNED / FORBIDDEN paths
-4. Under ~25 lines. Link the PR for detail instead of pasting it. The PR body's
-   Hand-off block is the one hand-off a lane leaves behind.
+4. Keep it under ~25 lines and link the PR for detail. The PR body's Hand-off block is the one hand-off a lane
+   leaves behind.
 
 Endings by audience (steps 1–2 are shared):
 
@@ -58,9 +58,9 @@ Endings by audience (steps 1–2 are shared):
   `STOP AT` line of the session's brief): steps 1–2, then add `needs-owner` (the one-label `gh api` recipe in skill `steward` `references/labels.md`)
   and end. No chat prompt: the takeover reads only the Hand-off
   block and the Plan; the orchestrator launches it once no live owner names the PR.
-- **Quota wall** (a usage-limit warning or a 429 `usage_limit_reached`; six workers died on one at 2026-11-18
-  22:32–23:37Z and two lost uncommitted work, #5844): do step 1 and refresh the Hand-off block NOW, before the
-  next call, then end without arming a check-in; every wake re-hits the wall. Long waits: AGENTS.md rule 12.
+- **Quota wall** (a usage-limit warning or a 429 `usage_limit_reached`; workers died on one and lost uncommitted
+  work, #5844): do step 1 and refresh the Hand-off block NOW, before the next call, then end without arming a
+  check-in; every wake re-hits the wall. Long waits: AGENTS.md rule 12.
 - **Orchestrator ending** (a rotation on a lineage need; an orchestrator or sentinel otherwise compacts in place,
   D-068): dispatcher [`references/rotation.md`](../dispatcher/references/rotation.md).
 

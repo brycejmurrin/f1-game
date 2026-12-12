@@ -82,19 +82,35 @@ export function resolveRole(nameOrRole, roles = loadRoles()) {
   return hit ? { role: hit[0], name: hit[1].name, id: hit[1].id, permissionMode: hit[1].permissionMode || "auto" } : null;
 }
 
+/** Bryce's design B (2026-12-12): every launched fleet role loads ONE skill, `fleet`, then reads its own page
+ *  `.claude/skills/fleet/references/<page>.md`; the brief carries only per-launch facts. The page per role. */
+export const FLEET_SKILL = "fleet";
+export const FLEET_PAGES = Object.freeze({ sentinel: "sentinel", shepherd: "shepherd", sync: "sync", planner: "planner", hunter: "hunter" });
+/** `skill fleet references/<page>.md`, for a page key of FLEET_PAGES (a report line or a `next:` act); null for any
+ *  other key. Pure. */
+export const fleetRef = (key) => (Object.hasOwn(FLEET_PAGES, key) ? `skill ${FLEET_SKILL} references/${FLEET_PAGES[key]}.md` : null);
+/** A brief's line 2 for a fleet role: load the skill, then read the role page; `extra` is one clause appended after
+ *  the page (e.g. the shepherd's lease pointer). Pure. */
+export const fleetLoadLine = (key, extra = "") =>
+  `Load skill \`${FLEET_SKILL}\` (Skill tool) first, then read its references/${FLEET_PAGES[key]}.md and follow it${extra}; they and AGENTS.md bind; this brief adds only per-launch facts.`;
+
 /** #10211: the standing fleet roles a launch tag names, matched by PREFIX so a successor's numbered slug counts too
- *  (`apex:task-pr-sentinel`, `apex:task-pr-sentinel-2`; `apex:task-pr-review-ship`, `apex:task-pr-review-ship-2`,
- *  `apex:task-pr-reviewer-2`). The bare `apex:task-pr-reviewer` is a ONE-OFF review task, not the standing reviewer
- *  (#10478). A title is the fallback for a row saved without tags. Readers: child-health (isSentinel, roleLiveness), status-board roleOf. */
+ *  (`apex:task-pr-sentinel`, `apex:task-pr-sentinel-2`; `apex:task-pr-shepherd`, `apex:task-pr-shepherd-2`). The bare
+ *  `apex:task-pr-reviewer` is a ONE-OFF review task, not the standing shepherd (#10478). A title is the fallback for a
+ *  row saved without tags (`PR sentinel <account> · <k>`, `PR shepherd <account> · <k>`; skill fleet §Session names).
+ *  Readers: child-health (isSentinel, roleLiveness), status-board roleOf, orch-launch archiveSkip.
+ *  Back-compat for one rotation (the shepherd was role `pr-review-ship` until 2026-12-12): the old tags
+ *  `apex:task-pr-review-ship[-k]`, `apex:task-pr-reviewer-<k>` and a `PR reviewer` title still read as the shepherd;
+ *  drop after 2026-12-26. */
 export const SENTINEL_RE = /\bapex:task-pr-sentinel|\bpr[- ]sentinel\b/i;
-export const REVIEWER_RE = /\bapex:task-pr-review(?:-ship|er-\d+)\b|(?<![-:])\bpr[- ]reviewer\b/i;
-/** "Sentinel", "Reviewer" or null for a list_sessions row: its launch tags when it has an `apex:` tag (a worker on an
+export const SHEPHERD_RE = /\bapex:task-pr-shepherd\b|\bpr[- ]shepherd\b|\bapex:task-pr-review(?:-ship|er-\d+)\b|(?<![-:])\bpr[- ]reviewer\b/i;
+/** "Sentinel", "Shepherd" or null for a list_sessions row: its launch tags when it has an `apex:` tag (a worker on an
  *  issue ABOUT the sentinel, titled so, is no sentinel), else its title. Pure. */
 export function fleetRole(row) {
   const tags = (row?.tags || []).join(" "), title = String(row?.title || "");
   for (const t of /\bapex:/.test(tags) ? [tags] : [title]) {
     if (SENTINEL_RE.test(t)) return "Sentinel";
-    if (REVIEWER_RE.test(t)) return "Reviewer";
+    if (SHEPHERD_RE.test(t)) return "Shepherd";
   }
   return null;
 }
@@ -113,9 +129,10 @@ const SESSION_TOKEN_RE = /\bsession_[A-Za-z0-9]+\b/;
  *      triggers: trig_…, trig_…  at: <ISO UTC>
  *  and optionally `lineage: <n>/8` (the session's depth in its create_session chain), `watch: #n, #m` (the PRs the
  *  predecessor was subscribed to and handed to the sentinel), `predecessor: session_…`, and `sentinel: session_…` /
- *  `reviewer: session_…` (the live PR sentinel and PR reviewer; a worker resolves `brief.mjs send sentinel` from it). A parenthesised note after
+ *  `shepherd: session_…` (the live PR sentinel and PR shepherd; `brief.mjs send sentinel|shepherd` resolves from them;
+ *  a `reviewer:` line still reads as `shepherd:`, drop after 2026-12-26). A parenthesised note after
  *  a trigger id and words after the env role are ignored (the blocks of 2026-12-01 carry both).
- *  Returns { blocks: [{ session, account, envRole, triggers, at, lineage, watch, predecessor, sentinel, reviewer, index }], problems }; a
+ *  Returns { blocks: [{ session, account, envRole, triggers, at, lineage, watch, predecessor, sentinel, shepherd, index }], problems }; a
  *  block with a problem is still listed (its problem names its index). Pure. */
 export function parseOrchestratorBlocks(texts, roles = null) {
   const blocks = [], problems = [];
@@ -134,8 +151,12 @@ export function parseOrchestratorBlocks(texts, roles = null) {
         watch: [...String(kv.watch || "").matchAll(/#(\d+)/g)].map((x) => Number(x[1])),
         predecessor: (SESSION_TOKEN_RE.exec(kv.predecessor || "") || [""])[0],
         index };
-      // `sentinel:` / `reviewer:` only when the block names one, so a block without them keeps its old shape.
-      for (const k of ["sentinel", "reviewer"]) { const id = (SESSION_TOKEN_RE.exec(kv[k] || "") || [""])[0]; if (id) b[k] = id; }
+      // `sentinel:` / `shepherd:` only when the block names one, so a block without them keeps its old shape. The old
+      // `reviewer:` line reads as `shepherd:` (back-compat for one rotation; drop after 2026-12-26).
+      for (const [k, from] of [["sentinel", ["sentinel"]], ["shepherd", ["shepherd", "reviewer"]]]) {
+        const id = from.map((f) => (SESSION_TOKEN_RE.exec(kv[f] || "") || [""])[0]).find(Boolean);
+        if (id) b[k] = id;
+      }
       const bad = (why) => problems.push(`block ${index}: ${why}`);
       for (const k of KEYS) if (!(k in kv)) bad(`missing ${k}:`);
       if (b.session && !SESSION_RE.test(b.session)) bad(`session "${b.session}" is not a session_… id`);

@@ -1,6 +1,6 @@
 # UI measurement oracles — axe, feedback, focus replacement
 
-Moved from SKILL.md; the skill links here.
+Read this when a journey needs measured feedback text, an axe scan, or proof that focus survived a rebuild.
 
 ## Local automated evidence
 

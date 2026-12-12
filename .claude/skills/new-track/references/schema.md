@@ -11,7 +11,7 @@ Loaded from the new-track SKILL.md index: the full def shape for `js/circuits/<i
     gp: "Grand Prix Name",
     country: "Country",
     night: false,             // default lighting (true = night-default circuit)
-    classic: false,           // true = retired/off-calendar; appended after the season rounds
+    classic: false,           // true = off the current calendar (not a season round); ids are still appended LAST in CIRCUITS
     theme: "green",           // green | desert | street_day | street_night | modern
     lengthKm: 5.5,            // approx lap length (display + scenery density)
     baseHW: 7.5,              // default half-width in metres
