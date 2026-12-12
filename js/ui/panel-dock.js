@@ -118,6 +118,7 @@ const PanelDock = (function () {
     };
     grip.addEventListener("pointerup", end);
     grip.addEventListener("pointercancel", end);
+    grip.addEventListener("lostpointercapture", end);   // a capture lost with no up/cancel still ends the drag (#11465)
     // A tap (or Enter / Space, or the pad's A) flips the edge; the click that ends a drag does not.
     grip.addEventListener("click", (e) => {
       e.stopPropagation();

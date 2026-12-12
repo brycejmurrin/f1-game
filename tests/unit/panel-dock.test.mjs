@@ -152,6 +152,25 @@ test("drag: the grip owns its pointers (no leak to the photo pan or the scrub), 
   assert.equal(k.state().edge, "bottom", "the next tap does");
 });
 
+test("drag: a lost pointer capture mid-drag ends it without a snap (#11465 H2)", () => {
+  const { P, doc } = boot();
+  const panel = panelIn(doc, "pfe-bar");
+  const origCreate = doc.createElement.bind(doc);
+  let fire = null;
+  doc.createElement = (tag) => { const el = origCreate(tag); if (tag === "button" && !fire) { el.setPointerCapture = () => {}; fire = listeners(el); } return el; };
+  const k = P.attach(panel, { id: "frame", label: "background controls" });
+  doc.createElement = origCreate;
+  fire(ev("pointerdown", { clientY: 360 }));
+  fire(ev("pointermove", { clientY: 120 }));
+  assert.equal(panel.dataset.pdDrag, "1");
+  fire(ev("lostpointercapture", { clientY: 120 }));
+  assert.equal(panel.dataset.pdDrag, undefined, "the drag flag is cleared");
+  assert.equal(panel.style.getPropertyValue("--pd-dy"), "", "the drag offset is cleared");
+  assert.equal(k.state().edge, "bottom", "a lost capture is no release: no snap");
+  fire(ev("pointermove", { clientY: 60 }));
+  assert.equal(panel.dataset.pdDrag, undefined, "a later move does not resume the ended drag");
+});
+
 test("storage failure: attach still works on defaults", () => {
   const dom = makeDom();
   const ctx = vm.createContext({ window: { innerHeight: 393 }, document: dom.document,
