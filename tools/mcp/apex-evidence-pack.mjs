@@ -95,7 +95,9 @@ function readBundleFile(file, maxBytes) {
     const stat = fs.fstatSync(fd);
     if (!stat.isFile() || stat.size < 1 || stat.size > maxBytes) throw new Error("Invalid bundle file size or type.");
     const buffer = Buffer.allocUnsafe(stat.size + 1);
-    const size = fs.readSync(fd, buffer);
+    // readSync may return fewer bytes than asked: read to the one-past-size probe or EOF.
+    let size = 0;
+    for (let n; size < buffer.length && (n = fs.readSync(fd, buffer, size, buffer.length - size, null)) > 0;) size += n;
     if (size !== stat.size) throw new Error("Bundle file size changed during verification.");
     return buffer.subarray(0, size);
   } finally { fs.closeSync(fd); }
