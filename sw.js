@@ -669,7 +669,14 @@ async function bustFallback(url) {
 // left that generation on disk for the rest of the worker's life, which is
 // the common case: the first fetch happens while the tab that installed it
 // is still open.
-let _sweepDone = false, _sweepBusy = false, _sweepHeld = false;
+let _sweepDone = false, _sweepHeld = false;
+// ONE SWEEP IN FLIGHT (#11300 H3): activate and the fetch path share this promise, so a fetch landing while
+// activate sweeps joins that sweep instead of walking caches.keys() and deleting the same names again.
+let _sweepRun = null;
+function runSweep() {
+  if (!_sweepRun) _sweepRun = sweepStaleCaches().finally(() => { _sweepRun = null; });
+  return _sweepRun;
+}
 // Read after caches.keys(): a newer cache in that list was created by an install
 // that is still `installing`, then `waiting`, then `active`, so a registration
 // that shows none of those for anyone but this worker proves it is orphaned.
@@ -726,12 +733,11 @@ async function sweepStaleCaches() {
   else { _sweepHeld = false; _sweepDone = true; }
 }
 function maybeSweep(event, navigate) {
-  if (_sweepDone || _sweepBusy || !_cacheNameKnown) return;
+  if (_sweepDone || _sweepRun || !_cacheNameKnown) return;
   // The predecessor is retained for an open window. Recheck on navigation
   // only — an asset fetch must not walk caches.keys() again.
   if (_sweepHeld && !navigate) return;
-  _sweepBusy = true;
-  event.waitUntil(sweepStaleCaches().catch((e) => { swLog("warn", "stale-cache sweep failed: " + errMsg(e)); }).finally(() => { _sweepBusy = false; }));
+  event.waitUntil(runSweep().catch((e) => { swLog("warn", "stale-cache sweep failed: " + errMsg(e)); }));
 }
 
 // Parse the shell's own tags so the precache lists cannot drift from what
@@ -1369,6 +1375,18 @@ async function verifyHashedResponse(url, res) {
   if (hex.slice(0, 12) !== want[1]) throw new Error("Content hash mismatch: " + key);
 }
 
+// A BODY THIS WORKER VERIFIED AGAINST ITS `?v=<12 hex>` KEY CARRIES THE HASH IN A HEADER (#11300 H2), so the next
+// deploy's reuseHashed copies it without reading and digesting it again (~300 URLs per install). Only a write that
+// passed verifyHashedResponse stamps it; a runtime cache-first write is unstamped and is digested once on reuse.
+const VERIFIED_HASH_HEADER = "X-Apex-Verified-Sha256";
+function stampVerified(url, res) {
+  const want = /\?v=([0-9a-f]{12})$/.exec(url);
+  if (!want) return res;
+  const copy = new Response(res.body, { status: res.status, statusText: res.statusText, headers: res.headers });
+  copy.headers.set(VERIFIED_HASH_HEADER, want[1]);
+  return copy;
+}
+
 async function cacheRequiredAsset(cache, url) {
   const mutable = url === "./" || url === "index.html" || url === "version.json";
   const idle = idleDeadline(ESSENTIAL_ASSET_IDLE_MS);
@@ -1382,7 +1400,7 @@ async function cacheRequiredAsset(cache, url) {
     if (!res || !res.ok) throw new Error("Unable to precache essential asset: " + url);
     idle.clear();   // the body is in memory: the digest and the put are not network waits
     await verifyHashedResponse(url, res);
-    await cache.put(url, res);
+    await cache.put(url, stampVerified(url, res));
   } finally { idle.clear(); }
 }
 
@@ -1400,10 +1418,11 @@ async function reuseHashed(cache, url) {
   try {
     const old = await caches.match(url);
     if (!old || !old.ok) return false;
+    if (old.headers.get(VERIFIED_HASH_HEADER) === want[1]) { await cache.put(url, old); return true; }
     const body = await old.arrayBuffer();
     const hex = Array.from(new Uint8Array(await subtle.digest("SHA-256", body)), (b) => b.toString(16).padStart(2, "0")).join("");
     if (hex.slice(0, 12) !== want[1]) return false;
-    await cache.put(url, new Response(body, { status: 200, headers: old.headers }));
+    await cache.put(url, stampVerified(url, new Response(body, { status: 200, headers: old.headers })));
     return true;
   } catch (_) { return false; }   // the network path below still runs
 }
@@ -1651,7 +1670,7 @@ async function cacheOptionalAsset(cache, url, verifyGeneration = false) {
       // Verified: the deadline is spent. Clear it before the put, or an abort
       // mid-write kills a good body and the asset counts as missing (#6633 L5).
       idle.clear();
-      await cache.put(url, res); return true;
+      await cache.put(url, stampVerified(url, res)); return true;
     }
     return false;   // 4xx/5xx or timed out: counted by install, one aggregated log line
   } catch (_) { /* optional assets must not invalidate an otherwise healthy install */ }
@@ -1888,8 +1907,8 @@ self.addEventListener("activate", (event) => {
     // matters for one real case — a worker restarted between install and
     // activate re-reads version.json, and a deploy in that gap names a newer,
     // EMPTY generation; sweeping below it would delete the cache just
-    // installed.
-    await sweepStaleCaches();
+    // installed. runSweep(): a fetch-path sweep already in flight is joined, not doubled.
+    await runSweep();
     invalidateCacheOrder();   // a new active worker ranks the generations afresh
     await self.clients.claim();
     swLog("info", "activated " + name);

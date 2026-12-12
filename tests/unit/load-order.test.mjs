@@ -35,6 +35,9 @@ import { stale as genShellStale, inlineScripts } from "../../tools/gen/gen-shell
 import { checkRepo as checkModuleBoundaries, checkSource as checkBoundarySource, checkFunctionSource,
   scanRepo as scanGlobalRepo, buildGraph } from "../../tools/check/scan-globals.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 
 const require = createRequire(import.meta.url);
 const MANIFEST = require("../../tools/manifest.cjs");
@@ -664,6 +667,29 @@ test("sw.js STAMPED_LAZY is one sorted, unique entry per line with no stale or r
   const bare = seeded.filter((u) => !stamps(u));
   assert.deepEqual(bare.filter((u) => u.slice(0, 3) === "js/"), [], "every js/ seed needs its stamp");
   assert.notEqual(bare.length, 0, "the seed's non-injected files must stay bare");
+});
+
+// #11300 H1: sw.js seeds each STAMPED_LAZY js file under `?v=<lazy-map hash>` (stampKey falls back to the build),
+// and its offline retry refuses a js/ key that is not 12-hex. A stamped file in no roster (overlay.html's pair) got
+// the build key, so a missed install fetch stayed missing forever. The deploy stamper must key every one.
+test("a stamped tree keys every js/ seed sw.js STAMPED_LAZY stamps (12-hex, so offline retry can fill it)", () => {
+  const { stamps, seeded } = swStamp();
+  const want = seeded.filter((u) => u.startsWith("js/") && stamps(u));
+  assert.deepEqual(["js/overlay/render.js", "js/ui/companion-return.js"].filter((f) => !want.includes(f)), [], "the overlay pair is a stamped seed");
+  assert.ok(want.length > 100, "the seed resolved to real file lists");
+  const dir = mkTmpDir("sw-stamped-");
+  const put = (rel, body) => { mkdirSync(dirname(join(dir, rel)), { recursive: true }); writeFileSync(join(dir, rel), body); };
+  try {
+    for (const rel of want) put(rel, readFileSync(join(ROOT, rel)));
+    const entry = "js/" + "game" + ".js";   // the one shell tag (spelled split: a fixture, not a source read)
+    put(entry, "// shell tag\n");
+    put("index.html", `<head>\n<meta name="apex-build" content="7">\n<script src="${entry}?v=dev"></script>\n</head>\n`);
+    put("version.json", '{ "build": 7 }\n');
+    const r = spawnSync("node", ["tools/ci/bump-cache.mjs", "--apply", "--at", "4100", "--json", "--root", dir], { cwd: ROOT, encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr || r.stdout);
+    const v = JSON.parse(readFileSync(join(dir, "index.html"), "utf8").match(/<script type="application\/json" id="apex-lazy-v">([\s\S]*?)<\/script>/)[1]);
+    assert.deepEqual(want.filter((rel) => !/^[0-9a-f]{12}$/.test(v[rel] || "")), [], "sw.js stamps these with the build: offline retry can never fill them");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test("LAZY_AGENT files have no <script> tag", () => {
