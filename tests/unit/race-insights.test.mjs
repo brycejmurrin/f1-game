@@ -52,12 +52,14 @@ test('stint estimate is measured, waits half a lap and stays unknown with wear d
   G.tyres.on = () => true; tick({ prog: 170, tyreWear: 0, tyreStints: 1 });
   assert.equal(api.forecast().remainingLaps, null);
 });
-test('a short roll-back is not a position jump: the drill and the stint keep their history (#11381 R1)', () => {
+test('a short roll-back fails the drill truthfully and keeps the stint history (#11381 R1)', () => {
   const { api, tick } = fixture();
   api.startDrill('sector');
   tick({ prog: 100 }); tick({ prog: 200, tyreWear: .05 }, 3);   // arming restarts the stint at prog 100
   tick({ prog: 197, speed: -2 });
-  assert.notEqual(api.summary().drill.reason, 'position jumped');
+  const d = api.summary().drill;
+  assert.equal(d.clean, false, 'a reverse cannot score a clean drill');
+  assert.equal(d.reason, 'rolled backwards');
   assert.ok(Math.abs(api.forecast().observedLaps - 97 / 300) < 1e-10, 'tyreStart was not restarted');
 });
 test('teleports cannot create tyre history or clean sector mastery', () => {

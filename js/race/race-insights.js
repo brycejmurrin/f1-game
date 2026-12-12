@@ -517,8 +517,8 @@ const RaceInsights = (function () {
       if (dt <= 0) return;
       if (ds >= 0 && ds <= Math.max(20, Math.abs(c.speed) * dt * 2)) distance += ds;
       // A short roll-back (a spin, a reverse) is the car moving, not a jump: the >10 m
-      // case reset above. It cannot be a clean lap, but the stint and the drill keep their history (#11381 R1).
-      else if (ds < 0) { sector.valid = false; lapClean = false; }
+      // case reset above. Not a clean lap or drill, but the stint keeps its tyre and energy history (#11381 R1).
+      else if (ds < 0) { sector.valid = false; lapClean = false; failDrill("rolled backwards"); }
       else { sector.valid = false; lapClean = false; lapEnergy = lastLapEnergy = null; tyreStart = Object.assign(tyreRow, current); failDrill("position jumped"); }
       if (current.penalty > previous.penalty) event("penalty", "+" + (current.penalty - previous.penalty) + "s time penalty");
       if (current.warnings > previous.warnings) event("limits", "Track-limits warning " + current.warnings);
