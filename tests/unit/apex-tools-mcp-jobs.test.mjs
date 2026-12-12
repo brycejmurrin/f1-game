@@ -1836,7 +1836,8 @@ const mixedCaptureCells = [
 ];
 
 test("capture sets publish the typed cells and return a browser-free ordered plan", () => {
-  const listed = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }])[0].result.tools;
+  // #11184: apex_capture_set is a route behind apex_capture, published with includeRoutes.
+  const listed = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list", params: { includeRoutes: true } }])[0].result.tools;
   const shape = listed.find((tool) => tool.name === "apex_capture_set").inputSchema;
   assert.deepEqual(shape.properties.cells.items.required, ["id", "surface"]);
   assert.deepEqual(Object.keys(shape.properties.cells.items.properties),
@@ -2604,7 +2605,8 @@ test("capture request recovery requires durable gate or exact terminal producer 
 
 test("capture request IDs are discoverable and dry-run calls reserve no receipt", () => {
   const names = ["apex_capture_set", "apex_job_start", "apex_job_status"];
-  const listed = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }])[0].result.tools;
+  // #11184: apex_capture_set is a route behind apex_capture, published with includeRoutes.
+  const listed = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list", params: { includeRoutes: true } }])[0].result.tools;
   for (const name of names) {
     const info = listed.find((tool) => tool.name === name).inputSchema.properties.requestId;
     assert.equal(info.minLength, 16);
