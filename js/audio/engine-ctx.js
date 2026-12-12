@@ -321,6 +321,11 @@ var GameAudioCtx = (function () {
     }
 
     function rebuildCtx() {
+      // A FRESH CONTEXT SERVES ANY QUEUED DEVICE REQUEST (#11285): left armed, the
+      // debounce timer tore this new context down, and a capped pending request
+      // rebuilt again on the next gesture.
+      deviceRebuildPending = "";
+      if (deviceRebuildTimer) { clearTimeout(deviceRebuildTimer); deviceRebuildTimer = null; }
       const snap = h.beginRebuild();   // remembers music / engine, stops them; old nodes die with the context
       // A TRY/CATCH CANNOT SWALLOW A REJECTION, and close() returns a Promise.
       // The "already closed" this catch was written for is exactly the case the

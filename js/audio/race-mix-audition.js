@@ -1,5 +1,5 @@
 /* Explicit settings gesture: a bounded sample using the existing user buses. */
-const RaceMixAudition = (() => {
+var RaceMixAudition = (function () {
   "use strict";
   let run = null;
   const listeners = new Set();
