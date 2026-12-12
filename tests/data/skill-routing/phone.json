@@ -32,6 +32,7 @@
     "race-weekend": { "fire": ["tyre wear too fast on softs", "pit stop takes forever", "quali results sheet wrong"], "near": [{ "q": "safety car stuck out", "expect": "race-incidents-control" }] },
     "renderer-debug": { "fire": ["black canvas on webgpu", "shadows broken on glx", "vr shows a black frame"], "near": [{ "q": "night looks washed out", "expect": "lighting-tuner" }] },
     "retro": { "fire": ["run a retro on last night", "how long did cars wait for trains", "were those syncs really needed"], "near": [{ "q": "what is my worker doing", "expect": "session-reader" }] },
+    "run-f1-game": { "fire": ["run the game and screenshot it", "launch the game and play a race", "start the game headless in chromium"], "near": [{ "q": "glx vs tlx comparison shots", "expect": "playwright-probe" }] },
     "runtime-hunt": { "fire": ["hunt leaks across race restarts", "runtime hunt by playing the game", "scripted play hunt ends black"], "near": [{ "q": "set a breakpoint in updateCar", "expect": "js-debugger" }] },
     "scenery-dress": { "fire": ["trees floating at spa", "grandstands sinking into the ground", "add billboards along the straight"], "near": [{ "q": "floodlights don't light up", "expect": "lighting-tuner" }] },
     "season-mode": { "fire": ["season calendar missing a round", "sprint toggle does nothing", "season points table wrong"], "near": [{ "q": "career season sprint broken", "expect": "career-mode" }] },
