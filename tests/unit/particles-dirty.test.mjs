@@ -279,6 +279,29 @@ test("rain dirty latch compares scratch slots and does not build a knob string",
   assert.equal(body.includes("\"|"), false);
 });
 
+test("#11210 f1: a paused rainUpdate(0) holds the streak offsets and leaves the latch clean", () => {
+  const uploads = [], P = make(uploads), eye = [100, 5, -30];
+  P.rainSeed(false); P.rainShow(true);
+  P.rainUpdate(0.016, eye, 1); P.draw();
+  const before = Float32Array.from(uploads.at(-1).data.subarray(0, uploads.at(-1).floats));
+  P.resetStats(); uploads.length = 0;
+  // 30 paused frames would cross the 1/30 s re-expand cap many times over with a live dt.
+  for (let i = 0; i < 30; i++) { P.rainUpdate(0, eye, 1); P.draw(); }
+  assert.equal(P.stats().expands, 0, "dt 0 never trips the 30 Hz latch");
+  assert.ok(uploads.length > 0 && uploads.every((u) => u.dirty === false), "every paused frame re-submits the clean buffer");
+  // A forced re-expand (camera cut, still dt 0) rebuilds from the held offsets: byte-identical quads.
+  P.rainUpdate(0, eye, 1, null, true); P.draw();
+  assert.equal(P.stats().expands, 1);
+  const after = uploads.at(-1);
+  assert.deepEqual(Array.from(after.data.subarray(0, after.floats)), Array.from(before), "the streaks did not fall under pause");
+});
+
+test("#11210 f1: game.js feeds rainUpdate fxDt (0 while paused), like Particles.update", () => {
+  const game = gameSource();
+  assert.match(game, /Particles\.rainUpdate\(fxDt, camEye,/, "rainUpdate takes the paused-aware fxDt");
+  assert.doesNotMatch(game, /Particles\.rainUpdate\(dt,/, "never the raw render dt");
+});
+
 test("a parked sub-30 Hz frame stays clean until a rain knob or speed bucket changes", () => {
   const uploads = [];
   const lt = { rainCount: 8, drizzleCount: 0.3, rainStreak: 1, rainWind: 0, windDir: 0, rainSpeed: 1, rainOpacity: 1, rainShearWind: 0.9, rainShearLen: 2 };
