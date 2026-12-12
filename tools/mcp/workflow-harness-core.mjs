@@ -75,7 +75,18 @@ function blobOid(data, algorithm) {
   const body = Buffer.isBuffer(data) ? data : Buffer.from(data);
   return crypto.createHash(algorithm).update(`blob ${body.length}\0`).update(body).digest("hex");
 }
-function clean(snapshot, manifest, objectFormat) {
+/** A stat fingerprint of one snapshot entry: an in-place edit changes size, mtime or ctime (ctime even when mtime is restored),
+ *  a replace changes ino. Equal fingerprints skip the blob hash, so an unchanged snapshot hashes nothing per call (#11505 m3). */
+function statKey(stat) { return `${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}:${stat.ino}:${stat.mode}`; }
+/** Record every tracked entry's fingerprint; returns the map `clean` compares against. */
+function statFingerprints(snapshot, manifest) {
+  const stats = new Map();
+  for (const file of manifest.keys()) { const stat = fs.lstatSync(path.join(snapshot, file), { throwIfNoEntry: false }); if (stat) stats.set(file, statKey(stat)); }
+  return stats;
+}
+/** Throw on any drift from the manifest. With `stats`, a file whose fingerprint is unchanged is not re-hashed; `full` hashes all.
+ *  `onHash(file)` counts each blob hash (tests). A hashed file that still matches refreshes its fingerprint. */
+function clean(snapshot, manifest, objectFormat, { stats = null, full = false, onHash = null } = {}) {
   const disk = diskFiles(snapshot), tracked = new Set(manifest.keys()), extra = disk.find(f => !tracked.has(f));
   if (extra) throw fail(`snapshot source mutation detected; untracked or ignored file: ${extra}`);
   for (const [file, expected] of manifest) {
@@ -87,8 +98,12 @@ function clean(snapshot, manifest, objectFormat) {
       let real; try { real = fs.realpathSync(absolute); } catch { throw fail(`snapshot source dependency escape: broken symlink ${file}`); }
       if (!real.startsWith(fs.realpathSync(snapshot) + path.sep)) throw fail(`snapshot source dependency escape through symlink: ${file}`);
     }
+    const key = statKey(stat);
+    if (!full && stats?.get(file) === key) continue;
+    onHash?.(file);
     const now = blobOid(stat.isSymbolicLink() ? fs.readlinkSync(absolute) : fs.readFileSync(absolute), objectFormat);
     if (now !== expected.oid) throw fail(`snapshot source mutation detected; changed tracked file: ${file}`);
+    stats?.set(file, key);
   }
 }
 function appendExclusive(file, row) { fs.appendFileSync(file, JSON.stringify(row) + "\n", { encoding: "utf8", flag: "a" }); }
@@ -107,7 +122,9 @@ function createSnapshot({ repo, runDir, sha = "HEAD" }) {
     const backendFile = fileURLToPath(new URL("./lsp-mcp.mjs", import.meta.url));
     const backendImplementation = { file: backendFile, sha256: crypto.createHash("sha256").update(fs.readFileSync(backendFile)).digest("hex") };
     fs.writeFileSync(path.join(runDir, "source-manifest.json"), JSON.stringify({ originalSha, backendImplementation, createdAt: new Date().toISOString(), files: entries }, null, 2) + "\n", { flag: "wx" });
-    return { snapshot, originalSha, tracked: new Set(files), sourceManifest: new Map(entries.map(x => [x.file, x])), objectFormat };
+    const sourceManifest = new Map(entries.map(x => [x.file, x]));
+    // Fingerprints of the fresh checkout git just wrote: per-call checks compare stats and hash only what moved.
+    return { snapshot, originalSha, tracked: new Set(files), sourceManifest, sourceStats: statFingerprints(snapshot, sourceManifest), objectFormat };
   } catch (e) {
     try { execFileSync("git", ["worktree", "remove", "--force", snapshot], { cwd: repo, stdio: "ignore" }); } catch { /* creation may not have registered it */ }
     fs.rmSync(runDir, { recursive: true, force: true }); throw e;
@@ -137,7 +154,7 @@ export class WorkflowHarness {
     this.createLsp = createLsp || (() => new Lsp({ root: this.snapshot, cmd: this.lspCommand, idleMs: 60_000, timeout: this.requestTimeoutMs }));
     this.invokeLsp = invokeLsp;
     this.runRipgrep = runRipgrep;
-    this.workers = new Map(); this.compilerTail = Promise.resolve(); this.stopped = false;
+    this.workers = new Map(); this.compilerTail = Promise.resolve(); this.stopped = false; this.hashCalls = 0;
     try {
       for (const w of plan.workers) {
         const dir = path.join(runDir, "workers", w.id); fs.mkdirSync(dir, { recursive: true });
@@ -194,9 +211,10 @@ export class WorkflowHarness {
     const queued = worker.tail.then(() => isLsp ? (this.compilerTail = this.compilerTail.then(work, work)) : work());
     worker.tail = queued.catch(() => {}); return queued;
   }
-  assertClean() {
+  /** Per tool call: stat every entry, hash only those whose fingerprint moved. `full` re-hashes all (once, at run end). */
+  assertClean({ full = false } = {}) {
     if (this.invalidated) throw fail(`run permanently invalidated by source mutation: ${this.invalidated}`);
-    try { clean(this.snapshot, this.sourceManifest, this.objectFormat); }
+    try { clean(this.snapshot, this.sourceManifest, this.objectFormat, { stats: this.sourceStats, full, onHash: () => { this.hashCalls++; } }); }
     catch (e) { this.invalidated ||= String(e.message || e); throw e; }
   }
   validateLspPaths(args) {
@@ -280,7 +298,10 @@ export class WorkflowHarness {
     this.stopped = true;
     await Promise.allSettled([...this.workers.values()].map(w => w.tail));
     for (const w of this.workers.values()) w.lsp?.stop();
+    // The one full hash of the run: a mutation that kept every stat fingerprint still marks the run invalid on record.
+    let finalSource = "clean";
+    try { this.assertClean({ full: true }); } catch (e) { finalSource = String(e.message || e); }
     try { execFileSync("git", ["worktree", "remove", "--force", this.snapshot], { cwd: this.repo, stdio: "ignore" }); } catch { /* retain evidence if cleanup cannot complete */ }
-    fs.writeFileSync(path.join(this.runDir, "stopped.json"), JSON.stringify({ stoppedAt: new Date().toISOString() }) + "\n", { flag: "wx" });
+    fs.writeFileSync(path.join(this.runDir, "stopped.json"), JSON.stringify({ stoppedAt: new Date().toISOString(), finalSource }) + "\n", { flag: "wx" });
   }
 }

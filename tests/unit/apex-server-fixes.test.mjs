@@ -717,3 +717,34 @@ test("designs must live under artifacts/ or scratch/ and a parse error does not 
     }
   } finally { f.cleanup(); }
 });
+
+// #11505 m2: runSpawn's per-stream cap keeps a running byte counter instead of measuring the whole accumulated text per chunk.
+// Many small chunks (a 4-byte emoji among them) past the cap clip exactly where the old whole-text measure clipped.
+test("createOutputCap: many small chunks clip at the same bytes as the whole-text measure", async () => {
+  const { createOutputCap } = await import("../../tools/mcp/apex-tools-mcp.mjs");
+  const cap = 1000, chunks = [];
+  for (let i = 0; i < 400; i++) chunks.push(i % 7 === 3 ? "\u{1F3CE}" : i % 5 === 0 ? "é-" : "abc");
+  // The pre-#11505 algorithm, inline: Buffer.byteLength of the whole kept text on every chunk.
+  let old = "", oldTruncated = false;
+  for (const d of chunks) {
+    const left = Math.max(0, cap - Buffer.byteLength(old));
+    let piece = d;
+    if (Buffer.byteLength(d) > left) {
+      let lo = 0, hi = d.length;
+      while (lo < hi) { const mid = Math.ceil((lo + hi) / 2); if (Buffer.byteLength(d.slice(0, mid)) <= left) lo = mid; else hi = mid - 1; }
+      if (lo && /[\uD800-\uDBFF]/.test(d[lo - 1])) lo--;
+      piece = d.slice(0, lo); oldTruncated = true;
+    }
+    old += piece;
+  }
+  const s = createOutputCap(cap);
+  for (const d of chunks) s.append(d);
+  assert.equal(s.truncated, true);
+  assert.equal(oldTruncated, true);
+  assert.equal(s.text, old, "same clipped text as before");
+  assert.equal(s.used, Buffer.byteLength(s.text), "the counter equals the kept text's byte length");
+  assert.ok(s.used <= cap);
+  assert.equal(s.bytes, chunks.reduce((n, d) => n + Buffer.byteLength(d), 0), "bytes counts everything written");
+  const last = s.text.charCodeAt(s.text.length - 1);
+  assert.ok(!(last >= 0xd800 && last <= 0xdbff), "a clip never leaves half a surrogate pair");
+});
