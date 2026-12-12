@@ -660,9 +660,10 @@ const AiDrive = (function () {
   }
   const _bind = { vC: 0, d: 1 };
   const _btAcc = new Float64Array(6);   // brakeTarget's loop-carried scratch
-  let _btCols = [], _btN = 0;   // brakeTarget's staging columns [d, k, mu, bank], grown x2
+  let _btCols = [[]];   // brakeTarget's staging columns [d, k, mu, bank], grown x2
   function btCols(n) {
-    if (_btN < n) _btN = Math.max(64, n, 2 * _btN), _btCols = [0, 1, 2, 3].map(() => new Float64Array(_btN));
+    const m = _btCols[0].length;
+    if (m < n) _btCols = [0, 1, 2, 3].map(() => new Float64Array(Math.max(64, n, 2 * m)));
     return _btCols;
   }
 
@@ -1641,6 +1642,6 @@ const AiDrive = (function () {
     mistakeChance, mistakeTotal, mistakePhase, mistakeBrakeMul, mistakeGatherMul,
     lodLab,
     // Internals pinned only by tests/unit/ai-drive.test.mjs — no game caller (audit4 P4/F8). Not API.
-    _t: Object.freeze({ btCols, isMate, ordersMul, followTime, followBase, streetOtScale, defendWindowT, queuePatience }),
+    _t: Object.freeze({ isMate, ordersMul, followTime, followBase, streetOtScale, defendWindowT, queuePatience }),
   };
 })();

@@ -16,8 +16,8 @@ const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.c
 
 // `const AiDrive` lands in the context's global LEXICAL scope, not on the
 // global object — read it back by evaluating its name (same as career-settle).
-function load() {
-  const ctx = vm.createContext({ Math, console, Object, Array, Number, isFinite });
+function load(extra = {}) {
+  const ctx = vm.createContext({ Math, console, Object, Array, Number, isFinite, ...extra });
   seedLog(ctx);
   ctx.window = ctx;   // consts.js publishes window.PhysicsConsts; TyreModel reads it at eval
   // AiStrategy reads its tyre numbers from TyreModel at eval (#7896; manifest HARD_EDGES).
@@ -109,17 +109,25 @@ test("indexed look windows preserve every brake decision and repeated-addition d
   }
 });
 
-// #11366 R3: brakeTarget's staging columns grow geometrically — a rising n
-// regrows O(log n) times, never once per new high past 64.
-test("btCols grows at most O(log n) times for a rising n", () => {
-  let regrows = 0, prev = A._t.btCols(1)[0];
-  for (let n = 1; n <= 5000; n++) {
-    const cols = A._t.btCols(n);
-    assert.equal(cols.length, 4);
-    for (const c of cols) assert.ok(c.length >= n, `column holds n=${n}`);
-    if (cols[0] !== prev) { regrows++; prev = cols[0]; }
+// #11366 R3: brakeTarget's staging columns grow geometrically — a rising sample
+// count regrows O(log n) times, never once per new high past 64. Counted through
+// the Float64Array constructor of a private VM, so AiDrive exports nothing for it.
+test("brakeTarget's staging columns regrow at most O(log n) times for a rising n", () => {
+  let made = 0, counting = false;
+  class F64 extends Float64Array { constructor(...a) { super(...a); if (counting) made++; } }
+  const keep = [S, AS, AB];
+  const D = load({ Float64Array: F64 });
+  [S, AS, AB] = keep;
+  const ctx = { traits: mid, latMax: 22, brake: 20, grip: 1, pace: 1, vmax: 92, diffCorner: 1, aeroLoad: 0.5, speed: 70 };
+  const rows = [];
+  counting = true;
+  for (let n = 1; n <= 4000; n++) {
+    rows.push({ d: n * 2, k: 0.001, bank: 0 });
+    if (n % 7 === 0 || n === 4000) D.brakeTarget({ ...ctx, samples: rows });
   }
-  assert.ok(regrows <= Math.ceil(Math.log2(5000 / 64)) + 1, `regrows ${regrows}`);
+  counting = false;
+  assert.ok(made > 0 && made % 4 === 0, `allocations come in column sets of 4 (${made})`);
+  assert.ok(made / 4 <= Math.ceil(Math.log2(4000 / 64)) + 1, `regrows ${made / 4}`);
 });
 
 test("brakeTarget: a cached bank grip and the distance-term skip change no result (PERF-HUNT-4 B-F4)", () => {
