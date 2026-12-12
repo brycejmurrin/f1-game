@@ -45,7 +45,9 @@ function load({ search = "?apex=1&bridge=42", tok = "", apex = {}, gh = fakeGitH
     navigator: { userAgent: "test", gpu: {} },
     localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) },
     performance: { now: () => 0 },
-    setTimeout: () => 0, clearTimeout() {},
+    // A test that passes the real setTimeout gets its handles (objects) cleared, so a command ceiling never pins the
+    // process (#11369); the fake timers' numeric ids are ignored as before.
+    setTimeout: () => 0, clearTimeout: (id) => { if (id && typeof id === "object") clearTimeout(id); },
     fetch: gh.fetch,
     Log: { info() {} },
     Object, Array, JSON, Math, Number, String, Set, Promise, Error, Date, encodeURIComponent,
@@ -286,7 +288,7 @@ function fakeBench(plan = null) {
 
 test("path pins the BENCHMARK three.js path and reloads; AUTO clears the pin", async () => {
   const reloads = [];
-  const b = load({ search: "", extra: { BenchRun: fakeBench(), setTimeout: (fn) => { reloads.push(fn); return 0; } } });
+  const b = load({ search: "", extra: { BenchRun: fakeBench(), setTimeout: (fn, ms) => { if (ms !== b.api.CMD_MS) reloads.push(fn); return 0; } } });   // not the command ceiling (#11369)
   const r = await b.api.handle({ cmd: "path", args: { to: "webgl2" } });
   assert.equal(r.ok, true);
   assert.deepEqual(plain(r.value.pinned), { backend: "three", threePath: "1" });
@@ -1519,7 +1521,7 @@ test("#6581 review: a rate-limited status edit (403 / 429) slows the cadence ins
     ? { status: 429, ok: false, json: async () => ({}), headers: { get: () => null } } : gh.fetch(url, opts));
   const b = load({ tok: "tok", gh: { fetch }, extra: { setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; } } });
   await flush();
-  const last = () => timers.filter((t) => t.ms !== b.api.REQ_MS).at(-1);   // not a request's own ceiling (#7491)
+  const last = () => timers.filter((t) => t.ms !== b.api.REQ_MS && t.ms !== b.api.CMD_MS).at(-1);   // not a request's or a command's own ceiling (#7491, #11369)
   await timers.find((t) => t.ms === 5000).fn();
   assert.equal(last().ms, 300000, "the next edit waits 5 min");
   gh.thread.push(cmd(80, { cmd: "ping" }));
@@ -2298,4 +2300,95 @@ test("#11031 G455 snapEncode: q is clamped to [0.1, 1], so Infinity and 0.05 ter
   assert.deepEqual(plain(api.snapEncode(() => "ok", 0.05)), { q: 0.1, url: "ok" }, "q under 0.1 encodes once at 0.1");
   assert.deepEqual(plain(api.snapEncode(() => "ok", Infinity)), { q: 1, url: "ok" });
   assert.deepEqual(plain(api.snapEncode(() => "ok")), { q: 0.6, url: "ok" });
+});
+
+// #11369: the poll wakes on return to the foreground, a command that never settles frees the queue, and a stale
+// run's 401 leaves a re-link's token alone.
+const visDoc = (hidden) => {
+  const listeners = {};
+  return { listeners, doc: { hidden, addEventListener: (t, f) => { listeners[t] = f; }, removeEventListener() {}, getElementById: () => null,
+    querySelector: () => null, body: { appendChild() {} }, createElement: () => ({ style: {}, addEventListener() {}, appendChild() {} }) } };
+};
+
+test("#11369 A1: becoming visible re-arms the hidden 60 s poll timer at the visible cadence", async () => {
+  const timers = [], cleared = [];
+  const { listeners, doc } = visDoc(true);
+  const b = load({ tok: "tok", gh: editingGitHub(), extra: { document: doc,
+    setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout: (id) => cleared.push(id) } });
+  await flush();
+  const hiddenId = timers.findIndex((t) => t.ms === b.api.HIDDEN_POLL_MS) + 1;
+  assert.ok(hiddenId > 0, "a hidden page arms the 60 s poll");
+  const n = timers.length;
+  doc.hidden = false;
+  listeners.visibilitychange();
+  assert.deepEqual(cleared.filter((id) => id === hiddenId), [hiddenId], "the hidden timer is cleared, once");
+  const next = timers.slice(n).filter((t) => t.ms !== b.api.REQ_MS);
+  assert.ok(next.length >= 1 && next[0].ms <= b.api.POLL_MS, "the next poll fires within POLL_MS: " + next.map((t) => t.ms));
+  // A second flip while the visible timer is armed does not stack a second chain.
+  const m = timers.length;
+  listeners.visibilitychange();
+  assert.equal(timers.slice(m).filter((t) => t.ms <= b.api.POLL_MS).length, 0);
+});
+
+test("#11369 A2: an ACTION that never settles answers at CMD_MS and the queued ACTION behind it still runs", async () => {
+  const timers = [];
+  const gh = fakeGitHub();
+  const b = load({ tok: "tok", gh, extra: { setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; } } });
+  await flush();
+  const ran = [];
+  b.api.CMDS.hang = () => new Promise(() => {});
+  b.api.CMDS.next = () => { ran.push("next"); return 1; };
+  gh.thread.push(cmd(301, { cmd: "hang" }), cmd(302, { cmd: "next" }));
+  gh.bump();
+  await b.api.pollOnce();
+  await flush();
+  assert.deepEqual(ran, [], "the second ACTION waits its turn");
+  const t = timers.find((x) => x.ms === b.api.CMD_MS);
+  assert.ok(t, "the command carries a CMD_MS ceiling");
+  t.fn();
+  await b.api.drain();
+  assert.deepEqual(ran, ["next"]);
+  const rs = replies(gh);
+  assert.equal(rs.find((r) => r.re === 301).error, "cmd timeout (" + b.api.CMD_MS + " ms)");
+  assert.equal(rs.find((r) => r.re === 302).ok, true, "the queued ACTION gets a reply");
+  assert.ok(b.api.CMD_MS > 600000, "over the longest single command (a 600 s drive)");
+});
+
+test("#11369 A3: a stale run's hello 401 after a re-link leaves the new token stored and asks nothing", async () => {
+  const gh = fakeGitHub();
+  let release = null;
+  const fetch = (url, opts) => (opts.method === "POST" && opts.headers.Authorization === "Bearer old"
+    ? new Promise((r) => { release = () => r({ status: 401, ok: false, json: async () => ({ message: "Bad credentials" }), headers: { get: () => null } }); })
+    : gh.fetch(url, opts));
+  const asks = [];
+  const { doc } = visDoc(false);
+  doc.getElementById = (id) => { if (id === "apex-bridge-token") { asks.push(id); return {}; } return null; };   // askToken's first check
+  const b = load({ tok: "old", gh: { fetch }, extra: { document: doc } });
+  await flush();
+  assert.ok(release, "the first hello is in flight");
+  b.api.stop("re-link");
+  b.store.set("apex26.bridgeToken", "tok");
+  assert.equal(await b.api.start(42, "tok"), true);
+  release();
+  await flush(); await flush();
+  assert.equal(b.store.get("apex26.bridgeToken"), "tok", "the new link's token survives");
+  assert.equal(b.api.active(), true, "the new link stays up");
+  assert.deepEqual(asks, [], "no token dialog");
+});
+
+test("#11369 A2 review: a perf rig that never lands times out on its own ceiling, and a timed-out drive gives the car back", async () => {
+  const timers = [], stops = [];
+  let driving = true;
+  const b = load({ search: "", extra: {
+    setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; },
+    LazyBundles: { create() {}, live: () => ({ ensurePerfRig: () => new Promise(() => {}) }) },
+    SoakRun: { driving: () => driving, driveStop: (why) => { stops.push(why); driving = false; } },
+  } });
+  const p = b.api.handle({ cmd: "bench", args: { op: "tests" } });
+  await flush();
+  timers.find((t) => t.ms === b.api.CMD_MS).fn();
+  const r = await p;
+  assert.equal(r.ok, false);
+  assert.equal(r.error, "cmd timeout (" + b.api.CMD_MS + " ms)");
+  assert.deepEqual(stops, ["cmd timeout"], "a drive still running at the ceiling is stopped before the next ACTION");
 });
