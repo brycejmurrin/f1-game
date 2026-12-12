@@ -3,7 +3,7 @@ import test from "node:test";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { decide, stopRecorded, tunnelUrlFromLog, parseUpArgs, hashMatches, sha256Of, ensureCloudflared, connectorLines, CLOUDFLARED_PIN } from "../../tools/mcp/browser-http-up.mjs";
+import { decide, stopRecorded, identify, MARKERS, tunnelUrlFromLog, parseUpArgs, hashMatches, sha256Of, ensureCloudflared, connectorLines, CLOUDFLARED_PIN } from "../../tools/mcp/browser-http-up.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
 test("a live local server and a live public host is reused", () => {
@@ -20,13 +20,32 @@ test("the tunnel host is read from the cloudflared log", () => {
   assert.equal(tunnelUrlFromLog("still starting"), null);
 });
 
+// The recorded identities match the live processes: the cmdline carries the marker, the birth is the recorded one.
+const BIRTH = { 111: "proc:00000000-0000-0000-0000-000000000001:111", 222: "proc:00000000-0000-0000-0000-000000000001:222" };
+const LIVE = { read: (pid) => `bin ${MARKERS[pid === 111 ? "serverPid" : "tunnelPid"]} x`, birthOf: (pid) => BIRTH[pid] };
+const RECORDED = { serverPid: 111, tunnelPid: 222, token: "t",
+  serverId: identify("serverPid", 111, LIVE.birthOf), tunnelId: identify("tunnelPid", 222, LIVE.birthOf) };
+
 test("--stop kills the recorded tunnel and server PIDs and tolerates a dead one", () => {
   const killed = [];
   const kill = (pid) => { if (pid === 222) { const e = new Error("gone"); e.code = "ESRCH"; throw e; } killed.push(pid); };
-  const out = stopRecorded({ serverPid: 111, tunnelPid: 222, token: "t" }, kill);
+  const out = stopRecorded(RECORDED, kill, LIVE);
   assert.deepEqual(killed, [111]);
   assert.deepEqual(out, ["tunnelPid 222 not running (ESRCH)", "serverPid 111 stopped"]);
   assert.deepEqual(stopRecorded({}, () => { throw new Error("must not be called"); }), []);
+});
+
+// #11490 m1: a state PID reused by another process (after a reboot, or once ours exited) is never signalled.
+test("--stop leaves a recorded PID alone when its identity does not match", () => {
+  const never = () => { throw new Error("kill must not be called"); };
+  const reused = { read: LIVE.read, birthOf: (pid) => `proc:00000000-0000-0000-0000-000000000002:${pid}` };
+  const other = { read: () => "/usr/sbin/sshd -D", birthOf: LIVE.birthOf };
+  for (const [why, io] of [["another birth", reused], ["another command line", other], ["unreadable", { read: () => null, birthOf: () => null }]]) {
+    assert.deepEqual(stopRecorded(RECORDED, never, io), ["tunnelPid 222 not ours (gone, or its identity does not match); left alone",
+      "serverPid 111 not ours (gone, or its identity does not match); left alone"], why);
+  }
+  // a state written before identities were recorded proves nothing: left alone too
+  assert.equal(stopRecorded({ serverPid: 111 }, never, LIVE).length, 1);
 });
 
 // W25: strict argv, a pinned and hash-checked cloudflared, header-first connector lines. No network, no tunnel.

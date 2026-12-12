@@ -19,12 +19,13 @@
  * The server exits after --idle-min minutes with no authenticated request (default 30).
  * cloudflared is a pinned release, its sha256 checked before every chmod and exec.
  */
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../lib/is-main.mjs";
+import { compareJobBirth, processBirth } from "../lib/process-tree.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const DIR = path.join(ROOT, "scratch/browser-http");
@@ -146,13 +147,34 @@ function detach(cmd, args, env, log) {
   return child.pid;
 }
 
-// Kill the recorded server and tunnel. `kill` is injectable for the unit test.
-// A PID that is already gone is fine; it is reported, not thrown.
-export function stopRecorded(state, kill = (pid) => process.kill(pid, "SIGTERM")) {
+/** The command line of `pid` (procfs, else ps), or null when it cannot be read. */
+export function cmdlineOf(pid) {
+  try { return readFileSync(`/proc/${pid}/cmdline`, "utf8").replaceAll("\0", " "); } catch { /* no procfs */ }
+  try { return execFileSync("ps", ["-p", String(pid), "-o", "command="], { encoding: "utf8", timeout: 5000 }).trim() || null; }
+  catch { return null; }
+}
+/** What each recorded PID's command line must still carry for it to be ours. */
+export const MARKERS = Object.freeze({ serverPid: "tools/mcp/browser-http.mjs", tunnelPid: `tunnel --url http://127.0.0.1:${PORT}` });
+/** The identity recorded beside a PID at start: its marker and its process birth (#11490 m1). */
+export const identify = (key, pid, birthOf = processBirth) => ({ marker: MARKERS[key], birth: birthOf(pid) });
+const idKey = (key) => key.replace(/Pid$/, "Id");
+
+/** A recorded PID is ours only while its command line carries the recorded marker AND its process birth is
+ *  the recorded one, so a PID reused after a reboot or exit is never signalled (AGENTS.md rule 6). */
+export function ownsRecorded(state, key, { read = cmdlineOf, birthOf = processBirth } = {}) {
+  const pid = state && state[key], id = state && state[idKey(key)];
+  if (!Number.isInteger(pid) || pid <= 0 || !id || typeof id.marker !== "string" || !id.marker) return false;
+  return (read(pid) || "").includes(id.marker) && compareJobBirth(id.birth, birthOf(pid)) === "same";
+}
+
+// Kill the recorded server and tunnel, each only when its identity still matches. `kill`, `read` and `birthOf`
+// are injectable for the unit test. A PID that is already gone is fine; it is reported, not thrown.
+export function stopRecorded(state, kill = (pid) => process.kill(pid, "SIGTERM"), { read = cmdlineOf, birthOf = processBirth } = {}) {
   const out = [];
   for (const key of ["tunnelPid", "serverPid"]) {
     const pid = state && state[key];
     if (!Number.isInteger(pid) || pid <= 0) continue;
+    if (!ownsRecorded(state, key, { read, birthOf })) { out.push(`${key} ${pid} not ours (gone, or its identity does not match); left alone`); continue; }
     try { kill(pid); out.push(`${key} ${pid} stopped`); }
     catch (e) { out.push(`${key} ${pid} not running (${e && e.code || e})`); }
   }
@@ -179,6 +201,7 @@ const DEFAULT_IO = { readState, writeState, clearState: () => rmSync(STATE, { fo
  *  for the unit test. */
 export async function bringUp(opts, io = DEFAULT_IO) {
   const { readState, writeState, clearState, ping, detach, ensureCloudflared, waitFor, stop, resetLog, readLog } = io;
+  const id = io.identify || identify;
   const prior = readState();
   const localOk = await ping(`http://127.0.0.1:${PORT}/healthz`);
   const publicOk = prior.host ? await ping(prior.host + "/healthz") : false;
@@ -198,10 +221,12 @@ export async function bringUp(opts, io = DEFAULT_IO) {
   const state = { port: PORT, token, allowQueryToken: opts.allowQueryToken, idleMin: opts.idleMin, startedAt: new Date().toISOString() };
   try {
     state.serverPid = detach(process.execPath, serverArgs(opts), { ...process.env, APEX_MCP_TOKEN: token }, SERVER_LOG);
+    state.serverId = id("serverPid", state.serverPid);
     await waitFor("browser mcp", () => ping(`http://127.0.0.1:${PORT}/healthz`));
     writeState(state);   // recorded at once: --stop can clean up whatever fails next
     resetLog();
     state.tunnelPid = detach(bin, ["tunnel", "--url", `http://127.0.0.1:${PORT}`, "--no-autoupdate"], process.env, LOG);
+    state.tunnelId = id("tunnelPid", state.tunnelPid);
     writeState(state);
     const host = await waitFor("tunnel", () => {
       try { return tunnelUrlFromLog(readLog()); }
