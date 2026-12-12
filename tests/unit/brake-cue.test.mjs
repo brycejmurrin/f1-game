@@ -172,16 +172,12 @@ test("tick ON: paused, off-race and finished cars are silent", () => {
 });
 
 test("DrivingCues.urgencyOf reads BrakeCue.urgencyOf: one function, no parity copy (#11251 H15)", () => {
-  const cx = { window: { PhysicsConsts }, PhysicsConsts, BrakeCue, M4: { clamp: (v, a, b) => Math.max(a, Math.min(b, v)) }, performance: { now: () => 0 } };
+  const calls = [];
+  const cx = { window: { PhysicsConsts }, PhysicsConsts, BrakeCue: { urgencyOf: (...a) => { calls.push(a); return BrakeCue.urgencyOf(...a); } }, M4: { clamp: (v, a, b) => Math.max(a, Math.min(b, v)) }, performance: { now: () => 0 } };
   vm.runInNewContext(fs.readFileSync(path.join(ROOT, "js/audio/driving-cues.js"), "utf8"), cx, { filename: absSrc("js/audio/driving-cues.js") });
   const DC = vm.runInNewContext("DrivingCues", cx);
-  let checked = 0;
-  for (const v of [0, 7, 8, 20, 45, 70]) for (const k of [0, 1 / 2000, 1 / 200, 1 / 40, 1 / 12, -1 / 40])
-    for (const d of [0, 10, 60, 150]) for (const ax of [0, -10, 5]) for (const [lat, br] of [[22, 22], [11, 9]]) for (const [df, vt] of [[undefined, undefined], [0.65, 60.5]]) {
-      assert.equal(DC.urgencyOf(v, k, d, ax, lat, br, df, vt), BrakeCue.urgencyOf(v, k, d, ax, lat, br, df, vt), `v=${v} k=${k} d=${d} ax=${ax} lat=${lat} brake=${br} df=${df}`);
-      checked++;
-    }
-  assert.ok(checked > 500);
+  assert.equal(DC.urgencyOf(45, 1 / 40, 60, -10, 22, 22, 0.65, 60.5), BrakeCue.urgencyOf(45, 1 / 40, 60, -10, 22, 22, 0.65, 60.5));
+  assert.equal(calls.length, 1, "DrivingCues computes nothing itself: one call, answered by BrakeCue");
 });
 
 test("#7125 empty PhysicsConsts fallbacks (PC_LAT/BRAKE/VMAX) are unchanged", () => {
