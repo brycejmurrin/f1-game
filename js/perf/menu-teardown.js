@@ -10,6 +10,8 @@ const MenuTeardown = (function () {
   let quitInProgress = false;
   let quitGen = 0;   // endQuit's deferred release belongs to one quit; a newer beginQuit owns QUIT again
   let timer = 0;
+  let tailGen = 0;
+  const carried = [];   // stale tails' continuations (#11346 Q1)
   let lastSync = null;
   const syncLog = [];
 
@@ -23,8 +25,7 @@ const MenuTeardown = (function () {
   function clearTimer() {
     if (timer) { clearTimeout(timer); timer = 0; }
   }
-  // QUIT-only (#10641 P4): one bit, so the single shared timer is that bit's 180 s safety. A second bit would
-  // need a timer of its own, or arming it would cancel the first bit's guard.
+  // QUIT-only (#10641 P4): the one shared timer is that bit's 180 s safety (or endQuit's 1 s fallback).
   function arm() {
     if (!software()) return;
     mask |= QUIT;
@@ -91,18 +92,26 @@ const MenuTeardown = (function () {
   function endQuit(gen = quitGen) {
     if (gen !== quitGen) return;
     quitInProgress = false;
-    if (!software()) { release(); return; }
-    clearTimer();
-    const finish = () => { if (gen === quitGen) release(); };
-    if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => requestAnimationFrame(finish));
-    else setTimeout(finish, 32);
+    if (!software()) release();
+    else {
+      const finish = () => { if (gen === quitGen) release(); };
+      clearTimer();
+      timer = setTimeout(finish, 1000);   // rAF stalls in a hidden tab (#11346 Q2)
+      if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => requestAnimationFrame(finish));
+    }
+    if (tailGen !== gen) flush();
   }
+  function flush() { while (carried.length) carried.shift()(); }
   /** `then` (optional) runs once the tail and endQuit are done: quitToMenu(then)'s continuation. */
   function deferQuitTail(fn, then) {
     if (!software()) return false;
     // A newer quit before this tail ran owns quitInProgress and the overlay work: this tail is stale (#10315 M3).
-    const gen = quitGen;
-    deferUi(() => { if (gen !== quitGen) return; try { fn(); } finally { endQuit(gen); } if (then) then(); });
+    const gen = tailGen = quitGen;
+    deferUi(() => {
+      if (gen !== quitGen) { if (then) carried.push(then); if (!quitInProgress) flush(); return; }
+      try { fn(); } finally { endQuit(gen); flush(); }
+      if (then) then();
+    });
     return true;
   }
   function report() {

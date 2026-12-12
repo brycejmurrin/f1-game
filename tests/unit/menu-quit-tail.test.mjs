@@ -202,3 +202,64 @@ test("MenuTeardown: QUIT is the only bit, and its 180 s guard clears the cover",
   assert.equal(MT.teardownActive(), false);
   assert.equal(MT.report().mask, 0);
 });
+
+function teardownVm(extra = {}) {
+  const raf = [], timers = [];
+  const ctx = {
+    PerfGov: { softwareRaster: () => true },
+    requestAnimationFrame: (fn) => raf.push(fn),
+    setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout: () => {},
+    performance: { now: () => 0 },
+    document: { getElementById: () => null },
+    ...extra,
+  };
+  const MT = vm.runInNewContext(readFileSync(join(ROOT, "js/perf/menu-teardown.js"), "utf8") + "\n;MenuTeardown", ctx,
+    { filename: absSrc("js/perf/menu-teardown.js") });
+  return { MT, raf, timers };
+}
+
+// #11346 Q1: a second quit before the first tail fired made that tail stale, and its `then` (garage open,
+// announce) was dropped with the overlay work. It is carried to the newer quit and runs exactly once.
+test("MenuTeardown.deferQuitTail: a newer beginQuit before the tail still runs the continuation once", () => {
+  const { MT, raf, timers } = teardownVm();
+  const order = [];
+  MT.beginQuit();
+  MT.deferQuitTail(() => order.push("tail"), () => order.push("then"));
+  MT.beginQuit();   // the newer quit, before the rAF
+  MT.endQuit();     // it ends with no deferred tail of its own
+  for (let i = 0; i < 8; i++) { raf.splice(0).forEach((f) => f()); timers.splice(0).forEach((t) => t.fn()); }
+  assert.deepEqual(order, ["then"], "the stale tail skips its overlay work but not the caller's continuation");
+});
+
+// #11346 Q1, the other order: the stale tail fires while the newer quit is still in progress, so its
+// continuation waits for the newer tail and runs once, after it.
+test("MenuTeardown.deferQuitTail: a stale tail's continuation runs once, after the newer quit's tail", () => {
+  const { MT, raf, timers } = teardownVm({ requestAnimationFrame: (fn) => fn() });
+  const order = [];
+  MT.beginQuit();
+  MT.deferQuitTail(() => order.push("tail1"), () => order.push("then1"));
+  MT.beginQuit();
+  MT.deferQuitTail(() => order.push("tail2"));
+  const queued = timers.filter((t) => t.ms === 0).map((t) => t.fn);
+  queued[0]();
+  assert.deepEqual(order, [], "nothing runs while quit 2 is in progress");
+  queued[1]();
+  assert.deepEqual(order, ["tail2", "then1"], "then1 runs once, after tail 2");
+  assert.equal(raf.length, 0);
+});
+
+// #11346 Q2: endQuit on software GL dropped the 180 s guard and released QUIT only inside a double rAF; a tab
+// hidden right after quit stalls rAF, so cover() stayed true. A timeout now backs the rAF pair.
+test("MenuTeardown.endQuit: with rAF stalled, the timeout fallback releases QUIT", () => {
+  const { MT, timers } = teardownVm({ requestAnimationFrame: () => {} });
+  MT.beginQuit();
+  assert.equal(MT.report().mask, 1);
+  timers.length = 0;   // the 180 s guard is not the release under test
+  MT.endQuit();
+  assert.equal(MT.report().mask, 1, "the release still waits a beat");
+  const fallback = timers.at(-1);
+  assert.ok(fallback && fallback.ms <= 1000, "a short fallback timer is armed");
+  fallback.fn();
+  assert.equal(MT.report().mask, 0);
+  assert.equal(MT.cover(), false);
+});
