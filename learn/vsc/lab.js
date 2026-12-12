@@ -6,8 +6,6 @@
   const fixture = get("fixture");
   const prediction = get("prediction");
   const timeline = get("timeline");
-  const play = get("play");
-  const speed = get("replay-speed");
   const settings = [
     { id: "green-speed", key: "greenSpeed", scale: 1, unit: " km/h" },
     { id: "vsc-speed", key: "vscSpeed", scale: 1, unit: " km/h" },
@@ -25,9 +23,6 @@
   let revealed = false;
   let elapsed = 0;
   let duration = 0;
-  let reduced = false;
-  let raf = 0;
-  let lastFrame = 0;
 
   function drawReplay() {
     const replay = progress(elapsed, input, result);
@@ -131,7 +126,7 @@
   }
 
   function refreshScenario() {
-    stopReplay();
+    replay.stop();
     input = { ...fixtures[fixture.value] };
     for (const { id, key, scale, unit } of settings) {
       const control = get(id);
@@ -146,6 +141,7 @@
     timeline.max = duration / 1000;
     timeline.step = ".001";
     elapsed = 0;
+    replay.seek(0, false);
     revealed = false;
     prediction.value = "";
     drawArithmetic();
@@ -162,50 +158,32 @@
     refreshScenario();
   }
 
-  function stopReplay() {
-    if (raf) cancelAnimationFrame(raf);
-    raf = 0;
-    lastFrame = 0;
-    play.textContent = "Play replay";
-  }
-
-  function tick(now) {
-    if (lastFrame) elapsed = Math.min(duration, elapsed + Math.min(now - lastFrame, 100) * Number(speed.value));
-    lastFrame = now;
-    drawReplay();
-    if (elapsed < duration) raf = requestAnimationFrame(tick);
-    else stopReplay();
-  }
-
-  play.addEventListener("click", () => {
-    if (raf) {
-      stopReplay();
-      return;
-    }
-    if (elapsed >= duration) elapsed = 0;
-    play.textContent = "Pause replay";
-    raf = requestAnimationFrame(tick);
+  // Play, pause, speed, reduced motion and the stops when the page hides are LearnReplay's (learn/replay.js), on the
+  // model's clock; the lesson keeps its own seconds timeline, Next marker and Rewind.
+  const replay = LearnReplay.mount(get("vsc-replay"), {
+    label: "replay", realTime: true, duration: () => duration, rates: [1, 2, 3], rate: 3,
+    draw(value) { elapsed = value * duration; drawReplay(); return seconds(elapsed); },
   });
+  replay.manual(false);
+
+  /** Show the replay at `ms` from a control other than Play, keeping LearnReplay's position in step. */
+  function showAt(ms) {
+    replay.stop();
+    elapsed = ms;
+    replay.seek(duration ? elapsed / duration : 0, false);
+    drawReplay();
+  }
+
   get("next").addEventListener("click", () => {
-    stopReplay();
     const [entry, transit, , exit] = pitPath;
     const markers = [entry, entry + transit, result.pitTime - exit,
       result.pitTime, result.cautionMs, result.trackTime, result.greenTrack, input.gapBehind, result.referenceArrival];
     if (input.gapBehind < input.vscEnds && input.vscEnds < result.referenceArrival) markers.push(input.vscEnds);
     markers.sort((a, b) => a - b);
-    elapsed = markers.find(mark => mark > elapsed + 0.5) ?? duration;
-    drawReplay();
+    showAt(markers.find(mark => mark > elapsed + 0.5) ?? duration);
   });
-  get("replay").addEventListener("click", () => {
-    stopReplay();
-    elapsed = 0;
-    drawReplay();
-  });
-  timeline.addEventListener("input", () => {
-    stopReplay();
-    elapsed = Math.round(Number(timeline.value) * 1000);
-    drawReplay();
-  });
+  get("replay").addEventListener("click", () => showAt(0));
+  timeline.addEventListener("input", () => showAt(Math.round(Number(timeline.value) * 1000)));
   for (const { id } of settings) get(id).addEventListener("input", refreshScenario);
   fixture.addEventListener("change", selectFixture);
   get("reset").addEventListener("click", selectFixture);
@@ -225,42 +203,11 @@
     updateDecision();
     get("projection-heading").focus();
   });
-  window.addEventListener("pagehide", stopReplay);
-  document.addEventListener("visibilitychange", () => {
-    if (document.hidden) stopReplay();
-  });
-
-  LearnAppearance.mount(prefersReduced => {
-    if (prefersReduced !== reduced) {
-      reduced = prefersReduced;
-      if (reduced) stopReplay();
-    }
-    play.hidden = get("replay-speed-row").hidden = reduced;
-  });
+  LearnAppearance.mount(prefersReduced => replay.reduced(prefersReduced));
   selectFixture();
 
   // TRY IT IN THE RACE: the VSC: BOX OR STAY drill (js/learn-drills/vsc.js), only inside the game's LEARN frame. BACK TO
   // LESSON posts the last run here (js/ui/learn-door.js reopen()).
-  if (window.frameElement?.id === "learn-lab") {
-    const host = document.querySelector('[aria-labelledby="decision-heading"]') || document.body;
-    const launch = document.createElement("button");
-    launch.type = "button";
-    launch.id = "launch-vsc-drill";
-    launch.textContent = "Try it in a race: VSC, box or stay?";
-    launch.addEventListener("click", () => window.parent.postMessage({type: "apex-learn-scenario", id: "vsc"}, window.location.origin));
-    const result = document.createElement("p");
-    result.id = "vsc-drill-result";
-    result.setAttribute("role", "status");
-    result.hidden = true;
-    host.append(launch, result);
-    window.addEventListener("message", event => {
-      const data = event.data;
-      if (event.origin !== window.location.origin || event.source !== window.parent || data?.type !== "apex-learn-result" ||
-          data.id !== "vsc" || !data.result) return;
-      const r = data.result, medal = r.medal ? r.medal.toUpperCase() : "No medal";
-      result.textContent = "Your last drill: " + medal + " · " + Number(r.value) + " of 3 calls right"
-        + (Number.isFinite(r.best) ? " (best " + r.best + ")" : "") + ". " + (r.verdict || "");
-      result.hidden = false;
-    });
-  }
+  LearnAppearance.drill("vsc", "VSC, box or stay?", {text: "Try it in a race: VSC, box or stay?", suffix: "calls right",
+    parent: document.querySelector('[aria-labelledby="decision-heading"]') || document.body});
 })();
