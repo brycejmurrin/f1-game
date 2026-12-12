@@ -17,9 +17,10 @@ var Reliability = {
 
 var Damage = {
   _stub: true,
-  SHOW: 0.08,
-  ZONE_FRONT: "front", ZONE_REAR: "rear", ZONE_SIDE: "side",
-  blank: () => ({ fwL: 0, fwR: 0, rw: 0, floor: 0, knock: 0, hits: 0, cool: 0, onWall: false, served: false, spd: 0, yaw: 0 }),
+  // Values match js/race/damage.js (session-stub-surface.test.mjs compares them).
+  SHOW: 0.15,
+  ZONE_FRONT: 0, ZONE_REAR: 1, ZONE_SIDE: 2,
+  blank: () => ({ fwL: 0, fwR: 0, rw: 0, floor: 0, knock: 0, hits: 0, cool: 0, last: 0, onWall: false, served: false, spd: 0, yaw: 0 }),
   reset: function () {}, contact: function () {}, observe: function () {}, apply: function () {},
   get: () => null, state: () => null, worst: () => 0, zoneOf: () => null,
 };
@@ -90,7 +91,7 @@ var PitLane = {
     };
   },
   zoneOf: () => null, inWindow: () => false, throughM: () => 0,
-  ENTRY_M: 0, EXIT_M: 0, BOX_M: 0, LIMIT_FRAC: 0, BOX_S: 0, PIT_SIDE: 1,
+  ENTRY_M: 0, EXIT_M: 0, LIMIT_FRAC: 0, PIT_SIDE: 1,
 };
 
 var RaceEngineer = {

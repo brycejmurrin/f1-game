@@ -232,3 +232,32 @@ test("the stub Duel keeps only no-op methods, each also a function on the real D
     assert.equal(typeof real[k], "function", `real Duel.${k} is a function`);
   }
 });
+
+// #11264 A3: the Damage stub held ZONE_* as strings ("front"…) while js/race/damage.js uses 0/1/2, and the PitLane
+// stub mirrored BOX_M / BOX_S, which the real module never exported. Each stub key must exist on the real module with
+// the same primitive type; Damage's constants and blank() record must also match in value and shape.
+function realGlobal(name, files) {
+  const rbox = { window: {}, Math, Float32Array, console };
+  rbox.window = rbox;
+  vm.createContext(rbox);
+  for (const f of files) vm.runInContext(readFileSync(join(ROOT, f), "utf8"), rbox, { filename: absSrc(f) });
+  return rbox[name];   // a top-level `var` is a property of the context's global
+}
+const REAL = {
+  Damage: () => realGlobal("Damage", ["js/race/damage.js"]),
+  PitLane: () => realGlobal("PitLane", ["js/core/mat4.js", "js/race/pit-geom.js", "js/race/pit-lane.js"]),
+};
+for (const [name, load] of Object.entries(REAL)) {
+  test(`the stub ${name}'s keys exist on the real ${name} with the same type`, () => {
+    const stub = stubGlobal(name), real = load();
+    const drift = Object.keys(stub).filter((k) => k !== "_stub")
+      .filter((k) => !(k in real) || typeof stub[k] !== typeof real[k])
+      .map((k) => `${name}.${k}: stub ${typeof stub[k]}, real ${k in real ? typeof real[k] : "absent"}`);
+    assert.deepEqual(drift, [], "a stub key the real module lacks, or of another type, is drift");
+  });
+}
+test("the stub Damage's constants and blank() record match the real Damage", () => {
+  const stub = stubGlobal("Damage"), real = REAL.Damage();
+  for (const k of ["SHOW", "ZONE_FRONT", "ZONE_REAR", "ZONE_SIDE"]) assert.equal(stub[k], real[k], `Damage.${k}`);
+  assert.deepEqual(Object.keys(stub.blank()).sort(), Object.keys(real.blank()).sort(), "blank() fields");
+});

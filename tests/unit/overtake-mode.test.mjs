@@ -266,21 +266,30 @@ test("a car shoved back over the line and re-crossing is neither re-granted nor 
   assert.equal(c.otE, 0.125, "still the one allowance");
 });
 
+// One tick as game.js runs it (#11264 C2: the legacy spend() adapter is gone): prepare() decides the toggle and the
+// gates before braking/aero (game.js:5229), consume() pays only for this tick's actual thrust — true in the
+// throttle branch with deploy > 0 (game.js:5684), false on the brakes (game.js:5643).
+function tick(OM, c, dt, fire, gate, speedOK, push, thrust = true) {
+  const started = OM.prepare(c, fire, gate, speedOK, push);
+  OM.consume(c, dt, thrust, push);
+  return started;
+}
+
 test("spending: a full allowance lasts exactly otTimeFor(c) seconds; the human's button toggles, the AI's fire runs it out", () => {
   const { OM } = load();
   const dt = 1 / 60, push = 4.2;
   const h = car({ human: true, otE: 0.125 });
   assert.equal(OM.arm(h, true, true), true);
-  assert.equal(OM.spend(h, dt, true, true, true, push), true, "the press starts it");
+  assert.equal(tick(OM, h, dt, true, true, true, push), true, "the press starts it");
   assert.equal(h.otArmed, true, "armed was read before the press");
   assert.ok(h.otT > 0 && h.otE < 0.125);
   OM.arm(h, true, true);
   assert.equal(h.otArmed, false, "not 'ready' while deploying");
   let ticks = 1;
-  for (; ticks < 60; ticks++) { OM.arm(h, true, true); OM.spend(h, dt, false, true, true, push); }
+  for (; ticks < 60; ticks++) { OM.arm(h, true, true); tick(OM, h, dt, false, true, true, push); }
   const left = h.otE;
   OM.arm(h, true, true);
-  OM.spend(h, dt, true, true, true, push);   // second press: stop, keep the rest
+  tick(OM, h, dt, true, true, true, push);   // second press: stop, keep the rest
   assert.equal(h.otOn, false);
   assert.equal(h.otT, 0);
   assert.ok(Math.abs(h.otE - left) < 1e-12, "stopping costs nothing");
@@ -289,9 +298,9 @@ test("spending: a full allowance lasts exactly otTimeFor(c) seconds; the human's
   // AI: one fire, then it runs to empty in otTimeFor seconds.
   const a = car({ otE: 0.125 });
   OM.arm(a, true, true);
-  OM.spend(a, dt, true, true, true, push);
+  tick(OM, a, dt, true, true, true, push);
   let n = 1;
-  while (a.otOn && n < 10000) { OM.arm(a, true, true); OM.spend(a, dt, false, true, true, push); n++; }
+  while (a.otOn && n < 10000) { OM.arm(a, true, true); tick(OM, a, dt, false, true, true, push); n++; }
   assert.ok(Math.abs(n * dt - push) <= dt + 1e-9, `emptied in ${(n * dt).toFixed(3)} s`);
   assert.equal(a.otE, 0);
   assert.equal(OM.arm(a, true, true), false, "nothing left to arm");
@@ -300,36 +309,34 @@ test("spending: a full allowance lasts exactly otTimeFor(c) seconds; the human's
 test("below the speed floor the push pauses (not cancelled); a closed gate cancels it", () => {
   const { OM } = load();
   const c = car({ human: true, otE: 0.125 });
-  OM.arm(c, true, true); OM.spend(c, 1 / 60, true, true, true, 4);
+  OM.arm(c, true, true); tick(OM, c, 1 / 60, true, true, true, 4);
   const e = c.otE;
-  OM.arm(c, true, false); OM.spend(c, 1 / 60, false, true, false, 4);
+  OM.arm(c, true, false); tick(OM, c, 1 / 60, false, true, false, 4);
   assert.equal(c.otOn, true, "still switched on");
   assert.equal(c.otT, 0, "but not deploying — deployTaper sees no push");
   assert.equal(c.otE, e, "and not spending");
-  OM.arm(c, false, true); OM.spend(c, 1 / 60, false, false, true, 4);
+  OM.arm(c, false, true); tick(OM, c, 1 / 60, false, false, true, 4);
   assert.equal(c.otOn, false, "the Safety Car / low grip / the pit limiter switch it off");
 });
 
 test("braking pauses the push (not cancelled): the allowance survives a braking zone, then spends again", () => {
   // The thrust only enters the acceleration in the throttle branch and braking
-  // wins there, so burning MJ through a braking zone bought nothing. spend()
-  // reads the last tick's pedal off the car (c.brakeDemand, set by updateCar).
+  // wins there, so burning MJ through a braking zone bought nothing. The braking
+  // branch calls consume() with no thrust; the throttle branch with thrust.
   const { OM } = load();
   const dt = 1 / 60, push = 4;
   for (const human of [true, false]) {
     const c = car({ human, otE: 0.125 });
-    OM.arm(c, true, true); OM.spend(c, dt, true, true, true, push);
+    OM.arm(c, true, true); tick(OM, c, dt, true, true, true, push);
     assert.equal(c.otOn, true);
-    for (let i = 0; i < 30; i++) { OM.arm(c, true, true); OM.spend(c, dt, false, true, true, push); }
+    for (let i = 0; i < 30; i++) { OM.arm(c, true, true); tick(OM, c, dt, false, true, true, push); }
     const e = c.otE;
     assert.ok(e < 0.125, "it was spending before the brake");
-    c.brakeDemand = 0.8;
-    for (let i = 0; i < 120; i++) { OM.arm(c, true, true); OM.spend(c, dt, false, true, true, push); }   // 2 s on the brakes with OT armed
+    for (let i = 0; i < 120; i++) { OM.arm(c, true, true); tick(OM, c, dt, false, true, true, push, false); }   // 2 s on the brakes with OT armed
     assert.equal(c.otE, e, `${human ? "human" : "AI"}: allowance unchanged across 2 s of braking`);
     assert.equal(c.otOn, true, "still switched on, not cancelled");
     assert.equal(c.otT, 0, "but no push for deployTaper to see while braking");
-    c.brakeDemand = 0;
-    OM.arm(c, true, true); OM.spend(c, dt, false, true, true, push);
+    OM.arm(c, true, true); tick(OM, c, dt, false, true, true, push);
     assert.ok(c.otE < e && c.otT > 0, "off the brake it spends again");
   }
 });

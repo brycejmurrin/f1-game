@@ -171,14 +171,6 @@ const OvertakeMode = (function () {
     c.otT = c.otOn ? c.otE / (cost / dt) : 0;
     return fraction;
   }
-  // Legacy callers retain their pedal-based adapter; production physics uses
-  // prepare + consume after resolving this tick's actual throttle/brake branch.
-  function spend(c, dt, fire, gate, speedOK, pushS) {
-    const started = prepare(c, fire, gate, speedOK, pushS);
-    consume(c, dt, !(c.brakeDemand > 0), pushS);
-    return started;
-  }
-
-  return { DETECT_FRAC, energy, mj, detectFrac, detectS, crossed, detectionCrossed, reset, lines, arm, prepare, consume, spend };
+  return { DETECT_FRAC, energy, mj, detectFrac, detectS, crossed, detectionCrossed, reset, lines, arm, prepare, consume };
 })();
 Object.freeze(OvertakeMode);
