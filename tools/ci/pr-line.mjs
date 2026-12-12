@@ -17,7 +17,7 @@
 // published list without it) or ` watched=?` (no list readable): #10886, Bryce 2026-12-10 22:27 PT, "I feel like we are
 // missing when some go red by archiving the owner without getting sentinel on it". The list is the newest ```sentinel
 // block on the Board (#1780) by a Board login, which the sentinel posts after each change to its subscriptions
-// (pr-sentinel.md §HOW 4c); it is read once per call (the issue, then its last page, then one page before it).
+// (skill pr-sentinel §HOW 4c); it is read once per call (the issue, then its last page, then one page before it).
 // Read-only. Exit: 0 every PR read, 2 usage, 3 at least one PR could not be read (the others still print).
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";

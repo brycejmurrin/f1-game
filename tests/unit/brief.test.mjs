@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { main, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, blockTriggers, REAP_SESSIONS, COUNT_FIRST,
   adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
-  BRIEF_HEADER, STEWARD_LINE, SURVEY_LINE, LEDGER_END, REVIEWER_LINE, SHIP_LINE, WRITE_PROBE_LINE, isSurvey, isSentinel, isReviewer, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
+  BRIEF_HEADER, STEWARD_LINE, SURVEY_LINE, LEDGER_END, REVIEWER_LINE, SENTINEL_LINE, SHIP_LINE, WRITE_PROBE_LINE, isSurvey, isSentinel, isReviewer, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
   REPO_URL, EXTRA_ALLOWED_TOOLS, admitArg, admitRefusal, isIntakeTask, attendedPaths, syncMessage, liveSync, watchLine, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests } from "../../tools/ci/brief.mjs";
 import { SYNC_VERDICTS } from "../../tools/ci/needs-sync.mjs";
 import { loadRoles, pickAccount, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, routableBlocks, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, FRESH_ROOT_AT } from "../../tools/ci/lib/roles.mjs";
@@ -278,7 +278,7 @@ test("a read-only TASK and the sentinel get the survey output rule, never `load 
     assert.equal(second({ ...KIND_SPECS.TASK, role }), `TASK hunt-orchestration for the orchestrator (${ORCH_ADDRESS}). ${SURVEY_LINE}`);
   }
   assert.equal(SURVEY_LINE, "Output rule: `.claude/skills/steward/references/labels.md` §Hunt and survey output, unless this brief names another output; AGENTS.md binds; this brief adds only task facts.");
-  assert.equal(second({ ...SPEC, role: "PR sentinel" }), `ISSUE 6400 for the orchestrator (${ORCH_ADDRESS}). ${SURVEY_LINE}`, "the sentinel role, whatever its kind");
+  assert.equal(second({ ...SPEC, role: "PR sentinel" }), `ISSUE 6400 for the orchestrator (${ORCH_ADDRESS}). ${SENTINEL_LINE}`, "the sentinel role, whatever its kind");
   for (const kind of ["ISSUE", "CONTINUE PR", "DEPLOY-RED"]) assert.ok(second(KIND_SPECS[kind]).endsWith(STEWARD_LINE), kind);
   const editing = { ...KIND_SPECS.TASK, readOnly: false, owned: ["docs/PHYSICS.md"] };
   assert.equal(isSurvey(editing), false);
@@ -1282,19 +1282,20 @@ test("watch <pr> reads one pull; an unreadable PR is exit 3", () => {
   assert.equal(main(["watch", "x"], { log: () => {}, api }), 3);
 });
 
-// #10211 A6/B1/B2: the sentinel and reviewer launch specs live as JSON in their one reference each; both render and lint
-// clean. The reviewer gets its own protocol line (it ships, so it is no survey; it owns no PR, so no SHIP: line) and
+// #10211 A6/B1/B2: the sentinel and reviewer launch specs live as JSON in their skill's references/launch.md (skills
+// pr-sentinel and pr-shepherd since 2026-12-12); both render and lint clean. The reviewer gets its own protocol line (it ships, so it is no survey; it owns no PR, so no SHIP: line) and
 // keeps the inherited model; the sentinel launches on sonnet.
-const launchSpec = (file) => {
-  const text = fs.readFileSync(path.join(ROOT, ".claude/skills/dispatcher/references", file), "utf8");
+const launchSpec = (skill) => {
+  const file = `${skill}/references/launch.md`;
+  const text = fs.readFileSync(path.join(ROOT, ".claude/skills", file), "utf8");
   const m = /^## Launch\n[\s\S]*?```json\n([\s\S]*?)\n```/m.exec(text);
   assert.ok(m, `${file}: a \`\`\`json spec under ## Launch`);
   return JSON.parse(m[1]);
 };
 
-test("#10211: pr-sentinel.md and pr-reviewer.md §Launch specs render and lint clean", () => {
+test("#10211: the pr-sentinel and pr-shepherd §Launch specs render and lint clean", () => {
   const now = Date.parse("2026-12-10T09:00:00Z");
-  for (const [file, tag, model] of [["pr-sentinel.md", "apex:task-pr-sentinel", "sonnet (create_session model)"], ["pr-reviewer.md", "apex:task-pr-review-ship", "inherited (omit create_session model)"]]) {
+  for (const [file, tag, model] of [["pr-sentinel", "apex:task-pr-sentinel", "sonnet (create_session model)"], ["pr-shepherd", "apex:task-pr-review-ship", "inherited (omit create_session model)"]]) {
     const spec = launchSpec(file);
     assert.deepEqual(specProblems(spec, loadRoles(), { now }), [], file);
     const { brief, launch } = splitLaunch(renderBrief(spec));
@@ -1305,8 +1306,8 @@ test("#10211: pr-sentinel.md and pr-reviewer.md §Launch specs render and lint c
   }
 });
 
-test("#10211 B2: the reviewer role gets REVIEWER_LINE, no SHIP: line, no count-first step; the sentinel stays a survey", () => {
-  const reviewer = launchSpec("pr-reviewer.md"), sentinel = launchSpec("pr-sentinel.md");
+test("#10211 B2: the reviewer role gets REVIEWER_LINE, no SHIP: line, no count-first step; the sentinel stays a survey with SENTINEL_LINE", () => {
+  const reviewer = launchSpec("pr-shepherd"), sentinel = launchSpec("pr-sentinel");
   assert.equal(isReviewer(reviewer), true);
   assert.equal(isSurvey(reviewer), false, "it ships, so it is no survey");
   const lines = renderBrief(reviewer).split("\n");
@@ -1316,11 +1317,11 @@ test("#10211 B2: the reviewer role gets REVIEWER_LINE, no SHIP: line, no count-f
   assert.equal(isReviewer({ role: "pr-review-ship" }), true, "the 2026-12-10 Judge's role");
   for (const role of ["pr-reviewer", "reviewer", "hunter", "pr-sentinel"]) assert.equal(isReviewer({ role }), false, `${role}: a one-off review brief stays count-first`);
   assert.equal(isSurvey(sentinel), true);
-  assert.ok(renderBrief(sentinel).split("\n")[1].endsWith(SURVEY_LINE));
+  assert.ok(renderBrief(sentinel).split("\n")[1].endsWith(SENTINEL_LINE));
 });
 
 test("#10479 m1: the read-only sentinel brief has no WRITES probe, no ESCALATE and no count-first step; a sonnet hunter keeps all three", () => {
-  const sentinel = launchSpec("pr-sentinel.md");
+  const sentinel = launchSpec("pr-sentinel");
   assert.equal(isSentinel(sentinel), true);
   const { brief } = splitLaunch(renderBrief(sentinel));
   const lines = brief.split("\n");

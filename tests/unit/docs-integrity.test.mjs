@@ -1200,10 +1200,10 @@ test("dispatcher routines name land.yml's cron minutes and each status line's re
     assert.deepEqual(out.filter((l) => l.startsWith(token)).length, 1, `${script}.mjs no longer emits ${token}`);
   }
   const SCRIPTS = ["pr-board", "child-health", "land-stall"];
-  const docs = { "routines.md": ["RETRIGGER", "LAND-RED", "AT-LAND"], "pr-sentinel.md": ["AT-LAND"] };
+  const docs = { "dispatcher/references/routines.md": ["RETRIGGER", "LAND-RED", "AT-LAND"], "pr-sentinel/references/coverage.md": ["AT-LAND"] };
   const wrong = [];
   for (const [doc, tokens] of Object.entries(docs)) {
-    const lines = read(`.claude/skills/dispatcher/references/${doc}`).split("\n");
+    const lines = read(`.claude/skills/${doc}`).split("\n");
     for (const token of tokens) {
       const script = emitted[token][0];
       const named = lines.filter((l) => new RegExp("`(?:→ )?" + token + "\\b").test(l));

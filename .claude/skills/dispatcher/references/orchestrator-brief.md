@@ -4,7 +4,7 @@ Read when you launch workers (`create_session`); the orchestrator session is the
 facts: the rules live in AGENTS.md and skill `steward`, so cite them, never restate them (restated rules drifted into
 three wordings, one contradicting the skill). Evidence: `docs/archive/notes/ORCHESTRATION-REVIEW-2026-11-11.md`, #8019, #8502,
 #8584, #9173. Elsewhere: context numbers and rotation [`rotation.md`](rotation.md); the FULL and LIGHT routines
-[`routines.md`](routines.md); the PR sentinel [`pr-sentinel.md`](pr-sentinel.md); the PR reviewer [`pr-reviewer.md`](pr-reviewer.md); run acts [`ci-run-acts.md`](ci-run-acts.md).
+[`routines.md`](routines.md); the PR sentinel skill [`pr-sentinel`](../../pr-sentinel/SKILL.md); the PR shepherd skill [`pr-shepherd`](../../pr-shepherd/SKILL.md); run acts [`ci-run-acts.md`](ci-run-acts.md).
 
 ## Contents
 
@@ -18,7 +18,7 @@ three wordings, one contradicting the skill). Evidence: `docs/archive/notes/ORCH
 - Status page
 - Durable state
 - Cross-host requests
-- PR sentinel and PR reviewer
+- PR sentinel and PR shepherd
 
 ## Before launching
 
@@ -229,10 +229,10 @@ GitHub is the record; scratch/ is a cache of it (retro #8019 drops 6, 7).
 
 `needs-orchestrator` acks, `FOREIGN-LAPSED` lines and the bus: [`routines.md`](routines.md) §Cross-host requests.
 
-## PR sentinel and PR reviewer
+## PR sentinel and PR shepherd
 
 Shipped, ownerless and non-Claude-leased PRs are watched by one read-only sentinel session; its report lines, rotation,
-launch spec and HOW (incl. the HOW 4b reconcile): [`pr-sentinel.md`](pr-sentinel.md). Act on a `RED` or `SENTINEL`
+launch spec and HOW (incl. the HOW 4b reconcile): skill [`pr-sentinel`](../../pr-sentinel/SKILL.md). Act on a `RED` or `SENTINEL`
 line as read: a `RED` line is a `CONTINUE PR` brief's EVIDENCE, with no re-read. Green drafts are reviewed and shipped
-by one PR reviewer session: [`pr-reviewer.md`](pr-reviewer.md); send it `REVIEW #n` for a draft you want judged.
+by one PR shepherd session (role `pr-review-ship`): skill [`pr-shepherd`](../../pr-shepherd/SKILL.md); send it `REVIEW #n` for a draft you want judged.
 Record both ids in your ```orchestrator block (`sentinel:`, `reviewer:`).

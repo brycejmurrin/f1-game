@@ -113,7 +113,7 @@ export function handoffReview(body) {
 }
 
 /** True when the body's REVIEW line judged this exact head with 0 blockers: the reviewer ships it without a second
- *  subagent review (dispatcher references/pr-reviewer.md §Candidates). Pure. */
+ *  subagent review (skill pr-shepherd §Rules Same-head review). Pure. */
 export function reviewCovers(body, head) {
   const r = handoffReview(body);
   return !!r && r.blockers === 0 && String(head || "").toLowerCase().startsWith(r.sha7);

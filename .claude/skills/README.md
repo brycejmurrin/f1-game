@@ -32,7 +32,7 @@ auto-selects on, so a fold that leaves the vocabulary behind makes the workflow 
 | **code-nav** | a JS symbol through `apex-lsp`, not grep |
 | **css-play** | one menu/HUD element's styling, or a CSS restructure (`css/**`) |
 | **data-hub** | Data Hub tabs and the F1 data feeds |
-| **dispatcher** | how workers get launched: the orchestrator session, `create_session` briefs, `ready-sweep.mjs`, the Board; the PR sentinel (`references/pr-sentinel.md`) and the PR reviewer (`references/pr-reviewer.md`) roles; a fleet retro's numbers (`references/retro.md`, `retro-stats.mjs`) |
+| **dispatcher** | how workers get launched: the orchestrator session, `create_session` briefs, `ready-sweep.mjs`, the Board; when a role is a session or a subagent; a fleet retro's numbers (`references/retro.md`, `retro-stats.mjs`) |
 | **f1-animation-cameras** | camera and animation motion, replay cameras; game feel: shake, hit-stop, sparks, haptics without changing physics (`references/game-feel.md`) |
 | **garage-parts-livery** | the GARAGE parts catalog, liveries, car meshes |
 | **gardener** | structure cleanup: duplication, coupling, a file to split; a survey files a tracking issue, a picked item becomes one carve PR |
@@ -43,6 +43,8 @@ auto-selects on, so a fold that leaves the vocabulary behind makes the workflow 
 | **mcp-probe** | poking the live game through the DevTools MCP |
 | **multiplayer-debug** | VS FRIEND, pairing, WebRTC, lobby |
 | **new-track** | adding a circuit or changing its layout (`js/circuits/**`); the TRACK DESIGNER |
+| **pr-sentinel** | the standing PR sentinel session: watches shipped and ownerless PRs, routes `RED` / `SENTINEL` lines (agent twin `sentinel-pass`) |
+| **pr-shepherd** | the standing PR shepherd session: reviews green drafts with subagents and ships the good ones (agent twin `shepherd-pass`) |
 | **phone-bridge** | the game on Bryce's phone: live iPhone measurement through the issue bridge; playing the working tree from a phone through the Grok connector (`references/phone-browser.md`) |
 | **playwright-probe** | batch headless screenshots, evals, profiles, CAR STUDIO |
 | **pwa-cache-service-worker** | `sw.js`, `version.json`, the PWA manifest, stale shells |

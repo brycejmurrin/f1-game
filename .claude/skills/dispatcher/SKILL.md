@@ -15,8 +15,9 @@ re-owns a silent PR (`needs-owner`, one `CONTINUE PR n`). A launched session loa
 - The brief: [`references/orchestrator-brief.md`](references/orchestrator-brief.md) (before a wave, roles, launch
   precedence, `brief.mjs render`, deciding `needs-decision` under Bryce's grant, while workers run, status page,
   durable state). The FULL and LIGHT routines: [`references/routines.md`](references/routines.md). The PR sentinel
-  (watches shipped PRs, reports `RED` lines): [`references/pr-sentinel.md`](references/pr-sentinel.md); the PR reviewer
-  (reviews and ships green drafts): [`references/pr-reviewer.md`](references/pr-reviewer.md). A hand fire's address prompt: `tools/ci/worker-prompt.md`.
+  (watches shipped PRs, reports `RED` lines): skill [`pr-sentinel`](../pr-sentinel/SKILL.md); the PR shepherd
+  (reviews and ships green drafts): skill [`pr-shepherd`](../pr-shepherd/SKILL.md); session or subagent: §Session or
+  subagent below. A hand fire's address prompt: `tools/ci/worker-prompt.md`.
 - How many: `node tools/ci/status-board.mjs` prints `admit N` (orchestrator-brief §Launch precedence row 3; an empty
   pipe admits at least 1).
 - The launch rule: a `ready` issue without `claimed`, `blocked`, `needs-decision` or `epic`, not a `batched` member
@@ -31,6 +32,14 @@ re-owns a silent PR (`needs-owner`, one `CONTINUE PR n`). A launched session loa
   [`references/retro.md`](references/retro.md).
 - Context thresholds (window 300k: the orchestrator and sentinel compact in place; worker `STOP AT: start+150k`) and
   orchestrator rotation on a lineage need: [`references/rotation.md`](references/rotation.md) §Threshold (D-068).
+
+## Session or subagent
+
+The one home for this rule. A role with a skill and an agent twin (`pr-sentinel` / `sentinel-pass`, `pr-shepherd` /
+`shepherd-pass`) runs as a SESSION loading the skill (`brief.mjs render`; its line 2 says `Load skill …`) when the job
+waits on PR events or CI, or holds a PR for more than ~10 min: `subscribe_pr_activity` and `send_later` deliver only
+to sessions. Spawn the SUBAGENT for a one-shot check that finishes inside your own turn (one reconcile of the watch
+list, one PR's review and ship/no-ship verdict); it returns a report and never subscribes, waits, sends or writes.
 
 ## Model choice
 

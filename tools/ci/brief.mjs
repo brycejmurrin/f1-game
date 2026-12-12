@@ -160,16 +160,19 @@ export const LEDGER_END = "Finish with a message of at most 3 lines and put the 
 const surveyTaskEnd = (s) => isSurvey(s) && s.kind === "TASK" && !/sentinel/i.test(String(s.role || ""));
 /** The PR reviewer (#10211 B2; role `pr-review-ship`, the 2026-12-10 Judge's: a one-off `pr-reviewer` review brief
  *  stays a count-first survey): a standing read-only reviewer that also ships green drafts by lease transfer, so it
- *  is neither a survey (it ships) nor a worker (it owns no PR of its own): its one protocol is pr-reviewer.md. Not in
+ *  is neither a survey (it ships) nor a worker (it owns no PR of its own): its one protocol is skill `pr-shepherd`. Not in
  *  MODEL_ROLE_RE on purpose: it decides ship vs blocker on other sessions' PRs, so it inherits the session model and
  *  its pr-reviewer / finding-verifier subagents run sonnet. No COUNT_FIRST line: its subagents count. Pure. */
 export const REVIEWER_ROLE = "pr-review-ship";
 export const isReviewer = (s) => String(s.role || "").trim().toLowerCase() === REVIEWER_ROLE;
-export const REVIEWER_LINE = "Follow `.claude/skills/dispatcher/references/pr-reviewer.md` §HOW (its one protocol; skill `steward` references/lease.md for an adoption); AGENTS.md binds; this brief adds only task facts.";
+export const REVIEWER_LINE = "Load skill `pr-shepherd` (Skill tool) first and follow its §HOW (skill `steward` references/lease.md for an adoption); it and AGENTS.md bind; this brief adds only task facts.";
+/** The PR sentinel's line 2 (it is a survey, so no SHIP: line and no steward; but it writes no staging ledger, so not
+ *  SURVEY_LINE either): its one protocol is skill `pr-sentinel`. Pure. */
+export const SENTINEL_LINE = "Load skill `pr-sentinel` (Skill tool) first and follow its §HOW and §Report lines; it and AGENTS.md bind; this brief adds only task facts.";
 /** A read-only TASK (auditor, hunter, planner, triage) or the sentinel: no PR lifecycle, so no skill `steward`. The
  *  reviewer is not one: it ships (REVIEWER_LINE). Pure. */
 export const isSurvey = (s) => !isReviewer(s) && ((s.kind === "TASK" && s.readOnly === true) || isSentinel(s));
-/** The PR sentinel: read-only router (pr-sentinel.md: no GitHub write, no commit), so its brief carries no
+/** The PR sentinel: read-only router (skill `pr-sentinel`: no GitHub write, no commit), so its brief carries no
  *  WRITE_PROBE_LINE, no ESCALATE line (it pushes nothing and owns no test) and no count-first step (it reads no code)
  *  (#10479 m1). Pure. */
 export const isSentinel = (s) => /sentinel/i.test(String(s.role || ""));
@@ -571,7 +574,7 @@ export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
   const tip = s.tip;
   const lines = [
     BRIEF_HEADER,
-    `${address(s.kind, specId(s))} for the orchestrator (${ORCH_ADDRESS}). ${isReviewer(s) ? REVIEWER_LINE : isSurvey(s) ? SURVEY_LINE : STEWARD_LINE}`,
+    `${address(s.kind, specId(s))} for the orchestrator (${ORCH_ADDRESS}). ${isReviewer(s) ? REVIEWER_LINE : isSentinel(s) ? SENTINEL_LINE : isSurvey(s) ? SURVEY_LINE : STEWARD_LINE}`,
     ...((s.skills || []).length ? [`SKILLS: load ${s.skills.map((k) => `skill \`${k}\``).join(", then ")}, before the first edit`] : []),
     "",
     `ROLE: ${s.role}`,

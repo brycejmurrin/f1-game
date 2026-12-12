@@ -15,11 +15,11 @@ The one home of every context number a brief, a hand-off or a skill states (D-06
   another budget says so in its own brief.
 - **PR sentinel:** compact in place (`compact-resume.mjs`, as the orchestrator) up to its cap, `STOP AT: start+200k`
   on `model: sonnet` (#9173 F3; Sentinel 2 ran there on 2026-12-10, #10211); at the cap, rotate as
-  [`pr-sentinel.md`](pr-sentinel.md) §Rotation says. A sentinel is not archived (by itself, the orchestrator or a reaper) before its
+  skill `pr-sentinel` [`launch.md`](../../pr-sentinel/references/launch.md) §Rotation says. A sentinel is not archived (by itself, the orchestrator or a reaper) before its
   successor has reported (`SENTINEL handover` to it, then `SENTINEL-ON` to the orchestrator): a 29-minute gap with no
   sentinel left #10198 red and unwatched (#10549).
-- **PR reviewer:** `STOP AT: start+160k` on the inherited model; at it, rotate as [`pr-reviewer.md`](pr-reviewer.md)
-  §Launch says.
+- **PR reviewer:** `STOP AT: start+160k` on the inherited model; at it, rotate as skill `pr-shepherd`
+  [`launch.md`](../../pr-shepherd/references/launch.md) §Launch says.
 
 A worker reads its own brief's `STOP AT` line; it never opens this page for the number.
 
@@ -29,7 +29,7 @@ Retro 2026-11-25 (one orchestrator held 594M of 1,901M cache-read tokens) and #8
 hand-off as a comment on the Board issue (#1780): open PRs, live sessions, decisions pending, Bryce's grants quoted
 with their times, held items, the full task list, the status-page URL the successor republishes to, and the PR
 sentinel's session with its watch list ([`orchestrator-brief.md`](orchestrator-brief.md) §Status page,
-[`pr-sentinel.md`](pr-sentinel.md)); at most 4 KB, linking the playbook mirror and Needs instead of pasting them, and
+skill [`pr-sentinel`](../../pr-sentinel/SKILL.md)); at most 4 KB, linking the playbook mirror and Needs instead of pasting them, and
 naming scratch/ paths only a tracked tool writes (`node tools/ci/brief.mjs lint --routine <file>` on it and on each
 routine prompt; orchestrator-brief §Durable state). Then, in order (#8019 A2, B1, B2):
 

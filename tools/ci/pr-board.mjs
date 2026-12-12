@@ -592,9 +592,9 @@ export function liveSentinel(sessions, recorded = new Set()) {
   return null;
 }
 
-/** The PR sentinel's reconcile test (pr-sentinel.md HOW 4b): does this open row need a watcher?
+/** The PR sentinel's reconcile test (skill pr-sentinel HOW 4b, references/reconcile.md): does this open row need a watcher?
  *  A train/ PR always (the land machinery owns it, nobody subscribes: #10886 scope add c). A ready `land` row leased
- *  to cursor:/codex:/grok: too (those hosts never subscribe here, pr-sentinel.md §Scope; #10886 a); their drafts and
+ *  to cursor:/codex:/grok: too (those hosts never subscribe here, skill pr-sentinel §Scope; #10886 a); their drafts and
  *  their ready rows without `land` stay null, as does any other draft (ownerlessDraft reports a dead one). True for an
  *  owner line that names no live owner by its words (`landing …`, `released …`, `none`, `bot:`, empty), and, with
  *  saved sessions (`gone` = this row's ownerGone entry), for a dead or archived owner session. An unlisted owner is unknown. A bare
@@ -611,7 +611,7 @@ export function ownerless(row, gone = null) {
 }
 
 /** A draft whose Claude owner session the saved pages read archived, failed or disconnected → that word, else null
- *  (#10886 b): nobody subscribes to a draft, so the sentinel reports it once per head instead (pr-sentinel.md HOW 4b).
+ *  (#10886 b): nobody subscribes to a draft, so the sentinel reports it once per head instead (skill pr-sentinel HOW 4b).
  *  Not a train/ PR, a foreign owner or an unlisted session. Pure. */
 export function ownerlessDraft(row, sessions) {
   if (!row?.draft || !sessions || /^train\//.test(String(row.branch || ""))) return null;

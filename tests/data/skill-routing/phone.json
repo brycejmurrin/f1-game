@@ -25,6 +25,8 @@
     "new-track": { "fire": ["add a new circuit", "monza layout geometry is off", "track designer elevation broken"], "near": [{ "q": "trees floating at spa", "expect": "scenery-dress" }] },
     "phone-bridge": { "fire": ["measure fps on my iphone live", "run the benchmark on my phone", "bridge my iphone to the issue", "play the working tree on my phone", "grok connector tunnel link won't open", "only have my phone, start chromium"], "near": [{ "q": "is the live site up to date", "expect": "deploy-research" }] },
     "playwright-probe": { "fire": ["batch screenshots of every track", "flicker clip at eau rouge", "cpu profile the frame time"], "near": [{ "q": "poke the live game in chrome", "expect": "mcp-probe" }] },
+    "pr-sentinel": { "fire": ["launch the pr sentinel", "who is watching shipped prs", "sentinel missed a red pr"], "near": [{ "q": "plan the next wave of workers", "expect": "dispatcher" }] },
+    "pr-shepherd": { "fire": ["review and ship the green drafts", "launch the pr shepherd", "green drafts waiting, nobody ships them"], "near": [{ "q": "land this pr", "expect": "steward" }] },
     "pwa-cache-service-worker": { "fire": ["installed app stuck on old build", "offline play broken", "service worker serving stale shell"], "near": [{ "q": "game silent until i tap", "expect": "audio-debug" }] },
     "race-incidents-control": { "fire": ["safety car never comes out", "cars flipping on contact", "debris stays on track forever"], "near": [{ "q": "ai dive bombs me", "expect": "ai-racecraft" }] },
     "race-weekend": { "fire": ["tyre wear too fast on softs", "pit stop takes forever", "quali results sheet wrong"], "near": [{ "q": "safety car stuck out", "expect": "race-incidents-control" }] },

@@ -839,7 +839,7 @@ test("the gardener card leads with the apex-lsp tools and the gardener skill lau
 
 test("#8584 E2/E5/D3: no write loops, the sentinel skips subscription.created, archive after the turn ends", () => {
   assert.match(read(".claude/skills/steward/SKILL.md"), /never a\s+`for … gh api` write loop/);
-  const sentinel = read(".claude/skills/dispatcher/references/pr-sentinel.md");
+  const sentinel = read(".claude/skills/pr-sentinel/SKILL.md");
   assert.match(sentinel, /`subscription\.created` event or a per-job `check_run` is no event/);
   assert.match(sentinel, /`ReadNotifications` only when a notice says some are pending/);
   assert.match(read(".claude/skills/dispatcher/references/orchestrator-brief.md"), /Archive a worker only after its\s+`UNOWNED #n` or `DONE` line, or its turn's `result` event/);
