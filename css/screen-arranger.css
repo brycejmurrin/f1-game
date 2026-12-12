@@ -247,8 +247,9 @@ body:has(> main#overlay[role="region"]) {
 
 @layer components {
 /* Keep selection recognizable when team and flag colours coincide. The underline
-   stays within the label, leaving the independent keyboard focus ring visible. */
-:is(#screen-arranger, :root[data-ui-contrast="high"]) button[role="tab"][aria-selected="true"] {
+   stays within the label, leaving the independent keyboard focus ring visible.
+   A Data Hub tab already carries its red rule: one indicator, not two (G562). */
+:is(#screen-arranger, :root[data-ui-contrast="high"]) button[role="tab"][aria-selected="true"]:not(#datahub *) {
   text-decoration: underline;
   text-decoration-thickness: .12em;
   text-underline-offset: .2em;
