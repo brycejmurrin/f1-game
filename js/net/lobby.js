@@ -71,7 +71,7 @@ const NetLobby = (function () {
     // tells it in its HELLO (`rank`). Until told, a guest yields to everyone.
     let myRank = Infinity;
     const joinRank = (id) => Number(String(id).slice(1)) || 0;   // "gN" (mintGuestId) -> N
-    const { TEAM_OF, css, span, replace, summaryRow, rosterDriverName, rosterTeamShort } = LobbyRoster;
+    const { TEAM_OF, span, replace, summaryRow, rosterDriverName, rosterTeamShort } = LobbyRoster;
     let friendQualifying = false;
     const sessions = new Map();
     let session = null;

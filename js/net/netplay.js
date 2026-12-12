@@ -1298,7 +1298,7 @@ const NetPlay = (function () {
       // Closing a session synchronously runs onClose, which refills sessionList().
       // A private snapshot keeps that callback from skipping the next transport.
       for (const s of Array.from(sessions.values())) { try { s.close(); } catch (e) { /* already gone */ } }
-      _pumpBuf.length = 0; _sessBuf.length = 0;
+      _pumpBuf.length = 0; _sessBuf.length = 0; _remoteBuf.length = 0;   // no finished-race car stays reachable
       sessions.clear(); peerEpochs.clear(); sessionKinds.clear(); digestGates.clear();
       aiStrategyPhases.clear();
       peerCar.clear();
@@ -1592,6 +1592,8 @@ const NetPlay = (function () {
         const id = deps.wireId(c), r = remotes.get(id) || aiRemotes.get(id);
         return !!r && r.car === c && !r.stale;   // a silent rival is the local AI's until it speaks
       },
+      // Test-only: the scratch snapshots' total length (0 after stop(): nothing retained).
+      _scratchSize: () => _pumpBuf.length + _sessBuf.length + _remoteBuf.length,
       rivalDriverIds: () => remoteList().map((r) => r.car.driverId).filter((x) => x != null),
       active: () => active,
       role: () => role,
