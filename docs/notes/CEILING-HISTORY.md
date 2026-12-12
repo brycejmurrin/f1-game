@@ -4497,6 +4497,6 @@ Human step: `ratchet-raise`.
 
 `(tree) eagerCodeBytes` 4058557 → **4058580** (+23). Deliberate raise past the absorb: the timing-tower `lastout` part and the ARRANGE editor's `#hud-lastout` box selector in the eager HUD scripts. The +23 sits inside the 5000-byte absorb, so this is not a `ratchet-raise`. Fragment: `ratchets.d/cursor--lastout-chip-hud-tables-c974.json`.
 
-## 2026-12-12 — PR #<n> (claude/race-sessions-batch-11262): #11262 B2+B3 fixes
+## 2026-12-12 — PR #11433 (claude/race-sessions-batch-11262): #11262 B2+B3 fixes
 
 `(tree) eagerCodeBytes` 4085129 → **4085548** (+419). Deliberate raise past the absorb: two eager bug fixes. `js/race/setup-trial-session.js` (+220) hands a refused start's team, flow and session back, so Time Trial mode no longer leaks. `js/race/forecast.js` (+199) times a re-targeted local arc off its lap mean, which matters on a mixed-direction "wet" re-target (about 10 s). Orchestrator decision under Bryce's chat delegation, about 12:28 PT: https://github.com/brycejmurrin/f1-game/issues/11262#issuecomment-7659299491. Fragment: `ratchets.d/claude--race-sessions-batch-11262.json`. Human step: `ratchet-raise`.
