@@ -116,5 +116,5 @@ function assertStagedSite(dir) {
 
 module.exports = {
   resolveSiteDir, extraResourcesSiteFrom, assertStagedSite, stagedSha, repoHead,
-  isCurrentStage, isReusableStage, recordCleanStage,
+  isCurrentStage, isReusableStage, recordCleanStage, UNSTAGED,
 };
