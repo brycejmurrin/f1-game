@@ -1,7 +1,7 @@
 // @doc closing-refs (#5929): closing keywords in a PR body that target an OPEN pull request are flagged with their line, and ship-pr refuses before ready-gate.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { closingRefs, offendingRefs, checkPr, main, listOpenPulls } from "../../tools/ci/closing-refs.mjs";
+import { closingRefs, offendingRefs, checkPr, main, listOpenPulls, clauseOf } from "../../tools/ci/closing-refs.mjs";
 import { main as ship, reviewWarning } from "../../tools/ci/ship-pr.mjs";
 
 const REPO = "brycejmurrin/f1-game";
@@ -122,6 +122,27 @@ test("#8584 m2: hedged closing keywords on an open issue are refused; a plain Cl
   const c = checkPr(7, { getPr: () => ({ json: { body: "This does not close #42." } }), lookup });
   assert.equal(c.ok, false);
   assert.equal(c.lines[0], '#7 line 1: "close #42" would CLOSE open issue #42 on merge, but its line says "not" — write "Refs #42" or "part of #42" instead\n    > This does not close #42.');
+});
+
+// #11250: the hedge is judged in the closing ref's own clause, not the whole line: a "never" after a dash describes
+// the code ("Closes #N — X never does Y"), while a hedge before the keyword or inside its clause still refuses.
+test("#11250: a descriptive not/never past a clause break does not hedge; a hedge in the ref's clause still does", () => {
+  const lookup = () => ({ pr: false, open: true });
+  const refused = (body) => offendingRefs(body, { self: 1, lookup }).bad.map((r) => r.number);
+  assert.deepEqual(refused("Closes #42 — stintPlan never plans more stints than laps"), []);
+  assert.deepEqual(refused("Goal: Closes #42 — X never does Y; it does not regress Z."), []);
+  assert.deepEqual(refused("Closes #42. The old code did not check laps."), []);
+  assert.deepEqual(refused("Does not close #42"), [42]);
+  assert.deepEqual(refused("Closes #42 (not yet; stays open)"), [42]);
+  assert.deepEqual(refused("Closes #42 except item 3"), [42]);
+  assert.deepEqual(refused("We won't fix #42 here — see the plan"), [42]);
+  assert.deepEqual(refused("X never ran; Closes #42 — Y never does Z"), [], "the hedge before a break is another clause");
+  assert.deepEqual(refused("Closes #42 — fine\nRefs #42 — stays open"), [42], "the cross-line stays-open check holds");
+  assert.deepEqual(refused("Closes #42; stays open for item 3"), [42], "stays open on its own line, past a break");
+  assert.deepEqual(refused("Closes #42. Item 3 remains open."), [42]);
+  assert.deepEqual(refused("Fixes #42 — not the GLX half, which stays open"), [42]);
+  assert.equal(clauseOf({ line: "Goal: Closes #42 — X never does Y", text: "Closes #42" }), " Closes #42 ");
+  assert.equal(clauseOf({ line: "v1.2 does not close #42.", text: "close #42" }), "v1.2 does not close #42");
 });
 
 // #8584 m2 (retro R P2): ship-pr's advisory review warning for a lane:cursor / lane:codex code PR.
