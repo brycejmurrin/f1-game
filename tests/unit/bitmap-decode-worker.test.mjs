@@ -176,20 +176,26 @@ test("BitmapDecode prefers ScriptLoader.url for the worker cache key (audit4 I3 
   assert.match(keyed, /bitmap-decode-worker/);
 });
 
-test("crossed / error replies to strip answer null and close any ImageBitmap", async () => {
+test("crossed / error replies to strip answer null", async () => {
   const h = stripClient();
-  let closed = 0;
   const stripPending = h.api.strip(new Blob([new Uint8Array(4)]), 1, [1]);
-  const stripSeq = h.worker.request.seq;
-  h.worker.onmessage({
-    data: { type: "decoded", seq: stripSeq, bmp: { width: 1, height: 1, close() { closed++; } } },
-  });
+  h.worker.onmessage({ data: { type: "decoded", seq: h.worker.request.seq } });
   assert.equal(await stripPending, null);
-  assert.equal(closed, 1, "crossed ImageBitmap is closed, not leaked");
 
   const errPending = h.api.strip(new Blob([new Uint8Array(4)]), 1, [1]);
   h.worker.onmessage({ data: { type: "error", seq: h.worker.request.seq, message: "boom" } });
   assert.equal(await errPending, null);
+});
+
+test("#11349: the error reply settles null and touches no bmp (the strip-only worker never sends one)", async () => {
+  const h = stripClient();
+  const pending = h.api.strip(new Blob([new Uint8Array(4)]), 1, [1]);
+  let touched = 0;
+  const data = { type: "error", seq: h.worker.request.seq, message: "boom" };
+  Object.defineProperty(data, "bmp", { get() { touched++; return undefined; } });
+  h.worker.onmessage({ data });
+  assert.equal(await pending, null);
+  assert.equal(touched, 0, "no vestigial ImageBitmap close on the error path");
 });
 
 test("stale strip replies after drop+respawn do not settle the new request", async () => {
