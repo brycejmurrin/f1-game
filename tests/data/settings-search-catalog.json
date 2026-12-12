@@ -94,6 +94,7 @@
   ["music-source", "Music source", "audio", "as-src-sel", "soundtrack connection songs"],
   ["music", "Music volume", "audio", "as-mvol", "sound songs soundtrack"],
   ["effects", "Sound effects volume", "audio", "as-svol", "engine tyres tires sounds"],
+  ["mix-other-apps", "Mix with other apps", "audio", "as-mix-sel", "spotify mix silent switch"],
   ["rivals-mute", "Rivals sound on/off", "audio", "as-l-rivals", "mute other cars opponents engines"],
   ["rivals-level", "Rivals engine level", "audio", "as-t-rivals", "volume sound other cars opponents"],
   ["boost-level", "Boost sound level", "audio", "as-t-boost", "ers deploy volume electric whine whoosh"],

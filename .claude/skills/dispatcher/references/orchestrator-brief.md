@@ -2,7 +2,7 @@
 
 Read when you launch workers (`create_session`); the orchestrator session is the only launcher. A brief is task
 facts: the rules live in AGENTS.md and skill `steward`, so cite them, never restate them (restated rules drifted into
-three wordings, one contradicting the skill). Evidence: `docs/notes/ORCHESTRATION-REVIEW-2026-11-11.md`, #8019, #8502,
+three wordings, one contradicting the skill). Evidence: `docs/archive/notes/ORCHESTRATION-REVIEW-2026-11-11.md`, #8019, #8502,
 #8584, #9173. Elsewhere: context numbers and rotation [`rotation.md`](rotation.md); the FULL and LIGHT routines
 [`routines.md`](routines.md); the PR sentinel [`pr-sentinel.md`](pr-sentinel.md); the PR reviewer [`pr-reviewer.md`](pr-reviewer.md); run acts [`ci-run-acts.md`](ci-run-acts.md).
 
