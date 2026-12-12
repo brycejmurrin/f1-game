@@ -187,11 +187,11 @@ test("(c) SEASON_CONFIG's option sets are exactly what SeasonCal.normalize accep
 test("cleanSeason cleans finishes and roundPts exactly as the load-time maps do", () => {
   const h = loadHarness();
   const season = { round: 1, pts: {}, teamPts: {}, driverCodes: {},
-    finishes: { a: [1.5, 2] }, roundPts: { a: [-1, 2.5, "x"] } };
+    finishes: { a: [1.5, 2], b: [, 2] }, roundPts: { a: [-1, 2.5, "x"] } };   // b: award()'s sparse row
   const r = h.CareerBackup.apply({ format: h.CareerBackup.FORMAT, slots: [], season });
   assert.equal(r.ok, true, JSON.stringify(r));
   const stored = JSON.parse(JSON.stringify(h.store.get("season")));
-  assert.deepEqual(stored.finishes, JSON.parse(JSON.stringify(h.SaveMigrate.finishMap({ a: [1.5, 2] }))));
-  assert.deepEqual(stored.finishes, { a: [0, 2] });
+  assert.deepEqual(stored.finishes.a, JSON.parse(JSON.stringify(h.SaveMigrate.finishMap({ a: [1.5, 2] }).a)));
+  assert.deepEqual(stored.finishes, { a: [0, 2], b: [0, 2] }, "a hole reads as 0");
   assert.deepEqual(stored.roundPts, JSON.parse(JSON.stringify(h.SaveMigrate.roundMap({ a: [-1, 2.5, "x"] }))));
 });

@@ -21,7 +21,6 @@ const SaveMigrate = (function () {
   ];
 
   // VM harnesses may load this without js/core/log.js.
-  const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
   function log(level, msg) { if (typeof Log !== "undefined") Log[level]("game", msg); }
 
   // Disk JSON may contain objects with non-callable toString/valueOf fields.
@@ -210,10 +209,10 @@ const SaveMigrate = (function () {
   function remapPoints(season) {
     if (!season) return season;
     season.round = Number.isInteger(season.round) && season.round >= 0 ? season.round : 0;
-    const oldPts = isObj(season.pts) ? season.pts : {};
+    const oldPts = season.pts && typeof season.pts === "object" && !Array.isArray(season.pts) ? season.pts : {};
     const roster = seasonRoster();
     const nextPts = {};
-    const codes = isObj(season.driverCodes)
+    const codes = season.driverCodes && typeof season.driverCodes === "object" && !Array.isArray(season.driverCodes)
       ? Object.assign({}, season.driverCodes) : {};
     // Legacy display-code keys cannot be disambiguated after historical code collisions, so migration is best-effort.
     Object.entries(oldPts).forEach(([key, value]) => {
@@ -226,11 +225,11 @@ const SaveMigrate = (function () {
       if (!Object.hasOwn(codes, id) || !codes[id]) codes[id] = driver ? driver.code : key;
     });
     roster.forEach((driver) => {
-      if (Object.prototype.hasOwnProperty.call(nextPts, driver.id) && !codes[driver.id]) codes[driver.id] = driver.code;
+      if (Object.hasOwn(nextPts, driver.id) && !codes[driver.id]) codes[driver.id] = driver.code;
     });
     season.pts = nextPts;
     season.driverCodes = codes;
-    const oldTeams = isObj(season.teamPts)
+    const oldTeams = season.teamPts && typeof season.teamPts === "object" && !Array.isArray(season.teamPts)
       ? season.teamPts : {};
     season.teamPts = {};
     Object.entries(oldTeams).forEach(([id, value]) => {
@@ -254,7 +253,7 @@ const SaveMigrate = (function () {
     // "__proto__") is junk: it is what Career.goalKind would have indexed a plain
     // table with. Unknown-but-plain types stay (they already resolve as champPos).
     const g = deal.goal;
-    if (isObj(g) && (typeof g.type !== "string" || g.type in Object.prototype)) g.type = "champPos";
+    if (g && typeof g === "object" && !Array.isArray(g) && (typeof g.type !== "string" || g.type in Object.prototype)) g.type = "champPos";
     return deal;
   }
 
@@ -300,13 +299,13 @@ const SaveMigrate = (function () {
     career.owned = Array.isArray(career.owned) ? grantSplit(career.owned.filter((id, i, a) =>
       typeof id === "string" && all.has(id) && a.indexOf(id) === i)) : [];
     // AI bags only gain the key.
-    const bags = isObj(career.aiParts) ? career.aiParts : {};
+    const bags = career.aiParts && typeof career.aiParts === "object" && !Array.isArray(career.aiParts) ? career.aiParts : {};
     for (const id of Object.keys(bags)) {
       const bag = bags[id];
       if (bag && typeof bag === "object" && Array.isArray(bag.owned)) grantSplit(bag.owned);
     }
     const fitted = {};
-    if (isObj(career.fitted)) {
+    if (career.fitted && typeof career.fitted === "object" && !Array.isArray(career.fitted)) {
       for (const cat of Object.keys(career.fitted)) {
         if (cat === "__proto__" || !byCategory.has(cat)) continue;
         const id = career.fitted[cat];
@@ -349,11 +348,11 @@ const SaveMigrate = (function () {
     // malformed existing slot recoverable: JSON can persist objects/functions'
     // JSON-safe cousins in these leaves, and a later template interpolation
     // would throw before the player could reach the import/recovery controls.
-    const driver = isObj(career.driver)
+    const driver = career.driver && typeof career.driver === "object" && !Array.isArray(career.driver)
       ? career.driver : {};
     driver.name = typeof driver.name === "string" && driver.name ? driver.name : "Your Name";
     driver.code = typeof driver.code === "string" && driver.code ? driver.code : "YOU";
-    driver.num = typeof driver.num === "number" && Number.isFinite(driver.num)
+    driver.num = Number.isFinite(driver.num)
       ? Math.max(0, Math.min(999, Math.trunc(driver.num))) : 99;
     career.driver = driver;
     // A missing team defaults as Career.start does: a null here threw on the title
@@ -372,7 +371,7 @@ const SaveMigrate = (function () {
     // a partial write) made remapPoints' `season.round =` throw in strict mode,
     // and Career.load() runs at boot uncaught — one bad slot stopped the game.
     const sz = career.season;
-    career.season = remapPoints(isObj(sz) ? sz : { round: 0, pts: {}, teamPts: {}, driverCodes: {} });
+    career.season = remapPoints(sz && typeof sz === "object" && !Array.isArray(sz) ? sz : { round: 0, pts: {}, teamPts: {}, driverCodes: {} });
     // A career season never carries a frozen rules snapshot (that is the
     // standalone Season screen's). An imported one with a huge `round` made
     // SeasonCal.netPts loop `round` times, so it is dropped on the way in.
@@ -383,10 +382,11 @@ const SaveMigrate = (function () {
     // Only object rows: a null or a number in the ledger threw on the first
     // `r.round` read in the history screen (and history on the title screen's
     // Career.slots(); offers and moves the same way).
-    const rows = (a) => (Array.isArray(a) ? a.filter((r) => isObj(r)) : []);
+    const rows = (a) => (Array.isArray(a) ? a.filter((r) => r && typeof r === "object" && !Array.isArray(r)) : []);
     // First row per round: sponsorAt sums every row, so a duplicate paid twice (#11205).
+    // cleanResult leaves `r` an integer or absent; a row without one stays.
     career.results = rows(career.results).map(cleanResult)
-      .filter((r, i, a) => !Number.isInteger(r.r) || a.findIndex((x) => x.r === r.r) === i);
+      .filter((r, i, a) => r.r == null || a.findIndex((x) => x.r === r.r) === i);
     // The live round is past every stamped row; a round reset under kept rows refused every race.
     const lastR = career.results.reduce((m, r) => (Number.isInteger(r.r) ? Math.max(m, r.r) : m), -1);
     if (career.season.round <= lastR) career.season.round = lastR + 1;
@@ -394,7 +394,7 @@ const SaveMigrate = (function () {
     career.tally = cleanTally(career.tally, career.history);
     career.dev = devMap(career.dev);
     career.tdev = numMap(career.tdev, -TDEV_LIMIT, TDEV_LIMIT);
-    career.aiParts = isObj(career.aiParts)
+    career.aiParts = career.aiParts && typeof career.aiParts === "object" && !Array.isArray(career.aiParts)
       ? career.aiParts : {};
     career.seats = seatMap(career.seats);
     career.offers = rows(career.offers).map(cleanOffer);
@@ -414,7 +414,7 @@ const SaveMigrate = (function () {
     career.roster = Array.isArray(career.roster) ? rows(career.roster).map((d) => {
       d.salary = salaryIn(d.salary);
       d.left = clampTo(Math.trunc(finiteNumber(d.left)), 0, YEARS_MAX);
-      if (isObj(d.pending)) d.pending.ask = salaryIn(d.pending.ask);
+      if (d.pending && typeof d.pending === "object" && !Array.isArray(d.pending)) d.pending.ask = salaryIn(d.pending.ask);
       else d.pending = null;
       return d;
     }) : null;
@@ -424,7 +424,7 @@ const SaveMigrate = (function () {
         ...(stake.escrow === 50 && stake.taken === 0 ? { taken: 0 } : {}) } : null;
     const picks = career.sponsorPicks;
     career.sponsorPicks = {};
-    if (isObj(picks))
+    if (picks && typeof picks === "object" && !Array.isArray(picks))
       for (const key of Object.keys(picks).slice(0, 1024))
         if (/^\d{4,8}:\d{1,3}$/.test(key) && (picks[key] === 0 || picks[key] === 1)) career.sponsorPicks[key] = picks[key];
     // Unique safe window ids — junk in paidSponsors permanently blocks settleSponsor.
@@ -440,7 +440,7 @@ const SaveMigrate = (function () {
     const winter = career.winterReport;
     if (winter && typeof winter === "object" && Number.isInteger(winter.year)) {
       const text = (v) => typeof v === "string" ? v.replace(/[\u0000-\u001f]/g, "").slice(0, 120) : "";
-      const stat = (v) => typeof v === "number" && Number.isFinite(v) ? Math.max(-100, Math.min(100, v)) : 0;
+      const stat = (v) => Number.isFinite(v) ? Math.max(-100, Math.min(100, v)) : 0;
       career.winterReport = { year: winter.year, eraChanged: winter.eraChanged === true, explanation: typeof winter.explanation === "string" ? winter.explanation.slice(0, 500) : "", carBuildsChanged: winter.carBuildsChanged === true,
         team: winter.team && typeof winter.team === "object" ? { id: text(winter.team.id), before: stat(winter.team.before), after: stat(winter.team.after) } : null,
         drivers: rows(winter.drivers).slice(0, 2).map((d) => { const axes = {}; for (const key of ["pace", "craft", "awareness", "consistency", "experience"]) { const a = d.axes && d.axes[key] || {}; const before = stat(a.before), after = stat(a.after); axes[key] = { before, after, delta: after - before }; } return { code: text(d.code), name: text(d.name), player: d.player === true, axes }; }),
