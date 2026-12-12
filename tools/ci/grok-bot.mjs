@@ -20,6 +20,7 @@ import { fileURLToPath } from "node:url";
 import { CliArgError, runCli } from "../lib/cli-args.mjs";
 import { cursorKey, cursorKeyAliases } from "../lib/cursor-account-key.mjs";
 import { botSummary, entryRow, grokBotClient, grokBotId } from "../mcp/apex-harness-grokbot.mjs";
+import { cleanHarnessText as clean } from "../mcp/apex-harness-text.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const USAGE = "usage: grok-bot.mjs accounts | whoami | bots | setup <bot> | chat <bot> [--limit N | --all] | export [--out DIR]  --account <alias> [--json]";
@@ -91,14 +92,16 @@ export async function readSetup(call, agent) {
     call("ListGrokBotAgentRoutines", { agentId }),
   ]);
   return {
-    ...botSummary(agent), description: agent.description ?? "",
-    instructions: page.knowledge?.instructions ?? "",
-    skills: (skills.skills ?? []).map(({ name, description, body, source }) => ({ name, description, source, body })),
+    ...botSummary(agent), description: clean(agent.description ?? ""),
+    instructions: clean(page.knowledge?.instructions ?? ""),
+    skills: (skills.skills ?? []).map(({ name, description, body, source }) =>
+      ({ name: clean(name ?? ""), description: clean(description ?? ""), source, body: clean(body ?? "") })),
     routines: (routines.routines ?? []).map((routine) => {
       let record = {};
       try { record = JSON.parse(routine.recordJson || "{}"); } catch { record = {}; }
-      return { name: routine.name ?? record.name, trigger: routine.triggerDescription, schedule: routine.schedule || null,
-        enabled: record.isEnabled !== false, prompt: record.prompt ?? null, lastRunAt: record.lastRunAt ?? null };
+      return { name: clean(routine.name ?? record.name ?? ""), trigger: clean(routine.triggerDescription ?? ""),
+        schedule: routine.schedule || null, enabled: record.isEnabled !== false,
+        prompt: record.prompt == null ? null : clean(record.prompt), lastRunAt: record.lastRunAt ?? null };
     }),
   };
 }
@@ -189,7 +192,7 @@ async function main() {
     const { agents = [] } = await call("ListGrokBotAgents", {});
     fs.writeFileSync(path.join(out, "bots.json"), JSON.stringify(agents.map(botSummary), null, 2), { mode: 0o600 });
     for (const agent of agents) {
-      const dir = path.join(out, slug(agent.name));
+      const dir = path.join(out, `${slug(agent.name)}-${String(agent.agentId).slice(0, 8)}`);
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
       const setup = await readSetup(call, agent);
       const rows = await readChat(call, agent.agentId);

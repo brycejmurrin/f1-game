@@ -6,7 +6,7 @@ import { cursorKey, cursorKeyAliases } from "../../tools/lib/cursor-account-key.
 import { harnessAccounts, listHarnessAccounts, validateHarnessWriteCredential } from "../../tools/mcp/apex-harness-accounts.mjs";
 import { clearGrokBotTokens, entryRow } from "../../tools/mcp/apex-harness-grokbot.mjs";
 import { readHarnessSessions } from "../../tools/mcp/apex-harness-sessions.mjs";
-import { chatMarkdown, parseArgs, readChat, whoami } from "../../tools/ci/grok-bot.mjs";
+import { chatMarkdown, parseArgs, readChat, readSetup, setupMarkdown, whoami } from "../../tools/ci/grok-bot.mjs";
 
 const BOT = "d07154cb-0000-4000-8000-000000000001";
 const b64 = (value) => Buffer.from(JSON.stringify(value)).toString("base64");
@@ -130,6 +130,20 @@ test("grok-bot CLI parses strictly and reads a whole chat oldest first", async (
   assert.equal((await readChat(call, BOT, { max: 30 })).length, 30);
   const md = chatMarkdown("DAD", rows.slice(0, 2)).split("\n");
   assert.deepEqual([md[0], md[4]], ["# DAD — chat (2 entries)", "ask 1"]);
+});
+
+test("grok-bot setup redacts secrets in description, instructions, skills and routine prompts", async () => {
+  const leak = "ghp_" + "A".repeat(30);
+  const replies = {
+    GetGrokBotAgentPage: { knowledge: { instructions: `use ${leak}` } },
+    ListGrokBotAgentSkills: { skills: [{ name: "s", description: `d ${leak}`, body: `b ${leak}`, source: "user" }] },
+    ListGrokBotAgentRoutines: { routines: [{ name: "r", recordJson: JSON.stringify({ prompt: `p ${leak}` }) }] },
+  };
+  const setup = await readSetup(async (method) => replies[method], { agentId: BOT, name: "DAD", description: `x ${leak}` });
+  const red = "<redacted:github-token>";
+  assert.deepEqual([setup.description, setup.instructions, setup.skills[0].description, setup.skills[0].body, setup.routines[0].prompt],
+    [`x ${red}`, `use ${red}`, `d ${red}`, `b ${red}`, `p ${red}`]);
+  assert.equal(setupMarkdown(setup).includes(leak), false);
 });
 
 test("whoami maps each bound key to its account email without returning the key", async () => {
