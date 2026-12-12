@@ -121,7 +121,7 @@ function load(options = {}) {
   let storeSrc = readFileSync(join(ROOT, "js/core/store.js"), "utf8");
   if (options.wrapMigrate) {
     const line = "migrateCareer: SaveMigrate.migrateCareer,";
-    assert.ok(storeSrc.includes(line), "store.js still exports SaveMigrate.migrateCareer by value");
+    if (!storeSrc.includes(line)) throw new Error("store.js no longer exports SaveMigrate.migrateCareer by value: move the spy");
     ctx.__spyMigrate = options.wrapMigrate(vm.runInContext("SaveMigrate.migrateCareer", ctx));
     storeSrc = storeSrc.replace(line, "migrateCareer: __spyMigrate,");
   }
