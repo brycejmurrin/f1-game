@@ -13,6 +13,7 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { withM4 } from "../helpers/mat4-vm.mjs";
+import { canvasCtx } from "../helpers/canvas-ctx.mjs";
 import { ROOT, read } from "../helpers/root.mjs";
 
 
@@ -98,4 +99,40 @@ test("paintLive paints a real flag, never the #555 fallback, for every circuit c
     if (fallback) bad.push(country);
   }
   assert.deepEqual(bad, []);
+});
+
+/** A 2D context (the shared canvasCtx) that records every fillRect with the fillStyle it was filled with. */
+function recordingCanvas() {
+  const rects = [], texts = [], c2d = canvasCtx();
+  c2d.fillRect = (x, y, w, h) => rects.push({ x, y, w, h, fill: String(c2d.fillStyle).toLowerCase() });
+  c2d.fillText = (s) => texts.push(String(s));
+  c2d.createRadialGradient = () => ({ addColorStop() {} });
+  return { cv: { getContext: () => c2d }, rects, texts };
+}
+const GarageExperience = vm.runInContext("GarageExperience", vctx);
+
+test("the Japan flag is a white field with a disc: no red band across the flag (#11203 h1)", () => {
+  const { cv, rects } = recordingCanvas();
+  GarageLive.paintLive(cv, TEAM, LIV, { track: { id: "suzuka", name: "Suzuka", country: "Japan" } });
+  // L_FLAG is x 0..128, y 384..448; the disc is an arc, never a fillRect.
+  const flag = rects.filter((r) => r.y >= 384 && r.y < 448 && r.x === 0);
+  assert.ok(flag.length >= 1, "no flag stripes were painted");
+  assert.ok(!flag.some((r) => r.fill === "#bc002d" && r.w >= 128), "a #bc002d band covers the full flag width behind the disc");
+});
+
+test("an active career's board owns banner 1: paintLive skips it, paintCareer paints it once (#11203 h2)", () => {
+  const achievements = { active: true, facility: 3, facilityMax: 8, wins: 2, podiums: 5, titles: 0 };
+  const LIVP = { ...LIV, sponsors: undefined };
+  const ctx = { track: { id: "x", name: "X", country: "UK" }, career: true, achievements, sponsor: { label: "Backer" } };
+  const { cv, rects, texts } = recordingCanvas();
+  GarageLive.paintLive(cv, TEAM, LIVP, ctx);
+  const band1 = (r) => r.y >= 320 && r.y < 384 && r.x === 0;
+  assert.equal(rects.filter(band1).length, 0, "paintLive painted banner 1 under the career board");
+  GarageExperience.paintCareer(cv, ctx);
+  assert.equal(rects.filter(band1).length, 1, "banner 1 was not painted exactly once (by the career board)");
+  assert.equal(texts.filter((t) => /RESEARCH FACILITY 3 \/ 8/.test(t)).length, 1);
+  // Without a career both banners paint, partner names on banner 1.
+  const free = recordingCanvas();
+  GarageLive.paintLive(free.cv, TEAM, LIVP, { track: ctx.track });
+  assert.equal(free.rects.filter(band1).length, 2, "free play lost banner 1 (field + accent strip)");
 });
