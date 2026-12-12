@@ -7,25 +7,20 @@ import vm from "node:vm";
 import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { makeStorage, storageError } from "../helpers/storage-faults.mjs";
 
 const SRC = readFileSync(`${ROOT}/js/core/store.js`, "utf8");
 
 function loadStore(extra = {}) {
   const disk = extra.disk || new Map();
   let failWith = extra.failWith ?? null;
+  const plain = makeStorage(disk);
+  const put = plain.setItem;
+  plain.setItem = (k, v) => { if (failWith) throw storageError(failWith, "blocked"); put(k, v); };
   const sandbox = {
     Math, JSON, Object, Array, String, Number, Map, isNaN, isFinite, console,
     setTimeout, clearTimeout, queueMicrotask, Promise,
-    localStorage: {
-      getItem: (k) => (disk.has(k) ? disk.get(k) : null),
-      setItem: (k, v) => {
-        if (failWith) { const e = new Error("blocked"); e.name = failWith; throw e; }
-        disk.set(k, String(v));
-      },
-      removeItem: (k) => { disk.delete(k); },
-      get length() { return disk.size; },
-      key: (i) => [...disk.keys()][i] ?? null,
-    },
+    localStorage: plain,
     Log: { warn() {}, info() {} },
     Teams: { LIST: [] },
     window: null,
