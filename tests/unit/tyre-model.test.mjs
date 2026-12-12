@@ -1740,7 +1740,7 @@ function info(s, c) { return s.info(c); }
     "optionRecord", "startRecord", "AI_CLASS", "treadFor", "treadOf", "carGrip", "classForTread", "wetness", "weatherGrip", "RAIN", "aquaInto",
     "DROP_LIN", "DROP_CLIFF", "LONG_SHARE", "FUEL_LOAD", "create", "_t"];
   const T_KEYS = ["LEVELS", "CURVE_FLOOR", "CURVE_FALL_W", "lifeLaps", "gripFor", "humanLoad", "aiLoad", "fuelFrac", "frozen",
-    "warmRate", "tempInto", "tempGrip", "grainStep", "blisterStep", "axleTilt", "AXLE_LONG", "AXLE_REST", "BB_REF", "T_AMBIENT",
+    "warmRate", "coolFor", "tempInto", "tempGrip", "grainStep", "blisterStep", "axleTilt", "AXLE_LONG", "AXLE_REST", "BB_REF", "T_AMBIENT",
     "T_TRACK_DELTA", "T_BLANKET", "T_INTER_BLANKET", "T_OPT_MID", "HEAT_K", "HEAT_ROLL", "HEAT_SLIP", "SINK_TRACK", "SEVERITY_DEFAULT", "GRAIN_GRIP",
     "BLIST_GRIP", "applyCompound", "codeForLife", "WET_ROAD", "aquaplane", "aquaplaneSafeV", "AQUA_WET", "AQUA_ONSET",
     "AQUA_RAMP", "asRain", "GRIP_FLOOR", "LIFE_MIN", "LIFE_MAX"];
@@ -1798,5 +1798,55 @@ test("weatherGrip: NaN wetness reads as dry for each tread", () => {
   for (const t of [0, 1, 2]) {
     assert.equal(T.weatherGrip(t, NaN), T.weatherGrip(t, 0), `tread ${t}`);
     assert.ok(Number.isFinite(T.weatherGrip(t, NaN)));
+  }
+});
+
+// Hunt 2026-12-12 H5: optTemp / coolFor read module-level tread tables instead
+// of building an array literal per call (per car per tick). The outputs are the
+// literal-array values, captured on 6bbc7ef1 before the change, bit for bit.
+const TEMP_PIN = [   // [life, tread, optTemp, coolFor]
+  [0.3, 0, 84.69999999999999, 0.12061488002341014],
+  [0.3, 1, 75, 0.0974961562721754],
+  [0.3, 2, 60, 0.12074443413729133],
+  [0.3, undefined, 84.69999999999999, 0.12061488002341014],
+  [0.48, 0, 91, 0.09908757948101049],
+  [0.48, 1, 75, 0.09092338169202871],
+  [0.48, 2, 60, 0.1126043599257885],
+  [0.48, undefined, 91, 0.09908757948101049],
+  [0.6, 0, 95.2, 0.08737511940773762],
+  [0.6, 1, 75, 0.08654153197193094],
+  [0.6, 2, 60, 0.10717764378478666],
+  [0.6, undefined, 95.2, 0.08737511940773762],
+  [0.74, 0, 100.1, 0.07571618401759532],
+  [0.74, 1, 75, 0.08142937396515021],
+  [0.74, 2, 60, 0.10084647495361782],
+  [0.74, undefined, 100.1, 0.07571618401759532],
+  [0.88, 0, 105, 0.06576513452914798],
+  [0.88, 1, 75, 0.07631721595836949],
+  [0.88, 2, 60, 0.09451530612244899],
+  [0.88, undefined, 105, 0.06576513452914798],
+  [1.05, 0, 110.95, 0.055481375179384805],
+  [1.05, 1, 75, 0.0701095955215643],
+  [1.05, 2, 60, 0.0868274582560297],
+  [1.05, undefined, 110.95, 0.055481375179384805],
+  [1.2, 0, 116.2, 0.047708721336282164],
+  [1.2, 1, 75, 0.0646322833714421],
+  [1.2, 2, 60, 0.08004406307977738],
+  [1.2, undefined, 116.2, 0.047708721336282164],
+];
+test("optTemp / coolFor outputs are pinned over life 0.3..1.2 x tread 0..2", () => {
+  for (const [life, tread, opt, cool] of TEMP_PIN) {
+    assert.equal(T.optTemp(life, tread), opt, `optTemp(${life}, ${tread})`);
+    assert.equal(T._t.coolFor(life, tread), cool, `coolFor(${life}, ${tread})`);
+  }
+});
+test("optTemp / coolFor build no array literal per call", () => {
+  const src = readFileSync(join(ROOT, "js/physics/tyre-model.js"), "utf8");
+  for (const name of ["optTemp", "coolFor"]) {
+    const at = src.indexOf(`function ${name}(`);
+    assert.ok(at > 0, name + " found");
+    const body = src.slice(at, src.indexOf("\n\n", at));   // each helper ends at a blank line
+    assert.ok(body.length > 0, name + " body sliced");
+    assert.doesNotMatch(body.replace(/\/\/.*$/gm, ""), /(?:[(=,|:?]|\breturn)\s*\[/, `${name} builds an array literal`);
   }
 });

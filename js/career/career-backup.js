@@ -461,12 +461,9 @@ const CareerBackup = (function () {
     }
     return out;
   }
-  function numArr(raw, max) {
-    if (!Array.isArray(raw)) return undefined;
-    const out = [];
-    for (let i = 0; i < Math.min(raw.length, max); i++) out.push(num(raw[i], 0, 1e6) || 0);
-    return out;
-  }
+  // Rows clean as on load (#11205); Array.from reads a hole (award()'s sparse rows) as 0.
+  const row = (v, max, f) => (Array.isArray(v) ? f({ r: Array.from(v.slice(0, max)) }).r : undefined);
+  const ptsOf = (v) => num(v, 0, 1e6) ?? undefined;
   // SeasonCal.normalize resets any lap count or drop rule outside its option
   // lists, so the cleaner must too: a file claiming drop:1 must not pass the
   // recovery equality check and then load under drop:0 (#7309). Both read the
@@ -527,11 +524,11 @@ const CareerBackup = (function () {
     }
     const out = {
       round: Number.isInteger(r.round) && r.round >= 0 && r.round <= 200 ? r.round : 0,
-      pts: idMap(r.pts, 120, (v) => { const n = num(v, 0, 1e6); return n == null ? undefined : n; }),
-      teamPts: idMap(r.teamPts, 40, (v) => { const n = num(v, 0, 1e6); return n == null ? undefined : n; }),
+      pts: idMap(r.pts, 120, ptsOf),
+      teamPts: idMap(r.teamPts, 40, ptsOf),
       driverCodes: idMap(r.driverCodes, 120, (v) => (typeof v === "string" ? v.slice(0, 12) : undefined)),
-      finishes: idMap(r.finishes, 120, (v) => numArr(v, 30)),
-      roundPts: idMap(r.roundPts, 120, (v) => numArr(v, 64)),
+      finishes: idMap(r.finishes, 120, (v) => row(v, 30, SaveMigrate.finishMap)),
+      roundPts: idMap(r.roundPts, 120, (v) => row(v, 64, SaveMigrate.roundMap)),
     };
     const cfg = cleanSeasonConfig(r.config);
     if (cfg) out.config = cfg;

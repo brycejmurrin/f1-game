@@ -306,6 +306,10 @@ test("workflow routes preserve native read, control, evidence, and verification 
       ["apex_cursor_agents", { verb: "digest", dryRun: true }],
     ],
     [
+      ["apex_harness_sessions", { source: "cursor-api", operation: "digest", account: "a", dryRun: true }],
+      ["apex_cursor_agents", { verb: "digest", account: "a", dryRun: true }],
+    ],
+    [
       ["apex_harness_control", { provider: "grok-cloud", operation: "start", prompt: "Fixture", dryRun: true }],
       ["apex_grok_control", { operation: "start", prompt: "Fixture", dryRun: true }],
     ],
@@ -326,7 +330,7 @@ test("workflow routes preserve native read, control, evidence, and verification 
   const rejected = callTools([
     ["apex_harness_control", { provider: "claude-code", operation: "cancel", dryRun: true }],
     ["apex_harness_control", { provider: "grok-cloud", operation: "start", prompt: "Fixture", ref: "HEAD", dryRun: true }],
-    ["apex_harness_sessions", { source: "cursor-api", operation: "digest", account: "a", dryRun: true }],
+    ["apex_harness_sessions", { source: "cursor-api", operation: "digest", account: "Not An Alias", dryRun: true }],
     ["apex_harness_sessions", { source: "scoped", operation: "digest", dryRun: true }],
     ["apex_verify", { operation: "fast", since: "HEAD~1", staged: true, dryRun: true }],
     ["apex_pick_tests", { since: "HEAD~1", staged: true, dryRun: true }],

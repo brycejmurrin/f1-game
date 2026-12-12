@@ -563,7 +563,7 @@ function live(liv, now, ctx) {
   lampAim[4] = ax; lampAim[5] = ay; lampAim[6] = az;
   {
     const o = LAMP_AT * 15, hx = lx + Math.sin(yaw) * 0.18, hz = lz + Math.cos(yaw) * 0.18, hy = 1.72;
-    const dx = ax - hx, dy = ay - hy, dz = az - hz, dl = Math.hypot(dx, dy, dz) || 1;
+    const dx = ax - hx, dy = ay - hy, dz = az - hz, dl = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;   // not hypot: per frame (#5462)
     const le = sp ? 7.0 * E : 0;
     rig[o] = hx; rig[o + 1] = hy; rig[o + 2] = hz;
     rig[o + 3] = 1.10 * le; rig[o + 4] = 1.00 * le; rig[o + 5] = 0.82 * le;
@@ -1150,7 +1150,7 @@ function buildStatic(liv, opts) {
 //
 // Every garage frame asks, and the answer almost never moves, so a raw-input
 // stamp gates the string work (perf hunt 9). The stamp holds EVERY value the
-// strings below read — roomKeys itself, ctxKey, GarageExperience.careerKey and,
+// strings below read — roomKeys itself, ctxKey, GarageExperience.careerKey/geomKey and,
 // through `info`'s identity, boardKey (boardInfo returns one frozen-by-convention
 // object per stamp and builds a fresh one on any change). Values compare with
 // ===, which is stricter than the toFixed(3) strings: a sub-rounding wobble
@@ -1203,7 +1203,7 @@ function roomKeyStrings(team, liv, info, ctx) {
   // Shell, floor, LEDs, props and the career desks. Not the crest, the sponsor
   // banners or the pit-board numbers — those are atlas texels.
   const geom = `${team && team.id}|${(team && team.legend) || ""}|${paint}`
-               + `|${hourNight(ctx) ? 1 : 0}|${(ctx && ctx.weather) || "-"}|${GarageExperience.careerKey(ctx)}|${GaragePrims.lookKey()}`;
+               + `|${hourNight(ctx) ? 1 : 0}|${(ctx && ctx.weather) || "-"}|${GarageExperience.geomKey(ctx)}|${GaragePrims.lookKey()}`;
   const live = `${paint}|${(liv && liv.sponsors) || "-"}|${ck}`;
   const dressId = `${team && team.id}|${(team && team.legend) || ""}|${paint}|${marks}|${logoGen}|${nums}`;
   const board = boardKey(info);

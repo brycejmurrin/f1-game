@@ -66,7 +66,7 @@ const AiCorridor = (function () {
       const absRaw = raw < 0 ? -raw : raw, far = Math.max((closing < 0 ? -closing : closing) * farSec + farBase, reach);
       if (lapOk && absRaw > far && absRaw < total - far) continue;
       const oX = snap(other, "_snapX", other.x);
-      const gap = ((raw + total / 2) % total + total) % total - total / 2;
+      const gap = lapOk ? ((raw + total / 2) % total + total) % total - total / 2 : raw;
       // Observed motion only: no privileged knowledge of another driver's input.
       const accel = (snapAccel.get(other) ?? acceleration(other.corridorAccel)) - ownAccel;
       const absGap = gap < 0 ? -gap : gap;

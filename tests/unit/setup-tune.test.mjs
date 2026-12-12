@@ -128,7 +128,7 @@ test("rake adds aero load on top of the wing and clamps at the ends; the factory
 
 test("brake bias: forward spends the front's circle, rearward the rear's; the wheel's range is 50–62 in halves", () => {
   const { S } = load();
-  const fwd = S.bbScales(0.60), rear = S.bbScales(0.52);
+  const fwd = { ...S.bbScales(0.60) }, rear = { ...S.bbScales(0.52) };
   assert.ok(fwd.f > 1 && fwd.r < 1);
   assert.ok(rear.f < 1 && rear.r > 1);
   S.set("ferrari", { brakeBias: 61.3 });
@@ -140,7 +140,7 @@ test("brake bias: forward spends the front's circle, rearward the rear's; the wh
 
 test("brake bias 60/52 moves ellipse past ±5%", () => {
   const { S } = load();
-  const fwd = S.bbScales(0.60), rear = S.bbScales(0.52);
+  const fwd = { ...S.bbScales(0.60) }, rear = { ...S.bbScales(0.52) };
   // bbScales may stretch the brake ellipse well past the ±5% mods clamp; a
   // 1.05/0.95 clamp would pin 60% and 52% exactly on that wall.
   assert.ok(fwd.f > 1.05 && fwd.r < 0.95, `60% F must move past ±5%, got f=${fwd.f} r=${fwd.r}`);

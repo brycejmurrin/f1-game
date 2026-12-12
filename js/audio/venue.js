@@ -69,7 +69,8 @@ var GameAudioVenue = (function () {
 
     function apply() {
       const ctx = host.ctx(), convolver = host.convolver(), revReturn = host.revReturn();
-      if (!ctx || !convolver || !revReturn) return;
+      // A convolver from another (closed) context takes no buffer built at this one's sample rate (#11118).
+      if (!ctx || !convolver || !revReturn || (convolver.context && convolver.context !== ctx)) return;
       // ASSIGN ONLY ON A REAL CHANGE. buildIR is memoised so no AudioBuffer is
       // re-allocated, but assigning ConvolverNode.buffer re-runs the whole impulse
       // response preparation regardless — WebKit rebuilds partitioned FFT kernels

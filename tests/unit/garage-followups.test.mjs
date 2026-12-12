@@ -989,3 +989,23 @@ test('a same-slot journal under a new career seed is cleared so create() succeed
     'BEGIN COMPARISON works again');
   r.T.cancel();
 });
+
+test('a new podium or title repaints the live atlas but keeps the room geometry (#11203 h3)', () => {
+  const source = read('js/garage/scene.js');
+  const slice = (from, to) => source.slice(source.indexOf(from), source.indexOf(to, source.indexOf(from)));
+  const c = vm.createContext({
+    seatDriverAt: (team, i) => team.drivers[i], rgb: (v, d) => v || d, logoGen: 0, hourNight: () => false, boardKey: () => 'b',
+    GaragePrims: { lookKey: () => 'look' }, Tracks: { circuitPayloadResident: () => true },
+  });
+  vm.runInContext(read('js/garage/experience.js'), c, { filename: absSrc('js/garage/experience.js') });
+  vm.runInContext(slice('function roomKeyStrings(', '// A paint edit repaints') + slice('function ctxKey(', 'let lastTrace'), c,
+    { filename: absSrc('js/garage/scene.js') });
+  const team = { id: 'mclaren', drivers: [{ num: 4 }, { num: 81 }] }, liv = { c1: [1, .5, 0], c2: [0, 0, 0] };
+  const ctxOf = podiums => ({ track: { id: 'monza' }, career: true,
+    achievements: { active: true, facility: 2, facilityMax: 8, wins: 1, podiums, titles: 0 } });
+  const a = c.roomKeyStrings(team, liv, {}, ctxOf(3)), b = c.roomKeyStrings(team, liv, {}, ctxOf(4));
+  assert.equal(a.geom, b.geom, 'a podium rebuilt the room geometry');
+  assert.notEqual(a.live, b.live, 'a podium did not repaint the career board');
+  const w = c.roomKeyStrings(team, liv, {}, { ...ctxOf(3), achievements: { ...ctxOf(3).achievements, wins: 2 } });
+  assert.notEqual(a.geom, w.geom, 'a win must still rebuild the trophy shelf');
+});

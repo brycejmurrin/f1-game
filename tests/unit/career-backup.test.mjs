@@ -2759,3 +2759,16 @@ test("#9049 A3 deleting the live slot moves Career.slot() to the repointed slot"
   assert.equal(h.store.get("careerSlot"), "driver:1");
   assert.deepEqual({ ...h.Career.slot() }, { flavour: "driver", i: 1 });
 });
+
+// #11118: the BACKUP block is ONE element, #cr-backup-span (css/career.css rules it off), in the picked mode's pane,
+// and a rebuild never leaves two.
+test("career picker: the BACKUP block is one #cr-backup-span, rebuilt not duplicated", () => {
+  const { G, dom, ui } = bootBackupUi();
+  const span = G.$("cr-left").querySelector("#cr-backup-span");
+  assert.ok(span, "the backup block sits in the driver pane");
+  assert.ok(span.querySelector('[data-cr-act="export"]'), "EXPORT ALL lives inside the block");
+  ui.close(); ui.openSlots();
+  ui.close(); ui.openSlots();
+  const all = dom.document.body.querySelectorAll("#cr-backup-span");
+  assert.equal(all.length, 1, "a rebuild removes the stale block");
+});

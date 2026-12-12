@@ -8,7 +8,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { sizeListing, estTokens, listServer, preflightServers, formatPreflightLine, usageText } from "../../tools/mcp/mcp-listing-cost.mjs";
-import { SERVER_PREFACES, GATEWAY_INSTRUCTIONS } from "../../tools/mcp/output-level-mcp.mjs";
+import { SERVER_PREFACES, GATEWAY_INSTRUCTIONS, UNLISTED_TOOLS } from "../../tools/mcp/output-level-mcp.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const GATEWAY = fileURLToPath(new URL("../../tools/mcp/output-level-mcp.mjs", import.meta.url));
 const FIXTURE = String.raw`
@@ -110,6 +111,32 @@ test("preflight records that server's FAIL line and still probes the next", asyn
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// #11182: the upstream tools that stay listed on the catalogs measured 2026-12-12 (chrome-devtools 45,
+// playwright-official 24 tools); listed = these + output_read, release_browser and tool_call.
+const KEPT = {
+  "chrome-devtools": ["click", "close_heapsnapshot", "close_page", "compare_heapsnapshots", "emulate", "evaluate_script",
+    "get_console_message", "get_heapsnapshot_class_nodes", "get_heapsnapshot_duplicate_strings",
+    "get_heapsnapshot_retaining_paths", "get_heapsnapshot_summary", "get_network_request", "lighthouse_audit",
+    "list_console_messages", "list_network_requests", "list_pages", "navigate_page", "new_page",
+    "performance_analyze_insight", "performance_start_trace", "performance_stop_trace", "press_key",
+    "select_page", "take_heapsnapshot", "take_screenshot", "take_snapshot", "wait_for"],
+  "playwright-official": ["browser_close", "browser_drag", "browser_evaluate", "browser_find", "browser_navigate",
+    "browser_network_request", "browser_resize", "browser_run_code_unsafe", "browser_snapshot",
+    "browser_tabs", "browser_take_screenshot"],
+};
+for (const [server, listedCount] of [["chrome-devtools", 30], ["playwright-official", 14]]) {
+  test(`the gateway lists ${listedCount} ${server} tools of the full catalog (#11182)`, async () => {
+    const hidden = UNLISTED_TOOLS[server];
+    const names = [...KEPT[server], ...hidden];
+    const catalog = FIXTURE.replace(/const tools=\[[\s\S]*?\];/, `const tools=${JSON.stringify(names.map((name) => ({ name, inputSchema: { type: "object" } })))};`);
+    const env = cleanEnv({ APEX_PW_CDP: "", APEX_CDT_BROWSER_URL: "" });
+    const { tools } = await listServer(process.execPath, [GATEWAY, "--server", server, "--", process.execPath, "-e", catalog], { timeoutMs: 15000, env });
+    assert.deepEqual(tools.map((t) => t.name), [...KEPT[server], "output_read", "release_browser", "tool_call"]);
+    assert.equal(tools.length, listedCount);
+    assert.deepEqual(tools.at(-1).inputSchema.properties.tool.enum, [...hidden].sort(), "tool_call names exactly the hidden tail");
+  });
+}
 
 test("--help prints a usage block: no shebang, no @doc/@skill lines", () => {
   const r = spawnSync(process.execPath, [fileURLToPath(new URL("../../tools/mcp/mcp-listing-cost.mjs", import.meta.url)), "--help"], { encoding: "utf8" });

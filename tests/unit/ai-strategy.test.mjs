@@ -213,6 +213,24 @@ test("splitStints covers the distance when rounding under-allocates and the last
   assert.ok([...out].every((v) => v >= 1));
 });
 
+test("splitStints never allocates more laps than the race has (H10, #11222)", () => {
+  const sum = (a) => [...a].reduce((x, v) => x + v, 0);
+  const l = 10;
+  assert.equal(sum(A.splitStints(2, [l, l, l])), 2);
+  assert.equal(sum(A.splitStints(1, [l, l])), 1);
+  assert.equal(sum(A.splitStints(2, [l, l, l], 0.22)), 2);
+  // and the planner never offers a stint it cannot run: a 2-lap tail holds at most one stop.
+  const p = A.stintPlan({ laps: 2, lifeLaps: () => 1, pitLossLaps: 0.01, firstLife: 1, start: "soft" });
+  assert.ok(p.seq.length <= 2, `seq ${p.seq}`);
+  assert.equal(sum(p.stints), 2);
+  // A 1-lap two-compound tail holds no stop: it stays on the set on the car
+  // (it used to plan [1,0]/[0,1] stints, or drop the start pin for another set).
+  for (const start of ["soft", "hard"]) for (const roll of [0, 0.5, 1]) {
+    const q = A.stintPlan({ laps: 1, lifeLaps: () => 2, twoCompound: true, start, roll, pitLossLaps: 0.3 });
+    assert.deepEqual([...q.seq], [start]); assert.deepEqual([...q.stints], [1]);
+  }
+});
+
 test("degCost stays finite when life or length is nonfinite", () => {
   assert.ok(Number.isFinite(A.degCost(5, NaN)));
   assert.ok(Number.isFinite(A.degCost(NaN, 10)));

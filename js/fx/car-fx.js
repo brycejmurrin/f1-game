@@ -137,8 +137,8 @@ const CarFx = (function () {
     }
 
     // Per car per frame, after its grounded basis exists and before the cockpit
-    // view's `continue` (world state, not a draw). `state` is game.js's state.
-    function emit(c, g, dt, state) {
+    // view's `continue` (world state, not a draw).
+    function emit(c, g, dt) {
       if (!c || !g || !(dt > 0)) return;
       plank(c, g, dt);
     }

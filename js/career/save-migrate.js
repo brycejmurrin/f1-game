@@ -225,7 +225,7 @@ const SaveMigrate = (function () {
       if (!Object.hasOwn(codes, id) || !codes[id]) codes[id] = driver ? driver.code : key;
     });
     roster.forEach((driver) => {
-      if (Object.prototype.hasOwnProperty.call(nextPts, driver.id) && !codes[driver.id]) codes[driver.id] = driver.code;
+      if (Object.hasOwn(nextPts, driver.id) && !codes[driver.id]) codes[driver.id] = driver.code;
     });
     season.pts = nextPts;
     season.driverCodes = codes;
@@ -352,7 +352,7 @@ const SaveMigrate = (function () {
       ? career.driver : {};
     driver.name = typeof driver.name === "string" && driver.name ? driver.name : "Your Name";
     driver.code = typeof driver.code === "string" && driver.code ? driver.code : "YOU";
-    driver.num = typeof driver.num === "number" && Number.isFinite(driver.num)
+    driver.num = Number.isFinite(driver.num)
       ? Math.max(0, Math.min(999, Math.trunc(driver.num))) : 99;
     career.driver = driver;
     // A missing team defaults as Career.start does: a null here threw on the title
@@ -383,7 +383,10 @@ const SaveMigrate = (function () {
     // `r.round` read in the history screen (and history on the title screen's
     // Career.slots(); offers and moves the same way).
     const rows = (a) => (Array.isArray(a) ? a.filter((r) => r && typeof r === "object" && !Array.isArray(r)) : []);
-    career.results = rows(career.results).map(cleanResult);
+    // First row per round: sponsorAt sums every row, so a duplicate paid twice (#11205).
+    // cleanResult leaves `r` an integer or absent; a row without one stays.
+    career.results = rows(career.results).map(cleanResult)
+      .filter((r, i, a) => r.r == null || a.findIndex((x) => x.r === r.r) === i);
     // The live round is past every stamped row; a round reset under kept rows refused every race.
     const lastR = career.results.reduce((m, r) => (Number.isInteger(r.r) ? Math.max(m, r.r) : m), -1);
     if (career.season.round <= lastR) career.season.round = lastR + 1;
@@ -437,7 +440,7 @@ const SaveMigrate = (function () {
     const winter = career.winterReport;
     if (winter && typeof winter === "object" && Number.isInteger(winter.year)) {
       const text = (v) => typeof v === "string" ? v.replace(/[\u0000-\u001f]/g, "").slice(0, 120) : "";
-      const stat = (v) => typeof v === "number" && Number.isFinite(v) ? Math.max(-100, Math.min(100, v)) : 0;
+      const stat = (v) => Number.isFinite(v) ? Math.max(-100, Math.min(100, v)) : 0;
       career.winterReport = { year: winter.year, eraChanged: winter.eraChanged === true, explanation: typeof winter.explanation === "string" ? winter.explanation.slice(0, 500) : "", carBuildsChanged: winter.carBuildsChanged === true,
         team: winter.team && typeof winter.team === "object" ? { id: text(winter.team.id), before: stat(winter.team.before), after: stat(winter.team.after) } : null,
         drivers: rows(winter.drivers).slice(0, 2).map((d) => { const axes = {}; for (const key of ["pace", "craft", "awareness", "consistency", "experience"]) { const a = d.axes && d.axes[key] || {}; const before = stat(a.before), after = stat(a.after); axes[key] = { before, after, delta: after - before }; } return { code: text(d.code), name: text(d.name), player: d.player === true, axes }; }),

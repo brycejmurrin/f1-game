@@ -1189,7 +1189,9 @@ function create(G) {
     exclusions.setAttribute("data-help", "keep");
     exclusions.textContent = "A backup can include settings, progress, garage and career. Photos, background images, replays and accounts are excluded.";
     selectSection(0);
-    host.append(nav, result, ...sections, exclusions, scope);
+    // Above the static DAILY HISTORY fold (index.html), so the panel opens on its backup actions (#11118); null appends.
+    const daily = host.querySelector(":scope > #daily-history");
+    for (const n of [nav, result, ...sections, exclusions, scope]) host.insertBefore(n, daily);
     const sh = dep.SaveHealth; if (sh && sh.mount) sh.mount(host, {
       restore: (button, apply) => transfer.applying || reloading
         ? { ok: false, reason: "another restore is running" }

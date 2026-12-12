@@ -105,7 +105,7 @@ function bootAero({reduced = false} = {}) {
   dom.byId("direction").value = "left";
   dom.byId("aero-zone").value = "normal";
   dom.byId("aero-enabled").checked = true;
-  const appearance = {cb: null, mount(cb) { appearance.cb = cb; cb(reduced); }};
+  const appearance = {cb: null, mount(cb) { appearance.cb = cb; cb(reduced); }, drill() {}};
   const consts = {};
   const ctx = {
     document: doc, window: consts, PhysicsConsts: undefined, LearnAppearance: appearance,
@@ -257,4 +257,64 @@ test("G406 tyre-heat band and pit-duel timing use displayed values", () => {
   assert.equal(levelUp.metrics[1][1], "0.0 s");
   const real = pit.evaluate({...p0, old: 89.6, warm: 0.3, traffic: 1});
   assert.equal(real.metrics[1][1], "+0.1 s");
+});
+
+// #11223 H1: an entry-input replay (racing-line, tyre-heat) must not wipe the Check verdict on each frame.
+test("H1 sandbox replay draw keeps the Check feedback", () => {
+  const dom = makeDom();
+  const ctx = bootSandbox(dom);
+  const rafs = [];
+  ctx.requestAnimationFrame = fn => { rafs.push(fn); return rafs.length; };
+  ctx.LearnSandbox.mount({
+    title: "replay probe", intro: "x", challenge: "x", inGame: "", sources: [],
+    controls: [{id: "elapsed", min: 0, max: 10, step: 1, value: 0}],
+    replay: {label: "lap", input: () => "elapsed", duration: 1000},
+    evaluate(state) {
+      return {svg: "", metrics: [], explanation: "t=" + state.elapsed, success: true, feedback: "held",
+        replayEnd: 10};
+    },
+  });
+  const check = dom.document.querySelectorAll("button").find(b => b.textContent === "Check setup");
+  dom.dispatch(check, {type: "click"});
+  const feedback = dom.document.querySelectorAll("p").find(p => p.getAttribute?.("role") === "status");
+  assert.equal(feedback.textContent, "Challenge complete. held");
+  const play = dom.document.querySelectorAll("button").find(b => /^Play /.test(b.textContent));
+  dom.dispatch(play, {type: "click"});
+  rafs.shift()(0);
+  rafs.shift()(50);
+  const elapsed = dom.document.getElementById("input-elapsed");
+  assert.notEqual(Number(elapsed.value), 0, "the replay advanced the entry input");
+  assert.equal(feedback.textContent, "Challenge complete. held");
+  // A real setup change still clears the stale verdict.
+  dom.dispatch(elapsed, {type: "input", bubbles: true});
+  assert.equal(feedback.textContent, "");
+});
+
+// #11223 H7: a control with no min shows the same minimum the snap uses.
+test("H7 sandbox slider attributes share the snap defaults", () => {
+  const dom = makeDom();
+  const ctx = bootSandbox(dom);
+  ctx.LearnSandbox.mount({
+    title: "defaults probe", intro: "x", challenge: "x", inGame: "", sources: [],
+    controls: [{id: "bare", value: 0}],
+    evaluate() { return {svg: "", metrics: [], explanation: "", feedback: ""}; },
+  });
+  const bare = dom.document.getElementById("input-bare");
+  assert.equal(Number(bare.min), 0);
+  assert.equal(Number(bare.max), 1);
+  assert.equal(Number(bare.step), 1);
+  assert.equal(Number(bare.value), Number(bare.min));
+});
+
+// #11118: the rain replay car and its risk ring (r = 21) stay between the left edge and the cutaway panel (x 402).
+test("rain lab replay keeps the car and its risk ring on the track view", () => {
+  const lesson = loadLesson("rain");
+  const out = lesson.evaluate({line: "puddle", tyre: "slick", water: 7, film: 2, speed: 170});
+  for (const p of [0, 0.5, 1]) {
+    const r = out.replay(p);
+    const x = Number(/translate\(([-\d.]+) /.exec(r.svg)[1]);
+    const ring = Number((/<circle cx="0" cy="0" r="(\d+)"/.exec(r.svg) || [0, 21])[1]);
+    assert.ok(x - ring >= 0, `progress ${p}: ring left edge ${x - ring} on screen`);
+    assert.ok(x + ring < 402, `progress ${p}: ring right edge ${x + ring} clear of the panel`);
+  }
 });

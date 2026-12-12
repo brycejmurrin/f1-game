@@ -4920,7 +4920,7 @@ function collideFx(a, b, impact) {
 }
 
 // updateCar's per-step scratch: the locals its parts (below it) read and hand back; rewritten before every read.
-const _ucS = CarFields.warmDoubles({ recordInput: null, tyreGrip: 0.5, vT: 0, inp: 0, roomL: 0, roomR: 0, unstuckActive: 0, queued: 0, aiT: 0, braking: 0, hw: 0, slopeSin: 0, k: 0, mods: 0, gmC: 0, perfMul: 0, vmax: 0, alongO: 0, alongDx: 0, deploy: 0, throttleLvl: 0, gearMult: 0, surfaceMu: 0, brakeDecel: 0, onThrottle: 0, steer: 0, gripScale: 0, latFac: 0, kerbGrip: 0, bankMu: 0, dd: 0, blocker: 0, blockerGap: 0, letPass: 0, aiFreeSpeed: 0, squeezed: 0, roadL: 0, roadR: 0, alongDprog: 0, chaser: 0, chaserGap: 0, lapO: 0, nearbyN: 0, sep: 0, slopeNose: 0, lateralGrade: 0, trMul: 0, gm0: 0, pitV: 0, cautionV: 0, otFree: 0, brakeLvl: 0, accelCeil: 0, revLimited: false, towCar: 0, towGap: 0, pvA: 0, pvB: 0, bicycleStartS: 0 }, ["bicycleStartS", "alongDx", "alongDprog", "sep", "surfaceMu", "pitV", "aiFreeSpeed", "brakeLvl", "pvA", "pvB"]);
+const _ucS = CarFields.warmDoubles({ recordInput: null, tyreGrip: 0.5, vT: 0, inp: 0, roomL: 0, roomR: 0, unstuckActive: 0, queued: 0, aiT: 0, braking: 0, hw: 0, slopeSin: 0, k: 0, mods: 0, gmC: 0, perfMul: 0, vmax: 0, alongO: 0, alongDx: 0, deploy: 0, throttleLvl: 0, gearMult: 0, surfaceMu: 0, brakeDecel: 0, onThrottle: 0, steer: 0, gripScale: 0, latFac: 0, kerbGrip: 0, bankMu: 0, dd: 0, blocker: 0, blockerGap: 0, letPass: 0, aiFreeSpeed: 0, squeezed: 0, roadL: 0, roadR: 0, alongDprog: 0, chaser: 0, chaserGap: 0, lapO: 0, nearbyN: 0, sep: 0, slopeNose: 0, lateralGrade: 0, trMul: 0, gm0: 0, pitV: 0, cautionV: 0, otFree: 0, brakeLvl: 0, accelCeil: 0, revLimited: false, towCar: 0, towGap: 0, pvA: 0, pvB: 0, bicycleStartS: 0, axThr: 0 }, ["bicycleStartS", "alongDx", "alongDprog", "sep", "surfaceMu", "pitV", "aiFreeSpeed", "brakeLvl", "pvA", "pvB", "axThr"]);
 // The step's Wind.sync() answer: every car of a step synced with the same (seed, weather, track, raceT), so the
 // first car to reach it pays and the rest share its object — the same one sync's own cache returned (#3109 row 9).
 const _windStep = { st: null };
@@ -5614,7 +5614,8 @@ function updateCarBrakePlan(c, dt, ranked, S) {
 }
 function updateCarLongitudinal(c, dt, ranked, S) {
   const { hw, slopeSin, slopeNose, mods, gm0, perfMul, throttleLvl } = S; const trMul = S.trMul; const gmC = S.gmC; const inp = S.inp; const vmax = S.vmax; const pitV = S.pitV; const cautionV = S.cautionV; const otFree = S.otFree; const braking = S.braking; const brakeLvl = S.brakeLvl; const gearMult = S.gearMult; const accelCeil = S.accelCeil; let deploy = S.deploy;
-  c.onKerb = Tracks.onKerb(track, c.s, c.x) > 0;
+  // A NaN speed is sticky through the max/min below and would poison PlayerForces for good (#11218 H2).
+  if (!Number.isFinite(c.speed)) c.speed = 0; c.onKerb = Tracks.onKerb(track, c.s, c.x) > 0;
   c.inPitLane = Math.abs(c.x) > hw && Tracks.inPitLane(track, c.s, c.x);
   c.offroad = Math.abs(c.x) > hw && !c.onKerb && !c.inPitLane;
   const surfaceMu = c.offroad ? lerp(1, OFF_GRIP, clamp(Tracks.kerbGrassDepth(track, c.s, c.x, hw) / 1.5, 0, 1)) : 1;
@@ -5687,8 +5688,9 @@ function updateCarLongitudinal(c, dt, ranked, S) {
     if (!c.human) c.accSm = dampS(c.accSm ?? 0, a, 6, dt);   // what this car is pulling — AiDrive.otWant reads it on the blocker
     // A ceiling that drops under the car (VSC vmax cut, limiter downshift) bleeds
     // at coast drag rather than scrubbing up to 25 m/s in one step.
-    c.speed = c.speed > accelCeil ? Math.max(accelCeil, c.speed - COAST_DRAG * dt)
-                                 : Math.min(accelCeil, c.speed + a * dt);
+    // S.axThr: the most pull the race gate and the accelCeil clip let through, which caps axEstTarget's throttle term (#11218 H1).
+    const v0 = c.speed; S.axThr = state !== "race" || v0 > accelCeil ? 0 : (accelCeil - v0) / dt || 0;
+    c.speed = v0 > accelCeil ? Math.max(accelCeil, v0 - COAST_DRAG * dt) : Math.min(accelCeil, v0 + a * dt);
     // Part-load harvest, never while the same motor is deploying, or BOOST out
     // of a slow corner would recharge the battery it is spending.
     if (c.speed < vmax * 0.5 && !(deploy > 0)) c.energy = Math.min(1, c.energy + regenFor(c) * regenSpeedK(c) * dt);
@@ -6231,16 +6233,14 @@ function updateCarBicycle(c, dt, ranked, S) {
     // Smooth longitudinal accel estimate over ~0.25 s so weight transfer doesn't
     // snap instantly when throttle/brake state toggles — removes the twitchy
     // left-right twitch you'd otherwise see the moment you press the throttle.
-    // Fade the throttle accel target toward 0 as the car approaches vmax: when
-    // speed-limited the throttle is still held but real accel ≈ 0, so without
-    // this the friction ellipse would shave cornering grip (and add rear weight
-    // transfer) for an acceleration that isn't actually happening.
+    // The throttle target is capped by S.axThr, the pull updateCarLongitudinal LETS THROUGH (race gate,
+    // vmax fade and accelCeil limiter clip applied): pinned at a gear limiter or the BOOST ceiling the
+    // pedal is held but real accel ≈ 0, and weight transfer must not move load for it (#11218 H1).
     // The SURFACE brakes you too — surfMu below scaled LATERAL grip alone, so a tyre on grass retarded the car as hard as one on tarmac. Same lerp, same depth.
     // Brake held at a standstill IS reverse (REVERSE_ACCEL above), not a 30+ m/s^2 stop: charging the pedal locked the fronts and grew a flat spot backing off a wall.
     const axEstTarget = braking && S.inp === PAUSED_NET_INPUT ? -Math.sign(c.speed) * brakeDecel
       : braking ? (c.speed > 0 ? -brakeDecel : (c.speed > REVERSE_MAX ? -REVERSE_ACCEL * surfaceMu : 0))
-      : (onThrottle
-          ? (ACCEL * driveTune.PACE * perfMul * (c.human ? mods.accel * throttleLvl : 1) * clamp(1 - c.speed / Math.max(vmax, 1), 0, 1) * gearMult + deploy) * surfaceMu
+      : (onThrottle ? Math.min((ACCEL * driveTune.PACE * perfMul * (c.human ? mods.accel * throttleLvl : 1) * clamp(1 - c.speed / Math.max(vmax, 1), 0, 1) * gearMult + deploy) * surfaceMu, S.axThr)
           : -COAST_DRAG * (1 - xCoastCut(c) * (c.aeroX || 0)));
     c.axEstSm = dampS(c.axEstSm ?? axEstTarget, axEstTarget, 10, dt);
     const wt = clamp(-c.axEstSm / LAT_MAX * WT_LONG, -0.16, 0.18);
@@ -8169,7 +8169,7 @@ function render(dt) {
             -tmpF[0] * c.speed * 0.28, -tmpF[2] * c.speed * 0.28, str,
             dt * Particles.sprayRate(str));
         }
-        carFx.emit(c, _groundMat, dt, state);   // plank sparks (js/fx/car-fx.js); the AI lock-up marks are laid above the frustum cull
+        carFx.emit(c, _groundMat, dt);   // plank sparks (js/fx/car-fx.js); the AI lock-up marks are laid above the frustum cull
       }
     }
     if (c.isPlayer && cockpitRigOnly) {
@@ -8361,7 +8361,9 @@ function render(dt) {
   const rainfall = rainField ? wxArc.viewRainfall() : 0;
   const underCover = (rainfall > 0 || frame.rain > 0) && wxArc.sheltered(camEye);
   if (wxArc.arc && wxArc.arc.cell && GfxQuality.feature("rainCurtains")) Particles.rainCurtain(track, wxArc, camEye, frame.fogColor);
-  if (rainField) Particles.rainUpdate(dt, camEye, underCover ? 0 : rainfall, camId, rainCameraCut);
+  // fxDt like Particles.update: a held pause (tuner, photo, settings) freezes the streaks and skips the re-upload;
+  // setup preview, net play and a replay scrub keep a live dt, so their rain still falls.
+  if (rainField) Particles.rainUpdate(fxDt, camEye, underCover ? 0 : rainfall, camId, rainCameraCut);
   startLights.update();   // the gantry's lit lamps: one-frame flares each count frame
   marshalPanels.update(dt);   // the posts' light panels: yellow / red / green from race control
   Particles.update(fxDt);

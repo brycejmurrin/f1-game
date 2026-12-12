@@ -201,10 +201,15 @@ const SetupTune = (function () {
 
   // BRAKE BIAS → the friction ellipse's per-axle split (game.js muF/muR).
   function brakeBias(teamId) { return get(teamId).brakeBias / 100; }
+  // One reused {f, r}, refilled per call like axleGrip's axleOut: the player
+  // step reads .f/.r at once and keeps nothing (hunt 2026-12-12 H4). A caller
+  // that holds two results copies the first.
+  const bbOut = { f: 1, r: 1 };
+  function bbClamp(v) { return Math.min(1.5, Math.max(0.6, v)); }
   function bbScales(bb) {
     const b = Number.isFinite(bb) ? bb : BB_REF;
-    const cl = (v) => Math.min(1.5, Math.max(0.6, v));
-    return { f: cl(b / BB_REF), r: cl((1 - b) / (1 - BB_REF)) };
+    bbOut.f = bbClamp(b / BB_REF); bbOut.r = bbClamp((1 - b) / (1 - BB_REF));
+    return bbOut;
   }
 
   // BASE / DEFAULTS stay module-local — defaults() is the public works-sheet seam.

@@ -3,7 +3,7 @@ const LearnReplay = (() => {
   "use strict";
 
   function mount(parent, {label, draw, duration = 7000, rewind = false, steps = 1000, first = 0, realTime = false,
-    describe = value => Math.round(value * 100) + "%"}) {
+    rates = [.5, 1, 2], rate: startRate = 1, describe = value => Math.round(value * 100) + "%"}) {
     const controls = document.createElement("div");
     controls.className = "lesson-replay";
     const button = document.createElement("button");
@@ -18,13 +18,13 @@ const LearnReplay = (() => {
     const position = document.createElement("span");
     position.setAttribute("aria-hidden", "true");
     const rate = document.createElement("select");
-    for (const value of [.5, 1, 2]) {
+    for (const value of rates) {
       const option = document.createElement("option");
       option.value = String(value);
       option.textContent = value + "×";
       rate.appendChild(option);
     }
-    rate.value = "1";
+    rate.value = String(startRate);
     controls.append(button, slider, position, rate);
     if (rewind) {
       const reset = document.createElement("button");

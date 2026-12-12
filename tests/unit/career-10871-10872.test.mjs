@@ -245,7 +245,7 @@ function loadR11(rounds = 24) {
   for (const f of ["js/core/mat4.js", "js/data/driver-ratings.js", "js/career/career-market.js",
     "js/career/career.js", "js/career/career-objectives.js"])
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
-  return { Career: vm.runInContext("Career", ctx), Tracks };
+  return { Career: vm.runInContext("Career", ctx), Tracks, SaveMigrate: vm.runInContext("SaveMigrate", ctx) };
 }
 
 test("G244: a newSlotOnly start from an ended slot opens the new career", () => {
@@ -363,4 +363,24 @@ test("G247: a paid window a pick shortened stays paid after adoption, so it neve
   h.Career.engage(true);
   assert.equal(h.Career.data().season.round, 5);
   assert.deepEqual(Array.from(h.Career.data().paidSponsors), [sp.idx], "the cut window already closed and paid");
+});
+
+// #11205 s1: a hand-edited or merged save with two rows for one round paid a
+// points sponsor twice: sponsorAt sums every row in the window.
+test("#11205: migrateCareer keeps one result row per round, so sponsor progress counts it once", () => {
+  for (let seed = 1; seed < 200; seed++) {
+    const { Career, SaveMigrate } = loadR11();
+    Career.start({ flavour: "myteam", teamId: "custom", seed, slot: 0 });
+    if (Career.sponsorAt(0).type !== "points") continue;
+    const career = Career.data();
+    const row = { r: 0, p: 5, pts: 10, double: false, clean: true, dnf: false };
+    career.results = [{ ...row }, { ...row }];
+    career.season.round = 1;
+    assert.equal(Career.sponsorAt(0).done, 20, "the duplicate is what double-counted");
+    career.results = SaveMigrate.migrateCareer(JSON.parse(JSON.stringify(career))).results;
+    assert.equal(career.results.length, 1);
+    assert.equal(Career.sponsorAt(0).done, 10);
+    return;
+  }
+  assert.fail("no seed dealt a points sponsor for round 0");
 });
