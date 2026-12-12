@@ -449,7 +449,7 @@ const TyreModel = (function () {
   }
   function trackTempAt(arc, weather, a) {
     if (!(arc && arc.dur > 0 && arc.from && arc.to)) return a + tTrackDelta(weather);
-    const d0 = arc.trk0 != null ? arc.trk0 - arc.amb0 : tTrackDelta(arc.from);
+    const d0 = arc.trk0 != null && arc.amb0 != null ? arc.trk0 - arc.amb0 : tTrackDelta(arc.from);
     return a + d0 + (tTrackDelta(arc.to) - d0) * arcFrac(arc);
   }
   const arcTemps = (arc, amb0 = ambientAt(arc)) => ({ amb0, trk0: trackTempAt(arc, 0, amb0) });
@@ -655,7 +655,7 @@ const TyreModel = (function () {
   }
   function weatherGrip(tread, w) {
     const table = PhysicsConsts.WET_GRIP, t = Number.isInteger(tread) && tread >= 0 && tread <= 2 ? tread : 0;
-    w = clamp(w, 0, 1);
+    w = clamp(fin(w, 0), 0, 1);
     return w <= 0.5 ? table.dry[t] + (table.wet[t] - table.dry[t]) * w * 2 : table.wet[t] + (table.rain[t] - table.wet[t]) * (w - 0.5) * 2;
   }
   // THE WET LADDER (one home, #7434): wetness >= WET_ROAD is a wet road (inter

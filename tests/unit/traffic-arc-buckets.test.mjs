@@ -327,3 +327,16 @@ test("arc buckets never keep a previous field's cars alive (refill and releaseAr
   Collide.forArcNear({ prog: 10, _snapProg: 10 }, L, 200, () => { seen++; }, (c) => c.prog);
   assert.equal(seen, 0);
 });
+
+// Hunt 2026-12-12 H9 (#11221): dprog was guarded but dx was not, so a rival with a NaN _snapX alongside put NaN in roomL/roomR.
+test("scanTraffic: a rival with a NaN _snapX leaves roomL/roomR finite", () => {
+  const Collide = loadCollide();
+  const L = 6200;
+  const mk = (id, prog, x) => ({ id, prog, _snapProg: prog, x, _snapX: x, speed: 50, _snapSpeed: 50, finished: false, retired: false, passFailOf: null, passFailT: 0 });
+  const ego = mk(0, 1000, 0), bad = mk(1, 1002, 0);
+  bad._snapX = NaN;
+  Collide.fillArcBuckets([ego, bad], L, TRAFFIC_BUCKET_M, (c) => c._snapProg);
+  const s = Collide.scanTraffic(ego, L, 13, 34.1, 2.8, false, 12, 12);
+  assert.ok(Number.isFinite(s.roomL) && Number.isFinite(s.roomR), `roomL ${s.roomL} roomR ${s.roomR}`);
+  assert.ok(Number.isFinite(s.sep), `sep ${s.sep}`);
+});

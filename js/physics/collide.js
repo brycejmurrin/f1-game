@@ -211,6 +211,7 @@ const Collide = (() => {
       return;
     }
     const dx = o._snapX - c.x;
+    if (!Number.isFinite(dx)) return;
     const adp = dprog < 0 ? -dprog : dprog;
     if (adp < 5.5) {
       if (dx >= 0) s.roomR = Math.min(s.roomR, Math.abs(dx) - 1.0);
