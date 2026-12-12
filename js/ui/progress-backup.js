@@ -25,6 +25,7 @@ const ID_RE = /^[\x20-\x7E]{1,256}$/;
 const isObj = M4.isObj;
 const nonNegInt = (v) => Number.isInteger(v) && v >= 0;
 const store = () => (typeof GameStore !== "undefined" && GameStore.store) || null;
+const customTracks = () => (typeof CustomTracks !== "undefined" && CustomTracks) || null;
 const clone = (v) => SaveMigrate.cloneJson(v);
 
 function ghostIdOk(id) {
@@ -123,9 +124,10 @@ function collect() {
     const v = s.get(k, null);
     if (nonNegInt(v) && v > 0) out[k] = v;
   }
-  if (typeof CustomTracks !== "undefined" && CustomTracks.exportCollection) {
+  const ct = customTracks();
+  if (ct && ct.exportCollection) {
     try {
-      const c = CustomTracks.exportCollection();
+      const c = ct.exportCollection();
       if (c && Array.isArray(c.items) && c.items.length) out.circuits = clone(c);
     } catch (_) { /* a broken registry exports nothing rather than failing the file */ }
   }
@@ -262,11 +264,12 @@ function apply(bag) {
   flag("pitTaught", (a, b) => (Math.max(a, b) ? 1 : 0));
 
   if ("circuits" in bag) {
-    if (typeof CustomTracks === "undefined" || !CustomTracks.importCollection) r.skipped++;
+    const ct = customTracks();
+    if (!ct || !ct.importCollection) r.skipped++;
     else {
       let res = null;
       const check = typeof TrackValidate !== "undefined" && TrackValidate.check || undefined;
-      try { res = CustomTracks.importCollection(bag.circuits, check); } catch (_) { res = null; }
+      try { res = ct.importCollection(bag.circuits, check); } catch (_) { res = null; }
       if (!res || !res.ok) {
         r.rejected++;
         r.circuitNote = res && res.reason === "full" ? "Custom circuits omitted (library limit " + res.limit + ")"
