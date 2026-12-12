@@ -1033,25 +1033,34 @@ function trainHealth() {
    ADVISORY and silent on any API failure (advisoryGet), like trainHealth above: an
    offline box still deploys, and a red nightly is never a reason to refuse a
    push. */
-function nightlyHealth() {
+export function nightlyHealth({ get = (u) => advisoryGet(u), say = log } = {}) {
   const url = `https://api.github.com/repos/brycejmurrin/f1-game/actions/workflows/ci.yml/runs`
     + `?branch=${encodeURIComponent(DEPLOY_BRANCH)}&event=schedule&per_page=1&exclude_pull_requests=true`;
-  const get = (u) => advisoryGet(u);
   const run = get(url)?.workflow_runs?.[0];
-  if (!run) { log("train nightly: unknown (no API answer)"); return; }
+  if (!run) { say("train nightly: unknown (no API answer)"); return; }
   const when = (run.run_started_at || "").slice(0, 10);
   const roll = run.status === "completed" ? run.conclusion : run.status;
-  if (roll === "success") { log(`train nightly: success @ ${when} (rotating group covered)`); return; }
+  if (roll === "success") { say(`train nightly: success @ ${when} (rotating group covered)`); return; }
   // The rollup is not the verdict — name the jobs. A `cancelled` run with a
   // FAILED job inside it is the shape that hid 2026-09-22's steering red.
-  const jobs = get(`https://api.github.com/repos/brycejmurrin/f1-game/actions/runs/${run.id}/jobs?per_page=30`)?.jobs;
-  if (!Array.isArray(jobs)) { log(`train nightly: ${roll} @ ${when} — ${run.html_url}`); return; }
+  // Every page: a nightly carries ~80 jobs (#11470 m1), and a failure past the
+  // first page was never named. A short page ends the read; a lost page later
+  // than the first keeps what was read, and says the list is partial.
+  let jobs = null, partial = false;
+  for (let page = 1; page <= 10; page++) {
+    const rows = get(`https://api.github.com/repos/brycejmurrin/f1-game/actions/runs/${run.id}/jobs?per_page=100&page=${page}`)?.jobs;
+    if (!Array.isArray(rows)) { partial = jobs !== null; break; }
+    jobs = (jobs || []).concat(rows);
+    if (rows.length < 100) break;
+  }
+  if (!Array.isArray(jobs)) { say(`train nightly: ${roll} @ ${when} — ${run.html_url}`); return; }
   const failed = jobs.filter((j) => j.conclusion === "failure").map((j) => j.name);
   const stopped = jobs.filter((j) => j.conclusion === "cancelled").map((j) => j.name);
-  log(`train nightly: ${roll} @ ${when} — ${run.html_url}`);
-  if (failed.length) log(`  FAILED (a real test verdict, whatever the rollup says): ${failed.join(", ")}`);
-  if (stopped.length) log(`  cancelled (no verdict — these jobs report nothing): ${stopped.join(", ")}`);
-  if (!failed.length && !stopped.length) log("  no job failed or was cancelled — the rollup is the whole story");
+  say(`train nightly: ${roll} @ ${when} — ${run.html_url}`);
+  if (failed.length) say(`  FAILED (a real test verdict, whatever the rollup says): ${failed.join(", ")}`);
+  if (stopped.length) say(`  cancelled (no verdict — these jobs report nothing): ${stopped.join(", ")}`);
+  if (partial) say(`  job list PARTIAL (${jobs.length} read; a later page did not answer)`);
+  else if (!failed.length && !stopped.length) say("  no job failed or was cancelled — the rollup is the whole story");
 }
 
 export async function main() {

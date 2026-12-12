@@ -40,6 +40,7 @@ test("parity: decision: bodies and owner-only labels are refused; ordinary ones 
   for (const b of ["decision: A", "  Decision : B", "decision:x"]) assert.ok(bodyRefusal(b), b);
   for (const b of ["Relayed decision (from Bryce, 9 PM): A", "the decision: A", ""]) assert.equal(bodyRefusal(b), null, b);
   for (const l of ["config-ok", "hold", "config-ok%20"]) assert.ok(labelRefusal(l.replace("%20", "")), l);
+  for (const l of ["Hold", "CONFIG-OK", "Dispatch:Merge-Pause"]) assert.ok(labelRefusal(l), `${l}: label names are case-insensitive (#11471 m2)`);
   assert.equal(labelRefusal("land"), null);
   assert.equal(labelRefusal("lane:claude"), null);
 });

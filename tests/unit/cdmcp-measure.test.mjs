@@ -3,12 +3,15 @@
 // log terminal-marker contract, and that the bg launcher exists.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
 import { ROOT } from "../helpers/root.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
+import { nodeRun } from "../helpers/node-run.mjs";
+import { MARKER, owned } from "../../tools/mcp/cdmcp-bg.mjs";
+import { processBirth } from "../../tools/lib/process-tree.mjs";
 const MEASURE = path.join(ROOT, "tools/mcp/cdmcp-measure.py");
 const LAMPS = path.join(ROOT, "tools/mcp/cdmcp-lamps.py");
 const LAMPS_TUNE = path.join(ROOT, "tools/mcp/cdmcp-lamps-tune.py");
@@ -416,3 +419,49 @@ print("ok")
     assert.equal(r.stdout.trim(), "ok");
   });
 }
+
+// cdmcp-bg (#11490 m2): a state PID that is not the recorded measure is never signalled, waited on or "running".
+const BIRTH = "proc:00000000-0000-0000-0000-000000000001:42";
+
+test("owned: marker in the command line AND the recorded birth, else not ours", () => {
+  const st = { pid: 4242, marker: MARKER, birth: BIRTH };
+  const live = { read: () => `python3 ${MARKER} boot`, birthOf: () => BIRTH };
+  assert.equal(owned(st, live), true);
+  assert.equal(owned(st, { ...live, birthOf: () => "proc:00000000-0000-0000-0000-000000000001:43" }), false, "PID reused");
+  assert.equal(owned(st, { ...live, read: () => "/usr/sbin/sshd -D" }), false, "another program");
+  assert.equal(owned(st, { read: () => null, birthOf: () => null }), false, "gone");
+  assert.equal(owned({ pid: 4242 }, live), false, "a pre-#11490 state proves nothing");
+  assert.equal(owned(null, live), false);
+});
+
+test("a state PID owned by another process: --status is not running and --stop sends nothing", async () => {
+  fs.mkdirSync(path.join(ROOT, "artifacts"), { recursive: true });
+  const dir = fs.mkdtempSync(path.join(ROOT, "artifacts", "cdmcp-bg-"));
+  // an unrelated live process this test launched (and alone kills)
+  const other = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { detached: true, stdio: "ignore" });
+  const exited = new Promise((r) => other.once("exit", (code, sig) => r(sig)));
+  try {
+    const cli = (arg) => nodeRun(BG, [arg], { APEX_CDMCP_BG_DIR: dir });
+    for (const st of [
+      { pid: other.pid, marker: MARKER, birth: processBirth(other.pid) },                      // right birth, wrong program
+      { pid: other.pid, marker: "node", birth: "proc:00000000-0000-0000-0000-000000000009:1" }, // right program, wrong birth
+      { pid: other.pid },                                                                      // no identity recorded
+    ]) {
+      fs.writeFileSync(path.join(dir, "cdmcp-bg.json"), JSON.stringify(st));
+      const status = cli("--status");
+      assert.equal(status.status, 0, status.stderr);
+      assert.equal(status.stdout.trim().split(/\s{2,}/)[2], "died before finishing", JSON.stringify(st));
+      const stop = cli("--stop");
+      assert.equal(stop.status, 0, stop.stderr);
+      assert.equal(stop.stdout, `nothing running (pid=${other.pid} is not ours: gone, or its identity does not match; left alone)\n`);
+      const wait = cli("--wait");
+      assert.equal(wait.status, 1, "returns at once with the died outcome, never loops on a foreign PID");
+    }
+    assert.equal(other.exitCode, null, "the unrelated process is still alive");
+    assert.doesNotThrow(() => process.kill(other.pid, 0));
+  } finally {
+    other.kill("SIGKILL");
+    await exited;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

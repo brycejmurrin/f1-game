@@ -53,7 +53,6 @@ const DXS  = DXS_F  ? DXS_F.split(",").map(Number)  : [-1.6, -0.9, -0.4, 0, 0.4,
 const DVS  = DVS_F  ? DVS_F.split(",").map(Number)  : [1.0, 2.0];              // attacker speed advantage, m/s (stays under the letPass gate)
 const PAIR = flag("pair", "0,1").split(",").map(Number);
 const A = PAIR[0], B = PAIR[1];                      // defender, attacker (car indices)
-const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
 const g = await createGame({ track: TRACK, storage: { difficulty: DIFF } });
 // A long race: every cell steps the sim 8 s forward and the session ENDS at

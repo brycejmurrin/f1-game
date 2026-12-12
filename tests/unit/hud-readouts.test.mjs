@@ -71,7 +71,9 @@ test("bbText: the set-up sheet's half-percent steps", () => {
 });
 
 test("spdPlate: one MPH|KPH plate — never KM/H, settings drive the unit", () => {
-  const { R } = load();
+  // The mile is AppearanceOpts.KPH_PER_MPH (#11466); this one has no units() or speed().
+  const MILE = { KPH_PER_MPH: 1.609344 };
+  const { R } = load({ AppearanceOpts: MILE });
   assert.equal(R.spdUnits(), "kmh");
   assert.equal(R.spdUnit(), "KPH");
   assert.equal(R.spdUnit("mph"), "MPH");
@@ -86,7 +88,7 @@ test("spdPlate: one MPH|KPH plate — never KM/H, settings drive the unit", () =
   const withAO = load({
     AppearanceOpts: {
       units: () => "mph",
-      speed: (kph) => Math.round((Number(kph) || 0) / R.KPH_PER_MPH),
+      speed: (kph) => Math.round((Number(kph) || 0) / MILE.KPH_PER_MPH),
     },
   });
   assert.equal(withAO.R.spdUnits(), "mph");

@@ -12,7 +12,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { DEPLOY_BRANCH, touchedCircuits, preflight, ratchetMetrics, ratchetOverruns, cureableConflicts,
   REGEN_MESSAGE, mergeTreeConflicts, assertMergeable,
-  sweepSuites, touchesGeometry, targetedFor, notCovered, anyGeometry, proseOnly, changedPaths, advisoryGet, run, CHILD_TIMEOUT_MS } from "../../tools/ci/deploy.mjs";
+  sweepSuites, touchesGeometry, targetedFor, notCovered, anyGeometry, proseOnly, changedPaths, advisoryGet, nightlyHealth, run, CHILD_TIMEOUT_MS } from "../../tools/ci/deploy.mjs";
 import { superviseDeployChild } from "../../tools/ci/deploy-child.mjs";
 import { alive } from "../../tools/lib/process-tree.mjs";
 import { DEPLOY_BRANCH as PICK_BRANCH } from "../../tools/ci/pick-tests.mjs";
@@ -1126,3 +1126,22 @@ for (const [output, generator] of [
     } finally { rmTemp(r.dir); }
   });
 }
+
+// #11470 m1: a nightly carries ~80 jobs; one page of 30 never named a failure past row 30.
+test("nightlyHealth pages the job list and names a failure on page 2", () => {
+  const urls = [];
+  const page1 = Array.from({ length: 100 }, (_, i) => ({ name: `job ${i}`, conclusion: "success" }));
+  const page2 = [{ name: "late shard", conclusion: "failure" }, { name: "tail", conclusion: "success" }];
+  const get = (u) => {
+    urls.push(u);
+    if (u.includes("/workflows/ci.yml/runs")) return { workflow_runs: [{ id: 42, status: "completed", conclusion: "cancelled", run_started_at: "2026-12-12T09:00:00Z", html_url: "https://x/42" }] };
+    if (/\/runs\/42\/jobs\?.*page=1(&|$)/.test(u)) return { jobs: page1 };
+    if (/\/runs\/42\/jobs\?.*page=2(&|$)/.test(u)) return { jobs: page2 };
+    return null;
+  };
+  const lines = [];
+  nightlyHealth({ get, say: (m) => lines.push(m) });
+  assert.ok(lines.some((l) => /FAILED/.test(l) && l.includes("late shard")), lines.join("\n"));
+  assert.equal(urls.filter((u) => u.includes("/jobs?")).length, 2, "a short second page ends the read");
+  assert.ok(!lines.some((l) => /PARTIAL/.test(l)), lines.join("\n"));
+});

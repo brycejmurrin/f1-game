@@ -26,3 +26,9 @@ test("the shipped arrival-in clip parks without a final snap (VM load, no browse
   const clip = sample(Arrival, { dir: "in", angle: "cut", fps: 60 });
   assert.equal(snapStats(clip.frames, 60).flagged, false);
 });
+
+test("loadArrival() carries the authored entrance the game plays, not the analytic fallback (#11492)", () => {
+  const { EntranceMotion } = loadArrival();
+  assert.ok(EntranceMotion, "the VM context defines GarageEntranceMotion");
+  assert.equal(EntranceMotion.available(), true, "its baked data loaded (js/data/garage-entrance-motion.js)");
+});

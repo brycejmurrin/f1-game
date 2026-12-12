@@ -42,6 +42,7 @@ const AppearanceOpts = (function () {
   // data-menu-help="off">, written only when hidden). Status lines, live
   // regions and anything marked data-help="keep" (warnings, readouts) stay.
   const HELPS = [["on", "SHOW"], ["off", "HIDE"]];
+  // The one km/h-per-mph in js/: HudReadouts.spdDigits reads it from here (#11466).
   const KPH_PER_MPH = 1.609344;
   const ACCENTS = [
     ["brand", "BRAND"],
@@ -598,7 +599,7 @@ const AppearanceOpts = (function () {
   // Only members read outside this file (js/ or a test; #11306): the K_* keys and the
   // other option tables stay module-local.
   return {
-    PRESET_HEX, CSS_MENU_PRESETS, CVD_MODES, ICON_SETS,
+    PRESET_HEX, CSS_MENU_PRESETS, CVD_MODES, ICON_SETS, KPH_PER_MPH,
     textSize: () => textSize,
     contrast: () => contrast,
     cvdMode: () => cvdMode,

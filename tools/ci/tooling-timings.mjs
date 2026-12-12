@@ -124,13 +124,20 @@ export function harvestFromActions(runs, { log = () => {}, branch = null } = {})
   return { samples, runs: used };
 }
 
-function main(argv) {
+/** Every `--log <file>` and `--log=<file>`, in order. strictFlags accepts both
+ *  forms, so reading only the space form sent `--log=x` to the Actions API
+ *  (and, with --write, rewrote the table from live CI; #11470 m3). */
+export function logArgs(argv) {
+  return argv.flatMap((a, i) => (a === "--log" ? [argv[i + 1]] : a.startsWith("--log=") ? [a.slice(6)] : [])).filter(Boolean);
+}
+
+export function main(argv, { harvest = harvestFromActions } = {}) {
   // --help / unknown flags before any network (strictFlags exits 0 / 2).
   // Hunt #12: bare --help used to harvest six CI logs (~37 s).
   const flags = strictFlags(argv, KNOWN_FLAGS, USAGE);
   if (!flags) return;
   const val = (k, d) => flags.flag(k, d);
-  const logs = argv.flatMap((a, i) => (a === "--log" ? [argv[i + 1]] : [])).filter(Boolean);
+  const logs = logArgs(argv);
   const old = JSON.parse(fs.readFileSync(TIMINGS_FILE, "utf8"));
   let samples = {};
   let source;
@@ -138,7 +145,7 @@ function main(argv) {
     for (const p of logs) parseDurations(fs.readFileSync(p, "utf8"), samples);
     source = `${logs.length} log file(s)`;
   } else {
-    const h = harvestFromActions(Number(val("--runs", "6")), { log: (s) => console.error(s), branch: flags.has("--branch") ? val("--branch", null) : null });
+    const h = harvest(Number(val("--runs", "6")), { log: (s) => console.error(s), branch: flags.has("--branch") ? val("--branch", null) : null });
     samples = h.samples;
     source = `ci.yml runs ${h.runs.join(" ")}`;
   }

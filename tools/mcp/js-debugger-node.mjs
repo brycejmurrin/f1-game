@@ -9,6 +9,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { processTree } from "../lib/process-tree.mjs";
 import { Cdp } from "./js-debugger-cdp.mjs";
 import { frameLine, frameLocals, pathSuffixRegex } from "./js-debugger-workflow.mjs";
 
@@ -181,8 +182,21 @@ async function instrument(cdp, conn, report, opts, file, state) {
   return { done: gone.then(() => chain) };
 }
 
-/** Run one file; resolves with the per-file report. `spawnNode`/`open` are injectable for tests. */
-async function runNodeFile(file, opts = {}, { spawnNode = spawn, open = Cdp.open } = {}) {
+/** The process group of `pid` (field 5 of /proc/<pid>/stat), or null when unreadable. */
+function processGroup(pid) {
+  try { const stat = readFileSync(`/proc/${pid}/stat`, "utf8"); return Number(stat.slice(stat.lastIndexOf(")") + 2).split(/\s+/)[2]) || null; }
+  catch { return null; }
+}
+/** A row's PID is the spawned test's only while it sits in the test's process group or under it:
+ *  the jsonl is child-written, so a stale or bogus row must never steer a SIGKILL (#11490 m3). */
+export function descendsFrom(pid, rootPid, { group = processGroup, tree = processTree } = {}) {
+  if (!Number.isSafeInteger(pid) || pid <= 0 || pid === rootPid || !Number.isSafeInteger(rootPid) || rootPid <= 0) return false;
+  if (group(pid) === rootPid) return true;
+  try { return tree(rootPid).includes(pid); } catch { return false; }
+}
+
+/** Run one file; resolves with the per-file report. `spawnNode`/`open`/`kill`/`owns` are injectable for tests. */
+async function runNodeFile(file, opts = {}, { spawnNode = spawn, open = Cdp.open, kill = (pid, sig) => process.kill(pid, sig), owns = descendsFrom } = {}) {
   const { probes = [], timeoutMs = 120000, testNamePattern, runner = "direct" } = opts;
   const children = runner === "test" || !!opts.children;
   const abs = repoFile(file), started = Date.now();
@@ -232,7 +246,8 @@ async function runNodeFile(file, opts = {}, { spawnNode = spawn, open = Cdp.open
       try { cdp.close(); } catch {}
       return;
     }
-    try { process.kill(row.pid, "SIGKILL"); } catch {}
+    if (!owns(row.pid, child.pid)) return;   // not the test's descendant: never signal it
+    try { kill(row.pid, "SIGKILL"); } catch {}
   };
   const attaches = [];
   const attachChild = async row => {
