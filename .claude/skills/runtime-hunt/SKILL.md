@@ -1,6 +1,6 @@
 ---
 name: runtime-hunt
-description: "Use when a session hunts bugs by RUNNING the game: leaks or hitches across race restarts, slow race entry, scripted menu play that ends black or throws, needs-browser rows. Not for: one breakpoint → js-debugger; a static slice hunt → code-hunter."
+description: "Use when a session hunts bugs by RUNNING the game: leaks or hitches across race restarts, slow race entry, scripted menu play that ends black or throws. Not for: one breakpoint → js-debugger; a static slice hunt → code-hunter."
 ---
 
 # Runtime hunt — find bugs by running the game

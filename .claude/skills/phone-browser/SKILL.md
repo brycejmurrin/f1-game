@@ -1,6 +1,6 @@
 ---
 name: phone-browser
-description: "Use when someone with only a phone wants to play the working tree in Chromium through the Grok connector, or its tunnel link won't open. Not for: the deployed site → deploy-research; an iPhone UI review → survey-ui-matrix; VS FRIEND → multiplayer-debug."
+description: "Use when someone with only a phone wants to play the working tree through the Grok connector, or its tunnel link won't open. Not for: the deployed site → deploy-research; an iPhone UI review → survey-ui-matrix; VS FRIEND → multiplayer-debug."
 ---
 
 # Phone browser

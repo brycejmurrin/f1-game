@@ -1,6 +1,6 @@
 ---
 name: lighting-tuner
-description: "Use when lighting looks wrong: night washed out or like day, dawn sun too high, floodlights dark, flat day scene, exposure or fog off, or baking pasted LightPresets into presets.js. Not for: bloom → renderer-debug; floodlight masts → scenery-dress; textures → asset-pack."
+description: "Use when lighting looks wrong: night washed out, dawn sun too high, floodlights dark, flat day, exposure or fog off, or baking LightPresets. Not for: bloom → renderer-debug; floodlight masts → scenery-dress; textures → asset-pack."
 
 ---
 
