@@ -68,13 +68,10 @@ function paintRenderer(rb) {
   const fallback = live !== pref;
   if (isSelect(rb)) {
     rb.value = pref;
+    // Bare names: a " (WEBGL2)" suffix clipped in the 8rem select (#11127).
     const opts = rb.options || [];
-    for (let i = 0; i < opts.length; i++) {
-      const opt = opts[i];
-      let t = backendLabel(opt.value);
-      if (fallback && opt.value === pref) t += " (" + backendLabel(live) + ")";
-      opt.textContent = t;
-    }
+    for (let i = 0; i < opts.length; i++) opts[i].textContent = backendLabel(opts[i].value);
+    paintLiveHint(fallback ? pref : null, live);
     paintRendererSummary(pref, fallback ? live : null);
     return;
   }
@@ -114,6 +111,12 @@ function paintRetired() {
     (r.build ? " (build " + r.build + ")" : "") + ". The phone closing the app during a race load counts, so " + name + " itself may be fine.";
   btn.textContent = "TRY " + name + " AGAIN";
   btn.onclick = () => { uiSelect(); applyBackend(r.from, document.getElementById("pm-renderer")); };
+}
+function paintLiveHint(pref, live) {
+  const h = document.getElementById("pm-renderer-live");
+  if (!h) return;
+  h.hidden = !pref;
+  h.textContent = pref ? "Drawing with " + backendLabel(live) + ": " + backendLabel(pref) + " is your pick but is not running." : "";
 }
 function paintRendererSummary(pref, liveFallback) {
   paintRetired();
@@ -820,6 +823,12 @@ function mountRendererPicker(old) {
   row.appendChild(label);
   row.appendChild(ctl);
   if (!replaceNode(old, row)) return old;
+  const hint = document.createElement("p");   // fallback line (#11127)
+  hint.id = "pm-renderer-live";
+  hint.className = "adv-help";
+  hint.hidden = true;
+  if (typeof sel.setAttribute === "function") sel.setAttribute("aria-describedby", hint.id);
+  if (typeof row.after === "function") row.after(hint);
   return sel;
 }
 
