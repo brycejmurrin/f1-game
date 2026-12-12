@@ -1751,6 +1751,22 @@ const Input = (function () {
   }
   // The pad that drives, or null. (getGamepads() can return holes / stale slots.)
   function activePad() { return pickPad(readPads(), null, wheelFirst()); }
+  // ONE getGamepads() PER POLL (#11286 H7): the rumble mixer's flush() and every rumble()
+  // between two polls share the poll's read and the pad it picked, instead of a fresh
+  // read per call. The next poll or a connect/disconnect event drops both.
+  let framePads = null, framePadsFresh = false, hapticFramePad = null, hapticFrameFresh = false;
+  function readFramePads() {
+    if (!framePadsFresh) { framePads = readPads(); framePadsFresh = true; }
+    return framePads;
+  }
+  function hapticPad() {
+    if (!hapticFrameFresh) { hapticFramePad = pickPad(readFramePads(), null, wheelFirst()); hapticFrameFresh = true; }
+    return hapticFramePad;
+  }
+  function stashHapticPad(pad) {
+    hapticFramePad = pad || null; hapticFrameFresh = pad !== undefined;
+    if (pad === undefined) framePadsFresh = false;
+  }
   // A set-up wheel (a saved non-default axis map) or its wizard capturing:
   // between never-used pads the non-standard one ranks first (below).
   function wheelFirst() { return axisCaptureHeld() || !padAxesAreDefault(); }
@@ -1924,6 +1940,7 @@ const Input = (function () {
   }
   function pollGamepad() {
     const camera = photoCamera?.isActive() ? photoCamera : null;
+    stashHapticPad(undefined);   // a new frame: the stash is read again on first use
     haptics.flush();   // opens the frame for the rumble mixer: one effect per frame (js/input/haptics.js)
     expirePedalCapture();   // before the no-pad early returns below
     // A PHONE CONTROLLER GOING QUIET is the same interruption as an unplugged
@@ -1947,7 +1964,7 @@ const Input = (function () {
       const t = nowMs();
       if (t < _padNextProbeMs) { camera?.setPadInput(); return; }
       if (!_padLostAt) _padLostAt = t;
-      if (!activePad()) {
+      if (!pickPad(readFramePads(), null, wheelFirst())) {
         const age = t - _padLostAt;
         _padNextProbeMs = t + (age < PAD_PROBE_FAST_MS ? 0 : PAD_PROBE_SLOW_MS);
         camera?.setPadInput();
@@ -1958,9 +1975,10 @@ const Input = (function () {
       _padNextProbeMs = 0;
       // fall through and read it this frame
     }
-    const pads = readPads();
+    const pads = readFramePads();
     notePadUse(pads, nowMs());
     const pad = pickPad(pads, null, wheelFirst());
+    stashHapticPad(pad);
     if (pad) {
       if (!padPrevByIndex.has(pad.index)) padPrevByIndex.set(pad.index, []);
       padPrevButtons = padPrevByIndex.get(pad.index);
@@ -2129,7 +2147,7 @@ const Input = (function () {
         // pad kept driving the car through pause (the keyboard is gated by
         // menuOverlayOpen()). A throttle toggle and the d-pad seq stay.
         releasePadDrive("pause");
-        if (cameraPad || menuOpen) padMenu.poll(pad, { dpadOnly: cameraPad || padCameraHeld });
+        if (cameraPad || menuOpen) padMenu.poll(pad, !!(cameraPad || padCameraHeld));   // a boolean: no literal per poll (#11286)
         else padMenu.reset();
       } else {
         padMenu.reset();   // fresh hold-timer the next time a menu opens
@@ -2175,7 +2193,7 @@ const Input = (function () {
      the slider cannot drift out of sync with one of them.
      0 is a true off: callers do not have to check. */
   const haptics = InputHaptics.create({
-    clamp, activePad, padConnected: () => padConnected, remoteActive,
+    clamp, activePad: hapticPad, padConnected: () => padConnected, remoteActive,
     remoteHaptics: () => remoteHaptics, now: nowMs,
   });
   const { setHaptics, setTriggerHaptics, hapticsSupported,
@@ -2363,6 +2381,9 @@ const Input = (function () {
     if (physicalPadAvailable && !padConnected && nowMs() - _padLostAt >= PAD_PROBE_FAST_MS) {
       const lostDrivingPad = drivingPadKey !== null;
       if (lostDrivingPad) drivingPadKey = null;
+      // ...and, as that handler does, the consumed menu presses go (#11286 H8): a one-frame hole
+      // keeps them (no witnessed release), but past the grace no pad is left to release them.
+      padMenuButtons.clear();
       setPhysicalPadAvailable(false);
       padMenu.reset();   // the grace is over: the controller's focus ring goes with it
       if (lostDrivingPad) reportControllerLoss("physical");
@@ -2889,6 +2910,7 @@ const Input = (function () {
 
     syncPadConnectHint();
     window.addEventListener("gamepadconnected", function (e) {
+      stashHapticPad(undefined);
       padConnected = true;
       syncPadConnectHint();
       _padLostAt = 0;
@@ -2899,6 +2921,7 @@ const Input = (function () {
       Log.info?.("input", `gamepad connected ${padLogId(e)}`);
     });
     window.addEventListener("gamepaddisconnected", function (e) {
+      stashHapticPad(undefined);
       haptics.disconnect(e.gamepad);
       // Another pad (a wheel + a controller, a hub re-enumerating) may still be
       // there: read the live list instead of assuming the last one just left.
