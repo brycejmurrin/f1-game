@@ -9,7 +9,8 @@
    evens out the spacing into the corner, CROSSING adds a bridge, and
    CLEARANCE pushes two close sections apart. fixAll runs them over every RED
    (≤ 3 rounds). Pure; LAZY_EDITOR, after validate.js; needs TrackShape at eval,
-   TrackValidate / CustomTracks / TrackPit at call time. */
+   TrackValidate / CustomTracks / TrackPit / TrackZones (cumArc; zones.js loads
+   after this file) at call time. */
 const TrackFixes = (function () {
   "use strict";
   const S = TrackShape;
@@ -45,11 +46,6 @@ const TrackFixes = (function () {
     return out.length >= 3 ? out : null;
   }
   const clone = (d) => JSON.parse(JSON.stringify(d));
-  function cum(pts) {
-    const c = [0];
-    for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; c.push(c[i] + Math.hypot(b[0] - a[0], b[1] - a[1])); }
-    return c;
-  }
   const samePts = (a, b) => a.length === b.length && a.every((p, i) => p[0] === b[i][0] && p[1] === b[i][1]);
 
   /** Every zone list through one fraction map (the designer's zoneMap shapes). */
@@ -72,7 +68,7 @@ const TrackFixes = (function () {
    *  share of the stretch between its two anchors, so one on an untouched
    *  segment stays on the same metre of road. */
   function remap(d, oldPts, newPts, pairs) {
-    const cO = cum(oldPts), cN = cum(newPts), LO = cO[oldPts.length], LN = cN[newPts.length];
+    const cO = TrackZones.cumArc(oldPts), cN = TrackZones.cumArc(newPts), LO = cO[oldPts.length], LN = cN[newPts.length];
     if (!(LO > 0 && LN > 0)) return d;
     const A = pairs.map(([o, n]) => [cO[o], cN[n]]).concat([[LO, LN]]);
     const at = (f) => {
@@ -96,7 +92,7 @@ const TrackFixes = (function () {
     const N = pts.length, known = [];
     for (let i = 0; i < N; i++) if (Number.isFinite(H[i])) known.push(i);
     if (!known.length) return H.map(() => 0);
-    const c = cum(pts), L = c[N], arc = (a, b) => ((c[b] - c[a]) % L + L) % L;
+    const c = TrackZones.cumArc(pts), L = c[N], arc = (a, b) => ((c[b] - c[a]) % L + L) % L;
     return H.map((h, j) => {
       if (Number.isFinite(h)) return h;
       let k = 0;
@@ -141,7 +137,7 @@ const TrackFixes = (function () {
    *  the one nearest the built node at s (exact when the tr is known). skip0:
    *  never point 0. */
   function nearestCtrl(pts, tr, s, skip0) {
-    const N = pts.length, c = cum(pts), L = c[N], Lb = tr ? tr.total : L, x = M4.wrapMod(s / Lb, 1) * L;
+    const N = pts.length, c = TrackZones.cumArc(pts), L = c[N], Lb = tr ? tr.total : L, x = M4.wrapMod(s / Lb, 1) * L;
     const arcD = (i) => { const v = Math.abs(c[i] - x) % L; return Math.min(v, L - v); };
     let target = null;
     if (tr && tr.px && tr.n) { const k = ((Math.round(s / (tr.total / tr.n)) % tr.n) + tr.n) % tr.n; target = [tr.px[k], tr.pz[k]]; }
@@ -181,13 +177,13 @@ const TrackFixes = (function () {
    *  with the line (START HERE's rule); heights rotate with pts. */
   function startAt(pts, tr, j) {
     // Control j's built arc: the fraction-of-lap guess, refined to the nearest built node within ±8 % of the lap.
-    const N = pts.length, c = cum(pts), n = tr.n, g = Math.round(c[j] / c[N] * n), win = Math.max(8, Math.round(0.08 * n));
+    const N = pts.length, c = TrackZones.cumArc(pts), n = tr.n, g = Math.round(c[j] / c[N] * n), win = Math.max(8, Math.round(0.08 * n));
     let bk = g, bd = Infinity;
     for (let o = -win; o <= win; o++) { const k = (((g + o) % n) + n) % n, dd = Math.hypot(tr.px[k] - pts[j][0], tr.pz[k] - pts[j][1]); if (dd < bd) { bd = dd; bk = k; } }
     return bk * (tr.total / n);
   }
   function rotated(d, pts, j) {
-    const c = cum(pts), f = c[j] / c[pts.length], out = clone(d);
+    const c = TrackZones.cumArc(pts), f = c[j] / c[pts.length], out = clone(d);
     out.pts = lattice(S.rotate(pts, j));
     Object.assign(out, mapZones(out, (v) => v - f));
     if (Array.isArray(out.heights) && out.heights.length === pts.length) out.heights = out.heights.slice(j).concat(out.heights.slice(0, j));

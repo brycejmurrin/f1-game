@@ -8,9 +8,13 @@
    - ghosts: per circuit/context id, the faster valid trace, inside Ghost's 512 KiB budget;
    - onboarding: a mark seen on either device stays seen;
    - ttMedals: per circuit × record class, the better TT medal (#9564);
-   - circuits: CustomTracks.importCollection (validated, existing designs win).
+   - circuits: CustomTracks.importCollection, existing designs win. Registry checks always run;
+     TrackValidate.check too when the lazy editor bundle is resident (the designer library
+     import's gate), and a design that fails it refuses the whole collection. With the editor
+     not loaded, judgeStored flags a stale design once the designer bundle loads.
    Old settings files without `progress` still import. Career, the season save itself, photos and
-   replays are not here. Needs GameStore at call time; SeasonCal and CustomTracks are optional. */
+   replays are not here. Needs GameStore at call time; SeasonCal, CustomTracks and TrackValidate
+   are optional. */
 const ProgressBackup = (function () {
 "use strict";
 
@@ -261,7 +265,8 @@ function apply(bag) {
     if (typeof CustomTracks === "undefined" || !CustomTracks.importCollection) r.skipped++;
     else {
       let res = null;
-      try { res = CustomTracks.importCollection(bag.circuits); } catch (_) { res = null; }
+      const check = typeof TrackValidate !== "undefined" && TrackValidate.check || undefined;
+      try { res = CustomTracks.importCollection(bag.circuits, check); } catch (_) { res = null; }
       if (!res || !res.ok) {
         r.rejected++;
         r.circuitNote = res && res.reason === "full" ? "Custom circuits omitted (library limit " + res.limit + ")"

@@ -16,6 +16,8 @@ import { absSrc } from "../helpers/abs-src.mjs";
 
 const B = bootEditor();
 vm.runInContext(read("js/editor/profile.js").replace(/^const\b/gm, "var"), B.ctx, { filename: absSrc("js/editor/profile.js") });
+// fixes.js reads TrackZones.cumArc at call time (zones.js follows it in LAZY_EDITOR).
+vm.runInContext(read("js/editor/zones.js").replace(/^const\b/gm, "var"), B.ctx, { filename: absSrc("js/editor/zones.js") });
 vm.runInContext(read("js/editor/fixes.js").replace(/^const\b/gm, "var"), B.ctx, { filename: absSrc("js/editor/fixes.js") });
 const { V, S, TR } = B, F = B.ctx.TrackFixes;
 const q = (v) => Math.round(v * 4) / 4;

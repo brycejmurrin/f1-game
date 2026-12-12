@@ -211,6 +211,29 @@ test("custom circuits travel in their apex26.tracks collection and merge through
   assert.deepEqual(b.P.apply({ circuits: { format: "apex26.tracks", v: 9, items: [] } }), { applied: 0, skipped: 0, rejected: 1, failed: 0, circuitNote: "Custom circuits omitted (format)" });
 });
 
+test("a restored design failing TrackValidate is refused when the editor is resident, flagged by judgeStored when not", async () => {
+  // H2 (#11226): the backup path gets the designer library import's gate whenever the validator is loaded.
+  const short = design({ name: "TOO SHORT", pts: ellipse(36, 300, 200) });
+  const src = bootEditor();
+  assert.equal(src.ctx.TrackValidate.check(short).ok, false, "the fixture fails today's track rules");
+  const collection = viaFile({ format: "apex26.tracks", v: 1, items: [short] });
+  const dst = bootEditor();
+  const resident = device({}, { CustomTracks: dst.C, TrackValidate: dst.ctx.TrackValidate });
+  assert.deepEqual(resident.P.apply({ circuits: collection }), { applied: 0, skipped: 0, rejected: 1, failed: 0, circuitNote: "Custom circuits omitted (invalid)" });
+  assert.equal(dst.C.list().length, 0, "nothing of a refused collection is written");
+  // Editor bundle not loaded: registry checks admit it, and the stored-design sweep flags it stale.
+  const lazy = bootEditor();
+  const cold = device({}, { CustomTracks: lazy.C });
+  assert.deepEqual(cold.P.apply({ circuits: collection }), { applied: 1, skipped: 0, rejected: 0, failed: 0 });
+  const [kept] = lazy.C.list();
+  assert.equal(lazy.C.stale(kept.id), null, "not judged before the sweep");
+  // The sweep's ensureEditor resolves once the lazy bundle "loads" (bootEditor already evaluated it).
+  lazy.ctx.ApexRoster = { LAZY_EDITOR: ["js/editor/validate.js"] };
+  lazy.C.create({ soundOn: false }, { load: async () => true });
+  assert.equal(await lazy.C.judgeStored(), 1);
+  assert.ok(lazy.C.stale(kept.id), "judgeStored flags the restored design");
+});
+
 test("circuit-only restore counts the registry's duplicate-write retry by durability", () => {
   const collection = { format: "apex26.tracks", v: 1, items: [] };
   let durable = false;
