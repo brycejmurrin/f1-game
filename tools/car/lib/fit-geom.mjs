@@ -17,6 +17,7 @@
 import fs from "node:fs";
 import vm from "node:vm";
 import path from "node:path";
+import { createRequire } from "node:module";
 
 // ── thresholds ─────────────────────────────────────────────────────────────
 // THE OPTICAL ANCHOR is parts-sweep.mjs's: the audit camera (720x560, 34 deg
@@ -70,24 +71,43 @@ export const FIT = Object.freeze({
 });
 
 // ── loading ────────────────────────────────────────────────────────────────
-// The same module set as parts-sweep.mjs loadParts(), but rooted anywhere so
-// --base can build an older tree's cars. A file the older tree lacks is
-// skipped (the roster grows; the build only needs what Car3D reads).
-export const CAR_FILES = Object.freeze(["js/core/log.js", "js/core/mat4.js", "js/data/teams.js", "js/car/parts.js",
-  "js/car/livery-design.js", "js/car/livery-graphics.js", "js/car/crest-draw.js", "js/car/liverytex.js", "js/car/helmets.js",
-  "js/car/car-geometry.js", "js/car/car-wheels.js", "js/car/car-material-shade.js", "js/car/car-materials.js",
-  "js/car/car-body-geom.js", "js/car/car3d.js", "js/car/cockpit-rig.js", "js/car/car-mesh.js"]);
+// THE ONE car-script list every Node car VM loads (tri-census, this audit,
+// parts-sweep's callers, the offline viewer bundle): derived from the
+// manifest's CARVIEW roster (tools/carview.html, which builds the game's car)
+// from js/data/teams.js through js/car/car-mesh.js, in that order, plus
+// Legends after Teams (Liveries.forTeam appends Legends.liveries()). Only
+// js/data/ and js/car/ entries: js/physics/consts.js assigns window.* at eval,
+// and the car scripts read PhysicsConsts only at draw time, never to build. A
+// hand-copied subset is how the VMs drifted (#11492): one lacked CarShade,
+// another CockpitRig/CarMesh, so the tools measured a car the game never draws.
+const MANIFEST = createRequire(import.meta.url)("../../manifest.cjs");
+function carFilesFrom(carview) {
+  const a = carview.indexOf("js/data/teams.js"), b = carview.indexOf("js/car/car-mesh.js");
+  if (a < 0 || b < a) throw new Error("manifest CARVIEW lost js/data/teams.js … js/car/car-mesh.js: the car VMs have no roster");
+  const span = carview.slice(a, b + 1).filter((f) => f.startsWith("js/car/") || f.startsWith("js/data/"));
+  return ["js/core/log.js", "js/core/mat4.js", span[0], "js/data/legends.js", ...span.slice(1)];
+}
+export const CAR_FILES = Object.freeze(carFilesFrom(MANIFEST.CARVIEW));
+/** Every js/car/ script the manifest tags (FULL) that builds or paints the car model: what CAR_FILES must cover. */
+export const CAR_MODEL_SCRIPTS = Object.freeze(MANIFEST.CARVIEW.filter((f) => f.startsWith("js/car/")));
+
+/** Run `files` (repo-relative) from `root` in the VM context `ctx`, in order. A missing file THROWS: a silent
+ *  skip is how a tool ends up measuring a different car from the game's. */
+export function runCarFiles(ctx, root, files = CAR_FILES) {
+  for (const f of files) {
+    const p = path.join(root, f);
+    if (!fs.existsSync(p)) throw new Error(`car VM: ${f} is missing under ${root} (shared list CAR_FILES, tools/car/lib/fit-geom.mjs)`);
+    vm.runInContext(fs.readFileSync(p, "utf8"), ctx, { filename: f });
+  }
+  return ctx;
+}
 
 export function loadCar(root) {
   const ctx = { console, Math, Object, Array, Float32Array, Uint16Array, Uint32Array,
                 JSON, Number, String, Boolean, isFinite, isNaN, Map, Set, WeakMap };
   ctx.globalThis = ctx;
   vm.createContext(ctx);
-  for (const f of CAR_FILES) {
-    const p = path.join(root, f);
-    if (!fs.existsSync(p)) continue;
-    vm.runInContext(fs.readFileSync(p, "utf8"), ctx, { filename: f });
-  }
+  runCarFiles(ctx, root);
   // `const X = (function(){})()` is a lexical binding, not a ctx property.
   const grab = (n) => vm.runInContext(n, ctx);
   return { Car3D: grab("Car3D"), Parts: grab("Parts"), Teams: grab("Teams") };

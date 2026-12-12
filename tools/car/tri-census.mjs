@@ -20,11 +20,11 @@
 //   node tools/car/tri-census.mjs --json             machine output
 import { exitIfHelp } from "../lib/cli-args.mjs";
 exitIfHelp(process.argv[1]?.endsWith("/tri-census.mjs") ? process.argv.slice(2) : [], "Usage: node tools/car/tri-census.mjs [options]\nCar mesh census: tris/verts per body style × aero × draw tier (player, field, caster, far); --root = another checkout.\n--help prints this and exits 0.");
-import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../lib/is-main.mjs";
+import { runCarFiles } from "./lib/fit-geom.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const args = Object.fromEntries(process.argv.slice(2).map((a) => {
@@ -33,21 +33,13 @@ const args = Object.fromEntries(process.argv.slice(2).map((a) => {
 }));
 const ROOT = path.resolve(args.root || path.join(HERE, "../.."));
 
-const FILES = ["js/core/log.js", "js/core/mat4.js", "js/data/teams.js", "js/car/parts.js",
-  "js/car/livery-design.js", "js/car/livery-graphics.js", "js/car/crest-draw.js", "js/car/liverytex.js", "js/car/helmets.js",
-  "js/car/car-geometry.js", "js/car/car-wheels.js", "js/car/car-material-shade.js", "js/car/car-materials.js",
-  "js/car/car-shade.js", "js/car/car-body-geom.js", "js/car/car3d.js"];
-
 export function loadCar(root = ROOT, smooth = true) {
   const ctx = { console: { log() {}, info() {}, warn() {}, error() {} }, Math, Object, Array, Float32Array, Uint16Array,
     Uint32Array, JSON, Number, String, Boolean, isFinite, isNaN, Map, Set, WeakMap, Symbol, Error };
   ctx.globalThis = ctx;
   ctx.localStorage = { getItem: (k) => (k === "apex26.carSmooth" ? (smooth ? "1" : "0") : null), setItem() {}, removeItem() {} };
   vm.createContext(ctx);
-  for (const f of FILES) {
-    const p = path.join(root, f);
-    if (fs.existsSync(p)) vm.runInContext(fs.readFileSync(p, "utf8"), ctx, { filename: f });
-  }
+  runCarFiles(ctx, root);
   const grab = (n) => { try { return vm.runInContext(n, ctx); } catch (_) { return null; } };
   return { Car3D: grab("Car3D"), Parts: grab("Parts"), Teams: grab("Teams"), CarGeometry: grab("CarGeometry") };
 }

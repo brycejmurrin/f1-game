@@ -1356,10 +1356,19 @@ test('arrival-poses.mjs (the Blender previz feed) samples the same poses, parked
   const { loadArrival, sample } = await import('../../tools/garage/arrival-poses.mjs');
   const { Arrival: A, bay } = loadArrival();
   assert.equal(bay.doorW, TrackPit.BAY.doorW);
+  // The reference plays the authored entrance like the game (#11492): this file's shared context has no
+  // GarageEntranceMotion, so its "in" is the analytic fallback the game never shows.
+  const ref = withM4(vm.createContext({}));
+  vm.runInContext(readFileSync(new URL('../../js/garage/crew-draw.js', import.meta.url), 'utf8'), ref, { filename: absSrc('js/garage/crew-draw.js') });
+  loadDom(ref);
+  for (const f of ['js/data/garage-entrance-motion.js', 'js/garage/entrance-motion.js', 'js/garage/arrival.js'])
+    vm.runInContext(readFileSync(new URL('../../' + f, import.meta.url), 'utf8'), ref, { filename: absSrc(f) });
+  assert.equal(vm.runInContext('GarageEntranceMotion.available()', ref), true);
+  const R = vm.runInContext('GarageArrival', ref);
   for (const dir of ['in', 'out']) {
     const clip = sample(A, { dir, angle: 'cut', fps: 12 });
-    const cfg = Arrival.settings({ angle: 'cut' }), fn = dir === 'out' ? Arrival.poseOut : Arrival.pose;
-    assert.equal(clip.frames.at(-1).t, Math.round(Arrival.duration(cfg, dir) * 1000) / 1000);
+    const cfg = R.settings({ angle: 'cut' }), fn = dir === 'out' ? R.poseOut : R.pose;
+    assert.equal(clip.frames.at(-1).t, Math.round(R.duration(cfg, dir) * 1000) / 1000);
     for (const [i, f] of clip.frames.entries()) {
       if (i % 7 || i === clip.frames.length - 1) continue;
       const p = fn(i / 12, cfg, false);   // the exact sample time; f.t is rounded

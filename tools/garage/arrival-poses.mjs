@@ -24,10 +24,14 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
 export function loadArrival() {
   const ctx = vm.createContext({});
-  for (const f of ['js/core/mat4.js', 'js/garage/crew-draw.js', 'js/garage/arrival.js', 'js/track/core/pit.js']) {
+  // The authored entrance (GarageEntranceMotion + its data) rides along: arrival.js plays it for "in" whenever it is
+  // defined, so without it this VM samples the analytic fallback the game never shows (#11492).
+  for (const f of ['js/core/mat4.js', 'js/garage/crew-draw.js', 'js/data/garage-entrance-motion.js', 'js/garage/entrance-motion.js',
+    'js/garage/arrival.js', 'js/track/core/pit.js']) {
     vm.runInContext(readFileSync(resolve(ROOT, f), 'utf8'), ctx, { filename: f });
   }
-  return { Arrival: vm.runInContext('GarageArrival', ctx), bay: vm.runInContext('TrackPit.BAY', ctx) };
+  return { Arrival: vm.runInContext('GarageArrival', ctx), bay: vm.runInContext('TrackPit.BAY', ctx),
+    EntranceMotion: vm.runInContext('typeof GarageEntranceMotion === "undefined" ? null : GarageEntranceMotion', ctx) };
 }
 
 const r3 = (v) => Math.round(v * 1000) / 1000 || 0;   // no -0 (yaw = side * 0)

@@ -12,16 +12,14 @@ import vm from "node:vm";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { CAR_FILES } from "../car/lib/fit-geom.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const require = createRequire(import.meta.url);
 
-// Manifest order (tools/manifest.cjs): legends ahead of liveries, which reads it at call time.
-export const CAR_FILES = ["js/core/log.js", "js/core/mat4.js", "js/data/teams.js", "js/data/legends.js", "js/car/parts.js",
-  "js/car/livery-design.js", "js/car/livery-graphics.js", "js/car/crest-draw.js", "js/car/liverytex.js",
-  "js/car/helmets.js", "js/car/liveries.js",
-  "js/car/car-geometry.js", "js/car/car-wheels.js", "js/car/car-material-shade.js", "js/car/car-materials.js",
-  "js/car/car-body-geom.js", "js/car/car3d.js"];
+// The shared car-VM roster (tools/car/lib/fit-geom.mjs, derived from the manifest's CARVIEW), so the
+// viewer's cars get CarShade, CrestPaths and LiveryStations like the game's (#11492).
+export { CAR_FILES };
 
 let _tracks = null, _car = null;
 function tracks() {

@@ -4,9 +4,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { analyse, closestOnTri, loadCar, buildCar, visibleMask } from "../../tools/car/lib/fit-geom.mjs";
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+import { createRequire } from "node:module";
+import { analyse, closestOnTri, loadCar, buildCar, visibleMask, CAR_FILES, CAR_MODEL_SCRIPTS, runCarFiles } from "../../tools/car/lib/fit-geom.mjs";
 import { compare, visibleTris } from "../../tools/car/parts-sweep.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
 const sha = (buf) => createHash("sha256").update(Buffer.from(buf.buffer, buf.byteOffset, buf.byteLength)).digest("hex");
 
@@ -82,15 +87,38 @@ test("sweep and fit masks keep their pinned bytes on a box, a sliver and a 17 mm
 });
 
 test("a factory McLaren keeps the pinned visibility masks and self-Hausdorff", () => {
+  // Re-pinned for #11492: the fit VM now loads CarShade (the shared CAR_FILES), so this is the rounded car the game
+  // draws (22180 tris), not the flat one it measured before (18068).
   const car = buildCar(loadCar(ROOT), "mclaren");
   const A = analyse(car);
   const sweep = visibleTris(car, A.T);
-  assert.equal(A.T.n, 18068);
-  assert.equal(sha(A.vis), "e0f968c32fcb8d07553f9dd6298e99963ca169ecc055870cbb7dbbb8ae47c5bf");
-  assert.equal(sha(sweep), "8cbc9c09389d73aead8c3f206b5c01ad9ebe17f466be8f78fc387793298ffe03");
+  assert.equal(A.T.n, 22180);
+  assert.equal(sha(A.vis), "114474b42cac4a568238e4c3d9b3e73b86a0e5b02e2ee57669c4aa6fdea56295");
+  assert.equal(sha(sweep), "d3ee9fd472d0089c902f4ab029e383e7a98b5401a49d1e32cf44e764d3528bfc");
   const cmp = compare(car, car);
   assert.equal(cmp.dHaus, 1.4449317221683238e-12);
   assert.equal(cmp.dHausVis, 1.4449317221683238e-12);
   assert.equal(cmp.movedArea, 0);
   assert.equal(cmp.bboxMax, 0);
+});
+
+// #11492 m3: tri-census, the fit audit and the viewer each kept a hand-copied car-script list; they drifted (one
+// lacked CarShade, one CockpitRig/CarMesh) and skipped a missing path in silence. One list now, from the manifest.
+test("the shared car-VM list covers every manifest car-model script, in manifest order", () => {
+  const { CARVIEW } = createRequire(import.meta.url)("../../tools/manifest.cjs");
+  assert.deepEqual(CAR_MODEL_SCRIPTS.filter((f) => !CAR_FILES.includes(f)), [], "car-model scripts the shared list lacks");
+  for (const f of ["js/car/car-shade.js", "js/car/cockpit-rig.js", "js/car/car-mesh.js", "js/car/crest-paths.js", "js/car/livery-stations.js"]) {
+    assert.ok(CAR_FILES.includes(f), f);
+  }
+  const inManifest = CAR_FILES.filter((f) => CARVIEW.includes(f));
+  assert.deepEqual(inManifest, CARVIEW.filter((f) => inManifest.includes(f)), "CARVIEW's relative order");
+  assert.ok(CAR_FILES.indexOf("js/data/legends.js") < CAR_FILES.indexOf("js/car/liveries.js"), "Legends ahead of Liveries");
+  for (const f of CAR_FILES) assert.ok(fs.existsSync(path.join(ROOT, f)), `${f} exists`);
+});
+
+test("a missing car script throws instead of being skipped", () => {
+  const ctx = vm.createContext({});
+  const ghost = ["js", "car", "absent-car-script.js"].join("/");   // built, so no source comment names a dead path
+  assert.throws(() => runCarFiles(ctx, ROOT, [ghost]), /absent-car-script\.js is missing/);
+  assert.throws(() => loadCar(mkTmpDir("car-files-")), /js\/core\/log\.js is missing/);
 });
