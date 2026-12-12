@@ -53,7 +53,10 @@ function isReusableStage(dir, head) {
  * Default is desktop/dist-site (npm run stage). Override with APEX_SITE_DIR.
  * Default dist-site must be stamped from HEAD; restage stale trees.
  * If dist-site is missing, artifacts/site needs a clean staging receipt at HEAD.
+ * Neither usable: throws (code UNSTAGED) rather than name a tree with no stage.
  */
+const UNSTAGED = "APEX_SITE_UNSTAGED";
+
 function resolveSiteDir(desktopRoot, opts = {}) {
   if (process.env.APEX_SITE_DIR) {
     return path.resolve(process.env.APEX_SITE_DIR);
@@ -68,13 +71,27 @@ function resolveSiteDir(desktopRoot, opts = {}) {
   if (fs.existsSync(path.join(artifacts, "version.json"))) {
     if (isReusableStage(artifacts, head)) return artifacts;
   }
-  return distSite;
+  const err = new Error(
+    `desktop prebuild: no staged site — ${distSite} has no version.json and ${artifacts} is not a clean stage of HEAD — run: npm run stage`,
+  );
+  err.code = UNSTAGED;
+  throw err;
 }
 
-/** Path electron-builder extraResources.from should use (absolute or project-relative). */
+/**
+ * Path electron-builder extraResources.from should use (absolute or project-relative).
+ * An unstaged checkout still yields "dist-site" so the config stays loadable for its
+ * shape tests; prebuild's resolveSiteDir + assertStagedSite refuse to package it.
+ */
 function extraResourcesSiteFrom(desktopRoot) {
   if (process.env.APEX_SITE_DIR) return process.env.APEX_SITE_DIR;
-  const abs = resolveSiteDir(desktopRoot);
+  let abs;
+  try {
+    abs = resolveSiteDir(desktopRoot);
+  } catch (err) {
+    if (err.code === UNSTAGED) return "dist-site";
+    throw err;
+  }
   const distSite = path.join(desktopRoot, "dist-site");
   if (path.resolve(abs) === path.resolve(distSite)) return "dist-site";
   return abs;
