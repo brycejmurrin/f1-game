@@ -265,7 +265,10 @@ const Ghost = (function () {
     if (rec.t.length && t - lastSampleT < 1 / HZ) return;
     if (rec.t.length >= MAX_SAMPLES || (rec.t.length && t - rec.t[0] > MAX_LAP_S)) { rec = null; return; }
     if (rec.s.length && s < rec.s[rec.s.length - 1]) return;
-    lastSampleT = rec.t.length ? lastSampleT + 1 / HZ : t;
+    // A stall (lapTime jumped more than a period) resyncs to t: advancing one
+    // period per frame would record every frame until the clock caught up.
+    const next = lastSampleT + 1 / HZ;
+    lastSampleT = !rec.t.length || t - next >= 1 / HZ ? t : next;
     rec.t.push(round(t, 3));
     rec.s.push(round(s, 2));
     rec.x.push(round(x, 2));

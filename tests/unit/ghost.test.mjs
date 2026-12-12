@@ -106,6 +106,22 @@ test("Ghost.record averages 20 Hz on summed 1/60 physics steps (#5783 I4)", () =
   assert.equal(Ghost.snapshot().t.length, 20, "60 steps of 1/60 → 20 samples");
 });
 
+// A stall in lapTime (a long frame, a tab switch) resyncs the sampler (#11206 g1).
+// Period-advance alone left lastSampleT far behind t, so every following frame
+// recorded a sample until the clock caught up: a burst of dense samples.
+test("Ghost.record takes one sample for the frames after a stall, not a burst (#11206 g1)", () => {
+  const { Ghost } = createHarness();
+  Ghost.setTrack("monza");
+  Ghost.startLap();
+  for (const t of [0, 1.0, 1.0167, 1.0333]) Ghost.record(t, t * 40, 0);
+  for (let i = 1; i <= 8; i++) Ghost.record(1 + i * 0.05, (1 + i * 0.05) * 40, 0);   // the cadence resumes a period after the resync
+  assert.equal(Ghost.finishLap(1.4), true);
+  const t = Array.from(Ghost.snapshot().t);
+  assert.deepEqual(t.slice(0, 3), [0, 1, 1.05],
+    "t=0, then one sample at 1.0 for the post-stall frames (not 1.0, 1.0167, 1.0333), then the next period");
+  assert.ok(t.every((v, i) => !i || v - t[i - 1] >= 0.0495), `no burst: ${t.join(",")}`);
+});
+
 // Pre-fix sparse traces (~15 Hz / 0.1 s nodes) still interpolate; denser
 // 20 Hz traces do too. Playback never assumes a fixed sample spacing.
 test("Ghost.at interpolates both legacy-sparse and 20 Hz traces", () => {

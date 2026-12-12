@@ -517,7 +517,11 @@ const InputGhost = (function () {
     };
     if (context != null) snap.context = context;
     if (extraMeta && typeof extraMeta === "object") snap.meta = Object.assign({}, extraMeta);
-    if (!valid(snap)) return false;
+    if (!valid(snap)) {
+      lastSave = { durable: false, reason: "invalid recording" };
+      if (typeof Log !== "undefined") Log.warn("car", `input-ghost recording refused: invalid v${snap.v} snapshot${snap.v === 3 && !snap.initialState ? " (no initialState)" : ""}; previous best retained`);
+      return false;
+    }
     const diskKey = storageId || "recording";
     // Pack on the lap line only when the bound cannot prove it fits.
     const bound = packedBytesBound(diskKey, snap);
