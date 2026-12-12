@@ -380,10 +380,15 @@
           }
           if (vk !== null) {
             _decalDrop(vk, vv);
-            // flushEvicted also drops it from the per-frame setSsrMrt registry,
-            // or every evicted decal material stays pinned (and walked) forever:
-            // the same leak tlx.js's lit.releaseMaterial closed.
-            if (vv) _evicted.push(vv);
+            // Drop it from the per-frame setSsrMrt registry too, or every
+            // evicted decal material stays pinned (and walked) forever: the
+            // same leak tlx.js's lit.releaseMaterial closed. A victim drawn
+            // this frame keeps its slot until flushEvicted (after the last pass).
+            if (vv) {
+              _evicted.push(vv);
+              const fi = vv.__tlxFrame === _decalFrame ? -1 : _fxMats.indexOf(vv);
+              if (fi >= 0) _fxMats.splice(fi, 1);
+            }
           }
         }
         m = fxMaterial({ doubleSided: true, key: "tlx-fx-decal" });   // GLX: cull off, depth write off
