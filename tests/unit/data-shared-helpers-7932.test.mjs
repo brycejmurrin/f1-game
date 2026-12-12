@@ -93,3 +93,47 @@ test("offsetHours: signed, half-hour offsets and a missing value", () => {
 test("placeLabel has one owner: F1API, not DataTabUtils (#7932 member 5, item 10a)", () => {
   assert.equal(vm.runInContext("DataTabUtils.placeLabel", host().ctx), undefined);
 });
+
+// #11370 D2: the stale mark is per load. A LIVE refresh still in flight after its tab was left
+// must not stamp the next tab's fresh render "offline copy"; a load that JOINS that request does.
+test("staleTracker: an overlapping load served stale marks only the load that awaited it", async () => {
+  const OF1 = "https://api.openf1.org/v1";
+  const liveUrl = OF1 + "/position?session_key=1", resUrl = OF1 + "/session_result?session_key=2";
+  const at = Date.now() - 4 * 3600000;
+  const store = new Map([[liveUrl, at], [resUrl, at]].map(([u, t]) => ["apex26.api." + u, JSON.stringify({ t, data: [1] })]));
+  const bodies = new Map();
+  const fetch = async (url) => ({ ok: true, status: 200, headers: { get: () => null },
+    json: () => new Promise((resolve, reject) => bodies.set(url, { resolve, reject })) });
+  const h = host({ Date, AbortController, clearTimeout, Promise, Log: { info() {}, warn() {} }, fetch,
+    localStorage: { get length() { return store.size; }, key: (i) => [...store.keys()][i],
+      getItem: (k) => store.get(k) || null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) } });
+  h.ctx.setTimeout = setTimeout;
+  vm.runInContext(readFileSync("js/data/api-transport.js", "utf8").replace(/^const\b/m, "var"), h.ctx, { filename: absSrc("js/data/api-transport.js") });
+  h.ctx.F1API = vm.runInContext("F1Transport", h.ctx).create(OF1, 7 * 86400000);
+  const U = vm.runInContext("DataTabUtils", h.ctx), api = h.ctx.F1API;
+  const until = async (url) => { for (let i = 0; i < 200 && !bodies.has(url); i++) await new Promise((r) => setTimeout(r, 5)); assert.ok(bodies.has(url), url + " fetched"); };
+
+  const liveTab = U.staleTracker();
+  const live = api.request(liveUrl, 60000);          // LIVE refresh; the player leaves the tab
+  await until(liveUrl);
+  const resultsTab = U.staleTracker();                // RESULTS starts loading afterwards
+  const res = api.request(resUrl, 60000);
+  bodies.get(liveUrl).reject(new Error("offline"));   // LIVE falls back to its stored copy
+  assert.equal(JSON.stringify(await live), "[1]");
+  await until(resUrl);
+  bodies.get(resUrl).resolve([2]);
+  assert.equal(JSON.stringify(await res), "[2]");
+  assert.equal(resultsTab.since(), null, "a fresh RESULTS render is not an offline copy");
+  assert.equal(liveTab.since(), at, "the LIVE load that awaited the stale copy still dates it");
+
+  // A later load that joins the same in-flight request awaits the stale answer too.
+  bodies.clear();
+  const first = api.request(liveUrl, 60000);
+  await until(liveUrl);
+  const joiner = U.staleTracker();
+  const joined = api.request(liveUrl, 60000);
+  assert.equal(joined, first, "shared in-flight request");
+  bodies.get(liveUrl).reject(new Error("offline"));
+  await joined;
+  assert.equal(joiner.since(), at, "a joined stale serve marks the joining load");
+});

@@ -149,6 +149,10 @@ const DataResults = (function () {
         // an empty list, so a REJECTION here means the fetch failed, or a malformed
         // row threw in paint (#9045 C3: that left a cleared slot on "loading").
         if (myGen !== bodyGen) return;
+        // F1API.cancelAll() is global: another tab (Race, Telemetry) or the hub
+        // closing rejects this fetch with {cancelled:true}. Nothing failed, so
+        // paint no failure: expire the node so the next show rebuilds it (#11370 D1).
+        if (err && err.cancelled) { wrap.nextFlipAt = 0; publish("loading"); return; }
         clear(slot);
         slot.appendChild(emptyMsg(FETCH_FAIL_MSG));
         publish("failed", err);

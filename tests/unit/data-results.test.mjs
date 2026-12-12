@@ -518,3 +518,35 @@ test("RESULTS header remaps a moved venue through placeLabel", async () => {
   assert.ok(metaEl, "the session header meta line exists");
   assert.equal(metaEl.text, "Kuala Lumpur, Malaysia · 2026-10-04T12:00:00Z");
 });
+
+// #11370 D1: F1API.cancelAll() is global — the hub closing, or the Race / Telemetry tab, rejects a
+// Results fetch still in flight with {cancelled:true}. That is no failure: no FETCH_FAIL card, no
+// "failed" outcome, and the node expires so the next show rebuilds it.
+test("a cancelled Results fetch neither paints the failure card nor publishes failed", async () => {
+  const dom = makeDom();
+  const meta = { sessionKey: 7, name: "Race", type: "Race" };
+  const outcomes = [];
+  const cancelled = Object.assign(new Error("Cancelled request"), { cancelled: true });
+  const { loadResults } = loadModule({
+    sessionResult: () => Promise.reject(cancelled),
+    sessionDrivers: () => Promise.resolve(DRIVERS)
+  }).create({
+    el: dom.el, clear: dom.clear,
+    emptyMsg: (t) => dom.el("div", "dh-empty", t),
+    spinner: () => dom.el("div", "dh-loading"),
+    sel: { sessionKey: 7, meta },
+    ensureSession: () => Promise.resolve(meta),
+    buildPicker: () => dom.el("div", "dh-picker"),
+    invalidateOther: () => {},
+    teamChip: (code) => dom.el("span", "dh-codechip", code),
+    fmtDateTime: (iso) => iso,
+    NO_RESULT_MSG: "NOTHING YET",
+    onOutcome: (w) => outcomes.push(w.tabOutcome.status)
+  });
+  const tree = await loadResults();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(find(tree, (n) => hasCls(n, "dh-empty")).length, 0, "no failure card");
+  assert.deepEqual(outcomes.filter((s) => s === "failed"), [], "no failed outcome");
+  assert.equal(tree.tabOutcome.status, "loading");
+  assert.ok(Date.now() >= tree.nextFlipAt, "the hub rebuilds the node on its next show");
+});

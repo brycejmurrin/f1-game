@@ -71,19 +71,34 @@ test("act()/step() fall back to one 1/60 s step on non-finite dt/n instead of up
   assert.ok(dts.every((d) => d === 1 / 60), JSON.stringify(dts.slice(0, 4)));
 });
 
+const PARTS_STUB = { CATALOG: [{ id: "aero", options: [{ id: "a" }] }, { id: "brakes", options: [{ id: "carbon" }] }] };
+
 test("reset() / seed() / garageParts() refuse non-finite or non-string input before mutating", () => {
   let owners = 0, saved = null;
   const player = { prog: 7 };
   const G = { player, track: { total: 100 }, seed: 5, resetEpisodeOwners: () => { owners++; },
     setupPreviewOn: true, teamIdx: 0, getTeamParts: () => ({ aero: "a" }), saveTeamParts: (t, p) => { saved = p; },
     buildSetup: () => {} };
-  const api = loadApex(G, { Teams: { LIST: [{ id: "t" }] } });
+  const api = loadApex(G, { Teams: { LIST: [{ id: "t" }] }, Parts: PARTS_STUB });
   for (const bad of [[Infinity], [0, NaN], [0, 1, "x"], [0, 1, 0, NaN]]) assert.equal(api.reset(...bad), false);
   assert.equal(owners, 0); assert.equal(player.prog, 7);
   api.seed(NaN); api.seed("x"); assert.equal(G.seed, 5);
   api.seed(9); assert.equal(G.seed, 9);
   api.garageParts({ aero: Infinity, engine: {}, brakes: "carbon" });
   assert.deepEqual({ ...saved }, { aero: "a", brakes: "carbon" });
+});
+
+// #11371 H3: saveTeamParts stores as-is, so an unknown category or option must be refused before it.
+test("garageParts() refuses an unknown category or option and leaves the stored parts alone", () => {
+  let saves = 0;
+  const G = { player: {}, track: {}, setupPreviewOn: true, teamIdx: 0, getTeamParts: () => ({ aero: "a" }),
+    saveTeamParts: () => { saves++; }, buildSetup: () => {} };
+  const api = loadApex(G, { Teams: { LIST: [{ id: "t" }] }, Parts: PARTS_STUB });
+  assert.deepEqual({ ...api.garageParts({ wing: "zzz" }) }, { ok: false, error: "unknown_part", cat: "wing", id: "zzz" });
+  assert.deepEqual({ ...api.garageParts({ brakes: "carbon", aero: "zzz" }) }, { ok: false, error: "unknown_part", cat: "aero", id: "zzz" });
+  assert.equal(saves, 0);
+  assert.equal(api.garageParts({ brakes: "carbon" }).ok, true);
+  assert.equal(saves, 1);
 });
 
 test("go() refuses when no race() built a player and grid (#2532)", () => {
