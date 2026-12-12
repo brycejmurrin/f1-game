@@ -80,6 +80,9 @@ test("remote keys: Back as GoBack / BrowserBack / keyCode 4; media keys by key o
   assert.equal(remoteCode({ key: "Unidentified", code: "", keyCode: 179 }), "MediaPlayPause");
   assert.equal(remoteCode({ key: "", code: "", keyCode: 227 }), "MediaRewind");
   assert.equal(remoteCode({ key: "", code: "", keyCode: 228 }), "MediaFastForward");
+  // Android TV's DPAD_CENTER (#11167): keyCode 23, with no code or an Unidentified one, is Select.
+  assert.equal(remoteCode({ key: "", code: "", keyCode: 23 }), "Enter");
+  assert.equal(remoteCode({ key: "Unidentified", code: "Unidentified", keyCode: 23 }), "Enter");
   assert.equal(remoteCode({ key: "ContextMenu", code: "ContextMenu", keyCode: 93 }), "MediaPlayPause", "Menu, if delivered, is Play/Pause");
   assert.equal(remoteCode({ key: "ArrowLeft", code: "", keyCode: 37 }), "ArrowLeft");
   assert.equal(remoteCode({ key: "Enter", code: "", keyCode: 13 }), "Enter");
