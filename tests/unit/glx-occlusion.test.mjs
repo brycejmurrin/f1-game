@@ -524,3 +524,28 @@ test("the rear-view mirror pass ignores main-camera HIDDEN flags (hunt 2026-11-0
   C2.drawChunked(m2, null, {});
   assert.ok(gl._draws > 0, "mirror pass must still draw chunks hidden from the main camera");
 });
+
+// #11343 R2: the pass forced depthMask(true) and left blend off instead of handing
+// back what the caller had. With depth write off and blend on going in, both must
+// still be in force coming out — on the normal path and after a thrown draw.
+for (const thrown of [false, true]) test(`occlusionPass restores a caller's depthMask(false) and blend on${thrown ? " after a thrown draw" : ""} (#11343)`, () => {
+  const frame = { viewProj: WIDE_VP, eye: [-10, 10, -10], cullDist: 0, perChunkLights: 0 };
+  const gl = makeGL();
+  let blend = true, depthWrite = false;
+  const C = load(gl, frame, {
+    setBlend: (on) => { blend = !!on; }, setDepthMask: (on) => { depthWrite = !!on; },
+    blendOn: () => blend, depthWriteOn: () => depthWrite,
+  });
+  const mesh = C.createChunkedMesh(grid(6, 400), 72);
+  C.occlusionCull(true); C.drawChunked(mesh, null, {});
+  blend = true; depthWrite = false;
+  if (thrown) {
+    gl.drawElements = () => { assert.equal(blend, false); assert.equal(depthWrite, false); throw new Error("query draw"); };
+    assert.throws(() => C.occlusionPass(), /query draw/);
+  } else {
+    C.occlusionPass();
+    assert.ok(gl._boxDraws > 0, "the pass must have run");
+  }
+  assert.equal(depthWrite, false, "depth write stays off");
+  assert.equal(blend, true, "blend stays on");
+});

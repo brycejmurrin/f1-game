@@ -76,3 +76,52 @@ test("excludes comes back as a copy", () => {
   assert.notEqual(b.excludes, a.excludes);
   assert.deepEqual(plain(b.excludes), ["shadow maps", "post chain", "env cube", "non-GLX backends"]);
 });
+
+// #11343 R1: createTextureArray "returns null rather than throwing on any failure" —
+// including allocation, which sat outside the try. A throw must delete the texture,
+// leave the ledger empty and unbind the array target.
+test("a throwing texStorage3D makes createTextureArray return null and delete its texture (#11343)", () => {
+  const g = bootGlx();
+  g.answers.texStorage3D = () => { throw new Error("storage"); };
+  const made = [];
+  const create = g.answers.createTexture;
+  g.answers.createTexture = () => { const t = create(); made.push(t); return t; };
+  g.reset();
+  assert.equal(g.GLX.createTextureArray(4, [img(4, 4)], 1), null);
+  assert.ok(g.calls.some((c) => c[0] === "texStorage3D"), "the throwing call was reached");
+  assert.equal(made.length, 1);
+  const del = g.calls.filter((c) => c[0] === "deleteTexture");
+  assert.equal(del.length, 1);
+  assert.equal(del[0][1][0], made[0], "the created texture is the one deleted");
+  const lastBind = g.calls.filter((c) => c[0] === "bindTexture").at(-1);
+  assert.equal(lastBind[1][1], null, "the array target is left unbound");
+  assert.equal(g.GLX.texCensus().count, 0, "nothing noted in the ledger");
+});
+
+// #11343 R3: freeInstancedBatch deletes the depth (shadow) VAO, which a light-culled
+// cast leaves bound in glx.js's VAO bind cache. The cache must be dropped (a real
+// bindVertexArray(null)) before the delete, as freeMesh does for mesh.vao.
+test("freeInstancedBatch unbinds a cached depth VAO before deleting it (#11343)", () => {
+  const g = bootGlx();
+  const tri = { pos: [0, 0, 0, 1, 0, 0, 0, 1, 0], nrm: [0, 1, 0, 0, 1, 0, 0, 1, 0], col: [1, 1, 1, 1, 1, 1, 1, 1, 1], idx: [0, 1, 2] };
+  const mats = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  const batch = g.GLX.createInstancedBatch(tri, mats, null, { cellSize: 50 });
+  const planes = Array.from({ length: 6 }, () => [0, 0, 0, 1e6]);
+  assert.equal(g.GLX.cullInstances(batch, planes, { upload: false }), 1);
+  const lightVP = new Float32Array(16); lightVP[0] = lightVP[5] = lightVP[10] = lightVP[15] = 1;
+  g.GLX.shadowBegin(lightVP);
+  g.GLX.castShadowInstanced(batch, 1);
+  const sv = batch._shVao;
+  assert.ok(sv, "the cast built the depth VAO");
+  const lastBind = g.calls.filter((c) => c[0] === "bindVertexArray").at(-1);
+  assert.equal(lastBind[1][0], sv, "the depth VAO is the cached binding");
+  g.reset();
+  g.GLX.freeInstancedBatch(batch);
+  const iDel = g.calls.findIndex((c) => c[0] === "deleteVertexArray" && c[1][0] === sv);
+  assert.ok(iDel >= 0, "the depth VAO was deleted");
+  const iUnbind = g.calls.findIndex((c) => c[0] === "bindVertexArray" && c[1][0] === null);
+  assert.ok(iUnbind >= 0 && iUnbind < iDel, "bindVertexArray(null) precedes the delete");
+  // The cache really is empty: the next bind of a fresh mesh's VAO is not skipped,
+  // and nothing rebinds the deleted handle.
+  assert.ok(!g.calls.some((c) => c[0] === "bindVertexArray" && c[1][0] === sv));
+});
