@@ -232,6 +232,21 @@
 }
 #mb-career:is(:active, :focus-visible) { background: var(--grad-primary); }
 #mb-career:is(:active, :focus-visible)::before { opacity: 1; }
+/* Light theme (#11125): no one ink clears 4.5:1 at both ends of the shared
+   ramp, so each accent takes pickInk's ink and a ramp on that ink's side.
+   Custom/team keep pickInk. Pinned: light-title-contrast-11125.test.mjs. */
+#mb-career {
+  --hero-w: linear-gradient(135deg in oklab, var(--red-fill), color-mix(in oklab, var(--red-fill) 74%, var(--ink-black)));
+  --hero-w-hot: linear-gradient(135deg in oklab, color-mix(in oklab, var(--red-fill) 94%, var(--ink-on-accent)), color-mix(in oklab, var(--red-fill) 84%, var(--ink-black)));
+  --hero-k: linear-gradient(135deg in oklab, color-mix(in oklab, var(--red) 72%, var(--ink-on-accent)), var(--red));
+  --hero-k-hot: linear-gradient(135deg in oklab, color-mix(in oklab, var(--red) 58%, var(--ink-on-accent)), color-mix(in oklab, var(--red) 90%, var(--ink-on-accent)));
+}
+:root[data-ui-theme="light"]:is([data-menu-accent="brand"], [data-menu-accent="violet"]) #mb-career { --menu-accent-ink: var(--ink-on-accent); --grad-primary: var(--hero-w); --grad-primary-hot: var(--hero-w-hot); }
+:root[data-ui-theme="light"]:is([data-menu-accent="ember"], [data-menu-accent="amber"], [data-menu-accent="cyan"], [data-menu-accent="lime"]) #mb-career { --menu-accent-ink: var(--text); --grad-primary: var(--hero-k); --grad-primary-hot: var(--hero-k-hot); }
+@media (prefers-color-scheme: light) {
+  :root[data-ui-theme="system"]:is([data-menu-accent="brand"], [data-menu-accent="violet"]) #mb-career { --menu-accent-ink: var(--ink-on-accent); --grad-primary: var(--hero-w); --grad-primary-hot: var(--hero-w-hot); }
+  :root[data-ui-theme="system"]:is([data-menu-accent="ember"], [data-menu-accent="amber"], [data-menu-accent="cyan"], [data-menu-accent="lime"]) #mb-career { --menu-accent-ink: var(--text); --grad-primary: var(--hero-k); --grad-primary-hot: var(--hero-k-hot); }
+}
 /* Branding and small print as blocks — portrait stacks them centred, exactly as
    the loose elements did. */
 #menu-brand, #menu-meta { display: flex; flex-direction: column; align-items: inherit; }
