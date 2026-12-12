@@ -133,7 +133,7 @@ test("registry: unique screens, keys and knobs; every default is a legal value",
       assert.ok(M.SCREENS.find((s) => s.id === id).knobs.some((n) => n.k === k), `${id} has ${k}`);
 });
 
-test("export: every look key is a BACKUP & RESTORE appearance row with a null default", () => {
+test("export: every look key is a SAVES & DATA appearance row with a null default", () => {
   const { M } = boot();
   for (const s of M.SCREENS)
     assert.match(EXPORT, new RegExp(`\\{ k: "${s.key}", lane: "json", group: "appearance", def: null, src: "js/ui/screen-looks\\.js`), s.key);
