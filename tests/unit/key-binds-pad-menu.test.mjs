@@ -625,6 +625,27 @@ test("#8343 a consumed RT whose value reads NaN is released, so the next press d
   assert.equal(h.Input.throttleLevel(), 1, "a NaN release cleared the consumed index");
 });
 
+// #11286 H8: padMenuButtons was pruned only on gamepaddisconnected. A pad that left the
+// getGamepads() list with no event kept its consumed RT past the probe grace, so when the same
+// index:id came back the RT was masked as gas until a release. A one-frame hole still keeps it
+// (the Resume test above); the grace ending, the polling-only disconnect, drops it.
+test("#11286 a pad lost past the probe grace without gamepaddisconnected drops its consumed button", () => {
+  const h = menuRig();
+  const pad = fakePad(h.sb, h.fire, "Xbox Wireless Controller");
+  pad.pad.index = 0;
+  h.tick();
+  pad.press(7); h.tick();
+  assert.ok(h.dispatched.some((e) => e.key === "PageDown"), "RT pages the pane (consumed)");
+  h.navOpen.on = false; h.tick();
+  assert.equal(h.Input.throttleLevel(), 0, "control: the consumed RT is not gas while the pad is listed");
+  h.sb.navigator.getGamepads = () => [null];   // a polling-only loss: no event fires
+  for (let i = 0; i < 20; i++) h.tick();        // 320 ms > PAD_PROBE_FAST_MS (250)
+  h.sb.navigator.getGamepads = () => [pad.pad]; // the same index:id returns, RT held
+  for (let i = 0; i < 80; i++) h.tick();        // past the ~1 s slow re-probe
+  assert.equal(h.Input.debugState().pad.connected, true, "the pad was re-found");
+  assert.equal(h.Input.throttleLevel(), 1, "no stale consumed entry masks the held RT");
+});
+
 // #6482 rows 4 + 5, on the tip before the table: every edge action's current output.
 // One press yields one consume, then false. Paths the build does not have stay false.
 const EDGE_OUT = [

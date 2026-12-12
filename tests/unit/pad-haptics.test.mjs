@@ -582,3 +582,26 @@ test("reset() stops active rumble and drops its queued pulses (#11002)", () => {
     assert.equal(calls.length, n, `${how}: nothing re-plays the dropped mix`);
   }
 });
+
+// #11286 H7: rumble() read navigator.getGamepads() again per call (activePad), on top of the
+// poll's own read. The poll's read and pick now serve the mixer until the next poll or event.
+test("one getGamepads() read per poll, however many rumbles land between polls (#11286 H7)", () => {
+  const { Input, sb, fire, clock } = boot();
+  const { pad, calls } = attachPad(sb, fire);
+  let reads = 0;
+  sb.navigator.getGamepads = () => { reads++; return [pad]; };
+  Input.setHaptics(1);
+  for (let f = 0; f < 4; f++) {
+    clock.t = f * 16;
+    reads = 0;
+    Input.poll();
+    for (let n = 0; n < 5; n++) Input.rumble(.5 + n * .1, 80, n % 2 ? "kerb" : "brake");
+    assert.equal(reads, 1, `frame ${f}: one read for the poll and its 5 rumbles`);
+  }
+  assert.ok(calls.length >= 4, "the mixer still plays every frame");
+  // An event drops the stash: the next rumble re-reads rather than trusting the old pick.
+  reads = 0;
+  fire("gamepadconnected", { gamepad: pad });
+  Input.rumble(.5, 80);
+  assert.equal(reads, 1, "a connect event invalidates the frame's pad");
+});

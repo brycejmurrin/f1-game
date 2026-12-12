@@ -190,6 +190,8 @@ const InputHaptics = (function () {
     function prune(t) {
       for (let i = pulses.length - 1; i >= 0; i--) if (pulses[i].until <= t) pulses.splice(i, 1);
     }
+    // One motor record reused by every emit(): it runs per rumble, so a literal here was one alloc each (#11286 H7).
+    const mixMotors = { strong: 0, weak: 0, left: 0, right: 0 };
     function emit(t, pad) {
       mixDirty = false; nextChange = 0;
       prune(t);
@@ -203,7 +205,8 @@ const InputHaptics = (function () {
       if (pad.index !== padIndex || swapped(pad)) { clearMix(); return; }
       gapSince = null;
       frameEmitted = true;
-      const m = { strong: 0, weak: 0, left: 0, right: 0 };
+      const m = mixMotors;
+      m.strong = m.weak = m.left = m.right = 0;
       let first = Infinity, last = 0;
       for (const p of pulses) {
         m[p.motor] = Math.max(m[p.motor], p.mag * hapticScale);
