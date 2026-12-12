@@ -1,6 +1,6 @@
 // deploy-tip.mjs — is the deploy tip red on CODE? The newest COMPLETED pages.yml run on the deploy branch, read
 // through its jobs. Shared by merge-gate's `base` row, needs-sync's `tip-red` verdict and dispatch's fixer launch
-// (#5425; docs/notes/ORCHESTRATION-REVIEW-2026-11-11.md draft I1, decision 1 "Gate holds merges, one fixer").
+// (#5425; docs/DECISIONS.md D-039 "Gate holds merges, one fixer").
 // @doc Is the deploy tip red on code? Newest completed pages.yml run + its jobs; a Pages-side publish failure is not.
 // @section runner
 //
