@@ -2173,3 +2173,10 @@ test("P5 (#10522): a refused drift step does not call RenderRate.state() every f
     assert.ok(calls >= 1 && calls <= 2, `RenderRate.state() calls over 600 ticks: ${calls}`);
   } finally { delete globalThis.RenderRate; delete globalThis.ThermalDrift; }
 });
+
+test("computeBound is inspectable from __apex.perf beside scaleFutile and tierFutile (#11348 M2)", () => {
+  const apex = fs.readFileSync(path.join(ROOT, "js/agent/apex.js"), "utf8");
+  assert.match(apex, /tierFutile: PerfGov\.tierFutile\(\), computeBound: !!\(PerfGov\.computeBound && PerfGov\.computeBound\(\)\)/,
+    "__apex.perf() reports the governor's computeBound latch");
+  assert.match(apex, /tierFutile: p\.tierFutile, computeBound: p\.computeBound \}/, "info().perf carries it too");
+});

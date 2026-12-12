@@ -819,7 +819,7 @@ return {
   // Why: docs/GOVERNOR-RATIONALE.md §gov-38.
   scaleFutile: () => _scaleFutile,
   tierFutile: () => _tierFutile,
-  // §2au's latch, inspectable for the same reason as the two above: true means
+  // §2au's latch, inspectable (`__apex.perf().computeBound`) like the two above: true means
   // a step's verify proved this device compute-bound and the floor is being
   // held at the race's observed minimum while the ladder finishes its work.
   computeBound: () => _computeBound,

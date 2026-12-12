@@ -1516,7 +1516,7 @@ const api = {
   // renderScale({lite:true}) skips frameTimes (PerfGov.frameStats copies and sorts its 2048-frame ring). `effective`: ApexLifecycle.effectiveRes (#5166).
   renderScale(v) {
     const lite = !!(v && v.lite === true);
-    if (v === undefined || lite) return { scale: gfx.getRenderScale(), fps: +(1000 / Math.max(1, PerfGov.fpsEMA())).toFixed(1), floorMs: +PerfGov.floorMs().toFixed(1), auto: PerfGov.autoRes(), chaseMs: PerfGov.chaseMs ? +PerfGov.chaseMs().toFixed(2) : 0, chaseFutile: !!(PerfGov.chaseFutile && PerfGov.chaseFutile()), tier: PerfGov.tier(), autoTier: PerfGov.autoTier(), lookPostShed: !!(PerfGov.lookPostShed && PerfGov.lookPostShed()), phoneSlowLatch: !!(PerfGov.phoneSlowLatch && PerfGov.phoneSlowLatch()), autoShed: PerfGov.autoShed(), extrasShed: typeof GfxQuality === "undefined" ? null : { rung: GfxQuality.shed(), names: GfxQuality.SHED_ORDER.filter(GfxQuality.shedFeature) }, maxRenderScale: gfx.maxRenderScale ? gfx.maxRenderScale() : 1, open: PerfGov.openWindow(), frameTimes: lite ? undefined : PerfGov.frameStats(), userTier: PerfGov.userTier(), tierFloor: PerfGov.tierFloor(), crashStrikes: PerfGov.strikes(), scaleFutile: PerfGov.scaleFutile(), tierFutile: PerfGov.tierFutile(), tierHold: PerfGov.tierHold(), effective: typeof ApexLifecycle === "undefined" ? null : ApexLifecycle.effectiveRes(gfx, canvas) };
+    if (v === undefined || lite) return { scale: gfx.getRenderScale(), fps: +(1000 / Math.max(1, PerfGov.fpsEMA())).toFixed(1), floorMs: +PerfGov.floorMs().toFixed(1), auto: PerfGov.autoRes(), chaseMs: PerfGov.chaseMs ? +PerfGov.chaseMs().toFixed(2) : 0, chaseFutile: !!(PerfGov.chaseFutile && PerfGov.chaseFutile()), tier: PerfGov.tier(), autoTier: PerfGov.autoTier(), lookPostShed: !!(PerfGov.lookPostShed && PerfGov.lookPostShed()), phoneSlowLatch: !!(PerfGov.phoneSlowLatch && PerfGov.phoneSlowLatch()), autoShed: PerfGov.autoShed(), extrasShed: typeof GfxQuality === "undefined" ? null : { rung: GfxQuality.shed(), names: GfxQuality.SHED_ORDER.filter(GfxQuality.shedFeature) }, maxRenderScale: gfx.maxRenderScale ? gfx.maxRenderScale() : 1, open: PerfGov.openWindow(), frameTimes: lite ? undefined : PerfGov.frameStats(), userTier: PerfGov.userTier(), tierFloor: PerfGov.tierFloor(), crashStrikes: PerfGov.strikes(), scaleFutile: PerfGov.scaleFutile(), tierFutile: PerfGov.tierFutile(), computeBound: !!(PerfGov.computeBound && PerfGov.computeBound()), tierHold: PerfGov.tierHold(), effective: typeof ApexLifecycle === "undefined" ? null : ApexLifecycle.effectiveRes(gfx, canvas) };
     if (v === true) { PerfGov.setAutoRes(true); return api.renderScale(); }
     // A FRACTION, 0.5..1 (the opposite unit to uiScale). Unchecked, "auto"
     // reached GLX/WGX as NaN (Math.max(0.5, NaN) is NaN: a NaN-sized buffer)
@@ -2298,7 +2298,7 @@ const api = {
       perf: safe(() => {
         const p = api.renderScale();
         return { scale: p.scale, fps: p.fps, auto: p.auto, tier: p.tier, tierFloor: p.tierFloor,
-                 crashStrikes: p.crashStrikes, floorMs: p.floorMs, autoShed: p.autoShed, scaleFutile: p.scaleFutile, tierFutile: p.tierFutile };
+                 crashStrikes: p.crashStrikes, floorMs: p.floorMs, autoShed: p.autoShed, scaleFutile: p.scaleFutile, tierFutile: p.tierFutile, computeBound: p.computeBound };
       }),
       gl: glInfo,
       // Capability probes that decide which render path is even available —
