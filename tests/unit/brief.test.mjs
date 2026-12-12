@@ -514,6 +514,10 @@ test("rotation block: parse, validate, newest wins; the handoff skill's own exam
   assert.equal(blocks.length, 2);
   assert.deepEqual(blocks[1], { session: "session_new", account: "acct", envRole: "orchestrator", triggers: ["trig_c"], at: "2026-11-27T01:00:00Z", lineage: null, watch: [], predecessor: "", index: 1 });
   assert.equal(newestBlock(blocks).session, "session_new");
+  // #11469 m2: a CRLF comment parses to the same fields.
+  const crlf = parseOrchestratorBlocks([block("session_new", "2026-11-27T01:00:00Z", "trig_c").replace(/\n/g, "\r\n")], roles);
+  assert.deepEqual(crlf.problems, []);
+  assert.deepEqual(crlf.blocks, [{ ...blocks[1], index: 0 }]);
   const bad = parseOrchestratorBlocks(["```orchestrator\nsession: nope\nenv-role: " + FAKE_ID + "\ntriggers: x\nat: soon\n```"], roles).problems;
   assert.deepEqual(bad, ["block 0: missing account:", 'block 0: session "nope" is not a session_… id',
     "block 0: names an env_… id: write the role (env-role: orchestrator)", 'block 0: trigger "x" is not a trig_… id', 'block 0: at "soon" is not a timestamp']);
