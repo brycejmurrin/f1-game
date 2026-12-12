@@ -136,8 +136,11 @@
    completely unmasked, and the fade appears only when there really is more
    content off-screen.
    @property is not part of the element cascade, so it sits outside the layers. */
+/* t/b/l/r: every edge typed (#11111). */
 @property --sfade-t { syntax: "<length>"; inherits: false; initial-value: 0px; }
 @property --sfade-b { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --sfade-l { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --sfade-r { syntax: "<length>"; inherits: false; initial-value: 0px; }
 /* Scroll-thumb geometry, written by js/ui/scroll-fade.js on each scroll region.
    `inherits: false` is the load-bearing part, not the typing: a plain custom
    property inherits, so setting one on a scroll container invalidates style

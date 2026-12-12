@@ -1991,6 +1991,7 @@
         "tests/unit/player-tools-backup.test.mjs",
         "tests/unit/player-tools-ui.test.mjs",
         "tests/unit/scroll-fade-scoped.test.mjs",
+        "tests/unit/scroll-fade-strips-11111.test.mjs",
         "tests/unit/setting-deps.test.mjs",
         "tests/unit/setting-row-from-schema.test.mjs",
         "tests/unit/setting-row-option-disabled.test.mjs",

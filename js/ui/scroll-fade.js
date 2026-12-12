@@ -25,6 +25,12 @@ window.ScrollFade = (function () {
   // all. Matching the class covers those and anything added later for free.
   // The rest are the scroll regions that are NOT panes — including sideways
   // strips (garage tabs are already `.pane`; the others are not).
+  // Hidden-scrollbar tab strips that clipped tabs with no cue (#11111): career
+  // hub nav, Track Designer mode bar, livery car-area tabs. watch() tags them
+  // .sf-strip (css/components.css: wider sideways fade, no vertical axis).
+  const STRIPS = ['[data-career-part="nav"]', '#trackdesigner [data-role="mode-bar"] > .td-chips',
+    '.cs-liv-editor [role="tablist"]'];
+  const STRIP_SEL = STRIPS.join(",");
   const SEL = [
     ".pane", ".panel-scroll", ".scroll-y",
     ".dh-content",
@@ -47,7 +53,7 @@ window.ScrollFade = (function () {
     // Career hub body and Track Designer tool rail: overflow scrollers with
     // native bars hidden — need fade + thumb like other menu panes.
     "#cr-body", ".td-rail",
-  ].join(",");
+  ].concat(STRIPS).join(",");
   // Overlays whose [hidden] flip is what first gives their regions a box. The
   // data hub (#datahub) and track detail (#track-detail) are toggled by the
   // hidden attribute like the rest.
@@ -314,6 +320,7 @@ window.ScrollFade = (function () {
   function watch(el) {
     if (watched.has(el)) return;
     watched.add(el);
+    if (el.matches && el.matches(STRIP_SEL)) el.classList.toggle("sf-strip", true);
     // Observe the scroller only — child RO storms on garage/select rebuilds;
     // contentMo already sees childList on the pane.
     if (ro) ro.observe(el);
