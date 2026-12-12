@@ -157,11 +157,12 @@ function load({
   if (team) dataset.team = team;
 
   const created = [];
+  const sets = [];
   const sb = {
     Math, console, Object, Array, JSON, String, Number, parseInt,
     GameStore: { store: {
       get: (k, d) => (k in stored ? stored[k] : d),
-      set: (k, v) => { written[k] = v; stored[k] = v; },
+      set: (k, v) => { written[k] = v; stored[k] = v; sets.push(k); },
     } },
     SettingRow: {
       wire: (id, spec) => rows.set(id, spec),
@@ -235,7 +236,7 @@ function load({
   vm.runInContext(SRC, ctx, { filename: absSrc("js/ui/appearance-opts.js") });
   return {
     M: vm.runInContext("AppearanceOpts", ctx),
-    rows, written, style, dataset, stored, byId, created, mqListeners, document: sb.document, mq, tokens,
+    rows, written, sets, style, dataset, stored, byId, created, mqListeners, document: sb.document, mq, tokens,
     fireMq: () => { for (const fn of mqListeners) fn(); },
   };
 }
@@ -692,4 +693,44 @@ test("one setCvdMode paints the CVD palette once (#7749)", () => {
   seen.length = 0;
   M.setCvdMode("deutan");
   assert.deepEqual(seen, ["deutan"]);
+});
+
+// #11305 H4: a colour-picker drag previews the accent in memory; the store and
+// the full applyAll() wait for `change`, and a same-hex tick writes nothing.
+test("colour picker drag ticks preview only; change commits once; same hex writes nothing", () => {
+  const { M, byId, stored, sets, style } = load();
+  M.setMenuHex("#112233");
+  const color = byId("pm-menuaccent-hex");
+  sets.length = 0;
+  for (let i = 0; i < 10; i++) { color.value = "#112233"; color._emit("input"); }
+  color._emit("change");
+  assert.ok(sets.length <= 1, "10 same-hex ticks and their change write at most once: " + sets);
+  sets.length = 0;
+  for (const hex of ["#223344", "#334455", "#445566"]) { color.value = hex; color._emit("input"); }
+  assert.equal(style.get("--red"), "#445566", "the drag previews the accent");
+  assert.equal(M.menuHex(), "#445566");
+  assert.deepEqual(sets, [], "drag ticks do not write the store");
+  assert.equal(stored.menuAccentHex, "#112233");
+  color._emit("change");
+  assert.equal(stored.menuAccentHex, "#445566", "change commits the dragged hex");
+  assert.ok(sets.length >= 1);
+  sets.length = 0;
+  color._emit("change");
+  assert.deepEqual(sets, [], "a repeated change with nothing moved writes nothing");
+  color.value = "#556677"; color._emit("input"); color._emit("blur");
+  assert.equal(stored.menuAccentHex, "#556677", "a picker closed without change still commits on blur");
+});
+
+test("a drag from a preset accent flips to CUSTOM in the preview and commits on change", () => {
+  const { M, byId, stored, sets } = load();
+  M.setHudAccent("cyan");
+  sets.length = 0;
+  const color = byId("pm-hudaccent-hex");
+  color.value = "#abcdef"; color._emit("input");
+  assert.equal(M.hudAccent(), "custom");
+  assert.equal(byId("pm-hudaccent-custom").hidden, false, "the CUSTOM well shows during the drag");
+  assert.deepEqual(sets, []);
+  color._emit("change");
+  assert.equal(stored.hudAccent, "custom");
+  assert.equal(stored.hudAccentHex, "#abcdef");
 });
