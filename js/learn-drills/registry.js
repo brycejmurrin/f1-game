@@ -59,16 +59,21 @@ const DrillRegistry = (function () {
   /** #9174: LAZY_LEARN is injected with no edges, so its files evaluate in ARRIVAL order. A descriptor module that
    *  evaluated before this file found no registry and its eval-time define() returned null: on a phone's network
    *  that was most of them, and TRY IN THE CAR did nothing. Each is defined here when its id is still missing. */
-  const LATE = {   // a bare name of a file not evaluated yet throws: ensureDefined's catch skips it (no typeof ladder)
+  const LATE = {   // a bare name of a file not evaluated yet throws a ReferenceError: ensureDefined skips only that (no typeof ladder)
     lines: () => LinesDrill, "tyre-heat": () => TyreHeatDrill, taper: () => TaperDrill, grip: () => GripDrill, torque: () => TorqueDrill,
     wake: () => WakeDrill, telemetry: () => TelemetryDrill, harvest: () => HarvestDrill, charge: () => ChargeDrill, rain: () => RainDrill,
     dive: () => DiveDrill, vsc: () => VscDrill, stint: () => StintDrill,
+    "pit-duel": () => UndercutDrill,   // a const (no globalThis property, #11401 D2); its define() registers all three pit duels
   };
   /** Idempotent. Aero and Undercut only expose define() (no eval-time call); the rest call define() at eval, and again here if that ran too early. */
   function ensureDefined() {
     if (typeof AeroDrill !== "undefined" && typeof AeroDrill.descriptor === "function") define(AeroDrill.descriptor());
-    globalThis.UndercutDrill?.define?.();
-    for (const id in LATE) { if (!defs.has(id)) { try { LATE[id]().define(); } catch (_) { /* that file has not evaluated */ } } }
+    for (const id in LATE) {
+      if (defs.has(id)) continue;
+      try { LATE[id]().define(); } catch (e) {   // #11401 D1: only "not evaluated yet" is silent; a bad descriptor is logged
+        if (!(e instanceof ReferenceError)) Log.warn("ui", "DrillRegistry: drill " + id + " define() threw: " + (e && e.message || e));
+      }
+    }
   }
   const get = id => defs.get(id) || null;
   const ids = () => [...defs.keys()];
@@ -335,6 +340,7 @@ const DrillRegistry = (function () {
       lastResult: () => lastResult,
       failure: () => failure,
       active: () => current,
+      laps: () => (current ? current.d.setup.laps || 1 : 0),   // the live drill's race length (pit duel 11), 0 with none (#11401 D3)
       guide: () => (current ? current.guide : null),
       state: () => (current ? { id: current.id, variant: current.variant, staging: current.staging, attempt: current.attempt, live: !!current.run,
         result: current.result ? { value: current.result.value, medal: current.result.medal } : null } : null),
