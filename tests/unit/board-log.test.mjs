@@ -4,6 +4,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { main, parseArgs, launchRow, appendToBlock, liveBlock } from "../../tools/ci/board-log.mjs";
 import { parseOrchestratorBlocks } from "../../tools/ci/lib/roles.mjs";
+// Hermetic: the block readers pick an account from APEX_ACCOUNT / APEX_ORCH_ENV (lib/roles.mjs blockScope), which an
+// orchestrator container sets; the fixtures are the default account's. Each test file is its own process.
+delete process.env.APEX_ACCOUNT;
+delete process.env.APEX_ORCH_ENV;
 
 const block = (session, at, extra = "") => [
   "Rotation note.", "", "```orchestrator", `session: ${session}`, "account: brycejmurrin", "env-role: orchestrator",
@@ -103,4 +107,14 @@ test("refusals: missing or malformed arguments, no block", () => {
   const s = stub(["plain comment"]);
   assert.equal(run(s, ARGS).code, 1);
   assert.equal(s.patches().length, 0);
+});
+
+test("parallel orchestrators: the live block is this account's newest, never another account's (2026-12-12)", async () => {
+  const j = JSON.parse((await import("node:fs")).readFileSync(new URL("../data/fleet-roles.json", import.meta.url), "utf8"));
+  const other = Object.keys(j.accounts).find((k) => k !== j.default);
+  const blk = (session, account, at) => `\`\`\`orchestrator\nsession: ${session}\naccount: ${account}\nenv-role: orchestrator\ntriggers: none\nat: ${at}\n\`\`\``;
+  const comments = [{ id: 1, body: blk("session_mine", other, "2026-12-12T01:00:00Z") }, { id: 2, body: blk("session_theirs", "brycejmurrin", "2026-12-12T02:00:00Z") }];
+  assert.equal(liveBlock(comments).block.session, "session_theirs", "no scope: the newest of all");
+  assert.equal(liveBlock(comments, { key: other, json: j }).block.session, "session_mine");
+  assert.equal(liveBlock(comments, { key: j.default, json: j }).block.session, "session_theirs");
 });
