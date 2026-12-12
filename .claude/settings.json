@@ -164,9 +164,7 @@
     "apex-lsp"
   ],
   "skillOverrides": {
-    "dispatcher": "name-only",
-    "pr-sentinel": "name-only",
-    "pr-shepherd": "name-only"
+    "dispatcher": "name-only"
   },
   "hooks": {
     "SessionStart": [
