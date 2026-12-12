@@ -17,7 +17,8 @@
    command whose fence carries `"by":"<that driver>"` runs; any other is answered `not-driver`. No driver line, or a
    lease past its time, leaves the link open to every OWNER command as before. A driver with no readable lease-until
    holds until the body changes (fail closed). A poll that finds commands reads the body first, at most every LEASE_MS;
-   until one read has succeeded on this link, commands wait unrun (not refused) and the next poll tries again. Only an
+   until one read has succeeded on this link, commands wait unrun (not refused) and the next poll tries again, each
+   wait longer (pollDelay's error doubling); after LEASE_TRIES failed reads they are answered `lease-unreadable`. Only an
    OWNER-authored issue's body counts, and lines inside a ``` fence never do. The lease is cooperative (every session
    posts as the OWNER and `by` is self-asserted): it keeps honest lanes apart, it is not a security boundary.
 
@@ -1301,7 +1302,7 @@ const ApexBridge = (function () {
 
   // DRIVER LEASE. leaseOf: the issue body's driver / lease-until lines (null: no driver). notDriver: the refusal for a
   // command under a live lease that another host sent, else null. Both pure.
-  const LEASE_MS = 60000;
+  const LEASE_MS = 60000, LEASE_TRIES = 3;
   function leaseOf(body) {
     const text = String(body || "").replace(/^```[\s\S]*?^```/gm, "");   // a format example in a fence is not the lease
     const d = /^driver:[ \t]*(\S+)[ \t]*$/m.exec(text);
@@ -1321,7 +1322,7 @@ const ApexBridge = (function () {
       if (!r.ok) return;
       const issue = (await r.json()) || {};
       run.lease = issue.author_association === "OWNER" ? leaseOf(issue.body) : null;
-      run.leaseAt = Date.now(); run.leaseKnown = true;
+      run.leaseAt = Date.now(); run.leaseKnown = true; run.leaseFails = 0;
     } catch (_) { /* keep the last lease: a failed read never opens the link */ }
   }
 
@@ -1400,10 +1401,24 @@ const ApexBridge = (function () {
     for (const c of page || []) if (c && c.created_at > newest) newest = c.created_at;
     const cmds = pickCommands(page, run.cutoff, run.seen);
     if (cmds.length && Date.now() - run.leaseAt >= LEASE_MS) await readLease(run);
+    if (_run !== run) return -1;   // stopped or relinked during the lease read
+    if (!cmds.length) run.leaseFails = 0;   // the waiting commands are gone: a later one starts its own count
     if (cmds.length && !run.leaseKnown) {
-      // Never read the lease on this link: run nothing, keep the window and drop the ETag so the same page comes back.
-      run.etag = null; run.backoff = Math.max(run.backoff, Date.now() + POLL_MS);
-      say("could not read the driver lease; " + cmds.length + " command(s) wait");
+      // Never read the lease on this link: run nothing, keep the window and drop the ETag so the same page comes back,
+      // each retry later than the last (#11372 B3); after LEASE_TRIES the waiting commands are answered, not run.
+      const n = ++run.leaseFails;
+      if (n < LEASE_TRIES) {
+        run.etag = null; run.backoff = Math.max(run.backoff, Date.now() + pollDelay(null, { baseMs: POLL_MS, now: Date.now(), errors: n }).ms);
+        say("could not read the driver lease; " + cmds.length + " command(s) wait");
+        return 0;
+      }
+      run.leaseFails = 0;
+      say("could not read the driver lease " + n + " times; " + cmds.length + " command(s) answered lease-unreadable");
+      for (const c of cmds) {
+        run.seen.add(c.id);
+        track(run, reply(run, { re: c.id, cmd: c.msg && c.msg.cmd, ok: false, error: "lease-unreadable", tries: n }));
+      }
+      run.since = newest;
       return 0;
     }
     for (const c of cmds) {
@@ -1474,10 +1489,12 @@ const ApexBridge = (function () {
   }
   // A failed reply waits in run.outbox: at most OUTBOX_TRIES posts each, OUTBOX_MAX entries (the oldest drops first).
   // A 403 / 429 (GitHub's rate limits) holds the poll REPLY_SLOW_MS, as statusSlow slows the status edit.
+  // A post GitHub accepted but answered after REQ_MS still fails here, so a retry can duplicate it: a retried reply
+  // carries `retry: true` and its `attempt` (2, 3), so a reader can keep the first answer per `re` (#11372 B2).
   const OUTBOX_TRIES = 3, OUTBOX_MAX = 10, REPLY_SLOW_MS = 60000;
   async function reply(run, obj, tries) {
     const n = (tries || 0) + 1;
-    try { await post(obj, run); } catch (e) {
+    try { await post(n > 1 ? Object.assign({}, obj, { retry: true, attempt: n }) : obj, run); } catch (e) {
       if (_run !== run) return;
       const slow = e.status === 403 || e.status === 429;
       run.backoff = Math.max(run.backoff, Date.now() + (slow ? REPLY_SLOW_MS : POLL_MS * 3));
@@ -1559,6 +1576,9 @@ const ApexBridge = (function () {
       // edit onto another comment (security review, #6639).
       if (!id && (id = storedStatusId(run.issue))) {
         const g = await gh("", { run, repoPath: "/issues/comments/" + id });
+        // Only a 404 (deleted) or a wrong comment clears the stored id: a 5xx / 403 / 429 readback keeps it and posts
+        // nothing, so an outage or a rate limit never leaves a second apex-status comment (#11372 B1).
+        if (!g.ok && g.status !== 404) { run.statusSlow = g.status === 403 || g.status === 429; throw new Error("read " + g.status); }
         const c = g.ok ? await g.json() : null;
         if (!c || !String(c.issue_url || "").endsWith("/issues/" + run.issue) || !String(c.body || "").startsWith("```apex-status")) id = 0;
       }
@@ -1655,7 +1675,7 @@ const ApexBridge = (function () {
     const run = _run = { issue, token: tok, cutoff: null, since: null, etag: null, seen: new Set(), served: 0, backoff: 0, timer: null, state: "connecting",
       lastRes: { status: 200, headers: null }, errors: 0, activeAt: 0, poll: null, pollWhy: null, hiddenArm: false,   // POLLING
       queue: [], acting: null, running: 0, inflight: new Set(), outbox: [], dropped: 0,   // CONCURRENCY
-      lease: null, leaseAt: 0, leaseKnown: false,   // DRIVER LEASE
+      lease: null, leaseAt: 0, leaseKnown: false, leaseFails: 0,   // DRIVER LEASE
       gpuTouched: false, gpu0: gpuStored(),   // GPU CAPTURE (#7491): stored before the link? stop() leaves it
       last: null, statusId: 0, statusTimer: null, statusDue: 0, statusBusy: null, statusAgain: null, statusSlow: false, statusAt: 0, onVis: null, wake: null, wakePending: null, wakeErr: null };
     paintBadge();
@@ -1815,7 +1835,7 @@ const ApexBridge = (function () {
   boot();
   return { V, REPO, CALL_DENY, CALL_DENY_PREFIX, callAllowed, TAP_DENY, CMDS, issueOf, handle, pickCommands, pollOnce, start, stop, boot, frames, facts, display, geom, tokenShape,
     status: () => (_run ? postStatus(_run) : Promise.resolve(null)), statusDue: () => (_run ? _run.statusDue : 0), BATCH_MAX, CMD_MS,
-    READ_CMDS, CALL_READ, isRead, leaseOf, notDriver, PLANS, PLAN_STEPS_MAX, planSteps, drain, OUTBOX_TRIES, OUTBOX_MAX,
+    READ_CMDS, CALL_READ, isRead, leaseOf, notDriver, LEASE_TRIES, PLANS, PLAN_STEPS_MAX, planSteps, drain, OUTBOX_TRIES, OUTBOX_MAX,
     outbox: () => (_run ? _run.outbox.length : 0), backoff: () => (_run ? _run.backoff : 0),
     pollDelay, snapEncode, SNAP_MAX, POLL_MS, POLL_BUSY_MS, HIDDEN_POLL_MS, REQ_MS, BUSY_TAIL_MS, RATE_LOW, RATE_FLOOR, RATE_MAX_WAIT_MS,
     pollPlan: () => (_run ? pollPlan(_run, Date.now()) : null),
