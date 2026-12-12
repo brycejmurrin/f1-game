@@ -1772,8 +1772,9 @@ function info(s, c) { return s.info(c); }
     assert.equal(sha(arcs()), "9c14f0a8d901c8a91a1119837f60d00cc5b816f4ef1fb50e77470eb015b7e4cc");
   });
 
+  // Re-recorded for #11221 H7: only the 7 weatherGrip(tread, NaN) rows moved, NaN -> the dry value (diffed row by row).
   test("wet grip, tread choice and aquaplaning are bit-identical", () => {
-    assert.equal(sha(wet()), "3f10a2795af3435ddfb73dc9b68cef13985ea1e8efed3096fe0a427956bc3285");
+    assert.equal(sha(wet()), "a5ec1c0e9f985e94647a0cbec734b78038f4e7c8e0b1204a5016368abcbb5b1a");
   });
 }
 
@@ -1789,4 +1790,13 @@ test("brakeFront stays finite at zero axle load and brakeBeta holds on a non-pos
   for (const dt of [-1, 0, NaN]) assert.equal(T.brakeBeta(prev, 1, dt), prev, `dt ${dt} holds prev`);
   const step = T.brakeBeta(prev, 1, 1 / 60);
   assert.ok(Number.isFinite(step) && step <= prev, "a positive step still eases toward the target");
+});
+
+// Hunt 2026-12-12 H7 (#11221): clamp passes NaN, so weatherGrip returned NaN for NaN wetness. It reads as dry now.
+test("weatherGrip: NaN wetness reads as dry for each tread", () => {
+  const { T } = load();
+  for (const t of [0, 1, 2]) {
+    assert.equal(T.weatherGrip(t, NaN), T.weatherGrip(t, 0), `tread ${t}`);
+    assert.ok(Number.isFinite(T.weatherGrip(t, NaN)));
+  }
 });
