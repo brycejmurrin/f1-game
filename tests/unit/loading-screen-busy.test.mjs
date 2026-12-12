@@ -34,12 +34,13 @@ function stubEl(extra = {}) {
 
 function boot() {
   const els = new Map();
-  const $ = (id) => { if (!els.has(id)) els.set(id, stubEl()); return els.get(id); };
+  const $ = (id) => { if (!els.has(id)) els.set(id, stubEl(id === "ld-card" ? { offsetHeight: 200 } : {})); return els.get(id); };
   const observers = [];
   const body = stubEl({ dataset: { width: "wide", density: "full" } });
   const sb = { Math, JSON, Object, Array, Number, String, isFinite, Date, console, Promise,
     setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, clearInterval() {},
     addEventListener() {}, removeEventListener() {}, devicePixelRatio: 1,
+    getComputedStyle: () => ({ maxHeight: "100px" }),   // fitCard's cap; the card below is taller
     MutationObserver: class { constructor(cb) { this.cb = cb; observers.push(this); } observe() {} },
     document: { getElementById: $, createElement: () => stubEl(), documentElement: stubEl(), body },
     navigator: { getGamepads: () => [] }, matchMedia: () => ({ matches: false }),
@@ -62,7 +63,7 @@ function boot() {
     body.dataset.density = body.dataset.density === "compact" ? "full" : "compact";
     observers[0].cb([]);
   };
-  return { screen, root: $("loading"), draws, flip };
+  return { screen, root: $("loading"), card: $("ld-card"), draws, flip };
 }
 const info = { hasWorld: true, track: { name: "Monza", country: "Italy", id: "monza" } };
 
@@ -76,15 +77,17 @@ test("control: a density flip over a flyby re-fits and redraws the map", () => {
   assert.ok(draws.length > before, "the observer redrew the map in the moved slot");
 });
 
-test("busy(): a density flip under 'Please wait' does not redraw the last circuit", () => {
-  const { screen, root, draws, flip } = boot();
+test("busy(): a density flip under 'Please wait' re-fits the card but does not redraw the last circuit", () => {
+  const { screen, root, card, draws, flip } = boot();
   screen.run(info, () => {});
   assert.ok(draws.length > 0, "the flyby drew its circuit");
   screen.stop();   // the race took the screen; stop() leaves mapTrack set
   assert.equal(screen.busy("x"), true);
   assert.equal(root.dataset.phase, "busy");
   const before = draws.length;
+  delete card.style["--ld-fit"];
   flip();
+  assert.equal(card.style["--ld-fit"], "0.500", "the busy card is still re-fitted to the moved slot");
   flip();
   assert.equal(draws.length, before, "TrackMaps.draw is not called under the busy plate");
 });

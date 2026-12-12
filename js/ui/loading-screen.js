@@ -173,8 +173,9 @@ const LoadingScreen = (function () {
     if (body && typeof MutationObserver === "function") {
       new MutationObserver(() => {
         const cv = $("ld-map");
-        // busy: mapTrack is the last flyby's circuit (#11466)
-        if (!phase || phase === "busy" || !mapTrack || !cv || (mapBox === wideMapBox) === compactWide()) return;
+        if (!phase || !mapTrack || !cv || (mapBox === wideMapBox) === compactWide()) return;
+        // busy: mapTrack is the last flyby's circuit; re-fit the card only (#11466)
+        if (phase === "busy") return void fitCard($);
         if (paintedGrid) fitMap(cv, mapTrack);
         else drawMap(mapTrack, markN, mapMode);
         fitCard($);
