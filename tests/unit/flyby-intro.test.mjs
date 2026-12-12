@@ -15,6 +15,8 @@ import { gameSource, symbolSource } from "../helpers/game-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
+const gameFile = () => absSrc("js/game.js");   // every vm load below names it
+
 
 const RACE_ENTRY_PROFILE_STUB = {
   spanAsync: async (_n, fn) => fn(),
@@ -106,7 +108,7 @@ test("reduced motion still builds, plays the garage-out, then the card and the f
       LoadingScreen: { SHORT_FLY_MS: 12000 }, headlessMode: false, document: { hidden: false, addEventListener() {} },
       setupPreviewOn: false, setupCam: { startDriveOut: () => { events.push("driveOut"); return 5000; }, stopDriveOut() {}, driveOutLeft: () => Math.max(0, 5000 - now) },
       buildKey: () => "tier" };
-    vm.createContext(c); vm.runInContext(game.slice(a, b), c, { filename: absSrc("js/game.js") });
+    vm.createContext(c); vm.runInContext(game.slice(a, b), c, { filename: gameFile() });
     assert.equal(c[flow](() => events.push("go")), true, flow + ": reduced motion does not decline the intro");
     for (let i = 0; i < 250; i++) await Promise.resolve();
     if (flow === "introBuild") assert.ok(events.includes("load"), flow + ": the world is built: " + events.join(","));
@@ -779,4 +781,53 @@ test("menu planning rechecks ownership after its final warm rendering opportunit
   assert.equal(h.steps(), 11);
   assert.equal(h.yields(), 1);
   assert.equal(h.c._menuFly, null, "the old plan is not published after a new request takes ownership");
+});
+
+test("re-entering an already prepared menu world re-runs nothing: no warm presents owed, no flyby replan (#11416)", async () => {
+  // The REAL menuFinish + scheduleFlybyTrack (sliced from game.js), the world already built for the key:
+  // the first schedule finishes the menu (2 hidden warm presents, a planned flyby); the second, for the
+  // same key, finds _menuGate.done === key and must owe no presents and keep the plan it has.
+  const game = gameSource();
+  const slice = (sig) => { const i = game.indexOf(sig); assert.ok(i >= 0, sig); return game.slice(i, game.indexOf("\n}\n", i) + 2); };
+  const source = slice("async function menuFinish(current, key)") + slice("function scheduleFlybyTrack(settle)");
+  const track = { def: {} }, calls = { finish: 0, garage: 0 };
+  let seed = 0;
+  const c = { trackIdx: 0, track, state: "menu", setupPreviewOn: false, raceTimeOfDay: "default", raceWeather: "dry",
+    _menuGate: { warm: 0, generation: 0, ready: "k", track, done: "", prep: null }, _menuFly: null, flybyBuildTimer: 0,
+    menuKey: () => "k", buildKey: () => "b", bareStale: () => false, builtTrackId: "t", Tracks: { LIST: [{ id: "t" }] }, dropTrackWorld() {},
+    els: { select: { hidden: false } }, $: () => ({ hidden: true }), uiExperience: null, kickRaceBundles() {}, ensureScenery: async () => {},
+    gfx: { warming: () => false }, clearTimeout() {}, setTimeout: (f) => { f(); return 1; }, performance: { now: () => 0 }, Date: { now: () => ++seed },
+    prepareMenuCarAssets: async () => { calls.finish++; }, menuIdle: async () => true, warmPrograms: () => true, menuLampBake: async () => false,
+    menuSlice: async () => {}, loadingScreen: { nextFlyMs: () => 24000 }, bootMark() {}, garagePrewarm: async () => { calls.garage++; },
+    FlybySeq: { reset() {}, setDuration() {}, DEFAULT: [], vary: (_d, s) => ["plan" + s], planSteps: () => () => true }, Log: { warn() {}, info() {} } };
+  vm.createContext(c); vm.runInContext(source, c, { filename: gameFile() });
+  const settle = async () => { for (let i = 0; i < 50; i++) await Promise.resolve(); };
+  c.scheduleFlybyTrack(false); await settle();
+  assert.equal(c._menuGate.done, "k", "the first schedule runs menuFinish to its end");
+  assert.equal(c._menuGate.warm, 2, "and owes the new world its 2 hidden warm presents");
+  const fly = c._menuFly;
+  assert.ok(fly && fly.key === "k", "with a planned flyby");
+  c._menuGate.warm = 0;   // the render loop drew them
+  c.scheduleFlybyTrack(false); await settle();
+  assert.equal(c._menuGate.warm, 0, "the same key again owes no hidden presents");
+  assert.equal(c._menuFly, fly, "and keeps its flyby plan (no replan, no new seed)");
+  assert.deepEqual(calls, { finish: 1, garage: 2 }, "menuFinish ran once; the garage prewarm (its own dedupe) still runs");
+});
+
+test("isFloodActiveSession returns a boolean for every session (#11416)", () => {
+  const game = gameSource();
+  const i = game.indexOf("const sessionDarkFor ="), src = game.slice(i, game.indexOf(";\n", i) + 2) + symbolSource("function isFloodActiveSession()");
+  for (const track of [null, { def: null }, { def: { night: undefined } }, { def: { night: 1 } }, { def: { night: false } }])
+    for (const raceTimeOfDay of ["default", "day", "night", "dusk", "dawn"]) {
+      const c = { track, raceTimeOfDay };
+      vm.createContext(c); vm.runInContext(src + "\nthis.out = isFloodActiveSession();", c, { filename: gameFile() });
+      assert.equal(typeof c.out, "boolean", JSON.stringify({ track, raceTimeOfDay }));
+      assert.equal(c.out, raceTimeOfDay !== "day" && (raceTimeOfDay !== "default" || !!(track && track.def && track.def.night)));
+    }
+});
+
+test("_menuGate declares every field it carries, prep included (#11416)", () => {
+  const game = gameSource(), i = game.indexOf("const _menuGate = {"), c = {};
+  vm.createContext(c); vm.runInContext(game.slice(i, game.indexOf("};", i) + 2) + "\nthis.gate = _menuGate;", c, { filename: gameFile() });
+  assert.equal("prep" in c.gate && c.gate.prep, null, "prep is in the literal, null until the first schedule");
 });

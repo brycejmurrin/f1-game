@@ -2189,7 +2189,7 @@ function reloadFlybyShots() {
 // prevents late scenery downloads (including A -> B -> A) from committing.
 // garageWarm/garageReady/garageKey: the setup garage pre-built on race settings
 // and the idle title (garagePrewarm, js/garage/prebuild.js), keyed per team/livery.
-const _menuGate = { warm: 0, generation: 0, ready: "", track: null, garageWarm: 0, garageReady: false, garageKey: "", garageCold: false, done: "" };   // done: the menuKey menuFinish ran to its end for
+const _menuGate = { warm: 0, generation: 0, ready: "", track: null, garageWarm: 0, garageReady: false, garageKey: "", garageCold: false, done: "", prep: null };   // done: the menuKey menuFinish ran to its end for; prep: scheduleFlybyTrack's live preparation
 // The menu finished building THIS selection (circuit, time, weather): only then is
 // `track` the world the loading screen may fly, light and grid. A fast tap to RACE!
 // before the idle build ran left the OLD circuit in `track`.
@@ -2307,7 +2307,7 @@ function scheduleFlybyTrack(settle) {
     [p.tod, p.weather, p.key] = was;
   }
   clearTimeout(flybyBuildTimer);
-  const generation = ++_menuGate.generation;
+  const generation = ++_menuGate.generation, owed = _menuGate.warm;   // owed: hidden warm frames this reschedule interrupted
   _menuGate.warm = 0;
   if (!(trackIdx >= 0)) return;
   // Free a previous circuit immediately unless compilation still owns its scene.
@@ -2335,7 +2335,9 @@ function scheduleFlybyTrack(settle) {
       // mesh/livery work; a warm frame drawn first
       // minted and uploaded all ~22 atlases in one 3-4 s task.
       if (_menuGate.ready === prep.key && _menuGate.track === track && !bareStale()) {
-        await menuFinish(current, prep.key); await garagePrewarm(current); return;
+        // done: its warm, bake and flyby plan stand; a re-run owed 2 fresh hidden presents (#11416). Resume only the interrupted ones.
+        if (_menuGate.done !== prep.key) await menuFinish(current, prep.key); else _menuGate.warm = owed;
+        await garagePrewarm(current); return;
       }
       // AT ONCE, NOT AFTER MENU_IDLE_MS: the build is stepped (~8 ms a frame), so a
       // tap on the picker or RACE SETTINGS is answered mid-build, and RACE! finds the
@@ -2402,10 +2404,7 @@ function _nightAmbientBand() {
 // Lamps (street posts + flood banks, one list) fire at night/dusk/dawn, plus a
 // night-default track in default mode. Shared by applyRaceSettings (pre-build)
 // and the render loop (per-frame) so the two can't drift out of sync.
-function isFloodActiveSession() {
-  return raceTimeOfDay === "night" || raceTimeOfDay === "dusk" || raceTimeOfDay === "dawn" ||
-    (raceTimeOfDay === "default" && track && track.def && track.def.night);
-}
+function isFloodActiveSession() { return sessionDarkFor(track && track.def || {}); }   // a boolean, one predicate with the build's (#11416)
 
 // ---------- race flow ----------
 // applyRaceSettings() (session lighting/weather/time-of-day) and the
