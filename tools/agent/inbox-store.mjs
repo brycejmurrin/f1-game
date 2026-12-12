@@ -10,6 +10,8 @@ export const positive = (value, name) => {
   if (!Number.isSafeInteger(value) || value < 1) throw new Error(`${name} must be a positive safe integer`);
   return value;
 };
+/** The first 160 code points of a body, iterating no further (a whole-body Array.from per row was the cost). */
+const preview = body => { let out = '', n = 0; for (const ch of String(body ?? '')) { if (n++ === 160) break; out += ch; } return out; };
 const timestamp = value => typeof value === 'string' && Number.isFinite(Date.parse(value));
 const fingerprint = e => createHash('sha256').update(JSON.stringify([
   e.schema, e.messageId, e.repo, e.thread.kind, e.thread.number, e.recipient,
@@ -125,7 +127,7 @@ export class InboxStore {
       // One corrupt cached envelope is that row's diagnostic, never a failed page.
       try { e = row.envelope ? JSON.parse(row.envelope) : null; } catch (err) { parseError = `Corrupt cached envelope: ${err.message}`; }
       const item = { id: row.id, url: row.url, actor: row.actor, updatedAt: row.updated_at,
-        preview: Array.from(e?.body ?? row.body).slice(0,160).join(''),
+        preview: preview(e?.body ?? row.body),
         message: e ? { id: e.messageId, recipient: e.recipient, kind: e.kind,
           sourceSha: e.sourceSha, expired: Date.parse(e.expiresAt) <= now,
           copies: row.copies, conflict: row.variants > 1, identity: 'claimed' } : null,
@@ -199,7 +201,8 @@ export function syncThread(store, issue, { request = api, maxPages = 10, pageSiz
         if (seen.has(c.id)) throw new Error('Comment pagination changed during sync; retry');
         seen.add(c.id); comments.push(c);
       }
-      if (rows.length<pageSize) { complete=true; break; }
+      // A short page ends the thread; so does reaching the count the metadata read promised, even on a full last page.
+      if (rows.length<pageSize || comments.length===before.comments) { complete=true; break; }
     }
     if (!complete) throw new Error('Sync page limit reached; cache preserved, increase --max-pages');
     const after=get(`issues/${issue}`);

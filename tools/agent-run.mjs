@@ -8,6 +8,7 @@ import os from 'node:os';
 import { createHash } from 'node:crypto';
 import { spawnAgentProcess } from './agent/process.mjs';
 import { pipeline } from 'node:stream/promises';
+import { isMain } from './lib/is-main.mjs';
 import { validateOutputLevel, saveOutputArtifact, summarizeOutput, readOutputArtifact, readOutputCollection } from './agent/output.mjs';
 
 const HELP = `Usage: node tools/agent-run.mjs [--output-level compact|diagnostic|full] [--timeout-ms N] -- executable [args...]
@@ -203,6 +204,14 @@ async function main() {
     // Match the original signal as well as reporting it in the retained record.
     process.kill(process.pid, finalSignal);
     process.exitCode = 128 + (os.constants.signals[finalSignal] || 0);
-  } else process.exitCode = spawnError ? 127 : outcome.cleanupError ? 1 : timedOut && outcome.exitCode === 0 ? 124 : outcome.exitCode;
+  } else process.exitCode = exitStatus({ spawnError, timedOut, exitCode: outcome.exitCode, cleanupError: outcome.cleanupError });
 }
-main().catch((error) => { console.error(`agent-run: ${error.message}`); process.exitCode = 1; });
+/** The CLI's exit status: a spawn failure 127; then the child's own non-zero code; a timed-out clean exit 124; a
+ * cleanup error only lifts what would be success to 1, never masking the child's code or the timeout (#11503). */
+export function exitStatus({ spawnError, timedOut, exitCode, cleanupError }) {
+  if (spawnError) return 127;
+  if (exitCode) return exitCode;
+  if (timedOut) return 124;
+  return cleanupError ? 1 : 0;
+}
+if (isMain(import.meta.url)) main().catch((error) => { console.error(`agent-run: ${error.message}`); process.exitCode = 1; });
