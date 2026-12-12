@@ -1150,7 +1150,7 @@ function buildStatic(liv, opts) {
 //
 // Every garage frame asks, and the answer almost never moves, so a raw-input
 // stamp gates the string work (perf hunt 9). The stamp holds EVERY value the
-// strings below read — roomKeys itself, ctxKey, GarageExperience.careerKey and,
+// strings below read — roomKeys itself, ctxKey, GarageExperience.careerKey/geomKey and,
 // through `info`'s identity, boardKey (boardInfo returns one frozen-by-convention
 // object per stamp and builds a fresh one on any change). Values compare with
 // ===, which is stricter than the toFixed(3) strings: a sub-rounding wobble

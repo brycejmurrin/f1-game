@@ -101,7 +101,7 @@ function paintLive(cv, team, liv, ctx) {
   // An active career's board (GarageExperience.paintCareer) owns L_BANNER[1], the
   // +X wall banner, and paints over it after us: skip it here so it is not painted
   // twice, and names[2..3] give way to the research tally on purpose (#11203 h2).
-  const nb = typeof GarageExperience !== "undefined" && GarageExperience.careerActive(ctx) ? 1 : 2;
+  const nb = GarageExperience.careerActive(ctx) ? 1 : 2;   // experience.js loads first (manifest)
   for (let b = 0; b < nb; b++) {
     const R = L_BANNER[b];
     ctx2.fillStyle = b ? "#eef0f3" : css(scale(c1, 0.55)); ctx2.fillRect(R.x, R.y, R.w, R.h);
