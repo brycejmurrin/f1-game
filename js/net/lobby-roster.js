@@ -257,7 +257,7 @@ const LobbyRoster = (function () {
     return { move: firstFreeSeat(teams, isReal, onCustom ? null : mine.team, blocked) };
   }
 
-  return { TEAM_OF, css, span, replace, summaryRow, rosterDriverName, rosterTeamShort, rosterSeatRow,
+  return { TEAM_OF, span, replace, summaryRow, rosterDriverName, rosterTeamShort, rosterSeatRow,
     cleanHello, cleanCodeProfile, heldSeat, peerSeats, firstFreeSeat, seatMove, withLivery, paintField, verifyButton,
     _test: Object.freeze({ packLivery, peerPaint }) };
 })();

@@ -213,9 +213,9 @@ const LobbySettings = (function () {
     return out;
   }
 
-  // WEATHER / TIME_OF_DAY / DIFFICULTY / GRID stay module-local (normaliseSettings).
+  // WEATHER / TIME_OF_DAY / DIFFICULTY / GRID stay module-local (normaliseSettings); GRID_LABEL feeds raceRuleRows only.
   return {
-    GRID_LABEL, RULES, MAX_CIRCUIT_JSON, raceRuleRows, roomOnly,
+    RULES, MAX_CIRCUIT_JSON, raceRuleRows, roomOnly,
     own, customPicked, circuitPayload, installCircuit, releaseEphemeral, normaliseSettings,
   };
 })();
