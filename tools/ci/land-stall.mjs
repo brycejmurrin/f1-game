@@ -288,7 +288,8 @@ export function measure(opts = {}) {
   const statusPath = (sha) => `commits/${sha}/statuses?per_page=100`;
   const recentPath = RECENT_PULLS;
   // https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-workflow
-  const runPaths = ["queued", "in_progress"].map((s) => `actions/workflows/land.yml/runs?status=${s}&per_page=30`);
+  // in_progress first: the 30-run job cap below must never let queued runs crowd out a live screen (#11420 m2).
+  const runPaths = ["in_progress", "queued"].map((s) => `actions/workflows/land.yml/runs?status=${s}&per_page=30`);
   snap.prefetch([recentPath, ...runPaths, ...landing.map((p) => statusPath(p.head?.sha))]);
   const statuses = {};
   for (const p of landing) {

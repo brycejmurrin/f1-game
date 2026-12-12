@@ -714,6 +714,14 @@ test("single-branch output is unchanged: the same fetch, result keys and line; t
   assert.equal(missingRemoteRef({ err: "fatal: unable to access" }), "");
 });
 
+test("needsSyncSweep: five full pages of open PRs is a cut-off list, an error, never a partial sweep (#11420 m1)", () => {
+  const r = sweepRepo();
+  const pages = [];
+  const request = (p) => { if (!p.startsWith("pulls?state=open")) return { json: [] }; pages.push(p); return { json: Array.from({ length: 100 }, (_, i) => pullOf(pages.length * 1000 + i)) }; };
+  assert.deepEqual(needsSyncSweep([], { readGit: r.readGit(), request, allLand: true }), { ok: false, error: "open PRs unreadable: more than 5 pages of open PRs" });
+  assert.equal(pages.length, 5);
+});
+
 test("needsSyncSweep: --all-land sweeps every open PR that carries land; offline reads refs only (no fetch, no API)", () => {
   const r = sweepRepo();
   const pulls = [pullOf(101, { labels: [{ name: "land" }] }), pullOf(102), pullOf(103, { labels: ["land"] })];
