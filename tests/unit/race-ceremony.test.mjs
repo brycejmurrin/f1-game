@@ -268,3 +268,22 @@ test("a seek from the results sheet back into a beat hides #results (G332)", () 
     assert.equal(results.hidden, false);
   }
 });
+
+// #11263 D3: each beat owns one length; the ceremony backstop reads it, never a second literal.
+test("the ceremony backstop reads each beat's own length: ParcFerme.PARC_S, CooldownLap.WALL_S", () => {
+  const ctx = vm.createContext({
+    Math, console, Object, Array, Number, String, JSON, isFinite, parseFloat, parseInt,
+    Log: { info() {}, debug() {}, warn() {}, enabled() { return false; } },
+  });
+  for (const rel of ["js/race/parc-ferme.js", "js/race/cooldown-lap.js", "js/race/ceremony.js"]) {
+    vm.runInContext(src(rel), ctx, { filename: absSrc(rel) });
+  }
+  const R = vm.runInContext("RaceCeremony", ctx);
+  const parc = vm.runInContext("ParcFerme", ctx), cool = vm.runInContext("CooldownLap", ctx);
+  assert.ok(parc.PARC_S > 0 && cool.WALL_S > 0, "both beats export their length");
+  assert.equal(R.DUR.parcFerme, parc.PARC_S);
+  assert.equal(R.DUR.cooldown, cool.WALL_S);
+  // Without the beats loaded (the title-time shell) the backstop still has a length.
+  const { R: bare } = boot();
+  assert.ok(bare.DUR.parcFerme > 0 && bare.DUR.cooldown > 0);
+});

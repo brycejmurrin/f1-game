@@ -7,13 +7,16 @@
 var RaceCeremony = (function () {
   const PHASES = Object.freeze(["classified", "cooldown", "parcFerme", "podium", "results"]);
   const SEEKABLE = Object.freeze(["cooldown", "parcFerme", "podium", "results"]);
-  // Wall-clock auto-advance (seconds). Cooldown length is a feel default from
-  // the plan (45 s / one lap); parc fermé is a short beat. The podium beat owns
-  // its exit (RacePodium.PODIUM_S, "timer"); this clock is only a backstop
-  // PODIUM_GUARD_S past it, read at call time (podium-beat.js may load later, #7321).
-  const PODIUM_GUARD_S = 0.5, PODIUM_BARE_S = 6;   // BARE: no RacePodium loaded, a timer-only phase
+  // Wall-clock auto-advance (seconds). Each beat owns its length (CooldownLap.WALL_S,
+  // ParcFerme.PARC_S, RacePodium.PODIUM_S), read at call time (a beat may load later,
+  // #7321; one number per beat, #11263 D3). The podium clock is only a backstop
+  // PODIUM_GUARD_S past its own exit. BARE: the beat's module is not loaded.
+  const PODIUM_GUARD_S = 0.5, PODIUM_BARE_S = 6, COOLDOWN_BARE_S = 45, PARC_BARE_S = 8;
+  // An unloaded beat is a ReferenceError here, read as BARE.
+  const own = (mod, bare) => { let s = NaN; try { s = Number(mod()); } catch (_) { /* not loaded */ } return s > 0 ? s : bare; };
   const DUR = Object.freeze({
-    cooldown: 45, parcFerme: 8,
+    get cooldown() { return own(() => CooldownLap.WALL_S, COOLDOWN_BARE_S); },
+    get parcFerme() { return own(() => ParcFerme.PARC_S, PARC_BARE_S); },
     get podium() {
       const s = typeof RacePodium !== "undefined" ? Number(RacePodium.PODIUM_S) : NaN;
       return s > 0 ? s + PODIUM_GUARD_S : PODIUM_BARE_S;

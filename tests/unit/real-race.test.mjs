@@ -1343,3 +1343,43 @@ test("a driven real race judges the human car on the two-compound rule; an AI ca
     assert.ok(aiClean.every((code) => !G.cars.find((c) => c.code === code).dsq), "no AI puppet is judged on its simulated tyre log");
   } finally { g.close(); }
 });
+
+// #11263 D2: WATCH's onTimeline runs every frame. Its scans read recorded times only,
+// so a frame inside the same span between breakpoints reuses the last scan; leaving it rescans.
+test("WATCH timeline: 60 frames at 1/60 s inside one span scan the field once; a seek out rescans", () => {
+  const { R, script, Teams, ctx } = load();
+  let onTimeline = null;
+  ctx.RealReplay = { create: () => ({ start: (o) => { onTimeline = o.onTimeline; return true; }, stop() {}, tick() {}, status: () => null, owns: () => false }) };
+  const { G, calls } = makeG(Teams, makeCars(Teams, "ferrari:0"));
+  const rr = R.create(G);
+  assert.ok(rr.stage(script, { seat: "LEC", watch: true, traces: {} }), "staged as a WATCH");
+  G.state = "count"; rr.update(1 / 60);
+  assert.equal(typeof onTimeline, "function", "the replay got the timeline hook");
+  // Every recorded time the scan compares T with: lap starts and caution bounds.
+  const edges = [];
+  for (const d of script.drivers) for (const v of d.lapStart || []) if (v != null) edges.push(v);
+  for (const w of script.cautions || []) for (const v of [w.tFrom, w.tTo]) if (v != null) edges.push(v);
+  edges.sort((a, b) => a - b);
+  let T0 = null;
+  for (let i = 1; i < edges.length && T0 == null; i++) if (edges[i] - edges[i - 1] > 2 && edges[i - 1] > 0) T0 = edges[i - 1] + 0.5;
+  assert.ok(T0 != null, "the fixture has a 2 s span with no breakpoint");
+  const scans = () => rr.status().watchScans;
+  const n0 = scans();
+  onTimeline(T0);
+  assert.equal(scans(), n0 + 1, "the first frame scans");
+  for (let k = 1; k <= 60; k++) onTimeline(T0 + k / 60);
+  assert.equal(scans(), n0 + 1, "inside one span: no rescan across 60 frames");
+  const applies = calls.filter((c) => c[0] === "apply").length;
+  onTimeline(edges[0] - 1);   // a seek back before the first recorded time
+  assert.equal(scans(), n0 + 2, "a seek out of the span rescans");
+  onTimeline(T0);
+  assert.equal(scans(), n0 + 3, "and back");
+  assert.ok(calls.filter((c) => c[0] === "apply").length >= applies, "caution writes stay change-guarded");
+  // The cache changes no answer: a frame-by-frame walk matches a cold scan at each sampled T.
+  const pick = () => { const st = rr.status(); return JSON.stringify([st.caution, st.weather, st.cars.map((c) => c.tyre + ":" + c.pitStops)]); };
+  const last = edges[edges.length - 1], walk = [];
+  const step = (last - edges[0]) / 3000;
+  for (let T = edges[0] - 1; T < last + 5; T += step) { onTimeline(T); walk.push([T, pick()]); }
+  for (let i = 0; i < walk.length; i += 97) { onTimeline(-1e9); onTimeline(walk[i][0]); assert.equal(pick(), walk[i][1], "T=" + walk[i][0]); }
+  rr.stop();
+});

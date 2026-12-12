@@ -61,3 +61,38 @@ test("TvGraphics.diff takes an explicit holder over per-car flags", () => {
   assert.deepEqual(JSON.parse(JSON.stringify(next.fastest)), { code: "LEC" });
   assert.equal(ctx.TvGraphics.diff(next.snapshot, ranked, "LEC").fastest, null, "a held record is not news again");
 });
+
+// #11263 D1: an unchanged 0.25 s tick writes no DOM; an off profile resets once, not every frame.
+function spyWrites(el, keys) {
+  const n = { count: 0 };
+  for (const k of keys) {
+    let v = el[k];
+    Object.defineProperty(el, k, { configurable: true, get: () => v, set: (x) => { n.count++; v = x; } });
+  }
+  return n;
+}
+
+test("TvGraphics writes text only on change: 20 unchanged ticks set textContent 0 times after the first", () => {
+  const { ctx, dom } = boot();
+  const G = { hudPrefs: { hudProfile: "broadcast" }, state: "race", raceT: 0,
+    ranked: [{ code: "LEC", pos: 1, prog: 3000, speed: 60, best: 80 }, { code: "NOR", pos: 2, prog: 2990, speed: 60, best: 81 }] };
+  const tv = ctx.TvGraphics.create(G, dom.document.body, {});
+  tv.tick(0.3, true);
+  const host = tv.element();
+  const els = ["#tvg-lower", ".tvg-battle", "#tvg-fastest"].map((s) => host.querySelector(s) || dom.document.querySelector(s));
+  assert.ok(els.every(Boolean), "the three graphics are mounted");
+  const text = els.map((el) => spyWrites(el, ["textContent"]));
+  const flags = els.map((el) => spyWrites(el, ["hidden"]));
+  for (let i = 0; i < 20; i++) tv.tick(0.3);
+  assert.equal(text.reduce((a, n) => a + n.count, 0), 0, "no textContent set across 20 unchanged ticks");
+  assert.equal(flags.reduce((a, n) => a + n.count, 0), 0, "no hidden flag set across 20 unchanged ticks");
+  G.hudPrefs.hudProfile = "standard";
+  tv.tick(0.016);
+  const afterOff = flags.reduce((a, n) => a + n.count, 0);
+  for (let i = 0; i < 20; i++) tv.tick(0.016);
+  assert.equal(flags.reduce((a, n) => a + n.count, 0), afterOff, "profile off: reset runs once, not every frame");
+  G.hudPrefs.hudProfile = "broadcast";
+  tv.tick(0.3, true);
+  assert.equal(tv.status().on, true, "back on after the idle reset");
+  tv.stop();
+});

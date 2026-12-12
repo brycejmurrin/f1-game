@@ -196,7 +196,7 @@ var CooldownLap = (function () {
   }
 
   return {
-    SKIP_LABEL, TAP_MIN_CSS_PX,
+    SKIP_LABEL, TAP_MIN_CSS_PX, WALL_S,
     sessionEligible, playerCanDrive, exitReason, skipTargetOk, create,
   };
 })();
