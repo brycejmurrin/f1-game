@@ -512,8 +512,11 @@ test("hudEstimateMs (#2673): tracks measured cost and scales with cells; the kil
 });
 
 // The discovery byte budget: 55,000 → 47,000 (#9419, 2026-12-08: 54,993 → 46,152 B when the 13 tree routes behind
-// apex_verify / apex_evidence / apex_harness_* left tools/list). Ratchet it down, never up past a measured need.
-const LIST_BUDGET = 47000;
+// apex_verify / apex_evidence / apex_harness_* left tools/list) → 30,000 (#11184, 2026-12-12: 46,539 → 29,338 B
+// when the seven capture routes, outputSchema, the title prefix and default hints left). Ratchet it down, never up
+// past a measured need.
+const LIST_BUDGET = 30000;
+const CAPTURE_ROUTES = ["apex_shot", "apex_shot_survey", "apex_capture_set", "apex_hud_mock", "apex_hud_shot", "apex_hud_survey", "apex_ui_shot"];
 
 test("#9419: tree routes leave tools/list but still resolve by name, through their router, and in apex_help", () => {
   const legacy = ["apex_pick_tests", "apex_select_specs", "apex_unit_test", "apex_bump_cache_check", "apex_verify_change_fast",
@@ -535,10 +538,15 @@ test("#9419: tree routes leave tools/list but still resolve by name, through the
     assert.ok(!listed.has(name), `${name} is not listed`);
     assert.ok(all.has(name), `${name} is published with includeRoutes`);
   }
-  // Capture routes stay listed: the browser-guard hook matches their names, not apex_capture.
+  // #11184: the capture routes leave too (the browser-guard matcher names apex_capture since #9953); routers stay.
+  for (const name of CAPTURE_ROUTES) {
+    assert.ok(!listed.has(name), `${name} is not listed`);
+    assert.ok(all.has(name), `${name} is published with includeRoutes`);
+  }
   for (const name of ["apex_verify", "apex_evidence", "apex_harness_control", "apex_harness_sessions", "apex_harness_auth", "apex_capture",
-    "apex_shot", "apex_hud_mock", "apex_capture_set", "apex_job_start", "output_read"].filter((n) => all.has(n))) assert.ok(listed.has(name), `${name} stays listed`);
-  assert.equal(all.size - listed.size, legacy.length);
+    "apex_job_start", "output_read"].filter((n) => all.has(n))) assert.ok(listed.has(name), `${name} stays listed`);
+  assert.equal(all.size - listed.size, legacy.length + CAPTURE_ROUTES.length);
+  assert.equal(listed.size, 31, "31 here; the output gateway adds output_read for 32");
   assert.deepEqual(by("help").result.structuredContent.tools.filter((n) => legacy.includes(n)).sort(), [...legacy].sort(), "apex_help still names every route");
   for (const name of ["apex_pick_tests", "apex_select_specs", "apex_bump_cache_check", "apex_verify_change_fast"]) {
     const body = by(`call:${name}`).result.structuredContent;
@@ -548,23 +556,52 @@ test("#9419: tree routes leave tools/list but still resolve by name, through the
   assert.equal(by("router").result.structuredContent.ok, true, "the router reaches the same route");
   const instructions = by("init").result.instructions;
   const words = new Set(instructions.split(/[^\w]+/));
-  assert.deepEqual(legacy.filter((name) => words.has(name)), [], "instructions do not route to an unlisted name");
+  assert.deepEqual([...legacy, ...CAPTURE_ROUTES].filter((name) => words.has(name)), [], "instructions do not route to an unlisted name");
   // 3,242 → 2,134 chars (#9419): the map names routers and their modes, not the routes behind them.
   assert.ok(instructions.length <= 2300, `instructions are ${instructions.length} chars`);
+});
+
+test("#11184: each unlisted capture route still runs by name and through apex_capture", () => {
+  const modes = { apex_shot: "track_frame", apex_shot_survey: "track_survey", apex_capture_set: "capture_set", apex_hud_mock: "hud_mock",
+    apex_hud_shot: "hud_frame", apex_hud_survey: "hud_survey", apex_ui_shot: "menu_frame" };
+  const args = { apex_shot_survey: { track: "spa" }, apex_ui_shot: { screen: "title" } };
+  assert.deepEqual(Object.keys(modes).sort(), [...CAPTURE_ROUTES].sort());
+  const out = rpc(Object.entries(modes).flatMap(([name, mode]) => [
+    { jsonrpc: "2.0", id: `name:${name}`, method: "tools/call", params: { name, arguments: { dryRun: true, ...args[name] } } },
+    { jsonrpc: "2.0", id: `router:${name}`, method: "tools/call", params: { name: "apex_capture", arguments: { mode, dryRun: true, ...args[name] } } },
+  ]));
+  for (const name of Object.keys(modes)) {
+    const byName = out.find((m) => m.id === `name:${name}`).result.structuredContent;
+    const routed = out.find((m) => m.id === `router:${name}`).result.structuredContent;
+    assert.notEqual(byName.error, "unknown_tool", `${name} resolves by name`);
+    assert.equal(routed.ok, byName.ok, `${name}: the router reaches the same route (${JSON.stringify(routed).slice(0, 160)})`);
+    assert.equal(routed.error, byName.error, name);
+    if (name !== "apex_capture_set") assert.equal(byName.ok, true, `${name} dry-runs: ${JSON.stringify(byName).slice(0, 200)}`);
+    if (byName.argv) assert.deepEqual(routed.argv?.slice(0, 2), byName.argv.slice(0, 2), `${name} runs the same CLI`);
+  }
 });
 
 test("tools/list stays compact and apex_help returns the full text it shortens", () => {
   const out = rpc([
     { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} },
     { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "apex_help", arguments: { tool: "apex_shot_survey" } } },
+    { jsonrpc: "2.0", id: 4, method: "tools/list", params: { includeRoutes: true } },
     { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "apex_help", arguments: { tool: "apex_nope" } } },
   ]);
   const listed = out.find((m) => m.id === 1).result;
   assert.ok(JSON.stringify(listed).length < LIST_BUDGET, `tools/list is ${JSON.stringify(listed).length} bytes`);
   const help = listed.tools.find((t) => t.name === "apex_help");
   assert.equal(help.annotations.readOnlyHint, true);
-  assert.ok(help.outputSchema && help.outputSchema.type === "object");
-  const short = listed.tools.find((t) => t.name === "apex_shot_survey");
+  // #11184: the compact listing publishes no outputSchema, no "Apex 26 · " title and no default-valued hint.
+  for (const t of listed.tools) {
+    assert.equal(t.outputSchema, undefined, `${t.name} lists no outputSchema`);
+    assert.doesNotMatch(t.title, /Apex 26/, `${t.name} title`);
+    for (const [k, v] of Object.entries({ readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true })) {
+      assert.notEqual(t.annotations?.[k], v, `${t.name} drops default ${k}`);
+    }
+  }
+  // apex_shot_survey is an unlisted route since #11184; its compact form is still what includeRoutes publishes.
+  const short = out.find((m) => m.id === 4).result.tools.find((t) => t.name === "apex_shot_survey");
   const full = out.find((m) => m.id === 2).result.structuredContent;
   assert.equal(full.ok, true);
   assert.ok(full.description.length > short.description.length, "help carries the uncompacted description");
@@ -1050,7 +1087,7 @@ test("the server instructions name every tool in the table, and a tool the prose
     { jsonrpc: "2.0", id: 2, method: "tools/list" }]);
   const instructions = out.find((m) => m.id === 1).result.instructions;
   const names = out.find((m) => m.id === 2).result.tools.map((t) => t.name).filter((n) => n.startsWith("apex_"));
-  assert.ok(names.length >= 34, names.join(","));
+  assert.ok(names.length >= 31, names.join(",")); // 31 listed since #11184 (capture routes unlisted)
   const missing = names.filter((n) => !new RegExp(`\\b${n}\\b`).test(instructions));
   assert.deepEqual(missing, [], "every registered apex_* tool appears in the instructions");
   assert.ok(instructions.length <= 4096, `Claude Code keeps 4,096 chars of instructions (got ${instructions.length})`);
