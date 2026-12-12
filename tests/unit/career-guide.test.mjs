@@ -27,16 +27,16 @@ import { screensStub } from "../helpers/screens-stub.mjs";
 
 const src = (p) => read(p).replace(/^const\b/gm, "var");
 
-// The fingerprints of the un-carved guide (deploy tip e6554b99).
+// The fingerprints of the guide (un-carved at deploy tip e6554b99; #11282 H2 dropped "all six slots").
 const EXPECTED = {
-  driver: "0f2f2875844d68ee7fde2549a99a0b3bd7a34a3c88d8f171c141a5062d3ec6c6",
-  myteam: "719f85cd242dbb1e72e298d0aeb26eea4c96951d0d5f06e46f26515bc7db6c3b",
+  driver: "6ccb0c9a8b6b41ec85d470de1c10636d855f8f61361e4f0309ca8ce5801a4eed",
+  myteam: "edb3c4aea46a1ad9cb9d7ee83198b2a4e7585f08e16a925950d6f6d987920b79",
   cards: "c69f28a5d4ad9cd28d6bfc751a56db2bc53cfdc1dae33b50a3565de0abb0d53e",
 };
 
-function careerStub() {
+function careerStub(slots = 3) {
   const C = {
-    SLOTS: 3, FLAVOURS: ["driver", "myteam"], OBJ_BONUS: 150, RESEARCH_MULT: 3,
+    SLOTS: slots, FLAVOURS: ["driver", "myteam"], OBJ_BONUS: 150, RESEARCH_MULT: 3,
     FACILITY_MAX: 8, FACILITY_DISCOUNT_MAX: 0.4,
     PRIZE: [900, 700, 560], START_MONEY: { driver: 1200, myteam: 2000 },
     SPONSOR_KINDS: [{ pay: 400 }, { pay: 650 }, { pay: 900 }],
@@ -55,7 +55,7 @@ function careerStub() {
   return C;
 }
 
-function loadScreen() {
+function loadScreen(slots) {
   const dom = makeDom({ tagFor: (id) => (/^(cr-back|cr-go|cr-garage|co-back|ch-back|cg-back)$/.test(id) ? "button" : "div") });
   const G = {
     $: (id) => dom.byId(id), els: { overlay: dom.byId("overlay") },
@@ -74,7 +74,7 @@ function loadScreen() {
     GameAudio: { uiTick() {}, uiSelect() {}, uiReject() {}, init() {} },
     ScrollFade: { refresh() {} },
     GameStore: { hexToRgb: () => [0.1, 0.2, 0.3], rgbToHex: () => "#112233", seasonDriverId: (t, i) => t + ":" + i },
-    Career: careerStub(),
+    Career: careerStub(slots),
     Teams: { LIST: [], byId: () => null, POINTS: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1], isReal: () => false },
     DriverRatings: { get: () => ({ pace: 70 }), AXES: ["pace", "craft", "awareness", "defence", "consistency"] },
     Parts: { CATALOG: [], getCost: () => 0 },
@@ -135,4 +135,15 @@ test("both modes-screen guide cards keep their copy and ids", () => {
   assert.equal(cta("cr-guide-driver"), "HOW CAREER WORKS");
   assert.equal(cta("cr-guide-myteam"), "HOW MY TEAM WORKS");
   check("cards", cards);
+});
+
+// #11282 H2: no slot count is typed into the guide; with SLOTS stubbed to 4 the copy says 8, never "six".
+test("the guide reads the slot count from Career, never a literal", () => {
+  for (const flavour of ["driver", "myteam"]) {
+    const { dom, ui } = loadScreen(4);
+    ui.openGuide(flavour);
+    const lines = serialise(dom.byId("cg-body"));
+    assert.deepEqual(lines.filter((l) => /\bsix\b/i.test(l)), [], `${flavour} guide hard-codes "six"`);
+    assert.ok(lines.some((l) => l.endsWith('"4 for this mode, 8 in all"')), `${flavour} guide states the stubbed count`);
+  }
 });
