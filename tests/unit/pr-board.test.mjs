@@ -816,3 +816,26 @@ test("pr-snapshot L8: openPrs carries truncated when every page it reads is full
   assert.equal(short.truncated, undefined, "a short last page is the whole list");
   assert.equal(short.json.length, 103);
 });
+
+test("checkRuns pages until a short page: 127 runs on one head are all read (#10647)", async () => {
+  const { createSnapshot } = await import("../../tools/lib/pr-snapshot.mjs");
+  const runs = Array.from({ length: 127 }, (_, i) => ({ id: i + 1, name: `job ${i + 1}` }));
+  const calls = [];
+  const request = (qs) => {
+    calls.push(qs);
+    const page = Number(/&page=(\d+)/.exec(qs)?.[1] || 1);
+    return { json: { total_count: runs.length, check_runs: runs.slice((page - 1) * 100, page * 100) } };
+  };
+  const r = createSnapshot({ request }).checkRuns(SHA(1));
+  assert.equal(r.json.check_runs.length, 127);
+  assert.equal(r.json.check_runs.at(-1).id, 127);
+  assert.equal(calls.length, 2);
+  assert.ok(calls[1].endsWith("&page=2"));
+});
+
+test("checkRuns: an error on a later page is the answer, not a short list (#10647)", async () => {
+  const { createSnapshot } = await import("../../tools/lib/pr-snapshot.mjs");
+  const request = (qs) => /&page=2/.test(qs) ? { error: "HTTP 502" }
+    : { json: { check_runs: Array.from({ length: 100 }, (_, i) => ({ id: i })) } };
+  assert.deepEqual(createSnapshot({ request }).checkRuns(SHA(1)), { error: "HTTP 502" });
+});

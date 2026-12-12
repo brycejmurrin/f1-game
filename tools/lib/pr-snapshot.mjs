@@ -47,6 +47,8 @@ export const CACHE_MAX = 600;
 export const CACHE_MAX_BYTES = 24 << 20;
 /** Pages of 100 that openPrs() reads before it reports `truncated`. */
 export const OPEN_PR_PAGES = 5;
+/** Pages of 100 that checkRuns() reads before it reports `truncated` (GitHub caps a suite listing at 1,000). */
+export const CHECK_RUN_PAGES = 10;
 /** Concurrent GETs in one prefetch round. */
 export const POOL = 6;
 
@@ -237,7 +239,19 @@ export function createSnapshot(opts = {}) {
     }
     return { json: all };
   }
-  const checkRuns = (sha) => get(paths.checkRuns(sha));
+  /** Every check run on one sha: paged until a short page (#10647: a head with 127 runs lost 27 on one page).
+   *  Page 1 keeps paths.checkRuns' key, so a prefetch still answers it. */
+  function checkRuns(sha) {
+    const all = [];
+    for (let page = 1; page <= CHECK_RUN_PAGES; page++) {
+      const r = get(page === 1 ? paths.checkRuns(sha) : `${paths.checkRuns(sha)}&page=${page}`);
+      if (r.error) return { error: r.error };
+      const batch = r.json?.check_runs || [];
+      all.push(...batch);
+      if (batch.length < 100) return { json: { ...r.json, check_runs: all } };
+    }
+    return { json: { total_count: all.length, check_runs: all }, truncated: true };
+  }
   /** ci.yml runs on one head sha. */
   const ciRuns = (sha) => get(paths.ciRuns(sha));
   /** Every workflow's runs on one head sha (session-status). */
