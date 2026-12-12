@@ -887,10 +887,16 @@ test("RENDERER label names the live backend when WEBGPU fell back to GLX", () =>
   const a = bootPicker({ ls: { "apex26.gfxBackend": "webgpu" }, ss: { "apex26.gfxBound": "webgl2" }, gpu: {} });
   const sel = a.byId["pm-renderer"];
   assert.equal(sel.value, "webgpu", "the preference is still the player's pick");
-  assert.equal(sel.options[2].textContent, "WEBGPU (WEBGL2)", "the live backend is named beside it");
-  assert.equal(sel.options[0].textContent, "WEBGL2", "only the fallen-back pick carries the suffix");
+  // #11127: the option carries the bare name (the 8rem select clipped "THREE.JS (");
+  // the live backend is named on the hint line under the row.
+  assert.equal(sel.options[2].textContent, "WEBGPU", "the option keeps the bare pick name");
+  const hint = a.byId["pm-renderer-live"];
+  assert.ok(hint && !hint.hidden, "the live-backend hint line is shown on a fallback");
+  assert.equal(hint.textContent, "Drawing with WEBGL2: WEBGPU is your pick but is not running.", "the hint names the live backend and the pick");
+  assert.equal(sel.options[0].textContent, "WEBGL2", "no option carries a suffix");
   const b = bootPicker({ ls: { "apex26.gfxBackend": "webgpu" }, gpu: {} });
   assert.equal(b.byId["pm-renderer"].options[2].textContent, "WEBGPU", "no fallback, no suffix");
+  assert.equal(b.byId["pm-renderer-live"].hidden, true, "no fallback, no hint line");
   assert.ok(a.winListeners.includes("apex-gfx-live"), "the label repaints when the backend announces itself");
 });
 
@@ -2459,8 +2465,10 @@ test("a STORED pick whose files left the tree is labelled (WEBGL2), not left cla
   for (const stale of ["three", "webgpu"]) {
     const a = bootPicker({ ls: { "apex26.gfxBackend": stale }, gpu: {}, deferred: {} });
     const sel = a.byId["pm-renderer"];
-    const label = sel.options.find((o) => o.value === stale).textContent;
-    assert.match(label, /\(WEBGL2\)/, `a stored ${stale} pick painted no fallback marker`);
+    assert.equal(sel.options.find((o) => o.value === stale).textContent, stale === "three" ? "THREE.JS" : "WEBGPU");
+    const hint = a.byId["pm-renderer-live"];
+    assert.ok(hint && !hint.hidden, `a stored ${stale} pick showed no fallback hint`);
+    assert.equal(hint.textContent.slice(0, 20), "Drawing with WEBGL2:", `a stored ${stale} pick painted no fallback marker`);
     assert.equal(a.ls.getItem("apex26.gfxBackend"), stale,
       "the stored pick must SURVIVE — it is what a re-attach restores");
   }
@@ -2469,6 +2477,7 @@ test("a STORED pick whose files left the tree is labelled (WEBGL2), not left cla
   const ok = bootPicker({ ls: { "apex26.gfxBackend": "three" }, gpu: {} });
   const okSel = ok.byId["pm-renderer"];
   assert.doesNotMatch(okSel.options.find((o) => o.value === "three").textContent, /\(WEBGL2\)/);
+  assert.equal(ok.byId["pm-renderer-live"].hidden, true, "a bindable pick shows no fallback hint");
 });
 
 test("the metrics panel reports what is DRAWING, not what is stored", () => {
@@ -2495,8 +2504,9 @@ test("the metrics panel reports what is DRAWING, not what is stored", () => {
     glx: { __tlx: { backendState: () => ({ api: "webgl2" }) } },
   });
   assert.equal(tlx.G.liveBackend(), "three", "the TLX seam overrides a mismatched stored pick");
-  assert.equal(tlx.byId["pm-renderer"].options[2].textContent, "WEBGPU (THREE.JS)",
-    "the picker names the renderer actually bound beside the stored pick");
+  assert.equal(tlx.byId["pm-renderer"].options[2].textContent, "WEBGPU", "the option keeps the bare pick name (#11127)");
+  assert.equal(tlx.byId["pm-renderer-live"].textContent, "Drawing with THREE.JS: WEBGPU is your pick but is not running.",
+    "the hint line names the renderer actually bound beside the stored pick");
 });
 
 test("boot and picker normalize invalid renderer preferences to WEBGL2", () => {
@@ -8132,3 +8142,13 @@ for (const scenario of ["scope-rejection", "diagnostics-rejection", "validation"
     }
   });
 }
+
+test("#11127 RENDERER options stay <= 12 chars; the fallback is a hint line, not a suffix", () => {
+  // The Settings select floor is 8rem (~120px at 852x393): "THREE.JS (WEBGL2)" clipped to "THREE.JS (".
+  for (const stored of ["webgl2", "three", "webgpu"]) {
+    const a = bootPicker({ ls: { "apex26.gfxBackend": stored }, gpu: {}, deferred: {} });
+    for (const o of a.byId["pm-renderer"].options) {
+      assert.ok(o.textContent.length <= 12, `option "${o.textContent}" is over 12 chars and clips in the 8rem select`);
+    }
+  }
+});
