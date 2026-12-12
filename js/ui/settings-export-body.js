@@ -953,7 +953,7 @@ function create(G) {
           ? " Preferences are saved and apply after a reload; retry to save the rest."
           : r.failed && reloadNeeded ? " Reload to use saved changes, or retry to save the rest." : ""), r.applied > 0 && (!r.failed || reloadNeeded));
         // A career stop on a changed slot is no storage fault (#11464 U2).
-        if (r.failed) { flash(b, label, `${settingsFile ? "COULD NOT SAVE" : r.reason === "conflict" ? "DESTINATION CHANGED" : "STORAGE FULL"} —${r.failed} NOT SAVED${prefsLanded ? "; PREFERENCES SAVED, RELOAD TO APPLY" : ""}`, prefsLanded ? 6000 : 3200); return; }
+        if (r.failed) { flash(b, label, `${settingsFile ? "COULD NOT SAVE" : r.reason === "conflict" ? "DESTINATION CHANGED" : "STORAGE FULL"} — ${r.failed} NOT SAVED${prefsLanded ? "; PREFERENCES SAVED, RELOAD TO APPLY" : ""}`, prefsLanded ? 6000 : 3200); return; }
         if (!r.applied) { flash(b, label, `NO CHANGES${r.skipped ? ` — ${r.skipped} SKIPPED` : ""}`, 2200); return; }
         if (settingsFile && !reloadNeeded) { flash(b, label, `${r.applied} APPLIED`, 3200); return; }
         // A reload is the honest way to apply this: half these values are read
