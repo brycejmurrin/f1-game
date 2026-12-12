@@ -138,6 +138,8 @@ const DataStandings = (function () {
         wrap.appendChild(constructorRows(t.cons, t.drivers, tag));
         // Last season's final table stands in until the opener: re-ask soon (hunt #5694 B5).
         if (t.year != null) wrap.nextFlipAt = Date.now() + 30 * 60 * 1000;
+        // This year's table goes stale at New Year: rebuild at the next local 1 Jan (#11370 D3).
+        else wrap.nextFlipAt = new Date(new Date().getFullYear() + 1, 0, 1).getTime();
         return wrap;
       });
     }

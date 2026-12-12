@@ -197,3 +197,28 @@ test("DataTabUtils.teamShade: near-black with a color2 swaps, everything else pa
   const live = fs.readFileSync(path.join(ROOT, "js/data/live.js"), "utf8");
   assert.match(live, /DataTabUtils\.teamShade\(DataTabUtils\.driverColor\(/, "LIVE's chip colour goes through teamShade");
 });
+
+// #11370 D3: this year's table built on 31 Dec must not be reused past New Year (hub.js reuses a node
+// for MAX_AGE.standings unless now >= node.nextFlipAt), so the current-year node flips at 1 Jan local.
+test("a current-year standings node built on New Year's Eve flips at 1 Jan 00:00 local", async () => {
+  const RealDate = Date;
+  const eve = new RealDate(2026, 11, 31, 23, 30).getTime();
+  class FakeDate extends RealDate {
+    constructor(...a) { if (a.length) super(...a); else super(eve); }
+    static now() { return eve; }
+  }
+  const dom = makeDom();
+  const sb = { Math, Array, Object, Number, String, Promise, console, Date: FakeDate, document: dom.document,
+    F1API: { driverStandings: () => Promise.resolve(DRIVERS), constructorStandings: () => Promise.resolve([]) } };
+  sb.window = sb;
+  const ctx = vm.createContext(sb);
+  seedDom(ctx);
+  vm.runInContext(UTILS, ctx, { filename: absSrc("js/data/tab-utils.js") });
+  vm.runInContext(SRC, ctx, { filename: absSrc("js/data/standings.js") });
+  const el = vm.runInContext("Dom.el", ctx);
+  const wrap = await vm.runInContext("DataStandings", ctx).create({ el, findTeam: () => null,
+    emptyMsg: (t) => el("div", "dh-empty", t), teamChip: (c) => el("span", "dh-codechip", c || "—"),
+    cssColor: () => "#000" }).loadStandings();
+  assert.equal(wrap.nextFlipAt, new RealDate(2027, 0, 1).getTime());
+  assert.ok(wrap.nextFlipAt - eve <= 30 * 60 * 1000, "reused for at most the half hour to midnight");
+});

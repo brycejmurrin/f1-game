@@ -118,9 +118,13 @@ const F1Transport = (function () {
     const MEM_MAX = 4;
     const memCache = new Map();           // URL -> {t, data}, insertion order = LRU order
     // Each stale-cache serve (refetch failed, older copy returned) is logged as
-    // {seq, t} so a tab can stamp its footnote with the copy's age (#2190).
-    let staleSeq = 0;
+    // {born, t} so a tab can stamp its footnote with the copy's age (#2190).
+    // `born` is the newest request() call that awaited that answer, so a serve
+    // to a request started before a tab's mark (a LIVE refresh still in flight
+    // after its tab was left) never stamps that tab offline (#11370 D2).
+    let reqSeq = 0;
     const staleLog = [];
+    const flightStale = new Map();        // flightKey -> {born, entry}: who awaits it, its staleLog row once served
 
     // Cached payloads serialize as {"t":<ms>,"data":…} — t first — so sweeps can
     // read the timestamp with a prefix match instead of JSON.parsing every
@@ -379,6 +383,7 @@ const F1Transport = (function () {
 
     function request(url, ttl, options) {
       const myGen = netGen;
+      const born = ++reqSeq;
       const lane = url.indexOf(OPENF1) === 0 ? openF1Lane : otherLane;
       // false bypasses both tiers; "memory" keeps TTL/stale reuse but skips
       // disk writes. Existing disk entries may still satisfy either cached tier.
@@ -400,7 +405,13 @@ const F1Transport = (function () {
       // attach to the cancelled Promise from the closed hub.
       const flightKey = myGen + "|" + cachePolicy + "|" + url;
       const shared = inFlight.get(flightKey);
-      if (shared) return shared;
+      if (shared) {
+        // A joiner awaits the same answer: a stale serve counts for its load too.
+        const rec = flightStale.get(flightKey);
+        if (rec) { rec.born = born; if (rec.entry) rec.entry.born = born; }
+        return shared;
+      }
+      const rec = { born, entry: null };
 
       // Only capacity/start reservations are serialized. Each attempt owns its
       // body until settlement, with at most MAX_ACTIVE bodies per provider.
@@ -478,7 +489,8 @@ const F1Transport = (function () {
           const status = err && err.status;
           if (hit && status !== 401 && status !== 403) {
             warnFetchFail(name, "stale");
-            staleLog.push({ seq: ++staleSeq, t: hit.t });
+            rec.entry = { born: rec.born, t: hit.t };
+            staleLog.push(rec.entry);
             if (staleLog.length > 64) staleLog.shift();
             return hit.data;
           }
@@ -487,8 +499,9 @@ const F1Transport = (function () {
         });
 
       inFlight.set(flightKey, job);
+      flightStale.set(flightKey, rec);
       const forget = function () {
-        if (inFlight.get(flightKey) === job) inFlight.delete(flightKey);
+        if (inFlight.get(flightKey) === job) { inFlight.delete(flightKey); flightStale.delete(flightKey); }
       };
       job.then(forget, forget);
       return job;
@@ -502,6 +515,7 @@ const F1Transport = (function () {
       // A reopen must create fresh work immediately, even while the aborted
       // Promise is still unwinding through fetch/queue cleanup.
       inFlight.clear();
+      flightStale.clear();
       pendingWaits.forEach(function (cancel) { cancel(); });
       const aborted = effects.cancelAll();
       if (aborted) effects.info("api cancelAll aborted " + aborted);
@@ -510,11 +524,12 @@ const F1Transport = (function () {
 
     // staleMark() before a load, staleSince(mark) after it: the oldest
     // stale-copy time served in between, or null when every answer was fresh.
-    function staleMark() { return staleSeq; }
+    // The mark is a request() birth number: only requests started after it count.
+    function staleMark() { return reqSeq; }
     function staleSince(mark) {
       let t = null;
       for (let i = 0; i < staleLog.length; i++) {
-        if (staleLog[i].seq > mark && (t === null || staleLog[i].t < t)) t = staleLog[i].t;
+        if (staleLog[i].born > mark && (t === null || staleLog[i].t < t)) t = staleLog[i].t;
       }
       return t;
     }
