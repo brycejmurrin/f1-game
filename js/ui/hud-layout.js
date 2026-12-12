@@ -215,11 +215,15 @@ const HudLayout = (function () {
     return out;
   }
   const normProf = (v, pn) => Object.fromEntries(SETS.map((sn) => [sn, normSet(v && v[sn], sn, pn)]));
+  // #11314 H4: "4" is v4. A NEWER blob (v > 4, a rollback) reads as shipped and is never overwritten; an older one is replaced.
+  const isV4 = (raw) => raw?.v === 4 || raw?.v === "4", isFuture = (raw) => Number(raw?.v) > 4;
+  let warned = false;
+  const warnBlob = (raw) => { if (!warned && typeof Log !== "undefined") Log.warn("ui", "HUD layout: stored version " + JSON.stringify(raw?.v) + (isFuture(raw) ? " is newer than v4; kept, edits are not saved" : " is not v4; reset to shipped on the next save")); warned = true; };
   /** Decode explicit placements from the current schema. */
   function migrate(raw) {
-    const r = raw && typeof raw === "object" ? raw : {};
+    const r = isV4(raw) ? raw : {};
     const out = {};
-    for (const pn of PROFILES) out[pn] = normProf(r.v === 4 ? r[pn] : null, pn);
+    for (const pn of PROFILES) out[pn] = normProf(r[pn], pn);
     return out;
   }
   /** The STORED differences per style and camera set. */
@@ -229,7 +233,9 @@ const HudLayout = (function () {
   function rawLayout() {
     const raw = store ? store.get(KEY, null) : null;
     if (draft && raw !== draftBase) draft = null;
-    return draft || (raw?.v === 4 ? raw : { v: 4, standard: phoneStandard() });
+    if (draft) return draft;
+    if (raw != null && !isV4(raw)) warnBlob(raw);
+    return !isV4(raw) ? { v: 4, standard: phoneStandard() } : raw.v === 4 ? raw : { ...raw, v: 4 };
   }
   function islandSlot() {
     const side = doc?.body?.getAttribute?.("data-hud-edit-island") ?? doc?.documentElement?.getAttribute?.("data-hud-island");
@@ -265,6 +271,8 @@ const HudLayout = (function () {
     return Object.fromEntries(SETS.map((sn) => [sn, effective(st, sn, p)]));
   }
   function persist(out) {
+    const cur = store ? store.get(KEY, null) : null;
+    if (isFuture(cur)) return warnBlob(cur);
     const st = migrate(out);
     const atFactory = !out.byIsland && PROFILES.every(pn => SETS.every(sn => matchesFactory(st[pn][sn], pn, sn)));
     if (store) SettingRow.saveDelta(store, KEY, out, atFactory);
@@ -272,8 +280,13 @@ const HudLayout = (function () {
   function save(st, live, sn, pn) {
     const raw = rawLayout(), side = islandSlot(), out = { v: 4, ...raw };
     if (side) {
-      const bank = raw.byIsland?.[side];
-      out.byIsland = { ...raw.byIsland, [side]: { ...bank, [pn]: { ...bank?.[pn], [sn]: normSet(st[pn][sn], sn, pn) } } };
+      const own = normSet(st[pn][sn], sn, pn), bank = { ...raw.byIsland?.[side] }, prof = bank[pn] = { ...bank[pn], [sn]: own };
+      // #11314 H5: a bank at factory over a factory Shared set inherits the same, so a reset drops it (and what it empties).
+      // Only this bank: an untouched explicit {} bank is an authored layout (keepUser).
+      if (matchesFactory(own, pn, sn) && matchesFactory(migrate(out)[pn][sn], pn, sn) && delete prof[sn] && !Object.keys(prof).length) delete bank[pn];
+      out.byIsland = { ...raw.byIsland, [side]: bank };
+      if (!Object.keys(bank).length) delete out.byIsland[side];
+      if (!Object.keys(out.byIsland).length) delete out.byIsland;
     } else for (const profile of PROFILES) {
       const p = normProf(st[profile], profile);
       if (emptyProf(p)) delete out[profile];
@@ -318,8 +331,6 @@ const HudLayout = (function () {
   function get(id, set, pn) {
     return normEl(all(pn)[setArg(set)][id]);
   }
-  /** SIZE as a factor (1 = shipped) — js/ui/hud.js sharpens the map canvas by it. */
-  function scaleOf(id) { return get(id).s / 100; }
 
   /** transform-origin for element `id` from its LIVE anchor: TRACK LIMITS
    *  crosses to the left column under :root[data-limits-left] (css/hud.css),
@@ -996,7 +1007,9 @@ const HudLayout = (function () {
     const carriesGeometry = Object.keys(v).some(k => (["x", "y", "s"].includes(k) ||
       (cardSizing(id) && Object.hasOwn(cardFields, k))) && Number.isFinite(num(v[k], k, NaN)));
     if (typeof v.edge !== "boolean" && !carriesGeometry) return previous;
-    const e = normEl(Object.assign({}, previous, v), previous, cardSizing(id));
+    const kept = { ...previous };   // a null card field clears it (#11316)
+    for (const k of cardKeys) if (v[k] === null) delete kept[k];
+    const e = normEl(Object.assign({}, kept, v), kept, cardSizing(id));
     st[p][sn][id] = e;
     save(st, live, sn, p);
     apply(!!(live && paintOnly && bodyAttr("data-hud-arrange")));
@@ -1222,15 +1235,14 @@ const HudLayout = (function () {
     else init((fn) => doc.addEventListener("DOMContentLoaded", () => { apply(); atGate(fn); }, { once: true }));
   }
 
-  // Public surface: PACK_AIR + packPhoneRects re-exported from HudLayoutPack.
-  // KEY / LIM stay module-local. PACK_SCALE_MIN / PACK_FIXED / PACK_MOVE stay
-  // in hud-layout-pack.js (no js/ or test callers). Survey lockstep still
-  // parses the LIM const from source.
+  // Public surface. PACK_AIR, packPhoneRects, presetLayout, originOf: test reads with no
+  // public path (#11316). KEY / LIM stay module-local; PACK_SCALE_MIN / PACK_FIXED /
+  // PACK_MOVE stay in hud-layout-pack.js. Survey lockstep parses LIM from source.
   return {
-    get colors() { return colorPolicy(); }, ensureEditor, WIDGETS, ELEMENTS, SETS, PROFILES, COCKPIT_CAMS, SHIPPED, TOUCH_SHIPPED, PRESETS, presetFits,
+    get colors() { return colorPolicy(); }, ensureEditor, WIDGETS, ELEMENTS, SETS, PROFILES, SHIPPED, PRESETS, presetFits,
     PACK_AIR, cardSizing,
     holdArrangePreview: (on) => { arrangePreview = !!on; },
-    get, set, commit, resetEl, resetSet, arrangeSnapshot, restoreSnapshot, endArrangeDraft, isShipped, scaleOf, relativeSize, setCam, apply, fit, clearReadouts, build,
+    get, set, commit, resetEl, resetSet, arrangeSnapshot, restoreSnapshot, endArrangeDraft, isShipped, relativeSize, setCam, apply, fit, clearReadouts, build,
     camSet, shown: () => shown(), profile, all, migrate, presetLayout, stagePlacements, applyPreset, presetOf,
     hiddenReason, originOf, packPhoneRects, visibilityIds, visibility, setVisibility, screenBounds,
     keepClear, maxRect, keepUser, ctrlRects,

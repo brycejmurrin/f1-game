@@ -229,7 +229,9 @@ const Dom = (function () {
 
   // A tab or chip row's arrow keys (#6455 row 1): ArrowRight / ArrowLeft wrap,
   // Home / End jump; any other key returns null and the caller lets it pass.
+  // An event lets Alt/Ctrl/Meta+Arrow (browser Back) pass (#11317).
   function rovingStep(key, at, count) {
+    if (key?.key) key = key.altKey || key.ctrlKey || key.metaKey ? "" : key.key;
     if (key === "ArrowRight") return (at + 1) % count;
     if (key === "ArrowLeft") return (at - 1 + count) % count;
     if (key === "Home") return 0;

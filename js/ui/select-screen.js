@@ -740,7 +740,7 @@ function trackFilterBar() {
       setTrackFilter(id, true);
     };
     b.onkeydown = (e) => {
-      const next = Dom.rovingStep(e.key, index, filters.length);
+      const next = Dom.rovingStep(e, index, filters.length);
       if (next == null) return;
       e.preventDefault(); e.stopPropagation();
       setTrackFilter(filters[next][0], true);

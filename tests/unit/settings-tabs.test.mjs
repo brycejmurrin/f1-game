@@ -647,6 +647,21 @@ test("#6263: a reset prompt that resolves after focus moved on does not steal it
   assert.equal(calls[1][1].focus, true, "pressed and waited: the confirmation takes focus");
 });
 
+test("#11317 H2: a reset that fails then succeeds restores the RESET label", async () => {
+  const { nav, dom, ctx } = boot({ ensure: () => true });
+  let ok = false, prompts = 0;
+  ctx.SettingsExport = { ready: async () => ok, resetRow: () => prompts++ };
+  const sheet = dom.byId("pmsettings"), panel = dom.byId("pm-panel-graphics");
+  sheet.hidden = false; nav.show("graphics");
+  const reset = panel.querySelector("[data-reset-settings]"), label = reset.textContent;
+  assert.match(label, /^RESET /);
+  reset.click(); await tick();
+  assert.equal(reset.textContent, "RESET UNAVAILABLE — TAP TO RETRY");
+  ok = true; reset.click(); await tick();
+  assert.equal(prompts, 1, "the retry opens the prompt");
+  assert.equal(reset.textContent, label, "the original label is back");
+});
+
 test("a page opened with focus is announced through LiveRegion; home and silent shows are not (#6883 row 5)", () => {
   const { nav, said } = boot({ ensure: () => Promise.resolve(true), stub: false });
   nav.show("home", true);

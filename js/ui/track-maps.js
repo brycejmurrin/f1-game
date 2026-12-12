@@ -941,7 +941,11 @@ const TrackMaps = (function () {
     return true;
   }
 
-  // Track-detail DRS metre labels — shared so unit tests can pin wrap semantics.
+  // Track-detail DRS zone rows — the one builder the Circuit Detail panel paints.
+  // A zone across the line: AeroZones leaves end > total (z.b > 1, z.wrap), or a
+  // drawer already folded b into the next lap (z.b < z.a). Either way
+  // "4870 m – 514 m" looked broken — name the S/F wrap. Place-keys stay on
+  // Tracks / AeroZones; this is only the label.
   function drsZoneWraps(z) {
     return !!(z.wrap || z.b > 1 || z.b < z.a);
   }
@@ -949,17 +953,26 @@ const TrackMaps = (function () {
     const m = Math.round(frac * trackLenM);
     return m > trackLenM ? m - trackLenM : m;
   }
-  function drsZoneRangeHtml(z, trackLenM) {
-    const a = drsZoneLapMetre(z.a, trackLenM);
-    const b = drsZoneLapMetre(z.b, trackLenM);
-    if (drsZoneWraps(z)) {
-      return a + " m <span aria-label=\"crossing start/finish\">&rarr; S/F &rarr;</span> " + b + " m";
+  function drsZoneRow(doc, z, index, trackLenM) {
+    const row = doc.createElement("div");
+    row.className = "tdd-zone";
+    const end = drsZoneLapMetre(z.b, trackLenM) + " m";
+    row.textContent = "Zone " + (index + 1) + ": " + drsZoneLapMetre(z.a, trackLenM) + " m";
+    if (!drsZoneWraps(z)) {
+      row.textContent += " – " + end;
+      return row;
     }
-    return a + " m &ndash; " + b + " m";
+    const marker = doc.createElement("span");
+    marker.setAttribute("aria-label", "crossing start/finish");
+    marker.textContent = " → S/F → ";
+    const finish = doc.createElement("span");
+    finish.textContent = end;
+    row.append(marker, finish);
+    return row;
   }
 
   return {
-    outline, aspect, fitCanvas, planPreview, corners, direction, drsZones, elevRange, elevProfile, drawElevProfile, drsZoneWraps, drsZoneLapMetre, drsZoneRangeHtml, themeColor, draw, detectCorners,
+    outline, aspect, fitCanvas, planPreview, corners, direction, drsZones, elevRange, elevProfile, drawElevProfile, drsZoneWraps, drsZoneLapMetre, drsZoneRow, themeColor, draw, detectCorners,
     SECTOR_COLORS, SECTOR_TOKENS, sectorColors, aeroColor, cornerSpeed, cornerSpeedColors, cornerSpeedColor, attachZoom, drawStartFinish, drawCarMarker,
     classColor, classifyCorner, measureApex, assignCornerClasses,
     invalidate, cachedIds: () => Object.keys(cache),

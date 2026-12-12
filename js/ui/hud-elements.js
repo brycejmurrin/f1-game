@@ -314,7 +314,7 @@ const HudElements = (function () {
 
   // Store key `K` stays module-local (settings-export / store use the string).
   return {
-    ELEMENTS, defaults, phone, isOn, set, setMany, apply, hiddenList, initUI, shippedOf, profileOf, compactRelative,
+    ELEMENTS, defaults, phone, isOn, set, setMany, apply, hiddenList, initUI, profileOf, compactRelative,
     effective, configure, refreshVisibility: syncChecks,
     state: () => Object.assign({}, state),
   };

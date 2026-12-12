@@ -282,10 +282,21 @@ test("cockpit and other cameras keep separate layouts; setCam swaps them", () =>
   assert.equal(H.isShipped("cockpit"), false);
 });
 
+test("#11316: set() clears a card field passed as null and keeps one left out", () => {
+  const { H } = load();
+  H.set("rel", { s: 100, width: 40, textSize: 120 });
+  assert.equal(H.get("rel").width, 40);
+  H.set("rel", { s: 110 });
+  assert.equal(H.get("rel").width, 40, "an omitted field keeps its value");
+  H.set("rel", { s: 110, width: null });
+  assert.equal("width" in H.get("rel"), false, "null clears the field");
+  assert.equal(H.get("rel").textSize, 120, "only the null field is cleared");
+});
+
 test("junk in the store reads as shipped", () => {
   const { H } = load({ hudLayout: { cockpit: { nope: { x: 3 }, map: "x" }, other: 7 } });
   assert.equal(H.isShipped(), true);
-  assert.equal(H.scaleOf("map"), 1);
+  assert.equal(H.get("map").s, 100);
 });
 
 test("css/hud.css reads the tokens through one data-hl rule, compensated for band zoom", () => {
@@ -428,8 +439,9 @@ test("invalid first edits leave automatic ownership intact while valid defaults 
   assert.equal("data-hl-user" in els["#hud-energy"].attrs, true);
 });
 
+// A NEWER version (v > 4) is kept instead: "#11314 H4" below.
 test("old layout formats are ignored and fresh edits/reset use the current schema", () => {
-  for (const version of [undefined, 1, 2, 3, 999]) {
+  for (const version of [undefined, 1, 2, 3, "3", "x"]) {
     const old = { v: version, cockpit: { tyre: { x: -40, s: 150 } },
       other: { map: { x: -30, s: 125 } }, standard: { other: { map: { x: -30, s: 125 } } } };
     const { H, written } = load({ hudLayout: old });
@@ -576,6 +588,7 @@ test("apply a preset to the edited set, tweak it, CUSTOM detection", () => {
 
 test("CORNERS on a touch cockpit does not pull ENERGY or TYRES onto the steer column", () => {
   const T = load3({ classes: [], live: false });
+  const touchHelmEnergy = plain(T.H.get("energy", "helmet"));   // the touch shipped seat, before any preset
   const lay = T.H.presetLayout("corners", "cockpit");
   assert.deepEqual(plain(lay.energy), plain(T.H.get("energy", "cockpit")));
   assert.deepEqual(plain(lay.tyre), plain(T.H.get("tyre", "cockpit")));
@@ -585,7 +598,7 @@ test("CORNERS on a touch cockpit does not pull ENERGY or TYRES onto the steer co
   assert.equal(stored.energy, undefined, "unchanged preset instruments retain automatic fitting");
   assert.equal(stored.tyre, undefined, "unchanged preset tyres retain automatic fitting");
   const helm = T.H.presetLayout("corners", "helmet");
-  assert.deepEqual(plain(helm.energy), plain(T.H.TOUCH_SHIPPED.helmet.energy));
+  assert.deepEqual(plain(helm.energy), touchHelmEnergy);
   assert.deepEqual(plain(helm.gearbox), { x: 0, y: 0, s: 100 });
   const D = load3({ classes: ["desktop"], live: false });
   assert.equal(D.H.presetLayout("corners", "cockpit").energy.x, -32, "desktop corners still moves ENERGY");
@@ -913,7 +926,7 @@ test("on Notch right a placed map can use the left gutter and expanded telemetry
 // ---- per-style layouts, camera groups, hidden reasons, live origin ----------
 // A harness with a body (classes + data-hud-hide), #hud (hidden = not racing),
 // :root attributes and an optional GameHud.
-function load3({ stored = {}, classes = [], live = true, hide = "", rootAttrs = {}, bodyAttrs = {}, gameHud = null, mirror = null, hudElements = null, microtasks = null } = {}) {
+function load3({ stored = {}, classes = [], live = true, hide = "", rootAttrs = {}, bodyAttrs = {}, gameHud = null, mirror = null, hudElements = null, microtasks = null, log = null } = {}) {
   const written = Object.assign({}, stored);
   const els = {};
   const byId = {};
@@ -945,6 +958,7 @@ function load3({ stored = {}, classes = [], live = true, hide = "", rootAttrs = 
   if (gameHud) ctx.GameHud = gameHud;
   if (hudElements) ctx.HudElements = hudElements;
   if (microtasks) ctx.queueMicrotask = (fn) => microtasks.push(fn);
+  if (log) ctx.Log = { warn: (...a) => log.push(a.join(" ")) };
   if (mirror) {
     // MirrorPass.instance() shape used by revealMirror / mirrorMode.
     let mode = mirror.mode || "auto";
@@ -969,6 +983,63 @@ function load3({ stored = {}, classes = [], live = true, hide = "", rootAttrs = 
   loadUiShape(ctx); vm.runInContext(SRC + "; this.HudLayout = HudLayout; this.CamGroups = CamGroups;", ctx);
   return { H: ctx.HudLayout, CG: ctx.CamGroups, written, els, cls, hud, rootAttrs, bodyAttrs, byId };
 }
+
+test("#11314 H4: a newer-version blob is kept and logged; an older one is replaced deliberately and logged", () => {
+  const future = { v: 5, standard: { other: { map: { x: 3, y: 0, s: 100 } } } };
+  const log = [];
+  const { H, written } = load3({ stored: { hudLayout: future }, log });
+  assert.equal(H.get("map", "other", "standard").x, 0, "an unknown schema reads as shipped");
+  H.set("map", { x: 9 }, "other", "standard");
+  assert.equal(written.hudLayout, future, "set() does not overwrite a blob from a newer build");
+  H.resetSet("other", "standard");
+  assert.equal(written.hudLayout, future, "nor does a reset");
+  assert.equal(log.length, 1, "logged once");
+  assert.match(log[0], /stored version 5 .*kept/);
+
+  const old = { v: 3, standard: { other: { map: { x: 3, y: 0, s: 100 } } } };
+  const log3 = [];
+  const L3 = load3({ stored: { hudLayout: old }, log: log3 });
+  L3.H.set("map", { x: 9 }, "other", "standard");
+  assert.equal(L3.written.hudLayout.v, 4, "an older, unreadable blob is replaced by the save");
+  assert.equal(L3.written.hudLayout.standard.other.map.x, 9);
+  assert.equal(log3.length, 1);
+  assert.match(log3[0], /stored version 3 .*reset to shipped/);
+});
+
+test("#11314 H4: a string version \"4\" reads and saves as v4", () => {
+  const { H, written } = load3({ stored: { hudLayout: { v: "4", standard: { other: { map: { x: 3, y: 0, s: 100 } } } } } });
+  assert.equal(H.get("map", "other", "standard").x, 3);
+  assert.equal(H.migrate({ v: "4", standard: { other: { map: { x: 3 } } } }).standard.other.map.x, 3);
+  H.set("gaps", { x: 2 }, "other", "standard");
+  assert.equal(written.hudLayout.v, 4);
+  assert.equal(written.hudLayout.standard.other.map.x, 3, "the coerced blob keeps its placements");
+  assert.equal(written.hudLayout.standard.other.gaps.x, 2);
+});
+
+test("#11314 H5: editing then resetting a piece on an island returns the store to null", () => {
+  for (const reset of ["el", "set"]) {
+    const bodyAttrs = { "data-hud-edit-island": "right" };
+    const { H, written } = load3({ bodyAttrs });
+    H.set("map", { x: 12 }, "helmet", "standard");
+    assert.equal(written.hudLayout.byIsland.right.standard.helmet.map.x, 12);
+    if (reset === "el") H.resetEl("map", "helmet", "standard");
+    else H.resetSet("helmet", "standard");
+    assert.equal(written.hudLayout, null, reset + ": no empty bank is left behind");
+  }
+});
+
+test("#11314 H5: an island reset keeps a factory bank that differs from an edited Shared set, and other banks", () => {
+  const original = { v: 4, standard: { helmet: { map: { x: 7, y: 0, s: 100 } } },
+    byIsland: { left: { standard: { helmet: { map: { x: 15, y: 0, s: 100 } } } } } };
+  const bodyAttrs = { "data-hud-edit-island": "right" };
+  const { H, written } = load3({ stored: { hudLayout: original }, bodyAttrs });
+  H.set("map", { x: 12 }, "helmet", "standard");
+  H.resetSet("helmet", "standard");
+  assert.deepEqual(plain(written.hudLayout.byIsland.right.standard.helmet), {}, "factory here, not Shared's x 7");
+  assert.equal(H.get("map", "helmet", "standard").x, 0);
+  assert.equal(written.hudLayout.byIsland.left.standard.helmet.map.x, 15, "the other side is untouched");
+  assert.equal(original.byIsland.left.standard.helmet.map.x, 15, "the stored blob is not mutated");
+});
 
 test("notch layout drafts stay separate, cancel together and follow runtime orientation after save", () => {
   const rootAttrs = {"data-hud-island": "right"}, bodyAttrs = {};
@@ -1102,7 +1173,7 @@ test("CamGroups: one onboard table, a wheel-only cockpit-layout table; hud.js an
   assert.deepEqual([...H.SETS], ["cockpit", "helmet", "other"]);
   for (const id of ["chase", "far", "heli", "tv", "rear"]) assert.equal(CG.isOnboard(id), false, id);
   assert.ok(Object.isFrozen(CG.ONBOARD) && Object.isFrozen(CG.COCKPIT_LAYOUT));
-  assert.equal(H.COCKPIT_CAMS, CG.COCKPIT_LAYOUT);
+  assert.deepEqual(["cockpit", "helmet", "hood"].map(H.camSet), ["cockpit", "helmet", "other"]);
   const ms = fs.readFileSync(path.join(ROOT, "js/camera/mode-switch.js"), "utf8");
   const ids = [...ms.matchAll(/\{ id: "(\w+)"/g)].map((m) => m[1]);
   for (const id in CG.ONBOARD) assert.ok(ids.includes(id), id + " is a CAM_MODES id");
@@ -1288,7 +1359,7 @@ test("apply() asks GameHud to re-fit at once (typeof-guarded)", () => {
 // HELMET — the visor HUD (reported 2026-10-05 from a phone: "the HUD isn't
 // really showing with helmet camera"). Its own set: no cockpit-cam, so gear and
 // speed paint; a desktop stacks them left of the wheel over the cockpit strip;
-// a touch screen takes TOUCH_SHIPPED (ENERGY above the wheel, TYRES in the left
+// a touch screen takes its touch strip (ENERGY above the wheel, TYRES in the left
 // corner) and leaves gear / OT / AERO / BB to the LCD glyph and the buttons.
 test("HELMET ships its own layout: the cockpit strip plus GEAR and SPEED on a desktop, a touch strip of its own on a phone", () => {
   const D = load3({ classes: ["desktop"], live: false });
@@ -1299,7 +1370,8 @@ test("HELMET ships its own layout: the cockpit strip plus GEAR and SPEED on a de
   D.H.setCam("helmet");
   assert.equal(D.els["#hud-gearbox"].props["--hl-x"], String(D.H.SHIPPED.standard.helmet.gearbox.x));
   const T = load3({ classes: [], live: false });   // a touch screen: no body.desktop
-  assert.deepEqual(plain(T.H.get("energy", "helmet")), plain(T.H.TOUCH_SHIPPED.helmet.energy));
+  const touchEnergy = plain(T.H.get("energy", "helmet"));
+  assert.notDeepEqual(touchEnergy, plain(D.H.get("energy", "helmet")), "touch takes its own helmet strip");
   assert.ok(T.H.get("energy", "helmet").y >= -10 && T.H.get("energy", "helmet").y <= -2,
     "ENERGY stays in the bottom strip beside TYRES, not mid-visor over the wheel");
   assert.ok(T.H.get("tyre", "helmet").x === 0 && T.H.get("tyre", "helmet").y < 0, "TYRES stays in the left corner, lifted off the steer buttons");
@@ -1311,8 +1383,8 @@ test("HELMET ships its own layout: the cockpit strip plus GEAR and SPEED on a de
   assert.equal(T.H.isShipped("helmet"), true);
   T.H.set("energy", { y: -40 }, "helmet");
   assert.equal(T.H.isShipped("helmet"), false);
-  T.H.set("energy", plain(T.H.TOUCH_SHIPPED.helmet.energy), "helmet");
-  assert.deepEqual(plain(T.written.hudLayout.standard.helmet.energy), plain(T.H.TOUCH_SHIPPED.helmet.energy),
+  T.H.set("energy", touchEnergy, "helmet");
+  assert.deepEqual(plain(T.written.hudLayout.standard.helmet.energy), touchEnergy,
     "writing the touch default retains explicit placement ownership");
   T.H.resetEl("energy", "helmet");
   assert.equal(T.written.hudLayout, null, "explicit reset restores automatic placement");

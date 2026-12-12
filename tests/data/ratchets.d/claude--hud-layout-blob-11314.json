@@ -1,0 +1,13 @@
+{
+  "files": {
+    "js/ui/hud-layout.js": {
+      "lines": 13
+    }
+  },
+  "tree": {
+    "assertPins": 2,
+    "assertPinsAll": 2,
+    "eagerCodeBytes": 739,
+    "typeofGuards": 1
+  }
+}

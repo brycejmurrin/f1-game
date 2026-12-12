@@ -71,7 +71,7 @@ function renderStatBars(container, team) {
 // rail's selected tab not the first one and LIVERY 14th behind a horizontal scroll.
 let csVisitGeneration = 0;
 let csActiveCat = null;   // id of the tab currently open in the GARAGE
-const livSaveIds = new WeakMap();   // one candidate per draft, including retries after a refused fit
+const livSaveIds = new WeakMap();   // draft -> { id, sig }; an unedited retry keeps the id
 let csLivCreating = false; // livery creator panel open?
 let csLivDraft = null;     // { name, c1, c2, stripe } while editing a new paint job
 /** @type {(() => boolean) | null} */ let csLivDirty = null;     // () => unsaved design edits? (set with the editor, cleared with the draft)
@@ -1678,19 +1678,20 @@ function buildLiveryCreator(container, team) {
   save.onclick = () => {
     const now = Teams.LIST[G.teamIdx];
     if (team.id !== csLivTeamId || !now || now.id !== csLivTeamId) { discardLivDraft(); buildSetup(); return; }   // the team changed under the editor
-    // ALWAYS a fresh id, edits included: every body-mesh and decal-atlas
-    // cache keys on the livery id, so reusing it on edit served the pre-edit
-    // meshes with the new atlas — a mismatched car with no error. A new id
-    // makes every id-keyed cache miss naturally; bounded caches evict the
-    // orphans, and saveLiveryId below re-points the selection.
-    let id = livSaveIds.get(d);
-    if (!id) {
-      const ids = new Set(getLiveries(team).map(row => row.id));
-      do { id = "custom_" + livIdCounter(); } while (ids.has(id));
-      livSaveIds.set(d, id);
-    }
-    const liv = { id, name: (d.name || "").trim() || "Custom", c1: hexToRgb(d.c1), c2: hexToRgb(d.c2) };
+    // ALWAYS a fresh id per paint, edits and edited retries included (#11330 H6):
+    // body-mesh and decal-atlas caches key on the id, so a reused id served
+    // stale meshes with the new atlas. saveLiveryId re-points the selection.
+    const liv = { id: "", name: (d.name || "").trim() || "Custom", c1: hexToRgb(d.c1), c2: hexToRgb(d.c2) };
     Object.assign(liv, livDraftTo(d, false));
+    const sig = JSON.stringify(liv);
+    let cand = livSaveIds.get(d);
+    if (cand?.sig !== sig) {
+      const ids = new Set(getLiveries(team).map(row => row.id));
+      if (cand) ids.add(cand.id);
+      do { liv.id = "custom_" + livIdCounter(); } while (ids.has(liv.id));
+      livSaveIds.set(d, cand = { id: liv.id, sig });
+    }
+    liv.id = cand.id;
     const result = customLiv.saveAndFitLivery(team.id, csLivEditId, liv);
     if (!result.ok) { retrySave(); return; }
     discardLivDraft();

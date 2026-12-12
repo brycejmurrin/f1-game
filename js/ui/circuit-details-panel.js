@@ -184,28 +184,7 @@ function openTrackDetail() {
   if (drsWrap && drsList) {
     if (dz && dz.length) {
       const trackLen = (t.lengthKm || 5) * 1000;
-      // A zone across the line: AeroZones leaves end > total (z.b > 1, z.wrap),
-      // or a drawer already folded b into the next lap (z.b < z.a). Either way
-      // "4870 m – 514 m" looked broken — name the S/F wrap. Place-keys stay on
-      // Tracks / AeroZones; this is only the label.
-      drsList.replaceChildren(...dz.map((zone, index) => {
-        const row = document.createElement("div");
-        row.className = "tdd-zone";
-        const start = TrackMaps.drsZoneLapMetre(zone.a, trackLen);
-        const end = TrackMaps.drsZoneLapMetre(zone.b, trackLen) + " m";
-        row.textContent = "Zone " + (index + 1) + ": " + start + " m";
-        if (TrackMaps.drsZoneWraps(zone)) {
-          const marker = document.createElement("span");
-          marker.setAttribute("aria-label", "crossing start/finish");
-          marker.textContent = " → S/F → ";
-          const finish = document.createElement("span");
-          finish.textContent = end;
-          row.append(marker, finish);
-        } else {
-          row.textContent += " – " + end;
-        }
-        return row;
-      }));
+      drsList.replaceChildren(...dz.map((zone, index) => TrackMaps.drsZoneRow(document, zone, index, trackLen)));
       drsWrap.hidden = false;
     } else {
       drsWrap.hidden = true;

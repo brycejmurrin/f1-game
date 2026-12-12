@@ -34,10 +34,28 @@ test("drsZoneLapMetre: rounds and folds past one lap", () => {
   for (const [f, len, want] of rows) assert.equal(TM.drsZoneLapMetre(f, len), want, f + "/" + len);
 });
 
-test("drsZoneRangeHtml: plain range vs S/F wrap", () => {
-  assert.equal(TM.drsZoneRangeHtml({ a: 0.2, b: 0.4 }, 5000), "1000 m &ndash; 2000 m");
-  assert.equal(TM.drsZoneRangeHtml({ a: 0.93, b: 0.09, wrap: true }, 5771),
-    "5367 m <span aria-label=\"crossing start/finish\">&rarr; S/F &rarr;</span> 519 m");
+// A minimal DOM: the row builder needs createElement, textContent, setAttribute and append.
+const fakeDoc = {
+  createElement(tag) {
+    const el = { tag, className: "", children: [], attrs: {}, _text: "",
+      setAttribute(k, v) { this.attrs[k] = v; }, getAttribute(k) { return this.attrs[k]; },
+      append(...kids) { this.children.push(...kids); },
+      get textContent() { return this._text + this.children.map((c) => c.textContent).join(""); },
+      set textContent(v) { this._text = String(v); this.children = []; } };
+    return el;
+  },
+};
+
+test("drsZoneRow: plain range vs S/F wrap (the Circuit Detail row)", () => {
+  const plain = TM.drsZoneRow(fakeDoc, { a: 0.2, b: 0.4 }, 0, 5000);
+  assert.equal(plain.className, "tdd-zone");
+  assert.equal(plain.textContent, "Zone 1: 1000 m – 2000 m");
+  assert.equal(plain.children.length, 0);
+  const wrap = TM.drsZoneRow(fakeDoc, { a: 0.93, b: 0.09, wrap: true }, 2, 5771);
+  const [marker, finish] = wrap.children;
+  assert.equal(wrap.textContent, "Zone 3: 5367 m → S/F → 519 m");
+  assert.equal(marker.getAttribute("aria-label"), "crossing start/finish");
+  assert.equal(finish.textContent, "519 m");
 });
 
 test("drawElevProfile: no profile hides the target and paints nothing", () => {

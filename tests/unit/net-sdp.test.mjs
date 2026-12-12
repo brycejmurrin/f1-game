@@ -370,10 +370,44 @@ test("normaliseSdp and candidateLines (moved from NetHandshake / lobby, #7929)",
 // #10163 m3: pack() caps at MAX_CANDS (8); unpack must not decode a hostile
 // count of 255 into 255 candidate lines.
 test("a candidate count of 255 decodes at most 8 candidates", () => {
-  const b = [1, 0, 255, ...new Array(32).fill(0xab), 1, 0x61, 1, 0x62];
-  for (let i = 0; i < 255; i++) b.push(1, 8, 8, i >> 8, i & 0xff, 0x13, 0x88);
-  const sdp = NetSdp.unpack(new Uint8Array(b));
+  const head = [1, 0, 255, ...new Array(32).fill(0xab), 1, 0x61, 1, 0x62];
+  const body = (n) => { const b = [...head]; for (let i = 0; i < n; i++) b.push(1, 8, 8, i >> 8, i & 0xff, 0x13, 0x88); return b; };
+  const sdp = NetSdp.unpack(new Uint8Array(body(8)));
   assert.ok(sdp, "the first candidates still decode");
   const lines = sdp.split(/\r?\n/).filter((l) => l.startsWith("a=candidate:"));
   assert.equal(lines.length, 8);
+  // #11329 H5: the 247 bodies past the cap are bytes unpack() never reads.
+  assert.equal(NetSdp.unpack(new Uint8Array(body(255))), null, "unread candidate bytes are refused");
+});
+
+// #11329 H4: pack() spent one budget slot per LINE, so a stack listing one
+// address several times pushed distinct candidates out of the eight.
+test("duplicate candidate lines take one slot, so distinct ones keep theirs", () => {
+  const dup = "a=candidate:1 1 udp 2113937151 192.168.1.10 5001 typ host";
+  const cands = [dup, dup, dup, dup, dup, dup,
+    "a=candidate:2 1 udp 2113937151 192.168.1.11 5002 typ host",
+    "a=candidate:3 1 udp 2113937151 192.168.1.12 5003 typ host",
+    "a=candidate:4 1 udp 1677729535 203.0.113.9 5007 typ srflx raddr 0.0.0.0 rport 0"];
+  const sdp = [
+    "v=0", "o=- 1 2 IN IP4 127.0.0.1", "s=-", "t=0 0",
+    "m=application 9 UDP/DTLS/SCTP webrtc-datachannel",
+    "c=IN IP4 0.0.0.0", "a=ice-ufrag:AbCd", "a=ice-pwd:0123456789abcdefghijklmn",
+    "a=fingerprint:sha-256 " + new Array(32).fill("AB").join(":"),
+    "a=setup:actpass",
+  ].concat(cands).join("\r\n") + "\r\n";
+  const out = NetSdp.unpack(NetSdp.pack(sdp));
+  assert.ok(out, "packs and unpacks");
+  const addrs = NetSdp.candidateLines(out).map((l) => l.split(" ").slice(4, 6).join(":"));
+  assert.deepEqual(addrs.slice().sort(),
+    ["192.168.1.10:5001", "192.168.1.11:5002", "192.168.1.12:5003", "203.0.113.9:5007"],
+    "each distinct candidate once, the duplicate once");
+});
+
+// #11329 H5: unpack() stopped at the last candidate and ignored the rest, so
+// two different codes decoded to one SDP.
+test("trailing bytes after the struct unpack to null", () => {
+  const packed = NetSdp.pack(REAL);
+  assert.ok(NetSdp.unpack(packed), "the exact struct still unpacks");
+  assert.equal(NetSdp.unpack(new Uint8Array([...packed, 0])), null, "one trailing 0x00");
+  assert.equal(NetSdp.unpack(new Uint8Array([...packed, 1, 2, 3])), null, "trailing junk");
 });

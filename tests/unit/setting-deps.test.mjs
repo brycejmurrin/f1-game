@@ -392,3 +392,49 @@ test("hardware controls enable stick tuning and manual throttle with a saved tou
   assert.deepEqual([steer, drag, deadzone, throttle].map(c => c.disabled), [false, false, true, true]);
   assert.equal(steer.value, "touch");
 });
+
+// #11305 H3: once Settings has opened, the document listeners hear every tap
+// (race HUD, garage). While every screen holding a target is hidden, a tap or
+// an owner's disable outside an open screen schedules nothing; a screen
+// opening refreshes once.
+test("a tap outside every open screen schedules no refresh; opening a screen does", () => {
+  const timers = [], observers = [];
+  const h = boot({
+    setTimeout: (fn) => { timers.push(fn); return timers.length; },
+    MutationObserver: class { constructor(fn) { this.fn = fn; this.on = []; observers.push(this); } observe(el) { this.on.push(el); } },
+  });
+  const screen = h.el("dialog", "pmsettings"); screen.classList.add("screen"); screen.hidden = true;
+  buildTarget(h, "pm-gears");
+  screen.appendChild(h.d.getElementById("pm-gears"));
+  h.Deps.refresh();
+  const hud = h.el("button", "hud-pause");
+  h.dom.dispatch(hud, { type: "click", bubbles: true });
+  h.dom.dispatch(hud, { type: "input", bubbles: true });
+  observers[0].fn([{ target: hud, attributeName: "disabled" }]);
+  assert.equal(timers.length, 0, "a race-HUD tap or disable schedules no refresh while Settings is hidden");
+  screen.hidden = false;
+  h.dom.dispatch(hud, { type: "click", bubbles: true });
+  assert.equal(timers.length, 1, "with a target's screen open every tap refreshes, as before");
+  timers.shift()(); screen.hidden = true;
+  // The screen observer is wired at init, before this screen existed in the test DOM:
+  // its callback alone decides, so feed it the open record.
+  const opened = observers[1];
+  assert.ok(opened, "a second observer watches each screen's hidden attribute");
+  opened.fn([{ target: screen, attributeName: "hidden" }]);
+  assert.equal(timers.length, 0, "a screen closing schedules nothing");
+  screen.hidden = false;
+  opened.fn([{ target: screen, attributeName: "hidden" }]);
+  assert.equal(timers.length, 1, "a screen opening refreshes once");
+});
+
+test("a control built since the last refresh inside an open screen still refreshes", () => {
+  const timers = [];
+  const h = boot({ setTimeout: (fn) => { timers.push(fn); return timers.length; } });
+  const shut = h.el("dialog", "pausemenu"); shut.classList.add("screen"); shut.hidden = true;
+  h.el("button", "pm-restart", shut);
+  h.Deps.refresh();
+  const open = h.el("div", "photo-studio"); open.classList.add("screen");
+  const fresh = h.el("button", "ps-save", open);
+  h.dom.dispatch(fresh, { type: "click", bubbles: true });
+  assert.equal(timers.length, 1, "a lazy panel's first tap is not gated");
+});
