@@ -412,6 +412,8 @@ const SaveFile = (function () {
       const data = src ? row : row && row.data;
       if (data === undefined) continue;
       career.data[r.key] = data;
+      // Its setup sheets ride along as careerSetup.<f>.<i>.<team> rows, as the reader would have kept them.
+      if (!src && isObj(row.setups)) for (const team of Object.keys(row.setups)) career.data["careerSetup." + m[1] + "." + m[2] + "." + team] = row.setups[team];
       skipped.splice(j, 1);
     }
   }
