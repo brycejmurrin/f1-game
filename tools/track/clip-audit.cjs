@@ -36,7 +36,13 @@
 "use strict";
 
 if (require.main === module && process.argv.slice(2).some((a) => a === "--help" || a === "-h" || a === "help")) {
-  console.log("Usage: node tools/track/clip-audit.cjs [options]\nPROP-VS-PROP interpenetration detector (emission-order adjacency); `--gate` ratchets against `clip-baseline.json`.\n--help prints this and exits 0.");
+  console.log("Usage: node tools/track/clip-audit.cjs [options]\nPROP-VS-PROP interpenetration detector (emission-order adjacency); `--gate` ratchets against `clip-baseline.json`.\n" +
+    "  <trackId> | --all   one circuit, or every circuit\n" +
+    "  --depth <m> --adj <n>   report depth and emission-order adjacency (non-negative numbers)\n" +
+    "  --why --dump   name call sites / list every severe spot (text only)\n" +
+    "  --json   json keys: [{ id, severe, spots, pairs, stats }] one row per circuit\n" +
+    "  --gate --lower --baseline FILE   ratchet against, or lower, the baseline\n" +
+    "--help prints this and exits 0.");
   process.exit(0);
 }
 // An unknown flag (`--gat`) used to be dropped from the ids and the run exited 0 unchecked (#11423).

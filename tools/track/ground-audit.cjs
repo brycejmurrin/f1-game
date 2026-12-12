@@ -45,7 +45,12 @@
 "use strict";
 
 if (require.main === module && process.argv.slice(2).some((a) => a === "--help" || a === "-h" || a === "help")) {
-  console.log("Usage: node tools/track/ground-audit.cjs [options]\nBuried/unsupported/coplanar gates plus advisory partial-footprint warnings; `--why --json`, `--shots jobs.json`.\n--help prints this and exits 0.");
+  console.log("Usage: node tools/track/ground-audit.cjs [options]\nBuried/unsupported/coplanar gates plus advisory partial-footprint warnings; `--why --json`, `--shots jobs.json`.\n" +
+    "  <id>... | --all   named circuits, or every circuit\n" +
+    "  --gate   exit 1 over the baseline   --update [--seed]   lower caps (--seed adds missing rows)\n" +
+    "  --why   name call sites   --shots FILE   write review screenshot jobs\n" +
+    "  --json   json keys: [{ id, props, counts, ids, advisory }] one row per circuit\n" +
+    "--help prints this and exits 0.");
   process.exit(0);
 }
 // An unknown flag (`--gat`) used to be dropped from the ids and the run exited 0 unchecked (#11423).
