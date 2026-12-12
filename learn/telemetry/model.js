@@ -30,7 +30,20 @@ const TelemetryLesson = (() => {
     ]),
   });
 
+  // readAt runs twice per cursor move: memoise a lane's aligned prefix by lane identity (#11225 H8). Only a frozen
+  // sample array is cached (the fixture freezes its array and rows); a caller editing unfrozen samples is re-aligned.
+  const alignedCache = new WeakMap();
+
   function alignedPrefix(lane) {
+    if (!lane || typeof lane !== "object" || !Object.isFrozen(lane.car)) return buildAligned(lane);
+    const hit = alignedCache.get(lane);
+    if (hit && hit.car === lane.car) return hit.aligned;
+    const aligned = buildAligned(lane);
+    alignedCache.set(lane, { car: lane.car, aligned });
+    return aligned;
+  }
+
+  function buildAligned(lane) {
     const samples = lane?.car || [];
     const car = [];
     let reason = "Both lanes must cover the whole interval.";

@@ -154,6 +154,11 @@ function replayFixture() {
 
 function telemetryReplay() {
   const fixture = replayFixture();
+  for (const answer of ["a", "b", "tie"]) {
+    const button = fixture.document.createElement("button");
+    button.setAttribute("data-answer", answer);
+    fixture.body.appendChild(button);
+  }
   fixture.byId("chart").getContext = () => null;
   const time = fixture.document.createElement("input");
   time.setAttribute("name", "axis");
@@ -171,6 +176,28 @@ function telemetryReplay() {
     "learn/telemetry/model.js", "learn/replay.js", "learn/telemetry/lab.js");
   return {...fixture, time};
 }
+
+test("Telemetry conclusion and checkpoint prose read their numbers from the fixture (#11225 H4)", () => {
+  const {byId, document, context} = telemetryReplay();
+  const lesson = vm.runInContext("TelemetryLesson", context, {filename: fileURLToPath(import.meta.url)});
+  const {lanes, from, to} = lesson.fixture;
+  assert.deepEqual([from, to], [10, 90]);
+  const base = lesson.analyze(lanes, from, to);
+  const [minA, minB] = base.lanes.map(lane => lane.minSpeed.value);
+  document.querySelector('[data-answer="a"]').click();
+  const prose = byId("prediction").textContent;
+  const said = prose.match(/drops to (\d+(?:\.\d+)?) km\/h while A stays at or above (\d+(?:\.\d+)?) km\/h\. A reaches (\d+(?:\.\d+)?) m about (\d+\.\d+) s sooner/);
+  assert.ok(said, "conclusion prose: " + prose);
+  assert.deepEqual(said.slice(1).map(Number), [minB, minA, to, Number(Math.abs(base.deltaAfter).toFixed(2))]);
+  const checkpoint = lesson.readAt(lanes, 0.75, "time").lanes[0].distance;
+  const strip = byId("checkpoint-delta").textContent;
+  const mark = strip.match(/checkpoints · (\d+(?:\.\d)?) m: ([+−]\d+\.\d+) s · (\d+) m: /);
+  assert.ok(mark, "checkpoint prose: " + strip);
+  assert.equal(Number(mark[1]), Number(checkpoint.toFixed(1)), "the checkpoint is A's position at the 0.75 s alignment moment");
+  const middle = lesson.readAt(lanes, checkpoint).delta;
+  assert.equal(mark[2], (middle >= 0 ? "+" : "−") + Math.abs(middle).toFixed(2));
+  assert.equal(Number(mark[3]), to);
+});
 
 test("VSC Next marker visits the reference restart after the lead has passed", () => {
   const {byId, dispatch, load} = replayFixture();
