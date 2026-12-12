@@ -13,7 +13,7 @@ const A = vm.runInContext("AiStart", ctx);
 
 test("AiStart is frozen and exposes the launch + start-calm policy", () => {
   assert.ok(Object.isFrozen(A));
-  assert.deepEqual(Object.keys(A).sort(), ["LAUNCH_FADE", "START_ATTACK", "START_CALM", "START_GAP_T",
+  assert.deepEqual(Object.keys(A).sort(), ["START_ATTACK",
     "launchDone", "launchMul", "launchPlan", "startCalm", "startCalmS", "startGapT"]);
 });
 
