@@ -695,10 +695,8 @@ body.steer-touch #btn-brake { bottom: calc(16px + var(--sab)); }
   /* Small landscape (an iPhone SE is 667 wide) — one notch down. HEIGHT TOO:
      vertical room is the scarce axis, and a 740x360 Android is 15px shorter
      than the SE yet took the 54/72 sizes (67/90 painted), which fitHud then
-     had to cap back (hud-mock 2026-10-14: 9.7px pedal labels at HUD 150%).
-     400, not 380: the owner's iPhone 15 is 852x393 and 844x390 is the 12-14
-     cell; at 380 both kept the 72px hold and BOOST/OT/AERO sized to it (#11108). */
-  @media (max-width: 700px), (max-height: 400px) {
+     had to cap back (hud-mock 2026-10-14: 9.7px pedal labels at HUD 150%). */
+  @media (max-width: 700px), (max-height: 380px) {
     :root { --hud-btn-floor: 0.92; }   /* 48px taps paint 44 */
     /* Same HUD-axis floor as the base dock values above. */
     body:not(.desktop) .dock,
@@ -716,6 +714,15 @@ body.steer-touch #btn-brake { bottom: calc(16px + var(--sab)); }
     body.desktop .dock .shiftbtn { font-size: max(var(--fs-micro), calc(var(--touch-label-floor) / var(--touch-label-z, 1))); }
     body:not(.desktop) .dock .steerbtn,
     body.desktop .dock .steerbtn { font-size: max(calc(var(--hold) * 0.3), calc(var(--touch-label-floor) / var(--touch-label-z, 1))); }
+  }
+  /* BOOST / OT / AERO alone take the compact hold up to 400 tall: the owner's
+     852x393 iPhone 15 and the 844x390 cell sat above the 380 bound, so the tap
+     group sized to the 72px base hold (#11108). Only the group: moving the whole
+     tier to 400 shrank the pedals and destabilised the HUD fit there (ui-scale
+     cells A and D, train #11195). --hold inherits, so the group's value wins. */
+  @media (max-height: 400px) {
+    body:not(.desktop) #grp-taps,
+    body.desktop .dock #grp-taps { --hold: max(64px, calc(24px / max(1, var(--hud-btn-scale)))); }
   }
 
   /* ---- THE INSTRUMENT CLUSTER ----
