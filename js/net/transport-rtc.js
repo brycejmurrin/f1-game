@@ -132,8 +132,16 @@ const NetRtc = (function () {
       } else closePc();
       if (!drain) ep._emit("close", reason);
     }
+    // Handlers are nulled too (#11168): a late event on the dead pc or channel
+    // must not reach a closure that still holds this endpoint.
     function closePc() {
-      for (const k of CHANNELS) { try { chans[k] && chans[k].close(); } catch (e) { /* already closing */ } }
+      for (const k of CHANNELS) {
+        const ch = chans[k];
+        if (!ch) continue;
+        ch.onmessage = ch.onclose = ch.onopen = ch.onbufferedamountlow = null;
+        try { ch.close(); } catch (e) { /* already closing */ }
+      }
+      pc.onicecandidate = pc.ondatachannel = pc.onconnectionstatechange = null;
       try { pc.close(); } catch (e) { /* already closing */ }
     }
 
