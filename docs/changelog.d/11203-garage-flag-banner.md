@@ -1,0 +1,1 @@
+Fixed: the Japan flag on the garage shutter is a white field with the red disc again (no red band behind it), a career's research board now cleanly owns its wall banner instead of painting over the partner banner, and a new podium or title no longer rebuilds the whole garage room (#11203).
