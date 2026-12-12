@@ -106,6 +106,26 @@ test("cached refraction stops on LOW, shedding and lifecycle exits, then recover
   assert.equal(calls.bendMaps, 1, "recovery reuses the displacement map");
 });
 
+test("a bend canvas with no 2D context is tried once per size, not every tick (#11404)", () => {
+  const { V, calls, ctx } = load({ apex: { visorScene: () => DAY }, refraction: "medium" });
+  const make = ctx.document.createElement;
+  let canvases = 0;
+  // The reflection canvas keeps its context; the bend map (asked for willReadFrequently) gets none.
+  ctx.document.createElement = (tag) => {
+    if (tag === "canvas") canvases++;
+    const el = make(tag), get = el.getContext;
+    el.getContext = (kind, opts) => (opts && opts.willReadFrequently ? null : get(kind, opts));
+    return el;
+  };
+  V.tick(1 / 60, true, 0, false);
+  const afterFirst = canvases;
+  for (let i = 0; i < 100; i++) V.tick(1 / 60, true, 0, false);
+  assert.equal(canvases, afterFirst, "100 more ticks allocate no canvas");
+  assert.ok(afterFirst <= 2, `one bend canvas beside the reflection canvas, saw ${afterFirst}`);
+  assert.equal(calls.bendMaps, 0);
+  assert.notEqual(calls.attrs["data-visor-bend-active"], "1", "no map, no bend filter");
+});
+
 test("paused visor setting edits repaint once without advancing the scene", () => {
   const { V, ctx, listeners } = load({ apex: { visorScene: () => DAY } });
   let beams = 1, reflections = "light";
