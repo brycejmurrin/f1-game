@@ -489,8 +489,13 @@ roadside(f, side = 1, dist = 10, h = 2.5, opts = {}) {
     const team = Teams.LIST[G.teamIdx];
     if (!team || !parts || typeof parts !== "object") return { ok: false, error: "bad_parts" };
     const cur = Object.assign({}, G.getTeamParts(team.id));
+    const catalog = (typeof Parts !== "undefined" && Parts.CATALOG) || [];
     for (const [cat, id] of Object.entries(parts)) {
-      if (typeof id === "string" && id !== "") cur[cat] = id;   // an Infinity/object id persisted as JSON null (the parts store never re-validates)
+      if (typeof id !== "string" || id === "") continue;   // an Infinity/object id persisted as JSON null (the parts store never re-validates)
+      // saveTeamParts stores as-is and resolveSetup trusts it: refuse an unknown category or option before saving.
+      const c = catalog.find((k) => k.id === cat);
+      if (!c || !c.options.some((op) => op.id === id)) return { ok: false, error: "unknown_part", cat, id };
+      cur[cat] = id;
     }
     G.saveTeamParts(team.id, cur);
     // Garage open: drop the preview, rebuild the sheet. Closed (menu / a race): DONE's recompute, so the next frame re-keys the player body, cockpit and wheel meshes.

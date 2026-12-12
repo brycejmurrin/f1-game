@@ -250,6 +250,33 @@ test("an old GPU capture load failure cannot clear a newer mode", async () => {
   assert.equal(state.loading, false);
 });
 
+// #11371 H2: a mode switch kept the old mode's state, and disable() kept stale lint findings.
+test("GPU capture mode switches drop the old mode's state and disable() clears lint findings", async () => {
+  const { sb, capture, scripts, fire } = loadGpuCapture();
+  const listeners = new Set();
+  sb.addEventListener = (type, fn) => { if (type === "error") listeners.add(fn); };
+  sb.removeEventListener = (type, fn) => { if (type === "error") listeners.delete(fn); };
+  sb.SPECTOR = { Spector: class { spyCanvases() {} } };
+  const lint = capture.enable("lint");
+  fire(scripts[0], "load");
+  await lint;
+  assert.equal(listeners.size, 1, "lint attaches its collector");
+  for (const fn of listeners) fn({ message: "webgl-lint: GMAN bad uniform" });
+  assert.equal(capture.status().findings.length, 1);
+  const spec = capture.enable("spector");
+  fire(scripts[1], "load");
+  const onSpector = await spec;
+  assert.equal(listeners.size, 0, "no lint collector left listening under spector");
+  assert.equal(onSpector.spector, true);
+  const back = capture.enable("lint");
+  assert.equal(capture.status().spector, false, "spector dropped on the switch back to lint");
+  await back;   // the lint script already loaded: no new element
+  assert.equal(listeners.size, 1);
+  const off = capture.disable();
+  assert.equal(listeners.size, 0);
+  assert.equal(off.findings.length, 0, "disable() clears stale findings");
+});
+
 test("vendored Spector + webgl-lint are hash-pinned and licensed", () => {
   const m = JSON.parse(read("vendor/gpu-capture/MANIFEST.json"));
   for (const f of Object.keys(m.files)) {
