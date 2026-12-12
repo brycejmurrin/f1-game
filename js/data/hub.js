@@ -270,8 +270,15 @@ const DataHub = (function () {
     // opens it, and focus() on a display:none element dies silently. This
     // microtask is queued later in the same checkpoint, so it runs once the
     // dialog is open and steals focus back from showModal's default pick.
+    // The strip's overflow read inside showTab() above saw no boxes either
+    // (scrollWidth 0), so the active tab is revealed here, once the dialog
+    // lays out — else a 6th or later tab opens clipped on a phone (G560).
     queueMicrotask(function () {
-      if (openFlag && tabButtons[active]) tabButtons[active].focus();
+      const btn = openFlag && tabButtons[active];
+      if (!btn) return;
+      // preventScroll: focus must not jump the strip; revealTab glides (or not, MOTION: REDUCED).
+      btn.focus({ preventScroll: true });
+      revealTab(btn, btn.parentElement || btn.parentNode, null);
     });
     return true;
   }
@@ -322,6 +329,21 @@ const DataHub = (function () {
     return TABS[0];
   }
 
+  // Pan the strip to a clipped tab. `overflow` is the caller's pre-read
+  // verdict (showTab reads it before its class writes); null reads it here.
+  function revealTab(btn, strip, overflow) {
+    if (!btn || !strip || !btn.scrollIntoView) return;
+    if (overflow == null) overflow = strip.scrollWidth - strip.clientWidth > 1;
+    if (!overflow) return;
+    const left = btn.offsetLeft || 0;
+    const right = left + (btn.offsetWidth || 0);
+    const viewL = strip.scrollLeft || 0;
+    const viewR = viewL + strip.clientWidth;
+    if (left < viewL || right > viewR) {
+      btn.scrollIntoView({ inline: "nearest", behavior: motionReduced() ? "auto" : "smooth", block: "nearest" });
+    }
+  }
+
   function showTab(id) {
     if (id !== "race") {
       cancelRealRace();
@@ -361,15 +383,7 @@ const DataHub = (function () {
     // An explicit `behavior` beats CSS scroll-behavior, so neither reduced-
     // motion backstop (the OS query, MOTION: REDUCED's html[data-motion])
     // reaches this scroll: ask both here, as js/ui/hud.js motionReduced does.
-    if (overflow && activeBtn && activeBtn.scrollIntoView) {
-      const left = activeBtn.offsetLeft || 0;
-      const right = left + (activeBtn.offsetWidth || 0);
-      const viewL = strip.scrollLeft || 0;
-      const viewR = viewL + strip.clientWidth;
-      if (left < viewL || right > viewR) {
-        activeBtn.scrollIntoView({ inline: "nearest", behavior: motionReduced() ? "auto" : "smooth", block: "nearest" });
-      }
-    }
+    if (overflow) revealTab(activeBtn, strip, true);
     // Mark content area so CSS can zero-out padding for split-layout tabs
     if (contentEl) contentEl.classList.toggle("dh-has-split", id === "live" || id === "telemetry");
     const st = state[id];
