@@ -2079,6 +2079,8 @@
     "tests/unit/vendor-doctor.test.mjs",
     "// Vendored licence files: every vendor/ package has one and a declared SPDX licence matches its text (#3092). < 0.1 s.",
     "tests/unit/vendor-licences.test.mjs",
+    "// vendor-three --check on stub trees (#11447): an un-manifested file exits 1 naming it; a bad dir never silences a good one. < 1 s.",
+    "tests/unit/vendor-three.test.mjs",
     "tests/unit/verify-live.test.mjs",
     "tests/unit/verify-track-def-checks.test.mjs",
     "tests/unit/vertex-pack.test.mjs",

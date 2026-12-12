@@ -74,8 +74,8 @@ export function renderMdc(name, srcText) {
   return header + bodyOut;
 }
 
-export function listRuleSources() {
-  const dir = path.join(ROOT, SRC_DIR);
+export function listRuleSources(root = ROOT) {
+  const dir = path.join(root, SRC_DIR);
   return fs.readdirSync(dir)
     .filter((n) => n.endsWith(".md"))
     .map((n) => n.replace(/\.md$/, ""))
@@ -83,30 +83,39 @@ export function listRuleSources() {
 }
 
 /** @returns {{ name: string, rel: string, content: string }[]} */
-export function plannedOutputs() {
-  return listRuleSources().map((name) => {
-    const src = fs.readFileSync(path.join(ROOT, SRC_DIR, `${name}.md`), "utf8");
+export function plannedOutputs(root = ROOT) {
+  return listRuleSources(root).map((name) => {
+    const src = fs.readFileSync(path.join(root, SRC_DIR, `${name}.md`), "utf8");
     return { name, rel: `${OUT_DIR}/${name}.mdc`, content: renderMdc(name, src) };
   });
 }
 
 /**
- * Write or check every twin. Exit: 0 clean, 1 drift, 2 bad argv.
- * Also refuses a hand-written file that shares a source name, and flags
- * orphan generated `.mdc` files (except HAND_WRITTEN) with no Claude source.
+ * Write or check every twin. Exit: 0 clean, 1 drift, 2 bad argv or a source
+ * named like a HAND_WRITTEN file. That refusal runs before any write or unlink,
+ * so a refused run leaves the tree as it found it; `--check` never creates
+ * `.cursor/rules` either. Orphan generated `.mdc` files (except HAND_WRITTEN)
+ * with no Claude source are flagged under `--check` and removed otherwise.
+ * `root` is for tests (a temp tree); the CLI always runs on the repo.
  */
-export function run(argv = process.argv.slice(2)) {
+export function run(argv = process.argv.slice(2), { root = ROOT } = {}) {
   const gated = argGate(argv, { tool: "tools/gen/gen-cursor-rules.mjs" });
   if (gated !== null) return gated;
   const check = argv.includes("--check");
-  const outs = plannedOutputs();
+  const outs = plannedOutputs(root);
   let code = 0;
 
-  const outDir = path.join(ROOT, OUT_DIR);
-  if (!fs.existsSync(outDir)) fs.mkdirSync(outDir, { recursive: true });
+  const handWritten = outs.find((o) => HAND_WRITTEN.has(`${o.name}.mdc`));
+  if (handWritten) {
+    process.stderr.write(`gen-cursor-rules: refusing to overwrite hand-written ${handWritten.rel}\n`);
+    return 2;
+  }
+
+  const outDir = path.join(root, OUT_DIR);
+  if (!check) fs.mkdirSync(outDir, { recursive: true });
 
   const expected = new Set(outs.map((o) => path.basename(o.rel)));
-  for (const ent of fs.readdirSync(outDir)) {
+  for (const ent of fs.existsSync(outDir) ? fs.readdirSync(outDir) : []) {
     if (!ent.endsWith(".mdc") || HAND_WRITTEN.has(ent)) continue;
     if (!expected.has(ent)) {
       const msg = `${OUT_DIR}/${ent}: orphan .mdc with no ${SRC_DIR}/${ent.replace(/\.mdc$/, ".md")} — delete it or add the source`;
@@ -120,12 +129,7 @@ export function run(argv = process.argv.slice(2)) {
     }
   }
 
-  const handWritten = outs.find((o) => HAND_WRITTEN.has(`${o.name}.mdc`));
-  if (handWritten) {
-    process.stderr.write(`gen-cursor-rules: refusing to overwrite hand-written ${handWritten.rel}\n`);
-    return 2;
-  }
-  code = Math.max(code, emitAll(outs.map((o) => [o.rel, o.content]), argv, { gate: false, gen: "tools/gen/gen-cursor-rules.mjs" }));
+  code = Math.max(code, emitAll(outs.map((o) => [o.rel, o.content]), argv, { gate: false, gen: "tools/gen/gen-cursor-rules.mjs", root }));
   return code;
 }
 

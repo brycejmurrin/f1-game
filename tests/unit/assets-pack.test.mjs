@@ -1525,7 +1525,7 @@ test("bake-synthetic-models drops retired procedural bins and keeps CC0 imports"
   const dir = mkTmpDir("apex-synth-mdl-");
   try {
     fs.mkdirSync(path.join(dir, "models"), { recursive: true });
-    // Retired procedural recipe (no longer in CATALOG) must be removed.
+    // Retired procedural recipe (the catalog is empty, #11447) must be removed.
     fs.writeFileSync(path.join(dir, "models", "kenney_construction-cone.bin"), Buffer.from("OLD"));
     // Imported Racing Kit bin must survive an empty-catalog synth bake (#1617).
     fs.writeFileSync(path.join(dir, "models", "k_pylon.bin"), Buffer.from("KIT"));
