@@ -161,6 +161,22 @@ test("a circuit def can override every field, and none does yet", () => {
   assert.equal(P.throughM(z, z.sBox, 5000), 200 - 60, "boxM is measured back from the line");
 });
 
+test("a built pit model owns the window and the side; the def wins only boxM, limitFrac, boxS (#11383 P1)", () => {
+  // The model branch of zoneOf honours a documented SUBSET of def.pitZone: the
+  // window and the side are road geometry the model already laid down, so a
+  // def asking for the other side (or another window) does not move the lane.
+  const t = fakeTrack({ total: 5000, def: { pitZone: { side: -1, entryM: 200, exitM: 50, boxM: 60, boxS: 3, limitFrac: 0.2 } } });
+  t.pit = { sIn: 4600, sOut: 120, lenM: 520, limitKph: 80, side: 1 };
+  const z = P.zoneOf(t);
+  assert.equal(z.side, 1, "the model's side wins over def.pitZone.side");
+  assert.equal(z.sIn, 4600, "the model's entry wins over def.pitZone.entryM");
+  assert.equal(z.sOut, 120, "the model's exit wins over def.pitZone.exitM");
+  assert.equal(z.lenM, 520);
+  assert.equal(z.boxS, 3, "boxS is not geometry: the def wins");
+  assert.equal(z.limitFrac, 0.2, "limitFrac is not geometry: the def wins");
+  assert.equal(z.sBox, 5000 - 60, "boxM is not geometry: the def wins");
+});
+
 test("zoneOf reads the track but never writes it", () => {
   // The lane is a STATE, not a place (js/race/pit-lane.js explains what that
   // cost and why). Nothing here may touch geometry: an earlier cut forced the

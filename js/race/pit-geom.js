@@ -270,8 +270,9 @@ var PitGeom = (function () {
   const EXIT_WALL_W = typeof TrackPit !== "undefined" && TrackPit.EXIT_WALL_W != null ? TrackPit.EXIT_WALL_W : 0.45;
 
   // Resolve the lane for a built track: absolute arc positions, the side, the
-  // width and the limit. A circuit def may override any field through
-  // `def.pitZone`; none currently does, and the defaults above are deliberately
+  // width and the limit. A circuit def may override fields through
+  // `def.pitZone` (all six without a built model, three with one, below);
+  // none currently does, and the defaults above are deliberately
   // uniform so every one of the 42 circuits has a working lane on day one.
   // Per-circuit lengths are what make pit loss vary, and they are authored later.
   function zoneOf(track) {
@@ -284,9 +285,12 @@ var PitGeom = (function () {
     // here could drift from the road it describes. entryRunM stays as the
     // fallback for a track built without it (the VM tests build centrelines by
     // hand) and as the place the reasoning is written down.
-    // THE MODEL FIRST. A built track carries the complex, and its window, its
-    // side and its limit ARE the zone — a def's overrides still win field by
-    // field, as they always did.
+    // THE MODEL FIRST. A built track carries the complex, and its window and
+    // its side ARE the zone: they are road geometry the model has already laid
+    // down, so def.pitZone.entryM, exitM and side are NOT honoured here (#11383
+    // P1) — a lane drawn on one side cannot be driven on the other. Only the
+    // three fields that are not geometry still win from the def: boxM, limitFrac
+    // and boxS. The fallback below (no model) honours all six.
     const model = track.pit;
     if (model) {
       return {

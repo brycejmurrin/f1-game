@@ -145,11 +145,16 @@ function RaceSettingsPure() {
 // A RaceSettings instance of its own on a mini DOM, so rs-go can be pressed
 // without starting a race: startRace/raceIntro are counters. What is asserted is
 // the store and G, which is what the next open reads.
-function sheet(o = {}, stepperCapabilities = null) {
+// `reuse.ctx`: a context race-settings.js was already loaded into — a second create() of the SAME module on a
+// fresh DOM (#11383 P3). Its document and Screens move to the new DOM; nothing is loaded again.
+function sheet(o = {}, stepperCapabilities = null, reuse = null) {
   const dom = makeDom();
-  const ctx = vm.createContext({ document: dom.document, Screens: screensStub((id) => dom.document.getElementById(id)), Log: { info() {}, warn() {} }, queueMicrotask });
+  const screens = screensStub((id) => dom.document.getElementById(id));
+  if (reuse) Object.assign(reuse.ctx, { document: dom.document, Screens: screens });
+  const ctx = reuse ? reuse.ctx : vm.createContext({ document: dom.document, Screens: screens, Log: { info() {}, warn() {} }, queueMicrotask });
+  if (o.beforeCreate) { o.beforeCreate(ctx, dom); delete o.beforeCreate; }
   const dynamicRows = ["rs-aipace", "rs-damage", "rs-wind"];
-  if (stepperCapabilities) {
+  if (reuse) { /* loaded once already */ } else if (stepperCapabilities) {
     ctx.window = ctx;
     seedDom(ctx);
     const files = ["js/ui/setting-row.js"];
@@ -166,8 +171,10 @@ function sheet(o = {}, stepperCapabilities = null) {
       body.appendChild(anchor);
     }
   }
-  vm.runInContext(readFileSync(new URL("../../js/race/weather-arc.js", import.meta.url), "utf8"), ctx, { filename: absSrc("js/race/weather-arc.js") });   // WeatherArc.IDS (#7883 R5)
-  vm.runInContext(readFileSync(new URL("../../js/race/race-settings.js", import.meta.url), "utf8").replace(/^const RaceSettings\b/m, "var RaceSettings"), ctx);
+  if (!reuse) {
+    vm.runInContext(readFileSync(new URL("../../js/race/weather-arc.js", import.meta.url), "utf8"), ctx, { filename: absSrc("js/race/weather-arc.js") });   // WeatherArc.IDS (#7883 R5)
+    vm.runInContext(readFileSync(new URL("../../js/race/race-settings.js", import.meta.url), "utf8").replace(/^const RaceSettings\b/m, "var RaceSettings"), ctx);
+  }
   const disk = new Map();
   const store = { get: (k, d) => (disk.has(k) ? JSON.parse(disk.get(k)) : d), set: (k, v) => { disk.set(k, JSON.stringify(v)); return true; } };
   const LIST = [{ id: "spa", gpLaps: 44 }, { id: "monaco", gpLaps: 79 }, { id: "zandvoort", gpLaps: 72 }];
@@ -195,8 +202,37 @@ function sheet(o = {}, stepperCapabilities = null) {
   rs.wireButtons();
   const at = (id) => { G.trackIdx = LIST.findIndex((t) => t.id === id); rs.openRaceSettings("select"); return G.raceLaps; };
   const start = () => dom.byId("rs-go").onclick();
-  return { G, rs, dom, disk, at, start, starts: () => starts, qualis: () => qualis };
+  return { G, rs, dom, ctx, disk, at, start, starts: () => starts, qualis: () => qualis };
 }
+
+test("a second RaceSettings.create on a fresh DOM builds its own ERS SECTOR rows (#11383 P3)", () => {
+  // The rows were a module-level array, so the second create()'s ensureErsRows returned early and painted the
+  // FIRST sheet's rows, detached from the second DOM. mini-dom does not parse innerHTML: the row's constant
+  // skeleton (label, prev, select, next) is stood up by hand.
+  const beforeCreate = (ctx, dom) => {
+    ctx.EnergyPlan = { plan: () => ["manual", "deploy", "save"], setPlan: () => true, fromStore() {} };
+    const mk = dom.document.createElement;
+    dom.document.createElement = (tag) => {
+      const el = mk(tag);
+      Object.defineProperty(el, "innerHTML", { set() {
+        const box = mk("div");
+        box.append(mk("button"), mk("select"), mk("button"));
+        el.append(mk("span"), box);
+      } });
+      return el;
+    };
+  };
+  const first = sheet({ beforeCreate });
+  first.at("spa");
+  assert.equal(first.dom.has("rs-ers1"), true, "the first sheet has its rows");
+  const second = sheet({ beforeCreate }, null, { ctx: first.ctx });
+  second.at("spa");
+  for (const i of [1, 2, 3]) {
+    assert.equal(second.dom.has("rs-ers" + i), true, `the second sheet has #rs-ers${i}`);
+    assert.equal(second.dom.byId("rs-ers" + i).isConnected, true, `#rs-ers${i} sits in the second sheet's tree`);
+  }
+  assert.notEqual(second.dom.byId("rs-ers1"), first.dom.byId("rs-ers1"), "not the first sheet's row");
+});
 
 test("AI PACE, DAMAGE and WIND keep their race-sheet positions, names and writes", () => {
   const h = sheet({}, { damage: true, wind: true });
