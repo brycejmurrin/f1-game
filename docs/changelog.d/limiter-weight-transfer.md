@@ -1,0 +1,1 @@
+Fixed: holding the throttle against a manual gear's limiter, or holding BOOST at the top-speed ceiling, no longer shifts weight to the rear or spends rear grip on an acceleration the car is not making. A car whose speed somehow became invalid now recovers instead of freezing its steering for good.
