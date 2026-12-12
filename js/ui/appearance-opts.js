@@ -595,9 +595,10 @@ const AppearanceOpts = (function () {
     } catch (_) { /* harness */ }
   }
 
+  // Only members read outside this file (js/ or a test; #11306): the K_* keys and the
+  // other option tables stay module-local.
   return {
-    K_THEME, K_MENU, K_HUD, K_MENU_HEX, K_HUD_HEX, K_TEXT, K_CONTRAST, K_CVD, K_ICON, K_UNITS, K_HELP,
-    THEMES, ACCENTS, PRESET_HEX, CSS_MENU_PRESETS, TEXT_SIZES, CONTRASTS, CVD_MODES, ICON_SETS, UNITS, HELPS,
+    PRESET_HEX, CSS_MENU_PRESETS, CVD_MODES, ICON_SETS,
     textSize: () => textSize,
     contrast: () => contrast,
     cvdMode: () => cvdMode,
@@ -612,7 +613,6 @@ const AppearanceOpts = (function () {
     menuHex: () => menuHex,
     hudHex: () => hudHex,
     hudUsesTeam: () => hudAccent === "team",
-    teamHex, resolveAccent, pickInk,
     // The high-contrast HUD plate is 92% black, including over a white scene.
     needsLightHudPlate: hex => wcag(hexRgb(hex), [0.08, 0.08, 0.08]) < 4.5,
     setTheme, setMenuAccent, setHudAccent, setMenuHex, setHudHex,

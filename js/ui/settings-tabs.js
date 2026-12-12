@@ -413,10 +413,11 @@ const SettingsNav = (function () {
       if (panel.querySelector("[data-reset-settings]")) return;
       const button = document.createElement("button"); button.type = "button";
       button.setAttribute("data-reset-settings", id);
-      button.textContent = id === "files" ? "RESET ALL PREFERENCES…" : "RESET " + routes[id].title + "…";
+      const label = id === "files" ? "RESET ALL PREFERENCES…" : "RESET " + routes[id].title + "…";
+      button.textContent = label;
       button.onclick = async () => {
         const request = generation;
-        button.disabled = true;
+        button.textContent = label; button.disabled = true; // #11317
         try {
           const before = dep.SettingsExport;
           if (before && await before.ready()) {

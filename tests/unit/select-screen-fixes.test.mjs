@@ -41,8 +41,8 @@ const realMaps = (dpr = 1) => {
   const sb = { devicePixelRatio: dpr, Math, Array, Object, JSON, Number, String, Map, Set, isFinite, isNaN, console };
   sb.window = sb;
   vm.runInNewContext(src("js/ui/track-maps.js"), sb, { filename: absSrc("js/ui/track-maps.js") });
-  const { drsZoneWraps, drsZoneLapMetre, drsZoneRangeHtml } = sb.TrackMaps;
-  return { drsZoneWraps, drsZoneLapMetre, drsZoneRangeHtml };
+  const { drsZoneWraps, drsZoneLapMetre, drsZoneRow } = sb.TrackMaps;
+  return { drsZoneWraps, drsZoneLapMetre, drsZoneRow };
 };
 
 function boot(disk = {}, o = {}) {
@@ -618,12 +618,11 @@ test("DRS zone labels name an S/F wrap with arrow markers", () => {
   const tm = realMaps();
   assert.equal(tm.drsZoneWraps({ a: 0.5, b: 0.4 }), true);
   assert.equal(tm.drsZoneWraps({ a: 0.2, b: 0.8 }), false);
-  const html = tm.drsZoneRangeHtml({ a: 0.93, b: 0.09, wrap: true }, 5771);
-  assert.match(html, /5367 m.*S\/F.*519 m/);
-  assert.match(html, /crossing start\/finish/);
   h.menus.openTrackDetail();
   const [zone] = h.dom.byId("track-detail-drs-list").children;
   const [marker, distance] = zone.children;
+  assert.equal(zone.className, "tdd-zone", "the panel row comes from TrackMaps.drsZoneRow");
+  assert.equal(zone.children.length, 2, "a wrap row is the start text, the S/F marker and the finish");
   assert.equal(zone.textContent, "Zone 1: 5367 m");
   assert.equal(marker.textContent, " → S/F → ");
   assert.equal(marker.getAttribute("aria-label"), "crossing start/finish");
@@ -788,4 +787,21 @@ test("#10977: read-only season calendar tiles take keyboard focus and carry thei
   h.G.seasonMode = false;
   h.menus.buildSelect();
   assert.ok(h.tiles().every((r) => r.tagName === "BUTTON" && !r.dataset.tip), "pick-mode tiles stay buttons with a title");
+});
+
+test("#11317 H1: Alt+ArrowLeft on a filter chip is left to the browser (Back), a plain arrow still roves", () => {
+  const h = boot({}, { trackIdx: 1 });
+  const chips = () => h.dom.byId("sel-track-filter").querySelectorAll("[data-filter]");
+  const pressed = () => chips().filter((c) => c.getAttribute("aria-pressed") === "true").map((c) => c.dataset.filter);
+  const before = pressed();
+  const ev = (o) => ({ ...o, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {} });
+  const chip = chips().find((c) => c.getAttribute("aria-pressed") === "true");
+  const alt = ev({ key: "ArrowLeft", altKey: true });
+  chip.onkeydown(alt);
+  assert.deepEqual(pressed(), before, "the filter is unchanged");
+  assert.equal(alt.defaultPrevented, false, "the browser keeps its Back shortcut");
+  const plain = ev({ key: "ArrowRight" });
+  chips().find((c) => c.getAttribute("aria-pressed") === "true").onkeydown(plain);
+  assert.equal(plain.defaultPrevented, true);
+  assert.notDeepEqual(pressed(), before, "a plain arrow still moves the filter");
 });
