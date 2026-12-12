@@ -205,9 +205,9 @@ const row = (name, r, om) => {
 async function main() {
   // Both `--k=v` and `--k v`; an unknown flag exits 2. The `--k=v`-only reader ignored `--team redbull` and
   // surveyed McLaren under that heading (tools/lib/cli-args.mjs header; #11494).
-  const F = strictFlags(process.argv.slice(2), ["--team", "--logo", "--side", "--occlude", "--png", "--grid", "--json"],
+  const F = strictFlags(process.argv.slice(2), ["--team", "--logo", "--side", "--occlude", "--png", "--scale", "--grid", "--json"],
     "usage: node tools/car/spine-station.mjs [--team=<id>|all] [--logo=<id>] [--side=<id>,...] [--occlude] [--png=<dir>]\n  Metric survey of the spine crown lettering boxes across the grid (no browser).");
-  for (const k of ["--team", "--logo", "--side", "--png", "--grid"])
+  for (const k of ["--team", "--logo", "--side", "--png", "--scale", "--grid"])
     if (F.has(k) && F.flag(k) == null) { console.error(`spine-station: ${k} needs a value`); process.exit(2); }
   const arg = (k, d) => F.flag(`--${k}`, d);
   const A = loadAtlas();

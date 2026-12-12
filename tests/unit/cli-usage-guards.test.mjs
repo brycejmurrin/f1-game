@@ -64,6 +64,10 @@ test('livery-contrast reads the space form and refuses an unknown flag with exit
 
 test('spine-station and car-fit-audit refuse an unknown flag, and a flag is never a value', () => {
   assert.equal(run('tools/car/spine-station.mjs', '--bogus').status, 2);
+  // Every flag main() reads is in the allowlist: --scale (the --png magnification) once was not.
+  const sc = run('tools/car/spine-station.mjs', '--scale');
+  assert.equal(sc.status, 2);
+  assert.equal(sc.stderr.trim(), 'spine-station: --scale needs a value');
   const r = run('tools/car/car-fit-audit.mjs', '--base', '--json');
   assert.equal(r.status, 2);
   assert.match(r.stderr, /^car-fit-audit: --base needs a value/);
