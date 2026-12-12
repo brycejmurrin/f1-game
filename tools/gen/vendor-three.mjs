@@ -35,7 +35,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const VENDOR = path.join(ROOT, "vendor");
+// APEX_VENDOR_DIR redirects --check (and a regenerate), so a test can run the
+// checker against a stub vendor tree instead of the committed one.
+const VENDOR = process.env.APEX_VENDOR_DIR ? path.resolve(process.env.APEX_VENDOR_DIR) : path.join(ROOT, "vendor");
+// Files a vendor/three-<ver>/ dir may hold beside MANIFEST.files: the manifest
+// itself and the hand-written PATCHES.md. Anything else is an un-manifested drop.
+const NOT_MANIFESTED = new Set(["MANIFEST.json", "PATCHES.md"]);
 const SCRATCH = path.join(ROOT, "scratch");
 const OUTPUTS = ["three.webgpu", "three.core", "three.tsl"];
 const ADDONS = [
@@ -69,21 +74,39 @@ const rel = (p) => path.relative(ROOT, p);
 
 function die(msg) { console.error(`[vendor-three] ${msg}`); process.exit(1); }
 
+function listFiles(dir, base = dir) {
+  const out = [];
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) out.push(...listFiles(p, base));
+    else out.push(path.relative(base, p).split(path.sep).join("/"));
+  }
+  return out;
+}
+
 function check() {
   const dirs = fs.readdirSync(VENDOR).filter((d) => /^three-\d+\.\d+\.\d+$/.test(d));
   if (!dirs.length) die("no vendor/three-<version>/ directory to check");
   let bad = 0;
   for (const d of dirs) {
+    // Count per dir: a bad dir must not silence a later good dir's OK line.
+    let dirBad = 0;
+    const err = (msg) => { console.error(`[vendor-three] ${msg}`); dirBad++; };
     const mpath = path.join(VENDOR, d, "MANIFEST.json");
-    if (!fs.existsSync(mpath)) { console.error(`[vendor-three] ${d}: no MANIFEST.json — regenerate with this tool`); bad++; continue; }
+    if (!fs.existsSync(mpath)) { err(`${d}: no MANIFEST.json — regenerate with this tool`); bad += dirBad; continue; }
     const m = JSON.parse(fs.readFileSync(mpath, "utf8"));
     for (const [file, rec] of Object.entries(m.files)) {
       const p = path.join(VENDOR, d, file);
-      if (!fs.existsSync(p)) { console.error(`[vendor-three] ${d}/${file}: missing`); bad++; continue; }
+      if (!fs.existsSync(p)) { err(`${d}/${file}: missing`); continue; }
       const h = sha256(fs.readFileSync(p));
-      if (h !== rec.sha256) { console.error(`[vendor-three] ${d}/${file}: sha256 ${h.slice(0, 12)} != manifest ${rec.sha256.slice(0, 12)} — hand-edited, or a re-drop that skipped the generator`); bad++; }
+      if (h !== rec.sha256) err(`${d}/${file}: sha256 ${h.slice(0, 12)} != manifest ${rec.sha256.slice(0, 12)} — hand-edited, or a re-drop that skipped the generator`);
     }
-    if (!bad) console.log(`[vendor-three] ${d}: ${Object.keys(m.files).length} files match MANIFEST.json (three ${m.three}, terser ${m.terser}, patches ${m.patches.join(",")})`);
+    for (const file of listFiles(path.join(VENDOR, d))) {
+      if (NOT_MANIFESTED.has(file) || Object.hasOwn(m.files, file)) continue;
+      err(`${d}/${file}: on disk but not in MANIFEST.json — a hand drop; delete it or regenerate with this tool`);
+    }
+    if (!dirBad) console.log(`[vendor-three] ${d}: ${Object.keys(m.files).length} files match MANIFEST.json (three ${m.three}, terser ${m.terser}, patches ${m.patches.join(",")})`);
+    bad += dirBad;
   }
   process.exit(bad ? 1 : 0);
 }
@@ -142,11 +165,16 @@ async function generate(version, tarballArg) {
 
   // 3. Minify: @rollup/plugin-terser's defaults for an ES output (module: true),
   //    keeping the @license banner three's header plugin prepends.
-  const outDir = path.join(VENDOR, `three-${version}`);
-  // PATCHES.md is hand-written prose beside the generated files: keep it across the wipe.
+  // Render into a sibling temp dir and swap it in only once every file and the
+  // manifest are written: a terser or read failure (die) leaves the old tree whole.
+  const finalDir = path.join(VENDOR, `three-${version}`);
+  const outDir = `${finalDir}.tmp-${process.pid}`;
+  // PATCHES.md is hand-written prose beside the generated files: carry it across.
   const patchesMd = path.join(outDir, "PATCHES.md");
-  const keepPatches = fs.existsSync(patchesMd) ? fs.readFileSync(patchesMd) : null;
+  const oldPatches = path.join(finalDir, "PATCHES.md");
+  const keepPatches = fs.existsSync(oldPatches) ? fs.readFileSync(oldPatches) : null;
   fs.rmSync(outDir, { recursive: true, force: true });
+  process.on("exit", () => fs.rmSync(outDir, { recursive: true, force: true }));
   fs.mkdirSync(path.join(outDir, "addons/inspector/tabs"), { recursive: true });
   fs.mkdirSync(path.join(outDir, "addons/inspector/ui"), { recursive: true });
   const files = {};
@@ -178,7 +206,12 @@ async function generate(version, tarballArg) {
     files,
   };
   fs.writeFileSync(path.join(outDir, "MANIFEST.json"), JSON.stringify(manifest, null, 2) + "\n");
-  console.log(`[vendor-three] wrote ${rel(outDir)}/ (${Object.keys(files).length} files + MANIFEST.json). Now: PATCHES.md, index.html's import map, sw.js, js/game.js preloadThreeVendor, the tests — grep the old version string.`);
+  // 5. Swap: the old tree leaves only after the new one is complete.
+  const oldDir = `${finalDir}.old-${process.pid}`;
+  if (fs.existsSync(finalDir)) fs.renameSync(finalDir, oldDir);
+  fs.renameSync(outDir, finalDir);
+  fs.rmSync(oldDir, { recursive: true, force: true });
+  console.log(`[vendor-three] wrote ${rel(finalDir)}/ (${Object.keys(files).length} files + MANIFEST.json). Now: PATCHES.md, index.html's import map, sw.js, js/game.js preloadThreeVendor, the tests — grep the old version string.`);
 }
 
 const args = process.argv.slice(2);

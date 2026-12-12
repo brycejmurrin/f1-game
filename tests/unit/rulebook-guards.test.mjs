@@ -166,3 +166,28 @@ test("every `owner: landing <owner>` example under .claude/skills carries `until
   assert.ok(seen >= 3, `only ${seen} landing-owner examples found: the scan went blind`);
   assert.deepEqual(bad, [], `add \`until <ISO UTC>\` to:\n${bad.join("\n")}`);
 });
+
+test("gen-cursor-rules refuses a source named like a hand-written rule before unlinking anything (#11447 G13)", async () => {
+  // The refusal used to run after the orphan sweep, so a refused write had already deleted orphan .mdc files; and
+  // --check mkdir'd .cursor/rules. Both run on a temp tree through run()'s `root`, never the repo's own rules.
+  const { mkTmpDir } = await import("../helpers/tmp-dir.mjs");
+  const { run, HAND_WRITTEN } = await import("../../tools/gen/gen-cursor-rules.mjs");
+  const hand = [...HAND_WRITTEN][0].replace(/\.mdc$/, "");
+  const root = mkTmpDir("apex-cursor-rules-");
+  fs.mkdirSync(path.join(root, ".claude/rules"), { recursive: true });
+  fs.writeFileSync(path.join(root, ".claude/rules", `${hand}.md`), "# shadows the hand-written rule\n");
+  fs.writeFileSync(path.join(root, ".claude/rules", "kept.md"), "# a real rule\n");
+  const quiet = (fn) => {
+    const [o, e] = [process.stdout.write, process.stderr.write];
+    process.stdout.write = process.stderr.write = () => true;
+    try { return fn(); } finally { process.stdout.write = o; process.stderr.write = e; }
+  };
+  assert.equal(quiet(() => run(["--check"], { root })), 2, "--check refuses the shadowing source");
+  assert.ok(!fs.existsSync(path.join(root, ".cursor/rules")), "--check must not create .cursor/rules");
+  fs.mkdirSync(path.join(root, ".cursor/rules"), { recursive: true });
+  const orphan = path.join(root, ".cursor/rules", "orphan.mdc");
+  fs.writeFileSync(orphan, "stale twin\n");
+  assert.equal(quiet(() => run([], { root })), 2, "write mode refuses the shadowing source");
+  assert.ok(fs.existsSync(orphan), "a refused run must leave the orphan on disk");
+  assert.ok(!fs.existsSync(path.join(root, ".cursor/rules", "kept.mdc")), "a refused run writes nothing");
+});
