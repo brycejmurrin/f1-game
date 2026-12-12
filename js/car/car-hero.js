@@ -562,11 +562,14 @@ const CarHero = (function () {
       orders[level] = [];
       return mesh;
     }
+    let _level = 0, _livery = null;   // one hoisted builder: a hit makes no closure (#11367)
+    function buildPending() { return upload(templates[_level], _livery.c1, _livery.c2); }
     function painted(far, livery) {
       const level = far ? 1 : 0, cache = meshes[level];
       let key = keys.get(livery);
       if (!key) { key = livery.c1.join(",") + ":" + livery.c2.join(","); keys.set(livery, key); }
-      return putBoundedMesh(cache, orders[level], key, () => upload(templates[level], livery.c1, livery.c2), 32);
+      _level = level; _livery = livery;
+      return putBoundedMesh(cache, orders[level], key, buildPending, 32);
     }
     function clear() {
       for (const cache of meshes) {
