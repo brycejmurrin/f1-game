@@ -319,8 +319,10 @@ const ApexNet = (function () {
       },
 
       netStop() {
+        // Stop the session first so its BYE leaves and the close reads as "local", then drop the far end.
+        const res = G.netPlay ? G.netPlay.stop("local") : false;
         dropNetPeer(); stopLobbyPump(true);
-        return G.netPlay ? G.netPlay.stop("local") : false;
+        return res;
       },
     };
   }

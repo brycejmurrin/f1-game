@@ -489,7 +489,7 @@ roadside(f, side = 1, dist = 10, h = 2.5, opts = {}) {
     const team = Teams.LIST[G.teamIdx];
     if (!team || !parts || typeof parts !== "object") return { ok: false, error: "bad_parts" };
     const cur = Object.assign({}, G.getTeamParts(team.id));
-    const catalog = (typeof Parts !== "undefined" && Parts.CATALOG) || [];
+    const catalog = Parts.CATALOG;
     for (const [cat, id] of Object.entries(parts)) {
       if (typeof id !== "string" || id === "") continue;   // an Infinity/object id persisted as JSON null (the parts store never re-validates)
       // saveTeamParts stores as-is and resolveSetup trusts it: refuse an unknown category or option before saving.
