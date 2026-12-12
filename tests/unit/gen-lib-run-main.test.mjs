@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { emitAll, ROOT, runMain } from "../../tools/gen/gen-lib.mjs";
+import { emitAll, ensureFile, ROOT, runMain } from "../../tools/gen/gen-lib.mjs";
 
 async function capture(fn) {
   const prev = process.exitCode, write = process.stderr.write;
@@ -53,4 +53,21 @@ test("emitAll: writes each target, then --check reports clean; drift in one targ
     assert.equal(fs.readFileSync(path.join(root, "b.txt"), "utf8"), "old\n", "--check writes nothing");
     assert.equal(quiet(() => emitAll(files, ["--chek"], { root })).code, 2, "an unknown flag is refused, not a write");
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test("ensureFile: a failed rename throws and leaves no .tmp beside the target (#11444 G5)", (t) => {
+  // A directory target throws at readFileSync before any tmp exists, so the rename itself is made to fail
+  // (as EXDEV / EPERM / EISDIR would); gen-lib calls the shared default `fs` object.
+  const d = path.join(ROOT, "artifacts", "tmp");
+  fs.mkdirSync(d, { recursive: true });
+  const root = fs.mkdtempSync(path.join(d, "ensure-file-"));
+  try {
+    const target = path.join(root, "out.txt");
+    fs.writeFileSync(target, "old\n");
+    t.mock.method(fs, "renameSync", () => { throw Object.assign(new Error("EXDEV: rename refused"), { code: "EXDEV" }); });
+    assert.throws(() => ensureFile(target, "new\n"), /EXDEV/);
+    t.mock.restoreAll();
+    assert.deepEqual(fs.readdirSync(root), ["out.txt"], "no .tmp left beside the target");
+    assert.equal(fs.readFileSync(target, "utf8"), "old\n", "the target keeps its old bytes");
+  } finally { t.mock.restoreAll(); fs.rmSync(root, { recursive: true, force: true }); }
 });
