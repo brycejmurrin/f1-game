@@ -312,7 +312,7 @@ test("Race Setup and Practice GOAL selects floor their width instead of capping 
   // The base rule (it comes later at equal specificity), not the narrow-sheet @container one.
   const base = rulesFor(css("css/race-setup.css"), "#rs-body .set-row > div > select")
     .find((r) => !r.context.some((c) => /@container/.test(c)));
-  assert.equal(base.decls.get("min-width"), "7.25rem", "7.25rem is the floor");
+  assert.equal(base.decls.get("min-width"), "7.75rem", "7.75rem is the floor");
   assert.equal(base.decls.get("width"), "auto", "a native select's auto width is its longest option");
   assert.equal(base.decls.get("max-width"), "100%", "no fixed cap under the longest emoji label");
   const ex = css("css/experience.css");
