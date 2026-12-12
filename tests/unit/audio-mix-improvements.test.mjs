@@ -20,6 +20,7 @@ test('Spotify actual input invalidates pending searches synchronously, including
 test('race mix audition respects disabled buses and cancels all owned work at Stop or mute', () => {
   let next = 0; const timers = new Map(), calls = []; let sound = true;
   const ctx = vm.createContext({ setTimeout: (fn) => { timers.set(++next, fn); return next; }, clearTimeout: (id) => timers.delete(id) }); vm.runInContext(read('js/audio/race-mix-audition.js'), ctx, { filename: absSrc("js/audio/race-mix-audition.js") }); const A = vm.runInContext('RaceMixAudition', ctx);
+  assert.equal(vm.runInContext('globalThis.RaceMixAudition', ctx), A, 'RaceMixAudition is a global, not a script-scoped const (#11285)');
   let engineGeneration = 0;
   const audio = { enginePlaybackGeneration: () => engineGeneration, stopEngineIfGeneration(g) { if (g !== engineGeneration) return false; ++engineGeneration; calls.push('engine-stop'); return true; }, enabled: () => sound, init() {}, debug: () => ({ engineOn: false }), currentTrackId: () => 'already-playing', musicBackend: () => null, startEngine: () => { ++engineGeneration; calls.push('engine-start'); }, stopEngine: () => { ++engineGeneration; calls.push('engine-stop'); }, setEngine() {}, setSkid() {}, startMusic: () => calls.push('music-start'), stopMusic: () => calls.push('music-stop') };
   const store = { get: (key, d) => key === 'sfx' || key === 'radioVoice' ? false : d };
