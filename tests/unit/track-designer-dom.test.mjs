@@ -389,6 +389,32 @@ const ZONES = {
 function openGreen(b, seed = 7) { b.D.init(b.G, { custom: b.C, root: b.root }); b.D.open(); b.D.randomise(seed); b.D.preview(); return plain(b.D.state().design); }
 const msgText = (b) => b.root.querySelector(".td-msg").textContent;
 
+test("leaving DESIGN for MY CIRCUITS or HOW TO clears the mode hint; a real message survives (#11128)", () => {
+  const b = bootScreen();
+  openGreen(b, 7);
+  b.D.setMode("scenery");
+  assert.ok(msgText(b).includes("LIVE SCENERY"), msgText(b));
+  b.D.showPane("library");
+  assert.ok(!msgText(b).includes("LIVE SCENERY"), "MY CIRCUITS keeps the scenery hint: " + msgText(b));
+  b.D.showPane("design"); b.D.setMode("elevation");
+  b.D.showPane("howto");
+  assert.ok(!msgText(b).includes("ELEVATION"), msgText(b));
+  b.D.showPane("design");
+  b.root.querySelector(".td-msg").textContent = "";
+  b.D.setMode("scenery");
+  b.D.save();
+  const saved = msgText(b);
+  assert.ok(saved && !saved.includes("LIVE SCENERY"), "SAVE reports: " + saved);
+  b.D.showPane("library");
+  assert.equal(msgText(b), saved, "a non-hint message stays across the pane switch");
+  // A CHECKS count change appends to the hint and keeps it a hint (#11128 review).
+  b.D.showPane("design"); b.D.setMode("edit"); b.D.setMode("scenery");
+  b.D.setWidth(4); b.D.preview();
+  assert.ok(/LIVE SCENERY.*CHECKS: /.test(msgText(b)), msgText(b));
+  b.D.showPane("library");
+  assert.ok(!msgText(b).includes("LIVE SCENERY"), msgText(b));
+});
+
 test("RANDOMISE that finds no green loop leaves the current design alone", () => {
   const b = bootScreen();
   openGreen(b, 7);

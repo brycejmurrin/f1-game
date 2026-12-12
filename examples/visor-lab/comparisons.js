@@ -8,7 +8,13 @@ function pretty(value,key){return key==='position'&&value!=='Unspecified'?Math.r
 function refreshFilters(){
  let eligible=pairs;
  for(const key of filterKeys){const select=byId('filter-'+key),previous=select.value,values=[...new Set(eligible.map(p=>String(fields(p)[key]??'Unspecified')))].sort();select.replaceChildren(new Option('All',''));for(const value of values)select.append(new Option(pretty(value,key),value));if(values.includes(previous))select.value=previous;if(select.value)eligible=eligible.filter(p=>String(fields(p)[key]??'Unspecified')===select.value);}
- const select=byId('pairs'),previous=select.value;select.replaceChildren();for(const pair of eligible)select.append(new Option(pair.title,pair.id));if(eligible.some(p=>p.id===previous))select.value=previous;byId('match-count').textContent=eligible.length+' of '+pairs.length+' comparisons';if(eligible.length)show(select.value);
+ const select=byId('pairs'),previous=select.value;select.replaceChildren();for(const pair of eligible)select.append(new Option(pair.title,pair.id));if(eligible.some(p=>p.id===previous))select.value=previous;byId('match-count').textContent=eligible.length+' of '+pairs.length+' comparisons';if(eligible.length)show(select.value);else clearPair();
+}
+// No eligible pair: drop the previous images, labels and downloads, and stop any load in flight.
+function clearPair(){
+ generation++;
+ for(const key of ['a','b']){byId(key).removeAttribute('src');byId(key).alt='';byId('label-'+key).textContent=key.toUpperCase();byId('download-'+key).removeAttribute('href');byId('download-'+key).removeAttribute('download');}
+ byId('description').textContent='';byId('details').textContent='';byId('stage').setAttribute('aria-busy','false');byId('status').textContent='No comparisons match these filters.';
 }
 for(const key of filterKeys)byId('filter-'+key).addEventListener('change',refreshFilters);
 byId('reset-filters').addEventListener('click',()=>{for(const key of filterKeys)byId('filter-'+key).value='';refreshFilters()});

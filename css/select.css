@@ -557,7 +557,7 @@
   clip-path: inset(50%); white-space: nowrap;
 }
 #sel-inner[data-density="compact"]:not([data-shape="tall"]) #practice-brief .set-row {
-  flex: 0 1 auto; width: auto; min-width: 0;
+  flex: 1 1 auto; width: auto; max-width: none; min-width: 0; margin-top: 0;
   min-height: var(--chip-h);
   flex-wrap: nowrap;
   column-gap: calc(var(--sel-gap) * 0.6);

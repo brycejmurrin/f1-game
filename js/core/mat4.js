@@ -43,10 +43,7 @@ const M4 = (function () {
   function wrapMod(v, n) { return ((v % n) + n) % n; }
   function lerp(a, b, t) { return a + (b - a) * t; }
   function wrapDelta(d, period) {
-    const half = period * 0.5;
-    if (d > half) return d - period;
-    if (d < -half) return d + period;
-    return d;
+    return d - period * Math.round(d / period);
   }
 
   // Build the car frame on the local road plane. A change of heading rotates

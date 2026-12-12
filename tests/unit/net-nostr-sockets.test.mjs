@@ -466,6 +466,29 @@ test("a relay refusing our event as too old says the clock is off, not the code"
   room.stop();
 });
 
+// #11168: `rejectedBy` only grew, so a refuser that then closed still counted
+// against the smaller live set and one more refusal raised "every relay".
+test("a rejecting relay that closes no longer counts toward the all-rejected advice", async () => {
+  const h = boot({ relays: ["wss://a.test", "wss://b.test", "wss://c.test"] });
+  const advised = [];
+  const room = await h.NetNostr.directExchange({ code: "ABCDEF", send: "OFFER", onJoiner: () => {},
+    onFail: (r) => advised.push(r) });
+  await h.untilSockets(3);
+  const [a, b, c] = h.sockets;
+  a.open(); b.open(); c.open();
+  const published = (w) => w.sent.find((f) => f.startsWith('["EVENT"'));
+  for (let i = 0; i < 300 && !(published(a) && published(b)); i++) await h.tick();
+  const refuse = (w) => w.onmessage({ data: JSON.stringify(["OK", JSON.parse(published(w))[1].id, false, "blocked: not admitted"]) });
+  try {
+    refuse(a);
+    a.drop();                                 // the refuser goes away: b and c are live
+    refuse(b);                                // one of two live relays refuses
+    assert.equal(advised.length, 0, "a closed refuser does not make one refusal read as all");
+    refuse(c);
+    assert.equal(advised.length, 1, "control: every live relay refusing still advises");
+  } finally { room.stop(); }
+});
+
 test("the ICE-restart listener holds one socket set for a race, not a re-dial every JOIN window (perf hunt 6)", async (t) => {
   // Scaled clock, 1/120: JOIN 12 s -> 100 ms, LISTEN 300 s -> 2.5 s, so one
   // real second is a fake 120 s of healthy racing. The loop is transport.js

@@ -287,6 +287,7 @@ body.lt-open .touchbtn { display: none; }
 }
 #drag-anchor.on { opacity: 0.9; transition: opacity 0.08s ease-out; }
 @media (prefers-reduced-motion: reduce) { #drag-anchor { transition: none; } }
+:root[data-motion="reduce"] #drag-anchor { transition: none; }
 
 /* The iOS install nudge. A banner, not a modal: it must never stand between a
    player and the RACE button, and it is gone for good once dismissed. */
@@ -295,7 +296,7 @@ body.lt-open .touchbtn { display: none; }
   bottom: var(--safe-b); margin: 0 auto; max-width: 30rem;
   display: flex; align-items: center; gap: var(--gap);
   padding: var(--gap); border-radius: 10px;
-  background: rgba(12, 12, 18, 0.92); color: var(--text);
+  background: var(--panel); color: var(--text); border: 1px solid var(--plate-line);
   font-size: var(--fs-micro); line-height: 1.35;
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
   /* THE BANNER IS NOT A TARGET — only its dismiss button is. Bottom-centre is
@@ -308,6 +309,12 @@ body.lt-open .touchbtn { display: none; }
      pointer-events lets those taps through to the button underneath, which is
      what the comment above this rule has always asked for. */
   pointer-events: none;
+}
+/* Light theme: --text turns dark, so the near-black box above put dark ink on
+   dark (#11125). The banner takes the theme's opaque light plate instead. */
+:root[data-ui-theme="light"] #ios-install { background: var(--plate-strong); }
+@media (prefers-color-scheme: light) {
+  :root[data-ui-theme="system"] #ios-install { background: var(--plate-strong); }
 }
 /* Click-through alone still HID title buttons under the box (390x664: SETTINGS, CONTROLLER, HOW TO
    PLAY, SAVES; 1280x720: SAVES). Wide screens: sit bottom-left, clear of the right-hand button column.
@@ -1101,7 +1108,7 @@ body[data-hud-arrange] [data-hl-parked] { display: none !important; }
 
 /* The device guide uses the side preview in either layout editor. */
 :is(#hud-arrange-notch-guide, #dock-edit-bar select[data-k="notch"]) {
-  width: min(142px, 38vw); font-size: 14px;
+  width: min(142px, 38vw); font-size: 16px;
 }
 @media (orientation: landscape) {
   :root:not([data-hud-cutout-guide="safe"], [data-arrange-cutout-preview="safe"]):has(:is(#hud-arrange-bar, #dock-edit-bar):not([hidden])) {
@@ -1291,7 +1298,7 @@ body[data-density="compact"] #campicker {
 body[data-retired-wait] .dock-grp, body[data-retired-wait] .touchbtn { display: none !important; }
 #retired-card {
   position: fixed; z-index: var(--z-peek); left: 50%; top: 50%; transform: translate(-50%, -50%);
-  box-sizing: border-box; max-width: calc(100vw - 32px - env(safe-area-inset-left) - env(safe-area-inset-right));
+  box-sizing: border-box; max-width: calc(100svw - 32px - var(--sal) - var(--sar));
   display: flex; flex-direction: column; align-items: center; gap: var(--gap);
   padding: var(--gap) calc(var(--gap) * 2); border-radius: 12px; background: var(--panel); color: var(--text);
   border: 1px solid color-mix(in oklab, var(--text) 18%, transparent); text-align: center;

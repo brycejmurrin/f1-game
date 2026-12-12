@@ -103,8 +103,8 @@
             <rect x="-11" y="-6" width="22" height="12" rx="3" fill="#ffd476" stroke="#242c34"/>
             <rect x="-2" y="-4" width="6" height="8" rx="2" fill="#263842"/>
             ${limited ? `<circle cx="0" cy="0" r="${local.risk === 'High' ? 21 : 17}" fill="none" stroke="#ff8f7a" stroke-width="3" stroke-dasharray="3 3"/>` : ''}
-          </g>${limited ? '<text x="20" y="48" fill="#ffb8a8" font-size="13">Over grip limit · intended path shown</text>' : ''}
-          ${liftWarning ? '<text x="20" y="66" fill="#ffe694" font-size="13">High water-lift risk</text>' : ''}`,
+          </g>${limited ? '<rect x="14" y="34" width="252" height="22" rx="4" fill="#18222a" fill-opacity=".92"/><text x="20" y="49" fill="#ffd2c6" font-size="12">Over grip limit · intended path shown</text>' : ''}
+          ${liftWarning ? '<rect x="14" y="60" width="146" height="22" rx="4" fill="#18222a" fill-opacity=".92"/><text x="20" y="75" fill="#ffe694" font-size="12">High water-lift risk</text>' : ''}`,
           readout: surfaceFilm.toFixed(2) + ' mm film · ' + bulk.toFixed(2) + ' mm pooled · ' +
             Math.round(local.reserve) + '% grip reserve · ' + local.risk.toLowerCase() + ' water-lift risk'};
         },

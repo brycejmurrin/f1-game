@@ -381,7 +381,7 @@ const AppearanceStudioBody = (function () {
     // live on HUD & CAMERA and ACCESSIBILITY: the studio jumps there.
     const adopt = (box, id) => { const home = document.querySelector("#" + id); if (home) box.appendChild(home); return home; };
     const jump = (box, text, page, target) => { const b = node("button", "as-jump", text + " \u203a"); b.className = "adv-more-btn"; b.type = "button"; b.dataset.settingsJump = page; b.dataset.jumpTarget = target; box.appendChild(b); };
-    const menu = group(controls, "MENU CUSTOMIZATION"); menu.id = "ap-menu-customization";
+    const menu = group(controls, "MENU CUSTOMISATION"); menu.id = "ap-menu-customization";
     // Reuse the real editor door: its owner keeps Home-only gating, Escape
     // and focus restoration, including after the door moves out of its fold.
     if (dep.TitleLayout?.build) dep.TitleLayout.build();

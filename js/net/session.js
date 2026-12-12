@@ -133,6 +133,7 @@ const NetSession = (function () {
       }
       // An offset error is bounded by half of each exchange's round trip, so a
       // disagreement past both RTTs (+ slack) cannot be queuing noise.
+      let stepped = false;
       if (best && Math.abs(offset - best.offset) > rtt + best.rtt + 50) {
         if (stepRun.length && Math.abs(offset - stepRun[0].offset) > rtt + stepRun[0].rtt + 50) stepRun = [];
         stepRun.push(sample);
@@ -142,7 +143,8 @@ const NetSession = (function () {
           stepRun = [];
           // Packets already buffered carry t from the OLD offset: tell netplay
           // so it can drop them instead of splicing them into the new timeline.
-          fire(stepHandlers);
+          // Fired below, once `best` holds the NEW offset (#11168).
+          stepped = true;
         }
         // Hold the outlier OUT of `samples` until the run confirms a step.
         // Otherwise a single lower-RTT disagreeing PONG becomes `best` at once
@@ -156,6 +158,7 @@ const NetSession = (function () {
       // nothing fresh left (the reply is held in stepRun) the offset in use
       // stays: the run, not a silence, decides a step.
       if (samples.length) best = samples.reduce((a, b) => (a && a.rtt <= b.rtt ? a : b), null);
+      if (stepped) fire(stepHandlers);
     }
     const offset = () => (best ? best.offset : 0);
     const rtt = () => (best ? best.rtt : 0);
