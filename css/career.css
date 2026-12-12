@@ -54,7 +54,11 @@
    so a screen reader still reads words rather than spelling capitals. */
 #cr-header [data-career-nav] > .sel-chip { text-transform: uppercase; letter-spacing: var(--ls-2); }
 #cr-mode-switch { grid-column: 1 / -1; }
+/* The switch exists only where it decides something: a TALL stacked sheet
+   hides the other mode's column. Wide (paired, or stacked at 844x390) shows
+   both columns, so the switch would be a redundant third control (#11130). */
 #cr-inner[data-pair="on"] #cr-mode-switch,
+#cr-inner:not([data-shape="tall"]) #cr-mode-switch { display: none; }
 #cr-inner[data-shape="tall"]:not([data-pair="on"])[data-picker-mode="driver"] #cr-right,
 #cr-inner[data-shape="tall"]:not([data-pair="on"])[data-picker-mode="myteam"] #cr-left { display: none; }
 
@@ -148,11 +152,13 @@
   overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain;
   min-width: 0; max-width: 100%; box-sizing: border-box;
   border-right: 1px solid var(--card-line);
-  padding: calc(var(--pad) * 0.25) calc(var(--pad) * 0.6) 0 var(--pad);
+  padding: calc(var(--pad) * 0.25) calc(var(--pad) * 0.6) calc(var(--tap) + var(--pad)) var(--pad);
+  scroll-padding-bottom: calc(var(--tap) + var(--pad));
 }
 #cr-inner[data-pair="on"] #cr-right {
   overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain;
-  padding: calc(var(--pad) * 0.25) var(--pad) calc(var(--pad) * 0.5) 0;
+  padding: calc(var(--pad) * 0.25) var(--pad) calc(var(--tap) + var(--pad)) 0;
+  scroll-padding-bottom: calc(var(--tap) + var(--pad));
 }
 /* One themed thumb (.sf-scroll::before, --accent). Native gutter + grey
    overlay stacked a second indicator beside the red bar on NEW CAREER. */
@@ -340,7 +346,7 @@
 @container sheet (min-width: 500px) {
   #cr-inner[data-density="compact"] #cr-header { grid-template-columns: auto minmax(0, 1fr); }
   #cr-inner[data-density="compact"] #cr-titlebar { flex-wrap: nowrap; white-space: nowrap; }
-  #cr-inner[data-density="compact"] #cr-sub { flex: 0 1 auto; font-size: var(--label); white-space: nowrap; letter-spacing: var(--ls-2); }
+  #cr-inner[data-density="compact"] #cr-sub { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--label); white-space: nowrap; letter-spacing: var(--ls-2); }
   #cr-inner[data-density="compact"] #cr-meters { grid-column: 2; display: flex; justify-content: flex-end; gap: 0; }
   #cr-inner[data-density="compact"] .cr-meter { padding-inline: var(--gap); border-inline-start: 1px solid var(--card-line); }
   #cr-inner[data-density="compact"] .cr-meter-lbl { letter-spacing: var(--ls-1); }
@@ -472,6 +478,7 @@
   flex: 1 1 auto; min-width: 0; min-height: var(--chip-h);
   background: var(--surf-1); border: 1px solid var(--card-line); border-radius: var(--r-sm);
   color: inherit; font: inherit; font-weight: 700; padding: 0 10px;
+  font-size: max(16px, calc(16px / var(--_sheet-z, var(--ui-scale, 1))));
 }
 /* No focus-ring override here: the tokens.css base ring applies (white, inset —
    red measures ~2.6:1 on this page, under the 3:1 WCAG 1.4.11 floor, and an
@@ -552,13 +559,22 @@
   color: var(--text);
   background: var(--plate);
   border: 1px solid var(--plate-line);
-  border-radius: var(--r-pill);
+  border-radius: var(--r-sm);
 }
 #cr-career-load {
   min-height: calc(var(--tap-paint) * 2);
-  height: calc(var(--tap-paint) * 2);
+  height: auto;
+  padding-block: var(--gap);
   white-space: normal;
-  line-height: 1.15;
+  line-height: 1.2;
+}
+#cr-backup-span {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  min-width: 0;
+  padding-top: calc(var(--pad) * 0.4);
+  border-top: 1px solid var(--card-line);
 }
 /* ---------- end of season (#career-offers) ---------- */
 /* A .dim top-layer <dialog> over #career (z-index 25), the same relationship
@@ -619,7 +635,7 @@
 /* The affordance line: dim, tracked-out and red, so the card reads as a door
    rather than one more read-only summary in a column full of them. */
 .cr-record-cta {
-  font-size: var(--fs-micro); font-weight: 800; letter-spacing: var(--ls-5); color: var(--red);
+  font-size: var(--fs-micro); font-weight: 800; letter-spacing: var(--ls-5); color: var(--red-ink);
   min-width: 0; max-width: 100%; overflow-wrap: anywhere;
 }
 
@@ -715,7 +731,7 @@
   box-shadow: var(--lift-sel);
 }
 .cr-slot-n {
-  font-size: var(--fs-micro); font-weight: 800; letter-spacing: var(--ls-5); color: var(--red);
+  font-size: var(--fs-micro); font-weight: 800; letter-spacing: var(--ls-5); color: var(--red-ink);
 }
 .cr-slot-who {
   font-size: var(--fs-2); font-weight: 700; letter-spacing: var(--ls-1);
@@ -814,7 +830,7 @@
 }
 .res-settle-head {
   font-size: var(--fs-micro); font-weight: 800; letter-spacing: var(--ls-5);
-  color: var(--red); margin-bottom: 8px;
+  color: var(--red-ink); margin-bottom: 8px;
 }
 .res-settle-row {
   display: flex; justify-content: space-between; gap: var(--gap);
@@ -866,7 +882,7 @@
 }
 /* A tier you clear is a seat that will talk to you at the end of the year. */
 .cr-ladder.open .cr-ladder-k { color: var(--ink-on-accent); }
-.cr-ladder.open .cr-ladder-v { color: var(--red); }
+.cr-ladder.open .cr-ladder-v { color: var(--red-ink); }
 
 /* ---------- extra funds ---------- */
 .cr-cheats { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
@@ -876,6 +892,7 @@
 #cr-funds > summary.sel-label {
   cursor: pointer; list-style: none;
   display: flex; align-items: center; justify-content: space-between; gap: var(--gap);
+  min-height: var(--tap-paint);
   margin: 0;
 }
 #cr-funds > summary::after {
@@ -1075,4 +1092,46 @@ body[data-density="compact"][data-shape="wide"] #results .sheet[data-density="co
 #quali .sheet[data-density="compact"] #q-foot #q-go { flex: 1 1 auto; }
 #quali.q-done .sheet[data-density="compact"] #q-foot #q-go { grid-column: 1 / -1; }
 #quali.q-done .sheet[data-density="compact"] #q-foot #q-back { grid-column: 1 / -1; }
+/* Cycle 6: Light-theme contrast, compact footer auto-columns, dual scrollbars, swapped scroll clearance, tap floor */
+.co-offer.staying .co-offer-tag { background: var(--surf-3); color: var(--dim); }
+:root[data-ui-theme="light"] .res-row.q-real .res-name { color: #146c43; }
+:root[data-ui-theme="light"] .cr-slot.empty .cr-slot-meta { color: var(--red-ink); }
+@media (prefers-color-scheme: light) {
+  :root[data-ui-theme="system"] .res-row.q-real .res-name { color: #146c43; }
+  :root[data-ui-theme="system"] .cr-slot.empty .cr-slot-meta { color: var(--red-ink); }
+}
+.res-settle-row.total,
+.res-settle-row.total .res-settle-v { color: var(--text); }
+.cr-ladder-k { color: color-mix(in oklab, var(--text) 82%, var(--dim)); }
+.cr-ladder.open .cr-ladder-k { color: var(--text); }
+#career-guide .sheet[data-shape="wide"] > #cg-contents,
+#career-history .sheet[data-shape="wide"] > #ch-contents {
+  border-right: 1px solid var(--card-line);
+}
+#cr-inner[data-density="compact"] #cr-foot {
+  display: grid;
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+}
+#career-guide .sheet > #cg-contents,
+#career-history .sheet > #ch-contents,
+#career-offers .sheet-body,
+#quali .sheet-body {
+  scrollbar-width: none;
+  scrollbar-gutter: auto;
+}
+#career-guide .sheet > #cg-contents::-webkit-scrollbar,
+#career-history .sheet > #ch-contents::-webkit-scrollbar,
+#career-offers .sheet-body::-webkit-scrollbar,
+#quali .sheet-body::-webkit-scrollbar {
+  display: none;
+}
+:root[data-look-career-side="swapped"] #cr-inner[data-pair="on"] #cr-left {
+  padding-bottom: calc(var(--tap) + var(--pad));
+}
+:root[data-look-career-side="swapped"] #cr-inner[data-pair="on"] #cr-right {
+  padding-bottom: calc(var(--tap) + var(--pad));
+}
+.cr-input { min-height: max(var(--chip-h), var(--tap-paint)); }
 } /* @layer components */

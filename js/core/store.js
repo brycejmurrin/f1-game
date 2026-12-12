@@ -8,11 +8,14 @@ const GameStore = (function () {
   // is the same class of bug as treating a stored string as a promise. Refuse
   // non-finite top-level numbers the same way a SyntaxError is refused.
   function parseStored(raw, label) {
-    const v = JSON.parse(raw);
-    if (typeof v === "number" && !Number.isFinite(v)) {
-      throw new Error("non-finite number" + (label ? " in " + label : ""));
-    }
-    return v;
+    const nonFinite = (val) => {
+      if (typeof val === "number" && !Number.isFinite(val)) {
+        throw new Error("non-finite number" + (label ? " in " + label : ""));
+      }
+      return val;
+    };
+    const v = JSON.parse(raw, (_key, val) => nonFinite(val));
+    return nonFinite(v);
   }
 
   // full key -> { name, k, lane, v } of its last failed write: the error name
@@ -206,12 +209,20 @@ const GameStore = (function () {
     // combined write() shape; durable is false while any key is still refused.
     retryFailed() {
       let durable = true, reason = null, retried = 0;
-      for (const f of [..._writeFails.values()]) {
-        retried++;
-        const r = f.lane === "raw"
-          ? { durable: f.op === "delete" ? this.rawDel(f.k) : this.rawSet(f.k, f.v), reason: this.broken || f.name }
-          : this.write(f.k, f.v);
-        if (!r.durable) { durable = false; reason = reason || r.reason; }
+      const failOrder = (f) => (f.k === "lineBrakeCue" ? 0 : f.k === "brakeCue" ? 1 : 2);
+      const snap = () => [..._writeFails.values()].sort((a, z) => failOrder(a) - failOrder(z) || 0);
+      for (let pass = snap(); pass.length; pass = snap()) {
+        let progressed = false;
+        for (const f of pass) {
+          if (!_writeFails.has(fullKey(f.k))) continue;
+          retried++;
+          const r = f.lane === "raw"
+            ? { durable: f.op === "delete" ? this.rawDel(f.k) : this.rawSet(f.k, f.v), reason: this.broken || f.name }
+            : this.write(f.k, f.v);
+          if (!r.durable) { durable = false; reason = reason || r.reason; }
+          else progressed = true;
+        }
+        if (!progressed) break;
       }
       return { ok: true, durable, reason, retried };
     },
@@ -440,10 +451,11 @@ const GameStore = (function () {
               if (careerWriter.state !== "busy") { stop(false); return undefined; }
               if (!lock) { if (--careerWriter.retries <= 0) stop(true); return undefined; }
               stop(false);
-              writerAdopt("owned");
-              // The boot restore skipped every career row while busy: run it now we own them.
+              // The boot restore skipped every career row while busy: reset and run it
+              // before writerAdopt notifies — the UI must not re-enable until restore starts.
               _restoreDone = mirror.settled = false;
               mirror.ready = mirrorRestore();
+              writerAdopt("owned");
               writerChanged();
               return new Promise(() => {});
             }).catch(() => { asking = false; stop(true); /* stays busy: reload */ });

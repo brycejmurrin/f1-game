@@ -37,3 +37,13 @@ test("stacked tall Garage options pane pads its end like the paired one (last ro
   assert.match(decl(carsetup, '#cs-inner[data-pair="on"] #cs-options', "padding") || "",
     /calc\(var\(--pad\) \* 0\.5\) 0$/, "the paired end pad this mirrors");
 });
+
+/* #11132 G537 — the ▾/▴ accordion caret (summary::before) sat flush on its label ("▾HUD · ON…"). */
+test("settings accordion caret ::before keeps a gap before its label (G537)", () => {
+  const sel = /details > summary::before$/;
+  // One rule list carries both carets: the Settings fold (pm-group, "▾HUD · ON…") and the race-settings body.
+  const m = controls.filter((r) => sel.test(r.selector) && /#rs-body/.test(r.selector)
+    && /#pmsettings-inner \.pm-group/.test(r.selector) && !/\[open\]/.test(r.selector))
+    .map((r) => r.decls.get("margin-inline-end")).find(Boolean);
+  assert.ok(m && !/^0(px|em)?$/.test(m), "caret margin-inline-end set: " + m);
+});

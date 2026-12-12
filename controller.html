@@ -180,7 +180,7 @@
   #b-center { flex: 1 1 0; min-width: 64px; padding: 0 8px; font-weight: 800; font-size: 13px; letter-spacing: .1em; color: var(--dim); border-radius: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #phone-input-options label { flex: none; display: flex; align-items: center; }
   /* 16px: iOS zooms the page on a focused control under 16px. Unlayered, so it beats the coarse-pointer --tap-paint height. */
-  #steering-mode { height: 44px; min-height: 44px; padding: 0 6px; font: 700 16px/1 var(--font-ui); color: var(--text); background: var(--plate-strong); border: 1px solid var(--plate-line); border-radius: 10px; }
+  #steering-mode { appearance: none; -webkit-appearance: none; height: 44px; min-height: 44px; padding: 0 28px 0 10px; font: 700 16px/1 var(--font-ui); color: var(--text); background: var(--plate-strong) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath fill='%23f2f2f6' d='M1 1.5L6 6.5L11 1.5' stroke='%23f2f2f6' stroke-width='1.5' fill-opacity='0' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 10px center; border: 1px solid var(--plate-line); border-radius: 10px; }
   #pad-status { flex: 0 1 26%; min-width: 0; display: flex; align-items: center; gap: 6px; color: var(--dim); font-size: 10px; line-height: 1.15; overflow: hidden; }
   #input-health { min-width: 0; display: flex; align-items: center; gap: 6px; color: var(--warn); font-weight: 700; }
   #input-health::before { content: ""; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--warn); }
@@ -380,7 +380,8 @@
   body.linked.menu.arranging #ctl { display: grid; }
   body.linked.menu.arranging #menupad { display: none; }
   #camera-pad, #phone-camera-return { display: none; }
-  body.linked.camera-pad:not(.camera-panel) #menupad { display: none; }
+  body.linked.camera-pad:not(.camera-panel) #menupad,
+  body.linked.camera-pad:not(.camera-panel) #ctl { display: none; }
   body.linked.camera-pad:not(.camera-panel) #camera-pad {
     position: absolute; inset: 0; z-index: 1; display: grid;
     padding: calc(10px + var(--sat)) calc(14px + var(--sar)) calc(10px + var(--sab)) calc(14px + var(--sal));
@@ -399,8 +400,9 @@
     background: var(--plate-hover); border: 1px solid var(--plate-line);
   }
   .phone-camera-stick span { position: absolute; bottom: 9%; pointer-events: none; font-weight: 700; }
-  #phone-camera-actions { width: 100%; display: grid; gap: 6px; }
+  #phone-camera-actions { width: 100%; min-width: 0; display: grid; gap: 6px; }
   #phone-camera-actions button, #phone-camera-return { min-height: 44px; }
+  #phone-camera-actions .bigbtn { width: 100%; min-width: 0; margin: 0; padding-inline: 8px; }
   /* The disc: a carbon bowl in the game's plate colours with a painted
      chevron at each edge. Sized on the phone's height (a landscape phone is
      ~360-430px tall) so a thumb reaches every edge without a stretch. The
@@ -442,8 +444,8 @@
   /* The phone's own settings, reachable out of a race (#6291): the wheel's
      launcher and steering pick hide with the wheel in a menu. */
   #mp-options { display: flex; gap: 8px; width: 100%; }
-  #mp-options label { flex: none; display: flex; }
-  #steering-mode-menu { height: 44px; padding: 0 6px; font: 700 16px/1 var(--font-ui); color: var(--text); background: var(--plate-strong); border: 1px solid var(--plate-line); border-radius: 10px; }
+  #mp-options label { flex: none; display: inline-flex; align-items: center; }
+  #steering-mode-menu { appearance: none; -webkit-appearance: none; height: 44px; min-height: 44px; padding: 0 28px 0 10px; font: 700 16px/1 var(--font-ui); color: var(--text); background: var(--plate-strong) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath fill='%23f2f2f6' d='M1 1.5L6 6.5L11 1.5' stroke='%23f2f2f6' stroke-width='1.5' fill-opacity='0' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 10px center; border: 1px solid var(--plate-line); border-radius: 10px; }
   #b-layout-menu { flex: 1 1 0; min-width: 0; min-height: 44px; padding: 0 10px; font-weight: 700; font-size: 13px; letter-spacing: .1em;
                    border-radius: 10px; background: var(--plate-strong); border: 1px solid var(--plate-line); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   body.camera-pad #mp-options { display: none; }
