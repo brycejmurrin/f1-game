@@ -24,8 +24,9 @@ test("a claim is dead only when every live claim has terminal evidence and no op
     issue(6, ["ready", "claimed"], []),
     issue(7, ["ready", "claimed", "blocked"], [claim(7, "session_gone1")]),
     issue(8, ["ready", "claimed"], [claim(8, "session_gone1"), claim(8, "session_live1")]),
+    issue(12, ["ready", "claimed"], [claim(12, "session_gone1")]),
   ];
-  const prs = [{ number: 90, body: "Closes #4" }];
+  const prs = [{ number: 90, body: "Closes #4" }, { number: 91, body: "Closes: #12" }];
   const dead = deadClaims({ issues, prs, sessions: SESSIONS });
   assert.deepEqual([...dead.keys()], [1, 3, 6]);
   assert.equal(dead.get(1), "terminal sessions: session_gone1");

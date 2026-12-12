@@ -128,14 +128,15 @@ test("--claims: a live claim past --hours that no open PR names is STALE-CLAIM; 
     { number: 3, title: "fresh", comments: [c("claims #3 — cloud:C", "2026-12-04T05:00:00Z")] },
     { number: 4, title: "released", comments: [c("claims #4 — cloud:D", "2026-12-04T01:00:00Z"), c("releases #4", "2026-12-04T02:00:00Z")] },
     { number: 5, title: "member", comments: [c("claims #5 — cloud:E\nScope: m2 only", "2026-12-04T00:00:00Z")] },
+    { number: 12, title: "colon", comments: [c("claims #12 — cloud:F", "2026-12-04T01:00:00Z")] },
   ];
-  const r = staleClaims({ issues, prs: [{ body: "Refs #2" }], now, hours: 2 });
+  const r = staleClaims({ issues, prs: [{ body: "Refs #2" }, { body: "Closes: #12" }], now, hours: 2 });
   assert.deepEqual(r.rows.map((x) => [x.kind, x.number]), [["stale", 1], ["label-only", 4], ["stale", 5]]);
   assert.deepEqual(renderClaims(r), [
     "STALE-CLAIM #1 cloud:A 5 h, no open PR names it — old",
     "LABEL-ONLY #4 carries `claimed` with no live claim comment — released",
     "STALE-CLAIM #5 m2 cloud:E 6 h, no open PR names it — member",
-    "= ready-sweep --claims: 5 claimed, 2 stale (> 2 h, no PR), 1 label-only",
+    "= ready-sweep --claims: 6 claimed, 2 stale (> 2 h, no PR), 1 label-only",
   ]);
   const seen = [], out = [];
   const api = (p, o) => {
