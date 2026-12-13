@@ -908,6 +908,7 @@ const CareerBackup = (function () {
       if (written.length && !o.recovery && typeof Career !== "undefined" && Career && Career.load) Career.load();
       return { ok: false, reason, slot, written: written };
     };
+    let quotaStop = false;
     for (let p = 0; p < plan.length; p++) {
       const step = plan[p];
       const id = step.id;
@@ -926,7 +927,12 @@ const CareerBackup = (function () {
       recordWrite(Career.slotKey(step.f, step.i), result);
       written.push(id);
       // Quota refused it (ok, not durable): keep its sheets and stop, as restore-points does.
-      if (result.durable === false) break;
+      // The plan's later slots are reported, not dropped, and no extra follows (#11604 H6).
+      if (result.durable === false) {
+        quotaStop = true;
+        for (let q = p + 1; q < plan.length; q++) reject(plan[q].id, "not-written-quota");
+        break;
+      }
       // The slot is written: its sheets follow, the file's in, every other one out.
       // `applied` counts the file's keys; a removed leftover only reports a failed removal.
       const put = (k, v) => recordWrite(k, typeof s.write === "function" ? s.write(k, v) : { ok: true, durable: s.set(k, v) !== false }, v === undefined);
@@ -949,7 +955,7 @@ const CareerBackup = (function () {
     let seasonWritten = false;
     // The second mode confirmation must not replay already-restored global progress.
     // MY TEAM identity still accompanies its slot on that confirmation.
-    const progressExtras = o.includeExtras !== false && o.includeProgressExtras !== false && !(o.recovery && failed);
+    const progressExtras = o.includeExtras !== false && o.includeProgressExtras !== false && !(o.recovery && failed) && !quotaStop;
     if (s && typeof s.write === "function") {
       // validate() proved every extra cleans; what is written is the cleaned copy.
       // recordWrite tracks durable/issues the same way slot restores do (#1296).

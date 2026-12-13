@@ -2784,3 +2784,39 @@ test("career picker: the BACKUP block is one #cr-backup-span, rebuilt not duplic
   const all = dom.document.body.querySelectorAll("#cr-backup-span");
   assert.equal(all.length, 1, "a rebuild removes the stale block");
 });
+
+// #11604 H6: a quota stop reports the plan's unwritten slots and writes no extra after it.
+test("#11604 H6 a quota stop reports the later slot and writes no badges", () => {
+  const h = loadHarness();
+  const write = h.store.write;
+  const keys = [];
+  h.store.write = function (key, value, options) {
+    keys.push(key);
+    const r = write.call(this, key, value, options);
+    return key === "career.driver.1" ? Object.assign({}, r, { ok: true, durable: false, reason: "quota" }) : r;
+  };
+  const envelope = { format: h.CareerBackup.FORMAT, slots: [
+    { flavour: "driver", i: 1, data: save({ money: 11 }) },
+    { flavour: "driver", i: 2, data: save({ money: 22 }) }],
+    badges: { v: 1, got: { first_win: 50 } } };
+  const result = h.CareerBackup.apply(envelope, { focusFlavour: "driver" });
+  assert.equal(result.durable, false);
+  assert.deepEqual(Array.from(result.written), ["driver:1"]);
+  assert.deepEqual(JSON.parse(JSON.stringify(result.rejected)), [{ slot: "driver:2", reason: "not-written-quota" }], "the dropped slot is named");
+  assert.equal(h.store.get("career.driver.2", null), null);
+  assert.equal(keys.includes("badges"), false, "no extra is written after a quota stop");
+  assert.equal(h.store.get("badges", null), null);
+});
+
+// #11604 H8: merging two days that have no best invents no best key.
+test("#11604 H8 merging two days with no best leaves no best key", () => {
+  const h = loadHarness();
+  const merge = h.ctx.CareerBackupMerge.create({ cleanExtra: () => ({ ok: true }), DAY_RE: /^\d{4}-\d{2}-\d{2}$/ });
+  const merged = merge.mergeDaily(
+    { days: { "2026-12-01": { laps: 2 } } }, { days: { "2026-12-01": { laps: 3 } } });
+  const day = merged.days["2026-12-01"];
+  assert.equal(Object.prototype.hasOwnProperty.call(day, "best"), false);
+  assert.equal(day.laps, 3);
+  const one = merge.mergeDaily({ days: { "2026-12-01": { laps: 2 } } }, { days: { "2026-12-01": { best: 81.5, laps: 1 } } });
+  assert.equal(one.days["2026-12-01"].best, 81.5, "one side's best is kept");
+});

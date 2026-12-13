@@ -818,22 +818,40 @@ export function readSessionsText(text) {
 const BOARD_PAGE_SIZE = 100;
 const BOARD_MAX_PAGES = 20;
 
+/** How often a Board read is tried whole: a busy Board (#11616 m2: ~1000 comments, many posts an hour) can take a new
+ *  comment between the count read and the last page, which reads as an incomplete page or a changed count. */
+const BOARD_READ_TRIES = 3;
+
 /** #1780 comment bodies and their authors (`user.login`, H5-1) in GitHub's ascending comment-ID order. An older
  * page can contain a newer declared rotation, so none is skipped within BOARD_MAX_PAGES; past it (#10511 H5-7) the
- * NEWEST BOARD_MAX_PAGES pages are read and `warning` says how many comments were left unread, never a silent cut. */
+ * NEWEST BOARD_MAX_PAGES pages are read and `warning` says how many comments were left unread, never a silent cut.
+ * A page whose request errors is asked once more; a read the Board outgrew mid-way (an incomplete page, a changed
+ * count) starts over, at most BOARD_READ_TRIES times, and the last error is returned (#11616 m2). */
 export function fetchBoardTexts({ api = ghApi } = {}) {
+  let r;
+  for (let i = 0; i < BOARD_READ_TRIES; i++) {
+    r = readBoardOnce(api);
+    if (!r.error || r.final) break;
+  }
+  return r.error ? { error: r.error } : r;
+}
+
+/** One whole Board read; `final` marks an error a re-read cannot cure (no issue, a bad count, a page that errored twice). */
+function readBoardOnce(api) {
   const issuePath = `issues/${ORCH_ISSUE}`;
   const issue = api(issuePath);
-  if (issue.error) return { error: issue.error };
+  if (issue.error) return { error: issue.error, final: true };
   const count = issue.json?.comments;
-  if (!Number.isSafeInteger(count) || count < 0) return { error: "invalid Board comment count" };
+  if (!Number.isSafeInteger(count) || count < 0) return { error: "invalid Board comment count", final: true };
   const pages = Math.ceil(count / BOARD_PAGE_SIZE);
   const first = Math.max(1, pages - BOARD_MAX_PAGES + 1);
   const texts = [], authors = [];
   let lastId = 0;
   for (let page = first; page <= pages; page++) {
-    const r = api(`${issuePath}/comments?per_page=${BOARD_PAGE_SIZE}&page=${page}`);
-    if (r.error) return { error: r.error };
+    const url = `${issuePath}/comments?per_page=${BOARD_PAGE_SIZE}&page=${page}`;
+    let r = api(url);
+    if (r.error) r = api(url);
+    if (r.error) return { error: `Board comment page ${page}: ${r.error}`, final: true };
     if (!Array.isArray(r.json) || r.json.length !== Math.min(BOARD_PAGE_SIZE, count - (page - 1) * BOARD_PAGE_SIZE))
       return { error: `incomplete Board comment page ${page}` };
     for (const c of r.json) {
@@ -845,7 +863,7 @@ export function fetchBoardTexts({ api = ghApi } = {}) {
     }
   }
   const after = api(issuePath);
-  if (after.error) return { error: after.error };
+  if (after.error) return { error: after.error, final: true };
   if (after.json?.comments !== count) return { error: "Board comment count changed while reading" };
   const unread = (first - 1) * BOARD_PAGE_SIZE;
   return { texts, authors, ...(unread ? { warning: `#${ORCH_ISSUE} has ${count} comments, over the ${BOARD_MAX_PAGES}-page read: read the newest ${count - unread}, the oldest ${unread} left unread (a rotation block there is not seen)` } : {}) };

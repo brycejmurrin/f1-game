@@ -90,9 +90,16 @@ const SaveFile = (function () {
     return v > careerV() ? "newer-version" : null;
   }
   // Copies the career bag's slot rows; a bad one goes to skipped and stays out of `data`.
+  // An own "__proto__" from JSON.parse would re-prototype the copy under [[Set]] (#11604 H7).
+  function ownCopy(o) {
+    const out = {};
+    for (const k of Object.keys(o)) if (k !== "__proto__") out[k] = o[k];
+    return out;
+  }
   function careerRows(bag, skipped) {
     const data = {};
     for (const k of Object.keys(bag)) {
+      if (k === "__proto__") continue;
       if (CAREER_ROW_RE.test(k)) {
         const issue = careerRowIssue(bag[k]);
         if (issue) { skipped.push({ section: "career", key: k, reason: issue }); continue; }
@@ -181,7 +188,7 @@ const SaveFile = (function () {
       if (v === null) { skipped.push({ section: name, key: null, reason: "invalid-version" }); continue; }
       if (v > top) { skipped.push({ section: name, key: null, reason: "newer-version" }); continue; }
       if (jsonBytes(s.data) > SECTION_CAP[name]) { skipped.push({ section: name, key: null, reason: "too-large" }); continue; }
-      const out = Object.assign({}, s, { data: name === "career" ? careerRows(s.data, skipped) : Object.assign({}, s.data) });
+      const out = Object.assign(ownCopy(s), { data: name === "career" ? careerRows(s.data, skipped) : ownCopy(s.data) });
       sections[name] = out;
     }
     // Rows the writer could not export travel in the file; they stay reported.

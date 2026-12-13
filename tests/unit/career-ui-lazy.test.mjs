@@ -298,3 +298,14 @@ for (const [id, label] of [["cr-garage", "G.openGarage"], ["cr-back", "r.close"]
     else assert.deepEqual(garages, [], "#cr-back never opens the garage");
   });
 }
+
+// #11601 H2: the all-slots-full announce counts one flavour's Career.SLOTS (the
+// guide's "six slots" copy was fixed the same way in #11282), never a literal.
+test("#11601: the ALL … SLOTS ARE IN USE announce follows Career.SLOTS", () => {
+  const sb = { Log: { info() {}, warn() {}, debug() {}, error() {} } };
+  vm.runInNewContext(src("js/career/career-ui.js"), sb, { filename: absSrc("js/career/career-ui.js") });
+  const { slotsFullNote } = sb.CareerScreen;
+  assert.equal(slotsFullNote({ SLOTS: 3 }), "ALL THREE SLOTS ARE IN USE — DELETE ONE TO START A NEW CAREER");
+  assert.equal(slotsFullNote({ SLOTS: 4 }), "ALL FOUR SLOTS ARE IN USE — DELETE ONE TO START A NEW CAREER");
+  assert.equal(slotsFullNote({ SLOTS: 20 }), "ALL 20 SLOTS ARE IN USE — DELETE ONE TO START A NEW CAREER");
+});

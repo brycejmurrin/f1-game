@@ -1336,6 +1336,7 @@
     "tests/unit/quick-validate.test.mjs",
     "// RaceCeremony SM (js/race/ceremony.js): eligibility, seek/skip, data-ceremony-phase (#4067). ~0.05 s.",
     "tests/unit/race-ceremony.test.mjs",
+    "tests/unit/race-control-publish-drop.test.mjs",
     "tests/unit/race-control-state.test.mjs",
     "tests/unit/race-control.test.mjs",
     "tests/unit/race-entry-cover.test.mjs",

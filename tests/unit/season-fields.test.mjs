@@ -22,11 +22,15 @@ import { i18nStub } from "../helpers/i18n-stub.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT, read } from "../helpers/root.mjs";
 import { makeStorage } from "../helpers/storage-faults.mjs";
+import { makeDom } from "../helpers/mini-dom.mjs";
+import { DOM_SOURCE } from "../helpers/seed-dom.mjs";
+import { screensStub } from "../helpers/screens-stub.mjs";
 
 const src = (p) => read(p).replace(/^const\b/gm, "var");
 
-function loadHarness() {
+function loadHarness({ trackIds } = {}) {
   const disk = new Map();
+  const ids = trackIds || Array.from({ length: 24 }, (_, i) => "t" + i);
   const team = { id: "haas", name: "Haas", tier: 4, stats: {},
     drivers: [{ name: "A", code: "AAA", num: 1 }, { name: "B", code: "BBB", num: 2 }] };
   const ctx = vm.createContext({ I18n: i18nStub(),
@@ -39,8 +43,8 @@ function loadHarness() {
     Log: { warn() {}, info() {}, debug() {}, error() {}, enabled: () => false },
     Teams: { POINTS: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1], LIST: [team], isReal: () => true },
     Tracks: {
-      LIST: Array.from({ length: 24 }, (_, i) => ({ id: "t" + i })),
-      SEASON: Array.from({ length: 24 }, (_, i) => ({ id: "t" + i })),
+      LIST: ids.map((id) => ({ id, name: id })),
+      SEASON: ids.map((id) => ({ id, name: id })),
       seasonIndex: () => 0,
     },
     Parts: { CATALOG: [], getFactorySetup: () => ({}), getCost: () => 0, setLegality() {} },
@@ -195,4 +199,50 @@ test("cleanSeason cleans finishes and roundPts exactly as the load-time maps do"
   assert.deepEqual(stored.finishes, { a: [0, 2], b: [0, 2] }, "a hole reads as 0");
   assert.deepEqual(stored.roundPts, JSON.parse(JSON.stringify(h.SaveMigrate.roundMap({ a: [-1, 2.5, "x", "18"] }))));
   assert.deepEqual(stored.roundPts, { a: [0, 2.5, 0, 18] }, "a digit string keeps its value, as on load");
+});
+
+// #11601 H3: a preset with no sprint marks (every one but 2026 REAL) kept the
+// previous preset's marks in the draft, so a circuit ADDed back came in as a
+// sprint round with no click. Drives the real SeasonUI over the real SeasonCal.
+test("2026 REAL -> preset 5 -> ADD shanghai: shanghai is not a sprint round", () => {
+  // shanghai is a REAL sprint round and sits past the first five of SEASON, as in the game.
+  const ids = ["albert_park", "suzuka", "monaco", "catalunya", "redbull", "shanghai", "miami", "montreal", "silverstone"];
+  const { SeasonCal } = loadHarness({ trackIds: ids });
+  const dom = makeDom({ tagFor: (id) => (/^(ss-back|ss-apply|mb-season)$/.test(id) ? "button" : "div") });
+  let applied = null;
+  const Cal = Object.assign({}, SeasonCal, {
+    config: () => ({ trackIds: ["albert_park"], quali: true, sprint: false, laps: 57, points: "modern", flPoint: false, drop: 0, sprintIds: [] }),
+    matchesConfig: () => false, hasProgress: () => false, canRace: () => true,
+    applyConfig: (draft) => { applied = JSON.parse(JSON.stringify(draft)); return { ok: true, durable: true, season: { config: draft } }; },
+  });
+  const G = { $: (id) => dom.byId(id), els: {}, soundOn: false, season: null,
+    store: { get: (k, d) => d, set() {} }, buildSelect() {}, refreshCareerButton() {}, armConfirm: (b, t, act) => { act(); return true; } };
+  const sb = { I18n: i18nStub(), Math, console, Object, Array, Number, String, JSON, Map, Set, Date, parseFloat, parseInt, isFinite,
+    Log: { info() {}, warn() {}, debug() {}, error() {} }, document: dom.document, addEventListener() {}, removeEventListener() {},
+    setTimeout: () => 0, clearTimeout() {}, GameAudio: { uiTick() {}, uiSelect() {} }, ScrollFade: { refresh() {} },
+    SeasonCal: Cal, Tracks: { LIST: ids.map((id) => ({ id, name: id.toUpperCase() })) } };
+  sb.window = sb;
+  sb.Screens = screensStub((id) => dom.byId(id));
+  vm.runInNewContext(DOM_SOURCE, sb, { filename: absSrc("js/ui/dom.js") });
+  vm.runInNewContext(src("js/ui/setting-row.js"), sb, { filename: absSrc("js/ui/setting-row.js") });
+  vm.runInNewContext(src("js/career/season-ui.js"), sb, { filename: absSrc("js/career/season-ui.js") });
+  sb.SeasonUI.create(G).open();
+  const walk = (n) => [n, ...(n.children || []).flatMap(walk)];
+  const presetChip = (label) => G.$("ss-presets").children.find((b) => b.textContent === label);
+  const sprintChip = (id) => {
+    const row = G.$("ss-cal").children.find((r) => walk(r).some((n) => n.className === "sur-name" && n.textContent === id.toUpperCase()));
+    return row && row.children[row.children.length - 1];
+  };
+  presetChip("2026 REAL").onclick();
+  assert.equal(sprintChip("shanghai").textContent, "SPRINT", "2026 REAL marks shanghai a sprint round");
+  presetChip("5").onclick();
+  assert.equal(sprintChip("shanghai"), undefined, "preset 5 drops shanghai");
+  const add = walk(G.$("ss-pool")).find((n) => n.getAttribute?.("aria-label") === "Add SHANGHAI to the calendar");
+  assert.ok(add, "ADD A CIRCUIT offers shanghai");
+  add.onclick();
+  assert.equal(sprintChip("shanghai").textContent, "GP", "shanghai comes back a Grand Prix, not an orphan sprint");
+  G.$("ss-apply").onclick();
+  assert.ok(applied, "APPLY reached SeasonCal.applyConfig");
+  assert.equal(applied.sprintIds.includes("shanghai"), false);
+  assert.deepEqual(applied.sprintIds.filter((id) => !applied.trackIds.includes(id)), [], "no mark outside the calendar");
 });
