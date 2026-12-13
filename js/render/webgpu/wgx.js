@@ -2288,7 +2288,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       else _activeFrameBG = frameBindGroup;
     }
     function _applySwapFrameBGs(next) {
-      const groups = _makeFrameBGs(next.ssrView || ssrView);
+      const groups = _makeFrameBGs(next.ssrView || _ssrPlaceView);
       if (!groups) return;
       const prevEnvBG = _envFrameBG;
       const prevActive = _activeFrameBG;
@@ -2626,7 +2626,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
               { binding: 6, resource: _dirtView },   // LENS DIRT grime map (built once at init)
               // Scene depth for flare sunVis occlusion + SSAO bilateral upsample.
               { binding: 7, resource: next.depthSampleView },
-              { binding: 8, resource: next.ssrView || ssrView },
+              { binding: 8, resource: next.ssrView || _ssrPlaceView },
             ],
           });
           next.fxaaBG = device.createBindGroup({
@@ -2680,7 +2680,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       ldrTex = next.ldrTex || null; ssrTex = next.ssrTex || null;
       ssaoView = next.ssaoView || null; godrayView = next.godrayView || null;
       ssaoBlurView = next.ssaoBlurView || null; godrayBlurView = next.godrayBlurView || null;
-      ldrView = next.ldrView || null; ssrView = next.ssrView || ssrView;
+      ldrView = next.ldrView || null; ssrView = next.ssrView || _ssrPlaceView;   // never the old set's view: it is destroyed below (#11703)
       bloomLv = next.bloomLv; bloomDownUBO = next.bloomDownUBO;
       bloomUpUBO = next.bloomUpUBO; bloomDownBG = next.bloomDownBG;
       bloomUpBG = next.bloomUpBG; ssaoBG = next.ssaoBG || null;

@@ -464,7 +464,15 @@ function makeGpuHarness(opts = {}) {
   // WGX_BUNDLE used for source-text pins would redeclare WGSLChunks/Post/Fx.
   vm.runInContext(`${WGX_SHADOW_SOURCE}\nwindow.WGXShadow = WGXShadow;`, context);
   vm.runInContext(`${WGX_CHUNKED_SOURCE}\nwindow.WGXChunked = WGXChunked;`, context);
-  vm.runInContext(`${WGX_POST_SOURCE}\nwindow.WGXPost = WGXPost;`, context);
+  // opts.onPostCore(core): hand the test the live post core (its pComposite setter) — the seam is
+  // frozen, so it is evaluated unfrozen here and its init wrapped before wgx.js reads it.
+  const postSource = opts.onPostCore ? WGX_POST_SOURCE.replace(/^Object\.freeze\(WGXPost\);$/m, "") : WGX_POST_SOURCE;
+  assert.ok(!opts.onPostCore || postSource !== WGX_POST_SOURCE, "the WGXPost freeze line moved");
+  vm.runInContext(`${postSource}\nwindow.WGXPost = WGXPost;`, context);
+  if (opts.onPostCore) {
+    const P = context.window.WGXPost, init = P.init;
+    P.init = (c) => { opts.onPostCore(c); return init(c); };
+  }
   vm.runInContext(`${WGX_ROADLUT_SOURCE}\n${WGX_MAIN_SOURCE}\nwindow.WGX = WGX;`, context);
 
   return {
@@ -805,6 +813,31 @@ test("a failed post-shrink allocation leaves the env face and mirror refusing, b
   gfx.resize();
   assert.equal(gfx.begin({}), true, "a later allocation recovers");
   assert.ok(!groups.some(dead), "the recovered frame groups bind live views (ssrView back on its placeholder)");
+  gfx.present({});
+});
+
+// #11703: the async post error scope can null pComposite after the first set was built with an SSR
+// texture. The next GROW swap builds a set with no ssrTex; `next.ssrView || ssrView` kept the OLD
+// view, then _destroyTargetSet(old) freed its texture under the frame bind group.
+test("a grow swap after pComposite drops binds the SSR placeholder, not the destroyed view", async () => {
+  let core = null;
+  const h = makeGpuHarness({ onPostCore: (c) => { core = c; } });
+  const gfx = await h.create();
+  assert.ok(core && core.pComposite, "the post pipelines were built");
+  gfx.resize();
+  assert.equal(gfx.begin({}), true); gfx.present({});
+  const t0 = h.textures.length;
+  core.pComposite = null;   // what wgx-post's failed popErrorScope does after the first build
+  const groups = [], createBindGroup = h.device.createBindGroup;
+  h.device.createBindGroup = (desc) => { groups.push(desc); return createBindGroup(desc); };
+  h.canvas.clientWidth += 64;
+  gfx.resize();
+  assert.equal(gfx.begin({}), true, "the grow swaps in a post-less set");
+  assert.ok(h.textures.slice(0, t0).some((t) => t.destroyed), "the grow destroyed the old set (its ssrTex too)");
+  const dead = (g) => g.entries.some((e) => e.resource && e.resource.texture && e.resource.texture.destroyed);
+  const frame = groups.filter((g) => g.entries.some((e) => e.binding === 8));
+  assert.ok(frame.length > 0, "the swap rebuilt the frame bind groups");
+  assert.ok(!groups.some(dead), "no bind group built after the grow names the destroyed SSR view");
   gfx.present({});
 });
 
