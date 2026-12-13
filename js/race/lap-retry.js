@@ -64,6 +64,7 @@ var LapRetry = (function () {
       const keep = { best: p.best, lastLap: p.lastLap, sectorBests: G.sectorBests && G.sectorBests.slice(),
         fieldSectorBests: G.fieldSectorBests && G.fieldSectorBests.slice(), sectorLast: Array.isArray(G.sectorLast) ? G.sectorLast.slice() : null };
       SimState.restore(snap.world, G);
+      EnergyPlan.rewound(p);   // as the coach's rewind (#11261 C4, #11699 R8)
       p.best = keep.best; p.lastLap = keep.lastLap;
       if (keep.sectorLast) { G.sectorLast.length = 0; G.sectorLast.push(...keep.sectorLast); }   // no setter: in place, as SimState's clock part does
       if (keep.sectorBests) G.sectorBests = keep.sectorBests;
