@@ -438,8 +438,8 @@ test("portable cleanup identities survive timezone changes and retain legacy amb
 
 // ── apex_job_* id, path and launch-identity checks (W25). Node processes only; no browser. ──
 import { spawn as spawnNode } from "node:child_process";
-import { processBirth, compareBirth } from "../../tools/mcp/job-admission.mjs";
-import { alive as pidAlive, killTreeAndWait as killPids } from "../../tools/lib/process-tree.mjs";
+import { processBirth } from "../../tools/mcp/job-admission.mjs";
+import { alive as pidAlive, compareBirth, killTreeAndWait as killPids } from "../../tools/lib/process-tree.mjs";
 const sleeper = () => spawnNode(process.execPath, ["-e", "setInterval(()=>{},1000)"], { detached: true, stdio: "ignore" });
 
 async function jobSafetyFixture() {
