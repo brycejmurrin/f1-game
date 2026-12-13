@@ -27,7 +27,7 @@ import vm from "node:vm";
 import { screensStub } from "../helpers/screens-stub.mjs";
 
 const require = createRequire(import.meta.url);
-const { createGame, settle } = require("../../tools/lib/game-vm.cjs");
+const { createGame, settle, loadJs } = require("../../tools/lib/game-vm.cjs");
 
 let g = null;
 before(async () => { g = await createGame({ storage: { trackId: "monza" } }); });
@@ -238,7 +238,7 @@ test("an ERS SECTOR row writes the plan under EnergyPlan.KEY, the key fromStore 
   // The real EnergyPlan, so a rename of KEY that the writer missed splits persistence here, not silently on a phone.
   const writes = {};
   const beforeCreate = (ctx, dom) => {
-    vm.runInContext(readFileSync(new URL("../../js/race/energy-plan.js", import.meta.url), "utf8"), ctx, { filename: absSrc("js/race/energy-plan.js") });
+    loadJs(ctx, "js/race/energy-plan.js");
     ctx.SettingRow = { paint() {}, disable() {}, wire(id, o) { writes[id] = o.write; } };
     const mk = dom.document.createElement;
     dom.document.createElement = (tag) => {

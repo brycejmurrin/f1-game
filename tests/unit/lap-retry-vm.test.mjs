@@ -16,11 +16,9 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
 import { createRequire } from "node:module";
-import { readFileSync } from "node:fs";
-import { absSrc } from "../helpers/abs-src.mjs";
 
 const require = createRequire(import.meta.url);
-const { createGame } = require("../../tools/lib/game-vm.cjs");
+const { createGame, loadJs } = require("../../tools/lib/game-vm.cjs");
 
 let g = null;
 before(async () => { g = await createGame({ storage: { trackId: "monza" } }); });
@@ -78,7 +76,7 @@ test("RETRY LAP drops the player's energy-plan stamps once per retry, after the 
   const ctx = vm.createContext({ Log: { info() {} } });
   ctx.SimState = { capture: () => ({}), restore: () => calls.push("restore") };
   ctx.EnergyPlan = { rewound: (c) => calls.push(c) };
-  vm.runInContext(readFileSync(new URL("../../js/race/lap-retry.js", import.meta.url), "utf8"), ctx, { filename: absSrc("js/race/lap-retry.js") });
+  loadJs(ctx, "js/race/lap-retry.js");
   const player = { id: "p" };
   const G = { timeTrial: true, state: "race", player, cars: [player], track: {}, sectorLast: [] };
   const lr = ctx.LapRetry.create(G, { flyingStart: { rearm: () => calls.push("rearm") }, recompute: () => calls.push("recompute") });
