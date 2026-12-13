@@ -4,18 +4,22 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { dirname, join } from "node:path";
 import { request } from "node:http";
 import test from "node:test";
+import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 
 import { startReportServer } from "../../tools/mcp/report-server.mjs";
+import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
 function fixture() {
   mkdirSync(join(ROOT, "scratch"), { recursive: true });
   const root = mkdtempSync(join(ROOT, "scratch", "report-server-test-"));
-  for (const dir of ["js", "tools/mcp", ".git", "artifacts/reports"])
+  for (const dir of ["js", "locales", "learn/braking", "tools/mcp", ".git", "artifacts/reports"])
     mkdirSync(join(root, dir), { recursive: true });
   writeFileSync(join(root, "index.html"), "<!doctype html><body>game</body>");
   writeFileSync(join(root, "js/game.js"), "window.game = true;");
+  writeFileSync(join(root, "locales/en.json"), '{"hello":"Hello"}');
+  writeFileSync(join(root, "learn/braking/index.html"), "<!doctype html><body>lesson</body>");
   writeFileSync(join(root, "tools/mcp/apex-report.js"), "window.apexReport = true;");
   writeFileSync(join(root, ".git/config"), "private repository metadata");
   writeFileSync(join(root, "artifacts/reports/old.json"), '{"secret":true}');
@@ -35,6 +39,8 @@ test("LAN report server requires its run token and serves only runtime files", a
     assert.match(cookie, /^apex26_report_token=/);
 
     assert.equal((await fetch(srv.url + "js/game.js", { headers: { cookie } })).status, 200);
+    assert.equal((await fetch(srv.url + "locales/en.json", { headers: { cookie } })).status, 200);
+    assert.equal((await fetch(srv.url + "learn/braking/index.html", { headers: { cookie } })).status, 200);
     assert.equal((await fetch(srv.url + ".git/config", { headers: { cookie } })).status, 404);
     assert.equal((await fetch(srv.url + "artifacts/reports/old.json", { headers: { cookie } })).status, 404);
   } finally {
@@ -134,4 +140,104 @@ test("report-server --help exits 0 without binding a port", () => {
   assert.match(r.stdout, /--port/);
   assert.match(r.stdout, /phone/i);
   assert.doesNotMatch(r.stdout, /serving /);
+});
+
+// tools/mcp/apex-report.js is a browser paste, not a module, so these cases run it in a
+// node:vm context with a fake `window`: a hand-pumped requestAnimationFrame, fake timers
+// and a fake fetch that records the POST body (#11519).
+const SRC = readFileSync(absSrc("tools/mcp/apex-report.js"), "utf8");
+
+function page({ apex } = {}) {
+  const rafQueue = [];
+  const timers = [];
+  const posts = [];
+  const nativeRaf = function (cb) { rafQueue.push(cb); return rafQueue.length; };
+  const ctx = vm.createContext({
+    console: { log() {} },
+    navigator: { userAgent: "test", platform: "test" },
+    location: { origin: "http://test", pathname: "/" },
+    document: { querySelector: () => null, createElement: () => ({}), body: { appendChild() {} } },
+    localStorage: { getItem: () => null },
+    setTimeout: (fn) => { timers.push(fn); return timers.length; },
+    fetch: (url, init) => {
+      if (init && init.method === "POST") {
+        posts.push({ url, body: init.body });
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({ saved: "x.json" }) });
+      }
+      return Promise.resolve({ json: () => Promise.resolve({ build: "t" }) });
+    },
+    requestAnimationFrame: nativeRaf,
+  });
+  ctx.window = ctx;
+  if (apex) ctx.__apex = apex;
+  // The game's loop: it re-requests through whatever window.requestAnimationFrame is NOW.
+  const loop = () => { ctx.window.requestAnimationFrame(loop); };
+  ctx.window.requestAnimationFrame(loop);
+  const boot = vm.runInContext(SRC, ctx, { filename: absSrc("tools/mcp/apex-report.js") });
+  return {
+    ctx, nativeRaf, posts, boot,
+    pump(n) {
+      for (let i = 0; i < n; i++) {
+        const q = rafQueue.splice(0);
+        q.forEach((cb) => cb(i * 16));
+      }
+    },
+    flushTimers() { timers.splice(0).forEach((fn) => fn()); },
+  };
+}
+
+const tick = () => new Promise((r) => setImmediate(r));
+
+test("overlapping samples restore the page's original requestAnimationFrame", async () => {
+  const p = page();
+  // The paste's own run (12 frames) is in flight; start two more that overlap it, the
+  // first finishing before the second, which is the ordering that used to leak a wrapper.
+  const a = p.ctx.apexReport({ frames: 1, post: false, download: false });
+  const b = p.ctx.apexReport({ frames: 30, post: false, download: false });
+  assert.notEqual(p.ctx.requestAnimationFrame, p.nativeRaf, "sampling borrows rAF");
+  p.pump(2);   // the loop's first callback was queued before the paste, so it is unwrapped
+  await a;
+  p.pump(15);
+  p.flushTimers();
+  await Promise.all([p.boot, b]);
+  await tick();
+  assert.equal(p.ctx.requestAnimationFrame, p.nativeRaf);
+});
+
+test("a circular diag still produces a report body", async () => {
+  const diag = { build: "b1", env: { backend: "tlx" } };
+  diag.self = diag;
+  diag.env.owner = diag;
+  const p = page({ apex: {
+    diag: () => diag, info: () => ({ state: "race" }), logs: () => [],
+  } });
+  p.pump(13);
+  const summary = await p.boot;
+  assert.equal(summary.posted, "x.json");
+  assert.equal(p.posts.length, 1);
+  const body = JSON.parse(p.posts[0].body);
+  assert.equal(body.diag.build, "b1");
+  assert.equal(body.diag.self, "[Circular]");
+  assert.equal(body.diag.env.owner, "[Circular]");
+  assert.equal(body.backend, "tlx");
+});
+
+test("postDeaths counts real post-chain failures, not every 'post'", async () => {
+  const msgs = [
+    "placed 40 lamp posts along the pit wall",
+    "TLX post: bloom radius 0.4",
+    "PostCommon ready",
+    "TLX: present failed — TypeError: x",
+    "TLX: post factory failed, direct to canvas — Error",
+    "WGX post chain failed — tonemap blit fallback",
+    "WGX post construction failed: bad",
+    "WGX post validation failed: bad",
+  ];
+  const p = page({ apex: {
+    diag: () => ({}), info: () => ({ state: "race" }),
+    logs: () => msgs.map((msg) => ({ msg })),
+  } });
+  p.pump(13);
+  await p.boot;
+  assert.equal(p.ctx.__apexReport.postDeaths, 5);
 });

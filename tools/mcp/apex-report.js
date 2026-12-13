@@ -42,6 +42,28 @@
     "apex26.tlxForceGL", "apex26.tlxViz",
   ];
 
+  const POST_DEATH = /present failed|\bpost (?:chain|factory|construction|validation) failed/i;
+
+  // JSON.stringify that survives a cycle (a diag() object can hold one): a
+  // value already on the path from the root becomes "[Circular]". Shared,
+  // non-circular references are serialised in full.
+  const stringify = function (v) {
+    try { return JSON.stringify(v, null, 1); } catch (e) { /* cycle: retry below */ }
+    const path = [];
+    try {
+      return JSON.stringify(v, function (key, val) {
+        if (typeof val !== "object" || val === null) return val;
+        while (path.length && path[path.length - 1] !== this) path.pop();
+        if (path.indexOf(val) >= 0) return "[Circular]";
+        path.push(val);
+        return val;
+      }, 1);
+    } catch (e) {
+      return JSON.stringify({ reportVersion: v && v.reportVersion,
+                              error: "report not serialisable: " + String((e && e.message) || e) });
+    }
+  };
+
   const safe = function (fn, fallback) {
     try {
       const v = fn();
@@ -117,50 +139,69 @@
              contextLost: safe(function () { return gl.isContextLost(); }, null) };
   };
 
+  // Every concurrent sample shares ONE wrapper around the page's own rAF, and the
+  // last sample to finish puts the original back. A wrapper per sample would
+  // wrap the previous wrapper, and whichever finished first would restore the
+  // wrong function and leave a wrapper installed for good (#11519).
+  const samplers = [];
+  let nativeRaf = null;
   const sampleFrames = function (frames, maxW, timeoutMs) {
     return new Promise(function (resolve) {
-      const orig = window.requestAnimationFrame;
       const out = { requested: frames, seen: 0, withPicture: 0, worst: null,
                     worstPng: null, frames: [] };
-      if (typeof orig !== "function") { out.error = "no requestAnimationFrame"; resolve(out); return; }
+      if (!samplers.length && typeof window.requestAnimationFrame !== "function") {
+        out.error = "no requestAnimationFrame"; resolve(out); return;
+      }
       let left = frames, done = false;
+      const sampler = {};
       const finish = function () {
         if (done) return;
         done = true;
-        window.requestAnimationFrame = orig;
+        const i = samplers.indexOf(sampler);
+        if (i >= 0) samplers.splice(i, 1);
+        if (!samplers.length && nativeRaf) {
+          window.requestAnimationFrame = nativeRaf;
+          nativeRaf = null;
+        }
         resolve(out);
       };
-      window.requestAnimationFrame = function (cb) {
-        return orig.call(window, function (t) {
-          let r;
-          try { r = cb(t); } finally {
-            if (!done) {
-              const s = safe(function () {
-                return alphaStats(document.querySelector(CANVAS_SEL), maxW);
-              }, null);
-              if (s && typeof s.minAlpha === "number") {
-                const shot = s._c; delete s._c;
-                out.seen++;
-                if (s.hasPicture) out.withPicture++;
-                out.frames.push({ minAlpha: s.minAlpha, pxBelow255: s.pxBelow255,
-                                  hasPicture: s.hasPicture });
-                // Prefer a frame that HAS a picture: a flat clear scores a
-                // perfect minAlpha and would otherwise win "worst" every time
-                // and hide the frame we actually came to look at.
-                const better = !out.worst ||
-                  (s.hasPicture && !out.worst.hasPicture) ||
-                  (s.hasPicture === out.worst.hasPicture && s.minAlpha < out.worst.minAlpha);
-                if (better) {
-                  out.worst = s;
-                  out.worstPng = safe(function () { return shot.toDataURL("image/png"); }, null);
-                }
-              }
-              if (--left <= 0) finish();
-            }
+      sampler.onFrame = function () {
+        if (done) return;
+        const s = safe(function () {
+          return alphaStats(document.querySelector(CANVAS_SEL), maxW);
+        }, null);
+        if (s && typeof s.minAlpha === "number") {
+          const shot = s._c; delete s._c;
+          out.seen++;
+          if (s.hasPicture) out.withPicture++;
+          out.frames.push({ minAlpha: s.minAlpha, pxBelow255: s.pxBelow255,
+                            hasPicture: s.hasPicture });
+          // Prefer a frame that HAS a picture: a flat clear scores a
+          // perfect minAlpha and would otherwise win "worst" every time
+          // and hide the frame we actually came to look at.
+          const better = !out.worst ||
+            (s.hasPicture && !out.worst.hasPicture) ||
+            (s.hasPicture === out.worst.hasPicture && s.minAlpha < out.worst.minAlpha);
+          if (better) {
+            out.worst = s;
+            out.worstPng = safe(function () { return shot.toDataURL("image/png"); }, null);
           }
-          return r;
-        });
+        }
+        if (--left <= 0) finish();
       };
+      if (!samplers.length) {
+        const orig = nativeRaf = window.requestAnimationFrame;
+        window.requestAnimationFrame = function (cb) {
+          return orig.call(window, function (t) {
+            let r;
+            try { r = cb(t); } finally {
+              samplers.slice().forEach(function (sm) { sm.onFrame(); });
+            }
+            return r;
+          });
+        };
+      }
+      samplers.push(sampler);
       // A menu or a backgrounded tab may never call rAF again — never hang.
       setTimeout(finish, timeoutMs);
     });
@@ -264,7 +305,9 @@
       rep.logs = safe(function () { return api.logs({ level: "warn" }).slice(-(o.logs || 300)); }, []);
       rep.postDeaths = safe(function () {
         return api.logs({ level: "warn" }).filter(function (r) {
-          return /present failed|post/i.test(r.msg || "");
+          // The death strings only (tlx.js, wgx.js, wgx-post.js): a bare /post/
+          // also counted "lamp posts", "TLX post: <setting>" and "PostCommon".
+          return POST_DEATH.test(r.msg || "");
         }).length;
       }, 0);
     } else {
@@ -291,7 +334,7 @@
       rep.worstFramePng = wantShot ? fa.worstPng : null;
       rep.verdict = verdict(rep);
 
-      const text = JSON.stringify(rep, null, 1);
+      const text = stringify(rep);
       const file = "apex-report-" + (rep.build || "nobuild") + "-" +
                    (rep.backend || "nobackend") + "-" + stamp() + ".json";
       window.__apexReport = rep;   // for a copy/paste when neither path below fits
