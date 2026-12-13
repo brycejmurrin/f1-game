@@ -292,9 +292,13 @@ const PostCommon = (function () {
   // mesh arrays; model, vp: column-major 4x4; W x H: the pass's target px; tw x th: level 0 texels.
   // A triangle wholly behind the eye or wholly past one side plane rasterizes nothing and is skipped;
   // Infinity (= the full chain) when one straddles the eye plane.
+  // Scratch for mipFootprintLod: it runs per glass triangle every mirror frame, so no per-triangle
+  // closures or arrays (#11577 m2). g holds the screen gradients of the barycentrics, (gx, gy) per vertex.
+  const _mfSx = [0, 0, 0], _mfSy = [0, 0, 0], _mfQ = [0, 0, 0], _mfCx = [0, 0, 0], _mfCy = [0, 0, 0], _mfCw = [0, 0, 0];
+  const _mfG = [0, 0, 0, 0, 0, 0];
   function mipFootprintLod(pos, uv, idx, model, vp, W, H, tw, th) {
-    const m = model, p = vp, n = idx ? idx.length : pos.length / 3, sx = [0, 0, 0], sy = [0, 0, 0], q = [0, 0, 0];
-    const cx = [0, 0, 0], cy = [0, 0, 0], cw = [0, 0, 0];
+    const m = model, p = vp, n = idx ? idx.length : pos.length / 3, sx = _mfSx, sy = _mfSy, q = _mfQ;
+    const cx = _mfCx, cy = _mfCy, cw = _mfCw, g = _mfG;
     let worst = 0;
     for (let t = 0; t + 2 < n; t += 3) {
       for (let k = 0; k < 3; k++) {
@@ -304,21 +308,23 @@ const PostCommon = (function () {
         cx[k] = p[0] * wx + p[4] * wy + p[8] * wz + p[12]; cy[k] = p[1] * wx + p[5] * wy + p[9] * wz + p[13];
         cw[k] = p[3] * wx + p[7] * wy + p[11] * wz + p[15];
       }
-      const out = (f) => f(0) && f(1) && f(2);
-      if (out((k) => !(cw[k] > 1e-6)) || out((k) => cx[k] > cw[k]) || out((k) => cx[k] < -cw[k])
-          || out((k) => cy[k] > cw[k]) || out((k) => cy[k] < -cw[k])) continue;   // no fragment
+      // all three vertices past one plane (behind the eye, or one side): no fragment
+      if ((!(cw[0] > 1e-6) && !(cw[1] > 1e-6) && !(cw[2] > 1e-6))
+          || (cx[0] > cw[0] && cx[1] > cw[1] && cx[2] > cw[2]) || (cx[0] < -cw[0] && cx[1] < -cw[1] && cx[2] < -cw[2])
+          || (cy[0] > cw[0] && cy[1] > cw[1] && cy[2] > cw[2]) || (cy[0] < -cw[0] && cy[1] < -cw[1] && cy[2] < -cw[2])) continue;
       if (!(cw[0] > 1e-6 && cw[1] > 1e-6 && cw[2] > 1e-6)) return Infinity;
       for (let k = 0; k < 3; k++) { sx[k] = cx[k] / cw[k] * 0.5 * W; sy[k] = cy[k] / cw[k] * 0.5 * H; q[k] = 1 / cw[k]; }
       const e1x = sx[1] - sx[0], e1y = sy[1] - sy[0], e2x = sx[2] - sx[0], e2y = sy[2] - sy[0];
       const det = e1x * e2y - e1y * e2x;
       if (det === 0) continue;   // zero area: no fragment
       // screen gradients of the barycentrics l1, l2 (l0 = 1 - l1 - l2)
-      const g = [[(e1y - e2y) / det, (e2x - e1x) / det], [e2y / det, -e2x / det], [-e1y / det, e1x / det]];
+      g[0] = (e1y - e2y) / det; g[1] = (e2x - e1x) / det; g[2] = e2y / det; g[3] = -e2x / det; g[4] = -e1y / det; g[5] = e1x / det;
       let dDx = 0, dDy = 0, dUx = 0, dUy = 0, dVx = 0, dVy = 0, wMax = 0;
       for (let k = 0; k < 3; k++) {
         const i = idx ? idx[t + k] : t + k, u = uv[2 * i] * tw, v = uv[2 * i + 1] * th;
-        dDx += q[k] * g[k][0]; dDy += q[k] * g[k][1];
-        dUx += q[k] * u * g[k][0]; dUy += q[k] * u * g[k][1]; dVx += q[k] * v * g[k][0]; dVy += q[k] * v * g[k][1];
+        const gx = g[2 * k], gy = g[2 * k + 1];
+        dDx += q[k] * gx; dDy += q[k] * gy;
+        dUx += q[k] * u * gx; dUy += q[k] * u * gy; dVx += q[k] * v * gx; dVy += q[k] * v * gy;
         wMax = Math.max(wMax, 1 / q[k]);
       }
       for (let k = 0; k < 3; k++) {
@@ -327,6 +333,8 @@ const PostCommon = (function () {
         worst = Math.max(worst, Math.SQRT2 * Math.max(Math.abs(a) + Math.abs(c), Math.abs(b) + Math.abs(d)) * wMax);
       }
     }
+    // Math.max carries a NaN uv through; a poisoned mesh takes the full chain, not -Infinity (#11577 m2).
+    if (worst !== worst) return Infinity;
     return worst > 0 ? Math.log2(worst) : -Infinity;
   }
 

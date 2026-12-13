@@ -11,17 +11,6 @@ const PackDecode = (function () {
     try { return PngStripCore; }
     catch (_) { return null; }
   }
-  // Page inflate: drain the stream (the worker's decode cancels early).
-  async function inflate(parts, needed) {
-    const R = core();
-    if (!R) throw new Error("pack reader unavailable");
-    return R.inflate(parts, needed, true);
-  }
-  function unfilterRows(raw, ring, out, w, ch, r0, r1) {
-    const R = core();
-    if (!R) throw new Error("pack reader unavailable");
-    return R.unfilterRows(raw, ring, out, w, ch, r0, r1);
-  }
   async function stripBytes(blob, size, present, check, yieldDecode, layers) {
     if (typeof DecompressionStream !== "function" || !blob || typeof blob.arrayBuffer !== "function") return null;
     const R = core();
@@ -55,6 +44,6 @@ const PackDecode = (function () {
     return out;
   }
 
-  return { inflate, unfilterRows, stripBytes };
+  return { stripBytes };
 })();
 Object.freeze(PackDecode);

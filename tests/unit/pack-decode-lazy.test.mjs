@@ -46,6 +46,8 @@ function pdContext() {
 test("PackDecode.stripBytes: mat-albedo-128.png decodes to the layer digest the reader gave before the move", async () => {
   const PD = pdContext();
   assert.ok(Object.isFrozen(PD), "PackDecode is frozen");
+  // stripBytes calls PngStripCore directly; the inflate / unfilterRows wrappers had no caller (#11577 m3).
+  assert.deepEqual(Object.keys(PD), ["stripBytes"], "stripBytes is the only export");
   const blob = new Blob([fs.readFileSync(path.join(PACK, "mat-albedo-128.png"))]);
   let yields = 0, checks = 0;
   const out = await PD.stripBytes(blob, 128, new Array(MAT_N).fill(true), () => { checks++; }, async () => { yields++; }, MAT_N);
