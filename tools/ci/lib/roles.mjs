@@ -31,18 +31,20 @@ export const TRIGGER_RE = /^trig_[A-Za-z0-9]+$/;
 
 /** Which account's roles to use (2026-12-07, Bryce: "mention both depending on which Claude account"). Each Claude
  *  account has its own environments, and an id from the other is "not found". Order: an explicit key, APEX_ACCOUNT,
- *  the account one of whose ids equals APEX_ORCH_ENV (the orchestrator environment sets it to its own id), the file's
- *  `default`. Returns { key, why } or null when the file has no `accounts`. Pure (env passed in). */
+ *  the account one of whose role ids (orchestrator or worker, #11616 m1) equals APEX_ORCH_ENV (the orchestrator
+ *  environment sets it to its own id), the file's `default`. A blank or whitespace value falls through, never throws.
+ *  Returns { key, why } or null when the file has no `accounts`. Pure (env passed in). */
 export function pickAccount(j, { account = "", env = {} } = {}) {
   const accts = j?.accounts;
   if (!accts) return null;
   const keys = Object.keys(accts);
-  for (const [k, why] of [[account, "--account"], [env.APEX_ACCOUNT, "APEX_ACCOUNT"]]) {
+  for (let [k, why] of [[account, "--account"], [env.APEX_ACCOUNT, "APEX_ACCOUNT"]]) {
+    k = String(k ?? "").trim();
     if (!k) continue;
     if (!accts[k]) throw new Error(`account "${k}" (${why}) is not in tests/data/fleet-roles.json (${keys.join(" | ")})`);
     return { key: k, why };
   }
-  const orch = String(env.APEX_ORCH_ENV || "");
+  const orch = String(env.APEX_ORCH_ENV || "").trim();
   const hit = orch && keys.find((k) => Object.values(accts[k].roles || {}).some((r) => r.id === orch));
   if (hit) return { key: hit, why: "APEX_ORCH_ENV" };
   return { key: accts[j.default] ? j.default : keys[0], why: "default" };
