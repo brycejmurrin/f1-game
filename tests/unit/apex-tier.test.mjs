@@ -579,7 +579,7 @@ test("shadowUhd is an APEX key with a Graphics details row; the map is on only a
   assert.equal(phone.feature("shadowUhd"), false);
   assert.equal(phone.supportsOption("shadowUhd"), false);
   assert.equal(phone.presetRule("shadowUhd"), null);
-  assert.match(read("js/render/three/tlx-shadow.js"), /GfxQuality\.feature\("shadowUhd"\)/);
+  assert.match(read("js/render/three/tlx-shadow.js"), /TLXUtil\.gfxFeature\("shadowUhd", \{ strict: true \}\)/);
   assert.match(read("js/render/three/tlx-shadow.js"), /_f32Filt\(\)/);
   assert.doesNotMatch(read("js/render/glx/shaders/glsl-lit.js"), /shadowUhd/);
   assert.doesNotMatch(read("js/render/webgpu/wgsl-chunks.js"), /shadowUhd/);
