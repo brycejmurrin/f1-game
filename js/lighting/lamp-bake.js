@@ -67,7 +67,10 @@ const LampBake = (function () {
   // separate generators that would have shared it (perf-frametime heap red, 2026-11-30).
   function _now() { return typeof performance !== "undefined" ? performance.now() : Date.now(); }
 
-  // float32 -> IEEE half, round-to-nearest (enough for irradiance).
+  // float32 -> IEEE half, round-to-nearest (enough for irradiance). DIVERGES on
+  // purpose from VertexPack.toHalf (js/render/shared/vertex-pack.js): subnormals
+  // flush to 0, Inf/NaN clamp to 0x7bff (65504), and it rounds via an f32 view.
+  // A bake texel must stay finite and non-negative; do not merge the two (#11696).
   const _f32 = new Float32Array(1), _u32 = new Uint32Array(_f32.buffer);
   function toHalf(v) {
     _f32[0] = v;
@@ -565,6 +568,8 @@ const LampBake = (function () {
   // A sliced job (draw-frame rebake or menu pre-bake) still holds its working arrays.
   function pending() { return !!(_job || _pre); }
 
+  // toHalf, MAX_TEXELS, DESKTOP_TEXELS and TILE are a test seam: only
+  // tests/unit/lamp-bake.test.mjs reads them outside this file (game code calls budget()).
   return { bake, forTrack, prebake, reset, release, shadowCol, liveOnlyAt, gen, pending, budget, toHalf, MAX_TEXELS, DESKTOP_TEXELS, TILE };
 })();
 Object.freeze(LampBake);
