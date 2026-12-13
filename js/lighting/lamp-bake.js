@@ -52,7 +52,7 @@ const LampBake = (function () {
   // texels per layer (~9.3 MB, 1.15-1.27 m cells, worst 1.50x / 1.16x / 1.15x
   // on Monza / Vegas / Singapore). Phones keep the 300 k default (~4.7 MB).
   const DESKTOP_TEXELS = 600000;
-  function budget(gfx) { return gfx && (gfx.mobileTier || gfx.isMobile) ? MAX_TEXELS : DESKTOP_TEXELS; }
+  function budget(gfx) { return gfx && gfx.isMobile ? MAX_TEXELS : DESKTOP_TEXELS; }
   const MIN_CELL = 1.0;        // metres per texel at best
   // 16-texel tiles: a finer sparse mask keeps fewer empty texels, so the same
   // budget buys 2-11 % finer cells on 6 of 7 measured tracks (2026-09-24). The
