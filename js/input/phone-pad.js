@@ -203,7 +203,7 @@ const PhonePad = (function () {
         if (ev.at < peerAt) baseDelay = Infinity;
         edgeAge(ev.at);
       }
-      if (ev.at !== undefined) peerAt = ev.at;
+      if (ev.at !== undefined) peerAt = ev.at < peerAt && ev.t === "hi" ? ev.at : Math.max(peerAt, ev.at);
       if (ev.t === "hi" && ev.side === "pad" && ev.p === PROTO) {
         peerAck = !!ev.ack; peerGrip = !!ev.grip; peerCamera = !!ev.camera;
         peerHudOrder = !!ev.hudOrder;
