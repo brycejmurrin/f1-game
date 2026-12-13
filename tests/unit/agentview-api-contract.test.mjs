@@ -426,13 +426,13 @@ function viewOnStub(extraG) {
   const get = evalGlobals(["js/agent/agent-race.js", "js/agent/agentview-raster.js", "js/agent/agentview-corners.js", "js/agent/agentview.js"],
     { Tracks, CamModes: { CAM_MODES: [{ id: "chase" }] }, Parts: { freeBudget: () => 1000 } });
   const player = { px: 0, pz: 0, s: 5, x: 0, head: 0, speed: 0, prog: 0, lap: 0, isPlayer: true };
-  const view = get("AgentView").create(Object.assign({
+  const G = Object.assign({
     wrapS: (s) => ((s % TOTAL) + TOTAL) % TOTAL, gripMult: () => 1, LONG_GRIP: 34,
     update() {}, els: {}, camVantage() {},
     track: { total: TOTAL, n: 50, def: { id: "q", name: "Q" }, props: { list, count: list.length } },
     player, cars: [player], state: "race",
-  }, extraG));
-  return { view, get };
+  }, extraG);
+  return { view: get("AgentView").create(G), get, G };
 }
 
 test("#11742 V1: render map with a non-numeric radiusM draws the default-radius raster", () => {
@@ -446,24 +446,35 @@ test("#11742 V1: render map with a non-numeric radiusM draws the default-radius 
 });
 
 test("#11742 V3: two query() calls on one track share one prop-position Map", () => {
-  const { view, get } = viewOnStub();
-  view.query({ limit: 1 }); // warms the per-track model and its index
+  const { view, get, G } = viewOnStub();
+  const rows = (q) => JSON.stringify(q.instances);
+  const cold = view.query({ limit: 50 }); // warms the per-track model and its index
   // new Map(entries) calls set() per entry: a warm query must write none.
   const proto = get("Map.prototype");
   const realSet = proto.set;
   let writes = 0;
   proto.set = function (k, v) { writes++; return realSet.call(this, k, v); };
+  let warm, switched;
   try {
-    view.query({ limit: 1 });
+    warm = view.query({ limit: 50 });
     view.query({ fromS: 0, toS: 300, limit: 50 });
+    assert.equal(writes, 0, `query() wrote ${writes} Map entries on a warm track`);
+    // A new track object rebuilds the model, so the index must follow it.
+    const list = [{ kind: "bush", x: 40, z: 0, w: 1, h: 1, d: 1 }];
+    G.track = Object.assign({}, G.track, { props: { list, count: 1 } });
+    switched = view.query({ limit: 50 });
   } finally { proto.set = realSet; }
-  assert.equal(writes, 0, `query() wrote ${writes} Map entries on a warm track`);
+  assert.equal(rows(warm), rows(cold), "the cached index must answer like the fresh one");
+  assert.ok(writes > 0, "a track switch must rebuild the index");
+  assert.deepEqual([...switched.instances].map((r) => r.kind), ["bush"]);
 });
 
-test("#11742 V2: the raster takes no model dep from ctx", () => {
-  const src = readFileSync(join(ROOT, "js/agent/agentview-raster.js"), "utf8");
-  const head = src.slice(src.indexOf("const {"), src.indexOf("} = ctx;"));
-  assert.doesNotMatch(head, /\bmodel\b/);
+test("#11742 V2: AgentRaster.create reads no model dep from ctx", () => {
+  const read = new Set();
+  const ctx = new Proxy({}, { get(t, k) { read.add(k); return undefined; } });
+  evalGlobals(["js/agent/agentview-raster.js"])("AgentRaster").create(ctx);
+  assert.ok(read.has("numOr"), "the probe must see the destructure");
+  assert.equal(read.has("model"), false, "agentview-raster.js still takes model from ctx");
 });
 
 test("#7490 row 32: one-corner track section length is not zero", () => {
