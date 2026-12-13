@@ -223,12 +223,19 @@ const TitleMenu = (function () {
         fn();
       };
     };
-    act("mb-help", () => { if (help) help.hidden = false; if (close) close.focus(); });
+    // Every EARLY_DOORS id is wired from this table (#11676 T1): an id with no handler warns.
+    const handlers = {
+      "mb-help": () => { if (help) help.hidden = false; if (close) close.focus(); },
+      // USE AS CONTROLLER: a plain navigation to the wheel page (game.js goPhonePad, minus the click sound).
+      "mb-phonepad": () => location.assign(new URL("controller.html", location.href).href),
+    };
+    for (const id of EARLY_DOORS) {
+      if (handlers[id]) act(id, handlers[id]);
+      else Log.warn("ui", "early door has no handler: " + id);
+    }
     if (close && !close.onclick) close.onclick = () => { if (help) help.hidden = true; };
     // Escape (data-esc-close) is PlatformSession's once booted; until then the sheet closes itself.
     if (help && close) help.addEventListener("keydown", (e) => { if (e.key === "Escape" && !booted() && !help.hidden) { e.preventDefault(); close.click(); } });
-    // USE AS CONTROLLER: a plain navigation to the wheel page (game.js goPhonePad, minus the click sound).
-    act("mb-phonepad", () => location.assign(new URL("controller.html", location.href).href));
   }
 
   function wireLearn(G, openDataHub, launchDrill, previewControls) {

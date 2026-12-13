@@ -916,7 +916,7 @@ test("track select + circuit detail: readable selected title, sheet chrome, wrap
   assert.match(tmSrc, /crossing start\/finish/, "a zone past the line names S/F on the wrap");
   assert.match(tmSrc, /z\.wrap \|\| z\.b > 1 \|\| z\.b < z\.a/,
     "wrap is the AeroZones flag, end past 1 lap, or a folded b < a");
-  assert.match(menus, /snapTrackToFilter\(filter, favs, calIds\);[\s\S]*?applyTrackSearch\(trackQuery\);\s*updateTrackPreview\(\)/,
+  assert.match(menus, /snapTrackToFilter\(filter, favs, calIds, dailyId\);[\s\S]*?applyTrackSearch\(trackQuery\);\s*updateTrackPreview\(\)/,
     "the rebuilt picker applies its filter and search before painting the hero");
   assert.ok(!/className = "track-group-head"/.test(menus),
     "filter chips name the view; no vertical CLASSICS/SEASON divider");

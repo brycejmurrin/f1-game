@@ -31,8 +31,10 @@ const RENDERER_BOOT = "js/render/renderer-boot.js";
 const DOORS = [...new Set(fs.readFileSync(path.join(ROOT, "index.html"), "utf8")
   .match(/id="mb-[a-z]+"/g).map((m) => m.slice(4, -1)))].sort();
 
-// The golden: the doors bound before three.js has loaded (TitleMenu.EARLY_DOORS).
+// The golden: the doors bound before three.js has loaded. wireEarly wires them from
+// TitleMenu.EARLY_DOORS (#11676 T1), and the stalled boot below proves every id in it acts.
 const BOUND_WHILE_BACKEND_LOADS = ["mb-help", "mb-phonepad"];
+const TITLE_MENU = "js/ui/title-menu.js";
 
 /** Boot, then report which doors carry a click handler and whether html[data-booted] is set. */
 async function bootAndProbe({ stallBackend }) {
@@ -51,8 +53,9 @@ async function bootAndProbe({ stallBackend }) {
       return el;
     };
   };
-  let starts = 0;
+  let starts = 0, earlyDoors = null;
   const onEval = (rel, ctx) => {
+    if (rel === TITLE_MENU) earlyDoors = ctx.TitleMenu && ctx.TitleMenu.EARLY_DOORS;
     if (!stallBackend || rel !== RENDERER_BOOT) return;
     const RB = ctx.RendererBoot;
     ctx.RendererBoot = Object.freeze(Object.assign({}, RB, {
@@ -73,7 +76,7 @@ async function bootAndProbe({ stallBackend }) {
   if (stallBackend) doc.getElementById("mb-help").click();
   const helpOpened = helpWasHidden && !help.hidden;
   if (game && game.close) game.close();
-  return { bound, booted, starts, bootError, helpOpened };
+  return { bound, booted, starts, bootError, helpOpened, earlyDoors };
 }
 
 test("title doors bound while rendererBoot.start() never resolves (golden)", { timeout: 120000 }, async () => {
@@ -89,6 +92,9 @@ test("title doors bound while rendererBoot.start() never resolves (golden)", { t
   assert.equal(stalled.starts, 1, "game.js asked the backend to start exactly once");
   assert.notEqual(stalled.bootError, null, "boot is parked on the backend: __apex never appears");
   assert.deepEqual(stalled.bound, BOUND_WHILE_BACKEND_LOADS, "doors bound before three.js has loaded");
+  assert.ok(Array.isArray(stalled.earlyDoors) && stalled.earlyDoors.length > 0, "TitleMenu.EARLY_DOORS is read from the boot");
+  assert.deepEqual([...stalled.earlyDoors].filter((id) => !stalled.bound.includes(id)), [],
+    "every TitleMenu.EARLY_DOORS id is wired by wireEarly (#11676 T1)");
   assert.equal(stalled.booted, false,
     "html[data-booted] (the shell's cue that every door acts) waits on the engine: engine doors keep queuing");
   assert.ok(stalled.helpOpened, "HELP opens #howtoplay before three.js has loaded");

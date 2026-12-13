@@ -655,21 +655,23 @@ const seasonIds = () => calendarIdSet(typeof SeasonCal !== "undefined" ? SeasonC
 // The CLASSIC badge: a flagged circuit that this season's calendar does not race.
 const classicBadge = (t, ids) => !!t.classic && calendarGroup(t, ids) === "classic";
 
-function trackInFilter(t, filter, favs, ids) {
+// plan() rehashes per call: a roster pass reads the daily id once (#11676 T4).
+const dailyTrackId = () => (G.daily ? G.daily.plan().trackId : null);
+function trackInFilter(t, filter, favs, ids, dailyId) {
   if (!t) return false;
   if (filter === "season" || filter === "classic") return calendarGroup(t, ids === undefined ? seasonIds() : ids) === filter;
   if (filter === "custom") return !!t.custom;
   if (filter === "fav") return (favs || favList()).includes(t.id);
-  if (filter === "daily-open") return !!(G.daily && t.id === G.daily.plan().trackId);
+  if (filter === "daily-open") return !!(G.daily && t.id === (dailyId === undefined ? dailyTrackId() : dailyId));
   return true;
 }
 
 // Apply the chip and search together. Keep the current selection when the
 // intersection is empty, so clearing the search can recover the player's pick.
-function snapTrackToFilter(filter, favs, ids) {
+function snapTrackToFilter(filter, favs, ids, dailyId) {
   if (stagedTrackId) return;        // passive rebuilds must not change or persist the linked pick
   const query = normalTrackQuery();
-  const matches = (t) => (trackInFilter(t, filter, favs, ids) || pinnedActive(t))
+  const matches = (t) => (trackInFilter(t, filter, favs, ids, dailyId) || pinnedActive(t))
     && (!query || trackSearchText(t, calendarGroup(t, ids)).includes(query));
   if (matches(Tracks.LIST[G.trackIdx])) return;
   const i = Tracks.LIST.findIndex(matches);
@@ -933,10 +935,11 @@ function buildSelect(opts) {
       });
     } else mountToolbar(trackFilterBar());
     const favs = favList(), filter = visibleTrackFilter(), calIds = seasonIds();
-    snapTrackToFilter(filter, favs, calIds);
+    const dailyId = filter === "daily-open" ? dailyTrackId() : null;
+    snapTrackToFilter(filter, favs, calIds, dailyId);
     const ttc = ttChrome(), cues = !!(typeof A11yOpts !== "undefined" && A11yOpts.cuesOn && A11yOpts.cuesOn());
     const shown = [];
-    Tracks.LIST.forEach((t, i) => { if (trackInFilter(t, filter, favs, calIds) || (i === G.trackIdx && pinnedActive(t))) shown.push(i); });
+    Tracks.LIST.forEach((t, i) => { if (trackInFilter(t, filter, favs, calIds, dailyId) || (i === G.trackIdx && pinnedActive(t))) shown.push(i); });
     // Tiles are cached per roster signature (#4671, re-landed): a re-open re-attaches the same
     // nodes and flips .active/aria-pressed only, no flag SVG re-parse per tile.
     const sig = [+ttc, +cues, calIds ? Array.from(calIds).join(",") : "-", shown.map((i) => {
@@ -1126,13 +1129,21 @@ function previewMapsCached(t) {
 function previewPathReady(t) {
   return !!(t && !t._metaOnly && t.path && t.path.pts && t.path.pts.length);
 }
-// Hydrate a meta stub, then rerun fn on the same pick. The catch keeps a failed
-// load off index.html's "Promise rejection" overlay.
+// Hydrate a meta stub, then rerun fn on the same pick: one load per pick shared by every
+// refit; a failure waits for a new pick or a CIRCUIT DETAIL open (#11676 T2).
+let circuitWait = null;   // { t, idx, failed, fns }
 function whenCircuit(t, fn) {
   if (previewPathReady(t) || !G.ensureCircuit) return;
   const idx = G.trackIdx;
-  G.ensureCircuit(idx).then(() => { if (G.trackIdx === idx && Tracks.LIST[idx] === t && previewPathReady(t)) fn(); })
-    .catch((e) => Log.warn("track", "could not load circuit " + idx + ": " + ((e && e.message) || e)));
+  if (!circuitWait || circuitWait.t !== t || circuitWait.idx !== idx) {
+    const w = circuitWait = { t, idx, failed: false, fns: new Set() };
+    G.ensureCircuit(idx).then(() => {
+      if (circuitWait === w) circuitWait = null;   // a stub that stays unhydrated may ask again
+      if (G.trackIdx !== idx || Tracks.LIST[idx] !== t || !previewPathReady(t)) return;
+      w.fns.forEach((f) => { try { f(); } catch (e) { Log.warn("ui", "circuit preview refresh failed: " + ((e && e.message) || e)); } });
+    }, (e) => { w.failed = true; Log.warn("track", "could not load circuit " + idx + ": " + ((e && e.message) || e)); });
+  }
+  if (!circuitWait.failed) circuitWait.fns.add(fn);
 }
 function fillPreviewMeta(t, crns, dir, elev, dz) {
   const turns = crns && crns.length;
@@ -1312,6 +1323,7 @@ function updateTrackPreview() {
   if (t !== previewTrack) {
     previewTrack = t;
     previewMapsTok++;
+    if (circuitWait && circuitWait.t !== t) circuitWait = null;   // a new pick may retry a failed load
     delete els.selPreviewMap.dataset.drawn;
     const profile = $("sel-preview-elev");
     if (profile) { profile.hidden = true; profile.width = profile.width; }   // Reset the backing bitmap.
@@ -1390,6 +1402,7 @@ let trackDetail, trackDetailLoad, requestedDetailIndex;
 function openTrackDetail() {
   if (typeof CircuitDetailsPanel !== "undefined") {
     trackDetail ??= CircuitDetailsPanel.create({ G, whenCircuit, favList, toggleFav, vt });
+    if (circuitWait && circuitWait.failed) circuitWait = null;   // an explicit open retries a failed load
     return trackDetail.openTrackDetail();
   }
   requestedDetailIndex = G.trackIdx;
