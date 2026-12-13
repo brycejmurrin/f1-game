@@ -575,7 +575,7 @@ test("live-only lamps (lens < 3 m over its surface, or cosOuter > 0.9) stay out 
 
 test("budget: phones keep the half-memory atlas, desktop spends it on resolution", () => {
   const LB = load();
-  assert.equal(LB.budget({ mobileTier: true }), LB.MAX_TEXELS);
+  assert.equal(LB.budget({ mobileTier: true }), LB.DESKTOP_TEXELS, "mobileTier alone is not read (#11763)");
   assert.equal(LB.budget({ isMobile: true }), LB.MAX_TEXELS);
   assert.equal(LB.budget({ mobileTier: false }), LB.DESKTOP_TEXELS);
   assert.equal(LB.budget(null), LB.DESKTOP_TEXELS);

@@ -58,7 +58,7 @@ const TitleWarm = (function () {
     function env() {
       const ov = d.$("overlay"), nav = typeof navigator !== "undefined" ? navigator : null;
       const st = d.ui && d.ui() && d.ui().state ? d.ui().state() : null;
-      const gfx = G.gfx, hint = gfx && (gfx.isMobile || gfx.mobileTier) ? gfx : (typeof GLX !== "undefined" ? GLX : gfx);
+      const gfx = G.gfx, hint = gfx && gfx.isMobile ? gfx : (typeof GLX !== "undefined" ? GLX : gfx);
       const s = store();
       if (quietSince === null) quietSince = now();
       return {
