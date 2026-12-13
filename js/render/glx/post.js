@@ -565,14 +565,12 @@ const GLXPost = (function () {
         godrayTex = mk(agW, agH, "hdr3");
         gl.bindFramebuffer(gl.FRAMEBUFFER, godrayFBO);
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, godrayTex, 0);
+        if (_fboIncomplete()) return;   // each FBO is checked right after its own attach
         gl.bindFramebuffer(gl.FRAMEBUFFER, godrayBlurFBO);
         if (godrayBlurTex) gl.deleteTexture(godrayBlurTex);
         godrayBlurTex = mk(agW, agH, "hdr3");
         gl.bindFramebuffer(gl.FRAMEBUFFER, godrayBlurFBO);
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, godrayBlurTex, 0);
-        if (_fboIncomplete()) return;
-        gl.bindFramebuffer(gl.FRAMEBUFFER, godrayFBO);
-        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, godrayTex, 0);
         if (_fboIncomplete()) return;
       }
       // F3 (#3115): SSR target at HALF res (WGX pattern). March reads full-res
