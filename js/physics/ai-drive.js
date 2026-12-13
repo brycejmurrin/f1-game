@@ -580,7 +580,7 @@ const AiDrive = (function () {
     const skill = t.skill;
     // The aero speed envelope is shared by every lookahead node this tick.
     // Keep the same solve as cornerSpeed without reclamping pace/vmax per node.
-    const vs = Math.max(0.05, ctx.pace === undefined ? 1 : ctx.pace);   // vTop()/VMAX
+    const vs = Math.max(0.05, Number.isFinite(ctx.pace) ? ctx.pace : 1);   // vTop()/VMAX
     const V = vs * Math.max(1, ctx.vmax === undefined ? R : ctx.vmax), vSq = V * V;
     // ALLOCATION-FREE LOOP (#6505). In the race this loop runs as a copy inlined into game.js updateCarBrakePlan
     // (which tiers between Maglev and TurboFan), and there its loop-carried doubles and `c ? double : 0` merges
@@ -1628,20 +1628,19 @@ const AiDrive = (function () {
   try { Log.info("game", "AiDrive ready"); } catch (_) { /* Log absent in isolated VM */ }
   if (typeof AiStrategy !== "undefined") AiStrategy.bindTraits(traits);   // the one bind (ai-strategy.js loads first); a racecraft-only VM has no AiStrategy
   return {
-    lateralScale, paceTrim, diffCorner, laneClear, slowHazard, SLOW_V_FRAC, aiErs, aeroGrip, AERO_GRIP_K, AI_ERS_SPAN, PACE_GAIN, PACE_REF, yawScale, lateralScales, sbsLimits, cornerSpeed, traits, houseStyle, stuckThreshold, followGap, towGain, queueBrake, queueReach, sepClamp,
+    lateralScale, paceTrim, diffCorner, laneClear, slowHazard, aiErs, aeroGrip, PACE_GAIN, PACE_REF, yawScale, lateralScales, sbsLimits, cornerSpeed, traits, houseStyle, stuckThreshold, followGap, towGain, queueBrake, queueReach, sepClamp,
     humanInvMass, contactGive, steerDamp, unstuckPull, otFireRate,
     otShouldFire, wantBoost, wantX, brakeTarget, brakeDecision, adaptLane, otPull,
-    passHunger, hungerOf, coverConcede, pairEdgeN, softPairEdgeN, pullReachM,
-    PASS_EDGE, PULL_EDGE, PULL_REACH,
+    passHunger, hungerOf, coverConcede, pairEdgeN, softPairEdgeN, pullReachM, PASS_EDGE,
     defendPull, mirrorReach, lapperReach, lapperBehind, isBoxed, minLatGap, beginLook, pushLook, endLook, lookWindow, bankGrip, aiRescueDelay, otSide,
     letPassCase, letPassDelay, letPassPull, letPassSide, letPassEase, queueFloor, laneFollow, unstuckLatFloor,
     digOutBudget, digOutEscalated, digOutHeld,
-    edgeHead, stoppedHazard, hazardReach, hazardClear, hazardHead, hazardSide, stallStep, stallSweep, STALL_RETIRE_S, otWant, repassLock, attemptRoll, runExtra, latchLate, cornerK, sbsArgs, SBS_COMMIT_MIN, passSideBonus, queueTime, queuePress, passReach, passTarget, passSideClosed, passHold, passCooldown, sideYieldsA, humanYieldGrace, humanYieldBand, humanYieldT, humanYieldTakes, aimIntrudes, paceSample,
+    edgeHead, stoppedHazard, hazardReach, hazardClear, hazardHead, hazardSide, stallStep, stallSweep, otWant, repassLock, attemptRoll, runExtra, latchLate, cornerK, sbsArgs, SBS_COMMIT_MIN, passSideBonus, queueTime, queuePress, passReach, passTarget, passSideClosed, passHold, passCooldown, sideYieldsA, humanYieldGrace, humanYieldBand, humanYieldT, humanYieldTakes, aimIntrudes, paceSample,
     pacePhase, scriptPaceOf, trailStep, trailYieldStep, trailYieldEase, trailYieldCorner, squeezeEase, squeezeBrake,
     holdLineGap, defendOnce, lineFollow, attackOK, sideLevel,
     mistakeChance, mistakeTotal, mistakePhase, mistakeBrakeMul, mistakeGatherMul,
     lodLab,
     // Internals pinned only by tests/unit/ai-drive.test.mjs — no game caller (audit4 P4/F8). Not API.
-    _t: Object.freeze({ isMate, ordersMul, followTime, followBase, streetOtScale, defendWindowT, queuePatience }),
+    _t: Object.freeze({ isMate, ordersMul, followTime, followBase, streetOtScale, defendWindowT, queuePatience, AERO_GRIP_K, AI_ERS_SPAN, SLOW_V_FRAC, STALL_RETIRE_S, PULL_REACH, PULL_EDGE }),
   };
 })();

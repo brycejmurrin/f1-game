@@ -130,6 +130,17 @@ test("brakeTarget's staging columns regrow at most O(log n) times for a rising n
   assert.ok(made / 4 <= Math.ceil(Math.log2(4000 / 64)) + 1, `regrows ${made / 4}`);
 });
 
+// #11602 (P4): brakeTarget reads pace with brakeDecision's guard — a null or NaN pace is pace 1, not a 0.05 floor or NaN.
+test("brakeTarget: a non-finite pace falls back to 1, like brakeDecision", () => {
+  const rows = [{ d: 40, k: 0.02, bank: 0 }, { d: 90, k: 0.006, bank: 0 }];
+  const base = { traits: mid, latMax: 22, brake: 20, grip: 1, vmax: 92, diffCorner: 1, aeroLoad: 0.5, speed: 70, samples: rows };
+  const unset = A.brakeTarget({ ...base });
+  assert.ok(Number.isFinite(unset));
+  assert.ok(Object.is(A.brakeTarget({ ...base, pace: null }), unset), "null pace equals unset pace");
+  assert.ok(Object.is(A.brakeTarget({ ...base, pace: NaN }), unset), "NaN pace equals unset pace");
+  assert.ok(Object.is(A.brakeTarget({ ...base, pace: 1 }), unset), "unset pace is pace 1");
+});
+
 test("brakeTarget: a cached bank grip and the distance-term skip change no result (PERF-HUNT-4 B-F4)", () => {
   // The pooled sample carries mu = bankGrip(bank) (game.js caches it per node in c._lk); a hand-built one may not.
   // The loop skips a sample whose distance term alone reaches the tightest budget so far — exact, and with
@@ -882,7 +893,7 @@ test("factory wing and hold change the AI corner limit; midpoint stays put", () 
 
 test("AI pace calibration terms (#5330): the scripted trim, bounded ERS, the clear-road line", () => {
   assert.equal(A.aeroDragMul, undefined, "#5791 neutralised the AI wing trade; no drag term on top");
-  assert.equal(A.AERO_GRIP_K, 0.055);
+  assert.equal(A._t.AERO_GRIP_K, 0.055);
   assert.equal(A.lateralScale(0, 1, 1, 1, 72), 1.0275);
   assert.equal(A.lateralScale(0, 0, 1, 1, 72), 0.9725);
   // Scripted trim: 1 at the mid-field reference, PACE_GAIN x the relative scripted pace either side.
@@ -893,7 +904,7 @@ test("AI pace calibration terms (#5330): the scripted trim, bounded ERS, the cle
   assert.equal(A.paceTrim(0), 1);
   assert.equal(A.paceTrim(NaN), 1);
   // ERS: a factory axis pulled to within AI_ERS_SPAN of the midpoint.
-  assert.equal(A.AI_ERS_SPAN, 0.3);
+  assert.equal(A._t.AI_ERS_SPAN, 0.3);
   assert.equal(A.aiErs(0), 0.35);
   assert.equal(A.aiErs(1), 0.65);
   assert.equal(A.aiErs(0.5), 0.5);
@@ -905,7 +916,7 @@ test("AI pace calibration terms (#5330): the scripted trim, bounded ERS, the cle
   assert.equal(A.laneClear(undefined, false, 1), 0);
   assert.equal(A.laneClear(1, true, 1), 1);
   // A crawling running car (spun, stalled, a braked car reversing) holds every clear-road line off.
-  assert.equal(A.SLOW_V_FRAC, 0.25);
+  assert.equal(A._t.SLOW_V_FRAC, 0.25);
   assert.equal(A.slowHazard({ speed: -5 }, 72), true, "reversing at 5 m/s is a crawl");
   assert.equal(A.slowHazard({ speed: 17.9 }, 72), true);
   assert.equal(A.slowHazard({ speed: 18 }, 72), false, "a quarter of top speed is racing");
@@ -2137,8 +2148,8 @@ test("row 5: stallSweep counts only a LOCAL, running car on the road while live,
 test("row 5: stallStep counts stationary live seconds and resets on motion or a non-live race", () => {
   let t = 0;
   for (let i = 0; i < 60 * 61; i++) t = A.stallStep(t, 0, 1 / 60, true);
-  assert.ok(t >= A.STALL_RETIRE_S, "61 s parked under green crosses the 60 s retirement");
-  assert.equal(A.STALL_RETIRE_S, 60);
+  assert.ok(t >= A._t.STALL_RETIRE_S, "61 s parked under green crosses the 60 s retirement");
+  assert.equal(A._t.STALL_RETIRE_S, 60);
   assert.equal(A.stallStep(t, 15, 1 / 60, true), 0, "moving resets it");
   assert.equal(A.stallStep(30, 0, 1 / 60, false), 0, "a red flag, the pits or a finished race resets it");
 });
