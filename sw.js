@@ -1350,19 +1350,6 @@ async function precacheAssetLists() {
   return { essential: Array.from(essential), optional: Array.from(optional), shellResponse, lazyV, shellBuild: (/<meta name="apex-build" content="(\d+)"/.exec(html) || [])[1] };
 }
 
-// Precache reads THROUGH the HTTP cache, deliberately. Both lists hold only
-// immutable URLs — executable essentials carry a content-derived `?v=` token,
-// and the optionals are version-pinned by PATH (the content-named woff2s) — which is the exact condition the fetch handler below
-// already relies on when it says a cache hit is always correct without
-// revalidation. `cache: "no-store"` here contradicted that and made a cold
-// first visit download the whole app TWICE: the page's own ~310 script tags
-// (~3.3 MB raw on a measured live shell) then the same bytes again for the
-// install, in parallel, on one connection. Nothing in the history justifies
-// it — it arrived inside an unrelated commit and no comment defends it.
-//
-// The application shell is still fetched with `no-store` (see
-// precacheAssetLists) because index.html is the one genuinely mutable document
-// here and it is the source of truth for the tag list.
 // A stamped URL is an integrity promise, including fresh network responses.
 async function verifyHashedResponse(url, res) {
   const key = typeof url === "string" ? url : url.url;
@@ -1387,6 +1374,19 @@ function stampVerified(url, res) {
   return copy;
 }
 
+// Precache reads THROUGH the HTTP cache, deliberately. Both lists hold only
+// immutable URLs — executable essentials carry a content-derived `?v=` token,
+// and the optionals are version-pinned by PATH (the content-named woff2s) — which is the exact condition the fetch handler below
+// already relies on when it says a cache hit is always correct without
+// revalidation. `cache: "no-store"` here contradicted that and made a cold
+// first visit download the whole app TWICE: the page's own ~310 script tags
+// (~3.3 MB raw on a measured live shell) then the same bytes again for the
+// install, in parallel, on one connection. Nothing in the history justifies
+// it — it arrived inside an unrelated commit and no comment defends it.
+//
+// The application shell is still fetched with `no-store` (see
+// precacheAssetLists) because index.html is the one genuinely mutable document
+// here and it is the source of truth for the tag list.
 async function cacheRequiredAsset(cache, url) {
   const mutable = url === "./" || url === "index.html" || url === "version.json";
   const idle = idleDeadline(ESSENTIAL_ASSET_IDLE_MS);
@@ -1729,26 +1729,15 @@ async function precacheGeneration(onName) {
   if (String(vbuild) !== build) throw buildMismatch("Precached version.json build " + vbuild + " does not match cache build " + build);
   await cache.put(INSTALL_COMPLETE_URL, new Response("complete"));
   invalidateCacheOrder();   // a marker is a rank input (computeCacheOrder)
-  // The DEFERRED backends are the one group in `optional` that is NOT pinned
-  // by path — js/game.js:loadBackendScripts injects them as `<path>?v=<build>`,
-  // mirroring the shell's tags. Seeded bare they were cached under a key
-  // nothing ever requests: the fetch handler matches without `ignoreSearch`,
-  // so offline the query'd URL missed, the fetch rejected, the script's
-  // onerror resolved with the global absent, and an opted-in TLX/WGX player
-  // silently fell back to GLX. Stamp the same build here. Safe against
-  // staleness because the cache NAME already carries the build and `activate`
-  // deletes older generations, so a key inside this cache can only ever
-  // be this build's. Everything else in the list stays bare — the vendored
-  // three.js reaches the network through the importmap with no query at all.
-  // Everything loadBackendScripts() injects is requested as `<path>?v=<build>`,
-  // so it must be SEEDED under that key: the DEFERRED backends, and now the
-  // race payload (light-presets + the per-circuit scenery closures) too.
-  // STAMPED_LAZY (top of file) covers ScriptLoader injects: DEFERRED + LAZY_* incl. js/race/
-  // (LAZY_RACE_SESSION), js/workers/ (bitmap-decode), and the phone-pad trio
-  // (codec, page, session — all three are injected, none is a shell tag).
-  // Keep both path classes.
-  // The stamp is the deploy's CONTENT HASH where the shell's map names one
-  // (stampKey above), so an unchanged file keeps its key across deploys.
+  // Everything ScriptLoader / loadBackendScripts() injects is requested as `<path>?v=<key>`, so it must be SEEDED
+  // under that key: the fetch handler matches without `ignoreSearch`, so a bare seed misses offline, the script's
+  // onerror resolves with the global absent, and an opted-in TLX/WGX player silently falls back to GLX. STAMPED_LAZY
+  // (top of file) names them: DEFERRED + LAZY_* incl. js/race/ (LAZY_RACE_SESSION), js/workers/ (bitmap-decode),
+  // the race payload (light-presets, per-circuit scenery) and the phone-pad trio (codec, page, session). The key is
+  // stampKey above: the deploy's CONTENT HASH where the shell's map names one, so an unchanged file keeps its key
+  // across deploys, else the build (safe: the cache NAME carries the build and `activate` deletes older
+  // generations). Everything else stays bare: the vendored three.js reaches the network through
+  // the importmap with no query at all. Keep both path classes.
   // Seed the new build's own manifest before activation. Carrying the older
   // manifest or relying on the first online boot loses the pack after an update.
   const packManifest = PACK_MANIFEST_KEY_PREFIX + build;
@@ -2454,7 +2443,7 @@ self.addEventListener("fetch", (event) => {
     })().catch(noteCacheWriteFail);
   };
   const response = (async () => {
-    if (DEV_HOST && url.origin === self.location.origin) {
+    if (DEV_HOST) {   // cross-origin already returned above
       try {
         const res = await fetch(req);
         if (res && res.ok) {

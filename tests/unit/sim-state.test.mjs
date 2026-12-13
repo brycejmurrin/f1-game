@@ -52,6 +52,16 @@ test("a part the snapshot does not hold is left alone; a foreign snapshot is ref
   assert.equal(restored, false);
 });
 
+test("a throwing part does not stop later parts; restore rethrows the first error (#11627)", () => {
+  const SS = load();
+  const seen = [];
+  SS.register("boom", { order: 0, capture: () => 1, restore: () => { seen.push("boom"); throw new Error("boom part"); } });
+  SS.register("boom2", { order: 0, capture: () => 1, restore: () => { seen.push("boom2"); throw new Error("second"); } });
+  SS.register("after", { order: 5, capture: () => 1, restore: (d) => seen.push("after:" + d) });
+  assert.throws(() => SS.restore({ v: SS.VERSION, parts: { boom: 1, boom2: 1, after: 7 } }, {}), /boom part/);
+  assert.deepEqual(seen, ["boom", "boom2", "after:7"], "every later part still restores");
+});
+
 test("register refuses a part without capture and restore", () => {
   const SS = load();
   assert.throws(() => SS.register("bad", { capture: () => 1 }), /capture and restore/);

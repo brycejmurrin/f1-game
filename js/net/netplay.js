@@ -1330,7 +1330,10 @@ const NetPlay = (function () {
     // (a rival never went stale, ARMED never re-sent, a hold never ran out).
     // Race-clock stamps (_nRiseT, _nGapUntil) are raceT and do not move.
     function rebaseTickClock(gap) {
-      lastPublish = lastStrategy = lastDigest = -Infinity;
+      lastPublish = lastDigest = -Infinity;
+      // lastStrategy SLIDES (#11625 m1): -Infinity is the peer-arrival flag (start()/MODEL); a reset
+      // here re-sent every AI car, every relayed human and every retired AI's LAP in one frame.
+      lastStrategy += gap;
       startSync.saidAt = startSync.armedSentAt = -Infinity;
       if (startSync.since) startSync.since += gap;
       if (startSync.deadline) startSync.deadline += gap;
@@ -1352,7 +1355,8 @@ const NetPlay = (function () {
       if (!active || !sessions.size) return;
       // NetSession.pump rebases its stamps when the pump clock steps backwards.
       // A last-sent time resets so the next send is not deferred across the
-      // lost time; a deadline slides with the clock, the way lastHeardAt does.
+      // lost time (lastStrategy slides instead: -Infinity is the peer-arrival
+      // flag, #11625); a deadline slides with the clock, the way lastHeardAt does.
       const tickGap = lastTickAt ? now - lastTickAt : 0;
       if (tickGap < 0) rebaseTickClock(tickGap);
       lastTickAt = now;

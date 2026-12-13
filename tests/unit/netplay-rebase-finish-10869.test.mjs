@@ -191,3 +191,29 @@ test("#10869 G037: the owner's first fin still replaces a pose-fallback finish",
   assert.deepEqual(fins, [298.4], "only the owner's first fin is relayed, got " + fins.join(","));
   net.stop();
 });
+
+test("#11625 m1: a backward tick keeps the AI strategy stagger and sends no retired-AI LAP again", () => {
+  const G = stubG(8, 0); G.lapsTarget = 5;
+  const net = NetPlay.create(G);
+  const a = fakeSession();
+  assert.equal(net.start({ role: "host", session: a,
+    sessions: [{ id: "a", session: a, kind: "driver" }], peers: [{ id: "a", kind: "driver" }] }).ok, true);
+  const retired = G.cars[7]; retired.retired = true; retired.dnf = "engine";
+  const model = a.sent.find((m) => m.type === "model");
+  assert.ok(model, "precondition: the host offered its model");
+  a.deliver("model", { ...model.data, epoch: "guest-epoch", ack: true });
+  const ai = G.cars.filter((c) => !c.local && !c.human && !c.retired).length;
+  assert.ok(ai >= 4, "precondition: several live AI cars, got " + ai);
+  const strat = () => a.sent.filter((m) => m.type === "strategy").length;
+  const retiredLaps = () => a.sent.filter((m) => m.type === "lap" && m.data && m.data.driverId === retired.driverId).length;
+  const t = 20_000;
+  a.sent.length = 0;
+  net.tick(t);
+  assert.ok(strat() >= ai, "precondition: the epoch's arrival sends every AI car, got " + strat());
+  assert.equal(retiredLaps(), 1, "precondition: the arrival re-sends the retired AI's LAP once");
+  a.sent.length = 0;
+  net.tick(t - 500);
+  assert.equal(strat(), 0, "a backward tick sends no strategy burst (nothing is due 500 ms after the arrival), " + ai + " AI cars");
+  assert.equal(retiredLaps(), 0, "a backward tick does not re-send the retired AI's LAP");
+  net.stop();
+});

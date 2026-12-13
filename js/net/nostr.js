@@ -170,7 +170,8 @@ const NetNostr = (function () {
         const list = JSON.parse(raw);
         if (Array.isArray(list)) {
           const good = list.filter(validRelay);
-          if (good.length) return good;
+          // Deduped (#11625 m2): a repeated URL opened two sockets and skewed the rejected-relay count.
+          if (good.length) return [...new Set(good)];
         }
       }
     } catch (e) { /* fall through to the shipped list */ }
