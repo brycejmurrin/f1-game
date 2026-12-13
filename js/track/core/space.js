@@ -102,7 +102,7 @@ const TrackSpace = (function () {
   // is `shift + f` past the new one, which is direction-agnostic and so needs
   // no forward/reverse branch. Only the built centreline knows it (it is a
   // lookup into the arc-length table), so buildCenterline computes it and
-  // stashes it as `_sceneryShift`, exactly as it already stashes `_startFrac`.
+  // stashes it as `_sceneryShift` (`_startFrac` is core/def.js's, set by materializeListPoints).
   function sceneryOriginDelta(def) {
     return (def && def._sceneryShift) || 0;
   }

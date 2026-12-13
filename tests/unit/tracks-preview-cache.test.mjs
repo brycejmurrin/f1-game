@@ -123,10 +123,56 @@ test("a reversed def with hwZones hits the preview cache on its second preview",
     assert.ok(def && def.reverse && def.hwZones, `${id}: a reversed def with hwZones`);
     assert.ok(Object.getOwnPropertyDescriptor(def, "points").get, `${id}: points not yet materialised`);
     Tracks.forgetPreviewCenterline(id);
-    const a = worker.buildCenterline(worker.LIST.find((t) => t && t.id === id), { line: false });
+    const wdef = worker.LIST.find((t) => t && t.id === id);
+    const a = worker.buildCenterline(wdef, { line: false });
+    // build-client.js previewMap carries the worker's shift before adopting (#5081); a hit without one rebuilds.
+    if (Number.isFinite(wdef._sceneryShift)) def._sceneryShift = wdef._sceneryShift;
     assert.equal(Tracks.adoptPreviewCenterline(def, a), true);
     assert.ok(def.points.length > 2, `${id}: the main thread reads the points after the adopt`);
     const b = Tracks.buildCenterline(def, { line: false });
     assert.equal(b.px, a.px, `${id}: the second preview reuses the first one's typed arrays`);
   }
+});
+
+// #11578 m1: a designer draft keeps its id across a start-line move, so the key must cover startFrac and the path,
+// and a hit must leave the caller's def with the _sceneryShift the build derived.
+test("an adopted centreline rebuilds after a startFrac-only or same-count path edit", () => {
+  const { Tracks, TrackDef } = loadTracks();
+  const src = Tracks.LIST.find((t) => t && t.id === "monza");
+  const pts = src.path.pts.map((p) => p.slice());
+  const draft = () => ({ id: "draft-11578", name: "DRAFT", path: { len: src.path.len, pts: pts.map((p) => p.slice()) },
+    startFrac: 0.1, sceneryStartFrac: 0 });
+  const make = (d) => TrackDef.fromRaw(d);
+  Tracks.forgetPreviewCenterline("draft-11578");
+  const def = make(draft());
+  const a = prime(Tracks, def);
+  assert.ok(Number.isFinite(def._sceneryShift), "premise: a fresh build derives the shift");
+  assert.equal(Tracks.buildCenterline(def, { line: false }).px, a.px, "premise: an unchanged def hits");
+
+  const moved = make(Object.assign(draft(), { startFrac: 0.3 }));
+  const b = Tracks.buildCenterline(moved, { line: false });
+  assert.notEqual(b.px, a.px, "startFrac-only edit rebuilds");
+
+  const nudged = make(draft());
+  nudged.path.pts[5][0] += 7;
+  assert.notEqual(Tracks.buildCenterline(nudged, { line: false }).px, a.px, "same-count path edit rebuilds");
+
+  const again = make(draft());
+  assert.equal(again._sceneryShift, undefined, "premise: a new def object carries no shift");
+  assert.equal(Tracks.buildCenterline(again, { line: false }).px, a.px, "same draft still hits");
+  assert.ok(Number.isFinite(again._sceneryShift), "a hit leaves the caller's def with a finite _sceneryShift");
+  assert.equal(again._sceneryShift, def._sceneryShift);
+});
+
+test("a hit with no shift to carry rebuilds rather than dress at 0 (#11578)", () => {
+  const { Tracks } = loadTracks();
+  const def = Tracks.LIST.find((t) => t && t.id === "monaco");
+  assert.ok(def.sceneryStartFrac != null, "premise: monaco moves its start line");
+  Tracks.forgetPreviewCenterline("monaco");
+  const a = Tracks.buildCenterline(def, { line: false });
+  delete def._sceneryShift;
+  assert.equal(Tracks.adoptPreviewCenterline(def, a), true);
+  const b = Tracks.buildCenterline(def, { line: false });
+  assert.notEqual(b.px, a.px, "no cached shift: a fresh build");
+  assert.ok(Number.isFinite(def._sceneryShift), "the fresh build derived it");
 });
