@@ -532,6 +532,7 @@ test("a device that degraded RECOVERS once the frames come good again", () => {
 // on it). The resolution stage must work BELOW the ceiling exactly as it does below 1, and never above it.
 test("a configured ceiling (phone AUTO = 0.75) lets the governor cut pixels and bounds the climb back", () => {
   const g = makeGov();
+  assert.equal(g.PerfGov.setResCeil(2), 1, "an out-of-range ceiling falls back to none (1)");
   assert.equal(g.PerfGov.setResCeil(0.75), 0.75);
   g.setScale(0.75);                                               // scale.js lowers the scale onto the ceiling itself
   let peak = 0;
