@@ -77,7 +77,9 @@ const GOLDEN = {
   dry: "46ea8c5209edf2d4",
   // #10588 TR7: intermediates leave the blanket at 60 C, so the wet stint
   // moves. The 480 s row is still all inters; three cars have stopped once.
-  wet: "703d1c310b715947",
+  // #11720 T1 (digest-only): the AI inter/wet class records lost their dead `mods`, and snap() hashes
+  // c.pitPlan.seq (class records), so 703d1c310b715947 moved; no js/ code read those mods during the race.
+  wet: "c77124a8f1f29053",
   "safety car": "2e88583456667b90",
   "red flag": "36b1b0ce5922460d",
 };
