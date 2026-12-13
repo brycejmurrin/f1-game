@@ -351,6 +351,8 @@ test("unpack drops loopback, link-local v6 and port-0 candidates a hostile code 
     { kind: 1, addr: [8, 8, 8, 8], port: 0 },
     { kind: 4, addr: [0xfe, 0x80, ...new Array(14).fill(0)], port: 5000 },
     { kind: 4, addr: [...new Array(15).fill(0), 1], port: 5000 },
+    { kind: 1, addr: [0, 0, 0, 0], port: 5000 },               // #11622: unspecified v4
+    { kind: 4, addr: new Array(16).fill(0), port: 5000 },     // #11622: unspecified v6 (::)
   ];
   const sdp = NetSdp.unpack(hand([...bad, good]));
   assert.ok(sdp, "the good candidate survives");
@@ -410,4 +412,29 @@ test("trailing bytes after the struct unpack to null", () => {
   assert.ok(NetSdp.unpack(packed), "the exact struct still unpacks");
   assert.equal(NetSdp.unpack(new Uint8Array([...packed, 0])), null, "one trailing 0x00");
   assert.equal(NetSdp.unpack(new Uint8Array([...packed, 1, 2, 3])), null, "trailing junk");
+});
+
+// #11622 m1: 0.0.0.0 and :: passed both filters and each took a MAX_CANDS slot
+// no peer could ever reach.
+test("unspecified 0.0.0.0 and :: host candidates are not packed; a real one is kept", () => {
+  const sdp = REAL.replace(/^a=candidate:.*\r\n/m, [
+    "1 1 udp 2113937151 0.0.0.0 50000 typ host generation 0",
+    "2 1 udp 2113937151 :: 50001 typ host generation 0",
+    "3 1 udp 2113937151 192.168.1.12 54321 typ host generation 0",
+  ].map((l) => "a=candidate:" + l + "\r\n").join(""));
+  const cands = NetSdp.unpack(NetSdp.pack(sdp)).match(/^a=candidate:.*$/gm);
+  assert.equal(cands.length, 1, cands.join(" | "));
+  assert.match(cands[0], /192\.168\.1\.12 54321 typ host/);
+});
+
+// #11622 m2: grp() dropped the empty tokens, so ":::" packed as "::" and
+// ":1:2:3:4:5:6:7:8" as "1:2:…:8" — malformed text rewritten, not refused.
+test("malformed IPv6 text with a stray colon is refused, never repackaged", () => {
+  const one = (addr) => REAL.replace(/^a=candidate:.*$/m,
+    "a=candidate:1 1 udp 2113937151 " + addr + " 9999 typ host generation 0");
+  for (const bad of [":::", ":1:2:3:4:5:6:7:8", "1:2:3:4:5:6:7:8:", "2001:db8:::5"]) {
+    assert.equal(NetSdp.pack(one(bad)), null, JSON.stringify(bad) + " must be refused");
+  }
+  assert.ok(NetSdp.pack(one("1:2:3:4:5:6:7:8")), "the well-formed address still packs");
+  assert.ok(NetSdp.pack(one("2001:db8::")), "a trailing :: is still valid");
 });
