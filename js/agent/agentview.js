@@ -1458,7 +1458,7 @@ const AgentView = (function () {
       };
       const px = G.player.px, pz = G.player.pz, head = G.player.head;
 
-      const posByP = new Map(model().pts.map((q) => [q.p, q]));
+      const m = model(), posByP = modelCache.posByP || (modelCache.posByP = new Map(m.pts.map((q) => [q.p, q])));
       const hits = [];
       for (let i = 0; i < reg.list.length; i++) {
         const p = reg.list[i];

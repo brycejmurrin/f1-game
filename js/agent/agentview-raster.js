@@ -4,7 +4,7 @@ const AgentRaster = (function () {
 
   function create(ctx) {
     Log.info("game", "AgentRaster.create");
-    const { G, fail, resolveCamera, model, corners, nextCorner, carWorld, scr,
+    const { G, fail, resolveCamera, corners, nextCorner, carWorld, scr,
             clamp, r1, r2, API_VERSION, CONVENTIONS, wrapS, numOr } = ctx;
     // numOr is agentview's one rule (blank or non-numeric → default): a cellAspect "x" once reached new Array(NaN).
 
@@ -539,7 +539,7 @@ const AgentRaster = (function () {
       // World-square cells: a char cell is ~2x taller than wide, so a row must
       // span cellAspect x the metres a column does, or the map is stretched.
       const rows = clamp(Math.round(cols / cellAspect), 6, 150);
-      const radius = clamp(o.radiusM || 200, 20, 4000);
+      const radius = clamp(numOr(o.radiusM, 200) || 200, 20, 4000);
       const mPerCol = (2 * radius) / cols;
       const mPerRow = mPerCol * cellAspect;
 
