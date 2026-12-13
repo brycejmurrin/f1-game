@@ -71,7 +71,7 @@ test("reset(0.999) places player near end of lap without incrementing lap", asyn
   const expectedS = 0.999 * info.total;
   gt(obs.s, expectedS - 50);
   lt(obs.s, expectedS + 50);
-  assert.equal(obs.lap, 0);
+  assert.equal(obs.lap, 1);   // reset() starts the player on lap 1 (#11753)
 });
 
 test("driving past finish line from frac=0.999 increments lap counter", async () => {
@@ -81,10 +81,10 @@ test("driving past finish line from frac=0.999 increments lap counter", async ()
   let obs;
   for (let i = 0; i < 120; i++) {      // 2 s max
     obs = g.apex.act({ steer: 0, throttle: true, brake: false }, 1 / 60, 1);
-    if (obs.lap > 0) break;
+    if (obs.lap > 1) break;
   }
   g.apex.headless(false);
-  gt(obs.lap, 0);
+  gt(obs.lap, 1);
 });
 
 test("scan returns finite values immediately after reset near seam", async () => {
