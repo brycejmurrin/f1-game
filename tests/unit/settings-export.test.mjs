@@ -964,6 +964,29 @@ test("unset gfxBackend exports as null on touch and desktop alike", () => {
   assert.deepEqual(f.changed, [], "unset backend is not a change from shipped default");
 });
 
+// #11644: the real store.raw substitutes a SettingsDefaults value for an unset key unless
+// asked { storedOnly: true }. The export must read the stored lane, or an unset key counts as
+// stored. Latent today: no raw row with a SettingsDefaults entry is perDevice. Here the
+// substitute differs from SPEC's def, so a substituted read would show as CHANGED.
+test("#11644 an unset raw key reads as unset, not as the store's substituted default", () => {
+  const calls = [];
+  const raw = (disk) => (k, o) => {
+    calls.push([k, o?.storedOnly === true]);
+    const v = disk.get(k.startsWith("apex26.") ? k : "apex26." + k);
+    return v !== undefined ? v : (o?.storedOnly ? null : ({ debris: "1", gfxGodrays: "0" })[k] ?? null);
+  };
+  const b = boot();
+  b.GameStore.store.raw = raw(b.disk);
+  for (const mode of ["all", "changes"]) {
+    calls.length = 0;
+    const f = b.collect(mode);
+    assert.deepEqual(f.changed.filter((n) => n === "display.debris" || n === "display.gfxGodrays"), [], mode + ": unset debris and god-rays are not CHANGED");
+    assert.ok(calls.length && calls.every(([, only]) => only), mode + ": every raw read asks storedOnly");
+    if (mode === "all") assert.equal(f.settings.display.debris, "0", "ALL carries the row's default, not a substituted read");
+    else assert.equal(f.settings.display?.debris, undefined, "CHANGES omits the unset key");
+  }
+});
+
 // The allowlist's literal defaults against the source that reads them: every
 // `store.get("<key>", <default>)` in the owning file must agree with SPEC, and
 // every source path must exist. A default moved in the source without the
