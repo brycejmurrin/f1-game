@@ -1667,7 +1667,7 @@ const FlybySeq = (function () {
     anchorS, posePoint, cornerS, cornerSide,
     poseFromWorld, shotFromView, select, whenMatch, vary, setPlayerSlot, slotIndex, slotKnown, withoutSlot, withoutGrid, countdownCue,
     bindCorners: viaStore(bindCorners), warm: viaStore(warm), cancelWarm, setDuration, planSteps: viaStore(planSteps),
-    boundaries, presentation, syncPresentation, swayAt, setHeroCars, driveHero: viaStore(driveHero), rollHero: viaStore(rollHero), gridProgress,
+    boundaries, presentation, syncPresentation, swayAt, setHeroCars, driveHero: viaStore(driveHero), gridProgress,
     DEFAULT, GRID_SHOTS,
     FAR, FOG, NEAR, FENCE, REF_S, PAN_MAX, PARA_MAX,
   };
