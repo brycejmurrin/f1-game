@@ -139,3 +139,11 @@ test("race settings offer WIND off/real and persist it (phone players can turn i
   assert.match(src, /store\.set\("wind", Wind\.setLevel\(v\)\)/, "the choice reaches Wind and apex26.wind");
   assert.match(gameSource(), /Wind\.setLevel\(store\.get\("wind", "real"\)\)/, "boot reads the same key");
 });
+
+test("Wind exports only members with a reader (#11575: the eight tuning constants stay private)", () => {
+  assert.deepEqual(Object.keys(load()).sort(), [
+    "AI_TAU", "GUST_CALL_MS", "LAT_CAP", "MAX_SPEED",
+    "at", "carInto", "gustCall", "h01", "isLevel", "latA", "latAccel", "level", "meanOf", "pin", "plan",
+    "setLevel", "state", "sync", "vmaxMul",
+  ].sort());
+});
