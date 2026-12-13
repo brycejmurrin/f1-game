@@ -76,7 +76,7 @@ function bootFlipHarness(o = {}) {
     GhostShare: { hasGuest: () => false, timeAt: () => null, at: () => null },
     TrackMaps: { drsZones: () => [], sectorColors: () => ["#ffd700", "#c0c0c0", "#cd9b5a"], drawStartFinish() {}, drawCarMarker() {} },
     setTimeout: () => 1, clearTimeout: () => {},
-    performance: { now: () => 1000 },
+    performance: { now: () => 1000 }, ResizeObserver: o.ResizeObserver,
     matchMedia: (q) => {
       const query = String(q || "");
       const maxW = /max-width:\s*(\d+)/.exec(query);
@@ -114,6 +114,7 @@ function bootFlipHarness(o = {}) {
     flag: $("hud-flag"), minimap, gear: $("hud-gear"), rpmFill: $("hud-rpm-fill"), tach: $("hud-tach"),
     announceLive: $("announce-live"), pausebtn: $("pausebtn"), btnCam: $("btn-cam"),
   };
+  if (o.tyre) els.tyre = $("hud-tyre");   // #11675: the PLAN-vs-cluster cap reads els.tyre
   dom.document.body.classList.add("in-race");
   const player = {
     team: { id: "t1", color: [1, 0, 0] }, code: "YOU", rank: 1, lap: 1, lapTime: 12, best: Infinity,
@@ -175,6 +176,7 @@ function bootFlipHarness(o = {}) {
     dockR._rect = R(W - 140, 200, 140, H - 200);
     gL._rect = R(0, 200, 140, H - 200);
     gR._rect = R(W - 140, 200, 140, H - 200);
+    if (els.tyre) { els.tyre.hidden = false; els.tyre._rect = R(...o.tyre); }
     for (const [el, zoom] of [
       [top, L], [minimap, L], [gaps, L], [els.hudSectors, L],
       [bottom, bz], [dockL, Math.max(1, SCALE)], [dockR, Math.max(1, SCALE)],
@@ -940,4 +942,88 @@ test("bumpDock: --sar is read once per phoneFitStampSync call, not once per clas
   vm.runInContext("phoneFitStampSync(1, true)", ctx);
   assert.ok(bumps >= 2, "the clash loop ran several passes (" + bumps + ")");
   assert.equal(computed, 1, "one getComputedStyle for all passes");
+});
+
+// #11675 F1: --dock-r-w's BOOST read and the stamp probe's must agree on which half BOOST is in,
+// so boostRightLeft is the injected _boostOnRightHalf, not a copy of it.
+test("boostRightLeft and _boostOnRightHalf agree on BOOST's half, centre-x = half viewport included (#11675 F1)", () => {
+  const hudSrc = read("js/ui/hud.js"), fitSrc = read("js/ui/hud-fit.js");
+  const pStart = hudSrc.indexOf("function _boostOnRightHalf()"), pEnd = hudSrc.indexOf("\n}\n", pStart) + 3;
+  const bStart = fitSrc.indexOf("const boostRightLeft = () => {"), bEnd = fitSrc.indexOf("\n  };\n", bStart) + 5;
+  assert.ok(pStart >= 0 && pEnd > pStart && bStart >= 0 && bEnd > bStart);
+  const W = 852, boost = { hidden: false, _r: null, getBoundingClientRect() { return this._r; } };
+  const ctx = vm.createContext({ document: { getElementById: (id) => (id === "btn-boost" ? boost : null) }, vpW: () => W });
+  vm.runInContext(hudSrc.slice(pStart, pEnd) + fitSrc.slice(bStart, bEnd), ctx, { filename: absSrc("js/ui/hud-fit.js") });
+  const at = (cx, w = 80, h = 80, hidden = false) => {
+    boost.hidden = hidden; boost._r = { left: cx - w / 2, right: cx + w / 2, width: w, height: h, top: 0, bottom: h };
+    return { pred: !!vm.runInContext("_boostOnRightHalf()", ctx), left: vm.runInContext("boostRightLeft()", ctx) };
+  };
+  for (const [cx, w, h, hidden] of [[W / 2], [W / 2 - 0.5], [W / 2 + 0.5], [100], [800], [800, 0], [800, 80, 0], [800, 80, 80, true]]) {
+    const r = at(cx, w, h, hidden);
+    assert.equal(Number.isFinite(r.left), r.pred, `cx ${cx} w ${w} h ${h} hidden ${!!hidden}: predicate ${r.pred}, left ${r.left}`);
+    if (r.pred) assert.equal(r.left, cx - (w ?? 80) / 2);
+  }
+  assert.equal(at(W / 2).pred, true, "centre exactly at half viewport is the RIGHT half for both");
+});
+
+// #11675 F1: the PLAN-vs-cluster cap now reads els.tyre and the shared span walk. Pinned on the tip
+// before the change (714ca712): the fixture engages that cap (it is below the no-tyre value).
+test("fitHud: the PLAN-vs-cluster bottom cap is unchanged by the span() refactor (#11675 F1)", () => {
+  const capBot = (h) => h.root.style.getPropertyValue("--hud-cap").split(" ")[1];
+  const without = bootFlipHarness({ scale: 2 });
+  const h = bootFlipHarness({ scale: 2, tyre: [60, 300, 200, 50] });
+  assert.ok(+capBot(h) < +capBot(without), `the tyre fixture engages the cap: ${capBot(h)} vs ${capBot(without)}`);
+  // (375 cluster mid - 60 tyre left - 10 air) / (550 / 2 + 200): the same on 714ca712, before the refactor.
+  assert.equal(capBot(h), "0.642");
+  assert.equal(h.root.style.getPropertyValue("--hud-z-bot"), "0.65");
+  assert.equal(capBot(without), "0.876");
+});
+
+// #11675 F3: the ResizeObserver sees sizes only. A BOOST that slides left with no resize entry must still
+// be probed at the 3 s backstop, not left for the settled skips (~30 s).
+test("fitHud: a settled HUD still probes a position-only BOOST move within one backstop (#11675 F3)", () => {
+  const observers = [];
+  class MockRO { constructor(cb) { this.cb = cb; this.els = []; observers.push(this); } observe(el) { this.els.push(el); } disconnect() {} }
+  const h = bootFlipHarness({ ResizeObserver: MockRO });
+  const boost = h.$("btn-boost"), sec = h.$("hud-sectors");
+  boost.hidden = false; boost._rect = h.R(h.W - 100, 250, 80, 80);
+  sec.hidden = false; sec._rect = h.R(h.W - 300, 240, 140, 72);
+  let fits = 0;
+  h.sb.HudLayout = { fit() { fits++; } };
+  h.invalidate(); h.tick();
+  for (let i = 0; i < 40; i++) h.tick();
+  assert.equal(observers.length, 1, "the fit runs its ResizeObserver");
+  const quiet = fits;
+  for (let i = 0; i < 31; i++) h.tick();
+  assert.equal(fits, quiet, "a settled, clash-free backstop probes without a full fit");
+  boost._rect = h.R(h.W - 220, 250, 80, 80);   // slid onto the plate; no resize entry fires
+  let refit = -1;
+  for (let i = 0; i < 32 && refit < 0; i++) { h.tick(); if (fits > quiet) refit = i; }
+  assert.ok(refit >= 0 && refit <= 31, "the moved BOOST re-opened the fit within one backstop: " + refit);
+});
+
+// #11675 F4: gearSpeedShift stops the gear at limitLeft; the painted --hud-gear-clear must not round past it.
+test("clearGearSpeed: the painted gear left is >= limitLeft at any band zoom (#11675 F4)", () => {
+  const source = read("js/ui/hud-fit.js");
+  const start = source.indexOf("  const GEAR_SPEED_AIR = 6;"), end = source.indexOf("\n  function create(", start);
+  assert.ok(start >= 0 && end > start);
+  for (const [z, dockR] of [[1, 93.37], [1.5, 91.04], [0.83, 87.77], [2, 90.01], [1.3, 88.88]]) {
+    const props = { gear: new Map(), speed: new Map() }, root = new Map([["--hud-z-bot", String(z)]]);
+    const style = (m) => ({ getPropertyValue: (k) => m.get(k) || "", setProperty: (k, v) => m.set(k, v), removeProperty: (k) => m.delete(k) });
+    const box = (l, t, w, h) => ({ left: l, top: t, right: l + w, bottom: t + h, width: w, height: h });
+    const gearR = box(100, 300, 60, 40), speedR = box(155, 300, 80, 40), dockRect = box(0, 200, dockR, 190);
+    const el = (id, r, m) => ({ id, hidden: false, style: m ? style(m) : {}, hasAttribute: () => false, getBoundingClientRect: () => r });
+    const nodes = { "hud-gearbox": el("hud-gearbox", gearR, props.gear), "hud-speed": el("hud-speed", speedR, props.speed), "dock-left": el("dock-left", dockRect) };
+    const ctx = vm.createContext({
+      Math, Number, parseFloat, globalThis: null, Dom: { isDesktop: () => false },
+      document: { documentElement: { style: style(root) }, getElementById: (id) => nodes[id] || null },
+      getComputedStyle: () => ({ display: "block", visibility: "visible" }),
+    });
+    ctx.globalThis = ctx;
+    vm.runInContext(source.slice(start, end) + "\nclearGearSpeed();", ctx, { filename: absSrc("js/ui/hud-fit.js") });
+    const css = props.gear.get("--hud-gear-clear");
+    assert.ok(css, `z ${z}: the dock stops the gear`);
+    const painted = gearR.left + parseFloat(css) * z, limit = dockR + 6;
+    assert.ok(painted >= limit - 1e-9, `z ${z}: painted left ${painted} crosses limitLeft ${limit} (${css})`);
+  }
 });
