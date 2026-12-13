@@ -132,7 +132,7 @@ test("#10484: a Done-when unit with no tests/ path in OWNED adds tests/unit/<ste
   const body = "Files (OWNED): `js/garage/arrival.js`.\n\n**Done when:** a VM unit with GarageCrewChoreo absent: read→save keeps the stored crew id.";
   const r = specFromIssue({ number: 10170, title: "garage arrival", state: "open", body }, { tip: TIP });
   assert.deepEqual(r.spec.owned, ["js/garage/arrival.js", P("tests/unit", "arrival.test.mjs")]);
-  assert.match(r.notes.join("\n"), /^OWNED-TEST-IMPLIED: .*tests\/unit\/arrival\.test\.mjs/m);
+  assert.equal(r.notes.filter((n) => n.startsWith("OWNED-TEST-IMPLIED: ") && n.includes(P("tests/unit", "arrival.test.mjs"))).length, 1);
   assert.deepEqual(impliedTests(["a VM unit"], [P("js", "a.js"), P("tests/unit", "a.test.mjs")]), [], "an owned test wins");
   assert.deepEqual(impliedTests(["the menu opens"], [P("js", "a.js")]), [], "no unit asked");
 });
