@@ -48,6 +48,15 @@ test("fromDaily titles an Evening Run plan EVENING RUN, the Daily DAILY CHALLENG
   assert.equal(data.fromDaily(plan, { best: 80 }, null, 0).title, "DAILY CHALLENGE");
 });
 
+test("fromDaily keeps a weekly plan's ISO week and titles it WEEKLY CHALLENGE (#11549)", () => {
+  const data = load();
+  const model = data.fromDaily({ day: "2026-W50", variant: "weekly", trackId: "monza", trackName: "Monza", weather: "dry", tod: "day" }, { best: 80 }, null, 0);
+  assert.equal(model.title, "WEEKLY CHALLENGE");
+  assert.equal(model.dayKey, "2026-W50");
+  assert.equal(model.subtitle.split(" · ")[0], "2026-W50");
+  assert.equal(data.fromDaily({ day: "2026-W50", weekly: true, trackId: "monza" }, {}, null, 0).title, "WEEKLY CHALLENGE");
+});
+
 test("fromDaily defaults to anonymous DRIVER and rejects dishonest values", () => {
   const data = load();
   const model = data.fromDaily(

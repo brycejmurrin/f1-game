@@ -1107,7 +1107,7 @@ test("launch unification: every session the player starts reaches raceIntro; the
   assert.match(game, /\$\("pm-restart"\)\.onclick = \(\) => \{[^\n]*[;=] startRace\(\)(?:;[^\n]*)?\.then\(/, "pause RESTART calls startRace() directly");   // through a try (#6544 item 2)
   assert.doesNotMatch(game.match(/\$\("pm-restart"\)\.onclick[^\n]*/)[0], /raceIntro|startRaceFromSheet|startRaceCovered/);
   // Agent / dev starts (__apex.race()/tt(), Daily.open) keep the synchronous start the specs are written against.
-  assert.match(read("js/race/daily-challenge.js"), /function open\(day, mode = "standard"\) \{[\s\S]*?G\.startRace\(\);/);
+  assert.match(read("js/race/daily-challenge.js"), /function open\(day, mode = "standard", variant\) \{[\s\S]*?G\.startRace\(\);/);
 });
 
 test("the card over the scene: black bars in every theme, an undistorted map, a real fade, no bars under MENU ANIMATIONS: REDUCED", () => {

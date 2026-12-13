@@ -216,7 +216,8 @@ const ShareCardData = (function () {
     plan = plan && typeof plan === "object" ? plan : {};
     entry = entry && typeof entry === "object" ? entry : {};
     opts = opts && typeof opts === "object" ? opts : {};
-    const day = /^\d{4}-\d{2}-\d{2}$/.test(plan.day || "") ? plan.day : null;
+    const day = /^\d{4}-(\d{2}-\d{2}|W\d{2})$/.test(plan.day || "") ? plan.day : null;
+    const weekly = /W/.test(day || "");   // the weekly plan's key is an ISO week
     const medalName = typeof medal === "string" && MEDALS.includes(medal.toLowerCase())
       ? medal.toUpperCase() : null;
     const streakCount = Number.isInteger(streak) && streak > 0 ? streak : null;
@@ -224,7 +225,7 @@ const ShareCardData = (function () {
     const model = {
       v: 1,
       kind: "daily",
-      title: plan.evening === true ? "EVENING RUN" : "DAILY CHALLENGE",   // #8664: the evening plan's card
+      title: weekly ? "WEEKLY CHALLENGE" : plan.evening === true ? "EVENING RUN" : "DAILY CHALLENGE",   // #8664
       subtitle: conditions.join(" · "),
       trackId: text(plan.trackId, 48),
       trackName: text(plan.trackName || plan.trackId || "CIRCUIT", 72),
