@@ -201,3 +201,7 @@ test("a culled car is marked culled, not retired, and the decision outcome is re
   assert.ok(culled.every((c) => !c.retired), "a culled car is not reported as a retirement");
   assert.deepEqual(job.result.decisions.map((d) => d && d.armed), [true], "the pit API armed the stop");
 });
+
+test("DrillFork.create() exports only its public API (#11575: cullSet stays internal)", () => {
+  assert.deepEqual(Object.keys(DF).sort(), ["branch", "cancel", "fork", "noise", "run", "score", "step"]);
+});

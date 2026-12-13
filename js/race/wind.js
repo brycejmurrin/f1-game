@@ -209,7 +209,7 @@ const Wind = (function () {
   function setLevel(v) { if (isLevel(v)) { level = v; _st = null; _seedK = NaN; } return level; }
 
   return Object.freeze({
-    LEVELS, MEAN, GUST_P, GUST_K, SITE, GUST_SLOT, MAX_SPEED, HEAD_K, SIDE_K, LAT_CAP, AI_TAU, GUST_CALL_MS,
+    MAX_SPEED, LAT_CAP, AI_TAU, GUST_CALL_MS,
     isLevel, setLevel, level: () => level,
     plan, meanOf, at, sync, state, vmaxMul, latAccel, carInto, latA, gustCall, pin, h01,
   });
