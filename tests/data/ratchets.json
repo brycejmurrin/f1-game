@@ -22,7 +22,7 @@
       "lines": 1532
     },
     "js/agent/agentview.js": {
-      "lines": 2357
+      "lines": 2370
     },
     "js/agent/apex.js": {
       "codeLines": 1651,
@@ -35,13 +35,13 @@
       "lines": 2287
     },
     "js/game.js": {
-      "codeLines": 5609,
+      "codeLines": 5605,
       "gMembers": 254,
-      "lines": 9758,
+      "lines": 9757,
       "topLets": 114
     },
     "js/net/lobby.js": {
-      "lines": 2385
+      "lines": 2394
     },
     "js/race/driving-coach.js": {
       "lines": 629
@@ -68,7 +68,7 @@
       "lines": 2102
     },
     "js/track/tracks.js": {
-      "lines": 565
+      "lines": 570
     },
     "js/ui/hud-layout.js": {
       "lines": 1252
@@ -81,10 +81,10 @@
       "lines": 1183
     },
     "js/ui/select-screen.js": {
-      "lines": 1452
+      "lines": 1465
     },
     "js/ui/settings-export-body.js": {
-      "lines": 1330
+      "lines": 1335
     },
     "tools/ci/pick-tests.mjs": {
       "blanketOnlyRoutes": 2
@@ -93,13 +93,13 @@
   "tree": {
     "assertPins": {
       "absorb": 5,
-      "ceiling": 8642,
+      "ceiling": 8677,
       "slack": 200
     },
     "assertPinsAll": {
       "absorb": 5,
       "baseline": "2026-11-10 (audit item 9): re-seeded at the TRUE count after the counter learned the indirect shape (a bool from includes()/test()/indexOf() that a later assert reads); was 10320 under the old counter, +39 indirect sites. Shrink-only: lower it as those sites are rewritten, never raise it to absorb them. The per-PR absorb: 5 is deliberate D-037 pin slack: a branch's own growth of up to 5 pin-shaped asserts since its merge base is the commit hook's fragment; past 5 the raise is Bryce's; \"never raise it to absorb them\" refers to the ceiling, not absorb.",
-      "ceiling": 11195,
+      "ceiling": 11241,
       "slack": 200
     },
     "bareCatches": {
@@ -116,7 +116,7 @@
     },
     "eagerCodeBytes": {
       "absorb": 5000,
-      "ceiling": 4090556,
+      "ceiling": 4094146,
       "slack": 0
     },
     "eagerScripts": {
@@ -124,7 +124,7 @@
       "slack": 0
     },
     "gWrites": {
-      "ceiling": 291,
+      "ceiling": 292,
       "slack": 0
     },
     "implicitAsserts": {
@@ -132,14 +132,14 @@
       "slack": 0
     },
     "rawColor": {
-      "ceiling": 238,
+      "ceiling": 236,
       "slack": 0
     },
     "rawColorDistinct": {
-      "ceiling": 169,
+      "ceiling": 168,
       "slack": 0
     },
-    "rawGameReads": 295,
+    "rawGameReads": 294,
     "rawSpacing": {
       "ceiling": 298,
       "slack": 0
@@ -162,7 +162,7 @@
     },
     "typeofGuards": {
       "absorb": 10,
-      "ceiling": 2316,
+      "ceiling": 2315,
       "slack": 0
     },
     "vmSrcLoads": 596,

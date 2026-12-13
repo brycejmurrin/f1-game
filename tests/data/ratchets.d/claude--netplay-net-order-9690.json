@@ -1,0 +1,17 @@
+{
+  "files": {
+    "js/agent/apex.js": {
+      "codeLines": -1
+    },
+    "js/game.js": {
+      "codeLines": -32,
+      "lines": -51
+    }
+  },
+  "tree": {
+    "assertPins": 1,
+    "assertPinsAll": 1,
+    "eagerCodeBytes": -1203,
+    "vmSrcLoads": -3
+  }
+}

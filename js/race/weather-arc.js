@@ -31,13 +31,15 @@ const WeatherArc = (function () {
   const treadFallback = (w) => w >= 0.72 ? 2 : w >= 0.25 ? 1 : 0;
   const wetOf = (w) => hasTM() ? TyreModel.wetness(asRain(w), null)
     : asRain(w) === "rain" ? 1 : w === "wet" ? 0.5 : 0;
+  // `to`'s wetness, memoised on the arc (#11574 H7)
+  const w1Of = (a) => a._w1to === a.to ? a._w1 : (a._w1 = wetOf(a._w1to = a.to));
 
   /** Road wetness `e` s into arc `a`: the exact solution of dw/dt = (target-w)/τ
    *  for the linear ramp (w(0) = w0), then for the constant target past `dur`.
    *  The one ramp. Forecast.wetAt fills a missing w0 or dur, then calls this. */
   function wetAt(a, e) {
     if (!(e > 0)) return a.w0;
-    const w1 = wetOf(a.to), dur = a.dur, s = (w1 - a.w0) / dur, tau = s >= 0 ? TAU_WET : TAU_DRY;
+    const w1 = w1Of(a), dur = a.dur, s = (w1 - a.w0) / dur, tau = s >= 0 ? TAU_WET : TAU_DRY;
     const ramp = (u) => a.w0 + s * u - s * tau * (1 - Math.exp(-u / tau));
     if (e <= dur) return ramp(e);
     const wE = ramp(dur);
@@ -46,7 +48,7 @@ const WeatherArc = (function () {
 
   const P = { tauW: TAU_WET, tauD: TAU_DRY };   // one pooled param object, not one per call (#7640)
   function segAt(a, i, n, t) {
-    P.rs = a.w0s ? a.w0s[i] : a.w0; P.w1 = wetOf(a.to); P.dur = a.dur; P.wOut = a.w0; P.cell = a.cell || null;
+    P.rs = a.w0s ? a.w0s[i] : a.w0; P.w1 = w1Of(a); P.dur = a.dur; P.wOut = a.w0; P.cell = a.cell || null;
     return RainCells.segWet(P, RainCells.segFrac(i, n), t);
   }
 
@@ -148,13 +150,9 @@ const WeatherArc = (function () {
       if (typeof Particles !== "undefined" && Particles.rainIntensity && typeof Storm !== "undefined") Particles.rainIntensity(Storm.rainK(G.raceWeather));
       // The VIEW's road (viewWetness): under a local shower the rain falls where the camera is, not lap-wide.
       const v = viewRain();
-      if (v.wet) {   // rain = storm, wet = drizzle tier (see applyRaceSettings)
-        reseedRain(v.w);
-        Particles.rainShow(true);
-      } else {
-        Particles.rainShow(false);
-      }
-      if (G.soundOn) { if (v.wet) GameAudio.startRain(); else GameAudio.stopRain(); }
+      if (v.wet) reseedRain(v.w);   // rain = storm, wet = drizzle tier (see applyRaceSettings)
+      Particles.rainShow(v.wet);
+      if (G.soundOn) GameAudio[v.wet ? "startRain" : "stopRain"]();
       // Re-apply the frame lighting NOW: without this a live weather change only
       // moved the wetness ramp / rain overlay — the cloud cover, muted sun,
       // ambient lift, fog density and exposure branches in applyRaceSettings
@@ -170,11 +168,10 @@ const WeatherArc = (function () {
     // game.js rebuildWorldDeferred (one stepped build, never on this frame) instead of a sync build.
     function setTimeOfDay(tod, opt) {
       if (tod === undefined) return G.raceTimeOfDay;
-      const valid = ["default", "dawn", "day", "dusk", "night"];
-      const next = valid.includes(tod) ? tod : "default";
+      const next = ["dawn", "day", "dusk", "night"].includes(tod) ? tod : "default";
       if (next === G.raceTimeOfDay) return next;
       G.raceTimeOfDay = next;
-      G.loadTrack(G.trackIdx, !!(opt && opt.defer));
+      G.loadTrack(G.trackIdx, !!opt?.defer);
       G.applyRaceSettings();
       return G.raceTimeOfDay;
     }
@@ -201,8 +198,7 @@ const WeatherArc = (function () {
     function capPlanDur(dur, laps = capLaps(), len = G.track && G.track.total) {
       dur = Math.max(1, dur | 0);
       if (!(laps > 0) || !(len > 0)) return dur;
-      const cap = Math.max(90, Math.floor(laps * (len / 48) * 0.72));
-      return Math.min(dur, cap);
+      return Math.min(dur, Math.max(90, Math.floor(laps * (len / 48) * 0.72)));
     }
     // The seed the plan draws from: the same selector as reliability, launch and
     // qualifying (game.js luckSeed, quali-model.js) — a career's season seed, a
@@ -274,8 +270,8 @@ const WeatherArc = (function () {
       if (a) {
         const preview = plannedArc(a.from, p, G.track && G.track.total);
         a.cell = preview.cell; a.wetIn = preview.wetIn;
+        Log.info("game", "changeable " + G.raceWeather + " -> " + p.to + " over " + p.dur + " s" + (a.cell ? " (local shower, " + Math.round(a.cell.h * 200) + "% of the lap)" : ""));
       }
-      if (a) Log.info("game", "changeable " + G.raceWeather + " -> " + p.to + " over " + p.dur + " s" + (a && a.cell ? " (local shower, " + Math.round(a.cell.h * 200) + "% of the lap)" : ""));
       return a;
     }
     function endChangeable(keepPlan) {
@@ -398,7 +394,7 @@ const WeatherArc = (function () {
     function wetInOf(a) {
       if (local(a)) return wetInLocal(a);
       if (treadOf(a.w0) >= 1) return 0;
-      if (treadOf(wetOf(a.to)) < 1) return null;
+      if (treadOf(w1Of(a)) < 1) return null;
       let lo = 0, hi = a.dur + 20 * TAU_WET;
       for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (treadOf(wetAt(a, m)) >= 1) hi = m; else lo = m; }
       return hi;
@@ -522,7 +518,7 @@ const WeatherArc = (function () {
      *  conditions (overcast ↔ fog) wetness never moves, so that walk keeps
      *  flipping its stage list by time. */
     function stageFor(a, w, f) {
-      const w0 = wetOf(a.from), w1 = wetOf(a.to);
+      const w0 = wetOf(a.from), w1 = w1Of(a);
       if (w0 === 0 && w1 === 0 && !(a.w0 > 0)) return a.seq[Math.min(a.seq.length - 1, Math.floor(f * a.seq.length))];
       const tread = treadOf(w);
       if (tread >= 2) return intAt(a, f) >= STORM_AT ? "storm" : "rain";
@@ -550,7 +546,7 @@ const WeatherArc = (function () {
       // re-target, so rain does not suddenly appear over the dry sectors.
       const r0s = w0s && G.track ? Float64Array.from({ length: 128 }, (_, i) => rainfallAt(RainCells.segFrac(i, 128) * G.track.total)) : null;
       const temps = live && hasTM() ? TyreModel.arcTemps(arc) : null;   // air and asphalt too (#9140 H3)
-      arc = { from, to, t: 0, dur: Math.max(1, dur || 60), seq: arcSeq(from, to), w0, i0, t0, _tt: 0, ...temps };
+      arc = { from, to, t: 0, dur: Math.max(1, dur || 60), seq: arcSeq(from, to), w0, i0, t0, _tt: 0, wet: live && arc.wet, ...temps };   // the rain on show: tick 1 never restarts it (#11574 H6)
       if (w0s) arc.w0s = w0s;
       if (r0s) arc.r0s = r0s;
       arc.wetIn = wetInOf(arc);
@@ -558,7 +554,12 @@ const WeatherArc = (function () {
       // no chip pick recorded: keep the weather it replaced, so endSession() puts
       // it back instead of leaving the next race at a mid-arc stage (#6881 R11).
       // Not in the menu: a chip pick made after it would lose to restoreBase().
-      if (!live) { if (G.state === "race") base ??= G.raceWeather; if (G.raceWeather !== from) setWeatherLive(from); }
+      if (!live) {
+        const set = G.raceWeather !== from, race = G.state === "race";
+        if (race) base ??= G.raceWeather;
+        if (set) setWeatherLive(from);
+        if (set || race) arc.wet = viewRain().wet;   // effects on show: setWeatherLive's, else the race start's
+      }
       return arc;
     }
     function tick(dt) {
@@ -590,7 +591,7 @@ const WeatherArc = (function () {
       if (wet !== arc.wet) {
         if (wet) reseedRain(vw);
         Particles.rainShow(wet);
-        if (G.soundOn) { if (wet) GameAudio.startRain(); else GameAudio.stopRain(); }
+        if (G.soundOn) GameAudio[wet ? "startRain" : "stopRain"]();
       }
       arc.wet = wet; arc.raining = raining;
       if (arc.cell) {
@@ -600,7 +601,7 @@ const WeatherArc = (function () {
           if (G.raceWeather !== arc.from) setWeatherLive(arc.from, true);
           settle();
         }
-      } else if (f >= 1 && maxDev(arc, wetOf(arc.to)) < SETTLE) {
+      } else if (f >= 1 && maxDev(arc, w1Of(arc)) < SETTLE) {
         if (G.raceWeather !== arc.to) setWeatherLive(arc.to, true);
         settle();   // weather stays at `to`
       }

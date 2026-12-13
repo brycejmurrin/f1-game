@@ -1494,7 +1494,7 @@ function draw(team, liv, eye, getParts, driverIdx, ctx, carMesh, arrival, carMat
   // Three strikes, as the dress: the atlas stays up with its last traces.
   // Phone: stretch the tick (it was a whole 512² atlas per trace); desktop keeps 1.5 s. A backend that takes a
   // subrect (refillTexture's `at`) now uploads the 256×128 trace alone (#7945 m1).
-  const traceMs = (_gfx.isMobile || _gfx.mobileTier) ? 4000 : 1500;
+  const traceMs = _gfx.isMobile ? 4000 : 1500;
   if ((!ctx || ctx.ambient !== false) && liveTex && liveCanvas && traceFail < 3 && (now < lastTrace || now - lastTrace > traceMs))
     tickTrace(liv, now);
   }

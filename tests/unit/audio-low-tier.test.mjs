@@ -1,5 +1,5 @@
 /* audio-low-tier.test.mjs — #7111 (#6865 2c): ONE "low-tier device" answer for js/audio.
- * Phone (GLX.isMobile) OR memory-safe tier (GLX.mobileTier); desktop is neither.
+ * Phone (GLX.isMobile) is the one predicate (#11763: mobileTier === isMobile, so mobileTier is not read).
  * crowd, engine, radio-voice and rivals used to carry four copies. soundtrack and
  * voice-pack stay isMobile-only on purpose (decoded-PCM budgets). */
 import { test } from "node:test";
@@ -13,7 +13,7 @@ import { loadJs } from "../../tools/lib/game-vm.cjs";
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
 const run = (ctx, f) => loadJs(ctx, f);
 const CASES = [
-  [{ mobileTier: true }, true, "mobileTier alone"],
+  [{ mobileTier: true }, false, "mobileTier alone is not read (#11763)"],
   [{ isMobile: true }, true, "isMobile alone"],
   [{ isMobile: true, mobileTier: true }, true, "both"],
   [{}, false, "desktop"],
@@ -48,7 +48,7 @@ test("GameAudioSignal.lowTier is the one predicate", () => {
   }
 });
 
-test("rivals voice cap follows the predicate (mobileTier alone caps, desktop does not)", () => {
+test("rivals voice cap follows the predicate (isMobile caps, desktop does not)", () => {
   for (const [glx, want, why] of CASES) {
     assert.equal(!thirdCarKeepsSlot(glx), want, why);
   }

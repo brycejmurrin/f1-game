@@ -37,14 +37,16 @@ const VALID = [
   ["#000000", [0, 0, 0]], ["#ffffff", [255, 255, 255]], ["#abcdef", [0xab, 0xcd, 0xef]],
   ["#102030", [0x10, 0x20, 0x30]], ["#FF8000", [255, 128, 0]],
 ];
-// Bad input reads black. Before #9199 hexToRgb returned, per row: [NaN,NaN,NaN], [NaN,NaN,NaN],
-// [0xed,NaN,NaN], [255,15,NaN], and [0x12,0x34,5] for "#12345" (a partial pair parses, so it stays).
-const BAD = ["", "#zzzzzz", "red", "#fff", undefined, null];
+// Bad input reads black. Before #9199 hexToRgb returned NaN channels; before #11568 K2 it still
+// half-parsed: "ff0000" (no "#") -> [0xf0,0,0], "#1x3456" -> [1,0x34,0x56], "#12345" -> [0x12,0x34,5].
+const BAD = ["", "#zzzzzz", "red", undefined, null, "ff0000", "#1x3456", "#12345", "#ff00000", 0xff0000];
 
 test("hexToRgb reads every valid #rrggbb to 0..1 channels", () => {
   const { hexToRgb } = loadStore();
   for (const [hex, want] of VALID) assert.deepEqual(by255(hexToRgb(hex)), want, `hexToRgb ${hex}`);
-  assert.deepEqual(by255(hexToRgb("#12345")), [0x12, 0x34, 5], "a partial last pair still parses (unchanged)");
+  // #11568 K2: the short form expands (before, "#fff" read black).
+  assert.deepEqual(by255(hexToRgb("#fff")), [255, 255, 255], "#fff expands to white");
+  assert.deepEqual(by255(hexToRgb("#1A3")), [0x11, 0xaa, 0x33], "#rgb expands each digit");
 });
 
 test("bad hex reads black, never NaN (#9199)", () => {
@@ -62,4 +64,13 @@ test("rgbToHex: rounding, clamping and out-of-range channels; valid hex round-tr
     assert.equal(rgbToHex(c), want, `rgbToHex ${c}`);
   }
   for (const [hex] of VALID) assert.equal(rgbToHex(loadStore().hexToRgb(hex)), hex.toLowerCase(), `round trip ${hex}`);
+});
+
+test("rgbToHex never emits NaN: a bad or missing channel is 0 (#11568 K1)", () => {
+  const { rgbToHex } = loadStore();
+  // Exact "#000000" is stronger than the /^#[0-9a-f]{6}$/ shape (was "#aNaNaN").
+  assert.equal(rgbToHex([NaN, undefined, "x"]), "#000000");
+  assert.equal(rgbToHex([1, null, "0.5"]), "#ff0080", "a numeric string still reads");
+  assert.equal(rgbToHex([1]), "#ff0000", "missing channels are 0");
+  for (const c of [undefined, null, []]) assert.equal(rgbToHex(c), "#000000", `rgbToHex ${JSON.stringify(c)}`);
 });

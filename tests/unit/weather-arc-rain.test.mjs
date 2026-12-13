@@ -31,7 +31,7 @@ function boot() {
   let drawn = 0;
   P.init({ drawParticles: (data, floats, additive) => { if (!additive) drawn += floats / 60; } });
   const audio = { on: false };
-  ctx.GameAudio = { startRain() { audio.on = true; }, stopRain() { audio.on = false; } };
+  ctx.GameAudio = { startRain() { audio.on = true; audio.starts = (audio.starts || 0) + 1; }, stopRain() { audio.on = false; audio.stops = (audio.stops || 0) + 1; } };
   let wa = null;
   const wetness = () => wa.wetness ? wa.wetness() : TM.wetness(G.raceWeather, wa && wa.arc);   // game.js trackWetness (guarded below); the fallback is the pre-2026-10-14 lerp
   const G = {
@@ -51,7 +51,7 @@ function boot() {
     P.draw();
     return drawn;
   }
-  return { G, wa, P, TM, audio, frame, wetness };
+  return { G, wa, P, TM, audio, frame, wetness, ctx };
 }
 
 // What the frame should show at wetness w: no rain, the drizzle tier
@@ -600,4 +600,36 @@ test("segs (#4270): local-shower peers on one clock match with and without the s
     assert.equal(a.hs, a.gs, `t=${a.t} peers surface`);
     assert.equal(a.hwX, a.gwX, `t=${a.t} stage`);
   }
+});
+
+test("a wet-to-wet re-target does not stop and restart the rain on its first tick (#11574 H6)", () => {
+  const { G, wa, frame, audio, ctx } = raced("dry");
+  wa.startArc("dry", "rain", 60);
+  G.raceT = 80; frame(0.1);
+  assert.equal(audio.on, true, "the arc is raining before the re-target");
+  // Particles is frozen: count rainShow through a stand-in the weather arc reads by its global name.
+  const real = ctx.Particles, shows = [];
+  ctx.Particles = { ...real, rainShow(on) { shows.push(on); return real.rainShow(on); } };
+  const starts = audio.starts, stops = audio.stops || 0;
+  wa.startArc(G.raceWeather, "wet", 60);
+  G.raceT = 80.1; frame(0.1);
+  ctx.Particles = real;
+  assert.deepEqual(shows, [], "no Particles.rainShow on the re-target's first tick");
+  assert.equal(audio.starts, starts, "no GameAudio.startRain");
+  assert.equal(audio.stops || 0, stops, "no GameAudio.stopRain");
+  assert.equal(audio.on, true);
+  assert.ok(frame(0.1) > 0, "the drops keep falling");
+});
+
+test("a bare arc from a weather other than the static one restarts nothing on its first tick (#11574 H6)", () => {
+  const { G, wa, frame, audio, ctx } = raced("dry");
+  const real = ctx.Particles, shows = [];
+  ctx.Particles = { ...real, rainShow(on) { shows.push(on); return real.rainShow(on); } };
+  wa.startArc("rain", "wet", 60);   // setWeatherLive("rain") shows the rain here
+  const starts = audio.starts, n = shows.length;
+  G.raceT = 0.1; frame(0.1);
+  ctx.Particles = real;
+  assert.equal(shows.length, n, "tick 1 does not call Particles.rainShow again");
+  assert.equal(audio.starts, starts, "nor GameAudio.startRain");
+  assert.equal(audio.on, true);
 });

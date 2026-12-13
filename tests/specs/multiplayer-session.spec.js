@@ -126,11 +126,19 @@ test.describe("multiplayer session", () => {
       const s = A.netLoopback({ nowMs: 1000, latencyMs: 0, interpDelayMs: 0 });
       const s0 = A.info().total * 0.42;
 
-      A.netPeerSend({ s: s0, x: 2.5, head: 0.2, speed: 0, gear: 5, lap: 1 }, 1000);
+      // PIN THE RIVAL BEFORE THE PACKET. Where netLoopback leaves it is not this
+      // test's to assume: separateGrid() swaps s AND lap with the local car,
+      // which reset() put at 5 % on lap 1 (#11753), so the rival started on lap 1
+      // and a `lap: 1` claim was no rise at all — red on every run (#11775).
+      // Mid-lap at 30 %, the move to 42 % is plainly not a line crossing.
+      A.aiPlace(s.remoteId, 0.30, 0, 0);
+      const pre = A.carAt(s.remoteId);
+
+      A.netPeerSend({ s: s0, x: 2.5, head: 0.2, speed: 0, gear: 5, lap: pre.lap + 1 }, 1000);
       A.netTick(1010);           // deliver + pose
 
       const car = A.carAt(s.remoteId);
-      return { s0, s: car.s, x: car.x, lap: car.lap, buffered: A.net().buffered };
+      return { s0, preS: pre.s, lap0: pre.lap, s: car.s, x: car.x, lap: car.lap, buffered: A.net().buffered };
     });
 
     expect(out.buffered).toBe(1);
@@ -139,8 +147,9 @@ test.describe("multiplayer session", () => {
     expect(Math.abs(out.x - 2.5)).toBeLessThan(0.05);
     // The pose lands, the lap CLAIM does not: this side is the host, and a
     // guest's lap only rises by one per driven crossing (netplay.js gateLap).
-    // The packet teleported the car from the grid to 42 % with no crossing.
-    expect(out.lap).toBe(0);
+    // The packet moved the car from 30 % to 42 % with no crossing, claiming one more lap.
+    expect(out.preS / (out.s0 / 0.42)).toBeCloseTo(0.30, 3);
+    expect(out.lap).toBe(out.lap0);
   });
 
   test("a rival's world position is rebuilt from its road position", async ({ page }) => {

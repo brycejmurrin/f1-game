@@ -90,9 +90,9 @@ const GaragePrebuild = (function () {
     } catch (_) { return false; }
   }
 
-  // Phones: `hint` is G.gfx, GLX, or any object exposing isMobile / mobileTier.
+  // Phones: `hint` is G.gfx, GLX, or any object exposing isMobile.
   function isPhone(hint) {
-    try { return !!(hint && (hint.isMobile || hint.mobileTier)); } catch (_) { return false; }
+    try { return !!(hint && hint.isMobile); } catch (_) { return false; }
   }
   // Low-RAM clients (deviceMemory < 4 GB) must not keep the title's speculative
   // garage prebuild — ~11 MB idle in the menu (PERF-KNOWN-WINS item 13 /
@@ -193,7 +193,7 @@ const GaragePrebuild = (function () {
     }
     const starting = () => !!(G.loadingScreen && G.loadingScreen.active()) || !!d.studio();
     const navNow = () => typeof navigator !== "undefined" ? navigator : null;
-    // Prefer the live gfx façade (isMobile / mobileTier); fall back to GLX.
+    // Prefer the live gfx façade (isMobile); fall back to GLX.
     const phoneNow = () => isPhone(G.gfx) || (typeof GLX !== "undefined" && isPhone(GLX));
     function env(want) {
       const ov = $("overlay"), st = ui(), k = homeKind(st), nav = navNow();

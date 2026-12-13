@@ -76,7 +76,7 @@ const _presentTune = { sunShaftMul: 0 };
 // autoTier stays 0. Without this the present runs the full bloom mip chain
 // (bloomLevels 0 means "all of them") plus the 0.05 car-paint SSR default.
 function garagePhone() {
-  return typeof GLX !== "undefined" && !!(GLX && (GLX.isMobile || GLX.mobileTier));
+  return typeof GLX !== "undefined" && !!(GLX && GLX.isMobile);
 }
 // The shipped look when GarageScene carries no mood table (older stubs, headless VMs).
 const NO_MOOD = Object.freeze({ exposure: 1, bloom: 1, glare: 1, sun: null });
@@ -1063,7 +1063,7 @@ const _spLiv = () => resolveLivery(Teams.LIST[G.teamIdx]);   // memoised on stor
 const GARAGE_PHONE_SCALE = 0.72;
 let _resPinned = false, _resPrev = 1;
 function pinGarageRes() {
-  if (_resPinned || !(gfx.isMobile || gfx.mobileTier) || !gfx.setRenderScale || !gfx.getRenderScale) return;
+  if (_resPinned || !gfx.isMobile || !gfx.setRenderScale || !gfx.getRenderScale) return;
   const cur = gfx.getRenderScale();
   _resPrev = cur;
   _resPinned = true;
@@ -1135,7 +1135,7 @@ function renderSetupPreview(dt, holdDriveOut = false) {
   // every rAF. On a phone a settled bay (no arrival, drive-out, preview or Home) draws at ~30 Hz with the
   // skipped dt carried into the next draw, so the turntable speed is unchanged. A gap > BAY_GAP_MS means the
   // bay was not running: draw at once (first present, reopen), which keeps the garageReady handshake.
-  if (G.setupPreviewOn && dt > 0 && (gfx.isMobile || gfx.mobileTier)) {
+  if (G.setupPreviewOn && dt > 0 && gfx.isMobile) {
     const t = performance.now(), gap = t - _bayAt;
     if (gap < BAY_GAP_MS) {
       if (!_bayBusy && !holdDriveOut && gap < BAY_MIN_MS) { _bayAcc += dt; refusal = "bay-cap"; return false; }
