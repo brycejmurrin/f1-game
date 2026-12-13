@@ -2922,57 +2922,6 @@ function layoutDocks(steerBtns, manual) {
   }
 }
 
-// THE CLASSIFICATION IS THE HOST'S. Both peers can see both human cars, but
-// only the host sees every AI finish first-hand, and two independently-sorted
-// orders disagree exactly when it matters — a close finish. Early returns so
-// every "keep our own order" reason is one visible line rather than a nest.
-function netOrder(order) {
-  const kept = netPlay.active() ? null : netPlay.lastResult(); if (!netPlay.active() && !kept) return order;   // kept: the host quit just after its RESULT (#2199)
-  if (!kept && netPlay.ownsClassification()) {
-    // Keyed by driverId, NOT cars.indexOf: makeCars() drops the custom team unless the local player picked
-    // it, so the peers' grids differ in length and order; a guest would misread the host's indices.
-    netPlay.reportResult(order.map((c) => ({
-      // `r`: the DNF reason (0 = not retired) — each peer draws its reliability
-      // plan off its own seed, so the host's verdict rules. c.dsq here: only a WATCH's scripted DSQ (unguarded in a room).
-      d: c.driverId, t: c.finishT, p: c.penalty, w: c.penaltyWhy || null, lap: c.lap, classified: c.classified, r: c.retired ? (c.dnf || "dnf") : c.dsq ? "DSQ — " + c.dsq : 0,
-    })));
-    return order;
-  }
-  const verdict = kept || netPlay.peerResult();
-  // Array.isArray, not just a truthy .length: this is the HOST's payload off
-  // the wire, and `{length:1}` passes a length test then throws on .map —
-  // straight into index.html's error overlay, which eats the classification
-  // the guest is waiting on.
-  if (!Array.isArray(verdict) || !verdict.length) return order;   // never arrived
-  const byId = new Map(cars.map((c) => [c.driverId, c]));
-  // …and each ELEMENT, not only the container. The Array.isArray note above is
-  // about the payload's shape; `[null]` and `[{}]` both pass it and then throw
-  // on e.d — into the same error overlay, eating the same classification.
-  // Validate the complete bijection and timing fields BEFORE changing any car.
-  // A duplicated id passes a length check and would draw the same car twice,
-  // omitting another; a malformed late row could partially mutate times.
-  if (verdict.length !== byId.size) return order;
-  const seen = new Set();
-  for (const e of verdict) {
-    if (!e || !byId.has(e.d) || seen.has(e.d) ||
-        (e.t != null && (!Number.isFinite(e.t) || e.t < 0)) ||
-        (e.p != null && (!Number.isFinite(e.p) || e.p < 0)) ||
-        (e.lap != null && (!Number.isInteger(e.lap) || e.lap < 0 || e.lap > 255)) ||
-        (e.classified != null && typeof e.classified !== "boolean")) return order;
-    seen.add(e.d);
-  }
-  const sorted = verdict.map((e) => byId.get(e.d));
-  verdict.forEach((e) => {
-    const c = byId.get(e.d);
-    if (!c) return;
-    if (e.t != null) c.finishT = e.t;
-    if (e.p != null) { c.penalty = e.p; c.penaltyWhy = typeof e.w === "string" && e.w ? e.w : null; }
-    if (e.lap != null) c.lap = e.lap;
-    if (typeof e.classified === "boolean") c.classified = e.classified;
-  });
-  return sorted;
-}
-
 // GameModes.resultsSheet's builders (js/race/session-entry.js): sessions that end outside the race classification.
 const endSheets = {
   // Qualifying: the player's flying lap is measured against the simulated field and becomes the grid.
@@ -3066,8 +3015,8 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
   run.sort(RaceControl.runOrder(Math.max(0.25 * vTop(), leadProg / Math.max(1, raceT))));
   const out = cars.filter((c) => c.retired).sort((a, b) => b.prog - a.prog);
   // LAPS FIRST, then the 90 % line for every car, running or retired (RaceControl.classify).
-  // THE CLASSIFICATION IS THE HOST'S — see netOrder().
-  const order = netOrder(forcedOrder || RaceControl.classify(cars, fin, run, out).concat(dsq));   // DSQ: last, no points
+  // THE CLASSIFICATION IS THE HOST'S — NetPlay's netOrder (js/net/netplay.js).
+  const order = netPlay.netOrder(forcedOrder || RaceControl.classify(cars, fin, run, out).concat(dsq));   // DSQ: last, no points
   order.forEach((c, i) => { c.finPos = i + 1; });
   Log.info("game", "Race finished track=" + (track && track.def.id) + " session=" + session + " laps=" + lapsTarget + " pos=" + (player ? player.finPos : "-") + " time=" + (player && player.finished ? (+player.finishT).toFixed(3) : "-") + " pen=" + ((player && player.penalty) || 0) + "s" + (player && player.dsq ? " dsq=" + player.dsq : "") + " retired=" + out.length + " dsqs=" + dsq.length + (suspended ? " suspended" : ""));
   // Read BEFORE award() advances the stage, or the sprint is wrapped up as the Grand Prix.
@@ -4294,7 +4243,7 @@ let netPlay = {
   predict: () => null, status: () => ({ active: false, role: null }),
   tick: () => {}, stop: () => {}, hostStart: () => {},
   start: () => ({ ok: false, error: "no_net", message: "Multiplayer is not loaded." }),
-  reportLap: () => {}, adoptOwnerPenalties: (_cars) => {}, penWire: (_c) => ({}), reportResult: () => {}, reportCaution: () => {},
+  reportLap: () => {}, adoptOwnerPenalties: (_cars) => {}, penWire: (_c) => ({}), netOrder: (order) => order, reportCaution: () => {},
   reportQuali: () => {}, reportQualiLive: () => {},
   sendEvent: () => false, onEvent: () => false,
 };
@@ -9420,7 +9369,7 @@ const resultsNav = {
     // RACE AGAIN after a FRIEND race is a solo race: end the session first (BYE to
     // the rival, remotes handed back), or the new race runs with the old one's
     // NetPlay live — the guest adopts the PREVIOUS race's RESULT rows onto the
-    // new cars (netOrder), LAP/STRATEGY keep going to the peer for cars no longer
+    // new cars (NetPlay netOrder), LAP/STRATEGY keep going to the peer for cars no longer
     // in the grid, and pause no longer stops the world (the netPlay.active() gates).
     netPlay.stop("local");   // inactive after a mid-race drop: forgets the stale reason
     // endRace ran with NetPlay still live, so endChangeable() KEPT the host's
