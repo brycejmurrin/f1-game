@@ -453,12 +453,12 @@ test('editor: lifting either pinch finger rebases the remaining drag without a p
   }
 });
 
-test("a cancelled drag after a no-op Reset keeps the Reset's undo entry and the layout (#11465 H1)", () => {
+test("a cancelled drag after an edit keeps that edit's undo entry and the layout (#11465 H1)", () => {
   const e = editor(); e.api.setEditing(true);
   e.fire("pointerdown"); e.fire("pointerup");
   const undo = e.ids.get("hud-arrange-undo");
-  e.ids.get("hud-arrange-reset").onclick();   // a shipped piece: Reset changes nothing but leaves one entry
-  assert.equal(undo.disabled, false, "the no-op Reset leaves one undo entry");
+  e.ids.get("hud-arrange-larger").onclick();   // a real edit: one undo entry
+  assert.equal(undo.disabled, false, "the size step leaves one undo entry");
   const before = JSON.stringify(e.get());
   e.fire("pointerdown"); e.fire("pointermove", { clientX: 150 }); e.tick();
   assert.notEqual(JSON.stringify(e.get()), before, "the drag past the slop moved the piece");
@@ -467,6 +467,42 @@ test("a cancelled drag after a no-op Reset keeps the Reset's undo entry and the 
   assert.equal(undo.disabled, false, "the cancel pops no entry the drag did not push");
   undo.onclick();
   assert.equal(undo.disabled, true, "exactly one entry was left");
+});
+
+test("no-op Reset panel and Reset HUD leave Undo disabled (#11673 A1)", () => {
+  const e = editor(); e.api.setEditing(true);
+  e.fire("pointerdown"); e.fire("pointerup");
+  const undo = e.ids.get("hud-arrange-undo");
+  e.ids.get("hud-arrange-reset").onclick();   // a shipped piece: Reset changes nothing
+  assert.equal(undo.disabled, true, "a no-op Reset panel pushes no undo entry");
+  e.ids.get("hud-arrange-reset-screen").onclick();
+  assert.equal(undo.disabled, true, "a no-op Reset HUD pushes no undo entry");
+  e.ids.get("hud-arrange-larger").onclick();
+  e.ids.get("hud-arrange-reset").onclick();
+  undo.onclick(); undo.onclick();
+  assert.equal(undo.disabled, true, "a real Reset after a real edit leaves exactly two entries");
+});
+
+test("Reserve height with no visible box says so instead of 'staged' (#11673 A2)", () => {
+  const e = editor("gaps", { rect: { left: 10, top: 10, width: 0, height: 0 } }); e.api.setEditing(true);   // a zero box: nothing to measure
+  e.ids.get("hud-arrange-element").value = "gaps"; e.ids.get("hud-arrange-element").onchange();
+  e.ids.get("hud-arrange-reserve-height").onclick();
+  const hint = e.ids.get("hud-arrange-hint").textContent;
+  assert.doesNotMatch(hint, /staged/, "nothing was measured, so nothing is staged");
+  assert.match(hint, /No visible box/);
+  assert.equal(e.ids.get("hud-arrange-undo").disabled, true);
+});
+
+test("a card's metric choice survives selecting a non-card panel and back (#11673 A3)", () => {
+  const e = editor("gaps", { movable: { other: { left: 200, top: 10, width: 20, height: 20 } } }); e.api.setEditing(true);
+  const pick = e.ids.get("hud-arrange-element"), metric = e.ids.get("hud-arrange-metric");
+  pick.value = "gaps"; pick.onchange();
+  metric.value = "width"; metric.onchange();
+  pick.value = "other"; pick.onchange();
+  assert.equal(metric.hidden, true, "a non-card panel hides the metric picker");
+  assert.equal(metric.value, "s", "a non-card panel reads Scale");
+  pick.value = "gaps"; pick.onchange();
+  assert.equal(metric.value, "width", "the card's Width choice survives the round trip");
 });
 
 test("a session lock protects geometry and can be undone", () => {

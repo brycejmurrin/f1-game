@@ -164,6 +164,8 @@ const HudArrange = (() => {
     let focusGeneration = 0;
     let expanded = false, coarse = false, metricPicker, metric = "s";
     const metricUnits = {width: "vw", minHeight: "vh", textSize: "%"};
+    /* The metric a non-card panel reads is always Scale; the card choice itself survives a non-card round trip. */
+    const activeMetric = () => HudLayout.cardSizing?.(selected) ? metric : "s";
     const history = [], sections = {};
     let editSide = "off", initial = {}, bankMirrors = {}, visibilityDraft = {}, panelDraft = {}, undo, edgeToggle;
     let toolPanel, sectionPicker, toolSection = "place", referencePick, referenceAction, applyAlignment, referenceChoices = [];
@@ -493,7 +495,7 @@ const HudArrange = (() => {
       const recover = mk("Bring into view", "Bring into view: move the selected element on screen without changing its size", bringIntoView, "hud-arrange-recover");
       recover.setAttribute("aria-describedby", "hud-arrange-hint");
       sections.fit.panel.appendChild(recover);
-      const reset = mk("Reset panel", "Reset panel to the shipped layout", () => { if (selected && !locked(selected)) { flush(); remember(); HudLayout.resetEl(selected, context.set, context.profile, true); after(); } }, "hud-arrange-reset");
+      const reset = mk("Reset panel", "Reset panel to the shipped layout", () => { if (selected && !locked(selected)) { flush(); remember(); HudLayout.resetEl(selected, context.set, context.profile, true); dropIfUnchanged(); after(); } }, "hud-arrange-reset");
       measure.appendChild(reset);
       geometryButtons.push(smaller, larger, recover, reset);
       resetHud = mk("Reset HUD", "Reset HUD: restore this HUD profile and camera group", () => {
@@ -506,6 +508,7 @@ const HudArrange = (() => {
           for (const id of keep) { if (before?.[id]) reset[id] = before[id]; else delete reset[id]; }
           HudLayout.restoreSnapshot(context.set, context.profile, reset);
         }
+        dropIfUnchanged();
         after("Restored " + context.profile + " · " + context.set);
       }, "hud-arrange-reset-screen");
       sections.fit.panel.appendChild(resetHud);
@@ -551,7 +554,7 @@ const HudArrange = (() => {
         flush(); remember();
         if (value === HudLayout.visibility(selected)?.value) delete visibilityDraft[selected];
         else visibilityDraft[selected] = value;
-        ghosts(); after();
+        dropIfUnchanged(); ghosts(); after();
       } });
       appearance.appendChild(visibilityRow);
       if (HudLayout.colors?.panels) {
@@ -563,7 +566,7 @@ const HudArrange = (() => {
         panelPicker.onchange = () => {
           remember();
           setPanelDraft({ ...panelDraft, [lookId()]: panelPicker.value });
-          after();
+          dropIfUnchanged(); after();
         };
         appearance.appendChild(panelPicker);
       }
@@ -588,11 +591,11 @@ const HudArrange = (() => {
         colorInput.type = "color";
         colorInput.setAttribute("aria-label", "Selected HUD color");
         colorInput.style.cssText = ctl + "width:44px;background:none;";
-        colorInput.onchange = () => { remember(); HudLayout.colors.save(colorPart.value, colorInput.value); paintColor(); };
+        colorInput.onchange = () => { remember(); HudLayout.colors.save(colorPart.value, colorInput.value); dropIfUnchanged(); paintColor(); };
         colorReset = mk("Default color", "Default color: restore this color", () => {
           remember();
           HudLayout.colors.save(colorPart.value, null);
-          paintColor();
+          dropIfUnchanged(); paintColor();
         }, "hud-arrange-color-reset");
         for (const control of [colorPart, colorInput, colorReset,
           mk("Check contrast", "Check contrast over dark and bright backdrops", () => panelContrast(false), "hud-arrange-contrast"),
@@ -764,13 +767,13 @@ const HudArrange = (() => {
       const cur = selected ? current(selected) : null;
       if (picker && selected) picker.value = selected;
       const card = HudLayout.cardSizing?.(selected);
-      if (!card) metric = "s";
-      metricPicker.value = metric;
+      const m = card ? metric : "s";
+      metricPicker.value = m;
       metricPicker.hidden = !card;
       let reading = "";
-      if (cur && metric === "s") reading = sizeLabel(selected, cur.s);
-      else if (cur && cur[metric] != null) reading = cur[metric] + metricUnits[metric];
-      else if (cur) reading = metric === "textSize" ? "100%" : "Auto";
+      if (cur && m === "s") reading = sizeLabel(selected, cur.s);
+      else if (cur && cur[m] != null) reading = cur[m] + metricUnits[m];
+      else if (cur) reading = m === "textSize" ? "100%" : "Auto";
       nameEl.textContent = reading;
       nameEl.hidden = !cur;
       undo.disabled = !history.length;
@@ -970,7 +973,7 @@ const HudArrange = (() => {
       }
       const e = HudLayout.set(p.id, p.v, p.set, p.profile, true, live);
       fitOwed = live;
-      if (nameEl && e && p.id === selected && metric === "s") nameEl.textContent = sizeLabel(p.id, e.s);
+      if (nameEl && e && p.id === selected && activeMetric() === "s") nameEl.textContent = sizeLabel(p.id, e.s);
     }
     const paintFrame = () => paint(true);
     function flush() { paint(); }
@@ -1011,7 +1014,7 @@ const HudArrange = (() => {
     function size(dir) {
       if (!selected || locked(selected)) return;
       flush();
-      const el = elOf(selected);
+      const el = elOf(selected), metric = activeMetric();
       if (!el && metric !== "s" && metric !== "textSize" && current(selected)[metric] == null) return;   // nothing to measure (#11316)
       remember();
       const orig = dragOrig(selected);
@@ -1198,7 +1201,8 @@ const HudArrange = (() => {
       const before = sample;
       const el = elOf(selected);
       setExpandedPreview(true, "all");
-      if (visible(el)) {
+      const staged = visible(el);
+      if (staged) {
         const box = readBox(selected, el), cur = current(selected);
         const height = (box.b - box.t) / layoutWH()[1] * 10000 / cur.s;
         remember();
@@ -1207,7 +1211,7 @@ const HudArrange = (() => {
         dropIfUnchanged();
       }
       setExpandedPreview(!!before, before);
-      after(labelOf(selected) + " expanded height staged for " + sideLabel(editSide) + ".");
+      after(staged ? labelOf(selected) + " expanded height staged for " + sideLabel(editSide) + "." : "No visible box to measure for " + labelOf(selected) + ".");
     }
 
     function fitAroundControls() {
