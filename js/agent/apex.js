@@ -1892,10 +1892,10 @@ const api = {
     return { energy: +G.player.energy.toFixed(3) };
   },
 
+  // Set the player's lap counter; also the opt-in to a timed flying lap after reset() (clears its untimed-lap flags, #11753).
   setLap(n) {
-    if (!G.player || !Number.isFinite(n)) return false;
-    G.player.lap = Math.max(0, Math.floor(n));
-    return { lap: G.player.lap };
+    if (!G.player || !Number.isFinite(n)) return false; G.player.lap = Math.max(0, Math.floor(n));
+    G.player.incidentInvalidLap = G.player._recross = false; return { lap: G.player.lap };
   },
 
   trackShape(n) {
