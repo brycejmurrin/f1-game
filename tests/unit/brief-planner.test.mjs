@@ -9,7 +9,7 @@ import path from "node:path";
 import { main, specProblems, renderBrief, lintBrief, splitLaunch } from "../../tools/ci/brief.mjs";
 import { loadRoles } from "../../tools/ci/lib/roles.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
-import { plannerSpecFromIssue, plannerTask, plannerSlug, intakeCap, TEST_READERS_RULE, PLANNER_CAP, INTAKE_PAUSE_AT } from "../../tools/ci/lib/brief-from-issue.mjs";
+import { plannerSpecFromIssue, plannerTask, plannerSlug, intakeCap, TEST_READERS_RULE, PLANNER_CAP, INTAKE_PAUSE_AT, specFromIssue, barePathsIn, impliedTests } from "../../tools/ci/lib/brief-from-issue.mjs";
 
 const NOW = Date.parse("2026-12-10T10:40:00Z");
 const TIP = { state: "green", sha: "29570990aaaa" };
@@ -115,4 +115,24 @@ test("m3: the planner template carries the test-readers OWNED rule as its step 4
   const step4 = plannerTask({ number: 1 }).split(" 4. OWNED rule: ")[1].split(". 5. ")[0];
   assert.equal(step4, TEST_READERS_RULE);
   assert.equal(TEST_READERS_RULE.split(", and ")[0], "a batch's `Files (OWNED):` line includes every `tests/` file that reads a name the batch changes or removes (`grep -rlw <name> tests/`)");
+});
+
+// #10484 spec rows: an unbackticked OWNED line (#10463) and a Done-when unit test OWNED never named (#10170/#10176).
+// P joins stand-in paths so docs-integrity does not read them as stale references.
+const P = (...s) => s.join("/");
+test("#10484: spec reads an unbackticked two-path OWNED line whole (#10463)", () => {
+  const body = "Files (OWNED): js/race/last-out.js, tests/unit/last-out.test.mjs\n"
+    + "Done when: a JUMP IN case in `tests/unit/last-out.test.mjs` shows `on()` is false; the watched case and/or prose stay out.";
+  const r = specFromIssue({ number: 10463, title: "LAST OUT", state: "open", body }, { tip: TIP });
+  assert.deepEqual(r.spec.owned, ["js/race/last-out.js", "tests/unit/last-out.test.mjs"]);
+  assert.deepEqual(barePathsIn(`see and/or js/ and \`${P("tools", "x.mjs")}\`, ${P("docs", "A.md")}.`), [P("tools", "x.mjs"), "js/", P("docs", "A.md")]);
+});
+
+test("#10484: a Done-when unit with no tests/ path in OWNED adds tests/unit/<stem>.test.mjs and says so (#10170)", () => {
+  const body = "Files (OWNED): `js/garage/arrival.js`.\n\n**Done when:** a VM unit with GarageCrewChoreo absent: read→save keeps the stored crew id.";
+  const r = specFromIssue({ number: 10170, title: "garage arrival", state: "open", body }, { tip: TIP });
+  assert.deepEqual(r.spec.owned, ["js/garage/arrival.js", P("tests/unit", "arrival.test.mjs")]);
+  assert.equal(r.notes.filter((n) => n.startsWith("OWNED-TEST-IMPLIED: ") && n.includes(P("tests/unit", "arrival.test.mjs"))).length, 1);
+  assert.deepEqual(impliedTests(["a VM unit"], [P("js", "a.js"), P("tests/unit", "a.test.mjs")]), [], "an owned test wins");
+  assert.deepEqual(impliedTests(["the menu opens"], [P("js", "a.js")]), [], "no unit asked");
 });
