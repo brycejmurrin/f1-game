@@ -305,6 +305,24 @@ test("path pins the BENCHMARK three.js path and reloads; AUTO clears the pin", a
   assert.equal((await b.api.handle({ cmd: "path", args: { to: "vulkan" } })).error, "path.to must be one of webgpu, webgl2, auto");
 });
 
+// #11737 S3: with no link (_run null) the reload still fires, with no TypeError in the timer.
+test("path with no link fires the reload hook with no unhandled rejection (#11737 S3)", async () => {
+  const timers = [], reloaded = [], rejections = [];
+  const onRej = (e) => rejections.push(e);
+  process.on("unhandledRejection", onRej);
+  try {
+    const b = load({ search: "", extra: { BenchRun: fakeBench(), location: { search: "", href: "https://x/", reload: () => reloaded.push(1) },
+      setTimeout: (fn, ms) => { if (ms !== b.api.CMD_MS) timers.push(fn); return 0; } } });
+    const r = await b.api.handle({ cmd: "path", args: { to: "webgl2" } });
+    assert.equal(r.ok, true, r.error);
+    assert.equal(timers.length, 1);
+    await timers[0]();
+    await new Promise((res) => setImmediate(res));
+    assert.equal(reloaded.length, 1, "location.reload ran");
+    assert.deepEqual(rejections, []);
+  } finally { process.off("unhandledRejection", onRej); }
+});
+
 // #5555 finding 5: LAZY_PERF lands at idle, so a command sent right after a reload used to answer
 // "BenchRun unavailable". The perf commands ask the game's LazyBundles instance for the rig first.
 test("#5555: bench, a path pin, gpuTest and recorder wait for the lazy perf rig instead of throwing", async () => {
@@ -887,6 +905,42 @@ test("set: a control through its own UI path, or a SETTINGS FILE key through the
     assert.equal((await b.api.handle({ cmd: "set", args: { key, value } })).ok, false, key + " = " + JSON.stringify(value));
   assert.equal(w.store.has("steerSchema") || w.store.has("apex26.metrics") || w.store.has("voiceTune"), false, "nothing refused was written");
   assert.equal((await b.api.handle({ cmd: "set", args: { key: "radioChat" } })).error, "set needs a value");
+});
+
+// #11737 S1: the deny matcher works by camelCase word, so it hits only token/save/net/account-style rows of the real SPEC.
+test("set: SET_KEY_DENY hits no real SPEC preference; speedVignette, lookCareer and cockpitTurnChaseLead are settable (#11737 S1)", async () => {
+  const specSrc = fs.readFileSync(new URL("../../js/ui/settings-export.js", import.meta.url), "utf8");
+  const keys = [...specSrc.matchAll(/\{ k: "([A-Za-z0-9_]+)"/g)].map((m) => m[1]);
+  assert.ok(keys.length > 200, "read the SPEC keys (" + keys.length + ")");
+  const { api } = load({ search: "" });
+  const hit = keys.filter((k) => api.SET_KEY_DENY.test(k));
+  assert.deepEqual(hit, [], "the SPEC is a preference allowlist: no row is denied");
+  for (const k of ["bridgeToken", "careerSlot", "saveSlots", "netRelay", "lobbyCode", "turnServer", "spotifyClient", "accountId", "career",
+    "BRIDGE_TOKEN", "TURN_URL", "CAREER", "apex26.career", "apex26.careerProgress", "apex26.turnUrl", "my_career", "autosave", "savedGames",
+    "network", "netcode", "bridgetoken", "iceTURNHost"])
+    assert.equal(api.SET_KEY_DENY.test(k), true, k);
+  for (const k of ["speedVignette", "camTuneTrack", "lookCareer", "cockpitTurnChaseLead", "returnToMenu", "internalScale"])
+    assert.equal(api.SET_KEY_DENY.test(k), false, k);
+  const w = wideDom();
+  w.extra.SettingsExport.SPEC.push({ k: "speedVignette", lane: "json", def: false }, { k: "lookCareer", lane: "json", def: null, oneOf: [null] },
+    { k: "cockpitTurnChaseLead", lane: "raw", def: "0.4" });
+  const b = load({ search: "", extra: w.extra });
+  const r = await b.api.handle({ cmd: "set", args: { key: "speedVignette", value: true } });
+  assert.equal(r.ok, true, r.error);
+  assert.equal(r.value.now, true);
+  assert.equal((await b.api.handle({ cmd: "set", args: { key: "cockpitTurnChaseLead", value: "0.6" } })).value.now, "0.6");
+  const rd = await b.api.handle({ cmd: "settings", args: { op: "read" } });
+  for (const k of ["speedVignette", "lookCareer", "cockpitTurnChaseLead"]) assert.ok(k in rd.value.settings, k + " is read");
+});
+
+// #11737 S2: a press that leaves a checkbox or radio short of `want` is an error, never value:true.
+test("set: a checked radio set to false answers ok:false, stuck at true (#11737 S2)", async () => {
+  const w = wideDom();
+  w.box.type = "radio"; w.box.checked = true; w.box.onclick = () => { w.box.checked = true; };
+  const b = load({ search: "", extra: w.extra });
+  const r = await b.api.handle({ cmd: "set", args: { id: "pm-mirror", value: false } });
+  assert.equal(r.ok, false);
+  assert.equal(r.error, "pm-mirror stuck at true");
 });
 
 test("dom: the screen's visible ids / controls with boxes and labels; denied areas counted, never described (#7921 m5)", async () => {
