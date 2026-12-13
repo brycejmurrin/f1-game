@@ -1,6 +1,7 @@
-// One mobile predicate in js/render (#10699): every backend publishes mobileTier === isMobile (glx-facade.js), so the
-// render sites read isMobile only. (a) pins the facade's truth table, forceMobileTier included; (b) pins that no
-// mobileTier read is left in the five files that used to OR the two.
+// One mobile predicate (#10699 render, #11763 garage/lighting/perf/audio): every backend publishes
+// mobileTier === isMobile (glx-facade.js), so callers read isMobile only. (a) pins the facade's truth table,
+// forceMobileTier included; (b) pins that no mobileTier read is left in the files that used to OR the two.
+// The mobileTier key stays on the backend handles (bridge, backend-surface-parity).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -38,9 +39,11 @@ test("facade truth table: mobileTier === isMobile on every device, forceMobileTi
   }
 });
 
-test("no mobileTier read remains at the five render sites (isMobile is the one predicate)", () => {
+test("no mobileTier read remains at the former OR sites (isMobile is the one predicate)", () => {
   const files = ["js/render/shared/assets.js", "js/render/shared/gfx-hi.js", "js/render/shared/mirror-pass.js",
-    "js/render/three/tlx-shadow.js", "js/render/three/tlx-texhandle.js"];
+    "js/render/three/tlx-shadow.js", "js/render/three/tlx-texhandle.js",
+    "js/garage/setup-camera.js", "js/garage/scene.js", "js/garage/prebuild.js", "js/garage/pit-signs.js",
+    "js/lighting/lamp-bake.js", "js/perf/title-warm.js", "js/audio/signal.js"];
   for (const f of files) {
     const code = fs.readFileSync(path.join(ROOT, f), "utf8")
       .replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
