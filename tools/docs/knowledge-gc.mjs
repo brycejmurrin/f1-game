@@ -64,7 +64,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../lib/is-main.mjs";
-import { makeFlags } from "../lib/cli-args.mjs";
+import { exitIfHelp, makeFlags } from "../lib/cli-args.mjs";
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 export const DAYS = 21;
@@ -466,6 +466,17 @@ export function writeIndex() {
 
 const GC_FLAGS = ["--apply", "--index", "--json", "--move", "--dry-run", "--days"];
 
+export const USAGE = `usage: node tools/docs/knowledge-gc.mjs [--days N] [--json | --apply] | --index | --move <file>... [--dry-run]
+
+List docs/notes that are stale (uncited past the window), overdue for re-measure, oversize or missing Kind:.
+  --days N        the stale window in days (also --days=N; default ${DAYS}); a non-integer exits 2
+  --json          print the scan; json keys: today, days, remeasureAsOf, notes, uncited, stale, refused,
+                  oversize, overdue, remeasureSoon, missingKind, allowStale
+  --apply         archive the stale set and repoint links
+  --index         write artifacts/NOTES-TABLE.md
+  --move <f>...   archive each named file (--dry-run: print, change nothing)
+Exit: 0 clean, 1 a stale note is not allow-listed, 2 bad args.`;
+
 /** Parse the CLI's argv: unknown flags and a non-integer `--days` throw a CliArgError
  *  (exit 2); `--days N` and `--days=N` both read (#11538 m3a). */
 export function parseGcArgs(argv) {
@@ -483,6 +494,7 @@ export function parseGcArgs(argv) {
 }
 
 export function main(argv) {
+  exitIfHelp(argv, USAGE);
   const { has, days } = parseGcArgs(argv);
   if (has("--move")) {
     const rels = argv.slice(argv.indexOf("--move") + 1).filter((a) => !a.startsWith("--"));
