@@ -82,9 +82,14 @@ var RaceEngineer = (function () {
     // ladder, which the engineer works out for itself from c.tyreStints rather
     // than by being told. TyreModel.fit() knows nothing about this module and
     // should not — a hook back would make the wear model depend on the HUD.
+    // A REWIND (practice rewind, checkpoint, DrillFork: SimState puts G.raceT back) drops the bag: what was said
+    // after the restored instant never happened in this world, so its wear steps and undercut are news again.
     function bag(c) {
       let b = c._eng;
-      if (!b) b = c._eng = { t: 0, said: {}, step: -1, set: c.tyreStints || 0, cEp: 0, cLvl: 0 };
+      const rt = G.raceT;
+      if (b && rt < b.rt) b = null;   // undefined raceT (a bare test G) compares false: no rewind
+      if (!b) b = c._eng = { t: 0, said: {}, step: -1, set: c.tyreStints || 0, cEp: 0, cLvl: 0, rt: 0 };
+      if (rt > b.rt) b.rt = rt;
       if (b.set !== (c.tyreStints || 0)) {
         b.set = c.tyreStints || 0; b.step = -1; b.said = {};
       }

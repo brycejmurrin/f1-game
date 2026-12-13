@@ -316,6 +316,24 @@ test("a wear step is only SPENT when it is actually said", () => {
   assert.ok(said.length >= 2, "the step crossed during the quiet window was lost");
 });
 
+test("a practice REWIND to before a wear step makes it news again (#11572 H1)", () => {
+  // SimState.restore puts G.raceT back; the engineer's memory lives on the car, outside the snapshot.
+  const { eng, tyres, said, G } = sessionFor();
+  G.raceT = 100;
+  const c = carOn(tyres, { wear: 0 });
+  c.tyreWear = 0.55;
+  eng.update(c, 1);
+  assert.equal(said.length, 1, "TYRES AT 50% said once");
+  G.raceT = 120; quiet(eng, c); eng.update(c, 1);
+  assert.equal(said.length, 1, "and not again while the clock runs forward");
+  G.raceT = 90; c.tyreWear = 0.2;               // the rewind: back before the step
+  eng.update(c, 1);
+  G.raceT = 95; c.tyreWear = 0.55;              // the step is crossed again in this world
+  quiet(eng, c); eng.update(c, 1);
+  assert.equal(said.length, 2, `the rewound step was not said again: ${said.join(" | ")}`);
+  assert.equal(said[1], said[0]);
+});
+
 test("a line the BANNER drops is not spent either — a cinematic camera must not end the radio", () => {
   // The camera modes silence "info" and "coach" so a film shot is not captioned
   // (js/game.js announce()). Every engineer line is "info", so if the engineer
