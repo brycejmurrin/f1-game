@@ -9,14 +9,17 @@ var GLX = (typeof window !== "undefined" && window.GLX) || (function () {
   } catch (_) { /* storage may be blocked */ }
   const ua = typeof navigator !== "undefined" ? navigator.userAgent || "" : "";
   const touch = typeof navigator !== "undefined" ? navigator.maxTouchPoints || 0 : 0;
-  const isMobile = forceMobile || /iPhone|iPad|iPod|Android/i.test(ua) ||
-    (touch > 1 && /Mac/.test(ua));
+  // A REAL handset by UA alone (an iPad reporting as a Mac included): the one handset sniff, which TLX's _phoneHw
+  // reads (#11765). isMobile adds apex26.forceMobileTier=1 on top; isHandset never does.
+  const isHandset = /iPhone|iPad|iPod|Android/i.test(ua) || (touch > 1 && /Mac/.test(ua));
+  const isMobile = forceMobile || isHandset;
   // WebKit engine (every iOS browser, Mac Safari): the one UA sniff TLX and
   // GLX post read (#7434). wgx.js keeps its own copy (frozen, D-049).
   const isWebKit = /CriOS|FxiOS|EdgiOS/.test(ua) ||
     (/Safari\//.test(ua) && !/Chrome\/|Chromium\/|Edg\//.test(ua));
   return {
     isMobile,
+    isHandset,
     isWebKit,
     // The phone preset ceiling is HIGH, whose memory tier is always mobile.
     // Do not let an imported legacy ULTRA bit escape that cap for one boot.

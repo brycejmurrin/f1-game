@@ -1425,6 +1425,8 @@
     "tests/unit/render-rate.test.mjs",
     "// #6822: Assets.matScale/mipCount + PostCommon.sunShadowStrength are the one home (pins + source scan), < 0.1 s.",
     "tests/unit/render-shared-rules.test.mjs",
+    "// The three small js/render/ dedupes of #11765 (TLXUtil.isWebGPU, the gfxBackend key, GLX.isHandset). VM, < 1 s.",
+    "tests/unit/render-small-dedupes.test.mjs",
     "tests/unit/renderer-boot-island-preload.test.mjs",
     "tests/unit/renderer-boot-timeout.test.mjs",
     "tests/unit/renderer-picker-unavailable.test.mjs",

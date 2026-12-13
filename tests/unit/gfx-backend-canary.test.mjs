@@ -1104,7 +1104,7 @@ test("clearRendererStorage drops backend crash flags and leaves GRAPHICS quality
   // a merged check and never be cleared. Computed keys (`setItem(_rk, …)`) are
   // invisible to the literal regex and are named here so a new one is noticed.
   const lsResettable = new Set(G.RENDERER_LS_KEYS), ssResettable = new Set(G.RENDERER_SS_KEYS);
-  const COMPUTED_OK = new Set(["_rk", "rk", "PROBE_KEY", "STRIKE_KEY"]);   // apex26.ctxLostReloads via a local (glx.js, tlx.js) — in RENDERER_SS_KEYS
+  const COMPUTED_OK = new Set(["_rk", "rk", "PROBE_KEY", "STRIKE_KEY", "BACKEND_KEY"]);   // apex26.ctxLostReloads via a local (glx.js, tlx.js) — in RENDERER_SS_KEYS; BACKEND_KEY = apex26.gfxBackend (renderer-boot.js, #11765), in RENDERER_LS_KEYS
   const written = new Set();   // "ls:key" / "ss:key"
   const renderDir = path.join(ROOT, "js/render");
   const stack = [renderDir];
@@ -3683,7 +3683,8 @@ test("TLX software-WebGPU soft-presents like WGX (never getCurrentTexture)", () 
   // reading as a diagnostic switch.
   assert.match(src, /_skipBatchesPin\s*=\s*\(function \(\) \{[\s\S]{0,120}?TLXUtil\.latchUnless1\("apex26\.tlxSkipBatches"\)/,
     "apex26.tlxSkipBatches must be an explicit opt-in that defaults FALSE (latchUnless1 via TLXUtil.storageGet)");
-  assert.match(fnBody(src, "isWebGPU"), /renderer\.backend[\s\S]*isWebGPUBackend/,
+  // The one spelling moved to TLXUtil.isWebGPU (#11765; render-small-dedupes pins it reads renderer.backend).
+  assert.match(fnBody(src, "isWebGPU"), /TLXUtil\.isWebGPU\(\s*renderer\s*\)/,
     "isWebGPU() must read the BOUND backend, not the adapter sniff");
   // softOutRT may early-return or ternary, but the gate must still be softGpu()
   // (presentation), not _softAdapter alone — headless needs the blit even on
@@ -3763,7 +3764,7 @@ test("TLX software-WebGPU soft-presents like WGX (never getCurrentTexture)", () 
   // the device (gpu-census 39477339291 vs 39488541983).
   assert.match(verdict, /!_phoneHw\s*&&/,
     "the software verdict must be skipped only for a real phone (_phoneHw), not for forced GLX.isMobile");
-  assert.ok(src.includes("const _phoneHw = isMobile && (/iPhone|iPad|iPod|Android/i.test(ua)"),
+  assert.ok(src.includes("const _phoneHw = isMobile && !!GLX.isHandset;"),
     "_phoneHw must require a handset UA (or an iPad reporting as a Mac), not just GLX.isMobile");
   assert.match(src, /_softBlit\s*=\s*!forceWebGL\s*&&\s*_capPref\s*!==\s*"0"\s*&&\s*!!\s*\(\s*_softAdapter\s*\|\|\s*_headless\s*\|\|\s*_capPref\s*===\s*"1"\s*\)/,
     "the blit must follow headless: a headless swapchain does not composite even on real silicon");
