@@ -1,0 +1,1 @@
+Fixed: An empty Data Hub Schedule tab (for example on 1 January, before the new calendar is published) now shows its empty message instead of SERVICE UNAVAILABLE when last season's calendar cannot be loaded either (#11713).
