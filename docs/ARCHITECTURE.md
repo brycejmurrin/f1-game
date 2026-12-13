@@ -1280,7 +1280,7 @@ The GENERIC dressing tables hoisted out of buildProps: the theme fallbacks
 `FURN_DEF` (trees + lamps),
 `THEME_DEF` (city style) and `STAND_SET_DEF`, plus `STAND_LIVERIES`,
 `CROWD_DAY`, `WINTINTS`, `HOUSE_*`, `MOTORHOME_BODY`, `SIGN_SEG`/`SIGN_DIGIT`,
-the colour packs `NC`/`DC`/`ATM`/`COL`, `BLD`, and `resolveCityStyle()` (turns
+the colour packs `NC`/`DC`/`ATM`/`COL` and `resolveCityStyle()` (turns
 a def's `cityStyle` colour NAMES into `NC`/`DC` arrays). Pure constants —
 anything that closes over placement state stays in the scenery modules, and
 anything PER-CIRCUIT is a key of the def (below), never an id-keyed table here.

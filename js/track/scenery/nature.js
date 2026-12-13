@@ -207,7 +207,7 @@ const SceneryNature = (function () {
     const FACET_NX_WINDOW = 0.045;   // >= the 0.0447 chord, with slack for normalisation rounding
     const pine = (k, side, dist, h, col, opts) => {
       opts = opts || {};
-      const a = anchor(k, side, dist), b = [a.r, a.u, a.t];
+      const a = anchor(k, side, dist);
       // CHECK the spot here; RESERVE it (and the coplanar facets) only once the
       // pine has landed (#5699 row 18; scenery audit W21). A pine the guards
       // drop whole (the graph's whole-tree dry run, a pit-rejected trunk) must
@@ -381,34 +381,47 @@ const SceneryNature = (function () {
       if (!Number.isFinite(h) || h <= 0 || !Number.isInteger(variant) || variant < 0 || variant > 2 ||
           (opts.spread !== undefined && opts.spread !== 1) ||
           !Array.isArray(col) || col.length !== 3 || !col.every(Number.isFinite)) return false;
-      const a = anchor(k, side, dist), b = [a.r, a.u, a.t], s = h / 12;
-      const o = vadd(a.c, a.u, -0.5), lobes = LOBED_CROWNS[variant];
-      const at = (x, y, z) => vadd(vadd(vadd(o, a.r, x * s), a.u, y * s), a.t, z * s);
-      const parts = [{ type: "cyl", c: o, size: [0.8 * s, 6.7 * s, 0.8 * s], b }];
-      for (const [x, z, y, radius, lower, cap] of lobes) {
-        parts.push({ type: "frustum", c: at(x, y, z), size: [radius * 2 * s, lower * s, radius * 2 * s], b });
-        parts.push({ type: "cone", c: at(x, y + lower, z), size: [radius * 2 * s, cap * s, radius * 2 * s], b });
-      }
-      const footprints = parts.map(palmFootprint);
-      // A complete tree or nothing: test the actual tilted part envelopes
-      // before graph replay, including crown terrain on all four rim corners.
-      const clear = footprints.every((f, i) => {
-        if (rejBox(f.c, [f.w, f.maxY - f.minY, f.d], f.b) ||
-            ctx.massBlocked(f.c, f.w, f.d, f.b, 1) || treeOccupied(f, false) ||
-            !ctx.barrierClear(f.c[0], f.c[2], Math.hypot(f.w, f.d) / 2)) return false;
-        if (!i) return true;
-        const p = parts[i], half = p.size[0] / 2;
-        for (const [x, z] of [[0, 0], [-half, -half], [-half, half], [half, -half], [half, half]]) {
-          const q = vadd(vadd(p.c, a.r, x), a.t, z), ground = terrainYAt(q[0], q[2]);
-          if (ground != null && ground > q[1] + 0.02) return false;
+      const s = h / 12, lobes = LOBED_CROWNS[variant], initialDist = dist;
+      // The tilted part envelopes of the tree anchored at `d`, or null when
+      // they are not clear there: a complete tree or nothing, crown terrain
+      // tested on all four rim corners, and the trunk's TREE_GAP spot free.
+      const fitAt = (d, relocated) => {
+        const a = anchor(k, side, d), b = [a.r, a.u, a.t], o = vadd(a.c, a.u, -0.5);
+        const at = (x, y, z) => vadd(vadd(vadd(o, a.r, x * s), a.u, y * s), a.t, z * s);
+        const parts = [{ type: "cyl", c: o, size: [0.8 * s, 6.7 * s, 0.8 * s], b }];
+        for (const [x, z, y, radius, lower, cap] of lobes) {
+          parts.push({ type: "frustum", c: at(x, y, z), size: [radius * 2 * s, lower * s, radius * 2 * s], b });
+          parts.push({ type: "cone", c: at(x, y + lower, z), size: [radius * 2 * s, cap * s, radius * 2 * s], b });
         }
-        return true;
-      });
-      if (!clear) {
-        ctx.noteSuppressed("tree", `lobed tree SUPPRESSED at k=${k} side=${side}: dist=${dist}`);
+        const footprints = parts.map(palmFootprint);
+        const clear = footprints.every((f, i) => {
+          if (rejBox(f.c, [f.w, f.maxY - f.minY, f.d], f.b) ||
+              ctx.massBlocked(f.c, f.w, f.d, f.b, 1) || treeOccupied(f, relocated) ||
+              !ctx.barrierClear(f.c[0], f.c[2], Math.hypot(f.w, f.d) / 2)) return false;
+          if (!i) return true;
+          const p = parts[i], half = p.size[0] / 2;
+          for (const [x, z] of [[0, 0], [-half, -half], [-half, half], [half, -half], [half, half]]) {
+            const q = vadd(vadd(p.c, a.r, x), a.t, z), ground = terrainYAt(q[0], q[2]);
+            if (ground != null && ground > q[1] + 0.02) return false;
+          }
+          return true;
+        });
+        return clear && !spotOccupied(a.c[0], a.c[2], false) ? { a, o, footprints } : null;
+      };
+      // An occupied or obstructed spot steps outward as tree()'s round crowns
+      // do (1.5 m steps up to +12 m, #11624 E1); only when every step fails is
+      // the tree suppressed, with a note, and `false` lets forestEdge retry it
+      // as a plain tree.
+      let fit = fitAt(dist, false);
+      for (let extra = 1.5; !fit && extra <= 12; extra += 1.5) {
+        dist = initialDist + extra;
+        fit = fitAt(dist, true);
+      }
+      if (!fit) {
+        ctx.noteSuppressed("tree", `lobed tree SUPPRESSED by occupied ground at k=${k} side=${side}: dist=${initialDist}`);
         return false;
       }
-      if (spotOccupied(a.c[0], a.c[2], false)) return false;
+      const { a, o, footprints } = fit;
       const segments = ctx.lod(4, 3), trunkSegments = ctx.lod(5, 4);
       // `whole`: graph.instance dry-runs the guarded primitives once and plants
       // nothing unless every one passes, then reuses those verdicts (#2178).
@@ -429,7 +442,7 @@ const SceneryNature = (function () {
       const minX = Math.min(...footprints.map((f) => f.c[0] - f.ex)), maxX = Math.max(...footprints.map((f) => f.c[0] + f.ex));
       const minZ = Math.min(...footprints.map((f) => f.c[2] - f.ez)), maxZ = Math.max(...footprints.map((f) => f.c[2] + f.ez));
       const minY = Math.min(...footprints.map((f) => f.minY)), maxY = Math.max(...footprints.map((f) => f.maxY));
-      const site = { parts: footprints, relocated: false, c: [(minX + maxX) / 2, 0, (minZ + maxZ) / 2],
+      const site = { parts: footprints, relocated: dist !== initialDist, c: [(minX + maxX) / 2, 0, (minZ + maxZ) / 2],
         ex: (maxX - minX) / 2, ez: (maxZ - minZ) / 2, minY, maxY };
       for (let x = Math.floor(minX / TREE_CELL); x <= Math.floor(maxX / TREE_CELL); x++)
         for (let z = Math.floor(minZ / TREE_CELL); z <= Math.floor(maxZ / TREE_CELL); z++) {
@@ -438,7 +451,7 @@ const SceneryNature = (function () {
           placedTrees.get(key).push(site);
         }
       ctx.note("tree", [(minX + maxX) / 2, (minY + maxY) / 2, (minZ + maxZ) / 2],
-        [maxX - minX, maxY - minY, maxZ - minZ], { k, side, dist, crown: "lobed", variant });
+        [maxX - minX, maxY - minY, maxZ - minZ], { k, side, dist, initialDist, crown: "lobed", variant });
       return true;
     };
     // The same registry answers LATER masses (city towers are built after the
