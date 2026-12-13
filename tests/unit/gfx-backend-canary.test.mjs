@@ -7837,8 +7837,9 @@ test("PCSS blocker: 32-bit float and the min over the whole 4x4 source footprint
   assert.match(blk, /for \(int y = 0; y < 4; y\+\+\) \{\s*for \(int x = 0; x < 4; x\+\+\) \{/);
   assert.match(blk, /texelFetch\(uDepthTex, base \+ ivec2\(x, y\), 0\)\.r/);
   const sh = read("js/render/glx/shadow.js");
-  assert.match(sh, /gl\.texImage2D\(gl\.TEXTURE_2D, 0, gl\.R32F, 512, 512, 0, gl\.RED, gl\.FLOAT, null\);/);
-  assert.doesNotMatch(sh, /gl\.R16F, 512, 512/);
+  // One BLOCKER_SIZE (512, matching BLOCKER_FS's `/ 512`) sizes the texture and its pass viewport (#11643 R4).
+  assert.match(sh, /const BLOCKER_SIZE = 512;[\s\S]*gl\.texImage2D\(gl\.TEXTURE_2D, 0, gl\.R32F, BLOCKER_SIZE, BLOCKER_SIZE, 0, gl\.RED, gl\.FLOAT, null\);[\s\S]*gl\.bindFramebuffer\(gl\.FRAMEBUFFER, blockerFBO\);\s*gl\.viewport\(0, 0, BLOCKER_SIZE, BLOCKER_SIZE\);/);
+  assert.doesNotMatch(sh, /gl\.R16F, (512|BLOCKER_SIZE)/);
   const tsh = read("js/render/three/tlx-shadow.js");
   assert.match(tsh, /format: THREE\.RedFormat, type: THREE\.FloatType,\s*depthBuffer: false/, "TLX blocker target is R32F");
   assert.match(tsh, /opts\.type = THREE\.FloatType;\s*opts\.format = THREE\.RedFormat;/, "and so is the colour copy of the sun depth it reads");
