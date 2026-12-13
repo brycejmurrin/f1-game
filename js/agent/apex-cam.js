@@ -260,7 +260,7 @@ eyeAt(f, lat = 0, h = 2.5, lookF, lookLat = 0, lookH = 1) {
 orbit(f, az = 35, el = 18, dist = 30, h = 1.5, opts = {}) {
     if (!G.track) return false;
     if (!Number.isFinite(+f) || f === null) return badFrac("orbit", "f");
-    const badO = badNums("orbit", { az, el, dist, h });
+    const badO = badNums("orbit", { az, el, dist, h, fov: opts.fov });
     if (badO) return badO;
     if (opts.clear) {
       let res;
@@ -318,7 +318,7 @@ studio(arg = true) {
   },
 carOrbit(idx = 0, az = 180, el = 14, dist = 25, h = 1.0, opts = {}) {
     if (!G.track || !G.cars || !G.cars.length) return false;
-    const badC = badNums("carOrbit", { az, el, dist, h });
+    const badC = badNums("carOrbit", { az, el, dist, h, fov: opts.fov });
     if (badC) return badC;
     // idx 0 / unknown → player. Report the index actually framed (#2976), not the ask.
     const useFallback = (idx <= 0 || !G.cars[idx]);

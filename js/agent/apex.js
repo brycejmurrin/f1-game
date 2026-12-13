@@ -727,8 +727,7 @@ const api = {
     if (!G.track || !G.player) return false;
     const ai = G.cars.filter((c) => !c.isPlayer);
     if (!ai.length) return false;   // no grid (menu / time trial): refuse before any state flip
-    if (!finiteOrNil(n)) return badArg("jam", "n", n, "pass a car count, e.g. jam(5)");   // jam("x") gave m = NaN
-    if (n != null && (!Number.isInteger(n) || n < 1)) return Object.assign(badArg("jam", "n", n, "pass a car count >= 1, e.g. jam(5)"), { why: "jam(): n must be a whole car count >= 1" });   // jam(-2) stacked all but two (#11738)
+    if (n != null && !(Number.isInteger(n) && n >= 1)) return Object.assign(badArg("jam", "n", n, "pass a car count >= 1, e.g. jam(5)"), { why: "jam(): n must be a whole car count >= 1" });   // jam("x") gave m = NaN, jam(-2) stacked all but two (#11738)
     G.cmd.setState("race", "agent-jam"); G.raceT = Math.max(G.raceT, 1);
     resetStartLights(true);
     G.lightsLit = 0;   // the DOM alone leaves the counter at 5 — see the façade
@@ -1041,9 +1040,8 @@ const api = {
   },
   retirements: () => Reliability.plan(G.cars),
   retire(idx, reason) {
-    if (idx != null && !Number.isInteger(idx)) return Object.assign(badArg("retire", "idx", idx, "pass a G.cars index"), { why: "retire(): idx must be a whole G.cars index" });   // NaN | 0 retired the pole car (#11738)
-    const c = idx == null ? G.player : G.cars[idx | 0];
-    if (!c || !G.track) return null;
+    const c = idx == null ? G.player : Number.isInteger(idx) ? G.cars[idx] : false;   // NaN | 0 retired the pole car (#11738)
+    if (!c || !G.track) return c === false ? Object.assign(badArg("retire", "idx", idx, "pass a G.cars index"), { why: "retire(): idx must be a whole G.cars index" }) : null;
     if (!c.retired) G.retireCar(c, reason || "engine");
     return { idx: G.cars.indexOf(c), code: c.code, retired: true, why: c.dnf };
   },

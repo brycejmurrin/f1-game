@@ -76,17 +76,17 @@ test("tyres({fit}) / pit({car}) / reliability / drivingLine refuse bad arguments
 
 // #11738 (hunt #11736 A1): every free-cam hook validated only `f`; one NaN in any other numeric
 // argument wrote a NaN G.dbgCam (black frame). Each call must refuse and leave G.dbgCam alone.
-test("free-cam hooks refuse one NaN numeric argument and leave G.dbgCam unchanged (#11738)", async () => {
+test("free-cam hooks refuse one non-finite numeric argument and leave G.dbgCam unchanged (#11738)", async () => {
   const g = await createGame({ track: "monza" });
   try {
     await g.race("monza");
     const A = g.apex, G = g.G;
     const calls = {
       eyeAt: [[0.3, NaN], [0.3, 0, NaN], [0.3, 0, 2.5, NaN], [0.3, 0, 2.5, 0.31, NaN], [0.3, 0, 2.5, 0.31, 0, NaN]],
-      orbit: [[0.3, NaN], [0.3, 35, NaN], [0.3, 35, 18, NaN], [0.3, 35, 18, 30, NaN]],
-      carOrbit: [[0, NaN], [0, 180, NaN], [0, 180, 14, NaN], [0, 180, 14, 25, NaN]],
+      orbit: [[0.3, NaN], [0.3, 35, NaN], [0.3, 35, 18, NaN], [0.3, 35, 18, 30, NaN], [0.3, 35, 18, 30, 1.5, { fov: NaN }], [0.3, Infinity], [0.3, "35"]],
+      carOrbit: [[0, NaN], [0, 180, NaN], [0, 180, 14, NaN], [0, 180, 14, 25, NaN], [0, 180, 14, 25, 1, { fov: NaN }]],
       dolly: [[0.3, NaN], [0.3, 0, NaN], [0.3, 0, 0, NaN], [0.3, 0, 0, 5, { lookF: NaN }], [0.3, 0, 0, 5, { lookLat: NaN }], [0.3, 0, 0, 5, { lookH: NaN }]],
-      roadside: [[0.3, NaN], [0.3, 1, NaN], [0.3, 1, 10, NaN]],
+      roadside: [[0.3, NaN], [0.3, 1, NaN], [0.3, 1, 10, NaN], [0.3, 1, -Infinity]],
     };
     for (const [hook, list] of Object.entries(calls)) {
       for (const args of list) {
