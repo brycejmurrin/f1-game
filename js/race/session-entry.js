@@ -118,5 +118,5 @@ GameModes = Object.freeze((function () {
   }
   function resultsSheet(G, sheets) { const h = resultsHook(G, "sheet"); return !!(h && h.sheet(G, sheets)); }
   function resultsNext(G, nav) { const h = resultsHook(G, "next"); if (h) h.next(G, nav); }
-  return { MODES, enter, setFlow, restore, openPicker, defineResults, resultsHook, resultsSheet, resultsNext };
+  return { enter, setFlow, restore, openPicker, defineResults, resultsHook, resultsSheet, resultsNext };
 })());

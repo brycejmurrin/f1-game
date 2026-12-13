@@ -25,3 +25,9 @@ test("checkJs stays opt-in and the starters carry the marker", () => {
   assert.equal(cfg.compilerOptions.strictNullChecks, true);
   for (const f of STARTERS) assert.match(readFileSync(f, "utf8"), /^\/\/ @ts-check$/m, f);
 });
+
+test("npm run typecheck runs the checkjs project, not only the G-ctx check (#11565 S4.6-1)", () => {
+  // Behaviour, not a source pin: the script's steps, split on &&, name the checker that runs `tsc -p tsconfig.checkjs.json`.
+  const steps = JSON.parse(readFileSync("package.json", "utf8")).scripts.typecheck.split("&&").map((s) => s.trim());
+  assert.deepEqual(steps, ["node tools/check/check-gctx.mjs", "node tools/check/check-js-types.mjs"]);
+});

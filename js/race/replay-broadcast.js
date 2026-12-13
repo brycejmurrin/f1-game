@@ -10,6 +10,7 @@ const ReplayBroadcast = (function () {
   const MANUAL_S = 20;       // wall seconds the viewer keeps the picture after taking it
   const TOWER_TICK_S = 0.25; // the tower repaints four times a second
   const DELTA_S = 6;         // a place change keeps its arrow this long (wall seconds)
+  const NONE_SHOWN = new Set();   // the PiP reads the next event without consuming it: never added to
   const EVENT_RANK = { out: 4, pass: 3, fastest: 2, pit: 1 };
   // THE PICTURE-IN-PICTURE: a second car in a corner inset (the mirror's camera,
   // js/render/shared/mirror-pass.js). Held at least SHOT_MIN_S; dropped once
@@ -235,7 +236,7 @@ const ReplayBroadcast = (function () {
   function create(G, replay) {
     let on = false, auto = false, locked = false, tower = null, rowsEl = [], head = null, listEl = null;
     let wall = 0, lastCut = -1e9, reelCutAt = -1e9, eventUntil = -Infinity, manualUntil = 0, cuts = 0, onAirShot = null, setCam = null;
-    let shown = new Set(), pipEventShown = new Set(), towerT = 0, mode = "gap", prevPos = new Map(), deltaAt = new Map();
+    let shown = new Set(), towerT = 0, mode = "gap", prevPos = new Map(), deltaAt = new Map();
     let clickBound = null;
     let cameraSuspended = false;
     let pip = null;   // {key, label, at (wall), seen (wall)} — the car in the inset
@@ -481,8 +482,7 @@ const ReplayBroadcast = (function () {
     function pipTick(st) {
       const follow = st.follow;
       const running = st.running();
-      pipEventShown.clear();
-      const ev = nextEvent(st.list, st.T, pipEventShown, EVENT_LEAD_S * Math.max(1, st.speed), st.canFeature || (num => !st.missingFootage(num)));
+      const ev = nextEvent(st.list, st.T, NONE_SHOWN, EVENT_LEAD_S * Math.max(1, st.speed), st.canFeature || (num => !st.missingFootage(num)));
       let evCar = ev ? st.carOf(ev.h.num) : null;
       // The director is already on the event's car: the inset takes the other one
       // (the car being passed).

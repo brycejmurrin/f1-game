@@ -13,7 +13,7 @@ import { ROOT } from "../helpers/root.mjs";
 // declared. A computed namespace (a variable) is out of scope — it cannot be
 // read statically — and a comment mentioning a call does not count.
 
-const CALL = /\bLog\s*\.\s*(error|warn|info|debug|trace|time)\s*\(\s*(["'`])([^"'`\n]*)\2/g;
+const CALL = /\bLog\s*\.\s*(error|warn|info|debug|trace)\s*\(\s*(["'`])([^"'`\n]*)\2/g;
 
 function namespaceList() {
   // Evaluate log.js for real (not a regex over the array) so the test reads
@@ -133,4 +133,17 @@ test("Log buffer is a fixed ring: wrap keeps newest-last order; an overflow emit
   for (let i = 0; i < N; i++) L.debug("game", "x".repeat(64) + i);
   assert.equal(L.records().length, RING);
   assert.deepEqual({ ...moves }, { shift: 0, splice: 0, unshift: 0 }, `${N} overflow emits moved no Array slots`);
+});
+
+// #11566 C2: Log.time had no caller in js/, tests/ or tools/ and was deleted. Pin the public member set so a
+// re-added or dropped member is a reviewed change.
+test("Log exports exactly its member set (no dead Log.time, #11566)", () => {
+  const src = fs.readFileSync(path.join(ROOT, "js/core/log.js"), "utf8");
+  const ctx = vm.createContext({ console, Date, performance: { now: () => 0 } });
+  vm.runInContext(src + "\n;globalThis.__L = Log;", ctx, { filename: absSrc("js/core/log.js") });
+  assert.deepEqual(Object.keys(ctx.__L).sort(), [
+    "DEBUG", "ERROR", "INFO", "LEVELS", "NAMESPACES", "SILENT", "TRACE", "WARN",
+    "clear", "debug", "enabled", "error", "info", "level", "persist", "records", "trace", "warn",
+  ]);
+  assert.equal("time" in ctx.__L, false);
 });

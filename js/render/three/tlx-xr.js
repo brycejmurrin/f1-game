@@ -18,7 +18,7 @@ const TLXXr = (function () {
     const renderer = env.renderer, canvas = env.canvas, camera = env.camera, glOf = env.gl;
     const remapClipDepth = env.remapClipDepth, setActive = env.setActive;
     const projGpu = new Float32Array(16);
-    let layer = null, session = null, eyes = null, generation = 0;
+    let layer = null, session = null, eyes = null, generation = 0, swapped = null;
     const api = {
       presenting() { return !!session; },
       layer() { return layer; },
@@ -51,6 +51,7 @@ const TLXXr = (function () {
           try {
             const st = renderer.backend && renderer.backend.state;
             if (st && st.currentDrawbuffers instanceof WeakMap) {
+              swapped = { st, orig: st.currentDrawbuffers };   // detach() restores it
               st.currentDrawbuffers = new Map();
               try { Log.info("gfx", "TLX XR: IWER null framebuffer — remapped currentDrawbuffers to Map"); } catch (_) { /* */ }
             }
@@ -67,6 +68,7 @@ const TLXXr = (function () {
       },
       detach() {
         generation++;
+        if (swapped) { swapped.st.currentDrawbuffers = swapped.orig; swapped = null; }
         layer = null;
         session = null;
         eyes = null;

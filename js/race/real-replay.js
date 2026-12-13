@@ -13,6 +13,8 @@ const RealReplay = (function () {
   const SPOKEN_RATE_MAX = 2;   // replay RATE (1x, 2x...), not m/s: above it the commentator cannot keep up, captions do
   const ENDED_S = 3;      // a trace with no sample this long is a stopped car
   const FINISH_S = 6;     // the results come this long after the winner's last sample
+  // 1:21.163, 0:45.100, "—"; +t keeps "58.4" → 0:58.400 (pin: replay-fmtlap-pin.test.mjs)
+  const fmtLap = (t) => Dom.fmtLap(+t, "—", 3, true);
   const MAX_X = 3;        // a car this far outside the road edge (the pit lane) is drawn at the edge
   const REEL_KINDS = { pass: 1, out: 1, sc: 1, ending: 1, green: 1, fastest: 1, pit: 1 };
   const REEL_PIT_TOP = 8;   // a stop makes the reel only for the top classified drivers
@@ -214,7 +216,7 @@ const RealReplay = (function () {
       if (w.tEnding != null) out.push({ t: w.tEnding, lap: w.to, kind: "ending", num: null, text: cause + " IN THIS LAP" });
       if (w.tTo != null) out.push({ t: w.tTo, lap: w.to, kind: "green", num: null, text: "GREEN FLAG" });
     }
-    if (script.fastest && script.fastest.t != null) out.push({ t: script.fastest.t, lap: script.fastest.lap, kind: "fastest", num: script.fastest.num, dur: script.fastest.dur, text: "FASTEST LAP · " + code(script.fastest.num) + " " + Dom.fmtLap(+script.fastest.dur, "—", 3, true) });
+    if (script.fastest && script.fastest.t != null) out.push({ t: script.fastest.t, lap: script.fastest.lap, kind: "fastest", num: script.fastest.num, dur: script.fastest.dur, text: "FASTEST LAP · " + code(script.fastest.num) + " " + fmtLap(script.fastest.dur) });
     for (const r of script.radio || []) if (r.t != null) out.push({ t: r.t, lap: r.lap || 0, kind: "radio", num: r.num, url: r.url, text: "RADIO · " + code(r.num) });
     out.sort((a, b) => a.t - b.t);
     return out;
@@ -446,7 +448,7 @@ const RealReplay = (function () {
         else c = retiredNeighbour(run.follow, d, running) || running[0];
       }
       if (c) setFollow(c);
-      return c ? c.code : null;
+      return c ? followCode() : null;   // the driver a remapped seat wears, as status().follow reports
     }
     function setSpeed(v) { if (run && v > 0) { run.speed = clamp(v, SPEEDS[0], SPEEDS[SPEEDS.length - 1]); } return run ? run.speed : 0; }
     function stepSpeed(dir) {
@@ -728,6 +730,8 @@ const RealReplay = (function () {
       if (transport) transport.tick(dt);
       // Paused (Space / the transport): the cars stand, so the engine, rival and SFX feeds must read a standing
       // car too, not the last posed speed; playing again re-poses from the trace.
+      // The broadcast director is not ticked either: its wall clock (manual hold, place arrows, PiP hold) stands
+      // with the race, so a viewer's picked shot still has its full hold on resume (pin: real-replay-broadcast).
       if (run.paused) { for (const [c, f] of run.cars) if (f.tr && !c.retired) c.speed = 0; return; }
       if (G.state === "race") run.T += dt * run.speed;
       pose();
@@ -771,7 +775,7 @@ const RealReplay = (function () {
   }
 
   return { create, fitFrame, trackTrace, buildTraces, sampleAt, highlightsFor, reelFor,
-    fmtLap: (t) => Dom.fmtLap(+t, "—", 3, true),   // 1:21.163, 0:45.100, "—"; +t keeps "58.4" → 0:58.400 (pin: replay-fmtlap-pin.test.mjs)
+    fmtLap,
     LEAD_S, HOLD_S, ENDED_S };
 })();
 Object.freeze(RealReplay);

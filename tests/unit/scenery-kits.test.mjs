@@ -1950,3 +1950,22 @@ test("api.place wraps a k past the seam instead of emitting a NaN prop", async (
     S[def.id] = draw;
   }
 });
+
+test("meshBox caches a baked mesh's box without writing onto the shared mesh (#11579 m3)", () => {
+  // Assets hands one mesh object to every build and circuit; the bounds cache
+  // is a module WeakMap, so the mesh keeps exactly the keys it arrived with.
+  const sb = { Math, WeakMap };
+  vm.createContext(sb);
+  const rel = "js/track/scenery/baked-models.js";
+  vm.runInContext(fs.readFileSync(absSrc(rel), "utf8") + "\nthis.SceneryBakedModels = SceneryBakedModels;",
+    sb, { filename: absSrc(rel) });
+  const { meshBox } = sb.SceneryBakedModels;
+  const mesh = { pos: new Float32Array([-1, 0, 2, 3, 4, -6, 0.5, 1, 0]), idx: [0, 1, 2] };
+  const keys = Object.keys(mesh);
+  const want = { cx: 1, cy: 2, cz: -2, w: 4, h: 4, d: 8 };
+  const box = meshBox(mesh);
+  assert.deepEqual({ ...box }, want);
+  assert.deepEqual(Object.keys(mesh), keys, "meshBox must not add a field to the shared mesh");
+  assert.equal(meshBox(mesh), box, "the second call is the cached box");
+  assert.deepEqual(Object.keys(mesh), keys);
+});

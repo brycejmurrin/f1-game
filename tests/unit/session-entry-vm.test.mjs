@@ -521,3 +521,8 @@ test("startRace issues no garage-exterior request when the RACE! drive-out will 
     } finally { h.close(); }
   }
 });
+
+test("GameModes exports only members with a reader (#11575: the MODES table stays internal)", () => {
+  assert.deepEqual(Object.keys(vm.runInContext("GameModes", g.ctx)).sort(),
+    ["defineResults", "enter", "openPicker", "restore", "resultsHook", "resultsNext", "resultsSheet", "setFlow"]);
+});

@@ -139,3 +139,47 @@ test("HUD preview edits the actual finish card without claiming a race finish or
   dom.nodes["retired-skip"].listeners.click();
   assert.equal(dom.nodes["pm-skip-results"].clicks, 1);
 });
+
+test("a pause holds the card: no race tick for 1 s with G paused keeps it shown, and it does not log a hide (#11572 H2)", () => {
+  const dom = fakeDom();
+  const { RC, frames, now } = load(dom);
+  const G = { state: "race", session: "race", timeTrial: false, paused: false, player: { retired: true, finished: false },
+    netPlay: { active: () => false }, realRace: { isWatch: () => false } };
+  RC.tickG(G); assert.equal(RC.shown, true);
+  G.paused = true;
+  now.t = 1000; frames.shift()();
+  now.t = 5000; frames.shift()();
+  assert.equal(RC.shown, true, "paused past STALE_MS: still shown");
+  assert.ok(dom.attrs.has("data-retired-wait"));
+  G.paused = false;
+  now.t = 5100; frames.shift()();
+  assert.equal(RC.shown, true, "resume restarts the stale clock from the pause, not from the last race tick");
+  now.t = 6000; frames.shift()();
+  assert.equal(RC.shown, false, "ticks still stopped after resume: hidden");
+});
+
+test("a quit from the pause menu still hides the card: a paused G off the race is stale", () => {
+  const dom = fakeDom();
+  const { RC, frames, now } = load(dom);
+  const G = { state: "race", session: "race", timeTrial: false, paused: false, player: { retired: true, finished: false },
+    netPlay: { active: () => false }, realRace: { isWatch: () => false } };
+  RC.tickG(G);
+  G.paused = true; G.state = "menu";
+  now.t = 1000; frames.shift()();
+  assert.equal(RC.shown, false);
+});
+
+test("a pause with NO frames (hidden tab) does not hide the card on the first frame after resume", () => {
+  const dom = fakeDom();
+  const on = {};
+  dom.document.addEventListener = (t, f) => { on[t] = f; };
+  const { RC, frames, now } = load(dom);
+  const G = { state: "race", session: "race", timeTrial: false, paused: false, player: { retired: true, finished: false },
+    netPlay: { active: () => false }, realRace: { isWatch: () => false } };
+  RC.tickG(G);
+  now.t = 100; frames.shift()();   // a visible frame, then pause and the tab hides: no frame sees the pause
+  dom.document.hidden = true; G.paused = true;    // the game auto-pauses on hide
+  now.t = 5000; dom.document.hidden = false; on.visibilitychange();
+  G.paused = false; frames.shift()();
+  assert.equal(RC.shown, true, "first frame after the pause restarts the stale clock");
+});

@@ -818,7 +818,7 @@ function setAmbition(i) {
   for (const o of career.offers || []) {
     const t = teamOf(o.teamId);
     // Only the TARGET moves with the rung; the kind is part of the offer (drawn
-    // before `career.year++`, so re-deriving it changed the seat's promise).
+    // once at rollover, so re-deriving it could change the seat's promise).
     if (t && o.goal) {
       const type = goalTypeOk(o.goal.type);
       o.goal = { type, value: goalKind(type).value(t, career.amb) };
@@ -1839,9 +1839,10 @@ function rolloverApply() {
   // term expires. Running makeOffers every winter beside `left--` would reset
   // the term on re-signing, so "3 seasons" could never become 2. Until then
   // the hub goes straight to NEXT RACE (the empty-list path MY TEAM always took).
+  // The year turns first: an offer is for the season it starts, and its goal and dice read career.year (#11564 S4.4-1).
+  career.year++;
   career.offers = career.deal && career.deal.left > 0 ? [] : makeOffers(mv);
 
-  career.year++;
   // A NEW YEAR CAN BE A NEW RULESET. Pushed here rather than left to the next
   // engage(): rollover() runs while the career is still the thing being played,
   // and budgetCap()/the garage read the era on the very next hub build.

@@ -76,7 +76,7 @@ function lateRapier({ enabled = true, pools = "eager" } = {}) {
   // Tests can seat a settled marble or a fault-injecting mirror without Rapier.
   const src = SRC.replace("import(url)", "__importRapier(url)").replace("return { create, active,", `return {
     __marbles: () => _P.__marbles(), __panels: () => _P.__panels(),
-    __seatForce: (f) => _P.__seatForce(f), __force: () => _P.__force(),
+    __seatForce: (f) => _P.__seatForce(f), __force: () => _P.__force(), __floor(y) { _floorY = y; },
     __seatMirror(body) {
       _mirrors[0] = body;
       _mirrorPoseReset(_mirrors.length);
@@ -762,4 +762,25 @@ test("promoteBarrier wraps s: a hit just before and after the start line shares 
   assert.equal(P._panels().length, count);
   assert.equal(bodies, made, "no duplicate Rapier bodies");
   assert.ok(P.promoteBarrier({ s: 3, x: 7 }, 1, 20) > 0, "a hit 3 m past the line still promotes");
+});
+
+// #11564 C2: updatePanels had only the far and rest tests, so a panel that fell through the world lived on
+// until far/rest despawn. It now culls below W.floorY like _ageAndCullPool does.
+test("updatePanels despawns a panel that fell below floorY on the next step", async () => {
+  const d = lateRapier();
+  const ready = d.M.ready(); d.finish(); await ready;
+  d.G.player = { px: 0, pz: 0 };
+  assert.equal(d.M.prime(), true);
+  d.M.__floor(-30);   // buildWorld is stubbed in this rig; seat the kill plane by hand
+  let y = 1;
+  const panel = {
+    live: true, broken: true, joint: null, force: 0, restT: 0, anchor: {},
+    body: { isSleeping: () => false, translation: () => ({ x: 5, y, z: 0 }) },
+  };
+  d.M.__panels().push(panel);
+  d.M.step(1 / 60);
+  assert.equal(panel.live, true, "a panel above the floor, near the player and still moving stays");
+  y = -31;
+  d.M.step(1 / 60);
+  assert.equal(panel.live, false, "below floorY it despawns on the next step");
 });

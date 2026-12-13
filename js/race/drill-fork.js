@@ -267,7 +267,7 @@ var DrillFork = (function () {
       return Math.max(DT, (Math.max(...d) - Math.min(...d)) / Math.max(1, v));
     }
 
-    return Object.freeze({ fork, branch, step, cancel, run, noise, score, cullSet });
+    return Object.freeze({ fork, branch, step, cancel, run, noise, score });
   }
 
   /** Inside a branch only (a drive factory runs after the branch's restore): hold the car's fuel ({ fuel: true })

@@ -5513,6 +5513,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/track/build-worker.js",
+      "global": "window",
+      "roster": "LAZY_WORKER"
+    },
+    {
       "path": "js/track/circuit-elevations.js",
       "global": null,
       "roster": "tag"
@@ -6206,6 +6211,11 @@
       "path": "js/workers/bitmap-decode-client.js",
       "global": "BitmapDecode",
       "roster": "tag"
+    },
+    {
+      "path": "js/workers/bitmap-decode-worker.js",
+      "global": "PngStrip",
+      "roster": "LAZY_WORKER"
     },
     {
       "path": "js/xr/apex-xr.js",

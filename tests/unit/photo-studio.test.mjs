@@ -2370,3 +2370,21 @@ test("#11087: a Fog pick at default time of day survives the menuKey rebuild", a
     assert.notDeepEqual(Array.from(G.frame.ambientSky), Array.from(G.track.def.palette.ambientSky), "ambient is the Fog profile, not def.palette");
   } finally { g.close(); }
 });
+
+test("imageAspect: failed decodes share the onload eviction, so the cache stays bounded (#11565 G4)", async () => {
+  let made = 0;
+  class Image { set src(v) { made++; queueMicrotask(() => this.onerror && this.onerror()); } }
+  const ctx = vm.createContext({ Image, queueMicrotask, Log: { info: () => {}, warn: () => {} } });
+  vm.runInContext(source, ctx, { filename: absSrc("js/ui/photo-studio.js") });
+  const P = ctx.PhotoStudio;
+  const srcs = Array.from({ length: 6 }, (_, i) => "data:image/jpeg;base64,BAD" + i);
+  for (const s of srcs) P.imageAspect(s);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(made, 6, "six loads started, six failed");
+  // A cached key answers with no new Image: count the keys still cached (newest first, so a re-load of an evicted
+  // older key cannot evict a newer one before it is counted) — that count is aspects.size.
+  let cached = 0;
+  for (const s of srcs.slice().reverse()) { const before = made; P.imageAspect(s); if (made === before) cached++; }
+  assert.ok(cached <= 5, `aspects.size ${cached} > 5 after 6 failed loads`);
+  assert.ok(cached >= 1, "a failed decode is still cached (no retry per gesture)");
+});

@@ -19,7 +19,7 @@
  */
 import { readCssSource } from "../helpers/css-source.mjs";
 import { cssRules } from "../helpers/css-rules.mjs";
-import { gameSource, symbolSource } from "../helpers/game-source.mjs";
+import { GAME_REL, gameSource, symbolSource } from "../helpers/game-source.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -1370,4 +1370,31 @@ test("pause-menu RESTART: setPaused(false, \"restart\") starts no engine, music 
   const click = symbolSource('$("pm-restart").onclick =');
   assert.ok(click.indexOf("raceRestarting = true") >= 0 && click.indexOf("raceRestarting = true") < click.indexOf('setPaused(false, "restart")'),
     "pm-restart raises raceRestarting BEFORE it resumes, so setPaused sees it");
+});
+
+// #11564 J6: leaveGarage raised "Returning" and then re-tested !loadingScreen.phase(), which busy() had just
+// set, so software GL (MenuTeardown.garageBusyPlate() false) never lowered the plate it does not want.
+test("garage return: software GL lowers the Returning plate it raised; a GPU keeps it; the pit raises none", () => {
+  const src = symbolSource("function leaveGarage(");
+  const run = ({ gpu, from = "menu", phase = "" }) => {
+    const calls = [];
+    let ph = phase;
+    const ctx = vm.createContext({
+      globalThis: {}, garageReturn: from, setupPreviewOn: true, _menuGate: {},
+      setupCam: { cancelArrival() {} }, recomputePlayerMods() {},
+      $: () => ({ hidden: false }),
+      MenuTeardown: { garageBusyPlate: () => gpu },
+      loadingScreen: {
+        phase: () => ph,
+        busy: (l) => { calls.push("busy:" + l); ph = "busy"; return true; },
+        lowerWaitPlate: () => { calls.push("lower"); ph = ""; },
+      },
+    });
+    vm.runInContext(src + "\nleaveGarage();", ctx, { filename: absSrc(GAME_REL) });
+    return calls;
+  };
+  assert.deepEqual(run({ gpu: false }), ["busy:Returning", "lower"], "software GL: the plate goes straight back down");
+  assert.deepEqual(run({ gpu: true }), ["busy:Returning"], "a GPU keeps the Returning plate up");
+  assert.deepEqual(run({ gpu: false, from: "pit" }), [], "the pit garage raises no plate");
+  assert.deepEqual(run({ gpu: false, phase: "run" }), [], "a plate already up is left to its owner");
 });

@@ -16,11 +16,15 @@ const SceneryBakedModels = (function () {
   // with its own draw, shadow caster and (TLX) ~64 KB padded instance block.
   const MODEL_INST_MIN_SAVED = 1024;
 
-  // A baked mesh's axis-aligned extent in its own space, cached on the mesh:
+  // A baked mesh's axis-aligned extent in its own space, cached per mesh:
   // Assets hands back the same object for every stamp of an id, and the pack
-  // is 36 models, so this runs a few dozen times per build at most.
+  // is 36 models, so this runs a few dozen times per build at most. The cache
+  // is a module WeakMap, never a field on the mesh Assets shares across builds
+  // and circuits (#11579 m3; region.js keeps its bounds the same way).
+  const meshBoxes = new WeakMap();
   function meshBox(mesh) {
-    if (mesh.__aabb) return mesh.__aabb;
+    const hit = meshBoxes.get(mesh);
+    if (hit) return hit;
     const p = mesh.pos;
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
     for (let i = 0; i < p.length; i += 3) {
@@ -28,8 +32,10 @@ const SceneryBakedModels = (function () {
       if (p[i + 1] < y0) y0 = p[i + 1]; if (p[i + 1] > y1) y1 = p[i + 1];
       if (p[i + 2] < z0) z0 = p[i + 2]; if (p[i + 2] > z1) z1 = p[i + 2];
     }
-    return (mesh.__aabb = { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, cz: (z0 + z1) / 2,
-                            w: x1 - x0, h: y1 - y0, d: z1 - z0 });
+    const box = { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, cz: (z0 + z1) / 2,
+                  w: x1 - x0, h: y1 - y0, d: z1 - z0 };
+    meshBoxes.set(mesh, box);
+    return box;
   }
 
   function create(ctx) {
@@ -142,6 +148,6 @@ const SceneryBakedModels = (function () {
     return { bakedModel, flushModels };
   }
 
-  return { create, MODEL_INST_MIN_SAVED };
+  return { create, meshBox, MODEL_INST_MIN_SAVED };
 })();
 Object.freeze(SceneryBakedModels);

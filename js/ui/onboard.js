@@ -131,7 +131,7 @@ const Onboard = (function () {
       // unseen, for good. A refusal leaves the mark armed and retries after a
       // beat, not per frame.
       if (G.announce(`${verb(key)} — ${TAIL[key]}`, 2.5, "coach") === false) { cool = RETRY; return false; }
-      shown |= BIT[key];
+      shown = store.get(KEY, shown) | BIT[key];   // re-read: another tab may have set a bit
       store.set(KEY, shown);
       cool = GAP;
       Log.info("ui", `Onboard ${key}`);

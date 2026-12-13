@@ -562,6 +562,26 @@ test("BROADCAST manual camera ownership keeps the on-air shot and AUTO baseline 
   replay.stop();
 });
 
+test("WATCH pause stands the director's wall clock: a picked shot keeps its whole manual hold for the resume (#11573 H3)", () => {
+  const { replay } = transportReplay();
+  const step = (s) => { for (let i = 0; i < Math.round(s * 60); i++) replay.tick(1 / 60); };
+  assert.equal(replay.setAuto(true), true);
+  assert.equal(replay.autoOn(), true);
+  replay.takePicture();
+  assert.equal(replay.autoOn(), false, "a picked shot: the viewer has the picture");
+  const held = replay.status().broadcast.manualRemaining;
+  replay.setPaused(true);
+  step(30);   // longer than the 20 s manual hold
+  assert.equal(replay.autoOn(), false, "paused: the hold does not age, AUTO waits");
+  assert.equal(replay.status().broadcast.manualRemaining, held, "the hold stands while paused");
+  replay.setPaused(false);
+  step(held - 1);
+  assert.equal(replay.autoOn(), false, "playing: the hold ages again");
+  step(2);
+  assert.equal(replay.autoOn(), true, "the hold runs out on playing time only");
+  replay.stop();
+});
+
 test("WATCH broadcast: the running order's speeds are the cars' own, whatever the replay rate (battles()/PiP/director read them)", () => {
   // Broadcast.battles() divides a progress gap by the running order's speed to get SECONDS: at 8x the
   // same two cars must read the same battle as at 1x (c.speed is the trace's m/s; the rate rides c.replayRate).

@@ -36,7 +36,7 @@ function requestKey(value) {
   return value.url;
 }
 
-function createHarness({ fetchImpl, putImpl, matchImpl, storageMatchImpl, immediateTimeout = false, immediateTimeoutMs = null, navigator, hostname = "apex.test", registration, posted, workerURL, globals, clientWindows, source = SW_SOURCE } = {}) {
+function createHarness({ fetchImpl, putImpl, deleteImpl, matchImpl, storageMatchImpl, immediateTimeout = false, immediateTimeoutMs = null, navigator, hostname = "apex.test", registration, posted, workerURL, globals, clientWindows, source = SW_SOURCE } = {}) {
   const listeners = new Map();
   const stores = new Map();
   const deleted = [];
@@ -93,6 +93,7 @@ function createHarness({ fetchImpl, putImpl, matchImpl, storageMatchImpl, immedi
       return Array.from(stores.keys());
     },
     async delete(name) {
+      if (deleteImpl) await deleteImpl(name);
       deleted.push(name);
       return stores.delete(name);
     },
@@ -1003,6 +1004,32 @@ test("activation removes prior caches after a settled successful install", async
   assert.equal(harness.stores.has("apex26-322"), true, "a stale worker must preserve a newer generation");
   assert.equal(harness.stores.has("unrelated"), true);
   assert.equal(harness.claimed, 1);
+});
+
+// #11567 S1: the activate sweep's failure is logged, never fatal: clients.claim() still runs.
+test("activate claims clients even when the stale-cache sweep's caches.delete rejects", async () => {
+  const posted = [];
+  const harness = createHarness({ fetchImpl: installFetch({ failOptional: true }), posted,
+    deleteImpl: async () => { throw new Error("delete refused"); } });
+  harness.stores.set("apex26-320", new Map([["healthy", new Response("old")]]));
+  await harness.lifecycleEvent("install").done();
+  await harness.lifecycleEvent("activate").done();
+  assert.equal(harness.claimed, 1, "a rejected sweep must not skip clients.claim()");
+  assert.ok(posted.some((m) => m.level === "warn" && /activate sweep failed: delete refused/.test(m.msg)), "the failure is logged");
+  assert.ok(harness.stores.has("apex26-320"), "the delete really was refused");
+});
+
+// #11567 S2: a learn-script lookup that throws (shell body .text()) falls back to the network.
+test("a Telemetry Detective script resolves from the network when the cached shell body throws", async () => {
+  const harness = createHarness({ fetchImpl: generationFetch({ offline: false }) });
+  const brokenShell = { clone: () => brokenShell, ok: true, status: 200, text: async () => { throw new TypeError("body stream failed"); } };
+  harness.stores.set("apex26-321", new Map([[`${ORIGIN}/index.html`, brokenShell]]));
+  for (const path of ["js/core/mat4.js", "js/data/telemetry-model.js"]) {
+    const ev = harness.fetchEvent(new Request(`${ORIGIN}/${path}`));
+    const res = await ev.responsePromise;
+    assert.equal(await res.text(), "network", `${path} falls back instead of rejecting`);
+    await Promise.all(ev.lifetimes);
+  }
 });
 
 test("a deploy-window cache-name failure must not discard a good response", async () => {

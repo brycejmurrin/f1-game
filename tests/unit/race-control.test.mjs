@@ -1634,24 +1634,25 @@ function loadStormControl(debris) {
 
 function stormHazardRace(total) {
   let hz = hazards(total, total > 2 ? 2 : total);
-  const notes = [];
+  const notes = [], levels = [];   // levels[i]: the flag level when notes[i] went out
   const { RaceControl } = loadStormControl({ active: () => true, hazards: () => hz });
   const saved = new Map([["caution", true]]);
+  let rc = null;
   const G = {
     state: "race",
     ranked: [{ lap: 3 }],
     raceT: 30,
     raceWeather: "storm",
-    announce: (text) => { notes.push(text); return true; },
+    announce: (text) => { notes.push(text); levels.push(rc && rc.level); return true; },
     netPlay: { active: () => false, ownsRaceControl: () => true, reportCaution() {} },
     store: { get: (k, d) => (saved.has(k) ? saved.get(k) : d), set: (k, v) => saved.set(k, v) },
   };
-  const rc = RaceControl.create(G);
+  rc = RaceControl.create(G);
   const adv = (secs) => {
     const n = Math.round(secs * 60);
     for (let i = 0; i < n; i++) { G.raceT += 1 / 60; rc.update(1 / 60); }
   };
-  return { rc, G, adv, notes, setTotal(n) { hz = hazards(n, n > 2 ? 2 : n); } };
+  return { rc, G, adv, notes, levels, setTotal(n) { hz = hazards(n, n > 2 ? 2 : n); } };
 }
 
 const STORM_IN = "STORM EASING — SAFETY CAR IN THIS LAP";
@@ -1688,9 +1689,12 @@ test("#8171: storm easing announces the safety car in only when the aggregate fl
   while (debris.rc.level === 3 && guard < 80) { debris.adv(1); guard++; }
   assert.equal(debris.rc.level, 0, "the SC comes in once the hazards clear and the hold expires");
   debris.adv(1);
-  assert.equal(stormIns(debris.notes), 1, "exactly one release cue, when the level actually drops");
+  // #11564 A6: the cue the storm owed the debris SC is that SC's own end cue, paid while it is still out.
+  const ins = debris.notes.flatMap((m, i) => (/SAFETY CAR IN THIS LAP$/.test(m) ? [debris.levels[i]] : []));
+  assert.deepEqual(ins, [3], "exactly one SC-in cue, while the level is still 3");
+  assert.equal(stormIns(debris.notes), 0, "no STORM EASING banner follows the drop");
   debris.adv(3);
-  assert.equal(stormIns(debris.notes), 1, "that later release is not announced twice");
+  assert.equal(debris.notes.filter((m) => /SAFETY CAR IN THIS LAP$/.test(m)).length, 1, "that release is not announced twice");
 });
 
 // #10304 C3: "SAFETY CAR IN THIS LAP" goes out while the storm SC is still out, once per exit path.
