@@ -507,14 +507,14 @@
     try {
       agx = webgpu && !ctx.isMobile && !phys && typeof GfxQuality !== "undefined" && typeof TSL.agxToneMapping === "function";
       const preset = agx && GfxQuality.detail() >= 2 && TLXUtil.latchUnless1("apex26.tlxAgx");
-      agx = agx && (GfxQuality.option ? GfxQuality.option("agx", preset) : preset);
+      agx = agx && TLXUtil.gfxOption("agx", preset);
     } catch (_) { agx = false; }
     // fogVol (#7919 m7): APEX, not a phone, float32-filterable. Off keeps today's god-ray graph and tap count.
     let fogVol = false;
-    try { fogVol = !ctx.isMobile && GfxQuality.feature("fogVol") === true && !!(renderer.hasFeature && renderer.hasFeature("float32-filterable")); } catch (_) { fogVol = false; }
+    try { fogVol = !ctx.isMobile && TLXUtil.gfxFeature("fogVol", { strict: true }) && !!(renderer.hasFeature && renderer.hasFeature("float32-filterable")); } catch (_) { fogVol = false; }
     // wetHi (#7919 m4): APEX, not a phone; the hi composite reads the lit pass's puddle tag (tsl-post.js).
-    let wetHi = false;
-    try { wetHi = !ctx.isMobile && tagOn && GfxQuality.feature("wetHi") === true; } catch (_) { wetHi = false; }
+    // Gated here with phone and tag; tsl-lit.js reads the same feature without them (#11764 records the drift).
+    const wetHi = !ctx.isMobile && tagOn && TLXUtil.gfxFeature("wetHi", { strict: true });
     // SSGI temporal accumulation (tsl-gi.js giAccPass): wherever SSGI is built on native WebGPU.
     const giTemporal = !!(HI && HI.ssgi && webgpu);
     const EX0 = agx || velTex || giTemporal ? { agx, velTex, giTemporal } : null;
