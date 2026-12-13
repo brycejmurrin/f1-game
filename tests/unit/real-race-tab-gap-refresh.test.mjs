@@ -13,6 +13,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { bootDataRealRace, makeDataTabDom } from "../helpers/data-tab-dom.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 const host = (v) => JSON.parse(JSON.stringify(v));
 const load = (extra = {}) => bootDataRealRace(extra, { float32: true, placeLabel: true });
@@ -274,12 +275,10 @@ test("the three abandon-download paths leave the same state; only a refresh drop
     pit: raw.pits, overtakes: raw.overtakes, race_control: raw.raceControl, weather: raw.weather,
     session_result: raw.result, position: raw.positions, team_radio: raw.teamRadio };
   const TRACKS = [{ id: "baku", name: "BAKU" }];
-  const store = new Map();
   let cancels = 0;
   const { D, findTeam } = bootDataRealRace({
     Tracks: { LIST: TRACKS },
-    localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, v),
-      removeItem: (k) => store.delete(k), key: () => null, length: 0 },
+    localStorage: makeStorage(new Map()),
     RealRace: { replay() {} },
     F1API: { OPENF1: "https://api.openf1.org/v1",
       request: async (url) => endpoints[new URL(url).pathname.split("/").at(-1)] || [],
