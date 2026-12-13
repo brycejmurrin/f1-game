@@ -11,6 +11,7 @@
  *   node tools/mcp/mcp-listing-cost.mjs --only=apex-tools --json
  *   node tools/mcp/mcp-listing-cost.mjs --entry 'raw-apex=bash tools/mcp/apex-tools-mcp.sh serve'   # without the gateway
  *   node tools/mcp/mcp-listing-cost.mjs --preflight [--json] [--config=.cursor/mcp.json]
+ *   --config and --timeout-ms apply in every mode; any errored row exits 1
  *   bash tools/mcp/mcp-preflight.sh --all               # same preflight, one PASS/FAIL line each
  *
  * Read-only: it starts no browser (tools/list never launches one) and writes nothing.
@@ -66,10 +67,28 @@ function isPipeError(e) {
   return e?.code === "EPIPE" || e?.code === "ERR_STREAM_DESTROYED" || e?.code === "ECONNRESET";
 }
 
-/** Run initialize + every tools/list page against one stdio command. */
-export function listServer(command, args, { timeoutMs = TIMEOUT_MS, env = process.env } = {}) {
+export const KILL_GRACE_MS = 2000;
+/** SIGTERM the child's whole process group (a launcher script's grandchildren too), then SIGKILL the group
+ * after `graceMs` unless it is already gone — mcp-smoke's stop, with the escalation kept alive until it fires. */
+export function killGroup(child, { graceMs = KILL_GRACE_MS, kill = process.kill.bind(process) } = {}) {
+  const pid = child?.pid;
+  if (!pid) return;
+  try { kill(-pid, "SIGTERM"); } catch { try { child.kill("SIGTERM"); } catch { /* already gone */ } }
+  const escalate = setTimeout(() => { try { kill(-pid, "SIGKILL"); } catch { /* group already gone */ } }, graceMs);
+  // Close means the leader and every stdio holder are done; drop the wait only when the group is gone too.
+  child.once?.("close", () => {
+    try { kill(-pid, 0); } catch { clearTimeout(escalate); }
+  });
+}
+
+/** Run initialize + every tools/list page against one stdio command. The child leads its own process group so a
+ * timeout or the end of the listing stops everything it started (#11517 m2). */
+export function listServer(command, args, { timeoutMs = TIMEOUT_MS, env = process.env, killGraceMs = KILL_GRACE_MS, onSpawn } = {}) {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { cwd: ROOT, env, stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(command, args, { cwd: ROOT, env, stdio: ["pipe", "pipe", "pipe"], detached: true });
+    onSpawn?.(child);
+    let killed = false;
+    const stop = () => { if (killed) return; killed = true; killGroup(child, { graceMs: killGraceMs }); };
     let buf = "", stderr = "", nextId = 1, instructions = "";
     const tools = [];
     const waiting = new Map();
@@ -102,7 +121,7 @@ export function listServer(command, args, { timeoutMs = TIMEOUT_MS, env = proces
       resolve(value);
     }
     timer = setTimeout(() => {
-      try { child.kill("SIGTERM"); } catch { /* already gone */ }
+      stop();
       fail(new Error(`timeout after ${timeoutMs} ms`));
     }, timeoutMs);
     // The child can exit before initialize is written. stdin then emits EPIPE
@@ -171,10 +190,10 @@ export function listServer(command, args, { timeoutMs = TIMEOUT_MS, env = proces
       } while (cursor);
       finish({ tools, instructions });
       try { child.stdin.end(); } catch (e) { if (!isPipeError(e)) throw e; }
-      try { child.kill("SIGTERM"); } catch { /* already gone */ }
+      stop();
     })().catch((e) => {
       if (settled || isPipeError(e)) return;
-      try { child.kill("SIGTERM"); } catch { /* already gone */ }
+      stop();
       fail(e);
     });
   });
@@ -233,6 +252,7 @@ function parseArgs(argv) {
     else if (a.startsWith("--config=")) out.config = a.slice(9);
     else if (a === "--config") out.config = argv[++i] || "";
     else if (a.startsWith("--timeout-ms=")) out.timeoutMs = Number(a.slice(13));
+    else if (a === "--timeout-ms") out.timeoutMs = Number(argv[++i]);
     else if (a.startsWith("--only=")) out.only = a.slice(7).split(",");
     else if (a === "--entry") {
       const spec = argv[++i] || "", eq = spec.indexOf("=");
@@ -311,7 +331,10 @@ async function main() {
     if (results.some((r) => !r.ok)) process.exitCode = 1;
     return;
   }
-  const cfg = JSON.parse(fs.readFileSync(path.join(ROOT, ".mcp.json"), "utf8")).mcpServers;
+  const configPath = opts.config ? path.resolve(opts.config) : path.join(ROOT, ".mcp.json");
+  const cfg = JSON.parse(fs.readFileSync(configPath, "utf8")).mcpServers;
+  if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) throw new Error(`no mcpServers in ${configPath}`);
+  const timeoutMs = Number.isFinite(opts.timeoutMs) && opts.timeoutMs > 0 ? opts.timeoutMs : TIMEOUT_MS;
   const targets = [
     ...Object.entries(cfg).map(([name, s]) => ({ name, command: s.command, args: s.args })),
     ...opts.entries.map((e) => ({ name: e.name, command: e.cmd[0], args: e.cmd.slice(1) })),
@@ -319,12 +342,14 @@ async function main() {
   const results = [];
   for (const t of targets) {
     try {
-      const { tools, instructions } = await listServer(t.command, t.args);
+      const { tools, instructions } = await listServer(t.command, t.args, { timeoutMs });
       results.push(sizeListing(t.name, tools, instructions));
     } catch (e) {
       results.push({ server: t.name, error: String(e.message || e).slice(0, 300) });
     }
   }
+  // An errored row is a failed measurement: exit 1 in every output form (#11517 m2).
+  if (results.some((r) => r.error)) process.exitCode = 1;
   if (opts.json) { process.stdout.write(JSON.stringify(results, null, 2) + "\n"); return; }
   const head = "server               tools  full chars  ~tokens  names-only chars  ~tokens  desc  input  output  largest";
   const lines = results.map((r) => r.error ? `${r.server.padEnd(20)} ERROR ${r.error}` :

@@ -127,8 +127,10 @@ export async function controlClaudeCloud(args, { root, signal, mock, env = proce
     const cliEnv = signedInContext(env, profile);
     const auth = await run(["auth", "status", "--json"], { cwd: root, env: cliEnv, signal: bounded });
     if (auth.error) return fail(auth.error, "Claude CLI auth status could not be read.", target);
-    const identity = JSON.parse(auth.stdout);
-    if (auth.exit !== 0 || identity.loggedIn !== true || identity.authMethod !== "claude.ai") {
+    // A signed-out profile exits non-zero, often with plain text: check the exit before parsing.
+    let identity = null;
+    if (auth.exit === 0) try { identity = JSON.parse(auth.stdout); } catch { identity = null; }
+    if (identity?.loggedIn !== true || identity.authMethod !== "claude.ai") {
       return fail("profile_auth_required", "Sign in to the configured profile with claude auth login --claudeai.", target);
     }
     if (operation === "start") {

@@ -21,10 +21,6 @@ export function presentTargets(rows, kind) {
   return rows.filter(t => TARGET_TYPES[kind].includes(t.type)).slice(0, 100);
 }
 
-export async function targets(endpoint, kind = "default") {
-  return presentTargets(await discoverTargets(endpoint), kind);
-}
-
 export async function discoverTargets(endpoint) {
   const u = localUrl(endpoint);
   if (u.pathname !== "/") throw Error("Browser endpoint must be an origin, e.g. http://127.0.0.1:9222");

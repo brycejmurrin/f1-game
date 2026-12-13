@@ -3,7 +3,7 @@ import test from "node:test";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { decide, stopRecorded, identify, MARKERS, tunnelUrlFromLog, parseUpArgs, hashMatches, sha256Of, ensureCloudflared, connectorLines, CLOUDFLARED_PIN } from "../../tools/mcp/browser-http-up.mjs";
+import { decide, detach, stopRecorded, identify, MARKERS, tunnelUrlFromLog, parseUpArgs, hashMatches, sha256Of, ensureCloudflared, connectorLines, CLOUDFLARED_PIN } from "../../tools/mcp/browser-http-up.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
 test("a live local server and a live public host is reused", () => {
@@ -94,4 +94,25 @@ test("connector lines name the header; the query-token URL appears only when ask
   assert.deepEqual(strict, ["https://h.trycloudflare.com/mcp", "header: Authorization: Bearer tok"]);
   const loose = connectorLines("https://h.trycloudflare.com", "tok", true);
   assert.equal(loose.at(-1), "query-token URL (a credential; anyone holding it can drive the page): https://h.trycloudflare.com/mcp?token=tok");
+});
+
+// #11517 m1: the parent closes its copy of the log fd once the child is spawned, and when the spawn throws.
+test("detach closes the parent's log fd after spawn and after a spawn throw", () => {
+  const dir = fs.mkdtempSync(path.join(ROOT, "scratch", "bhu-fd-"));
+  try {
+    const opened = [], closed = [];
+    const open = (p, flag) => { const fd = fs.openSync(p, flag); opened.push(fd); return fd; };
+    const close = (fd) => { closed.push(fd); fs.closeSync(fd); };
+    let stdio;
+    const spawnFn = (_c, _a, o) => { stdio = o.stdio; return { pid: 7, unref() {} }; };
+    assert.equal(detach("x", [], {}, path.join(dir, "a.log"), { spawnFn, open, close, dir, cwd: dir }), 7);
+    assert.equal(stdio[1], opened[0]);
+    assert.deepEqual(closed, opened);
+    assert.throws(() => detach("x", [], {}, path.join(dir, "b.log"), { spawnFn: () => { throw new Error("boom"); }, open, close, dir, cwd: dir }), /boom/);
+    assert.equal(opened.length, 2);
+    assert.deepEqual(closed, opened);
+    // no log: nothing opened, nothing closed
+    assert.equal(detach("x", [], {}, null, { spawnFn, open, close, dir, cwd: dir }), 7);
+    assert.equal(opened.length, 2);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

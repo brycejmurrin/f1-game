@@ -6,7 +6,7 @@ import { EventEmitter } from "node:events";
 import nodeFs from "node:fs";
 import nodePath from "node:path";
 import { fileURLToPath } from "node:url";
-import { announcedBrowserWs, chromeArgs, refusal, stop, stopDebugSession, verifiedLaunch, owns, DEVICES, headlessGamePlan, discoveryFile, browserOccupant, launch, openDebugSession, emulationTargets, selectStartTabs, viewportVerdict, settleStart } from "../../tools/mcp/debug-chrome.mjs";
+import { announcedBrowserWs, connectCdp, chromeArgs, refusal, stop, stopDebugSession, verifiedLaunch, owns, DEVICES, headlessGamePlan, discoveryFile, browserOccupant, launch, openDebugSession, emulationTargets, selectStartTabs, viewportVerdict, settleStart } from "../../tools/mcp/debug-chrome.mjs";
 import { readLock, lockPayload, reapStaleLock, CORRUPT_LOCK_STALE_MS } from "../../tools/mcp/job-admission.mjs";
 import { processBirth } from "../../tools/mcp/job-admission.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
@@ -338,7 +338,7 @@ function scriptedSpawn(failOn) {
   };
   return { calls, spawnFn };
 }
-const launched = (spawnFn) => (cmd, args, marker, log) => launch(cmd, args, marker, log, { spawnFn, open: () => 1 });
+const launched = (spawnFn) => (cmd, args, marker, log) => launch(cmd, args, marker, log, { spawnFn, open: () => 1, close: () => {} });
 async function settled(promise) {
   let timer;
   const hung = new Promise((resolve) => { timer = setTimeout(resolve, 1000, "hung"); });
@@ -487,4 +487,43 @@ test("apex_debug_chrome start takes the browser lock; status and stop stay tree"
     assert.equal(call({ action: "start", dryRun: true }).error, "lock_held");
     for (const action of ["status", "stop"]) assert.equal(call({ action, dryRun: true }).ok, true, action);
   } finally { nodeFs.rmSync(lock, { force: true }); }
+});
+
+// #11517 m1: a socket that never opens must not hang the caller, and must be closed.
+test("connectCdp: a never-opening socket rejects within the deadline and is closed", async () => {
+  const made = [];
+  class SilentWs { constructor(url) { this.url = url; this.closed = 0; made.push(this); } close() { this.closed++; } send() {} }
+  const t0 = Date.now();
+  const conn = connectCdp("ws://127.0.0.1:1/never", { timeoutMs: 50, WebSocketImpl: SilentWs });
+  await assert.rejects(conn.ready, /did not open within 50 ms/);
+  assert.ok(Date.now() - t0 < 1000, "rejected near the deadline");
+  assert.equal(made.length, 1);
+  assert.equal(made[0].closed, 1, "the half-open socket was closed");
+});
+
+test("connectCdp: an error before open rejects at once and closes the socket; open resolves", async () => {
+  class ErrWs { constructor() { this.closed = 0; setImmediate(() => this.onerror?.({})); } close() { this.closed++; } }
+  const bad = connectCdp("ws://x", { timeoutMs: 5000, WebSocketImpl: ErrWs });
+  await assert.rejects(bad.ready, /CDP socket error/);
+  assert.equal(bad.ws.closed, 1);
+  class OkWs { constructor() { this.closed = 0; setImmediate(() => this.onopen?.({})); } close() { this.closed++; } }
+  const ok = connectCdp("ws://x", { timeoutMs: 5000, WebSocketImpl: OkWs });
+  await ok.ready;
+  assert.equal(ok.ws.closed, 0, "an opened socket stays open for its caller");
+});
+
+test("launch closes the parent's log fd once the child is spawned, and on a spawn throw", async () => {
+  const dir = mkTmpDir("debug-chrome-fd-");
+  const opened = [], closed = [];
+  const open = (p, flag) => { const fd = nodeFs.openSync(p, flag); opened.push(fd); return fd; };
+  const close = (fd) => { closed.push(fd); nodeFs.closeSync(fd); };
+  const spawnFn = () => { const c = new EventEmitter(); c.pid = 4242; c.unref = () => {}; setImmediate(() => c.emit("spawn")); return c; };
+  const row = await launch("/bin/true", [], "m", "x.log", { spawnFn, open, close, dir, cwd: dir });
+  assert.equal(row.pid, 4242);
+  assert.deepEqual(closed, opened, "the one fd opened was closed");
+  const opened2 = opened.length;
+  await assert.rejects(launch("/bin/true", [], "m", "y.log", { spawnFn: () => { throw Error("boom"); }, open, close, dir, cwd: dir }), /boom/);
+  assert.equal(opened.length, opened2 + 1);
+  assert.deepEqual(closed, opened, "closed after a spawn throw too");
+  nodeFs.rmSync(dir, { recursive: true, force: true });
 });

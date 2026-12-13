@@ -31,6 +31,26 @@ function info(pid) {
     try { process.kill(pid, 0); return { state: '?', start: null }; } catch { return null; }
   }
 }
+/** The command line of `pid` (procfs, else ps), or null when neither can say. */
+export function cmdlineOf(pid) {
+  try { const raw = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8'); if (raw) return raw.replaceAll('\0', ' ').trim(); } catch { /* no procfs */ }
+  if (process.platform === 'win32') return null;
+  const r = spawnSync('ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8', timeout: 1000 });
+  return r.status === 0 && r.stdout.trim() ? r.stdout.trim() : null;
+}
+/** Is `pid` still the process we recorded? A recorded start time must equal the live one. An unknown start
+ * (`null`: /proc was unreadable when it was sampled) proves nothing, because a reused PID also answers kill(0):
+ * it is ours only when the command line recorded beside it is known and still matches (#11517 m4). */
+export function ownedAlive(pid, { owned, cmds = new Map(), infoOf = info, cmdOf = cmdlineOf }) {
+  if (!owned.has(pid)) return false;
+  const stamp = infoOf(pid);
+  if (!stamp || stamp.state === 'Z' || stamp.state === 'X') return false;
+  const start = owned.get(pid);
+  if (start != null) return start === stamp.start;
+  const recorded = cmds.get(pid);
+  if (recorded == null) return false;
+  return cmdOf(pid) === recorded;
+}
 // Linux exposes children per thread, including children spawned by non-leader
 // threads. If that interface is missing or changes during a walk, use the
 // process-table snapshot below. Some managed proc mounts omit children entirely.
@@ -119,6 +139,8 @@ export function spawnAgentProcess(command, args = [], { cwd, stdio = 'pipe', env
   if (marker) env = { ...(env ?? process.env), [marker]: '1' };
   const child = spawn(command, args, { cwd, stdio, env, shell: false, detached: process.platform !== 'win32' });
   const owned = new Map();
+  const cmds = new Map();   // pid -> command line, recorded only when its start time was unknown
+  const own = (pid, start) => { owned.set(pid, start); if (start == null) { const c = cmdlineOf(pid); if (c != null) cmds.set(pid, c); } };
   const rootStart = marker && child.pid ? info(child.pid)?.start : null;
   const releaseProcPool = procPool.acquire();
   let exited = false, closed = false, exitCode = null, signal = null, error, timedOut = false, cancelSignal = null;
@@ -133,10 +155,10 @@ export function spawnAgentProcess(command, args = [], { cwd, stdio = 'pipe', env
     for (const pid of descendants(child.pid)) {
       if (owned.has(pid)) continue;
       const stamp = info(pid);
-      if (stamp) owned.set(pid, stamp.start);
+      if (stamp) own(pid, stamp.start);
     }
   }
-  function alive(pid) { const stamp = info(pid); return stamp && stamp.state !== 'Z' && stamp.state !== 'X' && (owned.get(pid) === null || owned.get(pid) === stamp.start); }
+  const alive = (pid) => ownedAlive(pid, { owned, cmds });
   function groupAlive() {
     if (!child.pid || process.platform === 'win32') return false;
     const leader = exited && info(child.pid);

@@ -66,7 +66,8 @@ test("T7: targets lists worker/service_worker rows on request, attach accepts th
   await new Promise(r => srv.listen(0, "127.0.0.1", r));
   const endpoint = `http://127.0.0.1:${srv.address().port}`;
   try {
-    const { targets: t } = await import("../../tools/mcp/js-debugger-cdp.mjs");
+    const { discoverTargets, presentTargets } = await import("../../tools/mcp/js-debugger-cdp.mjs");
+    const t = async (endpoint, kind = "default") => presentTargets(await discoverTargets(endpoint), kind);
     assert.deepEqual((await t(endpoint)).map(x => x.id), ["p"]);
     assert.deepEqual((await t(endpoint, "service_worker")).map(x => [x.id, x.type]), [["sw", "service_worker"]]);
     assert.deepEqual((await t(endpoint, "all")).map(x => x.id), ["p", "sw", "w"]);
