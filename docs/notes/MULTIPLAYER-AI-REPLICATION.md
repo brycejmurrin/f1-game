@@ -15,7 +15,7 @@ pose that differs between screens (a local car versus the same car ~100 ms
 delayed) or to a contact resolved differently on each side. Players see it as:
 
 - a guest overtakes an AI on screen and is classified behind it, because
-  `netOrder` (js/game.js) re-orders the guest's result to the host's verdict;
+  NetPlay's `netOrder` (js/net/netplay.js) re-orders the guest's result to the host's verdict;
 - CAUTION flags arrive for host-side AI incidents that never happened on the
   guest's screen (netplay.js applies the host's CAUTION);
 - different AI retirements on each screen (results-sheet.js already patches
