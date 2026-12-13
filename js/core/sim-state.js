@@ -68,9 +68,21 @@ var SimState = (function () {
   // A part the snapshot does not hold is LEFT ALONE, not cleared: a snapshot
   // taken before a lazy module registered must not wipe that module's state.
   // A reset-only part (capture → null) still runs its restore, which resets it.
+  // A THROWING PART DOES NOT STOP THE REST (#11627, the Scopes.run pattern): it
+  // is logged, every later part still restores, and the FIRST error is rethrown
+  // once all have run — else one bad part leaves cars, clock, rng and pace out of step.
   function restore(snap, G, opts) {
     if (!snap || snap.v !== VERSION || !snap.parts) return false;
-    for (const p of parts) if (Object.hasOwn(snap.parts, p.name)) p.restore(snap.parts[p.name], G, opts || {});
+    const o = opts || {};
+    let first = null;
+    for (const p of parts) {
+      if (!Object.hasOwn(snap.parts, p.name)) continue;
+      try { p.restore(snap.parts[p.name], G, o); } catch (e) {
+        globalThis.Log?.warn("race", "SimState.restore " + p.name, e);
+        if (!first) first = { e };
+      }
+    }
+    if (first) throw first.e;
     return true;
   }
   function clear(G) { for (const p of parts) if (p.clear) p.clear(G); }
