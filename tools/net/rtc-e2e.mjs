@@ -30,6 +30,12 @@ if (process.argv.includes("--help") || process.argv.includes("-h")) {
   console.log("usage: node tools/net/rtc-e2e.mjs\n  A REAL WebRTC handshake between two headless pages (boots two Chromiums, ~10 s). Takes no flags.");
   process.exit(0);
 }
+// Refuse BEFORE starting the static server: launchChromium refuses under
+// APEX_SUBAGENT too, but only after the server was already up (#5712, #11502).
+if (process.env.APEX_SUBAGENT) {
+  console.error("a subagent never starts a browser (AGENTS.md rule 10; APEX_SUBAGENT is set): report rtc-e2e as NOT RUN.");
+  process.exit(1);
+}
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 const PORT = 4467;
 const alive = async () => {
