@@ -3525,7 +3525,8 @@ Commands:
   call <apex_name> '<json>'
   smoke                 # repo wrapper shell probe (tools/mcp/mcp-smoke.mjs; no Chromium)
   serve                 # stdio MCP (.mcp.json → tools/mcp/apex-tools-mcp.sh serve)
-  serve-http            # 127.0.0.1:3713 /mcp + /healthz (never 0.0.0.0)
+  serve-http            # 127.0.0.1:3713 /mcp + /healthz (never 0.0.0.0); notifications/cancelled
+                        # reaches only calls sent with the Mcp-Session-Id that initialize returned
 
 Tree (no browser lock):
 ${tree}
@@ -3838,7 +3839,8 @@ function httpScope(req) {
 /** `call` replaces dispatch for tools/call (tests). */
 export function cmdServeHttp({ call } = {}) {
   exitOnSignals();
-  refreshDaemonPort().catch(() => {});   // prime the occupancy check's daemon probe
+  // Calls wait for the primed daemon probe (at most one /healthz deadline), as stdio's do.
+  const primed = refreshDaemonPort().catch(() => {});
   const port = /^\d+$/.test(String(process.env.APEX_MCP_HTTP_PORT || ""))
     ? Number(process.env.APEX_MCP_HTTP_PORT)
     : HTTP_PORT_DEFAULT;
@@ -3892,7 +3894,7 @@ export function cmdServeHttp({ call } = {}) {
         if (isObject(msg) && msg.method === "initialize" && !req.headers["mcp-session-id"]) {
           res.setHeader("Mcp-Session-Id", crypto.randomUUID());
         }
-        handleRpc(msg, { scope: httpScope(req), signal: drop.signal, call }).then((out) => {
+        primed.then(() => handleRpc(msg, { scope: httpScope(req), signal: drop.signal, call })).then((out) => {
           if (res.destroyed) return;
           if (!out) {
             res.writeHead(204);
