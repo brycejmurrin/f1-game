@@ -841,7 +841,10 @@ Track-relative free-cam placement — no hand-computed world coords. Eye sits at
 lap-fraction `f`, `lat` m off the centreline (+right), `h` m up (default 2.5),
 looking at lap-fraction `lookF` (default `f+0.01`), `lookLat` off centre, `lookH`
 up (default 1). The fast way to inspect roadside geometry — verges, barriers,
-berms — at a chosen eye height.
+berms — at a chosen eye height. A non-finite numeric argument (any of `f`, `lat`,
+`h`, `lookF`, `lookLat`, `lookH`; likewise `orbit`, `carOrbit`, `dolly` and its
+`opts.look*`, `roadside`) returns `{ok:false, error:"bad_argument"}` and leaves
+`G.dbgCam` untouched (#11738).
 ```js
 __apex.eyeAt(0.116, 0, 2.5);              // driver's-eye look ahead
 __apex.eyeAt(0.116, 0, 2.5, 0.116, 30, 2); // stand on the road, look out at the right barrier
@@ -2612,6 +2615,8 @@ Place two AI dead-even and slightly overlapping at `frac` (default 0.3) and
 ### `jam(n?) → [ids]`
 Pile `n` (default 5) AI on top of each other at near-zero speed mid-track. Tests
 stuck-recovery: a healthy AI digs out and resumes within a couple of seconds.
+`n` must be a whole count ≥ 1: `jam(0)`, `jam(-2)` or `jam(2.5)` returns
+`{ok:false, error:"bad_argument"}` before any state change (#11738).
 
 ### `aiPlace(idx, frac, speed?, x?) → {id, frac, speed, x} | false`
 Teleport an AI car (by its `cars()` index) to lap-fraction `frac`, optionally
@@ -4720,7 +4725,8 @@ Retire a car **now**, whatever the draw said. `idx` indexes `cars[]`; no argumen
 retires the player. The car is parked against the barrier on the side it was
 already on, stops being steered, and classifies below every finisher with no
 points. The one way to get a guaranteed DNF without racing until the probability
-obliges.
+obliges. A non-integer `idx` (`NaN`, `"x"`, `1.5`) returns
+`{ok:false, error:"bad_argument"}` and retires nothing (#11738).
 
 ### `carAt(i)` / `fieldState()` — additions
 `retired` and `dnf` (the reason, `null` unless the car actually stopped). `carAt`

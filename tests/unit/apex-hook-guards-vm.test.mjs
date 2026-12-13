@@ -73,3 +73,69 @@ test("tyres({fit}) / pit({car}) / reliability / drivingLine refuse bad arguments
     assert.equal(A.drivingLine("corner").mode, "corner");
   } finally { g.close(); }
 });
+
+// #11738 (hunt #11736 A1): every free-cam hook validated only `f`; one NaN in any other numeric
+// argument wrote a NaN G.dbgCam (black frame). Each call must refuse and leave G.dbgCam alone.
+test("free-cam hooks refuse one non-finite numeric argument and leave G.dbgCam unchanged (#11738)", async () => {
+  const g = await createGame({ track: "monza" });
+  try {
+    await g.race("monza");
+    const A = g.apex, G = g.G;
+    const calls = {
+      eyeAt: [[0.3, NaN], [0.3, 0, NaN], [0.3, 0, 2.5, NaN], [0.3, 0, 2.5, 0.31, NaN], [0.3, 0, 2.5, 0.31, 0, NaN]],
+      orbit: [[0.3, NaN], [0.3, 35, NaN], [0.3, 35, 18, NaN], [0.3, 35, 18, 30, NaN], [0.3, 35, 18, 30, 1.5, { fov: NaN }], [0.3, Infinity], [0.3, "35"]],
+      carOrbit: [[0, NaN], [0, 180, NaN], [0, 180, 14, NaN], [0, 180, 14, 25, NaN], [0, 180, 14, 25, 1, { fov: NaN }]],
+      dolly: [[0.3, NaN], [0.3, 0, NaN], [0.3, 0, 0, NaN], [0.3, 0, 0, 5, { lookF: NaN }], [0.3, 0, 0, 5, { lookLat: NaN }], [0.3, 0, 0, 5, { lookH: NaN }]],
+      roadside: [[0.3, NaN], [0.3, 1, NaN], [0.3, 1, 10, NaN], [0.3, 1, -Infinity]],
+    };
+    for (const [hook, list] of Object.entries(calls)) {
+      for (const args of list) {
+        const kept = { eye: [1, 2, 3], target: [4, 5, 6], fov: 60, far: 6000 };
+        G.dbgCam = kept;
+        const r = A[hook](...args);
+        const label = `${hook}(${args.map((a) => (typeof a === "object" ? JSON.stringify(a, (_k, v) => (Number.isNaN(v) ? "NaN" : v)) : String(a))).join(", ")})`;
+        assert.equal(r && r.ok, false, label + " did not refuse");
+        assert.equal(r.error, "bad_argument", label);
+        assert.equal(G.dbgCam, kept, label + " touched G.dbgCam");
+      }
+      G.dbgCam = null;
+      const ok = A[hook](...list[0].map((a, i) => (i === 0 ? 0.3 : undefined)));
+      assert.ok(ok && ok.eye && ok.eye.every(Number.isFinite), hook + " with defaults no longer frames");
+    }
+  } finally { g.close(); }
+});
+
+// #11738 (hunt #11736 A2): `G.cars[idx | 0]` turned NaN, "x" and {} into car 0 — the pole car.
+test("retire() refuses a non-integer idx and retires no car (#11738)", async () => {
+  const g = await createGame({ track: "monza" });
+  try {
+    await g.race("monza");
+    const A = g.apex, G = g.G;
+    for (const idx of [NaN, "x", {}, 1.5, Infinity]) {
+      const r = A.retire(idx);
+      assert.equal(r && r.ok, false, `retire(${String(idx)}) did not refuse`);
+      assert.equal(r.error, "bad_argument");
+      assert.ok(G.cars.every((c) => !c.retired), `retire(${String(idx)}) retired a car`);
+    }
+    assert.equal(A.retire(2).idx, 2, "a valid retire(2) no longer retires car 2");
+  } finally { g.close(); }
+});
+
+// #11738 (hunt #11736 A3): jam(-2) gave m = -2, so ai.slice(0, -2) stacked all but the last two.
+test("jam() refuses n < 1 and fractions before any state flip (#11738)", async () => {
+  const g = await createGame({ track: "monza" });
+  try {
+    await g.race("monza");
+    const A = g.apex, G = g.G;
+    A.headless(true);
+    G.cmd.setState("menu", "test");
+    const menu = G.state;
+    for (const n of [-2, 0, 2.5]) {
+      const r = A.jam(n);
+      assert.equal(r && r.ok, false, `jam(${n}) did not refuse`);
+      assert.equal(r.error, "bad_argument");
+      assert.equal(G.state, menu, `jam(${n}) flipped state`);
+    }
+    assert.equal(A.jam().length, 5, "jam() lost its default of 5");
+  } finally { g.close(); }
+});
