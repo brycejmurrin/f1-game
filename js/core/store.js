@@ -1041,15 +1041,15 @@ const GameStore = (function () {
     return ttWrite(trackId, ttBoard(trackId));
   }
 
-  // "#rrggbb" → 0..1 channels. Bad input is black, never NaN (#9199: the one pair; game.js's copy is gone).
+  // "#rrggbb"/"#rgb" → 0..1 channels; anything else is black (#9199, #11568).
   function hexToRgb(h) {
-    const s = String(h), c = [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16) / 255);
-    return c.some(Number.isNaN) ? [0, 0, 0] : c;
+    const s = /^#([\da-f]{3}){1,2}$/i.test(h) ? String(h).replace(/^#(.)(.)(.)$/, "#$1$1$2$2$3$3") : "#000000";
+    return [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16) / 255);
   }
   function rgbToHex(c) {
-    const cl = (v) => Math.max(0, Math.min(1, v));
+    const a = c || [], cl = (v) => Math.max(0, Math.min(1, +v || 0));
     const f = (v) => ("0" + Math.round(cl(v) * 255).toString(16)).slice(-2);
-    return "#" + f(c[0]) + f(c[1]) + f(c[2]);
+    return "#" + f(a[0]) + f(a[1]) + f(a[2]);
   }
 
   function seasonDriverId(teamId, driverIndex) { return teamId + ":" + driverIndex; }
@@ -1072,7 +1072,9 @@ const GameStore = (function () {
     pitPlan: {
       get(G, id) {
         const v = G.store && G.store.get ? G.store.get(pitKey(G, id), "auto") : null;
-        return v == null || v === "auto" ? null : Math.max(0, Math.min(2, v | 0));
+        // A corrupt pin is AUTO, not stop 0 (#11568).
+        const n = /\d/.test(v) ? +v : NaN;
+        return Number.isFinite(n) ? Math.max(0, Math.min(2, n | 0)) : null;
       },
       set(G, v, id) { if (G.store && G.store.set) G.store.set(pitKey(G, id), v == null ? "auto" : v | 0); },
     },
