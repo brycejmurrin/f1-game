@@ -3,7 +3,7 @@ var RetiredCard = (function () {
   "use strict";
   if (RetiredCard) return RetiredCard; // HUD preview and race entry share the same card.
   const STALE_MS = 400;   // no tick for this long: not in a running race any more
-  let shown = false, previewing = false, lastTick = 0, watch = 0, title = null;
+  let shown = false, previewing = false, lastTick = 0, watch = 0, title = null, game = null, seen = false;
 
   // The pure rule. A solo Grand Prix (not a room, not WATCH, not a lone lap)
   // whose player can leave the remaining field to the classification rules.
@@ -61,10 +61,17 @@ var RetiredCard = (function () {
 
   function arm() {
     if (watch || typeof requestAnimationFrame !== "function") return;
+    if (!seen && typeof document.addEventListener === "function") {
+      seen = true;   // a hidden tab runs no frame (an auto-pause on hide is never seen): coming back restarts the clock
+      document.addEventListener("visibilitychange", () => { if (!document.hidden) lastTick = performance.now(); });
+    }
     const check = () => {
       watch = 0;
       if (!shown) return;
-      if (performance.now() - lastTick > STALE_MS) { show(false); return; }
+      // Pause stops RaceControl (game.js returns before it), not the race: the card holds, and the clock it is
+      // judged by restarts on resume, so opening the pause menu neither hides it nor logs a hide/show pair.
+      if (game && game.paused && game.state === "race") lastTick = performance.now();
+      else if (performance.now() - lastTick > STALE_MS) { show(false); return; }
       watch = requestAnimationFrame(check);
     };
     watch = requestAnimationFrame(check);
@@ -78,6 +85,7 @@ var RetiredCard = (function () {
   // RaceControl's adapter: the view off the façade, one reused object per frame.
   const view = { state: "", session: "", timeTrial: false, net: false, watch: false, player: null };
   function tickG(G) {
+    game = G;
     view.state = G.state; view.session = G.session; view.timeTrial = !!G.timeTrial;
     view.net = !!(G.netPlay && G.netPlay.active()); view.watch = RealRace.watching(G); view.player = G.player;
     view.pending = !!(G.player && (G.player.finished || G.player.retired) && G.cars && RaceControl.finishPending(G.cars, G.raceT, G.lapsTarget, G.realRace.raceT0()));
