@@ -305,3 +305,21 @@ test("SOUND ON under the pause card still sets voice/venue; engine waits for res
   assert.equal(calls.indexOf("startEngine"), -1, "paused: resume owns startEngine — " + calls.join(" "));
   assert.equal(calls.indexOf("startMusic"), -1, "paused: resume owns startMusic — " + calls.join(" "));
 });
+
+// #11550 X1-2: a stalled soundtrack reads "not playing" on the card, so PLAY must retry, never switch music OFF.
+test("PLAY on a stalled music card retries instead of disabling music", () => {
+  for (const p of ["as", "pm"]) {
+    const { G, GameAudio, calls, dom } = boot({ soundOn: true, musicEnabled: true });
+    GameAudio.musicStalled = () => true;
+    calls.length = 0;
+    dom.byId(p + "-play").onclick();
+    assert.equal(G.musicEnabled, true, p + ": a tap on a card that reads not-playing turned music off");
+    assert.equal(calls.filter((c) => c === "setMusicEnabled:true").length, 1, p + ": the retry path (setMusicEnabled(true) clears the stall) was not called: " + calls.join(" "));
+  }
+  const { G, GameAudio, calls, dom } = boot({ soundOn: true, musicEnabled: true });
+  GameAudio.musicStalled = () => false;
+  calls.length = 0;
+  dom.byId("pm-play").onclick();
+  assert.equal(G.musicEnabled, false, "a live card's PLAY still toggles music off");
+  assert.equal(calls.filter((c) => c === "setMusicEnabled:false").length, 1, calls.join(" "));
+});
