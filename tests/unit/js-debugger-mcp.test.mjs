@@ -551,11 +551,29 @@ test("a failed breakpoint removal on detach stays an error", async () => {
   assert.equal((await callTool(s, "debugger_detach")).isError, true);
 });
 test("dead endpoint and missing tool name give actionable messages", async () => {
-  const { targets } = await import("../../tools/mcp/js-debugger-cdp.mjs");
-  await assert.rejects(targets("http://127.0.0.1:1"), /Cannot reach a debug endpoint at http:\/\/127\.0\.0\.1:1/);
+  const { discoverTargets } = await import("../../tools/mcp/js-debugger-cdp.mjs");
+  await assert.rejects(discoverTargets("http://127.0.0.1:1"), /Cannot reach a debug endpoint at http:\/\/127\.0\.0\.1:1/);
   const r = spawnSync(process.execPath, ["tools/mcp/js-debugger-cli.mjs", "call"], { encoding: "utf8" });
   assert.match(r.stdout, /call needs a tool name/);
   await assert.rejects(debuggerRequest("/healthz", null, 1), /on port 1|nothing listening on 127\.0\.0\.1:1/);
+});
+test("CLI profile prints exactly one JSON object when detach fails after a good profile (#11518)", async t => {
+  const { profileRtc } = await import("../../tools/mcp/js-debugger-cli.mjs");
+  class Session {
+    async listTargets() { return { targets: [{ id: "p", type: "page", url: "http://127.0.0.1:3456/" }] }; }
+    async attach() {}
+    async profileControl() { return { hitches: [] }; }
+    async detach() { throw Error("detach timed out"); }
+  }
+  const out = [];
+  t.mock.method(process.stdout, "write", chunk => { out.push(String(chunk)); return true; });
+  const code = await profileRtc(["--endpoint", "http://127.0.0.1:9", "--hitch", "--ms", "100"], { Session });
+  t.mock.restoreAll();
+  const text = out.join("");
+  const lines = text.split("\n").filter(line => /^\{/.test(line));
+  assert.equal(lines.length, 1, text);
+  assert.deepEqual(JSON.parse(text), { ok: false, error: "detach timed out" });
+  assert.equal(code, 1);
 });
 test("T5: a timed-out (unknown) or pending run no longer blocks; it is marked abandoned and its late result dropped", async () => {
   const { s, c } = await attached(); c.reply = async () => { throw Error("response timed out; execution may still be active"); };

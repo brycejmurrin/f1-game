@@ -17,7 +17,7 @@ import { githubToken, NO_TOKEN_HINT } from "../ci/github-token.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
 import { isMain } from "../lib/is-main.mjs";
 import { proxyFetch } from "../lib/proxy-fetch.mjs";
-import { parseResult, formatEvent, nextDelay } from "./watch.mjs";
+import { parseResult, formatEvent, nextDelay, fetchSincePages, advanceSince } from "./watch.mjs";
 
 const USAGE = `usage: node tools/bridge/send.mjs --issue <n> --by <driver> (--file cmd.json | --cmd '<json>') [--wait] [--minutes 5] [--every 5] [--repo o/r] [--json] [--dry-run]
   Posts one apex-cmd fence on the phone-bridge issue; with --wait prints the matching OWNER apex-result.
@@ -111,23 +111,24 @@ export async function send(o, io) {
   io.out(`posted id=${posted.id} at=${posted.created_at}${posted.html_url ? " " + posted.html_url : ""}`);
   if (!o.wait) return 0;
   const start = io.now();
-  const url = `${base}?per_page=100&since=${encodeURIComponent(posted.created_at)}`;
-  let errors = 0, lastWhy = null;
+  let since = posted.created_at, errors = 0, lastWhy = null;
   for (;;) {
     if (io.now() - start > o.minutes * 60_000) { io.err(`no reply to ${posted.id} in ${o.minutes} min`); return 4; }
-    let r = null;
-    try { r = await io.fetch(url, { method: "GET", headers }); } catch (e) { errors++; io.err(`fetch failed: ${String(e && e.message).slice(0, 120)}`); }
-    if (r && r.status === 200) {
+    let r = null, got = null;
+    // Every since= page (#11518 m6): a busy thread puts the reply past the first 100 comments.
+    try { got = await fetchSincePages(io.fetch, base, since, { method: "GET", headers }); r = got.res; }
+    catch (e) { errors++; io.err(`fetch failed: ${String(e && e.message).slice(0, 120)}`); }
+    if (got && got.rows) {
       errors = 0;
-      const hit = findReply(await r.json(), posted.id);
+      const hit = findReply(got.rows, posted.id);
       if (hit) {
         io.out(o.json ? JSON.stringify(hit.msg, null, 2) : replySummary(hit.c, hit.msg));
         return hit.msg.ok === false ? 5 : 0;
       }
+      since = advanceSince(since, got.rows);
     } else if (r && (r.status === 401 || r.status === 404)) { io.err(`GitHub ${r.status} reading the thread`); return 1; }
     else if (r) errors++;
-    // proxyFetch's curl path returns no headers: no rate-limit hints then, only the status.
-    const d = nextDelay(r && !r.headers ? { status: r.status, headers: { get: () => null } } : r, { baseMs: o.every * 1000, now: io.now(), errors });
+    const d = nextDelay(r, { baseMs: o.every * 1000, now: io.now(), errors });
     if (d.why && d.why !== lastWhy) io.err(`backoff ${Math.round(d.ms / 1000)} s: ${d.why}`);
     lastWhy = d.why;
     await io.sleep(d.ms);

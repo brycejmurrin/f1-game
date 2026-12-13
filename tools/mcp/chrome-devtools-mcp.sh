@@ -107,15 +107,18 @@ build_mcp_args() {
   # A file, not a process substitution. This container has no /dev/fd, and
   # bash reports that as "line 48: /dev/fd/63: No such file" before the server
   # can start.
-  local _wgpu_file
-  _wgpu_file="$(mktemp)"
-  node "$ROOT/tools/lib/webgpu-chrome-args.cjs" mcp > "$_wgpu_file"
+  # Global, not local: under set -e a failing node exits the script from here, and the
+  # EXIT trap (which runs after this function's locals are gone) must still name the file.
+  _APEX_WGPU_FILE="$(mktemp)"
+  trap 'rm -f "${_APEX_WGPU_FILE:-}"' EXIT
+  node "$ROOT/tools/lib/webgpu-chrome-args.cjs" mcp > "$_APEX_WGPU_FILE"
   while IFS= read -r _wgpu_flag; do
     # Skip duplicates of the container floor already on MCP_ARGS.
     [[ -z "$_wgpu_flag" || "$_wgpu_flag" == "--no-sandbox" ]] && continue
     MCP_ARGS+=("--chromeArg=${_wgpu_flag}")
-  done < "$_wgpu_file"
-  rm -f "$_wgpu_file"
+  done < "$_APEX_WGPU_FILE"
+  rm -f "$_APEX_WGPU_FILE"
+  trap - EXIT
   # Extra per-run flags without editing this file: APEX_CHROME_ARGS="--foo --bar".
   # Lavapipe WebGPU (three.js e2e): APEX_CHROME_ARGS="--enable-unsafe-webgpu
   #   --enable-features=Vulkan,DefaultANGLEVulkan,VulkanFromANGLE --use-angle=vulkan

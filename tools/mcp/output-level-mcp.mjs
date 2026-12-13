@@ -32,6 +32,13 @@ function withinCatalogDeadline(work, ms) {
 }
 // Third-party servers that send no instructions of their own: a deferring client sees only tool names and
 // instructions before it searches, so say when each server is the right one (docs/notes/MCP-SINGLE-TOOL-REDESIGN-2026-10-20.md).
+/** The retained-stderr bound: APEX_MCP_STDERR_CAP (bytes, >= 1024) or 1 MiB. */
+export const STDERR_CAP_DEFAULT = 1024 * 1024;
+export function stderrCapBytes(raw) {
+  const n = Number(raw);
+  return Number.isSafeInteger(n) && n >= 1024 ? n : STDERR_CAP_DEFAULT;
+}
+
 export const SERVER_PREFACES = {
   // The page is not served for them: name the URL and the command (a cold agent spent two calls finding both, MCP-REFINE-2026-10-30).
   'playwright-official': 'Host browser (browser_*): menus and HUD (owner iPhone 15: debug-chrome phone-landscape, 852x393@3x) at http://127.0.0.1:3456/ (`node tools/serve.mjs`). browser_find beats a full snapshot. browser_close or release_browser before apex_* browser tools; never beside chrome-devtools.',
@@ -207,7 +214,7 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
   const catalogPages = new Map(), catalogRequests = new Map();
   const discoveryPrefix = `output-gateway:${randomUUID()}:`;
   let retrievalName = 'output_read', stopping = false, stderrBytes = 0, discoveryComplete = false, catalogRevision = 0;
-  let stderrArtifact, stderrFd, retentionError = false;
+  let stderrArtifact, stderrFd, retentionError = false, stderrFileBytes = 0, stderrTail = Buffer.alloc(0), stderrClipped = 0;
   const ownsLocalBrowser = Object.hasOwn(EXTERNAL_BROWSER_ENDPOINTS, server) && !process.env[EXTERNAL_BROWSER_ENDPOINTS[server]];
   const browserLockPath = path.resolve(root, process.env.APEX_BROWSER_LOCK || 'scratch/apex-browser.lock');
   // closeSeen: a successful browser_close, the newest browser call, is waiting for overlapping calls to settle.
@@ -642,17 +649,33 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
   // APEX_MCP_STDERR_PASS=1 tees to process.stderr so preflight / a diagnosing host
   // sees the real exit reason instead of only "stderr retained at …".
   const passStderr = /^(1|true|yes)$/i.test(String(process.env.APEX_MCP_STDERR_PASS || '').trim());
+  // A chatty upstream (a server that logs every request) ran for a whole session into one artifact with no bound.
+  // Past the cap the file is rewritten as a one-line clip note plus the newest half-cap bytes (#11517 m5).
+  const stderrCap = stderrCapBytes(process.env.APEX_MCP_STDERR_CAP);
+  const stderrKeep = Math.floor(stderrCap / 2);
   function retainStderr(chunk) {
     stderrBytes += chunk.length;
     if (passStderr) {
       try { process.stderr.write(chunk); } catch { /* host closed stderr */ }
     }
+    stderrTail = Buffer.concat([stderrTail, chunk]);
+    if (stderrTail.length > stderrKeep) stderrTail = stderrTail.subarray(stderrTail.length - stderrKeep);
     try {
       if (!stderrArtifact) {
         stderrArtifact = saveOutputArtifact('', { root, tool: `${server}-stderr`, kind: 'stderr' });
         stderrFd = fs.openSync(path.resolve(root, stderrArtifact.path), fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_NOFOLLOW);
       }
-      fs.writeSync(stderrFd, chunk);
+      if (stderrFileBytes + chunk.length <= stderrCap) {
+        fs.writeSync(stderrFd, chunk);
+        stderrFileBytes += chunk.length;
+        return;
+      }
+      stderrClipped = stderrBytes - stderrTail.length;
+      const note = Buffer.from(`[output-level-mcp: stderr clipped at ${stderrCap} bytes; ${stderrClipped} earlier bytes dropped, newest ${stderrTail.length} kept]\n`);
+      fs.ftruncateSync(stderrFd, 0);
+      fs.writeSync(stderrFd, note);
+      fs.writeSync(stderrFd, stderrTail);
+      stderrFileBytes = note.length + stderrTail.length;
     } catch { retentionError = true; }
   }
   child.stderr.on('data', retainStderr);
@@ -675,7 +698,7 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
     internal.clear();
     if (stderrFd !== undefined) { try { fs.closeSync(stderrFd); } catch {} }
     if ((!stopping && (exitCode || signal)) || error || cleanupError) {
-      const diagnostic = stderrArtifact ? `stderr retained at ${stderrArtifact.path} (${stderrBytes} bytes${retentionError ? ', retention incomplete' : ''})` : 'no stderr diagnostic retained';
+      const diagnostic = stderrArtifact ? `stderr retained at ${stderrArtifact.path} (${stderrBytes} bytes${stderrClipped ? `, clipped to the newest ${stderrTail.length}` : ''}${retentionError ? ', retention incomplete' : ''})` : 'no stderr diagnostic retained';
       process.stderr.write(`output-level-mcp: ${server} ${cleanupError ? 'cleanup failed' : error ? 'unable to start' : 'exited'} (${cleanupError ? `${cleanupError}; survivors=${(survivors ?? []).join(',')}` : error?.code ?? exitCode ?? signal}); ${diagnostic}\n`);
     }
     // Non-zero upstream exits must win over a later host EOF (`stopping`): otherwise a

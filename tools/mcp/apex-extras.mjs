@@ -818,14 +818,31 @@ export function createExtras(ctx) {
     try { publishManifest(meta.id, meta); } catch { /* */ }
     return meta;
   };
-  const loadDiskJob = (id, summary = false, history = false) => {
+  // listDiskJobs runs on every occupancy check: parse each manifest once per (ino, size, mtime) and hand out a
+  // copy (refreshDiskJob mutates it). A manifest rewrite changes mtime, so the next read parses again (#11517 m5).
+  const manifestCache = new Map();
+  let manifestParses = 0;
+  const cachedManifest = (id, file) => {
+    const st = fs.statSync(file);
+    const key = `${st.ino}:${st.size}:${st.mtimeMs}`;
+    const hit = manifestCache.get(id);
+    if (hit && hit.key === key) return structuredClone(hit.raw);
+    manifestParses++;
+    const raw = JSON.parse(fs.readFileSync(file, "utf8"));
+    manifestCache.set(id, { key, raw });
+    return structuredClone(raw);
+  };
+  /** `retire`: only the status path (history, or a single job lookup) deletes an expired job's files. */
+  const loadDiskJob = (id, summary = false, history = false, { cached = false, retire = true } = {}) => {
     if (!validJobId(id) || finishJobRetirement(id)) return null;
     try {
       const file = jobManifestPath(id);
-      const raw = JSON.parse(summary ? readEvidenceBytes(file, JOB_SUMMARY_MANIFEST_BYTES) : fs.readFileSync(file, "utf8"));
+      const raw = cached ? cachedManifest(id, file)
+        : JSON.parse(summary ? readEvidenceBytes(file, JOB_SUMMARY_MANIFEST_BYTES) : fs.readFileSync(file, "utf8"));
       if (!raw || raw.id !== id) return null;
       const job = refreshDiskJob(raw, summary);
-      if (expiredJob(job) && retireExpiredJob(readJobManifest(id), { reapExpiredLock: history })) return null;
+      // Without `retire` an expired job is still returned: one whose cleanup is pending still occupies a slot.
+      if (retire && expiredJob(job) && retireExpiredJob(readJobManifest(id), { reapExpiredLock: history })) return null;
       // Preserve history's repair of failures saved before exit receipts.
       if (history && job.state === "failed" && !job.exitReceipt && !cleanupPending(job) && diskExitReceipt(job) === undefined) {
         const logAbs = confined(job.log);
@@ -886,10 +903,15 @@ export function createExtras(ctx) {
     return job;
   };
   const listMemoryJobs = () => [...jobs.keys()].map(findMemoryJob).filter(Boolean);
+  /** history = the apex_job_status list (parses fresh, retires expired jobs); otherwise an occupancy read: cached
+   *  parses, and an expired job is never retired here, so a busy-check costs no unlink and no re-parse. */
   const listDiskJobs = (history = false) => {
     try {
-      return fs.readdirSync(JOB_DIR).filter((f) => f.endsWith(".json") && validJobId(f.slice(0, -5)))
-        .map((f) => loadDiskJob(f.slice(0, -5), false, history)).filter(Boolean);
+      const ids = fs.readdirSync(JOB_DIR).filter((f) => f.endsWith(".json") && validJobId(f.slice(0, -5))).map((f) => f.slice(0, -5));
+      if (history) return ids.map((id) => loadDiskJob(id, false, true)).filter(Boolean);
+      const present = new Set(ids);
+      for (const id of manifestCache.keys()) if (!present.has(id)) manifestCache.delete(id);
+      return ids.map((id) => loadDiskJob(id, false, false, { cached: true, retire: false })).filter(Boolean);
     } catch { return []; }
   };
   /** A finished survey's parsed result can run past 100 KB (hud_survey: every cell); a client then drops the whole reply.
@@ -2060,6 +2082,8 @@ export function createExtras(ctx) {
     },
     /** The running browser job, in memory or on disk. A one-shot `call` records its own short-lived pid as the lock
      *  owner, so the lock reads stale while the job's browser runs; occupancyRefuse asks this too. */
+    /** Test seam (#11517 m5): manifest parses on the occupancy path since this server started. */
+    diskJobStats: () => ({ manifestParses, cached: manifestCache.size }),
     runningBrowserJob() {
       for (const j of listMemoryJobs()) if (j.browser && jobActive(j)) return { id: j.id, kind: j.kind, pid: j.pid };
       const d = listDiskJobs().find((j) => j.browser && jobActive(j) && !jobs.has(j.id));

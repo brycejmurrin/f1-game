@@ -1835,7 +1835,7 @@ const ApexBridge = (function () {
   boot();
   return { V, REPO, CALL_DENY, CALL_DENY_PREFIX, callAllowed, TAP_DENY, CMDS, issueOf, handle, pickCommands, pollOnce, start, stop, boot, frames, facts, display, geom, tokenShape,
     status: () => (_run ? postStatus(_run) : Promise.resolve(null)), statusDue: () => (_run ? _run.statusDue : 0), BATCH_MAX, CMD_MS,
-    READ_CMDS, CALL_READ, isRead, leaseOf, notDriver, LEASE_TRIES, PLANS, PLAN_STEPS_MAX, planSteps, drain, OUTBOX_TRIES, OUTBOX_MAX,
+    CALL_READ, isRead, leaseOf, notDriver, LEASE_TRIES, PLANS, PLAN_STEPS_MAX, planSteps, drain, OUTBOX_TRIES, OUTBOX_MAX,
     outbox: () => (_run ? _run.outbox.length : 0), backoff: () => (_run ? _run.backoff : 0),
     pollDelay, snapEncode, SNAP_MAX, POLL_MS, POLL_BUSY_MS, HIDDEN_POLL_MS, REQ_MS, BUSY_TAIL_MS, RATE_LOW, RATE_FLOOR, RATE_MAX_WAIT_MS,
     pollPlan: () => (_run ? pollPlan(_run, Date.now()) : null),

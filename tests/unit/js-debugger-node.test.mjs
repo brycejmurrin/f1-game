@@ -6,7 +6,9 @@ import assert from "node:assert/strict";
 import { EventEmitter, on, once } from "node:events";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
-import { targets } from "../../tools/mcp/js-debugger-cdp.mjs";
+import { discoverTargets, presentTargets } from "../../tools/mcp/js-debugger-cdp.mjs";
+
+const targets = async (endpoint, kind = "default") => presentTargets(await discoverTargets(endpoint), kind);
 import { DebugSession, attachableUrl, breakpointTarget } from "../../tools/mcp/js-debugger-session.mjs";
 import { callTool, TOOLS } from "../../tools/mcp/js-debugger-mcp.mjs";
 import { descendsFrom, nodeTest, probeCondition, repoFile } from "../../tools/mcp/js-debugger-node.mjs";

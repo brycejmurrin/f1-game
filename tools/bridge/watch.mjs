@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @doc Phone-bridge watcher for Monitor: one line per new OWNER `apex-result`/hello; rate-limit backoff; never posts.
- * Polls every ~5 s with an ETag (304s are free).
+ * Polls every ~5 s with an ETag (304s are free); reads every `since=` page and advances `since` to the newest seen.
  * @skill phone-bridge
  *
  *   node tools/bridge/watch.mjs --issue <n> [--repo o/r] [--since ISO] [--every 5] [--exit-on <cmd comment id>] [--minutes 60]
@@ -16,6 +16,7 @@
 import { githubToken, NO_TOKEN_HINT } from "../ci/github-token.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
 import { isMain } from "../lib/is-main.mjs";
+import { proxyFetch } from "../lib/proxy-fetch.mjs";
 
 const USAGE = `usage: node tools/bridge/watch.mjs --issue <n> [--repo o/r] [--since ISO] [--every 5] [--exit-on <cmd comment id>] [--minutes 60]
   Watches the phone-bridge issue; prints one line per new OWNER \`apex-result\` or hello comment; never posts.
@@ -75,7 +76,7 @@ export function pickEvents(comments, state) {
  */
 export function nextDelay(res, { baseMs, now, errors }) {
   if (!res) return { ms: Math.min(60_000, baseMs * 2 ** Math.min(errors, 4)), why: `network error x${errors}` };
-  const h = (n) => res.headers.get(n);
+  const h = (n) => header(res, n);
   const remaining = h("x-ratelimit-remaining") == null ? null : Number(h("x-ratelimit-remaining"));
   const resetMs = h("x-ratelimit-reset") == null ? null : Number(h("x-ratelimit-reset")) * 1000;
   const untilReset = resetMs == null ? null : Math.max(0, resetMs - now) + 1000;
@@ -89,6 +90,49 @@ export function nextDelay(res, { baseMs, now, errors }) {
     return { ms: Math.min(MAX_WAIT_MS, Math.max(baseMs, untilReset)), why: `rate limit ${remaining} left: waiting for the reset` };
   if (remaining != null && remaining < LOW) return { ms: baseMs * 4, why: `rate limit ${remaining} left: polling slower` };
   return { ms: baseMs, why: null };
+}
+
+/** A response header, or null: proxyFetch's curl path returns no headers. */
+const header = (res, n) => (res && res.headers && typeof res.headers.get === "function" ? res.headers.get(n) : null);
+
+export const PER_PAGE = 100;
+
+/** The comments URL for one `since=` page; page 1 carries no page parameter. */
+export const sinceUrl = (base, since, page = 1) =>
+  `${base}?per_page=${PER_PAGE}&since=${encodeURIComponent(since)}${page > 1 ? `&page=${page}` : ""}`;
+
+/**
+ * Every comment updated at/after `since` (#11518 m6): a single `since=` page silently dropped all past the first 100,
+ * so an owner reply on page 2 never arrived. GETs page 1 with `init` (an ETag rides only there), then each next page
+ * while the last was full, up to `maxPages`. Returns `{res, rows}`: `res` is page 1's response when it was not a 200,
+ * else the last page's; `rows` is null unless every page was a 200 array; `bad` carries a body that would not parse.
+ * A network error throws.
+ */
+export async function fetchSincePages(fetchImpl, base, since, init, { maxPages = 20 } = {}) {
+  const rows = [];
+  let res = null;
+  for (let page = 1; page <= maxPages; page++) {
+    const headers = { ...init.headers };
+    if (page > 1) delete headers["If-None-Match"];
+    res = await fetchImpl(sinceUrl(base, since, page), { ...init, headers });
+    if (res.status !== 200) return { res, rows: null };
+    let body;
+    try { body = await res.json(); } catch (bad) { return { res, rows: null, bad }; }
+    if (!Array.isArray(body)) return { res, rows: null, bad: new Error(`page ${page} is not an array`) };
+    rows.push(...body);
+    if (body.length < PER_PAGE) break;
+  }
+  return { res, rows };
+}
+
+/** The newest `updated_at` (else `created_at`) among `rows` and `since`: the next poll's lower bound. */
+export function advanceSince(since, rows) {
+  let out = since;
+  for (const c of rows) {
+    const at = c && String(c.updated_at || c.created_at || "");
+    if (/^\d{4}-\d\d-\d\dT/.test(at) && at > out) out = at;
+  }
+  return out;
 }
 
 /** A flag's value as an integer (> 0 when `positive`); a typo throws instead of becoming a default or NaN (#10976). */
@@ -123,37 +167,37 @@ export function parseArgs(argv) {
 export async function watch(o, io) {
   const start = io.now();
   const state = { since: o.since || new Date(start).toISOString().replace(/\.\d+Z$/, "Z"), seen: new Set() };
-  const url = `https://api.github.com/repos/${o.repo}/issues/${o.issue}/comments?per_page=100&since=${encodeURIComponent(state.since)}`;
+  const base = `https://api.github.com/repos/${o.repo}/issues/${o.issue}/comments`;
   const headers = { Authorization: `Bearer ${io.token}`, Accept: "application/vnd.github+json", "User-Agent": "apex-bridge-watch" };
-  let etag = null, errors = 0, polls = 0, lastWhy = null;
+  let etag = null, errors = 0, polls = 0, lastWhy = null, cursor = state.since;
   io.err(`watching issue #${o.issue} for OWNER apex-result / hello since ${state.since}`);
   for (;;) {
     if (io.now() - start > o.minutes * 60_000) return "time";
     if (io.maxPolls != null && polls >= io.maxPolls) return "polls";
     polls++;
-    let res = null;
+    let res = null, got = null;
     try {
-      res = await io.fetch(url, { method: "GET", headers: etag ? { ...headers, "If-None-Match": etag } : headers });
+      got = await fetchSincePages(io.fetch, base, cursor, { method: "GET", headers: etag ? { ...headers, "If-None-Match": etag } : headers });
+      res = got.res;
     } catch (e) {
       errors++;
       io.err(`fetch failed: ${String(e && e.message).slice(0, 120)}`);
     }
     if (res) {
-      if (res.status === 200) {
-        let body = null;
-        try { body = await res.json(); } catch (e) {
-          // A malformed 200 body is one error, not the end of the watch (#10976); keep the old ETag so it re-fetches.
-          errors++;
-          io.err(`bad response body: ${String(e && e.message).slice(0, 120)}`);
+      if (got.bad) {
+        // A malformed 200 body is one error, not the end of the watch (#10976); keep the old ETag so it re-fetches.
+        errors++;
+        io.err(`bad response body: ${String(got.bad.message).slice(0, 120)}`);
+      } else if (got.rows) {
+        errors = 0;
+        for (const ev of pickEvents(got.rows, state)) {
+          io.out(ev.line);
+          if (o.exitOn != null && Number(ev.msg.re) === o.exitOn) return "exit-on";
         }
-        if (body != null) {
-          errors = 0;
-          etag = res.headers.get("etag") || null;
-          for (const ev of pickEvents(body, state)) {
-            io.out(ev.line);
-            if (o.exitOn != null && Number(ev.msg.re) === o.exitOn) return "exit-on";
-          }
-        }
+        // A new lower bound is a new URL: its ETag is not this one's.
+        const next = advanceSince(cursor, got.rows);
+        etag = next === cursor ? header(res, "etag") || null : null;
+        cursor = next;
       } else if (res.status === 304) errors = 0;
       else if (res.status === 401 || res.status === 404) { io.err(`GitHub ${res.status}: check the token's repo access and the issue number`); return "auth"; }
       else errors++;
@@ -172,7 +216,7 @@ if (isMain(import.meta.url)) {
   const token = githubToken();
   if (!token) { console.error(NO_TOKEN_HINT); process.exit(3); }
   const why = await watch(o, {
-    fetch: globalThis.fetch, token,
+    fetch: proxyFetch, token,
     out: (s) => console.log(s), err: (s) => console.error(s),
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)), now: () => Date.now(),
   });

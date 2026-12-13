@@ -24,6 +24,22 @@ export const HARNESS_ISSUE = {
 
 const fail = (error, message) => ({ ok: false, error, message });
 const exec = promisify(execFile);
+// A REST page of 100 comments at GitHub's 65,536-character body cap, 4 UTF-8 bytes each, plus metadata.
+const CURL_RAW_MAX_BUFFER = 32 * 1024 * 1024;
+const COMMENT_BODY_CHARS = 4097;
+const capChars = (text, max) => {
+  if (typeof text !== "string" || text.length <= max) return text;
+  let out = "";
+  let count = 0;
+  for (const ch of text) {
+    if (count++ === max) break;
+    out += ch;
+  }
+  return out;
+};
+const trimComment = (row) => row && typeof row === "object"
+  ? { id: row.id, html_url: row.html_url, created_at: row.created_at, body: capChars(row.body, COMMENT_BODY_CHARS) }
+  : row;
 
 export async function readHarnessGithub(endpoint, { root, signal, jq, maxBuffer = 512 * 1024 }) {
   const singleIssue = /^\d+$/.test(String(endpoint));
@@ -38,14 +54,21 @@ export async function readHarnessGithub(endpoint, { root, signal, jq, maxBuffer 
     if (error.code !== "ENOENT" || (!singleIssue && !commentPage)) throw error;
   }
 
-  // Minimal gateway hosts can read public issues and comment pages without gh.
-  const { stdout } = await exec("curl", ["--disable", "--fail", "--silent", "--show-error",
-    "--header", "Accept: application/vnd.github+json",
-    "--header", "X-GitHub-Api-Version: 2022-11-28", urlFor(`issues/${endpoint}`)],
-  { cwd: root, signal, timeout: 12_000, maxBuffer });
+  // Minimal gateway hosts can read public issues and comment pages without gh. curl returns the raw REST
+  // payload (every field, untrimmed bodies), so it gets the raw bound and is trimmed below like the gh jq.
+  let stdout;
+  try {
+    ({ stdout } = await exec("curl", ["--disable", "--fail", "--silent", "--show-error",
+      "--header", "Accept: application/vnd.github+json",
+      "--header", "X-GitHub-Api-Version: 2022-11-28", urlFor(`issues/${endpoint}`)],
+    { cwd: root, signal, timeout: 12_000, maxBuffer: Math.max(maxBuffer, CURL_RAW_MAX_BUFFER) }));
+  } catch (error) {
+    if (error.code === "ENOENT") error.missing = "curl";
+    throw error;
+  }
   const data = JSON.parse(stdout);
-  // The inbox validates the page and parses only its comment fields.
-  if (!singleIssue) return data;
+  // The same projection as the inbox's gh jq: the comment fields, each body capped at COMMENT_BODY_CHARS.
+  if (!singleIssue) return Array.isArray(data) ? data.map(trimComment) : data;
   return {
     number: data.number,
     state: data.state,
@@ -159,7 +182,11 @@ export async function readHarnessIssue(args, { root, signal, mock, origin = read
   } catch (error) {
     if (signal?.aborted) return fail("cancelled", "The issue check was cancelled.");
     if (deadline.aborted || error.killed) return fail("timeout", "The issue read timed out.");
-    if (error.code === "ENOENT") return fail("cli_unavailable", "Install the GitHub CLI on the MCP host.");
+    if (error.code === "ENOENT") {
+      return fail("cli_unavailable", error.missing === "curl"
+        ? "Neither the GitHub CLI nor curl is on the MCP host. Install either one."
+        : "Install the GitHub CLI on the MCP host.");
+    }
     return fail("issue_read_failed", "GitHub issue lookup failed. Verify issue visibility and GitHub connectivity or CLI login on the MCP host.");
   }
 }

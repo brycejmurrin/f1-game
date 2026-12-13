@@ -107,3 +107,19 @@ test("send survives a headerless response (proxyFetch's curl path)", async () =>
       : { status: 502, json: async () => ({}) });
   assert.equal(await send({ repo: "o/r", issue: 5, wait: true, minutes: 1, every: 2 }, io(f).io), 0);
 });
+
+test("send pages a since= read: the reply on page 2 of 150 comments is found (#11518)", async () => {
+  const noise = Array.from({ length: 149 }, (_, i) => ({ id: 200 + i, author_association: "NONE", created_at: "2026-12-12T10:00:01Z", body: "chatter" }));
+  const all = [...noise, { id: 400, author_association: "OWNER", created_at: "2026-12-12T10:00:02Z", body: result({ re: 99, cmd: "ping", ok: true }) }];
+  const pages = [];
+  const f = async (url, init) => {
+    if (init.method === "POST") return { status: 201, json: async () => ({ id: 99, created_at: "2026-12-12T10:00:00Z" }) };
+    const page = Number(new URL(url).searchParams.get("page") || 1);
+    pages.push(page);
+    return { status: 200, json: async () => all.slice((page - 1) * 100, page * 100) };
+  };
+  const r = io(f);
+  assert.equal(await send({ repo: "o/r", issue: 5, wait: true, minutes: 1, every: 2 }, r.io), 0);
+  assert.deepEqual(pages, [1, 2]);
+  assert.equal(r.out[1].split(" {")[0], "result id=400 re=99 cmd=ping ok=true");
+});

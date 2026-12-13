@@ -303,7 +303,8 @@ export async function checkHostedCanary(client, expectedCheckout, {
   return {ok, expectedCheckout, toolCount: tools.length, probes, activation, captureActivation, ...(postDeploy && {postDeploy})};
 }
 
-async function runHostedCanary(argv) {
+export async function runHostedCanary(argv, {ClientClass = Client, TransportClass = StreamableHTTPClientTransport,
+  check = checkHostedCanary} = {}) {
   const flags = argv.filter(arg => arg !== HARNESS_FLAG);
   const harnessFlagCount = argv.length - flags.length;
   if (harnessFlagCount > 1) throw new Error('Supply --harness-readiness at most once');
@@ -342,26 +343,30 @@ async function runHostedCanary(argv) {
   if (token && (token.length > 8192 || !/^[A-Za-z0-9._~+/-]+=*$/.test(token))) {
     throw new Error('Invalid canary bearer token format');
   }
-  const client = new Client({name: 'apex-hosted-canary', version: '1.0.0'});
+  const client = new ClientClass({name: 'apex-hosted-canary', version: '1.0.0'});
   const requestInit = {redirect: 'error', ...(token && {headers: {Authorization: `Bearer ${token}`}})};
-  const transport = new StreamableHTTPClientTransport(endpoint, {requestInit});
+  const transport = new TransportClass(endpoint, {requestInit});
   const identity = {endpoint: endpoint.origin, endpointDigest: `sha256:${createHash('sha256').update(endpoint.href).digest('hex')}`};
   const connectTimer = setTimeout(() => { void transport.close(); }, PROBE_TIMEOUT_MS);
+  let connected = false;
   try {
     await client.connect(transport, {timeout: PROBE_TIMEOUT_MS});
+    connected = true;
     clearTimeout(connectTimer);
-    return {...identity, checkedAt: new Date().toISOString(), ...await checkHostedCanary(client, expectedCheckout, {
+    return {...identity, checkedAt: new Date().toISOString(), ...await check(client, expectedCheckout, {
       expectedCaptureCheckout, checkHarness: harnessFlagCount === 1, harnessProvider, harnessAccount, harnessTargets, postDeployEvidence,
     })};
   } catch {
-    return {ok: false, ...identity, checkedAt: new Date().toISOString(), expectedCheckout, stage: 'connect',
-      reason: 'connection_unverified', probes: [], ...(evidence && {postDeploy: {cloud: evidence.cloud}})};
+    // A throw after connect is the probe validators' own failure, not the connection's.
+    return {ok: false, ...identity, checkedAt: new Date().toISOString(), expectedCheckout,
+      ...(connected ? {stage: 'validate', reason: 'validation_failed'} : {stage: 'connect', reason: 'connection_unverified'}),
+      probes: [], ...(evidence && {postDeploy: {cloud: evidence.cloud}})};
   } finally {
     clearTimeout(connectTimer);
     if (transport.sessionId !== undefined) {
       // A connection timeout can abort the transport after the host has allocated
       // a session. A fresh DELETE still needs its own bounded signal.
-      const cleanup = new StreamableHTTPClientTransport(endpoint, {
+      const cleanup = new TransportClass(endpoint, {
         requestInit, sessionId: transport.sessionId,
         fetch: (url, options) => fetch(url, {...options, signal: AbortSignal.timeout(SESSION_CLEANUP_MS)}),
       });

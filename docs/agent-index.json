@@ -1525,7 +1525,10 @@
       "script": "test:mcp",
       "kind": "node",
       "files": [
+        "tests/unit/agent-process.test.mjs",
+        "tests/unit/apex-extras-disk-jobs.test.mjs",
         "tests/unit/apex-server-fixes.test.mjs",
+        "tests/unit/chrome-devtools-mcp-sh.test.mjs",
         "tests/unit/chrome-server-fixes.test.mjs",
         "tests/unit/debug-chrome.test.mjs",
         "tests/unit/diag-stage-receipts.test.mjs",
@@ -1624,6 +1627,7 @@
         "tests/unit/net-authority.test.mjs",
         "tests/unit/net-core-dedupe.test.mjs",
         "tests/unit/net-differences.test.mjs",
+        "tests/unit/net-e2e-cli.test.mjs",
         "tests/unit/net-err-strategy-rows.test.mjs",
         "tests/unit/net-grid-separation.test.mjs",
         "tests/unit/net-ice-fetch-checks.test.mjs",

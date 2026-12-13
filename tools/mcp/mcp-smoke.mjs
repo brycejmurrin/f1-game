@@ -128,7 +128,13 @@ export function handshake(step, { timeoutMs = 45000 } = {}) {
     };
     const timer = setTimeout(() => finish({ pass: false, why: `no tools/list answer in ${timeoutMs} ms${initialized ? " (initialize answered)" : ""}` }), timeoutMs);
     child.on("error", (e) => finish({ pass: false, why: `spawn failed: ${e.message}` }));
-    child.on("exit", (code, signal) => finish({ pass: false, why: `exited ${code ?? signal} before tools/list answered${initialized ? " (initialize answered)" : ""}` }));
+    // 'exit' can land before the stderr pipe drains: wait for 'close' (all stdio read) so the row carries the cause,
+    // bounded so a grandchild that still holds the pipes cannot turn an exit into a timeout (#11517 m3).
+    child.on("exit", (code, signal) => {
+      const exited = () => finish({ pass: false, why: `exited ${code ?? signal} before tools/list answered${initialized ? " (initialize answered)" : ""}` });
+      child.once("close", exited);
+      setTimeout(exited, 500).unref();
+    });
     child.stderr.on("data", (c) => { stderr = (stderr + c).slice(-8000); });
     child.stdin.on("error", () => { /* EPIPE: the exit handler reports it */ });
     child.stdout.on("data", (c) => {
@@ -282,6 +288,16 @@ export function judgeReal(body, status) {
   return { pass: false, why: "ok:true but out:null and no result keys" };
 }
 
+/** The apex-tools catalog from a `list-tools` spawn, or a failure row that keeps its exit status and stderr. */
+export function catalogOf(lt) {
+  let catalog = null, parseError = null;
+  try { catalog = JSON.parse(lt?.stdout ?? ""); } catch (e) { parseError = e.message; }
+  if (lt?.status === 0 && Array.isArray(catalog)) return { catalog };
+  const status = lt?.error ? `${lt.error.code || lt.error.message}` : lt?.status === null ? `signal ${lt?.signal ?? "?"}` : `exit ${lt?.status}`;
+  const why = `apex-tools-mcp list-tools ${status}: ${Array.isArray(catalog) ? "non-zero exit" : parseError ? `unparseable catalog (${parseError})` : "no catalog array"}`;
+  return { row: { tool: "list-tools", pass: false, why, status: lt?.status ?? null, stdout: String(lt?.stdout || "").slice(-2000), stderr: String(lt?.stderr || lt?.error?.message || "").slice(-2000) } };
+}
+
 function realRun(argv) {
   const selection = argv.find(a => a.startsWith("--only="));
   const only = selection === undefined ? null : selection.slice(7).split(",").filter(Boolean);
@@ -290,8 +306,17 @@ function realRun(argv) {
   if (!Number.isInteger(timeoutS) || timeoutS < 1 || timeoutS > 3600) { process.stderr.write("mcp-smoke: --timeout must be an integer from 1 to 3600 seconds\n"); return 2; }
   const mcp = path.join(ROOT, "tools/mcp/apex-tools-mcp.mjs");
   const lt = spawnSync(process.execPath, [mcp, "list-tools"], { encoding: "utf8", cwd: ROOT, timeout: 20000, maxBuffer: 16e6 });
+  const listed = catalogOf(lt);
+  if (listed.row) {
+    process.stdout.write(`FAIL list-tools  ${listed.row.why}\n${listed.row.stderr ? `stderr: ${listed.row.stderr.trim().split("\n").slice(-5).join("\nstderr: ")}\n` : ""}`);
+    if (!argv.includes("--no-write")) {
+      fs.mkdirSync(path.dirname(OUT), { recursive: true });
+      fs.writeFileSync(OUT.replace(/\.json$/, "-real.json"), JSON.stringify({ ok: false, rows: [listed.row] }, null, 2) + "\n");
+    }
+    return 2;
+  }
   let calls;
-  try { calls = realCalls(JSON.parse(lt.stdout), { only, browser: argv.includes("--browser") }); }
+  try { calls = realCalls(listed.catalog, { only, browser: argv.includes("--browser") }); }
   catch (e) { process.stderr.write(`mcp-smoke --real: ${e.message}\n`); return 2; }
   const rows = [];
   if (argv.includes("--browser")) {
@@ -410,10 +435,13 @@ async function main(argv) {
   report.ok = verdict.ok;
   report.failures = verdict.failures;
   const blocked = report.launch.filter((row) => row.blocked);
+  // Not failures, but a reader of the JSON must see them: a blocked launch and a missing chrome-devtools clone.
+  for (const row of blocked) warnings.push(`launch ${row.server} not exercised: ${row.blocked} (${row.why})`);
+  if (!clone.present) warnings.push(`chrome-devtools clone missing (${path.relative(ROOT, clone.bin)}); its launch line falls back to npx`);
 
+  report.out = path.relative(ROOT, OUT);   // set before the write so the file names itself too (#11517 m3)
   fs.mkdirSync(path.dirname(OUT), { recursive: true });
   fs.writeFileSync(OUT, JSON.stringify(report, null, 2) + "\n");
-  report.out = "artifacts/logs/mcp-smoke.json";
 
   if (jsonOnly) {
     process.stdout.write(JSON.stringify(report, null, 2) + "\n");

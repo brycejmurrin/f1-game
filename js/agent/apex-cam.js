@@ -55,8 +55,9 @@ previewCam(mode, frac = 0, speed = 60, lat = 0) {
     if (!G.track) return false;
     const m = String(mode).toLowerCase();
     if (!CAM_MODES.some((c) => c.id === m)) return false;
-    if (!Number.isFinite(+frac) || frac === null) return badFrac("previewCam", "frac");   // a NaN frac wrote a NaN G.dbgCam (#10714)
-    if (!Number.isFinite(+lat) || lat === null || !Number.isFinite(+speed) || speed === null) return { ok: false, error: "bad_argument", message: "previewCam(): speed and lat must be finite numbers", fix: "pass e.g. previewCam(\"chase\", 0.45, 60, 0)" };
+    const bad = (v) => !Number.isFinite(+v) || v === null || v === "";   // +"" is 0: "" previewed lap 0 / 0 km/h (#11521)
+    if (bad(frac)) return badFrac("previewCam", "frac");   // a NaN frac wrote a NaN G.dbgCam (#10714)
+    if (bad(lat) || bad(speed)) return { ok: false, error: "bad_argument", message: "previewCam(): speed and lat must be finite numbers", fix: "pass e.g. previewCam(\"chase\", 0.45, 60, 0)" };
     const s = (((frac % 1) + 1) % 1) * G.track.total;
     // Pass a CAR POSE, exactly as render() and snapGameCam() do. Without one the
     // chase/onboard rigs silently fall back to their ROAD-FRAME branch — a
@@ -269,19 +270,23 @@ orbit(f, az = 35, el = 18, dist = 30, h = 1.5, opts = {}) {
     return { eye, target: [cx, cy, cz], fov };
   },
 studio(arg = true) {
-    if (arg === false || arg === 0) {
-      if (G._studioRig && G._studioRig._ambStash) {   // restore the session ambient
-        G.frame.ambientSky = G._studioRig._ambStash[0];
-        G.frame.ambientGround = G._studioRig._ambStash[1];
+    // Restore the session ambient only while the frame still holds the arrays
+    // the rig wrote: a track load, lighting preset or settings change since
+    // arming replaced them, and the stash is the OLD ambient (#11521).
+    const unstash = () => {
+      const r = G._studioRig, st = r && r._ambStash;
+      if (st && G.frame && G.frame.ambientSky === st[2] && G.frame.ambientGround === st[3]) {
+        G.frame.ambientSky = st[0];
+        G.frame.ambientGround = st[1];
       }
+    };
+    if (arg === false || arg === 0) {
+      unstash();
       G._studioRig = null;
       return false;
     }
     const o = typeof arg === "object" && arg ? arg : {};
-    if (G._studioRig && G._studioRig._ambStash) {     // re-config: restore before re-stash
-      G.frame.ambientSky = G._studioRig._ambStash[0];
-      G.frame.ambientGround = G._studioRig._ambStash[1];
-    }
+    unstash();                                        // re-config: restore before re-stash
     G._studioRig = {
       n: o.n || 6, dist: o.dist || 7, h: o.h != null ? o.h : 4.5,
       intensity: o.intensity != null ? o.intensity : 1.6,
@@ -290,10 +295,12 @@ studio(arg = true) {
     };
     const f = G._studioRig.fill;
     if (f > 0) {
-      G._studioRig._ambStash = [G.frame.ambientSky, G.frame.ambientGround];
       const mixv = (a, b) => [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
-      G.frame.ambientSky = mixv(G.frame.ambientSky || [0, 0, 0], [0.30, 0.31, 0.35]);
-      G.frame.ambientGround = mixv(G.frame.ambientGround || [0, 0, 0], [0.20, 0.19, 0.18]);
+      const sky = mixv(G.frame.ambientSky || [0, 0, 0], [0.30, 0.31, 0.35]);
+      const gnd = mixv(G.frame.ambientGround || [0, 0, 0], [0.20, 0.19, 0.18]);
+      G._studioRig._ambStash = [G.frame.ambientSky, G.frame.ambientGround, sky, gnd];   // [session…, written…]
+      G.frame.ambientSky = sky;
+      G.frame.ambientGround = gnd;
     }
     return G._studioRig;
   },
@@ -435,6 +442,7 @@ roadside(f, side = 1, dist = 10, h = 2.5, opts = {}) {
     const isTaken = (si) => taken.some((s) => s.team === t.id && s.driver === si);
     let seat = wantSeat != null ? wantSeat : 0;
     if (wantSeat == null) while (seat < t.drivers.length - 1 && isTaken(seat)) seat++;
+    if (isTaken(seat)) return { ok: false, error: "seat_taken", id, seat };   // every seat (or the one asked for) is a peer's (#11521)
     G.teamIdx = i;
     G.driverIdx = seat;
     G.store.set("team", i);

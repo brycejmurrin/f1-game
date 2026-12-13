@@ -26,17 +26,30 @@ import { fileURLToPath } from "node:url";
 import { launchChromium, shutdown, startStaticServer } from "../lib/harness.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
 
-const USAGE = "Usage: node tools/net/rtc-e2e-room.mjs [--peers=N] [--relay=ws://..|--relays=a,b] [--delay=SECONDS]\nRoom-code path end to end against tools/net/nostr-local.cjs; launches Chromium.";
+const USAGE = "Usage: node tools/net/rtc-e2e-room.mjs [--peers=N] [--relay=ws://..|--relays=a,b] [--delay=SECONDS] [--dry-run]\nRoom-code path end to end against tools/net/nostr-local.cjs; launches Chromium.\n  --peers is an integer 2-4 (default 2); --delay is seconds >= 0 (default 0);\n  --dry-run prints the parsed flags as JSON and exits before any server or browser starts.\nNot for subagents (AGENTS.md rule 10).";
 exitIfHelp(process.argv.slice(2), USAGE);
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 
 const PORT = 4474;
+// One team per page; more peers than teams would boot a page with no team.
+const teams = [1, 3, 6, 7];
+const usageExit = (why) => { console.error(`rtc-e2e-room: ${why}\n${USAGE}`); process.exit(2); };
+// The value after the FIRST "=" only: a relay URL may carry its own "=" (a
+// query string), and split("=")[1] used to cut it off there (#11502).
+const flagValue = (name, dflt) => {
+  const a = process.argv.find((x) => x.startsWith(name + "="));
+  return a === undefined ? dflt : a.slice(name.length + 1);
+};
 // --relays=a,b,c — MULTIPLE relays, which is what reality is. The same Nostr
 // event arrives once per connected relay, so a single-relay test cannot see
 // any bug of the form "handled the same message twice" — and that is exactly
 // the class of bug a real console produced (setRemoteDescription: stable).
-const RELAY = ((process.argv.find((a) => a.startsWith("--relays=")) || process.argv.find((a) => a.startsWith("--relay=")) || "--relay=ws://127.0.0.1:7448").split("=")[1]);
-const PEERS = Number((process.argv.find((a) => a.startsWith("--peers=")) || "--peers=2").slice(8));
+const RELAY = flagValue("--relays", flagValue("--relay", "ws://127.0.0.1:7448"));
+if (!RELAY) usageExit("--relay/--relays needs a value");
+const peersRaw = flagValue("--peers", "2");
+const PEERS = /^\d+$/.test(peersRaw) ? Number(peersRaw) : NaN;
+// --peers=abc used to boot zero pages, then throw on pages[0] being undefined.
+if (!(PEERS >= 2 && PEERS <= teams.length)) usageExit(`--peers must be an integer 2-${teams.length}, got ${JSON.stringify(peersRaw)}`);
 // --delay=SECONDS — how long the host sits on its offer before a guest answers.
 //
 // THE DIFFERENCE THIS HARNESS COULD NOT SEE. It has always joined within a
@@ -45,7 +58,19 @@ const PEERS = Number((process.argv.find((a) => a.startsWith("--peers=")) || "--p
 // minute for it. An invite link pasted straight across connects in ~6 s on the
 // same hardware where a room code fails, and elapsed time is the only
 // difference left between them that this harness does not model.
-const DELAY_S = Number((process.argv.find((a) => a.startsWith("--delay=")) || "--delay=0").split("=")[1]);
+const delayRaw = flagValue("--delay", "0");
+const DELAY_S = delayRaw.trim() === "" ? NaN : Number(delayRaw);
+if (!(Number.isFinite(DELAY_S) && DELAY_S >= 0)) usageExit(`--delay must be a number of seconds >= 0, got ${JSON.stringify(delayRaw)}`);
+if (process.argv.includes("--dry-run")) {
+  console.log(JSON.stringify({ relay: RELAY, peers: PEERS, delay: DELAY_S }));
+  process.exit(0);
+}
+// Refuse BEFORE starting the static server: launchChromium refuses under
+// APEX_SUBAGENT too, but only after the server was already up (#5712, #11502).
+if (process.env.APEX_SUBAGENT) {
+  console.error("a subagent never starts a browser (AGENTS.md rule 10; APEX_SUBAGENT is set): report rtc-e2e-room as NOT RUN.");
+  process.exit(1);
+}
 
 const alive = async () => {
   try { return (await fetch(`http://127.0.0.1:${PORT}/version.json`)).ok; } catch (e) { return false; }
@@ -91,7 +116,6 @@ const mk = async (name, teamIdx) => {
   return p;
 };
 
-const teams = [1, 3, 6, 7];
 const pages = [];
 for (let i = 0; i < PEERS; i++) pages.push(await mk("P" + (i + 1), teams[i]));
 log(el(), PEERS + " pages booted");

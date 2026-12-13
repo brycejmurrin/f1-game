@@ -56,10 +56,12 @@ test("parseArgs requires an issue and a clean repo", () => {
 test("watch: GETs only, ETag 304s, exits on the awaited reply, token never logged", async () => {
   const calls = [], lines = [];
   let t = Date.parse("2026-11-25T12:00:00Z");
+  const hello = C(10, fence({ hello: true, facts: { sha: "f00" } }));
   const pages = [
-    { status: 200, headers: hdrs({ etag: '"e1"', "x-ratelimit-remaining": 4000 }), json: async () => [C(10, fence({ hello: true, facts: { sha: "f00" } }))] },
+    { status: 200, headers: hdrs({ etag: '"e0"', "x-ratelimit-remaining": 4000 }), json: async () => [hello] },
+    { status: 200, headers: hdrs({ etag: '"e1"', "x-ratelimit-remaining": 4000 }), json: async () => [hello] },
     { status: 304, headers: hdrs({ "x-ratelimit-remaining": 4000 }) },
-    { status: 200, headers: hdrs({ etag: '"e2"', "x-ratelimit-remaining": 3999 }), json: async () => [C(10, fence({ hello: true })), C(12, fence({ re: 11, cmd: "frames", ok: true }), "2026-11-25T12:00:30Z")] },
+    { status: 200, headers: hdrs({ etag: '"e2"', "x-ratelimit-remaining": 3999 }), json: async () => [hello, C(12, fence({ re: 11, cmd: "frames", ok: true }), "2026-11-25T12:00:30Z")] },
   ];
   const io = {
     token: TOKEN,
@@ -69,17 +71,37 @@ test("watch: GETs only, ETag 304s, exits on the awaited reply, token never logge
   };
   const why = await watch(parseArgs(["--issue", "6600", "--exit-on", "11"]), io);
   assert.equal(why, "exit-on");
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 4);
+  const base = "https://api.github.com/repos/brycejmurrin/f1-game/issues/6600/comments?per_page=100&since=";
   for (const c of calls) {
     assert.equal(c.opts.method, "GET", "never posts");
-    assert.equal(c.url, calls[0].url, "one fixed URL: the token is never in it (pinned exactly below)");
     assert.equal(c.opts.headers.Authorization, "Bearer " + TOKEN);
   }
-  assert.equal(calls[0].opts.headers["If-None-Match"], undefined);
-  assert.equal(calls[1].opts.headers["If-None-Match"], '"e1"');
-  assert.equal(calls[0].url, "https://api.github.com/repos/brycejmurrin/f1-game/issues/6600/comments?per_page=100&since=2026-11-25T12%3A00%3A00Z");
+  assert.equal(calls[0].url, base + "2026-11-25T12%3A00%3A00Z");
+  assert.equal(calls[1].url, base + "2026-11-25T12%3A00%3A10Z", "since advances to the newest comment seen");
+  assert.equal(calls[1].opts.headers["If-None-Match"], undefined, "a new since is a new URL: no stale ETag");
+  assert.equal(calls[2].url, calls[1].url);
+  assert.equal(calls[2].opts.headers["If-None-Match"], '"e1"');
   assert.equal(lines.filter((l) => /^(hello|result) /.test(l)).length, 2, "hello once, then the result");
   assert.ok(lines.every((l) => !l.includes(TOKEN)));
+});
+
+test("watch: 150 comments over two since= pages find the reply on page 2 (#11518)", async () => {
+  let t = Date.parse("2026-11-25T12:00:00Z");
+  const noise = Array.from({ length: 149 }, (_, i) => C(1000 + i, "chatter", `2026-11-25T12:00:${String(10 + (i % 40)).padStart(2, "0")}Z`, "NONE"));
+  const all = [...noise, C(5000, fence({ re: 11, cmd: "frames", ok: true }), "2026-11-25T12:00:55Z")];
+  const calls = [], lines = [];
+  const fetch = async (url, opts) => {
+    calls.push(url);
+    const page = Number(new URL(url).searchParams.get("page") || 1);
+    return { status: 200, headers: hdrs(), json: async () => all.slice((page - 1) * 100, page * 100) };
+  };
+  const why = await watch(parseArgs(["--issue", "6600", "--exit-on", "11"]), {
+    token: TOKEN, fetch, out: (s) => lines.push(s), err() {}, sleep: async (ms) => { t += ms; }, now: () => t, maxPolls: 3,
+  });
+  assert.equal(why, "exit-on");
+  assert.deepEqual(calls.map((u) => new URL(u).searchParams.get("page")), [null, "2"]);
+  assert.equal(lines[0].split(" {")[0], "result id=5000 re=11 cmd=frames ok=true");
 });
 
 test("watch stops on 401 and on its time budget", async () => {

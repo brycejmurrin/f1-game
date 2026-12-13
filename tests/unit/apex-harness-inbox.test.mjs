@@ -48,6 +48,45 @@ console.log(JSON.stringify(pages[args.at(-1)]));
     from: "claude:session-1", to: "codex", kind: "ASK", reference: 42, message: "Please check the change." }]);
 });
 
+/** PATH holds only `bin` for the test: no gh, and only the curl a test writes there. */
+function onlyBin(t, prefix) {
+  const bin = mkTmpDir(prefix);
+  const priorPath = process.env.PATH;
+  process.env.PATH = bin;
+  t.after(() => {
+    if (priorPath === undefined) delete process.env.PATH;
+    else process.env.PATH = priorPath;
+  });
+  return bin;
+}
+
+test("the curl fallback reads an oversized comments page and trims each body like the gh jq (#11518)", async (t) => {
+  const bin = onlyBin(t, "inbox-curl-oversized-");
+  // 40 raw comments of 64 KiB each (~2.6 MB) exceed the inbox's 2 MiB gh bound before any trim.
+  writeFileSync(path.join(bin, "curl"), `#!${process.execPath}
+const url = process.argv.at(-1);
+const fence = ["\`\`\`bus", "FROM: claude:session-1", "TO: codex", "KIND: ASK", "RE: #42", "\`\`\`"].join("\\n");
+if (!url.endsWith("per_page=50&page=1")) { process.stdout.write("[]"); process.exit(0); }
+const rows = Array.from({ length: 40 }, (_, i) => ({ id: i + 1, html_url: "${issueUrl}#issuecomment-" + (i + 1),
+  created_at: "2026-12-07T12:00:00Z", author_association: "OWNER", reactions: { total_count: 0 },
+  body: i === 0 ? fence + "\\nPlease check the change." : "x".repeat(64 * 1024) }));
+process.stdout.write(JSON.stringify(rows));
+`, { mode: 0o755 });
+  const result = await readHarnessInbox({ recipient: "codex" }, { origin });
+  assert.equal(result.ok, true, JSON.stringify(result).slice(0, 300));
+  assert.deepEqual(result.items.map(({ id, message }) => ({ id, message })), [{ id: 1, message: "Please check the change." }]);
+  assert.ok(result.malformed.length > 0);
+  assert.ok(result.malformed.every(row => row.reason === "invalid_body"), "each 64 KiB body arrives cut to 4097 chars");
+});
+
+test("a host with neither gh nor curl names both in the ENOENT text (#11518)", async (t) => {
+  onlyBin(t, "issue-no-cli-");
+  const result = await readHarnessIssue({ issueNumber: 8679 }, { origin });
+  assert.equal(result.ok, false);
+  assert.equal(result.error, "cli_unavailable");
+  assert.equal(result.message, "Neither the GitHub CLI nor curl is on the MCP host. Install either one.");
+});
+
 test("inbox advances across filtered pages and resumes by comment ID after appends and deletions", async () => {
   const rows = [comment(11, message({ to: "grok" })), comment(13, message()),
     comment(14, message({ to: "all", kind: "REPORT" }))];

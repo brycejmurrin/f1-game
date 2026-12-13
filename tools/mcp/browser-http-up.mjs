@@ -21,7 +21,7 @@
  */
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../lib/is-main.mjs";
@@ -134,15 +134,17 @@ export async function ensureCloudflared({ file = CLOUDFLARED, pin = CLOUDFLARED_
   return file;
 }
 
-function detach(cmd, args, env, log) {
-  mkdirSync(DIR, { recursive: true });
-  const out = log ? openSync(log, "a") : "ignore";
-  const child = spawn(cmd, args, {
-    cwd: ROOT,
-    env,
-    detached: true,
-    stdio: ["ignore", out, out],
-  });
+/** Spawn detached with output to `log`; the child holds its own copy of the fd, so the parent's copy is closed
+ * right after the spawn call (or its failure) and a repeated start leaks nothing (#11517 m1). */
+export function detach(cmd, args, env, log, { spawnFn = spawn, open = openSync, close = closeSync, dir = DIR, cwd = ROOT } = {}) {
+  mkdirSync(dir, { recursive: true });
+  const out = log ? open(log, "a") : "ignore";
+  let child;
+  try {
+    child = spawnFn(cmd, args, { cwd, env, detached: true, stdio: ["ignore", out, out] });
+  } finally {
+    if (typeof out === "number") { try { close(out); } catch { /* already closed */ } }
+  }
   child.unref();
   return child.pid;
 }

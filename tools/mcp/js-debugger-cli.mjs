@@ -9,14 +9,15 @@ import { isMain } from "../lib/is-main.mjs";
 const print = body => process.stdout.write(JSON.stringify(body, null, 2) + "\n");
 
 /** Live CDP profile smoke against an existing debug-chrome (or --endpoint); no new daemon. */
-async function profileRtc(argv) {
+export async function profileRtc(argv, { Session = DebugSession } = {}) {
   const get = (flag, def) => { const i = argv.indexOf(flag); return i >= 0 && argv[i + 1] ? argv[i + 1] : def; };
   const hitch = argv.includes("--hitch");
   const endpoint = get("--endpoint", runningEndpoint() || "http://127.0.0.1:9222");
   const kind = get("--kind", "cpu");
   const ms = Math.max(100, Math.min(30000, +(get("--ms", "500")) || 500));
   const thresholdMs = Math.max(8, +(get("--threshold-ms", "50")) || 50);
-  const session = new DebugSession();
+  const session = new Session();
+  let body;
   try {
     const { targets } = await session.listTargets(endpoint);
     const want = get("--target", null);
@@ -30,14 +31,15 @@ async function profileRtc(argv) {
       await new Promise(r => setTimeout(r, ms));
       result = await session.profileControl({ action: "stop", kind, thresholdMs, top: 15 });
     }
-    print({ ok: true, target: { id: target.id, url: target.url }, ...result });
+    body = { ok: true, target: { id: target.id, url: target.url }, ...result };
     await session.detach();
-    return 0;
   } catch (e) {
-    try { await session.detach(); } catch { /* ignore */ }
-    print({ ok: false, error: String(e.message || e).slice(0, 2000) });
-    return 1;
+    // One final JSON object: a failed detach after a good profile reports that failure, never a second line.
+    if (!body) try { await session.detach(); } catch { /* ignore */ }
+    body = { ok: false, error: String(e.message || e).slice(0, 2000) };
   }
+  print(body);
+  return body.ok ? 0 : 1;
 }
 
 async function main(args = process.argv.slice(2)) {
