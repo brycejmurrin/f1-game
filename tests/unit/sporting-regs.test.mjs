@@ -423,7 +423,7 @@ test("game.js hands the pass watch its stricken-car predicate", () => {
   assert.match(src, /JumpStartPenalty\.create\(G/);
   const jmp = readFileSync(join(ROOT, "js/race/jump-start-penalty.js"), "utf8");
   assert.match(jmp, /SportingRegs\.jumpStartEarlyThrottle/);
-  assert.match(jmp, /announce\("\+5s FALSE START"/);
+  assert.match(jmp, /announce\("\+" \+ penS \+ "s FALSE START"/);   // the seconds come from JUMP_START_PEN_S (#11698)
 });
 
 test("a passed car that then pits or takes the flag drops the standing debt: no penalty", () => {

@@ -28,7 +28,7 @@ const QualiNet = (function () {
     let qualiPeers = new Map();
     // driverId -> {t, frac, at} — lap IN PROGRESS only; never mixed into classification.
     let qualiLive = new Map();
-    let qualiLiveAt = 0;
+    let qualiLiveAt = -Infinity;
     let qualiNetDone = null;
     let qualiHadRivals = false;
     let settledLap = null;
@@ -38,6 +38,7 @@ const QualiNet = (function () {
 
     function gateReset() {
       gateSince = null; gateTimedOut = false;
+      qualiLiveAt = -Infinity;
       if (gateTimer != null) { clearTimer(gateTimer); gateTimer = null; }
     }
 
@@ -63,7 +64,7 @@ const QualiNet = (function () {
     function reportLive(driverId, t, frac) {
       const netPlay = getNetPlay();
       const netLobby = getNetLobby();
-      const now = performance.now();
+      const now = clock();
       if (now - qualiLiveAt < 400) return false;
       qualiLiveAt = now;
       return sendReport(netPlay, netLobby, "reportQualiLive", driverId, t, frac);

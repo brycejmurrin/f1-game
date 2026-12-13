@@ -37,11 +37,12 @@ var JumpStartPenalty = (function () {
     function fine(c) {
       if (!c || c.jumpStartFined || c.retired || c.finished || !standingRace()) return;
       c.jumpStartFined = true;
-      SportingRegs.addPenalty(c, "false-start", SportingRegs.JUMP_START_PEN_S, SportingRegs.JUMP_START_WHY);
-      Log[c.isPlayer ? "info" : "debug"]("game", "Jump start car=" + c.code + " +5s total=" + c.penalty + "s");
+      const penS = SportingRegs.JUMP_START_PEN_S;
+      SportingRegs.addPenalty(c, "false-start", penS, SportingRegs.JUMP_START_WHY);
+      Log[c.isPlayer ? "info" : "debug"]("game", "Jump start car=" + c.code + " +" + penS + "s total=" + c.penalty + "s");
       if (!c.isPlayer) return;
       G.resultT = 0;
-      G.announce("+5s FALSE START", 2.5, "penalty-hit");
+      G.announce("+" + penS + "s FALSE START", 2.5, "penalty-hit");
       if (soundOn()) GameAudio.penalty();
     }
 

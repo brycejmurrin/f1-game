@@ -129,6 +129,15 @@ const DataTabUtils = (function () {
   const LOCKOUT_MSG = "OpenF1's free feed pauses from 30 minutes before a session until 30 minutes after it ends. " +
     "Sessions already loaded on this device still open; live timing returns after the session.";
 
+  // OpenF1's feed starts in 2023. One season list, newest first, for the session picker and
+  // EXPORT (#11694 S3). Per call, not at boot: a tab left open across New Year rolls over.
+  const OPENF1_FIRST_YEAR = 2023;
+  function openf1Years() {
+    const out = [];
+    for (let y = Math.max(new Date().getFullYear(), OPENF1_FIRST_YEAR); y >= OPENF1_FIRST_YEAR; y--) out.push(y);
+    return out;
+  }
+
   // THE HUB'S DOM HELPERS (#7932 member 1, moved from hub.js). Dom.el resolves per call: Dom
   // (js/ui/dom.js) is in the eager shell, and test harnesses that never paint need no stub.
   function clear(node) {
@@ -175,7 +184,7 @@ const DataTabUtils = (function () {
     return w;
   }
 
-  return { findTeam, cssColor, textColorOn, driverColor, teamShade, countsByDriver, saveBlob, driverIndex, driverLabel, canvasRatio, staleTracker, LIVE_PAD_MS, RACE_MS, sessionSuffix, liveLockout, LOCKOUT_TITLE, LOCKOUT_MSG,
+  return { findTeam, cssColor, textColorOn, driverColor, teamShade, countsByDriver, saveBlob, driverIndex, driverLabel, canvasRatio, staleTracker, LIVE_PAD_MS, RACE_MS, sessionSuffix, liveLockout, LOCKOUT_TITLE, LOCKOUT_MSG, openf1Years,
     clear, fmtDateTime, teamChip, spinner, lockoutBlock };
 })();
 Object.freeze(DataTabUtils);

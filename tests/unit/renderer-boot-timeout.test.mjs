@@ -242,7 +242,7 @@ test("known asynchronous GPU failure gets one compatibility card with explicit g
     getElementById: (id) => byId.get(id) || null,
     createElement(tag) {
       const el = { tagName: tag.toUpperCase(), style: {}, dataset: {}, children: [], hidden: false,
-        classList: { add() {}, remove() {} }, setAttribute(k, v) { this[k] = v; },
+        classList: { add() {}, remove() {} }, setAttribute(k, v) { this[k] = v; }, hasAttribute(k) { return k in this; },
         appendChild: append, focus() { focused = this; },
         showPopover() { this.popped = true; layers.push(this); }, hidePopover() { this.popped = false; },
         matches(selector) { return selector === ":popover-open" && !!this.popped; } };
@@ -283,7 +283,7 @@ test("known asynchronous GPU failure gets one compatibility card with explicit g
   assert.equal(layers.length, layersBeforeDetails, "DETAILS inside the card does not hide and reshow the popover");
   assert.equal(card.parentNode, modal, "recovery is inside the modal, not inert behind it");
   assert.equal(layers[layers.length - 1], card, "recovery is promoted above a later modal");
-  const otherPopover = doc.createElement("aside"); otherPopover.showPopover();
+  const otherPopover = doc.createElement("aside"); otherPopover.setAttribute("popover", "auto"); otherPopover.showPopover();
   toggleLayer({ target: otherPopover, newState: "open" });
   assert.equal(layers[layers.length - 1], card, "later popovers do not hide recovery");
   modal.open = false; toggleLayer({ target: modal, newState: "closed" });

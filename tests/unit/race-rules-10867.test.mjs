@@ -23,7 +23,7 @@ import { loadJs } from "../../tools/lib/game-vm.cjs";
 
 const runFile = (ctx, rel) => loadJs(ctx, rel, { constToVar: true });
 
-function bootJump({ auto = false, pedal = 1 } = {}) {
+function bootJump({ auto = false, pedal = 1, penS = null } = {}) {
   const ctx = vm.createContext({
     Math, Number, Object, isFinite,
     Input: { throttleLevel: () => pedal },
@@ -31,16 +31,18 @@ function bootJump({ auto = false, pedal = 1 } = {}) {
   });
   seedLog(ctx);
   runFile(ctx, "js/race/sporting-regs.js");
+  if (penS != null) ctx.SportingRegs = Object.freeze({ ...ctx.SportingRegs, JUMP_START_PEN_S: penS });
   runFile(ctx, "js/race/jump-start-penalty.js");
+  const announced = [];
   const G = {
     session: "race", practice: false, track: {}, raceT: 0.05, resultT: 1,
-    vTop: () => 90, announce() { return true; },
+    vTop: () => 90, announce(text) { announced.push(text); return true; },
   };
   const jsp = vm.runInContext("JumpStartPenalty", ctx).create(G, {
     autoThrottle: () => auto, inputOf: (c) => c._inp || null, launchT0: () => 0,
     soundOn: () => false, isQuali: () => false, isTimeTrial: () => false,
   });
-  return { jsp };
+  return { jsp, announced };
 }
 
 test("G017: a remote human is not fined from the host's pedal or auto-throttle", () => {
@@ -190,4 +192,12 @@ test("G115: an AI still rolling backwards is handed back at 0, a human at the re
   const nH = runToHandback(human.sim, human.cars);
   assert.ok(nH >= 170, `the window closed on a backward roll, not a settle (${nH} steps)`);
   assert.equal(human.cars[0].speed, -5, "a human keeps the reverse crawl (REVERSE_MAX)");
+});
+
+test("#11698 R2: the false-start banner reads the regs' penalty, not a hardcoded +5s", () => {
+  const me = { human: true, local: true, isPlayer: true, code: "ME", speed: 0, penalty: 0 };
+  const { jsp, announced } = bootJump({ auto: false, pedal: 1, penS: 10 });
+  jsp.tickAtGreen(me);
+  assert.equal(me.penalty, 10, "the stubbed JUMP_START_PEN_S is the fine");
+  assert.deepEqual(announced, ["+10s FALSE START"], "the banner names the same seconds the fine charged");
 });

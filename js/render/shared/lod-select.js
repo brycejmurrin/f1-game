@@ -33,9 +33,8 @@ var LodSelect = (function () {
   function pxAt(r, d, hPx = REF.hPx, tanHalf = REF.tanHalf) {
     return r * hPx / (2 * tanHalf * Math.max(1e-3, d));
   }
-  /** The px threshold a metre cut of radius r becomes at the reference view (and metresAt inverts it). */
+  /** The px threshold a metre cut of radius r becomes at the reference view. */
   function fromMetres(r, m) { return pxAt(r, m); }
-  function metresAt(r, px) { return r * REF.hPx / (2 * REF.tanHalf * px); }
 
   /** Index of the band px selects (bands finest first); prev (-1: none) holds it within ±10 %. */
   function bandIndex(bands, px, prev = -1) {
@@ -195,5 +194,5 @@ var LodSelect = (function () {
     return view;
   }
 
-  return Object.freeze({ REF, pxAt, fromMetres, metresAt, bandIndex, select, reach, histogram, KINDS, attach, attachOpts, viewOf, forView });
+  return Object.freeze({ REF, pxAt, fromMetres, bandIndex, select, reach, histogram, KINDS, attach, attachOpts, viewOf, forView });
 })();

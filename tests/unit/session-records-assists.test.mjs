@@ -27,7 +27,7 @@ function load() {
   // game.js recordControls, through the same SessionPhys.controls seam
   G.recordControls = () => ctx.SessionPhys.controls({ autoThrottle: false, gearsManual: false, steerMode: "keys", aero: "auto" });
   const rec = vm.runInContext("SessionRecords.create(G)", ctx);
-  return { G, rec, announced, set: (o) => { if ("level" in o) level = o.level; if ("wheel" in o) wheel = o.wheel; if ("wind" in o) wind = o.wind; },
+  return { G, ctx, rec, announced, set: (o) => { if ("level" in o) level = o.level; if ("wheel" in o) wheel = o.wheel; if ("wind" in o) wind = o.wind; },
     get: () => ({ level, wheel }), setDaily: (d) => { daily = d; } };
 }
 
@@ -73,4 +73,27 @@ test("#5895: WIND OFF is its own record/ghost class; the default REAL leaves the
   assert.equal(JSON.parse(calm).wind, "off");
   h.set({ wind: "real" });
   assert.equal(h.rec.current(), real);
+});
+
+test("#11701: a mid-lap store revision with a changed key spoils the lap through sample and sampleInput", () => {
+  for (const entry of ["sample", "sampleInput"]) {
+    const h = load();
+    const recorded = [];
+    const ghost = { setTrack() {}, bestTime: () => Infinity };
+    Object.assign(h.ctx.Ghost, ghost, { record: (...a) => recorded.push(a) });
+    h.ctx.InputGhost = { ...ghost, record: (i) => recorded.push(i), startLap() {} };
+    h.ctx.GameStore = { ttBoard: () => [] };
+    h.rec.begin();
+    const car = { lapTime: 1, s: 10, x: 0 };
+    h.rec[entry](car, { steer: 0 });
+    const before = recorded.length;
+    assert.ok(before > 0, entry + ": an unspoiled lap records");
+    h.G.store.rev++;
+    h.rec[entry](car, { steer: 0 });
+    assert.equal(recorded.length, 2 * before, entry + ": same key after a revision still records");
+    h.set({ level: 8 });   // a settings write that changes the key
+    h.G.store.rev++;
+    h.rec[entry](car, { steer: 0 });
+    assert.equal(recorded.length, 2 * before, entry + ": a changed key spoils the lap — nothing more is recorded");
+  }
 });

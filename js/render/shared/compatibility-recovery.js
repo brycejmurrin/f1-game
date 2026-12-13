@@ -27,11 +27,16 @@ const GfxRecovery = (() => {
       typeof ApexClipboard !== "undefined" && ApexClipboard.write ? ApexClipboard.write(value) : Promise.resolve(false));
     let card = null, counter = null, details = null, copyStatus = null;
     let occurrences = 0, reason = "", lastKind = "", dismissed = false;
-    let snapshot = null;
+    let snapshot = null, lastRaise = null;
 
     function insideCard(node) {
       for (let n = node; n; n = n.parentNode) if (n === card) return true;
       return false;
+    }
+    // Only a dialog or popover can cover the card; a <details> must not re-raise it.
+    function isLayer(node) {
+      return !!node && (node.tagName === "DIALOG" ||
+        (typeof node.hasAttribute === "function" && node.hasAttribute("popover")));
     }
     function raiseCard(opening) {
       if (!card || dismissed) return;
@@ -47,8 +52,13 @@ const GfxRecovery = (() => {
         const dialogs = doc.querySelectorAll("dialog[open]");
         if (dialogs.length) host = dialogs[dialogs.length - 1];
       }
+      // A dialog open fires toggle AND the observer: raise once per opener.
+      let shown = false;
+      try { shown = !!(card.matches && card.matches(":popover-open")); } catch (_) { /* no Popover API */ }
+      if (shown && card.parentNode === host && (opening || null) === lastRaise) return;
+      lastRaise = opening || null;
       try {
-        if (card.hidePopover && card.matches && card.matches(":popover-open")) card.hidePopover();
+        if (card.hidePopover && shown) card.hidePopover();
         if (card.parentNode !== host) host.appendChild(card);
         if (card.showPopover) card.showPopover();
       } catch (_) { /* older browsers still get a card inside their modal */ }
@@ -58,13 +68,14 @@ const GfxRecovery = (() => {
       // dialog implementations. Repeated graphics errors do not raise it.
       // https://developer.mozilla.org/en-US/docs/Web/API/HTMLElement/showPopover
       if (doc.addEventListener) doc.addEventListener("toggle", (event) => {
-        if (event.target === card || insideCard(event.target)) return;
+        if (event.target === card || insideCard(event.target) || !isLayer(event.target)) return;
         raiseCard(event.newState === "open" ? event.target : null);
       }, true);
       if (typeof MutationObserver === "function") {
         const observer = new MutationObserver((records) => {
           for (const record of records) {
-            if (record.target === card || insideCard(record.target) || record.attributeName !== "open") continue;
+            if (record.target === card || insideCard(record.target) || record.attributeName !== "open" ||
+              !isLayer(record.target)) continue;
             raiseCard(record.target.open ? record.target : null);
             break;
           }
