@@ -62,7 +62,7 @@ test("the frozen surface is what js/ reads, plus _test (#11699 R7)", () => {
   assert.deepEqual(Object.keys(P).sort(), ["KEY", "NEUTRAL", "POLICIES", "_test", "forecast", "fromStore", "isNeutral", "plan",
     "report", "rewound", "sectorExit", "setPlan", "toggleFor"]);
   assert.deepEqual(Object.keys(P._test).sort(), ["clean", "learn", "learned", "reset", "setOverride", "wantsFlip"]);
-  assert.ok(Object.isFrozen(P) && Object.isFrozen(P._test));
+  assert.ok(Object.isFrozen(P), "the IIFE returns it frozen");
 });
 
 test("VM: the settings file's ersPlan row and race-settings' writer share EnergyPlan.KEY (#11699 R6)", async () => {

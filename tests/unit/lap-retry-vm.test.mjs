@@ -81,12 +81,12 @@ test("RETRY LAP drops the player's energy-plan stamps once per retry, after the 
   vm.runInContext(readFileSync(new URL("../../js/race/lap-retry.js", import.meta.url), "utf8"), ctx, { filename: absSrc("js/race/lap-retry.js") });
   const player = { id: "p" };
   const G = { timeTrial: true, state: "race", player, cars: [player], track: {}, sectorLast: [] };
-  const lr = ctx.LapRetry.create(G, { flyingStart: { rearm() {} } });
+  const lr = ctx.LapRetry.create(G, { flyingStart: { rearm: () => calls.push("rearm") }, recompute: () => calls.push("recompute") });
   assert.equal(lr.capture(), true);
   for (let i = 1; i <= 2; i++) {
     calls.length = 0;
     assert.equal(lr.retry(), true, "retry " + i);
-    assert.deepEqual(calls, ["restore", player], "retry " + i + ": rewound(player) once, after SimState.restore");
+    assert.deepEqual(calls, ["restore", player, "recompute", "rearm"], "retry " + i + ": rewound(player) once, after the restore and before rearm");
   }
 });
 
