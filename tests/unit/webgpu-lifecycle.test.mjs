@@ -3953,6 +3953,46 @@ test("WGX per-chunk lamp table: freeing a track's meshes rewinds the allocator i
   assert.ok(API.ciCursor < core.CHUNK_IDX_CAP, "no table ever overflowed");
 });
 
+// #11642: the pooled merge run (_mrRun) was closed only on drawChunked's normal exit. A throw from bindLitVerts in
+// the middle of a mesh left it open, and the next drawChunked flushed the PREVIOUS mesh's run into its own pass.
+test("WGX drawChunked: a bindLitVerts throw does not leak the open merge run into the next mesh (#11642)", () => {
+  const ctx = vm.createContext({ window: {}, Float32Array, Uint32Array, Float64Array, Math, WeakMap, Map, Array, Object, Number,
+    GPUBufferUsage: {} });
+  seedLog(ctx);
+  vm.runInContext(FRUSTUM_SOURCE.replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/render/shared/frustum.js") });
+  vm.runInContext(WGX_CHUNKED_SOURCE.replace(/^const\b/gm, "var"), ctx, { filename: absSrc(P.WGX_CHUNKED) });
+  const bound = [];
+  let throwOnce = true;
+  const core = {
+    litPass: { setBindGroup() {} }, litOpts: () => ({ surfaceId: 0 }), allocDrawSlot: () => 0, writeDraw() {}, setPipe() {},
+    litPipeline: () => null, setBG0() {}, activeFrameBG: null, dynOff: [0], DRAW_STRIDE: 256, DRAW_F32_STRIDE: 64,
+    drawBindGroup: null, drawRing: new Float32Array(64 * 8), identInstanceBuf: null, drawGeom() {},
+    bindLitVerts(_pass, vbuf) {
+      if (throwOnce) { throwOnce = false; throw new Error("injected bindLitVerts failure"); }
+      bound.push(vbuf);
+    },
+    // Identity view-projection: every chunk inside the unit cube is visible, so the merge-run path runs.
+    frameViewProj: new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
+    fcPlanes: Array.from({ length: 6 }, () => new Float32Array(4)), fcPlanesIsFrame: false,
+    frameCullDist: 0, frameCullFog: null, frameEye: [0, 0, 0], frameNL: 0, frameLights: null, framePerChunk: 0,
+    LAMP_MASK_ALL: 0xffffff, freeBuf() {},
+  };
+  const API = vm.runInContext("WGXChunked", ctx).init(core);
+  const box = { min: [-0.5, -0.5, -0.5], max: [0.5, 0.5, 0.5] };
+  const ibuf = {};
+  // Two chunks on different vertex buffers: the second flushes the first's run, and that flush throws.
+  const a0 = { vbuf: { id: "a0" } }, a1 = { vbuf: { id: "a1" } };
+  const meshA = { vbuf: a0.vbuf, ibuf, chunks: [
+    { ...box, vbuf: a0.vbuf, count: 3, firstIndex: 0 },
+    { ...box, vbuf: a1.vbuf, count: 3, firstIndex: 3 },
+  ] };
+  assert.throws(() => API.drawChunked(meshA, new Float32Array(16), {}), /injected/);
+  const b = { vbuf: { id: "b" } };
+  const meshB = { vbuf: b.vbuf, ibuf, chunks: [{ ...box, vbuf: b.vbuf, count: 3, firstIndex: 0 }] };
+  API.drawChunked(meshB, new Float32Array(16), {});
+  assert.deepEqual(bound.map((v) => v.id), ["b"], "the next drawChunked draws only its own chunks");
+});
+
 // ── PERF-HUNT-4 lane WGX (hunter C's P2 / P4 / P6) ─────────────────────────────
 
 // P2: the mirror inset used to open a SECOND render pass on the drawable with loadOp "load" after the FXAA /

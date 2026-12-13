@@ -266,6 +266,10 @@ const WGXChunked = (function () {
     function _resetDrawState(model, o) {
       _baseSlot = -1; _lastSlot = -1; _lastM0 = 0; _lastM1 = 0; _boundOff = -1; _pcTpl = -1;
       _baseModel = model; _baseOpts = o;
+      // A throw from core.bindLitVerts / drawGeom mid-loop skips drawChunked's
+      // normal exit, leaving the pooled run open; the next call would flush
+      // the previous mesh's run into its pass (#11642).
+      _mrRun.active = false;
     }
     function _bindOff(slot) {
       const off = slot * core.DRAW_STRIDE;
@@ -557,10 +561,7 @@ const WGXChunked = (function () {
       createChunkedMesh, freeChunkedMesh, drawChunked,
       chunkFirstIndex: _chunkFirstIndex,
       resetLampSeg, bumpLampGen,
-      get lmGen() { return _lmGen[0]; },
-      get lmGenMirror() { return _lmGen[1]; },
       get ciCursor() { return _ciCursor; },
-      get ciSeg() { return _ciSeg; },
     };
   }
 
