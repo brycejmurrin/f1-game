@@ -45,6 +45,13 @@ test("classifyChild: a 429 usage_limit_reached is quota, with its reset", () => 
   assert.equal(c.bucket, "failed");
 });
 
+// #11469 m1: a bare 429 in a summary is a line or issue number, not a quota death; the API's own words still are.
+test("classifyChild: `line 429` in a row summary is not quota; usage_limit_reached is", () => {
+  assert.equal(classifyChild(row("session_line429AA", "FAILED", { task_summary: "fix bug at line 429 of foo.js (#429)" })).cause, "unknown");
+  assert.equal(classifyChild(row("session_quotaRowA", "FAILED", { task_summary: "died: usage_limit_reached" })).cause, "quota");
+  assert.equal(classifyChild(row("session_http429AA", "FAILED", { task_summary: "turn ended on HTTP 429" })).cause, "quota");
+});
+
 test("classifyChild: an idle child whose newest result is a quota error is dead too", () => {
   const c = classifyChild(row("session_idleEEEE", "COMPLETED"), { is_error: true, result: QUOTA_TEXT });
   assert.equal(c.dead, true);
@@ -72,6 +79,12 @@ test("ownerSession pulls the id out of a Hand-off owner value", () => {
   assert.equal(ownerSession("landing claude-cloud:cse_01BEw9UG7X1pKmQr7hkqyiM4 until 2026-12-08T05:00Z"), "cse_01BEw9UG7X1pKmQr7hkqyiM4");
   assert.equal(ownerSession("codex:session_01BEw9UG7X1pKmQr7hkqyiM4"), null);
   assert.equal(ownerSession("-"), null);
+  // #11469 m3: every Claude cloud host spelling (write-guard CLAUDE_SESSION, lease.mjs, ship-pr.mjs) maps to the id.
+  for (const host of ["cloud", "claude", "claude-cloud", "claude-code", "claude-code-cloud", "CLAUDE-CODE"]) {
+    assert.equal(ownerSession(`${host}:session_ABCDEF12`), "session_ABCDEF12", host);
+    assert.equal(ownerSession(`landing ${host}:session_ABCDEF12 until 2026-12-12T23:00Z`), "session_ABCDEF12", host);
+  }
+  assert.equal(ownerSession("session_ABCDEF12"), "session_ABCDEF12");
 });
 
 test("deadOwnedPrs: PARK, RELAUNCH, NONE for land, and live or foreign owners skipped", () => {
@@ -322,6 +335,9 @@ test("recordedSentinels: state.json `sentinel` and the newest block's `sentinel:
   assert.deepEqual([...recordedSentinels({ state: { sentinel: "session_sentState" }, blockText })].sort(), ["session_sentNew1", "session_sentState"]);
   assert.deepEqual([...recordedSentinels({ state: { sentinel: ["session_aaaa01", "bad"] } })], ["session_aaaa01"]);
   assert.deepEqual([...recordedSentinels({})], []);
+  // #11469 m2: a comment saved with CRLF line ends reads the same.
+  const crlf = JSON.stringify([{ body: blk("session_orchNew", "2026-12-08T01:00:00Z", "session_sentCrlf").replace(/\n/g, "\r\n") }]);
+  assert.deepEqual([...recordedSentinels({ blockText: crlf })], ["session_sentCrlf"]);
 });
 
 test("only an observed sentinel covers the PR, even when the lineage filter dropped its row", () => {

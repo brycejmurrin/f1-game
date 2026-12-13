@@ -98,6 +98,9 @@ import { exitIfHelp, makeFlags } from "../lib/cli-args.mjs";
 
 /** A usage or rate limit in an error text: the API 429 body, the CLI's banner, the overage wording. */
 export const LIMIT = /usage_limit_reached|rate_limit_error|you'?ve hit your .{0,30}limit|out of (?:usage )?credits|usage limit|\b429\b/i;
+/** LIMIT for a row's free-text summaries: a bare `429` there is often a line or issue number (#11469 m1), so it
+ *  counts only as `HTTP 429` / `status 429` / `error 429`. */
+export const ROW_LIMIT = /usage_limit_reached|rate_limit_error|you'?ve hit your .{0,30}limit|out of (?:usage )?credits|usage limit|\b(?:http|status|error)[ :]*429\b/i;
 const SESSION_ID = /\b(?:session|cse)_[A-Za-z0-9]{6,}\b/;
 const labelNames = (pr) => (pr.labels || []).map((l) => (typeof l === "string" ? l : l?.name)).filter(Boolean);
 /** A PR sentinel session: a launch tag starting `apex:task-pr-sentinel` (`-2`, … count too; lib/roles.mjs fleetRole,
@@ -188,13 +191,13 @@ export function classifyChild(row, result = null, refusal = null) {
   const waiting = !dead && (bucket === "blocked" || /need_?input/i.test(String(row.post_turn_summary?.status_category || "")));
   let cause = null;
   if (dead) {
-    if ((resultErr && LIMIT.test(resultText)) || LIMIT.test(rowText)) cause = "quota";
+    if ((resultErr && LIMIT.test(resultText)) || ROW_LIMIT.test(rowText)) cause = "quota";
     else if (disconnected) cause = "disconnected";
     else if (refusal && !resultErr) cause = "refused";
     else if (result) cause = "failed";
     else cause = "unknown";
   }
-  const evidence = cause === "quota" ? (LIMIT.test(resultText) ? resultText : rowText) : resultText || rowText;
+  const evidence = cause === "quota" ? (resultErr && LIMIT.test(resultText) ? resultText : rowText) : resultText || rowText;
   return {
     id: row.id, title: oneLine(row.title), bucket: bucket || "-", dead, archived: death === "archived", waiting, cause, sentinel: isSentinel(row),
     needs: waiting ? oneLine(row.post_turn_summary?.needs_action || row.post_turn_summary?.recent_action || "").slice(0, 120) : null,
@@ -235,9 +238,10 @@ export function withReportedCauses(children, comments) {
  *  id) are one session (#9180: 24 of 29 false OWNER-GONE rows, surface audit S8). Pure. */
 export const sessionKey = (id) => ownerKey(id).replace(/^session_/, "");
 
-/** The session id in a Hand-off `owner:` value (`claude:session_…`), else null. Pure. */
+/** The session id in a Hand-off `owner:` value (`claude:session_…`), else null. Every Claude cloud host spelling
+ *  reads: `cloud:`, `claude:`, `claude-cloud:`, `claude-code:`, `claude-code-cloud:` (lease.mjs, ship-pr.mjs; #11469 m3). Pure. */
 export function ownerSession(owner) {
-  const m = /^(?:(?:landing|released)\s+)?(?:(?:cloud|claude|claude-cloud):)?((?:session|cse)_[A-Za-z0-9]{6,})(?=\s|$)/i.exec(String(owner || "").trim());
+  const m = /^(?:(?:landing|released)\s+)?(?:(?:cloud|claude(?:-code)?(?:-cloud)?):)?((?:session|cse)_[A-Za-z0-9]{6,})(?=\s|$)/i.exec(String(owner || "").trim());
   return m?.[1] ?? null;
 }
 
@@ -368,7 +372,7 @@ export function unownedDeadPrs(children, prs, { watching = null, recorded = new 
 export function recordedSentinels({ state = null, blockText = "" } = {}) {
   const ids = new Set();
   for (const v of [].concat(state?.sentinel ?? [])) { const m = SESSION_ID.exec(String(v || "")); if (m) ids.add(m[0]); }
-  const fences = [...blockTexts(String(blockText || "")).join("\n").matchAll(/```orchestrator[ \t]*\n([\s\S]*?)```/g)];
+  const fences = [...blockTexts(String(blockText || "")).join("\n").replace(/\r\n?/g, "\n").matchAll(/```orchestrator[ \t]*\n([\s\S]*?)```/g)];
   const at = (f) => Date.parse((/^\s*at\s*:\s*(\S+)/m.exec(f[1]) || [])[1] || "") || 0;
   const newest = fences.reduce((a, f) => (!a || at(f) >= at(a) ? f : a), null);
   const line = newest && /^\s*sentinel\s*:\s*(.*)$/m.exec(newest[1]);

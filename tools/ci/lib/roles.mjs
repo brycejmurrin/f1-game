@@ -137,7 +137,7 @@ const SESSION_TOKEN_RE = /\bsession_[A-Za-z0-9]+\b/;
 export function parseOrchestratorBlocks(texts, roles = null) {
   const blocks = [], problems = [];
   for (const t of [].concat(texts || [])) {
-    for (const m of String(t || "").matchAll(FENCE_RE)) {
+    for (const m of String(t || "").replace(/\r\n?/g, "\n").matchAll(FENCE_RE)) { // CRLF comments too (#11469 m2)
       const kv = {};
       for (const line of m[1].split("\n")) {
         const mm = /^\s*([a-z-]+)\s*:\s*(.*?)\s*$/.exec(line);
