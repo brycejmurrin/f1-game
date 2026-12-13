@@ -106,7 +106,7 @@ const TrackValidate = (function () {
   /** Point-mass lap estimate (s) over speedProfile. */
   function estLap(tr) { return lapOf(tr, speedProfile(tr)); }
 
-  /** The verdict: { ok, red, amber, issues, stats, def, tr, turns }. */
+  /** The verdict: { ok, red, amber, issues, stats, def, tr, turns, v } — v: judge's speedProfile(tr), null unbuilt. */
   function check(design) {
     if (!design || typeof design !== "object") design = {};
     const issues = [];
@@ -118,7 +118,7 @@ const TrackValidate = (function () {
     const bad = pts.findIndex((p) => !Array.isArray(p) || p.length < 2 || !Number.isFinite(+p[0]) || !Number.isFinite(+p[1]));
     if (bad >= 0) {
       add("points", "red", "Point " + (bad + 1) + " is malformed — redraw it", { ctrl: bad });
-      return { ok: false, red: issues.filter((i) => i.level === "red").length, amber: 0, issues, stats: emptyStats(), def: null, tr: null, turns: [] };
+      return { ok: false, red: issues.filter((i) => i.level === "red").length, amber: 0, issues, stats: emptyStats(), def: null, tr: null, turns: [], v: null };
     }
     // A loop thousands of km long (a share code can spread 200 legal points over the
     // whole map) would build ~500 k nodes and scan them for crossings: judge the
@@ -129,7 +129,7 @@ const TrackValidate = (function () {
     if (poly > 2 * LIMITS.lenMax) {
       add("length", "red", "Lap is " + (poly / 1000).toFixed(1) + " km — at most 7 km", { fix: "length" });
       const stats = Object.assign(emptyStats(), { lengthM: Math.round(poly) });
-      return { ok: false, red: issues.length, amber: 0, issues, stats, def: null, tr: null, turns: [] };
+      return { ok: false, red: issues.length, amber: 0, issues, stats, def: null, tr: null, turns: [], v: null };
     }
     if (pts.length > LIMITS.ptsMax) add("points", "red", "Too many points (" + pts.length + "/" + LIMITS.ptsMax + ") — delete some", { fix: "points" });
     else if (pts.length > LIMITS.ptsAmber) add("points", "amber", pts.length + " points — near the " + LIMITS.ptsMax + " cap", { fix: "points" });
@@ -147,10 +147,10 @@ const TrackValidate = (function () {
     if (pts.length >= LIMITS.ptsMin && pts.length <= LIMITS.ptsMax && !built) add("bounds", "red", "This loop cannot be built — keep every point inside the ±10 km map", { fix: "bounds" });
     if (built && built.error) add("build", "red", "The engine could not build this loop: " + built.error);
     const tr = built && built.tr;
-    const j = tr ? judge(tr, design, built.def) : { issues: [], stats: emptyStats(), turns: [] };
+    const j = tr ? judge(tr, design, built.def) : { issues: [], stats: emptyStats(), turns: [], v: null };
     issues.push(...j.issues);
     const red = issues.filter((i) => i.level === "red").length, amber = issues.filter((i) => i.level === "amber").length;
-    return { ok: red === 0 && !!tr, red, amber, issues, stats: j.stats, def: built && built.def, tr, turns: j.turns };
+    return { ok: red === 0 && !!tr, red, amber, issues, stats: j.stats, def: built && built.def, tr, turns: j.turns, v: j.v };
   }
   const emptyStats = () => ({ lengthM: 0, turns: 0, minR: Infinity, estLapS: 0, startBackM: 0, startFwdM: 0, pitEntryM: 0, pitExitM: 0, elevM: 0, gradeMax: 0, crossings: 0, passZones: 0 });
 
@@ -164,7 +164,7 @@ const TrackValidate = (function () {
     const issues = [];
     const add = (code, level, msg, extra) => issues.push(Object.assign({ code, level, msg }, extra || {}));
     const stats = emptyStats();
-    let turns = [];
+    let turns = [], v = null;
     {
       const n = tr.n, ds = tr.total / n, px = tr.px, pz = tr.pz, py = tr.py, curv = tr.curv, hwA = tr.hw;
       stats.lengthM = Math.round(tr.total);
@@ -301,7 +301,7 @@ const TrackValidate = (function () {
       try { if (typeof TrackPit !== "undefined" && TrackPit.window) { const w = TrackPit.window(tr, Tracks.curvature); stats.pitEntryM = Math.round(w.entryM); stats.pitExitM = Math.round(w.exitM); } } catch (_) { /* informational */ }
       turns = bakeTurns(tr);
       stats.turns = turns.length;
-      const v = speedProfile(tr);
+      v = speedProfile(tr);
       stats.estLapS = +lapOf(tr, v).toFixed(1);
       // The FIA Grade 1 layout advice (js/editor/insight.js): AMBER only, never a gate.
       if (typeof TrackInsight !== "undefined") {
@@ -311,7 +311,7 @@ const TrackValidate = (function () {
         } catch (e) { if (typeof Log !== "undefined") Log.warn("track", "insight checks failed: " + (e && e.message || e)); }
       }
     }
-    return { issues, stats, turns };
+    return { issues, stats, turns, v };
   }
 
   return { LIMITS, previewDef, build, check, judge, straightRun, noBays, bakeTurns, estLap, speedProfile };

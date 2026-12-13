@@ -66,6 +66,15 @@ test("speedProfile is estLap's own profile, bit for bit (a design + three shippe
   }
 });
 
+test("check(d).v is speedProfile(check(d).tr), bit for bit — the designer's heat map reads it, no second build (#11665)", () => {
+  const v = V.check(design({ pts: BOX }));
+  assert.ok(v.tr && v.v, "a built verdict carries v");
+  const want = I.speedProfile(v.tr);
+  assert.equal(v.v.length, want.length);
+  assert.ok(want.every((x, k) => Object.is(x, v.v[k])), "the same Float64 speeds at every node");
+  assert.equal(V.check({ pts: [] }).v, null, "an unbuilt verdict has v: null");
+});
+
 test("TURNS: a rounded rectangle reads four ≈ 90° turns one way, R ≈ 120 m, spans clear of the start line", () => {
   const v = V.check(design({ pts: BOX }));
   const cs = I.corners(v.tr, BOX);

@@ -1866,7 +1866,7 @@ const TrackDesigner = (function () {
   /** After each preview: the TURNS rows and, while SPEED is on, the road's colours. */
   function renderInsight() {
     const I = insight(), tr = verdict && verdict.tr;
-    heatV = I && tr ? I.speedProfile(tr) : null;
+    heatV = I && tr ? verdict.v || I.speedProfile(tr) : null;   // check() already built it (#11665)
     ins = I && tr ? I.corners(tr, design.pts, heatV, verdict.turns) : [];
     refreshHeat();
     refreshAuthoring();
