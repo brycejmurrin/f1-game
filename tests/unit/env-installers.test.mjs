@@ -1,0 +1,91 @@
+// env-installers: codex-setup.sh and install-lint-bins.sh report the right outcome (#11540 m2).
+// Each script runs from a copy in a scratch fixture with stubbed npm/go, never against this system.
+import "../helpers/git-fixture-env.mjs";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import { spawnSync } from "node:child_process";
+import { ROOT } from "../helpers/root.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
+
+function fixtureDir(t, prefix) {
+  const scratch = path.join(ROOT, "scratch");
+  fs.mkdirSync(scratch, { recursive: true });
+  const dir = fs.mkdtempSync(path.join(scratch, prefix));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+function copyScript(dir, rel) {
+  const dest = path.join(dir, rel);
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  fs.copyFileSync(path.join(ROOT, rel), dest);
+  return dest;
+}
+
+/** The output lines that start with `prefix`. */
+const lines = (text, prefix) => text.split("\n").filter((l) => l.startsWith(prefix));
+
+function stub(binDir, name, body) {
+  fs.mkdirSync(binDir, { recursive: true });
+  const p = path.join(binDir, name);
+  fs.writeFileSync(p, `#!/usr/bin/env bash\n${body}\n`);
+  fs.chmodSync(p, 0o755);
+}
+
+test("codex-setup.sh exits 0 with a WARN when the checkout has no origin", (t) => {
+  const dir = fixtureDir(t, "codex-setup-");
+  const script = copyScript(dir, "tools/env/codex-setup.sh");
+  stub(path.join(dir, "tools/env"), "mirror-skills.sh", "exit 0");
+  const bin = path.join(dir, "stub-bin");
+  const cache = path.join(dir, "npm-cache");
+  stub(bin, "npm", `if [[ "$1 $2 $3" == "config get cache" ]]; then echo "${cache}"; fi\nexit 0`);
+  assert.equal(spawnSync("git", ["init", "-q", dir]).status, 0);
+  const r = spawnSync("bash", [script], {
+    encoding: "utf8", timeout: 30000, env: cleanEnv({ PATH: `${bin}:${process.env.PATH}` }),
+  });
+  assert.equal(r.status, 0, `stdout:\n${r.stdout}\nstderr:\n${r.stderr}`);
+  assert.deepEqual(lines(r.stderr, "WARN "), ["WARN Codex setup: could not fetch claude/f1-game-project-26h3ng from origin; skipped the behind check."]);
+  assert.equal(spawnSync("git", ["-C", dir, "config", "core.hooksPath"], { encoding: "utf8" }).stdout.trim(), ".githooks");
+});
+
+const LINT_BINS = "tools/env/install-lint-bins.sh";
+
+function lintBins(t, args) {
+  const dir = fixtureDir(t, "lint-bins-");
+  const script = copyScript(dir, LINT_BINS);
+  const bin = path.join(dir, "stub-bin");
+  const goLog = path.join(dir, "go.log");
+  stub(bin, "go", `echo "$@" >> "${goLog}"\nexit 1`);
+  const r = spawnSync("bash", [script, ...args], {
+    encoding: "utf8", timeout: 30000, env: cleanEnv({ PATH: `${bin}:${process.env.PATH}` }),
+  });
+  return { ...r, goRan: fs.existsSync(goLog) };
+}
+
+test("install-lint-bins.sh bogus actionlint --plan exits 2 and installs nothing", (t) => {
+  const r = lintBins(t, ["bogus", "actionlint", "--plan"]);
+  assert.equal(r.status, 2, r.stderr);
+  assert.deepEqual(lines(r.stderr, "unknown tool"), ["unknown tool: bogus"]);
+  assert.deepEqual(lines(r.stdout, "plan "), ["plan actionlint v1.7.12 via go install"]);
+  assert.equal(r.goRan, false, "--plan must not run go install");
+});
+
+test("install-lint-bins.sh keeps the usage rc 2 when a later install fails", (t) => {
+  const r = lintBins(t, ["bogus", "actionlint"]);
+  assert.equal(r.goRan, true, "the stub go must have run");
+  assert.deepEqual(lines(r.stderr, "FAIL "), ["FAIL actionlint"]);
+  assert.equal(r.status, 2, r.stderr);
+});
+
+test("install-lint-bins.sh exits 1 when only an install fails", (t) => {
+  const r = lintBins(t, ["actionlint"]);
+  assert.equal(r.status, 1, r.stderr);
+});
+
+test("install-lint-bins.sh --help prints the usage line", () => {
+  const r = spawnSync("bash", [path.join(ROOT, LINT_BINS), "--help"], { encoding: "utf8", env: cleanEnv() });
+  assert.equal(r.status, 0);
+  assert.equal(r.stdout, "usage: bash tools/env/install-lint-bins.sh [--plan] [tool…]   (default: all five)\n");
+});
