@@ -588,3 +588,15 @@ test("follow(-1) from a retired car skips cars ahead of it that retired since (#
     assert.equal(RR.replay().follow(-1), "LEC", "the car ahead at retirement that still runs, not the car at its old rank");
   } finally { g.close(); }
 });
+
+test("follow() answers with the driver a remapped seat wears, as status().follow does (#11573 H4)", () => {
+  const { replay, cars, options } = transportReplay();
+  replay.stop();
+  cars[1].code = "SEA";   // the roster car's own code; its seat wears driver BBB (mapField)
+  assert.equal(replay.start(options), true);
+  assert.equal(replay.status().follow, "AAA");
+  assert.equal(replay.follow(1), "BBB", "the real driver's code, not the seat's roster code");
+  assert.equal(replay.status().follow, "BBB");
+  assert.equal(replay.follow(-1), replay.status().follow, "follow(-1) agrees with status() too");
+  replay.stop();
+});
