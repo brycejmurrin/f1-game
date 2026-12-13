@@ -147,7 +147,9 @@ test("gridUp and rescuePlayer leave every car field byte-identical (digest pinne
 // their stamped values once a car has crossed the line. DIGEST_REDFLAG again after reset() set neutralSeq = 0
 // instead of ++ (replay determinism): the stamped _glSeq values change; DIGEST_EPISODE unchanged.
 const DIGEST_REDFLAG = "bcc0d044e99be02654f3c0c7b412ec93e0d544a260a3a2ff86c56032bacd0e80";
-const DIGEST_EPISODE = "8b3ac309fac230ff7f579664fdcd9f6c3ecb96e182e5dba1caebb71c7db27a37";
+// DIGEST_EPISODE re-recorded for #11753 (reset() starts the player on lap 1): setting G.player.lap back to 0 after the
+// final reset reproduces the old value 8b3ac309…7a37 exactly, so player.lap is the only field that moved.
+const DIGEST_EPISODE = "574d428f1b380b84869cc9298e1e8e970798b1c18644271d91cd5de48b1fdcf0";
 
 // Stamp a sentinel into every listed field a car HAS (a number 0.37, a boolean true, a car reference the next car),
 // so the digest sees each reset and each survivor, not a coincidental match. Only existing keys: never add one.

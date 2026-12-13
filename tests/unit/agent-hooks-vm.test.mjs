@@ -215,6 +215,20 @@ test("reset() ends an armed flying-start run-up", async () => {
   g.G.timeTrial = false;
 });
 
+// #11753: reset() set prog = s with lap 0, a lap ahead of the engine's prog = (lap-1)*total + s (the grid sits
+// at lap 0 with prog < 0), so a mid-lap reset ranked the player a lap clear of the field it was placed among.
+test("a mid-lap reset() keeps the engine relation prog === (lap - 1) * total + s, after a step too", async () => {
+  await load("monza", 0.05, 60);
+  const total = g.G.track.total;
+  for (const frac of [0.37, 0.5, 0.92]) {
+    truthy(g.apex.reset(frac, 30, 0.4, 42), `reset(${frac})`);
+    const p = g.G.player;
+    assert.equal(p.prog, (p.lap - 1) * total + p.s, `reset(${frac}): prog ${p.prog} lap ${p.lap} s ${p.s}`);
+    g.apex.step(1 / 60, 30);
+    assert.ok(Math.abs(p.prog - ((p.lap - 1) * total + p.s)) < 1e-6, `reset(${frac}) + 30 steps drifted off the relation`);
+  }
+});
+
 test("world().ego.pos for a retired player is the same running-then-retired rank as timing()", async () => {
   await load("monza", 0.5, 50);
   g.apex.retire();   // the player

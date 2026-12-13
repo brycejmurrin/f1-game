@@ -1975,7 +1975,7 @@ const api = {
     G.player.x     = x     != null ? x     : 0;
     G.player.xVis  = G.player.x;
     G.player.vLat  = 0; G.player.yawRateCur = 0;
-    G.player.lap   = 0; G.player.axEstSm = 0; G.player.corridorAccel = 0;
+    G.player.lap   = 1; G.player.axEstSm = 0; G.player.corridorAccel = 0;   // lap 1: prog === (lap-1)*total + s (#11753)
     // seed world-space position + heading from (s, x) immediately, same as jump()
     Tracks.sample(G.track, G.player.s, smp);
     placeFromTrack(G.player, smp);
