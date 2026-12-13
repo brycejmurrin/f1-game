@@ -205,6 +205,30 @@ test("open() stages the day's time trial by circuit ID with the day's seed, then
   assert.equal(d.isActive(), false);
 });
 
+test("stop() hands back G.raceLaps: a later one-off race does not inherit the Daily's distance (#11549)", () => {
+  const { d, G } = load();
+  G.raceLaps = 7;
+  d.select("2026-09-03");
+  assert.equal(G.raceLaps, 4);
+  d.select("2026-09-04");   // re-staging while active keeps the pre-Daily value
+  d.stop();
+  assert.equal(G.raceLaps, 7);
+  d.stop();   // idempotent
+  assert.equal(G.raceLaps, 7);
+});
+
+test("open(day, mode, variant) starts the weekly plan, not the Daily (#11549)", () => {
+  const { D, d, G, calls } = load();
+  const p = d.open("2026-W50", "open", "weekly");
+  const w = D.weeklyPlan("2026-W50");
+  assert.equal(p.weekly, true);
+  assert.equal(p.day, "2026-W50");
+  assert.equal(p.trackId, w.trackId);
+  assert.equal(G.seed, w.seed);
+  assert.deepEqual(calls, ["startRace"]);
+  d.stop();
+});
+
 test("select() stages a daily class without starting the countdown", () => {
   const { D, d, G, calls } = load();
   const p = d.select("2026-09-03", "open");
