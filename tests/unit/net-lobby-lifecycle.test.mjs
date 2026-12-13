@@ -643,7 +643,7 @@ test("the reopen, watch and clash timers are all owned and cancellable", () => {
     "the never-materialised branch must hit the deadline");
   // grace(): the re-render timer rides the clashSince record and every
   // teardown path goes through clashDrop/clashClear.
-  assert.match(SOURCE, /clashSince\.set\(id, \{ at: now, timer \}\)/);
+  assert.match(SOURCE, /clashSince\.set\(id, \{ at: now, timer, seat \}\)/);
   assert.match(SOURCE, /function clashClear\(\) \{\s*\n\s*for \(const rec of clashSince\.values\(\)\) if \(rec\.timer\) clearTimeout\(rec\.timer\);/);
   assert.ok(!/clashSince\.clear\(\);/.test(SOURCE.replace(/function clashClear[\s\S]{0,200}?\n    \}/, "")),
     "no caller bypasses clashClear()");
@@ -678,6 +678,38 @@ test("a MY TEAM (custom) car is moved off in the room, whatever the player's ran
     assert.equal(h.G.teamIdx, 0, "…onto the first free REAL seat, never the custom team itself");
     assert.equal(hellos().at(-1).d.team, "alpha", "…and announced it");
     assert.equal(h.status.textContent, "MY TEAM cars only exist on your own screen — you're driving A1 (ALP) for this race.");
+  } finally { h.lobby.cancel(); }
+});
+
+// Every "vs-car" title in the roster, in row order (the stub DOM exposes only
+// firstChild, so this drains the tree; renderRoom() rebuilds it next time).
+function rosterCars(h) {
+  const out = [];
+  const walk = (n) => {
+    if (n.className === "vs-car") out.push(n.title);
+    while (n.firstChild) { const c = n.firstChild; n.removeChild(c); walk(c); }
+  };
+  walk(h.elements.get("vs-roster"));
+  return out;
+}
+
+test("a peer still outranked on a NEW seat gets the full clash grace again (#11623)", async () => {
+  const { h, s } = await connectedGuest({ teamIdx: 1 });            // we sit on beta:0
+  let at = 10000;
+  h.context.performance = { now: () => at };
+  try {
+    s.deliver("hello", { team: "beta", driver: 1, rank: 1 });        // the host on beta:1: we are guest #1
+    s.deliver("hello", { from: "g2", rank: 2, team: "alpha", driver: 0 });
+    s.deliver("hello", { from: "g3", rank: 3, team: "alpha", driver: 0 });   // g3 clashes with g2 on alpha:0
+    const g3Row = () => { h.lobby.setReady(false); return rosterCars(h).at(-1); };   // setReady re-renders the room
+    assert.equal(g3Row(), "Still choosing a car", "the outranked peer is hidden during the grace");
+    at += 1500;
+    s.deliver("hello", { from: "g3", rank: 3, team: "beta", driver: 0 });    // …and moves onto OUR seat: still outranked
+    assert.equal(g3Row(), "Still choosing a car", "the new clash starts its own grace");
+    at += 1900;                                                      // 3.4 s after the first clash, 1.9 s into the second
+    assert.equal(g3Row(), "Still choosing a car", "…the full 2 s, not what was left of the first");
+    at += 200;
+    assert.notEqual(g3Row(), "Still choosing a car", "…and shows once the second grace runs out");
   } finally { h.lobby.cancel(); }
 });
 
@@ -1230,6 +1262,27 @@ test("a guest applies the host's seed and round, and keeps its own on a payload 
     assert.equal(h.G.seed, 4242, "a payload without the fields leaves the guest's values alone");
     assert.equal(h.G.raceRound, 3);
     assert.equal(h.G.raceLaps, 7);
+  } finally { h.lobby.cancel(); }
+});
+
+test("a READY cleared by a round-only change explains itself (#11623)", async () => {
+  // seed, round and damage are in the fingerprint but not raceRuleRows(), so a
+  // next-round payload cleared READY while the note fell back to the default.
+  const { h, s } = await connectedGuest({ receiveSettings: false });
+  try {
+    const note = () => h.elements.get("vs-race-note").textContent;
+    s.deliver("settings", initialGuestSettings({ round: 1 }));
+    const first = note();
+    assert.doesNotMatch(first, /Host changed/, "the first payload is not a change");
+    h.lobby.setReady(true);
+    s.deliver("settings", initialGuestSettings({ round: 2 }));
+    assert.equal(h.G.raceRound, 2);
+    assert.equal(h.lobby.roomState().selfReady, false, "the change cleared READY");
+    assert.notEqual(note(), first, "…and the note is not the default");
+    assert.match(note(), /^Host changed race settings\. /);
+    h.lobby.setReady(true);
+    s.deliver("settings", initialGuestSettings({ round: 3, laps: 5 }));
+    assert.match(note(), /^Host changed Laps\. /, "a named row wins over the generic line");
   } finally { h.lobby.cancel(); }
 });
 

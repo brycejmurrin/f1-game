@@ -981,6 +981,7 @@ const NetLobby = (function () {
         settingsNeedsReady = true; _ready.clear(); if (selfReady) setReady(false);
       }
       const previousRows = settingsAccepted && settingsFingerprint !== null ? new Map(raceRuleRows(G)) : null;
+      const rulesChanged = previousRows !== null && fingerprint !== settingsFingerprint;
       settingsRevision = revision; settingsFingerprint = fingerprint; settingsAccepted = true;
       if (!ownRules) { ownRules = {}; for (const [, prop] of RULES) ownRules[prop] = G[prop]; }
       if (own(next, "circuit")) {
@@ -1002,6 +1003,9 @@ const NetLobby = (function () {
       if (own(next, "wxArc")) G.wxArcPlan = next.wxArc;
       if (previousRows) {
         changedRuleNames = raceRuleRows(G).filter(([name, value]) => previousRows.get(name) !== value).map(([name]) => name);
+        // Damage, seed and round are in the fingerprint but not the summary rows: a change to only those still
+        // cleared READY, so say so rather than show the default note (#11623).
+        if (rulesChanged && !changedRuleNames.length) changedRuleNames = ["race settings"];
       }
       renderRoom();
       return true;
@@ -1129,7 +1133,7 @@ const NetLobby = (function () {
     // hiding their car stops being early and starts being a lie. Their row
     // would sit blank for ever while they sat in a car we refused to draw.
     const YIELD_GRACE_MS = 2000;
-    const clashSince = new Map();          // peer id -> { at, timer } (owned re-render timer)
+    const clashSince = new Map();          // peer id -> { at, timer, seat } (owned re-render timer; seat "team:driver")
     function clashDrop(id) {
       const rec = clashSince.get(id);
       if (rec && rec.timer) clearTimeout(rec.timer);
@@ -1162,8 +1166,13 @@ const NetLobby = (function () {
     // re-render at the deadline, so a peer that never moves stops being hidden
     // without needing another event to arrive — otherwise the row would stay
     // blank until something unrelated happened to repaint it.
+    // A peer still outranked but now on ANOTHER seat is a new clash: it gets the full grace again (#11623).
     function grace(id) {
       const now = performance.now();
+      const p = _peers.get(id);
+      const seat = p.team + ":" + (p.driver || 0);
+      const prev = clashSince.get(id);
+      if (prev && prev.seat !== seat) clashDrop(id);
       if (!clashSince.has(id)) {
         // Owned re-render timer: clashDrop/clashClear clear the handle on
         // every teardown path, so a lobby closed into a race cannot fire
@@ -1172,7 +1181,7 @@ const NetLobby = (function () {
           const rec = clashSince.get(id);
           if (rec) { rec.timer = null; renderRoom(); }
         }, YIELD_GRACE_MS + 50);
-        clashSince.set(id, { at: now, timer });
+        clashSince.set(id, { at: now, timer, seat });
       }
       return now - clashSince.get(id).at < YIELD_GRACE_MS;
     }
