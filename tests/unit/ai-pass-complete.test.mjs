@@ -157,7 +157,7 @@ test("attack-zone pull (#2356): soft edge wants and pulls from the dirty-air ban
   // Tip diagnosis: longest stuck pairs sit 20–45 m back at +0.3–0.6 %, outside
   // the 16 m otPull window, with queueT ≈ 0. Soft edge (PULL_EDGE 0.3 %) arms
   // the aside move inside TOW_RANGE; streets and equal pace stay at the old gates.
-  assert.ok(A.PULL_REACH >= 34 && A.PULL_EDGE === 0.003);
+  assert.ok(A._t.PULL_REACH >= 34 && A._t.PULL_EDGE === 0.003);
   assert.equal(A.pullReachM(72), 34, "PACE 1 reach is TOW_RANGE");
   assert.equal(A.pullReachM(72 * 0.44), 16, "PACE 0.44 floors at the latch window");
   assert.ok(A.pullReachM(72 * 0.7) > 16 && A.pullReachM(72 * 0.7) < 34, "mid PACE scales");
