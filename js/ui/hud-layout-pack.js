@@ -122,11 +122,11 @@ const HudLayoutPack = (function () {
       }
     }
   }
-  function packPhone(W, H) {
-    resetClearance();
-    clearPackMarks();
+  /** `fresh`: the caller (fit) already reset clearance and pack marks this pass (#11674 L4). */
+  function packPhone(W, H, fresh) {
+    if (!fresh) { resetClearance(); clearPackMarks(); }
     packPhonePrimary(W, H);
-    clearReadouts(W, H);
+    clearReadouts(W, H, true);
   }
   function packPhonePrimary(W, H) { /* PACK_MARK_Q2_4159 */
     if (!doc || !doc.body || !doc.body.classList || Dom.isDesktop(doc)) return;
