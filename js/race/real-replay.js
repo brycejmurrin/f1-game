@@ -334,7 +334,7 @@ const RealReplay = (function () {
       if (o.startLap > 1 && lead && Array.isArray(lead.lapStart) && lead.lapStart[o.startLap - 1] != null) T = lead.lapStart[o.startLap - 1];
       if (reel && reel.length) T = reel[0].t - LEAD_S;
       T = clamp(T, startT, duration);
-      run = { script, cars, T, speed: o.rate > 0 ? o.rate : 1, paused: false, follow: null, reel, reelIdx: 0, deferredHighlight: null, cutItem: null, list, eventCursor: eventCursor(list, T), fit: built.fit, finished: false, onKey: null };
+      run = { script, cars, T, speed: o.rate > 0 ? clamp(o.rate, SPEEDS[0], SPEEDS[SPEEDS.length - 1]) : 1, paused: false, follow: null, reel, reelIdx: 0, deferredHighlight: null, cutItem: null, list, eventCursor: eventCursor(list, T), fit: built.fit, finished: false, onKey: null };
       run.startT = startT; run.duration = duration; run.events = events; run.onTimeline = o.onTimeline;
       run.savedCamera = G.camMode;
       run.cameraOwner = {};

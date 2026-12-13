@@ -1328,7 +1328,7 @@ test("last-lap urgent retries refresh the battle and retain one final-lap remind
     // Let both cars cross fresh timing lines after the changed order: gaps
     // are measured checkpoint times, so the previous gap can persist briefly.
     if (scenario === "defend" || scenario === "calm") r.step(0.1, 50);
-    blocked = false; r.step(0.1);
+    blocked = false; r.step(0.1, 3);   // a refused card retries every 0.25 s, not every tick (#11721)
     const accepted = attempts.filter((x) => x.accepted && x.kind === "race");
     assert.equal(accepted.length, 1);
     const msg = accepted[0].msg;
@@ -1666,4 +1666,62 @@ test("#11262 C3: a refused status check burns no phrase variant; an accepted one
   r.G.announce = (msg) => { heard.push(msg); return true; };
   for (let i = 0; i < 20; i++) assert.ok(r.radio.request());
   for (let i = 1; i < heard.length; i++) assert.notEqual(heard[i], heard[i - 1], "a shown reply is committed as heard");
+});
+
+test("#11721 R1: a refused engineer card retries at a measured pace, not every tick, and plays once announce accepts", (t) => {
+  let picks = 0;
+  const real = ctx.RadioLines;
+  // The radio re-creates its phrasebook when the race starts, so the counting stub stays until the test ends.
+  ctx.RadioLines = Object.assign({}, real, { create: (...a) => {
+    const d = real.create(...a);
+    return Object.assign({}, d, { pick: (...p) => { picks++; return d.pick(...p); } });
+  } });
+  t.after(() => { ctx.RadioLines = real; });
+  const r = race({ store: { radioChat: "chatty" } });
+  r.step(.1, 2);
+  r.G._holdAnnounce = true;
+  r.G._caution = 3;                      // SC: the tier-5 "flag" line, kept queued while refused
+  picks = 0;
+  r.step(.1, 20);                        // 2 s of refusals, inside the line's 8 s ttl
+  assert.ok(picks >= 2 && picks <= 9, `a refused card re-picks ~4/s, not every tick: ${picks} picks in 2 s`);
+  assert.ok(r.radio.debug().pending.eng.includes("flag"), "the line stays queued for the retry");
+  r.G._holdAnnounce = false;
+  r.step(.1, 5);
+  assert.equal(r.said.filter((s) => s.kind === "warning").length, 1, "spoken once: " + JSON.stringify(r.said));
+});
+
+test("#11721 R2a: a re-pass the chat level refuses keeps the earlier swap in memory", () => {
+  const cars = [car("AAA", 400, 60), car("PLY", 370, 60, { isPlayer: true, local: true }), car("CCC", 340, 60), car("DDD", 330, 60)];
+  const r = race({ cars, store: { radioChat: "chatty" } });
+  const [, ply, ccc, ddd] = cars;
+  r.step(.1, 150);
+  ccc.prog = ply.prog + 5; r.step(.1, 120);             // CCC passes the player: remembered, and told P3
+  r.radio.setChat("off");
+  ply.prog = ccc.prog + 5; r.step(.1, 40);              // re-passed with the radio OFF: offer refused, nothing forgotten
+  r.radio.setChat("chatty");
+  ccc.prog = ply.prog + 8; ddd.prog = ply.prog + 4; r.step(.1, 40);   // both by in one go: only DDD (just ahead) is "by"
+  r.step(.1, 100);                                      // let the "lost" call air
+  ply.prog = ddd.prog + 2; r.step(.1, 120);             // the player takes DDD back …
+  ply.prog = ccc.prog + 2; r.step(.1, 120);             // … then CCC, never "by" since the refused re-pass
+  const pos = r.radio.debug().log.filter((l) => l.id === "pos").map((l) => l.text);
+  assert.ok(pos.length >= 3, "the loss and both re-passes are called: " + JSON.stringify(pos));
+  const last = pos[pos.length - 1] || "";
+  assert.ok(RL.POOLS["eng.repass"].some((tpl) => RL.fill(tpl, { passed: "CCC", pos: 2 }) === last),
+    "a genuine re-pass of CCC reads as a re-pass: " + JSON.stringify(pos));
+});
+
+test("#11721 R2b: TV \"returns the favour\" only for a recent reverse pass", () => {
+  for (const [gap, want] of [[20, "tv.repass"], [200, "tv.pass"]]) {
+    // P2/P3: a P1 swap is a lead-change call, not a pass call.
+    const cars = [car("LDR", 700, 60), car("AAA", 400, 60), car("BBB", 390, 60), car("PLY", 200, 60, { isPlayer: true, local: true })];
+    const r = race({ cars, cam: 2 });
+    const [, aaa, bbb] = cars;
+    r.step(.1, 150);
+    bbb.prog = aaa.prog + 3; r.step(.1, gap * 10);     // BBB takes P2 …
+    aaa.prog = bbb.prog + 3; r.step(.1, 60);            // … AAA takes it back, `gap` s later
+    const said = r.radio.debug().log.filter((l) => l.ch === "tv").map((l) => l.text);
+    const lastLead = said.filter((x) => /AAA/.test(x)).pop() || "";
+    const repass = RL.POOLS["tv.repass"].some((tpl) => RL.fill(tpl, { a: "AAA", b: "BBB", pos: 2 }) === lastLead);
+    assert.equal(repass, want === "tv.repass", `gap ${gap}: ${JSON.stringify(said)}`);
+  }
 });
