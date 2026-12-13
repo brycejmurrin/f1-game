@@ -2274,7 +2274,7 @@ const TrackDesigner = (function () {
   }
   function renderProfile() {
     if (!prof) return;
-    prof.setBuilt(verdict && verdict.tr, heatV, design && design.pts);
+    prof.setBuilt(verdict && verdict.tr, design && design.pts);
     prof.setIssues(verdict ? verdict.issues : []);
     syncProfile();
   }
