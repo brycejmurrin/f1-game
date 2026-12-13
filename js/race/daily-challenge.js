@@ -147,7 +147,7 @@ const DailyChallenge = (function () {
     Log.info("game", "DailyChallenge.create");
     const { store } = G, { ttDistance } = deps;
     let active = null;   // the plan of the session being driven, else null
-    let savedSeed, savedStream;   // G.seed and the sim stream's position from before the Daily took them over (restored by stop)
+    let savedSeed, savedStream, savedLaps;   // G.seed, the sim stream's position and G.raceLaps from before the Daily (restored by stop)
 
     function data(key = KEY) {
       const raw = store.get(key, null);
@@ -169,6 +169,7 @@ const DailyChallenge = (function () {
       GameModes.setFlow(G, "gp"); G.timeTrial = true;
       G.trackIdx = idx;
       G.raceWeather = p.weather; G.raceTimeOfDay = p.tod;
+      if (!active) savedLaps = G.raceLaps;
       G.raceLaps = p.laps || ttDistance;
       // The day's seed replaces the session's for this run only: quali-model,
       // reliability and the launch hash draw from G.simSeed(), so leaving it
@@ -185,8 +186,8 @@ const DailyChallenge = (function () {
 
     // Explicit direct start (main-menu DAILY and developer hooks). The seed is
     // staged before startRace so the one grid draw and start hold are the day's.
-    function open(day, mode = "standard") {
-      const p = select(day, mode);
+    function open(day, mode = "standard", variant) {
+      const p = select(day, mode, variant);
       if (!p) return null;
       G.startRace();
       return p;
@@ -286,7 +287,8 @@ const DailyChallenge = (function () {
       // The seed setter ALSO rewinds the draw stream to its start, so "race, Daily, race" repeated the
       // first race's grid jitter and lights-out hold: resume the stream where the Daily found it.
       if (active && savedSeed !== undefined) { if (savedStream !== undefined) G.simSeed(savedSeed, savedStream); else G.seed = savedSeed; }
-      savedSeed = savedStream = undefined; active = null;
+      if (active && savedLaps !== undefined) G.raceLaps = savedLaps;
+      savedSeed = savedStream = savedLaps = undefined; active = null;
     }
     function isActive() { return !!active; }
     function current() { return active; }
