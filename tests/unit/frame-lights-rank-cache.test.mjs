@@ -191,3 +191,29 @@ test("a fading LAMP CULL FADE keeps the rank reuse and still applies each frame"
   // The fade is not frozen with the rank: same rebuild schedule, different tint.
   assert.notDeepEqual(fading.lights, still.lights, "the reused rank still tints with the current fade");
 });
+
+// #11696 L1: once warm-up has settled (cold = 0), the warm-up tint knob
+// lampWarmupWarm cannot change a lamp. The settled path once computed
+// `0 * lampWarmupWarm` per frame, so Infinity (or NaN) turned every flickering
+// lamp NaN. Dense (few lamps) and ranked (a street) paths both take it.
+test("settled flicker ignores lampWarmupWarm, Infinity included (#11696)", () => {
+  const run = (warm, lights) => {
+    const { FL, clock, LT } = load();
+    Object.assign(LT, { lampFlicker: 0.1, lampWarmup: 1, lampWarmupDim: 0.3 });
+    if (warm !== undefined) LT.lampWarmupWarm = warm;
+    const track = { _lights: lights }, cars = new Array(10).fill({}), frame = {};
+    for (let f = 0; f < 60 * 10; f++) {               // 10 s: past the 8 s warm-up
+      clock.now = f * 1000 / 60;
+      FL.setFrameLights(frame, track, cars, [0, 1.2, 500], 1, [0, 0, 1], 0);
+    }
+    return Array.from(frame.lights);
+  };
+  const dense = street(12).slice(0, 15 * 6);
+  for (const lights of [dense, street(12)]) {
+    const plain = run(undefined, lights);
+    assert.ok(plain.length > 0 && plain.every(Number.isFinite), "the plain output is lit and finite");
+    for (const warm of [0, 1, 2.5, Infinity, -Infinity, NaN]) {
+      assert.deepEqual(run(warm, lights), plain, `lampWarmupWarm=${warm}: settled output equals the plain output`);
+    }
+  }
+});

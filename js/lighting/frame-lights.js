@@ -255,7 +255,7 @@ const _flSteady = [1, 1, 1, 1, 1, 1];   // identity when flicker+warmup would le
 // Flicker/warmup factors — closed over by hoisted `_flLive` so setFrameLights
 // does not allocate a fresh closure every frame on night tracks.
 let _flFlick = 0, _flWarmK = 1, _flTNow = 0;
-let _flW = 1, _flT0 = 1, _flT1 = 1, _flT2 = 1;
+let _flW = 1;   // settled warm-up dim factor; the tint terms are exactly 1 once warm (L1, #11696)
 function _flSteadyFn() { return _flSteady; }
 function _flSettled(o) {
   const flick = _flFlick, tNow = _flTNow;
@@ -268,11 +268,12 @@ function _flSettled(o) {
   return _flScr;
 }
 function _flSettledWarm(o) {
-  // Rare non-neutral dim/tint arithmetic (including non-finite tuner input)
-  // keeps the exact original multiply order rather than assuming identity.
+  // Rare non-neutral dim arithmetic ((1-dip)+dip need not round to 1, and a
+  // non-finite tuner dip makes it NaN) keeps the original multiply order. The
+  // warm-up tint is gone once warm (cold = 0), so lampWarmupWarm cannot reach here.
   const f = _flSettled(o)[0] * _flW;
-  _flScr[0] = f * _flT0; _flScr[1] = f * _flT1; _flScr[2] = f * _flT2;
-  _flScr[3] = _flW * _flT0; _flScr[4] = _flW * _flT1; _flScr[5] = _flW * _flT2;
+  _flScr[0] = f; _flScr[1] = f; _flScr[2] = f;
+  _flScr[3] = _flW; _flScr[4] = _flW; _flScr[5] = _flW;
   return _flScr;
 }
 function _flLive(o) {
@@ -307,7 +308,8 @@ const _RANK_FWD_EPS2 = 2 * (1 - Math.cos(1.5 * Math.PI / 180));
 const _RANK_MAX_MS = 100;      // or ≥100 ms since last rank while moving
 const _RANK_STILL2 = 1e-4;     // ≈0.01 m: treat as standstill for the age skip
 // (the cache itself lives on each viewpoint's state: _rankState below)
-// Rebuild counters — __apex / unit tests read these; resetRankStats() clears.
+// Rebuild counters — a test seam: only unit tests read rankStats() (rank-cache;
+// all-lights-fill and frame-lights-release pin the export); no __apex hook does.
 let _rankRebuilds = 0, _rankReuses = 0, _viewRebuilds = 0, _viewReuses = 0;
 function rankStats() {
   return { mainRebuilds: _rankRebuilds, mainReuses: _rankReuses,
@@ -805,15 +807,15 @@ function setFrameLights(frame, track, cars, eye, scale, fwd, mobileTier, srcSet)
   const skipFl = !(flick > 0) && warmDone;
   _flFlick = flick; _flWarmK = warmK; _flTNow = tNow;
   if (warmDone && !skipFl) {
-    // Every lamp now has wu=1. Resolve the shared warm-up factors once per
-    // frame, preserving the original operations even for unusual live knobs
+    // Every lamp now has wu=1. Resolve the shared warm-up dim once per frame,
+    // preserving the original operations even for unusual live knobs
     // ((1-dip)+dip need not round to exactly 1). Flicker remains per lamp.
+    // The warm-up tint (lampWarmupWarm) scales cold = 1 - wu = 0, so it is
+    // exactly 1 here: no tint terms (a non-finite knob once made them NaN).
     const dip = LT.lampWarmupDim != null ? LT.lampWarmupDim : 0.30;
     _flW = (1 - dip) + dip;
-    const cold = 0 * (LT.lampWarmupWarm != null ? LT.lampWarmupWarm : 1);
-    _flT0 = 1 + cold * 0.22; _flT1 = 1 - cold * 0.10; _flT2 = 1 - cold * 0.38;
   }
-  const settledFl = _flW === 1 && _flT0 === 1 && _flT1 === 1 && _flT2 === 1 ? _flSettled : _flSettledWarm;
+  const settledFl = _flW === 1 ? _flSettled : _flSettledWarm;
   const fl = skipFl ? _flSteadyFn : warmDone ? settledFl : _flLive;
   // Cheap unsorted copy ONLY when every lamp fits with the full 5-slot tail-light
   // reserve to spare. Running it for any count ≤ 32 breaks two promises
