@@ -6,7 +6,7 @@
  *     On a merge-train head that stale row only warns (assertNoStale, tools/lib/stale-rows.mjs; train #8080).
  * What counts as a level expression, and only in files that talk to race control (RaceControl, raceCtl, cautionLevel,
  * cautionInfo, caution event): `cautionLevel()`, `raceCtl.level`, `ctl.level`, `rc.level`, `info.level`, `.cautionLevel`,
- * `lvl`, `level`, `prevLevel`, `lv`, `.caution`, a caution event's `e.prev`. Text shape, not a parse: a mis-counted site is
+ * `lvl`, `level`, `prevLevel`, `lv`, `.caution`, a caution event's `e.prev`, race control's `desired` (#11698). Text shape, not a parse: a mis-counted site is
  * a baseline edit, not a bug. Run: node --test tests/unit/flag-level-census.test.mjs
  */
 import { test } from "node:test";
@@ -17,7 +17,7 @@ import path from "node:path";
 import { ROOT } from "../helpers/root.mjs";
 
 const FILE_GATE = /\b(RaceControl|raceCtl|cautionLevel|cautionInfo|cautionLvl)\b|\.caution\b/;
-const LEVEL = String.raw`(?:cautionLevel\(\)|\bcautionLevel|\.cautionLevel\(\)|raceCtl\.level|\bctl\.level|\brc\.level|\binfo\.level|\blvl|\blevel|\bprevLevel|\blv|\.caution\b|\be\.prev)`;
+const LEVEL = String.raw`(?:cautionLevel\(\)|\bcautionLevel|\.cautionLevel\(\)|raceCtl\.level|\bctl\.level|\brc\.level|\binfo\.level|\blvl|\blevel|\bprevLevel|\blv|\.caution\b|\be\.prev|\bdesired)`;
 const SITE = new RegExp(String.raw`${LEVEL}\s*(?:>=|<=|===|!==|==|!=|<|>)\s*[0-4]\b|\b[0-4]\s*(?:<=|>=|<|>|===|!==)\s*${LEVEL}`, "g");
 
 function walk(dir, out = []) {
