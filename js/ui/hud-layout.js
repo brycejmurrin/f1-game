@@ -552,8 +552,12 @@ const HudLayout = (function () {
           if (A.L < B.R && B.L < A.R && A.T < B.B && B.T < A.B) push = g.dx > 0 ? Math.max(push, A.R + EDGE - B.L) : Math.min(push, A.L - EDGE - B.R);
         }
         if (!push) continue;
-        h.dx = push;
-        for (const q of h) q.el.style.setProperty("--hl-x", String(+(q.e.x + push / W * 100).toFixed(2)));
+        // A pushed group is clamped like any block (#11674 L2).
+        let l = Infinity, rr = -Infinity;
+        for (const q of h) { l = Math.min(l, q.r.left + push); rr = Math.max(rr, q.r.right + push); }
+        h.dx = push + clampAxis(l, rr, bounds.left, bounds.right);
+        if (!h.dx) continue;
+        for (const q of h) q.el.style.setProperty("--hl-x", String(+(q.e.x + h.dx / W * 100).toFixed(2)));
       }
     }
     // READOUT-ON-CONTROL: a MOVE & SIZE offset chosen on a wide desktop can
@@ -563,8 +567,8 @@ const HudLayout = (function () {
     clearControls(W, H);
     keepUser(W, H);
     // Pack primary instruments, then secondary readouts. Neither correction is saved.
-    packPhone(W, H);
-    schedulePackFollowUp(); // strat/rel/tyres paint after fitHud, so the first pack misses them
+    packPhone(W, H, true);   // reset above
+    schedulePackFollowUp(); // strat/rel/tyres paint after fitHud, so the first pack misses them (desktop: its clearReadouts)
   }
 
   function visitPackReadouts(visit) {
@@ -579,24 +583,28 @@ const HudLayout = (function () {
   });
 
   const CLEAR_CTRL = Object.freeze(Object.fromEntries(byFlag("clearCtrl").map((w) => [w.id, 1])));
+  /** The painted rects of the visible nodes matching `sel` (desktop ignores the touch discs). */
+  function visibleRects(sel, extra) {
+    const out = [], n = Array.from(doc.querySelectorAll(sel));
+    if (extra) n.push(extra);
+    for (let i = 0; i < n.length; i++) {
+      const c = n[i];
+      if (!c || c.hidden || (c.classList && c.classList.contains("touchbtn") && Dom.isDesktop(doc))) continue;
+      const cs = typeof getComputedStyle === "function" ? getComputedStyle(c) : null;
+      if (cs && (cs.display === "none" || cs.visibility === "hidden")) continue;
+      const b = c.getBoundingClientRect();
+      if (b.width && b.height) out.push(b);
+    }
+    return out;
+  }
+  // All rects are read before the first write (#11674 L4, as keepUser): later rounds test the shifted rect.
   function clearControls(W, H) {
     if (!doc || !doc.querySelectorAll) return;
-    const btns = [];
-    const nodes = doc.querySelectorAll(".touchbtn, #hud-gearbox, #hud-speed");
-    for (let i = 0; i < nodes.length; i++) {
-      const el = nodes[i];
-      if (!el || el.hidden) continue;
-      const cs = typeof getComputedStyle === "function" ? getComputedStyle(el) : null;
-      if (cs && (cs.display === "none" || cs.visibility === "hidden")) continue;
-      const r = el.getBoundingClientRect();
-      if (!(r.width && r.height)) continue;
-      // Desktop: ignore touch discs that stay in the tree but are not the
-      // player's controls; keep SPEED & GEAR so INPUTS still clears them.
-      if (el.classList && el.classList.contains("touchbtn") && Dom.isDesktop(doc)) continue;
-      btns.push(r);
-    }
+    // Desktop keeps SPEED & GEAR so INPUTS still clears them.
+    const btns = visibleRects(".touchbtn, #hud-gearbox, #hud-speed");
     if (!btns.length) return;
     const a = all()[shown()];
+    const todo = [];
     for (const [id, , sel] of ELEMENTS) {
       if (!CLEAR_CTRL[id]) continue;
       const e = a[id];
@@ -604,29 +612,26 @@ const HudLayout = (function () {
       const el = doc.querySelector(sel);
       if (!el || !el.hasAttribute("data-hl")) continue;
       if (manuallyPlaced(el)) continue;
-      let r = el.getBoundingClientRect();
-      if (!(r.width && r.height)) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width && r.height) todo.push([el, e, r]);
+    }
+    for (const [el, e, r0] of todo) {
       // Seed from what fit()'s edge clamp already painted, so the nudge adds to it instead of replacing it.
       const px = el.style.getPropertyValue ? parseFloat(el.style.getPropertyValue("--hl-x")) : NaN;
       const py = el.style.getPropertyValue ? parseFloat(el.style.getPropertyValue("--hl-y")) : NaN;
-      let dx = isFinite(px) ? (px - e.x) * W / 100 : 0, dy = isFinite(py) ? (py - e.y) * H / 100 : 0;
+      const dx0 = isFinite(px) ? (px - e.x) * W / 100 : 0, dy0 = isFinite(py) ? (py - e.y) * H / 100 : 0;
+      let dx = dx0, dy = dy0, sx = 0, sy = 0;
       for (let n = 0; n < 4; n++) {
-        let hit = null;
-        for (let i = 0; i < btns.length; i++) {
-          const b = btns[i];
-          if (r.left < b.right - 0.5 && b.left < r.right - 0.5 && r.top < b.bottom - 0.5 && b.top < r.bottom - 0.5) { hit = b; break; }
-        }
+        const r = { left: r0.left + sx, right: r0.right + sx, top: r0.top + sy, bottom: r0.bottom + sy };
+        const hit = btns.find((b) => r.left < b.right - 0.5 && b.left < r.right - 0.5 && r.top < b.bottom - 0.5 && b.top < r.bottom - 0.5);
         if (!hit) break;
         // Prefer sliding left (away from the right dock) or up (away from the
         // pedal row); fall back to the smaller of the two escapes.
-        const left = r.right - hit.left;
-        const up = r.bottom - hit.top;
-        if (left <= up) dx -= left + 4;
-        else dy -= up + 4;
-        el.style.setProperty("--hl-x", String(+(e.x + dx / W * 100).toFixed(2)));
-        el.style.setProperty("--hl-y", String(+(e.y + dy / H * 100).toFixed(2)));
-        r = el.getBoundingClientRect();
+        const left = r.right - hit.left, up = r.bottom - hit.top;
+        if (left <= up) { dx -= left + 4; sx -= left + 4; } else { dy -= up + 4; sy -= up + 4; }
       }
+      if (dx !== dx0) el.style.setProperty("--hl-x", String(+(e.x + dx / W * 100).toFixed(2)));
+      if (dy !== dy0) el.style.setProperty("--hl-y", String(+(e.y + dy / H * 100).toFixed(2)));
     }
   }
 
@@ -671,19 +676,7 @@ const HudLayout = (function () {
   }
   const KEEP_CTRL = ".touchbtn, .steerbtn, .shiftbtn, #btn-cam, #hud-pit, #hud-pit-actions > button";   // + #pausebtn by id
   /** The painted rects keepUser keeps a saved piece off (ARRANGE's Bring Into View uses the same list). */
-  function ctrlRects() {
-    const out = [], n = Array.from(doc.querySelectorAll(KEEP_CTRL));
-    if (doc.getElementById) n.push(doc.getElementById("pausebtn"));
-    for (let i = 0; i < n.length; i++) {
-      const c = n[i];
-      if (!c || c.hidden || (c.classList && c.classList.contains("touchbtn") && Dom.isDesktop(doc))) continue;
-      const cs = typeof getComputedStyle === "function" ? getComputedStyle(c) : null;
-      if (cs && (cs.display === "none" || cs.visibility === "hidden")) continue;
-      const b = c.getBoundingClientRect();
-      if (b.width && b.height) out.push(b);
-    }
-    return out;
-  }
+  const ctrlRects = () => visibleRects(KEEP_CTRL, doc.getElementById && doc.getElementById("pausebtn"));
   function keepUser(W = vp()[0], H = vp()[1], only) {
     if (!doc || !doc.querySelectorAll) return;
     const editing = !!(doc.body && doc.body.hasAttribute && doc.body.hasAttribute("data-hud-arrange"));
@@ -790,9 +783,9 @@ const HudLayout = (function () {
   }
 
   let _blkBounds = new Float64Array(128);
-  function clearReadouts(W = vp()[0], H = vp()[1]) {
+  function clearReadouts(W = vp()[0], H = vp()[1], fresh = false) {
     if (!doc.querySelectorAll) return;
-    resetClearance();
+    if (!fresh) resetClearance();
     const rows = ELEMENTS.filter((e) => CLEAR_READOUTS.indexOf(e[0]) >= 0);
     const box = (el) => {
       if (!el || el.hidden || !el.getBoundingClientRect) return null;
