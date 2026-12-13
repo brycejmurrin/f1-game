@@ -159,7 +159,6 @@
       "js/input/pedal-travel.js",
       "js/ui/dock-layout.js",
       "js/ui/dock-toolbar.js",
-      "js/ui/hud-fit.js",
       "js/ui/hud-layout-editor.js",
       "js/ui/hud-relative.js",
       "js/ui/hud.js",

@@ -2268,7 +2268,8 @@ test("the factory phone seed keeps the screen-fit caps; a player's own placement
   assert.equal(capManual(piece("data-hl-user", "data-hl-seed")), false, "the factory seed: measured");
   assert.equal(capManual(piece("data-hl-user")), true, "the player's own placement: left out");
   const fitSites = fs.readFileSync(path.join(ROOT, "js/ui/hud-fit.js"), "utf8");
-  assert.equal(fitSites.split("capManual(").length - 1, 8, "the eight cap-measurement sites");
+  // Seven since #11675: span() and the PLAN-vs-cluster cap share one walk (spanBox).
+  assert.equal(fitSites.split("capManual(").length - 1, 7, "the seven cap-measurement sites");
   // …and paints it at its band's capped zoom: only a non-seed placement takes the raw --hud-scale.
   const rules = cssRules(CSS);
   assert.equal(decl(rules, "[data-hl][data-hl-v4]", "--hud-z"), "var(--hl-z-seed, var(--hud-scale)) !important");
