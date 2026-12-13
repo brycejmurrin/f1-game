@@ -32,7 +32,7 @@ function mk(kind) {
   };
 }
 
-function bootKerb(deps) {
+function bootKerb(deps, opts = {}) {
   const ctx = {
     currentTime: 0, sampleRate: SR, destination: mk("dest"),
     createGain: () => mk("gain"),
@@ -55,7 +55,7 @@ function bootKerb(deps) {
         else if (node && node.frequency) node.frequency.value = target;
         if (opts && opts.gain && node && node.gain) node._kerbAim = target;
       },
-      audio() { return null; },
+      audio() { return opts.sig ? opts.sig({ loopNoise, noise }) : null; },
     },
   };
   sb.window = sb;
@@ -64,7 +64,7 @@ function bootKerb(deps) {
   vm.runInContext(src, vctx, { filename: absSrc("js/audio/kerb-rumble.js") });
   const KerbRumble = vm.runInContext("KerbRumble", vctx);
   const bus = ctx.createGain();
-  KerbRumble.attach(ctx, bus, { loopNoise, noise, ...(deps || {}) });
+  KerbRumble.attach(ctx, bus, opts.onlyLoopNoise ? { loopNoise } : { loopNoise, noise, ...(deps || {}) });
   const step = (st, dt) => {
     ctx.currentTime += dt;
     KerbRumble.update({ ...st, t: ctx.currentTime, dt });
@@ -82,6 +82,12 @@ test("KerbRumble: on/off/on flicker inside hold fires one entry thud and no extr
   step({ onKerb: true, ...base }, 0.03);
   assert.equal(entryThuds.length, 1, "re-entry inside hold must not re-fire entry thud");
   assert.equal(KerbRumble.inspect().kerbLive, true);
+});
+
+test("attach(ctx, bus, {loopNoise}) takes noise from the signal, so kerb entry still thuds (#11647 B1)", () => {
+  const { step, entryThuds } = bootKerb(null, { onlyLoopNoise: true, sig: (fns) => fns });
+  step({ onKerb: true, speed01: 0.6, vTopMps: 82, sfxOn: true }, 0);
+  assert.equal(entryThuds.length, 1, "a deps bag with loopNoise and no noise must still fire the entry thud");
 });
 
 test("KerbRumble.live() is inspect().kerbLive across kerb on / hold / off, without allocating (#11284 H1)", () => {

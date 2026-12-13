@@ -86,8 +86,6 @@ var ErsLayer = {
 };
 var KerbRumble = {
   attach: () => null, detach() {}, silence() {}, update() {}, inspect: () => ({}), live: () => false,
-  thumpRateHz: () => 0, thumpRateFromSpeed01: () => 0, layerGain: () => 0, outputLevel: () => 0,
-  KERB_STRIPE_PITCH_M: 1,
 };
 var RivalAudio = {
   create: () => ({

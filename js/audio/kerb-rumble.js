@@ -90,10 +90,10 @@ var KerbRumble = (function () {
     const d = deps || {};
     loopNoiseFn = d.loopNoise || null;
     noiseFn = d.noise || null;
-  if (!loopNoiseFn) {
+    if (!loopNoiseFn || !noiseFn) {
       try {
         const sig = GameAudioSignal.audio();
-        if (sig) loopNoiseFn = sig.loopNoise;
+        if (!loopNoiseFn && sig) loopNoiseFn = sig.loopNoise;
         if (!noiseFn && sig) noiseFn = sig.noise;
       } catch (e) { /* signal not ready */ }
     }
@@ -224,13 +224,8 @@ var KerbRumble = (function () {
   }
 
   const api = {
-    attach, detach, silence, update, inspect, live,
-    thumpRateHz, thumpRateFromSpeed01, layerGain, outputLevel, kerbSummedPeakLevel,
-    KERB_STRIPE_PITCH_M,
-    _test: Object.freeze({
-      KERB_STRIPE_PITCH_M, KERB_GAIN_PEAK, CONTACT_NOISE_PEAK,
-      speedMpsFrom01, thumpRateHz, thumpRateFromSpeed01, layerGain, outputLevel, kerbSummedPeakLevel,
-    }),
+    attach, detach, silence, update, inspect, live, kerbSummedPeakLevel,
+    _test: Object.freeze({ CONTACT_NOISE_PEAK, thumpRateFromSpeed01, outputLevel, kerbSummedPeakLevel }),
   };
   return api;
 })();
