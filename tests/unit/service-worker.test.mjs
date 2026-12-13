@@ -1095,6 +1095,10 @@ test("a dev host fetches assets network-first and falls back to the cache offlin
   const miss = dev.fetchEvent(new Request(`${ORIGIN}/js/game.js?v=321`));
   assert.equal(await (await miss.responsePromise).text(), "fresh-from-network",
     "offline, the network-first branch falls back to what it last cached");
+  // #11628 R5: the network-first branch is same-origin only because the cross-origin return above it is.
+  phase = "live";
+  const foreign = dev.fetchEvent(new Request("https://api.jolpi.ca/ergast/f1/current.json"));
+  assert.equal(foreign.responsePromise, undefined, "a dev host never answers a cross-origin fetch (no respondWith)");
 
   phase = "install";
   const prod = createHarness({ fetchImpl, hostname: "brycejmurrin.github.io" });
