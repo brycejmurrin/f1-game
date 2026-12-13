@@ -895,6 +895,35 @@ test("IMPORT caps the file size; a malformed link or code is a message, never a 
   assert.ok(msgText(b).length > 0);
 });
 
+test("a pasted SHARE CODE over IMPORT_MAX is refused before JSON.parse; a valid code still loads (#11547)", async () => {
+  const b = bootScreen();
+  openGreen(b);
+  const code = await b.D.shareCode(), pts = plain(b.D.state().design.pts);
+  const field = b.root.querySelector('[aria-label="Share code or link"]');
+  const IMPORT_MAX = 64 * 1024;   // designer.js's cap, the same one importFile reads
+  const realParse = b.ctx.JSON.parse;
+  let parses = 0;
+  b.ctx.JSON.parse = (...a) => { parses++; return realParse(...a); };
+  try {
+    field.value = "{" + "x".repeat(IMPORT_MAX);   // IMPORT_MAX + 1 characters, JSON-shaped
+    assert.equal(field.value.length, IMPORT_MAX + 1);
+    assert.equal(await b.D.loadFrom(field.value), false);
+    const TOO_BIG = "That is too big to be an Apex 26 circuit (64 KB max)";
+    assert.equal(msgText(b), TOO_BIG);
+    assert.equal(parses, 0, "JSON.parse is never reached for an oversized paste");
+    // The Enter route takes the same door: clear the message first so the refusal is its own.
+    assert.equal(await b.D.loadFrom(""), false);
+    assert.notEqual(msgText(b), TOO_BIG);
+    field.dispatchEvent({ type: "keydown", key: "Enter", preventDefault() {} });
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(msgText(b), TOO_BIG);
+    assert.equal(parses, 0);
+  } finally { b.ctx.JSON.parse = realParse; }
+  b.D.randomise(99); b.D.preview();
+  assert.equal(await b.D.loadFrom(code), true, "a valid share code still loads");
+  assert.deepEqual(plain(b.D.state().design.pts), pts);
+});
+
 test("arrow nudges coalesce into one UNDO; arrows pass to MenuNav with nothing selected; Escape / B lets go of the canvas", async () => {
   const b = bootScreen();
   const win = [];
