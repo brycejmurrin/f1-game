@@ -900,24 +900,22 @@ function loadAgentSurface() {
     // got __apex without the real net would fail on the multiplayer hooks
     // instead of on anything this change is about. Awaited BEFORE apex.js so
     // ApexApi.create(G) sees the real objects through the G getters.
-    const netOk = await ensureNet();
-    // Pages and specs launch real races through RealRace directly (no hub tap).
-    const realOk = await ensureRealRace();
-    // __apex.settingsFile / garageFile and the specs' SettingsExport.applySettings answer synchronously.
-    await ensureSavesData();
+    const netOk = await ensureNet(),
+      // Pages and specs launch real races through RealRace directly (no hub tap).
+      realOk = await ensureRealRace(),
+      // __apex.settingsFile / garageFile and the specs' SettingsExport.applySettings answer synchronously.
+      savesOk = await ensureSavesData();
     const agentOk = await loadBackendScripts(ag.files, ag.edges, { strict: true, loaded: ag.loaded });
     // FAIL SOFT. A refused file (SRI: a stale shell's ?v= key answered with a newer
     // deploy's bytes, 2026-11-02) still lets later files evaluate, so ApexApi.create
     // throws "AgentRaster is not defined". Unguarded, that rejected this memo for the
     // session, aborted game.js's boot tail after `await bootAgentSurface()` and
     // painted the red overlay. __apex stays null; the next ask retries.
-    let bound = true;
     try { if (!agentBound) { deps.bindAgent(); agentBound = !!window.__apex; } }
-    catch (e) { bound = false; Log.warn("game", "agent surface bind failed: " + (e && e.message)); }
-    if (!agentBound) bound = false;
+    catch (e) { Log.warn("game", "agent surface bind failed: " + (e && e.message)); }
     // Memoised on the promise, but a FAILED load must not latch for the session:
     // METRICS / the flyby panel ask again on their next open.
-    if (netOk === false || realOk === false || !agentOk || !bound) {
+    if ([netOk, realOk, savesOk].includes(false) || !agentOk || !agentBound) {
       Log.warn("game", "the agent surface did not fully load");
       _agentLoad = null;
     }
@@ -971,9 +969,7 @@ function bootDevPanels() {
   if (_devLoad || !files.length || !wantDevPanels()) return _devLoad;
   _devLoad = loadBackendScripts(files, [], { strict: true }).catch((e) => {
     Log.warn("game", "dev panels failed to load: " + (e && e.message));
-    _devLoad = null;
-    return false;
-  });
+  }).then((ok) => ok || (_devLoad = null));
   return _devLoad;
 }
 
@@ -1038,11 +1034,12 @@ function bootPerfRig(bind) {
 // paint for the wire. ensureScenery already awaits ensureCircuit.
 // ONE fetch of the presets in flight; a failed one is forgotten and ensureCircuit re-asks at the next
 // race start (the loader RESOLVES false, so the answer is read back from window.LightPresets).
+// Strict (#11626 R4): a re-ask waits for a copy stranded at the deadline, never a 2nd <script>.
 let lightLoad = null, lightFailed = false;
 function ensureLightPresets() {
   if (window.LightPresets) return Promise.resolve(true);
   if (lightLoad) return lightLoad;
-  lightLoad = loadBackendScripts(RACE_FILES, [], { transientRetry: false }).catch(() => false).then(() => {
+  lightLoad = loadBackendScripts(RACE_FILES, [], { strict: true, transientRetry: false }).catch(() => false).then(() => {
     lightLoad = null;
     lightFailed = !window.LightPresets;
     if (lightFailed) { Log.warn("game", "the lighting presets did not load — the next race start asks again"); return false; }
@@ -1243,7 +1240,7 @@ function need(names, opts) {
     return Promise.resolve().then(() => door(o)).then((v) => v !== false, () => false);
   })).then((all) => all.every(Boolean));
 }
-return { BUNDLES, ensureBundle, need, bootPerfRig, ensurePerfRig, openBridgeLink, ensureGarageExterior, SCENERY_DIR, CIRCUITS_DIR, sceneryResident, raceAssets, ensureCircuit, ensureScenery, ensureTrackBuild, trackBuildResident, ensureDataHub, ensureRealRace, ensureReplayBroadcast, ensureNet, ensureAudio, adoptAudio, audioHandle, ensureRaceSession, ensureCareerBody, ensureLightPresets, ensureGarageData, ensureResultsSheet, ensureRouteCss, ensureSavesData, wantAgentSurface, loadAgentSurface, bootAgentSurface, awaitPackSettled };
+return { BUNDLES, ensureBundle, need, bootPerfRig, ensurePerfRig, openBridgeLink, ensureGarageExterior, SCENERY_DIR, CIRCUITS_DIR, sceneryResident, raceAssets, ensureCircuit, ensureScenery, ensureTrackBuild, trackBuildResident, ensureDataHub, ensureRealRace, ensureReplayBroadcast, ensureNet, ensureAudio, adoptAudio, audioHandle, ensureRaceSession, ensureCareerBody, ensureLightPresets, ensureGarageData, ensureResultsSheet, ensureRouteCss, ensureSavesData, wantAgentSurface, loadAgentSurface, bootAgentSurface, bootDevPanels, awaitPackSettled };
 }
   // The instance game.js made, for modules that load outside it (#5555): the global is only this factory.
   let live = null;
