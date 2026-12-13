@@ -980,8 +980,7 @@ test("#11644 an unset raw key reads as unset, not as the store's substituted def
   for (const mode of ["all", "changes"]) {
     calls.length = 0;
     const f = b.collect(mode);
-    assert.ok(!f.changed.includes("display.debris"), mode + ": unset debris is not CHANGED");
-    assert.ok(!f.changed.includes("display.gfxGodrays"), mode + ": unset god-rays is not CHANGED");
+    assert.deepEqual(f.changed.filter((n) => n === "display.debris" || n === "display.gfxGodrays"), [], mode + ": unset debris and god-rays are not CHANGED");
     assert.ok(calls.length && calls.every(([, only]) => only), mode + ": every raw read asks storedOnly");
     if (mode === "all") assert.equal(f.settings.display.debris, "0", "ALL carries the row's default, not a substituted read");
     else assert.equal(f.settings.display?.debris, undefined, "CHANGES omits the unset key");
