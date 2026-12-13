@@ -518,8 +518,8 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       // them).
       // DESKTOP TIERS (docs/notes/DESKTOP-GRAPHICS-TIERS-2026-11-20.md): GfxQuality.feature(name), false on any throw
       // or without the module, so every extra below falls back to today's path.
-      const _gfxx = (n) => { try { return typeof GfxQuality !== "undefined" && !!GfxQuality.feature(n); } catch (_) { return false; } };
-      const _detailOpt = (n, preset = _ultra) => typeof GfxQuality !== "undefined" && GfxQuality.option ? GfxQuality.option(n, preset) : preset;
+      const _gfxx = (n) => TLXUtil.gfxFeature(n);   // truthy (!!)
+      const _detailOpt = (n, preset = _ultra) => TLXUtil.gfxOption(n, preset);
       let _hdrPeak = 1;   // hdrOut: 1 = SDR; set after init from what the canvas reports (TLXAA.hdrPeak)
       // mirrorHi (ULTRA+): the mirror target's clamp, 2048x1024 (js/render/shared/mirror-pass.js targetSize).
       const _feat = (n) => !_tier.mobile && _gfxx(n), _mirHi = _feat("mirrorHi");   // _feat: a desktop-gated feature
@@ -531,7 +531,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         // the browser and display honour it is checked after init. Never on WebKit (#269582), a phone or software.
         let hdrAsk = false;
         try {
-          hdrAsk = !forceWebGL && !_tier.lite && typeof GfxQuality !== "undefined" && !!GfxQuality.feature("hdrOut")
+          hdrAsk = !forceWebGL && !_tier.lite && _gfxx("hdrOut")
             && typeof matchMedia === "function" && matchMedia("(dynamic-range: high)").matches;
         } catch (_) { hdrAsk = false; }
         if (forceWebGL) {

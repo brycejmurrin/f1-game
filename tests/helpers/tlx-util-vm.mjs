@@ -24,6 +24,9 @@ export function seedTlxUtil(target, localStorage) {
   if (localStorage != null && target) {
     const ctx = vm.createContext({ Math, WeakSet, Promise, Error, Uint8ClampedArray, performance, setTimeout, localStorage,
       document: { createElement: () => ({ width: 0, height: 0 }) } });
+    // TLXUtil.gfxFeature / gfxOption read GfxQuality at call time; in the game that is the one shared global, so the
+    // util's own context forwards it from the sandbox a test stubs it on (#11764).
+    Object.defineProperty(ctx, "GfxQuality", { get: () => t.GfxQuality, configurable: true });
     vm.runInContext(SRC + "\nthis.TLXUtil = TLXUtil;", ctx, { filename: absSrc(REL) });
     t.TLXUtil = ctx.TLXUtil;
     return t.TLXUtil;
