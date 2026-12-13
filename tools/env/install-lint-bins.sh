@@ -34,22 +34,26 @@ ZIZMOR_REQUIREMENTS='zizmor==1.31.1 \
     --hash=sha256:d9b36840c560a8abe39d9ef3d077239aabf6d572c5c2b629c970592a617dbf6f \
     --hash=sha256:d8a5f86fbf93e65e9d42de9eb4c1855d195c5e9cdeef4f228093ad6711bd8ee4'
 
-if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then sed -n '2,3p' "$0"; exit 0; fi
-PLAN=0; [[ "${1:-}" == "--plan" ]] && { PLAN=1; shift; }
-TOOLS=("$@"); [[ ${#TOOLS[@]} -eq 0 ]] && TOOLS=(actionlint shellcheck zizmor glslang naga)
+if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then sed -n 's/^# \(usage: .*\)/\1/p' "$0"; exit 0; fi
+# --plan may sit anywhere in the argument list; every other argument names a tool.
+PLAN=0; TOOLS=()
+for a in "$@"; do if [[ "$a" == "--plan" ]]; then PLAN=1; else TOOLS+=("$a"); fi; done
+[[ ${#TOOLS[@]} -eq 0 ]] && TOOLS=(actionlint shellcheck zizmor glslang naga)
 mkdir -p "$BIN"
+# Exit code is the worst seen: 2 (usage: unknown tool) outranks 1 (an install failed) (#11540 m2).
 rc=0
+fail() { (( rc < $1 )) && rc=$1; return 0; }
 have() { [[ -x "$1" ]]; }
 for t in "${TOOLS[@]}"; do
   case "$t" in
     actionlint)
       have "$BIN/actionlint" && { echo "ok   actionlint ($("$BIN/actionlint" -version | head -1))"; continue; }
       echo "plan actionlint $ACTIONLINT_VERSION via go install"; [[ $PLAN == 1 ]] && continue
-      GOBIN="$BIN" GOFLAGS=-mod=mod go install "github.com/rhysd/actionlint/cmd/actionlint@$ACTIONLINT_VERSION" || { echo "FAIL actionlint" >&2; rc=1; } ;;
+      GOBIN="$BIN" GOFLAGS=-mod=mod go install "github.com/rhysd/actionlint/cmd/actionlint@$ACTIONLINT_VERSION" || { echo "FAIL actionlint" >&2; fail 1; } ;;
     zizmor)
       have "$BIN/venv/bin/zizmor" && { echo "ok   zizmor ($("$BIN/venv/bin/zizmor" --version))"; continue; }
       echo "plan zizmor via pip --require-hashes"; [[ $PLAN == 1 ]] && continue
-      { python3 -m venv "$BIN/venv" && printf '%s\n' "$ZIZMOR_REQUIREMENTS" > "$BIN/zizmor.requirements.txt" && "$BIN/venv/bin/pip" install -q --require-hashes -r "$BIN/zizmor.requirements.txt"; } || { echo "FAIL zizmor" >&2; rc=1; } ;;
+      { python3 -m venv "$BIN/venv" && printf '%s\n' "$ZIZMOR_REQUIREMENTS" > "$BIN/zizmor.requirements.txt" && "$BIN/venv/bin/pip" install -q --require-hashes -r "$BIN/zizmor.requirements.txt"; } || { echo "FAIL zizmor" >&2; fail 1; } ;;
     shellcheck|glslang)
       BINNAME=shellcheck; PKG=shellcheck
       [[ $t == glslang ]] && { BINNAME=glslangValidator; PKG=glslang-tools; }
@@ -57,12 +61,12 @@ for t in "${TOOLS[@]}"; do
       echo "plan $PKG via apt"; [[ $PLAN == 1 ]] && continue
       # Through the cached installer (#5519): cached .debs in artifacts/bin/debs (inside CI's
       # artifacts/bin cache) install offline when the runner mirror is down; else bounded apt.
-      bash "$ROOT/tools/ci/apt-cached-install.sh" --label "lint-bins $PKG" --cache "$BIN/debs" --budget 240 "$PKG" || { echo "FAIL $t" >&2; rc=1; } ;;
+      bash "$ROOT/tools/ci/apt-cached-install.sh" --label "lint-bins $PKG" --cache "$BIN/debs" --budget 240 "$PKG" || { echo "FAIL $t" >&2; fail 1; } ;;
     naga)
       have "$BIN/cargo/bin/naga" && { echo "ok   naga ($("$BIN/cargo/bin/naga" --version 2>&1 | head -1))"; continue; }
       echo "plan naga-cli $NAGA_VERSION via cargo --locked"; [[ $PLAN == 1 ]] && continue
-      cargo install naga-cli --locked --version "$NAGA_VERSION" --root "$BIN/cargo" || { echo "FAIL naga" >&2; rc=1; } ;;
-    *) echo "unknown tool: $t" >&2; rc=2 ;;
+      cargo install naga-cli --locked --version "$NAGA_VERSION" --root "$BIN/cargo" || { echo "FAIL naga" >&2; fail 1; } ;;
+    *) echo "unknown tool: $t" >&2; fail 2 ;;
   esac
 done
 exit $rc

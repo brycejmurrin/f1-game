@@ -40,11 +40,12 @@ const UPLOAD_GATE = /if: github\.event_name == 'push' \|\| github\.event_name ==
 
 /** Problems in the two Android workflows: SHA-pinned wrapper validation, and android-tv's APK upload event gate. */
 function checkWorkflows(text, problems) {
-  for (const rel of [TV_WORKFLOW, BUILD_WORKFLOW]) {
-    const yml = text(rel);
-    if (yml && !WRAPPER_VALIDATION.test(yml)) problems.push(`${rel}: no SHA-pinned gradle/actions/wrapper-validation step`);
+  // Read each workflow once: text() records a missing file on every call (#11540 m3).
+  const yml = Object.fromEntries([TV_WORKFLOW, BUILD_WORKFLOW].map((rel) => [rel, text(rel)]));
+  for (const [rel, body] of Object.entries(yml)) {
+    if (body && !WRAPPER_VALIDATION.test(body)) problems.push(`${rel}: no SHA-pinned gradle/actions/wrapper-validation step`);
   }
-  const tv = text(TV_WORKFLOW);
+  const tv = yml[TV_WORKFLOW];
   const upload = tv.split(/\n(?=\s*- )/).find((step) => step.includes("actions/upload-artifact@"));
   if (tv && upload && !UPLOAD_GATE.test(upload)) problems.push(`${TV_WORKFLOW}: the APK upload step needs the push/workflow_dispatch event gate`);
 }
@@ -143,7 +144,8 @@ export function checkFiretv(read) {
       else if (webDirOk && !read(`${APP}/${webDir}/${server.errorPath}`)) problems.push(`${CONFIG}: errorPath ${server.errorPath} is not in ${webDir}/`);
       if (cfg.android && cfg.android.webContentsDebuggingEnabled) problems.push(`${CONFIG}: webContentsDebuggingEnabled must not be committed true`);
       const gradle = text(GRADLE);
-      if (gradle && !gradle.includes(`applicationId "${cfg.appId}"`)) problems.push(`${GRADLE}: applicationId differs from ${CONFIG} appId ${cfg.appId}`);
+      if (!cfg.appId) problems.push(`${CONFIG}: appId missing (build.gradle applicationId must match it)`);
+      else if (gradle && !gradle.includes(`applicationId "${cfg.appId}"`)) problems.push(`${GRADLE}: applicationId differs from ${CONFIG} appId ${cfg.appId}`);
       if (gradle) for (const [label, re] of GRADLE_GUARDS) if (!re.test(gradle)) problems.push(`${GRADLE}: ${label} is missing`);
       if (cfg.appId === "io.github.brycejmurrin.apex26") problems.push(`${CONFIG}: appId must differ from the phone app (mobile/)`);
     }

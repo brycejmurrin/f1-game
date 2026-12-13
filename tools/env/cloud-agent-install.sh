@@ -20,6 +20,27 @@ start_configured_chat_mcp() {
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
+# Strip a stray prefix=/ or globalconfig=/etc/npmrc line from one writable npmrc.
+# Writes through the file (not mv), so its inode, owner, mode and any symlink stay (#11540 m1).
+strip_npmrc_prefix() {
+  local npmrc="$1" tmp
+  if [[ -f "$npmrc" && -w "$npmrc" ]] \
+      && grep -qE '^[[:space:]]*(prefix[[:space:]]*=[[:space:]]*/[[:space:]]*|globalconfig[[:space:]]*=[[:space:]]*/etc/npmrc[[:space:]]*)$' "$npmrc"; then
+    tmp="$(mktemp)"
+    grep -vE '^[[:space:]]*prefix[[:space:]]*=[[:space:]]*/[[:space:]]*$' "$npmrc" \
+      | grep -vE '^[[:space:]]*globalconfig[[:space:]]*=[[:space:]]*/etc/npmrc[[:space:]]*$' >"$tmp" || true
+    cat "$tmp" >"$npmrc"
+    rm -f "$tmp"
+    echo "stripped stray npm prefix=/ or globalconfig=/etc/npmrc from $npmrc"
+  fi
+}
+
+# The newest nvm node version directory name, by version order, not lexical:
+# v9.11.2 must not beat v22.1.0 (#11540 m1).
+newest_nvm_version() {
+  ls -1 "$1" 2>/dev/null | sort -V | tail -1 || true
+}
+
 # Cure npm prefix=/ when Cursor's /exec-daemon/node shadows nvm on PATH.
 # Root cause (measured 2026-10-22, D·W14a): `which node` → /exec-daemon/node
 # while `which npm` → ~/.nvm/.../bin/npm. npm's shebang is `#!/usr/bin/env node`,
@@ -52,15 +73,7 @@ ensure_npm_prefix() {
   # from writable user/global npmrcs. Never invent a prefix= line — nvm owns it.
   local npmrc
   for npmrc in "$HOME/.npmrc" /etc/npmrc /usr/local/etc/npmrc; do
-    if [[ -f "$npmrc" && -w "$npmrc" ]] \
-        && grep -qE '^[[:space:]]*(prefix[[:space:]]*=[[:space:]]*/[[:space:]]*|globalconfig[[:space:]]*=[[:space:]]*/etc/npmrc[[:space:]]*)$' "$npmrc"; then
-      local tmp
-      tmp="$(mktemp)"
-      grep -vE '^[[:space:]]*prefix[[:space:]]*=[[:space:]]*/[[:space:]]*$' "$npmrc" \
-        | grep -vE '^[[:space:]]*globalconfig[[:space:]]*=[[:space:]]*/etc/npmrc[[:space:]]*$' >"$tmp" || true
-      mv "$tmp" "$npmrc"
-      echo "stripped stray npm prefix=/ or globalconfig=/etc/npmrc from $npmrc"
-    fi
+    strip_npmrc_prefix "$npmrc"
   done
 
   # Resolve nvm's node binary (NVM_BIN after `nvm use`, else newest installed).
@@ -69,7 +82,7 @@ ensure_npm_prefix() {
     nvm_node="${NVM_BIN}/node"
   elif [[ -d "$nvm_dir/versions/node" ]]; then
     local ver
-    ver="$(ls -1 "$nvm_dir/versions/node" 2>/dev/null | tail -1 || true)"
+    ver="$(newest_nvm_version "$nvm_dir/versions/node")"
     if [[ -n "$ver" && -x "$nvm_dir/versions/node/$ver/bin/node" ]]; then
       nvm_node="$nvm_dir/versions/node/$ver/bin/node"
       export NVM_BIN="$nvm_dir/versions/node/$ver/bin"

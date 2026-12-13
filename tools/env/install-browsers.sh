@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # @doc Idempotent Chromium bootstrap: reuse an installed browser or choose a writable Playwright cache; --plan never installs.
-# Install Playwright Chromium into /opt/pw-browsers (the path tools/lib/harness.mjs
-# and chrome-devtools-mcp.sh prefer). Idempotent: safe to re-run from
+# Install Playwright Chromium into the cache tools/lib/chromium-path.mjs chooses
+# (--cache-path), reusing a browser it already finds (--path). Idempotent: safe to re-run from
 # environment install / cloud-agent bootstrap.
 #
 # Not `set -e`: npm 10 can crash with "Exit handler never called!" after
@@ -74,7 +74,7 @@ npm_install_once() {
   fi
   npm install --include=dev --ignore-scripts --no-audit \
     --fetch-retries=5 --fetch-retry-mintimeout=2000 --fetch-retry-maxtimeout=15000 \
-    "${extra[@]}"
+    ${extra[@]+"${extra[@]}"}
 }
 
 ensure_npm() {
