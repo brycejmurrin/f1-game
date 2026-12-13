@@ -833,12 +833,12 @@ test("QualiNet: a peer entry never replaces the local player's time; NO TIME is 
 function qualiReportHarness(netPlay, netLobby, trace) {
   let time = 400;
   const QualiNet = vm.runInNewContext(src("js/race/quali-net.js") + ";QualiNet", {
-    performance: { now() { trace.push("performance.now"); return time; } },
+    performance: { now() { throw new Error("reportLive throttles on the injected clock, not performance.now (#11698)"); } },
   }, { filename: absSrc("js/race/quali-net.js") });
   const q = QualiNet.create({
     getNetPlay() { trace.push("getNetPlay"); return netPlay; },
     getNetLobby() { trace.push("getNetLobby"); return netLobby; },
-    now() { throw new Error("the gate clock is only for start gating"); },
+    now() { trace.push("clock"); return time; },
   });
   return { q, setTime(value) { time = value; } };
 }
@@ -848,7 +848,7 @@ for (const [report, method, args, result] of [
   ["reportLive", "reportQualiLive", ["alpha:0", 15, 0.25], undefined],
 ]) {
   const reads = report === "reportLive"
-    ? ["getNetPlay", "getNetLobby", "performance.now"] : ["getNetPlay", "getNetLobby"];
+    ? ["getNetPlay", "getNetLobby", "clock"] : ["getNetPlay", "getNetLobby"];
 
   test(`QualiNet ${report}: the active transport keeps its receiver, arity and return value`, () => {
     const trace = [];
@@ -928,10 +928,8 @@ test("QualiNet reportLive: the 400 ms throttle advances before a throwing sender
   };
   const netLobby = { get reportQualiLive() { throw new Error("must not fall back after a throw"); } };
   const { q, setTime } = qualiReportHarness(netPlay, netLobby, trace);
-  const reads = ["getNetPlay", "getNetLobby", "performance.now"];
-  setTime(399);
-  assert.equal(q.reportLive(...args), false);
-  assert.deepEqual(trace.splice(0), reads);
+  const reads = ["getNetPlay", "getNetLobby", "clock"];
+  // A fresh session's first report is never throttled (#11698 R3: it used to start at 0 and drop t < 400).
   setTime(400);
   assert.throws(() => q.reportLive(...args), (error) => error === senderError);
   assert.deepEqual(trace.splice(0), [...reads, "active", "send", ...reads]);
