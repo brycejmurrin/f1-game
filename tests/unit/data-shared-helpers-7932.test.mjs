@@ -137,3 +137,31 @@ test("staleTracker: an overlapping load served stale marks only the load that aw
   await joined;
   assert.equal(joiner.since(), at, "a joined stale serve marks the joining load");
 });
+
+// #11694 S3: EXPORT and the session picker each carried OPENF1_FIRST_YEAR and the same year
+// loop; one changing alone would list different seasons. Both now render DataTabUtils.openf1Years.
+test("EXPORT and the session picker list the same OpenF1 seasons", async () => {
+  const now = Date.parse("2027-03-01T12:00:00Z");
+  class ClockDate extends Date { constructor(...a) { super(...(a.length ? a : [now])); } static now() { return now; } }
+  const el = (tag, cls, text) => ({ tag, className: cls || "", textContent: text || "", children: [], disabled: false,
+    classList: { toggle() {}, add() {}, remove() {} }, setAttribute() {}, removeAttribute() {}, addEventListener() {},
+    appendChild(c) { this.children.push(c); return c; } });
+  const h = host({ Date: ClockDate, F1API: { latestSession: () => new Promise(() => {}), meetings: () => new Promise(() => {}) },
+    I18n: { t: (_k, _v, d) => d }, Log: { info() {}, warn() {} } });
+  h.ctx.Dom = { el };   // after seedDom: a plain tree, no real DOM
+  for (const f of ["js/data/session-select.js", "js/data/export.js"]) {
+    vm.runInContext(readFileSync(f, "utf8").replace(/^const\b/m, "var"), h.ctx, { filename: absSrc(f) });
+  }
+  const pills = (row) => row.children.map((b) => +b.textContent);
+  const U = vm.runInContext("DataTabUtils", h.ctx);
+  assert.deepEqual([...U.openf1Years()], [2027, 2026, 2025, 2024, 2023], "per-call clock year down to OpenF1's first");
+  const picker = vm.runInContext("DataSessionSelect", h.ctx)
+    .create({ state: {}, gen: {}, isOpen: () => false, activeTab: () => "results", cancelRealRace() {} }).buildPicker(() => {});
+  const exp = await vm.runInContext("DataExport", h.ctx).create({ el, clear: U.clear }).loadExport();
+  const yearRow = (n) => n.children.find((c) => c.className === "dh-pick-years");
+  assert.deepEqual(pills(yearRow(picker)), [...U.openf1Years()]);
+  assert.deepEqual(pills(yearRow(exp)), pills(yearRow(picker)), "both pickers list the same years");
+  for (const f of ["export", "session-select"]) {
+    assert.doesNotMatch(readFileSync(`js/data/${f}.js`, "utf8"), /OPENF1_FIRST_YEAR/, f + ".js declares no copy");
+  }
+});

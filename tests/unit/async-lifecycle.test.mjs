@@ -727,8 +727,7 @@ test("snapshot and delta classification share row mapping while retaining their 
   assert.equal(gapDelta.values[7], gaps.values[7]);
   assert.equal(gapDelta.values[44], 0);
   assert.equal(gapDelta.cursor, newer);
-  h.api.forget("https://api.openf1.org/v1/position?session_key=7");
-  h.api.forget("https://api.openf1.org/v1/intervals?session_key=7");
+  h.api.forgetSession(7, ["/position?", "/intervals?"]);
   assert.equal((await h.api.sessionPositions(7)).values.length, 0);
   assert.equal((await h.api.livePositions(7, newer)).values.length, 0);
   assert.equal(Object.keys((await h.api.sessionIntervals(7)).values).length, 0);
