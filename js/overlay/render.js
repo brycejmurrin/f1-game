@@ -215,10 +215,11 @@ const OverlayRender = (function () {
     });
   }
   // deps: { now(), setInterval(fn, ms), clearInterval?(id), hello?(), waiting? }. Returns { frame, check, stop }.
+  // Starts waiting (a patch has nothing to merge onto) until the first full frame; `waiting: false` opts out (#11563).
   function watch(painter, deps) {
     const now = deps.now;
     const clearInt = deps.clearInterval || ((id) => clearInterval(id));
-    let lastAt = null, timer = 0, open = true, waiting = !!deps.waiting, host = "";
+    let lastAt = null, timer = 0, open = true, waiting = deps.waiting !== false, host = "";
     const hello = () => { if (typeof deps.hello === "function") deps.hello(); };
     function check() {
       if (!open) return false;
