@@ -1446,6 +1446,8 @@ const TrackDesigner = (function () {
   async function loadFrom(text, generation = ++replacementGeneration) {
     const s = String(text || "").trim();
     if (!s) { message("Paste a share code or link first", true); return false; }
+    // Every route (paste, LOAD, a file) stops a huge blob before JSON.parse or the codec (#11547).
+    if (s.length > IMPORT_MAX) { message("That is too big to be an Apex 26 circuit (" + (IMPORT_MAX >> 10) + " KB max)", true); return false; }
     let code = null, fromDesign = null;
     if (s[0] === "{") {
       let obj = null; try { obj = JSON.parse(s); } catch (_) { obj = null; }
