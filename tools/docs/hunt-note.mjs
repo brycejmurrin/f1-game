@@ -25,7 +25,10 @@ export const pacificDate = (d = new Date()) =>
 export function noteName(mode, date) {
   const m = String(mode || "").toUpperCase().replace(/[^A-Z0-9]+/g, "-").replace(/^-|-$/g, "");
   if (!m) throw new Error("--mode: a word such as perf, play or race-entry");
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("--date: YYYY-MM-DD");
+  // Round-trip the date so 2026-13-45 and 2026-02-30 fail here, not as a bare RangeError or a rollover (#11538 m3c).
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(`${date}T12:00:00Z`) : null;
+  const ok = d && !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === date;
+  if (!ok) throw new Error(`--date: YYYY-MM-DD, a real calendar day (got ${date})`);
   return `RUNTIME-HUNT-${m}-${date}.md`;
 }
 

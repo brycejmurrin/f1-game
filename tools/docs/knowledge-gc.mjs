@@ -55,7 +55,8 @@
  *   node tools/docs/knowledge-gc.mjs                 # list; exit 1 when a stale note is not allow-listed
  *   node tools/docs/knowledge-gc.mjs --apply         # archive the stale set, repoint links
  *   node tools/docs/knowledge-gc.mjs --index         # write artifacts/NOTES-TABLE.md
- *   node tools/docs/knowledge-gc.mjs --move docs/plans/<name>.md docs/surveys
+ *   node tools/docs/knowledge-gc.mjs --move docs/plans/<name>.md   # archive each named file
+ *   node tools/docs/knowledge-gc.mjs --days 14       # (or --days=14) the stale window; a non-integer exits 2
  *   APEX_TODAY=2026-11-03 node tools/docs/knowledge-gc.mjs --json
  */
 import fs from "node:fs";
@@ -63,6 +64,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../lib/is-main.mjs";
+import { exitIfHelp, makeFlags } from "../lib/cli-args.mjs";
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 export const DAYS = 21;
@@ -462,9 +464,38 @@ export function writeIndex() {
 // ---------------------------------------------------------------------------
 // CLI
 
-function main(argv) {
-  const has = (f) => argv.includes(f);
-  const num = (k, d) => { const a = argv.find((x) => x.startsWith(`--${k}=`)); return a ? Number(a.slice(k.length + 3)) : d; };
+const GC_FLAGS = ["--apply", "--index", "--json", "--move", "--dry-run", "--days"];
+
+export const USAGE = `usage: node tools/docs/knowledge-gc.mjs [--days N] [--json | --apply] | --index | --move <file>... [--dry-run]
+
+List docs/notes that are stale (uncited past the window), overdue for re-measure, oversize or missing Kind:.
+  --days N        the stale window in days (also --days=N; default ${DAYS}); a non-integer exits 2
+  --json          print the scan; json keys: today, days, remeasureAsOf, notes, uncited, stale, refused,
+                  oversize, overdue, remeasureSoon, missingKind, allowStale
+  --apply         archive the stale set and repoint links
+  --index         write artifacts/NOTES-TABLE.md
+  --move <f>...   archive each named file (--dry-run: print, change nothing)
+Exit: 0 clean, 1 a stale note is not allow-listed, 2 bad args.`;
+
+/** Parse the CLI's argv: unknown flags and a non-integer `--days` throw a CliArgError
+ *  (exit 2); `--days N` and `--days=N` both read (#11538 m3a). */
+export function parseGcArgs(argv) {
+  const flags = makeFlags(argv, GC_FLAGS);
+  let days = DAYS;
+  if (flags.has("--days")) {
+    const raw = flags.flag("--days");
+    const n = Number(raw);
+    if (raw === undefined || raw === "" || !Number.isInteger(n) || n < 0) {
+      throw new Error(`--days needs a non-negative integer (got ${raw === undefined ? "nothing" : JSON.stringify(raw)})`);
+    }
+    days = n;
+  }
+  return { has: flags.has, days };
+}
+
+export function main(argv) {
+  exitIfHelp(argv, USAGE);
+  const { has, days } = parseGcArgs(argv);
   if (has("--move")) {
     const rels = argv.slice(argv.indexOf("--move") + 1).filter((a) => !a.startsWith("--"));
     const moves = moveToArchive(rels, { dry: has("--dry-run") });
@@ -475,7 +506,7 @@ function main(argv) {
     console.log(`${writeIndex().file}: written`);
     return 0;
   }
-  const r = scan({ days: num("days", DAYS) });
+  const r = scan({ days });
   if (has("--json")) { console.log(JSON.stringify(r, null, 2)); return r.stale.length || r.refused.length ? 1 : 0; }
   const list = (label, xs, f = (n) => `${n.file} (${n.date}, ${n.age} d${n.kind ? `, ${n.kind}` : ""})`) => {
     if (!xs.length) return;

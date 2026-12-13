@@ -7,6 +7,10 @@ test("the note name follows SKILL.md step 5", () => {
   assert.equal(noteName("race entry", "2026-12-12"), "RUNTIME-HUNT-RACE-ENTRY-2026-12-12.md");
   assert.throws(() => noteName("", "2026-12-12"));
   assert.throws(() => noteName("perf", "12/12/2026"));
+  // A well-shaped but impossible day names --date, never a bare RangeError or a silent rollover (#11538 m3c).
+  assert.throws(() => noteName("perf", "2026-13-45"), /--date/);
+  assert.throws(() => noteName("perf", "2026-02-30"), /--date/);
+  assert.equal(noteName("perf", "2028-02-29"), "RUNTIME-HUNT-PERF-2028-02-29.md");
   assert.equal(pacificDate(new Date("2026-12-12T05:00:00Z")), "2026-12-11");
 });
 

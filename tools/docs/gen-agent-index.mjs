@@ -50,6 +50,9 @@ export const TARGETS = [INDEX_TARGET, HOOKS_TARGET];
 const HOOK_GROUPS = ["perceive", "detail", "know", "act", "fields", "read", "control", "model"];
 const CALL_GROUPS = new Set(["read", "control"]);
 
+/** `name(` as a call with no identifier char before it: `xreset(` is not `reset(`; `A.reset(` is. */
+export const callRe = (name) => new RegExp(`(?<![\\w$])${name.replace(/[$]/g, "\\$&")}\\(`);
+
 /** Plain string compare — locale-free so gen output matches across hosts (no localeCompare). */
 export function cmpStr(a, b) {
   a = String(a ?? "");
@@ -343,7 +346,9 @@ export function buildImpactMap(specList = testFiles()) {
     for (const file of [...paths].sort(cmpStr)) {
       const hits = [];
       for (const name of funcs(file)) {
-        if (name !== "narrow" && text.includes(name + "(")) hits.push(name);
+        // Word boundary on the left: `setRadioPreset(` / `xreset(` must not credit `reset` (#11538 m3d).
+        // A member call (`A.reset(`) still credits it.
+        if (name !== "narrow" && callRe(name).test(text)) hits.push(name);
       }
       hits.sort(cmpStr);
       if (!hits.length) add(file, "*", spec);
