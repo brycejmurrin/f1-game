@@ -34,12 +34,12 @@ test("the shipped plan is MANUAL ×3, and a bad plan is refused without changing
 
 test("policy per sector: DEPLOY wants BOOST on (with charge), SAVE wants it off, MANUAL never acts", () => {
   const P = load();
-  assert.equal(P.wantsFlip("deploy", false, 0.5), true);
-  assert.equal(P.wantsFlip("deploy", true, 0.5), false, "already on");
-  assert.equal(P.wantsFlip("deploy", false, 0), false, "a flat battery cannot deploy");
-  assert.equal(P.wantsFlip("save", true, 0.5), true);
-  assert.equal(P.wantsFlip("save", false, 0.5), false);
-  for (const on of [true, false]) assert.equal(P.wantsFlip("manual", on, 0.5), false);
+  assert.equal(P._test.wantsFlip("deploy", false, 0.5), true);
+  assert.equal(P._test.wantsFlip("deploy", true, 0.5), false, "already on");
+  assert.equal(P._test.wantsFlip("deploy", false, 0), false, "a flat battery cannot deploy");
+  assert.equal(P._test.wantsFlip("save", true, 0.5), true);
+  assert.equal(P._test.wantsFlip("save", false, 0.5), false);
+  for (const on of [true, false]) assert.equal(P._test.wantsFlip("manual", on, 0.5), false);
 });
 
 test("toggleFor acts once per sector entry, per car, and never in time trial", () => {
@@ -55,6 +55,27 @@ test("toggleFor acts once per sector entry, per car, and never in time trial", (
   const tt = { _secIdx: 0, boostOn: false, energy: 1 };
   assert.equal(P.toggleFor(tt, true), false, "time trial ignores the plan");
   assert.equal(P.toggleFor({ _secIdx: null, boostOn: false, energy: 1 }, false), false, "no sector yet");
+});
+
+test("the frozen surface is what js/ reads, plus _test (#11699 R7)", () => {
+  const P = load();
+  assert.deepEqual(Object.keys(P).sort(), ["KEY", "NEUTRAL", "POLICIES", "_test", "forecast", "fromStore", "isNeutral", "plan",
+    "report", "rewound", "sectorExit", "setPlan", "toggleFor"]);
+  assert.deepEqual(Object.keys(P._test).sort(), ["clean", "learn", "learned", "reset", "setOverride", "wantsFlip"]);
+  assert.ok(Object.isFrozen(P) && Object.isFrozen(P._test));
+});
+
+test("VM: the settings file's ersPlan row and race-settings' writer share EnergyPlan.KEY (#11699 R6)", async () => {
+  // settings-export.js builds SPEC at eval, before energy-plan.js loads, so its k is a literal; this pins it to KEY.
+  // The writer side (race-settings' ERS SECTOR rows) round-trips in race-settings-vm.test.mjs.
+  const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+  const g = await createGame({ track: "monza", carMeshes: false });
+  try {
+    const KEY = vm.runInContext("EnergyPlan.KEY", g.ctx);
+    const rows = vm.runInContext("SettingsExport.SPEC", g.ctx).filter((r) => /EnergyPlan/.test(r.src || ""));
+    assert.equal(rows.length, 1, "one settings-file row feeds EnergyPlan");
+    assert.equal(rows[0].k, KEY);
+  } finally { g.close(); }
 });
 
 test("VM: a neutral plan is byte-identical; DEPLOY in every sector turns BOOST on in the race", async () => {
@@ -191,14 +212,14 @@ test("forecast (#1629): learns per-sector cost from a recorded lap, confidence g
   assert.equal(P.forecast(0.8, 0, false).end, 0.8);
   // A recorded lap, unboosted: S1 -0.10, S2 +0.05, S3 -0.20; S1 boosted costs -0.30.
   const lap = [[0, -0.10, false], [1, 0.05, false], [2, -0.20, false], [0, -0.30, true]];
-  for (const [s, d, b] of lap) assert.equal(P.learn(s, d, b), true);
-  assert.equal(P.learn(5, 0.1, false), false);
-  assert.equal(P.learn(0, NaN, false), false);
+  for (const [s, d, b] of lap) assert.equal(P._test.learn(s, d, b), true);
+  assert.equal(P._test.learn(5, 0.1, false), false);
+  assert.equal(P._test.learn(0, NaN, false), false);
   let f = P.forecast(1, 0, false);
   assert.deepEqual([...f.rows.map((r) => r.sec)], [0, 1, 2]);
   assert.ok(Math.abs(f.rows[0].end - 0.9) < 1e-9 && Math.abs(f.end - 0.75) < 1e-9, JSON.stringify(f));
   const c1 = f.conf;
-  for (let i = 0; i < 3; i++) for (const [s, d, b] of lap) P.learn(s, d, b);
+  for (let i = 0; i < 3; i++) for (const [s, d, b] of lap) P._test.learn(s, d, b);
   assert.ok(P.forecast(1, 0, false).conf > c1, "more identical laps → higher confidence");
   P.setPlan(["deploy", "manual", "save"]);
   f = P.forecast(1, 0, false);
@@ -207,13 +228,13 @@ test("forecast (#1629): learns per-sector cost from a recorded lap, confidence g
   assert.equal(f.rows[2].boosted, false, "SAVE forecasts unboosted");
   f = P.forecast(0.5, 2, true);   // starts mid-lap in S3, wraps to S1, S2
   assert.deepEqual([...f.rows.map((r) => r.sec)], [2, 0, 1]);
-  P.setOverride(2, -0.5);
+  P._test.setOverride(2, -0.5);
   f = P.forecast(1, 2, false);
   assert.equal(f.rows[0].end, 0.5);
   assert.equal(f.rows[0].conf, 1);
-  assert.equal(P.setOverride(2, null), true);
-  assert.equal(P.setOverride(9, 0.1), false);
-  P.reset();
+  assert.equal(P._test.setOverride(2, null), true);
+  assert.equal(P._test.setOverride(9, 0.1), false);
+  P._test.reset();
   assert.equal(P.forecast(1, 0, false).conf, 0);
 });
 
@@ -221,7 +242,7 @@ test("forecast (#1629): learns per-sector cost from a recorded lap, confidence g
 // With identical samples sd→0, so conf = 1 - exp(-n/2). Four samples → 1 - e^-2.
 test("forecast confidence uses n/2 sample scale", () => {
   const P = load();
-  for (let i = 0; i < 4; i++) assert.equal(P.learn(0, -0.10, false), true);
+  for (let i = 0; i < 4; i++) assert.equal(P._test.learn(0, -0.10, false), true);
   const conf = P.forecast(1, 0, false).rows[0].conf;
   const want = 1 - Math.exp(-4 / 2);
   assert.ok(Math.abs(conf - want) < 1e-12, `conf ${conf} vs n/2 scale ${want}`);
@@ -249,7 +270,7 @@ test("G475: a sector whose store ran flat under BOOST learns as boosted, not off
   c.energy = 0; c.boostOn = false;                         // game.js: the empty tick releases the toggle
   P.toggleFor(c, false);                                    // next step sees the release
   P.sectorExit(c, true, false);
-  const s0 = P.learned()[0];
+  const s0 = P._test.learned()[0];
   assert.equal(s0.on.n, 1, "the drain is billed to deploy");
   assert.equal(s0.off.n, 0, "and not to off");
   assert.ok(Math.abs(s0.on.mean + 0.2) < 1e-12, `dE ${s0.on.mean}`);
@@ -257,7 +278,7 @@ test("G475: a sector whose store ran flat under BOOST learns as boosted, not off
   c._secIdx = 1; c.energy = 0.5; c.boostOn = true; P.toggleFor(c, false); P.sectorExit(c, true, false);
   c.boostOn = false; P.toggleFor(c, false); c.energy = 0.55;
   c._secIdx = 1; P.sectorExit(c, true, false);
-  assert.equal(P.learned()[1].off.n, 1, "a manual release with charge left stays off");
+  assert.equal(P._test.learned()[1].off.n, 1, "a manual release with charge left stays off");
 });
 
 test("G475: a store that runs flat on the sector-crossing tick bills that sector as boosted", () => {
@@ -270,9 +291,9 @@ test("G475: a store that runs flat on the sector-crossing tick bills that sector
   P.sectorExit(c, true, false);                           // S1 ends
   c._secIdx = 1; P.toggleFor(c, false);                   // first S2 step
   P.sectorExit(c, true, false);                           // S2 ends with no BOOST at all
-  assert.equal(P.learned()[0].on.n, 1, "S1 learns as boosted");
-  assert.equal(P.learned()[1].on.n, 0, "S2 does not inherit S1's drain");
-  assert.equal(P.learned()[1].off.n, 1);
+  assert.equal(P._test.learned()[0].on.n, 1, "S1 learns as boosted");
+  assert.equal(P._test.learned()[1].on.n, 0, "S2 does not inherit S1's drain");
+  assert.equal(P._test.learned()[1].off.n, 1);
 });
 
 test("#11261 C4: after a rewind the plan re-fires in a sector the discarded run already entered", () => {
@@ -290,7 +311,7 @@ test("#11261 C4: after a rewind the plan re-fires in a sector the discarded run 
     c._secIdx = 1; c.energy = 0.6;
     const fired = P.toggleFor(c, false);
     c.energy = 0.4; P.sectorExit(c, true, false);
-    return { fired, learnedS2: P.learned()[1].on.n + P.learned()[1].off.n };
+    return { fired, learnedS2: P._test.learned()[1].on.n + P._test.learned()[1].off.n };
   };
   assert.deepEqual(run(false), { fired: false, learnedS2: 1 }, "baseline: the stale stamp suppresses the re-entry, and S2 learns a cross-world dE");
   assert.deepEqual(run(true), { fired: true, learnedS2: 0 }, "rewound(): DEPLOY fires on re-entry, and no dE spans the rewind");

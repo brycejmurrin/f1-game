@@ -142,6 +142,8 @@ const EnergyPlan = (function () {
     return { plan: plan(), energy: c ? c.energy : null, sector: c ? c._secIdx : null, forecast: forecast(c ? c.energy : 0, c && c._secIdx != null ? c._secIdx : 0, c && c.boostOn), learned: learned() };
   }
   function learned() { return stats.map((_, sec) => ({ sec, off: sectorModel(sec, false), on: sectorModel(sec, true), override: override[sec] })); }
-  return Object.freeze({ KEY, POLICIES, NEUTRAL, clean, plan, setPlan, fromStore, isNeutral, wantsFlip, toggleFor, learn, setOverride, reset, forecast, learned, sectorExit, rewound, report });
+  // The surface js/ reads; the pure helpers only tests/unit/energy-plan.test.mjs reads sit in _test (#11699 R7).
+  return Object.freeze({ KEY, POLICIES, NEUTRAL, plan, setPlan, fromStore, isNeutral, toggleFor, forecast, sectorExit, rewound, report,
+    _test: Object.freeze({ clean, wantsFlip, learn, setOverride, reset, learned }) });
 })();
 Object.freeze(EnergyPlan);

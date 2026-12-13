@@ -234,6 +234,34 @@ test("a second RaceSettings.create on a fresh DOM builds its own ERS SECTOR rows
   assert.notEqual(second.dom.byId("rs-ers1"), first.dom.byId("rs-ers1"), "not the first sheet's row");
 });
 
+test("an ERS SECTOR row writes the plan under EnergyPlan.KEY, the key fromStore reads (#11699 R6)", () => {
+  // The real EnergyPlan, so a rename of KEY that the writer missed splits persistence here, not silently on a phone.
+  const writes = {};
+  const beforeCreate = (ctx, dom) => {
+    vm.runInContext(readFileSync(new URL("../../js/race/energy-plan.js", import.meta.url), "utf8"), ctx, { filename: absSrc("js/race/energy-plan.js") });
+    ctx.SettingRow = { paint() {}, disable() {}, wire(id, o) { writes[id] = o.write; } };
+    const mk = dom.document.createElement;
+    dom.document.createElement = (tag) => {
+      const el = mk(tag);
+      Object.defineProperty(el, "innerHTML", { set() {
+        const box = mk("div");
+        box.append(mk("button"), mk("select"), mk("button"));
+        el.append(mk("span"), box);
+      } });
+      return el;
+    };
+  };
+  const h = sheet({ beforeCreate });
+  h.at("spa");
+  const EP = vm.runInContext("EnergyPlan", h.ctx);
+  assert.equal(typeof writes["rs-ers2"], "function", "ERS SECTOR 2 is wired");
+  writes["rs-ers2"]("deploy");
+  assert.deepEqual([...EP.plan()], ["manual", "deploy", "manual"]);
+  assert.deepEqual([...h.G.store.get(EP.KEY, null)], ["manual", "deploy", "manual"], "stored under EnergyPlan.KEY");
+  EP.setPlan(EP.NEUTRAL);
+  assert.deepEqual([...EP.fromStore(h.G.store)], ["manual", "deploy", "manual"], "and fromStore reads it back");
+});
+
 test("AI PACE, DAMAGE and WIND keep their race-sheet positions, names and writes", () => {
   const h = sheet({}, { damage: true, wind: true });
   h.at("spa");
