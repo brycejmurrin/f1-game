@@ -908,12 +908,15 @@ test("a pasted SHARE CODE over IMPORT_MAX is refused before JSON.parse; a valid 
     field.value = "{" + "x".repeat(IMPORT_MAX);   // IMPORT_MAX + 1 characters, JSON-shaped
     assert.equal(field.value.length, IMPORT_MAX + 1);
     assert.equal(await b.D.loadFrom(field.value), false);
-    assert.match(msgText(b), /too big/);
+    const TOO_BIG = "That is too big to be an Apex 26 circuit (64 KB max)";
+    assert.equal(msgText(b), TOO_BIG);
     assert.equal(parses, 0, "JSON.parse is never reached for an oversized paste");
-    // The Enter route takes the same door.
+    // The Enter route takes the same door: clear the message first so the refusal is its own.
+    assert.equal(await b.D.loadFrom(""), false);
+    assert.notEqual(msgText(b), TOO_BIG);
     field.dispatchEvent({ type: "keydown", key: "Enter", preventDefault() {} });
     await new Promise((r) => setTimeout(r, 0));
-    assert.match(msgText(b), /too big/);
+    assert.equal(msgText(b), TOO_BIG);
     assert.equal(parses, 0);
   } finally { b.ctx.JSON.parse = realParse; }
   b.D.randomise(99); b.D.preview();
