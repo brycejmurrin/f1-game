@@ -3,7 +3,7 @@ var RetiredCard = (function () {
   "use strict";
   if (RetiredCard) return RetiredCard; // HUD preview and race entry share the same card.
   const STALE_MS = 400;   // no tick for this long: not in a running race any more
-  let shown = false, previewing = false, lastTick = 0, watch = 0, title = null, game = null;
+  let shown = false, previewing = false, lastTick = 0, watch = 0, title = null, game = null, seen = false;
 
   // The pure rule. A solo Grand Prix (not a room, not WATCH, not a lone lap)
   // whose player can leave the remaining field to the classification rules.
@@ -61,6 +61,10 @@ var RetiredCard = (function () {
 
   function arm() {
     if (watch || typeof requestAnimationFrame !== "function") return;
+    if (!seen && typeof document.addEventListener === "function") {
+      seen = true;   // a hidden tab runs no frame (an auto-pause on hide is never seen): coming back restarts the clock
+      document.addEventListener("visibilitychange", () => { if (!document.hidden) lastTick = performance.now(); });
+    }
     const check = () => {
       watch = 0;
       if (!shown) return;

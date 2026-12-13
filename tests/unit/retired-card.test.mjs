@@ -168,3 +168,18 @@ test("a quit from the pause menu still hides the card: a paused G off the race i
   now.t = 1000; frames.shift()();
   assert.equal(RC.shown, false);
 });
+
+test("a pause with NO frames (hidden tab) does not hide the card on the first frame after resume", () => {
+  const dom = fakeDom();
+  const on = {};
+  dom.document.addEventListener = (t, f) => { on[t] = f; };
+  const { RC, frames, now } = load(dom);
+  const G = { state: "race", session: "race", timeTrial: false, paused: false, player: { retired: true, finished: false },
+    netPlay: { active: () => false }, realRace: { isWatch: () => false } };
+  RC.tickG(G);
+  now.t = 100; frames.shift()();   // a visible frame, then pause and the tab hides: no frame sees the pause
+  dom.document.hidden = true; G.paused = true;    // the game auto-pauses on hide
+  now.t = 5000; dom.document.hidden = false; on.visibilitychange();
+  G.paused = false; frames.shift()();
+  assert.equal(RC.shown, true, "first frame after the pause restarts the stale clock");
+});
