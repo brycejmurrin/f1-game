@@ -24,7 +24,8 @@ function boot(opts = {}) {
   function createContext() {
     const buffers = [];
     const ctx = { currentTime: 0, state: opts.state || "running", sampleRate: 8000, destination: node("dest"), buffers,
-      createGain: () => node("gain"), createBiquadFilter: () => node("biquad"), createOscillator: () => node("osc"), createWaveShaper: () => node("shaper"), createBufferSource: () => node("src"),
+      createGain: () => node("gain"), createBiquadFilter: () => node("biquad"), createOscillator: () => { if (opts.oscFail && opts.oscFail(contexts.indexOf(ctx))) throw new Error("osc refused"); return node("osc"); },
+      createWaveShaper: () => node("shaper"), createBufferSource: () => node("src"),
       createDynamicsCompressor: () => Object.assign(node("comp"), { threshold: param(0), knee: param(0), ratio: param(0), attack: param(0), release: param(0) }),
       createConstantSource: () => Object.assign(node("const"), { offset: param(0) }),
       createConvolver: () => Object.assign(node("convolver"), { buffer: null }),
@@ -1093,4 +1094,51 @@ test("SOUND EFFECTS off stops the rain loop; on restarts it", async () => {
   for (const [id, t] of timers) if (t.ms === 1200) { timers.delete(id); t.fn(); }
   const live = rain().filter((n) => !n.disc);
   assert.equal(live.length, 1, "one live rain source after a quick off/on");
+});
+
+// #11670 B1-B2: a throw building the engine graph must not escape a lifecycle caller, skip its other
+// restores, or transfer engine ownership (only an explicit startEngine/stopEngine does).
+test("an engine build that throws on the rebuilt context still restores music and rain, and keeps the owner", async () => {
+  const fail = { on: (i) => i === 1 };
+  const h = boot({ userActivation: sticky, oscFail: (i) => fail.on(i) }), { A, started, contexts } = h;
+  A.init(); await flush();
+  A.startEngine(); A.startRain(0.12); A.startMusic(); await flush();
+  const track = A.currentTrackId(); assert.ok(track, "precondition: music playing");
+  const engine = A.enginePlaybackGeneration();
+  const rainLoops = () => started.filter((n) => n.kind === "src" && n.loop).length;
+  const rainBefore = rainLoops();
+  h.fireDeviceChange(); await wait(DEVICE_REBUILD_DEBOUNCE_MS + 60); await flush();
+  assert.equal(contexts.length, 2, "the rebuild ran");
+  assert.equal(A.debug().engineOn, false, "the throwing build left no engine");
+  assert.ok(A.currentTrackId(), "resumeMusic still ran after the engine throw");
+  assert.ok(rainLoops() > rainBefore, "startRain still ran after the engine throw");
+  assert.equal(A.enginePlaybackGeneration(), engine, "a failed internal start keeps the playback owner (B2)");
+  contexts[1].state = "suspended";
+  const resumes = h.resumes();
+  assert.doesNotThrow(() => A.setEnabled(true), "SOUND ON survives the throwing build");
+  assert.ok(h.resumes() > resumes, "and still resumes the context");
+  assert.doesNotThrow(() => { A.setSfxEnabled(false); A.setSfxEnabled(true); }, "SFX ON survives it too");
+  fail.on = () => false;
+  A.setEnabled(true);
+  assert.equal(A.debug().engineOn, true, "the retry intent survived: the next SOUND ON builds the engine");
+  assert.equal(A.enginePlaybackGeneration(), engine);
+  A.stopEngine(); A.stopRain(); A.stopMusic();
+});
+
+test("a failed visibility resume keeps the engine generation and the retry intent", async () => {
+  let failing = false;
+  const h = boot({ oscFail: () => failing }), { A } = h;
+  A.setMusicEnabled(false);
+  A.init(); await flush(); A.startEngine();
+  const engine = A.enginePlaybackGeneration();
+  h.document.hidden = true; h.listeners.visibilitychange();
+  failing = true;
+  h.document.hidden = false;
+  assert.doesNotThrow(() => h.listeners.visibilitychange(), "the resume throw stays inside the audio module");
+  assert.equal(A.debug().engineOn, false);
+  assert.equal(A.enginePlaybackGeneration(), engine, "the failed start did not bump the generation");
+  failing = false;
+  A.setEnabled(true);
+  assert.equal(A.debug().engineOn, true, "engineWanted stayed true: SOUND ON retries the build");
+  assert.equal(A.stopEngineIfGeneration(engine), true, "the original owner can still stop it");
 });

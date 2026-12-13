@@ -397,9 +397,7 @@ var GameAudio = (function () {
     gestureSeen: () => soundtrack.retryStreamUnlock(),
     attachLayers() { attachRivalPassBy(); attachErsLayer(); },
     restartEngine() {
-      if (engineWanted && !engineOn) {
-        try { startEngineGraph(); } catch (e) { Log.warn("audio", "engine restart on init failed: " + ((e && e.message) || e)); }
-      }
+      if (engineWanted && !engineOn) tryStartEngineGraph("restart on init");
     },
     onVisibility,
     stopEngine: () => stopEngine(),
@@ -418,7 +416,7 @@ var GameAudio = (function () {
     rebuildFailed(snap) { if (snap.wasEngine) engineWanted = true; },
     restoreGraph(snap) {
       attachCrowd();
-      if (snap.wasEngine) startEngineGraph();
+      if (snap.wasEngine) { try { startEngineGraph(); } catch (e) { Log.warn("audio", "engine rebuild failed: " + ((e && e.message) || e)); } }   // #11670 B1
       // After the rebuilt graph and music exist: the tune, venue and duck reach new nodes, not null ones (#11118).
       reapplyContextState();
       if (snap.wasMusic) soundtrack.resumeMusic(snap.wasTrack);
@@ -649,7 +647,7 @@ var GameAudio = (function () {
     dropHolds();
     // Timestamps from the closed context's clock: revFlare's decay would read a
     // dt against the new (near-0) clock, and limSince would hold the cut open.
-    revFlare = 0; revFlareT = 0; limSince = null;
+    revFlare = 0; revFlareT = 0; limSince = null; pitLimLvl = 0; sprayAhead = 0;   // stopEngineGraph's resets too (#11670 B3)
     // The braking-cue gates hold `now()` stamps from the closed clock too: left in
     // place, the new near-0 clock stays under them and BRAKE CUE is mute for
     // as long as the old context had run (#6886 row 3).
@@ -706,7 +704,7 @@ var GameAudio = (function () {
       lc.servePendingDeviceRebuild();
       resumeIfNeeded();
       if (resumeMusic !== null && resumeMusic === soundtrack.musicPlaybackGeneration()) soundtrack.resumeMusic(soundtrack.lastTrack());
-      if (resumeEngine !== null && resumeEngine === engineActionGeneration) startEngineGraph();
+      if (resumeEngine !== null && resumeEngine === engineActionGeneration) tryStartEngineGraph("visibility resume");
       if (resumeRain) startRain();
       resumeMusic = resumeEngine = null; resumeRain = false;
     }
@@ -751,7 +749,7 @@ var GameAudio = (function () {
     if (master) glideLevel(master.gain, isEnabled ? 0.8 : 0);
     if (isEnabled) {
       mutedSuspended = false;
-      if (engineWanted && !engineOn) startEngineGraph();
+      if (engineWanted && !engineOn) tryStartEngineGraph("sound on");
       resumeIfNeeded();
     }
     syncMuteSuspend();
@@ -1193,12 +1191,15 @@ var GameAudio = (function () {
     // the throw may have pre-empted). Leaving it up would trade a compounding
     // drone for permanent silence, because every later startEngine() would
     // early-return on it; down, the next one is free to retry.
-    catch (e) { try { stopEngine(); } catch (_) { /* teardown of a half-graph */ } engineOn = false; throw e; }
+    // stopEngineGraph, not stopEngine: a failed start keeps the playback owner and the retry intent (#11670 B2).
+    catch (e) { try { stopEngineGraph(); } catch (_) { /* teardown of a half-graph */ } engineOn = false; engineWanted = true; throw e; }
     // Visibility-resume and rebuildCtx call this directly (not startEngine), so
     // the crowd wrapper on startEngine never runs — re-bind the bed here (#3289).
     attachCrowd();
   }
 
+  // Lifecycle callers (rebuild, resume, toggles) must finish their own work when the build throws (#11670 B1).
+  function tryStartEngineGraph(why) { try { startEngineGraph(); } catch (e) { Log.warn("audio", "engine " + why + " failed: " + ((e && e.message) || e)); } }
   function stopEngine() {
     ++engineActionGeneration; resumeEngine = null; engineWanted = false; sfxOffArmed = false;
     stopEngineGraph();
@@ -2384,11 +2385,10 @@ var GameAudio = (function () {
     if (sfxEnabled && rainWanted && !rainSrc) startRain();
     else if (!sfxEnabled && rainSrc) stopRain(true);
     if (sfxEnabled && engineWanted && !engineOn) {
-      startEngineGraph();
+      tryStartEngineGraph("sfx on");
       // The teardown below cleared fieldArmed; a race that was armed stays armed (setRivals's gate).
       const p = ev();
-      if (engineOn && sfxOffArmed && p && p.hasVoices()) p.setFieldArmed(true);
-      sfxOffArmed = false;
+      if (engineOn) { if (sfxOffArmed && p && p.hasVoices()) p.setFieldArmed(true); sfxOffArmed = false; }   // a failed build keeps it
     } else if (!sfxEnabled && engineOn) { engineWanted = true; const p = ev(); sfxOffArmed = p ? p.fieldArmed() : false; stopEngineGraph(); }
     // setEngine() owns the rev-keyed music duck and stops running the instant
     // SFX go off (sfxOk()), so release it here the way stopEngine() does.
