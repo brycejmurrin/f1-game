@@ -381,7 +381,8 @@ const UndercutDrill = (function () {
       G.agentCtl.freeze(false);
       const watch = () => {
         if (run !== r || r.wheel !== attempt) return;
-        if (!G.cars.includes(attempt.parked)) { releaseWheel(r); SimDrill.hide(); }
+        // A new race owns the seats: end the attempt with no time and no card over it (#11663 H3: never a stale "out-lap").
+        if (!G.cars.includes(attempt.parked)) { releaseWheel(r); SimDrill.hide(); r.phase = "out-lap-result"; r.driveResult = null; }
         else if (G.player !== you || G.state !== "race" || you.retired ||
             G.raceT < exit.start || G.raceT - exit.start > Math.max(180, exit.ai * 3)) finishOutLap(r, null);
         else if (you.lap >= exit.line) finishOutLap(r, elapsed(G, you, exit));
