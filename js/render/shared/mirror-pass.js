@@ -133,7 +133,7 @@ const MirrorPass = (function () {
     let _pipCssW = 0, _pipCssH = 0;
     let pipMode = G.store.get("bcPip", "auto");
     if (MODES.indexOf(pipMode) < 0) pipMode = "auto";
-    const _pipExtra = { bankDy: 0 };
+    const _pipExtra = { bankDy: 0, noListener: true };
     // The frame fields the pass swaps, saved in one reused scratch (no per-frame object).
     const _sv = { viewProj: null, view: null, proj: null, invProj: null, invViewProj: null, eye: null, cullDist: 0, lite: undefined, freezeInst: undefined, sky: null, tune: undefined, lights: null, tailStart: 0, tailCount: 0, lampCap: undefined };
     let _instFreezeSkips = 0, _instRefresh = 0;

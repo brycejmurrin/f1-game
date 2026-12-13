@@ -223,7 +223,8 @@ function hangReset(key, lambda) {
   if (typeof CamFeel !== "undefined") CamFeel.follow(key, 0, lambda, 0);
 }
 function bendHang(key, kA, dt, reduce, gain, lambda, snap) {
-  if (!(dt > 0) || reduce || !gain) { if (snap || reduce) hangReset(key, lambda); return 0; }
+  // Gain 0 resets like reduce: raised again, the hang eases from 0 (#11669).
+  if (!(dt > 0) || reduce || !gain) { if (snap || reduce || !gain) hangReset(key, lambda); return 0; }
   if (!kA) { hangReset(key, lambda); return 0; }
   const raw = clamp(kA * 18, -1, 1), hk = hangKey(key);
   const prev = _hangOut[hk] || 0;
@@ -354,7 +355,7 @@ function vantage(track, mode, s, x, spd, now, extra) {
     _vantEye[0] = _goodEye[0]; _vantEye[1] = _goodEye[1]; _vantEye[2] = _goodEye[2];
     _vantTgt[0] = _goodTgt[0]; _vantTgt[1] = _goodTgt[1]; _vantTgt[2] = _goodTgt[2];
     _vantOut.eye = _vantEye; _vantOut.tgt = _vantTgt; _vantOut.fov = _goodFov; _vantOut.fovBoost = 0; _vantOut.cut = false;
-    publishListenerBasis(mode, _vantEye, _vantTgt);
+    if (!extra.noListener) publishListenerBasis(mode, _vantEye, _vantTgt);
     return _vantOut;
   }
   // The PLAYER's look-back key and free-look glance steer only the player's own camera: a solve
@@ -835,14 +836,14 @@ function vantage(track, mode, s, x, spd, now, extra) {
   _vantEye[0] = eye[0]; _vantEye[1] = eye[1]; _vantEye[2] = eye[2];
   _vantTgt[0] = tgt[0]; _vantTgt[1] = tgt[1]; _vantTgt[2] = tgt[2];
   _vantOut.eye = _vantEye; _vantOut.tgt = _vantTgt; _vantOut.fov = fov; _vantOut.fovBoost = fovBoost; _vantOut.cut = vantCut;
-  publishListenerBasis(mode, eye, tgt);
+  if (!extra.noListener) publishListenerBasis(mode, eye, tgt);
   _vTrack = null;   // a per-call input: left set, it pinned the last raced world through the menu
   return _vantOut;
 }
 
 // Read-only listener basis for rival panning (js/audio/engine.js setRivals). Refreshed
 // at the end of every vantage() solve — including TV director shots that call
-// camVantage before render. Player-track pan when external is false (onboard + chase).
+// camVantage before render — not extra.noListener (the PiP, #11669). Player-track pan when external is false (onboard + chase).
 const _listener = { external: false, x: 0, z: 0, fwdX: 0, fwdZ: 1, rightX: 1, rightZ: 0, valid: false };
 function playerFrameRivalPan(modeId) {
   if (typeof CamGroups !== "undefined" && CamGroups.isOnboard(modeId)) return true;
@@ -878,7 +879,7 @@ function applyFreeCam(cam, eyeOut, tgtOut) {
 function getListenerBasis() { return _listener.valid ? _listener : null; }
 
 return { init, vantage, resetSmoothing, cockpitViewmodelAxes, eyeInsideCar, seatFwd, seatUp, headState, COCKPIT_EYE_FWD, COCKPIT_EYE_UP,
-  HELMET_EYE_FWD, HEAD_MAX, CHASE_CORNER_LEAD_DEFAULT, publishListenerBasis, rigMode, applyFreeCam, getListenerBasis, playerFrameRivalPan };
+  HELMET_EYE_FWD, HEAD_MAX, CHASE_CORNER_LEAD_DEFAULT, publishListenerBasis, rigMode, applyFreeCam, getListenerBasis };
 })();
 // A cut (registration order = manifest order, so after cam-feel; `after` would throw in a rig that loads a module subset): the held bend sides and hang smoothing restart (#6890), after the CamFeel follows they pair with.
 if (typeof Scopes !== "undefined") Scopes.register("camera-mode", { id: "game-cams", on: ["cut"], touches: ["bend"], exit: (c) => GameCams.resetSmoothing(!!(c && c.snap)) });
