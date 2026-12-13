@@ -731,3 +731,71 @@ test("near-eye cull: a rival alongside an onboard eye stays drawn; an eye inside
   assert.equal(inside(6, 0, 2.4, chasePad), false, "chase eye 6 m back and up: drawn");
   assert.equal(inside(0, 0, 3.0, chasePad), false, "eye above the roof: drawn");
 });
+
+/* #11669: a straight +Z road whose curvature the test dials, and a GameCams+CamFeel VM whose
+   CORNER HANG (CamTune.cornerHang) the test dials too. */
+function bendRig() {
+  const knobs = { K: 0, hang: 1 };
+  const n = 1000, total = 4000;
+  const track = { total, n, px: new Float64Array(n), py: new Float64Array(n),
+    pz: Float64Array.from({ length: n }, (_, k) => k * 4), rx: new Float64Array(n).fill(1),
+    ry: new Float64Array(n), rz: new Float64Array(n), hw: new Float64Array(n).fill(6), def: {},
+    surface: { heightAt: () => -0.12 } };
+  const at = (arr, s) => { let v = s % total; if (v < 0) v += total; const fi = v / total * n, i = Math.floor(fi) % n, j = (i + 1) % n; return arr[i] + (arr[j] - arr[i]) * (fi - Math.floor(fi)); };
+  const Tracks = {
+    sample(t, s, o) { o.p[0] = at(t.px, s); o.p[1] = at(t.py, s); o.p[2] = at(t.pz, s); o.t[0] = 0; o.t[1] = 0; o.t[2] = 1; o.r[0] = 1; o.r[1] = 0; o.r[2] = 0; o.hw = 6; return o; },
+    curvature: () => knobs.K,
+    banking: (t, s, l, scr) => { if (scr) { scr.dy = 0; scr.roll = 0; return scr; } return { dy: 0, roll: 0 }; },
+  };
+  const ctx = vm.createContext({ Math, JSON, Object, Array, Number, Tracks,
+    CamTune: { get: () => 0, cornerLead: () => null, cornerHang: () => knobs.hang, apply: (m, e, t, fov) => fov },
+    GameStore: { store: { get: (k, d) => d, set: () => true, raw: () => null, rawSet: () => true } },
+    Log: { info() {}, debug() {}, warn() {}, error() {} }, document: undefined });
+  for (const f of ["js/track/core/space.js", "js/core/mat4.js", "js/camera/fov-mode.js", "js/camera/feel.js", "js/camera/vantage-ride.js", "js/camera/vantage.js"])
+    vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
+  ctx.GC = vm.runInContext("GameCams", ctx);
+  return { GC: ctx.GC, track, knobs };
+}
+
+test("CORNER HANG at 0 drops the eased hang: raised again, it eases out from 0 (#11669 A2)", () => {
+  const { GC, track, knobs } = bendRig();
+  const solve = (i) => GC.vantage(track, "chase", 500, 0, 60, 0,
+    { carPos: [0, 500], carHead: 0, dt: i ? 1 / 60 : 0, snap: !i, att: {} }).eye[0];
+  knobs.K = 0.04; knobs.hang = 0;
+  const flat = solve(0);                                     // the bend with no hang: the reference eye.x
+  knobs.hang = 1;
+  for (let i = 1; i < 90; i++) solve(i);                     // ease well into the hang
+  const hung = solve(90);
+  assert.ok(Math.abs(hung - flat) > 0.5, `the hang builds with gain 1 (eye.x ${hung.toFixed(3)} vs ${flat.toFixed(3)})`);
+  knobs.hang = 0;
+  for (let i = 91; i < 100; i++) assert.ok(Math.abs(solve(i) - flat) < 1e-9, "gain 0 holds no hang");
+  knobs.hang = 1;
+  const first = solve(100);
+  assert.ok(Math.abs(first - flat) < 0.15 * Math.abs(hung - flat),   // one frame of easing from 0 (~10%)
+    `first frame back at gain 1 eases from 0 (offset ${(first - flat).toFixed(3)}), not the stale ${(hung - flat).toFixed(3)}`);
+});
+
+test("a PiP solve with extra.noListener leaves the player's listener basis alone (#11669 A1)", () => {
+  const { GC, track } = bendRig();
+  const v = GC.vantage(track, "chase", 500, 0, 60, 0, { carPos: [0, 500], carHead: 0, snap: true, att: {} });
+  const eye = Array.from(v.eye), tgt = Array.from(v.tgt);
+  const want = JSON.parse(JSON.stringify(GC.getListenerBasis()));
+  assert.equal(want.external, false);
+  // The broadcast PiP: another car, a non-onboard shot, solved after the player's frame.
+  GC.vantage(track, "tcam", 1500, 3, 50, 0, { bankDy: 0, noListener: true });
+  GC.vantage(track, "heli", 2500, -2, 50, 0, { bankDy: 0, noListener: true });
+  const b = GC.getListenerBasis();
+  assert.equal(b.external, false, "the PiP shot never flips external");
+  assert.ok(Math.abs(b.x - eye[0]) < 1e-9 && Math.abs(b.z - eye[2]) < 1e-9, "listener stays at the player's eye");
+  const fl = Math.hypot(tgt[0] - eye[0], tgt[2] - eye[2]);
+  assert.ok(Math.abs(b.fwdX - (tgt[0] - eye[0]) / fl) < 1e-9 && Math.abs(b.fwdZ - (tgt[2] - eye[2]) / fl) < 1e-9, "listener faces the player's forward");
+  assert.deepEqual(JSON.parse(JSON.stringify(b)), want);
+  // Control: without the opt-out the same solve does move the listener.
+  GC.vantage(track, "heli", 2500, -2, 50, 0, { bankDy: 0 });
+  assert.notEqual(GC.getListenerBasis().z, want.z, "an ordinary solve still publishes");
+});
+
+test("mirror-pass's PiP extra carries noListener (#11669 A1)", () => {
+  const src = readFileSync(join(ROOT, "js/render/shared/mirror-pass.js"), "utf8");
+  assert.match(src, /const _pipExtra = \{[^}]*noListener: true/);
+});
