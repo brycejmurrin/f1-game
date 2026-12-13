@@ -383,6 +383,25 @@ test("both years empty is still the empty message", async () => {
   assert.equal(wrap.children[0].textContent, "No calendar data available yet.");
 });
 
+// #11694 S1: a rejected last-season fallback rejected loadSchedule(), and the hub painted
+// SERVICE UNAVAILABLE over what is just an unpublished calendar. It falls back to empty.
+test("a failed last-season fallback still shows the empty message, not an error", async () => {
+  function el(tag, cls, text) { return { tag, cls, textContent: text || "", attrs: {}, children: [],
+    setAttribute(k, v) { this.attrs[k] = v; }, appendChild(c) { this.children.push(c); return c; } }; }
+  const asked = [];
+  const context = vm.createContext({ I18n: i18nStub(), F1API: { schedule: (year) => {
+    asked.push(year);
+    return year === undefined ? Promise.resolve([]) : Promise.reject(Object.assign(new Error("offline"), { status: 0 }));
+  } } });
+  vm.runInContext(SRC + ";globalThis.S = DataSchedule;", context, { filename: absSrc("js/data/schedule.js") });
+  const wrap = await context.S.create({ el, emptyMsg: (t) => el("div", "dh-empty", t) }).loadSchedule();
+  assert.deepEqual(asked, [undefined, new Date().getFullYear() - 1], "this year, then the failed fallback");
+  assert.equal(wrap.children.length, 1);
+  assert.equal(wrap.children[0].cls, "dh-empty");
+  assert.equal(wrap.children[0].textContent, "No calendar data available yet.");
+  assert.equal(wrap.attrs["data-season"], undefined, "not labelled as last season");
+});
+
 // W23 #10: tests/helpers/f1-api-mock.js routed only /2026.json, so from
 // 2027-01-01 the clock-year schedule URL fell through to an empty stub and the
 // UI screen still passed. The route matches any season and the paged query.

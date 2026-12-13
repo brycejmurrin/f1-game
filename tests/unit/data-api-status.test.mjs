@@ -12,7 +12,12 @@ import { evalRealRace } from "../helpers/eval-real-race.mjs";
 import { makeStorage } from "../helpers/storage-faults.mjs";
 
 const apiSource = (await Promise.all(["api-transport", "api"].map((name) =>
-  readFile(new URL(`../../js/data/${name}.js`, import.meta.url), "utf8")))).join("\n");
+  readFile(new URL(`../../js/data/${name}.js`, import.meta.url), "utf8")))).join("\n")
+  // #11694 S2: F1API no longer re-exports the transport's forget; tests evict through the
+  // instance api.js created, captured as globalThis.__transport.
+  .replace("Object.freeze(F1Transport);", "{ const make = F1Transport.create; " +
+    "F1Transport.create = function () { return (globalThis.__transport = make.apply(this, arguments)); }; }\n" +
+    "Object.freeze(F1Transport);");
 
 // Own the clock so stalled bodies test the actual 15 s attempt deadline,
 // not a shortened timeout or a second timer started after headers.
@@ -1357,7 +1362,8 @@ test("memory-only cache retains stale fallback, auth refusal, LRU and explicit i
   for (let i = 0; i < 4; i++) await h.api.request(url + i, ttl, policy);
   reply = "offline";
   await assert.rejects(h.api.request(url, ttl, policy), "oldest memory entry was evicted");
-  h.api.forget(url + 3);
+  assert.equal(h.api.forget, undefined, "F1API.forget is gone (#11694 S2): forgetSession is the consumer API");
+  h.context.__transport.forget(url + 3);
   await assert.rejects(h.api.request(url + 3, ttl, policy), "forget clears memory too");
 });
 
@@ -1478,7 +1484,7 @@ test("driverStandings refuses a body whose StandingsLists season disagrees with 
   assert.equal(ok[0].code, "VER");
   // A list with no season field stays accepted (legacy / truncated bodies).
   delete body.MRData.StandingsTable.StandingsLists[0].season;
-  context.api.forget(driverUrl);
+  context.__transport.forget(driverUrl);
   const legacy = await context.api.driverStandings(2026);
   assert.equal(legacy.length, 1);
 });
@@ -1530,7 +1536,7 @@ test("constructorStandings also refuses a mismatched StandingsLists season", asy
   vm.runInContext(apiSource + ";globalThis.api=F1API", context, { filename: absSrc("js/data/api.js") });
   assert.equal((await context.api.constructorStandings(2026)).length, 0);
   body.MRData.StandingsTable.StandingsLists[0].season = "2026";
-  context.api.forget("https://api.jolpi.ca/ergast/f1/2026/constructorstandings.json?limit=100");
+  context.__transport.forget("https://api.jolpi.ca/ergast/f1/2026/constructorstandings.json?limit=100");
   const ok = await context.api.constructorStandings(2026);
   assert.equal(ok[0].name, "McLaren");
 });

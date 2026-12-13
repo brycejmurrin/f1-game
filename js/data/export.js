@@ -266,9 +266,7 @@ const DataExport = (function () {
         "of the traces and a labelled map per circuit. Keep Data Hub open while it gathers."));
 
       const yearRow = el("div", "dh-pick-years");
-      const OPENF1_FIRST_YEAR = 2023;
-      const years = [];
-      for (let y = Math.max(new Date().getFullYear(), OPENF1_FIRST_YEAR); y >= OPENF1_FIRST_YEAR; y--) years.push(y);
+      const years = DataTabUtils.openf1Years();
       const sel = { year: years[0] };
       years.forEach(function (y) {
         const b = el("button", "dh-pill" + (y === sel.year ? " active" : ""), String(y));

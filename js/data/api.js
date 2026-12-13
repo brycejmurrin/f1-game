@@ -647,7 +647,6 @@ const F1API = (function () {
     placeLabel,
     isoMicros,
     staleMark,
-    staleSince,
-    forget
+    staleSince
   };
 })();
