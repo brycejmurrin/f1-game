@@ -119,7 +119,7 @@ function create(G) {
       // A pad cannot walk the menu while it is capturing, so a D-pad press hands
       // the pad back to the walker with focus on CLEAR (#7150): A clears, B cancels.
       const p = parts.get(armed.btn);
-      if (!dev.keys && p && (v === 14 || v === 15)) {
+      if (!dev.keys && p && (v === 14 || v === 15) && Input.padReserved(v)) {
         Input.padCapture(null);
         p.clear.focus();
         setNote(dev.clearNote);

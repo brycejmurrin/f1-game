@@ -36,6 +36,26 @@ function boot(activePad = () => null) {
   return { B, counts };
 }
 
+// #11562 E5: 14/15 are the d-pad's STEER only on the W3C "standard" layout;
+// a non-standard wheel's 14/15 are ordinary buttons and bind.
+test("pad buttons 14/15 bind on a non-standard pad and stay reserved on a standard one (#11562)", () => {
+  let pad = { id: "Wheel", mapping: "" };
+  const { B } = boot(() => pad);
+  assert.deepEqual(plain(B.setPadBinding("boost", 1, 14)), { ok: true, conflict: null });
+  assert.deepEqual(plain(B.getPadMap().boost[1]), 14);
+  assert.equal(B.setPadMap({ camera: [15, null] }).camera[0], 15, "a saved wheel map keeps its 15");
+  pad = { id: "Xbox Controller", mapping: "standard" };
+  assert.deepEqual(plain(B.setPadBinding("boost", 1, 14)), { ok: false, reason: "reserved" });
+  assert.deepEqual(plain(B.setPadBinding("boost", 1, 15)), { ok: false, reason: "reserved" });
+  assert.equal(B.setPadMap({ camera: [15, null] }).camera[0], null, "a standard pad clears a saved 15");
+  assert.equal(B.padReserved(14), true);
+  // A profile load names its own pad: a wheel's map keeps 15 while a standard pad drives.
+  assert.equal(B.setPadMap({ camera: [15, null] }, { id: "Wheel", mapping: "" }).camera[0], 15, "the activated wheel's 15 survives");
+  pad = null;
+  assert.equal(B.padReserved(15), true, "no pad: the standard layout the defaults assume");
+  assert.equal(B.setPadMap({ camera: [15, null] }).camera[0], null, "no pad: a saved 15 is cleared as on a standard pad");
+});
+
 // ---- key conflict / claim --------------------------------------------------
 
 test("claiming a key another action held clears the displaced slot and reports it", () => {

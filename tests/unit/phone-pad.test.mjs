@@ -4408,3 +4408,30 @@ test("paintHud (#10227 m2): the same packet painted twice writes no style the se
   PhonePad.paintHud(el, { ...packet, state: "menu" });
   assert.equal(el.leds.children.filter(n => n.classes.has("on")).length, 0, "out of the race the LEDs go dark");
 });
+
+// #11562 E8: onHealth carries the same superseded-session guard as onHud / onOpen,
+// so a late heartbeat from a session a cancel or rebind replaced cannot repaint the bar.
+test("a superseded session's heartbeat leaves the health text unchanged (#11562 E8)", async () => {
+  const beats = [];
+  const realSet = globalThis.setInterval;
+  globalThis.setInterval = (f, ms) => { beats.push(f); return { unref() {} }; };
+  const t = { status: "open", handlers: {}, onMessage(f) { t.handlers.message = f; }, onClose(f) { t.handlers.close = f; },
+    onOpen(f) { t.handlers.open = f; }, close() { t.status = "closed"; }, send() { return true; }, pump() { return 0; },
+    stats: () => ({ connection: "connected" }) };
+  const dom = { body: fakeEl(), status: fakeEl(), codeIn: fakeEl(), connect: fakeEl(), buttons: {}, hud: lcd(), health: fakeEl() };
+  let ctl;
+  try {
+    ctl = PhonePad.pad(dom, { peerId: PEER_A, deps: {
+      rtc: () => t, prefetchIce: async () => null, normalise: (c) => String(c).toUpperCase(), valid: (c) => c.length === 6,
+      privateRelay: () => false, swap: async () => ({ ok: true }),
+    } });
+    assert.deepEqual(await ctl.connect("abc234"), { ok: true });
+    assert.equal(beats.length, 1, "the live session armed its heartbeat");
+    beats[0]();
+    assert.notEqual(dom.health.textContent, "", "the live session's heartbeat paints the bar");
+    ctl.cancel();
+    dom.health.textContent = "SENTINEL";
+    beats[0]();   // a tick that raced the clear
+    assert.equal(dom.health.textContent, "SENTINEL", "the superseded session's onHealth is ignored");
+  } finally { globalThis.setInterval = realSet; if (ctl) ctl.cancel(); }
+});

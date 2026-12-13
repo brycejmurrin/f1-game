@@ -716,7 +716,7 @@ const Input = (function () {
   });
   const {
     keyBindings, setKeyBinding, clearKeyBinding, setKeyMap, getKeyMap, resetKeys, keysAreDefault, keyLabel, loadLayoutMap,
-    padBindings, setPadBinding, clearPadBinding, setPadMap, getPadMap, resetPad, padsAreDefault, padLabel,
+    padBindings, setPadBinding, clearPadBinding, setPadMap, getPadMap, resetPad, padsAreDefault, padLabel, padReserved,
     setPadLabelMode, padLabelMode: padLabelModeOf,
   } = bindings;
   let padCaptureCb = null;   // set while a CONTROLS slot waits for a button
@@ -943,6 +943,7 @@ const Input = (function () {
     return getPadAxisMap();
   }
   function getPadAxisMap() { return Object.assign({}, padAxisMap); }
+  let profilePad;
   function ensureDeviceProfiles() {
     if (deviceProfiles || typeof ControllerProfiles === "undefined" || typeof GameStore === "undefined" || !GameStore.store) return deviceProfiles;
     const profileMap = ControllerProfiles.clean(GameStore.store.get(ControllerProfiles.KEY, null));
@@ -956,10 +957,13 @@ const Input = (function () {
       legacyMatches: (pad) => !legacyWheel || pad.mapping !== "standard",
       store: GameStore.store,
       snapshot: () => ({ axes: getPadAxisMap(), buttons: getPadMap() }),
-      apply: (row) => { setPadAxisMap(row.axes); setPadMap(row.buttons); },
+      apply: (row) => { setPadAxisMap(row.axes); setPadMap(row.buttons, profilePad); },
       defaults: () => ({ axes: null, buttons: null }),
       changed: () => { if (typeof window.dispatchEvent === "function") window.dispatchEvent(new Event("apexcontrollerprofilechange")); },
     });
+    // A saved map is judged by its own pad's layout (#11562).
+    const activate = deviceProfiles.activate;
+    deviceProfiles.activate = (pad) => { profilePad = pad; try { activate(pad); } finally { profilePad = undefined; } };
     return deviceProfiles;
   }
 
@@ -1668,7 +1672,7 @@ const Input = (function () {
   }
 
   function onTouchEnd(e) {
-    e.preventDefault();
+    if (e.cancelable) e.preventDefault();
     for (const t of e.changedTouches) {
       touches.delete(t.identifier);
     }
@@ -3089,7 +3093,7 @@ const Input = (function () {
     invalidateRemoteDrive,
     remoteDriveGeneration: () => remoteDriveGen,
     keyBindings, setKeyBinding, clearKeyBinding, setKeyMap, getKeyMap, resetKeys, keysAreDefault, keyLabel, keyboardSeen, activeInputSource,
-    padBindings, setPadBinding, clearPadBinding, setPadMap, getPadMap, resetPad, padsAreDefault, padLabel, padCapture, padPresent,
+    padBindings, setPadBinding, clearPadBinding, setPadMap, getPadMap, resetPad, padsAreDefault, padLabel, padReserved, padCapture, padPresent,
     debugState,
     poll,
     clearReleasedSteering,

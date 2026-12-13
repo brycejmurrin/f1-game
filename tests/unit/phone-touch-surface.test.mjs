@@ -1318,3 +1318,21 @@ test("re-wiring does not stack the no-picker listeners", () => {
   assert.equal(h.writes.length, 1);
 });
 
+
+// #11562 S4.5-5: a touchcancel the browser marks non-cancelable must not be
+// preventDefault()ed — Chrome logs an intervention warning for each one.
+test("a non-cancelable touchcancel calls no preventDefault; a cancelable touchend still does (#11562)", () => {
+  const h = bootInput({ DeviceOrientationEvent: {}, pads: () => [] });
+  h.Input.setSteerMode("touch");
+  let calls = 0;
+  const ev = (cancelable) => ({ changedTouches: [{ identifier: 1, clientX: 50, clientY: 50 }], touches: [], cancelable, isTrusted: true,
+    preventDefault() { calls++; } });
+  h.fire("touchstart", ev(true));
+  calls = 0;
+  h.fire("touchcancel", ev(false));
+  assert.equal(calls, 0, "a non-cancelable touchcancel is left alone");
+  h.fire("touchstart", ev(true));
+  calls = 0;
+  h.fire("touchend", ev(true));
+  assert.ok(calls >= 1, "a cancelable touchend is still prevented (no synthetic mouse / double-tap zoom)");
+});
