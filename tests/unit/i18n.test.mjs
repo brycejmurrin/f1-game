@@ -342,3 +342,11 @@ test("a locale body of JSON null leaves t() on the English default (#11548 X3-4)
     assert.equal(I18n.raw("probe.key"), null);
   }
 });
+
+test("single-pass fill keeps literal # outside plurals, {#} in a form, and null vars (#11548 review)", () => {
+  const { I18n } = loadI18n();
+  I18n._resetForTest();
+  assert.equal(I18n.t("k", { a: 1 }, "# {a}"), "# 1");
+  assert.equal(I18n.t("k", { n: 2 }, "{n, plural, other {{#} x}}"), "{2} x");
+  assert.equal(I18n.t("k", null, "Hi {x} #"), "Hi {x} #");
+});
