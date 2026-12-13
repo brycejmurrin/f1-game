@@ -179,6 +179,48 @@ test("GLX retries incomplete scene and multisample targets on the next render si
   }
 });
 
+// #11643 R3: each god-ray FBO is checked right after its own attach, and an incomplete
+// one reaches abandonTargets (post off, its texture freed). The god-ray pair is the only
+// half-size RGB texImage2D allocated under an already-bound FBO (bloom creates its FBO after).
+test("an incomplete god-ray FBO abandons the post targets (#11643)", () => {
+  const run = (failFbo) => {
+    const h = bootGlx({ extensions: ["EXT_color_buffer_float"] });
+    let bound = null;
+    const healthy = h.answers.checkFramebufferStatus;
+    h.answers.bindFramebuffer = (_t, fbo) => { bound = fbo; };
+    h.answers.checkFramebufferStatus = () => (failFbo && bound?.fbo === failFbo.fbo ? 0 : healthy());
+    h.reset();
+    h.GLX.setRenderSizeOverride({ width: 320, height: 240 });
+    h.GLX.resize();
+    const c = h.calls;
+    const godray = [];
+    for (let i = 0; i < c.length; i++) {
+      const [n, a] = c[i];
+      if (n !== "texImage2D" || a[3] !== 160 || a[4] !== 120 || a[6] !== h.gl.RGB) continue;
+      const fb = c.slice(0, i).findLast(([m]) => /Framebuffer$/.test(m));
+      if (fb[0] === "bindFramebuffer") godray.push(fb[1][1]);
+    }
+    // The attach that follows each god-ray texture, and the check that follows that attach.
+    const attachOf = (fbo) => {
+      const i = c.findIndex(([n, a], j) => n === "framebufferTexture2D" && j > 0 &&
+        c.slice(0, j).findLast(([m]) => m === "bindFramebuffer")[1][1]?.fbo === fbo.fbo);
+      return { tex: c[i][1][3], checkedNext: c.slice(i + 1).findIndex(([n]) => n === "checkFramebufferStatus") <
+        Math.max(0, c.slice(i + 1).findIndex(([n]) => n === "framebufferTexture2D")) };
+    };
+    return { h, godray, attachOf };
+  };
+  const ok = run(null);
+  assert.equal(ok.h.GLX.hdrMode(), true);
+  assert.equal(ok.godray.length, 2, "found the god-ray FBO pair");
+  for (const fbo of ok.godray) {
+    assert.ok(ok.attachOf(fbo).checkedNext, "the god-ray FBO is checked before the next attach");
+    const bad = run(fbo);
+    assert.equal(bad.h.GLX.hdrMode(), false, "an incomplete god-ray FBO disables post");
+    const { tex } = bad.attachOf(fbo);   // fbo ids are deterministic per boot
+    assert.ok(bad.h.count("deleteTexture", (a) => a[0] === tex) > 0, "abandonTargets frees the god-ray texture");
+  }
+});
+
 test("GLX matches the first present viewport to the canvas when SGSR fails and recovers (#9694)", () => {
   const h = bootGlx({ extensions: ["EXT_color_buffer_float"] });
   const resize = (width, height) => {

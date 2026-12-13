@@ -12,6 +12,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
+import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
 
@@ -139,4 +140,47 @@ test("setFrameLights does not keep a strong reference to the last lit track", as
   await new Promise((r) => setImmediate(r));   // WeakRef targets stay alive for the job that made them
   gc();
   assert.equal(ref.deref(), undefined, "FrameLights still pins the last lit track");
+});
+
+// #11649 D1: the dense path (count + TAIL_RESERVE <= CAP) lights every lamp at full but wrote no
+// entry-ramp stamps, so the first ranked frame after a CAP drop (traffic -> lampCull, a tier shed)
+// read prev = 0 and re-ramped lamps that were already lit from dark over _ENTRY_S.
+function loadRanked() {
+  const clock = { now: 0 };
+  const ctx = vm.createContext({
+    performance: { now: () => clock.now },
+    LightKnobs: { LT: { lampWarmup: 0, lampFlicker: 0, lampCull: 32, lampBehindBias: 5.25, lampCullFade: 0.35, lampReach: 1 } },
+    PerfGov: { tier: () => 0 },
+  });
+  const read = (p) => readFileSync(path.join(ROOT, p), "utf8");
+  vm.runInContext(read("js/render/shared/light-budget.js") + "\n;globalThis.LightBudget = LightBudget;", ctx, { filename: absSrc("js/render/shared/light-budget.js") });
+  vm.runInContext(read("js/lighting/frame-lights.js") + "\n;globalThis.FrameLights = FrameLights;", ctx, { filename: absSrc("js/lighting/frame-lights.js") });
+  return { FL: ctx.FrameLights, clock };
+}
+
+test("40 lamps at CAP 48 (dense) then CAP 32 (ranked): the first ranked frame keeps its lamps lit (#11649 D1)", () => {
+  const { FL, clock } = loadRanked();
+  const L = [];
+  for (let z = 0; z < 240; z += 12) for (const x of [-9, 9]) L.push(x, 8, z, 1, 0.9, 0.7, 40, 0, -1, 0, -1, 0, 0, 0, 1);
+  assert.equal(L.length / 15, 40);
+  const track = { _lights: L }, frame = {}, solo = [{}], grid = [{}, {}];
+  const at = (z, x) => { for (let i = 0; i < frame.lights.length; i += 15) if (frame.lights[i] === x && frame.lights[i + 2] === z) return frame.lights[i + 3]; return null; };
+  // A ranked frame at one end of the street (CAP 32 with traffic): the far end is out of the set.
+  clock.now = 10000;
+  FL.setFrameLights(frame, track, grid, [0, 1.2, -60], 1, [0, 0, 1], 0);
+  assert.equal(frame.lights.length / 15, 32, "ranked: CAP 32 lamps");
+  assert.equal(at(228, 9), null, "the far lamp is outside the first ranked set");
+  // Dense frames (solo: CAP 48, 40 + 5 <= 48) as the eye moves to the far end: every lamp lit at full.
+  for (let f = 1; f <= 3; f++) {
+    clock.now = 10000 + f * 1000 / 60;
+    FL.setFrameLights(frame, track, solo, [0, 1.2, 280], 1, [0, 0, -1], 0);
+    assert.equal(frame.lights.length / 15, 40, "dense: every lamp");
+    assert.equal(at(228, 9), 1, "dense frames light the near lamp at full");
+  }
+  // CAP drops back to 32: the first ranked frame must not re-ramp the near lamp from dark.
+  clock.now = 10000 + 4 * 1000 / 60;
+  FL.setFrameLights(frame, track, grid, [0, 1.2, 280], 1, [0, 0, -1], 0);
+  assert.equal(frame.lights.length / 15, 32, "ranked again");
+  const v = at(228, 9);
+  assert.ok(v !== null && v > 0.9, `first ranked frame's nearest lamp stays lit (got ${v}, was ~0.19 from a prev = 0 ramp)`);
 });

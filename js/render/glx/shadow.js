@@ -34,6 +34,7 @@ void main() {
     const SHADOW_SIZE = core.IS_MOBILE ? 1024 : 2048;
     const CAR_SHADOW_SIZE = 1024;                         // dynamic car-only shadow map (desktop tier)
     const LAMP_SHADOW_SIZE = 512;                         // nearest-floodlight spot map (desktop tier)
+    const BLOCKER_SIZE = 512;                             // PCSS blocker target: texture AND its pass viewport
 
     let depthProg = null;
     let shadowMapFBO = null;
@@ -141,7 +142,7 @@ void main() {
       gl.bindTexture(gl.TEXTURE_2D, tex);
       // R32F (renderable under EXT_color_buffer_float, like the R16F it
       // replaces; NEAREST-only, which is how the lit pass reads it).
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, 512, 512, 0, gl.RED, gl.FLOAT, null);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, BLOCKER_SIZE, BLOCKER_SIZE, 0, gl.RED, gl.FLOAT, null);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -341,7 +342,7 @@ void main() {
       setCull(true);
       if (S.pcssEnabled) {
         gl.bindFramebuffer(gl.FRAMEBUFFER, blockerFBO);
-        gl.viewport(0, 0, 512, 512);
+        gl.viewport(0, 0, BLOCKER_SIZE, BLOCKER_SIZE);
         useProg(blockerProg);
         // Attribute-less fullscreen triangle: bind the shared empty-ish VAO like
         // every other fullscreen pass (post.js) — whatever VAO the last caster

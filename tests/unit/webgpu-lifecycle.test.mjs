@@ -4782,9 +4782,16 @@ test("#11008 G323: GLX checks godray and SSR FBOs when attached", async () => {
   const glxPost = await readFile(path.join(ROOT, "js/render/glx/post.js"), "utf8");
   assert.match(glxPost, /function _fboIncomplete\(/);
   const create = fnSource(glxPost, "function createTargets(");
+  // #11643 R3: each god-ray FBO is checked right after its own attach, and godrayFBO
+  // is never re-bound after the blur attach (the old re-attach was redundant).
+  const godrayAttach = create.indexOf("godrayTex, 0)");
+  const godrayCheck = create.indexOf("if (_fboIncomplete()) return;", godrayAttach);
   const blurAttach = create.indexOf("godrayBlurTex, 0)");
-  const godrayRebind = create.indexOf("gl.bindFramebuffer(gl.FRAMEBUFFER, godrayFBO)", blurAttach);
-  assert.ok(blurAttach > 0 && create.indexOf("_fboIncomplete()", blurAttach) < godrayRebind);
+  const blurCheck = create.indexOf("if (_fboIncomplete()) return;", blurAttach);
+  assert.ok(godrayAttach > 0 && godrayCheck > godrayAttach && godrayCheck < godrayAttach + 120 &&
+    godrayCheck < create.indexOf("gl.bindFramebuffer(gl.FRAMEBUFFER, godrayBlurFBO)", godrayAttach) &&
+    blurAttach > 0 && blurCheck > blurAttach && blurCheck < blurAttach + 120 &&
+    create.indexOf("gl.bindFramebuffer(gl.FRAMEBUFFER, godrayFBO)", blurAttach) === -1);
   const ssrAttach = create.indexOf("ssrTex, 0)");
   const ssrCheck = create.indexOf("if (_fboIncomplete()) return;", ssrAttach);
   assert.ok(ssrAttach > 0 && ssrCheck > ssrAttach && ssrCheck < ssrAttach + 120);
