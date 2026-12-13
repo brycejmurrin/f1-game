@@ -1783,7 +1783,7 @@ const api = {
       } catch (e) { out.error = "construct_failed"; done(out); return; }
       const finish = () => {
         if (!pc) return;
-        out.ok = out.relay > 0;
+        out.ok = out.relay > 0; if (out.ok && out.error) { out.warning = out.error; delete out.error; }   // relay answered: an ICE error is a warning (#11521)
         if (!out.ok && !out.error) out.error = "no_relay_candidates";
         try { pc.close(); } catch (e) {}
         pc = null;
