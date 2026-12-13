@@ -700,7 +700,8 @@ const ShadowPass = (function () {
               _carsOnlyPass = !!(G.gfx.lampCarsBegin && G.gfx.lampCarsBegin(_mFlVP, flBest));
               if (_carsOnlyPass) _open = 2;
             }
-            if (!_carsOnlyPass) { G.gfx.lampShadowBegin(_mFlVP, flBest); _open = 2; }
+            if (!_carsOnlyPass) G.gfx.lampShadowBegin(_mFlVP, flBest);
+            _open = 2;   // cars-only or full: a lamp pass is open either way
             if (_playerIn) _castPlayer();
             // Distance-cull the casters, the twin of the sun pass's _csR above — the
             // comment there notes the field pays the caster cost TWICE at night, and
