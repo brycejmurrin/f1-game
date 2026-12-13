@@ -268,6 +268,25 @@ test("badge(): with the bundle failing, three previews load it once, not once pe
   }
 });
 
+test("consumeTrackHash(): a failed designer load keeps the armed test-drive return for the next try (#11666 E1)", async () => {
+  for (const bundle of ["missing", "reject"]) {
+    const b = boot([design()], { bundle });
+    const id = b.Tracks.LIST.find((t) => t.custom).id;
+    const ret = { id, sel: 5, span: 9, s: 100 };
+    b.C.armReturn(ret);
+    assert.equal(await b.C.consumeTrackHash(), false, bundle + ": the designer did not load");
+    assert.deepEqual(b.opened, []);
+    b.state.bundle = "ok";
+    assert.equal(await b.C.ensureEditor(), true, "the door's tap loads the bundle");
+    const placed = [];
+    b.ctx.TrackDesigner.placeTest = (r) => placed.push(r);
+    b.C.afterStart();
+    assert.deepEqual(placed, [], "a normal start is never put on the lost test point");
+    assert.equal(await b.C.consumeTrackHash(), true, bundle + ": the second call still takes the return");
+    assert.deepEqual(JSON.parse(JSON.stringify(b.opened)), [{ resume: ret }]);
+    assert.equal(await b.C.consumeTrackHash(), false, "taken once");
+  }
+});
 
 test("badge(): a bundle that does not load is asked once per circuit, not on every repaint", async () => {
   const b = boot([SHORT], { bundle: "missing" });

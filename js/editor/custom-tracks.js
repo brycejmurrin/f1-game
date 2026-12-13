@@ -630,9 +630,11 @@ const CustomTracks = (function () {
   // TEST HERE's way back (TrackDesigner.testHere): { id, sel, span, s } of the
   // design the test drive left from. MEMORY ONLY, never localStorage — a reload
   // must not reopen the designer over the title screen.
-  let _ret = null;
+  // _retLost: a return whose designer load failed (#11666 E1). Only the next
+  // consumeTrackHash() takes it; afterStart() never places a start on it.
+  let _ret = null, _retLost = null;
   /** Arm the return the next consumeTrackHash() outside a race takes (quitToMenu calls it). */
-  function armReturn(r) { _ret = r && typeof r === "object" ? r : null; }
+  function armReturn(r) { _ret = r && typeof r === "object" ? r : null; _retLost = null; }
   /** A start just reached its countdown (game.js startRace): while a test drive's return is armed, every start
    *  — TRY AGAIN, the pause RESTART — goes back onto the test point, not the grid line. */
   function afterStart() {
@@ -655,20 +657,22 @@ const CustomTracks = (function () {
     const generation = ++hashGeneration;
     // An armed test-drive return goes first: mid-race it waits (kept armed),
     // else it is taken once and the designer reopens on the same point.
-    if (_ret) {
+    if (_ret || _retLost) {
       if (typeof UiLayers !== "undefined" && UiLayers.inRace && UiLayers.inRace()) return Promise.resolve(null);
-      const r = _ret; _ret = null;
+      const lost = !_ret, r = _ret || _retLost; _ret = _retLost = null;
+      const keep = () => { if (!_ret && !_retLost) _retLost = r; };
       return ensureEditor().then((ok) => {
         // Mid-race after the await: re-arm and wait; do not open the designer.
         if (typeof UiLayers !== "undefined" && UiLayers.inRace && UiLayers.inRace()) {
-          _ret = r;
+          if (lost) keep(); else _ret = r;
           return null;
         }
-        if (!ok || typeof TrackDesigner === "undefined") return false;
+        // The bundle did not load: keep the return for the next try, off the start path (#11666 E1).
+        if (!ok || typeof TrackDesigner === "undefined") { keep(); return false; }
         Log.info("track", "back from the test drive on " + r.id);
         TrackDesigner.open({ resume: r });
         return true;
-      }).catch((e) => { Log.warn("track", "test drive return failed: " + (e && e.message || e)); return false; });
+      }).catch((e) => { keep(); Log.warn("track", "test drive return failed: " + (e && e.message || e)); return false; });
     }
     const hash = typeof location !== "undefined" ? String(location.hash || "") : "";
     if (!/[#&]track=/.test(hash)) { staleSweep(); return Promise.resolve(false); }
