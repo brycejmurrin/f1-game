@@ -11,17 +11,17 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 import { seedLog } from "../helpers/seed-log.mjs";
-import { absSrc } from "../helpers/abs-src.mjs";
+import { createRequire } from "node:module";
 
 const read = (rel) => fs.readFileSync(new URL(`../../${rel}`, import.meta.url), "utf8");
-const run = (ctx, rel, src = read(rel)) => vm.runInContext(src, ctx, { filename: absSrc(rel) });
+const { loadJs } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
 const KEY = "apex26.gfxBackend";
 
 // ---- Row 3 ----------------------------------------------------------------------------------------------------
 test("TLXUtil.isWebGPU: a webgpu backend, a webgl backend, a null backend and a null renderer", () => {
   const ctx = vm.createContext({ Math, Object, Array, String, Number, Float32Array, Set, Map });
   ctx.window = ctx;
-  run(ctx, "js/render/three/tlx-util.js");
+  loadJs(ctx, "js/render/three/tlx-util.js");
   const U = vm.runInContext("TLXUtil", ctx);
   const gpu = { isWebGPUBackend: true }, gl = { isWebGLBackend: true };
   assert.equal(U.isWebGPU({ backend: gpu }), true);
@@ -69,11 +69,11 @@ function gfxCtx(ls) {
   });
   ctx.window = ctx;
   seedLog(ctx);
-  run(ctx, "js/render/gfx.js");
+  loadJs(ctx, "js/render/gfx.js");
   return ctx;
 }
 function addBoot(ctx) {
-  run(ctx, "js/render/renderer-boot.js", read("js/render/renderer-boot.js").replace(/^const\b/gm, "var"));
+  loadJs(ctx, "js/render/renderer-boot.js", { constToVar: true });
   return vm.runInContext("RendererBoot", ctx);
 }
 
@@ -128,7 +128,7 @@ test("the GLX facade table: (UA, maxTouchPoints, forceMobile) → {isMobile, isH
       Object,
     });
     ctx.window = ctx;
-    run(ctx, "js/render/shared/glx-facade.js", read("js/render/shared/glx-facade.js") + "\n;globalThis.__glx = GLX;");
+    loadJs(ctx, "js/render/shared/glx-facade.js", { tail: "\n;globalThis.__glx = GLX;" });
     const g = ctx.__glx, row = `${ua}/${touch}/${force}`;
     assert.equal(g.isMobile, isMobile, `${row} isMobile`);
     assert.equal(g.isHandset, isHandset, `${row} isHandset`);
