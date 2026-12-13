@@ -242,6 +242,6 @@ const OverlayFeed = (function () {
     return value && value.v === VERSION && Number.isFinite(value.seq) ? value : null;
   }
 
-  return { VERSION, FULL_MS, sector, sectorFrame, battle, rowsFrom, frame, createDiffer, accept };
+  return { VERSION, FULL_MS, sector, battle, rowsFrom, frame, createDiffer, accept };
 })();
 Object.freeze(OverlayFeed);

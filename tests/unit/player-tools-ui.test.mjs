@@ -209,6 +209,14 @@ test("confirmed deletion refuses a library changed by another tab", () => {
   const revision = h.store.keyRevision("setupPresets.mercedes"); h.api.save(h.store, "mercedes", "Two", h.tune.get("mercedes"));
   assert.equal(h.api.remove(h.store, "mercedes", row.id, revision).reason, "changed"); assert.equal(h.api.list(h.store, "mercedes").length, 2);
 });
+test("race transcript clock carries the hours field past the hour (#11645 U2)", () => {
+  const h = host(), body = h.el("div", "pm-body"), q = h.dom.document.querySelector;
+  h.dom.document.querySelector = (sel) => (sel === "#pausemenu .sheet-body" ? body : q(sel));   // mini-dom has no descendant combinator
+  const api = h.run("js/ui/race-message-history.js", "RaceMessageHistory"), G = { state: "race", raceT: 5534, player: { lap: 40 } }, history = api.create(G);
+  history.delivered("BOX BOX", { kind: "pit", who: "Engineer" }); G.raceT = 75; history.delivered("Push now", { kind: "race" }); history.render();
+  const metas = h.dom.document.querySelectorAll("small").map((el) => el.textContent);
+  assert.equal(metas[0], "LAP 40 · 1:32:14 · PIT · Engineer"); assert.equal(metas[1], "LAP 40 · 1:15 · RACE");
+});
 test("quiet card refreshes update one history card and preserve its actual initial race time", () => {
   const h = host(), api = h.run("js/ui/race-message-history.js", "RaceMessageHistory"), G = { state: "race", raceT: 52.3, player: { lap: 3 } }, history = api.create(G);
   assert.equal(history.delivered("Orphan refresh", { kind: "race", quiet: true }), false);

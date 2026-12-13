@@ -5,7 +5,7 @@
  * failure), the lost-connection reopen, and one transaction per read or write.
  * The library state it reports into (whether storage is usable, the read
  * generation, the memoised init) stays in music-lib.js, which destructures
- * these names at eval (LAZY_AUDIO_EDGES).
+ * connectionLost and create at eval (LAZY_AUDIO_EDGES).
  *
  * The DB name, version and object store are a contract with every browser
  * that already holds uploads: renaming any of them orphans those files.
@@ -128,5 +128,5 @@ window.MusicDb = (function () {
     return { openDb, write, readAll };
   }
 
-  return { DB_NAME, STORE, DB_VERSION, connectionLost, create };
+  return { connectionLost, create };
 })();

@@ -82,6 +82,13 @@ test("#5885: the tower fits the whole 22-car field, the player's P22 row include
   assert.equal(towerPx, 22 * 34, "22 rows of 34 px");
 });
 
+test("contrast reports 1:1 for an unparsable colour instead of throwing (#11645 U3)", () => {
+  const { Render } = load();
+  assert.equal(Render.contrast("red", "#fff"), 1);
+  for (const bad of ["", "hsl(0, 100%, 50%)", null, undefined]) { assert.equal(Render.contrast("#000", bad), 1); assert.equal(Render.contrast(bad, "#000"), 1); }
+  assert.ok(Render.contrast("#000", "#fff") > 20);
+});
+
 test("every team plate meets 4.5:1, and so does the overlay's own text", () => {
   const { Render } = load();
   const ctx = vm.createContext({ Math, Object, Array });

@@ -13,8 +13,7 @@ const RaceMessageHistory = (function () {
       empty.hidden = rows.length > 0;
       for (const row of rows) {
         const li = document.createElement("li"), meta = document.createElement("small"), text = document.createElement("span");
-        const seconds = Math.max(0, row.time), minutes = Math.floor(seconds / 60);
-        meta.textContent = "LAP " + row.lap + " · " + minutes + ":" + String(Math.floor(seconds % 60)).padStart(2, "0") + " · " + row.kind.toUpperCase() + (row.who ? " · " + row.who : "");
+        meta.textContent = "LAP " + row.lap + " · " + Dom.fmtRaceClock(Math.max(0, row.time), 0) + " · " + row.kind.toUpperCase() + (row.who ? " · " + row.who : "");
         text.textContent = row.text;
         li.append(meta, text); list.appendChild(li);
       }

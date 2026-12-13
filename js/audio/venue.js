@@ -95,6 +95,6 @@ var GameAudioVenue = (function () {
     return { setVenue, apply, clearCache, info };
   }
 
-  return { VENUES, create };
+  return { create };
 })();
 Object.freeze(GameAudioVenue);

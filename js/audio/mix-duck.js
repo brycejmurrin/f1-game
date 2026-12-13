@@ -175,6 +175,6 @@ var GameAudioMix = (function () {
       applySfxDuck, applyMusicDuck, writeSfx, refreshFocus, primeBuses, releaseBuses, dropHolds, snapshot,
     };
   }
-  return { create, normalizeFocusDb };
+  return { create };
 })();
 Object.freeze(GameAudioMix);
