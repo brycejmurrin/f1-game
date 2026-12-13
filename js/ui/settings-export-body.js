@@ -60,8 +60,7 @@ function mergeChangedFields(existing, incoming, depth) {
 }
 function readStored(row) {
   const s = GameStore.store;
-  // storedOnly: without it store.raw substitutes a SettingsDefaults value, so an unset key read as stored (#11644).
-  if (row.lane === "raw") return s.raw(row.k, { storedOnly: true });   // null when unset
+  if (row.lane === "raw") return s.raw(row.k, { storedOnly: true });   // null when unset, never a SettingsDefaults substitute (#11644)
   const v = s.get(row.k, undefined);
   return v === undefined ? null : v;
 }
