@@ -449,7 +449,11 @@ const GLTF = (function () {
           col[o] = cr; col[o + 1] = cg; col[o + 2] = cb;
         }
 
-        if (!normals) indices = Uint32Array.from({ length: emitted }, (_, i) => i);
+        if (!normals) {
+          // Corners were unrolled above: identity indices.
+          indices = new Uint32Array(emitted);
+          for (let i = 0; i < emitted; i++) indices[i] = i;
+        }
         // Restore counter-clockwise front faces on a mirrored node (swap the
         // 2nd and 3rd index of every triangle) BEFORE any normal is derived
         // from the winding below.
