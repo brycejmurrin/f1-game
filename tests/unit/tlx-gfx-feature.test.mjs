@@ -15,12 +15,11 @@ const SITES = [
   ["js/render/three/tlx.js", "n", false],                  // _gfxx: mirrorHi, ss2x, … (truthy)
   ["js/render/three/tlx.js", "\"hdrOut\"", false],          // through _gfxx
   ["js/render/three/tlx-post.js", "\"fogVol\"", true],
-  ["js/render/three/tlx-post.js", "\"wetHi\"", true],
   ["js/render/three/tlx-shadow.js", "name", false],        // _xFeat: csm, lampShadows
   ["js/render/three/tlx-shadow.js", "\"shadowUhd\"", true],
   ["js/render/three/tsl-carsurf.js", "\"carSurf\"", false],
   ["js/render/three/tsl-gi.js", "n", false],               // gfxFeature(n) and env.feature(n, { arg: true })
-  ["js/render/three/tsl-lit.js", "\"wetHi\"", true],
+  ["js/render/three/tsl-lit.js", "\"wetHi\"", true],   // TLXShaders.wetHiOn: tlx-post.js reads the same gate (#11782 F3)
   ["js/render/three/tsl-pbr.js", "\"cloudShadowHi\"", true],
   ["js/render/three/tsl-sky.js", "\"skyAtmo\"", true],
   ["js/render/three/tsl-sky.js", "\"cloudsVol\"", true],

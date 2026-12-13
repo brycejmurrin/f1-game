@@ -513,8 +513,8 @@
     let fogVol = false;
     try { fogVol = !ctx.isMobile && TLXUtil.gfxFeature("fogVol", { strict: true }) && !!(renderer.hasFeature && renderer.hasFeature("float32-filterable")); } catch (_) { fogVol = false; }
     // wetHi (#7919 m4): APEX, not a phone; the hi composite reads the lit pass's puddle tag (tsl-post.js).
-    // Gated here with phone and tag; tsl-lit.js reads the same feature without them (#11764 records the drift).
-    const wetHi = !ctx.isMobile && tagOn && TLXUtil.gfxFeature("wetHi", { strict: true });
+    // The phone gate is the lit pass's own (TLXShaders.wetHiOn, tsl-lit.js; #11782 F3); the tag is this chain's.
+    const wetHi = tagOn && !!(window.TLXShaders && TLXShaders.wetHiOn && TLXShaders.wetHiOn(!!ctx.isMobile));
     // SSGI temporal accumulation (tsl-gi.js giAccPass): wherever SSGI is built on native WebGPU.
     const giTemporal = !!(HI && HI.ssgi && webgpu);
     const EX0 = agx || velTex || giTemporal ? { agx, velTex, giTemporal } : null;

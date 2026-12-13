@@ -1,0 +1,10 @@
+{
+  "files": {
+    "js/render/three/tsl-lit.js": {
+      "lines": 3
+    },
+    "js/track/scenery/build-props.js": {
+      "lines": 6
+    }
+  }
+}
