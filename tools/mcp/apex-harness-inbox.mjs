@@ -156,7 +156,12 @@ export async function readHarnessInbox(args, { root, signal, mock, origin = read
     if (deadline.aborted || error.killed) return fail("timeout", "The inbox read timed out.");
     if (error.code === "invalid_comments") return fail("invalid_comments", "GitHub comments had unexpected IDs, links, or ordering.");
     if (error.code === "scan_limit") return fail("scan_limit", "The comment cursor could not be reached within the issue seek limit.");
-    if (error.code === "ENOENT") return fail("cli_unavailable", "Install the GitHub CLI on the MCP host.");
+    if (error.code === "ENOENT") {
+      // readHarnessGithub falls back to curl when gh is missing; its ENOENT then names curl (#11532 m3).
+      return fail("cli_unavailable", error.missing === "curl"
+        ? "Neither the GitHub CLI nor curl is on the MCP host. Install either one."
+        : "Install the GitHub CLI on the MCP host.");
+    }
     return fail("inbox_read_failed", "GitHub comment lookup failed. Verify issue visibility and the GitHub CLI login on the MCP host.");
   }
 }

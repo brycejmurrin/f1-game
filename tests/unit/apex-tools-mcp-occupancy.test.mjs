@@ -589,3 +589,30 @@ test("week-2 dryRun refuses chrome_daemon_up when /healthz answers", async () =>
   }
 });
 });
+
+test("daemonPort probes without spawnSync: a hung candidate leaves the loop free and resolves null by the deadline (#11532 m2)", async () => {
+  const net = await import("node:net");
+  // A candidate that accepts the connection and never answers: the old spawnSync probe held the loop 800 ms here.
+  const sockets = new Set();
+  const hung = net.createServer((s) => { sockets.add(s); s.on("error", () => {}); });
+  await new Promise((resolve) => hung.listen(0, "127.0.0.1", resolve));
+  const saved = process.env.PROBE_CHROME_PORT;
+  process.env.PROBE_CHROME_PORT = String(hung.address().port);
+  try {
+    const { daemonPort } = await import("../../tools/mcp/apex-tools-mcp.mjs");
+    let ticks = 0;
+    const timer = setInterval(() => { ticks++; }, 20);
+    const t0 = performance.now();
+    const port = await daemonPort({ deadlineMs: 300 });
+    const ms = performance.now() - t0;
+    clearInterval(timer);
+    assert.equal(port, null, "no candidate answers /healthz");
+    assert.ok(ms < 1500, `resolved within the deadline (${Math.round(ms)} ms)`);
+    // A spawnSync probe freezes the loop for the whole wait: no tick could fire before it returned.
+    assert.ok(ticks >= 5, `the event loop ran while the probe waited (${ticks} ticks)`);
+  } finally {
+    if (saved === undefined) delete process.env.PROBE_CHROME_PORT; else process.env.PROBE_CHROME_PORT = saved;
+    for (const s of sockets) s.destroy();
+    hung.close();
+  }
+});
