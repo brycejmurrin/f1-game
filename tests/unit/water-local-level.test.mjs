@@ -5,6 +5,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
+import fs from "node:fs";
+import vm from "node:vm";
+import crypto from "node:crypto";
+import { absSrc } from "../helpers/abs-src.mjs";
 
 const require = createRequire(import.meta.url);
 const { buildContext } = require("../../tools/track/verify-track.cjs");
@@ -57,4 +61,44 @@ test("Singapore marina water stays within a few metres of pyMin (coastal)", () =
   // terrain near the lap floor.
   assert.ok(yMin > pyMin - 4 && yMax < pyMin + 4,
     `singapore water [${yMin.toFixed(2)}, ${yMax.toFixed(2)}] vs pyMin ${pyMin.toFixed(2)}`);
+});
+
+// #11579 m2: waterRaster keys cells by number, not an "ix|iz" string built per
+// sub-sample and parsed back. The quads emitted for one fixed synthetic track
+// must stay exactly what the string-keyed raster emitted (the pinned hash was
+// taken on the string-keyed code, 3219e51a).
+
+test("water rects on a fixed synthetic track are unchanged (#11579 m2)", () => {
+  const rel = "js/track/scenery/water.js";
+  const src = fs.readFileSync(absSrc(rel), "utf8");
+  const sb = { Math };
+  vm.createContext(sb);
+  vm.runInContext(src + "\nthis.SceneryWater = SceneryWater;", sb, { filename: absSrc(rel) });
+  // An ellipse lap (a 540 x 320 m oval) with a varying half-width.
+  const n = 240, px = [], py = [], pz = [], hw = [], rx = [], rz = [];
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    px.push(270 * Math.cos(a)); pz.push(160 * Math.sin(a)); py.push(0);
+    hw.push(6 + 2 * Math.sin(3 * a));
+    const tx = -270 * Math.sin(a), tz = 160 * Math.cos(a), tl = Math.hypot(tx, tz);
+    rx.push(tz / tl); rz.push(-tx / tl);              // right of travel (outward)
+  }
+  const quads = [];
+  const onTrack = (x, z, margin) => {
+    for (let i = 0; i < n; i++) if (Math.hypot(x - px[i], z - pz[i]) < hw[i] + margin) return true;
+    return false;
+  };
+  const W = sb.SceneryWater.create({
+    track: { rx, rz }, n, ds: 7, px, py, pz, hw, pyMin: 0,
+    waterBuf: { pos: [] }, emit: (buf, q) => { quads.push(q.map((v) => [v[0], v[2]])); buf.pos.push(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0); },
+    onTrack, waterLevelY: () => 0, finiteVec: () => true, models: {},
+    diagnostics: { emitted: [], suppressed: [], invalid: [] },
+  });
+  W.waterBand(0, 1, 1, 4, 60, 12, [0, 0.2, 0.4]);              // the whole outer shore
+  W.waterField(30, 1, 10, 90, 120, 6, [0, 0.2, 0.4]);          // a finer basin over it
+  W.waterBand(0.6, 0.8, 1, 0, 40, 12, [0, 0.2, 0.4]);          // a repeat: occupied cells skip
+  W.waterField(180, -1, 8, 30, 60, 4, [0, 0.2, 0.4]);          // the inside, smallest grid
+  assert.ok(quads.length > 60, `synthetic water emitted ${quads.length} quads`);
+  const hash = crypto.createHash("sha1").update(JSON.stringify(quads)).digest("hex");
+  assert.equal(`${quads.length}:${hash}`, "105:1f4e06d7a330fedfaf081b801fe51a5ba8d55e5a");
 });

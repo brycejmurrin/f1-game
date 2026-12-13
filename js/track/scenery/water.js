@@ -30,12 +30,17 @@ const SceneryWater = (function () {
     return parts;
   }
 
+  // A world-grid cell (ix, iz) as one number: no string built per sub-sample
+  // and none parsed back (#11579 m2). |ix|, |iz| < 32768 cells is tens of km.
+  const CELL_OFF = 32768, CELL_SPAN = 65536;
+  const cellKey = (ix, iz) => (ix + CELL_OFF) * CELL_SPAN + (iz + CELL_OFF);
+
   function create(ctx) {
     const { track, n, ds, px, py, pz, hw, pyMin, waterBuf, emit, onTrack, waterLevelY, finiteVec,
             models, diagnostics } = ctx;
     // Cells already emitted this build — overlapping waterBand/waterField calls
     // skip duplicates instead of stacking coplanar quads (docs/BUGS.md S7).
-    const waterOccupied = new Set();
+    const waterOccupied = new Map();   // cell width -> Set of cellKey
     const waterRects = new Map();   // cell width -> emitted world rectangles
     const waterSurface = (k, side, gap, sz, col, opts) => {
       opts = opts || {};
@@ -80,7 +85,7 @@ const SceneryWater = (function () {
     // around a station or a whole band of lap.
     const waterRaster = (kFrom, kTo, side, gap0, gap1, c) => {
       const step = c / 2;                       // sample finer than the grid
-      const cells = new Map();
+      const cells = new Set();                  // cellKey, first-seen order
       for (let a = kFrom; a <= kTo; a++) {
         const k0 = ((a % n) + n) % n, k1 = (((a + 1) % n) + n) % n;
         for (let d = gap0; d <= gap1; d += step) {
@@ -91,7 +96,7 @@ const SceneryWater = (function () {
           for (let i = 0; i < sub; i++) {
             const t = i / sub;
             const x = x0 + (x1 - x0) * t, z = z0 + (z1 - z0) * t;
-            cells.set(Math.floor(x / c) + "|" + Math.floor(z / c), 1);
+            cells.add(cellKey(Math.floor(x / c), Math.floor(z / c)));
           }
         }
       }
@@ -105,14 +110,14 @@ const SceneryWater = (function () {
         for (const rect of rects) prior.push(rect);
       let mine = waterRects.get(c);
       if (!mine) waterRects.set(c, (mine = []));
+      let occupied = waterOccupied.get(c);
+      if (!occupied) waterOccupied.set(c, (occupied = new Set()));
       const rows = new Map();                   // iz -> sorted list of ix
-      for (const key of cells.keys()) {
-        const p = key.indexOf("|");
-        const ix = +key.slice(0, p), iz = +key.slice(p + 1);
+      for (const key of cells) {
+        const ix = Math.floor(key / CELL_SPAN) - CELL_OFF, iz = (key % CELL_SPAN) - CELL_OFF;
         if (onTrack((ix + 0.5) * c, (iz + 0.5) * c, c / 2 + 1.5)) continue;
-        const occupiedKey = c + "|" + key;
-        if (waterOccupied.has(occupiedKey)) continue;
-        waterOccupied.add(occupiedKey);
+        if (occupied.has(key)) continue;
+        occupied.add(key);
         let a = rows.get(iz); if (!a) rows.set(iz, a = []);
         a.push(ix);
       }
