@@ -755,6 +755,7 @@ test("#11701: Broadcast.chooseShot probes never overwrite the audio listener bas
     GameCams.publishListenerBasis("chase", [3, 1, 4], [3, 1, 14]);
     const before = JSON.stringify(GameCams.getListenerBasis());
     assert.equal(Broadcast.chooseShot(G, G.player, null, null, 0, undefined, 0), "chase", label + ": every shot rejected");
+    assert.equal(Broadcast.chooseWatchShot(G, G.player, null, null, 0), "chase", label + ": WATCH rejects every shot too");
     assert.ok(probes >= 3, label + ": the probes ran (" + probes + ")");
     assert.equal(JSON.stringify(GameCams.getListenerBasis()), before, label + ": listener basis unchanged");
   }
