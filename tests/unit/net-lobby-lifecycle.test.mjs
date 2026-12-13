@@ -1279,10 +1279,10 @@ test("a READY cleared by a round-only change explains itself (#11623)", async ()
     assert.equal(h.G.raceRound, 2);
     assert.equal(h.lobby.roomState().selfReady, false, "the change cleared READY");
     assert.notEqual(note(), first, "…and the note is not the default");
-    assert.match(note(), /^Host changed race settings\. /);
+    assert.ok(note().startsWith("Host changed race settings. "), note());
     h.lobby.setReady(true);
     s.deliver("settings", initialGuestSettings({ round: 3, laps: 5 }));
-    assert.match(note(), /^Host changed Laps\. /, "a named row wins over the generic line");
+    assert.ok(note().startsWith("Host changed Laps. "), "a named row wins over the generic line: " + note());
   } finally { h.lobby.cancel(); }
 });
 
