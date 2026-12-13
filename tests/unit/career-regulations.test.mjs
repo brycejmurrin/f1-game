@@ -260,3 +260,23 @@ test("the open era's empty ban set is cached: two calls return the same object (
   assert.strictEqual(Regulations.bannedIds("open"), a);
   assert.strictEqual(Regulations.bannedIds("powertrain"), Regulations.bannedIds("powertrain"));
 });
+
+test("#11603 H5: every id an era bans names ONE option across the whole catalog (bans key on the bare id)", () => {
+  // bannedIds / isLegal / legalityFor key on opt.id alone. Ids such as `standard`, `sport`,
+  // `stock` and `medium` repeat across categories, so banning one would silently ban its
+  // namesake in every other category. Today the cost-0 filter and the cost ladder keep
+  // every banned id unique; a repriced catalog that breaks that must fail here.
+  const { Parts, Regulations } = load();
+  const homes = new Map();
+  for (const cat of Parts.CATALOG) for (const o of cat.options) {
+    if (!homes.has(o.id)) homes.set(o.id, new Set());
+    homes.get(o.id).add(cat.id);
+  }
+  assert.ok([...homes.values()].some((s) => s.size > 1), "the catalog does repeat ids, so the invariant bites");
+  for (const era of Regulations.ERAS) {
+    for (const id of Regulations.bannedIds(era.id)) {
+      const cats = [...(homes.get(id) || [])];
+      assert.equal(cats.length, 1, `era ${era.id} bans "${id}", which names options in ${cats.join(", ")}`);
+    }
+  }
+});

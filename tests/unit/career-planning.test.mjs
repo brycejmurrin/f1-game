@@ -11,6 +11,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { seedLog } from "../helpers/seed-log.mjs";
+import { seedHash32 } from "../helpers/seed-hash32.mjs";
 import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT, read } from "../helpers/root.mjs";
@@ -124,4 +125,74 @@ test("#10290 C7: a string or junk proposedWages gives a finite cash projection",
   }
   assert.deepEqual(planning.cash(0, "250"), planning.cash(0, 250), "a numeric string is its number");
   assert.deepEqual(planning.cash(0, "abc"), planning.cash(0, 0), "junk is no wages");
+});
+
+// The REAL Career + planning pair (the hub stub above has no sponsor model).
+function loadCareer(seasonLen) {
+  const stored = new Map();
+  const ctx = vm.createContext({
+    Math, JSON, Object, Array, String, Number, Date, isNaN, isFinite, console,
+    GameStore: {
+      CAREER_V: 3,
+      store: { get: (k, d) => (stored.has(k) ? stored.get(k) : d), set: (k, v) => { stored.set(k, v); return true; } },
+      seasonDriverId: (teamId, i) => teamId + ":" + i,
+      migrateCareer: (c) => c,
+    },
+    Teams: {
+      POINTS: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1],
+      isReal: (t) => !!t && !t.custom && !t.legends,
+      LIST: [
+        { id: "custom", tier: 2, custom: true, color: 0xff2222, drivers: [{ name: "You", code: "YOU", num: 99 }] },
+        { id: "haas", tier: 4, color: 0xffffff,
+          drivers: [{ name: "A", code: "AAA", num: 1 }, { name: "B", code: "BBB", num: 2 }] },
+      ],
+    },
+    Parts: { getFactorySetup: () => ({}), setLegality() {} },
+    Tracks: { LIST: [], SEASON: new Array(seasonLen).fill({}) },
+  });
+  seedLog(ctx);
+  seedHash32(ctx);
+  seedSaveMigrate(ctx);
+  for (const f of ["js/core/mat4.js", "js/data/driver-ratings.js", "js/career/career-planning.js",
+    "js/career/career-market.js", "js/career/career.js", "js/career/career-objectives.js"]) {
+    vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  }
+  return vm.runInContext("Career", ctx);
+}
+
+test("#11603 H4: every sponsor card quotes the window, pay and ask that choosing it gives, under pick 0 and pick 1", () => {
+  const pick = (o) => ({ type: o.type, window: o.window, pay: o.pay, value: o.value, label: o.label });
+  const kinds = new Set();
+  let differ = 0, cut = 0;
+  // 24 rounds: whole slots; 3 and 9: the finale cuts a slot below a kind's window.
+  for (const seasonLen of [24, 9, 3]) {
+    for (let seed = 1; seed <= 30; seed++) {
+      const Career = loadCareer(seasonLen);
+      Career.start({ flavour: "myteam", teamId: "custom", seed }); Career.engage(true);
+      const p = Career.planning();
+      for (let r = 0; r < seasonLen; r++) {
+        if (Career.sponsorSlot(r).start !== r) continue;
+        Career.data().season.round = r;
+        for (const current of [0, 1]) {
+          assert.equal(p.chooseSponsor(current), true, `len ${seasonLen} seed ${seed} r${r}: pick ${current}`);
+          const offers = p.sponsorOffers();
+          assert.equal(offers.length, 2);
+          if (offers[0].window !== offers[1].window) differ++;
+          for (const o of offers) {
+            kinds.add(o.type);
+            assert.equal(p.chooseSponsor(o.i), true);
+            const sp = Career.sponsorAt(r);
+            assert.deepEqual(pick(o), pick(sp), `len ${seasonLen} seed ${seed} r${r} pick ${current}: card ${o.i} quotes what it gives`);
+            const cat = Career.SPONSOR_KINDS.find((k) => k.type === o.type);
+            if (o.window < cat.window) cut++;
+          }
+          assert.equal(p.chooseSponsor(current), true);
+          assert.deepEqual(p.sponsorOffers(), offers, "quoting never moves with the probe picks");
+        }
+      }
+    }
+  }
+  assert.equal(kinds.size, 4, "every sponsor kind was quoted");
+  assert.ok(differ > 0, "a pair whose windows differ (e.g. points 5 -> finishes 4) was exercised");
+  assert.ok(cut > 0, "a finale-cut card was exercised");
 });
