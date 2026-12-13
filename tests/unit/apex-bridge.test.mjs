@@ -166,6 +166,30 @@ test("a command past the first page of 100 is served, and the poll window moves 
   assert.ok(new URL(lastPage.url).searchParams.get("since") > sinces[1]);
 });
 
+test("#11749 D3: run.seen stays bounded as the window advances, and an edited old command never reruns", async () => {
+  const gh = pagedGitHub();
+  const b = load({ tok: "tok", gh, apex: {} });
+  await flush();
+  const ping = () => "```apex-cmd\n" + JSON.stringify({ cmd: "ping" }) + "\n```";
+  const sizes = [];
+  for (let i = 0; i < 30; i++) {
+    gh.add({ id: 700 + i, body: ping() });
+    assert.equal(await b.api.pollOnce(), 1, "command " + i + " served");
+    await b.api.drain();
+    sizes.push(b.api.seen());
+  }
+  assert.ok(Math.max(...sizes) <= 2, `seen bounded, not one id per command (${sizes.join(",")})`);
+  const answered = () => gh.thread.filter((c) => c.body.includes('"re":700')).length;
+  assert.equal(answered(), 1);
+  // The first command, long pruned, comes back edited: updated_at jumps into the window; it must not run again.
+  const old = gh.thread.find((c) => c.id === 700);
+  old.updated_at = "2999-01-01T00:00:00Z";
+  assert.equal(await b.api.pollOnce(), 0, "an edited command from before the window is skipped");
+  await b.api.drain();
+  assert.equal(answered(), 1, "answered exactly once");
+  b.api.stop();
+});
+
 test("driver lease: under a live lease only the named driver's `by` runs; others get not-driver; no or lapsed lease is open (#7921 m4)", async () => {
   const gh = fakeGitHub();
   const body = "Bridge for iPhone.\ndriver: cloud:cse_A\nlease-until: 2999-01-01T00:00:00Z\n";
