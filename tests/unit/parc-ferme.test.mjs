@@ -193,3 +193,27 @@ test("parkAnchor frames the car where it stands; the pit box only when the car i
   assert.equal(mid.z, 3);
   assert.equal(PF.parkAnchor(G, car({ s: 920, x: 3 })).x, 950, "in the pit window: the box");
 });
+
+// #11574 H8: poseNow runs at 30 Hz for the whole PARC_S window; its anchor and the Tracks.sample scratch are pooled.
+test("poseNow reuses one pooled anchor and one sample scratch across calls", () => {
+  const scratches = [];
+  const sb = { Math, Object, Number, Log: { info() {}, debug() {} }, PerfGov: { tier: () => 0 }, document: undefined,
+    Tracks: { sample: (_t, s, o) => { scratches.push(o); o.p[0] = s; o.p[1] = 0; o.p[2] = 0; o.r[0] = 0; o.r[2] = 1; } } };
+  const ctx = vm.createContext(sb);
+  vm.runInContext(src("js/race/parc-ferme.js"), ctx, { filename: absSrc("js/race/parc-ferme.js") });
+  const PF = vm.runInContext("ParcFerme", ctx);
+  const player = car({ s: 400, x: 2 });
+  const api = PF.create({ player, cars: [player], dbgCam: null, gfx: { isMobile: false }, track: { total: 3000 } });
+  api.start();
+  const a0 = api.anchor();
+  const p1 = api.poseNow();
+  player.s = 420;
+  const p2 = api.poseNow();
+  assert.ok(p1 && p2, "both calls pose the orbit");
+  assert.equal(api.anchor(), a0, "the same anchor object both times");
+  assert.equal(a0.x, 420, "filled in place from the latest sample");
+  assert.equal(a0.car, player);
+  assert.ok(scratches.length >= 2 && scratches.every((o) => o === scratches[0]), "one Tracks.sample scratch");
+  api.reset();
+  assert.equal(api.anchor().car, null, "reset drops the car reference");
+});
