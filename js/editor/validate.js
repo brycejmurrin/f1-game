@@ -92,7 +92,7 @@ const TrackValidate = (function () {
   }
   /** The point-mass speed (m/s) at every node: corner speed √(32/|k|) capped
    *  at 92 m/s, then 11 m/s² accel forward and 38 m/s² brake backward, twice
-   *  round the loop. estLap integrates it; TrackInsight reads it (SPEED, passing). */
+   *  round the loop. judge's estLapS integrates it; TrackInsight reads it (SPEED, passing). */
   function speedProfile(tr) {
     const n = tr.n, ds = tr.total / n, v = new Float64Array(n);
     for (let k = 0; k < n; k++) { const c = Math.abs(tr.curv[k]); v[k] = c > 1e-6 ? Math.min(92, Math.sqrt(32 / c)) : 92; }
@@ -103,8 +103,6 @@ const TrackValidate = (function () {
     return v;
   }
   const lapOf = (tr, v) => { const n = tr.n, ds = tr.total / n; let t = 0; for (let k = 0; k < n; k++) t += ds / Math.max(8, v[k]); return t; };
-  /** Point-mass lap estimate (s) over speedProfile. */
-  function estLap(tr) { return lapOf(tr, speedProfile(tr)); }
 
   /** The verdict: { ok, red, amber, issues, stats, def, tr, turns, v } — v: judge's speedProfile(tr), null unbuilt. */
   function check(design) {
@@ -314,6 +312,6 @@ const TrackValidate = (function () {
     return { issues, stats, turns, v };
   }
 
-  return { LIMITS, previewDef, build, check, judge, straightRun, noBays, bakeTurns, estLap, speedProfile };
+  return { LIMITS, previewDef, build, check, judge, straightRun, noBays, bakeTurns, speedProfile };
 })();
 Object.freeze(TrackValidate);

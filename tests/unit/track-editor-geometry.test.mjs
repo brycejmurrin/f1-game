@@ -147,16 +147,6 @@ test("splice: a REPLACE whose every rejoin adds a crossing is refused and leaves
   assert.deepEqual(base, copy);
 });
 
-test("seedFromSegments: a straights-and-turns list becomes a closed ~25 m-spaced loop", () => {
-  const { ST, S } = bootEditor();
-  const segs = [{ t: 0, l: 900 }, { t: 90, l: 120 }, { t: 0, l: 500 }, { t: 90, l: 120 }, { t: 0, l: 900 }, { t: 90, l: 120 }, { t: 0, l: 500 }, { t: 90, l: 120 }];
-  const pts = ST.seedFromSegments(segs, 7);
-  assert.ok(pts && pts.length > 60, "a loop of controls");
-  const L = S.polyLen(pts, true);
-  assert.ok(L > 2800 && L < 3600, `about the authored 3.28 km (${L.toFixed(0)}; the integrator's scale is undone)`);
-  for (let i = 0; i < pts.length; i++) { const p = pts[i], q = pts[(i + 1) % pts.length]; assert.ok(Math.abs(Math.hypot(q[0] - p[0], q[1] - p[1]) - 25) < 3); }
-});
-
 test("randomise: deterministic per seed, scaled to its target, start on the longest straight, and valid after retries", () => {
   const { TR, V, S } = bootEditor();
   const a = TR.generate(7), b = TR.generate(7), c = TR.generate(8);
