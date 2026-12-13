@@ -70,6 +70,27 @@ test("X2: a throwing recenterOffsetFromPose still schedules the next XR frame", 
   assert.equal(ctx.XrSession.frameCount(), 2);
 });
 
+test("#11664 X1: eyeFrames returns null while recenter is pending, frames once centered", async () => {
+  const session = fakeSession();
+  const rig = {
+    recenterOffsetFromPose: () => ({ position: {}, orientation: {} }),
+    invertRigidTo() {}, composeEye() {},
+  };
+  const ctx = boot({ requestSession: async () => session, rig });
+  ctx.M4 = { ident: () => new Float32Array(16) };
+  assert.ok(await ctx.XrSession.start());
+  // A non-null viewer pose with views but no transform: recenter() stays pending
+  // (and returns true), so eyeFrames must not render against the raw HMD origin.
+  const views = [{ projectionMatrix: new Float32Array(16) }];
+  const pending = { getViewerPose: () => ({ views }) };
+  session.rafs[0](0, pending);
+  assert.equal(ctx.XrSession.eyeFrames(null, pending), null, "uncentered: no eye frames");
+  assert.equal(ctx.XrSession.eyeFrames(null, pending), null, "still pending: still null");
+  const tracked = { getViewerPose: () => ({ transform: { matrix: new Float32Array(16) }, views }) };
+  const out = ctx.XrSession.eyeFrames(null, tracked);
+  assert.ok(out && out.length === 1, "centered on the tracked pose: one eye frame");
+});
+
 test("X5: a second tap before requestSession resolves ends with no session", async () => {
   const session = fakeSession();
   let resolve;
