@@ -2559,6 +2559,20 @@ test("prop inspector places on either side, clamps gaps, removes exactly one obj
   b.D.placeProp(); assert.equal(b.D.state().design.props.at(-1).gap, 0);
 });
 
+test("the OBJECTS tab label counts placed objects after a refresh on the objects tab; other tabs keep their names (#11666 E3)", () => {
+  const b = bootScreen(); openGreen(b); b.D.setMode("scenery");
+  const by = (key, value) => walk(b.root).find((e) => e.dataset && e.dataset[key] === value);
+  const objects = by("scenerySection", "objects");
+  objects.click();
+  assert.equal(objects.getAttribute("aria-selected"), "true");
+  const total = b.ctx.TrackDesignerProps.TOTAL;
+  b.D.setPropKind("stand");
+  assert.equal(b.D.placeProp(), true);
+  assert.equal(objects.textContent, "OBJECTS 1/" + total, "the refresh writes the count onto the objects tab itself");
+  assert.equal(by("scenerySection", "themes").textContent, "THEMES");
+  assert.equal(by("scenerySection", "atmosphere").textContent, "ATMOSPHERE");
+});
+
 test("scenery sections are navigable without edits; paired section placement and object edits undo atomically", () => {
   const b = bootScreen(); openGreen(b); b.D.setMode("scenery");
   const by = (key, value) => walk(b.root).find((e) => e.dataset && e.dataset[key] === value);

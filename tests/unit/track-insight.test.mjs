@@ -1,6 +1,6 @@
 // track-insight — js/editor/insight.js (TrackInsight) over the REAL engine
 // (tests/helpers/editor-vm.mjs): the speed profile IS the lap estimate's
-// (bit for bit, against a copy of the pre-extraction estLap); the TURNS bands
+// (bit for bit, against a copy of the pre-extraction lap estimate); the TURNS bands
 // read a rounded rectangle as four ≈ 90° corners in one direction, with control
 // spans that never straddle the start line; REPLACE with the fitted arc
 // re-stamps every seed-7 turn green; each FIA Grade 1 rule fires on a design
@@ -55,15 +55,26 @@ function estLapBefore(tr) {
   return { t, v };
 }
 
-test("speedProfile is estLap's own profile, bit for bit (a design + three shipped circuits)", () => {
-  const trs = [V.check(design({ pts: BOX })).tr].concat(["monza", "monaco", "spa"].map((id) => Tracks.buildCenterline(def(id), { line: false })));
-  for (const tr of trs) {
+test("speedProfile is the old estLap's profile, bit for bit, and judge's estLapS its lap (a design + three shipped circuits)", () => {
+  const d0 = design({ pts: BOX });
+  const cases = [[V.check(d0).tr, d0]].concat(["monza", "monaco", "spa"].map((id) => [Tracks.buildCenterline(def(id), { line: false }), def(id)]));
+  for (const [tr, d] of cases) {
     const was = estLapBefore(tr), v = I.speedProfile(tr);
     assert.equal(v.length, tr.n);
     assert.ok(v.every((x, k) => Object.is(x, was.v[k])), "the same Float64 speeds at every node");
-    assert.ok(Object.is(V.estLap(tr), was.t), "estLap unchanged: " + V.estLap(tr) + " vs " + was.t);
+    const est = V.judge(tr, d).stats.estLapS;
+    assert.equal(est, +was.t.toFixed(1), "estLapS unchanged: " + est + " vs " + was.t);
     assert.ok(Math.max(...v) <= 92 && Math.min(...v) > 0);
   }
+});
+
+test("check(d).v is speedProfile(check(d).tr), bit for bit — the designer's heat map reads it, no second build (#11665)", () => {
+  const v = V.check(design({ pts: BOX }));
+  assert.ok(v.tr && v.v, "a built verdict carries v");
+  const want = I.speedProfile(v.tr);
+  assert.equal(v.v.length, want.length);
+  assert.ok(want.every((x, k) => Object.is(x, v.v[k])), "the same Float64 speeds at every node");
+  assert.equal(V.check({ pts: [] }).v, null, "an unbuilt verdict has v: null");
 });
 
 test("TURNS: a rounded rectangle reads four ≈ 90° turns one way, R ≈ 120 m, spans clear of the start line", () => {

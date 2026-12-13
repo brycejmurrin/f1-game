@@ -427,7 +427,12 @@ const XrSession = (function () {
   function eyeFrames(layer, frameOpt) {
     const xrFrame = frameOpt || _xrFrame;
     if (!xrFrame || !_refSpace || _resetPending) return null;
-    if (!_centered && !recenter(xrFrame)) return null;
+    // recenter() returns true while it stays pending; test _centered, never its
+    // return, or the frame renders against the raw HMD origin (#11664 X1).
+    if (!_centered) {
+      recenter(xrFrame);
+      if (!_centered) return null;
+    }
     let pose = null;
     try { pose = xrFrame.getViewerPose(_refSpace); } catch (_) { return null; }
     if (!pose || !pose.views || !pose.views.length) return null;

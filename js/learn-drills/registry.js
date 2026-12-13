@@ -172,17 +172,26 @@ const DrillRegistry = (function () {
           return ok;
         },
         restore() {
+          // Each write on its own (#11663 H2, SimDrill.teardown's shape): a throw in GameModes.restore must not leave
+          // the track, weather, grid, duel, dirty air, wind or goal at the drill's. The first throw is rethrown below.
+          let err = null;
+          const steps = [
+            () => { if (guide) guide.remove(); },
+            () => GameModes.restore(G, previous),   // through the setter: re-engages Career and SeasonCal for the player's own flow
+            () => { G.trackIdx = previous.track; },
+            () => { G.raceWeather = previous.weather; },
+            () => { G.raceChangeable = previous.changeable; },
+            () => { G.raceGrid = previous.grid; },
+            () => { G.duel = previous.duel; },
+            () => setDirtyAir(previous.dirtyAir),
+            () => Wind.setLevel(previous.wind),
+            () => G.coach.setPracticeGoal(previous.goal),
+          ];
           try {
-            if (guide) guide.remove();
-            GameModes.restore(G, previous);   // through the setter: re-engages Career and SeasonCal for the player's own flow
-            G.trackIdx = previous.track;
-            G.raceWeather = previous.weather;
-            G.raceChangeable = previous.changeable;
-            G.raceGrid = previous.grid;
-            G.duel = previous.duel;
-            setDirtyAir(previous.dirtyAir);
-            Wind.setLevel(previous.wind);
-            G.coach.setPracticeGoal(previous.goal);
+            for (const f of steps) {
+              try { f(); } catch (e) { Log.warn("ui", "drill restore: " + (e && e.message || e)); if (!err) err = e; }
+            }
+            if (err) throw err;
           } finally {   // #10640 L1: the stage undo releases the freeze, the hold and the card; a throw above must not skip it
             try { if (undo) undo(); }
             finally { if (typeof MenuQuitTail !== "undefined") MenuQuitTail.keepFlow(quitFlow.flow, quitFlow.session); }
