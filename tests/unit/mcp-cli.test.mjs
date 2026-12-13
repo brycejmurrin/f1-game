@@ -308,3 +308,70 @@ test("probe-mcp serve answers bad JSON with -32700 and an explicit id:null reque
   assert.deepEqual(replies[1].result, {});
   assert.deepEqual(replies[2].result, {});
 });
+
+// #11504 m1: a server that never answers must not outlive mcp-cli, and a server that dies mid-call must fail the call
+// at once instead of after the full per-call ceiling.
+function mcpFixture(dir, mode) {
+  const file = path.join(dir, `fixture-${mode}.mjs`);
+  fs.writeFileSync(file, `#!${process.execPath}
+import fs from "node:fs";
+import { spawn } from "node:child_process";
+const kid = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+fs.writeFileSync(${JSON.stringify(path.join(dir, `${mode}.pids`))}, JSON.stringify([process.pid, kid.pid]));
+let buf = "";
+process.stdin.on("data", (d) => {
+  buf += d;
+  let i;
+  while ((i = buf.indexOf("\\n")) >= 0) {
+    const msg = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1);
+    if (${JSON.stringify(mode)} === "hang") continue;
+    if (msg.method === "initialize") process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { serverInfo: { name: "fixture", version: "0" } } }) + "\\n");
+    else if (msg.method === "tools/list") { kid.kill(); process.exit(3); }
+  }
+});
+`);
+  fs.chmodSync(file, 0o755);
+  return file;
+}
+async function gone(pid, ms = 3000) {
+  const deadline = Date.now() + ms;
+  for (;;) {
+    let live = true;
+    try {
+      const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
+      live = stat.slice(stat.lastIndexOf(")") + 2)[0] !== "Z";
+    } catch { try { process.kill(pid, 0); } catch { live = false; } }
+    if (!live) return true;
+    if (Date.now() > deadline) return false;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
+test("mcp-cli kills a server that never answers when a call times out", async () => {
+  const dir = mkTmpDir("apex-mcp-cli-hang-");
+  try {
+    const t0 = Date.now();
+    const r = spawnSync(process.execPath, [MCP_CLI, "[]"], { encoding: "utf8", timeout: 30000,
+      env: { ...cleanEnv(), APEX_MCP_WRAPPER: mcpFixture(dir, "hang"), MCP_CLI_TIMEOUT_MS: "1000" } });
+    assert.notEqual(r.status, 0, `exits non-zero: ${r.status} ${r.stderr}`);
+    assert.equal(r.signal, null, "exits on its own, not by the test's kill");
+    assert.match(r.stderr, /timeout on initialize/);
+    assert.ok(Date.now() - t0 < 15000, "bounded by the short ceiling");
+    const [srv, kid] = JSON.parse(fs.readFileSync(path.join(dir, "hang.pids"), "utf8"));
+    assert.ok(await gone(srv), `fixture server ${srv} is gone`);
+    assert.ok(await gone(kid), `fixture server's child ${kid} is gone`);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("mcp-cli fails fast when the server exits mid-call", () => {
+  const dir = mkTmpDir("apex-mcp-cli-die-");
+  try {
+    const t0 = Date.now();
+    const r = spawnSync(process.execPath, [MCP_CLI, "[]"], { encoding: "utf8", timeout: 30000,
+      env: { ...cleanEnv(), APEX_MCP_WRAPPER: mcpFixture(dir, "die"), MCP_CLI_TIMEOUT_MS: "60000" } });
+    assert.notEqual(r.status, 0, `exits non-zero: ${r.status} ${r.stderr}`);
+    assert.match(r.stdout, /SERVER: fixture/);
+    assert.match(r.stderr, /server exited \(code 3\)/);
+    assert.ok(Date.now() - t0 < 15000, `fails fast, not after the 60 s ceiling (${Date.now() - t0} ms)`);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

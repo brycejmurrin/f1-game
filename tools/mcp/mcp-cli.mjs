@@ -195,11 +195,15 @@ const argv = process.argv.slice(2);
 let calls;
 let consoleGrep = null;
 let o_json = false;   // probe --json: print results in full (no 2500-char cut)
+let waitCall = null;  // probe: the evaluate_script that sleeps --wait first; its ceiling must exceed that wait
+let waitMs = 0;
 if (argv[0] === "probe") {
   let o;
   try { o = parseProbeArgs(argv.slice(1)); }
   catch (e) { console.error(e.message); process.exit(2); }
   calls = probeCalls(o);
+  waitCall = calls.findLast((c) => c.name === "evaluate_script");
+  waitMs = o.wait;
   consoleGrep = o.console;
   o_json = !!o.json;
   // --dry-run prints the call array a real run would send and exits, so the
@@ -237,10 +241,21 @@ it is absent on about:blank whatever the Chrome flags say.`);
 
 // Route through the repo wrapper (same as cdmcp-cli.py / .mcp.json). Do not
 // hard-code a Playwright browser path — this box may only ship Google Chrome.
-const srv = spawn(WRAPPER, ["run"], { stdio: ["pipe", "pipe", "pipe"] });
+// Its own process group, so teardown reaches the wrapper's node server and
+// Chrome too, not only the shell (#11504 m1: a timeout used to throw past the
+// kill and orphan the whole tree).
+const srv = spawn(WRAPPER, ["run"], { stdio: ["pipe", "pipe", "pipe"], detached: true });
 
 let buf = "";
-const pending = new Map();
+const pending = new Map();   // id -> { res, rej, timer }
+let srvGone = null;          // why the server can no longer answer, once it has exited or failed to start
+const failAll = (why) => {
+  srvGone = srvGone || why;
+  for (const [id, p] of pending) { clearTimeout(p.timer); pending.delete(id); p.rej(new Error(srvGone)); }
+};
+srv.on("exit", (code, signal) => failAll(`server exited (${signal || `code ${code}`}) before answering`));
+srv.on("error", (e) => failAll(`server failed: ${e.message}`));
+srv.stdin.on("error", () => { /* EPIPE after the server died: the exit handler reports it */ });
 srv.stdout.on("data", (d) => {
   buf += d.toString();
   let i;
@@ -248,69 +263,100 @@ srv.stdout.on("data", (d) => {
     const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
     if (!line) continue;
     let msg; try { msg = JSON.parse(line); } catch { continue; }
-    if (msg.id && pending.has(msg.id)) { pending.get(msg.id)(msg); pending.delete(msg.id); }
+    const p = msg.id != null && pending.get(msg.id);
+    if (p) { clearTimeout(p.timer); pending.delete(msg.id); p.res(msg); }
   }
 });
 srv.stderr.on("data", (d) => { const s = d.toString().trim(); if (s) console.error("[srv]", s.slice(0, 300)); });
 
+const exited = () => srv.exitCode !== null || srv.signalCode !== null;
+const killGroup = (sig) => {
+  try { process.kill(-srv.pid, sig); }
+  catch { try { srv.kill(sig); } catch { /* already gone */ } }
+};
+/** TERM the server's whole process group, then KILL whatever is left after a short grace. */
+async function shutdown() {
+  if (!srv.pid) return;
+  killGroup("SIGTERM");
+  const deadline = Date.now() + 1500;
+  while (!exited() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 25));
+  killGroup("SIGKILL");   // the group may outlive its leader (Chrome children): no-op when empty
+}
+for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+  process.once(sig, () => { shutdown().finally(() => process.exit(sig === "SIGINT" ? 130 : 143)); });
+}
+
 let nextId = 1;
 // Per-call ceiling. A SwiftShader measurement eval (cold boot + track build +
 // timed frame blocks) can legitimately run past 180 s — override with
-// MCP_CLI_TIMEOUT_MS for those runs; the default stays the safe ceiling.
-const CALL_TIMEOUT_MS = Math.max(10000, parseInt(process.env.MCP_CLI_TIMEOUT_MS, 10) || 180000);
-const send = (method, params) => new Promise((res, rej) => {
+// MCP_CLI_TIMEOUT_MS for those runs; the default stays the safe ceiling. A
+// probe's --wait call gets its wait on top, so --wait 180000 can finish.
+const CALL_TIMEOUT_MS = Math.max(1000, parseInt(process.env.MCP_CLI_TIMEOUT_MS, 10) || 180000);
+const send = (method, params, timeoutMs = CALL_TIMEOUT_MS) => new Promise((res, rej) => {
+  if (srvGone) { rej(new Error(srvGone)); return; }
   const id = nextId++;
-  pending.set(id, res);
+  const timer = setTimeout(() => {
+    if (pending.has(id)) { pending.delete(id); rej(new Error(`timeout on ${method} after ${timeoutMs} ms`)); }
+  }, timeoutMs);
+  pending.set(id, { res, rej, timer });
   srv.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");
-  setTimeout(() => { if (pending.has(id)) { pending.delete(id); rej(new Error(`timeout on ${method}`)); } }, CALL_TIMEOUT_MS);
 });
-const notify = (method, params) =>
-  srv.stdin.write(JSON.stringify({ jsonrpc: "2.0", method, params }) + "\n");
+const notify = (method, params) => {
+  if (!srvGone) srv.stdin.write(JSON.stringify({ jsonrpc: "2.0", method, params }) + "\n");
+};
 
-const init = await send("initialize", {
-  protocolVersion: "2024-11-05", capabilities: {},
-  clientInfo: { name: "apex-cli", version: "1.0" },
-});
-console.log("SERVER:", init.result?.serverInfo?.name, init.result?.serverInfo?.version);
-notify("notifications/initialized", {});
+async function session() {
+  const init = await send("initialize", {
+    protocolVersion: "2024-11-05", capabilities: {},
+    clientInfo: { name: "apex-cli", version: "1.0" },
+  });
+  console.log("SERVER:", init.result?.serverInfo?.name, init.result?.serverInfo?.version);
+  notify("notifications/initialized", {});
 
-const tools = await send("tools/list", {});
-const names = (tools.result?.tools || []).map((t) => t.name);
-console.log(`TOOLS (${names.length}):`, names.join(", "));
+  const tools = await send("tools/list", {});
+  const names = (tools.result?.tools || []).map((t) => t.name);
+  console.log(`TOOLS (${names.length}):`, names.join(", "));
 
-// chrome-devtools-mcp 1.11+ routes by page (`pageIdRouting`): every page tool
-// whose schema has `pageId` needs one, and a probe batch never names it, so
-// `evaluate_script` failed "pageId: expected number, received undefined" right
-// after a good new_page (#5712). Track the page new_page / list_pages report,
-// as tools/mcp/probe-mcp.py does, and fill it in where the schema asks.
-const schemaOf = new Map((tools.result?.tools || []).map((t) => [t.name, t.inputSchema || {}]));
-let pageId = null;
-let toolFailed = false;
-for (const c of calls) {
-  const args = { ...(c.arguments || {}) };
-  if (withPageId(c.name, args, schemaOf) && pageId == null) {
-    const listed = await send("tools/call", { name: "list_pages", arguments: {} });
-    pageId = pageIdFrom(listed.result);
-  }
-  if (withPageId(c.name, args, schemaOf) && pageId != null) args.pageId = pageId;
-  const r = await send("tools/call", { name: c.name, arguments: args });
-  if (c.name === "new_page" || c.name === "list_pages") pageId = pageIdFrom(r.result) ?? pageId;
-  else if (c.name === "select_page" && args.pageId != null) pageId = args.pageId;
-  let out = (r.result?.content || []).map((x) => x.text ?? `[${x.type}]`).join("\n");
-  // A console dump is the one result worth filtering rather than truncating: the
-  // interesting line is routinely message 26 of 44, past any slice().
-  let limit = o_json ? Infinity : 2500;
-  if (c.name === "list_console_messages" && consoleGrep !== null) {
-    if (consoleGrep) {
-      const re = new RegExp(consoleGrep, "i");
-      out = out.split("\n").filter((l) => re.test(l)).join("\n") || `(no console line matches /${consoleGrep}/i)`;
+  // chrome-devtools-mcp 1.11+ routes by page (`pageIdRouting`): every page tool
+  // whose schema has `pageId` needs one, and a probe batch never names it, so
+  // `evaluate_script` failed "pageId: expected number, received undefined" right
+  // after a good new_page (#5712). Track the page new_page / list_pages report,
+  // as tools/mcp/probe-mcp.py does, and fill it in where the schema asks.
+  const schemaOf = new Map((tools.result?.tools || []).map((t) => [t.name, t.inputSchema || {}]));
+  let pageId = null;
+  let toolFailed = false;
+  for (const c of calls) {
+    const args = { ...(c.arguments || {}) };
+    if (withPageId(c.name, args, schemaOf) && pageId == null) {
+      const listed = await send("tools/call", { name: "list_pages", arguments: {} });
+      pageId = pageIdFrom(listed.result);
     }
-    limit = 20000;
+    if (withPageId(c.name, args, schemaOf) && pageId != null) args.pageId = pageId;
+    const ceiling = c === waitCall ? CALL_TIMEOUT_MS + waitMs : CALL_TIMEOUT_MS;
+    const r = await send("tools/call", { name: c.name, arguments: args }, ceiling);
+    if (c.name === "new_page" || c.name === "list_pages") pageId = pageIdFrom(r.result) ?? pageId;
+    else if (c.name === "select_page" && args.pageId != null) pageId = args.pageId;
+    let out = (r.result?.content || []).map((x) => x.text ?? `[${x.type}]`).join("\n");
+    // A console dump is the one result worth filtering rather than truncating: the
+    // interesting line is routinely message 26 of 44, past any slice().
+    let limit = o_json ? Infinity : 2500;
+    if (c.name === "list_console_messages" && consoleGrep !== null) {
+      if (consoleGrep) {
+        const re = new RegExp(consoleGrep, "i");
+        out = out.split("\n").filter((l) => re.test(l)).join("\n") || `(no console line matches /${consoleGrep}/i)`;
+      }
+      limit = 20000;
+    }
+    console.log(`\n--- ${c.name} ${JSON.stringify(c.arguments || {}).slice(0, 90)}`);
+    const failed = Boolean(r.error || r.result?.isError);
+    if (failed) toolFailed = true;
+    console.log(r.error ? "ERROR: " + JSON.stringify(r.error).slice(0, 300) : out.slice(0, limit));
   }
-  console.log(`\n--- ${c.name} ${JSON.stringify(c.arguments || {}).slice(0, 90)}`);
-  const failed = Boolean(r.error || r.result?.isError);
-  if (failed) toolFailed = true;
-  console.log(r.error ? "ERROR: " + JSON.stringify(r.error).slice(0, 300) : out.slice(0, limit));
+  return toolFailed ? 1 : 0;
 }
-srv.kill();
-process.exit(toolFailed ? 1 : 0);
+
+let exitCode = 1;
+try { exitCode = await session(); }
+catch (e) { console.error(`mcp-cli: ${e.message}`); exitCode = 1; }
+finally { await shutdown(); }
+process.exit(exitCode);
