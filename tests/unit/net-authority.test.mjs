@@ -117,6 +117,43 @@ test("host RESULT preserves authoritative laps and NC status, with optional fiel
   }
 });
 
+// endRace's race-order seam (#9690): pinned on game.js's netOrder over real NetPlay instances, then
+// unchanged on NetPlay's own after the carve. The cold stub is game.js's literal, evaluated as written.
+const orderVia = (net, cars, order) => {
+  const ctx = vm.createContext({ cars, netPlay: net, order, Map, Set, Number, Array });
+  vm.runInContext(symbolSource("function netOrder(order)"), ctx, { filename: absSrc(GAME_REL) });
+  return vm.runInContext("netOrder(order)", ctx);
+};
+const coldNetPlay = () => vm.runInNewContext("({" + src(GAME_REL).match(/let netPlay = \{([\s\S]*?)\n\};/)[1] + "})", {}, { filename: absSrc(GAME_REL) });
+
+test("netOrder characterization: cold identity, host report fields, warm disconnect (#9690)", () => {
+  const solo = stubG(), soloOrder = solo.cars.slice().reverse(), soloBefore = JSON.stringify(solo.cars);
+  assert.equal(orderVia(coldNetPlay(), solo.cars, soloOrder), soloOrder, "a solo race keeps its own array");
+  assert.equal(JSON.stringify(solo.cars), soloBefore, "…and its cars untouched");
+
+  const { G, net, s } = started("host");
+  Object.assign(G.cars[0], { finishT: 91.5, penalty: 5, penaltyWhy: "track limits", lap: 4, classified: true });
+  Object.assign(G.cars[1], { finishT: 0, penalty: 0, lap: 2, classified: false, retired: true, dnf: "gearbox" });
+  const order = G.cars.slice();
+  assert.equal(orderVia(net, G.cars, order), order, "the host keeps its own array");
+  assert.deepEqual(JSON.parse(JSON.stringify(s.sent.filter((e) => e.t === "result").map((e) => e.d))), [[
+    { d: "drv0", t: 91.5, p: 5, w: "track limits", lap: 4, classified: true, r: 0 },
+    { d: "drv1", t: 0, p: 0, w: null, lap: 2, classified: false, r: "gearbox" },
+  ]], "the host publishes every field by driver id");
+  s.sendEvent = () => { throw new Error("peer closed"); };
+  assert.equal(orderVia(net, G.cars, order), order, "a failed send still returns the input reference");
+
+  const g = started("guest");
+  g.s.deliver("result", [{ d: "drv1", t: 90.001, lap: 3, classified: true, r: 0 }, { d: "drv0", t: 90.002, lap: 3, classified: true, r: 0 }]);
+  g.s.disconnect("transport");
+  assert.equal(g.net.active(), false, "the host is gone");
+  assert.deepEqual(orderVia(g.net, g.G.cars, g.G.cars.slice()).map((c) => c.driverId), ["drv1", "drv0"], "the retained verdict rules");
+  assert.deepEqual(g.G.cars.map((c) => [c.finishT, c.lap, c.classified]), [[90.002, 3, true], [90.001, 3, true]]);
+  g.G.cars = stubG().cars;
+  const fresh = g.G.cars.slice();
+  assert.equal(orderVia(g.net, g.G.cars, fresh), fresh, "a new field never sees the old verdict");
+});
+
 /** A session NetPlay can bind to, with a hand-fed inbound event channel. */
 function fakeSession() {
   const handlers = new Map();
