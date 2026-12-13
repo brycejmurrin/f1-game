@@ -2170,6 +2170,33 @@ export function slimBody(name, body, args = {}) {
 }
 const SLIMMED = new Set(["apex_doctor", "apex_unit_test", "apex_select_specs", "apex_eval"]);
 
+/** One child stream clipped to `cap` UTF-8 bytes. `used` is a running byte count of `text` (taking
+ *  Buffer.byteLength of the whole accumulated text per chunk made the cap O(n^2) up to 8 MiB, #11505 m2);
+ *  `bytes` counts everything the child wrote, kept or not. A clip never splits a surrogate pair. */
+export const SPAWN_OUTPUT_CAP = 8 * 1024 * 1024;
+export function createOutputCap(cap = SPAWN_OUTPUT_CAP) {
+  const s = { text: "", used: 0, bytes: 0, truncated: false };
+  s.append = (d) => {
+    const bytes = Buffer.byteLength(d);
+    s.bytes += bytes;
+    const left = Math.max(0, cap - s.used);
+    let piece = d, pieceBytes = bytes;
+    if (bytes > left) {
+      let lo = 0, hi = d.length;
+      while (lo < hi) {
+        const mid = Math.ceil((lo + hi) / 2);
+        if (Buffer.byteLength(d.slice(0, mid)) <= left) lo = mid; else hi = mid - 1;
+      }
+      if (lo && /[\uD800-\uDBFF]/.test(d[lo - 1])) lo--;
+      piece = d.slice(0, lo);
+      pieceBytes = Buffer.byteLength(piece);
+      s.truncated = true;
+    }
+    s.text += piece;
+    s.used += pieceBytes;
+  };
+  return s;
+}
 /** Run a CLI without blocking the server. spawnSync froze the whole process
  *  for a browser tool's 30–100 s: apex_status could not answer, and when a
  *  client gave up at its own 60 s limit the child ran on holding the lock, so
@@ -2184,6 +2211,7 @@ export function runSpawn(argv, { timeoutMs = 90000, allowExit = null, env = {}, 
   return new Promise((resolve) => {
     let stdout = "", stderr = "", spawnErr = null, stopped = null, settled = false;
     let stdoutBytes = 0, stderrBytes = 0, stdoutTruncated = false, stderrTruncated = false;
+    const cap = SPAWN_OUTPUT_CAP, out1 = createOutputCap(cap), err1 = createOutputCap(cap);
     let child;
     try {
       child = spawn(cmd, args, { cwd: ROOT, env: { ...process.env, ...env }, detached: true });
@@ -2255,24 +2283,11 @@ export function runSpawn(argv, { timeoutMs = 90000, allowExit = null, env = {}, 
     child.on("close", () => running.delete(child));
     child.stdout.setEncoding("utf8");
     child.stderr.setEncoding("utf8");
-    const cap = 8 * 1024 * 1024;
     const append = (which, d) => {
-      const bytes = Buffer.byteLength(d);
-      if (which === "stdout") stdoutBytes += bytes; else stderrBytes += bytes;
-      const text = which === "stdout" ? stdout : stderr;
-      const used = Buffer.byteLength(text), left = Math.max(0, cap - used);
-      let piece = d;
-      if (bytes > left) {
-        let lo = 0, hi = d.length;
-        while (lo < hi) {
-          const mid = Math.ceil((lo + hi) / 2);
-          if (Buffer.byteLength(d.slice(0, mid)) <= left) lo = mid; else hi = mid - 1;
-        }
-        if (lo && /[\uD800-\uDBFF]/.test(d[lo - 1])) lo--;
-        piece = d.slice(0, lo);
-        if (which === "stdout") stdoutTruncated = true; else stderrTruncated = true;
-      }
-      if (which === "stdout") stdout += piece; else stderr += piece;
+      const stream = which === "stdout" ? out1 : err1;
+      stream.append(d);
+      if (which === "stdout") { stdout = stream.text; stdoutBytes = stream.bytes; stdoutTruncated = stream.truncated; }
+      else { stderr = stream.text; stderrBytes = stream.bytes; stderrTruncated = stream.truncated; }
     };
     child.stdout.on("data", (d) => append("stdout", d));
     child.stderr.on("data", (d) => append("stderr", d));
@@ -2458,24 +2473,39 @@ async function handleCatalog(args = {}) {
     hint: "Use section:locations with a track for named shot targets and section:missions for guided UI scenarios. apex_ui_fit / apex_ui_shot take uiScreens × uiViewports; apex_hud_shot takes hudDevices.",
   });
 }
-/** When this server process started, and the source files it loaded (tools/mcp/*.mjs plus the tools/lib modules they import).
+/** When this server process started, and the source files it loaded: every tools/mcp/*.mjs plus each module they reach
+ *  through relative imports, transitively (tools/shot/agent.mjs, tools/ci/*, tools/lib/*, ...). Following only the
+ *  `../lib/` imports of two entries missed most of the graph, so an edit there left `stale` false (#11505 m1).
  *  A file edited AFTER start means the running server is older than the tree: every "does it need a restart?" guess in the
  *  2026-10-10 session was about exactly this. A one-shot `call` is a fresh process, so it is never stale. */
 const SERVER_STARTED = Date.now();
 const SERVER_CHECKOUT = spawnSync("git", ["rev-parse", "HEAD"], { cwd: ROOT, encoding: "utf8", timeout: 1000 }).stdout?.trim();
-function watchedSources() {
+const RELATIVE_IMPORT = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)["'](\.{1,2}\/[^"'\n]+\.[cm]?js)["']/g;
+/** The relative-import closure of `entries` inside ROOT (node_modules excluded). `read` returns a file's text or throws. */
+export function moduleGraph(entries, read = (f) => fs.readFileSync(f, "utf8")) {
+  const seen = new Set(), queue = [...entries];
+  while (queue.length) {
+    const f = queue.pop();
+    if (seen.has(f)) continue;
+    let text;
+    try { text = read(f); } catch { continue; } // missing or unreadable: not loaded
+    seen.add(f);
+    for (const m of text.matchAll(RELATIVE_IMPORT)) {
+      const dep = path.resolve(path.dirname(f), m[1]);
+      if (!dep.startsWith(ROOT + path.sep) || dep.includes(`${path.sep}node_modules${path.sep}`)) continue;
+      if (!seen.has(dep)) queue.push(dep);
+    }
+  }
+  return [...seen].sort();
+}
+let watchedCache = null;
+/** Scanned once per process: the loaded graph does not change while the server runs (an edit makes it stale, not bigger). */
+export function watchedSources() {
+  if (watchedCache) return watchedCache;
   const dir = path.join(ROOT, "tools", "mcp");
-  const files = new Set();
   let names = [];
   try { names = fs.readdirSync(dir).filter((f) => f.endsWith(".mjs")); } catch { /* no dir */ }
-  for (const f of names) {
-    files.add(path.join(dir, f));
-    if (f !== "apex-tools-mcp.mjs" && f !== "apex-extras.mjs") continue;
-    try {
-      for (const m of fs.readFileSync(path.join(dir, f), "utf8").matchAll(/["'](\.\.\/lib\/[\w.-]+\.mjs)["']/g)) files.add(path.resolve(dir, m[1]));
-    } catch { /* unreadable: skip */ }
-  }
-  return [...files];
+  return (watchedCache = moduleGraph(names.map((f) => path.join(dir, f))));
 }
 export function serverFreshness(startedAt = SERVER_STARTED, files = watchedSources(), mtimeOf = (f) => fs.statSync(f).mtimeMs) {
   const stale = [];

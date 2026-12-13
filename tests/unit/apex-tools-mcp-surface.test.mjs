@@ -32,6 +32,21 @@ test("serverFreshness: stale only when a loaded file is newer than the server; a
   assert.match(stale.fix, /restart the apex-tools MCP server/);
 });
 
+// #11505 m1: the watched list is the server's relative-import closure, not just the `../lib/` imports of two entries,
+// and it is scanned once per process (serverFreshness on every apex_status re-ran readdir + regex before).
+test("watchedSources: the transitive module graph, scanned once", async () => {
+  const { watchedSources, moduleGraph } = await import("../../tools/mcp/apex-tools-mcp.mjs");
+  const watched = watchedSources(), loaded = ["tools/mcp/apex-tools-mcp.mjs", "tools/shot/agent.mjs", "tools/shot/lib/survey-runner.mjs"];
+  const watchedRel = new Set(watched.map((f) => path.relative(ROOT, f)));
+  assert.deepEqual(loaded.filter((rel) => !watchedRel.has(rel)), [], "each module the server loads is watched");
+  assert.ok(watched.every((f) => f.startsWith(ROOT + path.sep) && !f.includes(`${path.sep}node_modules${path.sep}`)));
+  assert.equal(watchedSources(), watched, "the second call reuses the first scan");
+  const src = { [path.join(ROOT, "x", "a.mjs")]: 'import { b } from "./b.mjs";\nconst c = await import("../y/c.mjs");',
+    [path.join(ROOT, "x", "b.mjs")]: 'export * from "./a.mjs"; import "./gone.mjs";', [path.join(ROOT, "y", "c.mjs")]: "import fs from \"node:fs\";" };
+  const graph = moduleGraph([path.join(ROOT, "x", "a.mjs")], (f) => { if (f in src) return src[f]; throw new Error("ENOENT"); });
+  assert.deepEqual(graph, Object.keys(src).sort(), "transitive, cycle-safe, and a missing file is not watched");
+});
+
 test("apex_status reports the server and the open sessions", () => {
   const r = callCli("apex_status", {});
   assert.equal(r.status, 0, r.stderr);
