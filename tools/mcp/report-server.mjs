@@ -42,7 +42,9 @@ import { argReader } from "../lib/cli-args.mjs";
 const MAX_BYTES = 32 * 1024 * 1024;   // a bundle with a PNG is ~100 KB; this is only a floodgate
 const MAX_TOTAL_BYTES = 128 * 1024 * 1024;
 const PUBLIC_FILES = new Set(["index.html", "version.json", "manifest.json", "sw.js"]);
-const PUBLIC_DIRS = ["css/", "js/", "assets/", "icons/", "vendor/"];
+// The shipped runtime dirs: the game fetches locales/*.json at boot, and Learn
+// lessons live under learn/ (#11519).
+const PUBLIC_DIRS = ["css/", "js/", "assets/", "icons/", "vendor/", "locales/", "learn/"];
 
 function publicPath(local) {
   return PUBLIC_FILES.has(local) || PUBLIC_DIRS.some((prefix) => local.startsWith(prefix))

@@ -234,12 +234,24 @@ const AgentCorners = (function () {
       return out;
     }
 
-    function corners() {
+    function copyRow(c) {
+      const o = {};
+      for (const k in c) { const v = c[k]; o[k] = Array.isArray(v) ? v.slice() : v && typeof v === "object" ? Object.assign({}, v) : v; }
+      return o;
+    }
+
+    function cornerList() {      // the cache itself: read-only, for this file's hot paths
       const t = G.track;
       if (!cornerCache || cornerCache.track !== t) {
         cornerCache = { track: t, corners: buildCorners(t) };
       }
-      return cornerCache.corners.slice();
+      return cornerCache.corners;
+    }
+
+    function corners() {
+      // Per-row copies: corners() is public (trackInfo().corners), and a caller editing a row must not
+      // edit the cache rollout()/pacenotes read. Nested arrays/objects are copied one level too.
+      return cornerList().map(copyRow);
     }
 
     function trackSections(list, total) {
@@ -277,7 +289,7 @@ const AgentCorners = (function () {
     }
 
     function nextCorner(s, speed) {
-      const list = corners();
+      const list = cornerList();
       if (!list.length) return null;
       const total = G.track.total;
       let best = null, bestD = Infinity;
@@ -321,7 +333,7 @@ const AgentCorners = (function () {
     }
 
     function upcomingCorners(s, speed, n) {
-      const list = corners();
+      const list = cornerList();
       if (!list.length) return [];
       const total = G.track.total;
       const rows = list.map((c) => {
