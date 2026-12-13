@@ -70,3 +70,31 @@ test("setting and nulling an arc never leaves a stale static value", () => {
   G.raceWeather = "dry";
   assert.equal(wa.wetness(), 0);
 });
+
+// #11574 H7: segAt read wetOf(a.to) — TyreModel.wetness — on every call, and showerStopPays calls it per segment per
+// 5 s bin. The target wetness is memoised on the arc (keyed on `to`), so one scan runs the chain O(1) times per arc.
+test("showerStopPays: one forecast scan runs TyreModel.wetness O(1) times per arc, not per segment and bin", () => {
+  const RC = fs.readFileSync(path.join(ROOT, "js/race/rain-cells.js"), "utf8").replace(/^const\b/gm, "var");
+  const ctx = vm.createContext({ Math, Number, Object, Array, JSON, Float64Array, Float32Array });
+  ctx.window = ctx;
+  seedLog(ctx);
+  const calls = { wetness: 0 };
+  const wetValue = (w) => (w === "rain" || w === "storm" ? 1 : w === "wet" ? 0.5 : 0);
+  ctx.TyreModel = {
+    wetness(w) { calls.wetness++; return wetValue(w); },
+    weatherGrip: (tread, wet) => tread === 0 ? 1 - 0.6 * wet : 0.85 + 0.1 * wet,
+    treadFor: (_w, x) => (x >= 0.72 ? 2 : x >= 0.25 ? 1 : 0),
+  };
+  vm.runInContext(RC, ctx, { filename: absSrc("js/race/rain-cells.js") });
+  vm.runInContext(SRC, ctx, { filename: absSrc("js/race/weather-arc.js") });
+  // A local shower cell of the RainCells.forPlan shape (forPlan's own odds would make the fixture hash-dependent).
+  const arc = { from: "dry", to: "rain", dur: 120, w0: 0, cell: { c0: 0.3, h: 0.15, v: 8, life: 300, total: 5800 } };
+  calls.wetness = 0;
+  ctx.WeatherArc.showerStopPays(arc, 2, 10, 3000, 22, false);
+  assert.ok(calls.wetness <= 2, `TyreModel.wetness ran ${calls.wetness}× for one scan (want ≤ 2)`);
+  // A re-pointed target is re-read, never stale.
+  arc.to = "wet";
+  calls.wetness = 0;
+  ctx.WeatherArc.showerStopPays(arc, 1, 10, 3000, 22, false);
+  assert.equal(calls.wetness, 1, "a new `to` reads the chain once");
+});

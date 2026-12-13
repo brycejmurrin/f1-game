@@ -3,11 +3,9 @@
  * PerfGov.tier() >= 2), dim "PARC FERMÉ" caption, wall timer + SKIP.
  *
  * RaceCeremony (slice 1 / #4067) owns phase transitions and calls this module
- * once the ceremony enters `parcFerme`. This file does not reach into game.js
- * and does not extend ResultsCam's phase enum — it publishes G.dbgCam with
- * `_parcFerme: true` (and reuses ResultsCam.orbitPose when present) so a later
- * ResultsCam `parcFerme` phase can absorb the same poses without a second
- * camera owner. One `create(G)`; pure helpers are exported for unit tests.
+ * once the ceremony enters `parcFerme`. It never reaches into game.js: it
+ * publishes G.dbgCam with `_parcFerme: true` (ResultsCam.orbitPose when loaded).
+ * One `create(G)`; pure helpers are exported for unit tests.
  *
  * Plan: docs/plans/2026-10-27-cooldown-podium.md */
 "use strict";
@@ -46,13 +44,13 @@ var ParcFerme = (function () {
 
   /**
    * Pure: world anchor for the park orbit. The pit-box sample for a subject in
-   * the pit window; otherwise where the subject stands.
+   * the pit window; otherwise where the subject stands. Fills `out`/`scratch` if given (#11574 H8).
    */
-  function parkAnchor(G, car) {
+  function parkAnchor(G, car, out, scratch) {
     const c = car || pitSubject(G);
     if (!c) return null;
     const track = G && G.track;
-    const anchor = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };
+    const anchor = scratch || { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };
     let x = c.px, y = c.py || 0, z = c.pz;
     if (track && typeof Tracks !== "undefined" && Tracks.sample) {
       let s = c.s;
@@ -76,7 +74,9 @@ var ParcFerme = (function () {
       }
     }
     if (x == null || z == null) return null;
-    return { x: x || 0, y: y || 0, z: z || 0, car: c };
+    const o = out || {};
+    o.x = x || 0; o.y = y || 0; o.z = z || 0; o.car = c;
+    return o;
   }
 
   /** Pure: aimed orbit eye/target around a park anchor (ResultsCam.orbitPose when loaded). */
@@ -110,6 +110,8 @@ var ParcFerme = (function () {
     let frozen = false;
     let subjectCar = null;
     let /** @type {null | (() => void)} */ skipFn = null;
+    const anchorOut = { x: 0, y: 0, z: 0, car: null };
+    const sampleScratch = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };
 
     function live() { return phase === "parcFerme"; }
 
@@ -137,7 +139,7 @@ var ParcFerme = (function () {
     }
 
     function poseNow() {
-      const a = parkAnchor(G, subjectCar);
+      const a = parkAnchor(G, subjectCar, anchorOut, sampleScratch);
       if (!a) return null;
       return parkPose(a.x, a.y, a.z, orbitYaw);
     }
@@ -238,6 +240,7 @@ var ParcFerme = (function () {
       phase = "idle";
       age = 0; orbitYaw = 0; frameAcc = 0;
       frozen = false; subjectCar = null; skipFn = null;
+      anchorOut.car = null;
       showHost(false);
       clearCam();
     }
@@ -245,6 +248,7 @@ var ParcFerme = (function () {
     return {
       start, skip, tick, live, status, reset,
       ensureHost, frozenPath: () => frozenPath(G), staticView: () => frozen,
+      poseNow, anchor: () => anchorOut,
     };
   }
 
