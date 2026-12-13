@@ -317,11 +317,13 @@ const TrackFixes = (function () {
     pts.forEach((p, i) => { pairs.push([i, out.length]); out.push(p); if (ins.has(i)) out.push(...ins.get(i)); });
     return { design: rebuilt(d, pts, out, pairs), msg: "Evened out the points into the corner at " + km(issue.s) };
   }
-  /** FOLD: even the spacing or smooth, whichever clears the fold; else the one that eases it most. */
+  /** FOLD: even the spacing or smooth, whichever clears the fold; else the one that eases it most.
+   *  Lazy: fixSmooth (up to 3 check() builds) runs only when evened() did not clear it (#11665). */
   function fixFold(d, pts, issue, built) {
     if (!Number.isFinite(issue.s)) return null;
     let best = null, bs = foldScore(trOf(d, built), issue.s);
-    for (const r of [evened(d, pts, issue, built), fixSmooth(d, pts, issue, built)]) {
+    for (const make of [() => evened(d, pts, issue, built), () => fixSmooth(d, pts, issue, built)]) {
+      const r = make();
       if (!r) continue;
       const v = check(r.design);
       if (!v) continue;

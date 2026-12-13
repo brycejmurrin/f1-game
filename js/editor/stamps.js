@@ -6,9 +6,7 @@
    stamp replaces the selected span and a Dubins path (TrackShape.dubins, r ≥ the
    hairpin floor) rejoins its end to the first reachable downstream point. The
    loop therefore stays closed by construction and nothing solves closure
-   globally. seedFromSegments() turns a straights-and-turns list into a first
-   loop through the engine's dormant integrator (TrackSpline.centerline).
-   LAZY_EDITOR; needs TrackShape at eval. */
+   globally. LAZY_EDITOR; needs TrackShape at eval. */
 const TrackStamps = (function () {
   "use strict";
   const S = TrackShape;
@@ -192,17 +190,6 @@ const TrackStamps = (function () {
     return { ok: false, reason: "no room to rejoin the loop here — pick a longer span or a smaller stamp" };
   }
 
-  /** A first loop from a straights-and-turns list through the engine's dormant
-   *  integrator: seg = { t: turnDeg (+left), l: metres, w?: halfWidth }. The
-   *  integrator scales lengths by 1.45 (arcade), so lengths are pre-divided. */
-  function seedFromSegments(segs, baseHW) {
-    if (typeof TrackSpline === "undefined" || !TrackSpline.centerline) return null;
-    const scaled = segs.map((s) => Object.assign({}, s, { l: (s.l || 0) / 1.45 }));
-    const raw = TrackSpline.centerline(scaled, baseHW || 7);
-    const pts = raw.map((p) => [p[0], p[2]]);
-    return S.resample(pts, 25, true);
-  }
-
-  return { KINDS, R_MIN, SPACING, LS_MAX, compensate, arcFor, spiralSweep, clampParams, sample, splice, seedFromSegments };
+  return { KINDS, R_MIN, SPACING, LS_MAX, compensate, arcFor, spiralSweep, clampParams, sample, splice };
 })();
 Object.freeze(TrackStamps);

@@ -305,6 +305,22 @@ test("FIX ALL leaves every START FROM template with no RED: Silverstone (start),
   for (const id of ["silverstone", "korea", "buddh"]) assert.ok(needed.includes(id), id + " still starts red (the regression it guards)");
 });
 
+test("fold: when evened() clears the fold, fixFold never runs fixSmooth — one check() in all (COTA, #11665)", () => {
+  const def = B.Tracks.LIST.find((t) => t.id === "cota");
+  const f = B.ctx.TrackInsight.fromCircuit(def);
+  const d = { name: "COTA REMIX", seed: 7, theme: "parkland", baseHW: f.baseHW, pts: f.pts };
+  const v = V.check(d), issue = reds(v, "fold")[0];
+  assert.ok(issue, "COTA starts RED for fold: " + codes(v));
+  const real = B.ctx.TrackValidate;
+  let calls = 0;
+  B.ctx.TrackValidate = Object.assign({}, real, { check: (x) => { calls++; return real.check(x); } });
+  let r;
+  try { r = apply(d, issue, v); } finally { B.ctx.TrackValidate = real; }
+  assert.ok(r && /Evened/.test(r.msg), "evened() is the remedy: " + (r && r.msg));
+  assert.equal(reds(V.check(r.design), "fold").length, 0, "the fold is gone");
+  assert.equal(calls, 1, "one check() (evened's result) and none from fixSmooth");
+});
+
 test("fold: evened() never hands back more than ptsMax points — a 196-point Buddh whose fold window takes 5 inserts (#10643 E1)", () => {
   const def = B.Tracks.LIST.find((t) => t.id === "buddh");
   const f = B.ctx.TrackInsight.fromCircuit(def);

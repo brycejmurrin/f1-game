@@ -96,6 +96,24 @@
       "line": "assert.ok(STACK_MAX >= 1 && STACK_MAX <= TRAIN_MAX && STACK_BUDGET_MS < SCREEN_BUDGET_MS);",
       "to": "<=",
       "reason": "Not a tolerance: a config-ordering invariant. #10815 drops TRAIN_MAX 20 -> 8, which makes STACK_MAX (8) == TRAIN_MAX by design, so a stacked screen may fold a full train; STACK_MAX stays 8 (the measured ~9-car optimum)."
+    },
+    {
+      "file": "tests/unit/track-editor-geometry.test.mjs",
+      "line": "assert.ok(pts && pts.length > 60, \"a loop of controls\");",
+      "removed": true,
+      "reason": "seedFromSegments deleted per #11665 P3 — test-only export, no production caller"
+    },
+    {
+      "file": "tests/unit/track-editor-geometry.test.mjs",
+      "line": "assert.ok(L > 2800 && L < 3600, `about the authored 3.28 km (${L.toFixed(0)}; the integrator's scale is undone)`);",
+      "removed": true,
+      "reason": "seedFromSegments deleted per #11665 P3 — test-only export, no production caller"
+    },
+    {
+      "file": "tests/unit/track-editor-geometry.test.mjs",
+      "line": "for (let i = 0; i < pts.length; i++) { const p = pts[i], q = pts[(i + 1) % pts.length]; assert.ok(Math.abs(Math.hypot(q[0] - p[0], q[1] - p[1]) - 25) < 3); }",
+      "removed": true,
+      "reason": "seedFromSegments deleted per #11665 P3 — test-only export, no production caller"
     }
   ]
 }

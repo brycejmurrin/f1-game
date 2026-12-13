@@ -64,7 +64,7 @@ function boot(heights, hooks = {}) {
     },
     onSelect: (i, j) => ev.selects.push({ i, j }),
   });
-  pr.setBuilt(tr, null, d.pts);
+  pr.setBuilt(tr, d.pts);
   pr.setHeights(list);
   // Visible grip arcs: r ≥ 7 (mouse) — ignore larger touch halos.
   const grips = () => rec.arcs.filter((a) => a.r >= 7 && a.r <= 20);
@@ -354,7 +354,7 @@ test("an unbuildable edit keeps the selection: setBuilt(null) then setSelection 
   h.pr.select(4, 7);
   h.ev.selects.length = 0;
   // validate.js: off the map / under the minimum / over 14 km / a build error → verdict.tr null.
-  h.pr.setBuilt(null, null, h.d.pts);
+  h.pr.setBuilt(null, h.d.pts);
   h.pr.setSelection(4, 7);   // designer.js syncProfile
   assert.deepEqual(plain(h.pr.selection()), { sel: 4, span: 7 });
   assert.deepEqual(plain(h.ev.selects), [], "no onSelect(-1, -1) wiping FIX / DELETE POINT / TEST HERE");
@@ -365,7 +365,7 @@ test("an unbuildable edit keeps the selection: setBuilt(null) then setSelection 
 test("unbuildable edit: keyboard still edits, clears and walks the kept points", () => {
   const h = boot();
   const before = plain(h.list());
-  h.pr.setBuilt(null, null, h.d.pts);
+  h.pr.setBuilt(null, h.d.pts);
   h.pr.setSelection(4, -1);
   assert.equal(h.pr.selected(), 4);
   h.ev.changes.length = 0;
@@ -425,11 +425,27 @@ test("dragging a span that runs over the start line lifts every point in it once
   for (let i = 2; i < n - 2; i++) assert.equal(all[i], 0, "point " + i + " outside the wrapped span stays put");
 });
 
+test("idle repaint draws tr.py itself: no per-render height copy unless a drag has moved (#11665)", () => {
+  const h = boot(), py0 = Array.from(h.tr.py);
+  const F64 = vm.runInContext("Float64Array", h.ctx), from = F64.from;
+  let copies = 0;
+  F64.from = function (...a) { copies++; return from.apply(this, a); };
+  try {
+    for (let i = 0; i < 5; i++) h.pr.render();
+    assert.equal(copies, 0, "five idle renders copy no heights");
+    const g = h.grips()[2];
+    h.fire("pointerdown", g); h.fire("pointermove", { x: g.x, y: g.y - 30 });
+    assert.ok(copies > 0, "a moved drag draws a lifted copy, never tr.py itself");
+    h.fire("pointerup", { x: g.x, y: g.y - 30 });
+  } finally { F64.from = from; }
+  assert.deepEqual(Array.from(h.tr.py), py0, "the drag never wrote tr.py");
+});
+
 test("dense polygon: idle grips shrink to the point spacing instead of a solid band of circles", () => {
   const h = boot();
   const tr = h.tr, n = 300, pts = [];
   for (let i = 0; i < n; i++) { const k = Math.floor(i / n * tr.n); pts.push([tr.px[k], tr.pz[k]]); }
-  h.pr.setBuilt(tr, null, pts);
+  h.pr.setBuilt(tr, pts);
   h.pr.setHeights(new Array(n).fill(0).map((_, i) => Math.round(5 * Math.sin(i / 9) * 4) / 4));
   h.pr.render();
   const gap = W / n;

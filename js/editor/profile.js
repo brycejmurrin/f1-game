@@ -33,7 +33,7 @@ const DesignerProfile = (function () {
     const g = canvas.getContext("2d");
     canvas.tabIndex = 0;
     let W = Math.max(1, canvas.width || 300), H = Math.max(1, canvas.height || 72), ratio = 1;
-    let tr = null, speed = null, ticks = [];   // built lap, speeds, control arcs (m)
+    let tr = null, ticks = [];                  // built lap, control arcs (m)
     let nodeH = [];                             // per-node heights (metres)
     let issues = [], cursor = null;
     let sel = -1, span = -1, ptype = "mouse", viewStart = 0, viewSpan = 1;
@@ -56,19 +56,20 @@ const DesignerProfile = (function () {
       return new Promise((resolve) => { idleWaiters.push(resolve); });
     }
 
+    /** The heights to draw: tr.py itself while idle (read-only, no per-render copy — #11665);
+     *  a copy lifted near the dragged tick by (cur - h0) during a live drag. */
     function heightsShown() {
       if (!tr) return null;
-      const h = Float64Array.from(tr.py);
-      // Live drag: lift the profile near the control tick by (cur - h0).
       if (drag && drag.moved && ticks[drag.i] != null) {
-        const cs = ticks[drag.i], half = Math.max(40, (tr.total || 1) / Math.max(8, ticks.length));
+        const h = Float64Array.from(tr.py), cs = ticks[drag.i], half = Math.max(40, (tr.total || 1) / Math.max(8, ticks.length));
         const dy = drag.cur - drag.h0, ds = tr.total / tr.n;
         for (let k = 0; k < tr.n; k++) {
           let d = Math.abs(k * ds - cs); d = Math.min(d, tr.total - d);
           if (d < half) h[k] += dy * 0.5 * (1 + Math.cos(Math.PI * d / half));
         }
+        return h;
       }
-      return h;
+      return tr.py;
     }
     function frameOf(h) {
       let lo = Infinity, hi = -Infinity;
@@ -350,9 +351,8 @@ const DesignerProfile = (function () {
 
     function reset() { drag = null; liveH = null; render(); notifyIdle(); }
     const api = {
-      setBuilt(t, v, pts) {
+      setBuilt(t, pts) {
         tr = t && t.n > 2 && t.py ? t : null;
-        speed = v && tr && v.length === tr.n ? v : null;
         ticks = [];
         if (tr && Array.isArray(pts) && pts.length >= 2) {
           const L = S.polyLen(pts);
