@@ -75,8 +75,8 @@ const AgentView = (function () {
   // distance check into `> NaN`, and scene() then returns the WHOLE registry
   // while reporting radiusM: NaN. The same NaN in query()'s window makes every
   // row fail instead, which reads as "nothing there". Both look like answers.
-  // isNum decides whether to reject; numOr coerces with a fallback.
-  const isNum = (v) => v != null && v !== "" && Number.isFinite(+v);
+  // isNum decides whether to reject; numOr (AgentRaster's too) coerces with a fallback. Blank is no number (+" " is 0).
+  const isNum = (v) => v != null && (typeof v !== "string" || v.trim() !== "") && Number.isFinite(+v);
   const numOr = (v, dflt) => (isNum(v) ? +v : dflt);
 
   // Radius in metres from curvature. Clamped rather than Infinity so the value
@@ -272,9 +272,9 @@ const AgentView = (function () {
     }
 
     function pacenotes(s, speed) {
-      const seq = upcomingCorners(s, speed, 3);
-      if (!seq.length) return "clear road ahead";
-      return seq.map((c) => {
+      const upcoming = upcomingCorners(s, speed, 3);
+      if (!upcoming.length) return "clear road ahead";
+      return upcoming.map((c) => {
         const sev = paceSev(c.radiusM);
         const tags = [];
         if (c.elevation === "uphill") tags.push("uphill");
@@ -773,7 +773,7 @@ const AgentView = (function () {
 
     const _raster = AgentRaster.create({
       G, fail, resolveCamera, model, corners, nextCorner, carWorld, scr,
-      clamp, r1, r2, API_VERSION, CONVENTIONS, wrapS,
+      clamp, r1, r2, API_VERSION, CONVENTIONS, wrapS, numOr,
     });
     const frame = _raster.frame, plan = _raster.plan, carRender = _raster.carRender, unitRight = _raster.unitRight;
     // carView() — the car, without rendering it
@@ -1125,6 +1125,16 @@ const AgentView = (function () {
       }
       const pr = Tracks.project(G.track, p.x, p.z, null, p.y);   // p.y: see js/track/core/spline.js on self-crossing circuits
       return pr ? { s: pr.s, lat: pr.lat } : { s: 0, lat: null };
+    }
+    // Lap totals per kind, counted once per registry (scene() and circuit render() used to recount every call).
+    const kindTotals = new WeakMap();
+    function byKindOf(reg) {
+      let m = kindTotals.get(reg);
+      if (!m || m.n !== reg.list.length) {
+        kindTotals.set(reg, (m = { n: reg.list.length, c: {} }));
+        for (const p of reg.list) m.c[p.kind] = (m.c[p.kind] || 0) + 1;
+      }
+      return Object.assign({}, m.c);
     }
     // One prop side for every hook: recorded, else the lateral sign (landforms record none, #10624).
     const propSide = (p, pos) => sideOf(p.side != null ? p.side : pos.lat == null ? null : pos.lat > 0 ? 1 : -1);
@@ -1539,8 +1549,7 @@ const AgentView = (function () {
       const m = model();
       const cs = corners();
 
-      const byKind = {};
-      for (const p of reg.list) byKind[p.kind] = (byKind[p.kind] || 0) + 1;
+      const byKind = byKindOf(reg);
       const spanByKind = {};
       const vSpans = viewSpans(track);
       for (const sp of vSpans) spanByKind[sp.kind] = (spanByKind[sp.kind] || 0) + 1;
@@ -1861,11 +1870,16 @@ const AgentView = (function () {
       return out;
     }
 
+    // The live field, not a fixed 22: custom grids and Time Trial run other sizes.
+    function rivalsPhrase() {
+      const n = Array.isArray(G.cars) && G.cars.length ? G.cars.length - 1 : null;
+      return n == null ? "ahead of the rest of the field" : n < 1 ? "(no rivals on track)" : "ahead of the other " + n + (n === 1 ? " car" : " cars");
+    }
     // Static win condition / trade-offs only — learn car dynamics via rollout()/act().
     function objective() {
       return {
         apiVersion: API_VERSION,
-        goal: "Finish the race ahead of the other 21 cars. Race position is by "
+        goal: "Finish the race " + rivalsPhrase() + ". Race position is by "
             + "distance covered (prog), so completing laps fastest wins.",
         winCondition: {
           race: "lowest total time over lapsTarget laps; time penalties are added",
@@ -2061,14 +2075,20 @@ const AgentView = (function () {
         return { distM: r1(d), bearingDeg: b };
       };
 
-      const byKind = {};
+      // In-radius indices nearest first by squared distance alone; only the kept `cap` get projected and a row.
+      const nearest = (list, keep) => {
+        const c = [];
+        for (let i = 0; i < list.length; i++) {
+          const q = list[i], dx = q.x - ox, dz = q.z - oz, d2 = dx * dx + dz * dz;
+          if (d2 <= radius * radius && (!keep || keep(q))) c.push({ i, d2 });
+        }
+        return c.sort((a, b) => a.d2 - b.d2 || a.i - b.i);
+      };
+      const byKind = byKindOf(reg);
+      const cand = nearest(reg.list, kinds && ((p) => kinds.indexOf(p.kind) >= 0));
       const near = [];
-      for (let pi = 0; pi < reg.list.length; pi++) {
+      for (const { i: pi } of cand.slice(0, cap)) {
         const p = reg.list[pi];
-        byKind[p.kind] = (byKind[p.kind] || 0) + 1;
-        if (kinds && kinds.indexOf(p.kind) < 0) continue;
-        const dx = p.x - ox, dz = p.z - oz;
-        if (dx * dx + dz * dz > radius * radius) continue;      // cheap reject
         const rr = rel(p.x, p.z);
         const psd = propPos(p);
         // The stable id is the registry index — derived, not stored, so it
@@ -2086,21 +2106,18 @@ const AgentView = (function () {
                     measured: p.measured || undefined,
                     parts: p.parts, fill: p.fill });
       }
-      near.sort((a, b) => a.distM - b.distM);
 
       // Floodlight masts kept their own registry long before this one existed
       // and carry a fixture kind, so they are worth surfacing alongside.
-      const lamps = [];
-      for (const l of (G.track.lampPosts || [])) {
-        const dx = l.x - ox, dz = l.z - oz;
-        if (dx * dx + dz * dz > radius * radius) continue;
+      const posts = G.track.lampPosts || [], lamps = [];
+      for (const { i } of nearest(posts).slice(0, cap)) {
+        const l = posts[i];
         const rr = rel(l.x, l.z);
         const lp = Tracks.project(G.track, l.x, l.z, null, l.y);   // centreline side, like props; l.y disambiguates a crossover
         lamps.push({ kind: l.kind, distM: rr.distM, bearingDeg: rr.bearingDeg,
                      side: rr.bearingDeg > 0 ? "right" : "left",
                      trackSide: lp ? (lp.lat > 0 ? "right" : "left") : "off-course" });
       }
-      lamps.sort((a, b) => a.distM - b.distM);
 
       return {
         apiVersion: API_VERSION, seq: ++seq, conventions: CONVENTIONS,
@@ -2109,10 +2126,10 @@ const AgentView = (function () {
                   note: "distM and bearingDeg are from " + from
                         + "; +bearing = to its right, 0 = straight ahead" },
         radiusM: radius,
-        counts: { lapTotal: reg.count, byKindLapTotal: byKind, inRadius: near.length },
-        props: near.slice(0, cap),
-        truncated: near.length > cap ? near.length - cap : 0,
-        lamps: lamps.slice(0, cap),
+        counts: { lapTotal: reg.count, byKindLapTotal: byKind, inRadius: cand.length },
+        props: near,
+        truncated: Math.max(0, cand.length - cap),
+        lamps,
         registry: {
           recorded: reg.count, dropped: reg.dropped, cap: reg.cap,
           complete: reg.dropped === 0,
