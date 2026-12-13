@@ -234,9 +234,9 @@ test("reset() sets initial speed correctly", async () => {
   closeTo(obs.speed, 55, 0);
 });
 
-test("reset() resets lap counter to 0", async () => {
+test("reset() resets lap counter to 1 (prog === (lap-1)*total + s, #11753)", async () => {
   await loadRace();
-  assert.equal(g.apex.reset(0.1, 0, 0).lap, 0);
+  assert.equal(g.apex.reset(0.1, 0, 0).lap, 1);
 });
 
 test("done is false immediately after reset", async () => {

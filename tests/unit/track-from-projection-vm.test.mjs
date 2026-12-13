@@ -190,12 +190,12 @@ test("signed progress crosses the line and skips an untracked position jump", as
 
   apex.reset((total - 0.1) / total, 15, 0, 42);
   g.step(1);
-  assert.equal(G.player.lap, 1, "the normal forward wrap crosses the line");
+  assert.equal(G.player.lap, 2, "the normal forward wrap crosses the line");
   assert.ok(Math.abs(G.player.prog - total - G.player.s) < 1e-6);
 
   apex.reset(0.1 / total, -12, 0, 42);
   g.step(1);
-  assert.equal(G.player.lap, 0, "reversing across the line does not score a lap");
+  assert.equal(G.player.lap, 0, "reversing across the line un-scores the lap reset() started on (lap 1 → 0), never adds one");
   assert.ok(G.player.s > total - 1);
   assert.ok(G.player.prog < 0, "the reverse wrap decreases progress");
 

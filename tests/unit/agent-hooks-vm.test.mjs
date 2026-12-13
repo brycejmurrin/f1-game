@@ -215,6 +215,80 @@ test("reset() ends an armed flying-start run-up", async () => {
   g.G.timeTrial = false;
 });
 
+// #11753: reset() set prog = s with lap 0, a lap ahead of the engine's prog = (lap-1)*total + s (the grid sits
+// at lap 0 with prog < 0), so a mid-lap reset ranked the player a lap clear of the field it was placed among.
+test("a mid-lap reset() keeps the engine relation prog === (lap - 1) * total + s, after a step too", async () => {
+  await load("monza", 0.05, 60);
+  const total = g.G.track.total;
+  for (const frac of [0.37, 0.5, 0.92]) {
+    truthy(g.apex.reset(frac, 30, 0.4, 42), `reset(${frac})`);
+    const p = g.G.player;
+    assert.equal(p.prog, (p.lap - 1) * total + p.s, `reset(${frac}): prog ${p.prog} lap ${p.lap} s ${p.s}`);
+    g.apex.step(1 / 60, 30);
+    assert.ok(Math.abs(p.prog - ((p.lap - 1) * total + p.s)) < 1e-6, `reset(${frac}) + 30 steps drifted off the relation`);
+  }
+});
+
+// #11753 (decisions 2-3): starting on lap 1, the first crossing after a reset near the line would time the 3%
+// partial lap (6.1 s lastLap/best on monza) and store its sector-3 fragment as the S3 best. reset() marks that
+// lap recrossed and invalid, so it is untimed, splits nothing, and the next full lap is timed with clean splits.
+test("reset() near the line: the partial first lap is untimed and splits nothing; the next full lap is timed", async () => {
+  await load("monza", 0.05, 60);
+  const p = g.G.player, rel = () => p.prog - ((p.lap - 1) * g.G.track.total + p.s);
+  truthy(g.apex.reset(0.97, 60, 0, 42), "reset(0.97)");
+  const human = p.human;
+  try {
+    for (let i = 0; i < 6000 && p.lap === 1; i++) g.apex.act({ steer: 0, throttle: true, brake: false }, 1 / 60, 1);
+    assert.equal(p.lap, 2, "crossed the line");
+    assert.ok(p.lastLap == null && !Number.isFinite(p.best), `partial lap timed: lastLap ${p.lastLap} best ${p.best}`);
+    assert.deepEqual([...g.G.sectorBests].filter(Number.isFinite), [], "no sector best from the partial lap");
+    assert.ok(Math.abs(rel()) < 1e-6, "relation holds after the crossing");
+    p.human = false;   // the AI drives the full lap
+    for (let i = 0; i < 20000 && p.lap === 2 && !p.finished; i++) g.apex.act(null, 1 / 60, 1);
+    assert.equal(p.lap, 3, "completed the full lap");
+    gt(p.lastLap, 60, "the full lap is timed");
+    assert.equal(p.best, p.lastLap);
+    const sb = [...g.G.sectorBests];
+    truthy(sb.every((v) => Number.isFinite(v) && v > 20), `full sectors stored, S3 not the fragment: ${sb}`);
+    assert.ok(Math.abs(sb.reduce((a, b) => a + b, 0) - p.lastLap) < 0.1, `sector bests ${sb} sum to the lap ${p.lastLap}`);
+  } finally { p.human = human; }
+});
+
+// #11755 shepherd review: apex-lobby's lap log spotted a new episode by lap === 0; on lap 1 the next reset() read as a
+// backward undo (recross += seen - 1), kept the old episode's laps and swallowed the new one's first crossings.
+// reset() now clears the log explicitly (ApexLobby.clearLapLogs); a lap number going down stays an undo.
+test("reset() after two timed laps starts an empty lap log; the next full lap is logged valid", async () => {
+  try { g.apex.clearInput(); } catch (_) {}
+  await g.race("monza", "day", "dry", { laps: 8 }); g.apex.go();   // 8 laps: neither episode reaches the flag
+  const p = g.G.player, human = p.human, laps = () => JSON.parse(JSON.stringify(g.apex.lapHistory().laps));
+  const driveTo = (lap) => {
+    p.human = false;
+    for (let i = 0; i < 40000 && p.lap < lap && !p.finished; i++) g.apex.act(null, 1 / 60, 1);
+    p.human = human;
+    assert.equal(p.lap, lap, `drove to lap ${lap}`);
+  };
+  try {
+    truthy(g.apex.reset(0.97, 60, 0, 42)); driveTo(4);   // reset()'s partial lap, then two timed laps
+    assert.equal(JSON.stringify(laps().map((l) => [l.lap, l.valid])), "[[1,false],[2,true],[3,true]]", "episode 1");
+    truthy(g.apex.reset(0.95, 60, 0, 42));
+    assert.deepEqual(laps().length, 0, "a reset() starts an empty lap log");
+    driveTo(3);
+    const second = laps();
+    // lap 1 is reset()'s partial lap: logged, but invalid (it was never the game's lastLap)
+    assert.equal(JSON.stringify(second.map((l) => [l.lap, l.valid])), "[[1,false],[2,true]]", `episode 2: ${JSON.stringify(second)}`);
+    assert.equal(second[1].time, +p.lastLap.toFixed(3), "the full lap is the game's lastLap");
+  } finally { p.human = human; }
+});
+
+test("the lap log still counts a backward undo (lap down by one) as a recross, not a new episode", async () => {
+  const p = g.G.player, n0 = g.apex.lapHistory().laps.length, lap0 = p.lap;
+  try {
+    p.lap = lap0 - 1; g.apex.lapHistory();   // race-control's c.lap-- on a backward crossing
+    p.lap = lap0;                            // the re-crossing: timed the first time, not banked again
+    assert.equal(g.apex.lapHistory().laps.length, n0, "the undo kept the log and the re-crossing banked nothing");
+  } finally { p.lap = lap0; }
+});
+
 test("world().ego.pos for a retired player is the same running-then-retired rank as timing()", async () => {
   await load("monza", 0.5, 50);
   g.apex.retire();   // the player

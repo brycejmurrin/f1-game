@@ -71,7 +71,7 @@ test.describe("reset() near lap seam (frac ≈ 1.0)", () => {
     });
     expect(result.s).toBeGreaterThan(result.expectedS - 50);
     expect(result.s).toBeLessThan(result.expectedS + 50);
-    expect(result.lap).toBe(0);
+    expect(result.lap).toBe(1);   // reset() starts the player on lap 1 (#11753)
   });
 
   test("driving past finish line from frac=0.999 increments lap counter", async ({ page }) => {
@@ -82,12 +82,12 @@ test.describe("reset() near lap seam (frac ≈ 1.0)", () => {
       let obs;
       for (let i = 0; i < 120; i++) {      // 2 s max
         obs = window.__apex.act({ steer: 0, throttle: true, brake: false }, 1 / 60, 1);
-        if (obs.lap > 0) break;
+        if (obs.lap > 1) break;
       }
       window.__apex.headless(false);
       return { lap: obs.lap, done: obs.done };
     });
-    expect(result.lap).toBeGreaterThan(0);
+    expect(result.lap).toBeGreaterThan(1);
   });
 
   test("scan returns finite values immediately after reset near seam", async ({ page }) => {
