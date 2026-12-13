@@ -437,9 +437,9 @@ const XrBoot = (function () {
   return {
     bind, mountUi, recheck, storeVrCaps, cachedVr, probeCaps, ensureXr, comfort, camComfort, loopByXr, isBound, canAttach,
     ensureXrBackend, restorePinnedBackend, applyEyes, present, afterTick, chainWindowRaf,
-    diag, setFoveation, saveAndForceCockpit, restoreSavedCam,
-    // Test / UI helpers
-    setCamMode: (...a) => setCamTransient(...a),
+    diag, setFoveation,
+    // Test seams: tests/unit/xr-phase0.test.mjs drives these through XrBoot.
+    saveAndForceCockpit, restoreSavedCam,
   };
 })();
 Object.freeze(XrBoot);
