@@ -341,3 +341,21 @@ test("street barrier: the last panel closes on node 0, not past it (10-F2, odd n
     assert.ok(seen > before, `${id}: no seam panel found at k = n-1`);
   }
 });
+
+// #11782 F2: the city-façade LOD is one function (TrackBuildProps.cityLod). A phone backend and the garage
+// exterior's renderer-less build both get 0.72; the garage asks with an explicit `phoneLod` option instead of a fake
+// `{ mobileTier: true }` renderer stub. Desktop stays 1, EXTREME density 1.3.
+test("cityLod: 0.72 for a phone backend and for the garage exterior's explicit ask; 1 / 1.3 on desktop", () => {
+  const { buildContext } = require(path.join(ROOT, "tools/lib/track-build-vm.cjs"));
+  const { cityLod } = buildContext().sandbox.TrackBuildProps;
+  assert.equal(typeof cityLod, "function", "TrackBuildProps exports cityLod");
+  // A phone: the GLX façade and every backend set mobileTier = isMobile; the build worker's gfx stub carries mobileTier.
+  assert.equal(cityLod({ isMobile: true, mobileTier: true }, {}), 0.72, "phone backend");
+  assert.equal(cityLod({ mobileTier: true }, {}), 0.72, "build-worker gfx stub on a phone");
+  assert.equal(cityLod({ isMobile: true, mobileTier: true }, { density: true }), 0.72, "density never grows a phone");
+  // The garage exterior (js/garage/exterior-geometry.js): a detached CPU soup with no renderer flags.
+  assert.equal(cityLod({}, {}, true), 0.72, "garage exterior (phoneLod: true)");
+  assert.equal(cityLod({ isMobile: false, mobileTier: false }, {}), 1);
+  assert.equal(cityLod({}, { density: true }), 1.3);
+  assert.equal(cityLod(null, {}), 1);
+});
