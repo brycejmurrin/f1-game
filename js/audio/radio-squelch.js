@@ -80,6 +80,6 @@ var RadioSquelch = (function () {
     return { burst, stop, size: () => squelchPool.length };
   }
 
-  return { create, SQUELCH_POOL };
+  return { create };
 })();
 Object.freeze(RadioSquelch);

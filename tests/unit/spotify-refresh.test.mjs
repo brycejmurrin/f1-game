@@ -45,7 +45,10 @@ function load(fetchImpl, opts = {}) {
     if (!elements.has(id)) elements.set(id, {
       value: "", dataset: {}, addEventListener(event, fn) { this[event] = fn; },
       appendChild(child) { this.childElementCount = (this.childElementCount || 0) + 1; this.children = (this.children || []).concat(child); },
-      childElementCount: 0, children: [], hidden: false, textContent: "", style: {}, disabled: false,
+      // Like the DOM: assigning textContent replaces every child.
+      get textContent() { return this._text; },
+      set textContent(v) { this._text = v; this.children = []; this.childElementCount = 0; },
+      _text: "", childElementCount: 0, children: [], hidden: false, style: {}, disabled: false,
       classList: { toggle() {}, add() {}, remove() {} },
       setAttribute(name, value) { this[name] = String(value); if (name === "src") this.src = String(value); },
       getAttribute(name) { return this[name] == null ? null : String(this[name]); },
@@ -1261,8 +1264,30 @@ test("#11007 G357: sign-out clears now-playing fields before renderPlayer paints
   assert.equal(element("sp-vol-v").textContent, "—");
   assert.equal(element("sp-on").textContent, "");
   assert.equal(element("sp-art").hidden, true);
-  assert.equal(element("sp-results").childElementCount, 1);
-  assert.equal(element("sp-results").children[0].textContent, "No tracks matched that search.");
+  // Sign-out forgets the search: no "no match" message for a search nobody made (#11648 C1).
+  assert.equal(element("sp-results").childElementCount, 0);
+});
+
+test("#11648 C1: the results box stays empty until a search answers; a real empty search says so", async () => {
+  const { SpotifyMusic, element, flush } = load((url) => {
+    if (String(url).includes("/search")) return Promise.resolve(jsonResponse({ playlists: { items: [] } }));
+    return Promise.resolve(jsonResponse({ devices: [], items: [] }));
+  }, { disk: [[TOKEN_KEY, liveToken("live")]], dom: "player" });
+  element("spotifypanel");
+  const box = element("sp-results");
+  await SpotifyMusic._test.connect();
+  await settle();
+  // results=[] and no search: nothing in the box, so #sp-results:empty hides it.
+  assert.equal(box.childElementCount, 0, "no 'no match' message before any search");
+  SpotifyMusic._test.searchPlaylists("nothing-matches-this");
+  flush();
+  await settle();
+  assert.equal(box.childElementCount, 1);
+  assert.equal(box.children[0].textContent, "No tracks matched that search.");
+  // Clearing the field forgets the search.
+  element("sp-search").input({ target: { value: "  " } });
+  await settle();
+  assert.equal(box.childElementCount, 0, "a cleared field drops the message");
 });
 
 test("a 204 from the now-playing poll clears the painted track, art and bar (#9459)", async () => {

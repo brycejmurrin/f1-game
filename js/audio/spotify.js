@@ -70,6 +70,7 @@ window.SpotifyMusic = (function () {
   let shuffleOn = false, repeatMode = "off";
   let devVol = null, devSupportsVol = true, devName = "";
   let results = [];            // playlist search hits
+  let searched = false;        // a non-empty search has answered: only then is an empty box "no match"
   let title = "", artist = "";
   const subs = [];
   // A refresh token may rotate on use. Every caller that discovers the same
@@ -517,6 +518,7 @@ window.SpotifyMusic = (function () {
     devSupportsVol = true;
     devices = [];
     results = [];
+    searched = false;
     if (player) { try { player.disconnect(); } catch (e) { /* already disconnected, or never fully connected */ } }
     player = null;
     removeBackend();
@@ -864,7 +866,7 @@ window.SpotifyMusic = (function () {
     const gen = sessionGen;
     const queryRevision = revision == null ? ++searchRevision : revision;
     const term = (q || "").trim();
-    if (!term) { results = []; render(); return Promise.resolve([]); }
+    if (!term) { results = []; searched = false; render(); return Promise.resolve([]); }
     return api("/search?type=playlist&limit=10&q=" + encodeURIComponent(term)).then((r) => {
       if (!r || !r.ok) return [];
       return readJson(r).then((j) => {
@@ -876,7 +878,7 @@ window.SpotifyMusic = (function () {
       }, () => []);
     }).then((rs) => {
       if (gen !== sessionGen || queryRevision !== searchRevision) return [];
-      results = rs || []; render(); return results;
+      results = rs || []; searched = true; render(); return results;
     });
   }
   function playUri(uri) {
@@ -1304,8 +1306,9 @@ window.SpotifyMusic = (function () {
       // A SEARCH THAT MATCHED NOTHING IS NOT A BROKEN PANEL. An empty results
       // box under a filled-in search field reads as "still loading" or "it
       // broke". .dh-empty is the house empty state (css/data.css), so this
-      // costs no new class.
-      if (!box.childElementCount) {
+      // costs no new class. Before any search (first open, a cleared field,
+      // after sign-out) the box stays empty so #sp-results:empty hides it.
+      if (searched && !box.childElementCount) {
         const none = document.createElement("div");
         none.className = "dh-empty";
         none.textContent = "No tracks matched that search.";
@@ -1397,7 +1400,7 @@ window.SpotifyMusic = (function () {
       const q = e.target.value;
       const revision = ++searchRevision;
       if (searchT !== null) { clearTimeout(searchT); searchT = null; }
-      if (!q.trim()) { results = []; render(); return; }
+      if (!q.trim()) { results = []; searched = false; render(); return; }
       // Debounced: one request per pause in typing, not per keystroke.
       const gen = sessionGen;
       searchT = setTimeout(() => {
