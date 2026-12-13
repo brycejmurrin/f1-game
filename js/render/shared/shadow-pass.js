@@ -678,7 +678,13 @@ const ShadowPass = (function () {
             // static map. false from lampCarsBegin (no valid static map, lampRT
             // never rendered, a failed copy) and GLX/WGX, which have neither hook:
             // the full pass below.
+            // The keys were stamped above, so a throw below must clear them, or the next frame
+            // finds _sameLamp and keeps a half-built map until a lamp or car moves 0.25 m: the
+            // sun pass's catch, for the lamp (#11577 m1). _open: 1 static pass, 2 lamp pass.
+            let _open = 0;
+            try {
             let _carsOnlyPass = _carOnly && G.gfx.lampCarsBegin && G.gfx.lampCarsBegin(_mFlVP, flBest);
+            if (_carsOnlyPass) _open = 2;
             // PROPS TAKE THE CARS' RADIAL BOUND. The cone's far corners reach ~4x
             // rad, and the argument at the car loop below (a caster beyond rad can
             // only occlude fragments this lamp does not light) holds for any
@@ -687,12 +693,15 @@ const ShadowPass = (function () {
             // (TLX C3, GLX hunt-2 G5, WGX hunt-4 C-P1).
             _flReach[0] = L[o]; _flReach[1] = L[o + 1]; _flReach[2] = L[o + 2]; _flReach[3] = _lsR;
             if (!_carsOnlyPass && G.gfx.lampStaticBegin && G.gfx.lampStaticBegin(_mFlVP)) {
+              _open = 1;
               G.gfx.castShadowChunked(G.track.meshes.props, MAT_IDENT, _flReach);
               _castPropBatchesShadow(_flReach);
-              G.gfx.lampStaticEnd();
+              _open = 0; G.gfx.lampStaticEnd();
               _carsOnlyPass = !!(G.gfx.lampCarsBegin && G.gfx.lampCarsBegin(_mFlVP, flBest));
+              if (_carsOnlyPass) _open = 2;
             }
             if (!_carsOnlyPass) G.gfx.lampShadowBegin(_mFlVP, flBest);
+            _open = 2;   // cars-only or full: a lamp pass is open either way
             if (_playerIn) _castPlayer();
             // Distance-cull the casters, the twin of the sun pass's _csR above — the
             // comment there notes the field pays the caster cost TWICE at night, and
@@ -721,7 +730,13 @@ const ShadowPass = (function () {
               // Lamp pass: cull against the lamp perspective frustum (castCullVP).
               _castPropBatchesShadow(_flReach);
             }
-            G.gfx.lampShadowEnd();
+            _open = 0; G.gfx.lampShadowEnd();
+            } catch (e) {
+              if (_open) try { if (_open === 1) G.gfx.lampStaticEnd(); else G.gfx.lampShadowEnd(); } catch (_) { /* report the first error */ }
+              _lampShX = _lampShY = _lampShZ = _lampShR = _lampShC = _lampShDx = _lampShDy = _lampShDz = null;
+              _lampShCarKey = 0;
+              throw e;
+            }
             } // end lamp-shadow snap rebuild
             } // end near-pool gate
           }

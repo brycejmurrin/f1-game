@@ -208,3 +208,27 @@ test("without a static/cars split, a car-only change redraws on even frames only
   assert.equal(r.built.length, 4, `even frames redraw (built ${r.built.join(",")})`);
   assert.equal(r.kept.length, 4, "odd frames keep the map armed");
 });
+
+test("a cast that throws mid-pass clears the lamp keys: the next frame rebuilds, never keeps a half-built map (#11577 m1)", () => {
+  const r = rig([FLOOD(0)]);
+  r.G.camEye[0] = 0;
+  const t0 = r.settle();
+  r.built.length = 0; r.kept.length = 0;
+  r.step(t0 + 1 / 60);   // nothing moved: the map is provably current
+  assert.equal(r.kept.length, 1, "fixture: an unchanged frame keeps");
+  // A changed frame rebuilds; its cast throws once, inside an open lamp pass.
+  r.track._lights = FLOOD(0.5);
+  let ended = 0, threw = 0;
+  const end = r.G.gfx.lampShadowEnd;
+  r.G.gfx.lampShadowEnd = () => { ended++; };
+  r.G.gfx.castShadowChunked = () => { if (!threw++) throw new Error("cast failed"); };
+  r.built.length = 0; r.kept.length = 0;
+  assert.throws(() => r.step(t0 + 2 / 60), /cast failed/);
+  assert.deepEqual(r.built, [0.5], "the failed frame began the pass");
+  assert.equal(ended, 1, "and the catch closed it");
+  r.G.gfx.lampShadowEnd = end;
+  r.built.length = 0; r.kept.length = 0;
+  r.step(t0 + 3 / 60);   // same lamp, same cars as the failed frame
+  assert.deepEqual(r.built, [0.5], "the next lampPass calls lampShadowBegin");
+  assert.equal(r.kept.length, 0, "not lampShadowKeep");
+});

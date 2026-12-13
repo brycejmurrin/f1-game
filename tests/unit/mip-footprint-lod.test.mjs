@@ -120,3 +120,13 @@ test("the live cockpit pose (TLX WebGPU, montreal, helmet, 1280x720): 4 levels c
   // a trilinear tap at the exact LOD reads level ceil(truth) at most: inside the chain, and the 5 levels above it are never read
   assert.ok(Math.ceil(truth) <= levels - 1, `top tapped level ${Math.ceil(truth)} < ${levels}`);
 });
+
+test("a NaN uv widens to the full chain (Infinity), never -Infinity (#11577 m2)", () => {
+  const W = 1152, H = 648, vp = persp(1.2, W / H, 0.05, 500), model = trans(0, 0, -0.6);
+  const bad = UV.slice(); bad[3] = NaN;
+  assert.equal(lod(POS, bad, IDX, model, vp, W, H, 830, 236), Infinity);
+  // the scratch the bound reuses across calls holds no state: a clean call after the poisoned one is unchanged
+  const clean = lod(POS, UV, IDX, model, vp, W, H, 830, 236);
+  assert.equal(lod(POS, UV, IDX, model, vp, W, H, 830, 236), clean);
+  assert.ok(Number.isFinite(clean));
+});
