@@ -58,7 +58,7 @@ const Broadcast = (function () {
     const s = pose ? pose.s : car.s || 0, x = pose ? pose.x : car.x || 0;
     const cp = pose?.carPos || (car.px != null && car.pz != null ? [car.px, car.pz] : null);
     const extra = { att: car, carPos: cp, carHead: pose?.carHead ?? car.head,
-      noLook: true, frameSubject: true, dt: 0, snap: true };
+      noLook: true, frameSubject: true, dt: 0, snap: true, noListener: true };   // keep the audio listener
     if (typeof Tracks !== "undefined" && Tracks.banking) extra.bankDy = Tracks.banking(G.track, s, x, { dy: 0, roll: 0 }, true)?.dy || 0;
     const sample = { p: [0, 0, 0], t: [0, 0, 0], r: [0, 0, 0] };
     if (typeof Tracks !== "undefined" && Tracks.sample) Tracks.sample(G.track, s, sample);

@@ -732,3 +732,31 @@ test("#11165 m1: auto-spectate never rewrites the XR picture owner's mode (real 
   api.reset();
   assert.equal(CamModes.activeId(G), "chase");
 });
+
+test("#11701: Broadcast.chooseShot probes never overwrite the audio listener basis", () => {
+  const { G, ctx } = realCamScene();
+  vm.runInContext(src("js/race/broadcast.js"), ctx, { filename: absSrc("js/race/broadcast.js") });
+  const { Broadcast, GameCams } = vm.runInContext("({ Broadcast, GameCams })", ctx);
+  // Every probe is rejected, so chooseShot solves the whole pool before it falls back.
+  ctx.FlybySight = { camera: () => ({}), project: () => ({ x: 0, y: 0 }), transmit: () => ({ Tdrawn: 0 }) };
+  const real = G.camVantage;
+  let probes = 0;
+  for (const [label, camVantage] of [
+    ["stub honouring noListener", (mode, s, x, spd, now, extra) => {
+      probes++;
+      const eye = [s + 40, 9, x + 30], tgt = [s, 2, x];
+      if (!extra?.noListener) GameCams.publishListenerBasis(mode, eye, tgt);
+      return { eye, tgt, fov: 50 };
+    }],
+    ["real GameCams.vantage", (...args) => { probes++; return real(...args); }],
+  ]) {
+    probes = 0;
+    G.camVantage = camVantage;
+    GameCams.publishListenerBasis("chase", [3, 1, 4], [3, 1, 14]);
+    const before = JSON.stringify(GameCams.getListenerBasis());
+    assert.equal(Broadcast.chooseShot(G, G.player, null, null, 0, undefined, 0), "chase", label + ": every shot rejected");
+    assert.equal(Broadcast.chooseWatchShot(G, G.player, null, null, 0), "chase", label + ": WATCH rejects every shot too");
+    assert.ok(probes >= 3, label + ": the probes ran (" + probes + ")");
+    assert.equal(JSON.stringify(GameCams.getListenerBasis()), before, label + ": listener basis unchanged");
+  }
+});

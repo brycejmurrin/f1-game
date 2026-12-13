@@ -134,15 +134,14 @@ var SessionRecords = (function () {
     // eligible for the ghost and the board. Practice spoils the session by
     // definition, whatever the session is.
     function invalidate() { if (G.practice) spoiled = true; }
+    // A mid-lap settings write that changes the key spoils the lap.
+    function syncRevision() { if (revision !== G.store.rev) { revision = G.store.rev; if (current() !== key) spoiled = true; } }
     function sampleInput(c, inp) {
-      if (revision !== G.store.rev) { revision = G.store.rev; if (current() !== key) spoiled = true; }
+      syncRevision();
       if (!spoiled && !c.incidentInvalidLap && typeof InputGhost !== "undefined") InputGhost.record(inp);
     }
     function sample(c, inp, inputRecorded) {
-      if (revision !== G.store.rev) {
-        revision = G.store.rev;
-        if (current() !== key) spoiled = true;
-      }
+      syncRevision();
       if (!spoiled && !c.incidentInvalidLap) {
         Ghost.record(c.lapTime, c.s, c.x);
         if (!inputRecorded && typeof InputGhost !== "undefined" && inp) InputGhost.record(inp);
