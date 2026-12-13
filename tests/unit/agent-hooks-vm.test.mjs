@@ -254,6 +254,41 @@ test("reset() near the line: the partial first lap is untimed and splits nothing
   } finally { p.human = human; }
 });
 
+// #11755 shepherd review: apex-lobby's lap log spotted a new episode by lap === 0; on lap 1 the next reset() read as a
+// backward undo (recross += seen - 1), kept the old episode's laps and swallowed the new one's first crossings.
+// reset() now clears the log explicitly (ApexLobby.clearLapLogs); a lap number going down stays an undo.
+test("reset() after two timed laps starts an empty lap log; the next full lap is logged valid", async () => {
+  try { g.apex.clearInput(); } catch (_) {}
+  await g.race("monza", "day", "dry", { laps: 8 }); g.apex.go();   // 8 laps: neither episode reaches the flag
+  const p = g.G.player, human = p.human, laps = () => JSON.parse(JSON.stringify(g.apex.lapHistory().laps));
+  const driveTo = (lap) => {
+    p.human = false;
+    for (let i = 0; i < 40000 && p.lap < lap && !p.finished; i++) g.apex.act(null, 1 / 60, 1);
+    p.human = human;
+    assert.equal(p.lap, lap, `drove to lap ${lap}`);
+  };
+  try {
+    truthy(g.apex.reset(0.97, 60, 0, 42)); driveTo(4);   // reset()'s partial lap, then two timed laps
+    assert.equal(JSON.stringify(laps().map((l) => [l.lap, l.valid])), "[[1,false],[2,true],[3,true]]", "episode 1");
+    truthy(g.apex.reset(0.95, 60, 0, 42));
+    assert.deepEqual(laps().length, 0, "a reset() starts an empty lap log");
+    driveTo(3);
+    const second = laps();
+    // lap 1 is reset()'s partial lap: logged, but invalid (it was never the game's lastLap)
+    assert.equal(JSON.stringify(second.map((l) => [l.lap, l.valid])), "[[1,false],[2,true]]", `episode 2: ${JSON.stringify(second)}`);
+    assert.equal(second[1].time, +p.lastLap.toFixed(3), "the full lap is the game's lastLap");
+  } finally { p.human = human; }
+});
+
+test("the lap log still counts a backward undo (lap down by one) as a recross, not a new episode", async () => {
+  const p = g.G.player, n0 = g.apex.lapHistory().laps.length, lap0 = p.lap;
+  try {
+    p.lap = lap0 - 1; g.apex.lapHistory();   // race-control's c.lap-- on a backward crossing
+    p.lap = lap0;                            // the re-crossing: timed the first time, not banked again
+    assert.equal(g.apex.lapHistory().laps.length, n0, "the undo kept the log and the re-crossing banked nothing");
+  } finally { p.lap = lap0; }
+});
+
 test("world().ego.pos for a retired player is the same running-then-retired rank as timing()", async () => {
   await load("monza", 0.5, 50);
   g.apex.retire();   // the player

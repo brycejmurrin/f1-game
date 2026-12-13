@@ -21,8 +21,7 @@ const ApexLobby = (function () {
   function observeLaps(cars) {
     for (const c of cars || []) {
       const e = logOf(c), lap = c.lap || 0;
-      if (lap === 0 && e.seen > 1) { e.laps.length = 0; e.recross = 0; }   // reset(): a new episode
-      else if (lap < e.seen) e.recross += e.seen - lap;
+      if (lap < e.seen) e.recross += e.seen - lap;   // a backward undo; a new episode is clearLapLogs(), never a lap number
       else if (lap > e.seen) {
         for (let n = e.seen + 1; n <= lap; n++) {
           if (e.recross > 0) { e.recross--; continue; }
@@ -35,6 +34,8 @@ const ApexLobby = (function () {
     }
   }
   const lapsOf = (c) => logOf(c).laps.map((l) => Object.assign({}, l));
+  // __apex.reset() starts a new episode: each car's log restarts from its current lap (#11753; 2 → 1 is also an undo).
+  function clearLapLogs(cars) { for (const c of cars || []) lapLogs.delete(c); }
 
   // FLAG HOLD (flagHold(true)): finishDelay ends a race 3.5 s after the first
   // AI finisher (2.2 s after the last human), so the rest of the field never
@@ -380,6 +381,6 @@ resim(tape, fromT) { return replayTape(G, tape, fromT); },
     };
   }
 
-  return { hooks, afterStep, observeLaps, simSteps, tick, MAX_STEPS };
+  return { hooks, afterStep, observeLaps, clearLapLogs, simSteps, tick, MAX_STEPS };
 })();
 Object.freeze(ApexLobby);
