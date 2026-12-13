@@ -107,6 +107,7 @@ test("the inert stubs return the right EMPTY shapes where callers do not guard",
   const lobby = GAME.match(/let netLobby = \{([\s\S]*?)\n\};/)[1];
   assert.match(play, /rivalDriverIds:\s*\(\)\s*=>\s*\[\]/, "rivalDriverIds() is .map()ed unguarded");
   assert.match(play, /peerLaps:\s*\(\)\s*=>\s*\[\]/, "peerLaps() must be an array");
+  assert.match(play, /netOrder:\s*\((\w+)\)\s*=>\s*\1\s*[,}\n]/, "netOrder() hands endRace its own order back: a solo race classifies itself (#9690)");
   assert.match(lobby, /peerSeats:\s*\(\)\s*=>\s*\[\]/, "peerSeats() feeds the garage seat check");
   assert.match(lobby, /roomState:\s*\(\)\s*=>\s*\(\{[^}]*peers:\s*\[\]/,
     "roomState().peers is read unguarded in js/game.js");
