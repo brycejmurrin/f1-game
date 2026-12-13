@@ -224,12 +224,17 @@ const TLXUtil = (function () {
     } catch (_) { return false; }
   }
 
+  // THE ONE SPELLING of "three is on its WebGPU backend" (#7926, #11765): of a backend, or of a renderer's backend.
+  // False for a WebGL2 backend, a null backend and a null renderer.
+  function isWebGPUBackend(be) { return !!(be && be.isWebGPUBackend); }
+  function isWebGPU(r) { return isWebGPUBackend(r && r.backend); }
+
   // r187 reads its packed CPU mirror synchronously and already combines
   // touching ranges. The lab also bridges small gaps in NodeUniformsGroup,
   // whose unchanged bytes remain valid in the same packed mirror.
   function installUboRangeMerge(backend, revision) {
     const utils = backend?.bindingUtils, upload = utils?.updateBinding;
-    if (String(revision) !== "187" || !backend?.isWebGPUBackend || typeof upload !== "function") return false;
+    if (String(revision) !== "187" || !isWebGPUBackend(backend) || typeof upload !== "function") return false;
     if (upload.__tlxUboRangeMerge) return true;
     const gapLimit = 16 / Float32Array.BYTES_PER_ELEMENT;
 
@@ -280,7 +285,7 @@ const TLXUtil = (function () {
   return {
     pumpAnimation, texStandIn, readGlCapture, releaseObject, dropRenderObject, safeDispose, tagDiscardOn, installUboRangeMerge,
     storageGet, latchOn, latchUnless1, latchTri, parseForceHw, webkitGlLatchActive, parseChunkMergeLevels, parseMirMips,
-    parseLampStatic, parseScene11, parseCsmDither, gfxFeature,
+    parseLampStatic, parseScene11, parseCsmDither, gfxFeature, isWebGPU, isWebGPUBackend,
   };
 })();
 
