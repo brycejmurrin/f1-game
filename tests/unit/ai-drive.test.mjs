@@ -2,7 +2,7 @@
    Run: node --test tests/unit/ai-drive.test.mjs */
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import vm from "node:vm";
 import { createRequire } from "node:module";
@@ -46,6 +46,34 @@ test("AiDrive no longer forwards AiStrategy (pitNow, STRAT and the rest are AiSt
     assert.notEqual(AS[k], undefined, `AiStrategy.${k} is the one home`);
   }
   assert.equal(A.pitNow === undefined && A.STRAT === undefined, true);
+});
+
+// #11719: the public bag is the game's API. A name only the tests read lives under `_t`, so every public key
+// has a reader somewhere in js/ outside ai-drive.js (comments stripped: a comment is not a reader).
+test("every public AiDrive key has a js/ reader outside ai-drive.js; test-only names live under _t", () => {
+  const files = [];
+  (function walk(dir) {
+    for (const e of readdirSync(join(ROOT, dir), { withFileTypes: true })) {
+      const rel = `${dir}/${e.name}`;
+      if (e.isDirectory()) walk(rel);
+      else if (rel.endsWith(".js") && rel !== "js/physics/ai-drive.js") files.push(rel);
+    }
+  })("js");
+  const code = files.map((f) => readFileSync(join(ROOT, f), "utf8")
+    .replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/[^\n]*/g, "$1")).join("\n");
+  const read = (k, text) => new RegExp(`\\b${k.replace(/\$/g, "\\$")}\\b`).test(text);
+  // A tool outside js/ that reads a key through the VM is a reader too; each exception names its reader and is
+  // re-checked, so it lapses with the tool.
+  const TOOL_READ = { humanYieldGrace: "tools/check/ai-human.mjs" };
+  for (const [k, f] of Object.entries(TOOL_READ)) assert.ok(read(`Ai.${k}`, readFileSync(join(ROOT, f), "utf8")), `${f} still reads ${k}`);
+  const orphans = Object.keys(A).filter((k) => k !== "_t" && !TOOL_READ[k] && !read(k, code));
+  assert.deepEqual(orphans, [], "public AiDrive keys with no js/ reader: move them to _t (or drop them)");
+  for (const k of ["PACE_GAIN", "passHunger", "coverConcede", "softPairEdgeN", "pullReachM", "lapperReach", "otSide", "passReach",
+    "yawScale", "otFireRate", "PASS_EDGE", "digOutBudget", "queuePress"]) {
+    assert.equal(A[k], undefined, `AiDrive.${k} is test-only`);
+    assert.notEqual(A._t[k], undefined, `AiDrive._t.${k} resolves`);
+  }
+  assert.equal(A.pairEdgeN, undefined, "pairEdgeN had no reader anywhere: internal only");
 });
 
 const mid = { craft: 0.75, awareness: 0.75, experience: 0.75, skill: 0.97 };
@@ -191,7 +219,7 @@ test("the follow gap is a time headway: s0 + v·T, awareness widens T", () => {
   assert.equal(A._t.followBase(false), 6);
   assert.equal(A._t.followBase(true), 8);
   assert.ok(A._t.followTime(ace) > A._t.followTime(rook), "awareness leaves more time");
-  const T = A._t.followTime(mid, false);
+  const T = A._t.followTime(mid);
   assert.ok(T >= 0.15 && T <= 0.30, `T ${T} s outside the 0.15..0.30 s band`);
   // IN SECONDS AT SPEED: the gap grows with speed (it was a flat ~7.5 m, 0.1 s at 75 m/s)
   const g40 = A.followGap(mid, false, 40), g20 = A.followGap(mid, false, 20);
@@ -233,13 +261,13 @@ test("OT fire rate rises with craft and a clean window", () => {
     traits: rook, blockerGap: 8, gapAhead: 8, roomL: 0.8, roomR: 0.8,
     speed: 55, aheadSpeed: 56, kAhead: 0.02, street: true,
   };
-  assert.ok(A.otFireRate(clean) > A.otFireRate(dirty));
+  assert.ok(A._t.otFireRate(clean) > A._t.otFireRate(dirty));
   // Mid-grid open window should sit near the historical λ≈0.7 ballpark.
   const midOpen = {
     traits: mid, blockerGap: 5, gapAhead: 5, roomL: 3, roomR: 2,
     speed: 58, aheadSpeed: 54, kAhead: 0.002, street: false,
   };
-  const r = A.otFireRate(midOpen);
+  const r = A._t.otFireRate(midOpen);
   assert.ok(r > 0.25 && r < 1.8, `mid-open rate ${r} out of band`);
 });
 
@@ -248,7 +276,7 @@ test("otShouldFire respects the roll and dt (deterministic)", () => {
     traits: mid, blockerGap: 5, gapAhead: 5, roomL: 3, roomR: 2,
     speed: 58, aheadSpeed: 54, kAhead: 0.002, street: false,
   };
-  const rate = A.otFireRate(ctx);
+  const rate = A._t.otFireRate(ctx);
   const p = 1 - Math.exp(-rate * (1 / 60));
   assert.equal(A.otShouldFire(0, 1 / 60, ctx), true);          // roll 0 always fires
   assert.equal(A.otShouldFire(0.999, 1 / 60, ctx), p > 0.999); // near-1 almost never
@@ -428,8 +456,8 @@ test("aggression raises otFireRate and shortens queue patience (fire half)", () 
   };
   const hot = { ...base, traits: { ...mid, aggression: 1 } };
   const cold = { ...base, traits: { ...mid, aggression: -1 } };
-  assert.ok(A.otFireRate(hot) > A.otFireRate(base));
-  assert.ok(A.otFireRate(base) > A.otFireRate(cold));
+  assert.ok(A._t.otFireRate(hot) > A._t.otFireRate(base));
+  assert.ok(A._t.otFireRate(base) > A._t.otFireRate(cold));
   assert.ok(A._t.queuePatience(hot.traits) < A._t.queuePatience(base.traits));
   assert.ok(A.passHold(hot.traits) > A.passHold(base.traits));
 });
@@ -570,12 +598,12 @@ test("dig-out has a budget — past it, rescue must be allowed to arm", () => {
   // THE DEFECT: unstuckActive permanently vetoed aiStuck (`!unstuckActive`), so
   // a car boxed at 0 m/s on monaco climbed stuckT to 7.6 s with rescueT = 0
   // forever. Dig-out is the first recovery; when it fails, rescue is the second.
-  const budget = A.digOutBudget(mid);
+  const budget = A._t.digOutBudget(mid);
   assert.ok(budget > 1.5 && budget < 5,
     `dig-out budget must be a few seconds, got ${budget}`);
-  assert.ok(A.digOutBudget(ace) < A.digOutBudget(rook),
+  assert.ok(A._t.digOutBudget(ace) < A._t.digOutBudget(rook),
     "aware drivers escalate to rescue sooner");
-  assert.ok(A.digOutBudget(mid, true) < A.digOutBudget(mid, false),
+  assert.ok(A._t.digOutBudget(mid, true) < A._t.digOutBudget(mid, false),
     "streets escalate sooner — walls leave less room for dig-out");
   const thresh = A.stuckThreshold(mid);
   assert.equal(A.digOutEscalated(thresh, mid), false, "just armed: still digging");
@@ -599,16 +627,16 @@ test("dig-out escalation holds until dig-out ends — a partial yank cannot re-v
 test("otSide: a tie does not send the whole queue one way", () => {
   const flat = { roomL: 4, roomR: 4, kAhead: 0, lane: 0 };
   // Clearly freer side always wins, whatever the corner or the lane says.
-  assert.equal(A.otSide({ ...flat, roomR: 6, kAhead: 0.01, lane: -0.5 }), 1);
-  assert.equal(A.otSide({ ...flat, roomL: 6, kAhead: -0.01, lane: 0.5 }), -1);
+  assert.equal(A._t.otSide({ ...flat, roomR: 6, kAhead: 0.01, lane: -0.5 }), 1);
+  assert.equal(A._t.otSide({ ...flat, roomL: 6, kAhead: -0.01, lane: 0.5 }), -1);
   // Even room: the inside of the next corner. +k is a LEFT-hander (measured,
   // AGENTS.md), so the inside is -x — the same -sign(k) the racing line uses.
-  assert.equal(A.otSide({ ...flat, kAhead: 0.01 }), -1);
-  assert.equal(A.otSide({ ...flat, kAhead: -0.01 }), 1);
+  assert.equal(A._t.otSide({ ...flat, kAhead: 0.01 }), -1);
+  assert.equal(A._t.otSide({ ...flat, kAhead: -0.01 }), 1);
   // Even room on a straight: the car's own lane sign, so a pack fans out both
   // ways instead of every car picking the same side (the old `>=` default).
-  assert.equal(A.otSide({ ...flat, lane: 0.4 }), 1);
-  assert.equal(A.otSide({ ...flat, lane: -0.4 }), -1);
+  assert.equal(A._t.otSide({ ...flat, lane: 0.4 }), 1);
+  assert.equal(A._t.otSide({ ...flat, lane: -0.4 }), -1);
 });
 
 test("otPull: a queue-limited car pulls out even though it is slower", () => {
@@ -796,16 +824,16 @@ test("houseStyle: Mercedes attacks more than Cadillac; missing stats are neutral
     traits: mid, blockerGap: 5, gapAhead: 5, roomL: 3, roomR: 2,
     speed: 58, aheadSpeed: 54, kAhead: 0.002, street: false,
   };
-  const rMer = A.otFireRate({ ...midOpen, team: mer });
-  const rCad = A.otFireRate({ ...midOpen, team: cad });
-  const rNone = A.otFireRate(midOpen);
+  const rMer = A._t.otFireRate({ ...midOpen, team: mer });
+  const rCad = A._t.otFireRate({ ...midOpen, team: cad });
+  const rNone = A._t.otFireRate(midOpen);
   assert.ok(rMer > rNone && rNone > rCad, `OT mer ${rMer} none ${rNone} cad ${rCad}`);
   const openOt = {
     traits: ace, speed: 58, blockerSpeed: 52, blockerGap: 8,
     roomL: 1.2, roomR: 3.4, street: false,
   };
   assert.ok(A.otPull({ ...openOt, team: mer }) > A.otPull(openOt));
-  assert.ok(A._t.followTime(ace, false, mcl) > A._t.followTime(ace, false),
+  assert.ok(A._t.followTime(ace, mcl) > A._t.followTime(ace),
     "hold-car teams leave a wider follow gap");
 });
 
@@ -843,12 +871,12 @@ test("team orders: #2 holds vs #1; #1 may pass #2", () => {
     traits: mid, blockerGap: 5, gapAhead: 5, roomL: 3, roomR: 2,
     speed: 58, aheadSpeed: 54, kAhead: 0.002, street: false, team,
   };
-  const vsLead = A.otFireRate({ ...midOpen, seat: 1, other: lead });
-  const vsSecond = A.otFireRate({ ...midOpen, seat: 0, other: second });
-  const vsRival = A.otFireRate({ ...midOpen, seat: 1, other: rival });
+  const vsLead = A._t.otFireRate({ ...midOpen, seat: 1, other: lead });
+  const vsSecond = A._t.otFireRate({ ...midOpen, seat: 0, other: second });
+  const vsRival = A._t.otFireRate({ ...midOpen, seat: 1, other: rival });
   assert.ok(vsLead < vsRival, `#2 vs #1 ${vsLead} should be colder than vs rival ${vsRival}`);
   assert.ok(vsSecond > vsRival, `#1 vs #2 ${vsSecond} should be hotter than vs rival ${vsRival}`);
-  assert.ok(A._t.followTime(mid, false, team, 1, lead) > A._t.followTime(mid, false, team, 0, second),
+  assert.ok(A._t.followTime(mid, team, 1, lead) > A._t.followTime(mid, team, 0, second),
     "#2 leaves #1 more space than #1 leaves #2");
   const cover = {
     traits: ace, chaser: true, chaserGap: 6, chaserSpeed: 58, speed: 54,
@@ -897,7 +925,7 @@ test("AI pace calibration terms (#5330): the scripted trim, bounded ERS, the cle
   assert.equal(A.lateralScale(0, 1, 1, 1, 72), 1.0275);
   assert.equal(A.lateralScale(0, 0, 1, 1, 72), 0.9725);
   // Scripted trim: 1 at the mid-field reference, PACE_GAIN x the relative scripted pace either side.
-  assert.equal(A.PACE_GAIN, 2.5);
+  assert.equal(A._t.PACE_GAIN, 2.5);
   assert.equal(A.PACE_REF, 0.9332);
   assert.equal(A.paceTrim(A.PACE_REF), 1);
   assert.equal(A.paceTrim(A.PACE_REF * 1.01), 1 + 2.5 * (A.PACE_REF * 1.01 / A.PACE_REF - 1));
@@ -1118,7 +1146,7 @@ test("trail steps read the tick-start snapshot, not a neighbour already moved th
 test("pooled hunger / side-by-side bags give the literal-ctx answers and allocate nothing per call (audit4 F2)", () => {
   const tr = { craft: 0.9, awareness: 0.6, experience: 0.5 };
   for (const [street, ourV, blkV, ourP, blkP, qT] of [[false, 62, 60, 1.01, 1, 6], [false, 60, 60, 1, 1, 0], [true, 64, 60, 1.02, 1, 9]]) {
-    const lit = A.passHunger({ street, traits: tr, vTop: 70, queueT: qT, blockerVmax: blkV, ourVmax: ourV, blockerPace: blkP, ourPace: ourP });
+    const lit = A._t.passHunger({ street, traits: tr, vTop: 70, queueT: qT, blockerVmax: blkV, ourVmax: ourV, blockerPace: blkP, ourPace: ourP });
     assert.equal(A.hungerOf(street, tr, 70, qT, blkV, ourV, blkP, ourP), lit);
     const other = { human: false };
     const sLit = { street, traits: tr, vTop: 70, other, ourVmax: blkV, ourPace: blkP, otherVmax: ourV, otherPace: ourP };
@@ -1565,9 +1593,9 @@ test("commit or yield is a couple of seconds and a small lift", () => {
 
 test("otSide breaks a tie toward the inside of the corner the pass is for", () => {
   const tie = { roomL: 3, roomR: 3, kAhead: 0, lane: 0.3 };
-  assert.equal(A.otSide({ ...tie, kTurn: 0.01 }), -1);
-  assert.equal(A.otSide({ ...tie, kTurn: -0.01 }), 1);
-  assert.equal(A.otSide({ ...tie, kTurn: 0 }), 1, "no corner: the car's own lane, as before");
+  assert.equal(A._t.otSide({ ...tie, kTurn: 0.01 }), -1);
+  assert.equal(A._t.otSide({ ...tie, kTurn: -0.01 }), 1);
+  assert.equal(A._t.otSide({ ...tie, kTurn: 0 }), 1, "no corner: the car's own lane, as before");
 });
 
 // --- difficulty's second dimension -----------------------------------------
@@ -1628,8 +1656,8 @@ test("queue pressure: time held behind one car lowers the pass bar, craft spends
   assert.equal(A.queueTime(1, false, 0.25), 0.5);
   assert.equal(A.queueTime(0.1, false, 1), 0);
   assert.ok(A._t.queuePatience({ craft: 1 }) < A._t.queuePatience({ craft: 0.2 }), "a racer tries sooner than a rookie");
-  assert.equal(A.queuePress({ traits: mid, queueT: 0 }), 0);
-  assert.equal(A.queuePress({ traits: mid, queueT: 60 }), 1);
+  assert.equal(A._t.queuePress({ traits: mid, queueT: 0 }), 0);
+  assert.equal(A._t.queuePress({ traits: mid, queueT: 60 }), 1);
   // THE TRAIN: two equal cars, the follower in the tow (+4.5 %). Fresh, the 7 %
   // margin refuses it; after the patience window, it wants the pass.
   const tow = { street: false, speed: 60, blockerSpeed: 60, vTop: 72, freeSpeed: 66 * 1.045, blockerVmax: 66, traits: mid };
@@ -1656,8 +1684,8 @@ test("the AI's lateral envelope carries the car's downforce, and the yaw budget 
   assert.ok(Math.abs(A.lateralScale(72, 0.5, 1, 1, 72) - (1 + PhysicsConsts.DOWNFORCE)) < 1e-9);
   assert.ok(A.lateralScale(50, 0.5, 1, 1, 72) > A.lateralScale(30, 0.5, 1, 1, 72));
   // Yaw keeps the old calm taper: falling with speed, 0.72 at the top.
-  assert.ok(Math.abs(A.yawScale(72, 0.5, 1, 1, 72) - 0.72) < 1e-9);
-  assert.ok(A.yawScale(50, 0.5, 1, 1, 72) < A.yawScale(30, 0.5, 1, 1, 72));
+  assert.ok(Math.abs(A._t.yawScale(72, 0.5, 1, 1, 72) - 0.72) < 1e-9);
+  assert.ok(A._t.yawScale(50, 0.5, 1, 1, 72) < A._t.yawScale(30, 0.5, 1, 1, 72));
   // A fast corner the old flat envelope took well under the top speed is now
   // flat out; a hairpin barely moves.
   assert.ok(A.cornerSpeed(0.004, 22, 1, 72) > 72 * 0.99);
@@ -1683,11 +1711,11 @@ test("passSideClosed: the lane closes only when the car can no longer REACH it",
 test("passReach: no move that cannot be half alongside by the turn-in", () => {
   const b = { vTop: 72, speed: 60, blockerSpeed: 58, blockerGap: 8.4, freeSpeed: 61, blockerVmax: 60 };
   // 6 m to gain at 2 m/s closing = 3 s = 180 m at 60 m/s.
-  assert.equal(A.passReach({ ...b, toTurnIn: 200 }), true);
-  assert.equal(A.passReach({ ...b, toTurnIn: 60 }), false, "a lunge");
-  assert.equal(A.passReach({ ...b, toTurnIn: 1e9 }), true, "no corner ahead");
-  assert.equal(A.passReach({ ...b, blockerGap: 2, toTurnIn: 5 }), true, "already alongside");
-  assert.equal(A.passReach({ ...b, blockerSpeed: 3, toTurnIn: 5 }), true, "a crawling car is an obstacle");
+  assert.equal(A._t.passReach({ ...b, toTurnIn: 200 }), true);
+  assert.equal(A._t.passReach({ ...b, toTurnIn: 60 }), false, "a lunge");
+  assert.equal(A._t.passReach({ ...b, toTurnIn: 1e9 }), true, "no corner ahead");
+  assert.equal(A._t.passReach({ ...b, blockerGap: 2, toTurnIn: 5 }), true, "already alongside");
+  assert.equal(A._t.passReach({ ...b, blockerSpeed: 3, toTurnIn: 5 }), true, "a crawling car is an obstacle");
   // attackOK carries it: a prime zone is still no place for a hopeless lunge.
   const z = { traits: { craft: 0.75 }, speed: 46, blockerSpeed: 40, roll: 0.5, kAhead: 0, attackQ: 0.9, vTop: 72 };
   assert.equal(A.attackOK({ ...z, toTurnIn: 80, blockerGap: 8 }), true);
@@ -1833,7 +1861,7 @@ test("lapperBehind: the nearest lapping car behind, never a same-lap car, out to
   assert.equal(run(car(1, 20, 0, { retired: true })).o, null, "a retired car laps nobody");
   const near = car(2, 30);
   assert.equal(run(lapper, near).o, near, "the NEAREST lapper behind wins");
-  for (const pace of [0.44, 1.0, 1.34]) assert.ok(A.lapperReach(72 * pace) >= 1.2 * 72 * pace, `PACE ${pace}: the window is in reach`);
+  for (const pace of [0.44, 1.0, 1.34]) assert.ok(A._t.lapperReach(72 * pace) >= 1.2 * 72 * pace, `PACE ${pace}: the window is in reach`);
 });
 
 // The optimized controller shares grip only AFTER longitudinal speed and wake
@@ -1907,7 +1935,7 @@ test("AI heading reuses current grip without changing normal or recovery steerin
       const vl = steer * K.STEER_VMAX * latFac;
       head = vAbs > 1 ? clamp(Math.asin(clamp(vl / vAbs, -1, 1)), -K.AI_HEAD_MAX, K.AI_HEAD_MAX) : 0;
     } else if (!c.human) {
-      const max = Math.min(K.AI_YAW_MAX, K.AI_YAW_LAT * K.LAT_MAX * A.yawScale(speed, original.aeroLoad, grip, PACE, K.VMAX) / vAbs);
+      const max = Math.min(K.AI_YAW_MAX, K.AI_YAW_LAT * K.LAT_MAX * A._t.yawScale(speed, original.aeroLoad, grip, PACE, K.VMAX) / vAbs);
       const want = A.edgeHead(clamp(Math.atan(v.tanT) + Math.atan(K.AI_XTRACK_GAIN * err / Math.max(vAbs, 1)), -K.AI_HEAD_MAX, K.AI_HEAD_MAX), original.x, v.hw, v.desiredX, vAbs, max);
       head = (head || 0) + clamp(want - (head || 0), -max * v.dt, max * v.dt);
       steer = sm = clamp(vAbs * Math.sin(head) / Math.max(K.STEER_VMAX * latFac * lateral, 1), -1, 1);
@@ -2160,7 +2188,7 @@ test("lateralScales / sbsLimits are bit-identical to the single-purpose function
   for (const speed of [0, 3, 40, 71.9, 90, -20]) for (const load of [0, 0.5, 0.9]) for (const grip of [0, 0.4, 1.1])
     for (const aero of [0, 0.6, 1]) {
       A.lateralScales(speed, load, grip, 0.98, 72, aero, out);
-      assert.ok(Object.is(out.yaw, A.yawScale(speed, load, grip, 0.98, 72)));
+      assert.ok(Object.is(out.yaw, A._t.yawScale(speed, load, grip, 0.98, 72)));
       assert.ok(Object.is(out.lat, A.lateralScale(speed, load, grip, 0.98, 72, aero)));
     }
   const lim = { commitT: 0, ease: 0 };
@@ -2196,10 +2224,10 @@ test("AI wing grip: AiDrive.aeroGrip spans PhysicsConsts.AI_WING_GRIP about the 
 // #7125: bit-equality pins for vTopRef / pullReachM before any const consolidation drifts.
 test("#7125 vTop ref and pullReachM match PhysicsConsts.VMAX", () => {
   const vmax = PhysicsConsts.VMAX;
-  assert.equal(A.pullReachM(0), A.pullReachM(vmax));
-  assert.equal(A.pullReachM(vmax), 34);
-  assert.equal(A.pullReachM(vmax * 0.44), 16);
-  assert.ok(A.pullReachM(vmax * 0.7) > 16 && A.pullReachM(vmax * 0.7) < 34);
+  assert.equal(A._t.pullReachM(0), A._t.pullReachM(vmax));
+  assert.equal(A._t.pullReachM(vmax), 34);
+  assert.equal(A._t.pullReachM(vmax * 0.44), 16);
+  assert.ok(A._t.pullReachM(vmax * 0.7) > 16 && A._t.pullReachM(vmax * 0.7) < 34);
 });
 
 test("#7125 in-pits answers match SportingRegs.inPit", () => {
