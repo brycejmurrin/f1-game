@@ -213,7 +213,7 @@ test("#11625 m1: a backward tick keeps the AI strategy stagger and sends no reti
   assert.equal(retiredLaps(), 1, "precondition: the arrival re-sends the retired AI's LAP once");
   a.sent.length = 0;
   net.tick(t - 500);
-  assert.ok(strat() < ai, "a backward tick sends no N-car strategy burst, got " + strat() + " of " + ai);
+  assert.equal(strat(), 0, "a backward tick sends no strategy burst (nothing is due 500 ms after the arrival), " + ai + " AI cars");
   assert.equal(retiredLaps(), 0, "a backward tick does not re-send the retired AI's LAP");
   net.stop();
 });

@@ -1355,7 +1355,8 @@ const NetPlay = (function () {
       if (!active || !sessions.size) return;
       // NetSession.pump rebases its stamps when the pump clock steps backwards.
       // A last-sent time resets so the next send is not deferred across the
-      // lost time; a deadline slides with the clock, the way lastHeardAt does.
+      // lost time (lastStrategy slides instead: -Infinity is the peer-arrival
+      // flag, #11625); a deadline slides with the clock, the way lastHeardAt does.
       const tickGap = lastTickAt ? now - lastTickAt : 0;
       if (tickGap < 0) rebaseTickClock(tickGap);
       lastTickAt = now;
