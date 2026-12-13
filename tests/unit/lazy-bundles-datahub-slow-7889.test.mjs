@@ -51,6 +51,26 @@ test("lazy-bundles: DATA after a slow but successful load opens without STILL LO
   assert.equal(later, 0, "a tap after the hub loaded hears no STILL LOADING");
 });
 
+// #11566 C1: after a successful load the memo holds, so later taps took the early branch and pushed their onSlow
+// into an array nothing drained. A slow mark that fires after the load (the captured markSlow) would call every
+// callback still held: none may be.
+test("lazy-bundles: DATA taps after the hub loaded neither call nor retain their onSlow", async () => {
+  let markSlow = null;
+  const lb = world({ load: async (files, _edges, opts) => { if (opts && opts.onSlow) markSlow = opts.onSlow; return true; } });
+  assert.equal(await lb.ensureDataHub({ onSlow: () => {} }), true);
+  assert.equal(typeof markSlow, "function", "the DATA load was handed its slow-mark callback");
+  let later = 0;
+  assert.equal(await lb.ensureDataHub({ onSlow: () => { later++; } }), true);
+  assert.equal(await lb.ensureDataHub({ onSlow: () => { later++; } }), true);
+  await turns();
+  assert.equal(later, 0, "the two taps after the load heard no STILL LOADING");
+  markSlow();
+  await turns();
+  assert.equal(later, 0, "a late slow mark reaches no tap: nothing retained their callbacks");
+  assert.equal(await lb.ensureDataHub({ onSlow: () => { later++; } }), true);
+  assert.equal(later, 0, "and the late mark did not latch STILL LOADING for the next tap");
+});
+
 // #11301: a REJECTED loader (not a false) must not latch the memo, or DATA never retries until reload.
 test("lazy-bundles: a rejected DATA loader does not latch — the next ensureDataHub() retries", async () => {
   let dataLoads = 0, reject = true;
