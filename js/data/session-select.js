@@ -10,15 +10,8 @@ const DataSessionSelect = (function () {
     const { state, gen, isOpen, activeTab, cancelRealRace } = deps;
     const el = Dom.el;
     const { clear } = DataTabUtils;
-    const OPENF1_FIRST_YEAR = 2023;
-    // Per call, not at boot — api.js's rule: a tab left open across New Year must
-    // roll over instead of pinning the season it booted in (export.js does the same).
-    function apiYears() {
-      const now = new Date().getFullYear();
-      const out = [];
-      for (let y = Math.max(now, OPENF1_FIRST_YEAR); y >= OPENF1_FIRST_YEAR; y--) out.push(y);
-      return out;
-    }
+    // Per call, not at boot: the one list EXPORT also reads (DataTabUtils.openf1Years, #11694 S3).
+    const apiYears = DataTabUtils.openf1Years;
     const sel = { year: null, meetingKey: null, sessionKey: null, meta: null, selAt: 0, pinned: false };
     let selectionPending = null;
     let selectionGen = 0;           // explicit picker intent, shared across tab instances

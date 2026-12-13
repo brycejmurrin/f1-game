@@ -29,7 +29,7 @@ test("#9045 C2: a throwing onPick still settles the pick, so the next ensureSess
     latestSession: () => Promise.resolve(null),
   };
   const ctx = vm.createContext({
-    Dom: { el }, DataTabUtils: { clear: (n) => { n.children.length = 0; } }, F1API,
+    Dom: { el }, DataTabUtils: { clear: (n) => { n.children.length = 0; }, openf1Years: () => [2026] }, F1API,
     I18n: { t: (_k, _v, d) => d }, Log: { info() {}, warn: (...a) => warns.push(a) }, Date,
   });
   vm.runInContext(SRC + ";globalThis.DataSessionSelect = DataSessionSelect;", ctx, { filename: absSrc("js/data/session-select.js") });

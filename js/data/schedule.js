@@ -302,9 +302,11 @@ const DataSchedule = (function () {
       const year = new Date().getFullYear();
       return F1API.schedule().then((items) => {
         if (items && items.length) return { items, year, lastSeason: false };
+        // A failed fallback leaves the empty current calendar as it was (standings.js does the
+        // same): the tab shows its empty message, not SERVICE UNAVAILABLE (#11694 S1).
         return Promise.resolve(F1API.schedule(year - 1)).then((prev) => ({
           items: prev || [], year: year - 1, lastSeason: !!(prev && prev.length), wanted: year
-        }));
+        }), () => ({ items: [], year, lastSeason: false }));
       });
     }
 
