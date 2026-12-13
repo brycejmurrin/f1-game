@@ -398,6 +398,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `circuit-elevations.js` | `—` | tag | surveyed circuit elevation profiles (metres relative to the start/finish line, 64 samples by arc-fraction around the lap). |
 | `tracks.js` | `Tracks` | tag | track engine shell: LIST / build() / centerline / pit helpers (terrainY forwards to core/terrain-query.js, the paced-build lifecycle to core/build-run.js, the… |
 | `build-client.js` | `TrackBuildClient` | tag | the page side of the track build Worker (js/track/build-worker.js). |
+| `build-worker.js` | `window` | LAZY_WORKER | the track build in a Worker. |
 
 **`js/race/`**
 
@@ -472,6 +473,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | File | Global | Loaded | Purpose (header, first sentence) |
 |---|---|---|---|
 | `bitmap-decode-client.js` | `BitmapDecode` | tag | page side of js/workers/bitmap-decode-worker.js. |
+| `bitmap-decode-worker.js` | `PngStrip` | LAZY_WORKER | pack-strip worker (type "strip"): inflate a baked pack strip (assets/pack/mat-*.png, RGBA or RGB) to raw RGBA layer bytes with no GPU and no DOM. |
 
 **`js/editor/`**
 

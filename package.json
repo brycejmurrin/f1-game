@@ -69,7 +69,7 @@
     "test:float": "node tools/track/float-audit.cjs --all",
     "test:clip": "node tools/track/clip-audit.cjs --all --gate",
     "test:audit": "node tools/ci/test-coverage-audit.mjs",
-    "typecheck": "node tools/check/check-gctx.mjs",
+    "typecheck": "node tools/check/check-gctx.mjs && node tools/check/check-js-types.mjs",
     "ui:survey": "node tools/ui/layout-audit.mjs --survey",
     "ui:gallery": "node tools/ui/layout-audit.mjs --gallery",
     "ui:audit": "node tools/ui/layout-audit.mjs",

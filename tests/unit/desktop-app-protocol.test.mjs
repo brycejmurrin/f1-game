@@ -38,6 +38,10 @@ test("MIME map covers game asset extensions (js/mjs/wasm/ktx2/glb/mp3/…)", () 
   }
   assert.equal(mimeFor("/no-ext"), "application/octet-stream");
   assert.equal(mimeFor("/x.UNKNOWN"), "application/octet-stream");
+  // #11565 I2: licence/arranger docs display in the window instead of downloading.
+  assert.equal(mimeFor("/docs/ARRANGER.md"), "text/markdown; charset=utf-8");
+  assert.equal(mimeFor("/LICENSE"), "text/plain; charset=utf-8");
+  assert.equal(mimeFor("/vendor/three/LICENSE"), "text/plain; charset=utf-8");
 });
 
 test("parseByteRange handles closed, open-end, suffix, and unsatisfiable", () => {

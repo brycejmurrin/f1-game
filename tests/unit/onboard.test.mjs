@@ -81,6 +81,16 @@ test("the brake mark fires once when the cue is genuinely urgent, and is remembe
   assert.deepEqual(again.said, [], "a player who has seen it is never told twice");
 });
 
+test("a bit another tab stored after load() survives the next mark's write (#11565 F4)", () => {
+  const b = load({ urgency: 0.1 });
+  step(b.on, 1);                                   // load() has cached the empty bitmask
+  b.stored.set("onboarded", 8);                    // another tab: harvest seen
+  b.G.player.otArmed = true;
+  step(b.on, 1);
+  assert.equal(b.said.length, 1, "the overtake mark fired");
+  assert.equal(b.stored.get("onboarded"), 8 | 2, "both the external bit and the fired bit are stored");
+});
+
 test("overtake and aero fire on their own signals, and two marks never land together", () => {
   const { on, G, said } = load({ urgency: 0.9, aeroArmed: true });
   G.player.otArmed = true;

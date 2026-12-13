@@ -48,7 +48,10 @@ const MIME = Object.freeze({
   ".woff2": "font/woff2",
   ".map": "application/json",
   ".txt": "text/plain; charset=utf-8",
+  ".md": "text/markdown; charset=utf-8",
 });
+// Extensionless licence files shown, not downloaded (#11565 I2).
+const TEXT_NAMES = new Set(["LICENSE", "NOTICE", "COPYING"]);
 
 /*
  * Response headers (#10826). index.html's <meta> CSP keeps governing the page
@@ -157,7 +160,10 @@ function parseByteRange(rangeHeader, size) {
 }
 
 function mimeFor(filePath) {
-  return MIME[path.extname(filePath).toLowerCase()] || "application/octet-stream";
+  const ext = path.extname(filePath).toLowerCase();
+  if (MIME[ext]) return MIME[ext];
+  if (!ext && TEXT_NAMES.has(path.basename(filePath).toUpperCase())) return MIME[".txt"];
+  return "application/octet-stream";
 }
 
 /**
