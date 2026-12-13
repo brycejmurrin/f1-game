@@ -246,3 +246,75 @@ test("a rejected track-build load resolves false and the next ensureTrackBuild()
   assert.equal(calls, 2, "the rejected promise stayed memoised: no retry");
   assert.ok(warns.some((m) => /track-build bundle failed: network/.test(m)), "the failure is logged");
 });
+
+// #11626 R2: loadBackendScripts RESOLVES false on a failed file (it never rejects), so a
+// .catch-only reset latched the failure: the next bootDevPanels() handed back `false`.
+test("a failed dev-panels load is forgotten: the next bootDevPanels() re-injects (#11626 R2)", async () => {
+  const DEV = ["js/perf/gfx-debug-overlay.js"];
+  let devLoads = 0;
+  const w = world({
+    load: (files) => { if (files[0] === DEV[0]) devLoads++; return Promise.resolve(devLoads > 1); },
+    roster: { LAZY_DEV: DEV },
+    globals: { DevFlags: { get: (k) => k === "gfxdebug" } },
+  });
+  assert.equal(devLoads, 1, "precondition: create() boots the flagged panels");
+  assert.ok(!(await w.lb.bootDevPanels()), "the first load failed");
+  assert.equal(await w.lb.bootDevPanels(), true, "the retry loaded");
+  assert.equal(devLoads, 2, "the failed load latched: no re-inject");
+  assert.equal(await w.lb.bootDevPanels(), true);
+  assert.equal(devLoads, 2, "a loaded panel set is memoised");
+});
+
+// #11626 R3: a saves-data miss left __apex.settingsFile / garageFile missing, yet the agent memo latched success.
+test("a failed saves-data load drops the agent memo: the next loadAgentSurface re-asks it (#11626 R3)", async () => {
+  const SAVES = ["js/ui/settings-export-body.js"];
+  let savesLoads = 0, agentLoads = 0;
+  const w = world({
+    load: (files) => {
+      if (files[0] === SAVES[0]) { savesLoads++; if (savesLoads > 1) w.ctx.SettingsExport = { loaded: () => true }; return Promise.resolve(savesLoads > 1); }
+      if (files[0] === AGENT[0]) agentLoads++;
+      return Promise.resolve(true);
+    },
+    roster: { LAZY_SAVES_DATA: SAVES, LAZY_SAVES_DATA_EDGES: [] },
+    globals: { NetPlay: {}, NetLobby: {}, RealRace: {} },
+    deps: { createNetwork: () => ({ wire() {} }), bindAgent() { w.ctx.__apex = {}; } },
+  });
+  await w.lb.loadAgentSurface();
+  assert.equal(savesLoads, 1, "precondition: the agent surface asks for saves-data");
+  await w.lb.loadAgentSurface();
+  assert.equal(savesLoads, 2, "the saves-data miss latched the agent surface as loaded");
+  await w.lb.loadAgentSurface();
+  assert.equal(savesLoads, 2, "a full load is memoised");
+  assert.ok(agentLoads >= 1);
+});
+
+// #11626 R4: with the REAL ScriptLoader, a presets fetch that never answers hits its deadline; the tag is removed but
+// can still evaluate. The next ensureLightPresets() must wait for it, not append a second <script> (redeclared const).
+test("a presets fetch stranded at the deadline is not re-injected by the next ensureLightPresets() (#11626 R4)", async () => {
+  const loaderSrc = readFileSync(new URL("../../js/core/script-loader.js", import.meta.url), "utf8");
+  const scripts = [];
+  const lctx = vm.createContext({
+    ApexRoster: { DEFERRED_EDGES: [] }, Log: { warn() {} },
+    UpdateCheck: { prepareLazyLoad: async () => true, blocksLazyLoad: () => false },
+    window: { __APEX_BUILD: "t", setTimeout, clearTimeout },
+    document: {
+      createElement: () => ({ dataset: {}, removed: false, remove() { this.removed = true; } }),
+      head: { appendChild(el) { scripts.push(el); } },   // never fires load or error: the fetch hangs
+    },
+  });
+  vm.runInContext(loaderSrc + "\nthis.ScriptLoader = ScriptLoader;", lctx, { filename: absSrc("js/core/script-loader.js") });
+  const loader = lctx.ScriptLoader.create();
+  const w = world({
+    load: (files, edges, o) => loader.load(files, edges, { ...o, deadlineMs: 40, slowMs: 1000 }),
+    roster: { LAZY_RACE: ["js/lighting/presets.js"] },
+  });
+  assert.equal(await w.lb.ensureLightPresets(), false, "the first fetch hits its deadline");
+  assert.equal(scripts.length, 1);
+  assert.equal(scripts[0].removed, true, "precondition: the timed-out tag was removed (it may still evaluate)");
+  assert.equal(await w.lb.ensureLightPresets(), false, "the re-ask is bounded: it settles");
+  assert.equal(scripts.length, 1, "a second <script> was appended behind the stranded copy");
+  w.ctx.LightPresets = {};
+  scripts[0].onload();   // the hung fetch finally lands and evaluates
+  assert.equal(await w.lb.ensureLightPresets(), true);
+  assert.equal(scripts.length, 1, "one tag in total");
+});
