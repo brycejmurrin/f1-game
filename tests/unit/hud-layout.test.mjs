@@ -3033,7 +3033,7 @@ test("#11674 L2: fit keeps every automatic group on a narrow screen, a pushed ne
   assert.equal(ot.props["--hl-x"], "30", "the untouched third group keeps its offset");
 });
 
-test("#11674 L4: one resetClearance per fit, and clearControls reads every rect before its first write", () => {
+test("#11674 L4: one resetClearance per fit; clearControls reads, then writes, per round and re-measures under a HUD scale", () => {
   const W = 852, Hh = 393;
   const src = SRC.replace("function resetClearance() {", "function resetClearance() { globalThis.__resets = (globalThis.__resets || 0) + 1;")
     .replace("keepClear, maxRect, keepUser, ctrlRects,", "keepClear, maxRect, keepUser, ctrlRects, clearControls,");
@@ -3062,8 +3062,10 @@ test("#11674 L4: one resetClearance per fit, and clearControls reads every rect 
   ctx.HudLayout.fit();
   assert.equal(ctx.__resets, 1, "and once again on a repeat fit");
 
-  // Two automatic CLEAR_CTRL pieces on the control: every read comes before the first write.
+  // Two automatic CLEAR_CTRL pieces on the control. `zoom` is a HUD/UI scale: the painted shift is the written
+  // one times it, so a predicted rect would be wrong; the rounds re-measure instead.
   const boxes = { "#hud-sectors": [700, 300], "#hud-rel": [620, 280] };
+  let zoom = 1;
   for (const [sel, [x, y]] of Object.entries(boxes)) {
     const el = els[sel] = fakeEl(), { props } = el;
     el.attrs["data-hl"] = "";
@@ -3071,15 +3073,21 @@ test("#11674 L4: one resetClearance per fit, and clearControls reads every rect 
     el.getBoundingClientRect = () => {
       ops.push("R");
       const ex = sel === "#hud-sectors" ? 5 : 5, ey = sel === "#hud-sectors" ? 0 : 2;
-      const left = x + ((parseFloat(props["--hl-x"]) || ex) - ex) * W / 100, top = y + ((parseFloat(props["--hl-y"]) || ey) - ey) * Hh / 100;
+      const left = x + ((parseFloat(props["--hl-x"]) || ex) - ex) * W / 100 * zoom, top = y + ((parseFloat(props["--hl-y"]) || ey) - ey) * Hh / 100 * zoom;
       return { left, top, right: left + 40, bottom: top + 30, width: 40, height: 30 };
     };
   }
-  ops.length = 0;
-  ctx.HudLayout.clearControls(W, Hh);
-  const first = ops.indexOf("W");
-  assert.ok(first > 0, "clearControls moved a piece: " + ops.join(""));
-  assert.equal(ops.slice(first).indexOf("R"), -1, "no rect read after a write: " + ops.join(""));
   const hits = (r) => r.left < 852 - 0.5 && 600 < r.right - 0.5 && r.top < 393 - 0.5 && 250 < r.bottom - 0.5;
-  for (const sel of Object.keys(boxes)) assert.ok(!hits(els[sel].getBoundingClientRect()), sel + " ends clear of the control");
+  for (const z of [1, 0.6, 1.5]) {
+    zoom = z;
+    for (const sel of Object.keys(boxes)) { const { props } = els[sel]; delete props["--hl-x"]; delete props["--hl-y"]; }
+    ops.length = 0;
+    ctx.HudLayout.clearControls(W, Hh);
+    const passes = ops.filter((op, i) => op !== ops[i - 1]).join("");
+    assert.equal(passes[0], "R", "zoom " + z + ": every round reads before it writes: " + ops.join(""));
+    assert.ok(passes.length <= 9, "zoom " + z + ": at most 4 rounds: " + ops.join(""));
+    // A round's writes are one batch: no read lands between two writes of the same round.
+    assert.ok(ops.join("").split(/R+/).every((w) => w.length % 2 === 0), "zoom " + z + ": writes come in --hl-x/--hl-y pairs per round");
+    for (const sel of Object.keys(boxes)) assert.ok(!hits(els[sel].getBoundingClientRect()), "zoom " + z + ": " + sel + " ends clear of the control");
+  }
 });

@@ -597,14 +597,13 @@ const HudLayout = (function () {
     }
     return out;
   }
-  // All rects are read before the first write (#11674 L4, as keepUser): later rounds test the shifted rect.
+  // Rounds of read all, then write all (#11674 L4): each re-measures what it moved, so a HUD scale is never predicted.
   function clearControls(W, H) {
     if (!doc || !doc.querySelectorAll) return;
-    // Desktop keeps SPEED & GEAR so INPUTS still clears them.
     const btns = visibleRects(".touchbtn, #hud-gearbox, #hud-speed");
     if (!btns.length) return;
     const a = all()[shown()];
-    const todo = [];
+    let live = [];
     for (const [id, , sel] of ELEMENTS) {
       if (!CLEAR_CTRL[id]) continue;
       const e = a[id];
@@ -613,25 +612,26 @@ const HudLayout = (function () {
       if (!el || !el.hasAttribute("data-hl")) continue;
       if (manuallyPlaced(el)) continue;
       const r = el.getBoundingClientRect();
-      if (r.width && r.height) todo.push([el, e, r]);
+      if (r.width && r.height) live.push({ el, e, r });
     }
-    for (const [el, e, r0] of todo) {
-      // Seed from what fit()'s edge clamp already painted, so the nudge adds to it instead of replacing it.
-      const px = el.style.getPropertyValue ? parseFloat(el.style.getPropertyValue("--hl-x")) : NaN;
-      const py = el.style.getPropertyValue ? parseFloat(el.style.getPropertyValue("--hl-y")) : NaN;
-      const dx0 = isFinite(px) ? (px - e.x) * W / 100 : 0, dy0 = isFinite(py) ? (py - e.y) * H / 100 : 0;
-      let dx = dx0, dy = dy0, sx = 0, sy = 0;
-      for (let n = 0; n < 4; n++) {
-        const r = { left: r0.left + sx, right: r0.right + sx, top: r0.top + sy, bottom: r0.bottom + sy };
+    for (let n = 0; n < 4 && live.length; n++) {
+      if (n) for (const t of live) t.r = t.el.getBoundingClientRect();
+      const moved = [];
+      for (const t of live) {
+        const { el, e, r } = t;
         const hit = btns.find((b) => r.left < b.right - 0.5 && b.left < r.right - 0.5 && r.top < b.bottom - 0.5 && b.top < r.bottom - 0.5);
-        if (!hit) break;
-        // Prefer sliding left (away from the right dock) or up (away from the
-        // pedal row); fall back to the smaller of the two escapes.
+        if (!hit) continue;
+        // Seed from what is painted (the edge clamp, an earlier round), so the nudge adds to it.
+        const v = (k) => el.style.getPropertyValue ? parseFloat(el.style.getPropertyValue(k)) : NaN, px = v("--hl-x"), py = v("--hl-y");
+        let dx = isFinite(px) ? (px - e.x) * W / 100 : 0, dy = isFinite(py) ? (py - e.y) * H / 100 : 0;
+        // Slide left (off the right dock) or up (off the pedal row), whichever escape is smaller.
         const left = r.right - hit.left, up = r.bottom - hit.top;
-        if (left <= up) { dx -= left + 4; sx -= left + 4; } else { dy -= up + 4; sy -= up + 4; }
+        if (left <= up) dx -= left + 4; else dy -= up + 4;
+        t.x = String(+(e.x + dx / W * 100).toFixed(2)); t.y = String(+(e.y + dy / H * 100).toFixed(2));
+        moved.push(t);
       }
-      if (dx !== dx0) el.style.setProperty("--hl-x", String(+(e.x + dx / W * 100).toFixed(2)));
-      if (dy !== dy0) el.style.setProperty("--hl-y", String(+(e.y + dy / H * 100).toFixed(2)));
+      for (const t of moved) { t.el.style.setProperty("--hl-x", t.x); t.el.style.setProperty("--hl-y", t.y); }
+      live = moved;
     }
   }
 
