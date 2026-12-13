@@ -18,7 +18,7 @@ vm.runInContext(fs.readFileSync(new URL("../../" + rel, import.meta.url), "utf8"
 const U = ctx.__u;
 
 test("exports exactly the TLX renderer helpers", () => {
-  assert.deepEqual(Object.keys(U).sort(), ["dropRenderObject", "gfxFeature", "installUboRangeMerge", "latchOn", "latchTri", "latchUnless1",
+  assert.deepEqual(Object.keys(U).sort(), ["dropRenderObject", "gfxFeature", "installUboRangeMerge", "isWebGPU", "isWebGPUBackend", "latchOn", "latchTri", "latchUnless1",
     "parseChunkMergeLevels", "parseCsmDither", "parseForceHw", "parseLampStatic", "parseMirMips", "parseScene11",
     "pumpAnimation", "readGlCapture", "releaseObject", "safeDispose", "storageGet", "tagDiscardOn", "texStandIn",
     "webkitGlLatchActive"]);

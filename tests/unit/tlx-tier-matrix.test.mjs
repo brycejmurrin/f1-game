@@ -61,9 +61,10 @@ test("one isWebGPU(): no inline .isWebGPUBackend in create() outside it and boot
 // left are about a renderer or backend that is NOT the bound one, so isWebGPU() cannot answer them without moving init:
 // bootRenderer's own renderer and installUboRangeMerge (called from it, before `renderer` is assigned),
 // disposeKeepingContext's half-booted renderer, and tlx-mem's row(), which takes the backend that owns a census row.
+// Since #11765 those read through TLXUtil.isWebGPUBackend, whose body is the one raw read left.
 const RAW_OK = {
   "tlx.js": ["async function bootRenderer(forceWebGL, texAsk) {", "function isWebGPU() {", "function disposeKeepingContext(r) {"],
-  "tlx-util.js": ["function installUboRangeMerge(backend, revision) {"],
+  "tlx-util.js": ["function installUboRangeMerge(backend, revision) {", "function isWebGPUBackend(be) {"],
   "tlx-mem.js": ["function row(T, tex, owner, backend) {"],
 };
 test("one isWebGPU() across js/render/three: no raw .isWebGPUBackend read outside the named non-bound sites", () => {
@@ -79,7 +80,8 @@ test("one isWebGPU() across js/render/three: no raw .isWebGPUBackend read outsid
 
 test("isWebGPU() answers exactly like the inline spelling it replaced, for every backend shape", () => {
   const src = fnSource(code(TLX_SRC), "function isWebGPU() {");
-  const isWebGPU = (renderer) => vm.runInNewContext(src + "\nisWebGPU();", { renderer }, { filename: absSrc("js/render/three/tlx.js") });
+  const TLXUtil = bootTlx().__util;   // the closure delegates to TLXUtil.isWebGPU (#11765)
+  const isWebGPU = (renderer) => vm.runInNewContext(src + "\nisWebGPU();", { renderer, TLXUtil }, { filename: absSrc("js/render/three/tlx.js") });
   const old = (r) => !!(r.backend && r.backend.isWebGPUBackend);
   for (const r of [{}, { backend: null }, { backend: {} }, { backend: { isWebGPUBackend: false } }, { backend: { isWebGPUBackend: true } },
     { backend: { isWebGLBackend: true } }]) {
