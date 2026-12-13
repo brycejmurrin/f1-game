@@ -402,6 +402,7 @@ const ApexBridge = (function () {
     const run = _run;
     setTimeout(async () => {
       if (_run !== run) return;
+      if (!run) { fn(); return; }   // no link (console, unit): nothing in flight to wait for (#11737 S3)
       await waitReplies(run, RELOAD_REPLY_CAP_MS);
       if (_run === run) fn();
     }, RELOAD_WAIT_MS);
@@ -727,7 +728,17 @@ const ApexBridge = (function () {
   // input + change. { key, value }: a preference by its SETTINGS FILE key (SettingsExport.SPEC: preferences only, by
   // construction never the garage, saves or accounts), written the way a settings-file import writes it. Most screens
   // read a stored key at the next reload, so that reply says `reload: true` (send `reload` after the last one).
-  const SET_KEY_DENY = /token|career|save|slot|lobby|net|relay|turn|spotify|account/i;
+  // #11737 S1: a bare substring /net|turn|career/ hit speedVignette, camTuneTrack, cockpitTurnChaseLead and lookCareer.
+  // Stems no preference contains stay substrings (ALLCAPS, apex26. and compounds included); net, turn (the TURN relay)
+  // and career deny at the start of a word (camelCase, acronym or separator split); the two real rows are allowed by name.
+  const DENY_STEM = /token|save|slot|lobby|relay|spotify|account/i, DENY_WORD = /^(net|turn|career)/;
+  const DENY_ALLOW = new Set(["lookCareer", "cockpitTurnChaseLead"]);
+  const SET_KEY_DENY = { test: (key) => {
+    const k = String(key);
+    if (DENY_STEM.test(k)) return true;
+    if (DENY_ALLOW.has(k)) return false;
+    return k.split(/(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|[^A-Za-z]+/).some((w) => DENY_WORD.test(w.toLowerCase()));
+  } };
   const settingsApi = () => (typeof SettingsExport !== "undefined" && Array.isArray(SettingsExport.SPEC) ? SettingsExport : null);
   const fire = (el, type) => el.dispatchEvent(new Event(type, { bubbles: true }));
   async function setControl(el, what, want) {
@@ -745,6 +756,7 @@ const ApexBridge = (function () {
     if (el.tagName === "INPUT" && (el.type === "checkbox" || el.type === "radio")) {
       if (typeof want !== "boolean") throw new Error(what + " takes true or false");
       if (!!el.checked !== want) press(el);
+      if (!!el.checked !== want) throw new Error(what + " stuck at " + el.checked);   // a radio never unchecks itself (#11737 S2)
       return !!el.checked;
     }
     if (el.tagName === "INPUT" && (el.type === "range" || el.type === "number")) {
@@ -1833,7 +1845,7 @@ const ApexBridge = (function () {
   }
 
   boot();
-  return { V, REPO, CALL_DENY, CALL_DENY_PREFIX, callAllowed, TAP_DENY, CMDS, issueOf, handle, pickCommands, pollOnce, start, stop, boot, frames, facts, display, geom, tokenShape,
+  return { V, REPO, CALL_DENY, CALL_DENY_PREFIX, callAllowed, TAP_DENY, SET_KEY_DENY, CMDS, issueOf, handle, pickCommands, pollOnce, start, stop, boot, frames, facts, display, geom, tokenShape,
     status: () => (_run ? postStatus(_run) : Promise.resolve(null)), statusDue: () => (_run ? _run.statusDue : 0), BATCH_MAX, CMD_MS,
     CALL_READ, isRead, leaseOf, notDriver, LEASE_TRIES, PLANS, PLAN_STEPS_MAX, planSteps, drain, OUTBOX_TRIES, OUTBOX_MAX,
     outbox: () => (_run ? _run.outbox.length : 0), backoff: () => (_run ? _run.backoff : 0),
