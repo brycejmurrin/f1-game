@@ -1,7 +1,7 @@
 # Runtime hunt (modes) — 2026-11-25
 Kind: measurement · Re-measure-by: 2027-02-25
 
-Runtime hunter C. The flows hunter B (`docs/notes/RUNTIME-HUNT-PLAY-2026-11-24.md`) did not cover: Career and
+Runtime hunter C. The flows hunter B (`docs/archive/notes/RUNTIME-HUNT-PLAY-2026-11-24.md`) did not cover: Career and
 My Team, the standalone Season, Practice, the Daily challenge, qualifying sessions and the Data Hub. Run on the
 working tree at `282eef07`. Only findings are reported here; no code was changed. Bryce picks the fixes.
 
