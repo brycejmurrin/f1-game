@@ -133,6 +133,28 @@ test("an obstructed radial crown is rejected before any graph or geometry emissi
   assert.ok(f.calls.every(call=>call.dry));
 });
 
+test("a lobed tree whose spot is taken steps outward like a round crown (#11624 E1)", () => {
+  const f = makeFixture(), col = [.2, .35, .18];
+  f.nature.tree(0, 1, 24, 12, col, { deadChance: 1 });   // a bare trunk holds the first spot
+  assert.equal(f.nature.tree(0, 1, 24, 12, col, { crown: "lobed", variant: 0 }), true);
+  const lobed = f.notes.filter((n) => n[0] === "tree" && n[3] && n[3].crown === "lobed");
+  assert.equal(lobed.length, 1, "the lobed tree lands once");
+  assert.equal(lobed[0][3].initialDist, 24);
+  assert.ok(lobed[0][3].dist > 24 && lobed[0][3].dist <= 36, `relocated outward within +12 m: ${lobed[0][3].dist}`);
+  assert.equal(f.graph.stats().nodes, 1);
+  assert.ok(!f.notes.some((n) => typeof n[1] === "string" && /SUPPRESSED/.test(n[1])), "a relocated tree is not suppressed");
+});
+
+test("a lobed tree blocked at every outward step is suppressed with a note (#11624 E1)", () => {
+  const f = makeFixture({ rejectBox: () => true });
+  assert.equal(f.nature.tree(0, 1, 24, 12, [.2, .35, .18], { crown: "lobed", variant: 0 }), false);
+  assert.equal(f.out.pos.length, 0);
+  assert.equal(f.graph.stats().nodes, 0);
+  const notes = f.notes.filter((n) => n[0] === "tree");
+  assert.equal(notes.length, 1);
+  assert.match(notes[0][1], /lobed tree SUPPRESSED .*dist=24/);
+});
+
 test("invalid new crown options fail without geometry or occupancy", () => {
   for (const options of [{variant:3},{variant:NaN},{spread:1.1},{spread:0},{variant:"0"}]) {
     const f = makeFixture();
