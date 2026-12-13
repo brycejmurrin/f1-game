@@ -43,6 +43,29 @@ export function pathsIn(text) {
   }
   return out;
 }
+/** Top-level dirs an UNbackticked token may start with: prose like `and/or` never reads as a path. */
+const BARE_ROOTS = /^(?:js|tools|tests|docs|css|assets|types|scratch|artifacts|\.claude|\.github|\.agents|\.cursor|\.codex|\.githooks)\//;
+/** The repo paths in a text, backticked or bare (#10484: #10463's `Files (OWNED): js/race/last-out.js,
+ *  tests/unit/last-out.test.mjs` had no backticks, so only the test the Done-when backticked reached OWNED).
+ *  A bare token counts only when it starts at a known top-level dir and ends in an extension or `/`. Pure. */
+export function barePathsIn(text) {
+  const out = pathsIn(text);
+  const plain = String(text || "").replace(/`[^`\n]*`/g, " ");
+  for (const tok of plain.split(/[\s,;()]+/)) {
+    const t = tok.replace(/^[*"']+|[*"'.:]+$/g, "");
+    if (!BARE_ROOTS.test(t) || !/(?:\.[A-Za-z0-9]+|\/)$/.test(t)) continue;
+    const p = asPath(t);
+    if (p && !out.includes(p)) out.push(p);
+  }
+  return out;
+}
+/** The unit test a Done-when asks for when OWNED names none (#10484: #10170, #10171, #10176 each said "a VM unit" /
+ *  "a stub-fetch unit" with only `js/…` OWNED, and the worker stopped on the fence): `tests/unit/<stem>.test.mjs`
+ *  per owned js/ or tools/ file, else []. Pure. */
+export function impliedTests(done, owned) {
+  if (!done.some((d) => /\b(?:unit|test)s?\b/i.test(d)) || owned.some((p) => /^tests\//.test(p))) return [];
+  return owned.filter((p) => /^(?:js|tools)\/.*\.m?js$/.test(p)).map((p) => `tests/unit/${p.split("/").pop().replace(/\.m?js$/, "")}.test.mjs`);
+}
 /** The member rows: [{ id, title, text, row }] in body order. Pure. */
 export function members(body) {
   const out = [];
@@ -134,17 +157,19 @@ export function specFromIssue(issue, { member, ask, askAt, tip, state, skills = 
   // OWNED prose that points back ("the 5 sites named above") folds in the paths cited before it (#9584 field row 5).
   const above = !memberFiles.length && /\b(?:named|cited|listed) above\b/i.test(owned.replace(/\btests (?:named|cited|listed) above\b/gi, ""))
     ? pathsIn(withoutNotOwned(row ? row.row : body.slice(0, ownedMatch(body).index))).filter((p) => !/^tests\//.test(p)) : [];
-  const base = memberFiles.length ? memberFiles : [...new Set([...pathsIn(withoutNotOwned(owned)), ...above])];
+  const base = memberFiles.length ? memberFiles : [...new Set([...barePathsIn(withoutNotOwned(owned)), ...above])];
   // A `Not owned: \`tests/…\`` line names tests the unit must leave alone (#11418 m1): never fold them into OWNED.
-  const tests = pathsIn(withoutNotOwned(row ? row.row : body)).filter((p) => /^tests\//.test(p));
-  const ownedPaths = [...new Set([...base, ...tests])];
+  const tests = barePathsIn(withoutNotOwned(row ? row.row : body)).filter((p) => /^tests\//.test(p));
+  const done = doneWhen(row ? row.row : body);
+  const implied = impliedTests(done, [...base, ...tests]);
+  const ownedPaths = [...new Set([...base, ...tests, ...implied])];
   if (!ownedPaths.length) return { error: `#${n}: the OWNED line names no backticked path ("${clip(owned, 80)}"): write the spec by hand`, code: 1 };
   const labelsEarly = (issue.labels || []).map((l) => (typeof l === "string" ? l : l.name));
   const held = labelsEarly.filter((l) => HOLD_LABELS.includes(l));
   if (held.length) notes.push(`#${n} carries ${held.join(", ")}: check the launch rule (\`brief.mjs dup --issue ${n}\`, its claim comments) before launching`);
   if (above.length) notes.push(`OWNED-INCOMPLETE: the OWNED line points at paths "above"; folded ${above.length} cited path(s) in: check them and narrow to the blocks it names`);
   if (memberFiles.length) notes.push(`OWNED from ${member}'s Files: list, not the body's OWNED line`);
-  const done = doneWhen(row ? row.row : body);
+  if (implied.length) notes.push(`OWNED-TEST-IMPLIED: the Done-when asks for a unit test and OWNED names no tests/ file; added ${implied.join(", ")}: check the name`);
   const task = row
     ? `${member} of batch #${n} (${clip(title, 90)}): ${row.title}. ${row.text}`
     : `${title}${done.length ? `. Done when: ${done.join(" | ")}` : ""}${rows.length ? ` (members ${rows.map((r) => r.id).join(", ")}; the body's Merge order rules)` : ""}`;

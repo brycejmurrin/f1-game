@@ -31,7 +31,10 @@ instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds 
    bus ACK with `ACK-ID: <request comment ID>` on its own line in the message body. A fresh container rebuilds
    pending requests from the durable ACKs. The cursor records the most recent scanned comment and includes its
    ID to distinguish equal timestamps. [Bus format](other-hosts.md#orchestrator-bus-8679)
-4. Deploy tip: red → the tip-red bulletin ([orchestrator-brief.md](orchestrator-brief.md) §While workers run), one
+4. Deploy tip: read it from the deploy branch's check-runs, not a PR's (#10484):
+   `gh api 'repos/brycejmurrin/f1-game/commits/claude/f1-game-project-26h3ng/check-runs?per_page=100' --jq '.check_runs[] | select(.conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral") | "\(.name) \(.status) \(.conclusion)"'`
+   (no line = green; `in_progress null` = still running; `node tools/ci/deploy.mjs --train` adds Pages and the
+   nightly rota). Red → the tip-red bulletin ([orchestrator-brief.md](orchestrator-brief.md) §While workers run), one
    `DEPLOY-RED` fixer, pause pushes.
 
 ## FULL `34 * * * *`
