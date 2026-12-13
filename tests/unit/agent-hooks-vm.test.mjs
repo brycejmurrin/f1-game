@@ -229,6 +229,31 @@ test("a mid-lap reset() keeps the engine relation prog === (lap - 1) * total + s
   }
 });
 
+// #11753 (decisions 2-3): starting on lap 1, the first crossing after a reset near the line would time the 3%
+// partial lap (6.1 s lastLap/best on monza) and store its sector-3 fragment as the S3 best. reset() marks that
+// lap recrossed and invalid, so it is untimed, splits nothing, and the next full lap is timed with clean splits.
+test("reset() near the line: the partial first lap is untimed and splits nothing; the next full lap is timed", async () => {
+  await load("monza", 0.05, 60);
+  const p = g.G.player, rel = () => p.prog - ((p.lap - 1) * g.G.track.total + p.s);
+  truthy(g.apex.reset(0.97, 60, 0, 42), "reset(0.97)");
+  const human = p.human;
+  try {
+    for (let i = 0; i < 6000 && p.lap === 1; i++) g.apex.act({ steer: 0, throttle: true, brake: false }, 1 / 60, 1);
+    assert.equal(p.lap, 2, "crossed the line");
+    assert.ok(p.lastLap == null && !Number.isFinite(p.best), `partial lap timed: lastLap ${p.lastLap} best ${p.best}`);
+    assert.deepEqual([...g.G.sectorBests].filter(Number.isFinite), [], "no sector best from the partial lap");
+    assert.ok(Math.abs(rel()) < 1e-6, "relation holds after the crossing");
+    p.human = false;   // the AI drives the full lap
+    for (let i = 0; i < 20000 && p.lap === 2 && !p.finished; i++) g.apex.act(null, 1 / 60, 1);
+    assert.equal(p.lap, 3, "completed the full lap");
+    gt(p.lastLap, 60, "the full lap is timed");
+    assert.equal(p.best, p.lastLap);
+    const sb = [...g.G.sectorBests];
+    truthy(sb.every((v) => Number.isFinite(v) && v > 20), `full sectors stored, S3 not the fragment: ${sb}`);
+    assert.ok(Math.abs(sb.reduce((a, b) => a + b, 0) - p.lastLap) < 0.1, `sector bests ${sb} sum to the lap ${p.lastLap}`);
+  } finally { p.human = human; }
+});
+
 test("world().ego.pos for a retired player is the same running-then-retired rank as timing()", async () => {
   await load("monza", 0.5, 50);
   g.apex.retire();   // the player

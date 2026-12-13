@@ -1997,7 +1997,7 @@ const api = {
     }
     BodyAttitude.reset();   // settle the C2 visual-suspension springs (render-only, no transient)
     agentView.beginEpisode();
-    G._testInput = null;
+    G._testInput = null; G.player._recross = G.player.incidentInvalidLap = true;   // after the episode loop: the partial first lap is untimed, no splits (#11753)
     return api.obs();
   },
 
