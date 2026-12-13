@@ -714,7 +714,7 @@ const RaceControl = (function () {
         const prev = st.caution.level;
         st.caution.level = desired; st.caution.sector = dsector; st.caution.frac = dfrac;
         st.caution.cause = dcause; st.caution.sinceT = 0;
-        st.caution.phase = desired === 4 ? "stopping" : "";
+        st.caution.phase = desired === LEVEL.RED ? "stopping" : "";
         episode(desired);
         st.stopOwned = fromStop;
         flag(prev, desired);
@@ -722,19 +722,19 @@ const RaceControl = (function () {
         if (st.caution.sinceT >= (isSC(st.caution.level) ? SC_HOLD : MIN_HOLD) && endLeadClear(desired)) {
           const prev = st.caution.level;
           st.caution.level = desired;
-          if (desired !== 1) st.caution.sector = -1;
+          if (desired !== LEVEL.YELLOW) st.caution.sector = -1;
           else if (dsector >= 0) st.caution.sector = dsector;
           else if (hz.worst && hz.worst.sector >= 0) st.caution.sector = hz.worst.sector;
           else st.caution.sector = 0;
           st.caution.frac = dfrac; st.caution.cause = dcause; st.caution.sinceT = 0;
-          st.stopOwned = fromStop && desired > 0;
+          st.stopOwned = fromStop && desired > LEVEL.GREEN;
           if (desired === LEVEL.GREEN) { st.flagAgeT = 0; st.flagPeak = 0; }   // ends the episode (#8569)
           flag(prev, desired);
         }
       } else {
         // Ownership follows the source at an equal level too (#7088 F2: a stale yellow).
-        st.stopOwned = fromStop && desired > 0;
-        if (desired === 1 && dsector >= 0) { st.caution.sector = dsector; st.caution.frac = dfrac; }   // track the worst sector
+        st.stopOwned = fromStop && desired > LEVEL.GREEN;
+        if (desired === LEVEL.YELLOW && dsector >= 0) { st.caution.sector = dsector; st.caution.frac = dfrac; }   // track the worst sector
       }
       st.holdOwned = lifted && st.caution.level <= st.held;
       publish();

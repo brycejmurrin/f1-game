@@ -606,3 +606,27 @@ test("an open pause menu enables Restart when the guest becomes solo", async () 
     assert.equal(restart.disabled, true, "an armed qualifying session still blocks Restart");
   } finally { game.close(); }
 });
+
+test("#11698 R3: the live-report throttle runs on the injected clock and a new session's first report sends", () => {
+  const QualiNet = vm.runInNewContext(src("js/race/quali-net.js") + ";QualiNet", { Log: globalThis.Log, performance, setTimeout, clearTimeout },
+    { filename: absSrc("js/race/quali-net.js") });
+  let clock = 1000;
+  const sent = [];
+  const q = QualiNet.create({
+    $: () => null, fmtTime: String, isQuali: () => true, getPlayer: () => ({ driverId: "alpha:0" }), getCars: () => [],
+    openQuali: () => {}, applyPeerQuali: () => {},
+    getNetPlay: () => ({ active: () => false, rivalDriverIds: () => [] }),
+    getNetLobby: () => ({ roomState: () => ({ peers: [] }), reportQualiLive: (id, t, frac) => { sent.push([id, t, frac]); return true; } }),
+    now: () => clock, setTimer: () => 0, clearTimer: () => {},
+  });
+  q.arm(() => {});
+  assert.equal(q.reportLive("alpha:0", 1, 0.1), true, "the first report sends");
+  assert.equal(q.reportLive("alpha:0", 1.1, 0.11), false, "a second at the same fake instant is throttled");
+  clock += 500;
+  assert.equal(q.reportLive("alpha:0", 1.5, 0.15), true, "500 fake ms later the next one sends (the throttle reads hooks.now)");
+  assert.equal(sent.length, 2);
+  q.resetSoft();   // gateReset: a fresh session
+  q.arm(() => {});
+  assert.equal(q.reportLive("alpha:0", 0.2, 0.01), true, "right after gateReset the first report of the new session sends");
+  assert.equal(sent.length, 3);
+});
