@@ -125,6 +125,16 @@ test("a WebSocket constructor throw schedules the same backoff retry as onclose"
   room.stop();
 });
 
+test("a duplicated relay override yields one URL and one socket (#11625 m2)", async () => {
+  const h = boot({ relays: ["wss://a.test", "wss://a.test"] });
+  assert.deepEqual([...h.NetNostr.relayUrls()], ["wss://a.test"], "relayUrls() dedupes the override");
+  const room = await h.NetNostr.directExchange({ code: "ABCDEF", send: "OFFER", onJoiner: () => {} });
+  await h.untilSockets(1);
+  for (let i = 0; i < 10; i++) await h.tick();
+  assert.equal(h.sockets.length, 1, "one socket for the one relay, not two");
+  room.stop();
+});
+
 test("a relay connect storm signs the offer once and sends it once per socket (#9204 N4)", async () => {
   const urls = ["wss://a.test", "wss://b.test", "wss://c.test", "wss://d.test", "wss://e.test"];
   const h = boot({ relays: urls });
