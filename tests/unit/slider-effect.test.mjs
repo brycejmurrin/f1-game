@@ -15,12 +15,13 @@ import { requireTool } from "../helpers/require-tool.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ROOT } from "../helpers/root.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const TOOL = path.join(ROOT, "tools/lighting/slider-effect.mjs");
 
-function run(args) {
+function run(args, env) {
   return spawnSync(process.execPath, [TOOL, ...args], {
-    encoding: "utf8", cwd: ROOT, timeout: 20000,
+    encoding: "utf8", cwd: ROOT, timeout: 20000, ...(env ? { env: cleanEnv(env) } : {}),
   });
 }
 
@@ -401,4 +402,49 @@ print(*im.getpixel((24, 18)), *im.getpixel((2, 2)))`], { encoding: "utf8" });
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test("negative flag values parse as values, not flags (#11539 m1b)", async () => {
+  const { parseArgs } = await import("../../tools/lighting/slider-effect.mjs");
+  assert.equal(parseArgs(["--live", "sunTemp", "--levels", "-3,0,8"]).levels, "-3,0,8");
+  const o = parseArgs(["--live", "sunElev", "--from", "-1", "--to", "-.5"]);
+  assert.equal(o.from, -1);
+  assert.equal(o.to, -0.5);
+  assert.throws(() => parseArgs(["--live", "x", "--from", "--bogus"]), /unknown flag/);
+});
+
+test("--filter with python3 off PATH prints an error and exits 2 (#11539 m1c)", () => {
+  const empty = mkTmpDir("se-nopy-");
+  const r = run(["--filter", "--a", "a.png", "--b", "b.png", "--out", empty], { PATH: empty });
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.equal(r.stderr.split(" (")[0], "--filter: cannot run python3", r.stderr);
+});
+
+test("packResult: camera drift makes cam.stable false (#11539 m2a)", async () => {
+  const { packResult } = await import("../../tools/lighting/slider-effect-live.mjs");
+  const plan = { knob: { id: "lampLevel", class: "uniform" }, track: "monaco", tod: "night", weather: "dry", camera: "chase" };
+  const shot = (x) => ({ stored: x, state: {}, eye: [x === 0 ? 0 : 5, 0, 0], tgt: [0, 0, 0] });
+  const drift = packResult(plan, shot(0), shot(1), {}, null, {}, []);
+  assert.equal(drift.cam.delta, 5);
+  assert.equal(drift.cam.stable, false);
+  const still = packResult(plan, { ...shot(0), eye: [1, 2, 3] }, { ...shot(1), eye: [1, 2, 3] }, {}, null, {}, []);
+  assert.equal(still.cam.stable, true);
+});
+
+test("captureBatch: a failure on knob 2 of 3 still writes 3 rows to batch.json (#11539 m2b)", async () => {
+  const { captureBatch } = await import("../../tools/lighting/slider-effect-live.mjs");
+  const dir = mkTmpDir("se-batch-");
+  const index = path.join(dir, "batch.json");
+  const plans = ["k1", "k2", "k3"].map((id) => ({ knob: { id }, bucket: "monaco|night|dry" }));
+  const buckets = [{ key: "monaco|night|dry", ids: ["k1", "k2", "k3"] }];
+  const { results, failed } = await captureBatch({
+    buckets, plans, index,
+    setup: async () => {},
+    capture: async (p) => { if (p.knob.id === "k2") throw new Error("boom"); return { id: p.knob.id }; },
+  });
+  assert.equal(failed, 1);
+  assert.equal(results.length, 3);
+  const disk = JSON.parse(readFileSync(index, "utf8"));
+  assert.deepEqual(disk.results.map((r) => r.id), ["k1", "k2", "k3"]);
+  assert.equal(disk.results[1].error, "boom");
 });

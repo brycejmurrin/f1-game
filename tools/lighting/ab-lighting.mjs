@@ -227,7 +227,9 @@ const FREEZE_FLICKER = ["const amp = hsh > 0.90 ? flick : flick * 0.2;", "const 
 // ── Static server: serves ROOT, applying {file → [find,replace]} overrides ──
 // harness.startStaticServer owns the MIME table, path containment and no-store;
 // the route only claims the exact repo paths it rewrites.
-async function startServer(overrides) {
+// Every String.replace below takes a FUNCTION replacer: a string replacer expands `$&`, `$'` and `$$` in a
+// user-typed `try`/`apply` value (#11539 m3), so the served or written source would not be what was asked for.
+export async function startServer(overrides) {
   const route = (req, res, url) => {
     const file = decodeURIComponent(url.pathname).slice(1);
     const ov = overrides && overrides[file];
@@ -236,10 +238,10 @@ async function startServer(overrides) {
       let text = readFileSync(join(ROOT, file), "utf8");
       if (ov) {
         if (!text.includes(ov[0])) throw new Error(`knob find-string missing in /${file}`);
-        text = text.replace(ov[0], ov[1]);
+        text = text.replace(ov[0], () => ov[1]);
       }
       if (file === FREEZE_FLICKER_FILE && text.includes(FREEZE_FLICKER[0]))
-        text = text.replace(FREEZE_FLICKER[0], FREEZE_FLICKER[1]);
+        text = text.replace(FREEZE_FLICKER[0], () => FREEZE_FLICKER[1]);
       res.writeHead(200, { "content-type": "text/javascript" });
       res.end(text);
     } catch (e) { res.writeHead(404); res.end(String(e.message || e)); }
@@ -440,7 +442,7 @@ async function main() {
     const src = readFileSync(srcPath, "utf8");
     const hits = src.split(knob.find).length - 1;
     if (hits !== 1) { console.error(`apply: find-string matches ${hits}x in ${knob.file} — catalog is stale, fix it first`); process.exit(1); }
-    writeFileSync(srcPath, src.replace(knob.find, replacement));
+    writeFileSync(srcPath, src.replace(knob.find, () => replacement));
 
     // 2. Self-sync THIS catalog: the applied value becomes the new `find`; the
     //    old value becomes the new `b` (so the knob now A/Bs the reverse) —
@@ -461,8 +463,8 @@ async function main() {
       process.exit(1);
     }
     let seg = self.slice(iStart, iEnd).replace(findLit, "\u0001AB_APPLY\u0001");
-    if (seg.includes(bLit)) seg = seg.replace(bLit, findLit);
-    seg = seg.replace("\u0001AB_APPLY\u0001", JSON.stringify(replacement));
+    if (seg.includes(bLit)) seg = seg.replace(bLit, () => findLit);
+    seg = seg.replace("\u0001AB_APPLY\u0001", () => JSON.stringify(replacement));
     writeFileSync(selfPath, self.slice(0, iStart) + seg + self.slice(iEnd));
 
     // 3. No cache bump: the committed shell reads `?v=dev` on every tag and
@@ -480,6 +482,8 @@ async function main() {
   if (cmd !== "run" && cmd !== "sweep" && cmd !== "try") { console.error(USAGE); process.exit(2); }
 
   const outIx = rest.indexOf("--out");
+  const outVal = outIx >= 0 ? rest[outIx + 1] : null;
+  if (outIx >= 0 && (!outVal || outVal.startsWith("--"))) { console.error("--out needs a directory\n" + USAGE); process.exit(2); }
   const outDir = outIx >= 0 ? rest.splice(outIx, 2)[1] : `${ROOT}/scratch/captures/ab-lighting`;
   mkdirSync(outDir, { recursive: true });
 

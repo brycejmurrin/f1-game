@@ -488,7 +488,9 @@ export function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const eq = (name) => {
-      if (a === `--${name}` && argv[i + 1] && !argv[i + 1].startsWith("-")) {
+      // A negative number ("-1", "-3,0,8") is a value, not a flag: sunTemp/sunElev/sunAzim ranges go below 0.
+      const next = argv[i + 1];
+      if (a === `--${name}` && next && (!next.startsWith("-") || /^-\.?\d/.test(next))) {
         opts[name] = argv[++i]; return true;
       }
       if (a.startsWith(`--${name}=`)) { opts[name] = a.slice(name.length + 3); return true; }
@@ -541,6 +543,7 @@ export async function main(argv = process.argv.slice(2), root = ROOT) {
       VIEW_PY, opts.a, opts.b, "--out", out,
       "--hud-crop", String(opts.hudCrop ?? 0.10),
     ], { encoding: "utf8" });
+    if (r.error) throw new Error(`--filter: cannot run python3 (${r.error.message})`);
     process.stdout.write(r.stdout || "");
     if (r.status) process.stderr.write(r.stderr || "");
     return r.status ?? 2;

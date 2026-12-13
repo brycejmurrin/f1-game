@@ -25,8 +25,15 @@ ${OUT}/ (gitignored). Requires Chromium and Python Pillow.
 
   --dry-run      print the plan and commands without running them
   --sheets-only  stitch existing artifacts/lighting/shots frames
-  --force        recapture all 240 frames`);
+  --force        recapture all 240 frames (not with --sheets-only)
+
+A missing frame fails the run (the sheet leaves its tile blank; this counts them).`);
   process.exit(0);
+}
+
+if (args.has("--force") && args.has("--sheets-only")) {
+  console.error("--force recaptures frames and --sheets-only captures none: pick one");
+  process.exit(2);
 }
 
 const plan = JSON.parse(fs.readFileSync(path.join(ROOT, PLAN), "utf8"));
@@ -64,4 +71,14 @@ for (const [command, ...commandArgs] of commands) {
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
 
+// The sheet step leaves a missing frame's tile blank and still exits 0, so a partial capture is counted here
+// (the 4 tod × 5 weather grid look-survey-sheet.py stitches) rather than passed (#11539 m3c).
+const TODS = ["dawn", "day", "dusk", "night"];
+const WXS = ["dry", "wet", "rain", "fog", "overcast"];
+const missing = tracks.flatMap((id) => TODS.flatMap((tod) => WXS.map((wx) => `${id}/${tod}-${wx}.png`)))
+  .filter((rel) => !fs.existsSync(path.join(ROOT, "artifacts/lighting/shots", rel)));
+if (missing.length) {
+  console.error(`= run failed (${missing.length} of ${tracks.length * TODS.length * WXS.length} frames missing: ${missing.slice(0, 5).join(", ")}${missing.length > 5 ? ", …" : ""})`);
+  process.exit(1);
+}
 console.log(`= run passed (${tracks.length} sheets in ${OUT})`);

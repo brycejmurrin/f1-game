@@ -27,3 +27,9 @@ test("tod default follows the circuit's night flag; bad input is refused", () =>
   assert.throws(() => resolveKnobs({ track: "monza", tod: "noon", wx: "dry", lighting: L }));
   assert.throws(() => resolveKnobs({ track: "monza", tod: "day", wx: "dry", ids: ["noSuchKnob"], lighting: L }));
 });
+
+test("fog and overcast are real weathers (#11539 m1); storm still folds into rain", () => {
+  assert.equal(resolveKnobs({ track: "monaco", tod: "day", wx: "fog", lighting: L }).key, "monaco|day|fog");
+  assert.equal(resolveKnobs({ track: "monaco", tod: "day", wx: "overcast", lighting: L }).key, "monaco|day|overcast");
+  assert.throws(() => resolveKnobs({ track: "monaco", tod: "day", wx: "snow", lighting: L }), /wx: one of/);
+});
