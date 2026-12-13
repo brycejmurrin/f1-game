@@ -665,3 +665,22 @@ test("a forTrack cache hit clears the pending rebake state (#7890)", () => {
   assert.equal(LB.forTrack(trk, lights, 6.0, 1350), a, "the window restarts: 250 ms after the re-arm is not settled");
   
 });
+
+test("gating the bake off releases its atlas: no resident bake, job or pre-bake (#11649 D2)", () => {
+  const LB = load({ Tracks: { terrainY: () => 0 }, performance });
+  const trk = {}, set = [];
+  for (let i = 0; i < 30; i++) set.push(...LAMP_A.map((v, k) => k === 0 ? i * 9 : v));
+  const a = LB.forTrack(trk, set, 4.0, 0, true, 300000);
+  assert.ok(a && a.data && a.data.length > 0, "installed bake holds an atlas");
+  assert.ok(LB.gen() > 0);
+  // A sliced rebake in flight (mid-race lamp knob) holds its working set too.
+  LB.forTrack(trk, [...set], 4.0, 0, false, 300000);
+  LB.release();
+  assert.equal(a.retired, true, "the drawing bake is retired, so the renderers free its texture next frame");
+  assert.equal(LB.gen(), 0, "no resident bake");
+  assert.equal(LB.pending(), false, "no sliced job or pre-bake keeps its arrays");
+  assert.equal(LB.liveOnlyAt([0, 0, 0], 0), 0);
+  LB.release();   // idempotent with nothing held
+  const b = LB.forTrack(trk, set, 4.0, 0, true, 300000);
+  assert.ok(b && b !== a && !b.retired, "gating back on bakes afresh");
+});
