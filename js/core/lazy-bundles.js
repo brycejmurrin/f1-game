@@ -456,12 +456,12 @@ function dataHubRetryDelay(attempt) {
   return new Promise((r) => setTimeout(r, ms));
 }
 // #5764: STILL LOADING… at ScriptLoader's slow mark, to every tap; a stall is not retried.
-let dataHubSlow = [];   // the load's onSlow taps; true once it stalled
+let dataHubSlow = [];   // the load's onSlow taps; true once it stalled; null once loaded (#11566: retain no tap)
 function ensureDataHub(opts) {
   const cb = opts && opts.onSlow;
-  if (dataHubLoad) { if (cb) { if (dataHubSlow === true) cb(); else dataHubSlow.push(cb); } return dataHubLoad; }
+  if (dataHubLoad) { if (cb) { if (dataHubSlow === true) cb(); else if (dataHubSlow) dataHubSlow.push(cb); } return dataHubLoad; }
   dataHubSlow = cb ? [cb] : [];
-  const markSlow = () => { const cbs = dataHubSlow; if (cbs !== true) { dataHubSlow = true; cbs.forEach((f) => f()); } };
+  const markSlow = () => { const cbs = dataHubSlow; if (Array.isArray(cbs)) { dataHubSlow = true; cbs.forEach((f) => f()); } };
   dataHubLoad = (async () => {
     const maxAttempts = ScriptLoader.retryMs.length + 1;
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
@@ -480,7 +480,7 @@ function ensureDataHub(opts) {
         dataHubLoad = null;
         return false;
       }
-      dataHubSlow = [];   // #7889: loaded — a later tap must not hear STILL LOADING
+      dataHubSlow = null;   // #7889: loaded — a later tap must not hear STILL LOADING, nor be kept (#11566)
       return true;
     }
     return false;

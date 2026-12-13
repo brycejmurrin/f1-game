@@ -210,16 +210,6 @@ const Log = (function () {
     },
 
     clear() { bufHead = 0; bufLen = 0; return true; },
-
-    // Duration timing that costs nothing when the namespace is quiet:
-    //   const done = Log.time("track", "build monza"); …; done();
-    time(ns, label) {
-      if (!enabled(ns, LEVELS.info)) return () => {};
-      const t0 = now();
-      return (extra) => {
-        emit(LEVELS.info, ns, [`${label} ${now() - t0}ms${extra ? ` ${extra}` : ""}`]);
-      };
-    },
   };
 })();
 
