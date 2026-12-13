@@ -1735,7 +1735,8 @@ async function precacheGeneration(onName) {
   // (top of file) names them: DEFERRED + LAZY_* incl. js/race/ (LAZY_RACE_SESSION), js/workers/ (bitmap-decode),
   // the race payload (light-presets, per-circuit scenery) and the phone-pad trio (codec, page, session). The key is
   // stampKey above: the deploy's CONTENT HASH where the shell's map names one, so an unchanged file keeps its key
-  // across deploys, else the build. Everything else stays bare: the vendored three.js reaches the network through
+  // across deploys, else the build (safe: the cache NAME carries the build and `activate` deletes older
+  // generations). Everything else stays bare: the vendored three.js reaches the network through
   // the importmap with no query at all. Keep both path classes.
   // Seed the new build's own manifest before activation. Carrying the older
   // manifest or relying on the first online boot loses the pack after an update.
