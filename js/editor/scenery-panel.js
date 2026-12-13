@@ -21,7 +21,6 @@ const DesignerScenery = (function () {
     forest: { label: "FOREST ESCAPE", time: "day", trees: "many", crowd: "few" },
   });
   const LOOK_ROWS = [["time", "TIME OF DAY"], ["trees", "TREES"], ["crowd", "CROWD"]];
-  // Match the live prop renderer's clearance floors (gap is from road edge).
   function matches(id, category, query) {
     const ids = CATEGORIES[category] || null, p = TrackThemes.get(id);
     const words = String(query || "").trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -258,7 +257,8 @@ const DesignerScenery = (function () {
       empty.hidden = c.total > 0;
       rangeActions.hidden = placementMode !== "range"; swap.disabled = state.sel < 0 || state.span < 0 || state.sel === state.span;
       resetGap.hidden = kind === "gantry";
-      nav.children[2].textContent = "OBJECTS " + c.total + "/" + TrackDesignerProps.TOTAL;
+      const objectsTab = Array.prototype.find.call(nav.children, (b) => b.dataset.scenerySection === "objects");
+      if (objectsTab) objectsTab.textContent = "OBJECTS " + c.total + "/" + TrackDesignerProps.TOTAL;
       for (const b of props.children) {
         const id = b.dataset.prop;
         pressed(b, id === kind);
