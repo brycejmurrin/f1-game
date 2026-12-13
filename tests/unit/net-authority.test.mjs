@@ -933,6 +933,9 @@ test("QualiNet reportLive: the 400 ms throttle advances before a throwing sender
   setTime(400);
   assert.throws(() => q.reportLive(...args), (error) => error === senderError);
   assert.deepEqual(trace.splice(0), [...reads, "active", "send", ...reads]);
+  setTime(401);   // 1 ms after a send (even a throwing one) is inside the window
+  assert.equal(q.reportLive(...args), false);
+  assert.deepEqual(trace.splice(0), reads);
   assert.equal(q.reportLive(...args), false);
   setTime(799);
   assert.equal(q.reportLive(...args), false);
