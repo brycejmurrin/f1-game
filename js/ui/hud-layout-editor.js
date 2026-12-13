@@ -533,13 +533,13 @@ const HudLayoutEditor = (() => {
     if (layout?.v === 4 || layout?.v === "4") standard = layout.standard;
     else if (layout?.standard) {
       standard = {
-        helmet: layout.standard.helmet ?? HudLayout.arrangeSnapshot("helmet", "standard"),
-        other: layout.standard.other ?? HudLayout.arrangeSnapshot("other", "standard"),
+        helmet: layout.standard.helmet ?? HudLayout.arrangeSnapshot("helmet", "standard", ""),
+        other: layout.standard.other ?? HudLayout.arrangeSnapshot("other", "standard", ""),
       };
     } else {
       standard = {
-        other: HudLayout.arrangeSnapshot("other", "standard"),
-        helmet: HudLayout.arrangeSnapshot("helmet", "standard"),
+        other: HudLayout.arrangeSnapshot("other", "standard", ""),
+        helmet: HudLayout.arrangeSnapshot("helmet", "standard", ""),
       };
     }
     const helmet = { ...standard?.helmet, ...phoneHelmetPreset() };

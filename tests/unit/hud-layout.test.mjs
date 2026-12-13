@@ -2268,7 +2268,8 @@ test("the factory phone seed keeps the screen-fit caps; a player's own placement
   assert.equal(capManual(piece("data-hl-user", "data-hl-seed")), false, "the factory seed: measured");
   assert.equal(capManual(piece("data-hl-user")), true, "the player's own placement: left out");
   const fitSites = fs.readFileSync(path.join(ROOT, "js/ui/hud-fit.js"), "utf8");
-  assert.equal(fitSites.split("capManual(").length - 1, 8, "the eight cap-measurement sites");
+  // Seven since #11675: span() and the PLAN-vs-cluster cap share one walk (spanBox).
+  assert.equal(fitSites.split("capManual(").length - 1, 7, "the seven cap-measurement sites");
   // …and paints it at its band's capped zoom: only a non-seed placement takes the raw --hud-scale.
   const rules = cssRules(CSS);
   assert.equal(decl(rules, "[data-hl][data-hl-v4]", "--hud-z"), "var(--hl-z-seed, var(--hud-scale)) !important");
@@ -2700,9 +2701,9 @@ test("fit writes every clamped piece before it reads a box (#7403)", () => {
 test("hud-layout ctrlRects and clearReadouts read desktop tier through Dom.isDesktop (#7904)", () => {
   const lay = fs.readFileSync(path.join(ROOT, "js/ui/hud-layout.js"), "utf8");
   assert.doesNotMatch(lay, /has\("desktop"\)/, "body.desktop is not queried via has()");
-  const ctrl = lay.match(/function ctrlRects\(\)[\s\S]*?\n  \}/);
-  assert.ok(ctrl, "ctrlRects is present");
-  assert.match(ctrl[0], /Dom\.isDesktop\(doc\)/, "ctrlRects skips touch buttons on desktop through Dom");
+  const vis = lay.match(/function visibleRects\([\s\S]*?\n  \}/);
+  assert.ok(vis, "visibleRects is present");
+  assert.match(vis[0], /Dom\.isDesktop\(doc\)/, "visibleRects skips touch buttons on desktop through Dom");
   const clear = lay.match(/function clearReadouts\([\s\S]*?\n  \}/);
   assert.ok(clear, "clearReadouts is present");
   assert.match(clear[0], /!Dom\.isDesktop\(doc\)/, "clearReadouts broadcast map path keys off Dom");
@@ -2712,7 +2713,7 @@ const PHONE_CONSTS = EDITOR.match(/  const PHONE_HELMET = \{[\s\S]*?\n  \};\n  c
 const PHONE_PRESET_HELPERS = EDITOR.match(/  function offsetPhoneHud\(helmet, ids, pixels\) \{[\s\S]*?\n  \}\n\n  function phoneHelmetPreset\(side\) \{[\s\S]*?\n  function sameStock\(a, b\) \{[\s\S]*?\n  \}/)[0];
 const APPLY_PHONE_PRESET = EDITOR.match(/function applyPhonePreset\(store\) \{[\s\S]*?\n  \}/)[0];
 
-function bootPhoneApply({ disk = new Map(), desktop = false } = {}) {
+function bootPhoneApply({ disk = new Map(), desktop = false, island = null } = {}) {
   const stored = {};
   for (const [k, v] of disk) stored[k.replace(/^apex26\./, "")] = JSON.parse(v);
   const cls = new Set(desktop ? ["desktop"] : []);
@@ -2720,6 +2721,7 @@ function bootPhoneApply({ disk = new Map(), desktop = false } = {}) {
     phone: true,
     doc: {
       body: { classList: { contains: (c) => cls.has(c) } },
+      ...(island ? { documentElement: { getAttribute: (n) => (n === "data-hud-island" ? island : null) } } : {}),
     },
   });
   ctx.DockLayout = { load: () => ctx.GameStore.store.get("dockLayout") || { buttons: { controls: {} } } };
@@ -2979,4 +2981,114 @@ test("portrait SPEED left of the gear column is neither nudged into it nor pulls
   assert.ok(Math.abs(speedGapNext(478.5, 448.8, { l: 468.2, r: 554.9 }, 6, 700) - 16.3) < 1e-9, "the remainder slide stays");
   assert.ok(Math.abs(speedGapNext(478.5, 448.8, { l: 468.2, r: 554.9 }, 6, 565) - 4.1) < 1e-9, "the right dock caps it");
   assert.equal(speedGapNext(440, 410, { l: 468.2, r: 554.9 }, 6, null), 0, "a clear gap writes nothing");
+});
+
+// ---- #11674 (hunt-hud-title-1215 L1, L2, L4) ----------------------------------
+test("#11674 L1: the phone preset reads the SHARED bank on an island, never an island bank or _inherit", () => {
+  const { applyPhonePreset, store, ctx } = bootPhoneApply({ island: "left" });
+  assert.equal(store.get("hudLayout", null), null, "layout is null before the preset");
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.HudLayout.arrangeSnapshot("other", "standard"))), { _inherit: 1 },
+    "the island reads as inheriting: the value the preset used to store");
+  const seed = JSON.parse(JSON.stringify(ctx.HudLayout.arrangeSnapshot("other", "standard", "")));
+  assert.equal(seed.tower?.s, 80, "the shipped phone seed carries the 80% tower");
+  assert.equal(applyPhonePreset().ok, true);
+  const saved = store.get("hudLayout");
+  assert.deepEqual(JSON.parse(JSON.stringify(saved.standard.other)), seed, "standard.other is the shipped phone seed");
+  const sentinel = (o) => !!o && typeof o === "object" && Object.entries(o).some(([k, v]) => k === "_inherit" || sentinel(v));
+  assert.equal(sentinel(saved), false, "no _inherit sentinel is stored");
+});
+
+test("#11674 L2: fit keeps every automatic group on a narrow screen, a pushed neighbour included", () => {
+  const W = 600, Hh = 600, PX = W / 100;
+  const mk = (left, w, top, h, ship) => {
+    const props = {}, attrs = {};
+    return { props,
+      style: { setProperty(k, v) { props[k] = v; }, removeProperty(k) { delete props[k]; } },
+      setAttribute(k, v) { attrs[k] = v; }, removeAttribute(k) { delete attrs[k]; }, hasAttribute(k) { return k in attrs; },
+      getBoundingClientRect() { const x = left + (parseFloat(props["--hl-x"] || ship) - ship) * PX; return { left: x, right: x + w, top, bottom: top + h, width: w, height: h }; } };
+  };
+  // Shipped cockpit strip (no stored edits): TYRES runs off the left edge, its block clamps right onto
+  // BRAKE BIAS, and the push alone would carry BRAKE BIAS 32 px past the right edge. OT + AERO is the third group.
+  const tyre = mk(-60, 150, 500, 50, -30), energy = mk(100, 100, 500, 50, -30), bb = mk(210, 360, 500, 40, -18);
+  const ot = mk(300, 100, 100, 40, 30), aero = mk(400, 100, 100, 40, 30);
+  const blank = { style: { setProperty() {}, removeProperty() {} }, setAttribute() {}, removeAttribute() {}, hasAttribute: () => false };
+  const by = { "#hud-tyre": tyre, "#hud-energy": energy, "#hud-bb": bb, "#hud-ot": ot, "#hud-aero": aero };
+  const written = {};
+  const ctx = {
+    console, window: { innerWidth: W, innerHeight: Hh },
+    document: { readyState: "complete", getElementById: () => null, addEventListener() {}, body: { classList: { contains: (c) => c === "desktop" } },
+      querySelector: (sel) => by[sel] || blank },
+    GameStore: { store: { get: (k, d) => (k in written ? written[k] : d), set: (k, v) => { written[k] = v; } } },
+  };
+  vm.createContext(ctx);
+  loadDom(ctx);
+  loadUiShape(ctx); vm.runInContext(SRC + "; this.HudLayout = HudLayout;", ctx, { filename: absSrc("js/ui/hud-layout.js") });
+  ctx.HudLayout.setCam("cockpit");
+  assert.ok(Object.values(by).every((el) => !el.hasAttribute("data-hl-user")), "all five are automatic placements");
+  ctx.HudLayout.fit();
+  for (const [sel, el] of Object.entries(by)) {
+    const r = el.getBoundingClientRect();
+    assert.ok(r.left >= 4 - 0.5 && r.right <= W - 4 + 0.5, sel + " stays inside the bounds: " + r.left + ".." + r.right);
+  }
+  assert.ok(bb.getBoundingClientRect().left > energy.getBoundingClientRect().left, "BRAKE BIAS was pushed the clamp's way");
+  assert.equal(ot.props["--hl-x"], "30", "the untouched third group keeps its offset");
+});
+
+test("#11674 L4: one resetClearance per fit; clearControls reads, then writes, per round and re-measures under a HUD scale", () => {
+  const W = 852, Hh = 393;
+  const src = SRC.replace("function resetClearance() {", "function resetClearance() { globalThis.__resets = (globalThis.__resets || 0) + 1;")
+    .replace("keepClear, maxRect, keepUser, ctrlRects,", "keepClear, maxRect, keepUser, ctrlRects, clearControls,");
+  assert.notEqual(src, SRC);
+  const ops = [];
+  const btn = { hidden: false, classList: { contains: () => false },
+    getBoundingClientRect: () => { ops.push("R"); return { left: 600, right: 852, top: 250, bottom: 393, width: 252, height: 143 }; } };
+  const written = { hudLayout: { v: 4, standard: { other: { sectors: { x: 5, y: 0, s: 100 }, rel: { x: 5, y: 2, s: 100 } } } } };
+  const els = {};
+  const ctx = {
+    console, window: { innerWidth: W, innerHeight: Hh },
+    document: { readyState: "complete", getElementById: () => null, addEventListener() {},
+      body: { classList: { contains: () => false } },
+      documentElement: { clientWidth: W, clientHeight: Hh, getAttribute: () => null },
+      querySelectorAll: () => [btn],
+      querySelector: (sel) => (els[sel] || (els[sel] = Object.assign(fakeEl(), { getBoundingClientRect: () => ({ left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0 }) }))) },
+    GameStore: { store: { get: (k, d) => (k in written ? written[k] : d), set: (k, v) => { written[k] = v; } } },
+  };
+  vm.createContext(ctx);
+  loadDom(ctx);
+  loadUiShape(ctx); vm.runInContext(src + "; this.HudLayout = HudLayout;", ctx, { filename: absSrc("js/ui/hud-layout.js") });
+  ctx.__resets = 0;
+  ctx.HudLayout.fit();
+  assert.equal(ctx.__resets, 1, "fit resets clearance once");
+  ctx.__resets = 0;
+  ctx.HudLayout.fit();
+  assert.equal(ctx.__resets, 1, "and once again on a repeat fit");
+
+  // Two automatic CLEAR_CTRL pieces on the control. `zoom` is a HUD/UI scale: the painted shift is the written
+  // one times it, so a predicted rect would be wrong; the rounds re-measure instead.
+  const boxes = { "#hud-sectors": [700, 300], "#hud-rel": [620, 280] };
+  let zoom = 1;
+  for (const [sel, [x, y]] of Object.entries(boxes)) {
+    const el = els[sel] = fakeEl(), { props } = el;
+    el.attrs["data-hl"] = "";
+    el.style.setProperty = (k, v) => { ops.push("W"); props[k] = v; };
+    el.getBoundingClientRect = () => {
+      ops.push("R");
+      const ex = sel === "#hud-sectors" ? 5 : 5, ey = sel === "#hud-sectors" ? 0 : 2;
+      const left = x + ((parseFloat(props["--hl-x"]) || ex) - ex) * W / 100 * zoom, top = y + ((parseFloat(props["--hl-y"]) || ey) - ey) * Hh / 100 * zoom;
+      return { left, top, right: left + 40, bottom: top + 30, width: 40, height: 30 };
+    };
+  }
+  const hits = (r) => r.left < 852 - 0.5 && 600 < r.right - 0.5 && r.top < 393 - 0.5 && 250 < r.bottom - 0.5;
+  for (const z of [1, 0.6, 1.5]) {
+    zoom = z;
+    for (const sel of Object.keys(boxes)) { const { props } = els[sel]; delete props["--hl-x"]; delete props["--hl-y"]; }
+    ops.length = 0;
+    ctx.HudLayout.clearControls(W, Hh);
+    const passes = ops.filter((op, i) => op !== ops[i - 1]).join("");
+    assert.equal(passes[0], "R", "zoom " + z + ": every round reads before it writes: " + ops.join(""));
+    assert.ok(passes.length <= 9, "zoom " + z + ": at most 4 rounds: " + ops.join(""));
+    // A round's writes are one batch: no read lands between two writes of the same round.
+    assert.ok(ops.join("").split(/R+/).every((w) => w.length % 2 === 0), "zoom " + z + ": writes come in --hl-x/--hl-y pairs per round");
+    for (const sel of Object.keys(boxes)) assert.ok(!hits(els[sel].getBoundingClientRect()), "zoom " + z + ": " + sel + " ends clear of the control");
+  }
 });

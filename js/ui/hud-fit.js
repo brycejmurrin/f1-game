@@ -77,7 +77,8 @@ const HudFit = (function () {
       shift, GEAR_SPEED_AIR, limit);
     if (!next) dropGear();
     else {
-      const css = (Math.floor(next / z * 10) / 10) + "px";
+      // Toward zero: next < 0, and floor painted the gear up to 0.1px past limitLeft (#11675 F4).
+      const css = (Math.ceil(next / z * 10) / 10) + "px";
       if (gear.style.getPropertyValue("--hud-gear-clear") !== css) gear.style.setProperty("--hud-gear-clear", css);
     }
     // The steer dock can stop the gear before the gap is back (852×393 @300:
@@ -163,18 +164,23 @@ const HudFit = (function () {
   // at the SHIPPED settings on 844x390 chase: 50px pedals, 38px taps in tilt
   // (hud-mock 2026-10-14). The tyre keeps its own clearance pass below.
   const outOfFlow = (c) => { try { const p = getComputedStyle(c).position; return p === "absolute" || p === "fixed"; } catch (_) { return false; } };
-  const span = (el, pub) => {
-    if (!el) return 0;
+  // The cluster's screen extent { lo, hi } over its automatic children; `skip` drops more, `rect` reads one box.
+  // `seeds`: a seed piece HudLayout lifted out of the bottom cluster still counts toward its width.
+  const spanBox = (el, skip, rect, seeds) => {
     let lo = Infinity, hi = -Infinity;
-    // A seed piece HudLayout lifted out of the bottom cluster still counts toward its width.
-    const kids = el === fitLets._hudBottom && document.querySelectorAll ? [...el.children, ...document.querySelectorAll("[data-hl-bottom][data-hl-seed]")] : el.children;
+    const kids = seeds && el === fitLets._hudBottom && document.querySelectorAll ? [...el.children, ...document.querySelectorAll("[data-hl-bottom][data-hl-seed]")] : el.children;
     for (const c of kids) {
-      if (capManual(c) || (c.id === "hud-tyre" && outOfFlow(c))) continue;
-      const r = fitRect(c);
+      if (!c || capManual(c) || skip(c)) continue;
+      const r = rect(c);
       if (!r.width) continue;
       if (r.left < lo) lo = r.left;
       if (r.right > hi) hi = r.right;
     }
+    return { lo, hi };
+  };
+  const span = (el, pub) => {
+    if (!el) return 0;
+    const { lo, hi } = spanBox(el, (c) => c.id === "hud-tyre" && outOfFlow(c), fitRect, true);
     return hi > lo ? (hi - lo) / zoomDiv(el, pub) : 0;
   };
   if (!fitLets._hudTop) { fitLets._hudTop = document.querySelector(".hud-top"); fitLets._hudBottom = document.querySelector(".hud-bottom"); }
@@ -540,17 +546,10 @@ const HudFit = (function () {
     // The unit harness has no visible #hud-tyre, so this stays a no-op there.
     if (!Dom.isDesktop() && fitLets._hudBottom && fitLets._hudBottom.children) {
       const zNow = zoomDiv(fitLets._hudBottom, zBotPub);
-      let lo = Infinity, hi = -Infinity;
-      const kids = fitLets._hudBottom.children;
-      for (let i = 0; i < kids.length; i++) {
-        const c = kids[i];
-        if (!c || capManual(c) || c.id === "hud-tyre") continue;
-        const r = layoutRect(c);
-        if (!r.width) continue;
-        if (r.left < lo) lo = r.left;
-        if (r.right > hi) hi = r.right;
-      }
-      const tyreEl = document.getElementById("hud-tyre");
+      // The centred cluster only: TYRES is the other side of the test, and a lifted seed does not
+      // grow about the cluster's centre. Live rects (layoutRect): writes may sit between here and span().
+      const { lo, hi } = spanBox(fitLets._hudBottom, (c) => c.id === "hud-tyre", layoutRect, false);
+      const tyreEl = els.tyre;
       const tyreR = tyreEl && !capManual(tyreEl) && !tyreEl.hidden ? layoutRect(tyreEl) : null;
       if (hi > lo && tyreR && tyreR.width && zNow) {
         const cW = (hi - lo) / zNow, tW = tyreR.width / zNow, cMid = (lo + hi) / 2;
@@ -731,13 +730,10 @@ const HudFit = (function () {
   // BOOST only anchors --dock-r-w when it sits in the RIGHT half. Tilt parks
   // BOOST on the left column; using that left as the inset target blew midCap
   // (CI: dockRW 907, #hud-sectors unsafe under --sal).
+  // One predicate (hud.js _boostOnRightHalf), not a copy that could drift from it (#11675 F1).
   const boostRightLeft = () => {
-    const boost = typeof document !== "undefined" ? document.getElementById("btn-boost") : null;
-    if (!boost || boost.hidden) return NaN;
-    const br = boost.getBoundingClientRect();
-    if (!(br.width && br.height)) return NaN;
-    if ((br.left + br.right) / 2 < vpW() / 2) return NaN;
-    return br.left;
+    const boost = _boostOnRightHalf();
+    return boost ? boost.getBoundingClientRect().left : NaN;
   };
   const dockLeftOf = () => {
     let left = Infinity;
@@ -1092,8 +1088,11 @@ function fitHud() {
   const head = vpW() + "x" + vpH() + "@" + scale + "+" + btnScale + "|" + gapLen + "." + secRows + "." + dockSig + (_rx.delta && !_rx.delta.hidden ? "d" : "") + "|";
   const tail = "|" + document.body.className;
   const sameKey = head + hlKey() + tail === fitLets._fitKey;
-  if (sameKey && fitLets._fitWait === 1 && fitBoxesSettled()) fitLets._fitWait = 31;   // backstop due, nothing resized: wait another 3 s
-  if (sameKey && --fitLets._fitWait > 0) { if (_fitObs && !_fitObsDirty) { _fitClashRun = 0; return; } // settled: no gBCR / getComputedStyle this backoff
+  // Backstop due, nothing resized: wait another 3 s, but probe once. A move with no resize (a wrap-reverse
+  // BOOST crawl, a dock reflow) marks no box dirty, and the settled return alone held it ~30 s (#11675 F3).
+  let probeDue = false;
+  if (sameKey && fitLets._fitWait === 1 && fitBoxesSettled()) { fitLets._fitWait = 31; probeDue = true; }
+  if (sameKey && --fitLets._fitWait > 0) { if (_fitObs && !_fitObsDirty && !probeDue) { _fitClashRun = 0; return; } // settled: no gBCR / getComputedStyle this backoff
     // Same-key backoff must not lock a short --dock-r-w while wrap-reverse
     // still crawls BOOST left under load (CI oversize APEX_WORKERS=2:
     // #hud-sectors+btn-boost after the wait already saw clearance).
