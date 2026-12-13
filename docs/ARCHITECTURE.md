@@ -1028,7 +1028,7 @@ Log.enabled(ns, level)                -> bool   (guard hot-path debug calls)
 Log.level(spec?)                      -> resolved thresholds; a string applies one
 Log.persist(spec|null)                -> remember it across reloads
 Log.records({ns, level, since, limit}) -> [{id, t, ns, level, msg}]
-Log.clear() / Log.time(ns, label) -> end()
+Log.clear()
 ```
 
 Two independent thresholds: the CONSOLE level (default `warn`) decides what a

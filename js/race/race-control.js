@@ -483,14 +483,14 @@ const RaceControl = (function () {
       }
     }
 
-    // Turning it OFF must also DROP a flag already flying — otherwise the HUD
-    // keeps showing a safety car that nothing is maintaining any more.
+    // Turning it OFF also DROPS a flying flag and publishes it (#11612), or the
+    // HUD and guests keep a safety car nothing maintains.
     function setEnabled(on) {
       enabled = !!on;
       port.writeCaution(enabled);
       // …not a RED: its procedure still owes the restart (#8345 F4).
       // …and a script hold outlives it: real-race re-holds only on a change (#10720).
-      if (!enabled && !isRed(st.caution.level)) { const h = st.scriptHeld, c = st.scriptCause; reset(); st.scriptHeld = h; st.scriptCause = c; rehold(); }
+      if (!enabled && !isRed(st.caution.level)) { const h = st.scriptHeld, c = st.scriptCause; reset(); st.scriptHeld = h; st.scriptCause = c; rehold(); publish(); }
       return enabled;
     }
 
@@ -677,8 +677,9 @@ const RaceControl = (function () {
       if (st.stopQueryT >= QUERY_EVERY) { st.stopQueryT -= QUERY_EVERY; st.stopPic = port.stopped ? port.stopped(QUERY_EVERY) : null; }
       const debrisOn = DebrisWorld.active();
       if (!debrisOn && !st.stopPic && !st.stopOwned) {
-        // Debris inactive mid-flag: the LEVEL freezes (test-asserted) but keeps
-        // AGEING, so the hard cap still fires (a trapped Rapier world pinned an SC).
+        // Debris inactive mid-flag: the LEVEL freezes (test-asserted), counts clear (#11612),
+        // it keeps AGEING, so the hard cap fires (a trapped Rapier world pinned an SC).
+        if (st.caution.total) { st.caution.total = 0; st.caution.sectors = [0, 0, 0]; publish(); }
         if (!(st.held && st.caution.level <= st.held)) capDropIfExpired();
         return;
       }
