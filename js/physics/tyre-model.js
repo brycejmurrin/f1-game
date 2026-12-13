@@ -92,6 +92,8 @@ const TyreModel = (function () {
   const CURVE_FLOOR_R = 0.80;
   const CURVE_FALL_W_R = 2.0;
   const CURVE_HOLD_R = 2.6;    // the rear holds its peak out to here before the fall starts (x; ≈ 11° at 30 m/s)
+  // floor/fallW default to the front's CURVE_FLOOR/CURVE_FALL_W; `hold` picks the rear shape
+  // (sine to CURVE_PEAK_X, a plateau to hold, then the fall). Production front callers pass none.
   function lateralCurve(x, floor, fallW, hold) {
     if (hold != null) {
       const ax = Math.abs(x);
@@ -104,8 +106,8 @@ const TyreModel = (function () {
     const ax = Math.abs(x);
     const k = (Math.PI / 2) / CURVE_PEAK_X_F;
     if (ax <= CURVE_PEAK_X_F) return Math.sin(x * k);
-    const d = (ax - CURVE_PEAK_X_F) / CURVE_FALL_W;
-    const g = CURVE_FLOOR + (1 - CURVE_FLOOR) * Math.exp(-d * d);
+    const fl = floor ?? CURVE_FLOOR, d = (ax - CURVE_PEAK_X_F) / (fallW ?? CURVE_FALL_W);
+    const g = fl + (1 - fl) * Math.exp(-d * d);
     return x < 0 ? -g : g;
   }
 
@@ -622,16 +624,15 @@ const TyreModel = (function () {
     soft:   { code: "S", life: 0.48, off: 0.004,  tread: 0, colour: [0.92, 0.12, 0.10] },
     medium: { code: "M", life: 0.74, off: 0,      tread: 0, colour: [0.96, 0.80, 0.10] },
     hard:   { code: "H", life: 1.05, off: -0.004, tread: 0, colour: [0.90, 0.90, 0.93] },
-    // `mods` mirror parts.js; a car is fitted at the AI's cost instead (wetModsFor, #5289).
-    inter:  { code: "I", life: 1.00, off: -0.010, tread: 1, colour: [0.10, 0.72, 0.24],
-              mods: { speed: 0.92, accel: 0.93, cornering: 0.94, braking: 0.98 } },
-    wet:    { code: "W", life: 1.10, off: -0.020, tread: 2, colour: [0.10, 0.40, 0.92],
-              mods: { speed: 0.88, accel: 0.90, cornering: 0.90, braking: 0.94 } },
+    // No `mods` on a class: a treaded set is fitted at the AI's cost, 1 + off on speed (wetModsFor,
+    // #5289), and a slick class's pace is its `off` (#11720 T1: authored wet mods never reached a car).
+    inter:  { code: "I", life: 1.00, off: -0.010, tread: 1, colour: [0.10, 0.72, 0.24] },
+    wet:    { code: "W", life: 1.10, off: -0.020, tread: 2, colour: [0.10, 0.40, 0.92] },
   };
   function classRecord(cls) {
     const t = AI_CLASS[cls] || AI_CLASS.medium;
-    return { id: cls, code: t.code, life: t.life, off: t.off, tread: t.tread || 0, colour: t.colour,
-             mods: t.mods || null };
+    // `mods: null` keeps the record shape optionRecord returns (a catalog slick carries its row's mods).
+    return { id: cls, code: t.code, life: t.life, off: t.off, tread: t.tread || 0, colour: t.colour, mods: null };
   }
   // Which tread the conditions ask for: slick / intermediate / full wet. The
   // same ladder js/physics/consts.js WET_GRIP is indexed by, so "the right tyre"

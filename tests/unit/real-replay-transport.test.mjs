@@ -1072,3 +1072,12 @@ test("WATCH timeline drag renders each seek once: the loop draws it, the outer p
     G.paused = false; replay.stop();
   }
 });
+
+test("#11721 R3: start() clamps its rate to the replay speeds, as setSpeed does", () => {
+  for (const [rate, want] of [[100, 8], [0.01, 0.25], [2, 2], [undefined, 1]]) {
+    const { replay, options } = transportReplay();
+    options.rate = rate;
+    replay.start(options);
+    assert.equal(replay.status().speed, want, "rate " + rate);
+  }
+});

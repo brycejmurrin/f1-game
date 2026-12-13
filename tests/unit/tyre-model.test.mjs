@@ -111,6 +111,21 @@ test("a wet or inter set costs a human exactly what it costs an AI: 1 + off on v
   assert.equal(car.mods.cornering, base.cornering * 1.12);
 });
 
+test("the inter and wet class records carry no mods: a treaded set costs 1 + off via wetModsFor (#11720 T1)", () => {
+  for (const cls of ["inter", "wet"]) {
+    assert.equal(T.AI_CLASS[cls].mods, undefined, `AI_CLASS.${cls} authors no mods`);
+    assert.equal(T.classRecord(cls).mods, null, `classRecord("${cls}") carries no mods`);
+  }
+});
+
+test("lateralCurve's front path reads floor and fallW when given, and defaults to the front's (#11720 T2)", () => {
+  const { CURVE_FLOOR, CURVE_FALL_W } = T._t;
+  assert.notEqual(T.lateralCurve(3, 0.5, 1), T.lateralCurve(3), "a custom floor/fall width changes the front's fall");
+  assert.equal(T.lateralCurve(3, CURVE_FLOOR, CURVE_FALL_W), T.lateralCurve(3), "the defaults are the front's constants");
+  assert.equal(T.lateralCurve(-3, 0.5, 1), -T.lateralCurve(3, 0.5, 1), "odd in x");
+  assert.equal(T.lateralCurve(0.5, 0.5, 1), T.lateralCurve(0.5), "the rising side ignores floor/fallW");
+});
+
 test("wear OFF: a garage slick follows the weather's tread; a garage wet set, wear on and the AI sentinel do not (#5253)", () => {
   const slick = T.optionRecord(TYRES.find((o) => o.id === "soft")), inter = TYRES.find((o) => o.id === "intermediate");
   let wet = 0;
