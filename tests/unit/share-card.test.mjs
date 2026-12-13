@@ -177,6 +177,52 @@ test("render awaits the card font, paints the layout with a real QR, encodes PNG
   assert.equal(fontsAsked.length, 1);
 });
 
+// #11667: a slow first font load must not pin the fallback face for the session.
+test("render retries a font load that lost to the timeout, then caches the loaded face", async () => {
+  const timers = new Map(); let nextId = 1;
+  const fakeSetTimeout = (fn) => { const id = nextId++; timers.set(id, fn); return id; };
+  const fakeClearTimeout = (id) => { timers.delete(id); };
+  const fireTimers = () => { const fns = [...timers.values()]; timers.clear(); fns.forEach((fn) => fn()); };
+  const ctx2d = {
+    save() {}, restore() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, fillRect() {}, fillText() {},
+    measureText: (t) => ({ width: String(t).length * 10 }),
+    set fillStyle(_) {}, set strokeStyle(_) {}, set lineWidth(_) {}, set font(_) {}, set textAlign(_) {}, set textBaseline(_) {},
+  };
+  class OffscreenCanvas {
+    constructor(w, h) { this.width = w; this.height = h; }
+    getContext() { return ctx2d; }
+    convertToBlob(o) { return Promise.resolve({ type: o.type, size: 1 }); }
+  }
+  const sb = vm.createContext({ Object, Array, String, Number, Math, Promise, Uint8Array, TextEncoder, OffscreenCanvas,
+    setTimeout: fakeSetTimeout, clearTimeout: fakeClearTimeout });
+  for (const f of ["js/share/share-card-layout.js", "js/share/share-card.js"])
+    vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), sb, { filename: absSrc(f) });
+  const card = vm.runInContext("ShareCard", sb);
+  const model = { kind: "daily", trackName: "Spa-Francorchamps", title: "DAILY", hero: { label: "BEST", value: "1:21.345" }, rows: [], link: null };
+
+  const loads = [];
+  const doc = { fonts: { load: () => new Promise((resolve) => loads.push(resolve)) } };
+  // 1. The first load is slow: the 1.5 s timeout wins (false) and the card paints with the fallback face.
+  const first = card.render(model, "portrait", { document: doc });
+  assert.equal(loads.length, 1);
+  fireTimers();
+  await first;
+  loads[0]([]);   // the face arrives after the timeout
+  await Promise.resolve();
+
+  // 2. The next card retries the load instead of reusing the cached false; this load wins (true).
+  const second = card.render(model, "portrait", { document: doc });
+  assert.equal(loads.length, 2, "fonts.load is retried after a timed-out first load");
+  loads[1]([]);
+  await second;
+  assert.equal(timers.size, 0, "the timeout timer is cleared when the load wins");
+
+  // 3. The loaded face (true) is cached: a third card does not load again.
+  await card.render(model, "square", { document: doc });
+  assert.equal(loads.length, 2, "a loaded face is cached for the session");
+  assert.equal(timers.size, 0);
+});
+
 test("a solo share card loads only the QR encoder before painting its link", async () => {
   const injected = [], fills = [];
   let sb;
