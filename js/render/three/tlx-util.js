@@ -223,6 +223,12 @@ const TLXUtil = (function () {
       return opt && opt.strict ? v === true : !!v;
     } catch (_) { return false; }
   }
+  // THE GfxQuality OPTION read (#11764): GfxQuality.option(name, preset) when the module and option() exist, else the
+  // preset unchanged. No catch: a throw reaches the caller, as at the inline copies it replaces.
+  /** @param {string} name @param {any} preset */
+  function gfxOption(name, preset) {
+    return typeof GfxQuality !== "undefined" && GfxQuality.option ? GfxQuality.option(name, preset) : preset;
+  }
 
   // r187 reads its packed CPU mirror synchronously and already combines
   // touching ranges. The lab also bridges small gaps in NodeUniformsGroup,
@@ -280,7 +286,7 @@ const TLXUtil = (function () {
   return {
     pumpAnimation, texStandIn, readGlCapture, releaseObject, dropRenderObject, safeDispose, tagDiscardOn, installUboRangeMerge,
     storageGet, latchOn, latchUnless1, latchTri, parseForceHw, webkitGlLatchActive, parseChunkMergeLevels, parseMirMips,
-    parseLampStatic, parseScene11, parseCsmDither, gfxFeature,
+    parseLampStatic, parseScene11, parseCsmDither, gfxFeature, gfxOption,
   };
 })();
 
