@@ -371,9 +371,9 @@ const WheelState = (function () {
   }
 
   // ensure/sync/kappaOf + the KAPPA_*/WHEEL_J/LOCK_*/SPIN_*/RESYNC_* knobs are
-  // stepPlayer internals — tests drive axleStep / stepPlayer / enabled only.
+  // stepPlayer internals, as are fadeOf/discStep (#11600) — tests drive axleStep / stepPlayer / enabled only.
   return Object.freeze({
     enabled, setEnabled, axleStep, stepPlayer, assistLevel, setAssistLevel, mode, setMode,
-    thermalEnabled, setThermal, fadeOf, discStep, resetThermal,
+    thermalEnabled, setThermal, resetThermal,
   });
 })();

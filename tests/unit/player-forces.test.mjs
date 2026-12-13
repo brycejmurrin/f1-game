@@ -73,7 +73,7 @@ test("PlayerForces.create exposes step; tyreSat is a module export", () => {
 test("recoverBlocked refuses RECOVER in the pit lane or box (M42, #3978)", () => {
   const { PlayerForces } = load();
   const api = PlayerForces.create({});
-  assert.equal(typeof PlayerForces.recoverBlocked, "function");
+  assert.equal(PlayerForces.recoverBlocked, undefined, "instance-only (#11600)");
   assert.equal(api.recoverBlocked({ pitState: null }, true), true, "in the lane");
   assert.equal(api.recoverBlocked({ pitState: "box" }, false), true, "serving a stop in the box");
   assert.equal(api.recoverBlocked({ pitState: "lane" }, true), true);
@@ -439,4 +439,24 @@ test("lock-up rumble reads the FINAL lock: κ with WheelState on, the heuristic 
   assert.ok(heavy.car.wheelLock > 0.25, `heuristic lock engaged, got ${heavy.car.wheelLock}`);
   assert.equal(heavy.brake.length, 1);
   assert.ok(Math.abs(heavy.brake[0][0] - (0.25 + heavy.car.wheelLock * 0.45)) < 1e-12);
+});
+
+test("module bag is { create, tyreSat } (#11600)", () => {
+  const { PlayerForces } = load();
+  assert.deepEqual(Object.keys(PlayerForces).sort(), ["create", "tyreSat"]);
+});
+
+test("every ctx.<name> read in player-forces.js is documented in step()'s ctx comment (#11600)", () => {
+  const src = fs.readFileSync(path.join(ROOT, "js/physics/player-forces.js"), "utf8");
+  const lines = src.split("\n");
+  const start = lines.findIndex((l) => /^\s*\/\/ ctx \(all required unless noted\):/.test(l));
+  assert.ok(start >= 0, "ctx contract comment found");
+  let end = start + 1;
+  while (end < lines.length && /^\s*\/\//.test(lines[end])) end++;
+  const doc = lines.slice(start + 1, end).join("\n");
+  const code = lines.filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).map((l) => l.replace(/\/\/.*$/, "")).join("\n");
+  const reads = [...new Set([...code.matchAll(/\bctx\.([A-Za-z_$][\w$]*)/g)].map((m) => m[1]))];
+  assert.ok(reads.length > 20, `scan found ${reads.length} ctx reads`);
+  const missing = reads.filter((n) => !new RegExp(`\\b${n.replace(/\$/g, "\\$")}\\b`).test(doc));
+  assert.deepEqual(missing, [], "add these to the ctx comment above step()");
 });
