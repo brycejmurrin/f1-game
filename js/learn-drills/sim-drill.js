@@ -90,6 +90,8 @@ const SimDrill = (function () {
     return {
       ready: async () => { if (!(await ensureFork())) return false; df = DrillFork.create(G); return true; },
       fork: () => df.fork(),
+      /** False until a ready() resolved true: RETRY must load again before it can fork (#11663 H1). */
+      loaded: () => df !== null,
       run,
       busy: () => queue.length > 0,
       /** Tests and tools: run every queued branch now. */
@@ -177,6 +179,17 @@ const SimDrill = (function () {
     return () => { if (G.raceTyreWear !== previous) keepWear(G, previous); };
   }
 
+  /** Load the run's DrillFork (begin, and RETRY after a failed load: #11663 H1), then go(); a miss is fail(why) and
+   *  shows the drill's failure card again. live(): false once the run was superseded (abort, a second begin). */
+  function reload(r, live, go, fail) {
+    r.phase = "loading";
+    r.sim.ready().then((ok) => {
+      if (!live()) return;
+      if (!ok) fail("The what-if service (DrillFork) did not load.");
+      else go();
+    }).catch((e) => { if (live()) fail("Could not start: " + (e && e.message || e)); });
+  }
+
   /** The sim drills' one teardown (#10640 L6: vsc, stint, undercut). Every step runs on its own, so a throw in one
    *  never leaves the card, the queued branches, the caution hold, the freeze or the staged wear behind.
    *  o: {tag, caution: release holdCaution("DRILL"), release(r): the drill's own step after cancel, unwear()}. */
@@ -195,5 +208,5 @@ const SimDrill = (function () {
     }
   }
 
-  return Object.freeze({ create, place, panel, hide, teardown, PARK, stageRealWear, shown: () => (el ? shownText : null), sync: (on) => { syncMode = !!on; return syncMode; } });
+  return Object.freeze({ create, place, panel, hide, reload, teardown, PARK, stageRealWear, shown: () => (el ? shownText : null), sync: (on) => { syncMode = !!on; return syncMode; } });
 })();

@@ -87,14 +87,13 @@ const StintDrill = (function () {
     // A branch that throws ends on the failure card (RETRY / QUIT), never on RUNNING (#10640 L2).
     const sim = SimDrill.create(G, { onFail: (e) => { if (run && run.sim === sim) failed(run, "A branch threw: " + (e && e.message || e)); } });
     run = { G, port, sim, base: sim.capture(), round: 0, F: null, picks: [], results: [], phase: "loading" };
-    const r = run;
-    sim.ready().then((ok) => {
-      if (run !== r) return;
-      if (!ok) { failed(r, "The what-if service (DrillFork) did not load."); return; }
-      r.phase = "ready";
-      startRound(0);
-    }).catch((e) => { if (run === r) failed(r, "Could not start: " + (e && e.message || e)); });
+    load(run);
     return true;
+  }
+
+  /** ready(), then round 1; a miss ends on the failure card, whose RETRY loads again (#11663 H1). */
+  function load(r) {
+    SimDrill.reload(r, () => run === r, () => { r.phase = "ready"; startRound(0); }, (why) => failed(r, why));
   }
 
   function slider(parent, name) {
@@ -355,7 +354,8 @@ const StintDrill = (function () {
     r.picks = [];
     r.results = [];
     r.why = null;   // a failure's reason belongs to that attempt; state().why must not outlive it (#10372)
-    try { startRound(0); } catch (e) { failed(r, "Could not restart: " + (e && e.message || e)); }
+    if (!r.sim.loaded()) load(r);   // the load failed: no fork to restart from, so load again
+    else try { startRound(0); } catch (e) { failed(r, "Could not restart: " + (e && e.message || e)); }
     return true;
   }
 
