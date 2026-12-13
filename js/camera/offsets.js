@@ -140,13 +140,14 @@ function sanitizeProf(src, keepDefaults = false) {
   }
   return prof;
 }
+const nKeys = (o) => Object.keys(o).length;
 function sanitize(raw) {
   const out = {};
   if (!raw || typeof raw !== "object") return out;
   for (const mode of Object.keys(raw)) {
     if (mode === GLOBAL_MODE) continue;   // global lives in its own store key
     const prof = sanitizeProf(raw[mode], true);
-    if (Object.keys(prof).length) out[mode] = prof;
+    if (nKeys(prof)) out[mode] = prof;
   }
   return out;
 }
@@ -168,7 +169,7 @@ function sanitizeScopes(raw) {
     if (!src || typeof src !== "object" || Array.isArray(src)) continue;
     const modes = sanitize(src.modes);
     const comfort = sanitizeComfort(src.comfort, true);
-    if (Object.keys(modes).length || Object.keys(comfort).length) out[key] = { modes, comfort };
+    if (nKeys(modes) || nKeys(comfort)) out[key] = { modes, comfort };
   }
   return out;
 }
@@ -263,7 +264,7 @@ function mergedProf(mode) {
   for (const layer of layers) if (layer) for (const d of CAM_TUNE_DEFS) {
     if (typeof layer[d.id] === "number") out[d.id] = layer[d.id];
   }
-  const prof = Object.keys(out).length ? out : null;
+  const prof = nKeys(out) ? out : null;
   if (!c) c = _merged[mode] = { rev: 0, track: null, car: null, prof: null };
   c.rev = _rev; c.track = track; c.car = car; c.prof = prof;
   return prof;
@@ -335,7 +336,7 @@ function clearField(scope, mode, id) {
   const profile = mode ? modes && modes[mode] : entry && entry.comfort;
   if (!profile || !Object.hasOwn(profile, id)) return;
   delete profile[id];
-  if (mode && !Object.keys(profile).length) delete modes[mode];
+  if (mode && !nKeys(profile)) delete modes[mode];
   pruneScope(scope);
   touch();
 }
@@ -362,12 +363,12 @@ function exportEdits() {
   const out = {};
   for (const mode of Object.keys(_store)) {
     const prof = _store[mode];
-    if (prof && Object.keys(prof).length) out[mode] = { ...prof };
+    if (prof && nKeys(prof)) out[mode] = { ...prof };
   }
   return out;
 }
 function exportGlobal() {
-  return Object.keys(_global).length ? { ..._global } : {};
+  return nKeys(_global) ? { ..._global } : {};
 }
 function exportScopes(src) {
   const out = {};
@@ -375,7 +376,7 @@ function exportScopes(src) {
     const entry = src[key], modes = {};
     for (const mode of Object.keys(entry.modes || {})) modes[mode] = { ...entry.modes[mode] };
     const comfort = { ...(entry.comfort || {}) };
-    if (Object.keys(modes).length || Object.keys(comfort).length) out[key] = { modes, comfort };
+    if (nKeys(modes) || nKeys(comfort)) out[key] = { modes, comfort };
   }
   return out;
 }
@@ -386,17 +387,17 @@ function exportPack() {
   const tracks = exportScopes(_tracks);
   const cars = exportScopes(_cars);
   const pack = { v: 1 };
-  if (Object.keys(modes).length) pack.modes = modes;
-  if (Object.keys(global).length) pack.global = global;
-  if (Object.keys(comfort).length) pack.comfort = comfort;
-  if (Object.keys(tracks).length) pack.tracks = tracks;
-  if (Object.keys(cars).length) pack.cars = cars;
+  if (nKeys(modes)) pack.modes = modes;
+  if (nKeys(global)) pack.global = global;
+  if (nKeys(comfort)) pack.comfort = comfort;
+  if (nKeys(tracks)) pack.tracks = tracks;
+  if (nKeys(cars)) pack.cars = cars;
   return pack;
 }
 
 // How many knobs this mode has moved off default (drives the panel's "(3 tuned)").
-function count(mode) { return _store[mode] ? Object.keys(_store[mode]).length : 0; }
-function countGlobal() { return Object.keys(_global).length; }
+function count(mode) { return _store[mode] ? nKeys(_store[mode]) : 0; }
+function countGlobal() { return nKeys(_global); }
 function countScoped(scope, mode) {
   const entry = scopeEntry(scope, false);
   if (!entry) return 0;
@@ -503,7 +504,7 @@ function copyFrom(srcMode, dstMode) {
   if (!srcMode || !dstMode || srcMode === dstMode) return false;
   touch();
   const src = _store[srcMode];
-  if (!src || !Object.keys(src).length) {
+  if (!src || !nKeys(src)) {
     delete _store[dstMode];
     return true;
   }
@@ -538,7 +539,7 @@ function applyPreset(id) {
     _store = { ..._store };
     for (const m of Object.keys(p.modes)) {
       const prof = sanitizeProf(p.modes[m], true);
-      if (Object.keys(prof).length) _store[m] = prof;
+      if (nKeys(prof)) _store[m] = prof;
       else delete _store[m];
     }
   }
@@ -553,27 +554,27 @@ function importModes(raw) {
   const next = sanitize(raw);
   touch();
   _store = next;
-  return Object.keys(next).length;
+  return nKeys(next);
 }
 function importGlobal(raw) {
   touch();
   _global = sanitizeProf(raw);
-  return Object.keys(_global).length;
+  return nKeys(_global);
 }
 function importComfort(raw) {
   touch();
   _comfort = sanitizeComfort(raw);
-  return Object.keys(_comfort).length;
+  return nKeys(_comfort);
 }
 function importTracks(raw) {
   touch();
   _tracks = sanitizeScopes(raw);
-  return Object.keys(_tracks).length;
+  return nKeys(_tracks);
 }
 function importCars(raw) {
   touch();
   _cars = sanitizeScopes(raw);
-  return Object.keys(_cars).length;
+  return nKeys(_cars);
 }
 
 // Accept a pack, a legacy CameraEdits object, or a bare modes map.
@@ -599,8 +600,10 @@ function importPack(raw) {
   // nothing about the GLOBAL baseline or the COMFORT (accessibility) knobs, so it
   // must not wipe them.
   if (!modes(raw)) return { ok: false, reason: "invalid modes" };
-  return { ok: true, modes: importModes(raw), global: countGlobal(), comfort: Object.keys(_comfort).length,
-    tracks: Object.keys(_tracks).length, cars: Object.keys(_cars).length };
+  // No tuned known mode ('{}', '{"foo":{}}') is junk, not a reset (#11646).
+  if (!nKeys(sanitize(raw))) return { ok: false, reason: "no known modes" };
+  return { ok: true, modes: importModes(raw), global: countGlobal(), comfort: nKeys(_comfort),
+    tracks: nKeys(_tracks), cars: nKeys(_cars) };
 }
 
 // Compact share code: APXC1 + base64url(JSON). No compression — packs stay small.
