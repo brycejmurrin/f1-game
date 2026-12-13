@@ -11,6 +11,10 @@ function allSlotsNote(career) {
   const n = career.SLOTS * career.FLAVOURS.length;
   return "Includes all " + (COUNT_WORDS[n] || String(n)) + " Driver Career and My Team slots.";
 }
+// The full-slots announce counts one flavour's SLOTS through the same words (#11601 H2).
+function slotsFullNote(career) {
+  return "ALL " + (COUNT_WORDS[career.SLOTS] || String(career.SLOTS)).toUpperCase() + " SLOTS ARE IN USE — DELETE ONE TO START A NEW CAREER";
+}
 
 function create(G) {
   Log.info("ui", "CareerScreen.create");
@@ -148,7 +152,8 @@ function create(G) {
     $("cr-left").insertBefore(notice, $("cr-left").firstChild);
     for (const panel of [$("cr-left"), $("cr-right")]) {
       panel.querySelectorAll("button, input, select").forEach((n) => {
-        if (n.getAttribute("data-cr-act") !== "export") n.disabled = true;
+        // #11601 H1: the copy promises reading, so read doors (data-cr-read, not data-cr-act: css/career.css styles that) stay open.
+        if (n.getAttribute("data-cr-act") !== "export" && !n.hasAttribute("data-cr-read")) n.disabled = true;
       });
     }
     $("cr-go").disabled = true;
@@ -486,6 +491,7 @@ function create(G) {
 
     const guide = el("button", "cr-card cr-record"), copy = CareerGuide.CARD[my ? "myteam" : "driver"];
     guide.id = my ? "cr-guide-myteam" : "cr-guide-driver";
+    guide.setAttribute("data-cr-read", "");
     guide.append(el("span", "cr-record-line", copy.line), el("span", "cr-record-cta", copy.cta));
     guide.onclick = () => { if (G.soundOn) GameAudio.uiSelect(); openGuide(flavour); };
     pane.appendChild(guide);
@@ -790,6 +796,7 @@ function create(G) {
     const rec = careerTotals();
     const recBtn = el("button", "cr-card cr-record");
     recBtn.id = "cr-history";
+    recBtn.setAttribute("data-cr-read", "");
     recBtn.append(
       el("span", "cr-record-line",
         rec.seasons + (rec.seasons === 1 ? " season" : " seasons")
@@ -893,6 +900,7 @@ function create(G) {
 
     const guideBtn = el("button", "cr-card cr-record");
     guideBtn.id = "cr-guide";
+    guideBtn.setAttribute("data-cr-read", "");
     guideBtn.append(
       el("span", "cr-record-line", c.flavour === "myteam"
         ? "Running a team: money, the hire, the car"
@@ -1487,7 +1495,7 @@ function create(G) {
         const full = draft.slot == null && Career.firstFree(draft.flavour) < 0;
         if (!full && saveRefused()) return;
         openSlots(slotsOrigin);
-        if (full) announce("ALL THREE SLOTS ARE IN USE — DELETE ONE TO START A NEW CAREER");
+        if (full) announce(slotsFullNote(Career));
         return;
       }
       draft = null;
@@ -1534,6 +1542,6 @@ function create(G) {
 }
 
 // STARTER_TIER_MIN stays module-local (starterTeams filter only).
-return { create, allSlotsNote };
+return { create, allSlotsNote, slotsFullNote };
 })();
 Object.freeze(CareerScreen);
