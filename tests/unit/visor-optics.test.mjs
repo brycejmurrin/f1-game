@@ -1425,8 +1425,11 @@ test("#7385 A8: lightMap pools glint records instead of allocating per paint", (
   const { V } = load();
   const scene = { ...NIGHT, lights: new Float32Array(lamp(0, -40)) };
   V.lightMap(scene, 844, 390, { level: 1 });
-  assert.equal(V.peekGlintPool(0)._pooled, true, "internal glint records are reused");
+  const pooled = V.peekGlintPool(0);
   const first = V.lightMap(scene, 844, 390, { level: 1 });
+  // #11671 C3: identity across paints, no marker field written per glint.
+  assert.equal(V.peekGlintPool(0), pooled, "internal glint records are reused");
+  assert.equal(pooled.x, first.glints[0].x, "the pooled record carries this paint's glint");
   const second = V.lightMap(scene, 844, 390, { level: 1 });
   assert.deepEqual(second, first, "numeric output stays identical");
 });
@@ -1640,4 +1643,45 @@ test("#11209 v3: setOccluder's bitmask for set, same-matrix, moved and drop", ()
   assert.equal(L.setOccluder(null, null), 0, "drop again: nothing");
   L.setOccluder(geo, m);
   assert.equal(L.setOccluder(geo, new Float32Array(16)), 3, "a singular matrix drops the blocker");
+});
+
+// #11671 C1a: a dry frame without the helmet camera returns before the selector match.
+test("#11671 C1a: frameLens skips body.matches on a dry non-helmet frame", () => {
+  const { V, ctx } = load({ reflections: "off", refraction: "off" });
+  ctx.Droplets = { waterLens: () => null };
+  ctx.document.getElementById = (id) => (id === "hud" ? { hidden: false, isConnected: true } : null);
+  let n = 0;
+  ctx.document.body.matches = () => { n++; return true; };
+  ctx.document.body.hasAttribute = () => false;
+  for (let i = 0; i < 5; i++) assert.equal(V.frameLens(), null);
+  assert.equal(n, 0, "no selector match on a dry non-helmet present");
+  ctx.document.body.hasAttribute = (k) => k === "data-helmet-cam";
+  assert.equal(V.frameLens(), null, "an idle helmet lens (no bend, not shown) is dry too");
+  assert.equal(n, 0);
+});
+
+// #11671 C1b + C2: unblock keeps the inverse for the next same-geometry set; a drop releases the mesh arrays.
+test("#11671 C1b/C2: setOccluder reuses the inverse across unblock and releases arrays on a drop", () => {
+  const { ctx } = load();
+  const L = vm.runInContext("VisorLight", ctx), geo = haloBlocker(), m = identityModel();
+  m[12] = 0.25;
+  assert.equal(L.setOccluder(geo, m), 3);
+  const blocker = L.occluder();
+  assert.ok(blocker && blocker.triangles === geo.triangles, "the blocker holds the mesh");
+  blocker.inverse[0] = 999;                     // a sentinel: a recompute would overwrite it
+  L.unblock();
+  assert.equal(L.occluder(), null, "unblocked");
+  assert.equal(L.setOccluder(geo, m), 3, "re-blocked after an unblock: repaint and paint now, as before");
+  assert.equal(L.occluder().inverse[0], 999, "same geometry and matrix: the inverse is not recomputed");
+  const moved = identityModel(); moved[12] = 0.5;
+  L.setOccluder(geo, moved);
+  assert.equal(L.occluder().inverse[0], 1, "a moved matrix recomputes it");
+  L.setOccluder(null, null);
+  assert.equal(L.occluder(), null);
+  for (const k of ["triangles", "positions", "indices", "nodes", "bounds"]) assert.equal(blocker[k], null, `${k} released after setOccluder(null)`);
+  L.setOccluder(geo, m);
+  L.setOccluder(geo, new Float32Array(16));
+  for (const k of ["triangles", "positions", "indices", "nodes", "bounds"]) assert.equal(blocker[k], null, `${k} released after a singular matrix`);
+  assert.equal(L.setOccluder(geo, m), 3, "a set after a drop recomputes");
+  assert.ok(blocker.triangles === geo.triangles && blocker.inverse[0] === 1);
 });
