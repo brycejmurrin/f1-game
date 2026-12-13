@@ -742,6 +742,21 @@ function retryHarness(retryAfter) {
   return { api: context.__api, timers, calls: () => calls, settle };
 }
 
+test("#11563 S4.4-6: a 429 with no readable Retry-After pauses the lane, so the next request waits", async () => {
+  const h = retryHarness(null);
+  h.api.weather(7, 0).catch(() => {});
+  await h.settle();
+  assert.equal(h.calls(), 1);
+  h.api.weather(9, 0).catch(() => {});
+  await h.settle();
+  while (h.timers.length && h.timers.some((t) => t.ms < 1000)) {   // the 400 ms pacing gap
+    const i = h.timers.findIndex((t) => t.ms < 1000);
+    h.timers.splice(i, 1)[0].fn(); await h.settle();
+  }
+  assert.equal(h.calls(), 1, "the second request does not fire into the 429 window");
+  assert.ok(h.timers.filter((t) => t.ms >= 9000).length >= 2, "both the retry and the next request sleep out the default pause");
+});
+
 test("Retry-After is honoured as sent up to 90 s; longer than that fails fast on the first 429", async () => {
   // 60 s (the value OpenF1 commonly sends) used to be clamped to 25 s, so both
   // retries fired INSIDE the window — three 429s for one answer.
@@ -1406,13 +1421,16 @@ test("a 300 s Retry-After rejects the next call within the attempt deadline (#90
 test("a finite Retry-After seconds value that overflows milliseconds cannot install an infinite pause", async () => {
   const h = overlapHarness(url => url === rawURL(1)
     ? { status: 429, retryAfter: "1e308", delay: 0 } : { delay: 0 });
-  const failed = rawRequest(h, 1).catch(e => e), sibling = rawRequest(h, 2);
-  await h.flush(); await h.advance(400); await sibling;
-  assert.equal(h.calls.length, 2, "nonfinite converted milliseconds are ignored");
+  // Nonfinite converted milliseconds are ignored: the lane takes the bounded default 429 pause (#11563), never an infinite one.
+  const t0 = h.now;
+  const failed = rawRequest(h, 1).catch(e => e);
+  await h.finish(rawRequest(h, 2));
+  const sibling = h.calls.find(c => c.url === rawURL(2));
+  assert.ok(sibling && sibling.at - t0 >= 10000 && sibling.at - t0 <= 10500, "the sibling waits out the default pause, then fires");
   h.api.cancelAll(); assert.equal((await failed).cancelled, true);
-  assert.equal(h.timers.size, 0);
-  const reopened = rawRequest(h, 3); await h.flush(); await h.advance(400); await reopened;
-  assert.equal(h.calls.length, 3, "invalid header cannot leave a permanent provider pause");
+  await h.finish(rawRequest(h, 3));
+  const reopened = h.calls.find(c => c.url === rawURL(3));
+  assert.ok(reopened && Number.isFinite(reopened.at), "invalid header cannot leave a permanent provider pause");
   assert.equal(h.timers.size, 0);
 });
 
@@ -1433,13 +1451,14 @@ test("driverStandings refuses a body whose StandingsLists season disagrees with 
     }
   };
   const warns = [];
+  let fetches = 0;
   const context = vm.createContext({
-    fetch: async () => ({
+    fetch: async () => (fetches++, {
       ok: true, status: 200, headers: { get: () => null },
       json: async () => body, text: async () => JSON.stringify(body)
     }),
     AbortController, Date, setTimeout, clearTimeout,
-    localStorage: { length: 0, getItem: () => null, setItem() {}, key: () => null, removeItem() {} }
+    localStorage: makeStorage()   // a real cache: the refused page must not be served from it again
   });
   seedLog(context);
   context.Log.warn = function (ch, msg) { warns.push([ch, msg]); };
@@ -1449,10 +1468,10 @@ test("driverStandings refuses a body whose StandingsLists season disagrees with 
   assert.equal(mismatched.length, 0, "wrong-season body must not paint as this year's table");
   assert.ok(warns.some((w) => /standings season mismatch/.test(String(w[1]))));
   body.MRData.StandingsTable.StandingsLists[0].season = "2026";
-  // Same URL was cached with the mismatched body — drop it so the OK season is fetched.
+  // #11563 X3-1: the refused page is evicted, so the next read fetches again (no manual forget).
   const driverUrl = "https://api.jolpi.ca/ergast/f1/2026/driverstandings.json?limit=100";
-  context.api.forget(driverUrl);
   const ok = await context.api.driverStandings(2026);
+  assert.equal(fetches, 2, "the second read went to the network, not the cached wrong-season page");
   assert.equal(ok.length, 1);
   assert.equal(ok[0].code, "VER");
   // A list with no season field stays accepted (legacy / truncated bodies).

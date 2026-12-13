@@ -183,3 +183,17 @@ test("#11166 m3: a pad-B cancel at the expanded popup closes it and puts the rep
   assert.equal(expand.hidden, false, "the replay is back in its card");
   replay.dispose();
 });
+
+test("#11563 X3-6: a lane with lapDuration null never reads finished", () => {
+  const h = harness();
+  const timed = lane(1), open = lane(2);
+  open.lap = { ...open.lap, lapDuration: null };
+  const replay = create(h, [timed, open]);
+  h.ctx.view.cursorT = 12;
+  replay.resize();
+  replay.draw(true);
+  const text = replay.element.querySelectorAll(".dh-livecard").flatMap((card) => [...card.children].map((p) => p.textContent)).join("\n");
+  assert.match(text, /sample [\d.]+ s old · finished/, "the timed lane past its 10 s duration reads finished");
+  assert.equal((text.match(/finished/g) || []).length, 1, "the null-duration lane's label lacks finished");
+  replay.dispose();
+});

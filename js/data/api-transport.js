@@ -291,8 +291,10 @@ const F1Transport = (function () {
           // Publish exposed throttle windows at headers, even when the error
           // body stalls. Cancellation does not erase the server's window;
           // late headers from an obsolete attempt cannot extend it.
-          if (myGen === netGen && responseError.status === 429 && responseError.retryAfterMs > 0) {
-            lane.pauseUntil = Math.max(lane.pauseUntil, effects.now() + responseError.retryAfterMs);
+          // A browser 429 usually hides Retry-After (not CORS-safelisted): pause the lane by the first
+          // backoff step anyway, or its other requests keep firing into the quota window (#11563).
+          if (myGen === netGen && responseError.status === 429) {
+            lane.pauseUntil = Math.max(lane.pauseUntil, effects.now() + (responseError.retryAfterMs || RETRY_BASE_MS));
           }
         }
         return consume(res, responseError);

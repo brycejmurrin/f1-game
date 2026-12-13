@@ -55,17 +55,24 @@ const F1API = (function () {
   // pages right). Cached pages are never mutated: the merge is a new array.
   function jolpicaRows(path, ttl, rowsOf) {
     const base = JOLPICA + path + "?limit=" + JOLPICA_LIMIT;
-    const page = function (offset) { return request(offset ? base + "&offset=" + offset : base, ttl); };
+    const urls = [];
+    const page = function (offset) {
+      const url = offset ? base + "&offset=" + offset : base;
+      urls.push(url);
+      return request(url, ttl);
+    };
+    // `drop()` evicts every page this read fetched: an answer the caller refuses must not be served again.
+    const drop = function () { urls.forEach(forget); };
     return page(0).then(function (first) {
       const rows = arr(rowsOf(first)).slice();
       const total = num(first && first.MRData && first.MRData.total);
       let pages = 1;
       function more() {
-        if (total == null || rows.length >= total || pages >= JOLPICA_MAX_PAGES) return { first, rows };
+        if (total == null || rows.length >= total || pages >= JOLPICA_MAX_PAGES) return { first, rows, drop };
         pages++;
         return page(rows.length).then(function (json) {
           const next = arr(rowsOf(json));
-          if (!next.length) return { first, rows };
+          if (!next.length) return { first, rows, drop };
           for (let i = 0; i < next.length; i++) rows.push(next[i]);
           return more();
         });
@@ -156,7 +163,7 @@ const F1API = (function () {
       const sl = jStandingsList(json);
       return sl && sl.DriverStandings;
     }).then(function (page) {
-      if (!standingsSeasonOk(jStandingsList(page.first), year)) return [];
+      if (!standingsSeasonOk(jStandingsList(page.first), year)) { page.drop(); return []; }
       return page.rows.map(function (s) {
         const d = (s && s.Driver) || {};
         // The feed lists a season's constructors in the order the driver drove for
@@ -183,7 +190,7 @@ const F1API = (function () {
       const sl = jStandingsList(json);
       return sl && sl.ConstructorStandings;
     }).then(function (page) {
-      if (!standingsSeasonOk(jStandingsList(page.first), year)) return [];
+      if (!standingsSeasonOk(jStandingsList(page.first), year)) { page.drop(); return []; }
       return page.rows.map(function (s) {
         const cons = (s && s.Constructor) || {};
         return {

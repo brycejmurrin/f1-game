@@ -256,7 +256,7 @@ const DataTelemetryReplay = (function () {
         setText(cells[i].telemetry, state ? DataTelemetryModel.speedText(state.speed) + " · gear " + (state.gear ?? "—") +
           " · throttle " + (state.throttle ?? "—") + "% · brake " + (state.brake == null ? "unknown" : state.brake ? "ON" : "off") +
           " · RPM " + (state.rpm ?? "—") + (view.hasDrs === false ? "" : " · DRS " + (state.drs == null ? "unknown" : DataTelemetryModel.drsOpen(state.drs) ? "open" : "closed")) +
-          " · sample " + age.toFixed(2) + " s old" + (t >= lane.lap.lapDuration ? " · finished" : "") +
+          " · sample " + age.toFixed(2) + " s old" + (Number.isFinite(lane.lap.lapDuration) && t >= lane.lap.lapDuration ? " · finished" : "") +
           (geometry && !models[i] ? " · estimated position unavailable" : "") : "Native telemetry sample unavailable");
       });
       const key = Math.floor(t * 4) + ":" + view.laps.map((l) => !!l.context).join();

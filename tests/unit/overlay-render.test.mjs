@@ -172,7 +172,7 @@ test("watch() stop() clears its interval and ignores later frames", () => {
     clearInterval(id) { assert.equal(id, 7); cleared++; },
   });
   assert.equal(typeof feed.stop, "function");
-  feed.frame(Feed.frame({ seq: 1, state: "race", ranked: [{ code: "LEC", pos: 1 }] }));
+  feed.frame({ ...Feed.frame({ seq: 1, state: "race", ranked: [{ code: "LEC", pos: 1 }] }), full: true });
   assert.equal(painter.rows[0].el.hidden, false);
   feed.stop();
   assert.equal(cleared, 1);
@@ -282,8 +282,8 @@ test("a feed that goes silent for three full-frame intervals clears to the waiti
   assert.equal(Render.STALE_MS, 3 * Feed.FULL_MS);
   const caption = root.querySelector(".ov-caption"), battle = root.querySelector(".ov-battle");
   assert.equal(feed.check(), false, "no frame yet: nothing to expire");
-  feed.frame(Feed.frame({ seq: 1, state: "race", ranked: [{ code: "LEC", pos: 1 }, { code: "VER", pos: 2, intervalS: 0.4 }],
-    battle: { ahead: "LEC", behind: "VER", gapS: 0.4 }, caption: { id: "c1", who: "NOR", text: "Box", kind: "radio" } }));
+  feed.frame({ ...Feed.frame({ seq: 1, state: "race", ranked: [{ code: "LEC", pos: 1 }, { code: "VER", pos: 2, intervalS: 0.4 }],
+    battle: { ahead: "LEC", behind: "VER", gapS: 0.4 }, caption: { id: "c1", who: "NOR", text: "Box", kind: "radio" } }), full: true });
   assert.equal(battle.hidden, false);
   assert.equal(painter.rows[0].el.hidden, false);
   t = Render.STALE_MS - 1;
@@ -304,7 +304,7 @@ test("after a stale timeout a patch frame is withheld and a hello is sent; a ful
   const painter = Render.create(root, {});
   let t = 0, hellos = 0;
   const feed = Render.watch(painter, { now: () => t, setInterval() {}, hello: () => { hellos++; } });
-  const full = Feed.frame({ seq: 1, state: "race", ranked: [{ code: "LEC", pos: 1 }, { code: "VER", pos: 2, intervalS: 0.4 }] });
+  const full = { ...Feed.frame({ seq: 1, state: "race", ranked: [{ code: "LEC", pos: 1 }, { code: "VER", pos: 2, intervalS: 0.4 }] }), full: true };
   feed.frame(full);
   t = Render.STALE_MS + 1;
   assert.equal(feed.check(), true);
@@ -361,4 +361,22 @@ test("#11004 G310: a negative interval renders as +0.00, never +-0.50", () => {
     { code: "NOR", pos: 3, intervalS: -0.5 }] }));
   const gaps = painter.rows.slice(1, 3).map((r) => r.gap.textContent).join(" ");
   assert.equal(gaps, "+0.00 +0.00", "a prog fallback and a fed interval both clamp at zero");
+});
+
+test("#11563 X3-2: a watch started with no options withholds a first patch until a full frame", () => {
+  const dom = makeDom();
+  const { Render, Feed } = load({ document: dom.document, setTimeout() { return 0; }, clearTimeout() {} });
+  const { root } = overlayRoot(dom);
+  const painter = Render.create(root, {});
+  let hellos = 0, paints = 0;
+  const paint = painter.paint;
+  painter.paint = (f) => { paints++; return paint(f); };
+  const feed = Render.watch(painter, { now: () => 0, setInterval() {}, hello: () => { hellos++; } });
+  assert.equal(feed.frame({ v: 1, seq: 5, t: 1 }), false, "a first patch is not painted");
+  assert.equal(paints, 0, "nothing reached the painter");
+  assert.equal(hellos, 1, "the overlay asks for a full frame");
+  assert.equal(feed.frame({ ...Feed.frame({ seq: 6, state: "race", ranked: [{ code: "LEC", pos: 1 }] }), full: true }), true);
+  assert.equal(paints, 1);
+  const open = Render.watch(Render.create(overlayRoot(makeDom()).root, {}), { waiting: false, now: () => 0, setInterval() {} });
+  assert.notEqual(open.frame(Feed.frame({ seq: 1, state: "race", ranked: [{ code: "VER", pos: 1 }] })), false, "waiting: false opts out");
 });
