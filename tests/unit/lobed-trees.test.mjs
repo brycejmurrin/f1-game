@@ -145,6 +145,19 @@ test("a lobed tree whose spot is taken steps outward like a round crown (#11624 
   assert.ok(!f.notes.some((n) => typeof n[1] === "string" && /SUPPRESSED/.test(n[1])), "a relocated tree is not suppressed");
 });
 
+test("forestEdge's lobed tree on a taken spot relocates lobed, not as a plain fallback (#11624 E1)", () => {
+  const f = makeFixture(), col = [.2, .35, .18];
+  f.ctx.along = (s0, s1, step, visit) => visit(0);
+  const line = () => f.nature.forestEdgeNow(0, 1, 1, 24, { hMin: 12, hMax: 12, pineFrac: 0, spacing: 40, density: .1, crown: "lobed" });
+  line();
+  line();   // the same rank again: its spot is taken by the first lobed tree
+  const lobed = f.notes.filter((n) => n[0] === "tree" && n[3] && n[3].crown === "lobed");
+  assert.equal(lobed.length, 2, "both ranks plant a lobed tree");
+  assert.ok(lobed[1][3].dist > lobed[0][3].dist, `the second steps outward: ${lobed[0][3].dist} -> ${lobed[1][3].dist}`);
+  assert.equal(f.notes.filter((n) => n[0] === "tree").length, 2, "no plain fallback tree and no suppression note");
+  assert.ok(f.graph.batches().batches.every((b) => b.model.startsWith("tree-lobed|")));
+});
+
 test("a lobed tree blocked at every outward step is suppressed with a note (#11624 E1)", () => {
   const f = makeFixture({ rejectBox: () => true });
   assert.equal(f.nature.tree(0, 1, 24, 12, [.2, .35, .18], { crown: "lobed", variant: 0 }), false);
