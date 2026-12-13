@@ -638,6 +638,9 @@ function _rankSet(S, src, count, CAP, eye, fwd, sr, sg, sb, fl, tNow, out) {
   const _eStep = Math.min(1, Math.max(0, tNow - S.entryT) / _ENTRY_S);
   S.entryT = tNow;
   const _eFrame = ++S.entryFrame;
+  // After a dense frame every lamp was lit at full: no re-ramp from dark (#11649 D1).
+  const _fromDense = S.entryDense === src;
+  S.entryDense = null;
   const lum = S.lum;
   let j = 0;   // index writes + one trim, as in the dense path above
   for (let i = 0; i < heap.length; i++) {
@@ -647,7 +650,7 @@ function _rankSet(S, src, count, CAP, eye, fwd, sr, sg, sb, fl, tNow, out) {
                  Math.max(0, Math.min(1, (dEdge - e.d) / _guardBand)))
       : 1;
     const li = (o / 15) | 0;
-    const prev = S.entryStamp[li] === _eFrame - 1 ? S.entryLvl[li] : 0;
+    const prev = _fromDense ? 1 : S.entryStamp[li] === _eFrame - 1 ? S.entryLvl[li] : 0;
     if (truncated && cullF > prev + _eStep) cullF = prev + _eStep;
     S.entryLvl[li] = cullF; S.entryStamp[li] = _eFrame;
     const f = fl(o);
@@ -668,7 +671,7 @@ function _rankState() {
     rankEyeX: NaN, rankEyeY: NaN, rankEyeZ: NaN, rankFwdX: NaN, rankFwdZ: NaN,
     rankGRef: 1, rankDEdge: 1, rankTrunc: false, rankReach: NaN, rankBias: NaN,
     rankT: -1e9,
-    entrySrc: null, entryN: 0, entryLvl: new Float32Array(0), entryStamp: new Uint32Array(0), entryFrame: 1, entryT: 0 };
+    entrySrc: null, entryN: 0, entryLvl: new Float32Array(0), entryStamp: new Uint32Array(0), entryFrame: 1, entryT: 0, entryDense: null };
 }
 const _S_MAIN = _rankState(), _S_VIEW = _rankState();
 // The last forward cull's inputs, so a SECOND viewpoint can re-rank the same
@@ -691,7 +694,7 @@ function release() {
   _lsSrc = null; _lsLen = -1;
   _alSrc = null; _alLen = -1; _alFl = null;
   for (const S of [_S_MAIN, _S_VIEW]) {
-    S.rankSrc = null; S.entrySrc = null; S.heap.length = 0; S.buf.length = 0;
+    S.rankSrc = null; S.entrySrc = null; S.entryDense = null; S.heap.length = 0; S.buf.length = 0;
     S.entryLvl = new Float32Array(0); S.entryStamp = new Uint32Array(0);
   }
   // TRACK SWITCH (#3290): appendCarTailLights pools {c,d} entries so a night
@@ -820,6 +823,7 @@ function setFrameLights(frame, track, cars, eye, scale, fwd, mobileTier, srcSet)
   // 24+-lamp tracks take the sorted heap path below.
   if (count + LightBudget.TAIL_RESERVE <= CAP) {
     _S_MAIN.rankSrc = null;   // dense path doesn't use the ranked cache
+    _S_MAIN.entryDense = _S_VIEW.entryDense = src;   // the next ranked frame starts lit (#11649 D1)
     _last.ranked = false;
     // Copy + scale rgb (time-of-day scale × flicker); geometry params pass through.
     // Written by INDEX and trimmed once: `out.length = 0` frees a V8 array's

@@ -234,6 +234,7 @@ function _applyRaceBody() {
   const midRace = G.state === "race" || G.state === "count";
   if (floodLit && G.track && G.gfx && G.gfx.hasLampBake && LT.lampBake > 0 && !(LT.tailLightEmit > 0))
     LampBake.forTrack(G.track, G.track._lights, LT.lampNearClamp, undefined, !midRace, LampBake.budget(G.gfx));
+  else if (G.gfx && G.gfx.hasLampBake) LampBake.release();   // gated off: no resident atlas (#11649 D2)
   if (G.raceTimeOfDay !== "default") {
     const night = G.raceTimeOfDay === "night";
     G.frameSky.stars = night ? 1 : 0;

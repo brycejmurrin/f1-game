@@ -433,6 +433,8 @@ const LampBake = (function () {
     _pre = null; _job = null; _jobSrc = null; _jobTrk = null; _src = null; _bake = null; _trk = null;
     _pendSrc = null; _pend = NaN; _clamp = NaN; _budget = 0; _shK = -1;
   }
+  // Gate off (atmosphere.js): drop the ~9 MB atlas as a circuit switch would (#11649 D2).
+  function release() { if (_bake || _job || _pre) reset(); }
   // `maxTexels` (optional) caps atlas texels per layer; omitted or 0 = MAX_TEXELS.
   function forTrack(track, lights, nearClamp, now, sync, maxTexels) {
     if (!lights || !lights.length) return null;
@@ -563,6 +565,6 @@ const LampBake = (function () {
   // A sliced job (draw-frame rebake or menu pre-bake) still holds its working arrays.
   function pending() { return !!(_job || _pre); }
 
-  return { bake, forTrack, prebake, reset, shadowCol, liveOnlyAt, gen, pending, budget, toHalf, MAX_TEXELS, DESKTOP_TEXELS, TILE };
+  return { bake, forTrack, prebake, reset, release, shadowCol, liveOnlyAt, gen, pending, budget, toHalf, MAX_TEXELS, DESKTOP_TEXELS, TILE };
 })();
 Object.freeze(LampBake);
