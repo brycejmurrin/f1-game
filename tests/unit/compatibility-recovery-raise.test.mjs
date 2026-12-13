@@ -12,7 +12,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 
 const SRC = readFileSync(absSrc("js/render/shared/compatibility-recovery.js"), "utf8");
 
-function harness() {
+function harness({ noPopoverApi = false } = {}) {
   const calls = [];
   let toggle = null, observe = null;
   const dialogs = [];
@@ -26,7 +26,11 @@ function harness() {
     appendChild: append, focus() {},
     showPopover() { this.popped = true; calls.push(["show", this.tagName]); },
     hidePopover() { this.popped = false; calls.push(["hide", this.tagName]); },
-    matches(sel) { return sel === ":popover-open" && !!this.popped; },
+    // A browser without the Popover API throws SyntaxError on the unknown pseudo-class.
+    matches(sel) {
+      if (noPopoverApi) throw new SyntaxError("unknown pseudo-class " + sel);
+      return sel === ":popover-open" && !!this.popped;
+    },
   });
   const doc = {
     body: { tagName: "BODY", children: [], appendChild: append },
@@ -44,7 +48,7 @@ function harness() {
   const err = { message: "Instance dropped in popErrorScope", stack: "at three.webgpu.min.js:1:1" };
   assert.equal(ui.handle("rejection", err), true);
   const card = doc.body.children[0];
-  assert.equal(card.popped, true, "the card opens as a popover");
+  if (!noPopoverApi) assert.equal(card.popped, true, "the card opens as a popover");
   calls.length = 0;
   // A browser fires toggle (capture) and, for details/dialog (which carry an
   // `open` attribute; a popover does not), the open-attribute mutation too.
@@ -83,4 +87,12 @@ test("a later popover still re-raises the card above it", () => {
   pop.showPopover(); h.calls.length = 0;
   h.open(pop, true);
   assert.deepEqual(h.calls, [["hide", "SECTION"], ["show", "SECTION"]]);
+});
+
+test("without the Popover API the card still builds and still moves into a modal", () => {
+  const h = harness({ noPopoverApi: true });
+  assert.equal(h.card.id, "gfx-recovery", "card setup did not abort on matches(':popover-open')");
+  const dialog = h.make("dialog"); h.doc.body.appendChild(dialog);
+  dialog.open = true; h.dialogs.push(dialog); h.open(dialog, true);
+  assert.equal(h.card.parentNode, dialog, "older browsers still get a card inside their modal");
 });

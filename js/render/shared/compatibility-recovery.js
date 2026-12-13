@@ -53,7 +53,8 @@ const GfxRecovery = (() => {
         if (dialogs.length) host = dialogs[dialogs.length - 1];
       }
       // A dialog open fires toggle AND the observer: raise once per opener.
-      const shown = !!(card.matches && card.matches(":popover-open"));
+      let shown = false;
+      try { shown = !!(card.matches && card.matches(":popover-open")); } catch (_) { /* no Popover API */ }
       if (shown && card.parentNode === host && (opening || null) === lastRaise) return;
       lastRaise = opening || null;
       try {
