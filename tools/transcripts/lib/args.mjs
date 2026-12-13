@@ -3,16 +3,13 @@ import { CliArgError, makeFlags } from "../../lib/cli-args.mjs";
 
 export { CliArgError };
 
-const KNOWN = [
-  "--query", "-q",
-  "--role",
-  "--type",
-  "--tool",
-  "--json",
-  "--context",
-  "--out",
-  "--help", "-h",
-];
+// One table drives both the flag reader and the path scanner, so a value flag's
+// token is never mistaken for a path (#11538 m1).
+const VALUE_FLAGS = ["--query", "-q", "--role", "--type", "--tool", "--context", "--out"];
+const KNOWN = [...VALUE_FLAGS, "--json", "--help", "-h"];
+const VALUE_SET = new Set(VALUE_FLAGS);
+// A bare "-" is a value (`--out -` = stdout); any other dash token is a flag.
+const takes = (n) => n !== undefined && (n === "-" || !n.startsWith("-"));
 
 const ROLES = new Set(["user", "assistant", "tool"]);
 const TYPES = new Set(["text", "thinking", "tool_use", "tool_result"]);
@@ -37,7 +34,7 @@ export function parseArgs(argv) {
   }
   let flags;
   try {
-    flags = makeFlags(rest, KNOWN);
+    flags = makeFlags(rest, KNOWN, { takes });
   } catch (e) {
     if (e instanceof CliArgError) return { error: e.message, paths: [], cmd };
     throw e;
@@ -45,16 +42,11 @@ export function parseArgs(argv) {
   const paths = [];
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i];
-    if (a === "--json" || a === "-h" || a === "--help") continue;
-    if (a.startsWith("--") || a === "-q") {
-      const eq = a.indexOf("=");
-      if (eq >= 0) continue;
-      // value flags consume next token unless next is another flag
-      if (a === "--json") continue;
-      const next = rest[i + 1];
-      if (next !== undefined && !next.startsWith("-")) i++;
+    if (VALUE_SET.has(a)) {
+      if (takes(rest[i + 1])) i++;
       continue;
     }
+    if (a.startsWith("--") || a === "-h") continue;
     paths.push(a);
   }
   const role = flags.has("--role") ? flags.flag("--role") : undefined;
