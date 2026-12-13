@@ -89,6 +89,22 @@ test("cold and warm pit pins preserve live store order, casting and exceptions",
   }
 });
 
+test("a corrupt stored pit plan reads AUTO (null), never stop 0 (#11568 K3)", () => {
+  const ctx = vm.createContext({ SaveMigrate: {} });
+  loadJs(ctx, "js/core/store.js");
+  const { pitPlan } = vm.runInContext("GameStore", ctx);
+  const disk = new Map();
+  const G = { store: { get: (k, d) => (disk.has(k) ? disk.get(k) : d), set: (k, v) => disk.set(k, v) },
+    track: { def: { id: "spa" } } };
+  for (const [stored, want] of [["abc", null], [NaN, null], [Infinity, null], ["", null], [{}, null], [true, null],
+    ["auto", null], [null, null], [1, 1], ["2", 2], [7, 2], [-3, 0], [1.9, 1]]) {
+    disk.set("pitPlan.spa", stored);
+    assert.equal(pitPlan.get(G), want, `stored ${JSON.stringify(stored)}`);
+  }
+  disk.delete("pitPlan.spa");
+  assert.equal(pitPlan.get(G), null, "nothing stored is AUTO");
+});
+
 test("STRATEGY after a pick: the pin is asked and written for the selected circuit, no plan from the built one", async () => {
   let planWire = null;
   const g = await createGame({ storage: { tyreWear: "real", "pitPlan.monza": 0, "pitPlan.spa": 2 }, onSandbox: (S) => {
