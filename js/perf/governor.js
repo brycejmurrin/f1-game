@@ -827,10 +827,9 @@ return {
   // §gov-43
   chaseMs: () => _chaseTarget(),
   chaseFutile: () => _chaseFutile,
-  // The configured ceiling of the resolution stage (see _resCeil). Clamped to the stage's own
-  // range; it never moves the scale by itself: the caller that lowers it also lowers the scale.
-  resCeil: () => _resCeil,
   setDprBoostWant: (n) => { _dprBoostWant = +n || 0; },
+  // The configured ceiling of the resolution stage (see _resCeil), returned. Clamped to the stage's own
+  // range; it never moves the scale by itself: the caller that lowers it also lowers the scale.
   setResCeil: (v) => { v = +v; _resCeil = v >= 0.5 && v <= 1 ? v : 1; return _resCeil; },
   // Drop any unverified SCALE step on the way in or out of manual resolution.
   // _pendingVerify holds {kind:"scale", prev} and the next evaluation would
@@ -911,7 +910,6 @@ return {
     try { if (cur - want >= 0.02 && g.setRenderScale) g.setRenderScale(want); } catch (_) { /* harness */ }
     return want;
   },
-  softwareRaceScaleChosen() { return _swRaceScale; },
   softwareGlSoftPresentDefer() {
     if (!PerfGov.softwareRaster()) return false;
     try {

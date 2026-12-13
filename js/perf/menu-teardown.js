@@ -62,9 +62,6 @@ const MenuTeardown = (function () {
     if (mask !== 0) return true;
     return pauseSheetUp();
   }
-  function teardownActive() {
-    return software() && mask !== 0;
-  }
   function quitRenderHold() {
     return software() && quitInProgress;
   }
@@ -126,7 +123,7 @@ const MenuTeardown = (function () {
 
   // pauseSheetUp stays module-local (cover/report call it); report remains the probe seam.
   return {
-    cover, teardownActive, quitRenderHold, quitReadbackDefer, garageBusyPlate, runSync, deferUi, deferQuitTail, report,
+    cover, quitRenderHold, quitReadbackDefer, garageBusyPlate, runSync, deferUi, deferQuitTail, report,
     beginQuit, endQuit,
   };
 })();

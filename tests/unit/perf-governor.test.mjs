@@ -194,7 +194,6 @@ test("software race scale is chosen once and webdriver does not resize", () => {
   assert.deepEqual(sets, []);
   assert.equal(governor.chooseSoftwareRaceScale(gfx), 1);
   assert.deepEqual(sets, [], "the second choice keeps the scale");
-  assert.equal(governor.softwareRaceScaleChosen(), 1);
   governor.init(gfx);
   governor.softwareGaragePreviewBegin(gfx);
   governor.softwareGaragePreviewEnd(gfx);
@@ -218,7 +217,8 @@ test("hardware does not choose a software race scale", () => {
   const { governor, gfx, sets } = raceScaleGov({ softwareGL: false, shed: true });
   assert.equal(governor.chooseSoftwareRaceScale(gfx), null);
   assert.deepEqual(sets, []);
-  assert.equal(governor.softwareRaceScaleChosen(), null);
+  assert.equal(governor.chooseSoftwareRaceScale(gfx), null, "hardware never latches a race scale");
+  assert.deepEqual(sets, [], "nor resizes on a second call");
 });
 
 // A fake renderer mirroring GLX.setRenderScale (js/render/glx/glx.js) EXACTLY,
@@ -532,7 +532,6 @@ test("a device that degraded RECOVERS once the frames come good again", () => {
 // on it). The resolution stage must work BELOW the ceiling exactly as it does below 1, and never above it.
 test("a configured ceiling (phone AUTO = 0.75) lets the governor cut pixels and bounds the climb back", () => {
   const g = makeGov();
-  assert.equal(g.PerfGov.resCeil(), 1, "no ceiling unless one is set");
   assert.equal(g.PerfGov.setResCeil(0.75), 0.75);
   g.setScale(0.75);                                               // scale.js lowers the scale onto the ceiling itself
   let peak = 0;
