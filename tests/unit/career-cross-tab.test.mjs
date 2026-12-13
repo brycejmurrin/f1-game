@@ -1232,7 +1232,7 @@ test("#10468: controls disabled by a busy start come back when the app regains t
   }
   screen.openSlots("title");
   const buttons = () => dom.byId("cr-left").querySelectorAll("button").concat(dom.byId("cr-right").querySelectorAll("button"))
-    .filter((n) => n.getAttribute("data-cr-act") !== "export");
+    .filter((n) => n.getAttribute("data-cr-act") !== "export" && !n.hasAttribute("data-cr-read"));   // #11601 H1: read doors stay open
   assert.ok(buttons().length > 0 && buttons().every((n) => n.disabled), "busy: every slot control is disabled");
   assert.equal(dom.byId("cr-garage").disabled, true);
   doc.fire("hidden"); aLocks.close(); await settle();
@@ -1292,6 +1292,33 @@ test("#10317: the Home Screen app's busy notice names no other tab; a browser ta
       : "Career is open in another tab. Close it, then reload this tab to play or change saves. You can still read and export your saves here.");
     if (standalone) assert.doesNotMatch(text, /\btabs?\b/i, "no other tab exists in the Home Screen app");
   }
+});
+
+// #11601 H1: the busy notice says "You can still read and export your saves here",
+// so the read-only doors (CAREER RECORD, the guide) stay enabled; writes do not.
+test("#11601: a writer-busy hub keeps #cr-history and #cr-guide enabled while write controls are disabled", async () => {
+  const original = save(0, 5000);
+  const disk = new Map([["apex26.career.driver.0", JSON.stringify(original)], ["apex26.careerSlot", JSON.stringify("driver:0")]]);
+  const locks = writerLocks(), clock = writerClock();
+  locks.client().request("apex26-career-writer", { mode: "exclusive", ifAvailable: true }, () => new Promise(() => {}));
+  const h = load({ disk, navigator: { locks: locks.client() }, document: appDocument(), AbortController, ...clock });
+  await settle(); clock.deadline(); await h.store.mirror.ready;
+  assert.equal(h.store.careerWriteStatus().reason, "writer-busy");
+  h.Career.load();
+  const { screen, dom } = careerScreen(h);
+  screen.openHub();
+  assert.ok(dom.byId("cr-writer-status"), "the busy notice is up");
+  assert.equal(dom.byId("cr-history").disabled, false, "CAREER RECORD is a read door");
+  assert.equal(dom.byId("cr-guide").disabled, false, "the guide is a read door");
+  assert.equal(dom.byId("cr-retire").disabled, true, "RETIRE writes the save");
+  assert.equal(dom.byId("cr-go").disabled, true);
+  screen.openSlots("hub");
+  const panes = () => dom.byId("cr-left").querySelectorAll("button").concat(dom.byId("cr-right").querySelectorAll("button"));
+  const guides = panes().filter((n) => /^cr-guide-(driver|myteam)$/.test(n.id));
+  assert.equal(guides.length, 2, "both mode guides are built in the panes");
+  assert.ok(guides.every((n) => !n.disabled), "the mode guides are read doors");
+  const slots = panes().filter((n) => n.className === "cr-slot-main");
+  assert.ok(slots.length > 0 && slots.every((n) => n.disabled), "slot cards still refuse while busy");
 });
 
 // #10317 M2: the boot restore skips a slot written before it finishes, so creating a

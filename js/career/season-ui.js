@@ -128,8 +128,7 @@ function create(G) {
   function buildPresets(pane) {
 
     pane.appendChild(head("PRESETS", "ss-presets-label"));
-    // balanced-row: eight chips wrap from local space (css/race-setup.css
-    // --balance-basis on #ss-presets) so REVERSE never sits alone on a line.
+    // balanced-row (css/race-setup.css --balance-basis on #ss-presets): REVERSE never sits alone on a line.
     const pre = el("div", "chip-row balanced-row");
     pre.id = "ss-presets";
     pre.setAttribute("role", "group");
@@ -140,7 +139,7 @@ function create(G) {
       b.onclick = withDraft(() => {
         const next = SeasonCal.preset(p.id);
         Object.assign(draft, next);
-        if (next.sprintIds) draft.sprintIds = next.sprintIds.slice();
+        draft.sprintIds = (next.sprintIds || sprintIds()).filter((id) => draft.trackIds.includes(id));   // #11601 H3
         tick(); build();
         say(`${p.label} — ${draft.trackIds.length} rounds`);
       });
