@@ -492,7 +492,7 @@ const RaceSettings = (function () {
       wire("rs-tyres", () => G.raceTyreWear, (v) => { G.raceTyreWear = v; });
       ersRows.forEach((row, i) => wire(row.id, () => EnergyPlan.plan()[i], (v) => {
         const p = EnergyPlan.plan(); p[i] = v;
-        if (EnergyPlan.setPlan(p)) store.set(EnergyPlan.KEY, p);
+        if (EnergyPlan.setPlan(p)) store.set("ersPlan", p);
       }));
       wire("rs-dirty", () => G.raceDirtyAir, (v) => { G.raceDirtyAir = v; });
       if ($("rs-wind") && hasWind()) wire("rs-wind", () => Wind.level(), (v) => { store.set("wind", Wind.setLevel(v)); });
