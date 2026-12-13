@@ -36,9 +36,11 @@ the rest on a `not checked:` line. Optional: a tip SHA the claims were made at.
 1. Read the cited file at the CURRENT tree (Read with an offset around the
    line, or `git show HEAD:<file>`). Never trust the claim's quote, line number
    or paraphrase: the line may have moved, been fixed, or never said that.
-2. A claim about who calls, reads or defines a named JS symbol is decided by apex-lsp (`lsp_callers` /
-   `lsp_references`; a `create(G)` instance member is asked by file+line from `lsp_symbols`, not as `Head.member`);
-   when lsp returns only in-file rows or prints PARTIAL, add one Grep of `\.member\(` and give both numbers.
+2. **LSP first, required: a claim that names a JS symbol in `js/` starts with `lsp_definition` or `lsp_references`
+   on that symbol, before any Grep.** Grep is for non-JS text only (`tools/*.mjs`, docs, HTML, CSS, JSON) and for
+   the one PARTIAL top-up below. A claim about who calls, reads or defines a named JS symbol is decided by apex-lsp
+   (`lsp_callers` / `lsp_references`; a `create(G)` instance member is asked by file+line from `lsp_symbols`, not as
+   `Head.member`); when lsp returns only in-file rows or prints PARTIAL, add one Grep of `\.member\(` and give both numbers.
    If the line moved, locate a named JS symbol through `code-nav` / apex-lsp
    (Bash fallback: `node tools/mcp/lsp-mcp.mjs`); text fragments use search,
    `git log -L` or
@@ -86,6 +88,9 @@ refuted: 1/5 stale: 0/5
 tools used: lsp 5 · grep 2 · read 6   (calls you made; your own counts; the evidence rule: `.claude/agents/README.md` §LSP-first)
 ```
 
+The verdict cell is exactly one of four words: CONFIRMED, STALE, REFUTED, NEEDS-BROWSER (UNREAD only for a
+denied or unreadable item). No PARTIAL or other word: a partly true claim is REFUTED, with the true part in
+`evidence:`. Every cite is repo-relative (`js/ui/dom.js:149`), never an absolute or home-dir path.
 N is the number of rows you decided. If the parent asks for a report file,
 return the full table inline in your final message instead: you have no Write
 tool, and the parent saves it. When the caller also passes a structured-output

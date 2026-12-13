@@ -144,6 +144,9 @@ Run one simple command per Bash call (no `&&`, `|`, `;`, `$()` or `git -C`) so a
 
 ## Filled example — the shape the contract hook accepts
 
+Last three lines, always: `covered:`, `not covered:` and `tools used:` close every report, `FINDING none` included
+(`measured:` sits just above them); the contract hook refuses a report missing any of them.
+
 A complete report, filled (cites and counts are illustrative; yours are the `path:line` you read and your own call counts):
 
 ```

@@ -894,3 +894,14 @@ test("each reporter card ends with a filled example report the subagent-contract
     assert.equal(r.stdout.trim(), "", `${name}: hook refused its own card's example: ${r.stdout}`);
   }
 });
+
+// #11570: finding-verifier used apex-lsp on 0 of 316 calls and both reporter cards drew contract rejections.
+test("finding-verifier is LSP-first on js/ symbols and its verdict is one of four words; code-hunter names its closing lines (#11570)", () => {
+  const fv = read(".claude/agents/finding-verifier.md").replace(/\s+/g, " ");
+  assert.match(fv, /LSP first, required: a claim that names a JS symbol in `js\/` starts with `lsp_definition` or `lsp_references` on that symbol, before any Grep\.\*\* Grep is for non-JS text only/, "F1");
+  assert.match(fv, /The verdict cell is exactly one of four words: CONFIRMED, STALE, REFUTED, NEEDS-BROWSER .*a partly true claim is REFUTED, with the true part in `evidence:`\. Every cite is repo-relative/, "F2");
+  const ch = read(".claude/agents/code-hunter.md");
+  const ex = ch.indexOf("## Filled example");
+  const last3 = ch.indexOf("Last three lines, always: `covered:`, `not covered:` and `tools used:`");
+  assert.ok(last3 > ex && last3 < ch.indexOf("```", ex), "F3: the last-three-lines sentence sits directly above code-hunter's filled example");
+});
