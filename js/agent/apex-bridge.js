@@ -1342,17 +1342,28 @@ const ApexBridge = (function () {
   }
 
   // The owner's apex-cmd comments created at or after `cutoff` (ISO, server time) that are not in `seen`, oldest first.
-  function pickCommands(comments, cutoff, seen) {
+  // `floor` (optional, the poll window's `since`): a comment created before it that comes back EDITED is skipped, because
+  // pruneSeen may have dropped its id (#11749 D3); an unedited one never returns past the window.
+  function pickCommands(comments, cutoff, seen, floor) {
     const out = [];
     for (const c of comments || []) {
       if (!c || seen.has(c.id) || c.author_association !== "OWNER" || !(c.created_at >= cutoff)) continue;
+      if (floor && c.created_at < floor && c.updated_at && c.updated_at > c.created_at) continue;
       const m = CMD_RE.exec(c.body || "");
       if (!m) continue;
       let msg;
       try { msg = JSON.parse(m[1]); } catch (e) { msg = { cmd: null, parseError: e.message }; }
-      out.push({ id: c.id, msg });
+      out.push({ id: c.id, at: c.created_at, msg });
     }
     return out;
+  }
+
+  // #11749 D3: `seen` (id -> created_at) keeps only ids that can still come back unedited: one created before the
+  // window (`since`) and absent from the page just read has updated_at below the window, so it is never listed again.
+  function pruneSeen(run, page) {
+    const listed = new Set();
+    for (const c of page || []) if (c) listed.add(c.id);
+    for (const [id, at] of run.seen) if (!(at >= run.since) && !listed.has(id)) run.seen.delete(id);
   }
 
   // `path` is under this issue; `o.repoPath` is under the repo (a comment edit). `o.run`: a run that just ended.
@@ -1414,7 +1425,7 @@ const ApexBridge = (function () {
     // more and `seen` drops it.
     let newest = run.since;
     for (const c of page || []) if (c && c.created_at > newest) newest = c.created_at;
-    const cmds = pickCommands(page, run.cutoff, run.seen);
+    const cmds = pickCommands(page, run.cutoff, run.seen, run.since);
     if (cmds.length && Date.now() - run.leaseAt >= LEASE_MS) await readLease(run);
     if (_run !== run) return -1;   // stopped or relinked during the lease read
     if (!cmds.length) run.leaseFails = 0;   // the waiting commands are gone: a later one starts its own count
@@ -1430,10 +1441,11 @@ const ApexBridge = (function () {
       run.leaseFails = 0;
       say("could not read the driver lease " + n + " times; " + cmds.length + " command(s) answered lease-unreadable");
       for (const c of cmds) {
-        run.seen.add(c.id);
+        run.seen.set(c.id, c.at);
         track(run, reply(run, { re: c.id, cmd: c.msg && c.msg.cmd, ok: false, error: "lease-unreadable", tries: n }));
       }
       run.since = newest;
+      pruneSeen(run, page);
       return 0;
     }
     for (const c of cmds) {
@@ -1442,7 +1454,7 @@ const ApexBridge = (function () {
     }
     // Only once every command on the page is dispatched (seen + started or queued): a stop() mid-page leaves the window
     // where it was. A reply that fails to post waits in run.outbox (bounded: see reply).
-    if (_run === run) run.since = newest;
+    if (_run === run) { run.since = newest; pruneSeen(run, page); }
     return cmds.length;
   }
 
@@ -1469,7 +1481,7 @@ const ApexBridge = (function () {
     return CALL_READ[a.method](Array.isArray(a.args) ? a.args : []);
   }
   function dispatch(run, c) {
-    run.seen.add(c.id);
+    run.seen.set(c.id, c.at);
     const refused = notDriver(run.lease, c.msg, Date.now());
     if (refused) {
       run.last = { id: c.id, cmd: c.msg && c.msg.cmd, busy: false, refused: refused.error };   // the status comment shows it
@@ -1687,7 +1699,7 @@ const ApexBridge = (function () {
 
   async function start(issue, tok) {
     if (_run) return false;
-    const run = _run = { issue, token: tok, cutoff: null, since: null, etag: null, seen: new Set(), served: 0, backoff: 0, timer: null, state: "connecting",
+    const run = _run = { issue, token: tok, cutoff: null, since: null, etag: null, seen: new Map(), served: 0, backoff: 0, timer: null, state: "connecting",
       lastRes: { status: 200, headers: null }, errors: 0, activeAt: 0, poll: null, pollWhy: null, hiddenArm: false,   // POLLING
       queue: [], acting: null, running: 0, inflight: new Set(), outbox: [], dropped: 0,   // CONCURRENCY
       lease: null, leaseAt: 0, leaseKnown: false, leaseFails: 0,   // DRIVER LEASE
@@ -1848,11 +1860,11 @@ const ApexBridge = (function () {
   }
 
   boot();
-  return { V, REPO, CALL_DENY, CALL_DENY_PREFIX, callAllowed, TAP_DENY, SET_KEY_DENY, CMDS, issueOf, handle, pickCommands, pollOnce, start, stop, boot, frames, facts, display, geom, tokenShape,
+  return { V, callAllowed, TAP_DENY, SET_KEY_DENY, CMDS, issueOf, handle, pickCommands, pollOnce, start, stop, boot, frames, facts, geom, tokenShape,
     status: () => (_run ? postStatus(_run) : Promise.resolve(null)), statusDue: () => (_run ? _run.statusDue : 0), BATCH_MAX, CMD_MS,
     CALL_READ, isRead, leaseOf, notDriver, LEASE_TRIES, PLANS, PLAN_STEPS_MAX, planSteps, drain, OUTBOX_TRIES, OUTBOX_MAX,
-    outbox: () => (_run ? _run.outbox.length : 0), backoff: () => (_run ? _run.backoff : 0),
-    pollDelay, snapEncode, SNAP_MAX, POLL_MS, POLL_BUSY_MS, HIDDEN_POLL_MS, REQ_MS, BUSY_TAIL_MS, RATE_LOW, RATE_FLOOR, RATE_MAX_WAIT_MS,
+    outbox: () => (_run ? _run.outbox.length : 0), seen: () => (_run ? _run.seen.size : 0), backoff: () => (_run ? _run.backoff : 0),
+    pollDelay, snapEncode, SNAP_MAX, POLL_MS, POLL_BUSY_MS, HIDDEN_POLL_MS, REQ_MS, BUSY_TAIL_MS, RATE_LOW, RATE_MAX_WAIT_MS,
     pollPlan: () => (_run ? pollPlan(_run, Date.now()) : null),
     active: () => !!_run };
 })();

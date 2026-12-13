@@ -46,9 +46,6 @@ function settled(promise, out) {
     }, rej),
   });
 }
-// The four audio hooks share one precondition. `null` when GameAudio is there,
-// so each hook reads `return noAudio() || <the real answer>` rather than
-// repeating a three-line guard four times.
 // openf1()/jolpica() — F1API.request: the Data Hub's queued, 15 s-timed, retried GET with caching
 // off, so a console probe cannot bypass the rate-limit queue. api.js is LAZY_DATA — hence the refusal.
 function apiHook(base, path, fix) {
@@ -59,6 +56,9 @@ function apiHook(base, path, fix) {
   return F1API.request(base + path, 0, { cache: false });
 }
 
+// The four audio hooks share one precondition. `null` when GameAudio is there,
+// so each hook reads `return noAudio() || <the real answer>` rather than
+// repeating a three-line guard four times.
 // The eager title stub (js/audio/stub.js, `_stub: true`) counts as not loaded: it has no
 // profiles()/voices()/tune(), so a hook reading them threw at the title.
 const noAudio = () => (typeof GameAudio === "undefined" || GameAudio._stub
@@ -236,7 +236,7 @@ const api = {
     if (!finiteOrNil(frac) || !finiteOrNil(speed) || !finiteOrNil(lateral)) return false;
     IncidentSim.release(G.player);
     const sNew = wrapS(fracToProg(frac));
-    // prog is CUMULATIVE (lap*total + s, negative on the grid) — shift it by the
+    // prog is CUMULATIVE ((lap-1)*total + s, negative on the grid) — shift it by the
     // arc delta rather than assigning the raw fraction, which erased whole laps
     // from the ranked order on a mid-race jump (measured: lap 1, 5930 → 2889).
     G.player.prog += sNew - G.player.s;
@@ -342,17 +342,17 @@ const api = {
     // trusting it. By rec.i alone a replay hands cars each other's positions and
     // can drop a rival ON the player, which from an onboard cam reads as a
     // rendering fault. Match identity instead: the player by isPlayer, the rest
-    // by index CONFIRMED against team; skip and count the rest.
+    // by index CONFIRMED against team, never onto the player; skip and count the rest (non-objects too).
     let placed = 0, skipped = 0;
     if (Array.isArray(o.cars)) for (const rec of o.cars) {
-      const c = (rec.me && (G.cars || []).find((k) => k.isPlayer)) || G.cars[rec.i];
-      if (!c || (rec.team && c.team && c.team.id !== rec.team)) { skipped++; continue; }
+      const c = rec && typeof rec === "object" && (rec.me ? (G.cars || []).find((k) => k.isPlayer) : (G.cars || [])[rec.i]);
+      if (!c || (!rec.me && c.isPlayer) || (rec.team && c.team && c.team.id !== rec.team)) { skipped++; continue; }
       c.s = wrapS(rec.s); c.x = rec.x; c.prog = rec.prog; c.speed = rec.speed;
       placed++;
     }
     // The player's world position is derived from s/x, so re-anchor through the
     // same path park() uses rather than trusting stale px/pz.
-    const me = (o.cars || []).find((r) => r.me);
+    const me = Array.isArray(o.cars) ? o.cars.find((r) => r && r.me) : null;
     if (me && G.track.total) api.jump(me.s / G.track.total, me.speed, me.x, { keepLap: true });   // a re-anchor, not a teleport
     if (G.player) { G.agentCtl.freeze(true); snapGameCam(); }
     return { restored: true, cars: placed, skipped, cam: o.cam && o.cam.mode,
@@ -2079,14 +2079,6 @@ const api = {
     return Log.records(filter);
   },
 
-  // audio() — the engine voice, the player tune and the layer switches in one
-  // read. `debug` is GameAudio.probe.debug()'s existing bundle; the rest is the tuner
-  // surface (js/audio/engine.js), which had no hook at all before it had a UI.
-  //
-  //   __apex.audio()                          // { profile, voice, tune, layers, … }
-  //   __apex.audioTune({ pitch: 1.1 })        // clamped into range, returns the tune
-  //   __apex.audioProfile("cockpit")          // returns the profile actually set
-  //   __apex.audioLayer("wind", false)        // returns the layer map
   // hudSecFlash() — the HUD's sector-flash state (js/ui/hud.js GameHud.secFlash(): the _secFlash timers, the
   // last flashed sector and raceT), read-only. Tells "flashSector() never ran" from "ran but never painted".
   // { ok:false, error:"no_seam" } until GameHud exposes it.
@@ -2096,6 +2088,14 @@ const api = {
     }
     return GameHud.secFlash();
   },
+  // audio() — the engine voice, the player tune and the layer switches in one
+  // read. `debug` is GameAudio.probe.debug()'s existing bundle; the rest is the tuner
+  // surface (js/audio/engine.js), which had no hook at all before it had a UI.
+  //
+  //   __apex.audio()                          // { profile, voice, tune, layers, … }
+  //   __apex.audioTune({ pitch: 1.1 })        // clamped into range, returns the tune
+  //   __apex.audioProfile("cockpit")          // returns the profile actually set
+  //   __apex.audioLayer("wind", false)        // returns the layer map
   audio() {
     return noAudio() || { ok: true, profile: GameAudio.profile(), profiles: GameAudio.profiles(),
       voice: GameAudio.voiceName(), voices: GameAudio.voices(),
