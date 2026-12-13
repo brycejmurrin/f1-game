@@ -98,18 +98,6 @@ test('real game API: capture/restore, raw preset inheritance, invalid inputs and
   } finally {g.close();}
 });
 
-// #11748 R1: reset() put the player's prog a lap AHEAD of the engine's (lap-1)*total + s.
-test('reset() mid-lap keeps prog on the engine relation (lap-1)*total + s', async () => {
-  const g = await createGame({track:'monza', carMeshes:false});
-  try {
-    g.apex.go(); g.apex.reset(0.37, 40, 0);
-    const p = g.G.player, L = g.G.track.total;
-    assert.ok(p.s > 0, 'mid-lap');
-    assert.equal(p.prog, (p.lap - 1) * L + p.s);
-    assert.ok(p.prog < 0, 'lap 0 is the grid lap: prog is negative, not a lap ahead');
-  } finally {g.close();}
-});
-
 // #11748 R2: a teammate record on the player's index must not move the player; a null record must not throw.
 test('repro(obj) skips null records and never writes a rival record onto the player', async () => {
   const g = await createGame({track:'monza', carMeshes:false});

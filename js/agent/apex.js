@@ -1969,8 +1969,8 @@ const api = {
     G.cmd.setState("race", "agent-reset"); G.raceT = 0;
     resetStartLights(true);
     G.lightsLit = 0;   // the DOM alone leaves the counter at 5 — see the façade
-    G.player.s     = wrapS(fracToProg(frac));
-    G.player.prog  = G.player.s - G.track.total;   // engine relation (lap-1)*total + s at lap 0 (designer.js too)
+    G.player.prog  = fracToProg(frac);   // keep s and prog coupled
+    G.player.s     = wrapS(G.player.prog);
     G.player.speed = speed != null ? speed : 0;
     G.player.x     = x     != null ? x     : 0;
     G.player.xVis  = G.player.x;
