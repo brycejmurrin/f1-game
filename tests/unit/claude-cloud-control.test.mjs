@@ -1,4 +1,5 @@
 // A signed-out profile is profile_auth_required, not cloud_control_error (#11518 m1): the exit is checked before the parse.
+import "../helpers/git-fixture-env.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
