@@ -50,6 +50,8 @@ var RaceRadio = (function () {
   const EVAL_S = 0.5;           // state rules are re-checked this often
   const SETTLE_S = 10;          // no gap talk in the opening seconds: the field is still sorting itself out
   const POS_HOLD_S = 8;         // a position call waits this long after the last one, then says the net change
+  const RETRY_S = 0.25;         // a card announce() refused retries this often, not every tick (#11721)
+  const REPASS_TV_S = 120;      // a TV "returns the favour" needs the reverse pass this recent (#11721)
   const TV_CAMS = Object.freeze(["heli", "side", "cinematic", "low", "overhead"]);
   // THE CORNER RULE. Braking, or leaning on the tyres through a corner, is
   // where the driver has no attention to spare: below tier 5 the line waits for
@@ -121,6 +123,7 @@ var RaceRadio = (function () {
     const queue = { eng: new Map(), tv: new Map() };
     const log = [], drops = [];
     const refused = new WeakSet();   // queue entries whose announce-refused row is already logged (#9438)
+    const retryAt = new WeakMap();   // queue entry -> t of its next announce attempt after a refusal (#11721)
     function drop(c, reason) {
       if (drops.length > 200) drops.shift();
       drops.push({ t: +t.toFixed(1), ch: c.ch, id: c.id, reason });
@@ -131,7 +134,7 @@ var RaceRadio = (function () {
         said: new Map(),          // rule/cooldown key -> t last said
         once: new Set(),          // once-per-race keys
         passedBy: new Map(),      // car -> t it passed the player
-        tvPairs: new Set(),       // "a>b" passes already told on TV
+        tvPairs: new Map(),       // "a>b" pass told on TV -> t it happened (a re-pass must be recent, #11721)
         charged: new Set(),       // cars already called "on a charge"
         laps: [],                 // the player's recent valid lap times
         defending: null,          // the car the last defend call named
@@ -177,20 +180,22 @@ var RaceRadio = (function () {
      *  waited behind others and would otherwise be read out stale. */
     const samePos = (pos, and) => () => { const g = f2(); return (g.rawPos || g.pos) === pos && (!and || and()); };
 
-    /** Offer a line. `c` = { id, ch, tier, chat, key, vars, ttl, cd, cdKey, once, still, onSaid, hold } */
+    /** Offer a line. `c` = { id, ch, tier, chat, key, vars, ttl, cd, cdKey, once, still, onSaid, hold }.
+     *  Returns true when the line was queued (false: chat level, once or cooldown refused it). */
     function offer(c) {
       if (c.driving) {
         const still = c.still;
         c.still = () => { const f = f2(); return f.started && !f.finished && !f.retired && !f.pitting
           && f.caution === LV.GREEN && (!still || still()); };
       }
-      if (c.ch === "eng" && (c.chat || 2) > lvl()) return;
+      if (c.ch === "eng" && (c.chat || 2) > lvl()) return false;
       const cdKey = c.cdKey || c.id;
-      if (c.once && m.once.has(c.once)) return;
-      if (c.cd && !cool(cdKey, c.cd)) return;
+      if (c.once && m.once.has(c.once)) return false;
+      if (c.cd && !cool(cdKey, c.cd)) return false;
       c.cdKey = cdKey;
       c.born = t; c.exp = t + (c.ttl || 6);
       queue[c.ch].set(c.id, c);
+      return true;
     }
 
     function best(ch) {
@@ -201,7 +206,9 @@ var RaceRadio = (function () {
         if (c.hold && m.said.has(c.cdKey) && t - m.said.get(c.cdKey) < c.hold) continue;   // waits, is not dropped
         if (!out || c.tier > out.tier || (c.tier === out.tier && c.born > out.born)) out = c;
       }
-      return out;
+      // Refused by announce: the card retries at its own pace, not every tick, and
+      // nothing lower jumps it while it waits (#11721).
+      return out && retryAt.get(out) > t ? null : out;
     }
 
     function speak(c, kind) {
@@ -220,6 +227,7 @@ var RaceRadio = (function () {
       if (!G.announce(text, durFor(text, kind), kind, valid)) {
         if (c.ch === "eng" || c.tier >= 5) {
           if (!refused.has(c)) { refused.add(c); drop(c, "announce-refused"); }   // once per queued line; the retry stays
+          retryAt.set(c, t + RETRY_S);   // a refusal re-runs pick/durFor/valid; never every tick (#11721)
           return false;
         }
         drop(c, "announce-refused");
@@ -335,8 +343,8 @@ var RaceRadio = (function () {
             if (n >= 2) { offer(Object.assign(base, { key: "eng.gainMany", vars: { pos: e.pos, n } })); break; }
             if (!passed || inPits(passed)) break;       // a stop ahead is not a move
             const back = m.passedBy.has(passed) && t - m.passedBy.get(passed) < 300;
-            offer(Object.assign(base, { key: back ? "eng.repass" : "eng.gain", vars: { pos: e.pos, passed: S(passed) } }));
-            if (back) m.passedBy.delete(passed);
+            // Forget the swap only once the repass line is queued: a refused offer keeps it (#11721).
+            if (offer(Object.assign(base, { key: back ? "eng.repass" : "eng.gain", vars: { pos: e.pos, passed: S(passed) } })) && back) m.passedBy.delete(passed);
           } else {
             const by = f.ahead;
             if (by && !inPits(by)) m.passedBy.set(by, t);
@@ -475,8 +483,9 @@ var RaceRadio = (function () {
           offer({ id: "start", ch: "tv", tier: 4, once: "tvStart", key: "tv.start", vars: { leader: S(e.leader) }, ttl: 6 });
           break;
         case "pass": {
-          const pairKey = S(e.a) + ">" + S(e.b), back = m.tvPairs.has(S(e.b) + ">" + S(e.a));
-          m.tvPairs.add(pairKey);
+          // "Returns the favour" only for a recent reverse pass, not one 20 minutes ago (#11721).
+          const prev = m.tvPairs.get(S(e.b) + ">" + S(e.a)), back = prev != null && t >= prev && t - prev < REPASS_TV_S;
+          m.tvPairs.set(S(e.a) + ">" + S(e.b), t);
           // Under a safety car or VSC a place changing is a pit stop, a
           // retirement or a car waved through, never a "great move".
           if (f.caution >= LV.VSC) break;
