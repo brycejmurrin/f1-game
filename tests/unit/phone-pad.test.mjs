@@ -4181,6 +4181,43 @@ test("#7709: a re-hello with a restarted phone clock re-seeds the base delay; na
   assert.deepEqual(delivered, ["navDown", "navDown"], "an edge after the re-hello is measured against the new clock");
 });
 
+test("#11700 R9: a repeat hello delayed by a stall cannot inflate the base delay; a 2 s old edge still expires", () => {
+  const delivered = [];
+  let receive;
+  const transport = { status: "open", onMessage(f) { receive = f; }, onOpen() {}, onClose() {}, send: () => true, pump: () => 0, close() {} };
+  const clock = { t: 1000 };
+  const input = { remoteSample() { return true; }, remoteEvent(k) { delivered.push(k); }, remoteLost() {}, setRemoteHaptics() {} };
+  const link = PhonePad.link(transport, { input, pump: false, now: () => clock.t, doc: null });
+  const hello = (at) => receive(NetTransport.EVENT, PhonePadCodec.encodeHello("pad", false, true, undefined, true, true, undefined, at));
+  // The phone's clock reads the host's + 4000 ms, so a stamp is (host send time + 4000).
+  hello(1000 + 4000);                           // sent at host 1000, arrives at once: base -4000
+  clock.t = 4000;
+  hello(2000 + 4000);                           // the repeat hello, sent at host 2000, arrives 2 s late
+  clock.t = 4005;
+  receive(NetTransport.EVENT, PhonePadCodec.encodeEvent("shiftUp", 2005 + 4000));   // queued behind it: 2 s old
+  assert.deepEqual(delivered, [], "the 2 s old edge is measured against the first hello's base and expires");
+  assert.equal(link.stats().expired, 1);
+  receive(NetTransport.EVENT, PhonePadCodec.encodeEvent("shiftUp", 4005 + 4000));
+  assert.deepEqual(delivered, ["shiftUp"], "a fresh edge still lands");
+});
+
+test("#11700 R10: hudSeq advances only with a HUD packet that went out, so the echoed sequence is contiguous", () => {
+  const sent = [];
+  let receive;
+  const transport = { status: "open", onMessage(f) { receive = f; }, onOpen() {}, onClose() {},
+    send: (ch, data) => { if (ch === NetTransport.STATE) sent.push(data); return true; }, pump: () => 0, close() {} };
+  const clock = { t: 0 };
+  const huds = [null, { gear: 3, kmh: 120, surface: "drive" }, null, null, { gear: 4, kmh: 150, surface: "drive" }, { gear: 5, kmh: 180, surface: "drive" }];
+  let i = 0;
+  const input = { remoteSample() { return true; }, remoteEvent() {}, remoteLost() {}, setRemoteHaptics() {}, remoteDriveGeneration: () => 1 };
+  const link = PhonePad.link(transport, { input, pump: false, now: () => clock.t, doc: null, hud: () => huds[i++] });
+  receive(NetTransport.EVENT, PhonePadCodec.encodeHello("pad", false, true, undefined, true, true, true, clock.t));
+  for (let k = 0; k < huds.length; k++) { clock.t += 1000; link.pump(); }
+  const seqs = sent.filter((d) => d.startsWith("[\"H\"")).map((d) => JSON.parse(d)[16]);
+  assert.equal(seqs.length, 3, "three real dashes went out");
+  assert.deepEqual(seqs, [seqs[0], seqs[0] + 1, seqs[0] + 2], `the echoed hudSeq values are contiguous (got ${seqs})`);
+});
+
 test("#7709: an edge from a phone that stamps no time is never aged", () => {
   const delivered = [];
   let receive;
