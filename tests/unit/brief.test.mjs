@@ -471,6 +471,10 @@ test("roles per Claude account: explicit key, APEX_ACCOUNT, APEX_ORCH_ENV match,
   assert.deepEqual(pickAccount(j, { env: { APEX_ACCOUNT: b, APEX_ORCH_ENV: j.accounts[a].roles.orchestrator.id } }), { key: b, why: "APEX_ACCOUNT" });
   assert.deepEqual(pickAccount(j, { env: { APEX_ORCH_ENV: j.accounts[b].roles.orchestrator.id } }), { key: b, why: "APEX_ORCH_ENV" });
   assert.deepEqual(pickAccount(j, { env: { APEX_ORCH_ENV: FAKE_ID } }), { key: j.default, why: "default" });
+  // #11616 m1: a worker env's own id picks its account, and a blank or padded APEX_ACCOUNT never misroutes.
+  for (const k of keys) assert.deepEqual(pickAccount(j, { env: { APEX_ORCH_ENV: j.accounts[k].roles.worker.id } }), { key: k, why: "APEX_ORCH_ENV" }, `${k} worker id`);
+  assert.deepEqual(pickAccount(j, { env: { APEX_ACCOUNT: "  ", APEX_ORCH_ENV: j.accounts[b].roles.worker.id } }), { key: b, why: "APEX_ORCH_ENV" }, "a blank APEX_ACCOUNT falls through");
+  assert.deepEqual(pickAccount(j, { env: { APEX_ACCOUNT: ` ${b}\n` } }), { key: b, why: "APEX_ACCOUNT" }, "a padded APEX_ACCOUNT is trimmed");
   assert.throws(() => pickAccount(j, { account: "nobody", env: {} }), /not in tests\/data\/fleet-roles.json/);
   assert.equal(pickAccount({ roles: {} }, { env: {} }), null, "a flat file has no accounts");
   assert.equal(loadRoles(undefined, { account: b, env: {} }).worker.id, j.accounts[b].roles.worker.id);
@@ -737,6 +741,43 @@ test("#10511 H5-7: a Board over the page cap reads its newest pages and warns, n
   const out = [];
   assert.equal(main(["orchestrator"], { api, log: (l) => out.push(l) }), 0);
   assert.deepEqual([out[0], out.at(-1)], ["session_newest1", `warning: ${r.warning}`]);
+});
+
+test("#11616 m2: a Board page that errors once, or a Board that grows mid-read, still resolves the rotation block", () => {
+  const block = fullBlock("session_rot1", "2026-12-12T08:57:40Z");
+  let count = 1000;
+  const comment = (id) => ({ id, body: id === 1000 ? block : "chat", user: { login: "brycejmurrin" } });
+  const page = (p) => Array.from({ length: Math.max(0, Math.min(100, count - (p - 1) * 100)) }, (_, i) => comment((p - 1) * 100 + i + 1));
+  let calls = [], failPage10 = 1, grow = 0;
+  const api = (p) => {
+    calls.push(p);
+    const m = /page=(\d+)$/.exec(p);
+    if (!m) return { json: { comments: count } };
+    if (m[1] === "10" && failPage10-- > 0) return { error: "HTTP 502 page 10" };
+    if (m[1] === "10" && grow-- > 0) count++;
+    return { json: page(Number(m[1])) };
+  };
+  let r = fetchBoardTexts({ api });
+  assert.equal(r.error, undefined, "one failed page is asked again");
+  assert.equal(r.texts.at(-1), block);
+  assert.equal(calls.filter((c) => c.endsWith("page=10")).length, 2);
+  const out = [];
+  failPage10 = 1;
+  assert.equal(main(["send", "orchestrator", "probe"], { api, log: (l) => out.push(l), env: {} }), 0, out.join("\n"));
+  assert.equal(out[0], "session_rot1", "send resolves past the page error");
+  // A comment posted while page 10 is read: the page reads one long, the whole read starts over and resolves.
+  count = 999; calls = []; failPage10 = 0; grow = 1;
+  r = fetchBoardTexts({ api });
+  assert.equal(r.error, undefined, "an outgrown read is re-read");
+  assert.equal(r.texts.length, 1000);
+  assert.equal(calls.filter((c) => c === `issues/${ORCH_ISSUE}`).length, 3, "count, (outgrown), count, count-after");
+  // A page that errors twice is final: no third whole read; a Board that never stops growing gives up after 3 reads.
+  calls = []; failPage10 = 2;
+  assert.equal(fetchBoardTexts({ api }).error, "Board comment page 10: HTTP 502 page 10");
+  assert.equal(calls.filter((c) => c.endsWith("page=10")).length, 2);
+  calls = []; failPage10 = 0; grow = 99;
+  assert.equal(fetchBoardTexts({ api }).error, "incomplete Board comment page 11", "the third read's error is returned");
+  assert.equal(calls.filter((c) => c.endsWith("&page=1")).length, 3, "three whole reads, then the error");
 });
 
 test("rotation block: lineage and watch parse; a real 2026-12-01 block with notes keeps its trigger ids; depth 6 renders the fresh-root Needs line", () => {
