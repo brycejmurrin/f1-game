@@ -423,9 +423,12 @@ const PhoneRecorder = (function () {
         : (have ? "saved run: " + r.count() + " samples" : "idle — nothing runs until you tap RECORD");
     }
   }
+  // One timer for the flash: a second flash restarts the 4 s hold instead of being wiped by the first one's timer.
+  let _flashTimer = 0;
   function flash(msg) {
     setStatus(msg); _ui.status.dataset.msg = "1";
-    setTimeout(() => { if (_ui) { delete _ui.status.dataset.msg; paintUI(); } }, 4000);
+    if (_flashTimer) clearTimeout(_flashTimer);
+    _flashTimer = setTimeout(() => { _flashTimer = 0; if (_ui) { delete _ui.status.dataset.msg; paintUI(); } }, 4000);
   }
 
   function onRecord(quick) {

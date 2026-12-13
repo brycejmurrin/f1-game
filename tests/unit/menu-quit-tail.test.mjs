@@ -194,12 +194,12 @@ test("MenuTeardown: QUIT is the only bit, and its 180 s guard clears the cover",
   assert.deepEqual(Object.keys(MT).filter((k) => /GarageClose/.test(k)), [], "no *GarageClose export");
   assert.match(src, /function arm\(\) \{/, "arm takes no bit argument");
   assert.doesNotMatch(src, /const GARAGE\b/, "no GARAGE bit");
+  assert.equal(MT.teardownActive, undefined, "teardownActive is not exported (#11695)");
   MT.beginQuit();
-  assert.equal(MT.teardownActive(), true);
+  assert.notEqual(MT.report().mask, 0, "a quit arms the teardown mask");
   const guard = timers.at(-1);
   assert.equal(guard.ms, 180000);
   guard.fn();   // a quit whose endQuit never ran: the safety releases it
-  assert.equal(MT.teardownActive(), false);
   assert.equal(MT.report().mask, 0);
 });
 

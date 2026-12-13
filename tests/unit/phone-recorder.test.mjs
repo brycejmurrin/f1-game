@@ -363,3 +363,47 @@ test("cadence median: an even window takes the upper-middle delta (#9200)", () =
   assert.equal(c.medianMs, 20, "upper-middle of 60×10 and 60×20 (the mean would be 15)");
   assert.equal(c.hz, 50);
 });
+
+// #11695: a second flash keeps its own 4 s hold; the first flash's timer must not wipe it.
+test("a second status flash is not wiped by the first flash's timer", () => {
+  let now = 0, seq = 0;
+  const timers = new Map();
+  const setT = (fn, ms) => { timers.set(++seq, { fn, at: now + ms }); return seq; };
+  const clearT = (id) => { timers.delete(id); };
+  const advance = (ms) => {
+    const end = now + ms;
+    for (;;) {
+      const due = [...timers].filter(([, t]) => t.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
+      if (!due) break;
+      timers.delete(due[0]); now = due[1].at; due[1].fn();
+    }
+    now = end;
+  };
+  const el = (tag) => ({
+    tagName: tag, style: {}, dataset: {}, children: [], textContent: "", disabled: false,
+    setAttribute(k, v) { if (k === "role") this.role = v; }, addEventListener(type, fn) { if (type === "click") this.click = () => fn({ stopPropagation() {} }); },
+    appendChild(c) { this.children.push(c); return c; },
+  });
+  const byId = new Map(), host = el("div");
+  const document = {
+    body: el("body"),
+    getElementById: (id) => byId.get(id) || null,
+    querySelector: (sel) => (sel === "#pm-metrics-details .pm-metrics-sub-body" ? host : null),
+    createElement: (tag) => { const e = el(tag); return new Proxy(e, { set(t, k, v) { t[k] = v; if (k === "id") byId.set(v, t); return true; } }); },
+    addEventListener() {},
+  };
+  const PR = load({
+    setTimeout: setT, clearTimeout: clearT, document, Dom: { paintPressed() {} },
+    performance: { now: () => now }, localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+  });
+  assert.equal(PR.mount(), true);
+  const rec = byId.get("pm-phonerec-rec"), status = host.children[0].children.find((c) => c.role === "status");
+  rec.click();                                   // flash A: "recording — …"
+  assert.equal(status.dataset.msg, "1");
+  advance(3000);
+  rec.click();                                   // flash B: "stopped · …"
+  advance(1500);                                 // past flash A's 4 s, inside flash B's
+  assert.equal(status.dataset.msg, "1", "flash B is still held");
+  advance(3000);                                 // past flash B's 4 s
+  assert.equal(status.dataset.msg, undefined, "flash B releases after its own 4 s");
+});
