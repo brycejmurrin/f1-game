@@ -29,8 +29,11 @@ const OverlayRender = (function () {
     const lin = rgb.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
     return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
   }
+  // An unparsable colour (a name, hsl(), "") has no luminance: report 1:1, never throw.
   function contrast(a, b) {
-    const la = luminance(rgbOf(a)), lb = luminance(rgbOf(b));
+    const ra = rgbOf(a), rb = rgbOf(b);
+    if (!ra || !rb) return 1;
+    const la = luminance(ra), lb = luminance(rb);
     return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
   }
   // THE TEAM PLATE: the position number sits on the team colour, in whichever ink

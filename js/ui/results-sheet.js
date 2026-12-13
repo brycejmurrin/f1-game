@@ -310,7 +310,7 @@ function badgeCard(ids) {
   const card = document.createElement("div"); card.className = "res-personal";
   card.setAttribute("data-say", "");
   const heading = document.createElement("strong"); heading.textContent = ids.length > 1 ? tr("results.badgesUnlocked", null, "BADGES UNLOCKED") : tr("results.badgeUnlocked", null, "BADGE UNLOCKED");
-  const detail = document.createElement("span"); detail.textContent = ids.map(Badges.labelOf).join(" · ");
+  const detail = document.createElement("span"); detail.textContent = ids.map(dep.Badges.labelOf).join(" · ");
   card.append(heading, detail);
   return card;
 }
