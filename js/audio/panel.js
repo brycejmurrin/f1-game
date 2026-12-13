@@ -333,10 +333,12 @@ var AudioPanel = (() => {
       paintAudioFolds();
     }
 
+    // Every track failed to load (an installed app offline streams nothing: sw.js leaves music Range requests to
+    // the network): no track is playing, so the card must not name one (#5584). One reading for the card and PLAY.
+    function musicStalled() { return !!(G.musicEnabled && G.soundOn && GameAudio.musicStalled && GameAudio.musicStalled()); }
+
     function syncNowPlaying(pauseOnly = false) {
-      // Every track failed to load (an installed app offline streams nothing: sw.js leaves music Range requests to
-      // the network): no track is playing, so the card must not name one (#5584).
-      const stalled = !!(G.musicEnabled && G.soundOn && GameAudio.musicStalled && GameAudio.musicStalled());
+      const stalled = musicStalled();
       const musicLive = G.musicEnabled && G.soundOn && !stalled;
       // The master gate is what silences music when SOUND is off, and the MUSIC
       // switch still reads ON then — so the readout names the gate that is
@@ -922,7 +924,9 @@ var AudioPanel = (() => {
       const skip = $(p + "-skip"), prev = $(p + "-prev"), play = $(p + "-play");
       if (skip) skip.onclick = () => audioTransport(() => GameAudio.skipTrack());
       if (prev) prev.onclick = () => audioTransport(() => GameAudio.prevTrack());
-      if (play) play.onclick = () => { setMusic(!(G.musicEnabled && G.soundOn)); if (G.soundOn) GameAudio.uiTick(); };
+      // A stalled card reads "not playing", so PLAY retries (setMusicEnabled(true) clears the stall and restarts
+      // the playlist) instead of switching music OFF (#11550 X1-2).
+      if (play) play.onclick = () => { setMusic(musicStalled() || !(G.musicEnabled && G.soundOn)); if (G.soundOn) GameAudio.uiTick(); };
     }
     // The pause card must read the track that is playing WHEN THE MENU OPENS,
     // and a track that ends while the menu is up advances underneath it — so
