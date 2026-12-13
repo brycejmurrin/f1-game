@@ -71,15 +71,22 @@ const ShareCard = (function () {
   }
 
   // Paint uses Barlow Condensed only; await that face (1.5 s cap) before drawing.
+  // Only a loaded face is cached: a timeout or failed load retries on the next card (#11667).
   function ensureFonts(doc) {
     if (fontsReady) return fontsReady;
     const fonts = doc && doc.fonts;
     if (!fonts || typeof fonts.load !== "function") return Promise.resolve(false);
-    fontsReady = Promise.race([
+    let timer = null;
+    const pending = Promise.race([
       fonts.load("700 48px 'Barlow Condensed'").then(() => true, () => false),
-      new Promise((resolve) => setTimeout(() => resolve(false), 1500)),
-    ]);
-    return fontsReady;
+      new Promise((resolve) => { timer = setTimeout(() => resolve(false), 1500); }),
+    ]).then((ok) => {
+      clearTimeout(timer);
+      if (!ok && fontsReady === pending) fontsReady = null;
+      return ok;
+    });
+    fontsReady = pending;
+    return pending;
   }
   function blobOf(canvas, type, quality) {
     type = type || "image/png";
