@@ -951,3 +951,25 @@ test('the server prefaces name release_browser within the length budget', () => 
     assert.ok(SERVER_PREFACES[server].length <= 300);
   }
 });
+
+// #11517 m5: the retained stderr artifact is bounded; past the cap it keeps a clip note and the newest bytes.
+test('retained stderr is clipped at the cap and keeps the newest bytes', async t => {
+  const { stderrCapBytes, STDERR_CAP_DEFAULT } = await import(new URL('../../tools/mcp/output-level-mcp.mjs', import.meta.url));
+  assert.equal(stderrCapBytes(undefined), STDERR_CAP_DEFAULT);
+  assert.equal(stderrCapBytes('12'), STDERR_CAP_DEFAULT, 'a cap under 1 KiB is ignored');
+  assert.equal(stderrCapBytes('4096'), 4096);
+  const cap = 4096;
+  const code = fixture + `\nlet n=0;const burst=()=>{for(let i=0;i<40;i++)process.stderr.write('line-'+String(n++).padStart(5,'0')+' '+'y'.repeat(80)+'\\n');if(n<400)setTimeout(burst,2);else process.stderr.write('LAST-LINE\\n',()=>process.exit(7));};burst();`;
+  const h = harness(t, code, 'fixture', [], { ...cleanEnv(), APEX_MCP_STDERR_CAP: String(cap) });
+  assert.equal((await h.closed).code, 7);
+  const match = h.stderr().match(/stderr retained at (artifacts\/agent-output\/[^ ]+) \((\d+) bytes, clipped to the newest (\d+)\)/);
+  assert.ok(match, h.stderr());
+  assert.ok(Number(match[2]) > 400 * 80, 'the total counts every byte the upstream wrote');
+  const kept = fs.readFileSync(path.join(h.root, match[1]), 'utf8');
+  assert.ok(Buffer.byteLength(kept) <= cap, `artifact ${Buffer.byteLength(kept)} bytes > cap ${cap}`);
+  const note = kept.split('\n')[0].match(/^\[output-level-mcp: stderr clipped at (\d+) bytes; \d+ earlier bytes dropped, newest \d+ kept\]$/);
+  assert.equal(note?.[1], String(cap), kept.slice(0, 200));
+  assert.equal(kept.slice(-'LAST-LINE\n'.length), 'LAST-LINE\n', 'the newest bytes are kept');
+  assert.equal(kept.split('\n').filter((l) => l.slice(0, 11) === 'line-00000 ').length, 0, 'the oldest bytes are dropped');
+  assert.equal(h.stderr().split('PRIVATE RAW').length, 1);
+});

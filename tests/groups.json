@@ -3128,7 +3128,10 @@
     },
     "test:mcp": {
       "files": [
+        "tests/unit/agent-process.test.mjs",
+        "tests/unit/apex-extras-disk-jobs.test.mjs",
         "tests/unit/apex-server-fixes.test.mjs",
+        "tests/unit/chrome-devtools-mcp-sh.test.mjs",
         "tests/unit/chrome-server-fixes.test.mjs",
         "tests/unit/debug-chrome.test.mjs",
         "tests/unit/diag-stage-receipts.test.mjs",
