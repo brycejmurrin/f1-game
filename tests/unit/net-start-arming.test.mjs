@@ -17,9 +17,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import vm from "node:vm";
 import { seedLogGlobal } from "../helpers/seed-log.mjs";
-import { symbolSource } from "../helpers/game-source.mjs";
 import { netStubG } from "../helpers/fake-g.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
@@ -151,7 +149,7 @@ test("a START heard before the guest clock syncs is held, then armed on the sync
   assert.ok(Math.abs(err) < 40, `guest at − (host at + skew) = ${err} ms (was −${SKEW}: converted with offset 0, then sticky)`);
 });
 
-// #2199: netOrder() returned the guest's own order as soon as the session was
+// #2199: netOrder() (NetPlay's since #9690) returned the guest's own order as soon as the session was
 // inactive, so a host that sent RESULT and quit to menu a moment later handed
 // the guest a different classification on exactly the close finish the
 // host-owned verdict exists for. And loopback close() dropped the RESULT itself.
@@ -173,10 +171,7 @@ test("a guest keeps the host's RESULT when the host quits before the guest's res
   assert.equal(ng.active(), false, "the guest's session ended (BYE or close)");
   assert.deepEqual(ng.lastResult(), rows, "…but the host's verdict that arrived first is kept");
 
-  const netOrderSource = symbolSource("function netOrder(order)");
-  const ctx = vm.createContext({ cars: Gg.cars, netPlay: ng, Map, Set, Number, Array });
-  vm.runInContext(netOrderSource, ctx);
-  const order = vm.runInContext("netOrder(cars.slice())", ctx).map((c) => c.driverId);
+  const order = ng.netOrder(Gg.cars.slice()).map((c) => c.driverId);
   assert.deepEqual(order, ["drv1", "drv0"], "the guest's sheet is the host's classification");
 
   // A later race builds a new field: the kept verdict never reaches it.
