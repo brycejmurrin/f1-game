@@ -50,3 +50,14 @@ for (const [name, get] of Object.entries(SUBJECTS)) {
     for (const [t, want] of TABLE) assert.equal(f(t), want, `${name}(${t})`);
   });
 }
+
+// The WATCH highlight caption reads the same bound formatter (#11573 H5): one spelling, not an inline copy.
+test("RealReplay.highlightsFor captions the fastest lap through the pinned formatter", () => {
+  const R = load(["js/race/car-fields.js", "js/race/real-replay.js"], "RealReplay");
+  const caption = (dur) => R.highlightsFor({ drivers: [{ num: 1, code: "VER" }], fastest: { t: 100, lap: 40, num: 1, dur } })
+    .find((h) => h.kind === "fastest").text;
+  assert.equal(caption(81.1634), "FASTEST LAP · VER 1:21.163");
+  assert.equal(caption("58.4"), "FASTEST LAP · VER 0:58.400");
+  assert.equal(caption(null), "FASTEST LAP · VER —");
+  for (const [t, want] of TABLE) assert.equal(caption(t), "FASTEST LAP · VER " + want, `caption(${t})`);
+});
