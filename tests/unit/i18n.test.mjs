@@ -309,3 +309,43 @@ test("I18n.set runs I18nDom.apply exactly once (#10716 C6)", async () => {
   assert.equal(await I18n.set("en-XA", { persist: false }), "en-XA");
   assert.equal(passes, 1);
 });
+
+test("a var value that reads like a placeholder is not filled twice (#11548 X3-10)", () => {
+  const { I18n } = loadI18n();
+  I18n._resetForTest();
+  assert.equal(I18n.t("k", { name: "{x}", x: "BAD" }, "Hi {name}"), "Hi {x}");
+  const msg = "{name}: {n, plural, one {# lap by {name}} other {# laps by {name}}}";
+  assert.equal(I18n.t("k", { n: 2, name: "{x}", x: "BAD" }, msg), "{x}: 2 laps by {x}");
+  assert.equal(I18n.t("k", { n: 1, name: "#", x: "BAD" }, msg), "#: 1 lap by #");
+});
+
+test("a non-numeric plural anchor never renders NaN (#11548 X3-10)", () => {
+  const { I18n } = loadI18n();
+  I18n._resetForTest();
+  const msg = "{n, plural, one {# lap} other {# laps}}";
+  const out = I18n.t("laps", { n: "many" }, msg);
+  assert.equal(out, "many laps", "the raw anchor stands in for #, not NaN");
+});
+
+test("a locale body of JSON null leaves t() on the English default (#11548 X3-4)", async () => {
+  for (const body of [null, ["x"], "str"]) {
+    const { I18n } = loadI18n({
+      fetch: async (url) => {
+        if (String(url).includes("manifest")) return { ok: true, status: 200, json: async () => ({ en: { name: "E", dir: "ltr", status: "reviewed", hash: "", keys: 0 }, fr: { name: "F", dir: "ltr", status: "reviewed", hash: "", keys: 1 } }) };
+        return { ok: true, status: 200, json: async () => body };
+      },
+    });
+    I18n._resetForTest();
+    await I18n.set("fr", { persist: false });
+    assert.equal(I18n.t("probe.key", null, "Hello"), "Hello", JSON.stringify(body));
+    assert.equal(I18n.raw("probe.key"), null);
+  }
+});
+
+test("single-pass fill keeps literal # outside plurals, {#} in a form, and null vars (#11548 review)", () => {
+  const { I18n } = loadI18n();
+  I18n._resetForTest();
+  assert.equal(I18n.t("k", { a: 1 }, "# {a}"), "# 1");
+  assert.equal(I18n.t("k", { n: 2 }, "{n, plural, other {{#} x}}"), "{2} x");
+  assert.equal(I18n.t("k", null, "Hi {x} #"), "Hi {x} #");
+});
