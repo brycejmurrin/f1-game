@@ -140,11 +140,17 @@ const CareerPlanning = (function () {
       const chosen = picks[key(sp.idx)] === 1 ? 1 : 0;
       const kind = api().sponsorSlot(c().season.round).kind, kinds = api().SPONSOR_KINDS;
       const team = Teams.LIST.find((t) => t.id === c().team) || { tier: 2 };
+      // Same cut as Career.sponsorCut: the slot is the PRIMARY kind's window cut at the
+      // finale, then each card runs min(slot, its own window). sp.window is the picked
+      // kind's cut, so it misquotes the other card (#11603 H4).
+      const rounds = api().roundsTotal ? api().roundsTotal() : 0;
+      const slot = rounds > 0 ? Math.max(1, Math.min(kind.window, rounds - sp.start)) : kind.window;
       return [kind, kinds[(kinds.indexOf(kind) + 1) % kinds.length]].map((k, i) => {
-        const part = Math.min(1, sp.window / k.window);
-        const value = k.type === "clean" ? Math.min(sp.window, k.window) : Math.max(1, Math.ceil(k.value(team) * part));
-        return { i, chosen: i === chosen, type: k.type, value, window: sp.window,
-          pay: Math.round(k.pay * part), label: api().sponsorLabel({ type: k.type, value, window: k.type === "clean" ? value : sp.window }) };
+        const window = Math.min(slot, k.window), part = window / k.window, full = k.value(team);
+        const need = k.type === "clean" ? window : part < 1 ? Math.max(1, Math.ceil(full * part)) : full;
+        const value = k.type === "clean" && i === 0 ? full : need;
+        return { i, chosen: i === chosen, type: k.type, value, window,
+          pay: part < 1 ? Math.round(k.pay * part) : k.pay, label: api().sponsorLabel({ type: k.type, value, window: k.type === "clean" ? need : window }) };
       });
     }
     function chooseSponsor(i) {

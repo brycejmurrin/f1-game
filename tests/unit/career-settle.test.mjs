@@ -1809,11 +1809,13 @@ test("a met committed brief wins the same +50 stake whether or not freeMoney pai
   }
 });
 
-test("sponsor offers stay deterministic, share window and lock after first weekend", () => {
+test("sponsor offers stay deterministic, quote their own window and lock after first weekend", () => {
   const Career = load(8); Career.start({ flavour: "myteam", seed: 7 }); Career.engage(true);
   const p = Career.planning(); const before = JSON.stringify(p.sponsorOffers());
   assert.equal(JSON.stringify(p.sponsorOffers()), before);
-  const offers = p.sponsorOffers(); assert.equal(offers[0].window, offers[1].window);
+  // Each card runs min(slot, its own window) (#11603 H4), so the pair need not share one.
+  const offers = p.sponsorOffers();
+  for (const o of offers) assert.ok(o.window <= Career.SPONSOR_KINDS.find((k) => k.type === o.type).window);
   assert.equal(p.chooseSponsor(1), true);
   assert.equal(Career.sponsor().type, offers[1].type);
   assert.equal(Career.sponsor().pay, offers[1].pay);
