@@ -69,14 +69,17 @@ test("quali-wire and strategy-wire evaluate before netplay", () => {
   }
 });
 
+// Through a real instance a malformed RESULT is stopped at receipt (NetWire decodes fresh rows, then
+// validClassification checks them against the field it arrived for), so these cases pin the whole path.
+// netOrder's OWN bijection check guards the field classified NOW: the "moved"/"renamed" cases below.
 test("a host RESULT must be a bijection before its timing mutates any guest car", () => {
-  const netOrderSource = symbolSource("function netOrder(order)");
   const classify = (verdict) => {
-    const cars = [{ driverId: "a", finishT: 10 }, { driverId: "b", finishT: 20 }, { driverId: "c", finishT: 30 }];
-    const netPlay = { active: () => true, ownsClassification: () => false, peerResult: () => verdict };
-    const context = vm.createContext({ cars, netPlay, Map, Set, Number, Array });
-    vm.runInContext(netOrderSource, context);
-    return { cars, order: Array.from(vm.runInContext("netOrder(cars.slice())", context), (c) => c.driverId) };
+    const G = stubG(3), net = netOf(G), s = fakeSession();
+    assert.equal(net.start({ role: "guest", session: s }).ok, true);
+    const cars = G.cars;
+    cars.forEach((c, i) => Object.assign(c, { driverId: "abc"[i], finishT: 10 * (i + 1) }));
+    s.deliver("result", verdict);
+    return { cars, order: Array.from(net.netOrder(cars.slice()), (c) => c.driverId), G, net };
   };
   for (const verdict of [
     [{ d: "a", t: 111 }, { d: "a", t: 222 }, { d: "b", t: 333 }],
@@ -90,31 +93,74 @@ test("a host RESULT must be a bijection before its timing mutates any guest car"
   const accepted = classify([{ d: "c", t: 31 }, { d: "a", t: 11 }, { d: "b", t: 21 }]);
   assert.deepEqual(accepted.order, ["c", "a", "b"]);
   assert.deepEqual(accepted.cars.map((c) => c.finishT), [11, 21, 31]);
+  // The receipt check ran against the field the RESULT arrived for; netOrder re-checks the field it orders.
+  const moved = classify([{ d: "c", t: 31 }, { d: "a", t: 11 }, { d: "b", t: 21 }]);
+  moved.G.cars = moved.cars.slice(0, 2);
+  const two = moved.G.cars.slice();
+  assert.equal(moved.net.netOrder(two), two, "a verdict for another field changes nothing");
+  const renamed = classify([{ d: "c", t: 31 }, { d: "a", t: 11 }, { d: "b", t: 21 }]);
+  renamed.cars.forEach((c, i) => Object.assign(c, { driverId: "abx"[i], finishT: 10 * (i + 1) }));
+  assert.deepEqual(Array.from(renamed.net.netOrder(renamed.cars.slice()), (c) => c.driverId), ["a", "b", "x"], "an id outside the field rejects the whole verdict");
+  assert.deepEqual(renamed.cars.map((c) => c.finishT), [10, 20, 30]);
 });
 
 test("host RESULT preserves authoritative laps and NC status, with optional fields for older payloads", () => {
-  const netOrderSource = symbolSource("function netOrder(order)");
-  const cars = [{ driverId: "winner", lap: 11, classified: true }, { driverId: "guest", lap: 10, classified: true }];
-  let verdict;
-  const netPlay = { active: () => true, ownsClassification: () => true, reportResult: (rows) => { verdict = rows; } };
-  const ctx = vm.createContext({ cars, netPlay });
-  vm.runInContext(netOrderSource, ctx);
-  cars[1].lap = 8; cars[1].classified = false;
-  vm.runInContext("netOrder(cars)", ctx);
+  const host = started("host"), guest = started("guest");
+  for (const { G } of [host, guest]) {
+    Object.assign(G.cars[0], { driverId: "winner", lap: 11, classified: true });
+    Object.assign(G.cars[1], { driverId: "guest", lap: 10, classified: true });
+  }
+  const cars = guest.G.cars;
+  host.G.cars[1].lap = 8; host.G.cars[1].classified = false;
+  host.net.netOrder(host.G.cars);
+  let verdict = host.s.sent.find((e) => e.t === "result").d;
   assert.equal(verdict[1].classified, false); assert.equal(verdict[1].lap, 8);
   // The guest's delayed pose had crossed another line and locally qualified.
-  cars[1].lap = 10; cars[1].classified = true;
-  netPlay.ownsClassification = () => false; netPlay.peerResult = () => verdict;
-  vm.runInContext("netOrder(cars)", ctx);
+  guest.s.deliver("result", verdict);
+  guest.net.netOrder(cars);
   assert.equal(cars[1].lap, 8); assert.equal(cars[1].classified, false);
   verdict = [{ d: "winner" }, { d: "guest" }];
-  vm.runInContext("netOrder(cars)", ctx);
+  guest.s.deliver("result", verdict);
+  guest.net.netOrder(cars);
   assert.equal(cars[1].lap, 8); assert.equal(cars[1].classified, false, "absent fields preserve the existing verdict");
   for (const field of [{ classified: "false" }, { lap: -1 }, { lap: 2.5 }, { lap: 256 }]) {
-    verdict = [{ d: "winner", lap: 1, classified: false }, { d: "guest", ...field }];
-    vm.runInContext("netOrder(cars)", ctx);
+    guest.s.deliver("result", [{ d: "winner", lap: 1, classified: false }, { d: "guest", ...field }]);
+    guest.net.netOrder(cars);
     assert.equal(cars[0].lap, 11); assert.equal(cars[0].classified, true, "the entire verdict validates before any mutation");
   }
+});
+
+// endRace's race-order seam (#9690): pinned on game.js's netOrder over real NetPlay instances before the
+// carve, and unchanged on NetPlay's own after it. The cold stub is game.js's literal, evaluated as written.
+const orderVia = (net, order) => net.netOrder(order);
+const COLD_NET_PLAY = "({" + src(GAME_REL).match(/let netPlay = \{([\s\S]*?)\n\};/)[1] + "})";
+
+test("netOrder characterization: cold identity, host report fields, warm disconnect (#9690)", () => {
+  const solo = stubG(), soloOrder = solo.cars.slice().reverse(), soloBefore = JSON.stringify(solo.cars);
+  assert.equal(orderVia(vm.runInNewContext(COLD_NET_PLAY, {}, { filename: absSrc(GAME_REL) }), soloOrder), soloOrder, "a solo race keeps its own array");
+  assert.equal(JSON.stringify(solo.cars), soloBefore, "…and its cars untouched");
+
+  const { G, net, s } = started("host");
+  Object.assign(G.cars[0], { finishT: 91.5, penalty: 5, penaltyWhy: "track limits", lap: 4, classified: true });
+  Object.assign(G.cars[1], { finishT: 0, penalty: 0, lap: 2, classified: false, retired: true, dnf: "gearbox" });
+  const order = G.cars.slice();
+  assert.equal(orderVia(net, order), order, "the host keeps its own array");
+  assert.deepEqual(JSON.parse(JSON.stringify(s.sent.filter((e) => e.t === "result").map((e) => e.d))), [[
+    { d: "drv0", t: 91.5, p: 5, w: "track limits", lap: 4, classified: true, r: 0 },
+    { d: "drv1", t: 0, p: 0, w: null, lap: 2, classified: false, r: "gearbox" },
+  ]], "the host publishes every field by driver id");
+  s.sendEvent = () => { throw new Error("peer closed"); };
+  assert.equal(orderVia(net, order), order, "a failed send still returns the input reference");
+
+  const g = started("guest");
+  g.s.deliver("result", [{ d: "drv1", t: 90.001, lap: 3, classified: true, r: 0 }, { d: "drv0", t: 90.002, lap: 3, classified: true, r: 0 }]);
+  g.s.disconnect("transport");
+  assert.equal(g.net.active(), false, "the host is gone");
+  assert.deepEqual(orderVia(g.net, g.G.cars.slice()).map((c) => c.driverId), ["drv1", "drv0"], "the retained verdict rules");
+  assert.deepEqual(g.G.cars.map((c) => [c.finishT, c.lap, c.classified]), [[90.002, 3, true], [90.001, 3, true]]);
+  g.G.cars = stubG().cars;
+  const fresh = g.G.cars.slice();
+  assert.equal(orderVia(g.net, fresh), fresh, "a new field never sees the old verdict");
 });
 
 /** A session NetPlay can bind to, with a hand-fed inbound event channel. */
@@ -2425,26 +2471,21 @@ test("a guest's +5 s rides its LAP to the host, survives classify + netOrder, an
   assert.deepEqual(adopted(), [15, "track limits; overtaking under caution"], "a give-back charged at the flag still reaches the host");
   Object.assign(guestCar, { penalty: 5, penaltyWhy: "track limits" });
 
-  const netOrderSource = symbolSource("function netOrder(order)");
   const classifyOn = (cars) => {
     const fin = cars.filter((c) => c.finished && !c.retired).sort(RaceControl.finishOrder);
     return RaceControl.classify(cars, fin, cars.filter((c) => !c.finished && !c.retired), cars.filter((c) => c.retired));
   };
-  let rows = null;
-  const hostCtx = vm.createContext({ cars: G.cars, netPlay: { active: () => true, ownsClassification: () => true, reportResult: (r) => { rows = r; } } });
-  vm.runInContext(netOrderSource, hostCtx, { filename: absSrc(GAME_REL) });
-  hostCtx.order = classifyOn(G.cars);
-  const hostOrder = Array.from(vm.runInContext("netOrder(order)", hostCtx), (c) => c.driverId);
+  const hostOrder = Array.from(net.netOrder(classifyOn(G.cars)), (c) => c.driverId);
+  const rows = s.sent.filter((e) => e.t === "result").at(-1).d;
   assert.equal(hostOrder.indexOf(hostCar.driverId) < hostOrder.indexOf(guestCar.driverId), true, "197 + 5 s ranks behind 198");
   assert.equal(rows.find((e) => e.d === guestCar.driverId).p, 5, "netOrder publishes the guest's penalty");
 
   // The guest's own screen: its car carries the +5 s it saw on track; the host's verdict rules.
-  const guestCars = G.cars.map((c) => ({ driverId: c.driverId, code: c.code, lap: c.lap, finished: c.finished, finishT: c.finishT, penalty: 0 }));
+  const guest = started("guest"), guestCars = guest.G.cars;
+  G.cars.forEach((c, i) => Object.assign(guestCars[i], { driverId: c.driverId, code: c.code, lap: c.lap, finished: c.finished, finishT: c.finishT, penalty: 0 }));
   guestCars[1].penalty = 5;
-  const guestCtx = vm.createContext({ cars: guestCars, netPlay: { active: () => true, ownsClassification: () => false, peerResult: () => rows }, Map, Set, Number, Array });
-  vm.runInContext(netOrderSource, guestCtx, { filename: absSrc(GAME_REL) });
-  guestCtx.order = guestCars.slice();
-  const guestOrder = Array.from(vm.runInContext("netOrder(order)", guestCtx), (c) => c.driverId);
+  guest.s.deliver("result", rows);
+  const guestOrder = Array.from(guest.net.netOrder(guestCars.slice()), (c) => c.driverId);
   assert.equal(guestCars[1].penalty, 5, "the sheet keeps the +5 s instead of wiping it to 0");
   assert.equal(guestCar.penalty, 5);
   assert.deepEqual(guestOrder, hostOrder, "both peers show the same order");

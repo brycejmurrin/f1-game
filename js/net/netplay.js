@@ -1575,6 +1575,58 @@ const NetPlay = (function () {
     // dedicated host) changes these two functions instead of every caller.
     function ownsRaceControl() { return !active || role === "host"; }
     function ownsClassification() { return !active || role === "host"; }
+    // The host's RESULT after the race's session ended (BYE, transport
+    // close): a host that quits as it publishes must not hand the guest its
+    // own, differing order (#2199). Only for the field it classifies — the
+    // next race builds a new deps.cars — and never after this side quit.
+    function lastResult() { return (!active && isFollower() && lastReason !== "local" && deps.cars === resultCars) ? peerResult : null; }
+
+    // THE CLASSIFICATION IS THE HOST'S (endRace's race order, #9690). Both peers can see both human cars, but
+    // only the host sees every AI finish first-hand, and two independently-sorted orders disagree exactly when
+    // it matters — a close finish. Every "keep our own order" reason returns the caller's array unchanged.
+    function netOrder(order) {
+      const kept = active ? null : lastResult(); if (!active && !kept) return order;   // kept: the host quit just after its RESULT (#2199)
+      if (!kept && ownsClassification()) {
+        // Keyed by driverId, NOT cars.indexOf: makeCars() drops the custom team unless the local player picked
+        // it, so the peers' grids differ in length and order; a guest would misread the host's indices.
+        reportResult(order.map((c) => ({
+          // `r`: the DNF reason (0 = not retired) — each peer draws its reliability
+          // plan off its own seed, so the host's verdict rules. c.dsq here: only a WATCH's scripted DSQ (unguarded in a room).
+          d: c.driverId, t: c.finishT, p: c.penalty, w: c.penaltyWhy || null, lap: c.lap, classified: c.classified, r: c.retired ? (c.dnf || "dnf") : c.dsq ? "DSQ — " + c.dsq : 0,
+        })));
+        return order;
+      }
+      const verdict = kept || peerResult;
+      // Array.isArray and each ELEMENT, not a truthy .length: `{length:1}`, `[null]` and `[{}]` would throw
+      // into index.html's error overlay, eating the classification the guest is waiting on. The receipt check
+      // (validClassification) ran against the field at arrival; this one is against the field classified now.
+      if (!Array.isArray(verdict) || !verdict.length) return order;   // never arrived
+      const cars = deps.cars || [];
+      const byId = new Map(cars.map((c) => [c.driverId, c]));
+      // Validate the complete bijection and timing fields BEFORE changing any car.
+      // A duplicated id passes a length check and would draw the same car twice,
+      // omitting another; a malformed late row could partially mutate times.
+      if (verdict.length !== byId.size) return order;
+      const seen = new Set();
+      for (const e of verdict) {
+        if (!e || !byId.has(e.d) || seen.has(e.d) ||
+            (e.t != null && (!Number.isFinite(e.t) || e.t < 0)) ||
+            (e.p != null && (!Number.isFinite(e.p) || e.p < 0)) ||
+            (e.lap != null && (!Number.isInteger(e.lap) || e.lap < 0 || e.lap > 255)) ||
+            (e.classified != null && typeof e.classified !== "boolean")) return order;
+        seen.add(e.d);
+      }
+      const sorted = verdict.map((e) => byId.get(e.d));
+      verdict.forEach((e) => {
+        const c = byId.get(e.d);
+        if (!c) return;
+        if (e.t != null) c.finishT = e.t;
+        if (e.p != null) { c.penalty = e.p; c.penaltyWhy = typeof e.w === "string" && e.w ? e.w : null; }
+        if (e.lap != null) c.lap = e.lap;
+        if (typeof e.classified === "boolean") c.classified = e.classified;
+      });
+      return sorted;
+    }
 
     return {
       start, stop, tick, setOnStop,
@@ -1582,12 +1634,7 @@ const NetPlay = (function () {
       hostStart: startSync.arm, reportLap, ownerPenalty, adoptOwnerPenalties, penWire, reportResult, reportCaution, awaitingResult, reportQuali, reportQualiLive,
       awaitingStart: startSync.awaiting,
       peerLaps: () => peerLaps.slice(),
-      peerResult: () => peerResult,
-      // The host's RESULT after the race's session ended (BYE, transport
-      // close): a host that quits as it publishes must not hand the guest its
-      // own, differing order (#2199). Only for the field it classifies — the
-      // next race builds a new deps.cars — and never after this side quit.
-      lastResult: () => (!active && isFollower() && lastReason !== "local" && deps.cars === resultCars) ? peerResult : null,
+      peerResult: () => peerResult, lastResult, netOrder,
       // updateCar() consults this: a car posed from the network must not also
       // be simulated locally, or the two fight every frame. A membership test
       // now rather than an identity one, the same shape incidentSim.owns has.
