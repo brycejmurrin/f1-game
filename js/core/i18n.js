@@ -94,15 +94,11 @@ const I18n = (function () {
     el.dir = (manifest && manifest[lang] && manifest[lang].dir) || "ltr";
   }
 
-  function fillPlaceholders(str, vars) {
-    if (!vars) return str;
-    return String(str).replace(/\{([^}]+)\}/g, (m, name) => {
-      if (name === "#") return m;
-      if (Object.prototype.hasOwnProperty.call(vars, name)) {
-        const v = vars[name];
-        return v == null ? "" : String(v);
-      }
-      return m;
+  // `#` (only when `hash` is given) and {holes} fill in one pass, so a var value is never re-expanded (#11548).
+  function fillPlaceholders(str, vars, hash) {
+    return String(str).replace(/\{([^}]+)\}|#/g, (m, name) => {
+      if (name == null || name === "#") return hash == null ? m : name ? "{" + hash + "}" : hash;
+      return !Object.prototype.hasOwnProperty.call(vars, name) ? m : vars[name] == null ? "" : String(vars[name]);
     });
   }
 
@@ -135,22 +131,17 @@ const I18n = (function () {
     if (!pr) { pr = new Intl.PluralRules(safeLocale(key)); _plural.set(key, pr); }
     return pr;
   }
-  function resolvePlural(msg, lang, vars) {
-    const s = String(msg);
+  function formatMessage(s, vars, lang) {
+    vars = vars || {};
     let out = "", at = 0;
     for (const p of parsePlurals(s)) {
-      const n = Number(vars && vars[p.anchor] != null ? vars[p.anchor] : 0), f = p.forms;
+      const v = vars[p.anchor] ?? 0, n = Number(v), f = p.forms;
       let pick = f[pluralRules(lang).select(n)];
       if (pick == null) pick = f.other != null ? f.other : f.one || "";
-      out += s.slice(at, p.start) + fillPlaceholders(pick.replace(/#/g, String(n)), vars);
+      out += fillPlaceholders(s.slice(at, p.start), vars) + fillPlaceholders(pick, vars, isNaN(n) ? v : n);
       at = p.end;
     }
-    return out + s.slice(at);
-  }
-
-  function formatMessage(msg, vars, lang) {
-    const s = resolvePlural(msg, lang, vars || {});
-    return fillPlaceholders(s, vars);
+    return out + fillPlaceholders(s.slice(at), vars);
   }
 
   function pseudoMaybe(text, lang) {
@@ -249,6 +240,7 @@ const I18n = (function () {
     let loaded;
     try {
       loaded = await fetchJson(url);
+      if (!loaded || typeof loaded != "object" || Array.isArray(loaded)) throw new Error("bad locale shape"); // #11548
     } catch (e) {
       if (typeof Log !== "undefined") Log.warn("i18n", "locale fetch failed; falling back to English defaults", lang, e);
       loaded = Object.create(null);
