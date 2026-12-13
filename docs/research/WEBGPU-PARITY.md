@@ -1077,6 +1077,6 @@ qualify for a fix under D-049; none is proven so far.
 |---|---|
 | `BlockerU` / `B` uniform bound but never read by the blocker shader; its buffer is still created and bound | `wgsl-chunks.js:2338-2340`; `wgx-shadow.js:151-157`, `:177` |
 | `loadDepth` never called (pinned by `webgpu-lifecycle.test.mjs:1957`) | `wgsl-chunks.js:2346` |
-| Getters `lmGen` / `lmGenMirror` / `ciSeg` unread | `wgx-chunked.js:560-563` |
+| ~~Getters `lmGen` / `lmGenMirror` / `ciSeg` unread~~ — resolved: removed by #11651 (the private `_lmGen` / `_ciSeg` state stays) | `wgx-chunked.js` (was `:560-563`) |
 | SHD accessors `blockerSampler` / `carArms` / `lampArms` / `slot` / `flushed` / `overflow` unread outside `wgx-shadow.js` | `wgx-shadow.js:540-567` |
 | Comment fragments orphaned mid-sentence | `wgsl-chunks.js:491-492`, `:2266`, `:2291`, `:2378` |
