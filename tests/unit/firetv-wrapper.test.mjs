@@ -97,3 +97,16 @@ test("safeRelPath refuses escapes and absolute paths", () => {
   for (const ok of ["offline.html", "www", "sub/page.html", "a..b.html"]) assert.equal(safeRelPath(ok), true, ok);
   for (const bad of ["../offline.html", "www/../../x", "..", "/etc/passwd", "\\share\\x", "C:\\x", "file://x", "", null]) assert.equal(safeRelPath(bad), false, String(bad));
 });
+
+// #11540 m3: a missing workflow is one row, and a config with no appId names appId (not "undefined").
+test("a null reader reports android-tv.yml missing exactly once", () => {
+  const problems = checkFiretv(() => null);
+  assert.equal(problems.filter((p) => p === `${TV_WORKFLOW}: missing`).length, 1, JSON.stringify(problems));
+  assert.equal(problems.filter((p) => p === `${BUILD_WORKFLOW}: missing`).length, 1, JSON.stringify(problems));
+});
+
+test("a config with no appId names appId", () => {
+  const problems = checkFiretv(editText(CONFIG, (s) => JSON.stringify((({ appId, ...rest }) => rest)(JSON.parse(s)))));
+  assert.ok(problems.some((p) => p.includes("appId missing")), JSON.stringify(problems));
+  assert.ok(!problems.some((p) => p.includes("undefined")), JSON.stringify(problems));
+});

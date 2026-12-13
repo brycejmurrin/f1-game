@@ -8,7 +8,7 @@
 // steps 1-5) beside it so the winning layer is named. Player layers (localStorage) are not read: a fresh device.
 // Desktop class (GLX.isMobile unset): a phone's def/shippedMax differ for perChunkLights / carEnvCube.
 //
-//   node tools/lighting/resolve-knob.mjs <track> <dawn|day|dusk|night|default> <dry|wet|rain|storm> [knob,knob…]
+//   node tools/lighting/resolve-knob.mjs <track> <dawn|day|dusk|night|default> <dry|wet|rain|fog|overcast|storm> [knob,knob…]
 //        [--changed] [--json]
 //   no knob list: every knob that some shipped layer sets for this condition (--changed: only where resolved != def)
 import fs from "node:fs";
@@ -21,7 +21,8 @@ import { isMain } from "../lib/is-main.mjs";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const FILES = ["js/lighting/presets.js", "js/lighting/knobs.js", "js/lighting/profiles.js"];
 export const TODS = ["dawn", "day", "dusk", "night", "default"];
-export const WXS = ["dry", "wet", "rain", "storm"];
+// Every runtime weather (js/lighting/atmosphere.js); storm is an alias LightStore.profileKey folds into rain.
+export const WXS = ["dry", "wet", "rain", "fog", "overcast", "storm"];
 export const LAYERS = ["def", "*", "*|tod|wx", "track", "*|tod"];
 
 /** Load the three lighting files into one VM; returns { presets, defs, profileKey, createStore }. */

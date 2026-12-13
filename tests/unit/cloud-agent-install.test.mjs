@@ -172,3 +172,42 @@ test("ensure-static-server starts one server and leaves an existing listener alo
   assert.equal(await body(port), "REPO\n");
   assert.deepEqual(cmdline(pid), ["python3", "-m", "http.server", "-b", "127.0.0.1", String(port)]);
 });
+
+// #11540 m1: the helpers ensure_npm_prefix calls, run alone (never the installer against this system).
+function shellFn(name) {
+  const src = fs.readFileSync(SHIPPED, "utf8");
+  const m = src.match(new RegExp(`^${name}\\(\\) \\{\\n[\\s\\S]*?^\\}\\n`, "m"));
+  assert.ok(m, `${name}() not found in ${SHIPPED}`);
+  return m[0];
+}
+
+function fixtureDir(prefix) {
+  const scratch = path.join(ROOT, "scratch");
+  fs.mkdirSync(scratch, { recursive: true });
+  return fs.mkdtempSync(path.join(scratch, prefix));
+}
+
+test("newest_nvm_version picks v22.1.0 over v9.11.2 (version order, not lexical)", (t) => {
+  const dir = fixtureDir("nvm-ver-");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  for (const v of ["v9.11.2", "v22.1.0", "v18.20.4"]) fs.mkdirSync(path.join(dir, v, "bin"), { recursive: true });
+  const r = spawnSync("bash", ["-c", `${shellFn("newest_nvm_version")}newest_nvm_version "$1"`, "_", dir], { encoding: "utf8", env: cleanEnv() });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout.trim(), "v22.1.0");
+});
+
+test("strip_npmrc_prefix drops prefix=/ and keeps a 0644 npmrc at 0644 and a symlink a symlink", (t) => {
+  const dir = fixtureDir("npmrc-");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const rc = path.join(dir, "npmrc");
+  const link = path.join(dir, "npmrc-link");
+  fs.writeFileSync(rc, "prefix=/\nfund=false\nglobalconfig=/etc/npmrc\n");
+  fs.chmodSync(rc, 0o644);
+  fs.symlinkSync(rc, link);
+  const r = spawnSync("bash", ["-c", `${shellFn("strip_npmrc_prefix")}strip_npmrc_prefix "$1"`, "_", link], { encoding: "utf8", env: cleanEnv() });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, `stripped stray npm prefix=/ or globalconfig=/etc/npmrc from ${link}\n`);
+  assert.equal(fs.readFileSync(rc, "utf8"), "fund=false\n");
+  assert.equal(fs.statSync(rc).mode & 0o777, 0o644);
+  assert.ok(fs.lstatSync(link).isSymbolicLink(), "the symlinked npmrc must stay a symlink");
+});

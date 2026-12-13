@@ -38,7 +38,11 @@ git config core.hooksPath .githooks
 bash tools/env/mirror-skills.sh
 
 deploy_branch=claude/f1-game-project-26h3ng
-git fetch origin "$deploy_branch"
+# Informational only: setup already succeeded, so an offline run or a missing origin is a WARN (#11540 m2).
+if ! git fetch origin "$deploy_branch"; then
+  printf 'WARN Codex setup: could not fetch %s from origin; skipped the behind check.\n' "$deploy_branch" >&2
+  exit 0
+fi
 behind=$(git rev-list --count HEAD..FETCH_HEAD)
 if (( behind > 0 )); then
   printf 'Codex setup: HEAD is behind %s by %s commit(s).\n' "$deploy_branch" "$behind"
