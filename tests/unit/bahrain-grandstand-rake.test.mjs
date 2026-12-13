@@ -113,3 +113,46 @@ test("grandstandEx suppresses a shell when seating cannot clear rejBox", () => {
   assert.equal(probe.prims, 0,
     `fold-site stand must suppress entirely, got ${probe.prims} prims (hollow shell)`);
 });
+
+test("crowd-bank riser reject test runs once per row (#11579 m1)", () => {
+  // An upper tier used to ask crowdBank(…, dry) and then call it again for
+  // real, so every riser row's rejBox ran twice. Spy on the rejBox that
+  // createCrowd closes over: each riser slab ([1.3, 1.5, len] at one centre)
+  // may be tested once per build. Bahrain's own stands are one tier, so the
+  // probe adds a 3-tier stand on the main straight.
+  const env = buildContext();
+  const def = env.Tracks.LIST.find((d) => d.id === "bahrain");
+  const real = env.sandbox.SceneryStands;
+  const orig = env.sandbox.TrackScenery.bahrain;
+  const seen = new Map();
+  let probe = null;
+  env.sandbox.SceneryStands = Object.assign({}, real, {
+    createCrowd(ctx, anchor, groundUnder) {
+      const spy = Object.create(ctx);
+      spy.rejBox = (c, sz, basis) => {
+        if (sz[0] === 1.3 && sz[1] === 1.5) {
+          const key = `${c.map((v) => v.toFixed(4)).join(",")}|${sz[2]}`;
+          seen.set(key, (seen.get(key) || 0) + 1);
+        }
+        return ctx.rejBox(c, sz, basis);
+      };
+      return real.createCrowd(spy, anchor, groundUnder);
+    },
+  });
+  env.sandbox.TrackScenery.bahrain = function (api) {
+    orig(api);
+    const from = env.mark(), before = seen.size;
+    api.grandstandEx(0.95, 1, 30, 70, null, null, { tiers: 3 });
+    probe = { prims: env.prims.length - from, rows: seen.size - before };
+  };
+  try {
+    env.release(env.Tracks.build(def, {}));
+  } finally {
+    env.sandbox.SceneryStands = real;
+  }
+  assert.ok(probe && probe.prims > 40, `3-tier probe stand emitted ${probe && probe.prims} prims`);
+  assert.ok(probe.rows >= 9, `3-tier probe tested ${probe.rows} riser rows (expected all three tiers)`);
+  const twice = [...seen].filter(([, n]) => n > 1);
+  assert.deepEqual(twice.slice(0, 5), [],
+    `${twice.length}/${seen.size} riser rows ran their reject test more than once`);
+});

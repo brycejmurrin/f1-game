@@ -562,14 +562,14 @@ const SceneryStands = (function () {
     // a whole stand (grandstandEx) use this to refuse a hollow shell: when every
     // riser lands on the fold of a neighbouring leg, seating is gone and the
     // roof/shell alone read as a backwards/empty box (bahrain T1, 2026-09).
-    // `dry` counts the risers that would clear and emits nothing (an upper tier asks before it builds).
-    const crowdBank = (k, side, gap, len, rise, depth, riserCol, lift, dry) => {
+    // The riser pass is split out so an upper tier can ask before it builds:
+    // crowdRows() runs each row's riser rejBox ONCE and returns the rows that
+    // cleared; crowdBank() takes that list and emits without re-testing
+    // (#11579 m1 — the old dry crowdBank ran every reject test twice).
+    const crowdRows = (k, side, gap, rise, depth, len, lift) => {
       const a = anchor(k, side, gap), b = [a.r, a.u, a.t];
       const rows = Math.max(3, Math.round(rise / 1.4));
-      const perRow = Math.max(6, Math.round(len / 1.15));
-      const riser = riserCol || (NIGHT ? [0.10, 0.10, 0.13] : [0.28, 0.26, 0.27]);
-      const y0 = lift || 0;
-      let placed = 0;
+      const y0 = lift || 0, ok = [];
       for (let r = 0; r < rows; r++) {
         const f = (r + 0.5) / rows, up = y0 + f * rise, back = f * depth;
         // dark step riser behind each seating row (blocks sky/ground show-through).
@@ -579,11 +579,22 @@ const SceneryStands = (function () {
         // addBox leaves open. rejBox drops only a riser actually over the
         // road; a bank safely behind the shell never trips it, so intended
         // crowds are unchanged.
+        if (!rejBox(vadd(vadd(a.c, a.u, up), a.r, side * back), [1.3, 1.5, len], b)) ok.push(r);
+      }
+      return ok;
+    };
+    // `okRows` (from crowdRows over the same bank) skips the riser pass.
+    const crowdBank = (k, side, gap, len, rise, depth, riserCol, lift, okRows) => {
+      const a = anchor(k, side, gap), b = [a.r, a.u, a.t];
+      const rows = Math.max(3, Math.round(rise / 1.4));
+      const perRow = Math.max(6, Math.round(len / 1.15));
+      const riser = riserCol || (NIGHT ? [0.10, 0.10, 0.13] : [0.28, 0.26, 0.27]);
+      const y0 = lift || 0;
+      const ok = Array.isArray(okRows) ? okRows : crowdRows(k, side, gap, rise, depth, len, lift);
+      for (const r of ok) {
+        const f = (r + 0.5) / rows, up = y0 + f * rise, back = f * depth;
         out._mat = MAT.CONCRETE;
         const riserC = vadd(vadd(a.c, a.u, up), a.r, side * back);
-        if (rejBox(riserC, [1.3, 1.5, len], b)) continue;
-        placed++;
-        if (dry) continue;
         ctx.instance("crowd-riser",
           { o: riserC, r: a.r, u: a.u, t: a.t, s: [1, 1, len], col: riser },
           (rec) => { rec.mat(MAT.CONCRETE); rec.box([0, 0, 0], [1.3, 1.5, 1], TrackGraph.NODE_COLOR); },
@@ -618,7 +629,7 @@ const SceneryStands = (function () {
         }
       }
       out._mat = 0;
-      return placed;
+      return ok.length;
     };
     const grandstandEx = (s, side, gap, len, shell, crowd, opts) => {
       opts = opts || {};
@@ -820,10 +831,11 @@ const SceneryStands = (function () {
         const bandC = vadd(bandBase, u, capU - 0.05 - 0.9 - dotU(bandBase));
         // A tier whose every riser is rejected builds nothing: no fascia, no
         // shell section, no roof lift over an empty deck (#10153 m1).
-        if (!rejBox(bandC, [0.5, 1.8, tl], cb) &&
-            crowdBank(k, side, gap + BANK_AT + back, tl, BANK_RISE, BANK_DEPTH, riserTint, lift, true) > 0) {
+        const okRows = rejBox(bandC, [0.5, 1.8, tl], cb) ? null
+          : crowdRows(k, side, gap + BANK_AT + back, BANK_RISE, BANK_DEPTH, tl, lift);
+        if (okRows && okRows.length) {
           addBox(out, bandC, [0.5, 1.8, tl], fasciaCol, cb);
-          crowdBank(k, side, gap + BANK_AT + back, tl, BANK_RISE, BANK_DEPTH, riserTint, lift);
+          crowdBank(k, side, gap + BANK_AT + back, tl, BANK_RISE, BANK_DEPTH, riserTint, lift, okRows);
           // The shell under this rake, capped below its floor, 1.5 SEP behind
           // the stripe's face so the two front faces never share a plane.
           shellSection(Math.max(shellFront, bandA + 1.5 * SEP), Math.min(SHELL_OUT, rakeBack(ti)), capU);
