@@ -43,16 +43,16 @@ const usP = 1.0 * 0.97;
 const themP = usP * (1 - 0.012);
 
 test("passHunger: streets always 1; equal pace always 1", () => {
-  assert.equal(A.passHunger({ street: true, traits: mid, vTop, ourVmax: us, blockerVmax: them, queueT: 30 }), 1);
-  assert.equal(A.passHunger({ street: false, traits: mid, vTop, ourVmax: us, blockerVmax: us, queueT: 30 }), 1);
-  assert.equal(A.passHunger({ street: false, traits: mid, vTop, ourVmax: us, blockerVmax: us * 0.999, queueT: 30 }), 1,
+  assert.equal(A._t.passHunger({ street: true, traits: mid, vTop, ourVmax: us, blockerVmax: them, queueT: 30 }), 1);
+  assert.equal(A._t.passHunger({ street: false, traits: mid, vTop, ourVmax: us, blockerVmax: us, queueT: 30 }), 1);
+  assert.equal(A._t.passHunger({ street: false, traits: mid, vTop, ourVmax: us, blockerVmax: us * 0.999, queueT: 30 }), 1,
     "sub-0.7 % edge is noise, not hunger");
   // Scripted pace (tierV×skill) alone is enough when vmax is equalised.
-  assert.ok(A.passHunger({
+  assert.ok(A._t.passHunger({
     street: false, traits: mid, vTop, ourVmax: us, blockerVmax: us,
     ourPace: usP, blockerPace: themP, queueT: 12,
   }) > 1, "scripted pace edge (tierV×skill scale) still hungers");
-  assert.equal(A.passHunger({
+  assert.equal(A._t.passHunger({
     street: false, traits: mid, vTop, ourVmax: us, blockerVmax: us,
     ourPace: usP, blockerPace: usP * 0.999, queueT: 12,
   }), 1, "sub-0.7 % scripted edge is noise");
@@ -61,45 +61,45 @@ test("passHunger: streets always 1; equal pace always 1", () => {
 test("passHunger: sub-0.7 % edge stays 1; soft edge does not tow", () => {
   // Soft edges feed the attack-zone pull, not towGain. A mild soft tow raised
   // monza longest / contact (after2); same shape as the reverted #2783 floor.
-  assert.equal(A.passHunger({
+  assert.equal(A._t.passHunger({
     street: false, traits: mid, vTop, ourVmax: us, blockerVmax: us * 0.995, queueT: 0,
   }), 1, "0.5 % edge is below PASS_EDGE hunger");
   const real = {
     street: false, traits: mid, vTop, ourVmax: us, blockerVmax: them, queueT: 12,
   };
-  const h = A.passHunger(real);
+  const h = A._t.passHunger(real);
   assert.ok(h > 1, `≥0.7 % edge hungers: ${h}`);
-  const hot = A.passHunger({ ...real, traits: { ...mid, aggression: 1 } });
-  const cold = A.passHunger({ ...real, traits: { ...mid, aggression: -1 } });
+  const hot = A._t.passHunger({ ...real, traits: { ...mid, aggression: 1 } });
+  const cold = A._t.passHunger({ ...real, traits: { ...mid, aggression: -1 } });
   assert.equal(hot, h, "aggression does not scale passHunger");
   assert.equal(cold, h, "aggression does not scale passHunger");
 });
 
 test("passHunger: ≥0.7 % edge + queue time raises fire hunger (bounded)", () => {
-  const cold = A.passHunger({ street: false, traits: mid, vTop, ourVmax: us, blockerVmax: them, queueT: 0 });
-  const hot = A.passHunger({ street: false, traits: mid, vTop, ourVmax: us, blockerVmax: them, queueT: 12 });
+  const cold = A._t.passHunger({ street: false, traits: mid, vTop, ourVmax: us, blockerVmax: them, queueT: 0 });
+  const hot = A._t.passHunger({ street: false, traits: mid, vTop, ourVmax: us, blockerVmax: them, queueT: 12 });
   assert.ok(cold > 1, `even a fresh 1.2 % edge has a floor: ${cold}`);
   assert.ok(hot > cold, `queue time raises hunger ${cold} -> ${hot}`);
   assert.ok(hot <= 2.6, `bounded: ${hot}`);
-  const aceH = A.passHunger({ street: false, traits: ace, vTop, ourVmax: us, blockerVmax: them, queueT: 12 });
+  const aceH = A._t.passHunger({ street: false, traits: ace, vTop, ourVmax: us, blockerVmax: them, queueT: 12 });
   assert.ok(aceH >= hot, "craft raises hunger");
 });
 
 test("coverConcede: streets 0; faster chaser concedes; awareness/experience raise it", () => {
-  assert.equal(A.coverConcede({ street: true, traits: ace, vTop, ourVmax: them, chaserVmax: us }), 0);
-  assert.equal(A.coverConcede({ street: false, traits: mid, vTop, ourVmax: us, chaserVmax: them }), 0,
+  assert.equal(A._t.coverConcede({ street: true, traits: ace, vTop, ourVmax: them, chaserVmax: us }), 0);
+  assert.equal(A._t.coverConcede({ street: false, traits: mid, vTop, ourVmax: us, chaserVmax: them }), 0,
     "we are faster: no concede");
-  const dullC = A.coverConcede({ street: false, traits: dull, vTop, ourVmax: them, chaserVmax: us });
-  const aceC = A.coverConcede({ street: false, traits: ace, vTop, ourVmax: them, chaserVmax: us });
+  const dullC = A._t.coverConcede({ street: false, traits: dull, vTop, ourVmax: them, chaserVmax: us });
+  const aceC = A._t.coverConcede({ street: false, traits: ace, vTop, ourVmax: them, chaserVmax: us });
   assert.ok(dullC > 0 && aceC > dullC, `aware/exp concede more: dull=${dullC} ace=${aceC}`);
   assert.ok(aceC >= 0.80, `ace against 1.2 % faster zeros the cover: ${aceC}`);
-  const mid08 = A.coverConcede({
+  const mid08 = A._t.coverConcede({
     street: false, traits: mid, vTop, ourVmax: us * (1 - 0.008), chaserVmax: us,
   });
   assert.ok(mid08 >= 0.70, `mid vs 0.8 % concedes enough to drop cover: ${mid08}`);
   // Human chaser: keep the cover so humanYieldT still sees an intruding lean
   // (ai-racecraft-vm "opens the gap itself").
-  assert.equal(A.coverConcede({
+  assert.equal(A._t.coverConcede({
     street: false, traits: ace, vTop, ourVmax: them, chaserVmax: us,
     other: { human: true, x: 1.4 },
   }), 0, "human chaser never cover-concedes");
@@ -130,13 +130,13 @@ test("otFireRate: hunger does NOT raise λ (tactics.md); streets unchanged too",
     traits: mid, blockerGap: 5, gapAhead: 5, roomL: 3, roomR: 2,
     speed: 58, aheadSpeed: 54, kAhead: 0.002, street: false, vTop,
   };
-  const base = A.otFireRate(midOpen);
-  const hungry = A.otFireRate({
+  const base = A._t.otFireRate(midOpen);
+  const hungry = A._t.otFireRate({
     ...midOpen, ourVmax: us, blockerVmax: them, queueT: 12,
   });
   assert.equal(hungry, base, "hunger leaves the fire rate alone (the reverted bump raised contact)");
-  const streetBase = A.otFireRate({ ...midOpen, street: true });
-  const streetHungry = A.otFireRate({
+  const streetBase = A._t.otFireRate({ ...midOpen, street: true });
+  const streetHungry = A._t.otFireRate({
     ...midOpen, street: true, ourVmax: us, blockerVmax: them, queueT: 12,
   });
   assert.equal(streetHungry, streetBase, "street fire rate ignores hunger ctx");
@@ -158,9 +158,9 @@ test("attack-zone pull (#2356): soft edge wants and pulls from the dirty-air ban
   // the 16 m otPull window, with queueT ≈ 0. Soft edge (PULL_EDGE 0.3 %) arms
   // the aside move inside TOW_RANGE; streets and equal pace stay at the old gates.
   assert.ok(A._t.PULL_REACH >= 34 && A._t.PULL_EDGE === 0.003);
-  assert.equal(A.pullReachM(72), 34, "PACE 1 reach is TOW_RANGE");
-  assert.equal(A.pullReachM(72 * 0.44), 16, "PACE 0.44 floors at the latch window");
-  assert.ok(A.pullReachM(72 * 0.7) > 16 && A.pullReachM(72 * 0.7) < 34, "mid PACE scales");
+  assert.equal(A._t.pullReachM(72), 34, "PACE 1 reach is TOW_RANGE");
+  assert.equal(A._t.pullReachM(72 * 0.44), 16, "PACE 0.44 floors at the latch window");
+  assert.ok(A._t.pullReachM(72 * 0.7) > 16 && A._t.pullReachM(72 * 0.7) < 34, "mid PACE scales");
   const softUs = vTop;
   const softThem = vTop * (1 - 0.005); // +0.5 % → softN = 0.5 (clear of float edge)
   const trail = {
@@ -169,8 +169,8 @@ test("attack-zone pull (#2356): soft edge wants and pulls from the dirty-air ban
     blockerGap: 28, roomL: 3.5, roomR: 3.5, blockerAccel: 1, queueT: 0,
     kAhead: 0, toTurnIn: 800, attackQ: 0.7, roll: 0.5,
   };
-  assert.equal(A.passHunger(trail), 1, "0.5 % stays below PASS_EDGE hunger (pull, not tow)");
-  assert.ok(A.softPairEdgeN(softUs, softThem, 0, 0, vTop) > 0, "soft edge sees 0.5 %");
+  assert.equal(A._t.passHunger(trail), 1, "0.5 % stays below PASS_EDGE hunger (pull, not tow)");
+  assert.ok(A._t.softPairEdgeN(softUs, softThem, 0, 0, vTop) > 0, "soft edge sees 0.5 %");
   assert.equal(A.otWant(trail), true, "soft trail wants without queueT at PACE 1");
   assert.equal(A.otWant({ ...trail, street: true }), false, "street ignores soft trail");
   assert.equal(A.otWant({ ...trail, ourVmax: softThem, freeSpeed: softThem }), false,
@@ -183,14 +183,14 @@ test("attack-zone pull (#2356): soft edge wants and pulls from the dirty-air ban
   assert.equal(A.otPull({ ...trail, street: true, blockerGap: 20, speed: 58, blockerSpeed: 52 }), 0,
     "street keep the 14 m ceiling");
   assert.equal(A.attackOK(trail), true, "soft edgeDrive clears attackOK on a straight");
-  assert.equal(A.passReach(trail), true, "aside-first allows 28 m down a real straight");
-  assert.equal(A.passReach({ ...trail, toTurnIn: 200 }), false,
+  assert.equal(A._t.passReach(trail), true, "aside-first allows 28 m down a real straight");
+  assert.equal(A._t.passReach({ ...trail, toTurnIn: 200 }), false,
     "12 m to the latch at 1 m/s needs 600 m: not 200 (#6546 P10)");
-  assert.equal(A.passReach({ ...trail, toTurnIn: 40 }), false, "no aside-first without runway");
+  assert.equal(A._t.passReach({ ...trail, toTurnIn: 40 }), false, "no aside-first without runway");
   // Sub-PULL_EDGE: no trail.
   const noise = { ...trail, blockerVmax: softUs * (1 - 0.002), ourVmax: softUs, freeSpeed: softUs };
   assert.equal(A.otWant(noise), false, "0.2 % does not trail-pull");
-  assert.equal(A.coverConcede({
+  assert.equal(A._t.coverConcede({
     street: false, traits: mid, vTop, ourVmax: softThem, chaserVmax: softUs,
   }), 0, "soft edge does not cover-concede (PASS_EDGE/CONCEDE only)");
 });
@@ -202,23 +202,23 @@ test("passReach soft edge (#6546 P10): runway is pace-scaled and the closing tes
     street: false, vTop, speed: 50, blockerSpeed: 50, freeSpeed: vTop,
     ourVmax: vTop, blockerVmax: vTop * (1 - 0.005), blockerGap: 30, toTurnIn: 120,
   };
-  assert.ok(A.softPairEdgeN(m.ourVmax, m.blockerVmax, 0, 0, vTop) > 0, "a soft edge");
-  assert.equal(A.passReach(m), false, "a marginal soft edge 30 m back does not commit");
-  assert.equal(A.passReach({ ...m, toTurnIn: 600 }), true, "with the straight to close it, it does");
-  assert.equal(A.passReach({ ...m, blockerGap: 15, toTurnIn: 20 }), true, "inside the latch window");
+  assert.ok(A._t.softPairEdgeN(m.ourVmax, m.blockerVmax, 0, 0, vTop) > 0, "a soft edge");
+  assert.equal(A._t.passReach(m), false, "a marginal soft edge 30 m back does not commit");
+  assert.equal(A._t.passReach({ ...m, toTurnIn: 600 }), true, "with the straight to close it, it does");
+  assert.equal(A._t.passReach({ ...m, blockerGap: 15, toTurnIn: 20 }), true, "inside the latch window");
   // Real closing (8 m/s) covers 14 m in 87.5 m: the runway floor decides.
   const fast = { ...m, speed: 50, blockerSpeed: 42 };
-  assert.equal(A.passReach({ ...fast, toTurnIn: 75 }), false, "below the 80 m floor at PACE 1");
-  assert.equal(A.passReach({ ...fast, toTurnIn: 85 }), true, "above it");
+  assert.equal(A._t.passReach({ ...fast, toTurnIn: 75 }), false, "below the 80 m floor at PACE 1");
+  assert.equal(A._t.passReach({ ...fast, toTurnIn: 85 }), true, "above it");
   // PACE 0.7: speeds and the floor scale together (80 m -> 56 m).
   const k = 0.7, v7 = vTop * k;
   const slow = {
     ...m, vTop: v7, speed: 50 * k, blockerSpeed: 42 * k, freeSpeed: v7,
     ourVmax: v7, blockerVmax: v7 * (1 - 0.005), blockerGap: 20,
   };
-  assert.ok(A.pullReachM(v7) >= 20, "20 m is inside the PACE 0.7 reach");
-  assert.equal(A.passReach({ ...slow, toTurnIn: 60 }), true, "60 m clears the scaled 56 m floor");
-  assert.equal(A.passReach({ ...slow, toTurnIn: 50 }), false, "50 m does not");
+  assert.ok(A._t.pullReachM(v7) >= 20, "20 m is inside the PACE 0.7 reach");
+  assert.equal(A._t.passReach({ ...slow, toTurnIn: 60 }), true, "60 m clears the scaled 56 m floor");
+  assert.equal(A._t.passReach({ ...slow, toTurnIn: 50 }), false, "50 m does not");
 });
 
 test("latchLate + runExtra: hunger does not latch but stretches the run; streets untouched", () => {
@@ -228,12 +228,12 @@ test("latchLate + runExtra: hunger does not latch but stretches the run; streets
   };
   assert.equal(A.latchLate({ ...st, queueT: 0, ourVmax: us, blockerVmax: us }), false,
     "equal pace far down a straight still waits");
-  assert.ok(A.passHunger({ ...st, queueT: 0 }) > 1, "a fresh 1.2 % edge is hungry");
+  assert.ok(A._t.passHunger({ ...st, queueT: 0 }) > 1, "a fresh 1.2 % edge is hungry");
   assert.equal(A.latchLate({ ...st, queueT: 0 }), false, "hunger alone does not latch (tactics.md)");
   assert.equal(A.latchLate({ ...st, street: true }), true, "street latches as before");
 
   const baseRun = A.runExtra(0.02, 0.6, true, false);
-  const hungRun = A.runExtra(0.02, 0.6, true, false, A.passHunger(st));
+  const hungRun = A.runExtra(0.02, 0.6, true, false, A._t.passHunger(st));
   assert.ok(hungRun > baseRun, `run stretches with hunger ${baseRun} -> ${hungRun}`);
   assert.equal(A.runExtra(0.02, 0.6, true, true, 2), 0, "street run stays 0");
 });

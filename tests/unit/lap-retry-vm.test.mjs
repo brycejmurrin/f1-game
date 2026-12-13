@@ -18,7 +18,7 @@ import vm from "node:vm";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const { createGame } = require("../../tools/lib/game-vm.cjs");
+const { createGame, loadJs } = require("../../tools/lib/game-vm.cjs");
 
 let g = null;
 before(async () => { g = await createGame({ storage: { trackId: "monza" } }); });
@@ -69,6 +69,24 @@ async function freshTT(seed) {
   assert.ok(LR() && LR().hasSnapshot(), "the drop-in was captured");
 }
 const drive = () => g.apex.rollout({ seconds: 10, input: { steer: 0.03, throttle: true } });
+
+test("RETRY LAP drops the player's energy-plan stamps once per retry, after the restore (#11699 R8)", () => {
+  // A stub world: SimState, FlyingStart and EnergyPlan are spies, so the count is exact.
+  const calls = [];
+  const ctx = vm.createContext({ Log: { info() {} } });
+  ctx.SimState = { capture: () => ({}), restore: () => calls.push("restore") };
+  ctx.EnergyPlan = { rewound: (c) => calls.push(c) };
+  loadJs(ctx, "js/race/lap-retry.js");
+  const player = { id: "p" };
+  const G = { timeTrial: true, state: "race", player, cars: [player], track: {}, sectorLast: [] };
+  const lr = ctx.LapRetry.create(G, { flyingStart: { rearm: () => calls.push("rearm") }, recompute: () => calls.push("recompute") });
+  assert.equal(lr.capture(), true);
+  for (let i = 1; i <= 2; i++) {
+    calls.length = 0;
+    assert.equal(lr.retry(), true, "retry " + i);
+    assert.deepEqual(calls, ["restore", player, "recompute", "rearm"], "retry " + i + ": rewound(player) once, after the restore and before rearm");
+  }
+});
 
 test("RETRY LAP restores the drop-in byte for byte, replays the same 10 s, and never rebuilds the session", async () => {
   await freshTT(42);

@@ -110,8 +110,7 @@ const AiDrive = (function () {
   // trains no move could start from (ai-tactics, 2026-10-01: lap 1 with 85 %
   // of intervals under 1 s and trains of 12). s0 is the old base; T is
   // lerp(0.15, 0.30, awareness) s, scaled by house hold and team orders as the
-  // pad was, and streets take 0.8 of it (low speeds; the old street pad was
-  // halved). `tight` (0..1) shrinks T toward FOLLOW_TIGHT — a pass latched or
+  // pad was (streets keep the metre gap: followGap below). `tight` (0..1) shrinks T toward FOLLOW_TIGHT — a pass latched or
   // armed, or a tow on a straight: closing up is the point there — and
   // `extra` adds seconds (getting a run, the first lap). Capped at FOLLOW_MAX
   // so a car at the gap still feels the wake (TOW_RANGE 34 m faded over 28:
@@ -123,7 +122,7 @@ const AiDrive = (function () {
   // tightening to 0.05 s kept the passes (120) and raised the conversion (23.7 %)
   // with the contact, side-by-side and swap-back gains intact.
   const FOLLOW_TIGHT = 0.05, FOLLOW_MAX = 28;
-  function followTime(t, street, team, seat, other, stats) {
+  function followTime(t, team, seat, other, stats) {
     return lerp(0.15, 0.30, t.awareness) * houseMul(team, 0.92, 1.08, "hold", seat, stats)
       * ordersMul(team, seat, other, "follow");
   }
@@ -140,7 +139,7 @@ const AiDrive = (function () {
         * 0.5 * ordersMul(team, seat, other, "follow") + v * (extra || 0);
     }
     const tightN = clamp(tight || 0, 0, 1);
-    let T = lerp(followTime(t, street, team, seat, other, stats), FOLLOW_TIGHT, tightN) + (extra || 0);
+    let T = lerp(followTime(t, team, seat, other, stats), FOLLOW_TIGHT, tightN) + (extra || 0);
     // SPACING HALF (#1564). Aggression is zero-mean style. Open following stays
     // the historical headway (a permanent shrink moved the pace ladder > 0.5 %).
     // Bite only while a pass is tight (latched / armed / towing).
@@ -594,7 +593,7 @@ const AiDrive = (function () {
     // The game's pooled look-ahead arrives with d ascending, so dSq = scrub·max(d, 1) never falls while vLimSq
     // never rises: past the first skip every later sample skips too, and `break` returns the same answer (#3109).
     const ascending = (window ? Number.isFinite(windowD) && Number.isFinite(window.step) && window.step >= 0 : samples === _look && _lookSorted) && scrub > 0;
-    const diffCorner = ctx.diffCorner || 1;
+    const cornerAuth = ctx.diffCorner || 1;   // not `diffCorner`: that is the exported function above
     // One loop over Float64Array columns: the window's own arrays, or the pooled rows staged into scratch
     // columns. A typed-array store is ToNumber, and every original read was numeric after its `|| 0`, so the
     // staged values give the same results (bankGrip only when the row has no mu, as before). A bank is staged
@@ -626,7 +625,7 @@ const AiDrive = (function () {
       const L = Math.max(0, latMax * muv[i] * grip), den = k - L * AI_DF / vSq;
       acc[5] = Math.sqrt(Math.max(0, L * (1 + AI_DF) + support) / k);
       if (den > 0) { const vA = Math.sqrt(Math.max(0, L + support) / den); if (vA <= V) acc[5] = vA; }
-      const vC = acc[5] * skill * diffCorner;
+      const vC = acc[5] * skill * cornerAuth;
       const entrySq = vC * vC + dSq;
       if (entrySq >= 0 && entrySq < acc[1]) { acc[1] = entrySq; acc[2] = vC; acc[3] = d; }
     }
@@ -1628,19 +1627,22 @@ const AiDrive = (function () {
   try { Log.info("game", "AiDrive ready"); } catch (_) { /* Log absent in isolated VM */ }
   if (typeof AiStrategy !== "undefined") AiStrategy.bindTraits(traits);   // the one bind (ai-strategy.js loads first); a racecraft-only VM has no AiStrategy
   return {
-    lateralScale, paceTrim, diffCorner, laneClear, slowHazard, aiErs, aeroGrip, PACE_GAIN, PACE_REF, yawScale, lateralScales, sbsLimits, cornerSpeed, traits, houseStyle, stuckThreshold, followGap, towGain, queueBrake, queueReach, sepClamp,
-    humanInvMass, contactGive, steerDamp, unstuckPull, otFireRate,
+    lateralScale, paceTrim, diffCorner, laneClear, slowHazard, aiErs, aeroGrip, PACE_REF, lateralScales, sbsLimits, cornerSpeed, traits, houseStyle, stuckThreshold, followGap, towGain, queueBrake, queueReach, sepClamp,
+    humanInvMass, contactGive, steerDamp, unstuckPull,
     otShouldFire, wantBoost, wantX, brakeTarget, brakeDecision, adaptLane, otPull,
-    passHunger, hungerOf, coverConcede, pairEdgeN, softPairEdgeN, pullReachM, PASS_EDGE,
-    defendPull, mirrorReach, lapperReach, lapperBehind, isBoxed, minLatGap, beginLook, pushLook, endLook, lookWindow, bankGrip, aiRescueDelay, otSide,
+    hungerOf,
+    defendPull, mirrorReach, lapperBehind, isBoxed, minLatGap, beginLook, pushLook, endLook, lookWindow, bankGrip, aiRescueDelay,
     letPassCase, letPassDelay, letPassPull, letPassSide, letPassEase, queueFloor, laneFollow, unstuckLatFloor,
-    digOutBudget, digOutEscalated, digOutHeld,
-    edgeHead, stoppedHazard, hazardReach, hazardClear, hazardHead, hazardSide, stallStep, stallSweep, otWant, repassLock, attemptRoll, runExtra, latchLate, cornerK, sbsArgs, SBS_COMMIT_MIN, passSideBonus, queueTime, queuePress, passReach, passTarget, passSideClosed, passHold, passCooldown, sideYieldsA, humanYieldGrace, humanYieldBand, humanYieldT, humanYieldTakes, aimIntrudes, paceSample,
+    digOutEscalated, digOutHeld,
+    edgeHead, stoppedHazard, hazardReach, hazardClear, hazardHead, hazardSide, stallStep, stallSweep, otWant, repassLock, attemptRoll, runExtra, latchLate, cornerK, sbsArgs, SBS_COMMIT_MIN, passSideBonus, queueTime, passTarget, passSideClosed, passHold, passCooldown, sideYieldsA, humanYieldGrace, humanYieldBand, humanYieldT, humanYieldTakes, aimIntrudes, paceSample,
     pacePhase, scriptPaceOf, trailStep, trailYieldStep, trailYieldEase, trailYieldCorner, squeezeEase, squeezeBrake,
     holdLineGap, defendOnce, lineFollow, attackOK, sideLevel,
     mistakeChance, mistakeTotal, mistakePhase, mistakeBrakeMul, mistakeGatherMul,
     lodLab,
-    // Internals pinned only by tests/unit/ai-drive.test.mjs — no game caller (audit4 P4/F8). Not API.
-    _t: Object.freeze({ isMate, ordersMul, followTime, followBase, streetOtScale, defendWindowT, queuePatience, AERO_GRIP_K, AI_ERS_SPAN, SLOW_V_FRAC, STALL_RETIRE_S, PULL_REACH, PULL_EDGE }),
+    // Internals pinned only by the unit tests (ai-drive, ai-pass-complete) — no js/ reader outside this file
+    // (audit4 P4/F8, #11719). Not API; ai-drive.test pins that every public key above has a js/ reader.
+    _t: Object.freeze({ isMate, ordersMul, followTime, followBase, streetOtScale, defendWindowT, queuePatience, AERO_GRIP_K, AI_ERS_SPAN, SLOW_V_FRAC, STALL_RETIRE_S, PULL_REACH, PULL_EDGE,
+      PACE_GAIN, passHunger, coverConcede, softPairEdgeN, pullReachM, lapperReach, otSide, passReach,
+      yawScale, otFireRate, PASS_EDGE, digOutBudget, queuePress }),
   };
 })();
