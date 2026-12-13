@@ -188,6 +188,28 @@ test("already queued calls stay invalidated after source is restored", async t =
   assert.match(result.output,/permanently invalidated/);
 });
 
+// #11505 m3: each call stats the snapshot and hashes only entries whose fingerprint moved; close() hashes all once.
+test("an unchanged snapshot hashes no file per call; an edited file is still caught", async t => {
+  const f=fixture(), h=new WorkflowHarness({repo:f.repo,runDir:f.run,plan:plan()}); t.after(()=>h.close());
+  for (let i=0;i<3;i++) { const r=await h.call({id:"rg_worker",tool:"read",args:{file:VALUE_FILE}}); assert.equal(r.error,false,r.output); }
+  assert.equal(h.hashCalls,0,"no blob hash while every stat fingerprint matches");
+  const value=path.join(h.snapshot,"js","value.js"), was=fs.statSync(value);
+  fs.utimesSync(value,new Date(was.atimeMs+5000),new Date(was.mtimeMs+5000));
+  let r=await h.call({id:"rg_worker",tool:"read",args:{file:VALUE_FILE}}); assert.equal(r.error,false,r.output);
+  assert.equal(h.hashCalls,1,"a touched file is hashed once and, matching, keeps the run valid");
+  r=await h.call({id:"rg_worker",tool:"read",args:{file:VALUE_FILE}}); assert.equal(h.hashCalls,1,"its refreshed fingerprint skips the hash again");
+  fs.writeFileSync(value,'"use strict"; const Value = (() => ({ number: 8 }))();\n'); // same size, new content
+  r=await h.call({id:"rg_worker",tool:"read",args:{file:VALUE_FILE}}); assert.equal(r.errorCode,"source_mutation"); assert.equal(h.invalidated,`snapshot source mutation detected; changed tracked file: ${VALUE_FILE}`);
+});
+
+test("close hashes the whole snapshot once and records the verdict", async () => {
+  const f=fixture(), h=new WorkflowHarness({repo:f.repo,runDir:f.run,plan:plan()});
+  await h.call({id:"rg_worker",tool:"read",args:{file:VALUE_FILE}}); assert.equal(h.hashCalls,0);
+  await h.close();
+  assert.equal(h.hashCalls,h.sourceManifest.size);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(f.run,"stopped.json"),"utf8")).finalSource,"clean");
+});
+
 test("post-snapshot setup failures remove the registered worktree", t => {
   const f=fixture(), write=fs.writeFileSync;
   t.mock.method(fs,"writeFileSync",function(file,...args) {

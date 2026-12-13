@@ -2723,3 +2723,30 @@ test("a hud_mock cell shot resolves by cellId and packs without changing index o
     sources: [{ jobId, role: "index", cellId: "phoneL" }], contactSheet: false,
   })).error, "bad_args");
 });
+
+// #11504 m2: a newer owner's lock moved aside by a reaper must survive a failed restore, and the result must not
+// claim `restored` when the link did not happen.
+test("reapStaleLock keeps a newer owner's lock bytes when the restore link fails", async () => {
+  const { reapStaleLock } = await import("../../tools/mcp/job-admission.mjs");
+  const dir = mkTmpDir("apex-reap-restore-");
+  try {
+    const lock = path.join(dir, "browser.lock");
+    fs.writeFileSync(lock, JSON.stringify({ pid: 2147483000, since: "old", tool: "stale" }));
+    const fresh = JSON.stringify({ pid: process.pid, since: "new", tool: "newer-owner" });
+    // The judge reads the stale bytes, then a newer owner takes the name before the reaper moves it.
+    const alive = () => { fs.rmSync(lock); fs.writeFileSync(lock, fresh); return false; };
+    const eacces = () => { const e = new Error("EACCES: permission denied, link"); e.code = "EACCES"; throw e; };
+    const r = reapStaleLock(lock, { alive, birthOf: () => null, link: eacces });
+    assert.equal(r.reaped, false);
+    assert.notEqual(r.restored, true, JSON.stringify(r));
+    assert.equal(r.error, "EACCES");
+    assert.equal(fs.readFileSync(r.aside, "utf8"), fresh, "the newer owner's lock bytes survive");
+
+    // EEXIST: yet another owner holds the name, so the moved copy is superseded, not restored.
+    fs.writeFileSync(lock, JSON.stringify({ pid: 2147483000, since: "old", tool: "stale" }));
+    const eexist = () => { const e = new Error("EEXIST"); e.code = "EEXIST"; throw e; };
+    const s = reapStaleLock(lock, { alive, birthOf: () => null, link: eexist });
+    assert.equal(s.restored, false);
+    assert.equal(s.superseded, true);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

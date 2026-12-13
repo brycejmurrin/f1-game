@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMain } from "../lib/is-main.mjs";
+import { compareJobBirth, processBirth } from "../lib/process-tree.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const PATCH_ID = 'apex-dialog-close-v1';
@@ -125,22 +126,48 @@ function processAlive(pid) {
   try { process.kill(pid, 0); return true; }
   catch (error) { return error.code === 'EPERM'; }
 }
+/** The recorded owner still runs: its PID is live AND its start time is not proven different. A live PID whose
+ *  recorded birth differs is a reused PID, not the owner (#11504 m3). A legacy record with no birth falls back to
+ *  liveness alone, so an old live owner is never stolen from. */
+function ownerRuns(owner) {
+  if (!processAlive(owner?.pid)) return false;
+  return compareJobBirth(owner.birth, processBirth(owner.pid)) !== 'different';
+}
+function readOwner(dir) {
+  try { return JSON.parse(fs.readFileSync(path.join(dir, 'owner.json'), 'utf8')); }
+  catch { return null; }
+}
 function recoverDeadOwner(lock, cacheKey) {
-  let owner;
-  try { owner = JSON.parse(fs.readFileSync(path.join(lock, 'owner.json'), 'utf8')); }
-  catch { return false; } // prepared-directory rename prevents an ownerless published lock
-  if (owner.cacheKey !== cacheKey || processAlive(owner.pid)) return false;
+  const owner = readOwner(lock);
+  if (!owner) return false; // prepared-directory rename prevents an ownerless published lock
+  if (owner.cacheKey !== cacheKey || ownerRuns(owner)) return false;
   const stale = `${lock}.stale-${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
   try { fs.renameSync(lock, stale); }
   catch (error) { if (error.code === 'ENOENT') return true; throw error; }
   fs.rmSync(stale, { recursive: true, force: true });
   return true;
 }
+/** A process killed between mkdir(prepared) and rename(prepared, lock) leaves `<lock>.prepared-<pid>-<hex>`;
+ *  remove those whose owner no longer runs. Never one of this process's own, nor a live owner's. */
+function sweepPrepared(lock) {
+  const dir = path.dirname(lock), prefix = `${path.basename(lock)}.prepared-`;
+  let names;
+  try { names = fs.readdirSync(dir); } catch { return; }
+  for (const name of names) {
+    if (!name.startsWith(prefix)) continue;
+    const pid = Number(/^(\d+)-/.exec(name.slice(prefix.length))?.[1]);
+    if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) continue;
+    const owner = readOwner(path.join(dir, name));
+    const runs = owner && owner.pid === pid ? ownerRuns(owner) : processAlive(pid);
+    if (!runs) fs.rmSync(path.join(dir, name), { recursive: true, force: true });
+  }
+}
 function tryAcquireLock(lock, cacheKey) {
   const prepared = `${lock}.prepared-${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
   fs.mkdirSync(prepared);
-  fs.writeFileSync(path.join(prepared, 'owner.json'), JSON.stringify({ pid: process.pid, cacheKey, createdAt: new Date().toISOString() }));
+  const owner = { pid: process.pid, birth: processBirth(process.pid), cacheKey, createdAt: new Date().toISOString() };
   try {
+    fs.writeFileSync(path.join(prepared, 'owner.json'), JSON.stringify(owner));
     fs.renameSync(prepared, lock);
     return true;
   } catch (error) {
@@ -172,6 +199,7 @@ export function materializeRuntime({ sourceRoot, cacheRoot = path.join(ROOT, 'sc
 
   fs.mkdirSync(cacheRoot, { recursive: true });
   const lock = path.join(cacheRoot, `.${cacheKey}.lock`);
+  sweepPrepared(lock);
   let locked = false;
   const lockDeadline = Date.now() + lockWaitMs;
   while (Date.now() <= lockDeadline) {

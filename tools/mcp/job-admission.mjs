@@ -469,8 +469,12 @@ export function readLock(lockPath, { alive: isAlive = alive, birthOf = processBi
 }
 
 /** Remove a stale lock without ever removing a fresh one: move it aside atomically, then confirm the moved bytes are
- *  the stale ones judged; if a new owner's lock was moved instead, put it back (link fails if yet another exists). */
+ *  the stale ones judged; if a new owner's lock was moved instead, put it back (link fails if yet another exists).
+ *  `restored` is true only when the link succeeded. EEXIST means a newer owner already holds the name:
+ *  `superseded`, and the moved copy is dropped. Any other link failure keeps the moved bytes at `aside` and returns
+ *  `error`, so a failed restore never deletes a live owner's lock. `opts.link` injects linkSync for tests. */
 export function reapStaleLock(lockPath, opts = {}) {
+  const link = opts.link || fs.linkSync;
   const info = readLock(lockPath, opts);
   if (!info.stale || (opts.captureId !== undefined &&
       (info.captureLease?.id !== opts.captureId || info.captureLease?.token !== opts.captureToken)) ||
@@ -480,18 +484,25 @@ export function reapStaleLock(lockPath, opts = {}) {
   const aside = `${lockPath}.${randomUUID()}.reap`;
   try { fs.renameSync(lockPath, aside); }
   catch (e) { return { reaped: false, info, error: e.code }; }   // gone already: another reaper won
+  let keepAside = false;
   try {
     let moved;
     try { moved = fs.readFileSync(aside, "utf8"); }
     catch (e) {
       // An old unreadable lock has no bytes to compare. A file we still cannot read is the one we judged.
       if (info.text === undefined && e.code !== "ENOENT") return { reaped: true, info };
+      if (e.code === "ENOENT") return { reaped: false, info, error: "ENOENT" };
       throw e;
     }
     if (moved === info.text) return { reaped: true, info };
-    try { fs.linkSync(aside, lockPath); } catch { /* a newer owner already holds it */ }
+    try { link(aside, lockPath); }
+    catch (e) {
+      if (e?.code === "EEXIST") return { reaped: false, info, restored: false, superseded: true };
+      keepAside = true;
+      return { reaped: false, info, restored: false, error: e?.code || String(e), aside };
+    }
     return { reaped: false, info, restored: true };
-  } finally { fs.rmSync(aside, { force: true }); }
+  } finally { if (!keepAside) fs.rmSync(aside, { force: true }); }
 }
 
 /** Write a fresh lock exclusively; null on success, "held" when another owner has it. */
