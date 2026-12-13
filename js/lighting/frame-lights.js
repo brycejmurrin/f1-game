@@ -287,7 +287,8 @@ function _flLive(o) {
   const dip = LT.lampWarmupDim != null ? LT.lampWarmupDim : 0.30;
   const w = (1 - dip) + dip * wu;
   f *= w;
-  const cold = (1 - wu) * (LT.lampWarmupWarm != null ? LT.lampWarmupWarm : 1);
+  // A warm lamp (wu = 1) has no tint: guard it so a non-finite knob is not 0 × Inf = NaN.
+  const cold = wu < 1 ? (1 - wu) * (LT.lampWarmupWarm != null ? LT.lampWarmupWarm : 1) : 0;
   const t0 = 1 + cold * 0.22, t1 = 1 - cold * 0.10, t2 = 1 - cold * 0.38;
   _flScr[0] = f * t0; _flScr[1] = f * t1; _flScr[2] = f * t2;
   _flScr[3] = w * t0; _flScr[4] = w * t1; _flScr[5] = w * t2;
