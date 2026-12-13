@@ -151,7 +151,8 @@ test("px bands: a metre cut at the reference view is the same cut in px", () => 
   assert.ok(Math.abs(LodSelect.REF.fovY - Math.PI / 3) < 1e-12, "60 deg, FieldLod's reference lens");
   for (const [r, m] of [[6, 40], [1, 45], [2, 120], [12, 250]]) {
     const px = LodSelect.fromMetres(r, m);
-    assert.ok(Math.abs(LodSelect.metresAt(r, px) - m) < 1e-9, `${r} m radius at ${m} m round-trips`);
+    const metres = r * LodSelect.REF.hPx / (2 * LodSelect.REF.tanHalf * px);
+    assert.ok(Math.abs(metres - m) < 1e-9, `${r} m radius at ${m} m round-trips`);
     const bands = [{ band: "near", px }, { band: "far", px: 0 }];
     assert.equal(LodSelect.bandIndex(bands, LodSelect.pxAt(r, m * 0.999)), 0, "inside the cut: near");
     assert.equal(LodSelect.bandIndex(bands, LodSelect.pxAt(r, m * 1.001)), 1, "past the cut: far");
