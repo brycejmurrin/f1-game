@@ -130,7 +130,7 @@ function blankRecipe() {
     track: "monaco", tod: "day", weather: "dry", frac: 0.16,
     camera: "chase", traffic: false, minDelta: 10,
     companions: {}, settle: 20,     pinClock: true, freeze: true, speed: 0,
-    snapCam: false, verdict: "auto", why: "gate default",
+    verdict: "auto", why: "gate default",
   };
 }
 
@@ -141,8 +141,6 @@ function applyPatch(base, patch) {
     out[k] = v;
   }
   if (out.frac == null) out.frac = TRACK_FRAC[out.track] ?? base.frac;
-  if (out.camera === "sky" || out.camera === "horizon" || out.camera === "chase")
-    out.snapCam = false;
   return out;
 }
 
@@ -313,7 +311,6 @@ export function livePlan(opts, knob, def, root) {
     pinClock: recipe.pinClock !== false,
     freeze: recipe.freeze !== false,
     speed: recipe.speed || 0,
-    snapCam: recipe.snapCam !== false,
     verdict: recipe.verdict || "auto",
     why: recipe.why,
   };
@@ -343,7 +340,6 @@ export function summarizePlan(plan) {
     settle: plan.settle,
     freeze: plan.freeze,
     speed: plan.speed,
-    snapCam: plan.snapCam,
     verdict: plan.verdict,
     why: plan.why,
     bucket: plan.bucket,
@@ -368,10 +364,11 @@ export function plansForKnobs(knobs, defs, opts, root) {
   return { plans, buckets: [...buckets.values()] };
 }
 
-async function shotPng(page, { snapCam = true } = {}) {
-  const b64 = await page.evaluate(async (doSnap) => {
+// Never snaps the camera: setupCondition locks every framing (sky, horizon, chase) once per condition, and a per-shot
+// snapCam drifted the chase eye between A and B (#10459). packResult's cam.stable checks that lock held.
+async function shotPng(page) {
+  const b64 = await page.evaluate(async () => {
     const A = window.__apex;
-    if (doSnap) A.snapCam();
     if (A.renderClock) A.renderClock(0);
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     const cv = document.getElementById("game") || document.querySelector("canvas");
@@ -381,7 +378,7 @@ async function shotPng(page, { snapCam = true } = {}) {
     t.height = cv.height;
     t.getContext("2d").drawImage(cv, 0, 0);
     return t.toDataURL("image/png").split(",")[1];
-  }, snapCam);
+  });
   return Buffer.from(b64, "base64");
 }
 
@@ -446,7 +443,7 @@ async function setupCondition(page, plan) {
   }, {
     track: plan.track, tod: plan.tod, weather: plan.weather, frac: plan.frac,
     camera: plan.camera, traffic: plan.traffic, freeze: plan.freeze,
-    speed: plan.speed, snapCam: plan.snapCam,
+    speed: plan.speed,
   });
 }
 
@@ -530,7 +527,7 @@ function fmtLevel(v) {
   return t.replace(/\.?0+$/, "") || "0";
 }
 
-function packResult(plan, shotA, shotB, pixels, restoreTo, files, samples) {
+export function packResult(plan, shotA, shotB, pixels, restoreTo, files, samples) {
   const stored = Number.isFinite(shotA.stored) && Number.isFinite(shotB.stored)
     && shotA.stored !== shotB.stored;
   const delta = stateDelta(shotA.state, shotB.state);
@@ -553,7 +550,7 @@ function packResult(plan, shotA, shotB, pixels, restoreTo, files, samples) {
     pixels,
     cam: {
       delta: camDelta,
-      stable: plan.snapCam === false || camDelta <= 1e-3,
+      stable: camDelta <= 1e-3,
       dbgCamActive: shotA.dbgCamActive,
     },
     files,
@@ -595,7 +592,7 @@ async function capturePair(page, plan, opts) {
   for (let i = 0; i < levels.length; i++) {
     const shot = await applyValue(page, plan, levels[i]);
     const png = path.join(plan.out, `v${i}.png`);
-    writeFileSync(png, await shotPng(page, { snapCam: plan.snapCam }));
+    writeFileSync(png, await shotPng(page));
     pngs.push(png);
     raw.push({ i, value: levels[i], shot, png });
   }
@@ -657,10 +654,52 @@ export async function runLive(opts, root, ctx) {
   }
 }
 
+/** Capture every plan bucket by bucket. One knob's throw becomes an `{id, error}` row instead of losing the run, and
+ * `index` (batch.json) is always written, even when a condition's setup throws. setup/capture are injected (tests). */
+export async function captureBatch({ buckets, plans, index, setup, capture, onResult = null }) {
+  const byBucket = new Map();
+  for (const p of plans) {
+    if (!byBucket.has(p.bucket)) byBucket.set(p.bucket, []);
+    byBucket.get(p.bucket).push(p);
+  }
+  const results = [];
+  let failed = 0;
+  const fail = (plan, e) => {
+    failed++;
+    const row = { id: plan.knob.id, bucket: plan.bucket, error: String((e && e.message) || e) };
+    results.push(row);
+    process.stderr.write(`  ${row.id}: FAILED ${row.error}\n`);
+  };
+  try {
+    for (const bucket of buckets) {
+      const group = byBucket.get(bucket.key) || [];
+      process.stderr.write(`  ${bucket.key}  (${group.length} knobs)\n`);
+      try {
+        await setup(group[0]);
+      } catch (e) {
+        for (const plan of group) fail(plan, e);
+        continue;
+      }
+      for (const plan of group) {
+        try {
+          const result = await capture(plan);
+          results.push(result);
+          if (onResult) onResult(result);
+        } catch (e) {
+          fail(plan, e);
+        }
+      }
+    }
+  } finally {
+    mkdirSync(path.dirname(index), { recursive: true });
+    writeFileSync(index, JSON.stringify({ buckets, results }, null, 2) + "\n");
+  }
+  return { results, failed };
+}
+
 export async function runLiveBatch(opts, root, knobs, defs) {
   const { plans, buckets } = plansForKnobs(knobs, defs, opts, root);
   const srv = await startStaticServer(root);
-  const results = [];
   try {
     const browser = await launchChromium({ args: ["--use-angle=swiftshader"] });
     const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
@@ -668,27 +707,16 @@ export async function runLiveBatch(opts, root, knobs, defs) {
     await page.goto(srv.url, { waitUntil: "domcontentloaded" });
     await page.waitForFunction(() => !!window.__apex, null, { polling: 100, timeout: 30000 });
 
-    const byBucket = new Map();
-    for (const p of plans) {
-      if (!byBucket.has(p.bucket)) byBucket.set(p.bucket, []);
-      byBucket.get(p.bucket).push(p);
-    }
     process.stderr.write(
       `slider-effect --live batch: ${plans.length} knobs in ${buckets.length} conditions\n`,
     );
-    for (const bucket of buckets) {
-      const group = byBucket.get(bucket.key);
-      process.stderr.write(`  ${bucket.key}  (${group.length} knobs)\n`);
-      await setupCondition(page, group[0]);
-      for (const plan of group) {
-        const result = await capturePair(page, plan, opts);
-        results.push(result);
-        if (!opts.json) printResult(result);
-      }
-    }
     const index = path.join(root, "artifacts/lighting/slider-effect/batch.json");
-    mkdirSync(path.dirname(index), { recursive: true });
-    writeFileSync(index, JSON.stringify({ buckets, results }, null, 2) + "\n");
+    const { results, failed } = await captureBatch({
+      buckets, plans, index,
+      setup: (plan) => setupCondition(page, plan),
+      capture: (plan) => capturePair(page, plan, opts),
+      onResult: opts.json ? null : printResult,
+    });
     if (opts.json) process.stdout.write(JSON.stringify({ buckets, results }, null, 2) + "\n");
     // Stitch batch summary sheet (one row per knob: id | A | diff | B | MAD bar)
     if (!opts.noSummary) {
@@ -696,7 +724,8 @@ export async function runLiveBatch(opts, root, knobs, defs) {
       if (summary.status === 0) process.stderr.write(summary.stdout || "");
       else process.stderr.write(`[summary skipped: ${summary.stderr?.slice(0, 120) || "no python3/pillow"}]\n`);
     }
-    return 0;
+    if (failed) process.stderr.write(`slider-effect --live batch: ${failed} of ${results.length} knob(s) failed (rows with "error" in ${index})\n`);
+    return failed ? 1 : 0;
   } finally {
     await shutdown();
   }
