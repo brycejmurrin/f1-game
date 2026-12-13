@@ -1330,7 +1330,10 @@ const NetPlay = (function () {
     // (a rival never went stale, ARMED never re-sent, a hold never ran out).
     // Race-clock stamps (_nRiseT, _nGapUntil) are raceT and do not move.
     function rebaseTickClock(gap) {
-      lastPublish = lastStrategy = lastDigest = -Infinity;
+      lastPublish = lastDigest = -Infinity;
+      // lastStrategy SLIDES (#11625 m1): -Infinity is the peer-arrival flag (start()/MODEL); a reset
+      // here re-sent every AI car, every relayed human and every retired AI's LAP in one frame.
+      lastStrategy += gap;
       startSync.saidAt = startSync.armedSentAt = -Infinity;
       if (startSync.since) startSync.since += gap;
       if (startSync.deadline) startSync.deadline += gap;
