@@ -144,3 +144,15 @@ test("the hand-written contract prose around the block survives regeneration", (
   assert.match(doc, /## js\/render\/glx\/glx\.js .* renderers/, "the hand-written renderer contract section must survive");
   assert.doesNotMatch(doc.slice(a, b), /\bundefined\b/);
 });
+
+test("each MANIFEST.LAZY_WORKER file has a row labelled LAZY_WORKER (#11565 I6)", () => {
+  const workers = MANIFEST.LAZY_WORKER || [];
+  assert.ok(workers.length > 0, "the manifest names its lazy workers");
+  const roster = rosterOf();
+  const block = renderBlock();
+  for (const f of workers) {
+    assert.equal(roster.get(f), "LAZY_WORKER", f);
+    const row = block.split("\n").find((l) => l.startsWith("| `" + path.basename(f) + "` |") && l.includes("| LAZY_WORKER |"));
+    assert.ok(row, `${f} is missing from the generated module index`);
+  }
+});

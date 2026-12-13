@@ -142,6 +142,7 @@ export function rosterOf() {
   add(MANIFEST.LAZY_LEARN || [], "LAZY_LEARN");
   add(MANIFEST.LAZY_DRILL_FORK || [], "LAZY_DRILL_FORK");
   add(MANIFEST.LAZY_DEBRIS || [], "LAZY_DEBRIS");
+  add(MANIFEST.LAZY_WORKER || [], "LAZY_WORKER");
   return out;
 }
 

@@ -79,6 +79,17 @@ test("IWER null framebuffer: currentDrawbuffers becomes a Map, ratio 1, size fro
   assert.deepEqual(real.st.calls, []);
 });
 
+test("IWER remap is undone on detach: the original WeakMap object comes back (#11565 G1)", async () => {
+  const { xr, renderer } = rig();
+  const orig = renderer.backend.state.currentDrawbuffers;
+  await xr.attach(session({ fbo: null }));
+  assert.ok(renderer.backend.state.currentDrawbuffers instanceof Map);
+  xr.detach();
+  assert.equal(renderer.backend.state.currentDrawbuffers, orig, "detach restores three's own WeakMap");
+  xr.detach();
+  assert.equal(renderer.backend.state.currentDrawbuffers, orig, "a second detach is a no-op");
+});
+
 test("foveation: null/false with no layer, clamped to 0..1 on one; info() snapshots renderer.info.render", async () => {
   const { xr } = rig();
   assert.equal(xr.setFoveation(0.5), false); assert.equal(xr.getFoveation(), null);

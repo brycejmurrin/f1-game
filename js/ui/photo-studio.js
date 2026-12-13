@@ -94,13 +94,13 @@ const PhotoStudio = (function () {
     if (waiting.has(key)) { if (ready) waiting.get(key).add(ready); return 0; }
     const img = new Image(), calls = new Set(ready ? [ready] : []);
     waiting.set(key, calls);
-    img.onload = () => {
+    const keep = (v) => {   // both outcomes share the cap
       waiting.delete(key);
       if (aspects.size > 4) aspects.delete(aspects.keys().next().value);
-      aspects.set(key, img.naturalWidth / img.naturalHeight || 0);
-      for (const fn of calls) fn();
+      aspects.set(key, v);
     };
-    img.onerror = () => { waiting.delete(key); aspects.set(key, 0); };   // cache a failed decode: no retry per gesture
+    img.onload = () => { keep(img.naturalWidth / img.naturalHeight || 0); for (const fn of calls) fn(); };
+    img.onerror = () => keep(0);   // cache a failed decode: no retry per gesture
     img.src = src;
     return 0;
   }
