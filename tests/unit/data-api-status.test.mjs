@@ -744,10 +744,11 @@ function retryHarness(retryAfter) {
 
 test("#11563 S4.4-6: a 429 with no readable Retry-After pauses the lane, so the next request waits", async () => {
   const h = retryHarness(null);
-  h.api.weather(7, 0).catch(() => {});
+  const errors = [];
+  h.api.weather(7, 0).catch((e) => { errors.push(e); });
   await h.settle();
   assert.equal(h.calls(), 1);
-  h.api.weather(9, 0).catch(() => {});
+  h.api.weather(9, 0).catch((e) => { errors.push(e); });
   await h.settle();
   while (h.timers.length && h.timers.some((t) => t.ms < 1000)) {   // the 400 ms pacing gap
     const i = h.timers.findIndex((t) => t.ms < 1000);
@@ -755,6 +756,7 @@ test("#11563 S4.4-6: a 429 with no readable Retry-After pauses the lane, so the 
   }
   assert.equal(h.calls(), 1, "the second request does not fire into the 429 window");
   assert.ok(h.timers.filter((t) => t.ms >= 9000).length >= 2, "both the retry and the next request sleep out the default pause");
+  assert.equal(errors.length, 0, "both requests are parked on their timers, not rejected");
 });
 
 test("Retry-After is honoured as sent up to 90 s; longer than that fails fast on the first 429", async () => {
