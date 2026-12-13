@@ -172,7 +172,7 @@ function withPageId(name, args, schemaOf) {
 function probeCalls(o) {
   const calls = [{ name: "new_page", arguments: { url: o.url } }];
   if (o.backend) {
-    const pick = o.backend === "webgl2" ? "webgl2" : o.backend;
+    const pick = o.backend;
     const init = backendInitScript(pick, o);
     calls.push({ name: "evaluate_script", arguments: { function:
       `async () => { ${init} return "pick=" + localStorage.getItem("apex26.gfxBackend"); }` } });

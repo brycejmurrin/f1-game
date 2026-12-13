@@ -6,7 +6,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { alive, cleanupSnapshot, compareJobBirth, inspectCleanup, processBirth, validBirth, validPid } from "../lib/process-tree.mjs";
 
-export { compareBirth, compareJobBirth, jobCleanupProcesses, processBirth, snapshotJobProcessTree } from "../lib/process-tree.mjs";
+export { compareJobBirth, jobCleanupProcesses, processBirth, snapshotJobProcessTree } from "../lib/process-tree.mjs";
 
 export function publishJobManifest(file, meta) {
   const temporary = `${file}.${randomUUID()}.tmp`;

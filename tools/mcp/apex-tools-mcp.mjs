@@ -21,6 +21,8 @@
 import { spawnSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
+import net from "node:net";
+import crypto from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -211,8 +213,8 @@ function alive(pid) {
   }
 }
 
-function daemonPort() {
-  // Same discovery as probe-mcp.py daemon_port(): env → state file → 3712.
+/** The probe chrome daemon's candidate ports: env → state file → 3712 (probe-mcp.py daemon_port()). */
+function daemonCandidates() {
   const candidates = [];
   const env = (process.env.PROBE_CHROME_PORT || "").trim();
   if (/^\d+$/.test(env)) candidates.push(Number(env));
@@ -223,20 +225,41 @@ function daemonPort() {
     }
   } catch { /* ignore */ }
   candidates.push(3712);
-  for (const port of [...new Set(candidates)]) {
-    // Raw TCP + HTTP/1.0 — Node http.get from a spawnSync child hangs on
-    // loopback in this environment (TCP connect succeeds; GET never completes).
-    const r = spawnSync(
-      process.execPath,
-      [
-        "-e",
-        `const s=require("net").connect(${port},"127.0.0.1",()=>{s.write("GET /healthz HTTP/1.0\\r\\nHost:127.0.0.1\\r\\n\\r\\n")});let b="";s.on("data",d=>{b+=d;if(/HTTP\\/1.[01] 200/.test(b)){s.end();process.exit(0)}});s.on("error",()=>process.exit(1));s.setTimeout(800,()=>{s.destroy();process.exit(1)})`,
-      ],
-      { encoding: "utf8", timeout: 1500 },
-    );
-    if (r.status === 0) return port;
-  }
-  return null;
+  return [...new Set(candidates)];
+}
+
+/** One /healthz probe: raw TCP + HTTP/1.0 (http.get hung on loopback here), resolved by `deadlineMs`. */
+function healthzAnswers(port, deadlineMs) {
+  return new Promise((resolve) => {
+    let done = false;
+    let body = "";
+    const s = net.connect(port, "127.0.0.1", () => s.write("GET /healthz HTTP/1.0\r\nHost:127.0.0.1\r\n\r\n"));
+    const end = (ok) => { if (done) return; done = true; clearTimeout(timer); s.destroy(); resolve(ok); };
+    const timer = setTimeout(() => end(false), deadlineMs);
+    s.on("data", (d) => { body += d; if (/HTTP\/1\.[01] 200/.test(body)) end(true); });
+    s.on("error", () => end(false));
+    s.on("close", () => end(false));
+  });
+}
+
+/** The port whose /healthz answers 200, else null. Async: the probes run in parallel off the
+ *  event loop, so a hung port costs at most `deadlineMs` and never blocks the server (#11532 m2). */
+export async function daemonPort({ deadlineMs = 800 } = {}) {
+  const ports = daemonCandidates();
+  const answers = await Promise.all(ports.map((port) => healthzAnswers(port, deadlineMs)));
+  const i = answers.indexOf(true);
+  return i < 0 ? null : ports[i];
+}
+
+// The last daemonPort() answer, for the synchronous occupancy check; refreshed before each call.
+const DAEMON_PORT_TTL_MS = 2000;
+let daemonSeen = { at: -Infinity, port: null };
+let daemonProbe = null;
+export function refreshDaemonPort(maxAgeMs = DAEMON_PORT_TTL_MS) {
+  if (Date.now() - daemonSeen.at < maxAgeMs) return Promise.resolve(daemonSeen.port);
+  daemonProbe ||= daemonPort().then((port) => { daemonSeen = { at: Date.now(), port }; return port; })
+    .finally(() => { daemonProbe = null; });
+  return daemonProbe;
 }
 
 function playwrightLive() {
@@ -327,7 +350,7 @@ function occupancyRefuse() {
       "apex_debug_chrome {action:\"stop\"} (or node tools/mcp/debug-chrome.mjs stop) before a browser apex_* tool; one browser at a time.",
     );
   }
-  const port = daemonPort();
+  const port = daemonSeen.port;
   if (port != null) {
     return refuse(
       "chrome_daemon_up",
@@ -1799,7 +1822,7 @@ function hudCellDeadlineMs(device) {
 }
 
 /** Explicit MCP `cellTimeoutMs` or the area default for one device / the survey's slowest cell. */
-export function resolveHudMcpCellTimeoutMs(name, args = {}) {
+function resolveHudMcpCellTimeoutMs(name, args = {}) {
   if (args.cellTimeoutMs != null) return Number(args.cellTimeoutMs);
   if (name === "apex_hud_shot") return hudCellDeadlineMs(args.device || "desktop-1280");
   if (name !== "apex_hud_survey") return 60000;
@@ -2541,7 +2564,7 @@ const EVIDENCE_COMPARE_CAPACITY = 2;
 let activeEvidenceComparisons = 0;
 
 /** Host headroom on Linux includes reclaimable cache. */
-export function hostMemoryStatus(read = fs.readFileSync) {
+function hostMemoryStatus(read = fs.readFileSync) {
   const totalBytes = os.totalmem();
   if (process.platform === "linux") {
     try {
@@ -2555,7 +2578,7 @@ export function hostMemoryStatus(read = fs.readFileSync) {
   return { scope: "host", totalBytes, availableBytes: os.freemem(), source: "os.freemem" };
 }
 
-function handleStatus(args = {}) {
+async function handleStatus(args = {}) {
   if (args.dryRun) {
     return toolResult({
       ok: true,
@@ -2586,7 +2609,7 @@ function handleStatus(args = {}) {
       knownGap: KNOWN_GAP,
     });
   }
-  const chromePort = daemonPort();
+  const chromePort = await refreshDaemonPort();
   const job = extras().runningBrowserJob();
   const browserJob = job ? { jobId: job.id, kind: job.kind } : null;
   const lock = lockInfo();
@@ -3522,8 +3545,8 @@ Mock: APEX_MCP_MOCK=1  Design: docs/research/APEX-TOOLS-MCP.md
   return 0;
 }
 
-function cmdStatus() {
-  const result = handleStatus({});
+async function cmdStatus() {
+  const result = await handleStatus({});
   const body = JSON.parse(result.content[0].text);
   process.stdout.write(JSON.stringify(body, null, 2) + "\n");
   return body.ok === false ? 1 : 0;
@@ -3547,6 +3570,7 @@ async function cmdCall(name, argsJson) {
     return 1;
   }
   let result;
+  await refreshDaemonPort();
   try { result = await dispatch(name, args); }
   catch (e) {   // an unexpected throw is a failed call, not a stack trace
     process.stdout.write(JSON.stringify({ ok: false, error: "internal_error", message: String((e && e.message) || e).slice(0, 500), fix: "Report this with the tool name and arguments." }, null, 2) + "\n");
@@ -3652,10 +3676,15 @@ function readResource(uri) {
   return section ? { uri, mimeType: "text/markdown", text: section.text } : null;
 }
 
-/** tools/call requests still running, by JSON-RPC id, for notifications/cancelled. */
+/** tools/call requests still running, for notifications/cancelled: scope → (JSON-RPC id → AbortController).
+ *  A JSON-RPC id is unique only within one client, so ids are looked up inside the caller's scope: stdio has one
+ *  client, and each HTTP client has its own Mcp-Session-Id (#11532 m1). */
 const inflight = new Map();
+const STDIO_SCOPE = "stdio";
 
-export async function handleRpc(msg) {
+/** Answer one JSON-RPC message. `scope` names the client (ids are unique per client); `signal` aborts this
+ *  message's tool call (the HTTP request it came on closed); `call` replaces dispatch (tests). */
+export async function handleRpc(msg, { scope = STDIO_SCOPE, signal = null, call: callTool = dispatch } = {}) {
   // Envelope, id, params and the unknown-method answer live in mcp-stdio-host.
   // MCP 2025-06-18 removed JSON-RPC batching. Spec:
   // https://modelcontextprotocol.io/specification/2025-06-18/basic
@@ -3670,7 +3699,7 @@ export async function handleRpc(msg) {
       // notifications/cancelled: stop the call and send no response for it.
       // Spec: https://modelcontextprotocol.io/specification/2025-06-18/basic/utilities/cancellation
       if (method === "notifications/cancelled" && isObject(params)) {
-        const ctl = inflight.get(params.requestId);
+        const ctl = inflight.get(scope)?.get(params.requestId);
         if (ctl) { log(`cancelled request ${params.requestId}: ${params.reason || "no reason"}`); ctl.abort(); }
       }
     },
@@ -3689,9 +3718,16 @@ export async function handleRpc(msg) {
         if (typeof call.name !== "string" || !call.name) return error(-32602, "tools/call needs a string name");
         if (Object.hasOwn(call, "arguments") && !isObject(call.arguments)) return error(-32602, "tools/call arguments must be an object");
         const ctl = new AbortController();
-        inflight.set(id, ctl);
+        const calls = inflight.get(scope) ?? new Map();
+        inflight.set(scope, calls.set(id, ctl));
+        const dropped = () => ctl.abort();
+        if (signal?.aborted) ctl.abort();
+        else signal?.addEventListener("abort", dropped, { once: true });
         try {
-          const reply = await dispatch(call.name, call.arguments ?? {}, { signal: ctl.signal });
+          // Not awaited: a wait here would reorder dispatch against a cancel that arrives meanwhile. Serving
+          // primes the answer at start; occupancy reads the newest one (apex_status awaits its own).
+          refreshDaemonPort().catch(() => {});
+          const reply = await callTool(call.name, call.arguments ?? {}, { signal: ctl.signal });
           const originalEvidence = call.name === "apex_evidence" && call.arguments?.operation === "read";
           const body = originalEvidence ? reply : syncStructured(reply);
           return ctl.signal.aborted ? null : result(body);
@@ -3699,7 +3735,9 @@ export async function handleRpc(msg) {
           if (ctl.signal.aborted) return null;
           return error(-32000, String(e.message || e).slice(0, 2000));
         } finally {
-          if (inflight.get(id) === ctl) inflight.delete(id);
+          signal?.removeEventListener("abort", dropped);
+          if (calls.get(id) === ctl) calls.delete(id);
+          if (!calls.size && inflight.get(scope) === calls) inflight.delete(scope);
         }
       }
       if (method === "resources/list") return result({ resources: RESOURCES.map(({ read, ...r }) => r) });
@@ -3741,6 +3779,8 @@ function cmdServe() {
     claudeToolsInst?.close();
     process.exitCode = 0;
   };
+  // The first call's occupancy check reads the primed daemon probe (at most one /healthz deadline).
+  const primed = refreshDaemonPort().catch(() => {});
   rl.on("line", (line) => {
     line = line.trim();
     if (!line) return;
@@ -3751,7 +3791,7 @@ function cmdServe() {
       writeRpc(rpcError(null, -32700, "Parse error: body must be JSON"));
       return;
     }
-    const task = handleRpc(msg).then((out) => { if (out) writeRpc(out); })
+    const task = primed.then(() => handleRpc(msg)).then((out) => { if (out) writeRpc(out); })
       .catch(() => writeRpc(rpcError(null, -32603, "Internal error")))
       .finally(() => { pending.delete(task); finish(); });
     pending.add(task);
@@ -3788,8 +3828,17 @@ export function httpRefusal(req) {
   return "";
 }
 
-export function cmdServeHttp() {
+/** The in-flight scope of one HTTP request: its Mcp-Session-Id, else the request alone (only a dropped
+ *  connection can cancel a call that names no session). */
+function httpScope(req) {
+  const sid = req.headers["mcp-session-id"];
+  return typeof sid === "string" && sid ? `http:${sid}` : { request: req };
+}
+
+/** `call` replaces dispatch for tools/call (tests). */
+export function cmdServeHttp({ call } = {}) {
   exitOnSignals();
+  refreshDaemonPort().catch(() => {});   // prime the occupancy check's daemon probe
   const port = /^\d+$/.test(String(process.env.APEX_MCP_HTTP_PORT || ""))
     ? Number(process.env.APEX_MCP_HTTP_PORT)
     : HTTP_PORT_DEFAULT;
@@ -3835,14 +3884,23 @@ export function cmdServeHttp() {
           sendHttpJson(res, 400, rpcError(null, -32700, "Parse error: body must be JSON-RPC"));
           return;
         }
-        handleRpc(msg).then((out) => {
+        // A client that drops the request before its answer is written cancels its tool call.
+        const drop = new AbortController();
+        res.on("close", () => { if (!res.writableFinished) drop.abort(); });
+        // Streamable HTTP: a server MAY assign a session at initialize; the client echoes it on every request.
+        // https://modelcontextprotocol.io/specification/2025-06-18/basic/transports#session-management
+        if (isObject(msg) && msg.method === "initialize" && !req.headers["mcp-session-id"]) {
+          res.setHeader("Mcp-Session-Id", crypto.randomUUID());
+        }
+        handleRpc(msg, { scope: httpScope(req), signal: drop.signal, call }).then((out) => {
+          if (res.destroyed) return;
           if (!out) {
             res.writeHead(204);
             res.end();
             return;
           }
           sendHttpJson(res, 200, out);
-        }).catch(() => sendHttpJson(res, 200, rpcError(null, -32603, "Internal error")));
+        }).catch(() => { if (!res.destroyed) sendHttpJson(res, 200, rpcError(null, -32603, "Internal error")); });
       });
       return;
     }

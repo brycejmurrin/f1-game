@@ -86,6 +86,7 @@
     "tests/unit/apex-tools-mcp-args.test.mjs",
     "tests/unit/apex-tools-mcp-concurrency.test.mjs",
     "tests/unit/apex-tools-mcp-contract.test.mjs",
+    "tests/unit/apex-tools-mcp-http-cancel.test.mjs",
     "tests/unit/apex-tools-mcp-jobs.test.mjs",
     "tests/unit/apex-tools-mcp-occupancy.test.mjs",
     "tests/unit/apex-tools-mcp-surface.test.mjs",
