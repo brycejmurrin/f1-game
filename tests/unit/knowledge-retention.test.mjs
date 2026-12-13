@@ -25,11 +25,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 import { parse as parseYAML } from "yaml";
 import { changedWithUntracked, resolveDeployBase } from "../../tools/lib/changed-files.mjs";
 import {
   ROOT, DAYS, GC_DAYS, AGE_ADVISORY_ENV, ageGate, SIZE_CAP, SIZE_ALLOW, UNCITED_ALLOW, INDEX, REFUSED_PREFIX, KIND_REQUIRED_FROM,
-  scan, header, REMEASURE_WARN_DAYS, commitDay, remeasureAsOf, renderIndexBlock, indexHasGeneratedBlock, demoteArchiveLinks, liveDocNoArchive, tracked,
+  scan, header, parseGcArgs, REMEASURE_WARN_DAYS, commitDay, remeasureAsOf, renderIndexBlock, indexHasGeneratedBlock, demoteArchiveLinks, liveDocNoArchive, tracked,
 } from "../../tools/docs/knowledge-gc.mjs";
 
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
@@ -274,4 +275,19 @@ test(`knowledge-gc.yml runs nightly at GC_DAYS (${GC_DAYS}), before the ${DAYS}-
   assert.equal(action.inputs.labels.default, "");
   assert.equal(lines(action.runs.steps[0].run).find((l) => l.startsWith('GH_TOKEN="$tok" gh pr edit')),
     'GH_TOKEN="$tok" gh pr edit "$pr_url" --repo "$GITHUB_REPOSITORY" --add-label "$LABELS" \\', "open-bot-pr applies the labels input");
+});
+
+test("--days takes N or =N and refuses a non-integer instead of reading NaN (#11538 m3a)", () => {
+  assert.equal(parseGcArgs([]).days, DAYS);
+  assert.equal(parseGcArgs(["--days", "5"]).days, 5);
+  assert.equal(parseGcArgs(["--apply", "--days=5"]).days, 5);
+  for (const bad of [["--days", "abc"], ["--days=abc"], ["--days=1.5"], ["--days"]]) {
+    assert.throws(() => parseGcArgs(bad), /--days/, bad.join(" "));
+  }
+  assert.throws(() => parseGcArgs(["--dayz=5"]), /unknown flag/);
+  const r = spawnSync(process.execPath, ["tools/docs/knowledge-gc.mjs", "--days", "abc"], { cwd: ROOT, encoding: "utf8", timeout: 30000 });
+  assert.notEqual(r.status, 0, r.stdout);
+  assert.match(r.stderr, /--days/);
+  const ok = spawnSync(process.execPath, ["tools/docs/knowledge-gc.mjs", "--days", "5", "--json"], { cwd: ROOT, encoding: "utf8", timeout: 60000 });
+  assert.equal(JSON.parse(ok.stdout).days, 5, ok.stderr);
 });

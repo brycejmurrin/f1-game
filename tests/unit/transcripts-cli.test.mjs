@@ -167,3 +167,41 @@ test("fixture file exists and is non-empty JSONL", () => {
   assert.equal(raw.length, 12);
   JSON.parse(raw[0]);
 });
+
+test("export --out - writes to stdout; a bad --out returns 1 with a message, no throw (#11538 m1)", async () => {
+  assert.deepEqual(parseArgs(["export", FIXTURE, "--out", "-"]).paths, [FIXTURE]);
+  assert.equal(parseArgs(["export", FIXTURE, "--out", "-"]).out, "-");
+  const out = capture();
+  const err = capture();
+  const code = await run(["export", FIXTURE, "--out", "-"], { stdout: out.stream, stderr: err.stream });
+  assert.equal(code, 0, err.text());
+  const rows = out.text().trim().split("\n").filter(Boolean);
+  assert.equal(rows.length, 12);
+  JSON.parse(rows[0]);
+
+  const missing = path.join(ROOT, "artifacts", "no-such-dir-11538", "x.jsonl");
+  const out2 = capture();
+  const err2 = capture();
+  const code2 = await run(["export", FIXTURE, "--out", missing], { stdout: out2.stream, stderr: err2.stream });
+  assert.equal(code2, 1);
+  assert.match(err2.text(), /ENOENT|no such file/);
+  assert.equal(fs.existsSync(path.dirname(missing)), false);
+});
+
+test("search --context prints overlapping context once (#11538 m2)", async () => {
+  fs.mkdirSync(path.join(ROOT, "artifacts"), { recursive: true });
+  const dir = fs.mkdtempSync(path.join(ROOT, "artifacts", "transcripts-ctx-"));
+  const file = path.join(dir, "ctx.jsonl");
+  const rec = (text) => JSON.stringify({ role: "assistant", message: { content: [{ type: "text", text }] } });
+  fs.writeFileSync(file, [rec("needle one"), rec("between"), rec("needle two"), rec("after")].join("\n") + "\n");
+  try {
+    const out = capture();
+    const err = capture();
+    const code = await run(["search", file, "--query", "needle", "--context", "1"], { stdout: out.stream, stderr: err.stream });
+    assert.equal(code, 0, err.text());
+    const lineNos = [...out.text().matchAll(/:(\d+)\t/g)].map((m) => Number(m[1]));
+    assert.deepEqual(lineNos, [1, 2, 3, 4], out.text());
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -19,7 +19,7 @@ import { firstDiff } from "../../tools/gen/gen-lib.mjs";
 import { ensureOnDemand } from "../../tools/gen/ensure-built.mjs";
 import { renderCoverage } from "../../tools/docs/gen-coverage-table.mjs";
 import {
-  agentHelpFromSource, flattenHooks, renderIndex, renderHookPage, renderImpact, buildIndex, buildImpactMap, IMPACT_TARGET,
+  agentHelpFromSource, flattenHooks, renderIndex, renderHookPage, renderImpact, buildIndex, buildImpactMap, callRe, IMPACT_TARGET,
 } from "../../tools/docs/gen-agent-index.mjs";
 
 import { ROOT } from "../helpers/root.mjs";
@@ -124,4 +124,22 @@ test("agent index carries no volatile test counts (#2808)", () => {
   const index = JSON.parse(read("docs/agent-index.json"));
   assert.ok(index.groups.length > 10);
   for (const g of index.groups) assert.ok(!("declaredTests" in g), `${g.id} carries a declaredTests count`);
+});
+
+test("the impact map credits a function only on a word-boundary call (#11538 m3d)", () => {
+  assert.equal(callRe("reset").test("xreset("), false);
+  assert.equal(callRe("reset").test("A.setRadioPreset("), false);
+  assert.equal(callRe("reset").test("A.reset("), true);
+  assert.equal(callRe("$q").test("api.$q("), true);
+  const dir = path.join(ROOT, "artifacts/agent-indexes-test");
+  fs.mkdirSync(dir, { recursive: true });
+  const rel = "artifacts/agent-indexes-test/xreset.spec.js";
+  try {
+    fs.writeFileSync(path.join(ROOT, rel), '// js/audio/cues.js\nxreset(); A.setRadioPreset(1);\n');
+    assert.deepEqual(Object.keys(buildImpactMap([rel]).map["js/audio/cues.js"] || {}), ["*"], "no named credit");
+    fs.writeFileSync(path.join(ROOT, rel), '// js/audio/cues.js\ncues.reset();\n');
+    assert.ok(buildImpactMap([rel]).map["js/audio/cues.js"]?.reset, "a member call still credits reset");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

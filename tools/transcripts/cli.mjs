@@ -68,20 +68,34 @@ export async function run(argv, io = {}) {
 
     if (args.cmd === "export") {
       let dest = out;
-      let closeDest = null;
+      /** @type {Error | null} */
+      let destErr = null;
+      let failWait = () => {};
       if (args.out && args.out !== "-") {
         dest = fs.createWriteStream(args.out, { encoding: "utf8" });
-        closeDest = () => new Promise((resolve, reject) => {
-          dest.end(() => resolve());
-          dest.on("error", reject);
-        });
+        // Listen at once: a bad --out (missing dir) emits 'error' before any write (#11538 m1).
+        dest.once("error", (e) => { destErr = e; failWait(); });
       }
+      const send = (s) => {
+        if (destErr) throw destErr;
+        if (dest.write(s)) return null;
+        return new Promise((resolve, reject) => {
+          failWait = () => reject(destErr);
+          dest.once("drain", resolve);
+        });
+      };
       const stats = await streamPaths(args.paths, ({ record }) => {
         const m = matchRecord(record, filters);
         if (!m.ok) return;
-        dest.write(JSON.stringify(record) + "\n");
+        return send(JSON.stringify(record) + "\n") || undefined;
       });
-      if (closeDest) await closeDest();
+      if (dest !== out) {
+        await new Promise((resolve, reject) => {
+          if (destErr) return reject(destErr);
+          failWait = () => reject(destErr);
+          dest.end(() => resolve());
+        });
+      }
       if (stats.bad) writeErr(`bad_json_lines=${stats.bad}`);
       return 0;
     }
@@ -91,10 +105,17 @@ export async function run(argv, io = {}) {
       /** @type {{ file: string, line: number, record: object }[]} */
       const ring = [];
       let pendingAfter = 0;
-      let lastHitLine = -1;
+      // Last line printed in the current file: overlapping context windows
+      // (hits one line apart) print each line once (#11538 m2).
+      let lastPrinted = -1;
 
-      const emitHit = (hit, blocks) => {
-        write(formatSearchHit({ ...hit, blocks }, { json: args.json, query: args.query }));
+      const printCtx = (h) => {
+        if (h.line <= lastPrinted) return;
+        write(formatSearchHit({
+          ...h,
+          blocks: contentBlocks(h.record).slice(0, 1),
+        }, { json: false }));
+        lastPrinted = h.line;
       };
 
       const stats = await streamPaths(args.paths, async (hit) => {
@@ -102,32 +123,22 @@ export async function run(argv, io = {}) {
         if (ring.length && ring[0].file !== hit.file) {
           ring.length = 0;
           pendingAfter = 0;
-          lastHitLine = -1;
+          lastPrinted = -1;
         }
         const m = matchRecord(hit.record, filters);
         if (m.ok) {
           if (ctxN > 0 && !args.json) {
-            for (const prev of ring.slice(-ctxN)) {
-              if (prev.line === hit.line) continue;
-              write(formatSearchHit({
-                ...prev,
-                blocks: contentBlocks(prev.record).slice(0, 1),
-              }, { json: false }));
-            }
+            for (const prev of ring.slice(-ctxN)) printCtx(prev);
           }
-          emitHit(hit, m.blocks);
-          lastHitLine = hit.line;
+          write(formatSearchHit({ ...hit, blocks: m.blocks }, { json: args.json, query: args.query }));
+          lastPrinted = hit.line;
           pendingAfter = ctxN;
         } else if (pendingAfter > 0 && !args.json) {
-          write(formatSearchHit({
-            ...hit,
-            blocks: contentBlocks(hit.record).slice(0, 1),
-          }, { json: false }));
+          printCtx(hit);
           pendingAfter--;
         }
         ring.push(hit);
         if (ring.length > ctxN + 1) ring.shift();
-        void lastHitLine;
       });
       if (stats.bad) writeErr(`bad_json_lines=${stats.bad}`);
       return 0;
