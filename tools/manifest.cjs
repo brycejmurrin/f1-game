@@ -1598,7 +1598,7 @@ const LAZY_GFX_HI_EDGES = [];
 // (LazyBundles BUNDLES) before its first strip; absent or failed, that strip decodes ImageBitmaps as before.
 const LAZY_PACK_DECODE = [
   "js/render/shared/strip.js", // PngStripCore: the one pack-strip reader (#7926 m11); before pack-decode.js
-  "js/render/shared/pack-decode.js", // PackDecode: inflate + PNG unfilter, call time only (no eval-time reads)
+  "js/render/shared/pack-decode.js", // PackDecode: stripBytes (the per-layer pack-strip decode over PngStripCore), call time only (no eval-time reads)
 ];
 const LAZY_PACK_DECODE_EDGES = [];
 // DEFERRED 2048 LIVERY ATLAS (#8015 m1, #7489 P6; the same 2026-12-02 15:54Z lazy decision on #8036). The idle-slot

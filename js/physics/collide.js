@@ -1037,5 +1037,6 @@ const Collide = (() => {
     return best;
   }
 
+  // arcBackSpan: test seam (traffic-arc-buckets.test.mjs); its one caller is scanTraffic above (#11602). Not API.
   return { create, LCAR, WCAR, rescueX, fillArcBuckets, releaseArcBuckets, forArcNear, arcBackSpan, scanTraffic, scanOtAhead, scanTow, parkedAhead };
 })();

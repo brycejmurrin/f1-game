@@ -55,6 +55,9 @@ const PlayerForces = (function () {
   //   af, ar, sp, steer, weatherGrip, aeroDf, dirtyMul, coastCut, vTopNow, tyres,
   //   tune (the live DriveTune bag: PLAYER_GRIP, FRONT_GRIP, DRIFT, YAW_*, STEER_EXPO)
   //   damage (optional: js/race/damage-handling.js factors, null = no effect)
+  //   modsBraking (optional: car braking mod, non-finite = 1), axTarget (optional: wanted
+  //   long. accel for the WheelState shortfall back-force, non-finite = 0)
+  //   — every ctx.<name> read in this file is listed here (tests/unit/player-forces.test.mjs)
   // delta is derived after muF via GripSteer.forPlayer (identity at OFF).
   function step(c, ctx) {
     if (!Number.isFinite(c.speed)) c.speed = 0;   // clamp() passes NaN: head/vLat/yawRateCur would stay poisoned (#11218 H2)
@@ -510,6 +513,6 @@ const PlayerForces = (function () {
     }
   }
 
-  return { create, tyreSat, recoverBlocked, assistYawEase };
+  return { create, tyreSat };   // recoverBlocked/assistYawEase are instance-only (#11600)
 })();
 Object.freeze(PlayerForces);
