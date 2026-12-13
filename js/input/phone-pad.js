@@ -118,7 +118,7 @@ const PhonePad = (function () {
     const sampleIn = { source: "phone", driveFenced: false };
     // STALE EDGES (#7709): the smallest arrival-minus-`at` seen is the base delay;
     // an edge's age is how far it arrived behind that (PhonePadCodec EDGE_MAX_AGE_MS).
-    let baseDelay = Infinity, baseAt = 0;
+    let baseDelay = Infinity, baseAt = 0, peerAt = -Infinity;   // peerAt: the last stamp seen
     function edgeAge(at) {
       const t = now(), gap = t - at;
       if (baseDelay !== Infinity) baseDelay += (t - baseAt) * CLOCK_DRIFT;
@@ -195,9 +195,15 @@ const PhonePad = (function () {
       }
       const ev = decodeEvent(data);
       if (!ev) { junk++; return; }
-      // A stamped hello seeds the base delay before any edge, and RE-seeds it: a page
-      // that reloaded restarts its clock, and the old base would age every edge.
-      if (ev.at !== undefined && ev.t === "hi") { baseDelay = Infinity; edgeAge(ev.at); }
+      // A stamped hello seeds the base delay before any edge. A later hello RE-seeds it only
+      // when its stamp ran backwards (the page reloaded and its clock restarted, so the old
+      // base would age every edge); a repeat hello on the same clock only lowers the base,
+      // so one delayed by a stall cannot inflate it and let stale edges pass (#11700 R9).
+      if (ev.at !== undefined && ev.t === "hi") {
+        if (ev.at < peerAt) baseDelay = Infinity;
+        edgeAge(ev.at);
+      }
+      if (ev.at !== undefined) peerAt = ev.at;
       if (ev.t === "hi" && ev.side === "pad" && ev.p === PROTO) {
         peerAck = !!ev.ack; peerGrip = !!ev.grip; peerCamera = !!ev.camera;
         peerHudOrder = !!ev.hudOrder;
@@ -264,8 +270,10 @@ const PhonePad = (function () {
         if (h.surface !== "drive") fenceSeq = null;
         else if (fenceSeq == null || fenceGen !== gen) { fenceSeq = hudSeq; fenceGen = gen; }
       }
-      const text = encodeHud(h, peerGrip, peerCamera, peerHudOrder ? hudSeq++ : undefined);
-      if (text && transport.send(T.STATE, text)) huds++;
+      // The sequence advances only with a packet that went out (#11700 R10): a null dash
+      // or a refused send leaves no gap in the numbers the phone sees.
+      const text = encodeHud(h, peerGrip, peerCamera, peerHudOrder ? hudSeq : undefined);
+      if (text && transport.send(T.STATE, text)) { huds++; if (peerHudOrder) hudSeq++; }
     }
     // Samples land in the transport's inbox and reach Input only on pump(): once
     // a frame, ahead of the game loop's own Input.poll(). The frame loop is not
