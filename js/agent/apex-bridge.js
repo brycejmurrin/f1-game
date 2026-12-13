@@ -769,7 +769,8 @@ const ApexBridge = (function () {
   }
   // The SETTINGS FILE import's own rules (settings-export-body.js applySettings): never an `info` row (a migration
   // version) or a `noImport` one, a row's `normalize` first, then its type and `oneOf`. Tables (an object or computed
-  // default) are set on their own screen, and a row with no default to type-check needs a `oneOf`.
+  // default) are set on their own screen, and a row with no default to type-check needs a `oneOf`. A computed default
+  // with a `oneOf` (gfxSsao, the device's own choice) is a single value: the `oneOf` is its type (#11743 B1).
   function setKey(key, value) {
     const SE = settingsApi(), S = gs();
     if (!SE || !S) throw new Error("the settings store is not up");
@@ -777,12 +778,12 @@ const ApexBridge = (function () {
     const row = SE.SPEC.find((r) => r && r.k === key);
     if (!row || row.info || row.noImport) throw new Error("not a settings key: " + key + " (the SPEC rows in js/ui/settings-export.js)");
     const def = row.def;
-    if (typeof def === "function" || (def !== null && typeof def === "object")) throw new Error(key + " is a table: set it on its own screen");
+    if ((typeof def === "function" && !row.oneOf) || (def !== null && typeof def === "object")) throw new Error(key + " is a table: set it on its own screen");
     if (value !== null && typeof value === "object") throw new Error(key + " takes a single value");
     let v = value;
     if (v !== null && row.normalize) { v = row.normalize(v); if (v === undefined) throw new Error(key + ": " + JSON.stringify(value) + " is not a value it takes"); }
     if (v !== null && def == null && !row.oneOf) throw new Error(key + " has no type to check: set it on its own screen");
-    if (v !== null && def != null && typeof v !== typeof def) throw new Error(key + " takes a " + typeof def);
+    if (v !== null && def != null && typeof def !== "function" && typeof v !== typeof def) throw new Error(key + " takes a " + typeof def);
     if (v !== null && row.oneOf && !row.oneOf.some((o) => o === v)) throw new Error(key + " must be one of " + row.oneOf.join(", "));
     if (typeof v === "string" && v.length > 200) throw new Error(key + ": value too long");
     const rk = "apex26." + key, read = () => (row.lane === "raw" ? S.raw(rk) : S.get(key, undefined));
@@ -821,14 +822,16 @@ const ApexBridge = (function () {
   }
   // What the PLAYER stored, null when never written. The store's get() and raw() answer the shipped default for a key
   // SettingsDefaults names, which would make a snapshot record "the default" and a restore WRITE it: so getStored()
-  // for the JSON lane, and the disk itself for a raw key with a shipped default.
+  // for the JSON lane, and the store's storedOnly raw read for a raw key with a shipped default: it honours a refused
+  // write's in-session override, which the disk does not hold (#11743 B2). An object is cloned, never the store's cached
+  // one, so a snapshot cannot move with an in-place edit (#11743 B3).
   const shipped = (k) => typeof SettingsDefaults !== "undefined" && !!SettingsDefaults.has && SettingsDefaults.has(k);
   function storedOf(S, r) {
     const rk = "apex26." + r.k;
     let v;
     if (r.lane !== "raw") v = typeof S.getStored === "function" ? S.getStored(r.k) : S.get(r.k, undefined);
-    else if (shipped(r.k)) { try { v = localStorage.getItem(rk); } catch (_) { v = S.raw(rk); } }
-    else v = S.raw(rk);
+    else v = S.raw(rk, shipped(r.k) ? { storedOnly: true } : undefined);
+    if (v !== null && typeof v === "object") v = JSON.parse(JSON.stringify(v));
     return v === undefined ? null : v;
   }
   const defaultOfRow = (r) => (shipped(r.k) ? SettingsDefaults.get(r.k) : typeof r.def === "function" ? undefined : r.def);   // a computed default needs the game
@@ -846,7 +849,7 @@ const ApexBridge = (function () {
       const want = new Set(rows.map((r) => r.k)), restored = [], failed = [];
       for (const [r, v] of _settingsSnap.values) {
         if (!want.has(r.k) || sameJson(storedOf(S, r), v)) continue;
-        const ok = r.lane === "raw" ? (v === null ? S.rawDel("apex26." + r.k) : S.rawSet("apex26." + r.k, String(v))) : S.set(r.k, v === null ? undefined : v);
+        const ok = r.lane === "raw" ? (v === null ? S.rawDel("apex26." + r.k) : S.rawSet("apex26." + r.k, String(v))) : S.set(r.k, v === null ? undefined : JSON.parse(JSON.stringify(v)));
         (ok === false ? failed : restored).push(r.k);
       }
       return Object.assign({ op, restored, failed, from: _settingsSnap.at, reload: restored.length > 0 }, extra);

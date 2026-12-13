@@ -1013,7 +1013,7 @@ test("settings: read / diff the SPEC rows minus the deny list; snapshot and rest
   const shippedDefaults = new Map([["radioChat", "normal"], ["buildWorker", "1"]]);
   const w2 = wideDom(), st = w2.store, G2 = w2.extra.GameStore.store;
   const real = { get: (k, d) => (st.has(k) ? st.get(k) : shippedDefaults.has(k) ? shippedDefaults.get(k) : d), getStored: (k) => st.get(k),
-    set: G2.set, raw: (k) => (st.has(k) ? st.get(k) : shippedDefaults.get(k.replace("apex26.", "")) ?? null), rawSet: G2.rawSet, rawDel: G2.rawDel };
+    set: G2.set, raw: (k, o) => (st.has(k) ? st.get(k) : o && o.storedOnly ? null : shippedDefaults.get(k.replace("apex26.", "")) ?? null), rawSet: G2.rawSet, rawDel: G2.rawDel };
   const b2 = load({ search: "", store: st, extra: Object.assign({}, w2.extra, { GameStore: { store: real }, SettingsDefaults: { has: (k) => shippedDefaults.has(k), get: (k) => shippedDefaults.get(k) } }) });
   const S2 = (args) => b2.api.handle({ cmd: "settings", args });
   assert.equal((await S2({})).value.changed, 0, "a shipped default is not CHANGED");
@@ -1031,6 +1031,79 @@ test("settings: read / diff the SPEC rows minus the deny list; snapshot and rest
   assert.equal(b.api.isRead({ cmd: "settings", args: { op: "restore" } }), false);
   assert.equal(b.api.isRead({ cmd: "settings", args: { op: "snapshot" } }), false, "snapshot is an ACTION: never beside a restore");
   assert.deepEqual(plain((await S({})).value.settings.voiceTune.value), { table: 2 }, "a whole-SPEC read lists a table by size");
+});
+
+// #11743 B1: a computed default with a `oneOf` (gfxSsao) is a single value, typed by its `oneOf`, never a "table".
+test("set: gfxSsao (computed default + oneOf) takes \"0\" and refuses a value outside oneOf (#11743 B1)", async () => {
+  const w = wideDom();
+  w.extra.SettingsExport.SPEC.push({ k: "gfxSsao", lane: "raw", def: () => "1", oneOf: ["0", "1"] });
+  const b = load({ search: "", extra: w.extra });
+  const r = await b.api.handle({ cmd: "set", args: { key: "gfxSsao", value: "0" } });
+  assert.equal(r.ok, true, r.error);
+  assert.equal(r.value.now, "0");
+  assert.equal(w.store.get("apex26.gfxSsao"), "0");
+  for (const value of ["2", 0, true, "off"]) {
+    const x = await b.api.handle({ cmd: "set", args: { key: "gfxSsao", value } });
+    assert.equal(x.ok, false, JSON.stringify(value));
+    assert.equal(x.error, "gfxSsao must be one of 0, 1");
+  }
+  assert.equal(w.store.get("apex26.gfxSsao"), "0", "nothing refused was written");
+  assert.equal((await b.api.handle({ cmd: "set", args: { key: "sndTune", value: "x" } })).error, "sndTune is a table: set it on its own screen",
+    "a computed default with no oneOf is still a table");
+});
+
+// A stub of js/core/store.js's raw lane: a refused raw write lives on in `_rawOverrides`, and raw(k, {storedOnly})
+// answers it without the shipped default; JSON reads hand out the cached object itself (store.js getStored).
+function overrideStore(shippedDefaults) {
+  const disk = new Map(), overrides = new Map(), cache = new Map();
+  let failWrites = false;
+  const localStorage = { getItem: (k) => disk.get(k) ?? null,
+    setItem: (k, v) => { if (failWrites) { const e = new Error("quota"); e.name = "QuotaExceededError"; throw e; } disk.set(k, String(v)); },
+    removeItem: (k) => disk.delete(k) };
+  const def = (k, o) => (o && o.storedOnly ? null : shippedDefaults.get(k.replace("apex26.", "")) ?? null);
+  const store = {
+    get: (k, d) => (cache.has(k) ? cache.get(k) : d), getStored: (k) => cache.get(k),
+    set: (k, v) => { if (v === undefined) cache.delete(k); else cache.set(k, v); return true; },
+    raw: (k, o) => (overrides.has(k) ? (overrides.get(k) ?? def(k, o)) : (disk.has(k) ? disk.get(k) : def(k, o))),
+    rawSet: (k, v) => { try { localStorage.setItem(k, v); overrides.delete(k); return true; } catch (_) { overrides.set(k, String(v)); return false; } },
+    rawDel: (k) => { disk.delete(k); overrides.delete(k); return true; } };
+  return { disk, cache, store, localStorage, fail: (on) => { failWrites = on; } };
+}
+
+test("settings: a refused raw write of a shipped key reads back through the store's override (#11743 B2)", async () => {
+  const shippedDefaults = new Map([["buildWorker", "1"]]);
+  const o = overrideStore(shippedDefaults), w = wideDom();
+  o.disk.set("apex26.buildWorker", "1");
+  const b = load({ search: "", extra: Object.assign({}, w.extra, { GameStore: { store: o.store }, localStorage: o.localStorage,
+    SettingsDefaults: { has: (k) => shippedDefaults.has(k), get: (k) => shippedDefaults.get(k) } }) });
+  const S = (args) => b.api.handle({ cmd: "settings", args });
+  await S({ op: "snapshot", keys: ["buildWorker"] });
+  o.fail(true);
+  assert.equal(o.store.rawSet("apex26.buildWorker", "0"), false, "the disk refused the write");
+  assert.equal(o.disk.get("apex26.buildWorker"), "1", "the disk still holds the old value");
+  const rd = await S({ keys: ["buildWorker"] });
+  assert.equal(rd.value.settings.buildWorker.value, "0", "settings reports the value the game now runs on");
+  assert.equal(rd.value.settings.buildWorker.changed, true);
+  assert.deepEqual(plain((await S({ op: "diff" })).value.settings), { buildWorker: { value: "0", def: "1" } });
+  o.fail(false);
+  const rs = await S({ op: "restore", keys: ["buildWorker"] });
+  assert.deepEqual(plain(rs.value.restored), ["buildWorker"], "restore sees the move the override made");
+  assert.equal(o.store.raw("apex26.buildWorker"), "1");
+});
+
+test("settings: a snapshot holds a copy, so an in-place edit of the cached object is still restored (#11743 B3)", async () => {
+  const o = overrideStore(new Map()), w = wideDom();
+  o.cache.set("voiceTune", { pitch: 1 });
+  const b = load({ search: "", extra: Object.assign({}, w.extra, { GameStore: { store: o.store }, localStorage: o.localStorage }) });
+  const S = (args) => b.api.handle({ cmd: "settings", args });
+  await S({ op: "snapshot", keys: ["voiceTune"] });
+  o.cache.get("voiceTune").pitch = 2;   // a caller edits what getStored() handed out
+  const rs = await S({ op: "restore", keys: ["voiceTune"] });
+  assert.deepEqual(plain(rs.value.restored), ["voiceTune"]);
+  assert.deepEqual(plain(o.cache.get("voiceTune")), { pitch: 1 }, "the snapshotted value is written back");
+  o.cache.get("voiceTune").pitch = 3;   // the restored object is the store's now: the snapshot must not move with it
+  assert.deepEqual(plain((await S({ op: "restore", keys: ["voiceTune"] })).value.restored), ["voiceTune"]);
+  assert.deepEqual(plain(o.cache.get("voiceTune")), { pitch: 1 });
 });
 
 test("key goes to the focused element (allow-listed keys only); scroll moves the page or a visible element", async () => {
