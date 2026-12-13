@@ -25,12 +25,14 @@ const Tracks = (function () {
   // Adopted or explicitly primed centrelines serve the picker and garage; TrackMaps caches finished maps.
   const previewCL = new Map();
   const heightMemo = new WeakMap();   // def → its finished road heights (buildCenterlineFresh, #9055)
+  // A draft keeps its id across start-line and path edits, so both are keyed (#11578). path.pts first keeps the key
+  // stable across the lazy `points` getter (#10719 R3).
   function previewKey(def) {
     if (!def?.id) return null;
-    const n = def.path?.pts?.length || def.points?.length || 0;
-    let zones = "";
-    if (def.hwZones?.length) try { zones = JSON.stringify(def.hwZones); } catch { zones = "hz"; }
-    return [def.id, def.reverse ? 1 : 0, n, def.baseHW ?? "", zones].join("\0");
+    try {
+      return def.id + "\0" + JSON.stringify([def.reverse, def.baseHW, def.hwZones, def.startFrac, def.sceneryStartFrac,
+        def.path?.pts || def.points]);
+    } catch { return ""; }   // a cyclic table: no key, no cache
   }
   function forgetPreviewCenterline(id) {
     if (id == null) { previewCL.clear(); return; }
@@ -46,7 +48,10 @@ const Tracks = (function () {
   }
   function buildCenterline(def, opts) {
     const key = opts?.line === false ? previewKey(def) : null;
-    const hit = key && previewCL.get(key);
+    let hit = key && previewCL.get(key);
+    // A hit skips the lookup that derives _sceneryShift: take the cached def's (same key), else rebuild (#11578).
+    if (hit && def.sceneryStartFrac != null
+      && !Number.isFinite(def._sceneryShift = hit.def?._sceneryShift ?? def._sceneryShift)) hit = null;
     if (hit) {
       adoptPreviewCenterline(def, hit, key);
       // undefined means the 2-D map skipped this bake; null is a baked flat road.

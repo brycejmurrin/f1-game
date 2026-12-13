@@ -1078,6 +1078,7 @@ const CarWheels = (function () {
       Particles.flare(W[12] + W[0] * tx, W[13] + W[1] * tx, W[14] + W[2] * tx, 0.16 + 0.10 * heatF, 2.4, 0.85, 0.22, flareA);
     }
     function drawPlayerWheels(c, base, dt, opt, frontsOnly, fwdOffset, wScale, bare) {
+      _wqN = _rqN = _cqN = 0;   // reset at ENTRY, not exit: a throw mid-flush never replays a stale queue (#11605)
       const far = !c.isPlayer && !bare && FieldLod.farWheels(c) ? getFarWheels() : null;
       const wm = far || (c.isPlayer ? getPlayerWheelMeshes(c) : getFieldWheelMeshes(c.team, c));
       // Fronts have their own spin so a lock-up (c.wheelLock) freezes them while
@@ -1220,14 +1221,12 @@ const CarWheels = (function () {
         const compoundRing = getCompoundRing(tyreCol);
         for (let i = 0; i < _cqN; i++) V.gfx.draw(compoundRing, _cq[i], wo);
       }
-      _cqN = 0;
       // Run 2: the blended rings, after every opaque wheel of this car.
       const ro = _ringOpts;
       for (let i = 0; i < _rqN; i++) {
         ro.emissive = _rqEmis[i]; ro.alpha = _rqAlpha[i];
         V.gfx.draw(_rqMesh[i] || getBrakeRing(), _rq[i], ro);
       }
-      _wqN = 0; _rqN = 0;
     }
     // recomputePlayerMods (CarDraw.setPlayerParts) hands over the player's resolved wheel spec.
     function setPlayer(vt) {

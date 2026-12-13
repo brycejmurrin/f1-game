@@ -263,9 +263,11 @@ async function build(m, job) {
   const prepareMs = performance.now() - prepareStart;
   // def._sceneryShift is written onto the WORKER's def copy by buildCenterline
   // (tracks.js); the main-thread def never sees it, so every later reader there
-  // (scenery reloads, frac-keyed tables, agent hooks) read 0. Send it back,
-  // with _startFrac (same story, tracks.js).
-  const msg = { type: "built", id: m.id, seq: m.seq, track, recs, ms, prepareMs, preparationBytes, sceneryShift: def._sceneryShift, startFrac: def._startFrac, models: residentModels(src) };
+  // (scenery reloads, frac-keyed tables, agent hooks) read 0. Send it back.
+  // _startFrac is not sent: core/def.js materializeListPoints sets it on the
+  // page def's own first points read, and only tools/track/startline-probe.cjs
+  // reads it, on a Node build (#11578 m2).
+  const msg = { type: "built", id: m.id, seq: m.seq, track, recs, ms, prepareMs, preparationBytes, sceneryShift: def._sceneryShift, models: residentModels(src) };
   const transfers = transferables(msg);
   msg.cpuMs = performance.now() - t0;
   self.postMessage(msg, transfers);

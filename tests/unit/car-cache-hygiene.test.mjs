@@ -158,3 +158,60 @@ test("H3: CarHero.rivalPalettes().painted: a hit reuses the hoisted builder", ()
   assert.notEqual(other, a);
   assert.equal(other.g.col[0], 1, "primary weight 1 → c1.r");
 });
+
+// #11605 m1: CarHero.nearAtlases re-reads CAR DETAIL each plan. A drop below 2 releases every held rival atlas
+// through K.d and zeroes the LRU allowance; a raise back to 2 enables again (the device gates still latch once).
+test("N1: near-rival atlases follow a runtime CAR DETAIL change", () => {
+  const { ctx } = carDrawVm();
+  if (!ctx.CarHero) runInVm(ctx, "js/car/car-hero.js");
+  ctx.LiveryTex = { IS_MOBILE: false, IS_PHONE: false, liveryHi: () => true, playerHiResDeferred: () => true };
+  let detail = 2;
+  const dropped = [], kicked = [];
+  const mats = [0, 1, 2].map((i) => new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, i * 3, 0, 5, 1]));
+  const K = {
+    G: { camEye: [0, 0, 0] }, photoState: { mode: false }, p: { has: () => false },
+    c: { k0: {}, k1: {}, k2: {} }, s: [0, 0, 0], k: [0, 0, 0], t: ["a", "b", "c"], n: [0, 1, 2], m: mats,
+    K: (_t, n) => "k" + n, D: () => ({ player: detail }),
+    d: (k) => { dropped.push(k); near.m.delete(k); },   // dropDecalTexture deletes from the held map
+    h: (_t, _n, key) => kicked.push(key),
+  };
+  const near = ctx.CarHero.nearAtlases(K);
+  for (let f = 1; f <= 3; f++) near.plan(f, 3);
+  assert.equal(near.m.size, 3, "detail 2: three rivals held");
+  assert.ok(near.b > 0, "detail 2: the LRU allowance is on");
+  assert.equal(kicked.length, 3);
+  detail = 1;
+  near.plan(4, 3);
+  assert.deepEqual([...dropped].sort(), ["k0", "k1", "k2"], "every held key is released through K.d");
+  assert.equal(near.m.size, 0);
+  assert.equal(near.b, 0, "the allowance goes with them");
+  near.plan(5, 3);
+  assert.equal(kicked.length, 3, "detail 1 acquires nothing");
+  detail = 2;
+  near.plan(6, 3);
+  assert.ok(near.b > 0, "back to detail 2: enabled again");
+  assert.equal(kicked.length, 4, "and it acquires again");
+});
+
+// #11605 m2: drawPlayerWheels zeroes its queues at entry, so a throw mid-flush never replays stale entries.
+test("N2: a draw that throws once leaves no stale player-wheel queue", () => {
+  const v = carDrawVm();
+  const cars = v.field((_c, i) => 100 + i * 9), me = cars.find((c) => c.isPlayer);
+  me.speed = 30; me.brakeHeat = 0.9;
+  const m = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, me.s, 1]);
+  const opts = { roughness: 0.55, metalness: 0.30, specular: 0.45, emissive: 0, doubleSided: true };
+  v.carDraw.advanceWheelPhases(1 / 60);
+  const draw = () => { const n = v.rec.draws.length; v.carDraw.drawPlayerWheels(me, m, 1 / 60, opts, false, 0, 1, false); return v.rec.draws.length - n; };
+  const normal = draw();
+  assert.ok(normal >= 4, "a normal call draws the wheels");
+  const real = v.G.gfx.draw;
+  let threw = false;
+  v.G.gfx.draw = function (mesh) {
+    if (!threw && mesh && (mesh.kind === "wheelFixed")) { threw = true; throw new Error("context lost"); }
+    return real.apply(this, arguments);
+  };
+  assert.throws(() => v.carDraw.drawPlayerWheels(me, m, 1 / 60, opts, false, 0, 1, false), /context lost/);
+  assert.ok(threw, "the queued fixed-wheel flush threw");
+  assert.equal(draw(), normal, "the next call issues only its own draws");
+  assert.equal(draw(), normal, "and stays there");
+});
