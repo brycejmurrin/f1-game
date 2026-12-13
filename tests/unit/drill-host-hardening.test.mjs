@@ -533,3 +533,20 @@ test("G416: a launch rollback runs restore() even when quitToMenu throws, and be
   assert.deepEqual([G.flow, G.session, G.trackIdx], ["career", "quali", 1], "the player's settings are back");
   assert.equal(host.active(), null);
 });
+
+test("#11663 H2: a throwing GameModes.restore still puts the track and the wind back", () => {
+  let boom = false, wind = "calm";
+  const GameModes = { restore(G, p) { if (boom) throw new Error("modes broke"); G.flow = p.flow; G.session = p.session; } };
+  const { ctx } = load(["js/learn-drills/registry.js"], { GameModes, MenuQuitTail: { keepFlow() {} }, UiExperience: { leavePracticePick() {} },
+    Wind: { level: () => wind, setLevel: (v) => { wind = v; } } });
+  ctx.DrillRegistry.define({ id: "t", lesson: "t", setup: { ...TSETUP, track: "vegas", wind: "off" }, begin: () => true, score() {} });
+  const { G } = makeG({ raceDirtyAir: "x" });
+  const host = ctx.DrillRegistry.create(G, { retry() {}, setDirtyAir() {}, reopenLesson() {} });
+  assert.equal(host.launch("t"), true);
+  assert.deepEqual([G.trackIdx, wind], [0, "off"], "the drill's own track and wind are staged");
+  boom = true;
+  assert.throws(() => host.end("quit"), /modes broke/, "the first throw still surfaces");
+  assert.equal(G.trackIdx, 1, "the player's track is back");
+  assert.equal(wind, "calm", "the player's wind level is back");
+  assert.equal(host.active(), null);
+});
