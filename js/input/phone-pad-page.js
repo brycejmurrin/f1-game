@@ -1324,6 +1324,7 @@ const PhonePadPage = (function () {
             if (mode === "touch" && touchSupported) setSteeringMode("touch");
           },
           onHealth: (h) => {
+            if (attempt !== owner || gen !== bindGen) return;
             const text = h.state === "unavailable" ? "INPUT AGE UNAVAILABLE · UPDATE GAME" : h.state === "waiting" ? "WAITING FOR INPUT ACK" : h.state === "reconnecting" ? "INPUT NOT ACKNOWLEDGED" : "INPUT " + h.state.toUpperCase();
             if (dom.health && dom.health.textContent !== text) dom.health.textContent = text;
             if (dom.health && dom.health.dataset && dom.health.dataset.state !== h.state) dom.health.dataset.state = h.state;   // the pad bar's dot (controller.html)

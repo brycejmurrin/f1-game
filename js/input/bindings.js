@@ -281,7 +281,10 @@ const InputBindings = (function () {
     ];
     // The d-pad's left/right are the digital STEER axis, not bindings — the same
     // reason the stick is not one. Pause left this set when it became a binding.
-    const PAD_RESERVED = { 14: 1, 15: 1 };
+    // Only on a "standard" pad (or none yet) are they the d-pad (#11562).
+    function padReserved(i, pad = activePad()) {
+      return (i === 14 || i === 15) && (!pad || pad.mapping == null || pad.mapping === "standard");
+    }
     const padMap = {};
     // Same contract as rebuildKeyIndex → onKeysChanged: any change to the live
     // pad table must drop held pedals whose button may have changed meaning.
@@ -293,7 +296,7 @@ const InputBindings = (function () {
     function resetPadPublic() { resetPad(); notifyPad(); }
     // Same contract as setKeyMap: an invalid, reserved or duplicated saved slot
     // is cleared (null); only an action absent from the save keeps its defaults.
-    function setPadMap(saved) {
+    function setPadMap(saved, pad) {
       resetPad();
       if (saved && typeof saved === "object") {
         const { padIndex } = ControllerProfiles;
@@ -303,7 +306,7 @@ const InputBindings = (function () {
           if (!v) continue;
           padMap[a.id] = [0, 1].map((i) => {
             const b = padIndex(v[i]);
-            if (b == null || PAD_RESERVED[b] || seen[b]) return null;
+            if (b == null || padReserved(b, pad) || seen[b]) return null;
             seen[b] = 1;
             return b;
           });
@@ -320,7 +323,7 @@ const InputBindings = (function () {
       const { padIndex } = ControllerProfiles;
       index = padIndex(index);
       if (!padMap[id] || !(slot === 0 || slot === 1) || index == null) return { ok: false, reason: "invalid" };
-      if (PAD_RESERVED[index]) return { ok: false, reason: "reserved" };
+      if (padReserved(index)) return { ok: false, reason: "reserved" };
       const conflict = claim(PAD_ACTIONS, padMap, id, slot, index);
       notifyPad();
       return { ok: true, conflict };
@@ -375,7 +378,7 @@ const InputBindings = (function () {
     return {
       keyBindings, setKeyBinding, clearKeyBinding, setKeyMap, getKeyMap, resetKeys, keysAreDefault, keyLabel, loadLayoutMap,
       keyAction: (code) => codeToAction[normCode(code)] || null,
-      padBindings, setPadBinding, clearPadBinding, setPadMap, getPadMap, resetPad: resetPadPublic, padsAreDefault, padLabel,
+      padBindings, setPadBinding, clearPadBinding, setPadMap, getPadMap, resetPad: resetPadPublic, padsAreDefault, padLabel, padReserved,
       setPadLabelMode, padLabelMode: padLabelModeOf, padBrand,
       padButtons: (id) => padMap[id],
     };
