@@ -11,6 +11,7 @@ import * as THREE from "../../vendor/three-0.187.0/three.webgpu.min.js";
 function load() {
   const ctx = vm.createContext({ Math, Set, Map, WeakMap, WeakRef, Object, Array, String });
   ctx.window = ctx;
+  vm.runInContext(fs.readFileSync(new URL("../../js/render/three/tlx-util.js", import.meta.url), "utf8"), ctx, { filename: absSrc("js/render/three/tlx-util.js") });   // TLXUtil.isWebGPUBackend (#11765)
   vm.runInContext(fs.readFileSync(new URL("../../js/render/three/tlx-mem.js", import.meta.url), "utf8"), ctx, { filename: absSrc("js/render/three/tlx-mem.js") });
   return ctx.TLXShaders;
 }

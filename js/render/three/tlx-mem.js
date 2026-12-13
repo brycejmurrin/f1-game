@@ -55,7 +55,7 @@
     const bpt = texelBytes(T, tex);
     let samples = rt && rt.samples > 1 ? rt.samples : 1;
     let primarySamples = 1, extraSampleLayers = samples > 1 ? layers * samples : 0;
-    if ((rt || tex.isDepthTexture) && backend?.isWebGPUBackend && backend.has(tex)) {
+    if ((rt || tex.isDepthTexture) && TLXUtil.isWebGPUBackend(backend) && backend.has(tex)) {
       const data = backend.get(tex);
       // envFace toggles generateMipmaps around a face render. The allocation keeps its mip levels.
       if (data.texture?.mipLevelCount) mips = data.texture.mipLevelCount;

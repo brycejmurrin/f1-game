@@ -283,8 +283,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       // device.lost "Instance reference no longer exists" (gpu-census 39477339291
       // and 39488541983: the forced-mobile arm lost the device, the same arm with
       // the software verdict stayed up with 0 GPU errors).
-      const _phoneHw = isMobile && (/iPhone|iPad|iPod|Android/i.test(ua)
-        || ((navigator.maxTouchPoints || 0) > 1 && /Mac/.test(ua)));
+      const _phoneHw = isMobile && !!GLX.isHandset;   // the facade's UA-only sniff (glx-facade.js, #11765)
       let _softAdapter = false;
       let _adapterTexMax = 0;   // #7804: the sniffed adapter's maxSampledTexturesPerShaderStage (0 = unknown)
       // GPU error tally — see the onuncapturederror hook below.
@@ -613,7 +612,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         // mappedAtCreation shim (installMappedShim, above create): eager only where it was needed — a
         // software adapter or a headless run. A real GPU keeps three's native mapped path until a mapped
         // create throws (hunt 2026-11-18 (2) row 1: the iPhone paid a full JS staging copy per buffer).
-        if (renderer.backend && renderer.backend.isWebGPUBackend && renderer.backend.device) {
+        if (TLXUtil.isWebGPU(renderer) && renderer.backend.device) {
           const _dev = renderer.backend.device;
           installMappedShim(_dev, _softAdapter || _headless);
           if (labOn("uboRangeMerge")) TLXUtil.installUboRangeMerge(renderer.backend, THREE.REVISION);
@@ -824,7 +823,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       // Which backend three ACTUALLY bound. `_softAdapter` is a fact about
       // navigator.gpu's adapter and is sniffed before the bind decision, so it
       // says nothing about the WebGL2 path — see skipBatches().
-      function isWebGPU() { return !!(renderer && renderer.backend && renderer.backend.isWebGPUBackend); }   // the one spelling (#7926)
+      function isWebGPU() { return TLXUtil.isWebGPU(renderer); }   // the one spelling lives in TLXUtil (#7926, #11765)
       // THE BATCH SKIP IS A DAWN WORKAROUND, so it may only fire where Dawn
       // runs. What it guards is a WebGPU-only defect — InstancedMesh plus
       // per-vertex color/trk makes Dawn bind a 16-vertex vec3 as instance-rate
@@ -6502,7 +6501,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     // r.dispose() frees three's GPU side of every owned object: the registry forgets them (#7875).
     try { globalThis.TLXShaders?.memLedger?.release(null, { forget: true }); } catch (_) { /* census only */ }
     const be = r.backend;
-    if (be && !be.isWebGPUBackend) {
+    if (be && !TLXUtil.isWebGPUBackend(be)) {
       const ext = be.extensions;
       if (!ext || typeof ext.get !== "function") return;
       const get = ext.get;

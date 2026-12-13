@@ -10,9 +10,11 @@
 "use strict";
 
 const Gfx = (function () {
+  // The twin of RendererBoot.BACKEND_KEY (the one home; render-small-dedupes.test.mjs pins them equal). This file
+  // evaluates before renderer-boot.js (tools/manifest.cjs), and a realm with only this file reads the key itself.
   const BACKEND_KEY = "apex26.gfxBackend";   // "webgl2" opts out | "webgpu" = WGX | "three" = TLX
   // The stored string, or null when it is unset or storage throws. RendererBoot.readBackendPref
-  // is that read once the next script has loaded; a realm with only this file reads the same key.
+  // is that read once the next script has loaded.
   // XR, the unset default and the unknown-value repair stay in the caller.
   function readBackendPref() {
     try {

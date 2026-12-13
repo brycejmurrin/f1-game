@@ -2,6 +2,9 @@
    Contract: docs/ARCHITECTURE.md. */
 const RendererBoot = (function () {
 "use strict";
+// THE saved 2D renderer key (#11765): "webgl2" opts out | "webgpu" = WGX | "three" = TLX; unset = TLX.
+// gfx.js keeps a twin literal for its RendererBoot-less fallback (it evaluates first; render-small-dedupes pins both).
+const BACKEND_KEY = "apex26.gfxBackend";
 // Warm the vendored three island once start() has committed to THREE, so TLX is not
 // waiting on a cold module fetch after the roster injects it. Idle-scheduled so the
 // ~735 KB modulepreload hints do not fight the last FULL scripts / title CSS for
@@ -62,7 +65,7 @@ function storedBackendPreference() {
     const pref = readBackendPref();
     if (pref == null) return { pref: "three", unset: true };
     if (pref === "webgl2" || pref === "three" || pref === "webgpu") return { pref, unset: false };
-    localStorage.setItem("apex26.gfxBackend", "webgl2");
+    localStorage.setItem(BACKEND_KEY, "webgl2");
     return { pref: "webgl2", unset: false };
   } catch (_) {
     return { pref: "three", unset: true };
@@ -279,10 +282,10 @@ try {
     const retired = localStorage.getItem("apex26.gfxRetired");
     const rm = /^(three|webgpu):(\d+)$/.exec(retired || "");
     const build = (typeof window !== "undefined" && window.__APEX_BUILD) || 0;
-    if (retired && localStorage.getItem("apex26.gfxBackend") !== "webgl2") localStorage.removeItem("apex26.gfxRetired");
+    if (retired && localStorage.getItem(BACKEND_KEY) !== "webgl2") localStorage.removeItem("apex26.gfxRetired");
     else if (rm && build && +rm[2] !== build) {
       localStorage.removeItem("apex26.gfxRetired");
-      localStorage.setItem("apex26.gfxBackend", rm[1]);
+      localStorage.setItem(BACKEND_KEY, rm[1]);
       localStorage.setItem(STRIKE_KEY, rm[1] + ":1");
       pref = rm[1]; pick = rm[1];
     } else if (retired) why = retiredWhy(retired);
@@ -313,7 +316,7 @@ try {
     try {
       localStorage.removeItem(PROBE_KEY);
       if (retire) {
-        localStorage.setItem("apex26.gfxBackend", "webgl2");
+        localStorage.setItem(BACKEND_KEY, "webgl2");
         localStorage.setItem("apex26.gfxRetired", armed + ":" + ((typeof window !== "undefined" && window.__APEX_BUILD) || 0));
         localStorage.removeItem(STRIKE_KEY);
       } else localStorage.setItem(STRIKE_KEY, armed + ":" + strikes);
@@ -493,7 +496,7 @@ return { start, backendPreference, storedBackendPreference, gpuAdapterAvailable,
 function guess() {
   try {
     if (localStorage.getItem("apex26.gfxBackendProbe") || sessionStorage.getItem("apex26.gfxClaimFail") === "1") return { pick: "webgl2", sure: true };
-    const pref = localStorage.getItem("apex26.gfxBackend");
+    const pref = localStorage.getItem(BACKEND_KEY);
     const last = localStorage.getItem("apex26.gfxBootBound");
     if ((pref == null || pref === "three") && (last === "three" || last === "webgl2")) return { pick: last, sure: true };
     if (pref === "webgpu" && (last === "webgpu" || last === "webgl2")) return { pick: last, sure: true };
@@ -543,7 +546,7 @@ function preloadLikelyBackend() {
     const g = guess();
     const low = !g.sure;
     let unsetPick = false;
-    try { unsetPick = localStorage.getItem("apex26.gfxBackend") == null; } catch (_) { /* blocked storage: treat like unset */ unsetPick = true; }
+    try { unsetPick = localStorage.getItem(BACKEND_KEY) == null; } catch (_) { /* blocked storage: treat like unset */ unsetPick = true; }
     // The UNSET default read off navigator.gpu is not a pick: start() may still bind
     // GLX after a null or slow requestAdapter() (SwiftShader often needs the full
     // 4 s cap). The eval-time TLX prefetch plus the ~735 KB three vendor island
@@ -561,10 +564,10 @@ function preloadLikelyBackend() {
 // this once the module is loaded; storedBackendPreference applies XR, the unset default and
 // the unknown-value repair on top. guess() keeps its own read: a throw there must abort the guess.
 function readBackendPref() {
-  try { return localStorage.getItem("apex26.gfxBackend"); } catch (_) { return null; }
+  try { return localStorage.getItem(BACKEND_KEY); } catch (_) { return null; }
 }
 preloadLikelyBackend();
 kickEarlyAdapter();
-  return { create, guessBackend, readBackendPref };
+  return { create, guessBackend, readBackendPref, BACKEND_KEY };
 })();
 Object.freeze(RendererBoot);
