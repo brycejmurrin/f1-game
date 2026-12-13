@@ -1892,10 +1892,10 @@ const api = {
     return { energy: +G.player.energy.toFixed(3) };
   },
 
+  // Set the player's lap counter; also the opt-in to a timed flying lap after reset() (clears its untimed-lap flags, #11753).
   setLap(n) {
-    if (!G.player || !Number.isFinite(n)) return false;
-    G.player.lap = Math.max(0, Math.floor(n));
-    return { lap: G.player.lap };
+    if (!G.player || !Number.isFinite(n)) return false; G.player.lap = Math.max(0, Math.floor(n));
+    G.player.incidentInvalidLap = G.player._recross = false; return { lap: G.player.lap };
   },
 
   trackShape(n) {
@@ -1975,7 +1975,7 @@ const api = {
     G.player.x     = x     != null ? x     : 0;
     G.player.xVis  = G.player.x;
     G.player.vLat  = 0; G.player.yawRateCur = 0;
-    G.player.lap   = 0; G.player.axEstSm = 0; G.player.corridorAccel = 0;
+    G.player.lap   = 1; G.player.axEstSm = 0; G.player.corridorAccel = 0;   // lap 1: prog === (lap-1)*total + s (#11753)
     // seed world-space position + heading from (s, x) immediately, same as jump()
     Tracks.sample(G.track, G.player.s, smp);
     placeFromTrack(G.player, smp);
@@ -1997,7 +1997,7 @@ const api = {
     }
     BodyAttitude.reset();   // settle the C2 visual-suspension springs (render-only, no transient)
     agentView.beginEpisode();
-    G._testInput = null;
+    G._testInput = null; G.player._recross = G.player.incidentInvalidLap = true; ApexLobby.clearLapLogs(G.cars);   // after the episode loop: the partial first lap is untimed, no splits; a fresh lap log (#11753)
     return api.obs();
   },
 

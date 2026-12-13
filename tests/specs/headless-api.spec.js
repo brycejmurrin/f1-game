@@ -264,10 +264,10 @@ test.describe("__apex.reset()", () => {
     expect(obs.speed).toBeCloseTo(55, 0);
   });
 
-  test("resets lap counter to 0", async ({ page }) => {
+  test("resets lap counter to 1 (prog === (lap-1)*total + s, #11753)", async ({ page }) => {
     await loadRace(page);
     const obs = await page.evaluate(() => window.__apex.reset(0.1, 0, 0));
-    expect(obs.lap).toBe(0);
+    expect(obs.lap).toBe(1);
   });
 
   test("done is false immediately after reset", async ({ page }) => {

@@ -99,6 +99,7 @@ test("InputGhost open-loop pack replays identically under one seed", () => {
 test("native TT fixed-tick tape captures lossless pedals, initial state and auxiliary edges without changing input authority", async () => {
   const A = g.apex, G = g.G, IG = g.sandbox.InputGhost, I = g.sandbox.Input;
   await A.tt("monza"); A.headless(true); A.reset(0.02, 55, 0, 919);
+  A.setLap(1);   // the explicit flying-lap opt-in: reset() leaves its partial lap untimed and unrecorded (#11753)
   const names = ["steer", "throttle", "throttleLevel", "braking", "brakeLevel", "consumeBoostToggle", "consumeOvertake", "consumeAeroToggle", "consumeShiftUp", "consumeShiftDown"];
   const saved = Object.fromEntries(names.map(k => [k, I[k]]));
   let input = {};
