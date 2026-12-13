@@ -6,18 +6,11 @@ const DataLive = (function () {
 
   // Cursors are ISO stamps: compare parsed times, not strings, or ".5Z" sorts
   // before "Z" and "+00:00" against "Z" misorders (G276). Undated never advances.
+  // F1API.isoMicros keeps the microseconds, so two rows inside one ms still order.
   function laterCursor(next, cur) {
-    const t = isoMicros(next);
-    return !!next && Number.isFinite(t) && (!cur || !(isoMicros(cur) >= t));
-  }
-  // ISO stamp → microseconds since the epoch (NaN when undated). OpenF1 sends
-  // microseconds ("…:35.292417+00:00"); Date.parse keeps only milliseconds, and two
-  // rows inside one ms must still order. 1.8e15 µs is well inside 2^53.
-  function isoMicros(s) {
-    const ms = Date.parse(s);
-    if (!Number.isFinite(ms)) return NaN;
-    const frac = /T[^.]*\.(\d+)/.exec(String(s));
-    return ms * 1000 + (frac ? +(frac[1] + "000000").slice(3, 6) : 0);
+    if (!next) return false;
+    const t = F1API.isoMicros(next);
+    return Number.isFinite(t) && (!cur || !(F1API.isoMicros(cur) >= t));
   }
 
   function mergePositionBatch(state, batch) {

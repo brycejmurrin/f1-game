@@ -40,7 +40,7 @@ const F1API = (function () {
   const JOLPICA_MAX_PAGES = 10;
   const sessionDates = {};              // sessionKey -> date_start ISO (seen sessions)
   const meetingDates = {};              // meetingKey -> date_start ISO (seen meetings)
-  const { request, cancelAll, cacheEntryT, staleMark, staleSince, forget } = F1Transport.create(OPENF1, TTL_HISTORIC);
+  const { request, cancelAll, staleMark, staleSince, forget } = F1Transport.create(OPENF1, TTL_HISTORIC);
 
   function num(v) {
     const n = typeof v === "number" ? v : parseFloat(v);
@@ -252,9 +252,9 @@ const F1API = (function () {
 
   // Grand Prix weekends for a season (for the session picker).
   function meetings(year) {
-    // encodeURIComponent(null) is the string "null" — refuse that URL and fall
-    // back to the clock season so a cold picker never hits ?year=null.
-    const y = (year == null || year === "") ? season() : year;
+    // seasonOf, as its siblings: null, "", "abc" and NaN ask the clock season,
+    // never ?year=null or ?year=NaN (whose empty answer was cached as a path).
+    const y = seasonOf(year);
     const url = OPENF1 + "/meetings?year=" + encodeURIComponent(y);
     return request(url, TTL_SCHEDULE).then(function (list) {
       // An empty year changes the day OpenF1 publishes it: never keep it (as schedule(), #9044 C5).
@@ -638,7 +638,7 @@ const F1API = (function () {
     stints,
     pits,
     placeLabel,
-    cacheEntryT,
+    isoMicros,
     staleMark,
     staleSince,
     forget

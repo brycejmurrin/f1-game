@@ -9,7 +9,11 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { bootDataRealRace, makeDataTabDom } from "../helpers/data-tab-dom.mjs";
+import { ROOT } from "../helpers/root.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 const host = (v) => JSON.parse(JSON.stringify(v));
 const load = (extra = {}) => bootDataRealRace(extra, { float32: true, placeLabel: true });
@@ -259,4 +263,63 @@ test("Retry and Watch keeps the original seat through a failure and a partial re
   assert.equal(launched.length, 1);
   assert.equal(launched[0].seat, "PIT");
   assert.equal(launched[0].reel, true);
+});
+
+// #11523 H4: cancel(), a picker change and a refreshed script share one abandon-download
+// reset. Each path leaves the same download state; only REFRESH THIS SESSION drops a
+// complete recording (its script is replaced), the other two keep it.
+test("the three abandon-download paths leave the same state; only a refresh drops complete traces", async () => {
+  const fixture = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/fixtures/openf1-baku-2026-race.json"), "utf8"));
+  const raw = { ...host(fixture), session: { ...fixture.session, meeting_name: fixture.meeting_name } };
+  const endpoints = { sessions: [raw.session], drivers: raw.drivers, laps: raw.laps, stints: raw.stints,
+    pit: raw.pits, overtakes: raw.overtakes, race_control: raw.raceControl, weather: raw.weather,
+    session_result: raw.result, position: raw.positions, team_radio: raw.teamRadio };
+  const TRACKS = [{ id: "baku", name: "BAKU" }];
+  let cancels = 0;
+  const { D, findTeam } = bootDataRealRace({
+    Tracks: { LIST: TRACKS },
+    localStorage: makeStorage(new Map()),
+    RealRace: { replay() {} },
+    F1API: { OPENF1: "https://api.openf1.org/v1",
+      request: async (url) => endpoints[new URL(url).pathname.split("/").at(-1)] || [],
+      meetings: async () => [], locationData: () => new Promise(() => {}), cancelAll() { cancels++; } },
+  }, { float32: true, placeLabel: true, teams: true });
+  const script = D.build(raw, findTeam, TRACKS);
+  D.remember(script);
+  const meta = { sessionKey: script.sessionKey, name: "Race", type: "Race" };
+  const flush = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
+
+  const paths = {
+    cancel: { keepsTraces: true, run: (h) => h.tab.cancel() },
+    picker: { keepsTraces: true, run: (h) => h.pick({ sessionKey: null }) },
+    refresh: { keepsTraces: false, run: async (h) => {
+      h.ui.walk(h.tree).find((n) => n.tag === "button" && n.textContent === "REFRESH THIS SESSION").onclick();
+      await flush();
+    } },
+  };
+  for (const [name, row] of Object.entries(paths)) {
+    const ui = makeDataTabDom("tab");
+    let pick = null;
+    const tab = D.create({
+      el: ui.el, clear: ui.clear, emptyMsg: (t) => ui.el("div", null, t), spinner: () => ui.el("div"),
+      sel: { meta }, ensureSession: () => Promise.resolve(), buildPicker: (fn) => { pick = fn; return ui.el("div"); },
+      teamChip: (c) => ui.el("span", null, c), fmtDateTime: String, findTeam, isOpen: () => true, close() {},
+    });
+    const tree = await tab.loadRealRace();
+    await flush();
+    tab.loadTraces(script, null, () => {});   // a download in flight with a queued WATCH
+    const complete = tab.setTraces({ complete: true, cars: {}, failed: [] });
+    const { loading, queuedGo, replayUi: oldUi, bodyGen, requestGen } = tab._resetState();
+    assert.ok(loading && queuedGo && oldUi, name + ": a download with a queued WATCH is running first");
+    const cancelsBefore = cancels;
+    await row.run({ tab, pick, ui, tree });
+    const st = tab._resetState();
+    assert.ok(cancels > cancelsBefore, name + ": queued OpenF1 requests are dropped");
+    assert.deepEqual(host({ loading: st.loading, bodyFetch: st.bodyFetch, refreshing: st.refreshing, queuedGo: st.queuedGo,
+      traceError: st.traceError, partialTraces: st.partialTraces }),
+    { loading: null, bodyFetch: 0, refreshing: null, queuedGo: null, traceError: "", partialTraces: null }, name + ": the download state is cleared");
+    assert.notEqual(st.replayUi, oldUi, name + ": the old replay row is released");
+    assert.ok(st.bodyGen > bodyGen && st.requestGen > requestGen, name + ": both generations move on");
+    assert.equal(st.traces === complete, row.keepsTraces, name + (row.keepsTraces ? ": keeps" : ": drops") + " the complete recording");
+  }
 });

@@ -596,8 +596,17 @@ function dataApiHarness(responses, initial = new Map()) {
   return { api: context.__api, calls, sets, keyCalls: () => keyCalls };
 }
 
+// LIVE orders cursors by the real F1API.isoMicros (api.js loads first, #11523 H2).
+function apiIsoMicros() {
+  const context = vm.createContext({ console, Date, AbortController, setTimeout, clearTimeout,
+    localStorage: { length: 0, getItem: () => null, setItem() {}, key: () => null, removeItem() {} } });
+  seedLog(context);
+  vm.runInContext(apiSource + ";globalThis.__api=F1API", context, { filename: absSrc("js/data/api.js") });
+  return context.__api.isoMicros;
+}
+
 function liveMergeHelpers() {
-  const context = vm.createContext({ console, Map, Object, Array, Date });
+  const context = vm.createContext({ console, Map, Object, Array, Date, F1API: { isoMicros: apiIsoMicros() } });
   vm.runInContext(liveSource + ";globalThis.__live=DataLive", context);
   return context.__live;
 }

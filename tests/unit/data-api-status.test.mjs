@@ -1021,6 +1021,22 @@ test("meetings(null) uses the clock season, never ?year=null", async () => {
   assert.doesNotMatch(path, /year=null/);
   await context.api.meetings(undefined);
   assert.match(path, /\/meetings\?year=\d{4}$/);
+  // #11523 H1: seasonOf, as its siblings: not ?year=NaN or ?year=abc.
+  const clock = String(new Date().getFullYear());
+  for (const bad of ["abc", NaN, "", 1949]) {
+    await context.api.meetings(bad);
+    assert.equal(path, "https://api.openf1.org/v1/meetings?year=" + clock, "meetings(" + String(bad) + ") asks the clock season");
+  }
+  await context.api.meetings("2024");
+  assert.match(path, /year=2024$/);
+});
+
+test("#11523 H3: F1API carries no cacheEntryT re-export (nothing in js/ reads it)", () => {
+  const context = vm.createContext({ AbortController, localStorage: { length: 0, getItem: () => null, setItem() {}, key: () => null, removeItem() {} }, Date, setTimeout, clearTimeout });
+  seedLog(context);
+  vm.runInContext(apiSource + ";globalThis.api=F1API", context, { filename: absSrc("js/data/api.js") });
+  assert.equal("cacheEntryT" in context.api, false);
+  assert.equal(typeof context.api.isoMicros, "function", "isoMicros is the shared export LIVE reads");
 });
 
 test("export Download: the ZIP holds the JSON then one map per circuit, with CRC-32s and a central directory that match", async () => {
@@ -1849,7 +1865,10 @@ test("G276: latest position and cursor order by parsed time, not string order", 
 });
 
 test("G276: the LIVE delta cursors advance by parsed time and never to an undated stamp", () => {
-  const context = vm.createContext({ console, Map, Object, Array, Date });
+  // #11523 H2: LIVE orders by the real F1API.isoMicros (api.js loads first), no copy of its own.
+  const shared = cacheTsHarness(() => []).api.isoMicros, calls = [];
+  const context = vm.createContext({ console, Map, Object, Array, Date,
+    F1API: { isoMicros: (s) => { calls.push(s); return shared(s); } } });
   vm.runInContext(liveTsSource + ";globalThis.__live=DataLive", context, { filename: absSrc("js/data/live.js") });
   const live = context.__live;
   const state = { positions: new Map(), positionCursor: null, intervals: {}, intervalCursor: null };
@@ -1869,6 +1888,7 @@ test("G276: the LIVE delta cursors advance by parsed time and never to an undate
   live._mergeIntervalBatch(state, { values: {}, cursor: "2026-10-04T13:00:00.250789+00:00" });
   live._mergeIntervalBatch(state, { values: {}, cursor: "2026-10-04T13:00:00.250123+00:00" });
   assert.equal(state.intervalCursor, "2026-10-04T13:00:00.250789+00:00", "sub-millisecond order is kept");
+  assert.ok(calls.includes("2026-10-04T13:00:00.250123+00:00"), "the sub-ms order came from the shared F1API.isoMicros");
 });
 
 test("G277: a 0-second or negative lap is not the fastest lap", async () => {
