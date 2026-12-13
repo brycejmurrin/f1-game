@@ -549,7 +549,9 @@ const CustomTracks = (function () {
 
   /** game.js hands the façade + the lazy loader; the designer screen (PR4) and
    *  the #track= share link (PR5) hang off this. Idempotent, DOM-optional. */
-  let _editorLoad = null, _G = null, _hooks = null;
+  // _editorFailed: the last bundle load failed. badge() (a picker repaint) does not
+  // retry until a load succeeds (the door's tap, a share link); #11666 E2.
+  let _editorLoad = null, _editorFailed = false, _G = null, _hooks = null;
   const racing = () => typeof UiLayers !== "undefined" && !!UiLayers.inRace && UiLayers.inRace();
   const say = (msg) => !!(_G && typeof _G.announce === "function") && _G.announce(msg, 5, "info") !== false;
   // Files that evaluated on an earlier (failed) attempt: each opens with a
@@ -561,10 +563,11 @@ const CustomTracks = (function () {
     const files = typeof ApexRoster !== "undefined" && ApexRoster.LAZY_EDITOR, edges = (typeof ApexRoster !== "undefined" && ApexRoster.LAZY_EDITOR_EDGES) || [];
     if (!files || !_hooks || typeof _hooks.load !== "function") { Log.warn("track", "track designer bundle is not in this build"); return Promise.resolve(false); }
     _editorLoad = _hooks.load(files, edges, { strict: true, loaded: _editorLoaded }).then((ok) => {
-      if (!ok) { _editorLoad = null; Log.warn("track", "the track designer bundle did not load"); return false; }
+      if (!ok) { _editorLoad = null; _editorFailed = true; Log.warn("track", "the track designer bundle did not load"); return false; }
+      _editorFailed = false;
       if (typeof TrackDesigner !== "undefined" && TrackDesigner.init) TrackDesigner.init(_G, { custom: CustomTracks });
       return true;
-    }, (e) => { _editorLoad = null; throw e; });
+    }, (e) => { _editorLoad = null; _editorFailed = true; throw e; });
     return _editorLoad;
   }
   // STALE DESIGNS (#5048): today's verdict (first RED message or null) by content id.
@@ -605,7 +608,7 @@ const CustomTracks = (function () {
   }
   function badge(id, again) {
     const why = stale(id);
-    if (why || _verdicts.has(id) || _badgeRequests.has(id) || racing()) return why;
+    if (why || _verdicts.has(id) || _badgeRequests.has(id) || racing() || _editorFailed) return why;
     const request = {};
     _badgeRequests.set(id, request);
     judgeStored().then(() => {

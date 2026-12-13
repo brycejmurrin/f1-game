@@ -244,13 +244,30 @@ test("judgeStored() -1 clears _asked so badge can retry after the bundle loads (
   assert.equal(c.loads.length, 1);
   assert.equal(c.C.stale(id), null, "still unjudged after -1");
   c.state.bundle = "ok";
+  assert.equal(c.C.badge(id), null);
+  await settle();
+  assert.equal(c.loads.length, 1, "a repaint after a failed load does not retry the bundle (#11666 E2)");
+  assert.equal(await c.C.ensureEditor(), true, "the door's tap loads it");
   let again = 0;
-  assert.equal(c.C.badge(id, () => again++), null, "after -1 cleared _asked, a fresh badge can judge again");
+  assert.equal(c.C.badge(id, () => again++), null, "after a successful load, a fresh badge can judge again");
   await settle();
   assert.equal(again, 1, "the picker repaints when the verdict lands");
   assert.equal(c.C.stale(id), "Lap is 1.03 km — at least 2.5 km");
-  assert.equal(c.loads.length, 2, "the retry after -1 loads the bundle once more");
+  assert.equal(c.loads.length, 2, "only the door's retry loaded the bundle once more");
 });
+
+test("badge(): with the bundle failing, three previews load it once, not once per preview (#11666 E2)", async () => {
+  for (const bundle of ["missing", "reject"]) {
+    const b = boot([SHORT, design({ name: "Second Loop" })], { bundle });
+    const ids = b.Tracks.LIST.filter((t) => t.custom).map((t) => t.id);
+    for (let i = 0; i < 3; i++) {
+      assert.equal(b.C.badge(ids[i % ids.length]), null);
+      await settle();
+    }
+    assert.equal(b.loads.length, 1, bundle + ": hooks.load ran once across three badge() calls");
+  }
+});
+
 
 test("badge(): a bundle that does not load is asked once per circuit, not on every repaint", async () => {
   const b = boot([SHORT], { bundle: "missing" });
