@@ -48,6 +48,7 @@ window.MusicLib = (function () {
   let readyPromise = null;   // memoised init()
   let addQueue = Promise.resolve(); // serialises imports, including separate file-picker events
   let generation = 0;        // prevents an invalidated read from restoring a closed connection
+  let clearEpoch = 0;        // bumped by clear(): an import queued before a CLEAR writes nothing after it
   let wired = false;
   let persistAsked = false;  // navigator.storage.persist() is asked once per page
   let usable = (() => { try { return typeof indexedDB !== "undefined" && !!indexedDB; } catch (e) { return false; } })();
@@ -62,7 +63,8 @@ window.MusicLib = (function () {
   const { connectionLost } = MusicDb;
   const { openDb, write, readAll } = MusicDb.create({
     onOpen: (ok) => { usable = ok; },
-    onVersionChange: () => { generation++; readyPromise = null; usable = false; render(); },
+    // The closed DB serves none of the cached tracks: drop them from the playlist, revoke their URLs (#11550 X1-5).
+    onVersionChange: () => { generation++; readyPromise = null; usable = false; forgetAll(); render(); },
   });
 
   // The playlist id namespace is a contract with js/audio/engine.js: user uploads
@@ -92,6 +94,13 @@ window.MusicLib = (function () {
     // A session of add/remove cycles leaks the whole blob per orphaned handle.
     try { URL.revokeObjectURL(url); } catch (e) { /* already revoked, or never a real object URL */ }
     urls.delete(id);
+  }
+
+  // removeTrack must precede the revoke: the track may be playing.
+  function forgetAll() {
+    for (const m of cache) { call("removeTrack", pid(m.id)); dropUrl(m.id); }
+    for (const id of Array.from(urls.keys())) dropUrl(id);
+    cache = [];
   }
 
   function mb(bytes) {
@@ -244,6 +253,7 @@ window.MusicLib = (function () {
 
   function add(files) {
     const list = files ? Array.prototype.slice.call(files) : [];
+    const epoch = clearEpoch;
     // A failed reopen leaves `usable` false behind a memoised init(); the cache
     // is still right, so probe the store again instead of refusing until reload.
     const added = addQueue.then(() => init()).then(() => { if (!usable && readyPromise) return openDb(); }).then(() => {
@@ -258,6 +268,7 @@ window.MusicLib = (function () {
       const accepted = [];
       for (const file of list) {
         chain = chain.then(() => {
+          if (epoch !== clearEpoch) { out.skipped++; return; }   // CLEAR was asked after this pick
           if (!isAudio(file)) { out.skipped++; out.errors.push(file.name + ": not an audio file — skipped"); return; }
           if (file.size > MAX_BYTES) { out.skipped++; out.errors.push(file.name + ": too large (max 25 MB)"); return; }
           const name = niceName(file);
@@ -281,7 +292,7 @@ window.MusicLib = (function () {
         let msg = out.added ? out.added + (out.added === 1 ? " track added" : " tracks added")
           : (out.skipped && !out.errors.length ? "already in your library" : "");
         if (out.errors.length) msg = (msg ? msg + " · " : "") + out.errors.join(" · ");
-        render(msg || undefined);
+        render(epoch !== clearEpoch ? undefined : msg || undefined);
         return out;
       });
     });
@@ -304,16 +315,19 @@ window.MusicLib = (function () {
     }).catch((e) => { Log.warn("audio", "music library remove aborted:", e && e.message); return false; });
   }
 
+  // CLEAR cancels the imports still queued (the epoch) and runs behind the one in flight, so nothing an earlier
+  // pick wrote lands after it (#11550 X1-5). remove(id) needs no such filter: a queued file has no db id yet.
   function clear() {
-    return init().then(() => {
+    clearEpoch++;
+    const done = addQueue.then(() => init()).then(() => {
       if (!usable) return;
-      const ids = cache.map((m) => m.id);
       return write((store) => store.clear()).then(() => {
-        for (const id of ids) { call("removeTrack", pid(id)); dropUrl(id); }
-        cache = [];
+        forgetAll();
         render();
       }, (e) => { Log.warn("audio", "music library clear failed:", e && e.message); render("could not clear the library"); });
     }).catch((e) => { Log.warn("audio", "music library clear aborted:", e && e.message); });
+    addQueue = done;
+    return done;
   }
 
   function list() { return init().then(() => cache.map((m) => ({ id: m.id, name: m.name, size: m.size, added: m.added }))); }
