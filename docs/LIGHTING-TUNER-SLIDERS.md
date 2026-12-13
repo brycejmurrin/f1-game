@@ -577,7 +577,7 @@ FLOODLIGHTS / LAMP BEHAVIOUR — both drove the same `lampPosts` pipeline.
 | `twilightWarm` | TWILIGHT WARMTH | 0 … 2.5 | 1 | — | ✓ | game.js×2 |
 | `lampWarmup` | LAMP WARM-UP | 0 … 2.5 | 1 | — | ✓ | frame-lights.js×2 |
 | `lampWarmupDim` | WARM-UP DIP | 0 … 0.9 | 0.3 | — |   | frame-lights.js×4 |
-| `lampWarmupWarm` | WARM-UP WARMTH | 0 … 2.5 | 1 | — |   | frame-lights.js×4 |
+| `lampWarmupWarm` | WARM-UP WARMTH | 0 … 2.5 | 1 | — |   | frame-lights.js×2 |
 | `lampCull` | LAMP COUNT | 16 … 48 | 40 | — |   | apex.js, frame-lights.js×3 |
 | `lampCullFade` | LAMP CULL FADE | 0.02 … 0.9 | 0.35 | — | ✓ | frame-lights.js×2 |
 | `lampGapFill` | DARK-GAP FILL | 0 … 150 | 60 | — |   | track-lights.js×2 |
