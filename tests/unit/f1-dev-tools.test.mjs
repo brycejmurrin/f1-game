@@ -98,6 +98,36 @@ test('real game API: capture/restore, raw preset inheritance, invalid inputs and
   } finally {g.close();}
 });
 
+// #11748 R1: reset() put the player's prog a lap AHEAD of the engine's (lap-1)*total + s.
+test('reset() mid-lap keeps prog on the engine relation (lap-1)*total + s', async () => {
+  const g = await createGame({track:'monza', carMeshes:false});
+  try {
+    g.apex.go(); g.apex.reset(0.37, 40, 0);
+    const p = g.G.player, L = g.G.track.total;
+    assert.ok(p.s > 0, 'mid-lap');
+    assert.equal(p.prog, (p.lap - 1) * L + p.s);
+    assert.ok(p.prog < 0, 'lap 0 is the grid lap: prog is negative, not a lap ahead');
+  } finally {g.close();}
+});
+
+// #11748 R2: a teammate record on the player's index must not move the player; a null record must not throw.
+test('repro(obj) skips null records and never writes a rival record onto the player', async () => {
+  const g = await createGame({track:'monza', carMeshes:false});
+  try {
+    g.apex.go(); g.apex.jump(0.2,60,0);
+    const blob = g.apex.repro();
+    const pi = g.G.cars.findIndex(c => c.isPlayer);
+    const before = JSON.stringify(blob.cars[pi]);
+    assert.ok(g.G.player.team, 'the player has a team');
+    const rival = {i: pi, me: false, team: g.G.player.team.id, s: 123.4, x: 2.5, prog: 9999, speed: 77};
+    const out = g.apex.repro({...blob, cars: [...blob.cars, rival, null]});
+    assert.equal(out.restored, true);
+    assert.equal(out.skipped, 2, 'the rival-on-player record and the null record are skipped');
+    assert.equal(JSON.stringify(g.apex.repro().cars[pi]), before, 'player unchanged');
+    assert.doesNotThrow(() => g.apex.repro({...blob, cars: [null]}));
+  } finally {g.close();}
+});
+
 
 test('scene restore keeps absent and seeded camera preferences and sparse inheritance on success and failure', async () => {
   for (const seeded of [false, true]) {
