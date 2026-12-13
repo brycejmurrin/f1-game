@@ -358,6 +358,8 @@ const PhonePadPage = (function () {
       globalListeners.push({ root, type, fn, opts });
     }
     function dispose() {
+      // A live link's heartbeat, redial timer and rAF pump end with it (#11722 P3a).
+      cancel();
       for (const { root, type, fn, opts } of globalListeners) {
         try { root.removeEventListener(type, fn, opts); } catch (_) { /* already gone */ }
       }
@@ -1009,7 +1011,7 @@ const PhonePadPage = (function () {
       // Track the pointer in one place, including moves still targeted at the stick.
       const moveTarget = typeof document !== "undefined" ? document : base;
       track(moveTarget, "pointermove", e => { if (e.pointerId === pointer) aim(e, false); }, true);
-      base.addEventListener("lostpointercapture", e => { if (!base.getClientRects().length) release(e); });
+      base.addEventListener("lostpointercapture", e => { if (!base.isConnected || !base.getClientRects().length) release(e); });
       releases.push(release);
       pointerReleases.push(release);
       for (const type of ["keydown", "keyup"]) base.addEventListener(type, e => {
@@ -1185,11 +1187,11 @@ const PhonePadPage = (function () {
       if (dom.connect) dom.connect.disabled = true;
       // The sensor prompt rides the CONNECT tap: iOS shows it only inside a gesture
       // (a re-dial is outside one, and its listener is still on from the first link).
-      const sensor = sensorOn || await requestSensor();
-      if (attempt !== owner) return { ok: false, error: "cancelled" };
-      say(isRedial ? "Reconnecting to the game…" : "Looking for the game…");
-      keepAwake();
       try {
+        const sensor = sensorOn || await requestSensor();
+        if (attempt !== owner) return { ok: false, error: "cancelled" };
+        say(isRedial ? "Reconnecting to the game…" : "Looking for the game…");
+        keepAwake();
         await deps.prefetchIce();
         if (attempt !== owner) return { ok: false, error: "cancelled" };
         let transport = owner.transport = deps.rtc({ role: "guest", name: "pad" });
@@ -1361,6 +1363,15 @@ const PhonePadPage = (function () {
         }
         if (attempt !== owner || !bind()) return { ok: false, error: "cancelled" };
         return { ok: true };
+      } catch (e) {
+        // Callers (CONNECT, scan, redial) never await this: a throw from swap,
+        // acceptInvite or rtc would be an unhandled rejection with the status
+        // stuck on "Looking for the game…" (#11722 P1).
+        Log.warn("input", "phone pad: pairing failed — " + ((e && e.message) || e));
+        if (attempt !== owner) return { ok: false, error: "cancelled" };
+        if (session) return { ok: true };   // the link came up before the throw: keep it, keep its status
+        say("Could not start pairing — try again.", true);
+        return { ok: false, error: "failed" };
       } finally {
         if (attempt === owner) {
           connecting = false;
@@ -1492,7 +1503,7 @@ const PhonePadPage = (function () {
   function normalisePlace(raw) {
     const out = {};
     if (!raw || typeof raw !== "object") return out;
-    for (const id of Object.keys(raw).slice(0, 40)) {
+    for (const id of Object.keys(raw).filter((k) => PLACE_IDS.has(k)).slice(0, 40)) {
       const p = raw[id];
       if (!PLACE_IDS.has(id) || !p || typeof p !== "object") continue;
       const r1 = (v) => Math.round(v * 10) / 10;
@@ -1864,6 +1875,6 @@ const PhonePadPage = (function () {
     return { get: () => normaliseLayout(cur), set, show, arrange, sizeBy: (id, f) => sizeBy(id, f, true) };
   }
 
-  return { HELD, DASH, CAM_MENU_HOLD_MS, HEARTBEAT_MS, paintHud, padSession, pad, pressLatch, latchButtons, LAYOUT_KEYS, LAYOUT_PRESETS, ARRANGE_MIN_PX, minScale, normaliseLayout, readWheelBackup, layoutPreset, applyLayout, layout, clampN };
+  return { HELD, DASH, CAM_MENU_HOLD_MS, HEARTBEAT_MS, paintHud, padSession, pad, pressLatch, latchButtons, LAYOUT_KEYS, LAYOUT_PRESETS, minScale, normaliseLayout, readWheelBackup, layoutPreset, layout, clampN };
 })();
 Object.freeze(PhonePadPage);

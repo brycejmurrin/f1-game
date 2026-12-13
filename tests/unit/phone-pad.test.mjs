@@ -2698,6 +2698,7 @@ test("phone camera sticks track retargeted pointers without applying an event tw
   globalThis.document = { addEventListener(type, fn) { (listeners[type] ||= []).push(fn); } };
   const move = fakeEl(), look = fakeEl(), moveNub = { style: { set translate(value) { writes.push(value); } } };
   move.getClientRects = () => [{}];
+  move.isConnected = look.isConnected = true;   // a live stick: losing capture alone is no release (#11722 P3b)
   const cameraPad = { move, look, moveNub, up: fakeEl(), down: fakeEl(), back: fakeEl(), panel: fakeEl(), return: fakeEl() };
   const ctl = PhonePad.pad({ cameraPad });
   try {
