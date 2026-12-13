@@ -30,6 +30,14 @@ function clearShot(n, place) {
 const CLEAR_AZ = [0, 20, -20, 40, -40, 60, -60, 90, -90];             // orbit: swing round the subject
 const CLEAR_SIDE = [[1, 1], [1, 0.7], [1, 0.45], [-1, 1], [-1, 0.7], [-1, 0.45]];   // roadside/view: step in, then the other side
 const badFrac = (hook, name) => ({ ok: false, error: "bad_argument", message: hook + "(): " + name + " must be a finite fraction of the lap (0-1)", fix: "pass e.g. " + hook + "(0.45, ...)" });   // never touches G.dbgCam (#10525)
+// Every other numeric arg: a NaN lat/h/az/dist wrote a NaN G.dbgCam (black frame, #11738). null/undefined take the default.
+const badNums = (hook, args) => {
+  for (const k in args) {
+    const v = args[k];
+    if (v != null && !(typeof v === "number" && Number.isFinite(v))) return { ok: false, error: "bad_argument", message: hook + "(): " + k + " must be a finite number", fix: "pass numbers, e.g. " + hook + "(0.45, ...)" };
+  }
+  return null;
+};
 
     return {
 cameraState() { return G.cameraDampingState(); },
@@ -235,6 +243,8 @@ view(opts) {
 eyeAt(f, lat = 0, h = 2.5, lookF, lookLat = 0, lookH = 1) {
     if (!G.track) return false;
     if (!Number.isFinite(+f) || f === null) return badFrac("eyeAt", "f");
+    const badE = badNums("eyeAt", { lat, h, lookF, lookLat, lookH });
+    if (badE) return badE;
     const sPos = ((f % 1) + 1) % 1 * G.track.total;
     Tracks.sample(G.track, sPos, smp);
     const bk = Tracks.banking(G.track, sPos, lat);
@@ -250,6 +260,8 @@ eyeAt(f, lat = 0, h = 2.5, lookF, lookLat = 0, lookH = 1) {
 orbit(f, az = 35, el = 18, dist = 30, h = 1.5, opts = {}) {
     if (!G.track) return false;
     if (!Number.isFinite(+f) || f === null) return badFrac("orbit", "f");
+    const badO = badNums("orbit", { az, el, dist, h, fov: opts.fov });
+    if (badO) return badO;
     if (opts.clear) {
       let res;
       const c = clearShot(CLEAR_AZ.length, (i) => (res = self.cam.orbit(f, az + CLEAR_AZ[i], el, dist, h, Object.assign({}, opts, { clear: false }))));
@@ -306,6 +318,8 @@ studio(arg = true) {
   },
 carOrbit(idx = 0, az = 180, el = 14, dist = 25, h = 1.0, opts = {}) {
     if (!G.track || !G.cars || !G.cars.length) return false;
+    const badC = badNums("carOrbit", { az, el, dist, h, fov: opts.fov });
+    if (badC) return badC;
     // idx 0 / unknown → player. Report the index actually framed (#2976), not the ask.
     const useFallback = (idx <= 0 || !G.cars[idx]);
     const c = useFallback ? (G.player || G.cars[0]) : G.cars[idx];
@@ -335,6 +349,8 @@ carOrbit(idx = 0, az = 180, el = 14, dist = 25, h = 1.0, opts = {}) {
 dolly(f, fwd = 0, right = 0, up = 5, opts = {}) {
     if (!G.track) return false;
     if (!Number.isFinite(+f) || f === null) return badFrac("dolly", "f");
+    const badD = badNums("dolly", { fwd, right, up, lookF: opts.lookF, lookLat: opts.lookLat, lookH: opts.lookH });
+    if (badD) return badD;
     const fr = ((f % 1) + 1) % 1;
     Tracks.sample(G.track, fr * G.track.total, smp);
     const p = smp.p, t = smp.t, r = smp.r;
@@ -353,6 +369,8 @@ dolly(f, fwd = 0, right = 0, up = 5, opts = {}) {
 roadside(f, side = 1, dist = 10, h = 2.5, opts = {}) {
     if (!G.track) return false;
     if (!Number.isFinite(+f) || f === null) return badFrac("roadside", "f");
+    const badR = badNums("roadside", { side, dist, h });
+    if (badR) return badR;
     if (opts.clear) {
       let res;
       const c = clearShot(CLEAR_SIDE.length, (i) => (res = self.cam.roadside(f, side * CLEAR_SIDE[i][0], dist * CLEAR_SIDE[i][1], h, Object.assign({}, opts, { clear: false }))));
