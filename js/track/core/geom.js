@@ -452,7 +452,8 @@ const TrackGeom = (function () {
           if (!list) cells.set(key, list = []);
           list.push(id); work++;
         }
-      if (++work > 8191) { work = 0; yield; }
+      // Each insert above (a cell list, or the one large list) already counted itself (#11578 m3).
+      if (work > 8191) { work = 0; yield; }
     }
     let packed = 0;
     for (const [key, list] of cells) {
