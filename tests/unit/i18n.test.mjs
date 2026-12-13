@@ -324,8 +324,7 @@ test("a non-numeric plural anchor never renders NaN (#11548 X3-10)", () => {
   I18n._resetForTest();
   const msg = "{n, plural, one {# lap} other {# laps}}";
   const out = I18n.t("laps", { n: "many" }, msg);
-  assert.ok(!out.includes("NaN"), out);
-  assert.equal(out, "many laps");
+  assert.equal(out, "many laps", "the raw anchor stands in for #, not NaN");
 });
 
 test("a locale body of JSON null leaves t() on the English default (#11548 X3-4)", async () => {
