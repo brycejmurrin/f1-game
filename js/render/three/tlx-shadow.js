@@ -211,10 +211,9 @@
     // EXTREME extras (tlx-shadow-math.js csmMath): the far cascades and the extra lamp maps. Built only when tlx.js passes
     // ctx.extras (desktop ULTRA+, not the lite lab) AND GfxQuality turns the feature on; any failure here leaves
     // both lists empty, i.e. today's three maps exactly.
-    const _xFeat = (name) => {
-      // ctx.extras: true, or extrasTexFit()'s { csm, lampShadows } (#7804: a feature it says does not fit stays off).
-      try { return !!ctx.extras && !(typeof ctx.extras === "object" && ctx.extras[name] !== true) && !isMobile && !softwareGL && typeof GfxQuality !== "undefined" && !!GfxQuality.feature(name); } catch (_) { return false; }
-    };
+    // ctx.extras: true, or extrasTexFit()'s { csm, lampShadows } (#7804: a feature it says does not fit stays off).
+    const _xFeat = (name) => !!ctx.extras && !(typeof ctx.extras === "object" && ctx.extras[name] !== true) && !isMobile && !softwareGL
+      && TLXUtil.gfxFeature(name);
     const csmRT = [], lampXRT = [], csmStaticRT = [], lampXStaticRT = [];
     // The copy-backed caches (the cascade car layer, the extra lamps' static props) need the copy L1 needs:
     // copyTextureToTexture between depth32float targets, and on WebGL the seeded UNPACK cache (seedUnpackCache).
@@ -222,7 +221,7 @@
     // WebGPU: also float32-filterable (_f32Filt, above the L1 lamp map).
     // APEX shadowUhd (#7919 m6): tsl-lit.js compiles the extra PCF taps only when this is true.
     // A phone, a tier below APEX, or an adapter that cannot filter float32 keeps today's taps. Sun map size is unchanged.
-    const shadowUhd = !isMobile && _f32Filt() && (() => { try { return GfxQuality.feature("shadowUhd") === true; } catch (_) { return false; } })();
+    const shadowUhd = !isMobile && _f32Filt() && TLXUtil.gfxFeature("shadowUhd", { strict: true });
     const _canCopy = () => typeof renderer.copyTextureToTexture === "function" && (isWebGPU ? _f32Filt() : seedUnpackCache());
     let csmCarsOn = false;
     const _disposeAll = (list) => { for (const rt of list) TLXUtil.safeDispose(rt); list.length = 0; };
