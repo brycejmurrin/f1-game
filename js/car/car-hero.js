@@ -497,15 +497,23 @@ const CarHero = (function () {
   const NEAR_FULL_EXTRA = Math.round(2048 * 2560 * 4 * 4 / 3) - Math.round(1024 * 1280 * 4 * 4 / 3);
   function nearAtlases(K) {
     const _nearFull = new Map();
-    let _on = null;
+    let _base = null, _on = false;
     const self = { m: _nearFull, b: 0, plan };
+    // The device gates (liveryHi, the deferred path) latch once; CAR DETAIL is re-read every plan (#11605), so a
+    // drop below 2 releases every held atlas and the LRU allowance, and a raise back to 2 re-enables.
     function nearFullOn() {
-      if (_on === null) {
+      if (_base === null) {
         try {
-          _on = typeof LiveryTex !== "undefined" && !LiveryTex.IS_MOBILE && !LiveryTex.IS_PHONE && !!LiveryTex.liveryHi()
-            && !!LiveryTex.playerHiResDeferred && LiveryTex.playerHiResDeferred(false) && K.D().player >= 2;
-        } catch (_) { _on = false; }
-        self.b = _on ? NEAR_FULL_MAX * NEAR_FULL_EXTRA : 0;
+          _base = typeof LiveryTex !== "undefined" && !LiveryTex.IS_MOBILE && !LiveryTex.IS_PHONE && !!LiveryTex.liveryHi()
+            && !!LiveryTex.playerHiResDeferred && !!LiveryTex.playerHiResDeferred(false);
+        } catch (_) { _base = false; }
+      }
+      let on = false;
+      if (_base) { try { on = K.D().player >= 2; } catch (_) { on = false; } }
+      if (on !== _on) {
+        _on = on;
+        if (!on) { for (const k of [..._nearFull.keys()]) K.d(k); _nearFull.clear(); }
+        self.b = on ? NEAR_FULL_MAX * NEAR_FULL_EXTRA : 0;
       }
       return _on;
     }
