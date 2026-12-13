@@ -82,7 +82,7 @@ const VisorLight = (function () {
     const was = _cockpitBlocked;
     _cockpitBlocked = false;
     if (!geometry || !(geometry.triangles?.length >= 9 || (geometry.positions?.length >= 9 && geometry.indices?.length >= 3)) || !geometry.bounds || !matrix) {
-      _occluderGeometry = null;
+      dropOccluder();
       return was ? 3 : 0;
     }
     // Invert the affine model transform once per draw. Preserve ray parameters even for scaled geometry.
@@ -90,10 +90,10 @@ const VisorLight = (function () {
       g = matrix[2], h = matrix[6], i = matrix[10];
     const det = a * (e * i - f * h) + b * (f * g - d * i) + c * (d * h - e * g);
     if (!Number.isFinite(det) || Math.abs(det) < 1e-10) {
-      _occluderGeometry = null;
+      dropOccluder();
       return was ? 3 : 0;
     }
-    const geometryChanged = !was || geometry !== _occluderGeometry;
+    const sameGeometry = geometry === _occluderGeometry, geometryChanged = !was || !sameGeometry;
     let matrixChanged = false;
     for (let j = 0; j < 16; j++) {
       if (_occluderMatrix[j] !== matrix[j]) matrixChanged = true;
@@ -101,7 +101,9 @@ const VisorLight = (function () {
     }
     _occluderGeometry = geometry;
     const flags = (geometryChanged ? 2 : 0) | (geometryChanged || matrixChanged ? 1 : 0);
-    if (!geometryChanged && !matrixChanged) { _cockpitBlocked = true; return flags; }
+    // unblock() keeps the geometry, matrix and inverse: a cockpit or hood frame re-sets the same blocker each draw
+    // after tick() unblocked it, so only a new geometry or a moved matrix pays for the inverse (#11671 C1b).
+    if (sameGeometry && !matrixChanged) { _cockpitBlocked = true; return flags; }
     const inv = _cockpitBlocker.inverse, k = 1 / det;
     inv[0] = (e * i - f * h) * k; inv[1] = (c * h - b * i) * k; inv[2] = (b * f - c * e) * k;
     inv[4] = (f * g - d * i) * k; inv[5] = (a * i - c * g) * k; inv[6] = (c * d - a * f) * k;
@@ -113,6 +115,11 @@ const VisorLight = (function () {
     if (geometry.nodes && geometry.nodes.length / 10 > _rayStack.length) _rayStack = new Int32Array(geometry.nodes.length / 10);
     _cockpitBlocked = true;
     return flags;
+  }
+  // A null or singular call releases the last mesh's CPU arrays (#11671 C2); unblock() keeps them for the reuse above.
+  function dropOccluder() {
+    _occluderGeometry = null;
+    _cockpitBlocker.triangles = _cockpitBlocker.positions = _cockpitBlocker.indices = _cockpitBlocker.nodes = _cockpitBlocker.bounds = null;
   }
   function unblock() { _cockpitBlocked = false; }
   function occluder() { return _cockpitBlocked ? _cockpitBlocker : null; }
@@ -528,7 +535,6 @@ const VisorLight = (function () {
         // Nearer fixtures smear wider across the curved shield; far ones stay small.
         const r = base * clampTo(0.035 + 1.5 / Math.max(8, g.d), 0.035, 0.10) * (0.8 + 0.2 * out.bloom);
         const gi = _glintOutPool[out.glints.length];
-        gi._pooled = true;
         gi.x = g.x; gi.y = g.y; gi.k = k; gi.r = r;
         gi.rgb[0] = g.rgb[0]; gi.rgb[1] = g.rgb[1]; gi.rgb[2] = g.rgb[2];
         // The fixture's beam, seen in the air and on the shield: longer and brighter the harder the lamp hits the eye.
