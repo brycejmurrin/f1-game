@@ -380,6 +380,6 @@ resim(tape, fromT) { return replayTape(G, tape, fromT); },
     };
   }
 
-  return { hooks, afterStep, observeLaps, simSteps, tick, MAX_STEPS };
+  return { hooks, afterStep, simSteps, tick, MAX_STEPS };
 })();
 Object.freeze(ApexLobby);

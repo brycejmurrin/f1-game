@@ -58,6 +58,6 @@ const ApexDrill = (function () {
   ApexPlay.def("drillEnd", { noTrackBuild: true, doc: "Quit the active drill to the menu and restore the player's settings: {ok, id, reason:\"quit\", state}.",
     fn: (G) => end(G, "quit") });
 
-  return { ensureLearn };
+  return {};   // the hooks are def()'d above at eval; nothing reads the module object (#11749 D2)
 })();
 Object.freeze(ApexDrill);
