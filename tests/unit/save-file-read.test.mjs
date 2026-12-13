@@ -218,3 +218,22 @@ test("read: the apex26-save envelope keeps known sections, skips unknown, newer 
   assert.deepEqual([r.kind, r.exportedAt, r.build, r.device], ["backup", env.exportedAt, "abc", { desktop: false }]);
   assert.deepEqual(env.sections.career.data["career.driver.1"], { v: 99 }, "read never mutates the file");
 });
+
+// #11604 H7: an own "__proto__" from JSON.parse must not re-prototype a section's data bag.
+test("read: a __proto__ key in a section's data is dropped, the bag keeps a plain prototype", () => {
+  const { SF, SM } = boot();
+  const text = '{"format":"apex26-save","v":1,"kind":"backup","sections":{'
+    + '"career":{"v":' + SM.CAREER_V + ',"data":{"__proto__":{"evil":1},"careerSlot":"driver:0"}},'
+    + '"garage":{"v":1,"data":{"__proto__":{"evil":2},"parts.haas":{"wing":3}}}}}';
+  const r = SF.read(text);
+  assert.equal(r.ok, true);
+  for (const name of ["career", "garage"]) {
+    const d = r.sections[name].data;
+    const proto = Object.getPrototypeOf(d);
+    assert.ok(proto && Object.getPrototypeOf(proto) === null, name + ": the prototype is Object.prototype");
+    assert.equal("evil" in d, false, name + ": no inherited key");
+    assert.equal(Object.prototype.hasOwnProperty.call(d, "__proto__"), false, name + ": no own __proto__ either");
+  }
+  assert.deepEqual(Object.keys(r.sections.career.data), ["careerSlot"]);
+  assert.deepEqual(Object.keys(r.sections.garage.data), ["parts.haas"]);
+});
