@@ -548,7 +548,7 @@ const RaceControl = (function () {
     function preemptEnd(desired) {
       const lv = st.caution.level;
       if (lv < LEVEL.VSC || lv > LEVEL.SC) return;
-      if (lv === LEVEL.SC && st.wxR !== 0) return;
+      if (lv === LEVEL.SC && st.wxR > 0) return;
       if (st.holdOwned && lv <= st.held) return;
       const age = Math.max(st.flagAgeT, st.caution.sinceT);
       const cap = isNeutral(Math.max(st.flagPeak, lv)) ? SC_MAX : YELLOW_MAX;
@@ -570,7 +570,7 @@ const RaceControl = (function () {
     function endLeadClear(next) {
       const lv = st.caution.level;
       if (next >= LEVEL.VSC || lv < LEVEL.VSC || lv > LEVEL.SC) return true;
-      if (lv === LEVEL.SC && st.wxR !== 0) return true;
+      if (lv === LEVEL.SC && st.wxR > 0) return true;
       const age = Math.max(st.flagAgeT, st.caution.sinceT);
       const cap = isNeutral(Math.max(st.flagPeak, lv)) ? SC_MAX : YELLOW_MAX;
       if (age >= cap || (st.holdOwned && next <= st.held)) {
@@ -841,9 +841,10 @@ const RaceControl = (function () {
       // owed to a SC a hazard or script hold still carries (#8171), paid on the
       // tick that holder lets the level go. An ease (not known ahead) holds a
       // carried SC 0.5 s past its cue; a window end (known) is cued 15 s ahead.
-      // RED replaced the SC that cue was owed to (G022).
-      if (st.wxR < 0 && st.caution.level > SC) st.wxR = 0;
-      if (st.wxR < 0 && st.caution.level < SC) wxCue(0);
+      // An owed cue is the holder's own end cue (cueEnd, still at SC), so it is
+      // settled, never announced, once the level leaves SC: RED replaced that
+      // SC (G022), or it has already come in (#11564 A6).
+      if (st.wxR < 0 && st.caution.level !== SC) st.wxR = 0;
       if (!storm) {
         if (st.stormSince != null) Log.info("race", "storm eased raceT=" + t.toFixed(1));
         st.stormSince = null;

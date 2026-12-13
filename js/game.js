@@ -9310,8 +9310,8 @@ function closePitWork() {
 function leaveGarage() {
   globalThis.TLXShaders?.memScope?.pop("garage");
   setupCam.cancelArrival();
-  if (garageReturn !== "pit" && !loadingScreen.phase()) loadingScreen.busy("Returning");
-  if (garageReturn !== "pit" && !loadingScreen.phase() && typeof MenuTeardown !== "undefined" && !MenuTeardown.garageBusyPlate()) loadingScreen.lowerWaitPlate();
+  // Software GL drops the plate it just raised (garageBusyPlate is GPU-only); a second !phase() test was always false (#11564 J6).
+  if (garageReturn !== "pit" && !loadingScreen.phase()) loadingScreen.busy("Returning") && typeof MenuTeardown !== "undefined" && !MenuTeardown.garageBusyPlate() && loadingScreen.lowerWaitPlate();
   $("carsetup").hidden = true;
   setupPreviewOn = false; _menuGate.garageCold = false;   // a garage closed before it drew leaves no veil for the next preview (#7908)
   recomputePlayerMods();

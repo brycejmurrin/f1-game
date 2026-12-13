@@ -637,7 +637,8 @@ function updatePanels(dt, px, pz, have) {
     }
     const t = p.body.translation();
     // Same rule as _ageAndCullPool: with no player the origin is not a stand-in (#7399 row 18).
-    const far = have && (t.x - px) ** 2 + (t.z - pz) ** 2 > FAR_DESPAWN_M * FAR_DESPAWN_M;
+    // A panel that fell through the world goes like pool debris does (#11564 C2).
+    const far = t.y < W.floorY || have && (t.x - px) ** 2 + (t.z - pz) ** 2 > FAR_DESPAWN_M * FAR_DESPAWN_M;
     if (far || p.restT > (p.broken ? PANEL_REST_DESPAWN_S : PANEL_IDLE_DESPAWN_S)) {
       if (p.joint) {
         try { world.removeImpulseJoint(p.joint, true); } catch { /* ignored:
