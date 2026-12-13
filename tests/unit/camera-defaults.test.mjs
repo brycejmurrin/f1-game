@@ -576,8 +576,13 @@ test("malformed camera imports reject atomically without clearing saved tuning",
     assert.equal(C.importText(JSON.stringify(pack)).ok, false, JSON.stringify(pack));
     assert.equal(JSON.stringify(C.exportPack()), before, "invalid imports leave every store unchanged");
   }
-  assert.equal(C.importText("{}").ok, true, "empty legacy maps remain valid");
-  assert.equal(C.count("chase"), 0);
+  for (const junk of ["{}", '{"foo":{}}', '{"chase":{}}']) {
+    const r = C.importText(junk);
+    assert.equal(r.ok, false, junk + " is no import (#11646 A1)");
+    assert.equal(r.reason, "no known modes");
+    assert.equal(JSON.stringify(C.exportPack()), before, junk + " leaves every store unchanged");
+  }
+  assert.equal(C.count("chase"), 1, "an empty legacy map keeps chase tuned");
   assert.equal(C.countGlobal(), 1, "legacy maps preserve global settings");
   assert.equal(C.importText('{"v":2,"modes":{}}').ok, true, "empty authoritative packs remain valid");
   assert.equal(C.countGlobal(), 0);

@@ -805,3 +805,57 @@ test("#11317 H1: Alt+ArrowLeft on a filter chip is left to the browser (Back), a
   assert.equal(plain.defaultPrevented, true);
   assert.notDeepEqual(pressed(), before, "a plain arrow still moves the filter");
 });
+
+test("#11676 T2: an offline pick starts ONE circuit load across preview refits, and fn throws log as their own", async () => {
+  const loads = [], warns = [];
+  const h = boot({}, { trackIdx: 1, ensureCircuit: (idx) => { loads.push(idx); return Promise.reject(new Error("offline")); } });
+  h.sb.Log.warn = (tag, msg) => warns.push(msg);
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  h.menus.updateTrackPreview();
+  h.menus.updateTrackPreview();
+  await settle();
+  h.menus.updateTrackPreview();
+  await settle();
+  assert.deepEqual(loads, [1], "the open and three refits of the same failed pick start one load");
+  let whenCircuit = null;
+  h.sb.CircuitDetailsPanel = { create: (deps) => { whenCircuit = deps.whenCircuit; return {
+    openTrackDetail() { whenCircuit(h.LIST[h.G.trackIdx], () => {}); }, closeTrackDetail() {} }; } };
+  h.menus.openTrackDetail();
+  await settle();
+  assert.deepEqual(loads, [1, 1], "an explicit CIRCUIT DETAIL open retries the failed load");
+  loads.length = 0;
+  h.tiles()[0].onclick();   // a new pick retries
+  await settle();
+  h.tiles()[1].onclick();
+  h.menus.updateTrackPreview();
+  h.menus.updateTrackPreview();
+  await settle();
+  assert.deepEqual(loads.slice(-2), [0, 1], "a changed pick loads again, once");
+  assert.ok(warns.every((m) => /could not load circuit/.test(m)));
+
+  // A throw inside the refresh fn is logged under its own message, not as a load failure.
+  h.G.ensureCircuit = (idx) => { loads.push(idx); return Promise.resolve().then(() => { h.LIST[idx].path = { pts: [0, 1, 2] }; }); };
+  h.tiles()[2].onclick();
+  warns.length = 0;
+  whenCircuit(h.LIST[2], () => { throw new Error("boom"); });
+  await settle();
+  assert.ok(warns.some((m) => /boom/.test(m) && !/could not load circuit/.test(m)), "fn's throw logs as itself: " + warns.join(" | "));
+  assert.ok(!warns.some((m) => /could not load circuit/.test(m)), "the load did not fail");
+});
+
+test("#11676 T4: buildSelect reads the daily plan once under DAILY OPEN", () => {
+  const h = boot({ trackFilter: "daily-open" }, { trackIdx: 1 });
+  h.G.timeTrial = true;
+  const stub = dailyStub(h.G);
+  let plans = 0;
+  h.G.daily = Object.assign({}, stub, { plan: () => { plans++; return stub.plan(); } });
+  h.G.daily.select(undefined, "open");
+  h.menus.buildSelect();
+  // One read for the roster pass; select-daily.js's TODAY'S CHALLENGE chip reads its caption once more.
+  const build = () => { plans = 0; h.menus.buildSelect(); return plans; };
+  const before = build();
+  assert.deepEqual(h.tiles().map((row) => row.getAttribute("aria-label")), ["Spa"]);
+  assert.equal(before, 2, "the roster pass reads plan() once (plus the chip's own caption), not once per tile");
+  for (let k = 0; k < 10; k++) h.LIST.push({ id: "x" + k, name: "X" + k, country: "Italy" });
+  assert.equal(build(), before, "ten more circuits cost no extra plan() call");
+});

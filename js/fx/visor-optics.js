@@ -637,11 +637,14 @@ const VisorOptics = (function () {
     const water = typeof Droplets !== "undefined" && typeof Droplets.waterLens === "function" ? Droplets.waterLens() : null;
     // Helmet keeps today's gate. Cockpit, hood and T-cam publish water only when lensWaterHi built a field;
     // with no field this returns null on the same line the helmet selector used to.
+    // A dry frame with nothing on the lens returns before the selector match (#11671 C1a): both gates below need
+    // water, or the helmet attribute with a bend or a shown layer.
+    const body = document.body, helmetCam = body.hasAttribute("data-helmet-cam");
+    if (!water && (!helmetCam || (!_bendActive && !_shown))) return null;
     // ONE selector match per present (#10711 F6): the helmet gate is the HUD gate plus the attribute.
-    const body = document.body, hudUp = body.matches("body:not(.bc-on,.watch-controls-on,.hud-hidden,.pc-uihidden)");
-    const helmet = hudUp && body.hasAttribute("data-helmet-cam");
+    const hudUp = body.matches("body:not(.bc-on,.watch-controls-on,.hud-hidden,.pc-uihidden)");
+    const helmet = hudUp && helmetCam;
     if (!helmet && (!water || !hudUp)) return null;
-    if (helmet && !_bendActive && !_shown && !water) return null;
     if (_frameHud && _frameHud.isConnected === false) _frameHud = null;
     if (_frameDrops && _frameDrops.isConnected === false) _frameDrops = null;
     const hud = _frameHud || (_frameHud = document.getElementById("hud"));
