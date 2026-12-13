@@ -1635,7 +1635,7 @@ test("the LAST sponsor window of a season ends at the finale, and asks pro rata"
 });
 
 test("a move takes the player's DEVELOPMENT along (it is keyed by seat); the old seat's AI starts clean", () => {
-  for (const seed of [1, 7, 13, 21, 34]) {
+  for (const seed of [1, 7, 13, 21, 34, 55, 89, 144, 233]) {
     const Career = loadDriver();
     Career.start({ flavour: "driver", teamId: "haas", seat: 1, seed });
     Career.engage(true);
@@ -1980,4 +1980,27 @@ test("#9049 B1 rollover refuses a season still in progress", () => {
   assert.equal(career.year, year);
   assert.equal(career.history.length, archived);
   assert.equal(Career.conflicted(), false, "a refused partial season is not a conflict");
+});
+
+// #11564 S4.4-1: rollover drew the offers before career.year++, so a contract for next season was keyed (its
+// goal type and the offer dice) to the season just finished.
+test("a season rolled with an expired deal draws its offers for the NEW year", () => {
+  let checked = 0, apart = 0;
+  for (const seed of [1, 7, 13, 21, 34, 55, 89]) {
+    const Career = loadDriver();
+    Career.start({ flavour: "driver", teamId: "haas", seat: 1, seed });
+    Career.engage(true);
+    const c = Career.data();
+    const old = c.year;
+    c.rep = 50; c.deal.years = 1; c.deal.left = 1;   // the deal expires this winter
+    Career.rollover();
+    assert.equal(c.year, old + 1);
+    const offers = c.offers || [];
+    if (!offers.length) continue;
+    checked++;
+    if (Career.goalTypeFor(old) !== Career.goalTypeFor(c.year)) apart++;
+    for (const o of offers) assert.equal(o.goal.type, Career.goalTypeFor(c.year), `seed ${seed}: ${o.teamId}'s goal is ${c.year}'s`);
+  }
+  assert.ok(checked >= 5, `only ${checked} seeds drew offers`);
+  assert.ok(apart >= 1, "no seed had a goal type that differs between the two years: the check proved nothing");
 });

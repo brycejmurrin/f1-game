@@ -337,3 +337,28 @@ test("R2: a practice rewind does not extend the storm SC (raceT jumps back, the 
   adv(S.SC_ROLL_S - 100 + 5);          // 150 s of SC have now been flown in all
   assert.equal(rc.level, 0, "the SC window counts the time flown, not the clock value");
 });
+
+// #11564 A6: a storm that eases under a SC another holder still carries owes its cue (wxR -1). It is paid
+// while that SC is out, by the SC's own end cue, never as a STORM EASING banner after the level has dropped.
+test("an owed storm cue is not announced after the SC has gone", () => {
+  const { rc, G, adv, notes } = bootRC({ raceWeather: "rain" });
+  const at = [];
+  G.announce = (m) => { notes.push(m); at.push(rc.level); return true; };
+  adv(30);
+  G.raceWeather = "storm";
+  adv(1);
+  assert.equal(rc.level, 3, "storm SC out");
+  assert.equal(rc.hold(3, "SCRIPT"), 3, "a script hold carries the same SC");
+  G.raceWeather = "rain";
+  adv(2);
+  assert.equal(rc.level, 3, "the script still carries the SC after the storm eases");
+  assert.equal(rc.snapshot().wxR, -1, "the storm's cue is owed");
+  const before = notes.length;
+  rc.hold(0);
+  adv(3);
+  assert.equal(rc.level, 0, "the SC comes in when the script lets go");
+  const after = notes.slice(before).map((m, i) => [m, at[before + i]]);
+  assert.deepEqual(after.filter(([m, lv]) => /SAFETY CAR IN THIS LAP/.test(m) && lv < 3), [],
+    "no SAFETY CAR IN THIS LAP banner follows the drop: " + JSON.stringify(after));
+  assert.equal(rc.snapshot().wxR, 0, "the owed cue is settled");
+});
