@@ -97,7 +97,7 @@ test("phoneHold: mobile tier / isMobile / low deviceMemory; desktop stays clear"
   assert.equal(GP.phoneHold({ deviceMemory: 2 }, null), true, "deviceMemory < 4 GB");
   assert.equal(GP.phoneHold({ deviceMemory: 0 }, null), false, "0 is unsupported / unknown");
   assert.equal(GP.phoneHold({}, { isMobile: true }), true);
-  assert.equal(GP.phoneHold({}, { mobileTier: true }), true);
+  assert.equal(GP.phoneHold({}, { mobileTier: true }), false, "mobileTier alone is not read (#11763)");
   assert.equal(GP.phoneHold({}, { isMobile: false, mobileTier: false }), false);
   assert.equal(GP.isPhone({ isMobile: true }), true);
   assert.equal(GP.isPhone(null), false);
