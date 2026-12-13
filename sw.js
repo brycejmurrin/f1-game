@@ -1908,7 +1908,8 @@ self.addEventListener("activate", (event) => {
     // activate re-reads version.json, and a deploy in that gap names a newer,
     // EMPTY generation; sweeping below it would delete the cache just
     // installed. runSweep(): a fetch-path sweep already in flight is joined, not doubled.
-    await runSweep();
+    // A failed sweep is logged, never fatal: clients.claim() below must still run (#11567 S1).
+    await runSweep().catch((e) => { swLog("warn", "activate sweep failed: " + errMsg(e)); });
     invalidateCacheOrder();   // a new active worker ranks the generations afresh
     await self.clients.claim();
     swLog("info", "activated " + name);
@@ -2463,7 +2464,8 @@ self.addEventListener("fetch", (event) => {
       } catch (_) { /* offline: fall through to the cache */ }
     }
     const found = {};
-    const cached = await matchLearnScript(url) || await matchPreferCurrent(key, undefined, found);
+    // A throwing learn-script lookup (shell .text(), URL parse) falls back like a miss (#11567 S2).
+    const cached = await matchLearnScript(url).catch(() => undefined) || await matchPreferCurrent(key, undefined, found);
     if (cached) {
       if (found.name) { const copy = cached.clone(); cacheWrite = promoteHit(key, copy, found.name).catch(noteCacheWriteFail); }
       return cached;
