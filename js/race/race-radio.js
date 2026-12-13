@@ -123,6 +123,7 @@ var RaceRadio = (function () {
     const queue = { eng: new Map(), tv: new Map() };
     const log = [], drops = [];
     const refused = new WeakSet();   // queue entries whose announce-refused row is already logged (#9438)
+    const retryAt = new WeakMap();   // queue entry -> t of its next announce attempt after a refusal (#11721)
     function drop(c, reason) {
       if (drops.length > 200) drops.shift();
       drops.push({ t: +t.toFixed(1), ch: c.ch, id: c.id, reason });
@@ -207,7 +208,7 @@ var RaceRadio = (function () {
       }
       // Refused by announce: the card retries at its own pace, not every tick, and
       // nothing lower jumps it while it waits (#11721).
-      return out && out.retryAt > t ? null : out;
+      return out && retryAt.get(out) > t ? null : out;
     }
 
     function speak(c, kind) {
@@ -226,7 +227,7 @@ var RaceRadio = (function () {
       if (!G.announce(text, durFor(text, kind), kind, valid)) {
         if (c.ch === "eng" || c.tier >= 5) {
           if (!refused.has(c)) { refused.add(c); drop(c, "announce-refused"); }   // once per queued line; the retry stays
-          c.retryAt = t + RETRY_S;   // a refusal re-runs pick/durFor/valid; never every tick (#11721)
+          retryAt.set(c, t + RETRY_S);   // a refusal re-runs pick/durFor/valid; never every tick (#11721)
           return false;
         }
         drop(c, "announce-refused");
