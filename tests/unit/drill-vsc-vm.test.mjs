@@ -148,3 +148,13 @@ test("after end(): no hold, no freeze, no card; other drills still run 1 lap", a
   assert.equal(G.lapsTarget, 1, "a drill without setup.laps still runs one lap");
   g.apex.drillEnd();
 });
+
+test("RETRY after a failed DrillFork load loads again and reaches round 1 (#11663 H1)", async () => {
+  const f = await vscDrill({ failLoadOnce: true });
+  try {
+    assert.equal(f.V.state().phase, "failed");
+    assert.ok(f.retry(), "RETRY from the failure card");
+    assert.ok(await f.settle("decide"), "the second load reaches the decision card: " + JSON.stringify(f.V.state()));
+    assert.equal(f.V.state().round, 0);
+  } finally { f.close(); }
+});

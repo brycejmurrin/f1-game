@@ -3,6 +3,7 @@
  * one drain() call instead of frame slices.
  *
  *   const d = await stintDrill();                 // boot, launch, round 1 on the decision card
+ *   const f = await stintDrill({ failLoadOnce: true });   // the DrillFork load fails once: on the failure card
  *   const r = d.play([{ fuel: -0.1, wear: 1, crossing: null }, …]);   // three predictions, null = no crossing
  *
  * Writer: `node tests/helpers/stint-drill-vm.mjs --write` plays every round once and writes each round's three
@@ -13,14 +14,38 @@ import { isMain } from "../../tools/lib/is-main.mjs";
 
 export { REFS };
 
-export async function stintDrill() {
-  let before;
+/** Wait out DrillFork's bundle load until the drill shows `phase`; false when it never does. `g` also fires the VM's
+ *  queued timers each turn: ScriptLoader's retries wait on them, and the VM never runs them by itself. */
+export async function settle(V, phase, g = null) {
+  for (let i = 0; i < 50 && (!V.state() || V.state().phase !== phase); i++) {
+    if (g) g.flushTimers();
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  return !!V.state() && V.state().phase === phase;
+}
+
+/** Every <script> injection of js/race/drill-fork.js errors, as a dropped fetch would (ScriptLoader's retries
+ *  included), until the returned stop() (#11663 H1). ScriptLoader is frozen, so the seam is document.head. */
+export function failForkLoad(g) {
+  const head = g.ctx.document.head, append = head.appendChild;
+  let failing = true;
+  head.appendChild = function (el) {
+    if (!failing || !el || el.tagName !== "SCRIPT" || String(el.src).indexOf("drill-fork") < 0) return append.call(this, el);
+    setImmediate(() => { if (typeof el.onerror === "function") el.onerror({ type: "error" }); });
+    return el;
+  };
+  return () => { failing = false; };
+}
+
+export async function stintDrill({ failLoadOnce = false } = {}) {
+  let before, stopFailing = null;
   const { g, G } = await bootDrill("stint", { game: { carMeshes: false }, maxSteps: 900, headless: false,
-    prep: ({ G }) => { before = { tyreWear: G.raceTyreWear }; } });
+    prep: (g) => { before = { tyreWear: g.G.raceTyreWear }; if (failLoadOnce) stopFailing = failForkLoad(g); } });
   const V = vm.runInContext("StintDrill", g.ctx), S = vm.runInContext("SimDrill", g.ctx);
   S.sync(true);
-  for (let i = 0; i < 50 && (!V.state() || V.state().phase !== "decide"); i++) await new Promise((r) => setTimeout(r, 10));   // DrillFork's bundle load
-  if (!V.state() || V.state().phase !== "decide") throw new Error("stint-drill-vm: no decision card " + JSON.stringify(V.state()));
+  const card = failLoadOnce ? "failed" : "decide";
+  if (!(await settle(V, card, failLoadOnce ? g : null))) throw new Error("stint-drill-vm: no " + card + " card " + JSON.stringify(V.state()));
+  if (stopFailing) stopFailing();   // the first load failed for good; the next one is real
   function play(picks) {
     const before = G.drills().lastResult();
     for (const p of picks) {
@@ -32,7 +57,7 @@ export async function stintDrill() {
     const r = G.drills().lastResult();
     return r && r !== before ? r : null;
   }
-  return { g, G, V, S, before, play, retry: () => g.apex.drillRetry().ok, close: () => g.close() };
+  return { g, G, V, S, before, play, retry: () => g.apex.drillRetry().ok, settle: (phase) => settle(V, phase, g), close: () => g.close() };
 }
 
 if (isMain(import.meta.url) && process.argv.includes("--write")) {

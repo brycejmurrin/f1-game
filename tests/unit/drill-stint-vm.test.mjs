@@ -198,3 +198,14 @@ test("end(): no freeze, no hold, no card; the player's tyre wear is restored", (
   assert.equal(G.raceTyreWear, d.before.tyreWear, "stage()'s tyre wear is undone");
   assert.equal(G.store.get("tyreWear", null), d.before.tyreWear);
 });
+
+test("RETRY after a failed DrillFork load loads again and reaches round 1 (#11663 H1)", async () => {
+  const f = await stintDrill({ failLoadOnce: true });
+  try {
+    assert.equal(f.V.state().why, "The what-if service (DrillFork) did not load.");
+    assert.ok(f.retry(), "RETRY from the failure card");
+    assert.ok(await f.settle("decide"), "the second load reaches the decision card: " + JSON.stringify(f.V.state()));
+    assert.equal(f.V.state().round, 0);
+    assert.equal(f.V.state().why, null, "the load failure's why does not outlive the retry");
+  } finally { f.close(); }
+});

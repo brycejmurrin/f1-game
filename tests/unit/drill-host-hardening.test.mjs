@@ -533,3 +533,43 @@ test("G416: a launch rollback runs restore() even when quitToMenu throws, and be
   assert.deepEqual([G.flow, G.session, G.trackIdx], ["career", "quali", 1], "the player's settings are back");
   assert.equal(host.active(), null);
 });
+
+test("#11663 H2: a throwing GameModes.restore still puts the track and the wind back", () => {
+  let boom = false, wind = "calm";
+  const GameModes = { restore(G, p) { if (boom) throw new Error("modes broke"); G.flow = p.flow; G.session = p.session; } };
+  const { ctx } = load(["js/learn-drills/registry.js"], { GameModes, MenuQuitTail: { keepFlow() {} }, UiExperience: { leavePracticePick() {} },
+    Wind: { level: () => wind, setLevel: (v) => { wind = v; } } });
+  ctx.DrillRegistry.define({ id: "t", lesson: "t", setup: { ...TSETUP, track: "vegas", wind: "off" }, begin: () => true, score() {} });
+  const { G } = makeG({ raceDirtyAir: "x" });
+  const host = ctx.DrillRegistry.create(G, { retry() {}, setDirtyAir() {}, reopenLesson() {} });
+  assert.equal(host.launch("t"), true);
+  assert.deepEqual([G.trackIdx, wind], [0, "off"], "the drill's own track and wind are staged");
+  boom = true;
+  assert.throws(() => host.end("quit"), /modes broke/, "the first throw still surfaces");
+  assert.equal(G.trackIdx, 1, "the player's track is back");
+  assert.equal(wind, "calm", "the player's wind level is back");
+  assert.equal(host.active(), null);
+});
+
+test("#11663 H3: the pit duel's out-lap ends (no stale \"out-lap\") when a new race replaces the cars", () => {
+  const w = context({ DrillCard: {} });
+  run(w.ctx, "js/learn-drills/registry.js");
+  run(w.ctx, "js/learn-drills/sim-drill.js");
+  const file = src("js/learn-drills/undercut.js");
+  const hooked = file.replace("return Object.freeze({ define,", "return Object.freeze({ __drive: (r) => { run = r; driveOutLap(r); }, define,");
+  assert.notEqual(hooked, file, "undercut.js still returns `Object.freeze({ define,`");
+  vm.runInContext(hooked + "\nthis.UndercutDrill = UndercutDrill;", w.ctx, { filename: absSrc("js/learn-drills/undercut.js") });
+  const cars = [0, 1].map((id) => ({ id, lap: 1 }));
+  const G = { state: "race", raceT: 10, cars, player: cars[0], track: { total: 4000 }, followCar() {}, setCarRole() {}, snapGameCam() {},
+    agentCtl: { freeze() {} }, quitToMenu() {} };
+  const sim = { capture: () => ({}), restore: () => true, cancel() {} };
+  w.ctx.UndercutDrill.__drive({ G, sim, me: 1, phase: "done", exit: { ai: 80, world: {}, start: 10, line: 3 } });
+  assert.equal(w.ctx.UndercutDrill.state().phase, "out-lap");
+  assert.equal(w.frames.length, 1, "the watch frame is armed");
+  G.cars = [{ id: 0, lap: 1 }, { id: 1, lap: 1 }];   // a restart built a new field
+  w.frames.shift()();
+  assert.notEqual(w.ctx.UndercutDrill.state().phase, "out-lap", "the out-lap ended with its seats");
+  assert.equal(w.ctx.UndercutDrill.state().driveResult, null, "no time was recorded");
+  assert.equal(vm.runInContext("SimDrill.shown()", w.ctx), null, "no card over the new race");
+  assert.equal(w.frames.length, 0, "no frame loop left running");
+});

@@ -11,17 +11,19 @@
 import { REFS, bootDrill, writeRefs } from "./drill-boot.mjs";
 import vm from "node:vm";
 import { isMain } from "../../tools/lib/is-main.mjs";
+import { settle, failForkLoad } from "./stint-drill-vm.mjs";
 
 export { REFS };
 
-export async function vscDrill() {
-  let before;
+export async function vscDrill({ failLoadOnce = false } = {}) {
+  let before, stopFailing = null;
   const { g, G } = await bootDrill("vsc", { game: { carMeshes: false }, maxSteps: 900, headless: false,
-    prep: ({ G }) => { before = { tyreWear: G.raceTyreWear }; } });
+    prep: (g) => { before = { tyreWear: g.G.raceTyreWear }; if (failLoadOnce) stopFailing = failForkLoad(g); } });
   const V = vm.runInContext("VscDrill", g.ctx), S = vm.runInContext("SimDrill", g.ctx);
   S.sync(true);
-  for (let i = 0; i < 50 && (!V.state() || V.state().phase !== "decide"); i++) await new Promise((r) => setTimeout(r, 10));   // DrillFork's bundle load
-  if (!V.state() || V.state().phase !== "decide") throw new Error("vsc-drill-vm: no decision card " + JSON.stringify(V.state()));
+  const card = failLoadOnce ? "failed" : "decide";
+  if (!(await settle(V, card, failLoadOnce ? g : null))) throw new Error("vsc-drill-vm: no " + card + " card " + JSON.stringify(V.state()));
+  if (stopFailing) stopFailing();   // the first load failed for good; the next one is real
   function play(picks) {
     const before = G.drills().lastResult();
     for (const p of picks) {
@@ -33,7 +35,7 @@ export async function vscDrill() {
     const r = G.drills().lastResult();
     return r && r !== before ? r : null;
   }
-  return { g, G, V, S, before, play, retry: () => g.apex.drillRetry().ok, close: () => g.close() };
+  return { g, G, V, S, before, play, retry: () => g.apex.drillRetry().ok, settle: (phase) => settle(V, phase, g), close: () => g.close() };
 }
 
 if (isMain(import.meta.url) && process.argv.includes("--write")) {
