@@ -48,6 +48,9 @@ const NetSdp = (function () {
       const lo = ((v4[2] << 8) | v4[3]).toString(16);
       addr = addr.slice(0, lastColon + 1) + hi + ":" + lo;
     }
+    // ":::", ":1:…" and "…:8:" are malformed, not "::" or "1:…:8" in disguise:
+    // grp() drops empty tokens, so refuse a stray colon before it can (#11622).
+    if (addr.indexOf(":::") >= 0 || /^:[^:]/.test(addr) || /[^:]:$/.test(addr)) return null;
     const halves = addr.split("::");
     if (halves.length > 2) return null;
     const grp = (s) => (s ? s.split(":").filter((x) => x.length) : []);
@@ -81,12 +84,15 @@ const NetSdp = (function () {
 
   // Addresses no OTHER device can ever reach: fe80::/10 link-local (its zone
   // is stripped on the way in, so it would arrive as a bare fe80:: that names
-  // nothing on the far side) and ::1. Each one cost one of MAX_CANDS slots.
+  // nothing on the far side), ::1 and the unspecified ::. Each one cost one
+  // of MAX_CANDS slots.
   function unreachableV6(b) {
     if (b[0] === 0xfe && (b[1] & 0xc0) === 0x80) return true;
     for (let i = 0; i < 15; i++) if (b[i]) return false;
-    return b[15] === 1;
+    return b[15] <= 1;
   }
+  // 0.0.0.0/8 ("this network", the unspecified 0.0.0.0) and 127/8 loopback.
+  const unreachableV4 = (b) => b[0] === 0 || b[0] === 127;
 
   function parseCandidate(text) {
     const t = text.trim().split(/\s+/);
@@ -117,7 +123,7 @@ const NetSdp = (function () {
     }
     const b = v4ToBytes(addr);
     if (!b) return null;
-    if (b[0] === 127) return null;                    // loopback: this machine only
+    if (unreachableV4(b)) return null;                // loopback / unspecified: no peer reaches it
     if (type === "host") return { kind: C_HOST4, addr: b, port };
     if (type === "srflx") return { kind: C_SRFLX4, addr: b, port };
     if (type === "relay") return { kind: C_RELAY4, addr: b, port };
@@ -270,9 +276,9 @@ const NetSdp = (function () {
       const addr = bytes.slice(o, o + len); o += len;
       const port = (bytes[o] << 8) | bytes[o + 1]; o += 2;
       // The same filter pack() applies: a hostile or buggy peer's code must not
-      // inject loopback / link-local / port-0 candidates that pack() would drop.
+      // inject loopback / unspecified / link-local / port-0 candidates that pack() would drop.
       if (port < 1) continue;
-      if (IS_V6[kind] ? unreachableV6(addr) : (kind !== C_MDNS && addr[0] === 127)) continue;
+      if (IS_V6[kind] ? unreachableV6(addr) : (kind !== C_MDNS && unreachableV4(addr))) continue;
       cands.push({ kind, addr, port });
     }
     // pack() writes exactly the struct (pinned since c7fe75f0, 2026-08-13) and
