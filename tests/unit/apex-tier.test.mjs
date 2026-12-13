@@ -697,3 +697,43 @@ test("wetHi off builds today's lit shader under today's key; on ripples the film
   assert.doesNotMatch(off.wgsl, /0\.008\b/);
   assert.notEqual(code(on.wgsl), code(off.wgsl));
 });
+
+// #11782 F3: the lit pass (ripples, glassier pool, puddle tag) and the post pass (the hi composite that reads the tag)
+// gate wetHi through ONE predicate, TLXShaders.wetHiOn: APEX, not a phone. The post pass's real postCtx.wetHi is read
+// off a live postChain build; the lit pass's from its program key, with the GLX façade's isMobile as tlx.js sets it.
+async function postWetHi(t, isMobile) {
+  const fg = makeFakeGL(320, 180);
+  const renderer = new THREE.WebGPURenderer({ canvas: fg.canvas, context: fg.gl, forceWebGL: true, antialias: false });
+  await renderer.init();
+  const T = globalThis.TLXShaders, orig = T.post, prevQ = globalThis.GfxQuality;
+  let seen = null;
+  T.post = (...a) => { if (seen === null) seen = !!a[2].wetHi; return orig(...a); };
+  globalThis.GfxQuality = { feature: (n) => n === "wetHi" };
+  const had = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, writable: true, value: { getItem: () => null, setItem() {}, removeItem() {} } });
+  let post;
+  try {
+    post = T.postChain(THREE, THREE.TSL, { renderer, isWebGPU: () => !!renderer.backend?.isWebGPUBackend, isMobile, chunks: T.chunks(THREE, THREE.TSL),
+      shadow: null, viz: null, ssrTag: true, softDest: () => null, wantSpatialUpscale: () => false, getPresentSize: () => [320, 180], sceneSamples: 0 });
+  } finally {
+    T.post = orig;
+    if (prevQ === undefined) delete globalThis.GfxQuality; else globalThis.GfxQuality = prevQ;
+    if (had) Object.defineProperty(globalThis, "localStorage", had); else delete globalThis.localStorage;
+  }
+  t.after(() => { if (post) post.dispose(); renderer.dispose(); });
+  return seen;
+}
+
+test("wetHi: the lit pass and the post pass agree, on a phone (off) and off one (on), through TLXShaders.wetHiOn", async (t) => {
+  const T = globalThis.TLXShaders, prevGLX = globalThis.GLX;
+  assert.equal(typeof T.wetHiOn, "function");
+  for (const isMobile of [false, true]) {
+    globalThis.GLX = { isMobile };
+    let lit;
+    try { lit = (await litCloudWgsl(t, "on", "wetHi")).key === "tlx-lit+wet"; }
+    finally { if (prevGLX === undefined) delete globalThis.GLX; else globalThis.GLX = prevGLX; }
+    const post = await postWetHi(t, isMobile);
+    assert.equal(post, lit, `isMobile ${isMobile}: post wetHi ${post}, lit wetHi ${lit}`);
+    assert.equal(lit, !isMobile, `isMobile ${isMobile}: wetHi is APEX, not a phone`);
+  }
+});

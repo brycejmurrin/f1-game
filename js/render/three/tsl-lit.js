@@ -184,7 +184,8 @@
     // APEX shadowUhd (#7919 m6): tlx-shadow.js sets this only with GfxQuality.feature("shadowUhd") and float32-filterable. Off builds today's taps.
     const SHADOW_UHD = !!(SHD && SHD.shadowUhd);
     // APEX wetHi (#7919 m4, D6 A: TLX only): film ripples, a glassier pool, the puddle in the SSR tag (tsl-post.js).
-    const WET_HI = TLXUtil.gfxFeature("wetHi", { strict: true });
+    // wetHiOn (below), shared with the post pass (#11782 F3). litCtx carries no isMobile: GLX's (tlx.js reads it too).
+    const WET_HI = wetHiOn(ctx && ctx.isMobile !== undefined ? !!ctx.isMobile : !!(window.GLX && window.GLX.isMobile));
     const uhdPt = (i) => { const r = Math.sqrt((i + 0.5) / 24) * 1.2, a = i * 2.39996322972865332; return [r * Math.cos(a), r * Math.sin(a)]; }; // Vogel disk, radius 1.2; far 16, near 24
     const blk16 = (btap) => { const g = [-1, -1 / 3, 1 / 3, 1]; let z = btap(g[0], g[0]); for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) if (x || y) z = min(z, btap(g[x], g[y])); return z; };
     const lampShadowOn = !!(shadowOn && SHD.S.lampEnabled && SHD.lampTex);
@@ -3444,5 +3445,7 @@
              get surface() { const s = sfn(); return s ? s.uniforms : null; }, setTrackWear: (t) => !!sfn() && sfn().setTrackWear(t) };
   }
 
-  window.TLXShaders = Object.assign(window.TLXShaders || {}, { lit });
+  // wetHi (#7919 m4): APEX, not a phone; the ONE gate for the lit pass and tlx-post.js's hi composite (#11782 F3).
+  function wetHiOn(isMobile) { return !isMobile && TLXUtil.gfxFeature("wetHi", { strict: true }); }
+  window.TLXShaders = Object.assign(window.TLXShaders || {}, { lit, wetHiOn });
 })();

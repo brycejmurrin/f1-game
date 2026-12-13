@@ -97,6 +97,12 @@ const TrackBuildProps = (function () {
     }
   }
 
+  // City-façade LOD (#11782 F2): `phone` (buildOptions.phoneLod) is a renderer-less build's explicit ask (the garage
+  // exterior); absent, the backend decides (every backend and the build worker's gfx stub carry `mobileTier`).
+  function cityLod(gfx, detailFeatures, phone) {
+    return (phone != null ? phone : gfx && gfx.mobileTier) ? 0.72 : detailFeatures && detailFeatures.density ? 1.3 : 1;
+  }
+
   // Coordinate wrap lives in api-wrap.js so build-props stays the orchestrator.
   // along/every still hand authored-frame k (docs/BUGS.md S1) — do not remap twice.
 
@@ -115,12 +121,12 @@ const TrackBuildProps = (function () {
     // verts on the dense street tracks that OOM-crash iOS — the exact jetsam trigger.
     // CITY_LOD = 1 on desktop and HIGH-tier phones ⇒ geometry is byte-identical there;
     // `lod()` never goes below its floor; only the EXTREME `density` flag (never a phone) grows a count.
-    // Façade wiring: read mobileTier off the injected backend (stashed on the
-    // track by build()), falling back to the GLX global for VM/stub callers.
+    // Façade wiring: the injected backend (stashed on the track by build()),
+    // falling back to the GLX global for VM/stub callers. cityLod() above.
     const G = track._gfx || (typeof GLX !== "undefined" ? GLX : null);
     // Desktop DETAIL (js/track/scenery/detail.js): `density` at EXTREME raises the same knob above 1.
     const DF = track._detailFeatures || {};
-    const CITY_LOD = (G && G.mobileTier) ? 0.72 : DF.density ? 1.3 : 1;
+    const CITY_LOD = cityLod(G, DF, buildOptions && buildOptions.phoneLod);
     const lod = (nn, floor) => Math.max(floor, Math.round(nn * CITY_LOD));
     // Props run ~70-290 verts per metre of lap (median ~130; 52-circuit sweep): start at 100/m so a
     // typical build grows once, not seven times from 8192. Glass and water stay small.
@@ -2096,6 +2102,6 @@ const TrackBuildProps = (function () {
     const it = buildSteps(track);
     for (;;) { const r = it.next(); if (r.done) return r.value; }
   }
-  return { build, buildSteps, featherBarrierEnds, featherAfterOpen };
+  return { build, buildSteps, featherBarrierEnds, featherAfterOpen, cityLod };
 })();
 Object.freeze(TrackBuildProps);

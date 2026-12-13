@@ -407,7 +407,7 @@ function buildResults(order, race) {
   const table = SeasonCal.payTable(sprint ? SeasonCal.SPRINT_POINTS : G.seasonMode ? SeasonCal.pointsTable() : Teams.POINTS,
     sprint ? "sprint" : "race", RaceControl.shortRun(order, G.lapsTarget));
   const badges = sprint || watched ? [] : awardBadges(order, !!(race && race.duel));   // a sprint is not a Grand Prix result
-  // On a GUEST the order is the host's (game.js netOrder) but `retired`/`dnf`
+  // On a GUEST the order is the host's (NetPlay.netOrder, js/net/netplay.js) but `retired`/`dnf`
   // were still this peer's own: each peer arms reliability off its OWN seed
   // and race counter (game.js armReliability), so the guest parked different
   // AI cars than the host and its sheet said "(dnf)" / "DNF" beside cars the

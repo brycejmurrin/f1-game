@@ -230,7 +230,7 @@ const GarageExteriorGeometry = (function () {
     if (!anchor) return unsupported(def, track.pit && track.pit.hasBays ? "team-has-no-bay" : "circuit-has-no-bays");
     track.surface = TrackSurface.profile(def, track);
     track._night = options.night === undefined ? !!def.night : !!options.night;
-    track._gfx = { mobileTier: true }; // Detached CPU soup; no renderer/instance-cache ownership.
+    track._gfx = {}; // Detached CPU soup; no renderer/instance-cache ownership (the phone LOD is asked for below).
     yield { phase: "surface" };
     const limits = bounds(options.contextScale), floorLimits = groundBounds(), budget = { vertices: 0, indices: 0 };
     let raw = yield* TrackMesh.buildRoadSteps(track);
@@ -279,7 +279,7 @@ const GarageExteriorGeometry = (function () {
       const dx = p[0] - anchor.position[0], dz = p[2] - anchor.position[2], x = dx * c - dz * s, z = dx * s + dz * c, y = p[1] - anchor.position[1];
       return x + radius >= limits[0] && x - radius <= limits[1] && y + radius >= limits[2] && y - radius <= limits[3] && z + radius >= limits[4] && z - radius <= limits[5];
     } };
-    const dressing = yield* TrackBuildProps.buildSteps(track, { region, skipPits: true });
+    const dressing = yield* TrackBuildProps.buildSteps(track, { region, skipPits: true, phoneLod: true });
     // Admit complete distant objects, then cut only at the garage frontage plane.
     const outward = [-Infinity, Infinity, -Infinity, Infinity, GaragePrims.Z_DOOR, Infinity];
     const sceneryLights = empty();
