@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import path from "node:path";
 import { cycleSteps, actLines, summarize, main, failed, run } from "../../tools/ci/orch-cycle.mjs";
 
@@ -57,7 +57,7 @@ test("failed: exit 1 counts as act lines only with a verdict line; tip fails on 
 });
 
 test("run: a command that cannot spawn resolves once with 127, no EBADF", async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "orch-cycle-"));
+  const dir = mkTmpDir("orch-cycle-");
   try {
     const r = await run({ name: "ghost", cmd: "/nonexistent/orch-cycle-no-such-cmd", args: [] }, dir, 5);
     assert.equal(r.code, 127);
@@ -67,7 +67,7 @@ test("run: a command that cannot spawn resolves once with 127, no EBADF", async 
 });
 
 test("run: a crash on exit 1 with no verdict line is a failure; a timeout is killed", async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "orch-cycle-"));
+  const dir = mkTmpDir("orch-cycle-");
   try {
     const crash = await run({ name: "stall", cmd: process.execPath, args: ["-e", "throw new Error('boom')"] }, dir, 10);
     assert.equal(crash.code, 1);
