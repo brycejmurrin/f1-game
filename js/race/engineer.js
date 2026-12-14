@@ -531,12 +531,13 @@ var RaceEngineer = (function () {
       // A queued report the banner later prunes as stale was never heard: onDrop hands back what is spent
       // below, so the next tick offers the same line again (#11846 R1). Only while nothing has moved on —
       // the same bag (no new set or rewind) with this line still the one recorded for its key.
-      const wear = key.indexOf("wear") === 0, step = s.step, prevStep = b.step, prevSaid = b.said[key], seq = b.seq + 1;
+      const wear = key.indexOf("wear") === 0, step = s.step, prevStep = b.step, prevSaid = b.said[key], seq = b.seq + 1, under = b.undercut;
       if (!still) still = () => true;
       still.onDrop = () => {
         if (c._eng !== b || b.said[key] !== sig) return;
         if (wear && b.step === step) b.step = prevStep;
         if (prevSaid === undefined) delete b.said[key]; else b.said[key] = prevSaid;
+        if (key === "undercut" && !b.undercut) b.undercut = under;   // its own clock still runs out in update()
         if (b.seq === seq) b.t = 0;   // no later line took the floor: the quiet was this line's
       };
       if (!G.announce(msg, 2.2, BOX_CALLS.indexOf(key) >= 0 ? "box" : "info", still)) return "";

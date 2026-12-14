@@ -245,7 +245,8 @@ var RaceRadio = (function () {
         if (c.once) m.once.delete(c.once);
         if (m.said.get(c.cdKey) === at) { if (prevSaid === undefined) m.said.delete(c.cdKey); else m.said.set(c.cdKey, prevSaid); }
         if (m[c.ch] === at) m[c.ch] = prevCh;
-        if (c.requeued || queue[c.ch].has(c.id)) return;   // once only, and never over a newer card of its id
+        // Only a once line is queued again (a cooled line re-picks on its own): once only, never over a newer card.
+        if (!c.once || c.requeued || queue[c.ch].has(c.id)) return;
         c.requeued = true; c.born = t; c.exp = t + (c.ttl || 6);
         queue[c.ch].set(c.id, c);
       };

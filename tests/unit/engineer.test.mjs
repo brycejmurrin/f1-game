@@ -377,6 +377,27 @@ test("a wear card the banner accepts and later prunes as stale is offered again 
   assert.equal(said.length, 2, "…and once heard, spent and quiet");
 });
 
+test("a stale-dropped undercut call is re-offered: the latch comes back with it (#11846 R1)", () => {
+  const { eng, tyres, said, G } = sessionFor();
+  const stills = [];
+  G.announce = (msg, dur, kind, still) => { said.push(msg); stills.push(still); return true; };
+  const c = carOn(tyres, { wear: 0.2, lap: 6, prog: 5000 });
+  c.pitPlan = { stops: 1, seq: ["medium", "hard"], stints: [12, 13], lapsAt: [12] };
+  c.pitStops = 0;
+  const rival = { code: "VER", prog: 4900, speed: 50, pitStops: 0, human: false };
+  G.cars = [c, rival];
+  G.pits = { estimate: () => ({ lossS: 22, gapS: 2, marginS: -20, caution: false }), lastCue: () => null };
+  eng.senseOf(c);
+  rival.pitStops = 1;
+  eng.update(c, 0.05);
+  const n = said.length;
+  assert.match(said[n - 1], /^VER HAS BOXED/);
+  stills[n - 1].onDrop("stale");
+  eng.update(c, 0.05);
+  assert.equal(said.length, n + 1, "the dropped undercut call was lost");
+  assert.match(said[n], /^VER HAS BOXED/);
+});
+
 test("a NEW SET restarts the ladder, worked out from the stint counter alone", () => {
   const { eng, tyres, said } = sessionFor();
   const c = carOn(tyres, { wear: 0.95 });
