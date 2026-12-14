@@ -75,9 +75,9 @@ const Collide = (() => {
   // updateCar's traffic / slipstream / OT-ahead scans (wider reach, same fill).
   // floor(L/width), not ceil: a sliver last bucket put a seam pair two ids
   // apart so the neighbour walk missed them. Tail folds into bucket 0.
-  // Arrays are reused: clear is length=0, a slot is allocated once per id.
+  // Arrays are reused: clear resets live counts, a slot is allocated once per id.
   const _arcBuckets = [];
-  const _arcBucketIds = [];
+  const _arcUsed = { ids: [], count: 0 };  // Reuse the ID array too. Only numbers remain past the live prefix.
   // Live length per bucket: truncating a bucket array frees V8's backing store, so every refill regrew it.
   // A cleared slot is nulled, never left stale: a slot a later race never refilled kept an earlier race's car,
   // and through car._lk.track that whole track — every circuit raced stayed in the heap (LIVE-MEMORY-H12-2026-10-20).
@@ -88,12 +88,12 @@ const Collide = (() => {
     return c && c._nOk ? c._nProg : (c ? c.prog : 0);
   }
   function _arcClear() {
-    for (let i = 0; i < _arcBucketIds.length; i++) {
-      const id = _arcBucketIds[i], arr = _arcBuckets[id];
+    for (let i = 0; i < _arcUsed.count; i++) {
+      const id = _arcUsed.ids[i], arr = _arcBuckets[id];
       for (let j = 0, n = _arcN[id]; j < n; j++) arr[j] = null;
       _arcN[id] = 0;
     }
-    _arcBucketIds.length = 0;
+    _arcUsed.count = 0;
   }
   // Race teardown: drop every car reference the buckets hold (the next fill rebuilds them).
   function releaseArcBuckets() {
@@ -116,7 +116,7 @@ const Collide = (() => {
       let arr = _arcBuckets[b];
       if (!arr) { arr = _arcBuckets[b] = []; _arcN[b] = 0; }
       const len = _arcN[b];
-      if (len === 0) _arcBucketIds.push(b);
+      if (len === 0) _arcUsed.ids[_arcUsed.count++] = b;
       arr[len] = c; _arcN[b] = len + 1;
     }
     return nB;
@@ -138,9 +138,9 @@ const Collide = (() => {
     if (b0 < 0) b0 += nB;
     const span = Number.isFinite(reach) ? (Math.floor(reach / W) | 0) + 1 : nB;
     if (!Number.isFinite(reach) || nB <= 2 * span + 1) {
-      const nIds = _arcBucketIds.length;
-      for (let k = 0; k < nIds; k++) {
-        const bid = _arcBucketIds[k], arr = _arcBuckets[bid];
+      const nSlots = _arcUsed.count;
+      for (let k = 0; k < nSlots; k++) {
+        const bid = _arcUsed.ids[k], arr = _arcBuckets[bid];
         if (!arr) continue;
         for (let i = 0, n = _arcN[bid]; i < n; i++) {
           const o = arr[i];
@@ -822,10 +822,10 @@ const Collide = (() => {
     // which is the whole point. Omitted (the separation pass, which runs once)
     // it stays forward, exactly as before.
     function _colForBucketPairs(nB, fn, fwd) {
-      const nIds = _arcBucketIds.length;
-      for (let k = 0; k < nIds; k++) {
-        const bi = fwd === false ? nIds - 1 - k : k;
-        const id = _arcBucketIds[bi];
+      const nLive = _arcUsed.count;
+      for (let k = 0; k < nLive; k++) {
+        const bi = fwd === false ? nLive - 1 - k : k;
+        const id = _arcUsed.ids[bi];
         const A = _arcBuckets[id], nA = A ? _arcN[id] : 0;
         if (!nA) continue;
         for (let i = 0; i < nA; i++) {
