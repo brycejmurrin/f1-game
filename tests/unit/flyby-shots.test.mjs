@@ -226,7 +226,6 @@ test("#1572: lights 1-3 select grid shots and light 4 restores the player camera
   const calls = [];
   const FlybySeqStub = {
     GRID_SHOTS: [{ id: "grid-a", dur: 1 }, { id: "grid-b", dur: 1 }, { id: "grid-c", dur: 1 }],
-    gridProgress: (lit) => (lit - 0.5) / 3,
     countdownCue: (lit, list) => ({ u: (lit - 0.5) / 3, shots: list || FlybySeqStub.GRID_SHOTS }),
     solve: (track, u, shots) => {
       calls.push({ track, u, shots });
@@ -382,6 +381,25 @@ test("#11403 F2: presentation() reuses one pooled object across solves", () => {
   assert.equal(b.dipMs, 300, "the pooled object carries the latest solve");
   assert.equal(b.dip, 1);
   assert.equal(F.cornerTurn, undefined, "the test-only cornerTurn re-export is gone; read FlybyMarks.cornerTurn");
+});
+
+test("#11830 A3: solve() reads the on-air shot into one pooled bag; public shotAt() still hands out its own", async () => {
+  // The pin: solve()'s per-frame read goes through the pooled writer (fails before: `shotAt(u, list)`).
+  const src = fs.readFileSync(path.join(ROOT, "js/camera/flyby-seq.js"), "utf8");
+  const body = src.slice(src.indexOf("function solve("), src.indexOf("function solve(") + 400);
+  assert.match(body, /shotInto\(u, list, _on\)/, "solve() reads the shot into the pooled _on");
+  assert.doesNotMatch(body, /shotAt\(/, "solve() allocates no shotAt() result per frame");
+  const F = loadFlybyRuntime();
+  const a = F.shotAt(0.1), b = F.shotAt(0.9);
+  assert.notStrictEqual(a, b, "loading-screen.js may hold a shotAt() result: each call is its own object");
+  assert.notEqual(a.id, b.id, "the earlier result is not overwritten by a later call");
+  await withTrack("monza", (track, g) => {
+    const S = g.sandbox.FlybySeq;
+    for (let i = 0; i <= 40; i++) {
+      const u = i / 40, v = S.solve(track, u), on = S.shotAt(u);
+      assert.equal(v.index, on.index, `u=${u}: the pooled read picks the same shot as shotAt()`);
+    }
+  });
 });
 
 test("perf P6: solve() resolves the reduce-motion media query once, not every frame", async () => {

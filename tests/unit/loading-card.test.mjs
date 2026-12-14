@@ -942,8 +942,10 @@ test("FlybySeq.shotAt names the shot solve() cuts to, without planning it", () =
   F.setPlayerSlot(null, 22);   // a random grid: your slot is not known yet
   assert.equal(F.shotAt(0.99, F.withoutSlot(F.DEFAULT)).id, "grid-front", "a random grid's list ends on grid-front");
   F.setPlayerSlot(11, 22);
-  // solve() takes its cut from shotAt, so the two cannot drift.
-  assert.match(read("js/camera/flyby-seq.js"), /const on = shotAt\(u, list\)/);
+  // solve() and shotAt() share one cut writer (shotInto; solve's copy is pooled, #11830), so the two cannot drift.
+  const src = read("js/camera/flyby-seq.js");
+  assert.match(src, /function shotAt\(u, shots\) \{ return shotInto\(u, shots, \{\}\); \}/);
+  assert.match(src, /const on = shotInto\(u, list, _on\)/);
 });
 
 test("game.js hands the card its field in grid order, the flyby's shots, and the radio", () => {

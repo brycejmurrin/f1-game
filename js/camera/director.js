@@ -292,8 +292,8 @@ const Director = (function () {
   }
 
   return {
-    create, live, decideCut, wantOn, battles, shotFor,
-    SHOTS, SHOT_MIN_S, SHOT_MAX_S, TV_NEAR, TV_FAR,
+    create, live, decideCut, wantOn,
+    SHOTS, SHOT_MIN_S, SHOT_MAX_S,
   };
 })();
 Object.freeze(Director);
