@@ -86,7 +86,8 @@ export const LAYOUT_AUDIT_HELP = `layout-audit — menu geometry + screenshot/DO
                                  the game's own uiTheme setting; rows carry \`theme\`
   --safe=L,T,R,B                 override every cell's notch insets (CSS px; e.g. 59,0,59,21 = landscape iPhone Pro)
   --lang=TAG                     I18n query (?lang=); en-XA = pseudo-locale stress
-  --json                         print this run's rows as one JSON object on stdout
+  --json                         print this run's rows as one JSON object on stdout;
+                                 json keys: { ok, outDir, rows, skipped, bad }
   --jobs=N                       parallel viewports (default 3 geometry / 2 gallery)
 
   --gallery                      fast PNG+DOM only (no geometry probe)

@@ -2,10 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { skillMeta, budgetReport, render, nameOnlySkills, readSkills } from "../../tools/check/skill-budget.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+import { ROOT } from "../helpers/root.mjs";
 
 const BUDGET = { skillDescriptionWords: 10, skillDescriptionChars: 60, skillDescriptionCharsEach: 50 };
 
