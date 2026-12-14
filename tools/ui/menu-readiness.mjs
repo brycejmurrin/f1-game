@@ -3,6 +3,9 @@
 export function menuReady(sel) {
   const el = document.querySelector(sel);
   if (!el) return true; // audit records missing roots as findings
+  // A document crossfade can still own hit testing after the menu itself settles.
+  // Its pseudo-elements live outside the menu subtree.
+  if (document.activeViewTransition) return false;
   const animations = el.getAnimations ? el.getAnimations({ subtree: true }) : [];
   const pending = animations.some((a) => {
     if (a.playState !== "running" && a.playState !== "pending") return false;
