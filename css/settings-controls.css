@@ -198,6 +198,22 @@
    and the bottom of the button clipped at max scroll. Extra tap+pad on
    the shared body also covers STEERING & ASSISTS (AIDS open under BACK). */
 #pm-panel-controls { padding-bottom: var(--tap); }
+/* Match the arrow, select and disclosure heights on roomy mouse layouts. */
+@media (pointer: fine) and (min-height: 700px) {
+  #pm-panel-controls { --chip-h: var(--tap); }
+  #pmsettings-inner #pm-panel-controls details > summary { min-height: var(--tap); }
+}
+/* Keep the action and its description together when there is room, and
+   break between them before squeezing both into narrow columns. */
+#pm-advanced { flex-wrap: wrap; row-gap: 0.15em; }
+#pm-advanced > small { font-weight: 400; letter-spacing: normal; }
+/* The guide's longest option sets the picker width. Leave room for its
+   label and disabled reason, moving the picker below on narrow sheets. */
+@container sheet (max-width: 40rem) {
+  #pm-touch-steering-guide > .tune-label { flex-basis: 12em; }
+  #pm-touch-steering-guide > div,
+  #pm-touch-steering-guide > div > select { flex-grow: 1; }
+}
 #pm-settings-body {
   padding-bottom: calc(var(--tap) + var(--pad));
   /* .pane only sets scroll-padding-block: var(--gap); match the end pad so a

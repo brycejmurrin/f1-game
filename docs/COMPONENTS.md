@@ -192,7 +192,7 @@ not tabled: they move with every edit and nothing reads them.
 | `tm-` | `select.css` | `tokens.css` |  |
 | `track-` | `select.css` | `components.css`, `race-setup.css` |  |
 | `trb-` | `race-setup.css` | — |  |
-| `tune-` | `settings.css` | `components.css`, `garage-experience.css`, `photo-studio.css`, `race-setup.css`, `settings-controls.css`, `tuner.css` |  |
+| `tune-` | `settings-controls.css` | `components.css`, `garage-experience.css`, `photo-studio.css`, `race-setup.css`, `settings.css`, `tuner.css` |  |
 | `vs-` | `overlays.css` | — |  |
 | `screen-` | `screen-arranger.css` | — | Contextual layout editor entry |
 | `watch-` | `watch-transport.css` | `helmet-visor.css`, `hud.css` | WATCH replay transport and its race layout context |
@@ -283,6 +283,8 @@ missing class, a file that left, or a file that joined.
 - `.cs-liv-editor` / `.cs-liv-ed-row` / `.cs-opt-desc` / `.cs-liv-ed-btns` / `.cs-liv-ed-prev` — `carsetup` + `garage-experience`. The paint editor's rows are built in carsetup.css; garage-experience.css owns the greyed-row look and its visible reason line (`[data-liv-why]`), and shows the editor's live feedback (`.cs-opt-desc[role=status]`, `[aria-live]`) on the compact tier that otherwise hides `.cs-opt-desc`. The car-area tabs pin `.cs-liv-ed-btns` (CANCEL / SAVE) at the foot of the pane and shrink the `.cs-liv-ed-prev` swatch to a strip.
 - `.cs-opt` — `carsetup` + `components` + `garage-experience`
 - `.cs-tab` / `.cs-unlimited-btn` — `carsetup` + `components`
+- `.unlimited` — `carsetup` + `garage-experience`. Free Build omits the empty budget meter on normal sheets.
+- `.cr-slot` / `.cr-slot-main` / `.empty` / `.cr-record` — `career` + `career-experience`. The career picker pairs empty slots with their recovery buttons when they fit.
 - `.cr-nextrace` / `.cr-nr-name` — `career` + `career-experience`. The real next-race brief.
 - `.dh-tab` / `.dh-row` / `.dh-pill` / `.dh-dchip` / `.dh-sortbtn` / `.dh-race-sub` / `.dh-error-msg` — `components` + `data`
 - `.dh-card` — `data` + `dialog-platform` + `screen-arranger`
