@@ -313,3 +313,12 @@ test("a race without the lazy ghost globals draws and never resolves the replay 
   assert.equal(h.calls.replayGhost, 0, "no ghost loaded: replayGhost is not called");
   assert.deepEqual(h.targetLog.filter((e) => e[0] === "arc").map((e) => e[3]), [4], "the player disc still draws");
 });
+
+test("a race (not a time trial) with a ghost loaded never resolves the replay ghost (#11888 B1)", () => {
+  const h = minimap();
+  h.G.timeTrial = false;
+  h.map.draw(); h.map.draw();
+  assert.equal(h.calls.replayGhost, 0, "replayGhost runs only inside the time-trial branch");
+  h.G.timeTrial = true; h.map.draw();
+  assert.equal(h.calls.replayGhost, 1, "a time trial with a ghost still resolves it");
+});
