@@ -13,7 +13,8 @@ re-owns a silent PR (`needs-owner`, one `CONTINUE PR n`). A launched session loa
 - Run acts (cancel, re-run failed jobs, dispatch): [`references/ci-run-acts.md`](references/ci-run-acts.md).
 - The brief: [`references/orchestrator-brief.md`](references/orchestrator-brief.md) (before a wave, roles, launch
   precedence, `brief.mjs render`, deciding `needs-decision` under Bryce's grant, while workers run, status page,
-  durable state). The FULL and LIGHT routines: [`references/routines.md`](references/routines.md). The PR sentinel
+  durable state). The FULL, LIGHT and REQUESTS routines: [`references/routines.md`](references/routines.md)
+  (a confirmed tip red gets ONE `DEPLOY-RED` fixer even at admit 0; cross-harness requests answered within ~15 min). The PR sentinel
   (watches shipped PRs, reports `RED` lines), the PR shepherd (reviews and ships green drafts) and every launched
   role: skill [`fleet`](../fleet/SKILL.md) + `references/<role>.md`, which also holds §Session names; session or
   subagent: §Session or subagent below. A hand fire's address prompt: `tools/ci/worker-prompt.md`.
