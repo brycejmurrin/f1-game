@@ -857,10 +857,11 @@ const TrackThemes = (function () {
         addBox(out, at(-side * (w / 2 + 0.15), hh * 0.4), [0.3, hh * 0.8, d * 0.7], [0.14, 0.15, 0.17], b);
       }
     };
-    for (let i = 0; i < 3; i++) piece(api.K((st.s0 + span * (0.22 + i * 0.22)) % 1), 55 + h("hangar", i) * 15, W, H, D, [0.60, 0.62, 0.64], ROOF);
-    piece(api.K((st.s0 + span * 0.82) % 1), 60, 8, 22, 8, [0.84, 0.84, 0.80], 0);           // tower
-    piece(api.K((st.s0 + span * 0.82) % 1), 58, 12, 4, 12, [0.30, 0.42, 0.48], 0, 22);      // its glass cab, on top
-    out._mat = prev;
+    try {
+      for (let i = 0; i < 3; i++) piece(api.K((st.s0 + span * (0.22 + i * 0.22)) % 1), 55 + h("hangar", i) * 15, W, H, D, [0.60, 0.62, 0.64], ROOF);
+      piece(api.K((st.s0 + span * 0.82) % 1), 60, 8, 22, 8, [0.84, 0.84, 0.80], 0);           // tower
+      piece(api.K((st.s0 + span * 0.82) % 1), 58, 12, 4, 12, [0.30, 0.42, 0.48], 0, 22);      // its glass cab, on top
+    } finally { out._mat = prev; }
   }
   /** Flat-topped sandstone buttes on a ring beyond the lap: a tapered wall, a
    *  flat cap and a scree skirt (mountain() always comes to a peak). */
@@ -870,19 +871,20 @@ const TrackThemes = (function () {
     const rock = [0.62, 0.30, 0.18], band = [0.70, 0.38, 0.22], scree = [0.56, 0.32, 0.20];
     const prev = out._mat;
     out._mat = MAT ? MAT.ROCK : prev;
-    for (let i = 0; i < count; i++) {
-      const a = (i + (h("butteA", i) - 0.5) * 0.6) / count * Math.PI * 2;
-      const rr = r0 + h("butteR", i) * (r1 - r0);
-      const x = sv.cx + Math.cos(a) * rr, z = sv.cz + Math.sin(a) * rr;
-      const base = 90 + h("butteW", i) * 170, hh = 80 + h("butteH", i) * 130, top = base * (0.72 + h("butteT", i) * 0.14);
-      if (onTrack && onTrack(x, z, base * 1.5 + 40)) continue;
-      const y = pyMin - 2, seg = 9;
-      addFrustum(out, [x, y, z], base * 1.45, base, hh * 0.22, scree, seg, null);             // scree skirt
-      addFrustum(out, [x, y + hh * 0.22, z], base, (base + top) / 2, hh * 0.45, rock, seg, null); // lower wall
-      addFrustum(out, [x, y + hh * 0.67, z], (base + top) / 2, top, hh * 0.33, band, seg, null);  // upper band
-      addFrustum(out, [x, y + hh, z], top, top * 0.02, 1.5, band, seg, null);                   // flat cap
-    }
-    out._mat = prev;
+    try {
+      for (let i = 0; i < count; i++) {
+        const a = (i + (h("butteA", i) - 0.5) * 0.6) / count * Math.PI * 2;
+        const rr = r0 + h("butteR", i) * (r1 - r0);
+        const x = sv.cx + Math.cos(a) * rr, z = sv.cz + Math.sin(a) * rr;
+        const base = 90 + h("butteW", i) * 170, hh = 80 + h("butteH", i) * 130, top = base * (0.72 + h("butteT", i) * 0.14);
+        if (onTrack && onTrack(x, z, base * 1.5 + 40)) continue;
+        const y = pyMin - 2, seg = 9;
+        addFrustum(out, [x, y, z], base * 1.45, base, hh * 0.22, scree, seg, null);             // scree skirt
+        addFrustum(out, [x, y + hh * 0.22, z], base, (base + top) / 2, hh * 0.45, rock, seg, null); // lower wall
+        addFrustum(out, [x, y + hh * 0.67, z], (base + top) / 2, top, hh * 0.33, band, seg, null);  // upper band
+        addFrustum(out, [x, y + hh, z], top, top * 0.02, 1.5, band, seg, null);                   // flat cap
+      }
+    } finally { out._mat = prev; }
   }
 
   /** The preset's dressers plus what the scenery options add: flood masts at

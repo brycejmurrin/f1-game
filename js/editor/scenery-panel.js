@@ -168,8 +168,10 @@ const DesignerScenery = (function () {
     }
     const target = el("div", "td-chips"); target.dataset.role = "scenery-fields";
     function field(parent, label, input) { const wrap = el("label", ""); wrap.dataset.role = "scenery-field"; wrap.append(el("span", "td-hint", label), input); parent.appendChild(wrap); return wrap; }
-    const startPoint = numberInput("Scenery start point number", 1, 200, 1, (v) => { if (Number.isInteger(v) && current) onSelect(v - 1, placementMode === "range" ? current.span : -1); });
-    const endPoint = numberInput("Scenery end point number", 1, 200, 1, (v) => { if (Number.isInteger(v) && current) onSelect(Math.max(0, current.sel), v - 1); });
+    // Only 1..point count selects (#11799 E2: a typed 0 or -3 used to clear or wrap the selection).
+    const okPoint = (v) => Number.isInteger(v) && current && v >= 1 && v <= current.design.pts.length;
+    const startPoint = numberInput("Scenery start point number", 1, 200, 1, (v) => { if (okPoint(v)) onSelect(v - 1, placementMode === "range" ? current.span : -1); });
+    const endPoint = numberInput("Scenery end point number", 1, 200, 1, (v) => { if (okPoint(v)) onSelect(Math.max(0, current.sel), v - 1); });
     const quantity = numberInput("Scenery positions along section", 2, 8, 1, (v) => { copies = Math.max(2, Math.min(8, Math.round(v))); });
     field(target, "START POINT", startPoint);
     const endField = field(target, "END POINT", endPoint), countField = field(target, "POSITIONS", quantity);
