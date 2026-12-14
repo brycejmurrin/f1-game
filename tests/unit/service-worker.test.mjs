@@ -1632,6 +1632,34 @@ test("a build-keyed manifest with no cached copy waits for the network; a malfor
   assert.equal(await (await ev.responsePromise).text(), '{"new":true}', "?b=0 is not a build: network first");
 });
 
+for (const query of ["?b=321", ""]) {
+  test(`a slow cache read cannot block a fresh pack manifest${query} after the network grace period`, async () => {
+    const url = ORIGIN + "/assets/pack/manifest.json" + query;
+    const read = deferred(), network = deferred();
+    let pending = false;
+    const h = createHarness({
+      immediateTimeoutMs: 3000,
+      storageMatchImpl(request) {
+        if (requestKey(request) === url) { pending = true; return read.promise; }
+      },
+      fetchImpl: async request => requestKey(request) === url ? network.promise : new Response('{"build":321}'),
+    });
+    h.stores.set("apex26-321", new Map());
+    const ev = h.fetchEvent(new Request(url));
+    let answer;
+    ev.responsePromise.then(res => { answer = res; });
+    await new Promise(setImmediate); // let the bare manifest's simulated grace period expire
+    assert.equal(pending, true);
+    network.resolve(new Response("fresh"));
+    await new Promise(setImmediate);
+    read.resolve();
+    assert.equal(answer?.status, 200);
+    assert.equal(await answer.text(), "fresh");
+    await Promise.all(ev.lifetimes);
+    assert.equal(await h.stores.get("apex26-321").get(url).text(), "fresh");
+  });
+}
+
 test("pack cache misses verify the body before returning or caching it", async () => {
   const bytes = Buffer.from(Array.from({ length: 120 }, (_, i) => i));
   const hash = createHash("md5").update(bytes).digest("hex");
