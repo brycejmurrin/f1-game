@@ -1123,6 +1123,8 @@
     "tests/unit/merge-train.test.mjs",
     "// tools/perf/mesh-census-lib.mjs: pass/source/distance banding + #2657/#2631 recommend (no browser). ~0.1 s.",
     "tests/unit/mesh-census.test.mjs",
+    "// #11837: MeshDetail.subdivide creases index the result (nrm), eps-aware crease weld, keepBounds surface bbox. ~0.1 s.",
+    "tests/unit/mesh-detail-creases-1214.test.mjs",
     "// MeshDetail on a 150k-triangle output: CPU-time ceilings against an accidental O(n²). ~5 s.",
     "tests/unit/mesh-detail-perf.test.mjs",
     "tests/unit/mesh-detail-subdivide-pin.test.mjs",

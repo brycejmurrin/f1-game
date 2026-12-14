@@ -349,7 +349,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `pit.js` | `TrackPit` | tag | TrackPit: the PIT COMPLEX as one model every consumer reads. |
 | `space.js` | `TrackSpace` | tag | explicit source-trace ↔ racing-lap coordinate transforms. |
 | `surface.js` | `TrackSurface` | tag | shared terrain ribbon and prop-grounding profile. |
-| `spline.js` | `TrackSpline` | tag | TrackSpline: pure centreline / spline math for the tracks engine. centerline() integrates an authored segment list into closed control points, cr() is… |
+| `spline.js` | `TrackSpline` | tag | TrackSpline: pure centreline / spline math for the tracks engine. cr()/crc() are the uniform and centripetal Catmull-Rom forms; sample, curvature, project,… |
 | `line.js` | `TrackLine` | tag | TrackLine: the baked RACING LINE, a lateral offset per centreline node, computed once at track build beside track.curv. |
 | `mesh.js` | `TrackMesh` | tag | TrackMesh: the kerb/banking band + the road/terrain/floor mesh builders for the tracks engine. upOf() is the shared per-node up-basis, hash() the dete… |
 | `def.js` | `TrackDef` | tag | TrackDef: the def FACTORY. |
@@ -1305,13 +1305,13 @@ One concern per file, under `js/track/core/` (`geom`, `pit`, `space`, `surface`,
 | `landmark-kit.js` / `circuit-kit.js` | `LandmarkKit` / `CircuitKit` | landmark & circuit composite kits for `scenery(api)` |
 | `js/ui/track-maps.js` | `TrackMaps` | offline 2D picker outlines from the spline engine |
 | `nature.js` / `city.js` / `structures.js` / `identity.js` | `Scenery*` | the buildProps split (below) |
-| `scenery/build-props.js` | `TrackBuildProps` | `buildProps` orchestration; `Tracks.build` calls `TrackBuildProps.build` |
+| `scenery/build-props.js` | `TrackBuildProps` | `buildProps` orchestration; `Tracks.build` drives `TrackBuildProps.buildSteps` |
 | `scenery/guards.js` | `SceneryGuards` | the road / pit-complex guards (`onRoadHit`, `rejBox`, `rejRad`, `onTrack`), peeled out of build-props.js |
 | `scenery/api-wrap.js` | `SceneryApiWrap` | the `scenery(api)` coordinate wrap (origin shift, reverse side, authored-frame `along`/`every`) |
 | `scenery/pits.js` | `SceneryPits` | the pit complex's 3D furniture, last in `buildProps` and every position `track.pit`'s: the signalling platform, wall and barrier swept along the lane, the entry boards and exit lights, and the garages — `GarageScene.buildStatic` (the setup screen's own bay) placed once per team with `TrackGeom.addMesh` under a per-bay roof, hospitality storey and race control. Emits with the RAW emitters; every other prop is kept out of the complex by `onRoadHit` / `onTrack`, and a circuit's superseded pit block is recorded as such rather than as a required failure |
 
 **The buildProps split.** Orchestration (theme dress + lamps + pits, calling
-`SceneryGuards` and `SceneryApiWrap`) lives in `scenery/build-props.js` (`TrackBuildProps.build`).
+`SceneryGuards` and `SceneryApiWrap`) lives in `scenery/build-props.js` (`TrackBuildProps.buildSteps`).
 Prop placement is four `Scenery*.create(ctx)` modules — nature (trees/terrain
 furniture), city (the `cityStyle` building generator, neon, glass), structures
 (grandstands, gantries, barriers, floodmasts), identity (per-circuit landmark
@@ -1365,7 +1365,7 @@ the def's `path` — a def without one is a build error naming the circuit, ther
 is no authored-segment fallback) and exposes the lazy `points` getter. The shell samples the
 closed Catmull-Rom spline (via `TrackSpline`), and orchestrates the build —
 road/terrain meshes through `TrackMesh`/`TrackSurface`, props through
-`TrackBuildProps.build` (`js/track/scenery/build-props.js`) and the four
+`TrackBuildProps.buildSteps` (`js/track/scenery/build-props.js`) and the four
 `Scenery*.create(ctx)` bands.
 
 ```
