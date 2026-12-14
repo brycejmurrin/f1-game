@@ -6,6 +6,7 @@
   const gravity = 9.81;
   const cgHeight = .30;
   const wheelbase = 3.40;
+  const frontShare = .47;
   const fia21 = "https://www.fia.com/system/files/documents/fia_2026_f1_regulations_-_section_c_technical_-_iss_21_-_2026-10-19.pdf";
 
   const arrows = `<defs><marker id="susp-arrow" viewBox="0 0 8 8" refX="7" refY="4"
@@ -60,8 +61,8 @@
   }
 
   function braking(decel, high, transfer, pitch, includeArrows = true) {
-    const front = mass * gravity * .47 + transfer;
-    const rear = mass * gravity * .53 - transfer;
+    const front = mass * gravity * frontShare + transfer;
+    const rear = mass * gravity * (1 - frontShare) - transfer;
     const fTop = 188 - front / 116;
     const rTop = 188 - rear / 116;
     const angle = -pitch * 5;
@@ -150,7 +151,7 @@
         metrics: brakeView ? [
           ["Forward load shift", `${Math.round(transfer)} N · both geometries at this deceleration`],
           ["Illustrative pitch index", `${pitch.toFixed(2)} · lower anti-dive at 1 g = 1.00`],
-          ["Fixed inputs", "800 kg · 0.30 m CG height · 3.40 m wheelbase"],
+          ["Fixed inputs", `${mass} kg · ${cgHeight.toFixed(2)} m CG height · ${wheelbase.toFixed(2)} m wheelbase`],
         ] : [
           ["Wheel bump", `${bump} mm upwards`],
           ["Rod load during upward bump", push ? "Compression" : "Tension"],
