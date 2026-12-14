@@ -4,7 +4,13 @@ const CockpitRig = (function () {
   "use strict";
 
 let _gfx = null;
-function init(gfx) { _gfx = gfx; }
+// A null createMesh (lost GLX context, before its reload) is remembered per
+// builder with the context-lost state it failed under: the per-frame getters
+// skip the CPU build until init, a new key, or that state changes (a restore
+// without a reload retries once) (#11841 B1). null = no failure held.
+let _wheelFail = null, _dashFail = null, _cabinFail = null;
+const _lostNow = () => !!(_gfx && _gfx.ctxLost && _gfx.ctxLost());
+function init(gfx) { _gfx = gfx; _wheelFail = _dashFail = _cabinFail = null; }
 const _colKeys = new WeakMap();
 function colKey3(c) {
   if (!c) return "-";
@@ -379,13 +385,13 @@ function cockpitWheelOpts(rigOpts) {
   return _wheelOptsFin;
 }
 function wheelFinish(name) {
-  if (name !== undefined && Object.hasOwn(WHEEL_FINISHES, name) && name !== _wheelFinish) { _wheelFinish = name; _wheelLiv = undefined; _cockpitWheelKey = ""; }
+  if (name !== undefined && Object.hasOwn(WHEEL_FINISHES, name) && name !== _wheelFinish) { _wheelFinish = name; _wheelLiv = undefined; _cockpitWheelKey = ""; _wheelFail = null; }
   return _wheelFinish;
 }
 let cockpitWheelMesh = null, _cockpitWheelKey = "", _wheelLiv, _wheelStyle;
 const _wheelTint = (c, k) => c ? [c[0] * k, c[1] * k, c[2] * k] : null;
 function getCockpitWheel(liv, style) {
-  if (cockpitWheelMesh && liv === _wheelLiv && style === _wheelStyle) return cockpitWheelMesh;
+  if ((cockpitWheelMesh || _wheelFail === _lostNow()) && liv === _wheelLiv && style === _wheelStyle) return cockpitWheelMesh;
   _wheelLiv = liv; _wheelStyle = style;
   const st = COCKPIT_WHEELS.includes(style) ? style : COCKPIT_WHEELS[0];
   // Livery colours are display-range; against the near-black rig they glare,
@@ -425,6 +431,7 @@ function getCockpitWheel(liv, style) {
   }
   _wheelHands(out, acc, c1);
   cockpitWheelMesh = _gfx.createMesh(_rigHero(wheelFinishPass(_rigMaterials(out), _wheelFinish, acc, c1, liv)));
+  _wheelFail = cockpitWheelMesh ? null : _lostNow();
   return cockpitWheelMesh;
 }
 // STEERING LOCK. The wheel used to roll a fixed 0.80 rad (±46 deg) at full
@@ -449,7 +456,7 @@ function cockpitWheelRoll(steer) {
 // Neutral carbon, so it needs no livery key.
 let cockpitDashMesh = null;
 function getCockpitDash() {
-  if (cockpitDashMesh) return cockpitDashMesh;
+  if (cockpitDashMesh || _dashFail === _lostNow()) return cockpitDashMesh;
   const out = { pos: [], nrm: [], col: [], idx: [] };
   const CARB = [0.04, 0.04, 0.05], DARK = [0.015, 0.015, 0.02], MET = [0.30, 0.30, 0.33];
   _rigTube(out, [[0,-0.012,0.025],[0,-0.012,0.32]], 0.028, CARB);        // steering column into the bulkhead
@@ -466,6 +473,7 @@ function getCockpitDash() {
   for (const side of [-1,1]) for (let i=0;i<4;i++)
     _rigRounded(out,side*(0.22+i*0.026),-0.080,0.298,0.012,0.078,0.008,0.003,DARK);
   cockpitDashMesh = _gfx.createMesh(_rigHero(_rigMaterials(out)));
+  _dashFail = cockpitDashMesh ? null : _lostNow();
   return cockpitDashMesh;
 }
 // The bodywork an interior adds around its seat, CAR-LOCAL (the frame the body
@@ -652,7 +660,7 @@ function _classicScreen() {
 }
 let _cabinMesh = null, _cabinKey = "", _cabinKind, _cabinLiv;   // same identity early-out as getCockpitWheel
 function getCockpitCabin(kind, liv) {
-  if (_cabinMesh && kind === _cabinKind && liv === _cabinLiv) return _cabinMesh;
+  if ((_cabinMesh || _cabinFail === _lostNow()) && kind === _cabinKind && liv === _cabinLiv) return _cabinMesh;
   _cabinKind = kind; _cabinLiv = liv;
   const tint = (c, k, d) => c ? [c[0] * k, c[1] * k, c[2] * k] : d;
   const col = tint(liv && liv.c1, 0.55, [0.25, 0.05, 0.05]), acc = tint(liv && (liv.accent || liv.c2), 0.6, [0.6, 0.6, 0.62]);
@@ -677,6 +685,7 @@ function getCockpitCabin(kind, liv) {
   }
 
   _cabinMesh = _gfx.createMesh(_rigMaterials(out));
+  _cabinFail = _cabinMesh ? null : _lostNow();
   return _cabinMesh;
 }
 // One shared physical needle, transformed per instrument without allocating

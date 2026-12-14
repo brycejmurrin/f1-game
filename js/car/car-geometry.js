@@ -83,7 +83,7 @@ const CarGeometry = (function () {
       if (_hero) return CarHero.box(G, ...arguments);   // heroCar: a bevelled box
       addLoft(out, cz-sz/2, cx, cy, sx, sy, cz+sz/2, cx, cy, sx, sy, col, surface);
     }
-    // Any n-corner section (a chined pod has five), front to rear, capped: CarShade.loftRings'
+    // Any n-corner section (a chined pod has five), front to rear, capped: car-shade.js loftRings' (internal)
     // faces and winding (CCW from +Z, fixed by signed area so either side's mirror lofts outward).
     function addSectionLoft(out, secs, col, frontCol, surface, frontSurface) {
       const area = (r) => r.reduce((a, p, i) => { const q = r[(i + 1) % r.length]; return a + p[0] * q[1] - q[0] * p[1]; }, 0);
