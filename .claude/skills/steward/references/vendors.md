@@ -64,8 +64,9 @@ and a hand-back reads `owner: released cursor:<agent id>` beside a `releases PR 
 
 Symbols go through apex-lsp (`lsp_outline`, `lsp_definition`, `lsp_callers`, then `lsp_diagnostics` once after
 the edit); grep is for comments, docs, and CSS. Do not spawn task_v2 scouts (including CI-triage). Exception: the
-read-only gate cards `pre-push-checker` and `test-triage` under `.cursor/agents` may be called with Task, at most once
-per push each, when the card exists on your branch. Gate order:
+read-only gate cards `pre-push-checker` and `test-triage` under `.cursor/agents` may be called, at most once
+per push each, when the card exists on your branch. A Cursor cloud agent spawns any card (`.claude/agents` too) with
+`CreateAgent` `subagent_type` matching the card `name`; Claude Code uses Task. Gate order:
 edit, `npm run gen`, `tooling-fast --changed` once, commit, push. One more gate only when GitHub says
 CONFLICTING. Cursor's entry is `.cursor/rules/apex-shared.mdc`.
 
@@ -86,9 +87,11 @@ Cursor loads `.claude/skills/` and `.claude/agents/` natively. It enforces a car
 own `readonly:` key, which our cards do not carry, so tell a reviewer subagent in its prompt not to edit. In a cloud
 agent the hooks `sessionStart` and the MCP ones do not fire; the shell, `preToolUse` and `subagentStart` hooks do.
 
-**MCP time-to-tools:** not measured. This worker did not time a cold start (the repo MCP servers were already registered when the turn began), and the Cursor probe receipt on #7854 (comment 7323993916) records no time-to-tools.
+**MCP time-to-tools (measured Cursor cloud, deploy tip 5dc4bb0):** repo namespaces read `loading` for ~15–45 s after VM boot; a `GetDynamicTools` pattern search can stay `loading` while per-namespace calls already return tools. Call `cursor` namespace `Await` once (~20 s), then query each namespace (`GetDynamicTools {"namespace":"apex-tools"}`, …). Shell `sleep N` is hook-blocked — use `Await`, not `sleep`. `Await` duration is approximate (a 5 s request slept ~30 s in probe).
 
 **browserstack:** opt-in since #9419, in no default catalog: the launch line is `tools/mcp/browserstack.mcp.json` (wrapper `tools/mcp/browserstack-mcp.sh`).
+
+**Walkthrough artifacts:** this Cloud VM denies writes under `/opt/cursor/artifacts/`; save screenshots and recordings under repo `artifacts/` or `scratch/` (AGENTS.md §Critical conventions).
 
 ## Codex thread (`lane:codex`, Bryce's own tool, pull-only)
 

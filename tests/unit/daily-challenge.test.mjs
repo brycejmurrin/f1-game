@@ -415,6 +415,24 @@ test("a lap on an OLDER day's plan never resets or rewinds the streak", () => {
   assert.equal(d.data().days["2026-10-04"].best, 69, "the older day's lap still counts for that day");
 });
 
+test("yesterday's first lap in another tab can join two streaks without moving the last day", () => {
+  const { D, d, G, ctx } = load();
+  const other = D.create(G, { ttDistance: 4 }), counts = [];
+  ctx.Badges = { onStreak: n => counts.push(n) };
+  for (let i = 1; i <= 5; i++) { d.open("2026-09-0" + i); d.record(80); }
+  other.open("2026-09-06");
+  d.open("2026-09-07"); d.record(80);
+  assert.equal(d.data().streak.count, 1);
+  other.record(79);
+  assert.deepEqual(host(d.data().streak), { last: "2026-09-07", count: 7 });
+  assert.equal(counts.at(-1), 7);
+  assert.equal(d.shareResult().streak, 7);
+  other.record(78);
+  assert.equal(d.data().streak.count, 7);
+  d.open("2026-09-08"); d.record(80);
+  assert.equal(d.data().streak.count, 8);
+});
+
 test("share card and share text report the same streak before today's lap is recorded", () => {
   const { d, ctx } = load();
   let cardStreak;

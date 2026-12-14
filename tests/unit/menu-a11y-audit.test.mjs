@@ -985,7 +985,7 @@ test("no-aero, earned-overtake, and the orbit hint clear AA (#8334)", () => {
   const plateInk = decl(hud, plateSel, "background");
   assert.equal(scene, "#0c0c14", "the dark scene behind the HUD plate");
   assert.equal(plateInk, "rgba(8, 8, 14, 0.78)", "idle aero and overtake chips share the fixed plate");
-  assert.equal(decl(tokens, ":is(#hud, #announce, #game-metrics)", "--dim"), decl(tokens, ":root", "--dim"),
+  assert.equal(decl(tokens, ":is(#hud, #announce, #game-metrics, #pm-hud-sample > *)", "--dim"), decl(tokens, ":root", "--dim"),
     "the HUD restates --dim, so a chip's var(--dim) is the token this check resolves");
   const plate = blend(plateInk, scene);
   const sky = blend(plateInk, "#ffffff");

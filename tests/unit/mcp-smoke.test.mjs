@@ -319,6 +319,26 @@ test("advertised canary failures are distinct from stale checkout and missing ro
   assert.equal((await checkHostedCanary(client, CANARY_HEAD)).reason, "catalog_unverified");
 });
 
+test("ensure-mcp-ready skips mcp-smoke when cache is newer than inputs (non-strict)", (t) => {
+  const fixture = fs.mkdtempSync(path.join(ROOT, "scratch/mcp-smoke-skip-"));
+  t.after(() => fs.rmSync(fixture, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(fixture, "tools/mcp"), { recursive: true });
+  fs.mkdirSync(path.join(fixture, "artifacts/logs"), { recursive: true });
+  fs.writeFileSync(path.join(fixture, "tools/mcp/mcp-smoke.mjs"), "// stub\n");
+  fs.writeFileSync(path.join(fixture, "tools/mcp/apex-tools-mcp.mjs"), "// stub\n");
+  fs.writeFileSync(path.join(fixture, "artifacts/logs/mcp-smoke.json"), "{}");
+  const base = Math.floor(Date.now() / 1000);
+  fs.utimesSync(path.join(fixture, "artifacts/logs/mcp-smoke.json"), base, base + 60);
+  fs.utimesSync(path.join(fixture, "tools/mcp/mcp-smoke.mjs"), base, base);
+  fs.utimesSync(path.join(fixture, "tools/mcp/apex-tools-mcp.mjs"), base, base);
+  const source = fs.readFileSync(path.join(ROOT, "tools/env/ensure-mcp-ready.sh"), "utf8");
+  const runAt = source.indexOf("run_mcp_smoke() {");
+  const fn = source.slice(source.indexOf("file_mtime() {"), source.indexOf('\nmkdir -p "$ROOT/artifacts/logs"', runAt));
+  const r = spawnSync("bash", ["-c", `${fn}\nROOT="$1"\nSTRICT=0\nrun_mcp_smoke`, "skip-test", fixture], { encoding: "utf8", timeout: 5000 });
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.equal(/^mcp-smoke: skipped/m.test(r.stdout), true);
+});
+
 test("bootstrap preserves machine-readable smoke evidence separately from console output", () => {
   const fixture = fs.mkdtempSync(path.join(ROOT, "scratch/mcp-bootstrap-evidence-"));
   try {
@@ -330,8 +350,9 @@ test("bootstrap preserves machine-readable smoke evidence separately from consol
       console.log('mcp-smoke ok');
     `);
     const source = fs.readFileSync(path.join(ROOT, "tools/env/ensure-mcp-ready.sh"), "utf8");
-    const fn = source.slice(source.indexOf("run_mcp_smoke() {"), source.indexOf('\nmkdir -p "$ROOT/artifacts/logs"'));
-    const result = spawnSync("bash", ["-c", fn + '\nROOT="$1"\nrun_mcp_smoke', "bootstrap-test", fixture], { encoding: "utf8", timeout: 5000 });
+    const runAt = source.indexOf("run_mcp_smoke() {");
+    const fn = source.slice(source.indexOf("file_mtime() {"), source.indexOf('\nmkdir -p "$ROOT/artifacts/logs"', runAt));
+    const result = spawnSync("bash", ["-c", fn + '\nROOT="$1"\nSTRICT=1\nrun_mcp_smoke', "bootstrap-test", fixture], { encoding: "utf8", timeout: 5000 });
     assert.equal(result.status, 0, result.stderr + result.stdout);
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(fixture, "artifacts/logs/mcp-smoke.json"), "utf8")), {ok:true});
   } finally {

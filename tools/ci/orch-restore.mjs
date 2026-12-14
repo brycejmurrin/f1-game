@@ -34,7 +34,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseOrchestratorBlocks, newestBlock, isArchived, trustedAuthor, blockScope, scopeBlocks } from "./lib/roles.mjs";
 import { sessionsFrom } from "./child-health.mjs";
-import { BUS_DESTINATION, busActorKey, matchesBusDestination } from "./lib/bus-routing.mjs";
+import { busActorKey, isBusActor, isBusDestination, matchesBusDestination } from "./lib/bus-routing.mjs";
 
 const REPO = "brycejmurrin/f1-game";
 export const BOARD_ISSUE = 1780;
@@ -165,7 +165,6 @@ export function rotateLine(c) {
 }
 
 const busFence = /^\s*```bus[ \t]*\r?\n([\s\S]*?)\r?\n```[ \t]*(?:\r?\n|$)/i;
-const busActor = /^(claude|codex|grok)(?::[\w.-]+)?$/;
 const replyKinds = new Set(["ACTIVE", "FALLBACK", "HANDBACK", "HANDOFF", "ASK", "REPORT"]);
 
 function busMessage(comment) {
@@ -174,7 +173,7 @@ function busMessage(comment) {
   if (!fence) return null;
   const fields = Object.fromEntries([...fence[1].matchAll(/^[ \t]*(FROM|TO|KIND|RE)[ \t]*:[ \t]*([^\r\n]+)$/gim)]
     .map(([, name, value]) => [name.toUpperCase(), value.trim()]));
-  if (!busActor.test(fields.FROM ?? "") || !BUS_DESTINATION.test(fields.TO ?? "")) return null;
+  if (!isBusActor(fields.FROM ?? "") || !isBusDestination(fields.TO ?? "")) return null;
   const detail = body.slice(fence[0].length);
   const refs = [...detail.matchAll(/https:\/\/github\.com\/brycejmurrin\/f1-game\/issues\/8679#issuecomment-(\d+)\b/g)];
   const explicit = /^[ \t]*ACK-ID:[ \t]*(\d+)[ \t]*$/m.exec(detail)?.[1];

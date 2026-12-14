@@ -62,6 +62,31 @@ test("rear-view road refinement is requested only by the rear camera, including 
   assert.deepEqual(rear, [false, true]);
 });
 
+test("a refused first draw after switching inset cameras retries before the next cadence slot", () => {
+  for (const bc of [false, true]) {
+    const h = boot({ mode: "on", pipMode: "on", tier: 4, bc });
+    h.pipEl.getBoundingClientRect = h.frameEl.getBoundingClientRect; // same size, different image
+    h.mp.setSubject(h.G.player, "chase");
+    h.render();
+    h.render();
+    if (bc) h.classes.delete("bc-on"); else h.classes.add("bc-on");
+    const begin = h.gfx.mirrorBegin;
+    h.gfx.mirrorBegin = () => false; // backend still warming
+    h.render();
+    const lastRect = () => h.calls.filter(c => c[0] === "rect").at(-1)[1];
+    assert.equal(lastRect(), null, "do not composite the other camera");
+    assert.equal(h.mp.drawing(), false, "no stale cockpit glass");
+    h.gfx.mirrorBegin = begin;
+    h.render();
+    assert.ok(lastRect());
+    assert.equal(h.mp.state().drawn, 2, "frame 4 retries");
+    h.render();
+    assert.equal(h.mp.state().drawn, 2, "frame 5 holds the new image");
+    h.render();
+    assert.equal(h.mp.state().drawn, 3, "frame 6 resumes normal cadence");
+  }
+});
+
 test("a phone's governor cannot make the mirror flash: the target ignores render scale, a rung holds ~1.5 s", () => {
   const h = boot({ mode: "on", tier: 2 });
   h.render();
