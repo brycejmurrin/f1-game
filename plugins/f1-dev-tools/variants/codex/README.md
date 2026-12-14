@@ -87,6 +87,50 @@ The portable manifest uses a single starter prompt. The generated Codex manifest
 
 The pull command accepts earlier single-string prompts and new one-element arrays. Resolve a conflict manually if the two installed manifests contain different edits to the same field or if the Codex prompt list cannot be represented as one string.
 
+## 0.8.0 host adapters
+
+Codex keeps 32 workflows. Claude Code, Copilot CLI, Gemini CLI and OpenCode
+can use an allowlist of 26 game skills. These exports omit PR review and
+stewardship, coordination, Goals, scheduling and orchestration. The game router
+loads its workflow table only when needed. Read the [route index](skills/f1-dev-tools/references/routes.md)
+for specific commands.
+
+From the unpacked full package, choose a new staging directory. This example
+leaves existing host profiles alone.
+
+```sh
+STAGE=$(mktemp -d)
+for host in claude copilot gemini opencode; do
+  node scripts/host-skills.mjs "$host" "$STAGE/$host" || exit 1
+done
+claude plugin validate --strict "$STAGE/claude"
+claude --plugin-dir "$STAGE/claude" plugin details f1-dev-tools
+copilot --plugin-dir "$STAGE/copilot" skill list --json
+```
+
+Use the whole staging folder for Claude and Copilot. For Gemini and OpenCode
+use the skills folder in an isolated profile at ~/.gemini/skills or ~/.agents/skills
+respectively. Review existing sources first. Keep the directories together for
+relative links. The exports include the game's browser and comparison helpers.
+They include no server registration, hooks, credentials, trust settings or
+installer. Run readiness from the full package.
+
+### Automated discovery
+
+Run `python3 tests/hosts.py` from the full build with Python 3.9+, Node and
+the five CLIs on PATH. Pass individual names to limit the run, for example
+`python3 tests/hosts.py codex claude`. Each CLI runs under a temporary home and
+work directory with a restricted environment and a 60-second timeout per command.
+Codex installs from a temporary marketplace. Claude validates strictly. The
+remaining checks enumerate visible skills. These CLIs may perform startup network
+checks. No model prompts, browser sessions or persistent plugin installs are needed.
+
+Exit zero requires all selected hosts to discover exactly their expected F1 names
+once. Check versions and CLI output formats on failure. Discovery alone does not
+verify instruction selection, service access, privacy settings or gameplay.
+For actual project work verify tool attachment and host-specific permissions
+separately. CLI results do not cover IDE extensions.
+
 ## 0.7.3
 
 Follow the [host setup and verification guide](skills/f1-dev-tools/references/readiness.md#host-setup).

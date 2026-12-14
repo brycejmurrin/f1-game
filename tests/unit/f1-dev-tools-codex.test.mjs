@@ -14,6 +14,7 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { ROOT } from "../helpers/root.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import {
@@ -96,10 +97,10 @@ test("a .claude/skills skill is manual only on Claude Code exactly when it is on
     const md = path.join(dir, s, "SKILL.md");
     if (!fs.existsSync(md)) continue;
     const head = fs.readFileSync(md, "utf8").split(/^---$/m)[1] || "";
-    const claude = /^disable-model-invocation:\s*true\s*$/m.test(head);
+    const claudeManualOnly = /^disable-model-invocation:\s*true\s*$/m.test(head);
     const y = path.join(dir, s, "agents/openai.yaml");
-    const codex = fs.existsSync(y) && /^\s+allow_implicit_invocation:\s*false\s*$/m.test(fs.readFileSync(y, "utf8"));
-    if (claude !== codex) mismatched.push(`${s}: disable-model-invocation ${claude}, openai.yaml manual ${codex}`);
+    const codexManualOnly = fs.existsSync(y) && /^\s+allow_implicit_invocation:\s*false\s*$/m.test(fs.readFileSync(y, "utf8"));
+    if (claudeManualOnly !== codexManualOnly) mismatched.push(`${s}: disable-model-invocation ${claudeManualOnly}, openai.yaml manual ${codexManualOnly}`);
   }
   assert.deepEqual(mismatched, []);
 });
@@ -260,12 +261,15 @@ test("Codex project workflows track reviewed upstream skills and resolve from th
     "pwa-cache-service-worker": "9ae0c046b7f9d3fffa9e19c913d1db8f1a2f811ea0b5f60d07be1e66a42f95e3"
   };
   const router = fs.readFileSync(path.join(out, "skills/f1-dev-tools/SKILL.md"), "utf8");
+  // Follow the router's actual reference links so an orphaned table cannot pass.
+  const index = [...router.matchAll(/\]\((references\/[\w-]+\.md)\)/g)]
+    .map(([, ref]) => rd(out, "skills/f1-dev-tools", ref)).join("\n");
   const routes = new Map();
   const tools = new Set();
-  for (const row of router.split("\n").filter(line => line.startsWith("| "))) {
-    const link = row.match(/\]\((\.\.\/f1-[\w-]+\/SKILL\.md)\)/);
+  for (const row of index.split("\n").filter(line => line.startsWith("| "))) {
+    const link = row.match(/\]\((\.\.\/\.\.\/f1-[\w-]+\/SKILL\.md)\)/);
     if (link) {
-      const file = path.resolve(out, "skills/f1-dev-tools", link[1]);
+      const file = path.resolve(out, "skills/f1-dev-tools/references", link[1]);
       const body = fs.readFileSync(file, "utf8");
       const name = body.match(/^name: (.+)$/m)?.[1];
       routes.set(name, { file, source: body.match(/`(\.claude\/skills\/[\w-]+\/SKILL\.md)`/)?.[1] });
@@ -394,5 +398,38 @@ test("blind routing cases cover every shipped skill, explicit-only invocations a
   assert.equal(new Set(cases.map(c => c.query.trim())).size, cases.length);
   for (const { query, expected } of positive) {
     if (MANUAL_ONLY.includes(expected)) assert.equal(query.split(" ")[0], "$" + expected);
+  }
+});
+
+test("host adapters export only game workflows and preserve local links", async () => {
+  const { stage, hosts } = await import(pathToFileURL(path.join(out, "scripts/host-skills.mjs")).href);
+  const parent = mkTmpDir("host-skills-");
+  const excluded = new Set(["f1-agent-coordination", "f1-automations", "f1-goals", "f1-orchestrator", "f1-pr-review", "f1-pr-steward"]);
+  const game = fs.readdirSync(path.join(out, "skills")).filter(x => !excluded.has(x)).sort();
+  assert.equal(game.length, 26);
+  assert.deepEqual(hosts, ["claude", "copilot", "gemini", "opencode"]);
+  assert.throws(() => stage("unsupported", path.join(parent, "bad")));
+  for (const host of hosts) {
+    const target = path.join(parent, host);
+    const result = stage(host, target);
+    assert.throws(() => stage(host, target), { code: "EEXIST" });
+    assert.deepEqual(fs.readdirSync(result.directory).sort(), game);
+    const meta = host === "claude" ? ".claude-plugin/plugin.json" : "plugin.json";
+    const root = fs.readdirSync(target).sort();
+    if (host === "claude" || host === "copilot") {
+      assert.deepEqual(root, [meta.split("/")[0], "skills"]);
+      assert.equal(JSON.parse(rd(target, meta)).version, JSON.parse(rd(out, "plugin.json")).version);
+    } else assert.deepEqual(root, ["skills"]);
+    for (const name of game) assert.ok(fs.statSync(path.join(result.directory, name, "SKILL.md")).isFile());
+    for (const rel of fs.readdirSync(result.directory, { recursive: true }).filter(n => n.endsWith(".md"))) {
+      const file = path.join(result.directory, rel);
+      for (const [, link] of rd(file).matchAll(/\]\(([^)\s]+)\)/g)) {
+        if (/^[a-z]+:|^#/i.test(link)) continue;
+        const dest = path.resolve(path.dirname(file), link.split("#")[0]);
+        const resolved = fs.realpathSync(dest);
+        const parts = path.relative(fs.realpathSync(result.directory), resolved).split(path.sep);
+        assert.notEqual(parts[0], "..", rel + " -> " + link);
+      }
+    }
   }
 });
