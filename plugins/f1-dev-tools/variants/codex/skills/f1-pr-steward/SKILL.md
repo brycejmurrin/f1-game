@@ -1,6 +1,6 @@
 ---
 name: f1-pr-steward
-description: "Use to own, adopt, fix, verify, hand off, or request landing for one Apex 26 pull request in brycejmurrin/f1-game. For review-only work use f1-pr-review and for queue or multi-PR ownership use f1-orchestrator."
+description: "Use when asked to own, adopt, fix, verify, hand off, or request landing for one Apex 26 pull request in brycejmurrin/f1-game. For review-only work use f1-pr-review and for queue or multi-PR ownership use f1-orchestrator."
 ---
 
 # F1 PR steward

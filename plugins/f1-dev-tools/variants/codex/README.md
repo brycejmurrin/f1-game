@@ -64,3 +64,9 @@ Use the coordination skill's [Codex workflow](skills/f1-agent-coordination/refer
   D-067.
 - The manifest no longer carries a contact email.
 - `--pull` takes an edit made in Codex's installed copy back to the repository.
+
+## 0.4.0
+
+The [project workflow table](skills/f1-dev-tools/SKILL.md) links ten focused gameplay, diagnostics and verification skills. The camera workflow uses the existing standalone skill or its checkout source. Cloud MCP 1.19 provides the tools through the existing App connection.
+
+When a project skill changes, compare its instructions with the matching Codex workflow. Review any changed examples against the live schema. After reconciling differences, update the reviewed SHA-256 in tests/unit/f1-dev-tools-codex.test.mjs using the digest printed by the test. Run `node --test tests/unit/f1-dev-tools-codex.test.mjs` and `node tools/agent/build-f1-dev-tools.mjs --check`. These checks cover the source and built package. Verify the saved account release separately.

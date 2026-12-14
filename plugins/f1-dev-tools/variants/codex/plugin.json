@@ -3,21 +3,21 @@
   "author": {
     "name": "Bryce Murrin"
   },
-  "description": "Inspect, diagnose, profile and validate Apex 26 UI, garage, camera and replay workflows using the existing game checkout tools.",
+  "description": "Inspect and verify Apex 26 changes, diagnose gameplay and rendering, compare simulation traces and coordinate PRs through F1 Cloud MCP or the game checkout.",
   "extensions": {
     "com.openai": {
       "apps": "./.app.json",
       "interface": {
         "capabilities": [],
         "category": "Developer Tools",
-        "defaultPrompt": "Use F1 Dev Tools to inspect and diagnose f1-game through its existing checkout tools. Discover current tool schemas, use one browser at a time, and validate camera or replay changes with matching rendered evidence.",
+        "defaultPrompt": "Diagnose my Apex 26 issue and verify it with the available F1 tools.",
         "developerName": "Bryce Murrin",
         "displayName": "F1 Dev Tools",
-        "longDescription": "Project-specific UI inspection, CPU/memory/graphics diagnostics, garage parts, scene reproduction, camera comparison, WATCH replay and preset workflows. Preserves the private checkout bridge for Apex Tools, LSP and JavaScript debugging.",
+        "longDescription": "Apex 26 workflows for change verification, simulation, physics, AI, race control, weekend rules, multiplayer, UI, graphics, memory, garage, cameras, WATCH and PR coordination. Uses the existing F1 Cloud MCP connection or a compatible checkout.",
         "shortDescription": "Apex inspection & diagnostics"
       }
     }
   },
   "name": "f1-dev-tools",
-  "version": "0.3.26"
+  "version": "0.4.1"
 }

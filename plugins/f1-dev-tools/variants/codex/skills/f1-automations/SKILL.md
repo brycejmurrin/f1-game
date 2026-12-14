@@ -1,6 +1,6 @@
 ---
 name: f1-automations
-description: "Use to set up, verify, and retire timed Apex 26 PR check-ins and wave monitoring for brycejmurrin/f1-game."
+description: "Use when asked to set up, verify, and retire timed Apex 26 PR check-ins and wave monitoring for brycejmurrin/f1-game."
 ---
 
 # F1 automations

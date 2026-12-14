@@ -1,6 +1,6 @@
 ---
 name: f1-orchestrator
-description: "Use to run Apex 26 LIGHT or FULL orchestration, coordinate a named wave or shared queue, assign Codex workers, or manage ongoing orchestrator routines and durable progress."
+description: "Use when asked to run Apex 26 LIGHT or FULL orchestration, coordinate a named wave or shared queue, assign Codex workers, or manage ongoing orchestrator routines and durable progress."
 ---
 
 # F1 orchestrator
