@@ -197,3 +197,46 @@ test("#11563 X3-6: a lane with lapDuration null never reads finished", () => {
   assert.equal((text.match(/finished/g) || []).length, 1, "the null-duration lane's label lacks finished");
   replay.dispose();
 });
+
+test("#11834 B1a: a 60 Hz clock with ±0.5 ms jitter draws on every second tick", () => {
+  const h = harness();
+  let clock = 1000, draws = 0;
+  h.ctx.performance = { now: () => clock };
+  const replay = create(h, [lane(1)]);
+  const canvas = replay.element.querySelector("canvas"), getContext = canvas.getContext;
+  canvas.getContext = (kind) => { draws++; return getContext(kind); };
+  replay.resize();
+  h.ctx.view.playing = true;
+  replay.draw(true);                                 // the play click's forced draw
+  const drawn = [];
+  for (let tick = 1; tick <= 120; tick++) {
+    clock += 16.7 + (tick % 3 === 0 ? 0.5 : tick % 3 === 1 ? -0.5 : 0) * (tick % 2 ? 1 : -1);
+    const before = draws;
+    replay.draw();
+    drawn.push(draws > before);
+  }
+  assert.deepEqual(drawn, drawn.map((_, i) => i % 2 === 1), "ticks 2, 4, 6 … draw; 1, 3, 5 … skip");
+  replay.dispose();
+});
+
+test("#11834 B1b: a playing frame neither rebuilds trails per tick nor re-reads the theme", () => {
+  const h = harness();
+  let clock = 0, styleReads = 0, reads = 0;
+  h.ctx.performance = { now: () => clock };
+  h.ctx.getComputedStyle = () => ({ getPropertyValue: () => { styleReads++; return ""; }, color: "#eee" });
+  const one = lane(1), loc = one.loc;
+  Object.defineProperty(one, "loc", { get: () => { reads++; return loc; } });
+  const replay = create(h, [one]);
+  replay.resize();
+  h.ctx.view.playing = true;
+  h.ctx.view.cursorT = 5;
+  replay.draw(true);
+  styleReads = 0; reads = 0;
+  for (let n = 1; n <= 5; n++) { clock += 33.4; h.ctx.view.cursorT = 5 + n * 0.0167; replay.draw(); }
+  assert.equal(styleReads, 0, "throttled playing draws reuse the resolved palette");
+  assert.equal(reads, 5, "inside one 0.1 s trail step each draw locates the car only");
+  clock += 33.4; h.ctx.view.cursorT = 5.2; reads = 0;
+  replay.draw();
+  assert.ok(reads > 2, "the next 0.1 s step rebuilds the trail");
+  replay.dispose();
+});

@@ -282,6 +282,8 @@ const DataLive = (function () {
           if (failed.length || staleAt != null) {
             const partial = el("div", "dh-error");
             partial.setAttribute("role", "status");
+            // Tagged so a later failed batch replaces it, never stacks above it (#11834 B2).
+            partial.setAttribute("data-refresh-error", "");
             partial.setAttribute("data-state", failed.length ? "partial" : "stale");
             partial.appendChild(el("div", "dh-error-msg", failed.length ? "Some live data couldn't refresh."
               : "Couldn't refresh live data. Showing an offline copy."));
