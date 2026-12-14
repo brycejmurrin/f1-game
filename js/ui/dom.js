@@ -210,6 +210,16 @@ const Dom = (function () {
   // Pinned by tests/unit/focusable-selector-pin.test.mjs.
   const FOCUSABLE = "button:not([disabled]),a[href],input:not([disabled])," +
     "select:not([disabled]),textarea:not([disabled]),summary,[tabindex]:not([tabindex='-1'])";
+  // The one quiet focus (#11855): no scroll jump, and a detached or exotic node's
+  // throw is swallowed. null/undefined and nodes without focus() are a no-op.
+  function focusQuiet(el) { try { el?.focus?.({ preventScroll: true }); } catch (_) { /* detached */ } }
+  // Usable = enabled, not aria-hidden, and shown (UiLayers.shown when loaded, else !hidden).
+  function focusUsable(el) {
+    return !!el && !el.disabled && el.getAttribute?.("aria-hidden") !== "true" &&
+      (window.UiLayers?.shown ? window.UiLayers.shown(el) : !el.hidden);
+  }
+  // Every usable FOCUSABLE under root, in document order.
+  function usableFocusables(root) { return root ? [...root.querySelectorAll(FOCUSABLE)].filter(focusUsable) : []; }
 
   // One id from a [[id, label], …] list, else `fallback`. null and undefined
   // become "" and miss unless that id is listed; anything else is matched with
@@ -323,6 +333,6 @@ const Dom = (function () {
     return b;
   }
 
-  return { el, h, writer, paintFold, fmtLap, fmtRaceClock, fmtGap, overlapLength, isDesktop, safeInsets, FOCUSABLE, oneOf, paintPressed, rovingStep, nextEnabledIndex, armConfirm, armSlot, skipButton };
+  return { el, h, writer, paintFold, fmtLap, fmtRaceClock, fmtGap, overlapLength, isDesktop, safeInsets, FOCUSABLE, focusQuiet, focusUsable, usableFocusables, oneOf, paintPressed, rovingStep, nextEnabledIndex, armConfirm, armSlot, skipButton };
 })();
 Object.freeze(Dom);
