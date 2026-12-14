@@ -114,8 +114,8 @@ test("#7638: a failing first rung and a recovering later rung keep the session b
     assert.equal(r.paints, c.fails + 1, c.name + ": the recovering rung painted");
     assert.deepEqual(r.drops, c.drops, c.name + ": the ladder stepped down as expected");
     assert.equal(r.refused, 0, c.name + ": a recovered rung never refuses the tab");
-    assert.match(r.local["apex26.gfxTlxFail"] || "", /refused/,
-      c.name + ": gfxTlxFail still names the failure (its readers: renderer-boot.js and the gfx debug overlay)");
+    assert.match(r.local["apex26.gfxTlxFail"] || "", /refused/, c.name + ": the failure is recorded for renderer-boot.js and the gfx debug overlay");
+    assert.ok(r.local["apex26.gfxTlxFail"], c.name + ": gfxTlxFail still names the failure");
     assert.equal(ss.store["apex26.gfxBound"], undefined, c.name + ": gfxBound is not written while three still paints");
     const rp = picker(ss);
     assert.equal(rp.liveBackend(), "three", c.name + ": liveBackend() names three");
