@@ -30,7 +30,7 @@ errors
 EOF
 ```
 `menu-race [LABEL]` presses through the real menus (title → RACE → circuit → setup → simulated quali → grid →
-lights; `press` scrolls a circuit tile off the picker strip into view); `quick-race [id] [tod] [wx]` skips them with `__apex.race`; `full-lap [id]` is quick-race, one autopilot lap
+lights; `press` scrolls a circuit tile off the picker strip into view; LABEL is the tile's country label, words and all: `ABU DHABI`, not `YAS MARINA`); `quick-race [id] [tod] [wx]` skips them with `__apex.race`; `full-lap [id]` is quick-race, one autopilot lap
 and the results. Then `Read` the PNGs in `scratch/run-f1-game/`, check `errors` printed `[]` (also in
 `<out>/last-errors.json`) and no line said `black 3D view`. A menu-race + lap + finish script runs for minutes under
 SwiftShader: run it as one background task (AGENTS.md rule 4), as the redirect above suggests.

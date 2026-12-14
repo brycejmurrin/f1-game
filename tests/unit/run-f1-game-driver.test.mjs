@@ -70,6 +70,12 @@ test("expandRecipe: args, defaults, comments; a missing arg is an error, not a l
   assert.deepEqual(expandRecipe("press ${1:-MONZA}", []), ["press MONZA"]);
 });
 
+test("expandRecipe: the highest $N a recipe uses takes the rest of the line (multi-word tile labels)", () => {
+  assert.deepEqual(expandRecipe("press ${1:-MONZA}\n", ["ABU", "DHABI"]), ["press ABU DHABI"]);
+  assert.deepEqual(expandRecipe("race $1 $2\n", ["spa", "day", "dry"]), ["race spa day dry"]);
+  assert.deepEqual(expandRecipe("press LAPS\n", ["extra"]), ["press LAPS"]);
+});
+
 test("every command the driver handles is in the help, and the reverse", () => {
   const src = fs.readFileSync(DRIVER, "utf8");
   const handled = [...src.matchAll(/^\s*case "([a-z]+)":/gm)].map((m) => m[1]).sort();

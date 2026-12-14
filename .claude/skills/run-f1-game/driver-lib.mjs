@@ -71,9 +71,13 @@ export function pickControl(controls, want) {
 }
 
 /** Recipe text → command lines: comments and blanks dropped, $1..$9 replaced by args (a missing one is an error,
- *  so a recipe never presses a literal "$1"). `${1:-MONZA}` gives a default. */
+ *  so a recipe never presses a literal "$1"). `${1:-MONZA}` gives a default. The highest $N a recipe uses takes the
+ *  rest of the line, so a multi-word label needs no quotes (`run menu-race ABU DHABI`). */
 export function expandRecipe(text, args = []) {
   const out = [];
+  const used = [...String(text).matchAll(/\$\{(\d):-[^}]*\}|\$(\d)/g)].map((m) => Number(m[1] || m[2]));
+  const last = used.length ? Math.max(...used) : 0;
+  if (last && args.length > last) args = [...args.slice(0, last - 1), args.slice(last - 1).join(" ")];
   for (const raw of String(text).split("\n")) {
     const line = raw.trim();
     if (!line || line.startsWith("#")) continue;
