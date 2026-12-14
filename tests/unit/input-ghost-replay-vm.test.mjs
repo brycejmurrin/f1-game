@@ -266,6 +266,27 @@ test("recording a tape does not change the episode, and resim replays it through
   } finally { A.simTape(false); A.headless(false); A.clearInput(); }
 });
 
+test("re-sim keeps zero-duration refreshes between steps and at the end of a tape", () => {
+  const A = g.apex, G = g.G;
+  try {
+    prime(A);
+    A.setInput({ throttle: true, steer: 0.05 });
+    assert.equal(A.simTape(true).on, true);
+    A.step(1 / 60, 30);
+    A.step(0);
+    A.step(1 / 60, 30);
+    A.step(0);
+    const live = raceSnap(A, G), tape = A.simTape(false);
+    prime(A);
+    assert.equal(A.resim(tape).t, JSON.parse(live).raceT);
+    assert.equal(firstCarDiff(live, raceSnap(A, G)), null);
+    assert.deepEqual([...tape.refreshes], [30, 61]);
+    for (const refreshes of [[-1], [62], [30, 30], [61, 30], [0.5], "30"]) {
+      assert.equal(A.resim({ ...tape, refreshes }), null);
+    }
+  } finally { A.simTape(false); A.headless(false); A.clearInput(); }
+});
+
 test("a null recorded input re-sims as that null slot", () => {
   const A = g.apex, G = g.G;
   const drive = (arm) => {
@@ -280,6 +301,7 @@ test("a null recorded input re-sims as that null slot", () => {
     const taped = drive(true);
     assert.equal(firstCarDiff(plain.dig, taped.dig), null, "arming a null-input tape changed the episode");
     assert.equal(taped.tape.steps, 60);
+    assert.equal("refreshes" in taped.tape, false, "ordinary tapes retain the original shape");
     assert.ok(taped.tape.inputs.every((v) => v == null), "the tape kept the null slots");
     prime(A);
     const back = A.resim(taped.tape);

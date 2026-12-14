@@ -31,7 +31,7 @@ Use exact discovered IDs rather than guessing category names, part values, team 
 
 Use the browser-free `node tools/car/parts-ladder.mjs --json` to detect dominated parts, or `node tools/car/crest-sweep.mjs [teamId ...] --json` for legibility checks (the `apex_car_audit` wrap left 2026-11-03). Read each CLI's `--help` for the category and team filters it supports. These checks do not establish every geometry/view is visually correct.
 
-For rendered parts coverage, use `apex_job_start` with `kind:"parts_sweep"` and discovered `categories`/`team` filters; inspect the current schema and preview a dry run first. Define a small category/team/view budget before starting. Follow the returned job via `apex_job_status`; use current cancellation operation and wait for process exit if stopping early. Livery contrast is another bounded job, not a reason to run the full sweep by default. Label skipped teams, parts, views, backends and entitlement cases explicitly.
+Use `apex_job_start` with `kind:"parts_sweep"` for offline geometry and appearance comparisons. Inspect the current schema and preview the plan with `dryRun:true` and discovered `categories` and `team` filters. `livery_contrast` also runs offline. Follow started jobs via `apex_job_status` and wait for process exit after cancellation. For rendered parts coverage, use the persistent garage workflow above with a small set of categories, teams, and views. Label skipped teams, parts, views, backends and entitlement cases explicitly.
 
 Finish with evidence paths and Pass/Fail/Skip by audit/view. Use one disposable profile and preserve saved driving preferences. This workflow does not authorize persistence of a player’s design, career mutations, broad game changes, merging or deployment.
 

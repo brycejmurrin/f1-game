@@ -140,6 +140,53 @@ test("placing or resetting the touch inputs chart remeasures its CSS box at the 
   }
 });
 
+test("unchanged still inputs skip redundant paints and labels without losing samples", () => {
+  const d = fakeDom();
+  d.doc.documentElement.dataset.motion = "reduce";
+  let writes = 0;
+  d.cv.setAttribute = (k, value) => { writes++; d.cv.attrs[k] = value; };
+  d.cv.getAttribute = k => d.cv.attrs[k];
+  let color = "#ffff00";
+  const I = load({ document: d.doc, window: d.win, CvdPalette: { hex: () => color } });
+  const p = { throttleDemand: 1, gear: 4 };
+  for (let i = 0; i < 30; i++) I.frame({}, p, 100);
+  assert.equal(I.trace.count, 90);
+  assert.equal(d.calls.stroke, 1, "steady bars painted once");
+  assert.equal(writes, 1, "steady aria-label written once");
+  p.gear = 5;
+  I.frame({}, p, 100);
+  assert.equal(d.gear.textContent, "5");
+  assert.equal(writes, 2);
+  assert.equal(d.cv.attrs["aria-label"], "Inputs: throttle 100%, brake 0%, steering 0% centre, gear 5");
+  p.throttleDemand = 0.5;
+  I.frame({}, p, 100);
+  assert.equal(d.calls.stroke, 2);
+  color = "#ff0000";
+  I.frame({}, p, 100);
+  assert.equal(d.calls.stroke, 3);
+  d.win.devicePixelRatio = 1;
+  I.frame({}, p, 100);
+  assert.equal(d.calls.stroke, 4);
+  d.doc.documentElement.dataset.motion = "full";
+  I.frame({}, p, 100);
+  I.frame({}, p, 100);
+  assert.equal(d.calls.stroke, 12, "the scrolling trace still draws every tick");
+});
+
+test("a missing canvas context cannot break the HUD and later recovers", () => {
+  const d = fakeDom(), context = d.cv.getContext();
+  d.cv.getContext = () => null;
+  const I = load({ document: d.doc, window: d.win });
+  const p = { throttleDemand: 1, gear: 4 };
+  for (let i = 0; i < 3; i++) I.frame({}, p, 100);
+  assert.equal(d.root.hidden, true);
+  assert.equal(I.trace.count, 9, "recording continues even if drawing is unavailable");
+  d.cv.getContext = () => context;
+  I.frame({}, p, 100);
+  assert.equal(d.root.hidden, false);
+  assert.ok(d.calls.stroke > 0);
+});
+
 test("reduced motion draws still bars, not a scrolling trace", () => {
   const d = fakeDom();
   d.doc.documentElement.dataset.motion = "reduce";
