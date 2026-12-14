@@ -1,4 +1,4 @@
-"""Opt-in CLI discovery tests. Run from a built package. No model calls or shared installs."""
+"""Opt-in discovery and helper tests. Run from a built package. No model calls or shared installs."""
 from pathlib import Path
 import json, os, subprocess, sys, tempfile
 
@@ -27,19 +27,24 @@ def inspect(host, base):
     version = run(host, "--version").strip().splitlines()[0][:100]
     expected = {p.parent.name for p in ROOT.glob("skills/*/SKILL.md")}
     if host == "codex":
-        names = host_codex.discover(run, base, ROOT)
+        names, skills = host_codex.discover(run, base, ROOT)
     else:
         expected -= ADMIN
         run("node", ROOT / "scripts/host-skills.mjs", host, pkg)
         names = DISCOVER[host](run, pkg, home)
-    return compare(host, version, expected, names)
+        skills = {"gemini": home / ".gemini/skills", "opencode": home / ".agents/skills"}.get(host, pkg / "skills")
+    result = compare(host, version, expected, names)
+    behavior = json.loads(run("node", ROOT / "tests/behavior.mjs", skills))
+    result["behavior"] = behavior
+    result["passed"] = result["passed"] and behavior["score"] == behavior["total"] == 6
+    return result
 
 
 def compare(host, version, expected, names):
     missing, extra = sorted(expected - set(names)), sorted(set(names) - expected)
     duplicates = sorted({n for n in names if names.count(n) > 1})
     return dict(host=host, version=version, discovered=len(names), missing=missing, extra=extra,
-                duplicates=duplicates, passed=bool(expected) and not (missing or extra or duplicates))
+                duplicates=duplicates, passed=bool(expected) and not any((missing, extra, duplicates)))
 
 
 if __name__ == "__main__":

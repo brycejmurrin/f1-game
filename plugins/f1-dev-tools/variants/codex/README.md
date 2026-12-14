@@ -87,6 +87,25 @@ The portable manifest uses a single starter prompt. The generated Codex manifest
 
 The pull command accepts earlier single-string prompts and new one-element arrays. Resolve a conflict manually if the two installed manifests contain different edits to the same field or if the Codex prompt list cannot be represented as one string.
 
+## 0.9.0 behavioral checks
+
+Run `python3 tests/hosts.py` from the full package as described below. For
+one host use `python3 tests/hosts.py codex`. Each row must pass discovery
+and score 6/6. The runner invokes the actual comparison CLI from the isolated
+installation or staged skill folder, using synthetic two-frame traces.
+
+| Input | Required outcome |
+|---|---|
+| Camera moves five units after a one-unit baseline | Exit 0, maximum eye-step delta +4 |
+| Same viewport with reversed JSON field order | Exit 0, comparable |
+| Track changes or software rendering changes | Exit 2, identify only the changed field |
+| Repeated render frame or invalid eye coordinate | Exit 1, no report |
+
+Each case checks that both inputs remain unchanged. Inspect `behavior.results`
+for per-case exit codes and verdicts. Missing CLIs and malformed results fail
+the run. Discovery and execution here are deterministic checks. They cannot
+establish model selection, rendered smoothness or browser performance.
+
 ## 0.8.0 host adapters
 
 Codex keeps 32 workflows. Claude Code, Copilot CLI, Gemini CLI and OpenCode
@@ -126,7 +145,7 @@ remaining checks enumerate visible skills. These CLIs may perform startup networ
 checks. No model prompts, browser sessions or persistent plugin installs are needed.
 
 Exit zero requires all selected hosts to discover exactly their expected F1 names
-once. Check versions and CLI output formats on failure. Discovery alone does not
+once and pass the behavioral cases above. Check versions and CLI output formats on failure. Discovery alone does not
 verify instruction selection, service access, privacy settings or gameplay.
 For actual project work verify tool attachment and host-specific permissions
 separately. CLI results do not cover IDE extensions.

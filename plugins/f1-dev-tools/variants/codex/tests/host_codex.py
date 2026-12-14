@@ -16,7 +16,8 @@ def discover(run, base, root):
     install = json.loads(run("codex", "plugin", "add", "f1-dev-tools@f1-eval", "--json"))
     if install["version"] != json.loads((root / "plugin.json").read_text())["version"]:
         raise ValueError("wrong release")
-    return json.loads(run(sys.executable, Path(__file__).resolve()))
+    names = json.loads(run(sys.executable, Path(__file__).resolve()))
+    return names, Path(install["installedPath"]) / "skills"
 
 
 def codex_skills():

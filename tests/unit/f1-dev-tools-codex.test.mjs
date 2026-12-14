@@ -433,3 +433,11 @@ test("host adapters export only game workflows and preserve local links", async 
     }
   }
 });
+
+test("built helper scores every comparison case including reordered metadata", async () => {
+  const { evaluate } = await import(pathToFileURL(path.join(out, "tests", "behavior.mjs")).href);
+  const report = evaluate(path.join(out, "skills"), mkTmpDir("comparison-score-"));
+  assert.equal(report.total, 6);
+  assert.deepEqual(report.results.filter(row => !row.passed), []);
+  assert.equal(report.score, report.total);
+});
