@@ -15,12 +15,14 @@
 //   node tools/ui/audit-summary.mjs                                # artifacts/layout-audit: totals, top 12 cells, rollup
 //   node tools/ui/audit-summary.mjs --top 30 --screen settings --viewport iphone
 //   node tools/ui/audit-summary.mjs --cell title@ios-iphone-portrait    # that one cell's findings, capped, repeats counted
+//   node tools/ui/audit-summary.mjs --cell title@ios-iphone-portrait~light  # light theme; bare viewport is dark
 //   node tools/ui/audit-summary.mjs some/other/dir --json          # another folder or an audit.json; one JSON object
 //
 // It uses layout-audit's own definitions: "bad" = clipped, offscreen, document x-overflow, errors, tiny taps, under the
 // hardware inset or starved; a SKIPPED cell is counted apart (nothing was measured, so it is neither a pass nor a finding);
 // deepScroll is amber and tallied apart from the red count. Exit 0 always for a readable file (the verdict is in the
 // text), 2 for a bad argument or a missing file.
+import { themeTag, rowTheme } from "./theme-axis.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { isMain } from "../lib/is-main.mjs";
@@ -57,10 +59,13 @@ export function findingHead(f, w = 90) {
   return squash(parts.length ? parts.join(" ") : JSON.stringify(f), w);
 }
 
+const viewportLabel = (r) => r.viewport + themeTag(rowTheme(r));
+
 function cellLine(c) {
+  if (c.skipped) return `${c.screen} @ ${viewportLabel(c)}: SKIPPED: ${squash(c.skipped, 120)}`;
   const bits = [...HARD, ...SOFT].filter((k) => n(c[k])).map((k) => `${LABEL[k]} ${n(c[k])}`);
   if (c.docOverflowX) bits.push("xOverflow");
-  return `${c.screen} @ ${c.viewport}: ${bits.join(" ") || "clean"}`;
+  return `${c.screen} @ ${viewportLabel(c)}: ${bits.join(" ") || "clean"}`;
 }
 
 /**
@@ -70,10 +75,10 @@ function cellLine(c) {
 export function summarize(audit, { top = 12, screen, viewport, cell } = {}) {
   const all = Array.isArray(audit.rows) ? audit.rows : [];
   if (cell) {
-    const [s, v] = String(cell).split("@");
-    const c = all.find((r) => r.screen === s && r.viewport === v);
+    const c = all.find((r) => `${r.screen}@${viewportLabel(r)}` === cell);
     if (!c) return { lines: [`NOCELL ${cell} (not in this audit; ${all.length} cells)`], data: null };
-    const lines = [`CELL ${cellLine(c)}${c.skipped ? ` SKIPPED: ${squash(c.skipped, 120)}` : ""}`];
+    const lines = [`CELL ${cellLine(c)}`];
+    if (c.skipped) return { lines, data: c };
     for (const k of [...HARD, ...SOFT]) {
       const a = c[k];
       if (!n(a)) continue;
@@ -92,7 +97,7 @@ export function summarize(audit, { top = 12, screen, viewport, cell } = {}) {
     if (c.docOverflowX) lines.push("  document overflows horizontally");
     return { lines, data: c };
   }
-  const rows = all.filter((r) => (!screen || String(r.screen).includes(screen)) && (!viewport || String(r.viewport).includes(viewport)));
+  const rows = all.filter((r) => (!screen || String(r.screen).includes(screen)) && (!viewport || viewportLabel(r).includes(viewport)));
   const skipped = rows.filter((r) => r.skipped);
   const bad = rows.filter(isBad);
   const deep = rows.filter((r) => !r.skipped && n(r.deepScroll));
@@ -105,7 +110,7 @@ export function summarize(audit, { top = 12, screen, viewport, cell } = {}) {
   if (totals.length || xo) lines.push(`TOTALS ${totals.map(([k, v]) => `${LABEL[k]} ${v}`).join(" ")}${xo ? ` xOverflowCells ${xo}` : ""}`);
   if (skipped.length) {
     lines.push(`SKIPPED ${skipped.length} (nothing measured: re-run each alone, not a finding)`);
-    for (const r of skipped.slice(0, 3)) lines.push(`  ${r.screen} @ ${r.viewport}: ${squash(r.skipped, 100)}`);
+    for (const r of skipped.slice(0, 3)) lines.push(`  ${r.screen} @ ${viewportLabel(r)}: ${squash(r.skipped, 100)}`);
     if (skipped.length > 3) lines.push(`  … ${skipped.length - 3} more`);
   }
   const worst = rows.filter((r) => severity(r) > 0).sort((a, b) => severity(b) - severity(a) || String(a.screen).localeCompare(String(b.screen))).slice(0, top);
@@ -121,7 +126,7 @@ export function summarize(audit, { top = 12, screen, viewport, cell } = {}) {
   const roll = Object.entries(per).sort((a, b) => b[1] - a[1]);
   if (roll.length) lines.push(`BYSCREEN ${roll.slice(0, 12).map(([s, c]) => `${s} ${c}`).join(", ")}${roll.length > 12 ? `, … ${roll.length - 12} more` : ""}`);
   if (!bad.length && rows.length && !skipped.length) lines.push("CLEAN no cell has a red finding");
-  return { lines, data: { cells: rows.length, bad: bad.length, skipped: skipped.length, deepScroll: deep.length, totals: Object.fromEntries(totals), worst: worst.map((r) => ({ screen: r.screen, viewport: r.viewport, severity: severity(r) })) } };
+  return { lines, data: { cells: rows.length, bad: bad.length, skipped: skipped.length, deepScroll: deep.length, totals: Object.fromEntries(totals), worst: worst.map((r) => ({ screen: r.screen, viewport: r.viewport, theme: rowTheme(r), severity: severity(r) })) } };
 }
 
 /** audit.json from a file, or a directory that holds one. */

@@ -200,6 +200,18 @@ test("script edge evidence follows edits, keeps ambiguous providers visible and 
   w(manifest, catalog(b));
   assert.deepEqual((await page()).rows, afterEdit.rows, "the next query starts a clean graph worker");
 
+  // A late writer is evidence, never a guaranteed load-time provider.
+  w(deferred, "function install() { window.LateApi = {}; }\n");
+  w(reader, "const hasApi = typeof LateApi !== 'undefined', missing = typeof AbsentApi;\n");
+  const guarded = await page({ kind: "guarded" });
+  const late = guarded.rows.find(row => row.global === "LateApi");
+  assert.deepEqual(late.candidates, [deferred]);
+  assert.equal(late.reason, "call-time-providers");
+  assert.equal(late.provider, undefined);
+  assert.equal(guarded.rows.find(row => row.global === "AbsentApi").reason, "no-eval-provider");
+  const readers = await page({ file: deferred, direction: "dependents", kind: "guarded" });
+  assert.deepEqual(readers.rows, [late]);
+
   fs.unlinkSync(path.join(dir, reader));
   const partial = await page();
   assert.equal(partial.scanErrorCount, 1);

@@ -226,3 +226,25 @@ test("rAF hitch sampler keeps the worst windows when more hitches than the cap o
   assert.deepEqual(r.windows.map(w => w.durationMs), [400, 60]);
   assert.equal(r.hitches, 5);
 });
+
+test("CPU hitch caps rank exact deltas before rounding and keep the earliest exact tie", () => {
+  const profile = {
+    nodes: ["early", "worst", "tied"].map((functionName, id) => ({ id: id + 1, callFrame: { functionName } })),
+    samples: [1, 2, 3], timeDeltas: [60100, 60400, 60400],
+  };
+  const { windows, scannedSamples } = hitchWindowsFromCpuProfile(profile, { maxWindows: 1 });
+  assert.equal(scannedSamples, 3);
+  assert.deepEqual(windows.map(w => [w.functionName, w.startMs, w.durationMs]), [["worst", 60, 60]]);
+});
+
+test("rAF hitch caps rank raw frame gaps before rounding to tenths", async () => {
+  const queue = [];
+  const sandbox = { performance: { now: () => 0 }, requestAnimationFrame: fn => queue.push(fn) };
+  const done = vm.runInNewContext(hitchSamplerExpression({ durationMs: 100, maxWindows: 1 }), sandbox, { filename: absSrc("tools/mcp/js-debugger-trace.mjs") });
+  queue.shift()(60.01);
+  queue.shift()(120.05);
+  const result = await done;
+  assert.equal(result.hitches, 2);
+  assert.equal(result.windows[0].t, 120);
+  assert.equal(result.windows[0].durationMs, 60);
+});

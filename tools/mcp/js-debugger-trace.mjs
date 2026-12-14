@@ -294,8 +294,7 @@ export function summarizeCpuProfile(profile, { top = 20 } = {}) {
 }
 
 /**
- * Hitch windows from a CPU profile: contiguous stretches where a single sample's timeDelta
- * (or a run of deltas attributed to the same top frame) exceeds thresholdMs.
+ * Rank individual CPU sample gaps at or above thresholdMs, keeping the earliest exact ties.
  * @param {object} profile
  * @param {{ thresholdMs?: number, maxWindows?: number }} [opts]
  */
@@ -304,24 +303,31 @@ export function hitchWindowsFromCpuProfile(profile, { thresholdMs = 50, maxWindo
   const byId = new Map(profile.nodes.map(n => [n.id, n]));
   const deltas = profile.timeDeltas || [];
   const thresholdUs = thresholdMs * 1000;
-  const windows = [];
+  const worst = [];
   let tUs = 0;
   for (let i = 0; i < profile.samples.length; i++) {
     const dt = deltas[i] || 0;
     const startUs = tUs;
     tUs += dt;
     if (dt < thresholdUs) continue;
-    const n = byId.get(profile.samples[i]);
-    windows.push({
+    // maxWindows is at most 50. Keep raw microseconds and format only the retained frames.
+    let pos = worst.length;
+    while (pos && worst[pos - 1].dt < dt) pos--;
+    if (pos >= maxWindows) continue;
+    if (worst.length === maxWindows) worst.pop();
+    worst.splice(pos, 0, { startUs, dt, id: profile.samples[i] });
+  }
+  const windows = worst.map(({ startUs, dt, id }) => {
+    const n = byId.get(id);
+    return {
       startMs: Math.round(startUs / 1000),
       durationMs: Math.round(dt / 1000),
       top: callKey(n?.callFrame),
       url: shortUrl(n?.callFrame?.url),
       functionName: clip(n?.callFrame?.functionName || "(anon)", 120),
-    });
-  }
-  windows.sort((a, b) => b.durationMs - a.durationMs);
-  return { windows: windows.slice(0, maxWindows), thresholdMs, scannedSamples: profile.samples.length };
+    };
+  });
+  return { windows, thresholdMs, scannedSamples: profile.samples.length };
 }
 
 /**
@@ -368,11 +374,15 @@ export function hitchSamplerExpression({ durationMs = 2000, thresholdMs = 50, ma
       var dt=t-last; last=t;
       if(dt>=thr){
         hitches++;
-        wins.push({t:Math.round(t), durationMs:+dt.toFixed(1), sinceStartMs:Math.round(t-(end-${ms}))});
+        wins.push({t:Math.round(t), durationMs:dt, sinceStartMs:Math.round(t-(end-${ms}))});
         if(wins.length>cap){ wins.sort(function(a,b){return b.durationMs-a.durationMs}); wins.length=cap; }
       }
       if(t<end) requestAnimationFrame(tick);
-      else resolve({ok:true, durationMs:${ms}, thresholdMs:thr, frames:frames, hitches:hitches, windows:wins.sort(function(a,b){return b.durationMs-a.durationMs}).slice(0,cap)});
+      else {
+        wins.sort(function(a,b){return b.durationMs-a.durationMs});
+        wins.forEach(function(w){w.durationMs=+w.durationMs.toFixed(1)});
+        resolve({ok:true, durationMs:${ms}, thresholdMs:thr, frames:frames, hitches:hitches, windows:wins});
+      }
     }
     requestAnimationFrame(tick);
   }))()`;
