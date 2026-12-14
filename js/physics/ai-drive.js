@@ -1052,19 +1052,20 @@ const AiDrive = (function () {
   // is the floor, so a caller below it can skip the bag (game.js). Both bags
   // are pooled (audit4 F2): sbsArgs fills the caller's, _ccBag the concede's.
   const SBS_COMMIT_MIN = 1.15;
-  const _sbsBag = { street: false, traits: null, vTop: 0.5, other: null, ourVmax: 0.5, ourPace: 0.5, otherVmax: 0.5, otherPace: 0.5 };
+  // Only the human flag matters. Keeping the other car here can retain it across races without another duel.
+  const _sbsBag = { street: false, traits: null, vTop: 0.5, other: { human: false }, ourVmax: 0.5, ourPace: 0.5, otherVmax: 0.5, otherPace: 0.5 };
   function sbsArgs(street, traits, vTop, other, ourVmax, ourPace, otherVmax, otherPace) {
     const b = _sbsBag;
-    b.street = street; b.traits = traits; b.vTop = vTop; b.other = other;
+    b.street = street; b.traits = traits; b.vTop = vTop; b.other.human = !!other?.human;
     b.ourVmax = ourVmax; b.ourPace = ourPace; b.otherVmax = otherVmax; b.otherPace = otherPace;
     return b;
   }
-  const _ccBag = { street: false, traits: null, vTop: 0.5, ourVmax: 0.5, ourPace: 0.5, chaserVmax: 0.5, chaserPace: 0.5, other: null };
+  const _ccBag = { traits: null, vTop: 0.5, ourVmax: 0.5, ourPace: 0.5, chaserVmax: 0.5, chaserPace: 0.5 };
   function sbsConcedes(ctx) {
-    if (!ctx || ctx.street) return false;
+    if (!ctx || ctx.street || ctx.other?.human) return false;
     const b = _ccBag;
     b.traits = ctx.traits; b.vTop = ctx.vTop; b.ourVmax = ctx.ourVmax; b.ourPace = ctx.ourPace;
-    b.chaserVmax = ctx.otherVmax; b.chaserPace = ctx.otherPace; b.other = ctx.other;
+    b.chaserVmax = ctx.otherVmax; b.chaserPace = ctx.otherPace;
     return coverConcede(b) >= 0.70;
   }
   // The side-by-side commit time and ease from ONE sbsConcedes.
