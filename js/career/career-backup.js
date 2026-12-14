@@ -892,7 +892,7 @@ const CareerBackup = (function () {
     // Two valid histories can exceed the byte budget when combined. Check the
     // cleaned local input AND the union before any slot/selection/extra writes;
     // raw local prototype keys must not disappear inside Object.assign first.
-    let mergedDaily = null, localDailyBad = null;
+    let mergedDaily = null, localDailyBad = null, joinedStreak = 0;
     if (s && typeof s.write === "function" && envelope.daily != null
         && o.includeExtras !== false && o.includeProgressExtras !== false) {
       const rawLocal = s.get("daily.v1", null);
@@ -909,6 +909,8 @@ const CareerBackup = (function () {
       const merged = cleanExtra("daily", merge().mergeDaily(local.value, incoming.value));
       if (!merged.ok) return merged;
       mergedDaily = merged.value;
+      const count = mergedDaily.streak?.count;
+      if (count > (local.value.streak?.count || 0) && count > (incoming.value.streak?.count || 0)) joinedStreak = count;
     }
     if (mode === DRY) return { ok: true, plan };
 
@@ -977,16 +979,24 @@ const CareerBackup = (function () {
         // load (and possibly migrate) what the import meant to replace (#7309).
         seasonWritten = !!result && result.ok !== false;
       }
-      const badges = extra("badges");
-      if (badges) recordWrite("badges", s.write("badges", merge().mergeBadges(s.get("badges", null), badges)));
+      let badges = extra("badges");
       if (mergedDaily && progressExtras) {
         const daily = recordWrite("daily.v1", s.write("daily.v1", mergedDaily));
+        // Joining two shorter runs can earn DAILY DEVOTION here. A later lap
+        // may start a new streak, so include the award in the tracked badge write.
+        if (daily && daily.ok !== false && joinedStreak && typeof Badges !== "undefined") {
+          for (const id of Badges.forStreak(joinedStreak)) {
+            if (!badges) badges = { v: 1, got: {} };
+            if (!badges.got[id]) badges.got[id] = Date.now();
+          }
+        }
         // Reported only once it was replaced, after the slot rows (#11820 review).
         if (localDailyBad && daily && daily.ok !== false) {
           issues.push({ key: "daily.v1", reason: localDailyBad, rejected: false });
           log("warn", "career backup: local daily.v1 replaced (" + localDailyBad + ")");
         }
       }
+      if (badges) recordWrite("badges", s.write("badges", merge().mergeBadges(s.get("badges", null), badges)));
       const records = extra("records");
       if (records) recordWrite("records", s.write("records", merge().mergeRecords(s.get("records", null), records)));
       // Identity is embedded in each slot above. Global GP garage keys are never replaced by career import.
