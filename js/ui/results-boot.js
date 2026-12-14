@@ -75,19 +75,21 @@ function create(G) {
   // Prefetch at boot (sync create): startRace awaits ensureLoaded; menu taps
   // usually hit a warm bundle.
   ensureSheet();
-  function wrap(name, ready = readyReal) {
+  // A cold call replays when its own bundle lands, else logs.
+  function wrap(name, ready = readyReal, ensure = ensureSheet) {
     return (...args) => {
       const r = ready();
       if (r) return r[name](...args);
-      ensureSheet().then((ok) => { const impl = ok && ready(); if (impl) impl[name](...args); });
+      ensure().then(() => { const f = /** @type {any} */ (ready()); if (f) f[name](...args); else Log.warn("ui", name + " dropped"); });
     };
   }
+  const q = (name) => wrap(name, readyQuali, ensureQuali);
   return {
     buildResults: wrap("buildResults"),
     buildTTResults: wrap("buildTTResults"),
     buildStandings: wrap("buildStandings"),
     buildChampion: wrap("buildChampion"),
-    quali: { build: wrap("build", readyQuali), open: wrap("open", readyQuali), close: wrap("close", readyQuali) },
+    quali: { build: q("build"), open: q("open"), close: q("close") },
   };
 }
 
