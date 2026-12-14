@@ -69,6 +69,16 @@ const TitleMenu = (function () {
     shortcut(utilities, "mb-saves", "SAVES & DATA", "files");
   }
 
+  /** The LEARN door's owner API (#11854): open Learn on `lesson` with one tap of #mb-learn. False while the door
+   *  is missing or hidden, so a caller waiting for the title can retry. */
+  function openLesson(lesson) {
+    const door = typeof document !== "undefined" ? document.getElementById("mb-learn") : null;
+    if (!door || door.hidden) return false;
+    door.dataset.openLesson = lesson;
+    door.click();
+    return true;
+  }
+
   /** After a mid-race graphics reset, play doors can be orphaned outside their row. */
   function repairDestinations(doc) {
     const menu = doc && doc.getElementById("menu-buttons");
@@ -472,6 +482,6 @@ const TitleMenu = (function () {
     return { refresh };
   }
 
-  return { create, organize, repairDestinations, replayBootTap, wireEarly, CORE_PLAY_DOORS, EARLY_DOORS };
+  return { create, organize, openLesson, repairDestinations, replayBootTap, wireEarly, CORE_PLAY_DOORS, EARLY_DOORS };
 })();
 Object.freeze(TitleMenu);

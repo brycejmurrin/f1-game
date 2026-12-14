@@ -656,3 +656,19 @@ test("the shell ships #mb-learn once inside #menu-explore, and the groups cover 
   for (const id of ["mb-visual", "mb-saves"]) assert.ok(grouped.has(id), id + " is in DESTINATION_GROUPS");
   for (const id of doors) assert.ok(grouped.has(id), id + " is a .bigbtn in #menu-buttons outside every DESTINATION_GROUPS row");
 });
+
+test("TitleMenu.openLesson taps the shell's LEARN door with the lesson, and refuses a hidden or missing door (#11854)", () => {
+  const door = { hidden: false, dataset: {}, clicks: 0, click() { this.clicks++; } };
+  const doc = { getElementById: (id) => (id === "mb-learn" ? door : null) };
+  const ctx = vm.createContext({ document: doc });
+  vm.runInContext(read("js/ui/title-menu.js"), ctx, { filename: absSrc("js/ui/title-menu.js") });
+  const openLesson = vm.runInContext("TitleMenu.openLesson", ctx);
+  assert.equal(openLesson("thumbs"), true);
+  assert.equal(door.dataset.openLesson, "thumbs");
+  assert.equal(door.clicks, 1);
+  door.hidden = true;
+  assert.equal(openLesson("aero"), false, "a hidden door is not tapped");
+  assert.equal(door.clicks, 1);
+  doc.getElementById = () => null;
+  assert.equal(openLesson("aero"), false, "a missing door is not tapped");
+});
