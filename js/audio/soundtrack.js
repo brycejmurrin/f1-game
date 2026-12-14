@@ -126,7 +126,7 @@ var GameAudioSoundtrack = (function () {
     // advanced the playlist, and a failed fetch/decode (an upload in a format
     // decodeAudioData refuses, a 404, offline) never made one: silence, with
     // the UI naming the dead track. Skip it; a whole list that fails stops.
-    let _musicFails = 0;
+    let _musicFails = 0, failureGeneration = 0;
     // True from "every eligible track failed" until something plays or music is switched: the panel's readout (#5584).
     let listFailed = false;
     function trackHealth(state, reason) {
@@ -136,6 +136,9 @@ var GameAudioSoundtrack = (function () {
     function musicLoadFailed(token, reason) {
       if (!musicOn || token !== musicToken) return;   // superseded: not ours to skip
       trackHealth("failed", reason || "Could not load or decode this audio file.");
+      // Only automatic skips share a failure count. A manual retry can revisit
+      // the same broken song before the next one has even started.
+      if (failureGeneration !== actionGeneration) { failureGeneration = actionGeneration; _musicFails = 0; }
       // Capped at the ELIGIBLE count: nextTrack only cycles the selected source,
       // so a PLAYLIST.length cap re-fetched one dead upload up to that many times.
       if (++_musicFails >= Math.max(1, eligibleCount())) { _musicFails = 0; stopInternal(); listFailed = true; return; }
