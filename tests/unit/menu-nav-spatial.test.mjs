@@ -137,6 +137,29 @@ test("spatial entry uses the selected listbox stop; synthetic vertical keys leav
   below.focus(); key("End", true); assert.equal(dom.document.activeElement, selected);
 });
 
+test("pane Home and End skip inert controls and the contents of closed folds", () => {
+  const dom = makeDom({ readyState: "loading" });
+  const layer = dom.byId("pmsettings"), pane = dom.makeElement("div");
+  pane.className = "pane"; pane.scrollHeight = 400; pane._client = 100;
+  layer.appendChild(pane);
+  const inert = dom.makeElement("div"), fold = dom.makeElement("details");
+  const blocked = dom.makeElement("button", "blocked"), folded = dom.makeElement("button", "folded");
+  const first = dom.makeElement("button", "first"), last = dom.makeElement("button", "last");
+  inert.setAttribute("inert", "");
+  inert.appendChild(blocked); fold.appendChild(folded);
+  pane.append(inert, first, last, fold);
+  // Inert controls still pass checkVisibility. On older engines the closed fold
+  // can keep layout boxes, so shown() alone cannot identify usable controls.
+  blocked.checkVisibility = () => true;
+  blocked.focus = folded.focus = () => {};
+  const nav = loadMenuNav({ document: dom.document, layer });
+  const press = key => nav.onKeyDown({ key, preventDefault() {} });
+  last.focus(); press("Home");
+  assert.equal(dom.document.activeElement.id, "first");
+  first.focus(); press("End");
+  assert.equal(dom.document.activeElement.id, "last");
+});
+
 for (const horizontal of [true, false]) for (const zoom of [0.4, 1, 2]) {
   test(`page keys carry focus through a ${horizontal ? "horizontal strip" : "vertical pane"} at ${zoom} scale`, () => {
     const dom = makeDom({ readyState: "loading" });
