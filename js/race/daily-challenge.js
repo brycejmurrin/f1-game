@@ -120,6 +120,14 @@ const DailyChallenge = (function () {
     if (!d.streak.last || day > d.streak.last || d.streak.last > soon) {
       d.streak.count = d.streak.last === prevDay(day) ? d.streak.count + 1 : 1;
       d.streak.last = day;
+    } else if (day < d.streak.last && Date.parse(d.streak.last) - Date.parse(day) === d.streak.count * 86400000) {
+      // Another tab filled the gap just before the current run. Date-only keys
+      // parse at UTC midnight, so a local daylight-saving change costs one day.
+      let prior = day;
+      do {
+        d.streak.count++;
+        prior = prevDay(prior);
+      } while (Number.isInteger(d.days[prior]?.laps) && d.days[prior].laps > 0);
     }
     // Write-only history: a window, counted from the earlier of day and newest so a clock set back or ahead
     // deletes no real day (#5943).
