@@ -1953,9 +1953,12 @@ test("a repeated same-epoch MODEL forces no further full strategy rebroadcast (#
   for (let i = 1; i <= 100; i++) { wall += 600; a.deliver("model", model); hn.tick(10_000 + i * 5); }
   assert.equal(strategySends(b.sent), 0, "same epoch: no rebroadcast");
   assert.equal(a.sent.filter((e) => e.t === "model" && e.d.ack).length, 101, "each MODEL under the rate is still acked");
-  // A NEW epoch is a new race for that receiver: it is owed the full state once more.
+  // A NEW epoch is a new race for that receiver: it is owed the full state once more — that receiver
+  // only, never the other guests (#11832 A1).
+  a.sent.length = 0;
   wall += 600; a.deliver("model", { ...model, epoch: "a2" }); hn.tick(10_600);
-  assert.equal(strategySends(b.sent), burst, "a new epoch resends the field once");
+  assert.equal(strategySends(b.sent), 0, "another guest's new epoch re-sends nothing to b");
+  assert.ok(strategySends(a.sent) >= 2, "a new epoch resends the field once, to its own guest");
   hn.stop();
 });
 

@@ -2158,15 +2158,15 @@ const NetLobby = (function () {
 
     // Abandoning the lobby must tear the half-built connection down, or a
     // stale RTCPeerConnection sits there gathering candidates forever.
+    // Shared with the empty-room BACK (#11832 A3); quali flags drop BEFORE teardown() (its onClose reads friendQualifying).
+    function dropQualiFlags() { friendQualifying = false; qualiAborted = false; }
+    function resetSeat() { _peers.clear(); _ready.clear(); selfReady = false; clashClear(); myRank = Infinity; restoreOwnRules(); }
     function cancel() {
-      friendQualifying = false; qualiAborted = false;
-      stopScan();
+      dropQualiFlags(); stopScan();
       stopCodeWait();
       codeReopen = null; codeParked = null;
       clearTimeout(codeReopenTimer); codeReopenTimer = null;
-      teardown();
-      role = null;
-      _peers.clear(); _ready.clear(); selfReady = false; clashClear(); myRank = Infinity; restoreOwnRules();
+      teardown(); role = null; resetSeat();
       // THE ROOM FLAG DIES WITH THE ROOM: only a race start cleared netRoom, so after CLOSE a solo START re-showed this dialog.
       if (rs().setNetRoom) rs().setNetRoom(false);
       close();
@@ -2269,9 +2269,9 @@ const NetLobby = (function () {
       }
       if (backBtn) backBtn.onclick = () => {
         if (transports.size > 0) { backToRoom(); return; }
-        invalidateOperations(); stopScan(); stopCodeWait();
+        invalidateOperations(); dropQualiFlags(); stopScan(); stopCodeWait();
         codeReopen = null; codeParked = null;
-        teardown(); role = null; resetSteps();
+        teardown(); role = null; resetSeat(); resetSteps();
         // An emptied room's INVITE ANOTHER hid the JOIN routes and left the
         // room flag up; with nobody connected the pick is a fresh start, as open().
         if (rs().setNetRoom) rs().setNetRoom(false);
@@ -2356,7 +2356,7 @@ const NetLobby = (function () {
       qualifying: () => friendQualifying, screenOpen: () => !!(els().screen && !els().screen.hidden), // update door (#9174)
       roomState: () => ({
         open: !!(els().roomStep && !els().roomStep.hidden),
-        role, selfReady, peerReady: peersReady(), peer: firstPeer(),
+        role, selfReady, qualiAborted, peerReady: peersReady(), peer: firstPeer(),
         peers: [..._peers.values()],
       }),
       localProfile, modsFromProfile, setTransportFactory,
