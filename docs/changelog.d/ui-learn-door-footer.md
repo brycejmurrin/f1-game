@@ -1,1 +1,0 @@
-Fixed: the Learn lesson index keeps Button Trainer and Racing Lines fully visible above BACK on desktop and phone portrait.
