@@ -328,6 +328,8 @@
     "tests/unit/circuit-meta.test.mjs",
     "// #11806: Okayama/Qatar/Zolder scenery dead code stays gone (track-build-vm, ~3 s).",
     "tests/unit/circuit-scenery-dead-1214.test.mjs",
+    "// #11805: Shanghai start-straight props via sl(), one Imola lamp run, one Silverstone lamp at 0.03. 3 VM builds.",
+    "tests/unit/circuit-scenery-hunt-1214.test.mjs",
     "tests/unit/circuit-scope.test.mjs",
     "// ...and the same question one level down: a def may name a tree species or",
     "// a grandstand livery the engine has no entry for, and every lookup has a",
