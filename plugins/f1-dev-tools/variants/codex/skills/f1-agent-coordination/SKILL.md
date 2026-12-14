@@ -13,37 +13,11 @@ description: "Use when setting up brycejmurrin/f1-game to work with agents, dele
 
 Run a Codex orchestration cycle through [F1 orchestrator](../f1-orchestrator/SKILL.md). The repository's own home for native Codex delegation is `.claude/skills/dispatcher/references/other-hosts.md` §Native Codex delegation; the shared job, result and hold rules live in `.claude/skills/check-changes/references/triage.md` and `.claude/skills/steward/references/lease.md`. Where this plugin and the checkout differ, the checkout wins.
 
-## Choose the host before startup
-
-Start with the actual task and the capabilities exposed in this session. For Codex-native delegation, job follow-up or a handoff, read [Codex workflows](references/codex-workflows.md) first. Native children share the parent's task and usually its filesystem; they are not independent Codex Cloud, Claude Code or Cursor sessions. A repository persona can supply a bounded brief, but its Claude frontmatter does not enforce Codex permissions, tools, model or lifetime.
-
-Use native collaboration when delegation is requested or required by the applicable workflow. Discover its actual spawn, message, follow-up, status, wait and interrupt schemas before acting; native tools may be exposed outside the connector registry. Do not invent a subscription, timer or provider session API. A native-agent task does not require a game browser, local Codex CLI, provider API key or a new MCP server.
-
-For Cursor Cloud, Grok Cloud, or Claude Code Cloud account and transcript
-reads, follow [Cloud harness and catalog checks](../f1-dev-tools/references/cloud-harness.md).
-For an independent external session, use the provider route below and [transport adapters](references/transports.md). Verify that the authenticated service exists before promising a launch or delivery. Keep native child IDs, provider session IDs and runner IDs distinct. A configured or advertised capability still needs an appropriate successful live call before it is called verified.
-
-## Apex Cloud route
-
-Use the attached F1 Cloud MCP 1.19 App and follow [hosted readiness](../f1-dev-tools/references/environment.md#hosted-readiness) for endpoint identity, Cloud configuration, and worker ownership. Use the verified checkout for CLI fallbacks. Run setup only when a required local dependency is missing. Keep browser ownership with the parent and apply the checkout's browser locking rules.
-
-When an F1 MCP call fails, apply [MCP recovery](../f1-dev-tools/references/recovery.md) before retrying. A native child sends the parent a bounded failure receipt for browser or gateway lifecycle issues. The parent handles recovery and can keep unrelated reads moving.
-
-An agent/setup request is about the development environment; do not start fixing gameplay bugs. Apply the Cloud MCP checks when the task needs that workspace or browser. Native delegation alone follows the host route above.
-
-## Choose and verify the route
-
-1. Inspect the tools exposed in this session. Repository `.mcp.json`, installed skills and plugin manifests describe configuration, not active connections. A tool-name snapshot contains names only, never descriptions or credentials.
-2. Run `node <plugin-root>/scripts/agent-readiness.mjs --catalog <fresh-host-tools.json>` when local execution is available. Include native collaboration names discovered outside the connector registry. The report checks GitHub issue/PR/comment, label and handoff tool exposure. Provider read adapters are listed separately from independent launch transports. No snapshot means UNKNOWN, not unavailable. This report detects names; its `AVAILABLE_NEEDS_LIVE_TEST` is not a verified service result.
-3. Native team: use exposed spawn, message, follow-up, status, wait and interrupt controls. On the current hosted Codex surface these are `collaboration.spawn_agent`, `send_message`, `followup_task`, `list_agents`, `wait_agent`, and `interrupt_agent`. Use these as direct host calls, outside code-mode orchestration. Inspect the live schema before calling; other hosts use different names. For setup verification, assign one read-only child the exact checkout, SHA and role card. Require an explicit working directory for every source command and a READY receipt with verified root, SHA and status. Send an idle nonce follow-up and verify the exact reply. Report the observed worker limit rather than promising a fixed global limit.
-4. Cross-session coordination: read `.claude/skills/dispatcher/SKILL.md` and `.claude/skills/steward/SKILL.md` from the
-   intended checkout. Issues carry briefs, the PR Plan and Hand-off carry ownership, and labels signal state. Read actor
-   evidence before relying on an approval or a release. Use the repository’s guarded helpers for adoption and Plan or Hand-off updates. Use the connected GitHub MCP for authorized comments and PR or label transitions according to the host’s steward rules. A claim comment records the session identity without proving provider launch.
-5. Independent external launches: discover a provider-specific authenticated service before attempting launch or follow-up. A GitHub comment does not create or wake an agent. Native children do not become independent Codex Cloud tasks. General ChatGPT chats are not addressable agent sessions. Report a missing connection explicitly, and never pretend that changing a manifest or installing a skill supplies it.
+Before assigning work, verify the host, tools, permissions, checkout and browser owner. [Choose the host](references/host-selection.md)
 
 ## Delegate safely and finish the work
 
-Start with [when to delegate and which role to use](references/codex-workflows.md#decide-whether-to-delegate). The same guide supplies a launch brief, evidence format, and [worker pool loop](references/codex-workflows.md#run-the-worker-pool) for launching, observing, refilling, and recovering native assignments.
+Start with [when to delegate and which role to use — decide whether to delegate](references/codex-workflows.md). The same guide supplies a launch brief, evidence format, and [worker pool loop — run the worker pool](references/codex-workflows.md) for launching, observing, refilling, and recovering native assignments.
 
 Read the checkout’s `AGENTS.md`, dispatcher, steward and applicable subsystem skill before project edits. Check path ownership and active PRs using the connector when shell authentication fails. Keep one parent responsible for integration and acceptance, and one editing owner per path. Give each worker a bounded objective, explicit owned and forbidden paths, source/cwd, applicable policy, acceptance checks, expected evidence and a hand-back format. For read-only work, state the report path if a file write is allowed. These workers share the host filesystem unless an actual separate worktree was created; do not assume isolation or silently switch checkouts.
 
