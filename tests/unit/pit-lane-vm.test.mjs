@@ -181,6 +181,36 @@ function drive(a, seconds, x) {
   a.clearInput();
 }
 
+test("a player past the box centre still gets stop guidance throughout the service window", async () => {
+  const a = await fresh();
+  const { player: car, track, pits, cars } = g.G;
+  const box = track.pit.sIn + pits.boxThroughFor(car);
+  const place = (offset) => {
+    const s = (box + offset) % track.total;
+    a.jump(s / track.total, 0, pits.laneCentre(8, track.pit.side, s));
+    car.pitState = "lane";
+    pits.arm(car, true);
+    assert.ok(pits.boxSquare(car));
+  };
+  place(2 * pits.boxTol + 1);
+  assert.equal(pits.cue(car).phase, "missed");
+  pits.update(car, 1 / 60);
+  assert.equal(car.pitState, "lane");
+
+  place(2 * pits.boxTol - 0.2);
+  const mate = cars.find(o => o !== car && o.team === car.team);
+  const { pitState, retired } = mate;
+  try {
+    mate.pitState = "box"; mate.retired = false;
+    assert.equal(pits.cue(car).text, "BOX OCCUPIED · WAIT");
+    pits.update(car, 1 / 60);
+    assert.equal(car.pitState, "lane");
+  } finally { mate.pitState = pitState; mate.retired = retired; }
+  assert.equal(pits.cue(car).text, "STOP HERE");
+  pits.update(car, 1 / 60);
+  assert.equal(car.pitState, "box");
+});
+
 test("a car on the racing surface never commits — not from the grid, not on the pit-side third of the road", async () => {
   const a = await fresh();
   // From the grid: five seconds of throttle, holding the slot's own lateral.
