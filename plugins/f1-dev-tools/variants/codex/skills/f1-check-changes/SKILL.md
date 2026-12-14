@@ -1,6 +1,6 @@
 ---
 name: f1-check-changes
-description: "Use when asked to select regression tests, verify a diff, check cache versions or triage local test failures in Apex 26 (brycejmurrin/f1-game)."
+description: "Use when selecting regression tests for an Apex 26 diff."
 ---
 
 # Check changes

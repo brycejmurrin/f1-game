@@ -1,6 +1,6 @@
 ---
 name: f1-new-track
-description: "Use when adding a circuit or changing layout, elevation, bridges or Track Designer in Apex 26."
+description: "Use when editing Apex 26 circuit layout or elevation."
 ---
 
 # New track

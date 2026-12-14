@@ -1,6 +1,6 @@
 ---
 name: f1-lighting-tuner
-description: "Use when adjusting exposure, time of day, fog, floodlights or LightPresets in Apex 26."
+description: "Use when tuning Apex 26 exposure, fog or floodlights."
 ---
 
 # Lighting tuner

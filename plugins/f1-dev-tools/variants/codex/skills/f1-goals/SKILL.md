@@ -1,6 +1,6 @@
 ---
 name: f1-goals
-description: "Use when deciding whether to start a Codex Goal, or defining, continuing, verifying or closing a user-requested Goal for Apex 26 in brycejmurrin/f1-game."
+description: "Use when managing an explicit Apex 26 Codex Goal."
 ---
 
 # F1 Goals

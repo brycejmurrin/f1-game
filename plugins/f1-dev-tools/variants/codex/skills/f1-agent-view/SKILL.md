@@ -1,6 +1,6 @@
 ---
 name: f1-agent-view
-description: "Use when asked to inspect headless telemetry, deterministic simulation traces, lap gaps, track geometry and rollout state in Apex 26 (brycejmurrin/f1-game)."
+description: "Use when comparing Apex 26 lap gaps, telemetry or simulation traces."
 ---
 
 # Agent view

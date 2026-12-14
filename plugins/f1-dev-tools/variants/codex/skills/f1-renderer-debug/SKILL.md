@@ -1,6 +1,6 @@
 ---
 name: f1-renderer-debug
-description: "Use when asked to diagnose black canvases, shader failures, WebGPU device loss, WebGL fallback and missing shadows in Apex 26 (brycejmurrin/f1-game)."
+description: "Use when Apex 26 WebGPU, WebGL or shaders fail."
 ---
 
 # Renderer debug

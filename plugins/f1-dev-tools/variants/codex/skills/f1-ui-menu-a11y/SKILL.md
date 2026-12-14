@@ -1,6 +1,6 @@
 ---
 name: f1-ui-menu-a11y
-description: "Use when checking menu keyboard focus, Escape, screen readers or a single cramped dialog in Apex 26."
+description: "Use when checking Apex 26 menu focus or keyboard access."
 ---
 
 # Ui menu a11y

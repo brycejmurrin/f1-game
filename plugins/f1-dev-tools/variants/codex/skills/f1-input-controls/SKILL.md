@@ -1,6 +1,6 @@
 ---
 name: f1-input-controls
-description: "Use when diagnosing touch steering, tilt, gamepad drift, dead zones or stuck buttons in Apex 26."
+description: "Use when Apex 26 touch steering, tilt or gamepad drifts."
 ---
 
 # Input controls

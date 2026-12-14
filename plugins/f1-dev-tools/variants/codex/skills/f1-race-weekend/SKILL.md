@@ -1,6 +1,6 @@
 ---
 name: f1-race-weekend
-description: "Use when asked to investigate tyre compounds, pit strategy, qualifying, weather, sporting penalties and race results in Apex 26 (brycejmurrin/f1-game)."
+description: "Use when checking Apex 26 tyre rules, pit strategy or qualifying results."
 ---
 
 # Race weekend

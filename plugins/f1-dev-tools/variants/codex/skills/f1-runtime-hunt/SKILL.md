@@ -1,6 +1,6 @@
 ---
 name: f1-runtime-hunt
-description: "Use when asked to investigate memory leaks across race restarts, hitches, slow race entry or menu crashes in Apex 26 (brycejmurrin/f1-game)."
+description: "Use when tracking Apex 26 leaks, hitches or restart crashes."
 ---
 
 # Runtime hunt

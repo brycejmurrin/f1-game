@@ -1,6 +1,6 @@
 ---
 name: f1-dev-tools
-description: "Use when investigating brycejmurrin/f1-game (Apex 26) UI inspection and diffs, CPU profiling, heap/memory/leak diagnosis, GPU/graphics diagnostics, garage angles and car parts, JS navigation/debugging, scene reproduction, camera comparison, WATCH replay checks, or preset preview/export. Uses the connected F1 Cloud MCP 1.19 workspace or an attached executor; rendered workflows need a browser in that environment; exclude generic F1 questions and other games."
+description: "Use when profiling Apex 26 or inspecting UI, garage, cameras and WATCH replays."
 ---
 
 # F1 Dev Tools
@@ -22,10 +22,10 @@ Choose the narrowest match. Check the gateway revision against the intended chec
 | [Check changes](../f1-check-changes/SKILL.md) | `apex_verify` |
 | [Runtime hunt](../f1-runtime-hunt/SKILL.md) | `apex_profile` |
 | [Agent view](../f1-agent-view/SKILL.md) | `apex_sim_trace` |
-| [Survey ui matrix](../f1-survey-ui-matrix/SKILL.md) | `apex_ui_fit` |
+| [Responsive UI survey](../f1-survey-ui-matrix/SKILL.md) | `apex_ui_fit` |
 | [Renderer debug](../f1-renderer-debug/SKILL.md) | `apex_job_start` |
 | [Tune physics](../f1-tune-physics/SKILL.md) | `apex_sim_trace` |
-| [Ai racecraft](../f1-ai-racecraft/SKILL.md) | `apex_agent` |
+| [AI racecraft](../f1-ai-racecraft/SKILL.md) | `apex_agent` |
 | [Race incidents control](../f1-race-incidents-control/SKILL.md) | `apex_agent` |
 | [Multiplayer debug](../f1-multiplayer-debug/SKILL.md) | `apex_status` |
 | [Race weekend](../f1-race-weekend/SKILL.md) | `apex_agent` |
@@ -37,8 +37,8 @@ Choose the narrowest match. Check the gateway revision against the intended chec
 | [Audio debug](../f1-audio-debug/SKILL.md) | `apex_status` |
 | [Asset pack](../f1-asset-pack/SKILL.md) | `apex_capture` |
 | [Data hub](../f1-data-hub/SKILL.md) | `apex_ui_inspect` |
-| [Ui menu a11y](../f1-ui-menu-a11y/SKILL.md) | `apex_ui_fit` |
-| [Pwa cache service worker](../f1-pwa-cache-service-worker/SKILL.md) | `apex_verify` |
+| [Menu accessibility](../f1-ui-menu-a11y/SKILL.md) | `apex_ui_fit` |
+| [PWA cache and service worker](../f1-pwa-cache-service-worker/SKILL.md) | `apex_verify` |
 | Guided UI replay plan | `apex_ui_mission_plan` with a supported mission, then collect evidence separately |
 | TrackGraph geometry vs git base | `apex_graph_parity` with id and base |
 | Flyby framing | `apex_frame_report` for VM metrics and ASCII previews. For animation, camera cuts and WATCH use the standalone `f1-animation-cameras` skill when available or the checkout’s `.claude/skills/f1-animation-cameras/SKILL.md`. Confirm changes with matched rendered frames. |

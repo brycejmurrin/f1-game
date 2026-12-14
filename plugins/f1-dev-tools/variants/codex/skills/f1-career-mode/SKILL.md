@@ -1,6 +1,6 @@
 ---
 name: f1-career-mode
-description: "Use when investigating career saves, My Team, sponsors, R&D, contracts or season calendars in Apex 26."
+description: "Use when checking Apex 26 career saves, My Team, sponsors or contracts."
 ---
 
 # Career mode

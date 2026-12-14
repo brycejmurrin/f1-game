@@ -1,6 +1,6 @@
 ---
 name: f1-multiplayer-debug
-description: "Use when asked to troubleshoot VS FRIEND pairing, phone controllers, QR invites, WebRTC signalling, ICE, TURN and rival desync in Apex 26 (brycejmurrin/f1-game)."
+description: "Use when Apex 26 VS FRIEND pairing, WebRTC or ICE fails."
 ---
 
 # Multiplayer debug

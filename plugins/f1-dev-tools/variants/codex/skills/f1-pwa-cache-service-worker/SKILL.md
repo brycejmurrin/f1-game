@@ -1,6 +1,6 @@
 ---
 name: f1-pwa-cache-service-worker
-description: "Use when debugging stale installed builds, offline startup, precache or service worker updates in Apex 26."
+description: "Use when Apex 26 PWA, offline or service worker updates fail."
 ---
 
 # Pwa cache service worker

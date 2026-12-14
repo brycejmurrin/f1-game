@@ -1,6 +1,6 @@
 ---
 name: f1-agent-coordination
-description: "Use when setting up brycejmurrin/f1-game to work with agents, delegating project work, coordinating subagents, inspecting external session access, or coordinating sessions through GitHub (issues, labels, PR bodies, comments). Distinguish native agents from independent Codex Cloud, Claude Code and Cursor sessions."
+description: "Use when delegating Apex 26 work across agents or sessions."
 ---
 
 # F1 agent coordination

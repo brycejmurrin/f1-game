@@ -1,6 +1,6 @@
 ---
 name: f1-data-hub
-description: "Use when diagnosing stale Data Hub tabs, Jolpica or OpenF1 results and wrong WATCH race selection in Apex 26."
+description: "Use when Apex 26 Data Hub, Jolpica, OpenF1 or WATCH shows stale results."
 ---
 
 # Data hub

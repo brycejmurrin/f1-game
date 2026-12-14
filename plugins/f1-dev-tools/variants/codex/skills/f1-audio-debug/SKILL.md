@@ -1,6 +1,6 @@
 ---
 name: f1-audio-debug
-description: "Use when diagnosing silent audio, engine pitch, music, mute or SFX volume in Apex 26."
+description: "Use when Apex 26 music, engine pitch or SFX fail."
 ---
 
 # Audio debug

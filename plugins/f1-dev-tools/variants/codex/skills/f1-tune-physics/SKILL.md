@@ -1,6 +1,6 @@
 ---
 name: f1-tune-physics
-description: "Use when asked to investigate player handling, understeer, oversteer, braking, grip and turn-in with controlled physics comparisons in Apex 26 (brycejmurrin/f1-game)."
+description: "Use when tuning Apex 26 grip, understeer, oversteer or braking."
 ---
 
 # Tune physics

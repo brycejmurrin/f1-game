@@ -1,6 +1,6 @@
 ---
 name: f1-ai-racecraft
-description: "Use when asked to debug rival overtakes, AI braking, traffic, rubber banding, ERS decisions and stuck opponents in Apex 26 (brycejmurrin/f1-game)."
+description: "Use when Apex 26 AI gets stuck in traffic or mistimes overtakes."
 ---
 
 # Ai racecraft

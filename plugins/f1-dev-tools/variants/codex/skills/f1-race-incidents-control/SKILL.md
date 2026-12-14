@@ -1,6 +1,6 @@
 ---
 name: f1-race-incidents-control
-description: "Use when asked to diagnose pile-ups, debris, frozen cars, reliability retirements, safety car deployment, VSC and yellow or red flags in Apex 26 (brycejmurrin/f1-game)."
+description: "Use when Apex 26 debris, VSC, flags or safety car misbehave."
 ---
 
 # Race incidents control

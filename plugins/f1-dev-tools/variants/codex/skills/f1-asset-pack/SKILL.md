@@ -1,6 +1,6 @@
 ---
 name: f1-asset-pack
-description: "Use when checking PBR material layers, corrupt textures, GLB models or matTexMix in Apex 26."
+description: "Use when checking Apex 26 PBR textures, matTexMix layers or GLB models."
 ---
 
 # Asset pack

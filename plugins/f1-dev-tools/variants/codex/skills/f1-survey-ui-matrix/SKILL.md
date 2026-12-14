@@ -1,6 +1,6 @@
 ---
 name: f1-survey-ui-matrix
-description: "Use when asked to audit responsive UI across screen sizes, iPhone landscape, touch targets, clipping and interface scales in Apex 26 (brycejmurrin/f1-game)."
+description: "Use when checking Apex 26 clipping and touch targets across iPhone and desktop sizes."
 ---
 
 # Survey ui matrix

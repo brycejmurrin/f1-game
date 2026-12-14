@@ -3,14 +3,14 @@
   "author": {
     "name": "Bryce Murrin"
   },
-  "description": "Inspect and verify Apex 26 changes, diagnose gameplay and rendering, compare simulation traces and coordinate PRs through F1 Cloud MCP or the game checkout.",
+  "description": "Apex 26 diagnostics, testing and PR workflows.",
   "extensions": {
     "com.openai": {
       "apps": "./.app.json",
       "interface": {
         "capabilities": [],
         "category": "Developer Tools",
-        "defaultPrompt": "Diagnose my Apex 26 issue and verify it with the available F1 tools.",
+        "defaultPrompt": "Diagnose and verify my Apex 26 issue.",
         "developerName": "Bryce Murrin",
         "displayName": "F1 Dev Tools",
         "longDescription": "Diagnose Apex 26 gameplay, circuits, graphics, audio, controls and offline updates. Verify changes and coordinate PRs through the existing F1 Cloud MCP App or a compatible checkout.",
@@ -20,5 +20,5 @@
     }
   },
   "name": "f1-dev-tools",
-  "version": "0.5.0"
+  "version": "0.5.1"
 }

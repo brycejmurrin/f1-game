@@ -292,6 +292,12 @@ test("release comparison accepts host defaults but reports edits, losses and add
   const manifest = JSON.parse(fs.readFileSync(derived, "utf8"));
   fs.writeFileSync(derived, JSON.stringify({ ...manifest, keywords: [] }));
   assert.deepEqual(releaseDrift(out, installed), []);
+  const hosted = { ...manifest, keywords: [], interface: { ...manifest.interface, defaultPrompt: manifest.interface.defaultPrompt[0] } };
+  fs.writeFileSync(derived, JSON.stringify(hosted));
+  assert.deepEqual(releaseDrift(out, installed), []);
+  hosted.interface.defaultPrompt += " changed";
+  fs.writeFileSync(derived, JSON.stringify(hosted));
+  assert.deepEqual(releaseDrift(out, installed), ["changed .codex-plugin/plugin.json"]);
   fs.writeFileSync(derived, JSON.stringify({ ...manifest, keywords: ["changed"] }));
   fs.unlinkSync(path.join(installed, ".app.json"));
   fs.appendFileSync(path.join(installed, "skills/f1-data-hub/SKILL.md"), "extra");
@@ -300,4 +306,45 @@ test("release comparison accepts host defaults but reports edits, losses and add
     "changed .codex-plugin/plugin.json", "changed skills/f1-data-hub/SKILL.md",
     "missing .app.json", "unexpected untracked",
   ]);
+});
+
+test("Codex prompt arrays round-trip without changing the portable format", () => {
+  const root = fakeRepo("prompts");
+  const ins = path.join(root, "installed");
+  build({ root, out: ins });
+  const file = path.join(ins, ".codex-plugin/plugin.json");
+  const codex = JSON.parse(rd(file));
+  const original = JSON.parse(rd(ins, "plugin.json")).extensions["com.openai"].interface.defaultPrompt;
+  assert.equal(typeof original, "string");
+  assert.deepEqual(codex.interface.defaultPrompt, [original]);
+  assert.deepEqual(pull({ root, from: ins }).writes, []);
+  const edit = defaultPrompt => {
+    codex.interface.defaultPrompt = defaultPrompt;
+    fs.writeFileSync(file, JSON.stringify(codex));
+    return pull({ root, from: ins });
+  };
+  assert.deepEqual(edit(original).writes, []);
+  const multi = edit(["One", "Two"]);
+  assert.equal(multi.conflicts.length, 1);
+  assert.deepEqual(multi.writes, []);
+  assert.equal(edit(["Investigate tyre wear"]).writes.length, 1);
+  const source = JSON.parse(rd(root, OVERLAY, "plugin.json"));
+  assert.equal(source.extensions["com.openai"].interface.defaultPrompt, "Investigate tyre wear");
+  assert.deepEqual(pull({ root, from: ins }).writes, []);
+});
+
+test("conflicting installed manifest edits leave the source intact", () => {
+  const root = fakeRepo("disagreement");
+  const ins = path.join(root, "installed");
+  build({ root, out: ins });
+  const before = rd(root, OVERLAY, "plugin.json");
+  for (const rel of ["plugin.json", ".codex-plugin/plugin.json"]) {
+    const manifest = JSON.parse(rd(ins, rel));
+    manifest.description = rel;
+    fs.writeFileSync(path.join(ins, rel), JSON.stringify(manifest));
+  }
+  const result = pull({ root, from: ins });
+  assert.equal(result.conflicts.length, 1);
+  assert.deepEqual(result.writes, []);
+  assert.equal(rd(root, OVERLAY, "plugin.json"), before);
 });

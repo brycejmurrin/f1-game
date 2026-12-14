@@ -1,6 +1,6 @@
 ---
 name: f1-pr-review
-description: "Use when asked to review an Apex 26 pull request or proposed diff for defects, acceptance gaps, regressions and missing coverage. This is the advisory reviewer workflow. Use f1-pr-steward for ownership, CI follow-through or landing."
+description: "Use when reviewing an Apex 26 PR or diff for defects."
 ---
 
 # F1 PR review

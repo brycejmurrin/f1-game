@@ -80,3 +80,9 @@ The project workflow table now covers twenty checkout skills. Host selection, di
 1. Run `node --test tests/unit/f1-dev-tools-codex.test.mjs` and review any upstream digest changes.
 2. Run `node tools/agent/build-f1-dev-tools.mjs` and package the contents of the output directory, including hidden files. Compare against the previous account release and resolve independent edits before updating.
 3. Read all files back from the same private account release into a fresh directory. Run `node tools/agent/build-f1-dev-tools.mjs --verify-release <directory>` from the matching checkout. It builds a temporary reference, detects missing, changed and extra files, and returns a nonzero exit on drift. An omitted or empty keywords list in the generated Codex manifest is equivalent. The command never changes the installation or the checkout.
+
+## 0.5.1
+
+The portable manifest uses a single starter prompt. The generated Codex manifest wraps it in an array so Plugin Eval can analyze the unmodified build. Run `plugin-eval analyze artifacts/plugins/f1-dev-tools-codex --format markdown` after building. For a directory-name check, build into a directory named `f1-dev-tools` using `--out`.
+
+The pull command accepts earlier single-string prompts and new one-element arrays. Resolve a conflict manually if the two installed manifests contain different edits to the same field or if the Codex prompt list cannot be represented as one string.
