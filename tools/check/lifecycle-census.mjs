@@ -72,12 +72,19 @@ export async function pendingWatchCancellation() {
 export async function lifecycleCensus(opts) {
   const rows = []; let game;
   try {
-    game = await createGame({ search: '?seed=' + opts.seed, carMeshes: false });
+    game = await createGame({ search: '?seed=' + opts.seed, carMeshes: false, rapier: true });
     rows.push(snapshot(game, 'before-entry'));
     await game.race(opts.track); game.step(2); rows.push(snapshot(game, 'entry'));
+    // The impact queue lives in the lazy debris pools. Wait for the actual WASM load.
+    game.apex.debris(true);
+    if (!await game.sandbox.DebrisWorld.ready()) throw new Error('Lifecycle census could not initialize Rapier debris pools');
     game.apex.reset(0.1, 30, 0, opts.seed);
     game.G.holdCaution(3, 'lifecycle-census'); game.apex.act({}, 1 / 60, 1);
-    game.apex.debris({ burst: 3, sev: 8 }); rows.push(snapshot(game, 'transient-owners-seeded'));
+    game.apex.incident({ launch: true });
+    game.apex.act({}, 1 / 60, 1);
+    // Queue last so the physics step that starts the incident cannot drain the burst.
+    game.apex.debris({ burst: 3, sev: 8 });
+    rows.push(snapshot(game, 'transient-owners-seeded'));
     game.apex.reset(0.1, 30, 0, opts.seed); rows.push(snapshot(game, 'reset'));
     game.G.resetEpisodeOwners(); rows.push(snapshot(game, 'owner-reset'));
   } finally { game?.close(); if (game) rows.push(snapshot(game, 'closed')); }
@@ -88,10 +95,12 @@ export async function lifecycleCensus(opts) {
   catch (err) { failure = { rejected: true, error: err.message, resources: err.resources }; }
   const seeded = rows.find((r) => r.phase === 'transient-owners-seeded')?.owners;
   const reset = rows.find((r) => r.phase === 'reset')?.owners;
-  const resetClean = seeded?.caution.level === 3 && seeded?.debris.queued === 3 && reset?.caution.level === 0 && reset?.debris.queued === 0 && reset?.incident.count === 0 && reset?.incident.owned === 0;
+  const incidentLaunched = seeded.incident.count > 0 && seeded.incident.owned > 0;
+  const resetClean = seeded.caution.level === 3 && seeded.debris.queued === 3 && incidentLaunched &&
+    reset.caution.level === 0 && reset.debris.queued === 0 && reset.incident.count === 0 && reset.incident.owned === 0;
   const closed = rows.at(-1)?.resources;
   const clean = (r) => r && r.closed && r.timers === 0 && r.rafFrames === 0 && r.rejectionListeners === 0;
-  return { schemaVersion: 1, mode: 'vm-no-renderer', requestedSeed: opts.seed, seed: game.apex.seed(), track: opts.track, ok: resetClean && cancellation.ok && soak.ok && clean(closed) && failure.rejected && clean(failure.resources), snapshots: rows, diffs: rows.slice(1).map((row, i) => ({ from: rows[i].phase, to: row.phase, resources: resourceDiff(rows[i], row) })), resetOwners: { ok: resetClean, incidentPhysicalLaunch: 'not-exercised: optional Rapier unavailable in VM' }, cancellation, soak, failedBoot: failure };
+  return { schemaVersion: 1, mode: 'vm-no-renderer', requestedSeed: opts.seed, seed: game.apex.seed(), track: opts.track, ok: resetClean && cancellation.ok && soak.ok && clean(closed) && failure.rejected && clean(failure.resources), snapshots: rows, diffs: rows.slice(1).map((row, i) => ({ from: rows[i].phase, to: row.phase, resources: resourceDiff(rows[i], row) })), resetOwners: { ok: resetClean, incidentPhysicalLaunch: incidentLaunched ? 'exercised' : 'not-exercised' }, cancellation, soak, failedBoot: failure };
 }
 if (invoked(import.meta.url)) {
   try {
