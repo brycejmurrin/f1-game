@@ -199,9 +199,12 @@ const XROpts = (function () {
     atGate();   // SettingsNav.lazy queues for any readyState: no DCL hop ahead of the gate (#4798)
   }
 
+  // Runtime surface: the readers (ApexXR, XrSession, XrUi, store) and onCaps
+  // (ApexXR). The setters, initUI and capsVr are called only inside this module;
+  // unit tests reach them through _test (#11790 B3; key set pinned in xr-opts.test).
   return {
-    xrInput, setXrInput,
-    xr, setXr, xrBackend, setXrBackend, initUI, onCaps, capsVr,
+    xrInput, xr, xrBackend, onCaps,
+    _test: Object.freeze({ setXrInput, setXr, setXrBackend, initUI, capsVr }),
   };
 })();
 Object.freeze(XROpts);
