@@ -923,7 +923,7 @@ const ApexBridge = (function () {
   async function route(a, step, done) {
     if (!own(ROUTES, a.to)) throw new Error("nav.to must be one of " + Object.keys(ROUTES).join(", "));
     if (a.tab != null && (a.to !== "settings" || !TABS.includes(a.tab))) throw new Error("nav.tab takes to:\"settings\" and one of " + TABS.join(", "));
-    for (const k of ["flow", "entry", "track", "weather", "tod", "go"]) if (a[k] != null) throw new Error("nav.to takes no " + k);
+    for (const k of ["flow", "entry", "track", "weather", "tod", "go", "quali"]) if (a[k] != null) throw new Error("nav.to takes no " + k);
     for (const [door, screen] of ROUTES[a.to]) if (!(await step(door, () => tapEl({ id: door }), screen))) return done(false);
     for (const [id, panel] of a.tab != null ? tabSteps(a.tab) : []) if (!(await step(id, () => tapEl({ id }), () => shown(byId(panel))))) return done(false);
     return done(true);
@@ -936,6 +936,7 @@ const ApexBridge = (function () {
       if (!FLOWS[flow]) throw new Error("nav.flow must be tt or race");
       if (entry === "daily" && (flow !== "tt" || a.track != null || a.weather != null || a.tod != null)) throw new Error("daily pins its own circuit, weather and hour (flow tt, no track/weather/tod)");
       if (entry !== "daily" && a.track == null) throw new Error("nav.track is required");
+      if (a.quali != null && a.quali !== "sim" && a.quali !== "stop") throw new Error("nav.quali must be sim or stop");
     }
     const steps = [];
     const t0 = Date.now(), run0 = _run;
@@ -963,7 +964,15 @@ const ApexBridge = (function () {
     } else go.push(() => step("sel-go", () => tapEl({ id: "sel-go" }), "setup"));
     if (a.weather != null) go.push(() => step("weather", () => setRow("weather", a.weather)));
     if (a.tod != null) go.push(() => step("time", () => setRow("time", a.tod)));
-    if (a.go !== false) go.push(() => step("rs-go", () => tapEl({ id: "rs-go" }), () => { const sc = screenNow(); return sc === "drive-out" || sc === "race"; }, NAV_GO_MS));
+    const raced = () => { const sc = screenNow(); return sc === "drive-out" || sc === "race"; };
+    if (a.go !== false) {
+      go.push(() => step("rs-go", () => tapEl({ id: "rs-go" }), () => raced() || screenNow() === "quali", NAV_GO_MS));
+      // Qualifying on (the setup's QUALIFYING row, or a saved profile that keeps it on) opens the sheet before the
+      // grid: SIMULATE takes the model's lap, then TO THE GRID builds the race, as a thumb would. `quali:"stop"` stays on it.
+      go.push(async () => screenNow() !== "quali" || a.quali === "stop" ? true
+        : (await step("q-sim", () => tapEl({ id: "q-sim" }), () => { const q = byId("q-go"); return shown(q) && !q.disabled; }))
+          && step("q-go", () => tapEl({ id: "q-go" }), raced, NAV_GO_MS));
+    }
     for (const g of go) if (!(await g())) return done(false);
     return done(true);
   }

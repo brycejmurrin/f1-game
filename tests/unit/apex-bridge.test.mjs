@@ -619,7 +619,7 @@ test("geom.fill (#8149): the title screen and the rotate blocker are reported as
 
 // UI NAVIGATION (#6383): a mini DOM that plays the TIME TRIAL route the way the game's own handlers do. Every screen
 // change happens inside an onclick, so a nav that arrives proves the bridge pressed the real controls.
-function menuDom({ state = "menu", dailyLocked = false } = {}) {
+function menuDom({ state = "menu", dailyLocked = false, quali = false } = {}) {
   const els = new Map();
   const log = [];
   const fired = [];
@@ -679,15 +679,25 @@ function menuDom({ state = "menu", dailyLocked = false } = {}) {
   const done = el("cs-done", { parent: cs });
   for (const [door, sc] of Object.entries(DOORS)) els.get(door).onclick = () => setTimeout(() => show(sc), 30);
   els.get("mb-tt").onclick = () => setTimeout(() => show("select"), 30);   // the title's View Transition lands later
+  els.get("mb-race").onclick = els.get("mb-tt").onclick;   // RACE opens the same circuit picker
   els.get("mb-daily").onclick = () => { strip.children[1].onclick(); show("select"); };
   els.get("sel-go").onclick = () => show("race-settings");
   els.get("sel-car").onclick = () => show("carsetup");
   done.onclick = () => show("race-settings");
   // RACE!: the garage drive-out plays while the state is still "menu", then the countdown.
-  go.onclick = () => {
-    rs.hidden = true;
+  const toGrid = () => {
     setTimeout(() => { game.door.driveOut = true; game.door.built = game.door.readyFor.trackId; }, 50);
     setTimeout(() => { game.door.driveOut = false; game.state = "count"; }, 1500);
+  };
+  // Qualifying on: the sheet opens first with DRIVE MY LAP / SIMULATE; SIMULATE (q-done) swaps them for TO THE GRID.
+  const qs = el("quali", { tag: "DIALOG", hidden: true });
+  el("q-drive", { parent: qs });
+  const qSim = el("q-sim", { parent: qs }), qGo = el("q-go", { parent: qs, hidden: true });
+  qSim.onclick = () => setTimeout(() => { qSim.hidden = true; qGo.hidden = false; }, 20);
+  qGo.onclick = () => { qs.hidden = true; toGrid(); };
+  go.onclick = () => {
+    rs.hidden = true;
+    if (quali) setTimeout(() => { qs.hidden = false; }, 30); else toGrid();
   };
   const document = { getElementById: (id) => els.get(id) || null };
   const apex = { info: () => ({ state: game.state }), menuPrep: () => ({ door: plain(game.door) }) };
@@ -767,6 +777,24 @@ test("nav garage entry goes through YOUR CAR and the garage's DONE; daily pins i
   const rd = await bd.api.handle({ cmd: "nav", args: { entry: "daily" } });
   assert.deepEqual(plain(rd.value.steps.map((s) => s.step)), ["mb-daily", "sel-go", "rs-go"]);
   assert.equal(rd.value.door.built, "monza");
+});
+
+test("nav race with qualifying on: RACE → the quali sheet → SIMULATE → TO THE GRID; quali:\"stop\" stays on the sheet", async () => {
+  const dom = menuDom({ quali: true });
+  const b = load({ search: "", apex: dom.apex, extra: dom.extra });
+  const r = await b.api.handle({ cmd: "nav", args: { flow: "race", track: "spa" } });
+  assert.equal(r.value.ok, true, JSON.stringify(r.value.steps));
+  assert.deepEqual(plain(r.value.steps.map((x) => x.step + "@" + x.screen)),
+    ["mb-race@select", "tile:spa@select", "sel-go@setup", "rs-go@quali", "q-sim@quali", "q-go@drive-out"]);
+  assert.equal(r.value.door.built, "spa");
+  const stay = menuDom({ quali: true });
+  const bs = load({ search: "", apex: stay.apex, extra: stay.extra });
+  const rs = await bs.api.handle({ cmd: "nav", args: { flow: "race", track: "monza", quali: "stop" } });
+  assert.equal(rs.value.ok, true);
+  assert.equal(rs.value.screen, "quali");
+  assert.deepEqual(plain(rs.value.steps.map((x) => x.step)), ["mb-race", "tile:monza", "sel-go", "rs-go"]);
+  assert.equal(stay.log.filter((l) => l.startsWith("q-")).length, 0, "stop presses nothing on the sheet");
+  assert.equal((await bs.api.handle({ cmd: "nav", args: { flow: "race", track: "spa", quali: "drive" } })).error, "nav.quali must be sim or stop");
 });
 
 test("nav {to}: a title door per mode waits for its screen; settings tabs open their panel; bad routes refused (#7921 m3)", async () => {
