@@ -538,3 +538,29 @@ test.describe("short Safari with saved Home layout", () => {
     expect(judgeFloor(m)).toEqual([]);
   });
 });
+
+for (const { viewport, columns, touch } of [
+  { viewport: HOUSE_PORTRAIT, columns: 2, touch: true },
+  { viewport: { width: 1024, height: 1024 }, columns: 3, touch: true },
+  { viewport: { width: 1920, height: 1080 }, columns: 3, touch: false },
+]) {
+  test.describe(`default Home grid at ${viewport.width}×${viewport.height}`, () => {
+    test.use({ viewport, hasTouch: touch, isMobile: touch });
+
+    test("all twelve destinations align with the first row", async ({ page }) => {
+      await bootTitle(page);
+      const { m } = await measure(page);
+      const tiles = m.doors.slice(m.doors.findIndex(d => d.id === "mb-race"), m.doors.findIndex(d => d.id === "mb-settings"));
+      expect(tiles).toHaveLength(12);
+      for (const [i, tile] of tiles.entries()) {
+        const first = tiles[i % columns];
+        expect(Math.abs(tile.l - first.l), tile.id).toBeLessThan(1);
+        expect(Math.abs(tile.r - first.r), tile.id).toBeLessThan(1);
+        expect(Math.abs(tile.t - tiles[i - i % columns].t), tile.id).toBeLessThan(1);
+        if (i >= columns) expect(tile.t, tile.id).toBeGreaterThanOrEqual(tiles[i - columns].b);
+      }
+      expect(m.mb.sh).toBeLessThanOrEqual(m.mb.ch);
+      expect(judgeLabels(m)).toEqual([]);
+    });
+  });
+}
