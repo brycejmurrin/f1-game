@@ -83,7 +83,8 @@ Commands and the why: [`references/push.md`](references/push.md).
 - After each push, `subscribe_pr_activity` and set one `send_later` (≤ 50 min) backstop (AGENTS.md rule 13). A
   dispatch run or a dependency merge wakes no PR subscription: [`references/host-watch.md`](references/host-watch.md).
 - **Wake on a green draft run:** go straight on with no nudge: `ship-pr` (§Land 2), then ready + `land` (§Land 3),
-  with §Land 1 already done. On the awaited PR's merge, sync once (§Red 5) and carry on.
+  with §Land 1 already done. Run no second, full floor first: ready-gate decides on the draft run, and the local
+  stamp the `pre-push` notice names is only its no-CI fallback (#11897). On the awaited PR's merge, sync once (§Red 5) and carry on.
 
 ## Red
 

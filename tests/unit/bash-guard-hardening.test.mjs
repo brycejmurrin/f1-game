@@ -358,8 +358,9 @@ test("settings.json wires the guard on Bash with onFailure block, and the deny/a
     ["Bash(gh api -X POST repos/brycejmurrin/f1-game/pulls/*/ccr/ready_for_review)",
       "Bash(gh api -X PATCH repos/brycejmurrin/f1-game/issues/* -f state=closed*)",
       "Bash(gh api -X POST repos/brycejmurrin/f1-game/actions/runs/*/cancel)",
-      "Bash(gh api -X POST repos/brycejmurrin/f1-game/actions/runs/*/rerun-failed-jobs)"],
-    "the narrow Bash(...) allows: the ready flip, an issue close, the orchestrator's run cancel and re-run");
+      "Bash(gh api -X POST repos/brycejmurrin/f1-game/actions/runs/*/rerun-failed-jobs)",
+      "Bash(node tools/ci/ship-pr.mjs:*)"],
+    "the narrow Bash(...) allows: the ready flip, an issue close, the orchestrator's run cancel and re-run, and ship-pr (#11897 m3)");
   assert.ok(!s.permissions.allow.some((p) => /force-cancel/.test(p)), "force-cancel is never allowed");
   assert.equal(s.enabledPlugins, undefined, "the ten false enabledPlugins entries did nothing");
   for (const t of [...s.permissions.deny, ...s.permissions.ask]) assert.ok(!s.permissions.allow.includes(t), `${t} is both allowed and gated`);
@@ -423,7 +424,7 @@ test("5d. owner-only and orchestrator-only labels are matched case-insensitively
 // 6. A CI wait is subscribe_github_ci, then the turn ends. A long sleep, and a loop whose body polls, are refused.
 //    `wait <pid>` and `tail --pid` stay. Text that only mentions a loop is data.
 test("6. a long sleep and a poll loop are refused; wait and tail --pid stay", () => {
-  const POLL = /poll loop — subscribe_github_ci/;
+  const POLL = /poll loop — subscribe_github_ci.*\. A background task re-invokes you when it exits; read its output once/;  // #11897 m2 (H3)
   for (const cmd of ["sleep 20", "sleep 20.0", "sleep 20s", "  sleep 30", "command sleep 25", "FOO=1 sleep 20"]) refused(cmd, POLL);
   for (const cmd of ["sleep 19", "sleep 5", "sleep 0", "sleep 19.9"]) allowed(cmd);
   for (const cmd of [
