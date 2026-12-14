@@ -447,10 +447,10 @@
       // segments stacked into each other (1.78 m hedge x hedge at 0.133).
       hedge(0.100, 0.1125, 1, 21, 1.5, SCRUB);
 
-      // 9. ATTWOOD CURVE, s=0.1658 (-1, 7 m) — guardrail then an unbroken tree
-      //    wall: ranks and bush infill to the barrier line, no sky gap. Four
-      //    depth bands here; the circuit's works shed hides in the third.
-      guardrail(0.145, 0.200, -1, 4, ARMCO);
+      // 9. ATTWOOD CURVE, s=0.1658 (-1, 7 m) — the full-lap armco (section 2)
+      //    then an unbroken tree wall: ranks and bush infill to the barrier
+      //    line, no sky gap. Four depth bands here; the circuit's works shed
+      //    hides in the third.
       forestEdge(0.145, 0.200, -1, 7, { col: LEAF_D, col2: LEAF_D, hMin: 9, hMax: 14, pineFrac: 0.12 });
       forestEdge(0.145, 0.200, -1, 19, { col: LEAF, col2: LEAF, hMin: 11, hMax: 16, pineFrac: 0.12 });
       forestEdge(0.143, 0.202, -1, 31, { col: LEAF_B, col2: LEAF_B, hMin: 14, hMax: 19, pineFrac: 0.12 });
@@ -530,9 +530,9 @@
       }
 
       // 11. MOSS S, FIRST FLICK, s=0.2928 (-1, 6 m) — trees right up to the
-      //     guardrail, forest dense and dark, marshal post in the only gap.
-      //     A third band and two ridges give the darkness somewhere to go.
-      guardrail(0.270, 0.300, -1, 4, ARMCO);
+      //     full-lap armco (section 2), forest dense and dark, marshal post in
+      //     the only gap. A third band and two ridges give the darkness
+      //     somewhere to go.
       forestEdge(0.270, 0.300, -1, 6, { col: LEAF_D, col2: LEAF_D, hMin: 10, hMax: 15, pineFrac: 0.12 });
       forestEdge(0.270, 0.300, -1, 18, { col: LEAF, col2: LEAF, hMin: 12, hMax: 17, pineFrac: 0.12 });
       forestEdge(0.266, 0.304, -1, 30, { col: LEAF_D, col2: LEAF_D, hMin: 15, hMax: 20, pineFrac: 0.12 });
@@ -664,14 +664,13 @@
         if (Math.abs(s - 0.6220) > 0.004) bush(K(s), 1, 6.5 + hh * 2, SCRUB);
       }
 
-      // 17. MIKE KNIGHT, s=0.6937 (+1, 10 m) — marshal post, guardrail and
-      //     tree ranks close on both sides all the way down the descent. The
+      // 17. MIKE KNIGHT, s=0.6937 (+1, 10 m) — marshal post, the full-lap
+      //     armco (section 2) and tree ranks close on both sides all the way
+      //     down the descent. The
       //     outfield gets a deep band and a ridge line; the infield stays a
       //     thin wooded strip, which is what makes the descent feel like a
       //     corridor rather than a clearing.
       marshalPost(K(0.6937), 1, 10);
-      guardrail(0.665, 0.760, 1, 4, ARMCO);
-      guardrail(0.665, 0.760, -1, 4, ARMCO);
       forestEdge(0.665, 0.775, 1, 8, { col: LEAF_D, col2: LEAF_D, hMin: 9, hMax: 14, pineFrac: 0.12 });
       forestEdge(0.665, 0.775, -1, 7, { col: LEAF_D, col2: LEAF_D, hMin: 10, hMax: 15, pineFrac: 0.12 });
       forestEdge(0.670, 0.762, -1, 22, { col: LEAF_B, col2: LEAF_B, hMin: 14, hMax: 19, pineFrac: 0.12 });
