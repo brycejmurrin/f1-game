@@ -2167,6 +2167,59 @@ test("software / empty-info adapter boots WGX (soft-present, MSAA 1)", async () 
   assert.equal((await hw.create()).softPresent(), false, "a hardware adapter is not soft");
 });
 
+test("a soft readback that never settles is abandoned at the hold bound; its late settle cannot release the newer read (#11828)", async () => {
+  // A document makes the soft path real: #game becomes the 2D display canvas and
+  // WGX renders on an offscreen node, so present() encodes the staging copy.
+  const offscreen = {
+    clientWidth: 320, clientHeight: 180, width: 0, height: 0, style: {}, setAttribute() {},
+    getContext: (type) => (type === "webgpu" ? { configure() {}, getCurrentTexture: () => ({ createView: () => ({}) }) } : null),
+  };
+  const document = {
+    hidden: false, body: { appendChild() {} },
+    createElement: () => offscreen, addEventListener() {}, removeEventListener() {},
+  };
+  const h = makeGpuHarness({ softAdapter: true, document });
+  const gfx = await h.create();
+  assert.ok(gfx && gfx.softPresent(), "soft-present boots");
+  let copies = 0;
+  const makeEncoder = h.device.createCommandEncoder;
+  h.device.createCommandEncoder = () => ({ ...makeEncoder(), copyTextureToBuffer() { copies++; } });
+  // The GPU never drains: onSubmittedWorkDone stays pending until the test settles it.
+  const drains = [];
+  h.device.queue.onSubmittedWorkDone = () => new Promise((resolve) => drains.push(resolve));
+  const I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  const frame = () => { if (!gfx.begin({ viewProj: I, proj: I, invProj: I, invViewProj: I })) return false; gfx.present({}); return true; };
+  const flush = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
+  gfx.resize();
+  assert.equal(frame(), true);
+  assert.equal(copies, 1, "the first present encodes one staging copy");
+  assert.equal(gfx.softPresentState().pending, true);
+  const epoch0 = gfx.softPresentState().epoch;
+  h.advanceTime(10_000);
+  assert.equal(frame(), false, "inside the 20 s bound begin() holds the frame");
+  assert.equal(copies, 1);
+  h.advanceTime(10_001);
+  assert.equal(frame(), true, "past the bound one frame goes through");
+  assert.equal(copies, 2, "and its present() encodes a fresh readback: #game-soft is not frozen");
+  const st = gfx.softPresentState();
+  assert.equal(st.pending, true, "the new read holds the gate");
+  assert.equal(st.epoch, epoch0 + 1, "the abandoned read's epoch is retired");
+  assert.equal(st.seq, 2);
+  assert.ok(!h.buffers.filter((b) => b.desc.usage & 64)[0].destroyed, "the in-flight MAP_READ buffer is never destroyed");
+  // The abandoned read settles late: it must not clear the newer read's pending flag.
+  drains[0]();
+  await flush();
+  assert.equal(gfx.softPresentState().pending, true, "a late settle of the abandoned read leaves the new read pending");
+  assert.equal(frame(), false, "so the loop stays held behind the new read");
+  assert.equal(copies, 2);
+  // The new read settles: the gate opens and the next frame reads back again.
+  drains[1]();
+  await flush();
+  assert.equal(gfx.softPresentState().pending, false, "the newest read releases the gate");
+  assert.equal(frame(), true);
+  assert.equal(copies, 3);
+});
+
 test("non-enumerable GPUAdapterInfo (Lavapipe Xvfb) still counts as software", async () => {
   // Chrome Lavapipe headed: adapter.info stringifies as "{}" but .architecture is
   // "swiftshader". Missing this misclassified hardware and skipped soft-present.

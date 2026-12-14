@@ -526,7 +526,8 @@ test("WGX soft present permits one staging read and drops pre-resize pixels", ()
   assert.match(src, /if \(_softHold \|\| _softDisplayPending\) return null/);
   assert.match(src, /_softDisplayPending = true;\s*_softDisplaySince = _softNow\(\);\s*return \{ buf, bpr, w, h, seq: _softBlitSeq, epoch: _softDisplayEpoch, sceneGen: _softSceneGen \}/);
   assert.match(src, /epoch === _softDisplayEpoch && seq === _softBlitSeq &&[^]*?_displayCanvas\.width === w[^]*?_displayCanvas\.height === h/);
-  assert.match(src, /const release = function \(\) \{ _softDisplayPending = false; \}/);
+  assert.match(src, /const release = function \(\) \{ if \(seq === _softBlitSeq\) _softDisplayPending = false; \}/,
+    "only the newest read releases the gate (#11828)");
   const resize = src.slice(src.indexOf("function resize()"), src.indexOf("function setRenderScale"));
   assert.match(resize, /if \(sizeChanged\) \{\s*_cssApplying = true;/);
   assert.match(resize, /_softDisplayEpoch\+\+/);
@@ -547,7 +548,7 @@ test("WGX soft present back-pressures frames and the car pass while a read waits
   assert.ok(src.indexOf(gate) < src.indexOf("encoder = device.createCommandEncoder();\n        _passSamples"),
     "begin() refuses before it records any frame work");
   const make = new Function("SHD", `
-    let _softGpu = true, _softDisplayPending = false, _softDisplaySince = 0, now = 0;
+    let _softGpu = true, _softDisplayPending = false, _softDisplaySince = 0, _softDisplayEpoch = 0, now = 0;
     const SOFT_HOLD_MAX_MS = ${grab(/const SOFT_HOLD_MAX_MS = \d+/, "bound").split("= ")[1]};
     const _softNow = () => now;
     ${held}
@@ -555,14 +556,18 @@ test("WGX soft present back-pressures frames and the car pass while a read waits
     function begin() { ${gate} return true; }
     return { begin, carShadowBegin,
       set: (o) => { if ("pending" in o) { _softDisplayPending = o.pending; _softDisplaySince = now; } if ("gpu" in o) _softGpu = o.gpu; },
+      // begin() stands in for present(): a drawn frame encodes the next read (pending again).
+      draw: () => { if (begin()) { _softDisplayPending = true; _softDisplaySince = now; return true; } return false; },
+      state: () => ({ pending: _softDisplayPending, epoch: _softDisplayEpoch }),
       at: (t) => { now = t; } };`);
   const calls = { begin: 0, keep: 0 };
   const W = make({ carShadowBegin() { calls.begin++; }, carShadowKeep() { calls.keep++; return true; } });
   assert.equal(W.begin(), true, "no read in flight: frames render");
   W.set({ pending: true });
   let drawn = 0;
-  for (let t = 0; t <= 60000; t += 16) { W.at(t); if (W.begin()) drawn++; W.carShadowBegin([], 1); }
+  for (let t = 0; t <= 60000; t += 16) { W.at(t); if (W.draw()) drawn++; W.carShadowBegin([], 1); }
   assert.ok(drawn >= 2 && drawn <= 4, "a stuck read lets one frame through per bound, never a flood (" + drawn + ")");
+  assert.equal(W.state().epoch, drawn, "each expired bound abandons the stuck read: epoch bumps once per let-through (#11828)");
   assert.equal(calls.begin, 0, "no car-shadow submission while a read waits");
   assert.ok(calls.keep > 3000, "the held car map stays armed (KEEP)");
   W.set({ pending: false }); W.carShadowBegin([], 1);
