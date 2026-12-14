@@ -1546,6 +1546,11 @@
       "presentation": "native",
       "preserve": "@c4"
     },
+    "tools/gen/gen-codex-agents.mjs": {
+      "action": "targeted-summary",
+      "presentation": "shared-levels",
+      "preserve": "@c4"
+    },
     "tools/gen/gen-cursor-rules.mjs": {
       "action": "targeted-summary",
       "presentation": "shared-levels",
@@ -1579,6 +1584,11 @@
     "tools/gen/gen-output-surface.mjs": {
       "action": "keep-native",
       "presentation": "native",
+      "preserve": "@c4"
+    },
+    "tools/gen/gen-mcp-configs.mjs": {
+      "action": "targeted-summary",
+      "presentation": "shared-levels",
       "preserve": "@c4"
     },
     "tools/gen/gen-quali-calib.mjs": {

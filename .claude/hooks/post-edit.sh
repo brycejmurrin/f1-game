@@ -70,7 +70,7 @@ case "$REL" in
     if ! git ls-files --error-unmatch -- "$REL" >/dev/null 2>&1; then
       AUDIT_RC=0; AUDIT_OUT=$(node tools/ci/test-coverage-audit.mjs 2>&1) || AUDIT_RC=$?
       if [ "$AUDIT_RC" -ne 0 ] && printf '%s' "$AUDIT_OUT" | grep -qF "$BASE"; then
-        MISSING+=("add it to a group in tests/groups.json (a spec: one topical browser group; a unit file: toolingFast or a ci.yml node group), then \`node tools/gen/gen-test-groups.mjs\`")
+        MISSING+=("add it to a group in tests/groups.json (a spec: one topical browser group; a unit file: toolingFast or a ci.yml node group), then \`node tools/gen/gen-test-groups.mjs\`, or append these cases to an existing registered test file instead")
       fi
       # headerSentence() (tools/gen/gen-arch-table.mjs) skips blanks, a shebang, "use strict" and a @ts pragma.
       FIRST=$(grep -m1 -vE '^\s*$|^#!|^\s*"use strict";\s*$|^\s*//\s*@ts-(no)?check\s*$' "$REL" 2>/dev/null)
@@ -82,6 +82,33 @@ case "$REL" in
     if [ ${#MISSING[@]} -gt 0 ]; then
       say "$BASE is not fully registered — test:guards fails the commit until it is:"
       for m in "${MISSING[@]}"; do printf '  - %s\n' "$m"; done
+    fi
+    # assertPins (tools/check/ratchets.mjs PIN_METRICS): one file vs HEAD, sub-second.
+    _APEX_REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+    PIN_PLUS=$(APEX_HOOK_REPO="$_APEX_REPO" node --input-type=module -e '
+import fs from "node:fs";
+import cp from "node:child_process";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+const repo = process.env.APEX_HOOK_REPO || process.cwd();
+const { PIN_METRICS } = await import(pathToFileURL(path.join(repo, "tools/check/ratchets.mjs")).href);
+const rel = process.argv[1];
+const m = PIN_METRICS.assertPins;
+const inScope = /\.(mjs|cjs|js)$/.test(rel) && !m.exempt.includes(rel)
+  && m.dirs.some((d) => rel.startsWith(d + "/"));
+if (!inScope) process.exit(0);
+const abs = path.join(process.cwd(), rel);
+let now = 0;
+try { now = m.count(fs.readFileSync(abs, "utf8"), rel); } catch { process.exit(0); }
+let was = 0;
+try {
+  was = m.count(cp.execFileSync("git", ["show", `HEAD:${rel}`], { encoding: "utf8" }), rel);
+} catch { was = 0; }
+const d = now - was;
+if (d > 0) process.stdout.write(String(d));
+' "$REL" 2>/dev/null || true)
+    if [ -n "$PIN_PLUS" ] && [ "$PIN_PLUS" -gt 0 ] 2>/dev/null; then
+      say "assertPins: +${PIN_PLUS} in this file vs HEAD; prefer behaviour asserts, or book it with node tools/check/ratchets.mjs --update --fragment and push the CEILING-HISTORY.md entry"
     fi ;;
 esac
 

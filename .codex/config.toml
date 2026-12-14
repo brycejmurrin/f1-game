@@ -1,12 +1,15 @@
 # Codex CLI project config — loaded only once you mark this project trusted.
-# Mirrors the MCP servers in .mcp.json (Claude Code) and .cursor/mcp.json
-# (Cursor); tests/unit/agent-config.test.mjs locksteps the three files.
+# The [mcp_servers.*] tables below are GENERATED from .mcp.json (Claude Code),
+# as is .cursor/mcp.json: edit .mcp.json (or the per-host options in
+# tools/gen/gen-mcp-configs.mjs), then `npm run gen`. Text outside the
+# GENERATED markers is hand-written and kept verbatim.
 # Codex Desktop currently reads only ~/.codex/config.toml for MCP servers
 # (openai/codex#13025): copy these tables there if the CLI's do not appear.
 #
 # Codex reads AGENTS.md natively (32 KiB cap) and scans .agents/skills/, not
 # .claude/skills/ — run `bash tools/env/mirror-skills.sh` after a pull.
 
+# GENERATED: mcp_servers — tools/gen/gen-mcp-configs.mjs from .mcp.json; edit that, not this block
 [mcp_servers.apex-tools]
 command = "bash"
 args = ["tools/mcp/output-level-mcp.sh", "--server", "apex-tools", "--", "bash", "tools/mcp/apex-tools-mcp.sh", "serve"]
@@ -34,3 +37,4 @@ startup_timeout_sec = 60
 command = "bash"
 args = ["tools/mcp/output-level-mcp.sh", "--server", "apex-lsp", "--", "bash", "tools/mcp/lsp-mcp.sh", "serve"]
 startup_timeout_sec = 30
+# /GENERATED

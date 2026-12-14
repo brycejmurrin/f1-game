@@ -376,7 +376,7 @@ test("nextAction: the flip and the land label are gh api REST lines, never the r
 test("ship-pr: runs ready-gate; a pass prints the REST flip and the land label call, a refusal prints neither; nothing is flipped itself", async () => {
   const { main: ship, nextCalls } = await import("../../tools/ci/ship-pr.mjs");
   const out = [], seen = [];
-  const go = (argv, code) => { out.length = 0; return [ship(argv, { run: (a) => (seen.push(a), code), log: (l) => out.push(l), closing: () => ({ ok: true, lines: [] }), getPr: () => ({ json: { body: "" } }), getComments: () => ({ json: [] }) }), out.join("\n")]; };
+  const go = (argv, code) => { out.length = 0; return [ship(argv, { run: (a) => (seen.push(a), code), log: (l) => out.push(l), closing: () => ({ ok: true, lines: [] }), getPr: () => ({ json: { body: "" } }), getComments: () => ({ json: [] }), env: { CLAUDE_CODE_REMOTE_SESSION_ID: "cse_ship_pr_test" } }), out.join("\n")]; };
   let [rc, text] = go(["--pr", "7"], 0);
   assert.equal(rc, 0);
   assert.deepEqual(seen.at(-1), ["--pr", "7"]);
