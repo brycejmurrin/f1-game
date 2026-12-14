@@ -1,9 +1,4 @@
 {
-  "files": {
-    "js/render/glx/glx.js": {
-      "lines": -1
-    }
-  },
   "tree": {
     "eagerCodeBytes": -7
   }
