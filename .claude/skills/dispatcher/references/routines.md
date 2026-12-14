@@ -1,9 +1,10 @@
 # Standing routines — the FULL and LIGHT prompts
 
-Bryce, 2026-11-25 ~04:20Z ("Let's make sure you setup routines for yourself"; a half-hour light check): two
-`create_trigger` tasks bound to your own session, initiation `human_request`. The saved trigger prompt is ONE line,
-`Read .claude/skills/dispatcher/references/routines.md §FULL and run it.` (or §LIGHT), so the steps live here, in the
-repo, and never drift in a trigger (#9173 S6). A successor re-creates both and disables the old ones
+Bryce, 2026-11-25 ~04:20Z ("Let's make sure you setup routines for yourself"; a half-hour light check): four
+`create_trigger` tasks bound to your own session, initiation `human_request`: FULL, LIGHT and the two §REQUESTS scans
+(#12051 fix 3, so a cross-harness request waits at most ~15 minutes). The saved trigger prompt is ONE line,
+`Read .claude/skills/dispatcher/references/routines.md §FULL and run it.` (or §LIGHT, §REQUESTS), so the steps live
+here, in the repo, and never drift in a trigger (#9173 S6). A successor re-creates all four and disables the old ones
 (`update_trigger enabled:false`). Times: land.yml's cron kicks the train at :07/:37 and its screen takes ~12 min, so a
 check at :19/:49 always read `screening`, never the outcome (retimed 2026-12-08). Before `create_trigger`, read your lineage depth with `get_session`
 (`lineage.depth` against its `limit`): at the limit the platform refuses, so print ONE paste-in prompt for Bryce
@@ -15,6 +16,7 @@ instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds 
 - Both cycles start
 - FULL `34 * * * *`
 - LIGHT `4 * * * *`, no subagent
+- REQUESTS `19 * * * *` and `49 * * * *`
 - Launch, archive and notifications
 - Cross-host requests
 
@@ -36,6 +38,14 @@ instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds 
    (no line = green; `in_progress null` = still running; `node tools/ci/deploy.mjs --train` adds Pages and the
    nightly rota). Red → the tip-red bulletin ([orchestrator-brief.md](orchestrator-brief.md) §While workers run), one
    `DEPLOY-RED` fixer, pause pushes.
+   **Every confirmed tip red gets an owner** (#12051 fix 1; train #12026's base red sat unowned at admit 0). A red the
+   check-runs never show (a train's base run confirming its failed specs on the tip) reaches you as
+   `node tools/ci/land-stall.mjs`'s `TIP-RED … → <act>` line, from the open `tip-red:` bulletin on #1780. Act on the
+   line: `fix in flight: #<n>` waits for that PR; `launch ONE DEPLOY-RED <run> fixer` is one launch this cycle,
+   EXEMPT FROM ADMIT 0 (a red tip stalls every train), after `node tools/ci/brief.mjs dup --deploy-red <run>` finds
+   no live fixer, and none while a `DEPLOY-RED` session for the same tip already runs (a later train's new base-run id
+   is the same red).
+5. **The request scan, never skipped** (§REQUESTS steps 1–2), however short the cycle.
 
 ## FULL `34 * * * *`
 
@@ -45,7 +55,7 @@ instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds 
    enabled:false` each `disable trig_…` line, one logged line per act. Bryce, 2026-12-08 18:10Z: a disabled ONE-SHOT
    reminder whose session is gone (`ended_reason: auto_disabled_session_gone`, no `persistent_session_id`) is
    deleted (`delete_trigger`, logged); a recurring routine or anything bound to a session is only disabled.
-1. Steps 1–4 above.
+1. Steps 1–5 above.
 2. **Children, Sentinel and Shepherd.** `node tools/ci/child-health.mjs --sessions <page> --blocks <#1780 comments>
    --watching <the sentinel's list from the playbook> --triggers <the step 0 list_triggers page> [--results <id>=<file> …]`
    (a failed child's `list_events kinds:["result"]` page per `--results`); act on every PARK / RELAUNCH / WAITING row
@@ -73,7 +83,7 @@ instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds 
 
 ## LIGHT `4 * * * *`, no subagent
 
-1. Steps 1–4 above; `node tools/ci/ci-watch.mjs --pr <n> --once` on ready+land PRs or new reports.
+1. Steps 1–5 above; `node tools/ci/ci-watch.mjs --pr <n> --once` on ready+land PRs or new reports.
 2. `node tools/ci/land-stall.mjs`: one line per `LAND-STALL` / `TRAIN-IDLE` / `LAND-QUEUE` / `STALE-GATE` onto the
    status page (#7837 F3); it is the stall authority. `STALE-GATE #n` (gate parked behind a train, none open for
    45 min) is never a re-flip: ONE land.yml `stale=true` dispatch for all such lines, logged. A car of an open train gets no line and is never re-flipped.
@@ -81,7 +91,9 @@ instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds 
    screen in `land-train-screen` and another `merge train` job in `land-train`). `→ no screen`: ONE land.yml
    `stale=true` dispatch, logged (shared with any STALE-GATE dispatch). Pending `Land stale sweep` runs stacked
    behind a live screen of the same tip are the orchestrator's to cancel ([ci-run-acts.md](ci-run-acts.md), logged).
-   `node tools/ci/config-carry.mjs` (a sync voided `config-ok`, #9444 row 1; land-stall's `CONFIG-VOID`): re-add
+   A `TIP-RED` line is §Both cycles start step 4's act, before any other launch.
+   `node tools/ci/config-carry.mjs` (a sync or push voided `config-ok`, #9444 row 1; land-stall's `CONFIG-VOID`;
+   `carry` also covers own commits since the tap that touch plain paths only, #12051 fix 2): re-add
    `config-ok` on each `carry routine` row, batch the `carry protected` rows into ONE AskUserQuestion for Bryce (away: one
    PushNotification, orchestrator-brief §Durable state), and
    send each `re-read` row to the PR's owner or a `CONTINUE PR`.
@@ -111,6 +123,23 @@ instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds 
    (`node tools/ci/brief.mjs sync <n> --head <sha> --verdict <v>`) to the live sync worker, else launch one
    (orchestrator-brief §Sync); a hand-written conflict's `HANDBACK #<n>` → owner `sync-pr.mjs --leave-conflict`.
 5. Rebuild the status page.
+
+## REQUESTS `19 * * * *` and `49 * * * *`
+
+Between FULL (:34) and LIGHT (:04), so every cross-harness request is read within ~15 minutes (#12051 fix 3: DAD's
+#12035 and #12036 waited 15–30 minutes on `needs-orchestrator` when a LIGHT run skipped the scan). Both cycles run
+steps 1–2 too (§Both cycles start step 5); no cycle skips them.
+
+1. **Bus:** `node tools/ci/orch-restore.mjs --bus-only`. A `bus` block on #8679 whose `TO:` is `claude` (or a
+   `claude:<session>` that is you) or `all` is a request to you with a 15-minute deadline, whatever its `KIND`; the
+   pending list holds the reply kinds, so read each newer `TO: claude|all` block by its link too. Answer each with
+   one bus ACK carrying `ACK-ID: <request comment ID>` on its own line (§Both cycles start step 3).
+2. **PR requests:** `gh api 'repos/brycejmurrin/f1-game/issues?labels=needs-orchestrator&state=open&per_page=100' --jq '.[].number'`
+   (one GET); only when it lists any, `node tools/ci/pr-board.mjs --brief` (a minute or more: background it) and each
+   `NEEDS-ORCH … pending|STALE` line gets its exact `orchestrator-ack: <request-id>` (§Cross-host requests). The
+   15-minute deadline is ours; pr-board flags `STALE` at its own `ACK_DEADLINE_MIN`.
+3. Nothing else: no launch, sync or status page unless a request asks for one, and then only its reversible act
+   (orchestrator-brief §Decisions). An empty scan ends the turn.
 
 ## Launch, archive and notifications
 
@@ -148,7 +177,7 @@ leave the queue to the next drain.
 ## Cross-host requests
 
 For a `needs-orchestrator` request, keep the comment's ID or nonce and reply `orchestrator-ack: <request-comment-id-or-nonce>`
-within one LIGHT cycle ([other-hosts.md](other-hosts.md#cross-host-requests-and-ownership); each LIGHT cycle answers
+within ~15 minutes, the next §REQUESTS scan or cycle ([other-hosts.md](other-hosts.md#cross-host-requests-and-ownership); each scan answers
 every `NEEDS-ORCH … pending|STALE` line of `pr-board.mjs --brief`). A `FOREIGN-LAPSED #n` line goes through the
 [bus (#8679)](https://github.com/brycejmurrin/f1-game/issues/8679) (HANDOFF to DAD for Cursor/Grok lanes). For a lapsed
 Codex lease, post one notice addressed to Codex as a courtesy, not a wait; take over only by the one liveness test of

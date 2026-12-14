@@ -199,9 +199,10 @@ const NetInterp = (function () {
           let decel = 0;
           if (newest.braking && samples.length - head > 1) {
             const prev = samples[samples.length - 2];
-            const dts = (newest.t - prev.t) / 1000;
-            if (dts > 0.001 && Number.isFinite(prev.speed) && Number.isFinite(newest.speed)) {
-              const d = (prev.speed - newest.speed) / dts;
+            // The same dropout that breaks blending also breaks the braking estimate.
+            const span = newest.t - prev.t;
+            if (span > 1 && span <= maxInterpGapMs && Number.isFinite(prev.speed) && Number.isFinite(newest.speed)) {
+              const d = (prev.speed - newest.speed) / (span / 1000);
               if (d > 0) decel = d;
             }
           }
