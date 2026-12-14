@@ -1143,6 +1143,20 @@ test("trail steps read the tick-start snapshot, not a neighbour already moved th
   assert.equal(lead._trYS, 1, "steps away from the trailer's snapshot side (x -1), not its live x 3");
 });
 
+test("side-by-side decisions reuse the human flag without retaining the other car", () => {
+  const traits = { craft: 1, awareness: 1, experience: 1 };
+  const args = (other) => A.sbsArgs(false, traits, 70, other, 60, 1, 64, 1.03);
+  const player = { human: true }, rival = { human: false };
+  const bag = args(player), flag = bag.other;
+  assert.notEqual(flag, player);
+  assert.equal(A.sbsLimits(bag).commitT, 2, "never concede to the human");
+  for (const other of [rival, player, null]) {
+    const next = args(other);
+    assert.equal(next.other, flag, "reuse the nested scratch object");
+    assert.equal(A.sbsLimits(next).commitT, other === player ? 2 : A.SBS_COMMIT_MIN);
+  }
+});
+
 test("pooled hunger / side-by-side bags give the literal-ctx answers and allocate nothing per call (audit4 F2)", () => {
   const tr = { craft: 0.9, awareness: 0.6, experience: 0.5 };
   for (const [street, ourV, blkV, ourP, blkP, qT] of [[false, 62, 60, 1.01, 1, 6], [false, 60, 60, 1, 1, 0], [true, 64, 60, 1.02, 1, 9]]) {
