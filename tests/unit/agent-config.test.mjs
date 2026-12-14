@@ -670,6 +670,8 @@ test("settings.json denies GitHub-MCP repo surgery; nothing asks (the owner, 202
   // 2026-11-03 (plan §4.7): permissions.ask holds the few Bryce-attended routes (gh api DELETE, workflow
   // dispatch); which ones is settings.json's own business, pinned by B1's hook tests.
   assert.ok(perms.allow.includes("mcp__github"), "the whole GitHub MCP server is pre-approved");
+  // #11897 m3 (H5): the auto-mode classifier denied 5 of 31 sanctioned ships; the ship command is pre-approved.
+  assert.ok(perms.allow.includes("Bash(node tools/ci/ship-pr.mjs:*)"), "permissions.allow pre-approves ship-pr");
   for (const t of [...perms.deny, ...(perms.ask || [])])
     assert.ok(!perms.allow.includes(t), `${t} is both allowed and gated`);
   const pre = JSON.parse(read(".claude/settings.json")).hooks.PreToolUse;
@@ -904,4 +906,14 @@ test("finding-verifier is LSP-first on js/ symbols and its verdict is one of fou
   const ex = ch.indexOf("## Filled example");
   const last3 = ch.indexOf("Last three lines, always: `covered:`, `not covered:` and `tools used:`");
   assert.ok(last3 > ex && last3 < ch.indexOf("```", ex), "F3: the last-three-lines sentence sits directly above code-hunter's filled example");
+});
+
+test("#11897 m1: the pre-push stamp notice says ready-gate reads draft CI, not that the flip needs a full floor", () => {
+  const hook = read(".githooks/pre-push");
+  const line = hook.split("\n").find((l) => l.includes("pre-push: notice — no tooling-fast stamp covers"));
+  assert.ok(line, "the notice is still printed");
+  assert.match(line, /No action: ready-gate reads the draft CI run; the local stamp is only its no-CI fallback, so ship on a green draft run \(skill steward §Land\)/);
+  assert.doesNotMatch(hook, /the ready flip needs one/, "the old wording sent 15 of 20 workers into a second full floor");
+  assert.doesNotMatch(line, /tooling-fast\.mjs --jobs/, "the notice names no floor command to run");
+  assert.match(read(".claude/skills/steward/SKILL.md"), /Run no second, full floor first: ready-gate decides on the draft run/);
 });

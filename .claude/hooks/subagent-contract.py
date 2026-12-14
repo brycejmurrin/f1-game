@@ -80,7 +80,8 @@ C = {
         "file": "pr-reviewer.md", "prefix": "FINDING", "cap": 10,
         "row": r"^FINDING (none\b|\d+ \| (blocker-candidate|nit) \| \S+:\d+\S* — .+ — .+ — test: \S)",
         "shape": "FINDING <n> | blocker-candidate|nit | file:line — claim — why — test: <spec or unit test, or none> (or FINDING none)",
-        "need": [r"^REVIEW #\d+ @ [0-9a-f]{7,} · files \d+ · routed: ", r"^findings: \d+ \(blocker-candidate \d+\)", r"^tools used: lsp \d+ · grep \d+ · read \d+"],
+        # `@ <sha7>+dirty`: a review of an uncommitted diff names HEAD plus the marker (#11897 m2, H2: 27 refusals).
+        "need": [r"^REVIEW #\d+ @ [0-9a-f]{7,}(\+dirty)? · files \d+ · routed: ", r"^findings: \d+ \(blocker-candidate \d+\)", r"^tools used: lsp \d+ · grep \d+ · read \d+"],
     },
     # gardener (#6451, Bryce's decision: add-contract-row, 2026-11-25) and session-reader (#6469, decision: A+B).
     "gardener": {

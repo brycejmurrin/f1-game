@@ -86,6 +86,10 @@ test("pr-reviewer: header, ≤10 rows, kind and file:line — claim — why — 
   blocks(stop("pr-reviewer", `${head}\nFINDING 1 | nit | js/ui/hud.js — claim — why — test: none\n${tally}`), /does not match/, "no line number");
   blocks(stop("pr-reviewer", `${head}\nFINDING 1 | nit | js/ui/hud.js:3 — claim — why\n${tally}`), /does not match/, "no test field");
   blocks(stop("pr-reviewer", `Reviewed it.\n${prow(1)}\n${tally}`), /REVIEW #/, "no header");
+  // #11897 m2 (H2): a review of an uncommitted diff names HEAD's sha7 plus `+dirty`; nothing else after the sha.
+  passes(stop("pr-reviewer", `REVIEW #0 @ abcdef1+dirty · files 2 · routed: unit; specs 0\nFINDING none\n${tally}`), "+dirty");
+  blocks(stop("pr-reviewer", `REVIEW #0 @ abcdef1+wip · files 2 · routed: unit; specs 0\nFINDING none\n${tally}`), /REVIEW #/, "+wip");
+  blocks(stop("pr-reviewer", `REVIEW #0 @ HEAD · files 2 · routed: unit; specs 0\nFINDING none\n${tally}`), /REVIEW #/, "a ref name");
   blocks(stop("pr-reviewer", `${head}\n${prow(1)}`), /findings:/, "no tally");
   blocks(stop("pr-reviewer", `${head}\n${tally}`), /no FINDING row/, "neither rows nor FINDING none");
   passes(stop("pr-reviewer", "UNREAD: every route was denied"), "denial contract");

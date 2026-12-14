@@ -35,7 +35,7 @@ const SOFT_TAIL = "Over the soft cap: finish the current unit, push, hand off (s
 function run(dir, payload, env = {}) {
   const r = spawnSync("python3", [HOOK], {
     input: JSON.stringify(payload), encoding: "utf8",
-    env: { ...cleanEnv(), CLAUDE_PROJECT_DIR: dir, APEX_CTX_CAP: "", APEX_CTX_SOFT: "", APEX_CTX_HARD: "", APEX_SESSION_REPORT: "off", ...env },
+    env: { ...cleanEnv(), CLAUDE_PROJECT_DIR: dir, APEX_CTX_CAP: "", APEX_CTX_SOFT: "", APEX_CTX_HARD: "", APEX_CTX_COMPACT_K: "", CLAUDE_CODE_AUTO_COMPACT_WINDOW: "", APEX_SESSION_REPORT: "off", ...env },
   });
   assert.equal(r.status, 0, r.stderr);
   return r.stdout.trim();
@@ -137,6 +137,28 @@ test("STOP AT: start+<N>k is a budget above the first assistant entry's context 
       "context-cap: context 360k / cap 350k (brief STOP AT start 100k+250k; hard 400k). " + SOFT_TAIL);
     const one = write([brief, at(260)]);
     assert.equal(run(dir, { hook_event_name: "UserPromptSubmit", transcript_path: one, session_id: "r3" }), "", "a lone entry is the start: 260k is under 260k + 250k");
+  } finally { rmDir(dir); }
+});
+
+test("#11897 m3: a start+<N>k cap clamps to 20k below autocompact on the configured window; an absolute cap does not", () => {
+  const dir = mkTmpDir("ctxcap-");
+  const at = (k) => ({ type: "assistant", message: { usage: { input_tokens: 1000, cache_read_input_tokens: k * 1000 - 1000 } } });
+  const write = (rows) => { const p = path.join(dir, "t.jsonl"); fs.writeFileSync(p, rows.map((r) => JSON.stringify(r)).join("\n") + "\n"); return p; };
+  const W = { CLAUDE_CODE_AUTO_COMPACT_WINDOW: "300000" };
+  try {
+    const brief = { type: "user", message: { content: "ISSUE 1. STOP AT: start+150k." } };
+    assert.equal(run(dir, { hook_event_name: "UserPromptSubmit", transcript_path: write([brief, at(108), at(203)]), session_id: "c1" }, W), "",
+      "203k is under the clamped cap");
+    assert.equal(run(dir, { hook_event_name: "UserPromptSubmit", transcript_path: write([brief, at(108), at(205)]), session_id: "c2" }, W),
+      "context-cap: context 205k / cap 204k (brief STOP AT start 108k+150k, clamped below autocompact; hard 254k). " + SOFT_TAIL,
+      "300k window: autocompact near 224k, so start 108k + 150k = 258k clamps to 204k");
+    assert.equal(run(dir, { hook_event_name: "UserPromptSubmit", transcript_path: write([brief, at(20), at(175)]), session_id: "c3" }, W),
+      "context-cap: context 175k / cap 170k (brief STOP AT start 20k+150k; hard 220k). " + SOFT_TAIL, "under the limit: no clamp");
+    assert.equal(run(dir, { hook_event_name: "UserPromptSubmit", transcript_path: write([brief, at(108), at(205)]), session_id: "c4" }, { APEX_CTX_COMPACT_K: "300" }),
+      "", "APEX_CTX_COMPACT_K names the autocompact point: 280k limit, cap 258k");
+    const abs = { type: "user", message: { content: "ISSUE 1. STOP AT: 250k." } };
+    assert.equal(run(dir, { hook_event_name: "UserPromptSubmit", transcript_path: write([abs, at(108), at(230)]), session_id: "c5" }, W), "",
+      "an absolute cap is the brief's own number, never clamped");
   } finally { rmDir(dir); }
 });
 

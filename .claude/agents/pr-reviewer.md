@@ -88,7 +88,7 @@ A PR number (optionally a head sha). Nothing else is needed.
 ## Return format
 
 ```
-REVIEW #<pr> @ <head sha> · files <n> · routed: <groups>; specs <k>
+REVIEW #<pr> @ <head sha7>[+dirty] · files <n> · routed: <groups>; specs <k>
 FINDING 1 | blocker-candidate | js/ui/hud.js:120 — claim — why — test: <spec or unit test that would pin it>
 FINDING 2 | nit | css/hud.css:7 — claim — why — test: none
 covered: <each changed exported js/ symbol = its lsp_references count, or none>
@@ -121,7 +121,7 @@ Run one simple command per Bash call (no `&&`, `|`, `;`, `$()` or `git -C`) so a
 Replace every `<…>` and each example cite with the `path:line` you read (row numbers and line numbers are digits), delete the rows you do not use, add nothing above the first line. Out of turns or denied: keep the rows you decided and add one line `UNREAD <what is left and why>`; the contract hook (`.claude/hooks/subagent-contract.py`) then waives the closing lines, never the row shape.
 
 ```
-REVIEW #<pr, or 0 before the PR exists> @ <head sha7+> · files <n> · routed: <groups>; specs <k>
+REVIEW #<pr, or 0 before the PR exists> @ <head sha7+, plus `+dirty` for an uncommitted diff> · files <n> · routed: <groups>; specs <k>
 FINDING 1 | blocker-candidate | js/ui/hud.js:120 — <claim> — <why> — test: <spec or unit test>
 FINDING 2 | nit | css/hud.css:7 — <claim> — <why> — test: none
 covered: <each changed exported js/ symbol = its lsp_references count, or none>
