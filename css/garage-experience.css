@@ -17,13 +17,13 @@
   .cs-inspection > strong { font-size: max(1em, var(--fs-floor)); }
   /* Short landscape (design pass 2b): the card was 131 of the list's 209 px at 844x390,
      so one part showed under it. Name and note on the left, the action on the right:
-     65 px, and the next two parts come into view. */
+     reserve two lines so focusing another part can show its stat changes without moving the list. */
   #cs-inner:not([data-pair="on"])[data-density="compact"]:not([data-shape="tall"]) .cs-inspection {
     grid-template-columns: minmax(0, 1fr) auto; align-items: center;
     column-gap: var(--gap); row-gap: 0; padding-block: calc(var(--gap) * 0.75);
   }
   #cs-inner:not([data-pair="on"])[data-density="compact"]:not([data-shape="tall"]) .cs-inspection p {
-    font-size: var(--fs-micro); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    font-size: var(--fs-micro); min-block-size: 2lh; overflow-wrap: anywhere;
   }
   #cs-inner:not([data-pair="on"])[data-density="compact"]:not([data-shape="tall"]) .cs-inspection > button {
     grid-column: 2; grid-row: 1 / span 2;
