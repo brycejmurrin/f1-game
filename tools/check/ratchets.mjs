@@ -1029,6 +1029,13 @@ export async function updateFragment(data = load(), { branch } = {}) {
  * any entry with slack 0 now BLOCK with the reason; the fix is to shrink the
  * count, or `--update` with a reason in the commit. */
 export const AUTO_RAISE_METRICS = new Set(["lines", "codeLines"]);
+/** The N of `--max-raise=N` / `--auto-raise=N`: a finite N is kept, 0 included (`Number(x) || 40` turned 0 into 40,
+ *  #11486 P3); anything else falls back to 40. PURE. */
+export function raiseArg(flag) {
+  const n = Number(String(flag).split("=")[1]);
+  return Number.isFinite(n) && String(flag).split("=")[1] !== "" ? n : 40;
+}
+
 export function autoRaiseBlockReason(r, maxRaise = 40) {
   if (r.missing) return "the file is missing";
   // Giving back part of this branch's own tree lowering is not a raise (attributeTree).
@@ -1392,7 +1399,7 @@ async function main() {
     const ref = argv[baseAt + 1];
     if (!ref || ref.startsWith("-")) { console.error("ratchets: --base needs a ref"); process.exitCode = 2; return; }
     const mr = argv.find((a) => a.startsWith("--max-raise="));
-    process.exitCode = compareToBase(ref, { maxRaise: mr ? Number(mr.split("=")[1]) || 40 : 40, advisory: argv.includes("--advisory") });
+    process.exitCode = compareToBase(ref, { maxRaise: mr ? raiseArg(mr) : 40, advisory: argv.includes("--advisory") });
     return;
   }
   if (argv.includes("--update") || argv.includes("--preview") || argv.includes("--lower-only")) {
@@ -1435,7 +1442,7 @@ async function main() {
   if (auto) {
     // No `=N`: the hook's absorb, a flat 20 (the Ratchet-Reason trailer was dropped 2026-11-03).
     // An explicit `--auto-raise=N` keeps N, including the historical 40.
-    const maxRaise = auto.includes("=") ? (Number(auto.split("=")[1]) || 40) : 20;
+    const maxRaise = auto.includes("=") ? raiseArg(auto) : 20;
     const r = await autoRaise({ maxRaise });
     for (const x of r.raised) console.log(raisedLine(x, maxRaise, fragmentName(currentBranch()) ? `tests/data/ratchets.d/${fragmentName(currentBranch())}` : "tests/data/ratchets.json"));
     const branch = currentBranch();

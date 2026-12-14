@@ -486,7 +486,15 @@ export function main(argv, { request = api, resolve = resolveSha, judge = evalua
   const opt = (k) => { const i = argv.indexOf(k); return i < 0 ? null : argv[i + 1] && !argv[i + 1].startsWith("-") ? argv[i + 1] : null; };
   const localOnly = argv.includes("--local");
   const asJson = argv.includes("--json");
-  const waitMin = argv.includes("--wait") ? Number(opt("--timeout") || 30) : 0;
+  // --timeout reads its next arg raw (opt() drops a leading "-", which would turn `-5` into the default): a typo'd or
+  // negative value (NaN, -5) skipped the wait loop silently (#11486 P2), so it is refused with the usage line.
+  const tAt = argv.indexOf("--timeout"), tRaw = tAt < 0 ? null : (argv[tAt + 1] ?? "");
+  const waitMin = argv.includes("--wait") ? (tRaw === null ? 30 : Number(tRaw)) : 0;
+  if (tRaw !== null && (tRaw === "" || !Number.isFinite(Number(tRaw)) || Number(tRaw) < 0)) {
+    say(`--timeout needs a finite, non-negative number of minutes (got ${JSON.stringify(tRaw)})`);
+    log(USAGE.split("\n")[0]);
+    return 1;
+  }
   let resolved = resolve({ sha: opt("--sha"), pr: opt("--pr"), request });
   if (resolved.error) { say(`= ready-gate unknown — ${resolved.error}`); return 3; }
   const refreshPull = () => {
