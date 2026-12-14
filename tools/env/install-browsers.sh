@@ -26,9 +26,14 @@ if [[ $# -gt 1 || ( $# -eq 1 && "$1" != "--plan" ) ]]; then echo "Unknown argume
 BROWSERS_PATH="$(node "$ROOT/tools/lib/chromium-path.mjs" --cache-path)" || {
   echo "ERROR: no writable browser cache (set PLAYWRIGHT_BROWSERS_PATH)" >&2; exit 1;
 }
-FOUND_BROWSER="$(node "$ROOT/tools/lib/chromium-path.mjs" --path || true)"
+ANY_BROWSER="$(node "$ROOT/tools/lib/chromium-path.mjs" --path || true)"
+# Playwright's pinned revision only — not PATH/system Chrome (cloud VMs ship
+# google-chrome but not ~/.cache/ms-playwright; skipping install leaves
+# chromium.executablePath() pointing at a missing bundle).
+PLAYWRIGHT_CHROMIUM="$(node --input-type=module -e "import { fullChromiumPath } from './tools/lib/chromium-path.mjs'; const p = fullChromiumPath(); if (p) console.log(p);" 2>/dev/null || true)"
 if [[ "${1:-}" == "--plan" ]]; then
-  printf 'cache: %s\nbrowser: %s\n' "$BROWSERS_PATH" "${FOUND_BROWSER:-not installed}"; exit 0
+  printf 'cache: %s\nplaywright-chromium: %s\nbrowser: %s\n' \
+    "$BROWSERS_PATH" "${PLAYWRIGHT_CHROMIUM:-not installed}" "${ANY_BROWSER:-not installed}"; exit 0
 fi
 export PLAYWRIGHT_BROWSERS_PATH="$BROWSERS_PATH"
 # Skip Playwright's postinstall download during npm install — we place
@@ -120,8 +125,11 @@ link_chromium() {
 }
 
 ensure_npm || exit 1
-if [[ -n "$FOUND_BROWSER" && -x "$FOUND_BROWSER" ]]; then
-  echo "OK: installed Chromium ready at $FOUND_BROWSER"; exit 0
+if [[ -n "$PLAYWRIGHT_CHROMIUM" && -x "$PLAYWRIGHT_CHROMIUM" ]]; then
+  echo "OK: Playwright Chromium ready at $PLAYWRIGHT_CHROMIUM"; exit 0
+fi
+if [[ -n "$ANY_BROWSER" && -x "$ANY_BROWSER" ]]; then
+  echo "system Chromium present at $ANY_BROWSER; installing Playwright revision under $BROWSERS_PATH"
 fi
 ensure_browsers_dir || exit 1
 

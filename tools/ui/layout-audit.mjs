@@ -47,6 +47,7 @@ import { applyScale, appliedTag, parseScales, scaleTag } from "./ui-scale-axis.m
 import { parseCircuits, circuitTag, pickCircuit } from "./circuit-axis.mjs";
 import { launchChromium, startStaticServer } from "../lib/harness.mjs";
 import { collectDomInfo } from "./css-play.mjs";
+import { isBad, issueCount } from "./audit-summary.mjs";
 import { runDiff, auditCellKey } from "./audit-diff.mjs";
 import { CliArgError } from "../lib/cli-args.mjs";
 import { SCREENS, VIEWPORTS, pickScreens, pickViewports, seedOwnerProfile } from "./menu-screens.mjs";
@@ -107,6 +108,13 @@ export function parseSafe(v) {
   const n = v.split(",").map(Number);
   if (n.length !== 4 || n.some((x) => !Number.isFinite(x) || x < 0)) throw new CliArgError(`--safe= needs L,T,R,B (four CSS px values >= 0), got "${v}"`);
   return { l: n[0], t: n[1], r: n[2], b: n[3] };
+}
+
+// Retain rootPresent for --diff while giving every report the same skip reason.
+// Older audit.json rows can re-enter the gallery during a partial run.
+export function markAbsentRoot(row) {
+  if (row.rootPresent === false && !row.skipped) row.skipped = "Screen root missing or hidden";
+  return row;
 }
 
 function parseArgv(argv) {
@@ -982,6 +990,7 @@ async function sweepViewport(vpEntry0, scale, theme) {
       cell.skipped = e.message.split("\n")[0].slice(0, 120);
     }
     cell.errors = errors;
+    markAbsentRoot(cell);
     rows.push(cell);
     const dprNote = cell.emulation && (emulation.contextOverride.deviceScaleFactor != null || emulation.descriptor != null)
       ? ` ${printedDprNote(cell.box, emulation)}` : "";
@@ -1024,7 +1033,7 @@ const vpOrder = VIEWPORTS.flatMap(([n]) => SCALES.map((s) => n + scaleTag(s)));
 const scOrder = SCREENS.map((s) => s.id);
 const thOrder = ["dark", "light"];
 const rank = (r) => [scOrder.indexOf(r.screen), vpOrder.indexOf(r.viewport) * thOrder.length + thOrder.indexOf(rowTheme(r))];
-const merged = [...prior.filter((p) => !rows.some((r) => key(r) === key(p))), ...rows]
+const merged = [...prior.filter((p) => !rows.some((r) => key(r) === key(p))).map(markAbsentRoot), ...rows]
   .sort((a, b) => { const [as, av] = rank(a), [bs, bv] = rank(b); return as - bs || av - bv; });
 fs.writeFileSync(path.join(OUT, "audit.json"), JSON.stringify({
   when: null, build: JSON.parse(fs.readFileSync(path.join(ROOT, "version.json"), "utf8")).build,
@@ -1049,9 +1058,7 @@ reportTiming.complete();
 // So: name the skips, and name the retry, because the answer to a skip is never
 // "read the grid harder", it is "run that cell alone".
 const skipped = rows.filter((r) => r.skipped);
-const bad = rows.filter((r) => !r.skipped && ((r.clipped || []).length || (r.offscreen || []).length
-  || r.docOverflowX || (r.errors || []).length || (r.tinyTaps || []).length
-  || (r.underHardware || []).length || (r.starved || []).length));
+const bad = rows.filter(isBad);
 const deep = rows.filter((r) => !r.skipped && (r.deepScroll || []).length);
 console.log(`\n${rows.length} cells, ${bad.length} with something to look at, ` +
   `${skipped.length} skipped (nothing measured) -> ${path.relative(ROOT, OUT)}/index.html`);
@@ -1095,11 +1102,10 @@ function writeIndex(rows) {
   const esc = galleryEscape;
   const cellHtml = (r) => {
     if (r.skipped) return `<td class="skip"><details><summary>Skipped</summary><p>${esc(r.skipped)}</p></details></td>`;
-    const issues = (r.clipped || []).length + (r.offscreen || []).length + (r.errors || []).length
-      + (r.docOverflowX ? 1 : 0) + (r.tinyTaps || []).length + (r.underHardware || []).length
-      + (r.starved || []).length;
+    const issues = issueCount(r);
     const cls = issues ? "bad" : (r.smallTaps || []).length ? "warn" : "ok";
     const detail = [
+      ...(r.rootPresent === false ? ["screen root absent"] : []),
       ...(r.clipped || []).map((c) => `clipped ${c.el} past ${c.by}`),
       ...(r.offscreen || []).map((c) => `offscreen ${c.el}`),
       ...(r.starved || []).map((c) => `starved ${c.el}: ${c.h}px tall, ${c.hidden}px of content it cannot show`),

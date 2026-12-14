@@ -209,3 +209,20 @@ test("Bryce's real phone export loads on a phone with nothing skipped, failed or
   const expected = file.changed.filter(k => !nowDefault.includes(k)).concat(newlyDifferent).sort();
   assert.deepEqual(b.collect("all").changed.sort(), expected);
 });
+
+test("a malformed favourites list cannot erase the device's circuits on import", () => {
+  const key = "apex26.favTracks", prior = JSON.stringify(["monza"]);
+  for (const favTracks of ["spa", { spa: true }, ["spa", null], [1], ["  "]]) {
+    const b = boot({ disk: { [key]: prior } });
+    const result = b.load({ driving: { favTracks }, audio: { sfx: false } });
+    assert.equal(b.disk.get(key), prior);
+    assert.equal(b.disk.get("apex26.sfx"), "false");
+    assert.equal(result.applied, 1);
+    assert.equal(result.skipped, 1);
+  }
+  const b = boot({ disk: { [key]: prior } });
+  for (const favTracks of [["spa", "custom-not-installed"], [], null]) {
+    assert.equal(b.load({ driving: { favTracks } }).applied, 1);
+    assert.equal(b.disk.get(key), favTracks === null ? undefined : JSON.stringify(favTracks));
+  }
+});

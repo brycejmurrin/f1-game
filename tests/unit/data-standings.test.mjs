@@ -117,9 +117,25 @@ test("a team with two drivers gets a head-to-head bar ordered by points", async 
   const labels = (row) => find(row, has("dh-h2h-labels"))[0].children.map((c) => c.textContent);
   assert.deepEqual(labels(crows[0]), ["NOR", "PIA"]);
   assert.deepEqual(labels(crows[1]), ["TST", "—"], "a nameless, codeless driver abbreviates to —");
+  assert.equal(find(crows[1], has("dh-h2h-fill"))[1].title, "—: 40 pts");
   const fills = find(crows[0], has("dh-h2h-fill")).map((f) => f.style.width);
   assert.equal(fills.length, 2);
   assert.ok(Math.abs(parseFloat(fills[0]) - 120 / 221 * 100) < 1e-9, fills[0]);
+});
+
+test("unassigned drivers don't form a head-to-head on an unnamed constructor", async () => {
+  const drivers = DRIVERS.slice(0, 2).map((d) => ({ ...d, team: null }));
+  const wrap = await boot(drivers, [{ ...CONS[0], name: null }]).loadStandings();
+  const [row] = rowsIn(cols(wrap)[1]);
+  assert.equal(textOf(row, "dh-name"), "—");
+  assert.equal(find(row, has("dh-h2h-bar")).length, 0);
+});
+
+test("a team name inherited from Object still gets its own head-to-head", async () => {
+  const drivers = DRIVERS.slice(0, 2).map((d) => ({ ...d, team: "constructor" }));
+  const wrap = await boot(drivers, [{ ...CONS[0], name: "constructor" }]).loadStandings();
+  const [row] = rowsIn(cols(wrap)[1]);
+  assert.equal(find(row, has("dh-h2h-bar")).length, 1);
 });
 
 test("empty standings read as the empty-state messages, not a blank tab", async () => {

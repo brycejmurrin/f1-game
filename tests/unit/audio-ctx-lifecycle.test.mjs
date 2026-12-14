@@ -156,6 +156,37 @@ test("statechange: interrupted → running → closed asks for a resume, notifie
   assert.equal(A.ctxGen(), 1);
 });
 
+test("a running statechange clears the prior interruption's failed gesture", async () => {
+  const { A, listeners, contexts, advance, resumes } = boot({ state: "running" });
+  A.init();
+  const c = contexts[0], tap = { type: "touchend", isTrusted: true };
+  c.state = "interrupted"; c.onstatechange();
+  listeners.touchend(tap);
+  await flush();  // WebKit resolved resume() before giving back the session.
+  c.state = "running"; c.onstatechange();
+  advance(2000);
+  c.state = "interrupted"; c.onstatechange();
+  const before = resumes();
+  listeners.touchend(tap);
+  assert.equal(A.context(), c, "the new interruption deserves its own resume attempt");
+  assert.equal(resumes(), before + 1);
+  advance(800); listeners.touchend(tap);
+  assert.equal(contexts.length, 2, "a genuinely stalled second interruption still rebuilds");
+});
+
+test("a device rebuild does not transfer a failed gesture to a fresh graph", () => {
+  const { A, listeners, contexts, advance, fireDevice } = boot({ state: "interrupted", userActivation: { hasBeenActive: true } });
+  A.init();
+  const tap = { type: "touchend", isTrusted: true };
+  listeners.touchend(tap);
+  fireDevice(); advance(300);
+  const fresh = contexts[1];
+  assert.equal(A.context(), fresh);
+  advance(800);
+  listeners.touchend(tap);
+  assert.equal(A.context(), fresh, "the new context has not had its first gesture yet");
+});
+
 test("statechange: our own mute suspend is not a fault", () => {
   const { A, contexts, resumes, advance } = boot({ state: "running" });
   A.init();

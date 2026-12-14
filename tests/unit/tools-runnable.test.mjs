@@ -215,6 +215,8 @@ test("cloud-agent install is offline-tolerant (npm ECONNRESET must not fail a us
   assert.match(cloud, /install-browsers\.sh/);
   assert.match(cloud, /tools\/lib\/chromium-path\.mjs/);
   assert.match(cloud, /--path/);
+  assert.match(browsers, /fullChromiumPath/,
+    "cloud early-exit must require the Playwright revision browser, not PATH Chrome alone");
   assert.match(cloud, /node_modules\/playwright\/package\.json/);
   assert.doesNotMatch(cloud, /^set -e/m);
 });

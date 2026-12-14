@@ -141,6 +141,8 @@ does not discover, install or validate hosted tools.
 | VM wrappers | `bash tools/env/ensure-mcp-ready.sh` / `mcp-smoke` OK | n/a (VM ≠ host attach) |
 | `mcpPluginServerAllowlist` | optional **browser-use** row when the plugin is enabled at launch | missing when Integrations plugin off |
 
+After boot, repo MCP namespaces can report `loading` for ~15–45 s; a `GetDynamicTools` pattern search may still read `loading` while per-namespace `GetDynamicTools {"namespace":…}` already lists tools. In Cursor cloud, call `cursor` `Await` once (shell `sleep` is hook-blocked), then discover each server by namespace — not only a global pattern search.
+
 **MCP empty in this session?** CLI fallbacks work without attachment:
 `bash tools/mcp/apex-tools-mcp.sh call …`, `bash tools/mcp/playwright-mcp.sh run`,
 `python3 tools/mcp/probe-mcp.py chrome-start` (see Fallback column below).
@@ -258,7 +260,7 @@ Call `apex_status` before any `apex_*` browser tool. Occupancy treats a
 Cloud attaches for a whole session is reported (`playwright.hostMcp`) and
 does not block (it did until 2026-09-10, which refused every browser wrap
 here, always). Cursor's `--mcp-config {"playwright":...}` line is ignored.
-Never run Chrome MCP while Playwright is running.
+**playwright-official** and **chrome-devtools** share `scratch/apex-browser.lock`: call gateway `release_browser` before switching between them (measured Cursor cloud). Never run Chrome MCP while Playwright is running.
 
 One command that pokes the repo shell wrappers (no Chromium; a missing
 chrome clone = warn; playwright `status` only):
@@ -331,12 +333,12 @@ input contract, with the provider, source, mode, or operation schemas under
 
 | Workflow | Tool | Inputs |
 | --- | --- | --- |
-| Harness reads | `apex_harness_sessions` | Scoped reads by default. Select `source:"claude-cli"` for Claude CLI reads or `source:"cursor-api"` for all agents visible to the server's default Cursor API key (or `account:"a"`/`"b"`). `provider:"grok-bot"` with an `account` reads that account's Grok Bot bots (§Grok Build and Grok Bot accounts). Use the native read verb as `operation`, the native ID as `sessionId`, and native filters under `options`. |
+| Harness reads | `apex_harness_sessions` | Scoped reads by default. Select `source:"claude-cli"` for Claude CLI reads or `source:"cursor-api"` for all agents visible to the server's default Cursor API key (or `account:"a"`/`"b"`). `provider:"grok-bot"` with an `account` reads that account's Grok Bot bots (§Grok Build and Grok Bot accounts). Use the native read verb as `operation`, the native ID as `sessionId`, and native filters under `options`. Cursor cloud VMs lack `CURSOR_API_KEY`: `operation:"list"` for `cursor-cloud` fails; `operation:"capabilities"` works. |
 | Harness sign-in | `apex_harness_auth` | `provider`, `account`, and `operation`. Claude sign-in uses `provider:"claude-code"`. |
 | Hosted harness control | `apex_harness_control` | `provider:"claude-code"`, `"cursor-cloud"`, or `"grok-cloud"` and an operation supported by that provider. Use `dryRun:true` for a scoped preview. |
 | Capture | `apex_capture` | `mode` is `track_frame`, `durable_frame`, `track_survey`, `capture_set`, `hud_mock`, `hud_frame`, `hud_survey`, or `menu_frame`. Common fields are typed directly. Additional native fields go under `options`. Pass each field once. |
 | Verification | `apex_verify` | `operation` is `pick_tests`, `select_specs`, `unit_test`, `cache_check`, or `fast`. |
-| Evidence | `apex_evidence` | `operation` is `read` for retained MCP output, `compare` for pinned PNGs, or `pack` for pinned evidence. Use `format:"original", outputLevel:"full"` to replay an original MCP response. |
+| Evidence | `apex_evidence` | `operation` is `read` for retained MCP output, `compare` for pinned PNGs, or `pack` for pinned evidence. Use `format:"original", outputLevel:"full"` to replay an original MCP response. No list mode — list jobs with `apex_job_status {kind,limit}`. |
 
 Example capture plan:
 
@@ -346,7 +348,7 @@ Example capture plan:
 
 Captures preserve the selected mode's synchronous or durable job behavior.
 Check `apex_status` before using the browser. Poll `apex_job_status` with the
-returned job ID. For `durable_frame` or `capture_set`, use the original request
+returned job ID (`wait` is integer seconds **1–45** on the MCP tool). For `durable_frame` or `capture_set`, use the original request
 ID to recover a lost launch reply. Use `apex_job_cancel` for explicit
 cancellation, and `apex_job_status` with `evidence` to read version-pinned job
 evidence. The separate track, garage and debug Chrome tools manage persistent
@@ -988,7 +990,7 @@ Pins the wrap always applies (you cannot override them):
 - `apex_verify_change_fast` → `--fast --json` (never `--wait`)
 - `apex_bump_cache_check` → `--check --json` (never `--apply`)
 - `apex_pick_tests` / `apex_select_specs` → `--json` (never `--bg`)
-- `apex_graph_parity` → requires `base` (never vacuous HEAD-vs-clean); `all:true`
+- `apex_graph_parity` → requires `base` (never vacuous HEAD-vs-clean; rejects `base` equal to the current tree); `all:true`
   outlasts the 180 s cap (killed at ~46 of 52 circuits, 2026-10-05), so it starts the
   `graph_parity_all` job (`BASE` by env, `--json --all` pinned) and returns its `jobId`.
   A completed comparison returns `out.verdict` as `equal` or `different`. Build failures use the error path.

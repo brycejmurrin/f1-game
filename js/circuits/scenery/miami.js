@@ -7,14 +7,12 @@
 (window.TrackScenery = window.TrackScenery || {})["miami"] =
   function (api) {
       const {
-        K, lapBounds, out, MAT, COL, n, pyMin, backdrop, grandstandEx,
+        K, out, MAT, COL, n, pyMin, backdrop, grandstandEx,
         building, billboard, palm, bush, fence, wall, guardrail, tyreWall,
         bankedKerbStrip, marshalPost, gantry, anchor, addBox, addCyl,
         addCone, addFrustum, vadd, hash, onTrack, every, along, cityFront,
         runoffApron, modelGroup, overheadSpan, waterSurface, groundPatch, recordBarrier,
         scaffoldStand, bleacher, acacia, circuitKit, ledFacadeBands, terrainYAt, groundAt } = api;
-
-      const { cx, cz, radius: rad } = lapBounds();
 
       // DRAPE — terrain-fitted flat decals: api.drape (engine,
       // js/track/scenery/models.js drapeKit). place() sinks every box 0.8 m, so

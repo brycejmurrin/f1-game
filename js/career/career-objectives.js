@@ -80,11 +80,12 @@ function create(api) {
     if (!career) return null;
     if (api.seasonDone()) return null;
     const r = career.season.round;
-    // A read never writes (#7366): the hub calls this on every render, and the draw
-    // is pure, so a stale or missing `career.obj` derives the brief in place.
-    // settleRound recomputes it too, and chooseObjective stores the pick itself.
-    if (career.obj && career.obj.round === r) return career.obj;
-    return objectiveFor(r);
+    // A restored brief can match the round but disagree with the pick. Use the
+    // same draw as settleRound and preserve a valid brief without writing (#7366).
+    const picked = objectiveFor(r);
+    const saved = career.obj;
+    return saved && saved.round === r && saved.type === picked.type &&
+      saved.value === picked.value && saved.done === null ? saved : picked;
   }
   function objectiveMet(o, ctx) {
     switch (o.type) {

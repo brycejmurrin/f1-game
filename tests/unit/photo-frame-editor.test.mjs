@@ -235,6 +235,25 @@ test("the editor dialog: labelled, Escape door is CANCEL, cancel restores the sa
   assert.equal(E.isOpen(), false);
 });
 
+test("losing one captured finger ends a pinch and lets the remaining finger pan", async () => {
+  const { E, P, dom } = boot({ storage: [[KEY.landscape, IMG_L]] });
+  E.open({});
+  await tick();
+  const stage = dom.byId("pfe-stage");
+  const pointer = (type, pointerId, clientX) => dom.dispatch(stage, { type, pointerId, clientX, clientY: 100, button: 0 });
+  pointer("pointerdown", 1, 100);
+  pointer("pointerdown", 2, 200);
+  pointer("pointermove", 2, 300);
+  assert.equal(dom.byId("pfe-zoom").value, "200", "spreading the two fingers zooms in");
+  pointer("lostpointercapture", 1, 100);
+  const dlg = dom.byId("photo-frame-editor"), before = dlg.style.getPropertyValue("--pfe-pos");
+  pointer("pointermove", 2, 250);
+  pointer("pointerup", 2, 250);
+  assert.notEqual(dlg.style.getPropertyValue("--pfe-pos"), before, "the remaining finger pans");
+  dom.byId("pfe-done").click();
+  assert.equal(P.frame("landscape").zoom, 2, "the released finger cannot change the saved zoom");
+});
+
 test("the editor: keys and the slider edit, RESET centres, DONE saves", () => {
   const { E, P, dom } = boot({ storage: [[KEY.landscape, IMG_L]] });
   E.open({});

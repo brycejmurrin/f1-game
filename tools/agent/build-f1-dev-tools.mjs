@@ -33,6 +33,7 @@
  *
  * Exit 0: built, checked or pulled with no issue. Exit 1: an issue or conflict (listed). Exit 2: usage.
  * Publishing the account release stays Bryce's: upload the built directory. */
+import { isDeepStrictEqual } from "node:util";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -321,9 +322,45 @@ export function hook(payload, { root = ROOT, codexHome } = {}) {
   return { hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: text } };
 }
 
-export const USAGE = "usage: node tools/agent/build-f1-dev-tools.mjs [--out <dir>] [--check] | --pull [dir] [--dry-run] | --hook";
+/** Compare a fresh build with an extracted account release. Never pull changes into the repository. */
+export function releaseDrift(expected, installed) {
+  const remaining = new Set(listFiles(installed));
+  const issues = [];
+  for (const rel of listFiles(expected)) {
+    if (!remaining.delete(rel)) {
+      issues.push(`missing ${rel}`);
+      continue;
+    }
+    const a = path.join(expected, rel), b = path.join(installed, rel);
+    if (sha(a) === sha(b)) continue;
+    if (rel === ".codex-plugin/plugin.json") {
+      const manifest = JSON.parse(fs.readFileSync(a, "utf8"));
+      const saved = JSON.parse(fs.readFileSync(b, "utf8"));
+      // Plugin Creator may add an empty keywords array to the derived manifest.
+      if (!("keywords" in manifest) && isDeepStrictEqual(saved.keywords, [])) delete saved.keywords;
+      if (isDeepStrictEqual(saved, manifest)) continue;
+    }
+    issues.push(`changed ${rel}`);
+  }
+  return issues.concat([...remaining].map(rel => `unexpected ${rel}`));
+}
+
+export const USAGE = "usage: node tools/agent/build-f1-dev-tools.mjs [--out <dir>] [--check] | --verify-release <dir> | --pull [dir] [--dry-run] | --hook";
 
 function main(argv) {
+  if (argv[0] === "--verify-release") {
+    if (argv.length !== 2 || argv[1].startsWith("--")) { console.error(USAGE); return 2; }
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "f1-release-"));
+    try {
+      const pkg = build({ out: path.join(tmp, "package") });
+      const issues = [...pkg.issues, ...releaseDrift(pkg.out, path.resolve(argv[1]))];
+      for (const issue of issues) console.error(issue);
+      if (!issues.length) console.log("OK F1 Dev Tools release matches the checkout");
+      return issues.length ? 1 : 0;
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  }
   let out = path.join(ROOT, DEFAULT_OUT), checkOnly = false, pullFrom = null, pulling = false, dryRun = false;
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--check") checkOnly = true;

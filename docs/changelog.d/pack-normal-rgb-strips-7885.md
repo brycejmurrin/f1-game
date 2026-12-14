@@ -1,1 +1,0 @@
-Improved: Material normal-map strips in the baked pack ship as RGB instead of RGBA, saving about half a megabyte on download with no change to how surfaces look (#7885).
