@@ -14,13 +14,15 @@
 
 The whole of SKILL.md. `subscribe_pr_activity` on the PR while CI runs on your head, plus the one timer AGENTS.md
 rule 13 allows (a ≤ 50 min `send_later` backstop per push) and no other. A fired session's only input is its one-line address (`ISSUE n` / `CONTINUE PR n` /
-`DEPLOY-RED` / `TASK <slug>`); it reads the rest from GitHub.
+`DEPLOY-RED` / `TASK <slug>`); it reads the rest from GitHub. It reports and asks (§Lane 6) with one `send_message`
+to the orchestrator and never calls `AskUserQuestion` or `PushNotification`: only the orchestrator asks Bryce
+(D-076). The watch tools: [`host-watch.md`](host-watch.md) §Claude cloud.
 
 ## Cursor cloud agent (`lane:cursor`, self-contained issues only)
 
 `hosts.cursor.enabled` is false today, so Bryce or the Grok launcher starts it.
 
-**Model (every launch, DAD included):** pass it explicitly: routine = `composer-2.5`, hard = `grok-4.7` (in the Cursor models list; #7854 Grok/DAD); never `default` or Auto (`.cursor/rules/apex-shared.mdc`).
+**Model (every launch, DAD included):** pass it explicitly: routine = `composer-2.5`, hard = `grok-4.7` (in the Cursor models list; #7854 Grok/DAD); never `default` or Auto (`docs/AGENT-SURFACE.md` §Bootstrap).
 
 **Owner format and the orchestrator route:** §Every non-Claude host below.
 
