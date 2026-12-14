@@ -1305,14 +1305,20 @@ const Input = (function () {
       target: e.target, metaKey: e.metaKey, ctrlKey: e.ctrlKey, altKey: e.altKey,
       get defaultPrevented() { return e.defaultPrevented; }, preventDefault() { e.preventDefault(); } }));
   }
+  // Keep the debug readout and the live key gate on the same focus rules.
+  function isInteractive(tag, active) {
+    return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" ||
+      tag === "BUTTON" || tag === "A" || !!active?.isContentEditable;
+  }
+  function isHudControl(active) {
+    return !!active?.matches?.("#btn-cam, #pausebtn, #hud-restore, #pc-restore, .touchbtn");
+  }
   function onKey(e, down) {
     if (TV.on) { const c = TV.remoteCode(e); if (c && c !== e.code) e = remoteKey(e, c); }
     const active = document.activeElement;
     const tag = (active && active.tagName) || (e.target && e.target.tagName) || "";
-    const interactive = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" ||
-      tag === "BUTTON" || tag === "A" || (active && active.isContentEditable);
-    const hudControl = active && active.matches &&
-      active.matches("#btn-cam, #pausebtn, #hud-restore, #pc-restore, .touchbtn");
+    const interactive = isInteractive(tag, active);
+    const hudControl = isHudControl(active);
     // Guard key PRESSES only: typing in a field or activating a control must not
     // also drive the car. RELEASES are still processed — if a movement key went
     // down with the game focused and focus then moved to a button (e.g. a control
@@ -1340,10 +1346,9 @@ const Input = (function () {
       kbSeen = true;
       noteInputSource("keyboard");
     }
-    // HUD buttons and WATCH disclosures own their native activation keys.
+    // Buttons and disclosures own their native activation keys even when Space is bound to Pause.
     // Releases still clear keys held before focus moved here.
-    const watchSummary = tag === "SUMMARY" && (active || e.target)?.closest?.(".watch-transport");
-    const nativeActivation = ((tag === "BUTTON" && hudControl) || watchSummary) &&
+    const nativeActivation = (tag === "BUTTON" || tag === "SUMMARY") &&
       (e.code === "Space" || e.code === "Enter" || e.code === "NumpadEnter");
     if (nativeActivation) {
       if (!down) { heldKeys.delete(e.code); syncHeldKeys(); }
@@ -3041,8 +3046,8 @@ const Input = (function () {
   function debugStateNow() {
     const active = document.activeElement;
     const tag = active && active.tagName || "";
-    const interactive = ["INPUT", "TEXTAREA", "SELECT", "BUTTON", "A"].includes(tag) || !!(active && active.isContentEditable);
-    const hudControl = !!(active && active.matches && active.matches("#btn-cam, #pausebtn, #hud-restore, #pc-restore, .touchbtn"));
+    const interactive = isInteractive(tag, active);
+    const hudControl = isHudControl(active);
     return {
       steerMode,
       gate: { anyOpen: !!menuOverlayOpen(), typing: interactive && !hudControl, hudControl,
