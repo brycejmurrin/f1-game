@@ -476,18 +476,20 @@ const ScreenLooks = (function () {
 
   const built = {};
   let done;
+  const po = () => typeof PauseOpts !== "undefined" ? PauseOpts : null;
   function buildScreen(s, after) {
     const paintSumFns = [];
     const paintSum = () => { for (const f of paintSumFns) f(); };
-    let body, fold;
+    let body, fold, host;
     if (s.host) {
-      body = byId(s.host);
-      if (!body) return after;
-      fold = body.closest ? body.closest("details") : null;
-      if (typeof PauseOpts !== "undefined" && PauseOpts.wireRows) PauseOpts.wireRows();
+      host = byId(s.host);
+      if (!host) return after;
+      fold = host.closest ? host.closest("details") : null;
+      po()?.wireRows?.();
+      body = el("div");   // #11885: detached until built, so a throw leaves the host clean for the retry
       body.appendChild(el("h4", { className: "pm-look-h", textContent: "BUTTONS & CARD" }));
       body.appendChild(el("p", { className: "adv-help", textContent: s.help }));
-      paintSumFns.push(() => { if (typeof PauseOpts !== "undefined" && PauseOpts.apply) PauseOpts.apply(); });
+      paintSumFns.push(() => po()?.apply?.());
     } else {
       const sum = el("summary", { className: "adv-more-btn" });
       sum.id = "pm-look-" + s.id + "-sum";
@@ -516,6 +518,7 @@ const ScreenLooks = (function () {
     if (peekUi[s.id].status) body.appendChild(peekUi[s.id].status);
     paintRows();
     paintSum();
+    if (host) host.append(...body.children);
     onChange(s.id, () => { paintRows(); paintSum(); });
     built[s.id] = { fold, paintRows, paintSum, paintAvail };
     if (!s.host && fold) {

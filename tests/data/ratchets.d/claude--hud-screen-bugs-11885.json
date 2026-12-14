@@ -1,10 +1,6 @@
 {
-  "files": {
-    "js/render/glx/glx.js": {
-      "lines": -1
-    }
-  },
   "tree": {
-    "eagerCodeBytes": -23
+    "eagerCodeBytes": -15,
+    "typeofGuards": -1
   }
 }

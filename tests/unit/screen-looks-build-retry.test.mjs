@@ -17,7 +17,7 @@ import { ROOT } from "../helpers/root.mjs";
 
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
 
-function boot() {
+function boot(failing = "wireRows") {
   const dom = makeDom();
   const mk = (tag, id, parent) => { const e = dom.makeElement(tag, id); (parent || dom.body).appendChild(e); return e; };
   const settings = mk("dialog", "pmsettings");
@@ -51,12 +51,13 @@ function boot() {
   const run = (f) => (loadUiShape(ctx), vm.runInContext(read(f).replace(/^const\b/gm, "var"), ctx, { filename: absSrc(f) }));
   ensureM4(ctx);
   for (const f of ["js/ui/dom.js", "js/ui/setting-row.js", "js/ui/settings-export.js", "js/ui/pause-opts.js"]) run(f);
-  // The first screen (PAUSE MENU) wires PauseOpts' rows first: make that throw once.
+  // The first screen (PAUSE MENU) calls PauseOpts.wireRows before its heading is added and
+  // PauseOpts.apply (paintSum) after it: make one of them throw once.
   let throws = 1;
   vm.runInContext("PauseOpts = Object.assign({}, PauseOpts)", ctx);
-  const real = ctx.PauseOpts.wireRows;
-  ctx.PauseOpts.wireRows = function () {
-    if (throws > 0) { throws--; throw new Error("wireRows failed once"); }
+  const real = ctx.PauseOpts[failing];
+  ctx.PauseOpts[failing] = function () {
+    if (throws > 0) { throws--; throw new Error(failing + " failed once"); }
     return real?.apply(this, arguments);
   };
   run("js/ui/screen-looks.js");
@@ -64,10 +65,11 @@ function boot() {
   return { dom, enter, pauseBody, S: vm.runInContext("ScreenLooks", ctx) };
 }
 
-test("a build that throws once runs again on the next build(), without duplicating folds", () => {
-  const { dom, enter, pauseBody, S } = boot();
+for (const failing of ["wireRows", "apply"]) test(`a build whose PauseOpts.${failing} throws once runs again on the next build(), without duplicating rows`, () => {
+  const { dom, enter, pauseBody, S } = boot(failing);
   assert.equal(dom.has("pm-look-select"), false, "nothing builds before the APPEARANCE enter");
-  assert.throws(enter, /wireRows failed once/);
+  assert.throws(enter, new RegExp(failing + " failed once"));
+  assert.equal(pauseBody.children.filter((c) => c.textContent === "BUTTONS & CARD").length, 0, "the failed attempt left the host clean");
   assert.equal(dom.has("pm-look-select"), false, "the throw stopped the build");
   enter();
   const ids = S.SCREENS.filter((s) => !s.host).map((s) => "pm-look-" + s.id);
