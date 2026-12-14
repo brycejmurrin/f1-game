@@ -1,0 +1,13 @@
+# The player's path from the title screen to lights out, through the real menus.
+# $1 = the circuit button label as `buttons` prints it on the circuit picker (default MONZA).
+press Race — One Grand Prix
+press ${1:-MONZA}
+press RACE SETUP
+ss setup
+press START QUALIFYING
+press SIMULATE
+press TO THE GRID
+until ["count","race"].includes(__apex.info().state)
+settle
+ss grid
+sim 12
