@@ -888,6 +888,7 @@ function getMirrorGlass(quads) {
       out.idx.push(i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3);
     }
     m = _gfx.createTexMesh(out);
+    if (!m) return null; // never cache a lost-context null (#11789, as #11029)
   }
   _mirrorGlassMeshes.set(quads, m);
   _capCache(_mirrorGlassMeshes, 32);

@@ -21,7 +21,7 @@ const TaperDrill = (function () {
   const STORE = 0.25;        // c.energy at the start: 1.0 Apex MJ of ES_MJ 4
   const LIFT_S = 0.3;        // throttle under 90 % this long is a lift
   // Speed-bought tiers (km/h) from 10 VM runs (tests/data/learn-drill-refs.json "taper", the rule in its "rule" field).
-  const MEDALS = Object.freeze({ bronze: 14.8, silver: 19.5, gold: 22.4, goldClean: true });
+  const MEDALS = Object.freeze({ bronze: 14.8, silver: 19.5, gold: 22.4, goldClean: true, allClean: true });   // an unclean run earns none, whatever its value (#11792)
   const MJ = v => (v * (PhysicsConsts.ES_MJ || 4)).toFixed(2);
 
   /** The car's standard-pace speed (vStd) and its taper right now: what game.js's deployTaper(c) returns. */
@@ -180,5 +180,5 @@ const TaperDrill = (function () {
   }
   define();
 
-  return Object.freeze({ define, sample, score, begin, MEDALS, STORE, START_K, START_M });
+  return Object.freeze({ define, sample, score, begin, MEDALS, START_M });
 })();

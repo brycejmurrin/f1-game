@@ -148,6 +148,22 @@ test("#9478: a throw in stage(), vary() or startRace() rolls the launch back and
   }
 });
 
+test("#11792: rerun() applies the variant's vary() exactly once, and retry() once more", () => {
+  const { ctx, log } = load();
+  const calls = [];
+  ctx.DrillRegistry.define({ id: "vary-probe", lesson: "x", begin: () => true,
+    setup: { flow: "gp", session: "race", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "off" },
+    variants: [{ id: "low", label: "Low" }, { id: "high", label: "High" }],
+    vary: (g, id) => { calls.push(id); } });
+  const drills = ctx.DrillRegistry.create(makeG(log), { retry: () => true, setDirtyAir() {} });
+  assert.equal(drills.launch("vary-probe"), true);
+  calls.length = 0;
+  assert.equal(drills.rerun("high"), true);
+  assert.deepEqual(calls, ["high"], "one vary() per rerun");
+  assert.equal(drills.retry(), true);
+  assert.deepEqual(calls, ["high", "high"], "RETRY reapplies the current variant once");
+});
+
 test("failure() names each refusal for the title's announce", () => {
   const { ctx, log } = load({ tracks: [{ id: "bahrain" }] });
   ctx.LearnDoor.defineDrills();

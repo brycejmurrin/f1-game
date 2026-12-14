@@ -116,6 +116,6 @@ const RainDrill = (function () {
   function define() { return typeof DrillRegistry !== "undefined" ? DrillRegistry.define(DESC) : null; }
   define();
 
-  return Object.freeze({ define, begin, sample, score, HOLD, MEDALS, IN_GROOVE });
+  return Object.freeze({ define, begin, sample, score, MEDALS });
 })();
 Object.freeze(RainDrill);

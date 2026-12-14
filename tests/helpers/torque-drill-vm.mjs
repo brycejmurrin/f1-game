@@ -20,7 +20,7 @@ const floor2 = (v) => Math.floor(v * 100 + 1e-9) / 100;
  *  of the best gain over the clean runs, floored to 0.01 s. */
 export function deriveTorqueTiers(runs, base) {
   const best = Math.max(...runs.filter((r) => r.clean).map((r) => base - r.seconds));
-  return { bronze: floor2(0.4 * best), silver: floor2(0.7 * best), gold: floor2(0.9 * best), goldClean: true };
+  return { bronze: floor2(0.4 * best), silver: floor2(0.7 * best), gold: floor2(0.9 * best), goldClean: true, allClean: true };
 }
 
 export async function torqueDrill() {

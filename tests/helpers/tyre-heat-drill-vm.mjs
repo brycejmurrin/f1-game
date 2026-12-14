@@ -25,7 +25,7 @@ const quantile = (xs, q) => { const s = xs.slice().sort((a, b) => a - b), i = (s
  *  clean run (clean required). Floored to 0.1 %. */
 export function deriveThermalTiers(runs) {
   const v = runs.map((r) => r.inWindow), clean = runs.filter((r) => r.clean).map((r) => r.inWindow);
-  return { bronze: floor1(quantile(v, 0.5)), silver: floor1(quantile(v, 0.75)), gold: floor1(Math.max(...clean)), goldClean: true };
+  return { bronze: floor1(quantile(v, 0.5)), silver: floor1(quantile(v, 0.75)), gold: floor1(Math.max(...clean)), goldClean: true, allClean: true };
 }
 
 export async function thermalDrill(opts = {}) {

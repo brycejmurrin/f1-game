@@ -390,8 +390,9 @@ const CarDraw = (function () {
     // FAR BODY (`far` true, FieldLod.farBody: past ~250 m, 1-3 px tall): the same body clustered down to
     // FAR_BODY_TRIS (CarGeometry.decimate). The clustering costs ~130 ms, so it runs once in an idle
     // callback after the full shared body exists; until it lands a far rival draws the full shared body.
-    const FAR_BODY_TRIS = 1500;
-    let _sharedRivalBody = null, _sharedRivalGeom = null, _farRivalBody = null, _farRivalKick = false;
+    // A persistent decimate/upload failure stops retrying after FAR_BODY_TRIES (#11789): each try is ~130 ms.
+    const FAR_BODY_TRIS = 1500, FAR_BODY_TRIES = 3;
+    let _sharedRivalBody = null, _sharedRivalGeom = null, _farRivalBody = null, _farRivalKick = false, _farRivalFails = 0;
     const _farWheels = { F: null, R: null };
     function getFarWheels() {
       if (_farWheels.F && _farWheels.R) return _farWheels;
@@ -410,7 +411,7 @@ const CarDraw = (function () {
       _sharedRivalEpoch++; // queued idle work belongs to the old cache generation
       const near = _sharedRivalBody, far = _farRivalBody;
       _sharedRivalBody = _farRivalBody = _sharedRivalGeom = null;
-      _farRivalKick = false;
+      _farRivalKick = false; _farRivalFails = 0;
       if (V.gfx.freeMesh) {
         if (near) V.gfx.freeMesh(near);
         if (far && far !== near) V.gfx.freeMesh(far);
@@ -418,7 +419,7 @@ const CarDraw = (function () {
     }
     // Shared by the synchronous race warm and its deferred first-use fallback.
     function buildFarRivalBody(epoch) {
-      if (epoch !== _sharedRivalEpoch || carModelBuf || _farRivalBody || !_sharedRivalGeom) return;
+      if (epoch !== _sharedRivalEpoch || carModelBuf || _farRivalBody || !_sharedRivalGeom || _farRivalFails >= FAR_BODY_TRIES) return;
       const geom = _sharedRivalGeom;
       _farRivalKick = true;
       let mesh = null;
@@ -432,7 +433,7 @@ const CarDraw = (function () {
         return;
       }
       if (mesh) { _farRivalBody = mesh; if (_sharedRivalGeom === geom) _sharedRivalGeom = null; }
-      else _farRivalKick = false; // a failed upload can retry on the next far draw
+      else if (++_farRivalFails < FAR_BODY_TRIES) _farRivalKick = false; // retry on the next far draw, capped
     }
     function sharedRivalBodyMesh(far, car) {
       if (carModelBuf) return null;

@@ -235,5 +235,5 @@ const VscDrill = (function () {
   /** Tests: one time slice of the round's first queued branch (a branch left running mid-way). */
   const slice = (ms) => { if (run) run.sim.slice(ms); return state(); };
 
-  return Object.freeze({ define, choose, next, drain, slice, state, score, callOf, ROUNDS, MEDALS, VSC_S });
+  return Object.freeze({ define, choose, next, drain, slice, state, score, callOf, ROUNDS, MEDALS });
 })();

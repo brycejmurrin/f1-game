@@ -17,7 +17,7 @@ const TorqueDrill = (function () {
   const STORE = 0.5;         // c.energy at the start: 2 Apex MJ, about 2.5 s of BOOST at the default deploy
   const LIFT_S = 0.3;        // throttle under 90 % this long is a lift
   const NO_BOOST_S = 5.92;   // the VM's unboosted exit time, s (tests/data/learn-drill-refs.json "torque" base)
-  const MEDALS = Object.freeze({ bronze: 0.96, silver: 1.68, gold: 2.16, goldClean: true });
+  const MEDALS = Object.freeze({ bronze: 0.96, silver: 1.68, gold: 2.16, goldClean: true, allClean: true });   // an unclean run earns none, whatever its value (#11792)
 
   /** Read-only accumulator, one call per host tick. */
   function sample(G, acc) {

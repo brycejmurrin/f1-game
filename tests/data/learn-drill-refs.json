@@ -338,7 +338,8 @@
       "bronze": 55.5,
       "silver": 84.8,
       "gold": 90.3,
-      "goldClean": true
+      "goldClean": true,
+      "allClean": true
     }
   },
   "lines": {
@@ -385,7 +386,8 @@
       "bronze": 1,
       "silver": 2,
       "gold": 3,
-      "goldClean": true
+      "goldClean": true,
+      "allClean": true
     }
   },
   "taper": {
@@ -468,7 +470,8 @@
       "bronze": 14.8,
       "silver": 19.5,
       "gold": 22.4,
-      "goldClean": true
+      "goldClean": true,
+      "allClean": true
     }
   },
   "torque": {
@@ -518,7 +521,8 @@
       "bronze": 0.96,
       "silver": 1.68,
       "gold": 2.16,
-      "goldClean": true
+      "goldClean": true,
+      "allClean": true
     }
   },
   "wake": {
@@ -573,7 +577,8 @@
       "bronze": 88.8,
       "silver": 91.4,
       "gold": 94,
-      "goldClean": true
+      "goldClean": true,
+      "allClean": true
     }
   },
   "rain": {
