@@ -246,6 +246,8 @@ const I18n = (function () {
       loaded = Object.create(null);
     }
     if (gen !== loadGen) return;
+    // No strings: English text must not sit under lang=ar / dir=rtl (#11948 D2).
+    if (!Object.keys(loaded).length) { activeLang = "en"; setHtmlLang("en"); }
     catalog = loaded;
     readyDone = true;
   }
