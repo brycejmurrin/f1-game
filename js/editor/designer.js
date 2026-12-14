@@ -665,6 +665,7 @@ const TrackDesigner = (function () {
     if (origin) design.originId = origin; else delete design.originId;
     sel = -1; span = -1; nudge = null;
     if (prof) prof.reset();   // drop the previous circuit's drag / live height
+    clearCandidates();
     afterChange(label || "load");
     // Imports and shares are unsaved documents even before their first edit.
     // A restored draft may retain its library origin while containing edits:
@@ -1436,10 +1437,11 @@ const TrackDesigner = (function () {
       return generation === libraryImportGeneration ? await loadCollection(data, generation) : false;
     } catch (_) { if (generation === libraryImportGeneration) message("Could not read the library file. Nothing imported.", true); return false; }
   }
+  const tooBig = (what, max) => { message("That is too big to be an Apex 26 " + what + " (" + (max >> 10) + " KB max)", true); return false; };
   async function importFile(file) {
     const generation = ++replacementGeneration;
-    // An exported circuit is a few KB; never read a large file into memory to find out it is not one.
-    if (!file || !(file.size <= IMPORT_MAX)) { message("That file is too big to be an Apex 26 circuit (" + (IMPORT_MAX >> 10) + " KB max)", true); return false; }
+    // An exported circuit is a few KB, a library at most LIMITS.items of them; never read a larger file to find out (#11791 A3).
+    if (!file || !(file.size <= IMPORT_MAX * custom.LIMITS.items)) return tooBig("circuit or library", IMPORT_MAX * custom.LIMITS.items);
     try { const text = await file.text(); return generation === replacementGeneration ? await loadFrom(text, generation) : false; } catch (e) { if (generation === replacementGeneration) message("Could not read that file", true); return false; }
   }
   /** Load a design from any of: a share link, a bare APXT1 code, or an exported file's JSON. */
@@ -1447,11 +1449,14 @@ const TrackDesigner = (function () {
     const s = String(text || "").trim();
     if (!s) { message("Paste a share code or link first", true); return false; }
     // Every route (paste, LOAD, a file) stops a huge blob before JSON.parse or the codec (#11547).
-    if (s.length > IMPORT_MAX) { message("That is too big to be an Apex 26 circuit (" + (IMPORT_MAX >> 10) + " KB max)", true); return false; }
+    // An EXPORT ALL library outgrows one circuit's cap: a head naming the library format gets the library's cap (#11791 A3).
+    const lib = s[0] === "{" && s.slice(0, 256).includes(JSON.stringify(custom.COLLECTION_FORMAT));
+    if (s.length > (lib ? IMPORT_MAX * custom.LIMITS.items : IMPORT_MAX)) return lib ? tooBig("library", IMPORT_MAX * custom.LIMITS.items) : tooBig("circuit", IMPORT_MAX);
     let code = null, fromDesign = null;
     if (s[0] === "{") {
       let obj = null; try { obj = JSON.parse(s); } catch (_) { obj = null; }
       if (obj && obj.format === custom.COLLECTION_FORMAT) return loadCollection(obj);
+      if (s.length > IMPORT_MAX) return tooBig("circuit", IMPORT_MAX);
       const f = TrackCodec.fromFile(obj);
       if (!f) { message("Not an Apex 26 circuit file", true); return false; }
       // The file's design is the richer record; its code is the fallback (#6871).
@@ -1772,21 +1777,11 @@ const TrackDesigner = (function () {
     ++replacementGeneration;   // pending single-circuit reads/decodes no longer own this visit
     saveDraft();
     clearTimeout(previewT); previewT = 0;   // open() schedules a fresh preview
-    if (cancelDesignJob) cancelDesignJob();
-    if (typeof cancelAnimationFrame === "function") {
-      cancelAnimationFrame(fromFrame);
-      cancelAnimationFrame(candThumbFrame);
-    }
-    ++fromJob; ++candThumbJob;
+    if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(fromFrame);
+    ++fromJob;
     if (ui.from) ui.fromBtn.setAttribute("aria-expanded", "false");
-    for (const panel of [ui.from, ui.cands]) if (panel) {
-      while (panel.firstChild) panel.removeChild(panel.firstChild);
-      panel.hidden = true;
-    }
-    cands = []; candStyle = null;
-    if (ui.styles) for (const chip of Object.values(ui.styles)) {
-      chip.setAttribute("aria-pressed", "false"); chip.classList.remove("active");
-    }
+    if (ui.from) { while (ui.from.firstChild) ui.from.removeChild(ui.from.firstChild); ui.from.hidden = true; }
+    clearCandidates();
     cancelLibraryImport(false);
     if (repair) repair.cancel();
     if (cv) cv.reset();
@@ -2293,6 +2288,15 @@ const TrackDesigner = (function () {
   const DESIGN_N = 16, DESIGN_SLICES = 4, DESIGN_STYLES = ["FAST", "TECHNICAL", "MIXED"];
   let cands = [], candStyle = null, candThumbJob = 0, candThumbFrame = 0, candBusy = false;
   let /** @type {(() => void) | null} */ cancelDesignJob = null;
+  /** Drop the DESIGNED cards, the style and any run in flight: they belong to the design they came from (#11791 A2). */
+  function clearCandidates() {
+    if (cancelDesignJob) cancelDesignJob();
+    if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(candThumbFrame);
+    ++candThumbJob;
+    if (ui.cands) { while (ui.cands.firstChild) ui.cands.removeChild(ui.cands.firstChild); ui.cands.hidden = true; }
+    cands = []; candStyle = null;
+    if (ui.styles) for (const chip of Object.values(ui.styles)) { chip.setAttribute("aria-pressed", "false"); chip.classList.remove("active"); }
+  }
   /** Under the RANDOMISE row's group: [FAST][TECHNICAL][MIXED] and the candidate cards. */
   function buildDesigned(circuit) {
     ui.styleRow = el("div", "td-chips");

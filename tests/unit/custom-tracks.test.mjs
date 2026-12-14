@@ -683,6 +683,27 @@ test("a rejected editor load is not cached: the next ensureEditor retries", asyn
   assert.equal(calls, 2, "the second call asked the loader again");
 });
 
+// #11791 A1: a throw from TrackDesigner.init (inside the load's onOk) cached a
+// rejected _editorLoad, so every later tap returned it and never retried.
+test("a TrackDesigner.init throw is not cached: the next ensureEditor retries and succeeds (#11791 A1)", async () => {
+  const { ctx, C } = boot(); let calls = 0, inits = 0;
+  ctx.ApexRoster = { LAZY_EDITOR: ["js/editor/shape.js"], LAZY_EDITOR_EDGES: [] };
+  ctx.TrackDesigner = { init() { if (++inits === 1) throw new Error("init boom"); }, open() {} };
+  const door = {};
+  const api = C.create({ soundOn: false }, { door, load: () => { calls++; return Promise.resolve(true); } });
+  await assert.rejects(api.ensureEditor(), /init boom/);
+  assert.equal(await api.ensureEditor(), true, "the second call retries and succeeds");
+  assert.equal(calls, 2, "the loader was asked again");
+  assert.equal(inits, 2, "init ran again");
+  // The door's chain catches a failure instead of leaving an unhandled rejection.
+  const b = boot(), door2 = {}, opened = [];
+  b.ctx.ApexRoster = { LAZY_EDITOR: ["js/editor/shape.js"], LAZY_EDITOR_EDGES: [] };
+  b.ctx.TrackDesigner = { init() { throw new Error("door boom"); }, open: () => opened.push(1) };
+  b.C.create({ soundOn: false }, { door: door2, load: () => Promise.resolve(true) });
+  await assert.doesNotReject(Promise.resolve(door2.onclick()));
+  assert.deepEqual(opened, [], "a failed init does not open the designer");
+});
+
 test("overlapping share-link decodes only open and strip the latest fragment", async () => {
   const b = boot(); const pending = new Map(), opened = [], stripped = [];
   b.ctx.ApexRoster = { LAZY_EDITOR: ["editor"], LAZY_EDITOR_EDGES: [] };
@@ -713,7 +734,7 @@ test("share-link decode that finishes mid-race keeps the fragment for a later ti
   b.ctx.history = { replaceState: (...args) => stripped.push(args) };
   b.C.create({}, { load: async () => true });
   const hold = b.C.consumeTrackHash();
-  await Promise.resolve(); await Promise.resolve();
+  await new Promise((r) => setTimeout(r, 0));   // the editor load and the decode start
   racing = true;
   pending.get("SAME")({ ok: true, id: "SAME", design: { name: "SAME" } });
   assert.equal(await hold, null, "deferred while a race owns the layer");

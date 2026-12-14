@@ -567,7 +567,7 @@ const CustomTracks = (function () {
       _editorFailed = false;
       if (typeof TrackDesigner !== "undefined" && TrackDesigner.init) TrackDesigner.init(_G, { custom: CustomTracks });
       return true;
-    }, (e) => { _editorLoad = null; _editorFailed = true; throw e; });
+    }).catch((e) => { _editorLoad = null; _editorFailed = true; throw e; });   // a load rejection or an init throw: retry next call (#11791 A1)
     return _editorLoad;
   }
   // STALE DESIGNS (#5048): today's verdict (first RED message or null) by content id.
@@ -737,7 +737,7 @@ const CustomTracks = (function () {
           return consumeTrackHash().then((opened) => { if (opened === false) TrackDesigner.open(); });
         }
         TrackDesigner.open();
-      }).finally(() => {
+      }).catch((e) => { Log.warn("track", "the track designer did not open: " + (e && e.message || e)); }).finally(() => {
         if (doc && doc.removeEventListener) {
           doc.removeEventListener("click", cancel, true);
           doc.removeEventListener("keydown", cancel, true);
