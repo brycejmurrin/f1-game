@@ -1199,9 +1199,15 @@ test("SCREEN ON OPEN (#9340 row B): a build that opens or promotes a train dispa
   try {
     const calls = path.join(dir, "calls");
     for (const bin of ["gh", "node"]) fs.writeFileSync(path.join(dir, bin), `#!/bin/sh\necho "${bin} $*" >> "${calls}"\necho "${bin} $*"\n`, { mode: 0o755 });
+    // A socket on stdin makes non-interactive bash source ~/.bashrc, which prepends
+    // /usr/local/cargo/bin (a real node) over the stub. --norc plus a closed stdin
+    // keep the stub. A bad token makes a leaked live GitHub call fail closed.
     const sh = (run, env = {}) => {
       fs.writeFileSync(calls, ""); fs.writeFileSync(path.join(dir, "out"), "");
-      const r = spawnSync("bash", ["-c", run], { cwd: dir, encoding: "utf8", env: { PATH: `${dir}:${process.env.PATH}`, GITHUB_REPOSITORY: "o/r", DEPLOY_BRANCH: DEPLOY, GITHUB_STEP_SUMMARY: path.join(dir, "summary"), GITHUB_OUTPUT: path.join(dir, "out"), ...env } });
+      const r = spawnSync("bash", ["--noprofile", "--norc", "-c", run], {
+        cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
+        env: { PATH: `${dir}:${process.env.PATH}`, GITHUB_REPOSITORY: "o/r", DEPLOY_BRANCH: DEPLOY, GITHUB_STEP_SUMMARY: path.join(dir, "summary"), GITHUB_OUTPUT: path.join(dir, "out"), ...env, GH_TOKEN: "bad-token", GITHUB_TOKEN: "bad-token" },
+      });
       return { code: r.status, calls: fs.readFileSync(calls, "utf8").trim().split("\n").filter(Boolean), out: fs.readFileSync(path.join(dir, "out"), "utf8") };
     };
     const runsRead = `gh api repos/o/r/actions/workflows/land.yml/runs?event=workflow_dispatch&branch=${DEPLOY}&per_page=30 --jq`;
