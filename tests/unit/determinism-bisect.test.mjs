@@ -18,6 +18,7 @@ import {
   findFirstDivergence,
   hashState,
   flattenState,
+  parseArgs,
   runStepTrace,
 } from "../../tools/check/determinism-bisect.mjs";
 
@@ -30,6 +31,21 @@ before(async () => {
   await g.race("monza");
 });
 after(() => { if (g) g.close(); });
+
+test("bisect CLI defaults the right seed to either left alias and respects explicit seeds in either order", () => {
+  const seeds = (args) => {
+    const { seedA, seedB } = parseArgs(args);
+    return [seedA, seedB];
+  };
+  assert.deepEqual(seeds([]), [42, 42]);
+  assert.deepEqual(seeds(["--seed-b", "7"]), [42, 7]);
+  for (const flag of ["--seed", "--seed-a"]) {
+    const left = [flag, "13"], right = ["--seed-b", "7"];
+    assert.deepEqual(seeds(left), [13, 13]);
+    assert.deepEqual(seeds([...left, ...right]), [13, 7]);
+    assert.deepEqual(seeds([...right, ...left]), [13, 7]);
+  }
+});
 
 test("findFirstDivergence is null on identical synthetic traces", () => {
   const row = {
@@ -70,6 +86,24 @@ test("stepTrace is empty when opt-in is off (zero cost default)", async () => {
     assert.deepEqual(plain.stepTrace, []);
   } finally {
     plain.close();
+  }
+});
+
+test("a failed step trace restores the borrowed VM's controls and headless mode", async () => {
+  const failure = new Error("trace interrupted");
+  try {
+    for (const [headless, input] of [[false, null], [true, { brake: true }]]) {
+      g.apex.headless(headless);
+      g.apex.setInput(input);
+      await assert.rejects(runStepTrace({
+        game: g, steps: 1,
+        inject() { throw failure; },
+      }), error => error === failure);
+      assert.deepEqual({ input: g.G._testInput, headless: g.apex.headless() }, { input, headless });
+    }
+  } finally {
+    g.apex.clearInput();
+    g.apex.headless(false);
   }
 });
 

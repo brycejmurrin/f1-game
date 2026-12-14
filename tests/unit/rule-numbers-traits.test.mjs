@@ -152,6 +152,22 @@ test("toTraits: AiDrive.traits and strategyTemper read one mapping, identical fo
   assert.ok(Object.isFrozen(DR.TRAIT_DEFAULTS));
 });
 
+test("toTraits reads each configured axis once and resets every scratch field on reuse", () => {
+  const { DriverRatings: DR } = AI;
+  const keys = Object.keys(DR.TRAIT_DEFAULTS), reads = {}, out = {}, car = {};
+  for (const [i, key] of keys.entries()) {
+    Object.defineProperty(car, key, { get() { reads[key] = (reads[key] || 0) + 1; return i; } });
+  }
+  assert.equal(DR.toTraits(car, out), out);
+  assert.deepEqual(Object.keys(out), keys);
+  for (const [i, key] of keys.entries()) {
+    assert.equal(reads[key], 1, key);
+    assert.equal(out[key], i, key);
+  }
+  DR.toTraits({}, out);
+  assert.deepEqual(out, { ...DR.TRAIT_DEFAULTS });
+});
+
 test("toTraits: AiDrive.traits keeps its reused scratch (no allocation per call)", () => {
   const { AiDrive: D } = AI;
   const a = D.traits({ craft: 0.5 }), b = D.traits({ craft: 0.9 });

@@ -529,3 +529,17 @@ test("clearing search with Escape cancels its pending appearance navigation", as
   assert.equal(h.search.value, "");
   assert.equal(h.dom.document.activeElement, h.search);
 });
+
+test("editing a search keeps a pending audio result from stealing focus", async () => {
+  const h = boot({ lazy: true });
+  h.result("music volume").onclick();
+  h.search.focus();
+  const replacement = h.result("motion");
+  h.complete();
+  await tick();
+  assert.equal(h.nav.current(), "home");
+  assert.equal(h.dom.document.activeElement, h.search);
+  assert.equal(h.search.value, "motion");
+  replacement.onclick();
+  assert.equal(h.nav.current(), "a11y");
+});

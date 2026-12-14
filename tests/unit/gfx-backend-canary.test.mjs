@@ -111,6 +111,18 @@ function fnBody(src, name) {
   return src.slice(start, i - 1);
 }
 
+test("gfx-probe recognizes GLX and rejects WebGPU-only switches before launching", () => {
+  const probe = path.join(ROOT, "tools/gfx/gfx-probe.mjs");
+  for (const flag of ["--tlx-webgpu", "--lavapipe", "--hardware", "--lite"]) {
+    const result = spawnSync(process.execPath, [probe, "--backend", "webgl2", flag], {
+      encoding: "utf8", env: cleanEnv(), timeout: 10000,
+    });
+    assert.deepEqual([result.status, result.stderr.trim()], [
+      2, "gfx-probe: --backend webgl2 cannot use --tlx-webgpu, --lavapipe, --hardware or --lite",
+    ], flag);
+  }
+});
+
 test("gfx-probe cannot report a stale optional frame as fresh", () => {
   const probe = read("tools/gfx/gfx-probe.mjs");
   assert.match(probe, /ATTEMPT_ARTIFACTS\s*=\s*\[[^\]]*"frame\.png"/,
@@ -204,16 +216,16 @@ test("Gfx binds TLX when the preference is unset and honours explicit backends",
 });
 
 test("Gfx.create discards a backend whose init owner was revoked and logs why it fell back (audit4 R3)", async () => {
-  let disposed = 0;
   const ctx = vm.createContext({ window: {}, localStorage: makeStorage({}), navigator: { gpu: {} } });
   seedLog(ctx);
   vm.runInContext(read("js/render/gfx.js"), ctx, { filename: absSrc("js/render/gfx.js") });
   const G = vm.runInContext("Gfx", ctx);
   const owner = G.createInitOwner({ getContext: () => null });
   // The boot timeout fires in the gap between TLX resolving and the owner check.
-  ctx.TLX = { async create() { owner.abort(); return { dispose() { disposed++; } }; } };
+  ctx.TLX = { async create() { owner.abort(); return { name: "tlx" }; } };
   assert.equal(await G.create({}, { initOwner: owner }), null, "a revoked init never binds");
-  assert.equal(disposed, 1, "the orphaned backend is disposed, not dropped live");
+  // No backend exposes dispose/destroy and TLX/WGX already return null on a revoked owner (#11886): no dead probe.
+  assert.doesNotMatch(read("js/render/gfx.js"), /backend\.(dispose|destroy)\b/, "gfx.js carries no dispose/destroy probe");
   const bind = Array.from(ctx.Log.records(), (r) => r.msg).filter((m) => m.startsWith("Gfx.bind"));   // test-realm array
   assert.deepEqual(bind, ["Gfx.bind fallback webgl2 (Renderer initialization cancelled)"], "the fallback line carries the exception text");
 });

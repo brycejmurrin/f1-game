@@ -1927,3 +1927,28 @@ test("G277: a 0-second or negative lap is not the fastest lap", async () => {
   const none = cacheTsHarness(() => [lap(1, 0)]);
   assert.equal(await none.api.fastestLap(9, 1), null, "only bad rows: no fastest lap");
 });
+
+test("#11947 C3: an ISO Retry-After date is a date, not 2026 seconds", async () => {
+  // retryHarness pins now at 1_000_000 ms; parseFloat("1970-01-01T00:16:50.000Z") was 1970 s.
+  const soon = retryHarness(new Date(1_000_000 + 10000).toISOString());
+  let parked = null;
+  soon.api.weather(7, 0).catch((e) => { parked = e; });
+  await soon.settle();
+  assert.equal(soon.timers.length, 1, "a 10 s ask is retried, not failed fast as 1970 s");
+  assert.equal(soon.timers[0].ms, 10000, "retryAfterMs is the date's 10 s");
+  assert.equal(parked, null);
+
+  const late = retryHarness(new Date(1_000_000 + 120000).toISOString());
+  const err = await late.api.weather(8, 0).catch((e) => e);
+  assert.equal(err.status, 429);
+  assert.equal(err.retryAfterMs, 120000, "an ISO date 120 s ahead reports 120000 ms");
+
+  // Bare seconds (padded too) and an RFC 7231 HTTP-date keep their meaning.
+  for (const [hdr, ms] of [["10", 10000], [" 10 ", 10000], [new Date(1_000_000 + 10000).toUTCString(), 10000]]) {
+    const h = retryHarness(hdr), errs = [];
+    h.api.weather(9, 0).catch((e) => { errs.push(e); });
+    await h.settle();
+    assert.equal(h.timers.length && h.timers[0].ms, ms, JSON.stringify(hdr) + " sleeps " + ms + " ms");
+    assert.deepEqual(errs, [], "parked on its backoff timer, not rejected");
+  }
+});

@@ -24,7 +24,7 @@ tests (rule 5) on ready PRs when needed. Drafts get the fast tier. A whole group
 
 Session rules (numbers are cited across the repo; a (hook) rule is refused by that hook, whose message says what to
 do instead).
-1. A fresh container is set up by `session-start.sh`; in a total-red run, read the FIRST failure first.
+1. A fresh container is set up by `.claude/hooks/session-start.sh`; in a total-red run, read the FIRST failure first.
 2. Make all source edits, then verify once.
 3. The local floor before a push is loop step 3, one background call, never a hand loop.
    The PR's tiers prove the rest; never re-run them locally.
@@ -105,6 +105,9 @@ Launches: skill `dispatcher`; a launched session loads skill `steward` (Skill to
 PR by one test (steward `lease.md`).
 Worker grant (Bryce, Grok Bot 2026-11-30): workers may claim (`claimed` + comment) and on their PR set `lane:*`, `needs-owner`, `needs-decision`, `land` once ready-gate exits 0; not Bryce-set labels (D-062). Codex adds `land` after `ship-pr` when its thread ended (D-065).
 
+## Cursor Cloud specific instructions
+`.cursor/rules/apex-shared.mdc`
+
 ## Agent extensions
 Available workflows are skills (index `.claude/skills/README.md`; Codex mirror `.agents/skills`); subagents
 (`.claude/agents/`; `.cursor/agents/` `pre-push-checker`/`test-triage`) gate noise; `apex_*` CLI: `docs/AGENT-SURFACE.md`.
@@ -113,6 +116,5 @@ not grep (skill `code-nav`). Hooks: `.claude/rules/claude-config.md`; a refusal 
 `docs/DECISIONS.md`. Memory: `.claude/memory/MEMORY.md`.
 
 # Compact instructions
-When this session compacts, keep: the branch and its pushed head sha; the PR number, its Plan (done / now / next) and
-Hand-off block; OWNED / FORBIDDEN paths; labels you set; Monitor and background-task ids you armed; the user's grants
-quoted with their times; a run in flight and its log path. Drop tool output already acted on.
+When this session compacts, keep: branch, pushed head sha, PR number, Plan, Hand-off, OWNED/FORBIDDEN, labels you set,
+monitor ids armed, grants with times, in-flight run and log path. Drop acted-on output.

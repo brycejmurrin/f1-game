@@ -9,6 +9,7 @@ export const GROK_BOT_SOURCE = "grok-bot-api";
 const API = "https://api2.cursor.sh";
 export const grokBotId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const SEQ = /^[1-9][0-9]{0,15}$/;
+const LIST_CURSOR = /^([a-f0-9]{64})\.([1-9]\d{0,7})$/;
 const MAX_BODY = 16 * 1024 * 1024;
 const TOKEN_TTL_MS = 10 * 60_000;
 const SETUP_TEXT_LIMIT = 4_000;
@@ -143,12 +144,17 @@ export async function readGrokBot({ operation, sessionId, limit = 15, cursor, si
   if (!key) return { ok: false, source: GROK_BOT_SOURCE, error: "scope_required", message: "Select a named grok-bot account (a Grok Build API key)." };
   const call = grokBotClient({ key, fetchImpl, signal });
   if (operation === "list") {
-    const offset = cursor === undefined ? 0 : Number(cursor);
-    if (!Number.isInteger(offset) || offset < 0 || offset > 10_000) throw new GrokBotError("stale_cursor", "Restart the bot list at the first page.");
+    const match = cursor === undefined ? null : LIST_CURSOR.exec(cursor);
+    if (cursor !== undefined && !match) throw new GrokBotError("stale_cursor", "Restart the bot list at the first page.");
     const { agents = [] } = await call("ListGrokBotAgents", {});
     const rows = agents.filter((row) => typeof row?.agentId === "string" && grokBotId.test(row.agentId)).map(botSummary);
+    const stamp = createHash("sha256").update(JSON.stringify(rows.map(({ id }) => id))).digest("hex");
+    const offset = match ? Number(match[2]) : 0;
+    if (match && (match[1] !== stamp || offset >= rows.length)) {
+      throw new GrokBotError("stale_cursor", "The bot list changed. Restart at the first page.");
+    }
     const end = offset + limit;
-    return { ok: true, source: GROK_BOT_SOURCE, items: rows.slice(offset, end), nextCursor: rows.length > end ? String(end) : null,
+    return { ok: true, source: GROK_BOT_SOURCE, items: rows.slice(offset, end), nextCursor: rows.length > end ? `${stamp}.${end}` : null,
       listCompleteness: { state: "complete", total: rows.length } };
   }
   const agent = await findBot(call, sessionId);
@@ -161,7 +167,7 @@ export async function readGrokBot({ operation, sessionId, limit = 15, cursor, si
     const instructions = clip(page.knowledge?.instructions ?? "");
     return { ok: true, source: GROK_BOT_SOURCE, session: {
       ...botSummary(agent), description: clip(agent.description ?? "", 600).text,
-      instructions: instructions.text, instructionsTruncated: instructions.truncated === true,
+      instructions: instructions.text, instructionsTruncated: instructions.textTruncated === true,
       skills: (skills.skills ?? []).map((skill) => ({ name: cleanHarnessText(skill.name ?? ""), description: clip(skill.description ?? "", 600).text })),
       routines: (routines.routines ?? []).map((routine) => {
         const record = parseRecord(routine.recordJson);

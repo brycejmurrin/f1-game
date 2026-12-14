@@ -2674,9 +2674,11 @@ __apex.step(1 / 60, 60);
 ### `simTape(on?) → tape | {on, steps, frames}`
 Arms a re-sim tape on the `step()` / `act()` path. `simTape(true)` stores a
 `SimState` keyframe now and another every 10 s of `raceT`, plus the player
-input applied on each physics step. `simTape(false)` stops and returns
-`{v, every, dt, inputs, frames, steps, laps, bytes, bytesPerLap}`. No argument
-reads `{on, steps, frames}` while a tape is running, or `{on:false}`.
+input applied on each tick. `simTape(false)` stops and returns
+`{v, every, dt, inputs, frames, steps, laps, bytes, bytesPerLap}`. Tapes with
+zero-duration refreshes also carry `refreshes`, the sorted zero-based indices
+of those input slots. They count toward `steps` without advancing race time.
+No argument reads `{on, steps, frames}` while a tape is running, or `{on:false}`.
 Recording is off unless armed, so an ordinary step does not change the
 same-seed digest. The 20 s pose ring (`ReplayBuf`) is unchanged.
 

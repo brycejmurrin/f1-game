@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { diffAudits, diffVerdict, formatDiff } from "../../tools/ui/audit-diff.mjs";
 import { paintInsets, judgePaint } from "../../tools/lib/paint-floor.mjs";
-import { geometryEmulation, printedDprNote } from "../../tools/ui/layout-audit.mjs";
+import { markAbsentRoot, geometryEmulation, printedDprNote } from "../../tools/ui/layout-audit.mjs";
 import { createLayoutAuditTimings } from "../../tools/ui/layout-audit-timings.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
@@ -98,4 +98,25 @@ test("layout-audit closes browser and server in a finally covering the matrix lo
   const after = auditSrc.slice(auditSrc.search(guarded));
   assert.equal((after.match(/(browser|server)\.close\(\)/g) || []).length, 2, "no second, unguarded teardown after the matrix");
   assert.ok(after.indexOf('"audit.json"') > 0, "the audit.json merge follows the guarded matrix");
+});
+
+test("an absent root takes precedence over skips and cannot serve as a clean baseline", () => {
+  const absent = row({ rootPresent: false });
+  const skipped = row({ skipped: "timeout" });
+  const diff = (a, b) => diffAudits({ rows: [a] }, { rows: [b] });
+  assert.equal(diffVerdict(diff(skipped, absent)), "ABSENT");
+  assert.equal(diffVerdict(diff(row(), { ...absent, skipped: "hidden" })), "ABSENT");
+  const recovered = diff(absent, row({ clipped: [{ el: "button" }] }));
+  assert.deepEqual(recovered.skipped, ["hud|ios-phone"]);
+  assert.equal(recovered.compared, 0);
+  assert.deepEqual(recovered.added, []);
+});
+
+test("layout reports mark hidden roots unmeasured and retain specific failures", () => {
+  const absent = markAbsentRoot(row({ rootPresent: false }));
+  assert.equal(absent.skipped, "Screen root missing or hidden");
+  assert.equal(absent.rootPresent, false);
+  assert.equal(markAbsentRoot(row({ rootPresent: false, skipped: "timeout" })).skipped, "timeout");
+  assert.equal(markAbsentRoot(row()).skipped, undefined);
+  assert.equal(markAbsentRoot({}).skipped, undefined);
 });
