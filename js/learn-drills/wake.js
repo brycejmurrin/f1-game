@@ -22,7 +22,7 @@ const WakeDrill = (function () {
   const WAKE_HOT = 0.5;      // "in the wake" for the time-in-wake metric
   // Grip retained, %. From 7 VM runs (tests/data/learn-drill-refs.json "wake", pinned by drill-wake-vm.test.mjs):
   // bronze = a centred follow, gold = 2 m (a car-width) to the side, silver = halfway; gold needs a clean run.
-  const MEDALS = Object.freeze({ bronze: 88.8, silver: 91.4, gold: 94, goldClean: true });
+  const MEDALS = Object.freeze({ bronze: 88.8, silver: 91.4, gold: 94, goldClean: true, allClean: true });   // an unclean run earns none, whatever its value (#11792)
 
   const rivalOf = G => G.cars.find(c => c !== G.player) || null;
   const apexS = G => G.track.def.turns[TURN] * G.track.total;

@@ -84,7 +84,7 @@ if (isMain(import.meta.url) && process.argv.includes("--write")) {
     rule: "the medal is a stage, not a threshold: bronze = all three cones within 1.5 m; silver = plus the right answer (the fastest gate); gold = plus a later run on the winner within 0.5 m that beats its best gate. These runs prove each cone is reachable within 1.5 m and that LATE exits faster than EARLY",
     driver: { ...DRIVER },
     runs,
-    tiers: { bronze: 1, silver: 2, gold: 3, goldClean: true },
+    tiers: { bronze: 1, silver: 2, gold: 3, goldClean: true, allClean: true },
   });
   console.log(JSON.stringify(runs));
 }

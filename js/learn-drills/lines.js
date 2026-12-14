@@ -29,7 +29,7 @@ const LinesDrill = (function () {
     { id: "geometric", label: "Geometric", off: 80, task: "Clip the GEOMETRIC cone: the middle of the turn" },
     { id: "late", label: "Late", off: 180, task: "Clip the LATE cone: turn in later, open the exit" },
   ]);
-  const MEDALS = Object.freeze({ bronze: 1, silver: 2, gold: 3, goldClean: true });
+  const MEDALS = Object.freeze({ bronze: 1, silver: 2, gold: 3, goldClean: true, allClean: true });   // value is the book's stage: an uncounted run earns none (#11792)
   const variantOf = id => VARIANTS.find(v => v.id === id) || VARIANTS[0];
 
   // One launch's runs (a fresh book per launch: the registry calls guide() once per launch).

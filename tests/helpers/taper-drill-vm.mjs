@@ -24,7 +24,7 @@ export function deriveTaperTiers(runs) {
   const v = clean.map((r) => r.bought).sort((a, b) => a - b), mid = v.length / 2;
   const median = v.length % 2 ? v[Math.floor(mid)] : (v[mid - 1] + v[mid]) / 2;
   const gold = Math.min(...clean.filter((r) => r.seconds === fastest).map((r) => r.bought));
-  return { bronze: floor1(v[0]), silver: floor1(median), gold: floor1(gold), goldClean: true };
+  return { bronze: floor1(v[0]), silver: floor1(median), gold: floor1(gold), goldClean: true, allClean: true };
 }
 
 export async function taperDrill() {
