@@ -9,7 +9,7 @@ const MeshDetailSubdivide = (function () {
   function create(deps) {
     const {
       NRM, TAU, vcount, names, geomOf, clean, withoutAttr, geomTris,
-      buildEdges, findEdge, sharpFor, creases, normals, vertexCorners, bbox,
+      buildEdges, findEdge, sharpFor, creases, normals, vertexCorners,
     } = deps;
 
     function thirdOf(tri, f, a, b) { const o = f * 3; for (let k = 0; k < 3; k++) { const x = tri[o + k]; if (x !== a && x !== b) return x; } return a; }
@@ -170,7 +170,7 @@ const MeshDetailSubdivide = (function () {
       for (const k of names(m)) A[k] = m.attrs[k];
       let tg = geomTris(idx, gOf);
       let E = buildEdges(tg, nG);
-      let sharp = sharpFor(m, gOf, E, o.creases);
+      let sharp = sharpFor(m, gOf, E, o.creases, o.eps);
       let corner = new Uint8Array(nG);
       if (o.corners) for (const v of o.corners) if (v < gOf.length) corner[gOf[v]] = 1;
 
@@ -228,17 +228,51 @@ const MeshDetailSubdivide = (function () {
       if (o.limit && scheme === "loop") gPos = loopLimit(nG, gPos, vertexSums(E, nG, gPos, sharp), corner);
       const P = new Float32Array(nV * 3);
       for (let u = 0; u < nV; u++) { const g = gOf[u] * 3; P[u * 3] = gPos[g]; P[u * 3 + 1] = gPos[g + 1]; P[u * 3 + 2] = gPos[g + 2]; }
-      if (o.keepBounds) rescaleTo(P, bbox(m0.positions), bbox(P));
-      // crease set of the output, named by a representative vertex per surface point
-      const rep = new Int32Array(nG).fill(-1);
-      for (let u = 0; u < nV; u++) if (rep[gOf[u]] < 0) rep[gOf[u]] = u;
-      const cp = [], csh = [];
-      for (let e = 0; e < E.count; e++) if (sharp[e] > 0) { cp.push(rep[E.eA[e]], rep[E.eB[e]]); csh.push(sharp[e]); }
+      // bounds of the surface the input's (cleaned) triangles reference: stray vertices do not count (#11837 R3)
+      if (o.keepBounds) rescaleTo(P, refBox(m0.positions, m.indices), refBox(P, idx));
       let out = { positions: P, indices: idx, attrs: A };
-      const cset = creases(cp, csh);
-      if (hadNrm) out = normals(out, { creases: cset, creaseAngle: o.creaseAngle != null ? o.creaseAngle : 180 });
+      let cIdx = idx, cKeep = null;
+      if (hadNrm) {
+        // pre-clean with normals' own weld (exact) so its clean is a no-op and corners map 1:1 onto its output
+        const gq = geomOf(out).gOf, T = idx.length / 3;
+        cKeep = new Int32Array(T);
+        let nk = 0;
+        for (let t = 0; t < T; t++) {
+          const a = gq[idx[t * 3]], b = gq[idx[t * 3 + 1]], c = gq[idx[t * 3 + 2]];
+          cKeep[t] = a === b || b === c || a === c ? -1 : nk++;
+        }
+        if (nk < T) {
+          cIdx = new Uint32Array(nk * 3);
+          for (let t = 0; t < T; t++) if (cKeep[t] >= 0) cIdx.set(idx.subarray(t * 3, t * 3 + 3), cKeep[t] * 3);
+          out = { positions: P, indices: cIdx, attrs: A };
+        }
+      }
+      // crease set of the output, named by the corners of a face on each sharp edge: an index edge of cIdx, and
+      // (normals keeps triangle order) of the normals output too, which re-indexes per wedge (#11837 R1)
+      const cc = [], csh = [];
+      for (let e = 0; e < E.count; e++) {
+        if (!(sharp[e] > 0)) continue;
+        let f = E.eF0[e];
+        if (cKeep && cKeep[f] < 0) f = E.eF1[e] >= 0 && cKeep[E.eF1[e]] >= 0 ? E.eF1[e] : -1;
+        if (f < 0) continue;
+        const nf = (cKeep ? cKeep[f] : f) * 3;
+        cc.push(nf + cornerK(tg, f, E.eA[e]), nf + cornerK(tg, f, E.eB[e])); csh.push(sharp[e]);
+      }
+      const cset = creases(cc.map((c) => cIdx[c]), csh);
+      if (hadNrm) {
+        out = normals(out, { creases: cset, creaseAngle: o.creaseAngle != null ? o.creaseAngle : 180 });
+        for (let i = 0; i < cc.length; i++) cset.pairs[i] = out.indices[cc[i]];
+      }
       out.creases = cset;
       return out;
+    }
+
+    function cornerK(tg, f, v) { const o = f * 3; return tg[o] === v ? 0 : tg[o + 1] === v ? 1 : 2; }
+
+    function refBox(P, I) {
+      const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+      for (let i = 0; i < I.length; i++) for (let k = 0, o = I[i] * 3; k < 3; k++) { const v = P[o + k]; if (v < mn[k]) mn[k] = v; if (v > mx[k]) mx[k] = v; }
+      return { min: mn, max: mx };
     }
 
     function rescaleTo(P, want, have) {
