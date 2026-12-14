@@ -419,6 +419,23 @@ body:not(.desktop) #pmsettings-inner:not([data-shape="tall"]) { --compact-at: 62
 #pmsettings-inner #pm-settings-index > button:focus-visible {
   border-color: var(--text);
 }
+/* Tall monitors have room to read two doors per row. Reuse the wrapping
+   index so a category's last unpaired door fills the row, even in search. */
+@media (orientation: portrait) and (min-height: 90rem) {
+  @container sheet (min-width: 52rem) {
+    body.desktop #pm-settings-index {
+      display: flex;
+      gap: var(--gap);
+      --balance-basis: calc(50% - var(--gap) * 0.5);
+    }
+    body.desktop #pmsettings-inner #pm-settings-index > button {
+      height: auto;
+      padding-block: var(--gap);
+    }
+    body.desktop #pm-settings-index > button:where(:not(#pm-claude-link)) { font-size: var(--fs-6); }
+    body.desktop #pm-settings-index > button:where(:not(#pm-claude-link)) > small { font-size: var(--fs-3); }
+  }
+}
 @media (min-width: 1680px) {
   #pmsettings { --sheet-w: min(var(--menu-fit-sheet, 1180px), 100%); }
 }
