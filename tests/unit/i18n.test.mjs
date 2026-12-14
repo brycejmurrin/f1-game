@@ -349,3 +349,19 @@ test("single-pass fill keeps literal # outside plurals, {#} in a form, and null 
   assert.equal(I18n.t("k", { n: 2 }, "{n, plural, other {{#} x}}"), "{2} x");
   assert.equal(I18n.t("k", null, "Hi {x} #"), "Hi {x} #");
 });
+
+test("an empty translation pool falls back without losing other menu labels", async () => {
+  const menu = { "title.career": [], "settings.title": "EINSTELLUNGEN", "radio.eng.attack": ["ANGRIFF"] };
+  const { I18n } = loadI18n({
+    fetch: async (url) => ({
+      ok: true, json: async () => url === "locales/manifest.json" ? { en: {}, de: {} } : menu,
+    }),
+  });
+  await I18n.ready();
+  await I18n.set("de", { persist: false });
+  assert.equal(I18n.t("title.career", null, "CAREER MODES"), "CAREER MODES");
+  assert.equal(I18n.t("title.career"), "title.career");
+  assert.equal(I18n.t("settings.title", null, "SETTINGS"), "EINSTELLUNGEN");
+  assert.equal(I18n.t("radio.eng.attack"), "ANGRIFF");
+  assert.deepEqual(I18n.raw("title.career"), []);
+});
