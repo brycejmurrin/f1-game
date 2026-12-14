@@ -123,7 +123,7 @@ test("#11875 m1: createInvite refuses build_unknown, with no code, when the buil
   assert.equal(r.error, "build_unknown");
   assert.equal(r.code, undefined);
   assert.equal(r.url, undefined);
-  assert.match(r.message, /same version/);
+  assert.equal(r.message, H.checkBuild(null, 1).message, "the checkBuild wording");
   assert.equal(fetches, 1);
   assert.deepEqual(calls, [], "no offer is created for an invite that cannot be used");
 });
