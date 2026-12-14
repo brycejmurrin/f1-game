@@ -5,7 +5,7 @@ description: "Use when asked to investigate player handling, understeer, overste
 
 # Tune physics
 
-Use the checkout’s `.claude/skills/tune-physics/SKILL.md` for project details when available. Follow AGENTS.md for local work. On Cloud MCP call `apex_status` first, confirm revision and inspect `apex_sim_trace` via `apex_help`. Use one owned browser at a time and release it after use. See [host and recovery guidance](../f1-dev-tools/SKILL.md).
+Read `.claude/skills/tune-physics/SKILL.md` in the checkout. Follow [host guidance](../f1-dev-tools/SKILL.md). Check `apex_status`, revision and `apex_sim_trace` support before hosted work. Keep one browser owner.
 
 Read docs/PHYSICS.md. Pin assists, seat, speed, tyre state and track. Separate camera motion from measured car yaw.
 

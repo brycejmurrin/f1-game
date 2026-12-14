@@ -17,7 +17,7 @@ import path from "node:path";
 import { ROOT } from "../helpers/root.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import {
-  build, check, plan, pull, hook, resolveInstall, compareVersions, codexManifest, BASE, OVERLAY, REPLACEABLE, MANUAL_ONLY, STAMP,
+  build, check, plan, releaseDrift, pull, hook, resolveInstall, compareVersions, codexManifest, BASE, OVERLAY, REPLACEABLE, MANUAL_ONLY, STAMP,
 } from "../../tools/agent/build-f1-dev-tools.mjs";
 import "../../plugins/f1-dev-tools/variants/codex/tests/agent-setup.test.mjs";
 import "../../plugins/f1-dev-tools/variants/codex/tests/bridge.test.mjs";
@@ -242,7 +242,17 @@ test("Codex project workflows track reviewed upstream skills and resolve from th
     "ai-racecraft": "06231d2e5fce801072486c502f9574d7fa4079a406cd4f7d76b9eb42099d41e8",
     "race-incidents-control": "f3064466d828bcd38b0047c09b3a4260c73ed8d84531dcee52c272d986f17207",
     "multiplayer-debug": "91f56f70ca444cd241d5d6fb462cbd78f89336a5ba97d1128a8db990c99a54b8",
-    "race-weekend": "c0781c76b3beee78c6541688070b3f70ea5babb32715491dae28d3ee3be4c418"
+    "race-weekend": "c0781c76b3beee78c6541688070b3f70ea5babb32715491dae28d3ee3be4c418",
+    "new-track": "129a0b7b92ddd5c1a3bf10d4eab4cc87df05c5b4bd5fdc9e9739eac7383ef7e0",
+    "scenery-dress": "2b765ed2bbfcba383d798cdf18a8094c452519d2baac4792b8aa2c133ebd9942",
+    "lighting-tuner": "38ed9e2ef7e22c50b68e08387847ba02525bff4b06ffd8f63d9ef466c873f0d1",
+    "career-mode": "0f3aeba198482e0d89c98e270e2ee8a1962eb03f708305534306df4474318343",
+    "input-controls": "e4dae8fe1e7a91dac39011823f1f42e36899a977fa7055a7019c734970618e96",
+    "audio-debug": "696236f1e49277de3595cd95a7058084a4a499978a7157d0fc80bd9cc423f676",
+    "asset-pack": "a263d16424ba022b7e7a3a7e84c845b5a1ee698470ddbcf2c94fc26e48eded6d",
+    "data-hub": "f2ad4626227e09a63a49dfce08a4e996318e81b37328bab1d77d9a4777a78a68",
+    "ui-menu-a11y": "1b5dff8498a83b146813d191c29599dc596737322654929b0400886b6eef252f",
+    "pwa-cache-service-worker": "9ae0c046b7f9d3fffa9e19c913d1db8f1a2f811ea0b5f60d07be1e66a42f95e3"
   };
   const router = fs.readFileSync(path.join(out, "skills/f1-dev-tools/SKILL.md"), "utf8");
   const routes = new Map();
@@ -265,7 +275,7 @@ test("Codex project workflows track reviewed upstream skills and resolve from th
     const file = path.join(out, `skills/f1-${key}/SKILL.md`);
     assert.deepEqual(routes.get(`f1-${key}`), { file, source });
     const skill = fs.readFileSync(file, "utf8");
-    for (const [, file] of skill.matchAll(/node (tools\/[\w./-]+\.mjs)/g)) {
+    for (const [, file] of skill.matchAll(/node (tools\/[\w./-]+\.[cm]js)/g)) {
       assert.ok(fs.existsSync(path.join(ROOT, file)), file);
     }
   }
@@ -273,4 +283,21 @@ test("Codex project workflows track reviewed upstream skills and resolve from th
   const expected = ["apex_verify", "apex_sim_trace", "apex_ui_mission_plan", "apex_ui_fit",
     "apex_graph_parity", "apex_frame_report", "f1-animation-cameras"];
   assert.deepEqual(expected.filter(tool => !tools.has(tool)), [], "Missing workflow routes");
+});
+
+test("release comparison accepts host defaults but reports edits, losses and additions", () => {
+  const installed = path.join(mkTmpDir("f1-saved-"), "package");
+  fs.cpSync(out, installed, { recursive: true });
+  const derived = path.join(installed, ".codex-plugin/plugin.json");
+  const manifest = JSON.parse(fs.readFileSync(derived, "utf8"));
+  fs.writeFileSync(derived, JSON.stringify({ ...manifest, keywords: [] }));
+  assert.deepEqual(releaseDrift(out, installed), []);
+  fs.writeFileSync(derived, JSON.stringify({ ...manifest, keywords: ["changed"] }));
+  fs.unlinkSync(path.join(installed, ".app.json"));
+  fs.appendFileSync(path.join(installed, "skills/f1-data-hub/SKILL.md"), "extra");
+  fs.writeFileSync(path.join(installed, "untracked"), "");
+  assert.deepEqual(releaseDrift(out, installed).sort(), [
+    "changed .codex-plugin/plugin.json", "changed skills/f1-data-hub/SKILL.md",
+    "missing .app.json", "unexpected untracked",
+  ]);
 });

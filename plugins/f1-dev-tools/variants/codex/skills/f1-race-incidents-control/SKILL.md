@@ -5,7 +5,7 @@ description: "Use when asked to diagnose pile-ups, debris, frozen cars, reliabil
 
 # Race incidents control
 
-Use the checkout’s `.claude/skills/race-incidents-control/SKILL.md` for project details when available. Follow AGENTS.md for local work. On Cloud MCP call `apex_status` first, confirm revision and inspect `apex_agent` via `apex_help`. Use one owned browser at a time and release it after use. See [host and recovery guidance](../f1-dev-tools/SKILL.md).
+Read `.claude/skills/race-incidents-control/SKILL.md` in the checkout. Follow [host guidance](../f1-dev-tools/SKILL.md). Check `apex_status`, revision and `apex_agent` support before hosted work. Keep one browser owner.
 
 Pin track, seed and tick. Capture a timeline from before impact through recovery. Use the multiplayer host for race control.
 

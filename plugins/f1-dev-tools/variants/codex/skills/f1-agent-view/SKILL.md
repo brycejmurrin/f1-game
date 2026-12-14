@@ -5,7 +5,7 @@ description: "Use when asked to inspect headless telemetry, deterministic simula
 
 # Agent view
 
-Use the checkout’s `.claude/skills/agent-view/SKILL.md` for project details when available. Follow AGENTS.md for local work. On Cloud MCP call `apex_status` first, confirm revision and inspect `apex_sim_trace` via `apex_help`. Use one owned browser at a time and release it after use. See [host and recovery guidance](../f1-dev-tools/SKILL.md).
+Read `.claude/skills/agent-view/SKILL.md` in the checkout. Follow [host guidance](../f1-dev-tools/SKILL.md). Check `apex_status`, revision and `apex_sim_trace` support before hosted work. Keep one browser owner.
 
 Start with apex_agent for current world state or node tools/shot/agent.mjs monza world --vm --detail brief. Pin circuit, seed, input and tick count.
 

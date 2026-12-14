@@ -5,7 +5,7 @@ description: "Use when asked to audit responsive UI across screen sizes, iPhone 
 
 # Survey ui matrix
 
-Use the checkout’s `.claude/skills/survey-ui-matrix/SKILL.md` for project details when available. Follow AGENTS.md for local work. On Cloud MCP call `apex_status` first, confirm revision and inspect `apex_ui_fit` via `apex_help`. Use one owned browser at a time and release it after use. See [host and recovery guidance](../f1-dev-tools/SKILL.md).
+Read `.claude/skills/survey-ui-matrix/SKILL.md` in the checkout. Follow [host guidance](../f1-dev-tools/SKILL.md). Check `apex_status`, revision and `apex_ui_fit` support before hosted work. Keep one browser owner.
 
 List valid screens and viewports via node tools/ui/layout-audit.mjs --list or the hosted catalog. Pin target build, orientation, safe insets and scale.
 

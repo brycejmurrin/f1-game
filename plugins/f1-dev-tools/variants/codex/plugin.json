@@ -13,11 +13,12 @@
         "defaultPrompt": "Diagnose my Apex 26 issue and verify it with the available F1 tools.",
         "developerName": "Bryce Murrin",
         "displayName": "F1 Dev Tools",
-        "longDescription": "Apex 26 workflows for change verification, simulation, physics, AI, race control, weekend rules, multiplayer, UI, graphics, memory, garage, cameras, WATCH and PR coordination. Uses the existing F1 Cloud MCP connection or a compatible checkout.",
-        "shortDescription": "Apex inspection & diagnostics"
+        "longDescription": "Diagnose Apex 26 gameplay, circuits, graphics, audio, controls and offline updates. Verify changes and coordinate PRs through the existing F1 Cloud MCP App or a compatible checkout.",
+        "shortDescription": "Apex inspection & diagnostics",
+        "websiteURL": "https://github.com/brycejmurrin/f1-game"
       }
     }
   },
   "name": "f1-dev-tools",
-  "version": "0.4.1"
+  "version": "0.5.0"
 }

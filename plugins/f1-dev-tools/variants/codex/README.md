@@ -70,3 +70,13 @@ Use the coordination skill's [Codex workflow](skills/f1-agent-coordination/refer
 The [project workflow table](skills/f1-dev-tools/SKILL.md) links ten focused gameplay, diagnostics and verification skills. The camera workflow uses the existing standalone skill or its checkout source. Cloud MCP 1.19 provides the tools through the existing App connection.
 
 When a project skill changes, compare its instructions with the matching Codex workflow. Review any changed examples against the live schema. After reconciling differences, update the reviewed SHA-256 in tests/unit/f1-dev-tools-codex.test.mjs using the digest printed by the test. Run `node --test tests/unit/f1-dev-tools-codex.test.mjs` and `node tools/agent/build-f1-dev-tools.mjs --check`. These checks cover the source and built package. Verify the saved account release separately.
+
+## 0.5.0
+
+The project workflow table now covers twenty checkout skills. Host selection, diagnostics and task lifecycle instructions load on demand. For the project routes, use the named tool after checking its live schema. Use checkout commands for circuit audits, texture checks, saved input samples and installed-client lifecycle evidence. No new server is needed.
+
+### Verify a release
+
+1. Run `node --test tests/unit/f1-dev-tools-codex.test.mjs` and review any upstream digest changes.
+2. Run `node tools/agent/build-f1-dev-tools.mjs` and package the contents of the output directory, including hidden files. Compare against the previous account release and resolve independent edits before updating.
+3. Read all files back from the same private account release into a fresh directory. Run `node tools/agent/build-f1-dev-tools.mjs --verify-release <directory>` from the matching checkout. It builds a temporary reference, detects missing, changed and extra files, and returns a nonzero exit on drift. An omitted or empty keywords list in the generated Codex manifest is equivalent. The command never changes the installation or the checkout.

@@ -5,7 +5,7 @@ description: "Use when asked to investigate tyre compounds, pit strategy, qualif
 
 # Race weekend
 
-Use the checkout’s `.claude/skills/race-weekend/SKILL.md` for project details when available. Follow AGENTS.md for local work. On Cloud MCP call `apex_status` first, confirm revision and inspect `apex_agent` via `apex_help`. Use one owned browser at a time and release it after use. See [host and recovery guidance](../f1-dev-tools/SKILL.md).
+Read `.claude/skills/race-weekend/SKILL.md` in the checkout. Follow [host guidance](../f1-dev-tools/SKILL.md). Check `apex_status`, revision and `apex_agent` support before hosted work. Keep one browser owner.
 
 Record race length, weather changes, start compound, fitted sets, stops and finish state. Separate the rules outcome from the HUD display.
 

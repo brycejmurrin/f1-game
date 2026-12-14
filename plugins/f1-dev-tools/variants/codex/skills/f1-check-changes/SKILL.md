@@ -5,7 +5,7 @@ description: "Use when asked to select regression tests, verify a diff, check ca
 
 # Check changes
 
-Use the checkout’s `.claude/skills/check-changes/SKILL.md` for project details when available. Follow AGENTS.md for local work. On Cloud MCP call `apex_status` first, confirm revision and inspect `apex_verify` via `apex_help`. Use one owned browser at a time and release it after use. See [host and recovery guidance](../f1-dev-tools/SKILL.md).
+Read `.claude/skills/check-changes/SKILL.md` in the checkout. Follow [host guidance](../f1-dev-tools/SKILL.md). Check `apex_status`, revision and `apex_verify` support before hosted work. Keep one browser owner.
 
 Identify the checkout, base and changed paths. Use docs/VERIFICATION.md for the applicable gate, including the prose-only exception. For another checkout's diff, pass explicit relative files to pick_tests and report any revision mismatch. Run verification on the edited tree.
 

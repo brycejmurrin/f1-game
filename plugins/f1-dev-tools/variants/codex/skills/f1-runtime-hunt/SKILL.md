@@ -5,7 +5,7 @@ description: "Use when asked to investigate memory leaks across race restarts, h
 
 # Runtime hunt
 
-Use the checkout’s `.claude/skills/runtime-hunt/SKILL.md` for project details when available. Follow AGENTS.md for local work. On Cloud MCP call `apex_status` first, confirm revision and inspect `apex_profile` via `apex_help`. Use one owned browser at a time and release it after use. See [host and recovery guidance](../f1-dev-tools/SKILL.md).
+Read `.claude/skills/runtime-hunt/SKILL.md` in the checkout. Follow [host guidance](../f1-dev-tools/SKILL.md). Check `apex_status`, revision and `apex_profile` support before hosted work. Keep one browser owner.
 
 Pin track, backend, viewport, car count and the exact race → menu cycle. Record cold entry separately from warm cycles.
 

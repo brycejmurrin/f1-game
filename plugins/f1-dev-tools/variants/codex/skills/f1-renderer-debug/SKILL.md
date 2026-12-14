@@ -5,7 +5,7 @@ description: "Use when asked to diagnose black canvases, shader failures, WebGPU
 
 # Renderer debug
 
-Use the checkout’s `.claude/skills/renderer-debug/SKILL.md` for project details when available. Follow AGENTS.md for local work. On Cloud MCP call `apex_status` first, confirm revision and inspect `apex_job_start` via `apex_help`. Use one owned browser at a time and release it after use. See [host and recovery guidance](../f1-dev-tools/SKILL.md).
+Read `.claude/skills/renderer-debug/SKILL.md` in the checkout. Follow [host guidance](../f1-dev-tools/SKILL.md). Check `apex_status`, revision and `apex_job_start` support before hosted work. Keep one browser owner.
 
 Capture requested backend, actual renderer, adapter, viewport, first console error and visible canvas. Check the applicable render rules before changes.
 
