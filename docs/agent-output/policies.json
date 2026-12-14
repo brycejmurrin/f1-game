@@ -1586,6 +1586,11 @@
       "presentation": "native",
       "preserve": "@c4"
     },
+    "tools/gen/gen-mcp-configs.mjs": {
+      "action": "targeted-summary",
+      "presentation": "shared-levels",
+      "preserve": "@c4"
+    },
     "tools/gen/gen-quali-calib.mjs": {
       "action": "keep-native",
       "presentation": "native",

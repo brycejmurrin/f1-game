@@ -333,6 +333,7 @@ Author-time generation: the generated doc blocks, the shell, and the asset bakes
 | **gen/gen-ladder-figures.mjs** | Prints the gate-ladder sizes (unit files per rung) from tests/groups.json; --json / --table. Writes nothing. | check-changes |
 | **gen/gen-lib.mjs** | Shared writer for the `gen-*.mjs` generators: `--check` vs write, marker-block replacement. | check-changes |
 | **gen/gen-locales.mjs** | Regenerate locales/en.json and manifest hashes from I18n.t / data-i18n call sites. | — |
+| **gen/gen-mcp-configs.mjs** | Emit `.cursor/mcp.json` and `.codex/config.toml`'s `[mcp_servers.*]` block from `.mcp.json`; `--check`. | agent-config |
 | **gen/gen-output-surface.mjs** | Generates the agent output catalog from tools, npm scripts and configured MCP routes; --check detects drift. | agent-config |
 | **gen/gen-quali-calib.mjs** | Regenerates the qualifying factors in `js/race/quali-model.js` from `tests/data/quali-calibration.json`; `--check`. | race-weekend |
 | **gen/gen-roster.mjs** | Builds js/roster.js (ApexRoster) from tools/manifest.cjs; a gitignored BUILT_PATHS product. | check-changes |

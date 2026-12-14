@@ -762,6 +762,7 @@
     "tests/unit/gen-codex-agents.test.mjs",
     "tests/unit/gen-lib-marked-eval.test.mjs",
     "tests/unit/gen-lib-run-main.test.mjs",
+    "tests/unit/gen-mcp-configs.test.mjs",
     "// gen-shell main renders once per run (#11444 G2); injected generator and tmp root.",
     "tests/unit/gen-shell-main.test.mjs",
     "tests/unit/gen-test-groups-add.test.mjs",
