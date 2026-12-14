@@ -1463,3 +1463,34 @@ test("clean-room 39-41: the field passes a player stopped mid-corner without ram
     assert.ok(hits <= 5, `the field hit the parked car ${hits} times in 55 s`);
   } finally { g.close(); }
 });
+
+// #11946 B1: StoppedCars, AiDrive.stoppedHazard/slowHazard/stallSweep and game.js's stall sweep read
+// `c.inPit`, a field nothing in js/ writes, so a car in its pit box was protected only by inPitLane or
+// the lane polygon. They read SportingRegs.inPit (pitState set and not "none") now. Here: the REAL
+// StoppedCars over the real monza geometry, one car stopped mid-lap ON the road with pitState "box",
+// inPitLane false and outside the lane polygon raises no yellow; the same car with no pitState does.
+test("#11946 B1 a stopped car with pitState set, off the pit-lane polygon, raises no yellow", async () => {
+  const g = await freshRace();
+  try {
+    const G = g.G;
+    g.step(60);   // the race session is live: the lazy StoppedCars module is loaded
+    const SC = vm.runInContext("typeof StoppedCars === 'undefined' ? null : StoppedCars", g.ctx);
+    const Tr = vm.runInContext("Tracks", g.ctx);
+    assert.ok(SC, "StoppedCars loaded with the race session");
+    const s = G.track.total * 0.3;
+    assert.equal(!!Tr.inPitLane(G.track, s, 0), false, "the stop is off the lane polygon (the scenario under test)");
+    const flagOver = (car) => {
+      const pic = SC.create();
+      pic.picture([{ ...car, s: car.s - 5 }], G.track, 0);   // it arrived here: a standing grid car never counts (#5557)
+      let p = null;
+      for (let i = 0; i < 4 * 5; i++) p = pic.picture([car], G.track, 0.25);   // 5 s stopped: past STOP_DWELL
+      return p;
+    };
+    const boxed = { num: 99, s, x: 0, speed: 0, pitState: "box", inPitLane: false, retired: false, finished: false };
+    assert.equal(vm.runInContext("SportingRegs.inPit", g.ctx)(boxed), true);
+    assert.equal(flagOver(boxed), null, "a car in its pit box is not a hazard on the road");
+    const onRoad = { ...boxed, pitState: null };
+    const y = flagOver(onRoad);
+    assert.ok(y && y.cause === "YELLOW", `control: the same car out of the pits raises a yellow (${JSON.stringify(y)})`);
+  } finally { g.close(); }
+});
