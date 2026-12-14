@@ -327,17 +327,17 @@ var PitStrategy = (function () {
       // pitStops already counts this box; until fitting, it is THIS stint.
       const plan = c.pitPlan, cls = plan && plan.seq ? nextSlot(c, plan) : null;
       const lapsLeft = Math.max(1, lapsToFlag(c));
-      // Only matching treads can reach the choice. Index those densely so a
-      // mixed 33-set catalogue does not disable memoisation on every tick.
+      // Pack matching treads into the 53 exact integer bits of a Number.
+      // Multiply to shift without truncating the mask to 32 bits.
       let mask = 0, candidates = 0;
       for (const r of list) {
         if ((r.tread || 0) !== want) continue;
-        if (++candidates > 32) break;   // beyond a bit per candidate, pick uncached
-        if (tyres.planLaps(r.life, G.lapsTarget) >= lapsLeft) mask |= 1 << (candidates - 1);
+        if (++candidates > 53) break;   // beyond a bit per candidate, pick uncached
+        mask = mask * 2 + (tyres.planLaps(r.life, G.lapsTarget) >= lapsLeft ? 1 : 0);
       }
       const logLen = rule && log ? log.length : -1, logLast = logLen > 0 ? log[logLen - 1] && log[logLen - 1].code : null;
       let m = pickMemo.get(c);
-      if (m && candidates <= 32 && m.recs === list && m.want === want && m.rule === rule && m.log === log && m.logLen === logLen
+      if (m && candidates <= 53 && m.recs === list && m.want === want && m.rule === rule && m.log === log && m.logLen === logLen
         && m.logLast === logLast && m.cls === cls && m.mask === mask) return m.out;
       const out = pickUncached(c, tyres, want, list, rule, log, cls, lapsLeft);
       if (!m) pickMemo.set(c, m = {});
