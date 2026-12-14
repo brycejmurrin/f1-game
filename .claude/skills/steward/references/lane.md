@@ -20,7 +20,9 @@ Nothing archives you for cost; keeping the soft cap is yours.
 
 Asking is `needs-decision` plus ONE comment with the options, your pick and the exact line to paste
 (`decision: <option>`), posted when the question is first predictable, not after CI confirms it; then `send_message`
-the orchestrator one line naming the PR and keep working on what does not depend on it. No question to the user at
+the orchestrator one line naming the PR (an inactive-session error: dispatcher
+[`rotation.md`](../../dispatcher/references/rotation.md) §Orchestrator rotation step 1, Stale target) and keep working
+on what does not depend on it. No question to the user at
 the end of a turn, no `AskUserQuestion`.
 
 - The orchestrator decides it first under Bryce's standing grant (D-067): its comment `Orchestrator pick (<option>)

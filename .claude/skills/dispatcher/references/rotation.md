@@ -7,10 +7,13 @@ The one home of every context number a brief, a hand-off or a skill states (D-06
 - **The window is 300k.** `.claude/settings.json` sets `CLAUDE_CODE_AUTO_COMPACT_WINDOW=300000` for every session in
   the repo, so autocompact fires near 224–257k (`get_session` prints the threshold). A threshold above that never
   runs: the 700k rotation of D-060 never fired (#9173 F2), and `context-cap.py` reads `start+<N>k` as the first
-  turn's context (~100k for an orchestrator) plus N.
+  turn's context (~100k for an orchestrator) plus N. With #11904 (PROTECTED, awaiting Bryce's tap) it clamps that sum
+  to 20k under the autocompact point (204k on this window), so a cap always fires before autocompact.
 - **Orchestrator: compact in place.** `compact-resume.mjs` re-injects the restore (`orch-restore.mjs`, the newest
   ```orchestrator block). Rotate (below) only on a lineage need: depth at 6+ (step 3), a failed restore after a
-  compaction, or Bryce's ask. No `STOP AT` line in an orchestrator brief.
+  compaction, the 3rd compaction in place (`orch-restore.mjs`, run by `compact-resume.mjs`, counts them in `state.json` and
+  its last line reads `ROTATE` from the 3rd on;
+  Bryce, 2026-12-14 06:41Z, #11894), or Bryce's ask. No `STOP AT` line in an orchestrator brief.
 - **Worker:** `STOP AT: start+150k` (pass `stopAt: "start+150k"` to `brief.mjs render`) and $10 soft cost. A role that needs
   another budget says so in its own brief.
 - **PR sentinel:** compact in place (`compact-resume.mjs`, as the orchestrator) up to its cap, `STOP AT: start+120k`
@@ -36,7 +39,12 @@ routine prompt; orchestrator-brief §Durable state). Then, in order (#8019 A2, B
 1. **Sessions.** List the lineage, not your children: save `list_sessions {mine:true}` and run
    `node tools/ci/brief.mjs lineage --sessions <file>` (every live session under ANY orchestrator in the block chain;
    `children:true` loses them at each rotation). Workers need no re-point: their briefs name the session
-   `brief.mjs orchestrator` prints, which is the successor's once its block lands.
+   `brief.mjs orchestrator` prints, which is the successor's once its block lands. The STANDING sessions do: the
+   block's `sentinel:` and `shepherd:` lines carry the live PR sentinel and PR shepherd forward, and once the
+   successor's block lands it sends `ORCH <its session id>` to both (`brief.mjs send sentinel|shepherd`). After the
+   2026-12-14 06:04Z rotation both sent to the archived predecessor and #11863 / #11868 went unwatched (#11894).
+   **Stale target:** any session whose `send_message` fails with `Cannot send events to inactive session` re-resolves
+   with `node tools/ci/brief.mjs orchestrator` and re-sends the same line once to the id it prints; never a cached id.
 2. **Subscriptions.** Send `WATCH #<n>` to the PR sentinel for every PR you are subscribed to, wait for its `ok`,
    THEN `unsubscribe_pr_activity`; list them as the block's `watch:`.
 3. **Depth.** `lineage: <n>/8` is a session's depth in its `create_session` chain (a root Bryce started is 0; a
@@ -66,6 +74,8 @@ env-role: orchestrator
 triggers: trig_01ExampleFull, trig_01ExampleLight
 lineage: 3/8
 watch: #7971, #7958
+sentinel: session_01ExampleSentinel
+shepherd: session_01ExampleShepherd
 predecessor: session_01ExamplePredecessor
 at: 2026-11-27T07:00:00Z
 ```
