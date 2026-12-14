@@ -897,7 +897,7 @@ const AiDrive = (function () {
   // A finished car still on track counts too (#5979); retired / in-pit stay on Collide.parkedAhead.
   const HAZARD_V_FRAC = 0.06;
   function stoppedHazard(o, vTop) {
-    if (!o || o.retired || o.inPit || o.inPitLane) return false;
+    if (!o || o.retired || SportingRegs.inPit(o) || o.inPitLane) return false;
     const frac = Math.abs(o.speed || 0) / ((vTop > 0 ? vTop : R));   // a share of the top speed, so PACE-scaled
     return frac < HAZARD_V_FRAC;
   }
@@ -908,7 +908,7 @@ const AiDrive = (function () {
   // after the flag is still on track (#5979); retired / in-pit stay excluded.
   const SLOW_V_FRAC = 0.25;
   function slowHazard(o, vTop) {
-    if (!o || o.retired || o.inPit || o.inPitLane) return false;
+    if (!o || o.retired || SportingRegs.inPit(o) || o.inPitLane) return false;
     return Math.abs(o.speed || 0) / ((vTop > 0 ? vTop : R)) < SLOW_V_FRAC;
   }
   // THE GAP ROUND A STATIC BODY (#5539): a street's 2.2 m minLatGap left 0.2 m to a car that does
@@ -949,7 +949,7 @@ const AiDrive = (function () {
   function stallSweep(cars, dt, green, onRetire) {
     for (const c of cars) {
       if (!c.local || c.retired || c.finished) continue;
-      c.stallT = stallStep(c.stallT, c.speed, dt || 0, green && !c.inPit && !c.inPitLane);
+      c.stallT = stallStep(c.stallT, c.speed, dt || 0, green && !SportingRegs.inPit(c) && !c.inPitLane);
       if (c.stallT >= STALL_RETIRE_S) onRetire(c);
     }
   }

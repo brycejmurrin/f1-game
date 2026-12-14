@@ -84,8 +84,9 @@ const TrackMaps = (function () {
       minus.disabled = zoom <= 1;
       plus.disabled = zoom >= 4;
     }
+    const clampZoom = value => Math.max(1, Math.min(4, value));
     function scale(value, cx = 0, cy = 0) {
-      const next = Math.max(1, Math.min(4, value)), ratio = next / zoom;
+      const next = clampZoom(value), ratio = next / zoom;
       x = cx - (cx - x) * ratio;
       y = cy - (cy - y) * ratio;
       zoom = next;
@@ -102,8 +103,10 @@ const TrackMaps = (function () {
     }
     viewport.addEventListener("wheel", (e) => {
       if (e.ctrlKey || !e.deltaY || !viewport.clientWidth || !viewport.clientHeight) return;
+      const next = clampZoom(zoom * (e.deltaY < 0 ? 1.125 : 1 / 1.125));
+      if (next === zoom) return;
       e.preventDefault();
-      scale(zoom * (e.deltaY < 0 ? 1.125 : 1 / 1.125), ...point(e));
+      scale(next, ...point(e));
     }, { passive: false });
     viewport.addEventListener("pointerdown", (e) => {
       if (e.button !== 0 || points.size >= 2 || !viewport.clientWidth || !viewport.clientHeight) return;

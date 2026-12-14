@@ -534,6 +534,9 @@ const CareerBackup = (function () {
       roundPts: idMap(r.roundPts, 120, (v) => row(v, 64, SaveMigrate.roundMap)),
     };
     const cfg = cleanSeasonConfig(r.config);
+    // SeasonCal.resume restarts past the last round. Check the calendar we
+    // will write (deduplicated), allowing a finished season and legacy saves.
+    if (cfg && cfg.trackIds.length && out.round > cfg.trackIds.length) throw new Error("season-invalid");
     if (cfg) out.config = cfg;
     // Every other backup field cleans through its SaveMigrate.SEASON_FIELDS row
     // (#7337): `you` among them, whose loss stranded the player's points on an

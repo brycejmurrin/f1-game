@@ -5,7 +5,8 @@
 // Resource counts: https://threejs.org/docs/#WebGLRenderer.info (counts, not resident bytes).
 import { exitIfHelp } from "../lib/cli-args.mjs";
 exitIfHelp(process.argv[1]?.endsWith("/diagnostics.mjs") ? process.argv.slice(2) : [], "Usage: node tools/perf/diagnostics.mjs [options]\nBounded diagnostic plans and saved summaries for heap, GPU allocation and VM lifecycle censuses.\n--help prints this and exits 0.");
-import { existsSync, realpathSync, statSync, readFileSync, mkdirSync, writeFileSync, readdirSync, lstatSync } from 'node:fs';
+import { existsSync, realpathSync, statSync, readFileSync, mkdirSync, writeFileSync, readdirSync, lstatSync, openSync, fstatSync, closeSync, constants } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { resolve, dirname, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
@@ -91,6 +92,28 @@ export function diagnosticPlan(kind, a = {}, { root = ROOT, knownCircuits = () =
   return { kind, browser: kind !== 'vm_lifecycle', argv: [process.execPath, resolve(root, 'tools', script), ...args], timeoutMs, outDir, resultFile, evidence };
 }
 const MAX_REPORT_BYTES = 5 * 1024 * 1024;
+function readDiagnosticReport(root, file) {
+  const path = diagnosticPath(root, file);
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
+  try {
+    const st = fstatSync(fd);
+    if (!st.isFile() || st.size > MAX_REPORT_BYTES) throw new Error('report must be a file at most 5 MiB');
+    const data = readFileSync(fd);
+    if (data.length > MAX_REPORT_BYTES) throw new Error('report must be a file at most 5 MiB');
+    return { path, data, mtimeMs: st.mtimeMs };
+  } finally {
+    closeSync(fd);
+  }
+}
+function reportFingerprint(data) {
+  return { bytes: data.length, sha256: createHash('sha256').update(data).digest('hex') };
+}
+function reportIntegrity(data, fingerprint) {
+  if (fingerprint == null) return 'missing';
+  if (!Number.isSafeInteger(fingerprint.bytes) || !/^[a-f0-9]{64}$/.test(fingerprint.sha256 ?? '')) return 'invalid';
+  const actual = reportFingerprint(data);
+  return actual.bytes === fingerprint.bytes && actual.sha256 === fingerprint.sha256 ? 'matching' : 'mismatched';
+}
 const number = (n) => typeof n === 'number' && Number.isFinite(n) ? n : null;
 export function summariseDiagnostic(kind, doc, limit = 12) {
   integer(limit, 12, 1, 50, 'limit');
@@ -114,8 +137,7 @@ export function summariseDiagnostic(kind, doc, limit = 12) {
 }
 // A readable saved report is not proof its producer completed or wrote this file.
 // Keep legacy reports readable, with unknown provenance rather than an invented pass.
-function queryEvidence(root, file, kind, summary) {
-  const report = diagnosticPath(root, file);
+function queryEvidence(root, { path: report, data, mtimeMs }, kind, summary) {
   const manifestPath = diagnosticPath(root, resolve(dirname(report), 'run.json'));
   const memory = summary.summary;
   const verdict = memory?.verdict;
@@ -144,20 +166,21 @@ function queryEvidence(root, file, kind, summary) {
   // One-second tolerance accommodates second-resolution filesystem timestamps.
   // Also reject a report replaced after its recorded producer finished.
   const timeline = Number.isFinite(started) && Number.isFinite(ended) && ended >= started && ended <= Date.now() + 1000;
-  const modified = statSync(report).mtimeMs;
-  const freshness = !timeline ? 'unknown' : modified + 1000 < started ? 'stale'
-    : modified > ended + 1000 ? 'modified-after-run' : 'fresh';
+  const freshness = !timeline ? 'unknown' : mtimeMs + 1000 < started ? 'stale'
+    : mtimeMs > ended + 1000 ? 'modified-after-run' : 'fresh';
   const matches = intendedPath === null ? 'unknown' : intendedPath === report ? 'matching' : 'mismatched';
+  const integrity = reportIntegrity(data, run.resultFingerprint);
   const survivors = Array.isArray(run.cleanup?.survivors) ? run.cleanup.survivors : null;
   const stopped = run.stopReason != null && run.stopReason !== '';
   const failed = (typeof run.exit === 'number' && run.exit !== 0) || !!run.signal || stopped || (survivors && survivors.length > 0)
-    || ['stale', 'modified-after-run'].includes(freshness) || matches === 'mismatched' || (typeof run.kind === 'string' && run.kind !== kind);
+    || ['stale', 'modified-after-run'].includes(freshness) || matches === 'mismatched' || (typeof run.kind === 'string' && run.kind !== kind)
+    || integrity === 'mismatched' || integrity === 'invalid' || typeof run.resultError === 'string';
   const complete = run.kind === kind && run.exit === 0 && Object.hasOwn(run, 'stopReason') && !stopped && !run.signal
     && survivors !== null && survivors.length === 0 && Number.isFinite(started) && Number.isFinite(ended) && ended >= started
-    && freshness === 'fresh' && matches === 'matching' && typeof run.sourceSha === 'string' && run.sourceSha.length > 0
+    && freshness === 'fresh' && matches === 'matching' && integrity === 'matching' && typeof run.sourceSha === 'string' && run.sourceSha.length > 0
     && typeof run.sourceDirty === 'boolean';
   const status = failed ? 'failed' : complete ? 'verified' : 'unverified';
-  return { provenance: { status, manifest: relative(root, manifestPath), freshness, resultFile: matches,
+  return { provenance: { status, manifest: relative(root, manifestPath), freshness, resultFile: matches, reportIntegrity: integrity,
     sourceSha: typeof run.sourceSha === 'string' ? run.sourceSha.slice(0, 100) : null,
     sourceDirty: typeof run.sourceDirty === 'boolean' ? run.sourceDirty : null,
     started: Number.isFinite(started) ? run.started.slice(0, 100) : null,
@@ -169,14 +192,17 @@ function queryEvidence(root, file, kind, summary) {
 }
 export function diagnosticQuery(a, { root = ROOT } = {}) {
   const bounded = (value) => { if (Buffer.byteLength(JSON.stringify(value)) > 48 * 1024) throw new Error('diagnostic summary exceeds 48 KiB; reduce limit'); return value; };
-  const load = (file) => { const p = diagnosticPath(root, file); const st = statSync(p); if (!st.isFile() || st.size > MAX_REPORT_BYTES) throw new Error('report must be a file at most 5 MiB'); return JSON.parse(readFileSync(p, 'utf8')); };
   const limit = integer(a.limit, 12, 1, 50, 'limit');
-  const summary = summariseDiagnostic(a.kind, load(a.file), limit);
-  const evidence = queryEvidence(root, a.file, a.kind, summary);
+  const load = (file) => {
+    const report = readDiagnosticReport(root, file);
+    const summary = summariseDiagnostic(a.kind, JSON.parse(report.data.toString('utf8')), limit);
+    return { summary, evidence: queryEvidence(root, report, a.kind, summary) };
+  };
+  const { summary, evidence } = load(a.file);
   if (!a.compare) return bounded({ ok: true, kind: a.kind, file: a.file, summary, ...evidence });
-  const comparison = summariseDiagnostic(a.kind, load(a.compare), limit);
-  return bounded({ ok: true, kind: a.kind, file: a.file, compare: a.compare, baseline: summary, candidate: comparison,
-    baselineEvidence: evidence, candidateEvidence: queryEvidence(root, a.compare, a.kind, comparison),
+  const candidate = load(a.compare);
+  return bounded({ ok: true, kind: a.kind, file: a.file, compare: a.compare, baseline: summary, candidate: candidate.summary,
+    baselineEvidence: evidence, candidateEvidence: candidate.evidence,
     comparability: 'unproven: verify source, backend, track order, warmup and link mode in the adjacent run.json manifests; no automatic improvement or leak verdict' });
 }
 /** Atomically reserve an empty output directory. The persistent claim prevents stale evidence reuse. */
@@ -228,9 +254,13 @@ async function run(kind, args) {
   const cleanupResult = await cleanup;
   if (cleanupResult.survivors.length) stopReason = stopReason || 'producer descendants survived cleanup';
   process.off('SIGTERM', terminate); process.off('SIGINT', terminate);
-  writeFileSync(resolve(plan.outDir, 'run.json'), JSON.stringify({ ...provenance, ...result, stopReason, cleanup: cleanupResult, logBytes: bytes, ended: new Date().toISOString() }, null, 2));
-  console.log(JSON.stringify({ ok: result.exit === 0 && !stopReason, kind, resultFile: relative(ROOT, plan.resultFile), manifest: relative(ROOT, resolve(plan.outDir, 'run.json')), stopReason, evidence: plan.evidence }));
-  process.exitCode = stopReason ? 2 : result.exit ?? 2;
+  const resultFile = relative(ROOT, plan.resultFile);
+  let resultFingerprint = null, resultError = null;
+  try { resultFingerprint = reportFingerprint(readDiagnosticReport(ROOT, plan.resultFile).data); }
+  catch (error) { if (result.exit === 0 && !stopReason) resultError = error.message; }
+  writeFileSync(resolve(plan.outDir, 'run.json'), JSON.stringify({ ...provenance, ...result, resultFile, resultFingerprint, resultError, stopReason, cleanup: cleanupResult, logBytes: bytes, ended: new Date().toISOString() }, null, 2));
+  console.log(JSON.stringify({ ok: result.exit === 0 && !stopReason && !resultError, kind, resultFile, manifest: relative(ROOT, resolve(plan.outDir, 'run.json')), stopReason, resultError, evidence: plan.evidence }));
+  process.exitCode = stopReason || resultError ? 2 : result.exit ?? 2;
 }
 if (isMain(import.meta.url)) {
   try { await run(process.argv[2], JSON.parse(process.argv[3] || '{}')); } catch (e) { console.error(e.message); process.exitCode = 2; }

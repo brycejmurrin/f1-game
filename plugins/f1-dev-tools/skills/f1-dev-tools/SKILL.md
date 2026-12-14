@@ -28,8 +28,10 @@ when finished. This route inspects JavaScript; it is not GPU profiling.
 
 To find where a symbol is defined or used, ask the `apex-lsp` MCP (`lsp_definition`,
 `lsp_references`, `lsp_callers`, `lsp_outline` with `Name` or `Head.member`) before
-grepping, and `lsp_diagnostics` after an edit; the shell fallback is
-`tools/mcp/lsp-mcp.sh def|refs|callers|outline|diag <name>`.
+grepping. The shell fallback for symbol lookup is
+`tools/mcp/lsp-mcp.sh def|refs|callers|outline <name>`.
+After an edit, pass a JavaScript file to `lsp_diagnostics` or
+`tools/mcp/lsp-mcp.sh diag <file.js>`.
 
 ## Choose a workflow
 

@@ -880,6 +880,9 @@ export class Lsp {
     return (this.astOf(file)?.body || []).filter(n => n.type === "VariableDeclaration")
       .flatMap(n => n.declarations).filter(n => n.id.type === "Identifier" && n.id.name === name);
   }
+  memberProperties(file, declaration, name) {
+    return this.objectMembers(file, declaration.init).nodes.filter(p => String(p.key.name ?? p.key.value) === name);
+  }
   propertyTarget(file, property) {
     if (property.value.type === "Identifier") {
       const variable = this.lexicalRefs(file).get(property.value.range[0]);
@@ -1584,8 +1587,8 @@ export class Lsp {
     }
     const uses = cands.length;
     if (head && parts.length === 2) for (const declaration of this.moduleDeclarations(this.rel(head.location.uri), parts[0])) {
-      const file = this.rel(head.location.uri), properties = this.objectMembers(file, declaration.init).nodes;
-      let targets = properties.filter(p => String(p.key.name ?? p.key.value) === name).map(p => this.propertyTarget(file, p));
+      const file = this.rel(head.location.uri);
+      const targets = this.memberProperties(file, declaration, name).map(p => this.propertyTarget(file, p));
       // Preserve the explicitly qualified internal-helper fallback, but never
       // borrow a same-named declaration from another IIFE in this file.
       if (!targets.length) for (const statement of iife(declaration.init)?.body?.body || []) {
@@ -2477,7 +2480,7 @@ function publishedSchema(schema) {
 export const LISTED_TOOLS = TOOLS.map(({ requiredOneOf, ...tool }) => ({ ...tool, inputSchema: publishedSchema(tool.inputSchema) }));
 
 /** symbol + file → file + line + column of that symbol in that file: its declaration first, else its first use
- *  (only on `line` when one is given). Throws when the file does not name it. Pure over lsp.textLines. */
+ *  (only on `line` when one is given). Throws when the file does not name it. */
 export function fileScopedSymbol(lsp, a) {
   const names = a.symbol.split("."), leaf = names.at(-1), esc = leaf.replace(/[$]/g, "\\$");
   const file = path.relative(lsp.root, path.resolve(lsp.root, a.file));
@@ -2490,6 +2493,14 @@ export function fileScopedSymbol(lsp, a) {
     return { ...rest, line: line + 1, column: column + 1 };
   };
   const rows = a.line != null ? [a.line - 1] : lines.map((_, i) => i);
+  if (names.length === 2) {
+    const properties = lsp.moduleDeclarations(file, names[0])
+      .flatMap(declaration => lsp.memberProperties(file, declaration, leaf));
+    // A module can export a local binding without ever spelling Head.member in this file.
+    const sites = [...properties.map(p => lsp.propertyTarget(file, p)), ...properties.map(p => p.key)];
+    const site = sites.find(node => a.line == null || node.loc.start.line === a.line);
+    if (site) return locate(site.loc.start.line - 1, site.loc.start.column + quotedKeyOffset(site));
+  }
   if (names.length > 1) {
     let index = 0;
     for (const match of source.matchAll(qualifiedPattern(names))) {

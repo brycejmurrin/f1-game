@@ -2112,7 +2112,7 @@ test("row 5: a stopped car is a hazard, a moving or retired or pitting one is no
   assert.equal(A.stoppedHazard({ speed: 3 }, vT), true, "under 6 % of the top speed");
   assert.equal(A.stoppedHazard({ speed: 20 }, vT), false);
   assert.equal(A.stoppedHazard({ speed: 0, retired: true }, vT), false, "a retired car is Collide.parkedAhead's");
-  assert.equal(A.stoppedHazard({ speed: 0, inPit: true }, vT), false, "the box is not the road");
+  assert.equal(A.stoppedHazard({ speed: 0, pitState: "box" }, vT), false, "the box is not the road");
   assert.equal(A.stoppedHazard({ speed: 0, finished: true }, vT), true, "#5979 stopped finisher is a hazard");
   assert.equal(A.stoppedHazard(null, vT), false);
   assert.ok(A.hazardReach(50) > 30 + 1.5 * 50, "reacts from further back than the parked-car reach");
@@ -2126,7 +2126,7 @@ test("#5979: a finished car still on track and slow/stopped counts as a hazard",
   assert.equal(A.slowHazard({ speed: crawl, finished: true }, vT), true, "coasting finisher");
   assert.equal(A.stoppedHazard({ speed: 0, finished: true }, vT), true, "stopped finisher");
   assert.equal(A.slowHazard({ speed: crawl, finished: true, retired: true }, vT), false, "retired wins");
-  assert.equal(A.stoppedHazard({ speed: 0, finished: true, inPit: true }, vT), false, "box wins");
+  assert.equal(A.stoppedHazard({ speed: 0, finished: true, pitState: "box" }, vT), false, "box wins");
   assert.equal(A.slowHazard({ speed: crawl, finished: true, inPitLane: true }, vT), false, "pit lane wins");
   assert.equal(A.slowHazard({ speed: 40, finished: true }, vT), false, "finished at racing speed is not slow");
   assert.equal(A.stoppedHazard({ speed: 20, finished: true }, vT), false, "finished and moving past the stop floor");
@@ -2159,7 +2159,7 @@ test("#5539: a static hazard gets a full lane, and the heading stops at its clea
 
 test("row 5: stallSweep counts only a LOCAL, running car on the road while live, and retires it once at 60 s", () => {
   const mk = (o) => Object.assign({ local: true, speed: 0, retired: false, finished: false, inPit: false, inPitLane: false }, o);
-  const cars = [mk({}), mk({ local: false }), mk({ inPit: true }), mk({ inPitLane: true }), mk({ finished: true }), mk({ retired: true })];
+  const cars = [mk({}), mk({ local: false }), mk({ pitState: "box" }), mk({ inPitLane: true }), mk({ finished: true }), mk({ retired: true })];
   const out = [];
   for (let i = 0; i < 61 * 60; i++) A.stallSweep(cars, 1 / 60, true, (c) => { out.push(cars.indexOf(c)); c.retired = true; });
   assert.deepEqual(out, [0], "only the parked local car on the road is retired, once");

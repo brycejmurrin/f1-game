@@ -43,6 +43,10 @@ test('infinite decorative animation does not block while a finite transition doe
   globalThis.getComputedStyle = () => ({ opacity: '1', visibility: 'visible', display: 'block' });
   try {
     assert.equal(menuReady('#menu'), true);
+    globalThis.document.activeViewTransition = {};
+    assert.equal(menuReady('#menu'), false, 'document crossfade still intercepts the menu');
+    globalThis.document.activeViewTransition = null;
+    assert.equal(menuReady('#menu'), true);
     animations.push({ playState: 'running', effect: { getComputedTiming: () => ({ endTime: 300, iterations: 1 }) } });
     assert.equal(menuReady('#menu'), false);
   } finally { globalThis.document = originalDoc; globalThis.getComputedStyle = originalStyle; }
