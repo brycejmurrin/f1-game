@@ -7,6 +7,12 @@
     "afterShellExecution": [
       { "command": "bash .cursor/hooks/shell-guard.sh", "timeout": 15, "failClosed": false }
     ],
+    "subagentStart": [
+      { "command": "bash .cursor/hooks/shell-guard.sh", "timeout": 10, "failClosed": true }
+    ],
+    "subagentStop": [
+      { "command": "bash .cursor/hooks/shell-guard.sh", "timeout": 10, "failClosed": false }
+    ],
     "preToolUse": [
       { "command": "bash .cursor/hooks/edit-guard.sh", "timeout": 30, "failClosed": true },
       { "command": "bash .cursor/hooks/mcp-guard.sh", "timeout": 10, "failClosed": true, "matcher": "^MCP:" }

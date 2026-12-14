@@ -27,10 +27,10 @@ A quoted string or a heredoc fed to anything but a shell is data: mentioning a r
      the orchestrator's rerun-failed-jobs / workflow dispatch / run cancel. Also refused: every gh porcelain subcommand that is
      not a known read (an alias or extension too), a GraphQL mutation, a curl / wget write to api.github.com, and an
      agent setting APEX_GH_OWNER_WRITE.
-  6. a poll loop: a simple `sleep N` with N ≥ 20, and any for/while/until whose body runs sleep, ci-watch.mjs,
-     `gh api`, `gh run` or wait-for.mjs; a `for` over a word list of `gh api` or `ci-watch.mjs --once` reads with no
-     sleep is finite and passes. `wait <pid>` and `tail --pid` stay allowed. The wait is
-     subscribe_github_ci, then the turn ends (steward host-watch.md step 3).
+  6. a poll: a simple `sleep N` with N ≥ 20, a bare `gh run watch` or `gh run view --watch`, and any
+     for/while/until whose body runs sleep, ci-watch.mjs, `gh api`, `gh run` or wait-for.mjs. A one-shot `gh api`
+     GET stays. CI waits with subscribe_github_ci; a local floor is one shot of
+     `node tools/ci/wait-for.mjs --log-matches artifacts/logs/<floor>.log '^= (tooling-fast|bg)' --timeout 9`.
 
 A command the tokeniser cannot parse is refused (fail closed). These rules catch accidents; they are not a security
 boundary: a verb built at run time, a script file, or a path outside this list passes, and the server-side ruleset
@@ -48,7 +48,7 @@ import sys
 import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from shellparse import ParseError, commands, SHELLS, Lexer, _strip  # noqa: E402
+from shellparse import ParseError, commands, SHELLS, Lexer, _strip, _build  # noqa: E402
 
 ROOT = os.environ.get("CLAUDE_PROJECT_DIR") or os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 KILL_HOW = ("Stop a run with 'node tools/ci/test-bg.mjs --stop'; kill an orphan Chrome by PID from a listed set "
@@ -647,7 +647,7 @@ def protected_files_of(path):
 # exist yet. WRITTEN maps the absolute path of each file an EARLIER command of this call writes from a heredoc
 # (`cat > F <<'EOF'`, not in the gh call's own pipeline) to that body, so the guard judges the text the post will send.
 # CWD expands `$PWD` / `${PWD}`; UNREAD names why the last body could not be read, for the refusal.
-WRITTEN, CWD, MOVED, UNREAD = {}, None, False, ""
+WRITTEN, CWD, MOVED, UNREAD, ASSIGN_ENV = {}, None, False, "", {}
 
 
 def local_path(p):
@@ -686,10 +686,11 @@ def read_file(p):
 
 
 def set_written(cmds, i):
-    """Point field_values at what cmds[:i] wrote, for the gh call cmds[i]."""
-    global WRITTEN, MOVED
+    """Point field_values at what cmds[:i] wrote, and at literal assignments up to cmds[i]."""
+    global WRITTEN, MOVED, ASSIGN_ENV
     MOVED = any(x.prog in ("cd", "pushd", "popd") for x in cmds[:i])
     WRITTEN = heredoc_writes(cmds, i)
+    ASSIGN_ENV = literal_env(cmds, i)
 
 
 # Programs that write no file without an output redirect; any other program (cp, mv, tee, sed, a shell, an
@@ -726,6 +727,130 @@ def heredoc_writes(cmds, upto):
     return out
 
 
+_SUB_MARK = {"$(…)", "`…`", "<(…)"}
+
+
+def literal_env(cmds, upto):
+    """Literal VAR=value assignments in this call up through cmds[upto]. Nested substitutions are not the caller's shell."""
+    me = cmds[upto]
+    env = {}
+    for c in cmds[:upto + 1]:
+        if c.nested and not me.nested:
+            continue
+        for a in c.assigns or []:
+            m = re.fullmatch(r"([A-Za-z_][A-Za-z0-9_]*)=(.*)", a)
+            if not m:
+                continue
+            name, val = m.group(1), m.group(2)
+            if re.search(r"[$`]", val):
+                env.pop(name, None)
+            else:
+                env[name] = val
+    return env
+
+
+def _subst_value(toks):
+    """Text of `$(cat file)`, `` `cat file` `` or `$(< file)`. The placeholder when it is not that form.
+    None when that file cannot be read (UNREAD names why)."""
+    global UNREAD
+    nested = []
+    try:
+        _build(toks, nested, 0, True)
+    except Exception:
+        UNREAD = "a command substitution could not be read"
+        return None
+    tops = [c for c in nested if c.argv or c.redirs]
+    if len(tops) != 1:
+        return "$(…)"
+    c = tops[0]
+    path = None
+    if not c.argv and len(c.redirs) == 1 and c.redirs[0][0] == "<":
+        path = c.redirs[0][1]
+    elif c.prog == "cat":
+        args = [a for a in c.argv[1:] if a != "--"]
+        if len(args) == 1 and not args[0].startswith("-") and not c.redirs:
+            path = args[0]
+        else:
+            return "$(…)"
+    else:
+        return "$(…)"
+    return read_file(path)
+
+
+def _expand_word(w, env):
+    """The word after same-command $VAR / ${VAR} and cat or $(<file) reads. A list when a read has several
+    candidate texts. None when a recognised read cannot be read. A single-quoted span stays literal."""
+    alts, si, i, frags = [""], 0, 0, w.text
+    while i < len(frags):
+        f = frags[i]
+        if f in _SUB_MARK:
+            if si >= len(w.subs):
+                return None
+            got = _subst_value(w.subs[si])
+            si += 1
+            i += 1
+            if got is None:
+                return None
+            texts = got if isinstance(got, list) else [got]
+            alts = [a + t for a in alts for t in texts]
+            continue
+        if len(f) == 1 and f == "$":
+            j, name = i + 1, []
+            while j < len(frags) and len(frags[j]) == 1 and (frags[j].isalnum() or frags[j] == "_"):
+                if not name and not (frags[j].isalpha() or frags[j] == "_"):
+                    break
+                name.append(frags[j])
+                j += 1
+            ident = "".join(name)
+            if ident and ident in env:
+                alts = [a + env[ident] for a in alts]
+                i = j
+                continue
+        m = re.fullmatch(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}", f)
+        if m and m.group(1) in env:
+            alts = [a + env[m.group(1)] for a in alts]
+            i += 1
+            continue
+        alts = [a + f for a in alts]
+        i += 1
+    return alts[0] if len(alts) == 1 else alts
+
+
+def resolve_fields(c, fields):
+    """Field words with same-command variables and cat/$(<file) reads filled in. None when one cannot be read."""
+    by_text = {}
+    for w, text in c.words or []:
+        by_text.setdefault(text, w)
+    out = []
+    for flag, kv in fields:
+        w = by_text.get(kv)
+        if w is None:
+            out.append((flag, kv))
+            continue
+        expanded = _expand_word(w, ASSIGN_ENV)
+        if expanded is None:
+            return None
+        for t in (expanded if isinstance(expanded, list) else [expanded]):
+            out.append((flag, t))
+    return out
+
+
+def _json_key(body, key):
+    """Values of `key` in one JSON body. A list root is the label list GitHub accepts on POST …/labels."""
+    if isinstance(body, dict):
+        val = body.get(key)
+        return val if isinstance(val, list) else [] if val is None else [val]
+    if isinstance(body, list) and key == "labels":
+        vals = []
+        for item in body:
+            if isinstance(item, dict) and item.get("name") is not None:
+                vals.append(item.get("name"))
+            elif item is not None and not isinstance(item, (dict, list)):
+                vals.append(item)
+        return vals
+    return []
+
+
 def field_values(fields, inp, key):
     """The values of `key` (and `key[]`) among -f/-F fields and an --input JSON body; None when one cannot be read."""
     global UNREAD
@@ -734,7 +859,7 @@ def field_values(fields, inp, key):
         k, _, v = kv.partition("=")
         if k.rstrip("[]") != key:
             continue
-        if flag in ("-F", "--field") and v.startswith("@"):
+        if flag in ("-F", "--field") and isinstance(v, str) and v.startswith("@"):
             v = read_file(v[1:])
             if v is None:
                 return None
@@ -752,14 +877,10 @@ def field_values(fields, inp, key):
             return None
         if bodies is None:
             return None
-        for body in bodies[1:]:              # every candidate text of the file is judged
-            val = body.get(key) if isinstance(body, dict) else None
-            out.extend(val if isinstance(val, list) else [] if val is None else [val])
-        body = bodies[0]
-        if body is None:
-            return None
-        val = body.get(key) if isinstance(body, dict) else None
-        out.extend(val if isinstance(val, list) else [] if val is None else [val])
+        for body in bodies:              # every candidate text of the file is judged
+            if body is None:
+                return None
+            out.extend(_json_key(body, key))
     return [str(x) for x in out]
 
 
@@ -822,6 +943,13 @@ def rest_write(path, method, fields, inp):
     if re.search(r"/issues/\d+$|/pulls/\d+$", p) and method in ("PATCH", "POST"):
         if field_values(fields, inp, "labels"):
             refuse(REST_HOW + "setting the whole label list through an issue/PR PATCH. Add or remove one label instead.")
+    if re.search(r"/pulls/\d+/reviews$", p) and method in (None, "POST"):
+        events = field_values(fields, inp, "event")
+        if events is None:
+            refuse(REST_HOW + "a review whose event this guard cannot read is refused (fail closed): %s. %s" % (UNREAD, BODY_CURE))
+        if any(str(e).strip().upper() == "APPROVE" for e in events):
+            refuse(REST_HOW + "approving a pull request (event=APPROVE) is the same act as `gh pr review --approve`. "
+                   "Comment instead: `gh api repos/{o}/{r}/issues/<n>/comments -F body=@file`.")
     if re.search(r"/comments\b", p) or re.search(r"/issues/\d+$|/pulls/\d+$|/issues$|/pulls$", p):
         bodies = field_values(fields, inp, "body")
         if bodies is None:
@@ -839,6 +967,9 @@ def gh_write(c):
     group = w[0]
     if group == "api":
         endpoint, method, fields, inp = gh_api_parse(c.argv[c.argv.index("api") + 1:])
+        fields = resolve_fields(c, fields)
+        if fields is None:
+            refuse(REST_HOW + "a field this guard cannot read is refused (fail closed): %s. %s" % (UNREAD, BODY_CURE))
         if normalise_endpoint(endpoint or "") == "graphql":
             text = graphql_text(fields, inp)
             if text is None:
@@ -937,10 +1068,12 @@ def rule_marker(cmd, cmds):
            "it exactly as:\n" + MARKER + cmd)
 
 
-# Rule 6. A CI wait is subscribe_github_ci, then the turn ends (steward host-watch.md step 3).
+# Rule 6. CI waits with subscribe_github_ci. A local floor is one shot of wait-for.mjs (steward host-watch.md).
 # #11897 m2 (H3): 6 of 10 workers polled their own backgrounded commit or floor, so the message names that wait too.
-POLL_MSG = ("poll loop — subscribe_github_ci, say so, end the turn (steward host-watch.md step 3). A background task "
-            "re-invokes you when it exits; read its output once")
+POLL_MSG = ("poll loop — subscribe_github_ci for CI, say so, end the turn (steward host-watch.md step 3). "
+            "A local floor is one shot: node tools/ci/wait-for.mjs --log-matches artifacts/logs/<floor>.log "
+            "'^= (tooling-fast|bg)' --timeout 9. "
+            "A background task re-invokes you when it exits; read its output once")
 _POLL_TOOLS = ("ci-watch.mjs", "wait-for.mjs")
 
 
@@ -1066,10 +1199,22 @@ def _scan_poll(text, depth=0):
     return None
 
 
+def _gh_watch(argv):
+    """A bare `gh run watch` or `gh run view --watch`. One-shot `gh api` GETs are not this. `--help` stays a read."""
+    if not argv or os.path.basename(argv[0]) != "gh" or has_help(argv):
+        return False
+    rest = [a for a in argv[1:] if not a.startswith("-")]
+    watching = any(a == "--watch" or a.startswith("--watch=") for a in argv[1:])
+    return (len(rest) >= 2 and rest[0] == "run" and rest[1] == "watch") or (
+        watching and len(rest) >= 2 and rest[0] == "run" and rest[1] == "view")
+
+
 def rule_poll(cmds, raw):
-    """Rule 6. Simple `sleep N` (N ≥ 20) from the parsed commands, plus a loop walk of the raw command and of any
-    heredoc a shell reads."""
+    """Rule 6. Simple `sleep N` (N ≥ 20) and a bare gh watch from the parsed commands, plus a loop walk of the raw
+    command and of any heredoc a shell reads."""
     for c in cmds:
+        if _gh_watch(c.argv):
+            refuse(POLL_MSG)
         secs = _poll_sleep_n(c.argv)
         if secs is not None and secs >= 20:
             refuse(POLL_MSG)
