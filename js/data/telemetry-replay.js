@@ -56,15 +56,32 @@ const DataTelemetryReplay = (function () {
     const q = (clamp(f, 0, 1) - g.arc[i]) / (g.arc[i + 1] - g.arc[i]);
     return [a[0] + (b[0] - a[0]) * q, a[1] + (b[1] - a[1]) * q];
   }
+  // Context rows parsed and sorted once per context object, then bisected per call: the replay asks
+  // 4×/s per lane, and a reduce with Date.parse per row per call was O(rows) each time (#11834 B1c).
+  const parsedContext = new WeakMap();
+  function sortedRows(rows) {
+    return (rows || []).map((r) => [Date.parse(r.date), r]).filter((p) => finite(p[0])).sort((a, b) => a[0] - b[0]);
+  }
+  // The latest row at or before `now` that passes `filter`; on a date tie the earliest such row wins, as the reduce did.
+  function before(rows, now, filter) {
+    let best = null;
+    for (let i = lower(rows, now); i >= 0; i--) {
+      const [date, r] = rows[i];
+      if (best && date !== best[0]) break;
+      const verdict = filter ? filter(r, date) : true;
+      if (verdict === null) break;
+      if (verdict) best = rows[i];
+    }
+    return best ? best[1] : null;
+  }
   function contextAt(lane, elapsed) {
     const context = lane.context, start = DataTelemetryModel.lapStartMs(lane.lap), now = start + elapsed * 1000;
     if (!context || !finite(now)) return null;
-    const before = (rows, filter) => (rows || []).reduce((best, r) => {
-      const date = Date.parse(r.date);
-      return date <= now && (!filter || filter(r, date)) && (!best || date > Date.parse(best.date)) ? r : best;
-    }, null);
-    return { tyre: context.summary.tyre, weather: before(context.sources.weather.rows),
-      event: before(context.sources.raceControl.rows, (r, date) => date >= start && (r.driver_number == null || +r.driver_number === lane.d.num)) };
+    let rows = parsedContext.get(context);
+    if (!rows) parsedContext.set(context, rows = { weather: sortedRows(context.sources.weather.rows), raceControl: sortedRows(context.sources.raceControl.rows) });
+    // null stops the backward walk: every earlier row is before the lap start too.
+    return { tyre: context.summary.tyre, weather: before(rows.weather, now),
+      event: before(rows.raceControl, now, (r, date) => date < start ? null : r.driver_number == null || +r.driver_number === lane.d.num) };
   }
   function sampleLaneAt(lane, elapsed) {
     const date = DataTelemetryModel.dateAtLapT(lane.lap, elapsed);
@@ -148,7 +165,7 @@ const DataTelemetryReplay = (function () {
     box.append(heading, controls, fields, mapTools, canvas, mapHint, clock, seekLabel, note, rows, source);
     let geometry = null, models = [], disposed = false, dialog = null, placeholder = null, lastFrame = -Infinity, lastContext = "";
     let w = 320, h = 320, ratio = 1, drawable = true;
-    let theme = null, lastTrailKey = "", lastTrails = null;
+    let theme = null, palette = null, lastTrailKey = "", lastTrails = null;
     let magnification = 1, panX = 0, panY = 0, lastScale = 1, moving = false;
     const pointers = new Map();
     const setText = (node, text) => { if (node.textContent !== text) node.textContent = text; };
@@ -168,27 +185,34 @@ const DataTelemetryReplay = (function () {
       if (!drawable) return;
       w = width; h = height;
       ratio = DataTabUtils.canvasRatio(typeof CssZoom !== "undefined" ? CssZoom.of(canvas) : 1, 2);
-      theme = getComputedStyle(box);
+      theme = getComputedStyle(box); palette = readPalette();
       canvas.width = Math.round(w * ratio); canvas.height = Math.round(h * ratio); draw(true);
+    }
+    // Theme colours from the live style object resize() caches, re-read on forced draws; a playing frame reuses them (#11834 B1b).
+    function readPalette() {
+      const s = theme || (theme = getComputedStyle(box)), ink = s.getPropertyValue("--text").trim() || s.color;
+      return { ink, surf: s.getPropertyValue("--surf-1").trim() || "#111", red: s.getPropertyValue("--red").trim() || ink };
     }
     function draw(force = false) {
       if (disposed || box.hidden || !box.isConnected || !drawable) return;
       const t = view.cursorT || 0, now = performance.now();
-      if (!force && view.playing && now - lastFrame < 33) return;
+      // ~30 fps: 28 ms, not 33, so a 60 Hz tick that lands a little early still draws every second frame (#11834 B1a).
+      if (!force && view.playing && now - lastFrame < 28) return;
       lastFrame = now;
       setText(play, view.playing ? "PAUSE" : "PLAY"); rate.value = String(view.rate);
       seek.value = String(t); setText(clock, t.toFixed(2) + " s");
       const c = canvas.getContext("2d");
-      const colors = theme || getComputedStyle(box);
-      const ink = colors.getPropertyValue("--text").trim() || colors.color;
+      if (force || !palette) palette = readPalette();
+      const ink = palette.ink;
       c.setTransform(ratio, 0, 0, ratio, 0, 0); c.clearRect(0, 0, w, h);
       const positions = view.laps.map((lane, i) => position(lane, i, t));
-      const trailKey = t + ":" + trail.value;
+      // Playing, the trail is rebuilt per 0.1 s of lap time and joined to the live car below (#11834 B1b).
+      const trailT = view.playing ? Math.floor(t * 10) / 10 : t, trailKey = trailT + ":" + trail.value;
       let trails = lastTrails;
       // Trails follow t, trail length and geometry, never the view transform: a pan or zoom reuses them (#10292 T1).
       if (trailKey !== lastTrailKey) {
         lastTrailKey = trailKey;
-        trails = view.laps.map((lane, i) => trailAt(lane, t, +trail.value, (at) => position(lane, i, at)));
+        trails = view.laps.map((lane, i) => trailAt(lane, trailT, +trail.value, (at) => position(lane, i, at)));
         lastTrails = trails;
       }
       if (bounds && linePath) {
@@ -208,6 +232,7 @@ const DataTelemetryReplay = (function () {
           trails.forEach((points, i) => {
             c.beginPath(); let connected = false;
             for (const p of points) { if (!p) { connected = false; continue; } connected ? c.lineTo(...p) : c.moveTo(...p); connected = true; }
+            if (connected && positions[i] && trailT < t) c.lineTo(...positions[i]);
             c.strokeStyle = cssColor(view.laneCols[i]); c.lineWidth = (mini ? 1 : 2 + (view.laps.length - i) * 2) / s; c.stroke();
           });
           positions.forEach((p, i) => {
@@ -234,14 +259,14 @@ const DataTelemetryReplay = (function () {
         const badgeW = Math.min(160, w * .55), badgeH = overlay.value === "gear" ? 32 : 48;
         shown.slice(0, Math.max(1, Math.floor((h - 48) / badgeH))).forEach((i, row) => {
           const lane = view.laps[i], state = sampleLaneAt(lane, t), x = w - badgeW - 8, y = 8 + row * badgeH;
-          c.fillStyle = colors.getPropertyValue("--surf-1").trim() || "#111"; c.globalAlpha = .94; c.fillRect(x, y, badgeW, badgeH - 3); c.globalAlpha = 1;
+          c.fillStyle = palette.surf; c.globalAlpha = .94; c.fillRect(x, y, badgeW, badgeH - 3); c.globalAlpha = 1;
           c.fillStyle = cssColor(view.laneCols[i]); c.fillRect(x, y, 3, badgeH - 3); c.font = "bold 12px system-ui";
           const name = lane.d.code || "#" + lane.d.num, gear = overlay.value === "inputs" ? "" : "  G" + (state?.gear ?? "—");
           c.fillText(name + gear, x + 8, y + 15);
           if (overlay.value !== "gear") {
             const throttle = finite(state?.throttle) ? clamp(state.throttle, 0, 100) : null;
             c.fillStyle = ink; c.font = "10px system-ui"; c.fillText("THR " + (throttle == null ? "—" : Math.round(throttle) + "%"), x + 8, y + 29);
-            c.fillStyle = state?.brake ? colors.getPropertyValue("--red").trim() || ink : ink;
+            c.fillStyle = state?.brake ? palette.red : ink;
             c.fillText(state?.brake == null ? "BRK —" : state.brake ? "BRAKE" : "BRK OFF", x + badgeW - 54, y + 29);
             c.globalAlpha = .2; c.fillRect(x + 8, y + 34, badgeW - 16, 5); c.globalAlpha = 1;
             c.fillStyle = cssColor(view.laneCols[i]); if (throttle != null) c.fillRect(x + 8, y + 34, (badgeW - 16) * throttle / 100, 5);

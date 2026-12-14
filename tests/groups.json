@@ -468,6 +468,7 @@
     "tests/unit/data-hardening-4477.test.mjs",
     "tests/unit/data-hub-layout.test.mjs",
     "tests/unit/data-hub-offline.test.mjs",
+    "tests/unit/data-hub-paint-1214.test.mjs",
     "// The shared session picker against a late answer (FIFO stub F1API, ~0.1 s).",
     "tests/unit/data-hub-picker.test.mjs",
     "tests/unit/data-hub-slow.test.mjs",
