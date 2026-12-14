@@ -335,7 +335,7 @@ test("update-check.js selects service-worker; the WATCH & DRIVE files select mod
   assert.deepEqual(["service-worker", "ui"].filter((g) => !uc.includes(g)), [], `update-check.js: ${uc}`);
   for (const f of ["js/data/real-race-tab.js", "js/data/real-race-fetch.js", "js/data/real-race-script.js"]) {
     const groups = json(f).groups.map((g) => g.group);
-    assert.equal(groups.includes("modes"), true, `${f} must pick modes, got ${groups}`);
+    assert.deepEqual(groups.filter((g) => g === "modes"), ["modes"], `${f} must pick modes, got ${groups}`);
   }
   assert.equal(json("js/data/real-race-script.js").groups.some((g) => g.group === "state-unit"), true, "its own suite stays");
 });
