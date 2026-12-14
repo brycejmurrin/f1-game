@@ -1054,3 +1054,20 @@ test("a null createMesh (lost GLX context) builds the wheel, dash and cabin once
   CarMesh.getCockpitWheel({ c1: [0.1, 0.1, 0.8] }, "f1");
   assert.equal(calls, 4, "a new livery still tries a fresh build");
 });
+
+test("a held cockpit-rig failure retries when the context comes back or the finish changes (#11841 B1)", () => {
+  let calls = 0, lost = true;
+  const { CarMesh } = loadMesh({}, { ctxLost: () => lost, createMesh() { calls++; return lost ? null : { ok: 1 }; } });
+  for (let i = 0; i < 5; i++) assert.equal(CarMesh.getCockpitWheel(undefined, "f1"), null);
+  assert.equal(calls, 1, "held while the context stays lost");
+  lost = false;   // webglcontextrestored with no reload (budget spent or hidden tab)
+  assert.ok(CarMesh.getCockpitWheel(undefined, "f1"), "the restored context gets a wheel");
+  assert.equal(calls, 2);
+  const { CarMesh: C2 } = loadMesh({}, { createMesh() { calls++; return null; } });
+  calls = 0;
+  C2.getCockpitWheel(undefined, "f1"); C2.getCockpitWheel(undefined, "f1");
+  assert.equal(calls, 1);
+  const other = Object.keys(C2.WHEEL_FINISHES).find((k) => k !== C2.wheelFinish());
+  C2.wheelFinish(other); C2.getCockpitWheel(undefined, "f1");
+  assert.equal(calls, 2, "a new wheel finish tries a fresh build");
+});
