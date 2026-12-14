@@ -31,6 +31,13 @@ const SaveMigrate = (function () {
     return Number(value);
   }
 
+  // A legacy integer field: a number or a non-blank digit string, the shapes
+  // roundMap/numMap accept. Booleans, null and blanks are NaN (absent), not 0/1.
+  function legacyNumber(value) {
+    if (typeof value === "number") return value;
+    return typeof value === "string" && value.trim() !== "" ? Number(value) : NaN;
+  }
+
   function finiteNumber(value) {
     const n = scalarNumber(value);
     return Number.isFinite(n) ? n : 0;
@@ -208,7 +215,8 @@ const SaveMigrate = (function () {
   // over it would overwrite the standalone `apex26.season` with career's standings.
   function remapPoints(season) {
     if (!season) return season;
-    season.round = Number.isInteger(season.round) && season.round >= 0 ? season.round : 0;
+    const round = legacyNumber(season.round);
+    season.round = Number.isInteger(round) && round >= 0 ? round : 0;
     const oldPts = season.pts && typeof season.pts === "object" && !Array.isArray(season.pts) ? season.pts : {};
     const roster = seasonRoster();
     const nextPts = {};
@@ -353,8 +361,8 @@ const SaveMigrate = (function () {
       ? career.driver : {};
     driver.name = typeof driver.name === "string" && driver.name ? driver.name : "Your Name";
     driver.code = typeof driver.code === "string" && driver.code ? driver.code : "YOU";
-    driver.num = Number.isFinite(driver.num)
-      ? Math.max(0, Math.min(999, Math.trunc(driver.num))) : 99;
+    const num = legacyNumber(driver.num);
+    driver.num = Number.isFinite(num) ? Math.max(0, Math.min(999, Math.trunc(num))) : 99;
     career.driver = driver;
     // A missing team defaults as Career.start does: a null here threw on the title
     // screen's `.toUpperCase()` at boot, from an imported row like {"money":100}
@@ -433,7 +441,7 @@ const SaveMigrate = (function () {
     career.paidSponsors = [...new Set(paidRaw.filter((id) => Number.isSafeInteger(id) && id >= 0 && id < PAID_SPONSORS_MAX))].slice(0, PAID_SPONSORS_MAX);
     if (career.myTeamIdentity && typeof CareerTeamIdentity !== "undefined") career.myTeamIdentity = CareerTeamIdentity.sanitize(career.myTeamIdentity);
     const end = career.ended;   // #10581; absent = running
-    if (/^(cap|retired)$/.test(end?.reason) && Number.isInteger(end.year)) career.ended = { reason: end.reason, year: end.year };
+    if (typeof end?.reason === "string" && /^(cap|retired)$/.test(end.reason) && Number.isInteger(end.year)) career.ended = { reason: end.reason, year: end.year };
     else delete career.ended;
     // #10893: spare a running career already past the cap. One boolean. Ended stays ended.
     if (SPARE_PAST_CAP && career.tally.seasons >= CAREER_SEASON_CAP && (!career.ended || career.capExempt === true)) career.capExempt = true;
