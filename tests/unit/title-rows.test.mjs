@@ -31,7 +31,7 @@ test("the door roster each row is built from", () => {
   assert.deepEqual(ids("menu-retention"), ["mb-continue", "mb-daily", "mb-evening", "mb-weekly"]);
   assert.deepEqual(ids("menu-primary"), ["mb-race", "mb-tt", "mb-vs", "mb-season", "mb-practice"]);
   assert.deepEqual(ids("menu-garage"), ["mb-garage"]);
-  assert.deepEqual(ids("menu-explore"), ["mb-watch", "mb-data"]);
+  assert.deepEqual(ids("menu-explore"), ["mb-watch", "mb-data", "mb-learn"]); // static LEARN door (#11854 U1)
   assert.deepEqual(ids("menu-create"), ["mb-photo", "mb-designer", "mb-visual"]);
   assert.deepEqual(ids("menu-secondary"), ["mb-settings", "mb-phonepad", "mb-help", "mb-saves"]);
 });
