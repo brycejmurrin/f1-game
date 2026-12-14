@@ -6,7 +6,9 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { diffAudits, diffVerdict, formatDiff } from "../../tools/ui/audit-diff.mjs";
 import { paintInsets, judgePaint } from "../../tools/lib/paint-floor.mjs";
-import { markAbsentRoot, geometryEmulation, printedDprNote } from "../../tools/ui/layout-audit.mjs";
+import { markAbsentRoot, geometryEmulation, printedDprNote, parseArgv, LAYOUT_AUDIT_FLAGS, LAYOUT_AUDIT_HELP } from "../../tools/ui/layout-audit.mjs";
+import { CliArgError } from "../../tools/lib/cli-args.mjs";
+import { SCREENS } from "../../tools/ui/menu-screens.mjs";
 import { createLayoutAuditTimings } from "../../tools/ui/layout-audit-timings.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
@@ -119,4 +121,47 @@ test("layout reports mark hidden roots unmeasured and retain specific failures",
   assert.equal(markAbsentRoot(row({ rootPresent: false, skipped: "timeout" })).skipped, "timeout");
   assert.equal(markAbsentRoot(row()).skipped, undefined);
   assert.equal(markAbsentRoot({}).skipped, undefined);
+});
+
+// Skill audit 2026-12-14: an unknown flag fell through to the FULL geometry matrix (63 screens x 17 viewports,
+// ~1 h of Chromium). parseArgv now refuses it before any launch; the CLI prints the message and exits 1.
+const firstLine = (fn) => {
+  try { fn(); } catch (e) { return [e instanceof CliArgError, String(e.message).split("\n")[0]]; }
+  return [false, "no throw"];
+};
+
+test("layout-audit refuses an unknown or misspelled flag instead of running the full matrix", () => {
+  assert.deepEqual(firstLine(() => parseArgv(["--plan"])), [true, "unknown flag --plan"]);
+  assert.deepEqual(firstLine(() => parseArgv(["--screens=title", "--scales=80,100"])),
+    [true, "unknown flag --scales — did you mean --screen or --screens or --scale?"]);
+  assert.deepEqual(firstLine(() => parseArgv(["--viewport-s=bryce-standalone"])),
+    [true, "unknown flag --viewport-s — did you mean --viewport or --viewports?"]);
+});
+
+test("layout-audit still parses the argv shapes its callers send", () => {
+  // apex_ui_fit's argv (tools/mcp/apex-extras.mjs) and SKILL.md step 3.
+  const fit = parseArgv(["--screens=title", "--viewports=bryce-standalone", "--jobs=1", "--json", "--scale=130"]);
+  assert.deepEqual([fit.screens.map((s) => s.id), fit.viewports.map((v) => v[0]), fit.jobs, fit.json, fit.scales],
+    [["title"], ["bryce-standalone"], 1, true, [130]]);
+  const step3 = parseArgv(["--viewports=bryce-standalone", "--screens=*", "--shots", "--dom"]);
+  assert.deepEqual([step3.wantShots, step3.wantDom, step3.viewports.length], [true, true, 1]);
+  // --diff takes its file as the next token; -h is the short help.
+  assert.deepEqual([parseArgv(["--diff", "a.json"]).diff, parseArgv(["-h"]).help], ["a.json", true]);
+});
+
+test("every layout-audit flag in --help is accepted and every accepted flag is in --help", () => {
+  const inHelp = [...new Set(LAYOUT_AUDIT_HELP.match(/--[a-z][a-z-]*/g))].sort();
+  assert.deepEqual(inHelp, [...LAYOUT_AUDIT_FLAGS].sort());
+});
+
+// survey-ui-matrix setup.md §Enumerate: a root in index.html that no SCREENS row opens is a screen nobody measures.
+// Replaces the skill's four greps + hand mapping (DOM ids differ from SCREENS ids: #track-detail vs trackdetail).
+test("every index.html dialog and .screen root is a layout-audit SCREENS root", () => {
+  const html = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
+  const ids = (re) => [...html.matchAll(re)].map((m) => "#" + m[1]);
+  const shellRoots = [...ids(/<dialog[^>]*\bid="([^"]+)"/g),
+    ...ids(/<div[^>]*\bid="([^"]+)"[^>]*class="[^"]*\bscreen\b/g), ...ids(/<div[^>]*class="[^"]*\bscreen\b[^"]*"[^>]*\bid="([^"]+)"/g)];
+  assert.equal(shellRoots.length >= 20, true, `the index.html scan found ${shellRoots.length} roots; the regexes drifted`);
+  const measured = new Set(SCREENS.map((s) => s.root));
+  assert.deepEqual(shellRoots.filter((r) => !measured.has(r)), []);
 });

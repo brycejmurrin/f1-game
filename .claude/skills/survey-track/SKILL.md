@@ -1,7 +1,7 @@
 ---
 name: survey-track
 argument-hint: "<circuit ids…> [target year]"
-description: "Use when a circuit doesn't match the real place (wrong corners, re-survey): an accuracy pass against satellite, photos, onboards or OSM, or a multi-circuit campaign. Not for: a new circuit → new-track; props → scenery-dress; geometry readouts → agent-view."
+description: "Use when a circuit doesn't match the real place (wrong corners/elevation, re-survey): accuracy pass vs satellite, photos, onboards or OSM, or a multi-circuit campaign. Not for: new circuit → new-track; props → scenery-dress; geometry readouts → agent-view."
 ---
 
 # Survey & update a track
@@ -18,12 +18,17 @@ circuits run in parallel or the diagnosis would flood this context.
 
 - Probe flags are NOT findings until confirmed off lat 0: `⚠ STEP` / `groundCliffs` at lat 0 fall
   through the ribbon to `floorY` ([loop.md](references/loop.md) §2, "Artefacts").
-- `ground-profile.mjs` (this folder), `survey-track.mjs`, `tools/shot/` commands and cloudBrowser all
-  boot Chromium: PARENT only. A numerical-only output does not make a tool browser-free.
+- `ground-profile.mjs` (this folder), `survey-track.mjs`, cloudBrowser and `tools/shot/` commands
+  without `--vm` boot Chromium: PARENT only. A numerical-only output does not make a tool
+  browser-free. The browser-free lateral probe is the `apex-eval.mjs --vm` `groundY` sweep
+  ([loop.md](references/loop.md) §2); its terrainY is not yet proven equal to the live one.
 - `scratch/` and `artifacts/` are gitignored and absent from the surveyor's worktree: pass the
   evidence packet and captures as ABSOLUTE main-checkout paths.
-- The surveyor's worktree starts at your HEAD, so step 5's commit must precede the spawn (do not push).
-- A wrong LAYOUT is **new-track** work, not dressing. A missing baked elevation entry is not a
+- The surveyor's worktree starts at your HEAD, and merge-surveyor's scope check diffs from the
+  prompt's `Start SHA`. So commit first, then print the prompt and spawn (step 5). A prompt printed
+  before the commit carries a stale base, and the check REJECTs your own prerequisite files.
+- This skill owns evidence-backed corrections to an EXISTING layout (corners, widths, elevation,
+  banking); a new or re-routed layout is **new-track**. A missing baked elevation entry is not a
   flatness verdict; a photograph's perspective does not establish a metre dimension or camber.
 - Per-circuit research briefs describe the reference place; verify implementation claims against source.
 
@@ -46,13 +51,16 @@ circuits run in parallel or the diagnosis would flood this context.
    official-map/onboard sources (WebSearch/WebFetch; cite URLs, year, uncertainty; separate source
    claims from measurements) and fill [evidence-template.json](references/evidence-template.json)
    into `scratch/survey-track/<id>/evidence.json` (`node tools/track/survey-packet.mjs <id> --init` scaffolds it;
-   `--prompt --year <y> --goal "<…>"` prints step 5's filled delegation prompt).
-5. Commit prerequisites; that sha is the prompt's `Start SHA`. Spawn one `track-surveyor` with
-   [delegation.md](references/delegation.md), passing the packet and
-   `scratch/captures/survey-track/<id>/` as absolute main-checkout paths.
-   Surveyor: follow `.claude/agents/track-surveyor.md`; its steps are the contract, not restated here.
-6. Hand-back (below), then `survey-track.mjs <id> after` with the same framings, then the
-   PARENT steps 5–6 in [loop.md](references/loop.md) and shipping via **check-changes**.
+   `--baseline` then fills the VM-measured baseline fields, about 5 s, no browser, and names the
+   fields no CLI measures).
+5. Commit prerequisites (do not push). Then `survey-packet.mjs <id> --prompt --year <y> --goal "<…>"`
+   prints the filled [delegation.md](references/delegation.md) prompt. Its `Start SHA` is HEAD, and it
+   refuses uncommitted tracked changes; re-print after any later commit. Spawn one `track-surveyor`
+   with it (it passes the packet and `scratch/captures/survey-track/<id>/` as absolute main-checkout
+   paths). Surveyor: follow `.claude/agents/track-surveyor.md`; its steps are the contract, not restated here.
+6. Hand-back (below), then `survey-track.mjs <id> after` with the same framings, then
+   [loop.md](references/loop.md) §6. Pick test groups with **check-changes**; commit, push, draft PR
+   and CI watch go through **steward**.
 7. Update `docs/tracks/<id>.md` from the surveyor's report; publish evidence per
    [publishing.md](references/publishing.md).
 
@@ -89,3 +97,6 @@ the last merge (one circuit or a campaign) the PARENT runs the gate.
 - [agent-view track-geometry](../agent-view/references/track-geometry.md) — read for deeper
   geometry hooks (`groundY`, corners, grade).
 - [check-changes bump](../check-changes/references/bump.md) — read after any `js/*`/`css/*` edit.
+
+Editing this skill's scripts (`survey-packet`, `merge-surveyor`, `surveyor-scope`): run
+`node --test tests/unit/survey-packet.test.mjs tests/unit/merge-surveyor.test.mjs`.

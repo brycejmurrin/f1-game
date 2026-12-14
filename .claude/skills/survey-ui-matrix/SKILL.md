@@ -1,12 +1,14 @@
 ---
 name: survey-ui-matrix
-description: "Use when reviewing every screen across iPhone 15 landscape (852x393 CSS px), orientations, viewport sizes, UI scale and touch vs mouse, or proving a CSS change broke nothing. Not for: one cramped screen → ui-menu-a11y; restructuring → css-play; game screenshots → playwright-probe."
+description: "Use when reviewing every screen or race HUD across devices/cameras, phone landscape, viewports, UI scale, touch vs mouse, or proving a CSS change broke nothing. Not for: one cramped screen → ui-menu-a11y; restructuring → css-play; game shots → playwright-probe."
 ---
 
 # Surveying the whole UI across the whole matrix
 
 A layout bug is never "on a screen": it is a **cell** of screen × viewport × scale × pointer.
-One CLI owns the menu matrix: `tools/ui/layout-audit.mjs`. The race HUD has its own (`apex_hud_survey`, below).
+One CLI owns the menu matrix: `tools/ui/layout-audit.mjs`. The race HUD has its own: `tools/shot/hud-survey.mjs` and
+`tools/shot/hud-mock.mjs` (MCP `apex_capture {mode:"hud_survey"|"hud_frame"|"hud_mock"}`; the delisted
+`apex_hud_survey` / `apex_hud_shot` / `apex_hud_mock` still run by name; References).
 The phone-landscape contract (the ONE layout per screen, the windows to test, the ranked gaps) is
 `docs/notes/UI-CONTRACT-2026-11-06.md`; how the scaling system got here is `docs/notes/UI-HISTORY-2026-11-06.md`.
 
@@ -41,9 +43,16 @@ The phone-landscape contract (the ONE layout per screen, the windows to test, th
 3. **Bryce's cell first**, pictures AND DOM, as ONE background task (AGENTS.md rule 4), after
    `mkdir -p artifacts/logs`:
    `node tools/ui/layout-audit.mjs --viewports=bryce-standalone --screens='*' --shots --dom > artifacts/logs/layout-audit-bryce.log 2>&1`.
-   Browser runs need `/proc/loadavg` < 3 and no live Playwright run (AGENTS.md rules 5, 7).
-4. **Widen to the scoped axes** (a background task with a log, like step 3), e.g. the whole "0.8-1.5x, touch + mouse" ask in one run:
-   `node tools/ui/layout-audit.mjs --screens='*' --viewports='ios-*,desktop-*' --scale=80,100,150 --shots`.
+   Start only at `/proc/loadavg` < 3 with no live Playwright run (AGENTS.md rules 5, 7). At >= 3, reap only your
+   own Chrome, check once more, and if it is still high do not start (`--jobs=1` lowers your load, not the box's):
+   report the cells unmeasured. HUD, same rule, one cell per camera (`--matrix quick`/`full` hold none of his cells):
+   `node tools/shot/hud-survey.mjs --device bryce-standalone --cam chase --no-shots` (his live export; [hud-survey.md](references/hud-survey.md)).
+4. **Widen to the scoped axes** (a background task with a log, like step 3). Cost it first: a geometry cell is
+   ~4.3 s, a `--gallery` cell ~1.5 s (SwiftShader), and `--list` ignores the filters, so multiply by hand. Every
+   screen (63) x `ios-*,desktop-*` (13) x 3 scales is 2457 cells, ~1 h at `--jobs=3`. Scope to the screens the change
+   touches, e.g. 3 x 13 x 3 = 117 cells, ~3 min:
+   `node tools/ui/layout-audit.mjs --screens=title,settings,garage --viewports='ios-*,desktop-*' --scale=80,100,150 --shots`.
+   A misspelled flag exits 1 before any launch.
    Fast look first with `menu-mock.mjs`; title-path only is `--survey` (`npm run ui:survey`), all menus fast
    is `--gallery` ([cli.md](references/cli.md)).
 5. **Interactive checkpoints** layout-audit cannot give (scroll both ways, final action, focus, rotation /
@@ -70,9 +79,11 @@ The phone-landscape contract (the ONE layout per screen, the windows to test, th
 - [references/verification.md](references/verification.md): read when judging usability from captures,
   proving no regression, recording device-profile identity, or writing the evidence hand-off.
 - [references/hud-mock.md](references/hud-mock.md): read when you need a fast look at the race HUD layout
-  (MCP `apex_hud_mock`).
+  (MCP `apex_capture {mode:"hud_mock"}`).
 - [references/hud-survey.md](references/hud-survey.md): read when the HUD must be measured across devices ×
-  cameras × settings with the 3D frame behind it (MCP `apex_hud_survey` / `apex_hud_shot`).
+  cameras × settings with the 3D frame behind it (MCP `apex_capture {mode:"hud_survey"|"hud_frame"}`).
 - Other skills: cache-bust rules [../check-changes/references/bump.md](../check-changes/references/bump.md);
   Chrome MCP setup and park-before-Playwright [../mcp-probe/references/traps-chrome.md](../mcp-probe/references/traps-chrome.md);
   dead-space-beside-cramped design findings [../css-play/references/restructure.md](../css-play/references/restructure.md).
+- Editing this skill's tools: `node --test tests/unit/layout-audit-root-and-safe.test.mjs tests/unit/ui-reset-tap-floor.test.mjs
+  tests/unit/menu-capture.test.mjs tests/unit/hud-survey.test.mjs tests/unit/hud-mock-portrait.test.mjs`, then the local floor (AGENTS.md rule 3).

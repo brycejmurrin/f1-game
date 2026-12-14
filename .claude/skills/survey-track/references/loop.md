@@ -60,7 +60,9 @@ Add fractions or a label: `survey-track.mjs <id> after 0.1,0.55,0.78`.
 `--oblique` adds a bounds-fitted topdown plus N/E/S/W high obliques
 (flag may sit anywhere; `monaco --oblique 0.1,0.5` is valid).
 Parent numbers-only probe (still boots Chromium):
-`node .claude/skills/survey-track/ground-profile.mjs <id>`.
+`node .claude/skills/survey-track/ground-profile.mjs <id>`. Browser-free (parent; the surveyor card bars apex-eval): the
+`apex-eval.mjs <id> "[0,4,8,12,16,24,40].map(l=>a.groundY(0.3,l))" --vm --raw` sweep above (VM terrainY
+is not yet proven equal to the live one; confirm a VM-only flag with ground-profile before an engine fix).
 One bespoke frame: **playwright-probe** `tools/shot/shot.mjs`. Deeper hooks:
 **agent-view** (its track-geometry reference, linked from SKILL.md). `tests/specs/terrain-over-road.spec.js` catches the
 terrain-over-road class.
@@ -100,8 +102,9 @@ confirmed defect, intended slope or probe artifact rather than forcing zero flag
 - Geometry: `node tools/track/verify-track.cjs <id>` is the local floor; no browser spec runs locally
   (AGENTS.md rule 5). The `circuits` group proves a circuit edit on CI: the PR's selected shard picks
   the touched circuit's foundation cases when it has some (`node tools/ci/select-specs.mjs --files
-  js/circuits/<id>.js` shows it; not every circuit has them: `ls tests/specs/foundation/` (circuit-foundation.spec.js,
-  run with APEX_CIRCUITS=<id>) and the ADAPTED `tests/specs/*-foundation.spec.js`, ids hyphenated). The PR's own CI runs them; a whole `circuits` group is Bryce's opt-in
+  js/circuits/<id>.js` shows it; not every circuit has them: per-circuit cases live in
+  `tests/specs/foundation/<id>.js`, run by `tests/specs/circuit-foundation.spec.js` with APEX_CIRCUITS=<id>,
+  plus the ADAPTED `tests/specs/*-foundation.spec.js`, ids hyphenated). The PR's own CI runs them; a whole `circuits` group is Bryce's opt-in
   (`docs/VERIFICATION.md` §By change).
 - No pixel-golden suite: `tests/manual/tracks-visual.spec.js` is retired. Compare before/after captures.
 - `node tools/gen/gen-shell.mjs --check` (shell/cache: `?v=dev`, no bump; check-changes bump reference, linked from SKILL.md) after any `js/*`/`css/*` edit.
