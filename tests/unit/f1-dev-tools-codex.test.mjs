@@ -441,3 +441,34 @@ test("built helper scores every comparison case including reordered metadata", a
   assert.deepEqual(report.results.filter(row => !row.passed), []);
   assert.equal(report.score, report.total);
 });
+
+test("release gate rejects partial coverage, manual exposure, hidden descriptions and stale scores", async () => {
+  const { assess } = await import(pathToFileURL(path.join(out, "tests", "release.mjs")).href);
+  const automatic = fs.readdirSync(path.join(out, "skills")).filter(n => !MANUAL_ONLY.includes(n));
+  const results = Object.entries({ movement: 0, reordered: 0, track: 2, renderer: 2, stalled: 1, invalid: 1 })
+    .map(([name, exit]) => ({ name, exit, expected: exit, passed: true }));
+  const rows = ["codex", "claude", "copilot", "gemini", "opencode"].map((host, index) => ({
+    host, passed: true, discovered: index ? 26 : 32, missing: [], extra: [], duplicates: [],
+    prompt: index ? null : { visible: [...automatic], described: [...automatic] },
+    behavior: { results: structuredClone(results), score: 6, total: 6 },
+  }));
+  assert.deepEqual(assess(rows).failures, []);
+  for (const corrupt of [
+    data => data.pop(),
+    data => { data[4].host = data[3].host; },
+    data => data[0].prompt.visible.push("f1-orchestrator"),
+    data => data[0].prompt.described.pop(),
+    data => data[1].duplicates.push("f1-code-nav"),
+    data => { data[2].behavior.results[0].exit = 1; },
+    data => { data[3].behavior.results[2].name = "movement"; },
+    data => { data[4].behavior.results[0].passed = false; },
+  ]) {
+    const altered = structuredClone(rows);
+    corrupt(altered);
+    assert.equal(assess(altered).passed, false);
+  }
+  const copy = path.join(mkTmpDir("budget-"), "package");
+  fs.cpSync(out, copy, { recursive: true });
+  fs.appendFileSync(path.join(copy, "skills", "f1-code-nav", "SKILL.md"), "x".repeat(38001));
+  assert.deepEqual(assess(rows, copy).failures, ["skill budget"]);
+});

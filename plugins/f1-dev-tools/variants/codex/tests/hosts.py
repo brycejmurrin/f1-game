@@ -26,8 +26,9 @@ def inspect(host, base):
 
     version = run(host, "--version").strip().splitlines()[0][:100]
     expected = {p.parent.name for p in ROOT.glob("skills/*/SKILL.md")}
+    prompt = None
     if host == "codex":
-        names, skills = host_codex.discover(run, base, ROOT)
+        names, skills, prompt = host_codex.discover(run, base, ROOT)
     else:
         expected -= ADMIN
         run("node", ROOT / "scripts/host-skills.mjs", host, pkg)
@@ -35,6 +36,7 @@ def inspect(host, base):
         skills = {"gemini": home / ".gemini/skills", "opencode": home / ".agents/skills"}.get(host, pkg / "skills")
     result = compare(host, version, expected, names)
     behavior = json.loads(run("node", ROOT / "tests/behavior.mjs", skills))
+    result["prompt"] = prompt
     result["behavior"] = behavior
     result["passed"] = result["passed"] and behavior["score"] == behavior["total"] == 6
     return result

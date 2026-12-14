@@ -5,14 +5,14 @@ description: "Use when reading Apex 26 VM telemetry, lap gaps or traces."
 
 # Agent view
 
-Read `.claude/skills/agent-view/SKILL.md` in the checkout. Check `apex_status` and revision first. For telemetry use `apex_agent` with this explicit browser-free request:
+Read checkout `.claude/skills/agent-view/SKILL.md`. Verify `apex_status`, revision and live schema. Omitting vm can launch Chromium. Confirm VM execution in `apex_agent` results.
 
 ```json
 {"track":"monza","command":"world","detail":"brief","vm":true}
 ```
 
-Omitting vm can start Chromium. Check the live schema for supported commands and confirm VM execution in the result. Locally run `node tools/shot/agent.mjs monza world --vm --detail brief`. For pixels use the [browser owner](../f1-dev-tools/references/host.md). For trace comparisons inspect `apex_sim_trace` and pin circuit, seed, input and ticks.
+Locally run `node tools/shot/agent.mjs monza world --vm --detail brief`. Pixels require the [browser owner](../f1-dev-tools/references/host.md).
 
-1. Preview {"op":"record","track":"portimao","seed":42,"ticks":30} with dryRun. Record the baseline and candidate using identical recipes and separate receipts. Keep the source revision of each.
-2. Use op compare with before and after objects containing each returned path and sha256 on the same host. Report first changed tick and fields or the matched interval. Never substitute a preview for a receipt.
-3. For TrackGraph geometry use apex_graph_parity with one id and a distinct, resolvable git base (a self-comparison is rejected). Report equal or different and the geometry deltas. Pixel and camera checks require separate evidence.
+1. Inspect `apex_sim_trace`. Preview {"op":"record","track":"portimao","seed":42,"ticks":30} with dryRun. Record both revisions separately with identical circuit, seed, input and ticks. Previews never count as receipts.
+2. On that host run op compare with before and after objects containing returned path and sha256. Report first changed tick and fields or matched interval.
+3. For TrackGraph run apex_graph_parity with one id and a distinct resolvable git base. Report equality and geometry deltas. Verify pixels and cameras separately.

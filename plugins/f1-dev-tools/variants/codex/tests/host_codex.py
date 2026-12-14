@@ -1,6 +1,6 @@
 """Isolated marketplace installation and Codex app-server discovery."""
 from pathlib import Path
-import json, os, subprocess, sys, shutil
+import json, os, re, subprocess, sys, shutil
 
 
 def discover(run, base, root):
@@ -17,7 +17,11 @@ def discover(run, base, root):
     if install["version"] != json.loads((root / "plugin.json").read_text())["version"]:
         raise ValueError("wrong release")
     names = json.loads(run(sys.executable, Path(__file__).resolve()))
-    return names, Path(install["installedPath"]) / "skills"
+    # Keep the raw session context in memory only. Export just F1 names.
+    prompt = run("codex", "debug", "prompt-input", "List available skills")
+    visible = re.findall(r"\(file: r\d+/(f1-[\w-]+)/SKILL.md\)", prompt)
+    described = re.findall(r"- f1-dev-tools:(f1-[\w-]+): .{1,1024}? \(file: r\d+/\1/SKILL.md\)", prompt)
+    return names, Path(install["installedPath"]) / "skills", {"visible": visible, "described": described}
 
 
 def codex_skills():

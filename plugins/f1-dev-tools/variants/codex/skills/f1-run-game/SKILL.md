@@ -20,8 +20,10 @@ quit
 EOF_RUN
 ```
 
-This uses the saved standalone phone profile. Keep profile and viewport fixed across comparisons. Use `buttons` for other visible circuit labels. The recipe waits for the grid before advancing simulation. Require exit 0, successful commands, a visible race, and an empty error list. Inspect setup.png, grid.png and race.png. Report track, profile, renderer, state and evidence paths. On failure preserve the first error and error.png when available.
+Keep the standalone phone profile and viewport fixed. Require exit 0, successful commands, visible race and empty errors. Inspect setup.png, grid.png and race.png. Report track, profile, renderer, state and paths. Preserve first failure and error.png. Use `buttons` to find other circuit labels.
 
-For a grid shortcut substitute `run quick-race monza day dry`. It skips menu coverage. For browser-free state use [Agent view](../f1-agent-view/SKILL.md). For a hosted still use [capture guidance](../f1-dev-tools/references/environment.md) for `apex_job_start` kind `capture_shot` and verify the hosted revision separately.
+For a driving trial replace the menu recipe with `run quick-race monza day dry` then insert `drive lap` before settle. This skips menus. Report laps, maxKph, offTrackS and wallContacts. A completed lap with null lastLapS is invalid. Never report ranS as lap time.
 
-The updated checkout driver pauses rendering during each screenshot (60 s timeout) and restores the previous mode. Simulation can advance during capture, so compare the HUD with timestamped state before naming a frame. Verify saved pixel dimensions against the viewport and DPR. Installing this plugin alone leaves checkout code unchanged. If a grid screenshot times out, [collect state before pixels](references/slow-rendering.md) in a separate diagnostic run.
+Use [Agent view](../f1-agent-view/SKILL.md) for VM state. For hosted stills verify revision and follow [capture guidance](../f1-dev-tools/references/environment.md) for `apex_job_start` kind `capture_shot`.
+
+The checkout driver pauses rendering during screenshots (60 s timeout) and restores it. Simulation may advance. Compare HUD to timestamped state and dimensions to viewport × DPR. For timeouts [collect state before pixels](references/slow-rendering.md) separately.

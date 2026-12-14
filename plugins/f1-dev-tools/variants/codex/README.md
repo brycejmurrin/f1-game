@@ -87,6 +87,27 @@ The portable manifest uses a single starter prompt. The generated Codex manifest
 
 The pull command accepts earlier single-string prompts and new one-element arrays. Resolve a conflict manually if the two installed manifests contain different edits to the same field or if the Codex prompt list cannot be represented as one string.
 
+## 0.10.0 release check
+
+From the extracted full build run `node tests/release.mjs` with Python 3 and
+all five CLIs on PATH. Use a Codex CLI that supports `debug prompt-input`.
+The check runs the isolated host tests afresh. Capture stdout as JSON and check
+the process exit code. This command never publishes or changes a shared profile.
+
+A pass requires all five distinct hosts, the expected 32 or 26 skills on each,
+all six named comparison cases with their expected exits and no missing, extra
+or duplicate entries. On Codex it compares the rendered skill list with the
+installed skills. All 30 automatic entries need descriptions. Stewardship and
+orchestration must stay out of automatic selection. Only F1 names are retained
+from the prompt. A changed CLI output format can require updating the parser.
+
+The combined size limit for the 32 SKILL.md files is 38,000 UTF-8 bytes,
+below the 38,439 bytes in 0.9.0. It includes frontmatter and excludes
+references, scripts and tests. This is a reproducible size check, separate
+from estimated tokens, billing, model selection trials and rendered gameplay.
+Use `python3 tests/hosts.py codex` to diagnose one host. A partial run cannot
+satisfy the full release check.
+
 ## 0.9.0 behavioral checks
 
 Run `python3 tests/hosts.py` from the full package as described below. For
