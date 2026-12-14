@@ -5287,7 +5287,7 @@ function updateCar(c, dt, ranked) {
   PerfSpans.begin("car.long"); updateCarLongitudinal(c, dt, S); PerfSpans.end("car.long"); onThrottle = S.onThrottle;
   const ri = S.recordInput; if (ri) { ri.throttle = onThrottle; ri.brake = !!braking; ri.throttleLevel = throttleLvl; ri.brakeLevel = brakeLvl; ri.aero = !!c.xOn; }
 
-  // --- lateral ---
+  // --- lateral (updateCarLateral) ---
   let steer; S.hw = hw; S.k = k; S.dd = dd; S.vT = vT; S.inp = inp; S.vmax = vmax; S.roomL = roomL; S.roomR = roomR; S.blocker = blocker; S.blockerGap = blockerGap; S.unstuckActive = unstuckActive; S.letPass = letPass; S.aiFreeSpeed = aiFreeSpeed; S.squeezed = squeezed; S.roadL = roadL; S.roadR = roadR; S.alongO = alongO; S.alongDx = alongDx; S.alongDprog = alongDprog; S.chaser = chaser; S.chaserGap = chaserGap; S.lapO = lapO; S.nearbyN = nearbyN; S.sep = sep; S.aiT = aiT; S.braking = braking;
   PerfSpans.begin("car.lat"); updateCarLateral(c, dt, S); PerfSpans.end("car.lat");
   // World-space dynamic bicycle model for the player. c.head = real world
@@ -5768,6 +5768,7 @@ function updateCarLongitudinal(c, dt, S) {
 }
 function updateCarLateral(c, dt, S) {
   const hw = S.hw; const k = S.k; const dd = S.dd; const vT = S.vT; const inp = S.inp; const vmax = S.vmax; const roomL = S.roomL; const roomR = S.roomR; const blocker = S.blocker; const blockerGap = S.blockerGap; const unstuckActive = S.unstuckActive; const letPass = S.letPass; const aiFreeSpeed = S.aiFreeSpeed; const squeezed = S.squeezed; const roadL = S.roadL; const roadR = S.roadR; const alongO = S.alongO; const alongDx = S.alongDx; const alongDprog = S.alongDprog; const chaser = S.chaser; const chaserGap = S.chaserGap; const nearbyN = S.nearbyN; let sep = S.sep; const aiT = S.aiT; const braking = S.braking;
+  // --- lateral ---
   let steer, gripScale;
   S.pvB = c.human ? 0 : paceVmax(c);
   if (c.human) {
