@@ -42,6 +42,25 @@ test("stages: bronze = all three counted, silver = the right answer, gold = a la
     "the gold run comes after the answer");
 });
 
+test("#11792: an uncounted run earns no medal, though the book already reads silver", () => {
+  const ctx = pure();
+  vm.runInContext(readFileSync(absSrc("js/learn-drills/drill-card.js"), "utf8"), ctx, { filename: absSrc("js/learn-drills/drill-card.js") });
+  const LD = vm.runInContext("LinesDrill", ctx), medalOf = vm.runInContext("DrillCard.medalOf", ctx);
+  const G = { dashKph: v => v * 3.6 };
+  const drive = (variant, gateS, miss, clean = true) =>
+    LD.score(G, { clean, reason: clean ? "" : "crashed" }, { variant, miss, gateS, vMin: 50, vExit: 60, trace: [] });
+  for (const [id, t] of [["early", 25], ["geometric", 24.5], ["late", 24]]) assert.ok(drive(id, t, 1).clean, id + " counted");
+  assert.equal(LD.answer("late"), true);
+  const counted = drive("late", 24.2, 1);
+  assert.equal(counted.value, 2, "the book is at stage 2");
+  assert.equal(medalOf(counted, LD.MEDALS), "silver", "a counted run reads the book's stage");
+  const missed = drive("late", 23, 4);
+  assert.equal(missed.clean, false);
+  assert.equal(missed.value, 2, "the value is still the book's stage");
+  assert.equal(medalOf(missed, LD.MEDALS), null, "missed the cone: no medal on the card");
+  assert.equal(medalOf(drive("late", 23, 0.2, false), LD.MEDALS), null, "an unclean run: no medal");
+});
+
 test("the drill registers on the racing-line lesson: a solo Monza Time Trial on the apex goal", () => {
   const ctx = pure(), d = vm.runInContext("DrillRegistry.get('lines')", ctx);
   assert.equal(d.lesson, "racing-line");

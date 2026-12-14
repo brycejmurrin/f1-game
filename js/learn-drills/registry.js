@@ -264,8 +264,8 @@ const DrillRegistry = (function () {
       hideCard();
       current.result = null;
       current.run = null;
+      if (typeof current.d.vary === "function") current.d.vary(G, current.variant);   // the one call per rerun() too (#11792)
       if (typeof current.d.retry === "function") return !!current.d.retry(G, port);   // a sim drill replays its own rounds
-      if (typeof current.d.vary === "function") current.d.vary(G, current.variant);
       return !!hooks.retry();
     }
 
@@ -276,8 +276,7 @@ const DrillRegistry = (function () {
       if (v.id !== variant) return false;
       current.variant = v.id;
       setDirtyAir(v.dirtyAir || current.d.setup.dirtyAir);
-      if (typeof current.d.vary === "function") current.d.vary(G, v.id);
-      return retry();
+      return retry();   // retry() applies vary(G, variant) once (#11792)
     }
 
     /** One finished run: score, medal, save, card. */

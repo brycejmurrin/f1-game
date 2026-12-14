@@ -19,7 +19,7 @@ const floor1 = (v) => Math.floor(v * 10 + 1e-9) / 10;
  *  silver = halfway between; grip retained in %, floored to 0.1. */
 export function deriveWakeTiers(runs) {
   const at = (o) => runs.find((r) => r.offset === o).value;
-  return { bronze: floor1(at(0)), silver: floor1((at(0) + at(2)) / 2), gold: floor1(at(2)), goldClean: true };
+  return { bronze: floor1(at(0)), silver: floor1((at(0) + at(2)) / 2), gold: floor1(at(2)), goldClean: true, allClean: true };
 }
 
 export async function wakeDrill() {
