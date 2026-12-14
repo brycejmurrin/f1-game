@@ -334,7 +334,8 @@
       if (!lamp) {
         const ex = m[12] - e[0], ey = m[13] - e[1], ez = m[14] - e[2], d2 = ex * ex + ey * ey + ez * ez;
         if (FL && !FL.castsShadow(d2 * gk)) continue;
-        far = !!(FL && FL.farBody && FL.farBody(d2));
+        // The body draw's own verdict (lens, model budget, ±10 % hysteresis), not the raw-distance table (#11839 A2).
+        far = !!(FL && FL.farVerdict && FL.farVerdict(f.cars[j], d2));
       }
       if (castIt) f.castR(j, far); else k = csmCarHash(k, m);
       n++;
