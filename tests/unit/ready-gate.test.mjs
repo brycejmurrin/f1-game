@@ -373,6 +373,17 @@ test("nextAction: the flip and the land label are gh api REST lines, never the r
   assert.equal(nextAction("passed", 0), null);
 });
 
+test("a ready PR that already carries `land` is not told to add it again (#11958)", async () => {
+  const { nextAction, draftProblem: dp } = await import("../../tools/ci/ready-gate.mjs");
+  const opts = { labels: [{ name: "lane:claude" }, { name: "land" }] };
+  assert.equal(nextAction("not-draft", 7, undefined, opts), null);
+  assert.deepEqual(nextAction("passed", 7, undefined, { labels: ["land"] }),
+    ["next: gh api -X POST repos/brycejmurrin/f1-game/pulls/7/ccr/ready_for_review"]);
+  assert.doesNotMatch(dp({ state: "open", draft: false, labels: ["land"] }).evidence, /add the `land` label/);
+  assert.equal(dp({ state: "open", draft: false, labels: ["lane:claude"] }).evidence,
+    "PR is already ready for review: add the `land` label and let the gate check run");
+});
+
 test("ship-pr: runs ready-gate; a pass prints the REST flip and the land label call, a refusal prints neither; nothing is flipped itself", async () => {
   const { main: ship, nextCalls } = await import("../../tools/ci/ship-pr.mjs");
   const out = [], seen = [];

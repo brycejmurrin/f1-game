@@ -3,11 +3,10 @@
 Load from traps.md when debugging this class of failure.
 
 ## Contents
-- THE trap: never render in the MCP browser while Playwright is running
-- A trap (measured 2026-09-15): Garage tab clicks and the black-canvas trap combine
-- A SIXTH trap (FIXED 2026-08-13): `jump()`/`park()` used to render the car mid-air
+- Measured cost: never render in the MCP browser while Playwright is running
+- Garage tab clicks and the black-canvas trap combine (measured 2026-09-15)
 
-## THE trap: never render in the MCP browser while Playwright is running
+## Measured cost: never render in the MCP browser while Playwright is running
 
 A live game page in the MCP browser holds ~20% CPU (survey-ui-matrix measured
 21.7%). On this 4-core box that is enough to starve a concurrently-running
@@ -73,7 +72,7 @@ read a stale-frame transform, delta 694 vs `< 5`). Both passed clean solo. So:
 
 ---
 
-## A trap (measured 2026-09-15): Garage tab clicks and the black-canvas trap combine
+## Garage tab clicks and the black-canvas trap combine (measured 2026-09-15)
 
 Driving the GARAGE screen (`#carsetup`) with `chrome_click` on a category tab
 (`role=tab`, e.g. LIVERY) — or a livery swatch button — hit two issues back to
@@ -105,30 +104,3 @@ back, both reproduced twice in the same session:
   called in between. Loop per interaction: click (DOM-dispatch if
   `chrome_click` times out) → `await __apex.awaitPresent(8000)` in one
   `evaluate_script` call → `take_screenshot`.
-
----
-
-## A SIXTH trap (FIXED 2026-08-13): `jump()`/`park()` used to render the car mid-air
-
-`playerAnchor()`/`renderPosOf()` (js/game.js) draw the HUMAN car from
-`c.rPrevPx`/`c.rPrevPz` (WORLD-space render-interpolation anchors) blended
-toward `c.px`/`c.pz` by `renderAlpha` — NOT from `c.rPrevS`/`c.rPrevX` (the
-arc-based anchors, which only feed the AI-car branch). `jump()`
-(`js/agent/apex.js`) reset `rPrevS`/`rPrevX` on teleport but never touched
-`rPrevPx`/`rPrevPz`, so the player mesh kept rendering a straight-line lerp
-between wherever it was BEFORE the teleport and the new spot. Under `park()`'s
-`G.frozen` (physics never steps again, so `renderAlpha` never advances) that
-lerp never resolved — the car sat at a permanent mid-blend position, which on
-a curved track can be off the road, mid-air, or nowhere near either endpoint.
-MEASURED: `park(0.10)` on Monaco (a track with a ~36 m road-over-terrain
-viaduct gap right there) rendered the car airborne against the skyline, no
-road visible under it, in BOTH the chase cam and a free-cam aimed exactly at
-`physState().px/pz` — the free-cam shot showed no car at all, because the
-render position wasn't near the aim point either. `physState()`/`groundY()`
-read correctly the whole time — only the drawn mesh was wrong, which is why
-this reads as "the car is floating," not as an obvious data bug. Fixed by
-`jump()` calling `AgentView.syncRenderAnchors(G.player)` (js/agent/agentview.js;
-it sets `rPrevPx`/`rPrevPz` and the other render anchors) — verified: same `park(0.10)` now renders the car grounded,
-correctly oriented, at the exact `physState()` position. If a screenshot ever
-shows the car detached from the road again, checking `rPrevPx` vs `px` is the
-first move, not distrusting the shot.

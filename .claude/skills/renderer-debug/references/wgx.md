@@ -25,6 +25,7 @@ node tools/gfx/wgx-validate.mjs --static             # ALWAYS this first (no bro
 # node tools/gfx/wgx-validate.mjs [trackId]
 # node tools/gfx/wgx-validate.mjs --lite
 # node tools/gfx/wgx-validate.mjs --no-rg11b10
+# node tools/gfx/wgx-validate.mjs --lax-uniformity   # drops the WebKit-strict derivative_uniformity prefix (bisect a red)
 ```
 
 `--static` is the only command **verify-agent** / any subagent may run. The
@@ -70,7 +71,8 @@ half (BROWSER-ONLY, parent): bare `wgx-validate.mjs` prepends
 ## 3. Unit gates and live poke (the live pokes are BROWSER-ONLY)
 
 - `tests/unit/webgpu-lifecycle.test.mjs` — mock-GPU + static WGSL uniformity.
-- `tests/unit/gfx-backend-canary.test.mjs` — boot canary / probe-revert.
+- `tests/unit/gfx-backend-canary.test.mjs` — boot canary / probe-revert. SLOW (~52 s,
+  source-text only): run it, in a background task, only when boot or canary code changed.
 - `tests/unit/backend-surface-parity.test.mjs` +
   `docs/research/WEBGPU-PARITY.md` — Gfx façade × 3 backends.
 

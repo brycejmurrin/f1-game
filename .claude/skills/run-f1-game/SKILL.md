@@ -1,6 +1,6 @@
 ---
 name: run-f1-game
-description: "Use when asked to run, start or launch the game locally: menus to a race, driving, screenshot. Not batch screenshot sweeps → playwright-probe."
+description: "Use when you run or launch the game locally: menus, race, screenshot. Not for: sweeps → playwright-probe; state → agent-view; CDP → mcp-probe."
 ---
 
 # Run and drive Apex 26 like a player
@@ -30,16 +30,17 @@ errors
 EOF
 ```
 `menu-race [LABEL]` presses through the real menus (title → RACE → circuit → setup → simulated quali → grid →
-lights); `quick-race [id] [tod] [wx]` skips them with `__apex.race`; `full-lap [id]` is quick-race, one autopilot lap
-and the results. Then `Read` the PNGs in `scratch/run-f1-game/`, check `errors` printed `[]` and no line said
-`black 3D view`.
+lights; `press` scrolls a circuit tile off the picker strip into view); `quick-race [id] [tod] [wx]` skips them with `__apex.race`; `full-lap [id]` is quick-race, one autopilot lap
+and the results. Then `Read` the PNGs in `scratch/run-f1-game/`, check `errors` printed `[]` (also in
+`<out>/last-errors.json`) and no line said `black 3D view`. A menu-race + lap + finish script runs for minutes under
+SwiftShader: run it as one background task (AGENTS.md rule 4), as the redirect above suggests.
 
 Write your own lines with `buttons` (what `press` can click on this screen) and these commands (`help` prints all):
 
 | command | does |
 |---|---|
 | `open [?query]` | take the browser lock, serve if needed, launch, load, wait for `__apex` and the title buttons; prints window, profile, renderer |
-| `press <label>` / `buttons` | click a visible button by label (exact, else prefix, case-insensitive) / list them |
+| `press <label>` / `buttons` | click a button by label (exact, else prefix, case-insensitive), scrolling one hidden only by a scroll container into view / list the on-screen ones |
 | `race <id> [tod] [wx]` | straight onto the grid via `__apex.race`, then `settle` |
 | `sim <s> [thr] [steer] [brake]` | `s` seconds of SIM time at 60 Hz holding that input; deterministic, ~25× real time |
 | `drive <s>` / `drive lap [n]` | the autopilot (`__apex.rollout`) drives; prints laps, `lastLapS`, max km/h, off-track s, wall contacts |
@@ -48,7 +49,7 @@ Write your own lines with `buttons` (what `press` can click on this screen) and 
 | `bridge <cmd> [json]` | one `ApexBridge` command (`nav`, `tap`, `batch`, …), the step that replays on Bryce's phone (skill `phone-bridge`) |
 | `run <recipe> [args]` | a recipe; nests two deep |
 | `eval <js>` / `until <js>` | a page expression, JSON out (`docs/DEBUG-HOOKS.md`) / poll it until truthy (180 s cap) |
-| `click <sel>` / `tap <x> <y>` / `key <Key>` / `hold <Key> <ms>` | selector; touch tap; key; key held in wall time |
+| `click <sel>` / `type <sel> <text>` / `tap <x> <y>` / `key <Key>` / `hold <Key> <ms>` | selector; fill an input (`type #sel-track-search spa`); touch tap; key; key held in wall time |
 | `text [sel]` / `ss <name>` / `wait <ms>` / `errors` / `quit` | innerText; screenshot; sleep; page errors so far; exit |
 
 On any `ERR` the driver saves `<out>/error.png` and prints the visible buttons. Flags: `--window
@@ -60,7 +61,7 @@ every command printed ok, 1 after any `ERR` (also with `--keep-going`), 2 when r
 ## No browser: the real game.js in a Node VM
 
 When the question is state, not pixels, skip Chromium: `--vm` boots `js/game.js` with renderer and DOM stubbed and
-answers in ~2 s (skill `agent-view` owns the commands):
+answers in ~3 s of CPU, wall time growing with box load (rule 7; skill `agent-view` owns the commands):
 ```sh
 node tools/shot/agent.mjs monza world --detail brief --vm
 ```
@@ -84,8 +85,9 @@ node tools/shot/agent.mjs monza world --detail brief --vm
   line after 5.9 s; the driver targets lap `max(lap,1)+n`.
 - **`lastLapS: null` after a lap means it was invalid**, not lost: the game records only valid laps, and the
   autopilot ran 1.8 s off track at Monza (`offTrackS`), so that lap had no time.
-- **Bryce's profile changes the race.** His car, assists and qualifying setting differ from a fresh profile (`sim 5
-  1` from the lights at Monza: 104 km/h vs 71). Compare like with like.
+- **Bryce's profile changes the race.** His export's `changed` list (60 keys: `steering.pace`, the steering preset,
+  `driving.raceDraft`, …) differs from a fresh profile; it carries no car or garage, and both grid from qualifying
+  (`raceGrid` defaults `quali`). `sim 5 1` from the lights at Monza read 104 km/h vs 71. Compare like with like.
 - **`three-webgpu` captures black headless.** It boots and races (`renderer="three"`) and the HUD draws, but the 3D
   view reads ~4/255; `settle` flags it. Pixel sign-off needs `three` or a real GPU (skill `phone-bridge`).
 - **`bridge nav {"flow":"race",…}` stalled at the quali screen on Bryce's profile** (step `rs-go` timed out with
@@ -111,6 +113,7 @@ recipe. A game change: AGENTS.md §The loop.
   wait for it or use its surface.
 - **`ERR locator.click: Timeout 10000ms exceeded`**: the selector matched a hidden element or the screen changed;
   run `buttons` and `ss`.
-- **`ERR press: no visible button labelled …`**: wrong screen or label; the next line lists what is pressable.
+- **`ERR press: no visible button labelled …`**: wrong screen or label; the next line lists what is on screen. A
+  match outside any scroll container is never pressed; `type` into a search box, or `click` its selector.
 - **A `until curl …; do sleep 1; done` wait is refused** by a hook (poll loop). The driver serves the tree itself;
   for a standalone server use `curl -s --retry 20 --retry-connrefused --retry-delay 1`.

@@ -906,34 +906,43 @@ test("ScrollFade.SCREENS and AriaState.ROOTS cover every UiLayers layer that scr
   for (const id of [...screens, ...roots]) assert.ok(layers.includes(id), `#${id} is a UiLayers layer`);
 });
 
-test("circuit tiles announce the chosen one: .track-row buttons get aria-pressed from AriaState", () => {
-  // select-screen.js never writes aria-pressed on a tile itself: trackTile
-  // builds a plain <button class="track-row[ active]"> and AriaState (watching
-  // #select) mirrors `.active` onto aria-pressed. Pin both halves of that chain.
+test("circuit tiles announce the chosen one: select-screen paints aria-pressed, AriaState stands aside", () => {
+  // trackTile builds a plain <button class="track-row[ active]">; its callers then write
+  // aria-pressed themselves (Dom.paintPressed right after trackTile, on a cached re-attach
+  // and in the click handler). AriaState's claimed() skips a button whose aria-pressed it
+  // did not write, so a path that flips .active without repainting stays silent.
   const tile = code("js/ui/select-screen.js").match(/function trackTile\([\s\S]*?\n}\n/);
   assert.ok(tile, "trackTile in js/ui/select-screen.js");
   assert.match(tile[0], /createElement\(opts && opts\.readOnly \? "div" : "button"\)/, "a pickable tile is a <button>");
   assert.match(tile[0], /"track-row" \+ \(opts && opts\.active \? " active" : ""\)/, "the chosen tile carries .active");
   assert.doesNotMatch(tile[0], /aria-selected|aria-checked|aria-pressed|"role"|data-aria-toggle/,
-    "a tile that claims its own semantics is skipped by AriaState (claimed())");
-  assert.match(HTML, /<div id="select"[\s\S]*?<div id="sel-tracks"/, "#sel-tracks sits inside #select");
-  // Behaviour: AriaState over a #select strip of three tiles.
+    "trackTile leaves the pressed state to its caller");
+  assert.match(code("js/ui/select-screen.js"),
+    /trackTile\(t, i, \{ active: i === G\.trackIdx[^\n]*\n(?:[^\n]*\n){0,3}?\s*Dom\.paintPressed\(row, i === G\.trackIdx\)/,
+    "a freshly built tile is painted right after trackTile");
+  // Behaviour: a #select strip painted the renderer's way, then AriaState over it.
   const dom = makeDom();
   const strip = dom.makeElement("div", "sel-tracks");
   dom.byId("select").appendChild(strip);
-  const tiles = [0, 1, 2].map((i) => {
+  const sb = sandbox(dom, { MutationObserver: moShim().MutationObserver });
+  const Dom = vm.runInContext("Dom", loadDom(sb));
+  const tiles = [0, 1, 2].map(() => {
     const b = dom.makeElement("button");
-    b.className = "track-row" + (i === 1 ? " active" : "");
-    for (const c of b.className.split(" ")) b.classList.add(c);
+    b.className = "track-row"; b.classList.add("track-row");
     strip.appendChild(b);
     return b;
   });
-  const sb = sandbox(dom, { MutationObserver: moShim().MutationObserver });
+  const pick = (at) => tiles.forEach((b, i) => { b.classList.toggle("active", i === at); Dom.paintPressed(b, i === at); });
+  const pressed = () => tiles.map((b) => b.getAttribute("aria-pressed"));
+  pick(1);
   vm.runInNewContext(src("js/ui/aria-state.js"), sb, { filename: absSrc("js/ui/aria-state.js") });
-  assert.deepEqual(tiles.map((b) => b.getAttribute("aria-pressed")), ["false", "true", "false"]);
-  tiles[1].classList.remove("active"); tiles[2].classList.add("active");
+  assert.deepEqual(pressed(), ["false", "true", "false"]);
+  pick(2);
   sb.AriaState.sync();
-  assert.deepEqual(tiles.map((b) => b.getAttribute("aria-pressed")), ["false", "false", "true"], "the state follows a new pick");
+  assert.deepEqual(pressed(), ["false", "false", "true"], "the click handler's repaint follows a new pick");
+  tiles[2].classList.remove("active"); tiles[0].classList.add("active");
+  sb.AriaState.sync();
+  assert.deepEqual(pressed(), ["false", "false", "true"], "a bare class flip is not announced: AriaState stands aside");
 });
 
 /* ── 5 + touch targets: measured from the rules, not the screen ──────────── */

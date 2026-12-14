@@ -108,7 +108,7 @@ helped asset fetch; they are not the current harness.
   to GLX (`webgl2`; pass `--backend three` for TLX). A `GLX.*()` read under
   the TLX default answers for TLX. `shot.mjs` takes `--backend three|webgl2|webgpu` (default three;
   a webgl2 boot on SwiftShader costs minutes, TLX under a minute); the `apex_eval` MCP wrap takes
-  `backend`, `apex_shot` takes none.
+  `backend`, `apex_capture {mode:"track_frame"}` takes none.
 - Soft present: WGX on SwiftShader needs `tools/gfx/gfx-probe.mjs` for the visible `#game`
   (soft-present blit), never a raw canvas screenshot; HeadlessChrome GLX hides `#game` (opacity 0,
   reads black) and blits onto `#game-soft` — await `awaitSoftPresent()` then capture that.
@@ -119,12 +119,12 @@ helped asset fetch; they are not the current harness.
 
 ## Galleries and image budget
 
-`apex_shot_survey {tracks:["monza","spa"],preset:"quick"}` writes every view into a root HTML
+`apex_capture {mode:"track_survey",tracks:["monza","spa"],preset:"quick"}` writes every view into a root HTML
 gallery. To combine existing surveys without recapturing:
-`apex_shot_survey {reports:["artifacts/a/findings.json","artifacts/b/findings.json"],out:"artifacts/combined"}`;
+`apex_capture {mode:"track_survey",reports:["artifacts/a/findings.json","artifacts/b/findings.json"],out:"artifacts/combined"}`;
 copied image assets make that folder portable. Preserve the actual custom track ID in report metadata.
 Image budget: `Read` at most 8 images, then compact; JPEG ≤ 800 px wide; more than 3 shots →
-`apex_shot_survey`. Never re-`Read` an old shot; never a loop of `apex_shot` (use `apex_shot_survey` /
+`track_survey`. Never re-`Read` an old shot; never a loop of `track_frame` (use `track_survey` /
 `apex_track op survey`). A request over 32 MB kills the session and `/compact` with it.
 
 ## Custom-harness skeleton (parent-owned browser)
@@ -187,7 +187,7 @@ come from `node tools/shot/flicker-gate.mjs --list` (`monaco-tunnel-vault`, `mon
 
 ```sh
 node tools/shot/backend-compare.mjs monaco 0.47 eye --backends webgl2,three --out artifacts/cmp/before --label tunnel-mid
-# apply the edit (or git stash), then the SAME command with --out artifacts/cmp/after
+# apply the edit (commands.md §Before/after captures), then the SAME command with --out artifacts/cmp/after
 ```
 Read each run's `tunnel-mid-manifest.json` (per-backend console errors, GLX-vs-TLX MAD), then view
 `before/` and `after/` PNGs for the same backend side by side.

@@ -15,6 +15,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { ROOT } from "../helpers/root.mjs";
+import { nodeRun } from "../helpers/node-run.mjs";
 const TOOL = path.join(ROOT, "tools", "ui", "css-play.mjs");
 const PW = path.join(ROOT, "tools", "mcp", "playwright-mcp.sh");
 
@@ -24,6 +25,7 @@ const {
   resolveScreen,
   assertCssRel,
   collectDomInfo,
+  collectorSource,
   SCREENS,
 } = await import("../../tools/ui/css-play.mjs");
 
@@ -115,6 +117,17 @@ test("css-play --help answers without a browser and names the loop", () => {
   assert.match(text, /--no-shot/);
   assert.match(text, /artifacts\/css-play/);
   assert.doesNotMatch(text, /bump-cache --apply/);
+});
+
+test("css-play --print-collector prints one browser_evaluate function, no browser", () => {
+  const r = nodeRun(TOOL, ["--print-collector", "--root", "#pm-panel-display", "--sel", ".tune-row"]);
+  assert.equal(r.status, 0, r.stderr);
+  const want = `() => (${collectDomInfo.toString()})({"root":"#pm-panel-display","sel":".tune-row"})\n`;
+  assert.equal(r.stdout, want);
+  assert.equal(parseCssPlayArgs(["--print-collector"]).mode, "collector");
+  // No --root: the catalog screen's root, so the paste measures what a CLI run would.
+  assert.equal(collectorSource(parseCssPlayArgs(["settings", "--print-collector"])),
+    `() => (${collectDomInfo.toString()})(${JSON.stringify({ root: SCREENS.settings.root, sel: null })})`);
 });
 
 test("css-play --list prints screen ids without Chromium", () => {

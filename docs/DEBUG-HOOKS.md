@@ -2026,7 +2026,10 @@ steps of 1/60 run per tick, so `step(1/30, n)` is `2n` steps of 1/60; `dt = 0`
 stays a zero-length refresh, and a `dt` that is not a multiple of 1/60 logs one
 warning per page. `act()` quantises the same way. Driving the finished-car
 cooldown loop in state `"results"` waits on its game.js seam (#5100). Each tick
-also banks the per-car lap log `fieldLaps()` reads.
+also banks the per-car lap log `fieldLaps()` reads. `step()` never renders: the
+camera smoothing runs only on real rAF frames, so `camState()` / `viewState()`
+do not move after it (skill mcp-probe `references/traps-camera.md` §The CAMERA
+only advances on real rAF frames).
 
 ### `setEnergy(v) → {energy} | false`
 Set the player's ERS charge level. `v` is clamped to `[0, 1]`. Returns the new
@@ -2563,6 +2566,13 @@ means a stuck/ghost pointer). The one-call diagnosis for any "input seems stuck
 on" report. `adaptiveButtons` / `adaptiveMix` (0..1) / `speedStd` / `rateIn` are the
 STEERING & ASSISTS ADAPTIVE BUTTONS path (digital steer rate blended toward the
 SPEED STEER hyperbola; the slider is how much).
+
+Gamepad and remote fields (`Input.debugState()` in `js/input/input.js`): `pad`
+is `{connected, steer, throttle, brake}`; `padDeadzone` (the effective one for
+the connected pad or wheel), `padSaturation`, `padRestOffset`, `padAxisMap` and
+`padSteerAnalog` are the GAMEPAD tuning in force; `remote` is the
+phone-as-controller drive `{owner, active, steers, roll, stick, thr, brk, held,
+ageMs}`; `touchActive` is true while a steering touch is in progress.
 
 **On-screen variant for a phone with no console:** load the game with
 `?inputdebug=1` (or set `localStorage["apex26.inputDebug"] = "1"`) and a small

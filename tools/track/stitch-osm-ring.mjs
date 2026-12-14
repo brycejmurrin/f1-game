@@ -48,6 +48,14 @@
  * projection and is the only thing that should:
  *   node tools/track/import-circuit-path.mjs --source artifacts/osm-rings.geojson fuji:fuji
  *
+ * A NEW circuit also needs its feature in tests/data/f1-circuit-reference.geojson
+ * (f1-track-accuracy asserts the game's circuits and that file are one set), and
+ * nothing else writes an OSM feature there. Re-run with
+ * `--out tests/data/f1-circuit-reference.geojson` (or `--cache` the first run's
+ * `--save`): the merge keeps the header and every other feature, and asciiJson
+ * keeps the file's escapes, so the diff is that one feature. Then add the id to
+ * `OSM` in tools/lib/circuit-features.cjs.
+ *
  * Network: Overpass, four mirrors tried in turn (see MIRRORS). --save writes the
  * raw response and --cache replays one, so a stitch is reproducible offline and
  * a review can re-derive the same ring. Never run by the test suite.
@@ -334,6 +342,14 @@ export function signedArgv(raw) {
   }, []);
 }
 
+/** JSON at indent 1, every non-ASCII character a lowercase \uXXXX escape, then a newline: the committed
+ *  tests/data/f1-circuit-reference.geojson's own form (bacinger's file is ASCII-only), so
+ *  `--out tests/data/f1-circuit-reference.geojson` changes only the stitched feature. A plain JSON.stringify
+ *  would also rewrite its ten escaped names (ar-1952's "Autódromo"…) as UTF-8. */
+export function asciiJson(value) {
+  return JSON.stringify(value, null, 1).replace(/[\u007f-￿]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`) + "\n";
+}
+
 /** `lat,lon` → [lat, lon], or null when it is not two finite numbers. */
 export function parseStart(value) {
   if (value == null) return null;
@@ -519,7 +535,7 @@ async function stitch(id) {
     out.features = out.features.filter((f) => f.properties.id !== id).concat(feature);
     out.features.sort((a, b) => a.properties.id.localeCompare(b.properties.id));
     await fs.mkdir(path.dirname(outFile), { recursive: true });
-    await fs.writeFile(outFile, JSON.stringify(out, null, 1) + "\n");
+    await fs.writeFile(outFile, asciiJson(out));
   } else {
     failures++;
   }

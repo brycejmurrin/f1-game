@@ -1,6 +1,6 @@
 {
  "type": "FeatureCollection",
- "source": "https://github.com/bacinger/f1-circuits for the 40 features with an <cc>-<year> id; the 11 with a bare circuit id were stitched from OpenStreetMap by tools/track/stitch-osm-ring.mjs, because the bacinger file carries exactly 40 features and the game has all of them. Both are ODbL-1.0 and both are ultimately OSM. NOTE the difference in what a comparison against the two proves: the bacinger features were surveyed independently of this game's traces, so f1-track-accuracy measures real agreement; the stitched 11 share an OSM extract with the def they are compared to, so for those it only proves the def-build pipeline did not distort the ring it was handed.",
+ "source": "https://github.com/bacinger/f1-circuits for the 40 features with an <cc>-<year> id; those with a bare circuit id were stitched from OpenStreetMap by tools/track/stitch-osm-ring.mjs, because the bacinger file carries exactly 40 features and the game has all of them. Both are ODbL-1.0 and both are ultimately OSM. NOTE the difference in what a comparison against the two proves: the bacinger features were surveyed independently of this game's traces, so f1-track-accuracy measures real agreement; the stitched ones share an OSM extract with the def they are compared to, so for those it only proves the def-build pipeline did not distort the ring it was handed.",
  "license": "ODbL-1.0",
  "retrieved": "2026-08-04",
  "features": [

@@ -1,4 +1,4 @@
-// run-f1-game driver — the pure half: flags, help, label matching and recipe expansion. No browser, no I/O, so
+// run-f1-game driver — the pure half: flags, help, label matching (press) and recipe expansion. No browser, no I/O, so
 // tests/unit/run-f1-game-driver.test.mjs exercises it directly. driver.mjs owns everything that touches Chromium.
 // @doc Pure helpers of the run-f1-game REPL driver (flags, help, press matching, recipe expansion); no browser.
 // @skill run-f1-game
@@ -52,10 +52,22 @@ export function parseFlags(argv) {
 
 /** The visible-control label to press: exact match first, then prefix, case-insensitive. Returns the index or -1. */
 export function matchLabel(labels, want) {
+  return pickControl(labels.map((label) => ({ label, inView: true })), want);
+}
+
+/** `press` over controls `{ label, inView }`: inView false is a control hidden only by a scroll container (a circuit
+ *  tile off the picker strip), which `press` scrolls into view. Exact beats prefix, and within each an on-screen
+ *  control beats a scrolled-off one, so `press SPA` never takes an on-screen "SPAIN…" over an off-screen "SPA". */
+export function pickControl(controls, want) {
   const w = String(want).trim().toLowerCase();
   if (!w) return -1;
-  const exact = labels.findIndex((l) => l.toLowerCase() === w);
-  return exact >= 0 ? exact : labels.findIndex((l) => l.toLowerCase().startsWith(w));
+  for (const hit of [(l) => l === w, (l) => l.startsWith(w)]) {
+    for (const inView of [true, false]) {
+      const i = controls.findIndex((c) => !!c.inView === inView && hit(c.label.toLowerCase()));
+      if (i >= 0) return i;
+    }
+  }
+  return -1;
 }
 
 /** Recipe text → command lines: comments and blanks dropped, $1..$9 replaced by args (a missing one is an error,
@@ -77,7 +89,7 @@ export function expandRecipe(text, args = []) {
 
 export const RECIPE_NAME = /^[a-z0-9][a-z0-9-]*$/;
 
-export const COMMANDS = ["help", "open", "ss", "buttons", "text", "press", "click", "tap", "key", "hold", "race", "sim",
+export const COMMANDS = ["help", "open", "ss", "buttons", "text", "press", "click", "type", "tap", "key", "hold", "race", "sim",
   "drive", "finish", "settle", "bridge", "eval", "wait", "until", "run", "errors", "quit"];
 
 export const HELP = `run-f1-game driver: one command per line on stdin; each prints ok … or ERR ….
@@ -88,9 +100,11 @@ flags: --window standalone|safari|safari-short|portrait|w844 (Bryce's iPhone 15 
        --out DIR (default scratch/run-f1-game)  --keep-going  --json (one JSON object per command)
 commands:
   open [query]        boot the game (e.g. open ?lang=en); waits for __apex and the title buttons
-  buttons             labels of every visible, enabled button (what press can click)
-  press <label>       click the visible button with that label (exact, else prefix, case-insensitive)
+  buttons             labels of every on-screen, enabled button
+  press <label>       click the button with that label (exact, else prefix, case-insensitive); a match hidden only
+                      by a scroll container (a circuit off the picker strip) is scrolled into view first
   click <sel>         Playwright selector, e.g. #pausebtn
+  type <sel> <text>   fill an input and fire its input event, e.g. type #sel-track-search suzuka
   tap <x> <y>         touch tap at CSS px
   key <Key>           keyboard press, e.g. Escape
   hold <Key> <ms>     hold a key for ms of WALL time (headless runs the sim slow: prefer sim/drive)

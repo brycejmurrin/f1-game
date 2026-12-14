@@ -330,6 +330,16 @@ test("#8013 m3: a sw.js edit selects service-worker plus the stall-reload and of
   assert.ok(!json("manifest.json").groups.some((g) => g.group === "offline-precache"), "manifest.json stays node-only");
 });
 
+test("update-check.js selects service-worker; the WATCH & DRIVE files select modes (real-race.spec.js)", () => {
+  const uc = json("js/ui/update-check.js").groups.map((g) => g.group);
+  assert.deepEqual(["service-worker", "ui"].filter((g) => !uc.includes(g)), [], `update-check.js: ${uc}`);
+  for (const f of ["js/data/real-race-tab.js", "js/data/real-race-fetch.js", "js/data/real-race-script.js"]) {
+    const groups = json(f).groups.map((g) => g.group);
+    assert.equal(groups.includes("modes"), true, `${f} must pick modes, got ${groups}`);
+  }
+  assert.equal(json("js/data/real-race-script.js").groups.some((g) => g.group === "state-unit"), true, "its own suite stays");
+});
+
 test("an explicit path that does not exist draws a stderr warning", () => {
   const gone = ["js/ui/", "no-such-file-xyz.js"].join("");
   const r = spawnSync("node", ["tools/ci/pick-tests.mjs", "--json", gone, "js/ui/hud.js"], { cwd: ROOT, encoding: "utf8" });

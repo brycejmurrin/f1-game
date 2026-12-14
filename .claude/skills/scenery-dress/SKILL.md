@@ -1,6 +1,6 @@
 ---
 name: scenery-dress
-description: "Use when adding or fixing track scenery: buildings, trees, grandstands, barriers, billboards, floodlight masts, props that float, sink or vanish, a circuit scenery(api) callback, TrackGraph.instance migration, graph parity, batches()/bakeOnly. Not lamps → lighting-tuner; real places → survey-track."
+description: "Use when adding/fixing track scenery: buildings, trees, grandstands, barriers, billboards, floodlight masts, gantries/footbridges (overheadSpan), props that float/sink/vanish, scenery(api), TrackGraph.instance/parity, batches()/bakeOnly. Not lighting → lighting-tuner; real places → survey-track."
 ---
 
 # Dress a circuit's scenery
@@ -26,7 +26,7 @@ Destructure `out` from `api` first; `verify-track` catches a `scenery()` throw.
 `K(s)` is AUTHORED-frame: pass it straight through to a wrapped helper — but a RAW read
 (`px/py/pz/hw[k]`, `groundYAt(k, …)`) stays in the ENGINE frame. Frames, `along()` and the `_sceneryShift`
 print command: [references/rules.md](references/rules.md) §Frames (one home; rule:
-`js/circuits/CLAUDE.md`).
+`js/track/CLAUDE.md`).
 
 ## Helper families
 
@@ -35,6 +35,9 @@ print command: [references/rules.md](references/rules.md) §Frames (one home; ru
   `forestEdge`.
 - **Structures:** `building`, `tower`, `grandstand`, `billboard`, `gantry`,
   `marshalPost`.
+- **Over the track** (footbridge, gantry, bridge deck): `overheadSpan(spec)` only, never raw boxes — it
+  checks the declared `clearance` (≥ 4.8 m) and the support feet; `startLights: true` makes it the start
+  gantry (`docs/SCENERY-API.md` helper table). Moving the road under it → **new-track**.
 - **Barriers** (tighten the driving boundary; trees/lamps must never book one — keep furniture clear of the
   collision edge): `wall`, `fence`, `guardrail`, `tyreWall`.
 - **Terrain/raw:** `mountain`, `addBox`/`addCyl`/`addCone`/`addPrism`/
@@ -51,16 +54,20 @@ print command: [references/rules.md](references/rules.md) §Frames (one home; ru
   luminaire uses `lampPost(spec)` (`docs/SCENERY-API.md`). Whether lights FIRE
   (dusk/dawn/night gate, lamp cap) → **lighting-tuner**.
 
+Both take ~1-2 min (seven sequential node-VM checks): run ONE as a background task logging to `artifacts/logs/`
+(AGENTS.md rule 4).
 ```sh
-node tools/track/audit-circuit.cjs <id>     # node-VM, seconds: verify + every per-circuit audit vs its baseline, one verdict
-node tools/track/float-audit.cjs <id> --why # on a FAIL: the emitting source line (ground-audit / clip-audit take --why too)
+node tools/track/scenery-triage.cjs <id>  # audit-circuit, then on a float/ground FAIL the --why source lines (--force: when green)
+node tools/track/audit-circuit.cjs <id> --checks float,ground   # while iterating; drop --checks for the final verdict
 ```
 
-Grounded = `audit-circuit.cjs <id>` ends `= audit-circuit <id>: ok` (a `WARN <id> unsupportedFootprint` row is the footprint advisory
-and does not fail it; the header of `tools/track/audit-circuit.cjs` names each check's baseline); a denser circuit raises the
-props-tris baseline (`tests/unit/props-tri-ratchet.test.mjs`) in a commit that says why. Then `npm run gen:check`
+Grounded = `audit-circuit.cjs <id>` ends `= audit-circuit <id>: ok`. Its `WARN ground … footprint warnings N, unjudged
+samples M (advisory)` line does not fail it (the header of `tools/track/audit-circuit.cjs` names each check's baseline).
+Props triangles (`tools/track/props-tris-baseline.json`, gated by `tests/unit/props-tri-ratchet.test.mjs`) fail both
+ways: past +0.5 % raise that circuit's row in a commit that says why; under 99 % (a float fix that drops a span) the
+row is STALE — lower it in the same commit. Then `npm run gen:check`
 ([shell/cache](../check-changes/references/bump.md)). The rest is the PR's CI: `node tools/ci/pick-tests.mjs`
-names the groups (`circuits`, plus `sweeps` for an engine edit); a whole group (`remote-group.mjs`) is Bryce's opt-in.
+names the groups (`circuits`, plus `sweeps` for an engine edit).
 
 **Built on demand:** `tools/shot/scenery-locations.json` is gitignored (`ON_DEMAND_PATHS`, AGENTS.md rule 11): its
 reader rebuilds it, or run `node tools/gen/ensure-built.mjs --with tools/shot/scenery-locations.json`.

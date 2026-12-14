@@ -11,7 +11,7 @@ CI. Compare like-for-like presets before judging a visual delta.
 
 **Writes/ownership:** writes only capture artifacts under `artifacts/`.
 Garage geometry and livery source edits remain owned by
-`garage-parts-livery`; isolated car shots route to `playwright-probe`.
+`garage-parts-livery`, which owns this tool; studio / car-only stills route to `playwright-probe`.
 
 ## Before you run
 
@@ -31,6 +31,5 @@ and per-team availability. Review that plan before a parent-owned run.
 ## Routing
 
 - Placement-only questions → `spine-station.mjs` first.
-- Isolated car geometry → `render-car.mjs`.
 - Live console/UI poking → `mcp-probe`.
-- Batch screenshots and scripted profiles → `playwright-probe`.
+- Studio / car-only stills (`render-car.mjs`), non-garage batch screenshots and profiles → `playwright-probe`.

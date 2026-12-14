@@ -1,6 +1,6 @@
 ---
 name: playwright-probe
-description: "Use when you need batch headless screenshots, GLX vs TLX comparisons, flicker clips, CPU/frame-time profiles, CAR STUDIO livery and sponsors, or camera modes (cockpit) and lag. Not the parts catalogue → garage-parts-livery; live canvas → mcp-probe."
+description: "Use when you need batch headless screenshots, GLX/TLX diffs, flicker clips, CPU/frame-time profiles, CAR STUDIO livery, sponsors, or cockpit/camera modes and lag. Not menus → survey-ui-matrix; backend bugs → renderer-debug; live canvas → mcp-probe."
 ---
 
 # Headless Playwright probing
@@ -24,8 +24,8 @@ launch a browser (AGENTS.md rule 10, hook-enforced).
 
 ## Workflow
 
-1. Pick the tool. The `apex_eval` / `apex_shot` MCP wraps are the cheaper route (`apex_shot` cannot pin a backend;
-   `references/commands.md`):
+1. Pick the tool. The MCP wraps `apex_eval` and `apex_capture {mode:"track_frame"}` are the cheaper route
+   (`track_frame` cannot pin a backend; `references/commands.md`):
    - one `__apex` value → `tools/shot/apex-eval.mjs` (`--vm` / `apex_eval {vm:true}`: Node VM, no browser, for any value
      that needs no pixels)
    - one framed still → `tools/shot/shot.mjs`; mode/track fanout → `tools/shot/apex-capture.mjs`
@@ -34,16 +34,20 @@ launch a browser (AGENTS.md rule 10, hook-enforced).
    - frame time → `tools/perf/profile.mjs`; car only → `tools/car/render-car.mjs`
    - camera rig numbers with no pixels → `tools/shot/cam-motion.mjs`, `tools/shot/cam-corners.mjs`
    Menus/DOM resize surveys are the `browser_*` MCP (skill `survey-ui-matrix`); one-screen CSS is skill `css-play`.
-2. Find the place with no browser first: `node tools/track/turn-frac.mjs <id> T1 "<corner name>"` (frac from `turns:`
-   in `js/circuits/<id>.js`, never from prose), or `node tools/shot/flicker-gate.mjs --list` for tunnel/bridge sites.
-3. A multi-minute capture (GLX `webgl2` boot, `backend-compare`, `motion-capture`,
-   `profile.mjs --repeat`) runs as ONE `run_in_background` task logging to `artifacts/logs/`
-   (AGENTS.md rules 4, 5, 7 hold the rest).
+2. Find the place with no browser first: `node tools/track/turn-frac.mjs <id> T<n>` (frac from `turns:` in
+   `js/circuits/<id>.js`, never from prose). A corner name resolves only where `tools/track/corner-names/<id>.json`
+   exists (6 circuits); elsewhere read the bend's `T<n>` off the `turns:` comment. Tunnel/bridge sites:
+   `node tools/shot/flicker-gate.mjs --list`.
+3. Multi-minute captures, so AGENTS.md rule 4 applies: the GLX `webgl2` boot, `backend-compare`,
+   `motion-capture`, `profile.mjs --repeat`.
 4. Write captures under `artifacts/` (or the tool's `scratch/` default); A/B: commands.md §Before/after; a pair from
    two worktrees needs no stash: `node tools/shot/ab-gallery.mjs --add --a <png> --b <png> --id <slug>`.
 5. Check the output: blank-frame / `free-cam inactive` warnings, the capture manifest, and
    console errors; view images within the image budget (recipes.md §Galleries and image budget).
 6. Return paths plus every cell left unverified.
+
+Editing this skill: `node --test tests/unit/skill-descriptions.test.mjs tests/unit/skill-progressive.test.mjs`;
+routing prompts live in `tests/data/skill-routing/phone.json`.
 
 ## References
 

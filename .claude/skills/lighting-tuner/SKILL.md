@@ -1,6 +1,6 @@
 ---
 name: lighting-tuner
-description: "Use when lighting looks wrong: night washed out or like day, dawn sun too high, floodlights dark, flat day scene, exposure or fog off, or baking pasted LightPresets into presets.js. Not for: bloom → renderer-debug; floodlight masts → scenery-dress; textures → asset-pack."
+description: "Use when lighting looks wrong: night washed out or like day, dawn sun too high, floodlights dark, flat day, shiny wet road, exposure/fog off, or baking LightPresets into presets.js. Not for: bloom → renderer-debug; floodlight masts → scenery-dress; textures → asset-pack."
 ---
 
 # Tune and validate scene lighting via __apex probes
@@ -8,8 +8,9 @@ description: "Use when lighting looks wrong: night washed out or like day, dawn 
 ## Gotchas
 
 - `apex-eval … --vm` needs no browser (a subagent may run it); without `--vm`, `apex-eval`, `slider-effect --live`,
-  the live `__apex` probes and every capture boot Chromium: parent session only (AGENTS.md rule 10). The VM's
-  `lightState()` has no lamps (`numLights` 0, `meanLampRGB`/`meanPerChunkRGB` null): those are browser-only.
+  the live `__apex` probes and every capture boot Chromium: parent session only (AGENTS.md rule 10). Under `--vm`
+  `lightState()` builds lamps (`bakedLights`, `lampPosts`, `builtNight`, `floodEmit` answer "were lamps built"),
+  but no frame renders: `numLights`, `meanLampRGB`, `meanPerChunkRGB`, `perChunkLights`/`perChunkHeld` are browser-only.
 - A value a `"<track>|<tod>|<wx>"` row does not pin is inherited from the shared `"*|<tod>|<wx>"` stamp, not the
   knob default, so a remembered number is usually wrong: read the resolved value with `__apex.lightTune()`.
 - A `"*|tod|wx"` stamp edit or `lightCopy()` reaches every circuit; use them only for a fleet complaint, and say so
@@ -31,20 +32,27 @@ description: "Use when lighting looks wrong: night washed out or like day, dawn 
    ```sh
    node tools/shot/apex-eval.mjs singapore "(a.setTimeOfDay('night'), a.lightState())" --raw --vm
    ```
-3. **Read both rows** in `js/lighting/presets.js`: the track's key and the `"*|<tod>|<wx>"` stamp. Steps 2-4 for named
-   knobs: `node tools/lighting/resolve-knob.mjs <track> <tod> <wx> [knob,…] [--changed]` prints each layer and the
-   resolved shipped value, naming the winning layer.
+3. **Resolve the layers**, don't read the 7000-line `presets.js`:
+   `node tools/lighting/resolve-knob.mjs <track> <tod> <wx> [knob,…] [--changed]` prints the track row, the
+   `"*|<tod>|<wx>"` stamp and the other layers per knob and names the winner (`--changed`: every pinned knob).
 4. **Map symptom → field → knob** with [references/symptoms.md](references/symptoms.md) (it holds the
    night-washed-out knob order: start at the resolved `nightAmbLift`).
-5. **Try the knob live**: `__apex.lightTune({ nightAmbLift: 1.1 })` (knobs are `TUNE_DEFS` in
-   `js/lighting/knobs.js`, read via `LT.<id>`; `slider-effect --class` says per-frame vs
-   apply/build-only). It PERSISTS to localStorage: RESET in the LIGHTING TUNER before you measure
-   shipped presets again. Confirm wiring with `slider-effect` (classify → `--live <one id>`).
+5. **A/B the knob in the VM** (no browser; knobs are `TUNE_DEFS` in `js/lighting/knobs.js`). An apply-only or
+   ambient knob moves `lightState()` in one call, and the VM keeps no localStorage between runs:
+   ```sh
+   node tools/shot/apex-eval.mjs singapore "(a.setTimeOfDay('night'), [a.lightState().ambientSky, (a.lightTune({nightAmbLift:1.1}), a.lightState().ambientSky)])" --raw --vm
+   ```
+   The CLASS and MOVES columns of `slider-effect.mjs --gate night` (or `--group <G>`) say whether a knob is
+   per-frame or apply/build-only and which `lightState()` fields prove it is wired. Pixel A/B (`--live <one id>`,
+   parent only) is for pixel-visible lamp/bloom knobs; for ambient knobs it reads near zero.
+   In the browser `lightTune()` PERSISTS to localStorage: RESET in the LIGHTING TUNER before measuring shipped presets.
 6. **Compare** `lightState()` before/after (it is the resolved snapshot after `applyRaceSettings`);
    don't guess from docs.
-7. **Ship**: merge the `LightEdits` delta (`merge-proposals.mjs`), or hand-merge one key; edit
+7. **Ship**: `merge-proposals.mjs` with the `LightEdits` delta (`--check` first: its `diff` is the line count it
+   would touch; a one-knob delta is a few lines, comments kept), or hand-edit the one row. Edit
    `applyRaceSettings` only for STRUCTURAL changes.
-8. **Verify** a `js/lighting/` or `presets.js` edit:
+8. **Verify** a `js/lighting/` or `presets.js` edit (the unit tests for presets and these scripts:
+   `node --test tests/unit/validation-cli-lighting.test.mjs tests/unit/light-presets.test.mjs tests/unit/light-store-cond-layer.test.mjs`):
    ```sh
    mkdir -p artifacts/tmp
    git diff --name-only origin/claude/f1-game-project-26h3ng > artifacts/tmp/changed.txt
@@ -76,11 +84,12 @@ Adjacent: car paint in CAR STUDIO (`--refl` is not a scene knob) →
 ## Scripts (run, don't read)
 
 - `scripts/merge-proposals.mjs`: run for a `window.LightEdits` paste or agent proposals in
-  `artifacts/lighting/proposals/`. Writes a DELTA merge into `js/lighting/presets.js` (only the
-  given keys and knobs; validates against `TUNE_DEFS`).
+  `artifacts/lighting/proposals/`. Splices only the given keys and knobs into `js/lighting/presets.js`
+  (comments and formatting stay; validates against `TUNE_DEFS`).
   `node .claude/skills/lighting-tuner/scripts/merge-proposals.mjs [artifacts/tmp/edits.js] [--check]`
 - `scripts/bake.mjs`: run ONLY for a complete `window.LightPresets` snapshot. FULL REPLACE of the
-  `window.LightPresets` literal in `js/lighting/presets.js`; refuses `LightEdits`.
+  `window.LightPresets` literal in `js/lighting/presets.js`; refuses `LightEdits`, and refuses fewer
+  profiles than shipped unless `--force`.
   `node .claude/skills/lighting-tuner/scripts/bake.mjs artifacts/tmp/presets.txt [--check]`
 
 Both take `--check` (dry run) and `--json`; neither commits or bumps cache. Read

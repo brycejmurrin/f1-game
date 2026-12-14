@@ -1,6 +1,6 @@
 ---
 name: agent-view
-description: "Use when reading or driving the game without screenshots: __apex hooks (world, field, rollout), headless laps, telemetry, grip, gaps, sector times, or track geometry (corners, grade, curvature, map/bounds, wallStats, groundY, scan, terrain-over-road). Read-only. Not fixing geometry → new-track; AI → ai-racecraft."
+description: "Use when reading or driving the game without screenshots: __apex hooks (world, field), headless laps, telemetry, grip, gaps, sector times, track geometry (corners, grade, curvature, map, wallStats, groundY, scan, terrain-over-road). Not fixing geometry → new-track; AI → ai-racecraft; handling → tune-physics."
 ---
 
 # Agent view — perceive and drive the game as text
@@ -15,11 +15,12 @@ labelled like `T1-T2`); `corners()` is curvature PEAKS, more than the official c
 track-geometry.md §Whole-lap recipe); `trackInfo({what:'profile'})` / CLI `track --what profile`
 is sampled `y`/`widthM`/`radiusM` with NO slope.
 `node tools/shot/apex-eval.mjs spa "({c:a.trackInfo({what:'corners'}), p:a.trackProfile(200)})" --raw --vm`
-(`--vm`: one Node VM boot, no Chromium, `race()` staged; `--raw` for full arrays. Main session only, see below.)
-MCP wrap: `./tools/mcp/apex-tools-mcp.sh call apex_agent
-'{"track":"monza","command":"world"}'`. Full surface catalog, staging, and
-driving policy → [references/surface.md](references/surface.md). Design notes:
-`docs/DEBUG-HOOKS.md`.
+(`--vm`: one Node VM boot, no Chromium, `race()` staged; `--raw` for full arrays; runs in a subagent too.)
+**Headless lap + sector times (one command):** `node tools/shot/policy-run.mjs monza --laps 1 --json` → `best`,
+`lapsDone`, `sectors` (`sectorState()`: `last`/`bests`/`fieldBest`); `--seconds` caps SIM time and defaults to
+fit the laps asked for. MCP wrap: `./tools/mcp/apex-tools-mcp.sh call apex_agent
+'{"track":"monza","command":"world","vm":true}'`. Full surface catalog, staging, and
+driving policy → [references/surface.md](references/surface.md).
 
 ## First loop
 
@@ -44,13 +45,15 @@ a browser form is refused (`launchChromium` throws under `APEX_SUBAGENT`; mcp-br
 
 ## Reference
 
-- `docs/DEBUG-HOOKS.md` → "Agent world view" — the full per-tool reference (every
-  field, every option, the typed errors).
-- `__apex.agentHelp()` — the live manifest, including the `fields` glossary and
-  the `read`/`control` sections listing the raw hooks and the drive/stage verbs.
+- `node tools/shot/agent.mjs help <hook>` (signature, options) or `<track> help --vm` / `__apex.agentHelp()` — the
+  live manifest, including the `fields` glossary and the `read`/`control` sections (raw hooks, drive/stage verbs).
+- Typed-error detail only: `docs/DEBUG-HOOKS.md` §Agent world view (`#agent-world-view`, a ~6k-line file: jump
+  to the heading, do not read it whole).
 - Tests (browser specs run on CI only, AGENTS.md rule 5): `agent-view.spec.js`, `agent-drive-bench.spec.js`
   (group `hooks`), `agent-determinism.spec.js` (group `ui`); `node tools/ci/pick-tests.mjs` names the groups per diff.
 - Seeded replay field diff (VM): `node tools/check/episode-diff.mjs`
+- After editing this skill or its CLIs: `node --test tests/unit/agent-view-vm.test.mjs tests/unit/policy-run.test.mjs
+  tests/unit/lap-grade.test.mjs tests/unit/skill-progressive.test.mjs`
 
 ## Load on demand
 

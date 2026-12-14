@@ -74,9 +74,9 @@ Editing `js/`/`css/` needs no cache bump (`node tools/gen/gen-shell.mjs --check`
 ### A/B a rendering change
 
 ```sh
-node tools/shot/motion-capture.mjs monaco 4 50      # on your branch → note p90
-# revert the change
 node tools/shot/motion-capture.mjs monaco 4 50      # baseline → note p90
+# switch states by commands.md §Before/after captures (stash push + apply <sha>, never pop)
+node tools/shot/motion-capture.mjs monaco 4 50      # with the change → note p90
 ```
 
 Real result from the near-plane depth fix (0.2 → 0.3): **p90 0.21 → 0.00**

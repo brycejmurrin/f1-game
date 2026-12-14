@@ -122,7 +122,7 @@ rest: 23.08 m/s full, 12.87 at 0.5, 0 at 0). `act(input, dt, n)` applies it for 
 ticks; `rollout({policy})` calls your policy repeatedly.
 
 ```
-race("monza"); go(); jump(0.09, 70)    // ~45 m before Monza T1 (turns[0] = 0.0962), ~70 m/s entry
+race("monza"); go(); jump(0.09, 70)    // just before Monza T1 (read info().turns[0]), ~70 m/s entry
                                       // STAGE FIRST — without this every read
                                       //   below returns PlayerNotPlacedError
 objective()                       // once — what winning is
@@ -134,7 +134,8 @@ loop:
 ```
 
 A runnable starter policy — nulls heading error, recentres, brakes for the corner (in the VM, the whole loop is
-`node tools/shot/policy-run.mjs <track> [--seed 1] [--cap 33] [--laps 1] [--json]`):
+`node tools/shot/policy-run.mjs <track> [--seed 1] [--cap 33] [--laps 1] [--json]`; `--seconds` caps sim time,
+default sized to the laps; the JSON adds `sectors` = `sectorState()`):
 
 ```js
 const CAP = 33;                    // m/s — a FLAT cap, everywhere, not just in corners.
