@@ -72,3 +72,17 @@ test("a 4K photo renders at the requested backing size and restores the current 
   h.GLX.setPhotoCaptureSize(null);
   assert.deepEqual(sizeOf(h), { width: 450, height: 800 });
 });
+
+test("#11829 an exact photo size 1 px off the current size is not snapped back", () => {
+  const h = bootGlx();
+  setCss(h, 1919, 1079);
+  assert.deepEqual(sizeOf(h), { width: 1919, height: 1079 });
+  h.GLX.setPhotoCaptureSize({ width: 1920, height: 1080 });
+  assert.equal(h.canvas.width, 1920, "photo canvas width snapped to the 1 px-off present size");
+  assert.equal(h.canvas.height, 1080);
+  assert.deepEqual(sizeOf(h), { width: 1920, height: 1080 });
+  h.GLX.setPhotoCaptureSize(null);
+  assert.deepEqual(sizeOf(h), { width: 1919, height: 1079 });
+  setCss(h, 1920, 1079); // after the photo, ±1 px jitter snaps again
+  assert.deepEqual(sizeOf(h), { width: 1919, height: 1079 });
+});

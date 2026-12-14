@@ -124,7 +124,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
   let shadowVAO = null;
   let width = 0, height = 0, aspect = 1;
   // Output target (VR task 30): final FBO + viewport; null = canvas backbuffer.
-  let outFBO = null, outVP = null, renderSizeOverride = null;
+  let outFBO = null, outVP = null, renderSizeOverride = null, _exactApplied = false; // last resize() applied a photo size
   const outputFBO = () => outFBO;
   // outputViewport/getSize/getPresentSize return SCRATCH (#9145 row 3: post.js
   // calls them several times a frame). Every caller reads the fields at once;
@@ -1006,13 +1006,12 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       presentW = Math.max(1, Math.floor(presentW * k));
       presentH = Math.max(1, Math.floor(presentH * k));
     }
-    // Snap ±1 px CSS/DPR jitter to the applied size to avoid rebuilding targets.
-    if (lastPW > 1 && lastPH > 1 && Math.abs(presentW - lastPW) <= 1 && Math.abs(presentH - lastPH) <= 1) {
-      presentW = lastPW; presentH = lastPH;
-    }
+    // Snap ±1 px CSS/DPR jitter to the applied size to avoid rebuilding targets; a photo size, or the return from one, is exact (#11829).
+    const wasExact = _exactApplied, exact = (_exactApplied = !!cssSizeCache?.photoSize) || wasExact;
+    if (!exact && lastPW > 1 && lastPH > 1 && Math.abs(presentW - lastPW) <= 1 && Math.abs(presentH - lastPH) <= 1) { presentW = lastPW; presentH = lastPH; }
     let rw = Math.max(1, Math.round(presentW * renderScale));
     let rh = Math.max(1, Math.round(presentH * renderScale));
-    if (width > 1 && height > 1 && Math.abs(rw - width) <= 1 && Math.abs(rh - height) <= 1) {
+    if (!exact && width > 1 && height > 1 && Math.abs(rw - width) <= 1 && Math.abs(rh - height) <= 1) {
       rw = width; rh = height;
     }
     // SGSR uses a present-size canvas. Otherwise the browser stretches the scaled canvas.
