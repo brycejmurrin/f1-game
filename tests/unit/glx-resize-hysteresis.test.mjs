@@ -83,4 +83,6 @@ test("#11829 an exact photo size 1 px off the current size is not snapped back",
   assert.deepEqual(sizeOf(h), { width: 1920, height: 1080 });
   h.GLX.setPhotoCaptureSize(null);
   assert.deepEqual(sizeOf(h), { width: 1919, height: 1079 });
+  setCss(h, 1920, 1079); // after the photo, ±1 px jitter snaps again
+  assert.deepEqual(sizeOf(h), { width: 1919, height: 1079 });
 });
