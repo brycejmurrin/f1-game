@@ -143,9 +143,11 @@ const DataTelemetryPlayer = (function () {
         input.value = i ? "300" : "0"; input.setAttribute("aria-label", label); wrap.appendChild(input); panel.appendChild(wrap); inputs.push(input);
       });
       const result = el("div"); result.setAttribute("role", "status"); panel.appendChild(result);
+      // A cleared number field (or an incomplete number) is empty, distinct from a start at 0 m.
+      const metres = (input) => input.value === "" ? NaN : Number(input.value);
       function refresh() {
         while (result.firstChild) result.removeChild(result.firstChild);
-        const analysis = DataTelemetryModel.brakingDuel(view.primary, view.compare, +inputs[0].value, +inputs[1].value);
+        const analysis = DataTelemetryModel.brakingDuel(view.primary, view.compare, metres(inputs[0]), metres(inputs[1]));
         if (!analysis.available) { result.appendChild(el("p", null, analysis.reason)); return; }
         result.appendChild(el("p", null, "Observed delta change (comparison minus primary): " + signed(analysis.change, 3) + "s"));
         analysis.lanes.forEach(function (lane, i) {

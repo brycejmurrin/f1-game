@@ -127,11 +127,11 @@ export async function runStepTrace({
   }
 }
 
-function parseArgs(argv) {
+export function parseArgs(argv) {
   const out = {
     track: "monza",
     seedA: 42,
-    seedB: 42,
+    seedB: null,
     steps: 60,
     json: false,
     expectDiverge: false,
@@ -160,6 +160,7 @@ function parseArgs(argv) {
     else if (a === "--help" || a === "-h") out.help = true;
     else throw new Error("unknown arg: " + a);
   }
+  out.seedB ??= out.seedA;
   return out;
 }
 
@@ -168,8 +169,8 @@ async function main() {
   if (opts.help) {
     console.log(`Usage: node tools/check/determinism-bisect.mjs [options]
   --track <id>          circuit (default monza)
-  --seed / --seed-a <n> left seed (default 42)
-  --seed-b <n>          right seed (default same as seed-a)
+  --seed / --seed-a <n> seed for both runs unless --seed-b is set (default 42)
+  --seed-b <n>          override the right seed only
   --steps <n>           physics ticks to record (default 60)
   --trace-a <file>      load left trace JSON instead of running
   --trace-b <file>      load right trace JSON instead of running

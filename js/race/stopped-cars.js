@@ -26,7 +26,7 @@ var StoppedCars = (function () {
       if (!c || c.finished || !(Math.abs(c.speed || 0) < STOP_V) || !Number.isFinite(c.s)) continue;
       const x = c.x || 0, ax = Math.abs(x);
       // The pit-lane skip needs no sample: test it first (#11264 A4).
-      if (c.inPit || c.inPitLane || (Tracks.inPitLane && Tracks.inPitLane(track, c.s, x))) continue;
+      if (SportingRegs.inPit(c) || c.inPitLane || (Tracks.inPitLane && Tracks.inPitLane(track, c.s, x))) continue;
       Tracks.sample(track, c.s, smp);
       // Off the racing surface: only a retirement in the runoff (inside the barrier) counts.
       const centerOff = ax > (smp.hw || 6);

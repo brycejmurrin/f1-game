@@ -480,6 +480,24 @@ test("a damaged save normalises instead of throwing", () => {
   assert.deepEqual(host(d.data().streak), { count: 0, last: null });
 });
 
+test("an invalid saved best cannot block the next valid lap or appear in a shared result", () => {
+  for (const [variant, key] of [[undefined, "daily.v1"], ["evening", "evening.v1"], ["weekly", "weekly.v1"]]) {
+    const { d, G, stored } = load();
+    const { day } = d.select("2026-12-28", "open", variant);
+    for (const best of [0, -1, "72"]) {
+      stored.set(key, JSON.stringify({ days: { [day]: { best, laps: 3, classes: { open: { best, laps: 1 } } } } }));
+      G.records = { key: () => "open" };
+      assert.equal(d.shareResult().best, undefined);
+      assert.ok(d.shareText().includes("NO LAP"));
+      const row = d.record(82.345, "open");
+      assert.equal(row.best, 82.345);
+      assert.equal(row.laps, 4);
+      assert.deepEqual(host(row.classes.open), { best: 82.345, laps: 2 });
+      assert.equal(d.shareResult().best, 82.345);
+    }
+  }
+});
+
 test("Daily, Evening and Weekly recover lap rows and compare the raw time before rounding", () => {
   for (const [variant, storeKey] of [[undefined, "daily.v1"], ["evening", "evening.v1"], ["weekly", "weekly.v1"]]) {
     const { d, G, stored } = load();

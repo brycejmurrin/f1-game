@@ -64,6 +64,8 @@ const HudInputs = (function () {
   const mKey = [0, 0, 0, 0, 0, false];   // innerWidth, innerHeight, dpr, --hl-s, CSS zoom (HUD SIZE / fit cap) of the last measure
   let cssW = 128, cssH = 48, ratio = 1, zAge = 0, zSeen = 1, vw = 0, vh = 0, vDirty = true;
   let paintedFont = "", paintedMode = "";
+  let still = null;
+  function invalidateBitmap() { paintedFont = ""; still = null; }
   const _rmq = win && win.matchMedia ? win.matchMedia("(prefers-reduced-motion: reduce)") : null;
   function reduced() { return typeof TitleFx !== "undefined" && TitleFx.mode ? TitleFx.mode() === "reduce" : !!_rmq?.matches || doc?.documentElement?.dataset.motion === "reduce"; }
   const isOn = () => typeof HudElements === "undefined" || HudElements.isOn("inputs");
@@ -74,9 +76,9 @@ const HudInputs = (function () {
     root = doc && doc.getElementById("hud-inputs");
     cv = doc && doc.getElementById("hud-inputs-cv");
     gearEl = doc && doc.getElementById("hud-inputs-gear");
-    ctx2 = cv && cv.getContext ? cv.getContext("2d") : null; paintedFont = "";
+    cv?.addEventListener?.("contextrestored", invalidateBitmap);
     if (win && win.addEventListener) { win.addEventListener("resize", onResize); win.addEventListener("orientationchange", onResize); }
-    return !!(root && ctx2);
+    return !!root;
   }
   /** DPR-aware bitmap, like js/ui/hud.js drawMinimap: re-measured on a key change only. */
   function measure() {
@@ -93,6 +95,7 @@ const HudInputs = (function () {
     const small = !Dom.isDesktop(doc) && !root.hasAttribute?.("data-hl-user");
     if (small === mKey[5] && iw === mKey[0] && ih === mKey[1] && dpr === mKey[2] && hl === mKey[3] && z === mKey[4]) return;
     mKey[0] = iw; mKey[1] = ih; mKey[2] = dpr; mKey[3] = hl; mKey[4] = z; mKey[5] = small;
+    still = null;
     cssW = cv.clientWidth || 128; cssH = cv.clientHeight || 48;
     ratio = Math.max(1, Math.min(4, z * dpr * hl));
     const W = Math.round(cssW * ratio), H = Math.round(cssH * ratio);
@@ -112,6 +115,16 @@ const HudInputs = (function () {
     const brakeColor = channelColor("brake", ink("brk"));
     const steeringColor = channelColor("steering", C_STR);
     const w = cssW, h = cssH, pad = 2, lx = w - 9;   // the legend's column at the right
+    const n = trace.count;
+    const thrNow = n ? trace.get(trace.thr, n - 1) : 0, brkNow = n ? trace.get(trace.brk, n - 1) : 0, strNow = n ? trace.get(trace.str, n - 1) : 0;
+    const bars = mode === "bars" || (mode === "trace" && reduced());
+    // A scrolling trace depends on its whole history. Static formats only use the newest sample.
+    if (bars || mode === "values") {
+      if (still && paintedMode === mode && still.thrNow === thrNow && still.brkNow === brkNow &&
+          still.strNow === strNow && still.throttleColor === throttleColor && still.brakeColor === brakeColor &&
+          still.steeringColor === steeringColor) return;
+      still = { thrNow, brkNow, strNow, throttleColor, brakeColor, steeringColor };
+    } else still = null;
     paintedMode = mode;
     c.setTransform(ratio, 0, 0, ratio, 0, 0);
     c.clearRect(0, 0, w, h);
@@ -119,8 +132,6 @@ const HudInputs = (function () {
     // (HUD F-07). Set it only when changing format or after a bitmap resize.
     const font = mode === "values" ? "bold 10px sans-serif" : "bold 8px sans-serif";
     if (font !== paintedFont) { c.font = font; c.textBaseline = "middle"; paintedFont = font; }
-    const n = trace.count;
-    const thrNow = n ? trace.get(trace.thr, n - 1) : 0, brkNow = n ? trace.get(trace.brk, n - 1) : 0, strNow = n ? trace.get(trace.str, n - 1) : 0;
     if (mode === "values") {
       const steer = pct(Math.abs(strNow));
       const arrow = steer === 0 ? "" : strNow < 0 ? "← " : "→ ";
@@ -133,7 +144,7 @@ const HudInputs = (function () {
     // centre line (steer zero)
     c.strokeStyle = C_MID; c.lineWidth = 1; c.setLineDash([3, 3]);
     c.beginPath(); c.moveTo(0, h / 2); c.lineTo(lx - 2, h / 2); c.stroke(); c.setLineDash([]);
-    if (reduced() || mode === "bars") {
+    if (bars) {
       // Still bars: throttle and brake from the bottom, steer from the centre line.
       const bw = (lx - 8) / 3;
       c.fillStyle = throttleColor; c.fillRect(2, levelY(thrNow, h, pad), bw - 2, h - pad - levelY(thrNow, h, pad));
@@ -274,10 +285,13 @@ const HudInputs = (function () {
     sampledGear = player.gear || 0; sampledLap = player.lap || 1;
     while (acc >= STEP_S) { trace.push(thr, brk, str); acc -= STEP_S; }
     if (!paint) { drawT = labelT = 0; mKey.fill(0); return; }
-    if (root.hidden) root.hidden = false;
     drawT -= dtMs > 0 ? dtMs : 16.7;
     if (drawT > 0) return;
     drawT = DRAW_MS;
+    // A 2D context can be temporarily unavailable. Retry on the paint clock while sampling continues.
+    if (!ctx2) ctx2 = cv?.getContext?.("2d");
+    if (!ctx2) { if (!root.hidden) root.hidden = true; return; }
+    if (root.hidden) root.hidden = false;
     measure();
     draw(ctx2);
     const gear = player.gear || 0;
@@ -288,11 +302,12 @@ const HudInputs = (function () {
       // Static keys so the catalog extractor sees them (#8334 row 7).
       const dir = str > 0.02 ? I18n.t("hud.inputs.right", null, "right")
         : str < -0.02 ? I18n.t("hud.inputs.left", null, "left") : I18n.t("hud.inputs.centre", null, "centre");
-      cv.setAttribute("aria-label", I18n.t("hud.inputs.label", {
+      const label = I18n.t("hud.inputs.label", {
         thr: pct(thr), brk: pct(brk), steer: Math.round(Math.abs(str) * 100),
         dir,
         gear: gear > 0 ? gear : I18n.t("hud.inputs.neutral", null, "neutral"),
-      }, "Inputs: throttle {thr}%, brake {brk}%, steering {steer}% {dir}, gear {gear}"));
+      }, "Inputs: throttle {thr}%, brake {brk}%, steering {steer}% {dir}, gear {gear}");
+      if (cv.getAttribute?.("aria-label") !== label) cv.setAttribute("aria-label", label);
     }
   }
 
