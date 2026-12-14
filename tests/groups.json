@@ -1539,6 +1539,8 @@
     "tests/unit/scenery-terrainyat-null.test.mjs",
     "tests/unit/scenery-terrainyat-ratchet.test.mjs",
     "tests/unit/scenery-triage.test.mjs",
+    "// #11854 U3: Screen Arranger fields and bar select keep the 16 px iOS anti-zoom floor; CSS text scan, ~0.1 s.",
+    "tests/unit/screen-arranger-ios-zoom.test.mjs",
     "// #9337: overlay.html / controller.html load every global screen-arranger restoreFocus reads (Dom). VM, ~0.1 s.",
     "tests/unit/screen-arranger-pages.test.mjs",
     "tests/unit/screens-go-pin.test.mjs",
