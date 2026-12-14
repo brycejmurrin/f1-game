@@ -243,11 +243,11 @@ const I18n = (function () {
       if (!loaded || typeof loaded != "object" || Array.isArray(loaded)) throw new Error("bad locale shape"); // #11548
     } catch (e) {
       if (typeof Log !== "undefined") Log.warn("i18n", "locale fetch failed; falling back to English defaults", lang, e);
-      loaded = Object.create(null);
+      loaded = null;
     }
     if (gen !== loadGen) return;
-    // No strings: English text must not sit under lang=ar / dir=rtl (#11948 D2).
-    if (!Object.keys(loaded).length) { activeLang = "en"; setHtmlLang("en"); }
+    // No catalog: English text must not sit under lang=ar / dir=rtl (#11948 D2).
+    if (!loaded) { loaded = Object.create(null); activeLang = "en"; setHtmlLang("en"); }
     catalog = loaded;
     readyDone = true;
   }
