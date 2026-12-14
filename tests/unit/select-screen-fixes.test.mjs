@@ -246,6 +246,23 @@ test("M3: unstarring a circuit that is NOT active still filters as before", () =
   assert.deepEqual(h.tiles().map((r) => r.dataset.trackIdx), ["1"]);
 });
 
+test("Removing a favourite with F returns focus to a visible search match", () => {
+  const roster = [
+    { id: "spa", name: "Spa", country: "Belgium" },
+    { id: "monza", name: "Monza", country: "Italy" },
+    { id: "imola", name: "Imola", country: "Italy" },
+  ];
+  const h = boot({ favTracks: ["spa", "monza", "imola"], trackFilter: "fav" }, { roster, trackIdx: 1 });
+  const search = h.dom.byId("sel-track-search");
+  search.value = "italy";
+  search.oninput();
+  const imola = h.tiles()[2];
+  imola.focus();
+  h.dom.dispatch(imola, { type: "keydown", key: "f", bubbles: true });
+  assert.deepEqual(h.tiles().filter(r => !r.hidden).map(r => r.dataset.trackIdx), ["1"]);
+  assert.ok(h.dom.document.activeElement === h.tiles()[1], "focus should land on Monza, skipping hidden Spa");
+});
+
 test("circuit search resets on a menu-door reopen but survives returns and in-place rebuilds", () => {
   const h = boot({}, { trackIdx: 1 });
   const search = () => h.dom.byId("sel-track-search");
