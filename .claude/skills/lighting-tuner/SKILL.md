@@ -19,7 +19,7 @@ description: "Use when lighting looks wrong: night washed out or like day, dawn 
   LIGHTING TUNER (`reset()` in `js/lighting/profiles.js`) before measuring shipped presets.
 - `numLights` counts only `G.frame.lights`: read the other lamp fields (references/symptoms.md
   §lightState) before calling floodlights off.
-- COPY VALUES exports a `window.LightEdits` DELTA; `bake.mjs` is a FULL REPLACE: never feed it a
+- COPY VALUES exports a `window.LightEdits` DELTA; `node .claude/skills/lighting-tuner/scripts/bake.mjs` is a FULL REPLACE: never feed it a
   delta or a one-key object (references/bake.md).
 
 ## Workflow
@@ -48,7 +48,7 @@ description: "Use when lighting looks wrong: night washed out or like day, dawn 
    In the browser `lightTune()` PERSISTS to localStorage: RESET in the LIGHTING TUNER before measuring shipped presets.
 6. **Compare** `lightState()` before/after (it is the resolved snapshot after `applyRaceSettings`);
    don't guess from docs.
-7. **Ship**: `merge-proposals.mjs` with the `LightEdits` delta (`--check` first: its `diff` is the line count it
+7. **Ship**: `node .claude/skills/lighting-tuner/scripts/merge-proposals.mjs` with the `LightEdits` delta (`--check` first: its `diff` is the line count it
    would touch; a one-knob delta is a few lines, comments kept), or hand-edit the one row. Edit
    `applyRaceSettings` only for STRUCTURAL changes.
 8. **Verify** a `js/lighting/` or `presets.js` edit (the unit tests for presets and these scripts:

@@ -29,13 +29,13 @@ Lag is measured with this reference; fixes to the rig code live in skill f1-anim
 The rig follows the car only inside `render()` (the damp in `js/game.js` render, see `tests/specs/camera.spec.js`
 "snapCam() is REQUIRED"). `step(dt, n)` advances physics and never renders, so sampling after `step()` reads a frozen
 eye while the car drives away. Two routes that look cheap return garbage for that reason:
-- `apex-eval.mjs … --vm`: `step()` moves the car but `camState().eye` never changes (checked on spa
+- `node tools/shot/apex-eval.mjs … --vm`: `step()` moves the car but `camState().eye` never changes (checked on spa
   2026-12-14: same eye over 5 s while the car reached 22 m/s).
-- plain headless `apex-eval.mjs` (no `--vm`): rAF is frozen at 0 fps (motion-capture.md §Why naive motion
+- plain headless `node tools/shot/apex-eval.mjs` (no `--vm`): rAF is frozen at 0 fps (motion-capture.md §Why naive motion
   capture fails), so no frame renders between samples either.
 
 Measure across real rendered frames: a page whose rAF ticks (the live Chrome page, skill `mcp-probe`, or a
-`recordVideo` context like `motion-capture.mjs`). In it: `race()`, `go()`, `camera(<mode>)`, `snapCam()` once
+`recordVideo` context like `node tools/shot/motion-capture.mjs`). In it: `race()`, `go()`, `camera(<mode>)`, `snapCam()` once
 (the snapped chase eye ≈ 5.8 m, docs/DEBUG-HOOKS.md §snapCam), then `setInput({throttle:true})` and, from a
 `requestAnimationFrame` callback, record each frame the distance from `camState().eye` (an `[x,y,z]` array) to the
 car (`physState().px`/`pz`) next to `physState().speed`. Report p50/p95 of the excess over the snapped distance

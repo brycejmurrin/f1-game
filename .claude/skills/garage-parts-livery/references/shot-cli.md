@@ -1,6 +1,6 @@
 # Garage shot command contract
 
-**Use when:** running or reviewing a batch `garage-angles.mjs` capture.
+**Use when:** running or reviewing a batch `node tools/shot/garage-angles.mjs` capture.
 
 **Inputs:** team/design selection, view or station preset, output directory, and
 whether the run is a plan, capture, or comparison.

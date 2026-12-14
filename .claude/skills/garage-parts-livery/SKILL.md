@@ -12,16 +12,16 @@ Deep reference: `../../../docs/CAREER.md`. Live ERS values: `physState()` ([agen
 
 ## Who owns which shot
 
-This skill owns the GARAGE shots: `garage-angles.mjs` (batch, `--serve --watch`, `--pair`), its BEFORE pack,
+This skill owns the GARAGE shots: `node tools/shot/garage-angles.mjs` (batch, `--serve --watch`, `--pair`), its BEFORE pack,
 `spine-station.mjs` and `audit-parts.mjs`. Studio and car-only stills (`render-car.mjs`, `carshot.mjs`,
-`carview.html`, `shot.mjs`) belong to [playwright-probe car studio](../playwright-probe/references/car-studio.md).
+`carview.html`, `node tools/shot/shot.mjs`) belong to [playwright-probe car studio](../playwright-probe/references/car-studio.md).
 
 ## When NOT to Use
 
 - Pure driving feel → **tune-physics**. Career economy with no parts edit → **career-mode**.
 - Garage CSS or layout → **css-play** (one element) or **survey-ui-matrix** (every screen). Race-track rendering → **renderer-debug**.
 - Cache bump → `node tools/gen/gen-shell.mjs --check` ([shell/cache](../check-changes/references/bump.md)).
-- A live, by-hand look at the Garage/LIVERY screen (not a batch `garage-angles.mjs` run) → **mcp-probe** against
+- A live, by-hand look at the Garage/LIVERY screen (not a batch `node tools/shot/garage-angles.mjs` run) → **mcp-probe** against
   the local server: [`chrome.md`](../mcp-probe/references/chrome.md), and the click-timeout and soft-present-wait
   gotchas in [`traps-chrome.md`](../mcp-probe/references/traps-chrome.md).
 
@@ -65,5 +65,5 @@ only AFTER angles → [references/before-pack.md](references/before-pack.md).
 - Paint fields (fin/spine/cover/draft lockstep, `FINISH_SURFACE`, SIGNATURE / `FACTORY_PRESETS`) → [references/livery-fields.md](references/livery-fields.md).
 - Paint design loop (spine-station → lit garage-angles → `--serve --watch` → `--pair` → paint guards) → [references/design-loop.md](references/design-loop.md).
 - A PLACEMENT question (which surface answers it, what each is blind to) or the cover-design guards → [references/placement.md](references/placement.md).
-- Any `garage-angles.mjs` run beyond the lines above → [references/garage-angles.md](references/garage-angles.md); flag detail in [garage-angles-axes.md](references/garage-angles-axes.md); run contract in [shot-cli.md](references/shot-cli.md).
+- Any `node tools/shot/garage-angles.mjs` run beyond the lines above → [references/garage-angles.md](references/garage-angles.md); flag detail in [garage-angles-axes.md](references/garage-angles-axes.md); run contract in [shot-cli.md](references/shot-cli.md).
 - Finding a garage file (sheet, bay, camera, arrival, prebuild, mesh) → [references/where-things-live.md](references/where-things-live.md).

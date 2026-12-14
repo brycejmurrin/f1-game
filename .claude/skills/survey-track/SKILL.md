@@ -18,9 +18,9 @@ circuits run in parallel or the diagnosis would flood this context.
 
 - Probe flags are NOT findings until confirmed off lat 0: `⚠ STEP` / `groundCliffs` at lat 0 fall
   through the ribbon to `floorY` ([loop.md](references/loop.md) §2, "Artefacts").
-- `ground-profile.mjs` (this folder), `survey-track.mjs`, cloudBrowser and `tools/shot/` commands
-  without `--vm` boot Chromium: PARENT only. A numerical-only output does not make a tool
-  browser-free. The browser-free lateral probe is the `apex-eval.mjs --vm` `groundY` sweep
+- `node .claude/skills/survey-track/ground-profile.mjs`, `node tools/track/survey-track.mjs`, `tools/shot/` commands
+  without `--vm` and cloudBrowser boot Chromium: PARENT only. A numerical-only output does not make a tool
+  browser-free. The browser-free lateral probe is the `node tools/shot/apex-eval.mjs --vm` `groundY` sweep
   ([loop.md](references/loop.md) §2); its terrainY is not yet proven equal to the live one.
 - `scratch/` and `artifacts/` are gitignored and absent from the surveyor's worktree: pass the
   evidence packet and captures as ABSOLUTE main-checkout paths.
@@ -53,12 +53,12 @@ circuits run in parallel or the diagnosis would flood this context.
    into `scratch/survey-track/<id>/evidence.json` (`node tools/track/survey-packet.mjs <id> --init` scaffolds it;
    `--baseline` then fills the VM-measured baseline fields, about 5 s, no browser, and names the
    fields no CLI measures).
-5. Commit prerequisites (do not push). Then `survey-packet.mjs <id> --prompt --year <y> --goal "<…>"`
+5. Commit prerequisites (do not push). Then `node tools/track/survey-packet.mjs <id> --prompt --year <y> --goal "<…>"`
    prints the filled [delegation.md](references/delegation.md) prompt. Its `Start SHA` is HEAD, and it
    refuses uncommitted tracked changes; re-print after any later commit. Spawn one `track-surveyor`
    with it (it passes the packet and `scratch/captures/survey-track/<id>/` as absolute main-checkout
    paths). Surveyor: follow `.claude/agents/track-surveyor.md`; its steps are the contract, not restated here.
-6. Hand-back (below), then `survey-track.mjs <id> after` with the same framings, then
+6. Hand-back (below), then `node tools/track/survey-track.mjs <id> after` with the same framings, then
    [loop.md](references/loop.md) §6. Pick test groups with **check-changes**; commit, push, draft PR
    and CI watch go through **steward**.
 7. Update `docs/tracks/<id>.md` from the surveyor's report; publish evidence per
@@ -69,7 +69,7 @@ circuits run in parallel or the diagnosis would flood this context.
 The surveyor's edits are on its worktree branch, not in this checkout. Its report names the branch
 and path. Per surveyor, in turn, from the parent checkout:
 `node tools/track/merge-surveyor.mjs <id> <base> <surveyor-branch>` (`<base>` = the delegation
-prompt's `Start SHA`; `--dry-run` prints the plan). It runs the scope check (`surveyor-scope.mjs`),
+prompt's `Start SHA`; `--dry-run` prints the plan). It runs the scope check (`node tools/track/surveyor-scope.mjs`),
 `git merge --no-ff`, `verify-track <id>` and `git worktree remove`, stopping at the first red. A
 scope `REJECT` lists files outside the pair plus `scratch/`/`artifacts/`: reject them and say so
 (the edit hook cannot bind the circuit id).

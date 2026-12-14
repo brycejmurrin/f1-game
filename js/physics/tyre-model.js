@@ -656,6 +656,7 @@ const TyreModel = (function () {
   }
   function weatherGrip(tread, w) {
     const table = PhysicsConsts.WET_GRIP, t = Number.isInteger(tread) && tread >= 0 && tread <= 2 ? tread : 0;
+    if (w === 0) return table.dry[t];
     w = clamp(fin(w, 0), 0, 1);
     return w <= 0.5 ? table.dry[t] + (table.wet[t] - table.dry[t]) * w * 2 : table.wet[t] + (table.rain[t] - table.wet[t]) * (w - 0.5) * 2;
   }

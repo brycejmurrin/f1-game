@@ -706,9 +706,11 @@ function buildTTResults() {
   }
 
   const guestGhost = GhostShare.hasGuest();
+  let cardRival = null;
   if (guestGhost) {
     const guest = GhostShare.guest();
     const matches = G.records.matchesContext?.(guest.context);
+    if (matches !== false) cardRival = guest.ghost;
     const note = document.createElement("p");
     note.className = "res-row";
     note.textContent = GhostShare.contextNotice(matches ? G.records.key() : guest.context, G.records.key());
@@ -816,8 +818,8 @@ function buildTTResults() {
     const trackId = track.def.id, trackName = track.def.name;   // strings: the chip must not hold G.track
     const ghostChips = dep.ShareCardChips; if (ghostChips) ghostChips.append(els.resultsTable, "res-ghost-card", () => {
       const shareLap = dep.ShareCode; const lap = shareLap ? shareLap.encode("lap", { track: trackId, day: shareOpts.day, time: shareGhost.time }) : {};
-      return ShareCardData.fromGhost(shareGhost, guestGhost ? GhostShare.guest().ghost : null, { trackId,
-        trackName, day: shareOpts.day, link: lap.ok ? lap.url : null, rivalName: guestGhost ? tr("results.rival", null, "RIVAL") : "" });
+      return ShareCardData.fromGhost(shareGhost, cardRival, { trackId,
+        trackName, day: shareOpts.day, link: lap.ok ? lap.url : null, rivalName: cardRival ? tr("results.rival", null, "RIVAL") : "" });
     }, "lap-" + trackId);
     const encoded = GhostShare.encode(shareGhost, shareOpts);
     let fallbackBox = null;   // ONE box per sheet: each refused tap reuses it (it stacked a duplicate id)

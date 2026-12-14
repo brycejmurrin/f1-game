@@ -111,7 +111,12 @@ def browser_occupant(root, timeout=10):
 
 
 def is_browser_call(name, ti, root):
-    """True when the MCP call `name` with input `ti` (a dict, or None when unreadable) starts or drives a browser."""
+    """True when the MCP call `name` with input `ti` (a dict, or None when unreadable) starts or drives a browser.
+
+    Cursor cloud sends `MCP:<tool>` (not `mcp__playwright-official__…`). `MCP:browser_*` is a browser call.
+    An apex browser tool in that spelling is judged with the same input rules as `mcp__apex-tools__`."""
+    if name.startswith("MCP:") and name[4:].startswith("browser_"):
+        return True
     if BROWSER_SERVERS.match(name) or BROWSERSTACK.match(name):
         return True
     if name.startswith("mcp__js-debugger__"):
@@ -121,9 +126,12 @@ def is_browser_call(name, ti, root):
         if tool == "debugger_exception_log":
             return not isinstance(ti, dict) or str(ti.get("action") or "") != "read"
         return tool not in JS_DEBUGGER_TREE
-    if not name.startswith("mcp__apex-tools__"):
+    if name.startswith("mcp__apex-tools__"):
+        tool = name.rsplit("__", 1)[-1]
+    elif name.startswith("MCP:") and name[4:] in APEX_BROWSER:
+        tool = name[4:]
+    else:
         return False
-    tool = name.rsplit("__", 1)[-1]
     if tool not in APEX_BROWSER:
         return False
     if not isinstance(ti, dict):

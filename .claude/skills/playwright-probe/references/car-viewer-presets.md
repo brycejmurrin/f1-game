@@ -16,7 +16,7 @@ Ad-hoc: `--az=<deg> --el=<deg> --dist=<m>` (overrides `--views`).
 names. Repeatable customs: `--shot=label,az,el,dist` (keeps ONE Chromium).
 
 - `spine` — crown / crown-rear / flank-high / tail-high for cover/fin/stripe
-  checks (also `garage-angles.mjs --views=spine` for in-garage).
+  checks (also `node tools/shot/garage-angles.mjs --views=spine` for in-garage).
 - `wing` (alias `aero`) — behind / front / front-3-quarter. Clears the
   rear-wing endplate at every downforce level.
 - `engine` `brakes` `tyres` `ers` `gearbox` — close, part-focused (main +

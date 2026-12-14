@@ -6,7 +6,7 @@ each emitting line with its source; the fix stays yours.
 1. Find it: `node tools/track/float-audit.cjs <id> --why` names each unsupported cluster's emitting
    source line (reports a prop base > `THRESH` above ground that nothing beneath supports; the constants,
    `THRESH` among them, sit at the top of the tool, so a hover under `THRESH` reads clean). Buried/unsupported prims:
-   `ground-audit.cjs <id> --why`. A floater float-audit calls clean (a stand on a cantilever or a gap) shows only as
+   `node tools/track/ground-audit.cjs <id> --why`. A floater float-audit calls clean (a stand on a cantilever or a gap) shows only as
    ground-audit's `footprintSupport` advisory: `WARN <id> unsupportedFootprint <gap>m … @circuits/scenery/<id>.js:<line>`
    (the line may be a helper lambda: read its caller).
 2. Read the call in `js/circuits/scenery/<id>.js` (grep the helper name at that frac).
@@ -24,7 +24,7 @@ each emitting line with its source; the fix stays yours.
    grep `Eau Rouge / Raidillon climb is too steep`, then `forestRank` → `plantPine` → `crownClear`.
    Never reuse one ground sample across a wide span: Trap B in `docs/SCENERY-API.md` §Grounding.
 4. Done = SKILL.md "Grounded". If the cause is the helper itself (`js/track/scenery/*.js`), the fix hits
-   every circuit: run `float-audit.cjs --all` (it gates on its own baseline), `clip-audit.cjs --all --gate`,
-   `coplanar-audit.cjs --all --gate`, `ground-audit.cjs --all --gate`, plus `props-tris.cjs <id>` (no gate)
+   every circuit: run `node tools/track/float-audit.cjs --all` (it gates on its own baseline), `node tools/track/clip-audit.cjs --all --gate`,
+   `node tools/track/coplanar-audit.cjs --all --gate`, `node tools/track/ground-audit.cjs --all --gate`, plus `node tools/track/props-tris.cjs <id>` (no gate)
    on a dense circuit — each a background task (AGENTS.md rule 4) — and
    name the unrun ones in the PR (CI group `sweeps` runs the fleet).

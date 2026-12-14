@@ -22,7 +22,7 @@ The phone-landscape contract (the ONE layout per screen, the windows to test, th
   is the generic 844x390 iPhone cell (not his phone; every window: `tests/data/phone-windows.json`); his own are `bryce-standalone` (852x393,
   Home Screen app), `bryce-portrait` (393x852), `bryce-safari` and `bryce-safari-short` (`layout-audit --list` prints the exact names), which boot on his live export (`OWNER_PROFILES.live`
   in `tools/lib/bryce-phone.mjs`). The `ios-iphone-*` cells have his window sizes but boot fresh shipped settings, so they are not his cell. Name the `bryce-*` cells explicitly and run them first. `tests/data/settings-defaults-export.json`
-  is his legacy 2026-10-05 export (`hud-survey.mjs --settings`, `explorer.mjs --settings`); every other cell and
+  is his legacy 2026-10-05 export (`node tools/shot/hud-survey.mjs --settings`, `explorer.mjs --settings`); every other cell and
   menu-mock boot fresh shipped settings.
 - **Sizes are catalog names, scale is a percent.** `--scale=125`, not `1.25` (range: `tools/ui/ui-scale-axis.mjs`);
   viewports are `VIEWPORTS` names in `tools/ui/menu-screens.mjs` only. A free-form size needs a new `VIEWPORTS`

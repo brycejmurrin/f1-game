@@ -86,13 +86,13 @@ shift only, never the side flip: `groundPatch`, `waterField`, `frameAt`, `overhe
 ## Vertex budget — increment, not a ceiling
 
 Per-circuit prop size: `node tools/track/props-tris.cjs <id>` (`--all`); `tests/unit/props-tri-ratchet.test.mjs` fails both ways against `tools/track/props-tris-baseline.json` (SKILL.md
-"Grounded": raise with a reason, lower a STALE row). Also `verify-track.cjs <id>` before and after.
+"Grounded": raise with a reason, lower a STALE row). Also `node tools/track/verify-track.cjs <id>` before and after.
 `every(20)` for sparse features, `every(5)` only for hero sections; jitter
 with `hash()`; double-place at two distances instead of doubling density.
 
 ## Denser vegetation
 
-Levers in order (then `clip-audit.cjs <id> --why`, `props-tris.cjs <id>`):
+Levers in order (then `node tools/track/clip-audit.cjs <id> --why`, `node tools/track/props-tris.cjs <id>`):
 1. `forestEdge(s0, s1, side, gap, opts)` `opts.density` (its clamp and the
    staggered back row it adds when high: `forestEdgeNow` in `js/track/scenery/nature.js`) and `gap`; `opts.pineFrac`/`hMin`/`hMax` for the look.
 2. Deeper ranks: an `along()` loop that consults the circuit's own exclusion map before each tree (Spa's

@@ -40,7 +40,7 @@ Load from the SKILL.md index when the task needs this detail.
    node tools/track/import-circuit-path.mjs --source tests/data/f1-circuit-reference.geojson <id>:<id>
    ```
    Writing straight into the reference geojson is the only route for an OSM feature
-   (`refresh-f1-circuit-reference.mjs` is bacinger-only): the merge keeps the header and every other
+   (`node tools/track/refresh-f1-circuit-reference.mjs` is bacinger-only): the merge keeps the header and every other
    feature byte for byte, and the accuracy spec fails a circuit with no feature. Then add `<id>: "<id>"`
    to `OSM` in `tools/lib/circuit-features.cjs`. The accuracy gate for an OSM circuit is the stitch's
    `OK` line (stitched vs researched length, 2 % bar), not `--self-check`; record it in the def header.
@@ -90,7 +90,7 @@ Load from the SKILL.md index when the task needs this detail.
    - **The roster count is a forcing function, not a budget**: raise it in the commit that adds the circuit and say
      why. The shell row reads only `index.html`; `manifest.json`'s `description` ("a N-round season plus M classic
      circuits") moves too (`tests/unit/circuit-count-shell.test.mjs` pins both).
-   - **Baselines at EXACTLY the measured value** (`audit-circuit.cjs <id> --json`): a cap above the measurement fails
+   - **Baselines at EXACTLY the measured value** (`node tools/track/audit-circuit.cjs <id> --json`): a cap above the measurement fails
      as loudly as one below; an absent row is a cap of 0, so a clean circuit needs none (the checklist says `info`).
 
    Not on the checklist: the foundation case module (step 5), the `tools/track/osm-circuits.json` row for an OSM
@@ -114,7 +114,7 @@ Load from the SKILL.md index when the task needs this detail.
    node tools/shot/agent.mjs <id> track --what corners --vm    # also sectors (lengthM vs realLengthKm) | profile | all
    ```
    Then the visual check, main session only (in a subagent list it as not run, AGENTS.md rule 10):
-   `__apex.tracks()` lists the id; load and screenshot it (the `playwright-probe` skill's `shot.mjs`):
+   `__apex.tracks()` lists the id; load and screenshot it (the `playwright-probe` skill's `node tools/shot/shot.mjs`):
    ```js
    await __apex.race("<id>"); __apex.park(0.1);    // stationary at 10% lap; await race(): an un-awaited park() acts on the previous track
    __apex.orbit(0.1, 45, 15, 40);                  // inspect from all sides
@@ -141,11 +141,11 @@ Before an edit, read `docs/tracks/<id>.md` (and `docs/tracks/START-LINES.md`); a
 node tools/track/audit-circuit.cjs <id> --json   # ~30 s: verify, float, clip, coplanar, props, ground, groundAt; --checks <subset>
 ```
 To drill into one count, each check is its audit's own single-track mode (`verify-track`, `float-audit`, `clip-audit`,
-`coplanar-audit`, `props-tris`, `ground-audit` under `tools/track/`); the `audit-circuit.cjs` header maps check → command → baseline.
+`coplanar-audit`, `props-tris`, `ground-audit` under `tools/track/`); the `node tools/track/audit-circuit.cjs` header maps check → command → baseline.
 Green = each count equals its `"<id>"` row in `tools/track/{clip,coplanar,float}-baseline.json` (an absent float row = 0) and in `tests/data/scenery-audit-baseline.json` (groundAt: `tests/data/ground-fallback-baseline.json`); `props-tris-baseline.json` is a ratchet ceiling, so a lower measure is fine. Read the rows, never a number quoted in prose. Re-run after the edit;
 a geometry/scenery edit that moves a count means updating that baseline row to the measured value, in the same commit,
 and the merge gate builds `tools/shot/scenery-locations.json` from the merged circuits (step 2); nothing is committed for it.
-`import-circuit-path.mjs --self-check` can exit 1 on a known committed-path drift row (see `docs/archive/plans/skilltest-content-pipeline.md`); a FAIL row for the circuit you touched is yours.
+`node tools/track/import-circuit-path.mjs --self-check` can exit 1 on a known committed-path drift row (see `docs/archive/plans/skilltest-content-pipeline.md`); a FAIL row for the circuit you touched is yours.
 
 ## Adding a bridge or an elevation bump to an existing def
 

@@ -16,7 +16,7 @@ launch a browser (AGENTS.md rule 10, hook-enforced).
   `dbgCam` (`js/agent/apex-cam.js`) and throws the framed shot away. A chase eye hundreds of metres from the car means
   a missing `snapCam()`, not a short wait (cameras.md).
 - A still frame cannot show shimmer (headless rAF freezes at 0 fps), and a CPU chart cannot see
-  fill-bound work: use `motion-capture.mjs` (trust p90) or `profile.mjs --repeat 3`.
+  fill-bound work: use `node tools/shot/motion-capture.mjs` (trust p90) or `profile.mjs --repeat 3`.
 - Inside a tunnel bore use cam `eye` at a mid-bore frac, never `park` (recipes.md §Tunnel).
 - Before/after: `git stash apply <sha>`, never `pop` (commands.md §Before/after captures).
 - `browserType.launch: Executable doesn't exist`: `bash tools/env/install-browsers.sh` (what
@@ -52,7 +52,7 @@ routing prompts live in `tests/data/skill-routing/phone.json`.
 ## References
 
 - [references/commands.md](references/commands.md) — read when you need exact command lines:
-  the committed tools and their MCP wraps, `shot.mjs` flags and cams, the stash-based
+  the committed tools and their MCP wraps, `node tools/shot/shot.mjs` flags and cams, the stash-based
   before/after procedure, motion and profiling one-liners.
 - [references/recipes.md](references/recipes.md) — read when shooting UI/DOM screens, fanning
   out cameras, pinning a backend or fixing soft-present (`#game-soft`) / dead `DISPLAY`

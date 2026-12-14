@@ -34,7 +34,7 @@ with `previewCam(mode, frac)` (mode FIRST — it is validated first and the call
 silently returns `false` if the arguments are swapped) or a fork of
 `tools/shot/apex-capture.mjs`.
 
-To include one of them (e.g. **drift**), append it to the `CAMS` array in `apex-capture.mjs` (or
+To include one of them (e.g. **drift**), append it to the `CAMS` array in `node tools/shot/apex-capture.mjs` (or
 run a one-off):
 
 ```sh
@@ -42,7 +42,7 @@ node tools/shot/apex-eval.mjs monza "(a.park(<f>), a.camera('drift'), a.snapCam(
 # then screenshot the canvas, or duplicate the cameras fanout with CAMS.push('drift')
 ```
 
-For arbitrary lap fractions without forking, use `shot.mjs` with your `frac` arg
+For arbitrary lap fractions without forking, use `node tools/shot/shot.mjs` with your `frac` arg
 or a `previewCam` loop (the cameras reference, SKILL.md §References).
 
 ## Why one server + Chromium workers
@@ -84,7 +84,7 @@ helped asset fetch; they are not the current harness.
    __apex.park(0.12);   // stationary + frozen: the deterministic-shot hook
    __apex.snapCam();    // REQUIRED for park/chase — bypasses damping
    ```
-   **`shot.mjs` calls `snapCam()` automatically for `park` mode**; for `orbit` /
+   **`node tools/shot/shot.mjs` calls `snapCam()` automatically for `park` mode**; for `orbit` /
    `eye` / `cinematic` / `trackside` it sets `dbgCam` directly (no snapCam — and
    never call snapCam after orbit; see the cameras reference). Waiting longer is not a
    fix (the ease is slow and `freeze()` can hold it). Symptom: eye-to-car distance
@@ -106,7 +106,7 @@ helped asset fetch; they are not the current harness.
 
 - Pinning: `apex-eval` defaults to TLX (`--backend three|webgl2|webgpu`); `flicker-gate` defaults
   to GLX (`webgl2`; pass `--backend three` for TLX). A `GLX.*()` read under
-  the TLX default answers for TLX. `shot.mjs` takes `--backend three|webgl2|webgpu` (default three;
+  the TLX default answers for TLX. `node tools/shot/shot.mjs` takes `--backend three|webgl2|webgpu` (default three;
   a webgl2 boot on SwiftShader costs minutes, TLX under a minute); the `apex_eval` MCP wrap takes
   `backend`, `apex_capture {mode:"track_frame"}` takes none.
 - Soft present: WGX on SwiftShader needs `tools/gfx/gfx-probe.mjs` for the visible `#game`

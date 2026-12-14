@@ -61,7 +61,7 @@ node tools/track/scenery-triage.cjs <id>  # audit-circuit, then on a float/groun
 node tools/track/audit-circuit.cjs <id> --checks float,ground   # while iterating; drop --checks for the final verdict
 ```
 
-Grounded = `audit-circuit.cjs <id>` ends `= audit-circuit <id>: ok`. Its `WARN ground … footprint warnings N, unjudged
+Grounded = `node tools/track/audit-circuit.cjs <id>` ends `= audit-circuit <id>: ok`. Its `WARN ground … footprint warnings N, unjudged
 samples M (advisory)` line does not fail it (the header of `tools/track/audit-circuit.cjs` names each check's baseline).
 Props triangles (`tools/track/props-tris-baseline.json`, gated by `tests/unit/props-tri-ratchet.test.mjs`) fail both
 ways: past +0.5 % raise that circuit's row in a commit that says why; under 99 % (a float fix that drops a span) the
@@ -72,7 +72,7 @@ names the groups (`circuits`, plus `sweeps` for an engine edit).
 **Built on demand:** `tools/shot/scenery-locations.json` is gitignored (`ON_DEMAND_PATHS`, AGENTS.md rule 11): its
 reader rebuilds it, or run `node tools/gen/ensure-built.mjs --with tools/shot/scenery-locations.json`.
 
-Visual: **playwright-probe** `shot.mjs` (browser steps are parent-only, AGENTS.md rule 10).
+Visual: **playwright-probe** `node tools/shot/shot.mjs` (browser steps are parent-only, AGENTS.md rule 10).
 Picture-driven realism vs the real place → **survey-track**.
 
 ## Load on demand

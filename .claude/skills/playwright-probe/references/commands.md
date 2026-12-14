@@ -1,8 +1,8 @@
-# Playwright-probe commands — committed tools, `shot.mjs`, before/after, motion
+# Playwright-probe commands — committed tools, `node tools/shot/shot.mjs`, before/after, motion
 
 ## Contents
 - Committed tools (use these first)
-- Single framed screenshot (`shot.mjs`)
+- Single framed screenshot (`node tools/shot/shot.mjs`)
 - Before/after captures
 - Motion and profiling
 
@@ -35,7 +35,7 @@ node tools/shot/apex-capture.mjs tracks  [outdir] [id ...]
 node tools/shot/backend-compare.mjs monaco 0.47 eye --backends webgl2,three --out artifacts/cmp/before --label tunnel-mid
 ```
 
-## Single framed screenshot (`shot.mjs`)
+## Single framed screenshot (`node tools/shot/shot.mjs`)
 
 ```sh
 node tools/shot/shot.mjs <trackId> <frac> [cam] [out.png|out.jpg] \

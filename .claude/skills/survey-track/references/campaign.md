@@ -32,7 +32,7 @@ In a worker, asking is `needs-decision` plus one comment with your pick (skill `
    owner handles each shared engine or asset change before dependent edits.
 5. Integrate edits and record measured geometry/asset costs. Finish all source
    edits before parent-owned matched after captures and targeted verification.
-   Captures: `survey-track.mjs` before/after; bespoke frames via playwright-probe.
+   Captures: `node tools/track/survey-track.mjs` before/after; bespoke frames via playwright-probe.
    AGENTS.md rules 4-5 apply.
    Parallel agents can research or use genuinely separate worktrees meanwhile.
 6. Pick the test groups with [check-changes](../../check-changes/SKILL.md); the

@@ -7,7 +7,7 @@ Track-free look at just the car. Two front-ends over the same page:
   under `scratch/renders/cars/<team>/`.
 
 Real `GLX` + `Car3D.build` + `LiveryTex`. Prefer this for car-only checks;
-cockpit/hood on a circuit → **playwright-probe** `shot.mjs`.
+cockpit/hood on a circuit → **playwright-probe** `node tools/shot/shot.mjs`.
 
 ## Prereq
 
@@ -23,7 +23,7 @@ node tools/car/render-car.mjs --team=redbull --preset=spine
 ```
 
 `--preset=spine` / `--shot=label,az,el,dist` (repeatable) keep ONE Chromium for
-many angles. Garage multi-angle batch shots (`garage-angles.mjs`, `--serve`, BEFORE pack) → **garage-parts-livery** `references/garage-angles.md`.
+many angles. Garage multi-angle batch shots (`node tools/shot/garage-angles.mjs`, `--serve`, BEFORE pack) → **garage-parts-livery** `references/garage-angles.md`.
 Batch audits: `tools/car/audit-parts.mjs` →
 `scratch/renders/parts/<category>/`; `tools/car/render-car.mjs --preset=wing` →
 `scratch/renders/aero/`.

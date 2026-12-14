@@ -34,9 +34,9 @@ driving policy → [references/surface.md](references/surface.md).
    stale `render({what:"view"})` under headless are quiet exceptions: stage first.
 
 **Entry routes** (cost differs — details in surface.md): CLI VM or browser boot,
-`apex-eval.mjs` multi-call one boot, or live `page.evaluate` after staging
+`node tools/shot/apex-eval.mjs` multi-call one boot, or live `page.evaluate` after staging
 (`race` → `go` → `jump` + frames). Browser boots are serialized by AGENTS.md rules 5 and 10; use the Node VM for numeric batches.
-In a subagent the VM routes run (`agent.mjs … --vm`, `apex-eval.mjs … --vm`, `apex_eval {vm:true}`, `apex_agent {vm:true}`);
+In a subagent the VM routes run (`node tools/shot/agent.mjs … --vm`, `node tools/shot/apex-eval.mjs … --vm`, `apex_eval {vm:true}`, `apex_agent {vm:true}`);
 a browser form is refused (`launchChromium` throws under `APEX_SUBAGENT`; mcp-browser-guard refuses
 `apex_agent` without `vm:true` and `apex_eval` without `vm:true`). No VM route for it: a `scratch/`
 `createGame` script (track-geometry.md §Whole-lap recipe) or report the probe unverified.

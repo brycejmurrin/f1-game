@@ -118,8 +118,8 @@ atlas crop flatters a graphic that a race camera renders as forty pixels of
 mud** — `carbon` and `bigmark` both passed every test and every atlas review,
 and neither existed at racing distance.
 
-Racing distance is `shot.mjs --team`. The garage's own read is
-`garage-angles.mjs`, whose presets frame the WHOLE car (SIDE sits at 11.2 m), so
+Racing distance is `node tools/shot/shot.mjs --team`. The garage's own read is
+`node tools/shot/garage-angles.mjs`, whose presets frame the WHOLE car (SIDE sits at 11.2 m), so
 a flank mark arrives forty pixels wide unless you pass `--zoom`/`--pan`. Those
 are counted clicks on the shipped `#cs-view-in` / `#cs-pan-*` controls, applied
 AFTER the preset because `setSetupView` is absolute and drops both the stored
@@ -224,7 +224,7 @@ and only foreshortening / lighting / racing distance need `tools/shot/garage-ang
 (every camera number is a LIST with ranges — `--az=50deg..130deg:9 --target=crown
 --lamp=off,side` — and `--oracle` records per shot how much of the flank mark the
 car hides at that camera; `--plan` warns when a design flag cannot paint) or
-`shot.mjs --team`. Placement/fin gates live in `fin-design.test.mjs`; cover-legibility
+`node tools/shot/shot.mjs --team`. Placement/fin gates live in `fin-design.test.mjs`; cover-legibility
 and livery-contrast are separate unit suites — a green fin-design is not proof
 those two are green.
 

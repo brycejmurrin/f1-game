@@ -265,7 +265,7 @@ built to be driven by its own error messages.
 
 ## Lifecycle/tool receipts
 
-`agent.mjs --seed <uint32>` applies its seed before race staging on both the browser and `--vm` routes.
+`node tools/shot/agent.mjs --seed <uint32>` applies its seed before race staging on both the browser and `--vm` routes.
 Keep the actual seed and staged state identical in serialized
 A/B comparisons. The VM `resourceSnapshot()` reports closed/timers/rafFrames/
 rejectionListeners; close in `finally` and compare resource ownership after
