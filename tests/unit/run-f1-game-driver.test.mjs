@@ -6,18 +6,15 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { ROOT } from "../helpers/root.mjs";
-import { cleanEnv } from "../helpers/clean-env.mjs";
+import { nodeRun } from "../helpers/node-run.mjs";
 import { parseFlags, matchLabel, expandRecipe, COMMANDS, HELP, RECIPE_NAME } from "../../.claude/skills/run-f1-game/driver-lib.mjs";
 
 const SKILL = path.join(ROOT, ".claude/skills/run-f1-game");
 const DRIVER = path.join(SKILL, "driver.mjs");
-const run = (args, env = {}) => spawnSync(process.execPath, [DRIVER, ...args], {
-  input: "", encoding: "utf8", timeout: 20000, env: cleanEnv({ APEX_SUBAGENT: "", ...env }),
-});
+const run = (args, env = {}) => nodeRun(DRIVER, args, { APEX_SUBAGENT: "", ...env }, { input: "", timeout: 20000 });
 
 test("defaults: Bryce's phone window, his profile, TLX forced to GL", () => {
   const o = parseFlags([]);
