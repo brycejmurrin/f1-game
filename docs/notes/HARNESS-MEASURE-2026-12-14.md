@@ -1,6 +1,6 @@
 # Harness measurements for the divergence plan, ranks 1 and 2 (2026-12-14)
 
-Summary: rank 1 of `HARNESS-SKILL-DIVERGENCE-2026-12-14.md` §4 could not be measured live on 2026-12-14: both Cursor accounts refused the launch on balance and no Codex host is reachable from a Claude cloud session. One stored Cursor transcript was read instead; it does not settle the double-hook question. Rank 2 waits for a Codex skill list from Bryce.
+Summary: rank 1 of `HARNESS-SKILL-DIVERGENCE-2026-12-14.md` §4 could not be measured live on 2026-12-14: both Cursor accounts refused the launch on balance and no Codex host is reachable from a Claude cloud session. One stored Cursor transcript was read instead; it does not settle the double-hook question. The Codex reading and rank 2 moved to #12038.
 
 Kind: measurement · Re-measure-by: 2027-01-31
 
@@ -51,11 +51,16 @@ this PR):
 
 **Blocked: no route.** `dispatcher/references/other-hosts.md` §Launch: Bryce starts every Codex cloud task; no
 session tool launches one, `apex_harness_control` has no Codex provider, and no `codex` CLI or OpenAI key is in this
-container. Asked Bryce on PR #12032 (`needs-decision`) to paste the skill list a Codex session shows: whether each
-entry has a description or a name only, and how many of the 40 appear.
+container. Bryce, ~12:55 PM PT (relayed by the orchestrator): "Just create a git issue and I'll have a codex session
+pick it up". The Codex reading moved to issue #12038.
 
 ## Rank 2 decision
 
-Not started, per the brief: rank 2 (`features.omit_skill_descriptions = false` in `.codex/config.toml` and a
-`gen-codex-skill-policy.mjs` generator for `agents/openai.yaml`) runs only if 1b shows names only. It resumes on
-Bryce's paste.
+Moved to #12038 with the reading: rank 2 (`features.omit_skill_descriptions = false` in `.codex/config.toml` and a
+`gen-codex-skill-policy.mjs` generator for `agents/openai.yaml`) runs only if the Codex session's own list shows names
+only. Nothing of rank 2 is built here.
+
+## Re-run
+
+The Cursor probe (1a) re-runs when a Cursor key has balance again: on 2026-12-14 both keys (accounts a and b) returned
+`usage_limit_exceeded`.
