@@ -709,7 +709,7 @@
         [0.18, 0.282, -1], [0.18, 0.34, 1],
         [0.55, 0.9, -1], [0.55, 0.850, 1],
       ]) {
-        if (s1 > s0) forestEdge(s0, s1, side, 14, { density: 0.64, hMin: 11, hMax: 20, pineFrac: 0.05, col: CYP, col2: LEAF_D });
+        forestEdge(s0, s1, side, 14, { density: 0.64, hMin: 11, hMax: 20, pineFrac: 0.05, col: CYP, col2: LEAF_D });
       }
       // Far Arrabbiata belt — beyond the orbit eye (~30 m lat), cypress-dark.
       forestEdge(0.56, 0.68, 1, 58, { density: 0.22, hMin: 15, hMax: 24, pineFrac: 0.05, col: CYP_D, col2: LEAF_D });
