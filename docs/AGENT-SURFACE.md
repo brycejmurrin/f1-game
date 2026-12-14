@@ -233,6 +233,7 @@ apex-tools HTTP `3713` (`127.0.0.1` only). Design / refuses:
 | One circuit build | `node tools/track/verify-track.cjs <id>` / skill **agent-view** | a browser group |
 | Live working-tree canvas | skill **mcp-probe** (`chrome_*`) | apex-tools (no `--url`) |
 | Live `version.json` / Pages | **deploy-research** (host fetch / WebFetch / hosted TinyFish) | `mcp-probe`, curl github.io, any in-container proxy |
+| Play it like a player (menus → race → drive → results, Bryce's phone profile) | skill **run-f1-game** (`driver.mjs` REPL + `recipes/`) | `hold ArrowUp` key driving (sim time drops headless) |
 | Batch screenshots | skill **playwright-probe** (`shot.mjs` / `apex-capture`) | Chrome MCP while Playwright runs |
 | Multi-angle car / garage (ONE Chromium) | `garage-angles-fetch.mjs` (BEFORE pack) · `render-car.mjs --preset=spine` / `--shot=` · `garage-angles.mjs` AFTER only | N× recapturing the 11-team garage grid; Car shot / `carview.html` |
 | Garage capture matrix preflight | `apex_garage_plan` with explicit shot/time limits; capture only through the parent-owned garage workflow | planning as rendered evidence |
