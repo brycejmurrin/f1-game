@@ -178,7 +178,9 @@ function fakeSession() {
       handlers.get(type).push(fn);
       return this;
     },
-    sendEvent(t, d) { sent.push({ t, d }); return true; },
+    // Like NetSession.sendEvent: a pre-serialised dataJson is what goes on the wire, so record that; `arg` keeps
+    // the object the caller passed (#11875 m2 pins it is not a per-receiver copy).
+    sendEvent(t, d, json) { sent.push({ t, d: typeof json === "string" ? JSON.parse(json) : d, arg: d }); return true; },
     sendState() { return true; },
     pump() { return true; },
     alive: () => true,
@@ -1200,6 +1202,11 @@ test("strategy events require this race epoch and the sender's own car", () => {
   a.deliver(NetPlay.EV.STRATEGY,data);
   assert.equal(G.cars[1].tyreWear,.7);
   assert.equal(b.sent.filter(e=>e.t===NetPlay.EV.STRATEGY).at(-1).d.epoch,"peer-b");
+  // #11875 m2: the epoch is spliced into the JSON; the object handed over is shared, not a per-receiver copy.
+  const relayed = [a, b].map(s => s.sent.filter(e => e.t === NetPlay.EV.STRATEGY).at(-1));
+  assert.equal(relayed[0].arg, relayed[1].arg, "one payload object for every receiver");
+  assert.equal(relayed[0].arg.epoch, undefined, "no receiver's epoch is written into the shared object");
+  assert.equal(relayed[0].d.epoch, "peer-a");
   a.deliver(NetPlay.EV.STRATEGY,{...data,wire:2});
   assert.equal(G.cars[2].tyreWear,undefined,"a guest cannot change another guest's tyres");
   a.deliver(NetPlay.EV.STRATEGY,{...data,wire:0});
@@ -1220,7 +1227,7 @@ test("host AI strategy crosses real sessions with human state and survives host 
   const sent = [], guestSent = [];
   for (const [session, events] of [[hs, sent], [gs, guestSent]]) {
     const send = session.sendEvent.bind(session);
-    session.sendEvent = (t, d) => { events.push({ t, d }); return send(t, d); };
+    session.sendEvent = (t, d, json) => { events.push({ t, d: typeof json === "string" ? JSON.parse(json) : d }); return send(t, d, json); };
   }
   const hn = netOf(host), gn = netOf(guest);
   hn.start({ role: "host", session: hs }); gn.start({ role: "guest", session: gs });
