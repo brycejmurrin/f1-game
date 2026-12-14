@@ -50,6 +50,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../lib/is-main.mjs";
 import { escapeHtml } from "../lib/screenshot-gallery.cjs";
+import { themeTag } from "./theme-axis.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export const DEFAULT_OUT = "artifacts/ui-reach";
@@ -244,7 +245,8 @@ export function loadInput(inPath) {
   if (Array.isArray(cells)) {
     return cells.filter((r) => r.dom && !r.skipped && fs.existsSync(path.join(dir, r.dom)))
       .map((r) => fromDomDump(readJson(path.join(dir, r.dom)),
-        { screen: r.screen, viewport: r.viewport, tapFloor: r.tapFloor, smallTaps: r.smallTaps ? r.smallTaps.length : null }));
+        { screen: r.screen, viewport: r.viewport && r.viewport + themeTag(r.theme),
+          tapFloor: r.tapFloor, smallTaps: r.smallTaps ? r.smallTaps.length : null }));
   }
   if (Array.isArray(data.controls)) return [fromInspection(data)];
   if (Array.isArray(data.records)) {
@@ -338,7 +340,7 @@ export function run(argv, log = console.log) {
   fs.writeFileSync(path.join(out, "reach.md"), renderMarkdown(results, o.viewport));
   if (o.svg) {
     fs.mkdirSync(path.join(out, "svg"), { recursive: true });
-    for (const r of results) fs.writeFileSync(path.join(out, "svg", `${r.screen.replace(/[^\w.-]/g, "_")}__${r.viewport.replace(/[^\w.@-]/g, "_")}.svg`), renderSvg(r));
+    for (const r of results) fs.writeFileSync(path.join(out, "svg", `${r.screen.replace(/[^\w.-]/g, "_")}__${r.viewport.replace(/[^\w.@~-]/g, "_")}.svg`), renderSvg(r));
   }
   if (o.json) log(JSON.stringify(report));
   else log(`${results.length} screens scored, ${results.filter((r) => r.verdict !== "good").length} not good, ` +
