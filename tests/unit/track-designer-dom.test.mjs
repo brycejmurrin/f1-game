@@ -887,7 +887,7 @@ test("CHECKS is not a live region; count changes are announced once; an unbuilda
 test("IMPORT caps the file size; a malformed link or code is a message, never a throw", async () => {
   const b = bootScreen();
   openGreen(b);
-  assert.equal(await b.D.importFile({ size: 1 << 20, text: async () => { throw new Error("must not read"); } }), false);
+  assert.equal(await b.D.importFile({ size: 2 << 20, text: async () => { throw new Error("must not read"); } }), false);   // past the library cap (#11791 A3)
   assert.match(msgText(b), /too big/);
   assert.equal(await b.D.loadFrom("https://x.example/#track=%E0%A4%A"), false);
   assert.ok(msgText(b).length > 0, "a message, not silence");
@@ -2826,8 +2826,7 @@ test("every action that starts a new loop clears the old loop's zones, bridges, 
   b.D.load(stale(), "import");
   assert.equal(b.D.freehand(path), true); clean("DRAW");
   b.D.load(stale(), "import");
-  assert.equal(await b.D.designed("FAST", 4242), true);
-  b.D.load(stale(), "import");   // the cards survive a load; USE swaps only the loop
+  assert.equal(await b.D.designed("FAST", 4242), true);   // the cards are this design's: a load drops them (#11791 A2)
   assert.equal(b.D.useCandidate(0), true); clean("USE");
   b.D.load(stale(), "import");
   assert.equal(b.D.startFrom("monza"), true); clean("START FROM");
@@ -2946,6 +2945,45 @@ test("dragging an interior elevation grip keeps both ends of the selected span",
   const h = b.D.state().design.heights;
   assert.ok(h[5] > 0); assert.equal(h[2], h[5]); assert.equal(h[8], h[5]); assert.equal(h[1], 0);
   b.D.close();
+});
+
+// #11791 A2: load() kept the previous design's DESIGNED cards, so USE put the old loop on the new design.
+test("load() drops the DESIGNED cards: USE cannot put the old loop on the newly loaded design (#11791 A2)", async () => {
+  const b = bootScreen();
+  openGreen(b);
+  const other = plain(b.D.state().design);
+  assert.equal(await b.D.designed("FAST", 21), true);
+  assert.equal(b.D.state().candidates.length, 4);
+  const grid = walk(panes(b)[0]).filter((e) => e.classList.contains("td-grid"))[1];
+  b.D.load(Object.assign(other, { name: "Other" }));
+  assert.equal(b.D.state().candidates.length, 0, "the cards belong to the design they came from");
+  assert.equal(grid.hidden, true); assert.equal(grid.children.length, 0, "no stale cards on screen");
+  assert.ok(chipsIn(panes(b)[0], "FAST").every((c) => c.getAttribute("aria-pressed") === "false"));
+  assert.equal(b.D.useCandidate(0), false, "USE has nothing to commit");
+  assert.equal(b.D.state().design.name, "Other");
+  // A run still in flight is dropped too, not delivered onto the loaded design.
+  const run = b.D.designed("FAST", 21);
+  b.D.load(other);
+  assert.equal(await run, false);
+  assert.equal(b.D.state().candidates.length, 0);
+});
+
+// #11791 A3: an EXPORT ALL library past one circuit's 64 KB cap opens the library review on IMPORT and paste.
+test("an EXPORT ALL library over 64 KB opens the library review on the IMPORT file and paste routes (#11791 A3)", async () => {
+  const b = bootScreen(); openGreen(b);
+  const draft = plain(b.D.state().design);
+  const text = JSON.stringify({ format: b.C.COLLECTION_FORMAT, v: 1, items: [draft] }, null, 2).replace('"v": 1,', '"v": 1,' + " ".repeat(70 * 1024));
+  assert.ok(text.length > 64 * 1024, text.length + " chars");
+  assert.equal(await b.D.importFile({ size: text.length, text: async () => text }), true);
+  assert.match(msgText(b), /Review 1 additions.*Nothing imported yet/);
+  assert.equal(b.C.list().length, 0, "a review, not an import");
+  b.D.cancelLibraryImport(false);
+  assert.equal(await b.D.loadFrom(text), true, "the paste route takes the same door");
+  assert.match(msgText(b), /Review 1 additions/);
+  // A single circuit past 64 KB is still refused before JSON.parse names it a circuit.
+  const fat = JSON.stringify({ design: draft }).replace("{", "{" + " ".repeat(70 * 1024));
+  assert.equal(await b.D.loadFrom(fat), false);
+  assert.equal(msgText(b), "That is too big to be an Apex 26 circuit (64 KB max)");
 });
 
 test("save after undo and redo replaces the current library record without duplicating", () => {

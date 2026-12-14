@@ -50,6 +50,13 @@ test("XROpts defaults: xr off, xrBackend webgl2", () => {
   assert.equal(ctx.XROpts.xrBackend(), "webgl2");
 });
 
+test("XROpts runtime surface: readers and onCaps; setters, initUI and capsVr sit under _test (#11790 B3)", () => {
+  const { ctx } = bootOpts({});
+  assert.deepEqual(Object.keys(ctx.XROpts).sort(), ["_test", "onCaps", "xr", "xrBackend", "xrInput"]);
+  assert.deepEqual(Object.keys(ctx.XROpts._test).sort(), ["capsVr", "initUI", "setXr", "setXrBackend", "setXrInput"]);
+  assert.ok(Object.isFrozen(ctx.XROpts) && Object.isFrozen(ctx.XROpts._test));
+});
+
 test("XROpts garbage values fall back to defaults", () => {
   const { ctx } = bootOpts({ "apex26.xr": "yes", "apex26.xrBackend": "vulkan" });
   assert.equal(ctx.XROpts.xr(), false);
@@ -58,8 +65,8 @@ test("XROpts garbage values fall back to defaults", () => {
 
 test("XROpts keys use the apex26. prefix", () => {
   const { ctx, ls } = bootOpts({});
-  ctx.XROpts.setXr(true);
-  ctx.XROpts.setXrBackend("webgpu");
+  ctx.XROpts._test.setXr(true);
+  ctx.XROpts._test.setXrBackend("webgpu");
   assert.equal(ls.getItem("apex26.xr"), "1");
   assert.equal(ls.getItem("apex26.xrBackend"), "webgpu");
   assert.equal(ls.getItem("apex26.gfxBackend"), null, "must not write gfxBackend");
@@ -167,7 +174,7 @@ test("VR driving input applies live and releases only XR-owned samples", () => {
   const h = bootOpts({}), releases = [];
   h.ctx.Input = { remoteLost: (source) => releases.push(source) };
   assert.equal(h.ctx.XROpts.xrInput(), "controllers");
-  assert.equal(h.ctx.XROpts.setXrInput("existing"), "existing");
+  assert.equal(h.ctx.XROpts._test.setXrInput("existing"), "existing");
   assert.equal(h.ls.getItem("apex26.xrInput"), "existing");
   assert.deepEqual(releases, ["xr"]);
   h.ctx.GameStore.store.rawSet("xrInput", "controllers");
