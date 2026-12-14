@@ -87,6 +87,13 @@ The portable manifest uses a single starter prompt. The generated Codex manifest
 
 The pull command accepts earlier single-string prompts and new one-element arrays. Resolve a conflict manually if the two installed manifests contain different edits to the same field or if the Codex prompt list cannot be represented as one string.
 
+## 0.10.1 on-demand bus review
+
+See [bus check](skills/f1-agent-coordination/references/codex-routines.md#bus-check)
+for the read-only GitHub fallback. The full Codex package includes it. Portable
+game exports omit coordination. The check never writes a checkpoint or starts
+a listener.
+
 ## 0.10.0 release check
 
 From the extracted full build run `node tests/release.mjs` with Python 3 and

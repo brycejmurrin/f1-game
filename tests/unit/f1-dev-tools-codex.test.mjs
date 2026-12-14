@@ -472,3 +472,45 @@ test("release gate rejects partial coverage, manual exposure, hidden description
   fs.appendFileSync(path.join(copy, "skills", "f1-code-nav", "SKILL.md"), "x".repeat(38001));
   assert.deepEqual(assess(rows, copy).failures, ["skill budget"]);
 });
+
+test("bus review preserves notices, reports, uncertain headers and exact thread routing across pages", async () => {
+  const { checkBus } = await import(pathToFileURL(path.join(out, "scripts", "bus-check.mjs")).href);
+  const url = "https://github.com/brycejmurrin/f1-game/issues/8679";
+  const issue = { html_url: url, state: "open", comments: 106, updated_at: "2026-12-14T20:22:32Z" };
+  const message = (to, kind, body) => ["```bus", "FROM: claude (orchestrator)", "TO:   " + to,
+    "KIND: " + kind, "RE: survey", "```", body].join("\r\n");
+  const rows = Array.from({ length: issue.comments }, (_, i) => ({
+    id: 1001 + i, html_url: url + "#issuecomment-" + (1001 + i), body: message("claude", "ACK", "ok"),
+  }));
+  rows[99].body = message("all", "NOTICE", "private text\n".repeat(600));
+  rows[100].body = message("codex", "REPORT", "ACK-ID: 1100\nmessage");
+  rows[101].body = message("codex:one", "ASK", "quoted\nACK-ID: 1100");
+  rows[102].body = message("codex:two", "HANDOFF", "other thread");
+  rows[103].body = "unknown message";
+  rows[104].body = message("all", "NOTICE", message("grok", "ACK", "nested"));
+  const read = route => {
+    const n = Number(new URL(route, "https://api.github.com").searchParams.get("page"));
+    return n ? rows.slice((n - 1) * 100, n * 100) : issue;
+  };
+  const options = { after: 1099, thread: "codex:one", read };
+  const result = checkBus(options);
+  assert.deepEqual(result.review.map(x => [x.id, x.kind, x.claimsAckOf]), [
+    [1100, "NOTICE", undefined], [1101, "REPORT", 1100], [1102, "ASK", undefined],
+    [1104, "UNPARSED", undefined], [1105, "UNPARSED", undefined],
+  ]);
+  assert.deepEqual(Object.keys(result.review[0]).sort(), ["id", "kind", "to", "url"]);
+  assert.equal(result.latestObserved, 1106);
+  assert.equal(checkBus({ read, after: 1106 }).newer, 0);
+  assert.equal(checkBus({ read, after: 1102 }).review[0].id, 1103);
+  assert.throws(() => checkBus({ ...options, after: 900 }));
+  assert.throws(() => checkBus({ ...options, thread: "grok:DAD" }));
+  let calls = 0;
+  assert.throws(() => checkBus({ ...options, read(route) {
+    const value = read(route);
+    return value === issue && ++calls > 1 ? { ...issue, updated_at: "changed" } : value;
+  } }));
+  rows[100].id = rows[99].id;
+  assert.throws(() => checkBus(options));
+  rows.pop();
+  assert.throws(() => checkBus(options));
+});

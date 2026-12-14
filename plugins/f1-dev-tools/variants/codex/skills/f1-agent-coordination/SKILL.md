@@ -1,9 +1,11 @@
 ---
 name: f1-agent-coordination
-description: "Use when delegating Apex 26 tasks."
+description: "Use when delegating or reading the F1 bus."
 ---
 
 # F1 agent coordination
+
+For a bus check follow [parent routines](references/codex-routines.md) §Bus check. Review skipped headers and long notices before advancing. A check authorizes no reply, claim or wake.
 
 Route findings to [review](../f1-pr-review/SKILL.md), one PR to [steward](../f1-pr-steward/SKILL.md), LIGHT/FULL, waves and parent Goals to [orchestrator](../f1-orchestrator/SKILL.md). Check [host](references/host-selection.md) and follow [delegation, launch and pool rules](references/codex-workflows.md).
 
