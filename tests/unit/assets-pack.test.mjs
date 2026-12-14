@@ -2291,6 +2291,33 @@ test("a stalled manifest fetch or JSON body releases its memo and permits a fres
   }
 });
 
+test("a pending indexed model cannot start a fallback transfer after unload or a browser bake", async () => {
+  for (const replace of ["adopt", "unload"]) {
+    const clock = assetRequestClock(), stalled = deferredAssetDownload();
+    const manifest = { models: { box: { file: "box.bin", md5: "a".repeat(32) } } };
+    let transfers = 0;
+    const assets = assetLoader({ ...clock, AbortController, fetch: async (url) => {
+      if (url.endsWith("manifest.json")) return { ok: true, json: async () => manifest };
+      transfers++;
+      const body = transfers === 1 ? stalled.promise : MODEL_V2();
+      return { ok: true, arrayBuffer: async () => body };
+    } });
+    assets.init({ createTextureArray: () => ({}), setMaterialMaps() {} });
+    await assets.manifest(); // remember the model hash for speculative loading
+    const prior = assets.model("box");
+    await new Promise(setImmediate);
+    assert.equal(transfers, 1);
+    if (replace === "unload") assets.unload();
+    else assets.adopt(2, [{}], null, [1]);
+    const next = assets.model("box");
+    assert.notEqual(next, prior, replace + " drops the obsolete transfer memo immediately");
+    assert.equal(await prior, null);
+    assert.ok(await next);
+    assert.equal(transfers, 2, replace + " only the new owner can start a second transfer");
+    assert.equal(clock.pending(), 0);
+  }
+});
+
 test("unload cancels request ownership without clearing a newer model memo or accepting late bytes", async () => {
   const clock = assetRequestClock(), old = deferredAssetDownload(), fresh = deferredAssetDownload();
   let transfers = 0, oldSignal;
