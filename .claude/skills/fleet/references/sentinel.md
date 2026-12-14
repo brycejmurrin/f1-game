@@ -32,7 +32,9 @@ inside the orchestrator's turn is agent `sentinel-pass` (when to pick which: ski
 
 ## Report lines
 
-One line per actionable event, sent to the session `node tools/ci/brief.mjs send orchestrator` resolves. Silence for a
+One line per actionable event, sent to the session `node tools/ci/brief.mjs send orchestrator` resolves (an `ORCH
+<id>` message re-points it; an inactive-session error: dispatcher
+[`rotation.md`](../../dispatcher/references/rotation.md) §Orchestrator rotation step 1, Stale target). Silence for a
 green check, a queued or running run, a subscription confirmation, or a `land.yml` label.
 
 | Event | Line |

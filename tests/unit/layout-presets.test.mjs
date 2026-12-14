@@ -259,3 +259,11 @@ test("lazy: LAZY_UI_PRESETS, no <script> tag, loaded by SettingsNav on APPEARANC
   const full = new Set(MANIFEST.FULL);
   assert.deepEqual(MANIFEST.LAZY_UI_PRESETS.filter((f) => full.has(f)), [], "lazy, never eager");
 });
+
+test("quali regions: one map, the five q- parts in order (#11888 B2)", () => {
+  const screens = vm.runInNewContext(read("js/ui/screen-regions.js"), { window: {} }, { filename: absSrc("js/ui/screen-regions.js") });
+  const r = screens.quali.regions;
+  assert.deepEqual(Object.keys(r).filter((k) => !["heading", "content", "actions"].includes(k)), ["table", "back", "drive", "sim", "go"]);
+  assert.deepEqual(plain(r.go), { selector: "#q-go", label: "To the grid" });
+  assert.equal((read("js/ui/screen-regions.js").match(/screens\.quali\.regions/g) || []).length, 0, "no second assign");
+});

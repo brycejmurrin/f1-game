@@ -101,6 +101,18 @@ C = {
         "shape": "WORKER <name>: DONE | PARTIAL | BLOCKED",
         "need": [r"^WORKER \S+: (DONE|PARTIAL|BLOCKED)\b", r"^branch: \S+ @ ([0-9a-f]{7,}|none\b)", r"^verified: ", r"^next: "],
     },
+    # sentinel-pass and shepherd-pass (2026-12-14, #11145 follow-up): the one-shot twins of the PR sentinel and PR
+    # shepherd sessions (skill fleet references/sentinel.md and shepherd.md).
+    "sentinel-pass": {
+        "file": "sentinel-pass.md",
+        "need": [r"^SENTINEL-PASS · prs \d+ · board rows \d+", r"^not read: "],
+    },
+    "shepherd-pass": {
+        "file": "shepherd-pass.md", "prefix": "FINDING", "cap": 10,
+        "row": r"^FINDING (none\b|\d+ \| (blocker-candidate|nit) \| \S+:\d+\S* — .+ — .+ — test: \S)",
+        "shape": "FINDING <n> | blocker-candidate|nit | file:line — claim — why — test: <spec or unit test, or none> (or FINDING none)",
+        "need": [r"^SHEPHERD-PASS #\d+ @ [0-9a-f]{7,} · files \d+ · review: \S", r"^gates: ready-gate \S", r"^VERDICT (SHIP|NO-SHIP)\b", r"^tools used: lsp \d+ · grep \d+ · read \d+"],
+    },
     # bloat-auditor folded into code-hunter (focus: dead-code) and agent-surface-reviewer re-specced as
     # surface-reviewer, 2026-11-03 (plan §4.6); ci-watcher deleted 2026-10-26.
 }

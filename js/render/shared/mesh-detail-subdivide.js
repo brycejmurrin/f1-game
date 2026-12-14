@@ -108,7 +108,7 @@ const MeshDetailSubdivide = (function () {
         }
         return 2 * P[v * 3 + k] - P[other * 3 + k];
       }
-      function stencil(v, other, K, ring, wgt) { // 3/4 v + Σ s_j ring_j (Zorin), accumulated × wgt
+      function stencil(v, K, ring, wgt) { // 3/4 v + Σ s_j ring_j (Zorin), accumulated × wgt
         const s = zw(K);
         for (let k = 0; k < 3; k++) acc[k] += wgt * 0.75 * P[v * 3 + k];
         for (let j = 0; j < K; j++) { const r = ring[j] * 3, wj = wgt * s[j]; acc[0] += wj * P[r]; acc[1] += wj * P[r + 1]; acc[2] += wj * P[r + 2]; }
@@ -129,11 +129,11 @@ const MeshDetailSubdivide = (function () {
               - 0.0625 * (P[ra[2] * 3 + k] + P[ra[4] * 3 + k] + P[rb[2] * 3 + k] + P[rb[4] * 3 + k]);
           }
         } else if (okA > 0 && okB > 0) {
-          if (okA !== 6 && okB !== 6) { stencil(a, b, okA, ra, 0.5); stencil(b, a, okB, rb, 0.5); }
-          else if (okA !== 6) stencil(a, b, okA, ra, 1);
-          else stencil(b, a, okB, rb, 1);
-        } else if (okA > 0) stencil(a, b, okA, ra, 1);
-        else if (okB > 0) stencil(b, a, okB, rb, 1);
+          if (okA !== 6 && okB !== 6) { stencil(a, okA, ra, 0.5); stencil(b, okB, rb, 0.5); }
+          else if (okA !== 6) stencil(a, okA, ra, 1);
+          else stencil(b, okB, rb, 1);
+        } else if (okA > 0) stencil(a, okA, ra, 1);
+        else if (okB > 0) stencil(b, okB, rb, 1);
         else for (let k = 0; k < 3; k++) acc[k] = 0.5 * (P[a * 3 + k] + P[b * 3 + k]);
         out[o] = acc[0]; out[o + 1] = acc[1]; out[o + 2] = acc[2];
       }

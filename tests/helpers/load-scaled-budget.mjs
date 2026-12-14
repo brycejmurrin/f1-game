@@ -92,6 +92,29 @@ export async function timeWithinScaledCap(work, { baseCap, hardCap, refMs = REF_
   return { ...budget, ms: round(ms), pass: ms < budget.cap, value };
 }
 
+/**
+ * A per-run load-scaled median for a repeated bench (#11862). timeWithinScaledCap brackets ALL the work with two
+ * calibrations, so a load spike that lands between them is missed, and it times setup with the work. Here every
+ * run is bracketed by its own short calibration, the run times only itself (`run` returns its own ms), and the
+ * verdict is the median of ms / scale, so each run is scaled by the load it actually met.
+ * `refMs` must be the calibration measured on the SAME quiet box as the base figure the caller compares against.
+ * @param {() => number} run returns the ms of one timed run
+ * @returns {{ runs: number, medianMs: number, medianScaledMs: number, medianCalMs: number, refMs: number }}
+ */
+export function medianScaledRuns(run, { runs = 5, refMs = REF_CAL_MS, calRuns = 3, interleave = null } = {}) {
+  run(); // warm the JIT
+  const ms = [], scaled = [], cals = [];
+  for (let i = 0; i < runs; i++) {
+    const c0 = calibrate({ runs: calRuns, interleave });
+    const t = run();
+    const c1 = calibrate({ runs: calRuns, interleave });
+    const cal = Math.max(c0, c1);
+    ms.push(t); cals.push(cal); scaled.push(t / Math.max(1, cal / refMs));
+  }
+  const med = (a) => a.slice().sort((x, y) => x - y)[a.length >> 1];
+  return { runs, medianMs: round(med(ms)), medianScaledMs: round(med(scaled)), medianCalMs: round(med(cals)), refMs };
+}
+
 /** One-line description for an assertion message or a PR body. */
 export function describeBudget(b) {
   return `calibration ${b.calMs} ms (ref ${b.refMs}) -> scale ${b.scale}x -> cap ${b.cap} (base ${b.baseCap}, hard ${b.hardCap})`;

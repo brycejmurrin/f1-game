@@ -645,3 +645,21 @@ test("A·W14: the lamp-bake placeholders carry their real textures' filters (one
   assert.ok(src.includes("_bakeIdxBlank.minFilter = _bakeIdxBlank.magFilter = THREE.NearestFilter;"), "the indirection placeholder is NEAREST");
   assert.ok(src.includes("_halfData(b.indir, b.tilesX, b.tilesY, THREE.NearestFilter)"), "the real indirection is NEAREST");
 });
+
+// #11884 B2: the car-caster prime parks every slot it drew (like endPass), so no slot pins a prime geometry alive
+// until a later pass; __lastGeo keeps naming the last drawn geometry so releaseGeometry still finds the render object.
+test("primeCarCasters leaves every slot on the parked geometry, hidden", async (t) => {
+  const h = await shadowRig(t);
+  const g1 = buildTri(), g2 = buildTri(), before = new Set(h.castScene.children);
+  const draws = h.sys.primeCarCasters([{ geo: g1 }, { geo: g2 }, { geo: g1 }]);
+  assert.equal(draws, 6, "two unique geometries drawn on three slots each");
+  const slots = h.castScene.children.filter((m) => !before.has(m));
+  assert.equal(slots.length, 3, "one slot per car");
+  const parked = slots[0].geometry;
+  assert.ok(parked !== g1 && parked !== g2 && !parked.getAttribute("position"), "an empty parked geometry");
+  for (const m of slots) {
+    assert.equal(m.geometry, parked, "every slot holds the parked geometry");
+    assert.equal(m.visible, false);
+    assert.equal(m.__lastGeo, g2, "__lastGeo names the last primed geometry (#2693 release lookup)");
+  }
+});

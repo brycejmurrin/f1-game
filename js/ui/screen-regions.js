@@ -208,7 +208,6 @@ window.ScreenRegions = (function () {
   screen("standings", "Standings", { heading, content, actions, ...rankings });
   Object.assign(screens.teampicker.regions, { close: part("#tp-close", "Close") });
   Object.assign(screens["duel-picker"].regions, { rivals: part("#duel-list", "Rivals"), close: part("#duel-close", "Close") });
-  Object.assign(screens.quali.regions, parts("q-", { table: "Qualifying order", back: "Back", drive: "Drive my lap", sim: "Simulate", go: "To the grid" }));
   Object.assign(screens.vsfriend.regions, parts("vs-", {
     pick: "Connection options", host: "Host a race", join: "Join a friend", "code-entry": "Room code options", code: "Room code",
     "code-show": "Share room code", "code-input": "Enter room code", hosting: "Host invitation", joining: "Join invitation",

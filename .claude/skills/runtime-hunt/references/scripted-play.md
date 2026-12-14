@@ -9,7 +9,9 @@ Drive the game the way a player does: real menu ids from `index.html` (`.click()
 chrome-devtools `click` in a chrome-devtools pass) plus `__apex` for state you cannot click. The bridge
 (`js/agent/apex-bridge.js`) has `tap`, `nav` and `batch`; ids under its TAP_DENY areas are refused. Write each flow as
 bridge steps (phone-bridge `references/commands.md`) so it replays on Bryce's phone unchanged. Cover at least: quick race, time trial (garage → track), season
-weekend entry, restart, quit to title, settings round-trip mid-race.
+weekend entry, restart, quit to title, settings round-trip mid-race. Without a debugger attached, skill `run-f1-game`
+plays the same flows headless from a script (`run menu-race`, `drive lap`, `finish`, `bridge <cmd>`, and `settle` for
+step 1, `info()`/`logs()` and a screenshot non-black check, on Bryce's phone profile).
 
 ## After every transition
 

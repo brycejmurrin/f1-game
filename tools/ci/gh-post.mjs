@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // gh-post.mjs — post one issue/PR comment in ONE call, the standard footer appended once (#8053 R2); also create an
-// issue (--new-issue) or post a directory of comments in order (--each), #9588 m1.
+// issue (--new-issue) or post a directory of comments in order (--each), #9588 m1; or replace an issue body (--edit-body).
 // @doc Posts an issue/PR comment, a new issue (--new-issue) or one comment per <n>.md file (--each), footer once.
 // @section runner
 // @skill steward
@@ -9,6 +9,7 @@
 //   printf '%s\n' 'claims #123 — cloud:session_…' | node tools/ci/gh-post.mjs --issue 123
 //   node tools/ci/gh-post.mjs --new-issue --title "<t>" --body-file <file> [--label a]... [--dry-run]
 //   node tools/ci/gh-post.mjs --each <dir> [--dry-run]
+//   node tools/ci/gh-post.mjs --edit-body --issue <n> --body-file <abs path> [--dry-run]
 //   any mode takes --footer <claude|cursor|codex|grok>: the host named in the footer (default claude, #10801)
 //
 // Replaces the two-call post (a body-file Write, then `gh api … -F body=@file`). It writes through github-api.mjs,
@@ -18,7 +19,9 @@
 // root), creates the issue, then adds every --label in ONE POST for that issue (#9594, Bryce's N5) and prints the
 // number. --each posts `<dir>/<n>.md` on issue n in ascending n, stops at the first failure and lists what it did
 // not post. A new issue labelled `ready` must pass `brief.mjs spec`'s refusal check (specFromIssue: a `Files (OWNED):`
-// line naming a backticked path) before it is posted (#10552: 4 issues reached launch without one). Exit: 0 posted (or --dry-run printed), 1 refused / usage, 3 API error.
+// line naming a backticked path) before it is posted (#10552: 4 issues reached launch without one). --edit-body
+// replaces issue n's body in ONE PATCH (#11896 S2: 25 hunters hit bash-guard on a `D=… && cat > $D/x.md … -F body=@`
+// chain; Write the body to an absolute path, then this one call). Exit: 0 posted (or --dry-run printed), 1 refused / usage, 3 API error.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -31,9 +34,11 @@ const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const USAGE = `usage: node tools/ci/gh-post.mjs (--issue <n> | --pr <n>) [--body-file <file>] [--dry-run]
        node tools/ci/gh-post.mjs --new-issue --title "<t>" --body-file <file> [--label <name>]... [--dry-run]
        node tools/ci/gh-post.mjs --each <dir> [--dry-run]
+       node tools/ci/gh-post.mjs --edit-body --issue <n> --body-file <file> [--dry-run]
   Posts one comment (body from --body-file, else stdin), appends the standard footer once, prints the comment URL.
   --new-issue creates an issue (footer once), adds its labels in one POST, prints "created #<n> <url>".
   --each posts <dir>/<n>.md as a comment on issue n, ascending n, one call per file; stops at the first failure.
+  --edit-body replaces issue n's body (footer once) in ONE PATCH to /issues/<n>; prints the issue URL.
   --footer <claude|cursor|codex|grok> names that host in the footer (default claude); a body with any host's footer gets none.`;
 
 const readStdin = () => { try { return fs.readFileSync(0, "utf8"); } catch { return ""; } };
@@ -92,6 +97,23 @@ function newIssue(a, { api, readFile, log, root }) {
   return 0;
 }
 
+function editBody(a, { api, readFile, log, root }) {
+  const n = a.values["--issue"];
+  if (!/^\d{1,7}$/.test(n || "") || a.values["--body-file"] === undefined) { log(`gh-post --edit-body needs --issue <n> and --body-file <file>\n${USAGE}`); return 1; }
+  const file = resolveBodyPath(a.values["--body-file"], { root });
+  let raw;
+  try { raw = readFile(file); } catch (e) { log(`gh-post: cannot read ${file}: ${e.message}`); return 1; }
+  if (!String(raw || "").trim()) { log(`gh-post refused: ${file} is empty`); return 1; }
+  const why = bodyRefusal(raw);
+  if (why) { log(`gh-post ${why}`); return 1; }
+  const body = withFooter(raw, a.host);
+  if (a.flags.has("--dry-run")) { log(`gh-post --dry-run: would PATCH /issues/${n} body (${body.length} chars):\n${body}`); return 0; }
+  const r = api(`issues/${n}`, { method: "PATCH", body: { body } });
+  if (r.error) { log(`gh-post: editing #${n}'s body failed: ${errText(r)}`); return 3; }
+  log(r.json?.html_url || `edited #${n}'s body`);
+  return 0;
+}
+
 function each(a, { api, readFile, readDir, log }) {
   const dir = path.resolve(a.values["--each"]);
   let names;
@@ -124,14 +146,21 @@ function each(a, { api, readFile, readDir, log }) {
 export function main(argv, { api = githubApi, post = (n, body) => api(`issues/${n}/comments`, { method: "POST", body: { body } }),
   stdin = readStdin, readFile = (f) => fs.readFileSync(f, "utf8"), readDir = (d) => fs.readdirSync(d), log = console.log, root = ROOT } = {}) {
   if (argv.includes("--help") || argv.includes("-h")) { log(USAGE); return 0; }
-  const a = parseArgs(argv, { values: ["--issue", "--pr", "--body-file", "--title", "--label", "--each", "--footer"], bools: ["--dry-run", "--new-issue"], multi: ["--label"] });
+  const a = parseArgs(argv, { values: ["--issue", "--pr", "--body-file", "--title", "--label", "--each", "--footer"], bools: ["--dry-run", "--new-issue", "--edit-body"], multi: ["--label"] });
   if (a.error) { log(`${a.error}\n${USAGE}`); return 1; }
   a.host = String(a.values["--footer"] ?? "claude").trim().toLowerCase();
   if (!footerFor(a.host)) { log(`--footer takes one of ${Object.keys(FOOTER_HOSTS).join(", ")}\n${USAGE}`); return 1; }
   const modes = ["--issue", "--pr", "--each"].filter((m) => m in a.values).length + (a.flags.has("--new-issue") ? 1 : 0);
   if (modes !== 1) { log(USAGE); return 1; }
-  if (a.flags.has("--new-issue")) return newIssue(a, { api, readFile, log, root });
+  if (a.flags.has("--new-issue")) {
+    if (a.flags.has("--edit-body")) { log(`--edit-body and --new-issue are separate modes\n${USAGE}`); return 1; }
+    return newIssue(a, { api, readFile, log, root });
+  }
   if (("--title" in a.values) || a.seq.length) { log(`--title and --label go with --new-issue\n${USAGE}`); return 1; }
+  if (a.flags.has("--edit-body")) {
+    if (!("--issue" in a.values)) { log(`--edit-body takes --issue <n> (a PR body: tools/ci/gh-body.mjs)\n${USAGE}`); return 1; }
+    return editBody(a, { api, readFile, log, root });
+  }
   if ("--each" in a.values) {
     if ("--body-file" in a.values) { log(`--each reads its own files; drop --body-file\n${USAGE}`); return 1; }
     return each(a, { api, readFile, readDir, log });

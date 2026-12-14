@@ -18,6 +18,11 @@
     } = TSL;
     const { smoothstepDown } = opts.chunks;   // tsl-chunks: the one declaration (#7926)
 
+    // The SSR tag state fxMaterial reads at birth; declared ABOVE it so no call can hit the TDZ (#11884 B3).
+    // setSsrMrt (below) explains why the node is built once.
+    let _ssrTagNode = null;
+    let _ssrOn = false;
+
     // Shared FX render state: transparent, no depth write, depth test, and the
     // blend-stage alpha mask (dst alpha preserved — see header). additive ->
     // ONE/ONE like the GLX glow/spark groups; else SRC_ALPHA/ONE_MINUS_SRC_ALPHA.
@@ -87,8 +92,6 @@
     // three's uniform buffers +451, geometries +202, our mesh pool +1137, JS
     // heap +17.4 MB, with 773 createBindGroup and 512 createBuffer calls
     // arriving AFTER the warm-up window instead of settling.
-    let _ssrTagNode = null;
-    let _ssrOn = false;
     function setSsrMrt(on) {
       if (typeof mrt !== "function" || _ssrOn === !!on) return;   // as tsl-lit: fxMaterial takes _ssrOn at birth
       _ssrOn = !!on;

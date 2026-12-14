@@ -1710,3 +1710,62 @@ test("3: envProbeReset clears the diagnostic cube so readEnvCube re-reads", asyn
   await settle();
   assert.equal(h.cube(), null);
 });
+
+// #11884 B3: fxMaterial reads _ssrOn/_ssrTagNode at birth; their `let`s must sit above it so no earlier call hits the TDZ.
+test("tsl-fx declares the SSR tag state before fxMaterial", () => {
+  const src = fs.readFileSync(new URL("../../js/render/three/tsl-fx.js", import.meta.url), "utf8");
+  const fn = src.indexOf("function fxMaterial(");
+  assert.ok(fn > 0, "fxMaterial defined");
+  for (const d of ["let _ssrOn", "let _ssrTagNode"]) {
+    const i = src.indexOf(d);
+    assert.ok(i >= 0 && i < fn, d + " precedes fxMaterial");
+  }
+});
+
+// #11839 A2: the sun caster picks a far rival's body with the main draw's own farBody verdict (lens, model
+// budget, ±10 % hysteresis: FieldLod.farVerdict), not the raw-distance table. The REAL FieldLod and the REAL
+// csmMath.fieldCars; only castsShadow is opened so a 260 m rival reaches the far pick (CSM.CAR_M keeps it out
+// of the cascade at reach 1, and the far flag is what is under test).
+test("A2 (#11839): the caster's far flag matches farBody(d2, fov, car) at 260 m with fov 0.31", () => {
+  const ctx = vm.createContext({ Math, Float32Array, Float64Array, Int32Array, Array, Object, Number, Infinity, NaN, WeakMap });
+  ctx.window = ctx;
+  ctx.Log = { warn() {}, info() {}, error() {}, debug() {}, once() {} };
+  seedTlxUtil(ctx);
+  for (const f of ["js/core/mat4.js", "js/car/field-lod.js"]) {
+    vm.runInContext(read(f).replace(/^const\b/gm, "var"), ctx, { filename: absSrc(f) });
+  }
+  vm.runInContext(read("js/render/three/tlx-shadow-math.js"), ctx, { filename: absSrc("js/render/three/tlx-shadow-math.js") });
+  const real = ctx.FieldLod;
+  ctx.FieldLod = Object.freeze(Object.assign({}, real, { castsShadow: () => true, farVerdict: real.farVerdict, farBody: real.farBody }));
+  const CM = ctx.TLXShaders.csmMath;
+  const at = (z) => { const m = new Float64Array(16); m[0] = m[5] = m[10] = m[15] = 1; m[14] = z; return m; };
+  const tele = {}, wide = {}, cast = [];
+  const f = { n: 2, eye: [0, 0, 0], player: {}, mats: [at(260), at(200)], cars: [tele, wide], ok: [true, true],
+    pm: () => at(0), castP() {}, castR: (j, far) => cast.push(far) };
+  // The main loop judges first (game.js render: farBody(_lodD2, fovY, c)): a TV lens at 260 m, a wide lens at 200 m.
+  const mainTele = real.farBody(260 * 260, 0.31, tele), mainWide = real.farBody(200 * 200, 1.6, wide);
+  assert.deepEqual([mainTele, mainWide], [false, true], "the main view: the 0.31 lens keeps detail, 1.6 rad goes far");
+  assert.equal(CM.fieldCars(f, false, [0, 0, 0], 1e9, false, true), 2);
+  assert.deepEqual(cast, [mainTele, mainWide], "the caster takes the body draw's verdicts");
+  assert.equal(real.farBody(260 * 260), true, "the raw table (the old caster rule) said far at 260 m");
+  // Hysteresis: the main loop's sticky verdict holds inside +10 % and the caster follows it.
+  const sticky = {};
+  real.farBody(300 * 300, undefined, sticky);
+  real.farBody(240 * 240, undefined, sticky);   // inside 250 m but outside -10 %: still far
+  cast.length = 0;
+  f.n = 1; f.cars = [sticky]; f.mats = [at(240)];
+  CM.fieldCars(f, false, [0, 0, 0], 1e9, false, true);
+  assert.deepEqual(cast, [true], "240 m after 300 m: sticky far, as the body");
+  // A camera cut brings the same car to 40 m: the main loop judges its tier (0) but not farBody (tier 2 only),
+  // so the stored far verdict is stale; the tier wins and the caster takes the near body.
+  real.tier(40 * 40, undefined, sticky);
+  cast.length = 0; f.mats = [at(40)];
+  CM.fieldCars(f, false, [0, 0, 0], 1e9, false, true);
+  assert.deepEqual(cast, [false], "a tier-0 car never casts the decimated body on a stale verdict");
+  // A car the main loop never judged: the stateless table, and the verdict is not written.
+  const fresh = {};
+  cast.length = 0; f.cars = [fresh]; f.mats = [at(260)];
+  CM.fieldCars(f, false, [0, 0, 0], 1e9, false, true);
+  assert.deepEqual(cast, [true]);
+  assert.equal(real.farVerdict(fresh, 0), false, "no verdict stored for an unjudged car");
+});

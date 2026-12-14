@@ -1,0 +1,5 @@
+# Straight to the grid with comparable conditions, then through the lights.
+# $1 = circuit id (default monza), $2 = time of day (default day), $3 = weather (default dry).
+# No `until` here: `race` already waited for the grid, and on a fast box the countdown can end before a poll lands.
+race ${1:-monza} ${2:-day} ${3:-dry}
+sim 12

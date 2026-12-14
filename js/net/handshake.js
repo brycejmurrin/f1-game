@@ -214,16 +214,16 @@ const NetHandshake = (function () {
     if (typeof b === "string" && /^\s*\d+\s*$/.test(b)) b = Number(b);
     return typeof b === "number" && Number.isFinite(b) ? b : null;
   }
+  const BUILD_UNKNOWN_MSG = "Could not confirm you are both on the same version. " +
+    "Check your connection and try again.";
   function checkBuild(mine, theirs) {
     const rawMine = mine, rawTheirs = theirs;
     mine = normBuild(mine); theirs = normBuild(theirs);
     if (mine == null || theirs == null) {
-      return NetBytes.ERR(NetBytes.CODE.BUILD_UNKNOWN,
-        "Could not confirm you are both on the same version. " +
-        "Check your connection and try again.", {
-          mine: rawMine == null ? null : rawMine,
-          theirs: rawTheirs == null ? null : rawTheirs,
-        });
+      return NetBytes.ERR(NetBytes.CODE.BUILD_UNKNOWN, BUILD_UNKNOWN_MSG, {
+        mine: rawMine == null ? null : rawMine,
+        theirs: rawTheirs == null ? null : rawTheirs,
+      });
     }
     if (mine === theirs) return { ok: true };
     return NetBytes.ERR(NetBytes.CODE.BUILD_MISMATCH, theirs > mine
@@ -270,6 +270,11 @@ const NetHandshake = (function () {
   async function createInvite(transport, profile, opts) {
     const pc = transport && transport.pc;
     if (!pc) return hsLog("invite", NO_TRANSPORT());
+    // An invite stamped with an unknown build is refused by every guest
+    // (checkBuild: build_unknown), so say so here instead of handing it out.
+    if (normBuild(await localBuild()) == null) {
+      return hsLog("invite", NetBytes.ERR(NetBytes.CODE.BUILD_UNKNOWN, BUILD_UNKNOWN_MSG));
+    }
     try {
       await pc.setLocalDescription(await pc.createOffer());
       const code = await makeCode(pc, "offer", profile, opts);

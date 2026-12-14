@@ -706,7 +706,7 @@ const DockToolbar = (() => {
       else if (restore === false) shown = null;
       else restoreDialogs();
       if (editBar) { editBar.hidden = !on; paintBar(); }
-      if (on) toolsButton?.focus?.({ preventScroll: true });
+      if (on) Dom.focusQuiet(toolsButton);
       const btn = $("pm-dock-reposition");
       if (btn) {
         Dom.paintPressed(btn, on);
@@ -716,7 +716,7 @@ const DockToolbar = (() => {
           const restoreFocus = () => {
             if (generation !== focusGeneration || !target.isConnected || target.closest?.("[hidden], [inert]")) return;
             const layer = window.UiLayers?.top?.();
-            if (!layer || layer.contains(target)) target.focus?.({ preventScroll: true });
+            if (!layer || layer.contains(target)) Dom.focusQuiet(target);
           };
           // The hidden change queues showModal(), which picks its own focus first.
           if (typeof queueMicrotask === "function") queueMicrotask(restoreFocus);

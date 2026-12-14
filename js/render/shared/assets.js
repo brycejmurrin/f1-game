@@ -236,7 +236,7 @@ const Assets = (function () {
       return _scratchGl;
     }
     // DOM canvas if OffscreenCanvas lacks webgl2 (Safari 16.x)
-    const attrs = { premultipliedAlpha: false, antialias: false };
+    const attrs = { premultipliedAlpha: false, antialias: false, depth: false, stencil: false };
     const tryCanvas = (make) => {
       try { const c = make(); const g = c && c.getContext("webgl2", attrs); return g ? { cv: c, gl: g } : null; }
       catch (_) { return null; }
@@ -703,9 +703,7 @@ const Assets = (function () {
     if (!supported() || !size || !albedoImgs) { _err = "adopt-unsupported"; return state(); }
     // A browser bake is a new owner, even if its upload fails: an older pack
     // load must not finish later and silently replace the requested result.
-    _loadGeneration++;
-    for (const cancel of _requests) cancel();
-    _loadPromise = null;
+    _supersede();
     let a = null, n = null;
     try {
       a = _gfx.createTextureArray(size, albedoImgs, MAT_LAYERS);
@@ -724,9 +722,16 @@ const Assets = (function () {
     return state();
   }
 
-  function unload() {
+  // A new owner (adopt, unload): older loads and pending manifest/models
+  // promises go stale, so later callers start afresh (#11880).
+  function _supersede() {
     _loadGeneration++;
     for (const cancel of _requests) cancel();
+    _loadPromise = _manifestPromise = _modelsPromise = null;
+  }
+
+  function unload() {
+    _supersede();
     _retried = true;   // an explicit off (__apex.assetLoad(false)) is never undone behind its back
     if (_gfx && _gfx.setMaterialMaps) _gfx.setMaterialMaps(null);
     // Drop all pack-owned CPU state as well as the GPU maps. In particular,
@@ -734,14 +739,11 @@ const Assets = (function () {
     // pack switch, and a late manifest response can make the old pack visible
     // again after this explicit unload.
     _manifest = null;
-    _manifestPromise = null;
-    _modelsPromise = null;
     for (const id of Object.keys(_models)) delete _models[id];
     for (const id of Object.keys(_modelPromises)) delete _modelPromises[id];
     _bytes = 0;
     _uploaded = false;
     _tier = "off";
-    _loadPromise = null;
   }
 
   // ── baked models ───────────────────────────────────────────────────────────

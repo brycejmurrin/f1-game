@@ -204,3 +204,19 @@ test("the TLX backend exposes the census immediately when copied onto the render
   Object.defineProperties(facade, Object.getOwnPropertyDescriptors(backend));
   assert.equal(facade.texCensus().bytes, 256);
 });
+
+// #11884 B1: set() is an absolute scope change and clears the push stack, so a pop(name) of a scope pushed before it
+// is a no-op that leaves no stale entry behind.
+test("memScope: push, set, pop leaves no stale stack entry", () => {
+  const { memScope } = ctx.TLXShaders;
+  memScope.set("home");
+  assert.equal(memScope.depth(), 0);
+  memScope.push("race");
+  assert.deepEqual([memScope.current(), memScope.depth()], ["race", 1]);
+  memScope.set("home");
+  assert.deepEqual([memScope.current(), memScope.depth()], ["home", 0], "set clears the stack");
+  memScope.pop("race");
+  assert.deepEqual([memScope.current(), memScope.depth()], ["home", 0], "a pop of the replaced scope is a no-op");
+  memScope.push("garage"); memScope.pop("garage");
+  assert.deepEqual([memScope.current(), memScope.depth()], ["home", 0], "push/pop still nest");
+});

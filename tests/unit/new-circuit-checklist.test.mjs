@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkRows, hasRow, goldenHash } from "../../tools/track/new-circuit-checklist.mjs";
+import { checkRows, hasRow, goldenHash, setGoldenRow } from "../../tools/track/new-circuit-checklist.mjs";
 
 const facts = (extra = {}) => ({
   id: "monaco", files: new Set(["js/circuits/monaco.js", "js/circuits/scenery/monaco.js"]), circuits: ["a", "monaco"], map: { monaco: "it-1" },
@@ -23,4 +23,12 @@ test("hasRow looks one level down; goldenHash reads the test's line", () => {
   assert.equal(hasRow(null, "monaco"), false);
   assert.equal(goldenHash("not ok 1\n  monaco: 9f3a != golden PENDING\n", "monaco"), "9f3a");
   assert.equal(goldenHash("ok", "monaco"), null);
+});
+
+test("setGoldenRow changes one hashes row and keeps every other byte, escapes included (#11189)", () => {
+  const raw = '{\n  "_doc": "a \\u2014 b \\u00e9",\n  "hashes": {\n    "monaco": "aaaa",\n    "spa": "bbbb"\n  }\n}\n';
+  assert.equal(setGoldenRow(raw, "spa", "cccc"), raw.replace("bbbb", "cccc"));
+  assert.equal(setGoldenRow(raw, "imola", "PENDING"), raw.replace('    "monaco"', '    "imola": "PENDING",\n    "monaco"'));
+  assert.equal(setGoldenRow(raw, "zolder", "dddd"), raw.replace('"spa": "bbbb"', '"spa": "bbbb",\n    "zolder": "dddd"'));
+  assert.throws(() => setGoldenRow('{"hashes": {}}', "spa", "x"), /hashes/);
 });
