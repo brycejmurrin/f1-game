@@ -355,6 +355,28 @@ test("a line the BANNER drops is not spent either — a cinematic camera must no
   assert.equal(said.length, after, "…and now that it WAS heard, it is spent and quiet");
 });
 
+test("a wear card the banner accepts and later prunes as stale is offered again on the next tick (#11846 R1)", () => {
+  // announce() said true (queued), then the drain dropped the card unread after its 8 s: the banner hands
+  // the slot back through still.onDrop, and the same wear step must come up again rather than be spent.
+  const { eng, tyres, said, G } = sessionFor();
+  const stills = [];
+  G.announce = (msg, dur, kind, still) => { said.push(msg); stills.push(still); return true; };
+  const c = carOn(tyres, { wear: 0 });
+  c.tyreWear = 0.55;
+  eng.update(c, 1);
+  assert.equal(said.length, 1, "the wear step was not offered");
+  assert.match(said[0], /TYRES AT/);
+  assert.equal(typeof stills[0]?.onDrop, "function", "the queued report carries no onDrop");
+  eng.update(c, 1);
+  assert.equal(said.length, 1, "accepted: spent while it waits in the queue");
+  stills[0].onDrop("stale");                       // the banner prunes it unread
+  eng.update(c, 1);
+  assert.equal(said.length, 2, "the dropped wear step was not offered again on the next tick");
+  assert.equal(said[1], said[0], "the same wear step");
+  for (let i = 0; i < 5; i++) eng.update(c, 1);
+  assert.equal(said.length, 2, "…and once heard, spent and quiet");
+});
+
 test("a NEW SET restarts the ladder, worked out from the stint counter alone", () => {
   const { eng, tyres, said } = sessionFor();
   const c = carOn(tyres, { wear: 0.95 });

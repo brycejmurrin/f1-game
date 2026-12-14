@@ -154,11 +154,14 @@ const RaceSettings = (function () {
    * so "the full race" is what carries between circuits, not its count. */
   const DEFAULT_DRAFT = Object.freeze({ weather: "storm", tod: "dusk", mixed: true, laps: "3" });
   const DRAFT_LAPS = ["3", "5", "10", "25"];
-  function draftOf(laps, full, weather, tod, mixed) {
+  // `prev` is the stored draft: a count off the ladder (TT's 4/8, an agent's 7) keeps the rung the player
+  // last chose instead of erasing it, since GO replaces the whole stored draft (#11846 R3).
+  function draftOf(laps, full, weather, tod, mixed, prev) {
     const n = +laps;
     const out = { weather: String(weather), tod: String(tod), mixed: !!mixed };
     if (n >= full) out.laps = "FULL";
     else if (DRAFT_LAPS.includes(String(n))) out.laps = String(n);
+    else if (prev && (prev.laps === "FULL" || DRAFT_LAPS.includes(prev.laps))) out.laps = prev.laps;
     return out;
   }
   /** A stored draft read back for a circuit whose FULL is `full`: null when
@@ -855,7 +858,7 @@ const RaceSettings = (function () {
           netLobby.roomChanged("race");
           return;
         }
-        if (soloGp()) store.set("raceDraft", draftOf(G.raceLaps, fullLaps(), G.raceWeather, G.raceTimeOfDay, G.raceChangeable));
+        if (soloGp()) store.set("raceDraft", draftOf(G.raceLaps, fullLaps(), G.raceWeather, G.raceTimeOfDay, G.raceChangeable, store.get("raceDraft", null)));
         if (getSteerMode() === "tilt") enableTilt();
         // Same gesture, same reason: Chromium needs user activation before
         // navigator.vibrate will fire and no longer accepts touchstart as one,

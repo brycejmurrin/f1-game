@@ -151,6 +151,9 @@ var JumpStartPenalty = {
     tickAtGreen: function () {},
     tickReaction: function () {},
     reactWindowOpen: () => false,
+    tickGrid: function () {},
+    cueUp: () => false,
+    GRID_CUE: "LIFT — WAIT FOR LIGHTS",
   }),
 };
 

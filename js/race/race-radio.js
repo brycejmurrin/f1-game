@@ -236,6 +236,19 @@ var RaceRadio = (function () {
       }
       queue[c.ch].delete(c.id);
       lines.commit();
+      // The banner may still prune this card as a stale report after the floor of the ones ahead (#11846 R1):
+      // un-spend what is spent here and queue the line once more, so a once line ("10 TO GO") is not lost.
+      const mem = m, at = t, prevSaid = m.said.get(c.cdKey), prevCh = m[c.ch];
+      valid.onDrop = () => {
+        if (mem !== m || gen !== timeline) return;   // a new race or a replay cut: the line is history
+        drop(c, "banner-stale");
+        if (c.once) m.once.delete(c.once);
+        if (m.said.get(c.cdKey) === at) { if (prevSaid === undefined) m.said.delete(c.cdKey); else m.said.set(c.cdKey, prevSaid); }
+        if (m[c.ch] === at) m[c.ch] = prevCh;
+        if (c.requeued || queue[c.ch].has(c.id)) return;   // once only, and never over a newer card of its id
+        c.requeued = true; c.born = t; c.exp = t + (c.ttl || 6);
+        queue[c.ch].set(c.id, c);
+      };
       m.said.set(c.cdKey, t);
       if (c.once) m.once.add(c.once);
       m[c.ch] = t;
