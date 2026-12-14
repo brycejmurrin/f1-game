@@ -1,6 +1,6 @@
 ---
 name: f1-race-incidents-control
-description: "Use when Apex 26 debris, VSC, flags or safety car misbehave."
+description: "Use when Apex 26 flags, VSC or safety car fail."
 ---
 
 # Race incidents control

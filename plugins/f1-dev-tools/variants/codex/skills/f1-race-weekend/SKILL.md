@@ -1,6 +1,6 @@
 ---
 name: f1-race-weekend
-description: "Use when checking Apex 26 tyre rules, pit strategy or qualifying results."
+description: "Use when checking Apex 26 tyre rules, pits or qualifying."
 ---
 
 # Race weekend

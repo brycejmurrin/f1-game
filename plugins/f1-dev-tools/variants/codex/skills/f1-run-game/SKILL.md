@@ -24,4 +24,4 @@ This uses the saved standalone phone profile. Keep profile and viewport fixed ac
 
 For a grid shortcut substitute `run quick-race monza day dry`. It skips menu coverage. For browser-free state use [Agent view](../f1-agent-view/SKILL.md). For a hosted still use [capture guidance](../f1-dev-tools/references/environment.md) for `apex_job_start` kind `capture_shot` and verify the hosted revision separately.
 
-If a grid screenshot times out, [collect state before pixels](references/slow-rendering.md) in a separate diagnostic run.
+The updated checkout driver pauses rendering during each screenshot (60 s timeout) and restores the previous mode. Simulation can advance during capture, so compare the HUD with timestamped state before naming a frame. Verify saved pixel dimensions against the viewport and DPR. Installing this plugin alone leaves checkout code unchanged. If a grid screenshot times out, [collect state before pixels](references/slow-rendering.md) in a separate diagnostic run.

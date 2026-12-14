@@ -1,6 +1,6 @@
 ---
 name: f1-survey-ui-matrix
-description: "Use when checking Apex 26 clipping or touch targets on iPhone and desktop."
+description: "Use when checking Apex 26 iPhone or desktop clipping."
 ---
 
 # Survey ui matrix

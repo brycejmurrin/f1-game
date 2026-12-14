@@ -1,6 +1,6 @@
 ---
 name: f1-check-changes
-description: "Use when selecting regression tests for an Apex 26 diff."
+description: "Use when selecting Apex 26 regression tests."
 ---
 
 # Check changes

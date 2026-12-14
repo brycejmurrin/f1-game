@@ -1,6 +1,6 @@
 ---
 name: f1-dev-tools
-description: "Use when profiling Apex 26 or inspecting UI, garage or replays."
+description: "Use when profiling Apex 26 UI or replays."
 ---
 
 # F1 Dev Tools
@@ -21,6 +21,9 @@ Choose the narrowest match. Check the gateway revision against the intended chec
 |---|---|
 | [Launch the game locally](../f1-run-game/SKILL.md) | Checkout driver or local server |
 | [Find JS definitions and callers](../f1-code-nav/SKILL.md) | `lsp_definition`, `lsp_callers` |
+| [Inspect JavaScript execution](../f1-js-debugger/SKILL.md) | `debugger_node_test` |
+| [Survey an existing circuit](../f1-survey-track/SKILL.md) | `apex_agent` |
+| [Inspect garage parts and liveries](../f1-garage-parts-livery/SKILL.md) | `apex_garage_plan` |
 | [Check changes](../f1-check-changes/SKILL.md) | `apex_verify` |
 | [Runtime hunt](../f1-runtime-hunt/SKILL.md) | `apex_profile` |
 | [Agent view](../f1-agent-view/SKILL.md) | `apex_agent` with `vm:true` or `apex_sim_trace` |

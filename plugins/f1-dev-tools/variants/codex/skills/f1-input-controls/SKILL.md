@@ -1,6 +1,6 @@
 ---
 name: f1-input-controls
-description: "Use when Apex 26 touch steering, tilt or gamepad drifts."
+description: "Use when Apex 26 steering or gamepad drifts."
 ---
 
 # Input controls

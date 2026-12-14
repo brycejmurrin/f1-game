@@ -88,3 +88,29 @@ test("--help, a bad flag and a subagent all answer before any browser loads", ()
   assert.equal(sub.status, 2);
   assert.equal(sub.stdout.trim(), "ERR a subagent never starts a browser (AGENTS.md rule 10)");
 });
+
+import { runInNewContext } from "node:vm";
+import { viewportShot } from "../../.claude/skills/run-f1-game/driver-shot.mjs";
+
+test("viewport readback restores render mode after success or timeout and keeps device pixels for files", async () => {
+  for (const initial of [false, true, null]) {
+    let mode = initial;
+    const window = initial === null ? {} : { __apex: { headless(value = mode) { mode = value; return mode; } } };
+    const page = {
+      evaluate: (fn, value) => runInNewContext(`(${fn})(value)`, { window, value }),
+      screenshot: async ({ scale, path, timeout }) => {
+        assert.equal(mode, initial === null ? null : true);
+        assert.equal(timeout, 60000);
+        if (path) {
+          assert.equal(scale, "device");
+          throw new Error("capture timeout");
+        }
+        return scale;
+      },
+    };
+    assert.equal(await viewportShot(page), "css");
+    assert.equal(mode, initial);
+    await assert.rejects(viewportShot(page, "grid.png"), /capture timeout/);
+    assert.equal(mode, initial);
+  }
+});

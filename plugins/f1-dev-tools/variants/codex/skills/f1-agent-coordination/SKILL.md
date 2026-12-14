@@ -1,6 +1,6 @@
 ---
 name: f1-agent-coordination
-description: "Use when delegating Apex 26 work to agents."
+description: "Use when delegating Apex 26 tasks."
 ---
 
 # F1 agent coordination

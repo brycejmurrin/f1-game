@@ -87,6 +87,10 @@ The portable manifest uses a single starter prompt. The generated Codex manifest
 
 The pull command accepts earlier single-string prompts and new one-element arrays. Resolve a conflict manually if the two installed manifests contain different edits to the same field or if the Codex prompt list cannot be represented as one string.
 
+## 0.7.0
+
+Added JS debugger, circuit survey and garage parts/livery workflows. Native screenshots during active rendering require the updated checkout driver and probe helper. Existing gateway configuration stays unchanged.
+
 ## 0.6.0
 
 Use [Run Apex 26](skills/f1-run-game/SKILL.md) for a local server or an interactive menu playthrough. The driver and recipes live in the game checkout. Use [Code navigation](skills/f1-code-nav/SKILL.md) for JS definitions and callers. For a browser-free telemetry probe, [Agent view](skills/f1-agent-view/SKILL.md) now supplies a VM request. Only the browser owner may drive the game.

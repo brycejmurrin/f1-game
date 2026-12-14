@@ -18,6 +18,7 @@ import { createInterface } from "node:readline";
 import { mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync, existsSync } from "node:fs";
 import { resolve, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { viewportShot } from "./driver-shot.mjs";
 import { HELP, parseFlags, matchLabel, expandRecipe, RECIPE_NAME } from "./driver-lib.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -160,7 +161,7 @@ async function settle() {
   // blits to #game-soft only on demand, so no one in-page canvas read is right on every backend.
   // Two reads: the whole screen, and the view ahead (x 30-70 %, y 15-45 %: sky and road in every camera, clear of
   // the HUD). A black 3D scene under a lit HUD read 18 whole-screen and 0 ahead (three-webgpu, 2026-12-14).
-  const shot = sharp(await page.screenshot({ scale: "css" }));
+  const shot = sharp(await viewportShot(page));
   const { width: W, height: H } = await shot.metadata();
   const meanOf = async (img) => {
     const raw = await img.resize(64, 36, { fit: "fill" }).removeAlpha().raw().toBuffer();
@@ -259,7 +260,7 @@ async function exec(line, depth = 0) {
     case "ss": {
       const file = resolve(outDir, (rest[0] || `shot-${Date.now()}`) + ".png");
       try { await page.evaluate(() => window.__apex.awaitPresent(3000)); } catch (_) { /* best effort */ }
-      await page.screenshot({ path: file });
+      await viewportShot(page, file);
       return file;
     }
     case "buttons": return await buttons();
@@ -346,7 +347,7 @@ for await (const raw of rl) {
     emit(line, false, String(e && e.message || e).split("\n")[0]);
     if (page) {   // what the screen looked like when it failed — the next move is usually obvious from this
       const file = resolve(outDir, "error.png");
-      try { await page.screenshot({ path: file }); log(`   see ${file}; buttons: ${JSON.stringify(await buttons())}`); } catch (_) {}
+      try { await viewportShot(page, file); log(`   see ${file}; buttons: ${JSON.stringify(await buttons())}`); } catch (_) {}
     }
     if (!opts.keepGoing && !process.stdin.isTTY) break;
   }

@@ -1,6 +1,6 @@
 ---
 name: f1-agent-view
-description: "Use when reading Apex 26 headless VM telemetry, lap gaps or traces."
+description: "Use when reading Apex 26 VM telemetry, lap gaps or traces."
 ---
 
 # Agent view
