@@ -130,6 +130,13 @@ const SportingRegs = (function () {
    *  optional, names a car slowed by an obvious problem — passing it is legal,
    *  and it is read at the moment of the pass. */
   function createPassWatch(windowS, troubled) {
+    return makePassWatch(windowS, troubled, false);
+  }
+
+  // Local yellow and SC/VSC judge the same changes of place, including the
+  // last racing sample. Yellow receives a sector-active boolean and has a flat tariff.
+  function makePassWatch(windowS, troubled, yellow) {
+    const tariff = yellow ? () => YELLOW_PEN_S : passPenaltyS;
     const WIN = windowS > 0 ? windowS : GIVE_BACK_S;
     const fair = typeof troubled === "function" ? (o) => exempt(o) || !!troubled(o) : exempt;
     // Counted arrays, not Sets: Set.clear() mints a new backing table and the
@@ -157,7 +164,8 @@ const SportingRegs = (function () {
       let ev = null, gained = false;
       // The first finished sample still contains the final racing step. A
       // pass made on that step must be charged before post-flag coasting.
-      const caution = level >= CAUTION_MIN && !finished && !p.retired && !inPit(p);
+      const active = yellow ? level : level >= CAUTION_MIN;
+      const caution = active && !finished && (yellow || !inPit(p));
       if (primed && caution) {
         for (let i = 0; i < nA; i++) {
           const o = ahead[i];
@@ -175,12 +183,19 @@ const SportingRegs = (function () {
           if (!has(ahead, nA, o) && !fair(o) && owed.indexOf(o) < 0 && lostTo.indexOf(o) < 0) lostTo.push(o);
         }
       }
-      if (level < CAUTION_MIN) lostTo.length = 0;
+      if (!active) lostTo.length = 0;
       if (owed.length) {
         // A passed car that pits, retires, finishes or is then STRICKEN (beached,
         // mid-incident, being rescued) can no longer be given its place back:
         // the debt drops, the same test that made passing it legal.
-        if (!p.finished) for (let i = owed.length - 1; i >= 0; i--) if (has(now, nN, owed[i]) || fair(owed[i])) owed.splice(i, 1);
+        for (let i = owed.length - 1; i >= 0; i--) {
+          const o = owed[i];
+          // A simultaneous finish is a give-back only on confirmed crossing
+          // order. A rival coasting ahead after our flag does not count.
+          if (p.finished ? yellow && o.finished && o.lap === p.lap
+              && Number.isFinite(o.finishT) && Number.isFinite(p.finishT) && o.finishT < p.finishT
+              : has(now, nN, o) || fair(o)) owed.splice(i, 1);
+        }
         if (gained) {
           if (!(t > 0)) t = WIN;
           ev = { type: "warn", n: owed.length };
@@ -189,10 +204,10 @@ const SportingRegs = (function () {
         // FINISHED WITH PLACES OWED: the give-back window can no longer run
         // (the result countdown is shorter than it), and a passed car coasting
         // by the finished player must not clear the debt. Charge it now. It freezes in the pit lane (#8569) and under RED.
-        else if (p.finished || (!inPit(p) && level < RED_LEVEL && (t -= dt) <= 0)) {
+        else if (p.finished || ((yellow || (!inPit(p) && level < RED_LEVEL)) && (t -= dt) <= 0)) {
           const n = owed.length;
           owed.length = 0; t = 0;
-          ev = { type: "penalty", n, sec: passPenaltyS(n) };
+          ev = { type: "penalty", n, sec: tariff(n) };
         }
       } else t = 0;
       const sw = ahead; ahead = now; now = sw; nA = nN;
@@ -210,7 +225,7 @@ const SportingRegs = (function () {
     function settle() {
       const n = owed.length;
       reset();
-      return n ? { type: "penalty", n, sec: passPenaltyS(n) } : null;
+      return n ? { type: "penalty", n, sec: tariff(n) } : null;
     }
     return { tick, reset, info, owedN, settle };
   }
@@ -351,45 +366,7 @@ const SportingRegs = (function () {
   // Each pass can be charged; reset() is the new race and the red-flag restart.
   const YELLOW_PEN_S = 5;
   function createYellowWatch(windowS, troubled) {
-    const WIN = windowS > 0 ? windowS : GIVE_BACK_S, ahead = [], now = [], owed = [], lostTo = [];
-    const fair = typeof troubled === "function" ? (o) => exempt(o) || !!troubled(o) : exempt;
-    let nA = 0, nN = 0, primed = false, t = 0;
-    const has = (a, n, o) => { for (let i = 0; i < n; i++) if (a[i] === o) return true; return false; };
-    const drop = (list, o) => { const i = list.indexOf(o); if (i >= 0) list.splice(i, 1); };
-    function tick(p, field, active, dt) {
-      if (!p || p.retired) { nA = nN = 0; primed = false; owed.length = 0; lostTo.length = 0; t = 0; return null; }
-      nN = 0;
-      for (let i = 0, f = field || []; i < f.length; i++) { const o = f[i]; if (o && o !== p && !o.retired && o.prog > p.prog) now[nN++] = o; }
-      let ev = null;
-      if (primed && active && !p.finished) {
-        for (let i = 0; i < nA; i++) {
-          const o = ahead[i];
-          if (has(now, nN, o) || fair(o)) continue;
-          if (lostTo.indexOf(o) >= 0) { drop(lostTo, o); continue; }
-          if (owed.indexOf(o) < 0) { owed.push(o); if (!(t > 0)) t = WIN; ev = { type: "warn", n: owed.length }; }
-        }
-        for (let i = 0; i < nN; i++) {
-          const o = now[i];
-          if (!has(ahead, nA, o) && !fair(o) && owed.indexOf(o) < 0 && lostTo.indexOf(o) < 0) lostTo.push(o);
-        }
-      }
-      if (!active) lostTo.length = 0;
-      if (owed.length) {
-        for (let i = owed.length - 1; i >= 0; i--) if (has(now, nN, owed[i]) || fair(owed[i])) owed.splice(i, 1);
-        if (!owed.length) { t = 0; if (!ev) ev = { type: "cleared" }; }
-        else if (p.finished || (t -= dt) <= 0) { ev = { type: "penalty", n: owed.length, sec: YELLOW_PEN_S }; owed.length = 0; t = 0; }
-      }
-      for (let i = 0; i < nN; i++) ahead[i] = now[i]; nA = nN; primed = true;
-      return ev;
-    }
-    function info() { return { owed: owed.length, t: +Math.max(0, t).toFixed(2), code: owed.length ? owed[0].code || null : null }; }
-    // Red-flag restart: charge an owed place, then clear (as the pass watch's settle).
-    function settle() {
-      const n = owed.length;
-      tick(null);
-      return n ? { type: "penalty", n, sec: YELLOW_PEN_S } : null;
-    }
-    return { tick, reset() { tick(null); }, info, settle };
+    return makePassWatch(windowS, troubled, true);
   }
 
   // ── 6. THE PENALTY LEDGER (#7930 member 3, #7506 phase 3, decision D2) ─
