@@ -384,3 +384,15 @@ test("the shipped telemetry example explicitly selects the VM", () => {
   assert.equal(request.vm, true);
   assert.equal(request.command, "world");
 });
+
+test("blind routing cases cover every shipped skill, explicit-only invocations and unrelated tasks", () => {
+  const cases = JSON.parse(rd(ROOT, "tests/fixtures/f1-dev-tools/routes.json"));
+  const shipped = fs.readdirSync(path.join(out, "skills")).sort();
+  const positive = cases.filter(c => c.expected !== null);
+  assert.deepEqual([...new Set(positive.map(c => c.expected))].sort(), shipped);
+  assert.ok(cases.length > positive.length);
+  assert.equal(new Set(cases.map(c => c.query.trim())).size, cases.length);
+  for (const { query, expected } of positive) {
+    if (MANUAL_ONLY.includes(expected)) assert.equal(query.split(" ")[0], "$" + expected);
+  }
+});

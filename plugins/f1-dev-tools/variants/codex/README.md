@@ -87,6 +87,10 @@ The portable manifest uses a single starter prompt. The generated Codex manifest
 
 The pull command accepts earlier single-string prompts and new one-element arrays. Resolve a conflict manually if the two installed manifests contain different edits to the same field or if the Codex prompt list cannot be represented as one string.
 
+## 0.7.2
+
+Added garage picker and mark visibility checks. The checkout supplies the picker fix. For blind routing, run `node tests/fixtures/f1-dev-tools/score.mjs` at the repository root. Give a fresh evaluator only the output queries and packaged skill names, descriptions and invocation policies. Score the ordered JSON array of skill names or nulls by passing its file path to the same command. Keep the key separate.
+
 ## 0.7.1
 
 Shorter Goals, coordination and scheduling guidance. Added a reproducible garage capture check.
