@@ -56,6 +56,19 @@ test("query-less and bare-path breakpoint URLs match any ?v= query; Node targets
   assert.doesNotMatch(["tests", "lib.fixture.cjs"].join("/"), node);
 });
 
+test("debugger_node_test: TAP TODO directives do not count as failures", async () => {
+  const file = `${FX}/todo.fixture.mjs`;
+  const expected = await nodeTest({ file, testNamePattern: "expected|with reason" });
+  assert.equal(expected.ok, true, expected.runs[0].stdoutTail);
+  assert.equal(expected.runs[0].summary.fail, 0);
+  assert.deepEqual(expected.runs[0].summary.failed, []);
+
+  const mixed = await nodeTest({ file });
+  assert.equal(mixed.ok, false);
+  assert.equal(mixed.runs[0].summary.fail, 1);
+  assert.deepEqual(mixed.runs[0].summary.failed, [String.raw`real \# TODO in name`]);
+});
+
 test("debugger_node_test: exact hit counts, values, locals captures, TAP failures, probes in another file", async () => {
   const r = await nodeTest({ file: `${FX}/sample.fixture.mjs`, probes: [
     { line: 7, expression: "({a, b, sum})", captureLocals: 2 },

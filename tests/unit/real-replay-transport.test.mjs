@@ -885,6 +885,48 @@ test("WATCH AUTO tick retains XR cockpit, then resumes the WATCH owner", () => {
   assert.equal(h.current(), "far");
 });
 
+for (const eventTraceStart of [0, 20]) {
+  test(`HIGHLIGHTS holds the XR cockpit subject and resumes the event after release (footage starts at ${eventTraceStart}s)`, () => {
+    const h = cameraOwnersFixture();
+    h.options.script.passes = [{ t: 9, by: 1, over: 2 }, { t: 24, by: 2, over: 1 }];
+    h.options.traces.cars[2] = line(2, 45, 8, eventTraceStart, 30);
+    h.replay.start({ ...h.options, reel: true, tower: false });
+    assert.equal(h.G.player, h.cars[0]);
+    h.enter();
+    const cuts = h.replay.status().broadcast.cuts;
+    for (let i = 0; i < 89; i++) h.replay.tick(0.25);
+    const during = h.replay.status();
+    assert.equal(during.reelIdx, 1, "the reel advances during XR");
+    assert.ok(during.T > 24 && during.T < 29, "both event traces have frames during the second clip");
+    assert.equal(h.G.player, h.cars[0], "the XR cockpit stays attached to its original car");
+    assert.equal(h.current(), "cockpit");
+    assert.equal(during.broadcast.cuts, cuts);
+    h.leave();
+    h.replay.tick(0.25);
+    assert.equal(h.G.player, h.cars[1], "the remaining event can take the picture once XR releases it");
+    assert.equal(h.replay.status().broadcast.cuts, cuts + 1);
+    h.replay.stop();
+  });
+}
+
+test("WATCH waits to recover an expired subject until XR releases its cockpit", () => {
+  const h = cameraOwnersFixture();
+  h.options.follow = "BBB";
+  h.options.script.passes = [];
+  h.watch("auto");
+  assert.equal(h.G.player, h.cars[1]);
+  h.enter();
+  for (let i = 0; i < 56; i++) h.replay.tick(0.25);
+  assert.equal(h.cars[1].retired, true);
+  assert.equal(h.G.player, h.cars[1]);
+  assert.equal(h.current(), "cockpit");
+  h.leave();
+  h.replay.tick(0.25);
+  assert.equal(h.G.player, h.cars[0]);
+  assert.equal(h.replay.autoOn(), true);
+  h.replay.stop();
+});
+
 for (const entry of ["WATCH tick", "HIGHLIGHTS seek"]) {
   test(`${entry} checks AUTO, XR suspension, and manual takeover in order`, () => {
     const trace = [];

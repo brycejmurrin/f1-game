@@ -6,7 +6,7 @@ import { readFileSync, mkdirSync, writeFileSync, existsSync, rmSync, truncateSyn
 import { resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { parseCaptureArgs, ROOT } from '../../tools/shot/capture-contract.mjs';
-import { lifecycleSoak, pendingWatchCancellation } from '../../tools/check/lifecycle-census.mjs';
+import { lifecycleCensus, pendingWatchCancellation } from '../../tools/check/lifecycle-census.mjs';
 import { loadFixture, exitReplayThroughUi, preflightReplayFixture, cameraOnlyFixture, controlClickGuard, verifiedControlClick } from '../../tools/shot/replay-camera-probe.mjs';
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
@@ -19,8 +19,22 @@ test('lifecycle pending WATCH cancellation prevents stale trace completion launc
   assert.equal(cancellation.after.cachedTraces, false);
 });
 
-test('lifecycle soak closes every repeated headless mode cycle', async () => {
-  const soak = await lifecycleSoak({ track: 'monza', seed: 7, cycles: 1 });
+test('lifecycle census seeds real transient owners, clears them on reset and closes the soak', async () => {
+  const report = await lifecycleCensus({ track: 'monza', seed: 7, cycles: 1 });
+  const owners = phase => report.snapshots.find(row => row.phase === phase).owners;
+  const seeded = owners('transient-owners-seeded');
+  assert.equal(seeded.caution.level, 3);
+  assert.equal(seeded.debris.queued, 3);
+  assert.equal(seeded.incident.count, 1);
+  assert.equal(seeded.incident.owned, 1);
+  const reset = owners('reset');
+  assert.equal(reset.caution.level, 0);
+  assert.equal(reset.debris.queued, 0);
+  assert.equal(reset.incident.count, 0);
+  assert.equal(reset.incident.owned, 0);
+  assert.equal(report.resetOwners.incidentPhysicalLaunch, 'exercised');
+  assert.equal(report.ok, true);
+  const { soak } = report;
   assert.equal(soak.ok, true);
   assert.equal(soak.rows.length, 1);
   assert.equal(soak.rows[0].closed.resources.timers, 0);

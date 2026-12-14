@@ -151,8 +151,7 @@ const I18n = (function () {
 
   function lookup(key, englishDefault) {
     let raw = catalog[key];
-    if (raw == null && englishDefault != null) raw = englishDefault;
-    if (raw == null) raw = key;
+    if (raw == null || (Array.isArray(raw) && !raw.length)) raw = englishDefault ?? key;
     if (Array.isArray(raw)) raw = raw[Math.floor(Math.random() * raw.length)];
     return raw;
   }

@@ -309,3 +309,22 @@ test("three transient failures on one file settle the load as failed", async () 
   assert.equal(loads, 3);
   assert.deepEqual(timers.backoff, [400, 1200], "both TRANSIENT_RETRY_MS backoffs ran");
 });
+
+test("loader drains only the pending snapshot, in roster order, across staggered completions", async () => {
+  const r = rig();
+  const files = ["a", "b", "c", "d", "c", "e", "f"];
+  const loaded = new Set(["a"]);
+  const p = r.ctx.ScriptLoader.create().load(files, [["a", "b"], ["b", "c"], ["b", "e"], ["d", "e"], ["b", "f"]], { loaded, strict: true });
+  const order = () => r.scripts().map((s) => s.src);
+  await r.flush();
+  assert.deepEqual(order(), ["b?v=b7", "d?v=b7"]);
+  // Completions must not scan the caller's full array again.
+  files.length = 0;
+  r.scripts()[0].onload(); await r.flush();
+  assert.deepEqual(order(), ["b?v=b7", "d?v=b7", "c?v=b7", "f?v=b7"]);
+  r.scripts()[1].onload(); await r.flush();
+  assert.deepEqual(order(), ["b?v=b7", "d?v=b7", "c?v=b7", "f?v=b7", "e?v=b7"]);
+  for (const el of r.scripts().slice(2)) el.onload();
+  assert.equal(await p, true);
+  assert.equal(loaded.size, 6);
+});

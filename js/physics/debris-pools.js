@@ -97,7 +97,7 @@ let _panelSeq = 0;       // deterministic promotion sequence
 let _panelsBroken = 0;   // cumulative panels that broke free (status/tests)
 
 const _smp = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };  // sample scratch
-const _bankScratch = { dy: 0, roll: 0 };  // marble-grip road height at the car's lateral offset
+const _bankScratch = { dy: 0, roll: 0 };  // marble grip and bankDy (panels, the car mirrors)
 const _v = { x: 0, y: 0, z: 0 };     // reused vector for pose writes
 const _q = { x: 0, y: 0, z: 0, w: 1 };
 const _hinted = new Set();           // mirror indices hinted this tick (A1 spall dedup)
@@ -244,7 +244,7 @@ function promoteBarrier(c, side, sev) {
     const rx = _smp.r[0] / rl, rz = _smp.r[2] / rl;
     const lat = Tracks.wallAt(track, so, side) * side;      // signed barrier-line offset
     const wx = _smp.p[0] + rx * lat;
-    const wy = _smp.p[1] + PANEL_HY;
+    const wy = _smp.p[1] + bankDy(track, so, lat) + PANEL_HY;   // on the road at the wall line, bank included (#11946 B3)
     const wz = _smp.p[2] + rz * lat;
     const yaw = Math.atan2(_smp.t[0], _smp.t[2]);            // face along the track
     const rq = { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) };
@@ -269,6 +269,13 @@ function promoteBarrier(c, side, sev) {
   }
   if (made) _panelSeq++;
   return made;
+}
+
+// The bank lift (m) at lateral x: Tracks.sample's p[1] is the centreline, not the road under a body on banked road.
+// 0 on flat road (banking() is null). Also DebrisWorld's mirror pose: this module is lazy, off the eager wall (#11946 B3).
+function bankDy(track, s, x) {
+  const b = Tracks.banking ? Tracks.banking(track, s, x, _bankScratch) : null;
+  return b ? b.dy : 0;
 }
 
 // Arc metres s on a loop; L <= 0 leaves s unchanged (tests / missing total).
@@ -921,7 +928,7 @@ function stats() {
 
 return { build, drop, reset, furnBuilt: () => _furnBuilt, clearQueue: () => { _queue.length = 0; },
   idle, spawnQueued, afterSolve, wallImpact, carImpact, promoteBarrier, burst, tyreMarble,
-  hazards, marbleGrip, draw, positions, stats,
+  hazards, marbleGrip, bankDy, draw, positions, stats,
   // VM-test hooks (tests/unit/debris-step-skip.test.mjs seats settled bodies without Rapier).
   _marbles: () => _marbles, _panels: () => _panels };
 }

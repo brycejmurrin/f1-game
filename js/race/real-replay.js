@@ -389,7 +389,7 @@ const RealReplay = (function () {
     function runningOrder() { return [...run.cars.keys()].filter(onTrack).sort((a, b) => b.prog - a.prog); }
 
     function recoverSubject(paint = false) {
-      if (!bc?.autoOn() || onTrack(run.follow)) return false;
+      if (!bc?.autoOn() || onTrack(run.follow) || bc.xrPicture()) return false;
       const next = runningOrder()[0];
       if (!next) return false;
       setFollow(next, false);
@@ -492,10 +492,10 @@ const RealReplay = (function () {
       if (highlight) {
         const c = carOfNum(highlight.num);
         if (c && !bc?.viewerOwnsPicture()) {
-          if (onTrack(c)) setFollow(c, false);
-          // A lead-in may start before the event car has any usable frames.
-          // Keep the running fallback until the event car can be filmed.
-          else if (run.T < highlight.t) run.deferredHighlight = { car: c, highlight };
+          const ready = onTrack(c);
+          if (ready && (c === run.follow || !bc?.xrPicture())) setFollow(c, false);
+          // Wait for usable footage or for XR to release its cockpit subject.
+          else if (ready || run.T < highlight.t) run.deferredHighlight = { car: c, highlight };
         }
         // A seek inside the item on air repositions its shot; only a new item, or SHOT_MIN_S, cuts (#7637).
         const sameItem = !continuous && highlight === run.cutItem;
@@ -513,7 +513,7 @@ const RealReplay = (function () {
       if (!pending) return;
       if (bc?.viewerOwnsPicture() || run.T > Math.min(run.duration, pending.highlight.t + HOLD_S)) {
         run.deferredHighlight = null;
-      } else if (onTrack(pending.car)) {
+      } else if (onTrack(pending.car) && !bc?.xrPicture()) {
         reposition(run.T, pending.highlight, false, true);
       }
     }

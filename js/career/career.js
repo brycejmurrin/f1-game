@@ -372,6 +372,9 @@ function dropSheets(f, n) {
 // Wipes the LIVE slot only. The other five are untouched — deleting one career
 // must never be a way to lose the others.
 function clear() {
+  // deleteSlot() of the live slot nulls the career and repoints the slot: a clear() then
+  // would wipe the OTHER save it now names (#11945 A3).
+  if (!career) return { ok: false, durable: false, reason: "no-career" };
   const ownership = writerStatus();
   if (!ownership.ok) return (lastSave = ownership);
   if (calendarProtection) return { ok: false, durable: false, reason: "calendar-unavailable" };
@@ -1376,9 +1379,14 @@ function settleRound(order, player, table = Teams.POINTS) {   // table: a shorte
 // so a foreign write cannot leave phantom points or prize money in this tab.
 function scoreRound(order, player, fastestId, run) {   // run: RaceControl.shortRun
   if (!inCareer() || !player) return null;   // no conflict (G245)
-  if (blocked() || stale()) {
-    careerConflict = true;
-    lastSave = { ok: false, durable: false, reason: "conflict" };
+  // Only a foreign write latches the conflict; a writer lock or calendar protection
+  // lifts by itself, so it reports its own reason (as clear() does; #11945 A1).
+  if (stale()) careerConflict = true;
+  if (blocked()) {
+    const ownership = writerStatus();
+    lastSave = careerConflict ? { ok: false, durable: false, reason: "conflict" }
+      : !ownership.ok ? Object.assign({}, ownership)
+      : { ok: false, durable: false, reason: "calendar-unavailable" };
     return null;
   }
   // Rows are stamped with the round just RACED (season.round - 1 once award() has run), so a
