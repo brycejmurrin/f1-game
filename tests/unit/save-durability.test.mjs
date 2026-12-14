@@ -331,6 +331,31 @@ test("storage-health UI does no measurements or prompts until opened, and remain
   fold.open = false; dom.dispatch(fold, { type: "toggle" }); await tick();
   assert.equal(estimates, 1);
 });
+test("restore history keeps its keyboard trigger focusable and announces empty or failed reads", async () => {
+  const h = boot(); await h.store.mirror.ready;
+  const dom = makeDom(); h.c.document = dom.document;
+  vm.runInContext(src("js/ui/save-health.js") + ";globalThis.Health=SaveHealth", h.c, { filename: absSrc("js/ui/save-health.js") });
+  let finish, reads = 0;
+  const api = { list() { reads++; return new Promise(resolve => { finish = resolve; }); } };
+  const health = h.c.Health.mount(dom.byId("health-history"), { store: h.store, restorePoints: api });
+  const [, slot, show, list] = health.root.children[1].children.at(-1).children;
+  slot.value = "driver.0";
+  show.focus();
+  const pending = show.onclick();
+  assert.ok(!show.disabled, "native disabled drops keyboard focus");
+  assert.equal(show.getAttribute("aria-disabled"), "true");
+  await show.onclick();
+  assert.equal(reads, 1);
+  finish({ ok: true, items: [] }); await pending;
+  assert.notEqual(show.getAttribute("aria-disabled"), "true");
+  assert.equal(list.getAttribute("aria-live"), "polite");
+  assert.equal(list.children[0].textContent, "No restore points for this slot yet.");
+  const retry = show.onclick();
+  slot.focus();
+  finish({ ok: false }); await retry;
+  assert.equal(list.children[0].textContent, "Restore history could not be read.");
+  assert.equal(dom.document.activeElement, slot, "completion must not steal focus back");
+});
 test("cancelling a career restore keeps both rows and returns focus without applying a save", async () => {
   const h = boot(); await h.store.mirror.ready;
   const dom = makeDom(); h.c.document = dom.document;
