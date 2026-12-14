@@ -2942,7 +2942,7 @@ const endSheets = {
     if (!(myLap > 0)) reportModelQuali();   // no valid lap: the rival still needs OUR time, or their sheet waits forever
     $("quali").classList.add("q-done");   // the session is run: only TO THE GRID now
     $("q-back").textContent = "MENU";
-    qualiSheet.open(quali.rows(), qualifyingStartPosition());
+    qualiSheet.open(quali.rows(), qualifyingStartPosition(), qualiNet.provisional());
     qualiNet.refreshQualiGate();
   },
   tt() { buildTTResults(); ttGarageDoor(false); Screens.go("results"); },
@@ -3589,7 +3589,7 @@ qualiNet = QualiNet.create({
   openQuali,
   applyPeerQuali(mine) {
     quali.simulate(qualiNet.driven(mine));
-    if (!$("quali").hidden) qualiSheet.build(quali.rows(), $("quali").classList.contains("q-done") ? qualifyingStartPosition() : null);
+    if (!$("quali").hidden) qualiSheet.build(quali.rows(), $("quali").classList.contains("q-done") ? qualifyingStartPosition() : null, qualiNet.provisional());
   },
 });
 // RACE SETTINGS sheet (js/race/race-settings.js).
@@ -9129,7 +9129,7 @@ $("q-go").onclick = () => {
   // holds the connection and has to hand it to NetPlay once the grid exists.
   const go = qualiNet.takeGoCallback();
   if (go) {
-    qualiSheet.close();
+    qualiSheet.close(true);
     go();
     return;
   }
