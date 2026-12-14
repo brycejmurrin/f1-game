@@ -51,13 +51,13 @@ A PR number (optionally the head sha the parent expects).
 ## Return format
 
 ```
-SHEPHERD-PASS #<pr> @ <head sha7+> · files <n> · review: <own|same-head REVIEW <sha7>>
+SHEPHERD-PASS #10230 @ 89abcdef · files 3 · review: own   (or: same-head REVIEW <sha7>)
 FINDING 1 | blocker-candidate | js/ui/hud.js:120 — <claim> — <why> — test: <spec or unit test>
 FINDING 2 | nit | css/hud.css:7 — <claim> — <why> — test: none
-gates: ready-gate <rc> · merge-gate <rc> <refusing row or ok>
+gates: ready-gate 0 · merge-gate 0 ok   (<rc>, then the refusing row or ok)
 owner: <lease owner> <live|gone|unknown>
 VERDICT SHIP | NO-SHIP — <one line: why; NEEDS config-ok|ratchet-raise when a gate row only needs that label>
-tools used: lsp <n> · grep <m> · read <k>   (your own call counts; `.claude/agents/README.md` §LSP-first)
+tools used: lsp 4 · grep 2 · read 9   (tools used: lsp <n> · grep <m> · read <k>, your own call counts; `.claude/agents/README.md` §LSP-first)
 ```
 
 At most 10 FINDING rows, most serious first; no finding → `FINDING none`. `SHIP` needs ready-gate exit 0 and no

@@ -78,15 +78,27 @@ function facts(id) {
   };
 }
 
+/** The golden file's text with hashes.<id> set to `value`, every other byte kept: a JSON.stringify round trip
+ *  de-escapes the \u2014 / \u00e9 in its _doc and churns the whole file (#11189 live run). An absent row is inserted
+ *  in key order. Throws on a hashes block it cannot read. Pure. */
+export function setGoldenRow(raw, id, value) {
+  const head = raw.indexOf('"hashes": {\n'), from = head + '"hashes": {\n'.length, to = raw.indexOf("\n  }", from);
+  if (head < 0 || to < 0) throw new Error(`${GOLDEN}: no "hashes": { … } block`);
+  const rows = raw.slice(from, to).split("\n").map((l) => /^\s*"([a-z0-9_]+)": "([^"]*)",?$/.exec(l));
+  if (rows.some((m) => !m)) throw new Error(`${GOLDEN}: a hashes row is not "<id>": "<hash>"`);
+  const kv = new Map(rows.map((m) => [m[1], m[2]]));
+  kv.set(id, value);
+  const keys = [...kv.keys()].sort();
+  return raw.slice(0, from) + keys.map((k, i) => `    "${k}": "${kv.get(k)}"${i < keys.length - 1 ? "," : ""}`).join("\n") + raw.slice(to);
+}
+
 function captureGolden(id) {
-  const file = path.join(ROOT, GOLDEN), raw = fs.readFileSync(file, "utf8"), data = JSON.parse(raw);
-  if (!(id in data.hashes)) { data.hashes[id] = "PENDING"; fs.writeFileSync(file, JSON.stringify(data, null, 2) + "\n"); }
+  const file = path.join(ROOT, GOLDEN), data = JSON.parse(fs.readFileSync(file, "utf8"));
+  if (!(id in data.hashes)) fs.writeFileSync(file, setGoldenRow(fs.readFileSync(file, "utf8"), id, "PENDING"));
   const r = spawnSync(process.execPath, ["--test", "tests/unit/track-def-factory.test.mjs"], { cwd: ROOT, encoding: "utf8", timeout: 280_000 });
   const hash = goldenHash(`${r.stdout}\n${r.stderr}`, id);
-  if (!hash) { console.log(`= capture-golden: no "${id}: <hash> != golden" line (exit ${r.status}); ${data.hashes[id] === "PENDING" ? "placeholder left in " + GOLDEN : "row unchanged"}`); return 1; }
-  const now = JSON.parse(fs.readFileSync(file, "utf8"));
-  now.hashes[id] = hash;
-  fs.writeFileSync(file, JSON.stringify(now, null, 2) + "\n");
+  if (!hash) { console.log(`= capture-golden: no "${id}: <hash> != golden" line (exit ${r.status}); ${data.hashes[id] === undefined || data.hashes[id] === "PENDING" ? "placeholder left in " + GOLDEN : "row unchanged"}`); return 1; }
+  fs.writeFileSync(file, setGoldenRow(fs.readFileSync(file, "utf8"), id, hash));
   console.log(`= capture-golden ${id}: ${hash} written to ${GOLDEN} (note why in its _doc)`);
   return 0;
 }

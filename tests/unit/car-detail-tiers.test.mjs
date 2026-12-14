@@ -15,7 +15,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadCarDetail, meshHealth } from "../helpers/car-detail-vm.mjs";
 import { ROOT } from "../helpers/root.mjs";
-import { timeWithinScaledCap, describeBudget } from "../helpers/load-scaled-budget.mjs";
+import { medianScaledRuns } from "../helpers/load-scaled-budget.mjs";
 
 const DATA = join(ROOT, "tests/data/car-detail-tris.json");
 const { Car3D, Parts, CarGeometry, Helmets, CarHero } = loadCarDetail();
@@ -368,29 +368,32 @@ test("CarHero absent: a detail-2 hero build is the detail-1 build, number for nu
 // pins the counts and health). Measured on the 4-CPU dev container, median of 12 interleaved runs of
 // refine(body, 2, 0.03) on a fresh copy: 200-206 ms before, 178-181 ms after (scratch A/B, PR for #11789).
 //
-// REFINE_MS is that after-figure; the gate is GENEROUS_RATIO times it, scaled by a same-process calibration
-// (tests/helpers/load-scaled-budget.mjs) so a busy box passes and a regression to per-vertex strings on a quiet box
-// or a hang does not. Run: node --test tests/unit/car-detail-tiers.test.mjs
-// Measure: node tests/unit/car-detail-tiers.test.mjs --measure-refine
+// REFINE_MS is that after-figure; the gate is GENEROUS_RATIO times it on a load-scaled median
+// (tests/helpers/load-scaled-budget.mjs medianScaledRuns) so a busy box passes and a regression to per-vertex strings
+// on a quiet box or a hang does not. Each run is bracketed by its own short calibration and scaled by the load it met;
+// REFINE_CAL_MS is that calibration measured beside REFINE_MS on the same quiet box (14-19 ms, 2026-12-14), so the
+// two figures are a pair. #11862: the first version judged the wall time of the warm-up, the copies and five runs
+// against a five-run budget (~1.25x the median it printed), and scaled by the shared REF_CAL_MS, which was measured
+// at load 6, so the first ~1.4x of slowdown on a loaded runner went unscaled (CI: calibration 19.5 ms -> scale 1.08x
+// while the refine ran 2.8x slow; run 49221074871).
+// Run: node --test tests/unit/car-detail-tiers.test.mjs
+// Measure: node tests/unit/car-detail-tiers.test.mjs --measure-refine (prints medianMs and medianCalMs: the pair)
 
-const REFINE_MS = 180, GENEROUS_RATIO = 2.5, HARD_CAP_MS = 4000, RUNS = 5;
+const REFINE_MS = 180, REFINE_CAL_MS = 16, GENEROUS_RATIO = 2.5, HARD_CAP_MS = 4000, RUNS = 5;
 // The welded hero body before its refine (noWeld skips the hero pass), with loft UVs as the TLX carSurf build has.
 const refineBase = MD.Car3D.build([0.7, 0.05, 0.05], [0.95, 0.8, 0.1], { noWheels: true, teamId: TEAM.id, parts: MD.Parts.getVisualTiers({}, TEAM), num: 4, detail: 2, hero: true, loftUv: true, noWeld: true });
 const copy = () => ({ pos: refineBase.pos.slice(), nrm: refineBase.nrm.slice(), col: refineBase.col.slice(), mat: refineBase.mat && refineBase.mat.slice(),
   uv: refineBase.uv && refineBase.uv.slice(), idx: refineBase.idx.slice(), luv: refineBase.luv && refineBase.luv.slice() });
-function medianRefineMs() {
-  MD.CarHero.refine(copy(), MD.CarHero.HERO.levels, MD.CarHero.HERO.minEdge); // warm the JIT
-  const ms = [];
-  for (let i = 0; i < RUNS; i++) {
-    const m = copy(), t0 = performance.now();
-    MD.CarHero.refine(m, MD.CarHero.HERO.levels, MD.CarHero.HERO.minEdge);
-    ms.push(performance.now() - t0);
-  }
-  return ms.sort((a, b) => a - b)[RUNS >> 1];
+/** One timed refine on a fresh copy; the copy is outside the timing. */
+function refineRunMs() {
+  const m = copy(), t0 = performance.now();
+  MD.CarHero.refine(m, MD.CarHero.HERO.levels, MD.CarHero.HERO.minEdge);
+  return performance.now() - t0;
 }
+const refineBench = () => medianScaledRuns(refineRunMs, { runs: RUNS, refMs: REFINE_CAL_MS });
 
 if (process.argv.includes("--measure-refine")) {
-  console.log("refine median ms", medianRefineMs().toFixed(1), "(REFINE_MS " + REFINE_MS + ")");
+  console.log(JSON.stringify({ ...refineBench(), REFINE_MS, REFINE_CAL_MS }));
   process.exit(0);
 }
 
@@ -400,7 +403,18 @@ test("the hero refine refines the default body (the bench measures real work)", 
   assert.equal(m.luv.length, m.pos.length, "loft uvs ride along every new vertex");
 });
 
-test("CarHero.refine on the default hero body stays under the load-scaled ceiling", async () => {
-  const r = await timeWithinScaledCap(() => medianRefineMs() * RUNS, { baseCap: REFINE_MS * GENEROUS_RATIO * RUNS, hardCap: HARD_CAP_MS * RUNS });
-  assert.ok(r.pass, "refine median " + (r.ms / RUNS).toFixed(1) + " ms x" + RUNS + " over " + describeBudget(r));
+test("CarHero.refine on the default hero body stays under the load-scaled ceiling", () => {
+  const r = refineBench(), cap = REFINE_MS * GENEROUS_RATIO;
+  const why = "refine " + JSON.stringify(r) + " vs cap " + cap + " ms scaled (hard " + HARD_CAP_MS + " ms)";
+  assert.ok(r.medianScaledMs < cap, why);
+  assert.ok(r.medianMs < HARD_CAP_MS, why);
+});
+
+test("medianScaledRuns scales each run by the load it met, never below 1x", () => {
+  let spin = 0;
+  const busy = () => { const t = performance.now(); while (performance.now() - t < 20) spin++; };
+  const idle = medianScaledRuns(() => 100, { runs: 3, refMs: 1e9 });
+  assert.equal(idle.medianScaledMs, 100, "a box faster than the reference keeps the raw figure");
+  const loaded = medianScaledRuns(() => 100, { runs: 3, refMs: 10, calRuns: 1, interleave: busy });
+  assert.ok(loaded.medianCalMs >= 20 && loaded.medianScaledMs <= 50, "a slow calibration scales the run down: " + JSON.stringify(loaded));
 });
