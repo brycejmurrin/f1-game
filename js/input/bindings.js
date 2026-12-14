@@ -157,7 +157,7 @@ const InputBindings = (function () {
     // "Q or either Shift" and a rebind should not have to choose a side.
     const normCode = (c) => c === "ShiftRight" ? "ShiftLeft" : c === "ControlRight" ? "ControlLeft" : c === "AltRight" ? "AltLeft" : c;
     // Live rebind and saved slot share it: a code bound now survives reload.
-    const validCode = (c) => /^[A-Za-z0-9]{1,24}$/.test(c);
+    const validCode = (c) => c !== "Unidentified" && /^[A-Za-z0-9]{1,24}$/.test(c);
     function rebuildKeyIndex() {
       codeToAction = {};
       for (const a of KEY_ACTIONS) for (const c of keyMap[a.id]) if (c && !codeToAction[c]) codeToAction[c] = a.id;
@@ -199,7 +199,7 @@ const InputBindings = (function () {
     // from it (the caller shows the move); a reserved key is refused.
     function setKeyBinding(id, slot, code) {
       code = normCode(String(code || ""));
-      if (!keyMap[id] || !(slot === 0 || slot === 1) || !validCode(code) || code === "Unidentified") return { ok: false, reason: "invalid" };
+      if (!keyMap[id] || !(slot === 0 || slot === 1) || !validCode(code)) return { ok: false, reason: "invalid" };
       if (KEY_RESERVED[code]) return { ok: false, reason: "reserved", ...KEY_BROWSER[code] && { by: "browser" } };
       const conflict = claim(KEY_ACTIONS, keyMap, id, slot, code);
       rebuildKeyIndex();
