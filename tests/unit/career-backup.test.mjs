@@ -2850,3 +2850,22 @@ test("#11820: a bad local daily.v1 never blocks the file's slots", () => {
     assert.equal(JSON.parse(b.disk.get("apex26.daily.v1")).days["2026-09-20"].best, 80.5, kind + ": the file's daily replaced the bad local");
   }
 });
+
+// #11820 review: the destination "ended" check used the same test()-coerces-an-array
+// pattern as migrateCareer: reason ["cap"] read as an ended, read-only slot.
+test("#11820: an array ended.reason at the destination is not an ended slot", () => {
+  const a = loadHarness();
+  a.disk.set("apex26.career.driver.0", JSON.stringify(save({ money: 777 })));
+  a.Career.load();
+  const envelope = a.CareerBackup.build();
+  const run = (ended) => {
+    const b = loadHarness();
+    b.disk.set("apex26.career.driver.0", JSON.stringify(Object.assign(save({ money: 1 }), { ended })));
+    return { b, r: b.CareerBackup.apply(JSON.parse(JSON.stringify(envelope)), { focusFlavour: "driver" }) };
+  };
+  const arr = run({ reason: ["cap"], year: 2030 });
+  assert.ok(!arr.r.rejected.some((x) => x.reason === "ended"), JSON.stringify(arr.r.rejected));
+  assert.equal(JSON.parse(arr.b.disk.get("apex26.career.driver.0")).money, 777);
+  const real = run({ reason: "cap", year: 2030 });
+  assert.ok(real.r.rejected.some((x) => x.slot === "driver:0" && x.reason === "ended"), "a real ended slot is still skipped");
+});

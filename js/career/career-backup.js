@@ -36,7 +36,8 @@ const CareerBackup = (function () {
     if (data != null && !isObj(data)) return "damaged-destination";
     // An ended career is read-only (#10581, #10748): the stored `ended` Career's isEnded() reads,
     // in the only shape SaveMigrate keeps (junk is dropped there and loads as a running career).
-    if (data != null && /^(cap|retired)$/.test(data.ended?.reason) && Number.isInteger(data.ended.year)) return "ended";
+    const reason = data != null ? data.ended?.reason : null;
+    if (typeof reason === "string" && /^(cap|retired)$/.test(reason) && Number.isInteger(data.ended.year)) return "ended";
     if (data == null ||!Object.prototype.hasOwnProperty.call(data, "v")) return null;
     const v = versionOf(data);
     if (v === null) return "invalid-version";
@@ -888,7 +889,7 @@ const CareerBackup = (function () {
     // Two valid histories can exceed the byte budget when combined. Check the
     // cleaned local input AND the union before any slot/selection/extra writes;
     // raw local prototype keys must not disappear inside Object.assign first.
-    let mergedDaily = null;
+    let mergedDaily = null, localDailyBad = null;
     if (s && typeof s.write === "function" && envelope.daily != null
         && o.includeExtras !== false && o.includeProgressExtras !== false) {
       const rawLocal = s.get("daily.v1", null);
@@ -897,8 +898,7 @@ const CareerBackup = (function () {
       // the player cannot clear it from the import UI. Merge from {} instead
       // and report it as a non-rejecting issue row (#11820 S1).
       if (!local.ok) {
-        issues.push({ key: "daily.v1", reason: "local-" + local.reason, rejected: false });
-        log("warn", "career backup: local daily.v1 replaced (" + local.reason + ")");
+        localDailyBad = "local-" + local.reason;
         local = { ok: true, value: {} };
       }
       const incoming = cleanExtra("daily", envelope.daily);
@@ -976,7 +976,14 @@ const CareerBackup = (function () {
       }
       const badges = extra("badges");
       if (badges) recordWrite("badges", s.write("badges", merge().mergeBadges(s.get("badges", null), badges)));
-      if (mergedDaily && progressExtras) recordWrite("daily.v1", s.write("daily.v1", mergedDaily));
+      if (mergedDaily && progressExtras) {
+        const daily = recordWrite("daily.v1", s.write("daily.v1", mergedDaily));
+        // Reported only once it was replaced, after the slot rows (#11820 review).
+        if (localDailyBad && daily && daily.ok !== false) {
+          issues.push({ key: "daily.v1", reason: localDailyBad, rejected: false });
+          log("warn", "career backup: local daily.v1 replaced (" + localDailyBad + ")");
+        }
+      }
       const records = extra("records");
       if (records) recordWrite("records", s.write("records", merge().mergeRecords(s.get("records", null), records)));
       // Identity is embedded in each slot above. Global GP garage keys are never replaced by career import.
@@ -1004,7 +1011,7 @@ const CareerBackup = (function () {
       skipped: skipped,
       rejected: rejected,
       identity: identity,
-      reason: issues.length ? issues[0].reason : null,
+      reason: (issues.find((r) => r.rejected) || issues[0] || { reason: null }).reason,
       needsConfirm: pendingOther,
     };
   }
