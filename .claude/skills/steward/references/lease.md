@@ -16,7 +16,10 @@ ownership rules skill `steward` §Lane 3 points at.
   release, then an adopt) or a gone owner. One liveness test for every host (`cloud` | `cursor` | `codex` | `grok`),
   `ownerLiveness` in `tools/ci/lib/lease.mjs` (#10861): live while the lease `until` is ahead, or the head commit or an
   owner comment is under 30 min old, or a `cloud:` owner's `get_session` reads `working` (one more signal, never the
-  only test); else gone. A live owner on any host gets a review comment, not a takeover. Notify a gone foreign owner
+  only test); else gone. **Non-cloud quiet rule (#11975):** a Codex, Cursor or Grok owner has no `get_session`, so its
+  lease ahead keeps it live only while the head commit or an owner comment is under `OWNER_LEASE_QUIET_MIN` (60) min
+  old; past that it reads gone (`lease until <t> but quiet <N> min (non-cloud)`) and its green draft is shipped. A
+  `cloud:` (Claude) lease ahead is live as before. A live owner on any host gets a review comment, not a takeover. Notify a gone foreign owner
   through the [cross-host procedure](../../dispatcher/references/other-hosts.md) (a courtesy, not a wait).
   The route is `node tools/ci/gh-body.mjs --adopt --pr <n>` (lease, then the adopt comment). A `landing` lease (a
   `land` PR, or `owner: landing …`) is re-owned before its until-time only on a red car, as steward §After land says:
