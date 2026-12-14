@@ -283,11 +283,13 @@ Added 2026-10-19 (#2957; measurements and sources: `docs/notes/JS-DEBUGGER-IMPRO
 attached page session:
 
 ```json
-{"files": ["tests/unit/js-debugger-trace.test.mjs", "tests/unit/js-debugger-node.test.mjs"],
- "probes": [{"file": "tools/x.mjs", "line": 42, "expression": "({row, n})", "captureLocals": 2},
-            {"line": 17, "condition": "i === 3"}],
- "testNamePattern": "parses", "timeoutMs": 60000}
+{"file": "tests/fixtures/js-debugger/todo.fixture.mjs",
+ "testNamePattern": "expected|with reason"}
 ```
+
+This fixture selects two expected failures. Node reports both with TAP `# TODO` directives.
+The file exits successfully with `summary.fail: 0` and `summary.failed: []`. Omit
+`testNamePattern` to include a genuine failure whose name contains a literal `# TODO`.
 
 - Each file runs as `node --inspect-brk=127.0.0.1:0 <file>` (node:test runs a file's tests when it is
   the entry script) on its own kernel-chosen port and CDP socket, so files run in parallel
