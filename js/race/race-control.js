@@ -238,9 +238,9 @@ const RaceControl = (function () {
       : c.retired ? Math.min(c.lap || 0, flagLap)
       : flagged ? (c.lap || 0) + 1 : (c.lap || 0));
     const done = (c) => (c.retired ? (c.lap || 0) - 1 : lapsAt(c) - 1);
-    const ref = fin.length ? fin : run.length ? run : out.filter((c) => !c.dsq);
-    // lapsAt, not c.lap: with the flag out (a DSQ'd sole flag-taker) the running
-    // leader completes one more lap at its flag, and so is the reference (#10304).
+    // A DSQ can leave only lapped finishers. A runner can win on its pending
+    // crossing, so measure the cutoff by the same lapsAt as the order (#10304).
+    const ref = fin.length || run.length ? fin.concat(run) : out.filter((c) => !c.dsq);
     const winDone = ref.length ? Math.max(...ref.map(lapsAt)) - 1 : 0;
     const cut = Math.floor(0.9 * winDone);
     for (const c of cars) c.classified = !c.dsq && (winDone > 0 ? done(c) >= cut : !c.retired);
