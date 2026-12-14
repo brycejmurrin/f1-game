@@ -1152,13 +1152,14 @@ test("handback keeps wait's exit code: a cancelled last run is 1, and the digest
   }
 });
 
-test("Cursor gate cards in .cursor/agents allow shell and parent replay when readonly is unsafe", () => {
+test("Cursor gate cards in .cursor/agents set readonly and parent replay for CreateAgent", () => {
   const dir = path.join(ROOT, ".cursor/agents");
   const names = ["pre-push-checker.md", "test-triage.md"];
   for (const f of names) {
     const text = fs.readFileSync(path.join(dir, f), "utf8");
     const fm = text.split("---\n")[1] || "";
-    assert.doesNotMatch(fm, /^readonly:\s*true/m, `${f}: readonly:true blocks shell on Cursor cloud Tasks`);
+    assert.match(fm, /^readonly:\s*true/m, `${f}: readonly:true is required for CreateAgent gate cards`);
+    assert.match(text, /CreateAgent/i, `${f}: names CreateAgent, not Claude Task`);
     assert.match(text, /Parent when shell is refused/i, `${f}: parent replay instructions`);
     assert.match(text, /Shell tool/i, `${f}: must name the Shell tool for gate steps`);
   }
