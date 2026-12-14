@@ -2030,6 +2030,11 @@ async function evictOldestOtherVoice(cache, keepId) {
   await Promise.all(keys.filter((r) => voiceIdOf(r) === oldest).map((r) => cache.delete(r)));
   return true;
 }
+// A failed fixed-cache read is a miss. A generation may still have the voice,
+// and an unreadable ETag must not prevent storing a successful download.
+function matchFixed(req, cacheName) {
+  return caches.match(req, { cacheName }).catch(() => undefined);
+}
 // `staleFirst` (the build-keyed pack manifest, isBuildKeyedManifest): a cached
 // copy answers at once and the network revalidates behind it.
 function packNetworkFirst(event, req, fixedCache, staleFirst) {
@@ -2042,7 +2047,7 @@ function packNetworkFirst(event, req, fixedCache, staleFirst) {
       cacheWrite = (async () => {
         if (fixedCache) {
           const tag = copy.headers.get("etag");
-          const had = tag && await caches.match(req, { cacheName: fixedCache });
+          const had = tag && await matchFixed(req, fixedCache);
           if (had && had.headers.get("etag") === tag) return;
         }
         const cache = fixedCache ? await openCache(fixedCache) : await runtimeCache();
@@ -2081,7 +2086,7 @@ function packNetworkFirst(event, req, fixedCache, staleFirst) {
     // A CacheStorage read that rejects (an iOS storage error) is a miss, never a
     // rejected respondWith: the awaits below sit outside any try (#6633 L4).
     const cached = (fixedCache
-      ? caches.match(req, { cacheName: fixedCache }).then((hit) => hit || matchPreferCurrent(req))
+      ? matchFixed(req, fixedCache).then((hit) => hit || matchPreferCurrent(req))
       : matchPreferCurrent(req)).catch(() => undefined);
     if (staleFirst) { const early = await cached; if (early) return early; }
     const timeout = new Promise((resolve) => setTimeout(() => resolve(null), NAV_RACE_MS));
@@ -2098,7 +2103,7 @@ function packNetworkFirst(event, req, fixedCache, staleFirst) {
 
 // A cached voice .bin answers at once; a miss takes the network-first path (which files it).
 function voiceBinCacheFirst(event, req) {
-  event.respondWith(caches.match(req, { cacheName: VOICE_CACHE }).catch(() => undefined).then((hit) => {
+  event.respondWith(matchFixed(req, VOICE_CACHE).then((hit) => {
     if (hit) return hit;
     return new Promise((resolve) => packNetworkFirst({ waitUntil: (p) => event.waitUntil(p), respondWith: (p) => resolve(p) }, req, VOICE_CACHE));
   }));

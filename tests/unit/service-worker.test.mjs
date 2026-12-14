@@ -3498,3 +3498,29 @@ test("offline after learning N+1, the generation query answers the served N (#10
   offline();
   assert.equal((await askGeneration(h)).build, 320, "generation N, not the learned N+1");
 });
+
+test("a rejected voice cache lookup still lets an offline request use a generation copy", async () => {
+  const key = `${ORIGIN}/assets/voice/george.json`;
+  const h = createHarness({
+    immediateTimeout: true,
+    fetchImpl: async () => { throw new TypeError("offline"); },
+    storageMatchImpl: (_, options) => { if (options?.cacheName === "apex26-voice") throw new Error("read error"); },
+  });
+  h.stores.set("apex26-320", new Map([[key, new Response("legacy index")]]));
+  const ev = h.fetchEvent(new Request(key));
+  assert.equal(await (await ev.responsePromise).text(), "legacy index");
+  await Promise.all(ev.lifetimes);
+});
+
+test("a rejected voice cache lookup for an ETag does not discard a fresh download", async () => {
+  const key = `${ORIGIN}/assets/voice/george.json`;
+  const h = createHarness({
+    immediateTimeout: true,
+    fetchImpl: async () => new Response("fresh index", { headers: { ETag: '"new"' } }),
+    storageMatchImpl: (_, options) => { if (options?.cacheName === "apex26-voice") throw new Error("read error"); },
+  });
+  const ev = h.fetchEvent(new Request(key));
+  assert.equal(await (await ev.responsePromise).text(), "fresh index");
+  await Promise.all(ev.lifetimes);
+  assert.equal(await h.stores.get("apex26-voice")?.get(key)?.text(), "fresh index");
+});
