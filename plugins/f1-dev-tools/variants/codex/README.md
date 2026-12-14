@@ -87,6 +87,17 @@ The portable manifest uses a single starter prompt. The generated Codex manifest
 
 The pull command accepts earlier single-string prompts and new one-element arrays. Resolve a conflict manually if the two installed manifests contain different edits to the same field or if the Codex prompt list cannot be represented as one string.
 
+## 0.10.2 receipt and routing checks
+
+The full release check compares the rendered text for each Codex automatic
+skill against its own description in the source package. Inventory counts
+alone cannot detect two swapped descriptions. Only matching names leave
+the prompt parser. Use the complete gate for release decisions.
+
+Readiness groups dispatcher and steward under manualCounterparts to separate
+them from possible automatic conflicts. The bus reader recognizes single and
+grouped ACK-ID claims. See the [review procedure](skills/f1-agent-coordination/references/codex-routines.md).
+
 ## 0.10.1 on-demand bus review
 
 See [bus check](skills/f1-agent-coordination/references/codex-routines.md#bus-check)

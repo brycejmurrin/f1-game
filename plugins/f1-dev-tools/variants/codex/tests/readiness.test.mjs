@@ -146,3 +146,13 @@ test("one workspace reports active workflow overlaps without leaking paths", () 
   for (const invalid of [{ data: [{ skills }, { skills }] }, { data: [{ skills, errors: ["failed"] }] }, [{}]])
     assert.throws(() => inspect({ skills: invalid }));
 });
+
+test("manual counterparts do not inflate automatic overlap counts", () => {
+  const repo = ["dispatcher", "steward", "run-f1-game"].map(name => ({ name, scope: "repo" }));
+  const plugin = ["f1-orchestrator", "f1-pr-steward", "f1-run-game"].map(name => "f1-dev-tools:" + name);
+  const { skills } = inspect({ skills: [...repo, ...plugin, { name: "dispatcher", scope: "system" }] });
+  assert.equal(skills.workflows, 3);
+  assert.deepEqual(skills.overlaps.map(row => row.workflow), ["f1-run-game"]);
+  assert.deepEqual(skills.manualCounterparts.map(row => [row.workflow, row.entries.length]),
+    [["f1-orchestrator", 2], ["f1-pr-steward", 2]]);
+});

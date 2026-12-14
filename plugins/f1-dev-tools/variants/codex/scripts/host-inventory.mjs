@@ -34,6 +34,11 @@ export function inventory(checkout, names) {
     otherOrUnqualified: names === null ? null : names.length - assigned.size };
 }
 
+const aliases = new Map([
+  ["run-f1-game", "f1-run-game"], ["dispatcher", "f1-orchestrator"], ["steward", "f1-pr-steward"],
+]);
+const manual = new Set(["f1-orchestrator", "f1-pr-steward"]);
+
 export function skillInventory(input, available = fs.readdirSync(path.join(root, "skills"))) {
   const data = input?.result?.data ?? input?.data;
   if (Array.isArray(data) && data.length !== 1) throw new Error("select one workspace per skill inventory");
@@ -47,7 +52,9 @@ export function skillInventory(input, available = fs.readdirSync(path.join(root,
     if (typeof name !== "string" || !name.trim() || name.length > 256) throw new Error("invalid skill name");
     if (entry.enabled === false) continue;
     const plain = name.replace(/^f1-dev-tools:/, "");
-    const key = plain === "run-f1-game" ? "f1-run-game" : known.has(plain) ? plain : "f1-" + plain;
+    const scope = entry.scope ?? entry.source;
+    if (!known.has(plain) && scope && !["repo", "project", "workspace"].includes(scope)) continue;
+    const key = known.has(plain) ? plain : aliases.get(plain) ?? "f1-" + plain;
     if (!known.has(key)) continue;
     const source = entry.source ?? entry.scope;
     const origin = typeof source === "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(source) ? source : "unknown";
@@ -56,5 +63,7 @@ export function skillInventory(input, available = fs.readdirSync(path.join(root,
   }
   const overlaps = [...grouped].filter(([, entries]) => entries.length > 1)
     .map(([workflow, entries]) => ({ workflow, entries }));
-  return { workflows: grouped.size, overlaps };
+  return { workflows: grouped.size,
+    overlaps: overlaps.filter(row => !manual.has(row.workflow)),
+    manualCounterparts: overlaps.filter(row => manual.has(row.workflow)) };
 }

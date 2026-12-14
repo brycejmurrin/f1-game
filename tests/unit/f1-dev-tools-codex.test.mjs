@@ -514,3 +514,22 @@ test("bus review preserves notices, reports, uncertain headers and exact thread 
   rows.pop();
   assert.throws(() => checkBus(options));
 });
+
+test("bus receipts accept grouped IDs without silently settling ambiguous claims", async () => {
+  const { checkBus } = await import(pathToFileURL(path.join(out, "scripts", "bus-check.mjs")).href);
+  const url = "https://github.com/brycejmurrin/f1-game/issues/8679";
+  function readClaim(header, body = "Reviewed") {
+    const lines = ["```bus", "FROM: claude (orchestrator)", "TO: all", "KIND: ACK", "RE: reports",
+      ...header, "```", body];
+    const comment = { id: 500, html_url: url + "#issuecomment-500", body: lines.join("\r\n") };
+    const issue = { html_url: url, comments: 1, state: "open", updated_at: "today" };
+    return checkBus({ after: 0, read: route => route.endsWith("8679") ? issue : [comment] }).review[0];
+  }
+  assert.deepEqual(readClaim(["ACK-ID: 123, 234, 345"]).claimsAckIds, [123, 234, 345]);
+  assert.deepEqual(readClaim([], "ACK-ID: 123,234").claimsAckIds, [123, 234]);
+  assert.equal(readClaim(["ACK-ID: 234"]).claimsAckOf, 234);
+  assert.equal(readClaim([], "Quoted\nACK-ID: 234").claimsAckOf, undefined);
+  for (const value of ["0", "500", "501", "123,123", "1e2", "123,", "123, 0x10", "9007199254740992"])
+    assert.equal(readClaim(["ACK-ID: " + value]).kind, "UNPARSED");
+  assert.equal(readClaim(["ACK-ID: 123"], "ACK-ID: 234").kind, "UNPARSED");
+});

@@ -116,7 +116,10 @@ node "$PLUGIN/scripts/readiness.mjs" --checkout "$PWD" \
 - Skills accept a JSON array, a `skills` array or a Codex `skills/list` response
   for one workspace, up to 10,000 entries. Each file is limited to 2 MiB.
   For example, `[{"name":"run-f1-game","scope":"repo"},{"name":"f1-dev-tools:f1-run-game","source":"plugin"}]`
-  flags one potential overlap. Disabled entries are skipped. The check maps
+  flags one potential overlap. The manualCounterparts list separates repository
+  dispatcher and steward from their manual-only Codex equivalents. Keep both
+  unless live inspection shows a conflict. Generic aliases require a repository,
+  project, workspace or unspecified scope. Disabled entries are skipped. The check maps
   unprefixed aliases to known F1 workflows. Inspect the selected source in
   the host before disabling a stale personal copy. Reload and rescan to verify.
   An overlap alone cannot determine which instructions the host chose.

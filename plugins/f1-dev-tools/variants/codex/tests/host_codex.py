@@ -1,9 +1,10 @@
 """Isolated marketplace installation and Codex app-server discovery."""
 from pathlib import Path
-import json, os, re, subprocess, sys, shutil
+import json, os, subprocess, sys, shutil
 
 
 def discover(run, base, root):
+    from prompt_inventory import inventory
     market = base / "market"
     index = market / ".agents/plugins/marketplace.json"
     index.parent.mkdir(parents=True)
@@ -19,9 +20,7 @@ def discover(run, base, root):
     names = json.loads(run(sys.executable, Path(__file__).resolve()))
     # Keep the raw session context in memory only. Export just F1 names.
     prompt = run("codex", "debug", "prompt-input", "List available skills")
-    visible = re.findall(r"\(file: r\d+/(f1-[\w-]+)/SKILL.md\)", prompt)
-    described = re.findall(r"- f1-dev-tools:(f1-[\w-]+): .{1,1024}? \(file: r\d+/\1/SKILL.md\)", prompt)
-    return names, Path(install["installedPath"]) / "skills", {"visible": visible, "described": described}
+    return names, Path(install["installedPath"]) / "skills", inventory(prompt, root / "skills")
 
 
 def codex_skills():
