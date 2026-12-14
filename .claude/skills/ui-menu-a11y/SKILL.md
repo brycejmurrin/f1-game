@@ -36,6 +36,8 @@ Then test shipped settings and label stress cases separately. See
 ## Quick Reference
 
 `apex_ui_inspect` / `apex_ui_diff` (MCP): one screen's DOM and its before/after without a screenshot.
+`apex_ui_diff` takes `inspection.json` paths from `apex_ui_inspect`, not capture-tool JSON under `artifacts/agent-output/`.
+`apex_ui_inspect` exits **75** when `loadavg >= 3`; retry once when load drops.
 
 Layer gate, dialog seam, `data-esc-close` door, `MenuNav`, `SheetShape`, `AriaState`
 and `ScrollFade` (all `js/ui/<kebab>.js`): contracts in workflow steps 1-6 below.

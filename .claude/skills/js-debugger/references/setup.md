@@ -27,12 +27,15 @@ old pause token dies with it. Never edit global agent instructions for this work
 ## Get a Chrome to attach to (the launch line)
 
 ```sh
-node tools/mcp/debug-chrome.mjs start --headless-game
+node tools/mcp/debug-chrome.mjs start --url <url>   # or --headless-game
 node tools/mcp/debug-chrome.mjs status
 ```
 
 This starts the static server and headless Chromium (ports, viewports and the
-refusals: `debug-chrome.mjs --help`); it refuses beside a test run.
+refusals: `debug-chrome.mjs --help`); it refuses beside a test run. Then
+`debugger_targets` / `attach` on the CDP port (no `endpoint` when debug-chrome is up).
+Debugger artifact paths must stay under repo `scratch/`, not `/tmp` (gateway rejects `/tmp`).
+Stop debug-chrome before `apex_capture` or other apex browser tools — `apex_capture` refuses while debug-chrome is up (`debug_chrome_up`).
 `--headless-game` suppresses game drawing for logic hunts on software GL; omit
 it when pixels are required. Reuse an existing authorized browser instead of
 starting another. The launcher is a CLI (MCP: `apex_debug_chrome`); the debugger

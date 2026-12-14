@@ -57,7 +57,7 @@ Heap/CPU while a **js-debugger** session is attached to that page → its `debug
 If this session's host catalog is empty, use `./tools/mcp/apex-tools-mcp.sh call` or the
 daemon above. Which tool owns what (apex-tools, this skill, deploy-research, playwright-official) and the MCP
 config files: `docs/AGENT-SURFACE.md`; deep playbook: `docs/research/CHROME-DEVTOOLS-MCP.md`. Never run
-**playwright-official** (`browser_*`) beside this Chrome. The deployed site is **deploy-research**'s:
+**playwright-official** (`browser_*`) beside this Chrome. **playwright-official** and **chrome-devtools** share `apex-browser.lock` — call gateway `release_browser` before switching (measured Cursor cloud). The deployed site is **deploy-research**'s:
 github.io is unreachable from a container browser ([web-egress.md](references/web-egress.md)).
 
 ## Hard rules (always)
