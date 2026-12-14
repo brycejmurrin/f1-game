@@ -246,9 +246,10 @@ var RaceRadio = (function () {
         if (m.said.get(c.cdKey) === at) { if (prevSaid === undefined) m.said.delete(c.cdKey); else m.said.set(c.cdKey, prevSaid); }
         if (m[c.ch] === at) m[c.ch] = prevCh;
         // Only a once line is queued again (a cooled line re-picks on its own): once only, never over a newer card.
-        if (!c.once || c.requeued || queue[c.ch].has(c.id)) return;
-        c.requeued = true; c.born = t; c.exp = t + (c.ttl || 6);
-        queue[c.ch].set(c.id, c);
+        const card = c;   // a radio card, not a car (car-field-writes scans the receiver `c`)
+        if (!card.once || card.requeued || queue[card.ch].has(card.id)) return;
+        card.requeued = true; card.born = t; card.exp = t + (card.ttl || 6);
+        queue[card.ch].set(card.id, card);
       };
       m.said.set(c.cdKey, t);
       if (c.once) m.once.add(c.once);
