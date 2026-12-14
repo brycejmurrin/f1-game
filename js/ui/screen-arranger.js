@@ -263,6 +263,11 @@ window.ScreenArranger = (function () {
         placement.resetLegacy(id, resetLegacy ? "preview" : "restore");
       }
     }
+    function undoEdit() {
+      if (drag) { abortDrag(); return; }
+      undoLast();
+      render();
+    }
     function change(fn) {
       if (!shown(element(key))) return;
       remember();
@@ -390,10 +395,7 @@ window.ScreenArranger = (function () {
     const status = node("output", controls);
     status.setAttribute("aria-live", "polite");
     const edits = row();
-    const undo = button(edits, "Undo", () => {
-      undoLast();
-      render();
-    });
+    const undo = button(edits, "Undo", undoEdit);
     button(edits, "Reset region", () => change(() => { delete drafts[side][key]; }));
     button(edits, "Reset screen", () => change(() => {
       drafts = {portrait: {}, landscape: {}};
@@ -474,8 +476,10 @@ window.ScreenArranger = (function () {
       if (!drag) return;
       cancelAnimationFrame(frame);
       frame = 0;
-      if (drag.changed) undoLast();
+      const { id, changed } = drag;
       drag = null;
+      if (dialog.hasPointerCapture?.(id)) dialog.releasePointerCapture(id);
+      if (changed) undoLast();
       render();
     }
     function flush() {
@@ -525,7 +529,12 @@ window.ScreenArranger = (function () {
       flush();
       drag = null;
     });
-    for (const event of ["pointercancel", "lostpointercapture"]) dialog.addEventListener(event, abortDrag);
+    dialog.addEventListener("pointercancel", e => {
+      if (drag?.id === e.pointerId) abortDrag();
+    });
+    dialog.addEventListener("lostpointercapture", e => {
+      if (drag?.id === e.pointerId && !dialog.hasPointerCapture?.(e.pointerId)) abortDrag();
+    });
     function refreshRegions() {
       if (closed) return;
       const current = visibleKeys();
@@ -561,7 +570,7 @@ window.ScreenArranger = (function () {
       }
       if (previewing) return;
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z" && !e.target?.matches?.("input, textarea")) {
-        e.preventDefault(); e.stopImmediatePropagation(); undoLast(); render(); return;
+        e.preventDefault(); e.stopImmediatePropagation(); undoEdit(); return;
       }
       const name = e.key.replace(/^Arrow/, "");
       if (!e.altKey || !directions[name]) return;

@@ -110,11 +110,13 @@ const PanelDock = (function () {
     });
     const end = (e) => {
       if (!drag || e.pointerId !== drag.id) return;
+      if (e.type === "lostpointercapture" && grip.hasPointerCapture?.(e.pointerId)) return;
       stop(e);
       const d = drag; drag = null;
       delete panel.dataset.pdDrag;
       panel.style.removeProperty("--pd-dy");
-      if (dragged && e.type === "pointerup") set({ edge: snap(st.edge, e.clientY - d.y0, d.h, vh()) });
+      if (e.type !== "pointerup") dragged = false;
+      else if (dragged) set({ edge: snap(st.edge, e.clientY - d.y0, d.h, vh()) });
     };
     grip.addEventListener("pointerup", end);
     grip.addEventListener("pointercancel", end);
