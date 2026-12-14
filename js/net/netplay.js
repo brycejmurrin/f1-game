@@ -155,10 +155,13 @@ const NetPlay = (function () {
     const sessionKinds = new Map();
     const peerKind = (peer) => SpectatePolicy.kind(peer);
     let epoch = null;
-    function broadcastStrategy(data) {
+    // Connections whose epoch is new since the last tick: they alone get the full re-send (#11832 A1).
+    const freshPeers = new Set();
+    function broadcastStrategy(data, only) {
       // Serialised ONCE: each receiver's copy differs only by its epoch, spliced on the end.
       let head = null;
       for (const [id, s] of sessions) {
+        if (only && !only.has(id)) continue;
         const to = peerEpochs.get(id);
         if (!to?.value) continue;
         if (head === null) head = JSON.stringify(data).slice(0, -1) + ',"epoch":';
@@ -571,7 +574,7 @@ const NetPlay = (function () {
         const carFor = remoteFor(id);
         startSync.armedPeers.delete(id);
         peerCar.delete(id);
-        peerEpochs.delete(id);
+        peerEpochs.delete(id); freshPeers.delete(id);
         sessionKinds.delete(id);
         // stop() closes remaining sockets after active=false. Real NetSession
         // close() fires onClose("local") synchronously; without this guard that
@@ -674,8 +677,9 @@ const NetPlay = (function () {
         return;
       }
       if (d.epoch !== undefined) {   // the row keeps only a string of <= 64
-        // Only a NEW epoch re-sends every strategy; a repeat must not (#6623).
-        if (peerEpochs.get(id)?.value !== d.epoch) { peerEpochs.set(id, { value: d.epoch, json: JSON.stringify(d.epoch) }); lastStrategy = -Infinity; }
+        // Only a NEW epoch re-sends every strategy; a repeat must not (#6623). The re-send goes to
+        // THIS connection only: an epoch-flapping guest cannot fan full-field bursts out to the others (#11832 A1).
+        if (peerEpochs.get(id)?.value !== d.epoch) { peerEpochs.set(id, { value: d.epoch, json: JSON.stringify(d.epoch) }); freshPeers.add(id); }
         if (!d.ack) s.sendEvent(EV.MODEL, { physics: modelRevision(), strategy: STRATEGY_VERSION, epoch, ack: true });
       }
     }
@@ -689,7 +693,7 @@ const NetPlay = (function () {
         const r = remotes.get(d.wire) || (fromHost ? aiRemotes.get(d.wire) : null);
         const authorized = fromHost || (role === "host" && remoteFor(id) === d.wire);
         if (r && authorized && applyStrategy(r.car, d) && role === "host") {
-          r.stratHeard = true;   // the host now holds this human's full state for a late receiver (tick's peerArrived)
+          r.stratHeard = true;   // the host now holds this human's full state for a late receiver (tick's arrival re-send)
           broadcastStrategy(strategyState(r.car, d.wire, d.track, d.tyreLog === undefined));
         }
       }
@@ -939,7 +943,7 @@ const NetPlay = (function () {
         : opts.role === SpectatePolicy.SPECTATOR ? SpectatePolicy.SPECTATOR : "guest";
       onStop = typeof opts.onStop === "function" ? opts.onStop : null;
       peerProfile = opts.peerProfile || null;
-      sessions.clear(); peerEpochs.clear(); sessionKinds.clear(); digestGates.clear();
+      sessions.clear(); peerEpochs.clear(); freshPeers.clear(); sessionKinds.clear(); digestGates.clear();
       epoch = Date.now().toString(36) + "-" + (++epochSerial);
       const incoming = opts.sessions
         || (opts.session ? [{ id: PEER_ONE, session: opts.session }] : null)
@@ -1228,13 +1232,14 @@ const NetPlay = (function () {
     const { reportQuali, reportQualiLive } = qualiReporters(broadcast,
       () => sessions.size > 0 && SpectatePolicy.canPublish(role));
 
-    function reportLap(data) {
+    function reportLap(data, only) {
       if (!SpectatePolicy.canPublish(role)) return false;
       // The host stamps each receiver's race epoch on every LAP so a guest's
       // aiRemotes fallback (driverId + epoch) can match host-owned AI cars.
       if (role === "host" && data) {
         let sent = false;
         for (const [id, s] of sessions) {
+          if (only && !only.has(id)) continue;
           const to = peerEpochs.get(id);
           try { sent = s.sendEvent(EV.LAP, { ...data, epoch: to?.value }) || sent; } catch (e) { /* peer closed */ }
         }
@@ -1299,7 +1304,7 @@ const NetPlay = (function () {
       // A private snapshot keeps that callback from skipping the next transport.
       for (const s of Array.from(sessions.values())) { try { s.close(); } catch (e) { /* already gone */ } }
       _pumpBuf.length = 0; _sessBuf.length = 0; _remoteBuf.length = 0;   // no finished-race car stays reachable
-      sessions.clear(); peerEpochs.clear(); sessionKinds.clear(); digestGates.clear();
+      sessions.clear(); peerEpochs.clear(); freshPeers.clear(); sessionKinds.clear(); digestGates.clear();
       aiStrategyPhases.clear();
       peerCar.clear();
       session = null;
@@ -1447,25 +1452,33 @@ const NetPlay = (function () {
             next = localCar && localCar.pitNext && localCar.pitNext.id, compound = localCar && localCar.compoundShortAtFinish;
       const phaseChanged = phaseA !== lastPhaseA || phaseB !== lastPhaseB || phaseC !== lastPhaseC
         || fitted !== lastFitted || next !== lastNext || compound !== lastCompound;
-      const peerArrived = lastStrategy === -Infinity;
-      if (localCar && deps.track && deps.track.def && (now - lastStrategy >= 1000 || phaseChanged)) {
-        // MODEL (a guest supplying its race epoch) and start() reset lastStrategy to -Infinity: only
-        // THEN does a terminal state need resending. On the 1 s cadence it cost one reliable event per
-        // retired car per guest for the rest of the race, filling a frozen guest's EVENT_INBOX_CAP.
-        lastStrategy = now; lastPhaseA = phaseA; lastPhaseB = phaseB; lastPhaseC = phaseC;
-        lastFitted = fitted; lastNext = next; lastCompound = compound;
-        broadcastStrategy(strategyState(localCar, deps.wireId(localCar), deps.track.def.id, !phaseChanged && !peerArrived));
+      // start() resets lastStrategy to -Infinity (every receiver is new); a MODEL with a new epoch
+      // adds ONE connection to freshPeers, and only that connection gets the full re-send (#11832 A1).
+      const allArrived = lastStrategy === -Infinity;
+      const fresh = !allArrived && freshPeers.size ? freshPeers : null;
+      if (localCar && deps.track && deps.track.def) {
+        const due = now - lastStrategy >= 1000 || phaseChanged;
+        if (due) {
+          // Only on arrival does a terminal state need resending. On the 1 s cadence it cost one reliable
+          // event per retired car per guest for the rest of the race, filling a frozen guest's EVENT_INBOX_CAP.
+          lastStrategy = now; lastPhaseA = phaseA; lastPhaseB = phaseB; lastPhaseC = phaseC;
+          lastFitted = fitted; lastNext = next; lastCompound = compound;
+          broadcastStrategy(strategyState(localCar, deps.wireId(localCar), deps.track.def.id, !phaseChanged && !allArrived));
+        }
+        if (fresh && !(due && phaseChanged)) broadcastStrategy(strategyState(localCar, deps.wireId(localCar), deps.track.def.id), fresh);
+      }
+      if (role === "host" && deps.track && deps.track.def && (fresh || (allArrived && localCar))) {
         // Resend the host's terminal AI state with the existing reliable sync.
         // A guest may bind its race handlers after the original retirement.
         // The relay echo forwards a guest's scalar refresh as scalars, so a receiver whose epoch
         // arrived after that guest's last phase would never see its tyre or stint log: resend each
         // relayed human's full state with the new epoch.
-        if (role === "host" && peerArrived) for (const [wire, r] of remotes) {
-          if (r.stratHeard) broadcastStrategy(strategyState(r.car, wire, deps.track.def.id));
+        for (const [wire, r] of remotes) {
+          if (r.stratHeard) broadcastStrategy(strategyState(r.car, wire, deps.track.def.id), fresh);
         }
-        if (role === "host" && peerArrived) for (const c of deps.cars || []) {
+        for (const c of deps.cars || []) {
           if (!c.local && !c.human && c.retired) reportLap({ lap: c.lap, code: c.code,
-            driverId: c.driverId, retired: c.dnf || "mechanical", invalid: true });
+            driverId: c.driverId, retired: c.dnf || "mechanical", invalid: true }, fresh);
         }
       }
       // Net-owned AI never run the guest's pit/tyre simulation. Publish their
@@ -1473,11 +1486,12 @@ const NetPlay = (function () {
       // immediately on a pit/tyre phase change, and for each arriving epoch.
       if (role === "host" && deps.track && deps.track.def) for (const c of deps.cars || []) {
         const wire = deps.wireId(c);
-        // Retired AI: the LAP retirement event is the last word (and peerArrived
+        // Retired AI: the LAP retirement event is the last word (and an arrival
         // re-sends it above). A 1 Hz strategy refresh of a parked car is noise.
         if (c === localCar || c.retired || wire < 0 || remotes.has(wire)) continue;
         let last = aiStrategyPhases.get(wire);
-        const phase = !last || peerArrived || c.tyreStints !== last.stints
+        if (fresh && last) broadcastStrategy(strategyState(c, wire, deps.track.def.id), fresh);
+        const phase = !last || allArrived || c.tyreStints !== last.stints
             || c.pitState !== last.pit || c.pitArmed !== last.armed || c.pitFitted !== last.fitted
             || (c.pitNext && c.pitNext.id) !== last.next || c.compoundShortAtFinish !== last.compound;
         if (phase || now - last.at >= 1000) {
@@ -1490,6 +1504,7 @@ const NetPlay = (function () {
           last.fitted = c.pitFitted; last.next = c.pitNext && c.pitNext.id; last.compound = c.compoundShortAtFinish;
         }
       }
+      if (freshPeers.size && deps.track && deps.track.def && (localCar || role === "host")) freshPeers.clear();   // only once a send ran
       // Race-state digest (#7509 Ph9, D4 A): once a second, not per frame. The
       // guest logs a mismatch and status().digestMismatch counts it. Nothing
       // on screen, and nothing here corrects a car.

@@ -2643,6 +2643,23 @@ async function guestInQuali(extra = {}, sheetUp) {
   return ctx;
 }
 
+test("#11832 A3: BACK from a room emptied mid-quali resets the quali and READY state like cancel()", async () => {
+  const { h, closers } = await guestInQuali();
+  try {
+    assert.equal(h.lobby.roomState().selfReady, true, "precondition: READY before quali");
+    closers[0]("transport");                       // the racing room drops to zero transports: no reset there
+    h.lobby.abortQuali();                          // BACK from the sheet: qualiAborted is set
+    assert.equal(h.lobby.roomState().qualiAborted, true, "precondition: the guest backed out of quali");
+    h.lobby.wire();                                // builds BACK beside CLOSE
+    h.click("vs-back");                            // empty room: BACK is a fresh start
+    assert.equal(h.lobby.open(), true);
+    const st = h.lobby.roomState();
+    assert.equal(st.qualiAborted, false, "qualiAborted does not leak into the next host or join");
+    assert.equal(h.lobby.qualifying(), false, "friendQualifying is at its default");
+    assert.equal(st.selfReady, false, "selfReady is at its default");
+  } finally { h.lobby.cancel(); }
+});
+
 for (const outcome of ["success", "false", "canceled", "rejection"]) {
   test(`a stale ${outcome} race build cannot consume or close a replacement room`, async () => {
     const { h, made } = await guestInQuali();
