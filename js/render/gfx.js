@@ -63,14 +63,10 @@ const Gfx = (function () {
       get importing() { return importing; }, importing_(on) { importing = !!on; },
       abort() { active = false; }, check() { if (!active) throw new Error("Renderer initialization cancelled"); } };
   }
-  // A backend that resolved after its init owner was revoked (boot timeout) is never handed back:
-  // free what it holds (best effort: a backend that exposes dispose/destroy) and let the check throw.
-  function _ownedOrDiscard(owner, backend) {
-    if (!owner) return;
-    try { owner.check(); } catch (e) {
-      try { const f = backend && (backend.dispose || backend.destroy); if (typeof f === "function") f.call(backend); } catch (_) { /* best effort */ }
-      throw e;
-    }
+  // A backend that resolved after its init owner was revoked (boot timeout) is never handed back: the check
+  // throws. Neither TLX nor WGX exposes dispose/destroy; a revoked owner already makes TLX.create return null (#11886).
+  function _ownedOrDiscard(owner) {
+    if (owner) owner.check();
   }
   async function create(canvas, opts) {
     try {
@@ -90,7 +86,7 @@ const Gfx = (function () {
           return null;
         }
         const backend = await TLX.create(canvas, opts || {});
-        _ownedOrDiscard(owner, backend);
+        _ownedOrDiscard(owner);
         if (backend) { Log.info("gfx", "Gfx.bind backend=three"); return backend; }
         Log.info("gfx", "Gfx.bind fallback webgl2");
         return null;   // TLX.create returns null on any failure
@@ -115,7 +111,7 @@ const Gfx = (function () {
       }
 
       const backend = await WGX.create(canvas, opts || {});
-      _ownedOrDiscard(owner, backend);
+      _ownedOrDiscard(owner);
       if (backend) { Log.info("gfx", "Gfx.bind backend=webgpu"); return backend; }
       Log.info("gfx", "Gfx.bind fallback webgl2");
       return null;   // WGX.create returns null on any failure

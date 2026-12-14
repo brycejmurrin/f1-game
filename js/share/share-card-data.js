@@ -44,11 +44,12 @@ const ShareCardData = (function () {
       name: text(name, 40), teamColor: colour(teamColor), value: text(value, 24).toUpperCase(), you: !!you };
   }
   // Share links are QR payloads: keep the URL intact (no trademark rewrite),
-  // accept any http(s) capitalisation, strip only control chars, cap at 512.
+  // accept any http(s) capitalisation, strip only control chars. Over 512 → no link:
+  // a cut URL is a broken one (#11947 C2).
   function linkOf(value) {
     const raw = String(value == null ? "" : value).replace(/[\x00-\x1f\x7f]/g, "").trim();
     if (!/^https?:\/\//i.test(raw)) return null;
-    return raw.slice(0, 512);
+    return raw.length > 512 ? null : raw;
   }
   function common(opts) {
     return { display: { name: text(opts.displayName, 32) || "DRIVER" }, link: linkOf(opts.link) };
