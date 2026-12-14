@@ -7,9 +7,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { main, specProblems, renderBrief, lintBrief, splitLaunch } from "../../tools/ci/brief.mjs";
+import { main as ghPost } from "../../tools/ci/gh-post.mjs";
 import { loadRoles } from "../../tools/ci/lib/roles.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
-import { plannerSpecFromIssue, plannerTask, plannerSlug, intakeCap, TEST_READERS_RULE, PLANNER_CAP, INTAKE_PAUSE_AT, specFromIssue, barePathsIn, impliedTests } from "../../tools/ci/lib/brief-from-issue.mjs";
+import { plannerSpecFromIssue, plannerTask, plannerSlug, intakeCap, TEST_READERS_RULE, PLANNER_CAP, INTAKE_PAUSE_AT, DUP_SEARCH_RULE, REVERIFY_RULE, OPEN_BATCH_SEARCH, specFromIssue, barePathsIn, impliedTests } from "../../tools/ci/lib/brief-from-issue.mjs";
 
 const NOW = Date.parse("2026-12-10T10:40:00Z");
 const TIP = { state: "green", sha: "29570990aaaa" };
@@ -74,8 +75,9 @@ test("m1: a live planner session on the same staging issue refuses the spec (dup
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test("m1: the intake cap reads the live open-batch count: 0 at 30+ (D-059) unless Bryce's admitOverride, else 5", () => {
-  assert.equal(intakeCap(INTAKE_PAUSE_AT - 1), PLANNER_CAP);
+test("m1: the intake cap reads the live open-batch count: 0 at 30+ (D-059) unless Bryce's admitOverride, else the room under the pause, at most 5", () => {
+  assert.equal(intakeCap(INTAKE_PAUSE_AT - 1), 1, "#11896 T3: one slot left is a cap of 1, not 5");
+  assert.equal(intakeCap(12), PLANNER_CAP);
   assert.equal(intakeCap(INTAKE_PAUSE_AT), 0);
   assert.equal(intakeCap(58, { words: "plan them", at: "2026-12-10 10:00Z" }), PLANNER_CAP);
   assert.equal(intakeCap(58, { words: "", at: "x" }), 0);
@@ -135,4 +137,63 @@ test("#10484: a Done-when unit with no tests/ path in OWNED adds tests/unit/<ste
   assert.equal(r.notes.filter((n) => n.startsWith("OWNED-TEST-IMPLIED: ") && n.includes(P("tests/unit", "arrival.test.mjs"))).length, 1);
   assert.deepEqual(impliedTests(["a VM unit"], [P("js", "a.js"), P("tests/unit", "a.test.mjs")]), [], "an owned test wins");
   assert.deepEqual(impliedTests(["the menu opens"], [P("js", "a.js")]), [], "no unit asked");
+});
+
+// ── #11896 (retro #11889 T3, T4, S2+P1): the wave-shared intake cap, the changed-since-sha re-verify rule, the dup
+// line in planner and hunter task text, and gh-post --edit-body. Exact values, no string pins. ──
+const step = (task, k) => task.split(` ${k}. `)[1].split(` ${k + 1}. `)[0];
+test("#11896 m1: a wave of 4 at 28 open gives each spec a cap, and the four sum to at most 2", () => {
+  const caps = [], states = [];
+  for (let i = 0; i < 4; i++) {
+    const out = [];
+    assert.equal(main(["spec", "--planner", "--wave", "4", "--issue", "10137", "--no-dup"], deps(STAGING(), { open: 28, out })), 0, out.join("\n"));
+    const spec = JSON.parse(out.filter((l) => !l.startsWith("note:")).join("\n"));
+    caps.push(spec.intakeCap);
+    states.push(spec.state.split("; ").at(-1));
+  }
+  assert.equal(caps.reduce((a, b) => a + b, 0) <= 2, true, `caps ${caps}`);
+  assert.deepEqual(states, Array(4).fill("intake cap 0 (wave of 4)"));
+  for (const [open, k] of [[28, 1], [28, 2], [20, 3], [0, 8], [25, 2]]) assert.equal(k * intakeCap(open, null, k) <= INTAKE_PAUSE_AT - open, true, `${open} open, wave ${k}`);
+  assert.deepEqual([intakeCap(28, null, 2), intakeCap(20, null, 2), intakeCap(28, { words: "plan them", at: "2026-12-14 06:00Z" }, 4)], [1, PLANNER_CAP, PLANNER_CAP]);
+  assert.equal(step(plannerTask({ number: 1, cap: 1, openBatches: 28, wave: 2 }), 3).split(", ranked ")[0],
+    `File at most 1 new \`batch\` issue(s) (28 open now, your share of a wave of 2 planners; D-059 pauses intake at ${INTAKE_PAUSE_AT}); before EACH filing re-read the open count (\`${OPEN_BATCH_SEARCH}\`) and stop filing at ${INTAKE_PAUSE_AT}: other planners file too`);
+  assert.equal(step(plannerTask({ number: 1, cap: PLANNER_CAP, openBatches: 58, override: true }), 3).split(", ranked ")[0],
+    `File at most ${PLANNER_CAP} new \`batch\` issue(s) (58 open now; D-059 pauses intake at ${INTAKE_PAUSE_AT})`, "Bryce's override lifts the pause: no re-read stop");
+  assert.equal(OPEN_BATCH_SEARCH, "gh api -X GET search/issues -f q='repo:brycejmurrin/f1-game is:issue is:open label:batch' --jq .total_count");
+  for (const bad of [["--wave", "0"], ["--wave", "x"]]) assert.equal(main(["spec", "--planner", ...bad, "--issue", "10137", "--no-dup"], deps(STAGING(), { out: [] })), 2, bad.join(" "));
+  assert.equal(main(["spec", "--wave", "2", "--issue", "10137"], deps(STAGING(), { out: [] })), 2, "--wave goes with --planner");
+});
+
+test("#11896 m2: the planner task text re-verifies only rows whose file changed since the hunter's base sha", () => {
+  assert.equal(plannerTask({ number: 1 }).split(" 2. ")[0].split("batches. ")[1], `1. ${REVERIFY_RULE}`);
+  assert.equal(REVERIFY_RULE.split(": ")[0], "Re-verify only the unticked rows whose file changed since the hunter's base sha (the staging issue's head or tip sha)");
+  assert.equal(REVERIFY_RULE.split("`")[1], "git diff --name-only <base sha>..origin/claude/f1-game-project-26h3ng");
+});
+
+test("#11896 m3: the planner TASK text and the hunter brief carry the dup line; free search keeps is:issue", () => {
+  assert.deepEqual(DUP_SEARCH_RULE.split("`").filter((_, i) => i % 2), [
+    "node tools/ci/brief.mjs dup --issue <n>",
+    "gh api -X GET search/issues -f q='repo:brycejmurrin/f1-game is:issue is:open \"<file>\"'",
+    "is:issue", "is:pr",
+  ]);
+  assert.equal(step(plannerTask({ number: 1 }), 2), `Owner check: ${DUP_SEARCH_RULE}.`);
+  const hunter = { kind: "TASK", slug: "hunt-x", role: "hunter", readOnly: true, owned: [], task: "hunt js/race", scope: "read-only", stopAt: "start+150k", tip: TIP, env: "worker" };
+  const lines = splitLaunch(renderBrief(hunter)).brief.split("\n");
+  assert.deepEqual(lines.filter((l) => l.startsWith("TASK: ")), [`TASK: hunt js/race Owner check: ${DUP_SEARCH_RULE}.`]);
+  assert.equal(splitLaunch(renderBrief({ ...hunter, role: "auditor" })).brief.split(DUP_SEARCH_RULE).length, 1, "only a hunter");
+  const planner = splitLaunch(renderBrief({ ...hunter, slug: "plan-x-1", role: "planner", task: plannerTask({ number: 1 }) })).brief;
+  assert.equal(planner.split(DUP_SEARCH_RULE).length, 2, "the planner's TASK text carries it once");
+});
+
+test("#11896 m3: gh-post --edit-body --dry-run prints one PATCH to /issues/<n>; a live run makes exactly that call", () => {
+  const calls = [], out = [];
+  const api = (p, o = {}) => { calls.push([o.method || "GET", p]); return { json: { html_url: `u/${p}` } }; };
+  const run = (argv) => ghPost(argv, { api, readFile: () => "Staging body\n", log: (l) => out.push(l), root: "/repo" });
+  assert.equal(run(["--edit-body", "--issue", "11889", "--body-file", "/abs/body.md", "--dry-run"]), 0, out.join("\n"));
+  assert.deepEqual(calls, []);
+  assert.deepEqual(out.map((l) => l.split(" body (")[0]).filter((l) => l.startsWith("gh-post")), ["gh-post --dry-run: would PATCH /issues/11889"]);
+  assert.equal(run(["--edit-body", "--issue", "11889", "--body-file", "/abs/body.md"]), 0);
+  assert.deepEqual([calls, out.at(-1)], [[["PATCH", "issues/11889"]], "u/issues/11889"]);
+  assert.equal(run(["--edit-body", "--pr", "5", "--body-file", "/abs/body.md"]), 1, "a PR body goes through gh-body.mjs");
+  assert.equal(run(["--edit-body", "--issue", "5"]), 1, "--body-file is required");
 });

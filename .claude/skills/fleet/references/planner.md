@@ -7,7 +7,13 @@ Read when your brief opens `TASK plan-<area>-<n>` (role `planner`). The core eve
   PR, no commit. Launched when staging issues pile up un-batched or fewer than 10 batches are left (skill
   `dispatcher` [orchestrator-brief.md](../../dispatcher/references/orchestrator-brief.md) §Launch precedence row 6).
 - **Inputs:** the staging issue the brief names; the spec comes from `node tools/ci/brief.mjs spec --planner --issue
-  <n>` (environment row `planner` in `tests/data/fleet-roles.json`), whose intake cap follows the open `batch` count.
+  <n> [--wave <k>]` (environment row `planner` in `tests/data/fleet-roles.json`). Its intake cap is the room left
+  under the pause divided by the wave of `k` planners launched together, never over 5; the TASK text has the planner
+  re-read the open count before EACH filing and stop at the pause (#11896 T3: 8 planners at 28 open filed to 40).
+- **Re-verify** only rows whose file changed since the hunter's base sha (`git diff --name-only <sha>..<tip>`); the
+  rest keep the hunter's verdict (#11896 T4). **Owner check:** the TASK text's `brief.mjs dup --issue <n>` line, and
+  any free `search/issues` query carries `is:issue`. **Writes:** as the Close-out line of [hunter.md](hunter.md): one
+  `gh-post.mjs` call per Write.
 - **Output:** skill `steward` [labels.md](../../steward/references/labels.md) §Hunt and survey output (batches of at
   most 3 members, `Files (OWNED):` naming every test that reads a changed name, the staging issue closed with its
   row ledger; the intake pause at 30 open batches).

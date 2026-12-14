@@ -7,6 +7,8 @@
 // is refused (`NO_OWNED`) so the orchestrator falls back to a hand spec instead of launching a worker with no fence.
 // Everything here is pure: brief.mjs `spec` / `launch` fetch the issue and the tip and pass them in.
 
+import { DEPLOY_BRANCH } from "../../lib/repo.mjs";
+
 /** The refusal when the planner shape is missing. */
 export const NO_OWNED = "no `Files (OWNED):` (or `OWNED:`) line in the issue body: the planner shape is missing; write the spec by hand (brief.mjs render --spec)";
 /** STOP AND TELL ME when the body names no collision or STOP line. */
@@ -217,20 +219,35 @@ export const PLANNER_RANK = "bugs > perf > dead code";
 /** The OWNED rule every batch a planner or hunter files carries (#10219 m3; 4 of 9 workers stopped on it, 07:51Z wave). */
 export const TEST_READERS_RULE = "a batch's `Files (OWNED):` line includes every `tests/` file that reads a name the batch changes or removes (`grep -rlw <name> tests/`), and every `tools/` file that reads a name kept public (e.g. `tools/check/physics-oracle.mjs` reads InputGhost, #10150)";
 
-/** The intake cap: 0 at INTAKE_PAUSE_AT or more open batches unless Bryce's admitOverride stands, else PLANNER_CAP.
+/** The open-`batch` count as ONE search call, `is:issue` kept: search/issues answers 422 without `is:issue` or
+ *  `is:pr` (#11896 P1: 6 of 13 hand-rolled searches failed on it). */
+export const OPEN_BATCH_SEARCH = "gh api -X GET search/issues -f q='repo:brycejmurrin/f1-game is:issue is:open label:batch' --jq .total_count";
+/** The owner and duplicate check a planner or hunter runs before filing a row (#11896 P1): the literal `dup` call for
+ *  a known issue, and a free-search line that carries `is:issue`. */
+export const DUP_SEARCH_RULE = "before filing a row, check it has no owner: `node tools/ci/brief.mjs dup --issue <n>` for an issue you found (an open PR or live session on it); free search: `gh api -X GET search/issues -f q='repo:brycejmurrin/f1-game is:issue is:open \"<file>\"'` (keep `is:issue`, or `is:pr` for pulls: without one search/issues answers 422); an owned row is ledgered to that owner, never filed twice";
+/** The planner's re-verify rule (#11896 T4: planners re-checked 7 of 7 hunters' rows minutes after the hunt, about $7):
+ *  only a row whose file changed since the hunter's base sha is re-verified. */
+export const REVERIFY_RULE = `Re-verify only the unticked rows whose file changed since the hunter's base sha (the staging issue's head or tip sha): \`git diff --name-only <base sha>..origin/${DEPLOY_BRANCH}\`; a row whose file is not in that list keeps the hunter's verdict, and a staging issue that names no base sha has every row re-verified. Re-verify with agent \`finding-verifier\` on the current deploy tip; a row that is STALE or REFUTED is dropped with its reason.`;
+
+/** The intake cap (#11896 T3): 0 at INTAKE_PAUSE_AT or more open batches unless Bryce's admitOverride stands; else the
+ *  room left under the pause divided by the `wave` of planners launched together (floored, so the wave's caps sum to
+ *  at most the room), never over PLANNER_CAP. 8 planners at 28 open each read cap 5 and took open batches to 40.
  *  At 0 the planner still runs: it re-verifies and parks ready-to-file drafts in the staging issue (the 07:51Z wave). Pure. */
-export function intakeCap(openBatches, admitOverride = null) {
+export function intakeCap(openBatches, admitOverride = null, wave = 1) {
   const o = admitOverride && String(admitOverride.words || "").trim() && String(admitOverride.at || "").trim();
-  return Number(openBatches) >= INTAKE_PAUSE_AT && !o ? 0 : PLANNER_CAP;
+  if (o) return PLANNER_CAP;
+  const room = Math.max(0, INTAKE_PAUSE_AT - Number(openBatches));
+  const k = Number.isInteger(wave) && wave > 0 ? wave : 1;
+  return Math.min(PLANNER_CAP, Math.floor(room / k));
 }
 
 /** The ONE planner task text (the 07:51Z wording). Pure. */
-export function plannerTask({ number, title = "", cap = PLANNER_CAP, openBatches = null }) {
+export function plannerTask({ number, title = "", cap = PLANNER_CAP, openBatches = null, wave = 1, override = false }) {
   return [
     `Plan hunt staging issue #${number}${title ? ` (${clip(String(title).trim(), 90)})` : ""} into ready-grade batches.`,
-    "1. Re-verify every unticked row on the current deploy tip (agent `finding-verifier`); a row that is STALE or REFUTED is dropped with its reason.",
-    "2. Check each row for an existing owner first (an open issue or PR naming its file:line, `brief.mjs dup --issue <n>`); an owned row is ledgered to that owner, never filed twice.",
-    `3. ${cap ? `File at most ${cap} new` : "Intake cap 0: file no new"} \`batch\` issue(s)${openBatches == null ? "" : ` (${openBatches} open now; D-059 pauses intake at ${INTAKE_PAUSE_AT})`}, ranked ${PLANNER_RANK}: each of at most 3 members in one area or the same files, ready-grade (labels \`batch\`, \`ready\`, its \`area:*\` and \`source:hunt\`; per member a file:line, Fix and Done when; a \`Files (OWNED):\` line and a \`## Merge order\`), filed with \`gh-post.mjs --new-issue\`. Rows over the cap stay parked in #${number} as ready-to-file drafts (one comment: each draft's title, labels and body), and #${number} stays open until they are filed.`,
+    `1. ${REVERIFY_RULE}`,
+    `2. Owner check: ${DUP_SEARCH_RULE}.`,
+    `3. ${cap ? `File at most ${cap} new` : "Intake cap 0: file no new"} \`batch\` issue(s)${openBatches == null ? "" : ` (${openBatches} open now${wave > 1 ? `, your share of a wave of ${wave} planners` : ""}; D-059 pauses intake at ${INTAKE_PAUSE_AT})`}${cap && !override ? `; before EACH filing re-read the open count (\`${OPEN_BATCH_SEARCH}\`) and stop filing at ${INTAKE_PAUSE_AT}: other planners file too` : ""}, ranked ${PLANNER_RANK}: each of at most 3 members in one area or the same files, ready-grade (labels \`batch\`, \`ready\`, its \`area:*\` and \`source:hunt\`; per member a file:line, Fix and Done when; a \`Files (OWNED):\` line and a \`## Merge order\`), filed with \`gh-post.mjs --new-issue\`. Rows over the cap stay parked in #${number} as ready-to-file drafts (one comment: each draft's title, labels and body), and #${number} stays open until they are filed.`,
     `4. OWNED rule: ${TEST_READERS_RULE}.`,
     `5. Close #${number} once every row is handed off; the closing comment is the row ledger (row → batch issue or PR, parked, or "dropped: reason").`,
   ].join(" ");
@@ -250,7 +267,7 @@ export function plannerSlug(n, labels = []) {
  *   `openBatches`: the live count of open `batch` issues; null when unread (refused: the cap cannot be judged).
  * @returns {{ spec: object, notes: string[] } | { error: string, code: number }}
  */
-export function plannerSpecFromIssue(issue, { openBatches = null, admitOverride, ask, askAt, tip, stopAt = DEFAULT_STOP_AT } = {}) {
+export function plannerSpecFromIssue(issue, { openBatches = null, wave = 1, admitOverride, ask, askAt, tip, stopAt = DEFAULT_STOP_AT } = {}) {
   if (!issue || !Number.isInteger(issue.number)) return { error: "no issue", code: 3 };
   const n = issue.number;
   if (issue.pull_request) return { error: `#${n} is a pull request, not a hunt staging issue`, code: 1 };
@@ -259,9 +276,11 @@ export function plannerSpecFromIssue(issue, { openBatches = null, admitOverride,
   const missing = PLANNER_LABELS.filter((l) => !labels.includes(l));
   if (missing.length) return { error: `#${n} is not a hunt staging issue: it lacks ${missing.map((l) => `\`${l}\``).join(" and ")} (a planner reads an open \`tracking\` + \`source:hunt\` issue; a batch launches with \`spec --issue\`)`, code: 1 };
   if (!Number.isInteger(openBatches)) return { error: "open `batch` count unread: the intake cap (D-059) cannot be judged; retry", code: 3 };
-  const cap = intakeCap(openBatches, admitOverride);
+  const cap = intakeCap(openBatches, admitOverride, wave);
   const notes = [];
-  if (!cap) notes.push(`intake cap 0: ${openBatches} open \`batch\` issues (D-059 pauses intake at ${INTAKE_PAUSE_AT}); the planner re-verifies and parks drafts, files none (lift: --admit-override "<Bryce's words>" --admit-override-at <time>)`);
+  const override = !!(admitOverride && String(admitOverride.words || "").trim() && String(admitOverride.at || "").trim());
+  if (!cap && openBatches < INTAKE_PAUSE_AT) notes.push(`intake cap 0: ${openBatches} open \`batch\` issues leave room for ${INTAKE_PAUSE_AT - openBatches} under the D-059 pause, under 1 each across a wave of ${wave}: the planner re-verifies and parks drafts, files none (launch at most ${INTAKE_PAUSE_AT - openBatches} planner(s) in this wave)`);
+  else if (!cap) notes.push(`intake cap 0: ${openBatches} open \`batch\` issues (D-059 pauses intake at ${INTAKE_PAUSE_AT}); the planner re-verifies and parks drafts, files none (lift: --admit-override "<Bryce's words>" --admit-override-at <time>)`);
   else if (openBatches >= INTAKE_PAUSE_AT) notes.push(`D-059 intake pause lifted by Bryce's admitOverride (${admitOverride.at}): cap ${cap}`);
   const slug = plannerSlug(n, labels);
   if (slug === `plan-${n}`) notes.push(`#${n} has no \`area:*\` label: slug ${slug}`);
@@ -269,9 +288,9 @@ export function plannerSpecFromIssue(issue, { openBatches = null, admitOverride,
     kind: "TASK", slug, number: n, role: "planner", readOnly: true, owned: [],
     ...(ask ? { ask, ...(askAt ? { askAt } : {}) } : {}),
     skills: [],
-    task: plannerTask({ number: n, title: issue.title, cap, openBatches }),
+    task: plannerTask({ number: n, title: issue.title, cap, openBatches, wave, override }),
     evidence: `staging issue #${n} body (its rows; re-verify each on the tip before filing)`,
-    state: [`labels ${labels.join(",")}`, `${openBatches} open batch issue(s)`, `intake cap ${cap}`].join("; "),
+    state: [`labels ${labels.join(",")}`, `${openBatches} open batch issue(s)`, `intake cap ${cap}${wave > 1 ? ` (wave of ${wave})` : ""}`].join("; "),
     stopAndTell: "a row needs Bryce (goes to the rolling \"Bryce decisions\" issue) or a device check (the rolling \"Device checks\" issue): file it there, never as a batch; a staging row you cannot re-verify: park it with the reason",
     scope: `read-only: no branch, no PR; GitHub writes are the new batch issues (gh-post --new-issue), comments on #${n} and its close`,
     stopAt, intakeCap: cap,
