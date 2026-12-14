@@ -37,6 +37,18 @@ test("fixture workspace: freshness, ambiguity, window globals, honest misses", {
     r = await text("lsp_definition", { symbol: "Alpha.ping", file: "src/b.js" });
     assert.equal(r.t.split("\n")[0], "1 definition (+1 export/alias row) (query at src/b.js:5:17)");
     assert.equal(r.t.split("\n")[1], "src/a.js:3:12  [def] function ping(x) { return x + 1; }", "a use in the named file resolves to its declaration");
+    r = await text("lsp_definition", { symbol: "Alpha.ping", file: "src/a.js" });
+    assert.ok(!r.err, r.t);
+    const pingDef = "src/a.js:3:12  [def] function ping(x) { return x + 1; }";
+    assert.deepEqual(r.t.split("\n").slice(0, 2), ["1 definition (at the declaration)", pingDef]);
+    r = await text("lsp_definition", { symbol: "Alpha.ping", file: "src/a.js", line: 6 });
+    assert.ok(!r.err, r.t);
+    assert.equal(r.t.split("\n")[0], "1 definition (query at src/a.js:6:12)");
+    assert.equal(r.t.split("\n")[1], pingDef);
+    r = await text("lsp_definition", { symbol: "Alpha.ping", file: "src/a.js", line: 4 });
+    assert.deepEqual([r.err, r.t], [true, "Alpha.ping does not appear in src/a.js at line 4; pass symbol alone or file+line"]);
+    r = await text("lsp_definition", { symbol: "Beta.ping", file: "src/a.js" });
+    assert.deepEqual([r.err, r.t], [true, "Beta.ping does not appear in src/a.js; pass symbol alone or file+line"]);
     r = await text("lsp_definition", { symbol: "nothere", file: "src/b.js" });
     assert.deepEqual([r.err, r.t], [true, "nothere does not appear in src/b.js; pass symbol alone or file+line"]);
     r = await text("lsp_definition", { symbol: "Alpha.wrap" });

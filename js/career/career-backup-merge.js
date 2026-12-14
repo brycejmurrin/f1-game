@@ -96,7 +96,9 @@ const CareerBackupMerge = (function () {
         delete mine[key]; delete theirs[key];
       }
       for (const id of Object.keys(theirs.driverCodes)) if (mine.driverCodes[id] !== theirs.driverCodes[id]) return false;
-      for (const key of ["stage", "seed", "driverCodes", ...qualiKeys(), "you"]) {
+      // award() clears the previous GP's fastest-lap marker even on a
+      // scoreless sprint. Its bonus is already in the ledgers checked above.
+      for (const key of ["stage", "seed", "driverCodes", "lastFl", ...qualiKeys(), "you"]) {
         delete mine[key]; delete theirs[key];
       }
       return SaveMigrate.sameSeasonValue(mine, theirs);

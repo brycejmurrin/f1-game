@@ -1970,6 +1970,7 @@
     "tests/unit/track-line.test.mjs",
     "tests/unit/track-maps-corners.test.mjs",
     "tests/unit/track-maps-drs-labels.test.mjs",
+    "tests/unit/track-maps-wheel.test.mjs",
     "tests/unit/track-night-override.test.mjs",
     "tests/unit/track-preview-plan.test.mjs",
     "// Tracks.project() hints over six circuits (perturbed, seam, wrong-lap), real track build in a VM, ~13 s.",

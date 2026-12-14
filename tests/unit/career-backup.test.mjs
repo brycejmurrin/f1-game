@@ -498,11 +498,11 @@ function beforeQualifying(season) {
   return copy;
 }
 
-function scoredWeekend({ sprint = true, completedLaps = 1, seedBeforeExport = false, previousRound = false } = {}) {
+function scoredWeekend({ sprint = true, completedLaps = 1, seedBeforeExport = false, previousRound = false, flPoint = false } = {}) {
   const h = loadHarness();
   vm.runInContext(src("js/race/race-control.js"), h.ctx, { filename: absSrc("js/race/race-control.js") });
   h.SeasonCal.engage("season");
-  const season = h.SeasonCal.applyConfig({ trackIds: ["t0", "t1"], sprint, sprintIds: ["t0", "t1"], laps: 10 }).season;
+  const season = h.SeasonCal.applyConfig({ trackIds: ["t0", "t1"], sprint, sprintIds: ["t0", "t1"], laps: 10, flPoint }).season;
   const cars = [
     { driverId: "haas:0", team: { id: "haas" }, code: "YOU", human: true, retired: true, lap: 1 },
     { driverId: "haas:1", team: { id: "haas" }, code: "BBB", retired: false, lap: completedLaps + 1 },
@@ -510,7 +510,7 @@ function scoredWeekend({ sprint = true, completedLaps = 1, seedBeforeExport = fa
   if (previousRound) {
     const finishers = cars.map(car => ({ ...car, retired: false, finished: true }));
     if (sprint) assert.equal(h.SeasonCal.award(season, finishers, null), "sprint");
-    assert.equal(h.SeasonCal.award(season, finishers, null), "race");
+    assert.equal(h.SeasonCal.award(season, finishers, flPoint ? "haas:1" : null), "race");
   }
   if (seedBeforeExport) h.SeasonCal.luckSeed(season, 77);
   const envelope = JSON.parse(h.CareerBackup.serialize(h.CareerBackup.build()));
@@ -520,6 +520,19 @@ function scoredWeekend({ sprint = true, completedLaps = 1, seedBeforeExport = fa
   assert.equal(h.SeasonCal.save(season).ok, true);
   return { h, envelope, season };
 }
+
+test("a previous GP fastest lap in a backup cannot undo a completed zero-point sprint", () => {
+  const { h, envelope, season } = scoredWeekend({ previousRound: true, seedBeforeExport: true, flPoint: true });
+  assert.equal(envelope.season.lastFl, "haas:1");
+  assert.equal(season.lastFl, undefined);
+  assert.equal(season.seed, envelope.season.seed);
+  assert.deepEqual({ ...season.pts }, envelope.season.pts);
+  assert.ok(h.CareerBackup.preview(envelope).extras.includes("Standalone season: keep newer local progress"));
+  const result = h.CareerBackup.apply(envelope);
+  assert.equal(result.ok, true);
+  assert.deepEqual([...result.applied], []);
+  assert.equal(h.SeasonCal.stage(h.SeasonCal.load()), "race");
+});
 
 test("older backup keeps the Grand Prix stage after a zero-point sprint", () => {
   for (const sprint of [true, "rounds"]) for (const seedBeforeExport of [false, true]) for (const previousRound of [false, true]) {
@@ -536,6 +549,27 @@ test("older backup keeps the Grand Prix stage after a zero-point sprint", () => 
     assert.equal(h.store.keyRevision("season"), revision);
     assert.equal(h.SeasonCal.stage(h.SeasonCal.load()), "race");
   }
+});
+
+test("a backup past its cleaned calendar cannot replace a playable season, but a finale can", () => {
+  const h = loadHarness();
+  const local = { round: 1, pts: { "haas:0": 25 }, config: { trackIds: ["t0", "t1"] } };
+  h.store.write("season", local);
+  const revision = h.store.keyRevision("season");
+  const envelope = { format: h.CareerBackup.FORMAT, slots: [], season: { ...local, round: 3 } };
+  for (const trackIds of [["t0", "t1"], ["t0", "t1", "t0"]]) {
+    envelope.season.config = { trackIds };
+    assert.equal(h.CareerBackup.preview(envelope).reason, "season-invalid");
+    assert.equal(h.CareerBackup.apply(envelope).reason, "season-invalid");
+    assert.equal(h.store.keyRevision("season"), revision);
+    assert.equal(h.SeasonCal.load().pts["haas:0"], 25);
+  }
+  envelope.season = { ...local, round: 2 };
+  assert.equal(h.CareerBackup.apply(envelope).ok, true);
+  assert.equal(h.SeasonCal.load().round, 2);
+  // An empty calendar falls back to the default schedule on load.
+  envelope.season.config = { trackIds: [] };
+  assert.equal(h.CareerBackup.preview(envelope).ok, true);
 });
 
 test("a backup season with round 250 is refused, so a local round-5 season stays", () => {

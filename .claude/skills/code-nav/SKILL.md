@@ -53,7 +53,7 @@ also support the common terminal entrypoint, for example
 | did my edit break anything in this file | `lsp_diagnostics {file}` | `… diag js/ui/hud.js` |
 | what to re-check after a multi-file edit | `lsp_diagnostics_change {}` (plan only; `dryRun: false` runs the files it lists) | none |
 | why a script reads a global too early (load order) | `lsp_script_edges {file}` | `… edges js/ui/hud.js` |
-| several lookups at once (up to the tool's item cap) | `lsp_query_batch {items}` (read-only calls, one workspace refresh) | none |
+| several lookups at once (up to the tool's item cap) | `lsp_query_batch {queries}` (each query has `id`, `tool`, and optional `args`) | none |
 
 Targets: `Name` (a global such as `GameHud`), `Head.member` (`Liveries.forTeam`),
 `G.member` (the façade: ONLY the rows of `interface GameCtx` in `types/game-ctx.d.ts`),

@@ -78,6 +78,48 @@ test("deploy base: origin, else the local branch, else null; untracked files cou
     const d = changedVsDeploy(dir, { branch: "deploy" });
     assert.equal(d.base.sha, baseSha);
     assert.deepEqual(d.paths.sort(), [".gitignore", "b.js", "new.js"], "branch commits + untracked, not just HEAD~1");
-    assert.match(changedHeader({ reason: "matched", changed: 3, shards: [], base: d.base }, 1), new RegExp(`base=origin/deploy@${baseSha.slice(0, 12)}$`));
+    assert.match(changedHeader({ reason: "matched", changed: 3, shards: [], base: d.base }, 1), new RegExp(`base=origin/deploy@${baseSha.slice(0, 12)} age=\\d+[mhd]$`));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// #11895 m3: a stale origin/<deploy> (HEAD already merged a newer tip) made `--changed` diff against an old base and
+// balloon to the whole suite ("1167 files"). The plan line now prints the base's age, and a WARNING with both shas.
+test("stale deploy base: warns with the stale sha, the newer merged tip and the fetch; a fresh base does not", async () => {
+  const { baseStaleness, staleBaseLine, ageText } = await import("../../tools/ci/tooling-fast.mjs");
+  const dir = mkTmpDir("apex-stale-base-");
+  const g = gitIn(dir);
+  try {
+    initRepo(dir, { branch: "work" });
+    fs.writeFileSync(path.join(dir, "a.js"), "1\n"); const a = commitAll(dir, "deploy A");
+    g("branch", "deploy", a);
+    fs.writeFileSync(path.join(dir, "t.js"), "1\n"); commitAll(dir, "topic 1");
+    g("checkout", "-q", "deploy");
+    for (let i = 0; i < 3; i++) { fs.writeFileSync(path.join(dir, `landed${i}.js`), `${i}\n`); commitAll(dir, `landed ${i}`); }
+    const b = g("rev-parse", "HEAD");
+    g("checkout", "-q", "work");
+    g("merge", "-q", "--no-edit", "deploy");
+    fs.writeFileSync(path.join(dir, "t.js"), "2\n"); commitAll(dir, "topic 2");
+    g("update-ref", "refs/remotes/origin/deploy", a); // this clone never re-fetched after the sync
+
+    const d = changedVsDeploy(dir, { branch: "deploy" });
+    assert.equal(d.base.ref, "origin/deploy");
+    assert.equal(d.base.sha, a, "premise: the stale ref is the base");
+    assert.deepEqual(d.paths.filter((f) => f.startsWith("landed")).sort(), ["landed0.js", "landed1.js", "landed2.js"], "premise: the diff carries the tip's landed commits");
+    assert.equal(d.base.newer, b, "the newer tip HEAD merged");
+    assert.ok(Number.isFinite(d.base.ageSec) && d.base.ageSec >= 0);
+    const age = ageText(d.base.ageSec);
+    assert.equal(staleBaseLine(d.base), `[tooling-fast] WARNING: stale deploy base origin/deploy@${a.slice(0, 12)} (${age} old): ` +
+      `HEAD already merged a newer tip ${b.slice(0, 12)}, so this diff carries every commit landed since. Fetch it, then re-run: git fetch origin deploy`);
+    assert.equal(changedHeader({ reason: "matched", changed: 5, shards: [], base: d.base }, 1),
+      `[tooling-fast] --changed reason=matched changed=5 files=1 shards=none base=origin/deploy@${a.slice(0, 12)} age=${age}`);
+
+    g("update-ref", "refs/remotes/origin/deploy", b); // fetched
+    const fresh = changedVsDeploy(dir, { branch: "deploy" });
+    assert.equal(fresh.base.sha, b);
+    assert.equal(fresh.base.newer, null);
+    assert.equal(staleBaseLine(fresh.base), null);
+    assert.deepEqual(fresh.paths.sort(), ["t.js"]);
+    assert.deepEqual(baseStaleness({ ref: "origin/nope", sha: "0".repeat(40) }, { cwd: dir }), {}, "git cannot tell: no claim");
+    assert.deepEqual([ageText(59), ageText(120), ageText(7200), ageText(3 * 86400)], ["0m", "2m", "2h", "3d"]);
+  } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
 });
