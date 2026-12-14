@@ -10,6 +10,7 @@
 # this with NO matcher (DAD's review of #3575) and the filter is here:
 #   - read-only tools (Read, Grep, Glob, LS, Task, Web*) and Shell (beforeShellExecution →
 #     shell-guard.sh) pass untouched;
+#   - EditPullRequestLabels is judged by label_change_refusal (add_labels / remove_labels) before that skip;
 #   - an MCP call (`MCP:<tool>`: cloud agents do not run beforeMCPExecution, so
 #     mcp-guard.sh is registered on preToolUse; this script still forwards
 #     `MCP:<tool>` to it) goes to the GitHub table,
@@ -50,6 +51,25 @@ new = next((k for k in ("new_string", "new_str") if k in ti), None)
 body = next((k for k in BODY if isinstance(ti.get(k), str)), None)
 SHAPE = ("code_edit", "codeedit", "diff", "patch", "new_content", "newcontent", "replacement", "edit", "edits", "instructions")
 shaped = any(k.lower() in SHAPE for k in ti)
+if tool == "EditPullRequestLabels":
+    import os, re
+    sys.path.insert(0, os.path.join(os.getcwd(), ".claude", "hooks"))
+    from github_rules import is_orchestrator, label_change_refusal, protected_files
+    def names(v):
+        if v is None: return []
+        if isinstance(v, str): return [v]
+        if isinstance(v, (list, tuple)): return [str(x) for x in v]
+        return [str(v)]
+    def protected():
+        url = str(ti.get("pr_url") or ti.get("url") or "")
+        m = re.search(r"github\.com[:/]([^/]+)/([^/]+)/pull/(\d+)", url)
+        if not m: return None
+        repo = m.group(2)
+        if repo.endswith(".git"): repo = repo[:-4]
+        return protected_files("%s/%s" % (m.group(1), repo), int(m.group(3)))
+    why = label_change_refusal(names(ti.get("add_labels")), names(ti.get("remove_labels")), is_orchestrator(bool(d.get("agent_id") or d.get("subagent_id"))), protected)
+    if why:
+        print(json.dumps({"label_deny": why})); sys.exit()
 writes = tool in ("Write", "Edit", "MultiEdit", "StrReplace", "Delete") or path or old or new or body or shaped
 if not writes:
     print(json.dumps({"skip": 1})); sys.exit()
@@ -75,6 +95,10 @@ answer() { python3 -c 'import json,sys; m=sys.argv[2]; print(json.dumps({"permis
 if [ -z "$NORM" ]; then   # registered failClosed: an unreadable payload must not pass as an allow
   answer deny "edit-guard: could not read this tool payload, so the edit guard could not run."; exit 2
 fi
+case "$NORM" in *'"label_deny":'*)
+  MSG=$(printf '%s' "$NORM" | python3 -c 'import json,sys; print(json.load(sys.stdin)["label_deny"])')
+  answer deny "$MSG"; exit 2 ;;
+esac
 case "$NORM" in '{"skip": 1}') answer allow; exit 0 ;; esac
 case "$NORM" in '{"mcp": 1,'*)
   printf '%s' "$NORM" | bash "$DIR/.cursor/hooks/mcp-guard.sh"; exit $? ;;
