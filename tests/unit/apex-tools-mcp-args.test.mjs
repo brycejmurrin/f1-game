@@ -543,6 +543,32 @@ test("serve-http answers /healthz and a JSON-RPC tools/list on loopback, then st
   } finally { child.kill("SIGTERM"); }
 });
 
+test("serve-http prints EADDRINUSE and exits 1", async () => {
+  const http = await import("node:http");
+  const held = http.createServer();
+  await new Promise((resolve) => held.listen(0, "127.0.0.1", resolve));
+  const port = held.address().port;
+  const child = spawn(process.execPath, [MCP, "serve-http"], {
+    cwd: ROOT,
+    env: { ...cleanEnv(), APEX_MCP_MOCK: "1", APEX_MCP_HTTP_PORT: String(port) },
+    stdio: ["ignore", "ignore", "pipe"],
+  });
+  let stderr = "";
+  child.stderr.on("data", (d) => { stderr += d; });
+  try {
+    const code = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`serve-http still running\n${stderr}`)), 20000);
+      child.on("exit", (c) => { clearTimeout(timer); resolve(c); });
+    });
+    assert.equal(code, 1, stderr);
+    assert.equal(stderr.split("EADDRINUSE").length > 1, true, stderr);
+    assert.equal(stderr.split("Unhandled 'error' event").length, 1, stderr);
+  } finally {
+    child.kill("SIGTERM");
+    await new Promise((resolve) => held.close(resolve));
+  }
+});
+
 // 2026-10-10: "2 jobs already running" sent the caller to a second call to learn which.
 test("jobs_busy names the running jobs and the limit", async () => {
   const { createExtras } = await import("../../tools/mcp/apex-extras.mjs");

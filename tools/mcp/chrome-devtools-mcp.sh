@@ -52,10 +52,12 @@ detect_chrome() {
 
 # run only: a session's MCP servers start while SessionStart may still be
 # installing Chromium, and detect_chrome's `exit 1` killed the server for the
-# whole session. Retry briefly, then print nothing (run starts without
-# --executablePath and the browser tools report the gap), like playwright-mcp.sh.
+# whole session. The default wait is 0: a 10s sleep sat on Cursor's "loading"
+# state, and playwright-mcp.sh already warns once and continues. Set
+# APEX_CHROME_WAIT_S to retry. Either way, run starts without --executablePath
+# when nothing is found and the browser tools report the gap.
 wait_chrome() {
-  local found i wait_s="${APEX_CHROME_WAIT_S:-10}"
+  local found i wait_s="${APEX_CHROME_WAIT_S:-0}"
   for ((i = 0; i <= wait_s; i++)); do
     found="$(find_chrome 2>/dev/null)" && [[ -n "$found" ]] && { echo "$found"; return 0; }
     if ((i < wait_s)); then sleep 1; fi
@@ -84,7 +86,7 @@ build_mcp_args() {
   # with js-debugger / browser-use) instead of launching an isolated one. The
   # attached browser already carries the WebGPU/SwiftShader flags.
   if [[ -n "${APEX_CDT_BROWSER_URL:-}" ]]; then
-    MCP_ARGS=(--browserUrl "$APEX_CDT_BROWSER_URL" --memoryDebugging)
+    MCP_ARGS=(--browserUrl "$APEX_CDT_BROWSER_URL" --memoryDebugging --no-usage-statistics)
     return 0
   fi
   # This launch flag controls CSS dimensions only. Attach to debug-chrome for native-DPR phone captures.
@@ -127,18 +129,34 @@ build_mcp_args() {
   if [[ -n "${APEX_CHROME_ARGS:-}" ]]; then
     for _arg in ${APEX_CHROME_ARGS}; do MCP_ARGS+=("--chromeArg=${_arg}"); done
   fi
+  # Usage stats spawn a detached telemetry watchdog before tools/list (ClearcutLogger
+  # → WatchdogClient, detached + unref). Opt out before the server constructs.
+  MCP_ARGS+=(--no-usage-statistics)
 }
 
-local_ok() {
-  [[ -f "$BIN" ]] && node "$BIN" --help >/dev/null 2>&1
-}
-
+# package.json is read once per process. local_ok used to exec `node "$BIN" --help`
+# (measured ~800 ms) and run_mcp called local_pinned_ok three times.
 clone_version() {
-  if [[ ! -f "$REPO/package.json" ]]; then
-    return 1
+  if [[ -n "${_CLONE_VERSION_READ:-}" ]]; then
+    printf '%s' "$_CLONE_VERSION"
+    return 0
   fi
-  node -e "process.stdout.write(JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).version || '')" \
-    "$REPO/package.json" 2>/dev/null
+  _CLONE_VERSION_READ=1
+  _CLONE_VERSION=""
+  if [[ -f "$REPO/package.json" ]]; then
+    _CLONE_VERSION="$(node -e "process.stdout.write(JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).version || '')" \
+      "$REPO/package.json" 2>/dev/null || true)"
+  fi
+  printf '%s' "$_CLONE_VERSION"
+}
+
+# File plus a readable package version. Does not execute the bin.
+# clone_version runs in this shell: a $(...) call would cache the read in a
+# subshell and every later check would parse package.json again.
+local_ok() {
+  [[ -f "$BIN" ]] || return 1
+  clone_version >/dev/null
+  [[ -n "$_CLONE_VERSION" ]]
 }
 
 # The runtime gate is audited per version: the archived 1.7.0 pin is patched
@@ -147,23 +165,26 @@ clone_version() {
 # enough; the clone must match the pin exactly.
 local_pinned_ok() {
   local_ok || return 1
-  [[ "$(clone_version)" == "$MCP_PIN_VERSION" ]]
+  [[ "$_CLONE_VERSION" == "$MCP_PIN_VERSION" ]]
 }
 
 run_mcp() {
   local chrome
   chrome="$(wait_chrome)"
+  local pinned=0
   # Bounded wait for the SessionStart npm install (stderr only; stdout is JSON-RPC).
   . "$ROOT/tools/mcp/mcp-preflight.sh"
-  if local_pinned_ok; then mcp_preflight; else mcp_preflight "${MCP_NPM_PACKAGE%@*}"; fi
+  # One pin check. local_ok reads package.json once; repeating it re-exec'd the bin.
+  if local_pinned_ok; then pinned=1; fi
+  if (( pinned )); then mcp_preflight; else mcp_preflight "${MCP_NPM_PACKAGE%@*}"; fi
   build_mcp_args "$chrome"
   local source_root runtime_bin npx_bin
-  if local_pinned_ok; then
+  if (( pinned )); then
     source_root="$REPO"
   elif local_ok; then
-    echo "chrome-devtools-mcp: scratch clone is $(clone_version) (need $MCP_PIN_VERSION) — using $MCP_NPM_PACKAGE" >&2
+    echo "chrome-devtools-mcp: scratch clone is ${_CLONE_VERSION} (need $MCP_PIN_VERSION) — using $MCP_NPM_PACKAGE" >&2
   fi
-  if ! local_pinned_ok; then
+  if (( ! pinned )); then
   # The npm package is the normal path on a fresh container (the clone is an
   # opt-in for hacking on the server itself), so say so only when asked:
   # two stderr lines on every session start is noise, not a warning.
@@ -264,7 +285,7 @@ cmd_status() {
   fi
   echo "Bin:   $BIN"
   if local_pinned_ok; then echo "Bin:   OK (local clone $MCP_PIN_VERSION)"; elif local_ok; then
-    echo "Bin:   present but $(clone_version) (need $MCP_PIN_VERSION — run: $0 clone or rm -rf scratch/chrome-devtools-mcp)"
+    echo "Bin:   present but ${_CLONE_VERSION} (need $MCP_PIN_VERSION — run: $0 clone or rm -rf scratch/chrome-devtools-mcp)"
   else
     echo "Bin:   missing — run: $0 clone"
   fi
