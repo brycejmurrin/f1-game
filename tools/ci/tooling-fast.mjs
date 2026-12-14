@@ -645,7 +645,44 @@ export function changedVsDeploy(root = ROOT, { branch = DEPLOY_BRANCH, run } = {
     err.code = "NO_DEPLOY_BASE";
     throw err;
   }
-  return { base, paths: changedWithUntracked(base.sha, gitOpts) };
+  return { base: { ...base, ...baseStaleness(base, gitOpts) }, paths: changedWithUntracked(base.sha, gitOpts) };
+}
+
+/** #11895 m3: how old the deploy base is, and whether the local `ref` is STALE — HEAD already merged a NEWER deploy
+ *  tip than `ref` holds (a sync merged the live tip, then this clone's origin/<deploy> was never re-fetched), so the
+ *  diff against it carries every commit landed since and `--changed` balloons (3 of 10 sessions: "1167 files"). The
+ *  sign: `ref`'s tip IS the merge-base, and a merge in base..HEAD has a non-first parent that strictly descends from
+ *  it. {ageSec, newer} (newer = that parent's sha, else null); {} when git cannot tell. No fetch: the floor stays
+ *  offline; the fetch half lives in changed-files.mjs (PROTECTED). */
+export function baseStaleness(base, { cwd = ROOT, run = execFileSync } = {}) {
+  const git = (...a) => String(run("git", a, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }) ?? "").trim();
+  try {
+    const ageSec = Math.max(0, Math.round(Date.now() / 1000) - Number(git("log", "-1", "--format=%ct", base.sha)));
+    let newer = null;
+    if (git("rev-parse", "--verify", "-q", `${base.ref}^{commit}`) === base.sha) {
+      const merges = git("rev-list", "--merges", "--parents", "-n", "50", `${base.sha}..HEAD`).split("\n").filter(Boolean);
+      const isAnc = (a, b) => { try { git("merge-base", "--is-ancestor", a, b); return true; } catch { return false; } };
+      for (const line of merges) {
+        newer = line.split(" ").slice(2).find((p) => p !== base.sha && isAnc(base.sha, p)) || null;
+        if (newer) break;
+      }
+    }
+    return Number.isFinite(ageSec) ? { ageSec, newer } : { newer };
+  } catch { return {}; }
+}
+
+/** "3d", "5h", "12m": a base's age for the plan line. Pure. */
+export const ageText = (sec) => sec >= 86400 ? `${Math.floor(sec / 86400)}d` : sec >= 3600 ? `${Math.floor(sec / 3600)}h` : `${Math.floor(sec / 60)}m`;
+
+/** The WARNING line for a stale deploy base (baseStaleness), else null: the stale sha, the newer one HEAD merged and
+ *  the one fetch that cures it. Pure. */
+export function staleBaseLine(base) {
+  if (!base?.newer) return null;
+  const branch = base.ref.startsWith("origin/") ? base.ref.slice(7) : base.ref;
+  return `[tooling-fast] WARNING: stale deploy base ${base.ref}@${String(base.sha).slice(0, 12)}` +
+    `${Number.isFinite(base.ageSec) ? ` (${ageText(base.ageSec)} old)` : ""}: HEAD already merged a newer tip ` +
+    `${String(base.newer).slice(0, 12)}, so this diff carries every commit landed since. Fetch it, then re-run: ` +
+    (base.ref.startsWith("origin/") ? `git fetch origin ${branch}` : `git fetch origin ${branch}:${branch}`);
 }
 
 /** Wall-time estimate above which --changed prints the background-with-log hint. */
@@ -699,7 +736,8 @@ export function widenedLine(meta, fileCount) {
 export function changedHeader(meta, fileCount) {
   return `[tooling-fast] --changed reason=${meta.reason} changed=${meta.changed ?? 0} files=${fileCount}` +
     `${meta.because ? ` because=${meta.because}` : ""} shards=${(meta.shards || []).join(",") || "none"}` +
-    `${meta.base ? ` base=${meta.base.ref}@${String(meta.base.sha).slice(0, 12)}` : ""}`;
+    `${meta.base ? ` base=${meta.base.ref}@${String(meta.base.sha).slice(0, 12)}` +
+      `${Number.isFinite(meta.base.ageSec) ? ` age=${ageText(meta.base.ageSec)}` : ""}` : ""}`;
 }
 /** The `--changed` line naming the gate-only VM suites the diff reaches: run (`--with-vm`) or the command that runs
  *  them. CI runs them in the vm-a / vm-b jobs either way; this line is how a local floor learns they are in play. */
@@ -958,7 +996,7 @@ if (isMain) {
       try {
         const { meta } = changedSelection(parsed);
         const n = meta.files.length + (parsed.withVm ? (meta.vm || []).filter((f) => !meta.files.includes(f)).length : 0);
-        for (const l of [widenedLine(meta, n), changedHeader(meta, n), ...routeLines(meta)]) if (l) console.log(l);
+        for (const l of [widenedLine(meta, n), changedHeader(meta, n), staleBaseLine(meta.base), ...routeLines(meta)]) if (l) console.log(l);
       } catch (_) { /* the background run reports it */ }
     }
     const r = await awaitFloor(process.argv.slice(2).filter((a) => a !== "--bg"), { out: (l) => console.log(l) });
@@ -975,7 +1013,7 @@ if (isMain) {
       try {
         const { meta } = changedSelection(parsed);
         const n = meta.files.length + (parsed.withVm ? (meta.vm || []).filter((f) => !meta.files.includes(f)).length : 0);
-        for (const l of [widenedLine(meta, n), changedHeader(meta, n), ...routeLines(meta)]) if (l) console.log(l);
+        for (const l of [widenedLine(meta, n), changedHeader(meta, n), staleBaseLine(meta.base), ...routeLines(meta)]) if (l) console.log(l);
       } catch (_) { /* the background run reports it */ }
     }
     const r = startBg(process.argv.slice(2));
@@ -1026,6 +1064,8 @@ if (isMain) {
     const wide = widenedLine(changedMeta, files0.length);
     if (wide) console.log(wide);
     console.log(changedHeader(changedMeta, files0.length));
+    const staleLine = staleBaseLine(changedMeta.base);
+    if (staleLine) console.log(staleLine);
     const vmLine = gateVmLine(vm, parsed.withVm);
     if (vmLine) console.log(vmLine);
     for (const l of routeLines(changedMeta)) console.log(l);
