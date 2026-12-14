@@ -1,0 +1,7 @@
+# Quick race, one autopilot lap, the results screen. $1 = circuit id (default monza).
+run quick-race ${1:-monza}
+drive lap
+ss lap
+finish
+ss results
+errors
