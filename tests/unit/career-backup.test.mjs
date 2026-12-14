@@ -2064,16 +2064,19 @@ test("over-budget Daily union rejects before career, selection or extra writes",
   assert.deepEqual(JSON.parse(h.disk.get("apex26.daily.v1")), daily(0), "skipped Daily is not merged");
 });
 
-test("hostile local Daily is refused before a merge can disguise its keys", () => {
+// #11820 S1: a hostile LOCAL blob is never merged (a merge could disguise its
+// keys) and never blocks the import either: daily merges from {} with an issue row.
+test("hostile local Daily is never merged and never blocks the import", () => {
   const h = loadHarness();
   fillSix(h);
   const envelope = h.CareerBackup.build();
   envelope.daily = { days: { "2026-10-16": { best: 80, laps: 1 } } };
   h.store.set("daily.v1", JSON.parse('{"days":{"__proto__":{"best":1}}}'));
-  const before = [...h.disk.entries()];
-  assert.equal(h.CareerBackup.apply(envelope).reason, "daily-hostile");
-  assert.deepEqual([...h.disk.entries()], before);
-  assert.equal(h.CareerBackup.apply(envelope, { includeExtras: false }).ok, true);
+  const r = h.CareerBackup.apply(envelope);
+  assert.equal(r.ok, true);
+  assert.deepEqual(JSON.parse(JSON.stringify(r.issues.filter((x) => x.key === "daily.v1"))),
+    [{ key: "daily.v1", reason: "local-daily-hostile", rejected: false }]);
+  assert.deepEqual(JSON.parse(h.disk.get("apex26.daily.v1")), envelope.daily, "only the file's clean daily is written");
 });
 
 test("valid Daily import repairs non-object local history", () => {
@@ -2819,4 +2822,31 @@ test("#11604 H8 merging two days with no best leaves no best key", () => {
   assert.equal(day.laps, 3);
   const one = merge.mergeDaily({ days: { "2026-12-01": { laps: 2 } } }, { days: { "2026-12-01": { best: 81.5, laps: 1 } } });
   assert.equal(one.days["2026-12-01"].best, 81.5, "one side's best is kept");
+});
+
+// #11820 S1: a bad LOCAL daily.v1 (oversize or hostile) failed cleanExtra and
+// returned before any write, so every import of a file carrying daily failed,
+// slots included. The slots now land; daily merges from {} with an issue row.
+test("#11820: a bad local daily.v1 never blocks the file's slots", () => {
+  const a = loadHarness();
+  a.disk.set("apex26.career.driver.0", JSON.stringify(save({ money: 4321 })));
+  a.disk.set("apex26.daily.v1", JSON.stringify({ days: { "2026-09-20": { best: 80.5, laps: 3 } }, streak: { count: 1, last: "2026-09-20" } }));
+  a.Career.load();
+  const envelope = a.CareerBackup.build();
+  assert.ok(envelope.daily, "the file carries daily");
+  const bad = {
+    hostile: '{"__proto__":{"polluted":1},"days":{"__proto__":{"best":1}},"streak":{"count":1,"last":"2026-09-01"}}',
+    oversize: JSON.stringify({ days: {}, streak: { count: 1, last: "2026-09-01" }, junk: "x".repeat(5 * 1024 * 1024 + 16) }),
+  };
+  for (const [kind, raw] of Object.entries(bad)) {
+    const b = loadHarness();
+    b.disk.set("apex26.daily.v1", raw);
+    b.Career.load();
+    const r = b.CareerBackup.apply(JSON.parse(JSON.stringify(envelope)), { focusFlavour: "driver" });
+    assert.equal(r.ok, true, kind + ": " + JSON.stringify(r && r.reason));
+    assert.equal(JSON.parse(b.disk.get("apex26.career.driver.0")).money, 4321, kind + ": the slot landed");
+    const row = r.issues.find((x) => x.key === "daily.v1");
+    assert.ok(row && /daily/.test(row.reason) && row.rejected === false, kind + ": an issue row names daily: " + JSON.stringify(r.issues));
+    assert.equal(JSON.parse(b.disk.get("apex26.daily.v1")).days["2026-09-20"].best, 80.5, kind + ": the file's daily replaced the bad local");
+  }
 });

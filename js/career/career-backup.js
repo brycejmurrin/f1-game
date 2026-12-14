@@ -892,8 +892,15 @@ const CareerBackup = (function () {
     if (s && typeof s.write === "function" && envelope.daily != null
         && o.includeExtras !== false && o.includeProgressExtras !== false) {
       const rawLocal = s.get("daily.v1", null);
-      const local = cleanExtra("daily", isObj(rawLocal) ? rawLocal : {});
-      if (!local.ok) return local;
+      let local = cleanExtra("daily", isObj(rawLocal) ? rawLocal : {});
+      // A bad LOCAL blob (oversize, hostile) must not block the file's slots:
+      // the player cannot clear it from the import UI. Merge from {} instead
+      // and report it as a non-rejecting issue row (#11820 S1).
+      if (!local.ok) {
+        issues.push({ key: "daily.v1", reason: "local-" + local.reason, rejected: false });
+        log("warn", "career backup: local daily.v1 replaced (" + local.reason + ")");
+        local = { ok: true, value: {} };
+      }
       const incoming = cleanExtra("daily", envelope.daily);
       if (!incoming.ok) return incoming;
       const merged = cleanExtra("daily", merge().mergeDaily(local.value, incoming.value));
