@@ -90,21 +90,23 @@ const DailyChallenge = (function () {
     };
   }
 
+  function validLap(t) { return Number.isFinite(t) && t > 0; }
+
   // Persistence and badges belong to record(); the period's streak and
   // retention rules belong to recordDay and recordWeek.
   function recordLap(days, key, lapTime, context) {
-    // A restored backup is only checked to be an object: any entry may be a number, a string or an array.
-    const e = isObj(days[key]) ? days[key] : (days[key] = { best: null, laps: 0 });
-    const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
-    e.laps = (num(e.laps) || 0) + 1;
+    // Set best before laps to preserve the serialized record order.
+    function update(row) {
+      if (!isObj(row)) row = {};
+      if (!validLap(row.best) || lapTime < row.best) row.best = +lapTime.toFixed(3);
+      row.laps = Number.isFinite(row.laps) ? row.laps + 1 : 1;
+      return row;
+    }
+    const e = days[key] = update(days[key]);
     if (context != null) {
       if (!isObj(e.classes)) e.classes = {};
-      const cls = isObj(e.classes[context]) ? e.classes[context] : { best: null, laps: 0 };
-      cls.laps = (num(cls.laps) || 0) + 1;
-      if (num(cls.best) == null || lapTime < cls.best) cls.best = +lapTime.toFixed(3);
-      e.classes[context] = cls;
+      e.classes[context] = update(e.classes[context]);
     }
-    if (num(e.best) == null || lapTime < e.best) e.best = +lapTime.toFixed(3);
     return e;
   }
 
@@ -195,7 +197,7 @@ const DailyChallenge = (function () {
 
     // Called from onTTLap for every valid lap of an active daily session.
     function record(lapTime, context = null) {
-      if (!active || !(lapTime > 0) || !Number.isFinite(lapTime)) return null;
+      if (!active || !validLap(lapTime)) return null;
       const key = keyOf(active), d = data(key);
       const day = active.day;
       if (key === WEEKLY_KEY) {
@@ -224,7 +226,7 @@ const DailyChallenge = (function () {
       const day = data(keyOf(p)).days[p.day];
       const context = G.records && G.records.key();
       const e = context ? day && day.classes && day.classes[context] : day;
-      const best = e && e.best != null ? e.best : undefined;
+      const best = validLap(e?.best) ? e.best : undefined;
       const medal = best != null && typeof Quali !== "undefined" && G.referencePole
         ? Quali.medalFor(best, G.referencePole("medal")) : null;
       const r = { day: p.day, track: p.trackId, trackName: p.trackName, weather: p.weather,
