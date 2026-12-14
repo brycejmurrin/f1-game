@@ -1040,3 +1040,17 @@ test("the wheel LCD draws kmh's digits by arithmetic, centred, as String(kmh) di
   const body = rig.slice(rig.indexOf("function drawCockpitRig("), rig.indexOf("function playerBodyMesh("));
   assert.ok(!/=\s*String\(kmh\)/.test(body), "no per-frame String(kmh)");
 });
+
+test("a null createMesh (lost GLX context) builds the wheel, dash and cabin once, not per frame (#11841 B1)", () => {
+  let calls = 0;
+  const { CarMesh } = loadMesh({}, { createMesh() { calls++; return null; } });
+  const liv = { c1: [0.8, 0.1, 0.1], c2: [1, 1, 1] };
+  for (let i = 0; i < 10; i++) assert.equal(CarMesh.getCockpitWheel(liv, "f1"), null);
+  assert.equal(calls, 1, "10 getCockpitWheel calls run the geometry build once");
+  for (let i = 0; i < 10; i++) CarMesh.getCockpitDash();
+  assert.equal(calls, 2, "10 getCockpitDash calls run the build once");
+  for (let i = 0; i < 10; i++) CarMesh.getCockpitCabin("team", liv);
+  assert.equal(calls, 3, "10 getCockpitCabin calls run the build once");
+  CarMesh.getCockpitWheel({ c1: [0.1, 0.1, 0.8] }, "f1");
+  assert.equal(calls, 4, "a new livery still tries a fresh build");
+});
