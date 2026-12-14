@@ -94,7 +94,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEPLOY } from "./github-api.mjs";
-import { createSnapshot, runsByHead, paths } from "../lib/pr-snapshot.mjs";
+import { createSnapshot, runsByHead, paths, CHECK_RUN_PAGES } from "../lib/pr-snapshot.mjs";
 import { guardsVerdict, planVerdict } from "./ready-gate.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
 import { parseSince } from "./gh-comments.mjs";
@@ -372,15 +372,25 @@ export function brief(result, { sync = {}, now = Date.now(), needsOrch = null } 
 const COMMENT_PAGE_SIZE = 100;
 const MAX_COMMENT_PAGES = 10;
 
-/** Read all ownership events or mark the history incomplete. The PR's count catches short pages.
- * https://docs.github.com/en/rest/issues/comments#list-issue-comments */
-function ownershipComments(snap, pr) {
-  const total = pr.comments ?? 0;
+/** Comment-page paths `ownershipComments` reads, or the error it returns before any GET.
+ *  https://docs.github.com/en/rest/issues/comments#list-issue-comments */
+function commentPlan(pr) {
+  const total = pr?.comments ?? 0;
   if (!Number.isSafeInteger(total) || total < 0) return { error: "comments: invalid comment count" };
   const pages = Math.ceil(total / COMMENT_PAGE_SIZE);
   if (pages > MAX_COMMENT_PAGES) return { error: `comments: ${pages} pages exceed the ${MAX_COMMENT_PAGES}-page limit` };
+  const list = [];
+  for (let page = 1; page <= pages; page++) list.push(paths.comments(pr.number, Math.min(total, page * COMMENT_PAGE_SIZE)));
+  return { total, list };
+}
+
+/** Read all ownership events or mark the history incomplete. The PR's count catches short pages. */
+function ownershipComments(snap, pr) {
+  const plan = commentPlan(pr);
+  if (plan.error) return { error: plan.error };
+  const { total } = plan;
   const comments = [];
-  for (let page = 1; page <= pages; page++) {
+  for (let page = 1; page <= plan.list.length; page++) {
     const r = snap.comments(pr.number, Math.min(total, page * COMMENT_PAGE_SIZE));
     if (r?.error) return { error: `comments page ${page}: ${r.error}` };
     const batch = r?.json;
@@ -396,17 +406,85 @@ function ownershipComments(snap, pr) {
   return comments;
 }
 
+/** Jobs are read for a failed or cancelled head run, and for a ready green run (full-tier evidence). */
+function wantsJobs(ci, pr) {
+  return !!(ci?.runId && (ci.state === "failure" || ci.state === "cancelled"
+    || (ci.state === "success" && !pr.draft && !pr.auto_merge)));
+}
+
+/** checkRuns() page 1 keeps paths.checkRuns; later pages append `&page=`. */
+function checkRunsPage(sha, page) {
+  const first = paths.checkRuns(sha);
+  return page === 1 ? first : `${first}&page=${page}`;
+}
+
+/** Length of a page the loop will read. A memo hit adds no request; a miss is that read, memoised on success. */
+function pageLen(snap, pathQs, pick) {
+  const r = snap.get(pathQs);
+  if (r?.error) return -1;
+  const batch = pick(r?.json);
+  return Array.isArray(batch) ? batch.length : -1;
+}
+
+/**
+ * Pool the reads that used to walk the board one PR at a time: later check-run pages (a full page
+ * of 100 means another), and every jobs page for a run `wantsJobs` names. Comment pages ride the
+ * second prefetch, from the detail's `comments` count. A prefetch that does not run (one URL, or
+ * no batch) leaves the URL for the serial loop, which asks once.
+ * `details` is the pulls/{n} object already read for each number (the same object the loop uses).
+ */
+function prefetchFollowUps(snap, details, byHead) {
+  const jobIds = new Set();
+  const checkShas = new Set();
+  for (const pr of details.values()) {
+    const sha = pr?.head?.sha;
+    if (!sha) continue;
+    checkShas.add(sha);
+    const known = byHead.get(sha);
+    let runList = known || null;
+    let unread = false;
+    if (!known) {
+      const runsR = snap.ciRuns(sha);
+      if (runsR?.error) unread = true;
+      else runList = runsR?.json?.workflow_runs || [];
+    }
+    if (unread) continue;
+    const ci = ciState(runList || []);
+    if (wantsJobs(ci, pr)) jobIds.add(ci.runId);
+  }
+  const jobPage = new Map([...jobIds].map((id) => [id, 0]));
+  const checkPage = new Map([...checkShas].map((sha) => [sha, 1]));
+  for (let wave = 0; wave < CHECK_RUN_PAGES; wave++) {
+    const urls = [];
+    for (const [id, page] of jobPage) {
+      if (page === 0) { urls.push(paths.jobs(id, 1)); jobPage.set(id, 1); continue; }
+      if (page < CHECK_RUN_PAGES && pageLen(snap, paths.jobs(id, page), (j) => j?.jobs) === 100) {
+        urls.push(paths.jobs(id, page + 1));
+        jobPage.set(id, page + 1);
+      }
+    }
+    for (const [sha, page] of checkPage) {
+      if (page < CHECK_RUN_PAGES && pageLen(snap, checkRunsPage(sha, page), (j) => j?.check_runs) === 100) {
+        urls.push(checkRunsPage(sha, page + 1));
+        checkPage.set(sha, page + 1);
+      }
+    }
+    if (!urls.length || !snap.prefetch(urls)) break;
+  }
+}
+
 /**
  * Gather every open PR into the deploy branch and evaluate. GET requests only,
  * through tools/lib/pr-snapshot.mjs (conditional GETs: a 304 on an unchanged
  * PR is free against the rate limit). Injectable `request` (a `pathQs` ->
  * `{json}|{error}` function) for tests.
  *
- * REST budget at N open PRs (request sites, 2026-10-26): 1 list page + 1
- * recent-ci.yml-runs page + N pulls/{n} + N check-runs, plus a per-head runs
- * read only for heads absent from the recent page, jobs for red/ready-green
- * heads, and the last comment page for PRs with comments. Before: 1 + 3N plus
- * the same extras, every one unconditional.
+ * REST budget at N open PRs (request sites, 2026-10-26, follow-ups pooled 2026-12-14):
+ * 1 list page + 1 recent-ci.yml-runs page + N pulls/{n} + N check-run page-1s, plus a
+ * per-head runs read only for heads absent from the recent page, later check-run pages
+ * when a page comes back full, jobs for red/ready-green heads, and each comment page.
+ * The follow-ups are the same URLs as the serial loop, sent through prefetch (pool 6).
+ * Before the pool: 1 + 3N plus the same extras, every one unconditional.
  * @param {{ request?: Function, run?: Function, env?: object, gh?: Function, only?: number|null, snapshot?: ReturnType<typeof createSnapshot> }} [opts]
  */
 export function measure(opts = {}) {
@@ -423,13 +501,22 @@ export function measure(opts = {}) {
   const recent = opts.only == null && nums.length > 1 ? snap.recentCiRuns() : { json: null };
   const byHead = runsByHead(recent.error ? [] : recent.json?.workflow_runs);
   // Two parallel rounds instead of 3N sequential GETs (#6501 row 11): every PR, then every
-  // head's check-runs and (when the recent page missed it) ci.yml runs. A failure is not
+  // head's check-runs, comment pages and (when the recent page missed it) ci.yml runs.
+  // prefetchFollowUps pools later check-run pages and the jobs pages. A failure is not
   // memoised, so the serial reads below ask again with their own error handling.
   snap.prefetch(nums.map(paths.pr));
+  const details = new Map();
   snap.prefetch([`branches/${encodeURIComponent(DEPLOY)}`, ...nums.flatMap((n) => {
-    const sha = snap.pr(n).json?.head?.sha;
-    return !sha ? [] : [paths.checkRuns(sha), statusPath(sha), ...(byHead.get(sha) ? [] : [paths.ciRuns(sha)])];
+    const pr = snap.pr(n).json;
+    if (pr) details.set(n, pr);
+    const sha = pr?.head?.sha;
+    const comments = pr ? (commentPlan(pr).list || []) : [];
+    return [
+      ...comments,
+      ...(!sha ? [] : [paths.checkRuns(sha), statusPath(sha), ...(byHead.get(sha) ? [] : [paths.ciRuns(sha)])]),
+    ];
   })]);
+  prefetchFollowUps(snap, details, byHead);
   // The deploy tip, for the merge gate's measured-tip test; advisory (unreadable: STALE by age only).
   const tipR = snap.get(`branches/${encodeURIComponent(DEPLOY)}`);
   const deployTip = tipR.error ? null : tipR.json?.commit?.sha || null;
@@ -466,8 +553,7 @@ export function measure(opts = {}) {
     if (checks.error) { errs.push(`check-runs: ${checks.error}`); unread.checks = true; }
     let jobs = [];
     const ci = unread.runs ? { state: "unknown", runId: null } : ciState(runs);
-    if (ci.runId && (ci.state === "failure" || ci.state === "cancelled"
-        || (ci.state === "success" && !pr.draft && !pr.auto_merge))) {
+    if (wantsJobs(ci, pr)) {
       const j = snap.jobs(ci.runId);
       if (j.error) errs.push(`jobs: ${j.error}`);
       else jobs = j.json;
@@ -757,6 +843,8 @@ export function measureNeedsOrch(snap, now = Date.now()) {
   };
   const listed = listAll("issues?labels=needs-orchestrator&state=open", read, undefined, 10);
   if (listed.error) return { error: listed.error, rows: [] };
+  const commentUrls = listed.rows.flatMap((it) => commentPlan(it).list || []);
+  if (commentUrls.length && typeof snap.prefetch === "function") snap.prefetch(commentUrls);
   const rows = listed.rows.map((it) => needsOrchRow(it, ownershipComments(snap, it), now));
   return { rows: rows.sort((a, b) => a.number - b.number) };
 }
