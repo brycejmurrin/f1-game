@@ -89,6 +89,24 @@ test("stepTrace is empty when opt-in is off (zero cost default)", async () => {
   }
 });
 
+test("a failed step trace restores the borrowed VM's controls and headless mode", async () => {
+  const failure = new Error("trace interrupted");
+  try {
+    for (const [headless, input] of [[false, null], [true, { brake: true }]]) {
+      g.apex.headless(headless);
+      g.apex.setInput(input);
+      await assert.rejects(runStepTrace({
+        game: g, steps: 1,
+        inject() { throw failure; },
+      }), error => error === failure);
+      assert.deepEqual({ input: g.G._testInput, headless: g.apex.headless() }, { input, headless });
+    }
+  } finally {
+    g.apex.clearInput();
+    g.apex.headless(false);
+  }
+});
+
 test("one Math.random() inject is localised to its step and player.speed", async () => {
   const steps = 24;
   const injectAt = 11;
