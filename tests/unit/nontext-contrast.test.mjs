@@ -435,7 +435,8 @@ function themeGetter(flags, id, { keep = null } = {}) {
 const panelAt1 = (v) => v.replace(/calc\(([\d.]+%?) \* var\(--hud-panel-a-eff\)\)/g, "$1");
 const SCENES = { black: "#000000", asphalt: "#3a3a40", "mid-grey": "#808080" };
 const HC_PLATE = [hud, ':root[data-ui-contrast="high"] .hud-box, :root[data-ui-contrast="high"] #announce', "background"];
-const SCOPE_SEL = ":is(#hud, #announce, #game-metrics)";
+const SCOPE_SEL = ":is(#hud, #announce, #game-metrics, #pm-hud-sample > *)";
+const SAMPLE = "#pm-hud-sample > *";
 const CASES = [
   { what: "radio card words", id: "#announce", ink: [hud, "#announce", "color"], plate: [hud, "#announce", "background"], hc: HC_PLATE },
   { what: "radio card WHO line", id: "#announce", ink: [hud, "#announce-who", "color"], plate: [hud, "#announce", "background"], hc: HC_PLATE },
@@ -452,6 +453,11 @@ const CASES = [
     hc: [hud, ':root[data-ui-contrast="high"] #hud-box-pos:not(.hud-prof-broadcast *)', "background"] },
   { what: "metrics panel", id: "#game-metrics", ink: [hud, "#game-metrics", "color"], plate: [hud, "#game-metrics", "background"] },
   { what: "metrics bar buttons", id: "#game-metrics", ink: [hud, "#game-metrics-bar > button", "color"], plate: [hud, "#game-metrics", "background"] },
+  // #11970: the readout label's ink is --hud-glance, a --text/--dim mix that computes on :root (LIGHT there) unless
+  // the scope restates it. The HUD SIZE sample's .hud-box (#pm-hud-sample > *) is the same plate inside the settings sheet.
+  { what: "readout label", id: "#hud", ink: [hud, ".hud-label", "color"], plate: [hud, ".hud-box", "background"], hc: HC_PLATE },
+  { what: "HUD SIZE sample label", id: SAMPLE, ink: [hud, ".hud-label", "color"], plate: [hud, ".hud-box", "background"], hc: HC_PLATE },
+  { what: "HUD SIZE sample value (inherited ink)", id: SAMPLE, ink: [tokens, SCOPE_SEL, "color"], plate: [hud, ".hud-box", "background"], hc: HC_PLATE },
   // NON-TEXT (1.4.11, 3:1): the parts of a chip that carry its state.
   { what: "blue flag edge", nonText: true, id: "#hud", ink: [hud, '#hud-flag[data-flag="blue"]', "border-left", (v) => v.split(" ").pop()], plate: [hud, '#hud-flag[data-flag="blue"]', "background"] },
   { what: "red flag keyline", nonText: true, id: "#hud", ink: [hud, "#hud-flag.flag-red", "outline", (v) => v.split(" ").pop()], plate: [hud, "#hud-flag.flag-red", "background"] },
@@ -515,6 +521,25 @@ test("the radio card, readouts, chips, flags and metrics clear 4.5:1 (text) / 3:
     }
   }
   assert.deepEqual(bad, []);
+});
+
+test("the HUD SIZE sample's box sits in the race-chrome dark scope, plain and HIGH CONTRAST (#11970)", () => {
+  // #pm-hud-sample (index.html) is a .hud-box on the dark --hud-strip-bg inside the settings sheet; outside the
+  // scope its label and value took LIGHT's --dim / --text (~1.3:1 and ~1.7:1). Its CHILD is scoped, not the
+  // sample: the SIZE PREVIEW caption and the GAS pad (css/dialogs.css) sit on the sheet and keep its inks.
+  for (const sel of [SCOPE_SEL, `:root[data-ui-contrast="high"] ${SCOPE_SEL}`]) {
+    const rule = tokens.find((r) => splitAt(r.selector, ",").includes(sel));
+    assert.ok(rule, `css/tokens.css must declare ${sel}`);
+  }
+  const list = splitAt(SCOPE_SEL.match(/^:is\((.*)\)$/)[1], ",");
+  assert.ok(list.includes("#pm-hud-sample > *"), `the dark-scope list ${SCOPE_SEL} must name #pm-hud-sample`);
+  assert.ok(!list.includes("#pm-hud-sample"), "scope the sample's box, not the sample: its caption sits on the light sheet");
+  // Anti-vacuity: the same label resolved from :root alone (no scope) fails LIGHT the way it was reported.
+  const { get } = themeGetter(["light"], "#pm-hud-sample");
+  const plate = resolve(panelAt1(src([hud, ".hud-box", "background"])), new Set(), get);
+  const ground = over(plate, { rgb: hex(SCENES["mid-grey"]), a: 1 });
+  const r = ratio(over(resolve(src([hud, ".hud-label", "color"]), new Set(), get), ground), ground);
+  assert.ok(r < 2, `the sample label without the scope measures ${r.toFixed(2)}:1; expected the reported ~1.3:1`);
 });
 
 test("anti-vacuity: the scope as it shipped before fails LIGHT the way it was reported", () => {
@@ -586,4 +611,47 @@ test("Studio's Endurance and Drafting labels clear AA on menu surfaces and inter
       assert.ok(ratio(over(paint("--plate-line"), paint("--carbon")), paint("--carbon")) >= 3, theme + " control edge");
     }
   }
+});
+
+// #11970 V2 + V3: menu inks that LIGHT (#f0f0f4) left at their bright dark-theme values. Each now reads
+// light-dark(<LIGHT ink>, <dark ink>); the LIGHT ink must clear 4.5:1 over its own tint on LIGHT's --bg, both
+// at rest and on the selected row's --plate-on wash, and the dark ink must stay the one that shipped.
+const lightBg = () => resolve(decl(tokens, ':root[data-ui-theme="light"]', "--bg"));
+function lightDark(v) {
+  const m = String(v).trim().match(/^light-dark\((.*)\)$/);
+  assert.ok(m, `expected light-dark(<light>, <dark>), got ${v}`);
+  const parts = splitTop(m[1]).map((s) => s.trim());
+  return { light: parts[0], dark: parts[1] };
+}
+const throughToken = (v) => { const m = String(v).match(/^var\((--[\w-]+)\)$/); return m ? token(m[1]) : v; };
+
+test("LIGHT: the track list's lap record and NIGHT / STREET / CLASSIC badges clear 4.5:1 (#11970 V2)", () => {
+  const sheet = cssRules(read("css/race-setup.css"));
+  const bg = lightBg();
+  const selected = over(resolve(token("--plate-on")), bg);   // .track-row.active, LIGHT's --red is :root's
+  const SHIPPED = { ".track-row-rec": "#f6d200", ".trb-night": "#818cf8", ".trb-street": "#f59e0b", ".trb-classic": "#c8a862" };
+  const bad = [];
+  for (const [sel, dark] of Object.entries(SHIPPED)) {
+    const ink = lightDark(throughToken(decl(sheet, sel, "color")));
+    assert.equal(ink.dark, dark, `${sel} keeps its dark-theme ink`);
+    const tint = decl(sheet, sel, "background");
+    for (const [name, row] of [["--bg", bg], ["selected row", selected]]) {
+      const ground = tint ? over(resolve(tint), row) : row;
+      const r = ratio(resolve(ink.light), ground);
+      if (r < 4.5) bad.push(`${sel} ${ink.light} ${r.toFixed(2)}:1 on ${name}`);
+    }
+    // Anti-vacuity: the dark ink alone is what was reported (1.31-2.31:1).
+    assert.ok(ratio(resolve(dark), tint ? over(resolve(tint), bg) : bg) < 3, `${sel}: ${dark} should fail LIGHT`);
+  }
+  assert.deepEqual(bad, []);
+});
+
+test("LIGHT: car setup's UNLIMITED button (on) matches #cs-budget.unlimited and clears 4.5:1 (#11970 V3)", () => {
+  const sheet = cssRules(read("css/carsetup.css"));
+  const on = lightDark(decl(sheet, ".cs-unlimited-btn.on", "color"));
+  assert.deepEqual(on, lightDark(decl(sheet, "#cs-budget.unlimited", "color")), "the button and the budget readout share one ink");
+  const ground = over(resolve(decl(sheet, ".cs-unlimited-btn.on", "background")), lightBg());
+  const r = ratio(resolve(on.light), ground);
+  assert.ok(r >= 4.5, `.cs-unlimited-btn.on ${on.light} is ${r.toFixed(2)}:1 on its tint over LIGHT --bg`);
+  assert.ok(ratio(resolve(on.dark), ground) < 3, "anti-vacuity: the dark ink #0c8 fails LIGHT (~1.6:1)");
 });

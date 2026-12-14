@@ -230,14 +230,14 @@
 }
 .track-row.active .track-row-name { color: var(--text); }
 .track-row-meta { font-size: var(--fs-micro); color: var(--dim); }
-.track-row-rec { font-size: var(--fs-micro); color: #f6d200; font-variant-numeric: tabular-nums; font-weight: 700; }
+.track-row-rec { font-size: var(--fs-micro); color: var(--track-rec-ink); font-variant-numeric: tabular-nums; font-weight: 700; }
 .trb { display: inline-block; font-size: var(--fs-micro); letter-spacing: var(--ls-4); padding: 1px 5px; border-radius: var(--r-xs); margin-left: 5px; vertical-align: middle; font-weight: 700; }
 /* Borderless: these sit INSIDE the .track-row button, and fill+border+radius
    is the app's button recipe — a bordered badge read as a nested control on a
    control. The tint alone says night/street/classic. */
-.trb-night { background: rgba(129,140,248,0.15); color: #818cf8; }
-.trb-street { background: rgba(245,158,11,0.12); color: #f59e0b; }
-.trb-classic { background: rgba(180,150,90,0.14); color: #c8a862; }
+.trb-night { background: rgba(129,140,248,0.15); color: var(--trb-night-ink); }
+.trb-street { background: rgba(245,158,11,0.12); color: var(--trb-street-ink); }
+.trb-classic { background: rgba(180,150,90,0.14); color: var(--trb-classic-ink); }
 /* CUSTOM (the player's own circuit, js/editor/custom-tracks.js) wears the
    podium gold token: the badge is information, so it stays off --accent
    (nontext-contrast keeps every accent consumer decorative) and off a new raw

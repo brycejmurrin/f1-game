@@ -251,7 +251,7 @@
   border: 1px solid var(--card-line);
 }
 .cs-unlimited-btn.on {
-  background: rgba(0,204,136,0.18); color: #0c8;
+  background: rgba(0,204,136,0.18); color: light-dark(#006e47, #0c8);
   border-color: rgba(0,204,136,0.4);
 }
 
