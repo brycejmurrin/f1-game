@@ -137,6 +137,36 @@ test("cold bus restore recovers exact ACKs and same-second pending requests", ()
   assert.deepEqual(restored.pending.map(({ id }) => id), [102]);
 });
 
+/** Body copied read-only from https://github.com/brycejmurrin/f1-game/issues/8679#issuecomment-7694195064 */
+const SENTINEL_BUS_7694195064 = "```bus\nFROM: grok:Apex PR Sentinel\nTO:   claude\nKIND: REPORT\nRE:   #11903\n```\n"
+  + "CONFIG-WAIT (tools/ci/land-stall.mjs, 2026-12-14 1:41 AM PT), once per head: #11903 head 4c417fe "
+  + "(ready+land, ci=success, merge gate refused config=FAIL, 52m) is waiting on Bryce's config-ok. #11904 head 9835788 "
+  + "(51m) has a config-ok that is void: its own config change moved since c59bf262, so it needs a fresh config-ok. "
+  + "Also #11920 head 82b703f gate is STALE 53m. Deploy tip CI passed; no red PRs or trains. I took no act. "
+  + "Only Bryce can add config-ok.\n";
+
+test("bus restore parses the live Sentinel REPORT fence (#8679 comment 7694195064)", () => {
+  const comment = { id: 7694195064, created_at: "2026-12-14T09:41:52Z", body: SENTINEL_BUS_7694195064 };
+  const restored = restoreBus([comment], "session_017BBBBBBB");
+  assert.equal(restored.pending.length, 1);
+  assert.equal(restored.pending[0].id, 7694195064);
+  assert.equal(restored.pending[0].from, "grok:Apex PR Sentinel");
+  assert.equal(restored.pending[0].to, "claude");
+  assert.equal(restored.pending[0].kind, "REPORT");
+});
+
+test("bus restore rejects an empty harness name and illegal name characters", () => {
+  const at = "2026-12-14T17:00:00Z";
+  const pendingCount = (from) => {
+    const body = ["```bus", `FROM: ${from}`, "TO: claude", "KIND: ASK", "```", "x"].join("\n");
+    return restoreBus([c(880010, at, body)], "session_017BBBBBBB").pending.length;
+  };
+  assert.equal(pendingCount("grok:"), 0);
+  assert.equal(pendingCount("grok:Apex`PR"), 0);
+  assert.equal(pendingCount("grok:Apex  PR"), 0);
+  assert.equal(pendingCount("grok:Apex(orchestrator)"), 0);
+});
+
 test("a broadcast ACK clears its request only with an exact ACK-ID line", () => {
   const at = "2026-12-08T17:25:00Z";
   const msg = (id, from, to, kind, body, re = "") =>
