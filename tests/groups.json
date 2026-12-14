@@ -1114,6 +1114,8 @@
     "// loadTrack sentinel is race/count only; window resize is rAF-coalesced;",
     "// menuKey has no pane rect (survey-A findings 5–6). VM, no browser.",
     "tests/unit/menu-sentinel-resize.test.mjs",
+    "// #11881: quali.* wrappers await ensureQuali; one profile-change event renders once. VM, ~0.1 s.",
+    "tests/unit/menus-wiring.test.mjs",
     "// merge-gate: the landing gate's rows that land.yml runs as the gate check (open, hold, Plan, CI, gen, ratchets, base",
     "// distance) and the ready-gate receipt merge_policy.py reads, agreeing with gate-receipt.mjs on every case; < 2 s.",
     "tests/unit/merge-gate.test.mjs",
