@@ -38,7 +38,7 @@ const Input = (function () {
   let keyThrottle = false;
   let keySteerVal = 0;        // ramped -1..1
   let keySteerT = 0;          // last ramp timestamp, ms (0 = unset)
-  let keySeq = 0, keyLeftSeq = 0, keyRightSeq = 0;   // press order, for last-key-wins
+  let lastHeldSteer = 0;
 
   // One entry per BOOST edge (cap 8): the resume hold drains one per consumeBoostToggle(), so two taps stay two toggles (#8163).
   const boostTogglePending = [];
@@ -686,7 +686,7 @@ const Input = (function () {
     // which is every left→right roll-over in a chicane (RIGHT pressed before
     // LEFT is released): the car went straight until LEFT came up. Opposite
     // directions held together resolve to the one pressed most recently.
-    const target = keyLeft && keyRight ? (keyRightSeq > keyLeftSeq ? 1 : -1)
+    const target = keyLeft && keyRight ? lastHeldSteer
       : (keyRight ? 1 : 0) - (keyLeft ? 1 : 0);
     keySteerVal = digitalStep(keySteerVal, target, dt);
     return keySteerVal;
@@ -1289,15 +1289,22 @@ const Input = (function () {
     return false;
   }
 
-  function heldAction(id) {
-    for (const code of heldKeys) if (bindings.keyAction(code) === id) return true;
-    return false;
-  }
   function syncHeldKeys() {
-    keyLeft = heldAction("left"); keyRight = heldAction("right");
-    keyBrake = heldAction("brake");
-    keyThrottle = throttleIsToggle() ? keyThrottleToggle : heldAction("throttle");
-    keyLookBack = lookBackIsToggle() ? keyLookBackToggle : heldAction("lookBack");
+    // Set iteration preserves press order, even across repeated keydowns. Releasing
+    // one of two LEFT bindings must not give its priority to the older LEFT key.
+    keyLeft = keyRight = keyBrake = false;
+    let throttleKeyHeld = false, lookBackHeld = false;
+    for (const code of heldKeys) {
+      switch (bindings.keyAction(code)) {
+        case "left": keyLeft = true; lastHeldSteer = -1; break;
+        case "right": keyRight = true; lastHeldSteer = 1; break;
+        case "brake": keyBrake = true; break;
+        case "throttle": throttleKeyHeld = true; break;
+        case "lookBack": lookBackHeld = true; break;
+      }
+    }
+    keyThrottle = throttleIsToggle() ? keyThrottleToggle : throttleKeyHeld;
+    keyLookBack = lookBackIsToggle() ? keyLookBackToggle : lookBackHeld;
   }
   // A remote press whose e.code is empty or an alias, re-presented under the code the bindings know.
   function remoteKey(e, code) {
@@ -1444,10 +1451,6 @@ const Input = (function () {
       // TV: BRAKE (D-pad down) lets go of the latched GAS, so the remote can stop and go again on UP.
       if (down && act === "brake" && TV.on) keyThrottleToggle = false;
       if (down) {
-        if (!heldKeys.has(e.code)) {
-          if (act === "left") keyLeftSeq = ++keySeq;
-          if (act === "right") keyRightSeq = ++keySeq;
-        }
         heldKeys.add(e.code); e.preventDefault();
       } else heldKeys.delete(e.code);
       syncHeldKeys();
