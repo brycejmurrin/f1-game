@@ -602,7 +602,12 @@ const FlybySeq = (function () {
    *  that only needs the shot's NAME (the loading card's grid graphic and its
    *  radio check, js/ui/loading-screen.js) pays nothing for it. Pure: binding
    *  corners and the landmark fallback never change an id or a duration. */
-  function shotAt(u, shots) {
+  function shotAt(u, shots) { return shotInto(u, shots, {}); }
+  // solve() runs every flyby frame: it reads the on-air shot into this pooled
+  // bag instead of a fresh object (#11830 A3). shotAt() stays allocating
+  // because loading-screen.js callers may hold the result across frames.
+  const _on = { index: 0, id: "", t: 0, total: 1 };
+  function shotInto(u, shots, out) {
     const list = (shots && shots.length) ? shots : DEFAULT;
     let total = 0;
     for (let i = 0; i < list.length; i++) total += list[i].dur || 0;
@@ -613,7 +618,8 @@ const FlybySeq = (function () {
       acc += list[idx].dur || 0;
     }
     const dur = list[idx].dur || 1;
-    return { index: idx, id: list[idx].id || String(idx), t: clamp((at - acc) / dur, 0, 1), total };
+    out.index = idx; out.id = list[idx].id || String(idx); out.t = clamp((at - acc) / dur, 0, 1); out.total = total;
+    return out;
   }
   /** Progress through `list` at the midpoint of `turn-first`. Hidden picker
    *  presents (game.js flybyProgress while `_menuGate.warm`) use this instead
@@ -636,7 +642,7 @@ const FlybySeq = (function () {
   }
   function solve(track, u, shots) {
     const list = bindCorners(track, (shots && shots.length) ? shots : DEFAULT);
-    const on = shotAt(u, list), idx = on.index, t = on.t, total = on.total;
+    const on = shotInto(u, list, _on), idx = on.index, t = on.t, total = on.total;
     const shot = landmarkFallback(track, list[idx]);
     const dur = shot.dur || 1;
     const e = (EASE[shot.ease] || EASE.inOut)(t);
@@ -1667,7 +1673,7 @@ const FlybySeq = (function () {
     anchorS, posePoint, cornerS, cornerSide,
     poseFromWorld, shotFromView, select, whenMatch, vary, setPlayerSlot, slotIndex, slotKnown, withoutSlot, withoutGrid, countdownCue,
     bindCorners: viaStore(bindCorners), warm: viaStore(warm), cancelWarm, setDuration, planSteps: viaStore(planSteps),
-    boundaries, presentation, syncPresentation, swayAt, setHeroCars, driveHero: viaStore(driveHero), gridProgress,
+    boundaries, presentation, syncPresentation, swayAt, setHeroCars, driveHero: viaStore(driveHero),
     DEFAULT, GRID_SHOTS,
     FAR, FOG, NEAR, FENCE, REF_S, PAN_MAX, PARA_MAX,
   };
