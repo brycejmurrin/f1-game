@@ -3492,6 +3492,7 @@
         "tests/unit/save-file-write.test.mjs",
         "tests/unit/save-health-locale.test.mjs",
         "tests/unit/save-integrity-phase2.test.mjs",
+        "tests/unit/screen-looks-build-retry.test.mjs",
         "tests/unit/screen-looks.test.mjs",
         "tests/unit/season-cal.test.mjs",
         "tests/unit/season-calendar-default.test.mjs",

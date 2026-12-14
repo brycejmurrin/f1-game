@@ -475,6 +475,7 @@ const ScreenLooks = (function () {
   }
 
   const built = {};
+  let done;
   function buildScreen(s, after) {
     const paintSumFns = [];
     const paintSum = () => { for (const f of paintSumFns) f(); };
@@ -526,13 +527,12 @@ const ScreenLooks = (function () {
   }
 
   function build() {
-    if (!doc || built._done) return;
-    const panel = byId("pm-panel-appearance");
-    if (!panel) return;
-    built._done = true;
+    if (!doc || done || !byId("pm-panel-appearance")) return;
     Log.info("ui", "ScreenLooks.build");
     let after = byId("pm-titlescreen");
-    for (const s of SCREENS) after = buildScreen(s, after);
+    // #11885: done last, so a throw retries; a built fold is kept
+    for (const s of SCREENS) after = built[s.id] ? s.host ? after : built[s.id].fold : buildScreen(s, after);
+    done = true;
     // TITLE SCREEN keeps its own fold; it gains the PEEK button, last (after REPLAY INTRO).
     const tsBody = byId("pm-titlescreen-body");
     if (tsBody) {
@@ -553,9 +553,9 @@ const ScreenLooks = (function () {
     const key = e ? Math.round(e.w) + "x" + Math.round(e.h) + (e.shortLandscape ? "s" : "") : "";
     if (!force && key === lastEnv) return;
     lastEnv = key;
-    for (const id in built) if (id !== "_done") built[id].paintAvail();
+    for (const id in built) built[id].paintAvail();
   }
-  function refresh() { for (const id in built) if (id !== "_done") { built[id].paintRows(); built[id].paintSum(); } }
+  function refresh() { for (const id in built) { built[id].paintRows(); built[id].paintSum(); } }
 
   /* Search finds every knob before its row exists: descriptors are data, and a
      search jump shows "appearance" first, whose enter (below) builds the row
