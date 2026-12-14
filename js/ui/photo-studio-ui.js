@@ -572,7 +572,7 @@ function create(G, deps) {
     root.dataset.review = "true";
     paintSheet();
     E["ps-body"].scrollTop = 0;
-    E["ps-review-title"].focus({ preventScroll: true });
+    Dom.focusQuiet(E["ps-review-title"]);
   }
   function showCamera(restoreFocus) {
     const prior = cameraView;
@@ -590,7 +590,7 @@ function create(G, deps) {
     paintSheet();
     cameraScroll = prior?.scroll || 0;
     E["ps-body"].scrollTop = cameraScroll;
-    if (restoreFocus) { say(""); captureButton.focus({ preventScroll: true }); }
+    if (restoreFocus) { say(""); Dom.focusQuiet(captureButton); }
   }
   root.appendChild(guide); root.appendChild(reticle); root.appendChild(panel);
   if (typeof ResizeObserver === "function") new ResizeObserver(measureSheet).observe(panel);
@@ -836,7 +836,7 @@ function create(G, deps) {
       const moved = now !== settled && now && now !== document.body && now !== target && now.isConnected !== false && !root.contains(now);
       if (!moved && !st.open && st.generation === generation && target.isConnected &&
           (!top || (typeof MenuNav === "undefined" ? top.contains(target) : MenuNav.ownsFocus(top, target)))) {
-        target.focus({ preventScroll: true });
+        Dom.focusQuiet(target);
       }
     }); });
   }
