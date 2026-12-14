@@ -646,13 +646,22 @@ function resultsHarness({ ghost = null, guest = false, recordedContext = null, s
   return { dom, G, api, encodes };
 }
 
-test("an Evening Run lap shares untagged; only the plain Daily tags its day (#8664)", () => {
-  const run = (plan) => resultsHarness({ ghost: fixture, daily: { isActive: () => true, current: () => plan, shareText: () => "" } });
+test("results identify each challenge and only offer a Daily code for the plain Daily (#8664)", () => {
+  const run = (plan) => resultsHarness({ ghost: fixture, extra: { ShareCode: { encode: () => ({ ok: true }) } },
+    daily: { isActive: () => true, current: () => plan, shareText: () => "" } });
+  const weekly = run({ day: "2026-W51", trackId: "monza", weekly: true, class: "standard" });
+  assert.equal(weekly.G.els.resultsTitle.textContent, "Monza — WEEKLY CUP STANDARD");
+  assert.equal(weekly.dom.byId("res-daily-share").textContent, "COPY WEEKLY RESULT");
+  assert.equal(weekly.dom.has("res-daily-share-code"), false);
+  assert.equal(weekly.encodes[0].day, null);
   const evening = run({ day: "2026-12-04", trackId: "monza", evening: true });
+  assert.equal(evening.G.els.resultsTitle.textContent, "Monza — EVENING RUN OPEN");
+  assert.equal(evening.dom.has("res-daily-share-code"), false);
   assert.equal(evening.encodes.length, 1);
   assert.equal(evening.encodes[0].day, null, "an evening lap must not restage the Daily");
   assert.equal(evening.dom.byId("res-daily-share").textContent, "COPY EVENING RESULT");
   const plain = run({ day: "2026-12-04", trackId: "monza" });
+  assert.equal(plain.dom.byId("res-daily-share-code").textContent, "COPY DAILY CODE");
   assert.equal(plain.encodes[0].day, "2026-12-04");
   assert.equal(plain.dom.byId("res-daily-share").textContent, "COPY DAILY RESULT");
 });
