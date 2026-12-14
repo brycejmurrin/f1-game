@@ -99,6 +99,7 @@ test("traffic parses each timestamp once and keeps UTC order and the earlier equ
   const row = (driver_number, ms, x) => ({ driver_number, date: new Date(ms).toISOString(), x, y: 1 });
   const data = [
     row(1, 2000, 10), row(2, 1500, 11), row(2, 500, 13),
+    { driver_number: 2, x: 10, y: 1 }, { ...row(2, 1000, 0), y: 0 },
     row(1, 1000, 10), row(1, 2001, 10), { ...row(2, 1000, 10), date: "bad" },
   ];
   const { observations } = C.traffic(lane(), data, 1000, 2001);
@@ -107,4 +108,25 @@ test("traffic parses each timestamp once and keeps UTC order and the earlier equ
     { date: 2000, driverNumber: 2, distanceSourceUnits: 1, timestampSkewSeconds: 0.5 },
   ]);
   assert.equal(parses, data.length);
+});
+
+test("weather and race control parse each source date once and retain the original rows", () => {
+  const tel = lane(), start = Date.parse(tel.lap.dateStart);
+  const before = { date: new Date(start - 1000).toISOString() };
+  const during = { date: new Date(start + 1000).toISOString() };
+  const events = [{ ...during, message: "DELETED" }, { ...during, message: "REINSTATED" }]
+    .map(r => ({ ...r, driver_number: 1, lap_number: 25 }));
+  let parses = 0;
+  const { C } = setup(null, { parse(date) {
+    if (date !== tel.lap.dateStart) parses++;
+    return Date.parse(date);
+  } });
+  const summary = C.summarize(tel, { stints: { rows: [] }, traffic: { rows: [] },
+    weather: { rows: [during, {}, before] }, raceControl: { rows: events } });
+  assert.equal(summary.weatherAtStart, before);
+  assert.equal(summary.weatherAgeSeconds, 1);
+  assert.deepEqual(Array.from(summary.weatherDuringLap), [during]);
+  assert.deepEqual(Array.from(summary.eventsDuringLap), events);
+  assert.equal(summary.deletionReported, false);
+  assert.equal(parses, 5);
 });
