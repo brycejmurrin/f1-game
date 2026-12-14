@@ -49,6 +49,9 @@ case "$REL" in
   js/*.js)
     if ! OUT=$(node --check "$FILE" 2>&1); then
       say "$REL does not parse:"; printf '%s\n' "$OUT" | head -n 8
+      # A cut list must say so, or the model fixes 8 errors and calls the file clean.
+      NL=$(printf '%s\n' "$OUT" | wc -l)
+      [ "$NL" -gt 8 ] && printf '  … [%d more lines omitted; run: node --check %s]\n' "$((NL - 8))" "$REL"
     fi ;;
 esac
 
@@ -102,7 +105,10 @@ esac
 ADVICE=$(checks)
 [ -n "$ADVICE" ] && ADVICE="$ADVICE" python3 -c '
 import json, os
+a = os.environ["ADVICE"]
+if len(a) > 9500:  # say what was cut, never truncate silently
+    a = a[:9400] + "\n… [post-edit: advice truncated, %d chars omitted]" % (len(a) - 9400)
 print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse",
-                  "additionalContext": os.environ["ADVICE"][:9500]}}))
+                  "additionalContext": a}}))
 '
 exit 0
