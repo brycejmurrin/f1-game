@@ -455,6 +455,7 @@ function openCamTuner() {
 }
 function closeCamTuner(showPauseMenu) {
   Log.info("game", "CamTunerPanel.close");
+  resetArm?.disarm();   // a stale arm must not outlive the panel (one click would wipe on reopen)
   $("camtune").hidden = true;
   document.body.classList.remove("lt-open");
   if (showPauseMenu && G.paused) {

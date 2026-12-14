@@ -57,7 +57,7 @@ function boot() {
   ctx.CamModes = camModesStub([{ id: "chase", label: "CHASE" }, { id: "cockpit", label: "COCKPIT" }]);
   loadJs(ctx, "js/camera/tuner-panel.js", { constToVar: true, tail: "\n;globalThis.__panel = CamTunerEditor;" });
   ctx.__panel.create(G).buildCamTunePanel();
-  return { clock, confirms, resets, btn: dom.byId("ct-reset-all") };
+  return { clock, confirms, resets, btn: dom.byId("ct-reset-all"), close: dom.byId("ct-close") };
 }
 
 test("RESET ALL: the first click arms with the profile counts, no confirm, no reset", () => {
@@ -93,4 +93,14 @@ test("RESET ALL: past the 20 s window the arm lapses and a click re-arms", () =>
   h.btn.click();
   assert.equal(h.resets.length, 0, "a click after expiry arms instead of resetting");
   assert.equal(h.btn.textContent, "RESET ALL? +0 TRACK +0 CAR");
+});
+
+test("RESET ALL: closing the panel disarms, so a reopen needs two clicks again", () => {
+  const h = boot();
+  h.btn.click();
+  h.close.click();
+  assert.equal(h.btn.textContent, "RESET ALL PROFILES", "close puts the label back");
+  assert.ok(!h.btn.classList.contains("on"));
+  h.btn.click();
+  assert.equal(h.resets.length, 0, "the first click after a close arms, never resets");
 });

@@ -210,7 +210,7 @@ const Dom = (function () {
   // Pinned by tests/unit/focusable-selector-pin.test.mjs.
   const FOCUSABLE = "button:not([disabled]),a[href],input:not([disabled])," +
     "select:not([disabled]),textarea:not([disabled]),summary,[tabindex]:not([tabindex='-1'])";
-  // The one quiet focus (#11855): no scroll jump, and a detached or exotic node's
+  // Shared quiet focus (#11855; older raw .focus({ preventScroll }) sites still remain): no scroll jump, and a detached or exotic node's
   // throw is swallowed. null/undefined and nodes without focus() are a no-op.
   function focusQuiet(el) { try { el?.focus?.({ preventScroll: true }); } catch (_) { /* detached */ } }
   // Usable = enabled, not aria-hidden, and shown (UiLayers.shown when loaded, else !hidden).
