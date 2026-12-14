@@ -13,7 +13,7 @@ import path from "node:path";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
-import { load, measure, relativize, verdict, looseAdvisory, METRICS, TREE_METRICS, SLACK_MIN, looseLine, diffRatchets, compareToBase, loadAt, applyFragments, EXCLUDED_FILES, scopeToBranch, mergeFragment, historyEntry, pacificDate, EXACT_CURE, HISTORY_REL, pinDeltaText, pinIndexOnly, overLine, defaultSlackRule, cureCommand, explain, readFragments, RAISE_CURE } from "../../tools/check/ratchets.mjs";
+import { load, measure, relativize, verdict, looseAdvisory, METRICS, TREE_METRICS, SLACK_MIN, looseLine, diffRatchets, compareToBase, loadAt, applyFragments, EXCLUDED_FILES, scopeToBranch, mergeFragment, historyEntry, pacificDate, EXACT_CURE, HISTORY_REL, pinDeltaText, pinIndexOnly, overLine, defaultSlackRule, cureCommand, explain, readFragments, RAISE_CURE, autoRaiseBlockReason } from "../../tools/check/ratchets.mjs";
 
 // ONE TREE WALK PER METRIC PER PROCESS (pass-3 T1 / audit4 E1, 2026-10-26). This
 // file called measure() three times in full, the TREE_METRICS loop once more, and
@@ -31,9 +31,41 @@ for (const name of ["blanketOnlyRoutes", "gMembers"]) {
   if (fn) METRICS[name] = (rel, text) => once(`file:${name}:${rel}`, () => fn(rel, text));
 }
 
-test("every ratcheted metric is at or under its ceiling", async () => {
+// The pre-commit hook's absorb: `ratchets.mjs --auto-raise` bare = 20 lines (main(); .githooks/pre-commit). Read from
+// the source so the floor and the hook cannot drift apart; exporting it from ratchets.mjs is #11895's PROTECTED half.
+const HOOK_ABSORB = Number(/auto\.includes\("="\) \? raiseArg\(auto\) : (\d+)/.exec(
+  fs.readFileSync(path.join(ROOT, "tools/check/ratchets.mjs"), "utf8"))?.[1]);
+/** #11895 m2: the floor's split of the over rows. A per-file line raise the commit hook would absorb is NOT red here:
+ *  autoRaiseBlockReason, the hook's own budget function, decides both (5 of 10 first floors went red on "+5 lines").
+ *  Tree rows stay red: their absorb needs ownGrowth, which only the hook's autoRaise measures. PURE. */
+function floorOver(over, absorb = HOOK_ABSORB) {
+  const absorbed = over.filter((r) => !r.tree && autoRaiseBlockReason(r, absorb) === null);
+  return { absorbed, red: over.filter((r) => !absorbed.includes(r)) };
+}
+
+test("the floor reads the hook's absorb from ratchets.mjs (#11895 m2)", () => {
+  assert.ok(Number.isInteger(HOOK_ABSORB) && HOOK_ABSORB > 0, `HOOK_ABSORB unreadable (${HOOK_ABSORB}) — ratchets.mjs main() changed its bare --auto-raise form`);
+});
+
+test("#11895 m2: a +5 line raise passes the floor as absorbed-at-commit and still raises at commit; +absorb+1 is red", () => {
+  const row = (over) => ({ file: "js/core/log.js", metric: "lines", value: 1000 + over, ceiling: 1000, over, slack: -over, slackMax: 60 });
+  const five = row(5);
+  assert.deepEqual(floorOver([five]), { absorbed: [five], red: [] });
+  assert.equal(autoRaiseBlockReason(five, HOOK_ABSORB), null, "the commit hook still raises it (and stages the fragment)");
+  const big = row(HOOK_ABSORB + 1);
+  assert.deepEqual(floorOver([big]), { absorbed: [], red: [big] });
+  const exact = { ...row(1), slackMax: 0 };
+  assert.deepEqual(floorOver([exact]).red, [exact], "a slack-0 entry is never absorbed");
+  const tree = { file: "(tree)", metric: "bareCatches", value: 45, ceiling: 44, over: 1, slack: -1, slackMax: 2, tree: true };
+  assert.deepEqual(floorOver([tree]).red, [tree], "a tree metric is never absorbed by the floor");
+});
+
+test("every ratcheted metric is at or under its ceiling", async (t) => {
   // relativize: a pin counter's overage the base already carries is not this change's (ratchetMode).
-  const v = verdict(await relativize(await measure()));
+  const all = verdict(await relativize(await measure()));
+  const { absorbed, red } = floorOver(all.over);
+  for (const r of absorbed) t.diagnostic(`absorbed at commit: ${overLine(r)} — the pre-commit hook raises it (within its ${HOOK_ABSORB}-line absorb)`);
+  const v = { ...all, over: red };
   // Put the over list in the assertion message (and on the not-ok line via
   // assert.equal) so tooling-fast's TAP filter cannot strip the metric name —
   // deepEqual's `actual: / 0: …` rows were dropped from CI logs until
