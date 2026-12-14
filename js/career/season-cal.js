@@ -244,8 +244,11 @@ function applyConfig(next) {
     const durable = store.set(SAVE_KEY, season) !== false;
     lastSave = { ok: true, durable, reason: durable ? null : (store.broken || "Error") };
   }
-  // A quota failure still leaves the requested season in GameStore's session
-  // cache, so adopt it and let the caller show the non-durable result.
+  // A refused write (ok:false: invalid, writer lock, unserialisable) stored nothing,
+  // so the old rules and season stand (#11945 A2). A quota failure is ok:true,
+  // durable:false: GameStore's session cache holds the requested season, so adopt
+  // it and let the caller show the non-durable result.
+  if (!lastSave.ok) return Object.assign({ season: null }, lastSave);
   cfg = setConfig(next);
   activeCfg = snap;
   resolved = null;
