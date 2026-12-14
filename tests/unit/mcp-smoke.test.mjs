@@ -360,13 +360,17 @@ test("bootstrap preserves machine-readable smoke evidence separately from consol
   }
 });
 
-test("preflight reports both npm markers consistently before and after the wait", (t) => {
+test("preflight waits on the lock file only and logs a missing sharp without waiting", (t) => {
   const fixture = fs.mkdtempSync(path.join(ROOT, "scratch/mcp-preflight-"));
   t.after(() => fs.rmSync(fixture, { recursive: true, force: true }));
   const incomplete = "mcp-preflight: node_modules still incomplete after 1s; continuing (run: npm install)";
+  const readyFn = fs.readFileSync(path.join(ROOT, "tools/mcp/mcp-preflight.sh"), "utf8");
+  const readyBody = readyFn.slice(readyFn.indexOf("mcp_node_modules_ready() {"), readyFn.indexOf("mcp_preflight() {"));
+  assert.equal(readyBody.split(".package-lock.json").length > 1, true, readyBody);
+  assert.equal(readyBody.split("sharp").length, 1, readyBody);
   for (const [name, lock, sharp, finishing, expected] of [
     ["missing", false, false, false, incomplete],
-    ["lock-only", true, false, false, incomplete],
+    ["lock-only", true, false, false, "mcp-preflight: node_modules/sharp is missing; continuing without waiting (no MCP server imports it at startup)"],
     ["sharp-only", false, true, false, incomplete],
     ["ready", true, true, false, ""],
     ["finish-at-deadline", false, true, true, "mcp-preflight: node_modules ready after 1s"],
@@ -376,6 +380,7 @@ test("preflight reports both npm markers consistently before and after the wait"
     fs.mkdirSync(deps, { recursive: true });
     if (lock) fs.writeFileSync(path.join(deps, ".package-lock.json"), "");
     if (sharp) fs.mkdirSync(path.join(deps, "sharp"));
+    const started = Date.now();
     const r = spawnSync("bash", ["-c", [
       '. "$1"',
       'finishing="$2"',
@@ -389,6 +394,11 @@ test("preflight reports both npm markers consistently before and after the wait"
     assert.equal(r.status, 0, name + ": " + r.stderr);
     assert.equal(r.stdout, "", name);
     assert.equal(r.stderr.trimEnd().split("\n").at(-1), expected, name);
+    if (name === "lock-only") {
+      assert.equal(r.stderr.split("waiting up to").length, 1, name + ": " + r.stderr);
+      assert.equal(r.stderr.split("still waiting").length, 1, name + ": " + r.stderr);
+      assert.ok(Date.now() - started < 1500, `${name} waited ${Date.now() - started} ms`);
+    }
   }
 });
 
