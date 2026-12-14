@@ -1054,7 +1054,8 @@ test.describe("Race Arrange workspace", () => {
       await control("tools").tap();
       await control("target").selectOption("btn-throttle");
       await control("section").selectOption("shape");
-      await control("width").selectOption("125");
+      await control("width").fill("125");
+      await control("width").blur();   // a typed width commits on change
       await control("notch").selectOption("off");
       await control("target").selectOption("all");
       await control("section").selectOption("size");
@@ -1481,7 +1482,8 @@ test.describe("HUD — ARRANGE HUD on-screen editor", () => {
     await control("target").selectOption("btn-brake");
     await control("tools").click();
     await control("section").selectOption("shape");
-    await control("width").selectOption("125");
+    await control("width").fill("125");
+    await control("width").blur();
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.locator("#dock-edit-bar")).toBeHidden();
     await expect(page.locator("#hud-arrange-bar")).toBeHidden();

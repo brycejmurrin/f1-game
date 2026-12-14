@@ -72,7 +72,7 @@ test("the real door loads the real editor, runs HudArrange.create(G) once and op
   btn.onclick();
   assert.equal(btn.getAttribute("aria-busy"), "true");
   await new Promise((r) => setTimeout(r, 0));
-  assert.deepEqual(h.loaded, ["js/ui/hud-arrange.js", "js/race/retired-card.js"]);
+  assert.deepEqual(h.loaded, ["js/ui/hud-arrange.js", "js/ui/arrange-number.js", "js/race/retired-card.js"]);
   assert.equal(typeof h.ctx.HudArrange?.create, "function");
   assert.deepEqual(h.warns, [], "no 'did not load' warning: create(G) returned an editor");
   assert.equal(h.infos.filter((s) => s.includes("HudArrange.create")).length, 1, "create ran once");
@@ -80,5 +80,5 @@ test("the real door loads the real editor, runs HudArrange.create(G) once and op
   assert.equal(btn.getAttribute("aria-pressed"), "true", "the editor is open");
   btn.onclick();
   assert.equal(btn.getAttribute("aria-pressed"), "false", "a second tap closes the same editor");
-  assert.equal(h.loaded.length, 2, "and fetches nothing again");
+  assert.equal(h.loaded.length, 3, "and fetches nothing again");
 });
