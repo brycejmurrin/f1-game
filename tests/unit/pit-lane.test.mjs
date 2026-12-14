@@ -770,6 +770,20 @@ test("worthStopping IS the cue's gate: the minimap's marker and the HUD's words 
   assert.equal(pits.worthStopping(c), false, "…but not a nearly fresh one");
 });
 
+test("#11847 P1: worthStopping and cue read cautionLevel, never the allocating cautionInfo", () => {
+  const { pits, zone, car, G } = commitSession();
+  G.cautionInfo = () => { throw new Error("cautionInfo allocates every HUD frame; read cautionLevel"); };
+  G.cautionLevel = () => 2;
+  const c = car(0);
+  c.pitState = "none"; c.s = zone.sIn - 300;
+  c.tyre = { code: "M", tread: 0 }; c.tyreWear = 0.35;
+  assert.equal(pits.worthStopping(c), true, "a part-used set under a VSC is a cheap stop");
+  assert.notEqual(pits.cue(c), null, "…and the cue speaks with it");
+  c.tyreWear = 0.2;
+  assert.equal(pits.worthStopping(c), false, "a nearly fresh set is not");
+  assert.equal(pits.cue(c), null);
+});
+
 test("a fresh slick in the dry has nothing to say, used or not", () => {
   const { pits, zone, car } = commitSession();
   const c = car(0);

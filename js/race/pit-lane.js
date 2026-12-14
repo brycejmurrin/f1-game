@@ -351,8 +351,8 @@ var PitLane = (function () {
       if (!enabled() || !c || RaceControl.isOut(c)) return false;
       const wear = G.tyres.spent(c);
       const wrongTread = !!c.tyre && (c.tyre.tread || 0) !== recommendedTread(c);
-      const caution = G.cautionInfo ? G.cautionInfo() : null;
-      const free = !!caution && RaceControl.pitWindowOpen(caution.level) && wear >= 0.35;
+      // #11847 P1: the allocation-free level read (cautionInfo builds objects every HUD frame).
+      const free = RaceControl.pitWindowOpen(cautionLevel()) && wear >= 0.35;
       return wear >= CUE_WEAR || wrongTread || free || compoundDue(c);
     }
     // `frac` is the distance BAR's fill (js/ui/hud.js --pit-dist): 0 at the
@@ -758,7 +758,8 @@ var PitLane = (function () {
      *  box (it latches first). Past the centre only while still rolling: a parked unserved mate holds no one. */
     function boxHeld(c, togo) {
       const cars = G.cars, zz = z(), t = G.track;
-      if (boxBusy(c) || !cars || !zz || !t) return boxBusy(c);
+      const busy = boxBusy(c); // #11847 P2: one field walk, not two
+      if (busy || !cars || !zz || !t) return busy;
       const mine = boxThroughFor(c, zz, t.total);
       return cars.some((o) => o !== c && o && !o.retired && o.pitState === "lane" && ((g) =>
         (g >= 0 || (g >= -BOX_TOL * 2 && Math.abs(o.speed || 0) > G.vTop() * BOX_SPEED_FRAC * 0.05)) && g < togo &&
@@ -1267,7 +1268,7 @@ var PitLane = (function () {
              worthStopping, canWork, addWork, workS: WORK_S,
              cueM: CUE_M, boxCueM: BOX_CUE_M, moveM: MOVE_M,
              boxTol: BOX_TOL, squareByM: SQUARE_BY_M, squareLat: BOX_SQUARE_LAT,
-             servedS: SERVED_S, mergeS: MERGE_S, lastCue: () => _lastCue,
+             servedS: SERVED_S, lastCue: () => _lastCue,
              planInfo, nextCode, nextFor, windowOf, replan, lossS, pinnedStops, setPinnedStops, twoCompoundApplies, compoundDue,
              laneEdge, laneCentre, laneDrive, laneUniform, boxUniform, laneX, inLaneLat, inBoxLat,
              boxSquare: (c) => { const zz = z(); if (!zz || !c || !G.track) return false;

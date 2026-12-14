@@ -1076,6 +1076,15 @@ test("#10711 P1: an AI whose team-mate holds the box queues short of the bay, th
   try {
     c = at(near, 2.5);
     assert.equal(G.pits.approachV(c), 0, `inside the queue point the car holds (free: ${freeNear.toFixed(2)})`);
+    // #11847 P2: boxHeld walked the field through boxBusy twice when the bay was busy. Spy on the walk:
+    // every boxBusy pass reads the jacked mate's pitState once (the some() scan behind it never runs).
+    let reads = 0;
+    Object.defineProperty(mate, "pitState", { configurable: true, enumerable: true,
+      get() { reads++; return "box"; }, set(v) { Object.defineProperty(mate, "pitState", { value: v, writable: true, configurable: true, enumerable: true }); } });
+    try {
+      assert.equal(G.pits.approachV(c), 0);
+      assert.equal(reads, 1, `one field scan per boxHeld call (mate.pitState read ${reads}×)`);
+    } finally { Object.defineProperty(mate, "pitState", { value: "box", writable: true, configurable: true, enumerable: true }); }
     c = at(far, 12);
     const busyFar = G.pits.approachV(c);
     assert.ok(Number.isFinite(busyFar) && busyFar < freeFar, `the envelope ends short of the bay (${busyFar.toFixed(2)} < ${freeFar.toFixed(2)})`);
