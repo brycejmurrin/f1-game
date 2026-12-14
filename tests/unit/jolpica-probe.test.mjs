@@ -44,7 +44,7 @@ async function runPage(expr) {
   Object.defineProperty(ls, "getItem", { value: (k) => (Object.hasOwn(ls, k) ? ls[k] : null) });
   Object.defineProperty(ls, "removeItem", { value: (k) => { delete ls[k]; } });
   let loaded = 0;
-  const ctx = vm.createContext({ localStorage: ls, LazyBundles: { ensureDataHub: async () => { loaded++; } }, F1API: { season: () => "2026" } });
+  const ctx = vm.createContext({ localStorage: ls, LazyBundles: Object.freeze({ create: () => null, live: () => ({ ensureDataHub: async () => { loaded++; } }) })   /* the page shape: the global is the factory (js/core/lazy-bundles.js), live() its instance; #11189 caught a stub that skipped live() */, F1API: { season: () => "2026" } });
   const r = await vm.runInContext(expr, ctx, { filename: path.join(ROOT, "tools/net/jolpica-probe.mjs") });
   return { r, loaded, left: Object.keys(ls) };
 }
