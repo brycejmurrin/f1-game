@@ -79,8 +79,13 @@ const CarWheels = (function () {
       try {
         for (const data of [f.rotating, f.fixed, r.rotating, r.fixed]) pending.push(gfx.createMesh(data));
       } catch (error) {
-        if (gfx.freeMesh) for (const mesh of pending) gfx.freeMesh(mesh);
+        if (gfx.freeMesh) for (const mesh of pending) if (mesh) gfx.freeMesh(mesh);
         throw error;
+      }
+      // A null mesh (lost context) keeps nothing: the key stays unset, so the next prepare rebuilds (#11839 A3).
+      if (pending.some((mesh) => !mesh)) {
+        if (gfx.freeMesh) for (const mesh of pending) if (mesh) gfx.freeMesh(mesh);
+        return;
       }
       meshes = pending; key = next; ax = Car3D.AXLES;
     }
@@ -914,9 +919,14 @@ const CarWheels = (function () {
       if (V.gfx.freeMesh) for (const k of ["F", "R", "FFixed", "RFixed"]) if (m[k]) V.gfx.freeMesh(m[k]);
     }
     // A built front/rear layer set → the four GPU meshes, in the order the caches were always filled.
+    // A null member (GLX createMesh on a lost context) returns null, freeing the rest: BoundedCache.put
+    // caches only a truthy pair, so the next draw retries instead of keeping nulls under a stable key (#11839 A3).
     function uploadPair(front, rear) {
-      return { F: V.gfx.createMesh(front.rotating), R: V.gfx.createMesh(rear.rotating),
+      const m = { F: V.gfx.createMesh(front.rotating), R: V.gfx.createMesh(rear.rotating),
         FFixed: V.gfx.createMesh(front.fixed), RFixed: V.gfx.createMesh(rear.fixed) };
+      if (m.F && m.R && m.FFixed && m.RFixed) return m;
+      freeWheelPair(m);
+      return null;
     }
     let _pwKey = "", _pwTyre = null, _pwBrake = null, _pwWheel = null, _pwTint = null, _pwDetail = null, _pwWear = -1;
     function getPlayerWheelMeshes(car) {
@@ -1081,6 +1091,7 @@ const CarWheels = (function () {
       _wqN = _rqN = _cqN = 0;   // reset at ENTRY, not exit: a throw mid-flush never replays a stale queue (#11605)
       const far = !c.isPlayer && !bare && FieldLod.farWheels(c) ? getFarWheels() : null;
       const wm = far || (c.isPlayer ? getPlayerWheelMeshes(c) : getFieldWheelMeshes(c.team, c));
+      if (!wm) return;   // a pair that failed to upload (lost context): nothing to draw, retried next frame
       // Fronts have their own spin so a lock-up (c.wheelLock) freezes them while
       // the car still moves; the flat spot it leaves bumps them once per rev.
       const phase = _wheelPhases.get(c);
@@ -1119,12 +1130,13 @@ const CarWheels = (function () {
       // stripe (tier 1). Past NO_DECAL_M (tier 2) / bare it is rotating wheels only.
       const lodT = c._lodTier, haveTier = FieldLod.on && (lodT === 0 || lodT === 1 || lodT === 2);
       const lite = bare || (!c.isPlayer && (haveTier ? lodT >= 1 : FieldLod.wheelsLite(camD2, G.lens && G.lens.fovY)));
-      // Drop fixed + compound only for bare (mirror) or far (tier 2). Lite
-      // (tier 1) keeps them — matches FieldLod.parts().fixedWheels / .compound.
+      // Drop fixed + compound only for bare (mirror) or far (tier 2). Near and lite (tiers 0-1) keep
+      // them: a judged tier is the gate, so the 1440p model budget (modelK2) that stretches tier 0 cannot
+      // open a gap between the near gate and lite (#11839 A1). Untiered: compoundM2 in the main view's units.
       const dropFixed = bare || (!c.isPlayer && haveTier && lodT >= 2);
       const lensD2 = camD2 * FieldLod.lensK2(G.lens && G.lens.fovY);
       const tyreCol = !dropFixed && c.tyre && c.tyre.colour
-        && (c.isPlayer || lite || lensD2 < compoundM2) ? c.tyre.colour : null;
+        && (c.isPlayer || lite || haveTier || camD2 * FieldLod.viewK2(G.lens && G.lens.fovY) < compoundM2) ? c.tyre.colour : null;
       // SPIN BLUR (CarMesh.getSpinDisc): how far the rim turns THIS frame. Past
       // ~0.6 rad the spokes start to strobe, by 1.8 rad they alias outright, so
       // the disc fades in over that band. Per frame on purpose: a low frame

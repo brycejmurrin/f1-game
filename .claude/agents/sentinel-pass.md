@@ -51,7 +51,7 @@ Either PR numbers (`#10198 #10211`) or nothing. Nothing → the open PRs pr-boar
 ## Return format
 
 ```
-SENTINEL-PASS · prs <n> · board rows <k>
+SENTINEL-PASS · prs 4 · board rows 6
 RED #10198 0123abcd unit,smoke ? cause-unread base=? flake=n
 SENTINEL #10211 merged — https://github.com/brycejmurrin/f1-game/pull/10211
 NEEDS-WATCH #10230 89abcdef

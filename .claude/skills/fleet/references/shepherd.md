@@ -51,7 +51,9 @@ reviewer it spawns is agent `pr-reviewer`, a different job.
 
 ## Report lines
 
-To the session `node tools/ci/brief.mjs send orchestrator` resolves; nothing on a cycle where nothing happened.
+To the session `node tools/ci/brief.mjs send orchestrator` resolves; nothing on a cycle where nothing happened. An
+`ORCH <id>` message re-points it; an inactive-session error: dispatcher
+[`rotation.md`](../../dispatcher/references/rotation.md) §Orchestrator rotation step 1, Stale target.
 
 | When | Line |
 |---|---|

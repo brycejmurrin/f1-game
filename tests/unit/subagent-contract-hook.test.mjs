@@ -65,6 +65,9 @@ const GOOD = {
     + "FINDING 2 | nit | css/hud.css:7 — dead rule — nothing matches it — test: none\nfindings: 2 (blocker-candidate 1)" + TU,
   "gardener": gRow(1) + gTail,
   "session-reader": `${srRow(1)}\nMETHODS session_01 | main | calls 40 · lsp 4 (10%) · grep 9 (22%) · read 12 · browser 0${srTail}`,
+  "sentinel-pass": "SENTINEL-PASS · prs 4 · board rows 6\nRED #10198 0123abcd unit ? cause-unread base=? flake=n\nquiet: #10240\nnot read: none",
+  "shepherd-pass": "SHEPHERD-PASS #10230 @ 89abcdef · files 3 · review: own\n"
+    + "FINDING 1 | nit | css/hud.css:7 — dead rule — nothing matches it — test: none\ngates: ready-gate 0 · merge-gate 0 ok\nowner: cloud:session_x live\nVERDICT SHIP — no blocker" + TU,
   "worker":"WORKER B1: DONE\nbranch: cursor/x-1234 @ 0123abc   (worktree /w)\nchanged: a.js b.mjs\nverified: node --test tests/unit/ratchets.test.mjs -> pass 3/3\nnot run: smoke (browser)\nnext: merge the branch",
 };
 
@@ -389,4 +392,16 @@ test("#9586 m2: a card showing an interpreter command shows `export APEX_SUBAGEN
     ls.forEach((l, i) => { if (/\bcd \S+\s*(;|&&)\s*(node|npm|python3)\b/.test(l)) bad.push(`${f}:${i + 1} a command behind cd`); });
   }
   assert.deepEqual(bad, []);
+});
+
+test("sentinel-pass and shepherd-pass: header, gates and verdict lines; shepherd rows capped at 10", () => {
+  blocks(stop("sentinel-pass", "RED #1 0123abcd unit ? x\nnot read: none"), /SENTINEL-PASS/, "no header");
+  blocks(stop("sentinel-pass", "SENTINEL-PASS · prs 1 · board rows 1"), /not read/, "no not-read line");
+  const sh = GOOD["shepherd-pass"], row = (i) => `FINDING ${i} | nit | css/hud.css:${i} — c — w — test: none`;
+  passes(stop("shepherd-pass", sh.replace(/^FINDING 1 .*$/m, "FINDING none")), "no findings");
+  blocks(stop("shepherd-pass", sh.replace(/^FINDING 1 .*$/m, Array.from({ length: 11 }, (_, i) => row(i + 1)).join("\n"))), /11 FINDING rows, over the cap of 10/, "11 rows");
+  blocks(stop("shepherd-pass", sh.replace(/^VERDICT .*$/m, "")), /VERDICT/, "no verdict");
+  blocks(stop("shepherd-pass", sh.replace(/^gates: .*$/m, "")), /gates/, "no gates line");
+  blocks(stop("shepherd-pass", sh.replace(TU, "")), /tools used/, "no tools-used line");
+  passes(stop("shepherd-pass", sh.replace(/^VERDICT .*$/m, "VERDICT NO-SHIP — unfinished: gates")), "the last-turns NO-SHIP");
 });

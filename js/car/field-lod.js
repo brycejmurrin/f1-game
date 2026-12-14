@@ -140,6 +140,17 @@ const FieldLod = (function () {
   }
   // Share the main camera's hysteretic body decision with its wheel draw.
   function farWheels(car) { return on && car._lodTier === 2 && _farOf.get(car) === true; }
+  // The main view's last farBody verdict for `car` (the sun caster's body pick, #11839 A2): the same lens,
+  // model budget and hysteresis as the body draw. A car the main loop has not judged yet takes the
+  // stateless table at dist2; never written here. game.js judges farBody at tier 2 only, so a car back
+  // inside (camera cut, restart) holds a stale far verdict: its tier 0/1 wins.
+  function farVerdict(car, d2) {
+    if (!car) return farBody(d2);
+    return on && !(car._lodTier < 2) && (_farOf.has(car) ? _farOf.get(car) : farBody(d2));
+  }
+  // The main view's distance² factor: the lens and the adaptive model budget that tier() / farBody() apply.
+  // The wheel draw's compound stripe reads it (#11839 A1); flame / shadow keep lensK2 alone (own budgets).
+  function viewK2(fovY) { return lensK2(fovY) * modelK2; }
   function wheelsLite(dist2, fovY) { return on && dist2 * lensK2(fovY) * modelK2 > sq(T.WHEEL_EXTRAS_M); }
   function flapsM() { return on ? T.FLAPS_M * reach : T.LEGACY_FLAPS_M; }
   // lensK2 carries rk2 (the ULTRA reach), so flame / shadow scale by both.
@@ -161,25 +172,6 @@ const FieldLod = (function () {
     }
     return kept;
   }
-  // What a rival at dist2 draws — the table above as one record (tests, __apex).
-  // Lite (tier 1) keeps the fixed brake disc/caliper layer and the compound
-  // sidewall stripe so open-rim spokes do not read hollow past WHEEL_EXTRAS_M;
-  // spin discs stay near-only. Far (tier 2) drops fixed + compound again.
-  function parts(dist2, isPlayer) {
-    const t = isPlayer ? 0 : tier(dist2), lite = !isPlayer && wheelsLite(dist2);
-    const keepFixed = isPlayer || t < 2;   // tiers 0+1; far (2) = rotating wheels only
-    return {
-      tier: t, body: true, cheapBody: !isPlayer && on && t >= 2, decal: t < 2, wheels: true,
-      fixedWheels: keepFixed,
-      spinDisc: !lite && (isPlayer || dist2 < sq(T.NO_DECAL_M)),
-      // Near (tier 0): compound within FLAME_M (60 m; long-lens near can sit past 50 m).
-      // Lite (tier 1): always — the open-rim sidewall cue at mid range.
-      compound: keepFixed && (isPlayer || t > 0 || dist2 < sq(T.FLAME_M)),
-      flaps: isPlayer || dist2 < sq(flapsM()), flapSet: true,   // flaps: can MOVE; the set: always drawn
-      flame: isPlayer || flame(dist2),
-      castsShadow: isPlayer || castsShadow(dist2),
-    };
-  }
-  return { T, m2, init, setEnabled, updateModelBudget, get on() { return on; }, d2, lensK2, tier, farBody, farWheels, wheelsLite, flapsM, flame, castsShadow, mirrorCap, nearest, parts };
+  return { T, m2, init, setEnabled, updateModelBudget, get on() { return on; }, d2, lensK2, tier, farBody, farWheels, farVerdict, viewK2, wheelsLite, flapsM, flame, castsShadow, mirrorCap, nearest };
 })();
 Object.freeze(FieldLod);

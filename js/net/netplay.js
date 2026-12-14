@@ -165,7 +165,8 @@ const NetPlay = (function () {
         const to = peerEpochs.get(id);
         if (!to?.value) continue;
         if (head === null) head = JSON.stringify(data).slice(0, -1) + ',"epoch":';
-        try { s.sendEvent(EV.STRATEGY, { ...data, epoch: to.value }, head + to.json + "}"); } catch (e) { /* peer closed */ }
+        // `data` is never read once dataJson is given (session.sendEvent), so no per-receiver copy.
+        try { s.sendEvent(EV.STRATEGY, data, head + to.json + "}"); } catch (e) { /* peer closed */ }
       }
     }
     // Scratch snapshots — tick already used _pumpBuf; broadcast/status used to
@@ -302,7 +303,7 @@ const NetPlay = (function () {
     let peerLaps = [];
     let peerResult = null;                // the host's classification, if sent
     let resultCars = null;                // the deps.cars it classifies (one array per race)
-    const eventLog = [];                  // recent inbound events, for status()
+    let eventCount = 0;                   // inbound events this race, capped at 32, for status()
     // Guest-side race-state digest (#7509 Ph9, D4 A). The count is frames that
     // disagreed; the wires are the ids from the latest disagreeing frame.
     let digestMismatch = 0;
@@ -618,8 +619,7 @@ const NetPlay = (function () {
         const name = EV[type];
         // d is NetWire-decoded (its row's normalised value), never the raw payload.
         NetWire.on(s, name, (d) => {
-          eventLog.push({ type: name, from: id });   // never the peer's payload: unvalidated here (#6624)
-          if (eventLog.length > 32) eventLog.shift();
+          if (eventCount < 32) eventCount++;   // a count only: status() reads nothing else (#11875)
           // A spectator may negotiate protocol compatibility, but never owns a
           // car, race control or a result. Ignore every gameplay declaration.
           if (role === "host" && sessionKinds.get(id) === SpectatePolicy.SPECTATOR && name !== EV.MODEL) return;
@@ -1031,7 +1031,7 @@ const NetPlay = (function () {
         }
       }
       publishN = 0;
-      eventLog.length = 0;   // status().events is per race, not per page (#7312 row 3)
+      eventCount = 0;   // status().events is per race, not per page (#7312 row 3)
       digestMismatch = 0;
       digestMismatchWires = [];
 
@@ -1686,7 +1686,7 @@ const NetPlay = (function () {
         stale: [...remotes.values(), ...aiRemotes.values()].filter((r) => r.stale).map((r) => deps.wireId(r.car)),
         net: session ? session.stats() : null,
         buffered: remoteList().length ? remoteList()[0].interp.size() : 0,
-        events: eventLog.length,
+        events: eventCount,
         digestMismatch,
         digestMismatchWires: digestMismatchWires.slice(),
         peerLaps: peerLaps.length,

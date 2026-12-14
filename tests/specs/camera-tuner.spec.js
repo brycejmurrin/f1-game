@@ -328,9 +328,17 @@ test("the pause-menu panel edits the camera you are looking through", async ({ p
   // The tuned mode keeps its marker while another mode is selected.
   await expect(page.locator('#ct-modes .lt-tab[data-mode="hood"]')).toHaveClass(/tuned/);
 
-  // RESET ALL clears every mode, global baseline and comfort; DONE closes the panel.
-  page.once("dialog", dialog => dialog.accept());
+  // RESET ALL arms in-page (no dialog, #11855), the second click clears every mode,
+  // global baseline and comfort; DONE closes the panel.
+  const dialogs = [];
+  const onDialog = (dialog) => { dialogs.push(dialog.type()); dialog.dismiss(); };
+  page.on("dialog", onDialog);
   await page.locator("#ct-reset-all").click();
+  await expect(page.locator("#ct-reset-all")).toContainText("RESET ALL?");
+  expect(await page.evaluate(() => Object.keys(__apex.camTune().tuned).length)).toBeGreaterThan(0);
+  await page.locator("#ct-reset-all").click();
+  page.off("dialog", onDialog);
+  expect(dialogs).toEqual([]);
   expect(await page.evaluate(() => __apex.camTune().tuned)).toEqual({});
   expect(await page.evaluate(() => {
     const g = JSON.parse(localStorage.getItem("apex26.camTuneGlobal") || "{}");

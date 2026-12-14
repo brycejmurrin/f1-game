@@ -141,9 +141,27 @@ export function restoreState({ boardComments = [], needsComments = [], prev = {}
     statusUrl,
     playbook: mirror ? { comment: mirror.id, url: mirror.html_url || "", bytes: mirrorBytes } : prev.playbook || null,
     notes: prev.notes || [],
+    compactions: prev.compactions || null,
     restored: { at: new Date(now).toISOString(), by: "tools/ci/orch-restore.mjs", problems },
   };
   return { state, mirror, needs, problems, mirrorBytes };
+}
+
+/** The orchestrator rotates after its ROTATE_AT-th compaction in place (Bryce, 2026-12-14 06:41Z, #11894 m2;
+ *  dispatcher rotation.md §Threshold). */
+export const ROTATE_AT = 3;
+
+/** One more compaction for `session` on top of state.json's `compactions` (a new session restarts at 1). Pure. */
+export function countCompaction(prev, session) {
+  const c = prev?.compactions;
+  return { session, count: c && c.session === session ? (Number(c.count) || 0) + 1 : 1 };
+}
+
+/** The `= ` line the compact-resume hook surfaces (it prints only the LAST `= ` line): ROTATE from the ROTATE_AT-th
+ *  compaction on, else null. Pure. */
+export function rotateLine(c) {
+  if (!c || c.count < ROTATE_AT) return null;
+  return `= orch-restore ROTATE — compaction ${c.count} in place for ${c.session} (rotate at ${ROTATE_AT}): write the hand-off and rotate now (skill dispatcher references/rotation.md §Orchestrator rotation; depth 6+: its step 3)`;
 }
 
 const busFence = /^\s*```bus[ \t]*\r?\n([\s\S]*?)\r?\n```[ \t]*(?:\r?\n|$)/i;
@@ -265,6 +283,14 @@ export function main(argv, { log = console.log, warn = console.error, get = ghGe
   const r = restoreState({ boardComments, needsComments, prev, now, scope: blockScope({ env }) });
   if (r.mirror) { fs.writeFileSync(at("OVERNIGHT.md"), String(r.mirror.body)); wrote.push("OVERNIGHT.md"); }
   if (r.needs) { fs.writeFileSync(at("needs-body.md"), String(r.needs.body)); wrote.push("needs-body.md"); }
+  // The compact-resume hook (SessionStart `compact`) is the one caller of `--no-board`: under APEX_ROLE=orchestrator
+  // each such run is one compaction in place (#11894 m2). A sentinel shares the hook and keeps its own cap.
+  let rotate = null;
+  if (opt.noBoard && String(env.APEX_ROLE || "").toLowerCase() === "orchestrator") {
+    const id = String(env.CLAUDE_CODE_REMOTE_SESSION_ID || "").replace(/^cse_/, "session_") || r.state.orchestrator || "?";
+    r.state.compactions = countCompaction(prev, id);
+    rotate = rotateLine(r.state.compactions);
+  }
   fs.writeFileSync(at("state.json"), JSON.stringify(r.state, null, 2) + "\n"); wrote.push("state.json");
   if (sessions) { fs.writeFileSync(at("sessions.json"), JSON.stringify(sessionRows(sessions), null, 1) + "\n"); wrote.push("sessions.json"); }
   else if (!fs.existsSync(at("sessions.json"))) { fs.writeFileSync(at("sessions.json"), "[]\n"); wrote.push("sessions.json (empty)"); }
@@ -283,6 +309,7 @@ export function main(argv, { log = console.log, warn = console.error, get = ghGe
   r.problems.forEach((p) => warn(`orch-restore: warning: ${p}`));
   if (r.mirrorBytes > MIRROR_MAX_BYTES) warn(`orch-restore: warning: the playbook mirror is ${r.mirrorBytes} B, over ${MIRROR_MAX_BYTES} B: move stable rules to skill dispatcher references/orchestrator-brief.md and keep only dated state (#8019 D2)`);
   log(`= orch-restore: ${opt.dir}: ${wrote.join(", ")}; orchestrator ${r.state.orchestrator || "?"}, ${r.state.needs.length} needs, ${r.state.routines.length} routine id(s)`);
+  if (rotate) log(rotate);
   return 0;
 }
 

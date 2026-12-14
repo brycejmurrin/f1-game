@@ -624,7 +624,7 @@ test("readLayerBytes reads layers straight through a scratch WebGL2 context, nev
   assert.deepEqual([...done], [1, 2, 3]);
   assert.equal(contexts.length, 1);
   assert.equal(contexts[0].kind, "webgl2");
-  assert.deepEqual({ ...contexts[0].attrs }, { premultipliedAlpha: false, antialias: false });
+  assert.deepEqual({ ...contexts[0].attrs }, { premultipliedAlpha: false, antialias: false, depth: false, stencil: false });
   assert.equal(pixelStore.get(GL.UNPACK_PREMULTIPLY_ALPHA_WEBGL), false);
   assert.equal(pixelStore.get(GL.UNPACK_COLORSPACE_CONVERSION_WEBGL), GL.NONE);
   assert.equal(pixelStore.get(GL.UNPACK_FLIP_Y_WEBGL), false);

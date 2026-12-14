@@ -29,7 +29,8 @@ The launch brief's PR first, then each `SYNC #<n> — head <sha7> · needs-sync 
 You never fix code. A hand-written conflict outside `js/` that keeps both sides (appended tests, a renumbered
 decision row, a docs line) you resolve in the sync merge commit (`../../check-changes/references/sync-pr.md`; a
 `tests/groups.json`-only conflict `sync-pr` merges by key, #9590); Opus is only for a conflict in `js/` (#10551).
-Send `HANDBACK #<n> <why>` (one line, `node tools/ci/brief.mjs send orchestrator …`) and set `needs-owner` when
+Send `HANDBACK #<n> <why>` (one line, `node tools/ci/brief.mjs send orchestrator …`; an inactive-session error:
+dispatcher [`rotation.md`](../../dispatcher/references/rotation.md) §Orchestrator rotation step 1, Stale target) and set `needs-owner` when
 `sync-pr` hands back a conflict in `js/` or one that needs a choice between the sides, or the
 CI on your push is red and `needs-sync` does not read `stale-red` (name the failing test in the line:
 `node tools/ci/job-log.mjs --run <run id>` prints each failed job's tests and log tail, no hand `jobs/<id>/logs` pipe). The orchestrator relaunches that PR as a
