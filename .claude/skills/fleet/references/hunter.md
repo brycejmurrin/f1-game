@@ -11,5 +11,11 @@ Read when your brief opens `TASK hunt-<slice>` (role `hunter`). The core every f
   runtime hunt that drives the game is skill `runtime-hunt`.
 - **Output:** skill `steward` [labels.md](../../steward/references/labels.md) §Hunt and survey output (one staging
   issue, a row per verified finding, each row handed off to a `batch` or typed issue).
+- **Owner check** (the brief's `DUPS:` line): `node tools/ci/brief.mjs dup --issue <n>` for an issue you found; a free
+  `search/issues` query always carries `is:issue` (or `is:pr`): without one GitHub answers 422 (#11896 P1).
+- **Close-out:** Write each body (staging issue, ledger comment) with the Write tool to an ABSOLUTE path, then post it
+  with ONE call per write: `node tools/ci/gh-post.mjs --issue <n> --body-file <abs>` for a comment, `--edit-body
+  --issue <n> --body-file <abs>` to replace the staging body, `--new-issue` to file it. Never chain `D=scratch/… &&
+  cat > $D/x.md … gh api -F body=@…`: bash-guard refuses it (25 refusals, one per hunter, #11896 S2).
 - **Report lines:** the brief's last line (`LEDGER_END`): at most 3 lines to the orchestrator, the detail in the
   ledger comment.
