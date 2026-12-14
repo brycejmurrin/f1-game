@@ -75,6 +75,11 @@ async function serverUp() {
 async function open(query = "") {
   if (browser) throw new Error("already open (quit first)");
   takeBrowser();
+  // A failed boot must not keep the lock: a later `open` (interactive, --keep-going) would refuse against our own pid.
+  try { return await boot(query); } catch (e) { await closeAll(); throw e; }
+}
+
+async function boot(query) {
   let served = "";
   if (!(await serverUp())) {
     const u = new URL(opts.url);

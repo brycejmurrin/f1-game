@@ -11,8 +11,9 @@ screenshots to `scratch/run-f1-game/`. Paths are relative to the repo root. Noth
 `session-start.sh` already ran `npm ci`, Chromium is preinstalled, and `open` serves the tree on :3456 itself when
 nothing answers there (and stops it on exit).
 
-By default the page is **Bryce's phone**: the iPhone 15 standalone window 852×393 at DPR 2, iPhone UA, touch,
-safe-area insets, and his newest settings export (`tests/data/settings-live-export-*.json`), all through
+By default the page is **Bryce's phone**: the iPhone 15 standalone window 852×393 at DPR 2 (his phone is 3×; `--dpr 3`
+for true density, slower under SwiftShader), iPhone UA, touch, safe-area insets, and his newest settings export
+(`tests/data/settings-live-export-*.json`), all through
 `openBrycePhone` (`tools/lib/bryce-phone.mjs`). `--fresh` drops his settings; `--desktop` is 1440×900 at DPR 1 with a mouse.
 
 ## Run (agent path)

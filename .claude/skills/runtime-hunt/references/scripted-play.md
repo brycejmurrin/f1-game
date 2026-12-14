@@ -11,7 +11,7 @@ chrome-devtools `click` in a chrome-devtools pass) plus `__apex` for state you c
 bridge steps (phone-bridge `references/commands.md`) so it replays on Bryce's phone unchanged. Cover at least: quick race, time trial (garage → track), season
 weekend entry, restart, quit to title, settings round-trip mid-race. Without a debugger attached, skill `run-f1-game`
 plays the same flows headless from a script (`run menu-race`, `drive lap`, `finish`, `bridge <cmd>`, and `settle` for
-steps 1-3 below on Bryce's phone profile).
+step 1, `info()`/`logs()` and a screenshot non-black check, on Bryce's phone profile).
 
 ## After every transition
 
