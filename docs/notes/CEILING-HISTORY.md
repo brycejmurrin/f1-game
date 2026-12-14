@@ -1,5 +1,11 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-14 — PR #12015 (cursor/playwright-chromium-cloud-7f86): Playwright cloud install test pins
+
+`(tree) assertPins` 8700 → **8701** (+1). Deliberate raise past the absorb: `tools-runnable.test.mjs` pins `install-browsers.sh` on `fullChromiumPath` so cloud bootstrap requires the Playwright revision browser, not PATH Chrome alone.
+`(tree) assertPinsAll` 11275 → **11276** (+1). Deliberate raise past the absorb: the same `fullChromiumPath` contract pin in the tooling suite.
+Fragment: `ratchets.d/cursor--playwright-chromium-cloud-7f86.json`.
+
 ## 2026-12-11 — PR #11141 (cursor/kerb-rumble-a4f61b): kerbLive from inspect after KerbRumble.update (#11138)
 
 `js/audio/engine.js lines` 2644 → **2649** (+5). Deliberate raise past the absorb: `kerbLive` from `KerbRumble.inspect()` after `update`, plus `rumble()` skipped when the KerbRumble graph is attached (setEngine runs after `updateCar`).
