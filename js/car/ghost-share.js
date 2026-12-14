@@ -274,9 +274,9 @@ const GhostShare = (function () {
           ? Object.fromEntries(Object.keys(v).sort().map(k => [k, stable(v[k], depth + 1)])) : v;
       };
       const groups = [
-        ["weather", ["weather", "weatherPlan", "tod"]],
+        ["weather", ["weather", "weatherPlan", "tod", "wind"]],
         ["car setup", ["car"]],
-        ["driving model", ["physics", "tune", "difficulty", "tyreWear"]],
+        ["driving model", ["physics", "tune", "difficulty", "tyreWear", "damage"]],
         ["controls", ["controls"]],
         ["circuit version", ["layout"]],
       ];
@@ -285,6 +285,11 @@ const GhostShare = (function () {
       for (const [label, keys] of groups) {
         let missing = false, differs = false;
         for (const k of keys) {
+          // SessionRecords omits REAL wind and disabled damage from class keys.
+          if (k === "wind" || k === "damage") {
+            if (a[k] !== b[k]) differs = true;
+            continue;
+          }
           if (a[k] === undefined || b[k] === undefined || (k !== "weatherPlan" && (a[k] === null || b[k] === null))) {
             missing = true; continue;
           }
