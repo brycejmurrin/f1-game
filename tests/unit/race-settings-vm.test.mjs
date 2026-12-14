@@ -440,6 +440,19 @@ test("REMEMBER LAST RACE SETUP: FULL is a rung, so it maps to the new circuit's 
   assert.equal(RS.draftOf(79, 79, "dry", "day", false).laps, "FULL");
 });
 
+test("REMEMBER LAST RACE SETUP: GO on a count off the ladder keeps the stored rung (#11846 R3)", () => {
+  const h = sheet();
+  h.disk.set("raceDraft", JSON.stringify({ laps: "10", weather: "rain", tod: "night", mixed: true }));
+  h.at("spa");
+  h.G.raceLaps = 7;           // off the 3/5/10/25 ladder (TT's 4/8, settings search, an agent's count)
+  h.start();
+  assert.equal(h.starts(), 1);
+  assert.equal(JSON.parse(h.disk.get("raceDraft")).laps, "10", "GO erased the remembered rung");
+  const RS = RaceSettingsPure();
+  assert.equal(RS.draftOf(7, 44, "dry", "day", false).laps, undefined, "no stored draft: still no rung invented");
+  assert.equal(RS.draftOf(5, 44, "dry", "day", false, { laps: "10" }).laps, "5", "a rung GO'd with replaces it");
+});
+
 test("REMEMBER LAST RACE SETUP: championship, time trial, the Daily and a VS FRIEND room neither save nor restore", () => {
   const stored = { laps: "10", weather: "rain", tod: "night", mixed: true };
   for (const [name, o] of [
