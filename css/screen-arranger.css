@@ -117,7 +117,7 @@ body:has(> main#overlay[role="region"]) {
   white-space: nowrap;
   flex: 1 1 5em;
   min-width: 44px;
-  text-overflow: ellipsis;
+  text-overflow: ellipsis;  font-size: max(16px, calc(16px / var(--sheet-scale, var(--ui-scale, 1))));   /* iOS anti-zoom floor (#11854 U3) */
 }
 #screen-arranger #screen-arranger-bar :is(button, select) {
   min-width: 44px;
@@ -150,7 +150,7 @@ body:has(> main#overlay[role="region"]) {
   border-radius: var(--r-md);
   background: var(--surf-3);
   color: var(--text);
-  font: inherit;
+  font: inherit;  font-size: max(16px, calc(16px / var(--sheet-scale, var(--ui-scale, 1))));   /* iOS anti-zoom floor (#11854 U3) */
 }
 #screen-arranger #arrange-controls > label {
   display: flex;
