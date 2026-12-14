@@ -35,8 +35,13 @@ const run = async (argv, map = FIXTURES, readFile) => {
 };
 
 test("watchFileNumbers reads #n and bare numbers, keeps order, drops repeats and `# ` comments", () => {
-  assert.deepEqual(watchFileNumbers("#10198 #10211\n10200, #10198\n# note about #9999\n#10300 # was red"), [10198, 10211, 10200, 10300]);
+  assert.deepEqual(watchFileNumbers("#10198 #10211\n10200, 10201\n# note about #9999\n#10300 # was red"), [10198, 10211, 10200, 10201, 10300]);
   assert.deepEqual(watchFileNumbers(""), []);
+});
+
+test("#11894 m3: an all-digit sha8 beside a #<n> is no PR number", () => {
+  assert.deepEqual(watchFileNumbers("#11850 37505029"), [11850]);
+  assert.deepEqual(watchFileNumbers("#11850 37505029\n#11863 a1b2c3d4\n10200, #10198"), [11850, 11863, 10198]);
 });
 
 test("ciWord takes the verdict word of a `= ci` line", () => {

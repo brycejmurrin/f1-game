@@ -530,6 +530,9 @@ test("rotation block: parse, validate, newest wins; the handoff skill's own exam
   assert.equal(pinned.blocks.length, 1, "rotation.md carries ONE example ```orchestrator block");
   assert.deepEqual(pinned.problems, []);
   assert.equal(pinned.blocks[0].envRole, "orchestrator");
+  // #11894 m2 (S1): the template carries the standing sessions forward, so a rotation re-points them.
+  assert.equal(pinned.blocks[0].sentinel, "session_01ExampleSentinel", "the rotation block template carries a sentinel: line");
+  assert.equal(pinned.blocks[0].shepherd, "session_01ExampleShepherd", "the rotation block template carries a shepherd: line");
 });
 
 test("reaper: an enabled trigger bound to an archived session gives exactly one disable act", () => {
@@ -725,6 +728,18 @@ test("#10511 H5-1: a newer block from a non-Board login, and a malformed newest 
   assert.deepEqual(rb.blocks.map((b) => b.session), [owner], "an unknown author (a saved file) is the caller's own input");
   const noted = routableBlocks([fullBlock(owner, early).replace("triggers: trig_a", "triggers: FULL :34, LIGHT :04")]);
   assert.deepEqual([noted.blocks.length, noted.skipped], [1, []], "a trigger note is no routing problem: the block stays in the chain");
+});
+
+test("#11894 m1: with 2+ notes, `send` ends on a NEXT line carrying the id (a `tail -3` caller keeps it)", () => {
+  const owner = "session_owner111", at = (h) => `2026-12-10T1${h}:00:00Z`;
+  const comments = [{ id: 1, body: fullBlock(owner, at(0)), user: { login: "brycejmurrin" } },
+    { id: 2, body: fullBlock("session_x1", at(1)), user: { login: "drive-by" } }, { id: 3, body: fullBlock("session_x2", at(2)), user: { login: "drive-by" } }];
+  const api = (p) => (p === `issues/${ORCH_ISSUE}` ? { json: { comments: comments.length } } : { json: comments });
+  const out = [];
+  assert.equal(main(["send", "orchestrator", "DONE #1"], { api, log: (l) => out.push(l) }), 0, out.join("\n"));
+  assert.ok(out.filter((l) => l.startsWith("skipped: ")).length >= 2, out.join("\n"));
+  assert.equal(out.at(-1), `NEXT: send_message {session_id: "${owner}"}`);
+  assert.ok(out.slice(-3).some((l) => l.includes(owner)));
 });
 
 test("#10511 H5-7: a Board over the page cap reads its newest pages and warns, never a silent cut", () => {
@@ -1622,4 +1637,27 @@ test("renderBrief writes the spec's account into the MESSAGE line; send --accoun
   const bad = run(["send", "orchestrator", "--account", "nobody", "x"]);
   assert.equal(bad.code, 3);
   assert.equal(bad.out[0], `= brief cannot-judge — account "nobody" is not in tests/data/fleet-roles.json (${Object.keys(j.accounts).join(" | ")})`);
+});
+
+// #11894 m2 (S4, Bryce 2026-12-14 06:41Z): the orchestrator rotates after its 3rd compaction in place. The
+// compact-resume hook runs `orch-restore --no-board` and surfaces only its LAST `= ` line, so ROTATE is that line.
+test("#11894 m2: orch-restore counts compactions per session and prints ROTATE on the 3rd, not before", async () => {
+  const { main: restore, countCompaction, rotateLine, ROTATE_AT } = await import("../../tools/ci/orch-restore.mjs");
+  assert.equal(ROTATE_AT, 3);
+  assert.deepEqual(countCompaction({}, "session_a"), { session: "session_a", count: 1 });
+  assert.deepEqual(countCompaction({ compactions: { session: "session_old", count: 5 } }, "session_a").count, 1, "a successor restarts at 1");
+  assert.equal(rotateLine({ session: "session_a", count: 2 }), null);
+  const dir = fs.mkdtempSync(path.join(ROOT, "scratch", "orch-compact-test-"));
+  try {
+    const empty = path.join(dir, "empty.json");
+    fs.writeFileSync(empty, "[]");
+    const hook = (env) => { const logs = []; const rc = restore(["--dir", path.join(dir, "orch"), "--no-board", "--offline", empty, empty, "--bus", empty],
+      { log: (l) => logs.push(l), warn: () => {}, get: () => { throw new Error("offline"); }, env }); assert.equal(rc, 0); return logs; };
+    const orch = { APEX_ROLE: "orchestrator", CLAUDE_CODE_REMOTE_SESSION_ID: "cse_orch1" };
+    for (let n = 1; n < 3; n++) assert.ok(!hook(orch).some((l) => /ROTATE/.test(l)), `no ROTATE at compaction ${n}`);
+    const third = hook(orch);
+    assert.equal(third.at(-1).split(" (")[0], "= orch-restore ROTATE — compaction 3 in place for session_orch1");
+    assert.ok(!hook({ CLAUDE_CODE_REMOTE_SESSION_ID: "cse_sent1" }).some((l) => /ROTATE/.test(l)), "a non-orchestrator (sentinel) never counts");
+    assert.ok(!hook({ ...orch, CLAUDE_CODE_REMOTE_SESSION_ID: "cse_orch2" }).some((l) => /ROTATE/.test(l)), "a successor starts over");
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

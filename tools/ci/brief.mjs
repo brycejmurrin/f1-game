@@ -1093,6 +1093,8 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     log(`= brief send ${res.session} — ${res.why}; call send_message {session_id: "${res.session}"} with the message below`);
     log(message);
     notes();
+    // Retro #11889 T1: callers pipe this to `tail -3`; the notes above used to bury the id, so the id closes the output.
+    log(`NEXT: send_message {session_id: "${res.session}"}`);
     return 0;
   }
   if (cmd === "orchestrator" || cmd === "lineage") {
