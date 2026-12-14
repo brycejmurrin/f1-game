@@ -122,8 +122,10 @@ export function readIssueComments(repo, n, opts = {}) {
 
 /** An agent's signature in a comment body: a host footer, a relay prefix, or a lane protocol line. A Cursor worker
  *  writes through GH_TOKEN (owner login, no app) and starts every comment `cursor:bc-<id>` (vendors.md §Cursor,
- *  #10799); the colon keeps a plain "Cursor …" sentence of Bryce's his. */
-export const AGENT_SIGNATURE_RE = /Generated (?:by|with) \[?(?:Claude Code|Cursor|Codex|Grok)|^\s*(?:Grok|DAD|orchestrator|Relayed decision)\b|^\s*cursor:(?:bc-[\w-]+)?|^\s*(?:claims|releases|adopts PR) #\d+|^\s*UNOWNED #\d+/im;
+ *  #10799); the colon keeps a plain "Cursor …" sentence of Bryce's his. The line-start alternatives anchor to the
+ *  body's first line (no `m` flag, #11486): a `decision: …` of his whose LATER line starts "orchestrator" or "Grok"
+ *  stays his. The footer alternative matches anywhere. */
+export const AGENT_SIGNATURE_RE = /Generated (?:by|with) \[?(?:Claude Code|Cursor|Codex|Grok)|^\s*(?:Grok|DAD|orchestrator|Relayed decision)\b|^\s*cursor:(?:bc-[\w-]+)?|^\s*(?:claims|releases|adopts PR) #\d+|^\s*UNOWNED #\d+/i;
 /** An agent's comment shadows an owner-looking event from SHADOW_LEAD_MS before it to SHADOW_WINDOW_MS after it: an
  *  agent logs its act right after (or just before) the write, while Bryce often taps a minute after an agent's ask,
  *  which must stay his. Also the window after an app-made create in which a label is the create's script. */
