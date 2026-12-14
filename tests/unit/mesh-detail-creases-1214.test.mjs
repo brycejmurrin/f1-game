@@ -53,6 +53,30 @@ test("R1: subdivide of a mesh with nrm returns creases that are index edges of t
   }
 });
 
+test("R1: butterfly, eps, an open strip and a collapsed input triangle keep creases on index edges", () => {
+  const oct = octahedron();
+  // a duplicate of vertex 0 and a triangle that collapses on the weld
+  const pos = Array.from(oct.positions).concat([1, 0, 0]);
+  const withDup = MD.mesh(pos, Array.from(oct.indices).concat([0, 6, 2]));
+  const strip = MD.mesh([0, 0, 0, 1, 0, 0, 2, 0.5, 0, 0, 1, 0, 1, 1, 0.4, 2, 1, 0], [0, 1, 4, 0, 4, 3, 1, 2, 5, 1, 5, 4]);
+  const cases = [
+    [oct, { scheme: "butterfly", creases: 30 }],
+    [oct, { eps: 1e-3, creases: 30, levels: 2 }],
+    [withDup, { creases: 30 }],
+    [strip, { creases: 10 }],
+    [strip, { scheme: "butterfly", creases: 10, levels: 2 }],
+  ];
+  for (const [m, opts] of cases) {
+    const r = MD.subdivide(MD.normals(m, { creaseAngle: 10 }), opts);
+    assert.ok(r.attrs[MD.NRM] && r.creases.count > 0, JSON.stringify(opts));
+    const es = edgeSet(r.indices);
+    for (let i = 0; i < r.creases.count; i++) {
+      const a = r.creases.pairs[i * 2], b = r.creases.pairs[i * 2 + 1];
+      assert.ok(es.has(a < b ? a + "," + b : b + "," + a), `${JSON.stringify(opts)}: pair ${a}-${b} is an index edge`);
+    }
+  }
+});
+
 test("R1: without nrm the returned creases are index edges too", () => {
   const r = MD.subdivide(octahedron(), { creases: 30 });
   const es = edgeSet(r.indices);
