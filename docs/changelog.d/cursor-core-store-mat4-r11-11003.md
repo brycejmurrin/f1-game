@@ -1,1 +1,0 @@
-Fixed: career save restore starts before the writer re-notifies after re-acquiring the lock; brake cue retry clears both cue keys in one pass; nested non-finite save numbers are rejected; angle wrap folds into one period correctly.
