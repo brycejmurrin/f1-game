@@ -2682,8 +2682,9 @@ Deferred with reasoning, none lost:
   that `assets.js` consumes `gltf.js` is false today. Most entries resolved to
   ALREADY-REMOVED, LIVE, or contract-pinned: `Career.isOwned` was cited by three
   skill docs' console use but does not exist (it is `Career.owned(teamId)`; corrected 2026-11-10), `TrackSpline.centerline()` and the authored-
-  `segs` path are dormant **by design** (eval-time destructure, 25 circuits
-  carry `segs:`, the new-track skill documents it), and the SRTM elevation
+  `segs` path were judged dormant by design here, but no circuit carries `segs:`
+  any more and `def.js` throws on a def with no path, so both were deleted
+  (#11827), and the SRTM elevation
   branch is a guarded feature slot with a shipping bake tool. What was genuinely
   dead has been trimmed: `GLTF.load` and `Reliability.levels` deleted outright,
   plus export-object entries in `reliability.js`, `store.js`, `lighting.js` and

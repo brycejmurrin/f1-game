@@ -1,5 +1,5 @@
 // scenery-api-contract.test.mjs — freezes the shape of the `scenery(api)`
-// object that TrackBuildProps.build (js/track/scenery/build-props.js) hands to
+// object that TrackBuildProps.buildSteps (js/track/scenery/build-props.js) hands to
 // every circuit's bespoke scenery callback (the consumer files in js/circuits/).
 //
 // The api members below are the de-facto public contract those files were
