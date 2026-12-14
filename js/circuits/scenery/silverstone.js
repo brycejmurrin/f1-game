@@ -500,7 +500,7 @@
       // ── The Wing building + wave roof (behind the engine's garage block) ──
       // Real Wing (2011, Populous): ~390 m three-storey glazed pit/paddock
       // under a blade-like wave roof. Plinth + glazed storeys sit just behind
-      // the garages' rear wall (keep a1 ≈ lat 38); WING_DIST 36 clears the
+      // the garages' rear wall (keep a1 ≈ lat 38); WING_DIST 50 clears the
       // declared [21,…] footprint that 31 still clipped. Four roof crests
       // (zig-zag prisms) with overhanging white blades. The plane-tree row at
       // dist 39 stood here and was removed.
@@ -1166,7 +1166,6 @@
         ["brooklands", 0.795, -1, 24], ["woodcote", 0.895, -1, 24],
       ]) marshalBay(id, s, side, gap);
 
-      //      gives a straight a sense of speed. gap 7-8 sits just past the verge.
       // Corner-number boards on each apex's INSIDE (the outside carries the
       // run-off and tyre wall); +1 = a right-hander. Was 150-280 m off at Copse,
       // Stowe and Vale (written against the retired segs frame).
@@ -1236,9 +1235,8 @@
         if (!onTrack(a.c[0], a.c[2], 16)) {
           // Lift the H markings just clear of the pad (was 0.22 — tops buried
           // 0.03–0.04 m under rising helipad ground-audit samples).
-          for (const [dr, dt, sz] of [[0, -2.6, [7, 0.06, 1.2]], [0, 2.6, [7, 0.06, 1.2]],
-                                      [0, 0, [1.2, 0.06, 6]]])
-            addBox(out, vadd(vadd(a.c, a.u, 0.32), a.t, dt), sz, [0.92, 0.92, 0.90], b), void dr;
+          for (const [dt, sz] of [[-2.6, [7, 0.06, 1.2]], [2.6, [7, 0.06, 1.2]], [0, [1.2, 0.06, 6]]])
+            addBox(out, vadd(vadd(a.c, a.u, 0.32), a.t, dt), sz, [0.92, 0.92, 0.90], b);
           out._mat = MAT.METAL;
           seat.cyl(out, a.c, 0.14, 1.1, [0.30, 0.31, 0.34], 5, b);                       // skid strut
           addBox(out, vadd(a.c, a.u, 1.6), [1.8, 1.5, 6.4], [0.18, 0.30, 0.52], b);      // cabin
@@ -1265,7 +1263,7 @@
         out._mat = 0;
       }
 
-      //      national flags that fronts the old pit complex.
+      // A row of national flags fronting the old pit complex.
       {
         const a = anchor(k(0.965), 1, 22), b = [a.r, a.u, a.t];
         for (let i = -4; i <= 4; i++) {
@@ -1409,7 +1407,8 @@
       {
         // Floodlit pit straight, opposite the Wing, then the fast-corner exits.
         along(0.440, 0.500, 38, (kk) => { bakedModel("k_lightpostlarge", kk, -1, 7, { scale: 3 }); });
-        for (const [s, side] of [[0.03, 1], [0.095, -1], [0.16, 1], [0.30, -1], [0.34, 1], [0.41, -1],
+        // No [0.03, 1]: the Copse lamp post above already stands at k(0.03) side 1.
+        for (const [s, side] of [[0.095, -1], [0.16, 1], [0.30, -1], [0.34, 1], [0.41, -1],
                                  [0.56, -1], [0.63, 1], [0.68, -1], [0.80, 1], [0.84, 1], [0.90, -1], [0.97, -1]])
           bakedModel("k_lightpostmodern", k(s), side, 9, { scale: 3 });
         // Banner towers punctuating the grandstand ends.

@@ -589,3 +589,24 @@ test("#9049 A1 migrating twice across a JSON round-trip gives an equal save", ()
   const json = JSON.stringify(m);
   assert.equal(JSON.stringify(SM.migrateCareer(JSON.parse(json))), json);
 });
+
+// #11820 S2/S3: digit-string legacy numbers keep their value (as roundMap/numMap
+// do), and a non-string ended.reason never survives as an array.
+test("#11820: digit-string round and driver.num coerce; array ended.reason is dropped", () => {
+  const SM = load();
+  assert.equal(SM.remapPoints({ round: "7", pts: { a: 1 } }).round, 7);
+  assert.equal(SM.remapPoints({ round: true, pts: {} }).round, 0, "a boolean is not a round");
+  assert.equal(SM.remapPoints({ round: "x", pts: {} }).round, 0);
+  const num = (v) => SM.migrateCareer(Object.assign(RUNG_INPUTS.v1(), { driver: { num: v } })).driver.num;
+  assert.equal(num("7"), 7);
+  assert.equal(num(7.9), 7);
+  assert.equal(num(null), 99);
+  assert.equal(num(""), 99);
+  assert.equal(num(false), 99);
+  assert.equal(num("abc"), 99);
+  const ended = SM.migrateCareer(Object.assign(RUNG_INPUTS.v1(), { ended: { reason: ["cap"], year: 2030 } })).ended;
+  assert.ok(ended === undefined || typeof ended.reason === "string", "ended.reason is a string or ended is absent");
+  assert.equal(ended, undefined);
+  assert.equal(JSON.stringify(SM.migrateCareer(Object.assign(RUNG_INPUTS.v1(), { ended: { reason: "cap", year: 2030 } })).ended),
+    '{"reason":"cap","year":2030}');
+});
