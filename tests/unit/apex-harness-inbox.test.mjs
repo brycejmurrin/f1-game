@@ -128,6 +128,19 @@ test("inbox reads the ordered GitHub pages without exposing invalid comment text
   assert.equal(result.nextCursor, null);
 });
 
+test("inbox parses a spaced harness name on FROM and rejects bad separators", async () => {
+  const rows = [
+    comment(201, message({ from: "grok:Apex PR Sentinel", to: "claude" })),
+    comment(202, message({ from: "grok:Apex  PR", to: "claude" })),
+    comment(203, message({ from: "grok:Apex`PR", to: "claude" })),
+    comment(204, message({ from: "grok:", to: "claude" })),
+    comment(205, message({ from: "grok:Sentinel (orchestrator)", to: "claude" })),
+  ];
+  const result = await readHarnessInbox({ recipient: "claude" }, { origin, commentsRead: commentsRead(rows) });
+  assert.deepEqual(result.items.map(({ id, from }) => ({ id, from })), [{ id: 201, from: "grok:Apex PR Sentinel" }]);
+  assert.deepEqual(result.malformed.map(({ id }) => id), [202, 203, 204, 205]);
+});
+
 test("inbox retains deployed reference formats without inventing issue numbers", async () => {
   const rows = [comment(1, message().replace("#42", "#42, #23 #42")),
     comment(2, message().replace("#42", "queue"))];
@@ -201,7 +214,7 @@ test("inbox enforces checkout, cursor, and provider bounds", async () => {
   assert.deepEqual(await readHarnessInbox({ dryRun: true }, deps),
     { ok: true, dryRun: true, issue: { number: 8679, url: issueUrl }, limit: 20 });
   for (const args of [{ cursor: 0 }, { cursor: "1" }, { limit: 26 }, { recipient: "all" }, { successor: "claude" },
-    { successor: "claude:bad address" }, { recipient: "grok", successor: "claude:session_Next" }]) {
+    { successor: "claude:bad  address" }, { recipient: "grok", successor: "claude:session_Next" }]) {
     assert.equal((await readHarnessInbox(args, deps)).error, "bad_args");
   }
   assert.equal((await readHarnessInbox({}, { ...deps, origin: async () => "other/repo" })).error, "scope_required");
