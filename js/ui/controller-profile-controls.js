@@ -18,8 +18,7 @@ const ControllerProfileControls = (function () {
     section.append(label, reset, note); host.appendChild(section);
     const change = () => setTimeout(render, 0);
     window.addEventListener("gamepadconnected", change); window.addEventListener("gamepaddisconnected", change); window.addEventListener("apexcontrollerprofilechange", change);
-    // Profile switching can occur on pad input without connection events.
-    // Call refresh from KeyBinds.render or an Input profile-change hook.
+    // The only render listener for Input's profile-change event.
     render();
     return Object.freeze({ refresh: render, dispose() { window.removeEventListener("gamepadconnected", change); window.removeEventListener("gamepaddisconnected", change); window.removeEventListener("apexcontrollerprofilechange", change); section.remove(); } });
   }
