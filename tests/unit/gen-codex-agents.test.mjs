@@ -10,7 +10,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import path from "node:path";
 import { ROOT } from "../helpers/root.mjs";
 import { splitFrontmatter } from "../../tools/lib/frontmatter.mjs";
@@ -84,7 +84,7 @@ test("renderToml refuses a card it cannot render", () => {
 });
 
 test("run writes, then removes an orphan it generated, and leaves a hand-written role alone", () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "gen-codex-agents-"));
+  const root = mkTmpDir("gen-codex-agents-");
   try {
     fs.mkdirSync(path.join(root, SRC_DIR), { recursive: true });
     fs.writeFileSync(path.join(root, SRC_DIR, "a.md"), "---\nname: a\ndescription: A card.\n---\n\nYou are READ-ONLY.\n");

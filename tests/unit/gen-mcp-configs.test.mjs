@@ -9,7 +9,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import path from "node:path";
 import { ROOT } from "../helpers/root.mjs";
 import {
@@ -74,7 +74,7 @@ test("the committed Codex file keeps its hand-written header outside the generat
 });
 
 test("run writes both files in a temp tree and exits 2 when the markers are missing", () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "gen-mcp-configs-"));
+  const root = mkTmpDir("gen-mcp-configs-");
   try {
     fs.mkdirSync(path.join(root, ".cursor"));
     fs.mkdirSync(path.join(root, ".codex"));
