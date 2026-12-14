@@ -1,5 +1,5 @@
 /* Apex 26 — TrackBuildProps: buildProps orchestration (guards + theme dress + scenery API + lamps + pits).
-   Mechanical peel from js/track/tracks.js (Phase 1 readability). Tracks.build calls TrackBuildProps.build.
+   Mechanical peel from js/track/tracks.js (Phase 1 readability). Tracks.build drives TrackBuildProps.buildSteps.
    Guards live in guards.js (SceneryGuards); scenery(api) contract stays frozen (size: CONTRACT_SIZE in tests/unit/scenery-api-contract.test.mjs). */
 /**
  * The ENGINE-INTERNAL handoff buildSteps passes to SceneryNature / Structures /
@@ -2098,10 +2098,6 @@ const TrackBuildProps = (function () {
     return { out, glass: TrackModels.sealGeometry(glassBuf), water: TrackModels.sealGeometry(waterBuf) };
   }
 
-  function build(track) {
-    const it = buildSteps(track);
-    for (;;) { const r = it.next(); if (r.done) return r.value; }
-  }
-  return { build, buildSteps, featherBarrierEnds, featherAfterOpen, cityLod };
+  return { buildSteps, featherBarrierEnds, featherAfterOpen, cityLod };
 })();
 Object.freeze(TrackBuildProps);

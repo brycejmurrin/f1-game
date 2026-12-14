@@ -1,60 +1,8 @@
-/* Apex 26 — TrackSpline: pure centreline / spline math for the tracks engine. centerline() integrates an authored segment list into closed control points, cr() is… */
+/* Apex 26 — TrackSpline: pure centreline / spline math for the tracks engine. cr()/crc() are the uniform and centripetal Catmull-Rom forms; sample, curvature, project, wallAt and postLimits read a built track. */
 const TrackSpline = (function () {
   "use strict";
 
-  const SCALE = 1.45;            // scale authored lengths for arcade racing
   const lerp = M4.lerp;
-
-  // seg = {t:turnDeg(+left), l:len m, h:hillDelta m, b:bank rad, w:halfWidth}
-  // Integrates a heading where direction = (sin t, cos t); +turn = LEFT —
-  // the same measured convention curvatureRaw() documents below (a zero-steer
-  // run through a +k corner drifts wide to the right).
-  // A real circuit must net ~±360°; we distribute any deficit as gentle
-  // curvature across the whole lap so corner character is preserved and the
-  // loop closes without squashing.
-  function centerline(segs, baseHW) {
-    Log.info("track", "centerline segs=" + (segs && segs.length));
-    // pass 1: break into fine steps (cap degrees-per-step to avoid Catmull overshoot)
-    const steps = [];
-    let totalDeg = 0;
-    for (const s of segs) {
-      const len = s.l * SCALE;
-      const nst = Math.max(1, Math.ceil(Math.max(len / 14, Math.abs(s.t || 0) / 13)));
-      const dlDeg = (s.t || 0) / nst;
-      for (let i = 0; i < nst; i++) {
-        steps.push({ dl: len / nst, deg: dlDeg, dy: (s.h || 0) / nst, w: s.w || baseHW, b: s.b || 0 });
-        totalDeg += dlDeg;
-      }
-    }
-    // closure curvature: bend the whole lap toward net ±360
-    const target = 360 * (totalDeg >= 0 ? 1 : -1);
-    const corr = (target - totalDeg) / steps.length;
-    // pass 2: integrate
-    const pts = [];
-    let x = 0, z = 0, y = 0, th = 0;
-    for (const st of steps) {
-      th += (st.deg + corr) * Math.PI / 180;
-      x += Math.sin(th) * st.dl; z += Math.cos(th) * st.dl; y += st.dy;
-      pts.push([x, y, z, st.w, st.b]);
-    }
-    // distribute residual position + elevation so the loop closes seamlessly
-    const N = pts.length;
-    const ex = pts[N - 1][0], ez = pts[N - 1][2], ey = pts[N - 1][1];
-    for (let i = 0; i < N; i++) {
-      const f = i / (N - 1);
-      pts[i][0] -= ex * f; pts[i][2] -= ez * f; pts[i][1] -= ey * f;
-    }
-    for (let it = 0; it < 2; it++) {
-      const sx = pts.map((p) => p[0]), sz = pts.map((p) => p[2]);
-      const L = 0.18;
-      for (let i = 0; i < N; i++) {
-        const a = (i - 1 + N) % N, b = (i + 1) % N;
-        pts[i][0] = sx[i] + L * ((sx[a] + sx[b]) * 0.5 - sx[i]);
-        pts[i][2] = sz[i] + L * ((sz[a] + sz[b]) * 0.5 - sz[i]);
-      }
-    }
-    return pts;
-  }
 
   // Catmull-Rom for one component. UNIFORM: the parameter t is per control INDEX,
   // not per chord length, so irregular control spacing (a 260 m chord next to a
@@ -403,7 +351,6 @@ const TrackSpline = (function () {
     };
   }
 
-  // SCALE stays local (centerline only); nothing outside reads the arcade scale.
-  return { centerline, cr, crc, sample, sampleXZ, curvatureRaw, curvature, project, wallAt, postLimits, surfaceFolds, packRectBuckets };
+  return { cr, crc, sample, sampleXZ, curvatureRaw, curvature, project, wallAt, postLimits, surfaceFolds, packRectBuckets };
 })();
 Object.freeze(TrackSpline);

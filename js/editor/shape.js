@@ -1,7 +1,7 @@
 /* Apex 26 — TrackShape: the track designer's 2D geometry kit. Pure functions over
    [x, z] control points (metres, +Y up world; a loop is implicitly closed) in the
    engine's heading convention — direction (sin θ, cos θ), +θ turns LEFT
-   (js/track/core/spline.js centerline()). Arcs and straights sampled exactly, a
+   (js/track/core/spline.js curvatureRaw()). Arcs and straights sampled exactly, a
    Dubins planner (six words, r ≥ the hairpin floor) to rejoin a stamped span to
    the loop with no global closure solver, Ramer-Douglas-Peucker for freehand
    strokes, arc-length resampling, a Catmull-Rom densifier that matches the
