@@ -278,9 +278,12 @@ function drawMinimap() {
   }
   if (mapMode === "dim") mm.globalAlpha = 1;
   // ghost replay marker (time trial): shared rival first, otherwise your PB
-  const ghost = replayGhost();
-  if (timeTrial && (player.lap | 0) >= 1 && (GhostShare.hasGuest() || Ghost.hasGhost())) {   // S4
-    const gh = ghost.at(player.lapTime);
+  // The race group loads lazily: guard both globals as hud-readouts.js does, and resolve the
+  // ghost only in a time trial that has one (#11888).
+  if (timeTrial && (player.lap | 0) >= 1 &&
+      ((typeof GhostShare !== "undefined" && GhostShare.hasGuest()) ||
+       (typeof Ghost !== "undefined" && Ghost.hasGhost()))) {   // S4
+    const gh = replayGhost().at(player.lapTime);
     if (gh) {
       const gp = at(gh.s);   // a persisted ghost is stored input: never trust its s
       // Skip only the GHOST dot on a bad s — returning here would take the
