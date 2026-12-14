@@ -402,3 +402,15 @@ test("#11945 A1: a refused writer lock is not latched as a conflict by scoreRoun
   Career.save();
   assert.equal(Career.saveStatus().ok, true, "a write after the block lifts succeeds");
 });
+
+test("#11945 A1: a foreign write still latches the conflict in scoreRound", () => {
+  const revs = new Map();
+  const { Career } = loadR11(24, { keyRevision: (k) => revs.get(k) || 0 });
+  Career.start({ flavour: "driver", teamId: "haas", seed: 5, seat: 0, slot: 0 });
+  Career.engage(true);
+  const player = { team: { id: "haas" }, retired: false, cuts: 0, penalty: 0, gridPos: 1 };
+  revs.set("career.driver.0", 7);   // another tab wrote the live slot
+  assert.equal(Career.scoreRound([player], player), null);
+  assert.equal(Career.saveStatus().reason, "conflict");
+  assert.equal(Career.conflicted(), true, "a stale slot stays latched");
+});
