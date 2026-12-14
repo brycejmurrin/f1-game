@@ -296,3 +296,22 @@ test("semi-sharp creases sit between smooth and sharp", () => {
   assert.ok(smooth < half && half < one && one < two && two < hard, [smooth, half, one, two, hard].join(" < "));
   assert.ok(Math.abs(hard - Math.sqrt(0.75)) < 1e-6, "an infinitely sharp corner stays put");
 });
+
+// #11882 P2: stats() cleans once. A copy of the module with a counting spy in clean() (source-instrumented: clean
+// is a closure, not an export); its stats must equal the plain module's on every fixture.
+test("stats() runs clean() once and its output is unchanged", () => {
+  const head = "function clean(m, gOf) {";
+  const src = readFileSync(join(ROOT, "js/render/shared/mesh-detail.js"), "utf8");
+  assert.ok(src.includes(head), "clean() signature moved: update the spy");
+  const spy = { cleans: 0 };
+  const SPY = new Function("__spy", readFileSync(join(ROOT, "js/render/shared/mesh-detail-subdivide.js"), "utf8") + "\n" +
+    src.replace(head, head + " __spy.cleans++;") + "; return MeshDetail;")(spy);
+  const sliver = MD.mesh([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0], [0, 1, 2, 0, 3, 1]);   // a collapsed triangle: clean copies
+  for (const [name, m] of [["cube", cube(true)], ["cube uv", cube(false)], ["octahedron", octahedron()], ["grid", grid(4)], ["sliver", sliver]]) {
+    spy.cleans = 0;
+    const st = SPY.stats(m);
+    assert.equal(spy.cleans, 1, name + ": one clean per stats()");
+    assert.deepEqual(st, MD.stats(m), name);
+  }
+  assert.equal(SPY.stats(sliver).degenerate, 1);
+});

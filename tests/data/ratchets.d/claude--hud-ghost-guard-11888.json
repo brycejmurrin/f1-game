@@ -1,0 +1,12 @@
+{
+  "files": {
+    "js/render/glx/glx.js": {
+      "lines": -1
+    }
+  },
+  "tree": {
+    "assertPinsAll": 1,
+    "eagerCodeBytes": 22,
+    "typeofGuards": 2
+  }
+}
