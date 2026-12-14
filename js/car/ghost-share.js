@@ -343,8 +343,8 @@ const GhostShare = (function () {
     return g.t[i] + (g.t[j] - g.t[i]) * f;
   }
 
-  function hashCode(hash) {
-    const match = String(hash || "").match(/(?:^#|&)ghost=([^&]+)/);
+  function hashCode(hash = "") {
+    const match = hash.match(/(?:^#|&)ghost=([^&]+)/);
     return match ? match[1] : null;
   }
   function withoutGhost(href) {
@@ -369,7 +369,8 @@ const GhostShare = (function () {
     const mine = ++hashGeneration;
     const raw = typeof location !== "undefined" ? hashCode(location.hash) : null;
     if (!raw) return null;
-    const result = await decode(raw);
+    // Decode the URL component once, as for a pasted link. Keep raw for the stale-link check.
+    const result = await decode("ghost=" + raw);
     // Decoding may outlive this link or the menu that accepted it. Preserve a
     // deferred link for the next menu visit; never clear a newer fragment.
     if (mine !== hashGeneration || hashCode(location.hash) !== raw ||
