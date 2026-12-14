@@ -60,23 +60,6 @@
         [0.10, 0.62, 0.42], [0.90, 0.90, 0.88], [0.62, 0.18, 0.55],
       ];
 
-      const floodTower = (k, side, gap, h) => {
-        const a = anchor(k, side, gap), b = [a.r, a.u, a.t];
-        const base = a.c;
-        addCyl(out, base, 0.42, h - 4, STEEL, 6, b);
-        addCyl(out, vadd(base, a.u, h - 5), 0.60, 5, STEEL, 6, b);
-        addBox(out, vadd(base, a.u, h - 1.0), [9.0, 0.40, 0.50], LAMP, b);
-        addBox(out, vadd(base, a.u, h - 2.2), [7.4, 0.32, 0.40], LAMP, b);
-        for (const dx of [-3.8, 3.8]) {
-          const sc = vadd(vadd(base, a.u, h - 1.6), a.r, dx);
-          addBox(out, sc, [0.28, 1.4, 0.28], LAMP, b);
-        }
-        for (const dx of [-3.4, -1.1, 1.1, 3.4]) {
-          const lc = vadd(vadd(base, a.u, h - 0.4), a.r, dx);
-          addBox(out, lc, [1.8, 2.0, 1.6], FLOOD, b);
-        }
-        addBox(out, vadd(base, a.u, h + 0.6), [9.2, 0.28, 1.6], FLOOD, b);
-      };
       const arabicSign = (k, side, gap, w, h, ink, panel) => {
         const a = anchor(k, side, gap), b = [a.r, a.u, a.t];
         if (typeof api.onTrack === "function" && api.onTrack(a.c[0], a.c[2], 3)) return;
@@ -159,28 +142,12 @@
       // Sources: wikipedia.org/wiki/Lusail_International_Circuit (Musco since
       // 2007; LED retrofit 2021); oversteer48.com/lusail-international-circuit-layout/
       const MAST_H = 46, MAST_H_SF = 50;
-      if (typeof floodMastRing === "function") {
-        floodMastRing(80, { h: MAST_H, dist: 34, cool: true, pool: false });
-        // Start/finish densification: ~every 55 m along the pit straight.
-        along(sl(0.89), sl(0.09), 55, (k) => {
-          if (typeof floodMast === "function") {
-            floodMast(k, pitSide, 32, { h: MAST_H_SF, cool: true, pool: false });
-            floodMast(k, STAND, 36, { h: MAST_H_SF, cool: true, pool: false });
-          }
-        });
-      } else {
-        every(80, (k) => {
-          for (const side of [-1, 1]) {
-            const gap = 34 + hash(k * 11 + side) * 4;
-            floodTower(k, side, gap, 36 + hash(k * 13) * 4);
-          }
-        });
-        for (const s of [0.0, 0.02, 0.04, 0.90, 0.94, 0.98]) {
-          for (const side of [-1, 1]) {
-            floodTower(K(s), side, 34, 38);
-          }
-        }
-      }
+      floodMastRing(80, { h: MAST_H, dist: 34, cool: true, pool: false });
+      // Start/finish densification: ~every 55 m along the pit straight.
+      along(sl(0.89), sl(0.09), 55, (k) => {
+        floodMast(k, pitSide, 32, { h: MAST_H_SF, cool: true, pool: false });
+        floodMast(k, STAND, 36, { h: MAST_H_SF, cool: true, pool: false });
+      });
 
       // The brief calls for "bold red-white sawtooth kerbs at every apex" and
       // `bankZones` above already lists the 7 real cambered apexes — it was
