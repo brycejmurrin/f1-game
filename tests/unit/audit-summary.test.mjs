@@ -162,3 +162,23 @@ test("the CLI prints the summary, defaults to layout-audit's folder, --json prin
     assert.equal(r.stderr, "");
   }
 });
+
+test("a mixed-theme grid keeps each scaled viewport addressable regardless of row order", () => {
+  const light = row("title", "phone@70", { theme: "light", clipped: [el(2)] });
+  const dark = row("title", "phone@70");
+  for (const rows of [[light, dark], [dark, light]]) {
+    assert.equal(summarize({ rows }, { cell: "title@phone@70" }).data, dark);
+    assert.equal(summarize({ rows }, { cell: "title@phone@70~light" }).data, light);
+    const result = summarize({ rows }, { viewport: "phone@70~light" });
+    assert.equal(result.data.cells, 1);
+    assert.equal(result.data.worst[0].theme, "light");
+    assert.equal(result.lines[2], "CELL title @ phone@70~light: clipped 1");
+  }
+});
+
+test("a skipped cell never claims a clean measurement", () => {
+  const rows = [row("garage", "phone", { theme: "light", skipped: "not loaded" })];
+  const detail = summarize({ rows }, { cell: "garage@phone~light" });
+  assert.equal(detail.lines[0], "CELL garage @ phone~light: SKIPPED: not loaded");
+  assert.equal(summarize({ rows }).lines[2], "  garage @ phone~light: not loaded");
+});
