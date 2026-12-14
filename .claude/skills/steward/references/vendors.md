@@ -22,7 +22,7 @@ to the orchestrator and never calls `AskUserQuestion` or `PushNotification`: onl
 
 `hosts.cursor.enabled` is false today, so Bryce or the Grok launcher starts it.
 
-**Model (every launch, DAD included):** pass it explicitly: routine = `composer-2.5`, hard = `grok-4.7` (in the Cursor models list; #7854 Grok/DAD); never `default` or Auto (`.cursor/rules/apex-shared.mdc`).
+**Model (every launch, DAD included):** pass it explicitly: routine = `composer-2.5`, hard = `grok-4.7` (in the Cursor models list; #7854 Grok/DAD); never `default` or Auto (`docs/AGENT-SURFACE.md` §Bootstrap).
 
 **Owner format and the orchestrator route:** §Every non-Claude host below.
 
