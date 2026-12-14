@@ -43,7 +43,7 @@ function load() {
                    "js/car/parts.js", "js/physics/tyre-model.js"]) {
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   }
-  return { T: vm.runInContext("TyreModel", ctx), Parts: vm.runInContext("Parts", ctx) };
+  return { T: vm.runInContext("TyreModel", ctx), Parts: vm.runInContext("Parts", ctx), grip: ctx.PhysicsConsts.WET_GRIP };
 }
 // The step chain in the old keyword form, over the positional helpers (TyreModel._t, #10142).
 function fronts(T) {
@@ -1805,6 +1805,19 @@ test("brakeFront stays finite at zero axle load and brakeBeta holds on a non-pos
   for (const dt of [-1, 0, NaN]) assert.equal(T.brakeBeta(prev, 1, dt), prev, `dt ${dt} holds prev`);
   const step = T.brakeBeta(prev, 1, 1 / 60);
   assert.ok(Number.isFinite(step) && step <= prev, "a positive step still eases toward the target");
+});
+
+test("weatherGrip skips the wet row on a dry surface, including invalid tread fallback", () => {
+  const { T, grip } = load();
+  const wet = grip.wet;
+  let reads = 0;
+  Object.defineProperty(grip, "wet", { get() { reads++; return wet; } });
+  for (const t of [0, 1, 2, -1, 3, 0.5, NaN]) {
+    assert.equal(T.weatherGrip(t, 0), grip.dry[t] ?? grip.dry[0]);
+  }
+  assert.equal(reads, 0);
+  assert.equal(T.weatherGrip(1, 0.25), grip.dry[1] + (wet[1] - grip.dry[1]) * 0.5);
+  assert.ok(reads > 0);
 });
 
 // Hunt 2026-12-12 H7 (#11221): clamp passes NaN, so weatherGrip returned NaN for NaN wetness. It reads as dry now.
