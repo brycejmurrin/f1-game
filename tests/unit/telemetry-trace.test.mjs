@@ -718,6 +718,23 @@ for (const sampleCount of [8, 9, 801]) test(`telemetry clipping, lane colors and
 
   const popup = dom.document.querySelector(".dh-tpopup");
   assert.ok(popup && popup.open);
+  if (sampleCount === 801) {
+    const duel = popup.querySelector(".dh-transport").querySelector("details");
+    const [start, end] = duel.querySelectorAll("input");
+    const result = duel.querySelector('[role="status"]');
+    const original = result.firstChild.textContent;
+    assert.ok(result.querySelector("button"), "the initial zone has seek targets");
+    for (const input of [start, end]) {
+      const saved = input.value;
+      input.value = "";
+      dom.dispatch(input, { type: "change" });
+      assert.equal(result.firstChild.textContent, "Choose two lanes and a valid distance interval.");
+      assert.equal(result.querySelector("button"), null, "an incomplete interval cannot have seek targets");
+      input.value = saved;
+      dom.dispatch(input, { type: "change" });
+      assert.equal(result.firstChild.textContent, original, "restoring the 0–300 m zone restores the delta");
+    }
+  }
   const chart = popup.querySelector(".dh-canvas");
   assert.equal(chart.width, 990, "DPR and CSS zoom are capped at a ratio of three");
   const summary = popup.querySelector("#dh-telem-summary");

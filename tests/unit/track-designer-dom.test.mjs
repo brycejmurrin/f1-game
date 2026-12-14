@@ -3953,6 +3953,43 @@ test("UNDO after RANDOMISE restores the saved design's library link (#11028 G425
   assert.equal(b.C.list().length, n, "SAVE replaces the circuit instead of adding a copy");
 });
 
+test("opening another track link cancels the previous circuit's label choice and race", async () => {
+  const b = bootPersistedScreen();
+  openGreen(b, 7);
+  b.ctx.ApexRoster = { LAZY_EDITOR: ["js/editor/designer.js"], LAZY_EDITOR_EDGES: [] };
+  b.ctx.location = { hash: "", pathname: "/", search: "" };
+  b.ctx.history = { replaceState() {} };
+  let change;
+  b.ctx.window.addEventListener = (type, fn) => { if (type === "hashchange") change = fn; };
+  b.C.create(b.G, { load: async () => true });
+  async function link(name) {
+    b.D.setName(name);
+    const saved = b.D.save();
+    assert.ok(saved.ok);
+    b.D.setName("FRIEND " + name);
+    return "#track=" + await b.D.shareCode();
+  }
+  const alpha = await link("ALPHA");
+  b.D.randomise(23); b.D.preview();
+  const beta = await link("BETA");
+  const ask = () => b.dom.document.body.children.find((n) => n.id === "td-label-ask");
+  b.ctx.location.hash = alpha;
+  assert.equal(await change(), true);
+  assert.equal(b.D.race("tt"), false);
+  const keep = ask().querySelector("#td-label-keep");
+  b.ctx.location.hash = beta;
+  assert.equal(await change(), true);
+  assert.ok(!ask(), "replacement dismisses the old question");
+  assert.equal(b.D.save().reason, "ask");
+  const current = ask();
+  keep.click(); // a delayed answer must not act on the new circuit
+  assert.deepEqual(b.clicks, []);
+  assert.ok(current && ask() === current);
+  assert.deepEqual(JSON.parse(b.disk.get("apex26.customTracks")).items.map((it) => it.name), ["ALPHA", "BETA"]);
+  current.querySelector("#td-label-theirs").click();
+  assert.deepEqual(plain(b.C.list()).map((it) => it.name), ["ALPHA", "FRIEND BETA"]);
+});
+
 // #11028 G431: the KEEP MINE / USE THEIRS sheet is fixed to body; close() must drop it, and a second SAVE adds none.
 test("a second SAVE reuses the open label dialog; close() removes it (#11028 G431)", () => {
   const b = bootScreen();
