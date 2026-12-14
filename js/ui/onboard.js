@@ -79,14 +79,10 @@ const Onboard = (function () {
     const touch = !!(typeof Input !== "undefined" && Input.touchControlsNeeded && Input.touchControlsNeeded());
     const NOUN = { brake: "BRAKE", ot: "OVERTAKE", aero: "ACTIVE AERO" }[key];
     const source = inputKind();
-    if (source === "controller") {
-      const b = padFor(action);
-      if (b) return `${NOUN} — ${b}`;
-    }
-    if (source === "phone" || source === "touch" || (source !== "keyboard" && touch)) {
+    if (source === "phone" || source === "touch" || (source !== "keyboard" && source !== "controller" && touch)) {
       return key === "brake" ? "TAP AND HOLD BRAKE" : (key === "ot" ? "TAP OVERTAKE" : "TAP AERO");
     }
-    const k = codeFor(action);
+    const k = source === "controller" ? padFor(action) : codeFor(action);
     return k ? `${NOUN} — ${k}` : NOUN;
   }
 

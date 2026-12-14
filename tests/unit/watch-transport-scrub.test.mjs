@@ -221,6 +221,22 @@ test("the timeline reaches footage before lights-out (#2202)", () => {
   assert.equal(setup({ raf: false }).find("seek").min, "0", "no pre-start footage: the timeline starts at 0");
 });
 
+test("WATCH shows time before lights-out while scrubbing and when paused", () => {
+  const t = setup({ raf: true, startT: -10 });
+  const seek = t.find("seek"), time = t.find("time");
+  t.document.activeElement = seek;
+  for (const [value, label] of [["-8", "−0:08"], ["-0.2", "−0:01"], ["0", "0:00"], ["1.2", "0:01"]]) {
+    seek.value = value;
+    seek.dispatch("input");
+    assert.equal(time.textContent, label, "scrub preview at " + value);
+    t.flush();
+    seek.dispatch("change");
+    assert.equal(time.textContent, label, "committed clock at " + value);
+    assert.equal(seek.getAttribute("aria-valuetext"), label + " of 1:40", "spoken clock at " + value);
+  }
+  t.ui.stop();
+});
+
 test("WATCH scrubs reach both fractional recording endpoints exactly once", () => {
   const startT = Math.fround(-5.03), duration = Math.fround(299.94);
   const t = setup({ raf: true, startT, duration });

@@ -137,11 +137,21 @@ const must = gitMust;
  * them only on SIGINT/SIGTERM, so a SIGKILL on the stage orphans each `node --test` in flight
  * and the `--resume` that follows overlaps with them.
  */
-export function runStage(st, cwd = ROOT) {
+export function runStage(st, cwd = ROOT, { run = spawnSync, env = process.env } = {}) {
   log(`${st.name}: ${st.cmd} ${st.args.join(" ")} (timeout ${Math.round(st.timeoutMs / 60000)} min)`);
-  const r = spawnSync(st.cmd, st.args, { cwd, stdio: "inherit", timeout: st.timeoutMs, killSignal: "SIGTERM" });
+  const r = run(st.cmd, st.args, { cwd, env: stageEnv(env), stdio: "inherit", timeout: st.timeoutMs, killSignal: "SIGTERM" });
   if (r.error?.code === "ETIMEDOUT" || (r.status === null && r.signal)) return 124;
   return r.status ?? 1;
+}
+
+/**
+ * A verify or guards stage's env: the parent's, minus APEX_RATCHET_BRANCH. main() sets that only so the MERGE commit's
+ * hook books into the PR branch's fragment; a stage that inherits it reads the wrong fragment in ratchets.mjs and goes
+ * red (#11895 m1: a SYNC floor red twice, cured by `env -u APEX_RATCHET_BRANCH`). Pure.
+ */
+export function stageEnv(env = process.env) {
+  const { APEX_RATCHET_BRANCH: _ratchetBranch, ...rest } = env;
+  return rest;
 }
 
 export const VERIFY_MODES = ["none", "fast", "full"];
@@ -389,6 +399,7 @@ export async function main() {
   if (!lock.ok) { log(`REFUSED: another sync of ${branch} is running here (pid ${lock.pid}); wait, or stop it with: node tools/ci/sync-pr.mjs ${branch} --stop`); return 3; }
   process.on("exit", () => release(lockName));
   // The merge commit's hook books ratchet growth into the PR branch's fragment, not one named after sync-pr-<branch>.
+  // The verify stages must not see it: runStage strips it (stageEnv).
   process.env.APEX_RATCHET_BRANCH = branch;
   // A busy box is a reason to wait, not to refuse (#2663: refused at 4.14 on a box that was idle seconds later).
   const loadWait = waitForLoad(waitMin);

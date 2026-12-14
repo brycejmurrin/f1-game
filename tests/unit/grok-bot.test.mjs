@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { cursorKey, cursorKeyAliases } from "../../tools/lib/cursor-account-key.mjs";
 import { harnessAccounts, listHarnessAccounts, validateHarnessWriteCredential } from "../../tools/mcp/apex-harness-accounts.mjs";
-import { clearGrokBotTokens, entryRow } from "../../tools/mcp/apex-harness-grokbot.mjs";
+import { clearGrokBotTokens, entryRow, readGrokBot } from "../../tools/mcp/apex-harness-grokbot.mjs";
 import { readHarnessSessions } from "../../tools/mcp/apex-harness-sessions.mjs";
 import { chatMarkdown, parseArgs, readChat, readSetup, setupMarkdown, whoami } from "../../tools/ci/grok-bot.mjs";
 
@@ -12,7 +12,9 @@ const BOT = "d07154cb-0000-4000-8000-000000000001";
 const b64 = (value) => Buffer.from(JSON.stringify(value)).toString("base64");
 const entry = (seq, body, kind = body.kind) => ({ seq: String(seq), entryKind: kind, entryId: `e${seq}`, body: b64(body) });
 
-function fakeApi({ entries = 60 } = {}) {
+function fakeApi({ entries = 60, agents = [{ agentId: BOT, id: "x", name: "DAD", kind: "GROK_BOT_AGENT_KIND_AGENT",
+  visibility: "GROK_BOT_AGENT_VISIBILITY_OWNER", viewerIsOwner: true, createdAtMs: "1765000000000" }],
+  instructions = "Be the orchestrator." } = {}) {
   const calls = [];
   const all = Array.from({ length: entries }, (_, i) => i % 2
     ? entry(i + 1, { kind: "message", role: "assistant", content: `reply ${i + 1}`, timestampMs: 1_765_000_000_000 + i })
@@ -29,10 +31,9 @@ function fakeApi({ entries = 60 } = {}) {
     assert.equal(auth, "Bearer session-a");
     const method = pathname.split("/").pop();
     if (method === "ListGrokBotAgents") {
-      return Response.json({ agents: [{ agentId: BOT, id: "x", name: "DAD", kind: "GROK_BOT_AGENT_KIND_AGENT",
-        visibility: "GROK_BOT_AGENT_VISIBILITY_OWNER", viewerIsOwner: true, createdAtMs: "1765000000000" }] });
+      return Response.json({ agents });
     }
-    if (method === "GetGrokBotAgentPage") return Response.json({ knowledge: { instructions: "Be the orchestrator." } });
+    if (method === "GetGrokBotAgentPage") return Response.json({ knowledge: { instructions } });
     if (method === "ListGrokBotAgentSkills") return Response.json({ skills: [{ name: "triage", description: "Triage", body: "steps" }] });
     if (method === "ListGrokBotAgentRoutines") {
       return Response.json({ routines: [{ name: "nightly", schedule: "0 3 * * *", recordJson: JSON.stringify({ isEnabled: false, prompt: "p" }) }] });
@@ -88,6 +89,7 @@ test("apex_harness_sessions grok-bot lists, reads setup and pages a chat for the
 
   const status = await read({ operation: "status", sessionId: BOT });
   assert.equal(status.session.instructions, "Be the orchestrator.");
+  assert.equal(status.session.instructionsTruncated, false);
   assert.deepEqual(status.session.skills, [{ name: "triage", description: "Triage" }]);
   assert.equal(status.session.routines[0].enabled, false);
 
@@ -105,6 +107,44 @@ test("apex_harness_sessions grok-bot lists, reads setup and pages a chat for the
   assert.equal((await read({ operation: "status", sessionId: "bc-nope" })).error, "bad_args");
   assert.equal(calls.filter((call) => call.pathname === "/auth/exchange_user_api_key").length, 1, "session token is cached per key");
   assert.ok(calls.every((call) => !/Send|Create|Update|Delete|Run/.test(call.pathname)), "reads only");
+});
+
+test("Grok Bot list continuations reject stale snapshots and legacy offsets", async () => {
+  clearGrokBotTokens();
+  const secondId = "d07154cb-0000-4000-8000-000000000002";
+  const thirdId = "d07154cb-0000-4000-8000-000000000003";
+  const agents = [{ agentId: BOT }, { agentId: secondId }];
+  const { fetchImpl, calls } = fakeApi({ agents });
+  const context = { root: process.cwd(), env: { CURSOR_API_TOKEN_A: "key-a" }, fetchImpl };
+  const args = { operation: "list", provider: "grok-bot", account: "a", limit: 1 };
+  const first = await readHarnessSessions(args, context);
+  assert.equal(first.items[0].id, BOT);
+  assert.ok(first.nextCursor);
+  const continuation = { ...args, cursor: first.nextCursor };
+  const second = await readHarnessSessions(continuation, context);
+  assert.equal(second.items[0].id, secondId);
+  assert.equal(second.nextCursor, null);
+
+  agents.unshift({ agentId: thirdId });
+  const stale = await readHarnessSessions(continuation, context);
+  assert.equal(stale.error, "stale_cursor");
+  assert.equal(stale.message, "The bot list changed. Restart at the first page.");
+  assert.equal((await readHarnessSessions(args, context)).items[0].id, thirdId);
+
+  const before = calls.length;
+  await assert.rejects(readGrokBot({ operation: "list", cursor: "1", selected: { key: "key-a" }, fetchImpl }),
+    { code: "stale_cursor", message: "Restart the bot list at the first page." });
+  assert.equal(calls.length, before, "legacy offsets are rejected before fetching");
+});
+
+test("Grok Bot status marks clipped instructions", async () => {
+  clearGrokBotTokens();
+  const instructions = "Follow the project plan. ".repeat(161);
+  const { fetchImpl } = fakeApi({ instructions });
+  const status = await readHarnessSessions({ operation: "status", provider: "grok-bot", account: "a", sessionId: BOT },
+    { root: process.cwd(), env: { CURSOR_API_TOKEN_A: "key-a" }, fetchImpl });
+  assert.equal(status.session.instructions, instructions.slice(0, 3999) + "…");
+  assert.equal(status.session.instructionsTruncated, true);
 });
 
 test("a rejected key reports provider_auth_failed without echoing it", async () => {

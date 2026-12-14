@@ -4,19 +4,30 @@ Read the checkout’s `playwright-probe`, `renderer-debug`, `mcp-probe` and debu
 
 ## Bounded diagnostic operations
 
-Read `node tools/perf/diagnostics.mjs --help` first (the `op`/`kind` vocabulary below is the CLI's). The current bounded routes are:
+Use `apex_job_start` to preview or start a diagnostic. Add `dryRun:true` to preview one of the following plans.
 
-| Kind | Example run arguments beyond `op:"run"` | Saved report |
+| Diagnostic | Example `apex_job_start` arguments | Saved report |
 |---|---|---|
 | Browser-free owner cleanup | `{"kind":"vm_lifecycle","track":"monza","cycles":3,"seed":1,"out":"artifacts/diagnostics/vm-unique"}` | `census.json` |
 | After-GC track retention | `{"kind":"memory_census","tracks":["monza","monaco"],"cycles":3,"mode":"picker","backend":"three","settle":2,"out":"artifacts/diagnostics/memory-unique"}` | `report.json` |
 | Requested GPU allocations | `{"kind":"gpu_memory_census","track":"monaco","visits":["monza","monaco"],"warm":30,"realLink":false,"out":"artifacts/diagnostics/gpu-unique"}` | `report.json` |
 | Backend boot/state evidence | `{"kind":"renderer_probe","backend":"three","track":"monza","cam":"park","out":"artifacts/diagnostics/render-unique"}` | `state.json` |
 
-Use fresh/empty output directories for each run. Runs return shared job IDs; poll `apex_job_status`, cancel with `apex_job_cancel`, and wait for exit. `run.json` records source/arguments/limits/evidence. Memory cycles are bounded to 3–5 and tracks to 1–4; no raw heap snapshots are exposed through this tool. Renderer probes get one attempt and establish boot/errors, not hardware speed. Preview the discovered plan/limits before starting. Query saved results without launching a browser:
+Use a fresh output directory for each run. For an MCP job, poll `apex_job_status` using the returned job ID. If you cancel with `apex_job_cancel`, wait for exit. The direct runner takes a positional kind and a JSON object with the remaining options:
 
-```json
-{"op":"query","kind":"memory_census","file":"artifacts/diagnostics/memory-unique/report.json","limit":12}
+```sh
+node tools/perf/diagnostics.mjs vm_lifecycle '{"track":"monza","cycles":3,"seed":1,"out":"artifacts/diagnostics/vm-unique"}'
+```
+
+The direct runner executes the probe and prints its terminal result. Use the MCP dry run to preview work. `run.json` records source, arguments, limits, and evidence. Memory censuses allow 3–5 cycles and 1–4 tracks. Renderer probes get one attempt and establish boot and error evidence. To summarize a saved diagnostic report from the checkout without launching a browser, call the exported query function:
+
+```js
+import { diagnosticQuery } from "./tools/perf/diagnostics.mjs";
+console.log(diagnosticQuery({
+  kind: "memory_census",
+  file: "artifacts/diagnostics/memory-unique/report.json",
+  limit: 12,
+}));
 ```
 
 An optional `compare` names the matching saved report from the other revision/run. Preserve identical scenarios before interpreting the comparison. Do not reuse the example output names if they already contain evidence. Full snapshots and allocation recordings remain documented manual follow-ups, not implemented MCP capabilities.

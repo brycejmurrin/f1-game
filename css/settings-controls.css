@@ -137,7 +137,7 @@
    The shared shrink floor and wrapping control cluster still handle zoom. */
 #pm-drill > div > select { flex-basis: auto; width: auto; }
 #pm-desktop-fps > div > select { flex: 0 1 auto; width: auto; min-width: min(100%, 12rem); max-width: 100%; }
-#pm-renderer-row > div > select { flex: 0 1 auto; width: auto; min-width: min(100%, 10.5rem); max-width: 100%; }
+#pm-renderer-row > div > select { flex: 0 1 auto; width: auto; min-width: min(10.5rem, 35vw); max-width: 100%; }
 /* MUSIC & SOUND voice pickers (js/audio/panel.js voiceRow): no chevrons to line
    up, and the values are voice NAMES — at the row's 8rem even the default read
    "SYSTEM DEFAL…". Wider, and it shrinks back toward 8rem on a narrow phone.

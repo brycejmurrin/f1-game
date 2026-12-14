@@ -252,12 +252,12 @@ const SettingsSearch = (function () {
       const label = row.label + " · " + (route ? route.title : row.page.replace(/-/g, " ").toUpperCase());
       if (slot.button.textContent !== label) slot.button.textContent = label;
       slot.button.onclick = () => {
+        const request = ++searchRequest;
         clearFeedback();
         if (route?.scope === "session" && !window.UiLayers?.inRace()) {
           say("Pause during a session to open " + row.label + ".");
           return;
         }
-        const request = ++searchRequest;
         const isCurrent = () => request === searchRequest;
         const arrived = () => {
           if (!isCurrent()) return false;
@@ -295,7 +295,8 @@ const SettingsSearch = (function () {
     }
     let loadingGraphics = false;
     input.oninput = () => {
-      if (input.value === "") searchRequest++;
+      // A new query supersedes any result still waiting for its settings bundle.
+      searchRequest++;
       paint();
       if (!input.value.trim()) return;
       if (typeof DesktopGraphics !== "undefined") { DesktopGraphics.indexSearch(); return; }
