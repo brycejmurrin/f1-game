@@ -41,3 +41,46 @@ test("brakeCue: a rival at 100 m under an 18° lens gets the ring, not the flare
   assert.equal(CarWheels.brakeCue(d2 * FieldLod.lensK2(Math.PI / 3), ring, flare), "flare", "same car at the 60° reference lens");
   assert.equal(CarWheels.brakeCue(300 * 300, ring, flare), null);
 });
+
+// #11839 A3: a wheel pair with a null mesh (GLX createMesh on a lost context) is not cached under its stable
+// key: uploadPair returns null (freeing the members it did build), BoundedCache.put refuses it, and the next
+// getFieldWheelMeshes (here through the real drawPlayerWheels) builds again.
+test("uploadPair: one null createMesh caches nothing; the next field-wheel fetch calls createMesh again", async () => {
+  const { carDrawVm } = await import("../helpers/car-draw-vm.mjs");
+  const v = carDrawVm();
+  const c = v.field((_c, i) => 1000 - i).find((x) => !x.isPlayer);
+  const gfx = v.G.gfx, real = gfx.createMesh;
+  let calls = 0, failNext = true;
+  gfx.createMesh = (buf) => { calls++; if (failNext) { failNext = false; return null; } return real(buf); };
+  const base = new Float32Array(16);
+  base[0] = base[5] = base[10] = base[15] = 1; base[14] = 20;
+  const freed0 = v.rec.freed;
+  v.rec.draws.length = 0;
+  v.carDraw.drawPlayerWheels(c, base, 0.016, {});
+  assert.equal(calls, 4, "one pair attempted: four uploads");
+  assert.equal(v.rec.freed - freed0, 3, "the three meshes that did upload are freed");
+  assert.equal(v.rec.draws.filter((d) => d.kind === "wheel").length, 0, "nothing drawn from a failed pair");
+  v.carDraw.drawPlayerWheels(c, base, 0.016, {});
+  assert.equal(calls, 8, "the next fetch builds the pair again (no null pair cached)");
+  assert.equal(v.rec.draws.filter((d) => d.kind === "wheel").length, 4, "and draws it");
+  v.carDraw.drawPlayerWheels(c, base, 0.016, {});
+  assert.equal(calls, 8, "a whole pair is a cache hit");
+});
+
+test("createGarage.prepare: a null mesh keeps no key, so the next prepare rebuilds", () => {
+  const ctx = vm.createContext({});
+  runInVm(ctx, "js/car/car-wheels.js");
+  let calls = 0, failNext = true, freed = 0;
+  ctx.Car3D = { TYRE_BAND: [null, [1, 1, 0]], BRAKE_CALIPER: [null, [1, 0, 0]], AXLES: {},
+    buildWheelLayers: () => ({ rotating: { kind: "rot" }, fixed: { kind: "fix" } }) };
+  const g = ctx.CarWheels.createGarage({ createMesh: (d) => { calls++; if (failNext) { failNext = false; return null; } return d; },
+    freeMesh: () => { freed++; } });
+  const tiers = { tyres: 1, brakes: 1 };
+  g.prepare("k", null, tiers);
+  assert.equal(calls, 4);
+  assert.equal(freed, 3, "the uploaded three are freed");
+  g.prepare("k", null, tiers);
+  assert.equal(calls, 8, "same key: rebuilt, not a hit on a null set");
+  g.prepare("k", null, tiers);
+  assert.equal(calls, 8, "a whole set is kept");
+});

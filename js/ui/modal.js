@@ -236,11 +236,9 @@ window.TopModal = (function () {
      `hidden`, disabled, aria-hidden or has no box is not a landing spot:
      `focus()` on a hidden element (a search-filtered circuit row, a CSS-hidden
      button) is a silent no-op, so the containment below would read as done
-     while focus stayed outside the layer. */
-  const focusableSel = () => Dom.FOCUSABLE;
-  const shown = (el) => window.UiLayers?.shown ? window.UiLayers.shown(el) : !el.hidden;
-  const usable = (el) => !!el && !el.disabled &&
-    !(el.getAttribute && el.getAttribute("aria-hidden") === "true") && shown(el);
+     while focus stayed outside the layer. Both live in dom.js (#11855):
+     Dom.focusUsable is the rule, Dom.usableFocusables(root) the filtered list. */
+  const usable = (el) => Dom.focusUsable(el);
   // A text field is never chosen as a landing spot: focusing one on open raises
   // the on-screen keyboard on touch and hands the caret keys a pad's D-pad.
   const TEXTY = /^(text|search|url|email|password|tel|number)$/;
@@ -250,11 +248,7 @@ window.TopModal = (function () {
   // (js/ui/layers.js says why each one carries it). Read live: layers.js loads first.
   const selfFocus = (id) => (window.UiLayers?.SELF_FOCUS_IDS || []).includes(id);
   function firstFocusable(layer, skipTexty) {
-    for (const el of layer.querySelectorAll(focusableSel())) {
-      if (!usable(el) || (skipTexty && isTexty(el))) continue;
-      return el;
-    }
-    return null;
+    return Dom.usableFocusables(layer).find((el) => !(skipTexty && isTexty(el))) || null;
   }
 
   function onFocusIn(e) {
@@ -327,10 +321,9 @@ window.TopModal = (function () {
   const opener = new WeakMap();
   const inside = (layer, el) => !!el && el !== document.body && layer.contains(el);
   const connected = (el) => !!el && !!document.body && document.body.contains(el);
-  const focusQuiet = (el) => { try { el.focus({ preventScroll: true }); } catch (_) { /* detached */ } };
   // A wrap or pull-back focus can land far off screen: scroll it in (nearest edge).
   const focusShown = (el) => {
-    focusQuiet(el);
+    Dom.focusQuiet(el);
     try { if (document.activeElement === el && el.scrollIntoView) el.scrollIntoView({ block: "nearest", inline: "nearest" }); } catch (_) { /* detached */ }
   };
 
@@ -360,7 +353,7 @@ window.TopModal = (function () {
     if (scope && inside(scope, a)) {
       let g = a.parentElement;
       while (g && g !== scope && !g.id) g = g.parentElement;
-      const pool = g ? [...g.querySelectorAll(focusableSel())] : [];
+      const pool = Dom.usableFocusables(g);   // the same pool the restore indexes
       key = { id: a.id || null, group: g && g.id ? g.id : null, i: pool.indexOf(a) };
     }
     rebuild();
@@ -370,11 +363,11 @@ window.TopModal = (function () {
     let t = key.id ? document.getElementById(key.id) : null;
     if (!usable(t)) {
       const g = key.group ? document.getElementById(key.group) : null;
-      const pool = g ? [...g.querySelectorAll(focusableSel())].filter(usable) : [];
+      const pool = Dom.usableFocusables(g);
       t = pool.length ? pool[Math.min(Math.max(key.i, 0), pool.length - 1)] : null;
     }
     if (!t) t = landing(scope);
-    if (t) focusQuiet(t);
+    if (t) Dom.focusQuiet(t);
   }
 
   function onLayerShow(layer) {
@@ -397,7 +390,7 @@ window.TopModal = (function () {
     opener.set(layer, connected(a) && a !== document.body ? a : null);
     const back = lastFocus.get(layer);
     const target = (connected(back) && layer.contains(back) && usable(back)) ? back : landing(layer);
-    if (target) focusQuiet(target);
+    if (target) Dom.focusQuiet(target);
   }
 
   // The last few focus targets (and what each took focus from), newest last.
@@ -435,12 +428,12 @@ window.TopModal = (function () {
       // Focus still on the closing layer counts as lost: it is about to be blurred to <body>.
       const lost = !a || a === document.body || layer.contains(a);
       const mem = top && lastFocus.get(top);
-      if (lost && connected(mem) && top.contains(mem) && usable(mem)) focusQuiet(mem);
+      if (lost && connected(mem) && top.contains(mem) && usable(mem)) Dom.focusQuiet(mem);
       return;
     }
     if (a && a !== document.body && !layer.contains(a)) return;   // something else took focus
     if (top && !top.contains(back)) return;             // another layer owns the keys now
-    focusQuiet(back);
+    Dom.focusQuiet(back);
   }
 
   // Tabbing past a layer's last control can focus browser chrome, or park a
@@ -450,7 +443,7 @@ window.TopModal = (function () {
     el.addEventListener("keydown", (e) => {
       if (e.isComposing || e.keyCode === 229 || e.key !== "Tab" || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
       if (!window.UiLayers || window.UiLayers.top() !== el || topModalInside(el)) return;
-      const stops = Array.from(el.querySelectorAll(focusableSel())).filter((n) => usable(n) && n.tabIndex >= 0);
+      const stops = Dom.usableFocusables(el).filter((n) => n.tabIndex >= 0);
       const edge = e.shiftKey ? stops[0] : stops[stops.length - 1];
       if (!edge || document.activeElement !== edge) return;
       e.preventDefault();
