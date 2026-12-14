@@ -758,8 +758,7 @@ var PitLane = (function () {
      *  box (it latches first). Past the centre only while still rolling: a parked unserved mate holds no one. */
     function boxHeld(c, togo) {
       const cars = G.cars, zz = z(), t = G.track;
-      const busy = boxBusy(c); // #11847 P2: one field walk, not two
-      if (busy || !cars || !zz || !t) return busy;
+      const busy = boxBusy(c); if (busy || !cars || !zz || !t) return busy; // #11847 P2: one field walk
       const mine = boxThroughFor(c, zz, t.total);
       return cars.some((o) => o !== c && o && !o.retired && o.pitState === "lane" && ((g) =>
         (g >= 0 || (g >= -BOX_TOL * 2 && Math.abs(o.speed || 0) > G.vTop() * BOX_SPEED_FRAC * 0.05)) && g < togo &&
