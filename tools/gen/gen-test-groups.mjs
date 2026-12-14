@@ -105,7 +105,7 @@ export function expandedCommand(def) {
  * no file list (a `command`, test:render's whole project, the bare `test`) has nothing that moves and
  * keeps its literal line. Readers that detect a browser group by `includes("run-playwright")` still
  * match. npm-forwarded arguments (`npm run test:x -- …`) follow the wrapper and reach every phase. */
-export function commandFor(def, _isolatedFiles = [], name) {
+export function commandFor(def, name) {
   if (def.kind === "command" || !(def.files || []).length) return expandedCommand(def);
   if (!name) throw new Error("a wrapper line needs its group name");
   return def.kind === "browser" ? `node tools/ci/run-playwright.mjs --group ${name}` : `node tools/ci/run-group.mjs ${name}`;
@@ -187,7 +187,7 @@ export function renderPkg(doc, pkgText) {
   const pkg = JSON.parse(pkgText);
   for (const [name, def] of Object.entries(doc.groups)) {
     if (!(name in pkg.scripts)) throw new Error(`groups.json names ${name}, package.json has no such script — add it or drop the group`);
-    pkg.scripts[name] = commandFor(def, doc.isolatedFiles, name);
+    pkg.scripts[name] = commandFor(def, name);
   }
   // A `test:*` script whose group left groups.json is DELETED here, not
   // refused: groups.json is the single source, so removing a group has to be

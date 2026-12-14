@@ -42,7 +42,7 @@ test("every test:* script is a group, and every group is a script", () => {
 
 test("each group's command is the one its definition renders", () => {
   for (const [name, def] of Object.entries(doc.groups)) {
-    assert.equal(pkg.scripts[name], commandFor(def, doc.isolatedFiles, name), `${name} was hand-edited in package.json — edit tests/groups.json instead`);
+    assert.equal(pkg.scripts[name], commandFor(def, name), `${name} was hand-edited in package.json — edit tests/groups.json instead`);
   }
 });
 
@@ -96,16 +96,16 @@ test("shared benchmark policy generates wrappers only for affected Node groups a
   ]);
   // #5427 item 4: the package.json line is ONE stable wrapper per group (isolated or not: run-group.mjs runs
   // nodeGroupPhases); the full flags-and-files command survives as expandedCommand for string readers.
-  assert.equal(commandFor(def, isolated, "fixture"), "node tools/ci/run-group.mjs fixture");
-  assert.equal(commandFor(def, [], "test:x"), "node tools/ci/run-group.mjs test:x");
+  assert.equal(commandFor(def, "fixture"), "node tools/ci/run-group.mjs fixture");
+  assert.equal(commandFor(def, "test:x"), "node tools/ci/run-group.mjs test:x");
   assert.throws(() => commandFor(def), /needs its group name/);
   assert.equal(expandedCommand(def), `node --test --test-timeout=${NODE_TEST_TIMEOUT_MS} --test-concurrency=2 ordinary-a bench-a ordinary-b bench-b`);
   assert.equal(expandedCommand({ kind: "node", flags: ["--test-timeout=5"], files: ["x"] }), "node --test --test-timeout=5 x", "a group-owned bound wins");
-  assert.equal(commandFor({ kind: "browser", files: ["bench-a"] }, isolated, "test:b"), "node tools/ci/run-playwright.mjs --group test:b");
+  assert.equal(commandFor({ kind: "browser", files: ["bench-a"] }, "test:b"), "node tools/ci/run-playwright.mjs --group test:b");
   assert.equal(expandedCommand({ kind: "browser", flags: ["--project=xr"], files: ["bench-a"] }), "node tools/ci/run-playwright.mjs --project=xr bench-a");
-  assert.equal(commandFor({ kind: "browser", flags: ["--project=render"] }, isolated, "test:render"), "node tools/ci/run-playwright.mjs --project=render",
+  assert.equal(commandFor({ kind: "browser", flags: ["--project=render"] }, "test:render"), "node tools/ci/run-playwright.mjs --project=render",
     "a group with no file list keeps its literal line: nothing in it moves");
-  assert.equal(commandFor({ kind: "command", cmd: "unchanged" }, isolated, "test:c"), "unchanged");
+  assert.equal(commandFor({ kind: "command", cmd: "unchanged" }, "test:c"), "unchanged");
   assert.deepEqual(nodeGroupPhases({ kind: "node", files: ["bench-a"] }, isolated), [["--test", `--test-timeout=${NODE_TEST_TIMEOUT_MS}`, "bench-a"]], "no empty pool may trigger Node test discovery");
 });
 
