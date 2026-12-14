@@ -11,7 +11,7 @@ import {
   readFloors, toCssPx, judgeTap, unionRect, measureTapTarget, isRendered, TAP_FLOOR_SRC, WCAG_MIN, COMFY_FALLBACK,
 } from "../../tools/ui/tap-floor.mjs";
 import { resetOverlays, resetConfig, ROUTE_BODY_CLASSES, NEVER_HIDE } from "../../tools/ui/ui-reset.mjs";
-import { OVERLAY_IDS } from "../../tools/ui/menu-screens.mjs";
+import { OVERLAY_IDS, SCREENS } from "../../tools/ui/menu-screens.mjs";
 import { parseThemes, themeTag, rowTheme } from "../../tools/ui/theme-axis.mjs";
 import { auditCellKey, diffAudits } from "../../tools/ui/audit-diff.mjs";
 
@@ -246,4 +246,37 @@ test("the reset/tap-floor callers parse, and menu-mock still exports its page fu
   const mm = await import("../../tools/ui/menu-mock.mjs");
   assert.equal(typeof mm.leaveToMenu, "function");
   assert.equal(typeof mm.probeMenu, "function");
+});
+
+test("Photo Studio waits for a fresh frame and restores rendering even when presentation fails", async () => {
+  const studio = SCREENS.find(({ id }) => id === "photostudio");
+  for (const initial of [true, false]) for (const fail of [true, false]) {
+    let paused = initial, open = false, frames = 0;
+    const scene = { dataset: {} };
+    const globals = {
+      window: { __apex: {
+        headless(value = paused) { paused = value; return paused; },
+        awaitPresent() {
+          assert.equal(paused, false);
+          assert.equal(scene.dataset.homeReady, "1");
+          frames++;
+          if (fail) throw new Error("frame unavailable");
+        },
+      } },
+      document: { getElementById: id => id === "overlay" ? scene : { click() { open = true; } } },
+      PhotoStudio: { state: () => ({ open, source: "home" }) },
+    };
+    const page = {
+      evaluate(fn, arg) { return vm.runInNewContext("(" + fn + ")(arg)", { ...globals, arg }, { filename: path.join(ROOT, "tools/ui/menu-screens.mjs") }); },
+      waitForFunction(fn) {
+        assert.equal(this.evaluate(fn), false);
+        scene.dataset.homeReady = "1";
+        assert.equal(this.evaluate(fn), true);
+      },
+    };
+    if (fail) await assert.rejects(studio.open(page), { message: "frame unavailable" });
+    else await studio.open(page);
+    assert.equal(frames, 1);
+    assert.equal(paused, initial);
+  }
 });
