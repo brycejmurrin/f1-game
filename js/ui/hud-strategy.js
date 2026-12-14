@@ -148,14 +148,18 @@ const HudStrategy = (function () {
     shortPlayer = player; shortNext = pl && pl.next;
     short = tyresShort(left, pl, short);
     dirty = set("next", fmtNext(pl) + (short ? " · EST TYRES SHORT OF L" + pl.next : "")) || dirty;
-    // The car directly ahead in race order (G.ranked, as the gap chips read it).
-    const ranked = G.ranked || [];
-    let i = (player.rank || 0) - 1;
-    if (ranked[i] !== player) i = ranked.indexOf(player);
-    const a = i > 0 ? ranked[i - 1] : null;
-    const behind = i >= 0 && i < ranked.length - 1 ? ranked[i + 1] : null;
-    const vFloor = Math.max(player.speed || 0, (G.vTop ? G.vTop() : PaceMath.V_FALLBACK) * 0.26);
-    const total = G.track ? G.track.total : 0, gc = typeof HudReadouts !== "undefined" && HudReadouts.gaps;   // the chips' time-at-a-line clock (#5678)
+    // Both cues need a stop. Still update their rows below to clear a previous cue.
+    ctx.stopLeft = pl?.next != null;
+    let a, behind, vFloor;
+    const ranked = ctx.stopLeft && G.ranked;
+    if (ranked) {
+      let i = (player.rank || 0) - 1;
+      if (ranked[i] !== player) i = ranked.indexOf(player);
+      if (i > 0) a = ranked[i - 1];
+      if (i >= 0) behind = ranked[i + 1];
+      vFloor = Math.max(player.speed || 0, (G.vTop ? G.vTop() : PaceMath.V_FALLBACK) * 0.26);
+    }
+    const total = G.track?.total ?? 0, gc = typeof HudReadouts !== "undefined" && HudReadouts.gaps;   // the chips' time-at-a-line clock (#5678)
     ctx.hasRival = !!a && !a.retired;
     if (ctx.hasRival) {
       const dist = (a.prog || 0) - (player.prog || 0);
@@ -166,7 +170,6 @@ const HudStrategy = (function () {
     }
     ctx.myWear = spent;
     ctx.lossS = lossS;
-    ctx.stopLeft = pl?.next != null;
     const uc = undercut(ctx);
     if (uc !== last.uc || (uc && a !== last.ucWho)) {
       last.uc = uc; last.ucWho = uc ? a : null; dirty = true;

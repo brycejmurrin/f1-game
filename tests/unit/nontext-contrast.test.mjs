@@ -613,16 +613,10 @@ test("Studio's Endurance and Drafting labels clear AA on menu surfaces and inter
   }
 });
 
-// #11970 V2 + V3: menu inks that LIGHT (#f0f0f4) left at their bright dark-theme values. Each now reads
-// light-dark(<LIGHT ink>, <dark ink>); the LIGHT ink must clear 4.5:1 over its own tint on LIGHT's --bg, both
-// at rest and on the selected row's --plate-on wash, and the dark ink must stay the one that shipped.
+// #11970 V2 + V3: menu inks that LIGHT (#f0f0f4) left at their bright dark-theme values. Each paints through a
+// theme token that LIGHT and SYSTEM-light re-point; the LIGHT ink must clear 4.5:1 over its own tint on LIGHT's
+// --bg, and the dark ink must stay the one that shipped.
 const lightBg = () => resolve(decl(tokens, ':root[data-ui-theme="light"]', "--bg"));
-function lightDark(v) {
-  const m = String(v).trim().match(/^light-dark\((.*)\)$/);
-  assert.ok(m, `expected light-dark(<light>, <dark>), got ${v}`);
-  const parts = splitTop(m[1]).map((s) => s.trim());
-  return { light: parts[0], dark: parts[1] };
-}
 
 test("LIGHT and SYSTEM-light: the track list's lap record and NIGHT / STREET / CLASSIC badges clear 4.5:1 (#11970 V2)", () => {
   // Theme tokens, not light-dark(): #select and #season-setup pin color-scheme: dark and flip it only for
@@ -653,12 +647,19 @@ test("LIGHT and SYSTEM-light: the track list's lap record and NIGHT / STREET / C
   assert.deepEqual(bad, []);
 });
 
-test("LIGHT: car setup's UNLIMITED button (on) matches #cs-budget.unlimited and clears 4.5:1 (#11970 V3)", () => {
+test("LIGHT and SYSTEM-light: car setup's UNLIMITED button (on) clears 4.5:1 through --cs-go (#11970 V3)", () => {
+  // The button paints through #carsetup's --cs-go token (#11856), which LIGHT and SYSTEM-light re-point
+  // to a dark green; the dark theme keeps #0c8.
   const sheet = cssRules(read("css/carsetup.css"));
-  const on = lightDark(decl(sheet, ".cs-unlimited-btn.on", "color"));
-  assert.deepEqual(on, lightDark(decl(sheet, "#cs-budget.unlimited", "color")), "the button and the budget readout share one ink");
+  const name = (decl(sheet, ".cs-unlimited-btn.on", "color").match(/^var\((--[\w-]+)\)$/) || [])[1];
+  assert.ok(name, "the button paints through a #carsetup theme token");
+  const dark = decl(sheet, "#carsetup", name);
+  const light = decl(sheet, ':root[data-ui-theme="light"] #carsetup', name);
+  assert.ok(light, "LIGHT must re-point --cs-go");
+  const system = sheet.find((r) => r.selector === ':root[data-ui-theme="system"] #carsetup' && r.context.includes(LIGHT_MQ));
+  assert.equal(system && system.decls.get(name), light, `SYSTEM-light must re-point ${name} the same`);
   const ground = over(resolve(decl(sheet, ".cs-unlimited-btn.on", "background")), lightBg());
-  const r = ratio(resolve(on.light), ground);
-  assert.ok(r >= 4.5, `.cs-unlimited-btn.on ${on.light} is ${r.toFixed(2)}:1 on its tint over LIGHT --bg`);
-  assert.ok(ratio(resolve(on.dark), ground) < 3, "anti-vacuity: the dark ink #0c8 fails LIGHT (~1.6:1)");
+  const r = ratio(resolve(light), ground);
+  assert.ok(r >= 4.5, `.cs-unlimited-btn.on ${light} is ${r.toFixed(2)}:1 on its tint over LIGHT --bg`);
+  assert.ok(ratio(resolve(dark), ground) < 3, "anti-vacuity: the dark ink #0c8 fails LIGHT (~1.6:1)");
 });

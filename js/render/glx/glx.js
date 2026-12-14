@@ -434,6 +434,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
 
   function compile(type, src) {
     const sh = gl.createShader(type);
+    if (!sh) return null;
     gl.shaderSource(sh, src);
     gl.compileShader(sh);
     // COMPILE_STATUS can stall. Defer diagnostics until link failure.
@@ -472,12 +473,12 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
   function link(vsSrc, fsSrc) {
     const vs = compile(gl.VERTEX_SHADER, vsSrc);
     const fs = compile(gl.FRAGMENT_SHADER, fsSrc);
-    if (!vs || !fs) {
+    const prog = vs && fs && gl.createProgram();
+    if (!prog) {
       if (vs) gl.deleteShader(vs);
       if (fs) gl.deleteShader(fs);
       return null;
     }
-    const prog = gl.createProgram();
     gl.attachShader(prog, vs);
     gl.attachShader(prog, fs);
     gl.linkProgram(prog);

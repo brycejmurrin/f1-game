@@ -1383,6 +1383,8 @@ const TRACKS_STUB = {
 // The real lazy module, evaluated beside the stub Tracks it reads.
 function stoppedCars(tracks = TRACKS_STUB) {
   const ctx = vm.createContext({ Math, Number, Map, Set, Tracks: tracks });
+  // SportingRegs.inPit is the in-pits predicate scan() skips on (#11946 B1); it loads before game.js.
+  vm.runInContext(readFileSync(join(ROOT, "js/race/sporting-regs.js"), "utf8"), ctx, { filename: absSrc("js/race/sporting-regs.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/race/stopped-cars.js"), "utf8"), ctx, { filename: absSrc("js/race/stopped-cars.js") });
   return vm.runInContext("StoppedCars", ctx);
 }
@@ -1422,7 +1424,7 @@ test("StoppedCars: a pit-lane car never reaches Tracks.sample; picture() behavio
   const spy = { sample: (t, s, out) => { sampled.push(s); return TRACKS_STUB.sample(t, s, out); }, inPitLane: TRACKS_STUB.inPitLane };
   const track = { total: 3000, def: { sectors: [0.3, 0.7] } };
   const lane = [
-    { num: 1, s: 500, x: 0, speed: 0, inPit: true, retired: true },
+    { num: 1, s: 500, x: 0, speed: 0, pitState: "box", retired: true },   // SportingRegs.inPit: in the box, off the lane polygon (#11946 B1)
     { num: 2, s: 600, x: 0, speed: 0, inPitLane: true, retired: true },
     { num: 3, s: 700, x: 9, speed: 0, retired: true },   // past x = 8: Tracks.inPitLane
   ];

@@ -27,8 +27,9 @@ reviewer it spawns is agent `pr-reviewer`, a different job.
   current head sha (the owner's `ship-pr --review`, read by `reviewCovers` in `tools/ci/ship-pr.mjs`) is shipped
   without a second subagent review: skip §HOW 2, still run §HOW 3. Another sha, a blocker or no line: review it.
   It applies to an owner on any host.
-- **Owner liveness (#10861):** one test for every host (`cloud:`, `cursor:`, `codex:`, `grok:`), `ownerLiveness` in
-  `tools/ci/lib/lease.mjs` (its home: [steward lease.md](../../steward/references/lease.md) §When to adopt). Verdicts:
+- **Owner liveness (#10861):** one test for every harness, Claude (`cloud:`), Codex (`codex:`), Cursor (`cursor:`)
+  and Grok (`grok:`), `ownerLiveness` in `tools/ci/lib/lease.mjs` (its home, with the non-cloud quiet rule (#11975):
+  [steward lease.md](../../steward/references/lease.md) §When to adopt). Verdicts:
   `live`, `gone`, or `session` (a `cloud:` owner that failed the other tests and whose status was not read: call
   `get_session` on it, then ask again with its status).
 - **Ship rules.** Ready-gate exit 0 and no blocker-candidate finding:

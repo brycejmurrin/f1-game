@@ -109,6 +109,13 @@ export function parseSafe(v) {
   return { l: n[0], t: n[1], r: n[2], b: n[3] };
 }
 
+// Retain rootPresent for --diff while giving every report the same skip reason.
+// Older audit.json rows can re-enter the gallery during a partial run.
+export function markAbsentRoot(row) {
+  if (row.rootPresent === false && !row.skipped) row.skipped = "Screen root missing or hidden";
+  return row;
+}
+
 function parseArgv(argv) {
   const has = (f) => argv.includes(f);
   const arg = (prefix) => {
@@ -982,6 +989,7 @@ async function sweepViewport(vpEntry0, scale, theme) {
       cell.skipped = e.message.split("\n")[0].slice(0, 120);
     }
     cell.errors = errors;
+    markAbsentRoot(cell);
     rows.push(cell);
     const dprNote = cell.emulation && (emulation.contextOverride.deviceScaleFactor != null || emulation.descriptor != null)
       ? ` ${printedDprNote(cell.box, emulation)}` : "";
@@ -1024,7 +1032,7 @@ const vpOrder = VIEWPORTS.flatMap(([n]) => SCALES.map((s) => n + scaleTag(s)));
 const scOrder = SCREENS.map((s) => s.id);
 const thOrder = ["dark", "light"];
 const rank = (r) => [scOrder.indexOf(r.screen), vpOrder.indexOf(r.viewport) * thOrder.length + thOrder.indexOf(rowTheme(r))];
-const merged = [...prior.filter((p) => !rows.some((r) => key(r) === key(p))), ...rows]
+const merged = [...prior.filter((p) => !rows.some((r) => key(r) === key(p))).map(markAbsentRoot), ...rows]
   .sort((a, b) => { const [as, av] = rank(a), [bs, bv] = rank(b); return as - bs || av - bv; });
 fs.writeFileSync(path.join(OUT, "audit.json"), JSON.stringify({
   when: null, build: JSON.parse(fs.readFileSync(path.join(ROOT, "version.json"), "utf8")).build,
