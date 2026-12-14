@@ -7,11 +7,12 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
   const { pumpAnimation, texStandIn, readGlCapture } = TLXUtil;
   // drawDrivingLine's `opts.cols` fallback (F1 GREEN: onPace, lift, brake; DrivingLine.PALETTES).
   const LINE_COLS_F1 = [0.10, 0.95, 0.35, 1.00, 0.72, 0.10, 1.00, 0.12, 0.10];
-  let _lastFailure = null, _presentWarned = false;
+  // A failure's record is localStorage apex26.gfxTlxFail: read by renderer-boot.js and the gfx debug overlay (#11835 D3).
+  let _presentWarned = false;
   function _fail(reason) {
-    _lastFailure = { reason: String(reason), at: Date.now() };
-    try { localStorage.setItem("apex26.gfxTlxFail", _lastFailure.reason); } catch (_) { /* blocked storage */ }
-    try { Log.warn("gfx", "TLX unavailable (" + _lastFailure.reason + ") — falling back to WebGL2"); } catch (_) { /* Log absent in the node harness */ }
+    const why = String(reason);
+    try { localStorage.setItem("apex26.gfxTlxFail", why); } catch (_) { /* blocked storage */ }
+    try { Log.warn("gfx", "TLX unavailable (" + why + ") — falling back to WebGL2"); } catch (_) { /* Log absent in the node harness */ }
     try { sessionStorage.setItem("apex26.gfxBound", "webgl2"); } catch (_) { /* label stays at the pick */ }
     try { window.dispatchEvent(new Event("apex-gfx-live")); } catch (_) { /* no window */ }
     return null;
@@ -4849,7 +4850,6 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       };
       const persistFail = (e) => {
         const reason = (e && e.message) || String(e);
-        _lastFailure = { reason, at: Date.now() };
         try { localStorage.setItem("apex26.gfxTlxFail", reason); } catch (_) { /* blocked storage */ }
         try { if (!_presentWarned) { _presentWarned = true; Log.warn("gfx", "TLX: present failed —", e); } } catch (_) { /* Log absent in the node harness */ }
       };
@@ -5185,11 +5185,8 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         },
         flushTexPool,
         texCensus: function () { return TLXShaders.memCensus(this.__tlx, 0, typeof _geoReg !== "undefined" ? { geoReg: _geoReg } : undefined); },
-        // tlxMem scope: memScope() reads, memScope(name) sets, memScope(name, "push") / (name, "pop") nest (tlx-mem.js)
-        memScope: function (name, op) {
-          const m = TLXShaders.memScope;
-          return op === "push" ? m.push(name) : op === "pop" ? m.pop(name) : name === undefined ? m.current() : m.set(name);
-        },
+        // tlxMem scope, read-only (__apex): writers call TLXShaders.memScope.set/push/pop directly (tlx-mem.js, #11835 D2)
+        memScope: () => TLXShaders.memScope.current(),
 
         // Baked material arrays (createTextureArray, setMaterialMaps, materialMapState): tlx-matpack.js.
         createTextureArray: _mp.createTextureArray,
@@ -6470,7 +6467,6 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       try { localStorage.removeItem("apex26.gfxTlxFail"); } catch (_) { /* blocked storage */ }
       try { sessionStorage.removeItem("apex26.gfxBound"); } catch (_) { /* blocked storage */ }
       try { window.dispatchEvent(new Event("apex-gfx-live")); } catch (_) { /* no window */ }
-      _lastFailure = null;
       try { Log.info("gfx", "TLX bind ok"); } catch (_) { /* harness */ }
       return backend;
     } catch (e) {
@@ -6498,8 +6494,6 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
   // objects beats a lost context. The WebGPU backend has no loseContext.
   function disposeKeepingContext(r) {
     if (!r || typeof r.dispose !== "function") return;
-    // r.dispose() frees three's GPU side of every owned object: the registry forgets them (#7875).
-    try { globalThis.TLXShaders?.memLedger?.release(null, { forget: true }); } catch (_) { /* census only */ }
     const be = r.backend;
     if (be && !TLXUtil.isWebGPUBackend(be)) {
       const ext = be.extensions;
@@ -6508,6 +6502,9 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       ext.get = function (name) { return name === "WEBGL_lose_context" ? null : get.apply(this, arguments); };
     }
     const p = r.dispose();
+    // r.dispose() freed three's GPU side of every owned object: the registry forgets them (#7875). Only after it ran:
+    // the early return above leaks them on purpose, and the ledger must keep counting what is still alive (#11835 D1).
+    try { globalThis.TLXShaders?.memLedger?.release(null, { forget: true }); } catch (_) { /* census only */ }
     if (p && typeof p.catch === "function") p.catch(function () { /* best-effort */ });
   }
 
@@ -6590,7 +6587,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     return s < 2 ? 0 : s;
   }
 
-  return { create, lastFailure: () => _lastFailure, liteTier, liteOpts, dprCapFor, tierFacts };
+  return { create, liteTier, liteOpts, dprCapFor, tierFacts };
 })();
 
 if (typeof window !== "undefined") window.TLX = TLX;

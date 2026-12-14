@@ -620,7 +620,15 @@ const DataHub = (function () {
       const st = state.results;
       if (!st || st.node !== node) return;   // detached/closed/replaced picker
       Object.assign(st, node.tabOutcome);
-      if (openFlag && active === "results") showTab("results");
+      if (!openFlag || active !== "results") return;
+      // Every pick publishes loading, then ready: the repaint detaches the node, which
+      // blurs the picker control and resets the panel scroll. Keep both (#11834 B3).
+      const focused = document.activeElement, keep = node.contains && node.contains(focused) ? focused : null;
+      const top = contentEl.scrollTop;
+      showTab("results");
+      if (node.parentNode !== contentEl) return;
+      contentEl.scrollTop = top;
+      if (keep && keep.isConnected && document.activeElement !== keep) keep.focus({ preventScroll: true });
     }
   });
 

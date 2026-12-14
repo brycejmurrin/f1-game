@@ -355,6 +355,49 @@ test("a line the BANNER drops is not spent either — a cinematic camera must no
   assert.equal(said.length, after, "…and now that it WAS heard, it is spent and quiet");
 });
 
+test("a wear card the banner accepts and later prunes as stale is offered again on the next tick (#11846 R1)", () => {
+  // announce() said true (queued), then the drain dropped the card unread after its 8 s: the banner hands
+  // the slot back through still.onDrop, and the same wear step must come up again rather than be spent.
+  const { eng, tyres, said, G } = sessionFor();
+  const stills = [];
+  G.announce = (msg, dur, kind, still) => { said.push(msg); stills.push(still); return true; };
+  const c = carOn(tyres, { wear: 0 });
+  c.tyreWear = 0.55;
+  eng.update(c, 1);
+  assert.equal(said.length, 1, "the wear step was not offered");
+  assert.match(said[0], /TYRES AT/);
+  assert.equal(typeof stills[0]?.onDrop, "function", "the queued report carries no onDrop");
+  eng.update(c, 1);
+  assert.equal(said.length, 1, "accepted: spent while it waits in the queue");
+  stills[0].onDrop("stale");                       // the banner prunes it unread
+  eng.update(c, 1);
+  assert.equal(said.length, 2, "the dropped wear step was not offered again on the next tick");
+  assert.equal(said[1], said[0], "the same wear step");
+  for (let i = 0; i < 5; i++) eng.update(c, 1);
+  assert.equal(said.length, 2, "…and once heard, spent and quiet");
+});
+
+test("a stale-dropped undercut call is re-offered: the latch comes back with it (#11846 R1)", () => {
+  const { eng, tyres, said, G } = sessionFor();
+  const stills = [];
+  G.announce = (msg, dur, kind, still) => { said.push(msg); stills.push(still); return true; };
+  const c = carOn(tyres, { wear: 0.2, lap: 6, prog: 5000 });
+  c.pitPlan = { stops: 1, seq: ["medium", "hard"], stints: [12, 13], lapsAt: [12] };
+  c.pitStops = 0;
+  const rival = { code: "VER", prog: 4900, speed: 50, pitStops: 0, human: false };
+  G.cars = [c, rival];
+  G.pits = { estimate: () => ({ lossS: 22, gapS: 2, marginS: -20, caution: false }), lastCue: () => null };
+  eng.senseOf(c);
+  rival.pitStops = 1;
+  eng.update(c, 0.05);
+  const n = said.length;
+  assert.match(said[n - 1], /^VER HAS BOXED/);
+  stills[n - 1].onDrop("stale");
+  eng.update(c, 0.05);
+  assert.equal(said.length, n + 1, "the dropped undercut call was lost");
+  assert.match(said[n], /^VER HAS BOXED/);
+});
+
 test("a NEW SET restarts the ladder, worked out from the stint counter alone", () => {
   const { eng, tyres, said } = sessionFor();
   const c = carOn(tyres, { wear: 0.95 });

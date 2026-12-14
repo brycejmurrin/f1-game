@@ -41,6 +41,7 @@ const PhonePadCodec = (function () {
     otOn: 32768 });
 
   const round2 = (v) => Math.round((+v || 0) * 100) / 100;
+  const round3 = (v) => Math.round(v * 1000) / 1000;
   const num = (v, lo, hi) => (typeof v === "number" && isFinite(v)) ? Math.min(hi, Math.max(lo, v)) : 0;
   const CAMERA_AXES = ["moveX", "moveY", "lookX", "lookY", "lift"];
   const SURFACES = ["drive", "menu", "camera"];
@@ -74,7 +75,10 @@ const PhonePadCodec = (function () {
     driveFields[4] = round2(s.brk);
     driveFields[5] = s.held | 0;
     let len = 6;
-    if (version !== PROTO || echo) { driveFields[6] = touch ? num(s.steer, -1, 1) : null; len = 7; }
+    // Touch steer is quantised to 3 decimals (#11840 I1), not round2: 0.001 of the full
+    // strip stays finer than one strip pixel, so steering resolution is unchanged while the
+    // slot drops from ~18 characters of raw double to at most 6.
+    if (version !== PROTO || echo) { driveFields[6] = touch ? round3(num(s.steer, -1, 1)) : null; len = 7; }
     if (echo) { driveFields[7] = Math.max(-1, s.driveEcho); len = 8; }
     driveFields.length = len;
     return JSON.stringify(driveFields);

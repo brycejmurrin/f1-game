@@ -417,10 +417,11 @@ const MeshDetail = (function () {
   }
 
   // Sharpness per edge of E (geometry ids via gOf). spec: crease set | number (angle) | null. fc ≠ 2 → ∞.
-  function sharpFor(m, gOf, E, spec) {
+  // eps: the weld the caller's gOf used, so an angle spec sees the same welded topology (#11837 R2).
+  function sharpFor(m, gOf, E, spec, eps) {
     const s = new Float64Array(E.count);
     let set = spec;
-    if (typeof spec === "number") set = creaseEdges(m, spec);
+    if (typeof spec === "number") set = creaseEdges(m, spec, { eps });
     if (set && set.pairs) {
       for (let i = 0; i < set.count; i++) {
         const e = findEdge(E, gOf[set.pairs[i * 2]], gOf[set.pairs[i * 2 + 1]]);
@@ -490,7 +491,7 @@ const MeshDetail = (function () {
     return { outIdx, src, wed };
   }
 
-  function creaseFlags(m, gOf, E, tg, fr, angleDeg, set) {
+  function creaseFlags(m, gOf, E, tg, fr, angleDeg, set, eps) {
     const fl = new Uint8Array(E.count);
     const cosT = Math.cos((angleDeg == null ? 40 : angleDeg) * Math.PI / 180);
     for (let e = 0; e < E.count; e++) {
@@ -500,7 +501,7 @@ const MeshDetail = (function () {
       if (d < cosT - 1e-12) fl[e] = 1;
     }
     if (set != null) {
-      const s = sharpFor(m, gOf, E, set);
+      const s = sharpFor(m, gOf, E, set, eps);
       for (let e = 0; e < E.count; e++) if (s[e] > 0) fl[e] = 1;
     }
     return fl;
@@ -514,7 +515,7 @@ const MeshDetail = (function () {
     const tg = geomTris(m.indices, geo.gOf);
     const E = buildEdges(tg, geo.nG);
     const fr = faceFrames(tg, geo.gPos);
-    const W = wedges(E, tg, creaseFlags(m, geo.gOf, E, tg, fr, o.creaseAngle, o.creases));
+    const W = wedges(E, tg, creaseFlags(m, geo.gOf, E, tg, fr, o.creaseAngle, o.creases, o.eps));
     const wn = wedgeNormals(tg, W, fr);
     const S = splitByWedge(m.indices, vcount(m), W);
     const n = S.src.length, P = new Float32Array(n * 3), A = newAttrs(m, n), Nn = new Float32Array(n * 3);
@@ -547,7 +548,7 @@ const MeshDetail = (function () {
     const spec = o.creases == null ? 30 : o.creases;
     const cr = new Uint8Array(E.count);
     {
-      const s = typeof spec === "number" ? null : sharpFor(m, geo.gOf, E, spec);
+      const s = typeof spec === "number" ? null : sharpFor(m, geo.gOf, E, spec, o.eps);
       const fl = typeof spec === "number" ? creaseFlags(m, geo.gOf, E, tg, fr, spec, null) : null;
       const open = new Uint8Array(nG);
       for (let e = 0; e < E.count; e++) if (E.eFc[e] !== 2) { open[E.eA[e]] = 1; open[E.eB[e]] = 1; }
@@ -1041,7 +1042,7 @@ const MeshDetail = (function () {
   // MeshDetail.subdivide's body is MeshDetailSubdivide (Loop / Butterfly). Shared helpers stay here.
   const subdivide = MeshDetailSubdivide.create({
     NRM, TAU, vcount, names, geomOf, clean, withoutAttr, geomTris,
-    buildEdges, findEdge, sharpFor, creases, normals, vertexCorners, bbox,
+    buildEdges, findEdge, sharpFor, creases, normals, vertexCorners,
   }).subdivide;
 
   return { NRM, mesh, fromGeom, toGeom, weld, unweld, creases, creaseEdges, subdivide, normals, bevel, simplify, stats };

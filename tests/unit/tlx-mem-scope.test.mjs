@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { fnSource } from "../helpers/fn-source.mjs";
 import * as THREE from "../../vendor/three-0.187.0/three.webgpu.min.js";
 
 const ctx = vm.createContext({ Math, Set, Object, Array, WeakRef });
@@ -57,4 +58,43 @@ test("byScope geometry: a shared ArrayBuffer counts once", () => {
   assert.equal(r.byScope.race.geoBytes, 400);
   assert.equal(r.byScope.circuit.geoBytes, 40 + 12);
   assert.equal(r.byScope.race.geoCount, 2);
+});
+
+// #11835 D1/D2: the backend's own memScope and its keep-context dispose, read from tlx.js and run against the real ledger.
+const TLX_SRC = fs.readFileSync(new URL("../../js/render/three/tlx.js", import.meta.url), "utf8");
+
+test("#11835 D2: the backend's memScope() is read-only and equals TLXShaders.memScope.current()", () => {
+  const m = TLX_SRC.match(/\n\s*memScope: ([^\n]+),\n/);
+  assert.ok(m, "the backend's memScope member moved — check this test, not the code");
+  const read = vm.runInContext("(" + m[1] + ")", ctx, { filename: absSrc("js/render/three/tlx.js") });
+  for (const step of [() => memScope.set("race"), () => memScope.push("garage"), () => memScope.pop("garage"), () => memScope.set("boot")]) {
+    step();
+    assert.equal(read(), memScope.current());
+  }
+  read("circuit", "push");
+  assert.equal(memScope.current(), "boot", "arguments write nothing: writers call TLXShaders.memScope directly");
+});
+
+test("#11835 D1: a keep-context dispose that skips r.dispose() leaves the ledger counting; the normal path releases", () => {
+  const dispose = vm.runInContext("(" + fnSource(TLX_SRC, "function disposeKeepingContext(r) {") + ")", ctx,
+    { filename: absSrc("js/render/three/tlx.js") });
+  const { memLedger } = ctx.TLXShaders;
+  const live = () => Object.values(memLedger.census()).reduce((s, r) => s + r.live, 0);
+  memLedger.release(null, { forget: true });
+  const held = [{}, {}, {}];
+  held.forEach((o) => memLedger.own("texture", o, "race"));
+  assert.equal(live(), 3);
+
+  // WebGL backend with no extensions.get: the lose-context lookup cannot be neutered, so three's objects stay alive.
+  let disposed = 0;
+  dispose({ backend: { isWebGPUBackend: false, extensions: {} }, dispose() { disposed++; } });
+  assert.equal(disposed, 0, "the renderer is not disposed on this branch");
+  assert.equal(live(), 3, "the ledger still counts the objects the skipped dispose leaked");
+
+  // Normal WebGL path: extensions.get is neutered, three disposes, the ledger forgets.
+  const ext = { get: () => null };
+  dispose({ backend: { isWebGPUBackend: false, extensions: ext }, dispose() { disposed++; } });
+  assert.equal(disposed, 1);
+  assert.equal(live(), 0, "the normal path releases the ledger entries");
+  assert.equal(held.length, 3);
 });

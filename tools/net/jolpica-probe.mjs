@@ -11,7 +11,7 @@
  * refuses a body whose season differs. This reads the same body from here, so `verdict` says which branch you are in:
  *   ok        the asked season, rows present         empty     the list or its DriverStandings is empty (Jan → opener: intended)
  *   mismatch  another season's body under this URL  shape     no MRData.StandingsTable.StandingsLists (feed changed)
- * --page-expr prints (never runs) a page expression that loads the hub (`LazyBundles.ensureDataHub`) and returns
+ * --page-expr prints (never runs) a page expression that loads the hub (`LazyBundles.live().ensureDataHub`: the global is the factory, live() the instance game.js made) and returns
  * `F1API.season()` and the page clock; --clear also removes every `apex26.api.` cache key (CACHE_PREFIX). A 403/407 or
  * TLS error is the agent proxy (/root/.ccr/README.md), not Jolpica. Exit: 0 ok, 1 empty / mismatch / shape, 2 bad args, 3 network.
  */
@@ -71,7 +71,7 @@ export function pageExpr({ clear = false } = {}) {
   const wipe = clear
     ? `const cleared = Object.keys(localStorage).filter((k) => k.startsWith(${JSON.stringify(CACHE_PREFIX)})); cleared.forEach((k) => localStorage.removeItem(k)); `
     : "const cleared = []; ";
-  return `(async () => { await LazyBundles.ensureDataHub(); ${wipe}` +
+  return `(async () => { await LazyBundles.live().ensureDataHub(); ${wipe}` +
     `return { season: F1API.season(), clock: new Date().toString(), cleared: cleared.length }; })()`;
 }
 

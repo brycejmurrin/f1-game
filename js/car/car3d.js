@@ -2156,7 +2156,7 @@ const Car3D = (function () {
       const caliperColor = wt.cal || (brakeStyle ? brakeStyle.cal : BRAKE_CALIPER[brakesT]);
       const rimColor = wt.rim || (wheelStyle && wheelStyle.rim) || (brakeStyle && brakeStyle.rim);   // premium alloy rims (else default dark)
       for (const s of [-1, 1]) {
-        addWheel(out, s*0.79, AXLES.wheelY, AXLES.frontZ, 0.34, 0.32,
+        addWheel(out, s*CarBodyGeom.FRONT_TYRE_X, AXLES.wheelY, AXLES.frontZ, 0.34, CarBodyGeom.FRONT_TYRE_W,
           tyreBand, caliperColor, rimColor, false, tyreStyle, null, brakeStyle, wheelStyle, wt.ink, PH_RIM);
         addWheel(out, s*0.76, AXLES.wheelY, AXLES.rearZ, 0.34, 0.38,
           tyreBand, caliperColor, rimColor, false, tyreStyle, null, brakeStyle, wheelStyle, wt.ink, PH_RIM);
@@ -2169,7 +2169,7 @@ const Car3D = (function () {
     if (wDefl > 0) zone("deflector", () => {
       for (const s of [-1, 1]) {
         addBeveledSpan(out,
-          { z: AXLES.frontZ + 0.20, x: s * 0.79, y: 0.745, w: 0.30, h: 0.012, t: 0.70 },
+          { z: AXLES.frontZ + 0.20, x: s * CarBodyGeom.FRONT_TYRE_X, y: 0.745, w: 0.30, h: 0.012, t: 0.70 },
           { z: AXLES.frontZ - 0.16, x: s * 0.77, y: 0.775, w: 0.26, h: 0.010, t: 0.70 },
           0.004, CARBON, null, SURFACES.carbon);
         addBeamBetween(out, [s * 0.66, 0.46, AXLES.frontZ + 0.17],

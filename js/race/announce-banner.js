@@ -146,8 +146,16 @@ const AnnounceBanner = (function () {
       return true;
     }
 
-    // A queued card whose moment passed (still() false, or a stale report).
-    const dead = (q) => (q.still && !q.still()) || (q.pri <= ANN_PRI.info && q.age * 1000 > ANN_STALE_MS);
+    // A queued card whose moment passed (still() false, or a stale report). A STALE report was told "true"
+    // and its caller already spent state on it, so the drop hands that back through `still.onDrop` (an
+    // optional property, riding the one hook G.announce forwards): the engineer re-offers its wear step and
+    // the radio un-spends its once line (#11846 R1). still() false is the caller's own verdict: no hand-back.
+    const dead = (q) => {
+      if (q.still && !q.still()) return true;
+      if (q.pri > ANN_PRI.info || q.age * 1000 <= ANN_STALE_MS) return false;
+      if (q.still && typeof q.still.onDrop === "function") q.still.onDrop("stale");
+      return true;
+    };
     function tick(dt) {
       for (let i = 0; i < _annQueue.length; i++) _annQueue[i].age += dt;
       if (announceT > 0) {

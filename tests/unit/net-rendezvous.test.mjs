@@ -59,6 +59,36 @@ test("a successful response arriving after cancellation never publishes a payloa
   } finally { globalThis.fetch = nativeFetch; NetRendezvous.setUrl(previousUrl); }
 });
 
+// #11832 A2: a GET that never answers held a cancel or an expiry back for up to FETCH_TIMEOUT_MS (8 s).
+async function hungWait(run) {
+  const nativeFetch = globalThis.fetch;
+  const previousUrl = NetRendezvous.baseUrl();
+  NetRendezvous.setUrl("http://127.0.0.1:9");
+  let calls = 0;
+  globalThis.fetch = () => { calls++; return new Promise(() => {}); };   // never resolves, ignores abort
+  try { return await run(() => calls); } finally { globalThis.fetch = nativeFetch; NetRendezvous.setUrl(previousUrl); }
+}
+
+test("#11832 A2: waitFor resolves CANCELLED within 1 s of cancel while a GET hangs", () => hungWait(async (calls) => {
+  const token = { cancelled: false };
+  const waiting = NetRendezvous.waitFor(NetRendezvous.makeCode(), "offer", token);
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(calls(), 1, "the GET is in flight");
+  const at = Date.now();
+  token.cancelled = true;
+  const result = await waiting;
+  assert.equal(result.error, "cancelled");
+  assert.ok(Date.now() - at < 1000, "cancelled after " + (Date.now() - at) + " ms");
+}));
+
+test("#11832 A2: waitFor resolves EXPIRED within limit + 1 s while a GET hangs", () => hungWait(async (calls) => {
+  const limit = 1500, at = Date.now();
+  const result = await NetRendezvous.waitFor(NetRendezvous.makeCode(), "offer", null, null, limit);
+  assert.equal(result.error, "expired");
+  assert.ok(Date.now() - at < limit + 1000, "expired after " + (Date.now() - at) + " ms (limit " + limit + ")");
+  assert.equal(calls(), 1, "the hung GET is the only request: none is sent past the window");
+}));
+
 // ---------------------------------------------------------------------------
 // A stand-in for worker/rendezvous.js, same contract.
 // ---------------------------------------------------------------------------

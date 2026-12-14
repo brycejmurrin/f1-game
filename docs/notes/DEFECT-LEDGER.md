@@ -1924,7 +1924,8 @@ four suites' own sources. What remains:
 - **Plausible, still unverified**: the boot canary is armed before the
   ~550 KB deferred-backend fetch (a navigation during the download reads as a
   dead backend); a transient `checkFramebufferStatus` failure in `createTargets`
-  disables post for the whole session with no retry (WGX has one).
+  disables post for the whole session with no retry (WGX re-arms post only on a
+  target rebuild (resize); neither backend has a retry API; #11829).
 
 ### Found by the 2026-08 whole-codebase survey (unverified beyond a code read)
 
@@ -2682,8 +2683,9 @@ Deferred with reasoning, none lost:
   that `assets.js` consumes `gltf.js` is false today. Most entries resolved to
   ALREADY-REMOVED, LIVE, or contract-pinned: `Career.isOwned` was cited by three
   skill docs' console use but does not exist (it is `Career.owned(teamId)`; corrected 2026-11-10), `TrackSpline.centerline()` and the authored-
-  `segs` path are dormant **by design** (eval-time destructure, 25 circuits
-  carry `segs:`, the new-track skill documents it), and the SRTM elevation
+  `segs` path were judged dormant by design here, but no circuit carries `segs:`
+  any more and `def.js` throws on a def with no path, so both were deleted
+  (#11827), and the SRTM elevation
   branch is a guarded feature slot with a shipping bake tool. What was genuinely
   dead has been trimmed: `GLTF.load` and `Reliability.levels` deleted outright,
   plus export-object entries in `reliability.js`, `store.js`, `lighting.js` and

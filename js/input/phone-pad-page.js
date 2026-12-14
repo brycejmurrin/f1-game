@@ -168,7 +168,8 @@ const PhonePadPage = (function () {
       } else {
         wireSample.roll = src.roll();
         wireSample.calibratedPedals = peerCalibratedPedals ? true : undefined;
-        wireSample.steer = peerSteer && src.steer && src.steer() != null ? src.steer() : undefined;
+        const steer = peerSteer && src.steer ? src.steer() : null;
+        wireSample.steer = steer != null ? steer : undefined;
         wireSample.driveEcho = peerDriveFence ? lastHudSeq : undefined;
         wireSample.camera = undefined;
       }

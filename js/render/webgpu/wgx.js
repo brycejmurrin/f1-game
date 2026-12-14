@@ -582,10 +582,12 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     // ahead of its map, so rendering every rAF while one waits grew the queue
     // without bound: measured on SwiftShader (montreal), the first blit took
     // 32 s behind ~500 frames and the next never landed inside a probe's 60 s.
-    // begin() refuses frames while a read waits. Past the bound it lets ONE
-    // frame through and re-arms (a map that never settles must not stall the
-    // loop for good), never a flood: frames drawn while the copy is refused
-    // reach no pixel, they only queue ahead of the read.
+    // begin() refuses frames while a read waits. Past the bound it ABANDONS
+    // the stuck read (#11828): pending clears and the epoch bumps, so the next
+    // present() encodes a fresh copy and re-arms the hold, never a flood. The
+    // abandoned buffer is not destroyed (that hangs later maps, see
+    // invalidateSoftPresent); its late settle is ignored by the epoch/seq
+    // checks in _softDisplayFinish and cannot clear the newer read's flag.
     const SOFT_HOLD_MAX_MS = 20000;
     let _softDisplaySince = 0;
     const _softNow = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
@@ -2008,7 +2010,9 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     function _softDisplayFinish(cap) {
       if (!cap) return;
       const { buf, bpr, w, h, seq, epoch, sceneGen } = cap;
-      const release = function () { _softDisplayPending = false; };
+      // Only the NEWEST read releases the gate: an abandoned one settling late
+      // must not clear the flag of the read that replaced it (#11828).
+      const release = function () { if (seq === _softBlitSeq) _softDisplayPending = false; };
       if (!_displayCtx) {
         try { buf.destroy(); } catch (_) { /* device dying */ }
         release();
@@ -3608,7 +3612,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       if (_lost) return false;
       if (_softGpu && _softDisplayPending) {
         if (_softFrameHeld()) return false;
-        _softDisplaySince = _softNow();
+        _softDisplayPending = false; _softDisplayEpoch++;   // abandon the stuck read (#11828)
       }
       try {
         // Before ANY of this frame's work: a pending capture that needs a

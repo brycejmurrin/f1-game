@@ -89,3 +89,19 @@ test("the front wing still fills the width a wing should", () => {
     `default front wing is ${(ratio * 100).toFixed(1)}% of the tyre-face ` +
     `half-width; the regulation ratio is ~89.5%`);
 });
+
+test("FRONT_TYRE_OUTER is the built front tyre's tread face, not a restated number (#11841 B2)", () => {
+  // The built front wheel's tread (the band at >= 94% of the 0.34 m radius) reaches
+  // exactly the datum. Hub nut, sidewall bulge and ink sit a few mm proud of it by
+  // design and are left out by the radius cut.
+  const d = M.Car3D.buildComplete([0.8, 0.4, 0.1], [0.1, 0.1, 0.1], { parts: {}, measure: true });
+  const w = d.parts.find((p) => p.name === "wheels"), A = M.Car3D.AXLES;
+  assert.ok(w, "no wheels section built");
+  let maxX = 0;
+  for (let i = w.from; i < w.to; i++) {
+    const x = Math.abs(d.pos[i * 3]), dy = d.pos[i * 3 + 1] - A.wheelY, dz = d.pos[i * 3 + 2] - A.frontZ;
+    if (Math.abs(dz) < 0.5 && Math.hypot(dy, dz) >= 0.34 * 0.94) maxX = Math.max(maxX, x);
+  }
+  assert.ok(Math.abs(maxX - FRONT_TYRE_OUTER) < 1e-6,
+    `built front tread face |x| ${maxX.toFixed(4)} m vs FRONT_TYRE_OUTER ${FRONT_TYRE_OUTER.toFixed(4)} m`);
+});

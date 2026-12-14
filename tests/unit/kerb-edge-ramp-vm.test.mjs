@@ -95,7 +95,7 @@ test("Zandvoort's left kerb where the road narrows: no decel step at the outer e
 });
 
 // #7643 interaction: a banked kerb strip reads as kerb out to hw + 1.9 (Tracks.onKerb), so the ramp must anchor on
-// that edge (Tracks.kerbEdge), not on the painted band's hw + 1.1 (which put the ramp under the strip). Fails on the
+// that edge (TrackMesh.kerbEdge), not on the painted band's hw + 1.1 (which put the ramp under the strip). Fails on the
 // merged tree without kerbEdge: the car stepping off the strip lands 0.8 m into the ramp, a large one-tick step.
 for (const id of ["albert_park"]) {   // one strip circuit: node-plan routes a circuit-only diff by the circuit ids a test names
   test(`${id}: no decel step at a banked kerb strip's outer edge`, async () => {
@@ -125,22 +125,22 @@ for (const id of ["albert_park"]) {   // one strip circuit: node-plan routes a c
   });
 }
 
-// Tracks.kerbEdge (#7703 prerequisite): with no def lateral band it is the 1.9 / 1.1 / hw probe chain this file pinned
+// TrackMesh.kerbEdge (#7703 prerequisite): with no def lateral band it is the 1.9 / 1.1 / hw probe chain this file pinned
 // above, anchor for anchor; a band reaching past 1.9 (run-off kerb paint, def.kerbStrips lo/hi) anchors at its own hi.
 test("kerbEdge equals the probe chain on a track with no lateral band (Suzuka, every node, both sides)", () => {
-  const Tr = g.ctx.Tracks, n = t.n;
+  const Tr = g.ctx.Tracks, KE = g.ctx.TrackMesh.kerbEdge, n = t.n;
   let checked = 0;
   for (let i = 0; i < n; i++) for (const sd of [1, -1]) for (const off of [0.3, 1.0, 1.5, 2.2, 4.0]) {
     const s = (i + 0.5) / n * t.total, kh = t.hw[i], x = sd * (kh + off);
     const old = Tr.onKerb(t, s, sd * (kh + 1.9)) ? kh + 1.9 : Tr.onKerb(t, s, sd * (kh + 1.1)) ? kh + 1.1 : 0;
-    assert.equal(Tr.kerbEdge(t, s, x), old, `node ${i} side ${sd} off ${off}`);
+    assert.equal(KE(t, s, x), old, `node ${i} side ${sd} off ${off}`);
     checked++;
   }
   assert.ok(checked > 1000);
 });
 
 test("a lateral band past 1.9 (synthetic, hw+3.7..4.7): no decel step at its outer edge, and the gap inside it is grass", () => {
-  const Tr = g.ctx.Tracks, n = t.n, B = t.kerbStripBand, St = t.kerbStripR;
+  const KE = g.ctx.TrackMesh.kerbEdge, n = t.n, B = t.kerbStripBand, St = t.kerbStripR;
   const bare = Array.from({ length: n }, (_, i) => i).find((i) => i > n / 4 &&
     [-2, -1, 0, 1, 2].every((d) => { const j = (i + d + n) % n; return !t.kerbR[j] && !St[j] && t.hw[j] === t.hw[i]; }));
   assert.ok(bare != null, "a bare stretch for the synthetic band");
@@ -148,8 +148,8 @@ test("a lateral band past 1.9 (synthetic, hw+3.7..4.7): no decel step at its out
   try {
     for (const [j] of saved) { St[j] = 1; B[4 * j + 2] = 3.7; B[4 * j + 3] = 4.7; }
     const s = (bare + 0.5) / n * t.total, hw = t.hw[bare], e = hw + 4.7;
-    assert.equal(Tr.kerbEdge(t, s, e + 0.5), e);
-    assert.equal(Tr.kerbEdge(t, s, hw + 1.0), 0, "inside the band's inner gap the ramp starts at hw");
+    assert.equal(KE(t, s, e + 0.5), e);
+    assert.equal(KE(t, s, hw + 1.0), 0, "inside the band's inner gap the ramp starts at hw");
     const on = decel(s, e - 0.02), off = decel(s, e + 0.02), gap = decel(s, hw + 2.0), road = decel(s, hw - 0.3);
     assert.ok(on.onKerb && !on.off && !off.onKerb && off.off, `the trial straddles the band's outer edge ${JSON.stringify({ on, off })}`);
     assert.ok(Math.abs(off.d - on.d) < DECEL_STEP_MAX, `band edge: decel step ${(off.d - on.d).toFixed(2)} m/s² (bound ${DECEL_STEP_MAX})`);
@@ -160,7 +160,7 @@ test("a lateral band past 1.9 (synthetic, hw+3.7..4.7): no decel step at its out
 });
 
 // #7703: real lateral bands past 1.9 (def.kerbStrips lo/hi). Monza's raised chicane blocks sit at hw+3.7..4.7, Mexico's
-// run-off kerb paint at hw+1.75..4.9: stepping off a band's outer edge must not step the decel (Tracks.kerbEdge).
+// run-off kerb paint at hw+1.75..4.9: stepping off a band's outer edge must not step the decel (TrackMesh.kerbEdge).
 for (const id of ["monza", "mexico"]) {
   test(`${id}: no decel step at a lateral kerb band's outer edge`, async () => {
     const h = await createGame({ track: id });

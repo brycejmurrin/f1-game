@@ -94,6 +94,18 @@ test("#7745: a refused grid cue is re-offered on the next tick, then not again",
   assert.equal(b.calls.length, 1, "an accepted cue is offered once per hold");
 });
 
+test("#11846 R2: the LIFT latch is the car's — a restart mid-countdown with the throttle held cues the new car", () => {
+  const { jsp, car: carA, notes } = bootJump(false);
+  jsp.tickGrid(carA);                               // held: the cue goes up, the latch is set
+  // Quit or restart before lights-out: cueUp() never runs, makeCars() builds a fresh player car.
+  const carB = { human: true, isPlayer: true, code: "PLY", penalty: 0, speed: 0 };
+  jsp.tickGrid(carB);                               // the throttle is still held into the next countdown
+  assert.deepEqual(notes, [jsp.GRID_CUE, jsp.GRID_CUE], "the new grid got no LIFT card");
+  jsp.tickGrid(carB);
+  assert.equal(notes.length, 2, "…and still once per hold on the new car");
+  assert.equal(jsp.cueUp(), true, "the new car's cue is the one reported shown");
+});
+
 // ── #6628 ────────────────────────────────────────────────────────────────────
 const SC_PILE = { total: 10, redTotal: 1, sectors: [0, 10, 0], worst: { count: 10, sector: 1, frac: 0.4 } };
 const QUIET = { total: 0, redTotal: 0, sectors: [0, 0, 0], worst: { count: 0, sector: -1, frac: 0 } };
@@ -192,6 +204,25 @@ test("#7745: a quiet card queued behind a busy one drains without voice", () => 
   assert.deepEqual(spoken, ["FIRST"]);
   ab.tick(10);   // first card ends, queue drains
   assert.deepEqual(spoken, ["FIRST"], "the queued quiet card was not spoken");
+});
+
+test("#11846 R1: a queued report pruned as stale hands its slot back through still.onDrop", () => {
+  const { ab, spoken } = bootBanner();
+  const dropped = [];
+  const live = (name) => { const s = () => true; s.onDrop = (why) => dropped.push(name + ":" + why); return s; };
+  assert.equal(ab.announce("ON SCREEN", 4, "race"), true);
+  assert.equal(ab.announce("SECOND REPORT", 4, "info", live("second")), true, "queued: told true");
+  assert.equal(ab.announce("THIRD REPORT", 4, "info", live("third")), true, "queued: told true");
+  for (let i = 0; i < 90; i++) ab.tick(0.1);       // 9 s: two cards' lives ahead of the third
+  assert.ok(dropped.includes("third:stale"), `the stale third card's onDrop never fired: ${dropped.join("|")} spoken ${spoken.join("|")}`);
+  assert.ok(!spoken.includes("THIRD REPORT"), "a stale report is still not read out");
+  // A card whose own still() turned false is the caller's verdict: no hand-back.
+  const b = bootBanner(), gone = [];
+  const no = () => false; no.onDrop = () => gone.push(1);
+  b.ab.announce("ON SCREEN", 4, "race");
+  b.ab.announce("MOOT", 2, "info", no);
+  for (let i = 0; i < 90; i++) b.ab.tick(0.1);
+  assert.deepEqual(gone, [], "still() false is not a stale drop");
 });
 
 test("#7745: a queued loud card still drains with voice", () => {

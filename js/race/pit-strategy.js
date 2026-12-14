@@ -156,9 +156,9 @@ var PitStrategy = (function () {
       const label = stops ? stops + "-STOP" : "NO STOP";
       if (next == null) return { text: "PLAN " + label + (stops ? " · DONE" : ""), state: "", stops, next: null, lapsToStop: null, code };
       const lapsToStop = next - lap;
-      const caution = G.cautionInfo ? G.cautionInfo() : null;
       let est = null;
-      if (caution && AiStrategy.cautionWindow(caution.level)) {
+      const lvl = cautionLevel(); // #11847 P1: no per-tick cautionInfo alloc; green (0) is never a window
+      if (lvl && AiStrategy.cautionWindow(lvl)) {
         // Optional synchronous HUD-tick reads; null is a computed result.
         if (readouts && readouts.player === c) {
           if (readouts.estimate === undefined) readouts.estimate = estimate(c);

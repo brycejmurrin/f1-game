@@ -4,8 +4,10 @@
  */
 "use strict";
 const CarBodyGeom = (function () {
-  // Front tyre outer face: addWheel(s*0.79, …, width 0.32); 1.90 m across, the 2026 max.
-  const FRONT_TYRE_OUTER = 0.79 + 0.32 / 2;
+  // Front wheel centre x and tyre width: car3d.js builds the front wheels from these (#11841 B2),
+  // so the outer face below is the built tread face; 1.90 m across, the 2026 max.
+  const FRONT_TYRE_X = 0.79, FRONT_TYRE_W = 0.32;
+  const FRONT_TYRE_OUTER = FRONT_TYRE_X + FRONT_TYRE_W / 2;
   // Pod exit quad; a left ring is the right one reversed (#11029).
   function podFlankQuad(len, side) { return side > 0 ? 3 : len - 5; }
 
@@ -2856,6 +2858,6 @@ const CarBodyGeom = (function () {
       buildSidepodBodywork, buildEngineCoverBodywork, addNoseSDuct, CAR_HALF, COVER_CROWN, buildExhaust, buildPodInlets, buildRearAssembly,
     };
   }
-  return { create, chineCut, FRONT_TYRE_OUTER, podFlankQuad };
+  return { create, chineCut, FRONT_TYRE_X, FRONT_TYRE_W, FRONT_TYRE_OUTER, podFlankQuad };
 })();
 Object.freeze(CarBodyGeom);

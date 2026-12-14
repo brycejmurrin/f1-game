@@ -128,11 +128,13 @@ const NetRendezvous = (function () {
 
   // Every network call funnels through here so a dead relay reads the same way
   // everywhere: a typed result, never an exception, never an indefinite hang.
-  async function call(path, opts) {
+  // `ms` caps one request below FETCH_TIMEOUT_MS: a poll never outlives its wait window (#11832 A2).
+  async function call(path, opts, ms) {
     const base = baseUrl();
     if (!base) return NO_URL();
+    const timeout = ms > 0 ? Math.min(FETCH_TIMEOUT_MS, ms) : FETCH_TIMEOUT_MS;
     try {
-      return await NetBytes.fetchBounded(base + path, Object.assign({ cache: "no-store" }, opts), FETCH_TIMEOUT_MS, async (res) => {
+      return await NetBytes.fetchBounded(base + path, Object.assign({ cache: "no-store" }, opts), timeout, async (res) => {
         const protocol = res.headers && res.headers.get("x-apex-rendezvous");
         if (res.status === 426 || (res.status === 404 && protocol !== PRIVATE_PROTOCOL)) return protocolError();
         if (res.status === 404) return ERR(NetBytes.CODE.NOT_FOUND, "Nobody is waiting on that code.");
@@ -343,12 +345,12 @@ const NetRendezvous = (function () {
     }
   }
 
-  async function httpGet(code, slot) {
+  async function httpGet(code, slot, ms) {
     if (!validLength(code, PRIVATE_CODE_LEN)) return privateCodeError();
     let room;
     try { room = await privateRoomId(code); }
     catch (e) { return ERR(NetBytes.CODE.CRYPTO, "This browser could not protect the room token. Use the invite link instead."); }
-    const got = await call(`/v3/r/${room}/${slot}`, { method: "GET" });
+    const got = await call(`/v3/r/${room}/${slot}`, { method: "GET" }, ms);
     if (!got.ok) return got;
     const payload = got.body && await openPrivate(code, slot, got.body.payload);
     if (!payload) return ERR(NetBytes.CODE.CORRUPT, "The room service returned an unreadable code. Use the invite link instead.");
@@ -429,26 +431,41 @@ const NetRendezvous = (function () {
   // WAIT_TRANSIENT_MAX of these in a row, not one.
   const TRANSIENT = new Set(["rate_limited", "relay", "timeout", "offline"]);
   const WAIT_TRANSIENT_MAX = 5;
+  // The token is a plain { cancelled } flag (lobby sets it); this is how often a wait looks at it.
+  const CANCEL_CHECK_MS = 100;
+  // Settles with `work`'s result, or with null the moment the token is cancelled or `deadline`
+  // passes: a slow GET or the poll sleep no longer holds a cancel or an expiry back (#11832 A2).
+  function untilCancelled(work, token, deadline) {
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = (v) => { if (settled) return; settled = true; clearInterval(look); clearTimeout(cap); resolve(v); };
+      const look = setInterval(() => { if (token && token.cancelled) done(null); }, CANCEL_CHECK_MS);
+      const cap = setTimeout(() => done(null), Math.max(0, deadline - Date.now()));
+      work.then(done, () => done(ERR(NetBytes.CODE.OFFLINE, "Could not reach the room service.")));
+    });
+  }
   async function waitFor(code, slot, token, onTick, timeoutMs) {
     const limit = timeoutMs > 0 ? timeoutMs : POLL_TIMEOUT_MS;
-    const started = Date.now();
+    const started = Date.now(), deadline = started + limit;
+    // Lobby codeJoin already say(why.message) on !done.ok — keep this useful.
+    // waitFor is the private-relay path (32-char tokens); do not claim "six".
+    const expired = () => ERR(NetBytes.CODE.EXPIRED,
+      "Nobody answered that code. Double-check it, or ask your friend for a fresh one.");
+    const cancelled = () => ERR(NetBytes.CODE.CANCELLED, "");
     let transient = 0;
     for (;;) {
-      if (token && token.cancelled) return ERR(NetBytes.CODE.CANCELLED, "");
-      const res = await httpGet(code, slot);
-      if (token && token.cancelled) return ERR(NetBytes.CODE.CANCELLED, "");
+      if (token && token.cancelled) return cancelled();
+      if (Date.now() >= deadline) return expired();   // no stray GET once the window is spent
+      const res = await untilCancelled(httpGet(code, slot, Math.max(1, deadline - Date.now())), token, deadline);
+      if (token && token.cancelled) return cancelled();
+      if (!res) return expired();
       if (res.ok && res.body && res.body.payload) return { ok: true, payload: res.body.payload };
       if (!res.ok && res.error !== "not_found") {
         if (!TRANSIENT.has(res.error) || ++transient >= WAIT_TRANSIENT_MAX) return res;
       } else transient = 0;
-      if (Date.now() - started > limit) {
-        // Lobby codeJoin already say(why.message) on !done.ok — keep this useful.
-        // waitFor is the private-relay path (32-char tokens); do not claim "six".
-        return ERR(NetBytes.CODE.EXPIRED,
-          "Nobody answered that code. Double-check it, or ask your friend for a fresh one.");
-      }
+      if (Date.now() >= deadline) return expired();
       if (onTick) { try { onTick(Math.round((Date.now() - started) / 1000)); } catch (e) { /* a caller bug must not stop the poll */ } }
-      await new Promise((r) => setTimeout(r, POLL_MS));
+      await untilCancelled(new Promise((r) => setTimeout(r, POLL_MS)), token, deadline);
     }
   }
 

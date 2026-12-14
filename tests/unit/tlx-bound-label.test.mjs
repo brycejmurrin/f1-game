@@ -42,7 +42,7 @@ function present({ ss, fails, withPost }) {
     sessionStorage: ss,
     localStorage: { setItem: (k, v) => { local[k] = v; }, getItem: (k) => local[k] ?? null, removeItem: (k) => { delete local[k]; } },
     Log: { warn() {} }, Date, performance: { now: () => 0 },
-    _lastFailure: null, _presentWarned: false,
+    _presentWarned: false,
     _softBlit: false, _softReadPending: false,
     // A post chain whose projection is off still takes the canvas branch, so the first paint attempt is the
     // post-only candidate and a throw there exercises the "Post-only death" rung.
@@ -57,7 +57,6 @@ function present({ ss, fails, withPost }) {
   });
   const { persist, ladder } = ladderSource();
   vm.runInContext(persist + "\n(function () {\n" + ladder + "\n}).call({});", ctx, { filename: absSrc("js/render/three/tlx.js") });
-  out.lastFailure = ctx._lastFailure;
   out.local = local;
   return out;
 }
@@ -115,7 +114,7 @@ test("#7638: a failing first rung and a recovering later rung keep the session b
     assert.equal(r.paints, c.fails + 1, c.name + ": the recovering rung painted");
     assert.deepEqual(r.drops, c.drops, c.name + ": the ladder stepped down as expected");
     assert.equal(r.refused, 0, c.name + ": a recovered rung never refuses the tab");
-    assert.ok(r.lastFailure && /refused/.test(r.lastFailure.reason), c.name + ": the failure is still recorded for __apex.diag()");
+    assert.match(r.local["apex26.gfxTlxFail"] || "", /refused/, c.name + ": the failure is recorded for renderer-boot.js and the gfx debug overlay");
     assert.ok(r.local["apex26.gfxTlxFail"], c.name + ": gfxTlxFail still names the failure");
     assert.equal(ss.store["apex26.gfxBound"], undefined, c.name + ": gfxBound is not written while three still paints");
     const rp = picker(ss);

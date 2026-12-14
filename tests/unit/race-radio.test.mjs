@@ -895,6 +895,27 @@ test("a player racing on the lead lap hears the last lap once — the engineer's
   assert.equal(r.radio.callsLastLap(), false, "chatter OFF: the FINAL LAP card is the only call, so it stays");
 });
 
+test("#11846 R1: a once line the banner prunes as stale is un-spent and said again, re-queued only once", () => {
+  const r = race({ laps: 3 });
+  const stills = new Map();
+  const base = r.G.announce;
+  r.G.announce = (msg, dur, kind, still) => { const ok = base(msg, dur, kind, still); if (ok) stills.set(msg, still); return ok; };
+  r.step(0.05, 2400);
+  const isLast = (m) => /LAST LAP|LAST ONE|ONE TO GO|ONE MORE|EVERYTHING YOU'VE GOT|HOLD .* OFF/.test(m);
+  const first = r.said.filter((s) => s.kind !== "comm" && isLast(s.msg));
+  assert.equal(first.length, 1, `the engineer's last lap: ${r.said.map((s) => s.msg).join(" | ")}`);
+  const still = stills.get(first[0].msg);
+  assert.equal(typeof still?.onDrop, "function", "the accepted line carries an onDrop");
+  still.onDrop("stale");                            // the banner pruned it unread
+  assert.ok(r.radio.debug().drops.some((d) => d.reason === "banner-stale"), "the drop is logged");
+  r.step(0.05, 20);
+  const again = r.said.filter((s) => s.kind !== "comm" && isLast(s.msg));
+  assert.equal(again.length, 2, `the once line was lost for the race: ${r.said.map((s) => s.msg).join(" | ")}`);
+  stills.get(again[1].msg).onDrop("stale");         // dropped a second time: no endless re-queue
+  r.step(0.05, 20);
+  assert.equal(r.said.filter((s) => s.kind !== "comm" && isLast(s.msg)).length, 2, "re-queued once only");
+});
+
 test('queued driving advice is discarded when a caution starts, the driver retires, or a pit stop begins', () => {
   for (const change of ['caution', 'retired', 'pit']) {
     const r = race();

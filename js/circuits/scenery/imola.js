@@ -610,43 +610,22 @@
         seat.prism(out, vadd(a.c, a.u, 4.4), [16, 2.8, 12], [0.94, 0.94, 0.92], [a.r, a.u, a.t]);
       }
 
-      along(0.95, 0.10, 18, (k) => {
-        const p = anchor(k, -1, 8);
+      // One halogen pole: steel column, lamp head, and its lampPost light registration.
+      const lamp = (k, side, dist, h) => {
+        const p = anchor(k, side, dist);
         if (onTrack(p.c[0], p.c[2], 0.5)) return;
-        addCyl(out, p.c, 0.12, 8.5, [0.58, 0.60, 0.62], 5, [p.r, p.u, p.t]);
-        const head = vadd(p.c, p.u, 8.5);
+        addCyl(out, p.c, 0.12, h, [0.58, 0.60, 0.62], 5, [p.r, p.u, p.t]);
+        const head = vadd(p.c, p.u, h);
         addBox(out, head, [0.5, 0.45, 0.5], LAMP_COL, [p.r, p.u, p.t]);
-        if (typeof lampPost === "function") lampPost({ pos: head, k, side: -1, kind: "halogen" });
-      });
+        lampPost({ pos: head, k, side, kind: "halogen" });
+      };
+      along(0.95, 0.10, 18, (k) => lamp(k, -1, 8, 8.5));
       // Pit-straight lamps continue before the 0.95–1.05 run (night frames: pit straight nearly
       // dark, survey defect 5); the engine masts take over from 0.05 (def dressingExclusions).
-      for (const [s0, span] of [[0.92, 0.03]]) {
-        along(s0, span, 24, (k) => {
-          const p = anchor(k, -1, 8);
-          if (onTrack(p.c[0], p.c[2], 0.5)) return;
-          addCyl(out, p.c, 0.12, 8.5, [0.58, 0.60, 0.62], 5, [p.r, p.u, p.t]);
-          const head = vadd(p.c, p.u, 8.5);
-          addBox(out, head, [0.5, 0.45, 0.5], LAMP_COL, [p.r, p.u, p.t]);
-          if (typeof lampPost === "function") lampPost({ pos: head, k, side: -1, kind: "halogen" });
-        });
-      }
-      along(0.30, 0.38, 20, (k) => {
-        const p = anchor(k, -1, 7);
-        if (onTrack(p.c[0], p.c[2], 0.5)) return;
-        addCyl(out, p.c, 0.12, 8.0, [0.58, 0.60, 0.62], 5, [p.r, p.u, p.t]);
-        const head = vadd(p.c, p.u, 8.0);
-        addBox(out, head, [0.5, 0.45, 0.5], LAMP_COL, [p.r, p.u, p.t]);
-        if (typeof lampPost === "function") lampPost({ pos: head, k, side: -1, kind: "halogen" });
-      });
-      along(0.84, 0.92, 22, (k) => {
-        const side = hash(k * 11) < 0.5 ? -1 : 1;
-        const p = anchor(k, side, 7);
-        if (onTrack(p.c[0], p.c[2], 0.5)) return;
-        addCyl(out, p.c, 0.12, 8.0, [0.58, 0.60, 0.62], 5, [p.r, p.u, p.t]);
-        const head = vadd(p.c, p.u, 8.0);
-        addBox(out, head, [0.5, 0.45, 0.5], LAMP_COL, [p.r, p.u, p.t]);
-        if (typeof lampPost === "function") lampPost({ pos: head, k, side, kind: "halogen" });
-      });
+      // Ends at 0.95, where the run above starts: along(s0, s1) takes an END frac, not a span.
+      along(0.92, 0.95, 24, (k) => lamp(k, -1, 8, 8.5));
+      along(0.30, 0.38, 20, (k) => lamp(k, -1, 7, 8.0));
+      along(0.84, 0.92, 22, (k) => lamp(k, hash(k * 11) < 0.5 ? -1 : 1, 7, 8.0));
 
       const CYP = [0.11, 0.28, 0.15], CYP_D = [0.08, 0.22, 0.12];
       const cyp = (k, side, dist, h, slim) =>
