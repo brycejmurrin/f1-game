@@ -511,6 +511,11 @@
       "presentation": "native",
       "preserve": "Skill description budget report: words/chars per skill, the always-on totals and headroom vs agent-config-budgets.json."
     },
+    "tools/check/skill-cmd-audit.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Skills audit: missing tools/ paths on node/bash lines and bare backticked script basenames."
+    },
     "tools/check/skill-routing-eval.py": {
       "action": "job-status",
       "presentation": "shared-levels",
