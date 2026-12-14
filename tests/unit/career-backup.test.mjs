@@ -538,6 +538,27 @@ test("older backup keeps the Grand Prix stage after a zero-point sprint", () => 
   }
 });
 
+test("a backup past its cleaned calendar cannot replace a playable season, but a finale can", () => {
+  const h = loadHarness();
+  const local = { round: 1, pts: { "haas:0": 25 }, config: { trackIds: ["t0", "t1"] } };
+  h.store.write("season", local);
+  const revision = h.store.keyRevision("season");
+  const envelope = { format: h.CareerBackup.FORMAT, slots: [], season: { ...local, round: 3 } };
+  for (const trackIds of [["t0", "t1"], ["t0", "t1", "t0"]]) {
+    envelope.season.config = { trackIds };
+    assert.equal(h.CareerBackup.preview(envelope).reason, "season-invalid");
+    assert.equal(h.CareerBackup.apply(envelope).reason, "season-invalid");
+    assert.equal(h.store.keyRevision("season"), revision);
+    assert.equal(h.SeasonCal.load().pts["haas:0"], 25);
+  }
+  envelope.season = { ...local, round: 2 };
+  assert.equal(h.CareerBackup.apply(envelope).ok, true);
+  assert.equal(h.SeasonCal.load().round, 2);
+  // An empty calendar falls back to the default schedule on load.
+  envelope.season.config = { trackIds: [] };
+  assert.equal(h.CareerBackup.preview(envelope).ok, true);
+});
+
 test("a backup season with round 250 is refused, so a local round-5 season stays", () => {
   // round>200 is season-invalid (same as recovery), not coerced to 0. Local
   // progress still stays because validate/apply refuse the whole envelope.
