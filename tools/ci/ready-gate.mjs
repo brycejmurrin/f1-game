@@ -150,37 +150,30 @@ export function mergeableProblem(state) {
   return null;
 }
 
-/** Whether the PR already carries `land` (labels as names or {name}). Pure. */
-export const hasLand = (labels) => (labels || []).some((l) => (typeof l === "string" ? l : l?.name) === "land");
-
 /** The pre-flip PR shape: open and still a draft. Pure. @returns {null | { state: "not-draft"|"closed", evidence }} */
 export function draftProblem(pull) {
   if (!pull) return null;
   if (pull.state && pull.state !== "open") return { state: "closed", evidence: `PR is ${pull.state}${pull.merged ? " (merged)" : ""}: nothing to flip` };
-  if (pull.draft === false) {
-    return { state: "not-draft", evidence: hasLand(pull.labels)
-      ? "PR is already ready for review and carries `land`: let the gate check run"
-      : "PR is already ready for review: add the `land` label and let the gate check run" };
-  }
+  if (pull.draft === false) return { state: "not-draft", evidence: "PR is already ready for review: add the `land` label and let the gate check run" };
   return null;
 }
 
 /** One clear next-step line for the agent after a --pr verdict. Pure.
- *  Draft+green → flip ready then add `land`; already ready (`not-draft`) → add `land` only (do not flip again).
- *  A PR that already carries `land` (`labels`) gets no add-land line: nothing to do on not-draft, the flip alone on passed. */
-export function nextAction(state, pr, repo = "brycejmurrin/f1-game", { labels = [] } = {}) {
+ *  Draft+green → flip ready then add `land`; already ready (`not-draft`) → add `land` only (do not flip again). */
+export function nextAction(state, pr, repo = "brycejmurrin/f1-game") {
   const n = Number(pr);
   if (!Number.isInteger(n) || n < 1) return null;
   // The gh api REST recipe (the GitHub MCP write route retired 2026-11-30, bash-guard.py): one POST per issue (several labels[] may share it), never a
   // whole-list replace, and the flip is the ccr ready_for_review endpoint (#8056 P4).
   const land = `next: gh api -X POST repos/${repo}/issues/${n}/labels -f 'labels[]=land'   (one POST per issue, several labels[] allowed; skill steward references/labels.md)`;
-  const landed = hasLand(labels);
   if (state === "passed") {
-    const flip = `next: gh api -X POST repos/${repo}/pulls/${n}/ccr/ready_for_review`;
-    return landed ? [flip] : [flip, land];
+    return [
+      `next: gh api -X POST repos/${repo}/pulls/${n}/ccr/ready_for_review`,
+      land,
+    ];
   }
   if (state === "not-draft") {
-    return landed ? null : [`${land}   (already ready: flip nothing; add land only)`];
+    return [`${land}   (already ready: flip nothing; add land only)`];
   }
   return null;
 }
@@ -519,7 +512,7 @@ export function main(argv, { request = api, resolve = resolveSha, judge = evalua
       const dp = draftProblem(resolved);
       if (dp) {
         say(`= ready-gate ${dp.state} — ${dp.evidence} sha=${resolved.sha}`);
-        for (const line of nextAction(dp.state, resolved.pr, undefined, { labels: resolved.labels }) || []) say(line);
+        for (const line of nextAction(dp.state, resolved.pr) || []) say(line);
         record(resolved.pr, resolved.sha, false, `${dp.state}: ${dp.evidence}`);
         return 1;
       }
@@ -556,7 +549,7 @@ export function main(argv, { request = api, resolve = resolveSha, judge = evalua
   const v = withMemory(withPlan(judged, resolved.body, resolved.author), resolved.files,
     { body: resolved.body || "", labels: resolved.labels || [], filesError: resolved.filesError || null });
   if (resolved.pr) record(resolved.pr, v.sha, v.code === 0, v.code === 0 ? "" : `${v.state}: ${v.evidence}`);
-  if (asJson) log(JSON.stringify({ ...v, pr: resolved.pr || null, next: resolved.pr ? nextAction(v.code === 0 ? "passed" : v.state, resolved.pr, undefined, { labels: resolved.labels }) : null }, null, 2));
+  if (asJson) log(JSON.stringify({ ...v, pr: resolved.pr || null, next: resolved.pr ? nextAction(v.code === 0 ? "passed" : v.state, resolved.pr) : null }, null, 2));
   else {
     if (resolved.pr && v.code === 0) say("note: this receipt is good for 10 min; flip ready and add `land` in one step (next: lines); if it ages out, re-run ready-gate");
     // ADVISORY, never a block: the probe merges the deploy tip and runs the ratchets (preflip-probe.mjs). The CLI
@@ -564,7 +557,7 @@ export function main(argv, { request = api, resolve = resolveSha, judge = evalua
     // import closure, so both are ROUTINE config paths (D-034).
     if (resolved.pr && advisory) say(advisory(resolved.pr, v.sha));
     // next: before the `= ready-gate` verdict so the verdict stays the final line (ready-gate.test.mjs).
-    if (resolved.pr && v.code === 0) for (const line of nextAction("passed", resolved.pr, undefined, { labels: resolved.labels }) || []) say(line);
+    if (resolved.pr && v.code === 0) for (const line of nextAction("passed", resolved.pr) || []) say(line);
     say(verdictLine(v));
   }
   return v.code;

@@ -3,8 +3,8 @@
 // Full description: Size ratchets from `tests/data/ratchets.json` plus the per-branch delta fragments in `tests/data/ratchets.d/`: `--check` (default), `--update` snaps ceilings down, `--fold` sums the fragments in, `--json`, `--base <ref>` names raises.
 //
 //   node tools/check/ratchets.mjs            # check: every metric <= its ceiling, no ceiling far above its value
-//   node tools/check/ratchets.mjs --update [--lower-only] [--preview] [--absolute]   # snap ceilings to the current values: ratchets.json on the deploy branch, a ratchets.d delta on a topic branch (after an extraction,
-//                                      #   or on a merged tree — the deploy-merge rule); --lower-only never raises; --preview prints WOULD rows, writes nothing
+//   node tools/check/ratchets.mjs --update [--absolute]   # snap ceilings to the current values: ratchets.json on the deploy branch, a ratchets.d delta on a topic branch (after an extraction,
+//                                      #   or on a merged tree — the deploy-merge rule)
 //   node tools/check/ratchets.mjs --fold     # sum tests/data/ratchets.d/*.json into ratchets.json, delete them
 //   node tools/check/ratchets.mjs --auto-raise[=N]   # the commit hook's form (bare = a flat 20; =N keeps N): on a topic branch it writes
 //                                      #   tests/data/ratchets.d/<branch>.json (a delta), never ratchets.json
