@@ -83,6 +83,6 @@ const DrivingLineOpts = (function () {
     else initUI();
   }
 
-  return { K_PALETTE, K_OPACITY, K_CUE, brakeCue, setBrakeCue, initUI };
+  return { brakeCue, setBrakeCue, initUI };
 })();
 Object.freeze(DrivingLineOpts);
