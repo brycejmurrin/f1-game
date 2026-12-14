@@ -703,9 +703,8 @@
             addCyl(stage, vadd(a.c, a.u, dy + 7.95), 0.14, 1.6, [0.55, 0.56, 0.58], 5, b);
             stage._mat = 0;
           }, { required: true });
-          // Reserve space behind the guardrail for the clubhouse.
-          if (typeof indexSolid === "function")
-            indexSolid(0.4256, 0.4436, 1, 60, 22);
+          // Reserve space behind the guardrail for the clubhouse: the
+          // indexSolid(0.4256…) keep-out registered up top.
         }
       }
       // Pine screen behind the clubhouse — past the 9 m box (+ crown).
@@ -805,8 +804,7 @@
       motorhome(K(0.518), 1, 41, 11, 7.0, 15, { wall: [0.84, 0.85, 0.86] });
       building(K(0.505), 1, 56, 18, 5.0, 12, { wall: GREY });
       building(K(0.488), 1, 57, 12, 4.2, 9, { wall: WHITE });
-      if (typeof indexSolid === "function")
-        indexSolid(0.482, 0.520, 1, 48, 22);
+      // (Keep-out: the indexSolid(0.482…) registered up top.)
       for (let i = 0; i < 14; i++) {
         const j = hash(i * 79 + 23);
         pine(K(0.480 + i * 0.0040), 1, 78 + j * 14, 15 + j * 8, pineCol(j));
@@ -911,8 +909,7 @@
         building(K(0.0406 + i * 0.0086), 1, 22 + j * 6, 12, 5.2, 11,
           { wall: j < 0.5 ? GREY : WHITE });
       }
-      if (typeof indexSolid === "function")
-        indexSolid(0.0346, 0.0826, 1, 16, 20);
+      // (Keep-out: the indexSolid(0.0346…) registered up top.)
       for (let i = 0; i < 6; i++) {
         const j = hash(i * 113 + 7);
         seatMotorhome(K(0.0426 + i * 0.0072), 1, 48, 10, 6.4 + j * 1.4, 14,
