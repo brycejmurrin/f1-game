@@ -345,18 +345,20 @@
       gantry(sl(0.004), 9, STEEL);
 
       wall(sl(0.965), sl(0.05), 1, 6, 1.1, WHITE);
-      place(K(0.99), 1, 10, [5, 2.4, 12], CONC);
+      // Pit-wall blocks, broadcast compound and start lamps: racing frame (sl), on the
+      // pit straight. Raw K(0.99)/K(0.00..0.04) landed a sector away, in the snail.
+      place(K(sl(0.99)), 1, 10, [5, 2.4, 12], CONC);
       // place() sinks every box 0.8 m, so a 0.6 m red band stands wholly
       // underground, flush with the block's faces (a same-facing coplanar
       // pair). Sized to show 0.6 m and stand proud of the
       // block: 10 cm along the road, 20 cm across it, where place()'s size-
       // hashed lateral jitter (≤ 9 cm) would otherwise eat the standoff.
       // `deeper` 0.05: otherwise both boxes' sunk undersides share one plane.
-      place(K(0.99), 1, 10, [5.4, 1.4, 12.2], RED, 0.05);
+      place(K(sl(0.99)), 1, 10, [5.4, 1.4, 12.2], RED, 0.05);
 
-      broadcastCompound(K(0.975), 1, 30, { vans: 3, dishes: 2, mastH: 10 });
+      broadcastCompound(K(sl(0.975)), 1, 30, { vans: 3, dishes: 2, mastH: 10 });
 
-      along(0.00, 0.04, 18, (k) => {
+      along(sl(0.00), sl(0.04), 18, (k) => {
         for (const side of [-1, 1]) {
           const a = anchor(k, side, 12), b = [a.r, a.u, a.t];
           addCyl(out, a.c, 0.1, 9.0, STEEL, 5, b);
