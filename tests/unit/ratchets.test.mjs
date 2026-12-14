@@ -759,3 +759,12 @@ test("#10431: the branch's own pin growth during a sync is still caught", (t) =>
   assert.deepEqual([out.ok, out.growth], [false, 2], JSON.stringify(out));
   assert.deepEqual(out.deltaFiles, [[`${SNAP_UNIT}/own.test.mjs`, 2]]);
 });
+
+test("#11486 P3: --max-raise=0 / --auto-raise=0 keep 0; a non-number falls back to 40", async () => {
+  const { raiseArg } = await import("../../tools/check/ratchets.mjs");
+  assert.equal(raiseArg("--max-raise=0"), 0);
+  assert.equal(raiseArg("--auto-raise=0"), 0);
+  assert.equal(raiseArg("--max-raise=25"), 25);
+  assert.equal(raiseArg("--max-raise=abc"), 40);
+  assert.equal(raiseArg("--max-raise="), 40);
+});

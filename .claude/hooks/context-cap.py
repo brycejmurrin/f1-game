@@ -36,6 +36,8 @@ import sys
 
 HARD_DELTA_K = 50
 REPEAT_K = 50          # past the hard cap the advisory repeats every +50k (#8021 m13a, #8075 row 10: one line was ignored)
+AUTOCOMPACT_FRAC = 224 / 300  # autocompact's low end on the 300k window (rotation.md §Threshold: 224–257k)
+COMPACT_MARGIN_K = 20         # a start+<N>k cap fires at least this far below autocompact (#11897 m3)
 TAIL = 4 << 20
 SPAWNS = ("Agent",)
 
@@ -95,6 +97,20 @@ def brief_text(path):
     return ""
 
 
+def compact_limit(env):
+    """Highest start+<N>k soft cap (k) that still fires before autocompact, or None with no known window (#11897 m3, H4:
+    start+150k sat near 255k, above autocompact near 224k, so the cap never fired). The window is
+    CLAUDE_CODE_AUTO_COMPACT_WINDOW (.claude/settings.json); autocompact fires at its low end near AUTOCOMPACT_FRAC of
+    it, and the cap sits COMPACT_MARGIN_K below that. The numbers' one home: skill dispatcher rotation.md §Threshold.
+    APEX_CTX_COMPACT_K names the autocompact point directly (tests, another window)."""
+    if (env.get("APEX_CTX_COMPACT_K") or "").isdigit():
+        return int(env["APEX_CTX_COMPACT_K"]) - COMPACT_MARGIN_K
+    w = env.get("CLAUDE_CODE_AUTO_COMPACT_WINDOW") or ""
+    if not w.isdigit() or int(w) <= 0:
+        return None
+    return round(int(w) / 1000 * AUTOCOMPACT_FRAC) - COMPACT_MARGIN_K
+
+
 def caps(root, brief, env, start=None):
     """(soft k, hard k, source) or None when the session has no cap. `start` (tokens) resolves a start+<N>k cap."""
     soft, src = None, None
@@ -110,6 +126,9 @@ def caps(root, brief, env, start=None):
                 soft, src = round(start / 1000) + n, "brief STOP AT start %dk+%dk" % (round(start / 1000), n)
             else:
                 soft, src = n, "brief STOP AT start+%dk, start unknown" % n
+            limit = compact_limit(env) if rel else None
+            if limit is not None and soft > limit:
+                soft, src = limit, src + ", clamped below autocompact"
     if soft is None:
         return None
     hard = int(env["APEX_CTX_HARD"]) if (env.get("APEX_CTX_HARD") or "").isdigit() else soft + HARD_DELTA_K

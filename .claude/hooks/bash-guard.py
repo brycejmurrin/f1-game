@@ -938,7 +938,9 @@ def rule_marker(cmd, cmds):
 
 
 # Rule 6. A CI wait is subscribe_github_ci, then the turn ends (steward host-watch.md step 3).
-POLL_MSG = "poll loop — subscribe_github_ci, say so, end the turn (steward host-watch.md step 3)"
+# #11897 m2 (H3): 6 of 10 workers polled their own backgrounded commit or floor, so the message names that wait too.
+POLL_MSG = ("poll loop — subscribe_github_ci, say so, end the turn (steward host-watch.md step 3). A background task "
+            "re-invokes you when it exits; read its output once")
 _POLL_TOOLS = ("ci-watch.mjs", "wait-for.mjs")
 
 

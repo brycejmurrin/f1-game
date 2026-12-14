@@ -442,3 +442,13 @@ test("a body with no ## Plan: ready-gate and the merge gate agree (both refuse; 
     assert.equal(ready.code === 0, gate.ok, `${author}: ready-gate code ${ready.code} vs merge-gate plan row ok=${gate.ok}`);
   }
 });
+
+test("#11486 P2: a non-finite or negative --timeout is refused with exit 1 and the usage line", () => {
+  for (const bad of [["--wait", "--timeout", "abc"], ["--wait", "--timeout", "-5"], ["--wait", "--timeout"]]) {
+    const out = [];
+    const resolve = () => { throw new Error("resolve must not run on a bad --timeout"); };
+    assert.equal(main(bad, { log: (...a) => out.push(a.join(" ")), resolve }), 1, bad.join(" "));
+    assert.match(out.join("\n"), /--timeout needs a finite, non-negative number/);
+    assert.match(out.join("\n"), /^usage: node tools\/ci\/ready-gate\.mjs/m);
+  }
+});

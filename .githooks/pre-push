@@ -52,8 +52,9 @@ while read -r lref lsha rref rsha; do
   if [ "$lsha" = "$ZERO" ]; then
     echo "pre-push: BLOCKED — deleting $rref (prune-branches.yml deletes merged branches)." >&2; rc=1; continue
   fi
-  # Warn-only (#10709 F3-7): no full tooling-fast stamp covers the pushed head. ready-gate reads the same file
-  # (tools/ci/ready-gate.mjs LOCAL_STAMP: "<sha>[ tree=<hash>]") only at the ready flip; this says so at the push.
+  # Warn-only (#10709 F3-7): no full tooling-fast stamp covers the pushed head. ready-gate decides on the draft CI
+  # run when one exists; it reads this file (tools/ci/ready-gate.mjs LOCAL_STAMP: "<sha>[ tree=<hash>]") only with
+  # no run or on an API error (#11897 m1: the old "needs one" wording sent workers into a second full floor).
   # Never changes rc. APEX_PREPUSH_STAMP=0 silences it; APEX_PREPUSH_STAMP_FILE points it elsewhere (tests).
   if [ "${APEX_PREPUSH_STAMP:-}" != 0 ]; then
     stampf="${APEX_PREPUSH_STAMP_FILE:-$(git rev-parse --show-toplevel 2>/dev/null)/artifacts/logs/tooling-fast-ready.sha}"
@@ -62,7 +63,7 @@ while read -r lref lsha rref rsha; do
     covered=0
     if [ -n "$s_tree" ]; then [ "$(git rev-parse "$lsha^{tree}" 2>/dev/null)" = "$s_tree" ] && covered=1
     elif [ -n "$s_sha" ]; then case "$lsha" in "$s_sha"*) covered=1 ;; esac; fi
-    [ "$covered" = 1 ] || echo "pre-push: notice — no tooling-fast stamp covers ${lsha:0:9} (${rref#refs/heads/}); the ready flip needs one (ready-gate). Run: node tools/ci/tooling-fast.mjs --jobs=3 --quiet --await" >&2
+    [ "$covered" = 1 ] || echo "pre-push: notice — no tooling-fast stamp covers ${lsha:0:9} (${rref#refs/heads/}). No action: ready-gate reads the draft CI run; the local stamp is only its no-CI fallback, so ship on a green draft run (skill steward §Land)." >&2
   fi
   [ "$rsha" = "$ZERO" ] && continue   # a new branch
   if [ "$rref" = "$BOT_ROLLING" ] && [ "${GITHUB_ACTIONS:-}" = "true" ]; then continue; fi
