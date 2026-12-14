@@ -14,7 +14,7 @@
 //   node tools/ui/reach-score.mjs --in X --primary settings=#pm-done        # per-run primary override
 //
 // Output (default artifacts/ui-reach/): reach.json, reach.md (one row per screen×viewport) and, with --svg,
-// svg/<screen>__<viewport>.svg overlaying ZONES on the control rects (for the design gallery).
+// svg/<screen>__<viewport>.svg overlaying ZONES on the control rects (light rows append ~light to the viewport).
 //
 // THE MODEL (ZONES below; fractions of the viewport, so it holds at any landscape phone size).
 // A landscape phone held in two hands is gripped at the short edges; each thumb pivots from a bottom side corner.
@@ -321,7 +321,7 @@ const HELP = `reach-score — offline two-thumb reach + dead-space score per men
   --out DIR          output dir (default ${DEFAULT_OUT}): reach.json, reach.md [, svg/]
   --viewport WxH     zone viewport when the input has none, and the size rows are compared to (default 844x390)
   --primary S=SEL    override the primary control for screen S (repeatable)
-  --svg              also write svg/<screen>__<viewport>.svg zone overlays
+  --svg              also write svg/<screen>__<viewport>.svg zone overlays (~light suffix on light viewports)
   --json             print reach.json to stdout
   --help
 

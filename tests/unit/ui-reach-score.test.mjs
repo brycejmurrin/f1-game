@@ -134,6 +134,14 @@ test("light and dark audit cells retain separate reach overlays at the same scal
   fs.writeFileSync(path.join(out, "audit.json"), JSON.stringify({ rows }));
   const report = R.run(["--in", out, "--out", out, "--svg"], () => {});
   assert.deepEqual(report.screens.map(r => r.viewport), ["phone@109", "phone@109~light"]);
+  const saved = JSON.parse(fs.readFileSync(path.join(out, "reach.json"), "utf8"));
+  const markdown = fs.readFileSync(path.join(out, "reach.md"), "utf8");
+  assert.deepEqual(saved.screens.map(r => r.viewport), ["phone@109", "phone@109~light"]);
+  assert.deepEqual(markdown.split("\n").filter(line => line.startsWith("| title |")).map(line => line.split("|")[2].trim()),
+    ["phone@109", "phone@109~light"]);
+  const help = spawnSync(process.execPath, [CLI, "--help"], { encoding: "utf8" });
+  assert.equal(help.stdout.split("\n").find(line => line.trimStart().startsWith("--svg")).trim(),
+    "--svg              also write svg/<screen>__<viewport>.svg zone overlays (~light suffix on light viewports)");
   const overlay = tag => fs.readFileSync(path.join(out, "svg", "title__phone@109" + tag + ".svg"), "utf8");
   assert.equal(overlay("").includes("#dark"), true);
   assert.equal(overlay("~light").includes("#light"), true);
