@@ -858,7 +858,7 @@ const RaceSettings = (function () {
           netLobby.roomChanged("race");
           return;
         }
-        if (soloGp()) store.set("raceDraft", draftOf(G.raceLaps, fullLaps(), G.raceWeather, G.raceTimeOfDay, G.raceChangeable, store.get("raceDraft", null)));
+        if (soloGp()) store.set("raceDraft", draftOf(G.raceLaps, fullLaps(), G.raceWeather, G.raceTimeOfDay, G.raceChangeable, store.get("raceDraft", DEFAULT_DRAFT)));
         if (getSteerMode() === "tilt") enableTilt();
         // Same gesture, same reason: Chromium needs user activation before
         // navigator.vibrate will fire and no longer accepts touchstart as one,
