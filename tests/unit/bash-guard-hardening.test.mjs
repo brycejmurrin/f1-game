@@ -288,7 +288,7 @@ test("5. gh api REST writes pass except the owner-impersonating ones; porcelain,
   for (const cmd of ["gh api repos/a/b/pulls/1", "gh api repos/a/b/pulls/1 --jq .head.sha", "gh api -H 'Accept: x' repos/a/b",
     "gh api -X GET search/code -f q='foo repo:a/b' --paginate", "gh api --method=GET search/issues -F q=x", "gh api -XGET repos/x -fq=1",
     "gh api --method GET search/commits -f q=x", "gh api graphql -f query='query { viewer { login } }'",
-    "gh pr", "gh pr comment --help", "gh issue", "gh run view 1 --log", "gh run list", "gh run watch 1", "gh run download 1", "gh workflow list",
+    "gh pr", "gh pr comment --help", "gh issue", "gh run view 1 --log", "gh run list", "gh run download 1", "gh workflow list",
     "gh auth status", "gh auth token", "gh search code foo", "gh --version", "gh label list", "gh repo view", "gh repo autolink list",
     "gh release view v1", "gh variable get X", "gh ruleset view 1", "curl -s https://api.github.com/repos/a/b",
     "curl -G -d q=x https://api.github.com/search/code", "curl -X POST https://example.com/x",
@@ -467,6 +467,51 @@ test("6. a long sleep and a poll loop are refused; wait and tail --pid stay", ()
     "for n in 10196 10198; do node tools/ci/ci-watch.mjs --pr $n --once 2>&1 | head -3; done",
   ]) allowed(cmd);
   refused("if true; then sleep 25; fi", POLL);
+  assert.equal(String(run("sleep 20").stderr).includes("node tools/ci/wait-for.mjs --log-matches artifacts/logs/<floor>.log '^= (tooling-fast|bg)' --timeout 9"), true);
+});
+
+test("6b. bare gh run watch and gh run view --watch are polls; one-shot gh api GETs stay", () => {
+  const one = "node tools/ci/wait-for.mjs --log-matches artifacts/logs/<floor>.log '^= (tooling-fast|bg)' --timeout 9";
+  for (const cmd of ["gh run watch 1", "gh run watch 12345", "gh run view 1 --watch", "gh run view 9 --watch --exit-status"]) {
+    const r = run(cmd);
+    assert.equal(r.status, 2, cmd + "\n" + r.stderr);
+    assert.equal(String(r.stderr).includes("poll loop — subscribe_github_ci") && String(r.stderr).includes(one), true, cmd + "\n" + r.stderr);
+  }
+  for (const cmd of ["gh run watch --help", "gh api repos/a/b/pulls/1", "gh api repos/a/b/actions/runs/1", "gh run view 1", "gh run view 1 --log", "gh run list"])
+    allowed(cmd);
+});
+
+test("5e. a label list, a same-command variable, and a cat or $(<file) body are read; event=APPROVE is not a comment", () => {
+  const dir = fs.mkdtempSync(path.join(ROOT, "artifacts", "bg-fields-"));
+  try {
+    const labels = path.join(dir, "labels.json");
+    const body = path.join(dir, "body.md");
+    const review = path.join(dir, "review.json");
+    fs.writeFileSync(labels, '["hold"]\n');
+    refused(`gh api -X POST repos/a/b/issues/1/labels --input ${labels}`, /adding hold/);
+    fs.writeFileSync(labels, '["lane:cursor"]\n');
+    allowed(`gh api -X POST repos/a/b/issues/1/labels --input ${labels}`);
+    fs.writeFileSync(labels, '{"labels":["hold"]}\n');
+    refused(`gh api -X POST repos/a/b/issues/1/labels --input ${labels}`, /adding hold/);
+    refused("HOLD=hold; gh api repos/a/b/issues/1/labels -f labels[]=$HOLD", /adding hold/);
+    refused("HOLD=hold gh api repos/a/b/issues/1/labels -f labels[]=$HOLD", /adding hold/);
+    refused('HOLD=hold; gh api repos/a/b/issues/1/labels -f "labels[]=$HOLD"', /adding hold/);
+    allowed("HOLD=lane:cursor; gh api repos/a/b/issues/1/labels -f labels[]=$HOLD");
+    allowed("HOLD=hold; gh api repos/a/b/issues/1/labels -f 'labels[]=$HOLD'");
+    fs.writeFileSync(body, "decision: ship it\n");
+    refused(`gh api repos/a/b/issues/1/comments -f body="$(cat ${body})"`, /reads as Bryce's own decision/);
+    refused(`gh api repos/a/b/issues/1/comments -f body=$(< ${body})`, /reads as Bryce's own decision/);
+    refused(`gh api repos/a/b/issues/1/comments -f body=$(<${body})`, /reads as Bryce's own decision/);
+    fs.writeFileSync(body, "CI note: green\n");
+    allowed(`gh api repos/a/b/issues/1/comments -f body="$(cat ${body})"`);
+    allowed(`gh api repos/a/b/issues/1/comments -f body=$(< ${body})`);
+    refused("gh api -X POST repos/a/b/pulls/1/reviews -f event=APPROVE -f body=LGTM", /issues\/<n>\/comments -F body=@file/);
+    refused("gh api -X POST repos/a/b/pulls/1/reviews -f event=approve", /event=APPROVE/);
+    fs.writeFileSync(review, '{"event":"APPROVE","body":"LGTM"}\n');
+    refused(`gh api -X POST repos/a/b/pulls/1/reviews --input ${review}`, /event=APPROVE/);
+    allowed("gh api -X POST repos/a/b/pulls/1/reviews -f event=COMMENT -f body='looks fine'");
+    allowed("gh api repos/a/b/pulls/1/comments -f body='a review note'");
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test("2d. no hook in .claude/hooks/ returns updatedInput: hooks allow or refuse, never change an action (#9348)", () => {

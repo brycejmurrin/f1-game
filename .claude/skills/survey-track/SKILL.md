@@ -18,7 +18,7 @@ circuits run in parallel or the diagnosis would flood this context.
 
 - Probe flags are NOT findings until confirmed off lat 0: `⚠ STEP` / `groundCliffs` at lat 0 fall
   through the ribbon to `floorY` ([loop.md](references/loop.md) §2, "Artefacts").
-- `ground-profile.mjs` (this folder), `survey-track.mjs`, `tools/shot/` commands and cloudBrowser all
+- `node .claude/skills/survey-track/ground-profile.mjs`, `node tools/track/survey-track.mjs`, `tools/shot/` commands and cloudBrowser all
   boot Chromium: PARENT only. A numerical-only output does not make a tool browser-free.
 - `scratch/` and `artifacts/` are gitignored and absent from the surveyor's worktree: pass the
   evidence packet and captures as ABSOLUTE main-checkout paths.
@@ -51,7 +51,7 @@ circuits run in parallel or the diagnosis would flood this context.
    [delegation.md](references/delegation.md), passing the packet and
    `scratch/captures/survey-track/<id>/` as absolute main-checkout paths.
    Surveyor: follow `.claude/agents/track-surveyor.md`; its steps are the contract, not restated here.
-6. Hand-back (below), then `survey-track.mjs <id> after` with the same framings, then the
+6. Hand-back (below), then `node tools/track/survey-track.mjs <id> after` with the same framings, then the
    PARENT steps 5–6 in [loop.md](references/loop.md) and shipping via **check-changes**.
 7. Update `docs/tracks/<id>.md` from the surveyor's report; publish evidence per
    [publishing.md](references/publishing.md).
@@ -61,7 +61,7 @@ circuits run in parallel or the diagnosis would flood this context.
 The surveyor's edits are on its worktree branch, not in this checkout. Its report names the branch
 and path. Per surveyor, in turn, from the parent checkout:
 `node tools/track/merge-surveyor.mjs <id> <base> <surveyor-branch>` (`<base>` = the delegation
-prompt's `Start SHA`; `--dry-run` prints the plan). It runs the scope check (`surveyor-scope.mjs`),
+prompt's `Start SHA`; `--dry-run` prints the plan). It runs the scope check (`node tools/track/surveyor-scope.mjs`),
 `git merge --no-ff`, `verify-track <id>` and `git worktree remove`, stopping at the first red. A
 scope `REJECT` lists files outside the pair plus `scratch/`/`artifacts/`: reject them and say so
 (the edit hook cannot bind the circuit id).

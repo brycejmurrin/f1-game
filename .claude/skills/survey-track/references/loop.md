@@ -49,14 +49,14 @@ probe, auto-flagged:
 - `terrainY` sliding steadily more negative with distance → the ribbon is
   **sagging** (right for a hill, wrong for a flat island level with water).
 
-**Artefacts:** `⚠ STEP` rows and `agent.mjs survey` `groundCliffs` sample at
+**Artefacts:** `⚠ STEP` rows and `node tools/shot/agent.mjs survey` `groundCliffs` sample at
 lat 0, where the raycast falls through the ribbon (starts ~10 m out) to
 `floorY`, so a flat circuit flags a cliff at every frac (estoril: all false).
 A blank first capture is the pre-present frame. Real = a `--` sandwiched at
 lat 4-24 or a >1 m step in a lateral `node tools/shot/apex-eval.mjs <id> "a.groundY(frac,lat)" --vm --raw`
 sweep (`--raw`: without it arrays print as `Array(n)`). Record artefact-vs-real per flag in the hand-back.
 
-Add fractions or a label: `survey-track.mjs <id> after 0.1,0.55,0.78`.
+Add fractions or a label: `node tools/track/survey-track.mjs <id> after 0.1,0.55,0.78`.
 `--oblique` adds a bounds-fitted topdown plus N/E/S/W high obliques
 (flag may sit anywhere; `monaco --oblique 0.1,0.5` is valid).
 Parent numbers-only probe (still boots Chromium):
@@ -84,7 +84,7 @@ node tools/track/verify-track.cjs <id>
 ```
 
 A `THROW` here strands the game on the menu. One call for every offline check:
-`node tools/track/audit-circuit.cjs <id>`. Fleet: `verify-track.cjs --all`.
+`node tools/track/audit-circuit.cjs <id>`. Fleet: `node tools/track/verify-track.cjs --all`.
 
 ### 5 · PARENT re-survey
 
@@ -111,7 +111,7 @@ confirmed defect, intended slope or probe artifact rather than forcing zero flag
 
 - Trees/lamps must never call `blockAt`/`markBarrier` — they would shrink the
   driving boundary (**scenery-dress**).
-- Probe both sides — `ground-profile.mjs` reports whichever side has rendered
+- Probe both sides — `node .claude/skills/survey-track/ground-profile.mjs` reports whichever side has rendered
   terrain; a one-sided lake means one side reads `--` legitimately.
 - Intentional visual change ≠ regression — don't chase the diff.
 - One circuit per worker, picture-driven; parent campaigns may delegate

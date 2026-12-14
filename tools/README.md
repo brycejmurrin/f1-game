@@ -291,6 +291,7 @@ Static guards over the source — a red exit here is a defect, not a report.
 | **check/shader-validate.mjs** | glslang over the GLX GLSL ES 3.00 shaders, naga (advisory) over the WGX WGSL; offline, skips LOUDLY without the binary. | renderer-debug |
 | **check/shell-ids.mjs** | Every element id the JS looks up must exist: shell, runtime-created, or reported as dynamic. `--json`. | check-changes |
 | **check/skill-budget.mjs** | Skill description budget report: words/chars per skill, the always-on totals and headroom vs agent-config-budgets.json. | agent-config |
+| **check/skill-cmd-audit.mjs** | Skills audit: missing tools/ paths on node/bash lines and bare backticked script basenames. | agent-config |
 | **check/skill-routing-eval.py** | Routes the phone.json prompts through the REAL skill set via `claude -p`; scores which skill fired (correct/wrong/none). | agent-config |
 | **check/track-oracle.mjs** | Golden track-query grid (VM): Tracks.sample/banking/onKerb/wallAt/inPitLane as raw doubles for the apex-26 port gate. | agent-view |
 | **check/tree-counts.mjs** | Counts behind the `tree` ratchets: CSS classes/spacing/colour, shell nodes, bare catches, waits, sleeps. `--offenders`. | — |

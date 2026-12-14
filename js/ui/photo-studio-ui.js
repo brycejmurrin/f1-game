@@ -1099,29 +1099,29 @@ function create(G, deps) {
     let photos; try { photos = await library("list", null, session); } catch (_) { photos = null; }
     if (!st.open || gen !== st.generation || paint !== libraryPaint) return;
     const box = E["ps-library"];
-    // DELETE repaints the list under the focused button; keepFocus lands on the
-    // same slot in the new list instead of dropping focus to <body>.
     const render = () => { box.replaceChildren(); paintPhotos(box, photos); };
     if (typeof TopModal !== "undefined" && TopModal.keepFocus) TopModal.keepFocus(box, render); else render();
   }
   function paintPhotos(box, photos) {
     E["ps-library-error"].hidden = !!photos;
     if (!photos && !session.length) return;
-    photos = photos || [];
-    photos = photos.concat(session).sort(newestPhotoFirst).slice(0, PhotoLibrary.LIMIT);
+    photos = (photos || []).concat(session).sort(newestPhotoFirst).slice(0, PhotoLibrary.LIMIT);
     if (!photos.length) { box.appendChild(mk("p", { className: "adv-help", textContent: "Capture a frame and save it here. Photos stay on this device." })); return; }
     for (const p of photos) {
-      const bg = button("MENU BACKGROUND", () => chooseBackground(p.background || p.thumb, p.aspect));
       const row = mk("div", { className: "pane" }, [mk("img", { src: p.thumb, alt: p.title || "Saved photo" }), mk("span", { textContent: p.title || "Photo" }),
         button("DOWNLOAD", async () => {
           if (downloading) return;
-          downloading = true;
-          const gen = st.generation;
-          try { await download(p.blob || await library("get", p.id), PhotoStudio.filename(p.title).replace(/\.png$/, ".jpg")); if (gen === st.generation) say("Photo download requested."); }
-          catch (e) { if (gen === st.generation) say(downloadError(e)); }
+          const gen = st.generation; downloading = true;
+          try {
+            const blob = p.blob || await library("get", p.id);
+            if (!blob && gen !== st.generation) return;
+            if (!blob) { say("This photo is no longer available."); return await paintLibrary(); }
+            await download(blob, PhotoStudio.filename(p.title).replace(/\.png$/, ".jpg"));
+            if (gen === st.generation) say("Photo download requested.");
+          } catch (e) { if (gen === st.generation) say(downloadError(e)); }
           finally { downloading = false; }
         }),
-        bg,
+        button("MENU BACKGROUND", () => chooseBackground(p.background || p.thumb, p.aspect)),
         button("DELETE", async () => {
           const gen = st.generation, i = session.findIndex((x) => x.id === p.id);
           if (i >= 0) session.splice(i, 1);
