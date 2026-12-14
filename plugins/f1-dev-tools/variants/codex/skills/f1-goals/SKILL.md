@@ -1,6 +1,6 @@
 ---
 name: f1-goals
-description: "Use when managing an explicit Apex 26 Codex Goal."
+description: "Use when managing an Apex 26 Codex Goal."
 ---
 
 # F1 Goals

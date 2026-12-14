@@ -1,6 +1,6 @@
 ---
 name: f1-dev-tools
-description: "Use when profiling Apex 26 or inspecting UI, garage, cameras and WATCH replays."
+description: "Use when profiling Apex 26 or inspecting UI, garage or replays."
 ---
 
 # F1 Dev Tools
@@ -11,7 +11,7 @@ description: "Use when profiling Apex 26 or inspecting UI, garage, cameras and W
 - [F1 PR steward](../f1-pr-steward/SKILL.md) for ownership, CI, readiness and landing of one PR.
 - [F1 orchestrator](../f1-orchestrator/SKILL.md) for LIGHT, FULL, wave coordination and parent Goals.
 
-Use F1 Cloud MCP 1.19 first. Discover tools and call `apex_status` before workspace work. Confirm checkout and occupancy. For an edited checkout verify locally against AGENTS.md. One owner runs and releases the browser. Read the setup and recovery procedure before any probe. [Choose the host](references/host.md)
+For local play or menu navigation use [Run Apex 26](../f1-run-game/SKILL.md). For hosted work use F1 Cloud MCP 1.19. Discover tools and call `apex_status` before workspace work. Confirm checkout and occupancy. For an edited checkout verify locally against AGENTS.md. One owner runs and releases the browser. Read the setup and recovery procedure before any probe. [Choose the host](references/host.md)
 
 ## Project workflows
 
@@ -19,20 +19,22 @@ Choose the narrowest match. Check the gateway revision against the intended chec
 
 | Project task | Starting tool |
 |---|---|
+| [Launch the game locally](../f1-run-game/SKILL.md) | Checkout driver or local server |
+| [Find JS definitions and callers](../f1-code-nav/SKILL.md) | `lsp_definition`, `lsp_callers` |
 | [Check changes](../f1-check-changes/SKILL.md) | `apex_verify` |
 | [Runtime hunt](../f1-runtime-hunt/SKILL.md) | `apex_profile` |
-| [Agent view](../f1-agent-view/SKILL.md) | `apex_sim_trace` |
+| [Agent view](../f1-agent-view/SKILL.md) | `apex_agent` with `vm:true` or `apex_sim_trace` |
 | [Responsive UI survey](../f1-survey-ui-matrix/SKILL.md) | `apex_ui_fit` |
 | [Renderer debug](../f1-renderer-debug/SKILL.md) | `apex_job_start` |
 | [Tune physics](../f1-tune-physics/SKILL.md) | `apex_sim_trace` |
-| [AI racecraft](../f1-ai-racecraft/SKILL.md) | `apex_agent` |
-| [Race incidents control](../f1-race-incidents-control/SKILL.md) | `apex_agent` |
+| [AI racecraft](../f1-ai-racecraft/SKILL.md) | `apex_agent` with `vm:true` for supported state queries |
+| [Race incidents control](../f1-race-incidents-control/SKILL.md) | `apex_agent` with `vm:true` for supported state queries |
 | [Multiplayer debug](../f1-multiplayer-debug/SKILL.md) | `apex_status` |
-| [Race weekend](../f1-race-weekend/SKILL.md) | `apex_agent` |
+| [Race weekend](../f1-race-weekend/SKILL.md) | `apex_agent` with `vm:true` for supported state queries |
 | [New track](../f1-new-track/SKILL.md) | `apex_graph_parity` |
 | [Scenery dress](../f1-scenery-dress/SKILL.md) | `apex_track_model_usage` |
 | [Lighting tuner](../f1-lighting-tuner/SKILL.md) | `apex_eval` |
-| [Career mode](../f1-career-mode/SKILL.md) | `apex_agent` |
+| [Career mode](../f1-career-mode/SKILL.md) | `apex_agent` with `vm:true` for supported state queries |
 | [Input controls](../f1-input-controls/SKILL.md) | `apex_eval` |
 | [Audio debug](../f1-audio-debug/SKILL.md) | `apex_status` |
 | [Asset pack](../f1-asset-pack/SKILL.md) | `apex_capture` |

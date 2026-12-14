@@ -233,6 +233,8 @@ test(".codex/hooks.json runs the plugin pull after apply_patch and shell calls",
 
 test("Codex project workflows track reviewed upstream skills and resolve from the router", () => {
   const reviewed = {
+    "run-f1-game": "df678ad6ce9e9d151fdb538697faf228de855373e07a4a44ca6577938e4bb186",
+    "code-nav": "a14c044926fb96e64455d0d74a14e2688d6f5651facd5e910f7da4d6acdca74d",
     "check-changes": "4a6af85ef52228ecc8cbb65284cdda6babf9e39e71fdebebde950363661c75cf",
     "runtime-hunt": "52ebd697ea0241ccb5c5f43a777ad6d5167d6a2ff54a1607935096bb538cad04",
     "agent-view": "9f144ed8bfdf2cfacf45a43b53a2dc7fb55871447a7b08a299c3fb1bd7fb2e35",
@@ -272,8 +274,9 @@ test("Codex project workflows track reviewed upstream skills and resolve from th
     const source = `.claude/skills/${key}/SKILL.md`;
     const actual = crypto.createHash("sha256").update(fs.readFileSync(path.join(ROOT, source))).digest("hex");
     if (digest !== actual) drift.push({ source, actual });
-    const file = path.join(out, `skills/f1-${key}/SKILL.md`);
-    assert.deepEqual(routes.get(`f1-${key}`), { file, source });
+    const name = key === "run-f1-game" ? "f1-run-game" : `f1-${key}`;
+    const file = path.join(out, "skills", name, "SKILL.md");
+    assert.deepEqual(routes.get(name), { file, source });
     const skill = fs.readFileSync(file, "utf8");
     for (const [, file] of skill.matchAll(/node (tools\/[\w./-]+\.[cm]js)/g)) {
       assert.ok(fs.existsSync(path.join(ROOT, file)), file);
@@ -347,4 +350,34 @@ test("conflicting installed manifest edits leave the source intact", () => {
   assert.equal(result.conflicts.length, 1);
   assert.deepEqual(result.writes, []);
   assert.equal(rd(root, OVERLAY, "plugin.json"), before);
+});
+
+test("the shipped local play example uses real driver flags and reaches the grid through menus", async () => {
+  const { parseFlags, expandRecipe, COMMANDS } = await import("../../.claude/skills/run-f1-game/driver-lib.mjs");
+  const skill = rd(out, "skills/f1-run-game/SKILL.md");
+  const [, driver, flags, script] = skill.match(/node (\.claude\/skills\/run-f1-game\/driver\.mjs) (.+) <<'EOF_RUN'\n([\s\S]*?)\nEOF_RUN/);
+  const options = parseFlags(flags.split(" "));
+  assert.equal(options.json, true);
+  assert.equal(options.keepGoing, false);
+  const commands = script.split("\n").flatMap(line => {
+    if (!line.startsWith("run ")) return [line];
+    const [, recipe, ...args] = line.split(" ");
+    return expandRecipe(rd(ROOT, path.dirname(driver), "recipes", recipe + ".txt"), args);
+  });
+  const verbs = commands.map(line => line.split(" ")[0]);
+  assert.deepEqual(verbs.filter(verb => !COMMANDS.includes(verb)), []);
+  assert.equal(verbs[0], "open");
+  assert.deepEqual(verbs.slice(-4), ["settle", "ss", "errors", "quit"]);
+  assert.equal(verbs.filter(v => v === "race").length, 0, "direct grid entry skips menu coverage");
+  const milestones = commands.filter((line, i) =>
+    line === "press MONZA" || line === "press TO THE GRID" || verbs[i] === "until" || verbs[i] === "sim");
+  assert.deepEqual(milestones.map(line => line.startsWith("press ") ? line : line.split(" ")[0]),
+    ["press MONZA", "press TO THE GRID", "until", "sim"]);
+});
+
+test("the shipped telemetry example explicitly selects the VM", () => {
+  const skill = rd(out, "skills/f1-agent-view/SKILL.md");
+  const request = JSON.parse(skill.split("```json\n")[1].split("```")[0]);
+  assert.equal(request.vm, true);
+  assert.equal(request.command, "world");
 });

@@ -1,6 +1,6 @@
 ---
 name: f1-ai-racecraft
-description: "Use when Apex 26 AI gets stuck in traffic or mistimes overtakes."
+description: "Use when Apex 26 AI gets stuck or overtakes poorly."
 ---
 
 # Ai racecraft

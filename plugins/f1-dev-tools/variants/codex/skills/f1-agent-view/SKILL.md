@@ -1,13 +1,17 @@
 ---
 name: f1-agent-view
-description: "Use when comparing Apex 26 lap gaps, telemetry or simulation traces."
+description: "Use when reading Apex 26 headless VM telemetry, lap gaps or traces."
 ---
 
 # Agent view
 
-Read `.claude/skills/agent-view/SKILL.md` in the checkout. Follow [host guidance](../f1-dev-tools/SKILL.md). Check `apex_status`, revision and `apex_sim_trace` support before hosted work. Keep one browser owner.
+Read `.claude/skills/agent-view/SKILL.md` in the checkout. Check `apex_status` and revision first. For telemetry use `apex_agent` with this explicit browser-free request:
 
-Start with apex_agent for current world state or node tools/shot/agent.mjs monza world --vm --detail brief. Pin circuit, seed, input and tick count.
+```json
+{"track":"monza","command":"world","detail":"brief","vm":true}
+```
+
+Omitting vm can start Chromium. Check the live schema for supported commands and confirm VM execution in the result. Locally run `node tools/shot/agent.mjs monza world --vm --detail brief`. For pixels use the [browser owner](../f1-dev-tools/references/host.md). For trace comparisons inspect `apex_sim_trace` and pin circuit, seed, input and ticks.
 
 1. Preview {"op":"record","track":"portimao","seed":42,"ticks":30} with dryRun. Record the baseline and candidate using identical recipes and separate receipts. Keep the source revision of each.
 2. Use op compare with before and after objects containing each returned path and sha256 on the same host. Report first changed tick and fields or the matched interval. Never substitute a preview for a receipt.

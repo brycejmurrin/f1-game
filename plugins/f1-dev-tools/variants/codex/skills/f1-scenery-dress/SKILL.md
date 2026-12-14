@@ -1,6 +1,6 @@
 ---
 name: f1-scenery-dress
-description: "Use when placing or fixing Apex 26 track scenery props."
+description: "Use when fixing Apex 26 track scenery props."
 ---
 
 # Scenery dress

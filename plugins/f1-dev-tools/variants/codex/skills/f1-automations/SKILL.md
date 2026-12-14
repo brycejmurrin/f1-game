@@ -1,6 +1,6 @@
 ---
 name: f1-automations
-description: "Use when scheduling Apex 26 PR or wave monitoring."
+description: "Use when scheduling Apex 26 PR checks."
 ---
 
 # F1 automations

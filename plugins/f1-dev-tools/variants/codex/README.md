@@ -86,3 +86,9 @@ The project workflow table now covers twenty checkout skills. Host selection, di
 The portable manifest uses a single starter prompt. The generated Codex manifest wraps it in an array so Plugin Eval can analyze the unmodified build. Run `plugin-eval analyze artifacts/plugins/f1-dev-tools-codex --format markdown` after building. For a directory-name check, build into a directory named `f1-dev-tools` using `--out`.
 
 The pull command accepts earlier single-string prompts and new one-element arrays. Resolve a conflict manually if the two installed manifests contain different edits to the same field or if the Codex prompt list cannot be represented as one string.
+
+## 0.6.0
+
+Use [Run Apex 26](skills/f1-run-game/SKILL.md) for a local server or an interactive menu playthrough. The driver and recipes live in the game checkout. Use [Code navigation](skills/f1-code-nav/SKILL.md) for JS definitions and callers. For a browser-free telemetry probe, [Agent view](skills/f1-agent-view/SKILL.md) now supplies a VM request. Only the browser owner may drive the game.
+
+Test local launch, VM state and hosted captures separately. The package tests expand the documented menu recipe with the actual driver parser and check that the VM example opts out of Chromium. A real menu check still needs a player-path run and its evidence.

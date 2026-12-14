@@ -1,6 +1,6 @@
 ---
 name: f1-pr-review
-description: "Use when reviewing an Apex 26 PR or diff for defects."
+description: "Use when reviewing Apex 26 pull requests for defects."
 ---
 
 # F1 PR review
