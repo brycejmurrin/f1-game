@@ -233,8 +233,8 @@ test(".codex/hooks.json runs the plugin pull after apply_patch and shell calls",
 
 test("Codex project workflows track reviewed upstream skills and resolve from the router", () => {
   const reviewed = {
-    "check-changes": "608fb094c51b7926742334a4b884a4621b3e24150c7f642f4a79835edf0c53e4",
-    "runtime-hunt": "08d2dc8535cc9db00f854de8c27df1c400b258bcea5b0850ca379d79cfcde021",
+    "check-changes": "258ed10a79fdafca678c4c0ff1923b166bbb499ff6bcb78302cf44bd0de68caf",
+    "runtime-hunt": "1f77979d82f54078a9aa1c28a07cb98c2da79573c69e5059939b3cf6e3f74339",
     "agent-view": "c35ddf633729a5fc2623e292c38e0d4ca77db93aa94eb945af2d4b99b809a5f2",
     "survey-ui-matrix": "654c0d006650f7ac5a4ff1b7799cf24654cb9fe4e4ed22250ca4cde7ad40e463",
     "renderer-debug": "c2df56cd86151691bf680f4bab6f30dc5a9cdd079f85d1d75c1df8f418c9cdc6",
@@ -251,7 +251,7 @@ test("Codex project workflows track reviewed upstream skills and resolve from th
     "audio-debug": "48be32d755e8a859402aa41a3c5e0e85f3a425711bd39fa5d7812ad7b5f1e4d1",
     "asset-pack": "72fd3d39d444680d6c0c85d9915644a19cbe2231608feeb38ae9e3a3a31c83e7",
     "data-hub": "aa086ac2d8522e49544396bb3c648dd074f1b024e457ce77d72543427ab8170c",
-    "ui-menu-a11y": "aff8bd06124c4a417e83b9aa5758af4fdb73b9a39092705b74d1982b0fddd4a9",
+    "ui-menu-a11y": "fa68ebe079121758c0a3c6843fe9830f62638d18a7c471c02701575633009e1d",
     "pwa-cache-service-worker": "fa4daebc4fcf8312cb04a23a7bd11e14dba444d57f80b8255affd0f48c996109"
   };
   const router = fs.readFileSync(path.join(out, "skills/f1-dev-tools/SKILL.md"), "utf8");

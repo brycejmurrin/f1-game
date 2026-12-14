@@ -23,7 +23,7 @@ A SESSION playbook, never a subagent: a subagent never starts a browser (AGENTS.
    the next). `--headless-game` ends with `__apex.headless(true)`, which skips `render()` and freezes the canvas
    (docs/DEBUG-HOOKS.md §headless): call `__apex.headless(false)` before any `awaitPresent`, black-frame or
    frame-budget read, or every frame reads stale.
-   Long runs go through `apex_job_start` / `apex_job_status {wait}` (rule 4), not a foreground wait.
+   Long runs go through `apex_job_start` / `apex_job_status {wait}` (rule 4; MCP `wait` is integer seconds 1–45), not a foreground wait.
 3. **Hunt** in one mode (below); each suspect gets a repro you ran, its numbers and the file:line you traced with
    `apex-lsp` (skill `code-nav`).
 4. **Verify.** Agent `finding-verifier` on every claim (≤ 15 per call). Only CONFIRMED rows rank; NEEDS-BROWSER

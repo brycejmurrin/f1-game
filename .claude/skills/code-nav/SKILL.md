@@ -59,7 +59,7 @@ long enough to page: on a short answer it repeats the text and adds artifact pat
 | its type / JSDoc | `lsp_hover {symbol}` | `… hover G.wrapS` |
 | did my edit break anything in this file | `lsp_diagnostics {file}` | `… diag js/ui/hud.js` |
 | what to re-check after a multi-file edit | `lsp_diagnostics_change {}` (plan only; `dryRun: false` runs the files it lists) | none |
-| why a script reads a global too early (load order) | `lsp_script_edges {file}` | `… edges js/ui/hud.js` |
+| why a script reads a global too early (load order) | `lsp_script_edges {file}` | `… edges js/ui/hud.js` (manifest-covered classic scripts only — not `index.html`) |
 | several lookups at once (up to the tool's item cap) | `lsp_query_batch {queries}` (each query has `id`, `tool`, and optional `args`) | none |
 
 Targets: `Name` (a global such as `GameHud`), `Head.member` (`Liveries.forTeam`),

@@ -58,7 +58,8 @@ A leak or hitch HUNT across many restarts (repeat loops, the leak bar, a `RUNTIM
 
 If this session's host catalog is empty, use `./tools/mcp/apex-tools-mcp.sh call` or the
 daemon above. Which tool owns what (apex-tools, this skill, deploy-research, playwright-official) and the MCP
-config files: `docs/AGENT-SURFACE.md`; deep playbook: `docs/research/CHROME-DEVTOOLS-MCP.md`. The deployed site is
+config files: `docs/AGENT-SURFACE.md`; deep playbook: `docs/research/CHROME-DEVTOOLS-MCP.md`. Never run
+**playwright-official** (`browser_*`) beside this Chrome. **playwright-official** and **chrome-devtools** share `apex-browser.lock` — call gateway `release_browser` before switching (measured Cursor cloud). The deployed site is
 agent **deploy-research**'s ("is it live?" is skill `check`): github.io is unreachable from a container browser
 ([web-egress.md](references/web-egress.md)).
 

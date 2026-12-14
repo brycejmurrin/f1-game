@@ -39,6 +39,8 @@ Then test shipped settings and label stress cases separately. See
 
 MCP: `apex_ui_fit` (browser, parent only; one screen × viewport, ~15 s) first for a cramped screen;
 `apex_ui_inspect` (browser, parent only) one screen's DOM; `apex_ui_diff` (tree) two inspections' before/after.
+`apex_ui_diff` takes `inspection.json` paths from `apex_ui_inspect`, not capture-tool JSON under `artifacts/agent-output/`.
+`apex_ui_inspect` exits **75** when `loadavg >= 3`; retry once when load drops.
 
 Layer gate, dialog seam, `data-esc-close` door, `MenuNav`, `SheetShape`, `AriaState`
 and `ScrollFade` (all `js/ui/<kebab>.js`): contracts in workflow steps 1-6 below.
