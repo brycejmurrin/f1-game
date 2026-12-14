@@ -34,28 +34,11 @@ const AeroDrill = (function () {
   // Rendering-only lesson cues. Use the driving-line shader so the cars and
   // cockpit occlude the lesson markings as they do any other road marking.
   function createAeroGuide(G, port) {
-    const root = document.createElement("div");
-    root.id = "learn-aero-guide";
-    root.hidden = true;
     // RETRY (#6555 A4): back to the drill's start from the card, without the pause menu (a 44 px chip).
-    const retry = document.createElement("button");
-    retry.type = "button";
-    retry.id = "learn-aero-retry";
-    retry.textContent = "RETRY";
-    retry.addEventListener("click", () => { if (port) port.retry(); });
-    const task = document.createElement("strong");
-    task.setAttribute("role", "status");
-    const readout = document.createElement("span");
+    const { root, scope, ctx, task, readout, retry, copy } = DrillCard.liveCard("aero", port);
     const demoLabel = document.createElement("span");
-    const scope = document.createElement("canvas");
-    scope.width = 280;
-    scope.height = 148;
-    scope.setAttribute("aria-hidden", "true");
-    const ctx = scope.getContext("2d");
-    const copy = document.createElement("div");
-    copy.append(task, readout, demoLabel);
-    root.append(scope, copy, retry);
-    document.body.append(root);
+    copy.append(demoLabel);
+    root.append(retry);
     const sample = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0] };
     const stride = DrivingLine.STRIDE;
     const verts = new Float32Array(640 * stride);
