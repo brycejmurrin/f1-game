@@ -14,7 +14,9 @@
 
 The whole of SKILL.md. `subscribe_pr_activity` on the PR while CI runs on your head, plus the one timer AGENTS.md
 rule 13 allows (a ≤ 50 min `send_later` backstop per push) and no other. A fired session's only input is its one-line address (`ISSUE n` / `CONTINUE PR n` /
-`DEPLOY-RED` / `TASK <slug>`); it reads the rest from GitHub.
+`DEPLOY-RED` / `TASK <slug>`); it reads the rest from GitHub. It reports and asks (§Lane 6) with one `send_message`
+to the orchestrator and never calls `AskUserQuestion` or `PushNotification`: only the orchestrator asks Bryce
+(D-076). The watch tools: [`host-watch.md`](host-watch.md) §Claude cloud.
 
 ## Cursor cloud agent (`lane:cursor`, self-contained issues only)
 
