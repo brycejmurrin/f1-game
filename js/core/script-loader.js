@@ -199,19 +199,19 @@ function sriFailureTransient(href, sri, W, deadlineMs) {
 // Group lifecycle: drain started siblings before resolving a strict failure,
 // admit successors only after success (or graceful non-strict failure), and
 // preserve the caller's partial-success set. No browser/timer effects here.
-function runLoadGraph(files, preds, pending, done, inflight, strict, loaded, opts, inject) {
+function runLoadGraph(preds, pendingFiles, done, inflight, strict, loaded, opts, inject) {
   return new Promise((finish) => {
     let failed = false;
-    const pump = () => {
+    const resume = () => {
       if (failed && strict) { if (!inflight.size) finish(false); return; }
-      if (!pending.size && !inflight.size) { finish(!failed); return; }
-      for (const src of files) {
-        if (!pending.has(src)) continue;
+      if (!pendingFiles.size && !inflight.size) { finish(!failed); return; }
+      // Set preserves roster order and deleting the current entry does not skip the next.
+      for (const src of pendingFiles) {
         if (!preds.get(src).every((p) => done.has(p))) continue;
-        pending.delete(src);
+        pendingFiles.delete(src);
         inflight.add(src);
         // A throw in UpdateCheck.prepareLazyLoad (or the Promise executor) rejects
-        // inject(); unhandled, inflight never drained and pump() never finished,
+        // inject(); unhandled, inflight never drained and resume() never finished,
         // so the caller awaited forever. Count it as a failed file instead.
         inject(src).catch((e) => {
           if (typeof Log !== "undefined") Log.warn("game", "lazy load threw: " + src + " — " + (e && e.message));
@@ -224,11 +224,11 @@ function runLoadGraph(files, preds, pending, done, inflight, strict, loaded, opt
             try { if (opts && opts.onSettled) opts.onSettled(src); } catch (_) { /* boot progress hook */ }
           }
           else { failed = true; if (!strict) done.add(src); }
-          pump();
+          resume();
         });
       }
     };
-    pump();
+    resume();
   });
 }
 
@@ -240,7 +240,7 @@ function loadBackendScripts(files, edges, opts) {
   // scope for its whole run (#7415), else an unresponsive worker cost 1500 ms per file.
   const generationScope = opts && opts.generationScope || {};
   const loaded = opts && opts.loaded;
-  const pending = new Set(files.filter((f) => !loaded || !loaded.has(f)));
+  const pendingFiles = new Set(files.filter((f) => !loaded || !loaded.has(f)));
   const done = new Set(loaded || []), inflight = new Set();
   const preds = new Map(files.map((f) => [f, []]));
   for (const [a, b] of (edges || BACKEND_EDGES)) {
@@ -329,8 +329,8 @@ function loadBackendScripts(files, edges, opts) {
   };
   // Only files that WAIT for a predecessor: the first wave is injected below at once.
   const blocked = typeof UpdateCheck !== "undefined" && UpdateCheck.blocksLazyLoad && UpdateCheck.blocksLazyLoad();
-  if (!blocked) preload([...pending].filter((f) => preds.get(f).some((p) => !done.has(p))));
-  return runLoadGraph(files, preds, pending, done, inflight, strict, loaded, opts, inject);
+  if (!blocked) preload([...pendingFiles].filter((f) => preds.get(f).some((p) => !done.has(p))));
+  return runLoadGraph(preds, pendingFiles, done, inflight, strict, loaded, opts, inject);
 }
 
 return { load: loadBackendScripts };
