@@ -359,8 +359,9 @@ test("settings.json wires the guard on Bash with onFailure block, and the deny/a
       "Bash(gh api -X PATCH repos/brycejmurrin/f1-game/issues/* -f state=closed*)",
       "Bash(gh api -X POST repos/brycejmurrin/f1-game/actions/runs/*/cancel)",
       "Bash(gh api -X POST repos/brycejmurrin/f1-game/actions/runs/*/rerun-failed-jobs)",
-      "Bash(node tools/ci/ship-pr.mjs:*)"],
-    "the narrow Bash(...) allows: the ready flip, an issue close, the orchestrator's run cancel and re-run, and ship-pr (#11897 m3)");
+      "Bash(node tools/ci/ship-pr.mjs:*)",
+      ...["gh-body", "gh-post", "orch-cycle"].map((n) => `Bash(node tools/ci/${n}.mjs:*)`)],
+    "the narrow Bash(...) allows: the ready flip, an issue close, the orchestrator's run cancel and re-run, ship-pr (#11897 m3), and the orchestrator's body, comment and cycle tools (#12086)");
   assert.ok(!s.permissions.allow.some((p) => /force-cancel/.test(p)), "force-cancel is never allowed");
   assert.equal(s.enabledPlugins, undefined, "the ten false enabledPlugins entries did nothing");
   for (const t of [...s.permissions.deny, ...s.permissions.ask]) assert.ok(!s.permissions.allow.includes(t), `${t} is both allowed and gated`);
