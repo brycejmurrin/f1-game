@@ -536,10 +536,16 @@ test("wake's live card: its own root and retry ids, not aero's, styled like the 
   for (const prop of ["min-height", "pointer-events", "flex"]) {
     assert.equal(decl(rules, listed("learn-wake-retry"), prop), decl(rules, listed("learn-aero-retry"), prop), "RETRY " + prop);
   }
-  // Every guide rule naming the Aero Lab's root names the Wake one too.
-  const ids = r => r.selector.split(/[\s,:()]+/);
-  for (const r of rules.filter(r => ids(r).includes("#learn-aero-guide"))) {
-    assert.equal(ids(r).filter(x => x === "#learn-wake-guide").length, 1, "wake beside aero in: " + r.selector);
+  // Every declaration a rule gives an Aero Lab root selector, the same selector on the Wake root gets too (same
+  // media context; it may sit in a sibling list with the same declarations).
+  const parts = r => r.selector.replace(/^:is\((.*)\)(.*)$/, (m, list, tail) => list.split(/,\s*/).map(x => x + tail).join(", ")).split(/,\s*/);
+  const ctxOf = r => r.context.join("|");
+  for (const r of rules) for (const sel of parts(r).filter(x => x.startsWith("#learn-aero-guide"))) {
+    const wake = sel.replace("#learn-aero-guide", "#learn-wake-guide");
+    for (const [prop, value] of r.decls) {
+      const got = rules.find(w => ctxOf(w) === ctxOf(r) && parts(w).includes(wake) && w.decls.get(prop) === value);
+      assert.ok(got, `${wake} gets ${prop}: ${value} as ${sel} does`);
+    }
   }
 });
 
