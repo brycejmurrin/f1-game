@@ -300,36 +300,42 @@ const MeshDetail = (function () {
     const cornerEdge = new Int32Array(N);
     const eA = new Uint32Array(N), eB = new Uint32Array(N), eFc = new Uint32Array(N);
     const eF0 = new Int32Array(N).fill(-1), eF1 = new Int32Array(N).fill(-1);
-    const bucketEdge = new Int32Array(N);
+    // hiEdge[hi]: the edge (v, hi) already met in bucket v, -1 elsewhere (reset after each bucket): O(1) per corner,
+    // not a rescan of the bucket (O(deg²) at a hub). Edge numbering is unchanged: first use in bucket order.
+    const hiEdge = new Int32Array(nV).fill(-1);
+    const eStart = new Uint32Array(nV + 1);   // edges are numbered by lower endpoint: eA = v owns [eStart[v], eStart[v+1])
     let ne = 0;
     for (let v = 0; v < nV; v++) {
+      eStart[v] = ne;
       for (let j = start[v]; j < start[v + 1]; j++) {
         const c = bucket[j];
         const a = tri[c], b = tri[c - (c % 3) + ((c % 3) + 1) % 3];
         const hi = a < b ? b : a;
-        let e = -1;
-        for (let q = start[v]; q < j; q++) {
-          const c2 = bucket[q];
-          const a2 = tri[c2], b2 = tri[c2 - (c2 % 3) + ((c2 % 3) + 1) % 3];
-          if ((a2 < b2 ? b2 : a2) === hi) { e = bucketEdge[q]; break; }
-        }
-        if (e < 0) { e = ne++; eA[e] = v; eB[e] = hi; }
-        bucketEdge[j] = e;
+        let e = hiEdge[hi];
+        if (e < 0) { e = ne++; eA[e] = v; eB[e] = hi; hiEdge[hi] = e; }
         cornerEdge[c] = e;
         const f = (c / 3) | 0;
         if (eFc[e] === 0) eF0[e] = f; else if (eFc[e] === 1) eF1[e] = f;
         eFc[e]++;
       }
+      for (let e = eStart[v]; e < ne; e++) hiEdge[eB[e]] = -1;
     }
-    return { count: ne, eA, eB, eFc, eF0, eF1, cornerEdge, start, bucket, bucketEdge, tri, nV, T };
+    eStart[nV] = ne;
+    // eByB: each lower endpoint's edges sorted by upper endpoint, so findEdge binary-searches its range
+    const eByB = new Uint32Array(ne);
+    for (let e = 0; e < ne; e++) eByB[e] = e;
+    for (let v = 0; v < nV; v++) if (eStart[v + 1] - eStart[v] > 1) eByB.subarray(eStart[v], eStart[v + 1]).sort((x, y) => eB[x] - eB[y]);
+    return { count: ne, eA, eB, eFc, eF0, eF1, cornerEdge, start, bucket, eStart, eByB, tri, nV, T };
   }
 
   function findEdge(E, a, b) {
     const lo = a < b ? a : b, hi = a < b ? b : a;
     if (lo >= E.nV) return -1;
-    for (let j = E.start[lo]; j < E.start[lo + 1]; j++) {
-      const e = E.bucketEdge[j];
-      if (E.eB[e] === hi) return e;
+    let l = E.eStart[lo], r = E.eStart[lo + 1];
+    while (l < r) {
+      const mid = (l + r) >>> 1, e = E.eByB[mid], h = E.eB[e];
+      if (h === hi) return e;
+      if (h < hi) l = mid + 1; else r = mid;
     }
     return -1;
   }
@@ -491,7 +497,7 @@ const MeshDetail = (function () {
     return { outIdx, src, wed };
   }
 
-  function creaseFlags(m, gOf, E, tg, fr, angleDeg, set, eps) {
+  function creaseFlags(m, gOf, E, fr, angleDeg, set, eps) {
     const fl = new Uint8Array(E.count);
     const cosT = Math.cos((angleDeg == null ? 40 : angleDeg) * Math.PI / 180);
     for (let e = 0; e < E.count; e++) {
@@ -515,7 +521,7 @@ const MeshDetail = (function () {
     const tg = geomTris(m.indices, geo.gOf);
     const E = buildEdges(tg, geo.nG);
     const fr = faceFrames(tg, geo.gPos);
-    const W = wedges(E, tg, creaseFlags(m, geo.gOf, E, tg, fr, o.creaseAngle, o.creases, o.eps));
+    const W = wedges(E, tg, creaseFlags(m, geo.gOf, E, fr, o.creaseAngle, o.creases, o.eps));
     const wn = wedgeNormals(tg, W, fr);
     const S = splitByWedge(m.indices, vcount(m), W);
     const n = S.src.length, P = new Float32Array(n * 3), A = newAttrs(m, n), Nn = new Float32Array(n * 3);
@@ -549,7 +555,7 @@ const MeshDetail = (function () {
     const cr = new Uint8Array(E.count);
     {
       const s = typeof spec === "number" ? null : sharpFor(m, geo.gOf, E, spec, o.eps);
-      const fl = typeof spec === "number" ? creaseFlags(m, geo.gOf, E, tg, fr, spec, null) : null;
+      const fl = typeof spec === "number" ? creaseFlags(m, geo.gOf, E, fr, spec, null) : null;
       const open = new Uint8Array(nG);
       for (let e = 0; e < E.count; e++) if (E.eFc[e] !== 2) { open[E.eA[e]] = 1; open[E.eB[e]] = 1; }
       for (let e = 0; e < E.count; e++) {
@@ -1027,13 +1033,14 @@ const MeshDetail = (function () {
     for (let i = 0; i < I.length; i++) used[I[i]] = 1;
     let unreferenced = 0;
     for (let i = 0; i < used.length; i++) if (!used[i]) unreferenced++;
-    const tg = geomTris(clean(m, geo.gOf).indices, geo.gOf);
+    const ci = clean(m, geo.gOf).indices;
+    const tg = geomTris(ci, geo.gOf);
     const E = buildEdges(tg, geo.nG);
     let b = 0, mf = 0, nmf = 0;
     for (let e = 0; e < E.count; e++) { const c = E.eFc[e]; if (c === 1) b++; else if (c === 2) mf++; else nmf++; }
     // the same count on vertex INDICES: an open index edge with a closed surface edge is a seam (or a crack in
     // an op that should have shared the vertex); 0 means index-level closed
-    const IE = buildEdges(clean(m, geo.gOf).indices, vcount(m));
+    const IE = buildEdges(ci, vcount(m));
     let ib = 0;
     for (let e = 0; e < IE.count; e++) if (IE.eFc[e] === 1) ib++;
     return { tris: T, verts: vcount(m), degenerate, unreferenced, bbox: bb, edges: E.count, boundaryEdges: b, manifoldEdges: mf, nonManifoldEdges: nmf, watertight: b === 0 && nmf === 0, openIndexEdges: ib };
