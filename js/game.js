@@ -1101,6 +1101,8 @@ function playerAnchor(c) {
   }
   return _pa;
 }
+// An angle delta in [-π, π], O(1); non-finite → 0, in range untouched (#11946 B2: a while-loop wrap hung on ±Infinity).
+function wrapPi(d) { return !Number.isFinite(d) ? 0 : Math.abs(d) > Math.PI ? d - 2 * Math.PI * Math.round(d / (2 * Math.PI)) : d; }
 // yawVis is produced in the physics step; render it interpolated like position
 // or the mesh orientation leads by one full physics step (16.7 ms) — judder
 // during yaw transients. A plain lerp is not safe here: the player branch
@@ -1111,10 +1113,7 @@ function playerAnchor(c) {
 function yawVisInterp(c) {
   const y1 = c.yawVis || 0;
   if (c.rPrevYawVis === undefined) return y1;
-  let dy = y1 - c.rPrevYawVis;
-  while (dy > Math.PI) dy -= 2 * Math.PI;
-  while (dy < -Math.PI) dy += 2 * Math.PI;
-  return c.rPrevYawVis + dy * renderAlpha;
+  return c.rPrevYawVis + wrapPi(y1 - c.rPrevYawVis) * renderAlpha;
 }
 // c.head is the player's real WORLD heading (full wrapping angle, unlike the
 // small clamped yawVis residual) — read raw by the free-world chase/onboard
@@ -1146,10 +1145,7 @@ function camPoseOf(c) {
 function headInterp(c) {
   const h1 = c.head || 0;
   if (c.rPrevHead === undefined) return h1;
-  let dh = h1 - c.rPrevHead;
-  while (dh > Math.PI) dh -= 2 * Math.PI;
-  while (dh < -Math.PI) dh += 2 * Math.PI;
-  return c.rPrevHead + dh * renderAlpha;
+  return c.rPrevHead + wrapPi(h1 - c.rPrevHead) * renderAlpha;
 }
 function basisMat(r, u, f, p, out) {
   out[0] = r[0]; out[1] = r[1]; out[2] = r[2]; out[3] = 0;
@@ -4673,7 +4669,7 @@ function update(dt) {
     const o = cars[i];
     if (o.retired) { if (o.parkedOnRoad) parked.push(o); continue; }
     if (AiDrive.slowHazard(o, vTop())) _stopped.push(o);
-    if ((o.stillT = AiDrive.stallStep(o.stillT, o.speed, dt, state === "race" && !o.finished && !o.inPit && !o.inPitLane)) >= 1.5) stillCars.push(o);
+    if ((o.stillT = AiDrive.stallStep(o.stillT, o.speed, dt, state === "race" && !o.finished && !SportingRegs.inPit(o) && !o.inPitLane)) >= 1.5) stillCars.push(o);
   }
   _windStep.st = null;   // updateCar's Wind.sync, once per step (#3109 row 9)
   if (aiLod) aiLod.step(cars, state === "race" && session === "race" && !isPractice() && !netPlay.active(), raceCtl.level, raceT, player, track ? track.total : 0);
@@ -5317,9 +5313,7 @@ function updateCar(c, dt, ranked) {
   // screen-left, nose yaws toward -x — hence the negative sign).
   let yawTarget;
   if (c.human && c.head != null) {
-    let psi = Math.atan2(smp.t[0], smp.t[2]) - c.head;   // + = nose turned right (+x)
-    while (psi > Math.PI) psi -= 2 * Math.PI;
-    while (psi < -Math.PI) psi += 2 * Math.PI;
+    const psi = wrapPi(Math.atan2(smp.t[0], smp.t[2]) - c.head);   // + = nose turned right (+x)
     // No clamp, no lag: the player's psi IS the real world heading relative to
     // the road, and it is already smooth (world-space integration). Clamping it
     // to +-0.7 rad meant the DRAWN car could never point more than 40 deg off the
