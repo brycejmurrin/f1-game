@@ -5,7 +5,7 @@
 //   node tools/ci/brief.mjs render --spec <spec.json> [--grant <words> --grant-at <time|now>] [--stop <text>] [--stop-at start+<N>k] [--report "<a> | <b>"] [--prompt-out <file>] [--attended] [--sessions <list_sessions.json>] [--no-dup] [--no-hold] [--allow-merged] [--quota=<state>] [--admit <n>]
 //   node tools/ci/brief.mjs spec --issue <n> [--batch-member mK] [--ask "<Bryce's words>" [--ask-at <time>|now]] [--state "<text>"] [--out <spec.json>]
 //   node tools/ci/brief.mjs launch --issue <n> [--batch-member mK] [--ask …] --admit <N> [--sessions <file>] [render's flags] [--account <key>]
-//   node tools/ci/brief.mjs spec --planner --issue <n> [--admit-override <words> --admit-override-at <time>] [--sessions <list_sessions.json>] [--no-dup]
+//   node tools/ci/brief.mjs spec --planner --issue <n> [--wave <k>] [--admit-override <words> --admit-override-at <time>] [--sessions <list_sessions.json>] [--no-dup]
 //   node tools/ci/brief.mjs lint <brief.txt>
 //   node tools/ci/brief.mjs lint --routine <prompt.txt>   (a routine prompt or hand-off: only scratch/ paths a tracked tool writes)
 //   node tools/ci/brief.mjs dup --issue <n> | --pr <n> | --deploy-red <run id> | --task <slug> | --sync <pr> [--sessions <list_sessions.json>] [--allow-merged]
@@ -141,9 +141,9 @@ import { ORCH_WRITES } from "./orch-restore.mjs";
 import { SYNC_VERDICTS, needsSync } from "./needs-sync.mjs";
 import { fragmentName } from "../check/ratchets.mjs";
 import { DEPLOY } from "./github-api.mjs";
-import { specFromIssue, plannerSpecFromIssue, launchTitle, PLANNER_LABELS, INTAKE_PAUSE_AT } from "./lib/brief-from-issue.mjs";
+import { specFromIssue, plannerSpecFromIssue, launchTitle, PLANNER_LABELS, INTAKE_PAUSE_AT, DUP_SEARCH_RULE } from "./lib/brief-from-issue.mjs";
 
-const USAGE = "usage: node tools/ci/brief.mjs spec --issue <n> [--batch-member mK | --planner [--admit-override <words> --admit-override-at <time>] [--sessions <file>] [--no-dup]] [--ask <words> [--ask-at <time>|now]] [--state <text>] [--out <file>] | launch --issue <n> [--batch-member mK] [--ask <words>] --admit <n> [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--account <key>] | render --spec <spec.json> [--grant <words> --grant-at <time|now>] [--stop <text>] [--stop-at start+<N>k] [--report \"<a> | <b>\"] [--attended] [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--allow-merged] [--quota=<state>] [--admit <n>] [--prompt-out <file>] [--account <key>] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | watch <pr> | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug>|--sync <pr> [--sessions <file>] [--allow-merged] | sync <pr> [--head <sha> --verdict <v> --branch <b>] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file>] [--account <key>] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--account <key>] [--json] | send <orchestrator|sentinel|shepherd|session_…> <message…> [--blocks <file>] [--account <key>] [--json]";
+const USAGE = "usage: node tools/ci/brief.mjs spec --issue <n> [--batch-member mK | --planner [--wave <k>] [--admit-override <words> --admit-override-at <time>] [--sessions <file>] [--no-dup]] [--ask <words> [--ask-at <time>|now]] [--state <text>] [--out <file>] | launch --issue <n> [--batch-member mK] [--ask <words>] --admit <n> [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--account <key>] | render --spec <spec.json> [--grant <words> --grant-at <time|now>] [--stop <text>] [--stop-at start+<N>k] [--report \"<a> | <b>\"] [--attended] [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--allow-merged] [--quota=<state>] [--admit <n>] [--prompt-out <file>] [--account <key>] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | watch <pr> | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug>|--sync <pr> [--sessions <file>] [--allow-merged] | sync <pr> [--head <sha> --verdict <v> --branch <b>] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file>] [--account <key>] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--account <key>] [--json] | send <orchestrator|sentinel|shepherd|session_…> <message…> [--blocks <file>] [--account <key>] [--json]";
 /** The Board issue: rotation records (```orchestrator blocks) are comments on it (skill handoff). */
 export const ORCH_ISSUE = 1780;
 /** Where a brief tells a worker to send its reports: a command, never a session id (#8019 A1). */
@@ -182,6 +182,8 @@ export const SENTINEL_LINE = fleetLoadLine("sentinel");
 /** Design B (Bryce 2026-12-12; orchestrator decision 03:47Z): a hunter or planner TASK loads skill `fleet` and reads
  *  its role page, keeping the survey output rule; any other read-only TASK keeps SURVEY_LINE. Pure. */
 export const SURVEY_OUTPUT = "with the output rule `.claude/skills/steward/references/labels.md` §Hunt and survey output unless this brief names another output";
+/** #11896 P1: a hunter TASK's TASK: line ends on the owner/duplicate check (the planner's is its plannerTask step 2). */
+export const isHunter = (s) => s.kind === "TASK" && String(s.role || "").toLowerCase() === "hunter";
 export const surveyLine = (s) => {
   const k = String(s.role || "").toLowerCase();
   return k === "hunter" || k === "planner" ? fleetLoadLine(k, `, ${SURVEY_OUTPUT}`) : SURVEY_LINE;
@@ -609,7 +611,7 @@ export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
     `ROLE: ${s.role}`,
     ...(s.ask ? [`ASK (Bryce's words${s.askAt ? `, ${s.askAt}` : ""}): "${s.ask}"`] : []),
     ...(s.grant ? [`ASK (Bryce's grant, ${s.grant.at}): "${s.grant.words}"`] : []),
-    `TASK: ${s.task}`,
+    `TASK: ${s.task}${isHunter(s) && !String(s.task).includes(DUP_SEARCH_RULE) ? ` Owner check: ${DUP_SEARCH_RULE}.` : ""}`,
     ...(countFirst(s) ? [countFirstLine(s)] : []),
     ...(s.kind === "CONTINUE PR" || s.kind === "SYNC" ? [`ADOPT: unless the newest adoption comment on PR #${s.number} is already yours, post exactly \`${adoptLine(s.number, "<host>:<your session id>", s.head || "<head sha7>")}\` (ADOPT_RE reads the owner right after the dash, the sha after the owner)`] : []),
     ...(s.kind === "SYNC" ? [STANDING_LINE] : []),
@@ -1134,8 +1136,10 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     return 0;
   }
   if (cmd === "spec" || cmd === "launch") {
-    const n = flag(rest, "--issue"), member = flag(rest, "--batch-member"), planner = rest.includes("--planner");
+    const n = flag(rest, "--issue"), member = flag(rest, "--batch-member"), planner = rest.includes("--planner"), wave = flag(rest, "--wave");
     if (!/^\d{1,7}$/.test(n || "") || (member != null && !/^m\d+$/.test(member)) || (planner && member != null) || (cmd === "launch" && rest.includes("--attended"))) { log(USAGE); return 2; }
+    // #11896 T3: --wave <k> (planners launched together) divides the room under the intake pause by k.
+    if (wave != null && (!planner || !/^[1-9]\d{0,2}$/.test(wave))) { log(`--wave takes the count of planners launched together (1-999) and goes with --planner\n${USAGE}`); return 2; }
     const issue = api(`issues/${n}`);
     if (issue.error) { log(`= brief cannot-judge — issue #${n}: ${issue.error}`); return 3; }
     let tip = null;
@@ -1149,7 +1153,7 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
       if (!words !== !at) { log(`--admit-override takes Bryce's words and --admit-override-at his time, both\n${USAGE}`); return 2; }
       const labels = (issue.json?.labels || []).map((l) => (typeof l === "string" ? l : l.name));
       const staging = PLANNER_LABELS.every((l) => labels.includes(l)) && issue.json?.state === "open" && !issue.json?.pull_request;
-      r = plannerSpecFromIssue(issue.json, { openBatches: staging ? openBatchCount({ api }) : null, admitOverride: words ? { words, at } : undefined, ask: flag(rest, "--ask"), askAt, tip: tipArg });
+      r = plannerSpecFromIssue(issue.json, { openBatches: staging ? openBatchCount({ api }) : null, wave: wave == null ? 1 : Number(wave), admitOverride: words ? { words, at } : undefined, ask: flag(rest, "--ask"), askAt, tip: tipArg });
     } else {
       r = specFromIssue(issue.json, { member, ask: flag(rest, "--ask"), askAt, skills: skillNames(), state: flag(rest, "--state"), tip: tipArg });
       if (r.error && /planner shape is missing/.test(r.error) && PLANNER_LABELS.every((l) => (issue.json?.labels || []).some((x) => (x.name || x) === l)))
