@@ -195,8 +195,61 @@ test("XrInput.inject reuses one scratch sample across frames, fields updated (#1
   assert.equal(calls[1].snap.thr, 0);
   assert.equal(calls[1].snap.brk, 0.7);
   assert.equal(calls[1].snap.held, 1);
-  assert.equal(Object.hasOwn(calls[1].snap, "steer"), false, "no stick this frame: no stale steer");
+  assert.equal(calls[1].snap.steer, null, "no stick this frame: no stale steer");
   assert.equal(calls[1].snap.source, "xr");
+});
+
+// #11790 B1: the scratch sample keeps a stable shape (steer nulled, never deleted,
+// so it never drops into dictionary mode), and real Input.remoteSample steers
+// exactly as it did when a pedals-only frame carried no steer key at all.
+function bootXrInput() {
+  const clock = { t: 100 };
+  const el = () => ({ addEventListener() {}, removeEventListener() {}, style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, setAttribute() {}, getAttribute: () => null, removeAttribute() {}, children: [], getBoundingClientRect: () => ({ left: 0, top: 0, width: 300, height: 300 }), setPointerCapture() {}, releasePointerCapture() {}, hasPointerCapture: () => false });
+  const sb = { console, Math, Object, Array, Number, isFinite, JSON, Map, Set, Date, Float32Array,
+    performance: { now: () => clock.t }, navigator: { getGamepads: () => [] }, screen: {},
+    addEventListener() {}, removeEventListener() {}, dispatchEvent() {}, setTimeout: () => 0, clearTimeout() {},
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+    document: { addEventListener() {}, removeEventListener() {}, getElementById: el, querySelector: el, querySelectorAll: () => [], hidden: false, body: el() } };
+  sb.window = sb;
+  const ctx = vm.createContext(sb);
+  seedLog(ctx);
+  for (const f of ["js/core/mat4.js", "js/input/tilt-roll.js", "js/input/bindings.js", "js/input/pad-menu.js", "js/input/haptics.js", "js/input/pedal-travel.js", "js/input/hold-buttons.js", "js/input/input.js", "js/xr/xr-rig.js", "js/xr/xr-input.js"])
+    vm.runInContext(read(f).replace(/^const\b/gm, "var"), ctx, { filename: absSrc(f) });
+  const Input = vm.runInContext("Input", ctx);
+  Input.init(el());
+  return { Input, XrInput: vm.runInContext("XrInput", ctx), tick: () => { clock.t += 17; } };
+}
+
+test("XrInput.inject: a pedals-only frame then a roll frame keeps one shape and steers as before (#11790 B1)", () => {
+  const xr = bootXrInput(), ref = bootXrInput();
+  const seen = [];
+  const realSample = xr.Input.remoteSample;
+  const spy = { remoteSample: (s) => { seen.push({ obj: s, keys: Object.keys(s) }); return realSample(s); }, remoteEvent() {}, remoteLost() {} };
+  const frames = [
+    { roll: null, thr: 0.6, brk: 0, held: 0 },   // pedals-only pad: no stick
+    { roll: -0.7, thr: 0.3, brk: 0, held: 0 },   // a stick arrives
+    { roll: null, thr: 0, brk: 0.4, held: 0 },   // and goes again
+  ];
+  const steers = [];
+  for (const f of frames) {
+    xr.tick(); ref.tick();
+    xr.XrInput.inject(spy, { driving: true, sample: f, events: [] });
+    // The old wire: a pedals-only frame carried no steer key at all.
+    const old = { source: "xr", thr: f.thr, brk: f.brk, held: f.held };
+    if (typeof f.roll === "number") old.steer = f.roll;
+    ref.Input.remoteSample(old);
+    const got = xr.Input.steer(0.016);
+    steers.push(got);
+    assert.equal(got, ref.Input.steer(0.016), "steer matches the keyless sample (roll " + f.roll + ")");
+    assert.equal(xr.Input.throttleLevel(), ref.Input.throttleLevel());
+    assert.equal(xr.Input.brakeLevel(), ref.Input.brakeLevel());
+  }
+  assert.equal(steers[0], 0, "a pedals-only frame never steers");
+  assert.ok(steers[1] < 0, "the roll frame steers left (" + steers[1] + ")");
+  assert.equal(seen.length, 3);
+  assert.ok(seen.every((c) => c.obj === seen[0].obj), "one reused object");
+  for (const c of seen) assert.deepEqual(c.keys, ["source", "thr", "brk", "held", "steer"], "steer is never deleted: the shape is stable");
+  assert.equal(seen[0].obj.steer, null);
 });
 
 test("XrSession.sessionInit never lists webgpu while the attach is WebGL-only; featureGranted reads enabledFeatures", () => {
@@ -354,7 +407,7 @@ function xrUiOn({ ua, xr = null, presenting = false } = {}) {
   });
   loadDom(ctx);   // Dom.paintPressed (#9652): dom.js loads long before this module
   vm.runInContext(read("js/xr/xr-ui.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/xr/xr-ui.js") });
-  ctx.XrUi.show(true);
+  ctx.XrUi._test.show(true);
   return button;
 }
 
@@ -444,6 +497,15 @@ test("CamModes.setCamMode({persist:false}) skips store.write", () => {
   assert.deepEqual(writes, [["camMode", 1], ["camChasePreset", "far"]]);
 });
 
+test("XrUi runtime surface is mount alone; test-only members sit under _test (#11790 B3)", () => {
+  const ctx = vm.createContext({ document: { body: { appendChild(n) { return n; } } }, setTimeout: () => 1, clearTimeout() {} });
+  loadDom(ctx);
+  vm.runInContext(read("js/xr/xr-ui.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/xr/xr-ui.js") });
+  assert.deepEqual(Object.keys(ctx.XrUi).sort(), ["_test", "mount"]);
+  assert.deepEqual(Object.keys(ctx.XrUi._test).sort(), ["ensureButton", "flashMessage", "onClick", "show", "syncLabel", "unmount"]);
+  assert.ok(Object.isFrozen(ctx.XrUi) && Object.isFrozen(ctx.XrUi._test));
+});
+
 test("XrUi.mount creates hidden #xr-enter until capability probe says yes", () => {
   // Minimal DOM so ensureButton can append without a real browser.
   const kids = [];
@@ -496,11 +558,11 @@ test("XrUi.mount creates hidden #xr-enter until capability probe says yes", () =
   assert.equal(kids[1].role, "status");
   assert.equal(btnStore.attrs["aria-describedby"], kids[1].id);
   assert.equal(btnStore.hidden, true);
-  ctx.XrUi.show(true);
+  ctx.XrUi._test.show(true);
   assert.equal(btnStore.hidden, false);
   assert.match(btnStore.text, /ENTER VR/i);
   ctx.setTimeout = () => 1; ctx.clearTimeout = () => {};
-  ctx.XrUi.flashMessage("Headset unavailable");
+  ctx.XrUi._test.flashMessage("Headset unavailable");
   assert.equal(kids[1].textContent, "Headset unavailable");
   assert.equal(btnStore.attrs["aria-label"], "Headset unavailable");
   ctx.XrUi._test.unmount();
@@ -1080,7 +1142,7 @@ test("fresh lazy XR boot publishes capability to settings and the next boot", as
   for (let i = 0; i < 12; i++) await Promise.resolve();
   assert.equal(ctx.XrSession.isSupported(), true);
   assert.equal(ctx.XrUi._test.ensureButton().hidden, false);
-  assert.equal(ctx.XROpts.capsVr(), true, "VR settings see the fresh headset capability");
+  assert.equal(ctx.XROpts._test.capsVr(), true, "VR settings see the fresh headset capability");
   assert.equal(values.get("apex26.xrCaps"), "1", "next boot receives the positive capability");
 });
 
@@ -1147,7 +1209,7 @@ test("a later boot with a stored positive answer shows ENTER VR with zero isSess
   await settle();
   assert.equal(ctx.XrSession.isSupported(), true);
   assert.equal(ctx.XrUi._test.ensureButton().hidden, false, "ENTER VR still appears");
-  assert.equal(ctx.XROpts.capsVr(), true);
+  assert.equal(ctx.XROpts._test.capsVr(), true);
   assert.equal(probed, 0, "boot never asks navigator.xr once the answer is stored");
 });
 
@@ -1187,13 +1249,13 @@ test("XrBoot.recheck (SETTINGS) re-asks the headset and rewrites the stored answ
   assert.equal(values.get("apex26.xrCaps"), "1");
   assert.equal(ctx.XrSession.isSupported(), true);
   assert.equal(ctx.XrUi._test.ensureButton().hidden, false);
-  assert.equal(ctx.XROpts.capsVr(), true);
+  assert.equal(ctx.XROpts._test.capsVr(), true);
   answer = false;
   assert.equal(await ctx.XrBoot.recheck(), false);
   assert.equal(values.get("apex26.xrCaps"), "0");
   assert.equal(ctx.XrSession.isSupported(), false);
   assert.equal(ctx.XrUi._test.ensureButton().hidden, true, "the button hides again");
-  assert.equal(ctx.XROpts.capsVr(), false);
+  assert.equal(ctx.XROpts._test.capsVr(), false);
 });
 
 test("a first visit asks navigator.xr exactly once (boot probe, ApexXR, ENTER VR share the stored answer)", async () => {
@@ -1370,7 +1432,8 @@ test("XR driving source choice preserves phone ownership and absent sticks do no
   assert.equal(owner, null, "disconnect releases our previous held pedals");
   const noStick = { handedness: "right", gamepad: { axes: [], buttons: [{ value: .5 }] } };
   XrInput.inject(input, XrInput.mapFrame([noStick]));
-  assert.equal(latest.thr, .5); assert.equal(Object.hasOwn(latest, "steer"), false);
+  assert.equal(latest.thr, .5);
+  assert.equal(latest.steer, null, "no stick: steer is null, which remoteSample reads as no stick (#11790 B1)");
   assert.equal(Object.hasOwn(latest, "roll"), false, "pedals-only never enters tilt either");
 });
 
@@ -1446,18 +1509,18 @@ test("XrUi.flashMessage disables the button for 3.5 s then restores the label; o
   ctx.XrBoot = { ensureXrBackend: () => ({ ok: false, message: "VR needs WebGL2 (allow site storage)" }) };
   loadDom(ctx);   // Dom.paintPressed (#9652): dom.js loads long before this module
   vm.runInContext(read("js/xr/xr-ui.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/xr/xr-ui.js") });
-  await ctx.XrUi.onClick({ preventDefault() {}, stopPropagation() {} });
+  await ctx.XrUi._test.onClick({ preventDefault() {}, stopPropagation() {} });
   assert.equal(el.textContent, "VR needs WebGL2 (allow site storage)");
   assert.equal(el.disabled, true);
   assert.equal(timers.at(-1)[1], 3500);
   assert.equal(starts, 0, "a refused gate must not start XR");
-  await ctx.XrUi.onClick();   // disabled button swallows the click
+  await ctx.XrUi._test.onClick();   // disabled button swallows the click
   assert.equal(starts, 0);
   timers.at(-1)[0]();
   assert.equal(el.disabled, false, "re-enabled after the flash");
   assert.match(el.textContent, /ENTER VR/i, "label restored");
   ctx.XrBoot = { ensureXrBackend: () => ({ ok: false, reloading: true }) };
-  await ctx.XrUi.onClick();
+  await ctx.XrUi._test.onClick();
   assert.equal(el.textContent, "SWITCHING…");
 });
 

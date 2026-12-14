@@ -487,10 +487,8 @@ const XrSession = (function () {
       try { s.cancelAnimationFrame(_xrRequest); } catch (_) { /* already ended */ }
       _xrRequest = null;
     }
-    if (s) {
-      try { s.removeEventListener("end", onSessionEnd); } catch (_) { /* */ }
-      try { s.removeEventListener("visibilitychange", onVisibility); } catch (_) { /* */ }
-    }
+    try { s.removeEventListener("end", onSessionEnd); } catch (_) { /* */ }
+    try { s.removeEventListener("visibilitychange", onVisibility); } catch (_) { /* */ }
     if (_baseRefSpace && _baseRefSpace.removeEventListener) {
       try { _baseRefSpace.removeEventListener("reset", onReferenceReset); } catch (_) { /* ended space */ }
     }

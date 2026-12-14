@@ -115,7 +115,9 @@ const XrInput = (function () {
   /** Apply a mapFrame result to Input (remoteSample / remoteEvent). The stick
    *  goes in as `steer`, an analog command: dressed as a roll (steerToTilt) it
    *  rode the phone's One-Euro filter, tilt slew and lamp-1 recalibration. */
-  const _inject = { source: "xr", thr: 0, brk: 0, held: 0 };
+  // `steer` is declared up front and nulled, never deleted: a delete would drop
+  // this per-frame object into dictionary mode for the session (#11790 B1).
+  const _inject = { source: "xr", thr: 0, brk: 0, held: 0, steer: null };
   function inject(input, mapped) {
     if (!input || !mapped) return false;
     const s = mapped.sample;
@@ -126,9 +128,9 @@ const XrInput = (function () {
     } else {
       // Reused: remoteSample only reads fields (it keeps s.camera, never on XR).
       _inject.thr = s.thr; _inject.brk = s.brk; _inject.held = s.held | 0;
-      // No stick: no steer key (a pedals-only pad never steers).
-      if (typeof s.roll === "number") _inject.steer = s.roll;
-      else delete _inject.steer;
+      // No stick: steer null (a pedals-only pad never steers; remoteSample
+      // reads only a number as a stick).
+      _inject.steer = typeof s.roll === "number" ? s.roll : null;
       input.remoteSample(_inject);
     }
     const ev = mapped.events || [];

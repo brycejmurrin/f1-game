@@ -72,7 +72,7 @@ test('armed retained-capability ENTER uses the reversible pin instead of a reloa
     setTimeout: () => 1, clearTimeout() {},
   });
   vm.runInContext(read('js/xr/xr-ui.js').replace(/^const\b/gm, 'var'), ctx, { filename: absSrc("js/xr/xr-ui.js") });
-  await ctx.XrUi.onClick();
+  await ctx.XrUi._test.onClick();
   assert.equal(h.reloads(), 1);
   assert.equal(starts, 0);
   assert.equal(store.get('apex26.gfxBackend'), 'three');

@@ -95,10 +95,10 @@ test("X5: a second tap before requestSession resolves ends with no session", asy
   const session = fakeSession();
   let resolve;
   const ctx = boot({ requestSession: () => new Promise((r) => { resolve = r; }), withUi: true });
-  const first = ctx.XrUi.onClick();
+  const first = ctx.XrUi._test.onClick();
   await new Promise((r) => setTimeout(r, 0));
   assert.equal(ctx.XrSession.isStarting(), true, "requestSession is pending");
-  await ctx.XrUi.onClick();  // the cancel tap
+  await ctx.XrUi._test.onClick();  // the cancel tap
   assert.equal(ctx.XrSession.isStarting(), false, "the pending start is dropped");
   resolve(session);
   await first;
@@ -113,10 +113,10 @@ test("X5: tap, cancel, re-tap while the first request hangs: no error flash, the
   const resolvers = [];
   const ctx = boot({ requestSession: () => new Promise((r) => resolvers.push(r)), withUi: true });
   const tick = () => new Promise((r) => setTimeout(r, 0));
-  const first = ctx.XrUi.onClick();
+  const first = ctx.XrUi._test.onClick();
   await tick();
-  await ctx.XrUi.onClick();          // cancel
-  const third = ctx.XrUi.onClick();  // enter again
+  await ctx.XrUi._test.onClick();          // cancel
+  const third = ctx.XrUi._test.onClick();  // enter again
   await tick();
   assert.equal(resolvers.length, 2, "two requestSession calls");
   resolvers[0](late);

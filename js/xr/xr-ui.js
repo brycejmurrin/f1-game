@@ -170,10 +170,11 @@ const XrUi = (function () {
     _enterPrompt = false;
   }
 
+  // Runtime surface: mount (XrBoot). The rest is reached only by unit tests,
+  // so it lives under _test (#11790 B3; the key set is pinned in xr-phase0).
   return {
-    mount, show, syncLabel, onClick, flashMessage,
-    // Test-only readers (unit tests); no runtime caller.
-    _test: Object.freeze({ unmount, ensureButton }),
+    mount,
+    _test: Object.freeze({ unmount, ensureButton, show, syncLabel, onClick, flashMessage }),
   };
 })();
 Object.freeze(XrUi);
