@@ -44,17 +44,23 @@ const DataTelemetryContext = (function () {
       lapValidity: "Not certified: timing consistency and messages do not validate lateral position or clean running." };
   }
   function traffic(tel, data, start, end) {
-    const groups = {};
-    for (const r of ordered(data)) {
+    // The all-driver location feed can contain thousands of ISO timestamps.
+    // Parse each once before sorting, and keep feed order for equal times.
+    const points = [], groups = {};
+    for (const r of rows(data)) {
+      const date = at(r);
+      if (!Number.isFinite(date)) continue;
       const id = number(r.driver_number), x = number(r.x), y = number(r.y);
       if (id === null || x === null || y === null || (x === 0 && y === 0)) continue;
-      (groups[id] || (groups[id] = [])).push({ date: at(r), x, y });
+      points.push({ id, date, x, y });
     }
-    const own = groups[tel.d.num] || [], observations = [];
+    points.sort((a, b) => a.date - b.date);
+    for (const p of points) (groups[p.id] ||= []).push(p);
+    const own = groups[tel.d.num] || [], observations = [], drivers = Object.keys(groups);
     for (const a of own) {
       if (a.date < start || a.date > end) continue;
       let best = null;
-      for (const id of Object.keys(groups)) {
+      for (const id of drivers) {
         if (+id === tel.d.num) continue;
         const b = groups[id], lo = DataTelemetryModel.bracket(0, b.length, (m) => b[m].date < a.date);
         const near = [b[lo - 1], b[lo]].filter(Boolean).sort((u, v) => Math.abs(u.date - a.date) - Math.abs(v.date - a.date))[0];
