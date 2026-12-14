@@ -265,19 +265,23 @@
     body[data-shape="wide"]:not([hidden]) #overlay #menu-brand {
       --brand-fs-floor: calc(12px / var(--tl-title-size, 1) / var(--tf, 1));
     }
-    /* The caption's percentage limit needs a bounded flex parent, or its
-       max-content width extends under the first column of buttons. */
-    body[data-shape="wide"] #overlay #menu-meta {
-      max-width: min(100%, calc(30vw / var(--tl-title-size, 1) / var(--tf, 1)));
-    }
-    /* The car occupies the bottom 16% of its box width. Leave room for the
-       wrapped caption when Safari's bars reduce the available height. */
-    body[data-shape="wide"] #overlay #title-car {
-      --home-art-width: clamp(40vw, calc((100dvh - 228px) * 6), 100vw);
-      max-width: var(--home-art-width);
-      /* The drawing sits on the left of its canvas. Move it under the
-         brand as the canvas shrinks, keeping the saved translation. */
-      left: calc((100vw - var(--home-art-width)) * .4);
+    /* Phones only (touch, or under the 1000px desktop Home grid in css/menu-destinations.css): a short desktop
+       window such as 1280x500 keeps its own caption and car. */
+    @media (pointer: coarse), (max-width: 999px) {
+      /* The caption's percentage limit needs a bounded flex parent, or its
+         max-content width extends under the first column of buttons. */
+      body[data-shape="wide"] #overlay #menu-meta {
+        max-width: min(100%, calc(30vw / var(--tl-title-size, 1) / var(--tf, 1)));
+      }
+      /* The car occupies the bottom 16% of its box width. Leave room for the
+         wrapped caption when Safari's bars reduce the available height. */
+      body[data-shape="wide"] #overlay #title-car {
+        --home-art-width: clamp(40vw, calc((100dvh - 228px) * 6), 100vw);
+        max-width: var(--home-art-width);
+        /* The drawing sits on the left of its canvas. Move it under the
+           brand as the canvas shrinks, keeping the saved translation. */
+        left: calc((100vw - var(--home-art-width)) * .4);
+      }
     }
     body[data-shape="wide"]:not([hidden]) #overlay #menu-brand #disclaimer {
       font-size: max(calc(var(--fs-micro) * .52 * var(--ui-compact-brand-text, 1)), var(--brand-fs-floor));
