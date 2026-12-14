@@ -432,6 +432,18 @@ test("race RESULTS shows host-corrected elapsed and same-lap gaps only when fiel
   }
 });
 
+test("opening standings explain when points appear and keep the live round visible", () => {
+  const { cars } = tiedSeason();
+  const season = { round: 0, pts: {}, teamPts: {} };
+  const h = bootResults({ season, cars, state: "race" });
+  h.api.buildStandings();
+  const body = h.dom.byId("standings-body");
+  assert.equal(h.dom.byId("standings-title").textContent, "CHAMPIONSHIP STANDINGS");
+  assert.equal(body.children.length, 2, "only the explanation and the round, no empty rankings or share chip");
+  assert.equal(body.children[0].textContent, "Standings will appear after the first sprint or Grand Prix.");
+  assert.equal(body.children[1].textContent.split(" — ")[0], "IN PROGRESS: ROUND 1");
+});
+
 test("STANDINGS title says which half of a sprint weekend it stands on, and the pause menu's NEXT line is the race in progress", () => {
   const { season, cars } = tiedSeason();
   // Sprint format on, and the sprint of round 3 has scored: season-cal leaves

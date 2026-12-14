@@ -570,6 +570,13 @@
    is nothing left to be scoped away from.) */
 #cs-options > .sel-label:not(:first-child) { margin-top: calc(var(--gap) * 0.6); }
 #cs-options > .sel-edit-row { margin-top: calc(var(--gap) * 0.4); }
+/* Team choices, inspection and paint controls share a desktop target size. */
+@media (pointer: fine) {
+  #cs-inner #cs-options :is(.sel-chip, .sel-edit),
+  #cs-inner #cs-options.cs-liv-grid :is(input[type="search"], summary) {
+    min-height: max(44px, var(--tap));
+  }
+}
 /* UI Fit (layout-audit ios-iphone-landscape-safari@100): SAVE / LOAD / RESET
    GARAGE FILE are plain <button>s in #cs-garage-file (no .sel-edit), so the
    components.css tap / chip floors never reach them — painted h=46 against
@@ -904,6 +911,17 @@
 /* Touch keeps the icons visible — no hover to reveal them. */
 body:not(.desktop) #cs-options.cs-liv-grid .cs-liv-edit { opacity: 0.95; }
 
+/* Custom paints need room for both MINE and the finish. Keep the pencil
+   beside the swatch so editing cannot intercept the centre of Select. */
+#cs-options.cs-liv-grid .cs-liv-row:has(> .cs-liv-custom) {
+  grid-column: 1 / -1; flex-flow: row wrap; gap: calc(var(--gap) * 0.5);
+}
+#cs-options.cs-liv-grid .cs-liv-row > .cs-liv-custom { flex: 1 1 9rem; }
+#cs-options.cs-liv-grid .cs-liv-custom + .cs-liv-edit {
+  position: static; opacity: 1; background-clip: border-box;
+}
+#cs-options.cs-liv-grid .cs-liv-custom .cs-opt-tag:has(+ .cs-opt-tag) { top: 1px; bottom: auto; }
+
 /* Edit / duplicate affordances. These were 24x24 — half a thumb, and
    sitting right next to the row that repaints the car, so a miss was expensive.
    Sized off --chip-h like every other secondary control. DELETE is in the editor. */
@@ -923,7 +941,8 @@ body:not(.desktop) #cs-options.cs-liv-grid .cs-liv-edit { opacity: 0.95; }
   .cs-liv-edit:hover { background: color-mix(in srgb, var(--edit-fill) 24%, transparent); color: var(--ink-on-accent); }
 }
 .cs-liv-edit:active { background: color-mix(in srgb, var(--edit-fill) 32%, transparent); color: var(--ink-on-accent); }
-.cs-liv-custom .cs-opt-tag { background: rgba(80,210,255,0.18); color: #4df; }
+.cs-liv-custom .cs-opt-tag { background: var(--bg); color: var(--spark); }
+#cs-options.cs-liv-grid .cs-liv-create .cs-opt-name { min-height: 0; }
 
 /* ---------- inline livery creator ---------- */
 .cs-liv-editor { display: flex; flex-direction: column; gap: calc(var(--gap) * 0.7); padding: 2px; }

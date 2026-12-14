@@ -1,0 +1,18 @@
+{
+  "files": {
+    "css/carsetup.css": {
+      "lines": 19
+    },
+    "css/hud.css": {
+      "codeLines": 8,
+      "lines": 9
+    },
+    "css/overlays.css": {
+      "lines": 7
+    }
+  },
+  "tree": {
+    "rawColor": -2,
+    "rawColorDistinct": -1
+  }
+}
