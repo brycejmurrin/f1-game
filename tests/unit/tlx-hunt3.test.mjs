@@ -1710,3 +1710,14 @@ test("3: envProbeReset clears the diagnostic cube so readEnvCube re-reads", asyn
   await settle();
   assert.equal(h.cube(), null);
 });
+
+// #11884 B3: fxMaterial reads _ssrOn/_ssrTagNode at birth; their `let`s must sit above it so no earlier call hits the TDZ.
+test("tsl-fx declares the SSR tag state before fxMaterial", () => {
+  const src = fs.readFileSync(new URL("../../js/render/three/tsl-fx.js", import.meta.url), "utf8");
+  const fn = src.indexOf("function fxMaterial(");
+  assert.ok(fn > 0, "fxMaterial defined");
+  for (const d of ["let _ssrOn", "let _ssrTagNode"]) {
+    const i = src.indexOf(d);
+    assert.ok(i >= 0 && i < fn, d + " precedes fxMaterial");
+  }
+});

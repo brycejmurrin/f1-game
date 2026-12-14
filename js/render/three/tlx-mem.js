@@ -88,12 +88,15 @@
   // A generation per scope: each set() (and each push into a new scope) opens a fresh one, so a ledger entry
   // from an earlier generation of the same name (the previous track's "circuit") reads as stale (#7875).
   const gen = {};
+  // set() is an ABSOLUTE scope change: it clears the push stack, so a later pop(name) of a scope pushed before it is
+  // a no-op that leaves no stale entry behind (#11884 B1; push("race"); set("home"); pop("race") used to drift).
   const memScope = {
     VALID,
-    set(n) { cur = coerce(n); gen[cur] = (gen[cur] | 0) + 1; return cur; },
+    set(n) { stack.length = 0; cur = coerce(n); gen[cur] = (gen[cur] | 0) + 1; return cur; },
     push(n) { n = coerce(n); if (n === cur) return cur; stack.push(cur); cur = n; gen[cur] = (gen[cur] | 0) + 1; return cur; },
     pop(n) { if (n !== undefined && coerce(n) !== cur) return cur; cur = stack.length ? stack.pop() : "boot"; return cur; },
     current() { return cur; },
+    depth() { return stack.length; },
     generation(n) { return gen[coerce(n === undefined ? cur : n)] | 0; },
   };
 
