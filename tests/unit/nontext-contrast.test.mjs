@@ -623,22 +623,29 @@ function lightDark(v) {
   const parts = splitTop(m[1]).map((s) => s.trim());
   return { light: parts[0], dark: parts[1] };
 }
-const throughToken = (v) => { const m = String(v).match(/^var\((--[\w-]+)\)$/); return m ? token(m[1]) : v; };
 
-test("LIGHT: the track list's lap record and NIGHT / STREET / CLASSIC badges clear 4.5:1 (#11970 V2)", () => {
+test("LIGHT and SYSTEM-light: the track list's lap record and NIGHT / STREET / CLASSIC badges clear 4.5:1 (#11970 V2)", () => {
+  // Theme tokens, not light-dark(): #select and #season-setup pin color-scheme: dark and flip it only for
+  // data-ui-theme="light", so under SYSTEM on a light device light-dark() would pick the dark half.
   const sheet = cssRules(read("css/race-setup.css"));
   const bg = lightBg();
   const selected = over(resolve(token("--plate-on")), bg);   // .track-row.active, LIGHT's --red is :root's
   const SHIPPED = { ".track-row-rec": "#f6d200", ".trb-night": "#818cf8", ".trb-street": "#f59e0b", ".trb-classic": "#c8a862" };
+  const system = tokens.find((r) => r.selector === ':root[data-ui-theme="system"]' && r.context.includes(LIGHT_MQ));
+  assert.ok(system, "css/tokens.css must declare the SYSTEM-light block");
   const bad = [];
   for (const [sel, dark] of Object.entries(SHIPPED)) {
-    const ink = lightDark(throughToken(decl(sheet, sel, "color")));
-    assert.equal(ink.dark, dark, `${sel} keeps its dark-theme ink`);
+    const name = (decl(sheet, sel, "color").match(/^var\((--[\w-]+)\)$/) || [])[1];
+    assert.ok(name, `${sel} must paint through a theme token`);
+    assert.equal(token(name), dark, `${sel} keeps its dark-theme ink`);
+    const light = decl(tokens, ':root[data-ui-theme="light"]', name);
+    assert.ok(light, `LIGHT must re-point ${name}`);
+    assert.equal(system.decls.get(name), light, `SYSTEM-light must re-point ${name} the same`);
     const tint = decl(sheet, sel, "background");
-    for (const [name, row] of [["--bg", bg], ["selected row", selected]]) {
+    for (const [where, row] of [["--bg", bg], ["selected row", selected]]) {
       const ground = tint ? over(resolve(tint), row) : row;
-      const r = ratio(resolve(ink.light), ground);
-      if (r < 4.5) bad.push(`${sel} ${ink.light} ${r.toFixed(2)}:1 on ${name}`);
+      const r = ratio(resolve(light), ground);
+      if (r < 4.5) bad.push(`${sel} ${light} ${r.toFixed(2)}:1 on ${where}`);
     }
     // Anti-vacuity: the dark ink alone is what was reported (1.31-2.31:1).
     assert.ok(ratio(resolve(dark), tint ? over(resolve(tint), bg) : bg) < 3, `${sel}: ${dark} should fail LIGHT`);
