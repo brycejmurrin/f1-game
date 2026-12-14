@@ -76,18 +76,22 @@ var JumpStartPenalty = (function () {
     // caller can clear it off the screen at lights-out instead of holding LIGHTS OUT!
     // behind the card's 3 s floor.
     const GRID_CUE = "LIFT — WAIT FOR LIGHTS";
-    let cueHold = false, cueShown = false;
+    // Both latches hold the CAR, not a flag (#11846 R2): this instance outlives a race, and a quit or restart
+    // mid-countdown with the throttle still held never released them. makeCars() builds new cars each race,
+    // so a latch from the last grid never matches this one's player and the cue is offered again.
+    let cueHold = null, cueShown = null;
     function heldOnGrid(c) {
       return !!c && c.human && !c.jumpStartFined && !c.retired && standingRace()
         && SportingRegs.jumpStartEarlyThrottle(throttleLevel(c), autoThrottle());
     }
     function tickGrid(c) {
-      if (!heldOnGrid(c)) { cueHold = false; return; }
-      if (cueHold || !c.isPlayer) return;
-      cueHold = !!G.announce(GRID_CUE, 1.5, "penalty-warn", () => heldOnGrid(c));
+      if (cueShown && cueShown !== c) cueShown = null;
+      if (!heldOnGrid(c)) { cueHold = null; return; }
+      if (cueHold === c || !c.isPlayer) return;
+      cueHold = G.announce(GRID_CUE, 1.5, "penalty-warn", () => heldOnGrid(c)) ? c : null;
       cueShown = cueHold;
     }
-    function cueUp() { const u = cueShown; cueShown = false; cueHold = false; return u; }
+    function cueUp() { const u = !!cueShown; cueShown = null; cueHold = null; return u; }
 
     function reactWindowOpen() {
       return G.raceT - launchT0() <= SportingRegs.JUMP_START_REACT_S;
