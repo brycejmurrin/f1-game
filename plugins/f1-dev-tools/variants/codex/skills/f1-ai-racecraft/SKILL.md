@@ -5,7 +5,7 @@ description: "Use when Apex 26 AI gets stuck or overtakes poorly."
 
 # Ai racecraft
 
-Read `.claude/skills/ai-racecraft/SKILL.md` in the checkout. Follow [host guidance](../f1-dev-tools/SKILL.md). Check `apex_status`, revision and `apex_agent` support before hosted work. Keep one browser owner.
+Read `.claude/skills/ai-racecraft/SKILL.md` and [host rules](../f1-dev-tools/references/host.md). Verify `apex_status`, revision and `apex_agent` before hosted work. Use one browser owner.
 
 Record the circuit, driver, ratings, lap, seed, nearby cars and caution level. If a flag is holding the field, use f1-race-incidents-control.
 

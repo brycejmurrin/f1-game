@@ -1,108 +1,51 @@
 # Route selection and readiness receipts
 
-Use this reference before local executor probes, browser ownership changes, or
-interpreting an asynchronous tool/job result. Existing prepared-environment
-recovery remains in [environment.md](environment.md). This document is a workflow,
-not a report of the current host, attached tools or Cloud readiness.
+Use before local probes, browser handoffs or job interpretation. See [environment.md](environment.md) for prepared executor recovery. Verify current host state live.
 
 ## Hosted read or local work
 
-Start with the actually exposed F1 tools and their current schemas. A host prefix
-can differ from the examples; discover the suffix instead of inventing a callable
-tool. Prefer an existing connected gateway and a bounded hosted `apex_status`
-read. Working hosted reads do not require a local checkout, dependency install,
-MCP launcher, tunnel restart or a desktop process manager.
+Discover actual F1 tools by suffix and inspect schemas. Prefer the connected gateway and a bounded hosted `apex_status` read. A working read needs no local checkout, install, launcher, desktop manager or tunnel restart. Status covers only reported prerequisites and occupancy. Publication, configuration and local catalog health cannot prove attachment or rendering.
 
-Status is scoped evidence. A successful status call can establish its reported
-prerequisites or occupancy, not every operation or a rendered game. A published
-plugin, configured server or healthy local catalog does not prove attachment.
-An absent/unauthorized hosted capability does not authorize a new connection or
-credential replacement. Follow the supported fallback and report the specific
-unavailable capability.
+Report unavailable capabilities and use supported fallbacks. Missing tools, permission errors, `Session terminated` and missing dependencies require distinct remedies. Do not create connections, replace credentials, routinely install dependencies or seek disabled sandbox escalation.
 
-Only inspect local readiness when the requested work needs that executor or a
-documented local fallback. When a managed executor is attached, use its runtime
-guidance and status. For the prepared F1 environment, read
-[the recovery procedure](environment.md) and use its checkout service status
-and doctor. Preserve the existing runtime bindings. A `Session terminated` response, missing tool, permission error and
-missing local dependency have different remedies. Do not install dependencies
-as routine startup or ask for sandbox escalation where the environment disables
-it. A local recovery still needs a fresh hosted read before claiming reconnection.
+Check local readiness only for required executor work or documented fallback. Follow managed runtime guidance and status. For prepared F1 use checkout service status and doctor per [the recovery procedure](environment.md). Preserve runtime bindings. Verify reconnection with a fresh hosted read.
 
 ## One local owner, reusable evidence
 
-The parent or designated local owner performs the required read-only preflight
-once for the selected route. Keep a compact receipt containing:
+Parent or designated owner runs one read-only route preflight. For checkout CLI run `bash tools/env/ensure-mcp-ready.sh` once (`--strict` to fail on missing prerequisites). Preserve failures. Use documented repair/install only when needed. Neither check nor receipt grants attachment, permissions or global trust.
 
-- Resolved repository root and cwd/worktree, commit HEAD, and relevant dirty
-  wrapper/source identity when it differs from HEAD.
-- Dependency identity, such as the applicable lockfile fingerprint and observed
-  required executable versions/availability; an existing lockfile alone is not
-  proof its dependencies are installed.
-- Selected endpoint/service identities and execution host, with credentials,
-  URL secrets, runtime values and full profiles excluded.
-- Which status/doctor/schema checks ran, when they ran, their native outcome,
-  omissions, and any saved evidence location.
-- Browser/job occupancy and ownership when needed for the next action.
+Record these details.
 
-Artifact-only children can reuse that receipt for the same worktree, source,
-dependencies and endpoint identities. Recheck only the affected portion after a
-relevant change, a new/changed capability failure, or a dynamic observation
-becoming unsuitable for the next action. Browser occupancy, permissions and job
-state can change even when source identity is unchanged; refresh those facts
-before an ownership-sensitive operation.
+- Resolved root, cwd/worktree, HEAD and relevant dirty wrapper/source identity.
+- Applicable lockfile fingerprint and observed executable availability/versions. A lockfile alone proves no installation.
+- Execution host, endpoint and service identities. Exclude credentials, URL secrets, runtime values and profiles.
+- Status/doctor/schema checks, timestamps, native outcomes, omissions and evidence paths.
+- Browser/job occupancy and ownership when relevant.
 
-For a checkout CLI path, use that checkout's documented
-`bash tools/env/ensure-mcp-ready.sh` check once (`--strict` when missing
-prerequisites must fail). Keep its actual failure visible and use the documented
-repair/install procedure only when required. Neither this helper nor a matching
-receipt can attach host tools, grant permissions or change global trust.
+Artifact-only children reuse matching worktree, source, dependency and endpoint receipts. Refresh affected evidence after changes, new capability failures or stale observations. Recheck dynamic occupancy, permissions and job state before ownership-sensitive work.
 
 ## Executable cold-start report and handoff
 
-When the local owner needs a cold-start report, run the plugin-root
-`scripts/readiness.mjs` from the intended checkout. Reuse a matching existing
-receipt instead of repeating the three probes for each child or workflow.
+If needed, run plugin-root `scripts/readiness.mjs` once from the intended checkout. Use the exact worktree and a fresh output path. Reuse matching receipts. This optional local report supplements the fields above.
 
 ```sh
 node /path/to/plugin/scripts/readiness.mjs --checkout "$PWD" --out artifacts/f1-readiness.json
 ```
 
-The checkout path is mandatory and exact: no automatic choice among worktrees.
-Choose a new output path; the script preserves existing evidence. It checks the
-existing Apex wrapper, Git identity and working tree, then runs status, catalog
-and doctor serially with a per-call timeout. Without a snapshot all three use the
-Apex wrapper. With a snapshot only the doctor switches to the checkout command
-`node tools/check/doctor.mjs --json --catalog FILE`. The script removes its private
-names-only temporary file after the probe. A mismatched inspected count fails the check. It does not run
-bootstrap, install dependencies, acquire a browser, change settings or attach a
-server. Use the checkout's documented repair/bootstrap only when inspection shows
-it is needed. An unsupported/missing wrapper or unreadable result is FAIL, never
-an empty successful result. This local report is optional for a working hosted
-read and does not replace the route-specific receipt fields above.
+The script checks Git identity and working tree, then runs status, catalog and doctor serially via the existing Apex wrapper with per-call timeouts. With a snapshot only doctor switches to `node tools/check/doctor.mjs --json --catalog FILE`. It removes its private names-only temporary file. Wrong inspected count, unsupported/missing wrapper or unreadable result fails. No bootstrap, dependency install, browser acquisition, settings change or server attachment.
 
-For host discovery, save the active session's actual tool names as a JSON array
-of strings, or an object with a `tools` array of strings / objects with `name`.
-Then add `--catalog /absolute/path/to/host-tools.json`. Do not use `.mcp.json` or a
-package manifest as a host snapshot. No snapshot = UNKNOWN; an empty snapshot =
-no relevant tool exposed. A matched name establishes exposure only. The snapshot
-is supplied evidence; this CLI cannot authenticate its freshness or make host
-tool calls.
+Use `--catalog /absolute/path/to/host-tools.json` for actual session tool names. Never substitute `.mcp.json` or a manifest. Omission means UNKNOWN. An empty snapshot indicates no exposure. Matching names show exposure only. This CLI cannot check freshness or call host tools.
 
 ## Host setup
 
-Start in the intended game worktree. Use a trusted checkout and one primary skill
-source. To check the repository overlay before installation, run
+Choose one primary skill source. In the trusted game worktree check the overlay before installation.
 
 ```sh
 PLUGIN="$PWD/plugins/f1-dev-tools/variants/codex"
 node "$PLUGIN/scripts/readiness.mjs" --checkout "$PWD"
 ```
 
-For an installed build set PLUGIN to the unpacked plugin root. Record the host
-version, worktree and active profile. Export fresh inventories from that same
-session if available. Keep credentials, authentication headers and tool bodies
-out of the files. Omit either flag when its inventory is unavailable.
+For installed builds set PLUGIN to the unpacked root. Record host version, worktree and profile. Export fresh inventories from that session. Omit unavailable flags. Exclude credentials, authentication headers and tool bodies.
 
 ```sh
 mkdir -p artifacts
@@ -111,125 +54,56 @@ node "$PLUGIN/scripts/readiness.mjs" --checkout "$PWD" \
   --out "artifacts/f1-readiness-$(date +%s).json"
 ```
 
-- Tools accept a JSON array, a `tools` array or a `hostToolNames` array, up to
-  2,000 strings or name records. Keep provider prefixes. Identical names count once.
-- Skills accept a JSON array, a `skills` array or a Codex `skills/list` response
-  for one workspace, up to 10,000 entries. Each file is limited to 2 MiB.
-  For example, `[{"name":"run-f1-game","scope":"repo"},{"name":"f1-dev-tools:f1-run-game","source":"plugin"}]`
-  flags one potential overlap. The manualCounterparts list separates repository
-  dispatcher and steward from their manual-only Codex equivalents. Keep both
-  unless live inspection shows a conflict. Generic aliases require a repository,
-  project, workspace or unspecified scope. Disabled entries are skipped. The check maps
-  unprefixed aliases to known F1 workflows. Inspect the selected source in
-  the host before disabling a stale personal copy. Reload and rescan to verify.
-  An overlap alone cannot determine which instructions the host chose.
-- `inventory.servers` compares the package and checkout declarations with
-  provider-qualified counts for Apex tools, LSP, debugger, Playwright and
-  Chrome DevTools. A null declaration means unreadable or missing configuration.
-  The source overlay lacks some base files. Use the built package for release checks.
-  `otherOrUnqualified` includes gateway names. The three legacy `host.servers`
-  rows summarize wrapper presence and matching tool names.
+Limit each file to 2 MiB.
+
+- Tools accept a JSON array or `tools` or `hostToolNames` array of up to 2,000 strings or records with `name`. Keep provider prefixes. Identical names count once.
+- Skills accept a JSON array, `skills` array or Codex `skills/list` for one workspace, up to 10,000 entries. Skip disabled entries. Map unprefixed aliases to known workflows for repository, project, workspace or unspecified scope. Potential overlaps include `[{"name":"run-f1-game","scope":"repo"},{"name":"f1-dev-tools:f1-run-game","source":"plugin"}]`. manualCounterparts separates dispatcher and steward from manual-only Codex equivalents. Keep both absent a verified conflict. Check the host's chosen source before disabling a stale personal copy. Reload and rescan.
+- `inventory.servers` compares package and checkout declarations with provider-qualified Apex tools, LSP, debugger, Playwright and Chrome DevTools counts. Null means missing/unreadable configuration. Use the built package for release checks because the overlay lacks some base files. `otherOrUnqualified` includes gateway names. Three legacy `host.servers` rows show wrappers and matching names.
 
 ### Host-specific checks
 
-| Host | Verify in the active profile |
-| --- | --- |
-| Hosted Codex | Inspect the attached tools. Call `apex_status` first, compare checkout identity and follow wait advice. Pass `hostToolNames` to a hosted doctor only if advertised. |
-| Local Codex | Check `codex plugin list` and app-server `skills/list` for the intended cwd with forceReload enabled. A separate CLI home can have different installations. Check project trust before relying on local settings. |
-| Claude Code | Validate the Claude package with `claude plugin validate --strict "$PLUGIN"`. Inspect `claude --plugin-dir "$PLUGIN" plugin details f1-dev-tools` in an isolated profile. |
-| Copilot CLI | Inspect `copilot skill list --json`. Normalize enabled names and origins before passing the snapshot. |
-| Gemini CLI and OpenCode | Check the active skill list or debug view and project trust. Inspect source paths before copying anything into a user profile. |
-| Cursor and VS Code | Check workspace skill discovery and the connected MCP server list separately. Verify behavior in the editor before claiming support. |
+| Host | Active profile check |
+|---|---|
+| Hosted Codex | Discover tools, call `apex_status` first, compare checkout and follow wait advice. Pass `hostToolNames` only if doctor advertises it. |
+| Local Codex | Check `codex plugin list` and app-server `skills/list` for intended cwd with forceReload. Verify project trust and CLI home before relying on settings or installations. |
+| Claude Code | Validate with `claude plugin validate --strict "$PLUGIN"`. Inspect `claude --plugin-dir "$PLUGIN" plugin details f1-dev-tools` in isolation. |
+| Copilot CLI | Normalize enabled names and origins from `copilot skill list --json`. |
+| Gemini CLI and OpenCode | Inspect skill list/debug view, project trust and source paths before user-profile copies. |
+| Cursor and VS Code | Verify workspace skill discovery, connected servers and actual editor behavior separately. |
 
-Keep PR stewardship and orchestration explicit. Verify the host enforces its
-own invocation rules before enabling those workflows. Codex metadata such as
-`allow_implicit_invocation: false` may be ignored elsewhere.
+Require explicit stewardship and orchestration. Verify enforcement before enabling. Other hosts may ignore `allow_implicit_invocation: false`.
 
-`overall: PARTIAL` is expected while host service checks and rendered behavior
-are SKIP. Exit 0 means local checks passed, even when overall coverage is PARTIAL;
-exit 1 means a local check failed. Do not label the entire host verified because
-a local exit is zero.
+Expect `overall: PARTIAL` while host services and rendering are SKIP. Exit 0 means local pass only. Exit 1 means local failure.
 
-When attachment is absent, use the checkout CLI fallbacks while preserving their
-scope: LSP via `bash tools/mcp/lsp-mcp.sh`, persistent debugger via its documented
-wrapper, and browser setup/cleanup via
-`.claude/skills/mcp-probe/references/offline.md`. Missing tmux or an unwritable
-browser cache is reported by doctor; it is not repaired by changing permissions.
-After an account update, inspect actual host exposure again. A supporting local
-executor can reload stdio connections; a new hosted chat does not guarantee
-attachment. Make a harmless attached call only when the tools are exposed.
+Without attachment use checkout LSP `bash tools/mcp/lsp-mcp.sh`, documented persistent debugger wrapper and browser setup/cleanup per `.claude/skills/mcp-probe/references/offline.md`. Report doctor's tmux/cache warnings without changing permissions. Recheck exposure after account updates. Supporting local executors can reload stdio. New hosted chats cannot guarantee attachment. Make a harmless attached call only when exposed.
 
-Handoff includes the report location, checked Git SHA, local checks and warnings,
-supplied host-snapshot state, missing exposed tools and unexecuted host/browser
-checks. A report under ignored artifacts is local evidence; transfer it or state
-that it is local-only. Do not include career saves, tokens, process environments
-or full tool descriptions.
+Hand off report location, SHA, local checks/warnings, snapshot state, missing tools and unexecuted host/browser checks. Transfer ignored artifacts or mark local-only. Omit saves, tokens, process environments and full tool descriptions.
 
 ## Bound reads to the resolved source
 
-Instruction and source read receipts bind resolved worktree/root, file or skill
-identity, revision/content change signal and range/cursor. The same relative
-command in another worktree can read different content. HEAD equality alone does
-not prove dirty files or dependencies are unchanged. Preserve required instruction
-reads and read newly relevant sections; avoid rereading unchanged manuals merely
-to restate a handoff.
+Bind instruction/source reads to resolved root/worktree, file or skill, revision/content signal and range/cursor. Relative paths can differ across trees. HEAD cannot identify dirty files or dependencies alone. Preserve required reads, add newly relevant sections and reuse unchanged evidence.
 
-Use relevant schema/catalog entries, LSP outlines then bounded definitions, or
-filename/count searches before selected source windows. Preserve tool errors and
-explicit omissions. Retrieve a saved output range/artifact when available instead
-of rerunning the action for a different presentation. If a receipt lacks the
-evidence needed for the next decision, obtain that bounded evidence; do not infer
-it from a truncated summary.
+Start with relevant schema/catalog entries, LSP outlines and bounded definitions, or filename/count searches before source windows. Preserve errors and omissions. Retrieve saved ranges/artifacts before rerunning. Obtain missing evidence directly rather than guessing from truncation.
 
 ## One parent-owned browser
 
-The parent/browser owner checks current occupancy and the checkout's locking
-rules before starting a rendered workflow. Reuse the authorized managed page or
-documented local profile and keep one browser route/process at a time. Children
-can inspect source or saved artifacts without launching parallel browsers.
+Parent checks occupancy and checkout locks. Reuse the managed page or documented local profile, one authorized route/process at a time. Children inspect source or artifacts only.
 
-Localhost is local to the browser's executor. Record source/build, URL identity
-without secret query values, renderer, viewport and the relevant replay/device
-conditions. Close/release owned sessions and confirm an earlier owned browser job
-has ended before changing modes. Use only the supported cancellation procedure
-within existing authorization; do not terminate another session's process or
-mistake a released client for proof all browser work stopped.
+Localhost belongs to the browser executor. Record source/build, URL without secrets, renderer, viewport and replay/device conditions. Release owned sessions and verify earlier browser jobs ended before switching. Client release alone proves no cleanup. Use only authorized supported cancellation. Never terminate others' processes.
 
 ## Jobs, waits and completion
 
-Use the selected tool/runner's native fields and supported status/result route.
-Keep its job/run ID, execution host, source/worktree identity, expected artifacts
-and latest observed status. Do not invent parameters, a missing job API, or a
-terminal result because the package describes one.
+One owner per job. Record original command, ID, execution host, worktree/source, expected artifacts, native status and error. Use supported status/result fields only. Preserve user updates. Prefer supported completion notifications, otherwise bounded waits. Skill installation creates no timer or subscription.
 
-For reporting, distinguish these outcomes without replacing the native evidence:
-
-| Observation | Interpretation and next step |
+| Native observation | Action |
 |---|---|
-| Running or pending prerequisite | Existing work may still be healthy; use its owned monitor policy and bounded progress deltas. |
-| Expected search no-match or unchanged status | Not automatically a failed task; interpret the operation's documented semantics. |
-| Monitor/wait deadline | The observer stopped waiting. Check whether the underlying owned run is alive before retrying or launching another. |
-| Interrupted or cancelled run | Record an incomplete/terminal outcome as reported; retain valid checkpoints and confirm cleanup. |
-| Terminal failure | Inspect the actionable failure and changed prerequisite/hypothesis before a bounded retry. |
-| Terminal success | Match the verdict to the intended job/source and verify the expected artifact and acceptance checks. |
+| Running or pending prerequisite | Follow owner monitoring policy with bounded progress deltas. |
+| Expected no-match or unchanged status | Interpret according to operation semantics. |
+| Monitor deadline | Check whether the underlying run remains alive. Treat 124 as deadline only when documented. |
+| Interrupted or cancelled | Preserve reported outcome and valid checkpoints. Confirm cleanup. |
+| Terminal failure | Inspect cause before bounded retry. Check existing run and changes to hypothesis, source, command scope, dependencies, endpoint or policy before relaunch. |
+| Terminal success | Match verdict to job/source. Verify artifact identity and content against acceptance criteria. Report inaccessible remote evidence as incomplete. |
 
-A waiter exit such as 124 is only a waiter deadline when that runner documents
-it that way; the same code from another command can mean something else. A shell
-wrapper's exit, an empty output or a status saying ready does not by itself prove
-that every child completed or that UI/camera/render acceptance passed.
+Wrapper exit, empty output, ready status or hash alone cannot establish child completion or domain correctness. Verify UI/camera acceptance independently. Report local readiness, hosted attachment, rendering, PR CI and deployment separately.
 
-Use one owner/controller per job, keep the original command/status/error and
-source-bound receipt, and preserve required user progress updates. Prefer
-completion notifications when the host actually supports them; otherwise follow
-the supported bounded status/wait procedure. No native timer or subscription is
-created by installing this skill. Before relaunch, check for the existing run and
-whether source, command scope, dependencies, endpoint or policy changed.
-
-Verify the supported terminal verdict plus the relevant artifact's identity and
-content against acceptance criteria. An artifact's existence/hash alone does not
-prove domain correctness. If a remote artifact is unavailable, say that its
-verification remains incomplete. Report local readiness, hosted attachment,
-rendered evidence, PR CI and deployment separately.
-
-Codex child-task and host boundaries are covered in
-[Codex workflows](../../f1-agent-coordination/references/codex-workflows.md).
+See [Codex workflows](../../f1-agent-coordination/references/codex-workflows.md) for child-task and host boundaries.

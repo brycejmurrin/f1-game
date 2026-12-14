@@ -5,7 +5,7 @@ description: "Use when checking Apex 26 tyre rules, pits or qualifying."
 
 # Race weekend
 
-Read `.claude/skills/race-weekend/SKILL.md` in the checkout. Follow [host guidance](../f1-dev-tools/SKILL.md). Check `apex_status`, revision and `apex_agent` support before hosted work. Keep one browser owner.
+Read `.claude/skills/race-weekend/SKILL.md` and [host rules](../f1-dev-tools/references/host.md). Verify `apex_status`, revision and `apex_agent` before hosted work. Use one browser owner.
 
 Record race length, weather changes, start compound, fitted sets, stops and finish state. Separate the rules outcome from the HUD display.
 

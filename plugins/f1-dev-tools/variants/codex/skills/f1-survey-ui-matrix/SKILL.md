@@ -5,7 +5,7 @@ description: "Use when checking Apex 26 iPhone or desktop clipping."
 
 # Survey ui matrix
 
-Read `.claude/skills/survey-ui-matrix/SKILL.md` in the checkout. Follow [host guidance](../f1-dev-tools/SKILL.md). Check `apex_status`, revision and `apex_ui_fit` support before hosted work. Keep one browser owner.
+Read `.claude/skills/survey-ui-matrix/SKILL.md` and [host rules](../f1-dev-tools/references/host.md). Verify `apex_status`, revision and `apex_ui_fit` before hosted work. Use one browser owner.
 
 List valid screens and viewports via node tools/ui/layout-audit.mjs --list or the hosted catalog. Pin target build, orientation, safe insets and scale.
 

@@ -5,7 +5,7 @@ description: "Use when editing Apex 26 circuits, elevation or Track Designer."
 
 # New track
 
-Read `.claude/skills/new-track/SKILL.md` in the checkout. Follow [host guidance](../f1-dev-tools/SKILL.md). Check `apex_status`, revision and `apex_graph_parity` support before hosted work. Keep one browser owner.
+Read `.claude/skills/new-track/SKILL.md` and [host rules](../f1-dev-tools/references/host.md). Verify `apex_status`, revision and `apex_graph_parity` before hosted work. Use one browser owner.
 
 Check the circuit ID registry first. Inspect the definition in js/circuits/ and the workflow in references/workflow.md of the checkout skill. Regenerate circuit-meta.js with node tools/gen/ensure-built.mjs when required.
 

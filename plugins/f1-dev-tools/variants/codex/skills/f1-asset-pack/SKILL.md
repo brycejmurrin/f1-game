@@ -5,7 +5,7 @@ description: "Use when checking Apex 26 PBR textures, matTexMix layers or GLB mo
 
 # Asset pack
 
-Read `.claude/skills/asset-pack/SKILL.md` in the checkout. Follow [host guidance](../f1-dev-tools/SKILL.md). Check `apex_status`, revision and `apex_capture` support before hosted work. Keep one browser owner.
+Read `.claude/skills/asset-pack/SKILL.md` and [host rules](../f1-dev-tools/references/host.md). Verify `apex_status`, revision and `apex_capture` before hosted work. Use one browser owner.
 
 Pin the scene, MAT layer, backend and lighting. In a disposable session compare the shipped pack with __apex.matTex(0), then restore the initial blend. Compare matching GLX, TLX or WGX views when available.
 

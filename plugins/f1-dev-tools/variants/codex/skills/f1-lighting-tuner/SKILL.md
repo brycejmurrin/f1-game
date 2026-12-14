@@ -5,7 +5,7 @@ description: "Use when tuning Apex 26 exposure, fog or floodlights."
 
 # Lighting tuner
 
-Read `.claude/skills/lighting-tuner/SKILL.md` in the checkout. Follow [host guidance](../f1-dev-tools/SKILL.md). Check `apex_status`, revision and `apex_eval` support before hosted work. Keep one browser owner.
+Read `.claude/skills/lighting-tuner/SKILL.md` and [host rules](../f1-dev-tools/references/host.md). Verify `apex_status`, revision and `apex_eval` before hosted work. Use one browser owner.
 
 Pin track, time, weather, backend, camera and exposure. Use a disposable VM to inspect a.lightState() after setting time of day. Check the selected preset row, including wet versus dry, before changing values.
 

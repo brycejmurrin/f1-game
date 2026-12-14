@@ -87,6 +87,14 @@ The portable manifest uses a single starter prompt. The generated Codex manifest
 
 The pull command accepts earlier single-string prompts and new one-element arrays. Resolve a conflict manually if the two installed manifests contain different edits to the same field or if the Codex prompt list cannot be represented as one string.
 
+## 0.11.0 context and routing checks
+
+Game skills link directly to host rules. Shorter startup and recovery guides
+keep the commands and move less text into a session. The release gate checks
+skill bodies and Markdown references separately so moving instructions into
+references cannot hide unlimited growth. The routing fixture adds 20 cases
+covering similar tasks, manual activation and unrelated requests.
+
 ## 0.10.2 receipt and routing checks
 
 The full release check compares the rendered text for each Codex automatic
@@ -119,9 +127,10 @@ installed skills. All 30 automatic entries need descriptions. Stewardship and
 orchestration must stay out of automatic selection. Only F1 names are retained
 from the prompt. A changed CLI output format can require updating the parser.
 
-The combined size limit for the 32 SKILL.md files is 38,000 UTF-8 bytes,
+The combined size limit for the 32 SKILL.md files is 36,500 UTF-8 bytes,
 below the 38,439 bytes in 0.9.0. It includes frontmatter and excludes
-references, scripts and tests. This is a reproducible size check, separate
+references, scripts and tests. Markdown under each skill’s references directory
+has a separate combined limit of 106,000 UTF-8 bytes. This is a reproducible size check, separate
 from estimated tokens, billing, model selection trials and rendered gameplay.
 Use `python3 tests/hosts.py codex` to diagnose one host. A partial run cannot
 satisfy the full release check.

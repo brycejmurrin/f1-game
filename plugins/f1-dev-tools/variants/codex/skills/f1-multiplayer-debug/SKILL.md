@@ -5,7 +5,7 @@ description: "Use when Apex 26 VS FRIEND pairing, WebRTC or ICE fails."
 
 # Multiplayer debug
 
-Read `.claude/skills/multiplayer-debug/SKILL.md` in the checkout. Follow [host guidance](../f1-dev-tools/SKILL.md). Check `apex_status`, revision and `apex_status` support before hosted work. Keep one browser owner.
+Read `.claude/skills/multiplayer-debug/SKILL.md` and [host rules](../f1-dev-tools/references/host.md). Verify `apex_status` and revision before hosted work. Use one browser owner.
 
 Collect both peers' status and timing before resetting a lobby. Use only authorized clients. Redact room codes, invite links, addresses and credentials from evidence.
 

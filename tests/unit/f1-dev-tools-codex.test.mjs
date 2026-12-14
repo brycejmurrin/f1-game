@@ -469,7 +469,11 @@ test("release gate rejects partial coverage, manual exposure, hidden description
   }
   const copy = path.join(mkTmpDir("budget-"), "package");
   fs.cpSync(out, copy, { recursive: true });
-  fs.appendFileSync(path.join(copy, "skills", "f1-code-nav", "SKILL.md"), "x".repeat(38001));
+  const ref = path.join(copy, "skills", "f1-dev-tools", "references", "extra.md");
+  fs.writeFileSync(ref, "x".repeat(assess(rows, copy).referenceLimit + 1));
+  assert.deepEqual(assess(rows, copy).failures, ["reference budget"]);
+  fs.unlinkSync(ref);
+  fs.appendFileSync(path.join(copy, "skills", "f1-code-nav", "SKILL.md"), "x".repeat(assess(rows, copy).limit + 1));
   assert.deepEqual(assess(rows, copy).failures, ["skill budget"]);
 });
 

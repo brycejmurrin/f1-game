@@ -5,7 +5,7 @@ description: "Use when tuning Apex 26 grip, understeer, oversteer or braking."
 
 # Tune physics
 
-Read `.claude/skills/tune-physics/SKILL.md` in the checkout. Follow [host guidance](../f1-dev-tools/SKILL.md). Check `apex_status`, revision and `apex_sim_trace` support before hosted work. Keep one browser owner.
+Read `.claude/skills/tune-physics/SKILL.md` and [host rules](../f1-dev-tools/references/host.md). Verify `apex_status`, revision and `apex_sim_trace` before hosted work. Use one browser owner.
 
 Read docs/PHYSICS.md. Pin assists, seat, speed, tyre state and track. Separate camera motion from measured car yaw.
 

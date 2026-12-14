@@ -5,7 +5,7 @@ description: "Use when checking Apex 26 menu keyboard focus."
 
 # Ui menu a11y
 
-Read `.claude/skills/ui-menu-a11y/SKILL.md` in the checkout. Follow [host guidance](../f1-dev-tools/SKILL.md). Check `apex_status`, revision and `apex_ui_fit` support before hosted work. Keep one browser owner.
+Read `.claude/skills/ui-menu-a11y/SKILL.md` and [host rules](../f1-dev-tools/references/host.md). Verify `apex_status`, revision and `apex_ui_fit` before hosted work. Use one browser owner.
 
 Identify the screen and viewport. Measure clipped controls and touch sizes, then use apex_ui_inspect for hit interception and semantics. Inspect the accessibility tree for names, roles and state.
 

@@ -5,7 +5,7 @@ description: "Use when Apex 26 flags, VSC or safety car fail."
 
 # Race incidents control
 
-Read `.claude/skills/race-incidents-control/SKILL.md` in the checkout. Follow [host guidance](../f1-dev-tools/SKILL.md). Check `apex_status`, revision and `apex_agent` support before hosted work. Keep one browser owner.
+Read `.claude/skills/race-incidents-control/SKILL.md` and [host rules](../f1-dev-tools/references/host.md). Verify `apex_status`, revision and `apex_agent` before hosted work. Use one browser owner.
 
 Pin track, seed and tick. Capture a timeline from before impact through recovery. Use the multiplayer host for race control.
 

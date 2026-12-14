@@ -5,7 +5,7 @@ description: "Use when Apex 26 WebGPU, WebGL or shaders fail."
 
 # Renderer debug
 
-Read `.claude/skills/renderer-debug/SKILL.md` in the checkout. Follow [host guidance](../f1-dev-tools/SKILL.md). Check `apex_status`, revision and `apex_job_start` support before hosted work. Keep one browser owner.
+Read `.claude/skills/renderer-debug/SKILL.md` and [host rules](../f1-dev-tools/references/host.md). Verify `apex_status`, revision and `apex_job_start` before hosted work. Use one browser owner.
 
 Capture requested backend, actual renderer, adapter, viewport, first console error and visible canvas. Check the applicable render rules before changes.
 

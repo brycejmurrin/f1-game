@@ -8,6 +8,7 @@ import { isDeepStrictEqual as same } from "node:util";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const expectedHosts = ["claude", "codex", "copilot", "gemini", "opencode"];
 const cases = { movement: 0, reordered: 0, track: 2, renderer: 2, stalled: 1, invalid: 1 };
+const limit = 36500, referenceLimit = 106000;
 const manual = ["f1-orchestrator", "f1-pr-steward"];
 
 export function assess(rows, pkg = root) {
@@ -16,7 +17,11 @@ export function assess(rows, pkg = root) {
   const names = fs.readdirSync(skills).sort();
   const automatic = names.filter(name => !manual.includes(name));
   const bytes = names.reduce((sum, name) => sum + fs.statSync(path.join(skills, name, "SKILL.md")).size, 0);
-  if (bytes > 38000) failures.push("skill budget");
+  const referenceBytes = fs.readdirSync(skills, { recursive: true })
+    .filter(file => file.split(path.sep)[1] === "references" && file.endsWith(".md"))
+    .reduce((sum, file) => sum + fs.statSync(path.join(skills, file)).size, 0);
+  if (referenceBytes > referenceLimit) failures.push("reference budget");
+  if (bytes > limit) failures.push("skill budget");
   if (names.length !== 32 || automatic.length !== 30) failures.push("skill inventory");
   if (!same(rows.map(row => row.host).sort(), expectedHosts)) failures.push("host inventory");
   for (const row of rows) {
@@ -33,7 +38,7 @@ export function assess(rows, pkg = root) {
       failures.push(row.host + " comparison");
   }
   return { version: JSON.parse(fs.readFileSync(path.join(pkg, "plugin.json"))).version,
-    skillBytes: bytes, limit: 38000, failures, passed: failures.length === 0 };
+    skillBytes: bytes, limit, referenceBytes, referenceLimit, failures, passed: failures.length === 0 };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

@@ -146,5 +146,85 @@
   {
     "query": "Apex 26 sounds like it's still at the rev limiter after I lift off. Can you trace that?",
     "expected": "f1-audio-debug"
+  },
+  {
+    "query": "At Apex 26 Monza T3, plot the VM car’s lateral offset and speed for the three ticks before the left wheels cross the edge. Leave the setup alone.",
+    "expected": "f1-agent-view"
+  },
+  {
+    "query": "At Apex 26 Monza T3 the player washes wide at a fixed steering angle. Adjust high-speed front grip while preserving slow-corner balance.",
+    "expected": "f1-tune-physics"
+  },
+  {
+    "query": "The Apex 26 podium scene renders correctly, but the sponsor wall floats over the hill at Portimão. Reposition that scenery object.",
+    "expected": "f1-scenery-dress"
+  },
+  {
+    "query": "The sponsor wall at Portimão is placed correctly in Apex 26, but its logo is dull in every lighting condition. Inspect the GLB material and matTexMix layer bindings.",
+    "expected": "f1-asset-pack"
+  },
+  {
+    "query": "Apex 26 WATCH plays smoothly but lists a retired driver as the winner. Compare the imported classification with the OpenF1 response.",
+    "expected": "f1-data-hub"
+  },
+  {
+    "query": "Apex 26 WATCH has the correct classification. Measure the cost of updating the replay controls while the position chart animates.",
+    "expected": "f1-dev-tools"
+  },
+  {
+    "query": "After opening the Apex 26 replay ten times, returning to the main menu gets slower on each visit. Find which listeners survive teardown.",
+    "expected": "f1-runtime-hunt"
+  },
+  {
+    "query": "In Apex 26 qualifying the tyre picker fits on screen. With only a keyboard, can I reach every compound and tell which option is focused?",
+    "expected": "f1-ui-menu-a11y"
+  },
+  {
+    "query": "In Apex 26 qualifying I can focus every tyre choice, but the confirm button sits behind the phone home indicator. Check across landscape phone sizes.",
+    "expected": "f1-survey-ui-matrix"
+  },
+  {
+    "query": "In Apex 26 qualifying I can pick a tyre and confirm it. The wrong set is deducted from my weekend allocation after the session. Check the rules.",
+    "expected": "f1-race-weekend"
+  },
+  {
+    "query": "In an Apex 26 qualifying session the red flag never clears after a restart. Check race control’s state transition.",
+    "expected": "f1-race-incidents-control"
+  },
+  {
+    "query": "The Apex 26 PR changes the penalty timer. Pick the smallest test set that covers the affected modules and their dependents.",
+    "expected": "f1-check-changes"
+  },
+  {
+    "query": "The Apex 26 PR changes the penalty timer. Review the patch for a missed reset on restart and return only defects. Leave ownership with the current steward.",
+    "expected": "f1-pr-review"
+  },
+  {
+    "query": "The Apex 26 PR changes the penalty timer. Arrange a single status check 20 minutes from now and report the result here.",
+    "expected": "f1-automations"
+  },
+  {
+    "query": "$f1-pr-steward Adopt Apex 26 PR #541 if eligible and carry it through verification.",
+    "expected": "f1-pr-steward"
+  },
+  {
+    "query": "Adopt Apex 26 PR #541 if eligible and carry it through verification.",
+    "expected": null
+  },
+  {
+    "query": "$f1-orchestrator Run a FULL intake cycle for the Apex 26 shared queue.",
+    "expected": "f1-orchestrator"
+  },
+  {
+    "query": "Run a FULL intake cycle for the Apex 26 shared queue.",
+    "expected": null
+  },
+  {
+    "query": "My Apex Legends controller drifts in the lobby after a firmware update. Help me calibrate the stick.",
+    "expected": null
+  },
+  {
+    "query": "Our Formula One fan site uses a service worker. Why do readers still see the old newsletter when offline?",
+    "expected": null
   }
 ]
