@@ -204,7 +204,7 @@ const PIN_KEYS = [
   "arm", "update", "reset", "clearArm", "info", "serviceCar", "planFor", "think", "stepBegin", "stepEnd", "pickFor",
   "recommendedTread", "ownedTyres", "choices", "selectNext", "estimate", "commitFrac", "toEntry", "cue",
   "worthStopping", "canWork", "addWork", "workS", "cueM", "boxCueM", "moveM", "boxTol", "squareByM", "squareLat",
-  "servedS", "mergeS", "lastCue", "planInfo", "nextCode", "nextFor", "windowOf", "replan", "lossS", "pinnedStops",
+  "servedS", "lastCue", "planInfo", "nextCode", "nextFor", "windowOf", "replan", "lossS", "pinnedStops",
   "setPinnedStops", "twoCompoundApplies", "compoundDue", "laneEdge", "laneCentre", "laneDrive", "laneUniform",
   "boxUniform", "laneX", "inLaneLat", "inBoxLat", "boxSquare", "boxThroughFor",
 ];
