@@ -101,6 +101,38 @@ test("negated ready wording is not a claim; a positive claim is", () => {
   assert.equal(fs.existsSync(claim(dir)), true);
 });
 
+test("gh pr ready --help is not a ready claim; probe prose does not write a claim", () => {
+  const dir = state();
+  assert.equal(py(dir, ["--note-command"], { tool_input: { command: "gh pr ready --help" } }).status, 0);
+  assert.equal(fs.existsSync(claim(dir)), false);
+  const probe =
+    "Hook probe: ran `gh pr ready --help` to read flags. This is not a ready claim and we will not flip the PR.";
+  assert.equal(py(dir, ["--note-claim"], { text: probe }).status, 0);
+  assert.equal(fs.existsSync(claim(dir)), false);
+  assert.equal(py(dir, ["--note-command"], { tool_input: { command: "gh pr ready" } }).status, 0);
+  assert.equal(fs.existsSync(claim(dir)), true);
+});
+
+test("a ready claim with no open PR for the worktree does not follow up", () => {
+  const dir = state();
+  fs.writeFileSync(claim(dir), "claim");
+  // No fixture: offline snapshot has number null when this branch has no open PR.
+  assert.equal(py(dir, [], { status: "completed", loop_count: 0 }).stdout.trim(), "{}");
+  const withPr = path.join(dir, "has-pr.json");
+  fs.writeFileSync(
+    withPr,
+    JSON.stringify({
+      changed_files: 0,
+      draft: false,
+      ci_runs: [{ status: "completed" }],
+      pr_body: "OWNED:\n- tests/unit/cursor-stop-gate.test.mjs\n",
+      number: 42,
+    }),
+  );
+  fs.writeFileSync(claim(dir), "claim");
+  has(py(dir, [], { status: "completed", loop_count: 0 }, { APEX_STOP_FIXTURE: withPr }).stdout, /changed_files/);
+});
+
 test("a user transcript line that names the API is not a claim; an assistant claim is", () => {
   const dir = state();
   const transcript = path.join(dir, "transcript.jsonl");

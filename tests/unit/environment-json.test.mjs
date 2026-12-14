@@ -35,7 +35,17 @@ function installFixture(t) {
     put(`node_modules/${name}/index.js`, "module.exports = {};\n");
   }
   const browser = put("browser", "#!/bin/sh\nexit 99\n", true);
-  put("tools/lib/chromium-path.mjs", `console.log(process.argv.includes('--cache-path') ? ${JSON.stringify(path.join(dir, "cache"))} : ${JSON.stringify(browser)});\n`);
+  put("tools/lib/chromium-path.mjs", `const browser = ${JSON.stringify(browser)};
+const cache = ${JSON.stringify(path.join(dir, "cache"))};
+export function fullChromiumPath() { return browser; }
+export function browserCachePath() { return cache; }
+if (import.meta.url === \`file://\${process.argv[1]}\`) {
+  const flag = process.argv[2];
+  if (flag === "--cache-path") console.log(cache);
+  else if (flag === "--path") console.log(browser);
+  process.exit(flag === "--cache-path" || flag === "--path" ? 0 : 2);
+}
+`);
   const npm = spawnSync("which", ["npm"], { encoding: "utf8" });
   assert.equal(npm.status, 0, "npm is required to validate bootstrap fixtures");
   put("bin/npm", `#!/bin/sh

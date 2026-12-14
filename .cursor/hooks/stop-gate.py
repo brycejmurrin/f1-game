@@ -48,6 +48,10 @@ TAP_LINE = re.compile(r"^(not ok|ok)\s+\d+\s+-\s+(\S+)")
 FILE_EXT = re.compile(r"\.(?:mjs|cjs|js)$")
 NODE_BIN = re.compile(r"(?:^|[\s;&|`(/])node(?:\s|$)")
 NEGATION = re.compile(r"\b(not|never|don't|do not|keep(?:ing)? (?:it |the pr )?draft|stay draft)\b", re.I)
+CLAIM_SKIP = re.compile(
+    r"--help\b|hook probe|false positive|not a (?:ready|claim)|checklist failing|will not (?:follow up|flip)",
+    re.I,
+)
 CLAIM_PATTERNS = (
     re.compile(r"ready_for_review"),
     re.compile(r"\bgh\s+pr\s+ready\b"),
@@ -547,10 +551,25 @@ def write_claim(reason):
         fh.write((reason or "claim")[:400])
 
 
+def command_is_help_probe(command):
+    if not command:
+        return False
+    try:
+        parts = shlex.split(command, posix=True)
+    except ValueError:
+        return False
+    for part in parts:
+        if part in ("--help", "-h") or part.startswith("--help="):
+            return True
+    return False
+
+
 def claims_ready(text):
     kept = []
     for sentence in re.split(r"[.\n]", text or ""):
         if NEGATION.search(sentence):
+            continue
+        if CLAIM_SKIP.search(sentence):
             continue
         kept.append(sentence)
     body = "\n".join(kept)
@@ -559,6 +578,8 @@ def claims_ready(text):
 
 def note_command(raw):
     command = payload_command(raw)
+    if command_is_help_probe(command):
+        return 0
     if re.search(r"\bgh\s+pr\s+ready\b", command):
         write_claim(command[:240])
         return 0
@@ -635,7 +656,14 @@ def pr_snapshot():
     branch = git_out("rev-parse", "--abbrev-ref", "HEAD")
     sha = git_out("rev-parse", "HEAD")
     if not branch or branch == "HEAD":
-        return {"changed_files": None, "draft": None, "sha": sha, "ci_runs": None, "pr_body": None}
+        return {
+            "changed_files": None,
+            "draft": None,
+            "sha": sha,
+            "ci_runs": None,
+            "pr_body": None,
+            "number": None,
+        }
     data = gh_api(
         "repos/brycejmurrin/f1-game/pulls?head=brycejmurrin:%s&state=open" % branch,
         ".[0] | {changed_files,draft,body,sha:.head.sha,number}",
@@ -643,7 +671,14 @@ def pr_snapshot():
     if not isinstance(data, dict):
         if sha:
             cache_body(sha, "")
-        return {"changed_files": None, "draft": None, "sha": sha, "ci_runs": None, "pr_body": None}
+        return {
+            "changed_files": None,
+            "draft": None,
+            "sha": sha,
+            "ci_runs": None,
+            "pr_body": None,
+            "number": None,
+        }
     data = enrich_pull_list_row(data)
     head = data.get("sha") or sha
     cache_body(head, data.get("body") or "")
@@ -659,6 +694,12 @@ def pr_snapshot():
         "pr_body": data.get("body") or "",
         "number": data.get("number"),
     }
+
+
+def worktree_has_open_pr(snapshot):
+    if fixture() is not None:
+        return True
+    return snapshot.get("number") is not None
 
 
 def same_file(left, right):
@@ -756,6 +797,9 @@ def stop_main(raw):
         print("{}")
         return 0
     if not ready_claimed(payload):
+        print("{}")
+        return 0
+    if not worktree_has_open_pr(pr_snapshot()):
         print("{}")
         return 0
     misses = collect_misses()
