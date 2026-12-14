@@ -513,6 +513,19 @@ test("bus review preserves notices, reports, uncertain headers and exact thread 
     const value = read(route);
     return value === issue && ++calls > 1 ? { ...issue, updated_at: "changed" } : value;
   } }));
+  const named = { ...options, thread: "codex:Review Agent" };
+  const namedReview = checkBus(named).review;
+  for (const to of ["grok:Apex PR Sentinel", "codex:Other Agent", "grok:" + "x".repeat(200)]) {
+    rows[102].body = message(to, "ACK", "ACK-ID: 1100");
+    assert.deepEqual(checkBus(named).review, namedReview);
+  }
+  rows[102].body = message(named.thread, "ACK", "ACK-ID: 1100");
+  assert.equal(checkBus(named).review[2].claimsAckOf, 1100);
+  for (const suffix of ["Apex  PR", "Apex\tPR", "x".repeat(201), Array(12).fill("x").join(" ")]) {
+    rows[102].body = message("grok:" + suffix, "ACK", "ok");
+    assert.equal(checkBus(named).review[2].kind, "UNPARSED");
+    assert.throws(() => checkBus({ ...named, thread: "codex:" + suffix }));
+  }
   rows[100].id = rows[99].id;
   assert.throws(() => checkBus(options));
   rows.pop();

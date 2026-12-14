@@ -7,7 +7,11 @@ const issue = "brycejmurrin/f1-game/issues/8679";
 const url = "https://github.com/" + issue;
 const endpoint = "repos/" + issue;
 const idOK = id => Number.isSafeInteger(id) && id > 0;
-const address = /^(?:all|(?:claude|grok|codex)(?::[\w.-]{1,200})?)$/;
+// Standalone package mirrors tools/ci/lib/bus-routing.mjs, including named agents.
+function address(value) {
+  const match = /^(?:all|(?:claude|grok|codex)(?::([\w.-]+(?: [\w.-]+){0,10}))?)$/.exec(value);
+  return !!match && (match[1]?.length ?? 0) <= 200;
+}
 
 function get(route) {
   return JSON.parse(execFileSync("gh", ["api", "--method", "GET", route], {
@@ -20,9 +24,9 @@ function header(body, commentId) {
   const end = lines.indexOf("```", 1);
   if (lines[0] !== "```bus" || ![4, 5, 6].includes(end) || lines.indexOf("```bus", 1) !== -1) return null;
   const from = /^FROM:[ \t]*(\S.{0,300})$/.exec(lines[1])?.[1];
-  const to = /^TO:[ \t]*(\S+)\s*$/.exec(lines[2])?.[1];
+  const to = lines[2].startsWith("TO:") ? lines[2].slice(3).trim() : "";
   const kind = /^KIND:[ \t]*([A-Z]{1,30})\s*$/.exec(lines[3])?.[1];
-  if (!from || !address.test(to) || !kind) return null;
+  if (!from || !address(to) || !kind) return null;
   const extras = lines.slice(4, end);
   if (extras[0]?.startsWith("RE:")) extras.shift();
   if (extras.length > 1 || (extras.length && !extras[0].startsWith("ACK-ID:"))) return null;
@@ -43,7 +47,7 @@ function header(body, commentId) {
 
 export function checkBus({ after, thread, read = get }) {
   if (after !== 0 && !idOK(after)) throw new Error("supply the last reviewed comment ID or zero");
-  if (thread !== undefined && !/^codex:[\w.-]{1,200}$/.test(thread)) throw new Error("invalid Codex address");
+  if (thread !== undefined && (typeof thread !== "string" || !thread.startsWith("codex:") || !address(thread))) throw new Error("invalid Codex address");
   const start = read(endpoint);
   if (start.html_url !== url || start.state !== "open" || !Number.isSafeInteger(start.comments)
       || start.comments < 0 || start.comments > 2000) throw new Error("check bus identity, rotation or size");

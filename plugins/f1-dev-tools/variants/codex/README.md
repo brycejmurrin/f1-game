@@ -87,6 +87,12 @@ The portable manifest uses a single starter prompt. The generated Codex manifest
 
 The pull command accepts earlier single-string prompts and new one-element arrays. Resolve a conflict manually if the two installed manifests contain different edits to the same field or if the Codex prompt list cannot be represented as one string.
 
+## 0.11.1 bus recipients
+
+The inbox recognizes single spaces between words in qualified names such as
+`grok:Apex PR Sentinel`. Exact thread filtering still applies. Malformed and
+overlong destinations stay visible for review.
+
 ## 0.11.0 context and routing checks
 
 Game skills link directly to host rules. Shorter startup and recovery guides
