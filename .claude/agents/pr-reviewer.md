@@ -88,7 +88,7 @@ A PR number (optionally a head sha). Nothing else is needed.
 ## Return format
 
 ```
-REVIEW #<pr> @ <head sha7>[+dirty] · files <n> · routed: <groups>; specs <k>
+REVIEW #<pr> @ <head sha> · files <n> · routed: <groups>; specs <k>
 FINDING 1 | blocker-candidate | js/ui/hud.js:120 — claim — why — test: <spec or unit test that would pin it>
 FINDING 2 | nit | css/hud.css:7 — claim — why — test: none
 covered: <each changed exported js/ symbol = its lsp_references count, or none>
