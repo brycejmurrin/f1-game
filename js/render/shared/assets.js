@@ -236,7 +236,7 @@ const Assets = (function () {
       return _scratchGl;
     }
     // DOM canvas if OffscreenCanvas lacks webgl2 (Safari 16.x)
-    const attrs = { premultipliedAlpha: false, antialias: false };
+    const attrs = { premultipliedAlpha: false, antialias: false, depth: false, stencil: false };
     const tryCanvas = (make) => {
       try { const c = make(); const g = c && c.getContext("webgl2", attrs); return g ? { cv: c, gl: g } : null; }
       catch (_) { return null; }
@@ -434,14 +434,16 @@ const Assets = (function () {
       return null;
     }
     return new Promise((resolve) => {
+      // Clock time, not polls: throttled timers stretch a count (#11836).
       const ASYNC_WAIT_MS = 8000, POLL_MS = 10;
-      let waited = 0;
+      const now = () => (typeof performance !== "undefined" && performance.now ? performance.now() : Date.now());
+      const t0 = now();
       const finish = () => { freeAll(); resolve(done.sort((a, b) => a - b)); };
       const poll = () => {
         let r;
         try { r = gl.clientWaitSync(sync, 0, 0); } catch (_) { r = gl.WAIT_FAILED; }
-        if (r === gl.TIMEOUT_EXPIRED && waited < ASYNC_WAIT_MS && !gl.isContextLost()) {
-          waited += POLL_MS; setTimeout(poll, POLL_MS); return;
+        if (r === gl.TIMEOUT_EXPIRED && now() - t0 < ASYNC_WAIT_MS && !gl.isContextLost()) {
+          setTimeout(poll, POLL_MS); return;
         }
         if (r === gl.ALREADY_SIGNALED || r === gl.CONDITION_SATISFIED) {
           _glErrors(gl);
@@ -571,11 +573,11 @@ const Assets = (function () {
     _retried = true;
     Log.info("assets", "retrying the material pack after: " + _err);
     const tier = nextTierDown(_err, _lastWant);
-    load(tier ? { tier } : undefined);
+    load(tier ? { tier, fallback: true } : undefined);
     return true;
   }
 
-  // Reload the material tier the GRAPHICS preset wants, off track only (#5561); a forced tier stays.
+  // Reload the material tier the GRAPHICS preset wants, off track only (#5561); a forced tier (not retry's) stays.
   let _pinned = false;
   function followQuality() {
     if (!_uploaded || _pinned || (_tier !== "low" && _tier !== "high" && _tier !== "hd")) return false;
@@ -590,7 +592,7 @@ const Assets = (function () {
   }
 
   async function _load(opts, generation) {
-    _pinned = !!opts.tier;
+    _pinned = !!opts.tier && !opts.fallback;
     if (!supported()) { _err = "backend"; _tier = "off"; return false; }
     const m = await manifest();
     if (generation !== _loadGeneration) return false;
@@ -615,6 +617,8 @@ const Assets = (function () {
     if (!present.some(Boolean)) { _err = "no-layers"; _tier = "off"; return false; }
 
     let albedo = null, normal = null, albedoTex = null, normalTex = null;
+    let normalP = null;
+    const quietNormal = () => { if (normalP) normalP.then(_releaseStrip, () => {}); normalP = null; };
     try {
       // Start both downloads together. Albedo decodes first; the normal strip
       // then inflates while the albedo array uploads.
@@ -634,21 +638,20 @@ const Assets = (function () {
       // The normal strip's inflate runs off this thread (DecompressionStream).
       // Start it before the albedo GPU upload so the two overlap; a bad normal
       // still leaves albedo live.
-      let normalP = null;
       if (normalBlob) {
         normalP = _decodeStrip(normalBlob, size, present, () => generation === _loadGeneration)
           .then((v) => v, (error) => { if (error === DECODE_CANCELED) throw error; return null; });
       }
-      const quietNormal = () => { if (normalP) normalP.then(_releaseStrip, () => {}); };
       albedoTex = _gfx.createTextureArray(size, albedo, MAT_LAYERS);
-      if (!albedoTex) { quietNormal(); throw new Error("albedo-upload"); }
+      if (!albedoTex) throw new Error("albedo-upload");
       // P4: a backend that fills its arrays asynchronously (WGX's readLayerBytesAsync
       // path) hands back a token with `ready`; load() waits for that fill
       // before publication. This does not prove GPU residency or presentation. A failed fill reads as the
       // sync path's upload failure (no partial pack; a lost normal stays survivable).
-      if (albedoTex.ready && !(await albedoTex.ready)) { quietNormal(); throw new Error("albedo-upload"); }
+      if (albedoTex.ready && !(await albedoTex.ready)) throw new Error("albedo-upload");
       if (normalP) {
         normal = await normalP;
+        normalP = null;
         if (generation !== _loadGeneration) {
           _discardLoad(albedo, normal, albedoTex, normalTex);
           return false;
@@ -662,6 +665,8 @@ const Assets = (function () {
         return false;
       }
     } catch (e) {
+      // A throw before `normal` lands orphans its decode (#11836).
+      quietNormal();
       _discardLoad(albedo, normal, albedoTex, normalTex);
       if (generation === _loadGeneration) {
         _err = (e && e.message) || "decode-failed";
@@ -698,9 +703,7 @@ const Assets = (function () {
     if (!supported() || !size || !albedoImgs) { _err = "adopt-unsupported"; return state(); }
     // A browser bake is a new owner, even if its upload fails: an older pack
     // load must not finish later and silently replace the requested result.
-    _loadGeneration++;
-    for (const cancel of _requests) cancel();
-    _loadPromise = null;
+    _supersede();
     let a = null, n = null;
     try {
       a = _gfx.createTextureArray(size, albedoImgs, MAT_LAYERS);
@@ -719,9 +722,16 @@ const Assets = (function () {
     return state();
   }
 
-  function unload() {
+  // A new owner (adopt, unload): older loads and pending manifest/models
+  // promises go stale, so later callers start afresh (#11880).
+  function _supersede() {
     _loadGeneration++;
     for (const cancel of _requests) cancel();
+    _loadPromise = _manifestPromise = _modelsPromise = null;
+  }
+
+  function unload() {
+    _supersede();
     _retried = true;   // an explicit off (__apex.assetLoad(false)) is never undone behind its back
     if (_gfx && _gfx.setMaterialMaps) _gfx.setMaterialMaps(null);
     // Drop all pack-owned CPU state as well as the GPU maps. In particular,
@@ -729,14 +739,11 @@ const Assets = (function () {
     // pack switch, and a late manifest response can make the old pack visible
     // again after this explicit unload.
     _manifest = null;
-    _manifestPromise = null;
-    _modelsPromise = null;
     for (const id of Object.keys(_models)) delete _models[id];
     for (const id of Object.keys(_modelPromises)) delete _modelPromises[id];
     _bytes = 0;
     _uploaded = false;
     _tier = "off";
-    _loadPromise = null;
   }
 
   // ── baked models ───────────────────────────────────────────────────────────

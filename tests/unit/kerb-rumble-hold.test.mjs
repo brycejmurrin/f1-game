@@ -44,7 +44,7 @@ function bootKerb(deps, opts = {}) {
   const entryThuds = [];
   const rumbleShots = [];
   const loopNoise = () => ({ sampleRate: SR, length: SR, duration: 1, numberOfChannels: 1, getChannelData: () => new Float32Array(SR) });
-  const noise = (g, d, hz) => { entryThuds.push({ g, d, hz }); };
+  const noise = (g, d, hz, when) => { entryThuds.push({ g, d, hz, when }); };
   const sb = {
     Math, console, Object, Array, Number, String, JSON, parseFloat, isFinite, Float32Array,
     GameAudioSignal: {
@@ -82,6 +82,18 @@ test("KerbRumble: on/off/on flicker inside hold fires one entry thud and no extr
   step({ onKerb: true, ...base }, 0.03);
   assert.equal(entryThuds.length, 1, "re-entry inside hold must not re-fire entry thud");
   assert.equal(KerbRumble.inspect().kerbLive, true);
+});
+
+test("entry thud starts at the update's t, as an offset from the context's now (#11831 B2)", () => {
+  const { KerbRumble, entryThuds, ctx } = bootKerb();
+  ctx.currentTime = 2;
+  KerbRumble.update({ onKerb: true, speed01: 0.6, vTopMps: 82, sfxOn: true, t: 2.04, dt: 0.016 });
+  assert.equal(entryThuds.length, 1);
+  assert.ok(Math.abs(entryThuds[0].when - 0.04) < 1e-9, `thud starts 0.04 s after now, got ${entryThuds[0].when}`);
+  const late = bootKerb();
+  late.ctx.currentTime = 3;
+  late.KerbRumble.update({ onKerb: true, speed01: 0.6, vTopMps: 82, sfxOn: true, t: 2.9, dt: 0.016 });
+  assert.equal(late.entryThuds[0].when, 0, "a t already past never schedules into the past");
 });
 
 test("attach(ctx, bus, {loopNoise}) takes noise from the signal, so kerb entry still thuds (#11647 B1)", () => {

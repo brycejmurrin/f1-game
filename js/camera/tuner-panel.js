@@ -455,6 +455,7 @@ function openCamTuner() {
 }
 function closeCamTuner(showPauseMenu) {
   Log.info("game", "CamTunerPanel.close");
+  resetArm?.disarm();   // a stale arm must not outlive the panel (one click would wipe on reopen)
   $("camtune").hidden = true;
   document.body.classList.remove("lt-open");
   if (showPauseMenu && G.paused) {
@@ -472,10 +473,21 @@ $("ct-reset").onclick = () => {
   CamTune.persist(scoped() ? _scope : undefined); applyLive(); refreshCamTunePanel();
 };
 $("ct-reset-all").textContent = "RESET ALL PROFILES";
+// Two clicks to confirm in-page (Dom.armSlot, #11855), never a blocking window.confirm:
+// the armed label keeps the track / car profile counts the reset would also clear.
+let resetArm = null;
 $("ct-reset-all").onclick = () => {
-  const pack = CamTune.exportPack();
-  const tracks = Object.keys(pack.tracks || {}).length, cars = Object.keys(pack.cars || {}).length;
-  if (!window.confirm("Reset all camera profiles, including " + tracks + (tracks === 1 ? " track profile and " : " track profiles and ") + cars + (cars === 1 ? " car profile?" : " car profiles?"))) return;
+  const btn = $("ct-reset-all");
+  resetArm = resetArm || Dom.armSlot({ ms: 20000, cls: "on" });
+  if (!resetArm.is(btn)) {
+    const pack = CamTune.exportPack();
+    const tracks = Object.keys(pack.tracks || {}).length, cars = Object.keys(pack.cars || {}).length;
+    const what = tracks + (tracks === 1 ? " track profile and " : " track profiles and ") + cars + (cars === 1 ? " car profile" : " car profiles");
+    resetArm.arm(btn, "RESET ALL? +" + tracks + " TRACK +" + cars + " CAR",
+      { label: "RESET ALL PROFILES", aria: "Confirm: reset all camera profiles, including " + what + ". Press again" });
+    return;
+  }
+  resetArm.disarm();
   CamTune.resetAll(); CamTune.persist(); CamTune.persist("track"); CamTune.persist("car");
   applyLive(); refreshCamTunePanel(); $("ct-json").hidden = true;
 };

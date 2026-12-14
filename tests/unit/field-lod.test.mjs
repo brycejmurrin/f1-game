@@ -29,6 +29,7 @@ import { seedLog } from "../helpers/seed-log.mjs";
 import { gameSource, symbolSource } from "../helpers/game-source.mjs";
 import { loadParts } from "../../tools/car/parts-sweep.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { carDrawVm } from "../helpers/car-draw-vm.mjs";
 
 const read = (rel) => fs.readFileSync(new URL(`../../${rel}`, import.meta.url), "utf8");
 
@@ -176,55 +177,93 @@ test("FieldLod.T and the car-draw cuts equal LodLadder.car and the old literals"
   assert.equal(/camD2 < 60 \* 60|camD2 < 120 \* 120|40 \* 40|240 \* 240/.test(cd), false);
 });
 
-test("the table: a rival's parts by camera distance; the player is never reduced", () => {
+test("the table: a rival's cuts by camera distance; the player is never reduced", () => {
   const { FieldLod: L } = loadLod();
   assert.ok(Object.isFrozen(L.T), "one frozen thresholds table");
   assert.deepEqual([L.T.WHEEL_EXTRAS_M, L.T.FLAPS_M, L.T.FLAME_M, L.T.NO_DECAL_M, L.T.SHADOW_CAST_M, L.T.MIRROR_CARS],
     [50, 80, 60, 120, 50, 6]);
-  const near = L.parts(at(30), false);
-  assert.deepEqual([near.tier, near.body, near.cheapBody, near.decal, near.fixedWheels, near.compound, near.spinDisc, near.flaps, near.flame, near.castsShadow],
-    [0, true, false, true, true, true, true, true, true, true], "30 m: everything (the near look unchanged)");
-  const p55 = L.parts(at(55), false);
-  assert.deepEqual([p55.tier, p55.wheels, p55.fixedWheels, p55.compound, p55.spinDisc, p55.flaps, p55.flame, p55.castsShadow],
-    [1, true, true, true, false, true, true, false],
-    "55 m lite: fixed disc/caliper + compound stay, spin disc off, no map caster");
-  const p70 = L.parts(at(70), false);
-  assert.deepEqual([p70.flaps, p70.flame], [true, false], "70 m: flaps yes, flame no");
-  const p100 = L.parts(at(100), false);
-  assert.deepEqual([p100.tier, p100.body, p100.flaps, p100.flapSet, p100.fixedWheels, p100.compound, p100.spinDisc],
-    [1, true, false, true, true, true, false],
-    "100 m: body + decal + wheels + fixed/compound, flap set STATIC, no spin");
-  const far = L.parts(at(130), false);
-  assert.deepEqual([far.tier, far.body, far.cheapBody, far.decal, far.wheels, far.fixedWheels, far.compound],
-    [2, true, true, false, true, false, false],
-    "130 m: shared cheap body + 4 rotating wheels, no decal, no fixed/compound");
-  const me = L.parts(at(400), true);
-  assert.deepEqual([me.tier, me.fixedWheels, me.compound, me.flaps, me.flame, me.castsShadow], [0, true, true, true, true, true]);
+  const row = (m) => [L.tier(at(m)), L.wheelsLite(at(m)), at(m) < at(L.flapsM()), L.flame(at(m)), L.castsShadow(at(m)), L.farBody(at(m))];
+  assert.deepEqual(row(30), [0, false, true, true, true, false], "30 m: everything (the near look unchanged)");
+  assert.deepEqual(row(55), [1, true, true, true, false, false], "55 m lite: spin disc off, no map caster");
+  assert.deepEqual(row(70), [1, true, true, false, false, false], "70 m: flaps yes, flame no");
+  assert.deepEqual(row(100), [1, true, false, false, false, false], "100 m: flap set STATIC");
+  assert.deepEqual(row(130), [2, true, false, false, false, false], "130 m: no decal, shared body");
+  assert.deepEqual(row(260), [2, true, false, false, false, true], "260 m: the decimated silhouette");
   assert.equal(L.d2([3, 4, 0], [0, 0, 0], false), 25);
   assert.equal(L.d2([300, 0, 0], [0, 0, 0], true), 0, "the player is always at distance 0");
 });
 
-test("lite LOD keeps the fixed wheel layer (open-rim fill past WHEEL_EXTRAS_M)", () => {
-  const { FieldLod: L } = loadLod();
+// The REAL wheel draw (CarWheels.createRaceWheels through CarDraw, tests/helpers/car-draw-vm.mjs) for one rival
+// at `m` metres straight ahead of the camera: the kinds of the meshes it submits. The car's tier is judged
+// first, as game.js's per-car loop does before drawPlayerWheels.
+function wheelKinds(v, c, m) {
+  delete c._lodTier;
+  v.ctx.FieldLod.tier(at(m), undefined, c);
+  const base = new Float32Array(16);
+  base[0] = base[5] = base[10] = base[15] = 1; base[13] = 1; base[14] = m;
+  v.rec.draws.length = 0;
+  v.carDraw.drawPlayerWheels(c, base, 0.016, {});
+  const kinds = v.rec.draws.map((d) => d.kind || d.carMesh);
+  return { tier: c._lodTier, fixed: kinds.filter((k) => k === "wheelFixed").length,
+    compound: kinds.filter((k) => k === "getCompoundRing").length, spin: kinds.filter((k) => k === "getSpinDisc").length };
+}
+function wheelRival(v) {
+  const c = v.field((_c, i) => 1000 - i).find((x) => !x.isPlayer);
+  c.tyre = { colour: [1, 0, 0] };
+  return c;
+}
+
+test("lite LOD keeps the fixed wheel layer and compound stripe (open-rim fill past WHEEL_EXTRAS_M), the real wheel draw", () => {
+  const v = carDrawVm(), c = wheelRival(v);
+  assert.deepEqual(wheelKinds(v, c, 30), { tier: 0, fixed: 4, compound: 4, spin: 4 }, "30 m: everything");
   for (const m of [55, 60, 80, 100, 119]) {
-    const p = L.parts(at(m), false);
-    assert.equal(p.tier, 1, m + " m is lite");
-    assert.equal(p.fixedWheels, true, m + " m: fixed disc/caliper stays");
-    assert.equal(p.compound, true, m + " m: compound stripe stays");
-    assert.equal(p.spinDisc, false, m + " m: spin disc still dropped");
+    assert.deepEqual(wheelKinds(v, c, m), { tier: 1, fixed: 4, compound: 4, spin: 0 },
+      m + " m lite: fixed disc/caliper + compound stay, spin disc dropped");
   }
-  const far = L.parts(at(130), false);
-  assert.equal(far.tier, 2);
-  assert.equal(far.fixedWheels, false, "far tier drops fixed again");
-  assert.equal(far.compound, false, "far tier drops compound again");
+  assert.deepEqual(wheelKinds(v, c, 130), { tier: 2, fixed: 0, compound: 0, spin: 0 }, "far tier drops fixed + compound again");
 });
+
+// #11839 A1: at 1440p the adaptive model budget (modelK2) stretches tier 0 past FLAME_M; the compound stripe
+// gated on the lens alone dropped out between that and lite, then came back at lite.
+test("1440p model budget: a tier-0 rival keeps its compound stripe (no pop between near and lite)", () => {
+  const v = carDrawVm(), c = wheelRival(v), L = v.ctx.FieldLod;
+  v.ctx.GfxQuality = { detail: () => 1, option: (k, d) => (k === "rivalLod" ? true : d), feature: (k) => k === "adaptiveModels" };
+  L.init(v.G.store);
+  const gov = { fpsEMA: () => 10, floorMs: () => 1000 / 60, gpuMs: () => -1, autoTier: () => false, extrasShed: () => false };
+  for (let i = 0; i < 100; i++) L.updateModelBudget(50, 1440, gov);   // 5 s of spare frames at 1440p
+  assert.ok(Math.abs(L.viewK2() - L.lensK2() / 2.25) < 1e-12, "the 1.5x model reach is on");
+  for (const m of [65, 125, 140]) {
+    const w = wheelKinds(v, c, m);
+    assert.equal(w.tier, 0, m + " m is tier 0 under the 1440p budget");
+    assert.equal(w.compound, 4, m + " m tier 0 keeps tyreCol (the compound stripe)");
+  }
+  const lite = wheelKinds(v, c, 160);
+  assert.deepEqual([lite.tier, lite.compound], [1, 4], "lite keeps it too");
+});
+
+test("untiered rival (apex26.fieldLod = 0): the compound stripe takes the main view's FLAME_M gate", () => {
+  const v = carDrawVm(), c = wheelRival(v);
+  v.ctx.FieldLod.init({ get: (k, d) => (k === "fieldLod" ? 0 : d) });
+  const kinds = (m) => {
+    delete c._lodTier;
+    const base = new Float32Array(16);
+    base[0] = base[5] = base[10] = base[15] = 1; base[13] = 1; base[14] = m;
+    v.rec.draws.length = 0;
+    v.carDraw.drawPlayerWheels(c, base, 0.016, {});
+    return v.rec.draws.filter((d) => d.carMesh === "getCompoundRing").length;
+  };
+  assert.equal(kinds(55), 4, "55 m: inside FLAME_M");
+  assert.equal(kinds(65), 0, "65 m: past it (the legacy gate)");
+});
+
 
 test("apex26.fieldLod = 0 returns every legacy gate; unset or 1 is on", () => {
   for (const off of [0, "0", false]) {
     const { FieldLod: L } = loadLod(off);
     assert.equal(L.on, false, JSON.stringify(off));
     assert.equal(L.tier(at(500)), 0);
-    assert.equal(L.parts(at(500), false).cheapBody, false);
+    assert.equal(L.farBody(at(500)), false);
+    assert.equal(L.farVerdict({}, at(500)), false);
     assert.equal(L.wheelsLite(at(500)), false);
     assert.equal(L.flapsM(), 150, "the old 150 m flap gate");
     assert.equal(L.flame(at(500)), true, "the flame was ungated");

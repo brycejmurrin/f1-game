@@ -952,6 +952,28 @@ test("production replay context follows each lap's UTC clock without future weat
   assert.equal(R.contextAt({...lane,lap:{dateStart:date(30)}},0).event,null);
 });
 
+test("#11834 B1c: contextAt parses the context rows once, not per tick, and keeps the first of tied rows", () => {
+  const R = vm.runInContext("DataTelemetryReplay", ctx), start = Date.parse("2023-07-08T15:14:00Z");
+  const date = (seconds) => new Date(start + seconds * 1000).toISOString();
+  const rows = Array.from({ length: 200 }, (_, i) => ({ date: date(i - 100), track_temperature: i }));
+  rows.push({ date: date(3), track_temperature: "tie-second" });
+  rows.splice(50, 0, { date: date(3), track_temperature: "tie-first" });
+  const raceControl = [{ date: date(-5), message: "BEFORE LAP" }, { date: date(2), driver_number: 9, message: "OTHER" }, { date: date(1), message: "MINE" }];
+  const lane = { d: { num: 1 }, lap: { dateStart: date(0) }, context: { summary: { tyre: null }, sources: { weather: { rows }, raceControl: { rows: raceControl } } } };
+  R.contextAt(lane, 0);                              // the first call parses every row once
+  const realParse = vm.runInContext("Date.parse", ctx);
+  let parses = 0;
+  vm.runInContext("Date", ctx).parse = (v) => { parses++; return realParse(v); };
+  try {
+    for (let tick = 0; tick < 40; tick++) R.contextAt(lane, tick / 4);
+    assert.ok(parses <= 40, `at most the lap-start parse per tick, not one per row (${parses} parses for 40 ticks)`);
+  } finally { vm.runInContext("Date", ctx).parse = realParse; }
+  assert.equal(R.contextAt(lane, 3).weather.track_temperature, "tie-first", "a date tie keeps the earliest row, as the reduce did");
+  assert.equal(R.contextAt(lane, 2.5).weather.track_temperature, 102);
+  assert.equal(R.contextAt(lane, 2.5).event.message, "MINE", "another driver's message is skipped, not taken");
+  assert.equal(R.contextAt(lane, 0.5).event, null, "a message before the lap start is never the lap's event");
+});
+
 test("production geometry carries finite metre coordinates and rejects malformed payloads", () => {
   const R = vm.runInContext("DataTelemetryReplay", ctx);
   const geometry = JSON.parse(readFileSync("assets/telemetry/silverstone.json","utf8"));

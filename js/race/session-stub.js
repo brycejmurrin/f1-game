@@ -83,7 +83,7 @@ var PitLane = {
       status: () => ({}), info: () => ({}), arm() {}, setNext() {},
       serviceCar() {}, boxSquare: no, boxThroughFor: () => -1,
       cueM: 0, boxCueM: 0, moveM: 0, boxTol: 0, squareByM: 0, squareLat: 0,
-      servedS: 0, mergeS: 0,
+      servedS: 0,
       // hud.js (tyre chip every frame, minimap cue) and the driving-coach pit
       // picker; tests/unit/session-stub-surface.test.mjs derives these from call sites.
       commitFrac: () => 0, toEntry: () => -1,
@@ -151,6 +151,9 @@ var JumpStartPenalty = {
     tickAtGreen: function () {},
     tickReaction: function () {},
     reactWindowOpen: () => false,
+    tickGrid: function () {},
+    cueUp: () => false,
+    GRID_CUE: "LIFT — WAIT FOR LIGHTS",
   }),
 };
 

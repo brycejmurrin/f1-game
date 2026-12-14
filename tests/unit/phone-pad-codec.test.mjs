@@ -221,3 +221,17 @@ test("#9196 I5: an optional sample field set to undefined encodes exactly as one
     assert.deepEqual(Codec.decodeSample(Codec.encodeSample(undef)), Codec.decodeSample(wire), `${name}: same decoded sample`);
   }
 });
+
+test("#11840 I1: touch steer goes on the wire with at most 3 decimals and round-trips within 0.0005", () => {
+  const { Codec } = loadPhone();
+  for (const steer of [0.123456789, -0.37142857142857144, 0.9999, -1, 1, 0.0004, -0.00049]) {
+    const wire = Codec.encodeSample({ seq: 7, roll: 2, thr: 0.5, brk: 0, held: 0, steer });
+    const slot = JSON.parse(wire)[6];
+    assert.ok(Number.isFinite(slot), `steer slot is a number for ${steer}`);
+    const dec = (String(slot).split(".")[1] || "").length;
+    assert.ok(dec <= 3, `steer ${steer} → slot ${slot} has ${dec} decimals (max 3)`);
+    const back = Codec.decodeSample(wire);
+    assert.ok(Math.abs(back.steer - steer) <= 0.0005, `steer ${steer} round-trips to ${back.steer}`);
+  }
+  assert.equal(JSON.parse(Codec.encodeSample({ seq: 1, thr: 0, brk: 0, held: 0, steer: 0.123456789 }))[6], 0.123);
+});

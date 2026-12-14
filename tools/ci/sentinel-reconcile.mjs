@@ -29,13 +29,17 @@ const USAGE = "usage: node tools/ci/sentinel-reconcile.mjs [<n>[,<n>…] …] [-
   "  --json         { rows: [{ number, head, sha, state, draft, labels, ci, ciLine, merged, mergedAt }], errors }\n" +
   "exit: 0 ok, 2 usage, 3 a PR or its CI could not be read";
 
-/** PR numbers named in a watch-list file's text: `#123` or a bare number at a token start; order kept, repeats
- *  dropped; `#` comments to end of line are skipped when the `#` is followed by a space. Pure. */
+/** PR numbers named in a watch-list file's text: each `#123` on a line; a line with no `#<n>` gives its bare numbers.
+ *  A bare token beside a `#<n>` is that PR's sha8 (`#11850 37505029`), never a PR: an all-digit sha8 read as a PR
+ *  number gave a false "unreadable" row (#11894 m3). Order kept, repeats dropped; `#` comments to end of line are
+ *  skipped when the `#` is followed by a space. Pure. */
 export function watchFileNumbers(text) {
   const out = [];
   for (const raw of String(text || "").split("\n")) {
     const lineText = raw.replace(/(^|\s)# .*$/, "");
-    for (const m of lineText.matchAll(/(?:^|[\s,])#?([1-9]\d*)\b/g)) if (!out.includes(Number(m[1]))) out.push(Number(m[1]));
+    const hashed = [...lineText.matchAll(/(?:^|[\s,])#([1-9]\d*)\b/g)];
+    const found = hashed.length ? hashed : [...lineText.matchAll(/(?:^|[\s,])([1-9]\d*)\b/g)];
+    for (const m of found) if (!out.includes(Number(m[1]))) out.push(Number(m[1]));
   }
   return out;
 }

@@ -9,7 +9,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8").replace(/^const\b/gm, "var");
 
-function boot() {
+function boot(extra = {}) {
   const ctx = vm.createContext({
     console, Object, Array, String, Promise, Number, JSON, Math, URL,
     TextEncoder, TextDecoder, Uint8Array, Blob, Response, atob, btoa,
@@ -19,6 +19,7 @@ function boot() {
     NetSdp: { identity: (sdp) => { const m = /ufrag:(\S+)/.exec(sdp); return m ? { ufrag: m[1], fp: "fp" } : null; },
       unpack: (x) => x, pack: (x) => x },
     Hash32: { fnv1a: (s) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) },
+    ...extra,
   });
   for (const f of ["js/net/bytes.js", "js/net/handshake.js"]) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
   return vm.runInContext("NetHandshake", ctx);
@@ -108,4 +109,21 @@ test("S10: inviteFromUrl reads the fragment only", () => {
   assert.equal(H.inviteFromUrl("https://x.test/p?a=1&vs=ABC"), null);
   assert.equal(H.inviteFromUrl("https://x.test/p?a=1#x=2&vs=ABC."), "ABC");
   assert.equal(H.inviteFromUrl("Race me: https://x.test/#vs=CODE\nSent from my iPhone"), "CODE");
+});
+
+test("#11875 m1: createInvite refuses build_unknown, with no code, when the build cannot be read", async () => {
+  let fetches = 0;
+  const HU = boot({ document: { querySelector: () => null },
+    fetch: async () => { fetches++; throw new Error("offline"); } });
+  const calls = [];
+  const t = { pc: { createOffer: async () => { calls.push("offer"); return {}; },
+    setLocalDescription: async () => { calls.push("local"); } } };
+  const r = await HU.createInvite(t, null, {});
+  assert.equal(r.ok, false);
+  assert.equal(r.error, "build_unknown");
+  assert.equal(r.code, undefined);
+  assert.equal(r.url, undefined);
+  assert.equal(r.message, H.checkBuild(null, 1).message, "the checkBuild wording");
+  assert.equal(fetches, 1);
+  assert.deepEqual(calls, [], "no offer is created for an invite that cannot be used");
 });

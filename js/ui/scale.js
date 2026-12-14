@@ -481,5 +481,5 @@ const UiScale = (() => {
   // A phone's UI SIZE FLOOR (#5452, Bryce 2026-11-11: "Down to 50 %"; it was 70 under #5235, which left the slider
   // stuck at its left end). A stored value under it is raised to it on load; one above it (his 61) is kept.
   const UI_PHONE_MIN = 50;
-  return { create, phone, shortSide, defaultResMode, migrateResMode, RES_SCHEMA, sizeRow, parseCaps, env, current, envVars };
+  return { create, phone, shortSide, defaultResMode, sizeRow, parseCaps, env, current, envVars };
 })();

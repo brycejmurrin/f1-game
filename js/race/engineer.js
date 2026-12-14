@@ -88,7 +88,7 @@ var RaceEngineer = (function () {
       let b = c._eng;
       const rt = G.raceT;
       if (b && rt < b.rt) b = null;   // undefined raceT (a bare test G) compares false: no rewind
-      if (!b) b = c._eng = { t: 0, said: {}, step: -1, set: c.tyreStints || 0, cEp: 0, cLvl: 0, rt: 0 };
+      if (!b) b = c._eng = { t: 0, said: {}, step: -1, set: c.tyreStints || 0, cEp: 0, cLvl: 0, rt: 0, seq: 0 };
       if (rt > b.rt) b.rt = rt;
       if (b.set !== (c.tyreStints || 0)) {
         b.set = c.tyreStints || 0; b.step = -1; b.said = {};
@@ -528,13 +528,25 @@ var RaceEngineer = (function () {
         const lap = key === "plan1" ? c.lap : -1;   // "next lap" is wrong a lap later
         still = () => stopOpen(c) && (lap < 0 || c.lap === lap);
       }
+      // A queued report the banner later prunes as stale was never heard: onDrop hands back what is spent
+      // below, so the next tick offers the same line again (#11846 R1). Only while nothing has moved on —
+      // the same bag (no new set or rewind) with this line still the one recorded for its key.
+      const wear = key.indexOf("wear") === 0, step = s.step, prevStep = b.step, prevSaid = b.said[key], seq = b.seq + 1, under = b.undercut;
+      if (!still) still = () => true;
+      still.onDrop = () => {
+        if (c._eng !== b || b.said[key] !== sig) return;
+        if (wear && b.step === step) b.step = prevStep;
+        if (prevSaid === undefined) delete b.said[key]; else b.said[key] = prevSaid;
+        if (key === "undercut" && !b.undercut) b.undercut = under;   // its own clock still runs out in update()
+        if (b.seq === seq) b.t = 0;   // no later line took the floor: the quiet was this line's
+      };
       if (!G.announce(msg, 2.2, BOX_CALLS.indexOf(key) >= 0 ? "box" : "info", still)) return "";
       // A wear step is only CONSUMED when it is actually said, so a threshold
       // crossed while the banner was busy is still waiting on the next tick
       // rather than silently spent.
-      if (key.indexOf("wear") === 0) b.step = s.step;
+      if (wear) b.step = step;
       if (key === "undercut") b.undercut = null;
-      b.t = QUIET_S; b.said[key] = sig;
+      b.t = QUIET_S; b.said[key] = sig; b.seq = seq;
       return msg;
     }
 

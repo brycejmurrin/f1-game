@@ -81,7 +81,8 @@ var KerbRumble = (function () {
 
   function fireEntryThud(t) {
     if (!noiseFn) return;
-    noiseFn(ENTRY_THUD_GAIN, ENTRY_THUD_DUR, ENTRY_THUD_HZ);
+    // noise()'s `when` is an offset from the context's now (signal.js noiseBurst): start at the update's t.
+    noiseFn(ENTRY_THUD_GAIN, ENTRY_THUD_DUR, ENTRY_THUD_HZ, Math.max(0, t - ctx.currentTime));
   }
 
   function attach(audioCtx, sfxBus, deps) {

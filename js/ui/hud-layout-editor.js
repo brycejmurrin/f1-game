@@ -529,8 +529,9 @@ const HudLayoutEditor = (() => {
       Log.warn("ui", "HUD layout v" + layout.v + " is newer than v4; the phone preset keeps it");
       applyPhonePreset.warned = true;
     }
+    const v4 = +layout?.v === 4;
     let standard;
-    if (layout?.v === 4 || layout?.v === "4") standard = layout.standard;
+    if (v4) standard = layout.standard;
     else if (layout?.standard) {
       standard = {
         helmet: layout.standard.helmet ?? HudLayout.arrangeSnapshot("helmet", "standard", ""),
@@ -573,7 +574,8 @@ const HudLayoutEditor = (() => {
       }
     }
     const hud = { hudIslandLayout: mode === "off" ? "iphone15" : mode };
-    if (!keepLayout) hud.hudLayout = { ...layout, v: 4, standard: { ...standard, helmet }, byIsland };
+    // #11885: a v3 blob's keys never ride along
+    if (!keepLayout) hud.hudLayout = { ...v4 && layout, v: 4, standard: { ...standard, helmet }, byIsland };
     const settings = { hud, driving: { dockLayout: dock }, display: { hudBtnScale: 130, hudBtnShape: "square" } };
     const result = SettingsExport.applySettings({
       format: SettingsExport.FORMAT, mode: "changes", device: { desktop: false }, settings,

@@ -1924,7 +1924,8 @@ four suites' own sources. What remains:
 - **Plausible, still unverified**: the boot canary is armed before the
   ~550 KB deferred-backend fetch (a navigation during the download reads as a
   dead backend); a transient `checkFramebufferStatus` failure in `createTargets`
-  disables post for the whole session with no retry (WGX has one).
+  disables post for the whole session with no retry (WGX re-arms post only on a
+  target rebuild (resize); neither backend has a retry API; #11829).
 
 ### Found by the 2026-08 whole-codebase survey (unverified beyond a code read)
 

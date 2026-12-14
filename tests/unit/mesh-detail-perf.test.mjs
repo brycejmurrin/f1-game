@@ -64,3 +64,80 @@ test("150k-triangle subdivide / normals / bevel / simplify stay well inside thei
   assert.ok(sb.watertight && sb.degenerate === 0, JSON.stringify(sb));
   assert.ok(Math.abs(sq.tris - 15360) <= 768 && sq.watertight, "simplify " + sq.tris);
 });
+
+// #11882 P1: buildEdges / findEdge at a hub vertex. The edge builders reach the test through the deps MeshDetail
+// hands MeshDetailSubdivide.create (they are not exports); OLD_BUILD is the pre-#11882 builder verbatim (a linear
+// rescan of the lower endpoint's bucket per corner, O(deg²)), the oracle for edge numbering and flags.
+const EDGE = (() => {
+  const src = readFileSync(join(ROOT, "js/render/shared/mesh-detail.js"), "utf8");
+  assert.ok(src.includes("MeshDetailSubdivide.create("), "the deps handoff moved: update the hook");
+  let deps = null;
+  new Function("__grab", readFileSync(join(ROOT, "js/render/shared/mesh-detail-subdivide.js"), "utf8") + "\n" +
+    src.replace("MeshDetailSubdivide.create(", "__grab(") + "; return MeshDetail;")((d) => { deps = d; return { subdivide: null }; });
+  return deps;
+})();
+function OLD_BUILD(tri, nV) {
+  const N = tri.length;
+  const start = new Uint32Array(nV + 1);
+  for (let c = 0; c < N; c++) { const a = tri[c], b = tri[c - (c % 3) + ((c % 3) + 1) % 3]; start[(a < b ? a : b) + 1]++; }
+  for (let v = 0; v < nV; v++) start[v + 1] += start[v];
+  const fill = start.slice(0, nV), bucket = new Uint32Array(N);
+  for (let c = 0; c < N; c++) { const a = tri[c], b = tri[c - (c % 3) + ((c % 3) + 1) % 3]; bucket[fill[a < b ? a : b]++] = c; }
+  const cornerEdge = new Int32Array(N), eA = new Uint32Array(N), eB = new Uint32Array(N), eFc = new Uint32Array(N);
+  const eF0 = new Int32Array(N).fill(-1), eF1 = new Int32Array(N).fill(-1), bucketEdge = new Int32Array(N);
+  let ne = 0;
+  for (let v = 0; v < nV; v++) for (let j = start[v]; j < start[v + 1]; j++) {
+    const c = bucket[j], a = tri[c], b = tri[c - (c % 3) + ((c % 3) + 1) % 3], hi = a < b ? b : a;
+    let e = -1;
+    for (let q = start[v]; q < j; q++) {
+      const c2 = bucket[q], a2 = tri[c2], b2 = tri[c2 - (c2 % 3) + ((c2 % 3) + 1) % 3];
+      if ((a2 < b2 ? b2 : a2) === hi) { e = bucketEdge[q]; break; }
+    }
+    if (e < 0) { e = ne++; eA[e] = v; eB[e] = hi; }
+    bucketEdge[j] = e; cornerEdge[c] = e;
+    const f = (c / 3) | 0;
+    if (eFc[e] === 0) eF0[e] = f; else if (eFc[e] === 1) eF1[e] = f;
+    eFc[e]++;
+  }
+  return { count: ne, eA, eB, eFc, eF0, eF1, cornerEdge };
+}
+function fan(k) {   // hub 0 + a closed rim 1..k: the hub has valence k (2k corners in its bucket)
+  const tri = new Uint32Array(k * 3);
+  for (let i = 0; i < k; i++) { tri[i * 3] = 0; tri[i * 3 + 1] = 1 + i; tri[i * 3 + 2] = 1 + ((i + 1) % k); }
+  return tri;
+}
+function sameEdges(name, tri, nV) {
+  const n = EDGE.buildEdges(tri, nV), o = OLD_BUILD(tri, nV);
+  assert.equal(n.count, o.count, name + " edge count");
+  for (const f of ["eA", "eB", "eFc", "eF0", "eF1"]) assert.deepEqual(n[f].subarray(0, n.count), o[f].subarray(0, o.count), name + " " + f);
+  assert.deepEqual(n.cornerEdge, o.cornerEdge, name + " cornerEdge");
+  for (let e = 0; e < n.count; e++) {
+    assert.equal(EDGE.findEdge(n, n.eA[e], n.eB[e]), e, name + " findEdge(a, b)");
+    assert.equal(EDGE.findEdge(n, n.eB[e], n.eA[e]), e, name + " findEdge(b, a)");
+  }
+  return n;
+}
+
+test("buildEdges / findEdge: the old numbering and flags on the fixtures; a 5k-valence fan stays linear", (t) => {
+  const sphere = uvSphere(40, 31), sub = MD.subdivide(sphere, { levels: 2 });
+  for (const [name, m] of [["uv sphere", sphere], ["subdivided sphere", sub]]) {
+    const geo = EDGE.geomOf(m), tg = EDGE.geomTris(EDGE.clean(m, geo.gOf).indices, geo.gOf);
+    sameEdges(name + " (surface)", tg, geo.nG);
+    sameEdges(name + " (index)", m.indices, EDGE.vcount(m));
+  }
+  const small = sameEdges("fan 64", fan(64), 65);
+  assert.equal(EDGE.findEdge(small, 2, 9), -1, "rim chord is no edge");
+  assert.equal(EDGE.findEdge(small, 0, 65), -1, "past the last vertex");
+  const K = 5000, big = fan(K);
+  sameEdges("fan 5k", big, K + 1);
+  EDGE.buildEdges(big, K + 1);   // warm
+  const c0 = process.cpuUsage();
+  let E = null;
+  for (let r = 0; r < 10; r++) E = EDGE.buildEdges(big, K + 1);
+  for (let i = 1; i <= K; i++) if (EDGE.findEdge(E, 0, i) < 0) assert.fail("hub edge " + i);
+  const c = process.cpuUsage(c0), cpu = (c.user + c.system) / 1000;
+  t.diagnostic(`fan ${K}: 10 builds + ${K} hub lookups ${cpu.toFixed(1)} ms cpu`);
+  assert.equal(E.count, 2 * K);
+  // measured 6 ms here; the old O(deg²) scan took ~117 ms per build (~1.2 s for the loop)
+  assert.ok(cpu < 250, `fan ${K} took ${cpu.toFixed(0)} ms cpu (ceiling 250)`);
+});

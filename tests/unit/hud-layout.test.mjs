@@ -2827,6 +2827,20 @@ test("reapplying the phone preset refreshes every old stock notch entry and keep
   }
 });
 
+test("#11885 A3: the phone preset over a v3 blob writes v4 keys only (no v3 key rides along)", () => {
+  const layout = { v: 3, standard: { helmet: {}, other: {} }, stale: { keep: true } };
+  const { applyPhonePreset, store } = bootPhoneApply({ disk: new Map([["apex26.hudLayout", JSON.stringify(layout)]]) });
+  assert.equal(applyPhonePreset().ok, true);
+  const out = store.get("hudLayout");
+  assert.equal(out.v, 4);
+  assert.equal("stale" in out, false, "a v3-only key is dropped, not stamped v4");
+  assert.ok(out.standard && out.byIsland, "the preset's own keys are written");
+  const v4 = { ...layout, v: 4 };
+  const kept = bootPhoneApply({ disk: new Map([["apex26.hudLayout", JSON.stringify(v4)]]) });
+  assert.equal(kept.applyPhonePreset().ok, true);
+  assert.deepEqual({ ...kept.store.get("hudLayout").stale }, { keep: true }, "a v4 blob keeps its own keys");
+});
+
 test("#8141 notch undo restores inherit so only the edited bank is owned", () => {
   const rootAttrs = { "data-hud-island": "right" };
   const bodyAttrs = {};
