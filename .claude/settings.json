@@ -326,7 +326,7 @@
     ],
     "SubagentStop": [
       {
-        "matcher": "^(code-hunter|finding-verifier|prior-art-scout|surface-reviewer|physics-contract-auditor|ci-red-triage|pr-reviewer|gardener|session-reader|worker)$",
+        "matcher": "^(code-hunter|finding-verifier|prior-art-scout|surface-reviewer|physics-contract-auditor|ci-red-triage|pr-reviewer|gardener|session-reader|worker|sentinel-pass|shepherd-pass)$",
         "hooks": [
           {
             "type": "command",
