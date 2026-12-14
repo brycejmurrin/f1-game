@@ -164,7 +164,7 @@ test("albert_park: kerbGrassDepth in the gap inside a kerb's edge is 0, never ne
   for (let k = 0; k < track.n; k++) {
     const s = (k + 0.5) * track.total / track.n, hw = track.hw[k];
     for (const sg of [1, -1]) for (const off of [0.2, 0.6, 1.0, 1.4, 1.8]) {
-      const x = sg * (hw + off), edge = Tracks.kerbEdge(track, s, x);
+      const x = sg * (hw + off), edge = Tracks._vmContext.TrackMesh.kerbEdge(track, s, x);
       if (!(edge > hw + off)) continue;
       inGap++;
       assert.equal(Tracks.kerbGrassDepth(track, s, x, hw), 0, `node ${k} x ${x.toFixed(2)} edge ${edge.toFixed(2)}`);

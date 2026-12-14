@@ -14,7 +14,7 @@ const Tracks = (function () {
 
   const { cross, norm } = TrackGeom;
   const { cr, crc, sample, curvatureRaw, curvature, project, wallAt, postLimits, surfaceFolds } = TrackSpline;
-  const { bankingProfile, bankAngle, banking } = TrackSurface, { onKerb, kerbEdge, kerbGrassDepth, kerbStyleAt,
+  const { bankingProfile, bankAngle, banking } = TrackSurface, { onKerb, kerbGrassDepth, kerbStyleAt,
           buildRoad, buildTerrainSteps, buildFloor } = TrackMesh;
   const lerp = M4.lerp, __M = Math;
   // The def factory (js/track/core/def.js): palettes, SRTM readers, realPoints
@@ -356,7 +356,7 @@ const Tracks = (function () {
       lap("terrain", "geo"); yield track; _t = _now();
       track.terrainGeo = terrainSafe; buildRibbon(terrainSafe, "terrain"); // raw geometry kept for groundY/debug
       lap("terrain", "up"); yield track; _t = _now();
-      const _props = TrackBuildProps.buildSteps ? yield* inner(TrackBuildProps.buildSteps(track)) : TrackBuildProps.build(track);
+      const _props = yield* inner(TrackBuildProps.buildSteps(track));
       lap("props", "geo"); yield track; _t = _now();
       // AFTER buildProps: the scenery kept out of the complex (onRoadHit), so opening the driving boundary across it puts
       // nothing in a car's path. Untimed yields between whole sub-phases (perf hunt 7: one 100-215 VM ms step).
@@ -565,5 +565,5 @@ const Tracks = (function () {
 
   // LIST / SEASON / seasonIndex / hydrate / circuitPayloadResident: the circuit registry, built here at Tracks eval
   // (window.TrackDefs is full by now) by core/def.js TrackDef.circuitRegistry (#7927 m1c).
-  return { ...TrackDef.circuitRegistry(forgetPreviewCenterline), build, buildSteps, buildPaced, building, free, buildCenterline, adoptPreviewCenterline, forgetPreviewCenterline, sample, curvature, onKerb, kerbEdge, kerbGrassDepth, kerbStyleAt, banking, bankAngle, project, wallAt, postLimits, terrainY, setKeepGeometry, keepGeometry: getKeepGeometry, setCompactProps, diagnosticBuild, pitWindow, pitLaneAt, pitLaneSpan, inPitLane, dropRibbonCpuIfReady };
+  return { ...TrackDef.circuitRegistry(forgetPreviewCenterline), build, buildSteps, buildPaced, building, free, buildCenterline, adoptPreviewCenterline, forgetPreviewCenterline, sample, curvature, onKerb, kerbGrassDepth, kerbStyleAt, banking, bankAngle, project, wallAt, postLimits, terrainY, setKeepGeometry, keepGeometry: getKeepGeometry, setCompactProps, diagnosticBuild, pitWindow, pitLaneAt, pitLaneSpan, inPitLane, dropRibbonCpuIfReady };
 })();
