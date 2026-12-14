@@ -67,7 +67,9 @@ function probeFiles(probes, file) {
 
 function tapSummary(out) {
   const num = k => { const m = out.match(new RegExp(`^# ${k} (\\d+)`, "m")); return m ? +m[1] : null; };
-  const failed = [...out.matchAll(/^\s*not ok \d+ - (.+)$/gm)].map(m => clip(m[1], 200)).slice(0, 20);
+  // Node emits "not ok" for expected failures too. Literal hashes in test names are escaped.
+  const failed = [...out.matchAll(/^\s*not ok \d+ - (.+)$/gm)]
+    .filter(m => !/ # TODO(?:\s|$)/.test(m[1])).map(m => clip(m[1], 200)).slice(0, 20);
   return { tests: num("tests"), pass: num("pass"), fail: num("fail"), cancelled: num("cancelled"), skipped: num("skipped"), failed };
 }
 

@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { handoffLease, leaseState, leaseWord, ownerEvents, adoptedUnleased, ownerLiveness, LEASE_STATES } from "../../tools/ci/lib/lease.mjs";
+import { handoffLease, leaseState, leaseWord, ownerEvents, adoptedUnleased, ownerLiveness, LEASE_STATES, OWNER_LEASE_QUIET_MIN } from "../../tools/ci/lib/lease.mjs";
 import { evaluate, brief, leaseLabel } from "../../tools/ci/pr-board.mjs";
 import { classifyChild, deadOwnedPrs } from "../../tools/ci/child-health.mjs";
 import { main as ship, leaseRefusal } from "../../tools/ci/ship-pr.mjs";
@@ -161,4 +161,23 @@ test("ownerLiveness: cursor lease future/expired, recent commit, recent comment,
   assert.equal(cur("released cursor:bc-123").verdict, "gone");
   assert.equal(cur("none").verdict, "gone");
   assert.equal(ownerLiveness({ owner: "-" }, now).verdict, "gone");
+});
+
+// #11975: Codex/Cursor/Grok threads write 3-4 h leases and end without shipping; no get_session can ask them, so a
+// non-cloud lease holds only while the owner shows activity within OWNER_LEASE_QUIET_MIN. A cloud lease is unchanged.
+test("ownerLiveness: a quiet non-cloud owner reads gone despite its lease; a cloud lease still holds", () => {
+  const now = Date.parse("2026-12-14T18:00:00Z");
+  const ahead = "2026-12-14T21:00:00Z";
+  const ago = (min) => new Date(now - min * 60e3).toISOString();
+  const cur = (owner, extra = {}) => ownerLiveness({ ...handoffLease(handoff(owner)), ...extra }, now);
+  assert.equal(OWNER_LEASE_QUIET_MIN, 60);
+  assert.deepEqual(cur(`codex:th-1 until ${ahead}`, { headAt: ago(90) }),
+    { host: "codex", verdict: "gone", why: `lease until ${ahead} but quiet 90 min (non-cloud)` });
+  assert.equal(cur(`codex:th-1 until ${ahead}`, { headAt: ago(20) }).verdict, "live", "head 20 min old");
+  assert.equal(cur(`cursor:bc-7 until ${ahead}`, { headAt: ago(120), comments: [at(ago(10), "renewed — cursor:bc-7")] }).verdict, "live", "an owner comment 10 min old");
+  assert.equal(cur(`cursor:bc-7 until ${ahead}`, { headAt: ago(120), comments: [at(ago(10), "adopts PR #1 — codex:other")] }).verdict, "gone", "another owner's comment does not count");
+  assert.equal(cur(`grok:g1 until ${ahead}`, { headAt: ago(61) }).verdict, "gone", "grok is non-cloud too");
+  assert.deepEqual(cur(`cloud:session_ABC until ${ahead}`, { headAt: ago(90) }),
+    { host: "cloud", verdict: "live", why: `lease until ${ahead}` }, "cloud unchanged");
+  assert.equal(cur(`claude-code:cse_ABC until ${ahead}`, { headAt: ago(300) }).verdict, "live", "any Claude alias is cloud");
 });

@@ -88,6 +88,7 @@ const DataTelemetryModel = (function () {
   // consecutive distinct feed samples on that grid. Missing channels or a >1.5s feed gap invalidate
   // the interval; absent threshold crossings remain unavailable markers.
   function brakingDuel(primary, compare, from, to) {
+    const missing = c => !Number.isFinite(c.speed) || !Number.isFinite(c.brake) || !Number.isFinite(c.throttle);
     const unavailable = (reason) => ({ available: false, reason });
     if (!isFinite(from) || !isFinite(to) || from < 0 || to <= from || !primary || !compare) return unavailable("Choose two lanes and a valid distance interval.");
     const lanes = [];
@@ -100,7 +101,7 @@ const DataTelemetryModel = (function () {
         const c = car[i];
         const overlaps = i > 0 && car[i - 1].t < end && c.t > start;
         if (overlaps && (!(c.t > car[i - 1].t) || !(cum.d[i] > cum.d[i - 1]))) return unavailable("Distance must increase through both lanes.");
-        if (c.t >= start && c.t <= end && [c.speed, c.brake, c.throttle].some((v) => typeof v !== "number" || !isFinite(v))) return unavailable("Unavailable: missing telemetry channels.");
+        if (c.t >= start && c.t <= end && missing(c)) return unavailable("Unavailable: missing telemetry channels.");
         if (overlaps && c.t - car[i - 1].t > 1.5) return unavailable("Unavailable: telemetry gap inside the interval.");
       }
       let brakeArmed = false, throttleArmed = false, brakeHits = 0, throttleHits = 0, previousSample = null;
@@ -108,10 +109,11 @@ const DataTelemetryModel = (function () {
       let brake = null, throttle = null, minSpeed = null;
       for (let i = 0; i <= 128; i++) {
         const distance = from + (to - from) * i / 128, t = timeAtDist(cum, distance), c = sampleAt(car, t);
-        if ([c.speed, c.brake, c.throttle].some((v) => typeof v !== "number" || !isFinite(v))) return unavailable("Unavailable: missing telemetry channels.");
-        if (!minSpeed || c.speed < minSpeed.value) minSpeed = { distance, t, value: c.speed };
+        // Repeated grid points cannot change a marker or beat the first minimum.
         if (c === previousSample) continue;
         previousSample = c;
+        if (missing(c)) return unavailable("Unavailable: missing telemetry channels.");
+        if (!minSpeed || c.speed < minSpeed.value) minSpeed = { distance, t, value: c.speed };
         if (c.brake <= 10) brakeArmed = true;
         brakeHits = brakeArmed && c.brake >= 20 ? brakeHits + 1 : 0;
         if (brakeHits === 1) brakeCandidate = { distance, t };

@@ -256,6 +256,6 @@ const WatchTransport = (function () {
     function tick(dt) { tickAt -= dt; if (tickAt <= 0) { tickAt = 0.1; paint(); } }
     return { start, stop, paint, tick, cancelScrub };
   }
-  return { create, clock };
+  return { create };
 })();
 Object.freeze(WatchTransport);

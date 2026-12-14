@@ -258,12 +258,12 @@ function collectGarage() {
            excluded: GARAGE_EXCLUDED, count: Object.keys(out).length, garage: out };
 }
 
-// Reading a file back in. Both loaders answer {ok, applied, skipped, reason}. They are deliberately
-// strict and SILENT about anything they do not recognise: a file is player
-// input, and the failure that matters is not a malformed number but a key the
-// allowlist never named being written into the namespace. Nothing outside SPEC
-// (settings) or isGarageKey (garage) is written, whatever the file says.
+// Both importers return {ok, applied, skipped, reason}. Treat files as player input.
+// Silently skip unknown keys. Only SPEC settings and isGarageKey garage entries
+// may write to the storage namespace.
 function typeOk(v, def, row) {
+  // A null default normally accepts any shape. Keep IDs for circuits absent from this device.
+  if (row?.k === "favTracks") return v === null || (Array.isArray(v) && v.every(id => typeof id === "string" && id.trim().length > 0));
   if (v === null && row && row.nullable) return true;  // legacy empty race draft clears its override
   if (row && row.table) return isObj(v);               // an engine table, known or not yet (engineTable)
   // A raw row is a bare string flag: an object or array stored "[object Object]" (#5743 S2).
