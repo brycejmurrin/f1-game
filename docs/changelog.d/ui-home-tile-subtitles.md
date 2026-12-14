@@ -1,1 +1,0 @@
-Fixed: the home Career tiles no longer cut their subtitles mid-word on phones.
