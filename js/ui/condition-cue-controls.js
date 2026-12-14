@@ -25,6 +25,6 @@ const ConditionCueControls = (function () {
     const unsubscribe = store.subscribe ? store.subscribe((c) => { if (c && (c.key === KEY || c.clear || (Array.isArray(c.keys) && c.keys.includes(KEY)))) refresh(); }) : null;
     return Object.freeze({ refresh, dispose() { unsubscribe?.(); row.remove(); note.remove(); } });
   }
-  return Object.freeze({ KEY, create });
+  return Object.freeze({ create });
 })();
 Object.freeze(ConditionCueControls);
