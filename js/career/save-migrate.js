@@ -305,23 +305,44 @@ const SaveMigrate = (function () {
       if (pending) for (const opt of split) if (out.includes(opt.id) && !out.includes(opt.own)) out.push(opt.own);
       return out;
     };
-    career.owned = Array.isArray(career.owned) ? grantSplit(career.owned.filter((id, i, a) =>
-      typeof id === "string" && all.has(id) && a.indexOf(id) === i)) : [];
-    // AI bags only gain the key.
-    const bags = career.aiParts && typeof career.aiParts === "object" && !Array.isArray(career.aiParts) ? career.aiParts : {};
-    for (const id of Object.keys(bags)) {
-      const bag = bags[id];
-      if (bag && typeof bag === "object" && Array.isArray(bag.owned)) grantSplit(bag.owned);
-    }
-    const fitted = {};
-    if (career.fitted && typeof career.fitted === "object" && !Array.isArray(career.fitted)) {
-      for (const cat of Object.keys(career.fitted)) {
-        if (cat === "__proto__" || !byCategory.has(cat)) continue;
-        const id = career.fitted[cat];
-        if (typeof id === "string" && byCategory.get(cat).has(id)) fitted[cat] = id;
+    const ownedOf = (a) => (Array.isArray(a) ? grantSplit(a.filter((id, i) =>
+      typeof id === "string" && all.has(id) && a.indexOf(id) === i)) : []);
+    const fitMap = (src) => {
+      const out = {};
+      if (src && typeof src === "object" && !Array.isArray(src)) {
+        for (const cat of Object.keys(src)) {
+          if (cat === "__proto__" || !byCategory.has(cat)) continue;
+          const id = src[cat];
+          if (typeof id === "string" && byCategory.get(cat).has(id)) out[cat] = id;
+        }
       }
+      return out;
+    };
+    career.owned = ownedOf(career.owned);
+    // AI bags are save input too (#11948 D1): an unknown id or a non-array
+    // `owned` reached ai-dev's catalog walks. cleanAiBags shaped them already.
+    for (const bag of Object.values(career.aiParts || {})) {
+      bag.owned = ownedOf(bag.owned);
+      // An emptied map is null: ai-dev seeds the works build only when !bag.fitted.
+      if (bag.fitted) { bag.fitted = fitMap(bag.fitted); if (!Object.keys(bag.fitted).length) bag.fitted = null; }
+      if (bag.shelved) { bag.shelved = fitMap(bag.shelved); if (!Object.keys(bag.shelved).length) delete bag.shelved; }
     }
-    career.fitted = fitted;
+    career.fitted = fitMap(career.fitted);
+  }
+
+  // `career.aiParts` shape only: {teamId: {owned: [], fitted: {}|null, shelved?}}.
+  // Catalog filtering is cleanParts' (it needs Parts loaded).
+  function cleanAiBags(raw) {
+    const out = {};
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+    for (const id of Object.keys(raw)) {
+      const bag = raw[id];
+      if (id === "__proto__" || !bag || typeof bag !== "object" || Array.isArray(bag)) continue;
+      const obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : null);
+      out[id] = { owned: Array.isArray(bag.owned) ? bag.owned.filter((k) => typeof k === "string") : [], fitted: obj(bag.fitted) };
+      if (obj(bag.shelved)) out[id].shelved = bag.shelved;
+    }
+    return out;
   }
 
   // Fill in every optional key so the rest of the code never guards for undefined,
@@ -387,6 +408,7 @@ const SaveMigrate = (function () {
     delete career.season.config;
     career.owned = Array.isArray(career.owned) ? career.owned : [];
     career.fitted = career.fitted && typeof career.fitted === "object" ? career.fitted : {};
+    career.aiParts = cleanAiBags(career.aiParts);
     cleanParts(career);
     // Only object rows: a null or a number in the ledger threw on the first
     // `r.round` read in the history screen (and history on the title screen's
@@ -403,8 +425,6 @@ const SaveMigrate = (function () {
     career.tally = cleanTally(career.tally, career.history);
     career.dev = devMap(career.dev);
     career.tdev = numMap(career.tdev, -TDEV_LIMIT, TDEV_LIMIT);
-    career.aiParts = career.aiParts && typeof career.aiParts === "object" && !Array.isArray(career.aiParts)
-      ? career.aiParts : {};
     career.seats = seatMap(career.seats);
     career.offers = rows(career.offers).map(cleanOffer);
     if (typeof Teams !== "undefined" && Teams && Array.isArray(Teams.LIST)) career.offers = career.offers.filter((o) => teamKnown(o.teamId));

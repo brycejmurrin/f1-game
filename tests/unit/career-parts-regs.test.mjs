@@ -91,7 +91,7 @@ test("#5043 an old save keeps what its bare \"sport\" unlocked; the remap is ide
   assert.deepEqual({ ...c.fitted }, { brakes: "sport", suspension: "sport" }, "fitted ids are untouched");
   assert.equal(Parts.isOptionAvailable(opt(Parts, "brakes", "sport"), null, owned), true);
   assert.equal(Parts.isOptionAvailable(opt(Parts, "suspension", "sport"), null, owned), true);
-  assert.deepEqual([...c.aiParts.ferrari.owned], ["sport", "mystery", "sport_brakes"], "an AI bag only gains the key");
+  assert.deepEqual([...c.aiParts.ferrari.owned], ["sport", "sport_brakes"], "an AI bag gains the key; an unknown id is dropped (#11948 D1)");
   const again = SaveMigrate.migrateCareer(JSON.parse(JSON.stringify(c)));
   assert.deepEqual([...again.owned], [...c.owned], "a second load changes nothing");
   // The new key survives a reload, and a new save with only the brakes key does not unlock suspension.
