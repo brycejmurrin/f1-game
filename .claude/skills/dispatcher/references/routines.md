@@ -11,7 +11,8 @@ instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds 
 `orch-restore.mjs --list`; `node tools/ci/brief.mjs lint --routine <file>` checks a prompt).
 
 **Reads run in the background** (Bryce, 2026-12-14 21:26Z: "the orchestrator is blocked too much by commands"): the
-cycle's GitHub reads (steps 4 below, pr-board, land-stall, config-carry, needs-sync, deploy, status-board) go as ONE
+cycle's GitHub reads (the bus refresh of step 3, the deploy tip of step 4, pr-board, land-stall, config-carry,
+needs-sync, deploy, status-board) go as ONE
 Bash `run_in_background` call, `node tools/ci/orch-cycle.mjs --sessions <each saved page>` (`--only a,b` for a
 subset, `--list` for the steps); act on its completion notice, whose summary keeps only the lines a step below acts
 on (full output: `artifacts/logs/orch-cycle/<step>.log`). Only the acts (acks, messages, labels) run in the foreground.

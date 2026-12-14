@@ -8,12 +8,14 @@
 //
 // Why (Bryce, 2026-12-14 21:26Z: "I feel like the orchestrator is blocked too much by commands, can we try running
 // more commands in background?"): run one after another in the foreground, the FULL/LIGHT reads (pr-board,
-// land-stall, child-health, status-board) each take 1 to 5 minutes, and two of them hit the 2-minute foreground
+// land-stall, needs-sync, status-board) each take 1 to 5 minutes, and two of them hit the 2-minute foreground
 // limit in one cycle. These reads are independent GETs, so this runs them in parallel, writes each one's full
 // output to `<dir>/<step>.log` and prints only the lines a routine acts on. Run it with Bash `run_in_background`
 // and act on its completion notice. Read-only: every step is a read (orch-restore --bus-only writes only its
 // scratch/ cache, status-board its scratch/ page).
-// Exit: 0 every step exited 0 or 1 (1 = "lines to act on"), 2 usage, 3 a step failed or timed out.
+// Exit: 0 every step ran (exit 0, or 1 with its `= ` verdict line: "lines to act on"), 2 usage, 3 a step failed
+// (exit > 1, exit 1 with no verdict line: a crash or a gh HTTP error, or the gh tip read exiting non-zero) or timed out.
+// Steps run from the repo root whatever the cwd; a relative --dir is under the repo root too.
 import fs from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
@@ -22,6 +24,9 @@ import { DEPLOY_BRANCH } from "../lib/repo.mjs";
 
 export const DEFAULT_DIR = "artifacts/logs/orch-cycle";
 export const DEFAULT_TIMEOUT_S = 900;
+/** Seconds between the timeout's SIGTERM and the SIGKILL that follows if the step is still alive. */
+export const KILL_GRACE_S = 10;
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const USAGE = "usage: node tools/ci/orch-cycle.mjs [--sessions <page>…] [--only a,b] [--timeout <s>] [--dir <d>] | --list | --help\n" +
   "  runs the orchestrator cycle reads in parallel (run it with Bash run_in_background); one log per step under --dir,\n" +
   "  then one summary block per step with only the lines a routine acts on. Exit 0 ran, 2 usage, 3 a step failed.";
@@ -59,20 +64,37 @@ export function summarize({ name, code, secs, timedOut, text, log }) {
   return [head, ...(body.length ? body : name === "tip" ? ["(tip green)"] : [])].join("\n");
 }
 
-function run(step, dir, timeoutS) {
+/** Did a step fail? Exit 1 is "lines to act on" only when the step printed its `= ` verdict line; the gh tip read
+ *  has no verdict line, so any non-zero exit fails it. Pure. */
+export function failed({ name, code, timedOut, text }) {
+  if (timedOut || code > 1) return true;
+  if (code !== 1) return false;
+  return name === "tip" || !/^= /m.test(String(text));
+}
+
+/** Run one step, its stdout and stderr to `<dir>/<name>.log`; resolves exactly once (a failed spawn fires both
+ *  `error` and `close`). */
+export function run(step, dir, timeoutS, { graceS = KILL_GRACE_S } = {}) {
   return new Promise((resolve) => {
     const log = path.join(dir, `${step.name}.log`);
     const out = fs.openSync(log, "w");
     const t0 = Date.now();
-    const child = spawn(step.cmd, step.args, { stdio: ["ignore", out, out] });
-    let timedOut = false;
-    const timer = setTimeout(() => { timedOut = true; child.kill("SIGTERM"); }, timeoutS * 1000);
-    const done = (code) => {
-      clearTimeout(timer);
+    const child = spawn(step.cmd, step.args, { cwd: ROOT, stdio: ["ignore", out, out] });
+    let timedOut = false, settled = false, killer = null;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill("SIGTERM");
+      killer = setTimeout(() => child.kill("SIGKILL"), graceS * 1000);
+    }, timeoutS * 1000);
+    const done = (code, note) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer); clearTimeout(killer);
+      if (note) fs.writeSync(out, note);
       fs.closeSync(out);
       resolve({ name: step.name, code, timedOut, secs: Math.round((Date.now() - t0) / 1000), log, text: fs.readFileSync(log, "utf8") });
     };
-    child.on("error", (e) => { fs.writeSync(out, `orch-cycle: ${e.message}\n`); done(127); });
+    child.on("error", (e) => done(127, `orch-cycle: ${e.message}\n`));
     child.on("close", (code) => done(code ?? 1));
   });
 }
@@ -93,11 +115,12 @@ export async function main(argv) {
   if (!(timeoutS > 0) || sessions.some((f) => !f)) { console.error("orch-cycle: bad --timeout or --sessions"); return 2; }
   const steps = cycleSteps(sessions).filter((s) => !only || only.has(s.name));
   if (!steps.length) { console.error(`orch-cycle: no step matches --only (steps: ${cycleSteps().map((s) => s.name).join(",")})`); return 2; }
+  dir = path.resolve(ROOT, dir);
   fs.mkdirSync(dir, { recursive: true });
   const t0 = Date.now();
   const results = await Promise.all(steps.map((s) => run(s, dir, timeoutS)));
   for (const r of results) console.log(summarize(r));
-  const bad = results.filter((r) => r.timedOut || r.code > 1);
+  const bad = results.filter(failed);
   console.log(`= orch-cycle ${results.length} step(s) in ${Math.round((Date.now() - t0) / 1000)}s; ${bad.length ? `failed: ${bad.map((r) => r.name).join(",")}` : "all ran"}`);
   return bad.length ? 3 : 0;
 }
