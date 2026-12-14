@@ -1256,3 +1256,25 @@ test("GameCams.rigMode: race cockpit/helmet in race|count, or a Photo Studio POV
   assert.equal(rig({ onboard: "hood" }, "race", "chase"), "", "only the two driver's-eye seats");
   for (const state of ["race", "menu"]) for (const seat of ["helmet", "cockpit"]) assert.equal(rig({ onboard: seat }, state, "chase"), seat, state + "/" + seat);
 });
+
+// #11789 A2: a PERSISTENT far-body failure (each try a ~130 ms decimate) stops after FAR_BODY_TRIES, on the idle
+// path and the synchronous warm alike, instead of re-queueing an idle build on every far draw for the race.
+test("a persistently failing far rival build stops retrying after a few tries", async () => {
+  const v = carDrawVm();
+  let decimates = 0, idle = 0;
+  v.ctx.CarGeometry = { decimate: () => { decimates++; throw new Error("persistent far body failure"); } };
+  const st = v.ctx.setTimeout;
+  v.ctx.setTimeout = (fn) => { idle++; return st(fn); };
+  for (let i = 0; i < 40; i++) { v.carDraw.sharedRivalBodyMesh(true, null); await Promise.resolve(); }
+  assert.equal(v.carDraw.farRivalBodyReady(), false);
+  assert.equal(decimates, 3, "three tries, then the near shared body stands in");
+  assert.equal(idle, 3, "the queued idle builds stay bounded");
+  v.field((_car, i) => 500 + i * 5);
+  v.carDraw.warmCarAssets();
+  assert.equal(decimates, 3, "the race warm does not retry a capped failure");
+  v.carDraw.invalidateFactoryMeshCaches();
+  v.ctx.CarGeometry = { decimate: (geom) => ({ ...geom, far: true }) };
+  v.carDraw.sharedRivalBodyMesh(true, null);
+  await Promise.resolve();
+  assert.equal(v.carDraw.farRivalBodyReady(), true, "a new cache generation gets fresh tries");
+});

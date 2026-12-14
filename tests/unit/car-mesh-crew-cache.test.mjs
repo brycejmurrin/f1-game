@@ -402,3 +402,33 @@ test("the garage releases flaps on the first frame after a livery or parts edit 
   const src = fs.readFileSync(path.join(ROOT, "js/garage/setup-camera.js"), "utf8");
   assert.match(src, /function spMeshBust\(\) \{[^}]*_flapBustAt = [^;]*performance\.now\(\)[\s\S]*drawAeroFlaps\([^;]*;\s*if \(_flapBustAt[^{]*\{\s*CarMesh\.releaseIdleFlaps\(Math\.max\(0, performance\.now\(\) - _flapBustAt\)\);/);
 });
+
+// #11789 A1: CarMesh.getMirrorGlass cached whatever gfx.createTexMesh returned, a lost-context null included, so
+// the cockpit mirror stayed on the sky-tint fallback until the quads changed identity. It now caches only a mesh,
+// as getCarDecalMesh does (#11029).
+const QUADS = [[[-0.5, 0.75, 0.9], [-0.7, 0.75, 0.9], [-0.7, 0.8, 0.9], [-0.5, 0.8, 0.9]]];
+
+function loadGlass(createTexMesh) {
+  const ctx = { Log: { info() {}, warn() {}, error() {} } };
+  vm.createContext(ctx);
+  vm.runInContext(RIG, ctx, { filename: absSrc("js/car/cockpit-rig.js") });
+  vm.runInContext(SRC + "\n;this.CarMesh = CarMesh;", ctx, { filename: absSrc("js/car/car-mesh.js") });
+  ctx.CarMesh.init({ createMesh: (d) => ({ d }), freeMesh() {}, createTexMesh });
+  return ctx.CarMesh;
+}
+
+test("a lost-context null is not cached: the next call builds the mesh", () => {
+  let calls = 0;
+  const mesh = { glass: true };
+  const CarMesh = loadGlass(() => (++calls === 1 ? null : mesh));
+  assert.equal(CarMesh.getMirrorGlass(QUADS), null, "the failed upload reports null");
+  assert.equal(CarMesh.getMirrorGlass(QUADS), mesh, "the second call retries and returns the mesh");
+  assert.equal(CarMesh.getMirrorGlass(QUADS), mesh, "a real mesh is cached");
+  assert.equal(calls, 2);
+});
+
+test("a backend without createTexMesh still answers null without building", () => {
+  const CarMesh = loadGlass(undefined);
+  assert.equal(CarMesh.getMirrorGlass(QUADS), null);
+  assert.equal(CarMesh.getMirrorGlass(QUADS), null);
+});
