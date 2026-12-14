@@ -55,3 +55,25 @@ test("a repeat GLX.init adds no window listeners (#11258 m1)", () => {
   assert.equal(net("window"), w0, "window listeners after two more inits");
   assert.equal(net("document"), d0, "document listeners after two more inits");
 });
+
+test("a null shader or program allocation releases the failed GLX batch", () => {
+  for (const parallel of [false, true]) {
+    // Refuse the required sky program or its fragment shader after lit linked.
+    for (const [kind, failAt] of [["Shader", 4], ["Program", 2]]) {
+      const h = bootGlx({ parallel });
+      h.reset();
+      const method = "create" + kind, allocate = h.answers[method];
+      let attempts = 0;
+      h.answers[method] = () => ++attempts === failAt ? null : allocate();
+      assert.equal(h.GLX.init(h.canvas), false, method + " refusal must reach the failed-link gate");
+      for (const type of ["Shader", "Program"]) {
+        const made = h.count("create" + type) - Number(kind === type);
+        assert.equal(h.count("delete" + type), made, type + " balance");
+      }
+      for (const event of ["visibilitychange", "pageshow", "webglcontextlost", "webglcontextrestored"]) {
+        const net = h.listenerLog.filter((e) => e[2] === event).reduce((n, e) => n + (e[0] === "add" ? 1 : -1), 0);
+        assert.equal(net, 0, event);
+      }
+    }
+  }
+});
