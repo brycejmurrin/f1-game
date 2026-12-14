@@ -601,7 +601,7 @@ test("fileScopedSymbol: a declaration beats a bare call above it; method shortha
 });
 
 test("fileScopedSymbol resolves the exact receiver and keeps the requested member line", () => {
-  const at = (src, options = {}) => fileScopedSymbol({ root: ROOT, textLines: () => src.split("\n") },
+  const at = (src, options = {}) => fileScopedSymbol({ root: ROOT, textLines: () => src.split("\n"), moduleDeclarations: () => [] },
     { symbol: "Alpha.ping", file: "package.json", ...options });
   assert.deepEqual(at("const ping = 1;\nBeta.ping(); Alpha.ping();"), { file: "package.json", line: 2, column: 20 });
   assert.deepEqual(at("/*\nAlpha.ping();\n*/\nAlpha?.\n  ping();", { line: 5 }), { file: "package.json", line: 5, column: 3 });
@@ -610,7 +610,7 @@ test("fileScopedSymbol resolves the exact receiver and keeps the requested membe
 });
 
 test("file-scoped symbol matching skips non-code and accepts quoted access", () => {
-  const at = (src, symbol, options = {}) => fileScopedSymbol({ root: ROOT, textLines: () => src.split("\n") },
+  const at = (src, symbol, options = {}) => fileScopedSymbol({ root: ROOT, textLines: () => src.split("\n"), moduleDeclarations: () => [] },
     { symbol, file: "package.json", ...options });
   assert.deepEqual(at("/*\nfunction go() {}\n*/\nconst sample = `\nfunction go() {}\n`;\ngo();", "go"),
     { file: "package.json", line: 7, column: 1 });
