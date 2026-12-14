@@ -38,6 +38,41 @@ let g;
 before(async () => { g = await createGame({ track: "monza" }); });
 after(() => { if (g) g.close(); });
 
+for (const outcome of ["beaten", "no-show"]) test(`a provisional pole waits for the friend grid: ${outcome}`, async () => {
+  const game = await createGame({ track: "monza", carMeshes: false, search: "?seed=42" });
+  try {
+    const { G, made, sandbox, ctx } = game;
+    const q = made.QualiNet, el = id => sandbox.document.getElementById(id);
+    G.raceGrid = "quali";
+    G.netPlay.rivalDriverIds = () => ["haas:1"];
+    let started = false;
+    await q.openQualiForNet(() => { started = true; });
+    el("q-drive").onclick();
+    assert.ok(await game.settle(() => G.state === "count" || G.state === "race", 8000));
+    G.player.lastLap = G.player.best = 85;
+    G.endRace();
+    assert.ok(await game.settle(() => !el("quali").hidden, 4000));
+    assert.equal(el("q-go").disabled, true);
+    assert.equal(el("q-go").dataset.startPosition, "1");
+    const badges = vm.runInContext("Badges", ctx);
+    const pole = () => badges.summary().rows.find(r => r.id === "pole").got;
+    assert.equal(pole(), false, "the player's provisional lead is not a pole");
+    if (outcome === "beaten") {
+      q.onPeerQuali({ driverId: "haas:1", t: 84 });
+      assert.equal(el("q-go").dataset.startPosition, "2");
+    } else {
+      const later = sandbox.performance.now() + q.WAIT_MS + 1;
+      sandbox.performance = { now: () => later };
+      q.refreshQualiGate();
+      assert.equal(q.timedOut(), true);
+      assert.equal(pole(), false, "a rival may still post after timeout");
+    }
+    el("q-go").onclick();
+    assert.equal(started, true);
+    assert.equal(pole(), outcome === "no-show", "the accepted grid decides pole");
+  } finally { game.close(); }
+});
+
 test("the friend-race gate survives openQuali's await, and TO THE GRID runs the lobby's callback", async () => {
   const doc = g.sandbox.document;
   let called = 0;
