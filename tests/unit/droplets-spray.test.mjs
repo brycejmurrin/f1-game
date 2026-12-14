@@ -516,6 +516,23 @@ test("wet refraction follows the same production bead field, leaves clean glass 
   arm.D.tick(0, false, 0, false, 0, false); assert.equal(arm.D.waterLens(), null);
 });
 
+test("each refraction paint resets every uncovered texel to exactly [128,128,0,0] (#11831 B1)", () => {
+  const arm = makeDroplets({ helmet: true, mobile: true, refraction: "strong" });
+  arm.D.tick(0.06, true, 1, false, 0, false);
+  const field = arm.D.waterLens(), data = field.data, revision = field.revision;
+  data.fill(7);   // stale bytes the next paint must overwrite in every channel
+  for (let i = 0; i < 40 && arm.D.waterLens().revision === revision; i++) arm.D.tick(0.02, true, 0, false, 0, false);
+  assert.ok(arm.D.waterLens().revision > revision, "a later paint rebuilt the field");
+  assert.equal(arm.D.waterLens().data, data, "the reset reuses the same storage");
+  let neutral = 0;
+  for (let p = 0; p < data.length; p += 4) {
+    if (data[p + 3]) continue;
+    assert.deepEqual([data[p], data[p + 1], data[p + 2], data[p + 3]], [128, 128, 0, 0], `texel ${p / 4}`);
+    neutral++;
+  }
+  assert.ok(neutral > data.length / 4 * 0.9, "almost every texel is uncovered glass");
+});
+
 test("wet displacement updates at a bounded cadence while droplets continue their existing simulation", () => {
   const arm = makeDroplets({ helmet: true, refraction: "medium", mobile: true });
   arm.D.tick(0.06, true, 1, false, 0, false);

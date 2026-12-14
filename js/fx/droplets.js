@@ -37,6 +37,8 @@ const Droplets = (function () {
   const WATER_SIZE = 128, WATER_HZ = 30, PAINT_HZ = 60;
   const WATER_LEVEL = { light: 1.2, medium: 2.4, strong: 4 }, DARK_LIGHT = [0, 0, 0];
   const waterField = { data: null, size: WATER_SIZE, x: 0, y: 0, revision: 0 };
+  const WATER_LE = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+  let _waterWords = null;
   let _waterOn = false, _waterStrength = 0, _waterAcc = 1, _lightRevision = -1;
   let _light = null;
   // APEX lensWaterHi (#7919 m5b): 1 once a desktop TLX boot says the key is on. 0 is not cached, so a
@@ -66,9 +68,16 @@ const Droplets = (function () {
   function _waterBegin() {
     _waterOn = false;
     if (!_waterStrength || !_n) return;
-    if (!waterField.data) waterField.data = new Uint8Array(WATER_SIZE * WATER_SIZE * 4);
-    const data = waterField.data;
-    for (let p = 0; p < data.length; p += 4) { data[p] = data[p + 1] = 128; data[p + 2] = data[p + 3] = 0; }
+    if (!waterField.data) {
+      waterField.data = new Uint8Array(WATER_SIZE * WATER_SIZE * 4);
+      _waterWords = WATER_LE ? new Uint32Array(waterField.data.buffer) : null;
+    }
+    // Texel [128,128,0,0]: one native fill on little-endian hosts (every shipping target), the loop otherwise.
+    if (_waterWords) _waterWords.fill(0x00008080);
+    else {
+      const data = waterField.data;
+      for (let p = 0; p < data.length; p += 4) { data[p] = data[p + 1] = 128; data[p + 2] = data[p + 3] = 0; }
+    }
     waterField.x = (255 / 127) * _waterStrength * _dpr / _w;
     waterField.y = (255 / 127) * _waterStrength * _dpr / _h;
     _waterOn = true;

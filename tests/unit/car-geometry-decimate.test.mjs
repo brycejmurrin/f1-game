@@ -9,6 +9,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { loadCar, farBody } from "../../tools/car/tri-census.mjs";
+import fs from "node:fs";
+import vm from "node:vm";
+import { absSrc } from "../helpers/abs-src.mjs";
 
 const M = loadCar(undefined, true);
 const { Car3D, Parts, Teams, CarGeometry } = M;
@@ -61,6 +64,12 @@ test("the shipped shared rival is one paint surface inside the LOD budget", () =
   assert.ok(verts * 2 < full.pos.length / 3, `verts ${verts} should be under half of ${full.pos.length / 3}`);
   assert.equal(new Set(lod.mat).size, 1);
   assert.equal(lod.mat[0], CarGeometry.SHARED_PAINT);
+  // SHARED_PAINT is a hand copy (car-geometry.js loads before car-materials.js): pin it to the
+  // surface table it copies, so renumbering the surfaces fails here, not on every rival body (#11841 B3).
+  const matCtx = vm.createContext({ Math, Object, Array, Number });
+  vm.runInContext(fs.readFileSync(absSrc("js/car/car-materials.js"), "utf8") + "\n;this.CarMaterials = CarMaterials;", matCtx,
+    { filename: absSrc("js/car/car-materials.js") });
+  assert.equal(CarGeometry.SHARED_PAINT, matCtx.CarMaterials.SURFACES.paint);
   assert.equal(lod._releaseCpuMirror, true, "the silhouette flag survives the new mesh");
   const a = box(full), b = box(lod);
   for (let k = 0; k < 3; k++) {
