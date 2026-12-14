@@ -83,7 +83,7 @@ test("falls back to the direct draw when no 2d context is available", () => {
 
 // Run the complete module against a recording canvas. Equal sector colours
 // deliberately remove colour as a source of sector identity in these cases.
-function minimap(cues = false, zones = [], sameInk = false, palette = null, customize = false) {
+function minimap(cues = false, zones = [], sameInk = false, palette = null, customize = false, ghosts = true) {
   const canvases = [], targetLog = [], dataset = { cbCues: cues ? "on" : "off" };
   function context(log) {
     let dash = [];
@@ -116,7 +116,7 @@ function minimap(cues = false, zones = [], sameInk = false, palette = null, cust
       },
     },
     ...(palette && { CvdPalette: palette }),
-    GhostShare: { hasGuest: () => false }, Ghost: { hasGhost: () => true },
+    ...(ghosts && { GhostShare: { hasGuest: () => false }, Ghost: { hasGhost: () => true } }),
   };
   vm.createContext(sb);
   loadUiScale(sb);   // HudEnv (#7924)
@@ -133,11 +133,12 @@ function minimap(cues = false, zones = [], sameInk = false, palette = null, cust
     sb.HudLayout = { colors };
   }
   vm.runInContext(hud + "\nthis.HudMinimap = HudMinimap;", sb, { filename: absSrc("js/ui/hud-minimap.js") });
+  const calls = { replayGhost: 0 };
   const map = sb.HudMinimap.create(G, {
-    vpW: () => 844, vpH: () => 390, teamCss: () => "#fff", replayGhost: () => ({ at: () => ghost }),
+    vpW: () => 844, vpH: () => 390, teamCss: () => "#fff", replayGhost: () => { calls.replayGhost++; return { at: () => ghost }; },
     motionReduced: () => true, fitKey: () => "stable",
   });
-  return { map, G, ghost, dataset, canvases, targetLog, colors };
+  return { map, G, ghost, dataset, canvases, targetLog, colors, calls };
 }
 
 test("colourblind cues OFF keeps the solid sector strokes and filled ghost dot", () => {
@@ -300,4 +301,15 @@ test("changing the colour vision palette in a race repaints sectors, zones and g
   assert.ok(h.targetLog.some(e => e[0] === "set:fillStyle" && e[1] === palette.hex("ghost")));
   h.map.draw();
   assert.equal(h.canvases.length, 2, "unchanged palette reuses the outline");
+});
+
+test("a race without the lazy ghost globals draws and never resolves the replay ghost (#11888 B1)", () => {
+  const h = minimap(false, [], false, null, false, false);
+  h.G.timeTrial = false;
+  assert.doesNotThrow(() => h.map.draw());
+  assert.equal(h.calls.replayGhost, 0, "no time trial: replayGhost is not called");
+  h.G.timeTrial = true; h.targetLog.length = 0;
+  assert.doesNotThrow(() => h.map.draw(), "time trial with Ghost/GhostShare undefined");
+  assert.equal(h.calls.replayGhost, 0, "no ghost loaded: replayGhost is not called");
+  assert.deepEqual(h.targetLog.filter((e) => e[0] === "arc").map((e) => e[3]), [4], "the player disc still draws");
 });
