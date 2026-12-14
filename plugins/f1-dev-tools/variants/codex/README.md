@@ -87,6 +87,10 @@ The portable manifest uses a single starter prompt. The generated Codex manifest
 
 The pull command accepts earlier single-string prompts and new one-element arrays. Resolve a conflict manually if the two installed manifests contain different edits to the same field or if the Codex prompt list cannot be represented as one string.
 
+## 0.7.1
+
+Shorter Goals, coordination and scheduling guidance. Added a reproducible garage capture check.
+
 ## 0.7.0
 
 Added JS debugger, circuit survey and garage parts/livery workflows. Native screenshots during active rendering require the updated checkout driver and probe helper. Existing gateway configuration stays unchanged.
