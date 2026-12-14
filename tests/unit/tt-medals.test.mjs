@@ -271,7 +271,7 @@ test("#10895: --platinum sits beside every --gold, and the sheet colours a TT pl
   assert.equal(decl(rules, ':root[data-ui-theme="light"]', "--platinum"), PLATINUM_INK);
   assert.equal(decl(rules, ':root[data-ui-theme="system"]', "--platinum"), PLATINUM_INK,
     "SYSTEM-light copies the readable platinum, as it does --gold");
-  assert.equal(decl(rules, ":is(#hud, #announce, #game-metrics)", "--platinum"), PLATINUM_BRIGHT,
+  assert.equal(decl(rules, ":is(#hud, #announce, #game-metrics, #pm-hud-sample > *)", "--platinum"), PLATINUM_BRIGHT,
     "race chrome keeps the bright metal, as it does --gold");
   for (const rule of rules) {
     if (!rule.decls.has("--gold")) continue;

@@ -4506,3 +4506,9 @@ Human step: `ratchet-raise`.
 ## 2026-12-12 — PR #11433 (claude/race-sessions-batch-11262): #11262 B2+B3 fixes
 
 `(tree) eagerCodeBytes` 4085129 → **4085548** (+419). Deliberate raise past the absorb: two eager bug fixes. `js/race/setup-trial-session.js` (+220) hands a refused start's team, flow and session back, so Time Trial mode no longer leaks. `js/race/forecast.js` (+199) times a re-targeted local arc off its lap mean, which matters on a mixed-direction "wet" re-target (about 10 s). Orchestrator decision under Bryce's chat delegation, about 12:28 PT: https://github.com/brycejmurrin/f1-game/issues/11262#issuecomment-7659299491. Fragment: `ratchets.d/claude--race-sessions-batch-11262.json`. Human step: `ratchet-raise`.
+
+## 2026-12-14 — PR #12022 (cursor/harness-wave2-rules-drift-3da2): harness wave 2 gate-card readonly CreateAgent tests
+
+`(tree) assertPins` 8700 → **8703** (+3). The +3 is `tests/unit/cursor-agents.test.mjs` and `tests/unit/agent-surface.test.mjs` flipping the Cursor gate cards to require `readonly: true` and `CreateAgent` wording instead of forbidding Task-era `readonly` (DAD batch-1 harness audit). Inside the 5-pin absorb, so no `ratchet-raise` label.
+`(tree) assertPinsAll` 11275 → **11276** (+1). The extra pin is the new `assert.match(…CreateAgent…)` on each gate card in `cursor-agents.test.mjs`. Inside the 5-pin absorb.
+Fragment: `ratchets.d/cursor--harness-wave2-rules-drift-3da2.json`.
