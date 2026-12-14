@@ -70,8 +70,11 @@ node /path/to/plugin/scripts/readiness.mjs --checkout "$PWD" --out artifacts/f1-
 
 The checkout path is mandatory and exact: no automatic choice among worktrees.
 Choose a new output path; the script preserves existing evidence. It checks the
-existing Apex wrapper, Git identity and working tree, then calls `apex_status`,
-`apex_catalog` and `apex_doctor` serially with a per-call timeout. It does not run
+existing Apex wrapper, Git identity and working tree, then runs status, catalog
+and doctor serially with a per-call timeout. Without a snapshot all three use the
+Apex wrapper. With a snapshot only the doctor switches to the checkout command
+`node tools/check/doctor.mjs --json --catalog FILE`. The script removes its private
+names-only temporary file after the probe. A mismatched inspected count fails the check. It does not run
 bootstrap, install dependencies, acquire a browser, change settings or attach a
 server. Use the checkout's documented repair/bootstrap only when inspection shows
 it is needed. An unsupported/missing wrapper or unreadable result is FAIL, never
@@ -86,9 +89,59 @@ no relevant tool exposed. A matched name establishes exposure only. The snapshot
 is supplied evidence; this CLI cannot authenticate its freshness or make host
 tool calls.
 
-The report separates three known checkout MCP routes (none declared as local
-plugin servers) from exposed tools and executed local CLI checks. It does not
-repeat the checkout catalog; counts and warnings point back to current discovery.
+## Host setup
+
+Start in the intended game worktree. Use a trusted checkout and one primary skill
+source. To check the repository overlay before installation, run
+
+```sh
+PLUGIN="$PWD/plugins/f1-dev-tools/variants/codex"
+node "$PLUGIN/scripts/readiness.mjs" --checkout "$PWD"
+```
+
+For an installed build set PLUGIN to the unpacked plugin root. Record the host
+version, worktree and active profile. Export fresh inventories from that same
+session if available. Keep credentials, authentication headers and tool bodies
+out of the files. Omit either flag when its inventory is unavailable.
+
+```sh
+mkdir -p artifacts
+node "$PLUGIN/scripts/readiness.mjs" --checkout "$PWD" \
+  --catalog scratch/host-tools.json --skills scratch/host-skills.json \
+  --out "artifacts/f1-readiness-$(date +%s).json"
+```
+
+- Tools accept a JSON array, a `tools` array or a `hostToolNames` array, up to
+  2,000 strings or name records. Keep provider prefixes. Identical names count once.
+- Skills accept a JSON array, a `skills` array or a Codex `skills/list` response
+  for one workspace, up to 10,000 entries. Each file is limited to 2 MiB.
+  For example, `[{"name":"run-f1-game","scope":"repo"},{"name":"f1-dev-tools:f1-run-game","source":"plugin"}]`
+  flags one potential overlap. Disabled entries are skipped. The check maps
+  unprefixed aliases to known F1 workflows. Inspect the selected source in
+  the host before disabling a stale personal copy. Reload and rescan to verify.
+  An overlap alone cannot determine which instructions the host chose.
+- `inventory.servers` compares the package and checkout declarations with
+  provider-qualified counts for Apex tools, LSP, debugger, Playwright and
+  Chrome DevTools. A null declaration means unreadable or missing configuration.
+  The source overlay lacks some base files. Use the built package for release checks.
+  `otherOrUnqualified` includes gateway names. The three legacy `host.servers`
+  rows summarize wrapper presence and matching tool names.
+
+### Host-specific checks
+
+| Host | Verify in the active profile |
+| --- | --- |
+| Hosted Codex | Inspect the attached tools. Call `apex_status` first, compare checkout identity and follow wait advice. Pass `hostToolNames` to a hosted doctor only if advertised. |
+| Local Codex | Check `codex plugin list` and app-server `skills/list` for the intended cwd with forceReload enabled. A separate CLI home can have different installations. Check project trust before relying on local settings. |
+| Claude Code | Validate the Claude package with `claude plugin validate --strict "$PLUGIN"`. Inspect `claude --plugin-dir "$PLUGIN" plugin details f1-dev-tools` in an isolated profile. |
+| Copilot CLI | Inspect `copilot skill list --json`. Normalize enabled names and origins before passing the snapshot. |
+| Gemini CLI and OpenCode | Check the active skill list or debug view and project trust. Inspect source paths before copying anything into a user profile. |
+| Cursor and VS Code | Check workspace skill discovery and the connected MCP server list separately. Verify behavior in the editor before claiming support. |
+
+Keep PR stewardship and orchestration explicit. Verify the host enforces its
+own invocation rules before enabling those workflows. Codex metadata such as
+`allow_implicit_invocation: false` may be ignored elsewhere.
+
 `overall: PARTIAL` is expected while host service checks and rendered behavior
 are SKIP. Exit 0 means local checks passed, even when overall coverage is PARTIAL;
 exit 1 means a local check failed. Do not label the entire host verified because
