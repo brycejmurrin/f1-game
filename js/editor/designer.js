@@ -1422,7 +1422,8 @@ const TrackDesigner = (function () {
     const r = await custom.preflightCollection(data, TrackValidate.check, { valid, onProgress: (p) => { if (valid()) paintLibraryProgress(p); } });
     if (!valid()) { custom.cancelCollectionPreflight(r); return false; }
     ui.libraryReview.removeAttribute("aria-busy");
-    if (!r.ok) { libraryImportError(r); return false; }
+    // A refused preflight closes the review box as CANCEL does (#11799 E3); the message says why.
+    if (!r.ok) { cancelLibraryImport(false); libraryImportError(r); workspaceControl(ui.tabLib)?.focus(); return false; }
     libraryImportPlan = r; ui.libraryApply.disabled = false;
     message("Review " + r.added + " additions and " + r.skipped + " duplicates, then IMPORT. Nothing imported yet.");
     ui.libraryApply.focus();
@@ -2571,8 +2572,8 @@ const TrackDesigner = (function () {
     return true;
   }
 
-  return { init, open, close, isOpen, state, preview: runPreview, randomise, freehand, applyStamp, reverse, setStart, deletePoint, cyclePoint, armSpanEnd, undo: doUndo, redo: doRedo, setTheme, setLook, setAtmosphere, setPropKind, placeProp, removeProp, removePropAt, editPropAt, copyPropAt, setWidth, setName, setTool, setMode, applyElevPreset, setNodeHeight, setHeights, selectRange, setSelectionMode, adjustElevation, profileView, save, race, load, shareCode, share, exportEnvelope, exportFile, importFile, loadFrom, showPane, fixIssue, fixAll: fixEverything, TOOLS, MODES, HOWTO, saveFile, cardCanvas, shareCard, testHere, placeTest,
-    selectCorner, toggleHeat, toggleElevationHeat, trackOfTheDay, startFrom, toggleStartFrom,
+  return { init, open, close, isOpen, state, preview: runPreview, randomise, freehand, applyStamp, reverse, setStart, deletePoint, cyclePoint, armSpanEnd, undo: doUndo, redo: doRedo, setTheme, setLook, setPropKind, placeProp, removeProp, copyPropAt, setWidth, setName, setTool, setMode, applyElevPreset, setNodeHeight, setHeights, selectRange, setSelectionMode, adjustElevation, save, race, load, shareCode, share, exportEnvelope, exportFile, importFile, loadFrom, showPane, fixAll: fixEverything, TOOLS, MODES, HOWTO, cardCanvas, shareCard, testHere, placeTest,
+    toggleHeat, trackOfTheDay, startFrom, toggleStartFrom,
     designed, useCandidate, moreLikeThis,
     setSpanWidth, setCornerBank, setKerbStyle, setBerms,
     exportLibraryFile, importLibraryFile, loadCollection, commitLibraryImport, cancelLibraryImport };

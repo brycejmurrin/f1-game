@@ -266,3 +266,26 @@ test("one dresser that throws is logged and skipped; the others still dress", { 
     assert.ok(withOthers > bareProps, `stands + horizon still dressed (${withOthers} vs bare ${bareProps})`);
   } finally { belts[1] = keep; }
 });
+
+test("hangars() and buttes() restore the caller's out._mat when a primitive throws (#11799 E4)", () => {
+  const { TrackThemes } = boot().ctx;
+  const dresser = (name) => {
+    for (const list of Object.values(TrackThemes.DRESS)) { const hit = list.find((d) => d[0] === name); if (hit) return hit[1]; }
+    assert.fail("no theme dresses with " + name);
+  };
+  const boom = () => { throw new Error("primitive failed"); };
+  const MAT = { METAL: "metal", ROOF: "roof", FLAT: "flat", ROCK: "rock" };
+  const frame = { c: [0, 0, 0], r: [1, 0, 0], u: [0, 1, 0], t: [0, 0, 1] };
+  const sv = { straights: [{ k0: 0, s0: 0, s1: 0.3 }], outward: () => 1, radius: 400, cx: 0, cz: 0 };
+  const h = () => 0.5;
+  const cases = [
+    ["hangars", { anchor: () => frame, addBox: boom, addPrism() {}, MAT, onTrack: () => false, K: () => 0 }],
+    ["buttes", { addFrustum: boom, MAT, pyMin: 0, onTrack: () => false }],
+  ];
+  for (const [name, api] of cases) {
+    const out = { _mat: "caller" };
+    api.out = out;
+    assert.throws(() => dresser(name)(api, sv, h), /primitive failed/, name + " lets the error reach the dresser guard");
+    assert.equal(out._mat, "caller", name + " put the caller's material back");
+  }
+});

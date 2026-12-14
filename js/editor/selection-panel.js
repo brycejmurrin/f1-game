@@ -14,8 +14,10 @@ const DesignerSelection = (function () {
     const point = el("input", "td-input"); point.type = "number"; point.min = "1"; point.step = "1";
     point.placeholder = "Point #"; point.setAttribute("aria-label", "Selected point number");
     const next = btn("NEXT", "sel-chip", () => onCycle(1)); next.setAttribute("aria-label", "Next: select next control point");
+    // A typed number outside 1..point count keeps the selection (#11799 E2: 0 used to clear it; `min` stops no typing).
+    const inRange = (v) => v.trim() !== "" && Number.isInteger(+v) && +v >= 1 && +v <= state.design.pts.length;
     const pickPoint = () => {
-      if (state && point.value.trim() && Number.isInteger(+point.value)) onSelect(+point.value - 1, -1);
+      if (state && inRange(point.value)) onSelect(+point.value - 1, -1);
       if (state) { refresh(state); point.value = state.sel < 0 ? "" : String(state.sel + 1); }
     };
     point.addEventListener("change", pickPoint);
@@ -27,7 +29,7 @@ const DesignerSelection = (function () {
     end.placeholder = "End #"; end.setAttribute("aria-label", "Range end point number");
     const pickEnd = () => {
       // A range runs from the selected start; with no start there is nothing to extend (#8330 row 10: was point 1).
-      if (state && state.sel >= 0 && end.value.trim() && Number.isInteger(+end.value)) onSelect(state.sel, +end.value - 1);
+      if (state && state.sel >= 0 && inRange(end.value)) onSelect(state.sel, +end.value - 1);
       if (state) { refresh(state); end.value = state.span < 0 ? "" : String(state.span + 1); }
     };
     end.addEventListener("change", pickEnd);

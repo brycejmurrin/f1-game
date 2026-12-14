@@ -583,14 +583,18 @@ const CustomTracks = (function () {
     const run = _judging = ensureEditor().then(async (ok) => {
       if (!ok || typeof TrackValidate === "undefined") return -1;
       let n = 0;
-      for(let it;it=unjudged()[0];) {
-        if (racing()) break;
-        let red;
-        try { const v = TrackValidate.check(it), bad = v.issues.find((i) => i.level === "red"); red = v.ok ? null : (bad && bad.msg) || "This loop cannot be built"; }
-        catch (e) { red = "This loop cannot be checked: " + (e && e.message || e); }
-        _verdicts.set(it.id, red);
-        n++;
-        await new Promise((r) => later(r, 0));
+      // One store read per pass (#11799 E1)
+      for (let pass = unjudged(); pass.length && !racing(); pass = unjudged()) {
+        for (const it of pass) {
+          if (racing()) break;
+          if (_verdicts.has(it.id)) continue;
+          let red;
+          try { const v = TrackValidate.check(it), bad = v.issues.find((i) => i.level === "red"); red = v.ok ? null : (bad && bad.msg) || "This loop cannot be built"; }
+          catch (e) { red = "This loop cannot be checked: " + (e && e.message || e); }
+          _verdicts.set(it.id, red);
+          n++;
+          await new Promise((r) => later(r, 0));
+        }
       }
       return n;
     }).catch((e) => { Log.warn("track", "stored designs not re-checked: " + (e && e.message || e)); return -1; })

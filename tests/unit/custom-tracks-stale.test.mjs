@@ -353,3 +353,25 @@ test("the picker's preview panel badges the selected stale circuit, and repaints
   assert.equal(stale.title, verdict.why, "the rule it breaks rides the badge");
   assert.match(read("css/race-setup.css"), /^\.trb\[data-stale\] \{[^}]*color:/m, "and the badge has a style");
 });
+
+test("judgeStored reads the store a bounded number of times, not once per design (#11799 E1)", async () => {
+  // 16 distinct designs (distinct radii → distinct content ids), every fourth one a short RED loop.
+  const N = 16, items = Array.from({ length: N }, (_, i) => (i % 4 === 3
+    ? design({ name: "Short " + i, pts: ellipse(24, 200 + i, 130) })
+    : design({ name: "Loop " + i, pts: ellipse(36, 740 + i * 4, 480) })));
+  const b = boot(items);
+  const ids = b.Tracks.LIST.filter((t) => t.custom).map((t) => t.id);
+  assert.equal(ids.length, N, "every design sanitises to its own circuit");
+  const get = b.ctx.GameStore.store.get;
+  let reads = 0;
+  b.ctx.GameStore.store.get = (k, d) => { if (k === "customTracks") reads++; return get(k, d); };
+  assert.equal(await b.C.judgeStored(), N);
+  assert.ok(reads <= 4, `the store was read ${reads} times for ${N} designs (was about N+2)`);
+  // Today's verdicts: the validator's first RED message per stored design, judged one by one (the old loop's result).
+  const today = (it) => { const v = b.ctx.TrackValidate.check(it), bad = v.issues.find((x) => x.level === "red"); return v.ok ? null : (bad && bad.msg) || "This loop cannot be built"; };
+  const items2 = b.C.list();
+  assert.equal(items2.length, N);
+  for (const it of items2) assert.equal(b.C.stale(it.id), today(it), "verdict for " + it.name);
+  assert.ok(items2.some((it) => b.C.stale(it.id)) && items2.some((it) => !b.C.stale(it.id)), "the mix holds both verdicts");
+  assert.equal(await b.C.judgeStored(), 0, "a second sweep finds nothing unjudged");
+});

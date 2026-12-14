@@ -1,7 +1,7 @@
 // The share-card carve pin: TrackDesigner.state(), one encodeShareItem result
 // (shareCode is that function on the current design), and the 640×360 card's
 // draw calls on a fake 2D context. Recorded on the pre-carve screen and required
-// to match after DesignerShareCard took the raster.
+// to match after DesignerShareCard took the raster. Also the screen's input guards (#11799 E2, E3).
 //
 // Run: node --test tests/unit/designer-share-card.test.mjs
 import test from "node:test";
@@ -382,4 +382,84 @@ test("a fixed loop pins state(), its share code, and the card's draw calls", asy
   assert.deepEqual(counts, DRAW_COUNTS);
   assert.deepEqual(calls.filter((c) => c[0] === "fillText").map((c) => c[1]), FILL_TEXT);
   assert.equal(crypto.createHash("sha256").update(JSON.stringify(calls)).digest("hex"), DRAW_SHA);
+});
+
+// --- Input guards (#11799, on the same screen boot) ---------------------------------------------------------------
+// E2: a typed point number outside 1..point count (0, -3, past the end) leaves the selection alone, in SELECT POINTS
+//     (js/editor/selection-panel.js) and the scenery START/END fields (js/editor/scenery-panel.js): `min` stops no typing.
+// E3: a library import whose preflight is refused closes the review box as CANCEL does (designer.js loadCollection).
+function guardScreen() {
+  const b = bootScreen(), root = b.dom.byId("trackdesigner");
+  b.D.init(b.G, { custom: b.C, root });
+  b.D.open(); b.D.randomise(7); b.D.preview();
+  return { D: b.D, root };
+}
+/** Depth-first search of the mini DOM for the first element `pred` accepts. */
+function find(node, pred) {
+  if (pred(node)) return node;
+  for (const c of node.children || []) { const hit = find(c, pred); if (hit) return hit; }
+  return null;
+}
+const byLabel = (root, label) => {
+  const el = find(root, (n) => n.getAttribute && n.getAttribute("aria-label") === label);
+  assert.ok(el, "found the field " + label);
+  return el;
+};
+const type = (input, v) => { input.value = String(v); input.dispatchEvent({ type: "change" }); };
+const sel = (D) => { const s = D.state(); return [s.sel, s.span]; };
+
+test("E2: SELECT POINTS ignores 0, -3 and a number past the last point; 1..N still selects", () => {
+  const { D, root } = guardScreen();
+  const n = D.state().design.pts.length;
+  D.selectRange(4, -1);
+  const point = byLabel(root, "Selected point number");
+  for (const bad of [0, -3, n + 1]) {
+    type(point, bad);
+    assert.deepEqual(sel(D), [4, -1], "point " + bad + " leaves the selection");
+    assert.equal(point.value, "5", "the field shows the kept selection again");
+  }
+  type(point, 2);
+  assert.deepEqual(sel(D), [1, -1], "an in-range point still selects");
+});
+
+test("E2: THROUGH POINT ignores 0 and -3 as a range end", () => {
+  const { D, root } = guardScreen();
+  D.setSelectionMode("range");
+  D.selectRange(4, 8);
+  const before = sel(D);
+  const end = byLabel(root, "Range end point number");
+  for (const bad of [0, -3]) {
+    type(end, bad);
+    assert.deepEqual(sel(D), before, "end " + bad + " leaves the range");
+  }
+});
+
+test("E2: the scenery START/END fields ignore 0 and -3", () => {
+  const { D, root } = guardScreen();
+  const start = byLabel(root, "Scenery start point number"), end = byLabel(root, "Scenery end point number");
+  D.selectRange(4, 8);
+  const before = sel(D);
+  for (const bad of [0, -3]) {
+    type(start, bad);
+    assert.deepEqual(sel(D), before, "START " + bad + " leaves the selection");
+    type(end, bad);
+    assert.deepEqual(sel(D), before, "END " + bad + " leaves the selection");
+  }
+  type(start, 3);
+  assert.equal(D.state().sel, 2, "an in-range START still selects");
+});
+
+test("E3: a refused library preflight closes the review box with nothing to apply", async () => {
+  const { D, root } = guardScreen();
+  const review = find(root, (n) => n.dataset && n.dataset.role === "library-import-cancel");
+  assert.ok(review, "the review box's CANCEL exists");
+  const ok = await D.loadCollection({ format: "not-a-library", items: [] });
+  assert.equal(ok, false, "the preflight refused the file");
+  const box = find(root, (n) => (n.children || []).some((c) => c.children && c.children.includes && c.children.includes(review)));
+  assert.ok(box, "found the review box around CANCEL");
+  assert.equal(box.hidden, true, "the review box is hidden, as CANCEL leaves it");
+  assert.equal(box.hasAttribute("aria-busy"), false);
+  const apply = box.children.find((c) => c.children && c.children.includes && c.children.includes(review)).children.find((c) => c !== review);
+  assert.equal(apply.disabled, true, "APPLY stays disabled");
+  assert.ok(root.querySelector(".td-msg").textContent.includes("Nothing imported"), "the message says why");
 });
