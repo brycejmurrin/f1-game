@@ -1342,7 +1342,7 @@ test("GPU hunt 3 (TLX-P5-3): the TLX composite fetches lens dirt only under lens
 test("TSL: no raw smoothstep with a descending literal edge pair (#5699 row 8)", () => {
   const num = (a) => { const m = /^\s*(?:float\()?\s*(-?\d+(?:\.\d+)?)\s*\)?\s*$/.exec(a); return m ? Number(m[1]) : null; };
   const bad = [];
-  for (const rel of ["js/render/three/tsl-road-marks.js", "js/render/three/tsl-pbr.js", "js/render/three/tsl-lit.js", "js/render/three/tsl-sky.js", "js/render/three/tsl-fx.js"]) {
+  for (const rel of ["js/render/three/tsl-road-marks.js", "js/render/three/tsl-pbr.js", "js/render/three/tsl-lit.js", "js/render/three/tsl-sky.js", "js/render/three/tsl-fx.js", "js/render/three/tsl-surface.js"]) {
     const src = read(rel).split("\n");
     src.forEach((line, i) => {
       const code = line.replace(/\/\/.*$/, "");
@@ -1362,6 +1362,13 @@ test("TSL: no raw smoothstep with a descending literal edge pair (#5699 row 8)",
     });
   }
   assert.deepEqual(bad, [], "write a descending edge as smoothstepDown(hi, lo, x)");
+});
+
+// #11887 D1: tsl-surface reads the ONE smoothstepDown from tsl-chunks (via its chunks arg), never a local copy.
+test("tsl-surface: no local descending-smoothstep helper; smoothstepDown comes from chunks (#11887)", () => {
+  const src = read("js/render/three/tsl-surface.js").replace(/\/\/.*$/gm, "");
+  assert.doesNotMatch(src, /\b(?:const|let|function)\s+(?:down|smoothstepDown)\b\s*=?/, "no local down/smoothstepDown declaration");
+  assert.match(src, /const\s*\{[^}]*\bsmoothstepDown\b[^}]*\}\s*=\s*chunks\b/, "smoothstepDown is destructured from chunks");
 });
 
 test("smoothstepDown equals the descending smoothstep formula exactly where that is defined (#5699 row 8)", () => {
