@@ -138,14 +138,41 @@ const CarHero = (function () {
     const L = out.luv;
     if (L) while (L.length < n * 3) L.push(0);
   }
+  // Integer triples (quantised positions) to dense ids in first-seen order: an open-addressed hash, so a lookup
+  // builds no string key (#11789: one per vertex and per triangle corner on the ~85k-triangle hero).
+  function tripleIds(max) {
+    let cap = 1; while (cap < max * 2) cap <<= 1;
+    const table = new Int32Array(cap).fill(-1), keys = new Int32Array(max * 3);
+    let size = 0;
+    const slot = (x, y, z) => {
+      let s = (Math.imul(Math.imul(Math.imul(2166136261 ^ x, 16777619) ^ y, 16777619) ^ z, 16777619) >>> 0) & (cap - 1);
+      for (;;) {
+        const j = table[s];
+        if (j < 0 || (keys[j*3] === x && keys[j*3+1] === y && keys[j*3+2] === z)) return s;
+        s = (s + 1) & (cap - 1);
+      }
+    };
+    return {
+      size: () => size,
+      find: (x, y, z) => table[slot(x, y, z)],
+      add(x, y, z) {
+        const s = slot(x, y, z);
+        let j = table[s];
+        if (j < 0) { j = table[s] = size++; keys[j*3] = x; keys[j*3+1] = y; keys[j*3+2] = z; }
+        return j;
+      },
+    };
+  }
   function loftUv(out, v0, rings) {
     if (!rings || rings.length < 2) return;
     const n = out.pos.length / 3;
     if (!out.luv) out.luv = [];
     luvPad(out, v0);
     out.luv.length = v0 * 3;
-    const key = (x, y, z) => Math.round(x * 1e6) + "," + Math.round(y * 1e6) + "," + Math.round(z * 1e6);
-    const at = new Map();
+    const q = (x) => Math.round(x * 1e6);
+    let pts = 0;
+    for (const ring of rings) pts += ring.length;
+    const ids = tripleIds(pts), at = new Float64Array(pts * 3);
     let s = 0, pc = null;
     for (const ring of rings) {
       const m = ring.length, c = [0, 0, 0];
@@ -160,16 +187,16 @@ const CarHero = (function () {
       for (let i = 0; i < m; i++) {
         let t = dir * (arc[i] - arc[top]);
         t = ((t % P) + P) % P; if (t > P / 2) t -= P;
-        const k = key(ring[i][0], ring[i][1], ring[i][2]);
-        if (!at.has(k)) at.set(k, [s, t, P]);
+        const before = ids.size(), j = ids.add(q(ring[i][0]), q(ring[i][1]), q(ring[i][2]));
+        if (j === before) { at[j*3] = s; at[j*3+1] = t; at[j*3+2] = P; }
       }
     }
-    const L = out.luv, Q = out.pos;
+    const L = out.luv, Q = out.pos, look = (v) => ids.find(q(Q[v*3]), q(Q[v*3+1]), q(Q[v*3+2]));
     for (let v = v0; v < n; v += 3) {
-      const r = v + 2 < n ? [0, 1, 2].map((k) => at.get(key(Q[(v + k) * 3], Q[(v + k) * 3 + 1], Q[(v + k) * 3 + 2]))) : null;
-      if (!r || !r[0] || !r[1] || !r[2]) { for (let k = v; k < Math.min(n, v + 3); k++) L.push(0, 0, 0); continue; }
-      const lo = Math.min(r[0][1], r[1][1], r[2][1]), hi = Math.max(r[0][1], r[1][1], r[2][1]);
-      for (const e of r) L.push(e[0], hi - lo > e[2] / 2 && e[1] < 0 ? e[1] + e[2] : e[1], -1);
+      const r0 = v + 2 < n ? look(v) : -1, r1 = r0 < 0 ? -1 : look(v + 1), r2 = r1 < 0 ? -1 : look(v + 2);
+      if (r2 < 0) { for (let k = v; k < Math.min(n, v + 3); k++) L.push(0, 0, 0); continue; }
+      const t0 = at[r0*3+1], t1 = at[r1*3+1], t2 = at[r2*3+1], wrap = Math.max(t0, t1, t2) - Math.min(t0, t1, t2);
+      for (const e of [r0, r1, r2]) { const t = at[e*3+1], P = at[e*3+2]; L.push(at[e*3], wrap > P / 2 && t < 0 ? t + P : t, -1); }
     }
   }
   // A vertex appended at t along edge u -> w (CarShade.heightZone's cut): its loft coordinate is the edge's lerp.
@@ -271,36 +298,41 @@ const CarHero = (function () {
     return out;
   }
   function positionIds(P, n) {
-    const pid = new Int32Array(n), byPos = new Map();
-    for (let v = 0; v < n; v++) {
-      const k = Math.round(P[v*3] * 1e5) + "," + Math.round(P[v*3+1] * 1e5) + "," + Math.round(P[v*3+2] * 1e5);
-      let id = byPos.get(k);
-      if (id === undefined) { id = byPos.size; byPos.set(k, id); }
-      pid[v] = id;
-    }
-    return { pid, np: byPos.size };
+    const pid = new Int32Array(n), ids = tripleIds(n);
+    for (let v = 0; v < n; v++) pid[v] = ids.add(Math.round(P[v*3] * 1e5), Math.round(P[v*3+1] * 1e5), Math.round(P[v*3+2] * 1e5));
+    return { pid, np: ids.size() };
   }
   function creaseNormals(P, N, I, pid, np) {
     const n = P.length / 3, tris = I.length / 3, fn = new Float64Array(tris * 3);
-    const own = Array.from({ length: n }, () => []), at = Array.from({ length: np }, () => []);
+    // own (vertex -> its triangles) and at (position -> triangles touching it) as CSR typed arrays, triangle order
+    // kept within each list (#11789: no per-vertex arrays).
+    const ownS = new Int32Array(n + 1), atS = new Int32Array(np + 1), ownT = new Int32Array(tris * 3);
     for (let t = 0; t < tris; t++) {
-      const a = I[t*3], b = I[t*3+1], c = I[t*3+2];
+      const a = I[t*3], b = I[t*3+1], c = I[t*3+2], pa = pid[a], pb = pid[b], pc = pid[c];
       const ux = P[b*3]-P[a*3], uy = P[b*3+1]-P[a*3+1], uz = P[b*3+2]-P[a*3+2];
       const vx = P[c*3]-P[a*3], vy = P[c*3+1]-P[a*3+1], vz = P[c*3+2]-P[a*3+2];
       fn[t*3] = uy*vz - uz*vy; fn[t*3+1] = uz*vx - ux*vz; fn[t*3+2] = ux*vy - uy*vx;
-      for (const v of [a, b, c]) own[v].push(t);
-      for (const p of new Set([pid[a], pid[b], pid[c]])) at[p].push(t);
+      ownS[a+1]++; ownS[b+1]++; ownS[c+1]++;
+      atS[pa+1]++; if (pb !== pa) atS[pb+1]++; if (pc !== pa && pc !== pb) atS[pc+1]++;
+    }
+    for (let v = 0; v < n; v++) ownS[v+1] += ownS[v];
+    for (let p = 0; p < np; p++) atS[p+1] += atS[p];
+    const atT = new Int32Array(atS[np]), ownW = ownS.slice(0, n), atW = atS.slice(0, np);
+    for (let t = 0; t < tris; t++) {
+      const a = I[t*3], b = I[t*3+1], c = I[t*3+2], pa = pid[a], pb = pid[b], pc = pid[c];
+      ownT[ownW[a]++] = t; ownT[ownW[b]++] = t; ownT[ownW[c]++] = t;
+      atT[atW[pa]++] = t; if (pb !== pa) atT[atW[pb]++] = t; if (pc !== pa && pc !== pb) atT[atW[pc]++] = t;
     }
     const unit = (t) => { const l = Math.hypot(fn[t*3], fn[t*3+1], fn[t*3+2]); return l > 1e-14 ? l : 0; };
     const next = N.slice();
     for (let v = 0; v < n; v++) {
       const nx = N[v*3], ny = N[v*3+1], nz = N[v*3+2];
-      let flat = own[v].length > 0;
-      for (const t of own[v]) { const l = unit(t); if (l && (fn[t*3]*nx + fn[t*3+1]*ny + fn[t*3+2]*nz) / l < 0.9999) { flat = false; break; } }
+      let flat = ownS[v+1] > ownS[v];
+      for (let i = ownS[v]; i < ownS[v+1]; i++) { const t = ownT[i], l = unit(t); if (l && (fn[t*3]*nx + fn[t*3+1]*ny + fn[t*3+2]*nz) / l < 0.9999) { flat = false; break; } }
       if (!flat) continue;
       let sx = 0, sy = 0, sz = 0;
-      for (const t of at[pid[v]]) {
-        const l = unit(t);
+      for (let i = atS[pid[v]], e = atS[pid[v]+1]; i < e; i++) {
+        const t = atT[i], l = unit(t);
         if (l && (fn[t*3]*nx + fn[t*3+1]*ny + fn[t*3+2]*nz) / l > CREASE_COS) { sx += fn[t*3]; sy += fn[t*3+1]; sz += fn[t*3+2]; }
       }
       const sl = Math.hypot(sx, sy, sz);
@@ -318,14 +350,18 @@ const CarHero = (function () {
     if (first) creaseNormals(P, N, I, pid, np);
     // per position-edge: triangle count, and whether every use carries the same normals at both ends
     const sameN = (a, b) => Math.abs(N[a*3]-N[b*3]) + Math.abs(N[a*3+1]-N[b*3+1]) + Math.abs(N[a*3+2]-N[b*3+2]) < 1e-4;
-    const pe = new Map();
+    // (typed arrays by edge id, #11789: no object per edge): use count, first use's ends, same normals, split
+    const E = new Map(), ec = new Int32Array(tris * 3), ea = new Int32Array(tris * 3), eb = new Int32Array(tris * 3);
+    const esame = new Uint8Array(tris * 3), esplit = new Uint8Array(tris * 3);
     for (let t = 0; t < tris; t++) for (let e = 0; e < 3; e++) {
       let a = I[t*3+e], b = I[t*3+(e+1)%3];
       if (pid[a] > pid[b]) { const s = a; a = b; b = s; }
-      const k = pid[a] * np + pid[b], r = pe.get(k);
-      if (!r) pe.set(k, { c: 1, a, b, same: true,
-        split: Math.hypot(P[b*3]-P[a*3], P[b*3+1]-P[a*3+1], P[b*3+2]-P[a*3+2]) > minEdge });
-      else { r.c++; if (r.same && !(sameN(r.a, a) && sameN(r.b, b))) r.same = false; }
+      const k = pid[a] * np + pid[b], j0 = E.get(k), j = j0 === undefined ? E.size : j0;
+      if (j0 === undefined) {
+        E.set(k, j);
+        ec[j] = 1; ea[j] = a; eb[j] = b; esame[j] = 1;
+        esplit[j] = Math.hypot(P[b*3]-P[a*3], P[b*3+1]-P[a*3+1], P[b*3+2]-P[a*3+2]) > minEdge ? 1 : 0;
+      } else { ec[j]++; if (esame[j] && !(sameN(ea[j], a) && sameN(eb[j], b))) esame[j] = 0; }
     }
     const mids = new Map(), L = n;
     const mid = (a, b) => {
@@ -333,14 +369,14 @@ const CarHero = (function () {
       const vk = a * L + b;
       let m = mids.get(vk);
       if (m !== undefined) return m;
-      const r = pe.get(pid[a] * np + pid[b]);
-      if (!r.split) { mids.set(vk, -1); return -1; }
+      const r = E.get(pid[a] * np + pid[b]);
+      if (!esplit[r]) { mids.set(vk, -1); return -1; }
       const ax = P[a*3], ay = P[a*3+1], az = P[a*3+2], bx = P[b*3], by = P[b*3+1], bz = P[b*3+2];
       const nax = N[a*3], nay = N[a*3+1], naz = N[a*3+2], nbx = N[b*3], nby = N[b*3+1], nbz = N[b*3+2];
       let mx = (ax + bx) / 2, my = (ay + by) / 2, mz = (az + bz) / 2;
       let qx = nax + nbx, qy = nay + nby, qz = naz + nbz;
       const ex = bx - ax, ey = by - ay, ez = bz - az, ee = ex*ex + ey*ey + ez*ez;
-      if (r && r.c === 2 && r.same && ee > 1e-14 && nax*nbx + nay*nby + naz*nbz > CREASE_COS) {
+      if (ec[r] === 2 && esame[r] && ee > 1e-14 && nax*nbx + nay*nby + naz*nbz > CREASE_COS) {
         // PN cubic midpoint: (Pa+Pb)/2 - (wab Na + wba Nb)/8, wab = (Pb-Pa).Na, wba = (Pa-Pb).Nb
         const wab = ex*nax + ey*nay + ez*naz, wba = -(ex*nbx + ey*nby + ez*nbz);
         let dx = -(wab*nax + wba*nbx) / 8, dy = -(wab*nay + wba*nby) / 8, dz = -(wab*naz + wba*nbz) / 8;

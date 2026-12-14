@@ -15,6 +15,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadCarDetail, meshHealth } from "../helpers/car-detail-vm.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { timeWithinScaledCap, describeBudget } from "../helpers/load-scaled-budget.mjs";
 
 const DATA = join(ROOT, "tests/data/car-detail-tris.json");
 const { Car3D, Parts, CarGeometry, Helmets, CarHero } = loadCarDetail();
@@ -359,4 +360,47 @@ test("CarHero absent: a detail-2 hero build is the detail-1 build, number for nu
   assert.equal(tris(cockpit(2, true, MD.Car3D)), BASE.extreme.cockpit);
   assert.equal(tris(body(2, true)), BASE.extremeNoMeshDetail.body);
   assert.equal(wheel(0.32, 2), BASE.extreme.frontWheel);
+});
+
+// THE HERO REFINE BENCH: CarHero.refine on the default hero body (#11789 A3) stays under a load-scaled
+// ceiling. The refine keyed its position, loft and edge maps by strings and built per-vertex arrays; it now uses an
+// integer-triple hash and CSR typed arrays, and the geometry is byte-identical (tests/unit/car-detail-tiers.test.mjs
+// pins the counts and health). Measured on the 4-CPU dev container, median of 12 interleaved runs of
+// refine(body, 2, 0.03) on a fresh copy: 200-206 ms before, 178-181 ms after (scratch A/B, PR for #11789).
+//
+// REFINE_MS is that after-figure; the gate is GENEROUS_RATIO times it, scaled by a same-process calibration
+// (tests/helpers/load-scaled-budget.mjs) so a busy box passes and a regression to per-vertex strings on a quiet box
+// or a hang does not. Run: node --test tests/unit/car-detail-tiers.test.mjs
+// Measure: node tests/unit/car-detail-tiers.test.mjs --measure-refine
+
+const REFINE_MS = 180, GENEROUS_RATIO = 2.5, HARD_CAP_MS = 4000, RUNS = 5;
+// The welded hero body before its refine (noWeld skips the hero pass), with loft UVs as the TLX carSurf build has.
+const refineBase = MD.Car3D.build([0.7, 0.05, 0.05], [0.95, 0.8, 0.1], { noWheels: true, teamId: TEAM.id, parts: MD.Parts.getVisualTiers({}, TEAM), num: 4, detail: 2, hero: true, loftUv: true, noWeld: true });
+const copy = () => ({ pos: refineBase.pos.slice(), nrm: refineBase.nrm.slice(), col: refineBase.col.slice(), mat: refineBase.mat && refineBase.mat.slice(),
+  uv: refineBase.uv && refineBase.uv.slice(), idx: refineBase.idx.slice(), luv: refineBase.luv && refineBase.luv.slice() });
+function medianRefineMs() {
+  MD.CarHero.refine(copy(), MD.CarHero.HERO.levels, MD.CarHero.HERO.minEdge); // warm the JIT
+  const ms = [];
+  for (let i = 0; i < RUNS; i++) {
+    const m = copy(), t0 = performance.now();
+    MD.CarHero.refine(m, MD.CarHero.HERO.levels, MD.CarHero.HERO.minEdge);
+    ms.push(performance.now() - t0);
+  }
+  return ms.sort((a, b) => a - b)[RUNS >> 1];
+}
+
+if (process.argv.includes("--measure-refine")) {
+  console.log("refine median ms", medianRefineMs().toFixed(1), "(REFINE_MS " + REFINE_MS + ")");
+  process.exit(0);
+}
+
+test("the hero refine refines the default body (the bench measures real work)", () => {
+  const m = MD.CarHero.refine(copy(), MD.CarHero.HERO.levels, MD.CarHero.HERO.minEdge);
+  assert.ok(m.idx.length / 3 > 3 * (refineBase.idx.length / 3), "two rounds multiply the triangles");
+  assert.equal(m.luv.length, m.pos.length, "loft uvs ride along every new vertex");
+});
+
+test("CarHero.refine on the default hero body stays under the load-scaled ceiling", async () => {
+  const r = await timeWithinScaledCap(() => medianRefineMs() * RUNS, { baseCap: REFINE_MS * GENEROUS_RATIO * RUNS, hardCap: HARD_CAP_MS * RUNS });
+  assert.ok(r.pass, "refine median " + (r.ms / RUNS).toFixed(1) + " ms x" + RUNS + " over " + describeBudget(r));
 });
