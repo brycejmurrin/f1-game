@@ -52,21 +52,26 @@ function boot(failing = "wireRows") {
   ensureM4(ctx);
   for (const f of ["js/ui/dom.js", "js/ui/setting-row.js", "js/ui/settings-export.js", "js/ui/pause-opts.js"]) run(f);
   // The first screen (PAUSE MENU) calls PauseOpts.wireRows before its heading is added and
-  // PauseOpts.apply (paintSum) after it: make one of them throw once.
-  let throws = 1;
+  // PauseOpts.apply (paintSum, once per PAUSE listener) after it: make one of them throw once,
+  // and count apply calls so a stacked onChange listener shows up.
+  let throws = failing ? 1 : 0;
+  const calls = { apply: 0 };
   vm.runInContext("PauseOpts = Object.assign({}, PauseOpts)", ctx);
-  const real = ctx.PauseOpts[failing];
-  ctx.PauseOpts[failing] = function () {
-    if (throws > 0) { throws--; throw new Error(failing + " failed once"); }
-    return real?.apply(this, arguments);
-  };
+  for (const name of ["wireRows", "apply"]) {
+    const real = ctx.PauseOpts[name];
+    ctx.PauseOpts[name] = function () {
+      if (name === "apply") calls.apply++;
+      if (name === failing && throws > 0) { throws--; throw new Error(failing + " failed once"); }
+      return real?.apply(this, arguments);
+    };
+  }
   run("js/ui/screen-looks.js");
   const enter = () => { for (const fn of enters) fn("appearance"); };
-  return { dom, enter, pauseBody, S: vm.runInContext("ScreenLooks", ctx) };
+  return { dom, enter, pauseBody, calls, S: vm.runInContext("ScreenLooks", ctx) };
 }
 
 for (const failing of ["wireRows", "apply"]) test(`a build whose PauseOpts.${failing} throws once runs again on the next build(), without duplicating rows`, () => {
-  const { dom, enter, pauseBody, S } = boot(failing);
+  const { dom, enter, pauseBody, calls, S } = boot(failing);
   assert.equal(dom.has("pm-look-select"), false, "nothing builds before the APPEARANCE enter");
   assert.throws(enter, new RegExp(failing + " failed once"));
   assert.equal(pauseBody.children.filter((c) => c.textContent === "BUTTONS & CARD").length, 0, "the failed attempt left the host clean");
@@ -78,4 +83,10 @@ for (const failing of ["wireRows", "apply"]) test(`a build whose PauseOpts.${fai
   assert.equal(cards.length, 1, "the PAUSE MENU rows are built once");
   enter();
   assert.equal(pauseBody.children.filter((c) => c.textContent === "BUTTONS & CARD").length, 1, "a later enter is a no-op");
+  // The retried PAUSE MENU matches a build that never threw: one row set, one onChange listener.
+  const clean = boot(null);
+  clean.enter();
+  assert.equal(pauseBody.children.length, clean.pauseBody.children.length, "one PAUSE MENU row set");
+  const delta = (rig) => { const n = rig.calls.apply; rig.S.reset("pause"); return rig.calls.apply - n; };
+  assert.equal(delta({ calls, S }), delta(clean), "one PAUSE MENU onChange listener (apply runs as often as a clean build's)");
 });
