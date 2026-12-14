@@ -43,7 +43,6 @@ for (const outcome of ["beaten", "no-show"]) test(`a provisional pole waits for 
   try {
     const { G, made, sandbox, ctx } = game;
     const q = made.QualiNet, el = id => sandbox.document.getElementById(id);
-    const pole = () => vm.runInContext("Badges.summary().rows.find(r => r.id === 'pole').got", ctx);
     G.raceGrid = "quali";
     G.netPlay.rivalDriverIds = () => ["haas:1"];
     let started = false;
@@ -55,6 +54,8 @@ for (const outcome of ["beaten", "no-show"]) test(`a provisional pole waits for 
     assert.ok(await game.settle(() => !el("quali").hidden, 4000));
     assert.equal(el("q-go").disabled, true);
     assert.equal(el("q-go").dataset.startPosition, "1");
+    const badges = vm.runInContext("Badges", ctx);
+    const pole = () => badges.summary().rows.find(r => r.id === "pole").got;
     assert.equal(pole(), false, "the player's provisional lead is not a pole");
     if (outcome === "beaten") {
       q.onPeerQuali({ driverId: "haas:1", t: 84 });
