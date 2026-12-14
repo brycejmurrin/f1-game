@@ -50,10 +50,10 @@ reuse an id from a brief or from earlier, because the orchestrator rotates (#801
    is finished, never released; code left is released with `needs-owner`; a wait parks.
    [`references/lane.md`](references/lane.md) §5.
 6. **Ask** with `needs-decision` plus one comment (options, your pick, the `decision: <option>` line), then one
-   `send_message` to the orchestrator; never `AskUserQuestion`. Only an orchestrator pick, Bryce's own click or
+   report to the orchestrator; never ask Bryce yourself (host routes: [`references/vendors.md`](references/vendors.md)). Only an orchestrator pick, Bryce's own click or
    `decision:`, or a `Relayed decision (from Bryce, …)` answers it. After a denial, never re-word and retry (AGENTS.md
    §Coordination). [`references/lane.md`](references/lane.md) §6, [`references/denials.md`](references/denials.md).
-7. **End at `land`** (§Land): `unsubscribe_pr_activity` first, then `ship-pr --apply --unsubscribed --handoff`
+7. **End at `land`** (§Land): stop watching the PR first, then `ship-pr --apply --unsubscribed --handoff`
    (§Land 2, 4). Cancel any check-in you armed and end the turn. A red or conflict after that belongs to a fresh
    `CONTINUE PR #<n>`, not you (§After land): an idle session that wakes after an hour re-reads its whole context.
 
@@ -83,8 +83,8 @@ Commands and the why: [`references/push.md`](references/push.md).
 - Write the PR body only through `gh-body.mjs` / `gh-post.mjs` (one file, one call), never a `for … gh api` write loop.
   Strike a Plan item with its reason, never delete it: the Plan is the record.
 - Read the pre-commit `RAISED …` lines after each commit, and pending notifications right before `git push`.
-- After each push, `subscribe_pr_activity` and set one `send_later` (≤ 50 min) backstop (AGENTS.md rule 13). A
-  dispatch run or a dependency merge wakes no PR subscription: [`references/host-watch.md`](references/host-watch.md).
+- After each push, watch the PR and arm one timed backstop (≤ 50 min; AGENTS.md rule 13). The tools per host, and
+  why a dispatch run or a dependency merge wakes no PR watch: [`references/host-watch.md`](references/host-watch.md).
 - **Wake on a green draft run:** go straight on with no nudge: `ship-pr` (§Land 2), then ready + `land` (§Land 3),
   with the §Land 1 Plan ticks done. Run no second, full floor first: ready-gate decides on the draft run, and the local
   stamp the `pre-push` notice names is only its no-CI fallback (#11897). On the awaited PR's merge, sync once (§Red 5) and carry on.
@@ -125,10 +125,11 @@ Commands and the why: [`references/push.md`](references/push.md).
    on a dirty PR starts no CI. Flip only after the draft CI run on this head has finished (D-046): the ready run
    shares the `ci-pr-<n>` group and cancels a draft run still in flight.
    The `pr-reviewer` review of a `js/`, `css/`, `index.html` or `sw.js` diff ran with the first floor (§Push).
-2. **Claude cloud:** `unsubscribe_pr_activity` first, because your own ready flip and label would wake you, then
+2. **Claude cloud:** stop watching the PR first ([`references/host-watch.md`](references/host-watch.md) §Claude
+   cloud), because your own ready flip and label would wake you, then
    `node tools/ci/ship-pr.mjs --pr <n> --apply --unsubscribed --handoff`. It wraps `ready-gate.mjs`; exit 0 makes
    both calls of step 3 (a ready PR only gets the label). The Hand-off `owner:` must name this session, else it
-   refuses; refused and a push is needed: re-subscribe first.
+   refuses; refused and a push is needed: watch the PR again first.
    **Cursor, Codex, Grok:** `ship-pr` without `--apply` ([`references/vendors.md`](references/vendors.md) §Floor waits).
    On an already-ready PR it prints `= ready-gate not-draft` and exits 1 ("refused"): that is no failure, the
    step is only the `land` label of step 3 (flip nothing).

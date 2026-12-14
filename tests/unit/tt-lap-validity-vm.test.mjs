@@ -80,6 +80,44 @@ function recordSamples(g) {
   for (let i = 0; i < 90; i++) g.apex.step(1 / 60, 1);
 }
 
+for (const delivered of [false, true]) test(`TT keeps another tab's faster lap with the storage event ${delivered ? "delivered" : "pending"}`, async () => {
+  const g = await timeTrial();
+  try {
+    const key = "apex26.ttlb.monza", disk = g.ctx.localStorage;
+    armLap(g, 90);
+    crossLine(g);
+    const board = JSON.parse(disk.getItem(key));
+    board.laps.unshift({ ...board.laps[0], t: 80 });
+    disk.setItem(key, JSON.stringify(board));
+    if (delivered) g.G.store.onForeignWrite({ key });
+    armLap(g, 85);
+    crossLine(g);
+    const times = JSON.parse(disk.getItem(key)).laps.map(row => Math.floor(row.t));
+    assert.deepEqual(times, [80, 85, 90]);
+    assert.equal(g.G.ttRecord, 80);
+    assert.equal(g.G.ttNewRecord, false);
+  } finally { g.close(); }
+});
+
+test("TT keeps a quota-refused lap when the next lap saves", async () => {
+  const g = await timeTrial();
+  try {
+    const key = "apex26.ttlb.monza", disk = g.ctx.localStorage, save = disk.setItem;
+    disk.setItem = (k, v) => {
+      if (k === key) throw Object.assign(new Error("full"), { name: "QuotaExceededError" });
+      save(k, v);
+    };
+    armLap(g, 80);
+    crossLine(g);
+    assert.equal(disk.getItem(key), null);
+    disk.setItem = save;
+    armLap(g, 85);
+    crossLine(g);
+    assert.deepEqual(JSON.parse(disk.getItem(key)).laps.map(row => Math.floor(row.t)), [80, 85]);
+    assert.equal(g.G.ttNewRecord, false);
+  } finally { g.close(); }
+});
+
 test("a time-trial lap with a counted cut sets no record and no ghost", async () => {
   const g = await timeTrial();
   const { G } = g;

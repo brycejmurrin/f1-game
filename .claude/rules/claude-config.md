@@ -18,6 +18,7 @@ paths:
   `.cursor/agents/` (the Cursor-only cards `pre-push-checker` and `test-triage` are the exception).
 - One home per rule: a rule sentence lives in one file and others link to it
   (`tests/unit/rulebook-guards.test.mjs`; map in `docs/notes/RULEBOOK-REWRITE-2026-10-26.md`).
+- `.claude/allow-protected` is runtime-only (untracked hatch); it is not in git.
 
 ## Hooks (wired by `.claude/settings.json`)
 

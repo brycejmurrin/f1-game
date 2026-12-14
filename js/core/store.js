@@ -1013,7 +1013,19 @@ const GameStore = (function () {
     return store.write("ttlb." + trackId, ttPackBoard(laps));
   }
   const ttCtx = (e) => e.context || null;
-  function ttBoard(trackId, context) {
+  function ttBoard(trackId, context, refresh = false) {
+    // At the line another tab's PB may already be on disk while its storage
+    // event waits. Refresh the shared board once for the comparison and append.
+    // A refused write or mirror restore can be newer than anything on disk.
+    if (refresh) {
+      const key = fullKey("ttlb." + trackId);
+      if (store._cache.has(key) && !_writeFails.has(key) && !_restoredSession.has(key)) {
+        try {
+          const raw = localStorage.getItem(key);
+          store._cache.set(key, raw === null ? undefined : parseStored(raw, key));
+        } catch (_) { /* retain the last readable board */ }
+      }
+    }
     return ttRead(trackId).filter(e => context === undefined || ttCtx(e) === context);
   }
   function ttBoardAddResult(trackId, entry) {

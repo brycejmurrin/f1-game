@@ -60,12 +60,30 @@ test("ExtraRigs.pickRival uses Broadcast.battles when present", () => {
   const player = a;
   ctx.Broadcast = {
     battles(cars) {
-      return [{ key: b, ahead: a, gapS: 0.4, score: 0.4 }];
+      return [{ key: cars[1].key, ahead: cars[0].key, gapS: 0.4, score: 0.4 }];
     },
   };
   // Re-load so Broadcast is visible... pickRival reads Broadcast at call time.
   assert.equal(ExtraRigs.pickRival([a, b], player), b);
   assert.equal(ExtraRigs.pickRival([a, b], b), a);
+});
+
+test("rival battle pools keep field indices across sorting and filtering, never car references", () => {
+  const { ExtraRigs, ctx } = loadExtraRigs();
+  const player = { prog: 80, speed: 50 }, rival = { prog: 100, speed: 50 };
+  const cars = [player, { retired: true }, rival];
+  let keys;
+  ctx.Broadcast = {
+    battles(rows) {
+      keys = Array.from(rows, row => row.key);
+      return [{ key: keys[1], ahead: keys[0] }];
+    },
+  };
+  assert.equal(ExtraRigs.pickRival(cars, player), rival);
+  assert.deepEqual(keys, [2, 0]);
+  ctx.Broadcast = undefined;
+  assert.equal(ExtraRigs.pickRival(cars, rival), player);
+  assert.equal(ExtraRigs.pickRival([player], player), null);
 });
 
 test("ExtraRigs.pickRival falls back to nearest car within FALLBACK_S", () => {
@@ -222,11 +240,12 @@ test("ExtraRigs.pickRival reuses its running-car rows and array across calls", (
   const seen = [];
   ctx.Broadcast = { battles(cars) { seen.push({ arr: cars, rows: cars.slice() }); return []; } };
   ExtraRigs.pickRival([a, b], a);
-  ExtraRigs.pickRival([b, a], a);   // different order: still the same pooled rows
+  const reordered = [b, a];
+  ExtraRigs.pickRival(reordered, a);   // different order: still the same pooled rows
   assert.equal(seen[0].arr, seen[1].arr, "the same running array is reused");
   assert.ok(seen[1].rows.every((r) => seen[0].rows.includes(r)), "the same row objects are reused");
   assert.equal(seen[1].arr.length, 2);
-  assert.equal(seen[1].arr[0].key, a, "rows are re-filled and re-sorted (a leads on prog)");
+  assert.equal(reordered[seen[1].arr[0].key], a, "rows are re-filled and re-sorted (a leads on prog)");
 });
 
 // localBattles is the no-Broadcast fallback on every RIVAL frame — pool fight bags like Broadcast.battles.

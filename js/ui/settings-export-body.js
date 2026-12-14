@@ -266,10 +266,10 @@ function typeOk(v, def, row) {
   if (row?.k === "favTracks") return v === null || (Array.isArray(v) && v.every(id => typeof id === "string" && id.trim().length > 0));
   if (v === null && row && row.nullable) return true;  // legacy empty race draft clears its override
   if (row && row.table) return isObj(v);               // an engine table, known or not yet (engineTable)
-  // A raw row is a bare string flag: an object or array stored "[object Object]" (#5743 S2).
+  // The scale.js sliders use null for automatic and only read numbers.
+  if (["uiScale", "hudScale", "hudBtnScale", "hudBtnOpacity", "hudPanelOpacity"].includes(row?.k)) return v === null || Number.isFinite(v);
   if (row && row.lane === "raw" && v !== null && typeof v === "object") return false;
   if (def === null || def === undefined) return true;   // "unset" default: any shape
-  // A plain-object default takes a plain object, an array default an array (#5743 S3).
   if (typeof def === "object") return v !== null && typeof v === "object" && Array.isArray(v) === Array.isArray(def);
   return typeof v === typeof def;
 }
