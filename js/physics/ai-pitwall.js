@@ -201,7 +201,7 @@ var AiPitWall = (function () {
     let stopsLeft = plan.stops - (c.pitStops || 0);
     const nextAt = plan.lapsAt[c.pitStops || 0];
     let lapsToStop = nextAt == null ? 99 : nextAt - (c.lap || 0);
-    if (wetRun) { lapsToStop = wetLapsToStop(c, wantTread, world); stopsLeft = lapsToStop < 99 ? 1 : 0; }
+    if (wetRun && !plan.scripted) { lapsToStop = wetLapsToStop(c, wantTread, world); stopsLeft = lapsToStop < 99 ? 1 : 0; }
     const wear = world.tyres.spent(c);
     const near = AiStrategy.rivalReach(stopsLeft, lapsToStop, wear) ? rivalsOf(c, world) : null;
     const temper = near ? AiStrategy.strategyTemper(c) : null;

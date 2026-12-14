@@ -61,6 +61,28 @@ test("think from a hand-written world record boxes on the plan's lap", () => {
   assert.equal(W.think(car(), world()), "plan");
 });
 
+test("a driven real race keeps recorded wet stops even when the set could finish", () => {
+  const c = car({ tyre: { tread: 2, code: "W" },
+    pitPlan: { scripted: true, stops: 1, lapsAt: [8], seq: ["wet", "wet"] } });
+  const rain = world({ wantTread: 2, wetness: 1 });
+  rain.tyres.lapsLeft = () => 20;
+  assert.equal(W.think(c, rain), "plan", "lap 8 is a recorded stop");
+  c.pitPlan.scripted = false;
+  assert.equal(W.think(c, rain), "", "an ordinary wet race still uses remaining tyre life");
+});
+
+test("wet wear cannot add a scripted stop, but a change of tread still can", () => {
+  const c = car({ tyre: { tread: 2, code: "W" },
+    pitPlan: { scripted: true, stops: 0, lapsAt: [], seq: ["wet"] } });
+  const rain = world({ wantTread: 2, wetness: 1 });
+  rain.tyres.lapsLeft = () => 1;
+  rain.tyres.planLaps = () => 16;
+  assert.equal(W.think(c, rain), "");
+  assert.equal(W.think(c, world()), "weather", "the track dried");
+  c.pitPlan.scripted = false;
+  assert.equal(W.think(c, rain), "plan", "the wet set would normally trigger a stop");
+});
+
 test("a player persona never arms a stop", () => {
   assert.equal(W.think(car(), world({ persona: "player" })), "");
 });
