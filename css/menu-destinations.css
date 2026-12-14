@@ -340,13 +340,13 @@ body #overlay #menu-buttons #menu-secondary > .bigbtn {
 @media (orientation: portrait) and (min-height: 760px),
        (pointer: coarse) and (min-height: 800px) and (max-height: 999px),
        (orientation: landscape) and (pointer: fine) and (max-width: 999px) and (min-height: 550px) {
-  :root:not([data-title-btns], [data-title-btnw]) body #overlay #menu-buttons :is(#menu-explore, #menu-create) { display: contents; }
-  :root:not([data-title-btns], [data-title-btnw]) body #overlay #menu-buttons :is(#menu-explore, #menu-create) > .bigbtn { width: 100%; }
+  :root:not([data-title-btns], [data-title-btnw]) #overlay #menu-buttons :is(#menu-explore, #menu-create) { display: contents; }
+  :root:not([data-title-btns], [data-title-btnw]) #overlay #menu-buttons :is(#menu-explore, #menu-create) > .bigbtn { width: 100%; }
 }
 /* Near-square tablets have portrait branding but room for three columns. */
 @media (orientation: portrait) and (min-aspect-ratio: 9/10) and (min-width: 900px) {
-  :root:not([data-title-btns], [data-title-btnw]) body #overlay #menu-buttons { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  :root:not([data-title-btns], [data-title-btnw]) body #overlay #menu-buttons #menu-secondary > .bigbtn { flex-basis: 5.5rem; }
+  :root:not([data-title-btns], [data-title-btnw]) #overlay #menu-buttons { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  :root:not([data-title-btns], [data-title-btnw]) #overlay #menu-buttons #menu-secondary > .bigbtn { flex-basis: 5.5rem; }
 }
 /* On wide desktops the play, explore and create rows line up with the three daily events. */
 @media (pointer: fine) and (orientation: landscape) and (min-width: 1000px) and (min-height: 520px) {
@@ -365,7 +365,7 @@ body #overlay #menu-buttons #menu-secondary > .bigbtn {
     --hrow: max(44px, 9svh);
     width: 100%; justify-self: stretch; align-self: center;
   }
-  :root:not([data-title-layout], [data-title-btns]) body[data-shape="wide"] #overlay #menu-buttons {
+  :root:not([data-title-layout], [data-title-btns]) [data-shape="wide"] #overlay #menu-buttons {
     --hg: clamp(8px, 1.25svh, 18px);
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
