@@ -34,7 +34,7 @@ fallback is `bash tools/env/cloud-agent-install.sh`.
 The floor is AGENTS.md rule 3 (its one home; the command and the circuit case live there): loop step 3's
 `tooling-fast --changed ... --await`, one background call that prints the verdict.
 `verify-change.mjs --fast --json` wraps the same floor plus verify-track, graph-parity and bump-cache in one JSON
-verdict (agent `verify-agent`); it is not a second floor.
+verdict (agent `verify-agent`); it is not a second floor. On a clean tree (no changed files), `--fast --json` exits **2** with verdict `nothing-ran` — expected, not a failure.
 
 The PR's tiers run the rest of the ladder (drafts get the fast tier and ready PRs get browser checks when their diff needs them); name
 the groups `pick-tests` lists as not-run in the PR; a whole group (`remote-group.mjs`) is Bryce's opt-in
@@ -45,7 +45,7 @@ may run ONE named spec on his explicit grant, recorded in the PR body, as a back
 node tools/ci/verify-change.mjs --plan       # what this change needs (JSON); explicit paths override the diff: --plan js/circuits/monza.js .claude/skills/x/SKILL.md
 ```
 
-A few named unit files: `tooling-fast <file…> --quiet`, not a `node --test | grep` loop ([`docs/VERIFICATION.md`](../../../docs/VERIFICATION.md) §2).
+A few named unit files: `tooling-fast <file…> --quiet`, not a `node --test | grep` loop ([`docs/VERIFICATION.md`](../../../docs/VERIFICATION.md) §2). One file alone: `node --test tests/unit/<file>.test.mjs` (package.json has no `test:unit` script).
 
 Anything over 2 minutes is ONE background Bash task logging to `artifacts/logs/` (AGENTS.md rule 4).
 
