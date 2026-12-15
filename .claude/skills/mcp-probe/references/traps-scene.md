@@ -3,13 +3,13 @@
 Load from traps.md when debugging this class of failure.
 
 ## Contents
-- A THIRD trap: verify TUNE_DEFS by grep, not by memory
-- A FOURTH trap: two same-value screenshots must diff near-zero before you trust any pair
-- An ELEVENTH trap: a screenshot cannot tell you WHICH mesh is hiding another
-- An EIGHTH trap: `lightState().numLights` reads 0 until enough frames render
-- A NINTH trap: `scene()` lists what the circuit ASKED for, not what got drawn
+- Verify TUNE_DEFS by grep, not by memory
+- Two same-value screenshots must diff near-zero before you trust any pair
+- A screenshot cannot tell you WHICH mesh is hiding another
+- `lightState().numLights` reads 0 until enough frames render
+- `scene()` lists what the circuit ASKED for, not what got drawn
 
-## A THIRD trap: verify TUNE_DEFS by grep, not by memory
+## Verify TUNE_DEFS by grep, not by memory
 
 Proving a lighting-tuner slider "does nothing" (or "does something") means
 pushing it from its shipped default to an extreme — get either number wrong and
@@ -32,7 +32,7 @@ vertical) bands and diff each independently — the band containing the effect
 reads an order of magnitude above its neighbours even when the frame-wide mean
 shows nothing.
 
-## A FOURTH trap: two same-value screenshots must diff near-zero before you trust any pair
+## Two same-value screenshots must diff near-zero before you trust any pair
 
 Before comparing knob-A-vs-knob-B, take two screenshots at the SAME value and
 diff them. If that "noise floor" isn't near zero, something else in the frame
@@ -59,7 +59,7 @@ one direction `sky()` looks. A real signal here shows up as a cloud-*shaped*
 blob in a saved diff-map image (`np.abs(a-b).sum(axis=2)`, contrast-boosted and
 written to PNG) sitting where the visible cloud is, not a diffuse scatter.
 
-## An ELEVENTH trap: a screenshot cannot tell you WHICH mesh is hiding another
+## A screenshot cannot tell you WHICH mesh is hiding another
 
 If the question is "what is cutting through the wheel / covering the dash /
 poking into frame", the screenshot is the symptom, not the evidence — and the
@@ -89,7 +89,7 @@ NDC-bbox shortcut that produces false positives, in
 `evaluate_script` and returns a number you can put in a commit message —
 `2722 px → 0 px` beats "looks better now".
 
-## An EIGHTH trap: `lightState().numLights` reads 0 until enough frames render
+## `lightState().numLights` reads 0 until enough frames render
 
 `numLights` is the per-frame ACTIVE (culled) light count, produced inside the
 render loop — so it needs several *rendered frames*, not elapsed wall-clock,
@@ -121,10 +121,10 @@ for (let i = 0; i < 40 && n === 0; i++) {
 Cross-check with `bakedLights` before believing any `numLights` reading:
 `bakedLights > 0 && numLights === 0` means "not settled yet," whereas
 `bakedLights === 0` is the genuine "this circuit baked no lights" case. Same
-shape as the SIXTH/SEVENTH traps — a real render state that is simply not
+shape as the chase-cam auto-cut (traps-camera.md) — a real render state that is simply not
 ready yet, misread as a defect because the probe outran the renderer.
 
-## A NINTH trap: `scene()` lists what the circuit ASKED for, not what got drawn
+## `scene()` lists what the circuit ASKED for, not what got drawn
 
 `scene().props` is built from `ctx.note(...)`, and several model helpers note
 themselves BEFORE deciding whether to emit — `building()` notes after its two

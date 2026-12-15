@@ -75,7 +75,7 @@ const mmss = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(3).padStart(6, "0"
 
 /** Times every AI car's laps by watching its own lap counter tick. */
 async function paceOf(difficulty) {
-  const g = await createGame({ track: TRACK, storage: { difficulty, tyreWear: WEAR } });
+  const g = await createGame({ nativeGlobal: true, track: TRACK, storage: { difficulty, tyreWear: WEAR } });
   g.aiOnly();   // not a parked obstacle on the grid, not a human for the band to chase
   const cars = g.G.cars.filter((c) => !c.isPlayer && !c.human);
   if (!cars.length) throw new Error("ai-pace: no AI cars in the field");

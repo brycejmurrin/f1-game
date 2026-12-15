@@ -1,0 +1,14 @@
+---
+name: f1-check-changes
+description: "Use when selecting Apex 26 regression tests."
+---
+
+# Check changes
+
+Read `.claude/skills/check-changes/SKILL.md` and [host rules](../f1-dev-tools/references/host.md). Verify `apex_status`, revision and `apex_verify` before hosted work. Use one browser owner.
+
+Identify the checkout, base and changed paths. Use docs/VERIFICATION.md for the applicable gate, including the prose-only exception. For another checkout's diff, pass explicit relative files to pick_tests and report any revision mismatch. Run verification on the edited tree.
+
+1. Inspect operation pick_tests, select_specs or cache_check. Start with {"operation":"pick_tests","files":["js/physics/ai-drive.js"]} using the actual file list. Locally use node tools/ci/pick-tests.mjs.
+2. Distinguish recommended groups from executed checks. For a failing unit use unit_test with the specific file. Preview fast with dryRun before submission and follow the owned job to its verdict. Avoid duplicating CI browser groups.
+3. Report the first failure, base/head, tested scope and outstanding gates. A retry that passes still needs investigation.

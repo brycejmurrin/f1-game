@@ -156,7 +156,9 @@ test("trainDisposition: stale when a car moved, red on CI or gate failure, else 
   assert.deepEqual(trainDisposition({ manifest: m, cars, ciConclusion: "", gate: "pending" }), { close: false });
   assert.deepEqual(trainDisposition({ manifest: m, cars, ciConclusion: "failure", gate: "" }), { close: true, outcome: "red", why: "CI failure on the train head" });
   assert.deepEqual(trainDisposition({ manifest: m, cars, ciConclusion: "success", gate: "failure" }).outcome, "red");
-  assert.deepEqual(trainDisposition({ manifest: m, cars: new Map([[5, p(sha("d"))], [7, p(sha("c"))]]), ciConclusion: "failure" }), { close: true, outcome: "stale", why: "car #5 moved, closed or lost land" });
+  // #12055 fix 4: a moved car on a CI-red train keeps the red (base run, probes) and is left off; a green or running CI closes stale.
+  assert.deepEqual(trainDisposition({ manifest: m, cars: new Map([[5, p(sha("d"))], [7, p(sha("c"))]]), ciConclusion: "failure" }), { close: true, outcome: "red", moved: [5], why: "CI failure on the train head (car #5 moved since and is left off: a new head boards the next train)" });
+  assert.deepEqual(trainDisposition({ manifest: m, cars: new Map([[5, p(sha("d"))], [7, p(sha("c"))]]), ciConclusion: "" }), { close: true, outcome: "stale", why: "car #5 moved, closed or lost land" });
   // #6667: a car that landed alone (outside the train) closes it stale; before, it kept the train open for ~6 h (#6580)
   assert.deepEqual(trainDisposition({ manifest: m, cars: new Map([[5, p(sha("b"), { state: "closed", merged_at: "x" })], [7, p(sha("c"))]]), ciConclusion: "success", gate: "success" }),
     { close: true, outcome: "stale", outside: true, why: "car #5 merged outside the train: the rest ride the next fold onto the tip" });
@@ -1199,9 +1201,15 @@ test("SCREEN ON OPEN (#9340 row B): a build that opens or promotes a train dispa
   try {
     const calls = path.join(dir, "calls");
     for (const bin of ["gh", "node"]) fs.writeFileSync(path.join(dir, bin), `#!/bin/sh\necho "${bin} $*" >> "${calls}"\necho "${bin} $*"\n`, { mode: 0o755 });
+    // A socket on stdin makes non-interactive bash source ~/.bashrc, which prepends
+    // /usr/local/cargo/bin (a real node) over the stub. --norc plus a closed stdin
+    // keep the stub. A bad token makes a leaked live GitHub call fail closed.
     const sh = (run, env = {}) => {
       fs.writeFileSync(calls, ""); fs.writeFileSync(path.join(dir, "out"), "");
-      const r = spawnSync("bash", ["-c", run], { cwd: dir, encoding: "utf8", env: { PATH: `${dir}:${process.env.PATH}`, GITHUB_REPOSITORY: "o/r", DEPLOY_BRANCH: DEPLOY, GITHUB_STEP_SUMMARY: path.join(dir, "summary"), GITHUB_OUTPUT: path.join(dir, "out"), ...env } });
+      const r = spawnSync("bash", ["--noprofile", "--norc", "-c", run], {
+        cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
+        env: { PATH: `${dir}:${process.env.PATH}`, GITHUB_REPOSITORY: "o/r", DEPLOY_BRANCH: DEPLOY, GITHUB_STEP_SUMMARY: path.join(dir, "summary"), GITHUB_OUTPUT: path.join(dir, "out"), ...env, GH_TOKEN: "bad-token", GITHUB_TOKEN: "bad-token" },
+      });
       return { code: r.status, calls: fs.readFileSync(calls, "utf8").trim().split("\n").filter(Boolean), out: fs.readFileSync(path.join(dir, "out"), "utf8") };
     };
     const runsRead = `gh api repos/o/r/actions/workflows/land.yml/runs?event=workflow_dispatch&branch=${DEPLOY}&per_page=30 --jq`;
@@ -2580,7 +2588,7 @@ test("trainDisposition fail-fast: a failed job in a run still in progress closes
   assert.deepEqual(trainDisposition({ manifest: m, cars, ciConclusion: "", gate: "pending", ciRun: { id: 7, status: "in_progress" } }), { close: false }, "no failed job: wait");
   assert.deepEqual(trainDisposition({ manifest: m, cars, ciConclusion: "", gate: "pending", early }), { close: false }, "no run in hand: wait");
   const moved = new Map([[5, pull(7, { head: { sha: sha("c") } })]]);
-  assert.equal(trainDisposition({ manifest: m, cars: moved, ciConclusion: "", gate: "", ciRun: { id: 7, status: "in_progress" }, early }).outcome, "stale", "a moved car is stale first, never charged");
+  assert.equal(trainDisposition({ manifest: m, cars: moved, ciConclusion: "", gate: "", ciRun: { id: 7, status: "in_progress" }, early }).outcome, "red", "#12055 fix 4: the red stands, the moved car is left off (its new head is never charged)");
 });
 
 const ffBuild = ({ checkRun = null, run, jobs, logs, failed = [] }) => {

@@ -1,6 +1,6 @@
 ---
 name: tune-physics
-description: "Use when the car handles wrong: floaty, understeer, oversteer, running wide, lazy or snappy turn-in, grip, braking, pace, GRIP STEER maths, or physics A/B. Not for: shake → f1-animation-cameras; steering sliders → input-controls; camera lag → playwright-probe; AI → ai-racecraft."
+description: "Use when the car handles wrong: floaty, understeer, oversteer, running wide, lazy or snappy turn-in, grip, braking, pace, GRIP STEER maths, or physics A/B. Not for: shake or camera lag → f1-animation-cameras; steering sliders → input-controls; AI → ai-racecraft."
 ---
 
 # Tune the physics
@@ -46,7 +46,9 @@ with `storage: { carWeight: <the phone default> }` (both cars, labelled). Rule o
 assist cause makes any physics change a wrong fix: read `tuning()` and the reporter's store (`gripSteer`, `drivingHelp`, `carWeight`, touch rows); a touch range / DRAG AT SPEED cause → input-controls.
 Speed scaling and the no-curvature-assist contract live in
 [AGENTS.md §Physics](../../../AGENTS.md#physics) and `docs/PHYSICS.md` §Curvature channels.
-After any player-path change run `node --test tests/unit/curvature-channels.test.mjs` and spawn agent `physics-contract-auditor`.
+After any player-path change run `node --test tests/unit/curvature-channels.test.mjs tests/unit/physics-characterization-vm.test.mjs
+tests/unit/physics-baseline-provenance.test.mjs` (the VM twin of the browser baseline gate, ~3 s, and its provenance
+check) and spawn agent `physics-contract-auditor`.
 
 **Touching steering or GRIP STEER:** `GripSteer.forPlayer` (called from `js/physics/player-forces.js`) must
 receive the SHAPED lock (`og.shaped` — the stick run through `STEER_EXPO` in `js/physics/player-forces.js`), as `grip-steer.js`'s `apply()`
@@ -75,10 +77,24 @@ node tools/check/corner-speeds.mjs [--help]                      # per-corner ap
 ```
 
 `player-dyn.mjs` exports `measure(g, frac)`: to A/B one setting, `node tools/check/physics-ab-sweep.mjs --param frontGrip
---values 0.94,1,1.06 [--seat pin|shipped] [--json]` ([references/understeer-recipe.md](references/understeer-recipe.md) step 2) and diff the JSON (read `aF`/`aR`, `uF`/`uR`, `yaw`; understeer =
+--values 0.94,1,1.06 [--seat pin|shipped] [--json]` ([references/understeer-recipe.md](references/understeer-recipe.md) step 2: which knob moves the slow rows) and diff the JSON (read `aF`/`aR`, `uF`/`uR`, `yaw`; understeer =
 front slip `aF` past its peak with `uR` settled below ~1). `tools/check/physics-tune-sweep.mjs` is BROWSER + long (sharded
 DOM-slider laps, `APEX_WORKERS`): not for one setting. Verdict: a directional change in the
-same tables.
+same tables. `--param` takes only a key `setPhysics` honours: it ignores an unknown key silently, so the sweep exits 2
+on one and lists the keys.
+
+## Landing a default change
+
+A `setPhysics` win is an A/B only. Landing it moves a default (`js/physics/drive-tune.js`; a slider default →
+input-controls), and that moves the committed driving-model baseline `tests/data/physics-baseline.json`.
+`tests/specs/physics-characterization.spec.js` (`physics-core`) and its VM twin
+`tests/unit/physics-characterization-vm.test.mjs` then go red BY DESIGN: re-blessing is how a physics change is
+declared intentional. Read the twin's first differing scenario/field to confirm only the knob you meant moved; never
+loosen it or hand-edit the JSON (`tests/unit/physics-baseline-provenance.test.mjs` checks the `_blessed`
+hash/reason/sha/at, so a hand edit fails). Re-bless on CI (no local browser, AGENTS.md rule 5): `browser-group.yml`
+dispatched on the PR branch with `update_baseline` + `baseline_reason` writes it, `tools/ci/bless-artifacts.mjs`
+merges the shards into the `blessed-baselines-<group>` artifact, and that file is committed unchanged. Only the
+orchestrator dispatches: a worker asks with `needs-decision` and a comment carrying the reason line (AGENTS.md §Coordination).
 
 Theory: `docs/PHYSICS.md`, `docs/research/steering-research.md`.
 

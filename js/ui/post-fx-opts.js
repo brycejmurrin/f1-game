@@ -106,6 +106,6 @@ const PostFxOpts = (function () {
     else initUI();
   }
 
-  return { KEYS, set, defaultSsao, ssaoOn, godraysOn, gate, lookPostOff, applyLookShed, initUI, debris };
+  return { set, defaultSsao, ssaoOn, godraysOn, gate, lookPostOff, applyLookShed, initUI, debris };
 })();
 Object.freeze(PostFxOpts);

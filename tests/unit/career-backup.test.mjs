@@ -498,11 +498,11 @@ function beforeQualifying(season) {
   return copy;
 }
 
-function scoredWeekend({ sprint = true, completedLaps = 1, seedBeforeExport = false, previousRound = false } = {}) {
+function scoredWeekend({ sprint = true, completedLaps = 1, seedBeforeExport = false, previousRound = false, flPoint = false } = {}) {
   const h = loadHarness();
   vm.runInContext(src("js/race/race-control.js"), h.ctx, { filename: absSrc("js/race/race-control.js") });
   h.SeasonCal.engage("season");
-  const season = h.SeasonCal.applyConfig({ trackIds: ["t0", "t1"], sprint, sprintIds: ["t0", "t1"], laps: 10 }).season;
+  const season = h.SeasonCal.applyConfig({ trackIds: ["t0", "t1"], sprint, sprintIds: ["t0", "t1"], laps: 10, flPoint }).season;
   const cars = [
     { driverId: "haas:0", team: { id: "haas" }, code: "YOU", human: true, retired: true, lap: 1 },
     { driverId: "haas:1", team: { id: "haas" }, code: "BBB", retired: false, lap: completedLaps + 1 },
@@ -510,7 +510,7 @@ function scoredWeekend({ sprint = true, completedLaps = 1, seedBeforeExport = fa
   if (previousRound) {
     const finishers = cars.map(car => ({ ...car, retired: false, finished: true }));
     if (sprint) assert.equal(h.SeasonCal.award(season, finishers, null), "sprint");
-    assert.equal(h.SeasonCal.award(season, finishers, null), "race");
+    assert.equal(h.SeasonCal.award(season, finishers, flPoint ? "haas:1" : null), "race");
   }
   if (seedBeforeExport) h.SeasonCal.luckSeed(season, 77);
   const envelope = JSON.parse(h.CareerBackup.serialize(h.CareerBackup.build()));
@@ -520,6 +520,19 @@ function scoredWeekend({ sprint = true, completedLaps = 1, seedBeforeExport = fa
   assert.equal(h.SeasonCal.save(season).ok, true);
   return { h, envelope, season };
 }
+
+test("a previous GP fastest lap in a backup cannot undo a completed zero-point sprint", () => {
+  const { h, envelope, season } = scoredWeekend({ previousRound: true, seedBeforeExport: true, flPoint: true });
+  assert.equal(envelope.season.lastFl, "haas:1");
+  assert.equal(season.lastFl, undefined);
+  assert.equal(season.seed, envelope.season.seed);
+  assert.deepEqual({ ...season.pts }, envelope.season.pts);
+  assert.ok(h.CareerBackup.preview(envelope).extras.includes("Standalone season: keep newer local progress"));
+  const result = h.CareerBackup.apply(envelope);
+  assert.equal(result.ok, true);
+  assert.deepEqual([...result.applied], []);
+  assert.equal(h.SeasonCal.stage(h.SeasonCal.load()), "race");
+});
 
 test("older backup keeps the Grand Prix stage after a zero-point sprint", () => {
   for (const sprint of [true, "rounds"]) for (const seedBeforeExport of [false, true]) for (const previousRound of [false, true]) {
@@ -892,12 +905,13 @@ function restoreDaily(fileDaily, profileDaily, nextDay) {
   a.Career.load();
   const envelope = a.CareerBackup.build();
   const b = loadHarness();
+  vm.runInContext(src("js/career/badges.js"), b.ctx, { filename: absSrc("js/career/badges.js") });
   if (profileDaily) b.disk.set("apex26.daily.v1", JSON.stringify(profileDaily));
   b.Career.load();
   assert.equal(b.CareerBackup.apply(JSON.parse(JSON.stringify(envelope)), { focusFlavour: "driver" }).ok, true);
   const streak = JSON.parse(b.disk.get("apex26.daily.v1")).streak;
+  const atImport = !!JSON.parse(b.disk.get("apex26.badges") || "{}").got?.daily_streak;
   // The next day's lap through the real DailyChallenge.record → Badges.onStreak path.
-  vm.runInContext(src("js/career/badges.js"), b.ctx, { filename: absSrc("js/career/badges.js") });
   ensureGameModes(b.ctx);
   vm.runInContext(src("js/race/daily-challenge.js"), b.ctx, { filename: absSrc("js/race/daily-challenge.js") });
   b.ctx.G = { store: b.store, seed: 1, startRace() {} };
@@ -906,13 +920,22 @@ function restoreDaily(fileDaily, profileDaily, nextDay) {
   daily.record(80);
   const next = JSON.parse(JSON.stringify(daily.data().streak));   // out of the vm realm
   const devotion = !!vm.runInContext("Badges.read()", b.ctx).got.daily_streak;
-  return { streak, next, devotion };
+  return { streak, next, devotion, atImport };
 }
+
+test("a joined seven-day streak earns DAILY DEVOTION even if the next lap comes after a gap", () => {
+  const r = restoreDaily(dailyRun("2026-12-01", 5), dailyRun("2026-12-06", 2), "2026-12-09");
+  assert.deepEqual(r.streak, { count: 7, last: "2026-12-07" });
+  assert.equal(r.atImport, true);
+  assert.equal(r.next.count, 1);
+  assert.equal(r.devotion, true);
+});
 
 test("#8161 restore joins the file's and the profile's daily runs; gaps stay gaps", () => {
   // The repro: Nov 26–30 in the file, Dec 1 in the profile → 6, and Dec 2 earns DAILY DEVOTION (7).
   let r = restoreDaily(dailyRun("2026-11-26", 5), dailyRun("2026-12-01", 1), "2026-12-02");
   assert.deepEqual(r.streak, { count: 6, last: "2026-12-01" }, "adjacent runs join across the restore");
+  assert.equal(r.atImport, false, "a six-day run has not earned it yet");
   assert.deepEqual(r.next, { count: 7, last: "2026-12-02" });
   assert.equal(r.devotion, true, "the next day's lap awards DAILY DEVOTION");
 

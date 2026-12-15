@@ -6,6 +6,9 @@
       "Bash(gh api -X POST repos/brycejmurrin/f1-game/actions/runs/*/cancel)",
       "Bash(gh api -X POST repos/brycejmurrin/f1-game/actions/runs/*/rerun-failed-jobs)",
       "Bash(node tools/ci/ship-pr.mjs:*)",
+      "Bash(node tools/ci/gh-body.mjs:*)",
+      "Bash(node tools/ci/gh-post.mjs:*)",
+      "Bash(node tools/ci/orch-cycle.mjs:*)",
       "mcp__github",
       "mcp__apex-tools",
       "mcp__playwright-official",
@@ -148,6 +151,14 @@
       "mcp__*__update_file",
       "mcp__*__create_file",
       "mcp__*__copy_file"
+    ]
+  },
+  "autoMode": {
+    "environment": [
+      "$defaults",
+      "Apex 26 coordinates on GitHub (AGENTS.md §Coordination): sessions never merge. Flipping a draft PR ready and adding the `land` label (node tools/ci/ship-pr.mjs) is a REQUEST to the gated merge train, which re-tests and lands it; merge-gate, ready-gate and CI still decide. It is routine work for a PR's owner, the PR shepherd and the orchestrator.",
+      "The orchestrator session coordinates PRs it does not own: it adopts a lapsed or user-transferred PR (node tools/ci/gh-body.mjs --adopt), edits PR bodies through gh-body.mjs, posts comments through gh-post.mjs and ships under Bryce's grants. These are its role, not oversight evasion.",
+      "Bryce's own controls stay his: only he adds or removes `hold`, and only his click adds `config-ok` on a PR touching a PROTECTED path (hooks and settings); hooks refuse an agent's attempt, and those refusals are final."
     ]
   },
   "worktree": {

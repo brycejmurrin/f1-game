@@ -26,15 +26,18 @@ if (process.argv.includes("--help") || process.argv.includes("-h")) {
 SAFE merge of LightEdits / proposal deltas into js/lighting/presets.js.
 Default target: artifacts/lighting/proposals
   --check / --dry-run  validate and report the merge, write nothing
-  --json               machine-readable report
+  --json               machine-readable report (diff: lines added/removed in presets.js)
+  --presets=<file>     merge into this copy instead of js/lighting/presets.js (tests)
+
+Only the touched rows are spliced into the file; comments and formatting stay.
 `);
   process.exit(0);
 }
-const LP = join(ROOT, "js/lighting/presets.js");
-const LIGHTING = join(ROOT, "js/lighting/knobs.js");
 // A directory of proposal JSON, or ONE file — which is what a pasted export is.
 const argv = process.argv.slice(2);
-const unknown = argv.find((a) => a.startsWith("--") && !["--check", "--dry-run", "--json", "--help"].includes(a));
+const presetsArg = argv.find((a) => a.startsWith("--presets="));
+const LP = presetsArg ? resolve(presetsArg.slice("--presets=".length)) : join(ROOT, "js/lighting/presets.js");
+const unknown = argv.find((a) => a.startsWith("--") && a !== presetsArg && !["--check", "--dry-run", "--json", "--help"].includes(a));
 if (unknown) { console.error(`Unknown option: ${unknown}`); process.exit(1); }
 if (argv.includes("--help")) { console.log("Usage: merge-proposals.mjs [file | directory] [--check | --dry-run] [--json]"); process.exit(0); }
 const inputs = argv.filter((a) => !a.startsWith("--"));
@@ -201,25 +204,197 @@ if (errors.length) {
   process.exit(1);
 }
 
-const ordered = {};
-for (const k of Object.keys(merged).sort((a, b) => {
-  if (a === "*") return -1;
-  if (b === "*") return 1;
-  return a.localeCompare(b);
-})) ordered[k] = merged[k];
+// SPLICE, NEVER RE-SERIALISE. presets.js is hand-curated: ~80 `//` rationale
+// comments sit between and inside the rows, and rows are a mix of one-line and
+// multi-line blocks. JSON.stringify of the whole object dropped every comment
+// and reflowed 7k lines into 9k for a one-knob delta, so only the touched rows
+// are edited in the source text, then the result is evaluated and compared to
+// the merged object before anything is written.
+const fail = (msg) => {
+  console.error(`merge-proposals: ${msg}\nHand-edit the row in js/lighting/presets.js instead (SKILL.md step 7).`);
+  process.exit(1);
+};
+
+// Source offsets of each top-level row and each knob in it. Values are numbers
+// (knobError enforces it), so a value runs to the next `,`, `}`, space or `/`.
+function scanLiteral(src) {
+  const head = /^window\.LightPresets\s*=\s*\{/m.exec(src);
+  if (!head) fail("could not find the window.LightPresets assignment");
+  const entries = [];
+  let i = head.index + head[0].length, depth = 1, str = null, key = null, entry = null;
+  while (i < src.length) {
+    const c = src[i];
+    if (/\s/.test(c)) { i++; continue; }
+    if (c === "/" && src[i + 1] === "/") { i = src.indexOf("\n", i); if (i < 0) i = src.length; continue; }
+    if (c === "/" && src[i + 1] === "*") { i = src.indexOf("*/", i) + 2; if (i < 2) fail("unterminated comment"); continue; }
+    if (c === '"') {
+      let j = i + 1;
+      while (src[j] !== '"') { if (src[j] === "\\") j++; j++; if (j >= src.length) fail("unterminated string"); }
+      str = { value: JSON.parse(src.slice(i, j + 1)), start: i, end: j + 1 };
+      i = j + 1; continue;
+    }
+    if (c === ":" && str) {
+      if (depth === 1) { key = str; str = null; i++; continue; }
+      let v = i + 1;
+      while (src[v] === " " || src[v] === "\t") v++;
+      let e = v;
+      while (e < src.length && !/[\s,}/]/.test(src[e])) e++;
+      let k = e;
+      while (src[k] === " " || src[k] === "\t") k++;
+      const commaEnd = src[k] === "," ? k + 1 : e;
+      entry.props.push({ id: str.value, start: str.start, colon: src.slice(str.end, v), valStart: v, valEnd: e, commaEnd });
+      str = null; i = commaEnd; continue;
+    }
+    if (c === "{" && depth === 1 && key) {
+      entry = { key: key.value, keyStart: key.start, bodyOpen: i, props: [] };
+      key = null; depth = 2; i++; continue;
+    }
+    if (c === "}" && depth === 2) {
+      let k = i + 1;
+      while (src[k] === " " || src[k] === "\t") k++;
+      Object.assign(entry, { bodyClose: i, end: i + 1, commaEnd: src[k] === "," ? k + 1 : i + 1 });
+      entries.push(entry); entry = null; depth = 1; i++; continue;
+    }
+    if (c === "}" && depth === 1) return { entries, close: i };
+    if (c === "," && !str) { i++; continue; }
+    fail(`unexpected ${JSON.stringify(c)} at offset ${i} in the LightPresets literal`);
+  }
+  fail("the LightPresets literal never closes");
+}
+
+const sortKeys = (a, b) => (a === "*" ? -1 : b === "*" ? 1 : a.localeCompare(b));
+const fmt = (v) => JSON.stringify(v);
+
+function splice(src, before, after) {
+  const { entries, close } = scanLiteral(src);
+  const byKey = new Map(entries.map((e) => [e.key, e]));   // a duplicate key: the last one wins, as in JS
+  const scanned = [...byKey.keys()].sort().join("\n"), live = Object.keys(before).sort().join("\n");
+  if (scanned !== live) fail("the scanned rows do not match the evaluated LightPresets keys");
+  const lineStart = (p) => src.lastIndexOf("\n", p - 1) + 1;
+  const lineEnd = (p) => { const n = src.indexOf("\n", p); return n < 0 ? src.length : n; };
+  const blank = (a, b) => /^[ \t]*$/.test(src.slice(a, b));
+  const edits = [];
+  const edit = (start, end, text) => edits.push({ start, end, text });
+
+  for (const key of Object.keys(before)) {
+    if (key in after) continue;
+    const e = byKey.get(key);
+    if (blank(lineStart(e.keyStart), e.keyStart) && blank(e.commaEnd, lineEnd(e.commaEnd))) edit(lineStart(e.keyStart), lineEnd(e.commaEnd) + 1, "");
+    else edit(e.keyStart, e.commaEnd, "");
+  }
+
+  for (const key of Object.keys(after)) {
+    if (!(key in before)) continue;
+    const old = before[key], now = after[key], e = byKey.get(key);
+    const survivors = e.props.filter((p) => p.id in now);
+    const added = Object.keys(now).filter((id) => !(id in old));
+    const touched = added.length || survivors.length !== e.props.length || survivors.some((p) => now[p.id] !== old[p.id]);
+    if (!touched) continue;
+    const colon = e.props[0]?.colon || ": ";
+    if (!src.slice(e.bodyOpen, e.bodyClose).includes("\n")) {
+      // One-line row: re-render it on its one line in its own spacing.
+      const pad = src[e.bodyOpen + 1] === " " ? " " : "";
+      const sep = e.props[0] && src[e.props[0].commaEnd] === " " ? ", " : ",";
+      const body = [...survivors.map((p) => p.id), ...added].map((id) => `"${id}"${colon}${fmt(now[id])}`).join(sep);
+      edit(e.bodyOpen, e.bodyClose + 1, `{${pad}${body}${pad}}`);
+      continue;
+    }
+    // Multi-line row: one knob per line, edited line by line so comments stay.
+    for (const p of e.props)
+      if (!blank(lineStart(p.start), p.start) || !blank(p.commaEnd, lineEnd(p.commaEnd))) fail(`${key}: knob ${p.id} shares its line`);
+    const trailing = e.props.length > 0 && e.props.at(-1).commaEnd > e.props.at(-1).valEnd;
+    for (const p of e.props) if (!(p.id in now)) edit(lineStart(p.start), lineEnd(p.commaEnd) + 1, "");
+    const final = [...survivors.map((p) => p.id), ...added];
+    survivors.forEach((p, n) => {
+      if (now[p.id] !== old[p.id]) edit(p.valStart, p.valEnd, fmt(now[p.id]));
+      const need = n < final.length - 1 || trailing, has = p.commaEnd > p.valEnd;
+      if (need && !has) edit(p.valEnd, p.valEnd, ",");
+      if (!need && has) edit(p.valEnd, p.commaEnd, "");
+    });
+    if (added.length) {
+      const indent = e.props[0] ? src.slice(lineStart(e.props[0].start), e.props[0].start) : "    ";
+      const anchor = survivors.length ? lineEnd(survivors.at(-1).commaEnd) + 1 : lineEnd(e.bodyOpen) + 1;
+      const lines = added.map((id, n) => `${indent}"${id}"${colon}${fmt(now[id])}${n < added.length - 1 || trailing ? "," : ""}\n`);
+      edit(anchor, anchor, lines.join(""));
+    }
+  }
+
+  // New rows go in sorted position, above the next row's leading comment block.
+  const fresh = Object.keys(after).filter((k) => !(k in before)).sort(sortKeys);
+  const at = new Map();
+  for (const key of fresh) {
+    const next = entries.find((e) => sortKeys(e.key, key) > 0);
+    let pos;
+    if (next) {
+      pos = lineStart(next.keyStart);
+      while (pos > 0) {
+        const prev = lineStart(pos - 1);
+        if (!src.slice(prev, pos).trim().startsWith("//")) break;
+        pos = prev;
+      }
+    } else {
+      const last = entries.at(-1);
+      if (last && last.commaEnd === last.end) edit(last.end, last.end, ",");
+      pos = last ? lineEnd(last.commaEnd) + 1 : lineStart(close);
+    }
+    const block = JSON.stringify(after[key], null, 2).replace(/\n/g, "\n  ");
+    at.set(pos, (at.get(pos) || "") + `  ${fmt(key)}: ${block},\n`);
+  }
+  for (const [pos, text] of at) edit(pos, pos, text);
+
+  // Apply front to back; at one offset an insertion goes before a removal.
+  edits.sort((a, b) => a.start - b.start || (a.end - a.start) - (b.end - b.start));
+  const apply = (list, from, to) => {
+    let text = "", pos = from;
+    for (const e of list) {
+      if (e.start < pos) fail("two edits overlap");
+      text += src.slice(pos, e.start) + e.text; pos = e.end;
+    }
+    return text + src.slice(pos, to);
+  };
+  // Lines added/removed: each run of edits widened to whole lines is a hunk,
+  // and the hunk's old and new lines are compared without their shared ends.
+  const diff = { added: 0, removed: 0 };
+  const lines = (s) => (s ? s.replace(/\n$/, "").split("\n") : []);
+  for (let n = 0; n < edits.length;) {
+    const from = lineStart(edits[n].start);
+    const hunk = [];
+    let to = from;
+    while (n < edits.length && (!hunk.length || edits[n].start <= to)) {
+      const e = edits[n++];
+      hunk.push(e);
+      to = Math.max(to, e.end === lineStart(e.end) ? e.end : lineEnd(e.end) + 1);
+    }
+    const a = lines(src.slice(from, to)), b = lines(apply(hunk, from, to));
+    let head = 0, tail = 0;
+    while (head < a.length && head < b.length && a[head] === b[head]) head++;
+    while (tail < a.length - head && tail < b.length - head && a.at(-1 - tail) === b.at(-1 - tail)) tail++;
+    diff.removed += a.length - head - tail;
+    diff.added += b.length - head - tail;
+  }
+  return { out: apply(edits, 0, src.length), diff };
+}
+
+function canon(o) {
+  return JSON.stringify(Object.keys(o).sort().map((k) => [k, Object.keys(o[k]).sort().map((id) => [id, o[k][id]])]));
+}
 
 const src = readFileSync(LP, "utf8");
-const re = /^window\.LightPresets\s*=\s*\{[\s\S]*?^\};/m;
-if (!src.match(re)) {
-  console.error("Could not find the window.LightPresets assignment");
-  process.exit(1);
-}
-if (!check) writeFileSync(LP, src.replace(re, "window.LightPresets = " + JSON.stringify(ordered, null, 2) + ";"));
-const changes = presetChanges(shipped, ordered);
+const { out, diff } = splice(src, shipped, merged);
+let result;
+try {
+  const ctx = vm.createContext({ window: {}, Math, JSON, Object, Array });
+  vm.runInContext(out, ctx, { filename: "presets.js" });
+  result = vm.runInContext("window.LightPresets", ctx);
+} catch (e) { fail(`the spliced presets.js does not evaluate (${e.message})`); }
+if (canon(result) !== canon(merged)) fail("the spliced presets.js does not equal the merged profiles");
+if (!check && out !== src) writeFileSync(LP, out);
+const changes = presetChanges(shipped, merged);
+const profiles = Object.keys(merged).length;
 if (argv.includes("--json") || check) {
-  console.log(JSON.stringify({ ok: true, mode: check ? "check" : "write", incoming: pairs.length, profiles: Object.keys(ordered).length, changes }, null, 2));
+  console.log(JSON.stringify({ ok: true, mode: check ? "check" : "write", incoming: pairs.length, profiles, changes, diff }, null, 2));
   process.exit(0);
 }
 console.log(`Merged ${pairs.length} incoming profile(s): ${wrote} written, ${knobs} knob(s).`);
-console.log(`Shipped profiles now: ${Object.keys(ordered).length} (incl "*").`);
+console.log(`presets.js: +${diff.added} / -${diff.removed} line(s); shipped profiles now ${profiles} (incl "*").`);
 console.log("No cache bump needed — hashes are stamped at deploy (tags read ?v=dev).");

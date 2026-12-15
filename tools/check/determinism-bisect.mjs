@@ -108,30 +108,36 @@ export async function runStepTrace({
   try {
     if (owned) await g.race(track);
     const A = g.apex;
+    const wasHeadless = A.headless();
+    const previousInput = g.G?._testInput;
     A.headless(true);
-    if (A.reset(start.fraction, start.speedMps, start.lateralM, seed) === false) {
-      throw new Error("The VM could not stage the trace episode.");
+    try {
+      if (A.reset(start.fraction, start.speedMps, start.lateralM, seed) === false) {
+        throw new Error("The VM could not stage the trace episode.");
+      }
+      A.setInput(input);
+      g.clearStepTrace();
+      for (let i = 0; i < steps; i++) {
+        if (typeof injectBefore === "function") injectBefore(i, g);
+        g.step(1, dt);
+        if (typeof inject === "function") inject(i, g);
+      }
+      return g.stepTrace.slice();
+    } finally {
+      A.clearInput();
+      if (previousInput) A.setInput(previousInput);
+      A.headless(wasHeadless);
     }
-    A.setInput(input);
-    g.clearStepTrace();
-    for (let i = 0; i < steps; i++) {
-      if (typeof injectBefore === "function") injectBefore(i, g);
-      g.step(1, dt);
-      if (typeof inject === "function") inject(i, g);
-    }
-    A.clearInput();
-    A.headless(false);
-    return g.stepTrace.slice();
   } finally {
     if (owned) g.close();
   }
 }
 
-function parseArgs(argv) {
+export function parseArgs(argv) {
   const out = {
     track: "monza",
     seedA: 42,
-    seedB: 42,
+    seedB: null,
     steps: 60,
     json: false,
     expectDiverge: false,
@@ -160,6 +166,7 @@ function parseArgs(argv) {
     else if (a === "--help" || a === "-h") out.help = true;
     else throw new Error("unknown arg: " + a);
   }
+  out.seedB ??= out.seedA;
   return out;
 }
 
@@ -168,8 +175,8 @@ async function main() {
   if (opts.help) {
     console.log(`Usage: node tools/check/determinism-bisect.mjs [options]
   --track <id>          circuit (default monza)
-  --seed / --seed-a <n> left seed (default 42)
-  --seed-b <n>          right seed (default same as seed-a)
+  --seed / --seed-a <n> seed for both runs unless --seed-b is set (default 42)
+  --seed-b <n>          override the right seed only
   --steps <n>           physics ticks to record (default 60)
   --trace-a <file>      load left trace JSON instead of running
   --trace-b <file>      load right trace JSON instead of running

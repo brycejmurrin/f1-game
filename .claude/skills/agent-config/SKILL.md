@@ -1,25 +1,27 @@
 ---
 name: agent-config
-description: "Use when adding or editing a skill (SKILL.md, fat body, description, paths), AGENTS.md/CLAUDE.md, .claude/hooks, rules, subagents, the phone.json routing prompts, or a description budget fails. Not bloat → slim-bloat."
+description: "Use when adding or editing a skill (over skill-creator: SKILL.md, fat body, description), AGENTS.md/CLAUDE.md, hooks, rules, subagents, phone.json prompts, or a description budget fails. Not for: bloat → slim-bloat."
 ---
 
 # Edit the agent surface — instructions, skills, subagents, hooks
 
 | Surface | Where | Rule |
 |---|---|---|
-| Instructions | `AGENTS.md` (canonical); `CLAUDE.md` only imports it | add a rule as a hook or test when it must hold every time; a one-clause pointer at the hook replaces its prose; a decision goes to `docs/DECISIONS.md` |
+| Instructions | `AGENTS.md` (canonical); `CLAUDE.md` only imports it | edit them here, not with the CLAUDE.md plugins (they write rules into `CLAUDE.md`); add a rule as a hook or test when it must hold every time; a one-clause pointer at the hook replaces its prose; a decision goes to `docs/DECISIONS.md` |
 | Nested instructions | `js/track/`, `js/circuits/` `AGENTS.md` | the real file is `CLAUDE.md`; `AGENTS.md` is a symlink to it, never a copy (the root is the reverse) |
-| Skills | `.claude/skills/<name>/SKILL.md` + `references/` | frontmatter `name` + `description` ("Use when …", one "Not for: X → skill" clause); never `paths:` (a path-gated skill is not offered in a fresh session, so routes to it break); file-scoped text goes in `.claude/rules/` |
+| Skills | `.claude/skills/<name>/SKILL.md` + `references/` | a new or edited project skill goes through this skill, not the `skill-creator` plugin (it skips `phone.json`, the mirror and the README row); frontmatter `name` + `description` ("Use when …", one "Not for: X → skill" clause); never `paths:` (a path-gated skill is not offered in a fresh session, so routes to it break); file-scoped text goes in `.claude/rules/` |
 | Codex mirror | `.agents/skills/<name>` → `../../.claude/skills/<name>` | `bash tools/env/mirror-skills.sh` after an add/rename; no Cursor fork (`.claude/rules/claude-config.md`) |
-| Subagents | `.claude/agents/<name>.md` | a `tools:` list must hold every `mcp__<server>__*` the body names; enforce read-only with `disallowedTools: Write, Edit, NotebookEdit` (or, for a report writer like `surface-reviewer`, a `scratch-md-only.sh` hook); `.claude/agents/README.md` §Parent and child is the parent/child protocol; a card edit is a CONFIG path (merge-gate `CONFIG_PATH`, also `.claude/memory/`, `.mcp.json`, `package.json`): the PR needs `config-ok` (an agent's covers these routine paths) |
+| Subagents | `.claude/agents/<name>.md` | a `tools:` list must hold every `mcp__<server>__*` the body names; enforce read-only with `disallowedTools: Write, Edit, NotebookEdit` (or, for a report writer like `surface-reviewer`, the card hook `tools/hooks/scratch-md-only.sh`); `.cursor/agents/` holds only the two Cursor-only cards AGENTS.md names, never a copy of a `.claude` card; `.claude/agents/README.md` §Parent and child is the parent/child protocol; a card edit is a CONFIG path (merge-gate `CONFIG_PATH`, also `.claude/memory/`, `.mcp.json`, `package.json`): the PR needs `config-ok` (an agent's covers these routine paths) |
 | Area rules | `.claude/rules/*.md` (`paths:` frontmatter) | loads with the matching paths; `npm run gen` regenerates `.cursor/rules` (`gen-cursor-rules.mjs`) |
-| Hooks | `.claude/hooks/*.sh`/`*.py`, wired in `.claude/settings.json` | a must-hold rule lives here, listed in `.claude/rules/claude-config.md`; a hook or settings PR needs Bryce's own `config-ok` label (merge-gate `config` row); retest as in §Workflow step 3 |
+| Hooks | session hooks: `.claude/hooks/*.sh`/`*.py`, wired in `.claude/settings.json`; card-scoped hooks (`hooks:` in an agent card): `tools/hooks/` | a must-hold rule lives here, listed in `.claude/rules/claude-config.md`; a PR touching either dir or settings needs Bryce's own `config-ok` label (merge-gate `PROTECTED_CONFIG_PATH`); retest as in §Workflow step 3 |
 
 ## Budgets the tests enforce
 
-The figures live in `tests/data/agent-config-budgets.json` (the test reads them as
+The figures live in `tests/data/agent-config-budgets.json` (`tests/unit/agent-config.test.mjs` reads them as
 `BUDGET.*`), not here; each failure message prints the current total, so trim one to add one.
-`node tools/check/skill-budget.mjs [--top N]` lists words and chars per description and the headroom (a user-only skill costs 0).
+`node tools/check/skill-budget.mjs [--top N]` lists words and chars per description and the headroom (a user-only or
+name-only skill costs 0), then AGENTS.md bytes against `agentsMdBytes`; the rule-line and chain caps only
+`node --test tests/unit/agent-config.test.mjs` checks.
 
 - `AGENTS.md` ≤ `agentsMdBytes` (the root-to-nested chain ≤ `agentsChainBytes`, under Codex's project-doc cap) and
   ≤ `agentsMdRuleLines` rule-bearing lines.
@@ -45,6 +47,13 @@ The figures live in `tests/data/agent-config-budgets.json` (the test reads them 
 4. `bash tools/env/mirror-skills.sh`, a row in `.claude/skills/README.md`
    (`docs-integrity.test.mjs` checks it), then `npm run gen`; retest as below.
 
+## Fat body → references/
+
+`mcp-probe` is the template (`skill-progressive.test.mjs` pins it): SKILL.md is a thin index (≲150 lines) of
+triggers, the route table and the top traps; each recipe or trap list moves to `references/<topic>.md`, linked
+from SKILL.md with a "read when …" line, since a reference nobody links is never read and no test catches an
+orphan: `for f in references/*.md; do grep -q "$(basename "$f")" SKILL.md || echo "$f"; done` must print nothing.
+
 ## Workflow: survey → fix → retest → A/B
 
 1. Survey: spawn agent `surface-reviewer` on the SET of files the change touches (read-only, writes a report to
@@ -59,14 +68,14 @@ The figures live in `tests/data/agent-config-budgets.json` (the test reads them 
    their `near` neighbours' to `scratch/route-prompts.json` (same `{"skills": …}` shape); pass `--prompts`, start at `--runs 1`,
    and run it as one background task. Run it after a fold, a rename or a description rewrite; skip it for body-only edits:
    ```sh
-   git worktree add ../wt-base origin/claude/f1-game-project-26h3ng
+   git worktree add scratch/wt-base origin/claude/f1-game-project-26h3ng
    P=scratch/route-prompts.json
-   python3 tools/check/skill-routing-eval.py --prompts $P --root ../wt-base --out artifacts/route-base.json --grace 2
+   python3 tools/check/skill-routing-eval.py --prompts $P --root scratch/wt-base --out artifacts/route-base.json --grace 2
    python3 tools/check/skill-routing-eval.py --prompts $P --out artifacts/route-head.json --grace 2
    python3 tools/check/skill-routing-eval.py --compare artifacts/route-base.json artifacts/route-head.json
    ```
    `--alias old=new` scores a renamed or folded skill on the base side; flags: `--help`. Clean up with
-   `git worktree remove ../wt-base`.
+   `git worktree remove scratch/wt-base` (`scratch/` is gitignored, so the base tree never shows as untracked).
 
 ## Pitfalls
 

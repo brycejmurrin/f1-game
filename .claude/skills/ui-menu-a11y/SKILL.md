@@ -1,6 +1,6 @@
 ---
 name: ui-menu-a11y
-description: "Use when menus, settings or dialogs misbehave: Escape or back, focus, keyboard navigation, screen readers, scrolling, UI scale, touch layout, or a cramped landscape phone screen. Not for: styling → css-play; whole-UI review → survey-ui-matrix; input → input-controls."
+description: "Use when menus, settings, dialogs or the HUD misbehave: Escape/back, focus, keyboard nav, screen readers, scrolling, UI scale, touch layout, or a cramped phone screen. Not for: styling → css-play; whole-UI review → survey-ui-matrix; input → input-controls."
 ---
 
 # Menu / HUD accessibility
@@ -15,7 +15,8 @@ and fixed here; **css-play** supplies the edit loop and owns a tweak on one NAME
 
 | Area | Path | Symbols to open first |
 |---|---|---|
-| In-race HUD DOM | `js/ui/hud.js` | `GameHud.create(G)` → `updateHud`, `invalidateFit`, `syncPhoneFit`; dock/lane fit (`fitHud`, `_dockL`/`_dockR`); `_sec.paintDelta` (`paintDelta` in `js/ui/hud-readouts.js`); flag chip via `cautionInfo()` |
+| In-race HUD DOM | `js/ui/hud.js` | `GameHud.create(G)` → `updateHud`, `invalidateFit`, `syncPhoneFit`; `_dockL`/`_dockR`; `_sec.paintDelta` (`paintDelta` in `js/ui/hud-readouts.js`); flag chip via `cautionInfo()` (`js/game.js`) |
+| HUD fit (dock/lane overlap, clip) | `js/ui/hud-fit.js` | `fitHud`, `phoneFitStampSync` |
 | HUD layout prefs | `js/ui/hud-layout.js`, `js/ui/hud-elements.js`, `js/ui/dock-layout.js` | `HudLayout.apply`, `HudElements.apply` (both call `GameHud.invalidateFit()`) |
 | Strategy/tyre HUD panels | `js/ui/hud-strategy.js`, `js/ui/hud-tyres.js` | Opt-in race panels — not the main tower |
 | Layer / Escape gate | `js/ui/layers.js`, `js/ui/modal.js`, `js/ui/menu-nav.js`, `js/ui/settings-tabs.js` | `UiLayers.top()`, `anyOpen()`; `TopModal.claimEscape`; `MenuNav`; `SettingsNav.back()`; driving keys gated with **input-controls** |
@@ -29,13 +30,17 @@ Menu-only work rarely needs `game.js`; race HUD numbers come from `G.player` / `
 ## Default-first visual verification
 
 Use Bryce’s saved settings and standard iPhone 15 landscape window (852×393 CSS px at 3×) first:
-`node tools/ui/layout-audit.mjs --viewports=bryce-standalone --screens=<id>` (parent only; ids from `--list`, no browser).
+`node tools/ui/layout-audit.mjs --viewports=bryce-standalone --screens=<id>` (launches Chromium: parent only;
+`--list` is browser-free and gives the screen ids, e.g. `settings` for `#pmsettings`).
 Then test shipped settings and label stress cases separately. See
 **survey-ui-matrix** `references/verification.md` §Default-first visual verification (one copy).
 
 ## Quick Reference
 
-`apex_ui_inspect` / `apex_ui_diff` (MCP): one screen's DOM and its before/after without a screenshot.
+MCP: `apex_ui_fit` (browser, parent only; one screen × viewport, ~15 s) first for a cramped screen;
+`apex_ui_inspect` (browser, parent only) one screen's DOM; `apex_ui_diff` (tree) two inspections' before/after.
+`apex_ui_diff` takes `inspection.json` paths from `apex_ui_inspect`, not capture-tool JSON under `artifacts/agent-output/`.
+`apex_ui_inspect` exits **75** when `loadavg >= 3`; retry once when load drops.
 
 Layer gate, dialog seam, `data-esc-close` door, `MenuNav`, `SheetShape`, `AriaState`
 and `ScrollFade` (all `js/ui/<kebab>.js`): contracts in workflow steps 1-6 below.

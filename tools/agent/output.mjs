@@ -164,15 +164,17 @@ export const NATIVE_MAX = 8192;
 
 function previewMcpResult(result, level) {
   const body = result.structuredContent;
-  if (!Number.isSafeInteger(body?.page?.rows) || !Array.isArray(body.items) || !Object.hasOwn(body, 'nextCursor')) {
+  const cursorPage = Number.isSafeInteger(body?.page?.rows) && Array.isArray(body.items) && Object.hasOwn(body, 'nextCursor');
+  const offsetPage = Array.isArray(body?.rows) && Number.isSafeInteger(body.offset) && Object.hasOwn(body, 'nextOffset');
+  if (!cursorPage && !offsetPage) {
     return { summary: summarizeOutput(result, { level }) };
   }
-  // The provider cursor advances over the retained page, not the preview shown to the caller.
-  const { nextCursor, lastCommentId, ...preview } = body;
+  // The producer's continuation advances over the entire retained page.
+  const { nextCursor, lastCommentId, nextOffset, ...preview } = body;
   const summary = summarizeOutput({ structuredContent: preview }, { level });
-  const items = summary.structuredContent?.items;
+  const items = summary.structuredContent?.[cursorPage ? 'items' : 'rows'];
   const previewRows = Array.isArray(items) ? items.at(-1)?.displayedItems ?? items.length : 0;
-  return { summary, page: { rows: body.page.rows, previewRows, requiresReplay: true } };
+  return { summary, page: { rows: cursorPage ? body.page.rows : body.rows.length, previewRows, requiresReplay: true } };
 }
 
 export function presentMcpResult(result, { root = process.cwd(), tool = 'mcp', level = 'compact' } = {}) {

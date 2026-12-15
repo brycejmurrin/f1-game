@@ -22,13 +22,24 @@
 //
 //   node tools/car/career-economy.mjs            # one season per starter team
 //   node tools/car/career-economy.mjs --years 3  # follow the arc over three seasons
+//   node tools/car/career-economy.mjs --vm       # Node VM, no Chromium
+//
+// --vm runs the same per-team script against the REAL js/game.js in a Node VM
+// (tools/lib/game-vm.cjs). careerSim settles through the same settleRound()
+// there and needs no hub staging (createGame builds monza first), so a subagent,
+// which may not start a browser (AGENTS.md rule 10), can measure the economy.
 import { launchChromium, shutdown, startStaticServer } from "../lib/harness.mjs";
 import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
+import vm from "node:vm";
+import { argReader, pickIds } from "../lib/cli-args.mjs";
 
-const HELP = `Usage: node tools/car/career-economy.mjs [--years N]
+const HELP = `Usage: node tools/car/career-economy.mjs [--years N] [--vm] [--teams id,id]
 
 Sims one career season per starting team through Career.settleRound() and
-reports what a year's income affords against the parts catalog. Boots Chromium.
+reports what a year's income affords against the parts catalog. Boots Chromium;
+--vm boots js/game.js in a Node VM instead (no browser, no hub staging).
+--teams keeps only those starters (exact ids; "custom" is MY TEAM).
 `;
 if (process.argv.includes("--help") || process.argv.includes("-h")) {
   console.log(HELP.trim());
@@ -37,21 +48,47 @@ if (process.argv.includes("--help") || process.argv.includes("-h")) {
 
 const YEARS = Math.max(1, parseInt((process.argv.find((a) => a.startsWith("--years=")) || "").split("=")[1]
   || (process.argv[process.argv.indexOf("--years") + 1] || ""), 10) || 1);
+const VM = process.argv.includes("--vm");
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/[\\/]$/, "");
 
-const srv = await startStaticServer(ROOT);
-let browser;
-try {
-  browser = await launchChromium();
+// One evaluate(fn, arg) for both routes: the page's, or the same function's
+// source run in the game VM's context (JSON in, JSON out, like Playwright).
+// seat(id): the VM's hub clicks are inert stubs, so the player car would stay
+// the boot grid's McLaren for every team; it re-grids monza with `id` as the
+// free-play team BEFORE the career starts on that grid (a fresh career fits
+// the factory parts, so the car matches what the hub would stage).
+let evaluate, close, seat = async () => {};
+if (VM) {
+  const { createGame } = createRequire(import.meta.url)("../lib/game-vm.cjs");
+  const g = await createGame({ track: "monza" });
+  evaluate = async (fn, arg) => JSON.parse(JSON.stringify(await vm.runInContext(
+    `(${fn.toString()})(${JSON.stringify(arg === undefined ? null : arg)})`, g.ctx,
+    { filename: "career-economy:evaluate" })));
+  // The pick is STORED as the select screen does: race() leaving a career
+  // restores the free-play team from the store, not from G.teamIdx.
+  seat = async (id) => {
+    const i = await evaluate((tid) => Teams.LIST.findIndex((t) => t.id === tid), id);
+    if (i < 0) throw new Error(`career-economy --vm: no team ${id}`);
+    g.G.teamIdx = i; g.G.driverIdx = 1; g.G.store.set("team", i); g.G.store.set("driver", 1);
+    await g.race("monza");
+  };
+  close = async () => g.close();
+} else {
+  const srv = await startStaticServer(ROOT);
+  close = () => shutdown();
+  const browser = await launchChromium();
   const page = await browser.newPage({ viewport: { width: 844, height: 390 } });
   page.on("pageerror", (e) => console.log("PAGE ERROR:", e.message));
   await page.goto(srv.url);
   await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: 60000 });
+  evaluate = (fn, arg) => page.evaluate(fn, arg);
+}
+try {
 
 // The catalog's own prices, so every figure below is relative to what the money
 // is actually for rather than to an abstract credit total.
-const cat = await page.evaluate(() => {
+const cat = await evaluate(() => {
   const all = [];
   for (const c of Parts.CATALOG) for (const o of c.options) if (o.cost) all.push(o.cost);
   all.sort((a, b) => a - b);
@@ -67,27 +104,33 @@ console.log(`catalog: ${cat.options} priced options · median ${cat.median} cr �
 console.log(`research multiplier ${cat.mult}x — owning the WHOLE catalog costs ${(cat.total * cat.mult).toLocaleString()} cr\n`);
 
 // Every team a career can actually start at (the mode only offers tier 3+).
-const teams = await page.evaluate(() =>
+const teams = await evaluate(() =>
   Teams.LIST.filter((t) => !t.custom && t.tier >= 3).map((t) => ({ id: t.id, tier: t.tier })));
 
+const starters = [...teams.map((x) => ({ ...x, flavour: "driver" })), { id: "custom", tier: 2, flavour: "myteam" }];
+const only = pickIds(argReader(process.argv)("--teams", null), starters.map((s) => s.id), { flag: "--teams", match: "exact" });
+
 const rows = [];
-for (const t of [...teams.map((x) => ({ ...x, flavour: "driver" })),
-                 { id: "custom", tier: 2, flavour: "myteam" }]) {
-  const r = await page.evaluate(async ({ team, years }) => {
+for (const t of starters.filter((s) => !only || only.includes(s.id))) {
+  await seat(t.id);
+  const r = await evaluate(async ({ team, years, stage }) => {
     window.__apex.careerReset();
     const opts = team.flavour === "myteam"
       ? { flavour: "myteam", hire: "NKM", seed: 4242 }
       : { teamId: team.id, seat: 1, seed: 4242 };
     window.__apex.career(opts);
-    // careerSim reads the qualifying model, so a track and a grid have to exist.
-    document.getElementById("cr-go").click();
-    document.getElementById("rs-go").click();
-    await new Promise((res) => setTimeout(res, 1200));
-    const sim = document.getElementById("q-sim");
-    if (sim) sim.click();
-    const go = document.getElementById("q-go");
-    if (go) go.click();
-    await new Promise((res) => setTimeout(res, 1500));
+    // careerSim reads the qualifying model, so a track and a grid have to exist:
+    // the page stages them through the hub; the VM's seat() gridded them above.
+    if (stage) {
+      document.getElementById("cr-go").click();
+      document.getElementById("rs-go").click();
+      await new Promise((res) => setTimeout(res, 1200));
+      const sim = document.getElementById("q-sim");
+      if (sim) sim.click();
+      const go = document.getElementById("q-go");
+      if (go) go.click();
+      await new Promise((res) => setTimeout(res, 1500));
+    }
 
     const start = window.__apex.careerState().money;
     let finishes = [];
@@ -103,7 +146,7 @@ for (const t of [...teams.map((x) => ({ ...x, flavour: "driver" })),
       avgFinish: finishes.length ? finishes.reduce((a, b) => a + b, 0) / finishes.length : 0,
       rounds: finishes.length,
     };
-  }, { team: t, years: YEARS });
+  }, { team: t, years: YEARS, stage: !VM });
   const earned = r.end - r.start;
   rows.push({ ...r, earned });
   const parts = earned / (cat.median * cat.mult);
@@ -145,5 +188,5 @@ RESEARCH_MULT is the single knob — it scales the whole economy against a catal
 that stays the source of truth for what a part is worth. Re-measure after any
 change to it, to the PRIZE ladder, or to salaryFor.`);
 } finally {
-  await shutdown();
+  await close();
 }

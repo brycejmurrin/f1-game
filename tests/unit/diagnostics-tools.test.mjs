@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { diagnosticPlan, diagnosticPath, diagnosticQuery, summariseDiagnostic, reserveDiagnosticOutput } from '../../tools/perf/diagnostics.mjs';
@@ -277,12 +278,14 @@ test('empty and malformed CDP domains are unavailable while valid zero fields re
 function savedQueryFixture(root) {
   const file = 'artifacts/saved/report.json';
   mkdirSync(resolve(root, 'artifacts/saved'));
-  writeFileSync(resolve(root, file), JSON.stringify({ summary: { verdict: 'ok' }, rows: [] }));
+  const report = Buffer.from(JSON.stringify({ summary: { verdict: 'ok' }, rows: [] }));
+  writeFileSync(resolve(root, file), report);
   const now = Date.now();
   const manifest = { kind: 'memory_census', sourceSha: '1'.repeat(40), sourceDirty: true,
     argv: ['node', 'tools/gfx/mem-census.mjs', '--json', resolve(root, file)],
     started: new Date(now - 1000).toISOString(), ended: new Date(now).toISOString(),
-    exit: 0, signal: null, stopReason: null, cleanup: { pids: 1, survivors: [] } };
+    exit: 0, signal: null, stopReason: null, cleanup: { pids: 1, survivors: [] },
+    resultFingerprint: { bytes: report.length, sha256: createHash('sha256').update(report).digest('hex') } };
   return { file, manifest, save: (value = manifest) => writeFileSync(resolve(root, 'artifacts/saved/run.json'), JSON.stringify(value)),
     query: () => diagnosticQuery({ kind: 'memory_census', file }, { root }) };
 }
@@ -295,17 +298,22 @@ test('standalone query keeps missing and legacy producer provenance unverified',
   assert.equal(f.query().measurement.status, 'unverified');
   assert.equal(f.query().provenance.freshness, 'unknown');
   assert.equal(f.query().provenance.producer.cleanup, 'unknown');
+  f.save({ ...f.manifest, resultFingerprint: undefined });
+  assert.equal(f.query().measurement.status, 'unverified');
+  assert.equal(f.query().provenance.reportIntegrity, 'missing');
   f.save();
   const q = f.query();
   assert.equal(q.measurement.status, 'passed'); assert.equal(q.provenance.status, 'verified');
   assert.equal(q.provenance.sourceSha, '1'.repeat(40)); assert.equal(q.provenance.sourceDirty, true);
   assert.equal(q.provenance.producer.exit, 0); assert.equal(q.provenance.resultFile, 'matching');
+  assert.equal(q.provenance.reportIntegrity, 'matching');
 }));
 
 test('old successful summaries cannot mask failed, stopped, incomplete or mismatched producers', () => fixture((root) => {
   const f = savedQueryFixture(root);
   for (const patch of [{ exit: 2 }, { signal: 'SIGTERM' }, { stopReason: 'deadline' }, { cleanup: { survivors: [123] } },
-    { kind: 'renderer_probe' }, { argv: ['node', '--json', resolve(root, 'artifacts/other.json')] }]) {
+    { kind: 'renderer_probe' }, { argv: ['node', '--json', resolve(root, 'artifacts/other.json')] },
+    { resultFingerprint: { bytes: 5, sha256: 'invalid' } }, { resultError: 'producer did not write a usable report' }]) {
     f.save({ ...f.manifest, ...patch });
     const q = f.query();
     assert.equal(q.ok, true, 'read outcome stays independent');
@@ -371,4 +379,32 @@ test('a report rewritten after producer completion cannot reuse its manifest pas
     assert.equal(f.query().measurement.status, 'unverified');
     assert.equal(f.query().provenance.freshness, 'unknown');
   }
+}));
+
+test('same-size reports from independent runs cannot borrow each other’s provenance', () => fixture((root) => {
+  const baseline = savedQueryFixture(root);
+  baseline.save();
+  const candidateFile = 'artifacts/candidate/report.json';
+  mkdirSync(resolve(root, 'artifacts/candidate'));
+  const data = Buffer.from(JSON.stringify({ summary: { verdict: 'ok' }, rows: [] }) + '\n');
+  writeFileSync(resolve(root, candidateFile), data);
+  const candidateManifest = {
+    ...baseline.manifest,
+    resultFile: candidateFile,
+    resultFingerprint: { bytes: data.length, sha256: createHash('sha256').update(data).digest('hex') },
+  };
+  writeFileSync(resolve(root, 'artifacts/candidate/run.json'), JSON.stringify(candidateManifest));
+  const compare = () => diagnosticQuery({ kind: 'memory_census', file: baseline.file, compare: candidateFile }, { root });
+  assert.equal(compare().candidateEvidence.measurement.status, 'passed');
+  const originalTime = queryStat(resolve(root, candidateFile)).mtime;
+  data[data.length - 1] = 32;
+  writeFileSync(resolve(root, candidateFile), data);
+  queryUtimes(resolve(root, candidateFile), originalTime, originalTime);
+  const result = compare();
+  assert.equal(result.baselineEvidence.measurement.status, 'passed');
+  assert.equal(result.candidateEvidence.measurement.status, 'failed');
+  assert.equal(result.candidateEvidence.provenance.freshness, 'fresh');
+  assert.equal(result.candidateEvidence.provenance.resultFile, 'matching');
+  assert.equal(result.candidateEvidence.provenance.reportIntegrity, 'mismatched');
+  assert.equal(result.candidateEvidence.measurement.reportStatus, 'passed');
 }));

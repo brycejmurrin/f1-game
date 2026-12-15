@@ -1839,7 +1839,7 @@ function cacheTsHarness(bodyFor) {
   });
   seedLog(context);
   vm.runInContext(apiSource + ";globalThis.__api=F1API", context, { filename: absSrc("js/data/api.js") });
-  return { api: context.__api, urls, store, advance: (ms) => { now += ms; } };
+  return { api: context.__api, urls, store, FakeDate, advance: (ms) => { now += ms; } };
 }
 
 test("G271: an empty session-scoped answer fetched with ttl 0 is not served from cache to a later long-TTL read", async () => {
@@ -1926,4 +1926,45 @@ test("G277: a 0-second or negative lap is not the fastest lap", async () => {
   assert.equal(best.lapDuration, 91.25);
   const none = cacheTsHarness(() => [lap(1, 0)]);
   assert.equal(await none.api.fastestLap(9, 1), null, "only bad rows: no fastest lap");
+});
+
+test("#11947 C3: an ISO Retry-After date is a date, not 2026 seconds", async () => {
+  // retryHarness pins now at 1_000_000 ms; parseFloat("1970-01-01T00:16:50.000Z") was 1970 s.
+  const soon = retryHarness(new Date(1_000_000 + 10000).toISOString());
+  let parked = null;
+  soon.api.weather(7, 0).catch((e) => { parked = e; });
+  await soon.settle();
+  assert.equal(soon.timers.length, 1, "a 10 s ask is retried, not failed fast as 1970 s");
+  assert.equal(soon.timers[0].ms, 10000, "retryAfterMs is the date's 10 s");
+  assert.equal(parked, null);
+
+  const late = retryHarness(new Date(1_000_000 + 120000).toISOString());
+  const err = await late.api.weather(8, 0).catch((e) => e);
+  assert.equal(err.status, 429);
+  assert.equal(err.retryAfterMs, 120000, "an ISO date 120 s ahead reports 120000 ms");
+
+  // Bare seconds (padded too) and an RFC 7231 HTTP-date keep their meaning.
+  for (const [hdr, ms] of [["10", 10000], [" 10 ", 10000], [new Date(1_000_000 + 10000).toUTCString(), 10000]]) {
+    const h = retryHarness(hdr), errs = [];
+    h.api.weather(9, 0).catch((e) => { errs.push(e); });
+    await h.settle();
+    assert.equal(h.timers.length && h.timers[0].ms, ms, JSON.stringify(hdr) + " sleeps " + ms + " ms");
+    assert.deepEqual(errs, [], "parked on its backoff timer, not rejected");
+  }
+});
+
+test("live cursor parses each candidate once and keeps the first spelling of a pre-epoch tie", async () => {
+  const dates = ["1969-02-01T00:00:00.000001Z", "invalid", "1969-02-01T01:00:00.000001+01:00"];
+  const rows = dates.map((date, i) => ({ driver_number: i + 1, position: i + 1, date }));
+  for (const method of ["livePositions", "liveIntervals", "sessionPositions", "sessionIntervals"]) {
+    const h = cacheTsHarness(() => rows);
+    let parses = 0;
+    h.FakeDate.parse = (value) => {
+      if (dates.includes(value)) parses++;
+      return Date.parse(value);
+    };
+    const out = await h.api[method](9);
+    assert.equal(out.cursor, dates[0], method);
+    assert.equal(parses, dates.length, method);
+  }
 });

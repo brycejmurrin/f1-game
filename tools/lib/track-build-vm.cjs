@@ -79,7 +79,15 @@ function buildContext(opts) {
   // bakedModel() returns false at its first line and every audit on this
   // harness was blind to all 36 models; `assets: false` restores that.
   installAssets(sandbox, opts.assets === undefined ? ASSETS_DEFAULT.trackBuildVm : opts.assets !== false);
-  const ctx = vm.createContext(sandbox);
+  // The CLI spends much of a sweep reading globals through the context proxy.
+  // A native global avoids those interceptors and still sees later stub swaps.
+  // Keep the original wrapper for library callers and older Node versions.
+  const native = opts.nativeGlobal && vm.constants?.DONT_CONTEXTIFY;
+  const ctx = vm.createContext(native || sandbox);
+  if (native) {
+    Object.assign(ctx, sandbox);
+    ctx.window = ctx;
+  }
 
   const runFile = makeRunFile(ctx, root, { absFilename: !!opts.absFilename });
 
@@ -156,7 +164,7 @@ function buildContext(opts) {
     TrackMesh: ctx.TrackMesh,
     // The VM's global object, for a test that must define what the engine
     // reads at CALL time (TrackPit.row reads `Teams`, absent here by default).
-    sandbox,
+    sandbox: ctx,
     prims, liveBufs,
     // Emission-order marker, so a caller reusing one context across circuits can
     // slice out just the primitives a given build produced.

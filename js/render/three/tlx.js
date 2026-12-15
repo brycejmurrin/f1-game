@@ -5844,14 +5844,14 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
             camera.matrixWorldInverse.identity();
             camera.matrixWorld.identity();
           }
-          camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
           // traa: this frame's sub-pixel jitter on the MAIN camera only (the mirror builds mirCam from frame.proj, the
           // HUD is DOM), and only on a frame the post chain will resolve (post.taaJitter answers null otherwise).
           if (post && post.velocityOn && post.velocityOn()) _velProj.copy(camera.projectionMatrix);
           if (post && post.taaJitter && frame && frame.proj && frame.viewProj && !frame.noEnv && !_xrActive) {
             const j = post.taaJitter(W, H);
-            if (j) { TLXAA.applyJitter(camera.projectionMatrix.elements, j[0], j[1]); camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert(); }
+            if (j) TLXAA.applyJitter(camera.projectionMatrix.elements, j[0], j[1]);
           }
+          camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
           if (frame && frame.eye) camera.position.set(frame.eye[0], frame.eye[1], frame.eye[2]);
           // No return above; a throw leaves the mark for at most the next begin(), which clears it.
           const litShared = _litSharedFor === frame && !!(lit && lit.updateView);

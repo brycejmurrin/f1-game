@@ -1,0 +1,14 @@
+---
+name: f1-race-incidents-control
+description: "Use when Apex 26 flags, VSC or safety car fail."
+---
+
+# Race incidents control
+
+Read `.claude/skills/race-incidents-control/SKILL.md` and [host rules](../f1-dev-tools/references/host.md). Verify `apex_status`, revision and `apex_agent` before hosted work. Use one browser owner.
+
+Pin track, seed and tick. Capture a timeline from before impact through recovery. Use the multiplayer host for race control.
+
+1. Inspect caution level, sinceT, hazard and stopped-car state. At level zero with growing stuckT and speed below 7, check f1-ai-racecraft.
+2. Trace debris hazards to DebrisWorld, bounded car takeovers to IncidentSim and flag transitions to RaceControl. Check storm and scripted holds before attributing a persistent flag to a collision.
+3. Reproduce with the same seed. Report the first wrong transition and verify that takeover expires, overtaking resumes and cars recover. Keep sporting time penalties in f1-race-weekend.

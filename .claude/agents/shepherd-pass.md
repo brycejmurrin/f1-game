@@ -45,8 +45,10 @@ A PR number (optionally the head sha the parent expects).
    evidence) against the tree as agent `finding-verifier` does. You spawn no subagent.
 4. Gates, read-only: `node tools/ci/ready-gate.mjs --pr <n>` and `node tools/ci/merge-gate.mjs --pr <n> --trusted`
    (exit codes and the refusing row).
-5. Owner: the lease line in the body; for a `cloud:` owner, `get_session` (`ownerLiveness` in `tools/ci/lib/lease.mjs`
-   is the test). Report live or gone; the parent picks the page's ship route.
+5. Owner: the lease line in the body and the head commit time; for a `cloud:` (Claude) owner, `get_session`
+   (`ownerLiveness` in `tools/ci/lib/lease.mjs` is the test, the same for Claude, Codex, Cursor and Grok owners; a quiet
+   non-cloud lease: [steward lease.md](../skills/steward/references/lease.md) §When to adopt). Report live or gone;
+   the parent picks the page's ship route.
 
 ## Return format
 

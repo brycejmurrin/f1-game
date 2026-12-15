@@ -217,7 +217,7 @@ test("--dim, the secondary label ink, clears APCA Lc 60 on --bg and the HUD plat
     assert.ok(v >= 60, `--dim ${token("--dim")} is Lc ${v.toFixed(1)} on ${name}; secondary labels need Lc 60`);
   }
   // The HUD scope restates the dark ladder; its --dim must be the same ink.
-  const hud = tokens.match(/:is\(#hud, #announce, #game-metrics\) \{[^}]*?--dim:\s*([^;]+);/);
+  const hud = tokens.match(/:is\(#hud, #announce, #game-metrics, #pm-hud-sample > \*\) \{[^}]*?--dim:\s*([^;]+);/);
   assert.ok(hud, "the HUD scope restates --dim");
   assert.equal(hud[1].trim(), token("--dim"), "the HUD scope's --dim matches :root's");
 });

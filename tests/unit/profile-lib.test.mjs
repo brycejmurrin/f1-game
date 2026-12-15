@@ -27,6 +27,16 @@ test("a delta inside the spread is noise, outside it is a WIN / REGRESS", () => 
   assert.equal(diff(base, slower)[0].verdict, "REGRESS");
 });
 
+test("a hundredth-ms aggregate tied with the spread is noise in both directions", () => {
+  const a = aggregate([run(1), run(1), run(1.1)]);
+  const b = aggregate([run(1.1), run(1.1), run(1.1)]);
+  for (const [row] of [diff(a, b), diff(b, a)]) {
+    assert.deepEqual([row.verdict, row.verdict95], ["noise", "noise"]);
+  }
+  // A saved measurement just outside the spread still counts, even below display precision.
+  assert.equal(verdict(a.physics, { ...b.physics, p50: 1.101 }), "REGRESS");
+});
+
 test("fewer than 3 repeats prove nothing; raf is info; a span on one side only is n/a", () => {
   const one = aggregate([run(1), run(1.1)]), other = aggregate([run(0.1), run(0.1)]);
   assert.equal(diff(one, other)[0].verdict, "unproven");
@@ -51,6 +61,10 @@ test("tables render and sort by p50", () => {
   const agg = aggregate([{ spans: { a: { p50: 1, p95: 2, p99: 2, max: 3, n: 5 }, b: { p50: 4, p95: 5, p99: 5, max: 6, n: 5 } } }]);
   assert.match(formatTable(agg).split("\n")[1], /^b /);
   assert.match(formatDiff(diff(agg, agg), "x", "y"), /A\/B  base=x  head=y/);
+  const steady = (p50, p95) => aggregate(Array.from({ length: 3 }, () => run(p50, p95)));
+  const [, header, row] = formatDiff(diff(steady(2, 10), steady(1, 20)), "x", "y").split("\n");
+  assert.equal(header.split(/\s{2,}/).at(-1), "verdict (p50 / p95)");
+  assert.equal(row.split(/\s{2,}/).at(-1), "WIN / REGRESS");
 });
 
 test("intervalStats", () => {

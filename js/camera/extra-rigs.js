@@ -43,7 +43,7 @@ const ExtraRigs = (function () {
   function pickRival(cars, player) {
     if (!cars || !player || cars.length < 2) return null;
     // Pooled rows + array (Broadcast.battles pools its fights the same way):
-    // rival mode calls this every rendered frame, and the rows never escape.
+    // Use field indices so the rows and fights cannot keep a grid alive after a switch to solo.
     const running = _rvOut;
     let n = 0;
     let vScale = _vScale;
@@ -54,7 +54,7 @@ const ExtraRigs = (function () {
       if (c.pitState && c.pitState !== "none") continue;
       let r = _rvRows[n];
       if (!r) { r = { key: null, prog: 0, speed: 0, pos: 0 }; _rvRows[n] = r; }
-      r.key = c; r.prog = c.prog || 0; r.speed = c.speed || 0; r.pos = c.rank || 0;
+      r.key = i; r.prog = c.prog || 0; r.speed = c.speed || 0; r.pos = c.rank || 0;
       running[n++] = r;
     }
     running.length = n;
@@ -64,13 +64,13 @@ const ExtraRigs = (function () {
       : localBattles(running, vScale);
     for (let i = 0; i < fights.length; i++) {
       const f = fights[i];
-      if (f.key === player) return f.ahead;
-      if (f.ahead === player) return f.key;
+      if (cars[f.key] === player) return cars[f.ahead];
+      if (cars[f.ahead] === player) return cars[f.key];
     }
     // No live battle — nearest car within FALLBACK_S by arc gap.
     let best = null, bestG = FALLBACK_S;
     for (let i = 0; i < running.length; i++) {
-      const o = running[i].key;
+      const o = cars[running[i].key];
       if (o === player) continue;
       const v = Math.max(player.speed || 0, o.speed || 0, 20 * vScale);
       const g = Math.abs((o.prog || 0) - (player.prog || 0)) / v;

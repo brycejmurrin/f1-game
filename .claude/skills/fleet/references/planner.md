@@ -19,3 +19,5 @@ Read when your brief opens `TASK plan-<area>-<n>` (role `planner`). The core eve
   row ledger; the intake pause at 30 open batches).
 - **Report lines:** the brief's last line (`LEDGER_END`): at most 3 lines to the orchestrator, the detail in the
   ledger comment.
+- **STOP AT:** post the ledger comment with what is verified so far (unverified rows marked so), then send the
+  `LEDGER_END` lines and stop.

@@ -33,6 +33,7 @@
  *
  * Exit 0: built, checked or pulled with no issue. Exit 1: an issue or conflict (listed). Exit 2: usage.
  * Publishing the account release stays Bryce's: upload the built directory. */
+import { isDeepStrictEqual } from "node:util";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -89,7 +90,11 @@ export function codexManifest(root) {
   const ext = (root.extensions && root.extensions["com.openai"]) || {};
   const m = { name: root.name, version: root.version, description: root.description, author: root.author };
   if (ext.apps) m.apps = ext.apps;
-  if (ext.interface) m.interface = ext.interface;
+  if (ext.interface) {
+    m.interface = { ...ext.interface };
+    const prompt = m.interface.defaultPrompt;
+    if (typeof prompt === "string") m.interface.defaultPrompt = [prompt];
+  }
   m.skills = "./skills";
   return m;
 }
@@ -259,8 +264,28 @@ export function pull({ root = ROOT, from, dryRun = false } = {}) {
   const readJson = (rel) => (fs.existsSync(path.join(from, rel)) ? JSON.parse(fs.readFileSync(path.join(from, rel), "utf8")) : null);
   const codex = readJson(".codex-plugin/plugin.json") || {}, agent = readJson("plugin.json") || {};
   const agentExt = (agent.extensions && agent.extensions["com.openai"]) || {};
-  const was = stamp.manifest, same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-  const pick = (key, agentVal) => [codex[key], agentVal].find((v) => v !== undefined && !same(v, was[key]));
+  // Compare the portable representation, including stamps from before the
+  // Codex manifest used a prompt array. Never silently discard extra prompts.
+  const portable = value => {
+    const prompts = value?.defaultPrompt;
+    if (!Array.isArray(prompts)) return value;
+    if (prompts.length !== 1 || typeof prompts[0] !== "string") {
+      r.conflicts.push("plugin.json interface: expected one portable default prompt");
+      return undefined;
+    }
+    return { ...value, defaultPrompt: prompts[0] };
+  };
+  const was = { ...stamp.manifest, interface: portable(stamp.manifest.interface) };
+  const same = isDeepStrictEqual;
+  const pick = (key, agentVal) => {
+    const installed = key === "interface" ? portable(codex.interface) : codex[key];
+    const changes = [installed, agentVal].filter(v => v !== undefined && !same(v, was[key]));
+    if (changes.length === 2 && !same(changes[0], changes[1])) {
+      r.conflicts.push(`plugin.json ${key}: installed manifests disagree`);
+      return undefined;
+    }
+    return changes[0];
+  };
   const overlayRel = `${OVERLAY}/plugin.json`;
   const mine = JSON.parse(fs.readFileSync(path.join(root, overlayRel), "utf8"));
   const next = structuredClone(mine);
@@ -273,7 +298,7 @@ export function pull({ root = ROOT, from, dryRun = false } = {}) {
   }
   for (const [key, agentVal, set] of [
     ["description", agent.description, (v) => { next.description = v; }],
-    ["interface", agentExt.interface, (v) => { ((next.extensions ??= {})["com.openai"] ??= {}).interface = v; }],
+    ["interface", portable(agentExt.interface), (v) => { ((next.extensions ??= {})["com.openai"] ??= {}).interface = v; }],
     ["apps", agentExt.apps, (v) => { ((next.extensions ??= {})["com.openai"] ??= {}).apps = v; }],
   ]) {
     const v = pick(key, agentVal);
@@ -321,9 +346,50 @@ export function hook(payload, { root = ROOT, codexHome } = {}) {
   return { hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: text } };
 }
 
-export const USAGE = "usage: node tools/agent/build-f1-dev-tools.mjs [--out <dir>] [--check] | --pull [dir] [--dry-run] | --hook";
+/** Compare a fresh build with an extracted account release. Never pull changes into the repository. */
+export function releaseDrift(expected, installed) {
+  const remaining = new Set(listFiles(installed));
+  const issues = [];
+  for (const rel of listFiles(expected)) {
+    if (!remaining.delete(rel)) {
+      issues.push(`missing ${rel}`);
+      continue;
+    }
+    const a = path.join(expected, rel), b = path.join(installed, rel);
+    if (sha(a) === sha(b)) continue;
+    if (rel === ".codex-plugin/plugin.json") {
+      const manifest = JSON.parse(fs.readFileSync(a, "utf8"));
+      const saved = JSON.parse(fs.readFileSync(b, "utf8"));
+      // Plugin Creator may add an empty keywords array to the derived manifest.
+      if (!("keywords" in manifest) && isDeepStrictEqual(saved.keywords, [])) delete saved.keywords;
+      // The account service derives this field from the portable string.
+      // Compare the full array so changes to text or prompt count still fail.
+      if (typeof saved.interface?.defaultPrompt === "string" && Array.isArray(manifest.interface?.defaultPrompt)) {
+        saved.interface.defaultPrompt = [saved.interface.defaultPrompt];
+      }
+      if (isDeepStrictEqual(saved, manifest)) continue;
+    }
+    issues.push(`changed ${rel}`);
+  }
+  return issues.concat([...remaining].map(rel => `unexpected ${rel}`));
+}
+
+export const USAGE = "usage: node tools/agent/build-f1-dev-tools.mjs [--out <dir>] [--check] | --verify-release <dir> | --pull [dir] [--dry-run] | --hook";
 
 function main(argv) {
+  if (argv[0] === "--verify-release") {
+    if (argv.length !== 2 || argv[1].startsWith("--")) { console.error(USAGE); return 2; }
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "f1-release-"));
+    try {
+      const pkg = build({ out: path.join(tmp, "package") });
+      const issues = [...pkg.issues, ...releaseDrift(pkg.out, path.resolve(argv[1]))];
+      for (const issue of issues) console.error(issue);
+      if (!issues.length) console.log("OK F1 Dev Tools release matches the checkout");
+      return issues.length ? 1 : 0;
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  }
   let out = path.join(ROOT, DEFAULT_OUT), checkOnly = false, pullFrom = null, pulling = false, dryRun = false;
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--check") checkOnly = true;

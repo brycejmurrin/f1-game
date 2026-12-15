@@ -171,6 +171,7 @@ function buildContext(rootOverride, opts) {
     root, manifest, order: "manifest", glx: GLX, keep, absFilename: true,
     assets: opts.assets === undefined ? ASSETS_DEFAULT.verifyTrack : !!opts.assets,
     instrument: false, compact: true,
+    nativeGlobal: require.main === module || opts.nativeGlobal === true,
   });
   const ctx = built.sandbox;
 

@@ -14,7 +14,7 @@ driver or race is **data-hub** (one home: this file).
 1. `node --test --test-name-pattern "replay fixture plan is offline and bounded" tests/unit/capture-tools-replay.test.mjs`
    (the bounded offline replay-fixture contract).
 
-**HIGHLIGHTS is not what the probe runs.** `replay-camera-probe.mjs` launches
+**HIGHLIGHTS is not what the probe runs.** `node tools/shot/replay-camera-probe.mjs` launches
 `RealRace.launch(…, { watch: true })` with no `reel: true`, so `run.reel` is null and a seek
 takes the WATCH path. A HIGHLIGHTS seek bug never reproduces there, and `ok: true` proves
 nothing about it. For HIGHLIGHTS, launch in the live page with `{ watch: true, reel: true }`

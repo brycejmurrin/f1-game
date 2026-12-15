@@ -211,7 +211,7 @@ test("#10872 G058: a seat change keeps finishes with the team that scored them",
 // #10998 (Gemini R11 Track 2): G244 newSlotOnly from an ended slot, G245 a disengaged
 // scoreRound, G247 adoptCalendar's paid sponsor marks, G252 a missing player's market
 // value. G246 lives in career-ai-dev.test.mjs, G253 in career-experience.test.mjs.
-function loadR11(rounds = 24) {
+function loadR11(rounds = 24, storeExtra = {}) {
   const stored = new Map();
   const SEASON = [];
   for (let i = 0; i < rounds; i++) SEASON.push({ id: "t" + i, name: "T" + i });
@@ -223,6 +223,7 @@ function loadR11(rounds = 24) {
       store: {
         get: (k, d) => (stored.has(k) ? JSON.parse(JSON.stringify(stored.get(k))) : d),
         set: (k, v) => { stored.set(k, v == null ? v : JSON.parse(JSON.stringify(v))); return true; },
+        ...storeExtra,
       },
       seasonDriverId: (teamId, i) => teamId + ":" + i,
       migrateCareer: (c) => c,
@@ -383,4 +384,33 @@ test("#11205: migrateCareer keeps one result row per round, so sponsor progress 
     return;
   }
   assert.fail("no seed dealt a points sponsor for round 0");
+});
+
+test("#11945 A1: a refused writer lock is not latched as a conflict by scoreRound", () => {
+  let writer = { ok: true };
+  const { Career } = loadR11(24, { careerWriteStatus: () => writer });
+  Career.start({ flavour: "driver", teamId: "haas", seed: 5, seat: 0, slot: 0 });
+  Career.engage(true);
+  const player = { team: { id: "haas" }, retired: false, cuts: 0, penalty: 0, gridPos: 1 };
+  writer = { ok: false, durable: false, reason: "writer-busy" };
+  assert.equal(Career.scoreRound([player], player), null, "a blocked round is not scored");
+  assert.notEqual(Career.saveStatus().reason, "conflict", "a writer lock is no conflict");
+  assert.equal(Career.saveStatus().reason, "writer-busy", "the real reason is reported");
+  writer = { ok: true };
+  assert.equal(Career.conflicted(), false, "the lifted block left no latched careerConflict");
+  Career.data().money = 4321;
+  Career.save();
+  assert.equal(Career.saveStatus().ok, true, "a write after the block lifts succeeds");
+});
+
+test("#11945 A1: a foreign write still latches the conflict in scoreRound", () => {
+  const revs = new Map();
+  const { Career } = loadR11(24, { keyRevision: (k) => revs.get(k) || 0 });
+  Career.start({ flavour: "driver", teamId: "haas", seed: 5, seat: 0, slot: 0 });
+  Career.engage(true);
+  const player = { team: { id: "haas" }, retired: false, cuts: 0, penalty: 0, gridPos: 1 };
+  revs.set("career.driver.0", 7);   // another tab wrote the live slot
+  assert.equal(Career.scoreRound([player], player), null);
+  assert.equal(Career.saveStatus().reason, "conflict");
+  assert.equal(Career.conflicted(), true, "a stale slot stays latched");
 });

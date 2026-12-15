@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { rankFunctions, rankLines } from "../../tools/lib/function-crossings.mjs";
+import { declKinds, rankFunctions, rankLines } from "../../tools/lib/function-crossings.mjs";
 
 const SRC = `const M = (function () {
   let state = 0;
@@ -22,6 +22,11 @@ test("rankFunctions ranks top-level functions of the IIFE by crossings", () => {
   assert.equal(by.arrow.in, 1);
   assert.equal(rows.at(-1).name, "busy");
   assert.equal(rankLines(rows).find((l) => l.startsWith("arrow")), "arrow×3  L6-6 (1 lines) out=2 in=1");
+});
+
+test("declKinds names each module-scope declaration (IIFE first, then the program)", () => {
+  assert.deepEqual([...declKinds(SRC)].sort(), [["K", "const"], ["M", "const"], ["arrow", "const"],
+    ["busy", "function"], ["leaf", "function"], ["state", "let"]]);
 });
 
 test("a plain program uses the global scope", () => {

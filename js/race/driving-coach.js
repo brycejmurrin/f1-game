@@ -127,12 +127,8 @@ const DrivingCoachBody = (function () {
           goalLabel: (GOALS.find(g => g[0] === TRAINS[repeated.id]) || [, TRAINS[repeated.id]])[1] } : null };
     }
     function clearCandidate() { candidate = ""; held = 0; }
-    // ONE SAMPLE: the per-tick channels only. The trace keeps 600 of these
-    // (60 s at 10 Hz); full status() rows (a feedback() ranking, insights
-    // summary and deep-copied lap report in every one) would hold ~1 MB per
-    // race, promoted to the old GC generation, for a trace only the DRIVING
-    // TRACE button ever reads. Those are session totals; the
-    // download adds them once.
+    // Keep 600 lightweight samples (60 s at 10 Hz). The download adds the session totals
+    // once, avoiding ~1 MB of repeated feedback, insights and lap report copies per race.
     function sample(c, o = {}) {
       const ghostSpeed = Ghost.speedAt ? Ghost.speedAt(c.lapTime) : null;
       o.time = G.raceT; o.speed = c.speed; o.steer = c.steerAngle || 0; o.brake = c.brakeDemand || 0;
@@ -160,15 +156,19 @@ const DrivingCoachBody = (function () {
     }
     // WHICH TIP a car state earns: CoachTips (js/race/coach-tips.js, #9577 m3), read-only over the car and G.
     const tipFor = c => CoachTips.tipFor(c, G), loaded = c => CoachTips.loaded(c, G), following = c => CoachTips.following(c, G);
-    // Two observations at the same turn on earlier laps earn one anticipatory
-    // reminder per later lap. Reminders are not mistakes and never inflate counts.
+    // Two earlier tips at a turn earn one reminder per later lap without adding mistakes.
     function remind(c) {
       if (clock < reminderAt || !Number.isFinite(c.lap) || !Number.isFinite(c.s) || c.speed < G.vTop() * 0.2 || loaded(c)) return false;
       reminderAt = clock + 0.5;
+      if (log.length < 2) return false;
       const bs = lapTracker.cornerBounds(); if (!bs) return false;
       const total = G.track.total;
-      const next = bs.map(b => ({ ...b, d: ((b.s - c.s) % total + total) % total })).sort((a, b) => a.d - b.d)[0];
-      const approachS = next.d / c.speed;
+      let next = bs[0], distance = Infinity;
+      for (const b of bs) {
+        const d = ((b.s - c.s) % total + total) % total;
+        if (d < distance) { distance = d; next = b; }
+      }
+      const approachS = distance / c.speed;
       if (approachS < 2 || approachS > 4 || reminded.get(next.turn) === c.lap || following(c)) return false;
       const counts = new Map();
       for (const r of log) if (r.turn === next.turn && r.lap < c.lap && APPROACH[r.id]) counts.set(r.id, (counts.get(r.id) || 0) + 1);

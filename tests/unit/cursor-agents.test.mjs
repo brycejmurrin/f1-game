@@ -256,7 +256,23 @@ test("followUp: 201 is FOLLOWUP, 409 agent_busy is BUSY, and a 5xx is not retrie
     assert.deepEqual(await followUp(ID, "more", "plan", { file }), [`FOLLOWUP ${ID} run=run-2 HTTP 201`]);
     assert.deepEqual(calls[0].body, { prompt: { text: "more" }, mode: "plan" });
     stub([409, err("agent_busy")]);
-    assert.ok((new RegExp(`^BUSY ${ID} `)).test((await followUp(ID, "again", undefined, { file }))[0]));
+    const busyLine = (await followUp(ID, "again", undefined, { file }))[0];
+    assert.ok((new RegExp(`^BUSY ${ID} .*--delivery steer`)).test(busyLine));
+    calls = stub([202, { delivery: "steered", runId: "run-steer" }]);
+    const steered = await followUp(ID, "nudge", undefined, { file, delivery: "steer" });
+    assert.equal(steered[0], `STEER ${ID} delivery=steered run=run-steer HTTP 202`);
+    assert.equal(calls[0].body.delivery, "steer");
+    assert.equal(calls[0].body.prompt.text, "nudge");
+    assert.equal(calls[0].body.mode, undefined);
+    calls = stub([202, { delivery: "queued" }]);
+    assert.equal((await followUp(ID, "queue me", undefined, { file, delivery: "steer" }))[0], `STEER ${ID} delivery=queued HTTP 202`);
+    calls = stub();
+    await assert.rejects(followUp(ID, "x", "plan", { file, delivery: "steer" }), /mode.*steer/);
+    await assert.rejects(
+      followUp(ID, "x", undefined, { file, delivery: "steer", mcpServers: [{ name: "a", type: "stdio", command: "x" }] }),
+      /mcpServers.*steer/,
+    );
+    assert.equal(calls.length, 0);
     calls = stub([500, err("boom")], [201, { run: { id: "never" } }]);
     await assert.rejects(followUp(ID, "x", undefined, { file }), /HTTP 500/);
     assert.equal(calls.length, 1);
@@ -1152,13 +1168,14 @@ test("handback keeps wait's exit code: a cancelled last run is 1, and the digest
   }
 });
 
-test("Cursor gate cards in .cursor/agents allow shell and parent replay when readonly is unsafe", () => {
+test("Cursor gate cards in .cursor/agents set readonly and parent replay for CreateAgent", () => {
   const dir = path.join(ROOT, ".cursor/agents");
   const names = ["pre-push-checker.md", "test-triage.md"];
   for (const f of names) {
     const text = fs.readFileSync(path.join(dir, f), "utf8");
     const fm = text.split("---\n")[1] || "";
-    assert.doesNotMatch(fm, /^readonly:\s*true/m, `${f}: readonly:true blocks shell on Cursor cloud Tasks`);
+    assert.match(fm, /^readonly:\s*true/m, `${f}: readonly:true is required for CreateAgent gate cards`);
+    assert.match(text, /CreateAgent/i, `${f}: names CreateAgent, not Claude Task`);
     assert.match(text, /Parent when shell is refused/i, `${f}: parent replay instructions`);
     assert.match(text, /Shell tool/i, `${f}: must name the Shell tool for gate steps`);
   }

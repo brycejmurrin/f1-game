@@ -240,3 +240,19 @@ test("pines on both sides of the road share one handedness and one batch (#7385 
     if (i) assert.equal(Math.sign(det), Math.sign(m[0] * (m[5] * m[10] - m[6] * m[9]) - m[1] * (m[4] * m[10] - m[6] * m[8]) + m[2] * (m[4] * m[9] - m[5] * m[8])));
   }
 });
+
+// #11826 T3: the plain-crown twin of #11624 E1. clearAt() did not test the TREE_GAP spot, so a
+// second tree on a taken spot passed it and then left at the trunk check with neither a
+// relocation nor a suppression note: it vanished from every audit.
+for (const crown of [undefined, "vase", "weeping", "columnar"]) {
+  test(`a ${crown || "round"} tree on a taken spot relocates or is noted, never neither (#11826 T3)`, () => {
+    const f = makeFixture(), col = [.2, .35, .18], opts = crown ? { crown } : undefined;
+    f.nature.tree(0, 1, 10, 12, col, opts);
+    f.nature.tree(0, 1, 10, 12, col, opts);
+    const recs = f.notes.filter((n) => n[0] === "tree" && n[3] && typeof n[3].dist === "number");
+    const suppressed = f.notes.filter((n) => n[0] === "tree" && typeof n[1] === "string" && /SUPPRESSED/.test(n[1]));
+    assert.equal(recs[0] && recs[0][3].dist, 10, "the first tree stands where it was asked");
+    if (recs.length === 2) assert.ok(recs[1][3].dist >= 11.5, `the second stepped outward: dist=${recs[1][3].dist}`);
+    else assert.equal(suppressed.length, 1, `no second record (${recs.length}) and no suppression note`);
+  });
+}

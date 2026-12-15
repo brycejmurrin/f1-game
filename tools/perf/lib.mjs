@@ -56,7 +56,10 @@ export function verdict(base, head, key = "p50", name = "") {
   if ([base, head].some(row => !Number.isInteger(row.runs) || row.runs < MIN_REPEATS
     || !Number.isFinite(row[key]) || !Number.isFinite(row[sk]))) return "unproven";
   const d = head[key] - base[key], floor = Math.max(base[sk], head[sk]);
-  if (Math.abs(d) <= floor) return "noise";
+  // Compare hundredth-ms aggregates at their recorded precision: 1.1 - 1 exceeds 0.1 in binary.
+  // Keep the raw delta for saved profiles with finer measurements.
+  const rounded = r2(base[key]) === base[key] && r2(head[key]) === head[key];
+  if (Math.abs(rounded ? r2(d) : d) <= floor) return "noise";
   return d < 0 ? "WIN" : "REGRESS";
 }
 
@@ -110,10 +113,10 @@ export function formatTable(agg) {
   return [head, ...rows.map((k) => { const s = agg[k]; return `${k.padEnd(10)}${pad(s.n, 7)}${pad(s.p50, 9)}${pad(s.p95, 9)}${pad(s.p99, 9)}${pad(s.max, 9)}${pad(s.spread50, 8)}`; })].join("\n");
 }
 export function formatDiff(rows, baseLabel, headLabel) {
-  const head = `${"span".padEnd(10)}${pad("base p50", 10)}${pad("head p50", 10)}${pad("Δp50", 8)}${pad("Δ%", 8)}${pad("base p95", 10)}${pad("head p95", 10)}${pad("Δp95", 8)}  verdict`;
+  const head = `${"span".padEnd(10)}${pad("base p50", 10)}${pad("head p50", 10)}${pad("Δp50", 8)}${pad("Δ%", 8)}${pad("base p95", 10)}${pad("head p95", 10)}${pad("Δp95", 8)}  verdict (p50 / p95)`;
   const out = [`A/B  base=${baseLabel}  head=${headLabel}  (ms; noise floor = larger spread of the repeats)`, head];
   for (const r of rows.sort((a, b) => (b.head ? b.head.p50 : 0) - (a.head ? a.head.p50 : 0))) {
-    out.push(`${r.name.padEnd(10)}${pad(r.base && r.base.p50, 10)}${pad(r.head && r.head.p50, 10)}${pad(r.dp50, 8)}${pad(r.pct50, 8)}${pad(r.base && r.base.p95, 10)}${pad(r.head && r.head.p95, 10)}${pad(r.dp95, 8)}  ${r.verdict}`);
+    out.push(`${r.name.padEnd(10)}${pad(r.base && r.base.p50, 10)}${pad(r.head && r.head.p50, 10)}${pad(r.dp50, 8)}${pad(r.pct50, 8)}${pad(r.base && r.base.p95, 10)}${pad(r.head && r.head.p95, 10)}${pad(r.dp95, 8)}  ${r.verdict} / ${r.verdict95}`);
   }
   return out.join("\n");
 }

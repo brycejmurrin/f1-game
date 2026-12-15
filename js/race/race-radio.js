@@ -610,7 +610,13 @@ var RaceRadio = (function () {
       // a press in a menu cannot fire at the next green light.
       const asked = typeof Input !== "undefined" && Input.consumeRadio ? Input.consumeRadio() : false;
       const racing = G.state === "race" && !G.timeTrial && !G.practice && G.cars && G.cars.length > 1;
-      if (!racing) { live = false; return; }
+      if (!racing) {
+        // A solo session never reaches the new-race check below. Release the
+        // old grid and its pending calls once, preserving a same-grid restart.
+        if (lastCars && G.cars !== lastCars) { reset(); lastCars = null; }
+        live = false;
+        return;
+      }
       // A NEW RACE. game.js only ticks this inside a race, so the gap between
       // two races is never seen as "not racing": a new race is recognised by
       // its new field (makeCars builds a new array) or by the clock going back.

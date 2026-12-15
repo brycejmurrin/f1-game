@@ -257,6 +257,28 @@ test("HUD chip: hidden under the threshold, tinted levels + text + aria-label ab
   assert.equal(el.attrs["aria-label"], "Car damage: suspension knock");
 });
 
+test("HUD chip repaints only the outputs changed by a hit or language switch", () => {
+  const { Damage: D, HudDamage: H, I18n } = load();
+  let queries = 0, writes = 0, spoken;
+  const part = { setAttribute() { writes++; }, set textContent(v) { writes++; } };
+  const el = { hidden: false, querySelector() { queries++; return part; },
+    toggleAttribute() { writes++; }, setAttribute(k, v) { writes++; spoken = v; } };
+  const r = { ...D.blank(), fwL: 0.8, rw: 0.2 };
+  H.paint(el, r, true);
+  queries = writes = 0;
+  r.floor = 0.1;
+  H.paint(el, r, true);
+  assert.deepEqual([queries, writes], [0, 0], "damage below 15% is invisible");
+  r.rw = 0.31;
+  H.paint(el, r, true);
+  assert.equal(spoken, "Car damage: front wing left 80%, rear wing 30%");
+  assert.deepEqual([queries, writes], [0, 1], "same tint, same worst part, new spoken percentage");
+  I18n._installCatalog("fr", { "hud.damage.label": "Dégâts : {parts}" });
+  H.paint(el, r, true);
+  assert.equal(spoken, "Dégâts : front wing left 80%, rear wing 30%");
+  assert.deepEqual([queries, writes], [0, 2], "new language refreshes only the label");
+});
+
 // ── THE CONTRACT ──────────────────────────────────────────────────────────────
 // Damage is a readout. Driving physics, the AI and race control must not read
 // it — not even to "just check". The ONE exception is the explicit, setting-

@@ -762,6 +762,7 @@ function loadSetupUi(opts = {}) {
   // Optional matchMedia so the factory-fold desktop/phone default is testable.
   if (opts.matchMedia) extra.matchMedia = opts.matchMedia;
   if (opts.timers) { extra.setTimeout = opts.timers.set; extra.clearTimeout = opts.timers.clear; }
+  if (opts.extra) Object.assign(extra, opts.extra);
   const sb = sandbox(dom, extra);
   vm.runInNewContext(src("js/garage/setup-experiments.js"), sb, { filename: absSrc("js/garage/setup-experiments.js") });
   loadUiScale(sb);   // HudEnv (#7924): setup-sheet reads UiScale.env
@@ -813,6 +814,13 @@ test("garage: a tab revisit does not run buildSetup; a state change does", () =>
   assert.equal(builds, 2, "LIVERY <-> TEAM x3 runs no buildSetup");
   click("livery");
   assert.equal($("cs-options").querySelector(".cs-liv-create"), create, "the same pane, not a rebuild");
+  // #11856: the parked pane keeps its empty-state line (a role=status node would be dropped).
+  const search = $("cs-options").querySelector(".cs-liv-search");
+  search.value = "zzz"; search.oninput();
+  assert.equal($("cs-options").querySelector(":scope > div.cs-opt-desc")?.hidden, false, "a restored pane still says nothing matches");
+  // mini-dom does not reflect role= to .role the way Chrome does (the park filter reads n.role): pin the attribute.
+  assert.notEqual($("cs-options").querySelector(":scope > div.cs-opt-desc").getAttribute("role"), "status", "the park filter drops role=status nodes");
+  search.value = ""; search.oninput();
   assert.ok($("cs-options").classList.contains("cs-liv-grid"));
   assert.equal($("cs-options").getAttribute("aria-labelledby"), "cs-tab-livery");
   const tabs = [...$("cs-tabs").querySelectorAll('[role="tab"]')];
@@ -932,25 +940,22 @@ test("garage: livery grid search + factory fold (#3339)", () => {
     "phone keeps the factory fold collapsed");
 });
 
-test("garage: the livery search resets on close and team change, keeps FITTED, and a stale debounce never rebuilds (#4928)", () => {
+test("garage: the livery search resets on close and team change, keeps FITTED, and survives a rebuild (#4928)", () => {
   const factory = [];
   for (let i = 0; i < 6; i++) factory.push({ id: i ? "f" + i : "default", name: (i === 2 ? "Gold " : "Paint ") + i, c1: [1, 0, 0], c2: [0, 0, 1] });
-  const pending = new Map(); let seq = 0;
-  const timers = { set: (fn) => { pending.set(++seq, fn); return seq; }, clear: (id) => { pending.delete(id); } };
-  const { dom, ui, G, $, observers } = loadSetupUi({ getLiveries: () => factory, getLiveryId: () => "f4", timers });
+  const { dom, ui, G, $, observers } = loadSetupUi({ getLiveries: () => factory, getLiveryId: () => "f4" });
   const mo = observers.find((o) => o.target === $("carsetup"));
-  const rows = () => $("cs-options").querySelectorAll("button").filter((b) => b.dataset.csLivery).map((b) => b.dataset.csLivery);
+  const rows = () => $("cs-options").querySelectorAll("button").filter((b) => b.dataset.csLivery && !b.hidden).map((b) => b.dataset.csLivery);
   ui.openSetup(); empty(dom, "cs-options"); ui.buildSetup();
   const search = $("cs-options").querySelector(".cs-liv-search");
   search.value = "gold"; search.oninput();
-  assert.equal(pending.size, 1, "one debounce armed");
+  assert.deepEqual(rows().sort(), ["f2", "f4"], "the query filters in place, but the FITTED row stays");
   empty(dom, "cs-options"); ui.buildSetup();
-  assert.equal(pending.size, 0, "any rebuild cancels the stale debounce");
-  assert.deepEqual(rows().sort(), ["f2", "f4"], "the query filters, but the FITTED row stays");
-  // A keystroke, then CREATE inside 120 ms: the debounce must not rebuild the editor.
+  assert.equal($("cs-options").querySelector(".cs-liv-search").value, "gold", "a real rebuild keeps the query");
+  assert.deepEqual(rows().sort(), ["f2", "f4"], "and applies it");
+  // A keystroke, then CREATE: the editor opens and stays open.
   $("cs-options").querySelector(".cs-liv-search").oninput();
   $("cs-options").querySelector(".cs-liv-create").onclick();
-  for (const fn of pending.values()) fn();
   assert.ok($("cs-options").querySelector(".cs-liv-editor"), "editor still open");
   // Close the garage: the query dies with the visit.
   $("carsetup").hidden = true; mo.cb([]);
@@ -961,6 +966,48 @@ test("garage: the livery search resets on close and team change, keeps FITTED, a
   $("cs-options").querySelector(".cs-liv-search").value = "gold"; $("cs-options").querySelector(".cs-liv-search").oninput();
   G.teamIdx = 2; empty(dom, "cs-options"); ui.buildSetup();
   assert.equal($("cs-options").querySelector(".cs-liv-search").value, "", "a team change clears the query");
+});
+
+// #11856 G1: a keystroke used to rebuild the whole Garage after a 120 ms debounce.
+test("garage: livery search filters the built cards in place, never runs buildSetup, keeps focus (#11856)", () => {
+  const factory = [];
+  for (let i = 0; i < 8; i++) factory.push({ id: i ? "f" + i : "default", name: (i === 3 ? "Gold " : "Paint ") + i, c1: [1, 0, 0], c2: [0, 0, 1] });
+  const pending = new Map(); let seq = 0;
+  const timers = { set: (fn) => { pending.set(++seq, fn); return seq; }, clear: (id) => { pending.delete(id); } };
+  // buildSetup's head ends any surface inspection: count it as the buildSetup spy.
+  let builds = 0;
+  const GarageSurfaceInspection = { end() { builds++; }, controls: () => null, field: () => null };
+  const { dom, ui, $ } = loadSetupUi({ getLiveries: () => factory, getLiveryId: () => "f5", timers, extra: { GarageSurfaceInspection } });
+  ui.openSetup(); empty(dom, "cs-options"); ui.buildSetup();
+  const opts = $("cs-options");
+  const search = opts.querySelector(".cs-liv-search");
+  const cards = () => opts.querySelectorAll(".cs-liv").filter((b) => b.dataset.csLivery);
+  assert.equal(cards().length, 8, "every card is built up front");
+  search.focus();
+  const before = builds;
+  search.value = "gold"; search.oninput();
+  for (const fn of [...pending.values()]) fn();
+  assert.equal(builds, before, "typing never runs buildSetup");
+  assert.equal(opts.querySelector(".cs-liv-search"), search, "the same input node, not a rebuilt one");
+  assert.equal(dom.document.activeElement, search, "the input keeps focus");
+  for (const c of cards()) {
+    const want = c.dataset.csLivery === "f3" || c.dataset.csLivery === "f5";
+    assert.equal(c.hidden, !want, `${c.dataset.csLivery} hidden=${!want}`);
+    assert.equal(c.parentNode.hidden, !want, `${c.dataset.csLivery}'s row wrapper follows its card`);
+  }
+  assert.ok(opts.querySelector(":scope > div.cs-opt-desc").hidden, "a hit: no empty-state line");
+  search.value = "zzz"; search.oninput();
+  const none = opts.querySelector(":scope > div.cs-opt-desc");
+  assert.equal(none.hidden, false, "no hit: the empty-state line shows");
+  assert.equal(none.textContent, "No paint matches “zzz”");
+  assert.deepEqual(cards().filter((c) => !c.hidden).map((c) => c.dataset.csLivery), ["f5"], "only FITTED stays");
+  const fold = opts.querySelector("details.cs-liv-factory");
+  assert.ok(fold.hidden, "a fold with no hit hides");
+  search.value = ""; search.oninput();
+  assert.equal(cards().filter((c) => !c.hidden).length, 8, "clearing the query shows every card again");
+  assert.equal(fold.hidden, false);
+  assert.equal(fold.querySelector("summary").textContent, "Factory finishes (7)");
+  assert.equal(builds, before, "still no rebuild");
 });
 
 test("career hub: the round's brief is three pressable choices, with the taken one marked", () => {

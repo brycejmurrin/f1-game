@@ -224,6 +224,17 @@ async function uiState(page) {
   });
 }
 
+/** openSetup exposes the shell two animation frames before building the TEAM controls.
+ * Wait before pausing rendering, including on reload where old controls can still exist. */
+export async function waitForGarageSheet(page) {
+  await page.waitForFunction(() => {
+    const sheet = document.getElementById("carsetup");
+    return !!sheet && !sheet.hidden && sheet.getAttribute("aria-busy") !== "true"
+      && !!document.getElementById("cs-team")?.textContent.trim()
+      && !!document.querySelector('#cs-tabs [data-cs-cat="team"]');
+  }, null, { polling: 100, timeout: 30000 });
+}
+
 /**
  * Title → garage: mb-garage when present, else race → select → YOUR CAR.
  *
