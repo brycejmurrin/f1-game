@@ -537,3 +537,15 @@ test("inserting a SHAPE stamp into a green RANDOMISE loop does not tie a knot in
   // Before the fix every insert rejoined behind the stamp's end: 8/8 knotted for every kind.
   assert.ok(Object.values(tangled).every((v) => v <= 1), "inserts left crossing/clearance red: " + JSON.stringify(tangled));
 });
+
+test("crossings and clearance measure the shorter gap across the lap seam", () => {
+  const { S } = bootEditor();
+  const x = [-16, 16, 32, 32, 16, -16], z = [-16, 16, 16, -16, -16, 16];
+  const pairs = (list) => Array.from(list, ({ i, j }) => [i, j]);
+  // Segments 0 and 4 cross at a grid corner. Their wrapped gap is exactly two.
+  assert.deepEqual(pairs(S.crossings(x, z, 6, 1)), [[0, 4]]);
+  assert.deepEqual(pairs(S.crossings(x, z, 6, 2)), []);
+  const clear = (gap) => pairs(S.clearance(x, z, null, 6, gap, 5, 64, 20)).sort();
+  assert.ok(clear(1).some(([i, j]) => i === 0 && j === 4));
+  assert.deepEqual(clear(2), [[0, 3], [1, 4], [2, 5]]);
+});
