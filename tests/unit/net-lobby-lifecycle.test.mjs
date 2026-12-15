@@ -2223,16 +2223,22 @@ test("a code join answers a newer offer on a FRESH transport, and stops listenin
   } finally { h.lobby.cancel(); }
 });
 
-for (const outcome of ["failed", "opened", "threw"]) {
-  test(`code join keeps watching its original link when the replacement is superseded (${outcome})`, async () => {
+for (const outcome of ["failed", "opened", "threw", "replaced", "both failed", "cancelled", "deadline"]) {
+  test(`code join handles a second invite while the original link is watched (${outcome})`, async () => {
     const ts = [];
+    let tick, threw = false, now = 0;
+    const stopped = outcome === "cancelled" || outcome === "deadline";
     const h = harness({
       teams: TWO_TEAMS, netSession: fakeNetSession([]),
       handshake: { acceptInvite: async (_, invite) => {
         if (invite === "second") {
-          if (outcome === "failed") return { ok: false };
           if (outcome === "threw") throw new Error("gather failed");
-          ts[0].status = "open";
+          if (outcome === "cancelled") h.lobby.cancel();
+          if (outcome === "opened") ts[0].status = "open";
+          if (outcome === "replaced" || outcome === "both failed") ts[0].status = "closed";
+          if (outcome === "deadline") now = 60001;
+          if (tick) tick(); // the 250 ms watcher fires during ICE gathering
+          if (outcome === "failed" || outcome === "both failed") return { ok: false };
         }
         return { ok: true, code: "answer" };
       } },
@@ -2240,23 +2246,41 @@ for (const outcome of ["failed", "opened", "threw"]) {
         usingPrivateRelay: () => false, normalise: String, valid: () => true,
         swap: async (o) => {
           assert.equal(await o.reply("first"), "answer");
-          if (outcome === "threw") await assert.rejects(o.reply("second"), /gather failed/);
-          else assert.equal(await o.reply("second"), null);
+          const answer = await o.reply("second").catch(e => {
+            assert.equal(e.message, "gather failed");
+            threw = true;
+            return null; // the relay leaves the first answer in place
+          });
+          assert.equal(threw, outcome === "threw");
+          assert.equal(answer, outcome === "replaced" ? "answer" : null);
           return { ok: true };
         },
       },
     });
+    h.context.Date = class extends Date { static now() { return now; } };
+    h.context.setInterval = (fn, ms) => {
+      if (ms === 250) tick = fn;
+      return fn;
+    };
+    h.context.clearInterval = id => { if (id === tick) tick = null; };
     h.lobby.setTransportFactory(() => {
       const t = { status: "new", onClose() {}, close() { this.status = "closed"; } };
       ts.push(t);
       return t;
     });
     try {
-      assert.equal((await h.lobby.codeJoin("ABC234")).ok, true);
-      assert.equal(ts[0].status, outcome === "opened" ? "open" : "new");
-      assert.equal(ts[1].status, "closed");
-      ts[0].status = "open";
-      for (let i = 0; i < 40 && !h.lobby.status().connected; i++) await new Promise((r) => setTimeout(r, 50));
+      const result = await h.lobby.codeJoin("ABC234");
+      assert.equal(result.ok, !stopped);
+      if (outcome === "both failed" || stopped) {
+        if (outcome === "both failed") tick();
+        assert.equal(h.lobby.status().pending, false);
+        assert.deepEqual(ts.map(t => t.status), ["closed", "closed"]);
+        return;
+      }
+      const live = outcome === "replaced" ? 1 : 0;
+      assert.equal(ts[1 - live].status, "closed");
+      assert.equal(ts[live].status, outcome === "opened" ? "open" : "new");
+      if (outcome !== "opened") { ts[live].status = "open"; tick(); }
       assert.equal(h.lobby.status().connected, true);
     } finally { h.lobby.cancel(); }
   });
