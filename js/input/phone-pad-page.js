@@ -1257,14 +1257,25 @@ const PhonePadPage = (function () {
             if (answered && answered.ok) {
               // A newer offer while the first answer is still unconnected. Up (or
               // connecting on DTLS) means the first was the live one: keep it.
-              const st = transport.stats ? transport.stats() : null;
-              if (transport.status === "open" || (st && st.connection === "connected")) return null;
+              const old = transport;
+              const keep = () => listen.cancelled || old.status === "open" || old.stats?.()?.connection === "connected";
+              if (keep()) return null;
               // An answered RTCPeerConnection cannot take a second offer: a fresh one answers it.
               const fresh = deps.rtc({ role: "guest", name: "pad" });
               if (!fresh) return null;
-              const res = await deps.acceptInvite(fresh, invite, { pad: PhonePadCodec.PROTO });
-              if (attempt !== owner || !res.ok) { try { fresh.close(); } catch (_) { /* never opened */ } return null; }
-              const old = transport;
+              // ICE gathering can outlast the original connection attempt. Recheck
+              // before replacing it, even if the relay has already stopped listening.
+              let res;
+              try {
+                res = await deps.acceptInvite(fresh, invite, { pad: PhonePadCodec.PROTO });
+              } catch (e) {
+                try { fresh.close(); } catch (_) { /* never opened */ }
+                throw e;
+              }
+              if (attempt !== owner || transport !== old || !res.ok || keep()) {
+                try { fresh.close(); } catch (_) { /* never opened */ }
+                return null;
+              }
               transport = owner.transport = fresh; answered = res;
               rebind(old);
               armDeadline();   // the newer offer gets its own window
