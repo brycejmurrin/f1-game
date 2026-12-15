@@ -874,17 +874,22 @@ test("clearControls preserves manual placement and discards stale automatic clea
   assert.equal(JSON.stringify(written), saved, "temporary correction never writes settings");
 });
 
-test("a saved map pushed off manual shifts keeps the position and gap displays readable", () => {
+test("a saved map pushed off manual shifts keeps the position and gap displays readable", async t => {
   // 852×283 with browser chrome. SHIFT and BOOST push the map across POS.
-  let manual = true;
+  let manual = true, desktop = false, pause = null;
   const tile = (left, top, width, height) => ({ getBoundingClientRect: () =>
     ({ left, top, width, height, right: left + width, bottom: top + height }) });
   const controls = [tile(71, 93, 72, 72), tile(149, 80, 54, 54)];
+  const shift = controls[0];
+  shift.hidden = false;
+  shift.classList = { contains: name => name === "touchbtn" || name === "shiftbtn" };
   const timing = [tile(299, 7, 259, 38), tile(196, 5, 76, 15)];
   const { H, ctx, written } = load({}, { doc: {
     readyState: "loading", documentElement: {},
-    querySelectorAll: sel => sel.includes(".hud-top") ? timing : manual ? controls : [],
-  }, ctx: { getComputedStyle: () => ({ getPropertyValue: key => key === "--sal" ? "59px" : key === "--sab" ? "20px" : "0px" }) } });
+    body: { classList: { contains: name => name === "manual" ? manual : name === "desktop" && desktop } },
+    getElementById: id => id === "pausebtn" ? pause : id === "shift-up" ? shift : null,
+    querySelectorAll: sel => sel.includes(".hud-top") ? timing : sel === ".shiftbtn" ? [shift] : controls,
+  }, ctx: { getComputedStyle: el => ({ display: el.display, getPropertyValue: key => key === "--sal" ? "59px" : key === "--sab" ? "20px" : "0px" }) } });
   const map = ctx.document.querySelector("#minimap");
   map.setAttribute("data-hl-user", "");
   map.getBoundingClientRect = () => tile(52 + (parseFloat(map.props["--hud-clear-x"]) || 0),
@@ -897,13 +902,36 @@ test("a saved map pushed off manual shifts keeps the position and gap displays r
   }
   assert.ok(r.bottom <= 283 && r.left >= 59);
   assert.deepEqual(fit(), r);
-  controls.splice(0, 2, tile(190, 80, 13, 54));
+  const boost = tile(190, 80, 13, 54);
+  shift.getBoundingClientRect = tile(600, 80, 54, 54).getBoundingClientRect;
+  controls[1] = boost;
   assert.deepEqual(fit(), r, "safe inset alone pushes the saved map into the button");
   timing.push(tile(0, 0, 852, 283));
   const crowded = fit();
   assert.ok(crowded.left >= 203, "controls still take priority when there is no clear timing slot");
   manual = false;
+  shift.hidden = true;
+  controls.pop();
   assert.equal(fit().left, 59, "switching back releases the temporary shift");
+  timing.pop();
+  const plain = H.keepClear(tile(52, 4, 136, 136).getBoundingClientRect(),
+    H.screenBounds(852, 283, 0), [boost.getBoundingClientRect()]);
+  const checkPlain = why => t.test(why, () => {
+    const pos = fit();
+    assert.deepEqual([pos.left, pos.top], [52 + plain.dx, 4 + plain.dy], why);
+  });
+  controls.push(boost);
+  await checkPlain("BOOST alone uses ordinary clearance with shifts off");
+  controls.pop();
+  pause = tile(190, 80, 13, 54);
+  await checkPlain("Pause alone uses ordinary clearance");
+  manual = true;
+  shift.hidden = false;
+  shift.display = "none";
+  await checkPlain("CSS-hidden shifts do not opt in");
+  shift.display = "flex";
+  desktop = true;
+  await checkPlain("a desktop gearbox does not add touch shifts");
   assert.deepEqual(written, {});
 });
 

@@ -197,7 +197,7 @@ const HudLayout = (function () {
   const isSet = (s) => SETS.indexOf(s) >= 0;
   const isProf = (p) => PROFILES.indexOf(p) >= 0;
   /** A touch screen (no body.desktop — js/ui/platform-session.js keeps it live). */
-  const touch = () => !!(doc && doc.body && doc.body.classList) && !Dom.isDesktop(doc);
+  const touch = () => !!doc?.body?.classList && !Dom.isDesktop(doc);
   /** The shipped {x, y, s} of element `id` in style `pn`, camera set `sn` (a
    *  touch screen takes TOUCH_SHIPPED's for the sets that have one). */
   const shippedEl = (id, sn, pn) => normEl(touch() && TOUCH_SHIPPED[sn] ? TOUCH_SHIPPED[sn][id] : SHIPPED[pn] && SHIPPED[pn][sn] && SHIPPED[pn][sn][id]);
@@ -307,7 +307,7 @@ const HudLayout = (function () {
   // Leaving or backgrounding the page mid-gesture keeps what is on screen.
   if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("pagehide", () => { if (!arrangePreview) commit(); });
   const camSet = (modeId) => LAYOUT_SET(modeId);
-  const has = (c) => !!(doc && doc.body && doc.body.classList && doc.body.classList.contains(c));
+  const has = (c) => !!doc?.body?.classList?.contains(c);
   /** Is the race HUD up? (#hud carries `hidden` outside a race — js/game.js.) */
   function hudLive() {
     const h = doc && doc.getElementById ? doc.getElementById("hud") : null;
@@ -636,7 +636,7 @@ const HudLayout = (function () {
     }
   }
 
-  /** #5678: temporary screen-pixel shift off controls. Only avoid secondary obstacles when displaced and space permits. */
+  /** #5678: temporarily shift off controls. Try `avoid` only when displaced, falling back to controls alone if still blocked. */
   function keepClear(r, bounds, obs, air = EDGE, avoid) {
     let all = obs;
     const at = (dx, dy) => ({ left: r.left + dx, right: r.right + dx, top: r.top + dy, bottom: r.bottom + dy });
@@ -709,8 +709,8 @@ const HudLayout = (function () {
       const bounds = screenBounds(W, H, 0, edge && island !== "safe" ? r : null);
       const push = island && island !== "safe" ? DockLayout.islandWidget(id, r, bounds, island, W, doc, edge, islandLayout) : 0;
       const target = push ? { ...r, left: r.left + push, right: r.right + push, top: r.top, bottom: r.bottom } : r;
-      // A map displaced by the thumb controls can cover POS. Prefer a clear timing row when space allows.
-      const avoid = id === "map" && W > H && obs.length && visibleRects(".hud-top, .hud-gaps");
+      // With touch shifts visible, a displaced map can cover POS. Prefer a clear timing row when space allows.
+      const avoid = id === "map" && W > H && touch() && visibleRects(".shiftbtn").length && visibleRects(".hud-top, .hud-gaps");
       const k = movedRadio ? typeof HudRadioLane !== "undefined" && HudRadioLane.keepMoved(el, target, bounds, obs, keepClear) : keepClear(target, bounds, obs, EDGE, avoid);
       if (!k) return;
       const dx = push + k.dx;
