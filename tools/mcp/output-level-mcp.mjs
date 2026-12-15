@@ -91,6 +91,15 @@ function relocateSchema(original, prefix) {
   }
   return move(original);
 }
+// Only inline a receipt for plain open objects. Even without additionalProperties:false,
+// a reference, composition, property constraint or sibling dependency can forbid it.
+const openObjectKeys = new Set(['type', 'properties', 'required', 'additionalProperties', 'minProperties',
+  'title', 'description', 'examples', 'default', '$schema', '$id', '$defs', 'definitions', '$comment']);
+function allowsInlineArtifact(schema) {
+  return schema === undefined || (schema?.type === 'object' && !own(schema.properties ?? {}, 'artifact') &&
+    (schema.additionalProperties === undefined || schema.additionalProperties === true) &&
+    Object.keys(schema).every(key => openObjectKeys.has(key)));
+}
 function resultSchema(original) {
   const envelope = original.properties?.page?.properties?.rows ? {
     ...ENVELOPE,
@@ -289,6 +298,7 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
   function dispatchTool() {
     return {
       name: dispatchName(),
+      _meta: { [BROWSER_WRAPPER_META]: ownsLocalBrowser ? 'managed-dispatch' : 'dispatch' },
       description: `Call or describe an unlisted ${server} tool by name: {tool, args}. {tool, describe:true} returns its description and inputSchema without calling it.`,
       inputSchema: { type: 'object', required: ['tool'], additionalProperties: false, properties: {
         tool: { enum: hiddenNames() }, args: { type: 'object' }, describe: { type: 'boolean' }, outputLevel: LEVEL } },
@@ -468,11 +478,10 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
     if (message.method === 'notifications/cancelled') {
       const id = key(message.params?.requestId);
       if (discovering.has(id)) cancelled.add(id);
-      // Apex suppresses the reply to every dispatched tool call after abort.
+      // Apex and the browser SDK suppress replies after abort. Forget the whole
+      // call so it neither pins the lease nor accumulates in pending (#8560).
       const call = pending.get(id);
-      if (server === 'apex-tools' && call?.method === 'tools/call') pending.delete(id);
-      // The SDK sends no reply for an aborted call, so a cancelled browser call must stop holding the lease (#8560).
-      else if (call?.method === 'tools/call' && call.epoch !== undefined) pending.set(id, { ...call, epoch: undefined });
+      if (call?.method === 'tools/call' && (server === 'apex-tools' || call.epoch !== undefined)) pending.delete(id);
       settleBrowser();
       armIdle();
     }
@@ -571,7 +580,9 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
         const epoch = browserCall ? ++browserEpoch : undefined;
         if (browserCall) disarmIdle();
         const leaseId = browserCall ? browserLeaseId(browserLease) : undefined;
-        if (own(message, 'id')) pending.set(key(message.id), { method: 'tools/call', level, name, epoch, closesBrowser, leaseId });
+        // A list_changed notification may replace the catalog before this call returns.
+        const inlineArtifact = allowsInlineArtifact(schemas.get(name)?.tool.outputSchema);
+        if (own(message, 'id')) pending.set(key(message.id), { method: 'tools/call', level, name, epoch, closesBrowser, leaseId, inlineArtifact });
       } catch (e) {
         discovering.delete(key(message.id));
         if (cancelled.delete(key(message.id))) error(message, -32800, 'Request cancelled before dispatch');
@@ -608,6 +619,9 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
       if (typeof message.id === 'string' && message.id.startsWith(discoveryPrefix)) return;
       const request = pending.get(key(message.id));
       pending.delete(key(message.id)); cancelled.delete(key(message.id));
+      // A late reply after cancellation has no reservation to attest. Keep
+      // untracked RPC replies intact except for the wrapper's private key.
+      if (!request && ownsLocalBrowser && message.result?._meta) delete message.result._meta[BROWSER_LEASE_META];
       if (request?.closesBrowser && request.epoch !== undefined && request.epoch === browserEpoch && message.result && !message.result.isError) closeSeen = true;
       if (request?.epoch !== undefined) { settleBrowser(); armIdle(); }
       if (request && own(message, 'result')) {
@@ -630,7 +644,7 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
           const meta = { ...upstreamMeta };
           delete meta[BROWSER_LEASE_META];
           let presented = { ...result, ...(Object.keys(meta).length && { _meta: meta }) };
-          try { presented = presentMcpResult(presented, { root, tool: `${server}/${request.name}`, level: request.level }); }
+          try { presented = presentMcpResult(presented, { root, tool: `${server}/${request.name}`, level: request.level, inlineArtifact: request.inlineArtifact }); }
           catch { /* Preserve the original evidence if presentation or persistence fails. */ }
           // Presentation can replace the body, so attach internal provenance afterwards.
           if (request.leaseId) presented._meta = { ...presented._meta,

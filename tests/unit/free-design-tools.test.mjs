@@ -1621,7 +1621,7 @@ for (const [family, other, listing, listArgs] of [
     const dir = fixture(t), lock = path.join(dir, 'browser.lock');
     const script = path.join(root, 'tools/mcp/output-level-mcp.mjs');
     const mockBrowser = browserPeer.replace(
-      "['open', 'browser_close']", "['open', 'browser_close', 'browser_tabs', 'list_pages', 'release_browser']",
+      "['open', 'browser_close']", "['open', 'browser_close', 'browser_tabs', 'list_pages', 'release_browser', 'tool_call', 'hover', 'browser_hover']",
     ).replace("params.name + ' dispatched ' + ++calls",
       "params.name + ' dispatched ' + ++calls + (params.name === 'open' ? 'x'.repeat(32000) : '')");
     const peers = [];
@@ -1646,6 +1646,20 @@ for (const [family, other, listing, listArgs] of [
       arguments: {target: family === 'playwright-official' ? 'playwright' : 'devtools'}})
       .then(result => result.structuredContent);
     try {
+      const hidden = mode => mode === 'playwright-official' ? 'browser_hover' : 'hover';
+      const describe = mode => call('_tool_call', {tool: hidden(mode), describe: true}, mode);
+      assert.equal((await describe(family)).structuredContent.tool, hidden(family));
+      assert.equal((await status()).owner, null, 'describing a hidden tool claims no browser');
+      assert.equal((await call('_tool_call', {tool: hidden(family)})).isError, undefined);
+      const held = await status();
+      assert.equal(held.owner.family, family);
+      assert.equal(held.readiness, 'ready');
+      assert.equal((await describe(other)).structuredContent.tool, hidden(other));
+      assert.equal((await call('tool_call', {describe: true}, other)).isError, true, 'native name collision still needs admission');
+      assert.equal((await call('_tool_call', {tool: hidden(other), describe: false}, other)).isError, true);
+      assert.equal((await status()).ownerReceipt, held.ownerReceipt);
+      await call('_release_browser');
+      assert.equal((await status()).owner, null);
       const foreign = await openPeer(family);
       await foreign.listTools();
       assert.equal((await call(listing, listArgs)).isError, undefined);
