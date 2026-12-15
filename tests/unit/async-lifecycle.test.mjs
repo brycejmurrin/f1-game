@@ -322,7 +322,7 @@ test("failed QR decoder retries leave no scripts attached and can recover", asyn
     setInterval, clearInterval,
   });
   seedLog(context);
-  vm.runInContext(scanSource + ";globalThis.__scan=NetScan", context);
+  vm.runInContext(scanSource + ";globalThis.__scan=NetScan", context, { filename: absSrc("js/net/scan.js") });
   for (let i = 0; i < 32; i++) {
     const result = await context.__scan.create().start({}, () => {});
     assert.equal(result.error, "no_decoder");
