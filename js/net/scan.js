@@ -50,16 +50,20 @@ const NetScan = (function () {
       // no dataset, and a marker must never be the thing that stops onload from
       // being wired — that would break the load path it exists to protect.
       if (s.dataset) s.dataset.apexLazy = "1";
+      const fail = (message) => {
+        s.remove?.();   // repeated offline scans must not accumulate failed scripts in head
+        loading = null;
+        reject(new Error(message));
+      };
       s.onload = () => {
         if (typeof jsQR !== "undefined") { resolve(true); return; }
         // A syntactically valid response can still fail to register the global
         // (a corrupt cache entry, an HTML error page, or a policy-stripped
         // script). Do not memoise that rejection forever: a later attempt may
         // arrive after the cache/network has recovered.
-        loading = null;
-        reject(new Error("decoder loaded but did not register"));
+        fail("decoder loaded but did not register");
       };
-      s.onerror = () => { loading = null; reject(new Error("could not load the QR reader")); };
+      s.onerror = () => fail("could not load the QR reader");
       document.head.appendChild(s);
     });
     return loading;

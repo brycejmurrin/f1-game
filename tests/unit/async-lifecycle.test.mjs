@@ -302,6 +302,38 @@ test("a decoder that loads without registering is retried", async () => {
   assert.equal((await second).error, "no_decoder");
 });
 
+test("failed QR decoder retries leave no scripts attached and can recover", async () => {
+  const attached = new Set();
+  let loads = 0, cameraRequests = 0;
+  const context = vm.createContext({
+    navigator: { mediaDevices: { async getUserMedia() { cameraRequests++; throw new Error("no camera"); } } },
+    document: {
+      createElement() { return { remove() { attached.delete(this); } }; },
+      head: { appendChild(script) {
+        attached.add(script);
+        loads++;
+        queueMicrotask(() => {
+          if (loads === 33) context.jsQR = () => null;
+          if (loads % 2 === 0) script.onerror();
+          else script.onload();
+        });
+      } },
+    },
+    setInterval, clearInterval,
+  });
+  seedLog(context);
+  vm.runInContext(scanSource + ";globalThis.__scan=NetScan", context);
+  for (let i = 0; i < 32; i++) {
+    const result = await context.__scan.create().start({}, () => {});
+    assert.equal(result.error, "no_decoder");
+  }
+  assert.equal(loads, 32);
+  assert.equal(attached.size, 0);
+  assert.equal(cameraRequests, 0);
+  await context.__scan.create().start({}, () => {});
+  assert.equal(cameraRequests, 1);
+});
+
 test("an IndexedDB open that succeeds after timeout closes its orphan handle", async () => {
   let request;
   const timers = [];
