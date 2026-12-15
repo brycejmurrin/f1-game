@@ -2092,6 +2092,24 @@ test("offline model(id) uses a hinted pack's cached bytes and does not store a n
   assert.equal(await bare.model("box"), null);
   assert.equal(bareUrls.length, 2, "a miss with no hint is not stored as null");
 });
+
+test("offline loadModelsFor keeps a hinted pack model when the manifest cannot be fetched", async () => {
+  const md5 = "d".repeat(32);
+  const file = "models/box.bin";
+  const assets = assetLoader({
+    setTimeout, clearTimeout,
+    ...hintedPackStore("box", file, md5),
+    fetch(url) {
+      if (String(url).includes("manifest.json")) throw new Error("offline");
+      return Promise.resolve({ ok: true, arrayBuffer: async () => MODEL_V2() });
+    },
+  });
+  assert.equal(await assets.loadModelsFor('bakedModel("box")'), 1);
+  assert.equal(assets.modelSync("box").idx.length, 3);
+  assert.equal(await assets.modelsReady(1000, 'bakedModel("box")'), 1);
+  assert.equal(await assets.loadModelsFor('bakedModel("other")'), 0);
+  assert.equal(assets.modelSync("box").idx.length, 3, "the previous set stays while the next closure loads");
+});
 const packFetch = (gate) => async (url) => {
   if (/manifest\.json$/.test(url)) return { ok: true, json: async () => ({ models: { box: { file: "models/box.ax26" } } }) };
   if (gate) await gate;
