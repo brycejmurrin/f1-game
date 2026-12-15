@@ -18,3 +18,4 @@ contradicts the current code or AGENTS.md is stale: fix or delete it. Hosts: `np
 - [Bryce iPhone uses TLX WebGPU](bryce-iphone-tlx-webgpu.md) — plays THREE PATH: WEBGPU on iPhone and it works; measure that path first (D-013)
 - [Rules are agent-written drafts](rules-are-agent-written-drafts.md) — reconsider AGENTS.md/CLAUDE.md/memory; audit improvements in one PR (D-017)
 - [Bryce's settings profile](bryce-settings-profile.md) — tests/data/settings-live-export-2026-11-26.json is his CURRENT Home Screen app export (landscape at top level, live:"wide"; UI SIZE shipped, BUTTON 130; check appearanceShapes.live); the 11-25 export is retired (#7607)
+- [Bryce asks need links and paste](bryce-asks-need-links-and-paste.md) — ask via AskUserQuestion while he is active; a click gets the URL, a judgment URL + paste-ready recommendation, another session its link + fenced block
