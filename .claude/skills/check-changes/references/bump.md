@@ -19,10 +19,11 @@ consistent placeholder (`tests/unit/deploy-stamp.test.mjs`).
 | `tools/manifest.cjs` (new / moved / removed file, roster or edge) | `node tools/gen/gen-shell.mjs` |
 | a cross-lineage merge (shell blocks from both sides) | `node tools/gen/gen-shell.mjs` (regenerates the union shell) |
 | `sw.js` DEV rule / precache seed | `node tools/gen/gen-shell.mjs --check` + `npm run test:service-worker` |
+| a hand-bumped `sw.js` cache name or version constant (`CACHE_PREFIX`, a `*_CACHE` name) | revert it: the deploy stamps the build. A green floor does not clear it, since the floor treats a constant-only `sw.js` diff as version-only and narrows (`isVersionOnlySwJsDiff`); if it must stay, `npm run test:service-worker` and say why in the PR |
 
 ```sh
 node tools/gen/gen-shell.mjs --check     # every generated block byte-identical to the manifest
-node tools/ci/bump-cache.mjs            # repo check: every tag is ?v=dev, meta == version.json
+node tools/ci/bump-cache.mjs --check --json   # repo check: every tag is ?v=dev, meta == version.json
 ```
 
 `bump-cache.mjs --apply` without `--root` REFUSES (exit 2): a habitual

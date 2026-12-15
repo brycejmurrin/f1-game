@@ -37,6 +37,11 @@ export function normaliseSpec(name) {
 /** True when `file` names a Playwright spec. */
 export const isSpecFile = (file) => /\.spec\.js$/.test(file);
 
+/** Playwright puts logs and assertion messages in CDATA. Ignore their markup before scanning any tags. */
+export function withoutCdata(xml) {
+  return String(xml || "").replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, "");
+}
+
 /**
  * Every `<testcase>` in document order. A self-closing case is a pass; a block has children only on a failure,
  * error, skip or attached output. `name` and `classname` are entity-decoded; `spec` is the normalised classname
@@ -46,7 +51,7 @@ export const isSpecFile = (file) => /\.spec\.js$/.test(file);
  *   failed: boolean, skipped: boolean }>}
  */
 export function* testcases(xml) {
-  for (const m of String(xml || "").matchAll(/<testcase\b([^>]*?)(?:\/>|>([\s\S]*?)<\/testcase>)/g)) {
+  for (const m of withoutCdata(xml).matchAll(/<testcase\b([^>]*?)(?:\/>|>([\s\S]*?)<\/testcase>)/g)) {
     const attrs = m[1] || "", body = m[2] || "";
     const classname = attr(attrs, "classname");
     yield {
@@ -62,5 +67,5 @@ export function* testcases(xml) {
 
 /** Number of `<testcase>` elements: a junit with none ran no test body. */
 export function testcaseCount(xml) {
-  return (String(xml || "").match(/<testcase\b/g) || []).length;
+  return (withoutCdata(xml).match(/<testcase\b/g) || []).length;
 }

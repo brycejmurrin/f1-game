@@ -22,7 +22,10 @@ reviewer it spawns is agent `pr-reviewer`, a different job.
 
 - **Candidates:** open DRAFT PRs whose head's draft CI is green and that `scratch/reviewer/state.json` (`{"<pr>":
   "<head sha>"}`) has not reviewed at that head, plus each `REVIEW #<n>` the orchestrator sends. At most 4 a cycle,
-  oldest green first.
+  oldest green first. **Derived from the board every cycle** (§HOW 1), never from a carried list (#12309: #12239, a
+  green draft whose owner was archived, was missing from shepherd 10's adopt list): every green draft on it counts,
+  `ownerlessDraft` rows (owner archived, failed or disconnected) included, and such a row is adopt-eligible at once
+  (its owner reads `gone`: no liveness wait).
 - **Same-head review (#10558):** a body whose Hand-off holds `review: REVIEW <sha7> blockers=0 nits=M agents=K` on the
   current head sha (the owner's `ship-pr --review`, read by `reviewCovers` in `tools/ci/ship-pr.mjs`) is shipped
   without a second subagent review: skip §HOW 2, still run §HOW 3. Another sha, a blocker or no line: review it.
@@ -33,8 +36,11 @@ reviewer it spawns is agent `pr-reviewer`, a different job.
   `live`, `gone`, or `session` (a `cloud:` owner that failed the other tests and whose status was not read: call
   `get_session` on it, then ask again with its status).
 - **Ship rules.** Ready-gate exit 0 and no blocker-candidate finding:
-  - a live owner on any host: ONE `REVIEW <sha7>` PR comment with the findings, `SHIP #<n>` and the footer; no adopt,
-    no act (a `cloud:` owner also gets it by message).
+  - a live owner on any host: ONE `REVIEW <sha7>` PR comment with the findings, `SHIP #<n>` and the footer (a `cloud:`
+    owner also gets it by message), and no adopt yet. **Quiet 30 min (D-079, Bryce 2026-12-15 ~08:15Z "Yes, quiet 30
+    min"):** if the owner then stays silent for 30 min after that message (no push, comment or message from it), the
+    next cycle may adopt and ship as for a gone owner. Re-read the owner and the head right before the adopt: any
+    owner activity, or a moved head, restarts the wait or stands down. Read the `REVIEW` comment's time back from the PR.
   - a gone owner on any host: adopt by the user-directed transfer
     ([steward lease.md](../../steward/references/lease.md) "When to adopt"; Bryce 07:21Z), ship, and send the owner
     its findings when it can still be messaged.
@@ -63,14 +69,19 @@ To the session `node tools/ci/brief.mjs send orchestrator` resolves; nothing on 
 | ownerless with a blocker, red or conflict; shipped with no sentinel (§HOW 4) | `SHEPHERD-BLOCK #<n> <sha7>: <one line>` |
 | a label it may not add | `NEEDS config-ok\|ratchet-raise #<n> <sha7>` |
 | a classifier or hook denial | the denial, verbatim (never re-word and retry) |
-| STOP AT (`start+160k`, [rotation.md](../../dispatcher/references/rotation.md)) | `SHEPHERD rotate` and the path of `scratch/reviewer/state.json` |
+| STOP AT (`start+160k`, [rotation.md](../../dispatcher/references/rotation.md)) | `SHEPHERD rotate` and the path of `scratch/reviewer/state.json` (no PR list: the successor reads the board) |
 
 ## HOW
 
-1. **Each cycle**, save every page of `list_sessions {mine:true, limit:100}` and run `node tools/ci/pr-board.mjs --json --sessions <each page> > scratch/reviewer/board.json`; `node tools/ci/shepherd-state.mjs candidates --board scratch/reviewer/board.json` lists the candidates per §Rules, skipping heads in `scratch/reviewer/state.json`.
-2. **Review** (unless §Rules Same-head review covers the head) with one subagent per PR, in parallel: agent `pr-reviewer` on a diff touching `js/`, `css/`, `index.html` or `sw.js`; otherwise agent `finding-verifier` on the PR body's claims (Plan ticks, Done-when evidence).
-3. **Gate** read-only: `node tools/ci/shepherd-state.mjs gate <n>` (one row: `ready-gate.mjs --pr <n>`, `merge-gate.mjs --pr <n> --trusted` and the same-head review check).
-4. **Decide** per §Rules Ship rules. Before an adoption, re-read the owner (Owner liveness): live → `REVIEW` comment only. To ship: adopt with `node tools/ci/gh-body.mjs --adopt --pr <n> --owner cloud:<your session id>` (it writes the lease and the `adopts PR` comment; no hand-written comment), re-read the head (moved → stand down, report it; again right before any push), tick the Plan's **now:** with the draft-run evidence, then `node tools/ci/ship-pr.mjs --pr <n> --apply --unsubscribed --handoff` (it flips ready and adds `land`; skill `steward` §Land 2), post `REVIEW <sha7>` with the findings and the footer, and send the lines `ship-pr` prints (`UNOWNED` to the orchestrator, `WATCH` to the sentinel). When `brief.mjs send sentinel` prints `= brief no-sentinel`, skip the re-subscribe that `ship-pr`'s WATCH line names (§Rules Never): send `SHEPHERD-BLOCK #<n> <sha7>: shipped, no sentinel` instead, so the orchestrator launches one (`SENTINEL-NONE`) and sends it the `WATCH`.
+The cycle never blocks on a slow tool (AGENTS.md rule 4): `pr-board.mjs` and each `shepherd-state.mjs gate` (it runs
+`ready-gate` and `merge-gate`) are ONE `run_in_background` Bash call each, logging to `artifacts/logs/shepherd-<step>.log`
+(`shepherd-gate-<n>.log` per PR); the reviewers are background subagents. Start what is independent together, answer
+messages while they run, and act on each result when its completion notification arrives; never sleep or poll for one.
+
+1. **Each cycle**, save every page of `list_sessions {mine:true, limit:100}` and run `node tools/ci/pr-board.mjs --json --sessions <each page> > scratch/reviewer/board.json` in the background; `node tools/ci/shepherd-state.mjs candidates --board scratch/reviewer/board.json` lists the candidates per §Rules, skipping heads in `scratch/reviewer/state.json`.
+2. **Review** (unless §Rules Same-head review covers the head) with one subagent per PR, in parallel, each launched with `run_in_background: true` in one message: agent `pr-reviewer` on a diff touching `js/`, `css/`, `index.html` or `sw.js`; otherwise agent `finding-verifier` on the PR body's claims (Plan ticks, Done-when evidence). Start step 3's gates for the same PRs at once; do not wait on a review to start them.
+3. **Gate** read-only, in the background beside step 2: `node tools/ci/shepherd-state.mjs gate <n>` (one row: `ready-gate.mjs --pr <n>`, `merge-gate.mjs --pr <n> --trusted` and the same-head review check).
+4. **Decide** per §Rules Ship rules, per PR as soon as both its review and its gate have come back (a PR whose gate refuses needs no review result to report). Before an adoption, re-read the owner (Owner liveness): live → `REVIEW` comment only, then adopt once the owner has been quiet 30 min after it (§Rules Ship rules, D-079). To ship: adopt with `node tools/ci/gh-body.mjs --adopt --pr <n> --owner cloud:<your session id>` (it writes the lease and the `adopts PR` comment; no hand-written comment), re-read the head (moved → stand down, report it; again right before any push), tick the Plan's **now:** with the draft-run evidence, then `node tools/ci/ship-pr.mjs --pr <n> --apply --unsubscribed --handoff` (it flips ready and adds `land`; skill `steward` §Land 2), post `REVIEW <sha7>` with the findings and the footer, and send the lines `ship-pr` prints (`UNOWNED` to the orchestrator, `WATCH` to the sentinel). When `brief.mjs send sentinel` prints `= brief no-sentinel`, skip the re-subscribe that `ship-pr`'s WATCH line names (§Rules Never): send `SHEPHERD-BLOCK #<n> <sha7>: shipped, no sentinel` instead, so the orchestrator launches one (`SENTINEL-NONE`) and sends it the `WATCH`.
 5. Record each reviewed head with `node tools/ci/shepherd-state.mjs record <n> <sha>` (it writes
    `scratch/reviewer/state.json`, absent in a fresh checkout); send the cycle line when something happened.
 6. **Cadence:** end each cycle by arming ONE `send_later` of 10 min (`SHEPHERD cycle`); at the first cycle also create one hourly backstop routine bound to this session (`create_trigger`, initiation `human_request`, prompt `SHEPHERD cycle`), which survives a lost chain. `child-health` reads either as pending. Never sleep or poll.
@@ -95,8 +106,8 @@ notifications). Render it, never hand-paste it: save the spec below as `scratch/
 `pr-reviewer` review brief is a different, count-first role) its own line (`SHEPHERD_LINE`: load skill `fleet`, then
 this page), neither the survey line nor `SHIP:`, and no count-first step (its subagents count). The model is
 inherited on purpose: it judges ship vs blocker on other sessions' PRs; its subagents run sonnet. Rotation: at STOP AT
-send `SHEPHERD rotate`; the orchestrator launches the next slug (`pr-shepherd-<k>`) with the saved state, and the
-predecessor's chain is cancelled (it deletes its own `send_later`, then stops).
+send `SHEPHERD rotate`; the orchestrator launches the next slug (`pr-shepherd-<k>`) with the saved state and no
+candidate or adopt list (its first §HOW 1 cycle reads the board, #12309), and the predecessor's chain is cancelled (it deletes its own `send_later`, then stops).
 
 ```json
 {

@@ -55,9 +55,35 @@ export const ONLY = ["tools", "errors", "chat", "turns"];
 // Raw JSON (a page or a bare `{data:[…]}`) parses too. Returns { events, hasMore, firstId, lastId }.
 // A page the harness saved as JSON (#8055 S7) is the MCP result itself: `[{type:"text",text:…}]` or
 // `{content:[…]}` (or `{result:{content:[…]}}`), the page text JSON-escaped inside; unwrap it and read that text.
+/** `s` with every raw control character (U+0000–U+001F) INSIDE a JSON string literal written as its `\u00XX`
+ *  escape; structural whitespace between tokens is left alone. A saved page can carry one raw (a terminal bell in a
+ *  tool result: "Bad control character in string literal", #12276's page, retro #11889 R14). Pure. */
+export function escapeControlChars(s) {
+  const out = [];
+  let from = 0, inStr = false, esc = false;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (!inStr) { if (c === 34) inStr = true; continue; }
+    if (esc) esc = false;
+    else if (c === 92) esc = true;
+    else if (c === 34) inStr = false;
+    if (c < 0x20) { out.push(s.slice(from, i), `\\u${c.toString(16).padStart(4, "0")}`); from = i + 1; }
+  }
+  out.push(s.slice(from));
+  return out.join("");
+}
+
+/** JSON.parse that tolerates raw control characters inside strings (escapeControlChars); other errors throw. */
+export function parseJson(text) {
+  try { return JSON.parse(text); } catch (e) {
+    if (!/control character/i.test(String(e?.message))) throw e;
+    return JSON.parse(escapeControlChars(text));
+  }
+}
+
 export function extractPage(text) {
   let whole = null;
-  try { whole = JSON.parse(text.trim()); } catch { /* an envelope around the JSON: sliced below */ }
+  try { whole = parseJson(text.trim()); } catch { /* an envelope around the JSON: sliced below */ }
   const blocks = Array.isArray(whole) ? whole : whole?.content || whole?.result?.content;
   if (Array.isArray(blocks) && !whole?.data && !whole?.ccr) {
     const inner = blocks.map((b) => (typeof b === "string" ? b : b?.type === "text" ? b.text : "")).join("\n");
@@ -67,7 +93,7 @@ export function extractPage(text) {
   if (!obj) {
     const start = text.indexOf('{"ccr"') >= 0 ? text.indexOf('{"ccr"') : text.indexOf("{");
     if (start < 0) throw new Error("no JSON object in page");
-    obj = JSON.parse(text.slice(start, text.lastIndexOf("}") + 1));
+    obj = parseJson(text.slice(start, text.lastIndexOf("}") + 1));
   }
   if (obj.ccr) obj = obj.ccr;
   if (!Array.isArray(obj.data)) throw new Error(`page has no data[] array (top-level keys: ${Object.keys(obj).slice(0, 8).join(", ") || "none"})`);
@@ -606,7 +632,7 @@ export function olderPage(a, b) {
 // A local Claude Code transcript (JSONL, one entry per line) → the event shape list_events pages carry.
 export function eventsFromJsonl(text) {
   return text.split("\n").filter(Boolean).flatMap((l) => {
-    try { const d = JSON.parse(l); return d.type ? [{ created_at: d.timestamp, [d.type]: d }] : []; } catch { return []; }
+    try { const d = parseJson(l); return d.type ? [{ created_at: d.timestamp, [d.type]: d }] : []; } catch { return []; }
   });
 }
 
@@ -675,7 +701,7 @@ function main() {
   }
   if (opts.sessionJson || opts.created) {
     let s;
-    if (opts.sessionJson) { const t = fs.readFileSync(path.resolve(opts.sessionJson), "utf8"); s = JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1)); }
+    if (opts.sessionJson) { const t = fs.readFileSync(path.resolve(opts.sessionJson), "utf8"); s = parseJson(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1)); }
     else s = { created_at: opts.created, updated_at: opts.updated, ...(opts.cost != null ? { usage: { cost_usd: opts.cost } } : {}) };
     const a = attribution(events, s, opts.sessionJson ? opts.session || "" : "");
     if (!a.ok) { console.log(`= transcript MISATTRIBUTED: ${a.why.join("; ")} — list_events returned another session's events (X3); do not report on them`); process.exit(3); }

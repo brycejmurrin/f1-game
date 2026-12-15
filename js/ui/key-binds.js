@@ -80,6 +80,7 @@ function create(G) {
   // edits (list/set/get/load/resetAll/isDefault/label); `dev.keys` is true for
   // the keyboard, whose capture is a keydown, and false for the pad, whose
   // capture is Input.padCapture.
+  const controllerChanged = "Controller changed or disconnected. Try again with the controller connected.";
   function section(dev) {
     const { host, note, reset: resetBtn, help, section: wrap } = dev;
     if (!host) return null;
@@ -174,6 +175,14 @@ function create(G) {
       if (dev.keys) accept(InputBindings.tv.on ? InputBindings.tv.remoteCode(e) : e.code);   // as play maps remote keys
     }
     function unbind() {
+      // A polling-only loss leaves the chip armed. As with RESET, wait for
+      // the physical pad to match the saved profile before changing it.
+      const profile = !dev.keys && Input.controllerProfile?.();
+      if (profile && profile.id !== calibrationDevice()?.id?.slice(0, 120)) {
+        disarm(true);
+        setNote(controllerChanged);
+        return;
+      }
       const { id, slot } = armed;
       const focus = { id, slot };
       const row = dev.list().find((a) => a.id === id);
@@ -336,7 +345,7 @@ function create(G) {
       disarm(true);
       if (dev.resetAll() === false) {
         render();
-        setNote("Controller changed or disconnected. Try again with the controller connected.");
+        setNote(controllerChanged);
         return;
       }
       save(); tick(); render(); setNote(dev.resetNote);
@@ -363,6 +372,15 @@ function create(G) {
     const padOff = pad ? pad.hidden() : true;
     hint.hidden = Dom.isDesktop() || !(keysOff && padOff);
   }
+  function helpGroups(keyboard) {
+    return [
+      ["Steer", keyboard ? ["left", "right"] : "left stick / D‑pad"],
+      ["Gas", ["throttle"], gasTail], ["Brake", ["brake"], keyboard ? "" : "(triggers are analog)"],
+      ["Boost", ["boost"], keyboard ? "tap to toggle" : "toggle"], ["Overtake", ["overtake"]], ["Active aero", ["aero"]],
+      ["Camera", ["camera"], "cycles"], ["Shift up", ["shiftUp"]], ["Shift down", ["shiftDown"], keyboard ? "when GEARS: MANUAL" : ""],
+      ["Look back", ["lookBack"], lookTail], ["Recover", ["recover"]], ["Radio check", ["radio"], "gaps from the engineer"], ["Mirror", ["mirror"], "on / off"], ["Pause", ["pause"]],
+    ];
+  }
   keys = section({
     keys: true, noun: "key", key: "keys",
     section: $("pm-keys-section"), host: $("pm-keys"), note: $("pm-keys-note"), reset: $("pm-keys-reset"), help: $("htp-keys"),
@@ -374,12 +392,7 @@ function create(G) {
     show: () => Dom.isDesktop() || Input.keyboardSeen() || !Input.keysAreDefault(),
     idle: "Tap a key slot, then press the key you want. Esc cancels, CLEAR or Backspace empties the slot. A key already used by another action moves here.",
     armedNote: "Press a key… (Esc cancels, CLEAR or Backspace clears)", resetNote: "Keys reset to the defaults.",
-    groups: [
-      ["Steer", ["left", "right"]], ["Gas", ["throttle"], gasTail], ["Brake", ["brake"]],
-      ["Boost", ["boost"], "tap to toggle"], ["Overtake", ["overtake"]], ["Active aero", ["aero"]],
-      ["Camera", ["camera"], "cycles"], ["Shift up", ["shiftUp"]], ["Shift down", ["shiftDown"], "when GEARS: MANUAL"],
-      ["Look back", ["lookBack"], lookTail], ["Recover", ["recover"]], ["Radio check", ["radio"], "gaps from the engineer"], ["Mirror", ["mirror"], "on / off"], ["Pause", ["pause"]],
-    ],
+    groups: helpGroups(true),
   });
   // RESET clears the selected device's buttons, axes and saved stick centre.
   const controllerIsDefault = () => Input.padsAreDefault()
@@ -414,12 +427,7 @@ function create(G) {
     show: () => Input.padPresent() || Dom.isDesktop() || !controllerIsDefault(),
     idle: "Tap a slot, then press a button on the controller. Esc cancels, CLEAR empties the slot. The stick and D‑pad steer.",
     clearNote: "CLEAR is selected — A empties the slot, B cancels.", armedNote: "Press a controller button… (D‑pad ◀ ▶ selects CLEAR, B cancels)", resetNote: "Controller reset to the defaults.",
-    groups: [
-      ["Steer", "left stick / D‑pad"], ["Gas", ["throttle"], gasTail], ["Brake", ["brake"], "(triggers are analog)"],
-      ["Boost", ["boost"], "toggle"], ["Overtake", ["overtake"]], ["Active aero", ["aero"]],
-      ["Camera", ["camera"], "cycles"], ["Shift up", ["shiftUp"]], ["Shift down", ["shiftDown"]],
-      ["Look back", ["lookBack"], lookTail], ["Recover", ["recover"]], ["Radio check", ["radio"], "gaps from the engineer"], ["Mirror", ["mirror"], "on / off"], ["Pause", ["pause"]],
-    ],
+    groups: helpGroups(false),
   });
   // A pad that appears mid-session (gamepadconnected fires on its first press)
   // reveals the section and may rename the chips (a PlayStation pad).

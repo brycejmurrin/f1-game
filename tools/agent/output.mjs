@@ -81,6 +81,12 @@ export function summarizeOutput(value, { level = 'compact' } = {}) {
   const diagnostic = level === 'diagnostic';
   const budget = { remaining: diagnostic ? 18000 : 6000, nodes: diagnostic ? 500 : 180 };
   const seen = new WeakSet();
+  function signalSeverity(value) {
+    if (value == null) return 0;
+    const signal = String(value).slice(0, 60);
+    return /fail|error|fatal|critical|^high$/i.test(signal) ? 3 : /warn|medium/i.test(signal) ? 2 :
+      /unknown|unresolved|invalid|pending|not.?run/i.test(signal) ? 1 : 0;
+  }
   function visit(v, depth = 0, key = '', pointer = '') {
     if (budget.nodes-- <= 0) return { omitted: true, reason: 'summary node budget' };
     if (v === null || typeof v === 'boolean' || typeof v === 'number') return v;
@@ -119,10 +125,15 @@ export function summarizeOutput(value, { level = 'compact' } = {}) {
         const groups = [[], [], [], []], statusCounts = {};
         let warningFieldCount = 0, issueFieldCount = 0;
         for (const [index, item] of v.entries()) {
-          const status = String(item && typeof item === 'object' ? item.status ?? item.verdict ?? item.severity ?? item.level ?? (item.ok === false || item.pass === false || item.success === false ? 'failed' : item.valid === false ? 'invalid' : item.error ? 'error' : 'unspecified') : 'unspecified').slice(0, 60);
+          const row = item && typeof item === 'object' ? item : {};
+          const failed = row.ok === false || row.pass === false || row.success === false;
+          const status = String(row.status ?? row.verdict ?? row.severity ?? row.level ??
+            (failed ? 'failed' : row.valid === false ? 'invalid' : row.error ? 'error' : 'unspecified')).slice(0, 60);
           const label = Object.hasOwn(statusCounts, status) || Object.keys(statusCounts).length < 16 ? status : 'other';
           statusCounts[label] = (statusCounts[label] || 0) + 1;
-          const statusSeverity = /fail|error|fatal|critical|^high$/i.test(status) ? 3 : /warn|medium/i.test(status) ? 2 : /unknown|unresolved|invalid|pending|not.?run/i.test(status) ? 1 : 0;
+          // A completed job can still carry a failing verdict. Keep the primary label for counts only.
+          const statusSeverity = Math.max(failed || row.error ? 3 : row.valid === false ? 1 : 0,
+            signalSeverity(row.status), signalSeverity(row.verdict), signalSeverity(row.severity), signalSeverity(row.level));
           const warning = !!hasWarning(item), issue = !!hasIssue(item);
           if (warning) warningFieldCount++;
           if (issue) issueFieldCount++;
@@ -165,19 +176,22 @@ export const NATIVE_MAX = 8192;
 function previewMcpResult(result, level) {
   const body = result.structuredContent;
   const cursorPage = Number.isSafeInteger(body?.page?.rows) && Array.isArray(body.items) && Object.hasOwn(body, 'nextCursor');
-  const offsetPage = Array.isArray(body?.rows) && Number.isSafeInteger(body.offset) && Object.hasOwn(body, 'nextOffset');
-  if (!cursorPage && !offsetPage) {
+  const offsetPage = Number.isSafeInteger(body?.offset) && Object.hasOwn(body, 'nextOffset');
+  const jobPage = offsetPage && Array.isArray(body.jobs) && Object.hasOwn(body, 'nextCursor');
+  if (!cursorPage && !jobPage && !(offsetPage && Array.isArray(body.rows))) {
     return { summary: summarizeOutput(result, { level }) };
   }
   // The producer's continuation advances over the entire retained page.
   const { nextCursor, lastCommentId, nextOffset, ...preview } = body;
+  if (jobPage) delete preview.hint; // apex_job_status tells callers to advance with either continuation.
+  const key = cursorPage ? 'items' : jobPage ? 'jobs' : 'rows';
   const summary = summarizeOutput({ structuredContent: preview }, { level });
-  const items = summary.structuredContent?.[cursorPage ? 'items' : 'rows'];
+  const items = summary.structuredContent?.[key];
   const previewRows = Array.isArray(items) ? items.at(-1)?.displayedItems ?? items.length : 0;
-  return { summary, page: { rows: cursorPage ? body.page.rows : body.rows.length, previewRows, requiresReplay: true } };
+  return { summary, page: { rows: cursorPage ? body.page.rows : body[key].length, previewRows, requiresReplay: true } };
 }
 
-export function presentMcpResult(result, { root = process.cwd(), tool = 'mcp', level = 'compact' } = {}) {
+export function presentMcpResult(result, { root = process.cwd(), tool = 'mcp', level = 'compact', inlineArtifact = true } = {}) {
   level = validateOutputLevel(level);
   let artifact;
   try { artifact = saveOutputArtifact(result, { root, tool, kind: 'mcp' }); }
@@ -211,7 +225,8 @@ export function presentMcpResult(result, { root = process.cwd(), tool = 'mcp', l
   const nativeSize = (result.content || []).reduce((n, block) => n + (block.type === 'text' ? String(block.text).length : JSON.stringify(block).length), 0);
   const keepNative = !Object.hasOwn(result._meta ?? {}, 'apex/agent-output') && !result.content?.some(block => ['image', 'audio', 'resource'].includes(block.type)) && (nativeSize <= NATIVE_MAX || nativeSize <= JSON.stringify(wrapped).length * 1.5);
   if (keepNative) {
-    // Compact callers use output_read on artifact.path; add the presentation receipt only when the tool did not supply one.
+    // A constrained native body can use the same receipt via _meta without changing its schema.
+    if (!inlineArtifact) return native;
     if (result.structuredContent !== undefined && result.structuredContent !== null && typeof result.structuredContent === 'object' && !Array.isArray(result.structuredContent)) {
       const structuredContent = Object.hasOwn(result.structuredContent, 'artifact')
         ? result.structuredContent

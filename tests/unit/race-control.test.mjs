@@ -1413,6 +1413,38 @@ test("default settings ship DEBRIS off, so the stopped-car source must not depen
   assert.equal(D.get("debris"), "0");
 });
 
+test("StoppedCars: a career driver sharing a rival's number has an independent grid and stop timer", () => {
+  const scan = stoppedCars().create(), track = { total: 3000 };
+  const cars = [runner(44, 2940), runner(44, 2950)];
+  for (const c of cars) c.speed = 0;
+  const tick = seconds => {
+    let picture = null;
+    for (let i = 0; i < seconds * 4; i++) picture = scan.picture(cars, track, 0.25);
+    return picture;
+  };
+  assert.equal(tick(4), null, "neither car left its grid slot");
+  cars[0].s = 1500;
+  assert.equal(tick(2), null, "the stationary rival contributes no dwell time");
+  cars.reverse();
+  const yellow = tick(1);
+  assert.equal(yellow.n, 1);
+  assert.equal(yellow.sector, 1);
+  assert.equal(tick(11).level, 1);
+  assert.equal(tick(1).level, 2);
+  cars[1].speed = 20;
+  assert.equal(tick(1), null, "the other car never moved");
+});
+
+test("StoppedCars: fresh snapshots with duplicate numbers keep separate timers by seat", () => {
+  const scan = stoppedCars().create(), track = { total: 3000 };
+  const snapshot = s => [s, 2500].map((at, i) => ({ ...runner(44, at), speed: 0, driverId: "custom:" + i }));
+  scan.picture(snapshot(100), track, 0);
+  assert.equal(scan.picture(snapshot(105), track, 2), null);
+  const yellow = scan.picture(snapshot(105).reverse(), track, 1);
+  assert.equal(yellow.n, 1);
+  assert.equal(yellow.sector, 0);
+});
+
 test("StoppedCars: creeping across s=0 is not a move; a real 3 m move is (#10720 R4)", () => {
   const track = { total: 3000, def: { sectors: [0.3, 0.7] } };
   // 4 s at speed 0; s moves from s0 to s1 after the first frame. Returns the last non-null picture.
@@ -2108,4 +2140,68 @@ test("#10866 G022: a storm easing under a RED flag owes no SC-in cue when RED dr
   assert.equal(r.rc.level, 0, "the restart brings the race back to GREEN");
   r.adv(3);
   assert.equal(stormIns(r.notes), 0, "no STORM EASING — SAFETY CAR IN THIS LAP under GREEN");
+});
+
+test("a penalty runs inside the post-finish wait without truncating corrected time", () => {
+  const { finishDelay } = load(), POST_FINISH_CAP = 75;
+  for (const net of [false, true]) {
+    for (const penalty of [10, POST_FINISH_CAP + 5]) {
+      const post = { solo: !net, net, since: -1 };
+      const cars = [{ human: true, finished: true, finishT: 100, penalty }, { _nHuman: net }];
+      const delay = t => finishDelay(cars, t, 3, 0, post);
+      assert.equal(delay(100), 0);
+      assert.equal(post[net ? "first" : "since"], 100);
+      const end = 100 + Math.max(POST_FINISH_CAP, penalty);
+      assert.equal(delay(end - 0.01), 0);
+      assert.equal(delay(end), 0.1);
+    }
+  }
+});
+
+// #12246 (#11255 A5 decision A): practice keeps its cautions but tops out at VSC.
+// G.practice is the truth (G.session stays "race"); twelve settled hazards is an
+// SC in a race (SC_MIN 10, under RED_MIN 16).
+test("#12246: a practice session caps an SC-worthy picture at VSC; a race still reaches SC", () => {
+  const sc = () => ({ active: () => true, hazards: () => hazards(12, 2) });
+  const fp = load(sc()).create(makeCtx({ session: "race", timeTrial: false, practice: true }));
+  run(fp, 2);
+  assert.equal(fp.info().level, 2, "practice holds the VSC");
+  assert.equal(fp.info().cause, "VSC");
+  const race = load(sc()).create(makeCtx({ session: "race", timeTrial: false, practice: false }));
+  run(race, 2);
+  assert.equal(race.info().level, 3, "the same picture in a race is a safety car");
+  // RED is kept in practice (a blocked track still stops the session).
+  const red = load({ active: () => true, hazards: () => hazards(20, 2) }).create(makeCtx({ session: "race", practice: true }));
+  run(red, 1);
+  assert.equal(red.info().level, 4, "practice still flies a red flag");
+  // A networked practice swaps RED for SC, then the cap holds it at VSC.
+  const net = load({ active: () => true, hazards: () => hazards(20, 2) }).create(makeCtx({
+    session: "race", practice: true,
+    netPlay: { active: () => true, ownsRaceControl: () => true, reportCaution() {} },
+  }));
+  run(net, 1);
+  assert.equal(net.info().level, 2, "networked practice: RED→SC is capped at VSC");
+  // Quali and TT reset unchanged, practice flag or not.
+  for (const over of [{ session: "quali", practice: true }, { timeTrial: true, practice: true }]) {
+    const rc = load(sc()).create(makeCtx(over));
+    run(rc, 2);
+    assert.equal(rc.info().level, 0, JSON.stringify(over));
+  }
+});
+
+test("#12246: a storm in practice holds a VSC, not an SC, and releases it when the storm eases", () => {
+  const fp = stormHazardRace(0);
+  fp.G.practice = true;
+  fp.adv(1);
+  assert.equal(fp.rc.level, 2, "storm in practice: VSC");
+  assert.ok(fp.notes.includes("STORM — VIRTUAL SAFETY CAR"), JSON.stringify(fp.notes));
+  assert.ok(!fp.notes.some((m) => /SAFETY CAR DEPLOYED|BEHIND THE SAFETY CAR/.test(m)), "no SC announce in practice");
+  fp.G.raceWeather = "dry";
+  fp.adv(2);
+  assert.equal(fp.rc.level, 0, "the VSC comes in once the storm eases");
+  assert.ok(fp.notes.includes("VSC ENDING"), "the VSC end cue, not the SC-in cue");
+  assert.equal(stormIns(fp.notes), 0, "no SAFETY CAR IN THIS LAP cue for a VSC hold");
+  const race = stormHazardRace(0);
+  race.adv(1);
+  assert.equal(race.rc.level, 3, "the same storm in a race is a safety car");
 });

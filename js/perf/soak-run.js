@@ -58,9 +58,12 @@ const SoakRun = (function () {
   }
 
   // Wet family (atmosphere wxWet): wet / rain / storm. Everything else is dry grip.
-  function envelope(G) {
+  function wetGrip(G) {
     const w = G && G.raceWeather;
-    if (w === "wet" || w === "rain" || w === "storm") return { aLat: A_LAT_WET, aBrake: A_BRAKE_WET };
+    return w === "wet" || w === "rain" || w === "storm";
+  }
+  function envelope(G) {
+    if (wetGrip(G)) return { aLat: A_LAT_WET, aBrake: A_BRAKE_WET };
     return { aLat: A_LAT_DRY, aBrake: A_BRAKE_DRY };
   }
 
@@ -71,7 +74,9 @@ const SoakRun = (function () {
     const p = probe(G);
     if (!p) return null;
     const T = G.track, P = G.player;
-    const { aLat, aBrake } = envelope(G);
+    const narrow = st.autopilot && p.hw < 7;
+    // Where a small line error reaches the kerb, reserve grip for stronger steering corrections.
+    const { aLat, aBrake } = narrow ? { aLat: A_LAT_WET, aBrake: A_BRAKE_WET } : envelope(G);
     let kSteer = p.k;
     const steerLook = Math.max(9, p.speed * 0.4);
     let vT = Math.abs(p.k) > 1e-4 ? Math.sqrt(aLat / Math.abs(p.k)) : VMAX;
@@ -84,12 +89,35 @@ const SoakRun = (function () {
       if (vAllow < vT) vT = vAllow;
     }
     vT = Math.max(11, Math.min(VMAX, vT));
+    // On a narrow road follow the queue. Keep 9 m plus reaction distance before braking to its speed.
+    let passOffset = 0, nearest = 30;
+    if (narrow && G.cars) {
+      const wet = wetGrip(G);
+      for (const car of G.cars) {
+        if (car === P || car.retired || car.finished) continue;
+        if (G.pits?.outsideQueue ? G.pits.outsideQueue(car) : car.pitState === "box" || car.pitState === "lane") continue;
+        const gap = G.wrapS(car.s - p.s + T.total);
+        // Allow a faster car on a distinct wet line 1.3 s to pass. Hold space through overlap.
+        const separation = gap < 6 ? gap : T.total - gap;
+        const closing = car.speed - p.speed;
+        if (wet && Math.abs(car.x) > 1 && closing > 4 && separation < nearest &&
+            (gap < 6 || separation < 1.3 * closing)) {
+          passOffset = -Math.sign(car.x) * Math.min(2.5, p.hw * 0.5);
+          nearest = separation;
+        }
+        if (gap > 0 && gap < 100) {
+          const room = gap - 9 - p.speed * 0.45;
+          vT = Math.min(vT, Math.sqrt(Math.max(0, car.speed * car.speed + 2 * aBrake * room)));
+        }
+      }
+    }
     if (aim && aim.vMax != null) vT = Math.max(0, Math.min(vT, aim.vMax));
     st.hold = Math.min(vT, st.hold + 30 * dt); vT = st.hold;   // ease the target up from a standstill
     const L = Math.max(8, Math.min(38, p.speed * 0.6));
-    const latTarget = kSteer * L * L * 0.5 + (aim && aim.x != null ? aim.x : 0);
-    let steer = M4.clamp(KP * (Math.atan2(latTarget - p.x, L) - p.angle), -1, 1);
-    if (aim && aim.hold) {   // the lane is off the ribbon's hw and the stop IS a stall: neither rule below applies
+    const latTarget = kSteer * L * L * 0.5 + (aim && aim.x != null ? aim.x : passOffset);
+    let steer = M4.clamp((st.autopilot ? 4.2 : KP) * (Math.atan2(latTarget - p.x, L) - p.angle), -1, 1);
+    // Waiting in the queue or pit lane is intentional. Suppress the stall throttle and avoid reverse.
+    if (vT === 0 || (aim && aim.hold)) {
       st.stalled = 0; st.lastS = p.s;
       return { steer, throttle: p.speed < vT, brake: p.speed > vT * 1.04 && p.speed > 0.2 };
     }

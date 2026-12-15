@@ -85,12 +85,18 @@ const HudLayout = (function () {
   const PORTRAIT_OTHER = { speed: { x: -20, y: -13.4, s: 100 }, energy: { x: -29, y: -33.4, s: 101.53846153846153 },
     ot: { x: -29, y: -35.8, s: 100 }, aero: { x: -29, y: -41, s: 100 } };
   const RETIRED_PORTRAIT = { energy: { x: 0, y: -33.4, s: 101.53846153846153 }, ot: { x: 0, y: -35.8, s: 100 }, aero: { x: 0, y: -41, s: 100 } };
-  const PHONE_PORTRAIT = { helmet: PHONE_STANDARD.helmet, other: Object.assign({}, PHONE_STANDARD.other, PORTRAIT_OTHER) };
+  // Portrait helmet (#11192, probe at 393×852 on bryce-393x852): the landscape x -73.9 put LIMITS on the minimap's
+  // top-right corner (67.8,129.5 → 94.8,141.3 over map 2.7,135.5 → 88.5,221.3). Same row, right of the mirror
+  // (ends x 234) and above TYRES / SECTORS (top y 163): about 273 → 300. The other helmet pieces cleared.
+  const PORTRAIT_HELMET = { limits: { x: -21.68, y: -9.446883262265425, s: 60 } };
+  const PHONE_PORTRAIT = { helmet: Object.assign({}, PHONE_STANDARD.helmet, PORTRAIT_HELMET), other: Object.assign({}, PHONE_STANDARD.other, PORTRAIT_OTHER) };
   // A portrait PHONE (css/hud.css's (orientation: portrait) and (max-width: 500px)); a portrait tablet keeps the landscape seed.
   const portraitPhone = () => UiShape.portraitNarrow();
   const phoneStandard = () => typeof UiShape !== "undefined" && UiShape.phone() ? (portraitPhone() ? PHONE_PORTRAIT : PHONE_STANDARD) : null;
-  // Every factory seed a stored "other" entry may still hold: it was never moved, so it takes the one for this screen.
-  const KNOWN_SEEDS = [RETIRED_SEED.other, PHONE_STANDARD.other, PORTRAIT_OTHER, RETIRED_PORTRAIT];
+  // Per set, every factory seed a stored entry may still hold: it was never moved, so it takes the one for this screen.
+  const KNOWN_SEEDS = { other: [RETIRED_SEED.other, PHONE_STANDARD.other, PORTRAIT_OTHER, RETIRED_PORTRAIT],
+    helmet: [PHONE_STANDARD.helmet, PORTRAIT_HELMET] };
+  const ROTATING = { other: PORTRAIT_OTHER, helmet: PORTRAIT_HELMET };   // the pieces whose seed differs by orientation
   const factorySet = (pn, sn) => (pn === "standard" && phoneStandard()?.[sn]) || {};
   /** A stored entry that is still the factory phone seed for its piece. */
   const isSeedEl = (id, entry, sn, pn) => { const f = factorySet(pn, sn)[id]; return !!(entry && f && sameEl(normEl(f), normEl(entry))); };
@@ -197,7 +203,7 @@ const HudLayout = (function () {
   const isSet = (s) => SETS.indexOf(s) >= 0;
   const isProf = (p) => PROFILES.indexOf(p) >= 0;
   /** A touch screen (no body.desktop — js/ui/platform-session.js keeps it live). */
-  const touch = () => !!(doc && doc.body && doc.body.classList) && !Dom.isDesktop(doc);
+  const touch = () => !!doc?.body?.classList && !Dom.isDesktop(doc);
   /** The shipped {x, y, s} of element `id` in style `pn`, camera set `sn` (a
    *  touch screen takes TOUCH_SHIPPED's for the sets that have one). */
   const shippedEl = (id, sn, pn) => normEl(touch() && TOUCH_SHIPPED[sn] ? TOUCH_SHIPPED[sn][id] : SHIPPED[pn] && SHIPPED[pn][sn] && SHIPPED[pn][sn][id]);
@@ -252,10 +258,12 @@ const HudLayout = (function () {
   function reseed(st) {
     const ps = phoneStandard();
     if (!ps) return st;
-    const set = st.standard && st.standard.other;
-    if (!set) return st;
-    for (const id of Object.keys(PORTRAIT_OTHER)) {
-      if (set[id] && KNOWN_SEEDS.some((seed) => seed[id] && sameEl(set[id], normEl(seed[id])))) set[id] = normEl(ps.other[id]);
+    for (const sn of Object.keys(ROTATING)) {
+      const set = st.standard && st.standard[sn];
+      if (!set) continue;
+      for (const id of Object.keys(ROTATING[sn])) {
+        if (set[id] && KNOWN_SEEDS[sn].some((seed) => seed[id] && sameEl(set[id], normEl(seed[id])))) set[id] = normEl(ps[sn][id]);
+      }
     }
     return st;
   }
@@ -307,7 +315,7 @@ const HudLayout = (function () {
   // Leaving or backgrounding the page mid-gesture keeps what is on screen.
   if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("pagehide", () => { if (!arrangePreview) commit(); });
   const camSet = (modeId) => LAYOUT_SET(modeId);
-  const has = (c) => !!(doc && doc.body && doc.body.classList && doc.body.classList.contains(c));
+  const has = (c) => !!doc?.body?.classList?.contains(c);
   /** Is the race HUD up? (#hud carries `hidden` outside a race — js/game.js.) */
   function hudLive() {
     const h = doc && doc.getElementById ? doc.getElementById("hud") : null;
@@ -597,6 +605,7 @@ const HudLayout = (function () {
     }
     return out;
   }
+  const hits = (a, b) => a.left < b.right - .5 && a.right > b.left + .5 && a.top < b.bottom - .5 && a.bottom > b.top + .5;
   // Rounds of read all, then write all (#11674 L4): each re-measures what it moved, so a HUD scale is never predicted.
   function clearControls(W, H) {
     if (!doc || !doc.querySelectorAll) return;
@@ -619,7 +628,7 @@ const HudLayout = (function () {
       const moved = [];
       for (const t of live) {
         const { el, e, r } = t;
-        const hit = btns.find((b) => r.left < b.right - 0.5 && b.left < r.right - 0.5 && r.top < b.bottom - 0.5 && b.top < r.bottom - 0.5);
+        const hit = btns.find((b) => hits(r, b));
         if (!hit) continue;
         // Seed from what is painted (the edge clamp, an earlier round), so the nudge adds to it.
         const v = (k) => el.style.getPropertyValue ? parseFloat(el.style.getPropertyValue(k)) : NaN, px = v("--hl-x"), py = v("--hl-y");
@@ -635,27 +644,24 @@ const HudLayout = (function () {
     }
   }
 
-  /* A SAVED PIECE STAYS ON SCREEN AND OFF THE CONTROLS IN THE RACE (#5678). MOVE & SIZE geometry is the
-     player's own and no automatic clamp above touches it, so on Bryce's phone SECTORS grew left under
-     PAUSE once S1 had a time, DAMAGE sat on BRAKE and ran 3 px off an 844 screen, TYRES on STEER LEFT.
-     keepClear is the smallest shift that fixes it: a screen px --hud-clear-x/y (never saved; the
-     editor shows the saved spot and flags it OVERLAP) measured on the piece at its WIDEST content. */
-  /** Pure: the smallest {dx, dy} (screen px) that puts rect r inside `bounds` and off every rect in `obs`
-   *  by `air` px; the bounds shift alone when no clear spot is in reach (4 escapes at most). */
-  function keepClear(r, bounds, obs, air = EDGE) {
+  /** #5678: temporarily shift off controls. Try `avoid` only when displaced, falling back to controls alone if still blocked. */
+  function keepClear(r, bounds, obs, air = EDGE, avoid) {
+    let all = obs;
     const at = (dx, dy) => ({ left: r.left + dx, right: r.right + dx, top: r.top + dy, bottom: r.bottom + dy });
-    const hit = (b) => obs.find((o) => b.left < o.right - 0.5 && o.left < b.right - 0.5 && b.top < o.bottom - 0.5 && o.top < b.bottom - 0.5);
+    const hit = (b) => all.find((o) => hits(b, o));
     const inside = (b) => !clampAxis(b.left, b.right, bounds.left, bounds.right) && !clampAxis(b.top, b.bottom, bounds.top, bounds.bottom);
     let dx = clampAxis(r.left, r.right, bounds.left, bounds.right), dy = clampAxis(r.top, r.bottom, bounds.top, bounds.bottom);
     for (let n = 0; n < 4; n++) {
       const b = at(dx, dy), o = hit(b);
       if (!o) break;
+      if (!n && avoid) all = obs.concat(avoid);
       const go = [[o.left - air - b.right, 0], [o.right + air - b.left, 0], [0, o.top - air - b.bottom], [0, o.bottom + air - b.top]]
         .map(([x, y]) => [dx + x, dy + y]).filter(([x, y]) => inside(at(x, y)));
       if (!go.length) break;
       go.sort((p, q) => (!!hit(at(p[0], p[1])) - !!hit(at(q[0], q[1]))) || (Math.abs(p[0]) + Math.abs(p[1]) - Math.abs(q[0]) - Math.abs(q[1])));
       [dx, dy] = go[0];
     }
+    if (avoid && hit(at(dx, dy))) return keepClear(r, bounds, obs, air);
     return { dx: +dx.toFixed(1), dy: +dy.toFixed(1) };
   }
   // The widest content a piece paints in a race, written for one synchronous measure and put back
@@ -683,7 +689,7 @@ const HudLayout = (function () {
     const island = doc.documentElement?.getAttribute?.("data-hud-island");
     const islandLayout = (island === "left" || island === "right") && rawLayout().byIsland?.[island]?.[shownProf()]?.[shown()];
     // Clear all, then measure and write in rounds (#11465 H3): a write between two rect reads forces a layout.
-    // GAPS (beside the tower), then a moved radio card (clear of GAPS too) read others' rects: later rounds.
+    // Measure gaps after the tower, map after both, and radio after all three.
     const pieces = [];
     for (const [id, , sel] of ELEMENTS) {
       const el = doc.querySelector(sel);
@@ -711,14 +717,16 @@ const HudLayout = (function () {
       const bounds = screenBounds(W, H, 0, edge && island !== "safe" ? r : null);
       const push = island && island !== "safe" ? DockLayout.islandWidget(id, r, bounds, island, W, doc, edge, islandLayout) : 0;
       const target = push ? { ...r, left: r.left + push, right: r.right + push, top: r.top, bottom: r.bottom } : r;
-      // A MOVED radio card also clears the instruments, and only on a real hit (#8623 N1: HudRadioLane.keepMoved).
-      const k = movedRadio ? typeof HudRadioLane !== "undefined" && HudRadioLane.keepMoved(el, target, bounds, obs, keepClear) : keepClear(target, bounds, obs);
+      // With touch shifts visible, a displaced map can cover POS. Prefer a clear timing row when space allows.
+      const avoid = id === "map" && W > H && touch() && visibleRects(".shiftbtn").length && visibleRects(".hud-top, .hud-gaps");
+      const k = movedRadio ? typeof HudRadioLane !== "undefined" && HudRadioLane.keepMoved(el, target, bounds, obs, keepClear) : keepClear(target, bounds, obs, EDGE, avoid);
       if (!k) return;
       const dx = push + k.dx;
       if (dx || k.dy) moves.push([el, dx, k.dy]);
     }
-    for (const round of [(id) => id !== "gaps" && id !== "announce", (id) => id === "gaps", (id) => id === "announce"]) {
-      moves = []; for (const [id, el] of pieces) if (round(id)) measure(id, el);
+    const late = ["gaps", "map", "announce"];
+    for (let n = -1; n < late.length; n++) {
+      moves = []; for (const [id, el] of pieces) if (late.indexOf(id) === n) measure(id, el);
       for (const [el, dx, dy] of moves) { el.style.setProperty("--hud-clear-x", dx + "px"); el.style.setProperty("--hud-clear-y", dy + "px"); el.setAttribute("data-hl-keep", ""); }
     }
   }
@@ -757,7 +765,6 @@ const HudLayout = (function () {
       || shown() !== "helmet" || Dom.isDesktop(doc) || bodyAttr("data-hud-arrange") || !portraitPhone()) return;
     const tower = box(doc.querySelector(".hud-top"));
     if (!tower) return;
-    const hits = (a, b) => a.left < b.right - .5 && a.right > b.left + .5 && a.top < b.bottom - .5 && a.bottom > b.top + .5;
     const lane = screenBounds(W, H);
     const controls = ctrlRects();
     const priority = [tower];
@@ -802,8 +809,7 @@ const HudLayout = (function () {
       && !mapEl.hasAttribute("data-hl-user") ? box(mapEl) : null;
     const autoMap = mapBox && Array.from(doc.querySelectorAll(".touchbtn, .steerbtn, .shiftbtn")).some((el) => {
       const r = box(el);
-      return r && mapBox.left < r.right - 0.5 && mapBox.right > r.left + 0.5
-        && mapBox.top < r.bottom - 0.5 && mapBox.bottom > r.top + 0.5;
+      return r && hits(mapBox, r);
     });
     const blocks = [];
     for (const el of doc.querySelectorAll(KEEP_CTRL + ", #pausebtn, #hud-gearbox, #hud-tyre, #hud-energy, #hud-ot, #hud-aero, #hud-bb, .hud-top, #minimap, .hud-gaps, #hud-sectors, #hud-flag, #hud-mirror, #game-metrics")) {

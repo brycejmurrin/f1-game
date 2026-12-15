@@ -122,10 +122,21 @@ const NetRtc = (function () {
       const ev = chans[EVENT];
       const buffered = () => CHANNELS.some((k) => chans[k] && chans[k].readyState === "open" && chans[k].bufferedAmount > 0);
       if (reason === "local" && ev && ev.readyState === "open" && (queued.length || buffered())) {
-        for (const data of queued) { try { ev.send(data); } catch (e) { break; } }
+        // A BYE rejected by SCTP still needs a retry after the last pump.
+        const sendRemaining = () => {
+          while (queued.length && ev.readyState === "open") {
+            try { ev.send(queued[0]); } catch (e) { return e && e.name === "OperationError"; }
+            queued.shift();
+          }
+          return false;
+        };
+        let retry = sendRemaining();
         const until = Date.now() + CLOSE_LINGER_MS;
         const check = () => {
-          if (buffered() && Date.now() < until) { setTimeout(check, CLOSE_POLL_MS); return; }
+          if (Date.now() < until) {
+            if (retry) retry = sendRemaining();
+            if (retry || buffered()) { setTimeout(check, CLOSE_POLL_MS); return; }
+          }
           closePc();
         };
         setTimeout(check, CLOSE_POLL_MS);
@@ -521,20 +532,26 @@ const NetRtc = (function () {
         // order on the reliable channel stays FIFO across the backpressure seam.
         if (eventOut.length && ch.bufferedAmount <= EVENT_BUFFER_CAP) flushEventOut();
         const backed = eventOut.length > 0 || ch.bufferedAmount > EVENT_BUFFER_CAP;
-        if (backed) {
-          const t = peekEventType(data);
-          if (!EVENT_CRITICAL[t]) return false;   // drop non-critical under pressure
-          if (eventOut.length >= EVENT_OUT_CAP) {
-            if (!EVENT_TERMINAL[t]) return false; // backlog full: shed non-terminal criticals
-            eventOut.shift();                    // terminal: displace the oldest queued critical
+        if (!backed) {
+          // SCTP can run out of room for this payload before our byte cap.
+          try { ch.send(data); return true; } catch (e) {
+            if (!e || e.name !== "OperationError") return false;
           }
-          eventOut.push(data);                    // critical: keep order, deliver on drain
-          return true;
         }
+        const t = peekEventType(data);
+        if (!EVENT_CRITICAL[t]) return false;   // drop non-critical under pressure
+        if (eventOut.length >= EVENT_OUT_CAP) {
+          if (!EVENT_TERMINAL[t]) return false; // backlog full: shed non-terminal criticals
+          eventOut.shift();                    // terminal: displace the oldest queued critical
+        }
+        eventOut.push(data);                    // critical: keep order, deliver on drain
+        return true;
       }
       try { ch.send(data); return true; } catch (e) { return false; }
     };
     ep.pump = function () {
+      // A failed send below the low threshold gets no further crossing event.
+      if (eventOut.length && chans[EVENT].bufferedAmount === 0) flushEventOut();
       const count = inbox.length;
       if (!count) return 0;
       // DETACH, THEN EMIT. _emit runs handlers synchronously, and one of them

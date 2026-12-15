@@ -269,6 +269,20 @@ async function retryProbeStep(label, fn, { attempts = 3, delayMs = 1500, wait = 
   throw last;
 }
 
+// Evaluated in the page. Native GLX exposes its software blit without the
+// optional capturePixels method. Check the live facade, since backend pins
+// can be overridden and TLX's WebGL2 path does support readback.
+function readPresentedCanvas() {
+  const g = document.getElementById("game-soft") || document.getElementById("game");
+  if (!g || typeof g.toDataURL !== "function") throw new Error("presented canvas has no toDataURL");
+  const live = typeof GLX !== "undefined" && GLX;
+  const state = live && live.capturePixels === undefined && live.backendState?.();
+  return {
+    el: "#" + g.id, png: g.toDataURL("image/png").split(",")[1],
+    blitOnly: state?.api === "webgl2" && state.softPresent === true,
+  };
+}
+
 async function runProbeAttempt(attemptNum) {
   // Brightness of the presented frame, filled in by whichever soft-present
   // branch runs; null when the backend never took one.
@@ -515,14 +529,9 @@ async function runProbeAttempt(attemptNum) {
       markStage("soft-present", { ...frameStats, path: glx ? "glx" : opts.backend, firstPresentComplete: true });
       // putImageData keeps mutating #game — Playwright's locator screenshot
       // waits for "stability" and times out. Dump the 2D bitmap instead.
-      const canvasB64 = await page.evaluate(() => {
-        // Same element the blank-check read — see the #game-soft note above.
-        const g = document.getElementById("game-soft") || document.getElementById("game");
-        if (!g || typeof g.toDataURL !== "function") throw new Error("presented canvas has no toDataURL");
-        return g.toDataURL("image/png").split(",")[1];
-      });
+      const { png: canvasB64, el, blitOnly } = await page.evaluate(readPresentedCanvas);
       writeFileSync(canvasPath, Buffer.from(canvasB64, "base64"));
-      log("canvas", "visible #game canvas.png saved");
+      log("canvas", `visible ${el} canvas.png saved`);
 
       // TWO CAPTURES OR IT IS NOT A FRAME. The soft-present overlay keeps the
       // last frame that read back; when the readback wedges (a slow lit frame
@@ -573,7 +582,9 @@ async function runProbeAttempt(attemptNum) {
       // TLX's blit already used mapAsync on softOutRT. A second
       // capturePixels races that readback and times out on Lavapipe
       // (~90 s) without adding a better picture than #game.
-      if (!opts.tlxWebgpu) {
+      if (glx && blitOnly) {
+        log("capture", "GLX software blit saved as canvas.png (no separate GPU readback)");
+      } else if (!opts.tlxWebgpu) {
       let frameCap = null;
       try {
         frameCap = await retryStep("capture-pixels", () => page.evaluate(async () => {

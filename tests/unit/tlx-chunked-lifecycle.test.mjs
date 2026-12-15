@@ -87,6 +87,21 @@ test("chunk culling reuses planes until the matrix changes and always applies th
   assert.equal(extracts, 3);
 });
 
+test("mirror cells outside the cap square skip plane tests while boundary and crossing cells keep their order", () => {
+  const src = fs.readFileSync(new URL("../../js/render/shared/frustum.js", import.meta.url), "utf8");
+  const real = vm.runInNewContext(src + "; Frustum", {}, { filename: absSrc("js/render/shared/frustum.js") });
+  let planes = 0;
+  const sys = factory([], { ...real, aabbInFrustum(...args) { planes++; return real.aabbInFrustum(...args); } });
+  const cells = [[-121, 0], [120, 0], [0, 121], [-170, 0, -110], [90, 90], [0, -121], [121, 0], [0, -120]]
+    .map(([x, z, end = x], i) => ({ min: [x + 5, 0, z - 8], max: [end + 5, 1, z - 8], o: 3 * i, n: 3 }));
+  const mesh = sys.fineCells({ chunks: [{ cells, count: 24, geo: { index: { array: new Uint16Array(24) } } }] });
+  const vp = Float64Array.of(0.001, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.001, 0, 0, 0, 0, 1);
+  const n = sys.cull(mesh, vp, [5, 0, -8], 120, null);
+  assert.deepEqual(Array.from(sys.visList.slice(0, n), c => mesh.chunks.indexOf(c)), [1, 3, 7]);
+  assert.equal(planes, 4, "the corner still needs the radial test");
+  assert.equal(sys.cull(mesh, vp, [5, 0, -8], 0, null), cells.length);
+});
+
 test("free releases and disposes a plain geometry exactly once", () => {
   const released = [], sys = factory(released);
   const mesh = sys.build({

@@ -428,6 +428,27 @@ test("the wheel wizard passes the axes it already mapped, so steering and thrott
   assert.equal($("pm-pad-wheel").textContent, "SET UP A WHEEL", "the wizard finished");
 });
 
+test("a wheel shift binding on OK or Back cannot also move or repeat through menu rows", () => {
+  for (const [action, button, paddle, arrow] of [["shiftDown", 0, 4, "ArrowUp"], ["shiftUp", 1, 5, "ArrowDown"]]) {
+    const h = menuRig(), pad = rawPad({ mapping: "", id: "G29" });
+    h.sb.navigator.getGamepads = () => [pad];
+    h.fire("gamepadconnected", { gamepad: pad });
+    h.tick();
+    assert.ok(h.Input.setPadBinding(action, 0, button).ok);
+    assert.ok(h.Input.setPadBinding(action, 1, paddle).ok);
+    h.tick();
+    h.dispatched.length = 0;
+    setBtn(pad, button, true);
+    for (let frame = 0; frame < 40; frame++) h.tick();
+    assert.equal(h.clicks, button === 0 ? 1 : 0);
+    assert.deepEqual(h.dispatched.map(e => e.key), button === 0 ? [] : ["Escape"]);
+    setBtn(pad, button, false); h.tick();
+    h.dispatched.length = 0;
+    setBtn(pad, paddle, true); h.tick();
+    assert.deepEqual(h.dispatched.map(e => e.key), [arrow], "the secondary paddle still navigates");
+  }
+});
+
 test("a wheel (mapping \"\") does not page menus from vendor buttons 6/7", () => {
   // PageUp/PageDown used to fire for every mapping; LB/RB (4/5) were already
   // gated to standard. A wheel's paddles (shift bindings 4/5) still navigate

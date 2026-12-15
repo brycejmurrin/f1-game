@@ -130,8 +130,14 @@ test('stored legacy axes/buttons load before lazy Controls UI; an imported profi
 });
 test('standard controller cannot consume a persisted legacy wheel map before the wheel is used', () => {
   const { Input: I, drive, storage } = boot(); storage.set('padAxes', { steer: 3, throttle: 2 });
+  storage.set('pad', { camera: [14, 15] });
   drive(pad('standard first')); assert.equal(I.getPadAxisMap().steer, 0); assert.equal(storage.get('padProfiles')?.legacyClaimed ?? false, false);
+  assert.deepEqual(plain(I.getPadMap().camera), [8, null], 'standard pad retains default camera and D-pad steering');
   drive(pad('wheel later', '')); assert.equal(I.getPadAxisMap().steer, 3); assert.equal(storage.get('padProfiles').legacyClaimed, true);
+  assert.deepEqual(plain(I.getPadMap().camera), [14, 15], 'both buttons belong to the wheel');
+  const next = boot(storage);
+  next.drive(pad('wheel later', ''));
+  assert.deepEqual(plain(next.Input.getPadMap().camera), [14, 15], 'wheel buttons survive migration and reboot');
   drive(pad('another wheel', '')); assert.equal(I.getPadAxisMap().steer, 0);
 });
 

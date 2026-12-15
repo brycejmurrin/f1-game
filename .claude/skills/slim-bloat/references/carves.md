@@ -6,7 +6,7 @@ before/after counts (`bloat-scan.mjs --json`).
 ## 1. Extract from `game.js` / a ratchet file
 
 1. Name the block: its start/end lines from `extract-module.mjs --rank <file> --min-lines N` (whole functions), or
-   apex-lsp `lsp_outline` for a block that is not a top-level function (skill code-nav), not `grep -n`. Reject if it
+   apex-lsp `lsp` op `outline` for a block that is not a top-level function (skill code-nav), not `grep -n`. Reject if it
    is `updateCar` / `render` or needs many new `G` members (`do-not.md`).
 2. Analyse only (no write):
 
@@ -25,7 +25,7 @@ before/after counts (`bloat-scan.mjs --json`).
    tools/ci/pick-tests.mjs` prints it: LAZY list, VM stubs, `types/game-ctx.d.ts`, `npm run gen`), then lower the
    ceilings: `node tools/check/ratchets.mjs --update --lower-only --preview` (prints `WOULD` rows, writes nothing),
    then the same without `--preview` (a delta in tests/data/ratchets.d on a topic branch).
-5. `lsp_references` every removed symbol (grep for text and comments). Then
+5. `lsp {op: "references"}` every removed symbol (grep for text and comments). Then
    the local floor (AGENTS.md loop step 3); the PR's tiers prove the rest, never re-run them locally (rule 3).
    Near `game.js`: `tests/specs/physics-characterization.spec.js` is the master gate. It runs on CI, not
    locally (AGENTS.md rule 5): `node tools/ci/pick-tests.mjs` names the groups, the PR's own CI runs

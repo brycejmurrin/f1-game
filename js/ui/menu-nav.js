@@ -126,13 +126,13 @@ window.MenuNav = (function () {
     return d;
   }
 
-  function scrollPane(pane, px) {
-    // Wheel deltaY is viewport px; scrollTop is local — divide by the pane's zoom.
-    const local = (window.CssZoom && CssZoom.toLocalDelta(pane, px)) || px;
-    const before = pane.scrollTop;
-    pane.scrollTop = before + local;
-    if (pane.scrollTop === before) return false;
-    if (window.ScrollFade) window.ScrollFade.paint(pane);
+  function scrollPane(pane, px, axis = "scrollTop") {
+    // Wheel deltas are viewport px; both scroll offsets are local.
+    const local = window.CssZoom?.toLocalDelta(pane, px) || px;
+    const before = pane[axis];
+    pane[axis] = before + local;
+    if (pane[axis] === before) return false;
+    window.ScrollFade?.paint(pane);
     return true;
   }
 
@@ -157,6 +157,9 @@ window.MenuNav = (function () {
     const strip = hStrip(layer);
     const overStrip = !!(strip && e.target && strip.contains(e.target));
     if (overStrip) {
+      // A sideways trackpad swipe can carry a little vertical drift. Let
+      // the browser pan on deltaX instead of cancelling it for that drift.
+      if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
       if (scrollStrip(strip, dy)) e.preventDefault();
       return;
     }
@@ -194,12 +197,7 @@ window.MenuNav = (function () {
   }
 
   function scrollStrip(strip, px) {
-    const local = (window.CssZoom && CssZoom.toLocalDelta(strip, px)) || px;
-    const before = strip.scrollLeft;
-    strip.scrollLeft = before + local;
-    if (strip.scrollLeft === before) return false;
-    if (window.ScrollFade) window.ScrollFade.paint(strip);
-    return true;
+    return scrollPane(strip, px, "scrollLeft");
   }
 
   // Arrow-key navigation.

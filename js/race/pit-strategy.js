@@ -394,12 +394,12 @@ var PitStrategy = (function () {
       const lapsLeft = Math.max(1, lapsToFlag(c));
       // In the box before the fit pitStops already counts THIS stop (pickFor / nextCode's own slot).
       const plan = c.pitPlan, planned = plan && plan.seq ? nextSlot(c, plan) : null;
-      // …and in a wet race EVERY stop fits the wet tread: the plan's classes are
-      // dry, so a planned stop on inters bolted on a slick, which was then the
-      // wrong tread, and the car pitted again a lap later.
-      return wrongTread ? (wetCls || AiStrategy.compoundFor(lapsLeft, lifeLaps))
-           : wantTread > 0 && wetCls ? wetCls
-           : (planned || AiStrategy.compoundFor(lapsLeft, lifeLaps));
+      // A scripted wet slot can outlast the rain. Fit legal slicks if the road has dried by service.
+      if (wetCls) return wetCls;
+      if (!wrongTread && planned && !TyreModel.AI_CLASS[planned]?.tread) return planned;
+      const dry = AiStrategy.compoundFor(lapsLeft, lifeLaps);
+      if (planned && classOfCode(c.tyre?.code) === dry && owesCompound(c)) return dry === "medium" ? "hard" : "medium";
+      return dry;
     }
 
     return { referenceLapS, planFor, twoCompoundRule, twoCompoundApplies, lapsToFlag, owesCompound, compoundDue,

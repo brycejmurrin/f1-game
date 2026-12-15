@@ -12,11 +12,15 @@
  *
  *   node tools/mcp/lsp-eval.mjs            # markdown table + totals
  *   node tools/mcp/lsp-eval.mjs --json     # one object per question
+ *   node tools/mcp/lsp-eval.mjs --routes   # the same questions through the unlisted lsp_* route names
+ *
+ * The default run asks through the listed router, `lsp {op}` (#12228); --routes asks the old names. Both must score
+ * the same with the same output chars: the router adds no text.
  */
 import { execSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { Lsp, callTool } from "./lsp-mcp.mjs";
+import { Lsp, callTool, LSP_OPS } from "./lsp-mcp.mjs";
 import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -44,11 +48,12 @@ const QUESTIONS = [
   { q: "Does a missing member answer honestly?", tool: ["lsp_definition", { symbol: "GameHud.noSuchMember" }], answer: /has no member noSuchMember/, grep: "grep -rn 'GameHud\\.noSuchMember' js" },
 ];
 
-export async function run({ lsp = new Lsp({ idleMs: 0 }) } = {}) {
+const OP_OF = Object.fromEntries(Object.entries(LSP_OPS).map(([op, route]) => [route, op]));
+export async function run({ lsp = new Lsp({ idleMs: 0 }), routes = false } = {}) {
   const rows = [];
   try {
     for (const item of QUESTIONS) {
-      const [name, args] = item.tool;
+      const [name, args] = routes ? item.tool : ["lsp", { op: OP_OF[item.tool[0]], ...item.tool[1] }];
       let t = Date.now();
       const r = await callTool(lsp, name, args);
       const out = r.content[0].text, lspMs = Date.now() - t;
@@ -63,8 +68,8 @@ export async function run({ lsp = new Lsp({ idleMs: 0 }) } = {}) {
 }
 
 if (isMain(import.meta.url)) {
-  if (process.argv.includes("--help")) { process.stdout.write("node tools/mcp/lsp-eval.mjs [--json]\n"); process.exit(0); }
-  const rows = await run();
+  if (process.argv.includes("--help")) { process.stdout.write("node tools/mcp/lsp-eval.mjs [--json] [--routes]\n"); process.exit(0); }
+  const rows = await run({ routes: process.argv.includes("--routes") });
   if (process.argv.includes("--json")) process.stdout.write(JSON.stringify(rows, null, 2) + "\n");
   else {
     const sum = k => rows.reduce((n, r) => n + r[k], 0);

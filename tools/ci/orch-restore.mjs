@@ -35,6 +35,7 @@ import { fileURLToPath } from "node:url";
 import { parseOrchestratorBlocks, newestBlock, isArchived, trustedAuthor, blockScope, scopeBlocks } from "./lib/roles.mjs";
 import { sessionsFrom } from "./child-health.mjs";
 import { busActorKey, isBusActor, isBusDestination, matchesBusDestination } from "./lib/bus-routing.mjs";
+import { isOrchestrator } from "../../.claude/hooks/session-ctx.mjs";
 
 const REPO = "brycejmurrin/f1-game";
 export const BOARD_ISSUE = 1780;
@@ -282,10 +283,11 @@ export function main(argv, { log = console.log, warn = console.error, get = ghGe
   const r = restoreState({ boardComments, needsComments, prev, now, scope: blockScope({ env }) });
   if (r.mirror) { fs.writeFileSync(at("OVERNIGHT.md"), String(r.mirror.body)); wrote.push("OVERNIGHT.md"); }
   if (r.needs) { fs.writeFileSync(at("needs-body.md"), String(r.needs.body)); wrote.push("needs-body.md"); }
-  // The compact-resume hook (SessionStart `compact`) is the one caller of `--no-board`: under APEX_ROLE=orchestrator
-  // each such run is one compaction in place (#11894 m2). A sentinel shares the hook and keeps its own cap.
+  // The compact-resume hook (SessionStart `compact`) is the one caller of `--no-board`: for the orchestrator (the
+  // guards' predicate, session-ctx isOrchestrator) each such run is one compaction in place (#11894 m2). A sentinel,
+  // or a child that only inherited APEX_ROLE, shares the hook and keeps its own cap.
   let rotate = null;
-  if (opt.noBoard && String(env.APEX_ROLE || "").toLowerCase() === "orchestrator") {
+  if (opt.noBoard && isOrchestrator(env)) {
     const id = String(env.CLAUDE_CODE_REMOTE_SESSION_ID || "").replace(/^cse_/, "session_") || r.state.orchestrator || "?";
     r.state.compactions = countCompaction(prev, id);
     rotate = rotateLine(r.state.compactions);

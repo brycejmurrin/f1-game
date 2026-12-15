@@ -241,6 +241,41 @@ test("tools used: lsp n · grep m · read k is required of code-hunter, finding-
   passes(stop("code-hunter", "UNREAD: every route was denied"), "the denial contract still skips required lines");
 });
 
+// #11571 (child of #10553 R5): finding-verifier reported `lsp 0` in all 11 sampled hand-backs, js/ cites included.
+test("#11571: lsp 0 is refused when a finding-verifier or code-hunter row cites js/…:<line>; other paths stay exempt", () => {
+  const LSP0 = "\ntools used: lsp 0 · grep 2 · read 3";
+  const fvJs = "CLAIM 1 | CONFIRMED | evidence: js/ui/dom.js:149 \"function fmtLap(\"\nrefuted: 0/1 stale: 0/1";
+  const chJs = "FINDING 1 | bug | sev med | js/race/broadcast.js:12 | x → y | fix z | t | CODE-TRACED\ncovered: a\nnot covered: b\nmeasured: none";
+  for (const [agent, body] of [["finding-verifier", fvJs], ["code-hunter", chJs]]) {
+    const r = stop(agent, body + LSP0);
+    // the refusal names the cite, the lsp calls to re-check with, and the offending row
+    blocks(r, /lsp 0, but a row cites js\/\S+:\d+.*lsp_definition \/ lsp_references.*First offending line: '(CLAIM|FINDING) 1 /,
+      agent + ": js/ cite + lsp 0");
+    passes(stop(agent, body + "\ntools used: lsp 1 · grep 2 · read 3"), agent + ": js/ cite with an lsp call");
+    blocks(stop(agent, "- " + body.split("\n").join("\n- ") + "\n- tools used: lsp 0 · grep 2 · read 3"), /lsp 0/, agent + ": bulleted");
+  }
+  // exempt: rows that cite only tools/, tests/, css/ or docs; a js/ path with no line; lib/js/ is not js/
+  for (const cite of ["tools/ci/merge-gate.mjs:12", "tests/unit/docs-integrity.test.mjs:4", "css/hud.css:7", "docs/PHYSICS.md:10",
+    "lib/js/a.js:3", "js/ui/dom.js"]) {
+    passes(stop("finding-verifier", `CLAIM 1 | CONFIRMED | evidence: ${cite} "q"\nrefuted: 0/1 stale: 0/1${LSP0}`), "finding-verifier: " + cite);
+    passes(stop("code-hunter", `FINDING 1 | drift | sev low | ${cite} | x → y | fix | t | CONFIRMED\ncovered: a\nnot covered: b\nmeasured: none${LSP0}`), "code-hunter: " + cite);
+  }
+  // a js/ path outside a row (preamble, covered:) is no cite; FINDING none has none; denial routes stay open
+  passes(stop("code-hunter", "Hunted js/ui/dom.js:1-200.\nFINDING none\ncovered: js/ui/dom.js:1\nnot covered: b\nmeasured: none" + LSP0), "no row cites js/");
+  passes(stop("finding-verifier", "CLAIM 1 | UNREAD | evidence: js/ui/dom.js:149 lsp denied\nrefuted: 0/1 stale: 0/1" + LSP0), "a per-row UNREAD");
+  passes(stop("finding-verifier", "UNREAD lsp denied\nCLAIM 1 | CONFIRMED | evidence: js/ui/dom.js:149 \"q\"" + LSP0), "a report leading with UNREAD");
+  blocks(stop("finding-verifier", "PARTIAL turn budget\n" + fvJs + LSP0), /lsp 0/, "a PARTIAL report is still checked");
+  // other lsp cards are untouched: a pr-reviewer js/ row with lsp 0 still passes (out of #11571's scope)
+  passes(stop("pr-reviewer", GOOD["pr-reviewer"].replace(TU, LSP0)), "pr-reviewer is not an lsp_js card");
+  // the cards' filled examples are accepted as they stand; at lsp 0 the same example is refused, so it cites js/
+  for (const [agent, file] of [["finding-verifier", "finding-verifier.md"], ["code-hunter", "code-hunter.md"]]) {
+    const card = fs.readFileSync(path.join(ROOT, ".claude/agents", file), "utf8");
+    const filled = card.split("## Filled example")[1].split("```")[1].trim();
+    passes(stop(agent, filled), agent + ": the card's filled example");
+    blocks(stop(agent, filled.replace(/tools used: lsp \d+/, "tools used: lsp 0")), /lsp 0/, agent + ": the same example at lsp 0");
+  }
+});
+
 test("session-reader: SESSION rows (≤40), then pages: and not read:", () => {
   passes(stop("session-reader", "SESSION none" + srTail), "no session asked about");
   passes(stop("session-reader", Array.from({ length: 40 }, (_, i) => srRow(i + 1)).join("\n") + srTail), "exactly 40");

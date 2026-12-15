@@ -73,6 +73,12 @@ const APEX_READS = new Set(['apex_tools__apex_status', 'apex_tools__apex_job_sta
   'apex_tools__apex_evidence_compare', 'apex_tools__apex_track_model_usage', 'apex_tools__apex_sim_trace',
   'apex_tools__apex_harness_sessions', 'apex_tools__apex_harness_issue', 'apex_tools__apex_harness_inbox']);
 
+// #12228: the vendor tools are listed as apex_harness {op}; the three read ops and a cursor-cloud control keep
+// the direct path their own names had.
+const APEX_HARNESS = 'apex_tools__apex_harness';
+const HARNESS_READ_OPS = new Set(['sessions', 'issue', 'inbox']);
+const harnessOp = (name, args) => name === APEX_HARNESS ? args?.op : undefined;
+
 function mayStartSurveyJob(route, args) {
   return route.original === 'apex_shot_survey' || (route.original === 'apex_track' && args.op === 'survey');
 }
@@ -114,6 +120,18 @@ function apexOccupancy(status) {
   if (status.sessions?.track) return {state: 'blocked', reason: 'track_session'};
   if (status.lock.held) return {state: 'blocked', reason: 'host_browser_lock'};
   return {state: 'clear', reason: null};
+}
+
+// The hosted canary and pilot health must agree before reporting a free worker.
+export function captureOccupancy(capture) {
+  const occupancy = apexOccupancy(capture);
+  if (occupancy.state !== 'clear') return occupancy;
+  if (!Object.hasOwn(capture, 'browserJob') || !Array.isArray(capture.testBg?.browserRunning) ||
+      capture.testBg.error || typeof capture.playwright?.busy !== 'boolean') {
+    return {state: 'unknown', reason: 'host_status_unverified'};
+  }
+  if (capture.playwright.suite) return {state: 'blocked', reason: 'host_playwright'};
+  return occupancy;
 }
 
 function sameDebugChrome(lease, status) {
@@ -158,6 +176,8 @@ function isSavedOutput(name, schema) {
 function browserEffect(route, args) {
   if (isSavedOutput(route.original, route.tool.inputSchema)) return null;
   if (route.upstream !== APEX) {
+    // Only the synthetic dispatcher resolves descriptions locally. A native tool can share its name.
+    if (route.dispatch && args.describe === true) return null;
     if (route.wrapper === 'release' ||
         (route.wrapper === 'managed' && isBrowserListing(route.upstream, route.original, args))) return null;
     return Object.hasOwn(EXTERNAL_BROWSER_ENDPOINTS, route.upstream) ? 'session' : null;
@@ -331,7 +351,9 @@ export async function createGateway({
           if (Object.keys(meta).length) exposed._meta = meta;
           else delete exposed._meta;
         }
-        routes.set(key, {upstream: name, original: tool.name, tool: exposed, wrapper});
+        const dispatch = wrapper === 'dispatch' || wrapper === 'managed-dispatch';
+        routes.set(key, {upstream: name, original: tool.name, tool: exposed, dispatch,
+          wrapper: wrapper === 'managed-dispatch' ? 'managed' : wrapper});
       }
       cursor = list.nextCursor;
       if (cursor !== undefined && seen.has(cursor)) throw new Error('Repeated catalog cursor');
@@ -869,11 +891,7 @@ export async function createGateway({
     const capture = captureWorker.status === 'fulfilled' ? resultBody(captureWorker.value) : null;
     const unverified = captureWorker.status === 'rejected' && captureWorker.reason?.data?.reason === 'capture_worker_unverified'
       ? captureWorker.reason.data : null;
-    let occupancy = apexOccupancy(capture);
-    if (occupancy.state === 'clear' && (!Object.hasOwn(capture, 'browserJob') ||
-        !Array.isArray(capture.testBg?.browserRunning) || capture.testBg.error || typeof capture.playwright?.busy !== 'boolean')) {
-      occupancy = {state: 'unknown', reason: 'host_status_unverified'};
-    }
+    const occupancy = captureOccupancy(capture);
     return structuredResult({
       debugger: debuggerWorker.status === 'fulfilled' ? resultBody(debuggerWorker.value) : {readiness: 'unknown'},
       capture: {readiness: occupancy.state === 'clear' ? 'ready' : occupancy.state, blocker: unverified?.reason ?? occupancy.reason,
@@ -916,10 +934,11 @@ export async function createGateway({
       resolveWorkflow('apex_capture', args)?.args?.dryRun === true;
     if (name === 'apex_tools__apex_cursor_control' ||
         (name === 'apex_tools__apex_harness_control' && args.provider === 'cursor-cloud') ||
+        (harnessOp(name, args) === 'control' && args.provider === 'cursor-cloud') ||
         name === 'apex_tools__apex_evidence' || captureDryRun) return directCall(name, args, signal, timing);
     // These observations do not touch the browser lease or diagnostic overlays.
     // Debugger collection control must remain reachable during a pending command.
-    if (APEX_READS.has(name) || name === 'apex_lsp__lsp_script_edges' || name === 'js_debugger__debugger_wait' ||
+    if (APEX_READS.has(name) || HARNESS_READ_OPS.has(harnessOp(name, args)) || name === 'apex_lsp__lsp_script_edges' || (name === 'apex_lsp__lsp' && args?.op === 'edges') || name === 'js_debugger__debugger_wait' ||
         name === 'js_debugger__debugger_collect_status' || name === 'js_debugger__debugger_collect_cancel' ||
         (name === 'apex_tools__apex_agent' && args?.vm === true) ||
         (name === 'apex_tools__apex_capture_set' && args?.dryRun === true)) {

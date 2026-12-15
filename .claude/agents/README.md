@@ -43,7 +43,7 @@ Bryce, 2026-11-25 ~02:33Z: "it can use grep but should use the lsp". Every card
 that lists the apex-lsp tools lists them FIRST, and its report ends with
 `tools used: lsp <n> · grep <m> · read <k>`. A row about a named JS symbol (a
 definition, a caller, a fan-in, "unused") cites the apex-lsp call that shows it,
-e.g. `lsp_references G.setupCam → 3 files`. A grep on that name is the
+e.g. `lsp references G.setupCam → 3 files`. A grep on that name is the
 cross-check for text consumers (HTML ids, `__apex` hooks, string lookups,
 `tools/manifest.cjs`), not the evidence. The audit that set this
 (`docs/notes/AGENT-ROLES-2026-11-25.md`) counted 5 lsp calls in 390 subagent

@@ -197,9 +197,10 @@ const InputPadMenu = (function () {
       if (!mx && !my) return null;
       return my >= mx ? (y < 0 ? "up" : "down") : (x < 0 ? "left" : "right");
     }
-    function anyBoundDown(pad, list) {
+    function paddleDown(pad, list) {
       if (!list) return false;
-      for (let i = 0; i < list.length; i++) if (list[i] != null && btnDown(pad, list[i])) return true;
+      // OK and Back own buttons 0 and 1 in either order, even while held.
+      for (let i = 0; i < list.length; i++) if (list[i] > 1 && btnDown(pad, list[i])) return true;
       return false;
     }
 
@@ -220,8 +221,8 @@ const InputPadMenu = (function () {
           const x = (ax[sx] || 0) * axisMap.steerInvert - padRest();
           if (Math.abs(x) >= PAD_NAV_DEADZONE) return x < 0 ? "left" : "right";
         }
-        if (anyBoundDown(pad, padButtons("shiftDown"))) return "up";
-        if (anyBoundDown(pad, padButtons("shiftUp"))) return "down";
+        if (paddleDown(pad, padButtons("shiftDown"))) return "up";
+        if (paddleDown(pad, padButtons("shiftUp"))) return "down";
         return null;
       }
       if (btnDown(pad, 12)) return "up";

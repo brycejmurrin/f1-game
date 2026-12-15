@@ -180,7 +180,7 @@ auto-load them — then use the Fallback column.
 | **playwright-official** | `browser_*` | Interactive host Chromium (resize / DOM snapshot / evaluate). Skills **survey-ui-matrix**, **css-play**. Batch shots → **playwright-probe** (CLI, not this MCP). | `bash tools/mcp/playwright-mcp.sh run` (stdio) |
 | **chrome-devtools** | `chrome_*` (upstream names) | Interactive live canvas / DOM / heap / perf on the working tree, with the WebGPU flags from `webgpu-chrome-args.cjs`. Skill **mcp-probe**. | `tools/mcp/chrome-devtools-mcp.sh run` / `python3 tools/mcp/probe-mcp.py chrome-start` |
 | **js-debugger** | `debugger_*` | Parent-owned source debugging of an existing local Chrome page: breakpoints, pause/step, stack/locals and resume; non-pausing logpoints, exception log, incident screenshot, listener and instance counts. Does not launch a browser (`node tools/mcp/debug-chrome.mjs start` does, as a CLI). Setup: [Agent JS debugger](research/AGENT-JS-DEBUGGER-MCP.md). | `tools/mcp/js-debugger-mcp.sh serve-http`, then `call <debugger_tool> '{…}'` against that persistent session |
-| **apex-lsp** | `lsp_*` | Code intelligence over TypeScript 7's native `tsc --lsp` (jsconfig.json: js/ as one script project), by `Name` / `Head.member` / `G.x` or file:line: `lsp_definition` (`body: true` returns the source), `lsp_references` (rows tagged `[def|export|alias|use]` with the enclosing function; `files`, `offset`, `format: concise`), `lsp_callers` (uses grouped by calling function), `lsp_outline` (a module's exports), `lsp_symbols`, `lsp_hover`, `lsp_diagnostics` (errors an edit introduced vs HEAD), `lsp_script_edges` (manifest load edges). `window.X`, CommonJS-flagged and `G` façade symbols fall back to labelled text matches. Hook `lsp-hint.py` names the call when a grep pattern is a bare symbol. Measured: [LSP-MCP](notes/LSP-MCP-2026-10-18.md); `node tools/mcp/lsp-eval.mjs` re-scores it against grep. | `node tools/mcp/lsp-mcp.mjs def Liveries.forTeam --body` (`refs`, `callers`, `outline`, `sym`, `hover`, `diag`, `edges`) |
+| **apex-lsp** | `lsp`, `lsp_diagnostics` | Code intelligence over TypeScript 7's native `tsc --lsp` (jsconfig.json: js/ as one script project), by `Name` / `Head.member` / `G.x` or file:line: `lsp {op}` with op `definition` (`body: true` returns the source), `references` (rows tagged `[def|export|alias|use]` with the enclosing function; `files`, `offset`, `format: concise`), `callers` (uses grouped by calling function), `outline` (a module's exports), `symbols`, `hover`, `edges` (manifest load edges), `batch`; `lsp_diagnostics {mode: file\|change}` (errors an edit introduced vs HEAD). The ten old `lsp_*` route names stay callable, unlisted (#12228). `window.X`, CommonJS-flagged and `G` façade symbols fall back to labelled text matches. Hook `lsp-hint.py` names the call when a grep pattern is a bare symbol. Measured: [LSP-MCP](notes/LSP-MCP-2026-10-18.md); `node tools/mcp/lsp-eval.mjs` re-scores it against grep. | `node tools/mcp/lsp-mcp.mjs def Liveries.forTeam --body` (`refs`, `callers`, `outline`, `sym`, `hover`, `diag`, `edges`) |
 | **browserstack** | (upstream names) | Opt-in, not in the default catalog since #9419 (2026-12-08): `claude --mcp-config tools/mcp/browserstack.mcp.json`, or copy that block into a host config. Official BrowserStack MCP (`@browserstack/mcp-server`, pinned in the wrapper — never `@latest`): real browsers/devices for Live / Automate / App Automate, accessibility and test management against the live site and builds a local software renderer cannot judge. Outward and metered: sessions spend the account's parallels. The wrapper reads `BROWSERSTACK_USERNAME` / `BROWSERSTACK_ACCESS_KEY` from the environment **only** — no credential lives in any tracked file (Bootstrap §4: secrets in the host secret store). BrowserStack's hosted remote server (`https://mcp.browserstack.com/mcp`, OAuth) is a separate attachment — it is what the claude.ai connector named `mcp.browserstack.com` (`mcp__mcp_browserstack_com__*`) used, not this repo server. | `bash tools/mcp/browserstack-mcp.sh run` (stdio); `bash tools/mcp/browserstack-mcp.sh status` (pin + credential presence, never values) |
 
 **Removed 2026-09 (CLI only now, not MCP-attached):**
@@ -501,6 +501,7 @@ gateway). A result shape and the full hints are in the full listing
 | `apex_profile` | `perf/profile.mjs` | browser | playwright-probe |
 | `apex_capture` | `mcp/apex-workflows.mjs` | browser | survey-ui-matrix |
 | `apex_harness_control` | `mcp/apex-workflows.mjs` | tree | steward |
+| `apex_harness` | `mcp/apex-workflows.mjs` | tree | steward |
 | `apex_verify` | `mcp/apex-workflows.mjs` | tree | check-changes |
 | `apex_evidence` | `mcp/apex-workflows.mjs` | tree | check-changes |
 
@@ -936,13 +937,38 @@ Use `apex_job_status {jobId,detail:"retry"}` to plan a fresh job from retryable 
 
 To continue track-model pagination, reuse `track` and `includeUnused`, pass the previous page's `nextOffset` as `offset`, and pass the first page's exact `inventoryVersion` as `expectedVersion`. The raw CLI takes `--offset` and `--expected-version` with the same values. If the inventory or query changed, `inventory_version_mismatch` means start again at offset zero. Older offset-only reads still work and report `paginationBinding: "unbound"`.
 
-On the chat gateway, `f1_gateway_browser_status` reports ownership for `apex`, `playwright` or `devtools`. `f1_gateway_contract` can compare the active catalog with a host's names and input-schema digests. `lsp_script_edges` lists manifest and static load dependencies for a classic script. After `debugger_run`, pass its operation ID to `debugger_wait` for bounded observation of settlement or a pause.
+On the chat gateway, `f1_gateway_browser_status` reports ownership for `apex`, `playwright` or `devtools`. `f1_gateway_contract` can compare the active catalog with a host's names and input-schema digests. `lsp {op: "edges"}` lists manifest and static load dependencies for a classic script. After `debugger_run`, pass its operation ID to `debugger_wait` for bounded observation of settlement or a pause.
 
 Pass the gateway's `ownerReceipt` from browser status to `f1_gateway_browser_release {ifOwner}` to release only the observed ownership. A stale or foreign receipt returns `ownership_changed` before any upstream release. If status returns a null receipt, take a fresh observation. SDK callers can relist on `notifications/tools/list_changed`; the gateway refreshes the affected upstream catalog and leaves dispatched requests alone.
 
 To check hosted activation, save the native `f1_gateway_contract {includeDigests:true}` JSON. Run `node tools/mcp/check-chat-contract.mjs --native-receipt <saved-json> --expected-checkout <full-sha> --expected-catalog <catalog-json>`. Full verification requires a matching checkout and schema digests, plus a receipt no more than ten minutes old that observed one Apex connection generation. The verifier exits with 0 for full verification, 2 for partial evidence, and 1 for failure.
 
 For a hosted Streamable HTTP endpoint, run `node tools/mcp/check-chat-contract.mjs --hosted-canary https://host/mcp --expected-checkout <full-sha>`. Set `APEX_HOSTED_CANARY_TOKEN` when the endpoint uses bearer authentication. One MCP session lists tools, calls Apex status, reads manifest edges and reads debugger session evidence. The JSON verdict includes each probe's outcome and verifies a native contract receipt against the catalog observed in that session. The three probes run without opening a browser or attaching the debugger.
+
+### Compare a hosted checkout before using its results
+
+Call `apex_status` on the intended gateway. Save the JSON body or the native
+`structuredContent` wrapper locally as `scratch/status.json`. The minimal
+body needs only `ok`, `server.checkout` and `server.stale`. From the intended
+clean checkout, compare the observed commit to the exact commit under test.
+
+```sh
+node tools/mcp/check-chat-contract.mjs --status-file scratch/status.json --expected-checkout "$(git rev-parse HEAD)"
+```
+
+Exit 0 requires a matching full SHA and `stale: false`. The flag reports
+changes to watched files since startup. An old checkout can still report
+false. On mismatch, the optional host-only and target-only commit counts
+use locally available Git history. Shallow clones can undercount. Missing
+objects leave the counts null. This offline check cannot establish current
+liveness, deployed catalog parity, or the presence of uncommitted edits.
+
+On mismatch use the intended local tree for verification. For a shared
+gateway, give the service owner both SHAs. The owner can check for active
+jobs and browser ownership, roll the intended revision through the normal
+deployment process and restart affected workers when idle. Recheck with a
+fresh status and the hosted canary below. Check the capture worker separately
+when it has its own checkout.
 
 ### Hosted post-deploy readiness
 
@@ -972,9 +998,9 @@ For repeatable Codex onboarding, run `bash tools/env/codex-setup.sh` from the ne
 
 MCP SDK callers can set `apex/gateway-timing` to `true` in request metadata to see measured queue, discovery, admission and dispatch times. After a transport failure during dispatch, `apex/gateway-outcome` can report an unknown outcome so callers can check state before sending another command.
 
-Use `lsp_query_batch` to group up to six small definition, reference, caller, outline, symbol or hover queries. Each row takes `id`, `tool` and `args`. Results preserve order, identify per-query errors and flag truncated replies. The batch shares one compiler refresh. Full `lsp_script_edges` scans run independently of compiler requests.
+Use `lsp {op: "batch"}` to group up to six small definition, reference, caller, outline, symbol or hover queries. Each row takes `id`, `op` and `args`. Results preserve order, identify per-query errors and flag truncated replies. The batch shares one compiler refresh. Full `lsp {op: "edges"}` scans run independently of compiler requests.
 
-`lsp_diagnostics_change` plans checks for changed JavaScript and direct dependents declared in the current manifest. The plan records the HEAD revision used for comparison. Add `dryRun:false` to run up to eight candidates. `budgetMs` limits when new checks can start, and the result identifies omitted work.
+`lsp_diagnostics {mode: "change"}` plans checks for changed JavaScript and direct dependents declared in the current manifest. The plan records the HEAD revision used for comparison. Add `dryRun:false` to run up to eight candidates. `budgetMs` limits when new checks can start, and the result identifies omitted work.
 
 #### Fresh Codex Cloud executor check for Apex Lightsail
 
@@ -986,7 +1012,7 @@ python3 tools/env/apex-lightsail-preflight.py --gateway-sha "$GATEWAY_SHA" --cap
 
 The probe uses `APEX_SSH_USER`, `APEX_GATEWAY_HOST`, `APEX_CAPTURE_HOST`, `APEX_GATEWAY_ED25519_SHA256`, and `APEX_CAPTURE_ED25519_SHA256`. Use fingerprints verified independently in the instance consoles. The client authenticates with the Vault-backed `APEX_SSH_PRIVATE_KEY` binding or an authorized SSH agent. The JSON receipt reports each worker's checkout, default lock-file presence, and browser process count. Require a live Apex occupancy check before starting browser work.
 
-Verify the App attachment by dry-running `apex_shot_survey` with `track: "portimao"`, `preset: "custom"`, `fracs: [0.2, 0.315]`, `cam: "park"`, `backend: "webgl2"`, `gl: "swiftshader"`, `profile: "preview"` and `dryRun: true`. Confirm both fractions and the renderer settings in the returned plan.
+Verify the App attachment by dry-running `apex_capture` with `mode: "track_survey"`, `track: "portimao"`, `options: {preset: "custom"}`, `fracs: [0.2, 0.315]`, `cam: "park"`, `backend: "webgl2"`, `gl: "swiftshader"`, `profile: "preview"` and `dryRun: true`. Confirm both fractions and the renderer settings in the returned plan.
 
 Pins the wrap always applies (you cannot override them):
 
