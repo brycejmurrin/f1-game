@@ -502,4 +502,7 @@ test("__apex.freeCam cmd() sets the grid and DOF the UI sets; an unknown grid is
   assert.equal(FC.cmd({ grid: "spiral" }).grid, "thirds", "an unknown grid name is ignored");
   const c = FC.cmd({ dofFocus: 7, dofBlur: -1 });
   assert.equal(c.dofFocus, 1); assert.equal(c.dofBlur, 0, "DOF clamps to 0..1");
+  FC.cmd({ dofBlur: 0.3 });
+  const n = FC.cmd({ dofFocus: null, dofBlur: "" });
+  assert.equal(n.dofFocus, 1); assert.equal(n.dofBlur, 0.3, "null and empty leave DOF unchanged");
 });
