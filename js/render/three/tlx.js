@@ -5510,7 +5510,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           if (frame.eye) mirCam.position.set(frame.eye[0], frame.eye[1], frame.eye[2]);
           const z = frame.skyZenith || frame.fogColor;
           if (z && z.length >= 3) scene.background.setRGB(z[0], z[1], z[2]);
-          lit.updateFrame(frame, true);   // true: the forward lamp-shadow slot is off in the mirror (tsl-lit)
+          lit.updateFrame(frame, true); { const _T = frame.tune, _envOn = envRT && envReady && !_envBlank && !frame.noEnv && !_envActive; if (lit.setEnvStr) lit.setEnvStr(_envOn ? (_T && _T.carEnvCube != null ? _T.carEnvCube : 0) : 0, !!_envOn); }   // true: lamp shadow off; restore the cube updateFrame just cleared
           if (fx) fx.updateFrame(frame);
           _mirVP.set(frame.viewProj); _mirEye = frame.eye || null; _mirCull = frame.cullDist || 0; _mirFog = frame.cullFog || null;
           scene.backgroundNode = null;
