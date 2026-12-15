@@ -278,6 +278,10 @@ html:has(> body > :is(#pausemenu, #results):is(:not([hidden]), [open])) #ios-ins
 .res-personal button { margin-left: auto; min-height: var(--chip-h); color: var(--text); }
 #results-table > .sel-label,
 #standings-body > .sel-label { margin-top: calc(var(--gap) * 1.2); }
+/* Standings can open before the Data Hub stylesheet has loaded. */
+#standings-body > [data-results-part="empty"] {
+  padding: var(--gap); text-align: center; text-wrap: balance; font-size: var(--fs-3);
+}
 #standings-body > .sel-label:first-child { margin-top: 0; }
 #res-daily-share, #res-ghost-clear {
   display: flex;
@@ -469,6 +473,9 @@ body:has(> :where(#datahub) > dialog[open]) #save-warning { display: none; }
 }
 /* Strip + chip box live in css/components.css. Idle ink stays here so HTP
    chips stay `--text` while career guide/history stay `--dim`. */
+@media (pointer: fine) {
+  #howtoplay #htp-contents a { min-height: var(--tap); }
+}
 #htp-contents a { color: var(--text); }
 #howtoplay:has(#htp-controls:target) #htp-contents a[href="#htp-controls"],
 #howtoplay:has(#htp-racing:target) #htp-contents a[href="#htp-racing"],

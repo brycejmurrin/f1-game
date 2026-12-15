@@ -193,6 +193,12 @@
    body.desktop still CSS-hides both (css/responsive.css). */
 #pm-calib:disabled + #pm-calib-help { color: var(--dim); }
 #pm-calib[hidden] + #pm-calib-help { display: none; }
+/* Keep Settings rows aligned across panels on roomy mouse layouts. */
+@media (pointer: fine) and (min-height: 700px) {
+  #pmsettings-inner[data-density="normal"] .pm-group { --chip-h: var(--tap); }
+  #pmsettings-inner[data-density="normal"] #pm-pace { min-height: var(--tap); }
+  #pmsettings-inner .pm-group details > summary { min-height: var(--tap); }
+}
 /* RESET KEYS is the last reachable control when CONTROLLER is hidden.
    Sheet-body padding alone left the plate flush against .sheet-foot
    and the bottom of the button clipped at max scroll. Extra tap+pad on
@@ -410,12 +416,16 @@ body[data-density="compact"] #pmsettings-inner .pm-groups .set-row > div > butto
 #pmsettings-inner:not([data-density="compact"]) #pm-panel-appearance > details { grid-column: 1 / -1; }
 #pmsettings-inner:not([data-density="compact"]) #pm-panel-appearance :is(.pm-look-h, .pm-accent-swatches, .pm-replay-intro) { grid-column: 1 / -1; }
 #pmsettings-inner:not([data-density="compact"]) .pm-group :is(#pm-keys-section, #pm-pad-section, #pm-button-profiles) { grid-column: 1 / -1; }
-/* DISPLAY: HUD / METRICS / RENDERER each on their own row (UI SIZE moved to
-   APPEARANCE › READABILITY). Named areas so an open fold cannot steal the hole. */
+/* Keep Camera Feel ahead of Cockpit, matching keyboard order and the
+   single-column view. Reset belongs to the entire page. */
+#pmsettings-inner .pm-group:not(#pm-panel-controls) > [data-reset-settings],
+#audioset > section:has(#as-mix-test) { grid-column: 1 / -1; }
+#audioset :is(#as-mix-test, #as-mix-stop) { flex: 1 1 12rem; }
 #pmsettings-inner:not([data-density="compact"]) #pm-panel-display {
   grid-template-areas:
     "hudopts hudopts"
     "metrics metrics"
+    "camfeel camfeel"
     "cockpit cockpit";
   grid-auto-flow: dense;
 }
@@ -431,6 +441,7 @@ body[data-density="compact"] #pmsettings-inner .pm-groups .set-row > div > butto
   align-self: start;
   min-width: 0;
 }
+#pmsettings-inner:not([data-density="compact"]) #pm-panel-display #pm-camfeel { grid-area: camfeel; min-width: 0; }
 #pmsettings-inner:not([data-density="compact"]) #pm-panel-display #pm-cockpit { grid-area: cockpit; margin: 0; min-width: 0; }
 }
 /* DISPLAY sliders (and APPEARANCE's UI SIZE) are settings rows, not tuner
@@ -921,7 +932,7 @@ body.desktop:not([data-phone-tilt]) #pm-calib-help { display: none !important; }
   margin-inline-start: 0;
 }
 :is(#pm-file-save-parts, #pm-file-preview) label {
-  min-height: calc(var(--tap) * 0.8);
+  min-height: var(--tap);
   padding-block: calc(var(--gap) * 0.15);
 }
 :is(#pm-file-save-parts, #pm-file-preview) input[type="checkbox"] {
