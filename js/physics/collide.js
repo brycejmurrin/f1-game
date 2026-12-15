@@ -323,17 +323,19 @@ const Collide = (() => {
       p.sweepGeneration = sweepGeneration;
       p.sweepD = deltaS(c.prog - p.prog); p.sweepX = c.x - p.x;
       p.sweepEligible = false;
-      p.sweepTwist = false;
       // Squared compare: same reject as Math.hypot(...) > lim (D·DP7).
       const lim = Math.max(6, Math.abs(c.speed) * dt * 2 + 1);
       if (p.sweepD * p.sweepD + p.sweepX * p.sweepX > lim * lim) return;
       p.sweepAngle = bodyAngle(c);
+      p.sweepEligible = true;
+    }
+    function fastTurn(pose) {
+      // Only surviving pairs need this wrapped angle test.
       // A large heading change this step makes a fixed-orientation TOI wrong.
       // Skipping the sweep entirely let a fast car tunnel through at low fps
-      // (yaw rate × dt > 0.15 rad). Keep the car eligible and mark the twist so
+      // (yaw rate × dt > 0.15 rad). Keep the car eligible so
       // the pair falls back to an axis-aligned TOI instead.
-      p.sweepTwist = Math.abs(wrapDelta(p.sweepAngle - p.angle, TWO_PI)) > 0.15;
-      p.sweepEligible = true;
+      return Math.abs(wrapDelta(pose.sweepAngle - pose.angle, TWO_PI)) > 0.15;
     }
     // Body velocity in the contact plane (prog, x), +x RIGHT, angle + = nose
     // toward +x: forward (cs, sn), RIGHT (−sn, cs). c.vLat is +RIGHT (the
@@ -469,9 +471,9 @@ const Collide = (() => {
           if (Math.min(x0, x1) > LCAR_MAX || Math.max(x0, x1) < -LCAR_MAX) continue;
           // Twisted heading this step: axis-aligned TOI (angles 0) still catches a
           // longitudinal tunnel; oriented TOI with a stale fixed angle does not.
-          const twist = pa.sweepTwist || pb.sweepTwist;
-          const a0 = twist ? 0 : pa.angle, b0 = twist ? 0 : pb.angle;
-          const a1 = twist ? 0 : pa.sweepAngle, b1 = twist ? 0 : pb.sweepAngle;
+          const spin = fastTurn(pa) || fastTurn(pb);
+          const a0 = spin ? 0 : pa.angle, b0 = spin ? 0 : pb.angle;
+          const a1 = spin ? 0 : pa.sweepAngle, b1 = spin ? 0 : pb.sweepAngle;
           if (ContactGeometry.overlap(x1, y1, a1, b1, geom)) continue;
           const hit = ContactGeometry.sweep(x0, y0, x1, y1, a0, b0, swept);
           if (!hit) continue;
