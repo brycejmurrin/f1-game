@@ -32,11 +32,13 @@ var RaceFacts = (function () {
 
   const inPits = (c) => SportingRegs.inPit(c);   // the one in-pits predicate (#7930 m9)
 
+  const battleInfo = (record) => record.info;
+
   function create() {
     let t = 0, lapLen = 0, cars = null, nextId = 1, pairVisit = 0;
     const st = new Map();          // car -> per-car timing + edge memory
     const pairs = new Map();       // "id|id" -> { ahead, pend }
-    const battles = new Map();     // "id|id" -> { since, a, b }
+    const battles = new Map();     // ordered pair -> { visit, info }
     const hist = new Map();        // player checkpoint -> { a, ga, b, gb, t }
     let pitEndT = -1e9;            // when the player last left the pit lane
     let order = [];
@@ -93,9 +95,9 @@ var RaceFacts = (function () {
     };
     // EVERY RANK_S (race-radio ticks observe every step): the ranking fills
     // the one `order` array in place with a hoisted comparator, pair / battle
-    // keys are integers. Pair records mark their last visit rather than
-    // rebuilding a membership Set each step; battle / shoved Sets are reused.
-    const _live = new Set(), _shoved = new Set();
+    // keys are integers. Pair and battle records mark their last visit
+    // rather than rebuilding membership Sets each step.
+    const _shoved = new Set();
     const pairKey = (x, y) => x * 1048576 + y;   // ids are small ints; exact below 2^53
     // The car's own flag time when it has one: a VS FRIEND rival is drawn
     // ~100 ms in the past, so the tick race-facts SAW it cross is late.
@@ -162,7 +164,8 @@ var RaceFacts = (function () {
       const seg = lapLen / K;
 
       // ── per car: timing loop and edges ──────────────────────────────────
-      let regrid = false; _shoved.clear();
+      let regrid = false;
+      if (_shoved.size) _shoved.clear();
       for (let ci = 0; ci < cars.length; ci++) {
         const c = cars[ci], s = bag(c);
         const i = Math.floor((c.prog || 0) / seg);
@@ -347,7 +350,7 @@ var RaceFacts = (function () {
       }
 
       // ── battles anywhere on the road ────────────────────────────────────
-      const live = _live; live.clear();
+      let seenBattles = 0;
       for (let i = 0; i + 1 < order.length; i++) {
         const a = order[i], b = order[i + 1];
         if (a.finished || b.finished || inPits(a) || inPits(b)) continue;
@@ -355,13 +358,14 @@ var RaceFacts = (function () {
         const g = gapFromStates(sa, sb);
         if (g == null || g > BATTLE_GAP) continue;
         const key = pairKey(sa.id, sb.id);   // ordered: a is ahead
-        live.add(key);
+        seenBattles++;
         let bt = battles.get(key);
-        if (!bt) battles.set(key, bt = { since: t, a, b, pos: i + 1 });
-        bt.gap = g; bt.pos = i + 1;
+        if (!bt) battles.set(key, bt = { visit: pairVisit, info: { since: t, a, b, pos: i + 1, gap: g } });
+        bt.visit = pairVisit;
+        bt.info.gap = g; bt.info.pos = i + 1;
       }
-      if (battles.size > live.size) {
-        for (const k of battles.keys()) if (!live.has(k)) battles.delete(k);
+      if (battles.size > seenBattles) {
+        for (const k of battles.keys()) if (battles.get(k).visit !== pairVisit) battles.delete(k);
       }
 
       const leader = order[0] || null, second = order[1] || null;
@@ -419,7 +423,7 @@ var RaceFacts = (function () {
       observe, reset, gap,
       order: () => order.slice(),
       gridOf: (c) => (grid && grid.has(c) ? grid.get(c) : null),
-      battles: () => Array.from(battles.values()),
+      battles: () => Array.from(battles.values(), battleInfo),
     };
   }
 
