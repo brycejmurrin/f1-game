@@ -487,13 +487,25 @@ jobs:
                 | sort_by(.number) | first | if . == null then "" else "train #\(.number)" end' <<<"$OPEN_PULLS" 2>/dev/null) || TRAIN_WAIT=""
             fi
           }
+          pr_error=""
           fetched='[]'
           while IFS= read -r n; do
             [ -n "$n" ] || continue
             if [ "$train" = true ]; then
               pr=$(jq -c --argjson n "$n" '.[] | select(.number == $n)' <<<"$queue_pulls")
             else
-              pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$n")
+              # A 503 here lost the CI completion for #12273. Retry this GET once
+              # on a server error only. Never parse a failed response as PR state.
+              if [ -z "$pr_error" ]; then
+                pr_error=$(mktemp)
+                trap 'rm -f "$pr_error"' EXIT
+              fi
+              if ! pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$n" 2>"$pr_error"); then
+                cat "$pr_error" >&2
+                grep -Eq '(HTTP |status code: )5[0-9]{2}([^0-9]|$)' "$pr_error" || exit 1
+                sleep "${GATE_REREAD_S:-5}"
+                pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$n")
+              fi
             fi
             state=$(jq -r .state <<<"$pr"); base=$(jq -r .base.ref <<<"$pr")
             head=$(jq -r .head.sha <<<"$pr")
