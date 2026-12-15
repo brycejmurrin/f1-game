@@ -32,6 +32,9 @@ const GLXGpuTimer = (function () {
   // open). Called from begin(); the matching endQuery is in present().
   function _gpuTimerBegin() {
     if (!_gpuTimerOn || !_gpuTimerExt || _gpuQActive) return;
+    // Keep the existing peak of five live queries. When full, let end()
+    // poll the oldest instead of evicting it before a slow GPU can answer.
+    if (_gpuQPending.length >= 5) return;
     const q = gl.createQuery();
     if (!q) return;
     gl.beginQuery(_gpuTimerExt.TIME_ELAPSED_EXT, q);
@@ -75,8 +78,6 @@ const GLXGpuTimer = (function () {
       gl.deleteQuery(q);
       _gpuQPending.shift();
     }
-    // Backstop: never let the ring grow unbounded if results stall.
-    while (_gpuQPending.length > 4) { gl.deleteQuery(_gpuQPending.shift()); }
   }
 
   // gpuTimer(true|false) toggles timing (returns whether it's supported + on);
