@@ -2154,3 +2154,31 @@ test("the exit budget counts the row build() places, not a fixed twelve (#9058 r
   const m = T.build(track, {}, curv);
   assert.ok(m.hasBays, "every bay is kept");
 });
+
+// ribbonAt fills ONE scratch (#12403): every read of the lane ribbon hands back the same record, and a
+// reading interleaved with another (laneDrive, then laneCentre at another s, then inBoxLat) is exactly
+// the value a fresh record per call gives. FRESH is the old behaviour: pitLaneAt with `out` dropped.
+test("ribbonAt reuses one record, and interleaved lane reads match a fresh record per call", () => {
+  const track = BUILT.build("bahrain"), L = track.total, p = track.pit;
+  const seen = new Set();
+  const SPY = Object.assign(Object.create(BUILT.Tracks), {
+    pitLaneAt: (t, s, out) => { const r = BUILT.Tracks.pitLaneAt(t, s, out); if (r) seen.add(r); return r; },
+  });
+  const FRESH = Object.assign(Object.create(BUILT.Tracks), { pitLaneAt: (t, s) => BUILT.Tracks.pitLaneAt(t, s) });
+  const A = commitSession({ real: { Tracks: SPY, track } }), B = commitSession({ real: { Tracks: FRESH, track } });
+  const side = p.side, hw = 7, reads = [];
+  let onRibbon = 0;
+  for (let d = -40; d <= p.lenM + 60; d += 7) {
+    const s = ((p.sIn + d) % L + L) % L, s2 = ((s + 23) % L + L) % L;
+    if (BUILT.Tracks.pitLaneAt(track, s)) onRibbon++;
+    const c = { s: s2, x: side * (hw + 4) };
+    for (const S of [A, B]) {
+      reads.push([S.pits.laneDrive(hw, side, s, true), S.pits.laneDrive(hw, side, s, false),
+        S.pits.laneCentre(hw, side, s2), S.pits.laneDrive(hw, side, s2, d % 2 === 0),
+        S.pits.inBoxLat(c, hw, side), S.pits.inLaneLat(c, hw, side)]);
+    }
+  }
+  assert.ok(onRibbon > 20, `the sweep crossed the ribbon (${onRibbon} stations)`);
+  for (let i = 0; i < reads.length; i += 2) assert.deepEqual(reads[i], reads[i + 1], `station ${i / 2}`);
+  assert.equal(seen.size, 1, `ribbonAt handed out ${seen.size} records, not one scratch`);
+});
