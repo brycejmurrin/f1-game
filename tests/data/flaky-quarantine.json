@@ -13,7 +13,7 @@
       "owner": "brycejmurrin",
       "since": "2026-12-14",
       "expires": "2026-12-28",
-      "review": "#12006: exit when the designer timeouts' root cause is fixed, or three cold CI passes of the spec with no retry; delete the rows then. Never extend without fresh failed-run evidence.",
+      "review": "Kept by #12275 (decision issuecomment-7727863359); cause follow-up #12280: the spec now annotates any mid-test navigation with its reload latches. #12006: exit when the designer timeouts' root cause is fixed, or three cold CI passes of the spec with no retry; delete the rows then. Never extend without fresh failed-run evidence.",
       "title": "workspace organization preserves controls and scroll across modes and library at 1920x937@2",
       "signature": "^(?:TimeoutError: )?locator\\.boundingBox: Timeout 60000ms exceeded\\.$",
       "evidence": "https://github.com/brycejmurrin/f1-game/actions/runs/49354808275/job/151886337610",
