@@ -33,6 +33,11 @@ const ArrangeNumber = (() => {
       input.value = Number.isFinite(v) ? String(round2(v)) : "";
       input.placeholder = placeholder;
     }
+    // iOS keeps focus in the field when a button is tapped, so its typed text would never commit and paint() would
+    // keep skipping it: a press anywhere else blurs the field first (change commits), then that control acts.
+    const away = e => { if (e.target !== input && document.activeElement === input) input.blur(); };
+    input.onfocus = () => document.addEventListener("pointerdown", away, true);
+    input.onblur = () => document.removeEventListener("pointerdown", away, true);
     input.onchange = () => {
       const text = String(input.value ?? "").trim(), n = Number(text);
       if (text && Number.isFinite(n)) set(n, unit);
