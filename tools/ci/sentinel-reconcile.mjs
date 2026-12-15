@@ -31,8 +31,8 @@ const USAGE = "usage: node tools/ci/sentinel-reconcile.mjs [<n>[,<n>…] …] [-
   "  --watch-file   also every `#<n>` / bare number in that file (the sentinel's scratch/sentinel/watch.txt); stamps\n" +
   "                 last-reconcile beside it; within 20 min of the last stamp prints `skip: last <ISO>`, reads nothing\n" +
   "  --force        with --watch-file: read inside the 20-min floor (a WATCH/UNWATCH message or the safety-net wake)\n" +
-  "  --board        pr-board --json --sessions output: one act per row (SUBSCRIBE, UNWATCH, REPORT-DRAFT) vs --watch-file; reads no API\n" +
-  "  --drafts       with --board: the file of `#<n> <sha8>` draft heads already reported (scratch/sentinel/drafts.txt)\n" +
+  "  --board        pr-board --json --sessions output: one act per row (SUBSCRIBE, UNWATCH, REPORT-DRAFT, FORWARD) vs --watch-file; reads no API\n" +
+  "  --drafts       with --board: the file of `#<n> <sha8>` draft heads and `#<n> orch` forwards already sent (scratch/sentinel/drafts.txt)\n" +
   "  --json         { rows: [{ number, head, sha, state, draft, labels, ci, ciLine, merged, mergedAt }], errors }\n" +
   "exit: 0 ok or skip, 2 usage, 3 a PR or its CI could not be read";
 
@@ -52,13 +52,18 @@ export function watchFileNumbers(text) {
 }
 
 /** reconcile.md step 4 over pr-board rows: one act per row. `watched` = Set of PR numbers in watch.txt; `sent` = Set of
- *  `<n> <sha8>` draft heads already reported. SUBSCRIBE an unwatched `ownerless: true` row; UNWATCH a watched
- *  `ownerless: false` row (hand back to its owner); REPORT-DRAFT an `ownerlessDraft` row once per head. A null
- *  `ownerless` is left as it is. Pure. (skill-creator review 2026-12-12, PR sentinel finding 10) */
+ *  `<n> <sha8>` draft heads already reported and `<n> orch` PRs already forwarded. SUBSCRIBE an unwatched
+ *  `ownerless: true` row; UNWATCH a watched `ownerless: false` row (hand back to its owner); REPORT-DRAFT an
+ *  `ownerlessDraft` row once per head; FORWARD a `needsOrch` row (the `needs-orchestrator` label) once per PR, beside
+ *  any other act, so a cross-host ask reaches the orchestrator inside 15 min (#12309 item 5). A null `ownerless` is
+ *  left as it is. The board is the sentinel's scope: a PR it lists SUBSCRIBE whatever a predecessor carried (#12309).
+ *  Pure. (skill-creator review 2026-12-12, PR sentinel finding 10) */
 export function boardActs(rows, watched = new Set(), sent = new Set()) {
   const acts = [];
   for (const r of rows || []) {
     const sha8 = String(r.sha || "").slice(0, 8);
+    if (r.needsOrch && !sent.has(`${r.number} orch`)) acts.push({ act: "FORWARD", number: r.number, sha8,
+      line: `SENTINEL #${r.number} ${sha8}: needs-orchestrator — ack within 15 min (orchestrator-ack: <request-id>)` });
     if (r.ownerlessDraft) {
       if (!sent.has(`${r.number} ${sha8}`)) acts.push({ act: "REPORT-DRAFT", number: r.number, sha8,
         line: `SENTINEL #${r.number} ${sha8}: ownerless draft (owner ${r.ownerlessDraft}) ci=${r.ci || "?"}` });
@@ -68,9 +73,9 @@ export function boardActs(rows, watched = new Set(), sent = new Set()) {
   return acts;
 }
 
-/** `#<n> <sha8>` lines → Set of `<n> <sha8>`. Pure. */
-export const sentDrafts = (text) => new Set(String(text || "").split("\n").map((l) => /^#?(\d+)\s+([0-9a-f]{7,40})/i.exec(l.trim()))
-  .filter(Boolean).map((m) => `${m[1]} ${m[2].slice(0, 8).toLowerCase()}`));
+/** `#<n> <sha8>` and `#<n> orch` lines → Set of `<n> <sha8>` / `<n> orch`. Pure. */
+export const sentDrafts = (text) => new Set(String(text || "").split("\n").map((l) => /^#?(\d+)\s+(orch\b|[0-9a-f]{7,40})/i.exec(l.trim()))
+  .filter(Boolean).map((m) => `${m[1]} ${/^orch$/i.test(m[2]) ? "orch" : m[2].slice(0, 8).toLowerCase()}`));
 
 function boardMain(F, { log, readFile }) {
   let board, watched = new Set(), sent = new Set();
