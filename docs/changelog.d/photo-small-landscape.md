@@ -1,1 +1,1 @@
-Fixed: Photo Studio uses the full-height side panel on small landscape phones so the camera settings stay within reach.
+Fixed: Photo Studio keeps its full-height side panel in landscape windows 640 px wide or narrower so camera settings stay within reach.

@@ -4,7 +4,9 @@
 // on a temporary profile clone. Every close and RESET put conditions/knobs back, so physics and the race are
 // untouched (js/ui/photo-studio.js).
 import { test, expect, BOOT_MS, clickLive } from "../helpers/fixtures.js";
-import { LANDSCAPE, PORTRAIT } from "../helpers/iphone15.mjs";
+import { CONTRACT_WINDOWS, LANDSCAPE, PORTRAIT } from "../helpers/iphone15.mjs";
+
+import { BRYCE_WINDOWS } from "../helpers/title-fit.mjs";
 
 test.use({ viewport: LANDSCAPE, hasTouch: true });
 
@@ -210,5 +212,40 @@ test("Title circuit photo changes time and weather for the shoot and restores Ho
     null, { polling: 100, timeout: BOOT_MS });
   await expect(page.locator("#ps-tod")).toBeHidden();
   await clickLive(page, "ps-close");
+  expect(pageErrors).toEqual([]);
+});
+
+test("Photo Studio keeps the landscape side dock usable during composition and review", async ({ page, pageErrors }) => {
+  test.setTimeout(240000);
+  await boot(page);
+  await page.waitForSelector('#overlay[data-home-ready="1"]', { timeout: BOOT_MS });
+  await clickLive(page, "mb-photo");
+  await expect(page.locator("#ps-panel")).toBeVisible();
+
+  // At 568×320 and 640×360 the portrait height once combined with the
+  // landscape width, leaving less than a single tap between header and footer.
+  const small = [{ width: 568, height: 320 }, { width: 640, height: 360 }];
+  const windows = [...small, ...CONTRACT_WINDOWS.map(w => w.viewport), BRYCE_WINDOWS.safari];
+  for (const review of [false, true]) {
+    if (review) {
+      await clickLive(page, "ps-capture");
+      await expect(page.locator("#ps-back-camera")).toBeVisible({ timeout: BOOT_MS });
+    }
+    for (const { width, height } of windows) {
+      await page.setViewportSize({ width, height });
+      const tag = `${width}×${height} ${review ? "review" : "camera"}`;
+      await expect(page.locator("#ps-sheet-tools"), tag).toBeHidden();
+      await expect.poll(() => page.evaluate(() => {
+        const panel = CssZoom.viewportRect(document.getElementById("ps-panel"));
+        const body = CssZoom.viewportRect(document.getElementById("ps-body"));
+        return panel.height > innerHeight * 0.75 && panel.x > 0 && body.height >= 88;
+      }), { message: tag + " leaves two tap heights for settings" }).toBe(true);
+      if (review) {
+        const columns = await page.locator("#ps-group-photo").evaluate(el =>
+          getComputedStyle(el).gridTemplateColumns.split(" ").length);
+        expect(columns, tag).toBe(width <= 640 ? 1 : 2);
+      }
+    }
+  }
   expect(pageErrors).toEqual([]);
 });
