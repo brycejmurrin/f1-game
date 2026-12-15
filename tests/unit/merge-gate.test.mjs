@@ -5347,9 +5347,9 @@ test("D-061: a run whose selected legs were deferred to the train lands the PR o
 test("D-061 trainDeferral: reads the newest attempt's jobs; an unreadable list is an error, never a pass", () => {
   const jobs = (rows) => (p) => (p.startsWith("actions/runs/9/jobs?filter=latest&per_page=100&page=1") ? { json: { jobs: rows } } : { error: `unexpected ${p}` });
   const mark = { name: TRAIN_DEFER.job, steps: [{ name: TRAIN_DEFER.step, conclusion: "success" }] };
-  assert.deepEqual(trainDeferral({ id: 9 }, jobs([mark])), { deferred: true });
-  assert.deepEqual(trainDeferral({ id: 9 }, jobs([{ ...mark, name: "Selected specs (change-aware gate) (1)" }])), { deferred: false }, "the step counts only in the verdict job");
-  assert.deepEqual(trainDeferral({ id: 9 }, jobs([])), { deferred: false });
+  assert.deepEqual(trainDeferral({ id: 9 }, jobs([mark])), { deferred: true, draftProof: false });
+  assert.deepEqual(trainDeferral({ id: 9 }, jobs([{ ...mark, name: "Selected specs (change-aware gate) (1)" }])), { deferred: false, draftProof: false }, "the step counts only in the verdict job");
+  assert.deepEqual(trainDeferral({ id: 9 }, jobs([])), { deferred: false, draftProof: false });
   assert.equal(trainDeferral({ id: 9 }, () => ({ error: "HTTP 502" })).error, "jobs of ci.yml run 9: HTTP 502");
   assert.equal(trainDeferral(undefined, jobs([])).error, "ci.yml: no run behind the green CI to read a train deferral from");
 });

@@ -104,7 +104,7 @@ import { exitIfHelp } from "../lib/cli-args.mjs";
 import { AGENT_APP_SLUG, OWNER, byAgent, byOwner, describeActor, holdLiftShadow, labelEvents, newestLabelEvent, ownerSet, scriptedShadow } from "./lib/provenance.mjs";
 import { readDeployTip } from "./lib/deploy-tip.mjs";
 import { runTipGate, tipView, ownWorktreePath, gitReason } from "./lib/tip-gate.mjs";
-import { ciEvidenceKey, isRedJob, landCiEvidence, redLabel } from "./lib/land-ci-evidence.mjs";
+import { ciEvidenceKey, draftRunEvidence, isRedJob, landCiEvidence, redLabel } from "./lib/land-ci-evidence.mjs";
 import { TRAIN_PREFIX, trainManifest, trainRow, verifyTrain, boardedTrainOf, RETEST_BROAD, treeDiffPaths } from "./merge-train.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -824,6 +824,11 @@ export const DERIVED_CI_JOBS = Object.freeze({
  */
 export const TRAIN_DEFER = Object.freeze({ job: "Selected specs (verdict)", step: "Selected legs deferred to the merge train" });
 
+/** D-077 (#12247; Bryce adopted #7109 M2, 2026-12-15): a ready flip whose green draft run (attempt 1, same head, same
+ *  base) proves the car skips ci.yml's ready-only jobs and marks the run with this step. Like TRAIN_DEFER it lands
+ *  the PR only as a train car, and only after draftProofVerdict re-checks that draft run here. */
+export const DRAFT_PROOF = Object.freeze({ job: "Selected specs (verdict)", step: "Ready tier stands on the green draft run" });
+
 /**
  * Did this ci.yml run defer its selected legs to the train? `run` is the workflow run backing the ci row (the head's
  * own or the credited H0's). Reads the newest attempt's jobs: the deferral step concluded `success` in the verdict
@@ -833,9 +838,24 @@ export function trainDeferral(run, request) {
   if (!run?.id) return { error: `${CI_WORKFLOW}: no run behind the green ${REQUIRED_CHECK} to read a train deferral from` };
   const jobs = listAll(`actions/runs/${run.id}/jobs?filter=latest`, request, (j) => j?.jobs, 5);
   if (jobs.error) return { error: `jobs of ${CI_WORKFLOW} run ${run.id}: ${jobs.error}` };
-  const deferred = jobs.rows.some((j) => String(j?.name || "").replace(/^ci \/ /, "") === TRAIN_DEFER.job
-    && (Array.isArray(j?.steps) ? j.steps : []).some((s) => s?.name === TRAIN_DEFER.step && s?.conclusion === "success"));
-  return { deferred };
+  const marked = (m) => jobs.rows.some((j) => String(j?.name || "").replace(/^ci \/ /, "") === m.job
+    && (Array.isArray(j?.steps) ? j.steps : []).some((s) => s?.name === m.step && s?.conclusion === "success"));
+  return { deferred: marked(TRAIN_DEFER), draftProof: marked(DRAFT_PROOF) };
+}
+
+/** D-077: does the draft run behind a draft-proof ready `run` really prove `sha`? The newest PR-scoped ci.yml run on
+ *  `sha` older than `run` must carry a green `CI (draft fast tier)` on attempt 1, and its guards record must name the
+ *  same base as the ready run's (the 15-F5 guard). → row (ok or a refusal that asks for a fresh push) | { error }. */
+export function draftProofVerdict({ pull, sha, run, request, record = ciRecord }) {
+  const ev = draftRunEvidence(pull, sha, run?.id, request);
+  if (ev.error) return { error: `draft proof on ${sha.slice(0, 8)}: ${ev.error}` };
+  const redo = "push a fresh commit: its ready run runs the full ready tier";
+  if (!ev.run) return row(false, `${REQUIRED_CHECK} run ${run?.id} claims a draft proof, but no draft run on ${sha.slice(0, 8)} precedes it — ${redo}`);
+  if (ev.check?.conclusion !== "success") return row(false, `${REQUIRED_CHECK} run ${run.id} claims a draft proof, but draft run ${ev.run.id} on ${sha.slice(0, 8)} is ${ev.check ? ev.check.conclusion || ev.check.status || "pending" : "not a green draft fast tier"} — ${redo}`);
+  if (ev.run.run_attempt !== 1) return row(false, `draft run ${ev.run.id} passed only on attempt ${ev.run.run_attempt}: a pass that needed a retry is a red — ${redo}`);
+  const drafted = record(ev.run, request).base, ready = record(run, request).base;
+  if (!drafted || drafted !== ready) return row(false, `draft run ${ev.run.id} tested base ${drafted.slice(0, 8) || "unknown"}, ready run ${run.id} base ${ready.slice(0, 8) || "unknown"}: the base moved — ${redo}`);
+  return row(true, `draft run ${ev.run.id} green on attempt 1, same head ${sha.slice(0, 8)} and base ${ready.slice(0, 8)} (D-077)`);
 }
 
 const failedSteps = (j) => (Array.isArray(j?.steps) ? j.steps : []).filter((s) => s?.conclusion === "failure").map((s) => String(s?.name || ""));
@@ -1499,11 +1519,22 @@ export function evaluate({ pr, sha = "", request = api, root = ROOT, localMerge 
     } else rows.ci = { ...rows.ci, evidence: `${rows.ci.evidence} (no CI credit: ${c.none})` };
   }
   // D-061: legs deferred to the train prove nothing for a PR landing alone. A car (forTrainCar) and a train pass on.
-  if (rows.ci.ok && !forTrainCar && !String(pull.head?.ref || "").startsWith(TRAIN_PREFIX)) {
+  // D-077: a draft-proof run is re-checked for cars too (draftProofVerdict), then lands only as a train car.
+  if (rows.ci.ok && !String(pull.head?.ref || "").startsWith(TRAIN_PREFIX)) {
     const backing = credited ? credited.run : ciRun;
     const d = trainDeferral(backing, request);
     if (d.error) return { error: d.error };
-    if (d.deferred) {
+    const proof = d.draftProof ? draftProofVerdict({ pull, sha: credited ? credited.sha : head, run: backing, request }) : null;
+    if (proof?.error) return { error: proof.error };
+    if (proof && !proof.ok) {
+      rows.ci = proof;
+      ciRun = undefined;
+    } else if (proof && !forTrainCar) {
+      rows.ci = { ...row(false, `${REQUIRED_CHECK} run ${backing.id} stands on its green draft run (${proof.evidence}): the train runs the ready-only jobs, so it lands as a train car, not alone; to land alone (a \`deploy:red\` fixer, \`priority\`), add the label and push a fresh commit`), pending: true, deferred: true };
+      ciRun = undefined;
+    } else if (proof) {
+      rows.ci = row(true, `${rows.ci.evidence}; ${proof.evidence}`);
+    } else if (d.deferred && !forTrainCar) {
       rows.ci = { ...row(false, `${REQUIRED_CHECK} run ${backing.id} deferred its selected browser legs to the merge train (D-061): it lands as a train car, not alone; to land alone (a \`deploy:red\` fixer, \`priority\`), add the label and push a fresh commit, whose run then runs the legs`), pending: true, deferred: true };
       ciRun = undefined;
     }
