@@ -3,7 +3,9 @@
    post-then-wait loop against a STUBBED fetch. No network: every GitHub call goes through the injected io.fetch. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { formatCommand, findReply, replySummary, parseArgs, readCommand, send } from "../../tools/bridge/send.mjs";
+import fs from "node:fs";
+import { formatCommand, findReply, replySummary, parseArgs, readCommand, send, bridgeCommands } from "../../tools/bridge/send.mjs";
+import { nodeRun } from "../helpers/node-run.mjs";
 
 const CMD_RE = /```apex-cmd[ \t]*\n([\s\S]*?)```/;   // js/agent/apex-bridge.js
 const result = (o) => "```apex-result\n" + JSON.stringify(o) + "\n```";
@@ -22,6 +24,35 @@ test("formatCommand refuses what would break or misroute the fence", () => {
   assert.throws(() => formatCommand({ cmd: "tap", args: { text: "```" } }), /close the fence/);
   assert.throws(() => formatCommand({ args: {} }), /cmd/);
   assert.throws(() => formatCommand([1]), /object/);
+});
+
+const BRIDGE_SRC = fs.readFileSync(new URL("../../js/agent/apex-bridge.js", import.meta.url), "utf8");
+
+test("bridgeCommands reads the page's CMDS keys (shorthand and keyed rows) from the real apex-bridge.js", () => {
+  const cmds = bridgeCommands(BRIDGE_SRC);
+  const sample = ["ping", "facts", "ledger", "gpuTest", "wait", "frames", "dom", "snap", "plan", "drive", "batch"];
+  assert.deepEqual(sample.filter((c) => cmds.has(c)), sample);
+  assert.equal(cmds.has("nope"), false);
+  assert.deepEqual([...bridgeCommands("x\n  const CMDS = {\n    ping: () => 1,\n    facts,\n  };\n")], ["ping", "facts"]);
+  assert.throws(() => bridgeCommands("no table here"), /not found/);
+});
+
+test("formatCommand with the CMDS set refuses an unknown cmd or batch step", () => {
+  const cmds = bridgeCommands(BRIDGE_SRC);
+  assert.throws(() => formatCommand({ cmd: "nope" }, null, cmds), /unknown bridge command "nope"/);
+  assert.throws(() => formatCommand({ cmd: "batch", args: { steps: [{ cmd: "facts" }, { cmd: "ledgr" }] } }, null, cmds), /"ledgr"/);
+  assert.equal(formatCommand({ cmd: "batch", args: { steps: [{ cmd: "facts" }, { cmd: "ledger" }] } }, null, cmds),
+    '```apex-cmd\n{"cmd":"batch","args":{"steps":[{"cmd":"facts"},{"cmd":"ledger"}]}}\n```');
+});
+
+test("send.mjs --dry-run: a known cmd prints the fence (exit 0), an unknown one exits 2 and prints nothing", () => {
+  const ok = nodeRun("tools/bridge/send.mjs", ["--dry-run", "--by", "h:1", "--cmd", '{"cmd":"ledger"}']);
+  assert.equal(ok.status, 0);
+  assert.equal(ok.stdout, '```apex-cmd\n{"cmd":"ledger","by":"h:1"}\n```\n');
+  const bad = nodeRun("tools/bridge/send.mjs", ["--dry-run", "--cmd", '{"cmd":"nope"}']);
+  assert.equal(bad.status, 2);
+  assert.equal(bad.stdout, "");
+  assert.equal(bad.stderr.split("\n")[0], 'unknown bridge command "nope": not in CMDS (js/agent/apex-bridge.js)');
 });
 
 test("findReply: OWNER only, matches re (string or number), skips hellos and other replies", () => {

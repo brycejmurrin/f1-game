@@ -10,6 +10,8 @@
  * the command's id arrives (OWNER replies only: the repo is public). The parse is watch.mjs `parseResult`; a reply cut
  * at MAX_REPLY (`truncated`) is flagged so you ask for less. The token (GH_TOKEN / GITHUB_TOKEN / `gh auth token`)
  * goes only in the Authorization header. The page side is js/agent/apex-bridge.js (CMD_RE, the driver lease).
+ * A `cmd` (and every `batch` step's) must be a key of the page's CMDS, read from js/agent/apex-bridge.js: a typo is
+ * refused here (exit 2, --dry-run too) before it costs a round trip on the phone.
  * Exit: 0 posted / reply ok, 1 GitHub error, 2 bad args, 3 no token, 4 no reply in time, 5 reply ok:false.
  */
 import fs from "node:fs";
@@ -31,11 +33,31 @@ const USAGE = `usage: node tools/bridge/send.mjs --issue <n> --by <driver> (--fi
   exit: 0 posted / reply ok, 1 GitHub error, 2 bad args, 3 no token, 4 no reply in time, 5 reply ok:false`;
 
 const API = "https://api.github.com";
+const BRIDGE_SRC = new URL("../../js/agent/apex-bridge.js", import.meta.url);
 
-/** The comment body for one command: a single apex-cmd fence the page's CMD_RE reads. Pure; throws on a bad command. */
-export function formatCommand(msg, by) {
+/** The page's command names: the keys of `const CMDS = { … };` in apex-bridge.js source. Pure; throws when not found. */
+export function bridgeCommands(src) {
+  const block = /\n  const CMDS = \{\n([\s\S]*?)\n  \};/.exec(src);
+  if (!block) throw new Error("const CMDS = { … } not found in js/agent/apex-bridge.js");
+  return new Set([...block[1].matchAll(/^ {4}([A-Za-z_$][\w$]*)\s*[,:]/gm)].map((m) => m[1]));
+}
+
+/** Throws when `msg.cmd`, or a `batch` step's cmd, is not one of `cmds`. Pure. */
+export function checkKnown(msg, cmds) {
+  const bad = (c) => { throw new Error(`unknown bridge command ${JSON.stringify(c)}: not in CMDS (js/agent/apex-bridge.js)`); };
+  if (!cmds.has(msg.cmd)) bad(msg.cmd);
+  const steps = msg.cmd === "batch" && msg.args && Array.isArray(msg.args.steps) ? msg.args.steps : [];
+  for (const s of steps) if (!s || !cmds.has(s.cmd)) bad(s && s.cmd);
+}
+
+/**
+ * The comment body for one command: a single apex-cmd fence the page's CMD_RE reads. Pure; throws on a bad command,
+ * and, given `cmds` (bridgeCommands), on a name the page does not know.
+ */
+export function formatCommand(msg, by, cmds = null) {
   if (!msg || typeof msg !== "object" || Array.isArray(msg)) throw new Error("the command must be a JSON object");
   if (typeof msg.cmd !== "string" || !msg.cmd) throw new Error('the command needs a "cmd" string');
+  if (cmds) checkKnown(msg, cmds);
   const out = { ...msg };
   if (by != null) {
     if (out.by != null && out.by !== by) throw new Error(`the command's "by" (${out.by}) differs from --by (${by})`);
@@ -138,7 +160,7 @@ export async function send(o, io) {
 if (isMain(import.meta.url)) {
   exitIfHelp(process.argv.slice(2), USAGE);
   let o, body;
-  try { o = parseArgs(process.argv.slice(2)); body = formatCommand(readCommand(o), o.by); }
+  try { o = parseArgs(process.argv.slice(2)); body = formatCommand(readCommand(o), o.by, bridgeCommands(fs.readFileSync(BRIDGE_SRC, "utf8"))); }
   catch (e) { console.error(`${e.message}\n${USAGE}`); process.exit(2); }
   if (o.dryRun) { console.log(body); process.exit(0); }
   const token = githubToken();

@@ -14,9 +14,10 @@ The `physState()` `slipFactor` / `axFrac` pair comes from `AgentView.slipBudget`
 
 ## Closed-loop trial
 
-The `frontGrip` 0.94 vs 1.00 trial (`reset(0.30,60,0,42)`, 180 `act` steps) is the VM version under
-§Seeded serialized A/B. Higher `frontGrip` holds a tighter line (smaller |x|); for mid-corner understeer
-raise `frontGrip` (or lower `yawInertia`).
+For a one-knob A/B use the open-loop sweep first: `node tools/check/physics-ab-sweep.mjs --param <key>` (SKILL.md),
+a fresh game per value. A closed-loop trial (`reset()` then N `act` steps, §Seeded serialized A/B) only shows a
+difference while the car stays on the tarmac: the old suzuka `frontGrip` 0.94 vs 1.00 trial (`reset(0.30,60,0,42)`,
+180 steps at steer -0.4) left the road in both configs and scrubbed 60 → ~21 m/s, so it showed nothing.
 
 Open-loop:
 
@@ -30,26 +31,13 @@ Init order: `docs/DEBUG-HOOKS.md` §Headless / RL control loop; `reset()` does i
 
 ## Seeded serialized A/B
 
-Use a Node VM first; use one parent-owned browser/page only when native evidence
-is needed. Stage `seed(42)` BEFORE `race(id)`, then `go()` and a seeded reset.
-For each config, reset to the same episode seed/pose and assert a non-null obs
-and `world().state.playerReady` (or `world().ego` on success). Record physics
-setter results; unknown/nonfinite values are rejected rather than silently used.
-
-```js
-const {createGame} = require("./tools/lib/game-vm.cjs");
-const g = await createGame({track:"suzuka"});
-try {
-  const a=g.apex; a.seed(42); await g.race("suzuka"); a.go(); a.headless(true);
-  for (const frontGrip of [0.94,1.0]) {
-    a.setPhysics({frontGrip});
-    let o=a.reset(0.30,60,0,42);
-    if (!o) throw new Error("player not staged");
-    for(let i=0;i<180;i++) o=a.act({steer:-0.4,throttle:true,brake:false},1/60,1);
-    // Save frontGrip, seed, pose, final obs and terminal; compare directionally.
-  }
-} finally { g.close(); }
-```
+Use a Node VM first (`physics-ab-sweep.mjs` is the bundled one-knob version); use one parent-owned browser/page only
+when native evidence is needed. For a hand-written closed-loop script (an `.mjs` file in `scratch/`, so top-level
+`await` parses; a `.cjs` needs an async wrapper): one fresh `createGame` per config, stage `seed(42)` BEFORE
+`race(id)`, then `go()` and the same seeded `reset(frac, v, x, seed)` pose; assert a non-null obs and
+`world().state.playerReady`. `setPhysics` throws on a non-finite value but silently ignores an unknown key (it returns
+`tuning()` either way), so read the returned `tuning()` back to confirm the knob moved; the sweep refuses an unknown
+`--param`. Record the config, seed, pose, final obs and end speed, and compare directionally.
 
 For browser fallback, use `launchChromium`, finite `waitForFunction(fn,null,
 {polling:100,timeout:45000})`, and close each page/browser in `finally`.

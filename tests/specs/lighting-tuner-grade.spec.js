@@ -284,8 +284,8 @@ test("new grading controls clamp, persist, reset, and export", async ({ page }) 
   // on a change that was correct. Hard-coding a bound here re-arms that trap
   // every time a slider is retuned; deriving it means the test checks what it
   // actually cares about (clamping HAPPENS, and to the declared edge) and is
-  // silent about a range the tuner is free to change. Same rule the mcp-probe
-  // skill's THIRD trap states for knob work: verify TUNE_DEFS by reading it.
+  // silent about a range the tuner is free to change. Same rule as mcp-probe
+  // traps-scene.md §Verify TUNE_DEFS by grep: read TUNE_DEFS for knob work.
   const bounds = await page.evaluate(() => {
     // BARE `LightTune`, not `window.LightTune`. js/lighting/lighting.js declares it
     // as `const LightTune = (function () {`, and a top-level `const` in a

@@ -68,7 +68,7 @@ a footprint touching tarmac drops the **entire shape**. Too-close props silently
   racing line" bug: `building()`/`neonTower`/masts testing an inner-face point on a curving street).
 - **`RAW.*` (engine-internal, not on the circuit `api`) bypasses the guard.** Crowd spectators via `RAW.addBox` are not
   footprint-tested; only place them behind a shell.
-- **Regression:** `tests/specs/props-over-road.spec.js` — CI group `circuits` (the PR's own CI; a whole group is Bryce's opt-in).
+- **Regression:** `tests/specs/props-over-road.spec.js` — CI group `circuits` (the PR's own CI).
   One track: `TRACK=<id> PORT=<p> node tools/track/measure-props-over-road.mjs --shots` (browser, parent only).
 
 ## Terrain anchoring
@@ -85,7 +85,8 @@ shift only, never the side flip: `groundPatch`, `waterField`, `frameAt`, `overhe
 
 ## Vertex budget — increment, not a ceiling
 
-Per-circuit prop size: `node tools/track/props-tris.cjs <id>` (`--all`); `tests/unit/props-tri-ratchet.test.mjs` fails past its margin (the test header). Also `node tools/track/verify-track.cjs <id>` before and after; keep the edit at or below the existing count unless you can say why.
+Per-circuit prop size: `node tools/track/props-tris.cjs <id>` (`--all`); `tests/unit/props-tri-ratchet.test.mjs` fails both ways against `tools/track/props-tris-baseline.json` (SKILL.md
+"Grounded": raise with a reason, lower a STALE row). Also `node tools/track/verify-track.cjs <id>` before and after.
 `every(20)` for sparse features, `every(5)` only for hero sections; jitter
 with `hash()`; double-place at two distances instead of doubling density.
 
@@ -101,8 +102,9 @@ Levers in order (then `node tools/track/clip-audit.cjs <id> --why`, `node tools/
 
 ## Overhead landmarks
 
-Bridges/flyovers need clearance — a low `place()`/`building()` can hit the
-deck from below.
+A footbridge, gantry or bridge deck over the road is `overheadSpan(spec)` (declared `clearance` ≥ 4.8 m, support
+footprints checked; `docs/SCENERY-API.md`), never hand-rolled boxes. Under any span, a low `place()`/`building()`
+can still hit the deck from below.
 
 ## Trees/lamps
 

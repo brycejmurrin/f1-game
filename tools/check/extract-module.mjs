@@ -13,8 +13,9 @@
      node tools/check/extract-module.mjs <file> <start> <end> --mutable a,b,c \
           --out artifacts/tmp/body.js --g-out artifacts/tmp/g.txt         # rewrite
 
-   The analyse pass prints FREE names sorted; classify them yourself against
-   the source file's `let` vs `const`/`function` declarations, then run the
+   The analyse pass prints FREE names sorted, each tagged with its declaration
+   in the file (`name×count:let|const|var|function|class|param|global`), then a
+   `= mutable N` line naming the let/var ones: the `--mutable` list for the
    rewrite pass. Used for the js/game.js and js/track/tracks.js splits. */
 import { readFileSync, writeFileSync } from "node:fs";
 import * as espree from "espree";
@@ -23,21 +24,25 @@ import * as eslintScope from "eslint-scope";
 const [file, startS, endS, ...rest] = process.argv.slice(2);
 if (file === "--help" || file === "-h") {
   console.log("usage: extract-module.mjs <file> <startLine> <endLine> [--mutable a,b] [--out f] [--g-out f]\n" +
-    "       extract-module.mjs --rank <file> [--top N] [--json]   # whole top-level functions, fewest boundary crossings first");
+    "       extract-module.mjs --rank <file> [--top N] [--min-lines N] [--json]   # whole top-level functions, fewest boundary crossings first");
   process.exit(0);
 }
 if (file === "--rank") {
   // --rank (skill-creator review 2026-12-12, slim-bloat): name×crossings per top-level function (tools/lib/function-crossings.mjs).
+  // --min-lines (skill audit 2026-12-14): an OVER file needs a carve at least as long as its overage; unfiltered,
+  // the cheapest rows are 1-line helpers that cannot clear the ceiling.
   const { rankFunctions, rankLines } = await import("../lib/function-crossings.mjs");
-  const argv = process.argv.slice(3), ti = argv.indexOf("--top");
-  const target = argv.find((a, i) => !a.startsWith("--") && (ti < 0 || i !== ti + 1));
-  const top = ti >= 0 ? Number(argv[ti + 1]) : 40;
-  if (!target || !(top > 0)) { console.error("usage: extract-module.mjs --rank <file> [--top N] [--json]"); process.exit(1); }
-  let rows;
-  try { rows = rankFunctions(readFileSync(target, "utf8")); }
+  const argv = process.argv.slice(3), ti = argv.indexOf("--top"), mi = argv.indexOf("--min-lines");
+  const target = argv.find((a, i) => !a.startsWith("--") && (ti < 0 || i !== ti + 1) && (mi < 0 || i !== mi + 1));
+  const top = ti >= 0 ? Number(argv[ti + 1]) : 40, minLines = mi >= 0 ? Number(argv[mi + 1]) : 1;
+  if (!target || !(top > 0) || !(minLines > 0)) { console.error("usage: extract-module.mjs --rank <file> [--top N] [--min-lines N] [--json]"); process.exit(1); }
+  let all;
+  try { all = rankFunctions(readFileSync(target, "utf8")); }
   catch (e) { console.error(`--rank ${target}: ${e.message}`); process.exit(1); }
+  const rows = all.filter((r) => r.lines >= minLines);
+  const kept = minLines > 1 ? `${rows.length} of ${all.length} (≥${minLines} lines)` : `${all.length}`;
   console.log(argv.includes("--json") ? JSON.stringify(rows.slice(0, top), null, 1)
-    : [...rankLines(rows, { top }), `= rank ${rows.length} top-level functions in ${target} (out = file-scope names used, in = references from the rest of the file)`].join("\n"));
+    : [...rankLines(rows, { top }), `= rank ${kept} top-level functions in ${target} (out = file-scope names used, in = references from the rest of the file)`].join("\n"));
   process.exit(0);
 }
 if (!file || !startS || !endS) {
@@ -91,7 +96,16 @@ if (!mutable.size) {
     const n = ref.identifier.name;
     if (!BUILTINS.has(n)) free.set(n, (free.get(n) || 0) + 1);
   }
-  console.log([...free.entries()].sort((a, b) => b[1] - a[1]).map(([n, c]) => `${n}×${c}`).join(" "));
+  // Tag each name by its declaration in the whole file (skill audit 2026-12-14): the let/var ones are the `G`
+  // accessors the carve costs. A file that does not parse whole keeps the untagged list.
+  let kinds = null;
+  try { kinds = (await import("../lib/function-crossings.mjs")).declKinds(lines.join("\n")); } catch { kinds = null; }
+  const rows = [...free.entries()].sort((a, b) => b[1] - a[1]);
+  console.log(rows.map(([n, c]) => kinds ? `${n}×${c}:${kinds.get(n) || "global"}` : `${n}×${c}`).join(" "));
+  if (kinds) {
+    const mut = rows.map(([n]) => n).filter((n) => ["let", "var"].includes(kinds.get(n)));
+    console.log(`= mutable ${mut.length}${mut.length ? ` (--mutable ${mut.join(",")})` : ""}`);
+  }
   process.exit(0);
 }
 

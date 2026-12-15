@@ -10,7 +10,8 @@ indexed by per-vertex **MAT id**, blended over the procedural look via
 `matTexMix`. Tool: `tools/gen/assets.mjs`. Loader: `js/render/shared/assets.js`.
 
 The pack's standing facts (ships ON, the `matTex(0)` A/B switch, all three backends)
-live in AGENTS.md §Baked asset pack. Deep reference: `docs/research/ASSET-API-RESEARCH.md`.
+live in AGENTS.md §Baked asset pack. Deep reference: `docs/research/ASSET-API-RESEARCH.md` (its CLI examples
+lag; `node tools/gen/assets.mjs --help` is the authoritative signature list).
 
 **Start with `__apex.assets()`** (browser-only, parent session: `mcp-probe`/`apex_eval`; a subagent marks it
 unverified and starts at the static trace). It splits the two causes of a flat look: `uploaded: false` (or
@@ -33,6 +34,8 @@ write the exact command into the PR body for Bryce, or ask him for a grant (in a
 - Planning a pack regeneration (`bake-synthetic`, Bryce runs it) or adding CC0 scan layers.
 - Validate a room spec or draft a procedural Blender room: `python3 tools/assets/procedural-room.py validate tools/assets/procedural-room.example.json --out artifacts/unused` (`validate` checks the contract and writes nothing; `--out` is required but unused) (full flow: `docs/DESIGN-TOOLS.md` §Zero-spend room adapter).
 - Check a GLB / glTF model: `node tools/assets/gltf-check.mjs <file.glb> --out scratch/<name>.json` (`--help`).
+  Getting a GLB into the game is `bake-model <id> <file.glb>` (Bryce runs it: `bake*` is denied); no circuit
+  consumes a baked model yet, scenery props are procedural (**scenery-dress**).
 - Licence/hash/size guards (`verify`).
 - Invisible / wrong / not-loading baked materials.
 - Tuning `matTexMix` / `__apex.matTex` or tier (`hd`/`high`/`low`; `off` = the pack failed or the backend is unsupported, read `error`; `browser-bake` = layers baked in the browser by `adopt()` in `assets.js`, not the shipped PNGs).
@@ -42,8 +45,6 @@ write the exact command into the PR body for Bryce, or ask him for a grant (in a
 
 - Cache-busting shell assets — the pack has **no `?v=`**; `node tools/gen/gen-shell.mjs --check` ([shell/cache](../check-changes/references/bump.md)) is
   for `js/`/`css/`/`index.html` tags only.
-- Mid-test-run pack edits — a page keeps the arrays it uploaded; reload. (`sw.js` serves
-  the manifest network-first and `?h=<md5>` files cache-first by content: its `/assets/pack/` branch.)
 - Lighting-only tweaks with no pack change → **lighting-tuner**.
 
 | Command / hook | Role |
@@ -53,16 +54,16 @@ write the exact command into the PR body for Bryce, or ask him for a grant (in a
 | `__apex.assets()` (browser-only) | `{ supported, pack, uploaded, tier, layers, error, … }` |
 | `__apex.matTex(v?)` (browser-only) | Blend 0..1; same as `lightTune({ matTexMix })` |
 
-Verify: AGENTS.md loop; the pack's own spec `tests/specs/assets-api.spec.js` runs on CI in the group
-`pick-tests.mjs` names for it (workflow step 6).
+Verify: edit check `node --test tests/unit/assets-pack.test.mjs tests/unit/mat-lockstep.test.mjs` plus
+`node tools/assets/mat-lockstep.mjs` (`lockstep: OK`), then the AGENTS.md loop; the browser spec
+`tests/specs/assets-api.spec.js` runs on CI in the group `pick-tests.mjs` names (workflow step 7).
 
 
 ## Load on demand
 
 - MAT-slot lockstep, bake/A/B, one-backend-only garble trace, mistakes →
   [references/workflow.md](references/workflow.md).
-- MAT-id drift: `node tools/assets/mat-lockstep.mjs [--live assets.json]` compares TrackGeom.MAT, both MAT_LAYERS, gen
-  SCALES and the manifest layers (plus a saved `__apex.assets().scales`); exit 1 on drift.
+- MAT-id drift: `node tools/assets/mat-lockstep.mjs [--live assets.json]` (workflow step 1); exit 1 on drift.
 
 ## Local 3D authoring
 
