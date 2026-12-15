@@ -157,3 +157,28 @@ test("the mirror pass swaps in its own lamps and puts the forward set back", () 
   assert.match(src, /frame\.lights = sv\.lights; frame\.tailStart = sv\.tailStart; frame\.tailCount = sv\.tailCount;/,
     "restored in the same finally as the camera");
 });
+
+test("mirror materializes only its prefix while the whole rank keeps fading and warming", () => {
+  const full = load({ lampWarmup: 1, lampFlicker: 0.3 }), limited = load({ lampWarmup: 1, lampFlicker: 0.3 });
+  const track = { _lights: street(12) }, cars = Array(22).fill({});
+  for (let i = 0; i < 240; i++) {
+    const eye = [0, 1.2, 500 + i * 2], cap = [8, 1, 0, 24][(i >> 4) % 4];
+    function render({ FL, clock }, mirrorLampCap) {
+      clock.now = i * 50;
+      const frame = { time: i / 20 };
+      FL.setFrameLights(frame, track, cars, eye, 1, [0, 0, 1], i % 7 === 0);
+      frame.tailStart = frame.lights.length / 15;
+      frame.tailCount = 1;
+      frame.lights.push(...Array(15).fill(i));
+      frame.mirrorLampCap = mirrorLampCap;
+      const v = FL.viewLights(frame, eye, [0, 0, -1]);
+      return { main: Array.from(frame.lights), rear: Array.from(v.lights), start: v.tailStart, count: v.tailCount };
+    }
+    const a = render(full, 0), b = render(limited, cap);
+    const keep = cap ? Math.min(cap, a.start) : a.start;
+    assert.equal(b.start, keep);
+    assert.equal(b.count, 1);
+    assert.deepEqual(b.rear, a.rear.slice(0, keep * 15).concat(a.rear.slice(-15)));
+    assert.deepEqual(b.main, a.main);
+  }
+});
