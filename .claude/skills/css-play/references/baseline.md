@@ -3,14 +3,17 @@
 Read when a CSS edit changes font-size, tracking, weight or gap on a menu sheet.
 
 `tests/specs/menu-baseline.spec.js` holds the blessed PNGs (`ls tests/specs/menu-baseline.spec.js-snapshots`),
-compared at `maxDiffPixelRatio: 0.01`. A type-metric change relays text and blows that budget. CI group `baseline`
-proves it; which sheets select it is code: `node tools/ci/pick-tests.mjs`. Never run the spec locally (AGENTS.md
-rule 5). No PR run executes it: the nightly `baseline-trial` job does, on the platform the goldens were captured on
-(SwiftShader; the spec header says why), so name it not-run in the PR. A whole-group dispatch
-(`remote-group.mjs baseline --gl swiftshader`) is Bryce's opt-in.
+compared at `maxDiffPixelRatio: 0.01`. A type-metric change relays text and blows that budget. Never run the spec
+locally (AGENTS.md rule 5).
 
-No CI job writes goldens. On a red, download the shard's `playwright-artifacts-baseline-*` artifact
-(`gh run download`), REVIEW each `-actual`/`-diff` PNG (never accept one blind), copy only the moved `-actual` over
-its golden, commit it with the CSS, and ask for the group again (`needs-decision`). Skipping the re-bless has left
+Who runs it: the READY PR's `selected` leg, whenever a changed path routes to it (check:
+`node tools/ci/select-specs.mjs --files css/<file>.css --ready-pr --json`, `selected[]`), or the merge train when
+the ready run defers its plan there (docs/VERIFICATION.md). That shard keeps the SwiftShader default the goldens
+were captured on (ci.yml, "a shard carrying menu-baseline"). The nightly `baseline-trial` runs it too. So expect a
+red on your own PR after a type-metric edit; a draft's fast tier does not prove it.
+
+No CI job writes goldens. On a red, re-bless on the SAME PR before `land`, from that run:
+`node tools/ci/rebless-baseline.mjs --run <run-id>` downloads every artifact of the run (no artifact name needed)
+and lists each moved `-actual` with its `-diff`. REVIEW each pair (never accept one blind), then re-run with
+`--apply` (or `--only a,b --apply`) to copy them over the goldens, and commit them. Skipping the re-bless has left
 `menu-baseline` red on the deploy branch and blocked Pages.
-- Re-bless: `node tools/ci/rebless-baseline.mjs --run <run-id>` lists each moved -actual with its -diff to REVIEW; re-run with `--apply` (or `--only a,b --apply`) to copy them over the goldens.

@@ -160,3 +160,70 @@ test("a Rapier build that throws degrades debris off instead of rejecting race e
   assert.ok(warns.length >= 1, "the failure is logged, not swallowed");
   assert.doesNotThrow(() => M.step(1 / 60));
 });
+
+// ── #11946 B3: debris spawns sit on the BANKED road, not the centreline ─────────
+// mirrorPose (the car's kinematic mirror) and promoteBarrier (the wall panels) read
+// Tracks.sample's centreline p[1] alone, while marbleGrip adds Tracks.banking().dy:
+// on banked road the mirrors and panels spawned below the road surface. The REAL
+// function bodies run here over a stub Tracks whose bank lifts the road by 0.2 m per
+// metre of lateral offset.
+const WORLD_SRC = fs.readFileSync(path.join(ROOT, "js/physics/debris-world.js"), "utf8");
+const POOLS_SRC = fs.readFileSync(path.join(ROOT, "js/physics/debris-pools.js"), "utf8");
+function extractFn(src, name) {
+  const i = src.indexOf(`function ${name}(`);
+  assert.ok(i >= 0, `${name}() not found — was it renamed?`);
+  let depth = 0;
+  for (let k = src.indexOf("{", i); k < src.length; k++) {
+    if (src[k] === "{") depth++;
+    else if (src[k] === "}" && --depth === 0) return src.slice(i, k + 1);
+  }
+  throw new Error(`unbalanced braces reading ${name}()`);
+}
+const constLine = (src, re) => { const m = src.match(re); assert.ok(m, `${re} not found`); return m[0]; };
+const P1 = 3.0, BANK_PER_M = 0.2;   // centreline height; bank lift per metre of lateral offset
+const BANKED_TRACKS = {
+  sample(_t, _s, out) { out.p = [10, P1, 20]; out.r = [1, 0, 0]; out.t = [0, 0, 1]; out.hw = 7; return out; },
+  banking(_t, _s, x, out) { out.dy = BANK_PER_M * x; out.roll = 0.1; return out; },
+  wallAt: () => 9,
+};
+
+test("#11946 B3 mirrorPose lifts the car mirror by the bank at the car's lateral offset", () => {
+  const ctx = vm.createContext({ Math, Tracks: BANKED_TRACKS });
+  vm.runInContext([
+    constLine(WORLD_SRC, /^const _smp = .*$/m), constLine(WORLD_SRC, /^const _v = .*$/m),
+    constLine(POOLS_SRC, /^const _bankScratch = .*$/m), extractFn(POOLS_SRC, "bankDy"),
+    "const _P = { bankDy }; const _q = { x: 0, y: 0, z: 0, w: 1 };",
+    extractFn(WORLD_SRC, "mirrorPose"), "globalThis.__pose = (t, c) => { mirrorPose(t, c); return _v.y; };",
+  ].join("\n"), ctx, { filename: absSrc("js/physics/debris-world.js") });
+  const x = 4;
+  assert.equal(ctx.__pose({}, { s: 100, x }), P1 + BANK_PER_M * x + 0.45, "p[1] + bank.dy + mirror offset");
+});
+
+test("#11946 B3 promoteBarrier seats the wall panel on the banked road at the wall line", () => {
+  const made = [];
+  const world = {
+    createRigidBody: (d) => ({ desc: d }),
+    createCollider: () => ({ handle: made.length, setActiveEvents() {}, setContactForceEventThreshold() {} }),
+    createImpulseJoint: () => ({}),
+  };
+  const desc = () => { const d = { setTranslation(x, y, z) { d.y = y; made.push(y); return d; }, setRotation() { return d; } }; return d; };
+  const cuboid = () => { const c = { setMass: () => c, setFriction: () => c, setRestitution: () => c }; return c; };
+  const RAPIER = { RigidBodyDesc: { fixed: desc, dynamic: desc }, ColliderDesc: { cuboid }, ActiveEvents: {},
+    JointData: { fixed: () => ({}) } };
+  const ctx = vm.createContext({ Math, Map, Tracks: BANKED_TRACKS,
+    W: { world, RAPIER, breakBarriers: true, FORCE_MIN: 1 }, G: { track: { total: 1000 } } });
+  vm.runInContext([
+    constLine(POOLS_SRC, /^const PANEL_CAP = .*$/m), constLine(POOLS_SRC, /^const PANEL_LAT = .*$/m),
+    constLine(POOLS_SRC, /^const PANEL_MASS = .*$/m), constLine(POOLS_SRC, /^const PANEL_SEV_MIN = .*$/m),
+    constLine(POOLS_SRC, /^const PANEL_BREAK = .*$/m),
+    constLine(POOLS_SRC, /^const _smp = .*$/m), constLine(POOLS_SRC, /^const _bankScratch = .*$/m),
+    "const _panels = []; const _panelHandles = new Map(); let _panelSeq = 0;",
+    "function _panelNear() { return false; }",
+    extractFn(POOLS_SRC, "_wrapTrackS"), extractFn(POOLS_SRC, "bankDy"), extractFn(POOLS_SRC, "promoteBarrier"),
+    "globalThis.__promote = (c, side, sev) => promoteBarrier(c, side, sev); globalThis.__HY = PANEL_HY;",
+  ].join("\n"), ctx, { filename: absSrc("js/physics/debris-pools.js") });
+  const n = ctx.__promote({ s: 100, x: 8 }, 1, 20);
+  assert.ok(n > 0, "a hard hit promotes panels (the scenario under test)");
+  const want = P1 + BANK_PER_M * 9 + ctx.__HY;   // wall line at +9 m on the hit side
+  for (const y of made) assert.equal(y, want, "p[1] + bank.dy at the wall line + PANEL_HY");
+});

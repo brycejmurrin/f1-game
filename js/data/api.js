@@ -354,10 +354,12 @@ const F1API = (function () {
     return url;
   }
   function cursorOf(list) {
-    let cursor = null;
+    let cursor = null, latest = -Infinity;
     for (let i = 0; i < list.length; i++) {
       const d = list[i] && list[i].date;
-      if (typeof d === "string" && Number.isFinite(isoMicros(d)) && (!cursor || isoMicros(d) > isoMicros(cursor))) cursor = d;
+      if (typeof d !== "string") continue;
+      const t = isoMicros(d);
+      if (Number.isFinite(t) && t > latest) { cursor = d; latest = t; }
     }
     return cursor;
   }

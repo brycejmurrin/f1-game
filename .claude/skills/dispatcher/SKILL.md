@@ -6,25 +6,28 @@ description: "Use when asked how workers get launched, why my issue wasn't picke
 # Dispatch — the orchestrator session launches workers
 
 An orchestrator is any authorized session that coordinates a scope of work (issues, PRs, a queue wave, a shared
-operation; [Scoped orchestration](../../../docs/DECISIONS.md#scoped-orchestration)). The Claude one is usually the session Bryce steers in his own chat (skill `steward` §CI): it reads GitHub state, launches each worker with
-`create_session` and a one-line address (`ISSUE n` / `CONTINUE PR n` / `DEPLOY-RED <run id>` / `TASK <slug>`) plus a brief, and
+operation; [Scoped orchestration](../../../docs/DECISIONS.md#scoped-orchestration)). The Claude one is usually the session Bryce steers in his own chat (skill `steward` §CI): it reads GitHub state, launches each worker
+([`references/other-hosts.md`](references/other-hosts.md) §Claude) with a one-line address (`ISSUE n` / `CONTINUE PR n` / `DEPLOY-RED <run id>` / `TASK <slug>`) plus a brief, and
 re-owns a silent PR (`needs-owner`, one `CONTINUE PR n`). A launched session loads skill `steward` §Lane.
 
 - Run acts (cancel, re-run failed jobs, dispatch): [`references/ci-run-acts.md`](references/ci-run-acts.md).
 - The brief: [`references/orchestrator-brief.md`](references/orchestrator-brief.md) (before a wave, roles, launch
   precedence, `brief.mjs render`, deciding `needs-decision` under Bryce's grant, while workers run, status page,
-  durable state). The FULL and LIGHT routines: [`references/routines.md`](references/routines.md). The PR sentinel
+  durable state). The FULL, LIGHT and REQUESTS routines: [`references/routines.md`](references/routines.md)
+  (a confirmed tip red gets ONE `DEPLOY-RED` fixer even at admit 0; cross-harness requests answered within ~15 min). The PR sentinel
   (watches shipped PRs, reports `RED` lines), the PR shepherd (reviews and ships green drafts) and every launched
   role: skill [`fleet`](../fleet/SKILL.md) + `references/<role>.md`, which also holds §Session names; session or
   subagent: §Session or subagent below. A hand fire's address prompt: `tools/ci/worker-prompt.md`.
 - How many: `node tools/ci/status-board.mjs` prints `admit N` (orchestrator-brief §Launch precedence row 3; an empty
-  pipe admits at least 1).
+  pipe admits at least 1). Run `node tools/ci/orch-restore.mjs` first: without its `scratch/orch/pr-board.json` the
+  admit counts nothing landing and no drafts. The board's GETs can pass 2 minutes, so it is a background task (rule 4).
 - The launch rule: a `ready` issue without `claimed`, `blocked`, `needs-decision` or `epic`, not a `batched` member
   (its `batch` issue is the ONE launch), and with no open PR that closes it. `node tools/ci/ready-sweep.mjs` (GETs
   only) lists those units, their stale cites and the "ready over cap" row; `node tools/ci/pr-board.mjs --json` lists
   open PRs with their heads, leases and owners.
-- Bryce's steering is his own click: `priority` on an issue or PR goes first; `dispatch:merge-pause` on the Dispatch
-  issue (#3899) stops `land.yml` arming. They count only as his own click (`tools/ci/lib/provenance.mjs`).
+- Steering: `priority` on an issue or PR goes first (who may add it: steward
+  [`references/labels.md`](../steward/references/labels.md) `priority` row); `dispatch:merge-pause` on the Dispatch
+  issue (#3899) stops `land.yml` arming.
 - The Board is issue #1780: the orchestrator posts `tip-red:` bulletins there; `tip-alarm.yml` posts the tip's red
   and green notes and labels it `deploy:red`.
 - A fleet retro (sync conflict replay, queue waits, train boarding, transcript tallies; `retro-stats.mjs`):
@@ -35,8 +38,8 @@ re-owns a silent PR (`needs-owner`, one `CONTINUE PR n`). A launched session loa
 ## Session or subagent
 
 The one home for this rule (Bryce, 2026-12-12 ~03:05Z). The standing PR sentinel and PR shepherd are ALWAYS sessions:
-the orchestrator launches each with its OWN `create_session` (`brief.mjs render`, then create_session; the
-orchestrator is the parent), one of each per account, recorded as `sentinel:` / `shepherd:` lines in its
+the orchestrator launches each as its OWN session (`brief.mjs render`, then the launch; the orchestrator is the
+parent), one of each per account, recorded as `sentinel:` / `shepherd:` lines in its
 ```orchestrator block. Agents `sentinel-pass` / `shepherd-pass` are one-shot helpers inside the orchestrator's own
 turn (one reconcile of the watch list, one PR's ship/no-ship verdict): they return a report and never subscribe,
 wait, send or write, and never stand in for a missing or idle session: `SENTINEL-NONE` / `SHEPHERD-NONE` means
@@ -68,8 +71,8 @@ a conflict in `js/` ([`sync-worker.md`](../steward/references/sync-worker.md) §
 (`#<n> <model> — <why>`) on a `models:` line of the wave's ```orchestrator block on the Board. Subagent tiers stay in
 [`.claude/agents/README.md`](../../agents/README.md) §Models.
 
-An orchestrator on Codex or Cursor (no `create_session`, no `send_message`: GitHub is the whole bus, Bryce launches):
-[`references/other-hosts.md`](references/other-hosts.md).
+The launch and message tools per host, and an orchestrator on Codex or Cursor (no session launch or message: GitHub is
+the whole bus, Bryce launches): [`references/other-hosts.md`](references/other-hosts.md).
 Channels, `land` lanes, relayed grants and a shared phone, from a five-worker run:
 [`references/sibling-sessions.md`](references/sibling-sessions.md).
 
@@ -79,6 +82,13 @@ Channels, `land` lanes, relayed grants and a shared phone, from a five-worker ru
    (a label, a batch, or an open PR closing it); `--issue <n>` prints its cites for agent `finding-verifier`. #n
    present but unlaunched: `node tools/ci/status-board.mjs` prints `admit 0` or the queue hold; only red-fix
    `CONTINUE PR`s and read-only TASKs launch then (orchestrator-brief §Launch precedence row 3).
-3. Launch reported but no claim comment: reconcile the launch receipt, provider session, issue, and open PR before
-   retrying. An unread or incomplete inventory leaves the launch pending. Relaunch once if the provider confirms
-   the worker never started or stood down and the issue is still eligible.
+3. Claimed, the usual cause: `node tools/ci/ready-sweep.mjs --claims` prints `STALE-CLAIM #n` (older than 2 h, no
+   open PR names it) or `LABEL-ONLY #n`. Whether the claimant is dead: save the `list_sessions` pages, then
+   `ready-sweep.mjs --sessions <page>` lists `LAUNCHABLE #n dead-claim`. The launch posts `releases #<n> — <owner>` first.
+4. Launch reported but no claim comment: reconcile before retrying with `ready-sweep.mjs --sessions <page>` (the
+   issue) and `pr-board.mjs --brief --sessions <page>` (`OWNER-GONE` / `UNOWNED-DEAD`, the PR). An unread or
+   truncated page leaves the launch pending. Relaunch once if the session list shows the worker never started or
+   stood down and the issue is still eligible.
+
+Editing this skill's tools: `node --test tests/unit/status-board.test.mjs tests/unit/ready-sweep*.test.mjs
+tests/unit/brief*.test.mjs`.

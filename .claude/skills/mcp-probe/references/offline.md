@@ -33,8 +33,6 @@ availability. Use the checkout dependencies (`npm ci` on a fresh checkout) and
 Chromium discovery from [bootstrap](../../../../docs/AGENT-SURFACE.md#bootstrap-auto-setup).
 An uncached pinned package needs npm egress; a clone/build is not a remedy for
 blocked egress. Keep an actual package or browser startup error visible.
-The combined status/listing can also mention TinyFish DOWN; it does not block
-Chrome probing and is not a reason to provision an unrelated service.
 
 Before either daemon mode, check `node tools/ci/test-bg.mjs --status`,
 `apex_status` (or its CLI fallback), CPU and existing daemon health. Do not start

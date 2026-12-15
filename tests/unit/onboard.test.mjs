@@ -42,7 +42,7 @@ function load(opts = {}) {
       padBindings: () => [
         { id: "brake", label: "BRAKE", codes: [6, 1] },
         { id: "overtake", label: "OVERTAKE", codes: [3, null] },
-        { id: "aero", label: "ACTIVE AERO", codes: [12, null] },
+        { id: "aero", label: "ACTIVE AERO", codes: opts.aeroButtons || [12, null] },
       ],
       padLabel: (i) => `BTN${i}`,
     },
@@ -172,6 +172,17 @@ test("a controller is named by its buttons, not by a keyboard key", () => {
   const pad = load({ aeroArmed: true, pad: true, activeSource: "controller" });
   step(pad.on, 1);
   assert.match(pad.said[0][0], /^ACTIVE AERO — BTN12 — /);
+});
+
+test("clearing the last controller button never teaches a keyboard or touch action", () => {
+  for (const touch of [false, true]) {
+    const aeroButtons = [null, null];
+    const pad = load({ aeroArmed: true, pad: true, activeSource: "controller", touch, aeroButtons });
+    step(pad.on, 1);
+    assert.equal(pad.said[0][0], "ACTIVE AERO — you can open it now");
+    aeroButtons[1] = 0;
+    assert.equal(pad.O.prompt("aero"), "ACTIVE AERO — BTN0");
+  }
 });
 
 test("an idle connected controller does not override the player's active keyboard", () => {

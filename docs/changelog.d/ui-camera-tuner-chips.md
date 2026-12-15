@@ -1,1 +1,0 @@
-Fixed: the Camera Tuner mode chips and the Flyby shot strip no longer clip on desktop.

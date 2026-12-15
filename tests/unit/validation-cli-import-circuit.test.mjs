@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { project, meanError, main as importMain } from "../../tools/track/import-circuit-path.mjs";
-import { signedArgv, parseStart, shapeRing } from "../../tools/track/stitch-osm-ring.mjs";
+import { signedArgv, parseStart, shapeRing, asciiJson } from "../../tools/track/stitch-osm-ring.mjs";
 import { cli, fixture } from "../helpers/validation-cli.mjs";
 
 test("importer imports without fetching, and help/invalid options are validated before fetching", async () => {
@@ -143,6 +143,31 @@ test("OSM stitch keeps the accepted circuit when another circuit misses toleranc
   assert.deepEqual(features[0], brands);
   assert.equal(features[1].properties.id, "zandvoort");
   assert.equal(features[1].properties.length, 4260);
+});
+
+test("OSM stitch --out the committed reference changes only the stitched feature, and the importer reads it", (t) => {
+  // The documented route for a NEW circuit's reference feature (new-track workflow step 1).
+  const dir = fixture(t), cache = path.join(dir, "cache.json"), out = path.join(dir, "reference.geojson");
+  const original = fs.readFileSync(new URL("../data/f1-circuit-reference.geojson", import.meta.url), "utf8");
+  const before = JSON.parse(original);
+  const brands = before.features.find((feature) => feature.properties.id === "brands_hatch");
+  writeOsmCache(cache, brands);
+  fs.writeFileSync(out, original);
+
+  const stitched = cli("tools/track/stitch-osm-ring.mjs", ["brands_hatch", "--target", "3916", "--cache", cache, "--out", out, "--json"]);
+  assert.equal(stitched.status, 0, stitched.stderr);
+  const text = fs.readFileSync(out, "utf8"), after = JSON.parse(text);
+  const cut = (s) => s.slice(0, s.indexOf('"id": "brands_hatch"'));
+  assert.equal(cut(text), cut(original), "header and the features sorted before it, \\u escapes included, are byte-identical");
+  assert.equal(/[^\x00-\x7f]/.test(text), false);
+  assert.deepEqual(after.features.map((f) => f.properties.id), before.features.map((f) => f.properties.id));
+  assert.deepEqual(after.features.filter((f) => f.properties.id !== "brands_hatch"),
+    before.features.filter((f) => f.properties.id !== "brands_hatch"));
+  assert.equal(after.features.find((f) => f.properties.id === "brands_hatch").properties.length, 3899);
+  assert.equal(asciiJson({ name: "Autódromo" }), '{\n "name": "Aut\\u00f3dromo"\n}\n');
+
+  const imported = cli("tools/track/import-circuit-path.mjs", ["--source", out, "--json", "brands_hatch:brands_hatch"]);
+  assert.equal(imported.status, 0, imported.stderr);
 });
 
 test("OSM stitch reads a southern --start and refuses an unparseable one (#11424)", (t) => {

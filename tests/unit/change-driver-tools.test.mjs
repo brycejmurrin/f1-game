@@ -548,3 +548,66 @@ test("#10270: no step in ci.yml's sweeps job runs a bare node --test", () => {
   assert.equal(runners.length, 2, "the shard script and the targeted step both use run-group");
   assert.deepEqual(runners.map((l) => l.includes("--files=")), [true, true]);
 });
+
+test("verify-change --json heartbeats file progress on stderr and keeps stdout JSON", { timeout: 20_000 }, async (t) => {
+  const env = driverEnv(t);
+  env.VERIFY_CHANGE_HEARTBEAT_MS = "500";
+  const stub = env.PATH.split(path.delimiter)[0];
+  // Extensionless, and the repo is "type": "module", so this stub is ESM: no require.
+  fs.writeFileSync(path.join(stub, "node"), `#!${process.execPath}
+const tool = process.argv[2];
+if (tool === "tools/ci/bump-cache.mjs") {
+  process.stdout.write(JSON.stringify({ consistent: true }) + "\\n");
+  process.exit(0);
+}
+if (tool !== "tools/ci/tooling-fast.mjs") process.exit(90);
+const total = 30;
+for (let i = 1; i <= total; i++) process.stdout.write("[tooling-fast] PASS  " + i + "/" + total + " f" + i + ".test.mjs duration=1ms\\n");
+setTimeout(() => process.exit(0), 2200);
+`, { mode: 0o755 });
+  const child = spawn(process.execPath, ["tools/ci/verify-change.mjs", "--fast", "--json", "docs/TESTING.md"], {
+    cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"],
+  });
+  let stdout = "";
+  const beats = [];
+  child.stdout.setEncoding("utf8");
+  child.stderr.setEncoding("utf8");
+  child.stdout.on("data", (chunk) => { stdout += chunk; });
+  child.stderr.on("data", (chunk) => {
+    const now = Date.now();
+    const lines = [];
+    for (const line of chunk.split("\n")) {
+      if (line.slice(0, "= running ".length) === "= running ") lines.push(line);
+    }
+    if (lines.length) beats.push({ t: now, lines });
+  });
+  const [status] = await once(child, "close");
+  assert.equal(status, 0, stdout);
+  const verdict = JSON.parse(stdout);
+  assert.equal(verdict.verdict, "pass");
+  const phase = verdict.phases.find((p) => p.name === "tooling-fast");
+  assert.equal(Boolean(phase && phase.ok), true);
+  let leaks = 0;
+  for (const line of stdout.split("\n")) {
+    if (line.slice(0, "= running ".length) === "= running ") leaks += 1;
+  }
+  assert.equal(leaks, 0, "progress stays off the JSON stdout");
+  assert.ok(beats.length >= 3, `a run longer than the interval prints more than one line, saw ${beats.length}`);
+  assert.ok(beats.length <= 6, `progress is throttled to the interval, saw ${beats.length}`);
+  for (const beat of beats) assert.equal(beat.lines.length, 1, "one progress line per interval, not a burst");
+  for (let i = 1; i < beats.length; i++) {
+    assert.ok(beats[i].t - beats[i - 1].t >= 400, "heartbeats arrived closer together than the interval");
+  }
+  for (const beat of beats) {
+    const body = beat.lines[0].slice("= running ".length);
+    const slash = body.indexOf("/");
+    const mid = body.indexOf(" files, ");
+    const n = Number(body.slice(0, slash));
+    const m = Number(body.slice(slash + 1, mid));
+    const sec = Number(body.slice(mid + " files, ".length, -1));
+    assert.equal(body.slice(-1), "s");
+    assert.equal(n, 30);
+    assert.equal(m, 30);
+    assert.equal(Number.isFinite(sec), true);
+  }
+});

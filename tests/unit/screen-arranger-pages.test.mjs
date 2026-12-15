@@ -39,7 +39,7 @@ function arrangerTail(page) {
   return tags.slice(from, to + 1);
 }
 
-test("a repeated Escape after leaving Preview does not cancel the arranger", () => {
+function openArranger() {
   const dom = makeDom();
   const root = dom.byId("career");
   const region = root.appendChild(dom.makeElement("div", "calendar"));
@@ -51,7 +51,8 @@ test("a repeated Escape after leaving Preview does not cancel the arranger", () 
   invoker.getClientRects = () => [rect];
   const events = dom.makeElement("div");
   const stored = { landscape: { calendar: { x: 0, y: 0 } }, portrait: {} };
-  let dialogClosed = false;
+  const frames = new Map();
+  let dialogClosed = false, nextFrame = 0, applied, capture = null;
   const win = {
     addEventListener: events.addEventListener.bind(events),
     removeEventListener: events.removeEventListener.bind(events),
@@ -62,7 +63,7 @@ test("a repeated Escape after leaving Preview does not cancel the arranger", () 
       read: (_id, dir) => stored[dir],
       save: (_id, dir, map) => { stored[dir] = JSON.parse(JSON.stringify(map)); },
       resetLegacy: () => true,
-      apply: () => {},
+      apply: (_id, draft) => { applied = JSON.parse(JSON.stringify(draft)); },
     },
   };
   win.window = win;
@@ -72,7 +73,9 @@ test("a repeated Escape after leaving Preview does not cancel the arranger", () 
       Object.assign(el, {
         showModal() { el.open = true; },
         close() { el.open = false; dialogClosed = true; },
-        setPointerCapture() {},
+        setPointerCapture(id) { capture = id; },
+        hasPointerCapture(id) { return capture === id; },
+        releasePointerCapture(id) { if (capture === id) capture = null; },
       });
     }
     return el;
@@ -81,7 +84,8 @@ test("a repeated Escape after leaving Preview does not cancel the arranger", () 
     window: win, document: dom.document, Math, console, Object, Array, JSON,
     innerWidth: 1000, innerHeight: 500,
     MutationObserver: class { observe() {} disconnect() {} },
-    requestAnimationFrame: () => 1, cancelAnimationFrame() {},
+    requestAnimationFrame(fn) { frames.set(++nextFrame, fn); return nextFrame; },
+    cancelAnimationFrame(id) { frames.delete(id); },
     LiveRegion: { say() {} },
   });
   vm.runInContext(asVar(read("js/ui/dom.js")), ctx, { filename: absSrc("js/ui/dom.js") });
@@ -89,13 +93,67 @@ test("a repeated Escape after leaving Preview does not cancel the arranger", () 
   assert.equal(win.ScreenArranger.open("career", invoker), true);
   const dialog = dom.document.querySelector("#screen-arranger");
   const btn = (text) => dialog.querySelectorAll("button").find((el) => el.textContent === text);
+  function tick() {
+    const pending = [...frames.values()];
+    frames.clear();
+    for (const fn of pending) fn();
+  }
+  function keydown(key, options = {}) {
+    dom.dispatch(events, { type: "keydown", key, stopImmediatePropagation() {}, ...options });
+  }
+  function pointer(type, pointerId, clientX) {
+    dom.dispatch(dialog, { type, pointerId, clientX, clientY: 30, button: 0, isPrimary: true });
+  }
+  return { btn, dialog, tick, keydown, pointer, draft: () => applied, isClosed: () => dialogClosed };
+}
+
+test("a repeated Escape after leaving Preview does not cancel the arranger", () => {
+  const { btn, dialog, keydown, isClosed } = openArranger();
   btn("Preview").click();
-  dom.dispatch(events, { type: "keydown", key: "Escape", repeat: false, preventDefault() {}, stopImmediatePropagation() {} });
+  keydown("Escape");
   assert.ok(!/Preview/.test(dialog.textContent || ""), "first Escape leaves preview only");
-  dom.dispatch(events, { type: "keydown", key: "Escape", repeat: true, preventDefault() {}, stopImmediatePropagation() {} });
-  assert.equal(dialogClosed, false, "held Escape must not cancel the editor");
-  dom.dispatch(events, { type: "keydown", key: "Escape", repeat: false, isComposing: true, preventDefault() {}, stopImmediatePropagation() {} });
-  assert.equal(dialogClosed, false, "composing Escape must not cancel the editor");
+  keydown("Escape", { repeat: true });
+  assert.equal(isClosed(), false, "held Escape must not cancel the editor");
+  keydown("Escape", { isComposing: true });
+  assert.equal(isClosed(), false, "composing Escape must not cancel the editor");
+});
+
+test("Undo during a drag restores the pre-drag draft and leaves earlier history intact", () => {
+  const { dialog, tick, keydown, pointer, draft } = openArranger();
+  keydown("ArrowRight", { altKey: true, shiftKey: true });
+  const before = draft();
+  assert.ok(before.calendar.x > 0, "an earlier edit fills the undo history");
+  pointer("pointerdown", 1, 30);
+  pointer("pointermove", 1, 60);
+  tick();
+  assert.ok(draft().calendar.x > before.calendar.x, "the first move updates the draft");
+  keydown("z", { ctrlKey: true });
+  assert.deepEqual(draft(), before, "Undo rolls back only the active drag");
+  assert.equal(dialog.hasPointerCapture(1), false);
+  pointer("pointermove", 1, 90);
+  pointer("pointerup", 1, 90);
+  tick();
+  assert.deepEqual(draft(), before, "stale pointer events cannot revive the drag");
+  keydown("z", { metaKey: true });
+  assert.equal(draft().calendar.x, 0, "another Undo still sees the earlier edit");
+});
+
+test("stale capture loss does not cancel the arranger's current drag", () => {
+  const { tick, pointer, draft } = openArranger();
+  pointer("pointerdown", 1, 30);
+  pointer("pointermove", 1, 50);
+  pointer("pointerup", 1, 50);
+  const before = draft();
+  pointer("pointerdown", 2, 30);
+  pointer("pointermove", 2, 60);
+  tick();
+  const moved = draft();
+  assert.ok(moved.calendar.x > before.calendar.x);
+  pointer("lostpointercapture", 1, 50);
+  pointer("lostpointercapture", 2, 60);
+  assert.deepEqual(draft(), moved, "old loss events are ignored while the new pointer owns capture");
+  pointer("pointercancel", 2, 60);
+  assert.deepEqual(draft(), before, "cancelling the captured pointer still rolls back the drag");
 });
 
 for (const page of ["overlay.html", "controller.html"]) {

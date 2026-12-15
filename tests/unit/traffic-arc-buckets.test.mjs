@@ -180,6 +180,18 @@ test("fillArcBuckets / forArcNear are on Collide and allocation-free after warmu
   assert.ok(src.includes("_arcN[id] = 0") && !src.includes("arr.length = 0"), "bucket clear must keep the arrays and reset a count");
 });
 
+test("a shorter refill visits reused bucket IDs once in insertion order", () => {
+  const C = loadCollide();
+  const a = { prog: 10 }, b = { prog: 90 }, c = { prog: 190 };
+  // Distinct buckets. After shrinking to [c, a], the spare slot still holds c's bucket ID.
+  for (const field of [[a, b, c], [c, a], [], [a], [b, c, a]]) {
+    C.fillArcBuckets(field, 1000, TRAFFIC_BUCKET_M);
+    const seen = [];
+    C.forArcNear({ prog: 0 }, 1000, Infinity, (o) => seen.push(o));
+    assert.deepEqual(seen, field);
+  }
+});
+
 test("seeded 22-car run: production scanTraffic/scanTow/scanOtAhead match a brute-force reference", () => {
   const Collide = loadCollide();
   const L = 6200, BACK = 72, REJ = 72.1, MIN_GAP = 2.8, street = false;

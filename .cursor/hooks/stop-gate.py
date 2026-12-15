@@ -9,10 +9,15 @@ these is missing:
   (a) the open PR's changed_files is greater than 0
   (b) every OWNED tests/unit file has a pass in the session ledger
   (c) no test file has 3 or more fail rows in that ledger
-  (d) ready-tier ci.yml for the head is not still in_progress
+  (d) ready-tier ci.yml for the head is not still in_progress, once per head
       (a draft PR's fast run is not the ready tier)
 
 loop_limit on the hook is 3. Status aborted/error does not follow up.
+The busy ready-tier run (d) follows up once per head: the head sha is written
+to .cursor/state/ci-nag, and a later stop on that head whose only miss is that
+run returns {}. Any other miss still follows up every time.
+A merged or closed PR for the branch (the same pulls read, state=all) makes
+stop_main return {} and delete .cursor/state/ready-claim.
 
 Ledger: .cursor/state/test-ledger.jsonl (gitignored). shell-guard.sh appends one
 row per test file after a node --test command. Three fails of the same file deny
@@ -48,6 +53,10 @@ TAP_LINE = re.compile(r"^(not ok|ok)\s+\d+\s+-\s+(\S+)")
 FILE_EXT = re.compile(r"\.(?:mjs|cjs|js)$")
 NODE_BIN = re.compile(r"(?:^|[\s;&|`(/])node(?:\s|$)")
 NEGATION = re.compile(r"\b(not|never|don't|do not|keep(?:ing)? (?:it |the pr )?draft|stay draft)\b", re.I)
+CLAIM_SKIP = re.compile(
+    r"--help\b|hook probe|false positive|not a (?:ready|claim)|checklist failing|will not (?:follow up|flip)",
+    re.I,
+)
 CLAIM_PATTERNS = (
     re.compile(r"ready_for_review"),
     re.compile(r"\bgh\s+pr\s+ready\b"),
@@ -81,6 +90,10 @@ def brief_path():
 
 def claim_path():
     return os.path.join(state_dir(), "ready-claim")
+
+
+def ci_nag_path():
+    return os.path.join(state_dir(), "ci-nag")
 
 
 def cache_path():
@@ -547,10 +560,25 @@ def write_claim(reason):
         fh.write((reason or "claim")[:400])
 
 
+def command_is_help_probe(command):
+    if not command:
+        return False
+    try:
+        parts = shlex.split(command, posix=True)
+    except ValueError:
+        return False
+    for part in parts:
+        if part in ("--help", "-h") or part.startswith("--help="):
+            return True
+    return False
+
+
 def claims_ready(text):
     kept = []
     for sentence in re.split(r"[.\n]", text or ""):
         if NEGATION.search(sentence):
+            continue
+        if CLAIM_SKIP.search(sentence):
             continue
         kept.append(sentence)
     body = "\n".join(kept)
@@ -559,6 +587,8 @@ def claims_ready(text):
 
 def note_command(raw):
     command = payload_command(raw)
+    if command_is_help_probe(command):
+        return 0
     if re.search(r"\bgh\s+pr\s+ready\b", command):
         write_claim(command[:240])
         return 0
@@ -628,22 +658,97 @@ def transcript_claims(text):
     return claims_ready(text)
 
 
+def read_ci_nag():
+    path = ci_nag_path()
+    if not os.path.isfile(path):
+        return ""
+    try:
+        return open(path, encoding="utf-8").read().strip()
+    except OSError:
+        return ""
+
+
+def write_ci_nag(sha):
+    if not sha:
+        return
+    os.makedirs(state_dir(), exist_ok=True)
+    tmp = ci_nag_path() + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        fh.write(sha + "\n")
+    os.replace(tmp, ci_nag_path())
+
+
+def clear_claim():
+    try:
+        os.remove(claim_path())
+    except OSError:
+        return
+
+
+def head_sha(snapshot):
+    sha = snapshot.get("sha") if isinstance(snapshot, dict) else ""
+    if isinstance(sha, str) and sha.strip():
+        return sha.strip()
+    return git_out("rev-parse", "HEAD")
+
+
+def pr_closed(snapshot):
+    if not isinstance(snapshot, dict):
+        return False
+    if snapshot.get("state") == "closed":
+        return True
+    return bool(snapshot.get("merged_at"))
+
+
+def _no_pr(sha):
+    return {
+        "changed_files": None,
+        "draft": None,
+        "sha": sha,
+        "ci_runs": None,
+        "pr_body": None,
+        "number": None,
+    }
+
+
 def pr_snapshot():
     fx = fixture()
+    # Tests pass a finished snapshot. live_snapshot stubs the pulls read instead.
+    if isinstance(fx, dict) and fx.get("live_snapshot"):
+        return pr_snapshot_live(fx.get("branch") or "", fx.get("sha") or "")
     if fx is not None:
         return fx
-    branch = git_out("rev-parse", "--abbrev-ref", "HEAD")
-    sha = git_out("rev-parse", "HEAD")
+    return pr_snapshot_live(
+        git_out("rev-parse", "--abbrev-ref", "HEAD"),
+        git_out("rev-parse", "HEAD"),
+    )
+
+
+def pr_snapshot_live(branch, sha):
     if not branch or branch == "HEAD":
-        return {"changed_files": None, "draft": None, "sha": sha, "ci_runs": None, "pr_body": None}
+        return _no_pr(sha)
     data = gh_api(
-        "repos/brycejmurrin/f1-game/pulls?head=brycejmurrin:%s&state=open" % branch,
-        ".[0] | {changed_files,draft,body,sha:.head.sha,number}",
+        "repos/brycejmurrin/f1-game/pulls?head=brycejmurrin:%s&state=all" % branch,
+        ".[0] | {changed_files,draft,body,sha:.head.sha,number,state,merged_at}",
     )
     if not isinstance(data, dict):
         if sha:
             cache_body(sha, "")
-        return {"changed_files": None, "draft": None, "sha": sha, "ci_runs": None, "pr_body": None}
+        return _no_pr(sha)
+    # One read: a merged or closed PR is decided from this row. Skip enrich and ci runs.
+    if data.get("state") == "closed" or data.get("merged_at"):
+        head = data.get("sha") or sha
+        cache_body(head, data.get("body") or "")
+        return {
+            "changed_files": data.get("changed_files"),
+            "draft": data.get("draft"),
+            "sha": head,
+            "ci_runs": None,
+            "pr_body": data.get("body") or "",
+            "number": data.get("number"),
+            "state": data.get("state") or "closed",
+            "merged_at": data.get("merged_at"),
+        }
     data = enrich_pull_list_row(data)
     head = data.get("sha") or sha
     cache_body(head, data.get("body") or "")
@@ -658,7 +763,15 @@ def pr_snapshot():
         "ci_runs": runs if isinstance(runs, list) else None,
         "pr_body": data.get("body") or "",
         "number": data.get("number"),
+        "state": data.get("state") or "open",
+        "merged_at": data.get("merged_at"),
     }
+
+
+def worktree_has_open_pr(snapshot):
+    if fixture() is not None:
+        return True
+    return snapshot.get("number") is not None
 
 
 def same_file(left, right):
@@ -699,12 +812,20 @@ def ci_miss(snapshot):
     for run in runs:
         status = (run or {}).get("status")
         if status in CI_BUSY:
-            return ["ready-tier ci.yml on the head is still %s" % status]
+            return ["ready-tier ci.yml on the head is still %s: subscribe_github_ci (if not already) and end the turn; do not poll" % status]
     return []
 
 
-def collect_misses():
-    snapshot = pr_snapshot()
+CI_BUSY_MISS = "ready-tier ci.yml on the head is still "
+
+
+def ci_busy_only(misses):
+    return bool(misses) and all(isinstance(item, str) and item.startswith(CI_BUSY_MISS) for item in misses)
+
+
+def collect_misses(snapshot=None):
+    if snapshot is None:
+        snapshot = pr_snapshot()
     rows = load_rows()
     misses = []
     changed = snapshot.get("changed_files")
@@ -758,10 +879,25 @@ def stop_main(raw):
     if not ready_claimed(payload):
         print("{}")
         return 0
-    misses = collect_misses()
+    snapshot = pr_snapshot()
+    if pr_closed(snapshot):
+        clear_claim()
+        print("{}")
+        return 0
+    if not worktree_has_open_pr(snapshot):
+        print("{}")
+        return 0
+    misses = collect_misses(snapshot)
     if not misses:
         print("{}")
         return 0
+    if ci_busy_only(misses):
+        sha = head_sha(snapshot)
+        if sha and read_ci_nag() == sha:
+            print("{}")
+            return 0
+        if sha:
+            write_ci_nag(sha)
     print(json.dumps({"followup_message": "stop gate: missing check: " + " | ".join(misses)}))
     return 0
 

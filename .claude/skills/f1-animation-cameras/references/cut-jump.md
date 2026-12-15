@@ -28,9 +28,20 @@ Owners in `js/camera/` (locate symbols with apex-lsp, skill code-nav; when `ls j
 - `feel-fx.js` (`CamFx`) — chase acceleration surge and the render-only impact hold + flash (`cam-surge-hold.test.mjs`).
 - `flyby-marks.js` (`FlybyMarks`) — landmarks, lap bounds and corners a Flyby shot is about; `flyby-shots-data.js` — the shipped shot table (rewritten by bake-flyby.mjs, not hand-edited).
 
+- `js/race/broadcast.js` (`Broadcast`) — the cut policy the director and the replay share: `SHOTS`, `SHOT_MIN_S`/`SHOT_MAX_S`,
+  `shotFor`, `chooseShot`; `director.js` reads them.
+
 Recipe for "cut jumps" (e.g. at a hairpin when switching to TV):
-1. Read the target mode's `cut` in `mode-switch.js`; a 0 means a hard cut by design.
-2. Stage race (`__apex.race(id)`), `go()`, seeded reset (prose in `game.md`); sample `camState()` each frame across the switch.
-3. `__apex.previewCam(mode, frac, speed, lat)` frames a mode at a track point without driving there.
-4. Fixtures: `tests/unit/director.test.mjs` (cuts), `camera-ride.test.mjs` (rig math), `cam-avoid.test.mjs`.
+0. Which jump? At the MODE SWITCH, the blend is `camCutT` (set from the mode's `cut` by `mode-switch.js`, eased by
+   `cutEase` in `js/game.js`). BETWEEN SHOTS inside TV, TRACKSIDE or Flyby, every change of shot is a designed hard
+   snap: the director's `applyShot(…, cut)` solves the shot whole (`extra.dt = 0`, `extra.snap`), and trackside
+   `ts.cut` / Flyby `fb.cut` set `camSnapNext` in `js/game.js`. A snap between shots is not the bug (as a seek snap
+   is not, `replay.md`); the framing after it, or a snap where no shot changed, may be.
+1. Measure the rig in Node first, no browser: `node tools/shot/cam-motion.mjs` (per-mode pose, speed-open, parked vs
+   live) and `node tools/shot/cam-corners.mjs` (straight-vs-corner swing on five circuits).
+2. Read the target mode's `cut` in `mode-switch.js`; a 0 means a hard cut by design.
+3. Live (parent, AGENTS.md rule 10): `__apex.race(id); __apex.go(); __apex.reset(frac, speed, 0, 42); __apex.camera("tv")`,
+   then sample `__apex.camState()` each frame across the switch (`docs/DEBUG-HOOKS.md` for units).
+4. `__apex.previewCam(mode, frac, speed, lat)` frames a mode at a track point without driving there.
+5. Fixtures: `tests/unit/director.test.mjs` (cuts), `camera-ride.test.mjs` (rig math), `cam-avoid.test.mjs`.
 Do not hide a jump with a compensating snap (see `game.md`).

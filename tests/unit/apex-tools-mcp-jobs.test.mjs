@@ -1485,7 +1485,9 @@ test("browser cancellation reports pending teardown and preserves the terminal j
     }
 
     const pending = [false, id, "cancelled", live ? 1 : 0, true, "job_cleanup_unverified"];
+    const readStatus = () => JSON.parse(handlers.apex_job_status({ jobId: id, detail: "diagnosis" }).content[0].text);
     assert.deepEqual(fields(await cancel()), pending);
+    const beforeProof = capture && readStatus().diagnosis.cleanup;
     assert.deepEqual(fields(await cancel()), pending, "repeated cancellation reports the same unresolved cleanup");
     assert.deepEqual(killAttempts, live ? [[live.pid], [live.pid]] : []);
     if (live) return;
@@ -1504,7 +1506,15 @@ test("browser cancellation reports pending teardown and preserves the terminal j
     assert.equal(readLock(lock).held, false, "a verified teardown permits lease release");
     const cleared = await cancel();
     assert.deepEqual(fields(cleared), [true, id, "cancelled", 0, undefined, undefined]);
-    if (capture) assert.equal(cleared.cleanupVerified, true);
+    if (capture) {
+      assert.equal(cleared.cleanupVerified, true);
+      const status = readStatus();
+      assert.equal(status.cleanupVerified, true);
+      assert.deepEqual([beforeProof, status.diagnosis.cleanup], [
+        { pending: true, complete: false, remainingProcesses: null },
+        { pending: false, complete: true, remainingProcesses: 0 },
+      ]);
+    }
   });
 });
 
@@ -2376,6 +2386,17 @@ test("job diagnosis distinguishes requested placement from observed race camera"
   assert.equal(detail.cleanup.complete, null);
 });
 
+test("job diagnosis reconciles a stale producer result with the current lease", () => {
+  const view = { kind: "capture_shot", state: "failed", argv, cleanupVerified: true,
+    out: { cleanupComplete: false, remainingProcesses: 2 } };
+  assert.deepEqual(describeJobDiagnosis(view, "").cleanup, { pending: false, complete: true, remainingProcesses: 0 });
+  assert.deepEqual(view.out, { cleanupComplete: false, remainingProcesses: 2 });
+  const stale = { ...view, cleanupVerified: false, out: { cleanupComplete: true, remainingProcesses: 0 } };
+  assert.deepEqual(describeJobDiagnosis({ ...stale, cleanupPending: true }, "").cleanup,
+    { pending: true, complete: false, remainingProcesses: null });
+  assert.deepEqual(describeJobDiagnosis(stale, "").cleanup, { pending: false, complete: true, remainingProcesses: 0 });
+});
+
 test("a running job has no inferred failure or verified renderer", () => {
   const detail = describeJobDiagnosis({ kind: "capture_shot", state: "running", argv }, "[capture-phase] present");
   assert.equal(detail.phase, "present");
@@ -2709,12 +2730,22 @@ test("a hud_mock cell shot resolves by cellId and packs without changing index o
   const detail = handlers.apex_job_status({ jobId });
   assert.ok(detail.content.some((item) => item.uri === uri));
   const packed = read(await handlers.apex_evidence_pack({
-    sources: [{ jobId, role: "shot", cellId: "phoneL" }], contactSheet: false,
+    sources: ["phoneL", "chase-default"].map(cellId => ({ jobId, role: "shot", cellId })), contactSheet: false,
   }));
   assert.equal(packed.ok, true, JSON.stringify(packed));
   assert.equal(packed.entries[0].status, "ready");
   assert.equal(packed.entries[0].cellId, "phoneL");
   assert.equal(packed.entries[0].role, "shot");
+  const { createEvidenceCompare, EVIDENCE_COMPARE_SCHEMA } = await import("../../tools/mcp/apex-evidence-compare.mjs");
+  const compare = createEvidenceCompare({ ...extrasCtx().ctx, resolveEvidence: resolveJobEvidence });
+  const [before, after] = packed.entries.map(({ jobId, role, cellId, version }) => ({ jobId, role, cellId, version }));
+  const result = read(await compare({ before, after }));
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.deepEqual(result.pixels, { changed: 600, total: 600, fraction: 1, format: "rgba8-srgb" });
+  const schema = EVIDENCE_COMPARE_SCHEMA.properties.before.properties.cellId;
+  assert.equal(new RegExp(schema.pattern).test(before.cellId), true);
+  assert.equal(read(await compare({ before, after: { ...after, version: before.version } })).error, "job_evidence_changed");
+  assert.equal(read(await compare({ before, after: { ...after, cellId: "bad/id" } })).error, "bad_args");
   const bare = read(await handlers.apex_evidence_pack({
     sources: [{ jobId, role: "shot" }], contactSheet: false,
   }));

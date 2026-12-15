@@ -599,7 +599,7 @@ function toggleFav(id) {
 // in the strip) never sees it; the season calendar's tiles are not buttons.
 els.selTracks.addEventListener("keydown", (e) => {
   if ((e.key !== "f" && e.key !== "F") || e.ctrlKey || e.metaKey || e.altKey) return;
-  const row = e.target && e.target.closest ? e.target.closest(".track-row") : null;
+  const row = e.target?.closest?.(".track-row");
   if (!row || row.tagName !== "BUTTON" || els.selTracks.dataset.mode === "season") return;
   const t = Tracks.LIST[+row.dataset.trackIdx];
   if (!t) return;
@@ -609,9 +609,9 @@ els.selTracks.addEventListener("keydown", (e) => {
   if (e.repeat) return;
   const on = toggleFav(t.id);
   if (G.announce) G.announce(on ? t.name.toUpperCase() + " ♥ FAVOURITE" : t.name.toUpperCase() + " REMOVED FROM FAVOURITES");
-  const again = els.selTracks.querySelector('.track-row[data-track-idx="' + row.dataset.trackIdx + '"]')
-    || els.selTracks.querySelector(".track-row");
-  if (again) again.focus();
+  // Removing a favourite can drop its tile while search hides the start of the strip.
+  const rows = [...els.selTracks.querySelectorAll(".track-row")].filter(r => !r.hidden);
+  (rows.find(r => r.dataset.trackIdx === row.dataset.trackIdx) || rows[0])?.focus();
 });
 
 // ESCAPE IN THE SEARCH FIELD CLEARS THE SEARCH FIRST. TopModal's Escape

@@ -1,6 +1,6 @@
 ---
 name: data-hub
-description: "Use when a Data Hub tab is empty, stale or the wrong year, the F1 data feeds (Jolpica, OpenF1) change, or WATCH/HIGHLIGHTS loads the wrong race. Not for: season setup → career-mode; menu layout → ui-menu-a11y; in-race telemetry → agent-view."
+description: "Use when a Data Hub tab is empty, stale or wrong-year, Jolpica/OpenF1 feeds change, or WATCH & DRIVE/JUMP IN/HIGHLIGHTS load the wrong race or lap. Not for: career → career-mode; layout → ui-menu-a11y; replay cameras → f1-animation-cameras."
 ---
 
 # Data Hub / F1API
@@ -42,18 +42,32 @@ that kills DataHub.
 
 - API-derived DOM: `createElement` / `textContent` only. **Never
   `innerHTML` with API strings** (gated by `tools/check/html-sink-lint.mjs`, in `test:guards`).
-- Empty-tab copy is the `NO_RESULT_MSG` / `NO_LIVE_MSG` / `NO_TELEM_MSG` constants — an
-  empty tab with no error is delayed free data, not a fetch bug.
 - Tests mock the hub (`tests/helpers/f1-api-mock.js`). A path the mock does not rewrite fails **open** (empty hub,
   green UI), so a new endpoint needs its mock route in the same change.
+
+## Empty or stale tab: designed behaviour first
+
+Four states look like a fetch bug and are not. Tell them apart before reading `api.js`; the feed's own answer comes
+from `node tools/net/jolpica-probe.mjs --openf1` (latest session, its drivers / session_result / laps row counts,
+verdict ok / empty / lockout / shape).
+
+| What the tab shows | Cause | Where |
+|---|---|---|
+| `NO_RESULT_MSG` / `NO_LIVE_MSG` / `NO_TELEM_MSG` copy, no error | free data not published yet (probe: `empty`) | constants at the top of `js/data/hub.js` |
+| LIVE SESSION IN PROGRESS card | OpenF1 refuses (401/403) from 30 min before a session to 30 min after it (probe: `lockout`, `live=yes`); the card node is reused at most 2 min | `liveLockout` / `LOCKOUT_MSG` in `js/data/tab-utils.js`; `LOCKOUT_REUSE_MS` in `hub.js` |
+| still empty minutes after the probe says `ok` | an empty session-scoped answer is cached, at most 10 min | `EMPTY_TTL_MS` in `js/data/api-transport.js` |
+| data, footnote ends `· offline copy` | a refetch failed and the API's stored copy painted; the footnote dates the copy | `staleTracker` → `dataAt` / `offlineCopy` in `hub.js` |
 
 Read `references/export.md` for the Export tab, `references/season-year.md` for season/year and stale standings,
 `references/watch-drive.md` for WATCH & DRIVE.
 
-Node-only, seconds, run first:
-`node --test tests/unit/data-api-status.test.mjs` (also `data-standings`, `data-results`,
-`data-schedule-tz`, `data-lazy-loader`, `telemetry-trace`). The browser proof is
-`tests/specs/data-lifecycle.spec.js` / `telemetry-compare.spec.js`, which ride the `hooks` group: never run them
-locally — the PR shard runs them (a whole group, `remote-group.mjs hooks`, is Bryce's opt-in).
-`node tools/ci/pick-tests.mjs <paths>` names the rest (its `lifecycle-unit` is not the hub spec: see
-`tests/groups.json` `test:lifecycle-unit`).
+Node-only, seconds, run first (WATCH & DRIVE has its own line in `references/watch-drive.md`):
+
+```sh
+node --test tests/unit/{data-api-status,data-standings,data-results,data-schedule-tz,data-lazy-loader,data-hub-offline,data-hub-picker,data-hub-slow,telemetry-trace,jolpica-probe}.test.mjs
+```
+
+The browser proof is `tests/specs/data-lifecycle.spec.js` / `telemetry-compare.spec.js` in the `hooks` group; the
+PR shard runs them, never locally (AGENTS.md rule 5; the whole group, `remote-group.mjs hooks`, is Bryce's opt-in).
+`node tools/ci/pick-tests.mjs <paths>` names the rest (its
+`lifecycle-unit` is not the hub spec: see `tests/groups.json` `test:lifecycle-unit`).

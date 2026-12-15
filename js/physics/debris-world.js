@@ -237,7 +237,7 @@ function mirrorPose(track, c) {
   Tracks.sample(track, c.s, _smp);
   const rl = Math.hypot(_smp.r[0], _smp.r[2]) || 1;
   _v.x = _smp.p[0] + _smp.r[0] / rl * c.x;
-  _v.y = _smp.p[1] + 0.45;
+  _v.y = _smp.p[1] + _P.bankDy(track, c.s, c.x || 0) + 0.45;   // on banked road too (#11946 B3); _P is live with the world
   _v.z = _smp.p[2] + _smp.r[2] / rl * c.x;
   const yaw = (c.human && c.head != null) ? c.head : Math.atan2(_smp.t[0], _smp.t[2]);
   _q.x = 0; _q.y = Math.sin(yaw / 2); _q.z = 0; _q.w = Math.cos(yaw / 2);

@@ -120,27 +120,9 @@ const TyreHeatDrill = (function () {
 
   /** The live widget: the surface and core strip chart against the window band, the readouts and RETRY. Render-only. */
   function guide(G, port) {
-    const root = document.createElement("div");
-    root.id = "learn-tyre-heat-guide";
-    root.hidden = true;
-    const scope = document.createElement("canvas");
-    scope.width = 280;
-    scope.height = 148;
-    scope.setAttribute("aria-hidden", "true");
-    const ctx = scope.getContext("2d");
-    const task = document.createElement("strong");
-    task.setAttribute("role", "status");
+    const { root, scope, ctx, task, readout, retry } = DrillCard.liveCard("tyre-heat", port);
     task.textContent = "Bring the surface into its window and keep it there to the line";
-    const readout = document.createElement("span");
-    const retry = document.createElement("button");
-    retry.type = "button";
-    retry.id = "learn-tyre-heat-retry";
-    retry.textContent = "RETRY";
-    retry.addEventListener("click", () => { if (port) port.retry(); });
-    const copy = document.createElement("div");
-    copy.append(task, readout);
-    root.append(scope, copy, retry);
-    document.body.append(root);
+    root.append(retry);
     const surf = new Float32Array(HISTORY), core = new Float32Array(HISTORY);
     let head = 0, filled = 0, next = 0, lastT = -1;
     const yOf = t => scope.height - 4 - (Math.max(T_LO, Math.min(T_HI, t)) - T_LO) / (T_HI - T_LO) * (scope.height - 8);

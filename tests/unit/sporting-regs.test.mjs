@@ -111,6 +111,34 @@ test("#10588 C2: a stricken car and a place taken back are not a yellow offence,
   assert.equal(again.tick(a, [a, e], true, 0).type, "warn", "a new race can be charged again");
 });
 
+test("local yellow charges a finishing pass once, even when the rival takes the flag in the same sample", () => {
+  for (const finishT of [null, 100.005]) {
+    const w = R.createYellowWatch(5), p = { prog: 99 }, rival = { prog: 99.5 }, cars = [p, rival];
+    w.tick(p, cars, true, DT);
+    Object.assign(p, { prog: 100.1, finished: true, finishT: 100 });
+    if (finishT) Object.assign(rival, { prog: 100.2, finished: true, finishT }); // more overshoot, later crossing
+    const ev = w.tick(p, cars, true, DT);
+    assert.equal(ev?.type, "penalty");
+    assert.equal(ev.sec, 5);
+    assert.equal(w.tick(p, cars, true, DT), null);
+  }
+});
+
+test("a yellow place owed at the line is returned only if the rival crosses first", () => {
+  for (const [finishT, first] of [[100.005, false], [99.995, true], [null, false]]) {
+    const w = R.createYellowWatch(5), p = { prog: 98 }, rival = { prog: 99 }, cars = [p, rival];
+    w.tick(p, cars, true, DT);
+    p.prog = 99.5;
+    assert.equal(w.tick(p, cars, true, DT).type, "warn");
+    Object.assign(p, { prog: 101, finished: true, finishT: 100 });
+    Object.assign(rival, { prog: 100.5, finished: true, finishT });
+    const ev = w.tick(p, cars, false, DT); // yellow ended, the debt did not
+    assert.equal(ev.type, first ? "cleared" : "penalty");
+    if (!first) assert.equal(ev.sec, 5);
+    assert.equal(w.info().owed, 0);
+  }
+});
+
 test("#10840: a yellow place still owed at a red-flag restart is charged by settle(), not wiped", () => {
   const w = R.createYellowWatch(5);
   const a = { prog: 10 }, b = { prog: 20 };

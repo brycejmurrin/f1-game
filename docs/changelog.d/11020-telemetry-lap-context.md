@@ -1,1 +1,0 @@
-Fixed: Data Hub telemetry lap-context panel now shows in-lap weather samples and native location sample quality, not only weather at lap start and car samples.

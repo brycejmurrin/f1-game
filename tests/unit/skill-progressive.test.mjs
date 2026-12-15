@@ -599,8 +599,10 @@ test("survey-ui-matrix names the layout-audit CLI recipes", () => {
   assert.match(text, /npm run ui:survey/);
 });
 
-test("skills README says the committed shell reads ?v=dev and the deploy stamps hashes", () => {
-  const text = fs.readFileSync(path.join(SKILLS, "README.md"), "utf8");
+// The fact's one home is check-changes references/bump.md; the skills index only routes "a cache bump" to
+// check-changes (skill audit 2026-12-14 dropped the README's restated paragraph).
+test("the cache-bump reference says the committed shell reads ?v=dev and the deploy stamps hashes", () => {
+  const text = fs.readFileSync(path.join(SKILLS, "check-changes/references/bump.md"), "utf8");
   assert.match(text, /\?v=dev/);
   assert.match(text, /gen-shell\.mjs/);
   assert.doesNotMatch(text, /\?v=N\b/);

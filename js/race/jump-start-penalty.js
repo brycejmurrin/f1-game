@@ -89,7 +89,8 @@ var JumpStartPenalty = (function () {
       if (!heldOnGrid(c)) { cueHold = null; return; }
       if (cueHold === c || !c.isPlayer) return;
       cueHold = G.announce(GRID_CUE, 1.5, "penalty-warn", () => heldOnGrid(c)) ? c : null;
-      cueShown = cueHold;
+      // A refused offer (full banner queue) leaves an earlier card of this hold on screen: keep it shown (#11971 R1).
+      if (cueHold) cueShown = cueHold;
     }
     function cueUp() { const u = !!cueShown; cueShown = null; cueHold = null; return u; }
 

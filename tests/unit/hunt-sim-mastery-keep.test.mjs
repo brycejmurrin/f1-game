@@ -33,3 +33,20 @@ test("banking a new key into a full store keeps 63 on disk and drops the oldest"
   assert.equal(data.get("circuitMastery").entries.length, 63);
   assert.deepEqual(JSON.parse(JSON.stringify(MS.read(store, "k30"))), { best: 1, completed: 2 });
 });
+
+test("merged legacy classes keep the newest run's place when banking into a full store", () => {
+  const lap = 'c2|spa|mclaren:lap:all';
+  const raw = { version: 1, entries: [
+    { key: '{"circuit":"spa","car":["mclaren"]}:lap:all', best: 78, completed: 3 },
+    ...Array.from({ length: 62 }, (_, i) => ({ key: "k" + i, best: 100, completed: 1 })),
+    { key: '{"circuit":"spa","car":["mclaren"],"tune":[1]}:lap:all', best: 80, completed: 4 },
+  ] };
+  const data = new Map([["circuitMastery", raw]]);
+  const store = { get: k => data.get(k), set: (k, v) => data.set(k, v) };
+  MS.bank(store, "next", 50);
+  const saved = data.get("circuitMastery").entries;
+  assert.equal(saved.length, 63);
+  assert.equal(saved[0].key, "k1", "the oldest remaining class should be evicted first");
+  assert.deepEqual(JSON.parse(JSON.stringify(saved.at(-2))), { key: lap, best: 78, completed: 7 });
+  assert.equal(saved.at(-1).key, "next");
+});

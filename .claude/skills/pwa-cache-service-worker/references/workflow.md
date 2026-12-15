@@ -30,8 +30,10 @@ Playwright hang after a mid-run `version.json` bump.
 
 3. **Sync the DEFERRED triple** (`tools/manifest.cjs` → `js/roster.js` → `sw.js` optional seed; step 1's `gen-shell.mjs` writes the last two), then:
    ```sh
-   npm run test:tooling-fast
+   node --test tests/unit/load-order.test.mjs   # "sw.js seeds every DEFERRED file"
+   node tools/gen/gen-shell.mjs --check
    ```
+   These are the pins this step needs; the local floor is AGENTS.md loop step 3.
 
 4. **Shell sync (not a numeric bump).**
    ```sh
@@ -55,9 +57,13 @@ Playwright hang after a mid-run `version.json` bump.
    serve from `apex26-{build}`.
 
 6. **Pre-push.** `node tools/ci/pick-tests.mjs` routes `sw.js`, `manifest.json` and
-   `index.html` to `service-worker`. A roster source edit (`tools/manifest.cjs`)
-   changes precache discovery through the built `js/roster.js` but is not routed
-   there, so run `npm run test:service-worker` yourself.
+   `index.html` to `service-worker`, and `sw.js` also to the browser groups
+   `test:stall-reload-sw` and `test:offline-precache` (CI's proof, AGENTS.md rule 5).
+   Two edits are not routed there although `service-worker` tests them: a roster source
+   edit (`tools/manifest.cjs`, which changes precache discovery through the built
+   `js/roster.js`) and `js/ui/update-check.js` (UpdateCheck, pinned by
+   `service-worker.test.mjs` and `sw-update-machine.test.mjs`). For either, run
+   `npm run test:service-worker` yourself.
 
 ## Common mistakes
 
@@ -73,7 +79,7 @@ Playwright hang after a mid-run `version.json` bump.
   optional path (GLX and the career UI are required via `isRequiredLazy`; TLX/vendor are critical optional dependencies).
 - Judging "still stale" from the committed `version.json` / `apex-build` meta — the deploy
   restamps both (`2000 + commit count`); read the LIVE shell's `apex-sha` meta (`bash tools/ci/pages-live-sha.sh <url>`,
-  **deploy-research**), and remember the guard reloads once per session per build
+  the **deploy-research** agent, `.claude/agents/deploy-research.md`), and remember the guard reloads once per session per build
   (`apex26.shellReloadedTo`), so clear it in a retest.
 - Expecting the SW to cache Jolpica/OpenF1 — same-origin guard blocks it.
 - Caching `blob:` music URLs — throws or breaks playback.
@@ -101,13 +107,13 @@ clean = precache list is fine; a remaining miss is a stamping/timeout
 
 Run in order; stop at the first mismatch. Live URL: AGENTS.md §Git branch & deploy.
 1. `bash tools/ci/pages-live-sha.sh <url>` = the deployed commit. Not the tip? Pages has not
-   published it yet (deploy-research); nothing to fix in the shell.
+   published it yet (deploy-research agent); nothing to fix in the shell.
 2. The PHONE's booted build vs the live `version.json` build (`curl -s <url>/version.json`).
    Read the phone's build from the error-overlay footer ("build N"), `__apex.diag()` (`build`,
    from `window.__APEX_BUILD`) or `document.querySelector('meta[name=apex-build]').content`.
    Equal = the phone is current. Lower = it has not updated: go on. Do NOT compare the live
    `index.html` meta with the live `version.json`: `pages.yml` stamps both in one step, so they
-   are always equal; a mismatch there is a broken publish (deploy-research).
+   are always equal; a mismatch there is a broken publish (deploy-research agent).
 3. Resumed, not relaunched? An iOS home-screen app usually resumes, so only `UpdateCheck`
    (`js/ui/update-check.js`) can notice: the UPDATE READY chip should show within `THROTTLE_MS`
    of foregrounding, outside a race (hidden while racing); tapping it reloads (`apply()`).

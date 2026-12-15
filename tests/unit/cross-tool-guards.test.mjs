@@ -75,6 +75,10 @@ test("each host's hook config points at an executable guard that exists", () => 
   const cursor = JSON.parse(fs.readFileSync(path.join(ROOT, ".cursor/hooks.json"), "utf8"));
   assert.equal(cursor.version, 1);
   assert.match(cursor.hooks.beforeShellExecution[0].command, /\.cursor\/hooks\/shell-guard\.sh/);
+  assert.equal(cursor.hooks.subagentStart[0].command, "bash .cursor/hooks/shell-guard.sh");
+  assert.equal(cursor.hooks.subagentStart[0].failClosed, true);
+  assert.equal(cursor.hooks.subagentStop[0].command, "bash .cursor/hooks/shell-guard.sh");
+  assert.equal(cursor.hooks.subagentStop[0].failClosed, false);
   const codex = JSON.parse(fs.readFileSync(path.join(ROOT, ".codex/hooks.json"), "utf8"));
   assert.match(codex.hooks.PreToolUse[0].hooks[0].command, /\.codex\/hooks\/shell-guard\.sh/);
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
@@ -393,4 +397,69 @@ test("Cursor's preToolUse routes MCP:<tool> (the cloud-agent spelling) through t
   assert.equal(patch("*** Update File: docs/PHYSICS.md\n@@\n-a\n+b").status, 0, "an authored file");
   assert.equal(patch("*** Add File: scratch/new-note.md\n+x").status, 0, "a new authored file");
   assert.equal(spawnSync("bash", [path.join(ROOT, ".codex/hooks/edit-guard.sh")], { input: "junk", encoding: "utf8", env: HOOK_ENV }).status, 2, "fail closed");
+});
+
+test("edit-guard judges EditPullRequestLabels before the skip", () => {
+  const cur = (input) => spawnSync("bash", [path.join(ROOT, ".cursor/hooks/edit-guard.sh")], {
+    input: JSON.stringify({ tool_name: "EditPullRequestLabels", tool_input: input }), encoding: "utf8", env: HOOK_ENV });
+  const deny = (input, needle) => {
+    const r = cur(input);
+    assert.equal(r.status, 2, JSON.stringify(input) + "\n" + r.stdout + r.stderr);
+    const msg = JSON.parse(r.stdout).agent_message;
+    assert.equal(JSON.parse(r.stdout).permission, "deny");
+    assert.equal(String(msg).includes(needle), true, msg);
+  };
+  deny({ add_labels: ["hold"] }, "adding hold");
+  deny({ add_labels: ["config-ok"] }, "adding config-ok");
+  deny({ add_labels: ["priority"] }, "adding priority");
+  deny({ add_labels: ["ratchet-raise"] }, "adding ratchet-raise");
+  deny({ remove_labels: ["deploy:red"] }, "deploy:red");
+  deny({ remove_labels: ["hold"] }, "hold");
+  for (const labels of [["lane:cursor"], ["land"], ["deploy:red"]]) {
+    const r = cur({ add_labels: labels });
+    assert.equal(r.status, 0, labels + "\n" + r.stdout + r.stderr);
+    assert.equal(JSON.parse(r.stdout).permission, "allow");
+  }
+});
+
+test("Cursor mcp-guard runs the browser guard after the GitHub table allows", () => {
+  const mcp = (tool_name, tool_input, extra = {}) => spawnSync("bash", [path.join(ROOT, ".cursor/hooks/mcp-guard.sh")], {
+    input: JSON.stringify({ tool_name, tool_input, ...extra }), encoding: "utf8", env: { ...HOOK_ENV, CLAUDE_PROJECT_DIR: ROOT } });
+  const nav = mcp("MCP:browser_navigate", { url: "http://127.0.0.1:3456" }, { agent_id: "a1" });
+  assert.equal(nav.status, 2, nav.stdout + nav.stderr);
+  assert.equal(String(JSON.parse(nav.stdout).agent_message).includes("subagent never starts one"), true, nav.stdout);
+  const official = mcp("mcp__playwright-official__browser_navigate", { url: "http://127.0.0.1:3456" }, { agent_id: "a1" });
+  assert.equal(official.status, 2, official.stdout + official.stderr);
+  assert.equal(String(JSON.parse(official.stdout).agent_message).includes("subagent never starts one"), true, official.stdout);
+  const shot = mcp("MCP:apex_shot", {}, { agent_id: "a1" });
+  assert.equal(shot.status, 2, shot.stdout);
+  const vm = mcp("MCP:apex_eval", { vm: true, expr: "1" }, { agent_id: "a1" });
+  assert.equal(vm.status, 0, vm.stdout + vm.stderr);
+  assert.equal(JSON.parse(vm.stdout).permission, "allow");
+  const read = mcp("MCP:pull_request_read", { method: "get", pullNumber: 1 });
+  assert.equal(JSON.parse(read.stdout).permission, "allow");
+  const merge = mcp("MCP:merge_pull_request", { pullNumber: 1 });
+  assert.equal(merge.status, 2);
+  assert.equal(JSON.parse(merge.stdout).permission, "deny");
+});
+
+test("subagentStart records a marker and subagentStop clears it", () => {
+  const dir = fs.mkdtempSync(path.join(ROOT, "artifacts", "subagent-marker-"));
+  const env = { ...HOOK_ENV, APEX_STATE_DIR: dir, CLAUDE_PROJECT_DIR: ROOT };
+  const sh = (payload) => spawnSync("bash", [path.join(ROOT, ".cursor/hooks/shell-guard.sh")], {
+    input: JSON.stringify(payload), encoding: "utf8", env });
+  try {
+    const start = sh({ hook_event_name: "subagentStart", subagent_id: "abc-123", subagent_type: "generalPurpose", task: "explore" });
+    assert.equal(start.status, 0, start.stderr);
+    assert.equal(JSON.parse(start.stdout).permission, "allow");
+    assert.equal(fs.readFileSync(path.join(dir, "cursor-subagent-id"), "utf8"), "abc-123");
+    const denied = sh({ hook_event_name: "beforeShellExecution", command: "npx playwright test", cwd: ROOT });
+    assert.equal(denied.status, 2, denied.stdout + denied.stderr);
+    assert.equal(String(denied.stdout).includes("subagent never starts a browser"), true, denied.stdout);
+    const stop = sh({ hook_event_name: "subagentStop", subagent_type: "generalPurpose", status: "completed", task: "explore", loop_count: 0 });
+    assert.equal(stop.status, 0, stop.stderr);
+    assert.equal(fs.existsSync(path.join(dir, "cursor-subagent-id")), false);
+    const again = sh({ hook_event_name: "beforeShellExecution", command: "npx playwright test", cwd: ROOT });
+    assert.equal(again.status, 0, again.stdout + again.stderr);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

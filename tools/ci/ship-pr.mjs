@@ -42,7 +42,7 @@
 // expected-body PATCH, read back); with --apply --handoff it joins the hand-off PATCH. reviewCovers() is the reader:
 // a REVIEW on the current head with 0 blockers means the PR shepherd ships without a second subagent review.
 //
-//   node tools/ci/ship-pr.mjs --pr <n> [--review "blockers=N nits=M agents=K"] [--apply --unsubscribed [--handoff]] [--repo owner/name]
+//   node tools/ci/ship-pr.mjs --pr <n> [--host claude|cursor] [--review "blockers=N nits=M agents=K"] [--apply --unsubscribed [--handoff]] [--repo owner/name]
 //
 // Exit: ready-gate's own (0 pass, 1 refused, 3 no token / API error); closing-refs, the lease and --apply's owner check refuse with 1,
 // closing-refs cannot judge with 3; --apply exits 3 when the flip or the label write fails.
@@ -54,14 +54,14 @@ import { exitIfHelp } from "../lib/cli-args.mjs";
 import { MAX_AGE_MIN, readReceipt, receiptVerdict } from "../lib/gate-receipt.mjs";
 import { checkPr } from "./closing-refs.mjs";
 import { api, REPO } from "./github-api.mjs";
-import { planVerdict, planBodySource, planHash, LAND_ITEM, NOW_ITEM } from "./ready-gate.mjs";
+import { planVerdict, planBodySource, planHash, LAND_ITEM, NOW_ITEM, draftProblem } from "./ready-gate.mjs";
 import { ADOPT_RE, RELEASE_RE, getAll, labelsOf } from "./lib/gh-rows.mjs";
 import { adoptedUnleased, handoffField, handoffLease, leaseOwnerKey as leaseKey, leaseWord, ownerEvents } from "./lib/lease.mjs";
 import { isClaudeOwner, sessionHost, sessionOwner } from "./lib/write-guard.mjs";
 import { applyOps, openItems } from "./gh-body.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const USAGE = "usage: node tools/ci/ship-pr.mjs --pr <n> [--review \"blockers=N nits=M agents=K\"] [--apply --unsubscribed [--handoff]] [--repo owner/name]\n  Runs ready-gate on the draft PR; on exit 0 prints the two `gh api` calls that land it, or with --apply makes them (flip ready, add `land`).\n  --apply is owner-only: the PR's Hand-off `owner:` line must name this cloud session, else it refuses and writes nothing.\n  --unsubscribed: you called unsubscribe_pr_activity on the PR first (your own flip and `land` would wake you for nothing); --apply refuses without it.\n  --handoff (with --apply): after \`land\`, ONE body PATCH ticks the land: item and writes owner: landing <me> until +4h and head:, then prints the UNOWNED line to send and any trig_ id to delete.\n  --review \"blockers=N nits=M agents=K\": write `review: REVIEW <sha7> …` into the Hand-off on the live head (alone: no gate, owner-only; with --apply --handoff: in its PATCH).";
+const USAGE = "usage: node tools/ci/ship-pr.mjs --pr <n> [--host claude|cursor] [--review \"blockers=N nits=M agents=K\"] [--apply --unsubscribed [--handoff]] [--repo owner/name]\n  Runs ready-gate on the draft PR; on exit 0 prints the flip and `land` steps for this host, or with --apply makes them (flip ready, add `land`).\n  --host: override the printed route (default: sessionHost from the environment).\n  --apply is owner-only: the PR's Hand-off `owner:` line must name this cloud session, else it refuses and writes nothing.\n  --unsubscribed: you called unsubscribe_pr_activity on the PR first (your own flip and `land` would wake you for nothing); --apply refuses without it.\n  --handoff (with --apply): after \`land\`, ONE body PATCH ticks the land: item and writes owner: landing <me> until +4h and head:, then prints the UNOWNED line to send and any trig_ id to delete.\n  --review \"blockers=N nits=M agents=K\": write `review: REVIEW <sha7> …` into the Hand-off on the live head (alone: no gate, owner-only; with --apply --handoff: in its PATCH).";
 
 /** The lease key of an owner token; `claude-code-cloud:` is the Claude cloud host too (#9570 row 1, E8). Pure. */
 export const leaseOwnerKey = (owner) => leaseKey(String(owner ?? "").replace(/(^|\s)claude-code-cloud:/i, "$1cloud:"));
@@ -163,10 +163,37 @@ export function nextCalls(pr, repo = REPO, host = "claude") {
   ];
   return [
     `0. stop your own PR watches for #${pr} first (skill steward references/host-watch.md)`,
-    `1. ${flipRest}   (connector: ManagePullRequest draft:false) ${flipNote}`,
+    `1. ${flipRest}   (connector: ManagePullRequest update_pr draft:false) ${flipNote}`,
     `2. ${landRest}   (connector: EditPullRequestLabels add land) ${landNote}`,
     off,
   ];
+}
+
+/** The land-label step when the PR is already ready (ready-gate `not-draft`): no flip, on the route `host` can make. Pure. */
+export function nextCallsLandOnly(pr, repo = REPO, host = "claude") {
+  const landRest = `gh api -X POST repos/${repo}/issues/${pr}/labels -f 'labels[]=land'`;
+  const landNote = "(already ready: flip nothing; add land only)";
+  const off = "--apply is Claude-cloud only (it refuses here): add `land` yourself, then node tools/ci/gh-body.mjs --pr " + pr + " --set 'owner: landing <host>:<id>'; GitHub merges it, not you.";
+  if (host === "claude") return [
+    `0. unsubscribe_pr_activity on #${pr} FIRST (host tool): your own \`land\` otherwise wakes you for nothing (#8502 row 4)`,
+    `1. ${landRest}   ${landNote}`,
+    off,
+  ];
+  if (host === "cursor") return [
+    `0. unsubscribe the PR watches for #${pr} first (skill steward references/host-watch.md §Codex and Cursor)`,
+    `1. EditPullRequestLabels #${pr} add land   ${landNote}`,
+    off,
+  ];
+  return [
+    `0. stop your own PR watches for #${pr} first (skill steward references/host-watch.md)`,
+    `1. ${landRest}   (connector: EditPullRequestLabels add land) ${landNote}`,
+    off,
+  ];
+}
+
+/** True when ready-gate refused only because the PR is already ready (not a draft). Pure. */
+export function readyGateLandOnly(pull) {
+  return draftProblem(pull)?.state === "not-draft";
 }
 
 export const LAND_LINE = "- [ ] land: flip ready → `land` label → land.yml `gate` merges it";
@@ -365,9 +392,14 @@ export function main(argv, { run = (a) => spawnSync(process.execPath, [path.join
   // The gate (ready-gate, closing-refs) reads REPO from the protected github-api.mjs: a foreign --repo would only change
   // the printed calls while every check ran against this repository (#7505 R11), so refuse it.
   if (j >= 0 && argv[j + 1] !== REPO) { log(`ship refused: --repo ${argv[j + 1] ?? "(missing)"} — the gate judges ${REPO} only (REPO is fixed in github-api.mjs); drop --repo`); return 1; }
+  const hI = argv.indexOf("--host");
+  const hostArg = hI >= 0 ? (argv[hI + 1] ?? "") : null;
+  if (hostArg != null) {
+    if (hostArg !== "claude" && hostArg !== "cursor") { log(`ship refused: --host ${hostArg || "(missing)"} (claude or cursor)`); return 1; }
+  }
   let p0 = null;
   const me = doApply ? sessionOwner(env) : null;
-  const host = sessionHost(env);
+  const host = hostArg || sessionHost(env);
   if (doApply) {
     p0 = getPr(Number(pr));
     const refuse = p0.error ? [`ship --apply refused #${pr}: owner-only, and the PR could not be read to check its Hand-off owner (${p0.error}). Nothing written.`]
@@ -393,7 +425,7 @@ export function main(argv, { run = (a) => spawnSync(process.execPath, [path.join
   const head = p0.json.head?.sha;
   const plan = doApply ? planHash(p0.json.body) : null;
   const started = Date.now();
-  const code = alreadyReady ? 0 : run(["--pr", pr]);
+  let code = alreadyReady ? 0 : run(["--pr", pr]);
   if (code === 0 && doApply) {
     const receipt = alreadyReady ? null : getReceipt(Number(pr));
     const recheck = ({ landing = false, expectedPlan = plan } = {}) => {
@@ -434,7 +466,11 @@ export function main(argv, { run = (a) => spawnSync(process.execPath, [path.join
   }
   if (code !== 0 && doApply) log(`ship --apply: nothing flipped; you unsubscribed for the flip, so subscribe_pr_activity on #${pr} again before you end the turn`);
   if (code === 0) nextCalls(pr, REPO, host).forEach((l) => log(l));
-  else if (code === 1) {
+  else if (code === 1 && !doApply && readyGateLandOnly(p0.json)) {
+    nextCallsLandOnly(pr, REPO, host).forEach((l) => log(l));
+    log(`ship #${pr}: ready-gate status not-draft — PR already ready; add \`land\` only (flip nothing)`);
+    return 0;
+  } else if (code === 1) {
     const r = getPr(Number(pr));
     if (!r.error) planEdit(r.json?.body || "", r.json?.head?.sha || "", pr).forEach((l) => log(l));
     log(`ready-gate refused #${pr}: fix what its \`= ready-gate\` line names, then re-run ship-pr (no flip, no \`land\` yet)`);

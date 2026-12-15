@@ -2,7 +2,7 @@
 
 Read for a sponsor double-pay or a research/facility spend that does not add up.
 
-## Sponsor payout / double-pay trace (node trace; browser repro)
+## Sponsor payout / double-pay trace (node-only repro)
 
 Entry points. A driven race settles through `Career.scoreRound()` (`js/game.js` endRace → `js/career/career.js`),
 which stages `SeasonCal.award` on a copy, calls `settleRound()`, and, when the save is not ok, RESTORES THE WHOLE
@@ -19,8 +19,8 @@ Double pay. `settleRound()` -> `settleSponsor()`. Two guards make a second pay a
 (2) `settleSponsor` pushes the window `idx` onto `career.paidSponsors` BEFORE checking `met`, so a window pays once.
 `rollover()` resets `paidSponsors`; `save-migrate.js` normalises it to `[]` on old saves.
 
-Pins: `career-settle.test.mjs` "MY TEAM completing a sponsor window through settleRound cannot pay twice" and
-"MY TEAM sponsor settlement records one payout even when settlement is retried"; `tests/specs/career-hub.spec.js`
+Pins: `career-settle.test.mjs` "MY TEAM completing a sponsor window through settleRound cannot pay twice";
+`tests/specs/career-hub.spec.js`
 "a window pays at most once across a whole season" (browser: no double pay, ledger cleared at rollover);
 `docs/CAREER.md` §Sponsors — MY TEAM's second income. Those units use `dnf: false` rows only: a PAYOUT window
 whose rows include a DNF is unpinned.
@@ -33,7 +33,12 @@ points/finishes/double window can still be met after a late DNF. Other modifiers
 - a season's LAST window is cut at the finale and asks and pays pro rata (`window / kind.window`);
 - pay lands only on the window's last round (`raced >= sp.end`).
 
-To repro: `__apex.retire()` in a driven race (browser), or `careerSim(n)` (DNFs only after `__apex.reliability("real")` or `"low"`: reliability defaults to off, `js/game.js`, so a default sim draws none).
+To repro node-only (no browser, no hub staging; the track argument is the loaded grid):
+`node tools/shot/apex-eval.mjs monza '(a.career({flavour:"myteam",seed:42}), a.reliability("real"), a.careerSim(8))' --vm --raw`.
+Pin `seed`: unset, a new career seeds from `Date.now()` (`js/career/career.js` `start`) and each run draws different
+windows. DNFs need `reliability("real")` or `"low"` (it defaults to off, `js/game.js`). The VM player car is the boot
+grid's, not the career team's, so trust the settlement path, not the finishing positions (SKILL.md, Gotchas).
+In a driven race (session only, browser): `__apex.retire()`.
 Hand-off: record which guard or modifier the repro hits (rollback, results row, `paidSponsors`, pick, pro rata)
 and the `paidSponsors` value before/after.
 
@@ -48,8 +53,9 @@ Spends and settlement never share a code path, so a "balance off after
    `freeMoney()` — and refuses when `blocked()` or the cost exceeds the balance.
    The discount is applied ONCE, inside `researchCost`; a caller that discounts
    again double-counts.
-2. `settleRound()` credits `prize + matePrize + salary + bonus + (obj.done ? OBJ_BONUS + 2·stake : 0) − wages`
-   (floor 0; `stake` is the planning escrow, `planning().escrow(raced)`), then `settleSponsor()`; it never reads research/facility state and
+2. `settleRound()` credits `prize + matePrize + salary + bonus + (obj.done ? OBJ_BONUS + stake + refund(raced) : 0) − wages`
+   (floor 0; `stake` is the planning escrow, `planning().escrow(raced)`; `refund` is the escrow actually taken, 0 under
+   `freeMoney()`, `js/career/career-planning.js`), then `settleSponsor()`; it never reads research/facility state and
    returns null for an already-settled round (`career.results` row).
 3. `careerState().money` is a snapshot after `save()`; compare it with the
    `money` field `settleRound` returns, not with a value read before the spend.

@@ -2,6 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
+import { seedLog } from "../helpers/seed-log.mjs";
+import { seedHash32 } from "../helpers/seed-hash32.mjs";
+import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
+import { absSrc } from "../helpers/abs-src.mjs";
 
 test("careerSlotDelete preserves conflict and session-only durability metadata", () => {
   let result, loads = 0, refreshes = 0;
@@ -90,4 +94,46 @@ test("race() and tt() end the previous weather session before choosing the new w
   log.length = 0; G._w = "rain";
   api.tt("monza", "day");
   assert.deepEqual(log.slice(0, 3), ["end:rain", "set:dry", "start:dry"]);
+});
+
+// ── #11945 A3: careerReset (Career.clear) after deleting the live slot ──────────────────────────
+
+test("#11945 A3: clear() after deleteSlot of the live slot leaves the other saved slot alone", () => {
+  const stored = new Map();
+  const ctx = vm.createContext({
+    Math, JSON, Object, Array, String, Number, Date, Set, Map, isNaN, isFinite, console,
+    GameStore: {
+      CAREER_V: 3,
+      store: {
+        get: (k, d) => (stored.has(k) ? JSON.parse(JSON.stringify(stored.get(k))) : d),
+        set: (k, v) => { stored.set(k, v == null ? v : JSON.parse(JSON.stringify(v))); return true; },
+      },
+      seasonDriverId: (teamId, i) => teamId + ":" + i,
+      migrateCareer: (c) => c,
+    },
+    Teams: {
+      POINTS: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1],
+      isReal: (t) => !!t && !t.custom && !t.legends,
+      LIST: [{ id: "haas", tier: 4, color: 0xffffff,
+        drivers: [{ name: "A", code: "AAA", num: 1 }, { name: "B", code: "BBB", num: 2 }] }],
+    },
+    Parts: { getFactorySetup: () => ({}), getCost: () => 1000, CATALOG: [], setLegality() {} },
+    Tracks: { LIST: [{ id: "t0" }], SEASON: [{ id: "t0" }], seasonIndex: () => 0 },
+  });
+  seedLog(ctx);
+  seedHash32(ctx);
+  seedSaveMigrate(ctx);
+  for (const f of ["js/core/mat4.js", "js/data/driver-ratings.js", "js/career/career-market.js", "js/career/career.js"])
+    vm.runInContext(fs.readFileSync(new URL("../../" + f, import.meta.url), "utf8"), ctx, { filename: absSrc(f) });
+  const Career = vm.runInContext("Career", ctx);
+  Career.start({ flavour: "driver", teamId: "haas", seed: 5, seat: 0, slot: 1 });
+  Career.start({ flavour: "driver", teamId: "haas", seed: 6, seat: 0, slot: 0 });
+  assert.ok(stored.get("career.driver.1"), "slot 1 is saved");
+  assert.ok(stored.get("career.driver.0"), "slot 0 is saved and live");
+  assert.equal(Career.deleteSlot("driver", 0).ok, true);
+  assert.equal(Career.data(), null);
+  const res = Career.clear();
+  assert.equal(res.ok, false, "nothing live to clear");
+  assert.equal(res.reason, "no-career");
+  assert.ok(stored.get("career.driver.1"), "the other slot survives");
 });
