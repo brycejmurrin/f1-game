@@ -799,3 +799,28 @@ test("mirror-pass's PiP extra carries noListener (#11669 A1)", () => {
   const src = readFileSync(join(ROOT, "js/render/shared/mirror-pass.js"), "utf8");
   assert.match(src, /const _pipExtra = \{[^}]*noListener: true/);
 });
+
+test("chase and far reuse the smoothed ride for the floor and the lead target", () => {
+  const { cams, ctx, state } = loadRig();
+  const track = makeElevationTrack(s => 20 * Math.sin(s * Math.PI / 2000));
+  let reads = 0, samples = 0;
+  const sample = ctx.Tracks.sample;
+  track.py = new Proxy(track.py, { get(a, k) { reads++; return a[k]; } });
+  ctx.Tracks.sample = (...args) => { samples++; return sample(...args); };
+  for (const mode of ["chase", "far"]) {
+    for (const lead of [0, 0.54, 1]) {
+      state.lead = lead;
+      reads = samples = 0;
+      const { tgt } = chaseAt(cams, track, 100, mode);
+      assert.equal(samples, lead ? 3 : 1, "no rear or ahead sample at zero lead");
+      // Three synthetic spline reads per Tracks.sample, four per cubic.
+      // One centre cubic and three seven-tap windows (height and both grade ends).
+      assert.ok(reads <= samples * 3 + (1 + 3 * 7) * 4, "no second floor window or unused target cubic");
+      if (lead === 1) {
+        const expected = [...tgt];
+        const road = cams.vantage(track, mode, 100, 0, 60, 0, {});
+        assert.deepEqual([...road.tgt], expected, "the road-only target matches full lead on the hill");
+      }
+    }
+  }
+});
