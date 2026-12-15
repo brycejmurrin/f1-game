@@ -4808,7 +4808,9 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         const w = readW || (rt && rt.width) || W;
         const h = readH || (rt && rt.height) || H;
         return renderer.readRenderTargetPixelsAsync(rt, 0, 0, w, h).then(function (src) {
-          return { w, h, data: _unstrideRgba(src, w, h) };
+          // Snapshot before yielding. Another completed read can reuse the pool
+          // before capturePixels runs its next promise callback.
+          return { w, h, data: new Uint8ClampedArray(_unstrideRgba(src, w, h)) };
         });
       }
       // Soft-blit readback and the #game-soft overlay live in tlx-softblit.js.
@@ -5713,9 +5715,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
               "three.js WebGPU screenshot needs SCREENSHOTS: 2D BLIT (or AUTO on software)"));
           }
           return _readLdr(rt).then(function (pack) {
-            // Clone off the unstride pool — callers may hold the buffer across
-            // later soft presents / captures that would otherwise overwrite it.
-            return { width: pack.w, height: pack.h, data: new Uint8ClampedArray(pack.data) };
+            return { width: pack.w, height: pack.h, data: pack.data };
           });
         },
         awaitSoftPresent(timeoutMs) {
