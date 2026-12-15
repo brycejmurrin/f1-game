@@ -944,6 +944,31 @@ To check hosted activation, save the native `f1_gateway_contract {includeDigests
 
 For a hosted Streamable HTTP endpoint, run `node tools/mcp/check-chat-contract.mjs --hosted-canary https://host/mcp --expected-checkout <full-sha>`. Set `APEX_HOSTED_CANARY_TOKEN` when the endpoint uses bearer authentication. One MCP session lists tools, calls Apex status, reads manifest edges and reads debugger session evidence. The JSON verdict includes each probe's outcome and verifies a native contract receipt against the catalog observed in that session. The three probes run without opening a browser or attaching the debugger.
 
+### Compare a hosted checkout before using its results
+
+Call `apex_status` on the intended gateway. Save the JSON body or the native
+`structuredContent` wrapper locally as `scratch/status.json`. The minimal
+body needs only `ok`, `server.checkout` and `server.stale`. From the intended
+clean checkout, compare the observed commit to the exact commit under test.
+
+```sh
+node tools/mcp/check-chat-contract.mjs --status-file scratch/status.json --expected-checkout "$(git rev-parse HEAD)"
+```
+
+Exit 0 requires a matching full SHA and `stale: false`. The flag reports
+changes to watched files since startup. An old checkout can still report
+false. On mismatch, the optional host-only and target-only commit counts
+use locally available Git history. Shallow clones can undercount. Missing
+objects leave the counts null. This offline check cannot establish current
+liveness, deployed catalog parity, or the presence of uncommitted edits.
+
+On mismatch use the intended local tree for verification. For a shared
+gateway, give the service owner both SHAs. The owner can check for active
+jobs and browser ownership, roll the intended revision through the normal
+deployment process and restart affected workers when idle. Recheck with a
+fresh status and the hosted canary below. Check the capture worker separately
+when it has its own checkout.
+
 ### Hosted post-deploy readiness
 
 Start in the chat that uses **F1 Cloud MCP 1.19**. F1 Dev Tools attaches the same App. Call `apex_help` for the preferred Apex routes and `f1_gateway_contract` for the App's gateway identity. Use the Pilot's direct connection to diagnose a missing or stale App attachment.
