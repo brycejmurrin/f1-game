@@ -21,6 +21,7 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { DEPLOY_BRANCH } from "../lib/repo.mjs";
+import { mergeLabel } from "./lib/merge-status.mjs";
 
 export const DEFAULT_DIR = "artifacts/logs/orch-cycle";
 export const DEFAULT_TIMEOUT_S = 900;
@@ -41,6 +42,9 @@ export function cycleSteps(sessions = []) {
     { name: "bus", cmd: "node", args: ["tools/ci/orch-restore.mjs", "--bus-only"] },
     { name: "prboard", cmd: "node", args: ["tools/ci/pr-board.mjs", "--brief", ...s] },
     { name: "stall", cmd: "node", args: ["tools/ci/land-stall.mjs"] },
+    // Each land PR's merge gate, from the `gate` commit status pr-board reads (one board read for every PR), never a
+    // per-PR `merge-gate --pr` (60–163 s each; 3 reads lost to exit 143 in one cycle, retro #11889 R14).
+    { name: "gates", cmd: "node", args: ["tools/ci/pr-board.mjs", "--json"] },
     { name: "carry", cmd: "node", args: ["tools/ci/config-carry.mjs"] },
     { name: "sync", cmd: "node", args: ["tools/ci/needs-sync.mjs", "--all-land"] },
     { name: "deploy", cmd: "node", args: ["tools/ci/deploy.mjs", "--train"] },
@@ -51,10 +55,30 @@ export function cycleSteps(sessions = []) {
 /** Lines a routine acts on (the verbs routines.md names), plus `= ` tallies. Pure. */
 const ACT = /\b(RED|LAND-STALL|TRAIN-IDLE|LAND-QUEUE|STALE-GATE|CONFIG-VOID|NEEDS-ORCH|OWNER-GONE|OWNER-UNKNOWN|UNOWNED-DEAD|RETRIGGER|REFUSED|ARM-RACE|FOREIGN-LAPSED|tip-crossed|conflict|carry (routine|protected)|re-read|admit \d+|failure|in_progress|pending)\b/;
 export function actLines(name, text, max = 20) {
+  if (name === "gates") return gateLines(text, { max });
   const lines = String(text).split("\n").filter((l) => l.trim());
   // The tip step prints only non-green checks: every line counts.
   const keep = name === "tip" ? lines : lines.filter((l) => l.startsWith("= ") || ACT.test(l));
   return keep.length > max ? [...keep.slice(0, max), `… ${keep.length - max} more in the log`] : keep;
+}
+
+/** The `gates` step: `pr-board --json` → one `GATE #n <state age @tip> [flags]` line per `land` PR (its newest `gate`
+ *  status and merge flags: STALE, REFUSED, ARM-RACE, CLEAN-UNARMED), then `= gates <k> land PR(s) (<j> flagged)`.
+ *  The pr-board row carries the same mergeStatus/mergeFlags its --brief `merge=` column prints. Unparsable output → one `= gates unreadable: …` line, which `failed` counts as a failure. Pure. */
+export function gateLines(text, { max = 20, now = Date.now() } = {}) {
+  let rows;
+  // The log holds stderr too (a degraded-read note): read only the JSON object.
+  const t = String(text), start = t.search(/^\{/m);
+  try { rows = JSON.parse(t.slice(start < 0 ? 0 : start, t.lastIndexOf("}") + 1)).rows; } catch (e) { return [`= gates unreadable: ${String(e?.message || e).slice(0, 80)}`]; }
+  if (!Array.isArray(rows)) return ["= gates unreadable: no rows[]"];
+  const land = rows.filter((r) => r?.land);
+  const lines = land.map((r) => {
+    const flags = [r.readError && `read error: ${r.readError}`, ...(r.mergeFlags || []), r.hold && "HOLD", r.armed && "armed"].filter(Boolean);
+    return `GATE #${r.number} ${mergeLabel(r.merge, now)}${r.merge?.rows?.length ? ` rows=${r.merge.rows.join(",")}` : ""}${flags.length ? ` | ${flags.join("; ")}` : ""}`;
+  });
+  const flagged = land.filter((r) => r.readError || (r.mergeFlags || []).length).length;
+  const kept = lines.length > max ? [...lines.slice(0, max), `… ${lines.length - max} more in the log`] : lines;
+  return [...kept, `= gates ${land.length} land PR(s) (${flagged} flagged)`];
 }
 
 /** One step's summary block. Pure. */
@@ -68,6 +92,7 @@ export function summarize({ name, code, secs, timedOut, text, log }) {
  *  has no verdict line, so any non-zero exit fails it. Pure. */
 export function failed({ name, code, timedOut, text }) {
   if (timedOut || code > 1) return true;
+  if (name === "gates") return code !== 0 || /^= gates unreadable/.test(gateLines(text).at(-1));
   if (code !== 1) return false;
   return name === "tip" || !/^= /m.test(String(text));
 }

@@ -873,6 +873,19 @@ test('saved UI diffs are browser free, reject incompatible or oversized evidence
     save('before', report);
     save('after', { ...report, viewport: { width: 1280, height: 800 } });
     assert.equal(JSON.parse(handler({ before: 'before', after: 'after' }).content[0].text).error, 'incompatible_inspections');
+    // Matching requests cannot establish matching measured page sizes.
+    const sweep = viewport => ({ records: [{ requestedViewport: report.viewport, phase: 'forward', inspection: { ...report, viewport } }] });
+    for (const [before, after] of [
+      [sweep(report.viewport), sweep({ width: 390, height: 844 })],
+      [sweep(undefined), sweep(undefined)],
+      [{ controls: [] }, { controls: [] }],
+      [sweep({ width: 0, height: 390 }), sweep({ width: 0, height: 390 })],
+    ]) {
+      save('before', before);
+      save('after', after);
+      assert.equal(JSON.parse(handler({ before: 'before', after: 'after' }).content[0].text).error, 'incompatible_inspections');
+    }
+    save('before', report);
     save('after', { invalid: true });
     assert.equal(JSON.parse(handler({ before: 'before', after: 'after' }).content[0].text).error, 'bad_args');
     fs.writeFileSync(path.join(dir, 'after'), 'x'.repeat(5 * 1024 * 1024 + 1));
