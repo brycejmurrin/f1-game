@@ -1,5 +1,7 @@
 # Time-trial flying start: where the wheel passes, per circuit (#12269)
 
+Kind: measurement · Re-measure-by: 2027-03-15
+
 Measured 2026-12-15 on the real game in the Node VM (`createGame`, one boot, `__apex.tt(id)`, seed 1,
 60 Hz frames): the time trial's drop-in and the moment `FlyingStart` hands the wheel over, for every
 circuit in `Tracks.LIST`. A hand-over is **off** when the road from 40 m behind it to 1.5 s at vTop
