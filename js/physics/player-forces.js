@@ -25,15 +25,14 @@ const PlayerForces = (function () {
     return -mu * TyreModel.lateralCurve(cs * a / mu, floor, fallW, hold);
   }
 
-  // DIRTY AIR → AERO GRIP (#12417 M1). dirtyMul (PhysicsConsts.DirtyAir.mul) is a
-  // whole-grip multiplier sized for a Z-mode car, 1 + aeroZ (aeroZ = DOWNFORCE·q).
-  // Multiplying the whole term also cut MECHANICAL grip: CFD wake + X-mode fell
-  // below a no-downforce car (~0.84). Here the same loss comes off the aero term
-  // alone, as the fraction of Z-mode aero the wake takes, so Z-mode is unchanged
-  // (1 + aeroZ·(1 − frac) = dirtyMul·(1 + aeroZ)) and the result is never < 1.
+  // DIRTY AIR → AERO GRIP (#12417 M1). dirtyMul (DirtyAir.mul) scales a Z-mode car's
+  // whole grip, 1 + aeroZ; applied whole it cut MECHANICAL grip too (wake + X-mode
+  // ~0.80). Taken off the aero term as the Z-mode fraction it removes: Z-mode is
+  // unchanged (1 + aeroZ·(1 − frac) = dirtyMul·(1 + aeroZ)), the result never < 1.
   function wakeAeroGrip(aeroZ, aeroDf, dirtyMul) {
     if (!(aeroZ > 0)) return 1;
-    const frac = Math.min(1, Math.max(0, (1 - dirtyMul) * (1 + aeroZ) / aeroZ));
+    const loss = 1 - dirtyMul;   // NaN or < 0 (no wake value, mul > 1): clear air
+    const frac = loss > 0 ? Math.min(1, loss * (1 + aeroZ) / aeroZ) : 0;
     return 1 + aeroZ * aeroDf * (1 - frac);
   }
 

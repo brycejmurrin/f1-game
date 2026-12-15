@@ -489,10 +489,14 @@ test("wake costs aero grip only: aeroGrip >= 1 over dirtyMul [0,1] x aeroDf [0.2
       }
     }
   }
-  // The reported case: CFD, full exposure, top speed, X-mode (aeroDf 0.22) was ~0.84 — now above 1.
+  // The reported case: CFD, full exposure, top speed, X-mode (aeroDf 0.22) was ~0.80 — now above 1.
   const cfd = D.mul(1, vTop, "cfd", DF, vTop);
   assert.ok((1 + DF * 0.22) * cfd < 1, "fail-before: the old form was below a no-downforce car");
   assert.ok(f(DF, 0.22, cfd) > 1);
+  // Edges: a NaN wake reads as clear air (no NaN grip); a mul above 1 never adds grip.
+  assert.equal(f(DF, 1, NaN), 1 + DF);
+  assert.equal(f(DF, 0.22, 1.2), 1 + DF * 0.22);
+  assert.equal(f(0, 1, 0.5), 1);
 });
 
 test("step: CFD wake in X-mode leaves c._aeroGrip >= 1 and still records c._dirtyAirMul", () => {
