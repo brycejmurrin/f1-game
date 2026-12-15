@@ -24,7 +24,7 @@
  * js/ or css/ edit to the whole tooling-fast group (see its RULES).
  *
  *   node tools/ci/tooling-fast.mjs                  # full suite, serial
- *   node tools/ci/tooling-fast.mjs --changed        # vs origin/<deploy> (else local <deploy>; neither: exit 4), untracked files included: affected files only
+ *   node tools/ci/tooling-fast.mjs --changed        # vs origin/<deploy> (else local <deploy>; neither, a stale one HEAD passed or a shallow cut: exit 4 naming the fetch), untracked files included: affected files only
  *     (an uncommitted merge, MERGE_HEAD present: exit 5, "commit the merge first"; a widened or full local run starts
  *     the test:guards tier first and stops on its red, naming the skipped count)
  *   node tools/ci/tooling-fast.mjs --changed --no-sync-shortcut  # a HEAD that is a pure deploy-tip merge selects gen:check + docs only; this selects the branch diff (preflip-probe)
@@ -652,23 +652,57 @@ export function changedVsDeploy(root = ROOT, { branch = DEPLOY_BRANCH, run } = {
  *  tip than `ref` holds (a sync merged the live tip, then this clone's origin/<deploy> was never re-fetched), so the
  *  diff against it carries every commit landed since and `--changed` balloons (3 of 10 sessions: "1167 files"). The
  *  sign: `ref`'s tip IS the merge-base, and a merge in base..HEAD has a non-first parent that strictly descends from
- *  it. {ageSec, newer} (newer = that parent's sha, else null); {} when git cannot tell. No fetch: the floor stays
- *  offline; the fetch half lives in changed-files.mjs (PROTECTED). */
+ *  it. #11996 adds the fast-forward form: a fresh cloud clone checks out a branch cut from a NEWER deploy tip than
+ *  its origin/<deploy> ref, so HEAD's FIRST-PARENT chain past the base carries GitHub's own `Merge pull request #N`
+ *  landings (a worker's first-parent chain holds only its commits and its sync merges); newer = the newest of them.
+ *  And `shallowCut`: on a shallow clone, a parentless commit inside base..HEAD is the clone's cut, so the merge-base
+ *  may not be the fork point. {ageSec, newer, shallowCut?}; {} when git cannot tell.
+ *  No fetch: the floor stays offline; it refuses with the fetch named (staleBaseRefusal). */
 export function baseStaleness(base, { cwd = ROOT, run = execFileSync } = {}) {
   const git = (...a) => String(run("git", a, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }) ?? "").trim();
   try {
     const ageSec = Math.max(0, Math.round(Date.now() / 1000) - Number(git("log", "-1", "--format=%ct", base.sha)));
     let newer = null;
+    const range = `${base.sha}..HEAD`;
     if (git("rev-parse", "--verify", "-q", `${base.ref}^{commit}`) === base.sha) {
-      const merges = git("rev-list", "--merges", "--parents", "-n", "50", `${base.sha}..HEAD`).split("\n").filter(Boolean);
+      const landed = git("rev-list", "--first-parent", "--merges", "-n", "200", "--format=%H %s", range).split("\n")
+        .find((l) => /^[0-9a-f]{40} Merge pull request #\d+ /.test(l));
+      newer = landed ? landed.slice(0, 40) : null;
+      const merges = newer ? [] : git("rev-list", "--merges", "--parents", "-n", "50", range).split("\n").filter(Boolean);
       const isAnc = (a, b) => { try { git("merge-base", "--is-ancestor", a, b); return true; } catch { return false; } };
       for (const line of merges) {
         newer = line.split(" ").slice(2).find((p) => p !== base.sha && isAnc(base.sha, p)) || null;
         if (newer) break;
       }
     }
-    return Number.isFinite(ageSec) ? { ageSec, newer } : { newer };
+    const out = Number.isFinite(ageSec) ? { ageSec, newer } : { newer };
+    let shallow = false;
+    try { shallow = git("rev-parse", "--is-shallow-repository") === "true"; } catch { /* old git: not shallow */ }
+    if (shallow) {
+      const cut = git("rev-list", "--max-parents=0", "-n", "1", range);
+      if (cut) out.shallowCut = cut;
+    }
+    return out;
   } catch { return {}; }
+}
+
+/** #11996: the refusal for a deploy base a LOCAL `--changed` floor must not diff against, else null: a newer tip
+ *  already in HEAD (always: the diff carries every landing since), or a shallow cut inside base..HEAD when the
+ *  selection WIDENED (a cut under a narrow diff is usually a sync merge over deep branch commits, and harmless). Its
+ *  first line names the one fetch that cures it, so the caller learns it at once, not after minutes. Pure. */
+export function staleBaseRefusal(base, { widened } = {}) {
+  if (!base || (!base.newer && !(base.shallowCut && widened))) return null;
+  const branch = base.ref.startsWith("origin/") ? base.ref.slice(7) : base.ref;
+  const at = `${base.ref}@${String(base.sha).slice(0, 12)}${Number.isFinite(base.ageSec) ? ` (${ageText(base.ageSec)} old)` : ""}`;
+  if (!base.newer) {
+    return `[tooling-fast] --changed refused (exit 4): shallow clone — base..HEAD is cut at ${String(base.shallowCut).slice(0, 12)}, ` +
+      `so ${at} may not be this branch's fork point and the selection widened. Deepen it, then re-run: git fetch --deepen=200 origin ${branch}\n` +
+      "  Nothing selected, nothing verified. Still cut: `git fetch --unshallow origin`; or name the files explicitly.";
+  }
+  const fetch = base.ref.startsWith("origin/") ? `git fetch origin ${branch}` : `git fetch origin ${branch}:${branch}`;
+  return `[tooling-fast] --changed refused (exit 4): stale deploy base ${at} — HEAD already holds a newer tip ` +
+    `${String(base.newer).slice(0, 12)}, so the diff carries every commit landed since. Fetch it, then re-run: ${fetch}\n` +
+    "  Nothing selected, nothing verified. Or name the files explicitly.";
 }
 
 /** "3d", "5h", "12m": a base's age for the plan line. Pure. */
@@ -726,10 +760,19 @@ export function routeLines(meta) {
   return out;
 }
 
-/** First output line when --changed falls back to the full suite (#2890). */
+/** A base older than this is named on the WIDENED: line (#11996): an old base is the usual cause of a wide diff. */
+export const OLD_BASE_SEC = 6 * 3600;
+
+/** First output line when --changed falls back to the full suite (#2890); an old deploy base is named on it, with
+ *  the fetch, so a widen caused by the base is read at start (#11996). */
 export function widenedLine(meta, fileCount) {
   if (!meta || !meta.widened) return null;
-  return `WIDENED: ${meta.widened} (${fileCount} files)`;
+  const b = meta.base;
+  const old = b && Number.isFinite(b.ageSec) && b.ageSec >= OLD_BASE_SEC
+    ? ` — base ${b.ref}@${String(b.sha).slice(0, 12)} is ${ageText(b.ageSec)} old; if that is not this branch's fork point: ` +
+      `git fetch origin ${b.ref.startsWith("origin/") ? b.ref.slice(7) : b.ref}, then re-run`
+    : "";
+  return `WIDENED: ${meta.widened} (${fileCount} files)${old}`;
 }
 
 /** The `--changed` header line: reason, the REAL diff size, the files chosen, and the path that forced a fallback. */
@@ -937,16 +980,38 @@ export async function awaitFloor(argv, { log = floorLogPath(), livePid = () => l
 }
 
 /** The `--changed` selection for this checkout: a sync merge's scope, else the diff against the deploy base.
- *  Throws NO_DEPLOY_BASE like changedVsDeploy. */
-function changedSelection(parsed) {
+ *  Throws NO_DEPLOY_BASE like changedVsDeploy, and locally STALE_DEPLOY_BASE (staleBaseRefusal, #11996).
+ *  `vsDeploy` and `env` are seams for tests. */
+export function changedSelection(parsed, { vsDeploy = changedVsDeploy, env = process.env } = {}) {
   // CI keeps the strict all-or-nothing shortcut; a local run (sync-pr.mjs's verify) scopes an impure sync to the merge.
-  const scoped = parsed.noSyncShortcut || process.env.GITHUB_ACTIONS ? null : syncMergeScope();
+  const scoped = parsed.noSyncShortcut || env.GITHUB_ACTIONS ? null : syncMergeScope();
   const synced = parsed.noSyncShortcut || scoped ? null : syncMergePaths();
-  const diff = !scoped && !synced ? changedVsDeploy() : null;
+  const diff = !scoped && !synced ? vsDeploy() : null;
+  // #11996: a local floor never diffs against a base HEAD has already passed, or one a shallow cut hides: it refuses
+  // with the fetch named. CI checks out a fresh base; its run keeps the WARNING line only.
+  const local = diff && !env.GITHUB_ACTIONS;
+  if (local && diff.base.newer) throw staleBaseError(diff.base);
   const meta = scoped ? selectSyncMerge(scoped.paths, { impure: scoped.impure })
     : synced ? selectSyncMerge(synced)
     : { ...selectToolingFastChanged(diff.paths, { diffBase: diff.base.ref }), base: diff.base };
+  if (local && staleBaseRefusal(diff.base, meta)) throw staleBaseError(diff.base, meta);
   return { meta, scoped };
+}
+
+/** The STALE_DEPLOY_BASE error changedSelection throws (staleBaseRefusal's text). */
+function staleBaseError(base, meta) {
+  const err = new Error(staleBaseRefusal(base, meta));
+  err.code = "STALE_DEPLOY_BASE";
+  return err;
+}
+
+/** The exit-4 refusal for a deploy base `--changed` cannot use (no base, a stale one, a shallow cut), on the caller's
+ *  console before any run starts (a --bg or --await caller included, #11996); any other error returns to the caller. */
+function refuseBase(e) {
+  if (e?.code !== "NO_DEPLOY_BASE" && e?.code !== "STALE_DEPLOY_BASE") return;
+  console.error(e.message);
+  console.log(closingLine(false, 0, 0));
+  process.exit(4);
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
@@ -997,7 +1062,7 @@ if (isMain) {
         const { meta } = changedSelection(parsed);
         const n = meta.files.length + (parsed.withVm ? (meta.vm || []).filter((f) => !meta.files.includes(f)).length : 0);
         for (const l of [widenedLine(meta, n), changedHeader(meta, n), staleBaseLine(meta.base), ...routeLines(meta)]) if (l) console.log(l);
-      } catch (_) { /* the background run reports it */ }
+      } catch (e) { refuseBase(e); /* anything else: the background run reports it */ }
     }
     const r = await awaitFloor(process.argv.slice(2).filter((a) => a !== "--bg"), { out: (l) => console.log(l) });
     for (const l of r.lines) console.log(l);
@@ -1014,7 +1079,7 @@ if (isMain) {
         const { meta } = changedSelection(parsed);
         const n = meta.files.length + (parsed.withVm ? (meta.vm || []).filter((f) => !meta.files.includes(f)).length : 0);
         for (const l of [widenedLine(meta, n), changedHeader(meta, n), staleBaseLine(meta.base), ...routeLines(meta)]) if (l) console.log(l);
-      } catch (_) { /* the background run reports it */ }
+      } catch (e) { refuseBase(e); /* anything else: the background run reports it */ }
     }
     const r = startBg(process.argv.slice(2));
     console.log(`[tooling-fast] --bg pid=${r.pid} log=${path.relative(ROOT, r.log)}`);
@@ -1051,18 +1116,16 @@ if (isMain) {
     let scoped;
     try { ({ meta: changedMeta, scoped } = changedSelection(parsed)); }
     catch (e) {
-      if (e.code !== "NO_DEPLOY_BASE") throw e;
-      console.error(e.message);
-      console.log(closingLine(false, 0, 0));
-      process.exit(4);
+      refuseBase(e);
+      throw e;
     }
-    if (scoped?.clean?.length) console.log(`[tooling-fast] sync merge: ${scoped.clean.length} both-sides path(s) git merged cleanly (${scoped.clean.slice(0, 6).join(", ")}${scoped.clean.length > 6 ? ", …" : ""}): CI proves them on the pushed head`);
-    if (scoped?.impure.length) console.log(`[tooling-fast] sync merge: ${scoped.paths.length} path(s) from the tip, ${scoped.impure.length} decided by the merge (${scoped.impure.slice(0, 6).join(", ")}${scoped.impure.length > 6 ? ", …" : ""}); --no-sync-shortcut selects the branch diff`);
     files0 = changedMeta.files;
     const vm = (changedMeta.vm || []).filter((f) => !files0.includes(f));
     if (vm.length && parsed.withVm) files0 = [...files0, ...vm];
     const wide = widenedLine(changedMeta, files0.length);
     if (wide) console.log(wide);
+    if (scoped?.clean?.length) console.log(`[tooling-fast] sync merge: ${scoped.clean.length} both-sides path(s) git merged cleanly (${scoped.clean.slice(0, 6).join(", ")}${scoped.clean.length > 6 ? ", …" : ""}): CI proves them on the pushed head`);
+    if (scoped?.impure.length) console.log(`[tooling-fast] sync merge: ${scoped.paths.length} path(s) from the tip, ${scoped.impure.length} decided by the merge (${scoped.impure.slice(0, 6).join(", ")}${scoped.impure.length > 6 ? ", …" : ""}); --no-sync-shortcut selects the branch diff`);
     console.log(changedHeader(changedMeta, files0.length));
     const staleLine = staleBaseLine(changedMeta.base);
     if (staleLine) console.log(staleLine);
