@@ -581,7 +581,7 @@ const TrackLine = (function () {
   const PATH_FLOOR = 0.85;
   function bakePathK(track, ds) {
     const n = track.n, curv = track.curv;
-    const pk = new Float32Array(n);
+    const pk = new Float32Array(n), seen = new Uint8Array(n);
     pk.set(curv);
     const wrapI = (i) => ((i % n) + n) % n;
     const linked = track.line ? linkedCorners(track.lineCorners || [], track.total) : new Set();
@@ -602,8 +602,8 @@ const TrackLine = (function () {
           if (ak < 1e-6) continue;
           const eased = Math.min(ak, Math.max(Math.abs(kSm[i]), ESS_FLOOR * ak));
           // overlapping windows: the tighter of two corners' readings stands
-          if (Math.abs(pk[i]) !== ak && Math.abs(pk[i]) > eased) continue;
-          pk[i] = k >= 0 ? eased : -eased;
+          if (seen[i] && Math.abs(pk[i]) > eased) continue;
+          pk[i] = k >= 0 ? eased : -eased; seen[i] = 1;
         }
         continue;
       }
@@ -622,7 +622,9 @@ const TrackLine = (function () {
         const i = wrapI(i0 + q), k = curv[i], ak = Math.abs(k);
         if (ak < 1e-6) continue;
         const eased = Math.max(Math.min(ak, kArc), PATH_FLOOR * ak);
-        pk[i] = k >= 0 ? eased : -eased;
+        // overlapping windows: the tighter reading stands in either order (#11826 T1)
+        if (seen[i] && Math.abs(pk[i]) > eased) continue;
+        pk[i] = k >= 0 ? eased : -eased; seen[i] = 1;
       }
     }
     track.lineK = pk;

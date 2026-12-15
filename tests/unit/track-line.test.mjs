@@ -318,3 +318,72 @@ test("attackAt at s = -1e-14 reads node 0, never a negative distance (#11011 G34
   assert.ok(a.toTurnIn >= 0, `toTurnIn ${a.toTurnIn}`);
   assert.deepEqual(a, b, "s = -1e-14 and s = 0 are the same place");
 });
+
+/* #11826 T1: bakePathK's per-corner (non-linked) branch must keep the TIGHTEST of two overlapping windows' readings,
+ * whichever corner comes first in lineCorners. bakePathK and linkedCorners are internal: a second VM exposes them. */
+const ctxK = { console };
+vm.createContext(ctxK);
+for (const f of ["js/core/log.js", "js/core/mat4.js", "js/track/core/space.js", "js/track/core/line.js"]) {
+  let src = readFileSync(new URL(f, root), "utf8").replace(/^const /mg, "var ");
+  if (f.endsWith("line.js")) src = src.replace("return { bake,", "return { _bakePathK: bakePathK, _linked: linkedCorners, bake,");
+  vm.runInContext(src, ctxK, { filename: absSrc(f) });
+}
+const TLK = ctxK.TrackLine;
+assert.ok(TLK._bakePathK, "the test hook found line.js's export line");
+const pathKOf = (t, corners) => {
+  const c = { ...t, lineCorners: corners, lineK: null };
+  TLK._bakePathK(c, t.total / t.n); return c.lineK;
+};
+/** The nodes a corner's window covers, as bakePathK indexes them (wrap-aware). */
+function windowNodes(c, n, total) {
+  const i0 = Math.floor(c.s0 / total * n), i1 = Math.floor(c.s1 / total * n), len = ((i1 - i0) % n + n) % n, out = [];
+  for (let q = 0; q <= len; q++) out.push(((i0 + q) % n + n) % n);
+  return out;
+}
+/** Nodes whose |lineK| is looser than the tightest non-linked window covering them (each window baked alone). */
+function looserThanTightest(t) {
+  const linked = TLK._linked(t.lineCorners, t.total), tight = new Float32Array(t.n), bad = [];
+  for (const c of t.lineCorners) {
+    if (linked.has(c)) continue;
+    const one = pathKOf({ ...t, line: null }, [c]);
+    for (const i of windowNodes(c, t.n, t.total)) tight[i] = Math.max(tight[i], Math.abs(one[i]));
+  }
+  for (let i = 0; i < t.n; i++) if (tight[i] && Math.abs(t.lineK[i]) < tight[i] - 1e-6) bad.push(i);
+  return bad;
+}
+
+test("overlapping same-sign windows of different radius keep the tighter lineK in either order (#11826 T1)", () => {
+  // a 1 km lap of 4 m nodes; two hand-set windows over one stretch of road whose radius steps from 40 m to 120 m
+  const n = 250, total = 1000, curv = new Float32Array(n), hw = new Float32Array(n).fill(7);
+  for (let i = 100; i < 140; i++) curv[i] = i < 118 ? 1 / 40 : 1 / 120;
+  const tightC = { s0: 400, sApex: 436, s1: 520, k: 1 / 40, inside: -1, len: 72 };
+  const wideC = { s0: 470, sApex: 520, s1: 560, k: 1 / 120, inside: -1, len: 88 };
+  const t = { n, total, curv, hw, line: null };
+  const ab = pathKOf(t, [tightC, wideC]), ba = pathKOf(t, [wideC, tightC]);
+  assert.deepEqual([...ab], [...ba], "lineK does not depend on the corners' order");
+  const a = pathKOf(t, [tightC]), b = pathKOf(t, [wideC]);
+  const inA = new Set(windowNodes(tightC, n, total)), inB = new Set(windowNodes(wideC, n, total));
+  let differ = 0;
+  for (let i = 0; i < n; i++) {
+    if (!curv[i] || !(inA.has(i) || inB.has(i))) continue;
+    const want = Math.max(inA.has(i) ? Math.abs(a[i]) : 0, inB.has(i) ? Math.abs(b[i]) : 0);
+    if (inA.has(i) && inB.has(i) && Math.abs(a[i]) !== Math.abs(b[i])) differ++;
+    assert.ok(Math.abs(ab[i] - want) < 1e-7, `node ${i}: ${ab[i]} != tightest ${want}`);
+  }
+  assert.ok(differ >= 5, `the overlap has nodes where the two windows disagree (${differ})`);
+  assert.ok(looserThanTightest({ ...t, lineCorners: [wideC, tightC], lineK: ba }).length === 0);
+});
+
+test("monaco: no node's lineK is looser than the tightest corner window over it (#11826 T1)", async () => {
+  const { createRequire } = await import("node:module");
+  const require = createRequire(import.meta.url);
+  const { buildContext } = require(new URL("tools/track/verify-track.cjs", root).pathname);
+  const Tracks = buildContext(undefined, { quiet: true });
+  for (const id of ["monaco", "baku"]) {
+    const tr = Tracks.buildCenterline(Tracks.LIST.find((d) => d.id === id));
+    const t = { ...tr, lineK: pathKOf(tr, tr.lineCorners) };
+    assert.deepEqual([...t.lineK], [...tr.lineK], `${id}: the test's bake matches the shipped one`);
+    const bad = looserThanTightest(t);
+    assert.equal(bad.length, 0, `${id}: ${bad.length} nodes looser than their tightest window (first ${bad.slice(0, 5)})`);
+  }
+});

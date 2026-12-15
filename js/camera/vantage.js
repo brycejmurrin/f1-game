@@ -797,8 +797,10 @@ function vantage(track, mode, s, x, spd, now, extra) {
     const lat = ex * fr.r[0] + ez * fr.r[2];
     const beyond = Math.max(0, Math.abs(lat) - fr.hw);
     const bank = Tracks.banking ? Tracks.banking(track, eyeAt, lat, _bankScr, true) : null;
-    const ground = crY(track.surface.heightAt(kPrev, beyond), track.surface.heightAt(k0, beyond),
-                       track.surface.heightAt(k1, beyond), track.surface.heightAt(kB, beyond), kf)
+    // the eye's side: heightAt levels the pit apron only on pit.side (#11826 T2)
+    const sd = lat < 0 ? -1 : 1;   // as mesh.js's ribbon: never 0
+    const ground = crY(track.surface.heightAt(kPrev, beyond, sd), track.surface.heightAt(k0, beyond, sd),
+                       track.surface.heightAt(k1, beyond, sd), track.surface.heightAt(kB, beyond, sd), kf)
                  + (bank ? bank.dy : 0);
     // SOFT floor, not a hard max(). `eye = max(eye, floor)` is continuous but its
     // SLOPE jumps the instant the clamp takes over, so every engage/disengage is

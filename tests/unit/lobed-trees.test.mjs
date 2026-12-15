@@ -240,3 +240,16 @@ test("pines on both sides of the road share one handedness and one batch (#7385 
     if (i) assert.equal(Math.sign(det), Math.sign(m[0] * (m[5] * m[10] - m[6] * m[9]) - m[1] * (m[4] * m[10] - m[6] * m[8]) + m[2] * (m[4] * m[9] - m[5] * m[8])));
   }
 });
+
+test("a plain crown planted on a taken spot relocates or is noted, never silently dropped (#11826 T3)", () => {
+  for (const crown of [undefined, "vase", "weeping", "columnar"]) {
+    const f = makeFixture(), col = [.2, .35, .18], opts = crown ? { crown } : {};
+    f.nature.tree(0, 1, 10, 12, col, opts);
+    f.nature.tree(0, 1, 10, 12, col, opts);
+    const recs = f.notes.filter((n) => n[0] === "tree" && n[3] && typeof n[3] === "object");
+    const moved = recs.filter((n) => n[3].dist >= 11.5);
+    const noted = f.notes.filter((n) => typeof n[1] === "string" && /SUPPRESSED/.test(n[1]));
+    assert.ok(moved.length === 1 || noted.length === 1,
+      `${crown || "round"}: ${recs.length} records (dists ${recs.map((n) => n[3].dist)}), ${noted.length} notes`);
+  }
+});
