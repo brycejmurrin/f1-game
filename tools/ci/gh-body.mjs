@@ -371,7 +371,7 @@ export function adoptCheck({ body, labels = [], comments = [], number, self }, n
   if (owner !== "-" && sameOwner(key, self)) return { ...base, ok: true, mine: true };
   if (ADOPTABLE.includes(state) || (/^codex:/i.test(key) && ADOPTABLE_CODEX.includes(state))) return { ...base, ok: true };
   const why = state === "parked" ? "a park label (needs-decision / blocked) still stands"
-    : state === "landing" ? "it carries `land`: re-own only on a red check, a refused gate or a conflict (steward §After land)"
+    : state === "landing" ? "it carries `land`: re-own only on a red check, a refused gate, a conflict or a red train car (steward §After land)"
     : state === "open" ? "no until-time: a commit or comment under 2 h old means the owner is alive (lease.md)"
     : `the lease runs until ${until}`;
   return { ...base, error: `refused: PR #${number} lease is ${state} (owner: ${owner}${until ? ` until ${until}` : ""}); ${why}. Nothing written.` };
@@ -379,16 +379,37 @@ export function adoptCheck({ body, labels = [], comments = [], number, self }, n
 
 /** Check-run conclusions that make a car red (`cancelled` is not a verdict, AGENTS.md rule 8). */
 const RED_CONCLUSIONS = ["failure", "timed_out", "startup_failure"];
+/** The CI bot that posts merge-train comments (merge-train.mjs postExclusions / postContextual). */
+const CI_BOT = /^apex26-ci-[\w-]*\[bot\]$/;
+const LEFT_OUT = /^merge-train: #(\d+) left out of train #\d+ — /;
+const HEAD_MARK = /<!-- (?:contextual|excluded)-head ([a-f0-9]{7,40}) -->/;
+/** The newest CI-bot `merge-train: #<n> left out of train #<t> — …` comment that names the PR's CURRENT head: its
+ *  `contextual-head` / `excluded-head` marker equals `sha`, or, with no marker, it is newer than the head commit
+ *  (`headAt`). Another author, another PR or an older head never counts. → its first line, or null. Pure. */
+export function trainLeftOut({ comments = [], number, sha = "", headAt } = {}) {
+  const at = Date.parse(headAt || "");
+  const hits = (Array.isArray(comments) ? comments : []).filter((c) => {
+    if (c?.user?.type !== "Bot" || !CI_BOT.test(c?.user?.login || "")) return false;
+    const m = LEFT_OUT.exec(String(c.body || ""));
+    if (!m || (number != null && m[1] !== String(number))) return false;
+    const mark = HEAD_MARK.exec(c.body);
+    if (mark) return !!sha && (sha.startsWith(mark[1]) || mark[1].startsWith(sha)) && Math.min(sha.length, mark[1].length) >= 7;
+    return Number.isFinite(at) && Date.parse(c.created_at || "") > at;
+  }).sort((a, b) => (Date.parse(b.created_at || "") || 0) - (Date.parse(a.created_at || "") || 0));
+  return hits.length ? String(hits[0].body).split(/\r?\n/, 1)[0] : null;
+}
 /** Why a `landing` PR is a red car steward §After land lets a new owner re-own before the lease's until-time: a
- *  conflict, a failed check on the head, or a refused (failure / error) newest `gate` status; null when green. Pure. */
-export function redLandingReason({ pr = {}, checkRuns = [], statuses = [] } = {}) {
+ *  conflict, a failed check on the head, a refused (failure / error) newest `gate` status, or a red train car (a CI-bot
+ *  left-out comment at the current head, trainLeftOut); null when green. Pure. */
+export function redLandingReason({ pr = {}, checkRuns = [], statuses = [], comments = [], headAt } = {}) {
   if (pr.mergeable_state === "dirty" || pr.mergeable === false) return "conflict (mergeable_state dirty)";
   const failed = (Array.isArray(checkRuns) ? checkRuns : []).filter((c) => RED_CONCLUSIONS.includes(c?.conclusion));
   if (failed.length) return `failed check ${failed.map((c) => `${c.name} (${c.conclusion})`).join(", ")}`;
   const gate = (Array.isArray(statuses) ? statuses : []).filter((s) => s?.context === "gate")
     .sort((a, b) => (Date.parse(b.created_at || "") || 0) - (Date.parse(a.created_at || "") || 0))[0];
   if (gate && ["failure", "error"].includes(gate.state)) return `refused gate (${gate.state}${gate.description ? `: ${gate.description}` : ""})`;
-  return null;
+  const left = trainLeftOut({ comments, number: pr.number, sha: pr.head?.sha, headAt });
+  return left ? `red train car: ${left}` : null;
 }
 
 // Saved with the lease PATCH, so a later invocation can distinguish a partial
@@ -405,7 +426,7 @@ const redReasonOf = (marker) => { try { return marker?.[4] ? decodeURIComponent(
 /** `--adopt --pr <n> [--owner <host:id>] [--lease 4h]` (#9591 m3): read the PR and its comments, refuse a live lease
  *  (a Codex owner's excepted; a `landing` one on a red car, #10559, records why), then write the new `owner: … until …` (one PATCH, checked against the read body) and
  *  post `adopts PR #<n> — <owner> head <sha7>`. Exit: 0 adopted or already yours, 1 refused / usage, 3 API error. */
-export function adoptMain(v, seq, { get, patch, comments, post, log, now, self, checks = () => ({ json: [] }), statuses = () => ({ json: [] }) }) {
+export function adoptMain(v, seq, { get, patch, comments, post, log, now, self, checks = () => ({ json: [] }), statuses = () => ({ json: [] }), commit = () => ({ json: {} }) }) {
   if (!("--pr" in v) || "--issue" in v || !/^\d{1,7}$/.test(v["--pr"] || "")) return log("gh-body: --adopt takes --pr <n>"), 1;
   const extra = seq.filter((s) => !["--adopt", "--owner", "--lease"].includes(s.name));
   if (extra.length) return log(`gh-body: --adopt takes only --owner and --lease (drop ${extra.map((s) => s.name).join(" ")})`), 1;
@@ -429,8 +450,12 @@ export function adoptMain(v, seq, { get, patch, comments, post, log, now, self, 
     if (!/^[a-f0-9]{7,40}$/.test(sha || "")) return log(`gh-body ${chk.error}`), 1;
     const runs = checks(sha), sts = statuses(sha);
     if (runs.error || sts.error) return log(`gh-body: reading #${n} checks failed: ${runs.error || sts.error}; nothing written`), 3;
-    red = redLandingReason({ pr: r.json, checkRuns: runs.json, statuses: sts.json });
-    if (!red) return log(`gh-body ${chk.error.replace(/\. Nothing written\.$/, "")}; the car is green (no failed check, refused gate or conflict). Nothing written.`), 1;
+    // The head commit's date dates a markerless left-out comment; unreadable, only a marked one counts.
+    let hc = null;
+    try { hc = commit(sha); } catch { /* unreadable: marked comments only */ }
+    const headAt = hc?.json?.commit?.committer?.date || hc?.json?.commit?.author?.date;
+    red = redLandingReason({ pr: r.json, checkRuns: runs.json, statuses: sts.json, comments: c.json, headAt });
+    if (!red) return log(`gh-body ${chk.error.replace(/\. Nothing written\.$/, "")}; the car is green (no failed check, refused gate, conflict or train left-out comment at this head). Nothing written.`), 1;
     log(`gh-body: #${n} landing lease re-owned on a red car: ${red}`);
   } else if (chk.error) return log(`gh-body ${chk.error}`), 1;
   const latest = ownerEvents(c.json, n).at(-1);
@@ -571,7 +596,8 @@ export function main(argv, { request = api, get = (kind, n) => request(`${kind}/
   now = () => Date.now(), head = gitHead, comments = (n) => readAdoptionComments(request, n),
   post = (n, body) => request(`issues/${n}/comments`, { method: "POST", body: { body } }), self = () => sessionOwner(),
   checks = (sha) => readRows(request, `commits/${sha}/check-runs`, (j) => j?.check_runs),
-  statuses = (sha) => readRows(request, `commits/${sha}/statuses`, (j) => j) } = {}) {
+  statuses = (sha) => readRows(request, `commits/${sha}/statuses`, (j) => j),
+  commit = (sha) => request(`commits/${sha}`) } = {}) {
   if (argv.includes("--help") || argv.includes("-h")) { log(USAGE); return 0; }
   const mods = Object.keys(MODS);
   const a = parseArgs(argv, { values: ["--pr", "--issue", "--issues", "--fields", "--section", ...OPS.filter((f) => f !== "--head"), ...mods], bools: ["--head", "--dry-run", "--allow-shrink", "--adopt"], multi: [...OPS, ...mods, "--adopt"] });
@@ -579,7 +605,7 @@ export function main(argv, { request = api, get = (kind, n) => request(`${kind}/
   const v = a.values;
   if (a.flags.has("--adopt")) {
     if (a.flags.has("--dry-run")) { log("gh-body: --adopt has no --dry-run; it refuses a live lease before any write"); return 1; }
-    return adoptMain(v, a.seq, { get, patch, comments, post, log, now, self, checks, statuses });
+    return adoptMain(v, a.seq, { get, patch, comments, post, log, now, self, checks, statuses, commit });
   }
   const plan = planOps(a.seq);
   if (plan.error) { log(`gh-body: ${plan.error}`); return 1; }
