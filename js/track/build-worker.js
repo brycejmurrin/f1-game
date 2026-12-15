@@ -215,8 +215,16 @@ async function build(m, job) {
     trackDetail: { detail: m.detail | 0, detailFeatures: m.detailFeatures || {} },
   };
   const hydrating = circuitOnce(m);
-  if (hydrating) await hydrating;
-  if (m.scenery && !_scenery.has(m.scenery)) await sceneryOnce(m.scenery);
+  // A permit can be revoked during an import retry. Let the shared import
+  // finish for other builds, but do not start another load for this one.
+  if (hydrating) {
+    await hydrating;
+    if (job.cancelled) return;
+  }
+  if (m.scenery && !_scenery.has(m.scenery)) {
+    await sceneryOnce(m.scenery);
+    if (job.cancelled) return;
+  }
   const def = requireRequestedDef(m);
   if (def._metaOnly) throw new Error("worker holds only the picker stub for " + m.id + " (no circuit file posted)");
   adoptTeam(m.team);
