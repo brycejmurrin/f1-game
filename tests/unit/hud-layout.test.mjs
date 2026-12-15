@@ -2589,6 +2589,33 @@ test("an unmoved chase chip follows the screen's seed both ways; a moved one kee
   assert.deepEqual({ ...H.get("speed", "other") }, { ...land }, "a portrait tablet keeps the landscape seed");
 });
 
+// #11192: the portrait helmet seed. Boxes [l, t, r, b] from the probe on bryce-393x852 (helmet cam, touch, tip 3e646b3e):
+// LIMITS painted 67.8,129.5 → 94.8,141.3 at the landscape x -73.9, so its unmoved right edge sits at 94.8 + 73.9 % of 393.
+test("the portrait helmet seed moves LIMITS off the minimap and keeps every other helmet piece (#11192)", () => {
+  const ctx = { window: { innerWidth: 393, innerHeight: 852 } };
+  const { H } = load({}, { phone: true, ctx });
+  const land = load({}, true).H.get("limits", "helmet");
+  const W = 393, r0 = 94.8 - land.x * W / 100, e = H.get("limits", "helmet");
+  assert.equal(e.y, land.y, "same row as the probe measured");
+  const lim = { l: r0 + e.x * W / 100 - 27, t: 129.5, r: r0 + e.x * W / 100, b: 141.3 };
+  const fixed = { map: [2.7, 135.5, 88.5, 221.3], tower: [109, 78, 287, 106], mirror: [118, 118, 234, 151],
+    gaps: [106, 173, 159, 188], tyre: [256, 163, 334, 183], sectors: [361, 163, 393, 210] };
+  assert.ok(lim.l >= 4 && lim.r <= W - 4, "LIMITS stays on screen");
+  for (const [id, [l, t, r, b]] of Object.entries(fixed)) {
+    const ox = Math.min(lim.r, r) - Math.max(lim.l, l), oy = Math.min(lim.b, b) - Math.max(lim.t, t);
+    assert.ok(ox <= 0 || oy <= 0, `LIMITS × ${id} overlap ${ox.toFixed(1)}×${oy.toFixed(1)} px`);
+  }
+  for (const id of ["tower", "map", "gaps", "sectors", "mirror", "tyre", "damage", "speed"]) {
+    assert.deepEqual({ ...H.get(id, "helmet") }, { ...load({}, true).H.get(id, "helmet") }, `${id} keeps the landscape seed`);
+  }
+  const raw = { hudLayout: { v: 4, standard: { helmet: { limits: { ...land } } } } };
+  assert.deepEqual({ ...load(raw, { phone: true, ctx }).H.get("limits", "helmet") }, { ...e }, "an unmoved landscape seed takes the portrait seed");
+  const back = load({ hudLayout: { v: 4, standard: { helmet: { limits: { ...e } } } } }, { phone: true, ctx: { window: { innerWidth: 852, innerHeight: 393 } } }).H;
+  assert.deepEqual({ ...back.get("limits", "helmet") }, { ...land }, "an unmoved portrait seed takes the landscape seed");
+  const moved = { x: -50, y: 3, s: 60 };
+  assert.deepEqual({ ...load({ hudLayout: { v: 4, standard: { helmet: { limits: moved } } } }, { phone: true, ctx }).H.get("limits", "helmet") }, moved, "a moved LIMITS keeps its spot");
+});
+
 // #7239 member 2: a drag or pinch frame in ARRANGE HUD (set(…, live, paintOnly)) writes the --hl-* vars and reads no
 // layout: fit()'s edge clamp and phone pack (rects, getComputedStyle) run once when the gesture ends.
 test("an ARRANGE HUD gesture frame paints the --hl-* vars without a layout read; the full fit runs after (#7239)", () => {

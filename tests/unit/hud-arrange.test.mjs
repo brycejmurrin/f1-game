@@ -484,6 +484,27 @@ test("no-op Reset panel and Reset HUD leave Undo disabled (#11673 A1)", () => {
   assert.equal(undo.disabled, true, "a real Reset after a real edit leaves exactly two entries");
 });
 
+// #12178: open, the typed size's three fields wrapped Move & size onto a third row and the toolbar covered the map on a
+// landscape phone. They wait behind TYPE, a disclosure that keeps the − / + readout on the one row.
+test("the typed size waits behind TYPE so Move & size stays one row (#12178)", () => {
+  const e = editor(); e.api.setEditing(true);
+  e.fire("pointerdown"); e.fire("pointerup");
+  e.ids.get("hud-arrange-move").onclick();
+  const type = e.ids.get("hud-arrange-type-size"), fields = ["hud-arrange-value", "hud-arrange-value-unit", "hud-arrange-size-step"].map((id) => e.ids.get(id));
+  assert.equal(type.hidden, false, "a selected piece offers TYPE");
+  assert.equal(type.getAttribute("aria-expanded"), "false");
+  assert.deepEqual(fields.map((f) => f.hidden), [true, true, true], "closed: no typed fields");
+  type.onclick();
+  assert.equal(type.getAttribute("aria-expanded"), "true");
+  assert.deepEqual(fields.map((f) => f.hidden), [false, false, false], "open: value, unit and step show");
+  fields[2].value = "0.5";
+  type.onclick();
+  assert.deepEqual(fields.map((f) => f.hidden), [true, true, true], "closed again");
+  const s0 = e.get().s;
+  e.ids.get("hud-arrange-larger").onclick();
+  assert.notEqual(e.get().s, s0 + 0.5, "a step left behind a closed TYPE does not drive + (the shipped step does)");
+});
+
 test("Reserve height with no visible box says so instead of 'staged' (#11673 A2)", () => {
   const e = editor("gaps", { rect: { left: 10, top: 10, width: 0, height: 0 } }); e.api.setEditing(true);   // a zero box: nothing to measure
   e.ids.get("hud-arrange-element").value = "gaps"; e.ids.get("hud-arrange-element").onchange();
@@ -1605,6 +1626,7 @@ test("HUD sizes take typed values in % or px and fine steps", () => {
   const el = name => e.ids.get("hud-arrange-" + name);
   const choose = (name, value) => { el(name).value = value; el(name).onchange(); };
   el("move").onclick();
+  el("type-size").onclick();   // the typed fields and step sit behind TYPE (#12178)
   choose("metric", "width");
   choose("value", "25");
   assert.equal(e.get("rel").width, 25, "a typed % is a share of the screen width");
