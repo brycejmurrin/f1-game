@@ -256,6 +256,7 @@ Static guards over the source — a red exit here is a defect, not a report.
 | **check/ai-tactics-ab.mjs** | AI racecraft A/B: ai-tactics on N circuits x seeds vs a saved baseline; median deltas of contact, swaps, stuck. | ai-racecraft |
 | **check/ai-tactics.mjs** | AI racecraft over N laps: intervals in s, stuck-behind-slower, attack conversion, swap-backs (+ --mode human). | ai-racecraft |
 | **check/audio-test.cjs** | Objective engine-audio pitch test — we cannot listen headless, so it measures the synthesised pitch instead. | audio-debug |
+| **check/autopilot-matrix.mjs** | Compare VM autopilot laps. Use --preset for the 68-case suite or --random N for reproducible holdouts. | tune-physics |
 | **check/bloat-scan.mjs** | Size report for slim-bloat: ratchets.json line-ceiling slack, SKILL.md / agent line counts. `--json`; never edits. | slim-bloat |
 | **check/boot-wall.mjs** | Boot wall size (eager <script> count, raw and code bytes), live or at a git ref: the eager* tree ratchets. | — |
 | **check/brake-cue-calibrate.mjs** | Brake-cue calibration (VM): cue call point vs AiDrive.brakeTarget, dry/rain on slicks, conditionCues off/on. | tune-physics |

@@ -301,6 +301,11 @@
       "presentation": "native",
       "preserve": "@c1"
     },
+    "tools/check/autopilot-matrix.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "@c1"
+    },
     "tools/check/bloat-scan.mjs": {
       "action": "page-results",
       "presentation": "shared-levels",
