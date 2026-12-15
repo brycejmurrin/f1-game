@@ -1685,3 +1685,21 @@ test("#11671 C1b/C2: setOccluder reuses the inverse across unblock and releases 
   assert.equal(L.setOccluder(geo, m), 3, "a set after a drop recomputes");
   assert.ok(blocker.triangles === geo.triangles && blocker.inverse[0] === 1);
 });
+
+test("only selected visor glints need their fixture's beam weight", () => {
+  const { V } = load();
+  const lamps = Array.from({ length: 48 }, (_, i) => lamp(0, i - 80)).flat();
+  const reads = new Set();
+  for (let i = 0; i < 48; i++) {
+    Object.defineProperty(lamps, 15 * i + 13, { get() { reads.add(i); return 1; } });
+  }
+  const scene = { ...NIGHT, lights: lamps };
+  const map = V.lightMap(scene, 852, 393, { glintLimit: 2 });
+  assert.equal(map.glints.length, 2);
+  assert.ok(map.glints.every(g => g.beam && g.beam.dy > 0.9));
+  assert.deepEqual([...reads], [47, 46], "the brightest fixtures are last in the source buffer");
+  reads.clear();
+  const off = V.lightMap(scene, 852, 393, { beams: 0 });
+  assert.equal(off.glints.length, 8);
+  assert.equal(reads.size, 0, "disabling beams skips every volume read");
+});
