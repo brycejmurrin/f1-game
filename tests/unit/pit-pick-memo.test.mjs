@@ -67,7 +67,7 @@ test("a warm AUTO pick checks tyre life only for the recommended tread", () => {
 });
 
 test("AUTO notices a reach change at the final bit and beyond the mask", () => {
-  for (const count of [32, 33]) {
+  for (const count of [32, 33, 53, 54]) {
     const { pits, G, player, state } = session();
     player.lap = 24; // two laps left
     player.pitPlan = null;
@@ -77,6 +77,11 @@ test("AUTO notices a reach change at the final bit and beyond the mask", () => {
     rows.splice(0, rows.length, ...sets);
     G.tyres.optionRecord = o => o;
     assert.equal(pits.pickFor(player).id, count - 1, "the shortest set just reaches");
+    const planLaps = G.tyres.planLaps;
+    let calls = 0;
+    G.tyres.planLaps = (...args) => { calls++; return planLaps(...args); };
+    assert.equal(pits.pickFor(player).id, count - 1);
+    if (count <= 53) assert.equal(calls, count, "one reach check per matching set on a warm pick");
     state.lifeK = 0.9;
     assert.equal(pits.pickFor(player).id, 0, "only the last set falls short");
   }
