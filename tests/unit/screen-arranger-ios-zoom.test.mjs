@@ -11,12 +11,16 @@ const block = (selectorPart) => {
   const open = css.indexOf("{", at);
   return css.slice(open, css.indexOf("}", open));
 };
-const FLOOR = /font-size:\s*max\(16px/;
+// Exactly max(16px, 1em): never divided by --ui-scale (the editor is unscaled, so 16px / 0.7 made
+// 23px controls and wrapped the compact bar past its 10% budget, train #12099); buttons carry no
+// floor (iOS never zooms them) and the spec's panel-area budget guards that.
+const FLOOR = /font-size:\s*max\(16px,\s*1em\)/;
 
-test("arrange-tools fields (input:not([type=\"checkbox\"])) carry the 16px floor after font: inherit", () => {
-  const b = block('input:not([type="checkbox"])) {');
-  assert.match(b, FLOOR);
-  assert.ok(b.search(FLOOR) > b.indexOf("font: inherit"), "font-size follows the font shorthand, which would reset it");
+test("arrange-tools fields (select, input:not([type=\"checkbox\"])) carry the 16px floor after the shared font: inherit", () => {
+  const field = '#screen-arranger .arrange-tools :is(select, input:not([type="checkbox"])) {';
+  assert.match(block(field), FLOOR);
+  const after = css.lastIndexOf(field) - css.lastIndexOf("font: inherit");
+  assert.ok(after > 0, "the floor follows the font shorthand, which would reset it");
 });
 
 test("the bar select carries the 16px floor", () => {
