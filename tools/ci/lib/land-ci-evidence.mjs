@@ -217,7 +217,7 @@ export function landCiEvidence(pull, sha, request) {
 /** The draft fast tier's aggregate check name (ci.yml ci-verdict on a draft run). */
 export const DRAFT_CHECK = "CI (draft fast tier)";
 
-/** The draft run a draft-proof ready run stood on (D-077, #12247): the NEWEST ci.yml run on `sha`, older than the
+/** The draft run a draft-proof ready run stood on (D-078, #12247): the NEWEST ci.yml run on `sha`, older than the
  *  ready run `beforeRunId`, scoped to this PR exactly as landCiEvidence scopes (scopedRun), that
  *  is a pull_request run. → { run, check } | { run } (its newest run carries no DRAFT_CHECK: cancelled before its
  *  verdict, or a ready run) | {} (none) | { error }. The caller judges it: green, attempt 1, same base. Only the

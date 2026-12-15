@@ -824,7 +824,7 @@ export const DERIVED_CI_JOBS = Object.freeze({
  */
 export const TRAIN_DEFER = Object.freeze({ job: "Selected specs (verdict)", step: "Selected legs deferred to the merge train" });
 
-/** D-077 (#12247; Bryce adopted #7109 M2, 2026-12-15): a ready flip whose green draft run (attempt 1, same head, same
+/** D-078 (#12247; Bryce adopted #7109 M2, 2026-12-15): a ready flip whose green draft run (attempt 1, same head, same
  *  base) proves the car skips ci.yml's ready-only jobs and marks the run with this step. Like TRAIN_DEFER it lands
  *  the PR only as a train car, and only after draftProofVerdict re-checks that draft run here. */
 export const DRAFT_PROOF = Object.freeze({ job: "Selected specs (verdict)", step: "Ready tier stands on the green draft run" });
@@ -843,7 +843,7 @@ export function trainDeferral(run, request) {
   return { deferred: marked(TRAIN_DEFER), draftProof: marked(DRAFT_PROOF) };
 }
 
-/** D-077: does the draft run behind a draft-proof ready `run` really prove `sha`? The newest PR-scoped ci.yml run on
+/** D-078: does the draft run behind a draft-proof ready `run` really prove `sha`? The newest PR-scoped ci.yml run on
  *  `sha` older than `run` must carry a green `CI (draft fast tier)` on attempt 1, and its guards record must name the
  *  same base as the ready run's (the 15-F5 guard). → row (ok or a refusal that asks for a fresh push) | { error }. */
 export function draftProofVerdict({ pull, sha, run, request, record = ciRecord }) {
@@ -855,7 +855,7 @@ export function draftProofVerdict({ pull, sha, run, request, record = ciRecord }
   if (ev.run.run_attempt !== 1) return row(false, `draft run ${ev.run.id} passed only on attempt ${ev.run.run_attempt}: a pass that needed a retry is a red — ${redo}`);
   const drafted = record(ev.run, request).base, ready = record(run, request).base;
   if (!drafted || drafted !== ready) return row(false, `draft run ${ev.run.id} tested base ${drafted.slice(0, 8) || "unknown"}, ready run ${run.id} base ${ready.slice(0, 8) || "unknown"}: the base moved — ${redo}`);
-  return row(true, `draft run ${ev.run.id} green on attempt 1, same head ${sha.slice(0, 8)} and base ${ready.slice(0, 8)} (D-077)`);
+  return row(true, `draft run ${ev.run.id} green on attempt 1, same head ${sha.slice(0, 8)} and base ${ready.slice(0, 8)} (D-078)`);
 }
 
 const failedSteps = (j) => (Array.isArray(j?.steps) ? j.steps : []).filter((s) => s?.conclusion === "failure").map((s) => String(s?.name || ""));
@@ -1519,7 +1519,7 @@ export function evaluate({ pr, sha = "", request = api, root = ROOT, localMerge 
     } else rows.ci = { ...rows.ci, evidence: `${rows.ci.evidence} (no CI credit: ${c.none})` };
   }
   // D-061: legs deferred to the train prove nothing for a PR landing alone. A car (forTrainCar) and a train pass on.
-  // D-077: a draft-proof run is re-checked for cars too (draftProofVerdict), then lands only as a train car.
+  // D-078: a draft-proof run is re-checked for cars too (draftProofVerdict), then lands only as a train car.
   if (rows.ci.ok && !String(pull.head?.ref || "").startsWith(TRAIN_PREFIX)) {
     const backing = credited ? credited.run : ciRun;
     const d = trainDeferral(backing, request);
