@@ -15,10 +15,16 @@ const LISTS = ["clipped", "offscreen", "tinyTaps", "underHardware", "starved", "
 /** The finding keys of one audit row, as a Set of strings. */
 export function rowFindings(row) {
   const out = new Set();
+  // Multiple controls can share a descriptor (e.g. SVG groups clipped by
+  // #title-car). Number repeats per identity so list order and box movement
+  // stay irrelevant, but an increase or decrease survives Set comparison.
   for (const cat of LISTS) {
+    const counts = new Map();
     for (const f of row[cat] || []) {
-      if (typeof f === "string") out.add(`${cat}: ${f}`);
-      else out.add(`${cat}: ${f.el}${f.by ? " past " + f.by : ""}`);
+      const name = typeof f === "string" ? f : `${f.el}${f.by ? " past " + f.by : ""}`;
+      const count = (counts.get(name) || 0) + 1;
+      counts.set(name, count);
+      out.add(count === 1 ? `${cat}: ${name}` : `${cat} #${count}: ${name}`);
     }
   }
   if (row.docOverflowX) out.add("docOverflowX");

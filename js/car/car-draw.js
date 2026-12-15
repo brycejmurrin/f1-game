@@ -1412,7 +1412,7 @@ const CarDraw = (function () {
     }
     // Hub transform (translate + upscale) + scratch matrices for the steering roll
     // and per-element LCD offsets. The rig z is NOT cosmetic: the cockpit near
-    // plane is 0.30 m (_nearM below) and the eye sits at car-local z -0.20, so any
+    // plane is 0.09 m (_nearM below) and the eye sits at car-local z -0.20, so any
     // hub nearer than z ~0.14 puts the whole dash INSIDE it — measured at z 0.10
     // the wheel projected at w 0.276 and EVERY instrument at 0.274: LCD, LED strip,
     // digits and aero lamp all clipped, the wheel a washed-out near-clipped shell.

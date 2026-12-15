@@ -199,6 +199,36 @@ test("hosted canary verifies capture worker identity and reports occupancy separ
   ]);
 });
 
+test("#12228: the harness canary calls apex_harness {op} when the gateway lists the router", async () => {
+  const {tools, receipt} = hostedCanaryFixture();
+  const router = "apex_tools__apex_harness";
+  tools.push({name: router, inputSchema: {type: "object", properties: {}}});
+  const calls = [];
+  const bodies = {
+    issue: {ok: true, issue: {number: 8679, state: "open"}, evidence: {issueRead: {source: "github.com", issueNumber: 8679, status: "succeeded"}}},
+    inbox: {ok: true, untrustedData: true, issue: {number: 8679}, scanned: 0, items: [], malformed: []},
+    sessions: {ok: true, operations: ["capabilities"], providers: [{provider: "cursor-cloud", readiness: {check: "configuration", state: "unchecked"}}]},
+  };
+  const client = {
+    listTools: async () => ({tools}),
+    callTool: async ({name, arguments: args}) => {
+      if (name === "f1_gateway_contract") {
+        const native = receipt();
+        native.families.find(family => family.name === "apex-tools").count += 1;
+        return {structuredContent: native};
+      }
+      if (CANARY_CALLS.has(name)) return {structuredContent: CANARY_CALLS.get(name).body};
+      calls.push([name, args]);
+      return {structuredContent: bodies[args.op]};
+    },
+  };
+  const report = await checkHostedCanary(client, CANARY_HEAD, {checkHarness: true});
+  assert.deepEqual(calls, [[router, {op: "issue", issueNumber: 8679}], [router, {op: "inbox", limit: 1}],
+    [router, {op: "sessions", operation: "capabilities"}]]);
+  assert.deepEqual(report.probes.slice(-3).map(({name, status}) => [name, status]), [
+    ["apex_tools__apex_harness_issue", "pass"], ["apex_tools__apex_harness_inbox", "pass"], ["apex_tools__apex_harness_sessions", "pass"]]);
+});
+
 test("post-deploy canary reports independent Cloud, App, browser, and named account observations", async () => {
   const {tools, receipt} = hostedCanaryFixture();
   const capture = "f1_pilot_capture_worker_status", browser = "f1_gateway_browser_status";

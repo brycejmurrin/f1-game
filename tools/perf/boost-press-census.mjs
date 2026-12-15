@@ -25,9 +25,36 @@ export const LLVPIPE_SPACING = 10;
 // raw frames can pass entirely inside a hold: Pages run 43963742824 spent 60 + 3 such frames in 1.1 s, read
 // ersDeploy before one physics tick had seen the press, and failed "press 1 never deployed ERS" (#5592).
 // __bpp.frames stays the raw-frame stamp on each logged pipeline. Same signal as results-flow.spec.js (#4253).
-export async function frames(page, n) {
-  const f0 = await page.evaluate(() => window.__apex.info().liveTicks);
-  await page.waitForFunction(([f, k]) => window.__apex.info().liveTicks >= f + k, [f0, n], { polling: 100, timeout: 180000 });
+//
+// BOUNDED WAITS (#12195; quarantine exit "bound llvmpipe waitForFunction waits"): a stalled leg used to sit in one
+// 180-300 s waitForFunction after another until the spec's 900 s budget killed it as a bare "Test timeout", which
+// names no step. Now every wait names its step, a window fails as soon as liveTicks stop advancing for STALL_MS
+// (a healthy llvmpipe tick is 2-3 s), and no wait runs past the leg's deadline (the spec's budget less a margin).
+export const STALL_MS = 60000;
+
+/** The ms a wait may still take: its own cap, cut to the leg's deadline. Throws by name once nothing is left. */
+export function boundMs(capMs, deadline, what, now = Date.now()) {
+  const left = deadline ? deadline - now : Infinity;
+  if (left <= 0) throw new Error(`boost-press: no budget left before ${what}`);
+  return Math.max(1, Math.min(capMs, left));
+}
+
+/** page.waitForFunction with a bounded timeout whose failure names the step instead of a bare TimeoutError. */
+async function waitStep(page, what, fn, arg, capMs, deadline, polling = 200) {
+  const timeout = boundMs(capMs, deadline, what);
+  try { await page.waitForFunction(fn, arg, { polling, timeout }); }
+  catch (e) { throw new Error(`boost-press: ${what} not reached in ${Math.round(timeout / 1000)} s (${String(e && e.message || e).split("\n")[0]})`); }
+}
+
+export async function frames(page, n, deadline = 0, stallMs = STALL_MS) {
+  const target = (await page.evaluate(() => window.__apex.info().liveTicks)) + n;
+  for (;;) {
+    const cur = await page.evaluate(() => window.__apex.info().liveTicks);
+    if (cur >= target) return;
+    // Wait for ONE more live tick (or the target): progress, not the whole window, is what the stall cap bounds.
+    await waitStep(page, `live tick ${cur + 1} of ${target} (liveTicks stalled at ${cur})`,
+      ([t, c]) => { const v = window.__apex.info().liveTicks; return v >= t || v > c; }, [target, cur], stallMs, deadline, 100);
+  }
 }
 
 /** Boot TLX (forceGL selects three's WebGL2 backend), race monza with GAS held, and press BOOST `presses`
@@ -45,7 +72,8 @@ export async function frames(page, n) {
  *  `render.before` (read after the warm-up window, before press 1) and `render.after` (after the last press)
  *  record scale, tier and post shed, so a spec can prove the scene stayed fixed across every window. */
 export async function measureBoostPresses(page, { forceGL, bootMs, gas, renderScale = 0, swRaceShed = false,
-  presses: nPresses = PRESSES, deployFrames = DEPLOY_FRAMES, spacing = SPACING, tag = forceGL ? "gl" : "gpu" }) {
+  presses: nPresses = PRESSES, deployFrames = DEPLOY_FRAMES, spacing = SPACING, tag = forceGL ? "gl" : "gpu", budgetMs = 0 }) {
+  const deadline = budgetMs ? Date.now() + budgetMs : 0;
   await page.addInitScript(([gl, shed]) => {
     try {
       localStorage.setItem("apex26.gfxBackend", "three");
@@ -56,22 +84,23 @@ export async function measureBoostPresses(page, { forceGL, bootMs, gas, renderSc
     } catch (_) { /* private mode */ }
   }, [forceGL ? "1" : "0", !!swRaceShed]);
   await page.goto("/");
-  await page.waitForFunction(() => window.__apex != null && typeof GLX !== "undefined" && !!GLX.__tlx, null, { polling: 100, timeout: bootMs });
+  await waitStep(page, "TLX boot (GLX.__tlx)", () => window.__apex != null && typeof GLX !== "undefined" && !!GLX.__tlx, null, bootMs, deadline, 100);
   const hook = await page.evaluate(hookPipelines);
   if (!/^ok /.test(hook)) return { hook, presses: [] };
 
   await page.evaluate(() => { window.__apex.race("monza"); });
-  await page.waitForFunction(() => { try { const i = window.__apex.info(); return i.track === "monza" && (i.state === "race" || i.state === "count"); } catch (_) { return false; } },
-    null, { polling: 200, timeout: 300000 });
+  await waitStep(page, "monza race state (race|count)",
+    () => { try { const i = window.__apex.info(); return i.track === "monza" && (i.state === "race" || i.state === "count"); } catch (_) { return false; } },
+    null, 300000, deadline);
   const renderState = () => page.evaluate(() => { const A = window.__apex, r = A.renderScale({ lite: true }), h = A.govHold();
     return { scale: r.scale, tier: h.tier, tierHold: h.tierHold, lookPostShed: !!r.lookPostShed }; });
   if (renderScale) await page.evaluate((s) => { window.__apex.renderScale(s); window.__apex.govHold(true); }, renderScale);
   const t0 = Date.now();
   await page.evaluate(() => window.__apex.go());
-  await page.waitForFunction(raceGate, null, { polling: 500, timeout: 300000 });
+  await waitStep(page, "race gate after go()", raceGate, null, 300000, deadline, 500);
   await page.evaluate(() => window.__apex.setEnergy && window.__apex.setEnergy(1));
   await gas(true);                       // GAS held, the iPhone sequence
-  await frames(page, spacing);           // driving on the throttle: everything but BOOST is warm
+  await frames(page, spacing, deadline);           // driving on the throttle: everything but BOOST is warm
   const render = { asked: { renderScale, swRaceShed: !!swRaceShed }, before: await renderState() };
 
   // Each press is preceded by a CONTROL window of the same length with BOOST off: a pipeline built there is
@@ -81,14 +110,14 @@ export async function measureBoostPresses(page, { forceGL, bootMs, gas, renderSc
   const presses = [], warmMs = Date.now() - t0;
   for (let i = 1; i <= nPresses; i++) {
     const tp = Date.now(), c0 = await count();
-    await frames(page, deployFrames + spacing);
+    await frames(page, deployFrames + spacing, deadline);
     const c1 = await count();
     await page.evaluate(() => { const A = window.__apex; if (A.setEnergy) A.setEnergy(1); A.setBoost(true); });
-    await frames(page, 3);
+    await frames(page, 3, deadline);
     const deployed = await page.evaluate(() => { const e = window.__apex.carEffects(); return !!(e && e.ersDeploy); });
-    await frames(page, deployFrames - 3);
+    await frames(page, deployFrames - 3, deadline);
     await page.evaluate(() => window.__apex.setBoost(false));
-    await frames(page, spacing);
+    await frames(page, spacing, deadline);
     const c2 = await count();
     presses.push({ press: i, deployed, control: c1 - c0, controlBuilt: await slice(c0, c1), pipelines: c2 - c1, built: await slice(c1, c2),
       ms: Date.now() - tp });
