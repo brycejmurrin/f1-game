@@ -33,6 +33,7 @@ const NetLobby = (function () {
     const hostEvictingIds = new Set();   // guest ids the host is removing (stay in room, fresh code)
     let hostRemovedMe = false;           // guest: host sent LEFT { evicted } before the transport died
     let pollTimer = null;
+    const replacing = new WeakSet(); // Keep watching for OPEN, but let a replacement finish gathering before failing the join.
     // Clear AND null: a bare clearInterval leaves the stale handle truthy, which onFail reads as an armed watcher.
     function stopPoll() { clearInterval(pollTimer); pollTimer = null; }
     // Pending-attempt fail tag: waitForOpen prefers this over failureMsg TURN copy.
@@ -254,13 +255,13 @@ const NetLobby = (function () {
       say(failureMsg(st, secs), true);
     }
 
-    function newTransport(asRole) {
+    function newTransport(asRole, prepared) {
       dropPending();
       clearFailReason();
       role = asRole;
       if (asRole === "guest") { settingsAccepted = false; settingsNeedsReady = true; selfReady = false; }
       pendingId = asRole === "host" ? mintGuestId() : PEER_ONE;
-      transport = makeTransport({ role: asRole, name: asRole });
+      transport = prepared || makeTransport({ role: asRole, name: asRole });
       if (!transport) {
         say("This browser cannot do WebRTC, so it cannot race a friend.", true);
         return null;
@@ -513,7 +514,7 @@ const NetLobby = (function () {
 
         // "closed" too: the close handler above says nothing for a pending transport.
         const dead = watched.status === NetTransport.STATUS.CLOSED || (st && (st.ice === "failed" || st.connection === "failed"));
-        if (dead || Date.now() - started > CONNECT_TIMEOUT_MS) {
+        if ((dead && !replacing.has(watched)) || Date.now() - started > CONNECT_TIMEOUT_MS) {
           stopPoll();
           Log.warn("net", "connect fail " + secs + "s");
           sayConnectFail(st, secs);
@@ -1923,20 +1924,15 @@ const NetLobby = (function () {
       let pending = transport;   // replaced when a newer offer is answered (reply, below)
       say("Looking for that room…");
       codeWait = { cancelled: false };
-      let answered = null;
-      // BIND THE SESSION WHEN THE ANSWER IS POSTED, not after swap()'s 5.2 s of re-posts: the host
-      // closes after 6 s of silence (session.js timeoutMs) — ~0.5 s of margin, lost to a phone's GC.
-      let watching = false;
+      // Start watching at answer time: 5.2 s of reposts nearly exhaust the host's 6 s timeout.
+      let answered = null, watching = false;
       const watch = () => { if (!watching) { watching = true; waitForOpen(); } };
       const pid = pendingId;   // onConnected() nulls pendingId once it adopts the transport
-      // Once the guest has found the host (or ICE is open), onTick must not
-      // paint the pre-connect "Looking…" line over Connecting / Connected /
-      // room status — live build 14296 showed looking/expiry while joined.
+      // Never overwrite a live room status with "Looking…" (build 14296).
       let found = false;
       const done = await NetRendezvous.swap({
         code, slot: "answer", want: "offer", token: codeWait,
-        // A relay can replay an offer the host already used for somebody else:
-        // answer a newer one the host posts while ours is still unconnected.
+        // Relays can replay consumed offers. Answer newer ones until connected.
         reanswer: true,
         onFail: (r) => { if (r && r.advisory && operationCurrent(gen) && !transports.has(pid)) say(r.message, true); },
         onTick: () => {
@@ -1946,16 +1942,23 @@ const NetLobby = (function () {
         reply: async (inviteCode) => {
           if (!operationCurrent(gen) || transport !== pending) return null;
           if (answered && answered.ok) {
-            // A NEWER offer while the first answer is unconnected. Connected (or
-            // connecting on DTLS) means the first was the live one: keep it.
-            const st = pending.stats ? pending.stats() : null;
-            if (transports.has(pid) || pending.status === NetTransport.STATUS.OPEN || (st && st.connection === "connected")) return null;
-            // An answered pc cannot take a second offer: a fresh one answers it.
-            if (!newTransport("guest")) return null;
-            pending = transport;
-            const res = await NetHandshake.acceptInvite(pending, inviteCode, localProfile());
-            if (!operationCurrent(gen) || transport !== pending) return null;
-            if (!res.ok) return null;
+            // Nostr keeps publishing the first answer if a re-answer fails. Keep
+            // its transport and watcher until a replacement is ready to publish.
+            const old = pending;
+            const keep = () => transports.has(pid) || old.status === NetTransport.STATUS.OPEN || old.stats?.()?.connection === "connected";
+            if (keep()) return null;
+            const fresh = makeTransport({ role: "guest", name: "guest" });
+            if (!fresh) return null;
+            replacing.add(old);
+            let res;
+            try {
+              res = await NetHandshake.acceptInvite(fresh, inviteCode, localProfile());
+              if (!res.ok || !operationCurrent(gen) || transport !== old || keep()) return null;
+              pending = newTransport("guest", fresh);
+            } finally {
+              replacing.delete(old);
+              if (pending !== fresh) { try { fresh.close(); } catch (_) { /* already closed */ } }
+            }
             if (res.peer) _peers.set(PEER_ONE, LobbyRoster.cleanCodeProfile(res.peer));
             answered = res;
             waitForOpen();   // the watcher on the dropped transport ended with it
@@ -1963,9 +1966,7 @@ const NetLobby = (function () {
           }
           found = true;
           say("Found it — answering…");
-          // Default gather (waitForIce re-check + null-candidate end). A short
-          // per-answer gather cap here was a leftover workaround; readyIce
-          // already races the credentials prefetch at ICE_WAIT_MS.
+          // Use the full ICE gather here. readyIce already bounds the credentials wait.
           const res = await NetHandshake.acceptInvite(pending, inviteCode, localProfile());
           if (!operationCurrent(gen) || transport !== pending) return null;
           if (!res.ok) { answered = res; return null; }
@@ -1978,9 +1979,7 @@ const NetLobby = (function () {
       // `transport !== pending` is also SUCCESS now: onConnected() may have adopted it.
       if (!operationCurrent(gen)) return cancelledResult();
       if (transport !== pending && !transports.has(pid)) return cancelledResult();
-      // Belt-and-braces with nostr clearExpire(): if the 12 s guest deadline
-      // still races the answer re-post, an adopted transport means we joined —
-      // do not paint "Nobody answered…" over a live connection.
+      // The 12 s deadline may race a repost. An adopted connection already succeeded.
       if (!done.ok && done.error === "expired" && transports.has(pid)) {
         watch();
         return { ok: true, code };
