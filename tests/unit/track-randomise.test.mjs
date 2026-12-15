@@ -46,7 +46,8 @@ test("signedArea: the reversed loop builds anticlockwise (Σk > 0) and reads neg
 // style's score (TrackRandom.rate, which TrackInsight.rate still delegates to); mutate() is MORE LIKE THIS's nudge. Both
 // are deterministic per seed, so a card is a seed and a test can pin one.
 const DZ = (() => {
-  const b = bootEditor(), I = b.ctx.TrackInsight, base = design({ pts: [] });
+  // The timed search can skip VM global proxies. It never redefines a script binding.
+  const b = bootEditor(undefined, { nativeGlobal: true }), I = b.ctx.TrackInsight, base = design({ pts: [] });
   const opts = { check: b.V.check, score: I.rate, base };
   return Object.assign(b, { I, base, opts, run: (seed, style) => b.TR.design(seed, style, opts) });
 })();
