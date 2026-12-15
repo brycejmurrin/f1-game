@@ -44,7 +44,7 @@ const TrackBuildProps = (function () {
   // Feather steep clearance cliffs on barL/barR so wallAt / the clamp do not
   // teleport a car ~7–9 m sideways at run-off termini (DEFECT-LEDGER 2026-09-26).
   // Only LOWERs the wide side toward the tight face — never raises a barrier.
-  // Keep in lockstep with tools/track/barrier-jumps.cjs featherBarrierEnds.
+  // The only copy: tests/unit/barrier-runoff-jumps.test.mjs pins its shapes (#12437 M1).
   // cliff=1.5 so residual mid-size jumps are ramped; three passes (caller)
   // settle overlapping termini under the 1.5 m one-step clamp budget.
   // `protect(k)` — when true, node k is never lowered (pit keep / openBoundary).
@@ -2070,7 +2070,11 @@ const TrackBuildProps = (function () {
       const pitCtx = { track, out, rawBox: raw.addBox, rawEmit: emit, upOf, bankOffsetAt, terrainYAt, curvature: (s) => curvature(track, s),
                        night: NIGHT, lensAlbedo, registerLamp: registerPitLamp };
       // Stepped (perf hunt 7: the complex was one 100-380 VM ms step); build() is the same generator drained.
-      const pits = yield* SceneryPits.buildSteps(pitCtx);
+      // The build's own tier empties a phone's bay cache (#12437 M2: no Tracks.build wrap); pits.js's own
+      // no-argument clear still runs first, on the game's backend.
+      let pits;
+      try { pits = yield* SceneryPits.buildSteps(pitCtx); }
+      finally { if (typeof SceneryPitBays !== "undefined") SceneryPitBays.clearLowTier(G ? !!G.mobileTier : undefined); }
       // The mast/custom concat above has run; nothing reads lampPosts before
       // buildProps returns (the bake is per frame), so the canopy goes on last.
       for (const lamp of pitLamps) track.lampPosts.push(lamp);

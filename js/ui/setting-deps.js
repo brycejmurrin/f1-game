@@ -486,7 +486,7 @@ const SettingDeps = (function () {
     else init();
   }
 
-  // S stays module-local (state / explain predicates).
-  return { RULES, EXPLAIN, refresh, state };
+  // S and state() stay module-local (explain predicates).
+  return { RULES, EXPLAIN, refresh };
 })();
 Object.freeze(SettingDeps);

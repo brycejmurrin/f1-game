@@ -712,5 +712,5 @@ window.MenuNav = (function () {
   // second copy of the selector to drift out of step with this one.
   // items / currentItem: js/ui/modal.js lands focus on a freshly shown
   // non-dialog screen with the same rule the first arrow press uses.
-  return { activeLayer, ownsFocus, nearestPane, onWheel, onKeyDown, FOCUSABLE, step, pickSideways, items, currentItem, ownsArrows };
+  return { activeLayer, ownsFocus, onWheel, onKeyDown, FOCUSABLE, step, pickSideways, items, currentItem, ownsArrows };
 })();
