@@ -81,6 +81,12 @@ export function summarizeOutput(value, { level = 'compact' } = {}) {
   const diagnostic = level === 'diagnostic';
   const budget = { remaining: diagnostic ? 18000 : 6000, nodes: diagnostic ? 500 : 180 };
   const seen = new WeakSet();
+  function signalSeverity(value) {
+    if (value == null) return 0;
+    const signal = String(value).slice(0, 60);
+    return /fail|error|fatal|critical|^high$/i.test(signal) ? 3 : /warn|medium/i.test(signal) ? 2 :
+      /unknown|unresolved|invalid|pending|not.?run/i.test(signal) ? 1 : 0;
+  }
   function visit(v, depth = 0, key = '', pointer = '') {
     if (budget.nodes-- <= 0) return { omitted: true, reason: 'summary node budget' };
     if (v === null || typeof v === 'boolean' || typeof v === 'number') return v;
@@ -119,10 +125,15 @@ export function summarizeOutput(value, { level = 'compact' } = {}) {
         const groups = [[], [], [], []], statusCounts = {};
         let warningFieldCount = 0, issueFieldCount = 0;
         for (const [index, item] of v.entries()) {
-          const status = String(item && typeof item === 'object' ? item.status ?? item.verdict ?? item.severity ?? item.level ?? (item.ok === false || item.pass === false || item.success === false ? 'failed' : item.valid === false ? 'invalid' : item.error ? 'error' : 'unspecified') : 'unspecified').slice(0, 60);
+          const row = item && typeof item === 'object' ? item : {};
+          const failed = row.ok === false || row.pass === false || row.success === false;
+          const status = String(row.status ?? row.verdict ?? row.severity ?? row.level ??
+            (failed ? 'failed' : row.valid === false ? 'invalid' : row.error ? 'error' : 'unspecified')).slice(0, 60);
           const label = Object.hasOwn(statusCounts, status) || Object.keys(statusCounts).length < 16 ? status : 'other';
           statusCounts[label] = (statusCounts[label] || 0) + 1;
-          const statusSeverity = /fail|error|fatal|critical|^high$/i.test(status) ? 3 : /warn|medium/i.test(status) ? 2 : /unknown|unresolved|invalid|pending|not.?run/i.test(status) ? 1 : 0;
+          // A completed job can still carry a failing verdict. Keep the primary label for counts only.
+          const statusSeverity = Math.max(failed || row.error ? 3 : row.valid === false ? 1 : 0,
+            signalSeverity(row.status), signalSeverity(row.verdict), signalSeverity(row.severity), signalSeverity(row.level));
           const warning = !!hasWarning(item), issue = !!hasIssue(item);
           if (warning) warningFieldCount++;
           if (issue) issueFieldCount++;

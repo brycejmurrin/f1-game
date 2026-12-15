@@ -3089,14 +3089,21 @@ test("pad(): a re-dial passes reanswer and answers a NEWER offer on a FRESH tran
     assert.deepEqual(accepted, [[0, "OFFER-1"], [1, "OFFER-2"]], "an answered connection never takes a second offer");
     assert.equal(made[0].closed, 1, "the superseded transport is closed");
     assert.equal(ctl.state().linked, true, "the session moved to the fresh transport");
+    // A third offer arrives while the second is connecting. Its async answer
+    // finishes AFTER the second link opens and the relay stops listening.
+    const late = swapOpts.reply("OFFER-3");
+    assert.equal(made.length, 3);
     made[1].status = "open"; made[1].handlers.open();
+    assert.equal(await late, null, "a late answer must not tear down a working controller");
+    assert.equal(made[1].closed, 0);
+    assert.equal(made[2].closed, 1, "the unused connection is disposed");
     assert.ok(dom.body.classes.has("awaiting"), "and it opens there");
     made[1].handlers.message(NetTransport.STATE, PhonePadCodec.encodeHud({ gear: 0, kmh: 0, rpm: 0, lap: 0, laps: 0, pos: 0, cars: 0, ers: 0, flags: 0, caution: 0, lastLapMs: 0, state: "menu", team: "" }));
     assert.ok(dom.body.classes.has("linked") && !dom.body.classes.has("awaiting"), "the game's first dash shows its surface");
     assert.equal(JSON.parse(made[1].sent[0]).id, PEER_A, "its hello names the page");
     assert.equal(swapOpts.token.cancelled, true, "a link that is up stops the rendezvous");
-    assert.equal(await swapOpts.reply("OFFER-3"), null, "an open link keeps its offer");
-    assert.equal(made.length, 2);
+    assert.equal(await swapOpts.reply("OFFER-4"), null, "an open link keeps its offer");
+    assert.equal(made.length, 3);
     made[0].handlers.close && made[0].handlers.close("local");
     assert.equal(ctl.state().linked, true, "the superseded session's close is not a drop");
   } finally { ctl.cancel(); }

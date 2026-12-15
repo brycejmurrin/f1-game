@@ -85,10 +85,10 @@ export function summarize(rows) {
 export async function soloField(opts) {
   const { track, difficulty = "normal", laps = 2, seed = 1, wear = "off", mutate = null, only = null } = opts;
   // The custom team's index: seated there, every real car is an AI car.
-  const g = await createGame({ track, storage: { difficulty, tyreWear: wear } });
+  const g = await createGame({ nativeGlobal: true, carMeshes: false, track, storage: { difficulty, tyreWear: wear } });
   const custom = g.sandbox.Teams.LIST.findIndex((t) => t.custom);
   g.close();
-  const h = await createGame({ track, storage: { difficulty, tyreWear: wear, team: custom, driver: 0 } });
+  const h = await createGame({ nativeGlobal: true, carMeshes: false, track, storage: { difficulty, tyreWear: wear, team: custom, driver: 0 } });
   const rows = [];
   try {
     const n = h.G.cars.length;

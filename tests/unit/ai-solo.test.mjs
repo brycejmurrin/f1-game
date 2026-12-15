@@ -1,5 +1,5 @@
-/* ai-solo.test.mjs — the pure halves of tools/check/ai-solo.mjs (no VM boot).
- * The race half is a measurement; these pin the two numbers it reports from
+/* ai-solo.test.mjs — pure AI solo and field spread metrics (no VM boot).
+ * The race half is a measurement; these pin the solo numbers it reports from
  * its rows: Spearman rho (average ranks on ties) and the spread / tier-order summary.
  *
  * Run: node --test tests/unit/ai-solo.test.mjs
@@ -8,6 +8,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { spearman, summarize } from "../../tools/check/ai-solo.mjs";
+import { lapCvMedianPct } from "../../tools/check/ai-spread.mjs";
+
+test("field lap variation distinguishes no qualifying series from a measured zero", () => {
+  assert.equal(lapCvMedianPct([]), null);
+  assert.equal(lapCvMedianPct([0]), 0);
+  assert.equal(lapCvMedianPct([0.015, 0.003, 0.01, 0.011116]), 1.056);
+});
 
 test("spearman: identical order is 1, reversed is -1, ties take average ranks", () => {
   assert.equal(spearman([1, 2, 3, 4], [10, 20, 30, 40]), 1);

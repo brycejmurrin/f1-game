@@ -1478,7 +1478,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     _mirFreeze = !!frame.mirrorFreezeInstanced;   // instPerPass: hold the mirror view's pack this pass
     // begin() binds the mirror FBO while mirror.active(); the caller ends only a pass whose mirrorBegin RETURNED, so a throw lowers the flag here
     try { begin(frame); } catch (e) { PST.mirror.abort(); bindOutputViewport(); throw e; }
-    _mirSeqArmed = false;   // the first mirror cull of this pass advances _mirPassSeq once
+    _mirBeginSeq++; _mirSeqArmed = false;   // _mirPassSeq advances only on the first successful cull
     return true;
   }
   function mirrorEnd() {
@@ -1973,28 +1973,38 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     // Skip allocating/uploading shadowCbo; the lit path keeps cbo for drawing.
     return batch._shadowPacked;
   }
-  // ONE INSTANCE BUFFER PER PASS (hunt 2 G8 = TLX A1; desktop tier, apex26.glxInstPerPass=0 = shared).
-  // Mirror and main packed into one ibo, each invalidating the other's cache: every visible batch was
-  // repacked + re-uploaded twice a frame. In the mirror pass a celled batch now culls/draws its VIEW (own
-  // ibo/cbo/VAO/pack/planes/key; vbo/ib, cells, source shared). game.js skips its freeze replay under
-  // gfx.instPerPass; a freeze frame keeps the view's resident pack, the bytes that replay re-uploaded.
-  let _instPerPass = !IS_MOBILE, _mirFreeze = false, _mirPassSeq = 0, _mirSeqArmed = true;
+  // Desktop mirror batches share source geometry but keep separate VAOs and
+  // packs so camera culls don't invalidate frozen mirrors (hunt 2 G8).
+  let _instPerPass = !IS_MOBILE, _mirFreeze = false, _mirPassSeq = 0, _mirSeqArmed = true, _mirBeginSeq = 0;
   try { if (localStorage.getItem("apex26.glxInstPerPass") === "0") _instPerPass = false; } catch (_) { /* no storage: on */ }
   function _passBatch(b) {
     if (!_instPerPass || !b.cells || !b.srcMatrices || !b.vbo || !PST || !PST.mirror.active()) return b;
     if (b._mir) return b._mir;
-    const vao = gl.createVertexArray();
-    gl.bindVertexArray(vao); _activeVAO = null;
-    gl.bindBuffer(gl.ARRAY_BUFFER, b.vbo); VertexPack.bindAttribs(gl, !!b.trk);   // createMesh's layout
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, b.ib);
-    const ibo = gl.createBuffer(), cbo = b.srcColors ? gl.createBuffer() : null;   // createInstancedBatch's layout
-    gl.bindBuffer(gl.ARRAY_BUFFER, ibo); gl.bufferData(gl.ARRAY_BUFFER, b.srcMatrices, gl.DYNAMIC_DRAW);
-    for (let c = 0; c < 4; c++) { gl.enableVertexAttribArray(5 + c); gl.vertexAttribPointer(5 + c, 4, gl.FLOAT, false, 64, c * 16); gl.vertexAttribDivisor(5 + c, 1); }
-    if (cbo) { gl.bindBuffer(gl.ARRAY_BUFFER, cbo); gl.bufferData(gl.ARRAY_BUFFER, b.srcColors, gl.DYNAMIC_DRAW); gl.enableVertexAttribArray(9); gl.vertexAttribPointer(9, 3, gl.FLOAT, false, 12, 0); gl.vertexAttribDivisor(9, 1); }
-    gl.bindVertexArray(null);
-    return (b._mir = { vao, ibo, cbo, count: b.count, indexType: b.indexType, instances: b.instances, visible: b.instances, cells: b.cells,
-      srcMatrices: b.srcMatrices, srcColors: b.srcColors, packMatrices: new Float32Array(b.srcMatrices.length),
-      packColors: b.srcColors ? new Float32Array(b.srcColors.length) : null, lod: b.lod });
+    // A draw following a failed cull must not retry with the full unculled set.
+    if (b._mirFailed === _mirBeginSeq) return null;
+    let vao, ibo, cbo = null;
+    try {
+      vao = gl.createVertexArray(); if (!vao) return null;
+      ibo = gl.createBuffer(); if (!ibo) return null;
+      if (b.srcColors) { cbo = gl.createBuffer(); if (!cbo) return null; }
+      bindVAO(vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, b.vbo); VertexPack.bindAttribs(gl, !!b.trk);   // createMesh's layout
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, b.ib);
+      gl.bindBuffer(gl.ARRAY_BUFFER, ibo); gl.bufferData(gl.ARRAY_BUFFER, b.srcMatrices, gl.DYNAMIC_DRAW);
+      for (let c = 0; c < 4; c++) { gl.enableVertexAttribArray(5 + c); gl.vertexAttribPointer(5 + c, 4, gl.FLOAT, false, 64, c * 16); gl.vertexAttribDivisor(5 + c, 1); }
+      if (cbo) { gl.bindBuffer(gl.ARRAY_BUFFER, cbo); gl.bufferData(gl.ARRAY_BUFFER, b.srcColors, gl.DYNAMIC_DRAW); gl.enableVertexAttribArray(9); gl.vertexAttribPointer(9, 3, gl.FLOAT, false, 12, 0); gl.vertexAttribDivisor(9, 1); }
+      return (b._mir = { vao, ibo, cbo, count: b.count, indexType: b.indexType, instances: b.instances, visible: b.instances, cells: b.cells,
+        srcMatrices: b.srcMatrices, srcColors: b.srcColors, packMatrices: new Float32Array(b.srcMatrices.length),
+        packColors: b.srcColors ? new Float32Array(b.srcColors.length) : null, lod: b.lod });
+    } finally {
+      bindVAO(null);
+      if (!b._mir) {
+        b._mirFailed = _mirBeginSeq;
+        if (cbo) gl.deleteBuffer(cbo);
+        if (ibo) gl.deleteBuffer(ibo);
+        if (vao) gl.deleteVertexArray(vao);
+      }
+    }
   }
   function cullInstances(batch, planes, opts) {
     if (ctxGone()) return 0;
@@ -2004,6 +2014,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           fog = shadow ? null : frameCullFog;
     if (!shadow) {
       const v = _passBatch(batch);
+      if (!v) return 0;
       if (v !== batch) {
         if (!_mirSeqArmed) { _mirPassSeq++; _mirSeqArmed = true; }   // one seq for every batch this pass culls
         if (InstCells.holdMirror(v, _mirPassSeq, _mirFreeze)) return v.visible;   // consecutive freeze pass: v.ibo still holds that cull
@@ -2105,19 +2116,10 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     return n;
   }
 
-  // Hand a batch a caller-packed instance set. cullInstances() is for a STATIC
-  // batch narrowed by a frustum; this is for one whose transforms are new every
-  // frame — DebrisWorld's four Rapier pools, where the bodies move and the only
-  // question is how many are live (docs/PERF-FINDINGS.md 2h). The caller packs
-  // to the front because WebGL2 has no baseInstance (see createInstancedBatch).
-  //
-  // CLEARING THE CULL SNAPSHOTS IS LOAD-BEARING, not tidiness. cullInstances
-  // memoises on _cullPlanes (the frustum that physically wrote the resident
-  // bytes) and _cellKeyN (the surviving cell set); a hit SKIPS the re-upload
-  // entirely. Bytes written here were produced by no frustum at all, so leaving
-  // either snapshot standing would let a later cullInstances hit its cache and
-  // draw this pack as though it were that frustum's. Pinned by
-  // tests/unit/gfx-backend-canary.test.mjs.
+  // DebrisWorld's moving bodies use caller-packed transforms, not a frustum
+  // (docs/PERF-FINDINGS.md 2h). Invalidate both _cullPlanes and _cellKeyN:
+  // a stale hit skips the upload and draws this pack as a different frustum's
+  // (tests/unit/gfx-backend-canary.test.mjs).
   function updateInstances(batch, matrices, n, colors) {
     if (ctxGone() || !batch || !batch.ibo) return 0;
     const cap = batch.instances | 0;
@@ -2138,18 +2140,14 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     return v;
   }
 
-  // OPAQUE-ONLY: a blended instanced draw would drop depth writes (below) but
-  // would NOT mask alpha writes the way draw() does, so it would drag the SSR
-  // car-paint tag stored in scene alpha. Every current caller (the TrackGraph
-  // prop batches; tests/specs/instanced-draw.spec.js) passes alpha 1 — route
-  // translucent work through draw() instead.
+  // OPAQUE-ONLY (tests/specs/instanced-draw.spec.js). Route translucent
+  // work through draw() to protect the SSR car-paint tag in scene alpha.
   function drawInstanced(batch, opts) {
     if (ctxGone() || !batch || !batch.instances) return;
-    frontCCW();
     batch = _passBatch(batch);
-    // IDENTITY model matrix: the transform lives entirely in the instance
-    // columns. Passing anything else would be silently ignored by the shader and
-    // mislead the next reader.
+    if (!batch) return;
+    frontCCW();
+    // The instance columns supply the transform.
     const alpha = litMaterial(IDENT4, opts, 1);
     setDepthMask(alpha >= 1);
     setBlend(alpha < 1);

@@ -204,7 +204,7 @@ const DataLive = (function () {
       const liveState = {
         positionCursor: null, intervalCursor: null,
         positions: new Map(), intervals: Object.create(null),
-        okAt: 0,          // when a position or interval request last settled ok
+        okAt: 0,          // last accepted position or interval update
       };
 
       function refresh() {
@@ -241,7 +241,6 @@ const DataLive = (function () {
           dataEl.setAttribute("aria-busy", "false");
           const failed = batch.filter((x) => !x.ok);
           const staleAt = stale.since();
-          if ((batch[1].ok || batch[3].ok) && staleAt == null) liveState.okAt = Date.now();
           const gate = failed.find((x) => DataTabUtils.liveLockout(x.error));
           if (failed.length === batch.length || gate) {
             if (!hadData) clear(dataEl);
@@ -303,8 +302,9 @@ const DataLive = (function () {
           if (focusedSort && sortControls[focusedSort]) sortControls[focusedSort].focus({ preventScroll: true });
           dataEl.setAttribute("data-state", failed.length ? "partial" : staleAt != null ? "stale"
             : (positions && positions.length ? "ready" : "empty"));
-          // The stamp is the last position/interval answer, not this paint:
-          // a batch where only weather or drivers came back keeps the old time.
+          // A lockout discards the whole batch, even its successful requests.
+          // Weather or drivers alone must keep the last accepted timing stamp.
+          if ((batch[1].ok || batch[3].ok) && staleAt == null) liveState.okAt = Date.now();
           if (liveState.okAt) {
             stamp.textContent = "updated " + new Date(liveState.okAt)
               .toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" });

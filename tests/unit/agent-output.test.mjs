@@ -522,6 +522,20 @@ test('status-bearing collections prioritize late issues independently of their n
   const plain = summarizeOutput({ rows: Array.from({ length: 20 }, (_, value) => ({ value })) }).rows;
   assert.deepEqual(plain.slice(0, 3), [{ value: 0 }, { value: 1 }, { value: 2 }]);
 });
+test('completed jobs retain independent failure signals in bounded previews', () => {
+  for (const signal of [{ verdict: 'failed' }, { severity: 'critical' }, { level: 'error' },
+    { ok: false }, { pass: false }, { success: false }, { valid: false }, { error: 'capture timeout' }]) {
+    const rows = Array.from({ length: 9 }, (_, id) => ({ id, status: 'completed' }));
+    Object.assign(rows[8], signal);
+    for (const level of ['compact', 'diagnostic']) {
+      const preview = summarizeOutput({ rows }, { level }).rows;
+      assert.deepEqual(preview[0], rows[8]);
+      assert.equal(preview.at(-1).displayedIndices[0], 8);
+      assert.deepEqual(preview.at(-1).statusCounts, { completed: 9 });
+    }
+  }
+});
+
 test('successful rows with structured warnings retain warning priority and source status counts', () => {
   const rows = Array.from({ length: 160 }, (_, id) => ({ id, status: 'PASS', detail: 'healthy '.repeat(30) }));
   rows[130].warning = 'stale sensor receipt';

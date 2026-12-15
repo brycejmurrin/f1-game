@@ -169,6 +169,10 @@ reaffirmed by the FIA on 20 Oct, with Imola only as a force-majeure stand-in (re
 
 **Prize money needs a classified car**, as points do: a retired (unclassified) or
 disqualified player — or MY TEAM's hired mate — is paid no prize for its listed place.
+In a **shortened race** prize scales with points (#12245, #7148 decision A): every
+car's prize is multiplied by the paid table's share of the full points total
+(`SeasonCal.payTable`), so a race under 2 laps pays no prize, a short-race column
+pays its fraction, and a race that saw the flag pays in full.
 
 **Import ranges.** `SaveMigrate` clamps a stored career's `money` to
 `[0, LIMITS.MONEY_MAX]` (1e9) and every salary (deal, offer, hire, pending ask) to

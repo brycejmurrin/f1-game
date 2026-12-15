@@ -192,7 +192,7 @@ const SportingRegs = (function () {
           const o = owed[i];
           // A simultaneous finish is a give-back only on confirmed crossing
           // order. A rival coasting ahead after our flag does not count.
-          if (p.finished ? yellow && o.finished && o.lap === p.lap
+          if (p.finished ? o.finished && o.lap === p.lap
               && Number.isFinite(o.finishT) && Number.isFinite(p.finishT) && o.finishT < p.finishT
               : has(now, nN, o) || fair(o)) owed.splice(i, 1);
         }
