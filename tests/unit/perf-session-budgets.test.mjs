@@ -11,6 +11,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { runInNewContext } from "node:vm";
+import { menuQuiet } from "../helpers/perf-session.mjs";
 import { installSessionPins } from "../helpers/perf-session-pins.mjs";
 import {
   BUDGETS, MIN_STEADY_FRAMES, frameWindow, heapGrowth, judge, sessionReport,
@@ -178,4 +180,26 @@ test("no CI lane runs the session budgets strict (APEX_PERF_SESSION_STRICT / APE
   const groups = JSON.parse(fs.readFileSync(path.join(ROOT, "tests", "groups.json"), "utf8")).groups;
   assert.ok((groups["test:perf-session"].files || []).includes("tests/specs/perf-session-budgets.spec.js"),
     "the spec still runs on its group, at the hang ceilings");
+});
+
+test("each menu heap reading waits for its own uninterrupted quiet period", async () => {
+  let now = 0;
+  const window = { __apex: {
+    menuPrep: () => ({ building: now === 32_500 }),
+    garagePrebuild: () => ({ running: false }),
+  } };
+  const inPage = (fn) => runInNewContext(`(${fn})`, { window, performance: { now: () => now } });
+  const page = {
+    evaluate: (fn) => inPage(fn)(),
+    async waitForFunction(fn, ms, { polling, timeout }) {
+      const poll = inPage(fn);
+      for (const end = now + timeout; now < end; now += polling) if (poll(ms)) return;
+      throw new Error("timed out");
+    },
+  };
+  assert.equal((await menuQuiet(page)).quiet, true);
+  assert.equal(now, 2000);
+  now += 30_000;
+  assert.equal((await menuQuiet(page)).quiet, true);
+  assert.equal(now, 34_750, "two seconds from the first idle poll after the build");
 });
