@@ -2452,7 +2452,8 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     gl.bindBuffer(gl.ARRAY_BUFFER, particleVBO[addBit]);
     if (resident.data !== data || resident.epoch !== epoch || resident.count !== floatCount) {
       if (floatCount > particleCap[addBit]) {
-        particleCap[addBit] = floatCount;
+        // A building shower adds streaks frame by frame. Grow by 25% within the pool to limit GPU reallocations.
+        particleCap[addBit] = Math.min(data.length, Math.max(floatCount, Math.ceil(particleCap[addBit] * 1.25)));
         gl.bufferData(gl.ARRAY_BUFFER, particleCap[addBit] * 4, gl.DYNAMIC_DRAW);
       }
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, data, 0, floatCount);
