@@ -53,7 +53,9 @@ const MasteryStore = (function () {
     const out = new Map();
     for (const e of entries) {
       if (!e || typeof e.key !== "string") continue;
-      const n = migrate(e), o = out.get(n.key), bests = o ? [o.best, n.best].filter(Number.isFinite) : null;
+      const n = migrate(e), o = out.get(n.key), bests = o && [o.best, n.best].filter(Number.isFinite);
+      // Reinsert a merged class at its latest run so trimming drops the oldest class.
+      if (o) out.delete(n.key);
       out.set(n.key, o ? { key: n.key, best: bests.length ? Math.min(...bests) : null,
         completed: Math.min(9999, (Math.floor(o.completed) || 0) + (Math.floor(n.completed) || 0)) } : n);
     }
@@ -61,7 +63,7 @@ const MasteryStore = (function () {
   }
   function entries(store) {
     const raw = store.get("circuitMastery", null);
-    return raw && raw.version === 1 && Array.isArray(raw.entries) ? normalizeMasteryEntries(raw.entries).slice(-KEEP) : [];
+    return raw?.version === 1 && Array.isArray(raw.entries) ? normalizeMasteryEntries(raw.entries).slice(-KEEP) : [];
   }
   function read(store, key) {
     const found = entries(store).find(e => e.key === key);
@@ -71,8 +73,8 @@ const MasteryStore = (function () {
   // currency. Returns whether `score` beat a stored best.
   function bank(store, key, score) {
     const all = entries(store), found = all.find(e => e.key === key);
-    const improved = !!(found && Number.isFinite(found.best) && score < found.best);
-    const best = found && Number.isFinite(found.best) ? Math.min(found.best, score) : score;
+    const improved = Number.isFinite(found?.best) && score < found.best;
+    const best = Number.isFinite(found?.best) ? Math.min(found.best, score) : score;
     store.set("circuitMastery", { version: 1, entries: all.filter(e => e.key !== key).concat({ key, best, completed: Math.min(9999, (Number.isFinite(found?.completed) ? Math.max(0, Math.floor(found.completed)) : 0) + 1) }).slice(-KEEP) });
     return improved;
   }

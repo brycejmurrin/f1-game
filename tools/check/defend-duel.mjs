@@ -6,7 +6,7 @@
  * @skill ai-racecraft
  *
  * The 22-car field bench is chaotic: a 0.3 mm perturbation reshuffles it
- * (measured, scratch/defend-ab.mjs --arms off,sham --sham-eps 0.001). This
+ * (measured with a scratch A/B no longer in the tree: arms off vs sham, sham-eps 0.001). This
  * instrument removes the chaos instead of averaging over it: every other car is
  * retired, two AI cars are placed on a STRAIGHT at a chosen gap / lateral offset
  * / closing rate, and the pair is stepped for a few seconds. Each cell has a
@@ -14,7 +14,7 @@
  *
  * What it measures: how hard it is to complete a pass from a given starting
  * geometry, with the branch ON vs OFF. What it does NOT measure: whether that
- * makes a 22-car race better — use scratch/defend-ab.mjs for that.
+ * makes a 22-car race better — use tools/check/ai-tactics-ab.mjs (medians over --runs) for that.
  *
  *   node tools/check/defend-duel.mjs --track monza --json artifacts/defend-duel-monza.json
  *   node tools/check/defend-duel.mjs --help

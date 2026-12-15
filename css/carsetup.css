@@ -35,6 +35,9 @@
   background: transparent;
   pointer-events: none;
   place-items: stretch end;
+  /* Garage ink tokens (#11856): dark defaults here, the light-theme block at the end swaps them. */
+  --cs-up: #4df; --cs-up-dim: rgba(80,210,255,0.7); --cs-gold: #f5c842; --cs-go: #0c8;
+  --cs-faint: rgba(255,255,255,0.6); --cs-faint-2: rgba(255,255,255,0.45); --cs-aero: #7df9ff; --cs-aero-dim: color-mix(in oklab, var(--cs-aero) 75%, transparent);
   /* The sheet's width, as a variable, because the preview camera bar has to
      know it too — it is positioned against the OTHER edge of the same box and
      must stop before the sheet starts. Hard-coding a second guess at this
@@ -251,7 +254,7 @@
   border: 1px solid var(--card-line);
 }
 .cs-unlimited-btn.on {
-  background: rgba(0,204,136,0.18); color: #0c8;
+  background: rgba(0,204,136,0.18); color: var(--cs-go);
   border-color: rgba(0,204,136,0.4);
 }
 
@@ -288,7 +291,7 @@
   font-size: var(--fs-2); font-weight: 700; color: var(--text);
   font-variant-numeric: tabular-nums;
 }
-.cs-stat-val.up { color: #4df; }
+.cs-stat-val.up { color: var(--cs-up); }
 .cs-stat-val.down { color: var(--spark); }
 
 /* ---------- body: category pane + option pane ---------- */
@@ -570,6 +573,13 @@
    is nothing left to be scoped away from.) */
 #cs-options > .sel-label:not(:first-child) { margin-top: calc(var(--gap) * 0.6); }
 #cs-options > .sel-edit-row { margin-top: calc(var(--gap) * 0.4); }
+/* Team choices, inspection and paint controls share a desktop target size. */
+@media (pointer: fine) {
+  #cs-inner #cs-options :is(.sel-chip, .sel-edit),
+  #cs-inner #cs-options.cs-liv-grid :is(input[type="search"], summary) {
+    min-height: max(44px, var(--tap));
+  }
+}
 /* UI Fit (layout-audit ios-iphone-landscape-safari@100): SAVE / LOAD / RESET
    GARAGE FILE are plain <button>s in #cs-garage-file (no .sel-edit), so the
    components.css tap / chip floors never reach them — painted h=46 against
@@ -622,7 +632,7 @@
 /* Upgraded = a cyan underline; the label keeps the white ink every other tab
    uses, so the strip reads as one row instead of red + cyan (design pass 2b). */
 .cs-tab.upgraded { box-shadow: inset 0 -3px 0 #4df; }
-.cs-tab.upgraded .cs-tab-cur { color: rgba(80,210,255,0.7); }
+.cs-tab.upgraded .cs-tab-cur { color: var(--cs-up-dim); }
 .cs-tab.active { background: var(--plate-on); border-color: var(--red); }
 .cs-tab.active .cs-tab-lbl { color: var(--text); }
 .cs-tab.active .cs-tab-cur { color: color-mix(in oklab, var(--text) 72%, transparent); }
@@ -699,7 +709,7 @@
 .cs-opt-tag {
   display: inline-block; margin-left: 7px; vertical-align: middle;
   font-size: var(--fs-micro); font-weight: 800; letter-spacing: var(--ls-4);
-  background: rgba(255,200,40,0.18); color: #f5c842;
+  background: rgba(255,200,40,0.18); color: var(--cs-gold);
   border-radius: var(--r-xs); padding: 1px 5px;
 }
 .cs-opt.exclusive { border-color: rgba(255,200,60,0.4); }
@@ -759,7 +769,7 @@
 /* ＋ CREATE row: dashed "add" affordance */
 .cs-liv-plus {
   display: flex; align-items: center; justify-content: center;
-  font-size: var(--fs-5); font-weight: 700; color: rgba(255,255,255,0.6);
+  font-size: var(--fs-5); font-weight: 700; color: var(--cs-faint);
   background: var(--plate); border-style: dashed;
 }
 .cs-liv-create {
@@ -904,6 +914,17 @@
 /* Touch keeps the icons visible — no hover to reveal them. */
 body:not(.desktop) #cs-options.cs-liv-grid .cs-liv-edit { opacity: 0.95; }
 
+/* Custom paints need room for both MINE and the finish. Keep the pencil
+   beside the swatch so editing cannot intercept the centre of Select. */
+#cs-options.cs-liv-grid .cs-liv-row:has(> .cs-liv-custom) {
+  grid-column: 1 / -1; flex-flow: row wrap; gap: calc(var(--gap) * 0.5);
+}
+#cs-options.cs-liv-grid .cs-liv-row > .cs-liv-custom { flex: 1 1 9rem; }
+#cs-options.cs-liv-grid .cs-liv-custom + .cs-liv-edit {
+  position: static; opacity: 1; background-clip: border-box;
+}
+#cs-options.cs-liv-grid .cs-liv-custom .cs-opt-tag:has(+ .cs-opt-tag) { top: 1px; bottom: auto; }
+
 /* Edit / duplicate affordances. These were 24x24 — half a thumb, and
    sitting right next to the row that repaints the car, so a miss was expensive.
    Sized off --chip-h like every other secondary control. DELETE is in the editor. */
@@ -923,7 +944,10 @@ body:not(.desktop) #cs-options.cs-liv-grid .cs-liv-edit { opacity: 0.95; }
   .cs-liv-edit:hover { background: color-mix(in srgb, var(--edit-fill) 24%, transparent); color: var(--ink-on-accent); }
 }
 .cs-liv-edit:active { background: color-mix(in srgb, var(--edit-fill) 32%, transparent); color: var(--ink-on-accent); }
-.cs-liv-custom .cs-opt-tag { background: rgba(80,210,255,0.18); color: #4df; }
+#cs-options.cs-liv-grid > div.cs-opt-desc { grid-column: 1 / -1; }   /* the no-match line (#11856) */
+#cs-options.cs-liv-grid .cs-liv-row[hidden], #cs-options.cs-liv-grid > div.cs-opt-desc[hidden] { display: none; }
+.cs-liv-custom .cs-opt-tag { background: rgba(80,210,255,0.18); color: var(--cs-up); }
+#cs-options.cs-liv-grid .cs-liv-create .cs-opt-name { min-height: 0; }
 
 /* ---------- inline livery creator ---------- */
 .cs-liv-editor { display: flex; flex-direction: column; gap: calc(var(--gap) * 0.7); padding: 2px; }
@@ -1414,7 +1438,7 @@ body:not(.desktop) #cs-photo {
 .cs-pan-lbl {
   flex: 0 0 40px;
   font-size: var(--fs-micro); font-weight: 800; letter-spacing: var(--ls-4);
-  color: rgba(255,255,255,0.45); text-align: right;
+  color: var(--cs-faint-2); text-align: right;
 }
 .cs-pan-grp, #cs-view, #cs-wing-views {
   display: flex; flex-wrap: wrap; align-items: center; gap: 4px;
@@ -1548,8 +1572,8 @@ body:has(> .screen.dim:not([hidden])) #cs-stack { visibility: hidden; }
 /* Lit state uses the same CYAN the in-race HUD chip uses for X-mode, so the
    garage and the track speak the same colour about the same system. */
 #cs-aero.active { background: rgba(34,211,238,0.16); border-color: rgba(34,211,238,0.45); }
-#cs-aero.active .cs-aero-lbl { color: rgba(125,249,255,0.75); }
-#cs-aero.active .cs-aero-val { color: #7df9ff; }
+#cs-aero.active .cs-aero-lbl { color: var(--cs-aero-dim); }
+#cs-aero.active .cs-aero-val { color: var(--cs-aero); }
 @media (max-width: 1000px) {
   /* Touch-ish widths: keep padding/type bumps; height floor is --tap-min /
      --chip-h from the base + body:not(.desktop) rules, not a narrower 34. */
@@ -2180,4 +2204,9 @@ body[data-ga-bars]::after { bottom: 0; }
   background: radial-gradient(ellipse at center, transparent 58%, rgba(6, 6, 12, 0.38) 100%);
 }
 
+/* Light theme (#11856): AA 4.5:1 inks on the light plates (tests/unit/light-garage-contrast.test.mjs). */
+:root[data-ui-theme="light"] #carsetup { --cs-up: var(--platinum); --cs-up-dim: var(--platinum); --cs-gold: var(--gold); --cs-go: #006b45; --cs-faint: var(--dim); --cs-faint-2: var(--dim); --cs-aero: var(--platinum); --cs-aero-dim: var(--platinum); }
+@media (prefers-color-scheme: light) {
+  :root[data-ui-theme="system"] #carsetup { --cs-up: var(--platinum); --cs-up-dim: var(--platinum); --cs-gold: var(--gold); --cs-go: #006b45; --cs-faint: var(--dim); --cs-faint-2: var(--dim); --cs-aero: var(--platinum); --cs-aero-dim: var(--platinum); }
+}
 } /* @layer components */

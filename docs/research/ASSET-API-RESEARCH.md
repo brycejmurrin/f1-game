@@ -193,7 +193,8 @@ runs in CI for a normal test pass. Network access only here.
 
 ```sh
 node tools/gen/assets.mjs search materials asphalt      # query PH + aCG, print candidates
-node tools/gen/assets.mjs bake-material asphalt ambientcg:Asphalt026A --mat ASPHALT
+node tools/gen/assets.mjs fetch ASPHALT ambientcg:Asphalt026A     # CC0 source maps → assets/pack/src/asphalt
+node tools/gen/assets.mjs bake-material ASPHALT assets/pack/src/asphalt   # composite them into the layer
 node tools/gen/assets.mjs bake-model grandstand ./src/stand.glb --mat-map metal=METAL
 node tools/gen/assets.mjs verify                        # md5s, licences, sizes, manifest
 node tools/gen/assets.mjs credits                       # regenerate assets/pack/CREDITS.md

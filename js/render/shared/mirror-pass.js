@@ -603,6 +603,9 @@ const MirrorPass = (function () {
       if (qi !== _qi && (_qi < 0 || ++_qHeld >= Q_DWELL)) _qi = qi;
       _q = QUALITY[_qi];
     }
+    function reuseInset(w, h) {
+      return _frame % _q.every !== 0 && !G.frozen && w === _lastW && h === _lastH;
+    }
     function render(frame, frameSky, night, wet, floodEmit) {
       if (G.state === "race" && typeof Input !== "undefined" && Input.consumeMirror && Input.consumeMirror()) toggle();
       const g = G.gfx;
@@ -649,9 +652,7 @@ const MirrorPass = (function () {
       quality(g);
       const sz = targetSize(_cssW, _cssH, _q.res), w = sz[0], h = sz[1];
       if (w < 16 || h < 8) { _run = 0; return; }
-      const same = w === _lastW && h === _lastH;
-      _lastW = w; _lastH = h;
-      if (_frame % _q.every !== 0 && !G.frozen && same && _drawn > 0) return;
+      if (reuseInset(w, h)) return;
       rearPass(frame, frameSky, night, wet, floodEmit, w, h);
     }
     function rearPass(frame, frameSky, night, wet, floodEmit, w, h) {
@@ -684,9 +685,7 @@ const MirrorPass = (function () {
       // Sized like the mirror (targetSize), not from the render buffer the governor rescales.
       const sz = targetSize(_pipCssW, _pipCssH, _q.res), w = sz[0], h = sz[1];
       if (w < 16 || h < 8) return;
-      const same = w === _lastW && h === _lastH;
-      _lastW = w; _lastH = h;
-      if (_frame % _q.every !== 0 && !G.frozen && same && _drawn > 0) return;
+      if (reuseInset(w, h)) return;
       const pa = playerAnchor(_sub);
       const bank = Tracks.banking(G.track, pa.cS, pa.cX, _bank);
       _pipExtra.bankDy = bank ? bank.dy : 0;
@@ -767,6 +766,7 @@ const MirrorPass = (function () {
         frame.mirrorLampCap = _lampCap;   // tsl-lit's per-chunk cap for this pass (0 = uncapped)
         began = g.mirrorBegin(frame, w, h, skip != null);   // the rear view skips the player; broadcast PiP includes its subject
         if (began) {
+          _lastW = w; _lastH = h;   // drawing() is also read by the car LOD pass below
           drawWorldMeshes(frame, night, wet, floodEmit, false);
           drawCars(wet, night, _q.reach, centre, skip);
           g.drawSky(frameSky);   // opaque first, then sky (gfx.js)
@@ -777,7 +777,7 @@ const MirrorPass = (function () {
             _packW = w; _packH = h;
           }
           _run = _q.lite ? 0 : run + 1;
-        }
+        } else if (!_lastW && !_preparation) g.mirrorRect(null);   // no image for this camera yet: hide the stale target and retry next frame
       } finally {
         try { if (began) g.mirrorEnd(); }
         finally {
@@ -850,7 +850,7 @@ const MirrorPass = (function () {
       // Is the rear-view actually drawing this frame? (car-draw.js puts its
       // image on the cockpit housings' glass while it is — gfx.drawMirrorGlass —
       // and a sky-tint fallback when it is not.)
-      drawing: () => _shown && !!_rect && !_dead,
+      drawing: () => _shown && !!_rect && !_dead && _lastW > 0,
       // __apex.mirror(): the setting, what this frame resolved, the backend's own
       // count, and the cockpit glass (car-draw.js glassState: live vs fallback).
       state: () => ({ mode, shown: _shown, collapsed: _collapsed, rect: _rect, cars: _cars, drawn: _drawn, cam: camId(), lite: _q.lite, quality: _q.name,

@@ -17,7 +17,7 @@ import path from "node:path";
 import { ROOT } from "../helpers/root.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import {
-  build, check, plan, pull, hook, resolveInstall, compareVersions, codexManifest, BASE, OVERLAY, REPLACEABLE, MANUAL_ONLY, STAMP,
+  build, check, plan, releaseDrift, pull, hook, resolveInstall, compareVersions, codexManifest, BASE, OVERLAY, REPLACEABLE, MANUAL_ONLY, STAMP,
 } from "../../tools/agent/build-f1-dev-tools.mjs";
 import "../../plugins/f1-dev-tools/variants/codex/tests/agent-setup.test.mjs";
 import "../../plugins/f1-dev-tools/variants/codex/tests/bridge.test.mjs";
@@ -123,7 +123,9 @@ test("--pull finds the newest version folder Codex wrote, by version not by name
 
 test("--pull takes an install's edits back to their sources, with Codex's version bump", () => {
   const root = fakeRepo("pull");
-  const ins = path.join(root, "install/0.3.27");
+  const [major, minor, patch] = JSON.parse(rd(root, OVERLAY, "plugin.json")).version.split(".");
+  const nextVersion = [major, minor, Number(patch) + 1].join(".");
+  const ins = path.join(root, "install", nextVersion);
   build({ root, out: ins });
   const steward = "skills/f1-pr-steward/SKILL.md", shared = "skills/f1-dev-tools/references/workflows.md";
   fs.appendFileSync(path.join(ins, steward), "\nEdited in Codex.\n");
@@ -131,7 +133,7 @@ test("--pull takes an install's edits back to their sources, with Codex's versio
   fs.mkdirSync(path.join(ins, "skills/f1-new"), { recursive: true });
   fs.writeFileSync(path.join(ins, "skills/f1-new/SKILL.md"), "---\nname: f1-new\ndescription: New.\n---\n# New\n");
   const cm = JSON.parse(rd(ins, ".codex-plugin/plugin.json"));
-  fs.writeFileSync(path.join(ins, ".codex-plugin/plugin.json"), JSON.stringify({ ...cm, version: "0.3.27", author: { name: "X", email: "x@example.com" }, keywords: [] }));
+  fs.writeFileSync(path.join(ins, ".codex-plugin/plugin.json"), JSON.stringify({ ...cm, version: nextVersion, author: { name: "X", email: "x@example.com" }, keywords: [] }));
   const dry = pull({ root, from: ins, dryRun: true });
   assert.equal(rd(root, OVERLAY, steward).endsWith("Edited in Codex.\n"), false, "a dry run writes nothing");
   const r = pull({ root, from: ins });
@@ -146,7 +148,7 @@ test("--pull takes an install's edits back to their sources, with Codex's versio
   assert.equal(rd(root, OVERLAY, steward), rd(ins, steward));
   assert.equal(rd(root, BASE, shared), rd(ins, shared));
   const manifest = JSON.parse(rd(root, OVERLAY, "plugin.json"));
-  assert.deepEqual([manifest.version, manifest.author.email, manifest.keywords], ["0.3.27", undefined, undefined]);
+  assert.deepEqual([manifest.version, manifest.author.email, manifest.keywords], [nextVersion, undefined, undefined]);
   assert.deepEqual(pull({ root, from: ins }).writes, [], "a second pull finds nothing new");
 });
 
@@ -227,4 +229,75 @@ test(".codex/hooks.json runs the plugin pull after apply_patch and shell calls",
   const entry = post.find((m) => m.hooks.some((h) => h.command === 'bash "$(git rev-parse --show-toplevel)/.codex/hooks/plugin-pull.sh"'));
   assert.deepEqual([entry?.matcher, new RegExp(entry.matcher).test("apply_patch"), new RegExp(entry.matcher).test("Bash")], ["^(apply_patch|Bash)$", true, true]);
   assert.equal(Boolean(fs.statSync(path.join(ROOT, ".codex/hooks/plugin-pull.sh")).mode & 0o111), true, "the wrapper is executable");
+});
+
+test("Codex project workflows track reviewed upstream skills and resolve from the router", () => {
+  const reviewed = {
+    "check-changes": "258ed10a79fdafca678c4c0ff1923b166bbb499ff6bcb78302cf44bd0de68caf",
+    "runtime-hunt": "1f77979d82f54078a9aa1c28a07cb98c2da79573c69e5059939b3cf6e3f74339",
+    "agent-view": "a466c3c7ed282edddc36fe542d1904a13dfc6fdba2fda4f055b8075f0fb3ab21",
+    "survey-ui-matrix": "72f7820da17de5e363bcb58e85af7ab2df136e09faf9b56e718e7813357a0522",
+    "renderer-debug": "c2df56cd86151691bf680f4bab6f30dc5a9cdd079f85d1d75c1df8f418c9cdc6",
+    "tune-physics": "2fd00a885390b48f0c3762fe634117e8af0aa11d3ba54ed3b0fa542f78283bd6",
+    "ai-racecraft": "4aeb5f165b197b0f8ddf141f9e35792db0a0cdf20e825159789f0a183667689a",
+    "race-incidents-control": "7a21d370ac8bd7ae59a1826cd7e57520a0f71bb57f10c7f57799ee2f1c55bf52",
+    "multiplayer-debug": "000bc623574c5a78dadb44ccf87560c2b48031fb5f69b7fcccadc1f1a91bc04b",
+    "race-weekend": "0baed9887143560ad6996d8732293b4d35f44fbed349763243361044569cbf30",
+    "new-track": "67cceb9d9b8d96ae1497be1303dc66da6c0e4e61161b699fe1bf6b718356128b",
+    "scenery-dress": "914ee0ba58dfc59e1f775df6031b58509bc39c3101eaf25c53b66e5a36830d07",
+    "lighting-tuner": "7dec1074df223a1795b0d2cd94e51bac2b4ddd0ec27bcc55b383fbb9bf9ce015",
+    "career-mode": "6359eded058364c2321529741a26e912a23370ea0570e65dd4b7ded7d5652794",
+    "input-controls": "705ccfbd0220c36ec6adb09f111b5c3c024d26ee5fd3fe14334069675a02f685",
+    "audio-debug": "48be32d755e8a859402aa41a3c5e0e85f3a425711bd39fa5d7812ad7b5f1e4d1",
+    "asset-pack": "72fd3d39d444680d6c0c85d9915644a19cbe2231608feeb38ae9e3a3a31c83e7",
+    "data-hub": "aa086ac2d8522e49544396bb3c648dd074f1b024e457ce77d72543427ab8170c",
+    "ui-menu-a11y": "fa68ebe079121758c0a3c6843fe9830f62638d18a7c471c02701575633009e1d",
+    "pwa-cache-service-worker": "fa4daebc4fcf8312cb04a23a7bd11e14dba444d57f80b8255affd0f48c996109"
+  };
+  const router = fs.readFileSync(path.join(out, "skills/f1-dev-tools/SKILL.md"), "utf8");
+  const routes = new Map();
+  const tools = new Set();
+  for (const row of router.split("\n").filter(line => line.startsWith("| "))) {
+    const link = row.match(/\]\((\.\.\/f1-[\w-]+\/SKILL\.md)\)/);
+    if (link) {
+      const file = path.resolve(out, "skills/f1-dev-tools", link[1]);
+      const body = fs.readFileSync(file, "utf8");
+      const name = body.match(/^name: (.+)$/m)?.[1];
+      routes.set(name, { file, source: body.match(/`(\.claude\/skills\/[\w-]+\/SKILL\.md)`/)?.[1] });
+    }
+    for (const [, tool] of row.matchAll(/`(apex_\w+|f1-animation-cameras)`/g)) tools.add(tool);
+  }
+  const drift = [];
+  for (const [key, digest] of Object.entries(reviewed)) {
+    const source = `.claude/skills/${key}/SKILL.md`;
+    const actual = crypto.createHash("sha256").update(fs.readFileSync(path.join(ROOT, source))).digest("hex");
+    if (digest !== actual) drift.push({ source, actual });
+    const file = path.join(out, `skills/f1-${key}/SKILL.md`);
+    assert.deepEqual(routes.get(`f1-${key}`), { file, source });
+    const skill = fs.readFileSync(file, "utf8");
+    for (const [, file] of skill.matchAll(/node (tools\/[\w./-]+\.[cm]js)/g)) {
+      assert.ok(fs.existsSync(path.join(ROOT, file)), file);
+    }
+  }
+  assert.deepEqual(drift, [], "Review changed project skills against their Codex workflows before refreshing digests");
+  const expected = ["apex_verify", "apex_sim_trace", "apex_ui_mission_plan", "apex_ui_fit",
+    "apex_graph_parity", "apex_frame_report", "f1-animation-cameras"];
+  assert.deepEqual(expected.filter(tool => !tools.has(tool)), [], "Missing workflow routes");
+});
+
+test("release comparison accepts host defaults but reports edits, losses and additions", () => {
+  const installed = path.join(mkTmpDir("f1-saved-"), "package");
+  fs.cpSync(out, installed, { recursive: true });
+  const derived = path.join(installed, ".codex-plugin/plugin.json");
+  const manifest = JSON.parse(fs.readFileSync(derived, "utf8"));
+  fs.writeFileSync(derived, JSON.stringify({ ...manifest, keywords: [] }));
+  assert.deepEqual(releaseDrift(out, installed), []);
+  fs.writeFileSync(derived, JSON.stringify({ ...manifest, keywords: ["changed"] }));
+  fs.unlinkSync(path.join(installed, ".app.json"));
+  fs.appendFileSync(path.join(installed, "skills/f1-data-hub/SKILL.md"), "extra");
+  fs.writeFileSync(path.join(installed, "untracked"), "");
+  assert.deepEqual(releaseDrift(out, installed).sort(), [
+    "changed .codex-plugin/plugin.json", "changed skills/f1-data-hub/SKILL.md",
+    "missing .app.json", "unexpected untracked",
+  ]);
 });

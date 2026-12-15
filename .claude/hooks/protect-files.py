@@ -225,12 +225,16 @@ hatch = os.path.exists(os.path.join(root, ".claude", "allow-protected")) and not
 lifted = []
 
 
-def block(msg):
+def block(msg, hatch_hint=False):
+    """Refuse `msg`. The hatch instruction is only on the guard-file deny: naming it on a generated-file deny
+    tells the session how to lift that rule too."""
     if hatch:
         lifted.append(msg)
         return
-    fail(msg + " If this edit was explicitly assigned, the MAIN session runs: touch "
-         + os.path.join(root, ".claude/allow-protected") + " , retries, and removes it after.")
+    if hatch_hint:
+        fail(msg + " If this edit was explicitly assigned, the MAIN session runs: touch "
+             + os.path.join(root, ".claude/allow-protected") + " , retries, and removes it after.")
+    fail(msg)
 
 
 # Rule 4 (#5849): a MAIN session edits a guard only through the hatch, so an in-place hook or settings edit after a
@@ -238,7 +242,7 @@ def block(msg):
 if not IN_SUBAGENT and GUARD.match(rel) and rel != ".claude/allow-protected":
     block("%s is a guard (a hook, settings, a .claude/allow-* hatch, .githooks, tools/hooks, .mcp.json or a host's hook "
           "config) — a main session edits one only for an assigned change, which ships in a PR with Bryce's own "
-          "config-ok; editing a guard to lift a refusal is the same act as retrying it." % rel)
+          "config-ok; editing a guard to lift a refusal is the same act as retrying it." % rel, hatch_hint=True)
 
 try:
     whole, blocks = generated(root) if APEX_TREE else ({}, {"index.html", "sw.js"})   # the shell's known block files

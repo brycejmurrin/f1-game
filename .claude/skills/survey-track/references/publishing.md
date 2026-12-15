@@ -13,4 +13,4 @@
   a loop of `apex_shot` (a serial loop costs a browser boot per shot).
 - **apex-tools MCP down?** Every `apex_*` route has a CLI under `tools/` (map:
   `docs/AGENT-SURFACE.md`); the surveys `tools/shot/shot-survey.mjs` /
-  `track-session.mjs` are browser (parent only).
+  `node tools/shot/track-session.mjs` are browser (parent only).

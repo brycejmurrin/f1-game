@@ -118,6 +118,7 @@ body:has(> main#overlay[role="region"]) {
   flex: 1 1 5em;
   min-width: 44px;
   text-overflow: ellipsis;
+  font-size: max(16px, 1em); /* iOS anti-zoom floor (#11854 U3) */
 }
 #screen-arranger #screen-arranger-bar :is(button, select) {
   min-width: 44px;
@@ -152,6 +153,10 @@ body:has(> main#overlay[role="region"]) {
   color: var(--text);
   font: inherit;
 }
+/* iOS anti-zoom floor (#11854 U3): only focusable fields zoom, never buttons. The editor is
+   never zoomed or scaled, so 16px is the real size; dividing by --ui-scale (0.7 on touch)
+   made 23px controls and wrapped the compact bar past its 10% budget. */
+#screen-arranger .arrange-tools :is(select, input:not([type="checkbox"])) { font-size: max(16px, 1em); }
 #screen-arranger #arrange-controls > label {
   display: flex;
   align-items: center;

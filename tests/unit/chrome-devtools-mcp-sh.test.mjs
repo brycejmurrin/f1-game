@@ -5,7 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { ROOT } from "../helpers/root.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 
@@ -42,4 +42,85 @@ test("the normal path still removes its temp file", (t) => {
   const { r, left } = runWithStub(t, { failWgpu: false });
   assert.notEqual(r.status, 7, "the flag list was read; the script failed later, at the stubbed launch");
   assert.deepEqual(left, []);
+});
+
+function between(src, start, end) {
+  const i = src.indexOf(start);
+  const j = src.indexOf(end, i + start.length);
+  assert.ok(i >= 0 && j > i, `slice ${start} .. ${end}`);
+  return src.slice(i, j);
+}
+
+test("local_ok reads package.json once and does not execute the bin", () => {
+  const src = fs.readFileSync(SH, "utf8");
+  const localOk = between(src, "local_ok() {", "local_pinned_ok() {");
+  const run = between(src, "run_mcp() {", "cmd_build() {");
+  const times = (text, needle) => text.split(needle).length - 1;
+  assert.equal(times(localOk, "--help"), 0);
+  assert.equal(times(localOk, '-f "$BIN"'), 1);
+  assert.equal(times(src, "APEX_CHROME_WAIT_S:-0"), 1);
+  assert.equal(times(src, "APEX_CHROME_WAIT_S:-10"), 0);
+  assert.equal(times(src, '--browserUrl "$APEX_CDT_BROWSER_URL" --memoryDebugging --no-usage-statistics'), 1);
+  assert.equal(times(src, "MCP_ARGS+=(--no-usage-statistics)"), 1);
+  assert.equal(times(run, "local_pinned_ok"), 1, run);
+
+  const dir = fs.mkdtempSync(path.join(ROOT, "scratch", "cdmcp-ver-"));
+  try {
+    const repo = path.join(dir, "repo");
+    fs.mkdirSync(repo);
+    fs.writeFileSync(path.join(repo, "package.json"), JSON.stringify({ version: "1.11.0" }));
+    const bin = path.join(repo, "bin.js");
+    fs.writeFileSync(bin, "#!/bin/bash\necho executed-bin >&2\nexit 0\n", { mode: 0o755 });
+    const count = path.join(dir, "node-calls");
+    fs.writeFileSync(path.join(dir, "node"), `#!/bin/bash\necho "$#" >> ${JSON.stringify(count)}\nexec ${JSON.stringify(process.execPath)} "$@"\n`, { mode: 0o755 });
+    const fns = between(src, "clone_version() {", "run_mcp() {");
+    const r = spawnSync("bash", ["-c", [
+      "set -euo pipefail",
+      fns,
+      "local_pinned_ok && pinned=yes || pinned=no",
+      'printf "pinned=%s version=%s\\n" "$pinned" "$_CLONE_VERSION"',
+      "local_pinned_ok",
+      "clone_version >/dev/null",
+    ].join("\n")], {
+      encoding: "utf8",
+      env: { ...cleanEnv(), PATH: `${dir}:/usr/bin:/bin`, REPO: repo, BIN: bin, MCP_PIN_VERSION: "1.11.0" },
+    });
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    assert.equal(r.stdout.split("pinned=yes version=1.11.0").length > 1, true, r.stdout);
+    assert.equal(r.stderr.split("executed-bin").length, 1, r.stderr);
+    assert.equal(fs.readFileSync(count, "utf8").trim().split("\n").filter(Boolean).length, 1);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a missing Chromium warns after 0s by default", async () => {
+  const dir = fs.mkdtempSync(path.join(ROOT, "scratch", "cdmcp-wait-"));
+  fs.writeFileSync(path.join(dir, "node"), "#!/bin/bash\nexit 1\n", { mode: 0o755 });
+  const env = cleanEnv({ PATH: `${dir}:/usr/bin:/bin`, APEX_MCP_PREFLIGHT_SECS: "0", APEX_MCP_NPX_TIMEOUT_S: "1" });
+  delete env.APEX_CHROME_WAIT_S;
+  delete env.CHROMIUM_PATH;
+  delete env.CHROME;
+  delete env.PW_CHROMIUM;
+  const child = spawn("bash", [SH, "run"], { cwd: ROOT, env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+  const started = Date.now();
+  let stderr = "";
+  try {
+    const saw = await new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(false), 2500);
+      const take = () => {
+        if (!stderr.includes("No Chromium found after 0s")) return;
+        clearTimeout(timer);
+        resolve(true);
+      };
+      child.stderr.on("data", (d) => { stderr += d; take(); });
+      child.on("exit", () => { clearTimeout(timer); resolve(stderr.includes("No Chromium found after 0s")); });
+    });
+    assert.equal(saw, true, stderr);
+    assert.ok(Date.now() - started < 2500, `warning took ${Date.now() - started} ms`);
+  } finally {
+    const pid = child.pid;
+    if (pid) { try { process.kill(-pid, "SIGTERM"); } catch { try { child.kill("SIGTERM"); } catch { /* already gone */ } } }
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

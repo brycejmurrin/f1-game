@@ -1433,6 +1433,28 @@ test("concurrent Studio saves in separate instances keep exactly six durable pho
   assert.deepEqual([...idb.rows.values()].filter((row) => /^Tab /.test(row.title)).map((row) => row.title).sort(), ["Tab A", "Tab B"]);
   assert.equal(idb.rows.has("old-0"), false); assert.equal(idb.rows.has("old-1"), false);
 });
+test("downloading a photo evicted by another tab refreshes the album without handing off missing bytes", async () => {
+  const db = photoDb(seededPhotos(6)), sent = [];
+  const a = boot({ indexedDB: db, nativeDownload: { viable: () => true, saveBlob: blob => sent.push(blob) } });
+  const b = boot({ indexedDB: db });
+  a.api.open(); await a.api.album();
+  const rows = () => a.dom.byId("ps-library").children;
+  const download = async row => {
+    row.children.find(el => el.textContent === "DOWNLOAD").click();
+    for (let i = 0; i < 8; i++) await turn();
+  };
+  const oldest = rows()[5];
+  assert.equal(oldest.children[1].textContent, "Old 0");
+  b.api.open({ metadata: { title: "New" } }); await b.api.capture(); await b.api.savePhoto();
+  assert.equal(db.rows.has("old-0"), false);
+  await download(oldest);
+  assert.equal(sent.length, 0);
+  assert.equal(a.dom.byId("ps-message").textContent, "This photo is no longer available.");
+  assert.equal(rows()[0].children[1].textContent, "New");
+  assert.equal(rows()[5].children[1].textContent, "Old 1");
+  await download(rows()[5]);
+  assert.equal(await sent[0].text(), "old");
+});
 test("saving repairs a previously oversized library in the same transaction", async () => {
   const idb = photoDb(seededPhotos(9)), b = boot({ indexedDB: idb });
   b.api.open(); await b.api.capture(); await b.api.savePhoto();

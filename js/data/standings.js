@@ -54,16 +54,14 @@ const DataStandings = (function () {
       const h2h = el("div", "dh-h2h-bar");
       const denom = (d1.points + d2.points) || 1;
 
-      const p1Fill = el("div", "dh-h2h-fill");
-      p1Fill.style.width = `${(d1.points / denom) * 100}%`;
-      p1Fill.title = `${d1.code || d1.name}: ${d1.points} pts`;
-
-      const p2Fill = el("div", "dh-h2h-fill dh-h2h-alt");
-      p2Fill.style.width = `${(d2.points / denom) * 100}%`;
-      p2Fill.title = `${d2.code || d2.name}: ${d2.points} pts`;
-
-      h2h.appendChild(p1Fill);
-      h2h.appendChild(p2Fill);
+      function appendDriver(d, cls) {
+        const fill = el("div", cls);
+        fill.style.width = `${(d.points / denom) * 100}%`;
+        fill.title = `${d.code || d.name || "—"}: ${d.points} pts`;
+        h2h.appendChild(fill);
+      }
+      appendDriver(d1, "dh-h2h-fill");
+      appendDriver(d2, "dh-h2h-fill dh-h2h-alt");
 
       const labels = el("div", "dh-h2h-labels");
       labels.appendChild(el("span", null, abbr(d1)));
@@ -83,10 +81,11 @@ const DataStandings = (function () {
         sec.appendChild(emptyMsg("No constructor standings yet."));
         return sec;
       }
-      const teamDrivers = {};
+      const teamDrivers = new Map();
       for (const d of drivers) {
-        if (!teamDrivers[d.team]) teamDrivers[d.team] = [];
-        teamDrivers[d.team].push(d);
+        if (!d.team) continue;
+        if (!teamDrivers.has(d.team)) teamDrivers.set(d.team, []);
+        teamDrivers.get(d.team).push(d);
       }
 
       const leaderPts = cons[0].pos === 1 ? cons[0].points : null;
@@ -106,7 +105,7 @@ const DataStandings = (function () {
         if (gap) mainInfo.appendChild(gap);
         row.appendChild(mainInfo);
 
-        const myDrivers = teamDrivers[s.name] || [];
+        const myDrivers = teamDrivers.get(s.name) || [];
         if (myDrivers.length >= 2 && s.points > 0) {
           myDrivers.sort((a, b) => b.points - a.points);
           row.appendChild(h2hBar(myDrivers[0], myDrivers[1]));

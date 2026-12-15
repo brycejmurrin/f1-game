@@ -165,6 +165,12 @@ body:not(.desktop) #pmsettings-inner:not([data-shape="tall"]) { --compact-at: 62
    value floor (that clips MANUAL / DEFAULT on other pages). */
 :is(#pm-panel-practice, #pm-panel-strategy) .set-row > div,
 #pm-panel-driving .set-row > div { flex-wrap: wrap; }
+/* The tyre picker wraps its last arrow onto a line of its own on a 393px
+   phone. Let the value shrink between arrows when the sheet has room
+   for all three. Very high zoom still uses the wrapping fallback. */
+@container sheet (min-width: 26rem) {
+  #pm-panel-strategy #pm-pit-choice > div { flex-wrap: nowrap; }
+}
 :is(#pm-panel-practice, #pm-panel-strategy, #pm-panel-review, #pm-panel-progress, #pm-panel-credits) details > :not(summary),
 #pm-panel-driving details > :not(summary) { margin-block: calc(var(--gap) * 0.5); }
 :is(#pm-panel-review, #pm-panel-progress) :is(#pm-incident-log, #pm-ai-decisions, #pm-badges-list),
@@ -193,6 +199,14 @@ body:not(.desktop) #pmsettings-inner:not([data-shape="tall"]) { --compact-at: 62
 }
 /* Each item one hit box tall, or a one-line item's link sits under the NEXT link's padding (layout-audit blocked it). */
 #pm-panel-credits li { min-height: var(--tap-floor44); }
+/* Live data has a single link per row. Give it the same target as the
+   section heading on roomy desktops without widening inline licence links. */
+@media (pointer: fine) and (min-height: 700px) {
+  #pmsettings-inner[data-density="normal"] #credits-data a {
+    display: inline-flex; min-height: var(--tap); max-width: 100%;
+    box-sizing: border-box; align-items: center;
+  }
+}
 
 /* UI Fit r6: Settings ACCESSIBILITY — last colourblind help sat under BACK
    at 844×390 (survey rank 8). The region stays overflow:visible (no second
@@ -418,6 +432,23 @@ body:not(.desktop) #pmsettings-inner:not([data-shape="tall"]) { --compact-at: 62
 }
 #pmsettings-inner #pm-settings-index > button:focus-visible {
   border-color: var(--text);
+}
+/* Tall monitors have room to read two doors per row. Reuse the wrapping
+   index so a category's last unpaired door fills the row, even in search. */
+@media (orientation: portrait) and (min-height: 90rem) {
+  @container sheet (min-width: 52rem) {
+    body.desktop #pm-settings-index {
+      display: flex;
+      gap: var(--gap);
+      --balance-basis: calc(50% - var(--gap) * 0.5);
+    }
+    body.desktop #pmsettings-inner #pm-settings-index > button {
+      height: auto;
+      padding-block: var(--gap);
+    }
+    body.desktop #pm-settings-index > button:where(:not(#pm-claude-link)) { font-size: var(--fs-6); }
+    body.desktop #pm-settings-index > button:where(:not(#pm-claude-link)) > small { font-size: var(--fs-3); }
+  }
 }
 @media (min-width: 1680px) {
   #pmsettings { --sheet-w: min(var(--menu-fit-sheet, 1180px), 100%); }

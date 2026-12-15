@@ -50,7 +50,7 @@
  * `owner: landing …`) with that session as owner: it ended at land (steward §Land 4). The orchestrator, its block chain
  * and the sentinel are never listed. archive_session is still the orchestrator's act, one per row.
  *
- * Exits: 0 written (no state.json only warns: its sections are blank).
+ * Exits: 0 written (no state.json or pr-board.json only warns, before any GET: their sections are blank).
  */
 import { ghExec } from "../lib/gh-cli.mjs";
 import { strictFlags } from "../lib/cli-args.mjs";
@@ -693,21 +693,24 @@ const USAGE = "usage: node tools/ci/status-board.mjs [--dir scratch/orch] [--out
   + "  --since <file>  print only rows (PRs, batches, sessions) whose state changed since the snapshot in <file>, plus the admit line;\n"
   + "                  then rewrite <file> with this run's snapshot (a missing file counts every row as new)";
 
-export function main(argv, { gh, now, log = console.log } = {}) {
+export function main(argv, { gh, now, log = console.log, warn = console.error } = {}) {
   const { flag: flags } = strictFlags(argv, ["--dir", "--out", "--since"], USAGE, { exit: (c) => { throw Object.assign(new Error("exit"), { exitCode: c }); } });
   const dir = flags("--dir") || path.join("scratch", "orch");
   const out = flags("--out") || path.join(dir, "status", "board.html");
   const since = flags("--since");
   // No state.json degrades (surface audit S17): the page builds without Needs, lineage and quota, and says so.
-  if (!fs.existsSync(path.join(dir, "state.json"))) console.error(`status-board: warning: no ${path.join(dir, "state.json")} (the orchestrator's state file; node tools/ci/orch-restore.mjs writes it): Needs, lineage and quota are blank`);
+  if (!fs.existsSync(path.join(dir, "state.json"))) warn(`status-board: warning: no ${path.join(dir, "state.json")} (the orchestrator's state file; node tools/ci/orch-restore.mjs writes it): Needs, lineage and quota are blank`);
+  // Before collect(), whose GitHub GETs can outlast a 2-minute foreground call (skill-audit 2026-12-14): without the
+  // board, admitOf() counts 0 landing and 0 active drafts, so `admit` reads an empty pipe that may be full.
+  if (!fs.existsSync(path.join(dir, "pr-board.json"))) warn(`status-board: warning: no ${path.join(dir, "pr-board.json")} (node tools/ci/orch-restore.mjs, or node tools/ci/pr-board.mjs --json > it, writes it): no open PRs, and admit counts 0 landing and 0 active drafts`);
   const model = collect(dir, { ...(gh ? { gh } : {}), ...(now != null ? { now } : {}) });
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.writeFileSync(out, renderBoard(model));
   const pw = playbookWarning(model.state.playbook);
-  if (pw) console.error(`status-board: warning: ${pw}`);
+  if (pw) warn(`status-board: warning: ${pw}`);
   const qw = quarantineExpiryWarning(model.quarantine, model.now);
-  if (qw) console.error(`status-board: warning: ${qw}`);
-  if ((model.inputs || []).some((x) => x.error || !x.at)) console.error(`status-board: warning: ${inputsLine(model.inputs, model.now)}`);
+  if (qw) warn(`status-board: warning: ${qw}`);
+  if ((model.inputs || []).some((x) => x.error || !x.at)) warn(`status-board: warning: ${inputsLine(model.inputs, model.now)}`);
   const adm = admitOf(model);
   const admitLine = `admit ${adm.admit} (${adm.rate} merges/h over 6 h, ${adm.landQ} landing, ${adm.activeDrafts} active drafts)`;
   if (since) {

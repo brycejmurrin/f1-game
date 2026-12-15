@@ -116,6 +116,20 @@ test("TrackSpace.wrapS matches the play copies on a real lap; disagreements are 
   assert.equal(Object.is(TrackSpace.wrapS(lap, s), flyby(lap, s)), false);
 });
 
+test("wrapS preserves signed zero, seam rounding and input coercion", () => {
+  const { wrapS } = loadTrackSpace();
+  const lap = { total: 5793.25 };
+  for (const [s, expected] of [
+    [-0, -0], [-lap.total, -0], [lap.total, 0], [-1e-14, 0], [Number.MIN_VALUE, Number.MIN_VALUE],
+    [NaN, NaN], [Infinity, NaN], [-Infinity, NaN], ["14.5", 14.5], [null, 0], [true, 1],
+  ]) assert.strictEqual(wrapS(lap, s), expected, shown(s));
+  assert.strictEqual(wrapS({ total: 0 }, 1.125), 0.125);
+  let reads = 0;
+  const length = { valueOf() { reads++; return 8; } };
+  assert.strictEqual(wrapS({ total: length }, 9), 1);
+  assert.equal(reads, 1);
+});
+
 test("line.js length-form wrapS matches TrackSpace.wrapS on built laps; s===L and negatives", () => {
   const TrackSpace = loadTrackSpace();
   for (const L of [5793.25, 1000]) {

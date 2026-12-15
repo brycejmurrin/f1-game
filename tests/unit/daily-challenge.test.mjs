@@ -415,6 +415,24 @@ test("a lap on an OLDER day's plan never resets or rewinds the streak", () => {
   assert.equal(d.data().days["2026-10-04"].best, 69, "the older day's lap still counts for that day");
 });
 
+test("yesterday's first lap in another tab can join two streaks without moving the last day", () => {
+  const { D, d, G, ctx } = load();
+  const other = D.create(G, { ttDistance: 4 }), counts = [];
+  ctx.Badges = { onStreak: n => counts.push(n) };
+  for (let i = 1; i <= 5; i++) { d.open("2026-09-0" + i); d.record(80); }
+  other.open("2026-09-06");
+  d.open("2026-09-07"); d.record(80);
+  assert.equal(d.data().streak.count, 1);
+  other.record(79);
+  assert.deepEqual(host(d.data().streak), { last: "2026-09-07", count: 7 });
+  assert.equal(counts.at(-1), 7);
+  assert.equal(d.shareResult().streak, 7);
+  other.record(78);
+  assert.equal(d.data().streak.count, 7);
+  d.open("2026-09-08"); d.record(80);
+  assert.equal(d.data().streak.count, 8);
+});
+
 test("share card and share text report the same streak before today's lap is recorded", () => {
   const { d, ctx } = load();
   let cardStreak;
@@ -478,6 +496,24 @@ test("a damaged save normalises instead of throwing", () => {
   assert.deepEqual(host(d.data()), { days: {}, streak: { count: 0, last: null } });
   stored.set("daily.v1", "[]");
   assert.deepEqual(host(d.data().streak), { count: 0, last: null });
+});
+
+test("an invalid saved best cannot block the next valid lap or appear in a shared result", () => {
+  for (const [variant, key] of [[undefined, "daily.v1"], ["evening", "evening.v1"], ["weekly", "weekly.v1"]]) {
+    const { d, G, stored } = load();
+    const { day } = d.select("2026-12-28", "open", variant);
+    for (const best of [0, -1, "72"]) {
+      stored.set(key, JSON.stringify({ days: { [day]: { best, laps: 3, classes: { open: { best, laps: 1 } } } } }));
+      G.records = { key: () => "open" };
+      assert.equal(d.shareResult().best, undefined);
+      assert.ok(d.shareText().includes("NO LAP"));
+      const row = d.record(82.345, "open");
+      assert.equal(row.best, 82.345);
+      assert.equal(row.laps, 4);
+      assert.deepEqual(host(row.classes.open), { best: 82.345, laps: 2 });
+      assert.equal(d.shareResult().best, 82.345);
+    }
+  }
 });
 
 test("Daily, Evening and Weekly recover lap rows and compare the raw time before rounding", () => {

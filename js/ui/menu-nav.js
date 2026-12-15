@@ -214,18 +214,22 @@ window.MenuNav = (function () {
   // display:none / visibility:hidden ancestors); the closest() walk is the
   // same answer where the API is missing.
   function items(layer) {
-    const out = [];
     const companion = photoCompanion(layer);
     const own = layer.querySelectorAll(FOCUSABLE);
     const paired = companion?.querySelectorAll(FOCUSABLE);
     const candidates = !paired ? own : layer.id === "photo-controls" ? [...paired, ...own] : [...own, ...paired];
+    return focusTargets(candidates, false);
+  }
+
+  function focusTargets(candidates, allowOffscreen) {
+    const out = [];
     for (const el of candidates) {
       if (el.disabled || el.getAttribute("aria-hidden") === "true") continue;
       if (el.id === "pc-up" || el.id === "pc-down") continue; // pointer holds; keyboard and pads have altitude controls
       if (el.closest?.("[inert]")) continue;
       // A roving listbox is one spatial stop, at its selected option.
       if (ownedListboxOption(el) && el.tabIndex < 0) continue;
-      if (!shown(el)) continue;
+      if (!(allowOffscreen && el.checkVisibility) && !shown(el)) continue;
       if (el.checkVisibility) {
         if (!el.checkVisibility({ visibilityProperty: true, checkVisibilityCSS: true })) continue;
       } else {
@@ -628,18 +632,7 @@ window.MenuNav = (function () {
         // still rejects display:none/visibility:hidden but sees through
         // skipping, and focusItem renders the target: focus makes an element
         // relevant per css-contain-2.
-        let scope = list;
-        if (region) {
-          scope = [];
-          for (const el of region.querySelectorAll(FOCUSABLE)) {
-            if (el.disabled || el.getAttribute("aria-hidden") === "true") continue;
-            if (ownedListboxOption(el) && el.tabIndex < 0) continue;
-            if (el.checkVisibility) {
-              if (!el.checkVisibility({ visibilityProperty: true, checkVisibilityCSS: true })) continue;
-            } else if (!shown(el)) continue;
-            scope.push(el);
-          }
-        }
+        const scope = region ? focusTargets(region.querySelectorAll(FOCUSABLE), true) : list;
         if (!scope.length) return;
         focusItem(key === "Home" ? scope[0] : scope[scope.length - 1], layer);
         e.preventDefault();

@@ -468,7 +468,9 @@ function buildResults(order, race) {
     // finished race's built track reachable after the next circuit was built (race-cycle-memory.spec.js).
     const raceCard = ShareCardData.fromRace(order, { dnfOf, points: table, title: sprint ? "SPRINT RESULT" : G.seasonMode ? "ROUND " + season.round + " RESULT" : "RACE RESULT",
       trackId: track.def.id, trackName: track.def.name, color: (c) => seatColor(G, c), fastestLap: !sprint && G.seasonMode && season ? season.lastFl : null });
-    raceChips.append(els.resultsTable, "res-race-card", () => raceCard, "race-" + raceCard.trackId);
+    // Keep sharing above the podium on short screens, with the table as fallback when there is no story.
+    const shareHost = els.resultsTable.querySelector('[data-results-part="head"]') || els.resultsTable;
+    raceChips.append(shareHost, "res-race-card", () => raceCard, "race-" + raceCard.trackId);
   }
   const playerPlace = order.findIndex((c) => c.isPlayer);
   if (playerPlace >= 0 && !watched) {
@@ -706,9 +708,11 @@ function buildTTResults() {
   }
 
   const guestGhost = GhostShare.hasGuest();
+  let cardRival = null;
   if (guestGhost) {
     const guest = GhostShare.guest();
     const matches = G.records.matchesContext?.(guest.context);
+    if (matches !== false) cardRival = guest.ghost;
     const note = document.createElement("p");
     note.className = "res-row";
     note.textContent = GhostShare.contextNotice(matches ? G.records.key() : guest.context, G.records.key());
@@ -816,8 +820,8 @@ function buildTTResults() {
     const trackId = track.def.id, trackName = track.def.name;   // strings: the chip must not hold G.track
     const ghostChips = dep.ShareCardChips; if (ghostChips) ghostChips.append(els.resultsTable, "res-ghost-card", () => {
       const shareLap = dep.ShareCode; const lap = shareLap ? shareLap.encode("lap", { track: trackId, day: shareOpts.day, time: shareGhost.time }) : {};
-      return ShareCardData.fromGhost(shareGhost, guestGhost ? GhostShare.guest().ghost : null, { trackId,
-        trackName, day: shareOpts.day, link: lap.ok ? lap.url : null, rivalName: guestGhost ? tr("results.rival", null, "RIVAL") : "" });
+      return ShareCardData.fromGhost(shareGhost, cardRival, { trackId,
+        trackName, day: shareOpts.day, link: lap.ok ? lap.url : null, rivalName: cardRival ? tr("results.rival", null, "RIVAL") : "" });
     }, "lap-" + trackId);
     const encoded = GhostShare.encode(shareGhost, shareOpts);
     let fallbackBox = null;   // ONE box per sheet: each refused tap reuses it (it stacked a duplicate id)
@@ -911,18 +915,17 @@ function buildTTResults() {
 
 function buildStandings() {
   const season = G.season;
-  const cars = G.cars;
   const body = G.$("standings-body");
   body.textContent = "";
-  // A ONE-OFF RACE HAS NO CHAMPIONSHIP. The pause menu still offers STANDINGS,
-  // and an empty body (a title, a CLOSE button, nothing between) reads as a
-  // broken screen rather than as "there is nothing to stand on". `.dh-empty` is the house empty state (css/data.css)
-  // so this costs no new class.
-  if (!season) {
+  function emptyStandings(message) {
+    G.$("standings-title").textContent = tr("results.championshipStandings", null, "CHAMPIONSHIP STANDINGS");
     const note = document.createElement("div");
-    note.className = "dh-empty";
-    note.textContent = tr("results.noChampionship", null, "No championship is running — standings appear in a Season or a Career.");
+    note.setAttribute("data-results-part", "empty");
+    note.textContent = message;
     body.appendChild(note);
+  }
+  if (!season) {
+    emptyStandings(tr("results.noChampionship", null, "No championship is running — standings appear in a Season or a Career."));
     return;
   }
   const round = season.round;
@@ -931,11 +934,18 @@ function buildStandings() {
   // sprint points. Say which half of the weekend the table is standing on.
   const midWeekend = SeasonCal.midWeekend(season);
   const rounds = SeasonCal.rounds(season);
+  // Until the first scoring session there are no rankings to share.
+  if (round === 0 && !midWeekend && !Object.keys(season.pts).length && !Object.keys(season.teamPts || {}).length) {
+    emptyStandings(tr("results.awaitingStandings", null, "Standings will appear after the first sprint or Grand Prix."));
+    appendRoundInfo(body, round, rounds, midWeekend);
+    return;
+  }
   G.$("standings-title").textContent = round >= rounds
     ? tr("results.finalChampionship", null, "FINAL CHAMPIONSHIP")
     : midWeekend ? tr("results.championshipSprint", { round: trN(round + 1), rounds: trN(rounds) }, "CHAMPIONSHIP — AFTER THE SPRINT, ROUND {round} / {rounds}")
     : tr("results.championshipRound", { round: trN(round), rounds: trN(rounds) }, "CHAMPIONSHIP — AFTER ROUND {round} / {rounds}");
 
+  const cars = G.cars;
   // Driver standings — all cars sorted by pts
   const drHead = document.createElement("div");
   drHead.className = "sel-label";
@@ -958,7 +968,10 @@ function buildStandings() {
     () => ShareCardData.fromSeason(cardRows, { round, rounds }), "standings-round-" + round);
 
   appendConstructorStandings(G, body, season);
+  appendRoundInfo(body, round, rounds, midWeekend);
+}
 
+function appendRoundInfo(body, round, rounds, midWeekend) {
   // Next round info
   if (round < rounds) {
     const nextTrack = SeasonCal.track(round);

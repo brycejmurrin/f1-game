@@ -60,7 +60,7 @@ its own copy of camera coordinates.
 |---|---|---|
 | where does ink land on the flank? | `spine-station.mjs --team=X --occlude` | 0.2–1 s |
 | flat art / PNG of the mark | `spine-station.mjs --png=…` | 0.3 s |
-| wall crest / fin badge / wrap bull **in the room** | `garage-angles.mjs` | ~25 s boot + ~24 s per shot (~12 s with `--fast`) |
+| wall crest / fin badge / wrap bull **in the room** | `node tools/shot/garage-angles.mjs` | ~25 s boot + ~24 s per shot (~12 s with `--fast`) |
 | car-only, no garage shell | `render-car.mjs --preset=spine` | ~15 s boot + ~3 s per angle |
 
 **One Chromium** for the whole matrix: teams × designs × cameras × viewports

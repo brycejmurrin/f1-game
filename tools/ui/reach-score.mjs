@@ -14,7 +14,7 @@
 //   node tools/ui/reach-score.mjs --in X --primary settings=#pm-done        # per-run primary override
 //
 // Output (default artifacts/ui-reach/): reach.json, reach.md (one row per screen×viewport) and, with --svg,
-// svg/<screen>__<viewport>.svg overlaying ZONES on the control rects (for the design gallery).
+// svg/<screen>__<viewport>.svg overlaying ZONES on the control rects (light rows append ~light to the viewport).
 //
 // THE MODEL (ZONES below; fractions of the viewport, so it holds at any landscape phone size).
 // A landscape phone held in two hands is gripped at the short edges; each thumb pivots from a bottom side corner.
@@ -50,6 +50,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../lib/is-main.mjs";
 import { escapeHtml } from "../lib/screenshot-gallery.cjs";
+import { themeTag } from "./theme-axis.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export const DEFAULT_OUT = "artifacts/ui-reach";
@@ -244,7 +245,8 @@ export function loadInput(inPath) {
   if (Array.isArray(cells)) {
     return cells.filter((r) => r.dom && !r.skipped && fs.existsSync(path.join(dir, r.dom)))
       .map((r) => fromDomDump(readJson(path.join(dir, r.dom)),
-        { screen: r.screen, viewport: r.viewport, tapFloor: r.tapFloor, smallTaps: r.smallTaps ? r.smallTaps.length : null }));
+        { screen: r.screen, viewport: r.viewport && r.viewport + themeTag(r.theme),
+          tapFloor: r.tapFloor, smallTaps: r.smallTaps ? r.smallTaps.length : null }));
   }
   if (Array.isArray(data.controls)) return [fromInspection(data)];
   if (Array.isArray(data.records)) {
@@ -319,7 +321,7 @@ const HELP = `reach-score — offline two-thumb reach + dead-space score per men
   --out DIR          output dir (default ${DEFAULT_OUT}): reach.json, reach.md [, svg/]
   --viewport WxH     zone viewport when the input has none, and the size rows are compared to (default 844x390)
   --primary S=SEL    override the primary control for screen S (repeatable)
-  --svg              also write svg/<screen>__<viewport>.svg zone overlays
+  --svg              also write svg/<screen>__<viewport>.svg zone overlays (~light suffix on light viewports)
   --json             print reach.json to stdout
   --help
 
@@ -338,7 +340,7 @@ export function run(argv, log = console.log) {
   fs.writeFileSync(path.join(out, "reach.md"), renderMarkdown(results, o.viewport));
   if (o.svg) {
     fs.mkdirSync(path.join(out, "svg"), { recursive: true });
-    for (const r of results) fs.writeFileSync(path.join(out, "svg", `${r.screen.replace(/[^\w.-]/g, "_")}__${r.viewport.replace(/[^\w.@-]/g, "_")}.svg`), renderSvg(r));
+    for (const r of results) fs.writeFileSync(path.join(out, "svg", `${r.screen.replace(/[^\w.-]/g, "_")}__${r.viewport.replace(/[^\w.@~-]/g, "_")}.svg`), renderSvg(r));
   }
   if (o.json) log(JSON.stringify(report));
   else log(`${results.length} screens scored, ${results.filter((r) => r.verdict !== "good").length} not good, ` +

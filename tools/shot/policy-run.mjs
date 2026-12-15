@@ -14,7 +14,9 @@
 //   node tools/shot/policy-run.mjs monza --frac 0.97 --speed 30 --json
 //
 // Sectors and lap times fill only once lap >= 1 (start near 0.97 and cross the line); a track-limit cut deletes that
-// lap's time. `seconds` is SIM time, stepped 6 ticks of 1/60 s per decision.
+// lap's time. `seconds` caps SIM time, stepped 6 ticks of 1/60 s per decision; left unset with `--laps` > 0 it scales
+// with lap length (defaultSeconds), because a flat 180 s cut the cap-33 Monza lap (~193 s) short. The JSON carries
+// `sectors` = sectorState() (`last`/`bests`/`fieldBest` per S1-S3) so a sector-time request needs no hand loop.
 
 import path from "node:path";
 import { createRequire } from "node:module";
@@ -23,10 +25,11 @@ import { fileURLToPath } from "node:url";
 const HELP = `policy-run — CAP starter policy driven until terminal() / laps / time (Node VM)
 
   node tools/shot/policy-run.mjs <track> [--seed 1] [--cap 33] [--frac 0.97] [--speed 30]
-                                 [--seconds 180] [--laps 1] [--every 6] [--json]
+                                 [--seconds N] [--laps 1] [--every 6] [--json]
 
   --cap      flat speed governor in m/s (33 = 119 kph, tuned on Monza)
   --laps     stop after this many completed laps (0 = run until --seconds or terminal)
+  --seconds  sim-time cap (default with --laps > 0: (laps + 0.25) laps at 15 m/s, at least 180; else 180)
   --every    ticks per decision (1/60 s each)
 
 Owned by agent-view.`;
@@ -66,6 +69,13 @@ export function createTally() {
   };
 }
 
+/** Default sim-time cap: 180 s, or with `laps` > 0 enough for (laps + 0.25) laps at a 15 m/s average (Monza cap-33
+ *  laps average ~30 m/s), so the run-in from frac 0.97 plus the requested laps fit while a stuck car still ends. */
+export function defaultSeconds(lengthM, laps) {
+  if (!(laps > 0) || !(lengthM > 0)) return 180;
+  return Math.max(180, Math.ceil(((laps + 0.25) * lengthM) / 15));
+}
+
 function num(argv, name, dflt) {
   const i = argv.indexOf(`--${name}`);
   const v = i >= 0 ? Number(argv[i + 1]) : NaN;
@@ -76,7 +86,7 @@ async function main(argv) {
   if (!argv.length || argv.includes("--help") || argv.includes("-h")) { console.log(HELP); return; }
   const track = argv[0];
   const seed = num(argv, "seed", 1), cap = num(argv, "cap", 33), frac = num(argv, "frac", 0.97);
-  const speed = num(argv, "speed", 30), seconds = num(argv, "seconds", 180), laps = num(argv, "laps", 1);
+  const speed = num(argv, "speed", 30), laps = num(argv, "laps", 1);
   const every = Math.max(1, Math.round(num(argv, "every", 6)));
   const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
   const { createGame } = createRequire(import.meta.url)(path.join(ROOT, "tools/lib/game-vm.cjs"));
@@ -84,6 +94,8 @@ async function main(argv) {
   try {
     const a = g.apex;
     a.headless(true);
+    const info = a.info();
+    const seconds = num(argv, "seconds", defaultSeconds(info && info.total, laps));
     a.reset(frac, speed, 0);
     const dt = 1 / 60, tally = createTally();
     let simS = 0, term = { done: false };
@@ -98,12 +110,14 @@ async function main(argv) {
       if (term.done) break;
     }
     const hist = typeof a.lapHistory === "function" ? a.lapHistory() : null;
-    const out = { track, seed, cap, frac, speed, simS: +simS.toFixed(1), terminal: term, ...tally.report(), best: hist ? hist.best : null };
+    const out = { track, seed, cap, frac, speed, seconds, simS: +simS.toFixed(1), terminal: term, ...tally.report(),
+      best: hist ? hist.best : null, sectors: a.sectorState() };
     if (argv.includes("--json")) { console.log(JSON.stringify(out, null, 2)); return; }
-    console.log(`${track} seed ${seed} cap ${cap} m/s from frac ${frac}: ${out.simS} s sim, laps ${out.lapsDone}, ` +
+    console.log(`${track} seed ${seed} cap ${cap} m/s from frac ${frac}: ${out.simS}/${seconds} s sim, laps ${out.lapsDone}, ` +
       `terminal ${term.done ? term.reason : "none"}`);
     console.log(`  off-track entries ${out.offTrackEntries} (${out.offTrackS} s), top ${out.topKph} kph, cuts ${out.cuts}` +
       `${out.firstOff ? `, first off at s=${out.firstOff.s} m` : ""}, best ${out.best == null ? "none" : out.best}`);
+    if (out.sectors) console.log(`  sectors last ${JSON.stringify(out.sectors.last)} bests ${JSON.stringify(out.sectors.bests)}`);
   } finally { g.close(); }
 }
 

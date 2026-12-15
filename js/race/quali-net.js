@@ -271,7 +271,7 @@ const QualiNet = (function () {
 
     return {
       onPeerQuali, onPeerQualiLive, openQualiForNet, refreshQualiGate,
-      reportLive, reportQuali, driven, waiting, canForce, arm, clearPeers, resetSoft,
+      reportLive, reportQuali, driven, waiting, provisional: rawWaiting, canForce, arm, clearPeers, resetSoft,
       hasArmed, takeGoCallback, resetOnQuitWithCancel, resetOnBackWithAbort,
       markDone, timedOut, canLeave, WAIT_MS,
     };

@@ -45,9 +45,9 @@ export function diffAudits(before, after) {
   let compared = 0;
   for (const [cell, ar] of a) {
     const br = b.get(cell);
-    if (ar.skipped || (br && br.skipped)) { skipped.push(cell); continue; }
     // rootPresent:false = the screen's root was missing/hidden, so nothing was measured: never clean (#8142).
     if (ar.rootPresent === false) { absent.push(cell); continue; }
+    if (ar.skipped || br?.skipped || br?.rootPresent === false) { skipped.push(cell); continue; }
     const af = rowFindings(ar);
     const bf = br ? rowFindings(br) : new Set();
     compared++;

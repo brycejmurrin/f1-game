@@ -275,6 +275,27 @@ test("a refused save (invalid) is not inherited by a no-op APPLY as STORAGE IS F
   assert.equal(result.durable, true, "nothing was written, so nothing is session-only");
 });
 
+test("#11945 A2: a refused season write (ok:false) leaves the rules and season unchanged; quota still adopts", () => {
+  const { S, store } = load();
+  S.engage("season");
+  const season = S.restart();
+  const before = JSON.stringify(S.config());
+  const write = store.write;
+  store.write = () => ({ ok: false, durable: false, reason: "invalid" });
+  const next = { ...S.config(), sprint: !S.config().sprint };
+  const refused = S.applyConfig(next);
+  assert.equal(refused.ok, false);
+  assert.equal(refused.reason, "invalid");
+  assert.equal(refused.season, null, "no season is handed back to adopt");
+  assert.equal(JSON.stringify(S.config()), before, "the config is unchanged");
+  store.write = (key, value) => { write(key, value); return { ok: true, durable: false, reason: "QuotaExceededError" }; };
+  const quota = S.applyConfig(next);
+  assert.notEqual(quota.season, null, "a quota failure still adopts the new season");
+  assert.notEqual(quota.season, season);
+  assert.equal(quota.durable, false);
+  assert.equal(S.config().sprint, next.sprint, "the quota case adopts the new rules");
+});
+
 test("unchanged setup preserves round and sprint progress, and session-only save status", () => {
   for (const progress of [{ round: 2 }, { round: 0, stage: "race" }]) {
     const { S, writes, store } = load({ seasonCfg: { sprint: true } });

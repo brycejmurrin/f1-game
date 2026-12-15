@@ -26,7 +26,7 @@
 //   node tools/ci/cursor-agents.mjs launch (--prompt "…" | --prompt-file F) [--model composer-2.5] [--repo URL]
 //        [--ref BRANCH | --pr PR_URL] [--name N] [--mode agent|plan] [--create-pr] [--on-branch] [--allow-twin]
 //        [--mcp-file F] [--subagent-file F] [--env NAME]... [--env-file F] [--dry-run] [--wait [--timeout S]]
-//   node tools/ci/cursor-agents.mjs followup <id> (--text "…" | --text-file F) [--mode agent|plan] [--mcp-file F]
+//   node tools/ci/cursor-agents.mjs followup <id> (--text "…" | --text-file F) [--mode agent|plan] [--mcp-file F] [--delivery steer]
 //   node tools/ci/cursor-agents.mjs cancel <id> [--run <runId>]
 //   node tools/ci/cursor-agents.mjs archive <id>
 //   node tools/ci/cursor-agents.mjs delete <id>        (irreversible; archive is the reversible one)
@@ -410,6 +410,12 @@ function needMode(mode) {
   return mode;
 }
 
+function needDelivery(delivery) {
+  if (delivery === undefined) return undefined;
+  if (delivery !== "steer") throw new Error(`--delivery must be steer, got ${delivery}`);
+  return delivery;
+}
+
 // ---- launch-time options: inline MCP servers, custom subagents, session env vars -------------------------------
 // Shapes from the OpenAPI spec (CreateAgentRequest, McpServer, CustomSubagent). Secrets never live in a file or a
 // printed line: MCP values may be `${NAME}` placeholders filled from OUR environment, `--env NAME` reads the value from
@@ -684,20 +690,31 @@ export async function launchAgent(opts, { file = allowFile() } = {}) {
   return [`LAUNCH ${id} run=${d.run?.id || "-"} model=${meta.model} repo=${meta.repo.split("/").pop()} pr=${body.autoCreatePR ? "auto" : "off"}${hasEnv || body.mcpServers || body.customSubagents ? ` ${extras}` : ""}`];
 }
 
-export async function followUp(id, text, mode, { file = allowFile(), mcpServers } = {}) {
+export async function followUp(id, text, mode, { file = allowFile(), mcpServers, delivery } = {}) {
   assertAllowed(id, file);
   needText(text, "text");
-  const body = { prompt: { text } };
-  if (needMode(mode)) body.mode = mode;
-  if (mcpServers?.length) body.mcpServers = mcpServers; // replaces the create-time inline servers for this run only (spec)
+  const steer = needDelivery(delivery) === "steer";
+  if (steer) {
+    if (mode !== undefined) throw new Error('"mode" is not allowed with delivery "steer"');
+    if (mcpServers?.length) throw new Error('"mcpServers" is not allowed with delivery "steer"');
+  }
+  const body = steer ? { prompt: { text }, delivery: "steer" } : { prompt: { text } };
+  if (!steer && needMode(mode)) body.mode = mode;
+  if (!steer && mcpServers?.length) body.mcpServers = mcpServers; // replaces the create-time inline servers for this run only (spec)
   const r = await api(`/v1/agents/${id}/runs`, { method: "POST", body });
   if (r.status === 409) {
     const e = await apiError(r);
-    if (e.code === "agent_busy") return [`BUSY ${id} a run is already active; retry when status is IDLE`];
+    if (e.code === "agent_busy") {
+      return [`BUSY ${id} a run is already active; retry when status is IDLE or use followup --delivery steer`];
+    }
     throw fail(e, "followup");
   }
   if (!r.ok) throw fail(await apiError(r), "followup");
   const d = await r.json();
+  if (steer) {
+    const runPart = d.runId ? ` run=${d.runId}` : "";
+    return [`STEER ${id} delivery=${d.delivery || "-"}${runPart} HTTP ${r.status}`];
+  }
   return [`FOLLOWUP ${id} run=${d.run?.id || "-"} HTTP ${r.status}${envNamesNote(null, body.mcpServers)}`];
 }
 
@@ -1052,7 +1069,12 @@ async function main() {
   } else if (cmd === "usage") {
     emit(await agentUsage(rest[0]));
   } else if (cmd === "followup") {
-    emit(await followUp(rest[0], textArg(rest, "--text"), flag(rest, "--mode"), { mcpServers: flag(rest, "--mcp-file") ? parseMcpServers(readJson(flag(rest, "--mcp-file"), "mcp")) : undefined }));
+    emit(
+      await followUp(rest[0], textArg(rest, "--text"), flag(rest, "--mode"), {
+        delivery: needDelivery(flag(rest, "--delivery")),
+        mcpServers: flag(rest, "--mcp-file") ? parseMcpServers(readJson(flag(rest, "--mcp-file"), "mcp")) : undefined,
+      }),
+    );
   } else if (cmd === "cancel") {
     emit(await cancelRun(rest[0], flag(rest, "--run")));
   } else if (cmd === "archive") {
@@ -1062,7 +1084,7 @@ async function main() {
   } else if (cmd === "allowed") {
     for (const [id, m] of Object.entries(readAllow())) console.log(`ALLOWED ${id} ${m.launchedAt} ${m.model} "${(m.name || "").slice(0, 40)}"`);
   } else {
-    console.log("usage: cursor-agents.mjs list [--pr U] [--include-archived]|status <id>|wait <id>|artifacts <id>|artifact <id> <path>|usage <id>|dump [<id>...]|digest [--dir D]|launch …|followup <id> …|cancel <id>|archive <id>|delete <id>|allowed");
+    console.log("usage: cursor-agents.mjs list [--pr U] [--include-archived]|status <id>|wait <id>|artifacts <id>|artifact <id> <path>|usage <id>|dump [<id>...]|digest [--dir D]|launch …|followup <id> … [--delivery steer]|cancel <id>|archive <id>|delete <id>|allowed");
     process.exit(cmd ? 1 : 0);
   }
 }

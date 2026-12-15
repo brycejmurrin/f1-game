@@ -6,28 +6,35 @@
 //   node tools/ci/sentinel-reconcile.mjs 10198 10211          # one `PR #n head=… <state> labels=… ci=<verdict> merged=…` line each
 //   node tools/ci/sentinel-reconcile.mjs --watch-file scratch/sentinel/watch.txt   # the PR numbers in that file (`#n` tokens)
 //   node tools/ci/sentinel-reconcile.mjs --board scratch/sentinel/board.json --watch-file scratch/sentinel/watch.txt --drafts scratch/sentinel/drafts.txt   # act per row
-//   node tools/ci/sentinel-reconcile.mjs 10198 --json         # { rows: [{ number, head, sha, state, draft, labels, ci, ciLine, merged, mergedAt }], errors }
+//   node tools/ci/sentinel-reconcile.mjs --watch-file scratch/sentinel/watch.txt --force   # WATCH/UNWATCH or safety net: past the 20-min floor
+//   node tools/ci/sentinel-reconcile.mjs 10198 --json        # { rows: [{ number, head, sha, state, draft, labels, ci, ciLine, merged, mergedAt }], errors }
 //
 // Why (#10549, fleet transcript review 2026-12-10 finding 3): 11 of 19 sentinel Bash calls were hand
 // `for … gh api pulls/N` loops. This reads each pull ONCE (ci-watch's fetchPr) and, for an open PR only, its CI
 // through ci-watch's own `--once` path (watchSha: the trigger floor, the newest run per workflow, the tier's
 // aggregator), so the verdict word is the one `ci-watch.mjs --pr <n> --once` prints. A merged or closed PR reads no
 // CI (`ci=-`). Failed jobs' annotations and logs are NOT read here: a red goes to ci-red-triage (skill fleet references/sentinel.md HOW 2b).
-// Read-only. Exit: 0 every PR read, 2 usage, 3 at least one PR or its CI could not be read (the others still print).
+// Cadence (2026-12-08: reconciling on every wake took a sentinel to 188k of 300k tokens in 67 min): a --watch-file
+// run stamps `last-reconcile` beside the watch file and, within 20 min of the last stamp, prints `skip: last <ISO> …`
+// and reads nothing; --force (a WATCH/UNWATCH or the safety-net wake) reads anyway. The stamp is its one write.
+// Read-only on GitHub. Exit: 0 every PR read or a skip, 2 usage, 3 at least one PR or its CI could not be read (the others still print).
 import fs from "node:fs";
+import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { api, fetchPr, triggerFloor, watchSha } from "./ci-watch.mjs";
 import { prNumbers } from "./pr-line.mjs";
 import { makeFlags, CliArgError } from "../lib/cli-args.mjs";
 
-const KNOWN_FLAGS = ["--watch-file", "--json", "--help", "--board", "--drafts"];
-const USAGE = "usage: node tools/ci/sentinel-reconcile.mjs [<n>[,<n>…] …] [--watch-file <file>] [--json]\n" +
+const KNOWN_FLAGS = ["--watch-file", "--json", "--help", "--board", "--drafts", "--force"];
+const USAGE = "usage: node tools/ci/sentinel-reconcile.mjs [<n>[,<n>…] …] [--watch-file <file> [--force]] [--json]\n" +
   "  <n>            PR numbers, space or comma separated (a leading # is fine)\n" +
-  "  --watch-file   also every `#<n>` / bare number in that file (the sentinel's scratch/sentinel/watch.txt)\n" +
+  "  --watch-file   also every `#<n>` / bare number in that file (the sentinel's scratch/sentinel/watch.txt); stamps\n" +
+  "                 last-reconcile beside it; within 20 min of the last stamp prints `skip: last <ISO>`, reads nothing\n" +
+  "  --force        with --watch-file: read inside the 20-min floor (a WATCH/UNWATCH message or the safety-net wake)\n" +
   "  --board        pr-board --json --sessions output: one act per row (SUBSCRIBE, UNWATCH, REPORT-DRAFT) vs --watch-file; reads no API\n" +
   "  --drafts       with --board: the file of `#<n> <sha8>` draft heads already reported (scratch/sentinel/drafts.txt)\n" +
   "  --json         { rows: [{ number, head, sha, state, draft, labels, ci, ciLine, merged, mergedAt }], errors }\n" +
-  "exit: 0 ok, 2 usage, 3 a PR or its CI could not be read";
+  "exit: 0 ok or skip, 2 usage, 3 a PR or its CI could not be read";
 
 /** PR numbers named in a watch-list file's text: each `#123` on a line; a line with no `#<n>` gives its bare numbers.
  *  A bare token beside a `#<n>` is that PR's sha8 (`#11850 37505029`), never a PR: an all-digit sha8 read as a PR
@@ -77,6 +84,19 @@ function boardMain(F, { log, readFile }) {
   return 0;
 }
 
+export const RECONCILE_FLOOR_MS = 20 * 60 * 1000;
+
+/** The stamp beside the watch file (scratch/sentinel/watch.txt → scratch/sentinel/last-reconcile). Pure. */
+export const stampPath = (watchFile) => path.join(path.dirname(watchFile), "last-reconcile");
+
+/** The stamp's ISO time when it is under the floor before `now`, else null (none, unparseable, older or future). Pure. */
+export function recentStamp(text, now) {
+  const t = Date.parse(String(text || "").trim());
+  return Number.isFinite(t) && now - t >= 0 && now - t < RECONCILE_FLOOR_MS ? new Date(t).toISOString() : null;
+}
+
+const writeStamp = (f, text) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
+
 /** `= ci passed (…) sha=…` → "passed"; `= ci none-yet — …` → "none-yet"; no `= ci` line → "unknown". Pure. */
 export function ciWord(ciLine) {
   const m = /^= ci ([a-z-]+)/.exec(String(ciLine || ""));
@@ -108,7 +128,8 @@ export async function ciLineFor(pr, request = api) {
   return lines.reverse().find((l) => l.startsWith("= ci ")) || "= ci unknown — ci-watch printed no verdict";
 }
 
-export async function main(argv, { log = console.log, request = api, readFile = (f) => fs.readFileSync(f, "utf8") } = {}) {
+export async function main(argv, { log = console.log, request = api, readFile = (f) => fs.readFileSync(f, "utf8"),
+  writeFile = writeStamp, now = Date.now } = {}) {
   let F;
   try { F = makeFlags(argv, KNOWN_FLAGS); } catch (e) { if (!(e instanceof CliArgError)) throw e; log(`${e.message}\n${USAGE}`); return 2; }
   if (F.has("--help")) { log(USAGE); return 0; }
@@ -125,6 +146,16 @@ export async function main(argv, { log = console.log, request = api, readFile = 
     for (const n of watchFileNumbers(text)) if (!nums.includes(n)) nums.push(n);
   }
   if (!nums.length) { log(`no PR number given\n${USAGE}`); return 2; }
+  const stamp = wf ? stampPath(wf) : null;
+  if (stamp && !F.has("--force")) {
+    let last = null;
+    try { last = recentStamp(readFile(stamp), now()); } catch { /* no stamp yet: reconcile */ }
+    if (last) {
+      if (F.has("--json")) log(JSON.stringify({ skip: last, rows: [], errors: [] }, null, 1));
+      else log(`skip: last ${last} (under 20 min; --force on a WATCH/UNWATCH or the safety-net wake)`);
+      return 0;
+    }
+  }
   const rows = [], errors = [];
   for (const n of nums) {
     const got = fetchPr(n, request);
@@ -134,6 +165,11 @@ export async function main(argv, { log = console.log, request = api, readFile = 
     if (r.ci === "unknown") errors.push(`PR #${n} CI: ${ciLine}`);
     rows.push(r);
     if (!F.has("--json")) log(text);
+  }
+  if (stamp) {
+    try { writeFile(stamp, `${new Date(now()).toISOString()}\n`); } catch (e) {
+      errors.push(`${stamp}: ${e.code || e.message}`); if (!F.has("--json")) log(`= stamp ${stamp} not written — ${e.code || e.message}`);
+    }
   }
   if (F.has("--json")) log(JSON.stringify({ rows, errors }, null, 1));
   return errors.length ? 3 : 0;

@@ -8,7 +8,7 @@ import { OWNER_ONLY_LABELS, BRAKE_LABELS, ORCH_ONLY_LABELS, guardOwnerOnly, guar
 import { main as body, applyOp, applyOps, appendWarning, planOps, openItems, shrinkRefusal } from "../../tools/ci/gh-body.mjs";
 import { main as post } from "../../tools/ci/gh-post.mjs";
 import { main as openPr, claimState, scopedMembers, memberKey } from "../../tools/ci/open-pr.mjs";
-import { main as ship, nextCalls, planEdit, applyOwnerRefusal, handoffEdit, handoffSends, leaseOwnerKey } from "../../tools/ci/ship-pr.mjs";
+import { main as ship, nextCalls, nextCallsLandOnly, readyGateLandOnly, planEdit, applyOwnerRefusal, handoffEdit, handoffSends, leaseOwnerKey } from "../../tools/ci/ship-pr.mjs";
 import { planHash } from "../../tools/ci/ready-gate.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
@@ -297,7 +297,7 @@ test("ship-pr prints each host's own ready route; --apply is offered on Claude o
   assert.deepEqual(cursor.slice(1, 3).map(head), ["1. ManagePullRequest update_pr #7 draft:false", "2. EditPullRequestLabels #7 add land"]);
   assert.deepEqual(cursor.filter((l) => /\/ccr\/|unsubscribe_pr_activity/.test(l)), [], "Cursor gets no Claude proxy or Claude host tool");
   assert.deepEqual(other.slice(1, 3).map(head), ["1. gh api -X POST repos/brycejmurrin/f1-game/pulls/7/ccr/ready_for_review", "2. gh api -X POST repos/brycejmurrin/f1-game/issues/7/labels -f 'labels[]=land'"], "Codex/local: the REST lines");
-  assert.deepEqual(other.slice(1, 3).map((l) => /\(connector: [^)]*\)/.exec(l)?.[0]), ["(connector: ManagePullRequest draft:false)", "(connector: EditPullRequestLabels add land)"], "with the connector form beside each");
+  assert.deepEqual(other.slice(1, 3).map((l) => /\(connector: [^)]*\)/.exec(l)?.[0]), ["(connector: ManagePullRequest update_pr draft:false)", "(connector: EditPullRequestLabels add land)"], "with the connector form beside each");
   for (const lines of [cursor, other]) {
     assert.deepEqual(lines.filter((l) => /--apply --unsubscribed/.test(l)), [], "no --apply offer off Claude");
     assert.equal(lines[3].split(" (it refuses here)")[0], "--apply is Claude-cloud only");
@@ -308,6 +308,29 @@ test("ship-pr prints each host's own ready route; --apply is offered on Claude o
   assert.deepEqual(plain(ME), claude);
   const ownedCursor = OWNED.replace("cloud:session_01ME", "cursor:bc-01234567-89ab-cdef-0123-456789abcdef");
   assert.deepEqual(applyOwnerRefusal(7, ownedCursor, "cursor:bc-01234567-89ab-cdef-0123-456789abcdef", { claudeOnly: false }), [], "--review: a Cursor lease owner still passes");
+});
+
+test("ship-pr: ready-gate not-draft on an already-ready PR prints add land only (host route), exit 0", () => {
+  assert.equal(readyGateLandOnly({ state: "open", draft: false }), true);
+  assert.equal(readyGateLandOnly({ state: "open", draft: true }), false);
+  const out = [];
+  const deps = (prJson, code) => ({
+    run: () => code,
+    log: (l) => out.push(l),
+    closing: () => ({ ok: true, lines: [] }),
+    getPr: () => ({ json: prJson }),
+    getComments: () => ({ json: [] }),
+    env: { CURSOR_AGENT: "1" },
+  });
+  const readyBody = ["## Plan", "- [x] work", "- [ ] land: flip ready → `land` label → land.yml `gate` merges it"].join("\n");
+  const prJson = { state: "open", draft: false, labels: [], body: readyBody, head: { sha: "a".repeat(40) } };
+  assert.equal(ship(["--pr", "7"], deps(prJson, 1)), 0, out.join("\n"));
+  assert.deepEqual(out.slice(0, 3), nextCallsLandOnly(7, undefined, "cursor"), "Cursor: land only, no ccr flip");
+  assert.ok(out.at(-1)?.includes("not-draft"), out.at(-1));
+  assert.deepEqual(out.filter((l) => /ccr\/ready_for_review/.test(l)), []);
+  out.length = 0;
+  assert.equal(ship(["--pr", "7", "--host", "cursor"], deps({ ...prJson, draft: true }, 0)), 0);
+  assert.deepEqual(out.slice(0, 4), nextCalls(7, undefined, "cursor"), "--host cursor: flip route even without CURSOR_AGENT in env");
 });
 
 test("ship-pr rechecks adoption, the head, Plan and owner before each write", () => {

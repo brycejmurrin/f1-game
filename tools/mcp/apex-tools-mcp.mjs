@@ -2502,7 +2502,14 @@ async function handleCatalog(args = {}) {
  *  A file edited AFTER start means the running server is older than the tree: every "does it need a restart?" guess in the
  *  2026-10-10 session was about exactly this. A one-shot `call` is a fresh process, so it is never stale. */
 const SERVER_STARTED = Date.now();
-const SERVER_CHECKOUT = spawnSync("git", ["rev-parse", "HEAD"], { cwd: ROOT, encoding: "utf8", timeout: 1000 }).stdout?.trim();
+let serverCheckout;
+/** HEAD sha for apex_status. First use, not import: tools/list does not need git. */
+function serverCheckoutSha() {
+  if (serverCheckout !== undefined) return serverCheckout;
+  const r = spawnSync("git", ["rev-parse", "HEAD"], { cwd: ROOT, encoding: "utf8", timeout: 1000 });
+  serverCheckout = String(r.stdout || "").trim();
+  return serverCheckout;
+}
 const RELATIVE_IMPORT = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)["'](\.{1,2}\/[^"'\n]+\.[cm]?js)["']/g;
 /** The relative-import closure of `entries` inside ROOT (node_modules excluded). `read` returns a file's text or throws. */
 export function moduleGraph(entries, read = (f) => fs.readFileSync(f, "utf8")) {
@@ -2533,10 +2540,11 @@ export function watchedSources() {
 export function serverFreshness(startedAt = SERVER_STARTED, files = watchedSources(), mtimeOf = (f) => fs.statSync(f).mtimeMs) {
   const stale = [];
   for (const f of files) { try { if (mtimeOf(f) > startedAt) stale.push(path.relative(ROOT, f)); } catch { /* removed: not stale */ } }
+  const checkout = serverCheckoutSha();
   return {
     pid: process.pid, startedAt: new Date(startedAt).toISOString(), uptimeS: Math.round((Date.now() - startedAt) / 1000),
     version: SERVER_VERSION, watched: files.length, stale: stale.length > 0, staleFiles: stale,
-    ...(/^[0-9a-f]{40}$/.test(SERVER_CHECKOUT ?? "") ? { checkout: SERVER_CHECKOUT } : {}),
+    ...(/^[0-9a-f]{40}$/.test(checkout) ? { checkout } : {}),
     ...(stale.length ? { fix: "The tree changed after this server started: restart the apex-tools MCP server to load it (a one-shot `call` always runs the current files)." } : {}),
   };
 }
@@ -3907,6 +3915,12 @@ export function cmdServeHttp({ call } = {}) {
       return;
     }
     sendHttpJson(res, 404, { error: `no route ${req.method} ${url}` });
+  });
+  // EADDRINUSE is an 'error' event. With no listener Node crashes on
+  // Unhandled 'error'. js-debugger prints e.message and exits 1.
+  srv.on("error", (e) => {
+    log(e.message);
+    process.exit(1);
   });
   srv.listen(port, HTTP_HOST, () => {
     const addr = srv.address();
