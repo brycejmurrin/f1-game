@@ -170,10 +170,22 @@ test("post-edit.sh: assertPins delta vs HEAD (+N named, 0 silent)", () => {
 });
 
 test("post-edit.sh: a new unregistered unit test names append-to-existing advice", () => {
+  // Keep the deliberately unregistered file out of the parallel coverage audit.
+  const r = hookRepo("post-edit-unregistered-");
   const rel = ["tests", "unit", ".hook-ephemeral-7824.test.mjs"].join("/");
-  const abs = path.join(ROOT, rel);
+  const abs = path.join(r.dir, rel);
   try {
-    fs.writeFileSync(abs, "// ephemeral hook fixture — coverage advice only.\nimport test from \"node:test\";\n");
+    r.put(rel, "// ephemeral hook fixture — coverage advice only.\nimport test from \"node:test\";\n");
+    // The audit CLI resolves its root from its own path. Copy the entry point and
+    // share its dependencies so it scans only the fixture with real group rules.
+    const audit = "tools/ci/test-coverage-audit.mjs";
+    r.put(audit, fs.readFileSync(path.join(ROOT, audit), "utf8"));
+    r.put("package.json", fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
+    fs.mkdirSync(path.join(r.dir, "tests", "specs"));
+    for (const dep of ["tools/ci/tooling-fast.mjs", "tools/gen/gen-test-groups.mjs"]) {
+      fs.mkdirSync(path.dirname(path.join(r.dir, dep)), { recursive: true });
+      fs.symlinkSync(path.join(ROOT, dep), path.join(r.dir, dep));
+    }
     const out = spawnSync("bash", [path.join(ROOT, ".claude/hooks/post-edit.sh")], { encoding: "utf8",
       input: JSON.stringify({ tool_name: "Edit", hook_event_name: "PostToolUse", tool_input: { file_path: abs } }) });
     assert.equal(out.status, 0, out.stderr);
@@ -182,7 +194,7 @@ test("post-edit.sh: a new unregistered unit test names append-to-existing advice
       ctx.split("\n").some((line) => line.includes("append these cases to an existing registered test file instead")),
       true,
     );
-  } finally { fs.rmSync(abs, { force: true }); }
+  } finally { r.rm(); }
 });
 
 test("session-start.sh dry mode: names the bounded install and an open hatch, and changes nothing", () => {
