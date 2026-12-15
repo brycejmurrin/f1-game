@@ -1,14 +1,6 @@
 {
-  "files": {
-    "css/hud.css": {
-      "codeLines": -1
-    },
-    "js/render/glx/glx.js": {
-      "lines": -2
-    }
-  },
   "tree": {
-    "assertPins": 3,
-    "assertPinsAll": 3
+    "assertPins": 4,
+    "assertPinsAll": 4
   }
 }
