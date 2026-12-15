@@ -251,12 +251,16 @@ window.MusicLib = (function () {
     return AUDIO_EXT.test(String(file.name || ""));
   }
 
+  // A failed reconnect leaves init() memoised with the tracks still cached.
+  // Give the next edit a fresh connection without rebuilding the playlist.
+  function prepareWrite() {
+    return init().then(() => { if (!usable && readyPromise) return openDb(); });
+  }
+
   function add(files) {
     const list = files ? Array.prototype.slice.call(files) : [];
     const epoch = clearEpoch;
-    // A failed reopen leaves `usable` false behind a memoised init(); the cache
-    // is still right, so probe the store again instead of refusing until reload.
-    const added = addQueue.then(() => init()).then(() => { if (!usable && readyPromise) return openDb(); }).then(() => {
+    const added = addQueue.then(prepareWrite).then(() => {
       const out = { added: 0, skipped: 0, errors: [] };
       if (!list.length) return out;
       if (!usable) { out.skipped = list.length; out.errors.push(DEAD_MSG); render(DEAD_MSG); return out; }
@@ -303,7 +307,7 @@ window.MusicLib = (function () {
 
   function remove(id) {
     id = +id;
-    return init().then(() => {
+    return prepareWrite().then(() => {
       if (!usable) return false;
       return write((store) => store.delete(id)).then(() => {
         call("removeTrack", pid(id));   // must precede the revoke: it may be playing
@@ -319,7 +323,7 @@ window.MusicLib = (function () {
   // pick wrote lands after it (#11550 X1-5). remove(id) needs no such filter: a queued file has no db id yet.
   function clear() {
     clearEpoch++;
-    const done = addQueue.then(() => init()).then(() => {
+    const done = addQueue.then(prepareWrite).then(() => {
       if (!usable) return;
       return write((store) => store.clear()).then(() => {
         forgetAll();

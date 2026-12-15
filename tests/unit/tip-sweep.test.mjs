@@ -97,15 +97,18 @@ test("#9366: circuits is planned in shards that each fit in half the run cap at 
   const cfg = fs.readFileSync(new URL("../../playwright.config.js", import.meta.url), "utf8");
   assert.equal(Number(/process\.env\.CI \? (\d+) : 0\) \* 60_000/.exec(cfg)?.[1]), RUN_CAP_MIN, "RUN_CAP_MIN is Playwright's CI globalTimeout");
   assert.ok(SWEEP_SHARDS.circuits, "the group that timed out at 121/225 (job 147188342729) is sharded");
+  assert.ok(SWEEP_SHARDS.ui, "#11942: ui timed out at 229/396 with 0 failed (job 151613433259), so it is sharded");
   for (const [g, s] of Object.entries(SWEEP_SHARDS)) {
     assert.ok(shardMinutes(s) <= RUN_CAP_MIN / 2, `${g}: ${shardMinutes(s).toFixed(1)} min per shard > half of ${RUN_CAP_MIN}`);
     assert.ok(shardMinutes({ ...s, shards: 1 }) > RUN_CAP_MIN, `${g}: one job would not fit, the measurement that made it a shard group`);
   }
   const scripts = JSON.parse(fs.readFileSync(new URL("../../package.json", import.meta.url), "utf8")).scripts;
-  const inc = shardInclude([{ group: "ui", lane: 1 }, { group: "circuits", lane: 2 }], { planFor: (g, n) => shardPlan(g, n, scripts) });
+  const inc = shardInclude([{ group: "perf-frametime", lane: 1 }, { group: "circuits", lane: 2 }], { planFor: (g, n) => shardPlan(g, n, scripts) });
   const circ = inc.filter((e) => e.group === "circuits");
   assert.deepEqual(circ.map((e) => e.name), ["circuits 1/4", "circuits 2/4", "circuits 3/4", "circuits 4/4"]);
-  assert.deepEqual(inc[0], { group: "ui", name: "ui", shard: 1, total: 1, plan: "", lane: 1 }, "an unsharded group is one whole job");
+  assert.deepEqual(inc[0], { group: "perf-frametime", name: "perf-frametime", shard: 1, total: 1, plan: "", lane: 1 }, "an unsharded group is one whole job");
+  const ui = shardInclude([{ group: "ui", lane: 1 }], { planFor: (g, n) => shardPlan(g, n, scripts) });
+  assert.deepEqual(ui.map((e) => e.name), ["ui 1/4", "ui 2/4", "ui 3/4", "ui 4/4"], "#11942: ui runs as four time-packed shards");
   assert.deepEqual(inc.map((e) => e.lane), [1, 2, 3, 4, 5]);
   const wf = workflow().jobs.sweep;
   const resolve = (template, row) => template.replace(/\$\{\{ matrix\.(\w+) \}\}/g, (_, key) => String(row[key]));
@@ -113,13 +116,13 @@ test("#9366: circuits is planned in shards that each fit in half the run cap at 
   const upload = wf.steps.find((step) => step.name === "Failure artifacts");
   const jobNames = inc.map((row) => resolve(wf.name, row));
   const artifacts = inc.map((row) => resolve(upload.with.name, row));
-  assert.deepEqual(jobNames, ["sweep ui", ...[1, 2, 3, 4].map((i) => `sweep circuits ${i}/4`)]);
-  assert.deepEqual(artifacts, ["tip-sweep-artifacts-ui-1-of-1", ...[1, 2, 3, 4].map((i) => `tip-sweep-artifacts-circuits-${i}-of-4`)]);
+  assert.deepEqual(jobNames, ["sweep perf-frametime", ...[1, 2, 3, 4].map((i) => `sweep circuits ${i}/4`)]);
+  assert.deepEqual(artifacts, ["tip-sweep-artifacts-perf-frametime-1-of-1", ...[1, 2, 3, 4].map((i) => `tip-sweep-artifacts-circuits-${i}-of-4`)]);
   const invoke = (row) => {
     const vars = Object.fromEntries(["GROUP", "PLAN", "SHARD", "TOTAL"].map((key) => [key.toLowerCase(), resolve(runGroup.env[key], row)]));
     return runShardArgs(vars, scripts);
   };
-  assert.equal(invoke(inc[0]).mode, "count", "the workflow runs a whole UI group at 1/1");
+  assert.equal(invoke(inc[0]).mode, "count", "the workflow runs a whole unsharded group at 1/1");
   // Every shard is a valid --run-shard input and the shards cover each circuits spec file exactly (pieces count once).
   const seen = [];
   for (const e of circ) {

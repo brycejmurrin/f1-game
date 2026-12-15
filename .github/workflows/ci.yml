@@ -985,6 +985,13 @@ jobs:
         # heaviest, ai-racecraft 304 s and ai-teammate-gap-pool 344 s, apart;
         # the agent-determinism / dev-tools / persistence twins stay in b2):
         # ~8-9 min each in the slow mode, so vm-b1 (max ~13.4) is the pole.
+        # RE-CUT 2026-12-15 (#12169). vm-b1 was the pole at p50 16.1 / max 20.6
+        # min on ten trains (#12169), 8.1-15.5 on seven more (49534771439..
+        # 49583762377). Per-file medians over those seven (TAP names, as §7 of
+        # the 2026-10-15 survey): b1 ~1,680 test-s, b2 ~1,385, b3 ~935 with the
+        # guards' files skipped. physics-feel-vm (~300 s) and
+        # apex-car-placement-pin-vm (~76 s) moved b1 -> b3: ~1,310 / 1,385 /
+        # 1,310, projecting the slowest row at ~11-12 min on a slow runner.
         # Matrix rows come from the node-slices job / pick-unit-slices. On a
         # deploy push and the train every NODE_SLICE name is present (needed
         # true|false) for the Pages reuse check; a pull request lists
