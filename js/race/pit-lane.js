@@ -647,16 +647,9 @@ var PitLane = (function () {
      *  is, and — since the complex (TrackPit) gave the lane a real ENTRY ROAD
      *  that peels off the racing surface — the COMMITMENT too: a driver takes
      *  the entry road they can see, and being on it is the commitment
-     *  (`committing`, COMMIT_IN). The commitment stayed on the painted line
-     *  inside the road for a while after the ribbon existed, and that line,
-     *  3.2 m in from the edge, is racing surface: holding it for half a second
-     *  armed the limiter on the pit straight — from the grid, on every circuit. */
-    // ONE scratch, filled on every call (TrackPit.at writes every field, or
-    // returns null and the scratch is never handed out): each car reads the
-    // ribbon several times a frame, and a fresh record per read was garbage
-    // (#12403). Safe because no caller holds `rib` across a second ribbonAt:
-    // laneDrive falls back to laneCentre only when its own rib is null, and
-    // inBoxLat / update reach inLaneLat only after they are done with theirs.
+     *  (`committing`, COMMIT_IN), not the painted line 3.2 m in from the edge:
+     *  that is racing surface, and holding it armed the limiter from the grid. */
+    // ONE scratch (#12403): TrackPit.at fills every field or returns null; no caller holds rib past a 2nd read.
     const _rib = {};
     function ribbonAt(s) {
       if (typeof Tracks === "undefined" || !Tracks.pitLaneAt || !G.track || s == null) return null;
