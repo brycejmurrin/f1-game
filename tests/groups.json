@@ -992,6 +992,7 @@
     "tests/unit/lazy-serial-scope.test.mjs",
     "tests/unit/lazy-track-build.test.mjs",
     "tests/unit/lazy-track-ensure-menu-prep.test.mjs",
+    "tests/unit/learn-chassis-constants.test.mjs",
     "// #10920: every learn/<slug>/index.html carries a strict CSP meta (no unsafe-eval/unsafe-inline) its pages and scripts hold to.",
     "tests/unit/learn-csp.test.mjs",
     "tests/unit/learn-curriculum.test.mjs",
