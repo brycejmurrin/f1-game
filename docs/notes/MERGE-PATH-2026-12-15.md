@@ -8,7 +8,8 @@ Summary: over the 7 days ending 2026-12-15 03:00Z, the merge path met phase 5's 
 - A car's land→merge p50 halved, from 120 to 59 min.
 - After a train merged, the next train was open in a p50 of 0.8 min (target < 3).
 
-The one miss is the slowest VM shard: vm-b1 runs 16 min at p50 (target ≤ 13), filed as #12169.
+No car's ready run changed the verdict of its green draft run on the same head (0 of 981). That is M2, reported
+for Bryce's adopt/keep call. The one miss is the slowest VM shard: vm-b1 runs 16 min at p50 (target ≤ 13), filed as #12169.
 
 Task: #7109 rows M1-M5 (planner comment issuecomment-7537126251, M5 issuecomment-7541125585). Every number here
 was read once, at deploy tip `ad35cef6`, by TASK measure-merge-path.
@@ -62,7 +63,23 @@ Phase 5's third target is "no gate row changed". This task changed no code, so i
 
 ## M2: does a car's ready run change its green draft's verdict? (#8583 Research A row 1)
 
-M2_PENDING
+**0 of 981.** Across the 1126 cars of the 298 trains merged in the window, no ready run turned a green draft red.
+
+| Class (car's merged head) | Cars |
+|---|---|
+| Green draft run, then a green ready run | **981** |
+| Green draft run, then a red ready run (verdict changed) | **0** |
+| No draft run on the merged head (pushed or synced after ready, or > 100 timeline events) | 143 |
+| Draft run not green (cancelled), ready run green | 2 (#10129, #10924) |
+
+- Every one of the 981 had exactly one ready run, and it concluded `success`.
+- Two cars (#10281, #11449) first errored on a proxy reset. Re-read by hand, both are green → green, and they are
+  counted above.
+- **Caveat:** `conclusion` is the run's latest attempt, so a red first attempt that a re-run turned green would read
+  as green here. Run attempts were not read per car. merge-gate refuses such a green (steward §Red 4), so a car like
+  that could not have merged on that run.
+- Raw rows: `scratch/merge-path/m2.json` in the measuring session, not committed. The script is described under
+  §Window and method.
 
 Report only. Whether to board on the draft run (adopt) or keep the ready run is Bryce's choice: it changes what
 proves a car, and `merge-gate.mjs` is PROTECTED.
