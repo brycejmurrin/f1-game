@@ -20,10 +20,12 @@ re-owns a silent PR (`needs-owner`, one `CONTINUE PR n`). A launched session loa
   subagent: §Session or subagent below. A hand fire's address prompt: `tools/ci/worker-prompt.md`.
 - How many: `node tools/ci/status-board.mjs` prints `admit N` (orchestrator-brief §Launch precedence row 3; an empty
   pipe admits at least 1). Run `node tools/ci/orch-restore.mjs` first: without its `scratch/orch/pr-board.json` the
-  admit counts nothing landing and no drafts. The board's GETs can pass 2 minutes, so it is a background task (rule 4).
+  admit counts nothing landing and no drafts. The board's GETs can pass 2 minutes, so it is a background task (rule 4), like
+  every slow routine step ([`references/routines.md`](references/routines.md) "Reads run in the background":
+  `orch-cycle.mjs` runs the cycle's reads as one background job).
 - The launch rule: a `ready` issue without `claimed`, `blocked`, `needs-decision` or `epic`, not a `batched` member
   (its `batch` issue is the ONE launch), and with no open PR that closes it. `node tools/ci/ready-sweep.mjs` (GETs
-  only) lists those units, their stale cites and the "ready over cap" row; `node tools/ci/pr-board.mjs --json` lists
+  only, background) lists those units, their stale cites and the "ready over cap" row; `node tools/ci/pr-board.mjs --json` (background) lists
   open PRs with their heads, leases and owners.
 - Steering: `priority` on an issue or PR goes first (who may add it: steward
   [`references/labels.md`](../steward/references/labels.md) `priority` row); `dispatch:merge-pause` on the Dispatch

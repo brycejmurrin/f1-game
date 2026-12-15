@@ -123,3 +123,35 @@ test("row 2: desktop exact-size targets — SGSR uViewport is unchanged (logical
   assert.equal(vp.length, 1, "SGSR ran once");
   assert.deepEqual(vp[0], [1 / W, 1 / H, W, H]);
 });
+
+test("phone SGSR grows its FXAA source with the cover and reuses it on rotation", () => {
+  const h = bootGlx({ userAgent: IPHONE_UA, extensions: ["EXT_color_buffer_float"] });
+  h.GLX.setRenderScale(0.7);
+  h.GLX.setSpatialUpscale(true);
+  const sizes = new Map();
+  function present(w, height) {
+    h.sandbox.innerWidth = h.canvas.clientWidth = w;
+    h.sandbox.innerHeight = h.canvas.clientHeight = height;
+    h.GLX.resize();
+    h.GLX.begin(h.frame());
+    h.GLX.present({ bloom: 0 });
+    let bound, source;
+    for (const [fn, args] of h.calls) {
+      if (fn === "bindTexture" && args[0] === h.gl.TEXTURE_2D) bound = args[1];
+      if (fn === "texImage2D" && args[0] === h.gl.TEXTURE_2D) sizes.set(bound, args.slice(3, 5));
+      if (fn === "uniform4f" && args[0]?.name === "uViewport") {
+        source = bound;
+        assert.deepEqual(sizes.get(source), args.slice(3), "SGSR samples the physical size it advertises");
+      }
+    }
+    assert.ok(source, "SGSR ran");
+    return source;
+  }
+  const initial = present(640, 360);
+  h.reset();
+  const grown = present(1200, 600);
+  assert.notEqual(grown, initial);
+  assert.equal(h.count("deleteTexture", ([tex]) => tex === initial), 1);
+  h.reset();
+  assert.equal(present(600, 1200), grown);
+});

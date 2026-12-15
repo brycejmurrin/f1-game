@@ -49,8 +49,6 @@ export const BENCHES = {
 export const STRICT = process.env.APEX_PERF_HOT_STRICT === "1"
   || process.env.APEX_PERF_STRICT === "1";
 
-const round3 = (n) => Math.round(n * 1000) / 1000;
-
 export function windowMs(fn, iters) {
   const t0 = performance.now();
   for (let i = 0; i < iters; i++) fn(i);
@@ -68,12 +66,13 @@ export function summariseWindows(samples, iters) {
   const mid = sorted.length >> 1;
   const medianMs = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
   return {
-    samples: samples.map(round3),
-    medianMs: round3(medianMs),
-    msPerCall: round3(medianMs / iters),
-    minMs: round3(minMs),
-    maxMs: round3(maxMs),
-    ratio: minMs > 0 ? round3(maxMs / minMs) : Infinity,
+    // Keep verdict inputs at full precision. One microsecond is half the nodeAt baseline.
+    samples: [...samples],
+    medianMs,
+    msPerCall: medianMs / iters,
+    minMs,
+    maxMs,
+    ratio: minMs > 0 ? maxMs / minMs : Infinity,
     iters,
   };
 }
@@ -85,7 +84,7 @@ export function summariseWindows(samples, iters) {
 export function judgeHot(row, baseline, { strict = STRICT, spreadRatio = SPREAD_RATIO, generousRatio = GENEROUS_RATIO, strictRatio = STRICT_RATIO } = {}) {
   const base = baseline && Number.isFinite(baseline.msPerCall) ? baseline.msPerCall : null;
   const factor = strict ? strictRatio : generousRatio;
-  const cap = base != null ? round3(base * factor) : null;
+  const cap = base != null ? base * factor : null;
   // The cap judges the FASTEST window: a hang slows every window, a noisy neighbour only some (Pages #4559: median
   // 0.069 vs cap 0.066 with windows 13.871/12.058/24.743 ms; #4225 saw the same physState bench red twice).
   const best = row.minMs > 0 && row.iters > 0 ? row.minMs / row.iters : row.msPerCall;

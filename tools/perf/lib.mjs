@@ -125,5 +125,7 @@ export function formatDiff(rows, baseLabel, headLabel) {
 export function intervalStats(a) {
   if (!a.length) return null;
   const s = [...a].sort((x, y) => x - y), q = (p) => s[Math.min(s.length - 1, Math.max(0, Math.ceil(p * s.length) - 1))];
-  return { n: a.length, p50: r2(q(0.5)), p95: r2(q(0.95)), p99: r2(q(0.99)), max: r2(s[s.length - 1]) };
+  // Match the device-farm counters. Count before rounding percentile displays.
+  const above = (ms) => a.reduce((n, t) => n + (t > ms ? 1 : 0), 0);
+  return { n: a.length, n33: above(33), n50: above(50), n100: above(100), p50: r2(q(0.5)), p95: r2(q(0.95)), p99: r2(q(0.99)), max: r2(s[s.length - 1]) };
 }

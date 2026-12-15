@@ -292,3 +292,4 @@ rules:
 - [TESTING.md](TESTING.md) — test groups, costs, harnesses and the release train.
 - [ARCHITECTURE-MAP.md](ARCHITECTURE-MAP.md) — where verification tools fit.
 - [AGENT-SURFACE.md](AGENT-SURFACE.md) — CLI and MCP ownership.
+- [Focused F1 exports](notes/FOCUSED-EXPORT-DISCOVERY.md) — local skill discovery checks for five clients.
