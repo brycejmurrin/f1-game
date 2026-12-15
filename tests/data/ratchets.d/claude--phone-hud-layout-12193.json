@@ -8,7 +8,6 @@
     }
   },
   "tree": {
-    "eagerCodeBytes": 260,
-    "vmSrcLoads": -1
+    "eagerCodeBytes": 260
   }
 }
