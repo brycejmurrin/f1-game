@@ -79,6 +79,20 @@ test("IWER null framebuffer: currentDrawbuffers becomes a Map, ratio 1, size fro
   assert.deepEqual(real.st.calls, []);
 });
 
+test("detach restores the pixel ratio and canvas size saved at the null-framebuffer attach", async () => {
+  const { xr, st, renderer } = rig();
+  renderer.getPixelRatio = () => 2;
+  renderer.getSize = (target) => (target && target.set ? target.set(852, 393) : { width: 852, height: 393 });
+  await xr.attach(session({ fbo: null }));
+  const at = st.calls.length;
+  xr.detach();
+  assert.equal(st.calls[at][0], "ratio");
+  assert.equal(st.calls[at][1], 2);
+  assert.equal(st.calls[at + 1][0], "size");
+  assert.equal(st.calls[at + 1][1], 852);
+  assert.equal(st.calls[at + 1][2], 393);
+});
+
 test("IWER remap is undone on detach: the original WeakMap object comes back (#11565 G1)", async () => {
   const { xr, renderer } = rig();
   const orig = renderer.backend.state.currentDrawbuffers;

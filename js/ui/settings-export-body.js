@@ -134,7 +134,7 @@ function collect(mode, G) {
 
 // TIME-TRIAL LEADERBOARDS (apex26.ttlb.<trackId>). Optional in the settings
 // file: old backups without `ttlb` still import. Export includes refused session writes;
-// import validates through GameStore.ttParseBoard (same filter as ttRead) and
+// import validates through GameStore.ttParseBoard (same filter as ttBoard) and
 // merges per track via ttBoardAdd so caps and class limits stay enforced.
 const TTLB_TRACK_RE = /^[A-Za-z0-9_.-]{1,64}$/;
 // Include every supported custom circuit as well as the shipped roster. The

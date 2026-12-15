@@ -1,8 +1,8 @@
 "use strict";
 /* UI SHAPE — the one home of the phone / screen-shape answers (#7259, decision 7234-P3 B).
    Each member returns exactly what its caller computed inline before: no behaviour change. A new layout reads
-   UiShape rather than writing its own touch / <=500 px / orientation check. phone() is phoneUi() (#7924 m10);
-   the remaining rows can still fold later, one at a time. Loads before scale.js, sheet-shape.js, hud-layout.js and
+   UiShape rather than writing its own touch / <=500 px / orientation check. phone() is the file-local
+   phoneUi (#7924 m10); phoneUi stays unexported (#12108 C1). Loads before scale.js, sheet-shape.js, hud-layout.js and
    screen-placement.js (tools/manifest.cjs). */
 window.UiShape = (function () {
   function media(query) {
@@ -45,5 +45,5 @@ window.UiShape = (function () {
   /** A short landscape screen, height <= 519 px and at least square (TitleLayout's phone-wide menu column, #7923):
    *  the one MediaQueryList, captured at load, so a caller can listen for its change. */
   const shortLandscapeMedia = media("(max-height: 519px) and (min-aspect-ratio: 1/1)") || null;
-  return { media, viewport, shortSide, phone, phoneUi, coarsePointer, portraitNarrow, orientation, orientationMedia, sheetShape, shortLandscapeMedia };
+  return { media, viewport, shortSide, phone, coarsePointer, portraitNarrow, orientation, orientationMedia, sheetShape, shortLandscapeMedia };
 })();

@@ -352,7 +352,9 @@ var GameAudioSoundtrack = (function () {
       const prev = source;
       source = want;
       if (!anyEligible()) { source = prev; return prev; }
-      ++actionGeneration;
+      // AudioPanel may restore this filter after hide suspended the playlist.
+      // Preserve the pending resume only while hidden with no active player.
+      if (musicOn || backend || !document.hidden) ++actionGeneration;
       if (backend) return source;
       if (!eligible(musicIndex)) {
         const i = seekEligible(musicIndex, 1);

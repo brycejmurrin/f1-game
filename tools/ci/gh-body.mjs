@@ -35,7 +35,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { api, githubBody } from "./github-api.mjs";
 import { FOOTER_HOSTS, bodyRefusal, footerFor, ownerKey, parseArgs, sameOwner, sessionOwner, withFooter } from "./lib/write-guard.mjs";
-import { handoffLease, leaseOwnerKey, leaseState, leaseWord, ownerEvents, PARK_LABELS } from "./lib/lease.mjs";
+import { handoffLease, leaseOwnerKey, leaseState, leaseWord, ownerEvents, ownerLiveness, ownerQuietMin, OWNER_LEASE_QUIET_MIN, PARK_LABELS } from "./lib/lease.mjs";
 import { getAll } from "./lib/gh-rows.mjs";
 import { PLAN_FENCE, planBodySource, planMask } from "./ready-gate.mjs";
 
@@ -366,17 +366,25 @@ export const ADOPTABLE = ["lapsed", "released", "none"];
 /** A Codex owner's lease may also be taken while live or open: subject to the scoped takeover authority in vendors.md §Codex. */
 export const ADOPTABLE_CODEX = ["live", "open"];
 
-/** Whether `self` may adopt PR `number`: { ok, state, owner, until, mine? } or { error }. Pure. */
-export function adoptCheck({ body, labels = [], comments = [], number, self }, now = Date.now()) {
+/** Whether `self` may adopt PR `number`: { ok, state, owner, until, mine?, quiet? } or { error }. `headAt` is the head
+ *  commit's ISO time: a live non-`cloud:` lease whose owner is quiet OWNER_LEASE_QUIET_MIN min (ownerLiveness, #11975)
+ *  is adoptable, `quiet` naming why. Pure. */
+export function adoptCheck({ body, labels = [], comments = [], number, self, headAt = null }, now = Date.now()) {
   const { owner, until } = handoffLease(body);
   const state = leaseState({ owner, until, labels, comments, number }, now);
   const key = leaseOwnerKey(owner);
   const base = { state, owner, until };
   if (owner !== "-" && sameOwner(key, self)) return { ...base, ok: true, mine: true };
   if (ADOPTABLE.includes(state) || (/^codex:/i.test(key) && ADOPTABLE_CODEX.includes(state))) return { ...base, ok: true };
+  // lease.md non-cloud quiet rule: the one liveness test decides a live Cursor or Grok lease (#11975).
+  const live = state === "live" ? ownerLiveness({ owner, until, headAt, comments }, now) : null;
+  if (live?.verdict === "gone") return { ...base, ok: true, quiet: live.why };
+  const quiet = live && live.host !== "cloud" ? ownerQuietMin({ owner, headAt, comments }, now) : undefined;
   const why = state === "parked" ? "a park label (needs-decision / blocked) still stands"
     : state === "landing" ? "it carries `land`: re-own only on a red check, a refused gate, a conflict or a red train car (steward §After land)"
     : state === "open" ? "no until-time: a commit or comment under 2 h old means the owner is alive (lease.md)"
+    : quiet === null ? `the lease runs until ${until} and no head time or owner comment measures its quiet (non-cloud)`
+    : quiet !== undefined ? `the lease runs until ${until} and the owner is quiet ${quiet} min, under ${OWNER_LEASE_QUIET_MIN} (non-cloud)`
     : `the lease runs until ${until}`;
   return { ...base, error: `refused: PR #${number} lease is ${state} (owner: ${owner}${until ? ` until ${until}` : ""}); ${why}. Nothing written.` };
 }
@@ -428,9 +436,9 @@ const adoptionBlocked = (labels, red = false) => labels.some((label) => ["hold",
 const redReasonOf = (marker) => { try { return marker?.[4] ? decodeURIComponent(marker[4]) : null; } catch { return null; } };
 
 /** `--adopt --pr <n> [--owner <host:id>] [--lease 4h]` (#9591 m3): read the PR and its comments, refuse a live lease
- *  (a Codex owner's excepted; a `landing` one on a red car, #10559, records why), then write the new `owner: … until …` (one PATCH, checked against the read body) and
+ *  (a Codex owner's excepted, and a Cursor or Grok owner quiet 60 min by its head commit time, #11975; a `landing` one on a red car, #10559, records why), then write the new `owner: … until …` (one PATCH, checked against the read body) and
  *  post `adopts PR #<n> — <owner> head <sha7>`. Exit: 0 adopted or already yours, 1 refused / usage, 3 API error. */
-export function adoptMain(v, seq, { get, patch, comments, post, log, now, self, host = "claude", checks = () => ({ json: [] }), statuses = () => ({ json: [] }), commit = () => ({ json: {} }) }) {
+export function adoptMain(v, seq, { get, patch, comments, post, log, now, self, host = "claude", checks = () => ({ json: [] }), statuses = () => ({ json: [] }), commit = () => ({ json: null }) }) {
   if (!("--pr" in v) || "--issue" in v || !/^\d{1,7}$/.test(v["--pr"] || "")) return log("gh-body: --adopt takes --pr <n>"), 1;
   const extra = seq.filter((s) => !["--adopt", "--owner", "--lease"].includes(s.name));
   if (extra.length) return log(`gh-body: --adopt takes only --owner and --lease (drop ${extra.map((s) => s.name).join(" ")})`), 1;
@@ -445,8 +453,18 @@ export function adoptMain(v, seq, { get, patch, comments, post, log, now, self, 
   const c = comments(n);
   if (c.error || !Array.isArray(c.json)) return log(`gh-body: reading #${n} comments failed: ${c.error || "not a list"}`), 3;
   const labels = prLabels(r.json);
-  const chk = adoptCheck({ body: cur, labels, comments: c.json, number: n, self: owner }, now());
   const sha = r.json.head?.sha;
+  // The head commit's time feeds the non-cloud quiet rule (#11975); read only for a foreign non-cloud lease.
+  const { owner: held } = handoffLease(cur);
+  const foreign = /^[a-z][a-z-]*:/i.test(leaseOwnerKey(held) || "") && !/^cloud:/i.test(leaseOwnerKey(held)) && !sameOwner(leaseOwnerKey(held), owner);
+  let headAt = null;
+  if (foreign && /^[a-f0-9]{7,40}$/.test(sha || "")) {
+    const hc = commit(sha);
+    if (hc.error) return log(`gh-body: reading #${n} head commit failed: ${hc.error}; nothing written`), 3;
+    headAt = hc.json?.commit?.committer?.date || null;
+  }
+  const chk = adoptCheck({ body: cur, labels, comments: c.json, number: n, self: owner, headAt }, now());
+  if (chk.quiet) log(`gh-body: #${n} live lease taken from a quiet non-cloud owner: ${chk.quiet}`);
   const existing = ADOPTION.exec(cur);
   // Steward §After land: a `landing` lease is re-owned before its until-time only on a red car (#10559).
   let red = chk.mine ? redReasonOf(existing) : null;

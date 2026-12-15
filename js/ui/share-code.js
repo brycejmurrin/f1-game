@@ -392,7 +392,17 @@ const ShareCode = (function () {
     if (!rec || !Array.isArray(rec.keys) || !rec.prev || typeof rec.prev !== "object") {
       return { ok: false, kind: "undo", reason: "nothing-to-undo" };
     }
-    const pending = Object.assign({}, rec, { pending: true });
+    // As with consecutive links (#5896), a garage edit confirms that import.
+    // Persist only the remaining keys so a retry cannot overwrite the edit.
+    // A partial restore must still finish, and legacy records lack next.
+    let keys = rec.keys;
+    if (!rec.pending && rec.next) {
+      const changed = new Set(keys.filter(k => own(rec.next, k) && !same(storedOf(store, k), rec.next[k])));
+      // A previous selection may no longer exist in an edited paint library.
+      for (const k of changed) if (typeof k === "string" && k.startsWith("livery.custom.")) changed.add(k.replace("livery.custom.", "livery."));
+      keys = keys.filter(k => !changed.has(k));
+    }
+    const pending = Object.assign({}, rec, { keys, pending: true });
     if (!durableSet(store, UNDO_KEY, pending)) {
       durableSet(store, UNDO_KEY, rec);
       return { ok: false, kind: "undo", reason: "undo-restore-failed" };
@@ -403,7 +413,7 @@ const ShareCode = (function () {
       durableSet(store, UNDO_KEY, pending);
       return { ok: false, kind: "undo", reason: "undo-cleanup-failed" };
     }
-    return { ok: true, kind: "undo" };
+    return keys.length ? { ok: true, kind: "undo" } : { ok: false, kind: "undo", reason: "nothing-to-undo" };
   }
 
   function hashCode(hash) {

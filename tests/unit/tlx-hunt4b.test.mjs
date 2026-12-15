@@ -268,6 +268,7 @@ async function mirrorRig(t, ls = {}) {
     const fx = { updateFrame() {}, releaseTexture: (tex) => { hooks.fx.push(tex); } };
     const lit = { updateFrame() {} }, drawList = { n: 0 }, _mirVP = new Float32Array(16), _kidsMir = [];
     const _softBlit = false, _envActive = false, mirrorWarmGate = () => false, softGpu = () => hooks.soft === true;
+    let envRT = null, envReady = false, _envBlank = false;   // mirrorBegin restores setEnvStr from these, as begin() does
     const isWebGPU = () => !!(renderer && renderer.backend && renderer.backend.isWebGPUBackend);   // tlx.js's one spelling (#7926)
     const resetRecs = () => {}, _kidsBegin = () => {}, _poolShow = () => {}, _hideUndrawnInstanced = () => {}, pinSkyMaterial = () => {}, softOutRT = () => null;
     let _mirDead = false, _mirErr, _mirEye, _mirCull, _mirFog, _mirUsed, _dMatUsed, _fxMatUsed, _gpuLastOperation;

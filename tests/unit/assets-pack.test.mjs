@@ -2010,6 +2010,106 @@ const MODEL_V2 = () => {
   dv.setUint32(4, 2, true); dv.setUint32(8, nv, true); dv.setUint32(12, ni, true);
   return buf;
 };
+
+// A packIndex row the way rememberPack writes it, plus a localStorage the loader can read.
+function hintedPackStore(id, file, md5) {
+  const store = { "apex26.packIndex": JSON.stringify({ models: { [id]: { file, md5 } } }) };
+  return {
+    store,
+    localStorage: {
+      getItem: (k) => (k in store ? store[k] : null),
+      setItem: (k, v) => { store[k] = String(v); },
+    },
+  };
+}
+
+test("offline model(id) uses a hinted pack's cached bytes and does not store a null miss", async () => {
+  const md5 = "c".repeat(32);
+  const file = "models/box.bin";
+  const hintedUrl = "assets/pack/" + file + "?h=" + md5;
+  const urls = [];
+  const hinted = assetLoader({
+    ...hintedPackStore("box", file, md5),
+    fetch(url) {
+      const u = String(url);
+      urls.push(u);
+      if (u.includes("manifest.json")) throw new Error("offline");
+      assert.equal(u, hintedUrl);
+      return Promise.resolve({ ok: true, arrayBuffer: async () => MODEL_V2() });
+    },
+  });
+  const model = await hinted.model("box");
+  assert.equal(model.idx.length, 3);
+  assert.equal(model.pos.length, 9);
+  assert.strictEqual(hinted.modelSync("box"), model);
+  assert.strictEqual(await hinted.model("box"), model);
+  assert.equal(urls.filter((u) => u.includes("box.bin")).length, 1, "a resident hinted model is not fetched again");
+
+  // A hint whose md5 is not a content address must not be treated as cached bytes.
+  const badUrls = [];
+  const bad = assetLoader({
+    ...hintedPackStore("box", file, "not-an-md5"),
+    fetch(url) {
+      badUrls.push(String(url));
+      if (String(url).includes("manifest.json")) throw new Error("offline");
+      return Promise.resolve({ ok: true, arrayBuffer: async () => MODEL_V2() });
+    },
+  });
+  assert.equal(await bad.model("box"), null);
+  assert.equal(bad.modelSync("box"), null);
+  assert.equal(badUrls.some((u) => u.includes("?h=")), false);
+
+  // Hinted, but the cache miss and the manifest both fail: null is not stored,
+  // so a later manifest can still load the model.
+  let online = false;
+  const recovering = assetLoader({
+    ...hintedPackStore("box", file, md5),
+    fetch(url) {
+      const u = String(url);
+      if (!online) throw new Error("offline");
+      if (u.includes("manifest.json")) {
+        return { ok: true, json: async () => ({ models: { box: { file, md5 } } }) };
+      }
+      return { ok: true, arrayBuffer: async () => MODEL_V2() };
+    },
+  });
+  assert.equal(await recovering.model("box"), null);
+  assert.equal(recovering.modelSync("box"), null);
+  online = true;
+  const recovered = await recovering.model("box");
+  assert.equal(recovered.idx.length, 3);
+  assert.strictEqual(recovering.modelSync("box"), recovered);
+
+  const bareUrls = [];
+  const bare = assetLoader({
+    fetch(url) {
+      bareUrls.push(String(url));
+      throw new Error("offline");
+    },
+  });
+  assert.equal(await bare.model("box"), null);
+  assert.equal(bare.modelSync("box"), null);
+  assert.equal(await bare.model("box"), null);
+  assert.equal(bareUrls.length, 2, "a miss with no hint is not stored as null");
+});
+
+test("offline loadModelsFor keeps a hinted pack model when the manifest cannot be fetched", async () => {
+  const md5 = "d".repeat(32);
+  const file = "models/box.bin";
+  const assets = assetLoader({
+    setTimeout, clearTimeout,
+    ...hintedPackStore("box", file, md5),
+    fetch(url) {
+      if (String(url).includes("manifest.json")) throw new Error("offline");
+      return Promise.resolve({ ok: true, arrayBuffer: async () => MODEL_V2() });
+    },
+  });
+  assert.equal(await assets.loadModelsFor('bakedModel("box")'), 1);
+  assert.equal(assets.modelSync("box").idx.length, 3);
+  assert.equal(await assets.modelsReady(1000, 'bakedModel("box")'), 1);
+  assert.equal(await assets.loadModelsFor('bakedModel("other")'), 0);
+  assert.equal(assets.modelSync("box").idx.length, 3, "the previous set stays while the next closure loads");
+});
 const packFetch = (gate) => async (url) => {
   if (/manifest\.json$/.test(url)) return { ok: true, json: async () => ({ models: { box: { file: "models/box.ax26" } } }) };
   if (gate) await gate;

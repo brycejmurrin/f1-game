@@ -16,6 +16,7 @@ import { ROOT } from "../helpers/root.mjs";
 import { withI18n } from "../helpers/i18n-ctx.mjs";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { seedHash32 } from "../helpers/seed-hash32.mjs";
+import { seedStore } from "../helpers/seed-store.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { fnSource } from "../helpers/fn-source.mjs";
 import { loadParts } from "../../tools/car/parts-sweep.mjs";
@@ -498,6 +499,41 @@ test("a damaged save normalises instead of throwing", () => {
   assert.deepEqual(host(d.data().streak), { count: 0, last: null });
 });
 
+test("another tab's challenge PB survives a lap before the storage event arrives", () => {
+  for (const variant of [undefined, "evening", "weekly"]) {
+    const disk = new Map();
+    let blocked = false;
+    function tab() {
+      const { ctx, G, D } = load();
+      ctx.localStorage = {
+        getItem: key => disk.get(key) ?? null,
+        setItem(key, value) {
+          if (blocked) throw new Error("quota");
+          disk.set(key, value);
+        },
+      };
+      seedStore(ctx);
+      G.store = ctx.GameStore.store;
+      const run = D.create(G, { ttDistance: 4 });
+      run.select("2026-09-03", "open", variant);
+      return run;
+    }
+    const a = tab(), b = tab();
+    a.record(90, "dry");
+    b.record(80, "wet");
+    const row = a.record(86, "dry");
+    assert.deepEqual(host(row), { best: 80, laps: 3, classes: {
+      dry: { best: 86, laps: 2 }, wet: { best: 80, laps: 1 },
+    } });
+    assert.equal(tab().shareResult().best, 80);
+    blocked = true;
+    a.record(75, "dry");
+    blocked = false;
+    assert.equal(a.record(85, "dry").best, 75, "retain the faster session-only lap");
+    assert.equal(tab().shareResult().best, 75);
+  }
+});
+
 test("an invalid saved best cannot block the next valid lap or appear in a shared result", () => {
   for (const [variant, key] of [[undefined, "daily.v1"], ["evening", "evening.v1"], ["weekly", "weekly.v1"]]) {
     const { d, G, stored } = load();
@@ -808,4 +844,17 @@ test("weekly history keeps a window of weeks and drops a week older than that wi
   assert.equal(days["2026-W40"].best, 80);
   assert.equal(days["2026-W41"].best, 70);
   assert.equal(stored.get("daily.v1"), undefined);
+});
+
+test("a delayed lap targets the captured challenge even after switching or stopping", () => {
+  for (const [variant, key] of [[undefined, "daily.v1"], ["evening", "evening.v1"], ["weekly", "weekly.v1"]]) {
+    const { d, stored } = load();
+    const plan = d.select("2026-12-28", "open", variant);
+    d.select("2026-12-29", "open");
+    d.stop();
+    stored.set(key, "[]");
+    assert.equal(d.record(81, "wet", plan).best, 81);
+    assert.deepEqual(Object.keys(JSON.parse(stored.get(key)).days), [plan.week || plan.day]);
+    assert.equal(d.record(82, "wet"), null);
+  }
 });
