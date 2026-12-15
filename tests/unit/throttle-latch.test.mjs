@@ -1134,3 +1134,20 @@ test("GAS TOGGLE: switching to toggle with the axis pedal already down does not 
   poll();
   assert.equal(Input.throttleLevel(), 0, "a pedal held across the mode switch is not a fresh push");
 });
+
+test("GAS TOGGLE: a mapped pedal first seen down after a missing snapshot must rearm", () => {
+  const { Input, pad, poll, sb } = bootPad();
+  Input.setHoldMode({ throttle: "toggle" });
+  Input.setPadAxisMap({ steer: 0, throttle: 2, throttleRest: 0, throttleFar: 1 });
+  poll();
+  sb.navigator.getGamepads = () => [null];
+  poll();
+  pad.axes[2] = 1;
+  sb.navigator.getGamepads = () => [pad];
+  poll(); poll();
+  assert.equal(Input.throttleLevel(), 0, "recovery is not a fresh push");
+  pad.axes[2] = 0; poll();
+  assert.equal(Input.throttleLevel(), 0, "lifting leaves gas off");
+  pad.axes[2] = 1; poll();
+  assert.equal(Input.throttleLevel(), 1, "a witnessed push still toggles gas");
+});
