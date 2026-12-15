@@ -1,6 +1,6 @@
 ---
 name: race-incidents-control
-description: "Use when crashes or race control misbehave: debris, cars flipping or freezing, pile-ups, red/yellow flags, VSC, a safety car stuck out or never deploying, or reliability retirements. Not for: AI racecraft → ai-racecraft; career DNF money → career-mode; handling → tune-physics."
+description: "Use when crashes or race control misbehave: debris, cars flipping/freezing, pile-ups, red/yellow/VSC flags, safety car stuck out or never deploying, reliability DNFs. Not for: AI → ai-racecraft; DNF money → career-mode; handling → tune-physics; hit-stop → f1-animation-cameras."
 ---
 
 ## Overview
@@ -13,7 +13,8 @@ touching car pose or speed.
 ## Scope
 
 This skill owns debris, marbles, panels and cones; R2/R3/C1 takeovers and pile-ups; the yellow/VSC/SC/red flag
-state and the overtake gate it drives; the blue-flag call (`SportingRegs` owns the time penalty: race-weekend); the
+state, the red-flag restart and the overtake gate it drives; the player's blue-flag warn and +5 s (`SportingRegs.createBlueFlagWatch`
+→ `blueFlagCall` in game.js; the AI yield is `AiDrive.letPassCase`; the SC/VSC pass penalty is race-weekend's); the
 reliability retirement plan (career-mode owns only what a DNF does to money and standings); incident determinism.
 
 Route away early: a car that will not move is HERE when `caution().level` ≠ 0 or `sinceT` grows (a flag stuck
@@ -62,7 +63,7 @@ Hooks:
 |---|---|
 | `__apex.debris(arg?)` | Enable/disable, inspect status, `{hazards:true}`, `{reset:true}`, `{burst:n}` (full contract: the hook's comment in `js/agent/apex.js`) |
 | `__apex.incident(arg?)` | R2/R3/C1 takeover status; `{launch:true}`, `{flags:{…}}`, `{reset:true}` to abort takeovers |
-| `__apex.caution(arg?)` | Inspect/toggle flags; pass `{hazards:true}` for live hazard list |
+| `__apex.caution(arg?)` | Inspect/toggle flags; `{hazards:true}` adds the live hazard list; `{force:0-3, cause}` flies a scripted flag (`RaceControl.hold`, exempt from the caps; `force:0` releases): the VM way to raise one |
 | `__apex.retirements()` | Inspect planned and active DNFs |
 | `__apex.reliability(mode?)` | Configure staged reliability behavior |
 | `__apex.carAt(i)` | Check `otEnabled`, pose, retirement state, and incident-visible effects |
@@ -72,14 +73,14 @@ Commands:
 
 ```sh
 # the local floor first (AGENTS.md rule 3); the full suite runs on the PR
-node --test tests/unit/race-control.test.mjs   # flags/caution rules, <1 s; also reliability, debris-*.test.mjs
+node --test tests/unit/race-control.test.mjs   # flags/caution rules, seconds; also reliability, debris-*.test.mjs
 node --test tests/unit/incident-gate.test.mjs  # R2/R3/C1 takeovers: promote, window, handback, release
-APEX_VM_PAGE_GROUP=b node --test tests/unit/adapted-specs.test.mjs   # race-control.spec (flags only, no IncidentSim) VM-adapted, NO browser (test:vm-page-b)
+APEX_VM_PAGE_GROUP=b APEX_VM_PAGE_ONLY=tests/specs/race-control.spec.js node --test tests/unit/adapted-specs.test.mjs   # race-control.spec alone (flags only, no IncidentSim), VM-adapted, NO browser; ~100 s, so background it (rule 4)
 # BROWSER specs (debris/race-control.spec): the PR's own CI, group physics-core (rule 5); a whole group is Bryce's opt-in
 ```
 
 ## Load on demand
 
-- Workflow, test map, traces (takeover never released, SC never deploys / stuck out), common mistakes → [references/workflow.md](references/workflow.md).
+- Workflow, test map, traces (takeover never released, SC never deploys / stuck out, red flag → restart), common mistakes → [references/workflow.md](references/workflow.md).
 - DNF on lap 1 / every race → [references/reliability-trace.md](references/reliability-trace.md).
 - Module headers: `js/physics/debris-world.js`, `js/physics/incident-sim.js`, `js/race/race-control.js`; `docs/DEBUG-HOOKS.md` `caution()`/`retirements()`.

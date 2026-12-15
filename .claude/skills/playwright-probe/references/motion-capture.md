@@ -19,7 +19,7 @@ below.
 
 ## Kerb / surface shimmer at a known place (Monaco kerbs)
 
-Two more tools, neither a driven clip. `motion-capture.mjs` always starts at its
+Two more tools, neither a driven clip. `node tools/shot/motion-capture.mjs` always starts at its
 fixed `jump()` (BROWSER; the default clip reaches Monaco T1, `turns[0]` in `monaco.js`), so it
 cannot dwell on a later kerb.
 
@@ -29,13 +29,13 @@ cannot dwell on a later kerb.
 2. BROWSER, still camera: `node tools/shot/flicker-gate.mjs --list` (no
    browser) prints the fixed SITES (a kerb site not listed there means adding an entry to `SITES` in that file, then
    `--site <id> --png`; exit 1 = over the ceiling). Then confirm in motion
-   with `motion-capture.mjs monaco 4 50` twice per side and compare p90.
+   with `node tools/shot/motion-capture.mjs monaco 4 50` twice per side and compare p90.
 
 Record: p90 per side (2 runs each), the commit A/B'd, the clip path.
 
 ## When to reach for something else
 
-- Static look / framing → **playwright-probe** (`shot.mjs`, `apex-capture.mjs`).
+- Static look / framing → **playwright-probe** (`node tools/shot/shot.mjs`, `node tools/shot/apex-capture.mjs`).
 - Shader / GL state → **renderer-debug**.
 - Frame-time / GC / build spikes → the perf-profile reference (SKILL.md §References).
 
@@ -74,9 +74,9 @@ Editing `js/`/`css/` needs no cache bump (`node tools/gen/gen-shell.mjs --check`
 ### A/B a rendering change
 
 ```sh
-node tools/shot/motion-capture.mjs monaco 4 50      # on your branch → note p90
-# revert the change
 node tools/shot/motion-capture.mjs monaco 4 50      # baseline → note p90
+# switch states by commands.md §Before/after captures (stash push + apply <sha>, never pop)
+node tools/shot/motion-capture.mjs monaco 4 50      # with the change → note p90
 ```
 
 Real result from the near-plane depth fix (0.2 → 0.3): **p90 0.21 → 0.00**

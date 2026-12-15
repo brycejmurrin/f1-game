@@ -3,8 +3,9 @@
 Read when you take over a PR (`CONTINUE PR #<n>`), judge whether its owner is alive, or park one. Home of the
 ownership rules skill `steward` §Lane 3 points at.
 
-- **Adopt line.** Remove `needs-owner` and comment `adopts PR #<n> — <host>:<session id>` yourself (the launching
-  orchestrator may have done both). `ADOPT_RE` reads the owner right after the dash: a head sha goes AFTER it
+- **Adopt line.** `gh-body.mjs --adopt` (below) posts `adopts PR #<n> — <host>:<session id> head <sha7>` after it
+  writes the lease, and prints the `needs-owner` DELETE; do not hand-post it before the lease (a launching
+  orchestrator may already have posted one). `ADOPT_RE` reads the owner right after the dash: a head sha goes AFTER it
   (`adopts PR #<n> — cloud:session_x head <sha7>`), never `adopts PR #<n> at <sha> —` (a CONTINUE brief prints the
   line on `ADOPT:`). Work from the Hand-off block and the Plan. On a PR the NEWEST adoption comment wins (stand down
   if a newer one appears), the opposite of issue claims.

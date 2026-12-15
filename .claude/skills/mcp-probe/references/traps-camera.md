@@ -3,13 +3,13 @@
 Load from traps.md when debugging this class of failure.
 
 ## Contents
-- A SECOND trap: `snapCam()` after a free-cam call cancels the free-cam
-- A FIFTH trap: only `chase` (and other player-relative modes) hold still for a frozen before/after pair — broadcast-cut cameras and the debug free-cam don't
-- A SEVENTH trap: the chase cam auto-cuts to a broadcast angle after ~2 s idle
-- A TWELFTH trap: the CAMERA only advances on real rAF frames — not on step()
-- A TENTH trap: camera `lat` and circuit `gap` are different spaces
+- `snapCam()` after a free-cam call cancels the free-cam
+- Frozen before/after pairs: only `chase` holds still; broadcast cuts move and a free-cam skips the draw-distance cull
+- The chase cam auto-cuts to a broadcast angle after ~2 s idle
+- The CAMERA only advances on real rAF frames — not on step()
+- Camera `lat` and circuit `gap` are different spaces
 
-## A SECOND trap: `snapCam()` after a free-cam call cancels the free-cam
+## `snapCam()` after a free-cam call cancels the free-cam
 
 `park()`/`jump()` need `snapCam()` right after them (see `docs/DEBUG-HOOKS.md`).
 `orbit()`/`view()`/`dolly()`/`eyeAt()`/`roadside()`/`cinematic()`/`sky()` do
@@ -41,7 +41,7 @@ await new Promise(r => requestAnimationFrame(r));
 `viewState().dbgCamActive` tells you which camera is actually live — check it
 once when setting up a shot sequence rather than assuming.
 
-## A FIFTH trap: only `chase` (and other player-relative modes) hold still for a frozen before/after pair — broadcast-cut cameras and the debug free-cam don't
+## Frozen before/after pairs: only `chase` holds still; broadcast cuts move and a free-cam skips the draw-distance cull
 
 Three separate ways a "stable" comparison turns out not to be, all found in one
 session (2026-08-13) proving out the lighting-tuner distance sliders:
@@ -60,8 +60,8 @@ decimal places across `lightTune()` + `step()` calls with no re-snap. **Use
 `chase` (or another confirmed player-relative mode) for any comparison pair,
 and verify by diffing `viewState().eye`/`.tgt` between the two states before
 trusting the screenshots** — don't assume any non-`chase` mode is safe just
-because it's not `orbit()`/`view()` (the free-cam family covered by the SECOND
-trap above).
+because it's not `orbit()`/`view()` (the free-cam family: §`snapCam()` after a free-cam
+call, above).
 
 **2. `orbit()`/`view()`/`eyeAt()`-family calls silently zero the draw-distance
 cull.** `game.js` picks `frame.cullDist` from `dbgCam || cine` first
@@ -97,7 +97,7 @@ __apex.park(s); __apex.snapCam();
 // screenshot "after"
 ```
 
-NOTE: see the SEVENTH trap below (chase cam auto-cuts after ~2s idle) — the
+NOTE: see §The chase cam auto-cuts below (~2 s idle) — the
 `viewState().eye`/`.tgt` re-check above only proves the camera hadn't moved
 *at the moment you captured it*, not at the moment the screenshot itself
 fired. If your setup call and your screenshot call are separated by more than
@@ -105,7 +105,7 @@ about 1.5s of real wall-clock (MCP round-trip latency, not `step()`'s
 simulated time), re-verify `viewState()` again immediately after the
 screenshot, not just before it.
 
-## A SEVENTH trap: the chase cam auto-cuts to a broadcast angle after ~2 s idle
+## The chase cam auto-cuts to a broadcast angle after ~2 s idle
 
 Even with `frozen: true` and `speed: 0`, the CHASE camera (not the free-cam)
 periodically jumps `eye`/`tgt` to an unrelated position — MEASURED: stable for
@@ -116,7 +116,7 @@ throughout — this is not a mode switch you can detect from `viewState()`
 alone, and the player's own `physState()` position never moves, so it is
 purely a camera-side idle/broadcast-style cycle. A screenshot taken more than
 ~1.5 s after `snapCam()` can silently land on one of these cut angles instead
-of the expected close driving shot — combined with the fifth trap above, this
+of the expected close driving shot — combined with §Frozen before/after pairs above, this
 is what originally made a parked car look like it was "flying" over Monaco's
 harbour. Two ways to avoid it: take the chase-cam shot within ~1.5 s of
 `snapCam()` (before the first cut), or — safer for any multi-shot comparison
@@ -125,7 +125,7 @@ as the sky/cloud guidance above; it held perfectly static (six samples, zero
 drift, ~3 s span) in the same session where chase cam cut twice in the same
 window.
 
-## A TWELFTH trap: the CAMERA only advances on real rAF frames — not on step()
+## The CAMERA only advances on real rAF frames — not on step()
 
 `act()` and `step()` advance PHYSICS. They do not run the camera smoothing in
 js/game.js (`camEye`/`camTgt` damp toward the solved vantage), so a loop of
@@ -159,7 +159,7 @@ are actually rotating (`yawRate > 5`) and report a median, not a mean. It is a
 small sample by construction — enough to separate 0.55 deg from 3.34 deg, not
 enough to quote three significant figures.
 
-## A TENTH trap: camera `lat` and circuit `gap` are different spaces
+## Camera `lat` and circuit `gap` are different spaces
 
 `eyeAt(f, lat, …)` measures `lat` from the **centreline**. A circuit places
 scenery with `anchor(k, side, gap)` / `building(k, side, gap, w, …)`, where

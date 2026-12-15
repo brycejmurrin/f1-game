@@ -1,12 +1,11 @@
 # Multiplayer debug workflow — layer classify, loopback, ICE/TURN, three-player, mistakes
 
-Load from the SKILL.md index when the task needs this detail.
-
 ## Contents
 - Workflow / Implementation
 - "Build mismatch" though both are on the live build
 - Rival never appears (connected, no second car)
 - Rival never moves (connected, remote car frozen)
+- Rivals desync (laps, finishers or caution disagree)
 - Three-player (star topology)
 - Common Mistakes
 
@@ -103,6 +102,8 @@ Load from the SKILL.md index when the task needs this detail.
 8. **Verify in order.**
    - Run `npm run test:net-unit` before any browser group; it covers transport,
      SDP, rendezvous, QR, snapshot, and session contracts.
+     A file also red on the deploy tip is a pre-existing red: name it in the PR, do not
+     count it as yours (AGENTS.md rule 9 still forbids skipping it).
    - The browser specs (`tests/specs/multiplayer-*.spec.js`) are the `net` group: CI runs them on the PR (a whole
      group, `remote-group.mjs net`, is Bryce's opt-in). Never locally (AGENTS.md rule 5).
    - The real-RTC scripts (`tools/net/rtc-e2e*.mjs`) boot Chromium: a parent-session diagnosis aid for ICE
@@ -139,6 +140,14 @@ Trace the path in order, stop at the first broken link:
 Offline (no browser), single files:
    `node --test tests/unit/net-session.test.mjs` (sync/routing), `net-snapshot.test.mjs` (interp), `net-authority.test.mjs` (who owns which car). 
    Green rules out the exercised contracts, not every game-loop/wire combination; inspect the first failed live link next, using step 6 for ICE evidence. The whole `npm run test:net-unit` is the pre-browser gate (step 8), not needed to localise this.
+
+## Rivals desync (laps, finishers or caution disagree)
+
+Once a second the host broadcasts `EV.DIGEST` (`NetSnapshot.stateDigest`: per wire id lap, finished, retired, plus the
+caution level; positions are left out on purpose). The guest grades it in `netplay.js` `onPeerDigest`: a mismatch bumps
+`__apex.net().digestMismatch`, sets `digestMismatchWires` and logs `state digest mismatch wire …` (`ns:"net"`).
+Nothing corrects a car (authority model): find which side's lap/finish/retire event for those wires went missing.
+Offline: `node --test tests/unit/net-snapshot.test.mjs tests/unit/netplay-resilience.test.mjs`.
 
 ## Three-player (star topology)
 
