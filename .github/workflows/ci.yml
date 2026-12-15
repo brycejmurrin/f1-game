@@ -415,9 +415,15 @@ jobs:
       - name: Inputs hash (guards)
         id: h
         if: steps.reuse.outputs.reuse != 'true' && env.NO_MEMO != '1'
+        # #12399 T2: the verdict this key replays depends on more than the tree. Non-PR events run the
+        # guards ADVISORY (F docs figures, N notes age, R ratchets: the same conditions as the steps below),
+        # and the ratchet ceilings are judged against RATCHET_BASE, so both go in the key: a green advisory
+        # push on tree T must never replay as a strict PR verdict on T.
         env:
           GUARDS_MODE: ${{ steps.scope.outputs.mode }}
-        run: echo "key=guards-a${DRAFT_PAIR:+b}-${{ runner.os }}-${GUARDS_MODE}-$(node tools/ci/inputs-hash.mjs guards)" >> "$GITHUB_OUTPUT"
+          ADVISORY: ${{ format('{0}{1}{2}', github.event_name != 'pull_request' && 'F' || '', github.event_name != 'pull_request' && github.ref_name == 'claude/f1-game-project-26h3ng' && 'N' || '', (github.event_name == 'push' || inputs.concurrency_key != '') && 'R' || '') }}
+          RATCHET_BASE: ${{ github.event.pull_request.base.sha || (github.event_name == 'push' && github.ref_name == 'claude/f1-game-project-26h3ng' && github.event.before) || (inputs.concurrency_key != '' && github.sha) || 'origin/claude/f1-game-project-26h3ng' }}
+        run: echo "key=guards-a${DRAFT_PAIR:+b}-${{ runner.os }}-${GUARDS_MODE}-${ADVISORY:+adv}${ADVISORY:-strict}-${RATCHET_BASE//\//_}-$(node tools/ci/inputs-hash.mjs guards)" >> "$GITHUB_OUTPUT"
       - name: Verdict cache lookup
         id: memo
         if: steps.reuse.outputs.reuse != 'true' && env.NO_MEMO != '1'
@@ -547,9 +553,15 @@ jobs:
       - name: Inputs hash (guards)
         id: h
         if: steps.reuse.outputs.reuse != 'true' && env.NO_MEMO != '1'
+        # #12399 T2: the verdict this key replays depends on more than the tree. Non-PR events run the
+        # guards ADVISORY (F docs figures, N notes age, R ratchets: the same conditions as the steps below),
+        # and the ratchet ceilings are judged against RATCHET_BASE, so both go in the key: a green advisory
+        # push on tree T must never replay as a strict PR verdict on T.
         env:
           GUARDS_MODE: ${{ steps.scope.outputs.mode }}
-        run: echo "key=guards-b-${{ runner.os }}-${GUARDS_MODE}-$(node tools/ci/inputs-hash.mjs guards)" >> "$GITHUB_OUTPUT"
+          ADVISORY: ${{ format('{0}{1}{2}', github.event_name != 'pull_request' && 'F' || '', github.event_name != 'pull_request' && github.ref_name == 'claude/f1-game-project-26h3ng' && 'N' || '', (github.event_name == 'push' || inputs.concurrency_key != '') && 'R' || '') }}
+          RATCHET_BASE: ${{ github.event.pull_request.base.sha || (github.event_name == 'push' && github.ref_name == 'claude/f1-game-project-26h3ng' && github.event.before) || (inputs.concurrency_key != '' && github.sha) || 'origin/claude/f1-game-project-26h3ng' }}
+        run: echo "key=guards-b-${{ runner.os }}-${GUARDS_MODE}-${ADVISORY:+adv}${ADVISORY:-strict}-${RATCHET_BASE//\//_}-$(node tools/ci/inputs-hash.mjs guards)" >> "$GITHUB_OUTPUT"
       - name: Verdict cache lookup
         id: memo
         if: steps.reuse.outputs.reuse != 'true' && env.NO_MEMO != '1'
@@ -690,9 +702,15 @@ jobs:
       - name: Inputs hash (guards)
         id: h
         if: steps.reuse.outputs.reuse != 'true' && env.NO_MEMO != '1'
+        # #12399 T2: the verdict this key replays depends on more than the tree. Non-PR events run the
+        # guards ADVISORY (F docs figures, N notes age, R ratchets: the same conditions as the steps below),
+        # and the ratchet ceilings are judged against RATCHET_BASE, so both go in the key: a green advisory
+        # push on tree T must never replay as a strict PR verdict on T.
         env:
           GUARDS_MODE: ${{ steps.scope.outputs.mode }}
-        run: echo "key=guards-c${DRAFT_PAIR:+d}-${{ runner.os }}-${GUARDS_MODE}-$(node tools/ci/inputs-hash.mjs guards)" >> "$GITHUB_OUTPUT"
+          ADVISORY: ${{ format('{0}{1}{2}', github.event_name != 'pull_request' && 'F' || '', github.event_name != 'pull_request' && github.ref_name == 'claude/f1-game-project-26h3ng' && 'N' || '', (github.event_name == 'push' || inputs.concurrency_key != '') && 'R' || '') }}
+          RATCHET_BASE: ${{ github.event.pull_request.base.sha || (github.event_name == 'push' && github.ref_name == 'claude/f1-game-project-26h3ng' && github.event.before) || (inputs.concurrency_key != '' && github.sha) || 'origin/claude/f1-game-project-26h3ng' }}
+        run: echo "key=guards-c${DRAFT_PAIR:+d}-${{ runner.os }}-${GUARDS_MODE}-${ADVISORY:+adv}${ADVISORY:-strict}-${RATCHET_BASE//\//_}-$(node tools/ci/inputs-hash.mjs guards)" >> "$GITHUB_OUTPUT"
       - name: Verdict cache lookup
         id: memo
         if: steps.reuse.outputs.reuse != 'true' && env.NO_MEMO != '1'
@@ -778,9 +796,15 @@ jobs:
       - name: Inputs hash (guards)
         id: h
         if: steps.reuse.outputs.reuse != 'true' && env.NO_MEMO != '1'
+        # #12399 T2: the verdict this key replays depends on more than the tree. Non-PR events run the
+        # guards ADVISORY (F docs figures, N notes age, R ratchets: the same conditions as the steps below),
+        # and the ratchet ceilings are judged against RATCHET_BASE, so both go in the key: a green advisory
+        # push on tree T must never replay as a strict PR verdict on T.
         env:
           GUARDS_MODE: ${{ steps.scope.outputs.mode }}
-        run: echo "key=guards-d-${{ runner.os }}-${GUARDS_MODE}-$(node tools/ci/inputs-hash.mjs guards)" >> "$GITHUB_OUTPUT"
+          ADVISORY: ${{ format('{0}{1}{2}', github.event_name != 'pull_request' && 'F' || '', github.event_name != 'pull_request' && github.ref_name == 'claude/f1-game-project-26h3ng' && 'N' || '', (github.event_name == 'push' || inputs.concurrency_key != '') && 'R' || '') }}
+          RATCHET_BASE: ${{ github.event.pull_request.base.sha || (github.event_name == 'push' && github.ref_name == 'claude/f1-game-project-26h3ng' && github.event.before) || (inputs.concurrency_key != '' && github.sha) || 'origin/claude/f1-game-project-26h3ng' }}
+        run: echo "key=guards-d-${{ runner.os }}-${GUARDS_MODE}-${ADVISORY:+adv}${ADVISORY:-strict}-${RATCHET_BASE//\//_}-$(node tools/ci/inputs-hash.mjs guards)" >> "$GITHUB_OUTPUT"
       - name: Verdict cache lookup
         id: memo
         if: steps.reuse.outputs.reuse != 'true' && env.NO_MEMO != '1'
