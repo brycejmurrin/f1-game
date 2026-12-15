@@ -7617,10 +7617,10 @@ function render(dt) {
   // plane CANNOT simply be raised globally: the cockpit rig sits 0.46 m from
   // the eye (see _rigT), so anything above ~0.35 slices the steering wheel and
   // fascia out of frame. Only cockpit/hood views have geometry that close, so
-  // they keep 0.3 and every other view takes a near plane that buys back a lot
+  // they keep <= 0.3 (cockpit/helmet 0.09, #11237) and every other view takes a near plane that buys back a lot
   // of depth resolution for free.
   const _projMode = camId;
-  const _nearM = (_projMode === "cockpit" || _projMode === "hood" || _projMode === "helmet") ? 0.3 : 0.9;
+  const _nearM = (_projMode === "cockpit" || _projMode === "helmet") ? 0.09 : _projMode === "hood" ? 0.3 : 0.9;   // #11237: 0.09 for the seat views, probed z-fight-neutral on TLX/GLX/WGX
   const _near = cine ? FlybySeq.NEAR : (dbgCam ? 0.3 : _nearM), _nz = dbgCam?.near > 0 ? dbgCam.near : _near;   // dbgCam.near: a camera's own explicit plane (onboard flyby seat G328, TV director G329)
   M4.perspectiveTo(_mProj, fovY, gfx.aspect, _nz, farPlane);
   if (homeTrack && !dbgCam) { const view = uiExperience.trackCamera(); _mProj[8] = view.shiftX; _mProj[9] = view.shiftY; }
@@ -7961,7 +7961,7 @@ function render(dt) {
           if (outsideFieldRange(c, dx, dz)) continue;
         }
         const dy = tmpP[1] - camEye[1];
-        if (GameCams.eyeInsideCar(-(dx * smp2.t[0] + dz * smp2.t[2]), -(dx * smp2.r[0] + dz * smp2.r[2]), -dy, _nearM + 0.3)) continue;
+        if (GameCams.eyeInsideCar(-(dx * smp2.t[0] + dz * smp2.t[2]), -(dx * smp2.r[0] + dz * smp2.r[2]), -dy, Math.max(_nearM, 0.3) + 0.3)) continue;
       }
       bankC = Tracks.banking(track, cS, renderX, _bankScratch);
       tmpP[1] = smp2.p[1] + (bankC ? bankC.dy : 0);   // road SURFACE height: legit
