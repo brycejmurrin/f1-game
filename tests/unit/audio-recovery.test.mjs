@@ -153,6 +153,31 @@ test("a context rebuild replaces cached noise and keeps the delayed sample fallb
   assert.ok(started.filter((n) => n.kind === "src" && n.loop && fresh.buffers.includes(n.buffer)).every((n) => !oldBuffers.has(n.buffer)));
 });
 
+test("a late library restore while hidden keeps the pending music resume and respects an explicit stop", async () => {
+  const { A, contexts, document, listeners, started } = boot();
+  A.init(); A.startMusic(); await flush();
+  contexts[0].currentTime = 1.25;
+  const visible = async (show) => { document.hidden = !show; listeners.visibilitychange(); await flush(); };
+  await visible(false);
+  // AudioPanel.init applies the saved source after MusicLib.init resolves.
+  A.setMusicSource("all");
+  await visible(true);
+  assert.equal(A.currentTrackId(), "builtin:menu");
+  assert.equal(started.filter(n => n.kind === "src" && !n.loop).at(-1).startArgs[1], 1.25);
+
+  await visible(false);
+  A.addTracks([{ id: "user:late", url: "blob:late" }]);
+  A.setMusicSource("user");
+  await visible(true);
+  assert.equal(A.currentTrackId(), "user:late");
+
+  await visible(false);
+  A.stopMusic();
+  A.setMusicSource("builtin");
+  await visible(true);
+  assert.equal(A.currentTrackId(), null);
+});
+
 test("hiding resumes a track from its position; an explicit stop starts it fresh", async () => {
   const { A, started, fetched, contexts, document, listeners } = boot();
   A.init(); A.startMusic(); await flush();
