@@ -7605,22 +7605,13 @@ function render(dt) {
   }
   const photoLens = typeof PhotoStudio !== "undefined" ? PhotoStudio.lens?.() : null;
   if (photoLens?.mm) fovY = PhotoStudio.focalFov(photoLens.mm, gfx.aspect);
-  // Near plane 0.3 (was 0.2): pushing the near distance out sharpens depth-buffer
-  // precision across the scene — the biggest single lever against z-fighting /
-  // shadow flicker. Capped at 0.3 (not higher): the cockpit rig keeps the wheel /
-  // dash fascia a proven 0.46 m from the eye (COCKPIT_EYE_FWD + _rigT), so 0.3
-  // still clears it with ~9 cm to spare while raising the far/near precision
-  // floor ~1.5x vs 0.2.
-  // Per-camera near plane. Depth precision is governed by the near:far RATIO,
-  // and a 0.3 m near against a 900 m far spends almost all of it in the first
-  // few metres — which is why distant coplanar geometry z-fights. The near
-  // plane CANNOT simply be raised globally: the cockpit rig sits 0.46 m from
-  // the eye (see _rigT), so anything above ~0.35 slices the steering wheel and
-  // fascia out of frame. Only cockpit/hood views have geometry that close, so
-  // they keep <= 0.3 (cockpit/helmet 0.09, #11237) and every other view takes a near plane that buys back a lot
-  // of depth resolution for free.
+  // Per-camera near plane. Depth precision follows the near:far RATIO, so a low
+  // near spends it in the first metres and distant coplanar geometry z-fights.
+  // Chase views take 0.9. Seat views (cockpit/helmet) sit 0.46 m from the
+  // wheel/fascia (_rigT) and take 0.09 (#11237: probed z-fight-neutral on
+  // TLX/GLX/WGX, no clip); hood keeps 0.3.
   const _projMode = camId;
-  const _nearM = (_projMode === "cockpit" || _projMode === "helmet") ? 0.09 : _projMode === "hood" ? 0.3 : 0.9;   // #11237: 0.09 for the seat views, probed z-fight-neutral on TLX/GLX/WGX
+  const _nearM = (_projMode === "cockpit" || _projMode === "helmet") ? 0.09 : _projMode === "hood" ? 0.3 : 0.9;
   const _near = cine ? FlybySeq.NEAR : (dbgCam ? 0.3 : _nearM), _nz = dbgCam?.near > 0 ? dbgCam.near : _near;   // dbgCam.near: a camera's own explicit plane (onboard flyby seat G328, TV director G329)
   M4.perspectiveTo(_mProj, fovY, gfx.aspect, _nz, farPlane);
   if (homeTrack && !dbgCam) { const view = uiExperience.trackCamera(); _mProj[8] = view.shiftX; _mProj[9] = view.shiftY; }
@@ -7961,7 +7952,7 @@ function render(dt) {
           if (outsideFieldRange(c, dx, dz)) continue;
         }
         const dy = tmpP[1] - camEye[1];
-        if (GameCams.eyeInsideCar(-(dx * smp2.t[0] + dz * smp2.t[2]), -(dx * smp2.r[0] + dz * smp2.r[2]), -dy, Math.max(_nearM, 0.3) + 0.3)) continue;
+        if (GameCams.eyeInsideCar(-(dx * smp2.t[0] + dz * smp2.t[2]), -(dx * smp2.r[0] + dz * smp2.r[2]), -dy, Math.max(_nearM, 0.3) + 0.3)) continue;   // cull radius stays 0.6 in seat views
       }
       bankC = Tracks.banking(track, cS, renderX, _bankScratch);
       tmpP[1] = smp2.p[1] + (bankC ? bankC.dy : 0);   // road SURFACE height: legit
