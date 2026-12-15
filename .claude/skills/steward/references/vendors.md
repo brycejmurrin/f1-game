@@ -24,6 +24,19 @@ to the orchestrator and never calls `AskUserQuestion` or `PushNotification`: onl
 
 **Model (every launch, DAD included):** pass it explicitly: routine = `composer-2.5`, hard = `grok-4.7` (in the Cursor models list; #7854 Grok/DAD); never `default` or Auto (`docs/AGENT-SURFACE.md` §Bootstrap).
 
+### Cheat sheet (read once)
+
+- **Cwd:** the shell starts in `/agent`; `cd /agent/repos/f1-game` before repo commands.
+- **Timing:** `/usr/bin/time` is absent; bracket work with `date +%s%3N` deltas.
+- **Draft state (read):** `gh api repos/brycejmurrin/f1-game/pulls/<n> --jq .draft` — `gh pr view` / `gh pr ready` are guard-blocked (`bash-guard.sh`).
+- **Draft → ready (write):** `ManagePullRequest` `update_pr` with `draft:false` once `node tools/ci/ship-pr.mjs --pr <n>` exits 0 (full route: **Drafter** below). `POST …/pulls/<n>/ccr/ready_for_review` returns 404 for this token; REST `PATCH …/pulls/<n> -F draft=false` does not flip ready — only a body `-F body=@<file>` PATCH is in the guard recipe.
+- **PR body:** write the full body to an absolute path; in the **next** shell call `gh api -X PATCH repos/brycejmurrin/f1-game/pulls/<n> -F body=@/abs/path` (`@` inside the `-F` value, never a quoted literal `@/path`). Re-read the body before ticking Plan. One-liners: `node tools/ci/gh-body.mjs --help` once; allow-list in **GitHub identity** below.
+- **Plan before `land`:** every `## Plan` line must be `[x]` with evidence, including `now:`, `monitor:`, and `land:` — `ready-gate` refuses open items.
+- **CI:** never poll Actions; `cursor-subscriptions-subscribe_github_ci` needs `options: { repo, branch }` (read `~/.cursor/skills-cursor/subscribe` once), then end the turn — §Floor waits and ship-pr off Claude.
+- **Floor waits:** `sleep` ≥ 20s and poll loops are hook-blocked; use `wait-for.mjs` in the paragraph below (not `sleep && tail`).
+- **Codex mirror skills:** a skill in `tests/unit/f1-dev-tools-codex.test.mjs` `reviewed` digests needs that digest refreshed in the same PR when its `.claude/skills/<name>/SKILL.md` changes.
+- **Known Cursor-VM verify reds (env, until #12045):** `tests/unit/merge-train.test.mjs` "SCREEN ON OPEN"; `tests/unit/flake-tally.test.mjs` (HTTP 401). Note as unrelated if they are the only failures.
+
 **Owner format and the orchestrator route:** §Every non-Claude host below.
 
 **PR tools (direct, built-in):** `ManagePullRequest` (actions `create_pr`, `update_pr` incl. the draft→ready
