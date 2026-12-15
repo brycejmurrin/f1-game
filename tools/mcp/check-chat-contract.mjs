@@ -8,7 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import {CONTRACT,GATEWAY_TOOLS,RELEASE,UPSTREAMS} from './chat-gateway.mjs';
+import {captureOccupancy, CONTRACT,GATEWAY_TOOLS,RELEASE,UPSTREAMS} from './chat-gateway.mjs';
 import {safeText, validateHarnessRead} from './apex-harness-sessions.mjs';
 import { isMain } from "../lib/is-main.mjs";
 import {compareGatewayCatalog, DIGEST_FORMAT, inputSchemaDigest, normalizeHostName, parseHostSnapshot,
@@ -210,7 +210,9 @@ async function captureCanary(client, advertised, expectedCheckout) {
   if (server.stale !== false || !Number.isFinite(Date.parse(server.startedAt))) {
     return {...fail('freshness_unverified'), checkout};
   }
-  const occupied = body.lock.held || body.browserJob !== null || body.next?.action === 'wait';
+  const occupancy = captureOccupancy(body);
+  if (occupancy.state === 'unknown') return fail('occupancy_unverified');
+  const occupied = occupancy.state === 'blocked' || body.next?.action === 'wait' || body.next?.action === 'attach';
   return {status: 'pass', expectedCheckout, checkout, occupied};
 }
 
