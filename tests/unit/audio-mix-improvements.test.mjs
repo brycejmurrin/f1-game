@@ -230,6 +230,31 @@ test('MY TRACKS IndexedDB: a lost connection reopens once and the write lands; v
   assert.equal(idb.disk.opens.length, 3);
   assert.equal(L.available(), true);
 });
+for (const action of ['remove', 'clear']) {
+  test(`MY TRACKS can retry ${action} after a transient reopen failure`, async () => {
+    const idb = fakeIdb(), { L, removed } = bootMusicLib(idb);
+    await L.add([{ name: 'song.mp3', type: 'audio/mpeg', size: 5 }]);
+    const open = idb.indexedDB.open;
+    idb.disk.failNextTx = new DOMException('lost', 'InvalidStateError');
+    idb.indexedDB.open = () => {
+      const r = {};
+      queueMicrotask(() => r.onerror());
+      return r;
+    };
+    const attempt = () => action === 'clear' ? L.clear() : L.remove(1);
+    await attempt();
+    assert.equal(L.available(), false);
+    assert.equal(L.count(), 1);
+    assert.deepEqual(removed, []);
+
+    idb.indexedDB.open = open;
+    await attempt();
+    assert.equal(L.available(), true);
+    assert.equal(idb.disk.stores.get('tracks').rows.size, 0);
+    assert.equal(L.count(), 0);
+    assert.deepEqual(removed, ['user:1']);
+  });
+}
 test('one non-Blob record skips only that track; the rest of the library stays usable (#10166 F-M6)', async () => {
   const added = [], made = [];
   const ctx = vm.createContext({ Log: { info() {}, warn() {} }, GameAudio: { addTracks: (e) => added.push(...e), tracks: () => [] }, document: { readyState: 'loading', getElementById: () => null, addEventListener() {} }, setTimeout, clearTimeout,
