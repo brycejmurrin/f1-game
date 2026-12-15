@@ -139,7 +139,8 @@ const SaveHealth = (function () {
     const list = node(doc, "div"); let historyRevision = 0;
     // Mount before the first read. Keep the point buttons and confirmations outside the live region.
     const feedback = node(doc, "div"); feedback.setAttribute("aria-live", "polite");
-    choice.onchange = () => { historyRevision++; list.replaceChildren(); feedback.replaceChildren(); };
+    const enable = () => show.removeAttribute("aria-disabled");
+    choice.onchange = () => { historyRevision++; enable(); list.replaceChildren(); feedback.replaceChildren(); };
     show.onclick = async () => {
       if (show.getAttribute("aria-disabled") === "true") return;
       const api = opts.restorePoints || (typeof CareerRestorePoints !== "undefined" && CareerRestorePoints);
@@ -151,8 +152,8 @@ const SaveHealth = (function () {
       let result;
       try { result = await api.list(f, i); }
       catch (_) { result = { ok: false }; }
-      finally { show.removeAttribute("aria-disabled"); }
       if (revision !== historyRevision) return;
+      enable();
       list.replaceChildren();
       if (!result.ok || !result.items.length) { feedback.appendChild(node(doc, "p", result.ok ? "No restore points for this slot yet." : "Restore history could not be read.")); return; }
       let previewRevision = 0;
