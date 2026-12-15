@@ -6,7 +6,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { diffAudits, diffVerdict, formatDiff } from "../../tools/ui/audit-diff.mjs";
 import { paintInsets, judgePaint } from "../../tools/lib/paint-floor.mjs";
-import { markAbsentRoot, geometryEmulation, printedDprNote, parseArgv, LAYOUT_AUDIT_FLAGS, LAYOUT_AUDIT_HELP } from "../../tools/ui/layout-audit.mjs";
+import { hudTouchOverlaps, markAbsentRoot, geometryEmulation, printedDprNote, parseArgv, LAYOUT_AUDIT_FLAGS, LAYOUT_AUDIT_HELP } from "../../tools/ui/layout-audit.mjs";
+import { issueCount } from "../../tools/ui/audit-summary.mjs";
 import { CliArgError } from "../../tools/lib/cli-args.mjs";
 import { SCREENS } from "../../tools/ui/menu-screens.mjs";
 import { createLayoutAuditTimings } from "../../tools/ui/layout-audit-timings.mjs";
@@ -164,4 +165,18 @@ test("every index.html dialog and .screen root is a layout-audit SCREENS root", 
   assert.equal(shellRoots.length >= 20, true, `the index.html scan found ${shellRoots.length} roots; the regexes drifted`);
   const measured = new Set(SCREENS.map((s) => s.root));
   assert.deepEqual(shellRoots.filter((r) => !measured.has(r)), []);
+});
+
+test("HUD audit flags a visible readout over a touch button even when the button still receives taps", () => {
+  const up = { key: "shift-up", role: "ctrl", visible: true, x: 71, y: 136, r: 174, b: 239 };
+  const rel = { key: "rel", role: "hud", visible: true, x: 55, y: 188, r: 118, b: 210 };
+  const overlaps = (extra) => hudTouchOverlaps([up, { ...rel, ...extra }], { w: 852, h: 393 });
+  const bad = row({ hudOverlap: overlaps({}) });
+  assert.deepEqual(bad.hudOverlap, ["rel+shift-up"]);
+  assert.equal(issueCount(bad), 1);
+  assert.equal(diffAudits({ rows: [row()] }, { rows: [bad] }).added[0].finding, "hudOverlap: rel+shift-up");
+  for (const exempt of [{ visible: false }, { fadedByAncestor: true }, { contains: ["shift-up"] },
+    { x: 173, y: 71, r: 236, b: 93 }, { role: "ctrl", key: "btn-brake" }]) {
+    assert.deepEqual(overlaps(exempt), []);
+  }
 });

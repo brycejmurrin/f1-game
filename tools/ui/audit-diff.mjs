@@ -4,13 +4,13 @@
 //
 // A finding is one entry of a category layout-audit counts as "something to
 // look at": clipped, offscreen, docOverflowX, errors, tinyTaps, underHardware,
-// starved. Identity is category + element (+ the clipping ancestor for
+// starved, hudOverlap. Identity is category + element (+ the clipping ancestor for
 // `clipped`), so a box that moved a few px is not a new finding, but a control
 // that newly clips is. A cell skipped in either run is listed as unmeasured,
 // never as a pass.
 import fs from "node:fs";
 
-const LISTS = ["clipped", "offscreen", "tinyTaps", "underHardware", "starved", "errors"];
+const LISTS = ["clipped", "offscreen", "tinyTaps", "underHardware", "starved", "hudOverlap", "errors"];
 
 /** The finding keys of one audit row, as a Set of strings. */
 export function rowFindings(row) {

@@ -18,7 +18,7 @@
 //   node tools/ui/audit-summary.mjs some/other/dir --json          # another folder or an audit.json; one JSON object
 //
 // It uses layout-audit's own definitions: "bad" = clipped, offscreen, document x-overflow, errors, tiny taps, under the
-// hardware inset, starved or missing its screen root; a SKIPPED cell is counted apart (nothing was measured, so it is neither a pass nor a finding);
+// hardware inset, starved, HUD overlap or missing its screen root; a SKIPPED cell is counted apart (nothing was measured, so it is neither a pass nor a finding);
 // deepScroll is amber and tallied apart from the red count. Exit 0 always for a readable file (the verdict is in the
 // text), 2 for a bad argument or a missing file.
 import fs from "node:fs";
@@ -28,9 +28,9 @@ import { argReader } from "../lib/cli-args.mjs";
 
 // layout-audit's geometry run writes here whatever --out says.
 export const DEFAULT_DIR = "artifacts/layout-audit";
-const HARD = ["clipped", "offscreen", "tinyTaps", "underHardware", "starved", "errors"];
+const HARD = ["clipped", "offscreen", "tinyTaps", "underHardware", "starved", "hudOverlap", "errors"];
 const SOFT = ["smallTaps", "truncated", "deepScroll"];
-const LABEL = { clipped: "clipped", offscreen: "offscreen", tinyTaps: "tapUnder24", underHardware: "underHW", starved: "starved", errors: "err", smallTaps: "tapSoft", truncated: "trunc", deepScroll: "deepScroll" };
+const LABEL = { clipped: "clipped", offscreen: "offscreen", tinyTaps: "tapUnder24", underHardware: "underHW", starved: "starved", hudOverlap: "hudOverlap", errors: "err", smallTaps: "tapSoft", truncated: "trunc", deepScroll: "deepScroll" };
 const n = (a) => (Array.isArray(a) ? a.length : 0);
 
 /** Red-count of one cell by layout-audit's definition (skipped cells are not scored). */

@@ -47,6 +47,8 @@ import { applyScale, appliedTag, parseScales, scaleTag } from "./ui-scale-axis.m
 import { parseCircuits, circuitTag, pickCircuit } from "./circuit-axis.mjs";
 import { launchChromium, startStaticServer } from "../lib/harness.mjs";
 import { collectDomInfo } from "./css-play.mjs";
+import { analyzeOverlap, probeHudElements } from "../lib/hud-geometry.mjs";
+import { HUD_TARGETS, TOUCH_BUTTONS } from "../lib/hud-survey-matrix.mjs";
 import { isBad, issueCount } from "./audit-summary.mjs";
 import { runDiff, auditCellKey } from "./audit-diff.mjs";
 import { CliArgError, makeFlags } from "../lib/cli-args.mjs";
@@ -114,6 +116,13 @@ export function parseSafe(v) {
   const n = v.split(",").map(Number);
   if (n.length !== 4 || n.some((x) => !Number.isFinite(x) || x < 0)) throw new CliArgError(`--safe= needs L,T,R,B (four CSS px values >= 0), got "${v}"`);
   return { l: n[0], t: n[1], r: n[2], b: n[3] };
+}
+
+// A pointer-transparent readout can obscure a button without blocking its tap.
+// Use the HUD survey's visibility and containment rules, excluding HUD vs HUD.
+export function hudTouchOverlaps(records, box) {
+  const { hudClash } = analyzeOverlap(records.filter((r) => !r.fadedByAncestor), box.w, box.h);
+  return hudClash.filter((pair) => TOUCH_BUTTONS.includes(pair.split("+")[1]));
 }
 
 // Retain rootPresent for --diff while giving every report the same skip reason.
@@ -971,6 +980,10 @@ async function sweepViewport(vpEntry0, scale, theme) {
       }
       measurement.start("geometry-probe");
       await ensureTapFloor(page);
+      // Live readouts can be displaced between frames. Check both ends of the
+      // measurement window and keep a pair once even if it persists.
+      const readHud = () => page.evaluate(probeHudElements, { targets: HUD_TARGETS });
+      const firstHud = screen.root === "#hud" ? await readHud() : null;
       Object.assign(cell, await page.evaluate(PROBE, screen.root));
       // box.dpr stays the page's devicePixelRatio (the emulated factor). The note says why it is not the phone's DPR.
       if (cell.box) cell.emulation = { dpr: cell.box.dpr, descriptor: emulation.descriptor, why: emulation.why };
@@ -979,6 +992,10 @@ async function sweepViewport(vpEntry0, scale, theme) {
       cell.paint = await page.evaluate(measurePaintInPage, { roots: screen.root, insets: paintBox }).then((raw) => summarisePaint(raw)).catch(() => null);
       cell.environment = await page.evaluate(captureAuditEnvironment, { root: screen.root, source, adjustments: ["content-visibility:visible!important"] }).catch(() => null);
       cell.selectorIndex = await page.evaluate(captureAuditSelectors, { root: screen.root, selectors: auditFindingSelectors(cell) }).catch(() => ({}));
+      if (firstHud && cell.rootPresent) {
+        const pairs = [...hudTouchOverlaps(firstHud, cell.box), ...hudTouchOverlaps(await readHud(), cell.box)];
+        cell.hudOverlap = [...new Set(pairs)];
+      }
       if (wantShots || wantDom) measurement.start("cell-artifacts");
       if (wantShots) {
         const file = `${screen.id}__${vpLabel}.png`;
@@ -1009,6 +1026,7 @@ async function sweepViewport(vpEntry0, scale, theme) {
           `  tapUnder24 ${String(n(cell.tinyTaps)).padStart(2)}  tapSoft ${String(n(cell.smallTaps)).padStart(2)}` +
           `  trunc ${String(n(cell.truncated)).padStart(2)}  underHW ${String(n(cell.underHardware)).padStart(2)}` +
           `  starved ${String(n(cell.starved)).padStart(2)}` +
+          (cell.hudOverlap?.length ? `  hudOverlap ${cell.hudOverlap.join(",")}` : "") +
           `  deepScroll ${String(n(cell.deepScroll)).padStart(2)}` +
           `  xOverflow ${cell.docOverflowX ? "YES" : "no "}  err ${n(cell.errors)}` +
           // Only the map screens carry this, and only they print it — a squished
@@ -1113,6 +1131,7 @@ function writeIndex(rows) {
     const cls = issues ? "bad" : (r.smallTaps || []).length ? "warn" : "ok";
     const detail = [
       ...(r.rootPresent === false ? ["screen root absent"] : []),
+      ...(r.hudOverlap || []).map((pair) => `HUD readout overlaps touch control: ${pair}`),
       ...(r.clipped || []).map((c) => `clipped ${c.el} past ${c.by}`),
       ...(r.offscreen || []).map((c) => `offscreen ${c.el}`),
       ...(r.starved || []).map((c) => `starved ${c.el}: ${c.h}px tall, ${c.hidden}px of content it cannot show`),
@@ -1149,7 +1168,7 @@ body{padding:24px;max-width:1480px;margin:auto}td{min-width:110px}td details{fon
 </style></head><body>
 <h1>Apex layout audit</h1>
 <p>One cell per screen x viewport. Green means nothing clipped, nothing off screen,
-no horizontal overflow and no page errors. Amber means every finding is a control
+no HUD readout over a touch control, no horizontal overflow and no page errors. Amber means every finding is a control
 below the house <code>--tap</code> floor but at or above WCAG 2.2 SC 2.5.8's
 24&times;24 &mdash; a preference, not a defect. Red is the count of real findings,
 tap targets under 24px among them &mdash; expand a cell for the list.</p>
