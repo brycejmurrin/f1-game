@@ -1431,6 +1431,11 @@
       "presentation": "native",
       "preserve": "@c4"
     },
+    "tools/env/with-subreaper.py": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Foreground command arguments, standard streams, exit status and termination signal."
+    },
     "tools/garage-angles-fetch.mjs": {
       "action": "targeted-summary",
       "presentation": "shared-levels",
