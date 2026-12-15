@@ -833,6 +833,29 @@ test("a plain navigation with a cached shell stops waiting for the network at SH
   assert.equal(await res.text(), "precached shell");
   assert.deepEqual(fired, [], "answered at the shell race, not the 3 s navigation race");
 });
+test("settled fetches release unused service worker race timers", async () => {
+  const pending = new Map();
+  const harness = createHarness({
+    globals: {
+      setTimeout(callback, ms) { pending.set(callback, ms); return callback; },
+      clearTimeout(handle) { pending.delete(handle); },
+    },
+    navigator: { onLine: true },
+    fetchImpl: async (req) => {
+      if (requestKey(req).endsWith("/version.json")) throw new Error("offline");
+      return new Response("fresh");
+    },
+  });
+  for (const path of ["/?play", "/?b=999", "/version.json", "/assets/pack/model.bin", "/assets/voice/test.json"]) {
+    const mode = path.startsWith("/?") ? "navigate" : "cors";
+    const event = harness.fetchEvent({ method: "GET", mode, url: ORIGIN + path });
+    const response = await event.responsePromise;
+    if (path === "/version.json") assert.equal(response.type, "error");
+    else assert.equal(await response.text(), "fresh");
+    await Promise.all(event.lifetimes);
+  }
+  assert.deepEqual([...pending.values()], []);
+});
 test("a network that answers inside the shell race still wins over the cached shell", async () => {
   const harness = createHarness({ navigator: { onLine: true }, fetchImpl: lateShell(30, "network shell") });
   harness.stores.set("apex26-old", new Map([[`${ORIGIN}/index.html`, new Response("precached shell", { status: 200 })]]));

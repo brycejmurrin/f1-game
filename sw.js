@@ -2093,12 +2093,14 @@ function packNetworkFirst(event, req, fixedCache, staleFirst) {
       : matchPreferCurrent(req)).catch(() => undefined);
     // The grace period makes a cache hit eligible. Keep the download in the
     // race until that hit actually arrives, even for a build-keyed manifest.
+    let timer;
     const fallback = staleFirst ? cached
-      : new Promise((resolve) => setTimeout(() => resolve(cached), NAV_RACE_MS));
+      : new Promise((resolve) => { timer = setTimeout(() => resolve(cached), NAV_RACE_MS); });
     try {
       const res = await Promise.race([network, fallback]);
       if (res && res.ok) return res;
     } catch (_) { /* offline: the cache below */ }
+    finally { if (!staleFirst) clearTimeout(timer); }
     const hit = await cached;
     if (hit) return hit;
     // No cached copy: a slow network is still the only answer there is.
@@ -2342,11 +2344,14 @@ self.addEventListener("fetch", (event) => {
       // page offline and on a slow link, for good.
       const bustShell = isShellBust ? await shellAtLeast(url.searchParams.get("b")) : undefined;
       const failFast = online && isVersion;
-      const timeout = new Promise((resolve) => setTimeout(() => resolve(null), isShellBust && !bustShell ? BUST_WAIT_MS : NAV_RACE_MS));
+      let timer, shellTimer;
+      const timeout = new Promise((resolve) => {
+        timer = setTimeout(() => resolve(null), isShellBust && !bustShell ? BUST_WAIT_MS : NAV_RACE_MS);
+      });
       try {
         let res;
         if (req.mode === "navigate" && !isShellBust && isShellDocument(url)) {
-          const early = new Promise((resolve) => setTimeout(() => resolve(undefined), SHELL_RACE_MS));
+          const early = new Promise((resolve) => { shellTimer = setTimeout(() => resolve(undefined), SHELL_RACE_MS); });
           res = await Promise.race([network, early]);
           if (res === undefined) {
             const bare = new URL(url.href);
@@ -2367,6 +2372,9 @@ self.addEventListener("fetch", (event) => {
         if (failFast) return res || Response.error();
       } catch (_) {
         if (failFast) return Response.error();
+      } finally {
+        clearTimeout(timer);
+        if (shellTimer !== undefined) clearTimeout(shellTimer);
       }
       // Offline: the version request reads the PRECACHED bare key. Without this
       // it fell through to the index.html fallback below and answered a JSON
