@@ -167,6 +167,14 @@ export function rotateLine(c) {
 
 const busFence = /^\s*```bus[ \t]*\r?\n([\s\S]*?)\r?\n```[ \t]*(?:\r?\n|$)/i;
 const replyKinds = new Set(["ACTIVE", "FALLBACK", "HANDBACK", "HANDOFF", "ASK", "REPORT"]);
+/** A `TO: claude|all` block is a request "whatever its KIND" (dispatcher routines.md §REQUESTS 1); only an ACK answers.
+ *  replyKinds missed HELLO, DONE and ROTATE (other-hosts.md §Bus), and the live bus also carries FYI, NOTICE, QUESTION
+ *  and REQUEST (#12072 row 4). From ALL_KINDS_SINCE every named KIND but ACK is one; before it only replyKinds, so the
+ *  ten DONE blocks of 2026-12-04..11 that nobody ACKed (they were never listed) stay history, not a backlog. */
+export const ALL_KINDS_SINCE = "2026-12-15T00:00:00Z";
+/** Does a block of `kind` posted at `at` await an ACK? Pure. */
+export const replyKind = (kind, at) => replyKinds.has(kind)
+  || (Boolean(kind) && kind !== "ACK" && Date.parse(at) >= Date.parse(ALL_KINDS_SINCE));
 
 function busMessage(comment) {
   const body = String(comment.body || "");
@@ -203,10 +211,10 @@ export function restoreBus(comments, session, now = Date.now()) {
           && (m.to === original.from || m.to === original.from.split(":")[0] || (m.to === "all" && m.explicit))) {
         pending.delete(m.replyTo); // `TO: all` clears only with an exact `ACK-ID:` line (12-08: 10 such ACKs never matched)
       }
-    } else if (replyKinds.has(m.kind) && m.from.split(":")[0] !== "claude"
+    } else if (replyKind(m.kind, m.createdAt) && m.from.split(":")[0] !== "claude"
         && matchesBusDestination(m.to, "claude", actor)) {
       pending.set(m.id, { ...m, url: `https://github.com/${REPO}/issues/${BUS_ISSUE}#issuecomment-${m.id}` });
-    } else if (actor && replyKinds.has(m.kind) && m.to === actor && m.from !== actor) {
+    } else if (actor && replyKind(m.kind, m.createdAt) && m.to === actor && m.from !== actor) {
       // A predecessor can address its Claude successor directly. The successor can acknowledge that handoff.
       pending.set(m.id, { ...m, url: `https://github.com/${REPO}/issues/${BUS_ISSUE}#issuecomment-${m.id}` });
     }
