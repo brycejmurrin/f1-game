@@ -1489,3 +1489,25 @@ test("rounds(season) ignores a season config in career flow (#7752)", () => {
   const season = { round: 0, config: { trackIds: ["monza", "monaco"] } };
   assert.equal(S.rounds(season), S.rounds());
 });
+
+test("removing the current round does not spend the next circuit's sprint or qualifying", () => {
+  for (const trackIds of [["monza", "nosuch", "monaco"], ["monza", "monza", "monaco"], ["nosuch"]]) {
+    const round = trackIds.length === 1 ? 0 : 1;
+    const a = load({ season: { round, stage: "race", qualiOrder: ["d0"], qualiTrack: trackIds[round],
+      qualiMode: "race", config: { trackIds, sprint: true } } });
+    a.S.engage("season");
+    const s = a.S.load();
+    assert.equal(a.S.track(s.round).id, round ? "monaco" : "bahrain");
+    assert.equal(a.S.stage(s), "sprint");
+    assert.equal(a.S.midWeekend(s), false);
+    for (const key of ["qualiOrder", "qualiTrack", "qualiMode"]) assert.equal(s[key], undefined);
+    assert.equal(a.S.save(s).reason, "unknown circuit");
+  }
+  const b = load({ season: { round: 2, stage: "race", qualiOrder: ["d0"],
+    config: { trackIds: ["monza", "nosuch", "monaco"], sprint: true } } });
+  b.S.engage("season");
+  const s = b.S.load();
+  assert.equal(b.S.track(s.round).id, "monaco");
+  assert.equal(b.S.stage(s), "race");
+  assert.equal(s.qualiOrder[0], "d0");
+});
