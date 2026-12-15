@@ -71,3 +71,21 @@ test("the player's s/x after 2,100 frames is bit-identical with and without the 
   assert.deepEqual(on, off);
   assert.ok(Number.isFinite(on.s) && on.s > 0, `the car moved (s=${on.s})`);
 });
+
+test("nativeGlobal is opt-in and preserves a seeded AI grid", async () => {
+  async function run(nativeGlobal) {
+    const g = await createGame({ track: "monza", carMeshes: false, nativeGlobal });
+    try {
+      const native = nativeGlobal && vm.constants?.DONT_CONTEXTIFY !== undefined;
+      assert.equal(vm.runInContext("globalThis", g.ctx) === g.sandbox, native);
+      assert.equal(g.sandbox.window, g.sandbox.document.defaultView);
+      if (!native) assert.equal(Object.getOwnPropertyDescriptor(g.sandbox, "AudioPanel").configurable, true);
+      g.aiOnly();
+      g.step(300);
+      const rivals = Array.from(g.G.cars).filter(c => !c.human && !c.isPlayer);
+      assert.ok(rivals.length && rivals.some(c => c.speed > 0));
+      return rivals.map(c => [c.s, c.x, c.speed, c.lap, c.rank]);
+    } finally { g.close(); }
+  }
+  assert.deepEqual(await run(true), await run(false));
+});

@@ -44,7 +44,7 @@ const RUNS = Math.max(1, Math.min(25, +flag("runs", 3) || 1));
 const DT = 1 / 60;
 
 async function measure(seed) {
-  const g = await createGame({ track: TRACK, storage: { difficulty: DIFF, tyreWear: WEAR } });
+  const g = await createGame({ nativeGlobal: true, track: TRACK, storage: { difficulty: DIFF, tyreWear: WEAR } });
   if (g.apex && typeof g.apex.seed === "function") { g.apex.seed(seed); await g.race(TRACK); }
   g.aiOnly();
   const cars = g.G.cars.filter((c) => !c.isPlayer && !c.human);
