@@ -11,6 +11,7 @@
 //   node tools/ci/gh-body.mjs --pr <n> --drop "<prefix>" --why "<reason>"   strike an item: `- [ ] ~~text~~ — dropped: why`
 //   node tools/ci/gh-body.mjs --pr <n> --replace "<part of one line>" --with "<new line>"   any body line, whole
 //   node tools/ci/gh-body.mjs --pr <n> --lease 4h [--owner <host:id>] --head   the Hand-off owner: until-time and head:
+//   node tools/ci/gh-body.mjs --release --pr <n> [--why "<text>"]   hand your lease back: owner: released + releases PR comment
 //   node tools/ci/gh-body.mjs --issue <n> --prepend "**remaining:** m3, m5"   a first line (a groom's; same key replaces)
 //   add --dry-run to print the diff and write nothing; --issue <n> edits an issue body instead.
 //
@@ -34,7 +35,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { api, githubBody } from "./github-api.mjs";
 import { bodyRefusal, ownerKey, parseArgs, sameOwner, sessionOwner, withFooter } from "./lib/write-guard.mjs";
-import { handoffLease, leaseOwnerKey, leaseState, ownerEvents, PARK_LABELS } from "./lib/lease.mjs";
+import { handoffLease, leaseOwnerKey, leaseState, leaseWord, ownerEvents, PARK_LABELS } from "./lib/lease.mjs";
 import { getAll } from "./lib/gh-rows.mjs";
 import { PLAN_FENCE, planBodySource, planMask } from "./ready-gate.mjs";
 
@@ -58,7 +59,9 @@ READS (one GET per issue, nothing written):
   --fields: number,title,state,labels,assignees,author,comments,updated,created,closed,pr,milestone,url
 ADOPT (a lapsed, released or ownerless lease, or a Codex owner's; refuses a live one):
   node tools/ci/gh-body.mjs --adopt --pr 7 [--owner <host:id>] [--lease 4h]   new owner: lease, then the adopts PR comment
-    (a landing lease only on a red car: failed check, refused gate or conflict; the reason goes in the comment)`;
+    (a landing lease only on a red car: failed check, refused gate or conflict; the reason goes in the comment)
+RELEASE (your own lease, at a park with code left; refuses another owner's or a land PR's):
+  node tools/ci/gh-body.mjs --release --pr 7 [--owner <host:id>] [--why <text>] [--dry-run]   owner: released, then the releases PR comment`;
 
 const ITEM = /^([ \t]*[-*][ \t]+)\[([ xX~])\][ \t]*(.*)$/;
 const NOW = /^(\*\*)?now:(\*\*)?\s*/i;
@@ -500,6 +503,57 @@ export function adoptMain(v, seq, { get, patch, comments, post, log, now, self, 
   return 0;
 }
 
+/** `--release --pr <n> [--owner <host:id>] [--why <text>] [--dry-run]` (#11992): the owner hands its PR back at a park
+ *  with code left (steward references/lane.md §5, skill handoff). One PATCH writes `owner: released <owner>` (checked
+ *  against the read body), then one `releases PR #<n> — <owner>` comment, so pr-board reads LEASE released and the
+ *  next `--adopt` takes the PR without an orchestrator message. Refuses a lease another session holds, a newer
+ *  adoption by another session, and a `land` PR (its `landing` lease is GitHub's, steward §Land 4). Re-running it
+ *  writes only what is missing. Exit: 0 released or already, 1 refused / usage, 3 API error. */
+export function releaseMain(v, seq, { get, patch, comments, post, log, self, dryRun = false }) {
+  if (!("--pr" in v) || "--issue" in v || !/^\d{1,7}$/.test(v["--pr"] || "")) return log("gh-body: --release takes --pr <n>"), 1;
+  const extra = seq.filter((s) => !["--release", "--owner", "--why"].includes(s.name));
+  if (extra.length) return log(`gh-body: --release takes only --owner and --why (drop ${extra.map((s) => s.name).join(" ")})`), 1;
+  const n = v["--pr"], why = String(seq.findLast((s) => s.name === "--why")?.value || "").trim().replace(/\s+/g, " ");
+  const owner = ownerKey(seq.findLast((s) => s.name === "--owner")?.value || self() || "");
+  if (!/^[a-z][a-z-]*:\S+$/i.test(owner)) return log(`gh-body: --release needs an owner like cloud:session_…; pass --owner <host:id> (got ${JSON.stringify(owner)})`), 1;
+  const r = get("pulls", n);
+  if (r.error) return log(`gh-body: reading #${n} failed: ${r.error}`), 3;
+  const cur = githubBody(r.json);
+  if (cur === undefined) return log(`gh-body: missing or malformed body on #${n}; nothing written`), 3;
+  if (r.json.state !== "open") return log(`gh-body: refused: PR #${n} is ${r.json.merged_at ? "merged" : r.json.state}; nothing written`), 1;
+  if (prLabels(r.json).includes("land")) return log(`gh-body: refused: PR #${n} carries \`land\`; its lease is \`owner: landing …\` (steward §Land 4), not a release. Nothing written.`), 1;
+  const c = comments(n);
+  if (c.error || !Array.isArray(c.json)) return log(`gh-body: reading #${n} comments failed: ${c.error || "not a list"}`), 3;
+  const held = handoffLease(cur).owner, word = leaseWord(held), key = leaseOwnerKey(held);
+  const unowned = !key || key === "-" || /^none$/i.test(key);
+  if (word === "landing") return log(`gh-body: refused: PR #${n} lease is landing (owner: ${held}); nothing written`), 1;
+  if (!unowned && !sameOwner(key, owner)) return log(`gh-body: refused: PR #${n} is held by ${held}, not ${owner}; only its owner releases. Nothing written.`), 1;
+  const last = ownerEvents(c.json, n).at(-1);
+  if (last?.kind === "adopt" && !sameOwner(leaseOwnerKey(last.session), owner)) {
+    return log(`gh-body: refused: ${last.session} adopted PR #${n} after this lease; only it releases. Nothing written.`), 1;
+  }
+  const res = applyOp(cur, "set", `owner: released ${owner}`);
+  if (res.error) return log(`gh-body refused (#${n}, nothing written): ${res.error}`), 1;
+  const body = res.body, comment = last?.kind !== "release";
+  if (body !== cur) log(`- ${res.change.was}\n+ ${res.change.now}`);
+  const line = `releases PR #${n} — ${owner}${why ? ` — ${why}` : ""}`;
+  if (comment) log(`+ comment: ${line}`);
+  if (dryRun) return log(`gh-body --dry-run: #${n} not written`), 0;
+  if (body !== cur) {
+    const w = patch("pulls", n, body, false, cur);
+    if (w.bodyConflict || w.shrinkRefused) return log(`gh-body: PATCH #${n} refused: ${w.error}`), 3;
+    const saved = get("pulls", n);
+    if (saved.error || githubBody(saved.json) !== body) return log(`gh-body: #${n} release unverified; ${w.error || saved.error || "saved body differs"}. No release comment posted.`), 3;
+  }
+  if (comment) {
+    const p = post(n, withFooter(line));
+    if (p.error) return log(`gh-body: owner line released, but the release comment is unverified (${p.error}); re-run --release on #${n}.`), 3;
+  }
+  log(body === cur && !comment ? `gh-body: PR #${n} is already released by ${owner}` : `gh-body: PR #${n} released: ${line}`);
+  if (!prLabels(r.json).includes("needs-owner")) log(`gh-body: next: gh api -X POST repos/brycejmurrin/f1-game/issues/${n}/labels -f "labels[]=needs-owner"`);
+  return 0;
+}
+
 const OPS = ["--set", "--tick", "--drop", "--now", "--append", "--replace", "--lease", "--head", "--prepend"];
 const ONCE = ["--now", "--lease", "--head"];
 const MODS = { "--evidence": ["--tick", "evidence"], "--why": ["--drop", "why"], "--with": ["--replace", "with"], "--owner": ["--lease", "owner"] };
@@ -574,13 +628,14 @@ export function main(argv, { request = api, get = (kind, n) => request(`${kind}/
   statuses = (sha) => readRows(request, `commits/${sha}/statuses`, (j) => j) } = {}) {
   if (argv.includes("--help") || argv.includes("-h")) { log(USAGE); return 0; }
   const mods = Object.keys(MODS);
-  const a = parseArgs(argv, { values: ["--pr", "--issue", "--issues", "--fields", "--section", ...OPS.filter((f) => f !== "--head"), ...mods], bools: ["--head", "--dry-run", "--allow-shrink", "--adopt"], multi: [...OPS, ...mods, "--adopt"] });
+  const a = parseArgs(argv, { values: ["--pr", "--issue", "--issues", "--fields", "--section", ...OPS.filter((f) => f !== "--head"), ...mods], bools: ["--head", "--dry-run", "--allow-shrink", "--adopt", "--release"], multi: [...OPS, ...mods, "--adopt", "--release"] });
   if (a.error) { log(`${a.error}\n${USAGE}`); return 1; }
   const v = a.values;
   if (a.flags.has("--adopt")) {
     if (a.flags.has("--dry-run")) { log("gh-body: --adopt has no --dry-run; it refuses a live lease before any write"); return 1; }
     return adoptMain(v, a.seq, { get, patch, comments, post, log, now, self, checks, statuses });
   }
+  if (a.flags.has("--release")) return releaseMain(v, a.seq, { get, patch, comments, post, log, self, dryRun: a.flags.has("--dry-run") });
   const plan = planOps(a.seq);
   if (plan.error) { log(`gh-body: ${plan.error}`); return 1; }
   const ops = plan.ops;
