@@ -264,14 +264,14 @@ function serviceRig(out, x, z, c1) {
   tube(out, [x - 0.40, 1.30, z - 0.26], [x - 0.40, 1.30, z + 0.26], 0.025, RUBBER, 8);
   hose(out, [[x - 0.08, 1.50, z], [x - 0.30, 1.25, z + 0.10], [x - 0.30, 0.90, z + 0.10], [x - 0.25, 0.65, z + 0.10]], 0.02, HOSE, 6);
 }
-// Engineers' monitor gantry: a rail and three hung screens. c1 is unused; callers pass it.
-function monitorGantry(out, x, z, c1) {
+// Engineers' monitor gantry: a rail of half-length r and n screens p apart.
+function monitorGantry(out, x, z, n, p, r) {
   const s = x < 0 ? 1 : -1;
-  block(out, x, 2.55, z, 0.04, 0.055, 1.70, STEEL, MAT.METAL);
-  for (const dz of [-1.15, 0, 1.15]) {
-    // Drop as a thin block (tube hangers blew the bay trophy budget by a few tris).
+  block(out, x, 2.55, z, 0.04, 0.055, r, STEEL, MAT.METAL);
+  for (let dz = (1 - n) * p / 2; n--; dz += p) {
+    // A thin-block drop: tube hangers blew the trophy tri budget.
     block(out, x, 2.36, z + dz, 0.015, 0.19, 0.015, STEEL, MAT.METAL);
-    block(out, x + s * 0.09, 1.92, z + dz, 0.03, 0.26, 0.40, DARK);
+    block(out, x + s * 0.09, 1.92, z + dz, 0.03, 0.26, 0.4, DARK);
     block(out, x + s * 0.11, 1.92, z + dz, 0.01, 0.22, 0.34, scale(STEEL, 0.42));
     ex("bezel", out, x, z, s, dz);   // EXTREME: a bezel lip and the mount box
   }
