@@ -356,7 +356,7 @@ const HudArrange = (() => {
       nameEl.id = "hud-arrange-name";
       nameEl.setAttribute("aria-label", "Selected element size");
       nameEl.setAttribute("aria-live", "off");   // <output> is an implicit live region; it is rewritten every gesture frame
-      nameEl.style.cssText = "flex:none;font-weight:800;flex-basis:64px;text-align:center;line-height:1.15;overflow-wrap:anywhere;";
+      nameEl.style.cssText = "flex:none;font-weight:800;flex-basis:64px;text-align:center;line-height:1;overflow-wrap:anywhere;";
       hintEl = document.createElement("span");
       hintEl.id = "hud-arrange-hint";
       hintEl.setAttribute("aria-live", "polite");
