@@ -139,6 +139,25 @@ test("a yellow place owed at the line is returned only if the rival crosses firs
   }
 });
 
+test("VSC and SC credit a place returned on the finishing step only on an earlier same-lap crossing", () => {
+  for (const level of [2, 3]) {
+    for (const [finishT, lap, returned] of [[99.995, 4, true], [100, 4, false], [100.005, 4, false],
+      [null, 4, false], [99.995, 3, false]]) {
+      const w = R.createPassWatch(5), p = { prog: 98, lap: 3 }, rival = { prog: 99, lap: 3 }, cars = [p, rival];
+      w.tick(p, cars, level, DT);
+      p.prog = 99.5;
+      assert.equal(w.tick(p, cars, level, DT).type, "warn");
+      Object.assign(p, { prog: 101, lap: 4, finished: true, finishT: 100 });
+      Object.assign(rival, { prog: 100.5, lap, finished: true, finishT }); // less overshoot even when first
+      const ev = w.tick(p, cars, level, DT);
+      assert.equal(ev.type, returned ? "cleared" : "penalty");
+      if (!returned) assert.equal(ev.sec, 10);
+      assert.equal(w.info().owed, 0);
+      assert.equal(w.tick(p, cars, level, DT), null);
+    }
+  }
+});
+
 test("#10840: a yellow place still owed at a red-flag restart is charged by settle(), not wiped", () => {
   const w = R.createYellowWatch(5);
   const a = { prog: 10 }, b = { prog: 20 };
