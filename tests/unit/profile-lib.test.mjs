@@ -6,6 +6,7 @@ import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import * as espree from "espree";
 import { aggregate, diff, verdict, formatDiff, formatTable, median, intervalStats } from "../../tools/perf/lib.mjs";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 import { quantile, median as statsMedian } from "../../tools/lib/stats.mjs";
 
@@ -404,4 +405,42 @@ test("profile CLI validates every mode's explicit controls before acquisition, i
       assert.deepEqual(r.acquisitions, []);
     }
   } finally { f.close(); }
+});
+
+test("CPU time CLI separates same-line methods and counts recursive time once", () => {
+  const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
+  const dir = mkTmpDir("cpu-time-");
+  const file = join(dir, "cpu.cpuprofile");
+  const node = (id, columnNumber, children = []) => ({
+    id, children, callFrame: { functionName: "clone", url: "bundle.js", lineNumber: 5, columnNumber },
+  });
+  const run = (nodes, timeDeltas = [2000, 7000]) => {
+    writeFileSync(file, JSON.stringify({ nodes, samples: [1, 3], timeDeltas }));
+    return spawnSync(process.execPath, [join(root, "tools/perf/cpuprofile-summary.mjs"), file],
+      { encoding: "utf8", env: cleanEnv(), timeout: 3000 });
+  };
+  try {
+    const r = run([node(1, 0, [2]), node(2, 0, [3]), node(3, 20)]);
+    assert.equal(r.status, 0, r.stderr);
+    const rows = r.stdout.split("\n").map(s => s.trim()).filter(s => s.endsWith("bundle.js") || s.includes("ms  clone"));
+    assert.deepEqual(rows, [
+      "9 ms  bundle.js",
+      "7 ms  clone bundle.js:6:21", "2 ms  clone bundle.js:6:1",
+      "9 ms  clone bundle.js:6:1", "7 ms  clone bundle.js:6:21",
+    ]);
+    const a = node(1, 0, [3]), b = node(3, 0);
+    a.callFrame.scriptId = "21"; b.callFrame.scriptId = "22";
+    const duplicate = run([a, b]);
+    assert.equal(duplicate.status, 0, duplicate.stderr);
+    assert.deepEqual(duplicate.stdout.match(/script \d+/g), ["script 22", "script 21", "script 21", "script 22"]);
+    for (const weights of [[2000], [2000, null], [2000, "7000"]]) {
+      const invalid = run([a, b], weights);
+      assert.equal(invalid.status, 1);
+      assert.equal(invalid.stdout, "");
+    }
+    const bad = run([node(1, 0, [3]), node(3, 20, [1])]);
+    assert.equal(bad.status, 1, bad.stderr);
+    assert.equal(bad.error, undefined);
+    assert.equal(bad.stdout, "");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
