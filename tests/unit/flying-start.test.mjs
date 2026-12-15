@@ -228,7 +228,7 @@ test("the hand-over waits for a straight: a last corner inside the old run-up mo
   held.G.state = "count"; held.fs.update(1 / 60);
   for (let i = 0; i < 60 * HANDOVER_S + 2; i++) held.fs.update(1 / 60);
   assert.equal(held.player.human, false, "dropped behind the stretch, still short of it when the count ends: the AI holds on");
-  for (let i = 0; i < 60 * 2.1; i++) held.fs.update(1 / 60);
+  for (let i = 0; i < 60 * 0.8; i++) held.fs.update(1 / 60);
   assert.equal(held.player.human, true, "…for at most HOLD_MAX_S");
   const straight = rig({ dropV: 80, curvature: () => 0 });
   straight.G.state = "count"; straight.fs.update(1 / 60);

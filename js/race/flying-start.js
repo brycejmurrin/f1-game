@@ -26,7 +26,7 @@ var FlyingStart = (function () {
   const CALM_AHEAD_S = 1.5;     // s of straight ahead of it at vTop, before any bend; also the least road left to the line
   const CALM_V_FRAC = 0.97;     // …and the AI's speed at its end still ~vTop: no braking zone begun
   const SCAN_M = 5;             // m: the scan and the run-up integration step
-  const HOLD_MAX_S = 2;         // s the AI may keep the wheel past HANDOVER_S to reach the stretch
+  const HOLD_MAX_S = 0.75;      // s the AI may keep the wheel past HANDOVER_S to reach the stretch (the whole run-up stays under 4 s)
   const OVERSHOOT_S = 0.25;     // s at vTop the aim stays inside the stretch's near end: the AI can run past vTop
 
   /** The flying-start plan, in metres before the line: the car is dropped in at `run`, and the wheel
