@@ -11,8 +11,8 @@ const DebrisDraw = (function () {
   // per-body and instanced paths share this, so the two can never disagree about
   // where a shard is. Per-body SCALE is baked into the matrix, which is why a
   // shard's random size costs the instanced path nothing extra.
-  function packBody(out, n, body, sc) {
-    const t = body.translation(), q = body.rotation();
+  function packBody(out, n, body, sc) { packPose(out, n, body.translation(), body.rotation(), sc); }
+  function packPose(out, n, t, q, sc) {
     const x = q.x, y = q.y, z = q.z, w = q.w;
     const xx = x * x, yy = y * y, zz = z * z;
     const xy = x * y, xz = x * z, yz = y * z, wx = w * x, wy = w * y, wz = w * z;
@@ -60,15 +60,22 @@ const DebrisDraw = (function () {
     const body = slot.body;
     let p = _poses.get(slot);
     if (!p) {
-      p = { id: ++_poseId, version: 0, body: null, scale: 0, generation: -1, asleep: false, mat: new Float32Array(16) };
+      p = { id: ++_poseId, version: 0, body: null, scale: 0, generation: -1, asleep: false, pose: [0, 0, 0, 0, 0, 0, 0], mat: new Float32Array(16) };
       _poses.set(slot, p);
     }
     const asleep = generation !== undefined && body.isSleeping && body.isSleeping();
-    if (!asleep || !p.asleep || p.generation !== generation || p.body !== body || p.scale !== scale) {
-      packBody(p.mat, 0, body, scale);
-      p.version++;
-      p.body = body; p.scale = scale; p.generation = generation;
+    const same = asleep && p.asleep && p.body === body && p.scale === scale;
+    // poseGen bumps every world step: a sleeper repacks only if its own pose moved (#11838 P2).
+    if (!same || p.generation !== generation) {
+      const t = body.translation(), q = body.rotation(), k = p.pose;
+      if (!same || k[0] !== t.x || k[1] !== t.y || k[2] !== t.z || k[3] !== q.x || k[4] !== q.y || k[5] !== q.z || k[6] !== q.w) {
+        packPose(p.mat, 0, t, q, scale);
+        k[0] = t.x; k[1] = t.y; k[2] = t.z; k[3] = q.x; k[4] = q.y; k[5] = q.z; k[6] = q.w;
+        p.version++;
+        p.body = body; p.scale = scale;
+      }
     }
+    p.generation = generation;
     p.asleep = !!asleep;
     return p;
   }
