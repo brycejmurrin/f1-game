@@ -2,7 +2,9 @@
 //   1a fin tower: fins spread along the track face (d, b[2]) and stand off it at w / 2 (b[0]);
 //   1b a neon tower whose every section is refused gives its building record back;
 //   2  HI fence crank base plate follows the post's `extra` drop;
-//   3  palm frond's long axis runs along its own radial direction.
+//   3  palm frond's long axis runs along its own radial direction;
+//   #12421 C1 warm-wall day panes restore the tower's material instead of resetting it to 0,
+//          C2 a refused cross arm takes its facade with it; #12426 a spire claims its 0.5 * reach disc.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -29,7 +31,7 @@ function sandbox(files, globals = {}) {
 }
 
 function ctxFor(TG, over = {}) {
-  const rec = { notes: [], unnoted: [], boxes: [], instances: [] };
+  const rec = { notes: [], unnoted: [], boxes: [], instances: [], claims: [] };
   const base = {
     out: { pos: [], nrm: [], col: [], idx: [], mat: [], _mat: 0 },
     glassBuf: { pos: [], nrm: [], col: [], idx: [], mat: [], _mat: 0 },
@@ -37,7 +39,11 @@ function ctxFor(TG, over = {}) {
     hw: new Float32Array(100).fill(6), px: new Float32Array(100), py: new Float32Array(100),
     pz: Float32Array.from({ length: 100 }, (_, k) => k * 4),
     NIGHT: false, MAT: TG.MAT, lod: (x) => x, seat: { prism: () => {} },
-    addBox: (o, c, sz, col, b) => { rec.boxes.push({ c, sz }); return TG.addBox(o, c, sz, col, b); },
+    addBox: (o, c, sz, col, b) => {
+      if (over.refuse && over.refuse(sz)) return false;
+      rec.boxes.push({ c, sz, mat: o._mat, glass: o === base.glassBuf });
+      return TG.addBox(o, c, sz, col, b);
+    },
     addCyl: TG.addCyl, addCone: TG.addCone, addFrustum: TG.addFrustum,
     addPrism: TG.addPrism, addPyramid: TG.addPyramid, RAW: TG,
     post() {}, recordBarrier() {}, indexBarrier() {},
@@ -48,7 +54,7 @@ function ctxFor(TG, over = {}) {
     kitOf: (_key, def) => def, noteSuppressed() {}, noteSpan() {},
     note: (kind, c, sz, meta) => { const r = { kind, c, sz, meta }; rec.notes.push(r); return r; },
     unnote: (r) => rec.unnoted.push(r),
-    blockAt() {}, massAdd() {},
+    blockAt() {}, massAdd: (c, fw, fd) => rec.claims.push([fw, fd]),
     instance: (key, place, build) => {
       const parts = { boxes: [] };
       build({ mat() {}, box: (c, s) => parts.boxes.push({ c, s }), prism() {}, cyl() {}, frustum() {}, cone() {} });
@@ -161,4 +167,47 @@ test("#10152 m3: a signBoard whose face is refused leaves no note and no post", 
   sb.SceneryStructures.create(ctx).signBoard(10, 1, 3, "speed", 80);
   assert.equal(rec.unnoted.length, 0, "the standing rim keeps the note");
   assert.ok(cyls.includes(0.06), "and its post");
+});
+
+// tower(k, side, dist, w, h, d, neon, kind, tone, neonAmt): day, flat ground, hash 0.5.
+const NEON = [0, 1, 1];
+const near = (a, b) => Math.abs(a - b) < 1e-6;
+const sameSz = (sz, want) => want.every((v, i) => near(sz[i], v));
+
+test("C1: a warm-wall day tower keeps its cap on METAL, like a grey one", () => {
+  const w = 12, h = 40, d = 10, cap = [w * 0.92, 1.0, d * 0.92];
+  const capMat = (bodyCol) => {
+    const { C, rec } = city();
+    assert.ok(C.neonTower(10, 1, 20, w, h, d, NEON, "slab", { d: bodyCol }, 0), "tower stood");
+    const box = rec.boxes.find((x) => sameSz(x.sz, cap));
+    assert.ok(box, "cap emitted");
+    return box.mat;
+  };
+  const warm = [0.80, 0.60, 0.50];   // R > 0.6, R > B + 0.08: the dark-reveal pane path
+  const grey = [0.40, 0.41, 0.44];
+  assert.ok(warm[0] > 0.6 && warm[0] > warm[2] + 0.08);
+  const gm = capMat(grey);
+  assert.ok(gm > 0, "grey cap is textured");
+  assert.equal(capMat(warm), gm, "warm-wall panes must not reset the cap's material to 0");
+});
+
+test("C2: a cross tower whose arm is refused emits no facade outside the body", () => {
+  const w = 20, h = 40, d = 30, arm = [w * 0.5, h, d];
+  const panes = (refuseArm) => {
+    const { C, rec } = city(refuseArm ? { refuse: (sz) => sameSz(sz, arm) } : {});
+    C.neonTower(10, 1, 20, w, h, d, NEON, "cross", null, 0);
+    const z0 = 10 * 4;   // anchor(k = 10) centre along t
+    return rec.boxes.filter((x) => x.glass).map((x) => Math.abs(x.c[2] - z0));
+  };
+  const ok = panes(false);
+  assert.ok(ok.some((dz) => dz > d / 4 + 1), "control: a standing arm carries panes past the body's d/4 half-depth");
+  const refused = panes(true);
+  assert.ok(refused.length > 0, "the body's own panes stay");
+  for (const dz of refused) assert.ok(dz <= d / 4 + 1, `pane at |dz| ${dz.toFixed(2)} hangs outside the body`);
+});
+
+test("#12426: a w != d spire claims its full reach disc", () => {
+  const { C, rec } = city();
+  C.neonTower(10, 1, 20, 10, 60, 20, NEON, "spire", null, 0);
+  assert.deepEqual(rec.claims, [[20, 20]], "spire footprint is 2 * 0.5 * max(w, d) square");
 });
