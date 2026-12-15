@@ -396,6 +396,28 @@ test("#8554 row 6: a failed child attach releases waitForDebugger instead of sta
   assert.match(run.processes[0].error, /CDP open failed/);
 });
 
+test("a late auto-attach error stays with the process whose connection failed", async () => {
+  const { Cdp } = await import("../../tools/mcp/js-debugger-cdp.mjs");
+  let opens = 0, secondStarted;
+  const second = new Promise(resolve => { secondStarted = resolve; });
+  const run = (await nodeTest({ file: `${FX}/spawner.fixture.mjs`, children: true, timeoutMs: 8000 }, {
+    spawnNode(cmd, args, options) {
+      const script = 'for (let i = 0; i < 2; i++) require("node:child_process").execFile(process.execPath, ["-e", "void 0"]);';
+      return spawn(cmd, [...args.slice(0, -1), "-e", script], options);
+    },
+    async open(url) {
+      const index = opens++; // Entry process, then two children in the report's order.
+      if (index === 1) { await second; throw Error("first child connection failed"); }
+      if (index === 2) secondStarted();
+      return Cdp.open(url);
+    },
+  })).runs[0];
+  assert.equal(run.timedOut, false);
+  assert.equal(run.processes.length, 2);
+  assert.equal(run.processes[0].error, "first child connection failed");
+  assert.equal(run.processes[1].error, undefined);
+});
+
 test("#8554 row 6: instrument() failure on an auto-attached child still releases waitForDebugger", async () => {
   const { Cdp } = await import("../../tools/mcp/js-debugger-cdp.mjs");
   const realOpen = Cdp.open.bind(Cdp);

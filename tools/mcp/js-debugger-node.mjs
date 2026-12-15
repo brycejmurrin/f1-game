@@ -255,12 +255,13 @@ async function runNodeFile(file, opts = {}, { spawnNode = spawn, open = Cdp.open
   const attachChild = async row => {
     if (report.processes.length >= 16) return;
     report.processes.push({ pid: row.pid, ppid: row.ppid, argv: row.argv.map(a => relUrl(a.startsWith("/") ? pathToFileURL(a).href : a)) });
+    const processReport = report.processes.at(-1); // Other children can attach during either await.
     let cdp;
     try {
       cdp = await open(row.url); sockets.push(cdp);
       waits.push((await instrument(cdp, row.pid, report, opts, file, state)).done);
     } catch (e) {
-      report.processes.at(-1).error = clip(e.message, 200);
+      processReport.error = clip(e.message, 200);
       await releaseWaitingChild(row, cdp);
       if (cdp) {
         const i = sockets.indexOf(cdp);
