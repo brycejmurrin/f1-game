@@ -1435,6 +1435,16 @@ test("StoppedCars: a career driver sharing a rival's number has an independent g
   assert.equal(tick(1), null, "the other car never moved");
 });
 
+test("StoppedCars: fresh snapshots with duplicate numbers keep separate timers by seat", () => {
+  const scan = stoppedCars().create(), track = { total: 3000 };
+  const snapshot = s => [s, 2500].map((at, i) => ({ ...runner(44, at), speed: 0, driverId: "custom:" + i }));
+  scan.picture(snapshot(100), track, 0);
+  assert.equal(scan.picture(snapshot(105), track, 2), null);
+  const yellow = scan.picture(snapshot(105).reverse(), track, 1);
+  assert.equal(yellow.n, 1);
+  assert.equal(yellow.sector, 0);
+});
+
 test("StoppedCars: creeping across s=0 is not a move; a real 3 m move is (#10720 R4)", () => {
   const track = { total: 3000, def: { sectors: [0.3, 0.7] } };
   // 4 s at speed 0; s moves from s0 to s1 after the first frame. Returns the last non-null picture.

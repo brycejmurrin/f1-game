@@ -34,12 +34,12 @@ var StoppedCars = (function () {
       // A retirement can still block the road even when its centre is outside it.
       const off = centerOff && !(c.retired && c.parkedOnRoad) ? 1 : 0;
       const frac = (((c.s / track.total) % 1) + 1) % 1;
-      out.push({ id: c, frac: +frac.toFixed(4), sector: frac < s0 ? 0 : frac < s1 ? 1 : 2, off });
+      out.push({ id: c.driverId ?? c, frac: +frac.toFixed(4), sector: frac < s0 ? 0 : frac < s1 ? 1 : 2, off });
     }
     return out;
   }
-  // Key by car object throughout. A career driver can choose a rival’s number,
-  // and grid order can change. Neither should share or move a stop timer.
+  // Key by seat, not the racing number a career driver may share with a rival.
+  // A snapshot can replace its car objects. Without seat IDs track each live car.
   // The timers: seconds each car has stood on the road. picture() returns
   // null, or the flag it asks for — a local YELLOW in the sector of the car
   // stopped longest once one has stood STOP_DWELL s (a spin that drives off
@@ -58,11 +58,12 @@ var StoppedCars = (function () {
       for (let i = 0; cars && i < cars.length; i++) {
         const c = cars[i];
         if (!c || !Number.isFinite(c.s)) continue;
-        if (!from.has(c)) from.set(c, c.s);
+        const id = c.driverId ?? c;
+        if (!from.has(id)) from.set(id, c.s);
         // Arc distance wraps at the line (#10720 R4): creeping across s=0 is not a move.
-        let d = Math.abs(c.s - from.get(c));
+        let d = Math.abs(c.s - from.get(id));
         if (track && track.total > 0) d = Math.min(d, track.total - d);
-        if (c.retired || d > MOVED_M) moved.add(c);
+        if (c.retired || d > MOVED_M) moved.add(id);
       }
       seen.clear();
       let yellow = null, vsc = 0, n = 0;
