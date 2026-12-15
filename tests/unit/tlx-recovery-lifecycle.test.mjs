@@ -216,3 +216,9 @@ test("row 19: a superseded init's checkInit throw rejects the create instead of 
   const tryBody = sniffBlock().slice(0, sniffBlock().indexOf("} catch (_) { _softAdapter = false;"));
   assert.doesNotMatch(tryBody, /checkInit\(\)/, "no checkInit inside the sniff try");
 });
+
+test("#12102: present() reads frame fallbacks from frozen module constants", () => {
+  const post = read("js/render/three/tlx-post.js");
+  assert.doesNotMatch(post, /F\.\w+\s*\|\|\s*\[/, "no F.* || [ per-frame fallback literal");
+  assert.match(post, /const _DEF_SKY_HI = Object\.freeze\(\[0\.05, 0\.06, 0\.09\]\)/);
+});
