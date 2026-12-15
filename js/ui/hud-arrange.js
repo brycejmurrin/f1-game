@@ -514,7 +514,7 @@ const HudArrange = (() => {
       sections.fit.panel.appendChild(recover);
       const reset = mk("Reset", "Reset panel to the shipped layout", () => { if (selected && !locked(selected)) { flush(); remember(); HudLayout.resetEl(selected, context.set, context.profile, true); dropIfUnchanged(); after(); } }, "hud-arrange-reset");
       measure.appendChild(reset);
-      geometryButtons.push(smaller, larger, recover, reset, valueField.input);
+      geometryButtons.push(smaller, larger, recover, reset, valueField.input, typeSize);
       resetHud = mk("Reset HUD", "Reset HUD: restore this HUD profile and camera group", () => {
         flush();
         remember();
@@ -1064,7 +1064,7 @@ const HudArrange = (() => {
     }
     function size(dir) {
       if (!selected || locked(selected)) return;
-      if (stepPick?.value) {   // a chosen step, in the field's unit; Auto keeps the shipped steps below
+      if (typing && stepPick?.value) {   // a chosen step (only while TYPE shows it), in the field's unit; Auto keeps the shipped steps below
         const unit = valueField.unit(), from = metricValue(selected, activeMetric(), unit);
         if (Number.isFinite(from)) writeMetric(from + dir * Number(stepPick.value), unit);
         return;
@@ -1635,7 +1635,7 @@ const HudArrange = (() => {
         ensureBar();
         if (!draftOpen) {
           draftOpen = true;
-          expanded = false;
+          expanded = false; typing = false;
           toolSection = "place";
           referencePick.value = referenceAction.value = "";
           opener = entry?.opener || document.activeElement;
