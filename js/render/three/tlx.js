@@ -2015,13 +2015,13 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       }
       const _fxKeys = new Map(), _crKeys = new Map();
       // crowd: the seated-figure batches' variant (tsl-lit.js CROWD LIFE), attribute-instanced only; its own key.
-      function materialFor(opts, chunked, instanced, fx, crowd) {
+      function materialFor(opts, chunked, instanced, fx, crowd, key) {
         if (_drawMatMode || !lit) return fallbackMat(instanced);
         if (vizMat) return instanced === 2 ? _aiOf(vizMat) : vizMat;
         if (!opts) return chunked ? defaultMatChunked : instanced === 2
           ? (_aiDefault || (_aiDefault = _attrInst(lit.makeMaterial({ instanced: true })))) : (instanced ? defaultMatInstanced : defaultMat);
         const o = opts;
-        let key = matKeyFor(o, chunked, instanced);
+        key ??= matKeyFor(o, chunked, instanced);   // _coAppend already checked this draw's mutable fields
         if (fx) { let fk = _fxKeys.get(key); if (fk === undefined) _fxKeys.set(key, fk = key + "|fx"); key = fk; }   // one string per key, not one per draw
         if (crowd) { let ck = _crKeys.get(key); if (ck === undefined) _crKeys.set(key, ck = key + "|cr"); key = ck; }
         let m = matCache.get(key);
@@ -3063,11 +3063,11 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           const r = drawList[b.rec];
           // #7420 row 9: a live run already holds its material; the same key resolves to it (an entry used this
           // frame is never evicted, lruVictim), so only a different key pays materialFor's cache lookup.
-          const mat = key === b.key ? r.mat : materialFor(opts, false, 2);
+          const mat = key === b.key ? r.mat : materialFor(opts, false, 2, false, false, key);
           if (r.mat !== mat || r.em !== em || b.visible >= CO_CAP) { _coStat.fall++; return false; }
         } else {
           b.visible = 0; b.rec = drawList.n; b.key = key;
-          pushRec(null, null, materialFor(opts, false, 2), em, 1, 0, null, b); _coStat.recs++;
+          pushRec(null, null, materialFor(opts, false, 2, false, false, key), em, 1, 0, null, b); _coStat.recs++;
         }
         const a = b.ib.array, o = b.visible * CO_STRIDE;
         for (let k = 0; k < 16; k++) a[o + k] = w[k];
