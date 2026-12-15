@@ -259,3 +259,41 @@ test("corpse postMessage failure clears _w so the next strip can respawn", async
   last.onmessage({ data: { type: "strip", seq: last.request.seq, pix: new Uint8Array(4), stride: 4 } });
   assert.ok(await next);
 });
+
+// #12418 M2: sw.js keys strip.js by `?v=` (STAMPED_LAZY), so a bare importScripts URL missed the cache offline.
+test("bitmap-decode-worker imports strip.js under a ?v= key, never bare", async () => {
+  const imported = [];
+  const ctx = vm.createContext({ DecompressionStream, DataView, Uint8Array, Promise, postMessage() {} });
+  ctx.self = ctx;
+  ctx.location = { search: "?v=4242" };
+  ctx.importScripts = (u) => { imported.push(u); vm.runInContext(read(STRIP), ctx, { filename: absSrc(STRIP) }); };
+  vm.runInContext(read(WORKER), ctx, { filename: absSrc(WORKER) });
+  assert.equal(imported.length, 0, "strip.js loads on first use, after the client names its key");
+  // No token from the client (dev): the worker's own query string, the build stamp both files share there.
+  assert.equal(ctx.stripUrl(undefined), "../render/shared/strip.js?v=4242");
+  // A deployed shell content-hashes each lazy file; the client's strip.js token wins over the worker's own.
+  assert.equal(ctx.stripUrl("0123456789ab"), "../render/shared/strip.js?v=0123456789ab");
+  assert.equal(ctx.stripUrl("../evil.js"), "../render/shared/strip.js?v=4242", "a malformed token falls back");
+  assert.equal(ctx.stripUrl("dev"), "../render/shared/strip.js?v=dev", "any plain token format is carried");
+  await ctx.onmessage({ data: { type: "strip", seq: 1, blob: { arrayBuffer: async () => new ArrayBuffer(8) }, size: 1, layers: 1, stripV: "0123456789ab" } });
+  await ctx.onmessage({ data: { type: "strip", seq: 2, blob: { arrayBuffer: async () => new ArrayBuffer(8) }, size: 1, layers: 1, stripV: "0123456789ab" } });
+  assert.deepEqual(imported, ["../render/shared/strip.js?v=0123456789ab"], "imported once, under strip.js's own key");
+});
+
+test("bitmap-decode-client sends strip.js's own ?v= token with each strip", async () => {
+  const sent = [];
+  class FakeWorker { constructor(u) { this.u = u; } postMessage(m) { sent.push(m); } terminate() {} }
+  const ctx = vm.createContext({
+    Worker: FakeWorker, URL, Map, Promise, setTimeout, clearTimeout,
+    location: { href: "https://apex.test/" },
+    localStorage: { getItem: () => "1" },
+    ScriptLoader: { url: (f) => f + "?v=" + (f.endsWith("strip.js") ? "aaaaaaaaaaaa" : "bbbbbbbbbbbb") },
+  });
+  ctx.window = ctx;
+  vm.runInContext(read(CLIENT), ctx, { filename: absSrc(CLIENT) });
+  const p = ctx.BitmapDecode.strip({}, 1, [true]);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(sent[0].stripV, "aaaaaaaaaaaa");
+  ctx.BitmapDecode.drop();
+  assert.equal(await p, null);
+});
