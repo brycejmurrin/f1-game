@@ -62,7 +62,7 @@ const share = (a, f) => a.length ? r2(100 * a.filter(f).length / a.length, 1) : 
 function spearman(a, b) { const n = a.length; let d2 = 0; for (let i = 0; i < n; i++) d2 += (a[i] - b[i]) ** 2; return 1 - 6 * d2 / (n * (n * n - 1)); }
 
 async function measure(seed) {
-  const g = await createGame({ track: TRACK, storage: { difficulty: DIFF, tyreWear: WEAR } });
+  const g = await createGame({ nativeGlobal: true, track: TRACK, storage: { difficulty: DIFF, tyreWear: WEAR } });
   g.apex.seed(seed); await g.race(TRACK, null, null, { laps: LAPS });
   const humanMode = MODE === "human";
   const player = g.G.cars.find((c) => c.isPlayer || c.human);
