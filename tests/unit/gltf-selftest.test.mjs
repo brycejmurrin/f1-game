@@ -14,6 +14,7 @@ import { createRequire } from "node:module";
 import { ROOT } from "../helpers/root.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { loadJs } from "../../tools/lib/game-vm.cjs";
 
 const SELFTEST = path.join(ROOT, "tools/gfx/gltf-selftest.mjs");
 const LOADER = path.join(ROOT, createRequire(import.meta.url)("../../tools/manifest.cjs").PATHS.GLTF);
@@ -101,10 +102,8 @@ test("a no-NORMAL primitive unrolls its corners with an identity index buffer", 
 function gltfRealm() {
   const vm = createRequire(import.meta.url)("node:vm");
   const ctx = vm.createContext({ TextDecoder, Buffer, atob: globalThis.atob, console });
-  const run = (rel) => vm.runInContext(fs.readFileSync(path.join(ROOT, rel), "utf8").replace(/^const\b/gm, "var"), ctx,
-    { filename: absSrc(rel) });
-  run("js/core/log.js");
-  run("js/render/shared/gltf.js");
+  loadJs(ctx, "js/core/log.js", { constToVar: true });
+  loadJs(ctx, "js/render/shared/gltf.js", { constToVar: true });
   return { GLTF: ctx.GLTF, AB: vm.runInContext("ArrayBuffer", ctx) };
 }
 
