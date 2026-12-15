@@ -46,11 +46,10 @@ const TLXSurface = (function () {
     return { data: out, width: W, length: L };
   }
 
-  // flags: { closeLayers, wearMask }; texGroup: tsl-lit's shared-group wrapper; chunks: { hash21, vnoise }.
+  // flags: { closeLayers, wearMask }; texGroup: tsl-lit's shared-group wrapper; chunks: { hash21, vnoise, smoothstepDown }.
   function nodes(THREE, TSL, flags, texGroup, chunks) {
     const { If, uniform, texture, float, vec2, vec3, floor, abs, max, mix, clamp: cl, smoothstep, step, exp, dot, fwidth } = TSL;
-    const { hash21, vnoise } = chunks;
-    const down = (hi, lo, x) => smoothstep(lo, hi, x).oneMinus();
+    const { hash21, vnoise, smoothstepDown } = chunks;
     const tex = new THREE.DataTexture(new Uint8Array(W * 4), W, 1, THREE.RGBAFormat, THREE.UnsignedByteType);
     tex.minFilter = tex.magFilter = THREE.LinearFilter;
     tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.ClampToEdgeWrapping;
@@ -82,13 +81,13 @@ const TLXSurface = (function () {
             const rub = cl(exp(d.mul(d).mul(-0.8)).mul(wm.y).mul(0.75).add(brk.mul(0.6)), 0.0, 1.0).mul(k).toVar();
             albedo.mulAssign(float(1.0).sub(rub.mul(0.24)));
             rough.assign(mix(rough, rough.mul(0.78), rub));
-            const marb = smoothstep(2.2, 3.2, d).mul(down(5.0, 3.8, d)).mul(corner);
+            const marb = smoothstep(2.2, 3.2, d).mul(smoothstepDown(5.0, 3.8, d)).mul(corner);
             const grit = smoothstep(0.5, 0.8, vnoise(wp.xz.mul(3.1))).mul(marb).mul(k).toVar();
             albedo.assign(mix(albedo, vec3(0.06, 0.055, 0.05), grit.mul(0.35)));
             rough.assign(mix(rough, float(0.95), grit));
           }
           if (flags.closeLayers) {
-            const near = down(0.03, 0.006, fp).mul(k).toVar();
+            const near = smoothstepDown(0.03, 0.006, fp).mul(k).toVar();
             const chip = step(0.955, hash21(floor(wp.xz.mul(42.0)))).mul(near).toVar();
             albedo.mulAssign(vnoise(wp.xz.mul(19.0)).sub(0.5).mul(near).mul(0.16).add(1.0));
             albedo.addAssign(vec3(chip.mul(0.07)));
@@ -99,9 +98,9 @@ const TLXSurface = (function () {
           If(terr.equal(0.0).and(hw.equal(0.0)).and(abs(x).greaterThan(2.0)), () => {
             const lip = max(abs(x).sub(wm.w.mul(20.0)), 0.0).toVar();
             const chips = smoothstep(0.62, 0.70, vnoise(vec2(s.mul(3.2), x.mul(7.0))))
-              .mul(down(1.4, 0.0, lip).mul(0.6).add(0.4)).mul(down(0.65, 0.15, fp)).mul(k).toVar();
+              .mul(smoothstepDown(1.4, 0.0, lip).mul(0.6).add(0.4)).mul(smoothstepDown(0.65, 0.15, fp)).mul(k).toVar();
             albedo.assign(mix(albedo, vec3(0.42, 0.41, 0.39), chips.mul(0.8)));
-            const rubK = down(0.9, 0.0, lip).mul(corner).mul(vnoise(vec2(s.mul(0.6), lip.mul(3.0))).mul(0.7).add(0.3)).mul(k).toVar();
+            const rubK = smoothstepDown(0.9, 0.0, lip).mul(corner).mul(vnoise(vec2(s.mul(0.6), lip.mul(3.0))).mul(0.7).add(0.3)).mul(k).toVar();
             albedo.assign(mix(albedo, vec3(0.05, 0.05, 0.05), rubK.mul(0.55)));
             rough.assign(mix(rough, float(0.85), max(chips, rubK.mul(0.5))));
           });
@@ -118,7 +117,7 @@ const TLXSurface = (function () {
       if (!pre) return;
       If(uniforms.surfOn.greaterThan(0.5), () => {
         const lift = cl(dot(albedo.sub(pre), vec3(0.333)).mul(3.0), 0.0, 1.0);
-        const worn = smoothstep(0.45, 0.8, vnoise(wp.xz.mul(9.0))).mul(lift).mul(down(0.05, 0.01, max(sf.pix.x, sf.pix.y))).mul(k);
+        const worn = smoothstep(0.45, 0.8, vnoise(wp.xz.mul(9.0))).mul(lift).mul(smoothstepDown(0.05, 0.01, max(sf.pix.x, sf.pix.y))).mul(k);
         albedo.assign(mix(albedo, pre, worn.mul(0.45)));
       });
     }

@@ -139,13 +139,21 @@ const SaveHealth = (function () {
     const list = node(doc, "div"); let historyRevision = 0;
     choice.onchange = () => { historyRevision++; list.replaceChildren(); };
     show.onclick = async () => {
+      if (show.getAttribute("aria-disabled") === "true") return;
       const api = opts.restorePoints || (typeof CareerRestorePoints !== "undefined" && CareerRestorePoints);
       if (!api) { status.textContent = "Restore history is unavailable."; return; }
       const revision = ++historyRevision, parts = choice.value.split("."), f = parts[0], i = +parts[1];
-      show.disabled = true; const result = await api.list(f, i); show.disabled = false;
+      // Native disabled blurs the keyboard trigger. Keep focus through this read.
+      show.setAttribute("aria-disabled", "true");
+      list.setAttribute("aria-live", "polite");
+      let result;
+      try { result = await api.list(f, i); }
+      catch (_) { result = { ok: false }; }
+      finally { show.removeAttribute("aria-disabled"); }
       if (revision !== historyRevision) return;
       list.replaceChildren();
       if (!result.ok || !result.items.length) { list.appendChild(node(doc, "p", result.ok ? "No restore points for this slot yet." : "Restore history could not be read.")); return; }
+      list.removeAttribute("aria-live"); // Don't announce every row or repeat confirmation feedback.
       let previewRevision = 0;
       for (const item of result.items) {
         const b = node(doc, "button", stamp(item.at) + " · " + item.reason + " · " + item.summary.year + " round " + (item.summary.round + 1)); b.type = "button"; b.className = "sel-chip";

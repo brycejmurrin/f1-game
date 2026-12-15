@@ -282,3 +282,54 @@ test("the live tuner toolbar keeps preview and camera controls available", () =>
   assert.equal(h.doc.getElementById("pc-toggle").parentNode, toolbar);
   assert.equal(toolbar.querySelectorAll("button").some(el => el.textContent === "Arrange this screen"), false);
 });
+
+// #11857 L1: upright, the workspace is a bottom sheet (top:auto, bottom:0, 46svh tall, divided by the sheet zoom), so
+// the top of a portrait phone stays the live preview of the car being tuned.
+test("a portrait window docks the editor workspace as a bottom sheet", async () => {
+  const { cssRules } = await import("../helpers/css-rules.mjs");
+  const css = fs.readFileSync(new URL("../../css/tuner.css", import.meta.url), "utf8");
+  const sel = ":is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner).editor-workspace[data-editor-view]";
+  const rule = cssRules(css).find((r) => r.selector === sel && r.context.some((c) => /orientation:\s*portrait/.test(c)));
+  assert.ok(rule, "the portrait block targets the four editor workspaces");
+  assert.equal(rule.decls.get("bottom"), "0");
+  assert.equal(rule.decls.get("top"), "auto");
+  assert.equal(rule.decls.get("left"), "0");
+  assert.equal(rule.decls.get("right"), "0");
+  assert.equal(rule.decls.get("height"), "calc(46svh / var(--sheet-eff-scale, var(--ui-scale)))",
+    "46svh, zoom-corrected; css-vh-svh-pair-9479 guards the 46vh fallback before it");
+  const preview = cssRules(css).find((r) => r.selector === sel.replace("[data-editor-view]", '[data-editor-view="preview"]')
+    && r.context.some((c) => /orientation:\s*portrait/.test(c)));
+  assert.equal(preview?.decls.get("height"), "auto", "PREVIEW shrinks to its toolbar on the bottom edge");
+  // Pinned, not left to source order over the earlier `[data-editor-view="preview"] { bottom: auto }` rule (#12141 F3).
+  assert.equal(preview?.decls.get("bottom"), "0", "PREVIEW stays on the bottom edge in portrait");
+  const raised = cssRules(css).find((r) => r.selector.startsWith("body:has(#ga-transport[data-editing]:not([hidden]))") && r.context.some((c) => /orientation:\s*portrait/.test(c)));
+  assert.equal(raised?.decls.get("bottom"), "auto", "an editing transport owns the bottom edge; PREVIEW goes to the top inset");
+});
+
+// #12141 F1: a bottom sheet publishes no right rail. --dock-w/--dock-px drop to 0 and --dock-pb carries the sheet's
+// painted height, so the preview transport, the photo pad controls and the HOLD card sit above it, not beside a rail.
+test("a portrait bottom sheet publishes --dock-pb, not a right rail", async () => {
+  const { cssRules } = await import("../helpers/css-rules.mjs");
+  const read = (f) => cssRules(fs.readFileSync(new URL("../../" + f, import.meta.url), "utf8"));
+  const tuner = read("css/tuner.css");
+  const portrait = (r) => r.context.some((c) => /orientation:\s*portrait/.test(c));
+  const body = (view) => tuner.find((r) => portrait(r) && r.selector.startsWith("body:is(:root > *):has(> :where(")
+    && r.selector.endsWith(".editor-workspace[data-editor-view" + view + "])"));
+  const any = body(""), edit = body('="edit"');
+  assert.ok(any, "any portrait workspace view zeroes the rail");
+  assert.equal(any.decls.get("--dock-w"), "0px");
+  assert.equal(any.decls.get("--dock-px"), "0px");
+  assert.equal(edit?.decls.get("--dock-pb"), "46svh", "EDIT publishes the sheet height");
+  assert.equal(tuner.find((r) => r.selector === ":root" && r.decls.has("--dock-w"))?.decls.get("--dock-pb"), "0px");
+  const transport = tuner.find((r) => r.selector === "#ga-transport[data-editing]");
+  assert.equal(transport?.decls.get("bottom"), "calc(max(var(--sab), var(--dock-pb)) + 8px)", "the transport stands on the sheet");
+  assert.equal(transport?.decls.get("right"), "calc(max(var(--sar), var(--dock-px)) + 16px)");
+  const hud = read("css/hud.css").filter(portrait);
+  const foot = "calc(20px + max(var(--sab), var(--dock-pb)) / var(--ui-scale)";
+  for (const sel of [".pc-move-wrap", ".pc-look-wrap", ".pc-altcol"]) {
+    const r = hud.find((x) => x.selector === "body.lt-open:not(.pc-nopanel) " + sel);
+    assert.equal(r?.decls.get("bottom")?.startsWith(foot), true, sel + " stands on the sheet in portrait");
+  }
+  const hold = read("css/loading.css").find((r) => r.selector === '#loading[data-phase="hold"]' && r.decls.has("padding-bottom"));
+  assert.equal(hold?.decls.get("padding-bottom"), "max(var(--safe-b), var(--kb), var(--dock-pb))", "the HOLD card centres above the sheet");
+});
