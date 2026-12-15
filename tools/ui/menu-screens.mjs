@@ -137,34 +137,33 @@ export function clickCareerOffersGo() {
   return true;
 }
 
+// A cold live Garage needs rendered frames to open Studio. Keep rendering
+// through the subject switch and the first composited frame, even in surveys.
+async function openPhotoStudio(p, source) {
+  const was = await p.evaluate(() => window.__apex.headless());
+  try {
+    await p.evaluate(() => { window.__apex.headless(false); document.getElementById("mb-photo").click(); });
+    if (source === "home-track") {
+      await p.selectOption("#photo-studio:not([hidden]) #ps-subject", "circuit", { timeout: 90000 });
+    }
+    await p.waitForFunction((wanted) => {
+      const state = PhotoStudio.state();
+      return state.open && state.source === wanted && document.getElementById("overlay").dataset.homeReady === "1";
+    }, source, { polling: 250, timeout: 90000 });
+    await p.evaluate(() => window.__apex.awaitPresent(30000));
+  } finally {
+    await p.evaluate((h) => window.__apex.headless(h), was);
+  }
+}
+
 // `race: true` marks a screen that leaves the title for an in-race layer (it calls
 // `__apex.race`, or the survey HUD fakes one). menu-capture's `orderScreens` sweeps
 // those last, so no menu cell starts from a race and resets by full reload (#11493).
 export const SCREENS = [
-  { id: "photostudio", name: "Photo Studio", root: "#photo-studio", open: async (p) => {
-      // The controls open before the Garage finishes drawing. A paused
-      // renderer can leave the wireframe placeholder behind them indefinitely.
-      const was = await p.evaluate(() => window.__apex.headless());
-      try {
-        await p.evaluate(() => { window.__apex.headless(false); document.getElementById("mb-photo").click(); });
-        await p.waitForFunction(() => {
-          const state = PhotoStudio.state();
-          return state.open && state.source === "home" && document.getElementById("overlay").dataset.homeReady === "1";
-        }, null, { polling: 250, timeout: 90000 });
-        // Request a fresh composited frame on software WebGL.
-        await p.evaluate(() => window.__apex.awaitPresent(30000));
-      } finally {
-        await p.evaluate((h) => window.__apex.headless(h), was);
-      } } },
+  { id: "photostudio", name: "Photo Studio", root: "#photo-studio", open: (p) => openPhotoStudio(p, "home") },
   // The circuit subject: PLACE YOUR CAR (◀ circuit position ▶, #6397) shows only with a car on the track.
-  { id: "photostudiocircuit", view: "#ps-group-car", name: "Photo Studio — circuit", root: "#photo-studio", open: async (p) => {
-      await p.evaluate(() => document.getElementById("mb-photo").click());
-      await p.waitForSelector("#photo-studio:not([hidden])", { timeout: 15000 });
-      // The Home world builds on rendered frames: lift the audit's headless mode while it does.
-      const was = await p.evaluate(() => { const h = window.__apex.headless(); window.__apex.headless(false); return h; });
-      await p.evaluate(() => { const s = document.getElementById("ps-subject"); s.value = "circuit"; s.dispatchEvent(new Event("change", { bubbles: true })); });
-      await p.waitForFunction(() => PhotoStudio.state().open && PhotoStudio.state().source === "home-track", null, { polling: 250, timeout: 90000 });
-      await p.evaluate((h) => window.__apex.headless(h), was); } },
+  { id: "photostudiocircuit", view: "#ps-group-car", name: "Photo Studio — circuit", root: "#photo-studio",
+    open: (p) => openPhotoStudio(p, "home-track") },
   { id: "title", name: "Title / main menu", root: "#overlay", open: async () => {} },
   { id: "select", name: "Circuit select", root: menuDoor("select").root, mapAxis: true, open: async (p, circuit) => {
       await p.click(menuDoor("select").firstClick); await p.waitForSelector("#select:not([hidden])", { timeout: 15000 });
