@@ -942,16 +942,18 @@ const Input = (function () {
   let profilePad;
   function ensureDeviceProfiles() {
     if (deviceProfiles || typeof ControllerProfiles === "undefined" || typeof GameStore === "undefined" || !GameStore.store) return deviceProfiles;
-    const profileMap = ControllerProfiles.clean(GameStore.store.get(ControllerProfiles.KEY, null));
-    if (!profileMap.legacyClaimed) {
-      const legacyAxes = GameStore.store.get("padAxes", null), legacyButtons = GameStore.store.get("pad", null);
-      if (legacyAxes) setPadAxisMap(legacyAxes);
-      if (legacyButtons) setPadMap(legacyButtons);
+    const { store } = GameStore;
+    if (!ControllerProfiles.clean(store.get(ControllerProfiles.KEY, null)).legacyClaimed) {
+      const axes = store.get("padAxes", null), buttons = store.get("pad", null);
+      if (axes) setPadAxisMap(axes);
+      // A pending wheel map must not lose buttons 14/15 to the first pad's D-pad.
+      // Activation below validates the snapshot again against its actual owner.
+      if (buttons) setPadMap(buttons, padAxesAreDefault() ? undefined : { mapping: "" });
     }
     legacyWheel = !padAxesAreDefault();
     deviceProfiles = ControllerProfiles.create({
       legacyMatches: (pad) => !legacyWheel || pad.mapping !== "standard",
-      store: GameStore.store,
+      store,
       snapshot: () => ({ axes: getPadAxisMap(), buttons: getPadMap() }),
       apply: (row) => { setPadAxisMap(row.axes); setPadMap(row.buttons, profilePad); },
       defaults: () => ({ axes: null, buttons: null }),
