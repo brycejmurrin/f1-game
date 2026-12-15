@@ -136,7 +136,7 @@ test("one flag decides the whole lens, and the preview carries it", () => {
     "the live flyby would otherwise inherit the roll the last race left behind, and decay it over the " +
     "first half-second of a shot the editor showed level");
   assert.match(body, /const _near = cine \? FlybySeq\.NEAR/,
-    "an inherited near plane is whichever camera MODE the player last raced in — 0.3 for cockpit, 0.9 " +
+    "an inherited near plane is whichever camera MODE the player last raced in — 0.09 for cockpit, 0.9 " +
     "otherwise — so the same shot would render with two different depth budgets");
   assert.match(body, /const _fogMul = cine \? FlybySeq\.FOG/,
     "cine must be asked BEFORE dbgCam: a plain debug free camera keeps its own fog default, and photo " +
