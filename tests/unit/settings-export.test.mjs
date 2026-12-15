@@ -1453,6 +1453,22 @@ test("a difficulty the ladder does not name is skipped, not stored", () => {
   assert.equal(b.disk.get("apex26.difficulty"), JSON.stringify("easy"), "a named level still round-trips");
 });
 
+test("an invalid HUD reference size cannot replace the remembered gear row or abort other imports", () => {
+  const kept = { hud: 100, bot: 70 };
+  for (const [hud, bot] of [
+    [{ toString: null }, 80], ["100", 80], [[100], 80], [NaN, 80], [Infinity, 80],
+    [100, "70"], [100, NaN], [100, Infinity], [100, { toString: null }], [100, [70]],
+  ]) {
+    const b = boot({ disk: { "apex26.hudBotKeep": JSON.stringify(kept) } });
+    const r = b.loadSettings({ format: "apex26-settings-v1", settings: { display: {
+      hudBotKeep: { hud, bot }, hudBtnOpacity: 75,
+    } } });
+    assert.deepEqual([r.applied, r.skipped], [1, 1]);
+    assert.deepEqual(JSON.parse(b.disk.get("apex26.hudBotKeep")), kept);
+    assert.equal(b.disk.get("apex26.hudBtnOpacity"), "75");
+  }
+});
+
 test("a hudBotKeep outside the BUTTON SIZE writer's shape is skipped, a real one still round-trips (#11304 H1)", () => {
   // def: null and no normalize let typeOk pass any shape; scale.js wrote bot/100 straight into --hud-bot-keep,
   // and a bot of -5 under the current HUD SIZE shrank the gear row to the fit's 0.4 floor.

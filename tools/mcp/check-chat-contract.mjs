@@ -2,6 +2,7 @@
 // @doc Check local stdio catalogs, saved native receipts, or read-only hosted MCP canaries.
 // @skill mcp-probe
 import fs from 'node:fs';
+import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -156,6 +157,41 @@ function parsePostDeployEvidence(evidence) {
   }
   return {cloud: {source, published, status: !source || !published ? 'unverified' : source === published ? 'pass' : 'outdated'},
     host: parseHostSnapshot({hostToolNames: evidence.hostToolNames})};
+}
+
+// The upstream's stale flag covers watched files since boot, not the Git ref the caller meant.
+export function checkSavedStatus(native, expectedCheckout) {
+  if (typeof expectedCheckout !== 'string' || !EXPECTED_CHECKOUT.test(expectedCheckout)) {
+    throw new Error('Expected checkout must be a full lowercase Git commit SHA');
+  }
+  const body = native?.structuredContent ?? native;
+  const {checkout, stale} = body?.server ?? {};
+  if (native?.isError || body?.ok !== true || typeof checkout !== 'string' || !EXPECTED_CHECKOUT.test(checkout)) {
+    return {ok: false, reason: 'invalid_status', expectedCheckout};
+  }
+  const sameRevision = checkout === expectedCheckout;
+  const reason = !sameRevision ? 'checkout_mismatch' : stale === true ? 'watched_files_changed' :
+    stale === false ? null : 'freshness_unverified';
+  return {ok: !reason, reason, expectedCheckout, checkout, sameRevision,
+    watchedFilesChanged: typeof stale === 'boolean' ? stale : null};
+}
+
+function savedStatusReport(argv) {
+  const args = namedFlags(argv, ['--status-file', '--expected-checkout']);
+  let native;
+  try { native = JSON.parse(fs.readFileSync(args.get('--status-file'), 'utf8')); }
+  catch { throw new Error('Cannot read apex_status JSON'); }
+  const report = checkSavedStatus(native, args.get('--expected-checkout'));
+  if (report.reason === 'checkout_mismatch') {
+    // Local history only. Missing objects cannot turn a mismatch into a pass.
+    const result = spawnSync('git', ['--no-replace-objects', 'rev-list', '--left-right', '--count',
+      report.checkout + '...' + report.expectedCheckout, '--'], {
+      encoding: 'utf8', timeout: 5000, env: {...process.env, GIT_NO_LAZY_FETCH: '1'},
+    });
+    const counts = result.status === 0 && /^(\d+)\s+(\d+)$/.exec(result.stdout.trim());
+    report.localHistory = counts ? {hostOnly: Number(counts[1]), targetOnly: Number(counts[2])} : null;
+  }
+  return report;
 }
 
 function verifySavedReceipt(argv) {
@@ -383,6 +419,8 @@ async function main(argv=process.argv.slice(2)){
     console.log([
       'Usage: node tools/mcp/check-chat-contract.mjs [host-tools.json]',
       'Starts a disposable local protocol client and checks actual exposed tool names.',
+      '       node tools/mcp/check-chat-contract.mjs --status-file status.json --expected-checkout SHA',
+      'Check a saved apex_status response offline. Exit 0 requires the exact commit and stale:false at observation time.',
       '       node tools/mcp/check-chat-contract.mjs --native-receipt receipt.json --expected-checkout SHA --expected-catalog catalog.json',
       'Save a native f1_gateway_contract {includeDigests:true} response. Compare it offline to expected route names and input-schema digests.',
       'Native receipt results are full (exit 0), partial (exit 2), or fail (exit 1). Receipts older than 10 minutes cannot pass fully.',
@@ -395,6 +433,12 @@ async function main(argv=process.argv.slice(2)){
     return;
   }
   if (argv.some(arg => arg.startsWith('--'))) {
+    if (argv.includes('--status-file')) {
+      const report = savedStatusReport(argv);
+      console.log(JSON.stringify(report, null, 2));
+      process.exitCode = report.ok ? 0 : 1;
+      return;
+    }
     if (argv.includes('--hosted-canary')) {
       const report = await runHostedCanary(argv);
       console.log(JSON.stringify(report, null, 2));

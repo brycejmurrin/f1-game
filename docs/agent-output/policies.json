@@ -301,6 +301,11 @@
       "presentation": "native",
       "preserve": "@c1"
     },
+    "tools/check/autopilot-matrix.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "@c1"
+    },
     "tools/check/bloat-scan.mjs": {
       "action": "page-results",
       "presentation": "shared-levels",
@@ -680,6 +685,11 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "one line per act (opened or already-open PR, lane label, claim comment, claimed label), the stand-down refusal and the PR URL last; exit 0, 1 refused, 3 API error"
+    },
+    "tools/ci/orch-cycle.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "One ### <step> exit=<code> <secs>s header per step with only its act lines (full output in <dir>/<step>.log), then one = orch-cycle tally; exit 3 when a step failed or timed out"
     },
     "tools/ci/orch-launch.mjs": {
       "action": "keep-native",

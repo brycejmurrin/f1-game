@@ -1040,6 +1040,38 @@ test("LIVE's updated stamp is the last position/interval answer, not the paint",
   h.DataHub.close();
 });
 
+test("LIVE: a discarded lockout batch cannot date the old classification on the next partial refresh", async () => {
+  const clock = { now: Date.parse("2026-10-04T15:00:00Z"), setTimeout() { return 1; }, clearTimeout() {} };
+  const h = harness({ clock });
+  const positions = pos => async () => ({ values: [{ num: 1, pos }], cursor: null });
+  const fail = status => () => Promise.reject(Object.assign(new Error("HTTP " + status), { status }));
+  const stamp = () => h.content().querySelector(".dh-live-updated").textContent;
+  const position = () => h.content().querySelector(".dh-pos").textContent;
+  const refresh = async () => {
+    clock.now += 60000;
+    h.content().find(n => n.tagName === "BUTTON" && n.textContent === "↻ REFRESH").dispatch("click");
+    await h.drain();
+  };
+  h.api.livePositions = positions(4);
+  h.DataHub.open("live"); await h.drain();
+  const original = stamp();
+  assert.ok(original);
+  h.api.livePositions = positions(3);
+  h.api.liveIntervals = fail(403);
+  await refresh();
+  assert.ok(reasonCard(h, "live-auth"));
+  assert.equal(position(), "4");
+  h.api.livePositions = h.api.liveIntervals = fail(500);
+  await refresh();
+  assert.equal(position(), "4");
+  assert.equal(stamp(), original, "the discarded P3 never reached the table");
+  h.api.livePositions = positions(2);
+  await refresh();
+  assert.equal(position(), "2");
+  assert.notEqual(stamp(), original, "an accepted partial update advances the stamp");
+  h.DataHub.close();
+});
+
 // Hunt #5694 B2: offline, a request that falls back to its stale cache copy
 // settles ok — the batch must not stamp "updated <now>" over an old payload.
 test("LIVE: a batch served from a stale cache copy keeps the old stamp and says offline copy", async () => {

@@ -221,6 +221,37 @@ test("legacy migration preserves its source when the destination write hits quot
     "the session cache must not be mistaken for a durable migration");
 });
 
+test("legacy migration leaves damaged slots occupied even when their JSON values are falsy", () => {
+  for (const damaged of ["false", "0", '""']) {
+    const disk = new Map([
+      ["apex26.career", JSON.stringify(save(3, 500))],
+      ["apex26.career.driver.0", damaged],
+    ]);
+    const { Career } = load({ disk });
+    assert.equal(Career.firstFree("driver"), 1);
+    Career.persistMigrations();
+    assert.equal(disk.get("apex26.career.driver.0"), damaged);
+    assert.equal(JSON.parse(disk.get("apex26.career.driver.1")).money, 500);
+    assert.equal(disk.get("apex26.career"), "null");
+  }
+});
+
+test("legacy migration fills distinct free slots and retains the next source when full", () => {
+  const disk = new Map([
+    ["apex26.career", JSON.stringify(save(1, 100))],
+    ["apex26.career.0", JSON.stringify(save(2, 200))],
+    ["apex26.career.1", JSON.stringify(save(3, 300))],
+    ["apex26.career.driver.1", "false"],
+  ]);
+  const { Career } = load({ disk });
+  Career.persistMigrations();
+  assert.equal(JSON.parse(disk.get("apex26.career.driver.0")).money, 100);
+  assert.equal(disk.get("apex26.career.driver.1"), "false");
+  assert.equal(JSON.parse(disk.get("apex26.career.driver.2")).money, 200);
+  assert.equal(Career.firstFree("driver"), -1);
+  assert.equal(disk.get("apex26.career.1"), JSON.stringify(save(3, 300)));
+});
+
 // #11281 H5: a migration killed between its slot write and the legacy clear
 // left the same career in both keys; the next boot copied it into slot 1.
 test("an interrupted legacy migration is finished, not relocated a second time", () => {

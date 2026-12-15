@@ -217,15 +217,17 @@ function restart() {
 function matchesConfig(season, next) {
   return !!(season && season.config && JSON.stringify(normalize(season.config)) === JSON.stringify(normalize(next)));
 }
+function writeConflict() {
+  const now = currentRevision();
+  if (!seasonConflict && (seasonRevision == null || now === seasonRevision)) return false;
+  seasonConflict = true;
+  lastSave = { ok: false, durable: false, reason: "conflict" };
+  return true;
+}
 // Applying a changed setup replaces a saved championship. Resolve the revision
 // before changing either the active rules or the new season's in-memory state.
 function applyConfig(next) {
-  const now = currentRevision();
-  if (seasonConflict || (seasonRevision != null && now !== seasonRevision)) {
-    seasonConflict = true;
-    lastSave = { ok: false, durable: false, reason: "conflict" };
-    return Object.assign({ season: null }, lastSave);
-  }
+  if (writeConflict()) return Object.assign({ season: null }, lastSave);
   // APPLY without a rules change must not spend a driven qualifying grid or
   // reset standings. Completed championships use this screen to start again,
   // even with the same rules. Always pass the revision guard above first.
@@ -303,6 +305,14 @@ function resume(saved) {
   const rawIds = s && s.config && Array.isArray(s.config.trackIds) ? s.config.trackIds : null;
   const idx = rawIds ? knownMap(rawIds) : null;
   const remap = idx && idx.some((v) => v >= 0) ? idx : null;
+  // Weekend progress belongs to the stored circuit. If this round vanishes,
+  // the next circuit still needs its own sprint and qualifying sessions.
+  if (idx && Number.isInteger(s.round) && idx[s.round] === -1) {
+    delete s.stage;
+    delete s.qualiOrder;
+    delete s.qualiTrack;
+    delete s.qualiMode;
+  }
   if (remap && Number.isInteger(s.round) && s.round >= 0 && s.round <= rawIds.length) {
     s.round = remap.slice(0, s.round).filter((v) => v >= 0).length;
   }
@@ -371,12 +381,7 @@ function save(season, options) {
     return lastSave;
   }
   if (lossySeasons.has(season)) return refuseLossyWrite();
-  const now = currentRevision();
-  if (seasonConflict || (seasonRevision != null && now !== seasonRevision)) {
-    seasonConflict = true;
-    lastSave = { ok: false, durable: false, reason: "conflict" };
-    return lastSave;
-  }
+  if (writeConflict()) return lastSave;
   activeCfg = frozenConfig(season.config || activeCfg || config());
   season.config = activeCfg;
   if (typeof store.write === "function") lastSave = store.write(SAVE_KEY, season, options);
@@ -390,12 +395,7 @@ function save(season, options) {
 function clear() {
   // The last known circuit may precede another round in the stored calendar.
   if (lossySeasons.has(activeSeason)) return refuseLossyWrite();
-  const now = currentRevision();
-  if (seasonConflict || (seasonRevision != null && now !== seasonRevision)) {
-    seasonConflict = true;
-    lastSave = { ok: false, durable: false, reason: "conflict" };
-    return lastSave;
-  }
+  if (writeConflict()) return lastSave;
   if (typeof store.write === "function") lastSave = store.write(SAVE_KEY, null);
   else {
     const durable = store.set(SAVE_KEY, null) !== false;

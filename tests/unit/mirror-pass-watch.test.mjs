@@ -232,3 +232,33 @@ test("mirror and broadcast PiP reuse the lens while updating the moving camera",
   h.classes.delete("bc-on");
   check(7, 5);
 });
+
+test("a hidden mirror with the PiP shown reports the mirror's rung, and the PiP names its own", () => {
+  const h = boot({ mode: "on", tier: 0, pipMode: "on" });
+  h.pipEl.getBoundingClientRect = h.frameEl.getBoundingClientRect;
+  h.render();
+  assert.equal(h.mp.state().shown, true);
+  assert.equal(h.mp.state().quality, "full", "tier 0 settles the mirror on full");
+  assert.equal(h.mp.state().lite, false);
+  const sub = { s: 400, team: "s", code: "HAM" };
+  h.G.cars.push(sub);
+  h.mp.setSubject(sub, "chase");
+  h.classes.add("bc-on");
+  h.render();
+  const st = h.mp.state();
+  assert.equal(st.shown, false, "the watch hides the rear-view");
+  assert.equal(st.pip.shown, true);
+  assert.equal(st.quality, "full", "state().quality stays the mirror's rung");
+  assert.equal(st.lite, false);
+  assert.equal(st.pip.quality, "min", "the PiP names the cheapest rung it draws on");
+  const pipBegin = h.calls.filter((c) => c[0] === "begin").pop();
+  const min = boot({ mode: "on", tier: 4 });
+  min.render();
+  const minBegin = min.calls.find((c) => c[0] === "begin");
+  assert.equal(pipBegin[1], minBegin[1], "the PiP target is the min rung's width");
+  assert.equal(pipBegin[2], minBegin[2], "the PiP target is the min rung's height");
+  assert.equal(pipBegin[5], minBegin[5], "the PiP culls at the min rung");
+  assert.equal(h.calls.filter((c) => c[0] === "world").pop()[2], true, "that pass still draws lite");
+  assert.equal(h.mp.MODES, undefined);
+  assert.equal(h.ctx.MirrorPass.MODES.join(","), "auto,on,off");
+});

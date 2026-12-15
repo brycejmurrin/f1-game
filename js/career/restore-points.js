@@ -24,7 +24,7 @@ const CareerRestorePoints = (function () {
     // sign. Forget that handle and run the operation once more on a fresh one.
     const LOST = { lost: true };
     const lost = (e) => !!e && (e.name === "InvalidStateError" || e.name === "UnknownError");
-    const ended = (tx, ev) => lost(tx.error) || lost(ev && ev.target && ev.target.error);
+    const ended = (tx, ev) => lost(tx.error) || lost(ev?.target?.error);
     function invalidate(db) {
       if (handle !== db) return;
       handle = null; opening = null;
@@ -137,10 +137,11 @@ const CareerRestorePoints = (function () {
         team: typeof d.team === "string" ? d.team.slice(0, 64) : "", money: Number(d.money) || 0 };
     }
     async function capture(flavour, i, data, options) {
-      if (store && store.careerWriteStatus && !store.careerWriteStatus().ok) return store.careerWriteStatus();
+      const writer = store?.careerWriteStatus?.();
+      if (writer && !writer.ok) return writer;
       const key = slotKey(flavour, i), json = key && clean(data, flavour);
       if (!key) return refused("invalid-or-too-large");
-      const reason = options && options.reason;
+      const reason = options?.reason;
       if (!["round", "before-import", "before-restore"].includes(reason)) return refused("explicit-boundary-required");
       const owner = (captureOwners.get(key) || 0) + 1; captureOwners.set(key, owner);
       captureHealth.set(key, { state: "saving", at: now(), boundary: reason, reason: null });
@@ -150,13 +151,14 @@ const CareerRestorePoints = (function () {
         });
         return result;
       };
-      if (!json) return finish(refused("invalid-or-too-large"));
-      const setups = captureSheets(flavour, i);
+      const setups = json && captureSheets(flavour, i);
+      // An import or restore that replaces sheets must be reversible even when one exceeds the snapshot budget.
+      if (!json || (options.requireSheets && setups === undefined)) return finish(refused("invalid-or-too-large"));
       return finish(await withDb((db, resolve) => {
         let result = null;
         const tx = db.transaction("slots", "readwrite"), os = tx.objectStore("slots"), req = os.get(key);
         req.onsuccess = () => {
-          const items = validItems(req.result && req.result.items, flavour, LIMIT - 1);
+          const items = validItems(req.result?.items, LIMIT - 1);
           if (items[0] && items[0].json === json && items[0].setups === setups) { result = { ok: true, durable: true, id: items[0].id, duplicate: true }; return; }
           const at = now(), id = at.toString(36) + "-" + (++sequence).toString(36) + "-" + Math.random().toString(36).slice(2, 8);
           items.unshift(setups === undefined ? { id, at, reason, json } : { id, at, reason, json, setups });
@@ -168,7 +170,7 @@ const CareerRestorePoints = (function () {
     }
     // Structural only: a point this build cannot read (a newer v after a downgrade) stays
     // stored, so capture() keeps it; preview/restore refuse it through clean().
-    function validItems(items, flavour, capacity = LIMIT) {
+    function validItems(items, capacity = LIMIT) {
       if (!Array.isArray(items)) return [];
       let remaining = capacity;
       return items.slice(0, LIMIT).filter((x) => {
@@ -186,7 +188,7 @@ const CareerRestorePoints = (function () {
       const failed = { ok: false, reason: "history-read-failed", items: [] };
       return withDb((db, resolve) => {
         const tx = db.transaction("slots", "readonly"), r = tx.objectStore("slots").get(key);
-        r.onsuccess = () => resolve({ ok: true, items: validItems(r.result && r.result.items, flavour) });
+        r.onsuccess = () => resolve({ ok: true, items: validItems(r.result?.items) });
         r.onerror = (ev) => resolve(ended(tx, ev) ? LOST : failed);
       }, { ok: false, reason: "history-unavailable", items: [] }, failed);
     }
@@ -218,7 +220,8 @@ const CareerRestorePoints = (function () {
       if (!p) return refused("preview-required");
       previews.delete(token);
       if (engaged()) return refused("leave-career-first");
-      if (store.careerWriteStatus && !store.careerWriteStatus().ok) return store.careerWriteStatus();
+      const writer = store?.careerWriteStatus?.();
+      if (writer && !writer.ok) return writer;
       try {
         const disk = getDisk();
         if (!disk) return refused("storage-unavailable");
@@ -231,7 +234,7 @@ const CareerRestorePoints = (function () {
         // A damaged slot can't be kept: skip its snapshot and say so (#6604).
         const current = parse(p.session), snapshot = damaged(current, token.flavour) ? "skipped-damaged" : null;
         if (current && !snapshot) {
-          const saved = await capture(token.flavour, token.slot, current, { reason: "before-restore" });
+          const saved = await capture(token.flavour, token.slot, current, { reason: "before-restore", requireSheets: p.setups !== undefined });
           if (!saved.ok) return saved;
         }
         if (engaged()) return refused("leave-career-first");

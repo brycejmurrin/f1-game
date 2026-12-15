@@ -239,3 +239,17 @@ test("fit-audit's verdict: an error cell, any finding, or an empty matrix is a r
   assert.equal(fitVerdict([{ ...clean, tap: [{ el: "#x", w: 20, h: 20, sev: "under-floor" }] }]).code, 1);
   assert.equal(fitVerdict([]).code, 1, "no cell measured is not clean");
 });
+
+test("layout-audit --diff counts repeated controls sharing a descriptor", async () => {
+  const { diffAudits, diffVerdict } = await import("../../tools/ui/audit-diff.mjs");
+  const audit = (...clipped) => ({ rows: [{ screen: "title", viewport: "phone", clipped }] });
+  const group = { el: "g", by: "#title-car" };
+  const other = { el: "g", by: "#logo" };
+  const before = audit(group, other);
+  const after = audit(other, group, group, group);
+  const d = diffAudits(before, after);
+  assert.equal(diffVerdict(d), "NEW");
+  assert.deepEqual(d.added.map(x => x.finding), ["clipped #2: g past #title-car", "clipped #3: g past #title-car"]);
+  assert.deepEqual(diffAudits(after, before).removed, d.added);
+  assert.equal(diffVerdict(diffAudits(after, audit(group, group, other, group))), "ok");
+});

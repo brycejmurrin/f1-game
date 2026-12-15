@@ -173,6 +173,9 @@ const CLOCK_SKEW_MS = 60 * 1000;
 function expectedCatalogSnapshot(snapshot) {
   const tools = Array.isArray(snapshot) ? snapshot : snapshot?.tools;
   if (Array.isArray(tools)) {
+    if (snapshot.nextCursor !== undefined) {
+      throw new TypeError('Expected a complete catalog. Combine all tools/list pages before verification.');
+    }
     if (!tools.length || tools.length > MAX_HOST_TOOLS) {
       throw new TypeError('Expected catalog must contain 1..' + MAX_HOST_TOOLS + ' tools');
     }

@@ -953,7 +953,8 @@ const NetPlay = (function () {
       remotes.clear();
       // Reserve named seats first, including guests whose HELLO was relayed by
       // the host. A connected driver whose HELLO is late gets a remaining seat.
-      const joining = (opts.peers || []).slice();
+      // First row per id: a repeat overwrote peerCar and orphaned a human car (#11948 D3).
+      const joining = (opts.peers || []).filter((p, i, a) => a.findIndex((q) => (q.id ?? PEER_ONE) === (p.id ?? PEER_ONE)) === i);
       for (const entry of opts.sessions || []) {
         const id = entry.id != null ? entry.id : PEER_ONE;
         if (!joining.some((peer) => (peer.id ?? PEER_ONE) === id)) {

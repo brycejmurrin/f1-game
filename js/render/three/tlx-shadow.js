@@ -1255,9 +1255,9 @@
       if (src.index) g.setIndex(new THREE.BufferAttribute(new src.index.array.constructor([0, 1, 2]), 1));
       return g;
     }
-    function probeCasters(sources) {
-      const meshes = [], geos = [], seen = new Set();
-      if (!sources) return { meshes, geos };
+    function probeCasters(sources, into) {
+      const meshes = into ? into.meshes : [], geos = into ? into.geos : [], seen = new Set();
+      if (!sources) return into || { meshes, geos };
       for (const src of sources) {
         if (!src || !src.attributes || !src.attributes.position || src.attributes.iM0) continue;   // instanced casters: their own material
         const sig = layoutSig(src);
@@ -1272,7 +1272,7 @@
           meshes.push(m);
         }
       }
-      return { meshes, geos };
+      return into || { meshes, geos };
     }
 
     return {
@@ -1292,11 +1292,11 @@
         // casters. Show every caster that holds real geometry for the compile,
         // then restore. Pipelines key on material + layout + target, so one
         // visible caster per layout is what each target needs.
-        const shown = showAllCasters();
-        const probes = probeCasters(sources);
-        for (const m of probes.meshes) { m.visible = true; castScene.add(m); }
-        let compiled = false;
+        let compiled = false; const hold = { shown: undefined, probes: { meshes: [], geos: [] } };
         try {
+          const shown = showAllCasters(); hold.shown = shown;
+          const probes = probeCasters(sources, hold.probes); hold.probes = probes;
+          for (const m of probes.meshes) { m.visible = true; castScene.add(m); }
           if (sunRT) { renderer.setRenderTarget(sunRT); await renderer.compileAsync(castScene, shadowCam); }
           // The lamp maps carry depth32float when L1 is on and the car map its own
           // target: a different pipeline key per target, so warming only the sun's
@@ -1309,15 +1309,15 @@
           if (blockerQuad && blockerRT) { renderer.setRenderTarget(blockerRT); await renderer.compileAsync(blockerQuad, blockerQuad.camera); }
           compiled = true;
         } finally {
-          for (const m of probes.meshes) { castScene.remove(m); m.visible = false; }
+          const probes = hold.probes, shown = hold.shown; if (probes && probes.meshes) for (const m of probes.meshes) { castScene.remove(m); m.visible = false; }
           // A failed partial compile must not evict the last valid pipeline holders.
           const retired = compiled ? _probePrev : probes;
-          if (retired) {
+          if (retired && retired.meshes) {
             for (const m of retired.meshes) disposeCaster(m);
             for (const g of retired.geos) TLXUtil.safeDispose(g);   // device dying
           }
-          if (compiled) { _probePrev = probes; S.probeLayouts = probes.geos.length; }
-          hideCasters(shown);
+          if (compiled && probes) { _probePrev = probes; S.probeLayouts = probes.geos.length; }
+          if (shown) hideCasters(shown);
           try { renderer.setRenderTarget(prev); } catch (_) { /* already unbound */ }
         }
       },

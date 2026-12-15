@@ -134,7 +134,12 @@ function browserAttempt(src, href, sri, opts, onLoad, probe) {
     const slowMs = (opts && opts.slowMs) || SLOW_MS, deadlineMs = (opts && opts.deadlineMs) || DEADLINE_MS;
     let slowT = null, deadT = null;
     const W = typeof window !== "undefined" ? window : null, timed = !!(W && typeof W.setTimeout === "function");
-    const settle = (ok, retry, late) => { if (timed) { W.clearTimeout(slowT); W.clearTimeout(deadT); } resolve({ ok, retry: !!retry, late }); };
+    const settle = (ok, retry, late) => {
+      if (timed) { W.clearTimeout(slowT); W.clearTimeout(deadT); }
+      // Failed registration also retries with a fresh script. Drop the old tag.
+      if (!ok) el.remove?.();
+      resolve({ ok, retry: !!retry, late });
+    };
     if (timed) {
     slowT = W.setTimeout(() => {
       try { if (opts && opts.onSlow) opts.onSlow(src); } catch (_) { /* UI hook only */ }
@@ -154,17 +159,12 @@ function browserAttempt(src, href, sri, opts, onLoad, probe) {
       const late = new Promise((r) => { done = r; });
       el.onload = () => { let ok = false; try { ok = !!onLoad(); } catch (_) { /* readiness hook */ } done(ok); };
       el.onerror = () => done(false);
-      if (el.remove) el.remove();
       settle(false, false, late);
     };
     deadT = W.setTimeout(beat, tickMs);
     }
-    el.onload = () => {
-      const ready = onLoad();
-      settle(ready, false);
-    };
+    el.onload = () => settle(onLoad(), false);
     el.onerror = () => {
-      if (el.remove) el.remove();
       if (!sri || !probe) { settle(false, !sri); return; }
       if (timed) { W.clearTimeout(slowT); W.clearTimeout(deadT); }   // the probe is not the file's deadline
       sriFailureTransient(href, sri, timed ? W : null, deadlineMs).then((t) => settle(false, t));

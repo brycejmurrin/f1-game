@@ -10,6 +10,7 @@ import { ROOT } from "../helpers/root.mjs";
 
 const css = fs.readFileSync(path.join(ROOT, "css/photo-studio.css"), "utf8");
 const rules = cssRules(css);
+const phone = { context: /max-width:\s*640px.*orientation:\s*portrait/ };
 const SELECTS = "#ps-panel :is(#ps-subject, #ps-aspect, #ps-grid-select, #ps-postcard, #ps-tod, #ps-weather, #ps-look-room, #ps-look-crew, #ps-look-mood, #ps-resolution)";
 
 test("Photo Studio setting-row selects floor at max(--tap, --tap-paint)", () => {
@@ -37,7 +38,6 @@ test("r6 carve stays Photo Studio #ps-* (no foreign selectors)", () => {
 
 test("portrait studio: preview-band pad, guide, overflow and --bg (393×852 hunt)", () => {
   // cssRules/decl (no source-pin regex) — assertPinsAll is at its ceiling.
-  const phone = { context: /max-width:\s*640px/ };
   assert.equal(decl(rules, "body.photo-studio-open", "background"), "var(--bg)",
     "open studio fills the letterbox with --bg (not white)");
   assert.equal(decl(rules, "#photo-studio", "--ps-preview-h", phone),
@@ -50,7 +50,6 @@ test("portrait studio: preview-band pad, guide, overflow and --bg (393×852 hunt
 });
 
 test("portrait studio centres each export guide on the full canvas behind the sheet", () => {
-  const phone = { context: /max-width:\s*640px/ };
   assert.equal(decl(rules, "#photo-studio", "inset"), "0");
   assert.equal(decl(rules, "#ps-guide", "left"), "50%");
   assert.equal(decl(rules, "#ps-guide", "top"), "50%");
@@ -65,7 +64,6 @@ test("portrait studio centres each export guide on the full canvas behind the sh
 });
 
 test("#7017 portrait DOCK top / HIDE: the sheet leaves the 4:5 guide's lower half clear and the sticks follow", () => {
-  const phone = { context: /max-width:\s*640px/ };
   assert.equal(decl(rules, '#photo-studio[data-dock="top"] #ps-panel', "bottom", phone), "auto");
   assert.equal(decl(rules, '#photo-studio[data-dock="top"] #ps-panel', "top", phone), "calc(var(--safe-t) / var(--sheet-scale, var(--ui-scale)))");
   assert.equal(decl(rules, '#photo-studio[data-dock="top"]', "padding-top", phone), "0");

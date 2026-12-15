@@ -27,7 +27,7 @@
    One variable, declared where the width is decided, and nothing can drift
    again. It is 0 when no panel is docked, so the free-cam layout falls back to
    the full-width arrangement with no extra rule. */
-:root { --dock-w: 0px; --dock-px: 0px; }
+:root { --dock-w: 0px; --dock-px: 0px; --dock-pb: 0px; }
 body:has(> #lighting:not([hidden])),
 body:has(> #camtune:not([hidden])),
 body:has(> #flyby:not([hidden])),
@@ -198,7 +198,8 @@ body.photo-mode:not(.pc-nopanel) #lighting-inner[data-density="compact"] .lt-hel
   pointer-events: auto;
 }
 #ga-transport[hidden] { display: none; }
-#ga-transport[data-editing] { right: calc(var(--dock-px) + 16px); }
+/* --dock-pb: a portrait bottom sheet's painted height (else 0); max() keeps the safe insets once it zeroes --dock-px. */
+#ga-transport[data-editing] { right: calc(max(var(--sar), var(--dock-px)) + 16px); bottom: calc(max(var(--sab), var(--dock-pb)) + 8px); }
 #ga-transport > button { min-height: 44px; min-width: 44px; margin: 0; }
 #ga-transport > button[aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: -4px; }
 /* The scrub carries the PHASE MARKS (setup-camera.js previewPhases): a tick under
@@ -1471,13 +1472,10 @@ body:has(> #garrival:not([hidden])) #overlay { opacity: 0; pointer-events: none;
 }
 :is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner).editor-workspace[data-editor-view="preview"] > :not(.ew-toolbar):not(.sheet-foot) { display: none; }
 .editor-workspace[data-editor-view="preview"] > .sheet-foot > :not(#lt-close):not(#ct-close):not(#fb-close):not(#ga-close) { display: none; }
-/* THE SHORT WORKSPACE, twice (UI scaling contract gap 24). The height half is the
-   sheet's own density: these sheets declare --compact-at: 620px, the same number
-   the old `(max-height: 620px)` band used, but SheetShape measures it in the
-   sheet's own px, so UI SIZE moves it and the media query never did. The width
-   half stays a media branch: a 600 px WINDOW is a width fact, not a density. The
-   block is written out twice because a media condition and a selector cannot
-   share one prelude; keep the two bodies identical. */
+/* THE SHORT WORKSPACE, twice (UI scaling contract gap 24). Height half: the sheet's own density (--compact-at: 620px,
+   the old `(max-height: 620px)` band, but SheetShape measures it in sheet px, so UI SIZE moves it). Width half: a media
+   branch, as a 600 px WINDOW is a width fact. A media condition and a selector cannot share one prelude: keep the two
+   bodies identical. */
 .editor-workspace[data-density="compact"] {
   &:is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner)[data-editor-view] { overflow: hidden; }
   .ew-tools { display: block; flex: 0 0 auto; }
@@ -1504,6 +1502,26 @@ body:has(> #garrival:not([hidden])) #overlay { opacity: 0; pointer-events: none;
   }
   :is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner).editor-workspace[data-editor-view] :is(button, select, summary, input:not([type="hidden"])) { min-height: var(--ew-tap); }
   .editor-workspace > .sheet-foot { background: var(--plate); }
+}
+/* PORTRAIT BOTTOM SHEET (#11857 L1, #11853 D4): upright, the rail took 88% of a 393 px width and hid the car being
+   tuned; the top 54% stays the live preview. Height and pads are divided by the sheet zoom like the rail insets (46vh:
+   the css-vh-svh-pair-9479 fallback). PREVIEW shrinks to its toolbar on the bottom edge, or the top inset while the
+   garage transport is editing (it owns the bottom edge). Upright the dock publishes no right rail: --dock-w/--dock-px
+   drop to 0 and --dock-pb carries the EDIT sheet's painted height (zoom-neutral), so the transport, the photo pad
+   (css/hud.css) and the HOLD card (css/loading.css) sit above it. Compact-rail overrides need data-rail="on", which a
+   portrait window never sets (:where() keeps css-has-scope). #freecam stays a right rail. */
+@media (orientation: portrait) {
+  :is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner).editor-workspace[data-editor-view] {
+    top: auto; bottom: 0; left: 0; right: 0; width: auto; max-height: none; border-radius: var(--r-md) var(--r-md) 0 0;
+    height: calc(46vh / var(--sheet-eff-scale, var(--ui-scale))); height: calc(46svh / var(--sheet-eff-scale, var(--ui-scale)));
+    padding-left: calc(var(--gap) * 1.5 + var(--sal) / var(--sheet-eff-scale, var(--ui-scale)));
+    padding-right: calc(var(--gap) * 1.5 + var(--sar) / var(--sheet-eff-scale, var(--ui-scale)));
+    padding-bottom: calc(var(--gap) * 7 / 6 + var(--sab) / var(--sheet-eff-scale, var(--ui-scale)));
+  }
+  :is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner).editor-workspace[data-editor-view="preview"] { bottom: 0; height: auto; }
+  body:has(#ga-transport[data-editing]:not([hidden])) #garrival-inner.editor-workspace[data-editor-view="preview"] { top: calc((var(--sat) + 8px) / var(--sheet-eff-scale, var(--ui-scale))); bottom: auto; }
+  body:is(:root > *):has(> :where(#lighting, #camtune, #flyby, #garrival):not([hidden]) > :is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner).editor-workspace[data-editor-view]) { --dock-w: 0px; --dock-px: 0px; }
+  body:is(:root > *):has(> :where(#lighting, #camtune, #flyby, #garrival):not([hidden]) > :is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner).editor-workspace[data-editor-view="edit"]) { --dock-pb: 46vh; --dock-pb: 46svh; }
 }
 } /* @layer components */
 

@@ -53,13 +53,13 @@ function staticEdges(scan, graph, file, direction) {
         const late = lateProviders.get(name) ?? [];
         const row = { kind, consumer, global: name };
         if (providers.length === 1) rows.push({ ...row, provider: providers[0] });
-        else if (kind === "guarded") rows.push({ ...row, candidates: providers, reason: providers.length ? "multiple-providers" : "no-eval-provider" });
-        else if (providers.length || late.length || graph.files[consumer].externalReads.includes(name)) {
-          rows.push({
-            ...row, kind: "unresolved", phase: kind === "derived-eval" ? "eval" : "call",
-            candidates: providers.length ? providers : late,
-            reason: providers.length ? "multiple-providers" : late.length ? "call-time-providers" : "no-scanned-provider",
-          });
+        else if (kind === "guarded" || providers.length || late.length || graph.files[consumer].externalReads.includes(name)) {
+          // Late writers are candidates for reverse lookup, never load-time providers.
+          const candidates = providers.length ? providers : late;
+          const reason = providers.length ? "multiple-providers" : late.length ? "call-time-providers"
+            : kind === "guarded" ? "no-eval-provider" : "no-scanned-provider";
+          if (kind === "guarded") rows.push({ ...row, candidates, reason });
+          else rows.push({ ...row, kind: "unresolved", phase: kind === "derived-eval" ? "eval" : "call", candidates, reason });
         }
       }
     }

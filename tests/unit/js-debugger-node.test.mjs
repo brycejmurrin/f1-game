@@ -376,6 +376,28 @@ test("#8554 row 3a: a pause requested by debugger_control is attributed to that 
   }
 });
 
+test("debugger_node_test releases children beyond the auto-attach limit and reports incomplete coverage", async () => {
+  const run = (await nodeTest({
+    file: `${FX}/spawner.fixture.mjs`, children: true, timeoutMs: 15000,
+    probes: [{ file: `${FX}/lib.fixture.cjs`, line: 4 }],
+  }, {
+    // Fill the 16 slots before the fixture starts its real child.
+    spawnNode(cmd, args, options) {
+      const prelude = 'const {execFile} = require("node:child_process");' +
+        'Promise.all(Array.from({length:16}, () => require("node:util").promisify(execFile)(process.execPath, ["-e","void 0"])))' +
+        '.then(() => import(process.argv[1]))';
+      return spawn(cmd, [...args.slice(0, -1), "-e", prelude, args.at(-1)], options);
+    },
+  })).runs[0];
+  assert.equal(run.timedOut, false);
+  assert.equal(run.exitCode, 0, run.stderrTail);
+  assert.equal(run.summary.pass, 1);
+  assert.equal(run.processes.length, 16);
+  assert.equal(run.skippedChildren, 1);
+  assert.equal(run.probes[0].hitsExact, false);
+  assert.equal(run.probes[0].hitsAtLeast, 0);
+});
+
 test("#8554 row 6: a failed child attach releases waitForDebugger instead of stalling to timeoutMs", async () => {
   const { Cdp } = await import("../../tools/mcp/js-debugger-cdp.mjs");
   const realOpen = Cdp.open.bind(Cdp);

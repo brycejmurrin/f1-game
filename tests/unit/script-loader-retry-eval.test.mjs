@@ -24,7 +24,7 @@ function rig({ failOn } = {}) {
     Log: { warn() {} },
     UpdateCheck: { prepareLazyLoad: async () => true, blocksLazyLoad: () => false },
     document: {
-      createElement: () => ({ dataset: {}, remove() {} }),
+      createElement: () => ({ dataset: {}, remove() { this.removed = true; } }),
       head: {
         appendChild(el) {
           appended.push(el);
@@ -40,6 +40,18 @@ function rig({ failOn } = {}) {
   const flush = () => new Promise((r) => setImmediate(r));
   return { ctx, appended, flush };
 }
+
+test("a load event without the required global leaves no failed script behind on retry", async () => {
+  const { ctx, appended } = rig();
+  const { load } = ctx.ScriptLoader.create();
+  const files = ["js/camera/flyby-seq.js"];
+  const opts = { strict: true, loaded: new Set(), ready: () => !!ctx.FlybySeq };
+  for (let i = 0; i < 8; i++) assert.equal(await load(files, [], opts), false);
+  ctx.FlybySeq = {};
+  assert.equal(await load(files, [], opts), true);
+  assert.equal(appended.length, 9);
+  assert.deepEqual(appended.filter(el => !el.removed), [appended[8]], "only the successful script remains");
+});
 
 test("retry after a sibling failure does not re-inject a script that already evaluated", async () => {
   // Career UI: create().load → fail → _load = null → create().load again with

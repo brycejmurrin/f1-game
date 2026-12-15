@@ -161,6 +161,22 @@ var SessionRecords = (function () {
       if (typeof InputGhost !== "undefined") InputGhost.startLap(inputMeta());
       return false;
     }
+    // Keep refresh, comparison and persistence in one cross-tab critical section.
+    // The active challenge and record class can change while the lock is queued.
+    async function saveChallenge(time, context) {
+      const daily = G.daily, plan = daily.current();
+      let started = false;
+      const write = () => {
+        started = true;
+        try { daily.record(time, context, plan); }
+        catch (error) { Log.warn("game", "Challenge lap write failed", error); }
+      };
+      try {
+        const locks = globalThis.navigator?.locks;
+        if (locks) return await locks.request("apex26-challenge-lap", write);
+      } catch (_) { /* denied storage access: use the synchronous session fallback */ }
+      if (!started) write();
+    }
     function finish(lapTime, laps, pole) {
       if (!accept()) return false;
       laps.push(lapTime);
@@ -193,7 +209,7 @@ var SessionRecords = (function () {
       // because they are one lap.
       // A raised class medal is announced without a PB, once (#11027).
       const won = medal && medal !== held && (up || raised) ? medal.toUpperCase() + " MEDAL" : "";
-      if (G.daily.isActive()) G.daily.record(lapTime, key);
+      if (G.daily.isActive()) saveChallenge(lapTime, key);
       const record = lapTime < priorBest;
       G.ttRecord = record ? lapTime : priorBest;
       G.ttNewRecord = record;
