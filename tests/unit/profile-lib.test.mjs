@@ -83,6 +83,24 @@ test("summariseCpu: self vs total, fn filter", () => {
   assert.equal(summariseCpu(profile, { fn: "^coll" }).bySelf.length, 1);
 });
 
+test("summariseCpu ranks self and inclusive samples before rounding percentages", () => {
+  const nodes = [
+    { id: 1, callFrame: { functionName: "root" }, children: [2, 3] },
+    { id: 2, callFrame: { functionName: "first" } },
+    { id: 3, callFrame: { functionName: "second" }, children: [4] },
+    { id: 4, callFrame: { functionName: "child" } },
+  ];
+  const samples = [...Array(29_999).fill(2), ...Array(30_001).fill(3)];
+  const top = () => summariseCpu({ nodes, samples }, { fn: "^(first|second)$", top: 1 });
+  const direct = top();
+  assert.deepEqual([direct.bySelf[0].fn, direct.byTotal[0].fn], ["second", "second"]);
+  assert.equal(direct.bySelf[0].selfPct, 50);
+  samples.fill(4, -4); // Second now has 29,997 self samples but still 30,001 inclusive.
+  const nested = top();
+  assert.deepEqual([nested.bySelf[0].fn, nested.byTotal[0].fn], ["first", "second"]);
+  assert.equal(nested.byTotal[0].totalPct, 50);
+});
+
 test("incomparable: arms with different capture modes never read as noise/WIN/REGRESS", async () => {
   const { supportsCaptureKey } = await import("../../tools/perf/lib.mjs");
   assert.equal(supportsCaptureKey(["x", 'sessionStorage.getItem("apex26.wgxCapture")']), true);
