@@ -83,7 +83,12 @@ export async function raceSpread({ track = "bahrain", laps = 10, seed = 1, diff 
   // Not processional: cars whose finishing place differs from their grid place (AI-only ranks).
   const byGrid = ai.slice().sort((a, b) => a.gridPos - b.gridPos), byEnd = ai.filter((c) => !c.retired).sort((a, b) => b.prog - a.prog);
   const moved = byEnd.filter((c, i) => byGrid.indexOf(c) !== i).length;
-  return { track, laps, seed, diff, wear, leadLapS: r2(leadLap, 2), lapCvMedPct: r2(100 * med(cv), 3), moved, perCar, gapsByLap };
+  return { track, laps, seed, diff, wear, leadLapS: r2(leadLap, 2), lapCvMedPct: lapCvMedianPct(cv), moved, perCar, gapsByLap };
+}
+
+/** Median lap-time variation across drivers with at least three green laps. */
+export function lapCvMedianPct(cv) {
+  return cv.length ? r2(100 * med(cv), 3) : null;
 }
 
 /** Race pace by pace rank: each car's median green lap vs the fastest car's, in % (real-F1 shape: P2/P5/P10/P20). */
