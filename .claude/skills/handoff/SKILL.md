@@ -55,9 +55,9 @@ Endings by audience (steps 1–2 are shared):
   prompt in chat in ONE code block. Add no `needs-owner` unless the user leaves the PR to the fleet.
 - **Unattended owner at its cap or stuck** (`context-cap.py` advises against the first `STOP AT` line of the
   session's brief): steps 1–2, then branch on `next:` per skill `steward` [`references/lane.md`](../steward/references/lane.md) §5.
-  Code left: release (`owner: released <host>:<id>` in the step-2 call, then comment `releases PR #<n>`), add
-  `needs-owner` (the one-label `gh api` recipe in steward `references/labels.md`) and end. A live lease without the
-  release makes the takeover's `--adopt` refuse. Only a wait: no release, no `needs-owner`. A green draft with only
+  Code left: release with `node tools/ci/gh-body.mjs --release --pr <n> --why "<cap, what is left>"` after the
+  step-2 call (it writes `owner: released <host>:<id>` and posts `releases PR #<n>`), add `needs-owner` (the
+  recipe it prints) and end. A live lease without the release makes the takeover's `--adopt` refuse (#11992). Only a wait: no release, no `needs-owner`. A green draft with only
   ship left: finish it. No chat prompt: the takeover reads only the Hand-off block and the Plan.
 - **Quota wall** (a usage-limit warning or a 429 `usage_limit_reached`; workers died on one and lost uncommitted
   work, #5844): in the fewest calls, NOW: commit WIP, push, one `gh-body … --head --set 'next: …'`; then end without

@@ -1,7 +1,7 @@
 // @doc gh-body --adopt (#9591 m3): a lapsed, released or Codex-held lease is adopted with one checked PATCH and one adopt comment; a live lease refuses and writes nothing. Fixture API only.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { main, adoptCheck, redLandingReason } from "../../tools/ci/gh-body.mjs";
+import { main, adoptCheck, redLandingReason, trainLeftOut } from "../../tools/ci/gh-body.mjs";
 import { ADOPT_RE } from "../../tools/ci/lib/gh-rows.mjs";
 import { FOOTER } from "../../tools/ci/lib/write-guard.mjs";
 
@@ -173,7 +173,7 @@ test("--adopt re-owns a landing lease before its until-time on a red car and rec
     assert.deepEqual(f.writes, []);
     const lease = owner === landing ? "landing cloud:session_old" : "cloud:session_old";
     assert.equal(f.out.at(-1), `gh-body refused: PR #7 lease is landing (owner: ${lease} until 2026-12-09T03:00Z); it carries \`land\`: ` +
-      "re-own only on a red check, a refused gate or a conflict (steward §After land); the car is green (no failed check, refused gate or conflict). Nothing written.");
+      "re-own only on a red check, a refused gate, a conflict or a red train car (steward §After land); the car is green (no failed check, refused gate, conflict or train left-out comment at this head). Nothing written.");
   }
   const held = fixture(landing, { labels: ["hold"], checkRuns: [{ name: "unit", conclusion: "failure" }] });
   assert.equal(main(["--adopt", "--pr", "7"], held.deps), 1, "hold still vetoes a red car");
@@ -199,9 +199,9 @@ test("adoptCheck: a live non-cloud lease quiet 61 min adopts; 59 min, a cloud le
   assert.equal(chk(`cursor:bc-8 until ${ahead}`, ago(59)).error,
     `refused: PR #7 lease is live (owner: cursor:bc-8 until ${ahead}); the lease runs until ${ahead} and the owner is quiet 59 min, under 60 (non-cloud). Nothing written.`);
   const fresh = adoptCheck({ body: body(`cursor:bc-8 until ${ahead}`), comments: [{ body: "renewed — cursor:bc-8", created_at: ago(10) }], number: 7, self: ME, headAt: ago(120) }, NOW);
-  assert.match(fresh.error, /quiet 10 min, under 60/, "an owner comment counts as activity");
-  assert.match(chk(`cursor:bc-8 until ${ahead}`, null).error, /no head time or owner comment/, "nothing measured: the lease stands");
-  assert.match(chk(`cloud:session_old until ${ahead}`, ago(300)).error, /lease is live/, "a cloud lease ahead holds");
+  assert.equal(fresh.error, `refused: PR #7 lease is live (owner: cursor:bc-8 until ${ahead}); the lease runs until ${ahead} and the owner is quiet 10 min, under 60 (non-cloud). Nothing written.`, "an owner comment counts as activity");
+  assert.equal(chk(`cursor:bc-8 until ${ahead}`, null).error, `refused: PR #7 lease is live (owner: cursor:bc-8 until ${ahead}); the lease runs until ${ahead} and no head time or owner comment measures its quiet (non-cloud). Nothing written.`, "nothing measured: the lease stands");
+  assert.equal(chk(`cloud:session_old until ${ahead}`, ago(300)).error, `refused: PR #7 lease is live (owner: cloud:session_old until ${ahead}); the lease runs until ${ahead}. Nothing written.`, "a cloud lease ahead holds");
   assert.equal(chk(`cursor:bc-8 until ${ahead}`, ago(300), ["land"]).state, "landing");
   assert.equal(chk(`cursor:bc-8 until ${ahead}`, ago(300), ["land"]).ok, undefined, "landing still refuses");
   assert.equal(chk(`cursor:bc-8 until ${ahead}`, ago(300), ["needs-decision"]).ok, undefined, "parked still refuses");
@@ -217,5 +217,56 @@ test("--adopt reads the head commit time: a quiet Cursor owner is adopted, a 59-
   const g = fixture(owner, { headAt: ago(59) });
   assert.equal(main(["--adopt", "--pr", "7"], g.deps), 1);
   assert.deepEqual(g.writes, []);
-  assert.match(g.out.join("\n"), /quiet 59 min, under 60/);
+  assert.equal(g.out.at(-1), `gh-body refused: PR #7 lease is live (owner: ${owner}); the lease runs until 2026-12-09T05:00:00Z and the owner is quiet 59 min, under 60 (non-cloud). Nothing written.`);
+});
+
+// #12141: train #12174 kept leaving a green landing car out; the CI bot's left-out comment at the current head is a red car.
+const BOT = { login: "apex26-ci-7341[bot]", type: "Bot" };
+const leftOut = (head, { user = BOT, at = "2026-12-09T01:30:00Z", pr = 7, mark = "contextual" } = {}) => ({ user, created_at: at,
+  body: `merge-train: #${pr} left out of train #12174 — fold red: e2e.\n\nThis is the fold's context.${mark && head ? `\n\n<!-- ${mark}-head ${head} -->` : ""}\n\n---\n_x_` });
+const TRAIN_WHY = "red train car: merge-train: #7 left out of train #12174 — fold red: e2e.";
+const landingFixture = (comments, extra = {}) => {
+  const f = fixture("landing cloud:session_old until 2026-12-09T03:00Z", { comments, pr: { number: 7, mergeable_state: "clean" },
+    checkRuns: [{ name: "unit", conclusion: "success" }], ...extra });
+  return f;
+};
+
+test("--adopt re-owns a landing car the CI bot left out of a train at its current head, the comment quoted", () => {
+  for (const comments of [[leftOut("feedc0de1122")], [leftOut("feedc0d", { mark: "excluded" })]]) {
+    const f = landingFixture(comments);
+    assert.equal(main(["--adopt", "--pr", "7"], f.deps), 0, f.out.join("\n"));
+    assert.deepEqual(f.writes.map((w) => w[0]), ["PATCH", "POST"]);
+    assert.equal(f.writes[1][2].split("\n")[1], `reason: re-owned a landing lease on a red car (steward §After land): ${TRAIN_WHY}`);
+  }
+  // No marker: counts only when newer than the head commit.
+  const f = landingFixture([leftOut(null, { mark: null, at: "2026-12-09T01:30:00Z" })]);
+  f.deps.commit = () => ({ json: { commit: { committer: { date: "2026-12-09T01:00:00Z" } } } });
+  assert.equal(main(["--adopt", "--pr", "7"], f.deps), 0, f.out.join("\n"));
+});
+
+test("--adopt still refuses a landing car whose left-out comment names an older head, is not the CI bot's, or is absent", () => {
+  const green = (comments, commit) => {
+    const f = landingFixture(comments);
+    if (commit) f.deps.commit = commit;
+    assert.equal(main(["--adopt", "--pr", "7"], f.deps), 1, f.out.join("\n"));
+    assert.deepEqual(f.writes, []);
+    assert.equal(f.out.at(-1), "gh-body refused: PR #7 lease is landing (owner: landing cloud:session_old until 2026-12-09T03:00Z); it carries `land`: " +
+      "re-own only on a red check, a refused gate, a conflict or a red train car (steward §After land); the car is green (no failed check, refused gate, conflict or train left-out comment at this head). Nothing written.");
+  };
+  green([leftOut("0ddba11aaaa")]);
+  green([leftOut(null, { mark: null, at: "2026-12-09T00:30:00Z" })], () => ({ json: { commit: { committer: { date: "2026-12-09T01:00:00Z" } } } }));
+  green([leftOut(null, { mark: null })]); // head date unreadable: a markerless comment cannot be dated
+  green([leftOut("feedc0de1122", { user: { login: "brycejmurrin", type: "User" } })]);
+  green([leftOut("feedc0de1122", { user: { login: "apex26-ci-7341[bot]", type: "User" } })]);
+  green([leftOut("feedc0de1122", { user: { login: "other-ci[bot]", type: "Bot" } })]);
+  green([leftOut("feedc0de1122", { pr: 8 })]);
+  green([]);
+});
+
+test("trainLeftOut: newest matching comment's first line; marker prefix match needs 7+ hex", () => {
+  const older = leftOut("feedc0de1122", { at: "2026-12-09T01:00:00Z" });
+  const newer = { ...leftOut("feedc0de1122", { at: "2026-12-09T01:40:00Z" }), body: leftOut("feedc0de1122").body.replace("#12174", "#12180") };
+  assert.equal(trainLeftOut({ comments: [newer, older], number: 7, sha: "feedc0de1122" }), "merge-train: #7 left out of train #12180 — fold red: e2e.");
+  assert.equal(trainLeftOut({ comments: [older], number: 7, sha: "" }), null);
+  assert.equal(redLandingReason({ pr: { number: 7, head: { sha: "feedc0de1122" } }, comments: [older] }), TRAIN_WHY);
 });

@@ -76,3 +76,17 @@ test("the guard builds with the baked asset pack (more prop verts than a pack-le
   const bare = VT.verifyTrack("monza", { quiet: true, assets: false });
   assert.ok(withPack.props > bare.props, `pack ${withPack.props} vs bare ${bare.props}`);
 });
+
+test("the CLI can use the native VM global without changing imported contexts or hiding stub swaps", () => {
+  const vm = require("node:vm");
+  const ordinary = Tracks._vmContext;
+  const ctx = VT.buildContext(null, { quiet: true, assets: true, nativeGlobal: true })._vmContext;
+  assert.equal(vm.runInContext("globalThis", ordinary) === ordinary, false);
+  assert.equal(vm.runInContext("globalThis", ctx) === ctx, !!vm.constants?.DONT_CONTEXTIFY);
+  assert.equal(vm.runInContext("window === globalThis && Math === window.Math", ctx), true);
+  const original = ctx.Math;
+  const stub = Object.create(original);
+  ctx.Math = stub;
+  assert.equal(vm.runInContext("Math", ctx), stub);
+  assert.equal(ordinary.Math, original);
+});

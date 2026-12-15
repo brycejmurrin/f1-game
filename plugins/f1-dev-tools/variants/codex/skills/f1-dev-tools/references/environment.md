@@ -25,7 +25,7 @@ On Lightsail identify gateway and capture worker separately. Verify each host ke
 
 Check browser lock, suite and load. For one frame use typed `capture_shot` at 640×360 with WebGL2 and SwiftShader. Verify actual renderer, PNG and terminal cleanup.
 
-For galleries dry-run `apex_shot_survey`. Check current schema for `backend`. Where advertised request `backend:"webgl2"`, `gl:"swiftshader"` and `profile:"preview"`. Reconcile planned cell count against captured, failed and unattempted cells in `findings.json`. After losing a track session, keep successes and resume with identical settings when a new browser is available.
+For galleries check `apex_help` and use `apex_capture` with `mode:"track_survey"`, `dryRun:true`. Use `apex_shot_survey` only if exposed. Check `backend`. Where advertised request `backend:"webgl2"`, `gl:"swiftshader"` and `profile:"preview"`. Reconcile planned cell count against captured, failed and unattempted cells in `findings.json`. After losing a track session, keep successes and resume with identical settings when a new browser is available.
 
 ## Hosted initialization recovery
 

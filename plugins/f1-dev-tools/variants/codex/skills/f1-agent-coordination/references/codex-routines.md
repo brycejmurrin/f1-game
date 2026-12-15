@@ -8,6 +8,10 @@ Use this workflow for Apex 26 in brycejmurrin/f1-game. A manual task and a built
 2. Review Board #1780, orchestrator bus #8679, the deploy tip and the PR board. Reconcile current heads, leases, releases and dependencies. Keep durable evidence on the issue or PR through authorized writes. Use bus message IDs and matching ACKs at checkpoints.
 3. Classify the cycle by its requested scope. An issue list, PR list, named wave, or recorded handoff is assigned work. A request to pick the next eligible work is shared-queue intake. A generic request to start orchestrating begins with LIGHT and intake so the parent can identify eligible work and current ownership.
 
+Every cycle, check `node tools/ci/land-stall.mjs` for `TIP-RED` on #1780. A train can confirm a deploy failure absent from check runs. Wait for an existing fix. LIGHT reports only. In FULL only an authorized dispatcher may launch one indicated fixer even at zero admission, after checking `node tools/ci/brief.mjs dup --deploy-red <run>` and ruling out any live fixer for the same tip.
+
+Scan open issues and PRs labeled `needs-orchestrator` separately from #8679. If any exist, run `node tools/ci/pr-board.mjs --brief` in the background. Track pending and stale requests by exact `orchestrator-ack: <request-id>` on the requesting thread. A bus ACK-ID cannot close them. Report outstanding requests without answering for another host.
+
 ## Assigned work and shared-queue intake
 
 - **Assigned work.** The current parent owns coordination within the user's assignment. Proceed with eligible items and native delegation after checking holds, competing claims, dependencies, and PR leases for each item. Check applicable repo admission limits for new PR-producing lanes. A conflicting claim blocks that item while other assigned items continue. Bus #8679 records scoped coordination. Any authorized session can begin assigned work without waiting for a leadership designation.

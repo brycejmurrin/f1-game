@@ -27,10 +27,11 @@ import { screensStub } from "../helpers/screens-stub.mjs";
 
 const src = (p) => read(p).replace(/^const\b/gm, "var");
 
-// The fingerprints of the guide (un-carved at deploy tip e6554b99; #11282 H2 dropped "all six slots").
+// The fingerprints of the guide (un-carved at deploy tip e6554b99; #11282 H2 dropped "all six slots";
+// #11821 H3 dropped GOOD TO KNOW's second copy of the RELIABILITY rule).
 const EXPECTED = {
-  driver: "6ccb0c9a8b6b41ec85d470de1c10636d855f8f61361e4f0309ca8ce5801a4eed",
-  myteam: "edb3c4aea46a1ad9cb9d7ee83198b2a4e7585f08e16a925950d6f6d987920b79",
+  driver: "cd02eff7a8e9edb381ac967144fea6b15cf41b4563d771e50040c1a4aa3e18ac",
+  myteam: "ee5a45b4428c6a22761684adcc0c14d3f6952f6d0526bad8dfcd04008ce7bb0d",
   cards: "c69f28a5d4ad9cd28d6bfc751a56db2bc53cfdc1dae33b50a3565de0abb0d53e",
 };
 

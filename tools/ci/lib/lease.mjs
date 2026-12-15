@@ -6,7 +6,9 @@
 //   owner: landing <host>:<session> until <ISO UTC>   the owner added `land` and ended (steward §Land 4): GitHub lands
 //                                              it; `lapsed` once the until-time passes (#8075 row 1). An older
 //                                              `owner: landing …` with no until-time still reads `landing`.
-//   owner: released <host>:<session>          the owner handed it back with a `releases PR #<n>` comment
+//   owner: released <host>:<session>          the owner handed it back with a `releases PR #<n>` comment; both in one
+//                                              call: `gh-body.mjs --release --pr <n>` (#11992: a parked cloud lease
+//                                              ahead reads `live` to ownerLiveness, so a park with code left releases)
 //   owner: none                                 nobody holds it
 // A PR body written before the two new words still reads right: a `releases PR #<n>` comment newer than every
 // `adopts PR #<n>` comment is `released`; else a PR carrying `land` is `landing` (11-26 fixture, #7050), `lapsed`

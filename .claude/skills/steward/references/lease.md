@@ -14,7 +14,10 @@ ownership rules skill `steward` §Lane 3 points at.
   every push and Hand-off refresh. An expired lease alone does not prove the owner stopped: read the head and the
   newest comments first.
 - **When to adopt.** Only on a hand-back (`owner: released <host>:<id>`, comment `releases PR #<n>`; a split is a
-  release, then an adopt) or a gone owner. One liveness test for every host (`cloud` | `cursor` | `codex` | `grok`),
+  release, then an adopt) or a gone owner. **Release** is one call by the owner,
+  `node tools/ci/gh-body.mjs --release --pr <n> [--why "<text>"]`: it writes the line, then the comment, and refuses
+  another session's lease or a `land` PR. A park with code left (context cap, `HANDING OFF`, no successor named)
+  always releases (#11992): a `cloud:` lease ahead reads live, so without it the shepherd's `--adopt` refuses. One liveness test for every host (`cloud` | `cursor` | `codex` | `grok`),
   `ownerLiveness` in `tools/ci/lib/lease.mjs` (#10861): live while the lease `until` is ahead, or the head commit or an
   owner comment is under 30 min old, or a `cloud:` owner's `get_session` reads `working` (one more signal, never the
   only test); else gone. **Non-cloud quiet rule (#11975):** a Codex, Cursor or Grok owner has no `get_session`, so its

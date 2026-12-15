@@ -491,7 +491,7 @@ function buildResults(order, race) {
     }
     if (isFinite(self.best) && self.best > 0) {
       let fl = Infinity;
-      for (const c of order) if (!c.retired && !c.dsq && c.best < fl) fl = c.best;
+      for (const c of order) if (!dnfOf(c) && c.best < fl) fl = c.best;   // host-aware, like the heading (#11843 R3)
       parts.push(tr("results.best", null, "BEST") + " " + fmtLap(self.best, "-") + (self.best === fl ? " ★" : ""));
     }
     const pen = verdict && verdict.penalty;
@@ -823,7 +823,10 @@ function buildTTResults() {
       return ShareCardData.fromGhost(shareGhost, cardRival, { trackId,
         trackName, day: shareOpts.day, link: lap.ok ? lap.url : null, rivalName: cardRival ? tr("results.rival", null, "RIVAL") : "" });
     }, "lap-" + trackId);
-    const encoded = GhostShare.encode(shareGhost, shareOpts);
+    // Encoded on the first COPY tap, not per build: encode thins/deflates up to five passes (#11843 R2).
+    let encoded = null;
+    const getEncoded = () => encoded || (encoded = Promise.resolve().then(() => GhostShare.encode(shareGhost, shareOpts))
+      .catch(() => ({ ok: false, reason: "error" })));
     let fallbackBox = null;   // ONE box per sheet: each refused tap reuses it (it stacked a duplicate id)
     const fallback = (btn, value, label) => {
       const box = fallbackBox || (fallbackBox = document.createElement("textarea"));
@@ -839,7 +842,7 @@ function buildTTResults() {
       btn.textContent = tr("results.selectCopy", null, "SELECT & COPY");
     };
     const copy = async (btn, field, label) => {
-      const shared = await encoded;
+      const shared = await getEncoded();
       if (!shared.ok) {
         btn.textContent = shared.reason === "too-large" ? tr("results.tooLargeDownload", null, "TOO LARGE — DOWNLOAD") : tr("results.unavailable", null, "UNAVAILABLE");
         return;

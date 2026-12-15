@@ -660,13 +660,19 @@ function resultsHarness({ ghost = null, guest = false, recordedContext = null, s
   return { dom, G, api, encodes };
 }
 
-test("an Evening Run lap shares untagged; only the plain Daily tags its day (#8664)", () => {
-  const run = (plan) => resultsHarness({ ghost: fixture, daily: { isActive: () => true, current: () => plan, shareText: () => "" } });
-  const evening = run({ day: "2026-12-04", trackId: "monza", evening: true });
+test("an Evening Run lap shares untagged; only the plain Daily tags its day (#8664)", async () => {
+  // The share encodes on the first COPY tap, not per build (#11843 R2).
+  const run = async (plan) => {
+    const h = resultsHarness({ ghost: fixture, daily: { isActive: () => true, current: () => plan, shareText: () => "" },
+      extra: { ApexClipboard: { write: async () => true, copySelection() {} } } });
+    await h.dom.byId("res-ghost-copy-link").onclick();
+    return h;
+  };
+  const evening = await run({ day: "2026-12-04", trackId: "monza", evening: true });
   assert.equal(evening.encodes.length, 1);
   assert.equal(evening.encodes[0].day, null, "an evening lap must not restage the Daily");
   assert.equal(evening.dom.byId("res-daily-share").textContent, "COPY EVENING RESULT");
-  const plain = run({ day: "2026-12-04", trackId: "monza" });
+  const plain = await run({ day: "2026-12-04", trackId: "monza" });
   assert.equal(plain.encodes[0].day, "2026-12-04");
   assert.equal(plain.dom.byId("res-daily-share").textContent, "COPY DAILY RESULT");
 });

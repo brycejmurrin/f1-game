@@ -82,14 +82,14 @@ const CareerPlanningUI = (function () {
     }
     const f = p.factory();
     if (factory && f) {
-      note(factory, `${f.savings.toLocaleString()} cr estimated savings across ${f.count} legal unowned catalog parts. ${f.count ? "Future regulation inventory excluded." : "No remaining catalog savings."}`);
+      note(factory, `${I18n.n(f.savings)} cr estimated savings across ${f.count} legal unowned catalog parts. ${f.count ? "Future regulation inventory excluded." : "No remaining catalog savings."}`);
       appendCash(factory, Career.facilityCost());
     }
     function appendCash(n, price, proposedWages) {
       const cash = p.cash(price, proposedWages);
       if (!cash) return;
       note(n, cash.unlimited ? "Unlimited funds mode — spending does not reduce the balance." :
-        `${cash.afterPurchase.toLocaleString()} cr after purchase · ${cash.wages} cr upcoming wages · next-round balance ${cash.low.toLocaleString()}–${cash.high.toLocaleString()} cr before salary/bonus. Sponsor income is not guaranteed. The balance floors at zero; this estimate never blocks a purchase.`);
+        `${I18n.n(cash.afterPurchase)} cr after purchase · ${I18n.n(cash.wages)} cr upcoming wages · next-round balance ${I18n.n(cash.low)}–${I18n.n(cash.high)} cr before salary/bonus. Sponsor income is not guaranteed. The balance floors at zero; this estimate never blocks a purchase.`);
     }
     const n = card("NEXT-ROUND CASH"); appendCash(n, 0); left.appendChild(n);
   }
@@ -97,7 +97,7 @@ const CareerPlanningUI = (function () {
     const p = Career.planning(); if (!p) return;
     const cash = p.cash(price, wages); if (!cash) return;
     n.appendChild(Dom.el("span", "cr-note", cash.unlimited ? "Unlimited funds" :
-      `${cash.afterPurchase.toLocaleString()} cr after purchase · ${cash.wages} cr / round wages · conservative next balance ${cash.low.toLocaleString()} cr (before income; floors at zero)`));
+      `${I18n.n(cash.afterPurchase)} cr after purchase · ${I18n.n(cash.wages)} cr / round wages · conservative next balance ${I18n.n(cash.low)} cr (before income; floors at zero)`));
   }
   return { append, cashNote };
 })();
