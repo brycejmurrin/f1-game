@@ -110,6 +110,17 @@ export const OWNER_RECENT_MIN = 30;
  *  and no `get_session` can ask them. */
 export const OWNER_LEASE_QUIET_MIN = 60;
 
+const ownerComment = (id, comments) => byTime(comments).reverse().find((x) => id && String(x?.body || "").includes(id));
+
+/** Whole minutes since the owner's newest activity: the head commit `headAt` or a comment naming its id; null when
+ *  neither is known. The quiet measure of the non-cloud rule in ownerLiveness (#11975). Pure. */
+export function ownerQuietMin({ owner, headAt = null, comments = [] }, now = Date.now()) {
+  const key = leaseOwnerKey(owner);
+  const id = key && key.includes(":") ? key.slice(key.indexOf(":") + 1) : "";
+  const times = [headAt, ownerComment(id, comments)?.created_at].map((t) => (t ? Date.parse(t) : NaN)).filter(Number.isFinite);
+  return times.length ? Math.floor((now - Math.max(...times)) / 60e3) : null;
+}
+
 /** The one owner-liveness test for every host (#10861, #11975; steward lease.md §When to adopt, skill fleet
  *  references/shepherd.md). Input: the Hand-off `owner`/`until` (handoffLease), the head commit's ISO time `headAt`,
  *  the PR's comments and, for a `cloud:` owner, its `get_session` status when the caller read it. → { host, verdict,
@@ -126,14 +137,14 @@ export function ownerLiveness({ owner, until = null, headAt = null, comments = [
   const host = key.includes(":") ? key.slice(0, key.indexOf(":")).toLowerCase() : null;
   if (word) return { host, verdict: "gone", why: `owner ${word}` };
   const id = key.slice(key.indexOf(":") + 1);
-  const c = byTime(comments).reverse().find((x) => id && String(x?.body || "").includes(id));
+  const c = ownerComment(id, comments);
   if (until && now < Date.parse(until)) {
     if (host === "cloud") return { host, verdict: "live", why: `lease until ${until}` };
     // #11975: a non-cloud lease holds only while its owner shows activity; the newest of head and owner comment counts.
-    const last = Math.max(...[headAt, c?.created_at].map((t) => (t ? Date.parse(t) : NaN)).filter(Number.isFinite), -Infinity);
+    const quiet = ownerQuietMin({ owner, headAt, comments }, now);
     // No head time and no owner comment: nothing to measure quiet by, so the lease stands (a caller passes headAt).
-    if (last === -Infinity || now - last < OWNER_LEASE_QUIET_MIN * 60e3) return { host, verdict: "live", why: `lease until ${until}` };
-    return { host, verdict: "gone", why: `lease until ${until} but quiet ${Math.floor((now - last) / 60e3)} min (non-cloud)` };
+    if (quiet === null || quiet < OWNER_LEASE_QUIET_MIN) return { host, verdict: "live", why: `lease until ${until}` };
+    return { host, verdict: "gone", why: `lease until ${until} but quiet ${quiet} min (non-cloud)` };
   }
   const fresh = (iso) => iso && now - Date.parse(iso) < OWNER_RECENT_MIN * 60e3;
   if (fresh(headAt)) return { host, verdict: "live", why: `head commit ${headAt}` };
