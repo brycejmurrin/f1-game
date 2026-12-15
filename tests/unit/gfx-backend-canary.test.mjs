@@ -123,6 +123,21 @@ test("gfx-probe recognizes GLX and rejects WebGPU-only switches before launching
   }
 });
 
+test("gfx-probe identifies the presented canvas and distinguishes a blit-only GLX facade", () => {
+  const src = fnSource(read("tools/gfx/gfx-probe.mjs"), "function readPresentedCanvas()");
+  const capture = new Function("document", "GLX", src + "\nreturn readPresentedCanvas();");
+  const canvas = id => ({ id, toDataURL: () => "data:image/png;base64," + id });
+  const document = { getElementById: canvas };
+  const glx = { backendState: () => ({ api: "webgl2", softPresent: true }) };
+  assert.deepEqual(capture(document, glx), { el: "#game-soft", png: "game-soft", blitOnly: true });
+  assert.equal(capture(document, { ...glx, capturePixels() {} }).blitOnly, false);
+  assert.equal(capture(document, undefined).blitOnly, false);
+  const main = { getElementById: id => id === "game" ? canvas(id) : null };
+  const wgx = { backendState: () => ({ api: "webgpu", softPresent: true }) };
+  assert.deepEqual(capture(main, wgx), { el: "#game", png: "game", blitOnly: false });
+  assert.throws(() => capture({ getElementById: () => null }, glx), /presented canvas/);
+});
+
 test("gfx-probe cannot report a stale optional frame as fresh", () => {
   const probe = read("tools/gfx/gfx-probe.mjs");
   assert.match(probe, /ATTEMPT_ARTIFACTS\s*=\s*\[[^\]]*"frame\.png"/,
