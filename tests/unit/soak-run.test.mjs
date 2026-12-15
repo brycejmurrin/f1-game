@@ -62,11 +62,12 @@ function rig({ curveAt = null, k = 0.02, realRecorder = false, rafId } = {}) {
 }
 
 // At 60 m/s this bend demands 10.8 m/s², below the dry braking threshold.
-function policyStep({ x = 6, head = 0, hw = 7, speed = 60, k = 0.003, curveAt = 100, weather = "dry", name = "autopilot" } = {}) {
+function policyStep({ x = 6, head = 0, hw = 7, speed = 60, k = 0.003, curveAt = 100, weather = "dry", name = "autopilot", cars = [] } = {}) {
   const { SoakRun, G } = rig({ curveAt, k });
   G.raceWeather = weather;
   G.state = "race";
   G.smp.hw = hw;
+  G.cars = [G.player, ...cars];
   Object.assign(G.player, { x, head, speed });
   if (name === "box") {
     G.player.pitArmed = true;
@@ -125,6 +126,84 @@ test("autopilot reserves grip for the approaching bend using the weather envelop
   assert.equal(policyStep(approach).throttle, true);
   assert.equal(policyStep({ ...approach, weather: "rain" }).throttle, false);
   assert.equal(policyStep({ ...approach, weather: "rain", curveAt: 140 }).throttle, true);
+});
+
+test("autopilot reserves braking grip on narrow roads and keeps steering gain across width transitions", () => {
+  const bend = { x: 0, speed: 32, k: 0.011 }; // 11.26 m/s² between dry and wet targets
+  assert.equal(policyStep({ ...bend, hw: 6 }).brake, true);
+  assert.equal(policyStep({ ...bend, hw: 7 }).throttle, true);
+  assert.equal(policyStep({ ...bend, hw: 6, name: "box" }).throttle, true);
+  const straight = { k: 0, x: 1, speed: 30 };
+  const narrow = policyStep({ ...straight, hw: 5 });
+  assert.equal(narrow.steer, policyStep({ ...straight, hw: 7 }).steer);
+  assert.equal(narrow.steer, policyStep({ ...straight, hw: 7.1 }).steer);
+  assert.ok(narrow.steer < policyStep({ ...straight, name: "box" }).steer);
+  assert.equal(narrow.throttle, true);
+  assert.equal(policyStep({ ...straight, x: -1, hw: 5 }).steer, -narrow.steer);
+});
+
+test("narrow wet autopilot leaves room for the closest fast pass through overlap", () => {
+  const left = { s: 85, x: -2, speed: 46 };
+  const road = { x: 0, k: 0, speed: 32, hw: 5, weather: "wet", cars: [left] };
+  const steer = policyStep(road).steer;
+  assert.ok(steer > 0);
+  assert.equal(policyStep({ ...road, cars: [{ ...left, x: 2 }] }).steer, -steer);
+  assert.equal(policyStep({ ...road, cars: [{ ...left, s: 102 }] }).steer, steer);
+  assert.equal(policyStep({ ...road, cars: [left, { ...left, s: 88, x: 2 }] }).steer, -steer);
+  for (const change of [{ weather: "dry" }, { hw: 7 }, { name: "box" }]) {
+    assert.equal(policyStep({ ...road, ...change }).steer, 0);
+  }
+  for (const change of [{ s: 75 }, { speed: 35 }, { retired: true }, { x: 0 }]) {
+    assert.equal(policyStep({ ...road, cars: [{ ...left, ...change }] }).steer, 0);
+  }
+});
+
+test("narrow autopilot slows for queued traffic ahead and ignores inactive or trailing cars", () => {
+  const leader = { s: 125, speed: 14 };
+  const road = { x: 0, k: 0, speed: 32, hw: 5, cars: [leader] };
+  assert.equal(policyStep(road).brake, true);
+  assert.equal(policyStep({ ...road, hw: 7 }).throttle, true);
+  assert.equal(policyStep({ ...road, name: "box" }).throttle, true);
+  for (const change of [{ s: 95 }, { speed: 40 }, { retired: true }, { finished: true }, { pitState: "lane" }, { pitState: "box" }]) {
+    assert.equal(policyStep({ ...road, cars: [{ ...leader, ...change }] }).throttle, true);
+  }
+});
+
+test("autopilot waits for a stopped queue across the lap line and resumes when clear", () => {
+  const { SoakRun, G } = rig();
+  G.state = "race";
+  G.smp.hw = 5;
+  Object.assign(G.player, { s: 4997, speed: 0 });
+  const leader = { s: 2, x: 0, speed: 0 };
+  G.cars = [G.player, leader];
+  const drive = SoakRun.policy("autopilot");
+  for (let tick = 0; tick < 15; tick++) {
+    const input = drive.step(1 / 60);
+    assert.equal(input.throttle, false);
+    assert.equal(input.brake, false);
+  }
+  leader.s = 20;
+  assert.equal(drive.step(1 / 60).throttle, true);
+});
+
+test("autopilot ignores a separate pit exit until the car rejoins the racing surface", () => {
+  const { SoakRun, G } = rig();
+  G.state = "race";
+  G.smp.hw = 5;
+  G.raceWeather = "rain";
+  const leader = { s: 108, x: 2, speed: 10, pitState: "out" };
+  G.cars = [G.player, leader];
+  let separate = true;
+  G.pits = { outsideQueue: c => separate && c === leader };
+  const drive = SoakRun.policy("autopilot");
+  assert.equal(drive.step(1 / 60).brake, false);
+  separate = false;
+  assert.equal(drive.step(1 / 60).brake, true);
+  Object.assign(leader, { s: 95, speed: 55 });
+  separate = true;
+  assert.equal(drive.step(1 / 60).steer, 0);
+  separate = false;
+  assert.ok(drive.step(1 / 60).steer < 0);
 });
 
 test("box policy keeps accelerating on the same bend before pit approach", () => {

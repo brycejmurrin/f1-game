@@ -6,7 +6,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { diffAudits, diffVerdict, formatDiff } from "../../tools/ui/audit-diff.mjs";
 import { paintInsets, judgePaint } from "../../tools/lib/paint-floor.mjs";
-import { markAbsentRoot, geometryEmulation, printedDprNote, parseArgv, LAYOUT_AUDIT_FLAGS, LAYOUT_AUDIT_HELP } from "../../tools/ui/layout-audit.mjs";
+import { hudOverlapSamples, hudTouchOverlaps, markAbsentRoot, geometryEmulation, printedDprNote, parseArgv, LAYOUT_AUDIT_FLAGS, LAYOUT_AUDIT_HELP } from "../../tools/ui/layout-audit.mjs";
+import { issueCount } from "../../tools/ui/audit-summary.mjs";
 import { CliArgError } from "../../tools/lib/cli-args.mjs";
 import { SCREENS } from "../../tools/ui/menu-screens.mjs";
 import { createLayoutAuditTimings } from "../../tools/ui/layout-audit-timings.mjs";
@@ -180,4 +181,34 @@ test("every index.html dialog and .screen root is a layout-audit SCREENS root", 
   assert.equal(shellRoots.length >= 20, true, `the index.html scan found ${shellRoots.length} roots; the regexes drifted`);
   const measured = new Set(SCREENS.map((s) => s.root));
   assert.deepEqual(shellRoots.filter((r) => !measured.has(r)), []);
+});
+
+test("HUD audit flags a visible readout over a touch button even when the button still receives taps", () => {
+  const up = { key: "shift-up", role: "ctrl", visible: true, x: 71, y: 136, r: 174, b: 239 };
+  const rel = { key: "rel", role: "hud", visible: true, x: 55, y: 188, r: 118, b: 210 };
+  const overlaps = (extra) => hudTouchOverlaps([up, { ...rel, ...extra }]);
+  const bad = row({ hudOverlap: overlaps({}) });
+  assert.deepEqual(bad.hudOverlap, ["rel+shift-up"]);
+  assert.equal(issueCount(bad), 1);
+  const clean = { rows: [row({ hudOverlap: [] })] };
+  assert.equal(diffAudits(clean, { rows: [bad] }).added[0].finding, "hudOverlap: rel+shift-up");
+  for (const key of ["pausebtn", "btn-cam", "hud-mirror-chip"]) {
+    const active = [{ ...up, key }, { ...rel, key: "gap+time" }];
+    const pair = "gap+time+" + key;
+    assert.deepEqual(hudOverlapSamples(active, active), { hudOverlap: [pair], hudOverlapTransient: [] });
+    const brief = { rows: [row(hudOverlapSamples([], active))] };
+    const diff = diffAudits(clean, brief);
+    assert.equal(diffVerdict(diff), "NEW");
+    assert.equal(formatDiff(diff)[0], `+ hud|ios-phone  hudOverlap: ${pair} (one of two samples)`);
+  }
+  const legacy = { rows: [row()] };
+  for (const diff of [diffAudits(legacy, { rows: [bad] }), diffAudits({ rows: [bad] }, legacy)]) {
+    assert.equal(diffVerdict(diff), "UNMEASURED");
+    assert.equal(diff.added.length + diff.removed.length, 0);
+    assert.equal(diff.unmeasured[0].finding, "hudOverlap: rel+shift-up");
+  }
+  for (const exempt of [{ visible: false }, { fadedByAncestor: true }, { contains: ["shift-up"] },
+    { x: 173, y: 71, r: 236, b: 93 }, { role: "ctrl", key: "btn-brake" }]) {
+    assert.deepEqual(overlaps(exempt), []);
+  }
 });

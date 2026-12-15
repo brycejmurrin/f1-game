@@ -68,6 +68,12 @@ test("tables render and sort by p50", () => {
   assert.equal(row.split(/\s{2,}/).at(-1), "WIN / REGRESS");
 });
 
+test("rAF counts retain hitches hidden by percentiles and use strict cutoffs", () => {
+  const stats = intervalStats([...Array(100).fill(16), 33, 33.01, 50, 50.01, 100, 100.001]);
+  assert.equal(stats.p99, 100);
+  assert.deepEqual([stats.n, stats.n33, stats.n50, stats.n100], [106, 5, 3, 1]);
+});
+
 test("intervalStats", () => {
   assert.equal(intervalStats([]), null);
   assert.equal(intervalStats([10, 20, 30, 40]).p50, 20);
