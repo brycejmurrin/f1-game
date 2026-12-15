@@ -251,12 +251,15 @@ const _flSteady = [1, 1, 1, 1, 1, 1];   // identity when flicker+warmup would le
 let _flFlick = 0, _flWarmK = 1, _flTNow = 0;
 let _flW = 1;   // settled warm-up dim factor; the tint terms are exactly 1 once warm (L1, #11696)
 function _flSteadyFn() { return _flSteady; }
-function _flSettled(o) {
+function _flicker(hsh) {
   const flick = _flFlick, tNow = _flTNow;
-  const hsh = _hshOf(o);
+  if (!flick) return 1;
   const amp = flick * (hsh > 0.90 ? 1 : 0.2);
-  const f = 1 + amp * Math.sin(tNow * (6 + hsh * 9) + hsh * 40)
+  return 1 + amp * Math.sin(tNow * (6 + hsh * 9) + hsh * 40)
             + flick * 0.15 * Math.sin(tNow * (0.35 + hsh * 0.5) + hsh * 20);
+}
+function _flSettled(o) {
+  const f = _flicker(_hshOf(o));
   _flScr[0] = f; _flScr[1] = f; _flScr[2] = f;
   _flScr[3] = 1; _flScr[4] = 1; _flScr[5] = 1;
   return _flScr;
@@ -271,11 +274,9 @@ function _flSettledWarm(o) {
   return _flScr;
 }
 function _flLive(o) {
-  const flick = _flFlick, tNow = _flTNow, warmK = _flWarmK;
+  const tNow = _flTNow, warmK = _flWarmK;
   const hsh = _hshOf(o);
-  const amp = hsh > 0.90 ? flick : flick * 0.2;
-  let f = 1 + amp * Math.sin(tNow * (6 + hsh * 9) + hsh * 40)
-            + flick * 0.15 * Math.sin(tNow * (0.35 + hsh * 0.5) + hsh * 20);
+  let f = _flicker(hsh);
   const warmDur = (4 + hsh * 4) * warmK;
   const wu = warmDur > 0 ? Math.min(1, Math.max(0, (tNow - _lampWarmT0) / warmDur)) : 1;
   const dip = LT.lampWarmupDim != null ? LT.lampWarmupDim : 0.30;
