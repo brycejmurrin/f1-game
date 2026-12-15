@@ -497,8 +497,12 @@ test("the typed size waits behind TYPE so Move & size stays one row (#12178)", (
   type.onclick();
   assert.equal(type.getAttribute("aria-expanded"), "true");
   assert.deepEqual(fields.map((f) => f.hidden), [false, false, false], "open: value, unit and step show");
+  fields[2].value = "0.5";
   type.onclick();
   assert.deepEqual(fields.map((f) => f.hidden), [true, true, true], "closed again");
+  const s0 = e.get().s;
+  e.ids.get("hud-arrange-larger").onclick();
+  assert.notEqual(e.get().s, s0 + 0.5, "a step left behind a closed TYPE does not drive + (the shipped step does)");
 });
 
 test("Reserve height with no visible box says so instead of 'staged' (#11673 A2)", () => {
@@ -1622,6 +1626,7 @@ test("HUD sizes take typed values in % or px and fine steps", () => {
   const el = name => e.ids.get("hud-arrange-" + name);
   const choose = (name, value) => { el(name).value = value; el(name).onchange(); };
   el("move").onclick();
+  el("type-size").onclick();   // the typed fields and step sit behind TYPE (#12178)
   choose("metric", "width");
   choose("value", "25");
   assert.equal(e.get("rel").width, 25, "a typed % is a share of the screen width");
