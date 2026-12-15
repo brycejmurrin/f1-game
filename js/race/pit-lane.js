@@ -651,9 +651,16 @@ var PitLane = (function () {
      *  inside the road for a while after the ribbon existed, and that line,
      *  3.2 m in from the edge, is racing surface: holding it for half a second
      *  armed the limiter on the pit straight — from the grid, on every circuit. */
+    // ONE scratch, filled on every call (TrackPit.at writes every field, or
+    // returns null and the scratch is never handed out): each car reads the
+    // ribbon several times a frame, and a fresh record per read was garbage
+    // (#12403). Safe because no caller holds `rib` across a second ribbonAt:
+    // laneDrive falls back to laneCentre only when its own rib is null, and
+    // inBoxLat / update reach inLaneLat only after they are done with theirs.
+    const _rib = {};
     function ribbonAt(s) {
       if (typeof Tracks === "undefined" || !Tracks.pitLaneAt || !G.track || s == null) return null;
-      return Tracks.pitLaneAt(G.track, s);
+      return Tracks.pitLaneAt(G.track, s, _rib);
     }
     /** The BOX's lateral centre: where a car serving a stop sits, and the
      *  number a driver, a test or an agent aims at. On the complex that is the
