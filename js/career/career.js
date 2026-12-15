@@ -179,7 +179,6 @@ function migrateSlots() {
     if (c) found.push({ source: `career.${i}`, value: c });
   }
   if (!found.length) return;
-  const next = { driver: 0, myteam: 0 };
   for (const item of found) {
     const c = item.value;
     if (typeof CareerPlanning !== "undefined" && CareerPlanning.protect(c, Tracks.LIST || [])) continue;
@@ -197,11 +196,9 @@ function migrateSlots() {
     }
     // Never overwrite: a set that already holds saves is the current layout, and
     // a stale key left behind by a half-finished migration must not clobber it.
-    while (next[f] < SLOTS && store.get(slotKey(f, next[f]), null)) next[f]++;
-    if (next[f] >= SLOTS) continue;
-    if (!store.set(slotKey(f, next[f]), c, { migration: true })) continue;
+    const i = firstFree(f);
+    if (i < 0 || !store.set(slotKey(f, i), c, { migration: true })) continue;
     store.set(item.source, null, { migration: true });
-    next[f]++;
   }
 }
 // "newer" | "damaged" (JSON migrateCareer rejects): OCCUPIED, never empty (B1 #4535).
