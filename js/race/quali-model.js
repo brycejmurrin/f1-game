@@ -77,7 +77,7 @@ const Quali = (function () {
     buddh: 1.0021, buenos_aires: 0.9884, catalunya: 0.9799, cota: 0.9625, dijon: 0.9651, donington: 0.9959,
     estoril: 0.9761, fuji: 0.9586, hockenheim: 0.9831, hungaroring: 0.9732, imola: 0.9913, indianapolis: 0.9809,
     interlagos: 0.9739, istanbul: 0.9679, jacarepagua: 0.9818, jeddah: 1.0000, jerez: 0.9712, korea: 0.9621,
-    kyalami: 0.9810, madrid: 0.9684, magny_cours: 0.9883, mexico: 0.9691, miami: 0.9740, monaco: 0.9846,
+    kyalami: 0.9810, madrid: 0.9684, magny_cours: 0.9883, mexico: 0.9691, miami: 0.9740, monaco: 0.9842,
     mont_tremblant: 0.9904, montreal: 0.9928, monza: 0.9951, mosport: 0.9508, mugello: 1.0070, nurburgring: 0.9778,
     okayama: 0.9873, paul_ricard: 0.9624, portimao: 1.0024, qatar: 1.0141, redbull: 0.9727, sepang: 0.9854,
     shanghai: 0.9747, silverstone: 0.9774, singapore: 0.9755, sochi: 0.9679, spa: 0.9920, suzuka: 0.9723,

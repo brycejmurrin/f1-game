@@ -23,4 +23,6 @@ For host attachment failures, distinguish attached MCP from the checkout CLI: `b
 
 ## Bounded user-flow planning
 
-If available, `apex_ui_mission_plan` accepts one canonical mission (`first-race`, `customize-car` or `return-settings`), `maxShots` 1–5, and `timeoutSeconds` 30–180, with optional `out` and `dryRun`. It writes the canonical scenario and returns a pinned explorer replay command plus the required outer deadline. This is browser-free planning, not a completed playtest or a UI pass. Execute the returned local replay only through the checkout’s parent-owned, serialized browser workflow. Arbitrary scenarios, URLs and flags are not accepted.
+Discover canonical missions from `apex_catalog {section:"missions"}` and confirm the planner's schema. Current missions include `first-race`, `customize-car`, `return-settings`, and `settings-persistence`. The browser-free `apex_ui_mission_plan` accepts one mission, `maxShots` 1–5, and `timeoutSeconds` 30–180, with optional `out` and `dryRun`. It returns the explorer command and evidence paths. With `dryRun:true` it writes nothing.
+
+Run the command on the verified source revision through the checkout’s parent-owned, serialized browser workflow. The command loads the named mission from that checkout's catalog. `timeoutSeconds` covers guided actions and evidence after boot. Set a separate outer deadline if the run must bound boot and cleanup too.

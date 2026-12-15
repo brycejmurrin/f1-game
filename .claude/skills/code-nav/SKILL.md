@@ -1,6 +1,6 @@
 ---
 name: code-nav
-description: "Use when finding where a JS symbol is defined, who calls it, what a rename touches, or which type errors an edit added (apex-lsp, not grep). Not for: dead code → slim-bloat; breakpoints → js-debugger; live canvas → mcp-probe; scripted hooks → agent-view."
+description: "Use when finding where a JS symbol is defined, who calls it, a rename's reach, exports, load order, or new type errors (apex-lsp, not grep). Not for: dead code → slim-bloat; breakpoints → js-debugger; live canvas → mcp-probe; scripted hooks → agent-view."
 ---
 
 # Code navigation with apex-lsp (instead of grep)
@@ -24,8 +24,15 @@ use `node tools/mcp/lsp-mcp.mjs` with the table's commands (call the `.mjs` dire
 wrapper is a `bash` script, which `readonly_bash.py` refuses for a read-only subagent); do not rebuild the
 server or change global host configuration to perform a lookup.
 
-In Claude Code the `lsp_*` tools are deferred (their schemas are not loaded until asked for): load them with one ToolSearch
-`select:mcp__apex-lsp__lsp_references,mcp__apex-lsp__lsp_definition` (add the others you need) before the first query.
+In Claude Code the `lsp_*` tools are deferred (their schemas are not loaded until asked for): load all ten with one
+ToolSearch before the first query (a keyword query returns five by default):
+`select:mcp__apex-lsp__lsp_definition,mcp__apex-lsp__lsp_references,mcp__apex-lsp__lsp_callers,mcp__apex-lsp__lsp_outline,mcp__apex-lsp__lsp_symbols,mcp__apex-lsp__lsp_hover,mcp__apex-lsp__lsp_diagnostics,mcp__apex-lsp__lsp_diagnostics_change,mcp__apex-lsp__lsp_script_edges,mcp__apex-lsp__lsp_query_batch`.
+For a first survey, one `lsp_query_batch` (several lookups, one workspace refresh) beats separate calls.
+
+The MCP server reads the tree it was started in, with its own code as it stood at start. An answer whose footer
+says `changed since this server started`, and any lookup from a worktree (the server runs at the main checkout
+and does not see your edits), goes through the shell form `node tools/mcp/lsp-mcp.mjs …` run from your
+checkout: a fresh process on the current tree. Do not try to restart the server.
 
 Cursor: the `lsp_*` tools are attached from `.cursor/mcp.json`; call them directly, do not search
 `GetDynamicTools`.
@@ -38,8 +45,8 @@ A grep for a bare JS symbol is the miss.
 For output levels and saved-result retrieval, follow the
 [common output contract](../../../docs/agent-output/README.md). Native `limit`,
 `offset`, `maxLines` and `format` determine the fetched page. Shell examples
-also support the common terminal entrypoint, for example
-`node tools/agent-run.mjs -- node tools/mcp/lsp-mcp.mjs refs Tracks.curvature --concise --limit=40`.
+take the common terminal entrypoint (`node tools/agent-run.mjs -- node tools/mcp/lsp-mcp.mjs …`) only for output
+long enough to page: on a short answer it repeats the text and adds artifact paths, so call the `.mjs` plainly.
 
 | You want | MCP call | Shell (same tools, one process per call) |
 |---|---|---|
@@ -52,8 +59,8 @@ also support the common terminal entrypoint, for example
 | its type / JSDoc | `lsp_hover {symbol}` | `… hover G.wrapS` |
 | did my edit break anything in this file | `lsp_diagnostics {file}` | `… diag js/ui/hud.js` |
 | what to re-check after a multi-file edit | `lsp_diagnostics_change {}` (plan only; `dryRun: false` runs the files it lists) | none |
-| why a script reads a global too early (load order) | `lsp_script_edges {file}` | `… edges js/ui/hud.js` |
-| several lookups at once (up to the tool's item cap) | `lsp_query_batch {items}` (read-only calls, one workspace refresh) | none |
+| why a script reads a global too early (load order) | `lsp_script_edges {file}` | `… edges js/ui/hud.js` (manifest-covered classic scripts only — not `index.html`) |
+| several lookups at once (up to the tool's item cap) | `lsp_query_batch {queries}` (each query has `id`, `tool`, and optional `args`) | none |
 
 Targets: `Name` (a global such as `GameHud`), `Head.member` (`Liveries.forTeam`),
 `G.member` (the façade: ONLY the rows of `interface GameCtx` in `types/game-ctx.d.ts`),
@@ -86,6 +93,11 @@ bare JS symbol. Take it for the next lookup.
    `all: true` lists the pre-existing ones as well. Rows `APX1`/`APX2` mean a `Module.member` that nothing defines
    (a TypeError the checker cannot see). Baseline rules: [references/output-and-limits.md](references/output-and-limits.md).
    A fast first check, not a substitute for the tests.
+4. **Before a rename.** The checker's project is `js/` + `types/` (`jsconfig.json`), so `lsp_references`
+   cannot see `tests/` or `tools/`, where unit tests call the symbol and assert game source lines as text
+   (`AiDrive.cornerK`: lsp lists js/ only; `tests/unit/ai-drive.test.mjs` and `ai-stuck-vm.test.mjs` also use it).
+   Take `lsp_references {symbol, files: true}`, then `grep -rnw '<member>' tests tools`, edit both sets,
+   then `lsp_diagnostics {file}` on each edited `js/` file and `node --test` the tests the grep named.
 
 ## Reading the output and limits
 
@@ -93,8 +105,11 @@ Row tags (`[def]`/`[export]`/`[alias]`/`[use]`), refused ambiguous names, text-m
 
 ## Verify the tool itself
 
+After editing `tools/mcp/lsp-*.mjs`:
+
 ```sh
-node --test tests/unit/lsp-mcp.test.mjs   # MCP client on the real tree
-node --test tests/unit/lsp-mcp-fixture.test.mjs # hermetic fixture workspaces
-node tools/mcp/lsp-eval.mjs               # pinned questions (`QUESTIONS`), apex-lsp vs grep
+node --test tests/unit/lsp-mcp.test.mjs          # ~60 s: MCP client on the real tree, incl. lsp-eval's pinned QUESTIONS
+node --test tests/unit/lsp-mcp-fixture.test.mjs  # ~17 s: hermetic fixture workspaces
 ```
+
+`node tools/mcp/lsp-eval.mjs` alone re-scores apex-lsp against grep; the first test already asserts its answers.

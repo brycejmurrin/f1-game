@@ -29,15 +29,8 @@ generated readers and executable changes follow the code gates below.
    prop geometry vertex for vertex. `verify-change` runs this inline when
    `graph.js` is in the plan.
 
-3. **Shell / cache bust (no numeric bump).** Committed asset tags stay
-   `?v=dev`; the deploy stamps content hashes. After a `js/`/`css/` edit:
-   ```sh
-   node tools/ci/bump-cache.mjs --check   # must stay clean (refuses --apply here)
-   node tools/gen/gen-shell.mjs --check   # after tools/manifest.cjs: gen-shell.mjs
-   ```
-   Never hand-grep for `?v=[0-9]` on the repo shell, and never hand-edit
-   `version.json`. Cross-lineage merge:
-   `node tools/gen/gen-shell.mjs` regenerates the union shell.
+3. **Shell / cache bust (no numeric bump).** What to run per edit, and what never to hand-edit:
+   [`bump.md`](bump.md).
 
 4. **Structural guards (local edit loop)** — workers run the change-aware slice,
    not the full suite in the foreground:

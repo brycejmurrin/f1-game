@@ -134,7 +134,7 @@ gateway's level controls the final presentation and cannot restore data the
 upstream tool never returned.
 
 Each server also exposes `output_read`. Pass the returned artifact path and a
-page offset/limit to retrieve saved evidence at the requested level. Retrieval
+page offset/limit to retrieve saved evidence at the requested level. The path must be repo-relative under `artifacts/agent-output/` (absolute paths are rejected). Retrieval
 does not repeat the original action. Original image/content blocks are retained
 in the saved result; use `full` when the next action requires the original MCP
 image or machine-readable result rather than a text preview. To restore a saved

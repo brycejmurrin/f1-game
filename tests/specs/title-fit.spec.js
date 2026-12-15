@@ -24,6 +24,7 @@ import { uiTestOptions } from "../../tools/lib/ui-device-profile.mjs";
 import { GEOS, profiles, sweep, settleInPage, measureInPage, judge, judgeStored, judgeFloor, judgeLabels, liveStore, LIVE_TITLE, staleLaunchInPage, firstFlagsInPage } from "../helpers/title-fit.mjs";
 import { LANDSCAPE, HOUSE_PORTRAIT, W844 } from "../helpers/iphone15.mjs";
 import { seedLocalStorage } from "../helpers/look-pin.mjs";
+import { brycePhone } from "../../tools/lib/bryce-phone.mjs";
 
 const SETTLE_FRAMES = 12;
 
@@ -517,3 +518,49 @@ test("the companion fallback opens Appearance and consumes its return parameter"
   expect(url.searchParams.has("settings")).toBe(false);
   expect(url.searchParams.get("testreturn")).toBe("1");
 });
+
+test.describe("short Safari with saved Home layout", () => {
+  const phone = brycePhone({ window: "safari-short", profile: "live" });
+  test.use({ viewport: phone.viewport, hasTouch: true, isMobile: true });
+
+  test("the disclaimer clears the menu and the utility row fits without Continue", async ({ page }) => {
+    await insets(page, phone.insets);
+    await seedLocalStorage(page, phone.store);
+    await bootTitle(page);
+    await expect(page.locator("#mb-continue")).toBeHidden();
+    const { m } = await measure(page);
+    await expect(page.locator("#menu-hero .mb-sub:visible")).toHaveCount(0);
+    expect(m.disc?.w).toBeGreaterThan(0);
+    expect(m.disc?.r).toBeLessThanOrEqual(m.mb.rect.l);
+    expect(m.mb.sh).toBeLessThanOrEqual(m.mb.ch);
+    expect(m.doors.some(d => d.id === "mb-settings" && d.hit)).toBe(true);
+    expect(judgeLabels(m)).toEqual([]);
+    expect(judgeFloor(m)).toEqual([]);
+  });
+});
+
+for (const { viewport, columns, touch } of [
+  { viewport: HOUSE_PORTRAIT, columns: 2, touch: true },
+  { viewport: { width: 1024, height: 1024 }, columns: 3, touch: true },
+  { viewport: { width: 1920, height: 1080 }, columns: 3, touch: false },
+]) {
+  test.describe(`default Home grid at ${viewport.width}×${viewport.height}`, () => {
+    test.use({ viewport, hasTouch: touch, isMobile: touch });
+
+    test("all twelve destinations align with the first row", async ({ page }) => {
+      await bootTitle(page);
+      const { m } = await measure(page);
+      const tiles = m.doors.slice(m.doors.findIndex(d => d.id === "mb-race"), m.doors.findIndex(d => d.id === "mb-settings"));
+      expect(tiles).toHaveLength(12);
+      for (const [i, tile] of tiles.entries()) {
+        const first = tiles[i % columns];
+        expect(Math.abs(tile.l - first.l), tile.id).toBeLessThan(1);
+        expect(Math.abs(tile.r - first.r), tile.id).toBeLessThan(1);
+        expect(Math.abs(tile.t - tiles[i - i % columns].t), tile.id).toBeLessThan(1);
+        if (i >= columns) expect(tile.t, tile.id).toBeGreaterThanOrEqual(tiles[i - columns].b);
+      }
+      expect(m.mb.sh).toBeLessThanOrEqual(m.mb.ch);
+      expect(judgeLabels(m)).toEqual([]);
+    });
+  });
+}

@@ -580,11 +580,15 @@ const TrackLine = (function () {
   }
   const PATH_FLOOR = 0.85;
   function bakePathK(track, ds) {
-    const n = track.n, curv = track.curv;
+    const n = track.n, curv = track.curv, L = track.total;
     const pk = new Float32Array(n);
     pk.set(curv);
+    // written nodes: overlapping windows keep the tighter reading in any order (#11826 T1)
+    const seen = new Uint8Array(n), put = (i, k, e) => {
+      if (!seen[i] || Math.abs(pk[i]) <= e) { pk[i] = k >= 0 ? e : -e; seen[i] = 1; }
+    };
     const wrapI = (i) => ((i % n) + n) % n;
-    const linked = track.line ? linkedCorners(track.lineCorners || [], track.total) : new Set();
+    const linked = track.line ? linkedCorners(track.lineCorners || [], L) : new Set();
     let kSm = null;
     if (linked.size) {
       const kl = lineCurvature(track), h = Math.max(1, Math.round(ESS_HALF_M / ds));
@@ -594,23 +598,20 @@ const TrackLine = (function () {
       for (let i = 0; i < n; i++) { kSm[i] = acc / (2 * h + 1); acc += kl[wrapI(i + h + 1)] - kl[wrapI(i - h)]; }
     }
     for (const c of track.lineCorners || []) {
-      const i0 = Math.floor(c.s0 / (track.total) * n), i1 = Math.floor(c.s1 / track.total * n);
+      const i0 = Math.floor(c.s0 / L * n), i1 = Math.floor(c.s1 / L * n);
       const len = ((i1 - i0) % n + n) % n;
       if (linked.has(c)) {
         for (let q = 0; q <= len; q++) {
           const i = wrapI(i0 + q), k = curv[i], ak = Math.abs(k);
           if (ak < 1e-6) continue;
-          const eased = Math.min(ak, Math.max(Math.abs(kSm[i]), ESS_FLOOR * ak));
-          // overlapping windows: the tighter of two corners' readings stands
-          if (Math.abs(pk[i]) !== ak && Math.abs(pk[i]) > eased) continue;
-          pk[i] = k >= 0 ? eased : -eased;
+          put(i, k, Math.min(ak, Math.max(Math.abs(kSm[i]), ESS_FLOOR * ak)));
         }
         continue;
       }
       // the corner's angle: |k| integrated over its window
       let theta = 0; for (let q = 0; q <= len; q++) theta += Math.abs(curv[wrapI(i0 + q)]) * ds;
       const R = 1 / Math.max(Math.abs(c.k), 1e-4);
-      const iA = Math.floor(c.sApex / track.total * n) % n;
+      const iA = Math.floor(c.sApex / L * n) % n;
       const w = Math.max(track.hw[iA] - MARGIN, 0.5);
       const a = R + w, b = R - w, cs = Math.cos(Math.min(theta, Math.PI) / 2);
       const den = 2 * (b - a * cs);
@@ -621,8 +622,7 @@ const TrackLine = (function () {
       for (let q = 0; q <= len; q++) {
         const i = wrapI(i0 + q), k = curv[i], ak = Math.abs(k);
         if (ak < 1e-6) continue;
-        const eased = Math.max(Math.min(ak, kArc), PATH_FLOOR * ak);
-        pk[i] = k >= 0 ? eased : -eased;
+        put(i, k, Math.max(Math.min(ak, kArc), PATH_FLOOR * ak));
       }
     }
     track.lineK = pk;
@@ -725,6 +725,6 @@ const TrackLine = (function () {
     return _out;
   }
 
-  return { bake, at, attackAt, pathK, lineCurvature, K_ON, MARGIN, PATH_FLOOR, ESS_FLOOR, ESS_MIN_R, SLOPE_MAX };
+  return { bake, at, attackAt, pathK, bakePathK, lineCurvature, K_ON, MARGIN, PATH_FLOOR, ESS_FLOOR, ESS_MIN_R, SLOPE_MAX };
 })();
 Object.freeze(TrackLine);

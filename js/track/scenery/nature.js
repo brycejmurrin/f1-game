@@ -537,7 +537,12 @@ const SceneryNature = (function () {
       // CHECK the spot here; RESERVE it only once the trunk has landed, as
       // pine() does (#5699): a trunk the pit guard refuses must not hold its
       // TREE_GAP spot and block a neighbour that would have stood (#7243 3b).
-      if (spotOccupied(a.c[0], a.c[2], false)) return;
+      // A taken spot is refused, not relocated (one tree per spot), and noted
+      // so the suppression audits see it (#11826 T3).
+      if (spotOccupied(a.c[0], a.c[2], false)) {
+        ctx.noteSuppressed("tree", `tree SUPPRESSED by a taken spot at k=${k} side=${side}: dist=${dist}`);
+        return;
+      }
       const ap = partsAt(a);
       const reserve = () => {
         spotTaken(a.c[0], a.c[2]);

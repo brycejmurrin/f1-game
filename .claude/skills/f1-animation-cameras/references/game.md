@@ -30,8 +30,8 @@ Designing a new path or camera: the Blender previz in `docs/DESIGN-TOOLS.md`
 §Garage arrival and drive-out previz (`tools/env/install-blender.sh` first); the entrance
 source and export sequence are `docs/notes/GARAGE-ENTRANCE-BLENDER.md`.
 
-Motion validation: stage race then readiness, `go`, seeded reset, and verify a
-ready player before recording. Hold track, seed, driver, settings, wall/sim
+Motion validation: stage race (`__apex.race(id)`) then readiness, `go()`, seeded reset
+(`reset(frac, speed, x, seed)`, `docs/DEBUG-HOOKS.md`), and verify a ready player before recording. Hold track, seed, driver, settings, wall/sim
 frame policy and initial state constant in serialized A/B comparisons. Trace
 entry/seek/exit discontinuities without a compensating snap or reset. For a
 still framing task never call `snapCam()` after
@@ -39,7 +39,7 @@ still framing task never call `snapCam()` after
 
 Use `tests/unit/camera-ride.test.mjs` for rig math, existing Flyby/garage unit
 contracts (`tests/unit/garage-arrival.test.mjs`, `flyby-*.test.mjs`) for their specific owners, and [replay.md](replay.md) for the replay probe.
-Unit math is independent of rendered blend/transition appearance. The parent
-runs one browser at a time, captures through `awaitPresent` and shared probe
-helpers, and records backend fallback, viewport and software/native hardware.
+Unit math is independent of rendered blend/transition appearance. Browsers are the
+parent's (AGENTS.md rules 5 and 10); its captures go through `awaitPresent` and shared probe
+helpers and record backend fallback, viewport and software/native hardware.
 For reduced motion inspect OS media query and in-game MOTION separately.

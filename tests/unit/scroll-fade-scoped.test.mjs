@@ -165,7 +165,8 @@ function clockRig() {
   const hits = (id, from, to) => new Set(reads.filter((r) => {
     const [n, at] = r.split("@"); return n === id && +at >= from && +at <= to;
   }).map((r) => r.split("@")[1])).size;
-  return { advance, hits, contentCb: cbs[0], screenCb: cbs[1], la, lb, tgt: (l) => ({ closest: () => l }) };
+  return { advance, hits, contentCb: cbs[0], screenCb: cbs[1], la, lb, tgt: (l) => ({ closest: () => l }),
+    paintAll: (root) => ctx.ScrollFade.paintAll(root) };
 }
 
 test("a second screen settling inside 400 ms keeps the first screen's late repaint (#7497 row 3)", () => {
@@ -186,4 +187,17 @@ test("a full late repaint cancels a pending flush instead of orphaning it (#7497
   r.contentCb([{ target: r.tgt(r.la) }]);        // a mutation arms the 48 ms flush, due at 428
   r.advance(1000);
   assert.equal(r.hits("c", 381, 1000), 1, "one burst, one full paint: the 400 ms paint covers the pending flush");
+});
+
+test("a scoped paint that empties the queue cancels the flush instead of widening it (#11843 R1)", () => {
+  const r = clockRig();
+  r.advance(1000);                               // init's own settle has drained
+  r.contentCb([{ target: r.tgt(r.la) }]);        // queues root A, arms the 48 ms flush (due 1048)
+  r.advance(1010);
+  // The screen layer's 120 ms settle repaint lands first: paintAll(A) drains the queue.
+  r.paintAll(r.la);
+  r.advance(2000);                               // run the leftover timer, if any
+  assert.equal(r.hits("c", 1001, 2000), 0, "no document-wide measure after the queue emptied");
+  assert.equal(r.hits("b", 1001, 2000), 0, "the other layer is not measured either");
+  assert.equal(r.hits("a", 1010, 1010), 1, "the scoped paint itself still measured A");
 });

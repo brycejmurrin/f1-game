@@ -19,27 +19,49 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { api } from "./github-api.mjs";
 import { collect, parseVerdict } from "./session-status.mjs";
+import { ageWord, STALE_MIN } from "./lib/merge-status.mjs";
 import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const USAGE = "usage: node tools/ci/check-status.mjs [--pr <n>] [--live-sha <sha>] [--json]\n" +
   "  prints the /check shape: PR, head, CI, gate, run, live (a line that does not apply is dropped)";
 
-/** Newest `context: gate` status of a head's statuses list → { state, description } | null. Pure. */
-export function gateStatus(statuses) {
-  const g = (statuses || []).filter((s) => s.context === "gate")
-    .sort((a, b) => Date.parse(b.updated_at || b.created_at) - Date.parse(a.updated_at || a.created_at))[0];
-  return g ? { state: g.state, description: g.description || "" } : null;
+/** Newest `context: gate` status of a head's statuses list → { state, description, age, stale } | null. Pure.
+ *  `age` and `stale` are pr-board's MERGE column words (lib/merge-status.mjs ageWord, STALE_MIN): a pending or
+ *  success gate older than STALE_MIN is STALE. Without them a 74-min-old `pending` read as live progress (check
+ *  review 2026-12-14, #11958: check-status said `gate: pending`, pr-board said `waiting 1h STALE`). */
+export function gateStatus(statuses, now = Date.now()) {
+  const at = (s) => Date.parse(s.updated_at || s.created_at);
+  const g = (statuses || []).filter((s) => s.context === "gate").sort((a, b) => at(b) - at(a))[0];
+  if (!g) return null;
+  const mins = (now - at(g)) / 60000;
+  return { state: g.state, description: g.description || "", age: Number.isFinite(mins) ? ageWord(mins) : "?",
+    stale: (g.state === "pending" || g.state === "success") && mins >= STALE_MIN };
 }
 
 /** The `= ci …` line out of ci-watch's output, or null. Pure. */
 export const ciLine = (text) => String(text || "").split("\n").map((l) => l.trim().replace(/^\[ci-watch\]\s*/, ""))
   .filter((l) => l.startsWith("= ci ")).pop() || null;
 
-/** The newest log written after the head commit → its verdict, or null. Pure over [{ log, verdict, mtimeMs }]. */
+/** A test-run log's verdict, or null for any other log. Pure.
+ *  artifacts/logs/ also holds non-test dumps (a skill inventory, a CI job log, a run-f1-game transcript); the newest
+ *  one used to take the run line and read as `no verdict yet (running …)` (check review 2026-12-14: skill-doctor.log).
+ *  A test run carries a tooling-fast, test-bg, deploy or preflip marker, or a `= run` / `= bg exit` trailer. The
+ *  verdict is session-status's parseVerdict (tooling-fast and preflip lines included); a log it has no summary for falls back to its closing
+ *  `= <tool> passed|failed …` line. */
+export function runVerdict(text) {
+  const t = String(text || "");
+  if (!/^(?:\[(?:tooling-fast|test-bg|deploy|preflip)\] |\[\d{2}:\d{2}:\d{2}\] = run |= (?:run|bg exit|deploy|tooling-fast|preflip) )/m.test(t)) return null;
+  const v = parseVerdict(t);
+  const closing = [...t.matchAll(/^= [\w-]+ (?:passed|failed)\b.*$/gm)].pop();
+  return v.startsWith("no verdict yet") && closing ? closing[0] : v;
+}
+
+/** The newest test-run log written after the head commit → `<verdict> (<log>)`, or null. Pure over
+ *  [{ log, verdict, mtimeMs }]; a null verdict (not a test-run log, runVerdict) is skipped. */
 export function newestRun(logs, headTimeMs) {
-  const l = logs.filter((x) => x.mtimeMs > headTimeMs).sort((a, b) => b.mtimeMs - a.mtimeMs)[0];
-  return l ? `${l.verdict || "running (no closing line)"} (${l.log})` : null;
+  const l = logs.filter((x) => x.verdict && x.mtimeMs > headTimeMs).sort((a, b) => b.mtimeMs - a.mtimeMs)[0];
+  return l ? `${l.verdict} (${l.log})` : null;
 }
 
 /** The six lines. Pure. */
@@ -48,7 +70,9 @@ export function shape({ pr, branch, head, push, ci, gate, run, live }) {
   const out = [`PR ${pr ? `#${pr.number} ` : ""}${state} · ${branch}`, `head ${String(head || "?").slice(0, 7)} · ${push}`];
   if (pr && pr.head?.sha && head && pr.head.sha !== head) out.push(`  PR head is ${pr.head.sha.slice(0, 7)}, local ${head.slice(0, 7)}: push or sync first`);
   if (ci) out.push(`CI: ${ci}`);
-  if (pr) out.push(`gate: ${gate ? `${gate.state} (${gate.description})` : "absent (expected on a draft or a PR without land)"}`);
+  // STALE only on an open PR: a merged or closed PR's last gate is old by design.
+  const stale = gate?.stale && pr && !pr.merged_at && pr.state !== "closed" ? " STALE" : "";
+  if (pr) out.push(`gate: ${gate ? `${gate.state} ${gate.age}${stale} (${gate.description})` : "absent (expected on a draft or a PR without land)"}`);
   out.push(`run: ${run || "none"}`);
   if (live) out.push(`live: ${live}`);
   return out;
@@ -76,10 +100,10 @@ export function main(argv, { request = api, log = console.log } = {}) {
   const gate = pr ? gateStatus(request(`commits/${sha}/statuses?per_page=100`).json) : null;
   const headMs = Number(git("log", "-1", "--format=%ct", head).out) * 1000 || 0;
   const dir = path.join(ROOT, "artifacts/logs");
-  const logs = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith(".log")).map((f) => {
-    const abs = path.join(dir, f);
-    return { log: `artifacts/logs/${f}`, mtimeMs: fs.statSync(abs).mtimeMs, verdict: parseVerdict(fs.readFileSync(abs, "utf8")) };
-  }) : [];
+  // Only logs newer than the head are read: an older one cannot take the run line.
+  const logs = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith(".log"))
+    .map((f) => ({ f, mtimeMs: fs.statSync(path.join(dir, f)).mtimeMs })).filter((x) => x.mtimeMs > headMs)
+    .map(({ f, mtimeMs }) => ({ log: `artifacts/logs/${f}`, mtimeMs, verdict: runVerdict(fs.readFileSync(path.join(dir, f), "utf8")) })) : [];
   let live = null;
   if (liveSha) {
     const r = git("merge-base", "--is-ancestor", sha, liveSha);

@@ -522,7 +522,7 @@ const ReplayBroadcast = (function () {
     function status() { return on ? { auto, locked, manual: wall < manualUntil, manualRemaining: Math.max(0, manualUntil - wall), shot: onAirShot, cuts, tower: !!tower, rows: rowsEl.length, mode,
                                       pip: pip ? { code: pip.key.code || null, label: pip.label } : null } : null; }
 
-    return { start, stop, tick, tickLive, refresh, onCut, manual, setAuto, setLocked, resetTiming, autoOn, viewerOwnsPicture, status, isOn: () => on };
+    return { start, stop, tick, tickLive, refresh, onCut, manual, setAuto, setLocked, resetTiming, autoOn, viewerOwnsPicture, xrPicture, status, isOn: () => on };
   }
 
   return { create, towerAt, liveRows, nextEvent, pipPick, fmtGap };

@@ -31,15 +31,11 @@ __apex.diag({download:false}).env.backend   // "three" | "webgl2" | "webgpu"
   null or slow adapter, canary strike, hung fetch/init, refused create). Then read
   `localStorage["apex26.gfxWgxFail"]` / `["apex26.gfxTlxFail"]` and
   `env.backendState` (`pin`, `forceWebGL`, `gpuErrors`).
-- Both TLX legs read `three`: read `backendState().forceWebGL` / `pin` (or the
-  gfxdebug `three api=` row) before choosing a leg.
-- Pin a backend for a probe with
-  `tools/shot/apex-eval.mjs <track> <expr> --backend three|webgl2|webgpu`; a
-  `GLX.*()` / `WGX.*()` expression silently answers for TLX without it.
-- Headless/software adapters blit onto `#game-soft` (`awaitSoftPresent()`): a
-  black `#game` is that overlay's gap, not yet a shader miss.
+- The TLX-leg read, the apex-eval `--backend` trap and the soft-present gap are
+  SKILL.md §Gotchas; the gfxdebug `three api=` row also names the TLX leg.
 - "Black screen after an HDR format change" is decided here: read the backend
-  first, then go to its reference; `hdrMode()` is GLX's.
+  first, then go to its reference; `env.hdr` is that backend's `hdrMode()` (TLX,
+  GLX and WGX each implement it).
 
 ## Not a shader
 
@@ -50,3 +46,21 @@ __apex.diag({download:false}).env.backend   // "three" | "webgl2" | "webgpu"
   cause.
 - **Car/body function edits:** `lsp_definition` it first: a hoisted duplicate
   declaration in the same IIFE silently wins (skill code-nav).
+
+## Grok Bot box Chrome: use llvmpipe, not SwiftShader
+
+On the shared Grok Bot box, default `box-chrome` uses SwiftShader WebGL. Under Apex race load the
+Chrome GPU process stalls about 60 s after To the Grid, then crashes (exit 512). After a few crashes
+Chrome blocklists WebGL and the game shows "Graphics reset" or "Graphics unavailable". That is a box
+limit, not a build regression: do not file it as one.
+
+```bash
+echo llvmpipe > /tmp/sand-box-browser-no-swiftshader
+```
+
+The flag file is wiped on a box refresh. Then fully restart Chrome (every process must exit) and run
+`box-chrome about:blank`. The launcher adds `--use-gl=angle --use-angle=gl --ignore-gpu-blocklist`.
+`chrome://gpu` should show `ANGLE (Mesa, llvmpipe ...)` with WebGL not Disabled.
+
+Verified on build 33160 (`4f74e33`), 4 Dec 2026: grid in about 20 s, about 6 fps on tier 4, no GPU
+crash.

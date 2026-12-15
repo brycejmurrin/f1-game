@@ -66,7 +66,7 @@ const ApexLobby = (function () {
   }
   // One step()/act() tick: render anchors first (the rAF loop snapshots them before each step), then update().
   function tick(G, d) {
-    noteTape(G);   // samples the pre-step input; a no-op unless simTape(true)
+    noteTape(G, d);   // samples the pre-step input; a no-op unless simTape(true)
     AgentView.syncRenderAnchors(G.cars);
     // Detached call: as a method the frame reads "Object.update", and stack walks over game.js's update()
     // (tests/unit/rank-sort-alloc-vm.test.mjs) look for "at update (".
@@ -96,13 +96,15 @@ const ApexLobby = (function () {
   function takeFrame(G, i) {
     return { i, t: G.raceT || 0, snap: SimState.capture(G) };
   }
-  function noteTape(G) {
+  function noteTape(G, d) {
     if (playing || !rec || !G) return;
     const t = G.raceT || 0;
     if (Number.isFinite(t) && t >= rec.nextT) {
       rec.frames.push(takeFrame(G, rec.inputs.length));
       rec.nextT = Math.floor(t / KF_S) * KF_S + KF_S;
     }
+    // step(0) refreshes render anchors and AI state without advancing race time.
+    if (d === 0) rec.refreshes.push(rec.inputs.length);
     rec.inputs.push(copyInput(G._testInput));
   }
   function bytesOf(v, seen) {
@@ -141,7 +143,7 @@ const ApexLobby = (function () {
     catch (e) { return { on: false }; }
     const t = Number.isFinite(G.raceT) ? G.raceT : 0;
     stepBank.acc = 0;   // the recording and the replay both start on a whole step
-    rec = { inputs: [], frames: [frame], nextT: Math.floor(t / KF_S) * KF_S + KF_S };
+    rec = { inputs: [], refreshes: [], frames: [frame], nextT: Math.floor(t / KF_S) * KF_S + KF_S };
     return { on: true, steps: 0, frames: 1 };
   }
   function stopTape(G) {
@@ -153,12 +155,13 @@ const ApexLobby = (function () {
     const seen = new Set();
     if (G && G.track) seen.add(G.track);
     for (const c of (G && G.cars) || []) seen.add(c);
-    let bytes = bytesOf(tape.inputs, seen);
+    let bytes = bytesOf(tape.inputs, seen) + bytesOf(tape.refreshes, seen);
     for (const f of tape.frames) bytes += bytesOf(f.snap, seen);
     const laps = lapsDone(G);
     return {
       v: 1, every: KF_S, dt: PhysicsConsts.FIXED_DT, on: false,
       inputs: tape.inputs, frames: tape.frames, steps: tape.inputs.length,
+      ...(tape.refreshes.length ? { refreshes: tape.refreshes } : {}),
       laps, bytes, bytesPerLap: laps > 0 ? Math.round(bytes / laps) : bytes,
     };
   }
@@ -166,13 +169,21 @@ const ApexLobby = (function () {
     return rec ? { on: true, steps: rec.inputs.length, frames: rec.frames.length } : { on: false };
   }
   // fromT: race seconds. The latest keyframe at or before it is restored, then
-  // each later input is one simSteps(FIXED_DT) tick. Omit fromT to start at the
+  // each later input is a fixed tick or a zero-duration refresh. Omit fromT to start at the
   // opening keyframe. Returns null when the tape or SimState cannot restore.
   function replayTape(G, tape, fromT) {
     if (!tape || !tape.frames || !tape.frames.length || !G || !G.player) return null;
     let at = tape.frames[0];
     if (typeof fromT === "number") {
       for (const f of tape.frames) if (f.t <= fromT + 1e-6) at = f;
+    }
+    const inputs = tape.inputs, refreshes = tape.refreshes ?? [];
+    if (!Array.isArray(inputs) || !Array.isArray(refreshes) || refreshes.length > inputs.length) return null;
+    let next = 0, prev = -1;
+    for (const i of refreshes) {
+      if (!Number.isInteger(i) || i <= prev || i >= inputs.length) return null;
+      if (i < at.i) next++;
+      prev = i;
     }
     const savedRec = rec, savedAcc = stepBank.acc, p = G.player;
     const had = Object.prototype.hasOwnProperty.call(p, "_tapeIn"), old = p._tapeIn;
@@ -183,11 +194,13 @@ const ApexLobby = (function () {
       if (!SimState.restore(at.snap, G)) return null;
       // restore drops fields the keyframe did not store, so the override goes on after it.
       // inputOf reads it for the local car; the façade's own input is left alone.
-      const dt = PhysicsConsts.FIXED_DT, inputs = tape.inputs || [];
+      const dt = PhysicsConsts.FIXED_DT;
       let steps = 0;
       for (let i = at.i | 0; i < inputs.length; i++) {
         p._tapeIn = inputs[i];   // present even when null: that step recorded "live Input"
-        const r = simSteps(dt, 1);   // the shared driver, one recorded physics step
+        const refresh = i === refreshes[next];
+        if (refresh) next++;
+        const r = simSteps(refresh ? 0 : dt, 1);
         for (let k = 0; k < r[1]; k++) tick(G, r[0]);
         steps++;
       }

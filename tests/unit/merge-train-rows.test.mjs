@@ -178,3 +178,19 @@ test("D-061: a deferred car is a candidate only when its gate read it as a train
   assert.equal(carVerdict(alone, head).ok, false, "the alone read refuses the car");
   assert.deepEqual(carVerdict({ head, rows: okRows() }, head), { ok: true, why: "" }, "the train-car read boards it");
 });
+
+// #12055 fix 4 (train #12012, 2026-12-14): car #11974 pushed while the train was red and waiting on its base run.
+test("fix 4: a moved car drops only that car — a red train keeps its red, a gate-only or running train closes stale", () => {
+  const m = { base: sha("a"), cars: [{ pr: 5, head: sha("b") }, { pr: 7, head: sha("c") }] };
+  const moved = new Map([[5, pull(sha("d"))], [7, pull(sha("c"))]]);
+  const early = trainDisposition({ manifest: m, cars: moved, ciConclusion: "", ciRun: { id: 9, status: "in_progress" }, early: { name: "leg", conclusion: "failure", why: "x" }, gate: "" });
+  assert.equal(early.outcome, "red", "a fail-fast red stands");
+  assert.deepEqual(early.moved, [5]);
+  const cancelled = trainDisposition({ manifest: m, cars: moved, ciConclusion: "cancelled", ciRun: { id: 9, status: "completed", conclusion: "cancelled", attempt: 1 }, cancellation: { jobs: [{ name: "leg", conclusion: "failure" }] }, gate: "" });
+  assert.equal(cancelled.outcome, "red", "a cancelled run with a failed job is red");
+  assert.equal(trainDisposition({ manifest: m, cars: moved, ciConclusion: "success", gate: "failure" }).outcome, "stale", "a gate-only red re-reads the moved car: stale");
+  const lost = new Map([[5, pull(sha("b"), { labels: [] })], [7, pull(sha("c"))]]);
+  assert.equal(trainDisposition({ manifest: m, cars: lost, ciConclusion: "failure", gate: "" }).outcome, "red", "lost land after a red: the red stands");
+  assert.equal(trainDisposition({ manifest: m, cars: new Map([[7, pull(sha("c"))]]), ciConclusion: "failure", gate: "" }).outcome, "stale", "an unknown car pull never reads as red");
+  assert.equal(trainDisposition({ manifest: m, cars: new Map([[5, pull(sha("b"))], [7, pull(sha("c"))]]), ciConclusion: "failure", gate: "" }).moved, undefined, "no car moved: no moved list");
+});

@@ -154,10 +154,18 @@ const DriverRatings = (function () {
   });
   /** A car's traits with the defaults filled in. `out` is the caller's reused
    *  scratch (AiDrive: per car per tick, no allocation); omit it for a fresh object. */
-  const TRAIT_KEYS = Object.keys(TRAIT_DEFAULTS);
   function toTraits(c, out) {
-    const o = out || {}, k = c || TRAIT_DEFAULTS;
-    for (let i = 0; i < TRAIT_KEYS.length; i++) { const n = TRAIT_KEYS[i]; o[n] = k[n] != null ? k[n] : TRAIT_DEFAULTS[n]; }
+    // Called for every AI car every step. Keep accesses monomorphic and in TRAIT_DEFAULTS order.
+    const o = out || {}, d = TRAIT_DEFAULTS, k = c || d;
+    o.craft = k.craft ?? d.craft;
+    o.awareness = k.awareness ?? d.awareness;
+    o.experience = k.experience ?? d.experience;
+    o.skill = k.skill ?? d.skill;
+    o.consistency = k.consistency ?? d.consistency;
+    o.aggression = k.aggression ?? d.aggression;
+    o.optimism = k.optimism ?? d.optimism;
+    o.composure = k.composure ?? d.composure;
+    o.ersBias = k.ersBias ?? d.ersBias;
     return o;
   }
 

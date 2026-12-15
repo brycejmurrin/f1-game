@@ -4,10 +4,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { handoffLease, leaseState, leaseWord, ownerEvents, adoptedUnleased, ownerLiveness, LEASE_STATES } from "../../tools/ci/lib/lease.mjs";
+import { handoffLease, leaseState, leaseWord, ownerEvents, adoptedUnleased, ownerLiveness, LEASE_STATES, OWNER_LEASE_QUIET_MIN } from "../../tools/ci/lib/lease.mjs";
 import { evaluate, brief, leaseLabel } from "../../tools/ci/pr-board.mjs";
 import { classifyChild, deadOwnedPrs } from "../../tools/ci/child-health.mjs";
 import { main as ship, leaseRefusal } from "../../tools/ci/ship-pr.mjs";
+import { main as ghBody, adoptCheck } from "../../tools/ci/gh-body.mjs";
+import { RELEASE_RE } from "../../tools/ci/lib/gh-rows.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
 const FX = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/fixtures/pr-board/lease-11-26.json"), "utf8"));
@@ -161,4 +163,99 @@ test("ownerLiveness: cursor lease future/expired, recent commit, recent comment,
   assert.equal(cur("released cursor:bc-123").verdict, "gone");
   assert.equal(cur("none").verdict, "gone");
   assert.equal(ownerLiveness({ owner: "-" }, now).verdict, "gone");
+});
+
+// #11975: Codex/Cursor/Grok threads write 3-4 h leases and end without shipping; no get_session can ask them, so a
+// non-cloud lease holds only while the owner shows activity within OWNER_LEASE_QUIET_MIN. A cloud lease is unchanged.
+test("ownerLiveness: a quiet non-cloud owner reads gone despite its lease; a cloud lease still holds", () => {
+  const now = Date.parse("2026-12-14T18:00:00Z");
+  const ahead = "2026-12-14T21:00:00Z";
+  const ago = (min) => new Date(now - min * 60e3).toISOString();
+  const cur = (owner, extra = {}) => ownerLiveness({ ...handoffLease(handoff(owner)), ...extra }, now);
+  assert.equal(OWNER_LEASE_QUIET_MIN, 60);
+  assert.deepEqual(cur(`codex:th-1 until ${ahead}`, { headAt: ago(90) }),
+    { host: "codex", verdict: "gone", why: `lease until ${ahead} but quiet 90 min (non-cloud)` });
+  assert.equal(cur(`codex:th-1 until ${ahead}`, { headAt: ago(20) }).verdict, "live", "head 20 min old");
+  assert.equal(cur(`cursor:bc-7 until ${ahead}`, { headAt: ago(120), comments: [at(ago(10), "renewed — cursor:bc-7")] }).verdict, "live", "an owner comment 10 min old");
+  assert.equal(cur(`cursor:bc-7 until ${ahead}`, { headAt: ago(120), comments: [at(ago(10), "adopts PR #1 — codex:other")] }).verdict, "gone", "another owner's comment does not count");
+  assert.equal(cur(`grok:g1 until ${ahead}`, { headAt: ago(61) }).verdict, "gone", "grok is non-cloud too");
+  assert.deepEqual(cur(`cloud:session_ABC until ${ahead}`, { headAt: ago(90) }),
+    { host: "cloud", verdict: "live", why: `lease until ${ahead}` }, "cloud unchanged");
+  assert.equal(cur(`claude-code:cse_ABC until ${ahead}`, { headAt: ago(300) }).verdict, "live", "any Claude alias is cloud");
+});
+
+// gh-body --release (#11992): a parked owner hands its PR back with one checked PATCH (`owner: released …`) and one
+// `releases PR #<n>` comment, so pr-board reads LEASE released, ownerLiveness reads gone and --adopt takes it.
+const R_NOW = Date.parse("2026-12-14T20:00:00Z");
+const R_ME = "cloud:session_me";
+const R_LIVE = "cloud:session_me until 2026-12-14T23:30Z";
+const relBody = (owner) => ["## Plan", "- [ ] **now:** x", "- [ ] land: y", "## Hand-off", "```handoff", "head: abc12345", `owner: ${owner}`, "next: wire the HUD row", "```"].join("\n");
+
+function relFixture(owner, { labels = [], comments = [], state = "open", postError = false } = {}) {
+  let saved = relBody(owner);
+  const writes = [], out = [];
+  const pr = () => ({ number: 7, state, body: saved, labels: labels.map((name) => ({ name })), head: { sha: "feedc0de1122", ref: "b" }, title: "t" });
+  return {
+    writes, out, comments, pr, saved: () => saved,
+    deps: {
+      get: () => ({ json: pr() }),
+      patch: (kind, n, b, allowShrink, expected) => { writes.push(["PATCH", `${kind}/${n}`, b, expected]); saved = b; return { json: {} }; },
+      comments: () => ({ json: comments }),
+      post: (n, b) => {
+        writes.push(["POST", `issues/${n}/comments`, b]);
+        if (postError) return { error: "response lost" };
+        comments.push({ body: b, created_at: "2026-12-14T20:00:30Z" });
+        return { json: {} };
+      },
+      log: (l) => out.push(l), self: () => R_ME,
+    },
+  };
+}
+
+test("--release on a parked worker's live cloud lease: owner: released, a releases comment, and pr-board reads LEASE released", () => {
+  const f = relFixture(R_LIVE);
+  assert.equal(ownerLiveness(handoffLease(f.saved()), R_NOW).verdict, "live", "before: a cloud lease ahead blocks the adopt (#11992)");
+  assert.equal(ghBody(["--release", "--pr", "7", "--why", "context cap, code left"], f.deps), 0, f.out.join("\n"));
+  assert.deepEqual(f.writes.map((w) => `${w[0]} ${w[1]}`), ["PATCH pulls/7", "POST issues/7/comments"]);
+  assert.equal(f.writes[0][3], relBody(R_LIVE), "the PATCH carries the body it read");
+  assert.equal(f.saved(), relBody(`released ${R_ME}`));
+  assert.equal(f.writes[1][2].split("\n")[0], "releases PR #7 — cloud:session_me — context cap, code left");
+  assert.equal(Number(RELEASE_RE.exec(f.writes[1][2])[1]), 7);
+  const [row] = evaluate([{ pr: f.pr(), comments: f.comments, runs: [], jobs: [], checkRuns: [], statuses: [] }], { now: R_NOW }).rows;
+  assert.equal(row.lease, "released", "the Done-when: pr-board reads LEASE released with no orchestrator message");
+  assert.equal(ownerLiveness(handoffLease(f.saved()), R_NOW).verdict, "gone");
+  const take = adoptCheck({ body: f.saved(), labels: [], comments: f.comments, number: 7, self: "cloud:session_next" }, R_NOW);
+  assert.deepEqual([take.ok, take.state], [true, "released"], "the shepherd's --adopt now takes it");
+  assert.ok(f.out.some((l) => l.includes('labels[]=needs-owner')), "prints the needs-owner recipe");
+});
+
+test("--release re-run writes only what is missing; --dry-run writes nothing", () => {
+  const dry = relFixture(R_LIVE);
+  assert.equal(ghBody(["--release", "--pr", "7", "--dry-run"], dry.deps), 0);
+  assert.equal(dry.writes.length, 0);
+  const f = relFixture(R_LIVE);
+  assert.equal(ghBody(["--release", "--pr", "7"], f.deps), 0);
+  assert.equal(ghBody(["--release", "--pr", "7"], f.deps), 0);
+  assert.equal(f.writes.length, 2, "the second run is a no-op");
+  const lost = relFixture(`released ${R_ME}`);
+  assert.equal(ghBody(["--release", "--pr", "7"], lost.deps), 0);
+  assert.deepEqual(lost.writes.map((w) => w[0]), ["POST"], "a released line without its comment gets the comment only");
+});
+
+test("--release refuses another owner's lease, a newer adoption, a land PR, a closed PR, and stray ops", () => {
+  const other = relFixture("cloud:session_other until 2026-12-14T23:30Z");
+  assert.equal(ghBody(["--release", "--pr", "7"], other.deps), 1);
+  const adopted = relFixture(R_LIVE, { comments: [{ body: "adopts PR #7 — cloud:session_new head abc1234", created_at: "2026-12-14T19:00:00Z" }] });
+  assert.equal(ghBody(["--release", "--pr", "7"], adopted.deps), 1);
+  const land = relFixture(R_LIVE, { labels: ["land"] });
+  assert.equal(ghBody(["--release", "--pr", "7"], land.deps), 1);
+  const closed = relFixture(R_LIVE, { state: "closed" });
+  assert.equal(ghBody(["--release", "--pr", "7"], closed.deps), 1);
+  const stray = relFixture(R_LIVE);
+  assert.equal(ghBody(["--release", "--pr", "7", "--tick", "x"], stray.deps), 1);
+  for (const f of [other, adopted, land, closed, stray]) assert.equal(f.writes.length, 0, f.out.join("\n"));
+  const cse = relFixture("cloud:cse_me until 2026-12-14T23:30Z");
+  assert.equal(ghBody(["--release", "--pr", "7"], cse.deps), 0, "a cse_ alias names the same session");
+  const lostPost = relFixture(R_LIVE, { postError: true });
+  assert.equal(ghBody(["--release", "--pr", "7"], lostPost.deps), 3, "an unverified comment exits 3 so the caller re-runs");
 });

@@ -19,7 +19,33 @@ test("extraction rejects nonnumeric, reversed, oversized and empty ranges", (t) 
   }
   const valid = cli("tools/check/extract-module.mjs", [file, "1", "1"]);
   assert.equal(valid.status, 0, valid.stderr);
-  assert.equal(valid.stdout, "external×1 offset×1\n");
+  assert.equal(valid.stdout, "external×1:global offset×1:global\n= mutable 0\n");
+});
+
+// Skill audit 2026-12-14 (slim-bloat): the analyse pass tags each free name by its declaration in the file, and
+// --rank --min-lines drops functions too short to clear an OVER ceiling. Fixture is the js/ IIFE shape.
+test("extraction tags free names by declaration and --rank --min-lines filters short functions", (t) => {
+  const dir = fixture(t), file = path.join(dir, "iife.js");
+  fs.writeFileSync(file, [
+    "(function () {",
+    "  let speed = 0;",
+    "  const K = 2;",
+    "  function tiny() { return K; }",
+    "  function big() {",
+    "    speed += K;",
+    "    return tiny() + Missing.x;",
+    "  }",
+    "  big();",
+    "})();",
+    ""].join("\n"));
+  const free = cli("tools/check/extract-module.mjs", [file, "5", "8"]);
+  assert.equal(free.status, 0, free.stderr);
+  assert.equal(free.stdout, "speed×1:let K×1:const tiny×1:function Missing×1:global\n= mutable 1 (--mutable speed)\n");
+  const rank = cli("tools/check/extract-module.mjs", ["--rank", file, "--min-lines", "3"]);
+  assert.equal(rank.status, 0, rank.stderr);
+  assert.equal(rank.stdout, "big×4  L5-8 (4 lines) out=3 in=1\n"
+    + `= rank 1 of 2 (≥3 lines) top-level functions in ${file} (out = file-scope names used, in = references from the rest of the file)\n`);
+  assert.equal(cli("tools/check/extract-module.mjs", ["--rank", file, "--min-lines", "0"]).status, 1);
 });
 
 test("bloat scan reports missing explicit scopes alongside successfully scanned files", (t) => {

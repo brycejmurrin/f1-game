@@ -2026,7 +2026,10 @@ steps of 1/60 run per tick, so `step(1/30, n)` is `2n` steps of 1/60; `dt = 0`
 stays a zero-length refresh, and a `dt` that is not a multiple of 1/60 logs one
 warning per page. `act()` quantises the same way. Driving the finished-car
 cooldown loop in state `"results"` waits on its game.js seam (#5100). Each tick
-also banks the per-car lap log `fieldLaps()` reads.
+also banks the per-car lap log `fieldLaps()` reads. `step()` never renders: the
+camera smoothing runs only on real rAF frames, so `camState()` / `viewState()`
+do not move after it (skill mcp-probe `references/traps-camera.md` §The CAMERA
+only advances on real rAF frames).
 
 ### `setEnergy(v) → {energy} | false`
 Set the player's ERS charge level. `v` is clamped to `[0, 1]`. Returns the new
@@ -2564,6 +2567,13 @@ on" report. `adaptiveButtons` / `adaptiveMix` (0..1) / `speedStd` / `rateIn` are
 STEERING & ASSISTS ADAPTIVE BUTTONS path (digital steer rate blended toward the
 SPEED STEER hyperbola; the slider is how much).
 
+Gamepad and remote fields (`Input.debugState()` in `js/input/input.js`): `pad`
+is `{connected, steer, throttle, brake}`; `padDeadzone` (the effective one for
+the connected pad or wheel), `padSaturation`, `padRestOffset`, `padAxisMap` and
+`padSteerAnalog` are the GAMEPAD tuning in force; `remote` is the
+phone-as-controller drive `{owner, active, steers, roll, stick, thr, brk, held,
+ageMs}`; `touchActive` is true while a steering touch is in progress.
+
 **On-screen variant for a phone with no console:** load the game with
 `?inputdebug=1` (or set `localStorage["apex26.inputDebug"] = "1"`) and a small
 fixed readout renders in the bottom-left, refreshed 4×/s: THR/BRK with the
@@ -2674,9 +2684,11 @@ __apex.step(1 / 60, 60);
 ### `simTape(on?) → tape | {on, steps, frames}`
 Arms a re-sim tape on the `step()` / `act()` path. `simTape(true)` stores a
 `SimState` keyframe now and another every 10 s of `raceT`, plus the player
-input applied on each physics step. `simTape(false)` stops and returns
-`{v, every, dt, inputs, frames, steps, laps, bytes, bytesPerLap}`. No argument
-reads `{on, steps, frames}` while a tape is running, or `{on:false}`.
+input applied on each tick. `simTape(false)` stops and returns
+`{v, every, dt, inputs, frames, steps, laps, bytes, bytesPerLap}`. Tapes with
+zero-duration refreshes also carry `refreshes`, the sorted zero-based indices
+of those input slots. They count toward `steps` without advancing race time.
+No argument reads `{on, steps, frames}` while a tape is running, or `{on:false}`.
 Recording is off unless armed, so an ordinary step does not change the
 same-seed digest. The 20 s pose ring (`ReplayBuf`) is unchanged.
 

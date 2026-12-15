@@ -506,3 +506,72 @@ test("dive + charge live cards: one chrome (hidden root, 280x148 canvas, role=st
   guides.charge.remove(); guides.dive.remove();
   assert.equal(dom.document.getElementById("learn-dive-guide")?.parentNode ?? null, null);
 });
+
+/* #11878 A2: the Wake drill had reused the Aero Lab's ids, so the two cards could share an id. It now has its own
+   root and RETRY ids, and css/overlays.css styles them wherever it styles the Aero Lab's. */
+test("wake's live card: its own root and retry ids, not aero's, styled like the Aero Lab's (#11878 A2)", () => {
+  const { ctx, dom } = loadDrills();
+  vm.runInContext(readFileSync(absSrc("js/learn-drills/wake.js"), "utf8"), ctx, { filename: absSrc("js/learn-drills/wake.js") });
+  const calls = [];
+  const guide = ctx.DrillRegistry.get("wake").guide({ state: "menu", paused: false, player: null }, { retry: () => calls.push("retry") });
+  const root = dom.document.body.children.find(c => c.getAttribute?.("data-drill") === "wake" || c.dataset?.drill === "wake");
+  assert.ok(root, "the wake card is on the body");
+  assert.equal(root.id, "learn-wake-guide");
+  assert.notEqual(root.id, "learn-aero-guide");
+  assert.equal(dom.has("learn-aero-guide"), false, "no aero id while the wake card is up");
+  const retry = dom.document.getElementById("learn-wake-retry");
+  assert.ok(retry && retry.parentNode === root, "RETRY sits on the root, after the copy column");
+  assert.notEqual(retry.id, "learn-aero-retry");
+  retry.click();
+  assert.deepEqual(calls, ["retry"]);
+  guide.remove();
+
+  // Selectors are comma lists here: compare each property through the rule that lists the id.
+  const rules = cssRules(readFileSync(absSrc("css/overlays.css"), "utf8"));
+  const listed = id => new RegExp("(^|,\\s*)#" + id + "(,|$)");
+  for (const prop of ["position", "z-index", "pointer-events", "top", "background"]) {
+    assert.ok(decl(rules, listed("learn-wake-guide"), prop), `#learn-wake-guide styles ${prop}`);
+    assert.equal(decl(rules, listed("learn-wake-guide"), prop), decl(rules, listed("learn-aero-guide"), prop), prop + " as the Aero Lab's");
+  }
+  for (const prop of ["min-height", "pointer-events", "flex"]) {
+    assert.equal(decl(rules, listed("learn-wake-retry"), prop), decl(rules, listed("learn-aero-retry"), prop), "RETRY " + prop);
+  }
+  // Every declaration a rule gives an Aero Lab root selector, the same selector on the Wake root gets too (same
+  // media context; it may sit in a sibling list with the same declarations).
+  const parts = r => r.selector.replace(/^:is\((.*)\)(.*)$/, (m, list, tail) => list.split(/,\s*/).map(x => x + tail).join(", ")).split(/,\s*/);
+  const ctxOf = r => r.context.join("|");
+  for (const r of rules) for (const sel of parts(r).filter(x => x.startsWith("#learn-aero-guide"))) {
+    const wake = sel.replace("#learn-aero-guide", "#learn-wake-guide");
+    for (const [prop, value] of r.decls) {
+      const got = rules.find(w => ctxOf(w) === ctxOf(r) && parts(w).includes(wake) && w.decls.get(prop) === value);
+      assert.ok(got, `${wake} gets ${prop}: ${value} as ${sel} does`);
+    }
+  }
+});
+
+/* #11878 A1: the drills that hand-built the live-card chrome build it with DrillCard.liveCard: the same chrome as
+   dive and charge, each under its own ids, RETRY where it sat before (in the copy column, or after it on the root). */
+test("harvest, taper, tyre-heat and wake live cards: the one liveCard chrome under their own ids (#11878 A1)", () => {
+  const { ctx, dom } = loadDrills();
+  for (const name of ["harvest", "taper", "tyre-heat", "wake"]) {
+    vm.runInContext(readFileSync(absSrc("js/learn-drills/" + name + ".js"), "utf8"), ctx, { filename: absSrc("js/learn-drills/" + name + ".js") });
+  }
+  const calls = [];
+  const port = { retry: () => calls.push("retry") };
+  const G = { state: "menu", paused: false, player: null };
+  const retry = (name) => ({ tag: "BUTTON", id: "learn-" + name + "-retry", text: "RETRY" });
+  const chrome = (name, inCopy) => ({ tag: "DIV", id: "learn-" + name + "-guide", hidden: true, children: [
+    { tag: "CANVAS", "aria-hidden": "true", size: [280, 148] },
+    { tag: "DIV", children: [{ tag: "STRONG", role: "status" }, { tag: "SPAN" }, ...(inCopy ? [retry(name)] : [])] },
+    ...(inCopy ? [] : [retry(name)])] });
+  const where = { harvest: true, taper: true, "tyre-heat": false, wake: false };
+  for (const [name, inCopy] of Object.entries(where)) {
+    const guide = ctx.DrillRegistry.get(name).guide(G, port);
+    const t = tree(dom.document.getElementById("learn-" + name + "-guide"));
+    t.children[1].children[0] = { tag: t.children[1].children[0].tag, role: t.children[1].children[0].role };   // the task's wording is the drill's
+    assert.deepEqual(t, chrome(name, inCopy), name);
+    dom.document.getElementById("learn-" + name + "-retry").click();
+    guide.remove();
+  }
+  assert.deepEqual(calls, ["retry", "retry", "retry", "retry"], "RETRY is port.retry");
+});

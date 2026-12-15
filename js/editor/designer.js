@@ -654,6 +654,7 @@ const TrackDesigner = (function () {
    *  SAVE replaces instead of adding a copy per geometry change (it rides the
    *  design as `originId`; sanitize drops it, so it never reaches the id). */
   function load(item, label, origin) {
+    dismissLabel();
     ++replacementGeneration;
     const kept = stash();
     if (!kept) { undo.length = 0; redo.length = 0; }
@@ -708,6 +709,14 @@ const TrackDesigner = (function () {
     const mine = it && it.id !== design.originId ? custom.get(it.id) : null;
     return mine && (mine.name !== it.name || (mine.country || "") !== (it.country || "")) ? mine : null;
   }
+  // The pending save (possibly a race) belongs to the design that asked.
+  function dismissLabel() {
+    const dlg = labelAsk;
+    if (!dlg) return;
+    labelAsk = null;
+    if (dlg.open && typeof dlg.close === "function") dlg.close();
+    dlg.remove();
+  }
   /** Ask before a shared copy of your own circuit renames it: KEEP MINE / USE THEIRS. The house modal (a
    *  `dialog.screen` sheet, like the share-card preview) over the designer; Escape keeps yours. Each door paints
    *  at least 44 px at any UI SIZE (the pause menu's floor, css/dialogs.css #3274). */
@@ -724,9 +733,8 @@ const TrackDesigner = (function () {
     body.appendChild(el("p", "", "You already have this circuit as " + mine.name + "."));
     const foot = el("div", "sheet-foot");
     const finish = (keep) => {
-      if (dlg.open && typeof dlg.close === "function") dlg.close();
-      dlg.remove();
-      if (labelAsk === dlg) labelAsk = null;
+      if (labelAsk !== dlg) return;
+      dismissLabel();
       done(keep);
     };
     const door = (id, label, cls, keep) => {
@@ -1788,7 +1796,7 @@ const TrackDesigner = (function () {
     if (cv) cv.reset();
     hideCtx();
     // An unanswered KEEP MINE / USE THEIRS sheet is fixed to body: leaving drops the save (G431).
-    if (labelAsk) { if (labelAsk.open && typeof labelAsk.close === "function") labelAsk.close(); labelAsk.remove(); labelAsk = null; }
+    dismissLabel();
     // The card is a one-time note: seen for one visit is enough (GOT IT also stores it).
     if (ui.coach) dismissCoach(false);
     randomisedOnOpen = false;

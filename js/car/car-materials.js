@@ -59,8 +59,6 @@ const CarMaterials = (function () {
   // Cooler / brighter titanium: the metal env lobe (CarMaterialShade.METAL) needs
   // enough albedo for the halo and exhaust tips to read at garage distance.
   const HALO   = [0.22, 0.225, 0.245];
-  // Exhaust tip / heat-shield metal (optional palette; car3d may still inline).
-  const EXHAUST = [0.14, 0.13, 0.12];
   const TYRE_BAND     = { 0: [0.92, 0.92, 0.90], 1: [0.85, 0.10, 0.08], 2: [0.95, 0.15, 0.05] };
   const BRAKE_CALIPER = { 0: null, 1: null, 2: [0.75, 0.08, 0.05] };
   const TCAM_IDS = Object.freeze(["team", "auto", "black", "yellow"]);
@@ -239,15 +237,11 @@ const CarMaterials = (function () {
     return CarGeometry.weld(out);
   }
 
-  // Shade contract (carbon / gloss / matte / metal) — see car-material-shade.js.
-  // Re-exported so Car3D and tests reach one table; shaders stay hand-ported.
-  const SHADE = (typeof CarMaterialShade !== "undefined") ? CarMaterialShade : null;
-
   // Module-local only (finishPass / applyFinish / applyZones readers): applyZones,
   // PAINT_ZONES, ZONE_FINISH. No external js/ or test readers of the public names.
   return {
-    SURFACES, FINISH_SURFACE, FINISH_RESERVED, SHADE, finishOf, checkMatIds,
-    DARK, CARBON, VISOR, PANEL, TYRE, RIM, HUB, INTAKE, HALO, EXHAUST,
+    SURFACES, FINISH_SURFACE, FINISH_RESERVED, finishOf, checkMatIds,
+    DARK, CARBON, VISOR, PANEL, TYRE, RIM, HUB, INTAKE, HALO,
     TYRE_BAND, BRAKE_CALIPER,
     TCAM_IDS, tcamColour,
     smoothSkin, applyBodySplit, applyFinish, zoneColour,

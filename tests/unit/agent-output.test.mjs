@@ -356,6 +356,26 @@ test('a paged MCP preview withholds the cursor until the original page is read',
   assert.equal(summarizeOutput({ transcript: { nextCursor: opaque } }).transcript.nextCursor, opaque);
 });
 
+test('an offset-page preview withholds the producer offset until replay', t => {
+  const root = fixture(t);
+  const rows = Array.from({ length: 25 }, (_, id) => ({ id, label: "fixture row ".repeat(250) }));
+  const body = { rows, offset: 50, limit: 25, nextOffset: 75, total: 200 };
+  const text = rows.map(({ id, label }) => `${id}: ${label}`).join('\n') + '\n… 125 more (offset: 75)';
+  const original = { content: [{ type: 'text', text }], structuredContent: body };
+  for (const [level, previewRows] of [['compact', 3], ['diagnostic', 8]]) {
+    const preview = presentMcpResult(original, { root, level }).structuredContent;
+    assert.deepEqual(preview.page, { rows: 25, previewRows, requiresReplay: true });
+    assert.equal(preview.summary.structuredContent.nextOffset, undefined);
+    assert.equal(JSON.stringify(preview).includes('offset: 75'), false);
+    assert.equal(preview.summary.structuredContent.rows.at(-1).nextOffset, previewRows);
+    assert.deepEqual(readOriginalMcpArtifact({ root, artifact: preview.artifact }), original);
+  }
+
+  const smallBody = { ...body, rows: rows.slice(0, 1), limit: 1, nextOffset: 51 };
+  const small = { content: [{ type: 'text', text: 'one row' }], structuredContent: smallBody };
+  assert.equal(presentMcpResult(small, { root }).structuredContent.nextOffset, 51);
+});
+
 test('row text is cut on whole lines and keeps its paging footer; mid-size answers stay native', t => {
   const root = fixture(t);
   const rows = Array.from({ length: 300 }, (_, i) => `js/track/file${i}.js:${i + 1}:5 [use] (Mod › fn${i})`);

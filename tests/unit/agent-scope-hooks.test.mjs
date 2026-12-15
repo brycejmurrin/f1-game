@@ -173,6 +173,7 @@ test("protect-files.py: generated files (derived list), generated blocks, packag
     "locales/en.json", "locales/manifest.json", "docs/AGENT-HOOKS.md", "docs/agent-output/catalog.json"]) {
     const r = pf(edit(f)); assert.equal(r.status, 2, `${f} is generated\n${r.stderr}`);
     const said = `BLOCKED: ${f} is GENERATED — `; assert.equal(r.stderr.slice(0, said.length), said, "the refusal names the file");
+    assert.doesNotMatch(r.stderr, /allow-protected/, `${f} generated deny must keep the generator sentence and not name the hatch`);
   }
   assert.equal(pf({ tool_name: "Write", tool_input: { file_path: path.join(ROOT, "tests/data/ratchets.d", "cursor--x.json"), content: "{}" } }).status, 2, "a ratchet fragment is tool-written");
   assert.equal(pf({ tool_name: "NotebookEdit", tool_input: { notebook_path: path.join(ROOT, "version.json"), new_source: "x" } }).status, 2, "NotebookEdit-shaped input");
@@ -191,8 +192,7 @@ test("protect-files.py: generated files (derived list), generated blocks, packag
   assert.ok(tag, "fixture: a script tag inside the gen-shell block");
   const blockEdit = pf({ tool_name: "Edit", tool_input: { file_path: path.join(ROOT, "index.html"), old_string: tag, new_string: "" } });
   assert.equal(blockEdit.status, 2);
-  assert.equal(blockEdit.stderr, "BLOCKED: index.html: the edit touches a generated block (between @gen-… / GENERATED markers). gen-shell.mjs and the doc generators write those from their sources; edit the SOURCE and run `npm run gen`. "
-    + `If this edit was explicitly assigned, the MAIN session runs: touch ${path.join(ROOT, ".claude/allow-protected")} , retries, and removes it after.\n`);
+  assert.equal(blockEdit.stderr, "BLOCKED: index.html: the edit touches a generated block (between @gen-… / GENERATED markers). gen-shell.mjs and the doc generators write those from their sources; edit the SOURCE and run `npm run gen`.\n");
   const pkg = path.join(ROOT, "package.json");
   const mangled = JSON.parse(fs.readFileSync(pkg, "utf8")); mangled.scripts["test:guards"] = "echo nope";
   const w = pf({ tool_name: "Write", tool_input: { file_path: pkg, content: JSON.stringify(mangled, null, 2) } });

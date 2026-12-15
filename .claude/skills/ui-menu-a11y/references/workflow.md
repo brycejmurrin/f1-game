@@ -67,16 +67,20 @@ geometry bug.
 
 ### Escape path / Escape does nothing
 
-Where Escape goes, in order: inner handlers on `window` CAPTURE, which precede every `document`
-listener whatever the registration order (`js/ui/key-binds.js` `onKey` while a rebind is armed; the
-GARAGE camera panel in `js/garage/setup-camera.js`; and every `TopModal.claimEscape(fn)` claim, run by ONE
-window-capture listener in `js/ui/modal.js` — the peek in `js/ui/screen-looks.js`, the search-clear
-claims in `js/ui/select-screen.js` and `js/ui/settings-search.js`, `js/editor/workspace.js`; a screen's own
-"Escape ends this first" registers a claim, not a listener) -> `document` CAPTURE: `TopModal`'s
-`onEscape` (`js/ui/modal.js`, runs BEFORE the native `cancel`; the dock/HUD edit modes in
-`js/ui/dock-layout.js` and `js/ui/hud-arrange.js` also listen here) -> `door.click()` -> only when no
-screen claimed it: the pause switch in `js/input/input.js` (`window`, BUBBLE). `onEscape`'s `stopPropagation` is what keeps the key from
-toggling pause behind a sheet: "Escape toggles pause instead" starts in `modal.js`, not `input.js`.
+Where Escape goes, in order:
+1. `window` CAPTURE, ahead of every `document` listener whatever the registration order:
+   `js/ui/key-binds.js` `onKey` while a rebind is armed; the GARAGE camera panel
+   (`js/garage/setup-camera.js`); every `TopModal.claimEscape(fn)` claim, run by ONE listener in
+   `js/ui/modal.js` (the peek in `js/ui/screen-looks.js`, the search clears in `js/ui/select-screen.js`
+   and `js/ui/settings-search.js`, `js/editor/workspace.js`). A screen's own "Escape ends this first"
+   registers a claim, not a listener.
+2. `document` CAPTURE: `TopModal`'s `onEscape` (`js/ui/modal.js`, BEFORE the native `cancel`), beside
+   the edit modes `js/ui/dock-toolbar.js`, `js/ui/hud-arrange.js` and `js/ui/screen-arranger.js` (`cancelSwap`).
+3. `door.click()` on the layer's `data-esc-close` control.
+4. Only when no screen claimed it: the pause switch in `js/input/input.js` (`window`, BUBBLE).
+
+`onEscape`'s `stopPropagation` keeps the key from toggling pause behind a sheet: "Escape toggles pause
+instead" starts in `modal.js`, not `input.js`.
 
 "Escape does nothing" — suspects in `onEscape` order:
 1. `e.defaultPrevented` or never reached: a window-capture listener or an `escClaims` claim took it (armed key-bind, garage camera panel, a search clear or look peek via `claimEscape`).
@@ -144,10 +148,9 @@ only. Suspect in order: a rebuilt row that skipped the `aria-pressed` write;
 a chip whose parent is not the button group (`syncGroup` walks direct children);
 a root missing from `ROOTS`. Pins (no browser): `menu-a11y-audit.test.mjs`
 ("ScrollFade.SCREENS and AriaState.ROOTS cover every UiLayers layer",
-"#announce is a live region", MenuNav landing on `aria-pressed='true'`) —
-its "circuit tiles announce the chosen one" test pins path (b) for `.track-row`, but
-the renderer writes `aria-pressed` right after `trackTile`, so that premise is false — trust
-the source; the browser ladder is `tests/specs/menu-keyboard.spec.js`. A fix there
+"#announce is a live region", MenuNav landing on `aria-pressed='true'`, "circuit tiles
+announce the chosen one" for `.track-row` on path (a)); the browser ladder is
+`tests/specs/menu-keyboard.spec.js`. A fix there
 should add a source-regex pin to that unit file.
 
 ### Cramped single screen (phone shape, UI scale)
@@ -170,7 +173,8 @@ Focus after a close is `js/ui/modal.js`: the `lastFocus` / `opener` WeakMaps. `o
 tap-opened layer can have no opener on a phone. Check this before blaming the close path.
 
 `node tools/ui/flows.mjs [--checks=…] [--diff=<old flows.json>]` scripts door/Escape, double-tap bleed, focus return,
-Back, persistence, search reset, rotation and D-pad reach at 844×390 touch. It needs a browser, so only the parent
+Back, persistence, search reset, rotation and D-pad reach at 844×390 touch (the generic cell, not Bryce's 852×393:
+his are `bryce-standalone` / `bryce-safari` in `layout-audit`). It needs a browser, so only the parent
 runs it (`--list` and `--help` launch none). Pass `--diff` with an earlier run's json to see what a change moved.
 Deep refs: `docs/research/PLATFORM-INPUT-NOTES.md`, `docs/notes/ARCHITECTURE-REVIEW.md`.
 

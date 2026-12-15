@@ -544,7 +544,7 @@ body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) {
 #pm-replay-dock[data-pd-fold] #pm-replay-play { min-height: max(44px, var(--tap)); }
 } /* @layer components */
 
-/* ---- VS Friend chrome (@layer overlays on purpose) ----
+/* ---- Pause tray and VS Friend chrome (@layer overlays on purpose) ----
    dialogs.css wraps @layer components; overlays.css owns the lobby styles in
    @layer overlays (higher). A second top-level @layer overlays here matches
    tuner.css's #pc-toggle → @layer hud pattern: same layer as the base rules,
@@ -553,6 +553,11 @@ body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) {
    JOIN matches the field; short-code error under the field, centred, flagged;
    lone step chip hidden; tall CLOSE stays in the footer. */
 @layer overlays {
+  /* On tall screens the default tray has room for pairs like Restart and
+     Settings. This also keeps Review Inputs from taking a row by itself. */
+  @media (min-height: 800px) {
+    :root:not([data-pause-layout]) #pausemenu #pm-quick-doors { --tray-cols: 2; }
+  }
   /* Plate secondaries — split lists stay under the 230-char prelude ceiling. */
   #vsfriend :is(#vs-code-host, #vs-code-share, #vs-code-copy) {
     background: var(--plate-strong);
@@ -687,9 +692,17 @@ body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) {
     text-align: start;
     align-self: stretch;
   }
-  #vsfriend #vs-code-entry > p {
-    text-align: center;
+  /* Match the two ways to host and join. Keep the stacked primary actions
+     on narrow sheets and the existing compact layout on short screens. */
+  @container sheet (min-width: 26rem) {
+    #vsfriend-inner[data-density="normal"] #vs-pick:not([hidden]) {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: calc(var(--gap) * 2 / 3);
+    }
+    #vsfriend-inner[data-density="normal"] #vs-pick > :is(p, #vs-code-entry) { grid-column: 1 / -1; }
   }
+  #vsfriend #vs-pick > p, #vsfriend #vs-code-entry > p { text-align: start; }
+  #vsfriend #vs-code-entry > p { margin-bottom: calc(var(--gap) * 2 / 3); }
 
   /* Narrow / tall: CLOSE stays in the footer (compact parks it in the head). */
   #vsfriend #vsfriend-inner[data-shape="tall"] > .sheet-foot,

@@ -17,6 +17,7 @@ consistent placeholder (`tests/unit/deploy-stamp.test.mjs`).
 |---|---|
 | any `js/` or `css/` file | nothing — the tag already reads `?v=dev` |
 | `tools/manifest.cjs` (new / moved / removed file, roster or edge) | `node tools/gen/gen-shell.mjs` |
+| a cross-lineage merge (shell blocks from both sides) | `node tools/gen/gen-shell.mjs` (regenerates the union shell) |
 | `sw.js` DEV rule / precache seed | `node tools/gen/gen-shell.mjs --check` + `npm run test:service-worker` |
 
 ```sh

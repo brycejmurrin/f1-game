@@ -543,6 +543,26 @@ test('repeated corner mistakes earn a next-lap approach reminder without adding 
   coach.reset(); assert.equal(coach.feedback().reminders, 0);
 });
 
+test('approach reminders find the next apex across the line without sorting the track', () => {
+  const { coach, G, c, tick, enable, announcements } = fixture(); enable();
+  G.timeTrial = G.practice = false;
+  let sorts = 0;
+  class Turns extends Array {
+    sort(compare) { sorts++; return super.sort(compare); }
+  }
+  G.track.def.turns = Turns.from({ length: 20 }, (_, i) => .1 + i * .04);
+  Object.assign(c, { s: 100, lap: 1 });
+  tick(.6, braking);
+  tick(31, { brakeDemand: 0, steerAngle: 0, axEstSm: 0 });
+  c.lap = 2; tick(.6, braking);
+  tick(9, { brakeDemand: 0, steerAngle: 0, axEstSm: 0 });
+  Object.assign(c, { lap: 3, s: 900 }); // 200 m to turn 1 at 60 m/s
+  tick(.6);
+  assert.equal(announcements.at(-1)[0], 'TURN 1 — RELEASE THE BRAKE AS YOU TURN');
+  assert.equal(coach.feedback().reminders, 1);
+  assert.equal(sorts, 0);
+});
+
 test('lap-loss feedback waits for traffic and braking to clear', () => {
   const { coach, G, c, tick, enable, announcements } = fixture(); enable();
   const at = lapDriver({ c, G, tick });

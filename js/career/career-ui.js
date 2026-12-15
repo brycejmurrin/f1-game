@@ -285,7 +285,9 @@ function create(G) {
         el("span", "cr-slot-meta", s.ended
           ? (s.ended === "retired" ? "RETIRED" : "CAREER COMPLETE") + " · read-only"
           : `${s.year} · round ${Math.min(s.round + 1, s.rounds)} of ${s.rounds}`
-          + ` · ${I18n.n(s.money)} cr`),
+          // UNLIMITED as the hub BALANCE meter says it; freeMoney is a store-wide flag (#11821 H2).
+          // Optional call: the picker also builds under slot-only Career stubs (career-backup.test).
+          + (Career.freeMoney?.() ? " · UNLIMITED" : ` · ${I18n.n(s.money)} cr`)),
         el("span", "cr-slot-meta",
           `${s.seasons}${s.seasons === 1 ? " season" : " seasons"}`
           + ` · ${s.wins}${s.wins === 1 ? " win" : " wins"}`
@@ -983,17 +985,24 @@ function create(G) {
     // Points, then countback (SeasonCal.rank) — the same order the standings
     // sheet and Career.driverStandings() show; a points-only sort broke ties by
     // insertion order and could name a different leader here.
-    const entries = Object.entries(c.season.pts).sort((a, b) => SeasonCal.rank(c.season, a[0], b[0])).slice(0, 5);
+    // The top five, plus the player's own row at its real rank when they sit
+    // lower: a P8 driver must still find themselves on the card (#11821 H1).
+    const isYouId = (driverId) => driverId.split(":")[0] === c.team && (driverId.split(":")[1] | 0) === c.seat;
+    const ranked = Object.entries(c.season.pts).sort((a, b) => SeasonCal.rank(c.season, a[0], b[0]))
+      .map((e, i) => [e[0], e[1], i + 1]);
+    const entries = ranked.slice(0, 5);
+    const mine = ranked.find((e) => isYouId(e[0]));
+    if (mine && mine[2] > 5) entries.push(mine);
     if (entries.length) {
       right.appendChild(head("CHAMPIONSHIP"));
-      entries.forEach(([driverId, pts], i) => {
+      entries.forEach(([driverId, pts, pos]) => {
         const teamId = driverId.split(":")[0];
         const dTeam = teamById(teamId);
-        const isYou = teamId === c.team && (driverId.split(":")[1] | 0) === c.seat;
+        const isYou = isYouId(driverId);
         const r = el("div", "res-row" + (isYou ? " you" : ""));
         const sw = el("span", "res-swatch");
         sw.style.background = G.cssCol(dTeam ? dTeam.color : [0.5, 0.5, 0.5]);
-        r.append(el("span", "res-pos", String(i + 1)), sw,
+        r.append(el("span", "res-pos", String(pos)), sw,
           el("span", "res-name", c.season.driverCodes[driverId] || driverId),
           el("span", "res-pts", pts + " pts"));
         right.appendChild(r);

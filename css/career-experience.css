@@ -1,4 +1,16 @@
 @layer components {
+/* Keep each empty slot beside its own recovery action while both fit.
+   Filled slots and import previews retain their full-width summaries. */
+#cr-mode-switch > .sel-chip { flex: 1 1 0; }
+.cr-slot.empty:has(> [data-cr-act="recover"]:last-child) {
+  display: flex; flex-wrap: wrap;
+}
+.cr-slot.empty > .cr-slot-main { flex: 2 1 10em; }
+.cr-slot.empty > [data-cr-act="recover"]:last-child { flex: 1 1 10em; height: auto; }
+#cr-body [data-cr-act="import"] + .cr-record { margin-top: var(--gap); }
+#cr-inner[data-picker-mode] #cr-career-file > button { min-height: max(var(--tap), var(--tap-paint)); }
+#cr-inner[data-picker-mode] #cr-foot #cr-back { min-height: max(44px, var(--tap-paint)); }
+
 /* Career and results share restrained team-colour storytelling. Text is always
    present; motion reveals the card, never delays access to the result. */
 [data-career-part="nav"] {

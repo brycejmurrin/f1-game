@@ -213,11 +213,17 @@ const SettingsSearch = (function () {
     box.append(label, note, list); host.insertBefore(box, host.firstChild);
     // held: the query whose result feedback the note shows; a re-paint (a lazy
     // owner registering after the click) keeps it until the query changes.
-    let last = null, fromSearch = false, destinationNote = null, held = null;
+    let last = null, fromSearch = false, destinationNote = null, held = null, caption = "";
     const speak = t => { if (typeof LiveRegion !== "undefined") LiveRegion.say(t, "hud"); };
     const say = t => { held = input.value; note.textContent = t; speak(t); };
-    const clearFeedback = () => { held = null; if (destinationNote) destinationNote.remove(); destinationNote = null; };
-    if (o.onLeave) o.onLeave(clearFeedback);
+    const clearFeedback = () => {
+      // A destination can change the dependency that blocked a result.
+      if (held !== null) note.textContent = caption;
+      held = null;
+      destinationNote?.remove();
+      destinationNote = null;
+    };
+    o.onLeave?.(clearFeedback);
     function unavailable(row) {
       clearFeedback();
       const message = row.label + " is unavailable in the current session or on this device. BACK returns to your search.";
@@ -252,12 +258,12 @@ const SettingsSearch = (function () {
       const label = row.label + " · " + (route ? route.title : row.page.replace(/-/g, " ").toUpperCase());
       if (slot.button.textContent !== label) slot.button.textContent = label;
       slot.button.onclick = () => {
+        const request = ++searchRequest;
         clearFeedback();
         if (route?.scope === "session" && !window.UiLayers?.inRace()) {
           say("Pause during a session to open " + row.label + ".");
           return;
         }
-        const request = ++searchRequest;
         const isCurrent = () => request === searchRequest;
         const arrived = () => {
           if (!isCurrent()) return false;
@@ -276,7 +282,7 @@ const SettingsSearch = (function () {
     }
     function paint() {
       const matches = find(input.value);
-      const caption = input.value.trim() ? matches.length + " matching settings" : "Search names or everyday terms. Your settings stay as they are.";
+      caption = input.value.trim() ? matches.length + " matching settings" : "Search names or everyday terms. Your settings stay as they are.";
       if (held !== input.value) { held = null; if (note.textContent !== caption) note.textContent = caption; }
       // Reuse row nodes (no per-keystroke realloc).
       const keep = [];
@@ -295,7 +301,8 @@ const SettingsSearch = (function () {
     }
     let loadingGraphics = false;
     input.oninput = () => {
-      if (input.value === "") searchRequest++;
+      // A new query supersedes any result still waiting for its settings bundle.
+      searchRequest++;
       paint();
       if (!input.value.trim()) return;
       if (typeof DesktopGraphics !== "undefined") { DesktopGraphics.indexSearch(); return; }
@@ -315,7 +322,7 @@ const SettingsSearch = (function () {
         const button = [...list.querySelectorAll("button")].find((b) => b.dataset.settingResult === last);
         const target = button || input;
         target.focus({ preventScroll: true });
-        if (target.scrollIntoView) target.scrollIntoView({ block: "nearest" });
+        target.scrollIntoView?.({ block: "nearest" });
         return document.activeElement === target;
       },
       cancel() { searchRequest++; fromSearch = false; clearFeedback(); },

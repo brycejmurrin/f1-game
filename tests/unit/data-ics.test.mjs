@@ -173,3 +173,21 @@ test("#10221 two rounds at one circuit in a season get distinct UIDs", () => {
   // A single race at its circuit keeps the plain UID (already-imported calendars still update).
   assert.deepEqual(props(I.build([a], { now: NOW, season: [a, b] }), "UID"), ["UID:2020-c-red_bull_ring-r@apex26"]);
 });
+
+test("#11947 C1 a race dated 2026-13-01 is omitted instead of throwing RangeError", () => {
+  const bad = { round: 3, name: "Bad", date: "2026-13-01" };
+  const timed = { round: 4, name: "BadTimed", date: "2026-13-01", time: "13:00:00Z" };
+  const rolled = { round: 5, name: "Rolled", date: "2026-02-30" };
+  let out;
+  assert.doesNotThrow(() => { out = unfold(I.build([bad, timed, rolled, DATE_ONLY], { now: NOW })); });
+  assert.deepEqual(props(out, "SUMMARY"), ["SUMMARY:Abu Dhabi Grand Prix · Race (time TBC)"],
+    "the bad-dated rows emit no VEVENT; the good row still does");
+  assert.equal(props(out, "BEGIN").filter((l) => l === "BEGIN:VEVENT").length, 1);
+});
+
+test("#11947 C1 an out-of-range `now` falls back to the clock, never DTSTAMP:null", () => {
+  const out = unfold(I.build([DATE_ONLY], { now: 9e15 }));
+  const [stamp] = props(out, "DTSTAMP");
+  assert.notEqual(stamp, "DTSTAMP:null");
+  assert.equal(stamp.length, "DTSTAMP:".length + "20261027T120000Z".length, "a real UTC stamp");
+});

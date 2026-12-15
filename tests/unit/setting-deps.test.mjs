@@ -438,3 +438,32 @@ test("a control built since the last refresh inside an open screen still refresh
   h.dom.dispatch(fresh, { type: "click", bubbles: true });
   assert.equal(timers.length, 1, "a lazy panel's first tap is not gated");
 });
+
+test("the [disabled] observer watches host screens, never documentElement, and still refreshes off-#pmsettings rules (#11854 U2)", () => {
+  const timers = [], observers = [];
+  const h = boot({
+    setTimeout: (fn) => { timers.push(fn); return timers.length; },
+    MutationObserver: class { constructor(fn) { this.fn = fn; this.on = []; observers.push(this); } observe(el, opts) { this.on.push({ el, opts }); } },
+  });
+  const targets = () => observers.flatMap((o) => o.on.map((x) => x.el));
+  assert.ok(observers.length >= 1, "an observer exists");
+  for (const el of targets()) assert.notEqual(el, h.d.documentElement, "no observe() on documentElement");
+  // A dep rule whose target lives on a screen that is not #pmsettings, mounted after init.
+  const rule = h.Deps.RULES.find((r) => r.parent && !r.values && !r.except && !r.when && r.ids.length);
+  assert.ok(rule, "a parent-driven rule exists");
+  const screen = h.el("div", "pmother"); screen.classList.add("screen");
+  for (const id of rule.ids) for (const n of buildTarget(h, id)) screen.appendChild(n.closest?.("label, .set-row, details") || n);
+  const parent = [].concat(rule.parent)[0];
+  setParent(h, { id: parent, want: "on", off: "off" }, true);
+  h.Deps.refresh();
+  const disabledObs = observers[0];
+  assert.ok(disabledObs.on.some((x) => x.el === screen && x.opts.subtree), "a host screen mounted after init is observed on refresh");
+  for (const el of targets()) assert.notEqual(el, h.d.documentElement, "still no documentElement after refresh");
+  // The source toggles disabled: the record on the observed screen schedules a refresh.
+  const src = h.d.getElementById(parent + "-sel") || h.d.getElementById(parent);
+  screen.appendChild(src.closest?.(".set-row") || src);
+  src.setAttribute("disabled", "");
+  timers.length = 0;
+  disabledObs.fn([{ target: src, attributeName: "disabled" }]);
+  assert.equal(timers.length, 1, "a disabled toggle on a non-#pmsettings screen refreshes");
+});

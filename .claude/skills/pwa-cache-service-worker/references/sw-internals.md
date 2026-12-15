@@ -71,4 +71,4 @@ announced on results; hidden at the lights and in a race), and `apply()` reloads
 creates a generation newer than the worker's own `?v=` build (`runtimeCache()` in `sw.js`). Stale installed app = compare the PHONE's booted build with the live `version.json`
 (diagnose: workflow.md), never the live meta with the live json.
 The deploy stamps the build (`2000 + commit count`, `pages.yml`) into `version.json` and the meta; the
-committed numbers are not what is live. Live check: `bash tools/ci/pages-live-sha.sh <url>` / **deploy-research**.
+committed numbers are not what is live. Live check: `bash tools/ci/pages-live-sha.sh <url>` / the **deploy-research** agent (`.claude/agents/deploy-research.md`).

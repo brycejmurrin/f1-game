@@ -1,0 +1,12 @@
+---
+name: f1-audio-debug
+description: "Use when Apex 26 music, engine pitch or SFX fail."
+---
+
+# Audio debug
+
+Read `.claude/skills/audio-debug/SKILL.md` and [host rules](../f1-dev-tools/references/host.md). Verify `apex_status` and revision before hosted work. Use one browser owner.
+
+Record platform, first user gesture, AudioContext state and the title screen master switch. Isolate SFX and music independently with the other bus muted. Check sample loads in assets/sfx/ and synth fallback in js/audio/engine.js.
+
+Compare cold launch, post-tap and resume. For pitch compare identical RPM and gear. Report bus state, failed requests and whether anyone actually heard output. A running audio context cannot establish audible playback.

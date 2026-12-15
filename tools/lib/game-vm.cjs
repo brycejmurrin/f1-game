@@ -569,7 +569,10 @@ function buildSandbox(opts) {
   // Each game VM has isolated storage and its own origin lock manager. Model
   // async acquisition and lifetime ownership; browser cross-tab tests use real locks.
   const vmLocks = new Set();
-  const sandbox = {
+  // Opt in for long simulations. Native globals avoid V8's interceptor on every
+  // module lookup, but top-level var bindings then prevent post-boot redefinition.
+  const native = opts.nativeGlobal === true && vm.constants?.DONT_CONTEXTIFY !== undefined;
+  const sandbox = Object.assign(native ? vm.createContext(vm.constants.DONT_CONTEXTIFY) : {}, {
     console: con,
     performance,
     setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout,
@@ -617,7 +620,7 @@ function buildSandbox(opts) {
     CSS: { supports: () => false, escape: (s) => String(s) },
     localStorage: makeStorage(), sessionStorage: makeStorage(),
     __TEST_MODE: true,
-  };
+  });
   const winLs = makeListeners();
   sandbox.addEventListener = (t, fn) => winLs.add(t, fn);
   sandbox.removeEventListener = (t, fn) => winLs.remove(t, fn);
@@ -627,7 +630,7 @@ function buildSandbox(opts) {
 
   const mutations = makeMutationHub(record);
   Object.defineProperty(sandbox, "__vmMutations", { value: mutations, enumerable: false });
-  const ctx = vm.createContext(sandbox);
+  const ctx = native ? sandbox : vm.createContext(sandbox);
 
   // Built-in reads through a contextified global go through V8's interceptor:
   // `Math.abs` x1e7 measured 107-130 ns a read here against ~1 ns in the main
@@ -857,6 +860,8 @@ async function settle(pred, maxTurns) {
  *           takeovers run headless (see runRapierScript) — OPT-IN
  *   seat    "pin" (default: McLaren, empty parts sheet) | "shipped" (no garage
  *           seed — the GarageDefaults car a fresh browser boots)
+ *   nativeGlobal true uses the realm global on Node 22.8+ for simulation tools.
+ *           Leave off for tests that redefine module properties after boot.
  *   intrinsics false skips the script-scope aliases of Math, Number, … (on by
  *           default; they make built-in reads main-context fast, #5056)
  *   allowScriptErrors  true keeps a lazily injected script's load error in

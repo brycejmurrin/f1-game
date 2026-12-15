@@ -2,7 +2,7 @@
 // shapes `pulls/<n>`, `issues/<n>/events`, `actions/runs?head_sha=` and `actions/runs/<id>/jobs` return).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { watchFileNumbers, ciWord, row, main } from "../../tools/ci/sentinel-reconcile.mjs";
+import { watchFileNumbers, ciWord, row, main, recentStamp, stampPath } from "../../tools/ci/sentinel-reconcile.mjs";
 import { DEPLOY, REPO } from "../../tools/ci/ci-watch.mjs";
 
 const sha = (p) => p.padEnd(40, "0");
@@ -28,10 +28,11 @@ const FIXTURES = {
   "pulls/10200": pull(10200, MERGED, { state: "closed", merged_at: "2026-12-10T20:02:03Z", merge_commit_sha: sha("deadbeef") }),
 };
 const recorder = (map) => { const calls = []; const request = (p) => { calls.push(p); return p in map ? { json: map[p] } : { error: "HTTP 404" }; }; return { calls, request }; };
-const run = async (argv, map = FIXTURES, readFile) => {
-  const out = [], rec = recorder(map);
-  const code = await main(argv, { log: (l) => out.push(l), request: rec.request, ...(readFile ? { readFile } : {}) });
-  return { code, out, calls: rec.calls };
+const run = async (argv, map = FIXTURES, readFile, o = {}) => {
+  const out = [], rec = recorder(map), writes = [];
+  const code = await main(argv, { log: (l) => out.push(l), request: rec.request, ...(readFile ? { readFile } : {}),
+    writeFile: (f, t) => writes.push([f, t]), ...o });
+  return { code, out, calls: rec.calls, writes };
 };
 
 test("watchFileNumbers reads #n and bare numbers, keeps order, drops repeats and `# ` comments", () => {
@@ -84,4 +85,46 @@ test("main: an unreadable PR keeps its line and exits 3; usage errors exit 2", a
   assert.equal((await run([])).code, 2);
   assert.equal((await run(["claude/x"])).code, 2);
   assert.equal((await run(["--watch-file", "nope"], FIXTURES, () => { throw Object.assign(new Error("x"), { code: "ENOENT" }); })).code, 2);
+});
+
+// The 20-min reconcile floor (skill fleet references/sentinel.md §Reconcile 1): a --watch-file run stamps
+// scratch/sentinel/last-reconcile; inside 20 min it skips with no GET; --force (WATCH/UNWATCH, safety net) reads anyway.
+const T0 = Date.parse("2026-12-14T18:00:00Z");
+const files = (stamp) => (f) => {
+  if (f === "scratch/sentinel/watch.txt") return "#10200 c0ffee00\n";
+  if (f === "scratch/sentinel/last-reconcile" && stamp != null) return stamp;
+  throw Object.assign(new Error("x"), { code: "ENOENT" });
+};
+
+test("stampPath sits beside the watch file; recentStamp reads only a stamp under 20 min old", () => {
+  assert.equal(stampPath("scratch/sentinel/watch.txt"), "scratch/sentinel/last-reconcile");
+  assert.equal(recentStamp("2026-12-14T17:45:00.000Z\n", T0), "2026-12-14T17:45:00.000Z");
+  assert.equal(recentStamp("2026-12-14T17:40:00.000Z", T0), null);
+  assert.equal(recentStamp("2026-12-14T18:05:00.000Z", T0), null);
+  assert.equal(recentStamp("", T0), null);
+});
+
+test("--watch-file with no stamp reads and writes the stamp", async () => {
+  const r = await run(["--watch-file", "scratch/sentinel/watch.txt"], FIXTURES, files(null), { now: () => T0 });
+  assert.equal(r.code, 0, r.out.join("\n"));
+  assert.deepEqual(r.out, ["PR #10200 head=c0ffee00 merged labels=land,lane:claude ci=- merged=2026-12-10T20:02:03Z"]);
+  assert.deepEqual(r.writes, [["scratch/sentinel/last-reconcile", "2026-12-14T18:00:00.000Z\n"]]);
+});
+
+test("--watch-file inside 20 min of the stamp skips with no GET; --force reads and re-stamps", async () => {
+  const skip = await run(["--watch-file", "scratch/sentinel/watch.txt"], FIXTURES, files("2026-12-14T17:50:00.000Z\n"), { now: () => T0 });
+  assert.equal(skip.code, 0);
+  assert.deepEqual(skip.out, ["skip: last 2026-12-14T17:50:00.000Z (under 20 min; --force on a WATCH/UNWATCH or the safety-net wake)"]);
+  assert.deepEqual([skip.calls, skip.writes], [[], []]);
+  const forced = await run(["--watch-file", "scratch/sentinel/watch.txt", "--force"], FIXTURES, files("2026-12-14T17:50:00.000Z\n"), { now: () => T0 });
+  assert.equal(forced.code, 0);
+  assert.deepEqual(forced.calls, ["pulls/10200"]);
+  assert.deepEqual(forced.writes, [["scratch/sentinel/last-reconcile", "2026-12-14T18:00:00.000Z\n"]]);
+  const json = await run(["--watch-file", "scratch/sentinel/watch.txt", "--json"], FIXTURES, files("2026-12-14T17:50:00.000Z"), { now: () => T0 });
+  assert.deepEqual(JSON.parse(json.out.join("\n")), { skip: "2026-12-14T17:50:00.000Z", rows: [], errors: [] });
+});
+
+test("PR numbers alone (an event read, HOW 2) neither stamp nor skip", async () => {
+  const r = await run(["10200"], FIXTURES, files("2026-12-14T17:50:00.000Z"), { now: () => T0 });
+  assert.deepEqual([r.code, r.calls, r.writes], [0, ["pulls/10200"], []]);
 });

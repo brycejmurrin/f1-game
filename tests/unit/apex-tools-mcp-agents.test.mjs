@@ -1213,6 +1213,17 @@ test("Cursor recovers scoped conversation text when an unpinned run stream expir
   const evidenceOnly = await readHarnessSessions({ ...args, runId: "run-5", view: "evidence" }, context);
   assert.deepEqual(evidenceOnly.next, { ...args, transcriptScope: "conversation", view: "evidence" });
   assert.deepEqual((await readHarnessSessions(evidenceOnly.next, context)).items, []);
+
+  const prefix = "fixture text ".repeat(160);
+  conversation[1].text = prefix + "no reference";
+  const scanContext = { ...context, scanForIssue: true };
+  const firstScan = await readHarnessSessions(expired.next, scanContext);
+  const continuation = { ...expired.next, cursor: firstScan.nextCursor };
+  const unchangedScan = await readHarnessSessions(continuation, scanContext);
+  assert.equal(unchangedScan.items[0].text, conversation[1].text);
+  conversation[1].text = prefix + "https://github.com/brycejmurrin/f1-game/issues/8679";
+  const changedScan = await readHarnessSessions(continuation, scanContext);
+  assert.equal(changedScan.error, "stale_cursor", "reject edits beyond the inline preview");
 });
 
 test("Cursor verifies summary-only list rows and separates active agents from exact run status", async (t) => {

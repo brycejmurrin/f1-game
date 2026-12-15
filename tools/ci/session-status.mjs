@@ -57,6 +57,25 @@ export function parseVerdict(text) {
       bgExit = null; // An appended re-run's summary supersedes earlier trailers.
       continue;
     }
+    // tooling-fast's closing line (`= tooling-fast passed|failed (N files, M failed)`) also covers gen:check and the
+    // other non-test steps: a failed one overrides an earlier `= run passed`; a passed one keeps the `= run` detail.
+    const tf = line.match(/^= tooling-fast (passed|failed)\b(.*)$/);
+    if (tf) {
+      const own = `${tf[1]}${tf[2].trim() ? " " + tf[2].trim() : ""}`;
+      const runPassed = !!last && /^passed\b/.test(last);
+      if (tf[1] === "failed") last = runPassed ? `${own}; last summary: ${last}` : own;
+      else if (!runPassed) last = own;
+      bgExit = null;
+      continue;
+    }
+    // preflip-probe's one line: `= preflip passed|failed|timeout|conflict|unknown - …` (preflipLine).
+    const pf = line.match(/^= preflip (passed|failed|timeout|conflict|unknown)\b\s*-?\s*(.*)$/);
+    if (pf) {
+      const word = pf[1] === "passed" ? "passed" : pf[1] === "timeout" ? "timedout" : "failed";
+      last = `${word} (preflip${pf[1] === word ? "" : " " + pf[1]}${pf[2].trim() ? ": " + pf[2].trim() : ""})`;
+      bgExit = null;
+      continue;
+    }
     const b = line.match(/^= bg exit (\d+)\s*$/);
     if (b) bgExit = b[1];
   }

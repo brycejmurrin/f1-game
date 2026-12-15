@@ -1,6 +1,6 @@
 ---
 name: garage-parts-livery
-description: "Use when editing the GARAGE parts catalog, liveries, paint, number and sponsor legibility, factory presets, ersProfile/aeroLoad, career owned-part UI, or car meshes. Not livery screenshots → playwright-probe; handling → tune-physics."
+description: "Use when editing GARAGE parts catalog, liveries, paint, number/sponsor legibility, factory presets, ersProfile/aeroLoad, owned-part UI, car meshes, garage-angles shots. Not for: car studio → playwright-probe; handling → tune-physics."
 ---
 
 # Garage — parts, livery, and car mesh
@@ -8,31 +8,22 @@ description: "Use when editing the GARAGE parts catalog, liveries, paint, number
 The GARAGE (`#carsetup`, `js/garage/setup-sheet.js`) is who you are, what you
 drive (the `Parts.CATALOG` categories under the `Parts.BUDGET` cap), and how it looks. Catalog: `js/car/parts.js`.
 Paint: `js/car/liveries.js` + `js/car/liverytex.js`. Geometry: `js/car/car3d.js`.
+Deep reference: `../../../docs/CAREER.md`. Live ERS values: `physState()` ([agent-view state hooks](../agent-view/references/state.md)).
 
-## Where things live
+## Who owns which shot
 
-Garage sheet, bay scene, camera, arrival, prebuild, car mesh/geometry, finishes, livery design and setup helpers (path → contract table) →
-[references/where-things-live.md](references/where-things-live.md). Entry points: `js/garage/setup-sheet.js`, `js/car/car3d.js`, `js/car/liveries.js`.
-
-Garage CSS or layout → **css-play** (one element) or **survey-ui-matrix** (every screen). Race-track rendering defects → **renderer-debug**.
-
-Field catalog — `Parts.CATALOG` order, SIGNATURE / `FACTORY_PRESETS`, `ersProfile` /
-`aeroLoad`, `Car3D.FINISH_SURFACE`, fin/spine/cover/draft lockstep, paint-sheet rules
-→ [references/livery-fields.md](references/livery-fields.md).
+This skill owns the GARAGE shots: `node tools/shot/garage-angles.mjs` (batch, `--serve --watch`, `--pair`), its BEFORE pack,
+`spine-station.mjs` and `audit-parts.mjs`. Studio and car-only stills (`render-car.mjs`, `carshot.mjs`,
+`carview.html`, `node tools/shot/shot.mjs`) belong to [playwright-probe car studio](../playwright-probe/references/car-studio.md).
 
 ## When NOT to Use
 
-- Pure driving feel → **tune-physics**.
-- Career economy with no parts edit → **career-mode**.
-- Isolated car shots → [playwright-probe car studio](../playwright-probe/references/car-studio.md); batch
-  garage shot contract → [`references/shot-cli.md`](references/shot-cli.md).
+- Pure driving feel → **tune-physics**. Career economy with no parts edit → **career-mode**.
+- Garage CSS or layout → **css-play** (one element) or **survey-ui-matrix** (every screen). Race-track rendering → **renderer-debug**.
 - Cache bump → `node tools/gen/gen-shell.mjs --check` ([shell/cache](../check-changes/references/bump.md)).
-- A live, driven-by-hand look at the Garage/LIVERY screen (as opposed to a
-  batch `garage-angles.mjs` run) → **mcp-probe** against the local server,
-  clicking category tabs / livery swatches directly.
-  Recipe: [`chrome.md`](../mcp-probe/references/chrome.md); click-timeout and
-  soft-present-wait gotchas for that screen:
-  [`traps-chrome.md`](../mcp-probe/references/traps-chrome.md).
+- A live, by-hand look at the Garage/LIVERY screen (not a batch `node tools/shot/garage-angles.mjs` run) → **mcp-probe** against
+  the local server: [`chrome.md`](../mcp-probe/references/chrome.md), and the click-timeout and soft-present-wait
+  gotchas in [`traps-chrome.md`](../mcp-probe/references/traps-chrome.md).
 
 ## Quick Reference
 
@@ -48,23 +39,19 @@ Field catalog — `Parts.CATALOG` order, SIGNATURE / `FACTORY_PRESETS`, `ersProf
 | `--refl` | Studio dial — **not** in-game chrome finish |
 
 ```sh
-npm run test:garage-unit                   # node gate for a part/wing/livery edit (no browser)
-node tools/ci/pick-tests.mjs              # which groups prove it (car; modes for research locks / ownership UI)
-# the PR's own CI runs the browser shard (never locally); a whole `car` group is Bryce's opt-in
-node tools/car/audit-parts.mjs             # browser-gated (needs :3456) [--cats=engine,aero]
-node tools/car/spine-station.mjs --team=redbull [--logo=wrap] [--png=artifacts/spine]
-node tools/car/render-car.mjs --team=mclaren --preset=wing --aero=extreme
-node tools/shot/shot.mjs bahrain 0.06 orbit out.png --team audi --dist 5.5 --el 26 --az 205
+node tools/car/garage-check.mjs [--base <ref>] [--plan]  # node: THE gate (garage-unit + ladder + factory + touched crest/cover/contrast)
+node tools/car/spine-station.mjs --team=redbull [--logo=wrap] [--png=artifacts/spine]   # node: where the ink lands
+node tools/shot/garage-angles.mjs --plan --team=redbull --spineLogo=wrap                # node: the shot matrix, no Chromium
+node tools/shot/garage-angles.mjs --team=redbull --spineLogo=wrap                       # BROWSER
+node tools/car/audit-parts.mjs [--cats=engine,aero]                                     # BROWSER (needs :3456)
 ```
 
-### Cover design / number-mark legibility
+`garage-check` is ~50 s on an idle box and minutes on a busy one: run it as ONE background task logging to
+`artifacts/logs/` (AGENTS.md rule 4), never a bare foreground call. `node tools/ci/pick-tests.mjs` names the
+groups the PR runs. A BROWSER line boots Chromium: one at a time, never in a subagent (AGENTS.md rules 5, 10).
 
-A NUMBER / MARK unreadable on its paint: `node --test tests/unit/crest-marks.test.mjs` first; the fix is
-in the ink pickers of `js/car/liverytex.js` or a team's `logo3` in `js/data/teams.js`. Paint guard set,
-pickers and placement → [references/placement.md](references/placement.md) § Cover-design guards.
-
-Deep reference: **`../../../docs/CAREER.md`**. Live ERS values: `physState()` ([agent-view state hooks](../agent-view/references/state.md)).
-Every command above that boots Chromium runs one at a time, and never in a subagent (AGENTS.md rules 5 and 10): the hooks refuse it.
+A NUMBER / MARK unreadable on its paint: the fix is in the ink pickers of `js/car/liverytex.js` or a team's
+`logo3` in `js/data/teams.js`; `garage-check` runs `crest-marks` when you touch them.
 
 ## BEFORE pack — fetch, do not recapture
 
@@ -74,10 +61,9 @@ only AFTER angles → [references/before-pack.md](references/before-pack.md).
 
 ## Load on demand
 
-- Paint design loop (spine-station placement → lit garage-angles → --serve --watch → --pair → paint guards) → [references/design-loop.md](references/design-loop.md).
-- Fin/spine/cover/draft field catalog + paint-sheet lockstep → [references/livery-fields.md](references/livery-fields.md).
-- ERS ids, ownership gate, edit loop, node gates (`npm run test:garage-unit`, `parts-ladder`), where a wing part goes (a look = a `STYLES` row; a new visual field = `VISUAL_FIELD_REGISTRY` + consumer + `aero-preview-fields`), mistakes → [references/workflow.md](references/workflow.md).
-- Which surface answers a PLACEMENT question, and what each is blind to → [references/placement.md](references/placement.md).
-- Garage multi-angle shots → [references/garage-angles.md](references/garage-angles.md): axes (`--az/--el/--dist`, `--target`, `--lamp`, `--driver`),
-  STATIONS keyed to a part (`--station=spineTop`), the free camera (`--clamp=0`, `--eye/--look`, `--path`),
-  comparisons (`--pair`, overlays, `--flat`; flag detail in [references/garage-angles-axes.md](references/garage-angles-axes.md)), `--serve`/`--watch` and `apex_garage`, `--fast` (+`--sheet=1`), `--plan`, settle tuning, WebGL/`DISPLAY` setup.
+- Adding a part, a wing look (`STYLES` row) or a visual field; ERS ids, ownership gate, node gates, mistakes → [references/workflow.md](references/workflow.md).
+- Paint fields (fin/spine/cover/draft lockstep, `FINISH_SURFACE`, SIGNATURE / `FACTORY_PRESETS`) → [references/livery-fields.md](references/livery-fields.md).
+- Paint design loop (spine-station → lit garage-angles → `--serve --watch` → `--pair` → paint guards) → [references/design-loop.md](references/design-loop.md).
+- A PLACEMENT question (which surface answers it, what each is blind to) or the cover-design guards → [references/placement.md](references/placement.md).
+- Any `node tools/shot/garage-angles.mjs` run beyond the lines above → [references/garage-angles.md](references/garage-angles.md); flag detail in [garage-angles-axes.md](references/garage-angles-axes.md); run contract in [shot-cli.md](references/shot-cli.md).
+- Finding a garage file (sheet, bay, camera, arrival, prebuild, mesh) → [references/where-things-live.md](references/where-things-live.md).
