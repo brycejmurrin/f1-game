@@ -1,0 +1,1 @@
+Improved: Home lines up the twelve destinations in pairs on portrait screens, landscape tablets and narrow desktops, and in threes on wide desktops. Landscape tablets also use the full menu column so event descriptions wrap less.
