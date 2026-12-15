@@ -395,6 +395,12 @@ body[data-density="compact"] #pmsettings-inner .pm-groups .set-row > div > butto
   gap: 0; padding: 0 0 calc(var(--gap) * 0.5); border-bottom: 0;
 }
 #pmsettings-inner.sheet[data-density="compact"] #pm-settings-index > [data-settings-search] > label { font-size: 0; gap: 0; }
+/* Native autofocus runs before the first density measurement. Reserve
+   space above Controls for the label, search box, hint and category heading
+   even when compact mode will hide the label and hint a frame later. */
+#pm-open-controls {
+  scroll-margin-block-start: calc(4 * var(--tap));
+}
 /* Keep the search text at least 16 painted pixels when the settings sheet scales down. */
 #pm-settings-index [data-settings-search] input {
   font-size: max(var(--fs-3), calc(16px / var(--sheet-scale, var(--ui-scale, 1))));
