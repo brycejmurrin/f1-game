@@ -162,7 +162,7 @@ const HudArrange = (() => {
     let revealed = [];     // [{ el, hidden, text:[{el, text}] }] pieces we unhid with sample content
     let move, bar = null, nameEl = null, hintEl = null, scope, picker = null, visibilityRow = null, notch, switchButton;
     let focusGeneration = 0;
-    let expanded = false, coarse = false, metricPicker, metric = "s", valueField, stepPick;
+    let expanded = false, coarse = false, metricPicker, metric = "s", valueField, stepPick, typeSize, typing = false;
     const metricUnits = {width: "vw", minHeight: "vh", textSize: "%"};
     /* The metric a non-card panel reads is always Scale; the card choice itself survives a non-card round trip. */
     const activeMetric = () => HudLayout.cardSizing?.(selected) ? metric : "s";
@@ -356,7 +356,7 @@ const HudArrange = (() => {
       nameEl.id = "hud-arrange-name";
       nameEl.setAttribute("aria-label", "Selected element size");
       nameEl.setAttribute("aria-live", "off");   // <output> is an implicit live region; it is rewritten every gesture frame
-      nameEl.style.cssText = "flex:none;font-weight:800;flex-basis:64px;text-align:center;line-height:1.15;overflow-wrap:anywhere;";
+      nameEl.style.cssText = "flex:none;font-weight:800;flex-basis:64px;text-align:center;line-height:1;overflow-wrap:anywhere;";
       hintEl = document.createElement("span");
       hintEl.id = "hud-arrange-hint";
       hintEl.setAttribute("aria-live", "polite");
@@ -503,13 +503,18 @@ const HudArrange = (() => {
       stepPick.setAttribute("data-arrows", "own");
       stepPick.style.cssText = selectCss + "width:112px;";
       for (const [value, label] of ArrangeNumber.STEPS) appendOption(stepPick, value, label);
+      // The typed size sits behind TYPE (#12178): open, the three fields wrapped the Tools row onto a third line, so the
+      // toolbar covered the map on a landscape phone (852×393: 178 px tall, 8..186).
+      typeSize = mk("Type", "Type a size", () => { typing = !typing; after(); if (typing) valueField.input.focus?.(); }, "hud-arrange-type-size");
+      typeSize.setAttribute("aria-controls", "hud-arrange-value");
+      measure.appendChild(typeSize);
       for (const control of [valueField.input, valueField.unitEl, stepPick]) measure.appendChild(control);
       const recover = mk("Bring into view", "Bring into view: move the selected element on screen without changing its size", bringIntoView, "hud-arrange-recover");
       recover.setAttribute("aria-describedby", "hud-arrange-hint");
       sections.fit.panel.appendChild(recover);
-      const reset = mk("Reset panel", "Reset panel to the shipped layout", () => { if (selected && !locked(selected)) { flush(); remember(); HudLayout.resetEl(selected, context.set, context.profile, true); dropIfUnchanged(); after(); } }, "hud-arrange-reset");
+      const reset = mk("Reset", "Reset panel to the shipped layout", () => { if (selected && !locked(selected)) { flush(); remember(); HudLayout.resetEl(selected, context.set, context.profile, true); dropIfUnchanged(); after(); } }, "hud-arrange-reset");
       measure.appendChild(reset);
-      geometryButtons.push(smaller, larger, recover, reset, valueField.input);
+      geometryButtons.push(smaller, larger, recover, reset, valueField.input, typeSize);
       resetHud = mk("Reset HUD", "Reset HUD: restore this HUD profile and camera group", () => {
         flush();
         remember();
@@ -788,7 +793,9 @@ const HudArrange = (() => {
       else if (cur) reading = m === "textSize" ? "100%" : "Auto";
       nameEl.textContent = reading;
       nameEl.hidden = !cur;
-      valueField.input.hidden = valueField.unitEl.hidden = !cur;
+      valueField.input.hidden = valueField.unitEl.hidden = stepPick.hidden = !cur || !typing;
+      typeSize.hidden = !cur;
+      typeSize.setAttribute("aria-expanded", String(typing));
       valueField.paint();
       undo.disabled = !history.length;
       undo.setAttribute("aria-label", history.length ? "Undo edit in " + sideLabel(history.at(-1).side) : "Undo last HUD edit");
@@ -1057,7 +1064,7 @@ const HudArrange = (() => {
     }
     function size(dir) {
       if (!selected || locked(selected)) return;
-      if (stepPick?.value) {   // a chosen step, in the field's unit; Auto keeps the shipped steps below
+      if (typing && stepPick?.value) {   // a chosen step (only while TYPE shows it), in the field's unit; Auto keeps the shipped steps below
         const unit = valueField.unit(), from = metricValue(selected, activeMetric(), unit);
         if (Number.isFinite(from)) writeMetric(from + dir * Number(stepPick.value), unit);
         return;
@@ -1628,7 +1635,7 @@ const HudArrange = (() => {
         ensureBar();
         if (!draftOpen) {
           draftOpen = true;
-          expanded = false;
+          expanded = false; typing = false;
           toolSection = "place";
           referencePick.value = referenceAction.value = "";
           opener = entry?.opener || document.activeElement;

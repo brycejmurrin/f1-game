@@ -456,7 +456,7 @@ const _ENTRY_S = 0.35;   // seconds a lamp takes to ramp in after joining the se
 // (the pooled heap, the membership cache, the entry ramp) lives on `S`, so the
 // forward camera (_S_MAIN) and the rear-view mirror (_S_VIEW, viewLights)
 // rank the same baked lamps from their own eye without trampling each other.
-function _rankSet(S, src, count, CAP, eye, fwd, sr, sg, sb, fl, tNow, out) {
+function _rankSet(S, src, count, CAP, eye, fwd, sr, sg, sb, fl, tNow, out, limit) {
   // Distance-rank: select the nearest CAP. Reuse a pooled object array + the
   // output buffer so a dense night grid doesn't allocate fresh garbage every
   // frame (was the main source of Minor-GC jitter on Vegas/Singapore).
@@ -650,6 +650,12 @@ function _rankSet(S, src, count, CAP, eye, fwd, sr, sg, sb, fl, tNow, out) {
     const prev = _fromDense ? 1 : S.entryStamp[li] === _eFrame - 1 ? S.entryLvl[li] : 0;
     if (truncated && cullF > prev + _eStep) cullF = prev + _eStep;
     S.entryLvl[li] = cullF; S.entryStamp[li] = _eFrame;
+    // The mirror only draws a prefix. Advance every entry ramp above, and
+    // prime the hash as before (first use is double, later reads are float).
+    if (limit > 0 && i >= limit) {
+      if (fl !== _flSteadyFn) _hshOf(o);
+      continue;
+    }
     const f = fl(o);
     lum[i] = Math.max(src[o+3] * sr * f[3] * cullF, src[o+4] * sg * f[4] * cullF, src[o+5] * sb * f[5] * cullF);
     out[j++] = src[o]; out[j++] = src[o+1]; out[j++] = src[o+2];
@@ -722,7 +728,7 @@ function viewLights(frame, eye, fwd) {
   const src = _last.src, count = (src.length / 15) | 0;
   const tc = frame.tailCount | 0, ts = tc > 0 ? frame.tailStart | 0 : (L.length / 15) | 0;
   const cap = Math.max(1, Math.min(_last.cap, ts));   // the forward set's lamp count: same fill budget
-  _rankSet(_S_VIEW, src, count, cap, eye, fwd, _last.sr, _last.sg, _last.sb, _last.fl, _last.tNow, _viewBuf);
+  _rankSet(_S_VIEW, src, count, cap, eye, fwd, _last.sr, _last.sg, _last.sb, _last.fl, _last.tNow, _viewBuf, frame.mirrorLampCap);
   for (let i = ts * 15, n = (ts + tc) * 15; i < n; i++) _viewBuf.push(L[i]);
   _viewOut.lights = _viewBuf;
   _viewOut.tailCount = tc;
@@ -841,7 +847,7 @@ function setFrameLights(frame, track, cars, eye, scale, fwd, mobileTier, srcSet)
     if (frame.perChunkLights > 0) _fillAllLights(frame, src, sr, sg, sb, fl, tNow);
     return;
   }
-  _rankSet(_S_MAIN, src, count, CAP, eye, fwd, sr, sg, sb, fl, tNow, out);
+  _rankSet(_S_MAIN, src, count, CAP, eye, fwd, sr, sg, sb, fl, tNow, out, 0);
   _last.src = src; _last.cap = CAP; _last.sr = sr; _last.sg = sg; _last.sb = sb; _last.fl = fl; _last.tNow = tNow; _last.ranked = true;
   frame.lights = out;
   if (frame.perChunkLights > 0) _fillAllLights(frame, src, sr, sg, sb, fl, tNow);
