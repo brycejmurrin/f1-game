@@ -501,6 +501,7 @@ gateway). A result shape and the full hints are in the full listing
 | `apex_profile` | `perf/profile.mjs` | browser | playwright-probe |
 | `apex_capture` | `mcp/apex-workflows.mjs` | browser | survey-ui-matrix |
 | `apex_harness_control` | `mcp/apex-workflows.mjs` | tree | steward |
+| `apex_harness` | `mcp/apex-workflows.mjs` | tree | steward |
 | `apex_verify` | `mcp/apex-workflows.mjs` | tree | check-changes |
 | `apex_evidence` | `mcp/apex-workflows.mjs` | tree | check-changes |
 

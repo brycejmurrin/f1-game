@@ -3384,6 +3384,8 @@ function cutAt(text, max) {
   return (stop > max / 3 ? head.slice(0, stop + 1) : head.replace(/\s+\S*$/, "") + "…");
 }
 function compactDescription(name, d) {
+  // Before the route check: apex_harness is a listed router, and the generic cut drops its control clause.
+  if (name === "apex_harness") return "Tree — vendor sessions by op: sessions {source} reads, issue, inbox (the bus), auth (sign-in), control {provider} writes (dryRun first). apex_help {tool: \"apex_harness\"}; a provider's operations: apex_help {tool: \"apex_harness_control\"}.";
   if (Object.hasOwn(preferredWorkflow, name)) {
     const kind = d.startsWith("Browser") ? "Browser (lock first)" : "Tree";
     return `${kind} — compatibility route. Prefer ${preferredWorkflow[name]}. See apex_help.`;
@@ -3628,8 +3630,8 @@ const ROUTE_PROSE = [
   "BROWSER (apex_status first; one browser at a time; holds the lock) — apex_capture {mode}: track_frame, track_survey, capture_set, " +
     "hud_mock (fastest), hud_frame, hud_survey, menu_frame, durable_frame (job); menus apex_ui_fit, apex_ui_inspect; live __apex apex_eval, apex_agent, apex_track; " +
     "apex_garage; frame budget apex_profile; debug Chromium apex_debug_chrome. Minutes-long: apex_job_start, then apex_job_status {wait}; stop: apex_job_cancel.",
-  "VENDOR — apex_harness_sessions {source} reads (small limit; view:messages or view:evidence); apex_harness_issue reads an issue, apex_harness_inbox the bus; " +
-    "apex_harness_auth signs in. apex_harness_control {provider} writes, dryRun first: cursor-cloud writes only for this checkout's GitHub origin: no delete, " +
+  "VENDOR — apex_harness {op}: sessions {source} reads (small limit; view:messages or view:evidence); issue reads an issue, inbox the bus; " +
+    "auth signs in; control {provider} writes, dryRun first: cursor-cloud writes only for this checkout's GitHub origin: no delete, " +
     "no account-wide cancel; grok-cloud in the configured environment; claude-code F1 sessions (dedicated profile). The cursor-api source stays read-only, " +
     "as does claude-cli. GitHub (PR body, labels, comments) is the bus.",
   "Resources: apex://start-here (this map), apex://debug-hooks (__apex reference by section). Never github.io. chrome_* is chrome-devtools. HTTP 127.0.0.1:3713 only.",
