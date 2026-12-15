@@ -61,6 +61,24 @@ export function rankFunctions(src) {
   }).sort((a, b) => a.crossings - b.crossings || b.lines - a.lines || a.line - b.line);
 }
 
+/** Source → Map name → `let|const|var|function|class|param` for every module-scope (then program-scope) name; a name
+ *  not declared in the file is absent (the caller prints it as `global`). Why (skill audit 2026-12-14, slim-bloat):
+ *  extract-module's analyse pass listed free names untagged, so which were `let`s (the `G` accessors a carve costs)
+ *  meant grepping the file by hand. Throws on a parse error. Pure. */
+export function declKinds(src) {
+  const { scope, sm } = moduleScope(src);
+  const kinds = new Map();
+  for (const s of [scope, sm.globalScope]) {
+    for (const v of s.variables) {
+      const d = v.defs[0];
+      if (!d || kinds.has(v.name)) continue;
+      kinds.set(v.name, d.type === "Variable" ? d.parent.kind : d.type === "FunctionName" ? "function"
+        : d.type === "ClassName" ? "class" : d.type === "Parameter" ? "param" : d.type.toLowerCase());
+    }
+  }
+  return kinds;
+}
+
 /** Compact rows: `name×crossings  L<start>-<end> (<lines> lines) out=<n> in=<n>`. Pure. */
 export function rankLines(rows, { top = 40 } = {}) {
   return rows.slice(0, top).map((r) => `${r.name}×${r.crossings}  L${r.line}-${r.endLine} (${r.lines} lines) out=${r.out} in=${r.in}`);

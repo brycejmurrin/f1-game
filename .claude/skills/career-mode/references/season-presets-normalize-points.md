@@ -10,8 +10,9 @@ Symbols are in `js/career/season-cal.js` unless named; locate them with apex-lsp
 entry of `PRESETS`). Every other preset is a calendar only (`CLASSICS` = `t.classic`).
 
 `gpName()` (`REAL_2026_GP`) renames Sepang to "Bahrain GP" and Catalunya to "Barcelona-Catalunya GP"
-only under `fmtActive()` AND an unedited calendar (exact ids, in order) — one reorder drops the names,
-by design.
+in a season (`rulesConfig()` ids), a career (its stamped list) or with an explicit `calIds`, and only when
+those ids are exactly `REAL_2026` in order (`js/career/season-cal.js` `gpName`) — one reorder drops the
+names, by design.
 
 Tests: `2026 REAL: every round is a shipped circuit…` and `presets slice the championship…` in
 `season-cal.test.mjs`; `badges.test.mjs` and `real-race-script.test.mjs` also read `REAL_2026`. A new

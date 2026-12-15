@@ -5,7 +5,7 @@ import { DIAGNOSTIC_JOB_FIELDS, DIAGNOSTIC_JOB_KINDS, diagnosticPlan, diagnostic
 export { DIAGNOSTIC_JOB_FIELDS, DIAGNOSTIC_JOB_KINDS };
 export const DIAGNOSTICS_TOOL = {
   name: 'apex_diagnostics',
-  description: 'Retired wrap (2026-11-03): its typed properties still feed apex_job_start kinds memory_census | gpu_memory_census | renderer_probe | vm_lifecycle; capabilities and saved-report queries are `node tools/perf/diagnostics.mjs`. Memory growth alone is not a leak; GPU census estimates requested WebGL2 allocations, not residency or hardware timings. CPU spans/copy costs use apex_profile and `node tools/perf/query.mjs`; source debugging uses debugger_* on the parent-owned page. Skill: renderer-debug / mcp-probe.',
+  description: 'Retired wrap (2026-11-03): its typed properties still feed apex_job_start kinds memory_census | gpu_memory_census | renderer_probe | vm_lifecycle; the run summary is what `apex_job_status {wait}` returns (`node tools/perf/diagnostics.mjs <kind> <json>` only starts a new run; it has no saved-report query). Memory growth alone is not a leak; GPU census estimates requested WebGL2 allocations, not residency or hardware timings. CPU spans/copy costs use apex_profile and `node tools/perf/query.mjs`; source debugging uses debugger_* on the parent-owned page. Skill: renderer-debug / mcp-probe.',
   inputSchema: { type: 'object', additionalProperties: false, properties: {
     op: { type: 'string', enum: ['capabilities', 'run', 'query'] },
     kind: { type: 'string', enum: DIAGNOSTIC_JOB_KINDS },

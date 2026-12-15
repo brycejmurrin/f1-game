@@ -18,7 +18,7 @@ Load this when the engine is silent, pitch is flat, or a mute toggle did the
 | Engine (sample core) | `assets/sfx/f1_engine.mp3` looped and pitched via `playbackRate` (`f1_rev.mp3` was never loaded and was deleted 2026-11-10) |
 | Engine (synth fallback) | Three detuned oscillators (saw×2 + square) through a speed-tracking lowpass until samples decode |
 | Pitch curve | `baseRate()` in `engine.js` (`RATE_IDLE`/`RATE_SPAN` scaled by the tune's `idle`/`revRange`, rev bent by `curve`), then × boost pitch, `rateTrim`, `pitch` and `revFlare` |
-| Pitch, per gear | Sample core: no gear term, one rev = one note in every gear (the synth fallback follows rev alone too: `SYNTH_IDLE_HZ` + rev × `SYNTH_SPAN_HZ`, `js/audio/engine.js`). `rev` = `rpmFor(gear, speed)` normalised, 1 at the top of each gear; `GameAudio.rate()` reads it |
+| Pitch, per gear | Sample core: no gear term, one rev = one note in every gear (the synth fallback follows rev alone too: `synthHz` in `js/audio/engine.js`, 95 Hz idle + rev × 700 Hz, × the tune's `idle`/`revRange`). `rev` = `rpmFor(gear, speed)` normalised, 1 at the top of each gear; `GameAudio.rate()` reads it |
 | Gravel | Sine at the crank rate into `engGain.gain`; depth falls with rev, × GRAVEL trim; `probe.gravelDepth()` / `probe.gravelHz()` |
 | Rev limiter | Square LFO into `engGain.gain` near the rev ceiling, and into the core's detune for the pitch sag; DEPTH / RATE / PITCH SAG trims; `probe.limiterDepth()` / `probe.limiterHz()` / `probe.limiterCents()` |
 | Limiter, top gear | The cut is a short burst fading to a steady note (`probe.limiterHeld()` is the clock) — a car pinned at top speed has no gear to shift into. Below top gear it never fades |
@@ -31,7 +31,7 @@ Load this when the engine is silent, pitch is flat, or a mute toggle did the
 | Collision thud | White-noise burst scaled to impact `dv` |
 | Rivals / space | Panned, Doppler-shifted voice pool / generated-IR convolver per venue (desktop only) |
 | Team radio FX | `radioSting(channel, seconds)`: click, band-limited hiss bed, squelch tail. Fired by `showAnnounce` (race/count only); `coach` is silent by design |
-| Team radio level | `setRadioFx` / `radioFxLevel()`, store `apex26.radioFx`. NOT a filter on the voice — speechSynthesis has no node in this graph and no browser exposes its output |
+| Team radio level | `setRadioFx` / `radioFxLevel()`, store key `"radioFx"` (`panel.js`). NOT a filter on the voice — speechSynthesis has no node in this graph and no browser exposes its output |
 | Music | `startMusic()` / `stopMusic()` over `assets/music/`. Desktop decodes to PCM (small decode cache); a phone STREAMS one `<audio>` into `musicGain` (`streamMusic()`, `soundtrack.js`) |
 | Music streaming A/B | `localStorage apex26.musicStream` `"1"`/`"0"` forces the path; `sw.js` leaves `Range` music requests to the network (Safari needs 206) |
 
@@ -70,15 +70,16 @@ revRange, curve, pitch })` (ranges: `__apex.audio().range`) covers a wide spread
 
 ## Diagnosing silence or flat pitch
 
+0. `GameAudio._stub` FIRST: `true` means the lazy audio bundle (`LAZY_AUDIO`)
+   has not landed and every call hits `js/audio/stub.js`, which has no
+   `enabled()` or `debug()` (steps 1-2 throw `TypeError`); go to step 3.
 1. `GameAudio.enabled()` — if `false`, `setEnabled(true)`. If only the engine
    is missing while music plays, `setSfxEnabled(true)`.
 2. `GameAudio.debug().samplesReady` — if `false`, MP3s have not decoded
    (network/CORS, or CC0 files absent); synth fallback should be active.
    `usingSamples` says which core is running.
-3. Suspended AudioContext (silent on iPhone / first tap). First read
-   `GameAudio._stub`: `true` means the lazy audio bundle (`LAZY_AUDIO`) has
-   not landed and every call hits `js/audio/stub.js` (which has no `enabled()`).
-   The unlock is `audioGestureUnlock` in `js/core/lazy-bundles.js`: capture
+3. Suspended AudioContext (silent on iPhone after the first tap; a stub from
+   step 0 lands here too). The unlock is `audioGestureUnlock` in `js/core/lazy-bundles.js`: capture
    listeners on `AUDIO_GESTURES` (the activation-triggering events; read the
    array — `pointerdown` for touch and `touchstart` are not activation events).
    Each trusted gesture kicks `ensureAudio()` and, once the real bundle is in
@@ -94,7 +95,8 @@ revRange, curve, pitch })` (ranges: `__apex.audio().range`) covers a wide spread
    `navigator.userActivation.hasBeenActive` (phone profile, 852×393 touch).
    Script-dispatched events are untrusted and never unlock. Handlers doubled
    after a failed bundle load point at the bundle's `onAudioReady` path, not at
-   `engine.js`.
+   `engine.js`. Node check after an unlock or stub edit:
+   `node --test tests/unit/activation-gesture-table.test.mjs tests/unit/audio-stub-parity.test.mjs tests/unit/audio-ctx-lifecycle.test.mjs tests/unit/audio-session-interrupt.test.mjs tests/unit/audio-rebuild-contract.test.mjs`.
 4. Chrome DevTools → **Web Audio** — confirm oscillators / buffer sources
    reach the destination.
 5. `__apex.timing().raceT` should be increasing. A frozen sim means
@@ -115,13 +117,16 @@ Search `GameAudio.shift` in `js/game.js`: manual-gear branches and the auto
 `naturalGear(speed)` comparison against `c.gear`. Each needs
 `soundOn && c.local` (+ `state === "race"` on the auto path), so a VS FRIEND
 rival's shift is deliberately mute. In `engine.js` `shift()` returns at once
-unless `sfxOk()` (ctx exists, master AND sfx bus on); there is no layer switch
-for it. The remaining gate is the SHIFT trim (`#as-t-shift`; `0` =
+unless `oneShotOk()`: `sfxOk()` (ctx exists, master AND sfx bus on) AND a
+`"running"` context (one-shots are not queued on a suspended clock); there is
+no layer switch for it. The remaining gate is the SHIFT trim (`#as-t-shift`; `0` =
 silent gearbox; the rev-cut duck is separate and survives it).
 
 Read it: `GameAudio.probe.shiftState()` → `{ fired, peak }` (not in `__apex.audio()`;
-call it via `apex_eval` without `vm:true`, or DevTools). `fired` not rising on an upshift = the
-trigger never reached `shift()` (check `soundOn`, `c.local`, gear mode);
+call it via `apex_eval` without `vm:true`, or DevTools). `fired` not rising on an upshift: first read
+`GameAudio.debug().contextState` — not `"running"` = a suspended context, go to
+§Diagnosing step 3; running = the trigger never reached `shift()` (check
+`soundOn`, `c.local`, gear mode);
 `fired` rising with `peak: 0` = SHIFT trim at 0; both fine = bus/mute, see
 above. No browser needed for the unit check:
 `node --test --test-name-pattern="SHIFT trim" tests/unit/audio-tune.test.mjs`
@@ -133,7 +138,9 @@ look at the callers.
 cracks; the heel-and-toe pitch flare (`revFlare`) is DOWNSHIFT-only (`shift(false)`),
 so a missing blip on an upshift is by design. For a missing downshift blip check
 `probe.shiftState().fired` rises, then that the engine is running (`debug().engineOn`;
-`shift()` sets the flare only when `engineOn`). The flare (Layers table) is sample core only (the synth fallback ignores it; `GameAudio.carSfx().revFlare` reads it) and is not scaled by the SHIFT trim
+`shift()` sets the flare only when `engineOn`). The flare (Layers table) lifts both cores by the same 5 % at full flare
+(sample `playbackRate` and synth `synthHz`), so "on synth" never explains a
+missing blip; `GameAudio.carSfx().revFlare` reads it. It is not scaled by the SHIFT trim
 (a trim of 0 silences the crack, not the flare).
 
 ## Music cuts out on pause / never resumes

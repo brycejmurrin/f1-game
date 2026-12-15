@@ -13,7 +13,9 @@
  *   node tools/check/physics-ab-sweep.mjs --param yawInertia --values 0.9,1,1.1 --weights 10
  *   node tools/check/physics-ab-sweep.mjs --param wheelbase --values 3.0,3.23,3.6 --base 3.23 --seat shipped --json
  *
- * Unknown/non-finite setPhysics values are rejected by the game; the tool fails loudly when the setter refuses.
+ * setPhysics silently ignores a key it does not know (a typo would print an all-zero table and exit 0), so --param
+ * must be one of SWEEP_KEYS, the numeric keys setPhysics honours (js/agent/apex.js; the unit test pins the list):
+ * anything else exits 2 naming them. Non-finite values are refused by parseList and by the setter.
  */
 import { createRequire } from "node:module";
 import { isMain } from "../lib/is-main.mjs";
@@ -24,12 +26,23 @@ const HELP = `physics-ab-sweep — one setPhysics parameter, skidpad deltas vs a
   node tools/check/physics-ab-sweep.mjs [--param frontGrip] [--values 0.94,1,1.06] [--base 1]
         [--weights 5,10] [--seat pin|shipped] [--track monza] [--vmax 30] [--json]
 
+  --param  a numeric setPhysics key (frontGrip, yawInertia, maxSlip, wheelbase, ...); an unknown one exits 2 listing them
   --vmax   keep skidpad rows with vStd = v / pace at or under this (30 = the slow blend rows)
   --json   {param, base, rows, deltas} (diffable)
 
 Owned by tune-physics.`;
 
 const FIELDS = ["yaw", "uF", "uR", "aF", "aR"];
+
+/** The numeric keys setPhysics applies (its finite-check list in js/agent/apex.js); any other key is a silent no-op. */
+export const SWEEP_KEYS = Object.freeze(["drift", "pace", "speedRef", "wheelbase", "expo", "maxSlip", "roadFollow",
+  "playerGrip", "frontGrip", "yawDamp", "yawInertia", "maxTilt", "deadzone", "tiltCutoff"]);
+
+/** null when setPhysics honours `param`, else the one-line refusal naming the honoured keys. */
+export function paramError(param) {
+  return SWEEP_KEYS.includes(param) ? null
+    : `--param ${param} is not a setPhysics key (it would be ignored); honoured: ${SWEEP_KEYS.join(", ")}`;
+}
 
 /** "0.94,1,1.06" -> [0.94, 1, 1.06]; throws on an empty or non-numeric list. */
 export function parseList(text, name) {
@@ -67,6 +80,8 @@ async function main(argv) {
   if (argv.includes("--help") || argv.includes("-h")) { console.log(HELP); return; }
   const arg = argReader(argv, { prefix: "--", stop: "--" });
   const param = arg("param", "frontGrip");
+  const bad = paramError(param);
+  if (bad) { console.error(bad); process.exitCode = 2; return; }
   const values = parseList(arg("values", "0.94,1,1.06"), "values");
   const weights = parseList(arg("weights", "5,10"), "weights");
   const baseArg = arg("base", null);

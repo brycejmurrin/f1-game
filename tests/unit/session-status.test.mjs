@@ -79,6 +79,23 @@ test("parseVerdict accepts reporter prefixes but never echoed summaries", () => 
   assert.match(parseVerdict("Error: expected = run passed\n[tooling-fast]   | = run passed"), /no verdict yet/);
 });
 
+test("parseVerdict reads tooling-fast's closing line and preflip-probe's line", () => {
+  const run = "[tooling-fast] = run passed (48 passed, 0 failed)\n";
+  assert.equal(parseVerdict(run + "= tooling-fast passed (48 files, 0 failed)\n= bg exit 0\n"), "passed (48 passed, 0 failed)");
+  assert.equal(parseVerdict(run + "= tooling-fast failed (49 files, 1 failed)\n"),
+    "failed (49 files, 1 failed); last summary: passed (48 passed, 0 failed)", "gen:check red after green suites");
+  assert.equal(parseVerdict("= tooling-fast passed (3 files, 0 failed)\n"), "passed (3 files, 0 failed)");
+  assert.equal(parseVerdict("[preflip] units ..\n= preflip passed - 4 step(s) green on the merge with tip 2f06833b (head c3d0c93a)\n"),
+    "passed (preflip: 4 step(s) green on the merge with tip 2f06833b (head c3d0c93a))");
+  assert.equal(parseVerdict("= preflip conflict - x does not merge into abcd1234: a.js; sync first\n"),
+    "failed (preflip conflict: x does not merge into abcd1234: a.js; sync first)");
+  assert.equal(parseVerdict("= preflip timeout - units hit the probe's cap with no FAIL line\n"),
+    "timedout (preflip timeout: units hit the probe's cap with no FAIL line)");
+  assert.equal(parseVerdict("= preflip failed - units red on the merge\n"), "failed (preflip: units red on the merge)");
+  assert.equal(parseVerdict("  echo = preflip passed - 1 step(s)"), "no verdict yet (running, or died before its summary)",
+    "an indented echo is not a verdict");
+});
+
 test("parseVerdict respects the latest exit and a compound group's failed second half", () => {
   assert.equal(parseVerdict("= bg exit 0\n= bg exit 137"), "failed (exit 137; no reporter summary)");
   assert.equal(parseVerdict("= run passed (2 passed)\n= bg exit 137"), "failed (exit 137; last summary: passed (2 passed))");

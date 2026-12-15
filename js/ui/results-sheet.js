@@ -468,7 +468,9 @@ function buildResults(order, race) {
     // finished race's built track reachable after the next circuit was built (race-cycle-memory.spec.js).
     const raceCard = ShareCardData.fromRace(order, { dnfOf, points: table, title: sprint ? "SPRINT RESULT" : G.seasonMode ? "ROUND " + season.round + " RESULT" : "RACE RESULT",
       trackId: track.def.id, trackName: track.def.name, color: (c) => seatColor(G, c), fastestLap: !sprint && G.seasonMode && season ? season.lastFl : null });
-    raceChips.append(els.resultsTable, "res-race-card", () => raceCard, "race-" + raceCard.trackId);
+    // Keep sharing above the podium on short screens, with the table as fallback when there is no story.
+    const shareHost = els.resultsTable.querySelector('[data-results-part="head"]') || els.resultsTable;
+    raceChips.append(shareHost, "res-race-card", () => raceCard, "race-" + raceCard.trackId);
   }
   const playerPlace = order.findIndex((c) => c.isPlayer);
   if (playerPlace >= 0 && !watched) {

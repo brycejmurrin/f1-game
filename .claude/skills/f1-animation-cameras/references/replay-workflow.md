@@ -1,6 +1,6 @@
 # Fixture and evidence contract
 
-`replay-camera-probe.mjs --help` is the CLI authority. `--fixture default`
+`node tools/shot/replay-camera-probe.mjs --help` is the CLI authority. `--fixture default`
 uses the checked-in Baku race data fixture (requires `--track baku`); explicit
 track-frame traces are honored, otherwise the probe builds deterministic synthetic
 two-car track-frame traces; `--fixture FILE` validates an explicit fixture

@@ -19,3 +19,5 @@ Read when your brief opens `TASK hunt-<slice>` (role `hunter`). The core every f
   cat > $D/x.md … gh api -F body=@…`: bash-guard refuses it (25 refusals, one per hunter, #11896 S2).
 - **Report lines:** the brief's last line (`LEDGER_END`): at most 3 lines to the orchestrator, the detail in the
   ledger comment.
+- **STOP AT:** post the ledger comment with what is verified so far (unverified rows marked so), then send the
+  `LEDGER_END` lines and stop.

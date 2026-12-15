@@ -3,22 +3,22 @@
   "author": {
     "name": "Bryce Murrin"
   },
-  "description": "Inspect and verify Apex 26 changes, diagnose gameplay and rendering, compare simulation traces and coordinate PRs through F1 Cloud MCP or the game checkout.",
+  "description": "Run, debug and verify Apex 26.",
   "extensions": {
     "com.openai": {
       "apps": "./.app.json",
       "interface": {
         "capabilities": [],
         "category": "Developer Tools",
-        "defaultPrompt": "Diagnose my Apex 26 issue and verify it with the available F1 tools.",
+        "defaultPrompt": "Run Apex 26 locally.",
         "developerName": "Bryce Murrin",
         "displayName": "F1 Dev Tools",
-        "longDescription": "Diagnose Apex 26 gameplay, circuits, graphics, audio, controls and offline updates. Verify changes and coordinate PRs through the existing F1 Cloud MCP App or a compatible checkout.",
+        "longDescription": "Run Apex 26 from the local checkout, drive through the menus, trace JavaScript callers and verify changes. Use F1 Cloud MCP for hosted inspection, diagnostics and captures.",
         "shortDescription": "Apex inspection & diagnostics",
         "websiteURL": "https://github.com/brycejmurrin/f1-game"
       }
     }
   },
   "name": "f1-dev-tools",
-  "version": "0.5.0"
+  "version": "0.11.1"
 }

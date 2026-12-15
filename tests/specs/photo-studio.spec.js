@@ -54,6 +54,18 @@ async function evidence(page, info, name) {
   } finally { await cdp.detach(); }
 }
 
+test("static Home leaves the desktop Garage visible behind Photo Studio", async ({ page, pageErrors }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await boot(page);
+  await page.evaluate(() => AppearanceStudio.setScene("static", "still"));
+  await clickLive(page, "mb-photo");
+  await page.waitForFunction(() => PhotoStudio.state().open && PhotoStudio.state().source === "home",
+    null, { polling: 100, timeout: BOOT_MS });
+  // The scene can finish drawing underneath an opaque Home gradient.
+  await expect(page.locator("#overlay")).toHaveCSS("background-image", "none");
+  expect(pageErrors).toEqual([]);
+});
+
 test("a cold title Photo Studio opens on the home garage without waiting for home-ready", async ({ page, pageErrors }) => {
   test.setTimeout(120000);
   await boot(page);
