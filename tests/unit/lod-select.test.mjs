@@ -776,3 +776,33 @@ for (const backend of ["GLX", "TLX"]) {
     assert.ok(back > half, `back to the full height re-picks finer (within the +-10 % hysteresis): ${back} > ${half}`);
   });
 }
+
+test("crowd batches with the same first placement do not share other cells' bands", () => {
+  const { LodSelect } = loadPure();
+  const draw = (x) => {
+    const srcMatrices = new Float32Array(32);
+    srcMatrices[28] = x;
+    const cells = [0, x].map((d) => ({ mn: [d, 0, 0], mx: [d + 1, 1, 1] }));
+    const batch = { cells, srcMatrices };
+    LodSelect.attachOpts(batch, { lod: { model: "crowd-fig|0|0", level: 2, count: 2, twin: false } });
+    return LodSelect.select(null, cells, new Int32Array(2), () => true, [0, 0, 0], 0, null, batch.lod);
+  };
+  assert.equal(draw(100), 2);
+  assert.equal(draw(400), 1, "the rebuilt stand's distant figure is culled");
+});
+
+test("the tinted and fixed crowd batches own their history after pairing", () => {
+  const { LodSelect } = loadPure();
+  const reg = new Map(), matrices = instances();
+  function attach(model) {
+    const batch = { cells: [{}] };
+    LodSelect.attach(batch, rec(model, matrices), 2, reg);
+    return batch.lod.share;
+  }
+  const tinted = attach("crowd-fig|0|0");
+  assert.equal(attach("crowd-fig|fixed|abc"), tinted);
+  assert.equal(reg.size, 0, "no page reference after pairing");
+  const fixed = attach("crowd-fig|fixed|abc");
+  assert.notEqual(fixed, tinted);
+  assert.equal(attach("crowd-fig|0|0"), fixed);
+});

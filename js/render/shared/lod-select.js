@@ -146,10 +146,15 @@ var LodSelect = (function () {
       const n = batch.cells.length, m = rec.matrices;
       const sig = m && m.length >= 16 ? `${name}|${rec.count}|${n}|${m[12]},${m[13]},${m[14]}` : null;
       let share = sig && reg ? reg.get(sig) : null;
+      // A crowd's fixed and tinted pieces share a band. A second tinted
+      // batch, e.g. after a rebuild, must not inherit the old stand's pick.
+      const fixed = kind === CROWD && String(rec.model).startsWith("crowd-fig|fixed|");
+      if (share && kind === CROWD && share.fixed === fixed) share = null;
       if (!share) {
         share = freshShare(n);
+        if (kind === CROWD) share.fixed = fixed;
         if (sig && reg) reg.set(sig, share);
-      }
+      } else if (kind === CROWD) reg.delete(sig);   // the pair now owns its history
       // A finest batch built WITHOUT its coarse twin (rec.twin === false) draws every band but the cull itself.
       const to = range[0] === 0 && rec.twin === false ? Math.max(range[1], kind.bands.length - 2) : range[1];
       batch.lod = { r: kind.r, bands: kind.bands, band: range[0], bandTo: to, prev: share.prev, share, kind: name };
