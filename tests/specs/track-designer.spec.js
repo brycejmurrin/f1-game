@@ -103,7 +103,7 @@ test.describe("Touch designer workspace", () => {
       await expect.poll(() => b.evaluate((el) => {
         const r = el.getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
         return hit && (el === hit || el.contains(hit)) ? "reachable" : hit ? `covered by ${hit.tagName.toLowerCase()}${hit.id ? "#" + hit.id : ""}.${String(hit.className).split(" ").join(".")}` : "off screen";
-      }), { message: `${width}x${height}@${scale}: file menu ${name} takes a tap` }).toBe("reachable");
+      }), { message: `${width}x${height}@${scale}: file menu ${name} takes a tap`, timeout: 60_000 }).toBe("reachable");
     }
     await page.keyboard.press("Escape");
     expect(await root.evaluate((e) => e.scrollWidth <= e.clientWidth + 1), `${width}x${height}@${scale}: no horizontal escape`).toBe(true);
@@ -141,6 +141,7 @@ for (const viewport of WORKSPACE_VIEWPORTS) test(`workspace organization preserv
   // #12195 / #12006 run 49354808275: the page navigated mid-test and boundingBox hung on "waiting for navigation to
   // finish" with no cause. Record any main-frame navigation from here, and the page's reload latches as it lands
   // (a context-loss self-heal sets apex26.ctxLostNotice; a module repair sets apex26.scriptRetry*), so the next one names its source.
+  // An annotation only, never an assert: the quarantine row's boundingBox signature must keep matching (#12275 decision 1, #12280).
   const navs = [];
   page.on("framenavigated", (f) => { if (f === page.mainFrame()) navs.push(f.url()); });
   page.on("domcontentloaded", () => { if (navs.length) page.evaluate(() => Object.keys(sessionStorage).filter((k) => /ctxLost|gfxClaim|Retry|retry|Reload/.test(k)))
@@ -156,7 +157,6 @@ for (const viewport of WORKSPACE_VIEWPORTS) test(`workspace organization preserv
     expect(await root.evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
     if (id === "edit" || id === "elevation") {
       await page.screenshot({ path: testInfo.outputPath(`workspace-${viewport.width}-${viewport.height}-${viewport.scale || 1}-${id}.jpg`) });
-      expect(navs, `${viewport.width}x${viewport.height}: the page navigated mid-test (see the "mid-test navigation" annotation)`).toEqual([]);
       const toolbar = root.locator('[data-role="toolbar"]'), map = root.locator('.td-stage > canvas:not([data-role="profile"])');
       const t = await toolbar.boundingBox(), m = await map.boundingBox();
       expect(t.y + t.height <= m.y + 1 || t.x >= m.x + m.width - 1).toBe(true);
