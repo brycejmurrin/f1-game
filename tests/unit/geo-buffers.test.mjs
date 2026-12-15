@@ -15,7 +15,7 @@ const WORKER = "js/track/build-worker.js";
 const TRACKS = "js/track/tracks.js";
 
 const EXPORTS = [
-  "HI_NEAR", "cPost", "create", "drapeKit", "drapeQuantNormal", "lightMesh", "lightPrimitive",
+  "HI_NEAR", "cPost", "create", "drapeKit", "drapeNearestNode", "drapeQuantNormal", "lightMesh", "lightPrimitive",
   "lightRecords", "normaliseOverhead", "pitClear", "propsHi", "scratch", "sealGeometry",
   "setDrapeCellTap", "validateGeometry", "wBeam",
 ];
@@ -61,6 +61,29 @@ function loadTypedRibbon() {
 test("TrackModels' export list stays the catalogue plus the geometry helpers", () => {
   const keys = Object.keys(loadModels()).sort();
   assert.deepEqual(keys, [...EXPORTS].sort());
+});
+
+// drapeKit's foreign-node test (#12403): an integer-keyed 24 m grid, empty
+// cells read a shared array. Pinned on a small grid against brute force, across
+// cell edges, negative coordinates and the R cap (nothing within R returns R).
+test("drapeNearestNode returns the nearest node within R, else R", () => {
+  const TM = loadModels();
+  const px = [0, 23.9, 24, -0.1, -48, 100, 5, -30];
+  const pz = [0, 0, 24, -0.1, 30, -100, 47.9, -70];
+  const nn = TM.drapeNearestNode(px.length, px, pz);
+  const brute = (x, z, R) => {
+    let best = R * R;
+    for (let i = 0; i < px.length; i++) best = Math.min(best, (px[i] - x) ** 2 + (pz[i] - z) ** 2);
+    return Math.sqrt(best);
+  };
+  assert.equal(nn(0, 0, 10), 0, "a node exactly at the query");
+  assert.ok(Math.abs(nn(12, 0, 20) - 11.9) < 1e-9, "the nearer of two nodes either side of a cell edge");
+  assert.equal(nn(-47, 31, 5), Math.SQRT2, "a node in a negative cell");
+  assert.equal(nn(300, 300, 7), 7, "nothing within R returns R");
+  assert.equal(nn(100, -95, 4), 4, "a node just past R is not seen");
+  for (const [x, z, R] of [[1, 1, 30], [-20, -50, 40], [60, -60, 80], [3, 40, 12], [-0.05, -0.05, 1]]) {
+    assert.equal(nn(x, z, R), brute(x, z, R), `(${x}, ${z}, R ${R})`);
+  }
 });
 
 test("validateGeometry accepts a finite mesh and names the layout it rejects", () => {

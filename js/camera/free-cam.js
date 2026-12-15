@@ -476,6 +476,14 @@ function cmd(opts, initialFov) {
   if (opts.eye && opts.target) place(opts.eye, opts.target, opts.fov, opts.preserveInput === true);
   else if (opts.fov != null) setFov(opts.fov);
   if (opts.pov !== undefined) { if (!opts.preserveInput && photo && photo.releaseKeys) photo.releaseKeys(); setPov(opts.pov); }
+  // The grid button and DOF sliders' paths, scripted (#12398 U2); setGrid normalises an unknown name to "off": ignore it.
+  // kitOverlays.grid is mounted only when PhotoKit loaded; null/"" leave a DOF value as it is.
+  if (opts.grid != null && kitOverlays.grid && PhotoKit.setGrid(null, opts.grid) === opts.grid) {
+    st.grid = opts.grid; PhotoKit.setGrid(kitOverlays.grid, st.grid);
+  }
+  const dof = (v, cur) => v != null && v !== "" && num(+v) ? clamp(+v, 0, 1) : cur;
+  st.dofFocus = dof(opts.dofFocus, st.dofFocus); st.dofBlur = dof(opts.dofBlur, st.dofBlur);
+  if (opts.grid != null || opts.dofFocus != null || opts.dofBlur != null) paint();
   publish();
   return state();
 }
