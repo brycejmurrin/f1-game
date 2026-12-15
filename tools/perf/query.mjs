@@ -68,9 +68,17 @@ export function attributeCpu(profile, weights = null) {
 export function summariseCpu(profile, { top = 20, fn = null, file = null } = {}) {
   const { locations, self, tot, samples: total } = attributeCpu(profile);
   const fnRe = fn && new RegExp(fn), fileRe = file && new RegExp(file);
-  const rows = [...tot.keys()].map((k) => { return { fn: locations.get(k).fn, loc: locations.get(k).loc, selfPct: +(((self.get(k) || 0) / total) * 100).toFixed(2), totalPct: +((tot.get(k) / total) * 100).toFixed(2) }; })
-    .filter((r) => (!fnRe || fnRe.test(r.fn)) && (!fileRe || fileRe.test(r.loc)));
-  return { samples: total, bySelf: [...rows].sort((a, b) => b.selfPct - a.selfPct).slice(0, top), byTotal: [...rows].sort((a, b) => b.totalPct - a.totalPct).slice(0, top) };
+  const rows = [];
+  for (const [key, inclusive] of tot) {
+    const { fn: name, loc } = locations.get(key);
+    if ((fnRe && !fnRe.test(name)) || (fileRe && !fileRe.test(loc))) continue;
+    rows.push({ fn: name, loc, direct: self.get(key) || 0, inclusive });
+  }
+  // Distinct sample counts can round to the same percentage at the cutoff.
+  const pct = (count) => +((count / total) * 100).toFixed(2);
+  const ranked = (field) => [...rows].sort((a, b) => b[field] - a[field]).slice(0, top)
+    .map(({ fn, loc, direct, inclusive }) => ({ fn, loc, selfPct: pct(direct), totalPct: pct(inclusive) }));
+  return { samples: total, bySelf: ranked("direct"), byTotal: ranked("inclusive") };
 }
 
 function safePath(p) {
