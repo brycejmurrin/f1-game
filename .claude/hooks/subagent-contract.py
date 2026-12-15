@@ -37,18 +37,21 @@
 # `PARTIAL <reason>` (a budget or quota stop) and rows `<PREFIX> none`: that skips the required lines like UNREAD
 # (#8056 P3). A row refusal quotes the card's own first example row, verbatim, and every refusal names the expected
 # row shape (or the card's line for a missing required line) and the first offending line (#10570). Once a SubagentHandback was judged for an agent,
-# its SubagentStop is not judged again (the closing text is not the report).
+# its SubagentStop is not judged again (the closing text is not the report). An agent marked "lsp_js"
+# (finding-verifier, code-hunter) whose `tools used:` line reads `lsp 0` is refused when a decided row cites a
+# `js/…:<line>` path: apex-lsp serves js/, so that row is re-checked with lsp_definition / lsp_references (#11571;
+# rows citing only tools/, tests/, css/ or docs stay exempt, and an UNREAD report or row is the denial route).
 import json, re, sys
 
 C = {
     "code-hunter": {
-        "file": "code-hunter.md", "prefix": "FINDING", "cap": 12,
+        "file": "code-hunter.md", "prefix": "FINDING", "cap": 12, "lsp_js": True,
         "row": r"^FINDING (none\b|\d+ \| (bug|perf|dead-code|drift|contradiction|duplication|mess) \| sev (high|med|low) \|.*\| (CONFIRMED|CODE-TRACED|PLAUSIBLE)\b)",
         "shape": "FINDING <n> | bug|perf|dead-code|drift|contradiction|duplication|mess | sev high|med|low | file:line | ... | CONFIRMED|CODE-TRACED|PLAUSIBLE (or FINDING none)",
         "need": [r"^covered:", r"^not covered:", r"^measured:", r"^tools used: lsp \d+ · grep \d+ · read \d+"],
     },
     "finding-verifier": {
-        "file": "finding-verifier.md", "prefix": "CLAIM", "cap": 15, "partial": True,
+        "file": "finding-verifier.md", "prefix": "CLAIM", "cap": 15, "partial": True, "lsp_js": True,
         "row": r"^CLAIM (none\b|\d+ \| (CONFIRMED|STALE|REFUTED|NEEDS-BROWSER|UNREAD)\b)",
         "shape": "CLAIM <n> | CONFIRMED|STALE|REFUTED|NEEDS-BROWSER | evidence: ...",
         "need": [r"^refuted: \d+/\d+ stale: \d+/\d+", r"^tools used: lsp \d+ · grep \d+ · read \d+"],
@@ -178,6 +181,26 @@ def shape_tail(c, bad=None):
         " First offending line: %r." % bad[:160] if bad is not None else "")
 
 
+# A repo-relative js/ cite with a line: `js/ui/dom.js:149`, not `tools/js/x.js:3` or `tests/js-x.mjs:3`.
+JS_CITE = re.compile(r"(?<![\w./-])js/[\w./-]+\.\w+:\d+")
+
+
+def lsp_js(c, ls, rows):
+    """#11571: `tools used: lsp 0` beside a decided row citing js/…:<line> (apex-lsp serves js/) is refused."""
+    if not c.get("lsp_js") or not any(re.match(r"tools used: lsp 0\b", s) for s in ls):
+        return None
+    for s in rows:
+        if re.search(r"\|\s*UNREAD\b", s):
+            continue                         # a denied row: lsp may have been the denied tool
+        m = JS_CITE.search(s)
+        if m:
+            return ("`tools used:` reads lsp 0, but a row cites %s, a js/ path apex-lsp serves. Re-check that row with "
+                    "lsp_definition / lsp_references (Bash fallback: node tools/mcp/lsp-mcp.mjs), cite the call in the "
+                    "row and report your real lsp count (.claude/agents/README.md §LSP-first). Rows citing only "
+                    "tools/, tests/, css/ or docs are exempt. First offending line: %r." % (m.group(0), s[:160]))
+    return None
+
+
 def check(name, msg):
     c = C[name]
     ls = lines(msg)
@@ -198,6 +221,9 @@ def check(name, msg):
         return "the report breaks a rule of %s: %s." % (where, f[1])
     if any(re.match(r"(VERDICT\s+)?UNREAD\b", s) for s in ls) or (c.get("escape") and re.search(c["escape"], msg)):
         return None
+    why = lsp_js(c, ls, rows if p else [])
+    if why:
+        return why
     first = next((s for s in ls if s), "")
     if c.get("partial") and re.match(r"PARTIAL\s+\S", first):
         if p and not rows:
