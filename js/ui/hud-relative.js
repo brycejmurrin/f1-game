@@ -176,7 +176,7 @@ const HudRelative = (function () {
   function geoKey() {
     if (!root || !root.getBoundingClientRect || !doc.getElementById) return "";
     // fitRows measures nothing for an edited card or on desktop: neither does the net.
-    if (root.hasAttribute && root.hasAttribute("data-hl-user")) return "user";
+    if (root.hasAttribute?.("data-hl-user")) return "user";
     if (Dom.isDesktop(doc)) return "desktop";
     const r = (b) => Math.round(b.left) + "," + Math.round(b.top) + "," + Math.round(b.width) + "," + Math.round(b.height);
     let k = r(root.getBoundingClientRect());
@@ -208,6 +208,7 @@ const HudRelative = (function () {
     }
     return k;
   }
+  const topZoom = () => doc.documentElement?.style?.getPropertyValue?.("--hud-z-top") || "";
   function fitKey(nearest) {
     // Off (the default) the card is hidden and fits nothing: the rows, viewport, scale and body
     // class are skipped, and refit() no longer adds a second pass per phone tick (perf hunt 6).
@@ -218,8 +219,7 @@ const HudRelative = (function () {
     // GameHud's cached viewport: a live innerWidth read after the tick's writes
     // forces a layout on mobile Chrome (#1395, #2151).
     k += "|" + (typeof GameHud !== "undefined" && GameHud.vpKey ? GameHud.vpKey() : w ? w.innerWidth + "x" + w.innerHeight : "");
-    const el = doc.documentElement;
-    k += "|" + (el && el.style && el.style.getPropertyValue ? el.style.getPropertyValue("--hud-z-top") : "");
+    k += "|" + topZoom();
     k += "|" + (doc.body ? doc.body.className : "");
     // The MOVE & SIZE set is an attribute (body[data-hl-set]): HELMET → chase moves GEAR / SPEED
     // without a class change, and the 1 Hz net alone left REL slid for the helmet's chips.
@@ -277,7 +277,11 @@ const HudRelative = (function () {
     if (root.removeAttribute) for (const a of ["data-col-compact", "data-col-drop", "data-fit-drop"]) root.removeAttribute(a);
     // An edited card keeps all occupied rows and the geometry the player chose.
     // Restore any rows a previous automatic fit hid before handing ownership back.
-    if (root.hasAttribute && root.hasAttribute("data-hl-user")) return;
+    if (root.hasAttribute?.("data-hl-user")) {
+      // Factory positions carry the user marker too. After removing their
+      // offsets, re-run clearance or REL returns to its home over manual UP.
+      return root.hasAttribute("data-hl-seed") && !doc.body?.hasAttribute?.("data-hud-arrange");
+    }
     if (Dom.isDesktop(doc)) return;
     // The phone stack allocator can place the full card beside the map when
     // the space below the messages is too short. Give it the original rows.
@@ -285,13 +289,11 @@ const HudRelative = (function () {
     let measured = false;
     if (root.getBoundingClientRect && doc.getElementById && root.style) {
       measured = true;
-      const rootEl = doc.documentElement;
       // The zoom the card paints at: var(--hud-z-top, var(--hud-scale))
       // (css/hud.css). fitHud REMOVES --hud-z-top whenever the cap fits, so
       // fall back to --hud-scale (inline, else the stylesheet's) — dividing by
       // 1 there painted the cap --hud-scale times too tall, over BRAKE.
-      let zPub = 0;
-      if (rootEl && rootEl.style && rootEl.style.getPropertyValue) zPub = parseFloat(rootEl.style.getPropertyValue("--hud-z-top")) || 0;
+      let zPub = parseFloat(topZoom());
       if (!(zPub > 0)) zPub = UiScale.env().hud || UiScale.env(true).hud || 1;   // HudEnv: inline, else the stylesheet's
       const live = root.currentCSSZoom > 0 ? root.currentCSSZoom : zPub;
       const z = Math.min(zPub, live);
