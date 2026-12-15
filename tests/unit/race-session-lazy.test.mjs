@@ -280,7 +280,7 @@ test("countT holds at 0 while the cockpit rig warms, then counts", async () => {
   let release; const rig = new Promise((r) => { release = r; });
   const known = {
     navigator: { userAgent: "Mozilla/5.0 apex-game-vm" }, document: { hidden: false, body: { classList: any } }, window: { LightPresets: {} },
-    state: "menu", headlessMode: false, player: { team: {} }, cars: [], season: { round: 1 }, flow: "race", drills: null,
+    state: "menu", feel: {}, headlessMode: false, player: { team: {} }, cars: [], season: { round: 1 }, flow: "race", drills: null,
     setState(st) { known.state = st; }, isCareer: () => false, gfxContextLost: () => false, LastOut: undefined,
     ensureRaceSession: async () => true, ensureAudio: async () => true, lazyBundles: { ensureResultsSheet: async () => true },
     SeasonCal: { conflicted: () => false, canRace: () => true, lapsFor: (n) => n }, Career: { inCareer: () => false, conflicted: () => false },

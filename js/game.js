@@ -668,7 +668,7 @@ let gridPreOrdered = false;   // set by gridUp(); read by js/net/netplay.js — 
 let builtGridSlots = null, builtTrackBare = false;
 const bareStale = () => builtTrackBare && !!builtTrackId && sceneryResident(builtTrackId);
 let cars = [], player = null;
-let raceT = 0, countT = 0, countHold = false, lightsLit = 0, resultT = 0, netGreen = null, cmpAtFlag = null;   // two-compound gate at the first flag (#8139)
+let raceT = 0, countT = 0, lightsLit = 0, resultT = 0, netGreen = null, cmpAtFlag = null;   // two-compound gate at the first flag (#8139)
 let pendingFinishQuit = false, qThen;   // G.quitToMenu(then): `then` opens a screen after MenuQuitTail (deferred on a software raster, where its setFlow("gp") reset a career hub opened straight after, F1); kept across a settling finish
 const postFinish = { solo: false, since: -1 };   // RaceControl.finishDelay's post-finish wait (+ net, first)
 // Countdown setGridIdle opts — reused every frame (was a fresh {} on the
@@ -913,7 +913,7 @@ let _skyT = 0, _skyHold = false;   // hold: __apex.renderClock(t, true) freezes 
 // Cloud cover target for the current session: set once in applyRaceSettings()
 // and held constant so the sky doesn't shift mid-race (only the shader animates).
 const stormFx = StormFlash.create();
-const feel = { shake: 0, camRoll: 0, hitStop: 0, startHold: 0, restartPending: false };
+const feel = { shake: 0, camRoll: 0, hitStop: 0, startHold: 0, countHold: false, restartPending: false };
 let _cloudBase = 0.4;
 // OS REDUCE MOTION for GAME-WORLD motion, which no stylesheet can reach (the
 // CSS already honours it for menus; the shake that causes trouble is the 3D
@@ -1759,7 +1759,7 @@ function redFlagRestart() {
   scPassCall(scWatch.settle());   // a place owed under the caution is charged, not wiped by the reset (#10711 R4)
   Scopes.exit("race", { why: "restart-red", phase: "grid" });   // pass watches: teleported grid — a give-back or blue-flag clock from before the flag must not run on
   feel.camRoll = 0; camSlipSm = 0; feel.shake = 0; feel.hitStop = 0; stormFx._thunderT = -1;
-  setState("count", "red-flag-restart"); countT = 0; countHold = false; lightsLit = 0; feel.startHold = 0; StartLights.tape.arm();
+  setState("count", "red-flag-restart"); countT = 0; feel.countHold = false; lightsLit = 0; feel.startHold = 0; StartLights.tape.arm();
   els.lights.hidden = false;
   for (const l of els.lights.children) l.classList.remove("on");
   lapRec.sectorIdx = player ? sectorAt(player.s) : 0; lapRec.sectorStartT = player ? player.lapTime : 0; lapRec.sectorValid = false;
@@ -2713,7 +2713,7 @@ async function startRaceBody() {
   if (stale()) return false;
   RaceEntryProfile.span("debrisPrime", () => DebrisWorld.prime());
   if (aeroDrill) aeroDrill.staging = true;
-  setState("count", "race-start"); StartLights.tape.arm(); countT = 0; countHold = true; lightsLit = 0; raceT = 0; cmpAtFlag = null; feel.startHold = 0; feel.restartPending = false; paused = false; frozen = false; raceRestarting = false; skyViewOverride = null;
+  setState("count", "race-start"); StartLights.tape.arm(); countT = 0; feel.countHold = true; lightsLit = 0; raceT = 0; cmpAtFlag = null; feel.startHold = 0; feel.restartPending = false; paused = false; frozen = false; raceRestarting = false; skyViewOverride = null;
   RaceEntryProfile.mark("gridCountdown:end");
   if (bumpRaceIndex) quali.clearDeletedLap(player, netLobby.qualifying());
   if (typeof Assets !== "undefined" && Assets.retry && PerfGov.softwareRaster()) {
@@ -2771,7 +2771,7 @@ async function startRaceBody() {
   const entryPlayer = player;
   if (!headlessMode && !document.hidden)
     await RaceEntryProfile.spanAsync("mirrorPrepare", () => mirrorPass.prepareRace());
-  countHold = false; if (stale()) return false; if (gfxContextLost()) { quitToMenuAfterCtxLost(); return false; }   // lights count from here
+  feel.countHold = false; if (stale()) return false; if (gfxContextLost()) { quitToMenuAfterCtxLost(); return false; }   // lights count from here
   if (player !== entryPlayer || (state !== "count" && state !== "race")) return false;
   clearRaceEntrySoften(); if (bumpRaceIndex) raceIndex++;   // committed: raceDrawRound froze this race's mistake-hash round in armReliability
 
@@ -4512,7 +4512,7 @@ function update(dt) {
     Log.info("game", "manual recover");
   }
   if (state === "count") {
-    if (countHold || drills?.active()?.staging) return; // entry warms / rolling start
+    if (feel.countHold || drills?.active()?.staging) return; // entry warms / rolling start
     // In a session the countdown is driven by the SHARED clock rather than by
     // accumulated dt, and the random hold is dictated by the host. Both matter
     // for fairness: accumulating dt independently lets the two grids drift
@@ -8670,7 +8670,7 @@ function tickBody(now) {
     const dropped = stepped.dropped;   // whole steps past the cap; the sub-step remainder stays in physAcc
     PerfGov.recordSimulation(stepped.steps, dropped);
     if ((state === "count" || state === "race") && typeof carDraw !== "undefined") carDraw.drainDeferredCarWarm(4, state === "count");   // rear grid atlases + casters, a budget a frame under the lights or after a green that skips them (go, goRolling; #5830); no CarDraw: results-cam.test
-    if (state === "count" && !countHold && !netStart && !(netPlay && netPlay.awaitingStart && netPlay.awaitingStart())) countT += startLights.countCredit(_dtMs / 1000, dt, dropped);   // solo lights on the wall clock, not the step cap (#1882)
+    if (state === "count" && !feel.countHold && !netStart && !(netPlay && netPlay.awaitingStart && netPlay.awaitingStart())) countT += startLights.countCredit(_dtMs / 1000, dt, dropped);   // solo lights on the wall clock, not the step cap (#1882)
     _poseAt = now - physAcc * 1000;   // the stepped pose lags this frame by the unspent remainder
   } else _poseAt = null;
   renderAlpha = clamp(physAcc / PHYS_DT, 0, 1);   // 0..1 leftover fraction for render interp
