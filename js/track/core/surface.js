@@ -520,6 +520,9 @@ const TrackSurface = (function () {
         // 1 in the window): a flattening that began at full depth on the
         // first node of the entry road stepped 3 m in one node at Catalunya,
         // and a hedge across that step floated over the far half of it.
+        // Past outerW the ground is the floor on every side, a pit complex
+        // wider than the terrain band included (#12419 M3).
+        if (dist >= outerW) return floorY;
         const pit = track && track.pit;
         if (pit && side === pit.side && pit.keep[i] > 0) {
           const edge = pit.keep[i], wk = pit.w[i], ew = wk * wk * (3 - 2 * wk);
@@ -532,7 +535,6 @@ const TrackSurface = (function () {
             return lerp(level, p.heightAt(k, dist, 0), e);
           }
         }
-        if (dist >= outerW) return floorY;
         // BERMS ON BANKED CORNERS (designer / def.berms). A catch-fence mound
         // on the OUTER (high) side only — rise peaks ~6–10 m past the edge and
         // fades by ~22 m. Street / flatTerrain circuits skip berms (this branch

@@ -632,6 +632,7 @@ const TrackLine = (function () {
     const pk = track.lineK;
     if (!pk) return 0;
     const n = track.n, L = track.total;
+    if (!Number.isFinite(s)) s = 0;   // a NaN arc reads the start, not NaN (#12419 M2)
     s %= L; if (s < 0) s += L;
     const fi = s / L * n;
     const i = Math.floor(fi) % n, j = (i + 1) % n, f = fi - Math.floor(fi);
@@ -692,6 +693,7 @@ const TrackLine = (function () {
   function attackAt(track, s) {
     if (!track.attackQ) { _atk.q = 0.5; _atk.toTurnIn = 1e9; return _atk; }
     const n = track.n, L = track.total;
+    if (!Number.isFinite(s)) s = 0;
     s %= L; if (s < 0) s += L;
     if (s >= L) s = 0;   // s = -1e-14 wraps to exactly L (#11011 G345)
     const i = Math.floor(s / L * n) % n;
