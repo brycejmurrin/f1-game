@@ -957,6 +957,21 @@ test("SAVE ALL keeps unset rows unset on the target: no pinned auto-pick, no lit
   assert.equal(target.collect("all").settings.display.buildWorker, null, "the target keeps its own auto-pick");
 });
 
+test("malformed size and opacity settings preserve the player's numeric overrides", () => {
+  const display = { uiScale: "115", hudScale: false, hudBtnScale: [130], hudBtnOpacity: {}, hudPanelOpacity: "high" };
+  const disk = Object.fromEntries(Object.keys(display).map(k => ["apex26." + k, "85"]));
+  const b = boot({ disk });
+  const load = values => b.loadSettings({ format: b.SettingsExport.FORMAT, settings: { display: values } });
+  const result = load(display);
+  assert.deepEqual([result.applied, result.skipped], [0, 5]);
+  for (const key of Object.keys(disk)) assert.equal(b.disk.get(key), "85", key);
+  const mixed = load({ uiScale: 109.25, hudScale: null, hudBtnScale: "bad", hudBtnOpacity: 75 });
+  assert.deepEqual([mixed.applied, mixed.skipped], [3, 1]);
+  assert.equal(b.disk.get("apex26.uiScale"), "109.25");
+  assert.equal(b.disk.has("apex26.hudScale"), false);
+  assert.equal(b.disk.get("apex26.hudBtnOpacity"), "75");
+});
+
 test("unset gfxBackend exports as null on touch and desktop alike", () => {
   assert.equal(boot({ mobile: true }).collect("all").settings.display.gfxBackend, null);
   assert.equal(boot({ mobile: false }).collect("all").settings.display.gfxBackend, null);

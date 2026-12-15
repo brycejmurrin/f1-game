@@ -20,9 +20,16 @@ import { readFileSync, writeFileSync } from "node:fs";
 const ROOT = new URL("../../../../", import.meta.url).pathname;   // repo root
 
 const argv = process.argv.slice(2);
-const unknown = argv.find((a) => a.startsWith("--") && !["--check", "--dry-run", "--json", "--help"].includes(a));
+const presetsArg = argv.find((a) => a.startsWith("--presets="));
+const unknown = argv.find((a) => a.startsWith("--") && a !== presetsArg && !["--check", "--dry-run", "--json", "--force", "--help"].includes(a));
 if (unknown) { console.error(`Unknown option: ${unknown}`); process.exit(1); }
-if (argv.includes("--help")) { console.log("Usage: bake.mjs [file | -] [--check | --dry-run] [--json] (full LightPresets snapshot)"); process.exit(0); }
+if (argv.includes("--help")) {
+  console.log("Usage: bake.mjs [file | -] [--check | --dry-run] [--json] [--force] [--presets=<file>] (full LightPresets snapshot)\n" +
+    "  --force            allow a snapshot with fewer profiles than presets.js (a deliberate prune)\n" +
+    "  --presets=<file>   replace into this copy instead of js/lighting/presets.js (tests)");
+  process.exit(0);
+}
+const force = argv.includes("--force");
 const inputs = argv.filter((a) => !a.startsWith("--"));
 if (inputs.length > 1) { console.error("Expected at most one input file"); process.exit(1); }
 const check = argv.includes("--check") || argv.includes("--dry-run");
@@ -65,7 +72,7 @@ const errors = validatePresets(obj);
 if (errors.length) { console.error(errors.join("\n")); process.exit(1); }
 
 // Replace the assignment in js/lighting/presets.js, preserving the file header.
-const lpPath = ROOT + "js/lighting/presets.js";
+const lpPath = presetsArg ? presetsArg.slice("--presets=".length) : ROOT + "js/lighting/presets.js";
 let src = readFileSync(lpPath, "utf8");
 // Anchor to line-start so the real assignment is matched, NOT the
 // `//   window.LightPresets = {…}` example inside the header comment (which is
@@ -74,29 +81,29 @@ const re = /^window\.LightPresets\s*=\s*\{[\s\S]*?^\};/m;
 const oldMatch = src.match(re);
 if (!oldMatch) { console.error("Could not find the window.LightPresets assignment in js/lighting/presets.js"); process.exit(1); }
 
-// This REPLACES the whole file, not a merge — the in-game COPY VALUES export is
-// always the full file+local merge, so a legitimate paste should not usually
-// carry far fewer profiles than what already shipped. Best-effort shrink
-// detector: warn, but never block, since a real reset/pruning export is valid.
+// This REPLACES the whole file, not a merge. A snapshot with fewer profiles
+// than shipped deletes the difference: a one-key object would delete ~1000
+// profiles with exit 0, which is how the warning used to end. A shrink is now
+// refused unless --force says the prune is deliberate (bake.md).
 let changes;
+let oldObj;
 try {
   const oldLiteral = oldMatch[0].replace(/^window\.LightPresets\s*=\s*/, "").replace(/;\s*$/, "");
-  let oldObj;
   try { oldObj = JSON.parse(oldLiteral); }
   catch { oldObj = vm.runInNewContext("(" + oldLiteral + ")", {}, { timeout: 1000 }); }
-  changes = presetChanges(oldObj, obj);
-  const oldKeys = Object.keys(oldObj).length;
-  const newKeys = Object.keys(obj).length;
-  if (oldKeys > 0 && newKeys < oldKeys / 2) {
-    console.error(`WARNING: this blob has ${newKeys} profile(s) vs ${oldKeys} already in js/lighting/presets.js.`);
-    console.error("bake.mjs does a FULL replace, not a merge — if this was meant to be a");
-    console.error("one-key update, STOP: COPY VALUES exports a LightEdits delta; use merge-proposals.mjs.");
-    console.error("For a full replace, provide the complete LightPresets snapshot:");
-    console.error('  read js/lighting/presets.js, Object.assign the one key into the parsed');
-    console.error("  object, JSON.stringify it back into the window.LightPresets = ...; literal.");
-    console.error("Writing anyway (this tool never blocks) — review `git diff` before committing.");
-  }
-} catch { /* best-effort only; a parse failure here is not a reason to block the bake */ }
+} catch (e) {
+  console.error(`Could not evaluate the shipped LightPresets literal (${e.message}); nothing written.`);
+  process.exit(1);
+}
+changes = presetChanges(oldObj, obj);
+const oldKeys = Object.keys(oldObj).length;
+const newKeys = Object.keys(obj).length;
+if (newKeys < oldKeys && !force) {
+  console.error(`REFUSED: this blob has ${newKeys} profile(s) vs ${oldKeys} in js/lighting/presets.js; a bake would delete ${changes.deleted.length}.`);
+  console.error("bake.mjs does a FULL replace, not a merge. A one-key or partial update goes through");
+  console.error("merge-proposals.mjs (wrap it as window.LightEdits = {…}). A deliberate prune: re-run with --force.");
+  process.exit(1);
+}
 
 src = src.replace(re, "window.LightPresets = " + JSON.stringify(obj, null, 2) + ";");
 if (!check) writeFileSync(lpPath, src);

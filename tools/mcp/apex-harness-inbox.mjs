@@ -1,6 +1,6 @@
 // @doc Read paged messages from the Apex orchestrator inbox on GitHub issue #8679.
 import { REPO } from "../ci/github-api.mjs";
-import { BUS_DESTINATION, BUS_HARNESSES, BUS_SUCCESSOR_PATTERN, matchesBusDestination } from "../ci/lib/bus-routing.mjs";
+import { BUS_HARNESSES, BUS_QUALIFIED_NAME_MAX, BUS_SUCCESSOR_PATTERN, isBusDestination, matchesBusDestination } from "../ci/lib/bus-routing.mjs";
 import { readHarnessGithub } from "./apex-harness-issue.mjs";
 import { readOrigin, safeText } from "./apex-harness-sessions.mjs";
 
@@ -77,11 +77,12 @@ function parseMessage(body) {
   const end = lines.findIndex((line, index) => index > 0 && line.trimEnd() === "```");
   if (end === -1) return { reason: "unclosed_bus_fence" };
   if (lines.slice(end + 1).some(line => line.trim() === "```bus")) return { reason: "multiple_bus_fences" };
-  const from = /^FROM:[ \t]*(claude|codex|grok):([^\s`]{1,200})[ \t]*$/.exec(lines[1]);
+  const from = /^FROM:[ \t]*(claude|codex|grok):((?:[^\s`()]+)(?: [^\s`()]+){0,10})[ \t]*$/.exec(lines[1]);
   const to = /^TO:[ \t]*(\S+)[ \t]*$/.exec(lines[2])?.[1];
   const kind = /^KIND:[ \t]*([A-Z]+)[ \t]*$/.exec(lines[3]);
   const ref = end === 5 ? /^RE:[ \t]*(\S.*)$/.exec(lines[4].trimEnd()) : null;
-  if (!from || !BUS_DESTINATION.test(to ?? "") || !kind || !kinds.has(kind[1]) || (end !== 4 && !ref)) return { reason: "invalid_bus_headers" };
+  if (!from || from[2].length > BUS_QUALIFIED_NAME_MAX || !isBusDestination(to ?? "") || !kind || !kinds.has(kind[1])
+      || (end !== 4 && !ref)) return { reason: "invalid_bus_headers" };
   const message = lines.slice(end + 1).join("\n").trim();
   if (!message || message.split("\n").length > 5) return { reason: "invalid_message_length" };
   const ackId = kind[1] === "ACK" ? Number(/^[ \t]*ACK-ID:[ \t]*(\d+)[ \t]*$/m.exec(message)?.[1]) : null;

@@ -82,15 +82,11 @@ SKILL.md §References.
 
 ## Enumerate screens FROM SOURCE
 
-```sh
-grep -nE '<dialog[^>]*id="[^"]+"' index.html
-grep -nE '<div[^>]*class="[^"]*screen' index.html
-grep -n "DEFS" -A 40 js/ui/layers.js
-grep -n "data-shape\|data-pair" css/*.css js/ui/sheet-shape.js
-```
-
-Cross-check against `SCREENS` in `tools/ui/menu-screens.mjs`. A root present in
-`index.html` and absent from `SCREENS` is a screen nobody measures.
+Every `<dialog id>` and `.screen` root in `index.html` must be a `root` of a `SCREENS` row
+(`tools/ui/menu-screens.mjs`): a root nobody opens is a screen nobody measures. The test
+`node --test tests/unit/layout-audit-root-and-safe.test.mjs` pins it; it fails with the unmeasured
+roots listed. Sub-views and shapes it cannot see: `js/ui/layers.js` `DEFS`, `data-shape`/`data-pair`
+in `css/*.css` and `js/ui/sheet-shape.js`.
 
 Remember sub-views: `#career` is new-career SETUP *and* the season hub;
 `#carsetup` is parts/livery/team/wheels. Measuring a root once is measuring

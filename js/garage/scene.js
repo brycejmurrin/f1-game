@@ -190,13 +190,13 @@ function buildProps(g, liv) {
   // -5.4..-2.4) at exactly its height, and the SIDE preset read the board
   // with a tyre stack over each end. tests/unit/garage-sign-occlusion holds it.
   stack(g.nx, -4.55, 5.30, 0); stack(g.nx, -4.55, 6.02, 2);
-  block(g.nx, -5.30, 1.90, 0.6, 0.05, 0.80, 1.60, DARK);
+  block(g.nx, -5.3, 1.9, 0.6, 0.05, 0.8, 1.6, DARK);
   for (let m = 0; m < 6; m++)
-    block(g.nx, -5.22, 1.45 + (m < 3 ? 0 : 0.90), 0.6 + ((m % 3) - 1) * 0.98, 0.03, 0.36, 0.46, scale(STEEL, 0.55));
-  block(g.nx, -5.02, 0.86, 0.6, 0.30, 0.03, 1.30, scale(STEEL, 0.9));
+    block(g.nx, -5.22, 1.45 + (m < 3 ? 0 : 0.9), 0.6 + ((m % 3) - 1) * 0.98, 0.03, 0.36, 0.46, scale(STEEL, 0.55));
+  block(g.nx, -5.02, 0.86, 0.6, 0.3, 0.03, 1.3, scale(STEEL, 0.9));
   for (let s = -1; s <= 1; s += 2) cyl(g.nx, -5.02, 0, 0.6 + s * 1.15, 0.04, 0.86, STEEL, 6);
-  // Monitor gantry over the laptop bench (z -1.85), clear of the −X wordmark / board band.
-  GarageEquipment.monitorGantry(g.nx, -4.70, -1.85, c1);
+  // Gantry: two screens between the -X boards, tight to the wall (#12127).
+  GarageEquipment.monitorGantry(g.nx, -5.1, -1.85, 2, 0.8, 0.7);
   // +X wall: the tool trolleys.
   // Trade repeated storage for distinct service stations within the same budget.
   GarageEquipment.wheelGunDock(g.px, 4.85, -1.5, c1);

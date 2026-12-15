@@ -7,6 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import v8 from "node:v8";
 import vm from "node:vm";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { ROOT } from "../helpers/root.mjs";
@@ -77,6 +78,37 @@ test("setMaterialMaps: owns the bound pack, releases it on replace / unload, reb
   assert.deepEqual(st.bound.at(-1), { albedo: mp.maps.albedo, normal: mp.maps.normal }, "unload restores the placeholders");
   assert.equal(mp.ownedAlbedo(), null);
   assert.equal(mp.materialMapState().albedo, false);
+});
+
+test("a failed async material replacement keeps the bound normal and releases unbound arrays", async () => {
+  const { mp, st } = rig();
+  const albedo = tex(), normal = tex();
+  mp.setMaterialMaps({ albedo, normal });
+  async function fail(reuse) {
+    const a = tex(), n = reuse ? normal : tex();
+    const refs = [new WeakRef(a.image.data.buffer), new WeakRef(n.image.data.buffer)];
+    a.pending = true;
+    a.ready = Promise.resolve().then(() => {
+      a.pending = false; a._freed = true; a.dispose();
+      return false;
+    });
+    mp.setMaterialMaps({ albedo: a, normal: n });
+    await a.ready;
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(a.freed(), 1);
+    assert.equal(n.freed(), reuse ? 0 : 1);
+    return refs;
+  }
+  await fail(true);
+  const refs = await fail(false);
+  v8.setFlagsFromString("--expose-gc");
+  const collect = vm.runInNewContext("gc");
+  for (let i = 0; i < 4; i++) { await new Promise(resolve => setImmediate(resolve)); collect(); }
+  assert.deepEqual(refs.map(r => !!r.deref()), [false, false]);
+  assert.equal(st.bound.length, 1);
+  assert.equal(st.bound[0].normal, normal);
+  mp.setMaterialMaps(null);
+  assert.deepEqual([albedo.freed(), normal.freed()], [1, 1]);
 });
 
 test("the lit factory is read at call time: none yet is a no-op, a later one binds", () => {

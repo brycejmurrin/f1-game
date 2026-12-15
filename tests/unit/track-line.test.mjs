@@ -318,3 +318,32 @@ test("attackAt at s = -1e-14 reads node 0, never a negative distance (#11011 G34
   assert.ok(a.toTurnIn >= 0, `toTurnIn ${a.toTurnIn}`);
   assert.deepEqual(a, b, "s = -1e-14 and s = 0 are the same place");
 });
+
+// #11826 T1: two overlapping same-sign (non-linked) corner windows of different radius. The
+// per-corner loop used to let the LATER corner overwrite the earlier one's nodes, so the shared
+// stretch read the looser window's floor when the tight corner came first. Each node keeps the
+// tightest reading, whichever corner comes first.
+test("overlapping same-sign windows: the tighter lineK stands in either order (#11826 T1)", () => {
+  const t = TL.bake(track(2000, 7, (s) => (s >= 1000 && s < 1200 ? 0.02 : 0)));
+  const ds = t.total / t.n;
+  // the same road under two windows: a road-radius one (R 50 m: the 85 % floor) and one whose
+  // corner radius buys an arc no wider than the road (eased = |k|), sharing 1050-1150
+  const loose = { s0: 1000, sApex: 1075, s1: 1150, k: 0.02, inside: -1, len: 150 };
+  const tight = { s0: 1050, sApex: 1125, s1: 1200, k: 1, inside: -1, len: 150 };
+  // a narrow road at the tight corner's apex: no width to open the arc, so it reads the road's |k|
+  t.hw[Math.floor(tight.sApex / ds)] = TL.MARGIN;
+  const solo = (c) => { t.lineCorners = [c]; TL.bakePathK(t, ds); return Float32Array.from(t.lineK); };
+  const a = solo(loose), b = solo(tight);
+  const inW = (c, i) => i >= Math.floor(c.s0 / t.total * t.n) && i <= Math.floor(c.s1 / t.total * t.n);
+  let shared = 0;
+  for (const order of [[loose, tight], [tight, loose]]) {
+    t.lineCorners = order; TL.bakePathK(t, ds);
+    for (let i = 0; i < t.n; i++) {
+      const inA = inW(loose, i), inB = inW(tight, i);
+      const want = inA && inB ? Math.max(Math.abs(a[i]), Math.abs(b[i])) : Math.abs(inA ? a[i] : b[i]);
+      assert.ok(Math.abs(Math.abs(t.lineK[i]) - want) < 1e-6, `node ${i} (${order[0] === tight ? "tight" : "loose"} first): ${t.lineK[i]} vs tightest ${want}`);
+      if (order[0] === loose && inA && inB && Math.abs(b[i]) > Math.abs(a[i]) + 1e-4) shared++;
+    }
+  }
+  assert.ok(shared > 5, `the fixture must overlap a tighter window on a looser one: ${shared} nodes`);
+});

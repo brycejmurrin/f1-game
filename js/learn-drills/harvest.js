@@ -117,25 +117,8 @@ const HarvestDrill = (function () {
 
   /** The live widget: a decel bar split motor (blue) and friction (orange) over the distance to the marker. */
   function guide(G, port) {
-    const root = document.createElement("div");
-    root.id = "learn-harvest-guide";
-    root.hidden = true;
-    const scope = document.createElement("canvas");
-    scope.width = 280; scope.height = 148;
-    scope.setAttribute("aria-hidden", "true");
-    const ctx = scope.getContext("2d");
-    const task = document.createElement("strong");
-    task.setAttribute("role", "status");
-    const readout = document.createElement("span");
-    const retry = document.createElement("button");
-    retry.type = "button";
-    retry.id = "learn-harvest-retry";
-    retry.textContent = "RETRY";
-    retry.addEventListener("click", () => port.retry());
-    const copy = document.createElement("div");
-    copy.append(task, readout, retry);
-    root.append(scope, copy);
-    document.body.append(root);
+    const { root, scope, ctx, task, readout, retry, copy } = DrillCard.liveCard("harvest", port);
+    copy.append(retry);
     const W = scope.width, H = scope.height, PAD = 10, GMAX = 6;
     let next = 0;
     function paint(b, off, energy) {

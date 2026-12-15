@@ -1,11 +1,11 @@
 ---
 name: f1-input-controls
-description: "Use when diagnosing touch steering, tilt, gamepad drift, dead zones or stuck buttons in Apex 26."
+description: "Use when Apex 26 steering or gamepad drifts."
 ---
 
 # Input controls
 
-Read `.claude/skills/input-controls/SKILL.md` in the checkout. Follow [host guidance](../f1-dev-tools/SKILL.md). Check `apex_status`, revision and `apex_eval` support before hosted work. Keep one browser owner.
+Read `.claude/skills/input-controls/SKILL.md` and [host rules](../f1-dev-tools/references/host.md). Verify `apex_status`, revision and `apex_eval` before hosted work. Use one browser owner.
 
 Pin device, orientation, assists and input source. Capture __apex.inputState() at rest, press, release and cancellation. Analyze a saved sample with node tools/shot/steer-triage.mjs --from <file>.
 

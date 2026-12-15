@@ -310,6 +310,27 @@ test("collect: a --dir without state.json still builds the board; admit floors a
   assert.equal(admitOf({ board: [{ land: true }], merged: [], now: NOW }).admit, 0);
 });
 
+// Skill audit 2026-12-14 (dispatcher): a fresh session's bare run had no pr-board.json, so admit read an empty pipe,
+// and its GETs outlasted a 100 s timeout before any input warning printed. The two missing-file warnings come first.
+test("main: a --dir without pr-board.json warns before the first GET; with it, no pr-board warning", async () => {
+  const { mkTmpDir } = await import("../helpers/tmp-dir.mjs");
+  const dir = mkTmpDir("sb-noboard-");
+  const out = path.join(dir, "board.html");
+  const run = () => {
+    const events = [];
+    const gh = (p) => { events.push(`GET ${p.split("/")[0]}`); return { error: "offline" }; };
+    assert.equal(main(["--dir", dir, "--out", out], { gh, now: NOW, log: () => {}, warn: (l) => events.push(l) }), 0);
+    return events;
+  };
+  const noState = `status-board: warning: no ${path.join(dir, "state.json")} (the orchestrator's state file; node tools/ci/orch-restore.mjs writes it): Needs, lineage and quota are blank`;
+  const noBoard = `status-board: warning: no ${path.join(dir, "pr-board.json")} (node tools/ci/orch-restore.mjs, or node tools/ci/pr-board.mjs --json > it, writes it): no open PRs, and admit counts 0 landing and 0 active drafts`;
+  assert.deepEqual(run().slice(0, 3), [noState, noBoard, "GET repos"]);
+  // The real shapes orch-restore.mjs writes: state.json an object, pr-board.json `pr-board.mjs --json` ({rows}).
+  fs.writeFileSync(path.join(dir, "state.json"), JSON.stringify({ orchestrator: "session_o" }));
+  fs.writeFileSync(path.join(dir, "pr-board.json"), JSON.stringify({ rows: [{ number: 1, title: "pr 1", draft: true, ci: "running" }] }));
+  assert.deepEqual(run().filter((l) => l.startsWith("status-board: warning: no ")), []);
+});
+
 test("--since <file> prints only rows whose state changed, plus admit; the plain call is unchanged (#9551 m3)", async () => {
   const { mkTmpDir } = await import("../helpers/tmp-dir.mjs");
   const dir = mkTmpDir("sb-since-");

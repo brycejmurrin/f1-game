@@ -219,11 +219,10 @@ const LearnDoor = (function () {
     // A result the lab never loaded for (the title never came back) is dropped after 15 s, not posted later.
     pendingResult = payload && payload.id ? { lesson, id: payload.id, result: payload.result, until: Date.now() + 15000 } : null;
     let tries = 0;
+    // The door is the title's (TitleMenu owns #mb-learn, #11854): ask its owner API, never the id.
     const go = () => {
-      const door = document.getElementById("mb-learn");
-      if (!door || door.hidden || UiLayers.top()?.id !== "overlay") { if (++tries < 30) setTimeout(go, 100); return; }
-      door.dataset.openLesson = lesson;
-      door.click();
+      if (UiLayers.top()?.id === "overlay" && TitleMenu.openLesson(lesson)) return;
+      if (++tries < 30) setTimeout(go, 100);
     };
     setTimeout(go, 0);
     return true;

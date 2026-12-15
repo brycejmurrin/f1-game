@@ -30,7 +30,7 @@
 //
 // With groups selected the verdict is "partial" (exit 2): the fast phase is
 // green and the browser verdict is CI's. "pass" is a diff with no group to run.
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -65,6 +65,31 @@ const opt = (name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1
 const JSON_OUT = flag("--json");
 const PREFIX = "[verify-change]";
 const say = (...a) => { if (!JSON_OUT) console.log(PREFIX, ...a); };
+// --json keeps stdout as one verdict object, so a multi-minute tooling-fast run
+// used to print nothing until it exited. Heartbeats go to stderr, at most this
+// often (30s). VERIFY_CHANGE_HEARTBEAT_MS is the test seam; below 200ms is ignored.
+const HEARTBEAT_MS = (() => {
+  const n = Number(process.env.VERIFY_CHANGE_HEARTBEAT_MS);
+  return Number.isFinite(n) && n >= 200 ? Math.floor(n) : 30_000;
+})();
+
+function noteFileProgress(line, state) {
+  const tag = "[tooling-fast] ";
+  const at = line.indexOf(tag);
+  if (at < 0) return;
+  const msg = line.slice(at + tag.length);
+  const kind = msg.startsWith("PASS") || msg.startsWith("FAIL") ? 4 : 0;
+  if (!kind) return;
+  const rest = msg.slice(kind).trim();
+  const slash = rest.indexOf("/");
+  const sp = rest.indexOf(" ");
+  if (slash <= 0) return;
+  const n = Number(rest.slice(0, slash));
+  const m = Number(rest.slice(slash + 1, sp < 0 ? rest.length : sp));
+  if (Number.isFinite(m) && m > 0) state.total = m;
+  if (Number.isFinite(n) && n > state.completed) state.completed = n;
+  if (state.total > 0 && state.completed > state.total) state.completed = state.total;
+}
 const loadavgLine = () => {
   try {
     const [a, b, c] = os.loadavg().map((n) => n.toFixed(2));
@@ -216,6 +241,46 @@ const run = (name, cmd, args, env = null) => {
   return ok;
 };
 
+// tooling-fast is the long phase. spawnSync would block the heartbeat timer,
+// and its stdout must stay out of the --json verdict on stdout.
+async function runTracked(name, cmd, args, fileCount) {
+  const t0 = Date.now();
+  say(`phase1 START ${name}: ${cmd} ${args.join(" ")} at=${new Date(t0).toISOString()} ${loadavgLine()}`);
+  const state = { completed: 0, total: fileCount };
+  let outTail = "";
+  let errTail = "";
+  let carry = "";
+  const child = spawn(cmd, args, { cwd: ROOT, stdio: ["ignore", "pipe", "pipe"] });
+  const timer = fileCount > 0 ? setInterval(() => {
+    const sec = Math.floor((Date.now() - t0) / 1000);
+    process.stderr.write(`= running ${state.completed}/${state.total} files, ${sec}s\n`);
+  }, HEARTBEAT_MS) : null;
+  if (timer) timer.unref();
+  child.stdout.on("data", (buf) => {
+    const text = buf.toString("utf8");
+    outTail = (outTail + text).slice(-4000);
+    carry += text;
+    let nl;
+    while ((nl = carry.indexOf("\n")) >= 0) {
+      noteFileProgress(carry.slice(0, nl).replace(/\r$/, ""), state);
+      carry = carry.slice(nl + 1);
+    }
+  });
+  child.stderr.on("data", (buf) => { errTail = (errTail + buf.toString("utf8")).slice(-4000); });
+  const status = await new Promise((resolve) => {
+    child.on("error", () => resolve(1));
+    child.on("close", (code) => resolve(code == null ? 1 : code));
+  });
+  if (timer) clearInterval(timer);
+  if (carry) noteFileProgress(carry.replace(/\r$/, ""), state);
+  const ok = status === 0;
+  const dur = Date.now() - t0;
+  phases.push({ name, ok, exit: status, durationMs: dur });
+  say(`phase1 ${ok ? "PASS" : "FAIL"} ${name} duration=${(dur / 1000).toFixed(1)}s exit=${status} ${loadavgLine()}`);
+  if (!ok) say(outTail.slice(-2000) + errTail.slice(-2000));
+  return ok;
+}
+
 say(`── phase 1: fast gate ${loadavgLine()}`);
 let fastOk = true;
 for (const id of plan.fast.verifyTrack) {
@@ -238,7 +303,7 @@ if (plan.fast.toolingFast) {
     const jobs = localJobs;
   const args = ["tools/ci/tooling-fast.mjs", `--jobs=${jobs}`, ...toolingFastSelection.files];
   say(`tooling-fast selection: ${toolingFastSelection.reason} files=${toolingFastSelection.files.length}/${TOOLING_FAST_FILES.filter((f) => !f.startsWith("//")).length} total=${(toolingFastEstimatedMs / 1000).toFixed(1)}s critical=${(toolingFastEstimate.criticalPathMs / 1000).toFixed(1)}s jobs=${jobs} shards=${toolingFastSelection.shards.join(",") || "none"}`);
-  fastOk = run("tooling-fast", "node", args) && fastOk;
+  fastOk = await runTracked("tooling-fast", "node", args, toolingFastSelection.files.length) && fastOk;
 }
 {
   // Advisory: confirms every shell tag reads ?v=dev and meta == version.json

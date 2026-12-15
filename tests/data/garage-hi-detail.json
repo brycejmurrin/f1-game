@@ -2,10 +2,10 @@
   "_doc": "EXTREME garage detail pins (tests/unit/garage-hi-detail.test.mjs). off = the setup room after removing the eight solid neighbor facade blocks (e3f7c72195) and every bay crew look from dce9a300, built with tests/helpers/garage-hi-harness.mjs, the centre furniture merged into the shell buffer (#7945 m2: 20 -> 19 meshes, same verts and tris); on.tris = GfxQuality garageHi + crewHi with js/garage/hi-prims.js resident.",
   "off": {
     "room": {
-      "sha256": "dd12c623328fee6accdaf601bcef3a2b098289069da92a264e8ea44d9fd2be2c",
+      "sha256": "b1f4f268c13c06823f115c71506956b804f91414143173a60e02a42c5c098840",
       "meshes": 19,
-      "verts": 26705,
-      "tris": 19626
+      "verts": 26633,
+      "tris": 19590
     },
     "crew": {
       "classic": {
@@ -41,7 +41,7 @@
     }
   },
   "off_tris": {
-    "room": 19626,
+    "room": 19590,
     "crew": {
       "classic": 3960,
       "sculpted": 5276,
@@ -52,7 +52,7 @@
   },
   "on": {
     "tris": {
-      "room": 79292,
+      "room": 79068,
       "crew": {
         "classic": 16560,
         "sculpted": 22152,

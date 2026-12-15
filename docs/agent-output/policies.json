@@ -511,6 +511,11 @@
       "presentation": "native",
       "preserve": "Skill description budget report: words/chars per skill, the always-on totals and headroom vs agent-config-budgets.json."
     },
+    "tools/check/skill-cmd-audit.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Skills audit: missing tools/ paths on node/bash lines and bare backticked script basenames."
+    },
     "tools/check/skill-routing-eval.py": {
       "action": "job-status",
       "presentation": "shared-levels",
@@ -1551,6 +1556,11 @@
       "presentation": "native",
       "preserve": "@c4"
     },
+    "tools/gen/gen-codex-agents.mjs": {
+      "action": "targeted-summary",
+      "presentation": "shared-levels",
+      "preserve": "@c4"
+    },
     "tools/gen/gen-cursor-rules.mjs": {
       "action": "targeted-summary",
       "presentation": "shared-levels",
@@ -1584,6 +1594,11 @@
     "tools/gen/gen-output-surface.mjs": {
       "action": "keep-native",
       "presentation": "native",
+      "preserve": "@c4"
+    },
+    "tools/gen/gen-mcp-configs.mjs": {
+      "action": "targeted-summary",
+      "presentation": "shared-levels",
       "preserve": "@c4"
     },
     "tools/gen/gen-quali-calib.mjs": {

@@ -106,8 +106,13 @@ export async function resetOverlays(cfg) {
     const layer = topLayer();
     if (!layer || layer.id === "overlay" || never.has(layer.id)) break;
     const id = layer.id || String(layer.tagName || "?").toLowerCase();
-    // A transition plate (#loading) owns no door: wait it out.
+    // Release the survey-only loading controller and its timers. Real race
+    // transitions have no such listener and must finish on their own.
     if (plates.has(layer.id)) {
+      if (layer.id === "loading" && layer.dispatchEvent) {
+        layer.dispatchEvent(new Event("apex-survey-reset"));
+        if (!isOpen(layer)) { closed.push({ id, how: "survey-stop" }); continue; }
+      }
       if (!(await until(() => topLayer() !== layer || !isOpen(layer), plateMs))) { stuck.push(id); break; }
       closed.push({ id, how: "waited" });
       continue;

@@ -2,6 +2,7 @@
 name: pre-push-checker
 description: Use before every git push, ready flip, or ship-pr. Read-only. Verifies changed_files>0, OWNED tests green, no 3x identical fail, handoff fence count==1, Plan section present, and reports BLOCKERS vs OK.
 model: inherit
+readonly: true
 ---
 
 You are a read-only gate for Cursor cloud workers on Apex 26. **Never** use Write, Edit,
@@ -12,7 +13,7 @@ the Steps below (`git status`, `git diff`, `node --test`, read-only `gh api` GET
 
 ## Parent when shell is refused
 
-If this Task returns `Ask mode rejected shell`, `shell refused`, or any message that the
+If this `CreateAgent` subagent returns `Ask mode rejected shell`, `shell refused`, or any message that the
 subagent could not run terminal commands, the **parent** runs the same Steps itself (same
 commands, same cwd) and fills the Return format from that output. Do not push until the
 parent has a `STATUS:` line from either the subagent or its own replay.

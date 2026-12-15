@@ -26,7 +26,7 @@ function loadMaterials() {
   return { CarMaterials: grab("CarMaterials"), CarMaterialShade: grab("CarMaterialShade") };
 }
 
-test("CarMaterials exposes SURFACES, FINISH_SURFACE, palette and SHADE", () => {
+test("CarMaterials exposes SURFACES, FINISH_SURFACE and palette; CarMaterialShade holds the shade contract", () => {
   const { CarMaterials, CarMaterialShade } = loadMaterials();
   assert.equal(CarMaterials.SURFACES.paint, 20);
   assert.equal(CarMaterials.SURFACES.carbon, 21);
@@ -36,8 +36,6 @@ test("CarMaterials exposes SURFACES, FINISH_SURFACE, palette and SHADE", () => {
   assert.ok(!("gloss" in CarMaterials.FINISH_SURFACE), "gloss is the default — no remap row");
   assert.ok(CarMaterials.HALO[2] > CarMaterials.HALO[0] - 0.01, "titanium skews cool");
   assert.ok(CarMaterials.CARBON[0] < 0.07, "carbon resin stays deep so weave contrast reads");
-  assert.ok(CarMaterials.EXHAUST, "exhaust metal palette is exported");
-  assert.equal(CarMaterials.SHADE, CarMaterialShade);
   assert.equal(CarMaterialShade.MATTE.clearcoat, 0);
   assert.ok(CarMaterialShade.MATTE.roughFloor >= 0.90, "matte stays chalkier than satin/panel");
   assert.ok(CarMaterialShade.CARBON.lacquer > 0.30, "carbon lacquer glints");

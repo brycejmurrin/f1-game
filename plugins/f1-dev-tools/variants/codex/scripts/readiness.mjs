@@ -1,15 +1,18 @@
 #!/usr/bin/env node
 // Read-only preflight. Uses existing checkout commands; never boots a browser.
+import os from "node:os";
+import { inventory, skillInventory } from "./host-inventory.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-const HELP = `Usage: node scripts/readiness.mjs --checkout PATH [--catalog FILE] [--out FILE]
+const HELP = `Usage: node scripts/readiness.mjs --checkout PATH [--catalog FILE] [--skills FILE] [--out FILE]
 Read-only Git identity + existing Apex status/catalog/doctor CLI probes.
 Run from the checkout; keep --out under artifacts/ or scratch/.
---catalog: fresh host tool-name JSON array or {tools:[{name:...}]}.
+--catalog: host tool names, {tools:[{name:...}]} or {hostToolNames:[...]}.
+--skills: active skill names or records from one workspace. Reports potential overlaps.
 No snapshot means UNKNOWN, never absent. Tool exposure is not a service check.
 Exit 0 = local probes pass (overall can be PARTIAL); exit 1 = local failure.
 Each subprocess is bounded to 20 seconds. No installs, browser or host changes.
@@ -22,25 +25,46 @@ const definitions = {
 };
 
 export function toolNames(value) {
-  const entries = Array.isArray(value) ? value : value?.tools;
-  if (!Array.isArray(entries)) throw new Error("catalog must be a tool-name array or {tools:[...]}");
+  const entries = Array.isArray(value) ? value : value?.tools ?? value?.hostToolNames;
+  if (!Array.isArray(entries) || entries.length > 2000) throw new Error("expected up to 2000 tool names");
   const names = entries.map((entry) => typeof entry === "string" ? entry : entry?.name);
-  if (names.some((name) => typeof name !== "string" || !/^[\w.:-]{1,200}$/.test(name)))
+  if (names.some((name) => typeof name !== "string" || !/^[\w.:-]{1,256}$/.test(name)))
     throw new Error("catalog contains an invalid tool name");
   return [...new Set(names)];
 }
 
-export function collect({ checkout, names = null, run = execute, present = fs.existsSync }) {
+// The local wrapper accepts only full/dryRun. Feed the checkout doctor its own
+// catalog format, retaining provider-qualified names and dropping all other fields.
+function catalogDoctor(checkout, names, run) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "f1-catalog-"));
+  try {
+    const file = path.join(dir, "names.json");
+    fs.writeFileSync(file, JSON.stringify({ tools: names.map(name => ({ name })) }), { mode: 0o600 });
+    const out = JSON.parse(run(process.execPath, ["tools/check/doctor.mjs", "--json", "--catalog", file], checkout));
+    const check = out.checks?.find(c => c.id === "session.catalog");
+    if (check?.status !== "pass" || check.details?.tools !== names.length)
+      throw new Error("catalog count mismatch");
+    return { ok: true, out };
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+export function collect({ checkout, names = null, skills = null, run = execute, present = fs.existsSync }) {
+  if (names !== null) names = toolNames(names);
   const report = {
     schemaVersion: 1, checkedAt: new Date().toISOString(), checkout,
     overall: "PARTIAL", localChecks: "PASS", git: {},
     host: { snapshot: names === null ? "UNKNOWN" : "SUPPLIED_UNVERIFIED", servers: {}, serviceChecks: "SKIP" },
+    inventory: inventory(checkout, names),
+    skills: skills === null ? null : skillInventory(skills),
     cli: {}, renderedBehavior: "SKIP", next: [],
   };
+  if (report.skills?.overlaps.length) report.next.push("Check the winning source for overlapping skills before changing any installation.");
   const fail = () => { report.localChecks = "FAIL"; report.overall = "FAIL"; };
   for (const [server, { wrapper, pattern }] of Object.entries(definitions)) {
     const exposed = (names || []).filter((name) => pattern.test(name));
-    report.host.servers[server] = { declared: false, wrapperPresent: present(path.join(checkout, wrapper)),
+    report.host.servers[server] = { declared: report.inventory.servers[server].packageDeclared, wrapperPresent: present(path.join(checkout, wrapper)),
       exposure: names === null ? "UNKNOWN" : exposed.length ? "EXPOSED" : "NOT_EXPOSED", matchedTools: exposed };
   }
   try {
@@ -51,7 +75,9 @@ export function collect({ checkout, names = null, run = execute, present = fs.ex
   const wrapper = path.join(checkout, definitions["apex-tools"].wrapper);
   for (const name of ["apex_status", "apex_catalog", "apex_doctor"]) {
     try {
-      const value = JSON.parse(run("bash", [wrapper, "call", name, "{}"], checkout));
+      const supplied = name === "apex_doctor" && names !== null;
+      const value = supplied ? catalogDoctor(checkout, names, run)
+        : JSON.parse(run("bash", [wrapper, "call", name, "{}"], checkout));
       if (value?.ok !== true || (name === "apex_doctor" && (value.out?.ok !== true || value.out?.summary?.fail !== 0)))
         throw new Error("probe did not return a successful result");
       if (name === "apex_status" && (typeof value.lock?.held !== "boolean" || typeof value.next?.action !== "string"))
@@ -64,11 +90,16 @@ export function collect({ checkout, names = null, run = execute, present = fs.ex
             advice: { action: value.next.action, reason: value.next.reason ?? null }, loadavg: value.loadavg ?? null }
         : name === "apex_catalog"
           ? { arrayCounts: Object.fromEntries(Object.entries(value).filter(([, v]) => Array.isArray(v)).map(([k, v]) => [k, v.length])) }
-          : { summary: value.out.summary, warnings: (value.out.checks || []).filter((c) => c.status !== "pass")
+          : { source: supplied ? "checkout-doctor" : "apex_doctor", inspectedTools: supplied ? names.length : null,
+              summary: value.out.summary, warnings: (value.out.checks || []).filter((c) => c.status !== "pass")
               .map(({ id, status, message }) => ({ id, status, message })) };
       report.cli[name] = { outcome: "PASS", summary };
-    } catch {
-      report.cli[name] = { outcome: "FAIL", reason: "Command failed, timed out, returned unreadable JSON or reported failure; run the checkout command for diagnostics" };
+    } catch (error) {
+      const reason = error.code === "ETIMEDOUT" ? "Probe timed out"
+        : error instanceof SyntaxError ? "Invalid probe JSON"
+        : error.message === "catalog count mismatch" ? "Doctor did not confirm the supplied catalog"
+        : "Probe failed or returned incomplete evidence. Check the checkout command.";
+      report.cli[name] = { outcome: "FAIL", reason };
       fail();
     }
   }
@@ -118,7 +149,7 @@ export function main(argv = process.argv.slice(2)) {
   let output;
   try {
     const { values } = parseArgs({ args: argv, options: {
-      checkout: { type: "string" }, catalog: { type: "string" }, out: { type: "string" }, help: { type: "boolean" },
+      checkout: { type: "string" }, catalog: { type: "string" }, skills: { type: "string" }, out: { type: "string" }, help: { type: "boolean" },
     } });
     if (values.help) { process.stdout.write(HELP); return 0; }
     output = values.out;
@@ -126,12 +157,15 @@ export function main(argv = process.argv.slice(2)) {
     const checkout = fs.realpathSync(path.resolve(values.checkout));
     if (!fs.existsSync(path.join(checkout, "js/game.js")) || !fs.existsSync(path.join(checkout, "tools/mcp/apex-tools-mcp.sh")))
       throw new Error("--checkout is not an Apex game checkout with its existing MCP wrapper");
-    let names = null;
-    if (values.catalog) {
-      if (fs.statSync(values.catalog).size > MAX_BYTES) throw new Error("catalog exceeds 2 MiB");
-      names = toolNames(JSON.parse(fs.readFileSync(values.catalog, "utf8")));
-    }
-    report = collect({ checkout, names });
+    const readInput = file => {
+      if (fs.statSync(file).size > MAX_BYTES) throw new Error("inventory exceeds 2 MiB");
+      try { return JSON.parse(fs.readFileSync(file, "utf8")); }
+      catch { throw new Error("inventory must contain readable JSON"); }
+    };
+    const names = values.catalog ? toolNames(readInput(values.catalog)) : null;
+    const skills = values.skills ? readInput(values.skills) : null;
+    if (values.skills && skills === null) throw new Error("invalid skill inventory");
+    report = collect({ checkout, names, skills });
   } catch (error) {
     report = { schemaVersion: 1, overall: "FAIL", localChecks: "FAIL", reason: error.message };
   }

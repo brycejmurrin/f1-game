@@ -240,3 +240,46 @@ test("#11834 B1b: a playing frame neither rebuilds trails per tick nor re-reads 
   assert.ok(reads > 2, "the next 0.1 s step rebuilds the trail");
   replay.dispose();
 });
+
+test("#11971 R4: a theme change during playback drops the cached palette; dispose removes the listeners", () => {
+  const h = harness();
+  let clock = 0, text = "#eeeeee";
+  const log = [], mqListeners = new Set(), observers = [];
+  h.ctx.performance = { now: () => clock };
+  h.ctx.getComputedStyle = () => ({ getPropertyValue: (k) => (k === "--text" ? text : ""), color: "#eee" });
+  h.ctx.window.matchMedia = () => ({ matches: false, addEventListener: (t, fn) => mqListeners.add(fn), removeEventListener: (t, fn) => mqListeners.delete(fn) });
+  h.ctx.MutationObserver = class {
+    constructor(fn) { this.fn = fn; this.live = false; observers.push(this); }
+    observe(node, opts) { this.live = true; this.node = node; this.opts = opts; }
+    disconnect() { this.live = false; }
+  };
+  const replay = create(h, [lane(1)]);
+  const canvas = replay.element.querySelector("canvas");
+  canvas.getContext = () => canvasCtx({ log });
+  replay.resize();
+  h.ctx.view.playing = true;
+  replay.draw(true);
+  const fills = () => log.filter(([k]) => k === "fillStyle").map(([, v]) => v);
+  assert.ok(fills().includes("#eeeeee"), "the first paint uses the dark ink");
+  assert.equal(mqListeners.size, 1, "an OS scheme listener is wired");
+  const mo = observers.find((o) => o.live);
+  assert.ok(mo && mo.node === h.dom.document.documentElement && mo.opts.attributeFilter.includes("data-ui-theme"), ":root data-ui-theme is observed");
+
+  // The app's Light switch: --text changes, :root's data-ui-theme mutates.
+  text = "#111111";
+  mo.fn([{ attributeName: "data-ui-theme" }]);
+  log.length = 0; clock += 40;
+  replay.draw(false);
+  assert.ok(fills().includes("#111111") && !fills().includes("#eeeeee"), `a playing draw(false) paints the new ink (${fills()})`);
+
+  // An OS change under SYSTEM does the same.
+  text = "#222222";
+  for (const fn of mqListeners) fn({ matches: true });
+  log.length = 0; clock += 40;
+  replay.draw(false);
+  assert.ok(fills().includes("#222222"), "the OS scheme change is picked up too");
+
+  replay.dispose();
+  assert.equal(mqListeners.size, 0, "dispose removes the matchMedia listener");
+  assert.ok(observers.every((o) => !o.live), "dispose disconnects the :root observer");
+});

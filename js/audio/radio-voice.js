@@ -1015,7 +1015,7 @@ var RadioVoice = (function () {
      * silent for the whole race, which is what a player turning it off asked
      * for. MASTER SOUND still gates this, because that switch means silence. */
     function preview(speaker, text) {
-      if (!canSpeak({ soundOn: G.soundOn })) return false;
+      if (!canSpeak({ soundOn: audioOn(G) })) return false;
       const sp = TONE[speaker] ? speaker : "radio";
       const t = toneFor(sp, tune);
       const words = speakable(text || SAMPLE[sp] || SAMPLE.radio);
@@ -1027,7 +1027,7 @@ var RadioVoice = (function () {
       activeKind = sp === "coach" ? "coach" : sp === "control" ? "warning" : "info";
       if (packFor(sp)) {
         const id = recordedPack(sp), gen = previewGen;
-        const play = () => gen === previewGen && canSpeak({ soundOn: G.soundOn }) && speakPack({ speaker: sp, text: words, leadMs: 0, budgetMs: 15000 }, true);
+        const play = () => gen === previewGen && canSpeak({ soundOn: audioOn(G) }) && speakPack({ speaker: sp, text: words, leadMs: 0, budgetMs: 15000 }, true);
         if (pack.load && !pack.ready(id)) { pack.load(id).then((ready) => { if (ready) play(); }); return true; }
         return !!play();
       }

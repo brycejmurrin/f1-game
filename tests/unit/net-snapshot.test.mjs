@@ -453,6 +453,33 @@ test("a braking car is predicted short of where flat speed would put it", () => 
   assert.ok(Math.abs(o.speed - 46) < 1e-9, `speed should be 46, got ${o.speed}`);
 });
 
+test("a dropout breaks the braking estimate until two fresh poses arrive", () => {
+  const buf = NetSnapshot.createInterp({ total: TOT, delayMs: 100 });
+  function receive(tick, s, speed) {
+    const bytes = NetSnapshot.encodeSnapshot(tick, [{ id: 5, car: car({ s, speed, braking: true }) }]);
+    const packet = NetSnapshot.decodeSnapshot(bytes);
+    buf.adopt(packet.tick, packet.cars[0], tick);
+  }
+  receive(1000, 100, 80);
+  receive(2000, 160, 40);
+  assert.equal(buf.sample(2050).s, 160, "the drawn pose snaps over the dropout");
+  const predicted = buf.predict(2125);
+  assert.deepEqual([predicted.s, predicted.speed], [165, 40], "no braking rate from the old packet");
+  assert.equal(buf.sample(2225).s, predicted.s, "delayed display agrees with contact at the same instant");
+
+  receive(2100, 163.9, 38);
+  assert.equal(buf.predict(2200).speed, 36, "two fresh poses restore observed braking");
+});
+
+test("the configured interpolation gap remains inclusive for braking", () => {
+  const buf = NetSnapshot.createInterp({ total: TOT, maxInterpGapMs: 100 });
+  buf.push(1000, car({ speed: 50 }));
+  buf.push(1100, car({ speed: 48, braking: true }));
+  assert.equal(buf.predict(1200).speed, 46);
+  buf.push(1201, car({ speed: 46, braking: true }));
+  assert.equal(buf.predict(1301).speed, 46);
+});
+
 test("the prediction never runs past a stop, or past the slow-down cap", () => {
   // A jittery pair of packets can imply an absurd rate. Two clamps bound it:
   // the car never reverses, and extrapolation may not shave more than the

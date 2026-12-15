@@ -20,7 +20,9 @@ function create(G) {
   // Paint `rows` (the model's classification, car refs already dropped) into
   // #q-table and retitle. null rows clear the table — the sheet opening on an
   // empty model is legitimate (nothing simulated yet).
-  function build(rows, startPosition = null) {
+  function build(rows, startPosition = null, provisional = false) {
+    pendingPole = false;
+    if (!rows) poleNew = false;
     const body = $("q-table");
     if (!body) return;
     body.textContent = "";
@@ -66,7 +68,9 @@ function create(G) {
     // update leaves the player off driven P1 while #quali stays open.
     const me = rows.find((r) => r.isPlayer);
     const drivenPole = !!(me && me.pos === 1 && me.human);
-    if (drivenPole && typeof Badges !== "undefined" && Badges.onPole().length) poleNew = true;
+    // A late rival can still displace us, even after START ANYWAY becomes available.
+    pendingPole = drivenPole && provisional;
+    if (drivenPole && !pendingPole && typeof Badges !== "undefined" && Badges.onPole().length) poleNew = true;
     else if (!drivenPole) poleNew = false;
     if (poleNew) {
       const card = document.createElement("div"); card.className = "res-personal";
@@ -75,18 +79,20 @@ function create(G) {
       body.appendChild(card);
     }
   }
-  let poleNew = false;
+  let poleNew = false, pendingPole = false;
 
-  function open(rows, startPosition) {
+  function open(rows, startPosition, provisional) {
     Log.info("ui", "QualiSheet.open");
-    build(rows, startPosition);
+    build(rows, startPosition, provisional);
     Screens.go("quali");
     ScrollFade.refresh();
     // Say the pole badge (see results-sheet.js sayCards).
     if (poleNew && typeof LiveRegion !== "undefined") setTimeout(() => LiveRegion.say(I18n.t("results.badgeUnlocked", null, "BADGE UNLOCKED") + " " + Badges.labelOf("pole"), "save"), 0);
   }
-  function close() {
+  function close(acceptGrid = false) {
     Log.info("ui", "QualiSheet.close");
+    if (acceptGrid && pendingPole && typeof Badges !== "undefined") Badges.onPole();
+    pendingPole = false;
     Screens.go("quali", true);
     poleNew = false;
   }

@@ -43,6 +43,13 @@
  *                                       who acts (orchestrator: carry routine; Bryce: tap (protected); owner or
  *                                       CONTINUE PR: re-read) (#9444 row 1).
  *   LAND-QUEUE run <id> "<job>" queued <age>   a land.yml job still queued after QUEUE_MIN.
+ *   TIP-RED <workflow> run <id> <age>: … → <act>   an open `tip-red:` bulletin on the Board (#1780: tip-alarm.mjs for a
+ *                                       red Pages or nightly run, merge-train.mjs when a train's base run confirms its
+ *                                       failed specs on the tip) not yet closed by a `tip-green:`. The act: an open
+ *                                       `deploy:red` PR is the fix in flight (wait, sync after it lands); none →
+ *                                       launch ONE `DEPLOY-RED <run id>` fixer, deduped with `brief.mjs dup
+ *                                       --deploy-red <run id>` and exempt from admit 0 (#12051 fix 1: train #12026's
+ *                                       base red had no owner while admit read 0).
  *
  *   node tools/ci/land-stall.mjs           # the lines, then `= land-stall none|<k> stall(s) (…)`
  *   node tools/ci/land-stall.mjs --json    # { stalls, requests }
@@ -51,13 +58,15 @@
  */
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { DEPLOY } from "./github-api.mjs";
+import { DEPLOY, REPO } from "./github-api.mjs";
 import { createSnapshot } from "../lib/pr-snapshot.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
 import { mergeStatus, mergeLabel, mergeFlags, trainBoardable, ageWord, refusedRows } from "./lib/merge-status.mjs";
 import { trainManifest } from "./merge-train.mjs";
 import { judge, gateVoidsConfig, lineFor } from "./config-carry.mjs";
+import { listAll } from "./merge-gate.mjs";
 import { handoffLease, leaseState, leaseWord } from "./lib/lease.mjs";
+import { openBulletins, bulletinAuthors, LABEL as DEPLOY_RED_LABEL } from "./tip-alarm.mjs";
 
 export const UNMOVED_MIN = 60;
 export const TRAIN_IDLE_MIN = 45;
@@ -169,7 +178,46 @@ export function ownerWorking(body, now = Date.now()) {
 export const configVoidAct = (d) => d.verdict !== "carry" ? `→ owner or CONTINUE PR: ${lineFor(d).replace(/^#\d+ /, "")}`
   : d.cls === "protected" ? "→ Bryce: tap (protected)" : "→ orchestrator: carry routine";
 
-const names = (pr) =>(pr?.labels || []).map((l) => (typeof l === "string" ? l : l?.name)).filter(Boolean);
+const names = (pr) => (pr?.labels || []).map((l) => (typeof l === "string" ? l : l?.name)).filter(Boolean);
+
+/** The Board issue the tip bulletins live on (tip-alarm.yml, merge-train.mjs BOARD_ISSUE). */
+export const BOARD = 1780;
+/** How far back the Board's comments are read for an open bulletin (hours). The Board takes ~145 comments a day
+ *  (measured 2026-12-14), so this keeps the read at about two pages; a tip red older than this has been seen. */
+export const BULLETIN_HOURS = 24;
+/** Most Board pages of 100 read per run; more is an error (a partial list could miss the newest bulletin). */
+export const BOARD_PAGES = 5;
+/** The Board comments path for `now` (listAll adds per_page and page), its `since` floored to the hour so one hour
+ *  shares a cached read. Pure. */
+export const boardPath = (now = Date.now()) => {
+  const h = Math.floor((now - BULLETIN_HOURS * 3600_000) / 3600_000) * 3600_000;
+  return `issues/${BOARD}/comments?since=${new Date(h).toISOString().replace(/\.\d{3}Z$/, "Z")}`;
+};
+/** merge-train.mjs posts its base-red bulletin with LAND_TOKEN, the apex26-ci app (2026-12-14 20:06Z, train #12026),
+ *  which tip-alarm's author list leaves out. An app login ends in `[bot]`, which no user can take. */
+export const isCiApp = (login) => /^apex26-ci(-\d+)?\[bot\]$/.test(String(login || ""));
+
+/** The open tip-red bulletins in Board comments, oldest first: [{ workflow, runId, at, url }]. A bulletin is closed by
+ *  a later `tip-green:` for its workflow (openBulletins) or by a `deploy:red` PR in `pulls` that merged after it (a
+ *  base-red bulletin gets no tip-green: tip-alarm reads only its own authors). Pure. */
+export function tipReds(comments, { repo = REPO, pulls = [] } = {}) {
+  const rows = comments || [];
+  const at = new Map(rows.map((c) => [c?.id, c?.created_at]));
+  const authors = [...bulletinAuthors(repo), ...new Set(rows.map((c) => c?.user?.login).filter(isCiApp))];
+  const fixed = pulls.filter((p) => p?.merged_at && names(p).includes(DEPLOY_RED_LABEL)).map((p) => p.merged_at).sort().at(-1) || "";
+  return Object.entries(openBulletins(rows, authors)).filter(([, b]) => b.kind === "tip-red")
+    .map(([workflow, b]) => ({ workflow, runId: b.runId, at: at.get(b.commentId) || null, url: b.url }))
+    .filter((r) => !(fixed && r.at && fixed > r.at))
+    .sort((a, b) => String(a.at).localeCompare(String(b.at)));
+}
+
+/** TIP-RED's act: the open `deploy:red` PRs are the fix in flight; none → ONE DEPLOY-RED fixer. Pure. */
+export function tipRedAct(red, open = []) {
+  const fix = open.filter((p) => names(p).includes(DEPLOY_RED_LABEL)).map((p) => `#${p.number}`);
+  if (fix.length) return `fix in flight: ${fix.join(" ")} (deploy:red) — wait for it to land, then sync`;
+  return `launch ONE DEPLOY-RED ${red.runId} fixer unless one is live for this tip (brief.mjs dup --deploy-red ${red.runId}); exempt from admit 0`;
+}
+
 const minsSince = (at, now) => (now - Date.parse(at || "")) / 60000;
 
 /**
@@ -180,8 +228,13 @@ const minsSince = (at, now) => (now - Date.parse(at || "")) / 60000;
  *   recentTrains = recent pulls of any state (train/ heads are picked out); landJobs = jobs of live land.yml runs.
  * @returns {Array<{ kind: "land" | "train" | "queue", line: string }>}
  */
-export function stalls({ open = [], statuses = {}, mergeable = {}, deployTip = null, recentTrains = [], landJobs = [], configVoid = {}, now = Date.now() }) {
+export function stalls({ open = [], statuses = {}, mergeable = {}, deployTip = null, recentTrains = [], landJobs = [], configVoid = {}, tipRed = [], now = Date.now() }) {
   const out = [];
+  // #12051 fix 1: every confirmed red on the deploy tip gets an owner, first, whatever admit reads.
+  for (const r of tipRed) {
+    const m = r.at ? minsSince(r.at, now) : NaN;
+    out.push({ kind: "tip-red", line: `TIP-RED ${r.workflow} run ${r.runId} ${Number.isFinite(m) ? ageWord(m) : "?"}: open tip-red bulletin on Board #${BOARD}${r.url ? ` (${r.url})` : ""}`, act: tipRedAct(r, open) });
+  }
   const openTrains = new Set(open.filter(isTrain).map((p) => p.number));
   const boarded = openTrainCars(open);
   const trainClosedAt = lastTrainClose(recentTrains);
@@ -275,7 +328,7 @@ export function footer(list) {
   if (!list.length) return "= land-stall none";
   const n = (k) => list.filter((s) => s.kind === k).length;
   const ex = n("excluded");
-  return `= land-stall ${list.length} stall(s) (${n("land")} land unmoved, ${n("clean")} clean-unarmed, ${n("stale-gate")} stale-gate, ${ex ? `${ex} excluded, ` : ""}${n("train") ? "train idle" : "trains ok"}, ${n("idle") ? "cars idle, " : ""}${n("config") ? "config wait, " : ""}${n("config-void") ? `${n("config-void")} config void, ` : ""}${n("queue")} queued)`;
+  return `= land-stall ${list.length} stall(s) (${n("tip-red") ? `${n("tip-red")} tip red, ` : ""}${n("land")} land unmoved, ${n("clean")} clean-unarmed, ${n("stale-gate")} stale-gate, ${ex ? `${ex} excluded, ` : ""}${n("train") ? "train idle" : "trains ok"}, ${n("idle") ? "cars idle, " : ""}${n("config") ? "config wait, " : ""}${n("config-void") ? `${n("config-void")} config void, ` : ""}${n("queue")} queued)`;
 }
 
 /** Gather the facts (GET only) and evaluate. `request` / `snapshot` injectable for tests. */
@@ -290,6 +343,8 @@ export function measure(opts = {}) {
   // https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-workflow
   // in_progress first: the 30-run job cap below must never let queued runs crowd out a live screen (#11420 m2).
   const runPaths = ["in_progress", "queued"].map((s) => `actions/workflows/land.yml/runs?status=${s}&per_page=30`);
+  const now = opts.now ?? Date.now();
+  const board = boardPath(now);
   snap.prefetch([recentPath, ...runPaths, ...landing.map((p) => statusPath(p.head?.sha))]);
   const statuses = {};
   for (const p of landing) {
@@ -321,11 +376,15 @@ export function measure(opts = {}) {
     if (j.error) return { ok: false, error: `land.yml run ${run.id} jobs: ${j.error}` };
     for (const job of j.json || []) landJobs.push({ runId: run.id, job });
   }
+  // A Board read failure only loses the TIP-RED lines, never the land stalls: note it on stderr.
+  const bc = listAll(board, snap.get, (j) => j, BOARD_PAGES);
+  if (bc.error) console.error(`land-stall: Board #${BOARD} comments unread (${bc.error}): TIP-RED not checked`);
+  const tipRed = bc.error ? [] : tipReds(bc.rows, { pulls: recent.json || [] });
   // config-carry's core, only for land PRs whose gate refuses config (GET only).
   const configVoid = {};
   for (const p of landing) if (gateVoidsConfig(statuses[p.number])) { const d = judge(p, snap.get); if (d) configVoid[p.number] = d; }
   snap.save();
-  return { ok: true, stalls: stalls({ open, statuses, mergeable, deployTip, recentTrains: recent.json || [], landJobs, configVoid, now: opts.now ?? Date.now() }), requests: snap.stats() };
+  return { ok: true, stalls: stalls({ open, statuses, mergeable, deployTip, recentTrains: recent.json || [], landJobs, configVoid, tipRed, now }), requests: snap.stats() };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -343,6 +402,8 @@ One line per land stall (#7837 F3), then \`= land-stall none|<k> stall(s) (…)\
   CONFIG-WAIT       one line: the land cars at config=FAIL waiting on Bryce's config-ok, with minutes (#9184)
   CONFIG-VOID #<n>  a sync voided config-ok, no live owner: config-carry's verdict and who acts (#9444)
   LAND-QUEUE        a land.yml job queued more than ${QUEUE_MIN} min
+  TIP-RED           an open tip-red: bulletin on Board #${BOARD}; ends \`→ fix in flight: #<n>\` or
+                    \`→ launch ONE DEPLOY-RED <run> fixer …; exempt from admit 0\` (#12051)
 Read-only (GET). Exit 0 none, 1 a stall, 2 bad args, 3 API/token.`);
   const bad = argv.find((a) => a !== "--json");
   if (bad) { console.error(`land-stall: unknown arg: ${bad}`); process.exit(2); }

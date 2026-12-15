@@ -4,7 +4,7 @@ Read this when a journey needs measured feedback text, an axe scan, or proof tha
 
 ## Local automated evidence
 
-The existing CSS loop accepts `--axe` to scan the opened screen with the locked
+`node tools/ui/css-play.mjs --screen <id> --axe` (browser: parent only) scans the opened screen with the locked
 local axe-core package. See [free design tooling](../../../../docs/DESIGN-TOOLS.md).
 Retain incomplete checks for review; automated results do not replace the
 keyboard, touch, screen-reader, focus, and scroll checks in SKILL.md.
@@ -17,7 +17,8 @@ Its geometry and ARIA fields are observations: inactive panes and clipped
 screen-reader announcements can be intentional. Summary rows say
 `feedback-observation`, never an automatic accessibility failure.
 
-For a journey requiring visible feedback, use the existing explorer replay:
+For a journey requiring visible feedback, add a step to an explorer replay
+(`node tools/ui/explorer.mjs replay <scenario.json>`, browser: parent only):
 `{"type":"assert","oracle":{"type":"feedback","selector":"#vs-status","text":"Paste their invite code first."}}`.
 This requires one populated feedback element, matching rendered text and a fully inside
 viewport/scrollport rectangle. It never scrolls, focuses or retries. CSS clips/masks, non-axis-aligned transforms and self-overflowing text remain

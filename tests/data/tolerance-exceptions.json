@@ -104,6 +104,18 @@
       "reason": "seedFromSegments deleted per #11665 P3 — test-only export, no production caller"
     },
     {
+      "file": "tests/unit/car-materials.test.mjs",
+      "line": "assert.ok(CarMaterials.EXHAUST, \"exhaust metal palette is exported\");",
+      "removed": true,
+      "reason": "CarMaterials.EXHAUST/SHADE deleted per #11877 A1 — export with no reader"
+    },
+    {
+      "file": "tests/unit/car-materials.test.mjs",
+      "line": "assert.equal(CarMaterials.SHADE, CarMaterialShade);",
+      "removed": true,
+      "reason": "CarMaterials.EXHAUST/SHADE deleted per #11877 A1 — export with no reader"
+    },
+    {
       "file": "tests/unit/track-editor-geometry.test.mjs",
       "line": "assert.ok(L > 2800 && L < 3600, `about the authored 3.28 km (${L.toFixed(0)}; the integrator's scale is undone)`);",
       "removed": true,

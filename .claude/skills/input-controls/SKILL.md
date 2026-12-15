@@ -1,6 +1,6 @@
 ---
 name: input-controls
-description: "Use when steering or controls misbehave: stuck touch steering or buttons on iPhone, phone-as-controller, gamepad dead zone or drift, tilt, assists or the GRIP STEER slider. Not for: grip or understeer → tune-physics; menu focus → ui-menu-a11y; screenshots → playwright-probe."
+description: "Use when controls misbehave: stuck iPhone touch steering/buttons, arrow keys leaking past menus, phone-as-controller, gamepad dead zone or drift, tilt, assists, GRIP STEER slider. Not for: understeer → tune-physics; menu focus → ui-menu-a11y; screenshots → playwright-probe."
 ---
 
 # Driving input — devices, not forces
@@ -17,7 +17,8 @@ paired stays here. Menu Escape/focus/layout → **ui-menu-a11y**; arrow keys lea
 - iOS user activation comes only from `touchend` / `pointerup` / `click`: a `requestGyro()` or audio request tied
   to `input.js`'s pointerdown handlers fails on the first tap (the phone page asks inside its CONNECT tap).
 - A short decay after lift is the `KEY_RAMP_OUT` ramp, not a stuck latch: `btn.left` false with `btn.steerVal`
-  falling = ramp; `btn.left` still true = latch.
+  falling = ramp; `btn.left` still true = latch. A non-zero `holdPointers` entry (or `canvasTouches`) with no finger
+  down is a ghost pointer: its pointerup / touchend never arrived (WebKit; release net 4 in menu-leak-touch.md).
 - Gamepad has **no change events** — `Input.poll()` once per frame. The menu stick (`PAD_NAV_DEADZONE`) and tilt
   dead zones are separate from `padDeadzone`: do not conflate.
 - `UiLayers` must eat keys while a menu is up (a leak is this skill); an Escape that opens a `<dialog>` must
@@ -27,17 +28,22 @@ paired stays here. Menu Escape/focus/layout → **ui-menu-a11y**; arrow keys lea
 
 1. Reproduce at Bryce's iPhone profile (AGENTS.md §Critical conventions) before any desk device: the bug is usually
    touch-only. Drive it from the parent session (skill **mcp-probe**); subagents never start a browser (rule 10).
-2. Read `__apex.inputState()`: `steerMode` first (`buttons` / `touch` = drag / `tilt`), then `btn.*` (buttons),
-   `touchSteer` / `touchActive` (drag), `pad.*` (gamepad) or `gate` (menu leak).
-3. Find which source wins in `Input.steer()` and which file owns it → [references/sources-and-files.md](references/sources-and-files.md).
-   Which source wins: save `__apex.inputState()` and run `node tools/shot/steer-triage.mjs --from <file>`.
-4. Route the symptom to its reference (below) and fix there.
-5. Changed a default or a slider? Add the `STEER_SCHEMA` step and check `tests/specs/steer-migration.spec.js`
-   → [references/assists.md](references/assists.md).
-6. Verify with the loop in AGENTS.md. Node pins for this area: `tests/unit/key-binds.test.mjs`,
-   `tests/unit/ui-improve-pass.test.mjs`. The browser specs (`test:input`) run on the PR only, as `select-specs`
-   selects them; a spec it leaves out is named in the PR, and a whole group (`node tools/ci/remote-group.mjs input`) is Bryce's
-   opt-in (rule 5).
+   Emulation misses WebKit ghost pointers (four instrumented runs never reproduced the buttons-mode stuck throttle):
+   on the real phone load `?inputdebug=1` (an on-screen readout of sources and held-pointer counts) or measure
+   through skill **phone-bridge**.
+2. Save `__apex.inputState()` and run `node tools/shot/steer-triage.mjs --from <file>`: it names the source
+   `Input.steer()` picks and the reference for each symptom (latch, ramp, ghost pointer, menu gate, uncalibrated
+   pad). By hand: `steerMode` first (`buttons` / `touch` = drag / `tilt`), then `btn.*` + `holdPointers` (buttons),
+   `touchSteer` / `touchActive` / `canvasTouches` (drag), `pad.*` (gamepad) or `gate` (menu leak); the file that
+   owns the winning source → [references/sources-and-files.md](references/sources-and-files.md).
+3. Route the symptom to its reference (below) and fix there.
+4. Changed a default, a slider or a steer preset? Add the `STEER_SCHEMA` step and check
+   `tests/specs/steer-migration.spec.js` → [references/assists.md](references/assists.md).
+5. Verify with the loop in AGENTS.md; `pick-tests` names the browser group (`test:input`; the whole group is
+   `node tools/ci/remote-group.mjs input`, rule 5). Node pins:
+   `input-source-precedence` (source order, with sources-and-files.md), `steer-triage` (the triage tool and its REF
+   map), `steer-presets`, `key-binds`, `pad-calibrate`, `touch-drag-anchor`, `ui-improve-pass`
+   (`tests/unit/<name>.test.mjs`).
 
 ## References
 

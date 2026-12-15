@@ -1,6 +1,6 @@
 ---
 name: css-play
-description: "Use when tweaking one menu or HUD element (padding, font size, safe area, tap target) with screenshots, or restructuring screens, DOM or design tokens (BEM/CUBE/ITCSS). Not for: a cramped screen → ui-menu-a11y; the whole-UI review → survey-ui-matrix; dead CSS → slim-bloat."
+description: "Use when tweaking a menu/HUD element (padding, font size, safe area, tap target) with screenshots, or restructuring screens, DOM, tokens, duplicate classes (BEM/CUBE/ITCSS). Not for: cramped screen → ui-menu-a11y; whole-UI review → survey-ui-matrix; dead CSS → slim-bloat."
 ---
 
 # Playing with menu / HUD CSS
@@ -18,7 +18,8 @@ hot-swap the stylesheet, screenshot. For cache behavior, read
   [references/restructure.md](references/restructure.md) first.
 
 A tweak on a NAMED element stays here; a screen that does not FIT or clips → **ui-menu-a11y** (it hands
-back this loop); the whole matrix → **survey-ui-matrix**; canvas / 3D → **playwright-probe**.
+back this loop); the whole matrix → **survey-ui-matrix**; canvas / 3D → **playwright-probe**; a JS dedupe or
+carve → **gardener** (a CSS class family stays here).
 
 ## Command
 
@@ -34,15 +35,15 @@ node tools/ui/css-play.mjs garage --sel "#cs-tabs" --css css/carsetup.css
 `no-store`). `--inject ".sheet{…}"` is an overlay. Output:
 `artifacts/css-play/<screen>-<stamp>/{shot.png,dom.json,meta.json}`.
 
-Unknown screen or a sub-panel: `--click "#mb-foo" --root "#id"`. With `--screen`,
-`--click` runs EXTRA clicks after the catalog path; only with `--root` (no catalog
-id) does it REPLACE the path, so give the whole route: settings DISPLAY panel =
+Unknown screen or a sub-panel: `--click "#mb-foo" --root "#id"`. Without `--root`,
+`--click` runs EXTRA clicks after the catalog path; any `--root` (even beside `--screen`)
+makes `--click` the WHOLE route, so give every click: settings DISPLAY panel =
 `--click "#mb-settings,#pm-open-display" --root "#pm-panel-display" --sel ".tune-row"`.
 Door and screen ids drift: read them from `--list` (catalog ids are a subset of
 `SCREENS` in `tools/ui/menu-screens.mjs`), not from this file.
 Every step here is a browser run: session only, never a subagent (AGENTS.md rule 10;
 `launchChromium` throws under `APEX_SUBAGENT`), never beside a Playwright group.
-`--help`/`--list` need none. The default is already Bryce's phone (852x393, touch);
+`--help`/`--list`/`--print-collector` need none. The default is already Bryce's phone (852x393, touch);
 only `--desktop` (1280x720 mouse) or `--viewport WxH` changes it.
 
 Who owns a row (tune-row, set-row, the pause sheet and its chips): [references/loop.md §Who owns a row](references/loop.md#who-owns-a-row).
@@ -54,12 +55,14 @@ An edit that changes nothing on screen: a LATER `@layer` or a more specific rule
 2. **Open through the app's buttons**, never `hidden = false` on a dialog.
 3. **One browser at a time** — [mcp-probe traps](../mcp-probe/references/traps-chrome.md).
 4. **Do not run `layout-audit` per edit or for one screen.** That is the matrix: once, as a restructure's before-count only.
-5. **A change to TYPE METRICS (font-size, tracking, weight, gap) invalidates a pixel golden: re-bless in the SAME
-   commit.** Read [references/baseline.md](references/baseline.md) first. Never run the spec locally (AGENTS.md rule 5).
+5. **A change to TYPE METRICS (font-size, tracking, weight, gap) invalidates a pixel golden: re-bless on the SAME
+   PR before land**, from the red ready run's artifacts. How: [references/baseline.md](references/baseline.md).
 
-Live MCP session (already on localhost): `browser_resize` →
-`browser_evaluate` the `collectDomInfo` body from `css-play.mjs` →
+Live MCP session (already on localhost): `browser_resize` → `browser_evaluate` the function
+`node tools/ui/css-play.mjs --print-collector [--root SEL] [--sel SEL]` prints (no browser) →
 `browser_take_screenshot`. Hide `#game` first.
+
+Editing `tools/ui/css-play.mjs` itself: `node --test tests/unit/css-play.test.mjs` (node-only).
 
 ## Load on demand
 

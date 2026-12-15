@@ -72,6 +72,19 @@ test("brakeTarget: the pooled array path and the indexed window agree on the rec
   });
 });
 
+test("brakeTarget stops advancing window distances once a tight corner rules out the tail", () => {
+  const ai = load(), n = 64;
+  const k = new Float64Array(n), mu = new Float64Array(n).fill(1), bank = new Float64Array(n);
+  k[0] = 0.08;
+  const ctx = { traits: { skill: 1, craft: 0.8, optimism: 0, consistency: 0.75 }, brake: 22 };
+  const first = ai.brakeTarget({ ...ctx, samples: ai.lookWindow(k, mu, 1, 2, 4, bank) });
+  const samples = ai.lookWindow(k, mu, n, 2, 4, bank);
+  let reads = 0;
+  Object.defineProperty(samples, "step", { get() { reads++; return 4; } });
+  assert.equal(ai.brakeTarget({ ...ctx, samples }), first);
+  assert.ok(reads < n, `walked the full window (${reads} step reads)`);
+});
+
 test("brakeTarget: repeated calls on one ctx are stable (no hidden state across calls)", () => {
   const r = GOLD.recs.find(x => x.blocker && x.blockerGap < 16);
   const c = ctxOf(r, windowOf(r), true);

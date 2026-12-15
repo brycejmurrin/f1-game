@@ -53,7 +53,16 @@ async function hostUp(startRace) {
   const qualiNet = { onPeerQuali() {}, onPeerQualiLive() {}, openQualiForNet: (done) => { G._done = done; } };
   const lobby = NetLobby.create(G, { raceSettings: { setNetRoom() {} }, qualiNet });
   let far = null;
-  lobby.setTransportFactory(() => { const p = NetTransport.loopback({ latencyMs: 0 }); far = p[1]; return p[0]; });
+  lobby.setTransportFactory(() => {
+    const [host, guest] = NetTransport.loopback({ latencyMs: 0 });
+    // The first pump sets each wire clock's origin. Start both before the
+    // handshake so a delayed guest hello cannot leave later events queued.
+    const now = performance.now();
+    host.pump(now);
+    guest.pump(now);
+    far = guest;
+    return host;
+  });
   const old = NetTransport.prefetchIce; NetTransport.prefetchIce = () => null;
   try { await lobby.host(); } finally { NetTransport.prefetchIce = old; }
   lobby.watchForOpen(); await sleep(400);

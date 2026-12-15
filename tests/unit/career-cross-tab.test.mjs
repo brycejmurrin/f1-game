@@ -863,7 +863,7 @@ test("calendar adoption carries current paid escrow and weekend lock to the rema
 
 // Execute the actual planning UI with a small DOM; source-text references alone
 // cannot prove that recovery actions download the right snapshot or require consent.
-function planningUiFixture({ protectedSave = false, conflict = false, locked = false, emptyCatalog = false, short = false, free = false } = {}) {
+function planningUiFixture({ I18n = i18nStub(), protectedSave = false, conflict = false, locked = false, emptyCatalog = false, short = false, free = false } = {}) {
   class Node {
     constructor(tag, cls = "", text = "") { this.tag = tag; this.className = cls; this.textContent = text; this.children = []; this.attrs = {}; }
     appendChild(n) { n.parentNode = this; this.children.push(n); return n; }
@@ -895,7 +895,7 @@ function planningUiFixture({ protectedSave = false, conflict = false, locked = f
     sponsor: () => ({ possible: false, start: 0 }), objectiveLocked: () => locked, round: () => 0, facilityCost: () => 3000,
     freeMoney: () => free, OBJ_BONUS: 150 };
   const CareerPlanning = { STAKE: 50 };
-  const ctx = vm.createContext({ Career, CareerPlanning, Dom: { el, paintPressed }, Blob,
+  const ctx = vm.createContext({ I18n, Career, CareerPlanning, Dom: { el, paintPressed }, Blob,
     document: { body: new Node("body"), createElement: (tag) => new Node(tag) },
     URL: { createObjectURL: (blob) => { const id = "blob:" + blobs.size; blobs.set(id, blob); return id; }, revokeObjectURL: (id) => revoked.push(id) },
     setTimeout: (fn) => { fn(); return 0; },
@@ -937,6 +937,19 @@ test("actual protected UI requires two taps to adopt, reports failure and rebuil
   adopt.click(); assert.equal(f.calls.adopt, 1); assert.equal(f.calls.rebuild, 0);
   assert.match(f.text(f.left), /Original remains protected/);
   f.permitAdoption(); adopt.click(); assert.equal(f.calls.adopt, 2); assert.equal(f.calls.rebuild, 1);
+});
+
+test("cash forecasts and hiring quotes follow the selected game locale", () => {
+  for (const locale of ["de", "en"]) {
+    const n = new Intl.NumberFormat(locale).format;
+    const f = planningUiFixture({ I18n: { n } });
+    const forecast = f.left.children.at(-1).children.at(-1);
+    assert.equal(forecast.textContent.split(" before salary")[0],
+      `${n(1000)} cr after purchase · 95 cr upcoming wages · next-round balance 905–${n(2800)} cr`);
+    f.UI.cashNote(f.factory, 0, 1250);
+    assert.equal(f.factory.children.at(-1).textContent,
+      `${n(1000)} cr after purchase · ${n(1250)} cr / round wages · conservative next balance 905 cr (before income; floors at zero)`);
+  }
 });
 
 test("actual planning cards explain lost sponsors, lock style/stake controls, and quote factory/wages", () => {

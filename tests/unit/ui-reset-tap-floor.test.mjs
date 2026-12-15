@@ -11,7 +11,7 @@ import {
   readFloors, toCssPx, judgeTap, unionRect, measureTapTarget, isRendered, TAP_FLOOR_SRC, WCAG_MIN, COMFY_FALLBACK,
 } from "../../tools/ui/tap-floor.mjs";
 import { resetOverlays, resetConfig, ROUTE_BODY_CLASSES, NEVER_HIDE } from "../../tools/ui/ui-reset.mjs";
-import { OVERLAY_IDS } from "../../tools/ui/menu-screens.mjs";
+import { OVERLAY_IDS, SCREENS } from "../../tools/ui/menu-screens.mjs";
 import { parseThemes, themeTag, rowTheme } from "../../tools/ui/theme-axis.mjs";
 import { auditCellKey, diffAudits } from "../../tools/ui/audit-diff.mjs";
 
@@ -184,6 +184,18 @@ test("a paused race leaves by QUIT (armed twice), not RESUME", async () => {
   assert.deepEqual(r.fallbackIds, []);
 });
 
+test("the survey loading card releases its controller without a forced hide", async () => {
+  const page = fakePage({ open: ["loading"], gates: ["loading"] });
+  const plate = page.els.get("loading");
+  plate.dispatchEvent = (event) => {
+    assert.equal(event.type, "apex-survey-reset");
+    plate.hidden = true;
+  };
+  const result = await runReset(page, resetConfig(OVERLAY_IDS, { settleMs: 0, plateMs: 0 }));
+  assert.deepEqual(result.closed, [{ id: "loading", how: "survey-stop" }]);
+  assert.deepEqual(result.fallbackIds, []);
+});
+
 test("a gate with no door is stuck: hidden=true fallback, named; DataHub closed by its module", async () => {
   let hubOpen = true;
   const page = fakePage({ open: ["loading"], gates: ["loading"] });
@@ -247,3 +259,47 @@ test("the reset/tap-floor callers parse, and menu-mock still exports its page fu
   assert.equal(typeof mm.leaveToMenu, "function");
   assert.equal(typeof mm.probeMenu, "function");
 });
+
+for (const screen of ["photostudio", "photostudiocircuit"]) {
+  test(`${screen} waits for a fresh frame and restores rendering on success and failure`, async () => {
+    const studio = SCREENS.find(({ id }) => id === screen);
+    for (const initial of [true, false]) for (const fail of screen === "photostudio" ? ["present", null] : ["switch", "present", null]) {
+      let paused = initial, open = false, frames = 0, source = "home";
+      const scene = { dataset: {} };
+      const globals = {
+        window: { __apex: {
+          headless(value = paused) { paused = value; return paused; },
+          awaitPresent() {
+            assert.equal(paused, false);
+            assert.equal(scene.dataset.homeReady, "1");
+            frames++;
+            if (fail === "present") throw new Error("frame unavailable");
+          },
+        } },
+        document: { getElementById: id => id === "overlay" ? scene : { click() { assert.equal(paused, false); open = true; } } },
+        PhotoStudio: { state: () => ({ open, source }) },
+      };
+      const page = {
+        evaluate(fn, arg) { return vm.runInNewContext("(" + fn + ")(arg)", { ...globals, arg }, { filename: path.join(ROOT, "tools/ui/menu-screens.mjs") }); },
+        selectOption(selector, value) {
+          assert.equal(open, true);
+          assert.equal(paused, false);
+          assert.equal(value, "circuit");
+          if (fail === "switch") throw new Error("switch failed");
+          source = "home-track";
+        },
+        waitForFunction(fn, arg) {
+          assert.equal(this.evaluate(fn, arg), false);
+          scene.dataset.homeReady = "1";
+          assert.equal(this.evaluate(fn, arg), true);
+        },
+      };
+      if (fail === "switch") await assert.rejects(studio.open(page), { message: "switch failed" });
+      else if (fail) await assert.rejects(studio.open(page), { message: "frame unavailable" });
+      else await studio.open(page);
+      assert.equal(frames, fail === "switch" ? 0 : 1);
+      assert.equal(source, screen === "photostudiocircuit" && fail !== "switch" ? "home-track" : "home");
+      assert.equal(paused, initial);
+    }
+  });
+}
