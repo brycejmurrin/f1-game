@@ -1091,7 +1091,7 @@ body.in-race:not(.hud-hidden) > #btn-cam {
   border-inline-start: 3px solid var(--text); background-color: var(--surf-3);
   width: min(154px, 42vw);
 }
-:is(#hud-arrange-header, #dock-edit-header) button:is([aria-expanded="true"], [aria-pressed="true"]) {
+:is(#hud-arrange-header, #dock-edit-header) button:is([aria-expanded="true"], [aria-pressed="true"]), #hud-arrange-type-size[aria-expanded="true"] {
   box-shadow: inset 0 -3px var(--text); background: var(--surf-3);
 }
 :is(#hud-arrange-cancel, #dock-edit-cancel) { margin-inline-start: auto; }

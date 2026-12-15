@@ -162,7 +162,7 @@ const HudArrange = (() => {
     let revealed = [];     // [{ el, hidden, text:[{el, text}] }] pieces we unhid with sample content
     let move, bar = null, nameEl = null, hintEl = null, scope, picker = null, visibilityRow = null, notch, switchButton;
     let focusGeneration = 0;
-    let expanded = false, coarse = false, metricPicker, metric = "s", valueField, stepPick;
+    let expanded = false, coarse = false, metricPicker, metric = "s", valueField, stepPick, typeSize, typing = false;
     const metricUnits = {width: "vw", minHeight: "vh", textSize: "%"};
     /* The metric a non-card panel reads is always Scale; the card choice itself survives a non-card round trip. */
     const activeMetric = () => HudLayout.cardSizing?.(selected) ? metric : "s";
@@ -503,11 +503,16 @@ const HudArrange = (() => {
       stepPick.setAttribute("data-arrows", "own");
       stepPick.style.cssText = selectCss + "width:112px;";
       for (const [value, label] of ArrangeNumber.STEPS) appendOption(stepPick, value, label);
+      // The typed size sits behind TYPE (#12178): open, the three fields wrapped the Tools row onto a third line, so the
+      // toolbar covered the map on a landscape phone (852×393: 178 px tall, 8..186).
+      typeSize = mk("Type", "Type a size", () => { typing = !typing; after(); if (typing) valueField.input.focus?.(); }, "hud-arrange-type-size");
+      typeSize.setAttribute("aria-controls", "hud-arrange-value");
+      measure.appendChild(typeSize);
       for (const control of [valueField.input, valueField.unitEl, stepPick]) measure.appendChild(control);
       const recover = mk("Bring into view", "Bring into view: move the selected element on screen without changing its size", bringIntoView, "hud-arrange-recover");
       recover.setAttribute("aria-describedby", "hud-arrange-hint");
       sections.fit.panel.appendChild(recover);
-      const reset = mk("Reset panel", "Reset panel to the shipped layout", () => { if (selected && !locked(selected)) { flush(); remember(); HudLayout.resetEl(selected, context.set, context.profile, true); dropIfUnchanged(); after(); } }, "hud-arrange-reset");
+      const reset = mk("Reset", "Reset panel to the shipped layout", () => { if (selected && !locked(selected)) { flush(); remember(); HudLayout.resetEl(selected, context.set, context.profile, true); dropIfUnchanged(); after(); } }, "hud-arrange-reset");
       measure.appendChild(reset);
       geometryButtons.push(smaller, larger, recover, reset, valueField.input);
       resetHud = mk("Reset HUD", "Reset HUD: restore this HUD profile and camera group", () => {
@@ -788,7 +793,9 @@ const HudArrange = (() => {
       else if (cur) reading = m === "textSize" ? "100%" : "Auto";
       nameEl.textContent = reading;
       nameEl.hidden = !cur;
-      valueField.input.hidden = valueField.unitEl.hidden = !cur;
+      valueField.input.hidden = valueField.unitEl.hidden = stepPick.hidden = !cur || !typing;
+      typeSize.hidden = !cur;
+      typeSize.setAttribute("aria-expanded", String(typing));
       valueField.paint();
       undo.disabled = !history.length;
       undo.setAttribute("aria-label", history.length ? "Undo edit in " + sideLabel(history.at(-1).side) : "Undo last HUD edit");

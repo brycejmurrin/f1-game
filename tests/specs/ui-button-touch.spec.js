@@ -1204,6 +1204,41 @@ test.describe("HUD — ARRANGE HUD on-screen editor", () => {
     expect(prof, "the drag is in apex26.hudLayout").toBeTruthy();
   });
 
+  // #12178: on the iPhone 15 landscape window, open Tools must not wrap the toolbar over the map. Two control rows
+  // (header + Move & size) plus the scope line measured 131 px at 852×393 (2026-12-15); the typed size waits behind
+  // TYPE. Before, the fields wrapped a third row: 178 px (8..186) over the map's centre, so a drag pressed the toolbar.
+  test.describe("iPhone 15 landscape toolbar budget", () => {
+    test.use({ ...uiTestOptions({ touch: true, viewport: { width: 852, height: 393 }, deviceScaleFactor: 1 }) });
+
+    test("the open Tools toolbar stays within two rows and the map under it still drags", async ({ page }) => {
+      await page.addInitScript(() => localStorage.removeItem("apex26.hudLayout"));
+      await page.goto("/");
+      await waitReady(page);
+      await page.evaluate(() => window.__apex.headless(true));
+      await openPauseSettings(page);
+      await page.locator("#pm-open-display").click();
+      await page.locator("#pm-hud-details > summary").click();
+      await page.locator("#pm-hud-arrange").click();
+      await page.waitForFunction(() => document.body.hasAttribute("data-hud-arrange"), null, { polling: 100, timeout: BOOT_MS });
+      await page.locator("#hud-arrange-move").click();
+      await page.locator("#hud-arrange-element").selectOption("map");
+      await expect(page.locator("#hud-arrange-tools")).toBeVisible();
+      const bar = await page.locator("#hud-arrange-bar").boundingBox();
+      expect(bar).not.toBeNull();
+      expect(bar.height, "open Tools: header + one Move & size row (budget 140 px)").toBeLessThanOrEqual(140);
+      const box = await page.locator("#minimap").boundingBox();
+      expect(box).not.toBeNull();
+      const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+      expect(await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest("#minimap"), [cx, cy]),
+        "the map's centre is not under the toolbar").toBe(true);
+      await page.mouse.move(cx, cy);
+      await page.mouse.down();
+      for (let i = 1; i <= 6; i++) await page.mouse.move(cx + 10 * i, cy);
+      await page.mouse.up();
+      await page.waitForFunction(() => HudLayout.get("map").x > 0, null, { polling: 100, timeout: BOOT_MS });
+    });
+  });
+
   test("HIDE removes a piece from the race, it stays a ghost while arranging, SHOW brings it back", async ({ page }) => {
     await page.addInitScript(() => { localStorage.removeItem("apex26.hudLayout"); localStorage.removeItem("apex26.hudElements"); });
     await page.goto("/");
