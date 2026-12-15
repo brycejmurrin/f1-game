@@ -1,5 +1,9 @@
 # Check focused F1 Dev Tools exports
 
+Kind: how-to
+
+Summary: Verify each focused F1 workflow group in isolated client profiles.
+
 Run this optional check when changing skill groups, client layouts or export manifests. Use a trusted local build because the check executes its exporter and loads the resulting skills into local clients. Run from the checkout root with Python 3.10+, the repository Node version and the target clients on PATH.
 
 ```sh
@@ -18,6 +22,6 @@ Each case stages a new package in its own temporary home and working directory. 
 
 Each output line is one JSON object. Exit 0 means every requested case passed. An empty or partial log without an exit status is inconclusive. Exit 1 indicates a failed check or setup error. Unknown hosts or groups produce usage errors with exit 2. Missing clients, timeouts and command failures generate a failed row and leave later clients eligible. The check omits raw prompt text and client error streams. Investigate the named client separately using the same version.
 
-On December 15, 2026, the 0.13.1 Drive export exposed three skills on all five clients. An invalid group was rejected. With a PATH containing only Node, the check reported both missing clients when asked for Claude and Copilot and exited 1.
+On December 15, 2026, all 35 cases passed with 0.13.1. The Drive export exposed three skills on all five clients. An invalid group was rejected. With a PATH containing only Node, the check reported both missing clients when asked for Claude and Copilot and exited 1.
 
 The matrix measures local discovery. Keep the full package release gate, prompt routing evaluations and gameplay checks separate. Discovery does not validate billing, live inference access or legal disclosures. The private build leaves the privacy and terms links unset pending approved destinations.
