@@ -786,9 +786,11 @@ var AudioPanel = (() => {
     // TEST is an explicit audition, independent of the automatic speech switch.
     const preview = (ch) => {
       if (ch === "announcer" && !recordedFor(ch)) { if (G.announcer && G.announcer.sample) G.announcer.sample(); return; }
-      const radio = G.radio;
-      if (radio && radio.preview && radio.preview(ch) && radio.previewGeneration && radio.stopPreviewIfGeneration)
-        voicePreview = { radio, generation: radio.previewGeneration() };
+      const radio = G.radio, ok = !!(radio && radio.preview && radio.preview(ch));
+      if (ok && radio.previewGeneration && radio.stopPreviewIfGeneration) voicePreview = { radio, generation: radio.previewGeneration() };
+      // #12400: a refused TEST says so on its own button (until the next press) instead of doing nothing.
+      const b = $("as-v-" + ch + "-test");
+      if (b) b.textContent = ok ? "TEST" : "NO VOICE";
     };
 
     function rememberVoiceFocus(host) {
