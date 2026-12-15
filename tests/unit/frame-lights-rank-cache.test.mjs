@@ -217,3 +217,23 @@ test("settled flicker ignores lampWarmupWarm, Infinity included (#11696)", () =>
     }
   }
 });
+
+test("shrinking and regrowing the lamp heaps matches a fresh camera and mirror", () => {
+  const live = load(), track = { _lights: street(12) }, cars = new Array(22).fill({});
+  function sample({ FL, clock, LT }, cap, z) {
+    LT.lampCull = cap;
+    const frame = {}, eye = [0, 1.2, z];
+    clock.now += 500; // allow the entry ramp to finish on every frame
+    FL.setFrameLights(frame, track, cars, eye, 1, [0, 0, 1], false);
+    const mirror = FL.viewLights(frame, eye, [0, 0, -1]);
+    return [frame.lights, frame.lampLum, mirror.lights].map(a => Array.from(a));
+  }
+  let z = 500;
+  for (const cap of [40, 12, 32, 16, 40]) {
+    z += 57;
+    assert.deepEqual(sample(live, cap, z), sample(load(), cap, z));
+  }
+  // Ranked even though all 38 fit. No stale entries may survive the sort.
+  track._lights = track._lights.slice(0, 38 * 15);
+  assert.deepEqual(sample(live, 40, z), sample(load(), 40, z));
+});
