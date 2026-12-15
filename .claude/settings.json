@@ -134,7 +134,6 @@
       "Skill(anthropic-skills:morning)",
       "Skill(anthropic-skills:pdf)",
       "Skill(anthropic-skills:pptx)",
-      "Skill(anthropic-skills:skill-creator)",
       "Skill(anthropic-skills:web-artifacts-builder)",
       "Skill(anthropic-skills:web-games)",
       "Skill(anthropic-skills:xlsx)",
