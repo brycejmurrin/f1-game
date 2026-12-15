@@ -282,3 +282,22 @@ test("the live tuner toolbar keeps preview and camera controls available", () =>
   assert.equal(h.doc.getElementById("pc-toggle").parentNode, toolbar);
   assert.equal(toolbar.querySelectorAll("button").some(el => el.textContent === "Arrange this screen"), false);
 });
+
+// #11857 L1: upright, the workspace is a bottom sheet (top:auto, bottom:0, 46svh tall, divided by the sheet zoom), so
+// the top of a portrait phone stays the live preview of the car being tuned.
+test("a portrait window docks the editor workspace as a bottom sheet", async () => {
+  const { cssRules } = await import("../helpers/css-rules.mjs");
+  const css = fs.readFileSync(new URL("../../css/tuner.css", import.meta.url), "utf8");
+  const sel = ":is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner).editor-workspace[data-editor-view]";
+  const rule = cssRules(css).find((r) => r.selector === sel && r.context.some((c) => /orientation:\s*portrait/.test(c)));
+  assert.ok(rule, "the portrait block targets the four editor workspaces");
+  assert.equal(rule.decls.get("bottom"), "0");
+  assert.equal(rule.decls.get("top"), "auto");
+  assert.equal(rule.decls.get("left"), "0");
+  assert.equal(rule.decls.get("right"), "0");
+  assert.equal(rule.decls.get("height"), "calc(46svh / var(--sheet-eff-scale, var(--ui-scale)))",
+    "46svh, zoom-corrected; css-vh-svh-pair-9479 guards the 46vh fallback before it");
+  const preview = cssRules(css).find((r) => r.selector === sel.replace("[data-editor-view]", '[data-editor-view="preview"]')
+    && r.context.some((c) => /orientation:\s*portrait/.test(c)));
+  assert.equal(preview?.decls.get("height"), "auto", "PREVIEW shrinks to its toolbar on the bottom edge");
+});

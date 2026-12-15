@@ -1505,6 +1505,24 @@ body:has(> #garrival:not([hidden])) #overlay { opacity: 0; pointer-events: none;
   :is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner).editor-workspace[data-editor-view] :is(button, select, summary, input:not([type="hidden"])) { min-height: var(--ew-tap); }
   .editor-workspace > .sheet-foot { background: var(--plate); }
 }
+/* PORTRAIT BOTTOM SHEET (#11857 L1, #11853 D4): upright, the rail took 88% of a 393 px width and hid the car being
+   tuned; the top 54% stays the live preview. The height is divided by the sheet zoom like the rail insets (46vh is the
+   css-vh-svh-pair-9479 fallback); the pads carry the safe-area insets. PREVIEW shrinks to its toolbar. */
+@media (orientation: portrait) {
+  :is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner).editor-workspace[data-editor-view] {
+    top: auto; bottom: 0; left: 0; right: 0; width: auto;
+    height: calc(46vh / var(--sheet-eff-scale, var(--ui-scale)));
+    height: calc(46svh / var(--sheet-eff-scale, var(--ui-scale)));
+    max-height: none;
+    padding-left: calc(var(--gap) * 1.5 + var(--sal) / var(--sheet-eff-scale, var(--ui-scale)));
+    padding-right: calc(var(--gap) * 1.5 + var(--sar) / var(--sheet-eff-scale, var(--ui-scale)));
+    padding-bottom: calc(var(--gap) * 7 / 6 + var(--sab) / var(--sheet-eff-scale, var(--ui-scale)));
+    border-radius: var(--r-md) var(--r-md) 0 0;
+  }
+  :is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner).editor-workspace[data-editor-view="preview"] {
+    height: auto;
+  }
+}
 } /* @layer components */
 
 /* #pc-toggle narrow/compact overrides, OUTSIDE @layer components on purpose:
