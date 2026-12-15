@@ -102,6 +102,7 @@ async function boot({ desktop = false } = {}) {
     disk, saved, SE, CB, SF, store, G, slot, download,
     core: vm.runInContext("SettingsExport._core", ctx),
     CAREER_V: vm.runInContext("SaveMigrate.CAREER_V", ctx),
+    ST: vm.runInContext("SteerTuning", ctx),
     SPEC: vm.runInContext("SettingsExport.SPEC", ctx),
     // Each door, exactly as the UI calls it: SAVES & DATA and RECOVER SLOT read through SaveFile (#7933 m3).
     settings: (file) => plain(SF.applyDoor("settings", file, { G })),
@@ -433,6 +434,21 @@ test("doors: an older steering sheet is migrated once, the same as the direct ap
   a.SE.applySettings(plain(file), a.G);
   b.settings(plain(file));
   assert.deepEqual(diskOf(b), diskOf(a));
+});
+
+// #12404 S1: a combined backup's settings section climbs the same ladder as the legacy file. envelope() copied it
+// raw and settingsFile stamped it current, so an old PACE imported unmigrated.
+test("apply: an envelope's older steering sheet is migrated once, the same as the legacy file", async () => {
+  const steering = { steerSchema: 2, pace: 3 };
+  const env = { format: "apex26-save", v: 1, kind: "backup", sections: { settings: { v: 1, mode: "changes", data: { steering } } } };
+  const a = await boot(), b = await boot();
+  const r = plain(a.SF.apply(a.SF.read(JSON.stringify(env)), { G: a.G }));
+  assert.equal(r.ok, true, r.reason);
+  const want = plain(a.ST.migrateValues(2, plain(steering)));
+  assert.notEqual(want.pace, 3, "schema 2 PACE rescales on today's grid");
+  assert.equal(JSON.parse(a.disk.get("apex26.pace")), want.pace, "the applied PACE is SteerTuning.migrateValues's");
+  b.SE.applySettings({ format: "apex26-settings-v1", mode: "changes", settings: { steering: plain(steering) } }, b.G);
+  assert.deepEqual(diskOf(a), diskOf(b), "the envelope applies what the legacy file applies");
 });
 
 test("recovery: a bad career row is skipped and named; a standalone season in the file still restores", async () => {

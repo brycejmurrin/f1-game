@@ -1091,6 +1091,8 @@ function research(opt) {
   if (!career || !opt || blocked()) return false;
   const key = Parts.ownId ? Parts.ownId(opt) : opt.id;
   if (career.owned.indexOf(key) >= 0) return false;
+  // The garage lists only legal rows; the console must not buy an era-banned or other team's part (#12404 S3).
+  if (!Parts.isOptionAvailable(opt, teamOf(career.team))) return false;
   const cost = charge(researchCost(opt));
   if (cost > career.money) return false;
   // A refused or non-durable write keeps no purchase (#5575).
