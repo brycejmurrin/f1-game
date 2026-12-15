@@ -80,3 +80,151 @@ The project workflow table now covers twenty checkout skills. Host selection, di
 1. Run `node --test tests/unit/f1-dev-tools-codex.test.mjs` and review any upstream digest changes.
 2. Run `node tools/agent/build-f1-dev-tools.mjs` and package the contents of the output directory, including hidden files. Compare against the previous account release and resolve independent edits before updating.
 3. Read all files back from the same private account release into a fresh directory. Run `node tools/agent/build-f1-dev-tools.mjs --verify-release <directory>` from the matching checkout. It builds a temporary reference, detects missing, changed and extra files, and returns a nonzero exit on drift. An omitted or empty keywords list in the generated Codex manifest is equivalent. The command never changes the installation or the checkout.
+
+## 0.5.1
+
+The portable manifest uses a single starter prompt. The generated Codex manifest wraps it in an array so Plugin Eval can analyze the unmodified build. Run `plugin-eval analyze artifacts/plugins/f1-dev-tools-codex --format markdown` after building. For a directory-name check, build into a directory named `f1-dev-tools` using `--out`.
+
+The pull command accepts earlier single-string prompts and new one-element arrays. Resolve a conflict manually if the two installed manifests contain different edits to the same field or if the Codex prompt list cannot be represented as one string.
+
+## 0.11.1 bus recipients
+
+The inbox recognizes single spaces between words in qualified names such as
+`grok:Apex PR Sentinel`. Exact thread filtering still applies. Malformed and
+overlong destinations stay visible for review.
+
+## 0.11.0 context and routing checks
+
+Game skills link directly to host rules. Shorter startup and recovery guides
+keep the commands and move less text into a session. The release gate checks
+skill bodies and Markdown references separately so moving instructions into
+references cannot hide unlimited growth. The routing fixture adds 20 cases
+covering similar tasks, manual activation and unrelated requests.
+
+## 0.10.2 receipt and routing checks
+
+The full release check compares the rendered text for each Codex automatic
+skill against its own description in the source package. Inventory counts
+alone cannot detect two swapped descriptions. Only matching names leave
+the prompt parser. Use the complete gate for release decisions.
+
+Readiness groups dispatcher and steward under manualCounterparts to separate
+them from possible automatic conflicts. The bus reader recognizes single and
+grouped ACK-ID claims. See the [review procedure](skills/f1-agent-coordination/references/codex-routines.md).
+
+## 0.10.1 on-demand bus review
+
+See [bus check](skills/f1-agent-coordination/references/codex-routines.md#bus-check)
+for the read-only GitHub fallback. The full Codex package includes it. Portable
+game exports omit coordination. The check never writes a checkpoint or starts
+a listener.
+
+## 0.10.0 release check
+
+From the extracted full build run `node tests/release.mjs` with Python 3 and
+all five CLIs on PATH. Use a Codex CLI that supports `debug prompt-input`.
+The check runs the isolated host tests afresh. Capture stdout as JSON and check
+the process exit code. This command never publishes or changes a shared profile.
+
+A pass requires all five distinct hosts, the expected 32 or 26 skills on each,
+all six named comparison cases with their expected exits and no missing, extra
+or duplicate entries. On Codex it compares the rendered skill list with the
+installed skills. All 30 automatic entries need descriptions. Stewardship and
+orchestration must stay out of automatic selection. Only F1 names are retained
+from the prompt. A changed CLI output format can require updating the parser.
+
+The combined size limit for the 32 SKILL.md files is 36,500 UTF-8 bytes,
+below the 38,439 bytes in 0.9.0. It includes frontmatter and excludes
+references, scripts and tests. Markdown under each skill’s references directory
+has a separate combined limit of 106,000 UTF-8 bytes. This is a reproducible size check, separate
+from estimated tokens, billing, model selection trials and rendered gameplay.
+Use `python3 tests/hosts.py codex` to diagnose one host. A partial run cannot
+satisfy the full release check.
+
+## 0.9.0 behavioral checks
+
+Run `python3 tests/hosts.py` from the full package as described below. For
+one host use `python3 tests/hosts.py codex`. Each row must pass discovery
+and score 6/6. The runner invokes the actual comparison CLI from the isolated
+installation or staged skill folder, using synthetic two-frame traces.
+
+| Input | Required outcome |
+|---|---|
+| Camera moves five units after a one-unit baseline | Exit 0, maximum eye-step delta +4 |
+| Same viewport with reversed JSON field order | Exit 0, comparable |
+| Track changes or software rendering changes | Exit 2, identify only the changed field |
+| Repeated render frame or invalid eye coordinate | Exit 1, no report |
+
+Each case checks that both inputs remain unchanged. Inspect `behavior.results`
+for per-case exit codes and verdicts. Missing CLIs and malformed results fail
+the run. Discovery and execution here are deterministic checks. They cannot
+establish model selection, rendered smoothness or browser performance.
+
+## 0.8.0 host adapters
+
+Codex keeps 32 workflows. Claude Code, Copilot CLI, Gemini CLI and OpenCode
+can use an allowlist of 26 game skills. These exports omit PR review and
+stewardship, coordination, Goals, scheduling and orchestration. The game router
+loads its workflow table only when needed. Read the [route index](skills/f1-dev-tools/references/routes.md)
+for specific commands.
+
+From the unpacked full package, choose a new staging directory. This example
+leaves existing host profiles alone.
+
+```sh
+STAGE=$(mktemp -d)
+for host in claude copilot gemini opencode; do
+  node scripts/host-skills.mjs "$host" "$STAGE/$host" || exit 1
+done
+claude plugin validate --strict "$STAGE/claude"
+claude --plugin-dir "$STAGE/claude" plugin details f1-dev-tools
+copilot --plugin-dir "$STAGE/copilot" skill list --json
+```
+
+Use the whole staging folder for Claude and Copilot. For Gemini and OpenCode
+use the skills folder in an isolated profile at ~/.gemini/skills or ~/.agents/skills
+respectively. Review existing sources first. Keep the directories together for
+relative links. The exports include the game's browser and comparison helpers.
+They include no server registration, hooks, credentials, trust settings or
+installer. Run readiness from the full package.
+
+### Automated discovery
+
+Run `python3 tests/hosts.py` from the full build with Python 3.9+, Node and
+the five CLIs on PATH. Pass individual names to limit the run, for example
+`python3 tests/hosts.py codex claude`. Each CLI runs under a temporary home and
+work directory with a restricted environment and a 60-second timeout per command.
+Codex installs from a temporary marketplace. Claude validates strictly. The
+remaining checks enumerate visible skills. These CLIs may perform startup network
+checks. No model prompts, browser sessions or persistent plugin installs are needed.
+
+Exit zero requires all selected hosts to discover exactly their expected F1 names
+once and pass the behavioral cases above. Check versions and CLI output formats on failure. Discovery alone does not
+verify instruction selection, service access, privacy settings or gameplay.
+For actual project work verify tool attachment and host-specific permissions
+separately. CLI results do not cover IDE extensions.
+
+## 0.7.3
+
+Follow the [host setup and verification guide](skills/f1-dev-tools/references/readiness.md#host-setup).
+Readiness now passes supplied names to the checkout doctor, verifies the inspected count,
+reports five provider inventories and flags potential skill overlaps in one workspace.
+No new server or permission is required.
+
+## 0.7.2
+
+Added garage picker and mark visibility checks. The checkout supplies the picker fix. For blind routing, run `node tests/fixtures/f1-dev-tools/score.mjs` at the repository root. Give a fresh evaluator only the output queries and packaged skill names, descriptions and invocation policies. Score the ordered JSON array of skill names or nulls by passing its file path to the same command. Keep the key separate.
+
+## 0.7.1
+
+Shorter Goals, coordination and scheduling guidance. Added a reproducible garage capture check.
+
+## 0.7.0
+
+Added JS debugger, circuit survey and garage parts/livery workflows. Native screenshots during active rendering require the updated checkout driver and probe helper. Existing gateway configuration stays unchanged.
+
+## 0.6.0
+
+Use [Run Apex 26](skills/f1-run-game/SKILL.md) for a local server or an interactive menu playthrough. The driver and recipes live in the game checkout. Use [Code navigation](skills/f1-code-nav/SKILL.md) for JS definitions and callers. For a browser-free telemetry probe, [Agent view](skills/f1-agent-view/SKILL.md) now supplies a VM request. Only the browser owner may drive the game.
+
+Test local launch, VM state and hosted captures separately. The package tests expand the documented menu recipe with the actual driver parser and check that the VM example opts out of Chromium. A real menu check still needs a player-path run and its evidence.
