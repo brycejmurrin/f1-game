@@ -233,6 +233,20 @@ test("a guest is inactive away from its shared circuit", () => {
   assert.equal(GhostShare.at(1), null);
 });
 
+test("opening a percent-escaped ghost link agrees with pasting the URL", async () => {
+  const { code } = await harness({ plain: true }).GhostShare.encode(fixture, { track: "monza" });
+  const escaped = code.replaceAll(".", "%2E");
+  for (const [fragment, ok] of [[escaped, true], [escaped.replace("%2E", "%252E"), false], [code + "%", false]]) {
+    const href = "https://example.test/#panel=title&ghost=" + fragment;
+    const h = harness({ plain: true, href, hash: new URL(href).hash });
+    assert.equal((await h.GhostShare.decode(href)).ok, ok);
+    const result = await h.GhostShare.consumeHash();
+    assert.equal(result.ok, ok);
+    assert.equal(h.GhostShare.hasGuest(), ok);
+    assert.equal(h.location.hash, "#panel=title");
+  }
+});
+
 test("consumeHash installs the guest and removes only #ghost", async () => {
   const producer = harness({ plain: true });
   const encoded = await producer.GhostShare.encode(fixture, { track: "monza" });
