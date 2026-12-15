@@ -170,12 +170,44 @@ test("a late library restore while hidden keeps the pending music resume and res
   A.setMusicSource("user");
   await visible(true);
   assert.equal(A.currentTrackId(), "user:late");
+  assert.equal(started.filter(n => n.kind === "src" && !n.loop).at(-1).startArgs[1], 0,
+    "a newly selected track must not inherit the previous track's offset");
 
   await visible(false);
   A.stopMusic();
   A.setMusicSource("builtin");
   await visible(true);
   assert.equal(A.currentTrackId(), null);
+});
+
+test("a late source restore cannot undo a music mute while hidden", async () => {
+  const { A, document, listeners, started } = boot();
+  A.init(); A.startMusic(); await flush();
+  document.hidden = true; listeners.visibilitychange();
+  const count = started.length;
+  A.setMusicEnabled(false);
+  A.setMusicSource("builtin");
+  document.hidden = false; listeners.visibilitychange(); await flush();
+  assert.equal(A.currentTrackId(), null);
+  assert.equal(started.length, count);
+});
+
+test("source changes retain ownership checks when stopped visibly or using a hidden backend", async () => {
+  const { A, document, listeners } = boot();
+  A.init(); A.stopMusic();
+  const stopped = A.musicPlaybackGeneration();
+  A.setMusicSource("builtin");
+  assert.notEqual(A.musicPlaybackGeneration(), stopped);
+  assert.equal(A.currentTrackId(), null);
+
+  let starts = 0;
+  A.setMusicBackend({ setVolume() {}, start() { starts++; }, stop() {} });
+  document.hidden = true; listeners.visibilitychange();
+  const hidden = A.musicPlaybackGeneration();
+  A.setMusicSource("all");
+  assert.notEqual(A.musicPlaybackGeneration(), hidden);
+  document.hidden = false; listeners.visibilitychange(); await flush();
+  assert.equal(starts, 1, "restoring the library must not restart the external player");
 });
 
 test("hiding resumes a track from its position; an explicit stop starts it fresh", async () => {
