@@ -2350,7 +2350,11 @@ self.addEventListener("fetch", (event) => {
           if (res === undefined) {
             const bare = new URL(url.href);
             bare.search = ""; bare.hash = "";
-            const shell = (await matchPreferCurrent(req)) || (url.search && await matchPreferCurrent(bare.href)) || (await matchPreferCurrent("index.html"));
+            // The grace period expired, but the cache can be slower still. A
+            // fresh shell may win until the cached fallback is actually ready.
+            const cached = (async () => (await matchPreferCurrent(req))
+              || (url.search && await matchPreferCurrent(bare.href)) || matchPreferCurrent("index.html"))();
+            const shell = await Promise.race([cached, network.then(r => r && r.ok ? r : cached, () => cached)]);
             if (shell) return shell;
             res = await Promise.race([network, timeout]);
           }
