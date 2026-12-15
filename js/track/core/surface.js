@@ -510,6 +510,9 @@ const TrackSurface = (function () {
         const i = ((Math.round(k) % n) + n) % n;
         const dist = Math.max(0, Math.abs(Number(lateralDistance) || 0));
         const base = ground[i];
+        // Past outerW the ground is the floor on every side, a pit complex
+        // wider than the terrain band included (#12419 M3).
+        if (dist >= outerW) return floorY;
         // FLAT UNDER THE PIT COMPLEX. The lane, the apron and the garages sit
         // on the road plane, so on the pit side the ground holds level out to
         // the complex's edge and eases down to the normal profile over 8 m
@@ -520,9 +523,6 @@ const TrackSurface = (function () {
         // 1 in the window): a flattening that began at full depth on the
         // first node of the entry road stepped 3 m in one node at Catalunya,
         // and a hedge across that step floated over the far half of it.
-        // Past outerW the ground is the floor on every side, a pit complex
-        // wider than the terrain band included (#12419 M3).
-        if (dist >= outerW) return floorY;
         const pit = track && track.pit;
         if (pit && side === pit.side && pit.keep[i] > 0) {
           const edge = pit.keep[i], wk = pit.w[i], ew = wk * wk * (3 - 2 * wk);
