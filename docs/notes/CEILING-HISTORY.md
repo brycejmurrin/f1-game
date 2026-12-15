@@ -4518,7 +4518,7 @@ Human step: `ratchet-raise`.
 `(tree) assertPinsAll` 11275 → **11276** (+1). The extra pin is the new `assert.match(…CreateAgent…)` on each gate card in `cursor-agents.test.mjs`. Inside the 5-pin absorb.
 Fragment: `ratchets.d/cursor--harness-wave2-rules-drift-3da2.json`.
 
-## 2026-12-14 — PR #<n> (cursor/tlx-post-fallback-hoist-26dd): #12102 hoist six frozen fallback constants in tlx-post present()
+## 2026-12-14 — PR #12120 (cursor/tlx-post-fallback-hoist-26dd): #12102 hoist six frozen fallback constants in tlx-post present()
 
 `js/render/three/tlx-post.js lines` 1944 → **1950** (+6). Deliberate raise past the absorb: six `Object.freeze` module defaults replace per-frame `F.* || […]` literals when the frame lacks sun/eye/sky vectors (#12102).
 `(tree) assertPins` 8710 → **8711** (+1). Deliberate raise past the absorb: one source pin in `tests/unit/tlx-recovery-lifecycle.test.mjs` that forbids regressing to per-frame fallback arrays.
