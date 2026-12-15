@@ -16,7 +16,7 @@ Load from the SKILL.md index when opening a non-catalog screen, reading a
 ## 1. Host + open
 
 `tools/ui/css-play.mjs` uses `harness.mjs` (`Cache-Control: no-store`, loopback).
-Default and `--desktop` viewports: `node tools/ui/css-play.mjs --help`; Bryce's is `--viewport 852x393`.
+Default and `--desktop` viewports: `node tools/ui/css-play.mjs --help`.
 
 Boot ritual (already in the CLI; paste into `browser_evaluate` only for a
 live MCP tab):
@@ -76,6 +76,9 @@ Written every run. `--no-shot` / `playwright-mcp.sh dom` skips the PNG.
 | `layer` | `UiLayers.top()` |
 | `root` | catalog root: box (CSS px / `currentCSSZoom`), computed layout styles, one level of kids |
 | `hits` | `--sel` matches (capped; `collectDomInfo`) |
+| `taps[]` | every visible focusable under the root (≤300): box `x/y/w/h`, `id`, `cls`, `text`, `disabled`, `focused` |
+| `tapFloor` | `--tap` off body as a number: compare each `taps[].h` (and `w`) to it, no `--sel` per button |
+| `content[]` | boxes of visible leaf text and media under the root (≤600) |
 
 Computed keys are layout-facing (`display`, `overflow*`, `width`/`height`,
 `padding`/`margin`, `flex`/`grid`, `zIndex`, `zoom`, …). Text is truncated.

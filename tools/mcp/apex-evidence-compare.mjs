@@ -1,7 +1,8 @@
 // @doc Compare two saved, version-pinned job PNGs without opening a browser.
 import { createHash } from "node:crypto";
-import { pngDimensions } from "./apex-evidence-pack.mjs";
-import { CAPTURE_CELL_ID_SCHEMA, validCaptureCellId } from "./capture-set-evidence.mjs";
+import { EVIDENCE_PACK_SCHEMA, pngDimensions } from "./apex-evidence-pack.mjs";
+import { validCaptureCellId } from "./capture-set-evidence.mjs";
+import { validHudMockCellId } from "./hud-resource-evidence.mjs";
 import { validCaptureSetSeed } from "./capture-set-plan.mjs";
 
 const MAX_BYTES = 6 * 1024 * 1024;
@@ -26,7 +27,7 @@ const REF_SCHEMA = {
     role: { type: "string", enum: ROLES, description: "PNG role from the job's evidence link." },
     version: { type: "string", minLength: 71, maxLength: 71, pattern: VERSION.source,
       description: "Exact SHA-256 version from the job evidence page." },
-    cellId: CAPTURE_CELL_ID_SCHEMA,
+    cellId: EVIDENCE_PACK_SCHEMA.properties.sources.items.properties.cellId,
   },
 };
 
@@ -51,7 +52,8 @@ const exactMatch = (value, pattern) => typeof value === "string" && pattern.exec
 function validRef(value) {
   return validObject(value, REF_SCHEMA) && exactMatch(value.jobId, JOB_ID) && ROLES.includes(value.role)
     && exactMatch(value.version, VERSION)
-    && (!Object.hasOwn(value, "cellId") || (value.role === "capture" && validCaptureCellId(value.cellId)));
+    && (!Object.hasOwn(value, "cellId") || (value.role === "capture" && validCaptureCellId(value.cellId))
+      || (value.role === "shot" && value.jobId.startsWith("hud_mock-") && validHudMockCellId(value.cellId)));
 }
 
 function observedValue(observed, field) {

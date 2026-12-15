@@ -155,6 +155,29 @@ test('new phone and actual desktop link negotiate touch/ACK over the real loopba
   for (let i = 0; i < 3; i++) { h.clock.t += 2; link.pump(); s.pump(); }
   assert.equal(accepted[0].steer, -.5); assert.equal(accepted[0].source, 'phone'); assert.equal(s.health().state, 'good'); s.close(); link.close();
 });
+test('switching touch to tilt retires the old steering drag without dropping a held pedal', async () => {
+  const h = boot(), { ctl, dom, w } = await page(h);
+  w.receive('event', h.C.encodeHello('host', false, true));
+  const select = mode => { dom.steeringMode.value = mode; emit(dom.steeringMode, 'change'); };
+  const drag = (type, pointerId, clientX) => emit(dom.steer, type, { pointerType: 'touch', pointerId, clientX });
+  select('touch');
+  emit(dom.gas, 'pointerdown', { pointerType: 'touch', pointerId: 1, clientY: 100 });
+  drag('pointerdown', 2, 50);
+  drag('pointermove', 2, 130);
+  assert.equal(ctl.state().steer, 1);
+  select('tilt');
+  select('touch');
+  drag('pointermove', 2, 130);
+  assert.equal(ctl.state().steer, 0, 'old contact cannot turn the car after switching back');
+  drag('pointerdown', 3, 130);
+  drag('pointermove', 3, 50);
+  emit(h.window, 'pointerup', { pointerId: 2 });
+  h.clock.t += 16; ctl.pump();
+  const sample = h.C.decodeSample(w.sent.filter(m => m.c === 'state').at(-1).data);
+  assert.equal(sample.steer, -1);
+  assert.equal(sample.thr, 1);
+  ctl.cancel();
+});
 test('window release, backgrounding and disconnect center touch steering without clearing another pointer early', async () => {
   const h = boot(), { ctl, dom, w } = await page(h); w.receive('event', h.C.encodeHello('host', false, true)); ctl.setSteeringMode('touch');
   emit(dom.steer, 'pointerdown', { pointerId: 1, clientX: 50 }); emit(dom.steer, 'pointermove', { pointerId: 1, clientX: 130 });

@@ -319,8 +319,9 @@ const F1Transport = (function () {
       // it. Honour exposed seconds / HTTP-date as sent; request() applies the
       // existing ceiling instead of retrying inside the server's quota window.
       const hdr = res.headers && res.headers.get && res.headers.get("retry-after");
-      let ra = parseFloat(hdr);
-      if (!isFinite(ra) && hdr) ra = (Date.parse(hdr) - effects.now()) / 1000;
+      // Delay-seconds only for a bare number: parseFloat("2026-12-14T…") is 2026 s (#11947 C3).
+      const ra = typeof hdr === "string" && /^\s*\d+(\.\d+)?\s*$/.test(hdr) ? parseFloat(hdr)
+        : hdr ? (Date.parse(hdr) - effects.now()) / 1000 : 0;
       const retryMs = Math.round(ra * 1000);
       if (isFinite(retryMs) && retryMs > 0 && isFinite(effects.now() + retryMs)) err.retryAfterMs = retryMs;
       return err;

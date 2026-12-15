@@ -3,9 +3,9 @@ const WatchTransport = (function () {
   "use strict";
   // A real race runs past the hour: "1:32:14", not "92:14" (Dom.fmtRaceClock).
   function clock(t) {
-    const s = Math.max(0, Math.floor(t || 0));
-    if (typeof Dom !== "undefined" && Dom.fmtRaceClock) return Dom.fmtRaceClock(s, 0);
-    return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+    const whole = Math.floor(t || 0), s = Math.abs(whole), sign = whole < 0 ? "−" : "";
+    if (typeof Dom !== "undefined" && Dom.fmtRaceClock) return sign + Dom.fmtRaceClock(s, 0);
+    return sign + Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
   }
   // THE PHONE BAR (UI scaling contract gap 19): below this window band the bar is ONE row —
   // play, prev, next, DRIVER, the seek with its clocks, and a ⋯ MORE chip whose popover holds
@@ -256,6 +256,6 @@ const WatchTransport = (function () {
     function tick(dt) { tickAt -= dt; if (tickAt <= 0) { tickAt = 0.1; paint(); } }
     return { start, stop, paint, tick, cancelScrub };
   }
-  return { create, clock };
+  return { create };
 })();
 Object.freeze(WatchTransport);

@@ -1,6 +1,6 @@
 ---
 name: check-changes
-description: "Use when asked did I break anything, a test fails again locally, which tests a change needs, pre-push checks, a cache bump, a Playwright timeout or a background run. Not for: red Actions → ci-red-triage; landing → steward."
+description: "Use when asked did I break anything, a test fails again locally, which tests a change needs, pre-push checks, a cache bump, a Playwright timeout or a background run. Not for: a red PR or landing → steward."
 ---
 
 # Validate changes before committing/pushing
@@ -34,20 +34,19 @@ fallback is `bash tools/env/cloud-agent-install.sh`.
 The floor is AGENTS.md rule 3 (its one home; the command and the circuit case live there): loop step 3's
 `tooling-fast --changed ... --await`, one background call that prints the verdict.
 `verify-change.mjs --fast --json` wraps the same floor plus verify-track, graph-parity and bump-cache in one JSON
-verdict (agent `verify-agent`); it is not a second floor.
+verdict (agent `verify-agent`); it is not a second floor. On a clean tree (no changed files), `--fast --json` exits **2** with verdict `nothing-ran` — expected, not a failure.
 
 The PR's tiers run the rest of the ladder (drafts get the fast tier and ready PRs get browser checks when their diff needs them); name
 the groups `pick-tests` lists as not-run in the PR; a whole group (`remote-group.mjs`) is Bryce's opt-in
-(`docs/VERIFICATION.md` §By change). No local browser test runs (AGENTS.md rule 5): a Bryce-attended session
-may run ONE named spec on his explicit grant, recorded in the PR body, as a background task.
+(`docs/VERIFICATION.md` §By change). No local browser run (rule 5).
 
 ```sh
 node tools/ci/verify-change.mjs --plan       # what this change needs (JSON); explicit paths override the diff: --plan js/circuits/monza.js .claude/skills/x/SKILL.md
 ```
 
-A few named unit files: `tooling-fast <file…> --quiet`, not a `node --test | grep` loop ([`docs/VERIFICATION.md`](../../../docs/VERIFICATION.md) §2).
+A few named unit files: `tooling-fast <file…> --quiet`, not a `node --test | grep` loop ([`docs/VERIFICATION.md`](../../../docs/VERIFICATION.md) §2). One file alone: `node --test tests/unit/<file>.test.mjs` (package.json has no `test:unit` script).
 
-Anything over 2 minutes is ONE background Bash task logging to `artifacts/logs/` (AGENTS.md rule 4).
+Waiting on a long run (rule 4):
 
 - **The floor:** loop step 3 (`--await`) blocks and prints the verdict and FAIL lines itself, so add no `--last`,
   `| tail` or `| grep`, and never pgrep or tail a task `.output`. `tooling-fast --last` only re-reads a floor log you
@@ -56,7 +55,8 @@ Anything over 2 minutes is ONE background Bash task logging to `artifacts/logs/`
   the `Monitor` command (`--timeout` is minutes; `--print-tail <n>` prints the last lines). It ends at the verdict.
   A Cursor worker drops `--background` and runs it in the foreground with `--timeout 9` (exit 124: run once more,
   then report). A bare `tail -f` pipe cannot end and wakes you for nothing.
-- **The PR body's lines:** `node tools/ci/check-state.mjs` prints the `floor:` and `not run:` lines (a stale floor log says so).
+- **The PR body's lines:** `node tools/ci/check-state.mjs` prints the `floor:` line (from
+  `artifacts/logs/floor-<branch>.log`; a stale one says so) and the `not run:` browser groups.
 - **The verdict** is the log's closing `= …` line (`= tooling-fast passed|failed (<n> files, <m> failed)`; a
   `test-bg` log's `= bg exit N`), never the process table.
 An edit made while a floor runs waits: never restart the floor; let it reach its verdict, then run
@@ -70,8 +70,9 @@ The commit hook guards Cursor and Codex commits too (AGENTS.md §Agent extension
   new-on-session | already-red-on-ref`; a red you did not cause → skill `steward` §Red.
   A baseline comparison with no selected checks or unread results is unknown;
   both scoped runs green means no red, not a pre-existing failure.
-- **Which groups, in what order?** `--plan`'s `batches` are the groups; the PR's own CI runs them
-  (a whole group is Bryce's opt-in), the rest named not-run: `references/engine-physics.md`.
+- **Which groups, in what order?** `--plan`'s `batches` are `pick-tests`' groups minus the node floor
+  (`tooling-fast` moves to `fast`, loop step 3). The PR's own CI runs the batches; `check-state.mjs` names their
+  browser groups as not run. An engine / `js/game.js` edit: [`references/engine-physics.md`](references/engine-physics.md).
 
 Full wrap map (every `apex_*`, never-wrap): `docs/AGENT-SURFACE.md`.
 
@@ -80,7 +81,7 @@ Full wrap map (every `apex_*`, never-wrap): `docs/AGENT-SURFACE.md`.
 The same test file red after your own edit: read the FIRST failure (AGENTS.md rule 1) and check the brief's OWNED tests and FORBIDDEN list. A failure like `X is not defined`
 in a test that loads production files through a VM loader means the loader's stub list is missing the new global
 ([`references/triage.md`](references/triage.md) §X is not defined). Third red run of the
-same file: STOP. Do not edit production code to silence a test the brief forbids; never widen a tolerance (rule 9). Push what is verified, list the test, its
+same file: STOP. Do not edit production code to silence a test the brief forbids (rule 9). Push what is verified, list the test, its
 assertion line and the loader under **Not run**, write `next: BLOCKED — <test>` in the Hand-off and end.
 
 ## Output and reading budget
@@ -98,6 +99,9 @@ Pinned flags without re-learning CLIs (in a cloud session the MCP form is the ro
 node tools/track/verify-track.cjs monza          # one circuit (plain CLI; no wrap)
 ./tools/mcp/apex-tools-mcp.sh smoke
 ```
+
+Editing this skill: `node --test tests/unit/docs-integrity.test.mjs tests/unit/agent-config.test.mjs` (the prose
+path), plus `tests/unit/check-state.test.mjs` when `check-state.mjs` changes.
 
 ## Load on demand
 

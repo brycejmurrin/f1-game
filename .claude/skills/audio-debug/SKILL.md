@@ -1,6 +1,6 @@
 ---
 name: audio-debug
-description: "Use when the game is silent (iPhone, before the first tap), engine pitch is wrong, sound effects or music break, or mute or volume is stuck. Not for: handling → tune-physics; offline mp3 caching → pwa-cache-service-worker; the music menu → ui-menu-a11y."
+description: "Use when iPhone is silent after a tap, engine pitch is wrong, gear-shift, radio, announcer, other sounds or music break, or mute or volume sticks. Not for: shake → f1-animation-cameras; mp3 caching → pwa-cache-service-worker; music menu → ui-menu-a11y."
 ---
 
 # Debug and tune the audio engine
@@ -22,7 +22,7 @@ Muting music does **not** silence the engine — it sits on the sfx bus.
 These run in a live page: main session via skill `mcp-probe` (or `apex_eval`); in a subagent report them as not run (AGENTS.md rule 10).
 
 ```js
-GameAudio._stub                     // true = LAZY_AUDIO not landed: every call is a stub (diagnose.md step 3)
+GameAudio._stub                     // true = LAZY_AUDIO not landed: every call is a stub, no enabled()/debug() (diagnose.md step 0)
 GameAudio.context()?.state          // "running" | "suspended" — the live AudioContext (null before init)
 GameAudio.enabled()
 GameAudio.setEnabled(true)          // master gain up
@@ -54,11 +54,11 @@ that dies after a device switch is this path.
 | File | Owns |
 |---|---|
 | `engine-ctx.js` | `GameAudioCtx`: AudioContext create/init, gesture listeners, resume, iOS interruption, device and context rebuild |
-| `engine.js` | `GameAudio`: buses, engine voice, limiter, gear-shift cue `GameAudio.shift(up)` (callers: `js/game.js` manual up/down shifts and the auto-gear change in the car update, local car only — find them with apex-lsp `lsp_references`) |
+| `engine.js` | `GameAudio`: buses, engine voice, limiter, gear-shift cue `GameAudio.shift(up)` (callers: `js/game.js` manual up/down shifts and the auto-gear change in the car update, local car only — apex-lsp `lsp_references {symbol:"GameAudio.shift", path:"js/game.js"}`; unscoped, the stub's no-op exports bury the 3 callers) |
 | `car-sfx.js` | `CarSfx`: player contact levels (scrub/lock/surface/pitLim) for `setCarSfx` + pit-stop wheel guns — NOT gear audio |
-| `soundtrack.js` / `music-lib.js` / `music-db.js` / `spotify.js` | playlist, decode caches, ducking / player's own files (IndexedDB) / optional Spotify backend |
+| `soundtrack.js` / `music-lib.js` / `music-db.js` / `spotify.js` + `spotify-auth.js` | playlist, decode caches, ducking / player's own files (IndexedDB) / optional Spotify backend + its sign-in (token, PKCE) |
 | `panel.js` / `panel-tone.js` / `race-mix-audition.js` | MUSIC & SOUND mixer page (switches, sliders, source row) / its bounded sample button |
-| `ers-layer.js` / `rivals.js` / `crowd.js` | MGU-K and boost layer / field around you / crowd bed |
+| `ers-layer.js` / `rivals.js` / `crowd.js` / `kerb-rumble.js` | MGU-K and boost layer / field around you / crowd bed / `KerbRumble` kerb thump (sfx bus) |
 | `driving-cues.js` / `cues.js` / `battle-earcon.js` | assist-gated brake tone + corner calls / their one-shot cue core / gap motifs |
 | `radio-*.js`, `voice-pack.js`, `announcer*.js`, `mix-duck.js` | team radio speech and FX, recorded clips, pre-race announcer, the radio duck |
 | `signal.js` / `tone-model.js` / `stub.js` | sample analysis and SFX primitives / manufacturer timbre presets / pre-load stubs (LAZY_AUDIO) |

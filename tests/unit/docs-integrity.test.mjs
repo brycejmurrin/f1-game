@@ -842,13 +842,26 @@ test("every renderer backend directory is described in AGENTS.md", () => {
   assert.deepEqual(missing, [], "a renderer backend/dir under js/render/ is missing from the AGENTS.md layout");
 });
 
-test("the skills index lists every skill", () => {
-  const index = read(".claude/skills/README.md");
-  const missing = fs.readdirSync(path.join(ROOT, ".claude/skills"), { withFileTypes: true })
+// The skills index table rows (`| **name** | … |`), one per skill dir on disk. Matching the row, not a substring:
+// a substring check passed with the check, ship and fleet rows deleted ("check-changes", "`ship` survives",
+// "a fleet retro" elsewhere in the file still matched; skill audit 2026-12-14).
+function skillIndexRows(text) {
+  return [...text.matchAll(/^\| \*\*([a-z0-9-]+)\*\* \|/gm)].map((m) => m[1]);
+}
+
+test("skillIndexRows reads only table rows, not prose mentions", () => {
+  const text = "`ship` survives as a skill\n| Skill | One line |\n|---|---|\n| **check** | status |\n| **fleet** | roles |\n";
+  assert.deepEqual(skillIndexRows(text), ["check", "fleet"]);
+});
+
+test("the skills index has exactly one row per skill on disk", () => {
+  const rows = skillIndexRows(read(".claude/skills/README.md"));
+  const onDisk = fs.readdirSync(path.join(ROOT, ".claude/skills"), { withFileTypes: true })
     .filter((e) => e.isDirectory())
-    .map((e) => e.name)
-    .filter((s) => !index.includes(s));
-  assert.deepEqual(missing, [], "a skill exists on disk but is not in .claude/skills/README.md");
+    .map((e) => e.name);
+  assert.deepEqual(onDisk.filter((s) => !rows.includes(s)), [], "a skill exists on disk but has no row in .claude/skills/README.md");
+  assert.deepEqual(rows.filter((s) => !onDisk.includes(s)), [], "a .claude/skills/README.md row names a skill dir that is gone");
+  assert.deepEqual(rows.filter((s, i) => rows.indexOf(s) !== i), [], "a skill has two rows in .claude/skills/README.md");
 });
 
 test("docs/README.md indexes every directory under docs/", () => {

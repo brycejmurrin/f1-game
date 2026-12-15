@@ -69,7 +69,7 @@ const BrakeCue = (function () {
   let inst = null;
 
   function create(G) {
-    let level = 6;          // slider notch; 1 = OFF
+    let level = 1;          // slider notch; 1 = OFF (ships OFF, #11838)
     let cfg = fromSlider(level);   // recomputed only when the slider moves
     let nextT = 0;
     let lastMs = 0;

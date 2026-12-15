@@ -34,8 +34,9 @@
    - Credits are in the same unit as `Parts.CATALOG` costs.
    - Research unlocks ownership permanently; fitting is constrained by budget
      cap and owned parts.
-   - Use `tools/car/career-economy.mjs` to measure what one or more seasons can buy
-     instead of reasoning from raw credit totals.
+   - Measure what one or more seasons can buy with `tools/car/career-economy.mjs --vm`
+     (Node VM; add `--teams id,custom` to narrow) instead of reasoning from raw
+     credit totals. Without `--vm` it boots Chromium: session only (AGENTS.md rule 10).
 
 6. **Preserve determinism.**
    - Career draws use stateless `Career.rnd(...parts)`.
@@ -45,21 +46,23 @@
    - `tests/unit/career-determinism.test.mjs` fails on any `simRnd` or a new
      `Math.random()` in `js/career/*.js` outside its allowlist of non-draw sites.
 
-7. **Verify through hooks before UI assertions.** Browser steps are session
-   only (a subagent reports them unverified); reproduce hub/HUD UI at Bryce's
-   iPhone 15 profile first (852×393 CSS px in full-screen landscape, touch).
+7. **Verify through hooks before UI assertions.** Rules and money run node-only:
+   `node tools/shot/apex-eval.mjs <track> '<expr>' --vm`, where `<track>` is the loaded
+   grid `careerSim()` needs (no hub staging; start with `a.career({flavour, seed:<n>})`
+   so runs compare like with like; repro line in SKILL.md §Commands). Browser steps
+   (hub/HUD UI, at the iPhone 15 window in AGENTS.md §Critical conventions) are session
+   only; a subagent reports them unverified.
    - Start with `careerState()`, `careerSlots()`, `careerSim()`, and
      `qualiSim()` to prove the rule.
-   - **`careerSim()` needs the career hub plus a loaded track/grid first** — stage
-     qualifying/race context before calling it.
+   - In the browser, `careerSim()` needs the hub to stage a track/grid first; in the
+     VM the player car is the boot grid's (finishing positions are not the career team's).
    - Garage locked rows: `#cs-options .cs-opt.locked`, or assert owned parts vs
      `Parts.CATALOG` via `__apex.career().owned` / `Career.owned(teamId)` (a Set).
    - The UI flow is pinned by `tests/specs/career.spec.js` / `tests/specs/quali.spec.js`; CI runs them
      (group `modes`, requested on the pushed branch) — SKILL.md §Commands.
 
-8. **Check the generated shell.**
-   - Career often touches `js/career/career*.js`, `js/race/quali-model.js`,
-     `js/race/reliability.js`, or `css/career.css`; run `node tools/gen/gen-shell.mjs --check` ([shell/cache](../../check-changes/references/bump.md): `?v=dev`, no bump).
+8. **A NEW career module** follows the new-file checklist in `.claude/rules/game-code.md`
+   (manifest entry + `gen-shell.mjs`); editing an existing file leaves the shell alone.
 
 9. **Sprint / quali format inside a career.** The weekend FORMAT is season-only (`fmtActive()`: `flow === "season"`;
    `setFlow()` in `js/game.js` calls `SeasonCal.engage(flow)`), so every `SeasonCal` format accessor is neutral in a career.
@@ -88,8 +91,8 @@
   teams/ratings.
 - Simulating economy with approximations when `careerSim()` exercises the real
   settlement path.
-- Running browser career tests before staging a loaded track/grid for hooks that
-  depend on qualifying or `careerSim()`.
+- In the browser, calling `careerSim()`/`qualiSim()` before the hub staged a track/grid;
+  in the VM, reading finishing positions off a grid never re-gridded with the career team.
 - Reading `careerState().owned` as part ids — it is a count; use
   `__apex.career().owned` for the list (`Career.owned(teamId)` is the fittable Set).
 - Verifying `sponsorPay` or `careerState().sponsor` as "just paid": see Sponsor payout in [traces.md](traces.md).

@@ -31,6 +31,41 @@ elif [[ -n "${1:-}" ]]; then
   exit 2
 fi
 
+file_mtime() {
+  stat -c %Y "$1" 2>/dev/null || echo 0
+}
+
+# Newest mtime among mcp-smoke.mjs and the shell wrappers it exercises.
+mcp_smoke_inputs_mtime() {
+  local newest=0 mtime p
+  for p in \
+    "$ROOT/tools/mcp/mcp-smoke.mjs" \
+    "$ROOT/tools/mcp/apex-tools-mcp.mjs" \
+    "$ROOT/tools/mcp/probe-mcp.py" \
+    "$ROOT/tools/mcp/chrome-devtools-mcp.sh" \
+    "$ROOT/tools/mcp/playwright-mcp.sh" \
+    "$ROOT/tools/mcp/js-debugger-mcp.sh" \
+    "$ROOT/tools/mcp/lsp-mcp.mjs" \
+    "$ROOT/tools/mcp/browserstack-mcp.sh"; do
+    [[ -f "$p" ]] || continue
+    mtime=$(file_mtime "$p")
+    if (( mtime > newest )); then
+      newest=$mtime
+    fi
+  done
+  echo "$newest"
+}
+
+# True when a prior smoke result is newer than the smoke script and wrappers.
+mcp_smoke_cache_fresh() {
+  local stamp="$ROOT/artifacts/logs/mcp-smoke.json"
+  [[ -f "$stamp" ]] || return 1
+  local cache_mt input_mt
+  cache_mt=$(file_mtime "$stamp")
+  input_mt=$(mcp_smoke_inputs_mtime)
+  (( cache_mt > input_mt ))
+}
+
 ensure_playwright_browser_cache_env() {
   local cache=""
   cache="$(node "$ROOT/tools/lib/chromium-path.mjs" --cache-path 2>/dev/null || true)"
@@ -57,6 +92,10 @@ verify_apex_tools_cli() {
 }
 
 run_mcp_smoke() {
+  if [[ "$STRICT" -eq 0 ]] && mcp_smoke_cache_fresh; then
+    echo "mcp-smoke: skipped (artifacts/logs/mcp-smoke.json newer than mcp-smoke.mjs and wrappers)"
+    return 0
+  fi
   # The smoke command writes its own JSON evidence; never redirect console
   # output onto that same file (the open descriptor would corrupt the JSON).
   if node "$ROOT/tools/mcp/mcp-smoke.mjs" >"$ROOT/artifacts/logs/mcp-smoke.log" 2>&1; then

@@ -1997,6 +1997,36 @@ test("an oversized LAP is accepted but peerLaps keeps only its whitelisted field
   net.stop();
 });
 
+test("a fresh peer gets ONE full strategy for an AI car whose phase changes in the same tick (#11972)", (t) => {
+  const host = poseG(4), hn = netOf(host), a = stateSession(), b = stateSession();
+  host.track.def = { id: "monza" };
+  assert.equal(hn.start({ role: "host", session: a, sessions: [{ id: "a", session: a }, { id: "b", session: b }],
+    peers: [{ id: "a" }, { id: "b" }] }).ok, true);
+  const mine = a.sent.find((e) => e.t === "model").d;
+  const model = { physics: mine.physics, strategy: mine.strategy };
+  let wall = 0;
+  t.mock.method(performance, "now", () => wall);
+  a.deliver("model", { ...model, epoch: "a" }); b.deliver("model", { ...model, epoch: "b" });
+  for (let tick = 10_000; tick <= 13_000; tick += 50) hn.tick(tick);   // settled past the arrival burst
+  const ai = host.cars.find((c) => !c.local && !c.human && host.cars.indexOf(c) > 0);
+  assert.ok(ai, "the field has a host AI car");
+  const toCar = (sent) => sent.filter((e) => e.t === NetPlay.EV.STRATEGY && e.d.wire === ai.idx);
+  // Control: a new epoch with no phase change still owes that peer the car's full state, once.
+  a.sent.length = 0; b.sent.length = 0;
+  wall += 600; a.deliver("model", { ...model, epoch: "a2" }); hn.tick(13_020);
+  assert.equal(toCar(a.sent).length, 1, "a new epoch alone: one full strategy to the fresh peer");
+  assert.ok(toCar(a.sent)[0].d.tyreLog !== undefined, "and it is the full state, with the stint history");
+  // The bug: the phase change's broadcast to all AND the fresh re-send both reached the fresh peer.
+  a.sent.length = 0; b.sent.length = 0;
+  wall += 600; a.deliver("model", { ...model, epoch: "a3" });
+  ai.pitState = ai.pitState === "box" ? "none" : "box";
+  hn.tick(13_040);
+  assert.equal(toCar(a.sent).length, 1, "fresh peer + same-tick phase change: exactly one STRATEGY for that car");
+  assert.ok(toCar(a.sent)[0].d.tyreLog !== undefined, "the one it gets is full");
+  assert.equal(toCar(b.sent).length, 1, "the other guest still hears the phase change");
+  hn.stop();
+});
+
 test("bindSession hands its race handler NetWire's decoded LAP, even from a non-NetSession double (#6859)", () => {
   const { net, s } = started("host");
   s.deliver("lap", { lap: 2, time: 91.2, code: "D1", nested: { x: 1 } });

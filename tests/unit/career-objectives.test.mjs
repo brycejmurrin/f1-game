@@ -143,6 +143,28 @@ test("a saved career round-trips identically through a reload, the brief and the
   assert.equal(JSON.stringify(A.data().obj), GOLDEN.savedObj);
 });
 
+test("a stale same-round brief on reload cannot contradict the pick that pays", () => {
+  const stored = new Map();
+  const A = load(stored);
+  A.start({ flavour: "driver", teamId: "haas", seed: 7 });
+  A.engage(true);
+  assert.equal(A.chooseObjective(1), true);
+  const [key, raw] = [...stored].find(([, v]) => JSON.parse(v)?.team === "haas");
+  const slot = JSON.parse(raw);
+  slot.obj = A.objectiveChoices(0)[0];
+  stored.set(key, JSON.stringify(slot));
+
+  const B = load(stored);
+  B.load();
+  B.engage(true);
+  const before = JSON.stringify(B.data());
+  const picked = B.objectiveChoices(0)[1];
+  assert.equal(B.objectivePick(0), 1);
+  assert.deepEqual(B.objective(), picked);
+  assert.deepEqual(B.state().obj, picked);
+  assert.equal(JSON.stringify(B.data()), before, "reading the brief must leave the save alone");
+});
+
 test("settleRound pays the brief recomputed from the pick (seeded, MY TEAM)", () => {
   const Career = load();
   Career.start({ flavour: "myteam", teamId: "custom", seed: 3 });

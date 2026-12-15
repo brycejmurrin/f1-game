@@ -115,7 +115,7 @@ const DT = 1 / 60, SETTLE = 10;            // seconds of settling before measuri
 const CLOSE = 10;                          // metres that count as nose-to-tail
 
 async function measure(seed) {
-  const g = await createGame({ track: TRACK, storage: { difficulty: DIFF, tyreWear: WEAR } });
+  const g = await createGame({ nativeGlobal: true, track: TRACK, storage: { difficulty: DIFF, tyreWear: WEAR } });
   // SEED, THEN REBUILD THE FIELD — in that order, and the order is the whole
   // point. Setting the seed alone changes NOTHING here: the AI's in-race
   // decisions are deterministic given the field, and the randomness enters at

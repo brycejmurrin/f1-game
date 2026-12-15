@@ -19,56 +19,48 @@ For the live build use `deploy-research`; for a UI audit use survey-ui-matrix / 
 The connector's tools (`browser_open`, `browser_eval`, `browser_shot`, `browser_status`; schemas: `TOOLS` in
 `tools/mcp/browser-http.mjs`) are Grok's, not in your tool list, and never added to it. If the user says it works,
 there is nothing to do: Grok calls `browser_open` (optional `orientation`, no URL argument: it serves THIS working
-tree). To check the address still answers, run the script below; `reuse` means it does.
+tree). To check the address still answers without starting anything: `node tools/mcp/browser-http-up.mjs --status`
+(the recorded state and whether each end answers). The server exits after 30 minutes with no authenticated request
+(`--idle-min`), so a connector idle that long needs the start below.
 
 ## Start it, or it stopped answering
 
-From the game repo:
+From the game repo (the bare script starts a server; use it only to start one):
 
 ```bash
 node tools/mcp/browser-http-up.mjs
 ```
 
-A line that starts `phone-browser reuse` means the address they already pasted still works. Say nothing about a new address.
+It prints two lines: `phone-browser <reuse|new> https://…/mcp` and `phone-browser header: Authorization: Bearer <token>`.
 
-A line that starts `phone-browser new` means the public host changed. Give them that one URL and tell them to open
-their Grok connectors page (grok.com/connectors), edit the custom connector, and paste it. That is the only step
-they do.
+- `reuse`: the connector they already added still works. Say nothing about a new address.
+- `new`: the server restarted, so the public host AND the token changed. Give them both lines and tell them to open
+  their Grok connectors page (grok.com/connectors), edit the custom connector, paste the URL, and set the
+  Authorization header to `Bearer <token>`. That is the only step they do.
+- A connector that cannot send headers: re-run with `--allow-query-token`; a third line prints the `…/mcp?token=…` URL
+  to paste instead.
 
 The script throws, takes long, or a URL needs checking (`browser_status`, `orientation`): [`phone-browser-failures.md`](phone-browser-failures.md).
 
-## The tunnel URL is a credential
+## The token is a credential
 
-The `…/mcp?token=…` URL lets whoever holds it run `browser_eval` (arbitrary `page.evaluate`) in a page that can reach
-this container's 127.0.0.1 services (apex-tools :3713 among them). The token rides in the query string, so it lands in
-tunnel and proxy logs. Give it to the user only; never paste it into a PR body, commit, doc, issue comment or a shared
-transcript. No hook scans for it: keeping it out of shared text is on you.
+The header line (and the `?token=` URL, when printed) lets whoever holds it run `browser_eval` (arbitrary
+`page.evaluate`) in a page that can reach this container's 127.0.0.1 services (apex-tools :3713 among them). A
+`?token=` URL also lands in tunnel and proxy logs, so prefer the header. Give it to the user only; never paste it into
+a PR body, commit, doc, issue comment or a shared transcript. No hook scans for it: keeping it out of shared text is on you.
 To rotate it: `node tools/mcp/browser-http-up.mjs --stop` (stops the recorded server and tunnel and forgets
 the token — the running server keeps its old token, and the old tunnel URL keeps answering, until both are stopped),
-then re-run it and give them the `new` URL. Deleting `state.json` alone rotates nothing.
+then re-run it and give them the `new` lines. Deleting `state.json` alone rotates nothing.
 
 ## When done
 
-`node tools/mcp/browser-http-up.mjs --stop`. The server otherwise keeps headless Chromium alive, detached, and the
-next browser tool breaks one browser at a time (AGENTS.md rule 5).
+`node tools/mcp/browser-http-up.mjs --stop`. Until then (or its 30-minute idle exit) the server keeps headless Chromium
+alive, detached, and the next browser tool breaks one browser at a time (AGENTS.md rule 5).
 
-## Grok Bot box Chrome: use llvmpipe, not SwiftShader
+## Grok Bot box Chrome
 
-On the shared Grok Bot box, default `box-chrome` uses SwiftShader WebGL. Under Apex race load the
-Chrome GPU process stalls about 60 s after To the Grid, then crashes (exit 512). After a few crashes
-Chrome blocklists WebGL and the game shows "Graphics reset" or "Graphics unavailable". That is a box
-limit, not a build regression: do not file it as one.
-
-```bash
-echo llvmpipe > /tmp/sand-box-browser-no-swiftshader
-```
-
-The flag file is wiped on a box refresh. Then fully restart Chrome (every process must exit) and run
-`box-chrome about:blank`. The launcher adds `--use-gl=angle --use-angle=gl --ignore-gpu-blocklist`.
-`chrome://gpu` should show `ANGLE (Mesa, llvmpipe ...)` with WebGL not Disabled.
-
-Verified on build 33160 (`4f74e33`), 4 Dec 2026: grid in about 20 s, about 6 fps on tier 4, no GPU
-crash.
+"Graphics reset" or "Graphics unavailable" in the Grok Bot box's `box-chrome` (SwiftShader) → **renderer-debug**
+[`references/backend-triage.md`](../../renderer-debug/references/backend-triage.md) §Grok Bot box Chrome.
 
 ## Do not
 

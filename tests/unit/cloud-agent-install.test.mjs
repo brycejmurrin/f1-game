@@ -196,6 +196,16 @@ test("newest_nvm_version picks v22.1.0 over v9.11.2 (version order, not lexical)
   assert.equal(r.stdout.trim(), "v22.1.0");
 });
 
+test("cloud install warm-path helpers keep apt, npm, and lint fast paths", () => {
+  const src = fs.readFileSync(SHIPPED, "utf8");
+  const aptFn = src.match(/^ensure_apt_pkgs\(\) \{[\s\S]*?^\}/m)?.[0] ?? "";
+  const early = aptFn.indexOf('echo "apt packages already present');
+  const update = aptFn.indexOf("apt-get update");
+  assert.equal(early > 0 && update > early, true);
+  assert.equal(/\bnode_ok=0\b/.test(src), true);
+  assert.equal(/install-lint-bins\.sh" actionlint shellcheck/.test(src), true);
+});
+
 test("strip_npmrc_prefix drops prefix=/ and keeps a 0644 npmrc at 0644 and a symlink a symlink", (t) => {
   const dir = fixtureDir("npmrc-");
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

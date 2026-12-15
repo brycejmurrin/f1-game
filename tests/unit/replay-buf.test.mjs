@@ -10,7 +10,7 @@ import path from "path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
-import { gameSource } from "../helpers/game-source.mjs";
+import { gameSource, GAME_REL } from "../helpers/game-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { withM4 } from "../helpers/mat4-vm.mjs";
@@ -312,9 +312,9 @@ test("scrubbed poses render wholly at recorded positions and yaw for every rende
   // Use the game's actual render helpers: a camera-only assertion would miss
   // the body mixing the historical pose with its live interpolation endpoints.
   const game = gameSource(), render = vm.createContext({ _rp: {}, renderAlpha: 0, Math });
-  for (const name of ["renderPosOf", "yawVisInterp", "headInterp"]) {
+  for (const name of ["wrapPi", "renderPosOf", "yawVisInterp", "headInterp"]) {
     const start = game.indexOf("function " + name + "("); assert.ok(start >= 0);
-    vm.runInContext(game.slice(start, game.indexOf("\n}", start) + 2), render);
+    vm.runInContext(game.slice(start, name === "wrapPi" ? game.indexOf("\n", start) : game.indexOf("\n}", start) + 2), render);
   }
   assert.equal(api.beginScrub(), true);
   for (const time of [0, 0.5, 1]) {
@@ -332,6 +332,28 @@ test("scrubbed poses render wholly at recorded positions and yaw for every rende
   assert.ok(Object.hasOwn(field[0], "rPrevX"), "an own undefined history value is preserved");
   assert.equal(Object.hasOwn(field[1], "rPrevPx"), false, "scrub-created history is removed");
   assert.equal(Object.hasOwn(field[1], "yawVis"), false, "scrub-created presentation yaw is removed");
+});
+
+// #11946 B2: the wrap-safe deltas were `while (d > π) d -= 2π` pairs, which never end for
+// ±Infinity (or take ~1e16 turns at 1e17). A non-finite heading must return a finite pose.
+test("#11946 B2 yawVisInterp / headInterp return a finite value for an Infinity heading, in O(1)", () => {
+  const game = gameSource(), render = vm.createContext({ renderAlpha: 0.5, Math, Number });
+  for (const name of ["wrapPi", "yawVisInterp", "headInterp"]) {
+    const start = game.indexOf("function " + name + "("); assert.ok(start >= 0, name + " not found in " + GAME_REL);
+    const end = name === "wrapPi" ? game.indexOf("\n", start) : game.indexOf("\n}", start) + 2;
+    vm.runInContext(game.slice(start, end), render, { filename: absSrc(GAME_REL) });
+  }
+  for (const bad of [Infinity, -Infinity, 1e17, -1e17]) {
+    const c = { head: bad, rPrevHead: 0.3, yawVis: bad, rPrevYawVis: -0.2 };
+    assert.ok(Number.isFinite(render.headInterp(c)), `headInterp(${bad}) finite`);
+    assert.ok(Number.isFinite(render.yawVisInterp(c)), `yawVisInterp(${bad}) finite`);
+  }
+  // Ordinary crossings keep the shortest path, as the loops did.
+  const across = render.headInterp({ head: -Math.PI + 0.1, rPrevHead: Math.PI - 0.1 });
+  assert.ok(Math.abs(across - Math.PI) < 1e-12, `the ±π crossing interpolates the short way (${across})`);
+  assert.equal(render.yawVisInterp({ yawVis: 0.5, rPrevYawVis: 0.1 }), 0.1 + 0.4 * 0.5);
+  for (const d of [Math.PI, -Math.PI, 3, -3]) assert.equal(render.wrapPi(d), d, `in range ${d} is untouched`);
+  assert.ok(Math.abs(render.wrapPi(2 * Math.PI + 0.25) - 0.25) < 1e-12);
 });
 
 test("scrub round-trip: CarFields.SNAPSHOT.POSE covers every field a scrub writes and restores each one exactly (#7931 m5)", () => {

@@ -474,7 +474,7 @@ function proved() {
   try { localStorage.removeItem(STRIKE_KEY); } catch (_) { /* blocked storage */ }
   return true;
 }
-return { start, backendPreference, storedBackendPreference, gpuAdapterAvailable, proved };
+return { start, backendPreference, storedBackendPreference, proved };
 }
 // THE LIKELY BACKEND'S BYTES DURING THE BOOT WALL (B·H8 load hunt, 2026-10-20).
 // start() runs only once game.js — the last of ~230 deferred scripts — has

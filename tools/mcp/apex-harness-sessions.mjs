@@ -452,8 +452,8 @@ async function readCursorConversation(read, repository, sessionId, cursor, limit
     return role && typeof message.text === "string" ? [{ role, ...scanText(message.text) }] : [];
   });
   if (!messages.length) throw new ProviderReadError("transcript_expired", "Cursor has no retained conversation text.");
-  const shown = messages.map(({ role, text }) => ({ role, text: limitTranscriptText(text, TRANSCRIPT_TEXT_LIMIT).text }));
-  const stamp = createHash("sha256").update(JSON.stringify(["cursor-v0-conversation", repository, sessionId, shown])).digest("hex");
+  // Bind the cursor to the same bounded text that issue scans inspect.
+  const stamp = createHash("sha256").update(JSON.stringify(["cursor-v0-conversation-scan", repository, sessionId, messages])).digest("hex");
   const result = cursorTranscriptPage(CURSOR_SOURCE, messages, stamp, cursor, limit, {
     transcriptCompleteness: { state: "partial", reason },
     transcriptSource: "legacy-conversation",

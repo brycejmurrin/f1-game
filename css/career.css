@@ -435,6 +435,19 @@
 .cr-nr-name { font-size: var(--fs-5); font-weight: 800; font-style: italic; }
 .cr-nr-country { font-size: var(--fs-micro); color: var(--dim); letter-spacing: var(--ls-4); }
 
+/* Keep the circuit in sight on landscape phones. A narrow pane or a
+   larger text setting naturally stacks the picture below the brief. */
+#cr-nextrace:has(> img:not([hidden])) {
+  flex-flow: row wrap; gap: 0;
+}
+#cr-nextrace:has(> img:not([hidden])) > div { flex: 1 1 20rem; min-width: 0; }
+#cr-nextrace > img { flex: 1 1 18rem; min-width: 0; object-fit: cover; }
+#cr-nextrace [data-career-part="objective"] {
+  font-size: max(1em, var(--fs-floor));
+  gap: calc(var(--gap) * 0.3); margin-block: calc(var(--gap) * 0.5);
+}
+#cr-nextrace [data-career-part="facts"] { margin-top: calc(var(--gap) * 0.5); }
+
 /* ---------- new-career setup ---------- */
 .cr-flavours { display: grid; gap: var(--gap); grid-template-columns: 1fr; }
 .sheet[data-shape="wide"] .cr-flavours { grid-template-columns: 1fr 1fr; }
@@ -531,6 +544,16 @@
 #cr-inner[data-density="compact"] #cr-foot .bigbtn {
   width: 100%; min-width: 0; min-height: var(--tap-paint);
   padding-block: 0; font-size: var(--fs-micro);
+}
+/* On desktop --tap-paint drops to --tap-min, leaving guide summaries at
+   24px, objective rows at 33px and navigation and exits at 40–42px. */
+@media (pointer: fine) {
+  #co-year-card,
+  #career-guide #cg-body > details > summary,
+  #career-guide #cg-contents a,
+  #career-history #ch-contents a,
+  #cr-inner :is(.cr-obj-pick, .sel-chip),
+  #cr-inner #cr-foot .bigbtn.alt { min-height: max(44px, var(--tap-paint)); }
 }
 /* SAVE / LOAD CAREER FILE and PROTECT LOCAL SAVES are plain <button>s
    (js/ui/settings-export.js careerRow) sized only by the base 10px padding:

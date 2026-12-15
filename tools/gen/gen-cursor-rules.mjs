@@ -20,7 +20,7 @@ import { splitFrontmatter } from "../lib/frontmatter.mjs";
 export const SRC_DIR = ".claude/rules";
 export const OUT_DIR = ".cursor/rules";
 /** Hand-written Cursor-only entry — never overwritten. */
-export const HAND_WRITTEN = new Set(["apex-shared.mdc"]);
+export const HAND_WRITTEN = new Set(["apex-shared.mdc", "path-index.mdc"]);
 
 const stripFrontmatter = (text) => {
   const { fm, body } = splitFrontmatter(text);

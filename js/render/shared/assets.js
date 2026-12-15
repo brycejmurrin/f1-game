@@ -728,6 +728,7 @@ const Assets = (function () {
     _loadGeneration++;
     for (const cancel of _requests) cancel();
     _loadPromise = _manifestPromise = _modelsPromise = null;
+    for (const id of Object.keys(_modelPromises)) delete _modelPromises[id];
   }
 
   function unload() {
@@ -740,7 +741,6 @@ const Assets = (function () {
     // again after this explicit unload.
     _manifest = null;
     for (const id of Object.keys(_models)) delete _models[id];
-    for (const id of Object.keys(_modelPromises)) delete _modelPromises[id];
     _bytes = 0;
     _uploaded = false;
     _tier = "off";
@@ -867,7 +867,7 @@ const Assets = (function () {
     if (_modelPromises[id]) return _modelPromises[id];
     const generation = _loadGeneration;
     const hinted = packIndex();
-    const guess = hinted && hinted.models && hinted.models[id];
+    const guess = hinted?.models?.[id];
     let early = null;
     if (guess && guess.file) {
       early = _request(_packUrl(guess.file, guess.md5), "arrayBuffer");
@@ -878,11 +878,12 @@ const Assets = (function () {
       try {
         const m = await manifest();
         if (generation !== _loadGeneration) { if (early) early.cancel(); return null; }
-        const rec = m && m.models && m.models[id];
-        if (!rec || !rec.file) { if (early) early.cancel(); if (m) _models[id] = null; return null; }
+        const rec = m?.models?.[id];
+        if (!rec?.file) { if (early) early.cancel(); if (m) _models[id] = null; return null; }
         let body = null;
         if (early && early.file === rec.file && early.md5 === rec.md5) {
-          try { body = await early; } catch (e) { body = null; }
+          try { body = await early; } catch (e) { /* body stays null for fallback */ }
+          if (generation !== _loadGeneration) return null; // Cancellation must not start a fallback fetch.
         } else if (early) early.cancel();
         if (!body) body = await _request(_packUrl(rec.file, rec.md5), "arrayBuffer");
         if (generation !== _loadGeneration) return null;

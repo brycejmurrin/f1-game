@@ -33,17 +33,16 @@ const _dirScr = [0, 0, 0];
 // so no closure is built per frame.
 let _vTrack = null, _vS = 0, _vOnboard = false;
 const _vWrapS = (v) => TrackSpace.wrapS(_vTrack, v);
-function _vElevY(at) { return _vOnboard ? null : centreY(_vTrack, at); }
 // Pooled return: safe because every branch of vantage() calls aheadPt() at
 // most once per invocation (the mode branches are mutually exclusive, and no
 // branch calls it twice with both results needed live at once).
-function _vAheadPt(d, h, lat) {
+function _vAheadPt(d, h, lat, rideHeight) {
   Tracks.sample(_vTrack, _vWrapS(_vS + d), cvB);
   const lx = lat || 0;
-  const ey = _vElevY(_vS + d);
+  const ey = rideHeight ?? (_vOnboard ? cvB.p[1] : centreY(_vTrack, _vS + d));
   const o = _aheadOut;
   o[0] = cvB.p[0] + cvB.r[0] * lx;
-  o[1] = (ey === null ? cvB.p[1] : ey) + (h || 0);
+  o[1] = ey + (h || 0);
   o[2] = cvB.p[2] + cvB.r[2] * lx;
   return o;
 }
@@ -419,6 +418,7 @@ function vantage(track, mode, s, x, spd, now, extra) {
   // Instead, on street tracks the broadcast cams stay over the ROAD EDGE itself
   // (furniture is never on the tarmac) and trade the lost width for extra
   // height — a crane-over-the-circuit shot. Open circuits keep the full framing.
+  let rideC;   // Chase and far also use their smoothed centre height for the floor below.
   let eyeS = s;   // the arc the eye actually sits at (the ground clamp reads it there)
   let eye = _vantEyeW, tgt = _vantTgtW, fov, vantCut = false;   // pooled; every branch below writes IN PLACE
   // RIVAL / PIT WALL / DRONE — solvers live in js/camera/extra-rigs.js so this
@@ -624,13 +624,13 @@ function vantage(track, mode, s, x, spd, now, extra) {
     // has solved. FAR is untouched.
     const back  = far ? 10.5 : 5.8;
     const eyeUp = far ? 3.6 : 1.35;
-    Tracks.sample(track, wrapS(s - back), cvB);
     const cx = x * 0.5;
     const lead = far ? 9 : 6;
     const tgtUp = far ? 1.0 : 0.7;
-    const rideC = rideY(track, s), grade = rideGrade(track, s);
+    rideC = rideY(track, s);
+    const grade = rideGrade(track, s);
     const rideEye = rideC - back * grade;          // road under the eye, smoothed
-    const rideTgtAhead = rideC + lead * grade;
+    const leadY = rideC + lead * grade;
     if (extra.carPos) {
       const hx = Math.sin(extra.carHead || 0), hz = Math.cos(extra.carHead || 0);
       const rx = hz, rz = -hx;
@@ -648,9 +648,9 @@ function vantage(track, mode, s, x, spd, now, extra) {
         ? CamTune.cornerLead(mode) : null;
       const lead2 = clamp(leadStored != null ? leadStored : CHASE_CORNER_LEAD_DEFAULT, 0, 1);
       if (lead2 > 0) {
+        Tracks.sample(track, wrapS(s - back), cvB);
         const eyeR0 = cvB.p[0] + cvB.r[0] * cx, eyeR1 = rideEye + eyeUp + bankDy, eyeR2 = cvB.p[2] + cvB.r[2] * cx;
-        const tgtR = aheadPt(lead, 0, x * 0.4);
-        tgtR[1] = rideTgtAhead + tgtUp;
+        const tgtR = aheadPt(lead, tgtUp, x * 0.4, leadY);
         // in-place lerp: each component reads its own OLD value before it is
         // overwritten, so eye/tgt being the pooled arrays themselves is safe.
         eye[0] = lerp(eye[0], eyeR0, lead2); eye[1] = lerp(eye[1], eyeR1, lead2); eye[2] = lerp(eye[2], eyeR2, lead2);
@@ -669,9 +669,10 @@ function vantage(track, mode, s, x, spd, now, extra) {
       eye[0] += hx * gP * CHASE_G_DOLLY; eye[2] += hz * gP * CHASE_G_DOLLY;   // +heading = toward the car
       tgt[1] -= gP * CHASE_G_AIM;
     } else {
+      Tracks.sample(track, wrapS(s - back), cvB);
       eye[0] = cvB.p[0] + cvB.r[0] * cx; eye[1] = rideEye + eyeUp + bankDy; eye[2] = cvB.p[2] + cvB.r[2] * cx;
-      const avC = aheadPt(lead, 0, x * 0.4);   // XZ only; the height is the smoothed one
-      tgt[0] = avC[0]; tgt[1] = rideTgtAhead + tgtUp; tgt[2] = avC[2];
+      const avC = aheadPt(lead, tgtUp, x * 0.4, leadY);
+      tgt[0] = avC[0]; tgt[1] = avC[1]; tgt[2] = avC[2];
     }
     // Chase hangs outside and looks into the apex. Far does not: its length
     // already swings it, and a second hang was cancelling that.
@@ -797,8 +798,10 @@ function vantage(track, mode, s, x, spd, now, extra) {
     const lat = ex * fr.r[0] + ez * fr.r[2];
     const beyond = Math.max(0, Math.abs(lat) - fr.hw);
     const bank = Tracks.banking ? Tracks.banking(track, eyeAt, lat, _bankScr, true) : null;
-    const ground = crY(track.surface.heightAt(kPrev, beyond), track.surface.heightAt(k0, beyond),
-                       track.surface.heightAt(k1, beyond), track.surface.heightAt(kB, beyond), kf)
+    // eye's side: the pit apron is level only on pit.side (#11826 T2)
+    const sd = Math.sign(lat), sf = track.surface;
+    const ground = crY(sf.heightAt(kPrev, beyond, sd), sf.heightAt(k0, beyond, sd),
+                       sf.heightAt(k1, beyond, sd), sf.heightAt(kB, beyond, sd), kf)
                  + (bank ? bank.dy : 0);
     // SOFT floor, not a hard max(). `eye = max(eye, floor)` is continuous but its
     // SLOPE jumps the instant the clamp takes over, so every engage/disengage is
@@ -818,7 +821,7 @@ function vantage(track, mode, s, x, spd, now, extra) {
     // (suzuka), so the full 0.8 m holds in practice. Off the road (beyond > 0) relief is real: raw floor.
     let floorY = ground + MIN_CLEAR;
     if (beyond === 0) {
-      const smoothG = rideY(track, eyeAt) + (bank ? bank.dy : 0);
+      const smoothG = (rideC ?? rideY(track, eyeAt)) + (bank ? bank.dy : 0);
       floorY = Math.max(smoothG, ground - FLOOR_LEAD) + MIN_CLEAR;
     }
     eye[1] = softFloor(eye[1], floorY, CLAMP_BLEND);

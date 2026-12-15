@@ -10,7 +10,11 @@
 # the client only reports CONNECTION_CLOSED. This turns that race into a
 # bounded wait. stdout is the JSON-RPC pipe: EVERYTHING here writes to stderr.
 #
-# Ready = node_modules/.package-lock.json (npm writes it last) and node_modules/sharp.
+# Ready = node_modules/.package-lock.json (npm writes it last).
+# node_modules/sharp is not an MCP startup import: the servers that need it
+# import() it inside a tool call. Requiring the directory here made every
+# server sleep up to 60 s when sharp was absent. A missing sharp is logged
+# once and does not extend the wait.
 # APEX_MCP_PREFLIGHT_SECS overrides the 60 s bound (0 disables the wait).
 #
 # CLI (`--all`): start each server exactly as .cursor/mcp.json does (through the
@@ -18,7 +22,7 @@
 # with the reason. Sets APEX_MCP_STDERR_PASS so failure reasons are not swallowed.
 
 mcp_node_modules_ready() {
-  [[ -f "$1/.package-lock.json" && -d "$1/sharp" ]]
+  [[ -f "$1/.package-lock.json" ]]
 }
 
 mcp_preflight() {
@@ -41,6 +45,9 @@ mcp_preflight() {
     echo "mcp-preflight: node_modules still incomplete after ${waited}s; continuing (run: npm install)" >&2
   elif (( said )); then
     echo "mcp-preflight: node_modules ready after ${waited}s" >&2
+  fi
+  if [[ -f "$root/node_modules/.package-lock.json" && ! -d "$root/node_modules/sharp" ]]; then
+    echo "mcp-preflight: node_modules/sharp is missing; continuing without waiting (no MCP server imports it at startup)" >&2
   fi
   if [[ -n "$pkg" ]]; then
     local base="${pkg%@*}"

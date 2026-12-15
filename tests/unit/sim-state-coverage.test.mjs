@@ -190,3 +190,38 @@ test("the census reads what it claims (a captured closure let counts, a plain lo
   })();`);
   assert.deepEqual(lets, ["kept", "mod"]);
 });
+
+// #11838 P2 — not a census row, but the pose cache that W.poseGen feeds: the
+// world bumps that generation on EVERY executed step, so a sleeping slot must
+// key its cache on its own pose, or one awake neighbour re-uploads them all.
+// A pool re-uploads only when a slot's version moves, so zero uploads of the
+// sleeping pool across 60 stepped generations is zero version changes.
+test("debris draw: sleeping slots keep their version while an awake neighbour steps 60 times (#11838 P2)", () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(fs.readFileSync(`${ROOT}/js/physics/debris-draw.js`, "utf8"), ctx, { filename: absSrc("js/physics/debris-draw.js") });
+  const drawPool = vm.runInContext("DebrisDraw.drawPool", ctx);
+  const uploads = { shard: [], marble: [] };
+  const gfx = { createInstancedBatch: (geom, mats) => ({ key: geom.key, instances: mats.length / 16 }),
+    updateInstances: (b, mats, n) => uploads[b.key].push(Array.from(mats).slice(0, n * 16)),
+    drawInstanced: () => {}, freeInstancedBatch: () => {}, createMesh: () => ({}), draw: () => {} };
+  const slot = (x, asleep) => {
+    const st = { x, asleep };
+    return { live: true, scale: 1, st, body: { isSleeping: () => st.asleep,
+      translation: () => ({ x: st.x, y: 0, z: 0 }), rotation: () => ({ x: 0, y: 0, z: 0, w: 1 }) } };
+  };
+  const pool = key => ({ key, geom: () => ({ key }), opts: {}, all: false, unitScale: false });
+  const sleepers = Array.from({ length: 8 }, (_, i) => slot(i, true)), awake = slot(100, false);
+  let gen = 1;
+  const frame = () => { drawPool(gfx, pool("shard"), 24, sleepers, gen); drawPool(gfx, pool("marble"), 24, [awake], gen); };
+  frame();
+  assert.equal(uploads.shard.length, 1); assert.equal(uploads.marble.length, 1);
+  for (let step = 0; step < 60; step++) {
+    awake.st.x += 0.5; gen++;    // debris-world: every executed world.step bumps _drawPoseGen
+    frame();
+  }
+  assert.equal(uploads.marble.length, 61, "the awake neighbour still uploads every step");
+  assert.equal(uploads.shard.length, 1, "no sleeping slot changed version, so no re-upload");
+  // A re-seat of a sleeping body (posed()/respawn) still repacks it.
+  sleepers[3].st.x = 42; gen++; frame();
+  assert.equal(uploads.shard.length, 2); assert.equal(uploads.shard.at(-1)[3 * 16 + 12], 42);
+});

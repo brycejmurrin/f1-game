@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// gfx-probe.mjs — WEBGPU (WGX) and THREE (TLX) screenshot probe with logging.
-// @doc WEBGPU + THREE screenshot probe with software, Lavapipe or verified hardware Chromium paths.
+// gfx-probe.mjs — WEBGPU (WGX), THREE (TLX) and WebGL2 (GLX) screenshot probe with logging.
+// @doc WebGL2 (GLX), WEBGPU + THREE screenshot probe with software, Lavapipe or verified hardware Chromium paths.
 // @skill renderer-debug / mcp-probe
 //
 // Software adapters (WGX + TLX WebGPU): primary gate is visible #game /
@@ -10,7 +10,7 @@
 // tools/lib/webgpu-chrome-args.cjs; MCP chrome-devtools uses the same flags.
 //
 // Usage:
-//   node tools/gfx/gfx-probe.mjs [--backend webgpu|three] [--lite] [--iphone]
+//   node tools/gfx/gfx-probe.mjs [--backend webgpu|three|webgl2] [--lite] [--iphone]
 //                            [--tlx-webgpu] [--lavapipe]
 //                            [--retries N] [--retry-delay MS]
 //                            [trackId] [--cam orbit|eye|park] [--out DIR]
@@ -112,7 +112,7 @@ function parseArgs(argv) {
     cam: "park",
     lite: false,
     iphone: false,
-    viewport: null,   // "WxH"; default 1280x720 (640x360 for the SwiftShader WebGL2 pin)
+    viewport: null,   // "WxH"; default 1280x720 (640x360 for TLX WebGL2, 320x180 for GLX)
     tod: null,
     weather: null,   // dry | wet | rain | overcast | fog (needs --tod too; default dry)
     tune: [],        // --tune cloudCover=0.9 (repeatable): __apex.lightTune after the race starts
@@ -147,22 +147,21 @@ function parseArgs(argv) {
     else if (a === "--present-timeout") { const v = next(); skip.add(v); o.presentMs = Math.max(1000, parseInt(v, 10) || 60000); }
     else if (a === "--no-stale-check") o.noStaleCheck = true;
     else if (a === "--help" || a === "-h") {
-      console.log(`gfx-probe — WEBGPU/THREE screenshot probe with logging + retry
+      console.log(`gfx-probe — WEBGPU/THREE/WebGL2 screenshot probe with logging + retry
 
-  node tools/gfx/gfx-probe.mjs [--backend webgpu|three] [--lite] [--iphone]
+  node tools/gfx/gfx-probe.mjs [--backend webgpu|three|webgl2] [--lite] [--iphone]
                            [--tod day|dusk|dawn|night] [--weather dry|wet|rain|overcast|fog]
                            [--tune knob=value]…  (lighting knob after the race starts)
                            [--tlx-webgpu] [--lavapipe] [--hardware]
                            [--retries N] [--retry-delay MS]
                            [track] [--cam orbit|eye|park] [--out DIR]
 
+  --backend webgl2  native GLX on SwiftShader at 320x180 by default, with GL error checks
   --tlx-webgpu  with --backend three, unpin tlxForceGL (three's WebGPU path)
   --lavapipe    Dawn via Mesa Lavapipe ICD (pair with --tlx-webgpu on Cloud)
   --hardware    use full Chromium with platform-native GPU flags; require identifiable, non-fallback WebGPU hardware
   --ls k=v      set a localStorage key before boot (repeatable)
-  --viewport WxH page size (default 1280x720; the SwiftShader WebGL2 pin defaults to
-                640x360, where TLX draws seconds per frame at 1280x720 and outran
-                every presentation deadline)
+  --viewport WxH page size (default 1280x720, TLX WebGL2 640x360, GLX 320x180)
   --present-timeout MS   total attempt page-operation wall budget (default 60000; 180000 for the SwiftShader WebGL2 pin)
   --no-stale-check       skip the second capture (a soft-present frame that does not
                          change across a camera move is STALE and fails the run —
@@ -185,9 +184,15 @@ function parseArgs(argv) {
 }
 
 const opts = parseArgs(process.argv.slice(2));
-if (!opts.presentMs) opts.presentMs = (!opts.hardware && !opts.lavapipe && opts.backend === "three" && !opts.tlxWebgpu) ? 180000 : 60000;
-if (opts.backend !== "webgpu" && opts.backend !== "three") {
-  console.error("gfx-probe: --backend must be webgpu or three");
+const glx = opts.backend === "webgl2";
+const softGl = glx || (!opts.hardware && !opts.lavapipe && opts.backend === "three" && !opts.tlxWebgpu);
+if (!opts.presentMs) opts.presentMs = softGl ? 180000 : 60000;
+if (glx && (opts.tlxWebgpu || opts.lavapipe || opts.hardware || opts.lite)) {
+  console.error("gfx-probe: --backend webgl2 cannot use --tlx-webgpu, --lavapipe, --hardware or --lite");
+  process.exit(2);
+}
+if (opts.backend !== "webgpu" && opts.backend !== "three" && !glx) {
+  console.error("gfx-probe: --backend must be webgpu, three or webgl2");
   process.exit(1);
 }
 
@@ -321,7 +326,7 @@ async function runProbeAttempt(attemptNum) {
       : (() => {
         const m = /^(\d+)x(\d+)$/.exec(opts.viewport || "");
         if (m) return { width: +m[1], height: +m[2] };
-        const softGl = !opts.hardware && !opts.lavapipe && opts.backend === "three" && !opts.tlxWebgpu;
+        if (glx) return { width: 320, height: 180 };
         return softGl ? { width: 640, height: 360 } : { width: 1280, height: 720 };
       })();
     const rawPage = await bounded("new page", () => browser.newPage({
@@ -363,7 +368,9 @@ async function runProbeAttempt(attemptNum) {
       localStorage.removeItem("apex26.gfxTlxFail");
       sessionStorage.removeItem("apex26.gfxBound");
       sessionStorage.removeItem("apex26.gfxClaimFail");
-      if (be === "webgpu") {
+      if (be === "webgl2") {
+        localStorage.setItem("apex26.gfxBackend", "webgl2");
+      } else if (be === "webgpu") {
         localStorage.setItem("apex26.gfxBackend", "webgpu");
         localStorage.setItem("apex26.gfxWgxAllowSoftware", "1");
         sessionStorage.setItem("apex26.wgxCapture", "1");
@@ -404,9 +411,9 @@ async function runProbeAttempt(attemptNum) {
     await loadAllModels(page, { log: (line) => log("assets", line) });
     log("assets", "loadModels done");
 
-    await page.evaluate(({ id, tod, weather }) => {
-      if (tod || weather) __apex.race(id, tod || "day", weather || "dry");
-      else __apex.race(id);
+    await page.evaluate(async ({ id, tod, weather }) => {
+      const race = await (tod || weather ? __apex.race(id, tod || "day", weather || "dry") : __apex.race(id));
+      if (!race || race.track !== id) throw new Error("race setup rejected " + id);
       __apex.go();
     }, { id: opts.track, tod: opts.tod, weather: opts.weather });
     log("race", `started track=${opts.track}` + (opts.tod ? ` tod=${opts.tod}` : "") + (opts.weather ? ` weather=${opts.weather}` : ""));
@@ -458,13 +465,13 @@ async function runProbeAttempt(attemptNum) {
     const canvasPath = join(opts.outDir, "canvas.png");
     const pagePath = join(opts.outDir, "page-hud.png");
 
-    if (opts.backend === "webgpu" || opts.tlxWebgpu) {
+    if (glx || opts.backend === "webgpu" || opts.tlxWebgpu) {
       // Visible #game is the 2D soft-present blit — check it BEFORE capturePixels
       // (concurrent mapAsync readbacks on SwiftShader can poison the device).
       // TLX WebGPU uses the same WGX-style blit (softOutRT → putImageData).
       frameStats = await retryStep("soft-present", () => page.evaluate(async (ms) => {
         if (typeof GLX === "undefined" || !GLX.awaitSoftPresent) {
-          throw new Error("no GLX.awaitSoftPresent on software-WebGPU backend");
+          throw new Error("no GLX.awaitSoftPresent on software backend");
         }
         // A forced hardware-path run (--ls apex26.tlxForceHw=...) does far more
         // llvmpipe work per frame than the software default; --present-timeout
@@ -505,7 +512,7 @@ async function runProbeAttempt(attemptNum) {
         // compare two runs.
         return { el: which, maxLuma: max, meanLuma: +(mean / 3).toFixed(1), w: g.width, h: g.height };
       }, opts.presentMs), { attempts: 2, delayMs: 2000 });
-      markStage("soft-present", { ...frameStats, firstPresentComplete: true });
+      markStage("soft-present", { ...frameStats, path: glx ? "glx" : opts.backend, firstPresentComplete: true });
       // putImageData keeps mutating #game — Playwright's locator screenshot
       // waits for "stability" and times out. Dump the 2D bitmap instead.
       const canvasB64 = await page.evaluate(() => {
@@ -536,7 +543,9 @@ async function runProbeAttempt(attemptNum) {
           __apex.orbit(0.12, 120, 25, 60);
           if (GLX.invalidateSoftPresent) GLX.invalidateSoftPresent();
         });
-        await page.evaluate((n) => new Promise((res) => {
+        // GLX waits for a strictly newer blit generation. Waiting another 20 software
+        // frames first can consume the entire attempt budget before we compare pixels.
+        if (!glx) await page.evaluate((n) => new Promise((res) => {
           let i = 0;
           const tick = () => { if (++i > n) res(); else requestAnimationFrame(tick); };
           requestAnimationFrame(tick);
@@ -549,8 +558,8 @@ async function runProbeAttempt(attemptNum) {
         stale = secondB64 === canvasB64;
         writeFileSync(join(opts.outDir, "canvas-2.png"), Buffer.from(secondB64, "base64"));
       } catch (e) {
-        stale = true;
-        log("stale-check", "no newer blit after a camera move", { error: String(e.message || e).slice(0, 120) });
+        log("stale-check", "second capture failed", { error: String(e.message || e).slice(0, 120) });
+        throw e;   // Only two identical captures establish a stale frame.
       }
       if (!opts.noStaleCheck) {
         if (frameStats) frameStats.stale = stale;
@@ -603,10 +612,8 @@ async function runProbeAttempt(attemptNum) {
           await GLX.awaitSoftPresent(15000);
         }
       }));
-      markStage("soft-present", { path: "glx", firstPresentComplete: true });
-      // Same overlay the WGX/TLX path reads. HeadlessChrome GLX blits onto
-      // #game-soft; locator("#game").screenshot() is the uncomposited GPU
-      // canvas (black gap this tool exists to catch).
+      markStage("soft-present", { path: "tlx-webgl2", firstPresentComplete: true });
+      // TLX on WebGL2 needs a frame-synced readback from its native canvas.
       const canvasB64Glx = await retryStep("screenshot-canvas", () => page.evaluate(() => {
         const g = document.getElementById("game-soft") || document.getElementById("game");
         if (!g || typeof g.toDataURL !== "function") throw new Error("presented canvas has no toDataURL");
@@ -730,7 +737,7 @@ async function runProbeAttempt(attemptNum) {
       };
     });
 
-    const expectBackend = opts.backend === "webgpu" ? "webgpu" : "three";
+    const expectBackend = opts.backend;
     const boundOk = payload.backend === expectBackend ||
       (payload.backend && String(payload.backend).startsWith(expectBackend));
     if (!boundOk) {
@@ -738,6 +745,7 @@ async function runProbeAttempt(attemptNum) {
         (payload.bound ? ` (gfxBound=${payload.bound})` : "") +
         (payload.fail ? ` (gfxWgxFail=${payload.fail})` : ""));
     }
+    if (glx && payload.gpuErrors !== 0) throw new Error("GLX gpuErrors=" + payload.gpuErrors);
     if (opts.hardware) {
       const state = payload.backendState || {};
       const problems = [];

@@ -44,11 +44,19 @@ const DataIcs = (function () {
       .replace(/\r\n|\r|\n/g, "\\n");
   }
 
+  // #11947 C1: a bad date (2026-13-01, NaN ms) yields null, never a RangeError; the caller skips the event.
   function utc(ms) {
+    if (!Number.isFinite(ms) || !Number.isFinite(new Date(ms).getTime())) return null;
     return new Date(ms).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
   }
   function dateValue(ymd) { return ymd.replace(/-/g, ""); }
-  function nextDay(ymd) { return new Date(Date.parse(ymd + "T00:00:00Z") + DAY_MS).toISOString().slice(0, 10); }
+  // A rolled-over day (2026-02-30 parses as Mar 2) is as bad as 2026-13-01: both give null.
+  function nextDay(ymd) {
+    const day = Date.parse(ymd + "T00:00:00Z");
+    if (!Number.isFinite(day) || new Date(day).toISOString().slice(0, 10) !== ymd) return null;
+    const ms = day + DAY_MS;
+    return Number.isFinite(ms) && Number.isFinite(new Date(ms).getTime()) ? new Date(ms).toISOString().slice(0, 10) : null;
+  }
 
   function trigger(min) {
     if (min % 1440 === 0) return "-P" + min / 1440 + "D";
@@ -84,13 +92,15 @@ const DataIcs = (function () {
     const ev = [];
     const sessions = DataSchedule.weekendSessions(r);
     for (const s of sessions) {
+      const start = utc(s.startMs), end = utc(s.endMs);
+      if (!start || !end) continue;
       const lines = [
         "BEGIN:VEVENT",
         "UID:" + text(base + "-" + s.key + "@apex26"),
         "DTSTAMP:" + opt.stamp,
         "SEQUENCE:" + opt.seq,
-        "DTSTART:" + utc(s.startMs),
-        "DTEND:" + utc(s.endMs),
+        "DTSTART:" + start,
+        "DTEND:" + end,
         "SUMMARY:" + text((r.name || "Grand Prix") + " · " + NAMES[s.key])
       ];
       if (loc) lines.push("LOCATION:" + text(loc));
@@ -103,14 +113,15 @@ const DataIcs = (function () {
       ev.push(lines);
     }
     // Timed practice with a TBC race time: test for the race session, not any session.
-    if (!sessions.some((s) => s.key === "r") && /^\d{4}-\d{2}-\d{2}$/.test(r.date || "")) {
+    const after = /^\d{4}-\d{2}-\d{2}$/.test(r.date || "") ? nextDay(r.date) : null;
+    if (!sessions.some((s) => s.key === "r") && after) {
       const lines = [
         "BEGIN:VEVENT",
         "UID:" + text(base + "-r@apex26"),
         "DTSTAMP:" + opt.stamp,
         "SEQUENCE:" + opt.seq,
         "DTSTART;VALUE=DATE:" + dateValue(r.date),
-        "DTEND;VALUE=DATE:" + dateValue(nextDay(r.date)),
+        "DTEND;VALUE=DATE:" + dateValue(after),
         "SUMMARY:" + text((r.name || "Grand Prix") + " · Race (time TBC)")
       ];
       if (loc) lines.push("LOCATION:" + text(loc));
@@ -125,7 +136,7 @@ const DataIcs = (function () {
   // the repeat-circuit UID suffix counts over.
   function build(races, options) {
     const o = options || {};
-    const now = Number.isFinite(o.now) ? o.now : Date.now();
+    const now = utc(o.now) ? o.now : Date.now();
     const alarmMin = ALARMS.indexOf(o.alarmMin) >= 0 ? o.alarmMin : 0;
     const season = Array.isArray(o.season) ? o.season.concat(races || []) : races;
     const opt = { stamp: utc(now), seq: Math.max(0, Math.floor((now - SEQ_EPOCH) / DAY_MS)), alarmMin, season };

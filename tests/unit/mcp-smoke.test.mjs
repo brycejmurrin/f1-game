@@ -319,6 +319,26 @@ test("advertised canary failures are distinct from stale checkout and missing ro
   assert.equal((await checkHostedCanary(client, CANARY_HEAD)).reason, "catalog_unverified");
 });
 
+test("ensure-mcp-ready skips mcp-smoke when cache is newer than inputs (non-strict)", (t) => {
+  const fixture = fs.mkdtempSync(path.join(ROOT, "scratch/mcp-smoke-skip-"));
+  t.after(() => fs.rmSync(fixture, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(fixture, "tools/mcp"), { recursive: true });
+  fs.mkdirSync(path.join(fixture, "artifacts/logs"), { recursive: true });
+  fs.writeFileSync(path.join(fixture, "tools/mcp/mcp-smoke.mjs"), "// stub\n");
+  fs.writeFileSync(path.join(fixture, "tools/mcp/apex-tools-mcp.mjs"), "// stub\n");
+  fs.writeFileSync(path.join(fixture, "artifacts/logs/mcp-smoke.json"), "{}");
+  const base = Math.floor(Date.now() / 1000);
+  fs.utimesSync(path.join(fixture, "artifacts/logs/mcp-smoke.json"), base, base + 60);
+  fs.utimesSync(path.join(fixture, "tools/mcp/mcp-smoke.mjs"), base, base);
+  fs.utimesSync(path.join(fixture, "tools/mcp/apex-tools-mcp.mjs"), base, base);
+  const source = fs.readFileSync(path.join(ROOT, "tools/env/ensure-mcp-ready.sh"), "utf8");
+  const runAt = source.indexOf("run_mcp_smoke() {");
+  const fn = source.slice(source.indexOf("file_mtime() {"), source.indexOf('\nmkdir -p "$ROOT/artifacts/logs"', runAt));
+  const r = spawnSync("bash", ["-c", `${fn}\nROOT="$1"\nSTRICT=0\nrun_mcp_smoke`, "skip-test", fixture], { encoding: "utf8", timeout: 5000 });
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.equal(/^mcp-smoke: skipped/m.test(r.stdout), true);
+});
+
 test("bootstrap preserves machine-readable smoke evidence separately from console output", () => {
   const fixture = fs.mkdtempSync(path.join(ROOT, "scratch/mcp-bootstrap-evidence-"));
   try {
@@ -330,8 +350,9 @@ test("bootstrap preserves machine-readable smoke evidence separately from consol
       console.log('mcp-smoke ok');
     `);
     const source = fs.readFileSync(path.join(ROOT, "tools/env/ensure-mcp-ready.sh"), "utf8");
-    const fn = source.slice(source.indexOf("run_mcp_smoke() {"), source.indexOf('\nmkdir -p "$ROOT/artifacts/logs"'));
-    const result = spawnSync("bash", ["-c", fn + '\nROOT="$1"\nrun_mcp_smoke', "bootstrap-test", fixture], { encoding: "utf8", timeout: 5000 });
+    const runAt = source.indexOf("run_mcp_smoke() {");
+    const fn = source.slice(source.indexOf("file_mtime() {"), source.indexOf('\nmkdir -p "$ROOT/artifacts/logs"', runAt));
+    const result = spawnSync("bash", ["-c", fn + '\nROOT="$1"\nSTRICT=1\nrun_mcp_smoke', "bootstrap-test", fixture], { encoding: "utf8", timeout: 5000 });
     assert.equal(result.status, 0, result.stderr + result.stdout);
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(fixture, "artifacts/logs/mcp-smoke.json"), "utf8")), {ok:true});
   } finally {
@@ -339,13 +360,17 @@ test("bootstrap preserves machine-readable smoke evidence separately from consol
   }
 });
 
-test("preflight reports both npm markers consistently before and after the wait", (t) => {
+test("preflight waits on the lock file only and logs a missing sharp without waiting", (t) => {
   const fixture = fs.mkdtempSync(path.join(ROOT, "scratch/mcp-preflight-"));
   t.after(() => fs.rmSync(fixture, { recursive: true, force: true }));
   const incomplete = "mcp-preflight: node_modules still incomplete after 1s; continuing (run: npm install)";
+  const readyFn = fs.readFileSync(path.join(ROOT, "tools/mcp/mcp-preflight.sh"), "utf8");
+  const readyBody = readyFn.slice(readyFn.indexOf("mcp_node_modules_ready() {"), readyFn.indexOf("mcp_preflight() {"));
+  assert.equal(readyBody.split(".package-lock.json").length > 1, true, readyBody);
+  assert.equal(readyBody.split("sharp").length, 1, readyBody);
   for (const [name, lock, sharp, finishing, expected] of [
     ["missing", false, false, false, incomplete],
-    ["lock-only", true, false, false, incomplete],
+    ["lock-only", true, false, false, "mcp-preflight: node_modules/sharp is missing; continuing without waiting (no MCP server imports it at startup)"],
     ["sharp-only", false, true, false, incomplete],
     ["ready", true, true, false, ""],
     ["finish-at-deadline", false, true, true, "mcp-preflight: node_modules ready after 1s"],
@@ -355,6 +380,7 @@ test("preflight reports both npm markers consistently before and after the wait"
     fs.mkdirSync(deps, { recursive: true });
     if (lock) fs.writeFileSync(path.join(deps, ".package-lock.json"), "");
     if (sharp) fs.mkdirSync(path.join(deps, "sharp"));
+    const started = Date.now();
     const r = spawnSync("bash", ["-c", [
       '. "$1"',
       'finishing="$2"',
@@ -368,6 +394,11 @@ test("preflight reports both npm markers consistently before and after the wait"
     assert.equal(r.status, 0, name + ": " + r.stderr);
     assert.equal(r.stdout, "", name);
     assert.equal(r.stderr.trimEnd().split("\n").at(-1), expected, name);
+    if (name === "lock-only") {
+      assert.equal(r.stderr.split("waiting up to").length, 1, name + ": " + r.stderr);
+      assert.equal(r.stderr.split("still waiting").length, 1, name + ": " + r.stderr);
+      assert.ok(Date.now() - started < 1500, `${name} waited ${Date.now() - started} ms`);
+    }
   }
 });
 

@@ -1,0 +1,21 @@
+---
+description: Path-scoped rules — read the matching .mdc before editing listed trees (glob rules may not attach on Read in cloud)
+alwaysApply: false
+---
+
+# Path rules index
+
+Before editing under these trees, **Read** the matching generated rule file (glob attachment is unreliable on Cursor Cloud Read):
+
+| Tree | Rule file |
+|---|---|
+| `js/` (general) | `.cursor/rules/js-nav.mdc` |
+| `js/` game modules | `.cursor/rules/game-code.mdc` |
+| `css/` | `.cursor/rules/game-code.mdc` |
+| `tools/ci/` | `.cursor/rules/ci-tools.mdc` |
+| `js/render/glx/` | `.cursor/rules/render-glx.mdc` |
+| `js/render/three/` | `.cursor/rules/render-tlx.mdc` |
+| `js/render/webgpu/` | `.cursor/rules/render-wgx.mdc` |
+| `.claude/` | `.cursor/rules/claude-config.mdc` |
+
+Source of truth: `.claude/rules/*.md` — edit there, then `npm run gen`.

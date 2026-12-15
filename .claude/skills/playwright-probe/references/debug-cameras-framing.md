@@ -71,5 +71,5 @@ __apex.snapCam();           // snap rig without damping — essential before a s
 ```
 
 To capture a single framed shot, a full lap tour, or a parallel multi-track
-sweep, see **playwright-probe** (owns `shot.mjs`, `apex-eval.mjs`,
-`apex-capture.mjs` and all Playwright/Chromium mechanics).
+sweep, see **playwright-probe** (owns `node tools/shot/shot.mjs`, `node tools/shot/apex-eval.mjs`,
+`node tools/shot/apex-capture.mjs` and all Playwright/Chromium mechanics).

@@ -267,6 +267,11 @@ test("a dependency-greyed row reports its reason, not 'unavailable', and takes f
   h.result("zzdepmap").onclick();
   const text = h.index.querySelector('[role="status"]').textContent;
   assert.match(text, /HUD is OFF/); assert.doesNotMatch(text, /unavailable/); assert.equal(h.dom.document.activeElement, row);
+  // Once the player enables the dependency, BACK must not still report it off.
+  row.removeAttribute("data-dep-off"); target.disabled = false;
+  h.nav.back();
+  assert.equal(h.index.querySelector('[role="status"]').textContent, "1 matching settings");
+  assert.equal(h.dom.document.activeElement.dataset.settingResult, "dep-map");
 });
 
 // #5562: SettingDeps EXPLAIN greys nothing itself; it writes the owner's reason beside the control and points
@@ -528,4 +533,18 @@ test("clearing search with Escape cancels its pending appearance navigation", as
   assert.equal(h.nav.current(), "home");
   assert.equal(h.search.value, "");
   assert.equal(h.dom.document.activeElement, h.search);
+});
+
+test("editing a search keeps a pending audio result from stealing focus", async () => {
+  const h = boot({ lazy: true });
+  h.result("music volume").onclick();
+  h.search.focus();
+  const replacement = h.result("motion");
+  h.complete();
+  await tick();
+  assert.equal(h.nav.current(), "home");
+  assert.equal(h.dom.document.activeElement, h.search);
+  assert.equal(h.search.value, "motion");
+  replacement.onclick();
+  assert.equal(h.nav.current(), "a11y");
 });

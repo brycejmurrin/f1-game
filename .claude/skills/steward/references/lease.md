@@ -3,8 +3,9 @@
 Read when you take over a PR (`CONTINUE PR #<n>`), judge whether its owner is alive, or park one. Home of the
 ownership rules skill `steward` §Lane 3 points at.
 
-- **Adopt line.** Remove `needs-owner` and comment `adopts PR #<n> — <host>:<session id>` yourself (the launching
-  orchestrator may have done both). `ADOPT_RE` reads the owner right after the dash: a head sha goes AFTER it
+- **Adopt line.** `gh-body.mjs --adopt` (below) posts `adopts PR #<n> — <host>:<session id> head <sha7>` after it
+  writes the lease, and prints the `needs-owner` DELETE; do not hand-post it before the lease (a launching
+  orchestrator may already have posted one). `ADOPT_RE` reads the owner right after the dash: a head sha goes AFTER it
   (`adopts PR #<n> — cloud:session_x head <sha7>`), never `adopts PR #<n> at <sha> —` (a CONTINUE brief prints the
   line on `ADOPT:`). Work from the Hand-off block and the Plan. On a PR the NEWEST adoption comment wins (stand down
   if a newer one appears), the opposite of issue claims.
@@ -13,10 +14,16 @@ ownership rules skill `steward` §Lane 3 points at.
   every push and Hand-off refresh. An expired lease alone does not prove the owner stopped: read the head and the
   newest comments first.
 - **When to adopt.** Only on a hand-back (`owner: released <host>:<id>`, comment `releases PR #<n>`; a split is a
-  release, then an adopt) or a gone owner. One liveness test for every host (`cloud` | `cursor` | `codex` | `grok`),
+  release, then an adopt) or a gone owner. **Release** is one call by the owner,
+  `node tools/ci/gh-body.mjs --release --pr <n> [--why "<text>"]`: it writes the line, then the comment, and refuses
+  another session's lease or a `land` PR. A park with code left (context cap, `HANDING OFF`, no successor named)
+  always releases (#11992): a `cloud:` lease ahead reads live, so without it the shepherd's `--adopt` refuses. One liveness test for every host (`cloud` | `cursor` | `codex` | `grok`),
   `ownerLiveness` in `tools/ci/lib/lease.mjs` (#10861): live while the lease `until` is ahead, or the head commit or an
   owner comment is under 30 min old, or a `cloud:` owner's `get_session` reads `working` (one more signal, never the
-  only test); else gone. A live owner on any host gets a review comment, not a takeover. Notify a gone foreign owner
+  only test); else gone. **Non-cloud quiet rule (#11975):** a Codex, Cursor or Grok owner has no `get_session`, so its
+  lease ahead keeps it live only while the head commit or an owner comment is under `OWNER_LEASE_QUIET_MIN` (60) min
+  old; past that it reads gone (`lease until <t> but quiet <N> min (non-cloud)`) and its green draft is shipped. A
+  `cloud:` (Claude) lease ahead is live as before. A live owner on any host gets a review comment, not a takeover. Notify a gone foreign owner
   through the [cross-host procedure](../../dispatcher/references/other-hosts.md) (a courtesy, not a wait).
   The route is `node tools/ci/gh-body.mjs --adopt --pr <n>` (lease, then the adopt comment). A `landing` lease (a
   `land` PR, or `owner: landing …`) is re-owned before its until-time only on a red car, as steward §After land says:

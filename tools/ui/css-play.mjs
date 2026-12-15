@@ -137,6 +137,7 @@ export function parseCssPlayArgs(argv) {
       return argv[++i];
     };
     if (a === "--help" || a === "-h" || a === "help") out.mode = "help";
+    else if (a === "--print-collector") out.mode = "collector";
     else if (a === "--list" || a === "list") out.mode = "list";
     else if (a === "--json") out.json = true;
     else if (a === "--no-shot") out.shot = false;
@@ -190,6 +191,7 @@ Flags:
   --json            print the result object
   --no-shot         DOM dump only
   --list            catalog
+  --print-collector print collectDomInfo as one browser_evaluate function (root/sel baked in)
   --help
 
 hud / hudpause: ?APEX_SURVEY_HUD=1 (no race / scenery warm).
@@ -315,6 +317,13 @@ export function collectDomInfo(opts) {
     sel,
     hits: hitEls.map((el) => nodeOf(el, false)),
   };
+}
+
+/** collectDomInfo as one pasteable `() => …` for a live MCP tab's browser_evaluate, root from --root or the catalog. */
+export function collectorSource(opts) {
+  const def = SCREENS[opts.screen];
+  const root = opts.root || (def && def.root) || "#overlay";
+  return `() => (${collectDomInfo.toString()})(${JSON.stringify({ root, sel: opts.sel || null })})`;
 }
 
 export async function swapStylesheet(page, relPath) {
@@ -493,6 +502,10 @@ if (invokedAsCli()) {
     const opts = parseCssPlayArgs(process.argv.slice(2));
     if (opts.mode === "help") {
       process.stdout.write(printHelp());
+      process.exit(0);
+    }
+    if (opts.mode === "collector") {
+      process.stdout.write(collectorSource(opts) + "\n");
       process.exit(0);
     }
     if (opts.mode === "list") {

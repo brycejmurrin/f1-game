@@ -13,7 +13,7 @@
         ferrisWheel, tower, onTrack, forestEdge, cityFront,
         modelGroup, overheadSpan, waterSurface, waterBand, groundPatch, foundation,
         broadcastCompound, cameraTower, sponsorHoarding, circuitKit,
-        cross, norm, MAT, COL, frameAt, floodMast } = api;
+        cross, norm, MAT, COL, frameAt, floodMast, track } = api;
 
       // ── strut(): thin cylinder between two world points (geodesic lattice) ────
       // Stays local (#9286 m2): a cylinder from `a` with its own up-basis, seg and target —
@@ -540,7 +540,7 @@
           const w = 14 + hash(i * 7) * 8;
           const h = 5.5 + hash(i * 11) * 3.5;
           const d = 16 + hash(i * 19) * 10;
-          const hf = (d / 2 + 3) / Math.max(1, (api.track && api.track.total) || 4361);
+          const hf = (d / 2 + 3) / track.total;
           indexSolid(sf - hf, sf + hf, side, gap - w / 2 - 2, w + 5);
           out._mat = MAT.CONCRETE;
           seat.box(out, foot, [w, h, d], i % 2 ? TECH : TECH_D, b);

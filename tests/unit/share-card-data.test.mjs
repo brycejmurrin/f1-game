@@ -89,6 +89,12 @@ test("fromDaily keeps share links intact (no trademark rewrite) and accepts HTTP
   assert.equal(host.link, "http://formula1.example.test/x");
   assert.equal(data.fromDaily(plan, entry, "gold", 1, { link: "javascript:alert(1)" }).link, null);
   assert.equal(data.fromDaily(plan, entry, "gold", 1, { link: "ftp://example.test/x" }).link, null);
+  // #11947 C2: a link past the 512 QR cap is dropped, not cut into a broken URL.
+  const long = "https://example.test/#share=" + "A".repeat(600 - 28);
+  assert.equal(long.length, 600);
+  assert.equal(data.fromDaily(plan, entry, "gold", 1, { link: long }).link, null);
+  const edge = "https://example.test/#share=" + "A".repeat(512 - 28);
+  assert.equal(data.fromDaily(plan, entry, "gold", 1, { link: edge }).link, edge, "exactly 512 still fits");
   // Titles still rewrite the mark; only the link path is exempt.
   assert.equal(data.fromDaily({ ...plan, trackName: "FORMULA 1" }, entry, "gold", 1, {}).trackName, "GRAND PRIX");
 });
