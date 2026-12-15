@@ -1,12 +1,13 @@
 # Multiplayer modules and hooks
 
-Moved from SKILL.md; the skill links here.
-
 ## Modules
 
 | Module | Role |
 |---|---|
 | `js/net/transport.js` | Two channels: `state` unreliable/unordered, `event` reliable/ordered; `loopback()` is deterministic and in-page |
+| `js/net/transport-rtc.js` | `NetRtc`: the WebRTC wire behind `NetTransport.rtc()` (two DataChannels, disconnect grace, ICE-restart courier, `adopt()`) |
+| `js/net/transport-loopback.js` | `NetLoopback`: the in-memory wire behind `NetTransport.loopback()` (seeded loss/jitter); tests and agent hooks only |
+| `js/net/wire-schema.js` | `NetWire`: every reliable event's sender, `maxBytes`, rate bucket and `decode` (`NetWire.gate`) |
 | `js/net/sdp.js` | Packs gathered SDP facts into a scannable invite code; round-robins candidates by kind so a relay survives the cap |
 | `js/net/handshake.js` | ICE -> slim SDP -> deflate -> base64url invite; refuses mismatched builds (authoritative `apex-build` meta; `version.json` fallback only when unstamped) |
 | `js/net/nostr.js` | Public Nostr rendezvous, signalling only; the relay list is its `RELAYS` array |
@@ -23,6 +24,7 @@ Moved from SKILL.md; the skill links here.
 | `js/net/qr.js` / `js/net/scan.js` | `NetQr` encodes the invite QR; `NetScan` reads one in-page (BarcodeDetector, else jsQR) — the phone Camera→Safari route needs neither |
 | `js/net/spectate.js` | `NetSpectate` driver/spectator role policy for seats and send gates |
 | `js/net/bytes.js` | `NetBytes` shared base64url/hex codecs (loads first in LAZY_NET) |
+| `js/net/phone-pairing-ui.js` | `PhonePairingUI`: the desktop side of the paired phone wheel (QR, status); the pad page is `js/input/phone-pad*.js` |
 | `js/net/lobby-settings.js` | Lobby race settings (the full module list: `LAZY_NET` in `tools/manifest.cjs`) |
 
 ## Hooks

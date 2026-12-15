@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ROOT } from "../helpers/root.mjs";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
 const FIX = path.join(ROOT, "tests/fixtures/ui-reach");
 const CLI = path.join(ROOT, "tools/ui/reach-score.mjs");
@@ -119,6 +120,31 @@ test("CLI writes reach.json, reach.md and SVGs; --json prints the report; bad ar
     assert.equal(spawnSync(process.execPath, [CLI, "--in", "x", "--viewport", "wide"], { encoding: "utf8" }).status, 2);
     assert.equal(spawnSync(process.execPath, [CLI, "--help"], { encoding: "utf8" }).stdout.split("--viewport WxH").length, 2);
   } finally { fs.rmSync(out, { recursive: true, force: true }); }
+});
+
+test("light and dark audit cells retain separate reach overlays at the same scale", () => {
+  const out = mkTmpDir("reach-themes-");
+  const viewport = "phone@109";
+  const rows = ["dark", "light"].map(theme => {
+    const dom = theme + ".dom.json";
+    const tap = { id: theme, tag: "button", x: 10, y: 300, w: 52, h: 52 };
+    fs.writeFileSync(path.join(out, dom), JSON.stringify({ viewport: "844x390", taps: [tap] }));
+    return { screen: "title", viewport, theme, dom };
+  });
+  fs.writeFileSync(path.join(out, "audit.json"), JSON.stringify({ rows }));
+  const report = R.run(["--in", out, "--out", out, "--svg"], () => {});
+  assert.deepEqual(report.screens.map(r => r.viewport), ["phone@109", "phone@109~light"]);
+  const saved = JSON.parse(fs.readFileSync(path.join(out, "reach.json"), "utf8"));
+  const markdown = fs.readFileSync(path.join(out, "reach.md"), "utf8");
+  assert.deepEqual(saved.screens.map(r => r.viewport), ["phone@109", "phone@109~light"]);
+  assert.deepEqual(markdown.split("\n").filter(line => line.startsWith("| title |")).map(line => line.split("|")[2].trim()),
+    ["phone@109", "phone@109~light"]);
+  const help = spawnSync(process.execPath, [CLI, "--help"], { encoding: "utf8" });
+  assert.equal(help.stdout.split("\n").find(line => line.trimStart().startsWith("--svg")).trim(),
+    "--svg              also write svg/<screen>__<viewport>.svg zone overlays (~light suffix on light viewports)");
+  const overlay = tag => fs.readFileSync(path.join(out, "svg", "title__phone@109" + tag + ".svg"), "utf8");
+  assert.equal(overlay("").includes("#dark"), true);
+  assert.equal(overlay("~light").includes("#light"), true);
 });
 
 test("a value flag with no value names the flag (#11506 m2)", () => {

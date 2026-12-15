@@ -9,4 +9,4 @@ Read `.claude/skills/scenery-dress/SKILL.md` and [host rules](../f1-dev-tools/re
 
 Pin circuit, camera and track fraction. Count requests and placements for the affected model. Distinguish a missing asset from a misplaced instance. Trace the emitting scenery call before moving anything.
 
-Run node tools/track/audit-circuit.cjs <id> and use node tools/track/float-audit.cjs <id> --why for height failures. Compare the same camera and nearby ground after the change. Report placement counts, clearance and any remaining clipping.
+Run node tools/track/scenery-triage.cjs <id> (audit-circuit, then the --why source lines on a float or ground failure; one background job, 1-2 min). While iterating, node tools/track/audit-circuit.cjs <id> --checks float,ground. A props-triangle baseline moves both ways in the same commit. Compare the same camera and nearby ground after the change. Report placement counts, clearance and any remaining clipping.

@@ -25,6 +25,7 @@ node tools/gfx/wgx-validate.mjs --static             # ALWAYS this first (no bro
 # node tools/gfx/wgx-validate.mjs [trackId]
 # node tools/gfx/wgx-validate.mjs --lite
 # node tools/gfx/wgx-validate.mjs --no-rg11b10
+# node tools/gfx/wgx-validate.mjs --lax-uniformity   # drops the WebKit-strict derivative_uniformity prefix (bisect a red)
 ```
 
 `--static` is the only command **verify-agent** / any subagent may run. The
@@ -70,15 +71,16 @@ half (BROWSER-ONLY, parent): bare `wgx-validate.mjs` prepends
 ## 3. Unit gates and live poke (the live pokes are BROWSER-ONLY)
 
 - `tests/unit/webgpu-lifecycle.test.mjs` — mock-GPU + static WGSL uniformity.
-- `tests/unit/gfx-backend-canary.test.mjs` — boot canary / probe-revert.
+- `tests/unit/gfx-backend-canary.test.mjs` — boot canary / probe-revert. SLOW (~52 s,
+  source-text only): run it, in a background task, only when boot or canary code changed.
 - `tests/unit/backend-surface-parity.test.mjs` +
   `docs/research/WEBGPU-PARITY.md` — Gfx façade × 3 backends.
 
 **WebGPU smoke in one line** (no browser pixels needed, prints which renderer answered):
 `node tools/shot/apex-eval.mjs monza "a.diag({download:false}).env" --backend webgpu`.
 
-**`garage-frame.mjs` reports `all_dark` on this box.** `garage-interior.mjs` fails a frame with reason `all_dark`
-when nearly all sampled pixels are black (`darkFrac` in `garage-interior.mjs`), the shape of a cleared canvas readback. Under software
+**`node tools/shot/garage-frame.mjs` reports `all_dark` on this box.** `node tools/shot/garage-interior.mjs` fails a frame with reason `all_dark`
+when nearly all sampled pixels are black (`darkFrac` in `node tools/shot/garage-interior.mjs`), the shape of a cleared canvas readback. Under software
 WebGPU (no GPU, SwiftShader) that is the capture path, not a garage regression: try
 `--backend webgl2`, or judge the garage by `__apex` hooks, and do not "fix" the gate (it exists so a black frame
 cannot pass as ok; `tests/unit/garage-interior-gate.test.mjs`).

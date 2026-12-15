@@ -10,8 +10,9 @@
  * "screen" never steers), then on-screen buttons (`steerMode` "buttons"), tilt, canvas drag. A held key under a menu
  * centres the wheel; an engaged phone outranks a deflected pad, a quiet one yields to it. What the readout cannot see
  * (a key's release ramp, tilt freshness, `remoteDriveReady`) is named as an assumption, never guessed. Symptoms come
- * from the skill's references: ramp vs latch (`btn.*`), the `gate` typing / anyOpen leak, `padRestOffset` 0 with a
- * nonzero `pad.steer`. No browser: the parent session reads inputState (skill mcp-probe) and saves it.
+ * from the skill's references: ramp vs latch (`btn.*`), a ghost pointer (a non-zero `holdPointers` / `canvasTouches`
+ * count, which the readout cannot tell from a finger still down), the `gate` typing / anyOpen leak, `padRestOffset` 0
+ * with a nonzero `pad.steer`. No browser: the parent session reads inputState (skill mcp-probe) and saves it.
  */
 import fs from "node:fs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
@@ -29,6 +30,8 @@ const REF = {
   sources: ".claude/skills/input-controls/references/sources-and-files.md",
 };
 const EPS = 0.001;
+// `holdPointers` holds one count per hold button, in wireHold() call order (js/input/input.js): gas, brake, left, right.
+const HOLD_NAMES = ["gas", "brake", "left", "right"];
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 
 /**
@@ -65,6 +68,9 @@ export function triage(s) {
   if (gate.anyOpen && (key.left || key.right)) symptoms.push({ note: "key held under an open layer: a leak if the car moved, intended if it did not", ref: REF.leak });
   if (btn.left || btn.right) symptoms.push({ note: `btn.${btn.left ? "left" : "right"} still true: a LATCH if no finger is down (four release nets)`, ref: REF.leak });
   else if (Math.abs(num(btn.steerVal)) > EPS) symptoms.push({ note: `btn.left/right false with steerVal ${num(btn.steerVal).toFixed(3)}: the KEY_RAMP_OUT decay, not a latch`, ref: REF.leak });
+  const held = (Array.isArray(s.holdPointers) ? s.holdPointers : []).map((n, i) => [HOLD_NAMES[i] || `#${i}`, num(n)]).filter(([, n]) => n > 0);
+  if (held.length) symptoms.push({ note: `holdPointers ${held.map(([b, n]) => `${b}:${n}`).join(" ")}: a GHOST pointer if no finger is down (its pointerup was lost; on the phone: ?inputdebug=1)`, ref: REF.leak });
+  if (num(s.canvasTouches) > 0) symptoms.push({ note: `canvasTouches ${num(s.canvasTouches)}: a stale canvas touch if no finger is down (its touchend was lost)`, ref: REF.leak });
   if (padActive && num(s.padRestOffset) === 0) symptoms.push({ note: `pad.steer ${num(pad.steer).toFixed(3)} with padRestOffset 0: never calibrated, if the stick is at rest`, ref: REF.drift });
   if (rem.steers && padActive) symptoms.push({ note: "phone and pad both steering: the source fight", ref: REF.sources });
   return { ...out, assume, symptoms };

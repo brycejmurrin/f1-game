@@ -248,6 +248,7 @@ export const SPECIFIC_RULES = [
   [/^js\/ui\/css-zoom\.js/, ["steering-unit", "ui"], "css-zoom.test.mjs (local-rect fallback) + the UI-scale menu specs"],
   [/^js\/ui\/hud-arrange\.js/, ["steering-unit", "ui"], "hud-arrange.test.mjs (pure drag / pinch / clash maths) + the pause-card editor"],
   [/^js\/ui\/share-code\.js/, ["steering-unit", "ui"], "share-code.test.mjs — APXS/APXL/APXD + Continue lastSession"],
+  [/^js\/ui\/update-check\.js$/, ["service-worker", "ui"], "UpdateCheck: service-worker.test.mjs + sw-update-machine.test.mjs drive it"],
   [/^js\/ui\//, ["ui"], "DOM screens"],
   [/^js\/fx\//, ["ui"], "visual-only layers"],
 
@@ -321,6 +322,7 @@ export const SPECIFIC_RULES = [
   // Same-named suite: real-race-script.test.mjs lives in state-unit. The
   // directory rule below names hooks and lifecycle-unit, which do not run it.
   [/^js\/data\/real-race-script\.js$/, ["state-unit"], "real-race-script.test.mjs — the OpenF1 script builder"],
+  [/^js\/data\/real-race-[\w-]+\.js$/, ["modes"], "WATCH & DRIVE: real-race.spec.js (modes) is its browser proof"],
   [/^js\/data\//, ["hooks", "lifecycle-unit"], "the hook contracts (data-lifecycle + telemetry-compare ride test:hooks) and the async-lifecycle twins"],
   [/^sw\.js|^manifest\.json/, ["service-worker"], ""],
   // #7473 G4 (#8013 m3): the worker itself also runs its two browser groups (stalled-install repair, offline walk).

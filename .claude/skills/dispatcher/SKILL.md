@@ -19,13 +19,15 @@ re-owns a silent PR (`needs-owner`, one `CONTINUE PR n`). A launched session loa
   role: skill [`fleet`](../fleet/SKILL.md) + `references/<role>.md`, which also holds §Session names; session or
   subagent: §Session or subagent below. A hand fire's address prompt: `tools/ci/worker-prompt.md`.
 - How many: `node tools/ci/status-board.mjs` prints `admit N` (orchestrator-brief §Launch precedence row 3; an empty
-  pipe admits at least 1).
+  pipe admits at least 1). Run `node tools/ci/orch-restore.mjs` first: without its `scratch/orch/pr-board.json` the
+  admit counts nothing landing and no drafts. The board's GETs can pass 2 minutes, so it is a background task (rule 4).
 - The launch rule: a `ready` issue without `claimed`, `blocked`, `needs-decision` or `epic`, not a `batched` member
   (its `batch` issue is the ONE launch), and with no open PR that closes it. `node tools/ci/ready-sweep.mjs` (GETs
   only) lists those units, their stale cites and the "ready over cap" row; `node tools/ci/pr-board.mjs --json` lists
   open PRs with their heads, leases and owners.
-- Bryce's steering is his own click: `priority` on an issue or PR goes first; `dispatch:merge-pause` on the Dispatch
-  issue (#3899) stops `land.yml` arming. They count only as his own click (`tools/ci/lib/provenance.mjs`).
+- Steering: `priority` on an issue or PR goes first (who may add it: steward
+  [`references/labels.md`](../steward/references/labels.md) `priority` row); `dispatch:merge-pause` on the Dispatch
+  issue (#3899) stops `land.yml` arming.
 - The Board is issue #1780: the orchestrator posts `tip-red:` bulletins there; `tip-alarm.yml` posts the tip's red
   and green notes and labels it `deploy:red`.
 - A fleet retro (sync conflict replay, queue waits, train boarding, transcript tallies; `retro-stats.mjs`):
@@ -80,6 +82,13 @@ Channels, `land` lanes, relayed grants and a shared phone, from a five-worker ru
    (a label, a batch, or an open PR closing it); `--issue <n>` prints its cites for agent `finding-verifier`. #n
    present but unlaunched: `node tools/ci/status-board.mjs` prints `admit 0` or the queue hold; only red-fix
    `CONTINUE PR`s and read-only TASKs launch then (orchestrator-brief §Launch precedence row 3).
-3. Launch reported but no claim comment: reconcile the launch receipt, provider session, issue, and open PR before
-   retrying. An unread or incomplete inventory leaves the launch pending. Relaunch once if the provider confirms
-   the worker never started or stood down and the issue is still eligible.
+3. Claimed, the usual cause: `node tools/ci/ready-sweep.mjs --claims` prints `STALE-CLAIM #n` (older than 2 h, no
+   open PR names it) or `LABEL-ONLY #n`. Whether the claimant is dead: save the `list_sessions` pages, then
+   `ready-sweep.mjs --sessions <page>` lists `LAUNCHABLE #n dead-claim`. The launch posts `releases #<n> — <owner>` first.
+4. Launch reported but no claim comment: reconcile before retrying with `ready-sweep.mjs --sessions <page>` (the
+   issue) and `pr-board.mjs --brief --sessions <page>` (`OWNER-GONE` / `UNOWNED-DEAD`, the PR). An unread or
+   truncated page leaves the launch pending. Relaunch once if the session list shows the worker never started or
+   stood down and the issue is still eligible.
+
+Editing this skill's tools: `node --test tests/unit/status-board.test.mjs tests/unit/ready-sweep*.test.mjs
+tests/unit/brief*.test.mjs`.

@@ -7,7 +7,7 @@ interactive element, except the HUD buttons matched as `hudControl` in
 `onKey`) and `menuOverlayOpen()` =
 `UiLayers.anyOpen()`; either one makes a keydown a no-op and a keyup a
 latch-clear only. Pause/Escape sit ABOVE that gate. The layer list and its
-`gate: false` entries (`overlay`, `rotate-device`) live only in `js/ui/layers.js`;
+`gate: false` entries (e.g. `overlay`, `rotate-device`) live only in `js/ui/layers.js`;
 arrows inside a menu belong to `js/ui/menu-nav.js` (sliders/selects keep their
 own Left/Right; a menu gamepad stick is turned into arrow keys by `js/input/pad-menu.js`); focus return on close is `js/ui/modal.js` `onLayerHide`
 (`opener` / `lastFocus`). Two opposite bugs: a NEW layer missing from `DEFS`
@@ -24,7 +24,8 @@ Cross-check `UiLayers.anyOpen()` and `document.activeElement` when debugging foc
 
 ## Touch and tilt (phone)
 
-- Probe first: SKILL.md Workflow step 2 (`steerMode`, then `btn.*` / `touchSteer`). Ramp vs latch: SKILL.md Gotchas.
+- Probe first: SKILL.md Workflow step 2 (`steerMode`, then `btn.*` + `holdPointers` / `touchSteer`). Ramp vs latch
+  vs ghost pointer: SKILL.md Gotchas.
 - On-screen buttons (`steerMode "buttons"`): the steer buttons are wired in `js/input/input.js` init
   (`wireHold("btn-steer-left"/"btn-steer-right")`); `js/input/hold-buttons.js` is the factory. A button
   stuck held is a release-net miss. The four nets:

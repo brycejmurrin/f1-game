@@ -49,7 +49,7 @@ import { launchChromium, startStaticServer } from "../lib/harness.mjs";
 import { collectDomInfo } from "./css-play.mjs";
 import { isBad, issueCount } from "./audit-summary.mjs";
 import { runDiff, auditCellKey } from "./audit-diff.mjs";
-import { CliArgError } from "../lib/cli-args.mjs";
+import { CliArgError, makeFlags } from "../lib/cli-args.mjs";
 import { SCREENS, VIEWPORTS, pickScreens, pickViewports, seedOwnerProfile } from "./menu-screens.mjs";
 import { measurePaintInPage, summarisePaint, paintLine, paintInsets } from "../lib/paint-floor.mjs";
 import { resetToTitleState, titleUsable as isTitleUsable } from "./ui-reset.mjs";
@@ -71,8 +71,7 @@ const GEOM_OUT = path.join(ROOT, "artifacts", "layout-audit");
 const SURVEY_SCREENS = "title,select,garage,settings,career,datahub";
 const SURVEY_VIEWPORTS = "ios-iphone-landscape";
 
-function printHelp() {
-  console.log(`layout-audit — menu geometry + screenshot/DOM capture
+export const LAYOUT_AUDIT_HELP = `layout-audit — menu geometry + screenshot/DOM capture
 
   --list                         screen / viewport catalog (no browser)
   --report                       summarize last --gallery run
@@ -88,7 +87,8 @@ function printHelp() {
                                  the game's own uiTheme setting; rows carry \`theme\`
   --safe=L,T,R,B                 override every cell's notch insets (CSS px; e.g. 59,0,59,21 = landscape iPhone Pro)
   --lang=TAG                     I18n query (?lang=); en-XA = pseudo-locale stress
-  --json                         print this run's rows as one JSON object on stdout
+  --json                         print this run's rows as one JSON object on stdout;
+                                 json keys: { ok, outDir, rows, skipped, bad }
   --jobs=N                       parallel viewports (default 3 geometry / 2 gallery)
 
   --gallery                      fast PNG+DOM only (no geometry probe)
@@ -99,8 +99,14 @@ function printHelp() {
   --out=DIR                      gallery output (default artifacts/layout-audit/gallery)
 
 Legacy: --capture-only is an alias for --gallery.
-`);
-}
+`;
+function printHelp() { console.log(LAYOUT_AUDIT_HELP); }
+
+// Every flag parseArgv reads. An unknown flag is a CliArgError, never a shrug: before this list a typo
+// (`--plan`, `--scales=`) fell through to the FULL 63-screen x 17-viewport browser run (~1 h).
+export const LAYOUT_AUDIT_FLAGS = ["--help", "--list", "--report", "--diff", "--after", "--gallery", "--capture-only",
+  "--screen", "--screens", "--viewport", "--viewports", "--survey", "--force", "--shots", "--dom", "--json", "--jobs",
+  "--scale", "--circuits", "--theme", "--lang", "--safe", "--out"];
 
 /** `--safe=L,T,R,B` → {l,t,r,b} CSS px, or null. Four finite non-negative numbers, else a CliArgError. */
 export function parseSafe(v) {
@@ -117,7 +123,8 @@ export function markAbsentRoot(row) {
   return row;
 }
 
-function parseArgv(argv) {
+export function parseArgv(argv) {
+  makeFlags(argv, LAYOUT_AUDIT_FLAGS); // throws CliArgError on an unknown --flag, before any launch
   const has = (f) => argv.includes(f);
   const arg = (prefix) => {
     const hit = argv.find((a) => a.startsWith(prefix));

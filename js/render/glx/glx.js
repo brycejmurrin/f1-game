@@ -1062,17 +1062,8 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
 
   function createMesh(data) {
     if (ctxGone()) return null;
-    const pos = toF32(data.pos);
-    const nrm = toF32(data.nrm);
-    const col = toF32(data.col);
-    let idx = data.idx;
-    const vCount = pos.length / 3;
-    const big = vCount > 65535;
-    if (idx instanceof Uint16Array || idx instanceof Uint32Array) {
-      if (big && idx instanceof Uint16Array) idx = new Uint32Array(idx);
-    } else {
-      idx = big ? new Uint32Array(idx) : new Uint16Array(idx);
-    }
+    const pos = toF32(data.pos), nrm = toF32(data.nrm), col = toF32(data.col);
+    const vCount = pos.length / 3, idx = meshIndices(data.idx, vCount);
 
     // Packed and interleaved by VertexPack (js/render/shared/vertex-pack.js).
     // Optional per-vertex material id (data.mat) rides in the alpha of the
@@ -1084,55 +1075,63 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     // hw > 0 so nothing else can accidentally paint lines on itself.
     const mat = data.mat && data.mat.length === vCount ? toF32(data.mat) : null;
     const trk = data.trk && data.trk.length === vCount * 3 ? toF32(data.trk) : null;
-    const interleaved = VertexPack.pack(vCount, pos, nrm, col, mat, trk);
+    return uploadMesh(VertexPack.pack(vCount, pos, nrm, col, mat, trk), idx, !!trk);
+  }
 
-    const vao = gl.createVertexArray();
-    gl.bindVertexArray(vao);
-    const vbo = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-    gl.bufferData(gl.ARRAY_BUFFER, interleaved, gl.STATIC_DRAW);
-    VertexPack.bindAttribs(gl, !!trk);
-    const ib = gl.createBuffer();
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
-    gl.bindVertexArray(null);
-    _activeVAO = null;   // keep the bind cache in sync with the direct bind above
-
-    return { vao, vbo, ib, trk: !!trk, count: idx.length, indexType: idx instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT };
+  function meshIndices(idx, count) {
+    if (idx instanceof Uint32Array || (count <= 65535 && idx instanceof Uint16Array)) return idx;
+    return count > 65535 ? new Uint32Array(idx) : new Uint16Array(idx);
   }
 
   // Textured decal mesh: interleaved [x,y,z, nx,ny,nz, u,v], stride 32 (no colour).
   function createTexMesh(data) {
     if (ctxGone()) return null;
     const pos = toF32(data.pos), nrm = toF32(data.nrm), uv = toF32(data.uv);
-    const vCount = pos.length / 3;
-    const big = vCount > 65535;
-    let idx = data.idx;
-    idx = (idx instanceof Uint16Array || idx instanceof Uint32Array)
-      ? (big && idx instanceof Uint16Array ? new Uint32Array(idx) : idx)
-      : (big ? new Uint32Array(idx) : new Uint16Array(idx));
+    const vCount = pos.length / 3, idx = meshIndices(data.idx, vCount);
     const inter = new Float32Array(vCount * 8);
     for (let i = 0; i < vCount; i++) {
       inter[i*8  ] = pos[i*3  ]; inter[i*8+1] = pos[i*3+1]; inter[i*8+2] = pos[i*3+2];
       inter[i*8+3] = nrm[i*3  ]; inter[i*8+4] = nrm[i*3+1]; inter[i*8+5] = nrm[i*3+2];
       inter[i*8+6] = uv[i*2  ];  inter[i*8+7] = uv[i*2+1];
     }
-    const vao = gl.createVertexArray();
-    gl.bindVertexArray(vao);
-    const vbo = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-    gl.bufferData(gl.ARRAY_BUFFER, inter, gl.STATIC_DRAW);
-    const stride = 32;
-    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, stride,  0);
-    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, stride, 12);
-    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, stride, 24);
-    const ib = gl.createBuffer();
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
-    gl.bindVertexArray(null);
-    _activeVAO = null;
-    return { vao, vbo, ib, count: idx.length, indexType: idx instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT };
+    return uploadMesh(inter, idx, null);
   }
+
+  // A null VAO binds the default array. Never write attributes there or publish a partial mesh.
+  function uploadMesh(vertices, idx, trk) {
+    const vao = gl.createVertexArray();
+    if (!vao) return null;
+    let vbo, ib, complete = false;
+    try {
+      vbo = gl.createBuffer();
+      if (!vbo) return null;
+      ib = gl.createBuffer();
+      if (!ib) return null;
+      gl.bindVertexArray(vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+      gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
+      if (trk !== null) VertexPack.bindAttribs(gl, trk);
+      else {
+        gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 32,  0);
+        gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 32, 12);
+        gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 32, 24);
+      }
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
+      complete = true;
+      const mesh = { vao, vbo, ib, count: idx.length, indexType: idx instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT };
+      if (trk !== null) mesh.trk = trk;
+      return mesh;
+    } finally {
+      gl.bindVertexArray(null); _activeVAO = null;
+      if (!complete) {
+        if (ib) gl.deleteBuffer(ib);
+        if (vbo) gl.deleteBuffer(vbo);
+        gl.deleteVertexArray(vao);
+      }
+    }
+  }
+
   // Upload a canvas / ImageBitmap / ImageData as an RGBA texture (mipmapped, clamped).
   // ── texture byte census ────────────────────────────────────────────────────
   // What is RESIDENT, not what was ever created: GLXTexLedger (glx/texledger.js) holds

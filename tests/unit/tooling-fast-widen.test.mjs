@@ -20,6 +20,22 @@ const U = "tests/unit/";
 
 const H = "tests/helpers/fake-g.mjs";
 
+test("--changed includes the helper-copy guard for the test sources it scans", () => {
+  // #12008 passed locally with an extra inline VM loader. The full CI floor caught it.
+  const guard = U + "test-helper-ratchets.test.mjs";
+  const tests = "tests/", js = "js/";
+  for (const file of [U + "quali-handoff-vm.test.mjs", U + "share-code.test.mjs",
+    tests + "specs/multiplayer-room.spec.js", H]) {
+    const sel = selectToolingFastChanged([file]);
+    assert.equal(sel.files.filter(f => f === guard).length, 1, file);
+    assert.equal(sel.widened, undefined, file);
+  }
+  assert.ok(!selectToolingFastChanged([js + "ui/share-code.js"]).files.includes(guard));
+  const allFiles = [guard, U + "a.test.mjs"];
+  const unpinned = selectToolingFastChanged([U + "new.test.mjs"], { allFiles, pinIndex: new Map() });
+  assert.deepEqual(unpinned.files, allFiles, "the guard alone must not narrow an unpinned change");
+});
+
 test("helperRoute follows importers through helpers and tools to the tests that pin any of them", () => {
   const helperIndex = new Map([[H, [HLP + "vm-boot.mjs"]], [HLP + "vm-boot.mjs", [TCI + "x.mjs"]]]);
   const pinIndex = new Map([[H, [U + "a.test.mjs"]], [HLP + "vm-boot.mjs", [U + "b.test.mjs"]],

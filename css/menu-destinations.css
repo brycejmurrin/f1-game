@@ -368,7 +368,7 @@ body #overlay #menu-buttons #menu-secondary > .bigbtn {
   :root:not([data-title-layout]) [data-shape="wide"] > #overlay #tc-frame {
     transform: translate(68px, 222px) scale(.78);
   }
-  body[data-shape="wide"] #overlay:is([data-home-scene="static"], [data-home-scene="photo"]:not([style*="data:image"])) {
+  body[data-shape="wide"]:not(.photo-studio-open) #overlay:is([data-home-scene="static"], [data-home-scene="photo"]:not([style*="data:image"])) {
     background: radial-gradient(95% 85% at 49% 0% in oklab, color-mix(in oklab, var(--red) var(--menu-wash-pct, 30%), transparent), transparent 73%), var(--bg);
   }
   body[data-shape="wide"] #overlay[data-home-scene="photo"]:not([style*="data:image"])::before { content: none; }

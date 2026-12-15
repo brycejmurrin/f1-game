@@ -14,7 +14,8 @@ paths:
 - Memory: `.claude/memory/` is restored one way at SessionStart (`memory-sync.sh restore`; the repo copy wins); edits
   to it belong in a memory-focused PR unless Bryce grants a combined one (`ready-gate` flags them on other PRs).
 - Skills and agents live under `.claude/skills` / `.claude/agents`; keep the Codex mirror with
-  `bash tools/env/mirror-skills.sh`. Never fork under `.cursor/skills/` or `.cursor/agents/`.
+  `bash tools/env/mirror-skills.sh`. Never fork under `.cursor/skills/`, nor copy a `.claude` agent under
+  `.cursor/agents/` (the Cursor-only cards `pre-push-checker` and `test-triage` are the exception).
 - One home per rule: a rule sentence lives in one file and others link to it
   (`tests/unit/rulebook-guards.test.mjs`; map in `docs/notes/RULEBOOK-REWRITE-2026-10-26.md`).
 - `.claude/allow-protected` is runtime-only (untracked hatch); it is not in git.

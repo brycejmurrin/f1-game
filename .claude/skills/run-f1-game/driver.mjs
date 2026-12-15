@@ -19,7 +19,7 @@ import { mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync, exists
 import { resolve, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { viewportShot } from "./driver-shot.mjs";
-import { HELP, parseFlags, matchLabel, expandRecipe, RECIPE_NAME } from "./driver-lib.mjs";
+import { HELP, parseFlags, pickControl, expandRecipe, RECIPE_NAME } from "./driver-lib.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const RECIPES = resolve(dirname(fileURLToPath(import.meta.url)), "recipes");
@@ -121,27 +121,44 @@ async function boot(query) {
   return `booted in ${((Date.now() - t0) / 1000).toFixed(1)}s · ${device} · backend=${opts.backend} renderer=${JSON.stringify(boot.renderer)}${served}`;
 }
 
-// One definition of "what a player can click" for `buttons` and `press`, evaluated in the page.
+// One definition of "what a player can click" for `buttons` and `press`, evaluated in the page. `inView` false is a
+// control drawn but scrolled out of an on-screen scroll container (the circuit picker is a horizontal strip of ~55
+// tiles): a player swipes to it, so `press` scrolls it into view. Off-screen for any other reason (a parked panel)
+// it is not listed at all.
 const CLICKABLES = `(() => {
-  const vis = (el) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el);
-    return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none" && +s.opacity > 0.05
-      && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth; };
+  const drawn = (el) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el);
+    return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none" && +s.opacity > 0.05; };
+  const onScreen = (r) => r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
+  const scrolls = (el) => { const s = getComputedStyle(el);
+    return (/auto|scroll/.test(s.overflowX) && el.scrollWidth > el.clientWidth)
+      || (/auto|scroll/.test(s.overflowY) && el.scrollHeight > el.clientHeight); };
+  const reachable = (el) => { for (let p = el.parentElement; p && p !== document.body; p = p.parentElement)
+      if (scrolls(p)) return drawn(p) && onScreen(p.getBoundingClientRect());
+    return false; };
   return [...document.querySelectorAll("button, [role=button], a[href]")]
-    .filter((el) => vis(el) && !el.disabled)
-    .map((el) => ({ el, label: (el.getAttribute("aria-label") || el.innerText || el.id || "").replace(/\\s+/g, " ").trim() }))
-    .filter((c) => c.label);
+    .filter((el) => drawn(el) && !el.disabled)
+    .map((el) => ({ el, inView: onScreen(el.getBoundingClientRect()),
+      label: (el.getAttribute("aria-label") || el.innerText || el.id || "").replace(/\\s+/g, " ").trim() }))
+    .filter((c) => c.label && (c.inView || reachable(c.el)));
 })()`;
 
+async function controls() {
+  return page.evaluate((src) => (0, eval)(src).map((c) => ({ label: c.label, inView: c.inView })), CLICKABLES);
+}
+
 async function buttons() {
-  return page.evaluate((src) => (0, eval)(src).map((c) => c.label), CLICKABLES);
+  return (await controls()).filter((c) => c.inView).map((c) => c.label);
 }
 
 async function press(label) {
-  const i = matchLabel(await buttons(), label);
+  const list = await controls();
+  const i = pickControl(list, label);
   if (i < 0) throw new Error(`press: no visible button labelled "${label}"`);   // the ERR handler lists the buttons
-  const handle = await page.evaluateHandle(([src, n]) => (0, eval)(src)[n].el, [CLICKABLES, i]);
-  await handle.asElement().click({ timeout: 10000 });
+  const handle = (await page.evaluateHandle(([src, n]) => (0, eval)(src)[n].el, [CLICKABLES, i])).asElement();
+  if (!list[i].inView) await handle.scrollIntoViewIfNeeded({ timeout: 10000 });
+  await handle.click({ timeout: 10000 });
   await sleep(600);
+  return list[i].inView ? "" : " (scrolled into view)";
 }
 
 // After a transition (runtime-hunt references/scripted-play.md): a real frame, the screen not black, and the
@@ -265,8 +282,14 @@ async function exec(line, depth = 0) {
     }
     case "buttons": return await buttons();
     case "text": return (await page.innerText(arg || "body")).replace(/\n{2,}/g, "\n").slice(0, 1500);
-    case "press": await press(arg); return `pressed ${arg}`;
+    case "press": return `pressed ${arg}${await press(arg)}`;
     case "click": await page.locator(arg).first().click({ timeout: 10000 }); await sleep(600); return `clicked ${arg}`;
+    case "type": {
+      const [sel] = rest, text = arg.slice(sel ? sel.length : 0).trim();
+      if (!sel) throw new Error("type <sel> <text>");
+      await page.locator(sel).first().fill(text, { timeout: 10000 }); await sleep(600);
+      return `typed ${JSON.stringify(text)} into ${sel}`;
+    }
     case "tap": await page.touchscreen.tap(+rest[0], +rest[1]); await sleep(600); return `tapped ${rest[0]},${rest[1]}`;
     case "key": await page.keyboard.press(rest[0]); await sleep(400); return `pressed ${rest[0]}`;
     case "hold": await page.keyboard.down(rest[0]); await sleep(+rest[1] || 1000); await page.keyboard.up(rest[0]); return `held ${rest[0]} ${rest[1]}ms`;

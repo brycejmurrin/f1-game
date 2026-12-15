@@ -25,4 +25,4 @@ node tools/ci/retro-stats.mjs transcripts <page.txt>... --created <iso> --update
 
 One comment on the retro issue (`node tools/ci/gh-post.mjs --issue <n> --body-file scratch/<file>`): the window,
 each `= …` line verbatim, then the proposed rows (cause, evidence line, fix, done-when). A row with no number behind
-it is a note, not a member. Coordination and who places the rows: AGENTS.md §Coordination; skill `dispatcher`.
+it is a note, not a member. Coordination and who places the rows: AGENTS.md §Coordination; [orchestrator-brief.md](orchestrator-brief.md) §Decisions.

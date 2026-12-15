@@ -56,6 +56,38 @@ test("createMesh/freeMesh returns every buffer and VAO", () => {
   assert.deepEqual(live(h), base);
 });
 
+for (const create of ["createMesh", "createTexMesh"]) {
+  for (const failure of ["vao", "vertex", "index", "upload"]) {
+    test(`${create} releases unpublished handles on failed ${failure}`, () => {
+      const h = bootGlx(), prior = h.GLX.createMesh(tri());
+      h.GLX.begin(h.frame()); h.GLX.draw(prior, IDENTITY);
+      h.reset();
+      const error = new RangeError("upload failed");
+      let buffers = 0;
+      h.gl.createVertexArray = () => failure === "vao" ? null : {};
+      h.gl.createBuffer = () => {
+        const kind = ++buffers === 1 ? "vertex" : "index";
+        return failure === kind ? null : {};
+      };
+      if (failure === "upload") h.gl.bufferData = target => {
+        if (target === h.gl.ELEMENT_ARRAY_BUFFER) throw error;
+      };
+      const upload = () => h.GLX[create]({ ...tri(), uv: new Float32Array(6) });
+      if (failure === "upload") assert.throws(upload, e => e === error);
+      else assert.equal(upload(), null);
+      assert.equal(h.count("deleteVertexArray"), failure === "vao" ? 0 : 1);
+      assert.equal(h.count("deleteBuffer"), buffers - (failure === "index" || failure === "vertex" ? 1 : 0));
+      assert.equal(h.count("bufferData", a => a[0] === h.gl.ELEMENT_ARRAY_BUFFER), failure === "upload" ? 1 : 0);
+      const binds = h.count("bindVertexArray");
+      h.GLX.draw(prior, IDENTITY);
+      if (binds) {
+        assert.equal(h.count("bindVertexArray"), binds + 1);
+        assert.equal(h.calls.filter(([op]) => op === "bindVertexArray").at(-1)[1][0], prior.vao);
+      }
+    });
+  }
+}
+
 test("a lost context creates nothing and frees nothing twice", () => {
   const h = bootGlx();
   const m = h.GLX.createMesh(tri());
