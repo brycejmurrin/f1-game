@@ -1,11 +1,12 @@
 // env-installers: codex-setup.sh and install-lint-bins.sh report the right outcome (#11540 m2).
-// Each script runs from a copy in a scratch fixture with stubbed npm/go, never against this system.
+// Each installer runs from a copy in a scratch fixture with stubbed npm/go, never against this system.
 import "../helpers/git-fixture-env.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { ROOT } from "../helpers/root.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 
@@ -88,4 +89,59 @@ test("install-lint-bins.sh --help prints the usage line", () => {
   const r = spawnSync("bash", [path.join(ROOT, LINT_BINS), "--help"], { encoding: "utf8", env: cleanEnv() });
   assert.equal(r.status, 0);
   assert.equal(r.stdout, "usage: bash tools/env/install-lint-bins.sh [--plan] [tool…]   (default: all five)\n");
+});
+
+test("Linux subreaper collects a detached orphan and preserves the foreground failure", { skip: process.platform !== "linux" && "PR_SET_CHILD_SUBREAPER requires Linux" }, () => {
+  const probe = `
+import os, sys, time
+r, w = os.pipe()
+parent = os.fork()
+if parent == 0:
+    os.close(r)
+    if os.fork() == 0:
+        os.setsid()
+        os.write(w, str(os.getpid()).encode())
+    os._exit(0)
+os.close(w)
+pid = int(os.read(r, 64))
+os.waitpid(parent, 0)
+deadline = time.monotonic() + 5
+while time.monotonic() < deadline:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        print(sys.argv[1])
+        sys.exit(23)
+    time.sleep(.01)
+sys.exit("orphan was not reaped")
+`;
+  const r = spawnSync("python3", [path.join(ROOT, "tools/env/with-subreaper.py"), "python3", "-c", probe, "two words"],
+    { encoding: "utf8", timeout: 10000, env: cleanEnv() });
+  assert.equal(r.status, 23, r.stderr);
+  assert.equal(r.stdout.trim(), "two words");
+});
+
+test("Linux subreaper can wait even when the caller ignores SIGCHLD", { skip: process.platform !== "linux" && "PR_SET_CHILD_SUBREAPER requires Linux" }, () => {
+  const ignore = `
+import os, signal, sys
+signal.signal(signal.SIGCHLD, signal.SIG_IGN)
+os.execv(sys.executable, [sys.executable, *sys.argv[1:]])
+`;
+  const r = spawnSync("python3", ["-c", ignore, path.join(ROOT, "tools/env/with-subreaper.py"), "python3", "-c", "raise SystemExit(19)"],
+    { encoding: "utf8", timeout: 10000, killSignal: "SIGKILL", env: cleanEnv() });
+  assert.equal(r.status, 19, r.stderr);
+});
+
+test("Linux subreaper relays termination and preserves the child's signal", { skip: process.platform !== "linux" && "PR_SET_CHILD_SUBREAPER requires Linux" }, async () => {
+  const probe = `
+import os, signal
+signal.alarm(5)
+signal.signal(signal.SIGTERM, lambda *_: os.kill(os.getpid(), signal.SIGUSR1))
+print("ready", flush=True)
+signal.pause()
+`;
+  const child = spawn("python3", [path.join(ROOT, "tools/env/with-subreaper.py"), "python3", "-c", probe],
+    { timeout: 10000, env: cleanEnv() });
+  child.stdout.once("data", () => child.kill("SIGTERM"));
+  assert.deepEqual(await once(child, "close"), [null, "SIGUSR1"]);
 });

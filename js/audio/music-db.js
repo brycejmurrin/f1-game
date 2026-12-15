@@ -113,7 +113,8 @@ window.MusicDb = (function () {
         const r = fn(t.objectStore(STORE));
         if (r) r.onsuccess = () => { out = r.result; };
         t.oncomplete = () => res(out);
-        t.onerror = t.onabort = () => fail(t.error || (r && r.error) || new Error("write failed"));
+        // A request error bubbles before abort. Retrying on both would add the same track twice.
+        t.onabort = () => fail(t.error || (r && r.error) || new Error("write failed"));
       });
     }
 

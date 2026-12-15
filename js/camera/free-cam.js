@@ -55,7 +55,7 @@ function aim(eye, target) {
 // for that mode each frame and draw the cockpit rig (js/game.js). Any fly or look input since the
 // seat was taken leaves it, continuing from the driver's eye. `at` is [x, y, z, yaw, pitch].
 const POV_MODES = Object.freeze(["helmet", "cockpit"]);
-const ONBOARD_NEAR = 0.3;   // m: the race rig's cockpit near plane (game.js _nearM) — the fascia sits 0.46 m out
+const ONBOARD_NEAR = 0.3;   // m: the race rig's HOOD near plane (game.js _nearM; cockpit/helmet is now 0.09) — the fascia sits 0.46 m out
 const povMode = (v) => (POV_MODES.includes(v) ? v : null);
 function povMoved(at, pc) {
   if (!at) return true;
@@ -317,7 +317,7 @@ function decorate(cam, dt) {
   const d = (rk.e ? 1 : 0) - (rk.q ? 1 : 0);
   if (d && dt > 0) { const was = Math.round(st.roll); st.roll = clampRoll(st.roll + d * ROLL_RATE * dt); if (Math.round(st.roll) !== was) paintRoll(); }
   cam.roll = st.roll * Math.PI / 180;
-  // An onboard seat keeps the race rig's 0.3 m near under the flyby lens: FlybySeq.NEAR (0.9 m) slices the
+  // An onboard seat keeps the race rig's 0.3 m (hood) near under the flyby lens: FlybySeq.NEAR (0.9 m) slices the
   // wheel and fascia 0.46 m from the eye (G328). game.js reads dbgCam.near ahead of its cine near.
   cam.near = undefined;
   if (st.lens === "flyby" && typeof FlybySeq !== "undefined") {
