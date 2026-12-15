@@ -85,8 +85,8 @@ const SettingsSearch = (function () {
   // Cached: concat and option walks ran per keystroke.
   let rowCache = null;
   const optionText = new Map();
-  // A target with no <select> yet is a cached miss (el null) until a search session restarts (empty
-  // query) or a register() lands: a late-mounting select is found then, not re-queried per keystroke.
+  // A resolved <select> stays cached while connected and its option count is unchanged. A miss
+  // (el null) is re-queried by id on the next call and replaced once that id is a <select>.
   function allRows() {
     if (!rowCache || !catalog) rowCache = catalogRows().concat(...owners.values());
     return rowCache;
@@ -126,7 +126,7 @@ const SettingsSearch = (function () {
     // Labels only (no select/change/lazy load); cached per row.
     const extra = typeof row.options === "function" ? String(row.options() || "") : String(row.options || "");
     const hit = optionText.get(row.target);
-    if (hit && (!hit.el || (hit.el.isConnected !== false && optionSig(hit.el) === hit.sig))) return hit.labels + " " + extra;
+    if (hit && hit.el && hit.el.isConnected !== false && optionSig(hit.el) === hit.sig) return hit.labels + " " + extra;
     const control = typeof document !== "undefined" && document.querySelector ? document.querySelector("#" + row.target) : null;
     const target = control?.hasAttribute?.("data-setting-cycle") ? control.parentElement.querySelector("select") : control;
     if (!target || target.tagName !== "SELECT") {
