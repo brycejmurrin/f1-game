@@ -3436,6 +3436,7 @@
         "tests/unit/career-determinism.test.mjs",
         "tests/unit/career-dsq.test.mjs",
         "tests/unit/career-guide.test.mjs",
+        "tests/unit/career-hub-rows-1214.test.mjs",
         "tests/unit/career-hub-spend.test.mjs",
         "tests/unit/career-lazy.test.mjs",
         "tests/unit/career-legends.test.mjs",
