@@ -285,6 +285,20 @@ async function bootWithPoints(seed) {
 }
 const diskOf = (h, prefix) => Object.fromEntries([...h.disk._m.keys()].filter((k) => k.startsWith("apex26." + prefix)).sort().map((k) => [k, h.disk.getItem(k)]));
 
+test("applyWithUndo refuses when an oversized destination sheet prevents undo", async () => {
+  const h = await bootWithPoints({ "career.driver.2": CAREERS["career.driver.2"],
+    "careerSetup.driver.2.haas": SHEET_B, "careerSetup.driver.2.mclaren": { pad: "x".repeat(5000) } });
+  const env = { format: h.CB.FORMAT, slots: [{ flavour: "driver", i: 2,
+    data: CAREERS["career.driver.0"], setups: { haas: SHEET } }] };
+  const before = diskOf(h, "career");
+  const r = plain(await h.CB.applyWithUndo(env, { rawText: JSON.stringify(env) }));
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, "undo-unavailable");
+  assert.equal(r.detail, "invalid-or-too-large");
+  assert.deepEqual(r.written, []);
+  assert.deepEqual(diskOf(h, "career"), before);
+});
+
 test("(7) import into slot N, then undo: the career and its careerSetup.<f>.<N>.* sheets come back byte-identical", async () => {
   const src = await boot(Object.assign({}, CAREERS, { "careerSetup.driver.0.haas": SHEET, "careerSetup.driver.0.ferrari": SHEET }));
   const row = plain(src.CB.build()).slots.find((r) => r.flavour === "driver" && r.i === 0);

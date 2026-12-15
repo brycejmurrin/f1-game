@@ -147,3 +147,25 @@ test("Log exports exactly its member set (no dead Log.time, #11566)", () => {
   ]);
   assert.equal("time" in ctx.__L, false);
 });
+
+test("clear releases buffered records before the next log message", () => {
+  const arrays = [];
+  class ObservedArray extends Array {
+    constructor(...args) { super(...args); arrays.push(this); }
+  }
+  const ctx = vm.createContext({ Array: ObservedArray, console, performance: { now: () => 0 } });
+  const src = fs.readFileSync(path.join(ROOT, "js/core/log.js"), "utf8");
+  const log = vm.runInContext(src + "\nLog", ctx, { filename: absSrc("js/core/log.js") });
+  for (const count of [3, 525]) {
+    for (let i = 0; i < count; i++) log.info("game", "entry " + i);
+    const records = new Set(log.records());
+    const retained = () => arrays.reduce((sum, a) => {
+      for (const entry of a) if (records.has(entry)) sum++;
+      return sum;
+    }, 0);
+    assert.equal(retained(), Math.min(count, 500));
+    log.clear();
+    assert.equal(retained(), 0);
+    assert.equal(log.records().length, 0);
+  }
+});

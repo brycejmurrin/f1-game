@@ -231,6 +231,10 @@ GitHub is the record; scratch/ is a cache of it (retro #8019 drops 6, 7).
   `AskUserQuestion` only while he is active in the session: 1-4 questions, each standing alone, your pick first and
   marked "(Recommended)", never for status; links first (D-066): the chat message before the call lists every item
   with its URL, and an ask for his own act (a label tap, a ready flip, a token) offers exactly `Done` and `Later`.
+  What he must do sets what the message carries (D-077): a click, the item's URL; a judgment or friction call, the URL
+  plus a copy-paste recommendation (the exact `decision:` line or text to paste); anything he must type into ANOTHER
+  session, that session's claude.ai/code link plus a fenced copy-paste block holding the exact text. Never ask him to
+  find an item or compose the text himself.
 
 ## Cross-host requests
 

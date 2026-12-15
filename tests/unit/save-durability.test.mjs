@@ -194,6 +194,22 @@ test("confirmed restore saves a replacement checkpoint and the selected progress
   assert.equal(h.store.get("career.driver.0").season.round, 1);
   assert.ok((await p.list("driver", 0)).items.some((x) => x.summary.round === 5 && x.reason === "before-restore")); await h.store.mirrorFlush();
 });
+test("restore refuses to replace setup sheets that the undo point cannot keep", async () => {
+  const h = boot(); await h.store.mirror.ready; const p = points(h);
+  const slot = "career.driver.0", sheet = "careerSetup.driver.0.haas", extra = "careerSetup.driver.0.ferrari";
+  h.store.write(sheet, { wingF: 2 });
+  const { id } = await p.capture("driver", 0, save(1), { reason: "round" });
+  h.store.write(slot, save(5));
+  h.store.write(sheet, { wingF: 9 });
+  h.store.write(extra, { pad: "x".repeat(5000) });
+  const before = new Map(h.disk);
+  const result = await p.restore(await p.preview("driver", 0, id));
+  assert.equal(result.reason, "invalid-or-too-large");
+  assert.equal(result.ok, false);
+  assert.deepEqual(h.disk, before);
+  assert.equal((await p.list("driver", 0)).items.length, 1);
+  await h.store.mirrorFlush();
+});
 test("restore reports a durable career separately from a quota-refused setup sheet", async () => {
   const h = boot(); await h.store.mirror.ready; const p = points(h);
   const sheet = "careerSetup.driver.0.haas";
@@ -338,7 +354,8 @@ test("restore history keeps its keyboard trigger focusable and announces empty o
   let finish, reads = 0;
   const api = { list() { reads++; return new Promise(resolve => { finish = resolve; }); } };
   const health = h.c.Health.mount(dom.byId("health-history"), { store: h.store, restorePoints: api });
-  const [, slot, show, list] = health.root.children[1].children.at(-1).children;
+  const [, slot, show, list, feedback] = health.root.children[1].children.at(-1).children;
+  assert.equal(feedback?.getAttribute("aria-live"), "polite", "region exists before requesting history");
   slot.value = "driver.0";
   show.focus();
   const pending = show.onclick();
@@ -348,13 +365,20 @@ test("restore history keeps its keyboard trigger focusable and announces empty o
   assert.equal(reads, 1);
   finish({ ok: true, items: [] }); await pending;
   assert.notEqual(show.getAttribute("aria-disabled"), "true");
-  assert.equal(list.getAttribute("aria-live"), "polite");
-  assert.equal(list.children[0].textContent, "No restore points for this slot yet.");
+  assert.equal(feedback.getAttribute("aria-live"), "polite");
+  assert.equal(feedback.children[0].textContent, "No restore points for this slot yet.");
   const retry = show.onclick();
   slot.focus();
   finish({ ok: false }); await retry;
-  assert.equal(list.children[0].textContent, "Restore history could not be read.");
+  assert.equal(feedback.children[0].textContent, "Restore history could not be read.");
   assert.equal(dom.document.activeElement, slot, "completion must not steal focus back");
+  const stale = show.onclick();
+  slot.value = "driver.1";
+  slot.onchange();
+  finish({ ok: true, items: [] }); await stale;
+  assert.equal(feedback.children.length, 0);
+  assert.equal(list.getAttribute("aria-live"), null);
+  assert.equal(feedback.getAttribute("aria-live"), "polite");
 });
 test("cancelling a career restore keeps both rows and returns focus without applying a save", async () => {
   const h = boot(); await h.store.mirror.ready;
