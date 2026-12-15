@@ -564,7 +564,7 @@ body:has(> :where(#datahub) > dialog[open]) #save-warning { display: none; }
    full width + wrapping keeps the long label inside a 320px phone. */
 #htp-controls-refresher {
   display: block; width: 100%; box-sizing: border-box;
-  min-height: var(--tap-paint); margin-block-start: var(--gap);
+  min-height: max(var(--tap), var(--tap-paint)); margin-block-start: var(--gap);
   white-space: normal; overflow-wrap: anywhere;
 }
 #htp-inputs { display: flex; flex-direction: column; gap: calc(var(--gap) * 0.5); }
