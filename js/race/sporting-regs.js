@@ -165,7 +165,7 @@ const SportingRegs = (function () {
       // The first finished sample still contains the final racing step. A
       // pass made on that step must be charged before post-flag coasting.
       const active = yellow ? level : level >= CAUTION_MIN;
-      const caution = active && !finished && (yellow || !inPit(p));
+      const caution = active && !finished && !inPit(p);
       if (primed && caution) {
         for (let i = 0; i < nA; i++) {
           const o = ahead[i];
@@ -204,7 +204,7 @@ const SportingRegs = (function () {
         // FINISHED WITH PLACES OWED: the give-back window can no longer run
         // (the result countdown is shorter than it), and a passed car coasting
         // by the finished player must not clear the debt. Charge it now. It freezes in the pit lane (#8569) and under RED.
-        else if (p.finished || ((yellow || (!inPit(p) && level < RED_LEVEL)) && (t -= dt) <= 0)) {
+        else if (p.finished || ((!inPit(p) && level < RED_LEVEL) && (t -= dt) <= 0)) {
           const n = owed.length;
           owed.length = 0; t = 0;
           ev = { type: "penalty", n, sec: tariff(n) };
