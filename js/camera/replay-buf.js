@@ -339,9 +339,9 @@ const ReplayBuf = (function () {
       // The field was replaced mid-scrub: end the scrub (no live restore — the
       // snapshot belongs to the old cars), or tickScrub keeps advancing the
       // clock over a frozen field (hunt #5694 B8).
-      if (!audioOwner.valid()) { liveSnap = null; endScrub(); return false; }
+      if (!audioOwner.valid()) { endScrub(); return false; }
       const snap = at(t, _applySnap);
-      if (!snap || !G.cars) return false;
+      if (!snap) return false;
       // PLAYBACK keeps the damping except across a timeline break or the followed car's teleport (#5021).
       const f = G.player && G.cars.indexOf(G.player) >= 0 ? G.player : G.cars[0];
       const fx = f ? f.px : 0, fz = f ? f.pz : 0, fv = f ? Math.abs(f.speed || 0) : 0, gap = Math.abs(snap.t - scrubT);
@@ -383,13 +383,17 @@ const ReplayBuf = (function () {
       return ok;
     }
     function endScrub() {
-      sheetGeneration++; sheetBusy = false; scrubInputU = null;
       if (!scrubbing) return false;
-      audioOwner.release();
-      if (liveSnap && G.cars) restoreLive(G.cars, liveSnap);
-      scrubbing = false; liveSnap = null; scrubPlaying = true;
+      // Exit can precede the first tick after a field change. Both the live snapshot
+      // and the indexed recording belong exclusively to the previous cars.
+      if (audioOwner.valid()) {
+        sheetGeneration++; sheetBusy = false; scrubInputU = null;
+        audioOwner.release();
+        restoreLive(G.cars, liveSnap);
+        scrubbing = false; liveSnap = null; scrubPlaying = true;
+        hideDock();
+      } else reset();
       snapCamera();   // restore the live timeline before the next rendered frame
-      hideDock();
       return true;
     }
     function isScrubbing() { return scrubbing; }
@@ -663,8 +667,8 @@ const ReplayBuf = (function () {
       sample(raceT, cars);
     }
     function onPause(p) {
-      if (p) { endScrub(); refreshButton(); }
-      else endScrub();
+      endScrub();
+      if (p) refreshButton();
     }
 
     return {

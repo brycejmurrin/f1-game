@@ -1120,6 +1120,26 @@ test("a field replaced mid-scrub ends the scrub without restoring the old snapsh
   assert.equal(api.isScrubbing(), false, "the scrub ended");
   assert.deepEqual(fresh.map((c) => c.s), [500, 501, 502, 503], "the new field keeps its own poses");
   assert.equal(api.tickScrub(1), false, "no clock advances after");
+  assert.equal(api.beginScrub(false), false, "the old footage is discarded");
+});
+
+test("leaving Instant Replay before the next tick cannot overwrite a replacement field or replay its predecessor", () => {
+  const R = boot(), G = { cars: cars(2), paused: true }, api = R.create(G);
+  api.sample(0, G.cars);
+  api.sample(1, G.cars);
+  assert.equal(api.beginScrub(false), true);
+  G.cars = cars(2, 500);
+  assert.equal(api.endScrub(), true);
+  assert.deepEqual(G.cars, cars(2, 500));
+  assert.equal(api.beginScrub(false), false, "the new field has no recording yet");
+  api.sample(2, G.cars);
+  api.sample(3, G.cars);
+  assert.equal(api.beginScrub(false), true);
+  assert.equal(G.cars[0].s, 500);
+  G.cars = null;
+  assert.equal(api.endScrub(), true, "a torn-down field has nothing to restore");
+  assert.equal(api.endScrub(), false, "a repeated exit has no live snapshot");
+  assert.equal(api.status().frames, 0);
 });
 
 // Hunt #5694 B10: NaN survived the clamp and posed every car at NaN.
