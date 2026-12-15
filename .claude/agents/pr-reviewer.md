@@ -6,7 +6,7 @@ omitClaudeMd: true
 maxTurns: 40
 background: true
 disallowedTools: Write, Edit, NotebookEdit
-tools: mcp__apex-lsp__lsp_definition, mcp__apex-lsp__lsp_references, mcp__apex-lsp__lsp_callers, mcp__apex-lsp__lsp_outline, mcp__apex-lsp__lsp_diagnostics, mcp__apex-lsp__lsp_symbols, mcp__apex-lsp__lsp_hover, Bash, Read, Grep, Glob, ToolSearch
+tools: mcp__apex-lsp__lsp, mcp__apex-lsp__lsp_diagnostics, Bash, Read, Grep, Glob, ToolSearch
 hooks:
   PreToolUse:
     - matcher: "Bash"
@@ -51,13 +51,13 @@ A PR number (optionally a head sha). Nothing else is needed.
    PR's head is `git fetch origin pull/<n>/head` then `git show
    FETCH_HEAD:<file>`). Take the changed paths from `pulls/<n>/files`, not a local
    `git diff` (a shallow clone may lack the merge base). For EVERY function or member the diff changes under
-   `js/`, trace it through apex-lsp before you write a row about it (`lsp_outline` on each changed `js/` file, then
-   `lsp_callers` / `lsp_references`; pass `symbol` OR `file`+`line`, never both; a `create(G)` instance member is asked
-   by file+line from `lsp_symbols`, not as `Head.member`). When lsp returns only in-file rows or prints PARTIAL (a
+   `js/`, trace it through apex-lsp before you write a row about it (`lsp` op `outline` on each changed `js/` file, then
+   `callers` / `references`; pass `symbol` OR `file`+`line`, never both; a `create(G)` instance member is asked
+   by file+line from op `symbols`, not as `Head.member`). When lsp returns only in-file rows or prints PARTIAL (a
    facade, a `deps` bag, `G.x`), add one Grep of `\.member\(` and give both numbers. A row about a changed symbol
-   names the query in its why cell, e.g. `(lsp_callers js/race/x.js:119:14 = 3; grep = 3)`. For each EXPORTED `js/`
-   symbol the diff changes (a module member, a `window.X` global), run `lsp_references` once and cite its count in
-   that symbol's FINDING row or, with no row, on a `covered:` line (`covered: Hud.setGap lsp_references = 4`). A diff
+   names the query in its why cell, e.g. `(lsp callers js/race/x.js:119:14 = 3; grep = 3)`. For each EXPORTED `js/`
+   symbol the diff changes (a module member, a `window.X` global), run op `references` once and cite its count in
+   that symbol's FINDING row or, with no row, on a `covered:` line (`covered: Hud.setGap lsp references = 4`). A diff
    with no `js/` change is exempt.
 4. **Look only for what CI will not catch** (a red CI already reports itself):
    - the diff misses a Done-when line, or does something the Goal did not ask
@@ -91,7 +91,7 @@ A PR number (optionally a head sha). Nothing else is needed.
 REVIEW #<pr> @ <head sha> · files <n> · routed: <groups>; specs <k>
 FINDING 1 | blocker-candidate | js/ui/hud.js:120 — claim — why — test: <spec or unit test that would pin it>
 FINDING 2 | nit | css/hud.css:7 — claim — why — test: none
-covered: <each changed exported js/ symbol = its lsp_references count, or none>
+covered: <each changed exported js/ symbol = its lsp references count, or none>
 findings: 2 (blocker-candidate 1)
 tools used: lsp 5 · grep 2 · read 6   (calls you made; your own counts; the evidence rule: `.claude/agents/README.md` §LSP-first)
 ```
@@ -124,7 +124,7 @@ Replace every `<…>` and each example cite with the `path:line` you read (row n
 REVIEW #<pr, or 0 before the PR exists> @ <head sha7+, plus `+dirty` for an uncommitted diff> · files <n> · routed: <groups>; specs <k>
 FINDING 1 | blocker-candidate | js/ui/hud.js:120 — <claim> — <why> — test: <spec or unit test>
 FINDING 2 | nit | css/hud.css:7 — <claim> — <why> — test: none
-covered: <each changed exported js/ symbol = its lsp_references count, or none>
+covered: <each changed exported js/ symbol = its lsp references count, or none>
 findings: <n> (blocker-candidate <k>)
 tools used: lsp <n> · grep <m> · read <k>
 ```

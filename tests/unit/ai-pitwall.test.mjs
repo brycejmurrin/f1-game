@@ -17,7 +17,7 @@ function load() {
   seedLog(ctx);
   ctx.window = ctx;
   for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/data/teams.js", "js/car/parts.js",
-                   "js/physics/tyre-model.js", "js/physics/ai-strategy.js", "js/race/race-control.js",
+                   "js/core/hash32.js", "js/data/driver-ratings.js", "js/physics/tyre-model.js", "js/physics/ai-strategy.js", "js/race/race-control.js",
                    "js/physics/ai-pitwall.js"]) {
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   }
@@ -125,4 +125,28 @@ test("an extra weather stop does not consume a later recorded Real Race stop", (
   assert.equal(W.alignPlan(c, rain.laps), false, "a wet stop on its scheduled lap consumes the slot");
   c.lap = 14;
   assert.equal(W.think(c, rain), "plan");
+});
+
+test("scripted stops and a spent rival call skip the field scan without losing caution checks", () => {
+  const c = car({ lap: 7, experience: 1, awareness: 1 });
+  const boxed = car({ prog: 75, pitState: "box" });
+  let reads = 0;
+  const w = world({ cars: [c, boxed], isOut: () => { reads++; return false; } });
+  w.tyres.spent = () => 0.6;
+  w.tyres.planLaps = () => 20;
+  assert.equal(W.think(c, w), "cover");
+  assert.equal(reads, 1);
+  c._rivalStop = true;
+  assert.equal(W.think(c, w), "");
+  w.caution = 3;
+  assert.equal(W.think(c, w), "caution");
+  w.tyres.planLaps = () => 5;
+  assert.equal(W.think(c, w), "", "next set would not last");
+  c._rivalStop = false;
+  c.pitPlan.scripted = true;
+  w.tyres.planLaps = () => 20;
+  assert.equal(W.think(c, w), "");
+  c.lap = 8;
+  assert.equal(W.think(c, w), "plan");
+  assert.equal(reads, 1, "only the eligible cover needed a field scan");
 });

@@ -424,6 +424,7 @@ assert.ok(bay, "TrackPit.BAY moved");
 const HALF_W = Number(bay[1]) / 2, Z_DOOR = Number(bay[2]) / 2;
 
 const DOOR_IN = num(/const SP_DOOR_IN = ([\d.]+)/);
+test("the door inset is the #11237-probed 0.65 m (was 0.35)", () => assert.equal(DOOR_IN, 0.65));
 
 // renderSetupPreview's auto-turntable eye (orbit at the car, no pan), the spFitD formula verbatim.
 function orbit(aspect, panelFrac, az, el = SP_EL_DEF) {

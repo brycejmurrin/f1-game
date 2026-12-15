@@ -68,6 +68,12 @@ test("tables render and sort by p50", () => {
   assert.equal(row.split(/\s{2,}/).at(-1), "WIN / REGRESS");
 });
 
+test("rAF counts retain hitches hidden by percentiles and use strict cutoffs", () => {
+  const stats = intervalStats([...Array(100).fill(16), 33, 33.01, 50, 50.01, 100, 100.001]);
+  assert.equal(stats.p99, 100);
+  assert.deepEqual([stats.n, stats.n33, stats.n50, stats.n100], [106, 5, 3, 1]);
+});
+
 test("intervalStats", () => {
   assert.equal(intervalStats([]), null);
   assert.equal(intervalStats([10, 20, 30, 40]).p50, 20);
@@ -81,6 +87,24 @@ test("summariseCpu: self vs total, fn filter", () => {
   const upd = s.bySelf.find((r) => r.fn === "update"), col = s.bySelf.find((r) => r.fn === "collide");
   assert.equal(upd.selfPct, 25); assert.equal(upd.totalPct, 100); assert.equal(col.selfPct, 75);
   assert.equal(summariseCpu(profile, { fn: "^coll" }).bySelf.length, 1);
+});
+
+test("summariseCpu ranks self and inclusive samples before rounding percentages", () => {
+  const nodes = [
+    { id: 1, callFrame: { functionName: "root" }, children: [2, 3] },
+    { id: 2, callFrame: { functionName: "first" } },
+    { id: 3, callFrame: { functionName: "second" }, children: [4] },
+    { id: 4, callFrame: { functionName: "child" } },
+  ];
+  const samples = [...Array(29_999).fill(2), ...Array(30_001).fill(3)];
+  const top = () => summariseCpu({ nodes, samples }, { fn: "^(first|second)$", top: 1 });
+  const direct = top();
+  assert.deepEqual([direct.bySelf[0].fn, direct.byTotal[0].fn], ["second", "second"]);
+  assert.equal(direct.bySelf[0].selfPct, 50);
+  samples.fill(4, -4); // Second now has 29,997 self samples but still 30,001 inclusive.
+  const nested = top();
+  assert.deepEqual([nested.bySelf[0].fn, nested.byTotal[0].fn], ["first", "second"]);
+  assert.equal(nested.byTotal[0].totalPct, 50);
 });
 
 test("incomparable: arms with different capture modes never read as noise/WIN/REGRESS", async () => {

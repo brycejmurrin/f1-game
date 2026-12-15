@@ -72,6 +72,7 @@
     "apex_viewer",
     "apex_capture",
     "apex_harness_control",
+    "apex_harness",
     "apex_verify",
     "apex_evidence"
   ]

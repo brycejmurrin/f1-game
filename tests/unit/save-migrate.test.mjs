@@ -481,6 +481,23 @@ test("duplicate result rows for one round migrate to the first row", () => {
   assert.equal(JSON.stringify(SM.migrateCareer(JSON.parse(once))), once, "idempotent");
 });
 
+test("large imported ledgers deduplicate normalized rounds without rescanning earlier rows", () => {
+  const SM = load();
+  // Count stamp reads instead of timing the VM on a shared runner.
+  let reads = 0;
+  const results = Array.from({ length: 256 }, (_, i) => {
+    let stamp = String(i);
+    return { get r() { reads++; return stamp; }, set r(value) { stamp = value; }, p: 1 };
+  });
+  results.push({ p: 3 }, { r: 0, p: 2 }, { p: 4 }, { r: "255", p: 5 });
+  const c = SM.migrateCareer({ v: SM.CAREER_V, results });
+  assert.ok(reads < results.length * 16, `expected linear stamp reads, got ${reads}`);
+  assert.equal(c.results.length, 258);
+  assert.equal(c.season.round, 256);
+  assert.deepEqual(c.results.slice(-3), [{ r: 255, p: 1 }, { p: 3 }, { p: 4 }]);
+  assert.equal(c.results[0].p, 1);
+});
+
 test("offers and team off Teams.LIST are dropped / defaulted", () => {
   const SM = load();
   const base = { v: SM.CAREER_V, flavour: "driver", team: "haas", money: 1 };

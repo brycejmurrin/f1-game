@@ -272,11 +272,11 @@ const LOOKS = {
              key: (c1, c2) => c2, outline: GREY(0.88) },
     backWall: "frame",
   },
-  // Team flood: white dado under a full-saturation team-colour upper wall,
+  // Team flood: mid-grey dado (0.56, #11237) under a full-saturation team-colour upper wall,
   // black pinstripe, a mid-grey floor with a team-tinted box.
   flood: {
     label: "Team flood",
-    wall: { dado: () => GREY(0.74), stripe: () => GREY(0.04), panel: (c1) => scale(c1, 0.92), skirt: GREY(0.05),
+    wall: { dado: () => GREY(0.56), stripe: () => GREY(0.04), panel: (c1) => scale(c1, 0.92), skirt: GREY(0.05),
             seam: "none", back: null },
     ceil: GREY(0.24), truss: "stock", ceilLed: "none",
     floor: { slab: GREY(0.20), inner: (c1) => mix(GREY(0.20), c1, 0.38), paint: GREY(0.90), walk: GREY(0.85),

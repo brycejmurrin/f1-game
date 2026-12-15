@@ -98,29 +98,29 @@ store.subscribe((change) => {
 });
 
 const retrySave = () => {
-  const results = [];
-  if (typeof Career !== "undefined" && Career.data && Career.data() &&
+  const saves = [];
+  const career = typeof Career === "undefined" ? null : Career;
+  if (career?.data?.() &&
       (!store.careerWriteStatus || store.careerWriteStatus().ok)) {
-    Career.save(); results.push(Career.saveStatus());
+    career.save(); saves.push(career.saveStatus());
   }
-  if (G.season && !(typeof Career !== "undefined" && Career.inCareer && Career.inCareer()))
-    results.push(SeasonCal.save(G.season));
-  // Career/season above re-save their CURRENT state; whatever else the outage
-  // refused (garage, settings, leaderboards) is rewritten from the store's own
-  // record of failed writes, after them so a stale value never lands on top.
+  if (G.season && !career?.inCareer?.())
+    saves.push(SeasonCal.save(G.season));
+  // A refused ghost holds a whole snapshot. Rebase pending laps against disk
+  // before generic retry can overwrite a second tab's still-unannounced PBs.
+  const pending = store.writeFailed?.();
+  if (typeof Ghost !== "undefined") Ghost.flush();
+  // Retry the remaining failures after career, season and ghosts have saved their current state.
   const rest = store.retryFailed();
-  if (rest.retried) results.push(rest);
-  // With no active championship and nothing else pending, use a harmless probe
-  // so Settings-only users can still verify that storage became available again.
-  if (!results.length) results.push(store.write("saveProbe", { at: Date.now() }));
-  const durable = results.every((r) => r && r.durable);
-  if (durable) {
-    // Every failed key just landed durably (a write that lands drops its entry
-    // from store.writeFailed()), so RETRY only has `broken` left to clear.
+  if (pending || rest.retried) saves.push(rest);
+  // Without a pending save, probe whether storage is writable again.
+  if (!saves.length) saves.push(store.write("saveProbe", { at: Date.now() }));
+  if (saves.every(r => r?.durable)) {
+    // Successful writes clear their own failure records. Only the session warning remains.
     store.broken = null;
     hideSaveWarning();
-    if (G.announce) G.announce("SAVE RESTORED");
-  } else showSaveWarning((results.find((r) => r && r.reason) || {}).reason || store.broken);
+    G.announce?.("SAVE RESTORED");
+  } else showSaveWarning(saves.find(r => r?.reason)?.reason || store.broken);
 };
 let recoveryExporting = false;
 const exportRecovery = async () => {

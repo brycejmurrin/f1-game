@@ -886,7 +886,8 @@ test("apex_harness_sessions advertises reads in MCP and validates selection befo
     { operation: "send", provider: "cursor-cloud", sessionId: AID },
   ];
   const responses = rpc([
-    { jsonrpc: "2.0", id: 1, method: "tools/list" },
+    // #12228: the route sits behind apex_harness {op: "sessions"}; includeRoutes publishes it for this read.
+    { jsonrpc: "2.0", id: 1, method: "tools/list", params: { includeRoutes: true } },
     ...args.map((argument, i) => ({ jsonrpc: "2.0", id: i + 2, method: "tools/call", params: { name, arguments: argument } })),
     { jsonrpc: "2.0", id: "scoped", method: "tools/call", params: {
       name: "apex_help", arguments: { tool: name, variant: "scoped" },

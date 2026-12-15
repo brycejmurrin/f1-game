@@ -253,14 +253,22 @@ async function runNodeFile(file, opts = {}, { spawnNode = spawn, open = Cdp.open
   };
   const attaches = [];
   const attachChild = async row => {
-    if (report.processes.length >= 16) return;
+    if (report.processes.length >= 16) {
+      // The bootloader waits even when we have no instrumentation slots left.
+      report.skippedChildren = (report.skippedChildren || 0) + 1;
+      let socket;
+      try { socket = await open(row.url); } catch { /* same owned-child fallback as a failed attach */ }
+      await releaseWaitingChild(row, socket);
+      return;
+    }
     report.processes.push({ pid: row.pid, ppid: row.ppid, argv: row.argv.map(a => relUrl(a.startsWith("/") ? pathToFileURL(a).href : a)) });
+    const processReport = report.processes.at(-1); // Other children can attach during either await.
     let cdp;
     try {
       cdp = await open(row.url); sockets.push(cdp);
       waits.push((await instrument(cdp, row.pid, report, opts, file, state)).done);
     } catch (e) {
-      report.processes.at(-1).error = clip(e.message, 200);
+      processReport.error = clip(e.message, 200);
       await releaseWaitingChild(row, cdp);
       if (cdp) {
         const i = sockets.indexOf(cdp);
@@ -304,7 +312,10 @@ async function runNodeFile(file, opts = {}, { spawnNode = spawn, open = Cdp.open
     if (contexts > 1) p.contexts = contexts;
     // A context whose table was not flushed at exit (a vm context, or a killed process) is exact only
     // up to maxValues; past it the count is the last one emitted (maxValues+1, then each 1000th).
-    if (Object.entries(p.hitsBy).some(([k, n]) => n > (opts.maxValues ?? 20) && !p.flushed.has(k))) {
+    if (report.skippedChildren) {
+      Object.assign(p, { hitsExact: false, hitsAtLeast: p.hits,
+        hitsNote: "Child instrumentation limit reached. Hits exclude children beyond the first 16." });
+    } else if (Object.entries(p.hitsBy).some(([k, n]) => n > (opts.maxValues ?? 20) && !p.flushed.has(k))) {
       Object.assign(p, { hitsExact: false, hitsAtLeast: p.hits,
         hitsNote: "A vm context (or a killed process) passed maxValues and was not flushed at exit: hits is a lower bound (exact only if it stopped at maxValues+1). Raise maxValues for the exact count." });
     }
