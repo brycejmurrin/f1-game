@@ -42,8 +42,14 @@ const ID = {
   GIT_COMMITTER_EMAIL: "t@t",
 };
 
+/** True for a ratchet-scope variable a caller exports (sync-pr sets APEX_RATCHET_BRANCH; #11859). */
+const isCallerRatchetEnv = (name) => /^APEX_RATCHETS?_/.test(name);
+
 function cleanEnv(extra = {}) {
-  const env = { ...stripRunnerEnv(), ...ID, ...extra };
+  // A scratch repo names its own ratchet scope: an inherited APEX_RATCHET_BRANCH would make ratchets.mjs
+  // write `<caller-branch>.json` instead of the fixture's `main.json` (#11859).
+  const inherited = Object.fromEntries(Object.entries(stripRunnerEnv()).filter(([key]) => !isCallerRatchetEnv(key)));
+  const env = { ...inherited, ...ID, ...extra };
   for (const name of execFileSync("git", ["rev-parse", "--local-env-vars"], {
     cwd: ROOT,
     encoding: "utf8",
