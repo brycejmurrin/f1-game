@@ -22,7 +22,10 @@ reviewer it spawns is agent `pr-reviewer`, a different job.
 
 - **Candidates:** open DRAFT PRs whose head's draft CI is green and that `scratch/reviewer/state.json` (`{"<pr>":
   "<head sha>"}`) has not reviewed at that head, plus each `REVIEW #<n>` the orchestrator sends. At most 4 a cycle,
-  oldest green first.
+  oldest green first. **Derived from the board every cycle** (§HOW 1), never from a carried list (#12309: #12239, a
+  green draft whose owner was archived, was missing from shepherd 10's adopt list): every green draft on it counts,
+  `ownerlessDraft` rows (owner archived, failed or disconnected) included, and such a row is adopt-eligible at once
+  (its owner reads `gone`: no liveness wait).
 - **Same-head review (#10558):** a body whose Hand-off holds `review: REVIEW <sha7> blockers=0 nits=M agents=K` on the
   current head sha (the owner's `ship-pr --review`, read by `reviewCovers` in `tools/ci/ship-pr.mjs`) is shipped
   without a second subagent review: skip §HOW 2, still run §HOW 3. Another sha, a blocker or no line: review it.
@@ -63,7 +66,7 @@ To the session `node tools/ci/brief.mjs send orchestrator` resolves; nothing on 
 | ownerless with a blocker, red or conflict; shipped with no sentinel (§HOW 4) | `SHEPHERD-BLOCK #<n> <sha7>: <one line>` |
 | a label it may not add | `NEEDS config-ok\|ratchet-raise #<n> <sha7>` |
 | a classifier or hook denial | the denial, verbatim (never re-word and retry) |
-| STOP AT (`start+160k`, [rotation.md](../../dispatcher/references/rotation.md)) | `SHEPHERD rotate` and the path of `scratch/reviewer/state.json` |
+| STOP AT (`start+160k`, [rotation.md](../../dispatcher/references/rotation.md)) | `SHEPHERD rotate` and the path of `scratch/reviewer/state.json` (no PR list: the successor reads the board) |
 
 ## HOW
 
@@ -100,8 +103,8 @@ notifications). Render it, never hand-paste it: save the spec below as `scratch/
 `pr-reviewer` review brief is a different, count-first role) its own line (`SHEPHERD_LINE`: load skill `fleet`, then
 this page), neither the survey line nor `SHIP:`, and no count-first step (its subagents count). The model is
 inherited on purpose: it judges ship vs blocker on other sessions' PRs; its subagents run sonnet. Rotation: at STOP AT
-send `SHEPHERD rotate`; the orchestrator launches the next slug (`pr-shepherd-<k>`) with the saved state, and the
-predecessor's chain is cancelled (it deletes its own `send_later`, then stops).
+send `SHEPHERD rotate`; the orchestrator launches the next slug (`pr-shepherd-<k>`) with the saved state and no
+candidate or adopt list (its first §HOW 1 cycle reads the board, #12309), and the predecessor's chain is cancelled (it deletes its own `send_later`, then stops).
 
 ```json
 {
