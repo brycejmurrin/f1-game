@@ -265,7 +265,15 @@ export const SCREENS = [
       // that race on a touch boot at 932x430 and clicked nothing (2026-10-17).
       await p.waitForSelector("#cs-team-card", { state: "attached", timeout: 15000 });
       await p.evaluate(() => document.getElementById("cs-team-card")?.click());
-      await p.waitForSelector("#teampicker:not([hidden])", { timeout: 15000 }); } },
+      // The hidden flag changes before the modal opens and the Garage
+      // transition finishes. Wait for a painted picker instead of the car.
+      await p.waitForFunction(() => {
+        const dialog = document.querySelector("#teampicker[open]:not([hidden])");
+        const close = dialog?.querySelector("#tp-close");
+        if (!close || getComputedStyle(dialog).opacity !== "1") return false;
+        const r = close.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && close.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      }, null, { polling: 100, timeout: 30000 }); } },
   { id: "racesettings", name: "Race settings", root: "#race-settings", open: async (p) => {
       await p.click("#mb-race"); await p.waitForSelector("#select:not([hidden])", { timeout: 15000 });
       await p.click("#sel-go");
@@ -392,6 +400,8 @@ export const SCREENS = [
   { id: "loading", name: "Pre-race loading", root: "#loading", open: async (p) => {
       await p.evaluate(() => {
         const ls = LoadingScreen.create({ $: (id) => document.getElementById(id), Tracks, TrackMaps, Flags });
+        // This standalone controller has no race to stop it after the capture.
+        document.getElementById("loading").addEventListener("apex-survey-reset", ls.stop, { once: true });
         ls.run({ track: Tracks.LIST[0], laps: 5, weather: "dry", tod: "day", hasWorld: false }, null);
       });
       await p.waitForTimeout(600); } },

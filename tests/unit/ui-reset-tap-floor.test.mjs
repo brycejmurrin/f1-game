@@ -184,6 +184,18 @@ test("a paused race leaves by QUIT (armed twice), not RESUME", async () => {
   assert.deepEqual(r.fallbackIds, []);
 });
 
+test("the survey loading card releases its controller without a forced hide", async () => {
+  const page = fakePage({ open: ["loading"], gates: ["loading"] });
+  const plate = page.els.get("loading");
+  plate.dispatchEvent = (event) => {
+    assert.equal(event.type, "apex-survey-reset");
+    plate.hidden = true;
+  };
+  const result = await runReset(page, resetConfig(OVERLAY_IDS, { settleMs: 0, plateMs: 0 }));
+  assert.deepEqual(result.closed, [{ id: "loading", how: "survey-stop" }]);
+  assert.deepEqual(result.fallbackIds, []);
+});
+
 test("a gate with no door is stuck: hidden=true fallback, named; DataHub closed by its module", async () => {
   let hubOpen = true;
   const page = fakePage({ open: ["loading"], gates: ["loading"] });
