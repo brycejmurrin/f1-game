@@ -129,6 +129,7 @@ const SPOT = 40;             // spot clustering cell (m), same as clip-audit
 // Depth-buffer resolution. 24-bit non-reversed; cockpit/hood near plane is the
 // worst case (js/game.js `_nearM` — 0.3 for cockpit|hood, 0.9 otherwise,
 // `farPlane` 900).
+// NOTE: the shipped cockpit near is now 0.09 (#12203); #12213 follow-up tracks this audit at 0.09.
 const NEAR = 0.3, FAR = 900, DEPTH_BITS = 24;
 const K = (1 / NEAR - 1 / FAR) / Math.pow(2, DEPTH_BITS);
 // Distance at which a plane gap collapses to one depth unit. gap 0 => 0 => it

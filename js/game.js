@@ -4468,8 +4468,6 @@ function rankByProg(a) {
 // `ranked` stays in progress order (collisions and traffic scans read it). PERF-HUNT-4 B-F2.
 const _finRanked = [];
 function rankFinishers() {
-  _finRanked.length = 0;
-  for (let i = 0; i < ranked.length; i++) if (ranked[i].finished) _finRanked.push(ranked[i]);
   _finRanked.sort(RaceControl.finishOrder);
   for (let i = 0, k = 0; i < ranked.length; i++) if (ranked[i].finished) _finRanked[k++].rank = i + 1;
 }
@@ -4477,7 +4475,7 @@ function rankFinishers() {
 // Cutting _lk.track (a cache: lk.track !== track rebuilds it) leaves any other stale scratch holding a car, not a circuit.
 function releaseFieldScratch(quit) {
   if (quit && typeof HudReadouts !== "undefined") HudReadouts.gaps.reset();
-  ranked.length = 0; parked.length = 0; stillCars.length = 0; _colField.length = 0; _finRanked.length = 0; Collide.releaseArcBuckets(); collide.releaseTrack(); mirrorPass.releaseTrack(quit); pits.releaseTrack();
+  ranked.length = parked.length = _stopped.length = stillCars.length = _colField.length = _finRanked.length = 0; Collide.releaseArcBuckets(); collide.releaseTrack(); mirrorPass.releaseTrack(quit); pits.releaseTrack();
   _wallCtx.track = null; _tfSamp.track = null; _tfSamp.s = _tfSamp.px = NaN;
   for (let i = 0; i < cars.length; i++) if (cars[i] && cars[i]._lk) cars[i]._lk.track = null;
 }
@@ -4625,21 +4623,20 @@ function update(dt) {
   _atmo.tick(dt);   // the lighting cross-fade a weather-arc step started (no-op otherwise)
   checkRetirements(dt);
   if (typeof LastOut !== "undefined" && LastOut.tick(dt)) { G.endRace(); return; }   // LAST OUT (#9563): one car left ends the race, as the flag's endRace below does
-  // ranks by progress (reuse module-scope buffer, no per-step allocation).
   // RETIREMENTS ARE NOT IN THE FIELD. Dropping them here is one exclusion that
   // does four jobs: the HUD position stops counting a parked car, the AI stops
   // treating it as a blocker, resolveCollisions leaves it where it was put, and
   // the overtake target walks past it — all of which would otherwise need their
   // own `c.retired` check and one of them would eventually be forgotten.
-  ranked.length = 0;
-  for (let i = 0; i < cars.length; i++) if (!cars[i].retired) ranked.push(cars[i]);   // indexed, not for-of: update() runs unoptimized enough that each for-of allocated its iterator results (PERF-SCENE-CPU-2026-10-20)
-  rankByProg(ranked);
-  let nFin = 0;
+  // Refill by index before trimming. Clearing then pushing discards the backing store on V8.
+  let nRun = 0, nFin = 0;
+  for (let i = 0; i < cars.length; i++) if (!cars[i].retired) ranked[nRun++] = cars[i];
+  ranked.length = nRun; rankByProg(ranked);
   for (let i = 0; i < ranked.length; i++) {
     ranked[i].rank = i + 1;
-    if (ranked[i].finished) nFin++;
+    if (ranked[i].finished) _finRanked[nFin++] = ranked[i];
   }
-  if (nFin > 1) rankFinishers();
+  if (nFin > 1) { _finRanked.length = nFin; rankFinishers(); }
   if (!isPractice() && !isQuali() && !realRace.owns(player)) {
     scPassCall(scWatch.tick(player, ranked, raceCtl.level, 0));
     // Race only (TT/quali already gated): blue-flag compliance for the player.
@@ -4664,13 +4661,14 @@ function update(dt) {
   // walk: a lapped car is a lap away in ranked[] and beside you on the road.
   if (track && ranked.length) Collide.fillArcBuckets(ranked, track.total, TRAFFIC_BUCKET_M, _snapProgOf);
   RaceControl.beginLineStep(cars, raceCtl.level !== RaceControl.RED); pits.stepBegin();
-  parked.length = 0; _stopped.length = 0; stillCars.length = 0;   // _stopped: crawling (AiDrive.slowHazard, #5330); stillCars: stopped 1.5 s, a hazard wherever the line goes (clean-room 39); both lists refill each step.
+  let nParked = 0, nSlow = 0, nStill = 0;   // _stopped: crawling (AiDrive.slowHazard, #5330); stillCars: stopped 1.5 s, a hazard wherever the line goes (clean-room 39); both lists refill each step.
   for (let i = 0; i < cars.length; i++) {
     const o = cars[i];
-    if (o.retired) { if (o.parkedOnRoad) parked.push(o); continue; }
-    if (AiDrive.slowHazard(o, vTop())) _stopped.push(o);
-    if ((o.stillT = AiDrive.stallStep(o.stillT, o.speed, dt, state === "race" && !o.finished && !SportingRegs.inPit(o) && !o.inPitLane)) >= 1.5) stillCars.push(o);
+    if (o.retired) { if (o.parkedOnRoad) parked[nParked++] = o; continue; }
+    if (AiDrive.slowHazard(o, vTop())) _stopped[nSlow++] = o;
+    if ((o.stillT = AiDrive.stallStep(o.stillT, o.speed, dt, state === "race" && !o.finished && !SportingRegs.inPit(o) && !o.inPitLane)) >= 1.5) stillCars[nStill++] = o;
   }
+  parked.length = nParked; _stopped.length = nSlow; stillCars.length = nStill;
   _windStep.st = null;   // updateCar's Wind.sync, once per step (#3109 row 9)
   if (aiLod) aiLod.step(cars, state === "race" && session === "race" && !isPractice() && !netPlay.active(), raceCtl.level, raceT, player, track ? track.total : 0);
   PerfSpans.begin("ai"); raceCtl.stepGrip(true); try { for (let i = 0; i < cars.length; i++) updateCar(cars[i], dt, ranked); } finally { raceCtl.stepGrip(false); } PerfSpans.end("ai");   // per-car step: AI + player
@@ -4680,8 +4678,10 @@ function update(dt) {
   }
   RaceControl.settleLineStep();   // finishers cannot be promoted to a new incident
 
-  PerfSpans.begin("collide"); let field = ranked; if (parked.length) { field = _colField; field.length = 0; for (let i = 0; i < ranked.length; i++) field.push(ranked[i]); for (let i = 0; i < parked.length; i++) field.push(parked[i]); }
-  collide.resolveCollisions(field, dt); PerfSpans.end("collide");
+  PerfSpans.begin("collide"); if (nParked) {
+    for (let i = 0; i < nRun + nParked; i++) _colField[i] = i < nRun ? ranked[i] : parked[i - nRun];
+    _colField.length = nRun + nParked; }
+  collide.resolveCollisions(nParked ? _colField : ranked, dt); PerfSpans.end("collide");
 
   // Rapier debris side-world: reads car poses (kinematic mirrors), owns only
   // its own shards, writes NOTHING back to gameplay. Inert unless enabled.
@@ -7605,22 +7605,13 @@ function render(dt) {
   }
   const photoLens = typeof PhotoStudio !== "undefined" ? PhotoStudio.lens?.() : null;
   if (photoLens?.mm) fovY = PhotoStudio.focalFov(photoLens.mm, gfx.aspect);
-  // Near plane 0.3 (was 0.2): pushing the near distance out sharpens depth-buffer
-  // precision across the scene — the biggest single lever against z-fighting /
-  // shadow flicker. Capped at 0.3 (not higher): the cockpit rig keeps the wheel /
-  // dash fascia a proven 0.46 m from the eye (COCKPIT_EYE_FWD + _rigT), so 0.3
-  // still clears it with ~9 cm to spare while raising the far/near precision
-  // floor ~1.5x vs 0.2.
-  // Per-camera near plane. Depth precision is governed by the near:far RATIO,
-  // and a 0.3 m near against a 900 m far spends almost all of it in the first
-  // few metres — which is why distant coplanar geometry z-fights. The near
-  // plane CANNOT simply be raised globally: the cockpit rig sits 0.46 m from
-  // the eye (see _rigT), so anything above ~0.35 slices the steering wheel and
-  // fascia out of frame. Only cockpit/hood views have geometry that close, so
-  // they keep 0.3 and every other view takes a near plane that buys back a lot
-  // of depth resolution for free.
+  // Per-camera near plane. Depth precision follows the near:far RATIO, so a low
+  // near spends it in the first metres and distant coplanar geometry z-fights.
+  // Chase views take 0.9. Seat views (cockpit/helmet) sit 0.46 m from the
+  // wheel/fascia (_rigT) and take 0.09 (#11237: probed z-fight-neutral on
+  // TLX/GLX/WGX, no clip); hood keeps 0.3.
   const _projMode = camId;
-  const _nearM = (_projMode === "cockpit" || _projMode === "hood" || _projMode === "helmet") ? 0.3 : 0.9;
+  const _nearM = (_projMode === "cockpit" || _projMode === "helmet") ? 0.09 : _projMode === "hood" ? 0.3 : 0.9;
   const _near = cine ? FlybySeq.NEAR : (dbgCam ? 0.3 : _nearM), _nz = dbgCam?.near > 0 ? dbgCam.near : _near;   // dbgCam.near: a camera's own explicit plane (onboard flyby seat G328, TV director G329)
   M4.perspectiveTo(_mProj, fovY, gfx.aspect, _nz, farPlane);
   if (homeTrack && !dbgCam) { const view = uiExperience.trackCamera(); _mProj[8] = view.shiftX; _mProj[9] = view.shiftY; }
@@ -7961,7 +7952,7 @@ function render(dt) {
           if (outsideFieldRange(c, dx, dz)) continue;
         }
         const dy = tmpP[1] - camEye[1];
-        if (GameCams.eyeInsideCar(-(dx * smp2.t[0] + dz * smp2.t[2]), -(dx * smp2.r[0] + dz * smp2.r[2]), -dy, _nearM + 0.3)) continue;
+        if (GameCams.eyeInsideCar(-(dx * smp2.t[0] + dz * smp2.t[2]), -(dx * smp2.r[0] + dz * smp2.r[2]), -dy, Math.max(_nearM, 0.3) + 0.3)) continue;   // cull radius stays 0.6 in seat views
       }
       bankC = Tracks.banking(track, cS, renderX, _bankScratch);
       tmpP[1] = smp2.p[1] + (bankC ? bankC.dy : 0);   // road SURFACE height: legit

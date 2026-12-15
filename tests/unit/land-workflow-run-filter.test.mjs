@@ -24,13 +24,20 @@ const pull = (number, o = {}) => ({
 
 /** Runs the pick step as a CI-completion `workflow_run` on PR #5 with gh stubbed: `pulls/<n>` answers PULL, every
  *  list answers [], `rate_limit` answers 4000 left. Returns the gh calls in order and the step outputs. */
-function run(pr) {
+function run(pr, error = "") {
   const stub = `gh() {
   echo "gh $*" >> "$GH_LOG"
   local q="" a data
   case " $* " in
     *" rate_limit "*) data='{"resources":{"core":{"remaining":4000,"used":1000}}}' ;;
-    *"/pulls/"[0-9]*) data=$PULL ;;
+    *"/pulls/"[0-9]*)
+      if [ -n "$PULL_ERROR" ] && { [ "$PULL_ERROR" != once ] || [ ! -e failed ]; }; then
+        touch failed
+        echo '{"message":"failed read"}'
+        if [ "$PULL_ERROR" = once ]; then echo "gh: HTTP 503" >&2; else echo "$PULL_ERROR" >&2; fi
+        return 1
+      fi
+      data=$PULL ;;
     *"/statuses"*|*"/issues"*|*"/events"*|*"/pulls "*|*"/pulls"*) data='[]' ;;
     *) data='{}' ;;
   esac
@@ -46,7 +53,7 @@ export -f gh`;
     env: cleanEnv({ ...logs, GITHUB_REPOSITORY: "o/r", GITHUB_REPOSITORY_OWNER: "o", GITHUB_RUN_ID: "1", GITHUB_SERVER_URL: "https://github.com",
       DEPLOY_BRANCH: DEPLOY, RETRY_MAX: "3", EVENT: "workflow_run", RUN_NAME: "CI", RUN_CONCLUSION: "success",
       RUN_BRANCH: "claude/x-5", RUN_REPO: "o/r", RUN_SHA: HEAD, RUN_DONE: "",
-      CANDIDATES: JSON.stringify([{ number: 5, base: { ref: DEPLOY } }]), PULL: JSON.stringify(pr) }) });
+      CANDIDATES: JSON.stringify([{ number: 5, base: { ref: DEPLOY } }]), PULL: JSON.stringify(pr), PULL_ERROR: error, GATE_REREAD_S: "0" }) });
   const calls = fs.readFileSync(logs.GH_LOG, "utf8").split("\n").filter(Boolean);
   const out = Object.fromEntries(fs.readFileSync(logs.GITHUB_OUTPUT, "utf8").split("\n").filter(Boolean).map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
   fs.rmSync(dir, { recursive: true, force: true });
@@ -80,5 +87,33 @@ test("workflow_run filter: a PR that asks (land, armed, or a train head) keeps t
     assert.deepEqual(notices(r), [], why);
     if (pr.auto_merge) assert.deepEqual(JSON.parse(r.out.disarm), [5], `${why}: the armed PR is still disarmed`);
     else assert.ok(r.calls.filter((c) => !c.includes(" rate_limit")).length > 1, `${why}: reads past the label check\n${r.calls.join("\n")}`);
+  }
+});
+
+test("resolve reads the PR again after a 503 without mixing failed output into the result", () => {
+  const pr = pull(5, { labels: ["land"] });
+  const normal = run(pr);
+  const retry = run(pr, "once");
+  assert.equal(normal.status, 0, normal.stderr);
+  assert.equal(retry.status, 0, retry.stderr);
+  assert.deepEqual(retry.calls, [normal.calls[0], "gh api repos/o/r/pulls/5", ...normal.calls.slice(1)]);
+  assert.equal(retry.out.landable, "true");
+  assert.deepEqual(JSON.parse(retry.out.prs), JSON.parse(normal.out.prs));
+  const held = run(pull(5, { labels: ["land", "hold"] }), "once");
+  assert.equal(held.status, 0, held.stderr);
+  assert.equal(held.out.landable, "false");
+  assert.equal(held.out.prs, "[]");
+});
+
+test("resolve stops after a second 5xx or the first non-transient PR read error", () => {
+  for (const [error, reads] of [
+    ["gh: HTTP 503", 2], ["non-200 OK status code: 502 Bad Gateway", 2],
+    ["gh: HTTP 403", 1], ["gh: HTTP 404", 1], ["gh: HTTP 429", 1],
+  ]) {
+    const r = run(pull(5, { labels: ["land"] }), error);
+    assert.equal(r.status, 1, error);
+    assert.deepEqual(r.stderr.trim().split("\n"), Array(reads).fill(error));
+    assert.deepEqual(r.calls.slice(1), Array(reads).fill("gh api repos/o/r/pulls/5"));
+    assert.equal(r.out.landable, undefined);
   }
 });

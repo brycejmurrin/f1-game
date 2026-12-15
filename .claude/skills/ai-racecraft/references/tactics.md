@@ -39,7 +39,7 @@ live speeds are queue-levelled. Streets ignore every knob above. Unit pins:
 ## Lap-1 / Turn-1 melee (cars racing each other into contact)
 Merely aggressive dives into contact are here; launches, debris and the `c1Pileup` takeover are
 race-incidents-control. "Dive-bombs" (late lunges into a corner, esp. turn 1) are NOT
-`otFireRate`: it never reads calm. Find the lunge rule via `lsp_references` on
+`otFireRate`: it never reads calm. Find the lunge rule via `lsp {op: "references"}` on
 `AiDrive.sideLevel`. Knobs, in the order a dive is decided:
 1. `attackOK` quality over its bar — `startCalm` cuts it via `ctx.calm` toward `START_ATTACK`
    (it does NOT touch `otFireRate`), plus `passReach` (half alongside by the turn-in?).

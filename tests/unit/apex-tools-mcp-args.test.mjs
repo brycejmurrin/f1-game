@@ -34,6 +34,7 @@ const MIN_ARGS = {
   apex_claude_cloud_control: { operation: "list", dryRun: true },
   apex_grok_control: { operation: "start", prompt: "fixture", dryRun: true },
   apex_claude_auth: { operation: "begin", account: "work" },
+  apex_harness: { op: "sessions", operation: "capabilities" },
   apex_harness_auth: { operation: "status", provider: "cursor-cloud", account: "work" },
   apex_harness_sessions: { operation: "capabilities" },
   apex_harness_issue: { issueNumber: 1, dryRun: true },

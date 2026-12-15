@@ -25,8 +25,8 @@ import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
-function load(MapType = Map) {
-  const ctx = vm.createContext({ Math, console, Object, Array, Number, JSON, isFinite, Map: MapType, Set, String, RegExp,
+function load(MapType = Map, SetType = Set) {
+  const ctx = vm.createContext({ Math, console, Object, Array, Number, JSON, isFinite, Map: MapType, Set: SetType, String, RegExp,
     Float64Array, Int32Array });
   seedLog(ctx);
   ctx.window = ctx;
@@ -153,6 +153,26 @@ test("stable rankings skip stale-entry sweeps, a retirement still prunes pairs a
   tick();
   assert.equal(scans, 2);
   assert.equal(facts.battles().length, 0);
+});
+
+test("steady race timing reuses battle records without rebuilding scratch sets", () => {
+  let clears = 0;
+  class CountingSet extends Set {
+    clear() { clears++; super.clear(); }
+  }
+  const facts = load(Map, CountingSet).RF.create(), { G } = race();
+  const tick = () => {
+    G.raceT += 1 / 60;
+    for (const c of G.cars) c.prog++;
+    facts.observe(G, 1 / 60);
+  };
+  for (let i = 0; i < 360; i++) tick();
+  const [first] = facts.battles();
+  assert.deepEqual(Object.keys(first).sort(), ["a", "b", "gap", "pos", "since"]);
+  clears = 0;
+  for (let i = 0; i < 60; i++) tick();
+  assert.equal(facts.battles()[0], first);
+  assert.equal(clears, 0);
 });
 
 test("reset releases cars from the reusable race facts, fastest lap and events", () => {

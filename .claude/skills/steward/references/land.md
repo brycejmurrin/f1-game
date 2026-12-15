@@ -7,6 +7,9 @@ Read when you need the detail behind SKILL.md §Land (the steps themselves are t
   and refuses one that went green only on a re-run after a failed job (push a fresh commit, or quarantine the test).
   A clean `sync-pr` merge (no conflict, no hand edit) keeps the prior head's first-attempt green while the new run
   works (D-045): the row says `credited H0 <sha>` and the retest row re-runs the crossing unit tests at the gate.
+- A flip on a head whose draft run passed first try, with no push and no base move after it, stands on that draft run
+  (D-078, docs/VERIFICATION.md §3): the ready-only jobs skip and the gate's ci row reads `ci=TRAIN` until a train
+  boards the car. That is a wait, not a red: push nothing to "refresh" it; a push re-runs the full ready tier.
 - Adding `land` while CI still runs is fine: `gate` shows in progress ("waiting") and re-evaluates when CI ends. Going
   back to draft or removing `land` turns `gate` red.
 - `land` on a draft does nothing until the flip (`gate` reads "draft: flip ready first", one comment per head).

@@ -2463,7 +2463,51 @@ export const TOOLS = [
     budgetMs: int("Start budget ms (default 10000)", 1, 30000) }, ["queries"]),
 ];
 
-// The published listing (#11187): TOOLS minus what only the handler reads. callTool enforces the string and
+// Shape A (#12228): the listing is two routers. `lsp {op}` runs one navigation route and `lsp_diagnostics {mode}`
+// one diagnostics route; every TOOLS name stays callable, unlisted, for one release. A router's schema is the flat
+// union of its routes' fields (no top-level oneOf: the Anthropic API refuses it), so the route still checks the
+// per-op fields and names the missing or unknown one.
+export const LSP_OPS = { definition: "lsp_definition", references: "lsp_references", callers: "lsp_callers", outline: "lsp_outline",
+  symbols: "lsp_symbols", hover: "lsp_hover", edges: "lsp_script_edges", batch: "lsp_query_batch" };
+export const DIAGNOSTIC_MODES = { file: "lsp_diagnostics", change: "lsp_diagnostics_change" };
+const routeProps = (...names) => Object.assign({}, ...names.map(name => TOOLS.find(t => t.name === name).inputSchema.properties));
+export const ROUTERS = [
+  def("lsp", "Code navigation for js/, one route per op. definition (where is it defined; body: true appends the source), references (every use, tagged, with its enclosing fn; files: true for per-file counts), callers (one row per calling function) and hover (type and JSDoc) take symbol, or file+line[+column]. outline takes symbol or file: a module's members. symbols takes query: declarations by name or prefix. edges takes file: a manifest script's load edges. batch takes queries: up to " + BATCH_MAX_ITEMS + " of the first six ops with one refresh. E.g. {op:\"references\",symbol:\"PhysicsConsts.MAX_RPM\",files:true}; {op:\"definition\",symbol:\"Liveries.forTeam\",body:true}; {op:\"outline\",file:\"js/ui/hud.js\"}.",
+    { op: { type: "string", enum: Object.keys(LSP_OPS) },
+      ...routeProps("lsp_definition", "lsp_references", "lsp_callers", "lsp_hover"),
+      file: str("Repo path, e.g. js/ui/hud.js"),
+      query: str("symbols: name or prefix, e.g. GameHud"),
+      all: { type: "boolean", description: "outline: also internal members" },
+      direction: { type: "string", enum: ["dependencies", "dependents"], description: "edges: default dependencies" },
+      kind: { type: "string", enum: EDGE_KINDS, description: "edges: filter before paging" },
+      queries: { type: "array", minItems: 1, maxItems: BATCH_MAX_ITEMS, description: "batch", items: { type: "object", properties: {
+        id: str("Unique result ID", 48), op: { type: "string", enum: Object.keys(LSP_OPS).slice(0, 6) },
+        args: { type: "object", description: "That op's arguments" },
+      }, required: ["id", "op"], additionalProperties: false } },
+      budgetMs: int("batch: start budget ms (default 10000)", 1, 30000) }, ["op"]),
+  def("lsp_diagnostics", "After an edit. mode file (default): the errors the edit INTRODUCED in one file, checked as // @ts-check for high-signal codes (unknown name, typo, arity, const assign, non-function call, redeclare, syntax) minus those at git HEAD; all: true lists every one. mode change: plan diagnostics for all working-tree JS changes vs HEAD (untracked sources and manifest dependents included); the plan starts no compiler, dryRun: false checks the bounded list.",
+    { mode: { type: "string", enum: Object.keys(DIAGNOSTIC_MODES), description: "Default file" }, ...routeProps("lsp_diagnostics", "lsp_diagnostics_change") }),
+];
+/** A router call → the route it runs and that route's arguments; any other name passes through. */
+export function resolveRoute(name, a) {
+  if (name !== "lsp" && name !== "lsp_diagnostics") return { name, a };
+  if (!a || typeof a !== "object" || Array.isArray(a)) throw Error("arguments must be an object");
+  if (name === "lsp") {
+    const { op, ...rest } = a;
+    if (!Object.hasOwn(LSP_OPS, op ?? "")) throw Error(`${op === undefined ? "Missing argument: op" : "Unknown op"}; op must be one of: ${Object.keys(LSP_OPS).join(", ")}`);
+    if (op === "batch" && Array.isArray(rest.queries)) rest.queries = rest.queries.map(item => {
+      if (!item || typeof item !== "object" || Array.isArray(item) || item.op === undefined) return item;
+      const { op: itemOp, ...other } = item;
+      return "tool" in other ? { ...other, op: itemOp } : { ...other, tool: Object.hasOwn(LSP_OPS, itemOp) ? LSP_OPS[itemOp] : String(itemOp) };
+    });
+    return { name: LSP_OPS[op], a: rest, via: `lsp op ${op}` };
+  }
+  const { mode = "file", ...rest } = a;
+  if (!Object.hasOwn(DIAGNOSTIC_MODES, mode)) throw Error(`mode must be one of: ${Object.keys(DIAGNOSTIC_MODES).join(", ")}`);
+  return { name: DIAGNOSTIC_MODES[mode], a: rest, via: `lsp_diagnostics mode ${mode}` };
+}
+
+// The published listing (#11187): the routers minus what only the handler reads. callTool enforces the string and
 // integer bounds and the symbol-or-file rule from TOOLS and names them in its error, so the listing omits them.
 const HANDLER_ONLY_BOUNDS = ["minLength", "maxLength", "minimum", "maximum"];
 function publishedSchema(schema) {
@@ -2477,7 +2521,7 @@ function publishedSchema(schema) {
   }
   return out;
 }
-export const LISTED_TOOLS = TOOLS.map(({ requiredOneOf, ...tool }) => ({ ...tool, inputSchema: publishedSchema(tool.inputSchema) }));
+export const LISTED_TOOLS = ROUTERS.map(tool => ({ ...tool, inputSchema: publishedSchema(tool.inputSchema) }));
 
 /** symbol + file → file + line + column of that symbol in that file: its declaration first, else its first use
  *  (only on `line` when one is given). Throws when the file does not name it. */
@@ -2642,7 +2686,7 @@ async function queryBatch(lsp, { queries, budgetMs = 10000 }) {
           Object.keys(request).some(key => !["id", "tool", "args"].includes(key))) throw Error("A batch item needs id, tool and optional args");
       if (!validId || ids.has(id)) throw Error("Each batch item needs a unique ID with 1–48 letters, digits, underscores, periods or dashes");
       ids.add(id);
-      if (!base.tool) throw Error(`Tool must be one of: ${BATCH_TOOLS.join(", ")}`);
+      if (!base.tool) throw Error(`Tool must be one of: ${BATCH_TOOLS.join(", ")} (as op: ${BATCH_TOOLS.map(t => t.slice(4)).join(", ")})`);
       if (args?.files === true) throw Error("Use a standalone query for per-file counts");
       if (args?.limit > BATCH_MAX_ROWS) throw Error(`Batch item limit must be at most ${BATCH_MAX_ROWS}`);
       if (performance.now() >= deadline) throw Error("Batch start budget expired before this item");
@@ -2660,17 +2704,19 @@ function oneOfBranchCount(args, branches) {
   return branches.filter(branch => (branch.required || []).every(key => args[key] != null)).length;
 }
 export async function callTool(lsp, name, a = {}, { prepare = () => lsp.prepare(), batch = false } = {}) {
+  let via = "";
   try {
+    ({ name, a, via = "" } = resolveRoute(name, a));
     const tool = TOOLS.find(t => t.name === name);
     if (!tool) throw Error(`Unknown tool: ${name}`);
     if (!a || typeof a !== "object" || Array.isArray(a)) throw Error("arguments must be an object");
-    for (const k of Object.keys(a)) if (!Object.hasOwn(tool.inputSchema.properties, k)) throw Error(`Unknown argument: ${k}; valid: ${Object.keys(tool.inputSchema.properties).join(", ")}`);
+    for (const k of Object.keys(a)) if (!Object.hasOwn(tool.inputSchema.properties, k)) throw Error(`Unknown argument${via && ` for ${via}`}: ${k}; valid: ${Object.keys(tool.inputSchema.properties).join(", ")}`);
     const oneOf = tool.requiredOneOf;
     if (oneOf?.length) {
       const matches = oneOfBranchCount(a, oneOf);
       if (matches === 0) throw Error(`Missing argument: ${oneOf[0].required[0]}`);
       if (matches !== 1) throw Error("lsp_outline takes symbol or file (one of them)");
-    } else for (const k of tool.inputSchema.required) if (a[k] == null) throw Error(`Missing argument: ${k}`);
+    } else for (const k of tool.inputSchema.required) if (a[k] == null) throw Error(`Missing argument${via && ` for ${via}`}: ${k}`);
     for (const [k, value] of Object.entries(a)) {
       const schema = tool.inputSchema.properties[k];
       if (schema.type === "string" && (typeof value !== "string" || value.length < schema.minLength || value.length > schema.maxLength)) throw Error(`${k} must be a string of ${schema.minLength || 1}–${schema.maxLength || 400} characters`);
@@ -2952,7 +2998,7 @@ export async function handleRpc(lsp, msg) {
       if (method === "initialize" && (params?.protocolVersion !== undefined && typeof params.protocolVersion !== "string")) return error(-32602, "protocolVersion must be a string");
       if (method === "initialize") return result({ protocolVersion: ["2024-11-05", "2025-03-26", "2025-06-18"].includes(params?.protocolVersion) ? params.protocolVersion : "2025-06-18", capabilities: { tools: {} },
         serverInfo: { name: "apex-lsp", version: "0.1.0" },
-        instructions: "TypeScript-checker code intelligence for js/ (script-global IIFEs). Prefer lsp_definition / lsp_references over grep for a named symbol: `Name`, `Head.member` or `G.member`. Rows are tagged [def|export|alias|use]. ONE-based positions. First call ~1-2 s (project load), then tens of ms; tsc exits after 10 idle minutes and restarts on demand." });
+        instructions: "TypeScript-checker code intelligence for js/ (script-global IIFEs). Prefer lsp {op: definition | references | callers | outline | symbols | hover} over grep for a named symbol: `Name`, `Head.member` or `G.member`; lsp_diagnostics after an edit. Rows are tagged [def|export|alias|use]. ONE-based positions. First call ~1-2 s (project load), then tens of ms; tsc exits after 10 idle minutes and restarts on demand." });
       if (method === "ping") return result({});
       if (method === "tools/list") return result({ tools: LISTED_TOOLS });
       if (method === "tools/call") {
@@ -2991,7 +3037,7 @@ export async function serve() {
     const fail = e => process.stderr.write(`apex-lsp: ${e.message}\n`);
     // Metadata and disk-only edges never see the compiler's open documents.
     if (msg?.method !== "tools/call") { handleRpc(lsp, msg).then(write).catch(fail); continue; }
-    if (msg.params?.name === "lsp_script_edges") {
+    if (msg.params?.name === "lsp_script_edges" || (msg.params?.name === "lsp" && msg.params.arguments?.op === "edges")) {
       const call = handleRpc(lsp, msg).then(write).catch(fail);
       edgeCalls.add(call);
       void call.then(() => edgeCalls.delete(call));

@@ -421,6 +421,23 @@ test("LiveRegion: a lower-priority line waits out the hold; stale HUD lines are 
   assert.equal(live.textContent, "", "reset clears #announce-live so browse mode keeps no race call");
 });
 
+test("LiveRegion: a delayed write drops expired lines and starts fresh news immediately", () => {
+  for (const [kind, limit] of [["hud", 4000], ["radio", 10000]]) {
+    const { L, step, advance } = loadRegion();
+    L.say("Old call", kind);
+    advance(limit); // a suspended tab resumes before the write timer fires
+    L.say("Fresh call", kind);
+    assert.equal(step(), "", kind + " expired before the write");
+    assert.equal(step(), "Fresh call", "no hold for the discarded line");
+    step();
+    assert.equal(L.state().phase, "idle");
+  }
+  const { L, step, advance } = loadRegion();
+  L.say("Safety car", "flag");
+  advance(11000);
+  assert.equal(step(), "Safety car", "urgent calls have no expiry");
+});
+
 // UI-05 (hunt2): a flag preempting a HUD line mid-beat re-queues that older
 // line, and the re-queue used to delete the NEWER HUD line already waiting.
 test("LiveRegion: a HUD line pushed back by a flag never supersedes a newer queued one", () => {

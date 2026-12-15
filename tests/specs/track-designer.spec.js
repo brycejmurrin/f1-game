@@ -93,7 +93,18 @@ test.describe("Touch designer workspace", () => {
     }
     for (const pane of /** @type {const} */ (["library", "howto", "design"])) await chooseWorkspace(root, pane);
     await root.locator('[data-role="file-menu"] > summary').tap();
-    for (const name of ["SHARE", "Share a picture card of this circuit", "EXPORT", "IMPORT"]) await root.getByRole("button", { name, exact: true }).click({ trial: true });
+    await expect(root.locator('[data-role="file-menu"]'), `${width}x${height}@${scale}: the file menu opens`).toHaveJSProperty("open", true);
+    // #12195 / #12006 run 48910490754: a trial click on a covered button waits out the 60 s action timeout and names
+    // nothing. Scroll each into view, then hit-test its centre: the poll fails with WHAT covers it.
+    for (const name of ["SHARE", "Share a picture card of this circuit", "EXPORT", "IMPORT"]) {
+      const b = root.getByRole("button", { name, exact: true });
+      await expect(b, `${width}x${height}@${scale}: file menu ${name} is visible`).toBeVisible();
+      await b.scrollIntoViewIfNeeded();
+      await expect.poll(() => b.evaluate((el) => {
+        const r = el.getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+        return hit && (el === hit || el.contains(hit)) ? "reachable" : hit ? `covered by ${hit.tagName.toLowerCase()}${hit.id ? "#" + hit.id : ""}.${String(hit.className).split(" ").join(".")}` : "off screen";
+      }), { message: `${width}x${height}@${scale}: file menu ${name} takes a tap`, timeout: 60_000 }).toBe("reachable");
+    }
     await page.keyboard.press("Escape");
     expect(await root.evaluate((e) => e.scrollWidth <= e.clientWidth + 1), `${width}x${height}@${scale}: no horizontal escape`).toBe(true);
     await page.screenshot({ path: testInfo.outputPath(`responsive-${width}x${height}-${scale}.jpg`) });
@@ -127,6 +138,14 @@ for (const viewport of WORKSPACE_VIEWPORTS) test(`workspace organization preserv
   test.slow();
   const errors = collectPageErrors(page);
   await bootClean(page); await openDesigner(page); await randomiseGreen(page, 7);
+  // #12195 / #12006 run 49354808275: the page navigated mid-test and boundingBox hung on "waiting for navigation to
+  // finish" with no cause. Record any main-frame navigation from here, and the page's reload latches as it lands
+  // (a context-loss self-heal sets apex26.ctxLostNotice; a module repair sets apex26.scriptRetry*), so the next one names its source.
+  // An annotation only, never an assert: the quarantine row's boundingBox signature must keep matching (#12275 decision 1, #12280).
+  const navs = [];
+  page.on("framenavigated", (f) => { if (f === page.mainFrame()) navs.push(f.url()); });
+  page.on("domcontentloaded", () => { if (navs.length) page.evaluate(() => Object.keys(sessionStorage).filter((k) => /ctxLost|gfxClaim|Retry|retry|Reload/.test(k)))
+    .then((keys) => testInfo.annotations.push({ type: "mid-test navigation", description: `${navs.join(" ")} latches=${keys.join(",") || "none"}` }), () => {}); });
   await page.setViewportSize(viewport);
   const root = page.locator("#trackdesigner"), rail = root.locator(".td-rail");
   await root.evaluate((e, scale) => e.style.setProperty("--ui-scale", String(scale)), viewport.scale || 1);
@@ -348,16 +367,27 @@ test.describe("Track designer", () => {
     // Aim with the map canvas's OWN view, once its size has settled: "Loading…" shows in .td-msg
     // (`:empty` hides it) and the foot reflows. holdFit (#6031) keeps that view through a later
     // resize so a stale aim cannot miss into a pan (no onBegin → pending resolved true; #5937).
-    await expect.poll(() => page.evaluate(() => {
-      const v = TrackDesigner.state().view, r = document.querySelector("#trackdesigner .td-stage > canvas").getBoundingClientRect();
-      return !!v && v.w === Math.max(1, Math.round(r.width)) && v.h === Math.max(1, Math.round(r.height));
-    })).toBe(true);
-    const at = await page.evaluate(() => {
-      const s = TrackDesigner.state(), v = s.view, p = s.design.pts[4], r = document.querySelector("#trackdesigner .td-stage > canvas").getBoundingClientRect();
-      return { x: r.x + (p[0] - v.cx) * v.scale + v.w / 2, y: r.y + (p[1] - v.cz) * v.scale + v.h / 2 };
-    });
+    // #12195 / #12006 run 49357885951: a matching view size alone still let the canvas's BOX move (a foot or
+    // rail reflow shifts its left/top, not its size) between the aim and the press; the press then missed
+    // handle 4 and became a pan. So the aim must hold across two animation frames, the point must hit the map
+    // canvas itself, and a press that panned instead of dragging fails by name, not as the pending timeout.
+    const aim = () => page.evaluate(() => new Promise((done) => {
+      const read = () => {
+        const cv = document.querySelector("#trackdesigner .td-stage > canvas"), s = TrackDesigner.state(), v = s.view, p = s.design.pts[4];
+        const r = cv.getBoundingClientRect();
+        if (!v || v.w !== Math.max(1, Math.round(r.width)) || v.h !== Math.max(1, Math.round(r.height))) return null;
+        const x = r.x + (p[0] - v.cx) * v.scale + v.w / 2, y = r.y + (p[1] - v.cz) * v.scale + v.h / 2;
+        return { x, y, view: v, hit: document.elementFromPoint(x, y) === cv };
+      };
+      requestAnimationFrame(() => { const a = read(); requestAnimationFrame(() => { const b = read();
+        done(a && b && a.hit && b.hit && a.x === b.x && a.y === b.y && JSON.stringify(a.view) === JSON.stringify(b.view) ? b : null); }); });
+    }));
+    let at = null;
+    await expect.poll(async () => !!(at = await aim()), { message: "pending START FROM: handle 4 never held a stable on-canvas aim" }).toBe(true);
     await page.mouse.move(at.x, at.y); await page.mouse.down();
     await page.mouse.move(at.x + 30, at.y - 15, { steps: 4 });
+    // A handle drag leaves the view alone; a miss pans it (no onBegin, so pending would resolve true).
+    expect(await page.evaluate(() => TrackDesigner.state().view), "pending START FROM: the press missed handle 4 and panned the map").toEqual(at.view);
     release();
     await expect.poll(() => page.evaluate(() => window.__tdPendingResult), { message: "pending START FROM: __tdPendingResult stayed true" }).toBe(false);
     const live = await page.evaluate(() => TrackDesigner.state());

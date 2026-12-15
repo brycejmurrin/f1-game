@@ -88,6 +88,35 @@ for (const create of ["createMesh", "createTexMesh"]) {
   }
 }
 
+for (const failure of ["matrix", "color", "upload", "bucket", "none"]) {
+  test(`instanced batch owns its buffers until publication (failure: ${failure})`, () => {
+    const h = bootGlx(), matrices = Float32Array.from(IDENTITY), colors = new Float32Array(3);
+    h.reset();
+    const error = new RangeError("allocation failed"), made = [];
+    h.gl.createBuffer = () => {
+      const kind = ["vertex", "index", "matrix", "color"][made.length];
+      if (kind === failure) return null;
+      const buffer = { kind };
+      made.push(buffer);
+      return buffer;
+    };
+    if (failure === "upload") h.gl.bufferData = (_, src) => { if (src === colors) throw error; };
+    const opts = { get cellSize() { if (failure === "bucket") throw error; return 72; } };
+    const build = () => h.GLX.createInstancedBatch(tri(), matrices, colors, opts);
+    if (failure === "upload" || failure === "bucket") assert.throws(build, e => e === error);
+    else if (failure === "none") {
+      const batch = build();
+      assert.equal(batch.instances, 1);
+      assert.equal(h.count("deleteBuffer"), 0);
+      h.GLX.freeInstancedBatch(batch);
+    } else assert.equal(build(), null);
+    assert.equal(h.count("bufferData"), made.length);
+    for (const b of made) assert.equal(h.count("deleteBuffer", a => a[0] === b), 1, b.kind);
+    assert.equal(h.count("deleteVertexArray"), 1);
+    assert.equal(h.calls.filter(([op]) => op === "bindVertexArray").at(-1)[1][0], null);
+  });
+}
+
 test("a lost context creates nothing and frees nothing twice", () => {
   const h = bootGlx();
   const m = h.GLX.createMesh(tri());
@@ -109,6 +138,38 @@ test("healthy chunked mesh churn returns every buffer and VAO", () => {
     assert.deepEqual(live(h), base);
   }
 });
+
+for (const failure of ["vao", "vertex", "index"]) {
+  for (const persistent of [false, true]) test(`chunked ${failure} refusal, persistent=${persistent}, retries once as a plain mesh`, () => {
+    const h = bootGlx(), geo = { ...chunkedGeo(), _keepFullGeometry: false };
+    const source = { ...geo };
+    h.reset();
+    let attempts = 0, buffers = 0;
+    h.gl.createVertexArray = () => {
+      buffers = 0;
+      attempts++;
+      return failure === "vao" && (persistent || attempts === 1) ? null : {};
+    };
+    h.gl.createBuffer = () => (++buffers === 1 ? "vertex" : "index") === failure && (persistent || attempts === 1) ? null : {};
+    const mesh = h.GLX.createChunkedMesh(geo, 72);
+    assert.equal(attempts, 2);
+    assert.equal(h.count("bufferData"), persistent ? 0 : 2);
+    assert.equal(h.count("bufferSubData"), 0);
+    const failures = persistent ? 2 : 1;
+    assert.equal(h.count("deleteVertexArray"), failure === "vao" ? 0 : failures);
+    assert.equal(h.count("deleteBuffer"), failure === "index" ? failures : 0);
+    for (const key of Object.keys(source)) assert.equal(geo[key], source[key], key);
+    if (persistent) return assert.equal(mesh, null);
+    assert.equal(mesh.chunks, null);
+    assert.equal(mesh.count, geo.idx.length);
+    h.GLX.begin(h.frame()); h.reset();
+    h.GLX.drawChunked(mesh, IDENTITY);
+    assert.equal(h.count("drawElements"), 1);
+    h.GLX.freeChunkedMesh(mesh);
+    assert.equal(h.count("deleteVertexArray"), 1);
+    assert.equal(h.count("deleteBuffer"), 2);
+  });
+}
 
 for (const failBucket of [1, 3]) test(`chunked index allocation failure in bucket ${failBucket} retires unpublished GPU handles`, () => {
   const h = bootGlx(), prior = h.GLX.createMesh(tri());

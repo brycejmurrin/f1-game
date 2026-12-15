@@ -73,6 +73,12 @@ const APEX_READS = new Set(['apex_tools__apex_status', 'apex_tools__apex_job_sta
   'apex_tools__apex_evidence_compare', 'apex_tools__apex_track_model_usage', 'apex_tools__apex_sim_trace',
   'apex_tools__apex_harness_sessions', 'apex_tools__apex_harness_issue', 'apex_tools__apex_harness_inbox']);
 
+// #12228: the vendor tools are listed as apex_harness {op}; the three read ops and a cursor-cloud control keep
+// the direct path their own names had.
+const APEX_HARNESS = 'apex_tools__apex_harness';
+const HARNESS_READ_OPS = new Set(['sessions', 'issue', 'inbox']);
+const harnessOp = (name, args) => name === APEX_HARNESS ? args?.op : undefined;
+
 function mayStartSurveyJob(route, args) {
   return route.original === 'apex_shot_survey' || (route.original === 'apex_track' && args.op === 'survey');
 }
@@ -916,10 +922,11 @@ export async function createGateway({
       resolveWorkflow('apex_capture', args)?.args?.dryRun === true;
     if (name === 'apex_tools__apex_cursor_control' ||
         (name === 'apex_tools__apex_harness_control' && args.provider === 'cursor-cloud') ||
+        (harnessOp(name, args) === 'control' && args.provider === 'cursor-cloud') ||
         name === 'apex_tools__apex_evidence' || captureDryRun) return directCall(name, args, signal, timing);
     // These observations do not touch the browser lease or diagnostic overlays.
     // Debugger collection control must remain reachable during a pending command.
-    if (APEX_READS.has(name) || name === 'apex_lsp__lsp_script_edges' || name === 'js_debugger__debugger_wait' ||
+    if (APEX_READS.has(name) || HARNESS_READ_OPS.has(harnessOp(name, args)) || name === 'apex_lsp__lsp_script_edges' || (name === 'apex_lsp__lsp' && args?.op === 'edges') || name === 'js_debugger__debugger_wait' ||
         name === 'js_debugger__debugger_collect_status' || name === 'js_debugger__debugger_collect_cancel' ||
         (name === 'apex_tools__apex_agent' && args?.vm === true) ||
         (name === 'apex_tools__apex_capture_set' && args?.dryRun === true)) {

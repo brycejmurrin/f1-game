@@ -77,7 +77,7 @@ comment on its own PR (it echoes back as a wake). Fence owner line:
 `owner: cursor:<agent id> until <ISO UTC, at most 4 h ahead>`; at `land` it reads `owner: landing cursor:<agent id> until <ISO UTC>`,
 and a hand-back reads `owner: released cursor:<agent id>` beside a `releases PR #<n>` comment.
 
-Symbols go through apex-lsp (`lsp_outline`, `lsp_definition`, `lsp_callers`, then `lsp_diagnostics` once after
+Symbols go through apex-lsp (`lsp` op `outline`, `definition`, `callers`, then `lsp_diagnostics` once after
 the edit); grep is for comments, docs, and CSS. Do not spawn task_v2 scouts (including CI-triage). Exception: the
 read-only gate cards `pre-push-checker` and `test-triage` under `.cursor/agents` may be called, at most once
 per push each, when the card exists on your branch. A Cursor cloud agent spawns any card (`.claude/agents` too) with
