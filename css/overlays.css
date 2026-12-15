@@ -267,6 +267,16 @@ html:has(> body > :is(#pausemenu, #results):is(:not([hidden]), [open])) #ios-ins
    in css/components.css, and so are the .res-* row rules now that four screens
    use them. Only what is specific to THIS container stays here. */
 #results-table { font-size: var(--fs-micro); font-variant-numeric: tabular-nums; }
+/* A size-contained ranking cannot supply the sheet's intrinsic height. Give
+   the race sheet a stable track before its shape is measured and after. */
+#results:not([data-results-playback="playing"]) > .sheet:has([data-ranking="race"]) { height: 100%; }
+#results-table [data-results-part="head"] {
+  flex-flow: row wrap; align-items: center;
+}
+#res-race-card {
+  margin-inline-start: auto;
+  min-height: max(var(--tap), var(--chip-h), var(--tap-paint));
+}
 .res-personal {
   display: flex; flex-wrap: wrap; align-items: center; gap: calc(var(--gap) * 0.5) var(--gap);
   padding: calc(var(--gap) * 0.8) var(--gap); margin: 0 0 var(--gap);
@@ -373,6 +383,7 @@ html:has(> body > :is(#pausemenu, #results):is(:not([hidden]), [open])) #ios-ins
   #results .sheet[data-density="compact"]:not([data-shape="tall"]) > .sheet-body { grid-column: 1; grid-row: 2; }
   #results .sheet[data-density="compact"]:not([data-shape="tall"]) > .sheet-foot { grid-column: 1; grid-row: 3; background: revert-layer; }
   #results .sheet[data-density="compact"]:not([data-shape="tall"]) > .sheet-foot::before { display: revert-layer; }
+  #results .sheet[data-density="compact"]:not([data-shape="tall"]) > .sheet-foot > .bigbtn { flex: 1 1 0; min-width: min-content; }
 }
 
 /* ---------- SCREEN LOOKS: POPUPS fold (js/ui/screen-looks.js) ----------
@@ -1964,7 +1975,7 @@ body[data-width="narrow"] .res-stints { width: calc(3 * var(--fs-micro)); }
 #results .res-name:has([data-stint-details]) { display: block; -webkit-line-clamp: unset; line-clamp: unset; }
 /* RESULTS STICKY, SCOPED. Only a RANKING list's .res-row.you sticks (top and
    bottom); the TT headline stays in flow, and an open stint fold drops the row
-   back. A tall sheet reserves a --you-clear pane gap the previous row gives
+   back. A tall sheet or normal-density race reserves a --you-clear gap the previous row gives
    back, so the pin cannot sit on a neighbour while the list is still entering. */
 #results-table .res-row.you { position: relative; }
 #results-table [data-results-part="ranking"] > .res-row.you { position: sticky; top: 0; bottom: 0; }
@@ -1972,6 +1983,14 @@ body[data-width="narrow"] .res-stints { width: calc(3 * var(--fs-micro)); }
 #results .sheet[data-shape="tall"] #results-table { height: 100%; container-type: size; }
 #results .sheet[data-shape="tall"] #results-table [data-results-part="ranking"] > .res-row.you:not(:first-child) { margin-top: calc(var(--you-clear, 1) * (100cqh + 0.75 * var(--pad)) / (var(--you-clear, 1) + 1)); }
 #results .sheet[data-shape="tall"] #results-table [data-results-part="ranking"] > .res-row:has(+ .res-row.you) { margin-bottom: calc(-1 * var(--you-clear, 1) * (100cqh + 0.75 * var(--pad)) / (var(--you-clear, 1) + 1)); }
+/* Wide tablets use variable-height rows, not the compact 44px strip.
+   Keep YOU out of the way until the ranking fills the pane. */
+#results .sheet[data-shape="wide"][data-density="normal"] #results-table:has(> [data-ranking="race"]) {
+  height: 100%; container-type: size;
+  --race-clearance: calc(var(--you-clear, 1) * (100cqh + 0.75 * var(--pad)) / (var(--you-clear, 1) + 1));
+}
+#results .sheet[data-shape="wide"][data-density="normal"] #results-table [data-ranking="race"] > .res-row.you:not(:first-child) { margin-top: var(--race-clearance); }
+#results .sheet[data-shape="wide"][data-density="normal"] #results-table [data-ranking="race"] > .res-row:has(+ .res-row.you) { margin-bottom: calc(-1 * var(--race-clearance)); }
 /* The winner at open: "P1 <CODE>" beside the title, outside the scroller. */
 #results #res-winner {
   font-family: var(--font-hud); font-size: var(--fs-micro); font-weight: 700; color: var(--gold);
