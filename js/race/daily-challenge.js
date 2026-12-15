@@ -161,9 +161,9 @@ const DailyChallenge = (function () {
 
     function data(key = KEY) {
       const raw = store.get(key, null);
-      const d = raw && typeof raw === "object" ? raw : {};
+      const d = isObj(raw) ? raw : {};
       const days = isObj(d.days) ? d.days : {};
-      const st = d.streak && typeof d.streak === "object" ? d.streak : {};
+      const st = isObj(d.streak) ? d.streak : {};
       return { days, streak: { count: Number.isInteger(st.count) ? st.count : 0, last: typeof st.last === "string" ? st.last : null } };
     }
     function today() { const e = data().days[dayKey()]; return isObj(e) ? e : null; }
@@ -206,8 +206,9 @@ const DailyChallenge = (function () {
     // Called from onTTLap for every valid lap of an active daily session.
     function record(lapTime, context = null) {
       if (!active || !validLap(lapTime)) return null;
-      const key = keyOf(active), d = data(key);
-      const day = active.day;
+      const key = keyOf(active);
+      store.refreshLaps?.(key);
+      const d = data(key), day = active.day;
       if (key === WEEKLY_KEY) {
         const e = recordWeek(d, active.week || day, lapTime, context);
         store.set(WEEKLY_KEY, d);

@@ -16,6 +16,7 @@ import { ROOT } from "../helpers/root.mjs";
 import { withI18n } from "../helpers/i18n-ctx.mjs";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { seedHash32 } from "../helpers/seed-hash32.mjs";
+import { seedStore } from "../helpers/seed-store.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { fnSource } from "../helpers/fn-source.mjs";
 import { loadParts } from "../../tools/car/parts-sweep.mjs";
@@ -496,6 +497,41 @@ test("a damaged save normalises instead of throwing", () => {
   assert.deepEqual(host(d.data()), { days: {}, streak: { count: 0, last: null } });
   stored.set("daily.v1", "[]");
   assert.deepEqual(host(d.data().streak), { count: 0, last: null });
+});
+
+test("another tab's challenge PB survives a lap before the storage event arrives", () => {
+  for (const variant of [undefined, "evening", "weekly"]) {
+    const disk = new Map();
+    let blocked = false;
+    function tab() {
+      const { ctx, G, D } = load();
+      ctx.localStorage = {
+        getItem: key => disk.get(key) ?? null,
+        setItem(key, value) {
+          if (blocked) throw new Error("quota");
+          disk.set(key, value);
+        },
+      };
+      seedStore(ctx);
+      G.store = ctx.GameStore.store;
+      const run = D.create(G, { ttDistance: 4 });
+      run.select("2026-09-03", "open", variant);
+      return run;
+    }
+    const a = tab(), b = tab();
+    a.record(90, "dry");
+    b.record(80, "wet");
+    const row = a.record(86, "dry");
+    assert.deepEqual(host(row), { best: 80, laps: 3, classes: {
+      dry: { best: 86, laps: 2 }, wet: { best: 80, laps: 1 },
+    } });
+    assert.equal(tab().shareResult().best, 80);
+    blocked = true;
+    a.record(75, "dry");
+    blocked = false;
+    assert.equal(a.record(85, "dry").best, 75, "retain the faster session-only lap");
+    assert.equal(tab().shareResult().best, 75);
+  }
 });
 
 test("an invalid saved best cannot block the next valid lap or appear in a shared result", () => {
