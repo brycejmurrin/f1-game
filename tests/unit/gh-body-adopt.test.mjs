@@ -9,7 +9,7 @@ const NOW = Date.parse("2026-12-09T02:00:00Z");
 const ME = "cloud:session_me";
 const body = (owner) => ["## Plan", "- [ ] **now:** x", "- [ ] land: y", "## Hand-off", "```handoff", "head: abc1234", `owner: ${owner}`, "next: push", "```"].join("\n");
 
-function fixture(owner, { labels = [], comments = [], state = "open", conflict = false, postError = false, persist = false, pr = {}, checkRuns = [], statuses = [] } = {}) {
+function fixture(owner, { labels = [], comments = [], state = "open", conflict = false, postError = false, persist = false, pr = {}, checkRuns = [], statuses = [], headAt = null } = {}) {
   let saved = body(owner);
   const writes = [], out = [];
   let head = "feedc0de1122";
@@ -19,6 +19,7 @@ function fixture(owner, { labels = [], comments = [], state = "open", conflict =
     deps: {
       get: (kind, n) => ({ json: { number: Number(n), state, body: saved, labels: labels.map((name) => ({ name })), head: { sha: head }, ...pr } }),
       checks: () => ({ json: checkRuns }), statuses: () => ({ json: statuses }),
+      commit: () => ({ json: headAt ? { commit: { committer: { date: headAt } } } : null }),
       patch: (kind, n, b, allowShrink, expected) => {
         writes.push(["PATCH", `${kind}/${n}`, b, expected]);
         if (conflict) return { error: "body changed", bodyConflict: true };
@@ -183,6 +184,40 @@ test("--adopt re-owns a landing lease before its until-time on a red car and rec
   assert.equal(main(["--adopt", "--pr", "7"], lost.deps), 0, lost.out.join("\n"));
   assert.equal(lost.writes.at(-1)[2].split("\n")[1], "reason: re-owned a landing lease on a red car (steward §After land): failed check unit (failure)",
     "a retried receipt still records the reason");
+});
+
+// #11975 / lease.md non-cloud quiet rule: a live Cursor or Grok lease whose owner is quiet 60 min is adoptable, as
+// ownerLiveness reads it; a cloud lease, `landing` and `parked` still refuse.
+test("adoptCheck: a live non-cloud lease quiet 61 min adopts; 59 min, a cloud lease, landing and parked refuse", () => {
+  const ago = (min) => new Date(NOW - min * 60e3).toISOString();
+  const ahead = "2026-12-09T05:00:00Z";
+  const chk = (owner, headAt, labels = []) => adoptCheck({ body: body(owner), labels, comments: [], number: 7, self: ME, headAt }, NOW);
+  const q61 = chk(`cursor:bc-8 until ${ahead}`, ago(61));
+  assert.equal(q61.ok, true, q61.error);
+  assert.equal(q61.quiet, `lease until ${ahead} but quiet 61 min (non-cloud)`);
+  assert.equal(chk(`grok:g1 until ${ahead}`, ago(61)).ok, true, "grok is non-cloud too");
+  assert.equal(chk(`cursor:bc-8 until ${ahead}`, ago(59)).error,
+    `refused: PR #7 lease is live (owner: cursor:bc-8 until ${ahead}); the lease runs until ${ahead} and the owner is quiet 59 min, under 60 (non-cloud). Nothing written.`);
+  const fresh = adoptCheck({ body: body(`cursor:bc-8 until ${ahead}`), comments: [{ body: "renewed — cursor:bc-8", created_at: ago(10) }], number: 7, self: ME, headAt: ago(120) }, NOW);
+  assert.equal(fresh.error, `refused: PR #7 lease is live (owner: cursor:bc-8 until ${ahead}); the lease runs until ${ahead} and the owner is quiet 10 min, under 60 (non-cloud). Nothing written.`, "an owner comment counts as activity");
+  assert.equal(chk(`cursor:bc-8 until ${ahead}`, null).error, `refused: PR #7 lease is live (owner: cursor:bc-8 until ${ahead}); the lease runs until ${ahead} and no head time or owner comment measures its quiet (non-cloud). Nothing written.`, "nothing measured: the lease stands");
+  assert.equal(chk(`cloud:session_old until ${ahead}`, ago(300)).error, `refused: PR #7 lease is live (owner: cloud:session_old until ${ahead}); the lease runs until ${ahead}. Nothing written.`, "a cloud lease ahead holds");
+  assert.equal(chk(`cursor:bc-8 until ${ahead}`, ago(300), ["land"]).state, "landing");
+  assert.equal(chk(`cursor:bc-8 until ${ahead}`, ago(300), ["land"]).ok, undefined, "landing still refuses");
+  assert.equal(chk(`cursor:bc-8 until ${ahead}`, ago(300), ["needs-decision"]).ok, undefined, "parked still refuses");
+});
+
+test("--adopt reads the head commit time: a quiet Cursor owner is adopted, a 59-min one refused with nothing written", () => {
+  const ago = (min) => new Date(NOW - min * 60e3).toISOString();
+  const owner = "cursor:bc-8 until 2026-12-09T05:00:00Z";
+  const f = fixture(owner, { headAt: ago(61) });
+  assert.equal(main(["--adopt", "--pr", "7"], f.deps), 0, f.out.join("\n"));
+  assert.deepEqual(f.writes.map((w) => w[0] + " " + w[1]), ["PATCH pulls/7", "POST issues/7/comments"]);
+  assert.ok(f.out.some((l) => /quiet 61 min \(non-cloud\)/.test(l)), f.out.join("\n"));
+  const g = fixture(owner, { headAt: ago(59) });
+  assert.equal(main(["--adopt", "--pr", "7"], g.deps), 1);
+  assert.deepEqual(g.writes, []);
+  assert.equal(g.out.at(-1), `gh-body refused: PR #7 lease is live (owner: ${owner}); the lease runs until 2026-12-09T05:00:00Z and the owner is quiet 59 min, under 60 (non-cloud). Nothing written.`);
 });
 
 // #12141: train #12174 kept leaving a green landing car out; the CI bot's left-out comment at the current head is a red car.

@@ -416,11 +416,15 @@ const SaveMigrate = (function () {
     const rows = (a) => (Array.isArray(a) ? a.filter((r) => r && typeof r === "object" && !Array.isArray(r)) : []);
     // First row per round: sponsorAt sums every row, so a duplicate paid twice (#11205).
     // cleanResult leaves `r` an integer or absent; a row without one stays.
-    career.results = rows(career.results).map(cleanResult)
-      .filter((r, i, a) => r.r == null || a.findIndex((x) => x.r === r.r) === i);
-    // The live round is past every stamped row; a round reset under kept rows refused every race.
-    const lastR = career.results.reduce((m, r) => (Number.isInteger(r.r) ? Math.max(m, r.r) : m), -1);
-    if (career.season.round <= lastR) career.season.round = lastR + 1;
+    const seen = new Set();
+    career.results = rows(career.results).map(cleanResult).filter(({ r }) => {
+      if (r == null) return true;
+      if (seen.has(r)) return false;
+      seen.add(r);
+      // Advance past stamped rows as we go so a reset cannot block every race.
+      if (career.season.round <= r) career.season.round = r + 1;
+      return true;
+    });
     career.history = rows(career.history);
     career.tally = cleanTally(career.tally, career.history);
     career.dev = devMap(career.dev);

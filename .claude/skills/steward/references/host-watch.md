@@ -29,13 +29,16 @@ Use when the host lists no PR-subscription tool, no `Monitor`, or no timer.
 
 Local floor, no task-end wake: ONE foreground `node tools/ci/wait-for.mjs --log-matches <log> '^= ' --timeout 9`, then `tooling-fast --last`. Never `sleep N && tail`.
 
-1. Run the watcher as ONE owned background command with a log under `artifacts/logs/`:
-   `node tools/ci/ci-watch.mjs --sha <sha> --timeout 30 > artifacts/logs/ci-watch-pr<N>-<sha>.log 2>&1`.
-   Substitute the actual PR/SHA, use a new run suffix for another watcher on
+1. For an open PR, run one owned background command with a log under `artifacts/logs/`.
+   `node tools/ci/ci-watch.mjs --pr <N> --expected-head <full-sha> --timeout 30 > artifacts/logs/ci-watch-pr<N>-<sha>.log 2>&1`.
+   Use the PR number and the full 40-character SHA you pushed. This selects the PR's CI tier and rejects a moved head.
+   A SHA-only watch can see skipped workflows before GitHub lists CI and report a failure with zero failed jobs.
+   Keep `--sha <sha>` for watching all workflows on a commit outside a PR.
+   Use a new run suffix for another watcher on
    that same head, and record its owned process handle; never overwrite a
    different PR's evidence or claim an unattached subscription was armed.
 2. Read its events while doing independent work (AGENTS.md rule 4).
-3. At a checkpoint run at most one `node tools/ci/ci-watch.mjs --sha <sha> --once`; no shell-poll loops.
+3. At a PR checkpoint run `node tools/ci/ci-watch.mjs --pr <N> --expected-head <full-sha> --once` at most once. Never use a shell polling loop.
 4. Record the missing subscription / reminder capability as unverified in the PR body; never claim an automation was armed.
 5. Check the active tool catalog with `node tools/check/doctor.mjs --catalog <file>`; a missing connector cannot be
    fixed by inventing tool results.

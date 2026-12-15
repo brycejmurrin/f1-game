@@ -353,16 +353,27 @@ test("settings.json wires the guard on Bash with onFailure block, and the deny/a
   // the REST ready flip (2026-12-01 "Add the allow rule") and closing an issue (2026-12-03 "Add standing rule", after
   // the #7914 close). bash-guard and the ready-gate still judge both. Two more are the orchestrator's run acts
   // (cancel, refused at 07:04Z 2026-12-04 on #8594's run, and re-run failed jobs): bash-guard refuses both for a
-  // worker, and force-cancel and `gh run cancel` stay refused for every session.
+  // worker, and force-cancel and `gh run cancel` stay refused for every session. sync-pr --push and the own-branch
+  // `git push -u origin <lane>/*` are retro R2 (#12292, Bryce 2026-12-15 "Allow-rule PR"); the deny list above still
+  // refuses force, +refspec, --no-verify and the deploy branch.
   assert.deepEqual(s.permissions.allow.filter((p) => p.startsWith("Bash(")),
     ["Bash(gh api -X POST repos/brycejmurrin/f1-game/pulls/*/ccr/ready_for_review)",
       "Bash(gh api -X PATCH repos/brycejmurrin/f1-game/issues/* -f state=closed*)",
       "Bash(gh api -X POST repos/brycejmurrin/f1-game/actions/runs/*/cancel)",
       "Bash(gh api -X POST repos/brycejmurrin/f1-game/actions/runs/*/rerun-failed-jobs)",
       "Bash(node tools/ci/ship-pr.mjs:*)",
+      "Bash(node tools/ci/sync-pr.mjs * --push)",
+      "Bash(node tools/ci/sync-pr.mjs * --push *)",
+      ...["claude", "cursor", "codex"].map((l) => `Bash(git push -u origin ${l}/*)`),
       ...["gh-body", "gh-post", "orch-cycle"].map((n) => `Bash(node tools/ci/${n}.mjs:*)`)],
-    "the narrow Bash(...) allows: the ready flip, an issue close, the orchestrator's run cancel and re-run, ship-pr (#11897 m3), and the orchestrator's body, comment and cycle tools (#12086)");
+    "the narrow Bash(...) allows: the ready flip, an issue close, the orchestrator's run cancel and re-run, ship-pr (#11897 m3), sync-pr --push and own-branch push (#12292), and the orchestrator's body, comment and cycle tools (#12086)");
   assert.ok(!s.permissions.allow.some((p) => /force-cancel/.test(p)), "force-cancel is never allowed");
+  // The own-branch push allows (#12292) stay narrow: deny beats allow, so these deny rules must stay beside them.
+  for (const d of ["Bash(git push --force*)", "Bash(git push *--force*)", "Bash(git push * -f *)", "Bash(git push *+*)",
+    "Bash(git push * claude/f1-game-project-26h3ng*)", "Bash(git push *:claude/f1-game-project-26h3ng*)", "Bash(git push *--no-verify*)"])
+    assert.ok(s.permissions.deny.includes(d), `${d} stays denied beside the git push -u origin allows`);
+  assert.ok(!s.permissions.allow.some((p) => /^Bash\(git push/.test(p) && /force|--no-verify|\+|f1-game-project/.test(p)),
+    "no git push allow names force, --no-verify, a + refspec or the deploy branch");
   assert.equal(s.enabledPlugins, undefined, "the ten false enabledPlugins entries did nothing");
   for (const t of [...s.permissions.deny, ...s.permissions.ask]) assert.ok(!s.permissions.allow.includes(t), `${t} is both allowed and gated`);
 });

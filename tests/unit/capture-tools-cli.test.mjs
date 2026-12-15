@@ -72,6 +72,13 @@ test('preview-map wait holds on the undrawn 520x300 default, releases on a draw 
     assert.equal(at(canvas({ w: 520, h: 300, bw: 520, bh: 300, alpha: blank })), false, 'shell default, no ink, aspect-matched: keep waiting');
     assert.equal(at(canvas({ w: 520, h: 300, bw: 0, bh: 0, alpha: blank })), false, 'hidden zero box (css/select.css) before the draw');
     assert.equal(at(canvas({ w: 520, h: 300, bw: 520, bh: 300, alpha: inked })), true, 'a 520x300 that carries ink was drawn');
+    for (const [w, h] of [[225, 130], [356, 205]]) {
+      const alpha = new Uint8ClampedArray(w * h * 4);
+      const fitted = canvas({ w, h, bw: w, bh: h, alpha });
+      assert.equal(at(fitted), false, 'sized before deferred drawing: keep waiting');
+      alpha[alpha.length - 1] = 255;
+      assert.equal(at(fitted), true, 'an unstamped build can still signal readiness with ink');
+    }
     assert.equal(at(canvas({ w: 362, h: 534, bw: 181, bh: 267, alpha: blank, drawn: true })), true, 'fitted and stamped');
     assert.equal(at(canvas({ w: 362, h: 534, bw: 520, bh: 300, alpha: blank, drawn: true })), false, 'buffer refit, box not yet');
     assert.equal(at(canvas({ w: 1, h: 1, bw: 1, bh: 1, alpha: blank, drawn: true })), false, 'placeholder buffer');

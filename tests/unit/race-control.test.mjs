@@ -2125,3 +2125,51 @@ test("a penalty runs inside the post-finish wait without truncating corrected ti
     }
   }
 });
+
+// #12246 (#11255 A5 decision A): practice keeps its cautions but tops out at VSC.
+// G.practice is the truth (G.session stays "race"); twelve settled hazards is an
+// SC in a race (SC_MIN 10, under RED_MIN 16).
+test("#12246: a practice session caps an SC-worthy picture at VSC; a race still reaches SC", () => {
+  const sc = () => ({ active: () => true, hazards: () => hazards(12, 2) });
+  const fp = load(sc()).create(makeCtx({ session: "race", timeTrial: false, practice: true }));
+  run(fp, 2);
+  assert.equal(fp.info().level, 2, "practice holds the VSC");
+  assert.equal(fp.info().cause, "VSC");
+  const race = load(sc()).create(makeCtx({ session: "race", timeTrial: false, practice: false }));
+  run(race, 2);
+  assert.equal(race.info().level, 3, "the same picture in a race is a safety car");
+  // RED is kept in practice (a blocked track still stops the session).
+  const red = load({ active: () => true, hazards: () => hazards(20, 2) }).create(makeCtx({ session: "race", practice: true }));
+  run(red, 1);
+  assert.equal(red.info().level, 4, "practice still flies a red flag");
+  // A networked practice swaps RED for SC, then the cap holds it at VSC.
+  const net = load({ active: () => true, hazards: () => hazards(20, 2) }).create(makeCtx({
+    session: "race", practice: true,
+    netPlay: { active: () => true, ownsRaceControl: () => true, reportCaution() {} },
+  }));
+  run(net, 1);
+  assert.equal(net.info().level, 2, "networked practice: RED→SC is capped at VSC");
+  // Quali and TT reset unchanged, practice flag or not.
+  for (const over of [{ session: "quali", practice: true }, { timeTrial: true, practice: true }]) {
+    const rc = load(sc()).create(makeCtx(over));
+    run(rc, 2);
+    assert.equal(rc.info().level, 0, JSON.stringify(over));
+  }
+});
+
+test("#12246: a storm in practice holds a VSC, not an SC, and releases it when the storm eases", () => {
+  const fp = stormHazardRace(0);
+  fp.G.practice = true;
+  fp.adv(1);
+  assert.equal(fp.rc.level, 2, "storm in practice: VSC");
+  assert.ok(fp.notes.includes("STORM — VIRTUAL SAFETY CAR"), JSON.stringify(fp.notes));
+  assert.ok(!fp.notes.some((m) => /SAFETY CAR DEPLOYED|BEHIND THE SAFETY CAR/.test(m)), "no SC announce in practice");
+  fp.G.raceWeather = "dry";
+  fp.adv(2);
+  assert.equal(fp.rc.level, 0, "the VSC comes in once the storm eases");
+  assert.ok(fp.notes.includes("VSC ENDING"), "the VSC end cue, not the SC-in cue");
+  assert.equal(stormIns(fp.notes), 0, "no SAFETY CAR IN THIS LAP cue for a VSC hold");
+  const race = stormHazardRace(0);
+  race.adv(1);
+  assert.equal(race.rc.level, 3, "the same storm in a race is a safety car");
+});

@@ -1068,6 +1068,25 @@ test("#8168: a latch armed then slid onto BRAKE is committed; a later cancel of 
   assert.equal(Input.throttleLatched(), true, "the contact had already left GAS");
 });
 
+test("GAS TOGGLE: controller takeover uses the incoming pedal's own previous position", () => {
+  const { Input, pad, poll, sb, button } = bootPad();
+  const second = { ...structuredClone(pad), index: 1, id: "Second controller" };
+  sb.navigator.getGamepads = () => [pad, second];
+  Input.setHoldMode({ throttle: "toggle" });
+  Input.setPadAxisMap({ steer: 0, throttle: 2, throttleRest: 0, throttleFar: 1 });
+  poll();
+  pad.axes[2] = 1; poll();
+  assert.equal(Input.throttleLevel(), 1, "first pedal latches");
+  second.buttons[7] = { pressed: true, value: 1 }; poll();
+  assert.equal(Input.throttleLevel(), 1, "the other pad's fresh GAS press works");
+  second.buttons[7] = { pressed: false, value: 0 }; poll();
+  button(3, true); poll();
+  assert.equal(Input.consumeOvertake(), true, "first pad takes control again");
+  assert.equal(Input.throttleLevel(), 0, "its held pedal is not a fresh push");
+  second.axes[2] = 1; poll();
+  assert.equal(Input.throttleLevel(), 1, "a fresh pedal push can take over too");
+});
+
 // #11002 G289: a wheel whose throttle is a mapped pedal AXIS (no button) must be
 // able to toggle the latch — the toggle used to listen to button edges only.
 test("GAS TOGGLE: an axis-only throttle toggles the latch on each fresh push past half travel (#11002)", () => {
@@ -1133,4 +1152,21 @@ test("GAS TOGGLE: switching to toggle with the axis pedal already down does not 
   Input.setHoldMode({ throttle: "toggle", lookBack: "toggle" });
   poll();
   assert.equal(Input.throttleLevel(), 0, "a pedal held across the mode switch is not a fresh push");
+});
+
+test("GAS TOGGLE: a mapped pedal first seen down after a missing snapshot must rearm", () => {
+  const { Input, pad, poll, sb } = bootPad();
+  Input.setHoldMode({ throttle: "toggle" });
+  Input.setPadAxisMap({ steer: 0, throttle: 2, throttleRest: 0, throttleFar: 1 });
+  poll();
+  sb.navigator.getGamepads = () => [null];
+  poll();
+  pad.axes[2] = 1;
+  sb.navigator.getGamepads = () => [pad];
+  poll(); poll();
+  assert.equal(Input.throttleLevel(), 0, "recovery is not a fresh push");
+  pad.axes[2] = 0; poll();
+  assert.equal(Input.throttleLevel(), 0, "lifting leaves gas off");
+  pad.axes[2] = 1; poll();
+  assert.equal(Input.throttleLevel(), 1, "a witnessed push still toggles gas");
 });

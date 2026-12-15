@@ -139,7 +139,7 @@ function loadPaceClass() {
   rec.begin();
   const laps = [];
   const pole = 90;
-  return { G, rec, laps, pole, dailyLaps, setDaily: (mode) => { daily = { day: "2026-12-04", class: mode }; },
+  return { ctx, G, rec, laps, pole, dailyLaps, setDaily: (mode) => { daily = { day: "2026-12-04", class: mode }; },
     ghostTime: () => (ghost ? ghost.time : Infinity), dropGhost: () => { ghost = null; } };
 }
 
@@ -244,4 +244,48 @@ test("#11027 G422: a slower lap that earns platinum over a held gold fires the b
   assert.equal(h.rec.classMedal(), "platinum");
   assert.equal(h.rec.finish(90.05, h.laps, 91), true);
   assert.equal(said.length, 2, "the same tier on the next slower lap is not announced again");
+});
+
+test("overlapping Challenge finishes serialize the full read and write and retain their plan", async () => {
+  let tail = Promise.resolve(), row = { best: 90, laps: 1 }, nested = false;
+  const names = [], plans = [];
+  const locks = { request(name, work) {
+    names.push(name);
+    tail = tail.then(work);
+    return tail;
+  } };
+  const [a, b] = [loadPaceClass(), loadPaceClass()];
+  for (const tab of [a, b]) {
+    tab.ctx.navigator = { locks };
+    tab.setDaily("open");
+    tab.rec.begin();
+    tab.G.daily.record = (time, context, plan) => {
+      plans.push(plan);
+      const previous = row;
+      if (!nested) {
+        nested = true;
+        b.rec.finish(80, b.laps, b.pole);
+      }
+      row = { best: Math.min(time, previous.best), laps: previous.laps + 1 };
+    };
+  }
+  const plan = a.G.daily.current();
+  a.rec.finish(86, a.laps, a.pole);
+  a.setDaily("standard");
+  await tail;
+  await tail;
+  assert.deepEqual(row, { best: 80, laps: 3 });
+  assert.equal(plans[0], plan);
+  assert.equal(names.length, 2);
+  assert.equal(names[0], names[1]);
+});
+
+test("a refused Challenge lock falls back once without losing the lap", async () => {
+  const h = loadPaceClass();
+  h.ctx.navigator = { locks: { request: () => Promise.reject(new Error("unavailable")) } };
+  h.setDaily("open");
+  h.rec.begin();
+  h.rec.finish(86, h.laps, h.pole);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.dailyLaps.length, 1);
 });

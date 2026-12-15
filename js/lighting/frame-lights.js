@@ -203,11 +203,11 @@ const _byDistAsc = (a, b) => a.d - b.d;   // hoisted sort comparator (no per-fra
 // which is the whole reason the fade below is anchored to it. Same partial-selection
 // shape as the main heap (max-heap of size CAP, one pass), on plain numbers.
 function capRadius2(buf, count, CAP) {
-  const h = _gHeap; h.length = 0;
+  const h = _gHeap;   // only indices below CAP are read
   for (let i = 0; i < count; i++) {
     const g = buf[i].g;
-    if (h.length < CAP) {
-      let ci = h.length; h.push(g);
+    if (i < CAP) {
+      let ci = i; h[i] = g;
       while (ci > 0) { const pi = (ci - 1) >> 1; if (h[pi] < h[ci]) { const t = h[pi]; h[pi] = h[ci]; h[ci] = t; ci = pi; } else break; }
     } else if (g < h[0]) {
       h[0] = g;
@@ -507,7 +507,8 @@ function _rankSet(S, src, count, CAP, eye, fwd, sr, sg, sb, fl, tNow, out) {
     const buf = S.buf;
     for (let i = 0; i < count; i++) {
       const o = i * 15, dx = src[o] - eye[0], dy = src[o + 1] - eye[1], dz = src[o + 2] - eye[2];
-      let d = dx * dx + dy * dy + dz * dz;
+      const g = dx * dx + dy * dy + dz * dz;
+      let d = g;
       // Behind-camera penalty RAMPED in over ~14° past the camera plane (was a hard
       // sign test ×6.25: the instant a lamp crossed the plane its rank leapt several
       // places in ONE frame, stepping its pool's brightness — and a fast chase-cam
@@ -537,17 +538,17 @@ function _rankSet(S, src, count, CAP, eye, fwd, sr, sg, sb, fl, tNow, out) {
       // g = the TRUE squared distance, kept alongside the biased rank distance d.
       // Ranking wants the bias (that is what buys forward reach); the brightness
       // fade must not have it — see the cullF block after the heap.
-      const g = dx * dx + dy * dy + dz * dz;
       if (e) { e.d = d; e.g = g; e.o = o; } else buf[i] = { d: d, g: g, o: o };
     }
     buf.length = count;
     // Partial selection: keep only the nearest CAP in a max-heap instead of sorting
     // all ~count entries every frame (O(count·log CAP) vs O(count·log count)).
-    heap.length = 0;
+    // Refill both heaps by index. Resetting length to zero discards V8's
+    // backing store on every camera and mirror rebuild. Trim before sorting.
     for (let i = 0; i < count; i++) {
       const e = buf[i];
-      if (heap.length < CAP) {
-        let ci = heap.length; heap.push(e);
+      if (i < CAP) {
+        let ci = i; heap[i] = e;
         while (ci > 0) { const pi = (ci - 1) >> 1; if (heap[pi].d < heap[ci].d) { const t = heap[pi]; heap[pi] = heap[ci]; heap[ci] = t; ci = pi; } else break; }
       } else if (e.d < heap[0].d) {
         heap[0] = e;
@@ -555,8 +556,7 @@ function _rankSet(S, src, count, CAP, eye, fwd, sr, sg, sb, fl, tNow, out) {
         for (;;) { const l = pi * 2 + 1, rr = l + 1; let lg = pi; if (l < CAP && heap[l].d > heap[lg].d) lg = l; if (rr < CAP && heap[rr].d > heap[lg].d) lg = rr; if (lg === pi) break; const t = heap[pi]; heap[pi] = heap[lg]; heap[lg] = t; pi = lg; }
       }
     }
-    // Sort just those 32 ascending so the tail fade eases the farthest of the set.
-    // (Comparator hoisted to module scope — this runs every lit frame.)
+    heap.length = Math.min(count, CAP);
     heap.sort(_byDistAsc);
     // DISTANCE-based tail fade (was rank-quantised in 1/6 steps: a lamp entered the
     // set at an instant 16.7% and its brightness stepped by 16.7% every rank churn —

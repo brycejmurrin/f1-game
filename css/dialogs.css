@@ -765,4 +765,29 @@ body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) {
 :is(#cg-body > details, #cr-funds, .sheet-head > .dh-developer-tools, #pm-throttle-compare, #pm-files-included,
   #pmsettings-inner .pm-group details, #rs-body details) > summary::-webkit-details-marker { display: none; }
 #customize summary.cz-sep::-webkit-details-marker, .adv-more-btn::-webkit-details-marker { display: none; }
+/* HOW TO PLAY on a short landscape sheet (#12238): ONE chrome row. The head-parked CLOSE rule in overlays.css gave
+   the title + CLOSE a row and the section strip a second: two tap-tall rows ate ~38% of an 852x344 sheet. The strip
+   now rides between the title and CLOSE, so the reading pane gets the rest. Compact, non-tall only (portrait and the
+   wide rail are unchanged). The extra #howtoplay outranks overlays.css's (1,4,1) placement in the same layer. */
+#howtoplay #howtoplay-inner[data-density="compact"]:not([data-shape="tall"]):has(> .sheet-foot > :is(button, a):only-child) {
+  grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr);
+}
+#howtoplay #howtoplay-inner[data-density="compact"]:not([data-shape="tall"]) > .sheet-head:has(~ .sheet-foot > :is(button, a):only-child) {
+  grid-column: 1; grid-row: 1; padding-inline-end: calc(var(--gap) * 0.5); flex-wrap: nowrap;
+}
+#howtoplay #howtoplay-inner[data-density="compact"]:not([data-shape="tall"]) > .sheet-head:has(~ .sheet-foot > :is(button, a):only-child) h2 {
+  white-space: nowrap; overflow-wrap: normal;
+}
+#howtoplay #howtoplay-inner[data-density="compact"]:not([data-shape="tall"]) > #htp-contents:has(~ .sheet-foot > :is(button, a):only-child) {
+  /* A hairline of block room keeps a chip's focus ring inside the strip's overflow clip; the end pad shrinks to
+     one --pad because CLOSE, not the sheet edge, now follows the last chip. */
+  grid-column: 2; grid-row: 1; align-self: center;
+  padding-block: calc(var(--gap) * 0.15); padding-inline: 0 var(--pad); scroll-padding-inline-end: var(--pad);
+}
+#howtoplay #howtoplay-inner[data-density="compact"]:not([data-shape="tall"]) > .sheet-body:has(~ .sheet-foot > :is(button, a):only-child) {
+  grid-column: 1 / -1; grid-row: 2;
+}
+#howtoplay #howtoplay-inner[data-density="compact"]:not([data-shape="tall"]) > .sheet-foot:has(> :is(button, a):only-child) {
+  grid-column: 3; grid-row: 1;
+}
 } /* @layer overlays */

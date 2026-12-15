@@ -322,41 +322,52 @@ const GLXChunked = (function () {
 
     function createChunkedMesh(data, cellSize) {
       if (core.ctxGone && core.ctxGone()) return null;
-      const cell = ChunkBins.cellSize(cellSize);
-      let pos = toF32(data.pos), nrm = toF32(data.nrm), col = toF32(data.col);
-      const srcIdx = data.idx, vCount = pos.length / 3, big = ChunkBins.indexWidth(vCount) === 4;
-      const triCount = (srcIdx.length / 3) | 0;
-      if (triCount < 2000) {
-        const m = createMesh(data);
-        if (!m) return null;
-        m.chunks = null;
-        return m;
+      if (data.idx.length >= 6000) {   // 2000 triangles
+        const mesh = uploadChunks(data, cellSize);
+        if (mesh) return mesh;
       }
-      let mat = data.mat && data.mat.length === vCount ? toF32(data.mat) : null;
-      const trk = data.trk && data.trk.length === vCount * 3 ? toF32(data.trk) : null;
-      const hasTrk = trk != null;
-      // Packed layout — js/render/shared/vertex-pack.js. 28 bytes a vertex
-      // (40 on the road, which carries track coords), against 36-52 when every
-      // column was float32: on a street circuit's props this is tens of MB of
-      // VBO, and the same fraction off the per-frame vertex fetch.
-      let interleaved = VertexPack.pack(vCount, pos, nrm, col, mat, trk);
-      // Interleave done: normals/colours/materials are now baked into `interleaved`
-      // and never read again. Drop them (both the toF32 copies and the source refs)
-      // so ~half the source arrays can be GC'd before the bucket index arrays are
-      // built — lowers the transient peak on ~5 M-vert street props. `pos` is still
-      // needed below for triangle centroids/AABBs, so it's nulled after the bins.
-      nrm = col = mat = null;
-      if (data._keepFullGeometry === false) {
-        data.nrm = data.col = data.mat = data.trk = null;
-      }
-      const buckets = ChunkBins.bin(pos, srcIdx, cell);   // centroid cells keyed by ChunkBins.key: the cross-backend chunk identity
-      pos = null;
-      if (!data._keepPositions) { data.pos = null; data.idx = null; }
-      let vao = null, vbo = null, ibo = null;
+      // Worker replay recognizes chunks:null as a plain mesh and skips a
+      // null handle, so retry here after releasing any partial allocation.
+      const plain = createMesh(data);
+      if (plain) plain.chunks = null;
+      return plain;
+    }
+
+    function uploadChunks(data, cellSize) {
+      let vao = null, vbo = null, ibo = null, complete = false;
       try {
+        // Reserve all handles before dropping source channels: a refused
+        // allocation leaves the ribbon available for a plain mesh retry.
         vao = gl.createVertexArray();
-        gl.bindVertexArray(vao);
+        if (!vao) return null;
         vbo = gl.createBuffer();
+        if (!vbo) return null;
+        ibo = gl.createBuffer();
+        if (!ibo) return null;
+        const cell = ChunkBins.cellSize(cellSize);
+        let pos = toF32(data.pos), nrm = toF32(data.nrm), col = toF32(data.col);
+        const srcIdx = data.idx, vCount = pos.length / 3, big = ChunkBins.indexWidth(vCount) === 4;
+        let mat = data.mat && data.mat.length === vCount ? toF32(data.mat) : null;
+        const trk = data.trk && data.trk.length === vCount * 3 ? toF32(data.trk) : null;
+        const hasTrk = trk != null;
+        // Packed layout — js/render/shared/vertex-pack.js. 28 bytes a vertex
+        // (40 on the road, which carries track coords), against 36-52 when every
+        // column was float32: on a street circuit's props this is tens of MB of
+        // VBO, and the same fraction off the per-frame vertex fetch.
+        let interleaved = VertexPack.pack(vCount, pos, nrm, col, mat, trk);
+        // Interleave done: normals/colours/materials are now baked into `interleaved`
+        // and never read again. Drop them (both the toF32 copies and the source refs)
+        // so ~half the source arrays can be GC'd before the bucket index arrays are
+        // built — lowers the transient peak on ~5 M-vert street props. `pos` is still
+        // needed below for triangle centroids/AABBs, so it's nulled after the bins.
+        nrm = col = mat = null;
+        if (data._keepFullGeometry === false) {
+          data.nrm = data.col = data.mat = data.trk = null;
+        }
+        const buckets = ChunkBins.bin(pos, srcIdx, cell);   // centroid cells keyed by ChunkBins.key: the cross-backend chunk identity
+        pos = null;
+        if (!data._keepPositions) { data.pos = null; data.idx = null; }
+        gl.bindVertexArray(vao);
         gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
         gl.bufferData(gl.ARRAY_BUFFER, interleaved, gl.STATIC_DRAW);
         interleaved = null;   // uploaded to the VBO — drop the CPU copy
@@ -403,7 +414,6 @@ const GLXChunked = (function () {
           total += bk.idx.length;
           if (needAlign && (total % 2 !== 0)) total += 3;   // pad after this chunk
         });
-        ibo = gl.createBuffer();
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
         gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, total * BPI, gl.STATIC_DRAW);
         const chunks = [];
@@ -426,15 +436,16 @@ const GLXChunked = (function () {
           }
           chunks.push({ byteOffset: start * BPI, count: off - start, indexType, min: bk.mn, max: bk.mx });
         });
-        return { vao, vbo, ib: ibo, count: total, indexType, chunks, cellSize: cell };
-      } catch (e) {
-        // The track/worker ledger receives only a completed mesh. A later
-        // bucket's typed-array allocation can throw after all GPU handles exist.
-        try { if (ibo) gl.deleteBuffer(ibo); } catch (_) { /* preserve the allocation error */ }
-        try { if (vbo) gl.deleteBuffer(vbo); } catch (_) { /* preserve the allocation error */ }
-        try { if (vao) gl.deleteVertexArray(vao); } catch (_) { /* preserve the allocation error */ }
-        throw e;
+        const mesh = { vao, vbo, ib: ibo, count: total, indexType, chunks, cellSize: cell };
+        complete = true;
+        return mesh;
       } finally {
+        // A bucket conversion can also throw after all handles exist.
+        if (!complete) {
+          try { if (ibo) gl.deleteBuffer(ibo); } catch (_) { /* preserve the allocation error */ }
+          try { if (vbo) gl.deleteBuffer(vbo); } catch (_) { /* preserve the allocation error */ }
+          try { if (vao) gl.deleteVertexArray(vao); } catch (_) { /* preserve the allocation error */ }
+        }
         gl.bindVertexArray(null);
         core.invalidateVAO();   // the direct bind, including a failed upload, invalidates glx.js's cache
       }

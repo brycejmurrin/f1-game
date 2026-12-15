@@ -5,10 +5,15 @@ are only written down. The player-facing phone budget is the record line. The
 number CI is allowed to fail is a hang ceiling, because this container and the
 GitHub runners render with software GL.
 
-The blessed software-GL frame sample (`tests/data/perf-frametime-baseline.json`,
-2026-10-14, Monza night, high preset) is p50 **5783 ms**, max **16366 ms**, six
-frames in 20 s. A gate tighter than that sample cannot pass here. The VM
-allocation census baseline is **188 KB/frame** (`tools/perf/baselines/vm-alloc.json`).
+The Monza night sample in `tests/data/perf-frametime-baseline.json`
+(2026-11-19, high preset, Chromium 153 with llvmpipe) recorded **33 frames**
+in 20 s, with a **533.3 ms** median and a **4716.4 ms** maximum. Check the
+file’s `environments` entries for other runners.
+
+The VM allocation gate uses `objectsKbPerFrame` in
+`tools/perf/baselines/vm-alloc.json` (**9.4 KB/frame**). The census reports
+boxed numbers (60.9 KB/frame) and the overall heap delta (77.8 KB/frame)
+separately.
 
 `performance.memory.usedJSHeapSize` is quantized and can repeat the same value,
 so heap readings go through CDP `Runtime.getHeapUsage` after
@@ -24,7 +29,7 @@ so heap readings go through CDP `Runtime.getHeapUsage` after
 | Menu START RACE vs START PRACTICE stages | `tests/specs/perf-race-entry.spec.js` | Marks must exist. Wall time is soft unless `APEX_PERF_RACE_ENTRY_STRICT=1` (set on every ci.yml lane that runs it, #5334). |
 | Garage paints on entry, no panel tap | `tests/specs/garage-first-frame.spec.js` | Non-black pixels. It does not budget the tap-to-draw time. |
 | Heap slope across many race → menu cycles | `tests/specs/race-cycle-memory.spec.js` | Built-track identity, and a post-warm heap slope. One quit is not its question, and the spec is a long software-GL job. |
-| Bytes per simulated frame | `tests/unit/perf-vm-alloc-budget.test.mjs` | 1.15× the 188 KB baseline. Counts, not milliseconds. |
+| Bytes per simulated frame | `tests/unit/perf-vm-alloc-budget.test.mjs` | 1.15× the object allocation baseline. |
 | Listener / gfx-handle identity across quits | `tests/unit/perf-vm-leak-cycles.test.mjs` | Exact counts in the VM. |
 | Stall watchdog | `tests/unit/loop-health.test.mjs` | `LoopHealth` sheds, then reloads once. Not a frame-time budget. |
 | Real-GPU census | `.github/workflows/gpu-census.yml` | macOS Metal verdict. Not this container. Propose wiring the new spec beside it; this PR does not edit workflows. |
@@ -66,10 +71,13 @@ through software-GL noise, so the single-cycle gate is only the 200 MB ceiling.
 times three windows of `step`, `physState` and `nodeAt` after 80 warm steps.
 The checked-in per-call baseline is `tools/perf/baselines/hot-bench.json`.
 
-The gate is **6×** that baseline (`GENEROUS_RATIO`). A box that is uniformly
-slow passes. The slowest window must also stay within **4×** of the fastest
-(`SPREAD_RATIO`); that is the stall check. `APEX_PERF_HOT_STRICT=1` tightens
-the ceiling to **1.75×**.
+The unit test compares the fastest window’s time per call with the baseline
+and checks the ratio of slowest to fastest window. It calibrates CPU load
+before and after the benchmark and uses the slower calibration to scale both
+limits. The time limit starts at **6×** baseline and caps at **30×**.
+The spread limit starts at **4×** and caps at **12×**.
+`APEX_PERF_HOT_STRICT=1` fixes the time limit at **1.75×** baseline.
+The spread check still scales with load.
 
 Every window is at least `MIN_WINDOW_MS` (20 ms at the baseline ms/call), so
 `physState` runs 2800 calls a window and `nodeAt` 20000 (2026-11-11, #2394).
@@ -88,9 +96,8 @@ Three idle runs on this container (2026-10-29), median ms/call:
 | `physState` (200; now 2800) | 0.011 | 0.011 | 0.011 | 0.011 | 1.02–1.21 |
 | `nodeAt` (2000; now 20000) | 0.002 | 0.002 | 0.002 | 0.002 | 1.16–1.38 |
 
-`nodeAt` is sub-microsecond per call after warmup, so its ceiling only catches
-a stall. Rewrite the baseline only when the hot path changed on purpose, and
-say why:
+The recorded `nodeAt` baseline is 2 µs per call. Rewrite the baseline only
+when the hot path changed on purpose and document why.
 
 ```sh
 node tools/perf/hot-bench.mjs --update

@@ -1265,16 +1265,15 @@ function chooseObjective(i) {
 }
 
 function prizeFor(pos) {
-  // A position off the bottom of the table pays nothing; it must not pay
-  // `undefined`. `pos` is `order.indexOf(player) + 1`, so a player missing from
-  // the order is 0 — and 0 <= PRIZE.length took the branch below into
-  // PRIZE[-1], which is undefined, which makes `career.money += prize + …` NaN
-  // for the rest of that save (Math.max(0, NaN) is NaN, so the clamp beneath it
-  // does not rescue the number either). Defensive: no caller reaches it today.
+  // pos 0 (player not in the order) must pay 0, not PRIZE[-1]: undefined made money NaN.
   if (pos < 1) return 0;
   if (pos <= PRIZE.length) return PRIZE[pos - 1];
   return pos <= 15 ? PRIZE_MID : PRIZE_TAIL;
 }
+
+// #12245: a shortened race's prize scales by the paid table's share of the points.
+const ptSum = (t) => (Array.isArray(t) ? t.reduce((a, p) => a + (+p || 0), 0) : 0);
+function prizeScale(t) { const f = ptSum(Teams.POINTS); return f > 0 ? clamp(ptSum(t) / f, 0, 1) : 1; }
 
 // Pure: 1.0 is a faultless race, 0 the floor. Reads only fields game.js sets on
 // the player car (cuts/penalty from track limits, hits/hitSev from collideFx,
@@ -1307,7 +1306,8 @@ function settleRound(order, player, table = Teams.POINTS) {   // table: a shorte
   // Prize and points need a classified, non-DSQ car: scored() is that gate.
   const paid = scored;
   const pts = paid(player) ? (table[pos - 1] || 0) : 0;
-  const prize = paid(player) ? prizeFor(pos) : 0;
+  const prizeK = prizeScale(table);
+  const prize = paid(player) ? Math.round(prizeFor(pos) * prizeK) : 0;
   // AN OWNER IS NOT ON THE PAYROLL. The guide (career-ui "how the money works")
   // and docs/CAREER.md: a driver is paid a salary, an owner by sponsors. MY TEAM
   // still paid the start() deal's salary + points bonus every round, under a
@@ -1329,7 +1329,7 @@ function settleRound(order, player, table = Teams.POINTS) {   // table: a shorte
   });
   // ...and owns BOTH cars, so both earn prize money ("two cars in the points is
   // two payments"): the hired team-mate's finish was paid to nobody.
-  const matePrize = owner && mate && paid(mate) ? prizeFor(matePos) : 0;
+  const matePrize = owner && mate && paid(mate) ? Math.round(prizeFor(matePos) * prizeK) : 0;
 
   // MY TEAM's wage bill comes off the balance, never off the fitted cap, so
   // hiring well costs upgrades rather than legality. Wages can exceed a round's

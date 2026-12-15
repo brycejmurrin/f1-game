@@ -2006,3 +2006,66 @@ test("a season rolled with an expired deal draws its offers for the NEW year", (
   assert.ok(checked >= 5, `only ${checked} seeds drew offers`);
   assert.ok(apart >= 1, "no seed had a goal type that differs between the two years: the check proved nothing");
 });
+
+// #12245 (#7148 decision A): in a SHORTENED race prize money follows points. settleRound takes the table
+// SeasonCal.payTable paid; the player's and the MY TEAM mate's prize scale by that table's share of the full
+// Teams.POINTS total. Before, a classified car in a race capped under 2 laps scored 0 points yet banked the full prize.
+function settleTable(table, flavour = "myteam") {
+  const Career = load();
+  const teamId = flavour === "myteam" ? "custom" : "haas";
+  Career.start(flavour === "myteam" ? { flavour, teamId, seed: 7 } : { flavour, teamId, seat: 1, seed: 7 });
+  Career.engage(true);
+  Career.data().season.round = 1;
+  const mk = (id) => ({ team: { id }, retired: false, cuts: 0, penalty: 0, gridPos: 5 });
+  const player = mk(teamId);
+  const order = [mk("haas"), mk("haas"), player, mk("haas"), mk("custom")];
+  for (let i = 0; i < 15; i++) order.push(mk("haas"));
+  return { Career, res: table === undefined ? Career.settleRound(order, player) : Career.settleRound(order, player, table) };
+}
+const FULL_PTS = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1];
+
+test("#12245: the full points table pays prizeFor(pos) unchanged, player and MY TEAM mate", () => {
+  for (const table of [undefined, FULL_PTS.slice()]) {
+    const { Career, res } = settleTable(table);
+    assert.equal(res.pts, 15);
+    assert.equal(res.prize, Career.prizeFor(3));
+    assert.equal(res.matePos, 5);
+    assert.equal(res.matePrize, Career.prizeFor(5));
+  }
+});
+
+test("#12245: an empty table (a race under 2 laps) pays no prize, player and MY TEAM mate", () => {
+  const { res } = settleTable([]);
+  assert.equal(res.pts, 0);
+  assert.equal(res.prize, 0, "no points, no prize");
+  assert.equal(res.matePrize, 0, "nor for the second car");
+});
+
+test("#12245: a half-points table pays half the prize, player and MY TEAM mate", () => {
+  const { Career, res } = settleTable(FULL_PTS.map((p) => p / 2));
+  assert.equal(res.pts, 7.5);
+  assert.equal(res.prize, Math.round(Career.prizeFor(3) / 2));
+  assert.equal(res.matePrize, Math.round(Career.prizeFor(5) / 2));
+});
+
+test("#12245: a DRIVER career's prize scales the same way", () => {
+  assert.equal(settleTable([], "driver").res.prize, 0);
+  const { Career, res } = settleTable(FULL_PTS.map((p) => p / 2), "driver");
+  assert.equal(res.prize, Math.round(Career.prizeFor(3) / 2));
+});
+
+test("#12245: the real SeasonCal.payTable columns pay a prize that grows with the laps run", () => {
+  const { SeasonCal } = load(4, true);
+  let last = -1;
+  for (const laps of [1, 2, 4, 7, 10, 12]) {
+    const { Career, res } = settleTable(SeasonCal.payTable(FULL_PTS, "race", { laps, of: 12 }));
+    if (laps < 2) assert.equal(res.prize, 0, "under 2 laps: nothing");
+    else if (laps >= 9) assert.equal(res.prize, Career.prizeFor(3), `${laps}/12 laps: full`);
+    else {   // the FIA short-race columns sum 16 / 52 / 79 of the full 101 points
+      const sum = { 2: 16, 4: 52, 7: 79 }[laps];
+      assert.equal(res.prize, Math.round(Career.prizeFor(3) * sum / 101), `${laps}/12 laps: the column's share`);
+    }
+    assert.ok(res.prize >= last, "the prize never falls as more of the race is run");
+    last = res.prize;
+  }
+});

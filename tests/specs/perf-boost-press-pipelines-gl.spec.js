@@ -33,7 +33,9 @@ test.use({ viewport: { width: 844, height: 390 }, hasTouch: true });
 
 test("TLX WebGL2: BOOST presses 2..N re-mint no BOOST pipelines and add no background ones", async ({ page }, testInfo) => {
   test.setTimeout(900000);
-  const { hook, presses, render, warmMs } = await measureBoostPresses(page, { forceGL: true, bootMs: BOOT_MS * 2, swRaceShed: true,
+  // budgetMs: every census wait is cut to 840 s from here and fails by step name (a stalled tick in 60 s), so a stuck
+  // leg reports WHICH wait stalled instead of the bare 900 s test timeout the quarantine row matched (#12195).
+  const { hook, presses, render, warmMs } = await measureBoostPresses(page, { forceGL: true, bootMs: BOOT_MS * 2, swRaceShed: true, budgetMs: 840000,
     presses: LLVPIPE_PRESSES, deployFrames: LLVPIPE_DEPLOY_FRAMES, spacing: LLVPIPE_SPACING,
     gas: (on) => (on ? page.keyboard.down("ArrowUp") : page.keyboard.up("ArrowUp")) });
   expect(hook, "three's backend must be reachable to count pipelines").toMatch(/^ok /);

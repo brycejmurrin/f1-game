@@ -37,7 +37,7 @@
       Fn, If, Loop, Break, Continue, uniform, uniformArray, texture,
       float, int, vec2, vec3, vec4,
       screenUV, screenCoordinate,
-      fract, floor, mod, dot, cross, mix, smoothstep, clamp, pow, exp, exp2,
+      fract, floor, dot, cross, mix, smoothstep, clamp, pow, exp, exp2,
       log2, sqrt, abs, max, min, normalize, length, reflect, select, sin, cos,
       dFdx, dFdy,
     } = TSL;

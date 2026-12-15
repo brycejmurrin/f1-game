@@ -194,6 +194,22 @@ test("confirmed restore saves a replacement checkpoint and the selected progress
   assert.equal(h.store.get("career.driver.0").season.round, 1);
   assert.ok((await p.list("driver", 0)).items.some((x) => x.summary.round === 5 && x.reason === "before-restore")); await h.store.mirrorFlush();
 });
+test("restore refuses to replace setup sheets that the undo point cannot keep", async () => {
+  const h = boot(); await h.store.mirror.ready; const p = points(h);
+  const slot = "career.driver.0", sheet = "careerSetup.driver.0.haas", extra = "careerSetup.driver.0.ferrari";
+  h.store.write(sheet, { wingF: 2 });
+  const { id } = await p.capture("driver", 0, save(1), { reason: "round" });
+  h.store.write(slot, save(5));
+  h.store.write(sheet, { wingF: 9 });
+  h.store.write(extra, { pad: "x".repeat(5000) });
+  const before = new Map(h.disk);
+  const result = await p.restore(await p.preview("driver", 0, id));
+  assert.equal(result.reason, "invalid-or-too-large");
+  assert.equal(result.ok, false);
+  assert.deepEqual(h.disk, before);
+  assert.equal((await p.list("driver", 0)).items.length, 1);
+  await h.store.mirrorFlush();
+});
 test("restore reports a durable career separately from a quota-refused setup sheet", async () => {
   const h = boot(); await h.store.mirror.ready; const p = points(h);
   const sheet = "careerSetup.driver.0.haas";
@@ -330,6 +346,62 @@ test("storage-health UI does no measurements or prompts until opened, and remain
   assert.equal(estimates, 1); assert.equal(prompts, 0);
   fold.open = false; dom.dispatch(fold, { type: "toggle" }); await tick();
   assert.equal(estimates, 1);
+});
+test("restore history keeps its keyboard trigger focusable and announces empty or failed reads", async () => {
+  const h = boot(); await h.store.mirror.ready;
+  const dom = makeDom(); h.c.document = dom.document;
+  vm.runInContext(src("js/ui/save-health.js") + ";globalThis.Health=SaveHealth", h.c, { filename: absSrc("js/ui/save-health.js") });
+  let finish, reads = 0;
+  const api = { list() { reads++; return new Promise(resolve => { finish = resolve; }); } };
+  const health = h.c.Health.mount(dom.byId("health-history"), { store: h.store, restorePoints: api });
+  const [, slot, show, list, feedback] = health.root.children[1].children.at(-1).children;
+  assert.equal(feedback?.getAttribute("aria-live"), "polite", "region exists before requesting history");
+  slot.value = "driver.0";
+  show.focus();
+  const pending = show.onclick();
+  assert.ok(!show.disabled, "native disabled drops keyboard focus");
+  assert.equal(show.getAttribute("aria-disabled"), "true");
+  await show.onclick();
+  assert.equal(reads, 1);
+  finish({ ok: true, items: [] }); await pending;
+  assert.notEqual(show.getAttribute("aria-disabled"), "true");
+  assert.equal(feedback.getAttribute("aria-live"), "polite");
+  assert.equal(feedback.children[0].textContent, "No restore points for this slot yet.");
+  const retry = show.onclick();
+  slot.focus();
+  finish({ ok: false }); await retry;
+  assert.equal(feedback.children[0].textContent, "Restore history could not be read.");
+  assert.equal(dom.document.activeElement, slot, "completion must not steal focus back");
+  const stale = show.onclick();
+  slot.value = "driver.1";
+  slot.onchange();
+  finish({ ok: true, items: [] }); await stale;
+  assert.equal(feedback.children.length, 0);
+  assert.equal(list.getAttribute("aria-live"), null);
+  assert.equal(feedback.getAttribute("aria-live"), "polite");
+});
+test("changing restore slots permits a new read while the previous slot is pending", async () => {
+  const h = boot(); await h.store.mirror.ready;
+  const dom = makeDom(); h.c.document = dom.document;
+  vm.runInContext(src("js/ui/save-health.js") + ";globalThis.Health=SaveHealth", h.c, { filename: absSrc("js/ui/save-health.js") });
+  const reads = [];
+  const api = { list(f, i) { return new Promise((resolve, reject) => reads.push({ f, i, resolve, reject })); } };
+  const health = h.c.Health.mount(dom.byId("health-slots"), { store: h.store, restorePoints: api });
+  const [, slot, show, , feedback] = health.root.children[1].children.at(-1).children;
+  slot.value = "driver.0";
+  const first = show.onclick();
+  slot.value = "myteam.2";
+  slot.onchange();
+  const second = show.onclick();
+  assert.deepEqual(reads.map(r => [r.f, r.i]), [["driver", 0], ["myteam", 2]]);
+  reads[0].resolve({ ok: true, items: [] }); await first;
+  assert.equal(feedback.children.length, 0);
+  assert.equal(show.getAttribute("aria-disabled"), "true");
+  await show.onclick();
+  assert.equal(reads.length, 2);
+  reads[1].reject(new Error("unavailable")); await second;
+  assert.equal(show.getAttribute("aria-disabled"), null);
+  assert.equal(feedback.children[0].textContent, "Restore history could not be read.");
 });
 test("cancelling a career restore keeps both rows and returns focus without applying a save", async () => {
   const h = boot(); await h.store.mirror.ready;
@@ -686,11 +758,58 @@ test("a non-owning tab cannot restore, mirror, retry, import or checkpoint caree
   assert.equal(JSON.parse(row.v).season.round, 9, "quota-refused owner's durable mirror is preserved");
 });
 
-test("SAVE RETRY heals unrelated settings in a read-only career tab and still retries the owning career", async () => {
+function installSaveRetry(h) {
   const source = src("js/ui/select-screen.js");
   const begin = source.indexOf("const retrySave = () => {");
   const end = source.indexOf("let recoveryExporting", begin);
   assert.ok(begin >= 0 && end > begin);
+  vm.runInContext(source.slice(begin, end) + ";globalThis.retrySaveAction=retrySave", h.c, { filename: absSrc("js/ui/select-screen.js") });
+}
+
+test("SAVE RETRY rebases a refused ghost before a queued storage event", async () => {
+  const key = "apex26.ghost.v1";
+  for (const navigator of [{}, { locks: { request: (_n, _o, cb) => Promise.resolve().then(() => cb(null)) } }]) {
+    const h = boot({ navigator });
+    await h.store.mirror.ready;
+    const notices = [], warnings = [], idle = [];
+    h.c.requestIdleCallback = fn => idle.push(fn);
+    h.c.G = { announce: message => notices.push(message) };
+    h.c.hideSaveWarning = () => {};
+    h.c.showSaveWarning = reason => warnings.push(reason);
+    vm.runInContext(src("js/car/ghost.js"), h.c, { filename: absSrc("js/car/ghost.js") });
+    const ghost = vm.runInContext("Ghost", h.c);
+    installSaveRetry(h);
+    ghost.setTrack("monza", "dry");
+    ghost.startLap();
+    for (let i = 0; i < 100; i++) ghost.record(i, i * 50, 0);
+    assert.equal(ghost.finishLap(100), true);
+    h.block(true);
+    ghost.flush();
+    assert.equal(h.store.writeFailed(), "QuotaExceededError");
+    h.c.retrySaveAction();
+    assert.deepEqual(warnings, ["QuotaExceededError"]);
+    assert.deepEqual(notices, []);
+
+    // A second tab persists two laps while the storage notification is queued.
+    const fast = { ...ghost.snapshot(), time: 99 };
+    const foreign = { "v2:monza:dry": fast, spa: { ...fast, time: 105 } };
+    h.disk.set(key, JSON.stringify(foreign));
+    h.block(false);
+    h.c.retrySaveAction();
+    assert.deepEqual(notices, ["SAVE RESTORED"]);
+    assert.equal(h.store.writeFailed(), null);
+    const saved = JSON.parse(h.disk.get(key));
+    assert.equal(saved["v2:monza:dry"].time, 99);
+    assert.deepEqual(saved.spa, JSON.parse(JSON.stringify(foreign.spa)));
+    h.store.onForeignWrite({ key, storageArea: h.storage });
+    for (const fn of idle) fn({ timeRemaining: () => 40 });
+    ghost.flush();
+    assert.equal(ghost.bestTime(), 99);
+    assert.deepEqual(JSON.parse(h.disk.get(key)), saved);
+  }
+});
+
+test("SAVE RETRY heals unrelated settings in a read-only career tab and still retries the owning career", async () => {
   for (const owns of [false, true]) {
     const h = boot({ navigator: { locks: { request: (_n, _o, cb) => Promise.resolve().then(() => cb(owns ? {} : null)) } } });
     await h.store.mirror.ready;
@@ -704,7 +823,7 @@ test("SAVE RETRY heals unrelated settings in a read-only career tab and still re
     h.c.G = { season: null, announce: message => notices.push(message) };
     h.c.hideSaveWarning = () => { hidden++; };
     h.c.showSaveWarning = reason => warnings.push(reason);
-    vm.runInContext(source.slice(begin, end) + ";globalThis.retrySaveAction=retrySave", h.c, { filename: absSrc("js/ui/select-screen.js") });
+    installSaveRetry(h);
     h.block(true); h.store.write("volume", 0.25);
     if (owns) h.c.Career.save();
     h.block(false); h.c.retrySaveAction();

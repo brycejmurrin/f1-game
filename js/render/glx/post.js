@@ -397,7 +397,7 @@ const GLXPost = (function () {
       // A present-size change (UPSCALE toggle) leaves the scene size intact.
       // Preserve its textures/MSAA storage; only the AA intermediate changes.
       if (sceneTex && width === targetW && height === targetH) {
-        syncSpatialTarget(width, height); return;
+        syncSpatialTarget(); return;
       }
       // #3311: on the mobile cover path, a size that still fits the square
       // (equal-pixel orientation swap, or a scale step inside max(w,h)²) is a
@@ -416,7 +416,7 @@ const GLXPost = (function () {
           bw = Math.max(1, bw >> 1); bh = Math.max(1, bh >> 1);
         }
         setCoverScale(width, height);
-        syncSpatialTarget(width, height);
+        syncSpatialTarget();
         return;
       }
       // A failed target falls back for this size. Retry the linked chain and its selected MSAA on reallocation.
@@ -608,20 +608,18 @@ const GLXPost = (function () {
       allocW = aw; allocH = ah;
       coverMode = !!cover;
       setCoverScale(width, height);
-      syncSpatialTarget(width, height);
+      syncSpatialTarget();
     }
 
-    function syncSpatialTarget(width, height) {
+    function syncSpatialTarget() {
       // SGSR intermediate (render res): FXAA writes here when upscaling so the
       // present-size pass samples the AA'd LDR. Without FXAA, SGSR samples
       // ldrTex directly — no aa target. Freed when the flag is off / scale≈1.
       const wantUp = !!(sgsrProg && fxaaProg && core.wantSpatialUpscale && core.wantSpatialUpscale());
       if (wantUp) {
-        // Cover path: aa stays at alloc size (logical aaW/H move). Exact path:
-        // same logical size → no-op. One class-C reset (glx-output-target count).
-        if (aaTex && ((coverMode && allocW >= width && allocH >= height) ||
-            (aaW === width && aaH === height))) {
-          aaW = width; aaH = height;
+        // SGSR samples using the scene allocation. Reuse the FXAA source on
+        // rotation or scale changes inside a cover, but replace it when the cover grows.
+        if (aaTex && aaW === allocW && aaH === allocH) {
           gl.bindFramebuffer(gl.FRAMEBUFFER, null); /* glx-default-fb: reset only */ return;
         }
         if (!aaFBO) aaFBO = gl.createFramebuffer();
@@ -629,16 +627,14 @@ const GLXPost = (function () {
         if (aaTex) gl.deleteTexture(aaTex);
         aaTex = gl.createTexture();
         gl.bindTexture(gl.TEXTURE_2D, aaTex);
-        const aaAW = coverMode ? (allocW || width) : width;
-        const aaAH = coverMode ? (allocH || height) : height;
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, aaAW, aaAH, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, allocW, allocH, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
         gl.bindFramebuffer(gl.FRAMEBUFFER, aaFBO);
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, aaTex, 0);
-        aaW = width; aaH = height;
+        aaW = allocW; aaH = allocH;
       } else if (aaFBO || aaTex) {
         if (aaFBO) gl.bindFramebuffer(gl.FRAMEBUFFER, aaFBO);
         if (aaTex) gl.deleteTexture(aaTex);

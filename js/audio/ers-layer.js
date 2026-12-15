@@ -74,10 +74,9 @@ var ErsLayer = (function () {
     return 0.003 * socK(energy) * tune;
   }
 
-  function aim(param, target, t, tau, rel) {
-    GameAudioSignal.aim(param, target, t, tau, rel
-      ? { key: "_ersAim", rel: rel }
-      : { key: "_ersAim", abs: 1e-4 });
+  const pitchAim = { key: "_ersAim", rel: 1e-4 }, gainAim = { key: "_ersAim", abs: 1e-4 };
+  function aim(param, target, t, tau, opts = gainAim) {
+    GameAudioSignal.aim(param, target, t, tau, opts);
   }
   // Ten mute-ramp time constants retain the audible tail. Oscillators keep
   // running; the first live update aims their current pitch before the gain.
@@ -227,12 +226,12 @@ var ErsLayer = (function () {
     if ((!on || s.boostTune === 0) && wasBoost) silenceGraph(t);
     wasBoost = boostActive;
     const sGain = sustainGain(boostActive, energy, s);
-    if (moving(deployG, on, t, 0.10) && deployOsc) aim(deployOsc.frequency, deployHz(deploy, energy), t, 0.06, 1e-4);
+    if (moving(deployG, on, t, 0.10) && deployOsc) aim(deployOsc.frequency, deployHz(deploy, energy), t, 0.06, pitchAim);
     if (moving(harvestG, on && hGain > 0, t, 0.08)) {   // audible, not just switched on (#5052)
-      if (harvestOsc) aim(harvestOsc.frequency, harvestHz(brake), t, 0.08, 1e-4);
-      if (harvestBp) aim(harvestBp.frequency, harvestHz(brake), t, 0.08, 1e-4);
+      if (harvestOsc) aim(harvestOsc.frequency, harvestHz(brake), t, 0.08, pitchAim);
+      if (harvestBp) aim(harvestBp.frequency, harvestHz(brake), t, 0.08, pitchAim);
     }
-    if (moving(sustainG, on, t, 0.07) && sustainOsc) aim(sustainOsc.frequency, SUSTAIN_HZ, t, 0.10, 1e-4);
+    if (moving(sustainG, on, t, 0.07) && sustainOsc) aim(sustainOsc.frequency, SUSTAIN_HZ, t, 0.10, pitchAim);
     aim(deployG.gain, dGain, t, deploy > 0 ? 0.05 : 0.10);
     aim(harvestG.gain, hGain, t, 0.08);
     aim(sustainG.gain, sGain, t, 0.07);

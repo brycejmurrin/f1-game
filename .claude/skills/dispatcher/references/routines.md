@@ -20,10 +20,19 @@ instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds 
 - Launch, archive and notifications
 - Cross-host requests
 
+**Reads run in the background** (Bryce, 2026-12-14 21:26Z: "the orchestrator is blocked too much by commands"): the
+cycle's GitHub reads (the bus refresh of step 3, the deploy tip of step 4, pr-board, land-stall, the land gates,
+config-carry, needs-sync, deploy, status-board) go as ONE
+Bash `run_in_background` call, `node tools/ci/orch-cycle.mjs --sessions <each saved page>` (`--only a,b` for a
+subset, `--list` for the steps); act on its completion notice, whose summary keeps only the lines a step below acts
+on (full output: `artifacts/logs/orch-cycle/<step>.log`). Only the acts (acks, messages, labels) run in the foreground.
+A slow step outside orch-cycle, marked **(bg)** below, is its own `run_in_background` call logging to
+`artifacts/logs/orch-<step>.log`; act on its completion notice, never sleep or poll for it (AGENTS.md rules 4, 13).
+
 ## Both cycles start
 
 1. Define the session's scope. In a fresh container run `node tools/ci/orch-restore.mjs --sessions
-   <each saved list_sessions {mine:true} page>`. Board #1780 records fleet state and message routing.
+   <each saved list_sessions {mine:true} page>` **(bg)**. Board #1780 records fleet state and message routing.
 2. Drain notifications through §Launch, archive and notifications, never a bare `ReadNotifications`. Before
    dispatch or shared writes, re-read the affected issue claim, PR lease, queue reservation or exact run/head. If it
    overlaps another live assignment, coordinate that item and keep independent work moving.
@@ -55,7 +64,8 @@ instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds 
    enabled:false` each `disable trig_…` line, one logged line per act. Bryce, 2026-12-08 18:10Z: a disabled ONE-SHOT
    reminder whose session is gone (`ended_reason: auto_disabled_session_gone`, no `persistent_session_id`) is
    deleted (`delete_trigger`, logged); a recurring routine or anything bound to a session is only disabled.
-1. Steps 1–5 above.
+1. Steps 1–5 above. Start `child-health.mjs` (step 2) **(bg)** as soon as step 0's `list_triggers` page and the
+   sessions pages are saved.
 2. **Children, Sentinel and Shepherd.** `node tools/ci/child-health.mjs --sessions <page> --blocks <#1780 comments>
    --watching <the sentinel's list from the playbook> --triggers <the step 0 list_triggers page> [--results <id>=<file> …]`
    (a failed child's `list_events kinds:["result"]` page per `--results`); act on every PARK / RELAUNCH / WAITING row
@@ -63,16 +73,16 @@ instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds 
    `→` says (a NONE is a session launch, never the `-pass` agent) (skill fleet [sentinel.md](../../fleet/references/sentinel.md), [shepherd.md](../../fleet/references/shepherd.md)). Read each live worker; archive a
    shipped one as LIGHT step 3 says (through §Launch, archive and notifications), nudge one whose blocker cleared,
    relaunch one at its cap.
-3. ONE subagent surveys open PRs (CI, gate, conflicts, `owner:`) and live sessions into `artifacts/tmp/orch/`; act
+3. ONE subagent (`run_in_background`) surveys open PRs (CI, gate, conflicts, `owner:`) and live sessions into `artifacts/tmp/orch/`; act
    reversibly and log it: a `CONTINUE PR` per ownerless red or conflict, nudge idle owners, `rerun_failed_jobs` only
    for infra or a designed cancel ([ci-run-acts.md](ci-run-acts.md)), diff read before `config-ok` (after the PR's
    final sync: a sync can void it); `needs-decision` items: decide them under the standing grant (orchestrator-brief
    §Decisions); what stays Bryce's always reaches him (orchestrator-brief §Durable state, Asking Bryce: AskUserQuestion,
    or one PushNotification + the Needs comment when he is away; D-076). Each new GitHub-only ask from a Codex, Cursor or
    Grok worker (`needs-decision`, `needs-orchestrator`) is relayed the same way this cycle. Batch his PROTECTED
-   taps from `node tools/ci/pr-board.mjs --taps` into one message per wave.
+   taps from `node tools/ci/pr-board.mjs --taps` **(bg)** into one message per wave.
 4. A staging issue whose rows are all handed off is closed with its row ledger (D-059); no new hunt, survey or plan
-   session while 30+ `batch` issues are open; queue health: `node tools/ci/queue-depth.mjs`; one Claude Link window per
+   session while 30+ `batch` issues are open; queue health: `node tools/ci/queue-depth.mjs`; launch candidates: `node tools/ci/ready-sweep.mjs` **(bg)**; one Claude Link window per
    wave; launch per orchestrator-brief §Launch precedence, every launch through §Launch, archive and notifications;
    update the task list. Log each launch with
    `node tools/ci/board-log.mjs --launch <n> --model <m> --session <id> [--why "<text>"]`, the only Board append
@@ -87,6 +97,9 @@ instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds 
 2. `node tools/ci/land-stall.mjs`: one line per `LAND-STALL` / `TRAIN-IDLE` / `LAND-QUEUE` / `STALE-GATE` onto the
    status page (#7837 F3); it is the stall authority. `STALE-GATE #n` (gate parked behind a train, none open for
    45 min) is never a re-flip: ONE land.yml `stale=true` dispatch for all such lines, logged. A car of an open train gets no line and is never re-flipped.
+   A land PR's gate state is the orch-cycle `gates` block (`pr-board --json`: one `GATE #n <state age @tip>` line
+   per `land` PR with its STALE / REFUSED / ARM-RACE flags), never a per-PR `merge-gate --pr` (60–163 s each; three
+   such reads died at exit 143 in one cycle, retro #11889 R14).
    `TRAIN-IDLE … → screen in flight: run <id>`: wait; never dispatch (each dispatch queues another ~12 min serial
    screen in `land-train-screen` and another `merge train` job in `land-train`). `→ no screen`: ONE land.yml
    `stale=true` dispatch, logged (shared with any STALE-GATE dispatch). Pending `Land stale sweep` runs stacked
