@@ -855,6 +855,6 @@ const TitleLayout = (function () {
     else build();
   }
 
-  return Object.freeze({ KEY, DEFAULT, LIM, LAYOUTS, SIDES, SHAPES, normalize, isDefault, vars, shape, all, current, apply,
-    fit, set, commit, reset, resetShape, copyTo, build, enter, exit, screenShipped, get editing() { return ed.on; } });
+  return Object.freeze({ DEFAULT, LIM, LAYOUTS, SIDES, SHAPES, normalize, isDefault, vars, shape, all, current, apply,
+    fit, set, commit, reset, resetShape, build, enter, screenShipped, get editing() { return ed.on; } });
 })();
