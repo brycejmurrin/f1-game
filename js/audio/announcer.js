@@ -391,8 +391,14 @@ var Announcer = (function () {
         // A terminal callback belongs to this line, even after next() hands
         // the synth another one. Late/duplicate events must not advance or
         // cancel its successor in the same read.
-        let settled = false;
-        u.onend = () => { if (gen === generation && !settled) { settled = true; next(); } };
+        let settled = false, captioned = false;
+        // A synchronous end can advance to another line before speak() returns.
+        const caption = (heard) => {
+          if (captioned || typeof Captions === "undefined" || !Captions.onAnnouncerLine) return;
+          captioned = true;
+          Captions.onAnnouncerLine(u.text, heard);
+        };
+        u.onend = () => { if (gen === generation && !settled) { settled = true; caption(true); next(); } };
         // A cancel from OUTSIDE (RadioVoice's hide handler shares the one
         // speechSynthesis) arrives as an interrupted/canceled error and does
         // not bump `generation` — advancing on it read the NEXT line into a
@@ -409,8 +415,12 @@ var Announcer = (function () {
           next();
         };
         speaking = u;
-        if (typeof Captions !== "undefined" && Captions.onAnnouncerLine) Captions.onAnnouncerLine(parts[i - 1], true);
-        try { synth.speak(u); } catch (e) { Log.info("audio", "Announcer speak failed"); speaking = null; return false; }
+        try { synth.speak(u); } catch (e) {
+          Log.info("audio", "Announcer speak failed");
+          if (!settled && gen === generation) { settled = true; speaking = null; captionDone(); caption(false); }
+          return false;
+        }
+        if (!settled && gen === generation) caption(true);
         // Bugzilla 1522074, the same one radio-voice.js documents: a speak()
         // straight after a cancel() is silently dropped, and resume() is the fix.
         try { synth.resume(); } catch (e) { /* nothing was paused */ }
