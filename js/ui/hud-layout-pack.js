@@ -192,7 +192,7 @@ const HudLayoutPack = (function () {
     if (!doc || typeof window === "undefined" || !vp()[0]) return;
     packPhone(...vp());
   }
-  let _packFollow = 0;
+  let _packFollow = 0, _packT = 0;
   function schedulePackFollowUp() {
     if (_packFollow) return;
     _packFollow = 1;
@@ -200,7 +200,11 @@ const HudLayoutPack = (function () {
       _packFollow = 0;
       packNow();
       // One more pack a beat later: the 10 Hz tick may unhide a readout the observer missed.
-      if (typeof setTimeout === "function") setTimeout(packNow, 120);
+      // Bursts more than a frame apart share that beat, so only one trailing pack stays queued (#11844).
+      if (typeof setTimeout === "function") {
+        if (_packT && typeof clearTimeout === "function") clearTimeout(_packT);
+        _packT = setTimeout(() => { _packT = 0; packNow(); }, 120);
+      }
     };
     if (typeof requestAnimationFrame === "function") {
       requestAnimationFrame(() => requestAnimationFrame(run));
