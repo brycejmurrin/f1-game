@@ -501,7 +501,7 @@
       uf1(U.skyRimGlow, k("skyRimGlow"));
       uf1(U.ambContactDark, k("ambContactDark"));
       uf1(U.lampWallSpill, k("lampWallSpill"));
-      U.envStr.value = 0;   // M9: overwritten by lit.setEnvStr() in tlx.js begin() from the probe-ready state
+      U.envStr.value = 0; if (U.envWorld) U.envWorld.value = 0;   // M9: begin() setEnvStr overwrites both; a probe face never does, so a stale envWorld samples the black dummy
     }
     function updateView(frame, mirror) {
       const T = (frame && frame.tune) || null;

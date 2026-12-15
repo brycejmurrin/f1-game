@@ -316,6 +316,9 @@ test("envAll needs a live cube: without one it compiles out, and setEnvStr's liv
   on.lit.setEnvStr(0.3, false);
   assert.equal(on.lit.uniforms.envWorld.value, 0);
   assert.equal(on.lit.uniforms.envStr.value, 0.3);
+  on.lit.setEnvStr(0.3, true);
+  on.lit.updateFrame({ wetness: 0 });
+  assert.equal(on.lit.uniforms.envWorld.value, 0);
 });
 
 // tlx.js create() cannot boot in node, so its two decisions run here as they are written there: the litDetail block

@@ -57,10 +57,25 @@ const TLXXr = (function () {
             }
           } catch (_) { /* best-effort */ }
           try {
+            let ratio, w = 0, h = 0;
+            try { if (typeof renderer.getPixelRatio === "function") ratio = renderer.getPixelRatio(); } catch (_) { /* */ }
+            try {
+              if (typeof renderer.getSize === "function") {
+                const box = { set(x, y) { this.w = x; this.h = y; return this; }, w: 0, h: 0 };
+                const out = renderer.getSize(box);
+                w = box.w || (out && (out.width || out.x)) || 0;
+                h = box.h || (out && (out.height || out.y)) || 0;
+              }
+            } catch (_) { /* */ }
             renderer.setPixelRatio(1);
             const fw = l.framebufferWidth || (canvas && canvas.width) || 0;
             const fh = l.framebufferHeight || (canvas && canvas.height) || 0;
             if (fw > 0 && fh > 0) renderer.setSize(fw, fh, false);
+            if (ratio != null || (w > 0 && h > 0)) {
+              if (!swapped) swapped = {};
+              if (ratio != null) swapped.ratio = ratio;
+              if (w > 0 && h > 0) swapped.size = { w, h };
+            }
           } catch (_) { /* */ }
         }
         try { Log.info("gfx", "TLX XRWebGLLayer attached"); } catch (_) { /* */ }
@@ -68,7 +83,13 @@ const TLXXr = (function () {
       },
       detach() {
         generation++;
-        if (swapped) { swapped.st.currentDrawbuffers = swapped.orig; swapped = null; }
+        if (swapped) {
+          if (swapped.st) swapped.st.currentDrawbuffers = swapped.orig;
+          const ratio = swapped.ratio, size = swapped.size;
+          swapped = null;
+          if (ratio != null) { try { renderer.setPixelRatio(ratio); } catch (_) { /* */ } }
+          if (size) { try { renderer.setSize(size.w, size.h, false); } catch (_) { /* */ } }
+        }
         layer = null;
         session = null;
         eyes = null;
