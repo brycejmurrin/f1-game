@@ -1054,7 +1054,8 @@ test.describe("Race Arrange workspace", () => {
       await control("tools").tap();
       await control("target").selectOption("btn-throttle");
       await control("section").selectOption("shape");
-      await control("width").selectOption("125");
+      await control("width").fill("125");
+      await control("width").blur();   // a typed width commits on change
       await control("notch").selectOption("off");
       await control("target").selectOption("all");
       await control("section").selectOption("size");
@@ -1183,7 +1184,10 @@ test.describe("HUD — ARRANGE HUD on-screen editor", () => {
     expect(await page.evaluate(() => HudLayout.get("map")), "RESET restores the factory placement").toEqual(factory);
 
     // The drag again, then DONE: the layout persists, every handle is released, the
-    // sample content goes, and the pause card comes back.
+    // sample content goes, and the pause card comes back. Close Tools first, as a player would: since the typed
+    // size row (#12111) the open toolbar wraps to 8..194 px tall on this 390 px screen and covers the map's
+    // centre (measured 2026-12-15), so the press would land on the toolbar; closed, it docks clear of the map.
+    await page.locator("#hud-arrange-move").click();
     await page.mouse.move(cx, cy);
     await page.mouse.down();
     await page.mouse.move(cx + 60, cy);
@@ -1481,7 +1485,8 @@ test.describe("HUD — ARRANGE HUD on-screen editor", () => {
     await control("target").selectOption("btn-brake");
     await control("tools").click();
     await control("section").selectOption("shape");
-    await control("width").selectOption("125");
+    await control("width").fill("125");
+    await control("width").blur();
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.locator("#dock-edit-bar")).toBeHidden();
     await expect(page.locator("#hud-arrange-bar")).toBeHidden();
