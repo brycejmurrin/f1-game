@@ -588,3 +588,19 @@ test("#8466: debris-pools wall severity equals the tip's (vIn) at 30, 60 and 120
     }
   }
 });
+
+// #12417 M2: `while (rel > PI) rel -= 2PI` never ends on c.head = ±Infinity — a hard hang, not a bad frame.
+// The call runs inside a vm script with a timeout: a synchronous loop blocks node:test's own timeout.
+test("non-finite heading on the wall returns (no angle-wrap hang) and reads as a graze", () => {
+  for (const head of [Infinity, -Infinity, NaN]) {
+    const { ctx } = load();
+    ctx.__c = noseInCar({ head });
+    ctx.__ctx = baseCtx();
+    vm.runInContext("WallClamp.apply(__c, __ctx)", ctx, { timeout: 2000 });
+    const c = ctx.__c;
+    assert.equal(c.x, 5, `head=${head}: pinned to wallR`);
+    assert.equal(c.wasOnWall, true);
+    assert.equal(c.speed, 40, `head=${head}: no strike scrub from a heading with no direction`);
+    assert.ok(Number.isFinite(c.speed) && Number.isFinite(c.px) && Number.isFinite(c.pz), "pose stays finite");
+  }
+});
