@@ -139,5 +139,6 @@ const TrackTerrainQuery = (function () {
     return best === null || y > best ? y : best;
   }
 
-  return Object.freeze({ terrainY, terrainGrid, propTop, instTop });
+  // terrainGrid stays internal (#12402): nothing outside this file read it.
+  return Object.freeze({ terrainY, propTop, instTop });
 })();

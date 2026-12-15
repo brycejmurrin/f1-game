@@ -407,9 +407,18 @@ const TrackGraph = (function () {
     // indices reference, remapped in first-use order — an imported kit shares
     // one accessor across primitives and can carry 3x unreferenced vertices),
     // with `mat` forced to one id when the placement asks. Returns the record.
+    // A hit keeps the first geometry, so a different `mat` under the same key
+    // is counted (stats().meshMatMismatch) and warned once per key (#12402).
     function meshModel(key, mesh, mat) {
       let m = meshes.get(key);
-      if (m) return m;
+      const want = mat != null ? mat : null;
+      if (m) {
+        if (m.forcedMat !== want) {
+          if (!m.matMismatch) Log.warn("track", "meshModel " + key + ": mat " + want + " differs from registered " + m.forcedMat);
+          m.matMismatch++;
+        }
+        return m;
+      }
       const si = mesh.idx, nv = mesh.pos.length / 3;
       const remap = new Int32Array(nv).fill(-1);
       const idx = new Uint32Array(si.length);
@@ -431,7 +440,7 @@ const TrackGraph = (function () {
         else { col[d * 3] = col[d * 3 + 1] = col[d * 3 + 2] = 0.7; }
         mt[d] = mat != null ? mat : (mesh.mat ? mesh.mat[v] : 0);
       }
-      m = { key, geo: { pos, nrm, col, mat: mt, idx }, verts: n, tris: idx.length / 3, places: [], tinted: false };
+      m = { key, geo: { pos, nrm, col, mat: mt, idx }, verts: n, tris: idx.length / 3, places: [], tinted: false, forcedMat: want, matMismatch: 0 };
       meshes.set(key, m);
       return m;
     }
@@ -650,8 +659,9 @@ const TrackGraph = (function () {
         matInherit.nodes++;
         matInherit.byModel[node.model] = (matInherit.byModel[node.model] || 0) + 1;
       }
-      let mModels = 0, mInst = 0, mUnique = 0, mFused = 0;
+      let mModels = 0, mInst = 0, mUnique = 0, mFused = 0, meshMatMismatch = 0;
       for (const m of meshes.values()) {
+        meshMatMismatch += m.matMismatch;
         if (!m.places.length) continue;
         mModels++; mInst += m.places.length; mUnique += m.verts; mFused += m.verts * m.places.length;
       }
@@ -665,6 +675,7 @@ const TrackGraph = (function () {
         reuse: unique > 0 ? fused / unique : 0,
         byKind,
         matInherit,
+        meshMatMismatch,              // meshModel hits whose mat differed from the registered one
       };
     }
 
