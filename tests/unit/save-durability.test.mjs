@@ -194,6 +194,22 @@ test("confirmed restore saves a replacement checkpoint and the selected progress
   assert.equal(h.store.get("career.driver.0").season.round, 1);
   assert.ok((await p.list("driver", 0)).items.some((x) => x.summary.round === 5 && x.reason === "before-restore")); await h.store.mirrorFlush();
 });
+test("restore refuses to replace setup sheets that the undo point cannot keep", async () => {
+  const h = boot(); await h.store.mirror.ready; const p = points(h);
+  const slot = "career.driver.0", sheet = "careerSetup.driver.0.haas", extra = "careerSetup.driver.0.ferrari";
+  h.store.write(sheet, { wingF: 2 });
+  const { id } = await p.capture("driver", 0, save(1), { reason: "round" });
+  h.store.write(slot, save(5));
+  h.store.write(sheet, { wingF: 9 });
+  h.store.write(extra, { pad: "x".repeat(5000) });
+  const before = new Map(h.disk);
+  const result = await p.restore(await p.preview("driver", 0, id));
+  assert.equal(result.reason, "invalid-or-too-large");
+  assert.equal(result.ok, false);
+  assert.deepEqual(h.disk, before);
+  assert.equal((await p.list("driver", 0)).items.length, 1);
+  await h.store.mirrorFlush();
+});
 test("restore reports a durable career separately from a quota-refused setup sheet", async () => {
   const h = boot(); await h.store.mirror.ready; const p = points(h);
   const sheet = "careerSetup.driver.0.haas";
