@@ -43,8 +43,8 @@ orientation you get.
 ## How to search
 
 - A named JS symbol (`Name`, `Head.member`, `G.x`) goes to apex-lsp:
-  `lsp_symbols` finds it, then `lsp_definition`, `lsp_references` or
-  `lsp_callers` (ONE-based positions). Use Grep for text, comments and CSS.
+  `lsp {op: "symbols"}` finds it, then `lsp {op: "definition"}`, `lsp {op: "references"}` or
+  `lsp {op: "callers"}` (ONE-based positions). Use Grep for text, comments and CSS.
 - Match the thoroughness the caller names. **quick**: one to three targeted
   searches, then answer. **medium**: also follow one hop (a caller, the test
   that pins it) and a second naming variant. **very thorough**: every location

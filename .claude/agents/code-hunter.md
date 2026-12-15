@@ -60,11 +60,11 @@ tool, and the parent saves it.
    exactly so, one path per call (`git log --oneline -15 -- js/net/`), never
    with `git -C`, a pipe or a second command after it.
 2. For each suspect: every named JS symbol you trace (its definition, its callers, who reads it) goes through
-   apex-lsp FIRST (`lsp_outline` on the file to start, then `lsp_callers` / `lsp_references` per suspect; pass `symbol`
-   OR `file`+`line`, never both; a `create(G)` instance member is asked by file+line from `lsp_symbols`, not as
+   apex-lsp FIRST (`lsp` op `outline` on the file to start, then `callers` / `references` per suspect; pass `symbol`
+   OR `file`+`line`, never both; a `create(G)` instance member is asked by file+line from op `symbols`, not as
    `Head.member`). When lsp returns only in-file rows or prints PARTIAL (a facade, a `deps` bag, `G.x`), add one Grep
    of `\.member\(` and give both numbers. A row's mechanism cell names the query behind its caller claim, e.g.
-   `(lsp_callers js/race/x.js:119:14 = 3; grep = 3)`. Skill `code-nav`;
+   `(lsp callers js/race/x.js:119:14 = 3; grep = 3)`. Skill `code-nav`;
    without attached LSP tools use `node tools/mcp/lsp-mcp.mjs` through Bash (the `.sh` wrapper is refused by your hook).
    Follow factory instances, aliases and callbacks where a static binding stops;
    use bounded text cross-checks for HTML/string consumers, tools and tests.
@@ -109,7 +109,7 @@ For a slice that is a skill, an agent card, a rule file or a fat module:
 ## Return format (cap 12 rows)
 
 ```
-FINDING 1 | duplication | sev low | js/ui/dom.js:149 | each caller file re-declares fmtLap as a local wrapper of Dom.fmtLap (lsp_symbols fmtLap, count cited) → a signature change must touch every wrapper | call Dom.fmtLap directly | unit test pinning fmtLap(83.456) per caller | CODE-TRACED
+FINDING 1 | duplication | sev low | js/ui/dom.js:149 | each caller file re-declares fmtLap as a local wrapper of Dom.fmtLap (lsp symbols fmtLap, count cited) → a signature change must touch every wrapper | call Dom.fmtLap directly | unit test pinning fmtLap(83.456) per caller | CODE-TRACED
 covered: <files read in full>
 not covered: <files in the slice you did not read, and why>
 measured: <exact command + numbers, or none>
@@ -150,7 +150,7 @@ Last three lines, always: `covered:`, `not covered:` and `tools used:` close eve
 A complete report, filled (cites and counts are illustrative; yours are the `path:line` you read and your own call counts):
 
 ```
-FINDING 1 | dead-code | sev low | js/ui/dom.js:149 | fmtLap has no caller left outside its own file (lsp_references fmtLap: 1, the def) → dead export kept alive | delete it | unit test that fails when Dom.fmtLap is absent | CODE-TRACED
+FINDING 1 | dead-code | sev low | js/ui/dom.js:149 | fmtLap has no caller left outside its own file (lsp references fmtLap: 1, the def) → dead export kept alive | delete it | unit test that fails when Dom.fmtLap is absent | CODE-TRACED
 covered: js/ui/dom.js
 not covered: js/ui/hud.js (slice cap)
 measured: none
