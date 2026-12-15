@@ -218,6 +218,9 @@ test("Title circuit photo changes time and weather for the shoot and restores Ho
 test("Photo Studio keeps the landscape side dock usable during composition and review", async ({ page, pageErrors }) => {
   test.setTimeout(240000);
   await boot(page);
+  // Pin the live garage Home (as photo-studio.spec.js does): the default scene sets
+  // home-ready only after a lazy circuit build, which can outlast BOOT_MS on a busy runner.
+  await page.evaluate(() => AppearanceStudio.setScene("garage", "still"));
   await page.waitForSelector('#overlay[data-home-ready="1"]', { timeout: BOOT_MS });
   await clickLive(page, "mb-photo");
   await expect(page.locator("#ps-panel")).toBeVisible();
