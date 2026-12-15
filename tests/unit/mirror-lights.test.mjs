@@ -34,6 +34,30 @@ function load(knobs = {}, forceLive = false, math = Math, source = read("js/ligh
   return { FL: ctx.FrameLights, clock, knobs: ctx.LightKnobs.LT };
 }
 
+test("the A/B server freezes both lamp oscillators in baseline and variant", async () => {
+  const { startServer, KNOBS, FREEZE_FLICKER_FILE } = await import("../../tools/lighting/ab-lighting.mjs");
+  const knob = KNOBS.find(k => k.file !== FREEZE_FLICKER_FILE);
+  for (const overrides of [{}, { [knob.file]: [knob.find, knob.b] }]) {
+    const { srv, port } = await startServer(overrides);
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/${FREEZE_FLICKER_FILE}`);
+      assert.equal(res.status, 200);
+      let calls = 0;
+      const math = Object.assign(Object.create(Math), { sin(x) { calls++; return Math.sin(x); } });
+      const { FL, clock } = load({ lampFlicker: 0.3 }, false, math, await res.text());
+      const track = { _lights: street(12) }, frame = { perChunkLights: 1 };
+      const draw = () => FL.setFrameLights(frame, track, [{}, {}], [0, 1.2, 500], 1, [0, 0, 1], 0);
+      draw();
+      calls = 0;
+      clock.now = 750;
+      draw();
+      assert.equal(calls, 0);
+    } finally {
+      await srv.close();
+    }
+  }
+});
+
 test("zero flicker skips the oscillators during warm-up while the lamps still brighten", () => {
   let calls = 0;
   const math = Object.assign(Object.create(Math), { sin(x) { calls++; return Math.sin(x); } });
@@ -176,28 +200,4 @@ test("the mirror pass swaps in its own lamps and puts the forward set back", () 
   assert.match(src, /FrameLights\.viewLights\(frame, _eye, _aim\)/);
   assert.match(src, /frame\.lights = sv\.lights; frame\.tailStart = sv\.tailStart; frame\.tailCount = sv\.tailCount;/,
     "restored in the same finally as the camera");
-});
-
-test("the A/B server freezes both lamp oscillators in baseline and variant", async () => {
-  const { startServer, KNOBS, FREEZE_FLICKER_FILE } = await import("../../tools/lighting/ab-lighting.mjs");
-  const knob = KNOBS.find(k => k.file !== FREEZE_FLICKER_FILE);
-  for (const overrides of [{}, { [knob.file]: [knob.find, knob.b] }]) {
-    const { srv, port } = await startServer(overrides);
-    try {
-      const res = await fetch(`http://127.0.0.1:${port}/${FREEZE_FLICKER_FILE}`);
-      assert.equal(res.status, 200);
-      let calls = 0;
-      const math = Object.assign(Object.create(Math), { sin(x) { calls++; return Math.sin(x); } });
-      const { FL, clock } = load({ lampFlicker: 0.3 }, false, math, await res.text());
-      const track = { _lights: street(12) }, frame = { perChunkLights: 1 };
-      const draw = () => FL.setFrameLights(frame, track, [{}, {}], [0, 1.2, 500], 1, [0, 0, 1], 0);
-      draw();
-      calls = 0;
-      clock.now = 750;
-      draw();
-      assert.equal(calls, 0);
-    } finally {
-      await srv.close();
-    }
-  }
 });
