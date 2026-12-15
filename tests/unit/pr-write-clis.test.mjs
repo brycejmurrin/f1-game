@@ -910,3 +910,56 @@ test("gh-post --footer: a host-specific footer, once, matching the provenance si
   assert.equal(out.at(-1), "gh-post --dry-run: would post on #5:\nack" + FOOTER, "the default is unchanged");
   assert.equal(dry(["--issue", "5", "--footer", "bard"]), 1, "an unknown host refuses");
 });
+
+// #10801 remainder: gh-body's --release/--adopt comments and open-pr's claim comment name the posting host too.
+test("gh-body --release --footer names the host in the releases comment; the default unchanged; an unknown host writes nothing (#10801)", () => {
+  const owner = "cloud:session_me";
+  const run = (extra) => {
+    let saved = ["## Plan", "- [ ] land: y", "## Hand-off", "```handoff", "head: abc12345", `owner: ${owner} until 2026-12-14T23:30Z`, "```"].join("\n");
+    const writes = [], comments = [], out = [];
+    const code = body(["--release", "--pr", "7", ...extra], {
+      get: () => ({ json: { number: 7, state: "open", body: saved, labels: [], head: { sha: "feedc0de1122", ref: "b" }, title: "t" } }),
+      patch: (kind, n, b) => { writes.push("PATCH"); saved = b; return { json: {} }; },
+      comments: () => ({ json: comments }),
+      post: (n, b) => { writes.push(b); comments.push({ body: b, created_at: "2026-12-14T20:00:30Z" }); return { json: {} }; },
+      log: (l) => out.push(l), self: () => owner,
+    });
+    return { code, posts: writes.filter((w) => w !== "PATCH"), writes, out };
+  };
+  const grok = run(["--footer", "grok"]);
+  assert.equal(grok.code, 0, grok.out.join("\n"));
+  assert.equal(grok.posts.length, 1);
+  assert.ok(grok.posts[0].endsWith(footerFor("grok")), grok.posts[0]);
+  assert.ok(!grok.posts[0].includes("Claude Code"), "one footer, the named host's");
+  const dflt = run([]);
+  assert.equal(dflt.code, 0, dflt.out.join("\n"));
+  assert.ok(dflt.posts[0].endsWith(FOOTER), "the default is unchanged");
+  const bad = run(["--footer", "bard"]);
+  assert.equal(bad.code, 1);
+  assert.deepEqual(bad.writes, [], "an unknown host refuses before any write");
+  assert.equal(body(["--adopt", "--pr", "7", "--footer", "bard"], { log: () => {}, get: () => assert.fail("refused before any read") }), 1, "--adopt checks it too");
+});
+
+test("open-pr --footer names the host in the claim comment; it defaults to the --lane host, so claude (#10801)", () => {
+  const claim = (extra) => {
+    const posts = [], out = [];
+    const call = (p, o = {}) => {
+      if (o.method === "POST") posts.push([p, o.body]);
+      if (/^issues\/\d+$/.test(p)) return { json: { labels: [] } };
+      if (p === "pulls" && o.method === "POST") return { json: { number: 99, html_url: "u/99", labels: [] } };
+      return { json: [] };
+    };
+    const code = openPr(["--issue", "42", "--title", "T", "--body-file", "b", "--branch", "claude/x", "--owner", "cloud:me", ...extra],
+      { call, readFile: () => "Closes #42", log: (l) => out.push(l) });
+    return { code, out, posts, comment: posts.find(([p]) => p === "issues/42/comments")?.[1].body };
+  };
+  const dflt = claim([]);
+  assert.equal(dflt.code, 0, dflt.out.join("\n"));
+  assert.ok(dflt.comment.endsWith(FOOTER), "the default is unchanged");
+  assert.ok(claim(["--lane", "cursor"]).comment.endsWith(footerFor("cursor")), "a cursor lane claims as Cursor");
+  const grok = claim(["--lane", "cursor", "--footer", "grok"]).comment;
+  assert.ok(grok.endsWith(footerFor("grok")) && !grok.includes("Cursor"), "--footer wins over the lane, once");
+  const bad = claim(["--footer", "bard"]);
+  assert.equal(bad.code, 1);
+  assert.deepEqual(bad.posts, [], "an unknown host opens, labels and claims nothing");
+});
