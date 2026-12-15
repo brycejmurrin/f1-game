@@ -301,10 +301,7 @@ const CareerGuide = (function () {
       // No count here: the row above states it from Career.SLOTS (#11282 H2).
       "SAVE CAREER FILE on the CAREER MODES screen backs up every slot of both "
       + "modes and which one is live. Settings and garage builds stay in their own files.",
-      "RELIABILITY is a race setting, and it ships off. Turn it on and cars retire "
-      + "— an engine, a gearbox, an accident. Developing the team and spending on "
-      + "the engine and gearbox both buy the risk down, so money buys finishes as "
-      + "well as lap time.",
+      // RELIABILITY's rule lives once, in its own section (#11821 H3).
       "EXTRA FUNDS on the hub is a deliberate cheat, off unless you turn it on. It "
       + "stops money being the constraint — but it does NOT raise the cap on what "
       + "you may fit, so the car is still a choice.",

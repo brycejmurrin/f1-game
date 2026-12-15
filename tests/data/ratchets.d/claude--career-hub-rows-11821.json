@@ -1,0 +1,11 @@
+{
+  "files": {
+    "js/render/glx/glx.js": {
+      "lines": -1
+    }
+  },
+  "tree": {
+    "assertPins": 1,
+    "assertPinsAll": 1
+  }
+}

@@ -280,12 +280,14 @@ function create(G) {
     open.append(el("span", "cr-slot-n", `SLOT ${s.i + 1}${live ? " · PLAYING" : ""}`));
     if (s.used) {
       const who = s.flavour === "myteam" ? s.teamName : `${s.code} · ${s.teamName}`;
+      // A global store flag, so every slot reads it; optional for the slot-screen VM stubs.
+      const unlimited = typeof Career.freeMoney === "function" && Career.freeMoney();
       open.append(
         el("span", "cr-slot-who", String(who).toUpperCase()),   // a team:null slot has no name
         el("span", "cr-slot-meta", s.ended
           ? (s.ended === "retired" ? "RETIRED" : "CAREER COMPLETE") + " · read-only"
           : `${s.year} · round ${Math.min(s.round + 1, s.rounds)} of ${s.rounds}`
-          + ` · ${I18n.n(s.money)} cr`),
+          + ` · ${unlimited ? "UNLIMITED" : I18n.n(s.money) + " cr"}`),   // the hub meter's word (#11821 H2)
         el("span", "cr-slot-meta",
           `${s.seasons}${s.seasons === 1 ? " season" : " seasons"}`
           + ` · ${s.wins}${s.wins === 1 ? " win" : " wins"}`
@@ -983,20 +985,28 @@ function create(G) {
     // Points, then countback (SeasonCal.rank) — the same order the standings
     // sheet and Career.driverStandings() show; a points-only sort broke ties by
     // insertion order and could name a different leader here.
-    const entries = Object.entries(c.season.pts).sort((a, b) => SeasonCal.rank(c.season, a[0], b[0])).slice(0, 5);
+    // The top five, plus your own row at its real rank when you sit lower
+    // (#11821 H1: a P6+ player saw a table with no row of their own).
+    const isYouId = (driverId) => driverId.split(":")[0] === c.team && (driverId.split(":")[1] | 0) === c.seat;
+    const ranked = Object.entries(c.season.pts).sort((a, b) => SeasonCal.rank(c.season, a[0], b[0]))
+      .map(([driverId, pts], i) => ({ driverId, pts, pos: i + 1 }));
+    const entries = ranked.slice(0, 5);
+    const mine = ranked.find((e) => isYouId(e.driverId));
+    if (mine && mine.pos > entries.length) entries.push(mine);
     if (entries.length) {
       right.appendChild(head("CHAMPIONSHIP"));
-      entries.forEach(([driverId, pts], i) => {
-        const teamId = driverId.split(":")[0];
-        const dTeam = teamById(teamId);
-        const isYou = teamId === c.team && (driverId.split(":")[1] | 0) === c.seat;
-        const r = el("div", "res-row" + (isYou ? " you" : ""));
+      // Rows in their own box: the global .res-row.you is sticky (overlays.css),
+      // and a pinned last row must not ride over the cards below it.
+      const champ = right.appendChild(el("div", "cr-champ"));
+      entries.forEach(({ driverId, pts, pos }) => {
+        const dTeam = teamById(driverId.split(":")[0]);
+        const r = el("div", "res-row" + (isYouId(driverId) ? " you" : ""));
         const sw = el("span", "res-swatch");
         sw.style.background = G.cssCol(dTeam ? dTeam.color : [0.5, 0.5, 0.5]);
-        r.append(el("span", "res-pos", String(i + 1)), sw,
+        r.append(el("span", "res-pos", String(pos)), sw,
           el("span", "res-name", c.season.driverCodes[driverId] || driverId),
           el("span", "res-pts", pts + " pts"));
-        right.appendChild(r);
+        champ.appendChild(r);
       });
     }
 
