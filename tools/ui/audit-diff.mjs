@@ -34,14 +34,14 @@ const cellKey = auditCellKey;
 
 /**
  * Diff two parsed audit.json objects ({rows:[…]}).
- * Returns {added, removed, skipped, missing, compared}: added/removed are
+ * Returns {added, removed, skipped, missing, absent, unmeasured, compared}: added/removed are
  * [{cell, finding}]; skipped = cells skipped in either run; missing = cells in
  * `before` absent from `after` (outside the re-run's scope).
  */
 export function diffAudits(before, after) {
   const b = new Map((before.rows || []).map((r) => [cellKey(r), r]));
   const a = new Map((after.rows || []).map((r) => [cellKey(r), r]));
-  const added = [], removed = [], skipped = [], missing = [], absent = [];
+  const added = [], removed = [], skipped = [], missing = [], absent = [], unmeasured = [];
   let compared = 0;
   for (const [cell, ar] of a) {
     const br = b.get(cell);
@@ -51,19 +51,32 @@ export function diffAudits(before, after) {
     const af = rowFindings(ar);
     const bf = br ? rowFindings(br) : new Set();
     compared++;
-    for (const f of af) if (!bf.has(f)) added.push({ cell, finding: f });
-    for (const f of bf) if (!af.has(f)) removed.push({ cell, finding: f });
+    // A legacy report did not check these pairs. Never claim it proved a
+    // regression or fix, and still require a comparable run for a clean verdict.
+    function record(list, finding, source, other) {
+      const entry = { cell, finding };
+      if (finding.startsWith("hudOverlap: ")) {
+        if (other && !Array.isArray(other.hudOverlap)) {
+          unmeasured.push({ ...entry, side: other === br ? "baseline" : "after" });
+          return;
+        }
+        if (source.hudOverlapTransient?.includes(finding.slice("hudOverlap: ".length))) entry.transient = true;
+      }
+      list.push(entry);
+    }
+    for (const f of af) if (!bf.has(f)) record(added, f, ar, br);
+    for (const f of bf) if (!af.has(f)) record(removed, f, br, ar);
   }
   for (const cell of b.keys()) if (!a.has(cell)) missing.push(cell);
-  return { added, removed, skipped, missing, absent, compared };
+  return { added, removed, skipped, missing, absent, unmeasured, compared };
 }
 
-/** The diff's verdict: NEW when `after` gained a finding, EMPTY when no cell
- *  was compared at all (every cell skipped, or no rows) — nothing measured is
- *  not a pass, and it used to print `= diff ok` — else ok. */
+/** Only comparable results can pass. A missing root, incompatible HUD
+ *  measurements or a run with no measured cells needs another capture. */
 export function diffVerdict(d) {
   if (d.added.length) return "NEW";
   if ((d.absent || []).length) return "ABSENT";
+  if (d.unmeasured?.length) return "UNMEASURED";
   if (!d.compared) return "EMPTY";
   return "ok";
 }
@@ -71,8 +84,10 @@ export function diffVerdict(d) {
 /** Human summary lines; the last line starts `= diff`. */
 export function formatDiff(d) {
   const lines = [];
-  for (const x of d.added) lines.push(`+ ${x.cell}  ${x.finding}`);
-  for (const x of d.removed) lines.push(`- ${x.cell}  ${x.finding}`);
+  for (const [sign, changes] of [["+", d.added], ["-", d.removed]]) {
+    for (const x of changes) lines.push(`${sign} ${x.cell}  ${x.finding}${x.transient ? " (one of two samples)" : ""}`);
+  }
+  for (const x of d.unmeasured || []) lines.push(`? ${x.cell}  ${x.finding} (no ${x.side} measurement, rerun that cell)`);
   for (const c of d.skipped) lines.push(`? ${c}  skipped (unmeasured; re-run that cell alone)`);
   for (const c of d.absent || []) lines.push(`! ${c}  root absent (nothing measured; not clean)`);
   if (d.missing.length) lines.push(`  ${d.missing.length} baseline cell(s) not in the new run (out of scope)`);
@@ -82,7 +97,7 @@ export function formatDiff(d) {
 }
 
 /** CLI body: prints the diff; returns 1 when `after` has a finding `before`
- *  lacked, or when no cell was compared (EMPTY); 2 when either file is missing. */
+ *  lacked, or for absent, unmeasured or empty comparisons; 2 when either file is missing. */
 export function runDiff(beforePath, afterPath) {
   for (const [what, p] of [["baseline", beforePath], ["after", afterPath]]) {
     if (!fs.existsSync(p)) { console.error(`layout-audit --diff: ${what} audit not found: ${p}`); return 2; }

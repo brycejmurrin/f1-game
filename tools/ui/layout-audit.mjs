@@ -47,8 +47,8 @@ import { applyScale, appliedTag, parseScales, scaleTag } from "./ui-scale-axis.m
 import { parseCircuits, circuitTag, pickCircuit } from "./circuit-axis.mjs";
 import { launchChromium, startStaticServer } from "../lib/harness.mjs";
 import { collectDomInfo } from "./css-play.mjs";
-import { analyzeOverlap, probeHudElements } from "../lib/hud-geometry.mjs";
-import { HUD_TARGETS, TOUCH_BUTTONS } from "../lib/hud-survey-matrix.mjs";
+import { hudControlClashes, probeHudElements } from "../lib/hud-geometry.mjs";
+import { HUD_TARGETS } from "../lib/hud-survey-matrix.mjs";
 import { isBad, issueCount } from "./audit-summary.mjs";
 import { runDiff, auditCellKey } from "./audit-diff.mjs";
 import { CliArgError, makeFlags } from "../lib/cli-args.mjs";
@@ -120,9 +120,15 @@ export function parseSafe(v) {
 
 // A pointer-transparent readout can obscure a button without blocking its tap.
 // Use the HUD survey's visibility and containment rules, excluding HUD vs HUD.
-export function hudTouchOverlaps(records, box) {
-  const { hudClash } = analyzeOverlap(records.filter((r) => !r.fadedByAncestor), box.w, box.h);
-  return hudClash.filter((pair) => TOUCH_BUTTONS.includes(pair.split("+")[1]));
+export function hudTouchOverlaps(records) {
+  const visible = records.filter((r) => r.visible && !r.fadedByAncestor);
+  return hudControlClashes(visible.filter((r) => r.role === "hud"), visible.filter((r) => r.role === "ctrl"));
+}
+
+export function hudOverlapSamples(first, last) {
+  const a = new Set(hudTouchOverlaps(first)), b = new Set(hudTouchOverlaps(last));
+  const hudOverlap = [...new Set([...a, ...b])].sort();
+  return { hudOverlap, hudOverlapTransient: hudOverlap.filter((pair) => a.has(pair) !== b.has(pair)) };
 }
 
 // Retain rootPresent for --diff while giving every report the same skip reason.
@@ -993,8 +999,7 @@ async function sweepViewport(vpEntry0, scale, theme) {
       cell.environment = await page.evaluate(captureAuditEnvironment, { root: screen.root, source, adjustments: ["content-visibility:visible!important"] }).catch(() => null);
       cell.selectorIndex = await page.evaluate(captureAuditSelectors, { root: screen.root, selectors: auditFindingSelectors(cell) }).catch(() => ({}));
       if (firstHud && cell.rootPresent) {
-        const pairs = [...hudTouchOverlaps(firstHud, cell.box), ...hudTouchOverlaps(await readHud(), cell.box)];
-        cell.hudOverlap = [...new Set(pairs)];
+        Object.assign(cell, hudOverlapSamples(firstHud, await readHud()));
       }
       if (wantShots || wantDom) measurement.start("cell-artifacts");
       if (wantShots) {
@@ -1131,7 +1136,7 @@ function writeIndex(rows) {
     const cls = issues ? "bad" : (r.smallTaps || []).length ? "warn" : "ok";
     const detail = [
       ...(r.rootPresent === false ? ["screen root absent"] : []),
-      ...(r.hudOverlap || []).map((pair) => `HUD readout overlaps touch control: ${pair}`),
+      ...(r.hudOverlap || []).map((pair) => `HUD readout overlaps control: ${pair}${r.hudOverlapTransient?.includes(pair) ? " (one of two samples)" : ""}`),
       ...(r.clipped || []).map((c) => `clipped ${c.el} past ${c.by}`),
       ...(r.offscreen || []).map((c) => `offscreen ${c.el}`),
       ...(r.starved || []).map((c) => `starved ${c.el}: ${c.h}px tall, ${c.hidden}px of content it cannot show`),
