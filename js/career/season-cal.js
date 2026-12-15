@@ -284,7 +284,12 @@ function codeMap(raw) {
   });
   return out;
 }
-function clearQuali(s) { delete s.qualiOrder; delete s.qualiTrack; delete s.qualiMode; delete s.qualiSeat; }
+function clearQuali(season) {
+  delete season.qualiOrder;
+  delete season.qualiTrack;
+  delete season.qualiMode;
+  delete season.qualiSeat;
+}
 // The standalone `apex26.season` save, made safe to race. A save from a LONGER
 // calendar than the one now configured would sit past its own last round and
 // never finish — only blank when round > rounds() (calendar shrink). round ===
@@ -303,8 +308,8 @@ function resume(saved) {
   // list, so read it as "the circuits already raced that this build knows" —
   // the next round is the same circuit, and a finished season stays finished.
   // Identity for a calendar read whole (every id known and unique).
-  const rawIds = s && s.config && Array.isArray(s.config.trackIds) ? s.config.trackIds : null;
-  const idx = rawIds ? knownMap(rawIds) : null;
+  const rawIds = s?.config?.trackIds;
+  const idx = Array.isArray(rawIds) ? knownMap(rawIds) : null;
   const remap = idx && idx.some((v) => v >= 0) ? idx : null;
   // Weekend progress belongs to the stored circuit. If this round vanishes,
   // the next circuit still needs its own sprint and qualifying sessions.
