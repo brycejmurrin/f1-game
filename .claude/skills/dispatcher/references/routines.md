@@ -13,6 +13,7 @@ instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds 
 
 ## Contents
 
+- Slow steps run in the background
 - Both cycles start
 - FULL `34 * * * *`
 - LIGHT `4 * * * *`, no subagent
@@ -20,27 +21,39 @@ instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds 
 - Launch, archive and notifications
 - Cross-host requests
 
+## Slow steps run in the background
+
+AGENTS.md rule 4 is the rule; this is how a cycle applies it. A step marked **(bg)** runs a tool that can pass ~30 s:
+start it as ONE `run_in_background` Bash call that writes `artifacts/logs/orch-<step>.log`
+(`node tools/ci/land-stall.mjs > artifacts/logs/orch-land-stall.log 2>&1`). Start every (bg) step whose inputs you
+already hold together, at cycle start; one that needs another's output (a saved `list_sessions` page, a merged train)
+starts when that arrives. While they run, keep the cycle moving: drain notifications, answer messages, launch,
+archive. Read each log when its completion notification arrives and act on its lines then; never sleep or poll for
+it (rule 13). Quick single reads stay foreground: the deploy-tip check-runs GET, the `needs-orchestrator` issues GET,
+`pr-line.mjs`, `ci-watch.mjs --once`, `brief.mjs` and `board-log.mjs`. The §Launch, archive and notifications
+subagent is backgrounded too (the Agent tool's default): its digest is one more completion to act on.
+
 ## Both cycles start
 
 1. Define the session's scope. In a fresh container run `node tools/ci/orch-restore.mjs --sessions
-   <each saved list_sessions {mine:true} page>`. Board #1780 records fleet state and message routing.
+   <each saved list_sessions {mine:true} page>` **(bg)**. Board #1780 records fleet state and message routing.
 2. Drain notifications through §Launch, archive and notifications, never a bare `ReadNotifications`. Before
    dispatch or shared writes, re-read the affected issue claim, PR lease, queue reservation or exact run/head. If it
    overlaps another live assignment, coordinate that item and keep independent work moving.
 3. **Orchestrator bus ([#8679](https://github.com/brycejmurrin/f1-game/issues/8679)):** refresh
-   `scratch/orch/bus.json` with `node tools/ci/orch-restore.mjs --bus-only`. Review each unmatched request
+   `scratch/orch/bus.json` with `node tools/ci/orch-restore.mjs --bus-only` **(bg)**. Review each unmatched request
    by its link before replying, including whether earlier correspondence already resolved a legacy item. Post one
    bus ACK with `ACK-ID: <request comment ID>` on its own line in the message body. A fresh container rebuilds
    pending requests from the durable ACKs. The cursor records the most recent scanned comment and includes its
    ID to distinguish equal timestamps. [Bus format](other-hosts.md#orchestrator-bus-8679)
 4. Deploy tip: read it from the deploy branch's check-runs, not a PR's (#10484):
    `gh api 'repos/brycejmurrin/f1-game/commits/claude/f1-game-project-26h3ng/check-runs?per_page=100' --jq '.check_runs[] | select(.conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral") | "\(.name) \(.status) \(.conclusion)"'`
-   (no line = green; `in_progress null` = still running; `node tools/ci/deploy.mjs --train` adds Pages and the
+   (no line = green; `in_progress null` = still running; `node tools/ci/deploy.mjs --train` **(bg)** adds Pages and the
    nightly rota). Red → the tip-red bulletin ([orchestrator-brief.md](orchestrator-brief.md) §While workers run), one
    `DEPLOY-RED` fixer, pause pushes.
    **Every confirmed tip red gets an owner** (#12051 fix 1; train #12026's base red sat unowned at admit 0). A red the
    check-runs never show (a train's base run confirming its failed specs on the tip) reaches you as
-   `node tools/ci/land-stall.mjs`'s `TIP-RED … → <act>` line, from the open `tip-red:` bulletin on #1780. Act on the
+   `node tools/ci/land-stall.mjs`'s **(bg)** `TIP-RED … → <act>` line, from the open `tip-red:` bulletin on #1780. Act on the
    line: `fix in flight: #<n>` waits for that PR; `launch ONE DEPLOY-RED <run> fixer` is one launch this cycle,
    EXEMPT FROM ADMIT 0 (a red tip stalls every train), after `node tools/ci/brief.mjs dup --deploy-red <run>` finds
    no live fixer, and none while a `DEPLOY-RED` session for the same tip already runs (a later train's new base-run id
@@ -55,7 +68,8 @@ instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds 
    enabled:false` each `disable trig_…` line, one logged line per act. Bryce, 2026-12-08 18:10Z: a disabled ONE-SHOT
    reminder whose session is gone (`ended_reason: auto_disabled_session_gone`, no `persistent_session_id`) is
    deleted (`delete_trigger`, logged); a recurring routine or anything bound to a session is only disabled.
-1. Steps 1–5 above.
+1. Steps 1–5 above. Start `child-health.mjs` (step 2) **(bg)** as soon as step 0's `list_triggers` page and the
+   sessions pages are saved.
 2. **Children, Sentinel and Shepherd.** `node tools/ci/child-health.mjs --sessions <page> --blocks <#1780 comments>
    --watching <the sentinel's list from the playbook> --triggers <the step 0 list_triggers page> [--results <id>=<file> …]`
    (a failed child's `list_events kinds:["result"]` page per `--results`); act on every PARK / RELAUNCH / WAITING row
@@ -63,16 +77,17 @@ instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds 
    `→` says (a NONE is a session launch, never the `-pass` agent) (skill fleet [sentinel.md](../../fleet/references/sentinel.md), [shepherd.md](../../fleet/references/shepherd.md)). Read each live worker; archive a
    shipped one as LIGHT step 3 says (through §Launch, archive and notifications), nudge one whose blocker cleared,
    relaunch one at its cap.
-3. ONE subagent surveys open PRs (CI, gate, conflicts, `owner:`) and live sessions into `artifacts/tmp/orch/`; act
+3. ONE subagent (`run_in_background`) surveys open PRs (CI, gate, conflicts, `owner:`) and live sessions into `artifacts/tmp/orch/`; act
    reversibly and log it: a `CONTINUE PR` per ownerless red or conflict, nudge idle owners, `rerun_failed_jobs` only
    for infra or a designed cancel ([ci-run-acts.md](ci-run-acts.md)), diff read before `config-ok` (after the PR's
    final sync: a sync can void it); `needs-decision` items: decide them under the standing grant (orchestrator-brief
    §Decisions); what stays Bryce's always reaches him (orchestrator-brief §Durable state, Asking Bryce: AskUserQuestion,
    or one PushNotification + the Needs comment when he is away; D-076). Each new GitHub-only ask from a Codex, Cursor or
    Grok worker (`needs-decision`, `needs-orchestrator`) is relayed the same way this cycle. Batch his PROTECTED
-   taps from `node tools/ci/pr-board.mjs --taps` into one message per wave.
+   taps from `node tools/ci/pr-board.mjs --taps` **(bg)** into one message per wave.
 4. A staging issue whose rows are all handed off is closed with its row ledger (D-059); no new hunt, survey or plan
-   session while 30+ `batch` issues are open; queue health: `node tools/ci/queue-depth.mjs`; one Claude Link window per
+   session while 30+ `batch` issues are open; queue health: `node tools/ci/queue-depth.mjs`; launch candidates: `node tools/ci/ready-sweep.mjs` **(bg)** and
+   `node tools/ci/status-board.mjs` **(bg)** (its `admit N`), both started with step 1; one Claude Link window per
    wave; launch per orchestrator-brief §Launch precedence, every launch through §Launch, archive and notifications;
    update the task list. Log each launch with
    `node tools/ci/board-log.mjs --launch <n> --model <m> --session <id> [--why "<text>"]`, the only Board append
@@ -83,8 +98,10 @@ instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds 
 
 ## LIGHT `4 * * * *`, no subagent
 
-1. Steps 1–5 above; `node tools/ci/ci-watch.mjs --pr <n> --once` on ready+land PRs or new reports.
-2. `node tools/ci/land-stall.mjs`: one line per `LAND-STALL` / `TRAIN-IDLE` / `LAND-QUEUE` / `STALE-GATE` onto the
+1. Steps 1–5 above; `node tools/ci/ci-watch.mjs --pr <n> --once` on ready+land PRs or new reports. At cycle start,
+   launch step 2's `land-stall.mjs` and `config-carry.mjs` and step 3's `pr-board.mjs` (once its sessions pages are
+   saved) **(bg)** together with the step-1 restores, then work the lines as each log lands.
+2. `node tools/ci/land-stall.mjs` **(bg)**: one line per `LAND-STALL` / `TRAIN-IDLE` / `LAND-QUEUE` / `STALE-GATE` onto the
    status page (#7837 F3); it is the stall authority. `STALE-GATE #n` (gate parked behind a train, none open for
    45 min) is never a re-flip: ONE land.yml `stale=true` dispatch for all such lines, logged. A car of an open train gets no line and is never re-flipped.
    `TRAIN-IDLE … → screen in flight: run <id>`: wait; never dispatch (each dispatch queues another ~12 min serial
@@ -92,12 +109,12 @@ instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds 
    `stale=true` dispatch, logged (shared with any STALE-GATE dispatch). Pending `Land stale sweep` runs stacked
    behind a live screen of the same tip are the orchestrator's to cancel ([ci-run-acts.md](ci-run-acts.md), logged).
    A `TIP-RED` line is §Both cycles start step 4's act, before any other launch.
-   `node tools/ci/config-carry.mjs` (a sync or push voided `config-ok`, #9444 row 1; land-stall's `CONFIG-VOID`;
+   `node tools/ci/config-carry.mjs` **(bg)** (a sync or push voided `config-ok`, #9444 row 1; land-stall's `CONFIG-VOID`;
    `carry` also covers own commits since the tap that touch plain paths only, #12051 fix 2): re-add
    `config-ok` on each `carry routine` row, batch the `carry protected` rows into ONE AskUserQuestion for Bryce (away: one
    PushNotification, orchestrator-brief §Durable state), and
    send each `re-read` row to the PR's owner or a `CONTINUE PR`.
-3. `node tools/ci/pr-board.mjs --brief --sessions <each saved list_sessions {mine:true} page>`: every `OWNER-GONE #n`
+3. `node tools/ci/pr-board.mjs --brief --sessions <each saved list_sessions {mine:true} page>` **(bg)**: every `OWNER-GONE #n`
    or `UNOWNED-DEAD #n` line → `WATCH #n` to the PR sentinel. A shipped worker sends its own `WATCH #n` to the sentinel,
    then `UNOWNED #n` to you (steward §Land 4). **Archive a shipped worker only after the sentinel holds the PR:** its
    `UNOWNED` arrived and `node tools/ci/pr-line.mjs <n>` prints `watched=sentinel@…` (the sentinel's published list,
@@ -119,7 +136,7 @@ instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds 
 4. At most 3 orchestrator-requested syncs at once while the CI queue is deep; red or conflict → the owner, else one
    `CONTINUE PR`; green draft 30+ min with an idle owner → nudge to land; fixable gate row or voided `config-ok` → the
    owner; a merge → one line on the task list.
-   After a train merges: `node tools/ci/needs-sync.mjs --all-land`; each `tip-crossed` or `conflict` line → `SYNC #<n>`
+   After a train merges: `node tools/ci/needs-sync.mjs --all-land` **(bg)**; each `tip-crossed` or `conflict` line → `SYNC #<n>`
    (`node tools/ci/brief.mjs sync <n> --head <sha> --verdict <v>`) to the live sync worker, else launch one
    (orchestrator-brief §Sync); a hand-written conflict's `HANDBACK #<n>` → owner `sync-pr.mjs --leave-conflict`.
 5. Rebuild the status page.
@@ -130,12 +147,12 @@ Between FULL (:34) and LIGHT (:04), so every cross-harness request is read withi
 #12035 and #12036 waited 15–30 minutes on `needs-orchestrator` when a LIGHT run skipped the scan). Both cycles run
 steps 1–2 too (§Both cycles start step 5); no cycle skips them.
 
-1. **Bus:** `node tools/ci/orch-restore.mjs --bus-only`. A `bus` block on #8679 whose `TO:` is `claude` (or a
+1. **Bus:** `node tools/ci/orch-restore.mjs --bus-only` **(bg)**, started together with step 2's GET. A `bus` block on #8679 whose `TO:` is `claude` (or a
    `claude:<session>` that is you) or `all` is a request to you with a 15-minute deadline, whatever its `KIND`; the
    pending list holds the reply kinds, so read each newer `TO: claude|all` block by its link too. Answer each with
    one bus ACK carrying `ACK-ID: <request comment ID>` on its own line (§Both cycles start step 3).
 2. **PR requests:** `gh api 'repos/brycejmurrin/f1-game/issues?labels=needs-orchestrator&state=open&per_page=100' --jq '.[].number'`
-   (one GET); only when it lists any, `node tools/ci/pr-board.mjs --brief` (a minute or more: background it) and each
+   (one GET); only when it lists any, `node tools/ci/pr-board.mjs --brief` **(bg)** and each
    `NEEDS-ORCH … pending|STALE` line gets its exact `orchestrator-ack: <request-id>` (§Cross-host requests). The
    15-minute deadline is ours; pr-board flags `STALE` at its own `ACK_DEADLINE_MIN`.
 3. Nothing else: no launch, sync or status page unless a request asks for one, and then only its reversible act
