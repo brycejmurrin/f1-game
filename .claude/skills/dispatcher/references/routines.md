@@ -11,13 +11,6 @@ check at :19/:49 always read `screening`, never the outcome (retimed 2026-12-08)
 instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds only what a tracked tool writes,
 `orch-restore.mjs --list`; `node tools/ci/brief.mjs lint --routine <file>` checks a prompt).
 
-**Reads run in the background** (Bryce, 2026-12-14 21:26Z: "the orchestrator is blocked too much by commands"): the
-cycle's GitHub reads (the bus refresh of step 3, the deploy tip of step 4, pr-board, land-stall, config-carry,
-needs-sync, deploy, status-board) go as ONE
-Bash `run_in_background` call, `node tools/ci/orch-cycle.mjs --sessions <each saved page>` (`--only a,b` for a
-subset, `--list` for the steps); act on its completion notice, whose summary keeps only the lines a step below acts
-on (full output: `artifacts/logs/orch-cycle/<step>.log`). Only the acts (acks, messages, labels) run in the foreground.
-
 ## Contents
 
 - Both cycles start
@@ -26,6 +19,13 @@ on (full output: `artifacts/logs/orch-cycle/<step>.log`). Only the acts (acks, m
 - REQUESTS `19 * * * *` and `49 * * * *`
 - Launch, archive and notifications
 - Cross-host requests
+
+**Reads run in the background** (Bryce, 2026-12-14 21:26Z: "the orchestrator is blocked too much by commands"): the
+cycle's GitHub reads (the bus refresh of step 3, the deploy tip of step 4, pr-board, land-stall, config-carry,
+needs-sync, deploy, status-board) go as ONE
+Bash `run_in_background` call, `node tools/ci/orch-cycle.mjs --sessions <each saved page>` (`--only a,b` for a
+subset, `--list` for the steps); act on its completion notice, whose summary keeps only the lines a step below acts
+on (full output: `artifacts/logs/orch-cycle/<step>.log`). Only the acts (acks, messages, labels) run in the foreground.
 
 ## Both cycles start
 
