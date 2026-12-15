@@ -188,7 +188,10 @@ const SaveFile = (function () {
       if (v === null) { skipped.push({ section: name, key: null, reason: "invalid-version" }); continue; }
       if (v > top) { skipped.push({ section: name, key: null, reason: "newer-version" }); continue; }
       if (jsonBytes(s.data) > SECTION_CAP[name]) { skipped.push({ section: name, key: null, reason: "too-large" }); continue; }
-      const out = Object.assign(ownCopy(s), { data: name === "career" ? careerRows(s.data, skipped) : ownCopy(s.data) });
+      // A settings section climbs the same ladder as the legacy file (its own steerSchema drives the rung):
+      // settingsFile then stamps it current, so nothing else rescales it (#12404 S1).
+      const data = name === "career" ? careerRows(s.data, skipped) : name === "settings" ? settingsGroups(ownCopy(s.data)) : ownCopy(s.data);
+      const out = Object.assign(ownCopy(s), { data });
       sections[name] = out;
     }
     // Rows the writer could not export travel in the file; they stay reported.
