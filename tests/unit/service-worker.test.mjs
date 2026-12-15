@@ -862,6 +862,34 @@ test("a network that answers inside the shell race still wins over the cached sh
   const res = await harness.fetchEvent({ method: "GET", mode: "navigate", url: `${ORIGIN}/` }).responsePromise;
   assert.equal(await res.text(), "network shell");
 });
+for (const status of [200, 503]) {
+  test(`navigation during a slow cache read prefers a usable response (HTTP ${status})`, async () => {
+    const url = ORIGIN + "/?track=monza";
+    const read = deferred(), network = deferred();
+    let pending = false;
+    const h = createHarness({
+      immediateTimeoutMs: SHELL_RACE_MS,
+      navigator: { onLine: true },
+      storageMatchImpl(request) {
+        if (requestKey(request) === url) { pending = true; return read.promise; }
+      },
+      fetchImpl: async request => requestKey(request) === url ? network.promise : new Response('{"build":321}'),
+    });
+    h.stores.set("apex26-321", new Map([[`${ORIGIN}/index.html`, new Response("cached")]]));
+    const ev = h.fetchEvent({ method: "GET", mode: "navigate", url });
+    let answer;
+    ev.responsePromise.then(res => { answer = res; });
+    await new Promise(setImmediate);
+    assert.equal(pending, true);
+    network.resolve(new Response("fresh", { status }));
+    await new Promise(setImmediate);
+    const servedDuringRead = !!answer;
+    read.resolve();
+    assert.equal(await (await ev.responsePromise).text(), status === 200 ? "fresh" : "cached");
+    assert.equal(servedDuringRead, status === 200);
+    await Promise.all(ev.lifetimes);
+  });
+}
 for (const status of [200, 503, 0]) {
   test(`navigation keeps a pending cache read in the shell race when the network returns ${status || "an error"}`, async () => {
     const url = `${ORIGIN}/index.html`;
