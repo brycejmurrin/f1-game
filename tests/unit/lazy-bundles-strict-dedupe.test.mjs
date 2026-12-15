@@ -8,18 +8,19 @@ import { readFileSync } from "fs";
 import path from "path";
 import vm from "vm";
 import { ROOT } from "../helpers/root.mjs";
+import { absSrc } from "../helpers/abs-src.mjs";
 
 const src = (rel) => readFileSync(path.join(ROOT, rel), "utf8");
 const BRIDGE = "js/agent/bridge-link.js";
 
 /** onload policy per file: "ok" lands on a later task, "hold" never fires until released, "fail" errors. */
-function boot({ agent = [BRIDGE, "js/agent/apex.js"], audio = [], hot = false, bindAgent, ensureNet, mode = () => "ok" } = {}) {
+function boot({ agent = [BRIDGE, "js/agent/apex.js"], audio = [], race = [], hot = false, bindAgent, ensureNet, mode = () => "ok" } = {}) {
   const inserts = [];
   const held = [];
   const ctx = vm.createContext({
     ApexRoster: {
       DEFERRED: {}, DEFERRED_EDGES: [], LAZY_AGENT: agent, LAZY_AGENT_EDGES: [], LAZY_EDGES: [],
-      LAZY_RACE: [], LAZY_RACE_SESSION: [], LAZY_RACE_SESSION_EDGES: [],
+      LAZY_RACE: race, LAZY_RACE_SESSION: [], LAZY_RACE_SESSION_EDGES: [],
       LAZY_AUDIO: audio, LAZY_AUDIO_EDGES: [],
       SCENERY_DIR: "", LAZY_SCENERY: [], LAZY_DATA: [], LAZY_DATA_EDGES: [],
       LAZY_NET: [], LAZY_NET_EDGES: [], LAZY_SAVES_DATA: [], LAZY_REAL_RACE: [],
@@ -98,4 +99,20 @@ test("serial audio path passes strict (retry never re-injects an evaluated file)
   assert.equal(calls.length, 2, "two loadScripts calls in the serial path");
   // #7415: both share one opts object (one generation scope per run); strictness is pinned by lazy-serial-scope.
   for (const c of calls) assert.ok(/, o\);$/.test(c), c);
+});
+
+test("a garage visit retries a dropped cue table even after GarageData landed at idle", async () => {
+  const data = "js/garage/garage-data.js", cues = "js/garage/scene-moods.js";
+  const { ctx, inserts } = boot({ race: [data, cues], mode(f, n) {
+    if (f === cues && n === 1) return "fail";
+    vm.runInContext(src(f), ctx, { filename: absSrc(f) });
+    return "ok";
+  } });
+  await ctx.LB.ensureGarageData();
+  assert.equal(vm.runInContext("!!GarageData && typeof GarageSceneMoods === 'undefined'", ctx), true);
+  await Promise.all([ctx.LB.ensureGarageData(), ctx.LB.ensureGarageData()]);
+  assert.deepEqual(inserts, [data, cues, cues], "only the missing file is retried, once");
+  assert.ok(vm.runInContext('GarageSceneMoods.cueSample("flashes", 0.2).flash', ctx) > 0.9);
+  await ctx.LB.ensureGarageData();
+  assert.equal(inserts.length, 3, "the complete bundle stays resident");
 });
