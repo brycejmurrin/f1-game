@@ -1,11 +1,11 @@
 ---
 name: f1-audio-debug
-description: "Use when diagnosing silent audio, engine pitch, music, mute or SFX volume in Apex 26."
+description: "Use when Apex 26 music, engine pitch or SFX fail."
 ---
 
 # Audio debug
 
-Read `.claude/skills/audio-debug/SKILL.md` in the checkout. Follow [host guidance](../f1-dev-tools/SKILL.md). Check `apex_status`, revision and `apex_status` support before hosted work. Keep one browser owner.
+Read `.claude/skills/audio-debug/SKILL.md` and [host rules](../f1-dev-tools/references/host.md). Verify `apex_status` and revision before hosted work. Use one browser owner.
 
 Record platform, first user gesture, AudioContext state and the title screen master switch. Isolate SFX and music independently with the other bus muted. Check sample loads in assets/sfx/ and synth fallback in js/audio/engine.js.
 
