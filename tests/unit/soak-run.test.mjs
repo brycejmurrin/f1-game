@@ -62,12 +62,12 @@ function rig({ curveAt = null, k = 0.02, realRecorder = false, rafId } = {}) {
 }
 
 // At 60 m/s this bend demands 10.8 m/s², below the dry braking threshold.
-function policyStep({ x = 6, hw = 7, speed = 60, k = 0.003, curveAt = 100, weather = "dry", name = "autopilot" } = {}) {
+function policyStep({ x = 6, head = 0, hw = 7, speed = 60, k = 0.003, curveAt = 100, weather = "dry", name = "autopilot" } = {}) {
   const { SoakRun, G } = rig({ curveAt, k });
   G.raceWeather = weather;
   G.state = "race";
   G.smp.hw = hw;
-  Object.assign(G.player, { x, speed });
+  Object.assign(G.player, { x, head, speed });
   if (name === "box") {
     G.player.pitArmed = true;
     G.pits = { zoneOf: () => ({ side: 1 }), inLane: () => false, toEntry: () => 1000 };
@@ -90,6 +90,29 @@ test("autopilot coasts under high cornering load near either road edge", () => {
   assert.equal(policyStep({ speed: 40, k: 0.00675 }).throttle, false, "same load on a tighter, slower bend");
 });
 
+test("autopilot coasts through a sustained bend near the edge before peak load", () => {
+  // 60 m/s on a 435 m radius demands 8.28 m/s², about 64% of the dry budget.
+  const bend = { x: 5.4, k: 0.0023 }; // 77% of the half-width
+  const edge = policyStep(bend);
+  assert.equal(edge.throttle, false);
+  assert.equal(edge.brake, false);
+  assert.equal(policyStep({ ...bend, x: 3 }).throttle, true);
+  assert.equal(policyStep({ ...bend, name: "box" }).throttle, true);
+});
+
+test("autopilot anticipates outward drift on either side and preserves recovery throttle", () => {
+  for (const sign of [-1, 1]) {
+    const bend = { x: sign * 4.8, k: sign * 0.0023 };
+    // A 0.05 rad heading error at 60 m/s adds 0.6 m to the projected offset.
+    const outward = policyStep({ ...bend, head: -sign * 0.05 });
+    assert.equal(outward.throttle, false);
+    assert.equal(outward.brake, false);
+    assert.equal(policyStep({ ...bend, head: sign * 0.05 }).throttle, true);
+    assert.equal(policyStep({ ...bend, head: 0 }).throttle, true);
+    assert.equal(policyStep({ ...bend, head: -sign * 0.05, k: 0 }).throttle, true);
+  }
+});
+
 test("autopilot keeps accelerating away from the edge or under light lateral load", () => {
   assert.equal(policyStep({ x: 0 }).throttle, true, "centreline");
   assert.equal(policyStep({ hw: 8 }).throttle, true, "same offset on a wider track");
@@ -98,7 +121,7 @@ test("autopilot keeps accelerating away from the edge or under light lateral loa
 });
 
 test("autopilot reserves grip for the approaching bend using the weather envelope", () => {
-  const approach = { curveAt: 115, k: 0.0023 }; // 8.28 m/s² at the steering target, straight under the car
+  const approach = { curveAt: 115, k: 0.0018 }; // 6.48 m/s² at the steering target, straight under the car
   assert.equal(policyStep(approach).throttle, true);
   assert.equal(policyStep({ ...approach, weather: "rain" }).throttle, false);
   assert.equal(policyStep({ ...approach, weather: "rain", curveAt: 140 }).throttle, true);
