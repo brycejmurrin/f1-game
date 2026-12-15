@@ -350,6 +350,21 @@ test("single-pass fill keeps literal # outside plurals, {#} in a form, and null 
   assert.equal(I18n.t("k", null, "Hi {x} #"), "Hi {x} #");
 });
 
+test("a failed locale fetch reverts <html> to lang=en, never English under rtl (#11948 D2)", async () => {
+  const ctx = loadI18n({
+    fetch: async (url) => {
+      if (String(url).includes("manifest")) return { ok: true, status: 200, json: async () => ({ ar: { name: "A", dir: "rtl", status: "reviewed", hash: "", keys: 1 }, en: { name: "E", dir: "ltr", status: "reviewed", hash: "", keys: 0 } }) };
+      throw new Error("offline");
+    },
+  });
+  const { I18n } = ctx;
+  I18n._resetForTest();
+  await I18n.set("ar", { persist: false });
+  assert.equal(ctx.document.documentElement.lang, "en");
+  assert.notEqual(ctx.document.documentElement.dir, "rtl");
+  assert.equal(I18n.lang(), "en");
+});
+
 test("an empty translation pool falls back without losing other menu labels", async () => {
   const menu = { "title.career": [], "settings.title": "EINSTELLUNGEN", "radio.eng.attack": ["ANGRIFF"] };
   const { I18n } = loadI18n({
