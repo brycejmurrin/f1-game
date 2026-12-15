@@ -31,7 +31,7 @@ const r2 = (v, d = 2) => v == null || !Number.isFinite(v) ? null : +v.toFixed(d)
 
 /** One AI-only race: per-lap gaps to the leader by position, lap times per car. */
 export async function raceSpread({ track = "bahrain", laps = 10, seed = 1, diff = "normal", wear = "off", storage = {} } = {}) {
-  const g = await createGame({ track, storage: { difficulty: diff, tyreWear: wear, ...storage } });
+  const g = await createGame({ nativeGlobal: true, carMeshes: false, track, storage: { difficulty: diff, tyreWear: wear, ...storage } });
   g.apex.seed(seed); await g.race(track, null, null, { laps });
   const player = g.G.cars.find((c) => c.isPlayer || c.human);
   g.aiOnly();
