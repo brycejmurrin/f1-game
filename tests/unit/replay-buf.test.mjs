@@ -1142,6 +1142,28 @@ test("leaving Instant Replay before the next tick cannot overwrite a replacement
   assert.equal(api.status().frames, 0);
 });
 
+test("after teardown replay records a fresh field and an idle exit leaves it intact", () => {
+  const R = boot(), G = { cars: cars(2), paused: true }, api = R.create(G);
+  api.sample(0, G.cars);
+  api.sample(1, G.cars);
+  assert.equal(api.beginScrub(false), true);
+  G.cars = null;
+  assert.equal(api.endScrub(), true);
+
+  G.cars = cars(3, 800);
+  api.sample(0, G.cars);
+  assert.equal(api.beginScrub(false), false, "one new frame cannot borrow old footage");
+  for (const c of G.cars) c.s += 10;
+  api.sample(1, G.cars);
+  const recorded = api.status();
+  assert.equal(api.endScrub(), false);
+  assert.deepEqual(api.status(), recorded, "an idle exit preserves the recording");
+  assert.equal(api.beginScrub(false), true);
+  assert.deepEqual(G.cars.map(c => c.s), [800, 801, 802]);
+  assert.equal(api.endScrub(), true);
+  assert.deepEqual(G.cars.map(c => c.s), [810, 811, 812], "the new live poses are restored");
+});
+
 // Hunt #5694 B10: NaN survived the clamp and posed every car at NaN.
 test("at(NaN) and apply(NaN) are refused and leave the poses finite", () => {
   const R = boot();

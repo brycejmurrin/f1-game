@@ -108,7 +108,7 @@ const ReplayBuf = (function () {
       sheetGeneration++; sheetBusy = false; scrubInputU = null;
       head = 0; count = 0; lastSlot = -1; tags = []; breakPending = false;
       scrubbing = false; liveSnap = null; scrubPlaying = true; scrubRate = 1;
-      // prevStatus survives: a car already out when the timeline is discarded is not a fresh retirement (alloc() zeroes it).
+      // Keep prevStatus on same-field rewinds to avoid duplicate retirements. reset() clears it for replaced car identities.
       audioOwner.release();
       hideDock();
     }
