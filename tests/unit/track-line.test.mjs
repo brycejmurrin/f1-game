@@ -347,3 +347,15 @@ test("overlapping same-sign windows: the tighter lineK stands in either order (#
   }
   assert.ok(shared > 5, `the fixture must overlap a tighter window on a looser one: ${shared} nodes`);
 });
+
+// #12419 M2: a NaN arc read NaN from pathK and wrote NaN into attackAt's shared result.
+test("pathK and attackAt read a non-finite arc as the start line, never NaN", () => {
+  const t = TL.bake(track(2000, 7, cornerAt(1000, 60, 0.02)));
+  for (const s of [NaN, Infinity, -Infinity]) {
+    assert.ok(Number.isFinite(TL.pathK(t, s)), `pathK(${s})`);
+    const a = TL.attackAt(t, s);
+    assert.ok(Number.isFinite(a.q) && Number.isFinite(a.toTurnIn), `attackAt(${s}) → ${a.q}, ${a.toTurnIn}`);
+    assert.equal(a.toTurnIn, TL.attackAt(t, 0).toTurnIn);
+    assert.equal(TL.pathK(t, s), TL.pathK(t, 0));
+  }
+});
