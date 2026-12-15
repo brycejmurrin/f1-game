@@ -368,6 +368,12 @@ test("settings.json wires the guard on Bash with onFailure block, and the deny/a
       ...["gh-body", "gh-post", "orch-cycle"].map((n) => `Bash(node tools/ci/${n}.mjs:*)`)],
     "the narrow Bash(...) allows: the ready flip, an issue close, the orchestrator's run cancel and re-run, ship-pr (#11897 m3), sync-pr --push and own-branch push (#12292), and the orchestrator's body, comment and cycle tools (#12086)");
   assert.ok(!s.permissions.allow.some((p) => /force-cancel/.test(p)), "force-cancel is never allowed");
+  // The own-branch push allows (#12292) stay narrow: deny beats allow, so these deny rules must stay beside them.
+  for (const d of ["Bash(git push --force*)", "Bash(git push *--force*)", "Bash(git push * -f *)", "Bash(git push *+*)",
+    "Bash(git push * claude/f1-game-project-26h3ng*)", "Bash(git push *:claude/f1-game-project-26h3ng*)", "Bash(git push *--no-verify*)"])
+    assert.ok(s.permissions.deny.includes(d), `${d} stays denied beside the git push -u origin allows`);
+  assert.ok(!s.permissions.allow.some((p) => /^Bash\(git push/.test(p) && /force|--no-verify|\+|f1-game-project/.test(p)),
+    "no git push allow names force, --no-verify, a + refspec or the deploy branch");
   assert.equal(s.enabledPlugins, undefined, "the ten false enabledPlugins entries did nothing");
   for (const t of [...s.permissions.deny, ...s.permissions.ask]) assert.ok(!s.permissions.allow.includes(t), `${t} is both allowed and gated`);
 });
