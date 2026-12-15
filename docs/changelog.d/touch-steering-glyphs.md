@@ -1,1 +1,1 @@
-Fixed: Touch steering arrows stay in the button color on devices that draw the old triangles as orange emoji.
+Fixed: Touch steering arrows now request plain text on devices that otherwise show orange emoji buttons.

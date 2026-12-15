@@ -401,12 +401,7 @@ body[data-dock-edit] .dock:active { cursor: grabbing; }
    action buttons (BRAKE/BOOST/OT). */
 /* Keep the arrows in the chosen button colour on platforms that default
    the left and right triangles to orange emoji tiles. */
-.steerbtn {
-  font-family: "Apple Symbols", "Segoe UI Symbol", "Noto Sans Symbols 2", "DejaVu Sans", sans-serif;
-  font-variant-emoji: text; font-size: 22px;
-  --idle: rgba(20, 20, 30, 0.55); background: var(--idle);
-  --control-base: var(--steer); width: var(--steer); height: var(--steer);
-}
+.steerbtn { font-variant-emoji: text; font-size: 22px; --idle: rgba(20, 20, 30, 0.55); background: var(--idle); --control-base: var(--steer); width: var(--steer); height: var(--steer); }
 .steerbtn[data-slid="on"], .steerbtn:active { background: rgba(255, 255, 255, 0.18); }
 .steerbtn[data-slid="off"]:active { background: var(--idle); box-shadow: none; }
 #btn-steer-left  { left: calc(16px + var(--sal));  bottom: calc(16px + var(--sab)); }
