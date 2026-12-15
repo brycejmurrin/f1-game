@@ -1,6 +1,6 @@
 ---
 name: steward
-description: "Use when you own a PR at any stage: launched on an issue or `CONTINUE PR #n`, opening it, pushing, a red/cancelled/conflicting PR, ready, land, after land. Not for: status only → check; picking tests → check-changes."
+description: "Use when you own a PR at any stage: launched on an issue or `CONTINUE PR #n`, opening it, pushing, review before ready, a red/cancelled/conflicting PR, ready, land, after land. Not for: status only → check; picking tests → check-changes."
 ---
 
 # Steward — one PR, from launch to landed

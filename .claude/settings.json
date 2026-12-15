@@ -189,7 +189,26 @@
     "anthropic-skills:docs": "off",
     "anthropic-skills:computer-use": "off",
     "anthropic-skills:built-in-browser": "off",
-    "anthropic-skills:chrome-browser": "off"
+    "anthropic-skills:chrome-browser": "off",
+    "anthropic-skills:artifact-emulator": "off",
+    "anthropic-skills:deep-research": "off",
+    "anthropic-skills:import-memory": "off",
+    "anthropic-skills:learn": "off",
+    "anthropic-skills:skill-creator": "off",
+    "init": "off",
+    "run": "off",
+    "keybindings-help": "off",
+    "fewer-permission-prompts": "off",
+    "session-start-hook": "off",
+    "code-review": "user-invocable-only",
+    "simplify": "user-invocable-only",
+    "security-review": "user-invocable-only",
+    "loop": "user-invocable-only",
+    "update-config": "user-invocable-only",
+    "plugin-authoring": "user-invocable-only",
+    "claude-api": "user-invocable-only",
+    "dataviz": "name-only",
+    "workflow-authoring": "name-only"
   },
   "hooks": {
     "SessionStart": [
