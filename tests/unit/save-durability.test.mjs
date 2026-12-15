@@ -364,6 +364,29 @@ test("restore history keeps its keyboard trigger focusable and announces empty o
   assert.equal(list.getAttribute("aria-live"), null);
   assert.equal(feedback.getAttribute("aria-live"), "polite");
 });
+test("changing restore slots permits a new read while the previous slot is pending", async () => {
+  const h = boot(); await h.store.mirror.ready;
+  const dom = makeDom(); h.c.document = dom.document;
+  vm.runInContext(src("js/ui/save-health.js") + ";globalThis.Health=SaveHealth", h.c, { filename: absSrc("js/ui/save-health.js") });
+  const reads = [];
+  const api = { list(f, i) { return new Promise((resolve, reject) => reads.push({ f, i, resolve, reject })); } };
+  const health = h.c.Health.mount(dom.byId("health-slots"), { store: h.store, restorePoints: api });
+  const [, slot, show, , feedback] = health.root.children[1].children.at(-1).children;
+  slot.value = "driver.0";
+  const first = show.onclick();
+  slot.value = "myteam.2";
+  slot.onchange();
+  const second = show.onclick();
+  assert.deepEqual(reads.map(r => [r.f, r.i]), [["driver", 0], ["myteam", 2]]);
+  reads[0].resolve({ ok: true, items: [] }); await first;
+  assert.equal(feedback.children.length, 0);
+  assert.equal(show.getAttribute("aria-disabled"), "true");
+  await show.onclick();
+  assert.equal(reads.length, 2);
+  reads[1].reject(new Error("unavailable")); await second;
+  assert.equal(show.getAttribute("aria-disabled"), null);
+  assert.equal(feedback.children[0].textContent, "Restore history could not be read.");
+});
 test("cancelling a career restore keeps both rows and returns focus without applying a save", async () => {
   const h = boot(); await h.store.mirror.ready;
   const dom = makeDom(); h.c.document = dom.document;
