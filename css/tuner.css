@@ -27,7 +27,7 @@
    One variable, declared where the width is decided, and nothing can drift
    again. It is 0 when no panel is docked, so the free-cam layout falls back to
    the full-width arrangement with no extra rule. */
-:root { --dock-w: 0px; --dock-px: 0px; }
+:root { --dock-w: 0px; --dock-px: 0px; --dock-pb: 0px; }
 body:has(> #lighting:not([hidden])),
 body:has(> #camtune:not([hidden])),
 body:has(> #flyby:not([hidden])),
@@ -198,7 +198,9 @@ body.photo-mode:not(.pc-nopanel) #lighting-inner[data-density="compact"] .lt-hel
   pointer-events: auto;
 }
 #ga-transport[hidden] { display: none; }
-#ga-transport[data-editing] { right: calc(var(--dock-px) + 16px); }
+/* --dock-pb is the painted height of a portrait bottom-sheet dock (0 otherwise); max() keeps the safe-area insets once
+   a portrait sheet zeroes --dock-px. */
+#ga-transport[data-editing] { right: calc(max(var(--sar), var(--dock-px)) + 16px); bottom: calc(max(var(--sab), var(--dock-pb)) + 8px); }
 #ga-transport > button { min-height: 44px; min-width: 44px; margin: 0; }
 #ga-transport > button[aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: -4px; }
 /* The scrub carries the PHASE MARKS (setup-camera.js previewPhases): a tick under
@@ -1520,7 +1522,22 @@ body:has(> #garrival:not([hidden])) #overlay { opacity: 0; pointer-events: none;
     border-radius: var(--r-md) var(--r-md) 0 0;
   }
   :is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner).editor-workspace[data-editor-view="preview"] {
-    height: auto;
+    bottom: 0; height: auto;
+  }
+  /* …unless the garage preview transport is editing: it owns the bottom edge then, and a content-tall toolbar has no
+     height to publish, so the toolbar goes to the top inset instead of under the bar. */
+  body:has(#ga-transport[data-editing]:not([hidden])) #garrival-inner.editor-workspace[data-editor-view="preview"] {
+    top: calc((var(--sat) + 8px) / var(--sheet-eff-scale, var(--ui-scale))); bottom: auto;
+  }
+  /* The dock is the BOTTOM edge now, so it publishes no right rail: --dock-w/--dock-px drop to 0 (the transport, the
+     photo pad controls in css/hud.css and the flyby HOLD card in css/loading.css stop reserving one) and --dock-pb
+     carries the sheet's painted height (46svh, zoom-neutral) so they sit above it instead. The compact-rail overrides above
+     need data-rail="on", which a portrait window never sets (:where() keeps css-has-scope). #freecam stays a right rail. */
+  :root body:has(> :where(#lighting, #camtune, #flyby, #garrival):not([hidden]) > :is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner).editor-workspace[data-editor-view]) {
+    --dock-w: 0px; --dock-px: 0px;
+  }
+  :root body:has(> :where(#lighting, #camtune, #flyby, #garrival):not([hidden]) > :is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner).editor-workspace[data-editor-view="edit"]) {
+    --dock-pb: 46vh; --dock-pb: 46svh;
   }
 }
 } /* @layer components */

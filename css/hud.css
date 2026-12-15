@@ -1857,15 +1857,18 @@ body.lt-open:not(.pc-nopanel) .pc-look-wrap {
 @media (orientation: portrait) {
   body.lt-open:not(.pc-nopanel) #photo-controls {
     --pc-max-diameter: min(calc((100vw - var(--dock-px) - var(--sal)) / var(--pc-control-z) - 20px),
-      calc(((100svh - var(--safe-t) - var(--safe-b)) / var(--pc-control-z) - 20px - 56px) / 2 - var(--pc-label-space)));
+      calc(((100svh - var(--safe-t) - max(var(--safe-b), var(--dock-pb))) / var(--pc-control-z) - 20px - 56px) / 2 - var(--pc-label-space)));
   }
+  /* A portrait bottom-sheet tuner (css/tuner.css) publishes its painted height as --dock-pb (0 for a right rail): the
+     column stands on the sheet's top edge instead of the screen's foot. */
+  body.lt-open:not(.pc-nopanel) .pc-move-wrap { bottom: calc(20px + max(var(--sab), var(--dock-pb)) / var(--ui-scale)); }
   body.lt-open:not(.pc-nopanel) .pc-look-wrap {
     left: calc(10px + var(--sal) / var(--ui-scale)); right: auto;
-    bottom: calc(20px + var(--sab) / var(--ui-scale) + var(--pc-move-space) + var(--pc-label-space));
+    bottom: calc(20px + max(var(--sab), var(--dock-pb)) / var(--ui-scale) + var(--pc-move-space) + var(--pc-label-space));
   }
   body.lt-open:not(.pc-nopanel) .pc-altcol {
     left: calc(10px + var(--sal) / var(--ui-scale)); right: auto;
-    bottom: calc(20px + var(--sab) / var(--ui-scale) + var(--pc-move-space) + var(--pc-look-space) + 2 * var(--pc-label-space));
+    bottom: calc(20px + max(var(--sab), var(--dock-pb)) / var(--ui-scale) + var(--pc-move-space) + var(--pc-look-space) + 2 * var(--pc-label-space));
     flex-direction: row;
   }
   /* The pair as a ROW has to fit the strip at UI SIZE 150% too: two --steer
@@ -2638,7 +2641,8 @@ body.hud-prof-broadcast .hud-top[data-hl-v4] { left: calc(10px + var(--sal) / va
 #hud-sectors[data-hl-v4] { top: calc((12px + var(--tap) + var(--sat)) / var(--hud-z)); }
 #hud-limits[data-hl-v4] { top: calc((12px + var(--tap) + var(--sat)) / var(--hud-z) + 4.8em + var(--limits-drop)); }
 #hud-damage[data-hl-v4] { top: calc((12px + var(--tap) + var(--sat)) / var(--hud-z) + 7.4em + 18px); }
-/* Inline-style guard: HudRelative fitRows writes style.left on #hud-rel; an inline style beats every layer. */
+/* Inline-style guard: HudRelative fitRows slides #hud-rel with an inline style.left. A normal declaration in any layer
+   loses to an inline style, so only this !important (author-important beats inline-normal) holds the home's left. */
 #hud-rel[data-hl-v4] { top: calc(38svh / var(--hud-z)); left: auto !important; }
 #hud-strat[data-hl-v4] { top: calc(40svh / var(--hud-z)); left: calc(10px + var(--sal) / var(--hud-z)); }
 #hud-inputs[data-hl-v4] { top: auto; bottom: calc(22svh / var(--hud-z)); left: calc(10px + var(--sal) / var(--hud-z)); right: auto; }
