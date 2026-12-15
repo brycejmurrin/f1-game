@@ -164,6 +164,8 @@ function isSavedOutput(name, schema) {
 function browserEffect(route, args) {
   if (isSavedOutput(route.original, route.tool.inputSchema)) return null;
   if (route.upstream !== APEX) {
+    // Only the synthetic dispatcher resolves descriptions locally. A native tool can share its name.
+    if (route.dispatch && args.describe === true) return null;
     if (route.wrapper === 'release' ||
         (route.wrapper === 'managed' && isBrowserListing(route.upstream, route.original, args))) return null;
     return Object.hasOwn(EXTERNAL_BROWSER_ENDPOINTS, route.upstream) ? 'session' : null;
@@ -337,7 +339,9 @@ export async function createGateway({
           if (Object.keys(meta).length) exposed._meta = meta;
           else delete exposed._meta;
         }
-        routes.set(key, {upstream: name, original: tool.name, tool: exposed, wrapper});
+        const dispatch = wrapper === 'dispatch' || wrapper === 'managed-dispatch';
+        routes.set(key, {upstream: name, original: tool.name, tool: exposed, dispatch,
+          wrapper: wrapper === 'managed-dispatch' ? 'managed' : wrapper});
       }
       cursor = list.nextCursor;
       if (cursor !== undefined && seen.has(cursor)) throw new Error('Repeated catalog cursor');

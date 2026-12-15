@@ -289,6 +289,7 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
   function dispatchTool() {
     return {
       name: dispatchName(),
+      _meta: { [BROWSER_WRAPPER_META]: ownsLocalBrowser ? 'managed-dispatch' : 'dispatch' },
       description: `Call or describe an unlisted ${server} tool by name: {tool, args}. {tool, describe:true} returns its description and inputSchema without calling it.`,
       inputSchema: { type: 'object', required: ['tool'], additionalProperties: false, properties: {
         tool: { enum: hiddenNames() }, args: { type: 'object' }, describe: { type: 'boolean' }, outputLevel: LEVEL } },
