@@ -31,6 +31,15 @@ export const GENERATORS = [
   "./gen-quali-calib.mjs",
 ];
 
+/** `tools/gen/gen-*.mjs` files that export a `.md` TARGET but are deliberately NOT in GENERATORS, each with its
+ *  reason (#12435 M2; generated-docs.test.mjs holds every `.md` writer to one list or the other). */
+export const NOT_LISTED = Object.freeze({
+  // CHANGELOG.md is not regenerable: `--fold` moves docs/changelog.d fragments into it and DELETES them, so no
+  // source remains to rebuild it from and its `--check` validates fragments, not the committed file. Listing it
+  // would also make protect-files refuse a hand edit of CHANGELOG.md and the commit hook treat a fold as code.
+  "./gen-changelog.mjs": "folded from consumed fragments (changelog-fold.yml), not regenerated from a source",
+});
+
 export async function targets() {
   const out = [];
   for (const g of GENERATORS) {
