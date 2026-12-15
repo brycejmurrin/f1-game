@@ -2223,6 +2223,45 @@ test("a code join answers a newer offer on a FRESH transport, and stops listenin
   } finally { h.lobby.cancel(); }
 });
 
+for (const outcome of ["failed", "opened", "threw"]) {
+  test(`code join keeps watching its original link when the replacement is superseded (${outcome})`, async () => {
+    const ts = [];
+    const h = harness({
+      teams: TWO_TEAMS, netSession: fakeNetSession([]),
+      handshake: { acceptInvite: async (_, invite) => {
+        if (invite === "second") {
+          if (outcome === "failed") return { ok: false };
+          if (outcome === "threw") throw new Error("gather failed");
+          ts[0].status = "open";
+        }
+        return { ok: true, code: "answer" };
+      } },
+      rendezvous: {
+        usingPrivateRelay: () => false, normalise: String, valid: () => true,
+        swap: async (o) => {
+          assert.equal(await o.reply("first"), "answer");
+          if (outcome === "threw") await assert.rejects(o.reply("second"), /gather failed/);
+          else assert.equal(await o.reply("second"), null);
+          return { ok: true };
+        },
+      },
+    });
+    h.lobby.setTransportFactory(() => {
+      const t = { status: "new", onClose() {}, close() { this.status = "closed"; } };
+      ts.push(t);
+      return t;
+    });
+    try {
+      assert.equal((await h.lobby.codeJoin("ABC234")).ok, true);
+      assert.equal(ts[0].status, outcome === "opened" ? "open" : "new");
+      assert.equal(ts[1].status, "closed");
+      ts[0].status = "open";
+      for (let i = 0; i < 40 && !h.lobby.status().connected; i++) await new Promise((r) => setTimeout(r, 50));
+      assert.equal(h.lobby.status().connected, true);
+    } finally { h.lobby.cancel(); }
+  });
+}
+
 test("a code join never re-answers once its first answer connected", async () => {
   const made = [];
   let t0 = null, again;

@@ -254,13 +254,13 @@ const NetLobby = (function () {
       say(failureMsg(st, secs), true);
     }
 
-    function newTransport(asRole) {
+    function newTransport(asRole, prepared) {
       dropPending();
       clearFailReason();
       role = asRole;
       if (asRole === "guest") { settingsAccepted = false; settingsNeedsReady = true; selfReady = false; }
       pendingId = asRole === "host" ? mintGuestId() : PEER_ONE;
-      transport = makeTransport({ role: asRole, name: asRole });
+      transport = prepared || makeTransport({ role: asRole, name: asRole });
       if (!transport) {
         say("This browser cannot do WebRTC, so it cannot race a friend.", true);
         return null;
@@ -376,12 +376,8 @@ const NetLobby = (function () {
 
     // Throw away an in-flight handshake without touching anybody connected.
     function dropPending() {
-      // ONLY cancel a watcher that belonged to the transport being dropped.
-      // Unconditional, this cancelled a watcher armed BEFORE the transport
-      // existed — which is now the normal order, because host()/join() await
-      // the relay credentials first and callers arm the watcher immediately
-      // after clicking. The room then never opened: fourteen specs, and a
-      // player who would have reported that the button does nothing.
+      // A click arms the watcher before host()/join() finish awaiting relay
+      // credentials. Stop it only when dropping an existing transport.
       if (transport) stopPoll();
       if (transport && !transports.has(pendingId)) {
         try { transport.close(); } catch (e) { /* already gone */ }
@@ -1929,9 +1925,7 @@ const NetLobby = (function () {
       let watching = false;
       const watch = () => { if (!watching) { watching = true; waitForOpen(); } };
       const pid = pendingId;   // onConnected() nulls pendingId once it adopts the transport
-      // Once the guest has found the host (or ICE is open), onTick must not
-      // paint the pre-connect "Looking…" line over Connecting / Connected /
-      // room status — live build 14296 showed looking/expiry while joined.
+      // Never overwrite a live room status with "Looking…" (build 14296).
       let found = false;
       const done = await NetRendezvous.swap({
         code, slot: "answer", want: "offer", token: codeWait,
@@ -1946,16 +1940,22 @@ const NetLobby = (function () {
         reply: async (inviteCode) => {
           if (!operationCurrent(gen) || transport !== pending) return null;
           if (answered && answered.ok) {
-            // A NEWER offer while the first answer is unconnected. Connected (or
-            // connecting on DTLS) means the first was the live one: keep it.
-            const st = pending.stats ? pending.stats() : null;
-            if (transports.has(pid) || pending.status === NetTransport.STATUS.OPEN || (st && st.connection === "connected")) return null;
-            // An answered pc cannot take a second offer: a fresh one answers it.
-            if (!newTransport("guest")) return null;
-            pending = transport;
-            const res = await NetHandshake.acceptInvite(pending, inviteCode, localProfile());
-            if (!operationCurrent(gen) || transport !== pending) return null;
-            if (!res.ok) return null;
+            // Nostr keeps publishing the first answer if a re-answer fails. Keep
+            // its transport and watcher until a replacement is ready to publish.
+            const old = pending;
+            const keep = () => transports.has(pid) || old.status === NetTransport.STATUS.OPEN || old.stats?.()?.connection === "connected";
+            if (keep()) return null;
+            const fresh = makeTransport({ role: "guest", name: "guest" });
+            if (!fresh) return null;
+            let res;
+            try {
+              res = await NetHandshake.acceptInvite(fresh, inviteCode, localProfile());
+              if (!res.ok || !operationCurrent(gen) || transport !== old || keep()) return null;
+              newTransport("guest", fresh);
+              pending = transport;
+            } finally {
+              if (pending !== fresh) { try { fresh.close(); } catch (_) { /* already closed */ } }
+            }
             if (res.peer) _peers.set(PEER_ONE, LobbyRoster.cleanCodeProfile(res.peer));
             answered = res;
             waitForOpen();   // the watcher on the dropped transport ended with it
