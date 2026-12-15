@@ -445,3 +445,15 @@ test("no circuit sets an ENGINE_MODELS flag whose baked tree has no crown", () =
   }
   assert.deepEqual(bad, [], "a baked tree with more bark than foliage renders as a post: rebake it with a crown first");
 });
+
+test("meshModel reports a cache hit whose mat differs from the registered one (#12402)", () => {
+  const env = buildContext(), g = env.sandbox.TrackGraph.create({});
+  const mesh = { pos: Float32Array.from([0, 0, 0, 1, 0, 0, 0, 1, 0]), idx: Uint32Array.from([0, 1, 2]) };
+  const a = g.meshModel("k", mesh, 3);
+  assert.equal(g.meshModel("k", mesh, 3), a, "same key + same mat is a silent hit");
+  assert.equal(g.stats().meshMatMismatch, 0);
+  assert.equal(g.meshModel("k", mesh, 5), a, "the hit still returns the first record");
+  assert.equal(g.meshModel("k", mesh), a);
+  assert.equal(g.stats().meshMatMismatch, 2, "both differing mats are reported");
+  assert.ok(Array.from(a.geo.mat).every((m) => m === 3), "the registered geometry keeps its first mat");
+});
