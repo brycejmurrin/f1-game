@@ -241,7 +241,7 @@ test("pines on both sides of the road share one handedness and one batch (#7385 
   }
 });
 
-test("a plain crown planted on a taken spot relocates or is noted, never silently dropped (#11826 T3)", () => {
+test("a plain crown planted on a taken spot is noted, never silently dropped (#11826 T3)", () => {
   for (const crown of [undefined, "vase", "weeping", "columnar"]) {
     const f = makeFixture(), col = [.2, .35, .18], opts = crown ? { crown } : {};
     f.nature.tree(0, 1, 10, 12, col, opts);
