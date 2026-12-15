@@ -110,6 +110,38 @@ test("healthy chunked mesh churn returns every buffer and VAO", () => {
   }
 });
 
+for (const failure of ["vao", "vertex", "index"]) {
+  for (const persistent of [false, true]) test(`chunked ${failure} refusal, persistent=${persistent}, retries once as a plain mesh`, () => {
+    const h = bootGlx(), geo = { ...chunkedGeo(), _keepFullGeometry: false };
+    const source = { ...geo };
+    h.reset();
+    let attempts = 0, buffers = 0;
+    h.gl.createVertexArray = () => {
+      buffers = 0;
+      attempts++;
+      return failure === "vao" && (persistent || attempts === 1) ? null : {};
+    };
+    h.gl.createBuffer = () => (++buffers === 1 ? "vertex" : "index") === failure && (persistent || attempts === 1) ? null : {};
+    const mesh = h.GLX.createChunkedMesh(geo, 72);
+    assert.equal(attempts, 2);
+    assert.equal(h.count("bufferData"), persistent ? 0 : 2);
+    assert.equal(h.count("bufferSubData"), 0);
+    const failures = persistent ? 2 : 1;
+    assert.equal(h.count("deleteVertexArray"), failure === "vao" ? 0 : failures);
+    assert.equal(h.count("deleteBuffer"), failure === "index" ? failures : 0);
+    for (const key of Object.keys(source)) assert.equal(geo[key], source[key], key);
+    if (persistent) return assert.equal(mesh, null);
+    assert.equal(mesh.chunks, null);
+    assert.equal(mesh.count, geo.idx.length);
+    h.GLX.begin(h.frame()); h.reset();
+    h.GLX.drawChunked(mesh, IDENTITY);
+    assert.equal(h.count("drawElements"), 1);
+    h.GLX.freeChunkedMesh(mesh);
+    assert.equal(h.count("deleteVertexArray"), 1);
+    assert.equal(h.count("deleteBuffer"), 2);
+  });
+}
+
 for (const failBucket of [1, 3]) test(`chunked index allocation failure in bucket ${failBucket} retires unpublished GPU handles`, () => {
   const h = bootGlx(), prior = h.GLX.createMesh(tri());
   h.GLX.begin(h.frame()); h.GLX.draw(prior, IDENTITY);
