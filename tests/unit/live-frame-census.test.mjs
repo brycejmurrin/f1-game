@@ -43,6 +43,25 @@ test("live-frame-census analyseTrace: merged toplevel busy per thread, GC split"
   assert.deepEqual([r.gc.minorN, r.gc.minorMs, r.gc.majorN, r.gc.majorMax], [1, 3, 1, 8]);
 });
 
+test("live-frame-census counts overlapping GC phases once per thread and kind", () => {
+  const pause = (name, ts, dur, tid = 1, pid = 1) => ({ ph: "X", name, pid, tid, ts, dur });
+  const { gc } = analyseTrace([
+    pause("V8.GC_SCAVENGER", 1100, 1800), // nested, delivered before its wrapper
+    pause("MinorGC", 1000, 2000),
+    pause("MinorMS", 3000, 1000), // adjacent pause
+    pause("MinorGC", 1000, 500, 2),
+    pause("MinorGC", 1000, 500, 1, 2),
+    pause("MajorGC", 5000, 4000),
+    pause("V8.GC_MARK_COMPACTOR", 5200, 3600),
+    pause("V8.GC_MARK_COMPACTOR", 10000, 2000), // V8-only trace
+    pause("V8.GC_MC_BACKGROUND", 5100, 600, 2),
+  ], 3);
+  assert.deepEqual(gc, {
+    minorN: 4, minorMs: 4, minorMax: 2,
+    majorN: 2, majorMs: 6, majorMax: 4, bgN: 1,
+  });
+});
+
 test("live-frame-census analyseProfile: self time by function and file", () => {
   const p = { startTime: 0, endTime: 4000, samples: [1, 2, 2, 3],
     nodes: [

@@ -112,7 +112,9 @@ const TLXMatPack = (function () {
     let _packAsync = true;
     _packAsync = TLXUtil.latchOn("apex26.tlxPackAsync");
     let _matBindGen = 0;
-    let _matRequested = new Set();
+    // Membership protects a token shared with a newer request. Do not retain failed
+    // arrays here: three.dispose() releases GPU storage but leaves image.data intact.
+    let _matRequested = new WeakSet();
 
     return {
       maps: matMaps,   // the placeholders tsl-lit binds at factory time (null: the baked path compiles out)
@@ -210,14 +212,18 @@ const TLXMatPack = (function () {
         // P4: a token still filling is held back (the procedural look stays bound) and bound once ready; a newer
         // call supersedes the wait, and the never-bound tokens it held are freed instead (WGX parity).
         const gen = ++_matBindGen;
-        _matRequested = new Set(maps ? [maps.albedo, maps.normal] : []);
+        _matRequested = new WeakSet(maps ? [maps.albedo, maps.normal].filter(Boolean) : []);
         const waits = maps ? [maps.albedo, maps.normal].filter((t) => t && t.pending && t.ready).map((t) => t.ready) : [];
         if (waits.length) {
           Promise.all(waits).then(() => {
             const live = (t) => !!(t && !t.pending && !t._freed);
             const a = live(maps.albedo) ? maps.albedo : null, nn = live(maps.normal) ? maps.normal : null;
             if (gen !== _matBindGen || !a) {
-              for (const t of new Set([a, nn])) if (t && (gen === _matBindGen || !_matRequested.has(t))) t.dispose();
+              for (const t of new Set([a, nn])) {
+                // A caller may have reused part of the live pack. Only bindNow retires it.
+                if (!t || t === matOwnedAlbedo || t === matOwnedNormal) continue;
+                if (gen === _matBindGen || !_matRequested.has(t)) t.dispose();
+              }
               return;
             }
             bindNow(Object.assign({}, maps, { albedo: a, normal: nn }));

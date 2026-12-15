@@ -8,8 +8,8 @@
    below, from VM rollouts (tests/data/learn-drill-refs.json "wake", tests/unit/drill-wake-vm.test.mjs).
    THE ARC NEVER REACHES THE DRIVER: sample(), score() and the guide read car positions and the stashed wake fields;
    the corner is the curated track.def.turns, never the curvature table. Nothing is written to a car outside begin()'s
-   placement, as the Aero drill places its cars. The guide reuses the Aero guide's ids and styles (css/overlays.css):
-   one drill runs at a time. LAZY_LEARN: defined at eval when the registry is up, else by LearnDoor.defineDrills. */
+   placement, as the Aero drill places its cars. The guide has its own ids (#learn-wake-guide, #learn-wake-retry, #11878)
+   and shares the Aero guide's styles (css/overlays.css). LAZY_LEARN: defined at eval when the registry is up, else by LearnDoor.defineDrills. */
 const WakeDrill = (function () {
   "use strict";
 
@@ -95,28 +95,11 @@ const WakeDrill = (function () {
 
   /** The live card: a top view of the footprint, the wake, grip and tow readout, RETRY. Render-only, 10 Hz. */
   function guide(G, port) {
-    const root = document.createElement("div");
-    root.id = "learn-aero-guide";
+    // Its own ids (#11878 A2): #learn-wake-guide / #learn-wake-retry, styled beside the Aero Lab's in css/overlays.css.
+    const { root, scope, ctx, task, readout, retry } = DrillCard.liveCard("wake", port);
     root.dataset.drill = "wake";
-    root.hidden = true;
-    const scope = document.createElement("canvas");
-    scope.width = 280;
-    scope.height = 148;
-    scope.setAttribute("aria-hidden", "true");
-    const ctx = scope.getContext("2d");
-    const task = document.createElement("strong");
-    task.setAttribute("role", "status");
     task.textContent = "Follow through the Curva Grande: keep your grip, stay within 30 m";
-    const readout = document.createElement("span");
-    const copy = document.createElement("div");
-    copy.append(task, readout);
-    const retry = document.createElement("button");
-    retry.type = "button";
-    retry.id = "learn-aero-retry";
-    retry.textContent = "RETRY";
-    retry.addEventListener("click", () => port.retry());
-    root.append(scope, copy, retry);
-    document.body.append(root);
+    root.append(retry);
     const X = 140, Y = 20, SX = 13, SY = 3.6;   // px per metre: lateral, longitudinal
     let next = 0;
     function paint(gap, dx) {

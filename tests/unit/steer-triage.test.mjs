@@ -44,6 +44,20 @@ test("symptoms: latch vs ramp, typing gate, uncalibrated pad", () => {
   assert.equal(triage(S({ pad: { connected: true, steer: 0.08 }, padRestOffset: 0.07 })).symptoms.length, 0);
 });
 
+test("ghost pointer: a non-zero holdPointers / canvasTouches count (the real inputState shape)", () => {
+  // debugStateNow: holdPointers = holdButtons.pointerCounts(), one count per wireHold() button (gas, brake, left, right).
+  const ghost = triage(S({ holdPointers: [0, 0, 1, 0], canvasTouches: 0, btn: { left: true, right: false, steerVal: -1 } }));
+  assert.deepEqual(ghost.symptoms.map((s) => s.note), [
+    "btn.left still true: a LATCH if no finger is down (four release nets)",
+    "holdPointers left:1: a GHOST pointer if no finger is down (its pointerup was lost; on the phone: ?inputdebug=1)"]);
+  assert.equal(ghost.symptoms[1].ref, ".claude/skills/input-controls/references/menu-leak-touch.md");
+  const stale = triage(S({ steerMode: "touch", holdPointers: [2, 0, 0, 0, 1], canvasTouches: 1 }));
+  assert.deepEqual(stale.symptoms.map((s) => s.note), [
+    "holdPointers gas:2 #4:1: a GHOST pointer if no finger is down (its pointerup was lost; on the phone: ?inputdebug=1)",
+    "canvasTouches 1: a stale canvas touch if no finger is down (its touchend was lost)"]);
+  assert.deepEqual(triage(S({ holdPointers: [0, 0, 0, 0], canvasTouches: 0 })).symptoms, []);
+});
+
 test("formatTriage and refusals", () => {
   assert.equal(formatTriage(triage(S())), [
     "steer source: buttons = 0.000 (steerMode buttons: the on-screen arrows)",

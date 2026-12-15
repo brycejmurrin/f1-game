@@ -656,6 +656,7 @@ const TyreModel = (function () {
   }
   function weatherGrip(tread, w) {
     const table = PhysicsConsts.WET_GRIP, t = Number.isInteger(tread) && tread >= 0 && tread <= 2 ? tread : 0;
+    if (w === 0) return table.dry[t];
     w = clamp(fin(w, 0), 0, 1);
     return w <= 0.5 ? table.dry[t] + (table.wet[t] - table.dry[t]) * w * 2 : table.wet[t] + (table.rain[t] - table.wet[t]) * (w - 0.5) * 2;
   }
@@ -944,8 +945,9 @@ const TyreModel = (function () {
     // A following car's record (HUD letter) moves to the best tread for the lap mean;
     // grip blends over WX_CHANGE_S, WX_HYST stops chatter. c.tread/c.mods never move.
     const WX_CHANGE_S = 3, WX_HYST = 0.002;
+    function blendMix(c, dt) { if (c.wxMix < 1) c.wxMix = Math.min(1, c.wxMix + (dt > 0 ? dt : 0) / WX_CHANGE_S); }
     function followWeather(c, dt) {
-      if (c.wxMix < 1) c.wxMix = Math.min(1, c.wxMix + (dt > 0 ? dt : 0) / WX_CHANGE_S);
+      blendMix(c, dt);
       const w = env.trackWetness ? env.trackWetness() : wetness(env.raceWeather, env.weatherArc);
       const want = bestTread(w), cur = c.tyre ? c.tyre.tread || 0 : -1;
       if (cur === want || (cur >= 0 && weatherGrip(want, w) < weatherGrip(cur, w) + WX_HYST)) return;
@@ -953,7 +955,10 @@ const TyreModel = (function () {
       c.tyre = want > 0 ? classRecord(classForTread(want)) : optionRecord(c.tyreOpt);
     }
     function update(c, dt) {
-      if (c && c.wxFollow && !c.retired) followWeather(c, dt);
+      // Wear on without a refit keeps the set; a blend in flight finishes (#11838 P1).
+      if (c && c.wxFollow && !c.retired) {
+        if (!on()) followWeather(c, dt); else blendMix(c, dt);
+      }
       if (!on() || !c || c.retired || c.finished) return;
       const track = env.track;
       if (!track || !(track.total > 0) || !(dt > 0)) return;

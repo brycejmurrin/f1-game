@@ -143,6 +143,7 @@ test("Aero Lab drill: quitting returns the player to the flow and session they c
   ensureGameModes(ctx);
   const DrillRegistry = vm.runInNewContext(readFileSync(join(ROOT, "js/learn-drills/registry.js"), "utf8") + "\n;DrillRegistry", ctx, { filename: absSrc("js/learn-drills/registry.js") });
   ctx.DrillRegistry = DrillRegistry;
+  ctx.DrillCard = vm.runInNewContext(readFileSync(join(ROOT, "js/learn-drills/drill-card.js"), "utf8") + "\n;DrillCard", ctx, { filename: absSrc("js/learn-drills/drill-card.js") });   // aero's guide builds through DrillCard.liveCard (#11878)
   ctx.AeroDrill = vm.runInNewContext(readFileSync(join(ROOT, "js/learn-drills/aero.js"), "utf8") + "\n;AeroDrill", ctx, { filename: absSrc("js/learn-drills/aero.js") });
   vm.runInNewContext(readFileSync(path, "utf8") + "\n;LearnDoor", ctx, { filename: absSrc("js/ui/learn-door.js") }).defineDrills();
   let goal = "none";

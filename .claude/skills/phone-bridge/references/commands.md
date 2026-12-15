@@ -42,6 +42,7 @@ in `js/agent/apex-bridge.js`), not this table.
 | `plan` | `name`, `args` | one summary of every step (§Plans) |
 | `gpuTest` | `op` start / stop / status / active | GPU TEST (`GpuTestRun`) |
 | `recorder` | `op` start / stop / isOn / json | PHONE TEST recorder |
+| `ledger` | none, or `on` true / false, `reset` true | the frame-phase ledger (`PerfSpans`, #6941): `{on, ring, phases, spans}` (per-phase p50 / p95 / p99); turn it `on`, run a stretch, then read it with no args |
 | `screen` | — | `{screen, state}`: the topmost visible screen (`title`, `select`, `setup`, `garage`, `loading`, `quali`, `results`, `pause`), else `drive-out` (the garage-out, state still `menu`) or `race` |
 | `tap` | one of `id`, `text` (the visible label, exact or prefix, case-blind), `data` ({name: value} for `data-<name>`), `tile` (a track id); `within` an id, `nth`; `until` a screen, `ms`; `waitMs` (≤ 30 000) | `{tapped, screen, state, ok, waited}`: `waitMs` polls until the control is in the page, visible and enabled, then taps (a refusal never waits); pointerdown, pointerup and click on the real control; hidden, disabled, not a control, ambiguous (add `nth`), or inside a denied area (§Any control) is refused with the reason |
 | `set` | a control (`id` / `text` / `data`) and `value`; or `key` (a SETTINGS FILE key) and `value` | control: `{set, value, screen}` through its own UI (a SettingRow's chevron, a select's change, a checkbox's click, a range's input + change); key: `{key, was, now, reload: true}` |
@@ -193,11 +194,11 @@ reads a car parked on its grid slot (the note above).
 ## Concurrency
 
 Each command is a READ or an ACTION (`isRead`, `READ_CMDS`, `CALL_READ` in `js/agent/apex-bridge.js`).
-- READ: `ping facts display geom frames screen snap rects overlaps dom`, `settings` read / diff (snapshot and restore are ACTIONs), `drive {stop}` / `{status}`, and `call` of a `CALL_READ`
+- READ: `ping facts display geom frames screen snap rects overlaps dom`, `ledger` with no args, `settings` read / diff (snapshot and restore are ACTIONs), `drive {stop}` / `{status}`, and `call` of a `CALL_READ`
   method with read-only args (`perf` / `info` / `audio` / `lifecycle` … with none; `physState world field logs scene`
   with any; `renderScale` none or `{lite:true}`; `diag` only `{download:false}`; `frametimeBench` none or `"snapshot"`).
 - ACTION: everything else (`tap nav set key scroll drive wait when plan batch reload path bench gpuTest recorder`,
-  any other `call`).
+  `ledger` with args, any other `call`).
 - ACTIONs run one at a time, oldest first; a READ starts as soon as a poll picks it, beside the running ACTION.
   Polling never stops. `reload`, `path` and `bench` wait behind the running ACTION.
 - Replies can arrive out of order: match on `re`. A reply whose post failed is posted again on the next poll.

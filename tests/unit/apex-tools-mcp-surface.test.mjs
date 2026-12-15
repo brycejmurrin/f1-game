@@ -30,6 +30,10 @@ test("serverFreshness: stale only when a loaded file is newer than the server; a
   assert.equal(stale.stale, true);
   assert.deepEqual(stale.staleFiles, [path.join("fixture-dir", "beta.mjs")]);
   assert.match(stale.fix, /restart the apex-tools MCP server/);
+  assert.equal(/^[0-9a-f]{40}$/.test(fresh.checkout), true, "checkout is resolved on first status, not dropped");
+  const src = fs.readFileSync(path.join(ROOT, "tools/mcp/apex-tools-mcp.mjs"), "utf8");
+  assert.equal(src.split("const SERVER_CHECKOUT = spawnSync").length, 1);
+  assert.equal(src.split("function serverCheckoutSha()").length, 2);
 });
 
 // #11505 m1: the watched list is the server's relative-import closure, not just the `../lib/` imports of two entries,

@@ -1123,3 +1123,22 @@ test("#11721 R3: start() clamps its rate to the replay speeds, as setSpeed does"
     assert.equal(replay.status().speed, want, "rate " + rate);
   }
 });
+
+test("WATCH changing driver while paused keeps the battle partner's onboard camera", () => {
+  const { replay, G, cars, options } = transportReplay();
+  let inset;
+  G.setPip = (car, cam) => { inset = [car?.code, cam]; };
+  options.script.passes = [];
+  // A 30 m gap at 50 m/s is a 0.6 s battle. The silent audio feed would make it 1.5 s.
+  options.traces.cars = { 1: line(0, 50, 0, 0, 30), 2: line(-30, 50, 0, 0, 30) };
+  replay.start({ ...options, camera: "heli" });
+  replay.seek(10);
+  assert.deepEqual(inset, ["BBB", "tcam"]);
+  replay.setPaused(true);
+  replay.tick(0.1);
+  assert.equal(replay.follow("BBB"), "BBB");
+  assert.deepEqual(cars.map(c => c.speed), [0, 0], "audio stays paused");
+  assert.deepEqual(inset, ["AAA", "tcam"]);
+  assert.equal(replay.status().broadcast.pip.label, "ONBOARD · AAA");
+  replay.stop();
+});

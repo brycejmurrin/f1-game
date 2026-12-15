@@ -1561,6 +1561,33 @@ test("radio lines and pack fetches obey GameAudio.enabled(), not the stored soun
   assert.equal(v.say("TYRES AT 50%", 3, "info"), false, "say() is silent with the mixer off and soundOn true");
 });
 
+test("radio TEST respects a live mixer mute even with SOUND saved on", () => {
+  const { RV, G, ctx, synth } = load({ voices: [LOCAL("Alpha")] });
+  const voice = RV.create(G);
+  ctx.GameAudio.enabled = () => false;
+  assert.equal(voice.preview("control"), false);
+  assert.equal(synth.calls.some((c) => c.m === "speak"), false);
+  ctx.GameAudio.enabled = () => true;
+  assert.equal(voice.preview("control"), true);
+});
+
+test("a recorded radio TEST rechecks the mixer after loading", async () => {
+  const { v, ctx } = packRig();
+  let on = true, plays = 0;
+  ctx.GameAudio.enabled = () => on;
+  v.pack.ready = () => false;
+  v.pack.load = async () => true;
+  v.pack.speak = () => { plays++; return true; };
+  assert.equal(v.preview("radio"), true);
+  on = false;
+  await Promise.resolve();
+  assert.equal(plays, 0);
+  on = true;
+  assert.equal(v.preview("radio"), true);
+  await Promise.resolve();
+  assert.equal(plays, 1);
+});
+
 test("recordedOn is one rule: announcer channel vs engineer channels (#6865 row 9)", () => {
   const synth = { speak() {}, cancel() {}, resume() {}, getVoices: () => [] };
   const fakePack = { stop() {}, busy: () => false, remaining: () => 0, ensure() {}, ready: () => true, speak: () => true, debug: () => ({}) };

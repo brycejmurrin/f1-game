@@ -27,10 +27,10 @@ Not for first-time dressing (`SKILL.md`), spline/elevation (**agent-view**) or G
 ./tools/mcp/apex-tools-mcp.sh call apex_graph_parity '{"base":"HEAD~1","id":"monza"}'
 BASE=<ref> node tools/track/graph-parity.cjs <id> # or --all; a clean tree with no BASE exits 2
 BASE=<ref> node tools/track/graph-parity.cjs --all
-npm run test:tooling-fast
-# instanced-draw.spec.js (browser) runs in CI group gfx on the PR; a whole group is Bryce's opt-in
+# instanced-draw.spec.js (browser) runs in CI group gfx on the PR
 node tools/track/verify-track.cjs <id>
 ```
+Then the local floor: AGENTS.md loop step 3 (one background call).
 
 Related: **renderer-debug**, **agent-view**.
 
@@ -75,8 +75,7 @@ judging a `graph-parity` mismatch.
    discrete keys) before expecting instancing savings.
 
 5. **Fast contract** (`node --test tests/unit/track-graph.test.mjs`, <1 s) **then GL wiring** (browser):
-   `instanced-draw.spec.js` runs in CI group `gfx` on the PR (a whole-group
-   dispatch is Bryce's opt-in); name it in the PR when the TLX/GLX instanced-draw path itself changed.
+   `instanced-draw.spec.js` runs in CI group `gfx` on the PR; name it in the PR when the TLX/GLX instanced-draw path itself changed.
 
 6. **Ship** — `npm run gen:check` ([shell/cache](../../check-changes/references/bump.md): `?v=dev`, no bump) if you edited `js/`. Visual spot-check:
    **playwright-probe** on a dense track (Spa, Vegas).

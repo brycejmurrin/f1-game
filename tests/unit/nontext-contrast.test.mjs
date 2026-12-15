@@ -435,7 +435,8 @@ function themeGetter(flags, id, { keep = null } = {}) {
 const panelAt1 = (v) => v.replace(/calc\(([\d.]+%?) \* var\(--hud-panel-a-eff\)\)/g, "$1");
 const SCENES = { black: "#000000", asphalt: "#3a3a40", "mid-grey": "#808080" };
 const HC_PLATE = [hud, ':root[data-ui-contrast="high"] .hud-box, :root[data-ui-contrast="high"] #announce', "background"];
-const SCOPE_SEL = ":is(#hud, #announce, #game-metrics)";
+const SCOPE_SEL = ":is(#hud, #announce, #game-metrics, #pm-hud-sample > *)";
+const SAMPLE = "#pm-hud-sample > *";
 const CASES = [
   { what: "radio card words", id: "#announce", ink: [hud, "#announce", "color"], plate: [hud, "#announce", "background"], hc: HC_PLATE },
   { what: "radio card WHO line", id: "#announce", ink: [hud, "#announce-who", "color"], plate: [hud, "#announce", "background"], hc: HC_PLATE },
@@ -452,6 +453,11 @@ const CASES = [
     hc: [hud, ':root[data-ui-contrast="high"] #hud-box-pos:not(.hud-prof-broadcast *)', "background"] },
   { what: "metrics panel", id: "#game-metrics", ink: [hud, "#game-metrics", "color"], plate: [hud, "#game-metrics", "background"] },
   { what: "metrics bar buttons", id: "#game-metrics", ink: [hud, "#game-metrics-bar > button", "color"], plate: [hud, "#game-metrics", "background"] },
+  // #11970: the readout label's ink is --hud-glance, a --text/--dim mix that computes on :root (LIGHT there) unless
+  // the scope restates it. The HUD SIZE sample's .hud-box (#pm-hud-sample > *) is the same plate inside the settings sheet.
+  { what: "readout label", id: "#hud", ink: [hud, ".hud-label", "color"], plate: [hud, ".hud-box", "background"], hc: HC_PLATE },
+  { what: "HUD SIZE sample label", id: SAMPLE, ink: [hud, ".hud-label", "color"], plate: [hud, ".hud-box", "background"], hc: HC_PLATE },
+  { what: "HUD SIZE sample value (inherited ink)", id: SAMPLE, ink: [tokens, SCOPE_SEL, "color"], plate: [hud, ".hud-box", "background"], hc: HC_PLATE },
   // NON-TEXT (1.4.11, 3:1): the parts of a chip that carry its state.
   { what: "blue flag edge", nonText: true, id: "#hud", ink: [hud, '#hud-flag[data-flag="blue"]', "border-left", (v) => v.split(" ").pop()], plate: [hud, '#hud-flag[data-flag="blue"]', "background"] },
   { what: "red flag keyline", nonText: true, id: "#hud", ink: [hud, "#hud-flag.flag-red", "outline", (v) => v.split(" ").pop()], plate: [hud, "#hud-flag.flag-red", "background"] },
@@ -515,6 +521,25 @@ test("the radio card, readouts, chips, flags and metrics clear 4.5:1 (text) / 3:
     }
   }
   assert.deepEqual(bad, []);
+});
+
+test("the HUD SIZE sample's box sits in the race-chrome dark scope, plain and HIGH CONTRAST (#11970)", () => {
+  // #pm-hud-sample (index.html) is a .hud-box on the dark --hud-strip-bg inside the settings sheet; outside the
+  // scope its label and value took LIGHT's --dim / --text (~1.3:1 and ~1.7:1). Its CHILD is scoped, not the
+  // sample: the SIZE PREVIEW caption and the GAS pad (css/dialogs.css) sit on the sheet and keep its inks.
+  for (const sel of [SCOPE_SEL, `:root[data-ui-contrast="high"] ${SCOPE_SEL}`]) {
+    const rule = tokens.find((r) => splitAt(r.selector, ",").includes(sel));
+    assert.ok(rule, `css/tokens.css must declare ${sel}`);
+  }
+  const list = splitAt(SCOPE_SEL.match(/^:is\((.*)\)$/)[1], ",");
+  assert.ok(list.includes("#pm-hud-sample > *"), `the dark-scope list ${SCOPE_SEL} must name #pm-hud-sample`);
+  assert.ok(!list.includes("#pm-hud-sample"), "scope the sample's box, not the sample: its caption sits on the light sheet");
+  // Anti-vacuity: the same label resolved from :root alone (no scope) fails LIGHT the way it was reported.
+  const { get } = themeGetter(["light"], "#pm-hud-sample");
+  const plate = resolve(panelAt1(src([hud, ".hud-box", "background"])), new Set(), get);
+  const ground = over(plate, { rgb: hex(SCENES["mid-grey"]), a: 1 });
+  const r = ratio(over(resolve(src([hud, ".hud-label", "color"]), new Set(), get), ground), ground);
+  assert.ok(r < 2, `the sample label without the scope measures ${r.toFixed(2)}:1; expected the reported ~1.3:1`);
 });
 
 test("anti-vacuity: the scope as it shipped before fails LIGHT the way it was reported", () => {
@@ -586,4 +611,55 @@ test("Studio's Endurance and Drafting labels clear AA on menu surfaces and inter
       assert.ok(ratio(over(paint("--plate-line"), paint("--carbon")), paint("--carbon")) >= 3, theme + " control edge");
     }
   }
+});
+
+// #11970 V2 + V3: menu inks that LIGHT (#f0f0f4) left at their bright dark-theme values. Each paints through a
+// theme token that LIGHT and SYSTEM-light re-point; the LIGHT ink must clear 4.5:1 over its own tint on LIGHT's
+// --bg, and the dark ink must stay the one that shipped.
+const lightBg = () => resolve(decl(tokens, ':root[data-ui-theme="light"]', "--bg"));
+
+test("LIGHT and SYSTEM-light: the track list's lap record and NIGHT / STREET / CLASSIC badges clear 4.5:1 (#11970 V2)", () => {
+  // Theme tokens, not light-dark(): #select and #season-setup pin color-scheme: dark and flip it only for
+  // data-ui-theme="light", so under SYSTEM on a light device light-dark() would pick the dark half.
+  const sheet = cssRules(read("css/race-setup.css"));
+  const bg = lightBg();
+  const selected = over(resolve(token("--plate-on")), bg);   // .track-row.active, LIGHT's --red is :root's
+  const SHIPPED = { ".track-row-rec": "#f6d200", ".trb-night": "#818cf8", ".trb-street": "#f59e0b", ".trb-classic": "#c8a862" };
+  const system = tokens.find((r) => r.selector === ':root[data-ui-theme="system"]' && r.context.includes(LIGHT_MQ));
+  assert.ok(system, "css/tokens.css must declare the SYSTEM-light block");
+  const bad = [];
+  for (const [sel, dark] of Object.entries(SHIPPED)) {
+    const name = (decl(sheet, sel, "color").match(/^var\((--[\w-]+)\)$/) || [])[1];
+    assert.ok(name, `${sel} must paint through a theme token`);
+    assert.equal(token(name), dark, `${sel} keeps its dark-theme ink`);
+    const light = decl(tokens, ':root[data-ui-theme="light"]', name);
+    assert.ok(light, `LIGHT must re-point ${name}`);
+    assert.equal(system.decls.get(name), light, `SYSTEM-light must re-point ${name} the same`);
+    const tint = decl(sheet, sel, "background");
+    for (const [where, row] of [["--bg", bg], ["selected row", selected]]) {
+      const ground = tint ? over(resolve(tint), row) : row;
+      const r = ratio(resolve(light), ground);
+      if (r < 4.5) bad.push(`${sel} ${light} ${r.toFixed(2)}:1 on ${where}`);
+    }
+    // Anti-vacuity: the dark ink alone is what was reported (1.31-2.31:1).
+    assert.ok(ratio(resolve(dark), tint ? over(resolve(tint), bg) : bg) < 3, `${sel}: ${dark} should fail LIGHT`);
+  }
+  assert.deepEqual(bad, []);
+});
+
+test("LIGHT and SYSTEM-light: car setup's UNLIMITED button (on) clears 4.5:1 through --cs-go (#11970 V3)", () => {
+  // The button paints through #carsetup's --cs-go token (#11856), which LIGHT and SYSTEM-light re-point
+  // to a dark green; the dark theme keeps #0c8.
+  const sheet = cssRules(read("css/carsetup.css"));
+  const name = (decl(sheet, ".cs-unlimited-btn.on", "color").match(/^var\((--[\w-]+)\)$/) || [])[1];
+  assert.ok(name, "the button paints through a #carsetup theme token");
+  const dark = decl(sheet, "#carsetup", name);
+  const light = decl(sheet, ':root[data-ui-theme="light"] #carsetup', name);
+  assert.ok(light, "LIGHT must re-point --cs-go");
+  const system = sheet.find((r) => r.selector === ':root[data-ui-theme="system"] #carsetup' && r.context.includes(LIGHT_MQ));
+  assert.equal(system && system.decls.get(name), light, `SYSTEM-light must re-point ${name} the same`);
+  const ground = over(resolve(decl(sheet, ".cs-unlimited-btn.on", "background")), lightBg());
+  const r = ratio(resolve(light), ground);
+  assert.ok(r >= 4.5, `.cs-unlimited-btn.on ${light} is ${r.toFixed(2)}:1 on its tint over LIGHT --bg`);
+  assert.ok(ratio(resolve(dark), ground) < 3, "anti-vacuity: the dark ink #0c8 fails LIGHT (~1.6:1)");
 });

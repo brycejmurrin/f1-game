@@ -1,1 +1,0 @@
-Fixed: loopback test wire now shares the rtc critical EVENT outbound cap so agent specs see the same shedding as the real wire (no player path).

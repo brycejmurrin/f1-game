@@ -5,7 +5,7 @@
 
    Shown only while some part is past Damage.SHOW. Hidden in MINIMAL, under a
    broadcast camera and by DISPLAY › HUD › DAMAGE (css/hud.css). Writes only
-   on change (levels quantized), so a steady state costs one compare a frame. */
+   on change (levels and spoken percentages quantized). */
 const HudDamage = (function () {
   "use strict";
 
@@ -24,7 +24,7 @@ const HudDamage = (function () {
   /** Text fallback: the worst part in a few characters, + SUSP for a knock. */
   function text(r, best = r ? worstPart(r) : -1, separator = " ") {
     if (!r) return "";
-    const t = best >= 0 ? PARTS[best][1] + " " + Math.round(r[PARTS[best][0]] * 10) * 10 + "%" : "";
+    const t = best >= 0 ? PARTS[best][1] + " " + tenth(r[PARTS[best][0]]) * 10 + "%" : "";
     return r.knock ? (t ? t + separator + "SUSP" : "SUSP") : t;
   }
   /** Screen-reader label: every damaged part in words. */
@@ -32,19 +32,14 @@ const HudDamage = (function () {
     const out = [];
     if (r) for (let i = 0; i < PARTS.length; i++) {
       const v = r[PARTS[i][0]];
-      if (v >= 0.15) out.push(PARTS[i][2] + " " + Math.round(v * 10) * 10 + "%");
+      if (v >= 0.15) out.push(PARTS[i][2] + " " + tenth(v) * 10 + "%");
     }
     if (r && r.knock) out.push(I18n.t("hud.damage.knock", null, "suspension knock"));
     return I18n.t("hud.damage.label", { parts: out.length ? out.join(", ") : I18n.t("hud.damage.none", null, "none") }, "Car damage: {parts}");
   }
 
-  // Quantized signature of what is drawn; a repaint only when it changes.
-  // Every part's tenth, not only the worst one's: the label names each part's
-  // percent, so a non-worst part moving 10 % within its level left it stale.
-  function sig(r) {
-    return r ? level(r.fwL) + level(r.fwR) * 4 + level(r.rw) * 16 + level(r.floor) * 64 + (r.knock ? 256 : 0)
-      + (Math.round(r.fwL * 10) + Math.round(r.fwR * 10) * 11 + Math.round(r.rw * 10) * 121 + Math.round(r.floor * 10) * 1331) * 512 : -1;
-  }
+  // Below the first tint nothing is spoken, even if the damage rounds to 10%.
+  function tenth(v) { return v >= 0.15 ? Math.round(v * 10) : 0; }
 
   /** el = #hud-damage; r = Damage.get(player) or null. Returns shown. */
   function paint(el, r, show) {
@@ -53,19 +48,38 @@ const HudDamage = (function () {
     if (el.hidden === on) el.hidden = !on;
     if (!on) return false;
     const best = worstPart(r);
-    const s = sig(r) * (PARTS.length + 1) + best;
-    if (el._dmgSig === s) return true;
-    el._dmgSig = s;
-    el.toggleAttribute?.("data-damage-severe", r.knock || (best >= 0 && level(r[PARTS[best][0]]) === 3));
+    // The diagram, worst-part text and spoken list can change independently.
+    // Base 4 for tint levels, base 11 for spoken tenths (0 through 10).
+    const worst = best < 0 ? 0 : r[PARTS[best][0]];
+    const knock = r.knock ? 1 : 0;
+    let diagram = knock, spoken = knock;
     for (let i = 0; i < PARTS.length; i++) {
-      const p = el.querySelector('[data-part="' + PARTS[i][0] + '"]');
-      if (p) p.setAttribute("data-lvl", String(level(r[PARTS[i][0]])));
+      const key = PARTS[i][0];
+      diagram = diagram * 4 + level(r[key]);
+      spoken = spoken * 11 + tenth(r[key]);
     }
-    const k = el.querySelector('[data-part="knock"]');
-    if (k) k.setAttribute("data-lvl", r.knock ? "3" : "0");
-    const t = el.querySelector("[data-dmg-text]");
-    if (t) t.textContent = text(r, best, "\n");
-    el.setAttribute("aria-label", label(r));
+    if (el._dmgDiagram !== diagram) {
+      el._dmgDiagram = diagram;
+      el.toggleAttribute?.("data-damage-severe", r.knock || level(worst) === 3);
+      function tint(key, value) {
+        el.querySelector('[data-part="' + key + '"]')?.setAttribute("data-lvl", String(value));
+      }
+      for (const [key] of PARTS) tint(key, level(r[key]));
+      tint("knock", r.knock ? 3 : 0);
+    }
+    // A side swap can change the text even at equal rounded damage.
+    const summary = best * 22 + tenth(worst) * 2 + knock;
+    if (el._dmgText !== summary) {
+      el._dmgText = summary;
+      const t = el.querySelector("[data-dmg-text]");
+      if (t) t.textContent = text(r, best, "\n");
+    }
+    const lang = I18n.lang();
+    if (el._dmgSpoken !== spoken || el._dmgLang !== lang) {
+      el._dmgSpoken = spoken;
+      el._dmgLang = lang;
+      el.setAttribute("aria-label", label(r));
+    }
     return true;
   }
 

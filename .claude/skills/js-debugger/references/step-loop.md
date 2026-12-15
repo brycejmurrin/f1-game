@@ -51,6 +51,11 @@ PACE only (AGENTS.md §Physics: PACE scales ground speed). So "80" read as dash
 km/h is `c.speed > 80 / 3.6` (22.2) at default PACE; quote the converted threshold
 back to the user.
 
+Start from `node tools/mcp/js-debugger-break-recipe.mjs --fn updateCar --kph 80`: it prints this JSON with the
+line filled in. It skips only one-line `if (...) return;` guards, so its line can sit before a braced early return
+(for `updateCar`, before the retired/finished returns); harmless for a player condition, but check the body with
+`lsp_definition {symbol:"updateCar", body:true}` when the pause must be past them.
+
 ```js
 debugger_break {breakpoints:[{url:"js/game.js", line:<first body line past the early returns>,
   condition:"c.isPlayer && c.speed > 22.2"}],
@@ -60,8 +65,8 @@ debugger_break {breakpoints:[{url:"js/game.js", line:<first body line past the e
 
 `jump(frac, speed)` sets the player's ground speed in m/s; `setInput({throttle:true})`
 keeps it there (`clearInput()` after). Without `jump`, hold throttle and allow
-`timeoutMs:30000` or `keep:true` and re-wait. Get the line from `lsp_definition
-{symbol:"updateCar", body:true}`, never from this file. Under software GL, `attach`, `detach`
+`timeoutMs:30000` or `keep:true` and re-wait. Take the line from the recipe or `lsp_definition`,
+never from this file. Under software GL, `attach`, `detach`
 and `debugger_exceptions` can time out yet apply; `__apex.headless(true)` makes
 them fast. A run stopped at a breakpoint reads `paused`, not `unknown`.
 

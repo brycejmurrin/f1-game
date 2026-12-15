@@ -41,9 +41,15 @@ run is long, hung, or targets a worker.
 - Probing `js/` game code a test loads through `vm`: give the repo path (`js/physics/brake-cue.js`);
   every filename form and unnamed copies bind (see the reference §Node tests and processes). Probe a body line past
   the early returns you care about, not the `function` header line (page breakpoints too).
+- One probe per position: a second probe on the same line gets `resolved: []`, `hits: 0` and "Breakpoint at
+  specified location already exists". Merge the expressions into one object (`({v, vC})`), or put the conditioned
+  twin on the next line.
+- `hits` is exact only when `hitsExact` is not `false`; past `maxValues` (default 20) a vm context that did not
+  flush reports `hitsAtLeast` (raise `maxValues` for the exact count). `captureLocals: N` pauses the first N hits
+  per vm context, so a suite that loads the file in 5 contexts returns up to 5×N captures.
 - `runner:"test"` = real `node --test`; `children:true` auto-attaches Node processes the test spawns.
-- Interactive instead: `node --inspect-brk=127.0.0.1:9229 <file>`, then `debugger_targets` on
-  `http://127.0.0.1:9229` and attach the `node` row (stops at Break on start; repo paths as URLs).
+- Interactive instead: the `--inspect-brk` recipe (and why `--test` with several files hangs) lives in
+  `docs/TESTING.md` §Debug a Node test.
 
 ## Targets and viewport
 

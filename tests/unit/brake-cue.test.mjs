@@ -112,6 +112,15 @@ test("#2177: aero corner speed is the bare sqrt(lat·R) at df 0 and the AI envel
   }
 });
 
+test("create() without setLevel is OFF, the shipped default (#11838 P3)", () => {
+  const cx = { window: {}, PhysicsConsts, performance: { now: () => 0 },
+    M4: { clamp: (v, a, b) => Math.max(a, Math.min(b, v)) } };
+  vm.runInNewContext(src, cx, { filename: absSrc("js/physics/brake-cue.js") });
+  const cue = cx.BrakeCue.create({});
+  assert.equal(cue.on(), false);
+  assert.equal(cue.debug().level, 1);
+});
+
 // ── tick(): the ON path, with a stub track (P1-18) ──────────────────────────────────────────────
 // A hairpin (k = 1/20) starts `cornerAt` metres ahead of s = 0; the straight before it is flat.
 function cueRig({ vt, speed, cornerAt, level = 6 }) {

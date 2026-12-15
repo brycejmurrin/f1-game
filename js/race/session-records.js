@@ -94,8 +94,8 @@ var SessionRecords = (function () {
       }
       return selected;
     }
-    function comparableBoard(id) {
-      return comparableKeys().flatMap(context => GameStore.ttBoard(id, context)).sort((a, b) => a.t - b.t);
+    function comparableBoard(id, refresh = false) {
+      return comparableKeys().flatMap((context, i) => GameStore.ttBoard(id, context, refresh && i === 0)).sort((a, b) => a.t - b.t);
     }
     // The InputGhost lap meta: game.js restartTTRecorders calls it too (one builder, #10404). G.seed is simSeed().
     function inputMeta() {
@@ -165,7 +165,7 @@ var SessionRecords = (function () {
       if (!accept()) return false;
       laps.push(lapTime);
       const c = G.player;
-      const priorBest = G.ttRecord;
+      const priorBest = Math.min(G.ttRecord, comparableBoard(G.track.def.id, true)[0]?.t ?? Infinity);
       GameStore.ttBoardAdd(G.track.def.id, { t: lapTime, teamId: c.team.id, code: c.code, name: c.name, ts: Date.now(), context: key });
       // #5588 B: a ghost is only replaced by a FASTER lap, so it keeps the better of the held and the new medal.
       // #10895: platinum is time-trial only (#10754). A daily lap caps at gold; a stored platinum is not rewritten.
@@ -195,7 +195,7 @@ var SessionRecords = (function () {
       const won = medal && medal !== held && (up || raised) ? medal.toUpperCase() + " MEDAL" : "";
       if (G.daily.isActive()) G.daily.record(lapTime, key);
       const record = lapTime < priorBest;
-      if (record) G.ttRecord = lapTime;
+      G.ttRecord = record ? lapTime : priorBest;
       G.ttNewRecord = record;
       if (lapTime < acceptedBest()) classSession.set(key, { best: lapTime, newRecord: record, priorBest });
       const line = record ? (won ? won + " — NEW RECORD " : "NEW RECORD ") + G.fmtTime(lapTime) : won;

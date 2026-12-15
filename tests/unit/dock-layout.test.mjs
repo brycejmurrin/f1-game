@@ -16,7 +16,9 @@ import { ROOT } from "../helpers/root.mjs";
 const SRC = fs.readFileSync(path.join(ROOT, "js/ui/dock-layout.js"), "utf8");
 
 const toolbarSource = fs.readFileSync(path.join(ROOT, "js/ui/dock-toolbar.js"), "utf8");
+const arrangeNumberSource = fs.readFileSync(path.join(ROOT, "js/ui/arrange-number.js"), "utf8");
 function installToolbar(ctx) {
+  vm.runInNewContext(arrangeNumberSource.replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/ui/arrange-number.js") });
   vm.runInNewContext(toolbarSource.replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/ui/dock-toolbar.js") });
 }
 
@@ -1050,6 +1052,35 @@ test("dock Done persists independent dimensions, Undo reverses reset and Cancel 
   assert.equal(sets.length, 1);
 });
 
+test("dock sizes take typed values in % or px and fine steps", () => {
+  const saved = { buttons: { controls: { "btn-throttle": { size: 120 } } } };
+  const { api, els, made } = bootCreate({ saved });
+  els["btn-throttle"] = { id: "btn-throttle", setAttribute() {}, removeAttribute() {},
+    getBoundingClientRect: () => ({ left: 0, top: 0, right: 80, bottom: 60, width: 80, height: 60 }) };
+  api.setEditing(true);
+  const field = key => made[0].querySelector("[data-k=" + key + "]");
+  const choose = (key, value) => { field(key).value = value; field(key).onchange(); };
+  const control = () => ({ ...api.bag().buttons.controls["btn-throttle"] });
+  field("tools").onclick();
+  choose("target", "btn-throttle");
+  choose("step", "1");
+  field("bigger").onclick();
+  assert.equal(control().size, 121, "a chosen step replaces the 10 % grid");
+  choose("size", "133.5");
+  assert.equal(control().size, 133.5, "a typed size is kept as typed");
+  choose("size", "500");
+  assert.equal(control().size, 175, "a typed size clamps to the stored range");
+  choose("section", "shape");
+  choose("widthUnit", "px");
+  choose("width", "100");
+  assert.equal(control().width, 125, "100 px over an 80 px button is 125 %");
+  choose("step", "0.5");
+  field("widthMore").onclick();
+  assert.equal(control().width, 125.78, "a half-pixel step from the painted 80 px");
+  field("undo").onclick();
+  assert.equal(control().width, 125);
+});
+
 test("global size Undo restores adaptive preferences and repaints the shared scale owner", () => {
   let repaints = 0;
   const { api, ctx, els, made, store } = bootCreate({ scalePrefs: { hudScale: 105 },
@@ -1478,7 +1509,7 @@ test("dock toolbar loads on first open, deduplicates a pending request and retri
   const { ctx, api, settings } = bootCreate({ lazyToolbar: true });
   const requests = [];
   ctx.ScriptLoader = { create: () => ({ load(paths) {
-    assert.deepEqual(Array.from(paths), ["js/ui/dock-toolbar.js"]);
+    assert.deepEqual(Array.from(paths), ["js/ui/arrange-number.js", "js/ui/dock-toolbar.js"]);
     return new Promise(resolve => requests.push(resolve));
   } }) };
   api.setEditing(true);

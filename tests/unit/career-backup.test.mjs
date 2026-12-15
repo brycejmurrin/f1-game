@@ -905,12 +905,13 @@ function restoreDaily(fileDaily, profileDaily, nextDay) {
   a.Career.load();
   const envelope = a.CareerBackup.build();
   const b = loadHarness();
+  vm.runInContext(src("js/career/badges.js"), b.ctx, { filename: absSrc("js/career/badges.js") });
   if (profileDaily) b.disk.set("apex26.daily.v1", JSON.stringify(profileDaily));
   b.Career.load();
   assert.equal(b.CareerBackup.apply(JSON.parse(JSON.stringify(envelope)), { focusFlavour: "driver" }).ok, true);
   const streak = JSON.parse(b.disk.get("apex26.daily.v1")).streak;
+  const atImport = !!JSON.parse(b.disk.get("apex26.badges") || "{}").got?.daily_streak;
   // The next day's lap through the real DailyChallenge.record → Badges.onStreak path.
-  vm.runInContext(src("js/career/badges.js"), b.ctx, { filename: absSrc("js/career/badges.js") });
   ensureGameModes(b.ctx);
   vm.runInContext(src("js/race/daily-challenge.js"), b.ctx, { filename: absSrc("js/race/daily-challenge.js") });
   b.ctx.G = { store: b.store, seed: 1, startRace() {} };
@@ -919,13 +920,22 @@ function restoreDaily(fileDaily, profileDaily, nextDay) {
   daily.record(80);
   const next = JSON.parse(JSON.stringify(daily.data().streak));   // out of the vm realm
   const devotion = !!vm.runInContext("Badges.read()", b.ctx).got.daily_streak;
-  return { streak, next, devotion };
+  return { streak, next, devotion, atImport };
 }
+
+test("a joined seven-day streak earns DAILY DEVOTION even if the next lap comes after a gap", () => {
+  const r = restoreDaily(dailyRun("2026-12-01", 5), dailyRun("2026-12-06", 2), "2026-12-09");
+  assert.deepEqual(r.streak, { count: 7, last: "2026-12-07" });
+  assert.equal(r.atImport, true);
+  assert.equal(r.next.count, 1);
+  assert.equal(r.devotion, true);
+});
 
 test("#8161 restore joins the file's and the profile's daily runs; gaps stay gaps", () => {
   // The repro: Nov 26–30 in the file, Dec 1 in the profile → 6, and Dec 2 earns DAILY DEVOTION (7).
   let r = restoreDaily(dailyRun("2026-11-26", 5), dailyRun("2026-12-01", 1), "2026-12-02");
   assert.deepEqual(r.streak, { count: 6, last: "2026-12-01" }, "adjacent runs join across the restore");
+  assert.equal(r.atImport, false, "a six-day run has not earned it yet");
   assert.deepEqual(r.next, { count: 7, last: "2026-12-02" });
   assert.equal(r.devotion, true, "the next day's lap awards DAILY DEVOTION");
 

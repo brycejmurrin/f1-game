@@ -911,7 +911,10 @@ for (const win of PHONE_WINDOWS) test.describe("UI contract pause cells — " + 
 // THE TITLE DOORS NEVER PAINT UNDER 44 PX ON A TOUCH PHONE (#8337 row 2, Bryce's pick A 2026-12-04): Safari's
 // 852x283 tab fit no row tier at the touch floor, so the fit shrank the doors to 25.5-33.8 px (RACE 28.3). The
 // floor now holds and the door column scrolls (data-home-floor="scroll"); A and D still fit with no scroller
-// (46.8 px doors). Every window: each door paints >= 44 px and scrolls fully into the column's box.
+// (46.8 px doors). Every window: each door paints >= 44 px and scrolls fully into the column's box. Under 300 px
+// tall the floor either scrolls or fits whole at full size with no scroller: #12017 puts Career beside the
+// challenges there (no Continue tile), so the 6-row tier fits at --tf 1 (orchestrator decision A, #12017
+// issuecomment-7719884227).
 for (const win of PHONE_WINDOWS) test.describe("UI contract home door floor — " + win.name, () => {
   test.use({ ...uiTestOptions({ touch: true, viewport: win.viewport, deviceScaleFactor: 1 }) });
   test("every title door paints at least 44 px and is reachable", async ({ page }) => {
@@ -932,6 +935,7 @@ for (const win of PHONE_WINDOWS) test.describe("UI contract home door floor — 
       }
       mb.scrollTop = 0;
       return { floor: mb.getAttribute("data-home-floor"), tf: mb.style.getPropertyValue("--tf"), rows,
+        colScroll: mb.scrollHeight - mb.clientHeight,
         overlayScroll: ov.scrollHeight - ov.clientHeight, sideScroll: mb.scrollWidth - mb.clientWidth };
     });
     const tag = win.name + " home: ", dump = " " + JSON.stringify(home);
@@ -941,7 +945,10 @@ for (const win of PHONE_WINDOWS) test.describe("UI contract home door floor — 
     expect(home.rows.filter((d) => !d.inside).map((d) => d.id), tag + "every door scrolls fully into view" + dump).toEqual([]);
     expect(home.overlayScroll, tag + "the overlay itself never scrolls (only the door column may)" + dump).toBeLessThanOrEqual(1);
     expect(home.sideScroll, tag + "the column never scrolls sideways" + dump).toBeLessThanOrEqual(1);
-    if (win.viewport.height < 300) expect(home.floor, tag + "the short tab holds the floor and scrolls" + dump).toBe("scroll");
+    if (win.viewport.height < 300) {
+      const fitsWhole = home.floor === null && (home.tf === "" || parseFloat(home.tf) === 1) && home.colScroll <= 1;
+      expect(home.floor === "scroll" || fitsWhole, tag + "the short tab holds the floor and scrolls, or fits whole at full size" + dump).toBe(true);
+    }
     else expect(home.floor, tag + "a window that fits keeps its fit, no scroller" + dump).not.toBe("scroll");
   });
 });

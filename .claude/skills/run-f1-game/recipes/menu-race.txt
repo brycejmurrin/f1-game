@@ -1,5 +1,6 @@
 # The player's path from the title screen to lights out, through the real menus.
-# $1 = the circuit button label as `buttons` prints it on the circuit picker (default MONZA).
+# $1 = the circuit tile label, its aria-label (default MONZA); `press` scrolls a tile that is
+# off the strip into view. If one still ERRs, filter first: `type #sel-track-search <name>`.
 press Race — One Grand Prix
 press ${1:-MONZA}
 press RACE SETUP

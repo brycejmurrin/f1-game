@@ -74,6 +74,7 @@ var GameAudioCtx = (function () {
         return false;
       }
       h.setCtx(ctx);
+      lastFailedResume = 0;   // A replacement has not failed a gesture yet. Keep the retry cap until running.
       h.resetSignal();
       ctxGen++;   // buffers decoded on the old context are stale (js/audio/voice-pack.js)
       // iOS drops a VISIBLE page to "interrupted" for an alarm or Siri; a gamepad
@@ -96,6 +97,9 @@ var GameAudioCtx = (function () {
           scheduleOutputDeviceRebuild("sampleRate");
         }
         if (c.state === "running") {
+          // WebKit may hand the session back after the resume promise already settled.
+          lastFailedResume = 0;
+          rebuildTries = 0;
           ctxSampleRate = c.sampleRate;
           h.running();
         }
@@ -303,9 +307,11 @@ var GameAudioCtx = (function () {
         return;
       }
       if (isGesture) lastFailedResume = Date.now();
+      const generation = ctxGen;
       const p = ctx.resume();
       if (p && p.then) {
         p.then(() => {
+          if (generation !== ctxGen) return;   // A device switch replaced the graph during resume.
           // RESOLVED IS NOT RUNNING. WebKit resolves resume() on a context still
           // "interrupted" (a call, Siri, an alarm — webkit LayoutTests
           // audiocontext-state-interrupted.html; web-audio-api#2585): clearing

@@ -12,3 +12,13 @@ Its picker follows the year/GP/SESSION picker (`SESSION_TABS`), and `showTab` / 
 node is never reused across pickers.
 
 Design and the pace loop: `docs/notes/REAL-RACE-2026-09-27.md`.
+
+Tests (node, seconds):
+
+```sh
+node --test tests/unit/{real-race,real-race-script,real-race-lazy,real-race-tab-no-race,real-race-tab-gap-refresh,data-replay-improvements}.test.mjs
+```
+
+The browser proof is `tests/specs/real-race.spec.js` in the `modes` group (`tests/groups.json` `test:modes`), run by
+the PR shard, never locally. `pick-tests.mjs` does NOT select `modes` for a `js/data/real-race-*.js` edit: name the
+group in the PR yourself.

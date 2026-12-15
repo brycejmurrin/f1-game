@@ -61,9 +61,12 @@ test("per-kind SUPPRESSED counts of three real builds are unchanged by the refac
     // crowns now reach into walls or buildings (the footprint was across it before).
     // lampMast 5 -> 4 (#8104): the fence is mounted on the wall's top, so one
     // mast walked out past the limit finds clear ground behind it again.
+    // zolder tree 5 -> 13 (#11826 T3): a plain crown refused by a taken
+    // TREE_GAP spot is now noted, so eight repeats that used to vanish without
+    // a trace are counted (placement unchanged).
     monaco: { building: 5, cypress: 1, lampMast: 4, palm: 75, place: 1, plane: 1, stonePine: 3 },
     redbull: { tree: 71 },
-    zolder: { building: 1, grandstand: 1, pine: 5, tree: 5 },
+    zolder: { building: 1, grandstand: 1, pine: 5, tree: 13 },
   };
   for (const [id, want] of Object.entries(expect)) {
     const track = Tracks.build(Tracks.LIST.find((d) => d.id === id));

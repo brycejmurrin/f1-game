@@ -89,6 +89,26 @@ ensure_npm_prefix() {
     fi
   fi
 
+  if [[ -n "$nvm_node" ]]; then
+    hash -r 2>/dev/null || true
+    local node_now prefix_now node_ok=0
+    node_now="$(command -v node 2>/dev/null || true)"
+    if [[ "$node_now" == "$nvm_node" ]]; then
+      node_ok=1
+    elif [[ -n "$node_now" && -e "$node_now" && -e "$nvm_node" ]]; then
+      if [[ "$(readlink -f "$node_now" 2>/dev/null || echo "$node_now")" == "$(readlink -f "$nvm_node" 2>/dev/null || echo "$nvm_node")" ]]; then
+        node_ok=1
+      fi
+    fi
+    if [[ "$node_ok" -eq 1 ]]; then
+      prefix_now="$(npm config get prefix 2>/dev/null || true)"
+      if [[ -n "$prefix_now" && "$prefix_now" != "/" ]]; then
+        echo "npm prefix ok: $prefix_now (node=$node_now)"
+        return 0
+      fi
+    fi
+  fi
+
   # Persist across sessions: /usr/local/cargo/bin is first on Cloud PATH and
   # world-writable; symlink nvm's node there so `env node` beats /exec-daemon.
   local cargo_bin="/usr/local/cargo/bin"
@@ -396,6 +416,25 @@ ensure_apt_pkgs() {
 }
 
 ensure_apt_pkgs || true
+
+# Pinned workflow-lint binaries CI uses (actionlint + shellcheck only; no naga/glslang cargo).
+ensure_lint_bins() {
+  local lint_bin="$ROOT/artifacts/bin"
+  local cargo_bin="/usr/local/cargo/bin"
+  if ! bash "$ROOT/tools/env/install-lint-bins.sh" actionlint shellcheck; then
+    echo "WARN: install-lint-bins actionlint shellcheck failed (workflow lint may SKIP)" >&2
+  fi
+  # Same persistence slot as the nvm node link: first on Cloud PATH and world-writable.
+  if [[ -x "$lint_bin/actionlint" && -d "$cargo_bin" && -w "$cargo_bin" ]]; then
+    ln -sfn "$lint_bin/actionlint" "$cargo_bin/actionlint"
+    echo "linked $cargo_bin/actionlint -> $lint_bin/actionlint"
+  fi
+  if [[ -d "$lint_bin" ]]; then
+    export PATH="$lint_bin:${PATH:-}"
+  fi
+}
+
+ensure_lint_bins || true
 
 # MCP clones live under gitignored scratch/. A live clone dies on cold boot
 # unless the environment snapshot is Saved. Do this BEFORE any early exit

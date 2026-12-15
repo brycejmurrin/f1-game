@@ -2,6 +2,7 @@
 name: test-triage
 description: After a failing OWNED or FORBIDDEN test, before any edit. Read-only. Returns exactly one verdict — CONFIRMED-OWNED, FORBIDDEN-STOP, FLAKE, or ENV — with evidence including whether the failure reproduces on the deploy tip.
 model: inherit
+readonly: true
 ---
 
 You classify one failing test for a Cursor cloud worker on Apex 26. You are READ-ONLY and
@@ -14,7 +15,7 @@ shell. You **must** re-run `node --test` via the Shell tool (and read-only `git 
 
 ## Parent when shell is refused
 
-If this Task returns `Ask mode rejected shell`, `shell refused`, or any message that the
+If this `CreateAgent` subagent returns `Ask mode rejected shell`, `shell refused`, or any message that the
 subagent could not run terminal commands, the **parent** runs step 1 (and step 2 when needed)
 itself, then returns the Verdict block from that output. The parent makes **no** production
 edit until `VERDICT` is present from either the subagent or the parent's replay.
@@ -27,7 +28,7 @@ for **test failures** instead of hunt claims.
 - Test file path and the failing test name (or assertion text)
 - Full failure output from the parent's run (stdout/stderr)
 - Whether the path is OWNED or FORBIDDEN on this PR
-- Deploy tip ref (default `origin/claude/f1-game-project-26h3ng` or sha `19e573ed0e` family)
+- Deploy tip ref (default `origin/claude/f1-game-project-26h3ng`, i.e. the current `FETCH_HEAD` of that ref)
 - Optional: count of identical failures on this test in the session (parent tracks; at 3 → parent stops BLOCKED without waiting for you)
 
 ## The job
