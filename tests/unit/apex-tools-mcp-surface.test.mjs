@@ -540,7 +540,9 @@ const CAPTURE_ROUTES = ["apex_shot", "apex_shot_survey", "apex_capture_set", "ap
 test("#9419: tree routes leave tools/list but still resolve by name, through their router, and in apex_help", () => {
   const legacy = ["apex_pick_tests", "apex_select_specs", "apex_unit_test", "apex_bump_cache_check", "apex_verify_change_fast",
     "apex_evidence_compare", "apex_evidence_pack", "apex_claude_agents", "apex_cursor_agents", "apex_claude_auth",
-    "apex_claude_cloud_control", "apex_cursor_control", "apex_grok_control"];
+    "apex_claude_cloud_control", "apex_cursor_control", "apex_grok_control",
+    // #12228: the five vendor tools sit behind apex_harness {op}.
+    "apex_harness_auth", "apex_harness_sessions", "apex_harness_issue", "apex_harness_inbox", "apex_harness_control"];
   const out = rpc([
     { jsonrpc: "2.0", id: "list", method: "tools/list" },
     { jsonrpc: "2.0", id: "all", method: "tools/list", params: { includeRoutes: true } },
@@ -562,10 +564,10 @@ test("#9419: tree routes leave tools/list but still resolve by name, through the
     assert.ok(!listed.has(name), `${name} is not listed`);
     assert.ok(all.has(name), `${name} is published with includeRoutes`);
   }
-  for (const name of ["apex_verify", "apex_evidence", "apex_harness_control", "apex_harness_sessions", "apex_harness_auth", "apex_capture",
+  for (const name of ["apex_verify", "apex_evidence", "apex_harness", "apex_capture",
     "apex_job_start", "output_read"].filter((n) => all.has(n))) assert.ok(listed.has(name), `${name} stays listed`);
   assert.equal(all.size - listed.size, legacy.length + CAPTURE_ROUTES.length);
-  assert.equal(listed.size, 31, "31 here; the output gateway adds output_read for 32");
+  assert.equal(listed.size, 27, "27 here (#12228: five vendor tools behind apex_harness); the output gateway adds output_read for 28");
   assert.deepEqual(by("help").result.structuredContent.tools.filter((n) => legacy.includes(n)).sort(), [...legacy].sort(), "apex_help still names every route");
   for (const name of ["apex_pick_tests", "apex_select_specs", "apex_bump_cache_check", "apex_verify_change_fast"]) {
     const body = by(`call:${name}`).result.structuredContent;
@@ -644,6 +646,8 @@ test("tools/list preserves every accepted top-level input for compact discovery 
     "apex_garage", "apex_harness_sessions", "apex_harness_inbox"];
   const out = rpc([
     { jsonrpc: "2.0", id: "list", method: "tools/list" },
+    // #12228: the two harness routes are unlisted; their compact schemas are still published with includeRoutes.
+    { jsonrpc: "2.0", id: "all", method: "tools/list", params: { includeRoutes: true } },
     ...names.flatMap((tool) => [
       { jsonrpc: "2.0", id: tool, method: "tools/call", params: { name: "apex_help", arguments: { tool } } },
       { jsonrpc: "2.0", id: `${tool}:unknown`, method: "tools/call", params: { name: tool, arguments: { unsupportedDiscoveryInput: true } } },
@@ -683,9 +687,19 @@ test("tools/list preserves every accepted top-level input for compact discovery 
     if (spec.type === "object") return Object.fromEntries((spec.required || []).map((key) => [key, sample(spec.properties[key])]));
     return "x".repeat(spec.minLength || 1);
   }
+  const routes = out.find((m) => m.id === "all").result.tools;
+  // The listed router keeps every top-level input its five ops accept.
+  const harness = listed.tools.find((tool) => tool.name === "apex_harness").inputSchema;
+  for (const leaf of ["apex_harness_auth", "apex_harness_sessions", "apex_harness_issue", "apex_harness_inbox", "apex_harness_control"]) {
+    for (const key of Object.keys(routes.find((tool) => tool.name === leaf).inputSchema.properties)) {
+      assert.ok(Object.hasOwn(harness.properties, key), `apex_harness lists ${leaf}.${key}`);
+    }
+  }
+  assert.deepEqual(harness.required, ["op"]);
+  assert.equal(harness.additionalProperties, false);
   const patternedSamples = { "apex_harness_inbox.successor": "claude:session_Next" };
   for (const name of names) {
-    const published = listed.tools.find((tool) => tool.name === name).inputSchema;
+    const published = (listed.tools.find((tool) => tool.name === name) ?? routes.find((tool) => tool.name === name)).inputSchema;
     const full = out.find((m) => m.id === name).result.structuredContent.inputSchema;
     assert.deepEqual(Object.keys(published.properties).sort(), Object.keys(full.properties).sort(), `${name}: optional inputs remain discoverable`);
     assert.deepEqual(published.required || [], full.required || [], `${name}: required inputs retained`);
@@ -1106,7 +1120,7 @@ test("the server instructions name every tool in the table, and a tool the prose
     { jsonrpc: "2.0", id: 2, method: "tools/list" }]);
   const instructions = out.find((m) => m.id === 1).result.instructions;
   const names = out.find((m) => m.id === 2).result.tools.map((t) => t.name).filter((n) => n.startsWith("apex_"));
-  assert.equal(names.length, 31, names.join(",")); // exactly 31 listed since #11184 (capture routes unlisted)
+  assert.equal(names.length, 27, names.join(",")); // 31 since #11184 (capture routes unlisted); 27 since #12228 (apex_harness)
   const missing = names.filter((n) => !new RegExp(`\\b${n}\\b`).test(instructions));
   assert.deepEqual(missing, [], "every registered apex_* tool appears in the instructions");
   assert.ok(instructions.length <= 4096, `Claude Code keeps 4,096 chars of instructions (got ${instructions.length})`);
@@ -1274,7 +1288,7 @@ test("#10805: apex_harness_control variants match each provider and the flat sch
   };
   const providers = Object.keys(admitted);
   const calls = [
-    { jsonrpc: "2.0", id: "list", method: "tools/list" },
+    { jsonrpc: "2.0", id: "list", method: "tools/list", params: { includeRoutes: true } },
     { jsonrpc: "2.0", id: "help", method: "tools/call", params: { name: "apex_help", arguments: { tool: "apex_harness_control" } } },
     ...providers.map((provider) => ({
       jsonrpc: "2.0", id: `variant:${provider}`, method: "tools/call",
@@ -1297,7 +1311,8 @@ test("#10805: apex_harness_control variants match each provider and the flat sch
   assert.equal(listed.inputSchema.properties.operation.enum, undefined);
   assert.equal(help.inputSchema.properties.operation.enum, undefined);
     assert.ok(help.description.length <= 270, `description is ${help.description.length} chars`);
-    assert.equal(listed.description, help.description);
+    // #12228: unlisted behind apex_harness {op: "control"}; apex_help still carries each provider's operations.
+    assert.equal(listed.description, "Tree — compatibility route. Prefer apex_harness. See apex_help.");
     const described = help.description.slice("Tree — one provider. ".length, help.description.indexOf(". See apex_help"));
     assert.deepEqual(described.split(". "), providers.map((provider) =>
       `${provider}: ${help.variants[provider].properties.operation.enum.join(", ")}`));

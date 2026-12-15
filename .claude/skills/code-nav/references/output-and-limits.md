@@ -12,7 +12,7 @@
   For references, a name with more unrelated declarations than `AMBIGUOUS`
   (`tools/mcp/lsp-mcp.mjs`; e.g. `create`) is refused, because following one would be a guess. Pass `Head.member`
   or `file`+`line` instead. A case slip gets "did you mean TLX (…)?".
-- `lsp_callers` follows `const lerp = M4.lerp` to the local calls, marked
+- `lsp {op: "callers"}` follows `const lerp = M4.lerp` to the local calls, marked
   `(via lerp)`. Counted the plain way, `M4.lerp` shows only its alias lines; the
   callers view counts the real calls behind them.
 - "N of them through a destructure or alias": text counts include those rows,
@@ -25,7 +25,7 @@
 - An error such as "has no member" or "not found" is the answer; the next step is
   SKILL.md §Which call (on a miss).
 - Long output pages: the footer names the next `offset`, and `format: "concise"`
-  on `lsp_references` drops the source text. Start with counts (`files: true`)
+  on `lsp {op: "references"}` drops the source text. Start with counts (`files: true`)
   when file scope is enough; otherwise use a bounded page. Follow the footer's
   `offset` when impact analysis needs every caller/use; a first page is not exhaustive.
 - Read progressively: outline → relevant definition with `body: true` → affected
@@ -57,4 +57,4 @@
 - `APX1`/`APX2`: a call or read of a `Module.member` (or factory-instance member) that no declaration defines
   (`tools/mcp/member-check.mjs`): a TypeError or an always-undefined read the checker cannot see.
 - Configuration edits (including locally resolved extends chains) reload the persistent project before answering.
-- `lsp_definition {body: true}` shows 40 lines (`BODY_LINES`, `lsp-mcp.mjs:169`); pass `maxLines` for more.
+- `lsp {op: "definition", body: true}` shows 40 lines (`BODY_LINES`, `lsp-mcp.mjs:169`); pass `maxLines` for more.

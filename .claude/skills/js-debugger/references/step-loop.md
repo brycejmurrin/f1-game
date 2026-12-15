@@ -5,7 +5,7 @@
 1. Call `debugger_targets` with the real CDP `endpoint`; attach its exact
    `targetId` using `debugger_attach`. On a game page establish identity with
    `__apex.info()` and call `__apex.agentHelp()` once per page session.
-2. Find the function through `code-nav` (`lsp_definition {symbol, body:true}`;
+2. Find the function through `code-nav` (`lsp {op: "definition", symbol, body:true}`;
    fallback `node tools/mcp/lsp-mcp.mjs def Ghost.snapshot --body`), then narrow
    `debugger_scripts` by the returned file name, then use `debugger_source` with
    that row's `scriptId` (or its exact `url`) to find the statement. For a breakpoint, drop the query suffix.
@@ -54,7 +54,7 @@ back to the user.
 Start from `node tools/mcp/js-debugger-break-recipe.mjs --fn updateCar --kph 80`: it prints this JSON with the
 line filled in. It skips only one-line `if (...) return;` guards, so its line can sit before a braced early return
 (for `updateCar`, before the retired/finished returns); harmless for a player condition, but check the body with
-`lsp_definition {symbol:"updateCar", body:true}` when the pause must be past them.
+`lsp {op: "definition", symbol:"updateCar", body:true}` when the pause must be past them.
 
 ```js
 debugger_break {breakpoints:[{url:"js/game.js", line:<first body line past the early returns>,
@@ -65,7 +65,7 @@ debugger_break {breakpoints:[{url:"js/game.js", line:<first body line past the e
 
 `jump(frac, speed)` sets the player's ground speed in m/s; `setInput({throttle:true})`
 keeps it there (`clearInput()` after). Without `jump`, hold throttle and allow
-`timeoutMs:30000` or `keep:true` and re-wait. Take the line from the recipe or `lsp_definition`,
+`timeoutMs:30000` or `keep:true` and re-wait. Take the line from the recipe or `lsp {op: "definition"}`,
 never from this file. Under software GL, `attach`, `detach`
 and `debugger_exceptions` can time out yet apply; `__apex.headless(true)` makes
 them fast. A run stopped at a breakpoint reads `paused`, not `unknown`.
