@@ -88,6 +88,35 @@ for (const create of ["createMesh", "createTexMesh"]) {
   }
 }
 
+for (const failure of ["matrix", "color", "upload", "bucket", "none"]) {
+  test(`instanced batch owns its buffers until publication (failure: ${failure})`, () => {
+    const h = bootGlx(), matrices = Float32Array.from(IDENTITY), colors = new Float32Array(3);
+    h.reset();
+    const error = new RangeError("allocation failed"), made = [];
+    h.gl.createBuffer = () => {
+      const kind = ["vertex", "index", "matrix", "color"][made.length];
+      if (kind === failure) return null;
+      const buffer = { kind };
+      made.push(buffer);
+      return buffer;
+    };
+    if (failure === "upload") h.gl.bufferData = (_, src) => { if (src === colors) throw error; };
+    const opts = { get cellSize() { if (failure === "bucket") throw error; return 72; } };
+    const build = () => h.GLX.createInstancedBatch(tri(), matrices, colors, opts);
+    if (failure === "upload" || failure === "bucket") assert.throws(build, e => e === error);
+    else if (failure === "none") {
+      const batch = build();
+      assert.equal(batch.instances, 1);
+      assert.equal(h.count("deleteBuffer"), 0);
+      h.GLX.freeInstancedBatch(batch);
+    } else assert.equal(build(), null);
+    assert.equal(h.count("bufferData"), made.length);
+    for (const b of made) assert.equal(h.count("deleteBuffer", a => a[0] === b), 1, b.kind);
+    assert.equal(h.count("deleteVertexArray"), 1);
+    assert.equal(h.calls.filter(([op]) => op === "bindVertexArray").at(-1)[1][0], null);
+  });
+}
+
 test("a lost context creates nothing and frees nothing twice", () => {
   const h = bootGlx();
   const m = h.GLX.createMesh(tri());
