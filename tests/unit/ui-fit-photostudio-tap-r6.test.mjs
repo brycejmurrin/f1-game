@@ -37,7 +37,7 @@ test("r6 carve stays Photo Studio #ps-* (no foreign selectors)", () => {
 
 test("portrait studio: preview-band pad, guide, overflow and --bg (393×852 hunt)", () => {
   // cssRules/decl (no source-pin regex) — assertPinsAll is at its ceiling.
-  const phone = { context: /max-width:\s*640px/ };
+  const phone = { context: /max-width:\s*640px.*orientation:\s*portrait/ };
   assert.equal(decl(rules, "body.photo-studio-open", "background"), "var(--bg)",
     "open studio fills the letterbox with --bg (not white)");
   assert.equal(decl(rules, "#photo-studio", "--ps-preview-h", phone),
