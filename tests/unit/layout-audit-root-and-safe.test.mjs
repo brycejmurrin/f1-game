@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { diffAudits, diffVerdict, formatDiff } from "../../tools/ui/audit-diff.mjs";
 import { paintInsets, judgePaint } from "../../tools/lib/paint-floor.mjs";
-import { mergeAuditRows, markAbsentRoot, geometryEmulation, printedDprNote, parseArgv, LAYOUT_AUDIT_FLAGS, LAYOUT_AUDIT_HELP } from "../../tools/ui/layout-audit.mjs";
+import { markAbsentRoot, geometryEmulation, printedDprNote, parseArgv, LAYOUT_AUDIT_FLAGS, LAYOUT_AUDIT_HELP } from "../../tools/ui/layout-audit.mjs";
 import { CliArgError } from "../../tools/lib/cli-args.mjs";
 import { SCREENS } from "../../tools/ui/menu-screens.mjs";
 import { createLayoutAuditTimings } from "../../tools/ui/layout-audit-timings.mjs";
@@ -114,6 +114,22 @@ test("an absent root takes precedence over skips and cannot serve as a clean bas
   assert.deepEqual(recovered.added, []);
 });
 
+test("a partial audit indexes refreshed cells once and keeps other themes and scales", async () => {
+  const { mergeAuditRows } = await import("../../tools/ui/layout-audit.mjs");
+  let reads = 0;
+  const rows = Array.from({ length: 100 }, (_, i) => ({
+    get screen() { reads++; return "screen" + i; }, viewport: "phone@109", theme: "dark",
+  }));
+  const prior = rows.map(r => ({ screen: r.screen, viewport: r.viewport }));
+  const light = { ...prior[0], theme: "light" };
+  const absent = { ...prior[1], viewport: "phone@100", rootPresent: false };
+  reads = 0;
+  const merged = mergeAuditRows([...prior, light, absent], rows);
+  assert.equal(reads, rows.length);
+  assert.deepEqual(merged, [light, absent, ...rows]);
+  assert.equal(absent.skipped, "Screen root missing or hidden");
+});
+
 test("layout reports mark hidden roots unmeasured and retain specific failures", () => {
   const absent = markAbsentRoot(row({ rootPresent: false }));
   assert.equal(absent.skipped, "Screen root missing or hidden");
@@ -164,19 +180,4 @@ test("every index.html dialog and .screen root is a layout-audit SCREENS root", 
   assert.equal(shellRoots.length >= 20, true, `the index.html scan found ${shellRoots.length} roots; the regexes drifted`);
   const measured = new Set(SCREENS.map((s) => s.root));
   assert.deepEqual(shellRoots.filter((r) => !measured.has(r)), []);
-});
-
-test("a partial audit indexes refreshed cells once and keeps other themes and scales", () => {
-  let reads = 0;
-  const rows = Array.from({ length: 100 }, (_, i) => ({
-    get screen() { reads++; return "screen" + i; }, viewport: "phone@109", theme: "dark",
-  }));
-  const prior = rows.map(r => ({ screen: r.screen, viewport: r.viewport }));
-  const light = { ...prior[0], theme: "light" };
-  const absent = { ...prior[1], viewport: "phone@100", rootPresent: false };
-  reads = 0;
-  const merged = mergeAuditRows([...prior, light, absent], rows);
-  assert.equal(reads, rows.length);
-  assert.deepEqual(merged, [light, absent, ...rows]);
-  assert.equal(absent.skipped, "Screen root missing or hidden");
 });
