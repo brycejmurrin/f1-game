@@ -845,3 +845,16 @@ test("weekly history keeps a window of weeks and drops a week older than that wi
   assert.equal(days["2026-W41"].best, 70);
   assert.equal(stored.get("daily.v1"), undefined);
 });
+
+test("a delayed lap targets the captured challenge even after switching or stopping", () => {
+  for (const [variant, key] of [[undefined, "daily.v1"], ["evening", "evening.v1"], ["weekly", "weekly.v1"]]) {
+    const { d, stored } = load();
+    const plan = d.select("2026-12-28", "open", variant);
+    d.select("2026-12-29", "open");
+    d.stop();
+    stored.set(key, "[]");
+    assert.equal(d.record(81, "wet", plan).best, 81);
+    assert.deepEqual(Object.keys(JSON.parse(stored.get(key)).days), [plan.week || plan.day]);
+    assert.equal(d.record(82, "wet"), null);
+  }
+});

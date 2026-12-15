@@ -204,13 +204,13 @@ const DailyChallenge = (function () {
     }
 
     // Called from onTTLap for every valid lap of an active daily session.
-    function record(lapTime, context = null) {
-      if (!active || !validLap(lapTime)) return null;
-      const key = keyOf(active);
+    function record(lapTime, context = null, p = active) {
+      if (!p || !validLap(lapTime)) return null;
+      const key = keyOf(p);
       store.refreshLaps?.(key);
-      const d = data(key), day = active.day;
+      const d = data(key), day = p.day;
       if (key === WEEKLY_KEY) {
-        const e = recordWeek(d, active.week || day, lapTime, context);
+        const e = recordWeek(d, p.week || day, lapTime, context);
         store.set(WEEKLY_KEY, d);
         return e;
       }

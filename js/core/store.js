@@ -1073,7 +1073,6 @@ const GameStore = (function () {
       || (d && d.id) || (t && t.id) || "track");
   }
 
-  // ttRead stays module-private (ttBoard / ttBoardAdd* / ttParseBoard cover callers).
   return {
     store, ttBoard, ttBoardAdd, ttBoardAddResult, ttBoardSaveResult, ttParseBoard, ttPackBoard,
     hexToRgb, rgbToHex, seasonDriverId, migrateSeasonPoints,
