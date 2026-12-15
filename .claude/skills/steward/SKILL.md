@@ -42,10 +42,10 @@ reuse an id from a brief or from earlier, because the orchestrator rotates (#801
 2. **Open a draft PR at the first commit** (§Open) with the lane label and `Closes #<n>`.
 3. **Take over** on `CONTINUE PR #<n>`, before any push so nobody adopts the PR under you:
    `node tools/ci/gh-body.mjs --adopt --pr <n> --lease 4h` (`--owner <host>:<id>` off Claude). It writes your lease,
-   then the `adopts` comment, and refuses a live owner, a green `land` car, `hold` or a park label; a plain
-   `--lease --owner` checks none of that. Run the `needs-owner` DELETE it prints. Then work from the Hand-off block
-   and the Plan. `owner:` already names THIS session (resumed, compacted): skip `--adopt`, renew with `gh-body.mjs
-   --pr <n> --lease 4h --head`. Adoption, the lease and **Park**: [`references/lease.md`](references/lease.md).
+   then the `adopts` comment, and refuses a live owner, a green `land` car (the sentinel's: report, write nothing),
+   `hold` or a park label; a plain `--lease --owner` checks none. Run the `needs-owner` DELETE it prints. Then work from the Hand-off block
+   and the Plan. `owner:` already names THIS session (resumed): skip `--adopt`, renew with `gh-body.mjs --pr <n>
+   --lease 4h --head` (a `landing` lease adds its `--owner`, §Land 4). Adoption, **Park**: [`references/lease.md`](references/lease.md).
 4. **Already fixed** on the tip: comment the evidence (sha, repro) and close the issue as completed.
 5. **Cap.** At `STOP AT`, finish the unit, push, and refresh the Plan and Hand-off. A green draft with only ship left
    is finished, never released; code left is released with `needs-owner`; a wait parks.
@@ -137,8 +137,8 @@ Commands and the why: [`references/push.md`](references/push.md).
    "no pre-flip probe" is normal, a probe naming a conflict or red ratchet means sync first (§Red 5). The Hand-off
    `owner:` must name this session, else it refuses; refused and a push is needed: watch the PR again first.
    **Cursor, Codex, Grok:** `ship-pr` without `--apply` ([`references/vendors.md`](references/vendors.md) §Floor waits).
-   On an already-ready PR it prints `= ready-gate not-draft` and exits 1 ("refused"): that is no failure, the
-   step is only the `land` label of step 3 (flip nothing).
+   On an already-ready PR it prints `= ready-gate not-draft`, then "add `land` only (flip nothing)" and exits 0
+   (with `--apply` it exits 1, "nothing flipped"): the step is only the `land` label of step 3.
 3. `gh api -X POST repos/{o}/{r}/pulls/<n>/ccr/ready_for_review`, then add `land` (the §Lane 1 one-label call).
 4. Refresh the Hand-off block. `--handoff` writes it in one PATCH: the `land:` tick, `head:` and
    `owner: landing <host>:<id> until <ISO UTC>` (by hand: `gh-body --lease 4h --owner 'landing <host>:<id>' --head`;

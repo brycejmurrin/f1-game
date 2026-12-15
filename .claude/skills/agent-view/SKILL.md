@@ -11,14 +11,19 @@ Numeric one-offs can use `node tools/shot/agent.mjs monza world --vm --detail br
 the VM has no last-drawn frame, so raster/camera evidence still needs a browser.
 **Geometry, no browser (one command):** the corner list is `trackInfo({what:'corners'})`
 (curated FIA apexes, `source` says so; overlapping same-direction turns merge into one row
-labelled like `T1-T2`); `corners()` is curvature PEAKS, more than the official count, never "the corner list". Grade is `trackProfile(n).slope` (formula:
+labelled like `T1-T2`, so the official COUNT is `info().turns`, not the row count); `corners()` is curvature PEAKS,
+more than the official count, never "the corner list". Grade is `trackProfile(n).slope` (n caps at 1000; formula:
 track-geometry.md §Whole-lap recipe); `trackInfo({what:'profile'})` / CLI `track --what profile`
 is sampled `y`/`widthM`/`radiusM` with NO slope.
-`node tools/shot/apex-eval.mjs spa "({c:a.trackInfo({what:'corners'}), p:a.trackProfile(200)})" --raw --vm`
+`node tools/shot/apex-eval.mjs spa "({c:a.trackInfo({what:'corners'}), t:a.info().turns})" --raw --vm`
 (`--vm`: one Node VM boot, no Chromium, `race()` staged; `--raw` for full arrays; runs in a subagent too.)
-**Headless lap + sector times (one command):** `node tools/shot/policy-run.mjs monza --laps 1 --json` → `best`,
-`lapsDone`, `sectors` (`sectorState()`: `last`/`bests`/`fieldBest`); `--seconds` caps SIM time and defaults to
-fit the laps asked for. MCP wrap: `./tools/mcp/apex-tools-mcp.sh call apex_agent
+**Steepest grade + worst terrain-over-road (one command):** `node tools/track/lap-grade.cjs <id> --json` (VM); its
+`overRoad` sees terrain only at the road edges, so "poking through anywhere" also takes the mesh check
+(debug-tracks-sweeps.md §Street circuits).
+**Headless lap + sector times (one command, Node VM, runs in a subagent):** `node tools/shot/policy-run.mjs monza
+--laps 1 --json` → `best`, `lapsDone`, `cuts`, `sectors` (`sectorState()`: `last`/`bests`/`fieldBest`, the AI field's
+best); `--seconds` caps SIM time and defaults to fit the laps asked for. It is the policy driving, not the player;
+quote a lap only with `cuts` 0. MCP form of the other VM reads: `./tools/mcp/apex-tools-mcp.sh call apex_agent
 '{"track":"monza","command":"world","vm":true}'`. Full surface catalog, staging, and
 driving policy → [references/surface.md](references/surface.md).
 

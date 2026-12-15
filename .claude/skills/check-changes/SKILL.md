@@ -29,8 +29,8 @@ Answer in this order, and say which steps actually ran:
 2. **Already red?** `node tools/ci/deploy.mjs --train`: a red already on the deploy branch is not the user's (the **Already red?** bullet below).
 3. **The floor** (loop step 3) on the edit itself. It reads the working tree, so it needs the edit present: positional
    arguments are test files, not source paths to imagine. Until it has run on the edit, the verdict is *unknown*.
-4. **What stays unproven locally:** the browser groups `pick-tests` named run on the PR (rule 5). A CSS-only change has
-   no local signal at all: only the `baseline` screenshots see it (skill `survey-ui-matrix` for a look across devices).
+4. **What stays unproven locally:** the browser groups `pick-tests` named run on the PR (rule 5). A CSS-only change gets
+   only static checks locally (`css-vars-defined` and kin): how it looks shows only in `baseline` (skill `survey-ui-matrix`).
 
 
 ## Prerequisites
