@@ -72,7 +72,7 @@ Then, in order:
    unified silently: the choice is Bryce's.
 2. **One carve.** Move, re-point callers, delete the copy. A new file follows the new-file recipe in
    `.claude/rules/game-code.md`; IIFE stays IIFE. Run the leftover check of
-   [carves.md](../slim-bloat/references/carves.md) §1 (`lsp_references` on every removed symbol) and `lsp_diagnostics` on every edited file.
+   [carves.md](../slim-bloat/references/carves.md) §1 (`lsp` op `references` on every removed symbol) and `lsp_diagnostics` on every edited file.
 3. **Ratchets only go down** (the rule's home: `.claude/rules/game-code.md`). A Gardener PR never carries
    `ratchet-raise`; it may ADD a new per-file or shrink-only ceiling (a new row is not a raise).
 4. The floor (AGENTS.md rule 3), then the PR through skill `steward` (draft, one push per round, `pr-reviewer`

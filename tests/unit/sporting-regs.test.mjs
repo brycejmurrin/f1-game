@@ -500,6 +500,22 @@ test("a passed car that is then stricken (beached, rescued) drops the debt: the 
   assert.equal(w.info().owed, 0);
 });
 
+test("local yellow ignores pit-lane position changes and pauses a pre-existing give-back", () => {
+  const w = R.createYellowWatch(5), f = field(2);
+  w.tick(f.p, f.all, true, DT);
+  f.p.prog = 115;
+  assert.equal(w.tick(f.p, f.all, true, DT).type, "warn");
+  const before = w.info();
+  f.p.pitState = "out";
+  f.p.prog = 125; // pit exit runs alongside the yellow sector
+  assert.equal(w.tick(f.p, f.all, true, DT), null, "no new debt while in the lane");
+  assert.equal(w.tick(f.p, f.all, true, 6), null, "cannot serve a give-back in the lane");
+  assert.deepEqual(w.info(), before);
+  f.p.pitState = "none";
+  assert.equal(w.tick(f.p, f.all, true, DT), null, "rejoining does not replay the pit-lane pass");
+  assert.equal(w.tick(f.p, f.all, true, 5).sec, 5, "the original debt resumes after rejoining");
+});
+
 test("the player in the pit lane, or already flagged, gains nothing it must give back", () => {
   const w = R.createPassWatch(5), f = field(1);
   w.tick(f.p, f.all, 3, DT);

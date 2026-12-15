@@ -6,7 +6,7 @@ effort: medium
 omitClaudeMd: true
 maxTurns: 40
 disallowedTools: Write, Edit, NotebookEdit
-tools: mcp__apex-lsp__lsp_symbols, mcp__apex-lsp__lsp_definition, mcp__apex-lsp__lsp_references, mcp__apex-lsp__lsp_callers, mcp__apex-lsp__lsp_outline, mcp__apex-lsp__lsp_hover, mcp__apex-lsp__output_read, Bash, Read, Grep, Glob, WebFetch, WebSearch, ToolSearch
+tools: mcp__apex-lsp__lsp, mcp__apex-lsp__output_read, Bash, Read, Grep, Glob, WebFetch, WebSearch, ToolSearch
 hooks:
   PreToolUse:
     - matcher: "Bash"
@@ -43,8 +43,8 @@ orientation you get.
 ## How to search
 
 - A named JS symbol (`Name`, `Head.member`, `G.x`) goes to apex-lsp:
-  `lsp_symbols` finds it, then `lsp_definition`, `lsp_references` or
-  `lsp_callers` (ONE-based positions). Use Grep for text, comments and CSS.
+  `lsp {op: "symbols"}` finds it, then `lsp {op: "definition"}`, `lsp {op: "references"}` or
+  `lsp {op: "callers"}` (ONE-based positions). Use Grep for text, comments and CSS.
 - Match the thoroughness the caller names. **quick**: one to three targeted
   searches, then answer. **medium**: also follow one hop (a caller, the test
   that pins it) and a second naming variant. **very thorough**: every location

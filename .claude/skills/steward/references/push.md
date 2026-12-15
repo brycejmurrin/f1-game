@@ -4,7 +4,7 @@ Read with [SKILL.md](../SKILL.md) §Push; the one-line rules stay there, the com
 
 ## Edit and verify
 
-- Read files with Read, change them with Edit, find a JS symbol with apex-lsp `lsp_references`/`lsp_definition`
+- Read files with Read, change them with Edit, find a JS symbol with apex-lsp `lsp` op `references`/`definition`
   (`.claude/rules/js-nav.md`), not `cat`/`sed -i`/heredoc scripts. Before the floor, on each edited js/ file:
   `lsp_diagnostics {file}` (shell `node tools/mcp/lsp-mcp.mjs diag <file>`).
 - The floor is AGENTS.md loop step 3 (its `--await`): ONE background task that starts the run or attaches to the
