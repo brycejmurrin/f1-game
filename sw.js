@@ -2344,6 +2344,9 @@ self.addEventListener("fetch", (event) => {
       // page offline and on a slow link, for good.
       const bustShell = isShellBust ? await shellAtLeast(url.searchParams.get("b")) : undefined;
       const failFast = online && isVersion;
+      // A navigation is fetched with redirect "manual", so a server redirect comes back as an
+      // opaqueredirect (status 0, not ok): the browser follows it, the cached shell must not replace it (#12418 M1).
+      const passable = (r) => !!r && (r.ok || (req.mode === "navigate" && r.type === "opaqueredirect"));
       let timer, shellTimer;
       const timeout = new Promise((resolve) => {
         timer = setTimeout(() => resolve(null), isShellBust && !bustShell ? BUST_WAIT_MS : NAV_RACE_MS);
@@ -2360,12 +2363,12 @@ self.addEventListener("fetch", (event) => {
             const cached = (async () => (await matchPreferCurrent(req))
               || (url.search && await matchPreferCurrent(bare.href)) || matchPreferCurrent("index.html"))();
             // A late 503 or disconnect must leave the original lookup eligible.
-            const fresh = network.then(reply => reply?.ok ? reply : cached, () => cached);
+            const fresh = network.then(reply => passable(reply) ? reply : cached, () => cached);
             res = await Promise.race([fresh, cached]);
             if (!res) res = await Promise.race([network, timeout]);
           }
         } else res = await Promise.race([network, timeout]);
-        if (res && res.ok) return res;
+        if (passable(res)) return res;
         // A NON-OK version.json while online (a 503 or 404 mid-deploy) is passed
         // through as-is: the cached copy below would hand the guard a stale build
         // number, which is exactly what failing fast exists to prevent (#6633 L3).

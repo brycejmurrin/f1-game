@@ -7,7 +7,7 @@
    worker entry is loaded via new Worker(ScriptLoader.url(...)). */
 const BitmapDecode = (function () {
   "use strict";
-  let _w = null, _seq = 0;
+  let _w = null, _seq = 0, _stripV;
   const _pending = new Map();
   // A whole 256 strip is ~90 ms of decode on a desktop core (node, the shipped
   // pack); a phone core several times that. Generous: a timeout only falls back.
@@ -42,6 +42,8 @@ const BitmapDecode = (function () {
     if (_w) return _w;
     if (typeof Worker === "undefined") return null;
     try {
+      // strip.js's own `?v=` token: the worker imports it under the key sw.js precached (#12418 M2).
+      _stripV = url("js/render/shared/strip.js").split("v=")[1];
       const w = new Worker(url("js/workers/bitmap-decode-worker.js"));
       w.onmessage = (e) => {
         const m = e.data || {};
@@ -95,7 +97,7 @@ const BitmapDecode = (function () {
         // postMessage at a corpse — that throws, and leaving `_w` pointed at
         // it makes every later strip hit the same InvalidStateError forever.
         if (_w !== w) { settle(seq, new Error("bitmap worker dropped")); return; }
-        try { w.postMessage({ type: "strip", seq, blob, size, layers: last + 1 }); }
+        try { w.postMessage({ type: "strip", seq, blob, size, layers: last + 1, stripV: _stripV }); }
         catch (err) { if (_w === w) drop(); else settle(seq, err); }
       });
     } catch (_) { return null; }
