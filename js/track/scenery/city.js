@@ -64,7 +64,7 @@ const SceneryCity = (function () {
     // cityStyle.facadeHd (Monaco, Bryce's pilot pick M11); everywhere else facadeSurf(m) === m, byte for byte.
     const FACADE_HD = HI && !NIGHT && !!(def && def.cityStyle && def.cityStyle.facadeHd === true);
     const facadeSurf = (m) => (FACADE_HD && (m === MAT.CONCRETE || m === MAT.BRICK || m === MAT.STONE) ? m + FACADE_FRAC : m);
-    const hiFacade = (p, b, k, side, yBase, sw, sh, sd, rows, fh, railH, winH, nm, mull) => {
+    const hiFacade = (p, k, side, yBase, sw, sh, sd, rows, fh, railH, winH, nm, mull) => {
       const jBase = vadd(p.c, p.r, -side * (sw / 2 + 0.20));
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c <= nm; c++) {
@@ -243,7 +243,7 @@ const SceneryCity = (function () {
               s: [0.5, sh - 0.08, sd * 1.02], col: dayMull },
             { kind: "facadeMullion", k, side });
         }
-        if (hiNear) hiFacade(p, b, k, side, yBase, sw, sh, sd, rows, fh, railH, winH, nm, dayMull);
+        if (hiNear) hiFacade(p, k, side, yBase, sw, sh, sd, rows, fh, railH, winH, nm, dayMull);
         out._mat = 0; glassBuf._mat = 0;
         return ok;
       };
@@ -428,11 +428,11 @@ const SceneryCity = (function () {
       // Registered at w x d, a neighbour saw a smaller mass than was built and
       // stood inside it (cota frac 0.049: two towers' sections, 6.65 m deep).
       // The ROUND kinds build off `reach` = max(w, d), not w x d: a cylinder's
-      // radius is 0.5 reach, a pyramid's 0.62, a drum's 0.6. Registered at
+      // radius is 0.5 reach (a spire's base disc too, #12426), a pyramid's 0.62, a drum's 0.6. Registered at
       // w x d they claimed less ground than they stood on, and the street
       // retail block yielding to masses walked into them (sochi 0.590).
       const fw = kind === "podium" ? 1.35 : 1, fd = kind === "podium" ? 1.35 : kind === "jenga" ? 1.22 : 1;
-      const roundR = kind === "cylinder" ? 0.5 : kind === "pyramid" ? 0.62 : kind === "drum" ? 0.6 : 0;
+      const roundR = kind === "cylinder" || kind === "spire" ? 0.5 : kind === "pyramid" ? 0.62 : kind === "drum" ? 0.6 : 0;
       const footW = roundR ? 2 * roundR * reach : w * fw, footD = roundR ? 2 * roundR * reach : d * fd;
       if (massBlocked(a.c, footW, footD, b, 0.82)) { blockAt(k, side, dist - reach / 2, reach / 2); return; }
       // …and yield to a TREE already standing here. The circuit closure's trees
@@ -471,7 +471,7 @@ const SceneryCity = (function () {
               const sz = med ? dim(0.06, (sh / rowN) * 0.42, (faceW / cols) * 0.42) : dim(0.08, (sh / rowN) * 0.62, (faceW / cols) * 0.6);
               const pc = at(thick);
               if (SceneryGuards.sunk(pc, b, sz, terrainYAt)) continue;   // inside the hillside: invisible
-              if (med) { out._mat = MAT.GLASS; addBox(out, pc, sz, medWin, b); out._mat = 0; }
+              if (med) { const pm = out._mat; out._mat = MAT.GLASS; addBox(out, pc, sz, medWin, b); out._mat = pm; }   // restore the tower's METAL, not 0 (#12421 C1)
               else { const t01 = 0.42 + ry01 * 0.16; glassBuf._mat = MAT.GLASS; addBox(glassBuf, pc, sz, [t01 * 0.40, t01 * 0.47, t01 * 0.62], b); glassBuf._mat = 0; }
             }
           }
@@ -628,9 +628,10 @@ const SceneryCity = (function () {
         // from the cross arm × sec body pair). Cap rides with the arm.
         const SEP = (typeof TrackGeom !== "undefined" && TrackGeom.MIN_SEP) || 0.03;
         const cen2 = vadd(a.c, a.u, h * 0.5 + SEP);
-        addBox(out, cen2, [w * 0.5, h, d], bodyCol, b);                                                       // arm along width
-        if (NIGHT) neonFacade(cen2, b, side, w * 0.5, h, d, neon, k * 6.1 + side, na);
-        else dayGridAt(cen2, w * 0.5, h, d);
+        if (addBox(out, cen2, [w * 0.5, h, d], bodyCol, b) !== false) {   // arm along width; refused arm -> no facade (#12421 C2)
+          if (NIGHT) neonFacade(cen2, b, side, w * 0.5, h, d, neon, k * 6.1 + side, na);
+          else dayGridAt(cen2, w * 0.5, h, d);
+        }
         addBox(out, vadd(a.c, a.u, h + 0.5 + SEP), [w * 0.6, 1.0, d * 0.6], cap, b);
       } else if (kind === "arch") {                              // portal / gateway — two legs + spanning lintel
         // Legs split along the street (d), as notch's towers: sized across w and
