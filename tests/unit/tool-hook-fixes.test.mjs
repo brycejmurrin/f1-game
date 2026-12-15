@@ -171,9 +171,20 @@ test("post-edit.sh: assertPins delta vs HEAD (+N named, 0 silent)", () => {
 
 test("post-edit.sh: a new unregistered unit test names append-to-existing advice", () => {
   const rel = ["tests", "unit", ".hook-ephemeral-7824.test.mjs"].join("/");
-  const abs = path.join(ROOT, rel);
+  const r = hookRepo("post-edit-registration-");
   try {
-    fs.writeFileSync(abs, "// ephemeral hook fixture — coverage advice only.\nimport test from \"node:test\";\n");
+    // Keep the deliberately unregistered file invisible to parallel coverage audits.
+    // The real auditor resolves its scan root from its own path.
+    r.put("package.json", JSON.stringify({ scripts: {} }));
+    fs.mkdirSync(path.join(r.dir, "tests", "specs"), { recursive: true });
+    const audit = "tools/ci/test-coverage-audit.mjs";
+    r.put(audit, fs.readFileSync(path.join(ROOT, audit), "utf8"));
+    for (const dep of ["tools/ci/tooling-fast.mjs", "tools/gen/gen-test-groups.mjs"]) {
+      fs.mkdirSync(path.dirname(path.join(r.dir, dep)), { recursive: true });
+      fs.symlinkSync(path.join(ROOT, dep), path.join(r.dir, dep));
+    }
+    const abs = path.join(r.dir, rel);
+    r.put(rel, "// ephemeral hook fixture — coverage advice only.\nimport test from \"node:test\";\n");
     const out = spawnSync("bash", [path.join(ROOT, ".claude/hooks/post-edit.sh")], { encoding: "utf8",
       input: JSON.stringify({ tool_name: "Edit", hook_event_name: "PostToolUse", tool_input: { file_path: abs } }) });
     assert.equal(out.status, 0, out.stderr);
@@ -182,7 +193,7 @@ test("post-edit.sh: a new unregistered unit test names append-to-existing advice
       ctx.split("\n").some((line) => line.includes("append these cases to an existing registered test file instead")),
       true,
     );
-  } finally { fs.rmSync(abs, { force: true }); }
+  } finally { r.rm(); }
 });
 
 test("session-start.sh dry mode: names the bounded install and an open hatch, and changes nothing", () => {
