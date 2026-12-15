@@ -586,9 +586,11 @@ var AudioPanel = (() => {
     // Built here, not in index.html: the shell's node count is a shrink-only ratchet.
     const rpreset = $("as-rpreset");
     if (rpreset && rpreset.parentNode && !$("as-slang")) {
-      const label = typeof I18n !== "undefined" ? I18n.t("settings.spokenLang", null, "SPOKEN LANGUAGE") : "SPOKEN LANGUAGE";
-      const built = SettingRow.build("as-slang", label, SLANG_VALUES);
+      // English source text and default, so dom-apply never snapshots a translation as the default (#12436 M3).
+      const built = SettingRow.build("as-slang", "SPOKEN LANGUAGE", SLANG_VALUES);
       built.label.setAttribute("data-i18n", "settings.spokenLang");
+      built.label.setAttribute("data-i18n-default", "SPOKEN LANGUAGE");
+      if (typeof I18n !== "undefined") built.label.textContent = I18n.t("settings.spokenLang", null, "SPOKEN LANGUAGE");
       rpreset.parentNode.insertBefore(built.row, rpreset.nextSibling);
     }
     SettingRow.wire("as-slang", { values: SLANG_VALUES, read: slangNow,
