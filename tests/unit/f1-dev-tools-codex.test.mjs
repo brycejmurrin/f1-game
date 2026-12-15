@@ -237,7 +237,7 @@ test("Codex project workflows track reviewed upstream skills and resolve from th
     "garage-parts-livery": "b0d3f3d67d53247b4df9c2bee83c7d52ac0435367fce9449478cd24a91f2e671",
     "survey-track": "c8e91c526c61e9e94b5d57384ab7c95389da40f44034b35f2a61c3c6485c28bf",
     "js-debugger": "d9b0326dc1c70625ea3a6de9aa544334acc0d0d47d0a37460c84f8b95ab5f86e",
-    "run-f1-game": "9409cbc3a3e0f8920be27f730a75d1bea2e5b2903cb1147df1d6d420e0e30317",
+    "run-f1-game": "3bfefe65b33e75bd20a23cf54c0e5c72523659dcd23523ef705755b6eeeeace4",
     "code-nav": "cac86a36daa6bb0309523cfdd37f2662e4df6aedd0eccbb232b1ce20c039ae88",
     "check-changes": "258ed10a79fdafca678c4c0ff1923b166bbb499ff6bcb78302cf44bd0de68caf",
     "runtime-hunt": "1f77979d82f54078a9aa1c28a07cb98c2da79573c69e5059939b3cf6e3f74339",
