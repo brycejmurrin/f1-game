@@ -407,6 +407,7 @@ function snippetOf(src, n, max = 48) {
 }
 
 const ATTR_SINKS = new Set(["aria-label", "title", "placeholder"]);
+const STRING_ASSIGN = new Set(["=", "+=", "??=", "||=", "&&="]);
 
 /** Literal user-facing strings reaching sinks in one source. */
 export function guardSource(src, file = "<src>") {
@@ -416,7 +417,8 @@ export function guardSource(src, file = "<src>") {
   const sites = [];
 
   each(ast, (n) => {
-    if (n.type === "AssignmentExpression" && (n.operator === "=" || n.operator === "+=")) {
+    // `=`, `+=` and the logical `??=`, `||=`, `&&=` all store a string (#12435 M1).
+    if (n.type === "AssignmentExpression" && STRING_ASSIGN.has(n.operator)) {
       const p = propName(n.left);
       if (p !== "textContent") return;
       if (isI18nOnly(n.right)) return;
