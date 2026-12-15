@@ -7,7 +7,7 @@ import { fileURLToPath } from "url";
 import path from "path";
 import vm from "vm";
 import { absSrc } from "../helpers/abs-src.mjs";
-import { symbolSource } from "../helpers/game-source.mjs";
+import { gameSource, symbolSource } from "../helpers/game-source.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
 const require = createRequire(import.meta.url);
@@ -213,7 +213,7 @@ test("startRace retries the race-session load on Retry and quits to menu on Back
 // yield, so a failed session load + BACK, a save conflict or a lost GPU context
 // locked the round's brief with no race run. Run the REAL startRaceBody in a VM
 // with every dependency stubbed (game-vm UA: no yields) and read the stamp.
-function runStartRaceBody({ sessionOk = true, conflict = false, ctxLost = false, sessionSeq = null, choices = null } = {}) {
+function runStartRaceBody({ sessionOk = true, conflict = false, ctxLost = false, sessionSeq = null, choices = null, needsQuali = false } = {}) {
   const season = { round: 5 }, log = [];
   // sessionSeq: successive ensureRaceSession() results; choices: successive LoadingScreen.failed() answers.
   const seq = sessionSeq ? [...sessionSeq] : null, picks = choices ? [...choices] : null, n = { loads: 0, asked: 0 };
@@ -226,10 +226,13 @@ function runStartRaceBody({ sessionOk = true, conflict = false, ctxLost = false,
     Career: { inCareer: () => false, conflicted: () => conflict, markWeekendStarted() { if (!conflict) season.startedRound = season.round; } },
     ensureCareerBody: async () => true, ensureRaceSession: async () => { n.loads++; return seq ? !!seq.shift() : sessionOk; }, ensureAudio: async () => true, lazyBundles: { ensureResultsSheet: async () => true }, ensureLightPresets: async () => true,
     quitToMenu: () => log.push("quitToMenu"), quitToMenuAfterCtxLost: () => log.push("ctxLost"), announce: fn,
-    radioVoice: obj, flow: "race", season, SeasonCal: { conflicted: () => false, canRace: () => true },
+    radioVoice: obj, flow: "race", season, SeasonCal: { conflicted: () => false, canRace: () => true, lapsFor: (n) => n },
     resultsCam: obj, RaceCeremony: { resetLive: fn }, _roadReflectionTransition: {}, IncidentSim: obj, raceCtl: obj, wxArc: obj, DebrisWorld: obj, Scopes: obj,
     banner: obj, raceMessageHistory: null, announcer: {}, hud: {}, _menuGate: {},
-    loadTrack: fn, trackIdx: 0, drills: null, gfxContextLost: () => ctxLost, releaseFieldScratch: () => { throw STOP; },
+    loadTrack: fn, trackIdx: 0, drills: null, gfxContextLost: () => ctxLost, releaseFieldScratch: fn, makeCars: fn, coach: obj, PerfGov: obj,
+    cars: [], player: {}, raceLaps: 5, isQuali: () => false, duelOn: () => false, isTimeTrial: () => false, applyRaceSettings: fn, lapRec: {},
+    isWetRoad: () => false, Particles: obj, gridFromQuali: () => needsQuali, quali: { order: () => null },   // #12405 G1: a required grid, no stored order
+    openQuali: async () => log.push("openQuali"), G: {}, LastOut: { start: () => { throw STOP; } },
   });
   vm.runInContext(symbolSource("async function startRaceBody()") + "\nglobalThis.__run = startRaceBody;", ctx, { filename: "vm-slice:startRaceBody" });
   return ctx.__run().then((v) => ({ v, season, log, ...n }), (e) => { if (e !== STOP) throw e; return { v: "built", season, log, ...n }; });
@@ -245,7 +248,69 @@ test("startRaceBody locks the career brief only once the session loaded, no conf
   assert.equal(r.v, false); assert.deepEqual(r.log, ["ctxLost"]);
   assert.notEqual(r.season.startedRound, r.season.round, "GPU context lost during the build: no race ran");
   r = await runStartRaceBody();
-  assert.equal(r.v, "built"); assert.equal(r.season.startedRound, r.season.round, "a race that reaches makeCars locks the brief");
+  assert.equal(r.v, "built"); assert.equal(r.season.startedRound, r.season.round, "a race that reaches the grid locks the brief");
+  // #12405 G1: a career race that needs qualifying and has no stored order redirects to the quali sheet: no race ran.
+  r = await runStartRaceBody({ needsQuali: true });
+  assert.equal(r.v, false); assert.deepEqual(r.log, ["openQuali"]);
+  assert.notEqual(r.season.startedRound, r.season.round, "quali redirect: the weekend is not marked started");
+});
+
+// #12405 G2: skipToResults on a scrubbed replay (platform-session's hide handler after the finish) called
+// G.endRace, which returns early while replayBuf.isScrubbing(): the round was left unscored. The stub endRace
+// models that guard (js/game.js endRace) and stands in for the career save.
+test("skipToResults ends a replay scrub so the results settle (career save written)", () => {
+  let scrubbing = true; const saves = [];
+  const ctx = vm.createContext({
+    postFinishWait: () => true, resultT: 5, $: () => ({}), addEventListener() {},   // the slice carries the next lines (button + key wiring)
+    replayBuf: { isScrubbing: () => scrubbing, endScrub: () => { const was = scrubbing; scrubbing = false; return was; } },
+    G: { endRace(forced, quitting) { if (ctx.replayBuf.isScrubbing()) return; saves.push({ quitting: !!quitting }); } },
+  });
+  vm.runInContext(symbolSource("function skipToResults(") + "\nglobalThis.__skip = skipToResults;", ctx, { filename: "vm-slice:skipToResults" });
+  assert.equal(ctx.__skip(), true);
+  assert.equal(scrubbing, false, "the scrub ended before endRace");
+  assert.deepEqual(saves, [{ quitting: false }], "endRace settled the round");
+  saves.length = 0; assert.equal(ctx.__skip(true), true); assert.deepEqual(saves, [{ quitting: true }], "no scrub: endRace runs as before");
+});
+
+// #12405 G3: startRaceBody entered "count" (countT = 0) before awaiting warmCockpitRig and mirrorPass.prepareRace,
+// and the frame loop's solo countT += … ran under the loading cover. Run the REAL body against a stub-everything
+// global, hold the rig warm open, and tick the REAL countdown lines (the frame loop's credit, update()'s guard).
+test("countT holds at 0 while the cockpit rig warms, then counts", async () => {
+  const fn = () => {}, any = new Proxy(fn, { get: (t, k) => (k === "then" ? undefined : any), apply: () => undefined });
+  let release; const rig = new Promise((r) => { release = r; });
+  const known = {
+    navigator: { userAgent: "Mozilla/5.0 apex-game-vm" }, document: { hidden: false, body: { classList: any } }, window: { LightPresets: {} },
+    state: "menu", headlessMode: false, player: { team: {} }, cars: [], season: { round: 1 }, flow: "race", drills: null,
+    setState(st) { known.state = st; }, isCareer: () => false, gfxContextLost: () => false, LastOut: undefined,
+    ensureRaceSession: async () => true, ensureAudio: async () => true, lazyBundles: { ensureResultsSheet: async () => true },
+    SeasonCal: { conflicted: () => false, canRace: () => true, lapsFor: (n) => n }, Career: { inCareer: () => false, conflicted: () => false },
+    gridFromQuali: () => false, isQuali: () => false, duelOn: () => false, isTimeTrial: () => false, isWetRoad: () => false,
+    els: { hud: {}, lights: { children: [], classList: any }, pausebtn: {} },
+    RaceEntryProfile: { lap: fn, mark: fn, span: (n, f) => f(), spanAsync: (n, f) => f(), requestWarm: fn, raiseHandoff: fn },
+    carDraw: { warmCockpitRig: () => rig }, mirrorPass: { prepareRace: async () => {} }, carWarmed: async (f) => f(), warmCarAssetsAsync: async () => {},
+    vTop: () => 0, gripMult: () => 1, driveTune: { PACE: 0, ROAD_FOLLOW: 0 }, raceLineAssist: 0, playerMods: null,
+    quitToMenu: () => { throw new Error("quitToMenu"); }, quitToMenuAfterCtxLost: () => { throw new Error("ctxLost"); },
+    netStart: null, netPlay: null, _dtMs: 100, dt: 0.1, dropped: 0, startLights: { countCredit: (s) => s }, StartLights: { tape: { arm: fn, count: (c, d) => c + d } },
+  };
+  const ctx = vm.createContext(new Proxy(known, {
+    has: () => true, get: (t, k) => (k in t ? t[k] : k === Symbol.unscopables ? undefined : any), set: (t, k, v) => { t[k] = v; return true; },
+  }));
+  const game = gameSource();
+  const credit = game.split("\n").find((l) => l.includes("countT += startLights.countCredit("));
+  const guard = game.split("\n").find((l) => l.includes("drills?.active()?.staging) return;"));
+  assert.ok(credit && guard, "the two countdown lines are found in the game source");
+  vm.runInContext(symbolSource("async function startRaceBody()") + "\n__run = startRaceBody;" +
+    `\n__credit = function () { ${credit}\n};\n__tick = function () { __credit();\n if (state === "count") (function () { ${guard}\n countT = StartLights.tape.count(countT, dt); })(); };`, ctx, { filename: "vm-slice:startRaceBody" });
+  const done = known.__run();
+  for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+  assert.equal(known.state, "count", "the body entered the countdown and waits on the rig warm");
+  for (let i = 0; i < 5; i++) known.__credit();
+  assert.equal(known.countT, 0, "the frame loop's solo credit holds under the cover");
+  for (let i = 0; i < 5; i++) known.__tick();
+  assert.equal(known.countT, 0, "update()'s count branch holds too: no lamp time burns under the cover");
+  release(); await done;
+  known.__tick();
+  assert.ok(known.countT > 0, "the lights count once the warms resolve");
 });
 
 test("optional garage exterior coalesces loading and retries without holding a race-session promise", async () => {
