@@ -1862,14 +1862,10 @@ body.lt-open:not(.pc-nopanel) .pc-look-wrap {
   /* A portrait bottom-sheet tuner (css/tuner.css) publishes its painted height as --dock-pb (0 for a right rail): the
      column stands on the sheet's top edge instead of the screen's foot. */
   body.lt-open:not(.pc-nopanel) .pc-move-wrap { bottom: calc(20px + max(var(--sab), var(--dock-pb)) / var(--ui-scale)); }
-  body.lt-open:not(.pc-nopanel) .pc-look-wrap {
-    left: calc(10px + var(--sal) / var(--ui-scale)); right: auto;
-    bottom: calc(20px + max(var(--sab), var(--dock-pb)) / var(--ui-scale) + var(--pc-move-space) + var(--pc-label-space));
-  }
+  body.lt-open:not(.pc-nopanel) :is(.pc-look-wrap, .pc-altcol) { left: calc(10px + var(--sal) / var(--ui-scale)); right: auto; }
+  body.lt-open:not(.pc-nopanel) .pc-look-wrap { bottom: calc(20px + max(var(--sab), var(--dock-pb)) / var(--ui-scale) + var(--pc-move-space) + var(--pc-label-space)); }
   body.lt-open:not(.pc-nopanel) .pc-altcol {
-    left: calc(10px + var(--sal) / var(--ui-scale)); right: auto;
-    bottom: calc(20px + max(var(--sab), var(--dock-pb)) / var(--ui-scale) + var(--pc-move-space) + var(--pc-look-space) + 2 * var(--pc-label-space));
-    flex-direction: row;
+    bottom: calc(20px + max(var(--sab), var(--dock-pb)) / var(--ui-scale) + var(--pc-move-space) + var(--pc-look-space) + 2 * var(--pc-label-space)); flex-direction: row;
   }
   /* The pair as a ROW has to fit the strip at UI SIZE 150% too: two --steer
      pads (84px) came to 267px there against a 204px strip. 56px is 84 on
