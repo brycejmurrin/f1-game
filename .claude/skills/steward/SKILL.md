@@ -76,7 +76,8 @@ Commands and the why: [`references/push.md`](references/push.md).
 - Edit with Read/Edit and apex-lsp, never `cat`/`sed -i`; run `lsp_diagnostics` on each edited js/ file before the floor.
 - Run the floor as AGENTS.md loop step 3: one background task with `--await`, never a hand wait loop.
 - Push once per verified batch, alone (AGENTS.md loop step 6): a push over a live CI run on your head cancels it
-  (D-046), and a push onto a car aboard an open train stales the train. Never force-push.
+  (D-046). Never push while your PR rides an open train (its manifest names your head): wait for the train's close
+  comment, even after a red one names your fix (#12055: a push mid-run drops your car and can stale the rest). Never force-push.
 - Write the PR body only through `gh-body.mjs` / `gh-post.mjs` (one file, one call), never a `for … gh api` write loop.
   Strike a Plan item with its reason, never delete it: the Plan is the record.
 - Read the pre-commit `RAISED …` lines after each commit, and pending notifications right before `git push`.

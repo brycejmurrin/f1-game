@@ -1744,9 +1744,15 @@ export async function planTrain({ request = api, cwd = ROOT, max = TRAIN_MAX, fo
       if (page === LAND_RUN_PAGES) return { error: `land runs (${st}): more than ${LAND_RUN_PAGES * 100}, refusing to judge orphans on a partial list` };
     }
   }
+  const tipR = request(`branches/${encodeURIComponent(DEPLOY)}`);
+  const tip = String(tipR.json?.commit?.sha || "").toLowerCase();
+  if (!tip) return { error: `deploy tip: ${tipR.error || "no sha"}` };
+  // NO TRAIN BOARDS ONTO A RED BASE (tipBaseRed): only `deploy:red` fixers board while the tip carries a base red.
+  const baseRed = tipBaseRed(past, tip, { now });
+  if (baseRed) log(`  base red on the tip ${tip.slice(0, 8)} (train #${baseRed.train}: ${baseRed.specs.join(", ") || "a failed spec"}): only ${FIXER_LABEL} fixers board until the tip moves`);
   // The fixer exemption needs a red tip (soloLane `tipRed`): read only when a landing PR carries the label; an
-  // unreadable tip keeps the exemption (as before).
-  const tipRed = landing.some((p) => labelNames(p.labels).includes(FIXER_LABEL)) ? (() => { const t = readDeployTip(DEPLOY, request); return Boolean(t.error) || t.state === "code-red"; })() : false;
+  // unreadable tip keeps the exemption (as before). A base red on the tip is a red tip.
+  const tipRed = landing.some((p) => labelNames(p.labels).includes(FIXER_LABEL)) ? Boolean(baseRed) || (() => { const t = readDeployTip(DEPLOY, request); return Boolean(t.error) || t.state === "code-red"; })() : false;
   const trainOpen = open.rows.some(trainInFlight);
   const gs = new Map(), gsOf = (p) => { if (!gs.has(p.head.sha)) gs.set(p.head.sha, gateStatus(p.head.sha, request)); return gs.get(p.head.sha); };
   const { solo, orphans } = soloLane(landing, { gate: (p) => gsOf(p).state, trainOnly: (p) => trainOnlyGate(gsOf(p).why), runs: landRunsInFlight(pages, { selfRun: process.env.GITHUB_RUN_ID || "", heads: landing }), trainOpen, tipRed });
@@ -1758,11 +1764,11 @@ export async function planTrain({ request = api, cwd = ROOT, max = TRAIN_MAX, fo
   const heldOut = new Set(all.filter((c) => held.get(c.pr)?.head === c.head).map((c) => c.pr));
   for (const pr of heldOut) skipped.push({ pr, why: held.get(pr).why });
   // LATE GREEN (screenMain): `seen` cars already have a screen verdict at their head; only the others are polled.
-  const cands = all.filter((c) => !under.has(c.pr) && !heldOut.has(c.pr) && !seen?.has(`${c.pr}@${c.head}`));
+  const isFixer = (pr) => labelNames(open.rows.find((p) => p.number === pr)?.labels).includes(FIXER_LABEL);
+  const tipHeld = new Set(baseRed ? all.filter((c) => !isFixer(c.pr)).map((c) => c.pr) : []);
+  for (const pr of tipHeld) if (!under.has(pr) && !heldOut.has(pr)) skipped.push({ pr, why: baseRedWait(baseRed, tip) });
+  const cands = all.filter((c) => !under.has(c.pr) && !heldOut.has(c.pr) && !tipHeld.has(c.pr) && !seen?.has(`${c.pr}@${c.head}`));
   for (const c of all) if (under.has(c.pr)) skipped.push({ pr: c.pr, why: `rides train #${onto.number}, the one this train is stacked on` });
-  const tipR = request(`branches/${encodeURIComponent(DEPLOY)}`);
-  const tip = String(tipR.json?.commit?.sha || "").toLowerCase();
-  if (!tip) return { error: `deploy tip: ${tipR.error || "no sha"}` };
   const git = gitIn(cwd);
   const f = git(["fetch", "--quiet", "--no-tags", "origin", `+refs/heads/${DEPLOY}:refs/remotes/origin/${DEPLOY}`]);
   if (f.status !== 0) return { error: `fetch ${DEPLOY}: ${String(f.stderr || "").trim()}` };
@@ -1853,7 +1859,8 @@ export async function planTrain({ request = api, cwd = ROOT, max = TRAIN_MAX, fo
   skipped.push(...waitingRows({ cands, aboard: fold.cars, named: [...fold.dropped, ...skipped], cap: suspectCap, suspects: hist.suspects }));
   // A lone ORPHAN (green gate, unarmed, no land run: soloLane) rides a 1-car train; nothing else would land it (#6528).
   const min = suspectCap >= 2 ? 2 : 1;
-  const enough = fold.cars.length >= min || (fold.cars.length === 1 && orphans.has(fold.cars[0].pr));
+  // A lone `deploy:red` fixer while the tip carries a base red rides a 1-car train: nothing else may board with it.
+  const enough = fold.cars.length >= min || (fold.cars.length === 1 && (orphans.has(fold.cars[0].pr) || Boolean(baseRed)));
   return { tip, base, cap: suspectCap, running: running.map((p) => p.number), cars: fold.cars, head: fold.head, dropped: [...fold.dropped, ...skipped], enough, failed: carriedFailed(past) };
 }
 
@@ -1895,7 +1902,15 @@ function cancelledJobs(run, request) {
  *  until the retest row refuses for breadth. Its other cars ride the next fold onto the tip. So does a `gate` failure
  *  whose only refused row is a retest too broad to run (`gateWhy` carries merge-gate's RETEST_BROAD word): a base too
  *  old to re-test is not the cars' red, and re-gating it can only grow the breadth. */
-export function trainDisposition({ manifest, cars, ciConclusion, gate, ciRun = null, cancellation = null, stuck = null, pending = null, gateWhy = "", unread = [], early = null, carRefusals = [] }) {
+/* A MOVED CAR DROPS ONLY THAT CAR (#12055 fix 4). Train #12012 was red on a car's spec and waiting on its base run and
+ * SUSPECT PROBES when car #11974 pushed a fix; the moved check came first, so the train closed stale and the red, its
+ * base run and its probes were thrown away. Now a moved car on a train whose CI already has a red (a red conclusion,
+ * a fail-fast job, a cancelled run with a failed job) keeps that red: the train finishes its base run and probes as
+ * before, and the moved car is left off (`moved`): openTrainCarIds no longer counts it aboard, a culprit is held only
+ * at the head it rode at, so its new head boards the next train. A gate-only red, a car-row refusal or a CI still
+ * running and green so far closes stale as before: its fold no longer exists, and the rest ride the next fold. */
+export function trainDisposition(args) {
+  const { manifest, cars, ciConclusion, gate, ciRun = null, cancellation = null, stuck = null, pending = null, gateWhy = "", unread = [], early = null, carRefusals = [] } = args;
   if (!manifest) return { close: true, outcome: "stale", why: "no manifest" };
   // #7254 row 2: a car whose pulls/<n> read failed (a transient 403/404/5xx) is unknown, never "moved": closing would
   // delete a healthy train's branch. The train waits; the next build reads it again.
@@ -1909,7 +1924,15 @@ export function trainDisposition({ manifest, cars, ciConclusion, gate, ciRun = n
   }
   if (changed.length) return { close: true, outcome: "stale", why: `car destination changed (${changed.join(", ")}): the rest ride the next fold onto the tip` };
   const moved = manifest.cars.filter((c) => { const p = cars.get(c.pr); return !p || (!p.merged_at && (String(p.head?.sha || "").toLowerCase() !== c.head || !labelNames(p.labels).includes("land") || p.state !== "open")); });
-  if (moved.length) return { close: true, outcome: "stale", why: `car${moved.length > 1 ? "s" : ""} ${moved.map((c) => `#${c.pr}`).join(" ")} moved, closed or lost land` };
+  if (moved.length) {
+    const names = moved.map((c) => `#${c.pr}`).join(" "), many = moved.length > 1;
+    // The CI's own red, read as if the cars had not moved (gate rows left out: they re-read the moved car).
+    const asRode = new Map(cars);
+    for (const c of moved) asRode.set(c.pr, { ...(cars.get(c.pr) || {}), state: "open", merged_at: null, head: { sha: c.head }, labels: [{ name: "land" }] });
+    const red = trainDisposition({ ...args, cars: asRode, gate: "", gateWhy: "", stuck: null, pending: null, carRefusals: [] });
+    if (red.close && red.outcome === "red") return { ...red, moved: moved.map((c) => c.pr), why: `${red.why} (car${many ? "s" : ""} ${names} moved since and ${many ? "are" : "is"} left off: a new head boards the next train)` };
+    return { close: true, outcome: "stale", why: `car${many ? "s" : ""} ${names} moved, closed or lost land` };
+  }
   const merged = manifest.cars.filter((c) => cars.get(c.pr)?.merged_at);
   if (merged.length) return { close: true, outcome: "stale", why: `car${merged.length > 1 ? "s" : ""} ${merged.map((c) => `#${c.pr}`).join(" ")} merged outside the train: the rest ride the next fold onto the tip`, outside: true };
   if (ciConclusion && !["success", "cancelled"].includes(ciConclusion)) return { close: true, outcome: "red", why: `CI ${ciConclusion} on the train head` };
@@ -2274,6 +2297,27 @@ export function baseRunVerdict({ specs, request = null, run = null, failedOnBase
   if (miss.length) return keep(`base run ${run.id} is red, but ${miss.join(" ")} passed there: a car's red`);
   return { act: "decide", cause: { cause: "base", sig, run: run.id, why: `every failed spec also fails on the train's base in run ${run.id} (${sig.join(", ")})` }, why: "base red" };
 }
+/* NO TRAIN BOARDS ONTO A RED BASE (#12055 fix 2). Train #12026 folded 8 cars onto 50bf00ad while the deploy tip
+ * already carried a red on menu-baseline.spec.js; it ran ~35 min, its base run (49378801557) proved the red was the
+ * tip's, and it closed stale with nothing merged. A confirmed base red is a closed train's result mark with
+ * `cause: "base"` (baseRunVerdict: every failed spec also failed on the train's own base). While the deploy tip is
+ * still that very base, planTrain boards only `deploy:red` fixers (a lone fixer rides a 1-car train); every other car
+ * is named waiting. A moved tip (the fix merged, or anything else) lifts it: the next train boards at full size and
+ * its own base run re-proves a red that is still there. The bisect cap and the suspect probes are untouched. */
+/** The newest base red recorded on `tip` by a train closed within `hours` (pastTrains rows) → { train, specs, run }
+ *  or null. Pure. */
+export function tipBaseRed(past, tip, { now = Date.now(), hours = HISTORY_H } = {}) {
+  const sha = String(tip || "").toLowerCase();
+  if (!SHA.test(sha)) return null;
+  const hit = (past || []).filter((t) => t?.cause === "base" && t.base === sha && now - Date.parse(t.closed) <= hours * 3600_000)
+    .sort((a, b) => Date.parse(b.closed) - Date.parse(a.closed))[0];
+  return hit ? { train: hit.number, specs: hit.sig || [] } : null;
+}
+/** The reason prefix of a car held by a base red: not WAITING, so the wait counts toward no starvation bound. */
+export const TIP_RED = "tip red";
+/** The reason a non-fixer car waits while the tip carries a base red. Pure. */
+export const baseRedWait = (red, tip) => `${TIP_RED}: the deploy tip ${String(tip).slice(0, 8)} is red on its own base (${(red.specs || []).join(", ") || "a failed spec"}; train #${red.train}'s base run): only a \`${FIXER_LABEL}\` fixer boards until the tip moves`;
+
 /** The `tip-red:` bulletin a base red posts on the Board (tip-alarm.mjs BULLETIN_RE reads its first line). Filed under
  *  ci.yml, a workflow tip-alarm watches, so the next green nightly CI run on the tip posts its `tip-green:`. Pure. */
 export function baseRedBulletin({ cause, base, train }) {
