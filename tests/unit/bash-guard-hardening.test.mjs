@@ -367,6 +367,31 @@ test("settings.json wires the guard on Bash with onFailure block, and the deny/a
   for (const t of [...s.permissions.deny, ...s.permissions.ask]) assert.ok(!s.permissions.allow.includes(t), `${t} is both allowed and gated`);
 });
 
+test("#12331: the own-branch push allow (git push -u origin <lane>/*) cannot carry a second refspec, a colon refspec or --receive-pack", () => {
+  const s = JSON.parse(fs.readFileSync(path.join(ROOT, ".claude/settings.json"), "utf8"));
+  const lanes = ["claude", "cursor", "codex"];
+  assert.deepEqual(s.permissions.deny.filter((p) => /^Bash\(git push (-u origin \w+\/|\*--(receive-pack|exec))/.test(p)),
+    [...lanes.map((l) => `Bash(git push -u origin ${l}/* *)`), ...lanes.map((l) => `Bash(git push -u origin ${l}/*:*/*)`),
+      "Bash(git push *--receive-pack*)", "Bash(git push *--exec*)"]);
+  // The documented Bash rule matcher (code.claude.com/docs/en/permissions §Wildcard patterns): `*` matches any text,
+  // spaces included; a trailing `:*` is the same as ` *` (so `Bash(git push *:*)` reads as `git push * *` and would
+  // deny EVERY push: the colon rules end in `/*` instead); a trailing ` *` that is the rule's only wildcard also
+  // matches the bare command.
+  const matches = (rule, cmd) => {
+    let p = rule.slice(5, -1).replace(/:\*$/, " *");
+    const bare = p.endsWith(" *") && p.indexOf("*") === p.length - 1;
+    const re = p.split("*").map((x) => x.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*");
+    return new RegExp(`^${re}$`, "s").test(cmd) || (bare && cmd === p.slice(0, -2));
+  };
+  const denied = (cmd) => s.permissions.deny.filter((r) => r.startsWith("Bash(") && matches(r, cmd));
+  for (const l of lanes) {
+    assert.deepEqual(denied(`git push -u origin ${l}/x`), [], `${l}/x: the own-branch push stays allowed`);
+    for (const extra of [` ${l}/y`, ` :${l}/y`, `:${l}/y`, `:refs/heads/${l}/y`, " --receive-pack=z", " --exec=z", " -o ci.skip"])
+      assert.notDeepEqual(denied(`git push -u origin ${l}/x${extra}`), [], `git push -u origin ${l}/x${extra} must be denied`);
+  }
+  assert.equal(matches("Bash(git push *:*)", "git push -u origin claude/x"), true, "the matcher model reads a trailing :* as a wildcard");
+});
+
 test("#8056 P2: gh pr / gh issue reads (GraphQL) are refused up front with the REST form; gh api REST reads pass", () => {
   for (const cmd of ["gh issue view 1", "gh issue list", "gh issue status", "gh pr view 1", "gh pr list", "gh pr diff 2", "gh pr checks 3",
     "gh pr status", "gh pr checkout 4", "gh -R a/b pr view 1", "gh pr view 5 --json headRefOid", "ls; gh issue view 1"])
