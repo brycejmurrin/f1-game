@@ -137,7 +137,9 @@ const SaveHealth = (function () {
     for (const f of ["driver", "myteam"]) for (let i = 0; i < 3; i++) { const o = node(doc, "option", (f === "driver" ? "DRIVER" : "MY TEAM") + " SLOT " + (i + 1)); o.value = f + "." + i; choice.appendChild(o); }
     const show = node(doc, "button", "VIEW RESTORE POINTS"); show.type = "button"; show.className = "sel-chip";
     const list = node(doc, "div"); let historyRevision = 0;
-    choice.onchange = () => { historyRevision++; list.replaceChildren(); };
+    // Mount before the first read. Keep the point buttons and confirmations outside the live region.
+    const feedback = node(doc, "div"); feedback.setAttribute("aria-live", "polite");
+    choice.onchange = () => { historyRevision++; list.replaceChildren(); feedback.replaceChildren(); };
     show.onclick = async () => {
       if (show.getAttribute("aria-disabled") === "true") return;
       const api = opts.restorePoints || (typeof CareerRestorePoints !== "undefined" && CareerRestorePoints);
@@ -145,15 +147,14 @@ const SaveHealth = (function () {
       const revision = ++historyRevision, parts = choice.value.split("."), f = parts[0], i = +parts[1];
       // Native disabled blurs the keyboard trigger. Keep focus through this read.
       show.setAttribute("aria-disabled", "true");
-      list.setAttribute("aria-live", "polite");
+      feedback.replaceChildren();
       let result;
       try { result = await api.list(f, i); }
       catch (_) { result = { ok: false }; }
       finally { show.removeAttribute("aria-disabled"); }
       if (revision !== historyRevision) return;
       list.replaceChildren();
-      if (!result.ok || !result.items.length) { list.appendChild(node(doc, "p", result.ok ? "No restore points for this slot yet." : "Restore history could not be read.")); return; }
-      list.removeAttribute("aria-live"); // Don't announce every row or repeat confirmation feedback.
+      if (!result.ok || !result.items.length) { feedback.appendChild(node(doc, "p", result.ok ? "No restore points for this slot yet." : "Restore history could not be read.")); return; }
       let previewRevision = 0;
       for (const item of result.items) {
         const b = node(doc, "button", stamp(item.at) + " · " + item.reason + " · " + item.summary.year + " round " + (item.summary.round + 1)); b.type = "button"; b.className = "sel-chip";
@@ -194,7 +195,7 @@ const SaveHealth = (function () {
         list.appendChild(b);
       }
     };
-    history.append(choice, show, list); panel.append(status, measurements, refresh, clear, history); root.append(toggle, panel); host.appendChild(root);
+    history.append(choice, show, list, feedback); panel.append(status, measurements, refresh, clear, history); root.append(toggle, panel); host.appendChild(root);
     const handle = { root, refresh: update }; mounted.set(host, handle); return handle;
   }
   // category stays module-local (inspect grouping).
