@@ -130,7 +130,7 @@ TASK: <the one unit; what a player or an agent would see when it is done>
 FIRST STEP: <hunt, review, audit, verify or read-only roles only: brief.mjs prints its caller-count line here>
 MODEL: <model> — <modelWhy> (only when not inherited; SKILL.md §Model choice)
 ESCALATE: <a SYNC's role-row line, or, below Opus, brief.mjs MODEL_ESCALATE>
-EVIDENCE: <the measurement or repro, its command, the precedent PR to copy; name JS symbols as apex-lsp calls, e.g. `lsp_callers Tracks.curvature`>
+EVIDENCE: <the measurement or repro, its command, the precedent PR to copy; name JS symbols as apex-lsp calls, e.g. `lsp callers Tracks.curvature`>
 STATE: head <sha> at <time>; open PRs that touch the same paths (shared, not a blocker: D-033): <list>; decisions already made: <comment URLs>
 PROFILE: (phone UI only) newest `tests/data/settings-live-export-*.json`, dated <date>; quote it, do not trust a number in this brief over that file [16]
 STOP AND TELL ME: <the condition, e.g. a ceiling or budget blocks you: send the numbers, change nothing>
