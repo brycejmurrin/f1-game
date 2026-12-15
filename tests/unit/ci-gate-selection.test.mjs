@@ -406,17 +406,19 @@ test("draft PRs run the four guard shards in two jobs (A+B, C+D) with identical 
   const rec = a.findIndex((st) => st.name === "Record green verdict");
   for (const st of a.filter((x) => / \(draft pair\)$/.test(x.name || ""))) assert.ok(a.indexOf(st) < rec, `${st.name} runs before the verdict is cached`);
   // Run each cache-key line (inputs hash and runner.os stubbed): a pair's key is its own, a lone shard's unchanged.
-  const key = (id, pair) => {
+  const key = (id, pair, extra = {}) => {
     const out = path.join(mkTmpDir("guards-key-"), "out");
     const line = jobs[id].steps.find((st) => st.id === "h").run
       .replace("${{ runner.os }}", "Linux").replace("$(node tools/ci/inputs-hash.mjs guards)", "H");
-    cp.execFileSync("bash", ["-c", line], { env: { ...cleanEnv(), GITHUB_OUTPUT: out, GUARDS_MODE: "full", DRAFT_PAIR: pair } });
+    cp.execFileSync("bash", ["-c", line], { env: { ...cleanEnv(), GITHUB_OUTPUT: out, GUARDS_MODE: "full", DRAFT_PAIR: pair, ADVISORY: "", RATCHET_BASE: "B", ...extra } });
     return fs.readFileSync(out, "utf8").trim();
   };
-  assert.equal(key("guards-a", "1"), "key=guards-ab-Linux-full-H", "a draft pair keys its own cache (guards-ab-)");
-  assert.equal(key("guards-a", ""), "key=guards-a-Linux-full-H", "a lone shard keeps its key");
-  assert.equal(key("guards-c", "1"), "key=guards-cd-Linux-full-H", "and guards-cd-");
-  assert.equal(key("guards-c", ""), "key=guards-c-Linux-full-H");
+  assert.equal(key("guards-a", "1"), "key=guards-ab-Linux-full-strict-B-H", "a draft pair keys its own cache (guards-ab-)");
+  assert.equal(key("guards-a", ""), "key=guards-a-Linux-full-strict-B-H", "a lone shard keeps its key");
+  assert.equal(key("guards-c", "1"), "key=guards-cd-Linux-full-strict-B-H", "and guards-cd-");
+  assert.equal(key("guards-c", ""), "key=guards-c-Linux-full-strict-B-H");
+  assert.equal(key("guards-b", "", { ADVISORY: "FNR", RATCHET_BASE: "origin/x" }), "key=guards-b-Linux-full-advFNR-origin_x-H",
+    "an advisory run keys apart from a strict one, and a ref base stays one key segment");
   // The aggregator: B and D skipped is green only on a draft, and only with A and C green.
   const agg = jobs.guards.steps[0];
   assert.equal(agg.env.DRAFT_PAIR, `\${{ ${DRAFT} && '1' || '' }}`);
@@ -428,6 +430,34 @@ test("draft PRs run the four guard shards in two jobs (A+B, C+D) with identical 
   assert.notEqual(sh({ A: "failure", B: "skipped", C: "success", D: "skipped", DRAFT_PAIR: "1" }), 0, "draft: a red pair is red");
   assert.notEqual(sh({ A: "success", B: "skipped", C: "skipped", D: "skipped", DRAFT_PAIR: "1" }), 0, "draft: a skipped pair is red");
   assert.notEqual(sh({ ...all("success"), DRAFT_PAIR: "1" }), 0, "draft: a B that ran when it should have skipped is a wiring bug");
+});
+
+// #12399 T2: the verdict cache replays a green across events. Non-PR runs make three guards advisory and the
+// ratchet ceilings are judged against a base, so each guards key carries the advisory token and the base, built
+// from exactly the conditions the guard steps use: a green advisory push on tree T must not pass a strict PR on T.
+test("every guards verdict key carries the advisory mode and the ratchet base", () => {
+  const jobs = parseYAML(ciWorkflow).jobs;
+  const ratchetEnv = jobs["guards-b"].steps.find((st) => st.name === "Ratchet ceilings vs the base").env;
+  const shardEnv = jobs["guards-b"].steps.find((st) => /--shard=/.test(st.run || "")).env;
+  // The three advisory conditions, lifted from the steps that act on them.
+  const cond = (v) => String(v).replace(/^\$\{\{\s*/, "").replace(/\s*&& '(1|--advisory)' \|\| ''\s*\}\}$/, "");
+  const [F, N, R] = [shardEnv.APEX_DOCS_FIGURES_ADVISORY, shardEnv.APEX_NOTES_AGE_ADVISORY, ratchetEnv.RATCHET_MODE].map(cond);
+  const advisory = `\${{ format('{0}{1}{2}', ${F} && 'F' || '', ${N} && 'N' || '', ${R} && 'R' || '') }}`;
+  for (const id of ["guards-a", "guards-b", "guards-c", "guards-d"]) {
+    const h = jobs[id].steps.find((st) => st.id === "h");
+    assert.equal(h.env.ADVISORY, advisory, `${id}: ADVISORY is built from the guard steps' own advisory conditions`);
+    assert.equal(h.env.RATCHET_BASE, ratchetEnv.RATCHET_BASE, `${id}: the key's base is the ratchet step's base`);
+    // Run the key line: the mode token and the base each move the key.
+    const run = (env) => {
+      const out = path.join(mkTmpDir("guards-key-"), "out");
+      const line = h.run.replace("${{ runner.os }}", "Linux").replace("$(node tools/ci/inputs-hash.mjs guards)", "H");
+      cp.execFileSync("bash", ["-c", line], { env: { ...cleanEnv(), GITHUB_OUTPUT: out, GUARDS_MODE: "full", DRAFT_PAIR: "", ...env } });
+      return fs.readFileSync(out, "utf8").trim();
+    };
+    const strict = run({ ADVISORY: "", RATCHET_BASE: "B" });
+    assert.notEqual(run({ ADVISORY: "R", RATCHET_BASE: "B" }), strict, `${id}: an advisory verdict never replays as strict`);
+    assert.notEqual(run({ ADVISORY: "", RATCHET_BASE: "C" }), strict, `${id}: another ratchet base is another key`);
+  }
 });
 
 test("test:xr is path-gated (a filter step of select → xr) and feeds ci-verdict", () => {
