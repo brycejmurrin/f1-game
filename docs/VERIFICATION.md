@@ -106,6 +106,11 @@ one pre-board leg with up to two top-ranked eligible specs within 180 seconds of
 (D-069). Eligible specs run whole with one worker and no retries. If none fits, there is no pre-board
 leg. A pre-board failure blocks boarding. The train runs the full deferred plan on its fold, and the gate
 lands a deferred PR only as a train car (`ci=TRAIN` when gated alone).
+A ready flip whose newest earlier run on the same head passed the draft fast tier on attempt 1 on the same base
+(`reuse-draft-fast.sh`) stands on that draft run (D-078): the ready-only jobs (smoke, sweeps, staged-boot,
+driving-model, renderer-macos, the page/slow node slices) skip, the verdict job marks the run, and merge-gate
+re-checks the draft run and lands the PR only as a train car, whose fold runs those jobs. A moved base, a red,
+cancelled or retried draft, or a push after the flip runs the full ready tier.
 A PR with `priority` or `deploy:red` on its ready run (or on a later push) runs its legs itself. The browser exemption applies only when every changed path qualifies as
 documentation or an audited Node-only path. A mixed diff containing a runtime
 change or an unknown path takes the normal browser route. Draft deferral

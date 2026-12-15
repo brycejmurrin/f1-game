@@ -17,10 +17,10 @@ import { ROOT } from "../helpers/root.mjs";
 import {
   REQUIRED_CHECK, CI_APP, HOLD_LABEL, CONFIG_LABEL, ROWS, openVerdict, holdVerdict, configVerdict, ownerVeto, RETAP_WINDOW_MS, planRow, ciVerdict, isConfigPath,
   configFiles, filePaths, configPushState, isProtectedConfigPath, configLabelKind, ratchetsOnMerge, localMergeGenCheck, evaluate, rowLines, main, progressLine, untrustedEnv, CI_WORKFLOW, TRUSTED_ROWS, ciRetryVerdict, generatedPkgVerdict, retestOnMerge, retestPlan, retestSelect, gateEstimate, declaredTimeoutMs, RETEST_JOBS, RETEST_FILE_TIMEOUT_S, RETEST_TIMEOUT_MS, newerTipPaths, ciRecordedBase, RETEST_MARGIN_MIN, RETEST_REFUSE_MS, retestBound, LOCAL_ROWS, RAISE_LABEL, treeCeilingsAt, prRaisesAt, treeRaises, raiseVerdict, raisesCovered,
-  memoryRow, baseVerdict, BASE_ESCAPE_LABELS, FIXER_LABEL, fixerProof, cleanTipSync, creditPriorCi, CREDIT_CHAIN_MAX, ciRecord, sameMergeTree, LOCAL_CACHE_KIND, localCacheHit, localCacheRecord, rootFailures, DERIVED_CI_JOBS, TRAIN_DEFER, trainDeferral,
+  memoryRow, baseVerdict, BASE_ESCAPE_LABELS, FIXER_LABEL, fixerProof, cleanTipSync, creditPriorCi, CREDIT_CHAIN_MAX, ciRecord, sameMergeTree, LOCAL_CACHE_KIND, localCacheHit, localCacheRecord, rootFailures, DERIVED_CI_JOBS, TRAIN_DEFER, trainDeferral, DRAFT_PROOF, draftProofVerdict,
 } from "../../tools/ci/merge-gate.mjs";
 import { tipState, codeRedJobs, platformStepFailed, readDeployTip, PLATFORM_STEP as TIP_PLATFORM_STEP } from "../../tools/ci/lib/deploy-tip.mjs";
-import { landCiEvidence, ciJobTimeouts, ciTimeouts, jobTimeoutMin, cancelledAtTimeout, isRedJob, RED_CONCLUSIONS, DEFAULT_JOB_TIMEOUT_MIN } from "../../tools/ci/lib/land-ci-evidence.mjs";
+import { landCiEvidence, draftRunEvidence, DRAFT_CHECK, ciJobTimeouts, ciTimeouts, jobTimeoutMin, cancelledAtTimeout, isRedJob, RED_CONCLUSIONS, DEFAULT_JOB_TIMEOUT_MIN } from "../../tools/ci/lib/land-ci-evidence.mjs";
 import { REPO } from "../../tools/ci/github-api.mjs";
 /** A pages.yml run of this repository from one of its own triggers (deploy-tip tipRun). */
 const OWN_PAGES = { event: "push", head_repository: { full_name: REPO } };
@@ -5366,6 +5366,162 @@ test("D-061 TRAIN_DEFER names ci.yml's selected-verdict job and its deferral ste
   assert.match(String(ci.jobs.selected.if), /needs\.select\.outputs\.selected_deferred != 'true'/, "a deferred plan skips the legs");
   const step = ci.jobs.select.steps.find((st) => st.id === "defer_selected");
   assert.equal(String(step?.run), "node tools/ci/reuse-draft-selected.mjs --defer --sel sel.json", "the select job asks reuse-draft-selected.mjs --defer");
+});
+
+// ---- D-078 (#12247; Bryce adopted #7109 M2): a ready flip that stands on its green draft run (same head, same base,
+// attempt 1) skips the ready-only jobs; merge-gate re-checks that draft run and lands it only as a train car.
+const DP_BASE = "b".repeat(40), DP_MOVED = "e".repeat(40);
+function draftProofFixture() {
+  const pull = ciSubject();
+  const ready = workflowRun(pull, { id: 600, check_suite_id: 60, created_at: "2026-11-03T10:00:00Z" });
+  const draft = workflowRun(pull, { id: 400, check_suite_id: 40 });
+  const runs = [ready, draft];
+  const dcheck = workflowCheck(draft, { id: 41, name: DRAFT_CHECK });
+  const checks = { 40: [dcheck] };
+  const bases = { 400: DP_BASE, 600: DP_BASE };
+  const request = (p) => {
+    if (p.startsWith(`actions/workflows/ci.yml/runs?head_sha=${HEAD}`)) return { json: { workflow_runs: runs, total_count: runs.length } };
+    const m = /^check-suites\/(\d+)\/check-runs\?filter=latest&check_name=([^&]+)/.exec(p);
+    if (m) {
+      assert.equal(decodeURIComponent(m[2]), DRAFT_CHECK, "only the draft fast tier's aggregate check is asked for");
+      const rows = checks[m[1]] || [];
+      return { json: { check_runs: rows, total_count: rows.length } };
+    }
+    return { error: `unexpected ${p}` };
+  };
+  const record = (run) => ({ base: bases[run.id] || "", tree: "" });
+  const verdict = (o = {}) => draftProofVerdict({ pull, sha: HEAD, run: ready, request, record, ...o });
+  return { pull, ready, draft, runs, dcheck, checks, bases, request, verdict };
+}
+
+test("D-078 draftProofVerdict: a green attempt-1 draft run on the same head and base proves the car", () => {
+  const f = draftProofFixture();
+  const v = f.verdict();
+  assert.equal(v.ok, true, v.evidence);
+  assert.match(v.evidence, /^draft run 400 green on attempt 1, same head aaaaaaaa and base bbbbbbbb/);
+  assert.deepEqual(draftRunEvidence(f.pull, HEAD, 600, f.request), { run: f.draft, check: f.dcheck });
+});
+
+test("D-078 draftProofVerdict: no draft run, a red, cancelled or retried draft, or a moved base refuses with a fresh-push cure", () => {
+  const REDO = "push a fresh commit: its ready run runs the full ready tier";
+  const refusal = (v) => { assert.equal(v.ok, false); const [why, cure] = v.evidence.split(" — "); assert.equal(cure, REDO); return why; };
+  let f = draftProofFixture();
+  f.runs.pop();
+  assert.equal(refusal(f.verdict()), "CI run 600 claims a draft proof, but no draft run on aaaaaaaa precedes it");
+
+  f = draftProofFixture();
+  assert.equal(refusal(f.verdict({ run: { ...f.ready, id: 350 } })), "CI run 350 claims a draft proof, but no draft run on aaaaaaaa precedes it", "a ready run older than every draft run stands on nothing");
+
+  for (const conclusion of ["failure", "cancelled", "timed_out"]) {
+    f = draftProofFixture();
+    f.dcheck.conclusion = conclusion;
+    assert.equal(refusal(f.verdict()), `CI run 600 claims a draft proof, but draft run 400 on aaaaaaaa is ${conclusion}`);
+  }
+
+  f = draftProofFixture();
+  f.checks[40] = [];
+  const noVerdict = "CI run 600 claims a draft proof, but draft run 400 on aaaaaaaa is not a green draft fast tier";
+  assert.equal(refusal(f.verdict()), noVerdict, "a draft run cancelled before its verdict carries no draft check");
+
+  f = draftProofFixture();
+  f.draft.run_attempt = 2;
+  assert.equal(refusal(f.verdict()), "draft run 400 passed only on attempt 2: a pass that needed a retry is a red");
+
+  f = draftProofFixture();
+  f.bases[600] = DP_MOVED;
+  assert.equal(refusal(f.verdict()), "draft run 400 tested base bbbbbbbb, ready run 600 base eeeeeeee: the base moved");
+  f.bases[400] = "";
+  assert.equal(refusal(f.verdict()), "draft run 400 tested base unknown, ready run 600 base eeeeeeee: the base moved", "an unread guards record is no proof");
+  f.bases[400] = DP_BASE; f.bases[600] = "";
+  assert.equal(refusal(f.verdict()), "draft run 400 tested base bbbbbbbb, ready run 600 base unknown: the base moved");
+});
+
+test("D-078 draftProofVerdict: only the newest earlier run counts; other PRs' and non-PR runs are skipped; an API error is an error", () => {
+  let f = draftProofFixture();
+  const newer = workflowRun(f.pull, { id: 450, check_suite_id: 45 });
+  f.runs.push(newer);
+  f.checks[45] = [workflowCheck(newer, { id: 46, name: DRAFT_CHECK, conclusion: "failure" })];
+  const why = (v) => (assert.equal(v.ok, false), v.evidence.split(" — ")[0]);
+  assert.equal(why(f.verdict()), "CI run 600 claims a draft proof, but draft run 450 on aaaaaaaa is failure", "an older green under a newer red is no proof (as in reuse-draft-fast.sh)");
+
+  f = draftProofFixture();
+  f.runs.push(workflowRun(f.pull, { id: 460, check_suite_id: 46, status: "completed", conclusion: "skipped" }));
+  f.runs.push(workflowRun(f.pull, { id: 470, check_suite_id: 47, pull_requests: [{ ...f.pull, number: 8 }] }));
+  f.runs.push(workflowRun(f.pull, { id: 480, check_suite_id: 48, event: "push", pull_requests: [] }));
+  const v = f.verdict();
+  assert.equal(v.ok, true, `a skipped run, another PR's run and a push run are not this PR's draft run: ${v.evidence}`);
+
+  f = draftProofFixture();
+  f.dcheck.head_sha = "c".repeat(40);
+  const noVerdict = "CI run 600 claims a draft proof, but draft run 400 on aaaaaaaa is not a green draft fast tier";
+  assert.equal(why(f.verdict()), noVerdict, "a check on another head is not this run's verdict");
+  f = draftProofFixture();
+  f.dcheck.details_url = "https://github.com/o/r/actions/runs/999/job/41";
+  assert.equal(why(f.verdict()), noVerdict, "a check that points at another run is not this run's verdict");
+
+  f = draftProofFixture();
+  const down = (p) => (p.startsWith("actions/workflows/ci.yml/runs") ? { error: "HTTP 502" } : f.request(p));
+  assert.equal(f.verdict({ request: down }).error, "draft proof on aaaaaaaa: HTTP 502", "unreadable evidence is an error (retry), never a pass");
+  const noChecks = (p) => (p.startsWith("check-suites/") ? { error: "HTTP 503" } : f.request(p));
+  assert.equal(f.verdict({ request: noChecks }).error, "draft proof on aaaaaaaa: HTTP 503");
+});
+
+test("D-078: a run marked as standing on its draft run lands only as a train car; a failed re-check refuses even a car", () => {
+  const f = fakes();
+  const draft = workflowRun(f.pull, { id: 400, check_suite_id: 40 });
+  const dcheck = workflowCheck(draft, { id: 41, name: DRAFT_CHECK });
+  const bases = { 400: DP_BASE, 500: DP_BASE };
+  const guards = (id) => ({ id: id + 1, name: "Structural guards (tooling A)" });
+  const request = (p) => {
+    if (p.startsWith(`actions/workflows/ci.yml/runs?head_sha=${HEAD}`)) {
+      const r = f.deps.request(p);
+      return { json: { workflow_runs: [...r.json.workflow_runs, draft], total_count: r.json.workflow_runs.length + 1 } };
+    }
+    if (p.startsWith("check-suites/40/check-runs")) return { json: { check_runs: [dcheck], total_count: 1 } };
+    const jobs = /^actions\/runs\/(\d+)\/jobs\?per_page=100/.exec(p);
+    if (jobs) return { json: { jobs: [guards(Number(jobs[1]))] } };
+    const ann = /^check-runs\/(\d+)\/annotations/.exec(p);
+    if (ann) return { json: [{ title: "apex-guards", message: `base=${bases[Number(ann[1]) - 1]}` }] };
+    return f.deps.request(p);
+  };
+  const deps = { ...f.deps, request };
+  assert.equal(evaluate({ pr: 7, ...deps }).ok, true, "no mark: the green CI is the verdict, as before");
+  f.ciJobs.push({ name: DRAFT_PROOF.job, conclusion: "success", steps: [{ name: "One answer for the change-aware gate", conclusion: "success" }, { name: DRAFT_PROOF.step, conclusion: "success" }] });
+  const alone = evaluate({ pr: 7, ...deps });
+  assert.equal(alone.error, undefined, String(alone.error));
+  assert.equal(alone.ok, false);
+  assert.equal(alone.waiting, true, "a wait, not a refusal: the train lands it");
+  assert.equal(alone.rows.ci.deferred, true);
+  assert.match(alone.rows.ci.evidence, /stands on its green draft run \(draft run 400 green on attempt 1/);
+  assert.deepEqual(rowLines(alone).at(-1).split(" ").filter((w) => w.startsWith("ci=")), ["ci=TRAIN"]);
+  const car = evaluate({ pr: 7, ...deps, forTrainCar: true });
+  assert.equal(car.rows.ci.ok, true, car.rows.ci.evidence);
+  bases[500] = DP_MOVED;
+  const moved = evaluate({ pr: 7, ...deps, forTrainCar: true });
+  assert.equal(moved.rows.ci.ok, false, "a car whose draft tested another base is refused, not boarded");
+  assert.equal(moved.rows.ci.deferred, undefined);
+  assert.equal(moved.rows.ci.evidence.split(" — ")[0], "draft run 400 tested base bbbbbbbb, ready run 500 base eeeeeeee: the base moved");
+  bases[500] = DP_BASE;
+  f.ciJobs[0].steps[1].conclusion = "skipped";
+  assert.equal(evaluate({ pr: 7, ...deps }).ok, true, "a skipped mark step is no draft proof");
+});
+
+test("D-078 DRAFT_PROOF names ci.yml's selected-verdict job and its mark step, gated on select's draft_proof output", () => {
+  const ci = parseYAML(fs.readFileSync(path.join(ROOT, ".github/workflows/ci.yml"), "utf8"));
+  const v = ci.jobs["selected-verdict"];
+  assert.equal(v.name, DRAFT_PROOF.job);
+  const steps = v.steps.filter((st) => st.name === DRAFT_PROOF.step);
+  assert.equal(steps.length, 1, "one mark step");
+  assert.match(String(steps[0].if), /needs\.select\.outputs\.draft_proof == 'true'/);
+  assert.ok(v.steps.findIndex((st) => st.name === "One answer for the change-aware gate") < v.steps.indexOf(steps[0]), "after the verdict");
+  assert.match(String(ci.jobs.select.outputs.draft_proof), /steps\.draft_proof\.outputs\.draft_reuse/);
+  for (const job of ["select", "node-slices"]) {
+    const step = ci.jobs[job].steps.find((st) => st.id === "draft_proof");
+    assert.ok(step, `${job} asks the draft proof`);
+    assert.match(String(step.run), /bash tools\/ci\/reuse-draft-fast\.sh/, `${job}: the reuse-draft-fast.sh same-head, same-base guard`);
+    for (const k of ["ready_for_review", "train/", "priority", "deploy:red"]) assert.ok(String(step.if).includes(k), `${job} draft_proof if: names ${k}`);
+  }
+  assert.equal(ci.jobs.select.steps.find((st) => st.id === "draft_proof").if, ci.jobs["node-slices"].steps.find((st) => st.id === "draft_proof").if, "select and node-slices ask under the same condition");
 });
 
 // ---- #9340 row E (Bryce 2026-12-08 ~08:01Z "Yes, reuse"): the land-gate reuses a train's local rows (gen:check, the
