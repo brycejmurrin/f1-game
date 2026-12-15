@@ -290,12 +290,8 @@ var PitStrategy = (function () {
     }
 
     // ── ALLOCATION ───────────────────────────────────────────────────────────
-    // §6's opportunity, and it needs no new system: real F1 gives each driver
-    // 13 sets to allocate across a weekend, Apex has no practice sessions to
-    // allocate across — but career already tracks WHICH PARTS YOU OWN. So a
-    // stop may fit any compound the player owns, and the career economy becomes
-    // the allocation rule for free. A player who bought only hypersofts has a
-    // fast car and no strategy; one who owns a hard and a soft has a choice.
+    // Career purchases determine which compounds the player can fit at a stop.
+    // Quick races allow the whole catalogue.
 
     /** The tyre rows this car may fit: everything, or what career says it owns. */
     let tyreCat;   // the catalog row never moves after load: one find per session
@@ -310,11 +306,9 @@ var PitStrategy = (function () {
       return own ? opts.filter(function (o) { return own.has(o.id); }) : opts;
     }
 
-    // pickFor runs on every 10 Hz HUD tick (planInfo → nextCode → nextFor),
-    // and it built a record per owned row each time. Records are pure of their
-    // catalog row, so they are rebuilt only when the owned rows change; the
-    // pick itself is memoised per car on every input it reads. Callers never
-    // mutate the returned record (fit stores it as c.tyre, read-only).
+    // The HUD calls pickFor at 10 Hz through planInfo → nextCode → nextFor.
+    // Rebuild records only when ownership or the tyre model changes. Cache
+    // each car's pick separately. Fitting stores the shared record read-only.
     const recMemo = { tyres: null, rows: null, recs: null }, pickMemo = new WeakMap();
     function ownedRecords(tyres) {
       const rows = ownedTyres(), m = recMemo;
@@ -333,11 +327,17 @@ var PitStrategy = (function () {
       // pitStops already counts this box; until fitting, it is THIS stint.
       const plan = c.pitPlan, cls = plan && plan.seq ? nextSlot(c, plan) : null;
       const lapsLeft = Math.max(1, lapsToFlag(c));
-      let mask = 0;   // which sets reach the flag: the only way planLaps (level, circuit, lapsTarget) enters
-      for (let i = 0; i < list.length && i < 30; i++) if (tyres.planLaps(list[i].life, G.lapsTarget) >= lapsLeft) mask |= 1 << i;
+      // Pack matching treads into the 53 exact integer bits of a Number.
+      // Multiply to shift without truncating the mask to 32 bits.
+      let mask = 0, candidates = 0;
+      for (const r of list) {
+        if ((r.tread || 0) !== want) continue;
+        if (++candidates > 53) break;   // beyond a bit per candidate, pick uncached
+        mask = mask * 2 + (tyres.planLaps(r.life, G.lapsTarget) >= lapsLeft ? 1 : 0);
+      }
       const logLen = rule && log ? log.length : -1, logLast = logLen > 0 ? log[logLen - 1] && log[logLen - 1].code : null;
       let m = pickMemo.get(c);
-      if (m && list.length <= 30 && m.recs === list && m.want === want && m.rule === rule && m.log === log && m.logLen === logLen
+      if (m && candidates <= 53 && m.recs === list && m.want === want && m.rule === rule && m.log === log && m.logLen === logLen
         && m.logLast === logLast && m.cls === cls && m.mask === mask) return m.out;
       const out = pickUncached(c, tyres, want, list, rule, log, cls, lapsLeft);
       if (!m) pickMemo.set(c, m = {});

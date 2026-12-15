@@ -121,7 +121,7 @@ import sharp from "sharp";
 import { launchChromium, shutdown, startStaticServer } from "../lib/harness.mjs";
 import { assertOutputDir } from "../lib/output-paths.mjs";
 import {
-  chromiumArgsForBackend, installProbeInit, gotoGame, openGarage,
+  chromiumArgsForBackend, installProbeInit, gotoGame, openGarage, waitForGarageSheet,
   screenshotGameCanvas, mutateCaptureScene, awaitCaptureReady, withCaptureRendering,
 } from "./probe-page.mjs";
 import { captureBrowserDiagnostics } from "./capture-diagnostics.mjs";
@@ -1228,6 +1228,7 @@ async function bootGaragePage(page, gameUrl, team, installInit) {
   }, { t: team, liv: liveries[0] });
   const tOpen = Date.now();
   await openGarage(page, { team });
+  if (!useStoreTeam) await waitForGarageSheet(page);
   await prepareGarageCapture(page);
   return { boot, open: ms(tOpen) };
 }
@@ -1557,10 +1558,12 @@ async function switchTeam(page, teamId) {
     return true;
   }, teamId);
   if (switched) {
-    await page.waitForFunction(() => {
+    await page.waitForFunction((id) => {
       const tp = document.getElementById("teampicker");
-      return !tp || tp.hidden || getComputedStyle(tp).display === "none";
-    }, null, { polling: 100, timeout: 15000 }).catch(() => {});
+      const expected = Teams.LIST.find((t) => t.id === id).name.toUpperCase();
+      return (!tp || tp.hidden || getComputedStyle(tp).display === "none")
+        && document.getElementById("cs-team")?.textContent.trim() === expected;
+    }, teamId, { polling: 100, timeout: 15000 });
   }
   if (switched) await settleGaragePreview(page, { frames: liverySettle, awaitMs: liveryAwait });
   const label = await page.evaluate(() => document.getElementById("cs-team")?.textContent || "");
@@ -1722,6 +1725,7 @@ async function serveSession(browser, gameUrl) {
   const tBoot = Date.now();
   await gotoGame(page, gameUrl, 120000);
   await openGarage(page, { team: teams[0] });
+  if (!useStoreTeam) await waitForGarageSheet(page);
   await applyLivery(page, teams[0], liveries[0]);
   await prepareGarageCapture(page);
   const st = { team: teams[0], tag: liveries[0], name: liveries[0], livery: liveries[0], design: null, base: null,
@@ -1739,6 +1743,7 @@ async function serveSession(browser, gameUrl) {
     await page.reload({ waitUntil: "domcontentloaded", timeout: 120000 });
     await page.waitForFunction(() => window.__apex && window.__apex.race, null, { polling: 200, timeout: 120000 });
     await openGarage(page, { team: st.team });
+    if (!useStoreTeam) await waitForGarageSheet(page);
     await reapply();
     await prepareGarageCapture(page);
   };

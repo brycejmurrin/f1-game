@@ -372,7 +372,9 @@ var PitLane = (function () {
         // silently does not happen is the cruellest thing this module could
         // ship — the driver did everything else right and gets no reason.
         const togo = toBox(c);
-        if (togo > -BOX_TOL && togo < BOX_CUE_M) {
+        // Past the box by more than the latch allows: no crew here, go round.
+        if (togo < -BOX_TOL * 2) return { phase: "missed", text: "BOX MISSED", dist: togo, frac: 0 };
+        if (togo < BOX_CUE_M) {
           Tracks.sample(G.track, c.s, _smp);
           const zz = z(), frac = 1 - togo / BOX_CUE_M;
           // FAR OUT: the box is coming, and the lane you want is the one you
@@ -403,8 +405,6 @@ var PitLane = (function () {
             ? { phase: "stop", text: "STOP HERE", dist: 0, frac: 1 }
             : { phase: "square", text: "SQUARE IT UP", dist: 0, frac: 1 };
         }
-        // Past the box by more than the latch allows: no crew here, go round.
-        if (togo < -BOX_TOL * 2) return { phase: "missed", text: "BOX MISSED", dist: togo, frac: 0 };
         teach("line", "HOLD THE LANE — STOP AT YOUR CREST");
         // STAY IN LANE, all the way from the line to the box: the instruction
         // is continuous, and the limit rides along with it.

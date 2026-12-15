@@ -648,6 +648,63 @@ test("measure prefetches the per-PR reads in parallel rounds, not 3N sequential 
   assert.equal(calls.filter((c) => /check-runs/.test(c)).length, 4);
 });
 
+test("measure pools later check-run pages, comment pages and job pages, and does not add GETs", () => {
+  const pad = (name, n) => Array.from({ length: n }, (_, i) => ({ name: `${name}-${i}`, conclusion: "success", status: "completed" }));
+  const comments = [1, 2].map((id) => ({ id, body: "note", created_at: "2026-12-01T00:00:00Z" }));
+  const prs = [prObj(1, { comments: 2 }), prObj(2, { draft: true }), prObj(3)];
+  const fullSha = new Set([SHA(1), SHA(3)]);
+  const make = () => {
+    const calls = [];
+    const request = (qs) => {
+      calls.push(qs);
+      const page = Number(/[?&]page=(\d+)/.exec(qs)?.[1] || 1);
+      if (qs.startsWith("pulls?")) return { json: prs.slice((page - 1) * 100, page * 100) };
+      if (/^pulls\/\d+$/.test(qs)) {
+        const p = prs.find((x) => x.number === Number(qs.slice(6)));
+        return p ? { json: p } : { error: "HTTP 404" };
+      }
+      if (qs === "actions/workflows/ci.yml/runs?per_page=100") {
+        return { json: { workflow_runs: [77, 78].map((id, i) => ({ id, head_sha: SHA(i === 0 ? 1 : 3), status: "completed", conclusion: "success" })) } };
+      }
+      if (qs.startsWith("actions/workflows/ci.yml/runs?head_sha=")) return { json: { workflow_runs: [] } };
+      if (/^commits\/[0-9a-f]+\/check-runs/.test(qs)) {
+        const sha = qs.split("/")[1];
+        if (fullSha.has(sha)) return { json: { check_runs: page === 1 ? pad("check", 100) : guard() } };
+        return { json: { check_runs: page === 1 ? guard() : [] } };
+      }
+      if (/^commits\/[0-9a-f]+\/statuses/.test(qs)) return { json: [] };
+      if (qs.startsWith("branches/")) return { json: { commit: { sha: "b".repeat(40) } } };
+      if (/^actions\/runs\/(77|78)\/jobs/.test(qs)) return { json: { jobs: page === 1 ? pad("pad", 100) : page === 2 ? fullJobs() : [] } };
+      if (qs.startsWith("issues/1/comments")) return { json: comments };
+      return { error: `unexpected ${qs}` };
+    };
+    return { request, calls };
+  };
+  const serial = make();
+  const pooled = make();
+  const rounds = [];
+  const batch = (urls) => {
+    rounds.push(urls);
+    return new Map(urls.map((u) => [u, pooled.request(u.slice(u.indexOf("/repos/") + 7).replace(/^[^/]+\/[^/]+\//, ""))]));
+  };
+  const vSerial = measure({ request: serial.request });
+  const vPooled = measure({ snapshot: createSnapshot({ request: pooled.request, batch, cacheFile: null }) });
+  const sig = (v) => v.rows.map((r) => [r.number, r.suggest, r.ready, r.ci, r.fullTier, r.failing.join(","), r.readError || "", r.ownershipReadError || ""]);
+  assert.equal(vSerial.ok && vPooled.ok, true);
+  assert.deepEqual(sig(vPooled), sig(vSerial));
+  assert.deepEqual(sig(vPooled).filter((r) => r[0] !== 2).map((r) => r.slice(0, 5)), [
+    [1, "LAND", "passed", "success", true],
+    [3, "LAND", "passed", "success", true],
+  ]);
+  assert.deepEqual(pooled.calls.slice().sort(), serial.calls.slice().sort(), "pooling does not add or drop a GET");
+  assert.equal(new Set(pooled.calls).size, pooled.calls.length, "each pooled URL is fetched once");
+  const flat = rounds.flat();
+  assert.ok(flat.some((u) => u.includes("issues/1/comments")), "comment pages are prefetched");
+  assert.ok(flat.some((u) => /check-runs\?/.test(u) && u.includes("page=2")), "check-run page 2 is prefetched");
+  assert.ok(flat.some((u) => /runs\/77\/jobs/.test(u) && u.includes("page=1")), "job page 1 is prefetched");
+  assert.ok(flat.some((u) => /runs\/77\/jobs/.test(u) && u.includes("page=2")), "job page 2 is prefetched");
+});
+
 test("measure --pr a,b reads only those PRs and brief prints one line each (#8055 S2)", () => {
   const prs = [prObj(1), prObj(2), prObj(3)];
   const { request, calls } = fakeApi({ prs, checksBySha: { [SHA(1)]: guard(), [SHA(2)]: guard(), [SHA(3)]: guard() } });

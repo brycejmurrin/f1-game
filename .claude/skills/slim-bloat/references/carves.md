@@ -5,24 +5,26 @@ before/after counts (`bloat-scan.mjs --json`).
 
 ## 1. Extract from `game.js` / a ratchet file
 
-1. Name the block: its start/end lines from apex-lsp `lsp_outline` (whole functions; skill code-nav), not
-   `grep -n`. Reject if it is `updateCar` / `render` or needs many new `G` members (`do-not.md`).
+1. Name the block: its start/end lines from `extract-module.mjs --rank <file> --min-lines N` (whole functions), or
+   apex-lsp `lsp_outline` for a block that is not a top-level function (skill code-nav), not `grep -n`. Reject if it
+   is `updateCar` / `render` or needs many new `G` members (`do-not.md`).
 2. Analyse only (no write):
 
    ```sh
    node tools/check/extract-module.mjs js/game.js <start> <end>
    ```
 
-   Classify FREE names: `let` → `--mutable` rewrite; `const`/`function`
-   that should move, move — do not copy.
+   Each FREE name is tagged with its declaration; the closing `= mutable N (--mutable …)` line is the rewrite
+   pass's `--mutable` list. A `const`/`function` that should move, moves — do not copy.
 3. New file is hyphenated IIFE: `"use strict"; var Name = { create(G) { … } };`
    Module never reaches into `game.js`. `Module.create(G)` at the existing
    roster site. A lazy backend group is different: a `js/render/three/` carve is a sibling `tlx-*.js` / `tsl-*.js`
    factory in `DEFERRED.three` with `DEFERRED_EDGES` pairs in `tools/manifest.cjs`, and gets no `index.html` tag.
-4. Lockstep the same commit: file + its `tools/manifest.cjs` row (+ `HARD_EDGES` if eval-time
-   destructure), then `npm run gen` (writes the `index.html` `<script>` tag for a FULL-roster file — generated, never
-   hand-edited) + lower
-   the ceilings: `node tools/check/ratchets.mjs --update --lower-only` (a delta in tests/data/ratchets.d on a topic branch).
+4. Lockstep the same commit: the file's `tools/manifest.cjs` row (+ `HARD_EDGES` if eval-time destructure), and the
+   NEW MODULE checklist in `.claude/rules/game-code.md` (`node
+   tools/ci/pick-tests.mjs` prints it: LAZY list, VM stubs, `types/game-ctx.d.ts`, `npm run gen`), then lower the
+   ceilings: `node tools/check/ratchets.mjs --update --lower-only --preview` (prints `WOULD` rows, writes nothing),
+   then the same without `--preview` (a delta in tests/data/ratchets.d on a topic branch).
 5. `lsp_references` every removed symbol (grep for text and comments). Then
    the local floor (AGENTS.md loop step 3); the PR's tiers prove the rest, never re-run them locally (rule 3).
    Near `game.js`: `tests/specs/physics-characterization.spec.js` is the master gate. It runs on CI, not
@@ -65,9 +67,7 @@ names built in JS: grep the stem too) and `controller.html`; the proof is a gree
 `docs/COMPONENTS.md`; `node tools/check/class-usage.mjs` lists class use) after the cut plus one screenshot of the touched screen by the parent
 (852×393 touch first). Restructuring what is left is **css-play**.
 
-**Duplicate:** keep one seam. Shared scalars already live on `M4`
-(`clamp`/`lerp`/`wrapDelta`) — do not add a private copy
-(`shared-math.test.mjs`).
+**Duplicate:** a dedupe is **gardener**'s (one seam; `shared-math.test.mjs` pins the `M4` scalars).
 
 **Comments to remove:** `//` that restates the next line; dated "TODO
 remove after X" where X shipped; commented-out code blocks. **Keep:**

@@ -205,6 +205,15 @@ test("live rebind and saved map share one code check: a code bound live survives
   assert.deepEqual(plain(boot().B.setKeyMap(live)), live, "every code accepted live round-trips through setKeyMap");
 });
 
+test("an unidentified keyboard code cannot claim an action through a saved map", () => {
+  const { B } = boot();
+  assert.deepEqual(plain(B.setKeyBinding("boost", 0, "Unidentified")), { ok: false, reason: "invalid" });
+  const saved = B.setKeyMap({ boost: ["Unidentified", "KeyV"] });
+  assert.deepEqual(plain(saved.boost), [null, "KeyV"]);
+  assert.equal(B.keyAction("Unidentified"), null);
+  assert.equal(B.keyAction("KeyV"), "boost");
+});
+
 test("blank controller slots do not claim button zero on import or rebind", () => {
   const { B } = boot();
   const saved = B.setPadMap({ camera: ["  ", "19"] });

@@ -365,13 +365,23 @@ const DataTelemetryReplay = (function () {
       }).catch(() => { if (!disposed) { note.textContent = "Width-aware replay unavailable; showing feed positions. " + fallback; draw(true); } });
     }
     const redraw = () => draw(true);
+    // A Dark/Light switch (data-ui-theme / data-ui-contrast on :root) or an OS scheme change under SYSTEM
+    // drops the cached palette, so a playing draw(false) picks the new colours up (#11971 R4).
+    const onTheme = () => { theme = palette = null; redraw(); };
+    let scheme = null, themeObserver = null;
+    try { scheme = window.matchMedia ? window.matchMedia("(prefers-color-scheme: light)") : null; } catch (_) { /* harness */ }
+    scheme?.addEventListener?.("change", onTheme);
+    if (typeof MutationObserver !== "undefined") {
+      themeObserver = new MutationObserver(onTheme);
+      themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-ui-theme", "data-ui-contrast"] });
+    }
     view.laps.forEach((lane) => {
       lane._replayRedraw = redraw;
       if (lane.context) draw(true);
       else lane.contextPromise?.then((ctx) => { lane.context = ctx; draw(true); }, () => {});
     });
     return { element: box, draw, resize, dispose() {
-      disposed = true; clearPointers(); observer?.disconnect(); if (dialog) { dialog.close(); restore(); }
+      disposed = true; clearPointers(); observer?.disconnect(); themeObserver?.disconnect(); scheme?.removeEventListener?.("change", onTheme); if (dialog) { dialog.close(); restore(); }
       for (const lane of view.laps) if (lane._replayRedraw === redraw) delete lane._replayRedraw; // #10292 T2
     } };
   }

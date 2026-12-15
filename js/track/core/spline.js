@@ -100,11 +100,14 @@ const TrackSpline = (function () {
   function curvature(track, s) {
     const cv = track.curv;
     const n = track.n, L = track.total;
-    if (!(n > 0) || !(L > 0) || !isFinite(s)) return 0;
+    // Most AI lookups are finite and already on this lap. Keep coercion on the slow path.
+    const onLap = typeof s === "number" && s >= 0 && s < L;
+    if (!(n > 0) || !(L > 0) || (!onLap && !isFinite(s))) return 0;
     if (!cv) return curvatureRaw(track, s);
-    s %= L; if (s < 0) s += L;
-    const fi = s / L * n;
-    const i = Math.floor(fi) % n, j = (i + 1) % n, f = fi - Math.floor(fi);
+    if (!onLap) { s %= L; if (s < 0) s += L; }
+    const fi = s / L * n, k = Math.floor(fi);
+    // A tiny negative can round to L on wrapping, giving node n with fraction zero.
+    const i = k === n ? 0 : k, j = i + 1 === n ? 0 : i + 1, f = fi - k;
     return cv[i] + (cv[j] - cv[i]) * f;
   }
 

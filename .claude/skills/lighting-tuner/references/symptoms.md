@@ -23,7 +23,8 @@ __apex.lightState()
 ```
 
 `tools/shot/apex-capture.mjs` and `apex-eval` without `--vm` launch Chromium (parent only; SKILL.md Gotchas).
-`--vm` has no lamps: `numLights` 0, `meanLampRGB`/`meanPerChunkRGB` null.
+`--vm` builds lamps but renders no frame: `bakedLights`/`lampPosts`/`builtNight` are real there, while
+`numLights` 0, `meanLampRGB`/`meanPerChunkRGB` null and `perChunkLights` 0 are not evidence (browser-only).
 
 ```sh
 node tools/shot/apex-eval.mjs vegas "a.lightState()" --vm
@@ -61,14 +62,13 @@ A timing sleep alone does not prove presented pixels.
 
 | Symptom | Field | Likely fix |
 |---|---|---|
-| Night looks like day | `ambientSky` too bright, `numLights` = 0 | Inspect shipped `LightPresets["track\|tod\|weather"]` first; then `lightTune({ambientMul})` / night ambient cap. Track may not trigger a dark rebuild |
 | Floodlights not firing | `numLights === 0` AND `perChunkLights`/`bakedLights` 0 on a dark track | No `def.night` guard in `buildTrackLights` (every circuit gets lamps). The gate is `isFloodActiveSession()` (game.js: tod night/dusk/dawn, or `default` + `def.night`) `\|\| LT.floodDay > 0` (`js/lighting/atmosphere.js`); `raceTimeOfDay` must be set BEFORE `applyRaceSettings`. On TLX after a night→day race, read `lightState().tlxLampGrid`: the previous track's lamp cells can stay pinned. |
 | Floodlights dim at dusk/dawn | `numLights` > 0 but pools weak | Dusk/dawn level scales `lampLevel` by `twilightFloor`/`twilightRamp` against `sunY` (game.js); a shipped `"<track>\|dusk\|<wx>"` row with low `lampLevel` or `twilightFloor` reads as off. Caps: `lampCull`, `lampDensity`, `lampBake`. `slider-effect.mjs --group LAMPS` lists them (no browser) |
 | Floodlight masts invisible | `floodEmit === 0` | `floodEmit()` in `js/lighting/atmosphere.js` (LT.floodEmitMul × 0.78 at night); `lightTune({floodEmitMul})`. Under `--vm` no frame renders, so `perChunkLights: 0` / `perChunkHeld: "day"` there is not evidence |
-| Dawn sun too high | `sunY` close to 1.0 | `lightTune({sunElev: -N})`; structural default in `applyRaceSettings` |
+| Dawn sun too high | `sunY` close to 1.0 (at night `sunY` tracks the moon) | `lightTune({sunElev: -N})`; structural default in `applyRaceSettings` |
 | Washed out / bloom too strong | `exposure` / bloom knobs hot | `lightTune({exposureMul, bloomMul, threshOff, bloomKnee})`; check shipped presets |
-| Night washed out (milky, lifted blacks) | `ambientSky/Ground` high, `exposure` up | Read BOTH rows (SKILL.md §Gotchas): the shared `"*\|night\|dry"` stamp and the track's row. |
-| Night washed out: which knob | night knob order | Pull `nightAmbLift` ("how dark is night" master; read the RESOLVED value with `lightTune()` — higher = a lifted night), then `mistDensity`/`fogDensityMul`, `bloomMul`/`bloomKnee`, `cityGlowMul`/`cityGlowTint`, `exposureMul`. `node tools/lighting/slider-effect.mjs --gate night` lists the night knobs (no browser) |
+| Night looks like day / washed out (milky, lifted blacks) | `ambientSky/Ground` high, `exposure` up | Resolve the track row and the shared `"*\|night\|<wx>"` stamp (`resolve-knob.mjs <track> night <wx> --changed`). Knob order: `nightAmbLift` first ("how dark is night" master, applied before `ambientMul`; higher = a lifted night), then `ambientMul`, `mistDensity`/`fogDensityMul`, `bloomMul`/`bloomKnee`, `cityGlowMul`/`cityGlowTint`, `exposureMul`. `node tools/lighting/slider-effect.mjs --gate night` lists the night knobs (no browser) |
+| Wet road too shiny, too dark or a mirror | wet-road knobs, not weather physics | Track rows pin `ssrWetMul` (mirror strength), `wetDark` (wet darkening) and `roadRough` (tarmac roughness): `resolve-knob.mjs <track> <tod> <wx> ssrWetMul,wetDark,roadRough`. A/B with `lightTune({wetness: 0.8})` pinned so the road is wet; never bake `wetness` (merge-proposals refuses it). Dry sheen: `ssrDryNight`/`ssrDryDay`. Rain/spray amount is weather → race-weekend |
 | Ambient wash | `ambientGround` too bright | `lightTune({ambientMul})`; night branch caps ambient |
 | Lamps too bright / dim | pool blow-out or dark valleys | `lightTune({lampLevel, poolEnergy, bleedMul})` |
 | Sun/moon too warm/cold | `sunColor` skew | `lightTune({sunTemp: ±N})` — key light only; range in `TUNE_DEFS` |

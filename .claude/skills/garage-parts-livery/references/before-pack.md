@@ -1,7 +1,7 @@
 # BEFORE pack — fetch, do not recapture
 
 Car/garage agents MUST NOT capture their own full-grid garage BEFORE pack
-(`garage-angles.mjs --budget=12m` / wheels-tyres runs). That costs 12–28 min
+(`node tools/shot/garage-angles.mjs --budget=12m` / wheels-tyres runs). That costs 12–28 min
 on llvmpipe and is why **Garage before** exists.
 
 ```sh

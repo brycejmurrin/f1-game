@@ -6,7 +6,7 @@
 :root { --tap-floor44: 0px; }
 body:not(.desktop) { --tap-floor44: calc(44.2px / var(--ui-scale)); }
 /* The lesson's instruction card leaves all driving input with the HUD (the Aero Lab's; the Grip drill's, js/learn-drills/grip.js; the Taper Hunt's; the Harvest Stop's; the Tyre Thermal Lab's, js/learn-drills/tyre-heat.js). Over #hud (z 10), the #drill-card band, clear of the helmet visor (#10975). */
-#learn-aero-guide, #learn-grip-guide, #learn-taper-guide, #learn-torque-guide, #learn-telemetry-guide, #learn-charge-guide, #learn-harvest-guide, #learn-dive-guide, #learn-tyre-heat-guide {
+#learn-aero-guide, #learn-wake-guide, #learn-grip-guide, #learn-taper-guide, #learn-torque-guide, #learn-telemetry-guide, #learn-charge-guide, #learn-harvest-guide, #learn-dive-guide, #learn-tyre-heat-guide {
   position: fixed;
   z-index: 12;
   pointer-events: none;
@@ -20,11 +20,11 @@ body:not(.desktop) { --tap-floor44: calc(44.2px / var(--ui-scale)); }
   color: var(--text); background: var(--plate);
   font-family: var(--font-hud);
 }
-/* text-align:center is the eight cards' rest alignment. The Tyre Thermal Lab copy set none (left only while shown), so this id is not in the row. */
-#learn-aero-guide, #learn-grip-guide, #learn-taper-guide, #learn-torque-guide, #learn-telemetry-guide, #learn-charge-guide, #learn-harvest-guide, #learn-dive-guide { text-align: center; }
+/* text-align:center is the nine cards' rest alignment. The Tyre Thermal Lab copy set none (left only while shown), so this id is not in the row. */
+#learn-aero-guide, #learn-wake-guide, #learn-grip-guide, #learn-taper-guide, #learn-torque-guide, #learn-telemetry-guide, #learn-charge-guide, #learn-harvest-guide, #learn-dive-guide { text-align: center; }
 #learn-aero-guide:not([hidden]), #learn-grip-guide:not([hidden]), #learn-taper-guide:not([hidden]), #learn-torque-guide:not([hidden]), #learn-telemetry-guide:not([hidden]), #learn-charge-guide:not([hidden]) { display: flex; align-items: center; gap: .65rem; text-align: left; }
-#learn-harvest-guide:not([hidden]), #learn-dive-guide:not([hidden]), #learn-tyre-heat-guide:not([hidden]) { display: flex; align-items: center; gap: .65rem; text-align: left; }
-#learn-aero-guide canvas, #learn-grip-guide canvas, #learn-tyre-heat-guide canvas {
+#learn-harvest-guide:not([hidden]), #learn-dive-guide:not([hidden]), #learn-tyre-heat-guide:not([hidden]), #learn-wake-guide:not([hidden]) { display: flex; align-items: center; gap: .65rem; text-align: left; }
+#learn-aero-guide canvas, #learn-wake-guide canvas, #learn-grip-guide canvas, #learn-tyre-heat-guide canvas {
   width: clamp(5.5rem, 10vw, 8.75rem); height: auto; flex: none;
   background: var(--hud-ink-dark); border-radius: var(--r-md);
 }
@@ -34,15 +34,15 @@ body:not(.desktop) { --tap-floor44: calc(44.2px / var(--ui-scale)); }
   background: var(--hud-ink-dark); border-radius: var(--r-md);
 }
 @media (max-height: 500px) {
-  #learn-aero-guide, #learn-grip-guide, #learn-taper-guide, #learn-torque-guide, #learn-telemetry-guide, #learn-charge-guide, #learn-harvest-guide, #learn-dive-guide, #learn-tyre-heat-guide { top: max(calc(var(--sat) + 2rem), 13%); padding: .25rem .45rem; }
+  #learn-aero-guide, #learn-wake-guide, #learn-grip-guide, #learn-taper-guide, #learn-torque-guide, #learn-telemetry-guide, #learn-charge-guide, #learn-harvest-guide, #learn-dive-guide, #learn-tyre-heat-guide { top: max(calc(var(--sat) + 2rem), 13%); padding: .25rem .45rem; }
 }
-:is(#learn-aero-guide, #learn-grip-guide, #learn-taper-guide, #learn-torque-guide, #learn-telemetry-guide, #learn-charge-guide) :is(strong, span) { display: block; }
-:is(#learn-aero-guide, #learn-grip-guide, #learn-taper-guide, #learn-torque-guide, #learn-telemetry-guide, #learn-charge-guide) strong { font-size: var(--fs-3); }
-:is(#learn-aero-guide, #learn-grip-guide, #learn-taper-guide, #learn-torque-guide, #learn-telemetry-guide, #learn-charge-guide) span { font-size: var(--fs-2); color: var(--dim); }
+:is(#learn-aero-guide, #learn-wake-guide, #learn-grip-guide, #learn-taper-guide, #learn-torque-guide, #learn-telemetry-guide, #learn-charge-guide) :is(strong, span) { display: block; }
+:is(#learn-aero-guide, #learn-wake-guide, #learn-grip-guide, #learn-taper-guide, #learn-torque-guide, #learn-telemetry-guide, #learn-charge-guide) strong { font-size: var(--fs-3); }
+:is(#learn-aero-guide, #learn-wake-guide, #learn-grip-guide, #learn-taper-guide, #learn-torque-guide, #learn-telemetry-guide, #learn-charge-guide) span { font-size: var(--fs-2); color: var(--dim); }
 /* The guide card's RETRY chip (#6555 A4) is its one tap target; the rest of the card still leaves input to the HUD. */
 #learn-aero-retry { pointer-events: auto; flex: none; min-height: var(--tap); min-width: var(--tap); padding: 0 var(--pad); font: inherit; font-weight: 700; }
 #learn-grip-guide button { pointer-events: auto; min-height: var(--tap); min-width: var(--tap); padding: 0 var(--pad); font: inherit; font-weight: 700; }
-#learn-taper-retry, #learn-torque-retry, #learn-charge-chips button, #learn-harvest-retry, #learn-dive-retry, #learn-dive-predict button, #learn-tyre-heat-retry { pointer-events: auto; flex: none; min-height: var(--tap); min-width: var(--tap); padding: 0 var(--pad); font: inherit; font-weight: 700; }
+#learn-taper-retry, #learn-torque-retry, #learn-charge-chips button, #learn-harvest-retry, #learn-dive-retry, #learn-dive-predict button, #learn-tyre-heat-retry, #learn-wake-retry { pointer-events: auto; flex: none; min-height: var(--tap); min-width: var(--tap); padding: 0 var(--pad); font: inherit; font-weight: 700; }
 #learn-harvest-guide strong, #learn-harvest-guide span, #learn-dive-guide strong, #learn-dive-guide span, #learn-tyre-heat-guide strong, #learn-tyre-heat-guide span { display: block; }
 #learn-harvest-guide strong, #learn-dive-guide strong, #learn-tyre-heat-guide strong { font-size: var(--fs-3); }
 #learn-harvest-guide span, #learn-dive-guide span, #learn-tyre-heat-guide span { font-size: var(--fs-2); color: var(--dim); }
@@ -267,6 +267,16 @@ html:has(> body > :is(#pausemenu, #results):is(:not([hidden]), [open])) #ios-ins
    in css/components.css, and so are the .res-* row rules now that four screens
    use them. Only what is specific to THIS container stays here. */
 #results-table { font-size: var(--fs-micro); font-variant-numeric: tabular-nums; }
+/* A size-contained ranking cannot supply the sheet's intrinsic height. Give
+   the race sheet a stable track before its shape is measured and after. */
+#results:not([data-results-playback="playing"]) > .sheet:has([data-ranking="race"]) { height: 100%; }
+#results-table [data-results-part="head"] {
+  flex-flow: row wrap; align-items: center;
+}
+#res-race-card {
+  margin-inline-start: auto;
+  min-height: max(var(--tap), var(--chip-h), var(--tap-paint));
+}
 .res-personal {
   display: flex; flex-wrap: wrap; align-items: center; gap: calc(var(--gap) * 0.5) var(--gap);
   padding: calc(var(--gap) * 0.8) var(--gap); margin: 0 0 var(--gap);
@@ -278,6 +288,10 @@ html:has(> body > :is(#pausemenu, #results):is(:not([hidden]), [open])) #ios-ins
 .res-personal button { margin-left: auto; min-height: var(--chip-h); color: var(--text); }
 #results-table > .sel-label,
 #standings-body > .sel-label { margin-top: calc(var(--gap) * 1.2); }
+/* Standings can open before the Data Hub stylesheet has loaded. */
+#standings-body > [data-results-part="empty"] {
+  padding: var(--gap); text-align: center; text-wrap: balance; font-size: var(--fs-3);
+}
 #standings-body > .sel-label:first-child { margin-top: 0; }
 #res-daily-share, #res-ghost-clear {
   display: flex;
@@ -369,6 +383,7 @@ html:has(> body > :is(#pausemenu, #results):is(:not([hidden]), [open])) #ios-ins
   #results .sheet[data-density="compact"]:not([data-shape="tall"]) > .sheet-body { grid-column: 1; grid-row: 2; }
   #results .sheet[data-density="compact"]:not([data-shape="tall"]) > .sheet-foot { grid-column: 1; grid-row: 3; background: revert-layer; }
   #results .sheet[data-density="compact"]:not([data-shape="tall"]) > .sheet-foot::before { display: revert-layer; }
+  #results .sheet[data-density="compact"]:not([data-shape="tall"]) > .sheet-foot > .bigbtn { flex: 1 1 0; min-width: min-content; }
 }
 
 /* ---------- SCREEN LOOKS: POPUPS fold (js/ui/screen-looks.js) ----------
@@ -469,6 +484,9 @@ body:has(> :where(#datahub) > dialog[open]) #save-warning { display: none; }
 }
 /* Strip + chip box live in css/components.css. Idle ink stays here so HTP
    chips stay `--text` while career guide/history stay `--dim`. */
+@media (pointer: fine) {
+  #howtoplay #htp-contents a { min-height: var(--tap); }
+}
 #htp-contents a { color: var(--text); }
 #howtoplay:has(#htp-controls:target) #htp-contents a[href="#htp-controls"],
 #howtoplay:has(#htp-racing:target) #htp-contents a[href="#htp-racing"],
@@ -564,7 +582,7 @@ body:has(> :where(#datahub) > dialog[open]) #save-warning { display: none; }
    full width + wrapping keeps the long label inside a 320px phone. */
 #htp-controls-refresher {
   display: block; width: 100%; box-sizing: border-box;
-  min-height: var(--tap-paint); margin-block-start: var(--gap);
+  min-height: max(var(--tap), var(--tap-paint)); margin-block-start: var(--gap);
   white-space: normal; overflow-wrap: anywhere;
 }
 #htp-inputs { display: flex; flex-direction: column; gap: calc(var(--gap) * 0.5); }
@@ -1957,7 +1975,7 @@ body[data-width="narrow"] .res-stints { width: calc(3 * var(--fs-micro)); }
 #results .res-name:has([data-stint-details]) { display: block; -webkit-line-clamp: unset; line-clamp: unset; }
 /* RESULTS STICKY, SCOPED. Only a RANKING list's .res-row.you sticks (top and
    bottom); the TT headline stays in flow, and an open stint fold drops the row
-   back. A tall sheet reserves a --you-clear pane gap the previous row gives
+   back. A tall sheet or normal-density race reserves a --you-clear gap the previous row gives
    back, so the pin cannot sit on a neighbour while the list is still entering. */
 #results-table .res-row.you { position: relative; }
 #results-table [data-results-part="ranking"] > .res-row.you { position: sticky; top: 0; bottom: 0; }
@@ -1965,6 +1983,14 @@ body[data-width="narrow"] .res-stints { width: calc(3 * var(--fs-micro)); }
 #results .sheet[data-shape="tall"] #results-table { height: 100%; container-type: size; }
 #results .sheet[data-shape="tall"] #results-table [data-results-part="ranking"] > .res-row.you:not(:first-child) { margin-top: calc(var(--you-clear, 1) * (100cqh + 0.75 * var(--pad)) / (var(--you-clear, 1) + 1)); }
 #results .sheet[data-shape="tall"] #results-table [data-results-part="ranking"] > .res-row:has(+ .res-row.you) { margin-bottom: calc(-1 * var(--you-clear, 1) * (100cqh + 0.75 * var(--pad)) / (var(--you-clear, 1) + 1)); }
+/* Wide tablets use variable-height rows, not the compact 44px strip.
+   Keep YOU out of the way until the ranking fills the pane. */
+#results .sheet[data-shape="wide"][data-density="normal"] #results-table:has(> [data-ranking="race"]) {
+  height: 100%; container-type: size;
+  --race-clearance: calc(var(--you-clear, 1) * (100cqh + 0.75 * var(--pad)) / (var(--you-clear, 1) + 1));
+}
+#results .sheet[data-shape="wide"][data-density="normal"] #results-table [data-ranking="race"] > .res-row.you:not(:first-child) { margin-top: var(--race-clearance); }
+#results .sheet[data-shape="wide"][data-density="normal"] #results-table [data-ranking="race"] > .res-row:has(+ .res-row.you) { margin-bottom: calc(-1 * var(--race-clearance)); }
 /* The winner at open: "P1 <CODE>" beside the title, outside the scroller. */
 #results #res-winner {
   font-family: var(--font-hud); font-size: var(--fs-micro); font-weight: 700; color: var(--gold);

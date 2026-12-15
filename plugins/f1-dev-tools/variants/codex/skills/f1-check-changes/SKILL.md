@@ -1,11 +1,11 @@
 ---
 name: f1-check-changes
-description: "Use when asked to select regression tests, verify a diff, check cache versions or triage local test failures in Apex 26 (brycejmurrin/f1-game)."
+description: "Use when selecting Apex 26 regression tests."
 ---
 
 # Check changes
 
-Read `.claude/skills/check-changes/SKILL.md` in the checkout. Follow [host guidance](../f1-dev-tools/SKILL.md). Check `apex_status`, revision and `apex_verify` support before hosted work. Keep one browser owner.
+Read `.claude/skills/check-changes/SKILL.md` and [host rules](../f1-dev-tools/references/host.md). Verify `apex_status`, revision and `apex_verify` before hosted work. Use one browser owner.
 
 Identify the checkout, base and changed paths. Use docs/VERIFICATION.md for the applicable gate, including the prose-only exception. For another checkout's diff, pass explicit relative files to pick_tests and report any revision mismatch. Run verification on the edited tree.
 

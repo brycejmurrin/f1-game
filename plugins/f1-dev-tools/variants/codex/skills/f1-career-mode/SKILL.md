@@ -1,11 +1,11 @@
 ---
 name: f1-career-mode
-description: "Use when investigating career saves, My Team, sponsors, R&D, contracts or season calendars in Apex 26."
+description: "Use when checking Apex 26 career saves, My Team, sponsors or contracts."
 ---
 
 # Career mode
 
-Read `.claude/skills/career-mode/SKILL.md` in the checkout. Follow [host guidance](../f1-dev-tools/SKILL.md). Check `apex_status`, revision and `apex_agent` support before hosted work. Keep one browser owner.
+Read `.claude/skills/career-mode/SKILL.md` and [host rules](../f1-dev-tools/references/host.md). Verify `apex_status`, revision and `apex_agent` before hosted work. Use one browser owner.
 
 Identify driver career, team career or standalone season. Use a disposable slot and avoid copying real saves. Record round, team, balance and event before advancing. careerState().owned is a count. Inspect __apex.career().owned for part IDs.
 

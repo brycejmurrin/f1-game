@@ -705,8 +705,8 @@ const fwd = (name) => (...args) => {
   });
 };
 const api = {};
-for (const n of ["collect", "collectGarage", "collectCareer", "collectTtlb", "ttlbParseBoard", "applySettings",
-                 "applyGarage", "applyCareer", "applyTtlb", "resetGarage", "resetSettings", "resetInfo", "resetRow"]) api[n] = fwd(n);
+for (const n of ["collect", "collectGarage", "collectCareer", "applySettings",
+                 "applyGarage", "applyCareer", "resetGarage", "resetSettings", "resetRow"]) api[n] = fwd(n);
 function create(G) {
   _G = G;
   // The bound body under its own module name, so tools/check/check-gctx.mjs sees SettingsExportBody handed G.

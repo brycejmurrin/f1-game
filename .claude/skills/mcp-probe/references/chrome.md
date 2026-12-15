@@ -19,12 +19,17 @@
 
 ### Setup (canvas visible — you WANT the render here)
 
+0. **pageId first (attached tools).** `mcp__chrome-devtools__list_pages` (or `new_page`) returns a `pageId`; pass it
+   on EVERY attached page-scoped call (`navigate_page`, `evaluate_script`, `take_screenshot`, `take_heapsnapshot`,
+   `list_console_messages`, ...): their schema requires it, so a call without one is refused. The CLIs
+   (`mcp-cli.mjs`, `probe-mcp.py`, `cdmcp-cli.py`) fill it in for you. Every recipe below assumes this step.
+
 ```
 # 1. serve the working tree yourself (Playwright's own server uses a random port)
 node tools/serve.mjs   # background it (AGENTS.md §The loop, :3456)
 ```
 ```
-mcp__chrome-devtools__navigate_page   http://127.0.0.1:3456/
+mcp__chrome-devtools__navigate_page   {pageId, url: "http://127.0.0.1:3456/"}
 ```
 Then wait for the API and position the shot with the same `__apex` hooks a scratch
 script uses (`docs/DEBUG-HOOKS.md`):
@@ -72,7 +77,7 @@ python3 tools/mcp/cdmcp-cli.py apex-shot monza 0.97 --az -105 --el 26 --dist 110
 ```
 
 `snapCam()` after every `jump()`/`park()` or the frame is stale — but **never**
-after `orbit()`/`view()`/`eyeAt()` (clears dbgCam; see trap above). Screenshots
+after `orbit()`/`view()`/`eyeAt()` (clears dbgCam; traps-camera.md). Screenshots
 go under `scratch/` or `artifacts/`, never the repo root (AGENTS.md).
 
 ### Background Chromium measure (logged)
@@ -107,11 +112,12 @@ See `docs/research/CHROME-DEVTOOLS-MCP.md` § Background measure.
 
 ### Heap leak across N races (browser-only; tool names are `mcp__chrome-devtools__<name>`, `chrome_*` in prose)
 
-Every `filePath` is REQUIRED on `take_heapsnapshot`: an absolute `<repo>/artifacts/heap/<name>.heapsnapshot` (never `/tmp`, AGENTS.md §Critical conventions; roots per client: File writes below). Browser tools are session-only: a subagent's call is refused (`mcp-browser-guard.sh`). No `--expose-gc` in our flags, but a snapshot GCs first.
-1. `navigate_page` `http://127.0.0.1:3456/` (`ignoreCache:true` after any edit); do NOT run `lighthouse_audit` on this page first (axe strings fake a leak).
+The one home of the snapshot → compare → retaining-path procedure (skill `runtime-hunt` links here for its leak pass).
+Every `filePath` is REQUIRED on `take_heapsnapshot`: an absolute `<repo>/artifacts/heap/<name>.heapsnapshot` (never `/tmp`, AGENTS.md §Critical conventions; roots per client: File writes below). Browser tools are session-only: a subagent's call is refused (`mcp-browser-guard.sh`). No `--expose-gc` in our flags, but a snapshot GCs first. One heap owner per page: detach js-debugger first (its `debugger_profile` heap is the other route).
+1. `pageId` (Setup step 0), then `navigate_page` `http://127.0.0.1:3456/` (`ignoreCache:true` after any edit); do NOT run `lighthouse_audit` on this page first (axe strings fake a leak).
 2. Warm-up: `evaluate_script` `await __apex.race(id); __apex.go()` once, wait ~5 s (Setup above), then `take_heapsnapshot` A.
 3. Repeat `await race(<same or other id>); go()` for the suspect races (fresh wait each), `take_heapsnapshot` B, then C.
-4. `compare_heapsnapshots` A vs B and B vs C: growth that repeats in BOTH deltas is the leak; one-off growth is warm-up. Pass `classIndex` from the summary for one class; `get_heapsnapshot_class_nodes` (`id`) -> `get_heapsnapshot_retaining_paths` (`nodeId`) says who holds it; `close_heapsnapshot` each file when done.
+4. `compare_heapsnapshots` A vs B and B vs C: growth that repeats in BOTH deltas is the leak; one-off growth is warm-up. Pass `classIndex` from the summary for one class; `get_heapsnapshot_class_nodes` (`id`) -> `get_heapsnapshot_retaining_paths` (`nodeId`) says who holds it; `close_heapsnapshot` each file when done. (`get_heapsnapshot_retainers` and the other heap extras are unlisted by the gateway, `UNLISTED_TOOLS` in `tools/mcp/output-level-mcp.mjs`; the listed `retaining_paths` is the route.)
 5. Same-track repeat vs different-track answers "cache never evicts" vs "rebuild leaks" (track-switch numbers: `docs/research/CHROME-DEVTOOLS-MCP.md`). SwiftShader + one session = a lead, not a verdict. Record: snapshot paths, per-class delta (count, MB), retaining path head, then `navigate_page about:blank` + `chrome-stop`.
 Frame cost instead of memory: `performance_start_trace {reload:false, autoStop:false, filePath}` -> repro -> `performance_stop_trace` -> `performance_analyze_insight`.
 
@@ -202,9 +208,7 @@ from `node tools/ci/pick-tests.mjs`, the PR's own CI runs the browser shard
 
 ## pageId and frame hooks
 
-The pinned chrome-devtools-mcp routes by page: `navigate_page`, `evaluate_script`, `list_console_messages`,
-`take_heapsnapshot`, `performance_start_trace` and the other page-scoped tools take a `pageId`. Get it from `new_page`
-or `list_pages` first and pass it on every call.
+The pinned chrome-devtools-mcp routes by page: every page-scoped tool takes a `pageId` (Setup step 0).
 
 Frame stutter, before a trace: `__apex.perf({on:true,reset:true})`, play, then `__apex.perf()` (per-subsystem
 p50/p95/p99 spans and LoAF), `__apex.frametimeBench("reset"|"snapshot")` and `__apex.renderScale().frameTimes`

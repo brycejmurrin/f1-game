@@ -13,6 +13,294 @@ Under each build, use only these categories:
 
 New fragments list only player-visible changes: no internal refactors, agent workflows, CI or tooling (`docs/changelog.d/README.md`). Nothing lints that, and some entries already folded do describe CI or tooling; leave them, add no more. Older history lives in git and merged PRs.
 
+## 37561
+
+### New
+- Photo backgrounds: ADJUST BACKGROUND (Appearance › My photo, and Photo Studio) moves and zooms your home photo by drag, pinch, scroll, arrows or the zoom slider, with a separate framing for landscape and portrait (#10272).
+- APEX graphics gives the wet road more detail on three.js: puddles mirror sharply while the damp film stays blurred, and rain ripples the whole wet road. Graphics details lists it as "Wet road detail"; it is off below APEX, on every phone, and on the WebGL2 and WebGPU-native renderers, which keep today's wet road (#7919, D6).
+- Time Trial keeps your best medal for each circuit and car/settings class, even after you clear or beat the ghost. Circuit Details shows the circuit's best TT medal, the TT results sheet adds a BEST EVER MEDAL line, and the SAVE FILE carries the medals (#9564).
+- an AUDIO › MIX WITH OTHER APPS setting keeps race engine and SFX audible while Spotify or other apps own the music, with a silent-switch hint when mixing is on.
+
+### Improved
+- the instant-replay controls and ADJUST BACKGROUND bar can be dragged to the top or bottom (or flipped with their ▲/▼ grip) and shrunk to one compact row, so the car or photo underneath stays visible; each panel remembers where you left it (#10923).
+- The career hub nav, Track Designer mode bar and livery car tabs now fade at the edge when they scroll sideways (#11158).
+- In VS FRIEND, when the host changes the seed, round or damage setting, the guest's cleared READY now says "Host changed race settings".
+- The Android app now builds on Capacitor 9 and needs Android 8.0 or newer (#9418).
+- TRACK SELECTOR › TILE NAMES now reads AUTO / ALL / NONE. AUTO is today's strip (a short phone strip names only the circuits that share a flag), ALL names every circuit tile in the small strip text, NONE shows flags only. A saved SHOW reads AUTO and HIDE reads NONE (#9538).
+- FULL race distance uses 90 laps at Mont-Tremblant and 59 at Watkins Glen to match the Grand Prix layouts represented in the game.
+- Settings restore identifies skipped or failed preferences. Search finds dock layout, helmet visor and portrait controls. Garage touch targets stay usable at smaller scales, and title Help describes the active camera gesture.
+- Material normal-map strips in the baked pack ship as RGB instead of RGBA, saving about half a megabyte on download with no change to how surfaces look (#7885).
+- The safety car and the virtual safety car announce they are ending before the flag goes green.
+- Passing under a local yellow is a warning, then a five-second penalty if the place is not given back.
+- Overtake mode is available in qualifying.
+- Intermediate tyres leave the blankets at 60 °C, and wet tyres start at the air temperature.
+- Settings export routes lazy optional siblings through one deps bag instead of scattered typeof guards (#7923 m8); export/import behaviour unchanged.
+
+### Fixed
+- a free-camera flyby shot no longer makes the saved flyby edit vanish on reload, and COPY VALUES keeps the pit roll-out and sway (#10151).
+- trackside sign boards whose face could not be placed no longer leave a bare post standing (COTA, Interlagos, Madrid, Montreal, Korea, Donington), and city towers and houses that could not be placed no longer block the buildings around them (#10152).
+- the replay status tag marks a chequered-flag finish as well as a retirement, and a VISOR BEAMS setting of 1-2 % survives a reload (#10155).
+- VS FRIEND: a second tap on START no longer sends the race start twice; the button stays off while the race builds (#10158).
+- VS FRIEND: after the host leaves, a rejoined room no longer shows a stale "Host changed …" rules note (#10158).
+- with ANALOG SPEED STEER on, the car keeps 40 % of its road-wheel lock at speed instead of about 11 %, so analog steering no longer goes numb on fast corners (#10160).
+- the garage arrival ZOOM and HOLD selects show your saved value instead of a blank box (#10165).
+- GARAGE ENTER & LEAVE selects (PLAYBACK SPEED, CAR SPEED, SHUTTER SHOT, END BEAT, DOOR GLOW, SLOW-MO, FINAL SHOT ZOOM) show a saved value between their steps instead of a blank box (#10206).
+- in VS FRIEND, a device clock that jumps backwards mid-race no longer stops the race clock catching up after the app was in the background (#10206).
+- the stint drill no longer reports an earlier attempt's failure reason after RETRY succeeds (#10372).
+- Qatar and Abu Dhabi now race with the four Straight Mode zones from the FIA 2026 event maps (was the 2025 DRS count).
+- A race cut short pays no points unless the leader completed two laps with no Safety Car or VSC (FIA 2026 A2.2.1).
+- LAST OUT can be hidden with the other timing-tower pieces, and coloured from ARRANGE HUD (#10466).
+- Quitting to the menu from the pit garage applies the car you just set up.
+- The Home Screen app's career busy notice now retries on every return to the app (up to 5), and the career controls come back once it gets the save lock; the storage-full backup warning no longer promises a restore.
+- A narrow TV camera keeps wheel spin blur and the tyre stripe on a rival that still fills the frame (#10724).
+- On a phone in chase view, a large BUTTON SIZE no longer lays the gear readout on top of the speed (#10854).
+- The garage preview repaints the fin when its handoff or cover bind changes (#10864).
+- A custom pattern taper of zero stays zero instead of jumping back to the default (#10864).
+- A controller that drops out without an unplug event now pauses the race the same way a disconnect does, and LB or RB held to move a menu no longer drives or shifts when that menu closes (#10865).
+- In a race with a friend, your throttle assist no longer fines or clears the other driver's start.
+- A rival that still owes a second dry tyre can pit on the last lap instead of being disqualified.
+- A rival coming out of a crash no longer rolls backwards down the track.
+- Fire TV keeps the offline installer when the app opens the live site.
+- An installed full-screen app gets the same layout, career-save retry and iOS install note as a Home Screen app.
+- The lighting panel stays above the flyby editor on a short screen.
+- The title audio line stays hidden when it is empty or the live home is showing.
+- in a friend race, a rival's car no longer stays on an old pose when the clock jumps backwards (#10869).
+- a friend-race finish time no longer changes when that car reports a second finish a few seconds later (#10869).
+- Swapping a My Team sponsor onto the shorter clean contract now counts only that contract's rounds, so two extra races cannot complete a four-round deal (#10871).
+- A retirement or disqualification no longer counts as a podium on the career record (#10871).
+- An infinite credit grant no longer sets a career's balance to infinity (#10871).
+- Changing teams during a season no longer gives the new team the old team's wins on a constructors' tie-break (#10872).
+- a backgrounded tab no longer reloads the moment the graphics device comes back; it waits until you return (#10873).
+- reflections stay intact at a grazing angle instead of breaking up (#10874).
+- spatial upscaling on a phone keeps a steady picture instead of shimmering (#10874).
+- A sound file the browser cannot decode no longer raises an unhandled error; the engine stays on its synth voice, a radio clip is skipped and the soundtrack moves on (#10875).
+- Opening a section on the sound settings page scrolls it into view (#10875).
+- Closing the thumb trainer puts the PEDALS button's name back and cancels a redraw that was still queued (#10876).
+- A quiet overlay tab stops the live feed even when the race view has not loaded (#10876).
+- When the phone's storage is full, saving a new voice drops the oldest saved voice first so the new one can be stored (#10879).
+- A camber reversal eases through flat instead of a step the car cannot track (#10881).
+- A career that had already finished five or more seasons before the five-season cap keeps going, instead of ending at the next season (#10893).
+- A platinum time-trial medal has its own cool metal colour, distinct from silver (#10895).
+- A Daily lap shows a gold medal. Platinum stays a Time Trial medal (#10895).
+- On a portrait results sheet your row stays pinned without sitting on the rows next to it (#10903).
+- Track Card labels such as LENGTH, TURNS and WEATHER stay whole on a narrow card (#10905).
+- Photo Studio shows the whole Frame choice (Full scene, 16:9, 1:1, 4:5) on a portrait phone, and the review sheet's next-frame control stays inside the panel in landscape (#10906).
+- In portrait, the rear-view mirror no longer overlaps the camera button (#10907).
+- with REDUCE MOTION on, dialogs no longer fade their backdrop in; the keyboard focus ring stays visible while an APPEARANCE knob peeks at its screen; and season calendar tiles can be reached with Tab and show the circuit name (#10977).
+- Data Hub results no longer show an empty classification for a week after an early check, and a fastest lap can no longer read 0:00.000 (#11001).
+- Real positions downloads keep the cars already loaded after a cancel, and a race with a lap-1 retirement now stays cached instead of downloading again every time (#11001).
+- Live timing orders snapshots by their real time, and a session with an unusual time zone no longer shows at night (#11001).
+- a car that laps you, gets past and later laps you again is charged for ignoring blue flags again; the graphics governor no longer restores shed effects at half resolution while chasing a fast display; the stream overlay withholds a partial first update and never shows a negative interval like "+-0.50" (#11004).
+- the engine note no longer dies after an audio device change or interruption mid-race, the next spotter or radio line is not dropped after one, a bad collision side can no longer throw from the contact sound, and removing a queued upload clears its preload (#11006).
+- In-race commentary ducks engine audio correctly when Team Radio is off but the TV announcer is on.
+- Stopping a radio transmission no longer leaves a late opening squelch click scheduled.
+- Spotify Connect no longer builds duplicate browser players when CONNECT is pressed twice quickly.
+- Signing out of Spotify clears the now-playing card instead of leaving stale track art and progress.
+- rare WebGPU resize/shader-refusal stale bind groups and stuck encoders; no intentional visible change.
+- Data Hub telemetry lap-context panel now shows in-lap weather samples and native location sample quality, not only weather at lap start and car samples.
+- TRACK DESIGNER UNDO after RANDOMISE keeps the saved circuit's link, a width zone squeezed to zero length by a delete is dropped, an imported width zone ending past the lap no longer narrows the whole lap, and the SAME CIRCUIT question no longer lingers after closing or opens twice (#11028).
+- six car-mesh slips: the left sidepod exit no longer cuts into the belly, wrap flank bands stop short of the rear tyre, a lost GPU context no longer evicts live car meshes, level-0 caliper pads follow the caliper, vertical tubes get real normals and a sizeless logo is refused (#11029).
+- touch pause respects the ghost-tap shield; double-tapping a lazy settings tab no longer stacks twice; parc fermé ceremony layer takes focus; held Escape after Preview no longer discards layout edits; daily challenge share card and text report the same streak before today's lap.
+- on 852x393 and 844x390 landscape phones (iPhone 15 class), BOOST / OT / AERO use the compact button size instead of the larger pedal size, and a few small menu and career targets now meet the touch-size floor (#11108).
+- Track Designer in portrait keeps SELECT ALL / CLEAR / FOCUS clear of the footer, and a flat elevation strip's 0 m label no longer sits on the line (#11150).
+- Settings fold carets have a gap before their label (#11150).
+- The DRIVER CAREER / MY TEAM switch is hidden when both columns already show on a wide phone (#11151).
+- Race Setup selects widen to fit their longest option, so the storm weather and FREE PRACTICE are no longer cut off (#11155).
+- The watch tower and the stint drill prediction box are sized to the small viewport, so they no longer overflow behind browser bars (#11157).
+- The career backup note and help entry now say SAVES & DATA (#11157).
+- The Appearance 'Screen to arrange' picker now matches the theme instead of drawing as a grey or white native control (#11169).
+- Stopping from the loading failure screen clears the error message (#11176).
+- RESTART from the pause menu no longer briefly resumes engine, music and rain sound before the race reloads (#11176).
+- Pad B closes the telemetry popup (#11176).
+- TV auto-spectate leaves the VR view alone and skips cars in the pits (#11177).
+- Pressing PLAY at the end of a replay restarts it from the beginning (#11177).
+- The TV remote centre (DPAD_CENTER) button selects, and key rebinding accepts keys reported as Unidentified (#11179).
+- Controllers using legacy rumble now drive the weak motor too (#11179).
+- The helmet visor drops water on a damp track (#11180).
+- Rain from one race no longer carries into the start of the next (#11180).
+- Track lamps warm up when day turns to night, including circuits with always-on lamps (#11180).
+- the Japan flag on the garage shutter is a white field with the red disc again (no red band behind it), a career's research board now cleanly owns its wall banner instead of painting over the partner banner, and a new podium or title no longer rebuilds the whole garage room (#11203).
+- A trigger or button used in a menu no longer stays ignored after the controller drops out for longer than a moment and comes back (#11286).
+- The Photo Studio helmet POV uses the driver's own head position instead of the last race camera's, and switching camera mode keeps the last good camera pose.
+- The LEARN pit-duel loading card shows the drill's real lap count.
+- Pausing a race no longer uses up the marshal posts' green after a caution clears.
+- In the light theme, the PLAY/PAUSE button in the replay transport and Audio settings shows as filled again.
+- Pressing a key while CLEAR is focused on an armed key slot now binds that key.
+- A career file import stopped part-way now says what was saved and reloads the career, instead of REFUSED.
+- Pausing or finishing while on a kerb no longer makes a click.
+- Stopping a Daily puts your race lap count back.
+- The weekly challenge share card keeps its week and is titled WEEKLY CHALLENGE.
+- A wheel or non-standard controller can bind its buttons 14 and 15 on CONTROLS.
+- A storm Safety Car no longer silences the call that ends it.
+- Debris panels below the track floor are hidden.
+- Career contract offers at a new season use the new year.
+- The garage Returning plate now lowers on software graphics.
+- After a practice rewind, the race engineer calls tyre-wear steps and undercuts again instead of treating them as old news.
+- The RETIRED card no longer flickers or vanishes while the race is paused or the app is in the background.
+- Each MY TEAM sponsor card quotes its own contract window and pay, not the picked sponsor's.
+- While a career save is being written, the career HISTORY and guide buttons stay open.
+- The "all slots are in use" message counts the real number of career slots.
+- A season preset without sprints no longer keeps sprint weekends for rounds it removed.
+- In VS FRIEND, turning race control off during a caution shows green to guests straight away.
+- broadleaf trees whose planting spot is taken now stand a few metres further out instead of being swapped for a plain tree, so the Okayama treeline keeps its full crowns (#11624).
+- In VS FRIEND, a seat clash shown after a seat change waits its full grace period again.
+- The race radio transcript clock shows hours for races past the hour (1:32:14).
+- Track lamps no longer dip dark for a moment when the lamp count drops at night.
+- The Spotify panel no longer says no tracks matched before you search.
+- Importing an empty or unrecognised camera settings code no longer erases your camera tuning.
+- In VR, the first frames no longer draw from the raw headset origin while the view is recentring.
+- In HUD arrange, a reset or edit that changes nothing no longer adds an empty Undo step.
+- HUD arrange's Reserve height says "No visible box to measure" instead of wrongly saying it staged a change.
+- HUD arrange no longer changes a card's metric choice when you edit a different panel.
+- The broadcast picture-in-picture no longer moves the sound to the other car.
+- Setting CORNER HANG to 0 clears any leftover bend offset.
+- RETRY in the LEARN strategy drills works after a drill fails to load.
+- Quitting a LEARN drill always puts your track and wind back.
+- The undercut drill ends its out-lap cleanly when the cars are reset mid-lap.
+- A custom track test drive returns you to the TRACK DESIGNER even after a failed designer load.
+- The TRACK DESIGNER badge no longer retries a failed load over and over, and the OBJECTS tab always opens the right section.
+- A share card whose font loaded slowly once now tries the real font again on the next card instead of always using the fallback.
+- The graphics recovery card no longer flickers when you open a collapsible section on screen; it re-raises only above a dialog or popover, once per opening (#11709).
+- An empty Data Hub Schedule tab (for example on 1 January, before the new calendar is published) now shows its empty message instead of SERVICE UNAVAILABLE when last season's calendar cannot be loaded either (#11713).
+- The phone pad no longer sticks on "Looking for the game…" when pairing fails to start: it now says "Could not start pairing — try again." (#11724).
+- On the opt-in WebGPU renderer, a first frame that cannot allocate its render targets now falls back to WebGL2 instead of leaving a black screen (#9038).
+- On the opt-in WebGPU renderer, a GPU loss with session storage blocked now reloads into WebGL2 instead of freezing the race (#9038).
+- SAVE SCREENSHOT and the photo studio on WebGPU no longer wait for ever when the frame readback fails (#9038).
+- a long OpenF1 rate-limit no longer leaves Data Hub spinning for minutes; the next request fails fast with the cached copy (#9044).
+- a new season's race picker fills in as soon as OpenF1 publishes it, instead of staying empty for a day (#9044).
+- the last race of the season is no longer re-downloaded every 10 minutes all off-season (#9044).
+- BACK or Escape from ADVANCED, after Settings opened straight on CONTROLS, returns to CONTROLS instead of closing Settings (#9045).
+- Data Hub RESULTS and LIVE show their error card instead of a blank panel when a feed row is malformed, and a failed session pick no longer breaks the other session tabs until a reload (#9045).
+- In a career, the "Finish P<N> or better" weekend brief no longer pays its bonus when your car retired unclassified or was disqualified (#9051).
+- after an update goes live while the app is open, a menu door that could not load (ARRANGE HUD, LEARN's TRY IN THE CAR) now reloads into the new version at the title instead of doing nothing (#9174, #9270).
+- ARRANGE HUD no longer looks like a dead button when its editor cannot load. It now says why: if a new version went live while the game was open, it asks you to reload; otherwise it asks you to tap again (#9270).
+- closing the screen arranger on the phone controller or broadcast overlay page no longer throws when the button that opened it is gone (#9337).
+- The TRACKSIDE camera no longer cuts back and forth behind a tree line, and the first TRACKSIDE frame no longer stalls building its sight scene (#9432, #9433).
+- the rear-view mirror's track lamps follow lamp flicker, warm-up and the night's lamp level every frame again, instead of lagging up to eight mirror frames behind the main view (#9435).
+- the VS FRIEND invite QR code now carries its required always-dark module, so scanners that check it read the code reliably (#9490).
+- the Spotify panel now reads "Nothing playing" (no old title, art or progress bar) when playback stops, and the pre-race announcer's loading-screen caption disappears when another voice cancels the line (#9459, #9460, #9505).
+- assigning a controller axis no longer throws on a browser without gamepad support; LOAD SETTINGS stops logging steering migrations for keys the file never had; a settings file with a malformed touch-button colour no longer keeps and re-exports it (#9464, #9466, #9490).
+- the telemetry popup's Lap context panel says "Tyres: unknown" instead of "Tyres: null" when the feed has no compound, and it now fetches its tyre, weather, race-control and traffic data only when you open it (or show Track Replay); leaving the tab cancels a load still running (#9510, #9471).
+- ENTER VR no longer shows on a browser without WebXR after a headset-era browser left a saved "yes" behind (#9521).
+- The lighting tuner's FULL LOOK copy now copies the settled look instead of a half-faded weather blend (#9521).
+- The PAINT GLOSS help text names the real minimum, 0.2 (#9521).
+- Turning off the PIT WALL auto camera or leaving the race restores the driving view. A manually selected camera stays selected (#9693).
+- Sky animation keeps its normal speed behind paused Settings on high-refresh displays.
+- Straight Mode stays off in zones designated for normal grip when the circuit is wet enough to require treaded tyres. Other zones still give reduced Straight Mode gains in low grip.
+- Pit speed-limit lines stop at the drivable lane edge, and entry arrows follow the centre of the fast lane as it narrows (#9717).
+- Bahrain’s authored banking follows Turns 1, 4, the Turns 5–7 sweep, and Turn 15 (#9719).
+- The 2026 REAL Season picker shows Bahrain GP at Sepang and Barcelona-Catalunya GP at Catalunya (#9720).
+- The circuit picker clears the previous map and elevation profile while the new circuit loads (#9721).
+- Singapore's paddock tents and wave-roof hospitality building now sit beside the pit straight.
+- The default and WebGL2 renderers keep road-edge paint visible through Fuji's tight corners.
+- Circuits that use the fallback start lights now place the lamp row ahead of the front row.
+- The garage front jack cradle now meets the nose on custom body styles.
+- Graphics Check keeps EXTREME graphics quality steady during each benchmark sample.
+- Real Race cancels pending timing refresh requests when you leave the tab or switch sessions, including after a timing endpoint fails.
+- When a WATCH replay finishes, the replay controls close and your driving camera is restored as Results opens.
+- Pausing WATCH or seeking to the same moment keeps the camera lens steady while the engine audio pauses (#9781).
+- Race and WATCH Photo Studio open with the lens you were just looking through (#9782).
+- A refused Career Garage setup comparison leaves your saved tune intact.
+- When WATCH and DATA HUB are selected while the hub loads, it opens on the tab for the most recent selection (#9814).
+- Switching qualifying rounds in Data Hub keeps keyboard focus on the selected round (#9815).
+- Qualifying and Time Trial hand back control before the timing line so you drive the whole timed lap.
+- Local rain forecasts now include every timing sector a shower reaches, even if it only covers the edge of a sector.
+- The Las Vegas Strip's cobra-head streetlights now extend toward the road.
+- The garage stays visible when spatial upscaling is enabled in WebGPU software rendering.
+- AI drivers no longer use electric thrust or spend battery before reacting to a standing start.
+- An AI or reference pit plan for the last lap no longer holds a zero-lap stint: with one lap left it stays on the set already on the car, and no plan has more stints than laps remaining.
+- during a live VS FRIEND race the developer console can no longer reset damage, change the ERS plan, skip the podium or drive another car through debug hooks.
+- Garage asks before a team change discards custom paint and keeps Undo available if Reset to Works cannot save. Restored custom circuits regain their validation warnings.
+- A daytime storm no longer breaks the race lighting on a circuit whose sky has no zenith or horizon colour (#9061).
+- Automatic tyre changes now blend braking and cornering grip smoothly in deep water.
+- BENCHMARK runs on the live site again; it used to stop with "__apex never appeared" (#10997).
+- Settings → Preview Cockpit now opens offline in the installed app (#10997).
+- a launch brief reads an issue's `Files (OWNED):` line only up to its first sentence end, so prose after the list no longer adds bare directories such as `tests/` and `tools/` (#10984).
+- Loading and race captions resize immediately when you change Text Size.
+- The "Finish ahead of your team-mate" career brief no longer pays out when you retire or are disqualified and your team-mate is out too (#9098).
+- A career import that runs out of storage stops at that slot instead of changing its setup sheets and later slots (#9049).
+- Importing a backup no longer overwrites a career slot marked damaged and kept on the device (#9049).
+- Deleting the career you are in now switches the selected slot right away, and restore points saved by a newer version survive the next save (#9049).
+- A new Driver or My Team career can be started from a slot whose career has ended (#10998).
+- A finished career's record no longer counts an extra season, and a sponsor window reopened by a calendar change pays what its verdict says (#10998).
+- AI teams no longer refit restored parts above their budget cap, and a driver missing from the standings is valued as last, not first (#10998).
+- Disconnecting a controller stops its rumble and keeps queued effects from playing on a spare controller.
+- career save restore starts before the writer re-notifies after re-acquiring the lock; brake cue retry clears both cue keys in one pass; nested non-finite save numbers are rejected; angle wrap folds into one period correctly.
+- after the audio context is rebuilt, the engine tune, circuit reverb and music duck reach the new sound graph, and a reverb left over from the old context is never handed a new impulse response. A track-build bundle that fails to download is retried on the next ask instead of staying failed. The career save picker shows one BACKUP block. The Saves & Data panel opens on its backup actions, above the daily history. Elevation-map numbers use the theme's text colour. The rain lab's replay car stays inside the track view. The standalone cockpit preview page draws a car without a parent frame.
+- RESET DOCK LAYOUT now also clears the touch-control layout saved for each iPhone notch side, so the buttons really return to their default places.
+- The car setup popup and portrait touch buttons size against the visible screen in Safari when its toolbar is showing.
+- A car that takes the chequered flag at pit-lane crawl can now pull away after service.
+- The pre-race weather forecast now counts from lap 1, so it labels weather changes after the opening lap correctly.
+- In VS FRIEND, pausing now brakes the car to a stop and holds it there.
+- Holding Escape in the Garage paint editor keeps unsaved livery edits until you confirm with a fresh press.
+- Save Garage File includes recovered setups when browser storage loses its copy and refuses to restore it.
+- LOAD GARAGE FILE and RESET GARAGE report a failure when storage refuses them, and a reset that cannot clear the garage puts it back as it was (#11000).
+- A blank screen-look value no longer snaps a size slider to its minimum (#11000).
+- Starting a new career in an old slot no longer blocks BEGIN COMPARISON in the garage (#11000).
+- Private race results now use the host’s official finish times to calculate lap gaps, even when a finishing car’s position update is delayed.
+- Restart becomes available in the open Pause menu when a guest becomes solo.
+- In a landscape Safari tab on iPhone 15 (852×368) and on 844×390 phones, the title menu's door labels no longer push GARAGE off a row, and the doors start in the same 3-column grid as the Home Screen app (#9046).
+- SETTINGS search now focuses the chip you named when the query has a hyphen or underscore ("night-garage"), not the first chip in the group.
+- a full reverse slide after a timed pedal hold now lifts the pedal to zero, a wheel's throttle pedal axis can switch GAS TOGGLE on and off, Ctrl+P, Cmd+P and Alt+P no longer pause the race, and controller rumble stops when the window loses focus.
+- debugger_node_test no longer leaves auto-attached Node children blocked in inspector.waitForDebugger() when CDP open or instrument() fails; the runner releases or kills them and records the error (#8554).
+- TRY IN THE CAR in a LEARN lesson now starts its drill on a phone. On a slow first load most drills were never registered, so the tap did nothing.
+- A LEARN drill that fails to start (TRY IN THE CAR) now says why on screen, and no longer blocks every later drill until a reload.
+- LEARN drills. Pause RESTART no longer leaves an old strategy drill running behind its card. The pit duel's RETRY works after a failed load. BOOST runs that empty the store in one frame now earn their medal, and the stint drill's parked car stays parked. The charge chips show the neutral plan from the start. A grip run with no firm brake and a failed higher Dive run no longer get a medal or a comparison table. The pit duel no longer changes the random seed of your next race.
+- holding the throttle against a manual gear's limiter, or holding BOOST at the top-speed ceiling, no longer shifts weight to the rear or spends rear grip on an acceleration the car is not making. A car whose speed somehow became invalid now recovers instead of freezing its steering for good.
+- re-saving a custom livery under its own id no longer drops it from the garage list.
+- loopback test wire now shares the rtc critical EVENT outbound cap so agent specs see the same shedding as the real wire (no player path).
+- BOOST and OVERTAKE now spend energy only on thrust the car can use at the manual rev limiter.
+- picking rain, fog, or other non-dry weather at the default time of day on the menu route keeps the weather-lit look after the world rebuilds (Photo Studio / circuit picker).
+- tapping PLAY on a music card that reads "Music could not load" now retries the soundtrack instead of switching music off (#11550).
+- CLEAR in YOUR TRACKS no longer lets an import still in progress reappear afterwards, and the track list no longer shows stale tracks after the browser closes the music store (#11550).
+- room-code and relay networking ignore foreign Nostr events, cap hostile TURN credential lists, and bound private relay response bodies so a noisy or malicious server cannot waste decrypt work or memory.
+- multiplayer and desktop hardening. Malformed strategy and leave messages are refused before they change anything, the desktop app:// server answers only GET and HEAD and sandboxes SVG files, and the rendezvous relay's 405 reply reaches the browser.
+- Releasing a steering key during Pause or the resume countdown now centers keyboard steering when driving resumes.
+- Selecting the current Driver Career team keeps the selected tile and form in place. LEARN drills announce a new best when the saved score improves.
+- Photo / free camera: a diagonal (W+D, or a diagonal stick) now flies at the SPEED dial instead of 1.41x it (#9445).
+- The pit approach highlight on the minimap ends where the pit road splits off.
+- on desktop, closing the window mid-race now asks to leave instead of doing nothing, the recovery dialog's Quit really quits, the Credits licence links open, and F11 toggles fullscreen once per press with the pause menu's FULLSCREEN row in step. On Android and Fire TV the system bars stay hidden after a swipe or dialog, and Android menus respect the screen's safe areas. SAVE IMAGE no longer says "Saved" when the save failed or was cancelled.
+- Selecting a camera with a gamepad no longer applies throttle, and an idle phone controller no longer pauses a race driven with another controller.
+- In portrait, EXIT after finishing scores the race at that moment. A driven qualifying session that expires without a valid lap records NO TIME and grids behind timed cars.
+- A guest who backs out of private qualifying can still start from the host's confirmed grid. Late peer laps preserve a driver's completed qualifying result, and a saved solo Last Out setting does not trim the private grid.
+- Instant Replay shows the steering that was recorded, and WATCH keeps AUTO active when a requested driver cannot be followed.
+- Safety car pacing excludes cars until they merge from pit exit, and AI weather-stop decisions account for the distance remaining after service.
+- Changing ABS or traction control updates the chassis shortfall, and a tail-first barrier hit damages the rear wing.
+- a setup trial that refuses to start no longer leaves you in Time Trial mode on another team's seat; you return to the race weekend you came from (#11262).
+- the weather forecast no longer misjudges when the track will dry or soak after a mid-race weather change that leaves some corners wetter than others (#11262).
+- among unclassified cars on equal laps, a car that took the flag now stays ahead of a retired car; a car disqualified while running no longer sets the distance for shortened-race points.
+- recorded engineer radio lines now play the mic-close click when the PCM clip ends, instead of timing the squelch from a speech estimate before decode finishes.
+- Reduce Motion announces its current choice as a button that cycles through Auto, On, and Off.
+- A retired car that still overlaps the racing surface can trigger the existing virtual safety car escalation.
+- Career restore confirmation follows the most recently selected restore point when previews are still loading.
+- A Monaco high-rise whose upper storey was dropped no longer lets cars drive through its standing base.
+- Shared Time Trial and Daily Challenge links keep their intended circuit when the saved circuit filter would hide it.
+- the bench, overlay, cockpit preview and LEARN pages show the Apex 26 icon instead of requesting a missing favicon. Phone buzzes wait until you first tap the page, and the cockpit preview no longer errors on a page without its frame.
+- Cursor stop hook enriches `changed_files` from `GET pulls/{number}` when list-pulls returns null (#9013).
+- the Camera Tuner mode chips and the Flyby shot strip no longer clip on desktop.
+- Career screens (Customise Season, slot picker, hub calendar, and How Career Works) no longer hide their last rows under sticky sheet footers; guide section tabs show full labels on portrait.
+- the home Career tiles no longer cut their subtitles mid-word on phones.
+- How to Play shows the full PIT STOPS tab on phones and keeps CLOSE off the page content at large zoom.
+- Career setup preserves the chosen slot and keeps Continue on the previous save until a new career starts.
+- Save File carries LEARN medals and restores independent legacy Season progress without copying a Career season into Season.
+- LEARN retries missing drill scripts and leaves strategy keyboard shortcuts inactive while Pause owns input.
+- Data Hub clears stale result status and stages WATCH from the current timing script.
+- Settings keeps search and reset focus predictable and respects the title intro motion preference.
+- the Learn lesson index keeps Button Trainer and Racing Lines fully visible above BACK on desktop and phone portrait.
+- Photo Studio's CAPTURE and DONE no longer cover the lighting row on tablets or leave the screen at large zoom.
+- Race Setup's BACK button is no longer cut off by the footer on iPhone portrait.
+- Season Setup no longer throws a trackIds error when a button is tapped after the screen closes.
+- In Settings, moving keyboard or controller focus to the last row now scrolls it clear of the bottom edge instead of leaving it flush against it.
+- Garage cinema letterbox bars use `11svh` after `11vh` so they match the visible viewport on iOS when the browser toolbar is showing.
+- WATCH keeps a finisher’s published result when their position feed ends.
+- The WATCH elapsed time and screen reader announcement now stop at the end of the recording while the game holds for results.
+- The WATCH and HIGHLIGHTS timeline now reaches the exact end of a replay, even when the recording ends between slider steps.
+- WATCH tries another reference lap when the first cannot be fitted. If none can be fitted, WATCH returns to the menu with an error.
+- with brake thermal on, faded pads now lock the wheels later at the same pedal, and a locked wheel no longer heats its disc. A locked wheel no longer spins backwards. An ERS plan changed mid-sector now acts in that sector, and a sector that runs the battery flat under BOOST is learned as a BOOST sector. An Overtake allowance held under a Safety Car now gives every car exactly one lap from its first line crossing with Overtake back on.
+
+### Removed
+- the Claude Managed Agents session reader (`claude-managed`); agent tooling reads only Claude Code cloud and local CLI sessions (#9105).
+
 ## 33753
 
 ### New

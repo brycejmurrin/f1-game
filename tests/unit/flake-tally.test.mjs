@@ -9,6 +9,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -33,6 +34,18 @@ import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
 const FIX = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "fixtures", "flake-tally");
+
+// Workflow shells are stubbed on PATH. On a Cursor VM, bash with a socket for
+// stdin sources ~/.bashrc and prepends /usr/local/cargo/bin, so the real node
+// runs flake-tally and GitHub answers 401. Closed stdin, --norc, and a bad
+// token keep the script on the stubs.
+function runWorkflowShell(script, env) {
+  return spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", script], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    env: { ...env, GH_TOKEN: "bad-token", GITHUB_TOKEN: "bad-token" },
+  });
+}
 
 test("normaliseSpec restores the tests/ prefix junit and reports drop", () => {
   assert.equal(normaliseSpec("specs/agent-view.spec.js"), "tests/specs/agent-view.spec.js");
@@ -553,14 +566,12 @@ test("flake-tally.yml yields the last 150 calls of the shared token in both mode
   const step = wf.jobs.tally.steps.find((st) => /flake-tally\.mjs/.test(st.run || ""));
   assert.ok(step.run.indexOf("gh api rate_limit") >= 0, "the step reads the budget");
   assert.ok(step.run.indexOf("gh api rate_limit") < step.run.indexOf("node tools/ci/flake-tally.mjs"), "the read comes first");
-  const { spawnSync } = await import("node:child_process");
   const dir = mkTmpDir("tally-reserve-");
   try {
     const ran = (left, mode) => {
       fs.writeFileSync(path.join(dir, "gh"), `#!/bin/sh\necho ${left}\n`, { mode: 0o755 });
       fs.writeFileSync(path.join(dir, "node"), "#!/bin/sh\necho TALLIED \"$@\"\n", { mode: 0o755 });
-      const r = spawnSync("bash", ["-eo", "pipefail", "-c", step.run], { encoding: "utf8",
-        env: { PATH: `${dir}:/usr/bin:/bin`, MODE: mode, DAYS: "2", RUNNER_TEMP: dir } });
+      const r = runWorkflowShell(step.run, { PATH: `${dir}:/usr/bin:/bin`, MODE: mode, DAYS: "2", RUNNER_TEMP: dir });
       assert.equal(r.status, 0, r.stderr);
       assert.match(r.stdout, new RegExp(`github token: core\\.remaining=${left}`));
       return r.stdout.includes("TALLIED");
@@ -813,13 +824,11 @@ test("#9848: flake-tally.yml gates the receipt step on the tool's complete outpu
   assert.ok(receipt, "the step name is the one the lookup reads");
   assert.equal(receipt.if, "steps.tally.outputs.complete == 'true'");
   assert.deepEqual(steps.slice(-2), [tally, receipt], "the receipt step runs right after the tally");
-  const { spawnSync } = await import("node:child_process");
   const dir = mkTmpDir("tally-receipt-");
   try {
     fs.writeFileSync(path.join(dir, "gh"), "#!/bin/sh\necho 10\n", { mode: 0o755 });
     fs.writeFileSync(path.join(dir, "out"), "");
-    const r = spawnSync("bash", ["-eo", "pipefail", "-c", tally.run], { encoding: "utf8",
-      env: { PATH: `${dir}:/usr/bin:/bin`, MODE: "base-red", DAYS: "2", RUNNER_TEMP: dir, GITHUB_OUTPUT: path.join(dir, "out") } });
+    const r = runWorkflowShell(tally.run, { PATH: `${dir}:/usr/bin:/bin`, MODE: "base-red", DAYS: "2", RUNNER_TEMP: dir, GITHUB_OUTPUT: path.join(dir, "out") });
     assert.equal(r.status, 0, r.stderr);
     assert.equal(fs.readFileSync(path.join(dir, "out"), "utf8"), "", "a quota-deferred run leaves the receipt step skipped");
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }

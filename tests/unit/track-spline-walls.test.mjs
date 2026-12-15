@@ -9,9 +9,9 @@ import fs from "node:fs";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 
-function loadSpline() {
+function loadSpline(math = Math) {
   const ctx = vm.createContext({
-    Math,
+    Math: math,
     M4: { lerp: (a, b, t) => a + (b - a) * t },
     Log: { info() {}, warn() {}, error() {}, enabled: () => false },
   });
@@ -31,6 +31,18 @@ function baseTrack(over = {}) {
     ...over,
   };
 }
+
+test("curvature brackets the seam and resolves each station with one floor", () => {
+  let floors = 0;
+  const S = loadSpline({ floor(x) { floors++; return Math.floor(x); } });
+  const t = baseTrack({ curv: [3, 5, 9, -1] });
+  for (const [s, k] of [[0, 3], [50, 4], [350, 1], [400, 3], [-Number.MIN_VALUE, 3],
+    [-850, 1], [950, 7], ["50", 4], [null, 3], [NaN, 0], [Infinity, 0], [-Infinity, 0]]) {
+    floors = 0;
+    assert.equal(S.curvature(t, s), k, String(s));
+    assert.equal(floors, isFinite(s) ? 1 : 0);
+  }
+});
 
 test("wallAt falls back to hw (+ runoff) when bar arrays are absent", () => {
   const S = loadSpline();

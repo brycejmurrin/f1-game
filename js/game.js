@@ -2938,7 +2938,7 @@ const endSheets = {
     if (!(myLap > 0)) reportModelQuali();   // no valid lap: the rival still needs OUR time, or their sheet waits forever
     $("quali").classList.add("q-done");   // the session is run: only TO THE GRID now
     $("q-back").textContent = "MENU";
-    qualiSheet.open(quali.rows(), qualifyingStartPosition());
+    qualiSheet.open(quali.rows(), qualifyingStartPosition(), qualiNet.provisional());
     qualiNet.refreshQualiGate();
   },
   tt() { buildTTResults(); ttGarageDoor(false); Screens.go("results"); },
@@ -3585,7 +3585,7 @@ qualiNet = QualiNet.create({
   openQuali,
   applyPeerQuali(mine) {
     quali.simulate(qualiNet.driven(mine));
-    if (!$("quali").hidden) qualiSheet.build(quali.rows(), $("quali").classList.contains("q-done") ? qualifyingStartPosition() : null);
+    if (!$("quali").hidden) qualiSheet.build(quali.rows(), $("quali").classList.contains("q-done") ? qualifyingStartPosition() : null, qualiNet.provisional());
   },
 });
 // RACE SETTINGS sheet (js/race/race-settings.js).
@@ -5409,7 +5409,6 @@ function updateCarBrakePlan(c, dt, ranked, S) {
     // AI: multi-sample brake target (compound corners) + soft pedal + craft
     // late-brake when a pass is on — see js/physics/ai-drive.js.
     const look = clamp(c.speed * 1.7, 30, 160);
-    AiDrive.beginLook();
     let kMax = 0;
     // The ?lab=aiLod far car reuses last step's corner plan on alternate steps (AiDrive.lodLab); traffic below still runs.
     if (aiLod && aiLod.skip(c, player, pits.inLane(c), blockerGap, unstuckActive)) { braking = aiLod.braking(c); brakeLvl = aiLod.level(c); kMax = aiLod.kMax(c); } else {
@@ -5426,6 +5425,7 @@ function updateCarBrakePlan(c, dt, ranked, S) {
     // node travelled, and the target moves as smoothly as the LUT.
     const dsN = track.total / track.n;
     const directLook = look / dsN + 2 <= AI_LOOK_CAP;   // conservative capacity bound; unusual dense tracks retain the pooled path
+    if (!directLook) AiDrive.beginLook();
     // FROM THE CAR, not 12 m ahead of it. The old floor meant the nearest
     // sample sat 12 m away, and brakeTarget's entry speed for a sample is
     // sqrt(vC² + 2·brake·0.85·d) — so the AI only ever had to be at
@@ -9123,7 +9123,7 @@ $("q-go").onclick = () => {
   // holds the connection and has to hand it to NetPlay once the grid exists.
   const go = qualiNet.takeGoCallback();
   if (go) {
-    qualiSheet.close();
+    qualiSheet.close(true);
     go();
     return;
   }

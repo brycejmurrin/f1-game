@@ -20,6 +20,7 @@ Interactive twin of Playwright — not a CI gate. Skills:
    under `artifacts/` or `scratch/`. Without that,
    `take_heapsnapshot` / `performance_*` / `lighthouse_audit` fail with
    `Access denied: … not within any of the configured workspace roots`.
+   `lighthouse_audit` `outputDirPath` must be under `/tmp` (repo `scratch/` is rejected by upstream); scores are accessibility / best-practices / SEO only — no Performance score (`performance_start_trace` for perf).
 3. **Snapshot uids** look like `1_12`, never bare `1`. Prefer
    `take_snapshot` → `click({uid})` over `getElementById` when checking a11y.
 4. **`resize_page` is unreliable** on this shell — use `emulate` with the full

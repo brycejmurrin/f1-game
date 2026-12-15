@@ -193,6 +193,24 @@ test("Space on a WATCH disclosure keeps native activation through the driving ke
   assert.equal(prevented, 0);
 });
 
+test("Space bound to Pause still activates focused pause menu buttons and disclosures", () => {
+  let pauses = 0;
+  const { Input, sb, fire, anyOpen } = boot({ onPause: () => { pauses++; } });
+  anyOpen.on = true;
+  assert.equal(Input.setKeyBinding("pause", 0, "Space").ok, true);
+  for (const tagName of ["SUMMARY", "BUTTON"]) {
+    const target = { tagName, matches: () => false, closest: () => null };
+    sb.document.activeElement = target;
+    for (const type of ["keydown", "keyup"]) {
+      fire(type, { key: " ", code: "Space", target, preventDefault() { assert.fail("native activation cancelled"); } });
+    }
+    assert.equal(pauses, 0, tagName);
+  }
+  sb.document.activeElement = null;
+  fire("keydown", { key: " ", code: "Space", target: { tagName: "BODY" }, preventDefault() {} });
+  assert.equal(pauses, 1, "Space still resumes away from interactive controls");
+});
+
 test("a rebind moves the action to the new key and the old key stops answering", () => {
   const { Input, key } = boot();
   key("Space", true); assert.equal(Input.consumeBoostToggle(), true, "Space boosts by default");

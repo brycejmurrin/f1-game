@@ -108,20 +108,26 @@ export async function runStepTrace({
   try {
     if (owned) await g.race(track);
     const A = g.apex;
+    const wasHeadless = A.headless();
+    const previousInput = g.G?._testInput;
     A.headless(true);
-    if (A.reset(start.fraction, start.speedMps, start.lateralM, seed) === false) {
-      throw new Error("The VM could not stage the trace episode.");
+    try {
+      if (A.reset(start.fraction, start.speedMps, start.lateralM, seed) === false) {
+        throw new Error("The VM could not stage the trace episode.");
+      }
+      A.setInput(input);
+      g.clearStepTrace();
+      for (let i = 0; i < steps; i++) {
+        if (typeof injectBefore === "function") injectBefore(i, g);
+        g.step(1, dt);
+        if (typeof inject === "function") inject(i, g);
+      }
+      return g.stepTrace.slice();
+    } finally {
+      A.clearInput();
+      if (previousInput) A.setInput(previousInput);
+      A.headless(wasHeadless);
     }
-    A.setInput(input);
-    g.clearStepTrace();
-    for (let i = 0; i < steps; i++) {
-      if (typeof injectBefore === "function") injectBefore(i, g);
-      g.step(1, dt);
-      if (typeof inject === "function") inject(i, g);
-    }
-    A.clearInput();
-    A.headless(false);
-    return g.stepTrace.slice();
   } finally {
     if (owned) g.close();
   }

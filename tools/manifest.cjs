@@ -1530,6 +1530,7 @@ const LAZY_UI_PRESETS = [
   "js/ui/circuit-details-panel.js", // Circuit Details also loads independently from either picker door.
   "js/ui/select-daily.js",          // The Time Trial picker loads the Daily chip independently on first use.
   "js/ui/hud-layout-editor.js",  // HUD settings controls and saved color policy
+  "js/ui/arrange-number.js",       // ArrangeNumber: typed % / px sizes; both arrange doors load it beside their toolbar
   "js/ui/dock-toolbar.js",         // Reposition Touch Controls loads its toolbar on first use.
   "js/ui/hud-arrange.js",          // ARRANGE HUD editor: DockLayout.arrangeDoor (eager) loads it on the first pause-card tap
   "js/ui/look-avail.js",           // LookAvail: APPEARANCE fold stand-ins + availability lines, out of eager screen-looks.js

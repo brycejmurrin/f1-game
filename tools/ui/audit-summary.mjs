@@ -19,7 +19,7 @@
 //   node tools/ui/audit-summary.mjs some/other/dir --json          # another folder or an audit.json; one JSON object
 //
 // It uses layout-audit's own definitions: "bad" = clipped, offscreen, document x-overflow, errors, tiny taps, under the
-// hardware inset or starved; a SKIPPED cell is counted apart (nothing was measured, so it is neither a pass nor a finding);
+// hardware inset, starved or missing its screen root; a SKIPPED cell is counted apart (nothing was measured, so it is neither a pass nor a finding);
 // deepScroll is amber and tallied apart from the red count. Exit 0 always for a readable file (the verdict is in the
 // text), 2 for a bad argument or a missing file.
 import { themeTag, rowTheme } from "./theme-axis.mjs";
@@ -36,14 +36,20 @@ const LABEL = { clipped: "clipped", offscreen: "offscreen", tinyTaps: "tapUnder2
 const n = (a) => (Array.isArray(a) ? a.length : 0);
 
 /** Red-count of one cell by layout-audit's definition (skipped cells are not scored). */
+export function issueCount(cell) {
+  if (cell.skipped) return 0;
+  return HARD.reduce((sum, k) => sum + n(cell[k]), 0)
+    + Number(!!cell.docOverflowX) + Number(cell.rootPresent === false);
+}
+
 export function isBad(cell) {
-  return !cell.skipped && (HARD.some((k) => n(cell[k])) || !!cell.docOverflowX);
+  return issueCount(cell) > 0;
 }
 
 /** A weight for ordering only: hard findings count 10 each, document overflow 15, soft findings 1. */
 export function severity(cell) {
   if (cell.skipped) return 0;
-  return HARD.reduce((s, k) => s + 10 * n(cell[k]), 0) + (cell.docOverflowX ? 15 : 0) + SOFT.reduce((s, k) => s + n(cell[k]), 0);
+  return 10 * issueCount(cell) + (cell.docOverflowX ? 5 : 0) + SOFT.reduce((s, k) => s + n(cell[k]), 0);
 }
 
 const squash = (s, w) => {
@@ -64,6 +70,7 @@ const viewportLabel = (r) => r.viewport + themeTag(rowTheme(r));
 function cellLine(c) {
   if (c.skipped) return `${c.screen} @ ${viewportLabel(c)}: SKIPPED: ${squash(c.skipped, 120)}`;
   const bits = [...HARD, ...SOFT].filter((k) => n(c[k])).map((k) => `${LABEL[k]} ${n(c[k])}`);
+  if (c.rootPresent === false) bits.push("root absent");
   if (c.docOverflowX) bits.push("xOverflow");
   return `${c.screen} @ ${viewportLabel(c)}: ${bits.join(" ") || "clean"}`;
 }

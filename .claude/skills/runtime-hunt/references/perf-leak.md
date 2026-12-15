@@ -1,7 +1,7 @@
 # Mode A — perf / leak
 
 ## Contents
-- Repeat loops · Per-iteration read-out · Hitch capture · Heap: snapshot, compare, retainers · The leak bar
+- Repeat loops · Per-iteration read-out · Hitch capture · Heap: snapshot, compare, retaining paths · The leak bar
 
 ## Repeat loops
 
@@ -19,9 +19,12 @@ both, in this order, with a read-out after every iteration:
 
 - Race entry: `__apex.raceEntryStages()` (the stage table) and `raceEntryProfile()` (legs, marks, long tasks,
   `maxBlockMs`); docs/DEBUG-HOOKS.md §raceEntryStages.
-- Memory: `frametimeBench` (`heapUsedMB`), `texCensus()` (GPU bytes by kind), `lifecycle()`; a `memState` hook,
-  if one lands, goes here. Bounded census: `apex_job_start {kind: memory_census}` (or `gpu_memory_census`,
-  `vm_lifecycle`), then `node tools/perf/diagnostics.mjs` on the saved report.
+- Memory: `frametimeBench` (`heapUsedMB`), `texCensus()` (GPU bytes by kind), `lifecycle()`, and on TLX
+  `tlxMem()` (texture and geometry bytes by lifetime scope; docs/DEBUG-HOOKS.md §tlxMem): a scope that does not
+  return to its post-warm level after a race cycle is the signal. TLX bookkeeping counts (material cache, mesh pool,
+  churn): `GLX.__tlx.memState()` (js/render/three/tlx-debug.js), evaluated in the page. Bounded census:
+  `apex_job_start {kind: memory_census}` (or `gpu_memory_census`, `vm_lifecycle`), then read the result
+  `apex_job_status {wait}` returns. `tools/perf/diagnostics.mjs` has no saved-report query from the CLI.
 - Listener / instance counts: js-debugger `debugger_listeners` and `debugger_instances` (window, document,
   `#game-soft`) — a count that climbs by a constant per iteration is the signal.
 - Frame budget: `apex_profile` on a 20 s window in race.
@@ -32,12 +35,11 @@ js-debugger `debugger_profile` `hitch` arms rAF-gap capture on the attached page
 the slowest frames' stacks (skill `js-debugger` references/tools.md). A hitch row names the function and the
 file:line, not only the ms.
 
-## Heap: snapshot, compare, retainers
+## Heap: snapshot, compare, retaining paths
 
-chrome-devtools `take_heapsnapshot` (its `filePath` under `artifacts/`) after iteration 1 and after the last;
-`compare_heapsnapshots` lists the classes that grew; `get_heapsnapshot_retainers` / `get_heapsnapshot_retaining_paths`
-on a grown object names who holds it. Force GC between snapshots (the snapshot does). Only one heap tool open at a
-time; js-debugger is detached and its Chrome stopped before this pass (skill `js-debugger`: never beside
+One recipe, one home: skill `mcp-probe` [references/chrome.md](../../mcp-probe/references/chrome.md) §Heap leak
+across N races (snapshot paths, the A/B/C compare, `get_heapsnapshot_retaining_paths`). Run it on the title ↔ race
+loop above, with js-debugger detached and its Chrome stopped first (skill `js-debugger`: never beside
 chrome-devtools).
 
 ## The leak bar

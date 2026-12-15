@@ -2513,7 +2513,7 @@ test("the RELATIVE player row reaches 4.5:1 in every --you palette", () => {
   assert.match(rule[1], /background:\s*var\(--you\)/);
   assert.match(rule[1], /color:\s*var\(--bg\)/);
   const tokens = fs.readFileSync(path.join(ROOT, "css/tokens.css"), "utf8");
-  const hudBg = tokens.match(/:is\(#hud, #announce, #game-metrics\) \{[^}]*--bg:\s*(#[0-9a-f]{6})/i)[1];
+  const hudBg = tokens.match(/:is\(#hud, #announce, #game-metrics, #pm-hud-sample > \*\) \{[^}]*--bg:\s*(#[0-9a-f]{6})/i)[1];
   const lum = (hex) => {
     const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
     return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];

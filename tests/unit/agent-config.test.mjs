@@ -672,6 +672,13 @@ test("settings.json denies GitHub-MCP repo surgery; nothing asks (the owner, 202
   assert.ok(perms.allow.includes("mcp__github"), "the whole GitHub MCP server is pre-approved");
   // #11897 m3 (H5): the auto-mode classifier denied 5 of 31 sanctioned ships; the ship command is pre-approved.
   assert.ok(perms.allow.includes("Bash(node tools/ci/ship-pr.mjs:*)"), "permissions.allow pre-approves ship-pr");
+  // Bryce 2026-12-14: the orchestrator's routine writes and its background cycle are pre-approved too, and the
+  // auto-mode classifier is told that ship/adopt are the train's request route, not a merge.
+  for (const t of ["gh-body", "gh-post", "orch-cycle"])
+    assert.ok(perms.allow.includes(`Bash(node tools/ci/${t}.mjs:*)`), `permissions.allow pre-approves ${t}`);
+  const env = JSON.parse(read(".claude/settings.json")).autoMode.environment;
+  assert.equal(env[0], "$defaults", "autoMode.environment keeps the built-in entries first");
+  assert.ok(env.some((e) => e.includes("ship-pr.mjs") && e.includes("merge train")), "autoMode names ship-pr as a train request");
   for (const t of [...perms.deny, ...(perms.ask || [])])
     assert.ok(!perms.allow.includes(t), `${t} is both allowed and gated`);
   const pre = JSON.parse(read(".claude/settings.json")).hooks.PreToolUse;

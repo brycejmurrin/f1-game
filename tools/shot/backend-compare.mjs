@@ -186,8 +186,8 @@ Default: monza 0.1 orbit → scratch/captures/backend-compare/.`);
 
       await sleep(1500); // present a few frames with the final framing
       // The chase cam auto-cuts to a broadcast angle after ~2 s idle (mcp-probe
-      // SEVENTH trap) — for park/chase re-snap immediately before the shot so
-      // both backends capture the identical framing.
+      // traps-camera.md §The chase cam auto-cuts) — for park/chase re-snap
+      // immediately before the shot so both backends capture the identical framing.
       if (safeCam === "park") {
         await page.evaluate(() => window.__apex.snapCam());
         await sleep(250);

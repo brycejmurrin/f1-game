@@ -1147,6 +1147,13 @@ function selectFloorChanged(changed, opts = {}) {
 
   const files = [...allFiles, ...pool].filter((f) => selected.has(f));
   if (!files.length) return full("no-listed-match");
+  // Directory scans have no per-file pins. Add only after the full-suite fallbacks so a
+  // copy guard alone cannot make an otherwise unlisted change look covered (#12008).
+  const helperGuard = "tests/unit/test-helper-ratchets.test.mjs";
+  if (tfSet.has(helperGuard) && !selected.has(helperGuard) && changed.some((f) =>
+    /^tests\/(?:unit\/[^/]+\.[cm]?js|(?:helpers|specs)\/.+\.(?:[cm]?js|ts))$/.test(f.replace(/\\/g, "/")))) {
+    files.push(helperGuard);
+  }
   return { files, reason: narrowSeeds.size && files.every((f) => narrowSeeds.has(f)) ? "narrow-infra" : "matched",
     shards: shardsCoveringFiles(files, allFiles), changed: changed.length,
     ...(routes.length ? { routes } : {}), ...(routedVm.size ? { routedVm: [...routedVm].sort() } : {}),

@@ -17,7 +17,7 @@ Examples:
 apex-shot uses orbit() (a free-cam) to frame shots — great for "does this scenery/
 car geometry look right", WRONG for A/B-ing anything render-distance-sensitive
 (the free-cam zeroes the draw-distance cull; see slider-ab's docstring and
-.claude/skills/mcp-probe's FIFTH trap). Use slider-ab, not apex-shot, to test a
+mcp-probe references/traps-camera.md §Frozen before/after pairs). Use slider-ab, not apex-shot, to test a
 __apex.lightTune() knob's before/after visual effect.
 """
 from __future__ import annotations
@@ -446,7 +446,8 @@ def cmd_apex_shot(argv: list[str]) -> None:
 def cmd_slider_ab(argv: list[str]) -> None:
     """A/B a lighting-tuner (or any __apex.lightTune) knob change under a
     camera setup that's actually stable and actually respects the thing being
-    tested — see .claude/skills/mcp-probe's FIFTH trap for why this exists.
+    tested — see mcp-probe references/traps-camera.md §Frozen before/after pairs
+    for why this exists.
 
     Unlike apex-shot (which uses orbit(), a free-cam that zeroes the
     render-distance cull — fine for framing shots, WRONG for A/B-ing a
@@ -597,7 +598,7 @@ def cmd_slider_ab(argv: list[str]) -> None:
             cam_stable = False
             print(f"CAMERA MOVED: {k} before={b} after={af} (delta {delta:.4f}) — "
                   "this before/after pair is NOT a valid comparison, see mcp-probe "
-                  "skill's FIFTH trap")
+                  "references/traps-camera.md §Frozen before/after pairs")
     print(f"camera stable: {cam_stable}")
     print(f"dbgCamActive before/after: {view_before.get('dbgCamActive')}/{view_after.get('dbgCamActive')}")
     requested = set(set_vals.keys())
@@ -633,7 +634,7 @@ def cmd_slider_ab(argv: list[str]) -> None:
               "itself won't be ~0 on full-frame, since the race clock ticks every settle "
               "step regardless of the tune — that's why scene-only exists), and trust a "
               "signal only if it clears the matching noise-floor MAD by several times over "
-              "(see mcp-probe skill's FOURTH trap).")
+              "(see mcp-probe references/traps-scene.md §Two same-value screenshots).")
     except ImportError:
         print("(PIL/numpy not installed — skipping pixel diff; compare "
               f"{before_png} and {after_png} by eye)")

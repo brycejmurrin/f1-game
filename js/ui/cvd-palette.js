@@ -74,7 +74,6 @@ const CvdPalette = (function () {
   try {
     if (typeof GameStore !== "undefined" && GameStore.store) mode = normalize(GameStore.store.get("cvdMode", "off"));
   } catch (_) { /* harness without a store */ }
-  const listeners = [];
 
   function hex(key) {
     const row = STATE[key];
@@ -99,11 +98,7 @@ const CvdPalette = (function () {
   function set(next) {
     mode = normalize(next);
     paint();
-    for (let i = 0; i < listeners.length; i++) listeners[i](mode);
     return mode;
-  }
-  function onChange(fn) {
-    if (typeof fn === "function") listeners.push(fn);
   }
 
   // The one sRGB EOTF in js/ui/ (IEC 61966-2-1); HudSkin and AppearanceOpts read it at call time.
@@ -179,7 +174,7 @@ const CvdPalette = (function () {
   return {
     MODES: MODES, STATE: STATE, COVISIBLE: COVISIBLE, CSS_OF: CSS_OF, HUD_CSS_OF: HUD_CSS_OF, MACHADO: MACHADO,
     mode: function () { return mode; },
-    set: set, hex: hex, rgb01: rgb01, css: css, onChange: onChange,
+    set: set, hex: hex, rgb01: rgb01, css: css,
     simulate: simulate, simulateLinear: simulateLinear, srgbToLinear: srgbToLinear, labFromLinear: labFromLinear, dE2000: dE2000,
   };
 })();
