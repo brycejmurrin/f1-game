@@ -328,7 +328,7 @@ test("an IndexedDB open that succeeds after timeout closes its orphan handle", a
 });
 
 function musicLibraryFixture({ failReads = 0, failWrites = 0, deferWrites = false } = {}) {
-  let loseWrites = 0, down = false;
+  let loseWrites = 0, requestError = false, down = false;
   const rows = [], connections = [], pending = [], playlist = new Map(), revoked = [];
   let reads = 0, urlCount = 0, nextId = 1;
   const context = vm.createContext({
@@ -353,7 +353,12 @@ function musicLibraryFixture({ failReads = 0, failWrites = 0, deferWrites = fals
             const finish = () => {
               if (loseWrites-- > 0) {
                 db.closed = true;
-                transaction.error = Object.assign(new Error("Connection to Indexed Database server lost. Refresh the page to try again."), { name: "UnknownError" });
+                const error = Object.assign(new Error("Connection to Indexed Database server lost. Refresh the page to try again."), { name: "UnknownError" });
+                if (requestError) {
+                  result.error = error;
+                  transaction.onerror?.(); // the request error bubbles before the transaction aborts
+                }
+                transaction.error = error;
                 transaction.onabort(); return;
               }
               if (failWrites-- > 0) {
@@ -383,7 +388,7 @@ function musicLibraryFixture({ failReads = 0, failWrites = 0, deferWrites = fals
   seedLog(context);
   vm.runInContext(musicSource, context);
   return { lib: context.MusicLib, rows, connections, pending, playlist, revoked, reads: () => reads, urls: () => urlCount,
-    loseWrite() { loseWrites = 1; }, down(on) { down = on; } };
+    loseWrite(bubbles = false) { loseWrites = 1; requestError = bubbles; }, down(on) { down = on; } };
 }
 
 test("music imports serialize across calls until their transactions commit", async () => {
@@ -436,6 +441,7 @@ test("music library reopens after iOS drops the connection: close event, silent 
     "close event": (f) => { f.connections[0].closed = true; f.connections[0].onclose(); },
     "silent drop": (f) => { f.connections[0].closed = true; },
     "UnknownError abort": (f) => f.loseWrite(),
+    "UnknownError request then abort": (f) => f.loseWrite(true),
   };
   for (const [label, drop] of Object.entries(drops)) {
     const f = musicLibraryFixture(); await f.lib.init();
