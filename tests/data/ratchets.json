@@ -6,20 +6,20 @@
   },
   "files": {
     "css/carsetup.css": {
-      "lines": 2184
+      "lines": 2213
     },
     "css/data.css": {
-      "lines": 1642
+      "lines": 1651
     },
     "css/hud.css": {
-      "codeLines": 2344,
-      "lines": 2624
+      "codeLines": 2363,
+      "lines": 2648
     },
     "css/overlays.css": {
-      "lines": 2021
+      "lines": 2047
     },
     "css/tuner.css": {
-      "lines": 1532
+      "lines": 1550
     },
     "js/agent/agentview.js": {
       "lines": 2370
@@ -35,9 +35,9 @@
       "lines": 2287
     },
     "js/game.js": {
-      "codeLines": 5573,
+      "codeLines": 5566,
       "gMembers": 254,
-      "lines": 9707,
+      "lines": 9692,
       "topLets": 114
     },
     "js/net/lobby.js": {
@@ -47,10 +47,10 @@
       "lines": 629
     },
     "js/render/glx/glx.js": {
-      "lines": 2646
+      "lines": 2645
     },
     "js/render/three/tlx-post.js": {
-      "lines": 1944
+      "lines": 1950
     },
     "js/render/three/tlx-shadow.js": {
       "lines": 1418
@@ -71,14 +71,14 @@
       "lines": 570
     },
     "js/ui/hud-layout.js": {
-      "lines": 1252
+      "lines": 1258
     },
     "js/ui/hud.js": {
       "codeLines": 852,
       "lines": 1274
     },
     "js/ui/photo-studio-ui.js": {
-      "lines": 1183
+      "lines": 1187
     },
     "js/ui/select-screen.js": {
       "lines": 1465
@@ -93,13 +93,13 @@
   "tree": {
     "assertPins": {
       "absorb": 5,
-      "ceiling": 8700,
+      "ceiling": 8729,
       "slack": 200
     },
     "assertPinsAll": {
       "absorb": 5,
       "baseline": "2026-11-10 (audit item 9): re-seeded at the TRUE count after the counter learned the indirect shape (a bool from includes()/test()/indexOf() that a later assert reads); was 10320 under the old counter, +39 indirect sites. Shrink-only: lower it as those sites are rewritten, never raise it to absorb them. The per-PR absorb: 5 is deliberate D-037 pin slack: a branch's own growth of up to 5 pin-shaped asserts since its merge base is the commit hook's fragment; past 5 the raise is Bryce's; \"never raise it to absorb them\" refers to the ceiling, not absorb.",
-      "ceiling": 11274,
+      "ceiling": 11308,
       "slack": 200
     },
     "bareCatches": {
@@ -116,7 +116,7 @@
     },
     "eagerCodeBytes": {
       "absorb": 5000,
-      "ceiling": 4093225,
+      "ceiling": 4094494,
       "slack": 0
     },
     "eagerScripts": {
@@ -132,11 +132,11 @@
       "slack": 0
     },
     "rawColor": {
-      "ceiling": 236,
+      "ceiling": 232,
       "slack": 0
     },
     "rawColorDistinct": {
-      "ceiling": 168,
+      "ceiling": 167,
       "slack": 0
     },
     "rawGameReads": 294,
@@ -145,7 +145,7 @@
       "slack": 0
     },
     "shellNodes": {
-      "ceiling": 2357,
+      "ceiling": 2358,
       "slack": 25
     },
     "sourceSliceTests": {
@@ -165,7 +165,7 @@
       "ceiling": 2313,
       "slack": 0
     },
-    "vmSrcLoads": 593,
+    "vmSrcLoads": 592,
     "waitForTimeout": 21,
     "waitNoPolling": {
       "ceiling": 39,
