@@ -6,14 +6,15 @@ description: "Use when asked how workers get launched, why my issue wasn't picke
 # Dispatch — the orchestrator session launches workers
 
 An orchestrator is any authorized session that coordinates a scope of work (issues, PRs, a queue wave, a shared
-operation; [Scoped orchestration](../../../docs/DECISIONS.md#scoped-orchestration)). The Claude one is usually the session Bryce steers in his own chat (skill `steward` §CI): it reads GitHub state, launches each worker with
-`create_session` and a one-line address (`ISSUE n` / `CONTINUE PR n` / `DEPLOY-RED <run id>` / `TASK <slug>`) plus a brief, and
+operation; [Scoped orchestration](../../../docs/DECISIONS.md#scoped-orchestration)). The Claude one is usually the session Bryce steers in his own chat (skill `steward` §CI): it reads GitHub state, launches each worker
+([`references/other-hosts.md`](references/other-hosts.md) §Claude) with a one-line address (`ISSUE n` / `CONTINUE PR n` / `DEPLOY-RED <run id>` / `TASK <slug>`) plus a brief, and
 re-owns a silent PR (`needs-owner`, one `CONTINUE PR n`). A launched session loads skill `steward` §Lane.
 
 - Run acts (cancel, re-run failed jobs, dispatch): [`references/ci-run-acts.md`](references/ci-run-acts.md).
 - The brief: [`references/orchestrator-brief.md`](references/orchestrator-brief.md) (before a wave, roles, launch
   precedence, `brief.mjs render`, deciding `needs-decision` under Bryce's grant, while workers run, status page,
-  durable state). The FULL and LIGHT routines: [`references/routines.md`](references/routines.md). The PR sentinel
+  durable state). The FULL, LIGHT and REQUESTS routines: [`references/routines.md`](references/routines.md)
+  (a confirmed tip red gets ONE `DEPLOY-RED` fixer even at admit 0; cross-harness requests answered within ~15 min). The PR sentinel
   (watches shipped PRs, reports `RED` lines), the PR shepherd (reviews and ships green drafts) and every launched
   role: skill [`fleet`](../fleet/SKILL.md) + `references/<role>.md`, which also holds §Session names; session or
   subagent: §Session or subagent below. A hand fire's address prompt: `tools/ci/worker-prompt.md`.
@@ -35,8 +36,8 @@ re-owns a silent PR (`needs-owner`, one `CONTINUE PR n`). A launched session loa
 ## Session or subagent
 
 The one home for this rule (Bryce, 2026-12-12 ~03:05Z). The standing PR sentinel and PR shepherd are ALWAYS sessions:
-the orchestrator launches each with its OWN `create_session` (`brief.mjs render`, then create_session; the
-orchestrator is the parent), one of each per account, recorded as `sentinel:` / `shepherd:` lines in its
+the orchestrator launches each as its OWN session (`brief.mjs render`, then the launch; the orchestrator is the
+parent), one of each per account, recorded as `sentinel:` / `shepherd:` lines in its
 ```orchestrator block. Agents `sentinel-pass` / `shepherd-pass` are one-shot helpers inside the orchestrator's own
 turn (one reconcile of the watch list, one PR's ship/no-ship verdict): they return a report and never subscribe,
 wait, send or write, and never stand in for a missing or idle session: `SENTINEL-NONE` / `SHEPHERD-NONE` means
@@ -68,8 +69,8 @@ a conflict in `js/` ([`sync-worker.md`](../steward/references/sync-worker.md) §
 (`#<n> <model> — <why>`) on a `models:` line of the wave's ```orchestrator block on the Board. Subagent tiers stay in
 [`.claude/agents/README.md`](../../agents/README.md) §Models.
 
-An orchestrator on Codex or Cursor (no `create_session`, no `send_message`: GitHub is the whole bus, Bryce launches):
-[`references/other-hosts.md`](references/other-hosts.md).
+The launch and message tools per host, and an orchestrator on Codex or Cursor (no session launch or message: GitHub is
+the whole bus, Bryce launches): [`references/other-hosts.md`](references/other-hosts.md).
 Channels, `land` lanes, relayed grants and a shared phone, from a five-worker run:
 [`references/sibling-sessions.md`](references/sibling-sessions.md).
 

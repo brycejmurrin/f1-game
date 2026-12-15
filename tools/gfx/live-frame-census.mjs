@@ -178,34 +178,53 @@ function slowCalls() {
 export const pct = (a, q) => { if (!a.length) return null; const s = a.slice().sort((x, y) => x - y); return +s[Math.min(s.length - 1, Math.ceil(q * s.length) - 1)].toFixed(2); };
 export function dist(a) { return { n: a.length, p50: pct(a, 0.5), p95: pct(a, 0.95), p99: pct(a, 0.99), max: a.length ? +Math.max(...a).toFixed(2) : null, mean: a.length ? +(a.reduce((x, y) => x + y, 0) / a.length).toFixed(2) : null }; }
 
+// Chromium emits both MinorGC / MajorGC and their nested V8 phases. Count
+// overlapping intervals once, keeping back-to-back pauses distinct.
+function mergedDurations(intervals) {
+  intervals.sort((a, b) => a[0] - b[0]);
+  const durations = [];
+  let end = -Infinity;
+  for (const [a, b] of intervals) {
+    if (a >= end) durations.push(b - a);
+    else if (b > end) durations[durations.length - 1] += b - end;
+    end = Math.max(end, b);
+  }
+  return durations;
+}
+
 export function analyseTrace(events, frames) {
   // Thread names, then per-thread merged toplevel busy time; GC events on every thread.
   const tname = new Map(), pname = new Map();
   for (const e of events) if (e.ph === "M") { if (e.name === "thread_name") tname.set(e.pid + ":" + e.tid, e.args.name); if (e.name === "process_name") pname.set(e.pid, e.args.name); }
-  const busy = new Map(), gc = { minor: [], major: [], other: [] };
+  const busy = new Map(), minor = new Map(), major = new Map();
+  let bgN = 0;
+  function record(map, key, e) {
+    if (!map.has(key)) map.set(key, []);
+    map.get(key).push([e.ts, e.ts + e.dur]);
+  }
   let tMin = Infinity, tMax = -Infinity;
   for (const e of events) {
     if (e.ph !== "X" || !e.dur) continue;
     const key = e.pid + ":" + e.tid;
     if (e.ts < tMin) tMin = e.ts; if (e.ts + e.dur > tMax) tMax = e.ts + e.dur;
-    if (e.cat && e.cat.indexOf("toplevel") >= 0) { let a = busy.get(key); if (!a) busy.set(key, a = []); a.push([e.ts, e.ts + e.dur]); }
-    if (e.name === "MinorGC" || e.name === "V8.GC_SCAVENGER" || e.name === "MinorMS") gc.minor.push(e.dur / 1000);
-    else if (e.name === "MajorGC" || e.name === "V8.GC_MARK_COMPACTOR") gc.major.push(e.dur / 1000);
-    else if (/^V8\.GC_(MC_INCREMENTAL|SCAVENGER_BACKGROUND|MC_BACKGROUND)/.test(e.name) && e.dur > 500) gc.other.push(e.dur / 1000);
+    if (e.cat && e.cat.indexOf("toplevel") >= 0) record(busy, key, e);
+    if (e.name === "MinorGC" || e.name === "V8.GC_SCAVENGER" || e.name === "MinorMS") record(minor, key, e);
+    else if (e.name === "MajorGC" || e.name === "V8.GC_MARK_COMPACTOR") record(major, key, e);
+    else if (/^V8\.GC_(MC_INCREMENTAL|SCAVENGER_BACKGROUND|MC_BACKGROUND)/.test(e.name) && e.dur > 500) bgN++;
   }
   const threads = [];
   for (const [k, iv] of busy) {
-    iv.sort((a, b) => a[0] - b[0]); let tot = 0, s = -1, en = -1;
-    for (const [a, b] of iv) { if (a > en) { if (en > s) tot += en - s; s = a; en = b; } else if (b > en) en = b; }
-    if (en > s) tot += en - s;
+    const tot = mergedDurations(iv).reduce((a, b) => a + b, 0);
     const pid = +k.split(":")[0];
     threads.push({ thread: tname.get(k) || k, proc: pname.get(pid) || String(pid), busyMs: +(tot / 1000).toFixed(1), perFrame: frames ? +(tot / 1000 / frames).toFixed(2) : null });
   }
   threads.sort((a, b) => b.busyMs - a.busyMs);
+  const pauses = (map) => [...map.values()].flatMap(mergedDurations).map(us => us / 1000);
+  const gc = { minor: pauses(minor), major: pauses(major) };
   const sum = (a) => +a.reduce((x, y) => x + y, 0).toFixed(2);
   return { spanMs: +((tMax - tMin) / 1000).toFixed(0), frames, threads: threads.slice(0, 12),
     gc: { minorN: gc.minor.length, minorMs: sum(gc.minor), minorMax: gc.minor.length ? +Math.max(...gc.minor).toFixed(2) : 0,
-      majorN: gc.major.length, majorMs: sum(gc.major), majorMax: gc.major.length ? +Math.max(...gc.major).toFixed(2) : 0, bgN: gc.other.length } };
+      majorN: gc.major.length, majorMs: sum(gc.major), majorMax: gc.major.length ? +Math.max(...gc.major).toFixed(2) : 0, bgN } };
 }
 
 /** A sampling heap profile taken with collected objects kept: bytes by allocating function, per frame. */

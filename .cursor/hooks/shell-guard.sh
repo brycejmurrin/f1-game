@@ -6,8 +6,10 @@
 # reads {"permission": "allow"|"deny"|"ask", "user_message", "agent_message"};
 # Codex's PreToolUse sends Claude's shape {"tool_input": {"command"}} and reads
 # Claude's hookSpecificOutput (https://cursor.com/docs/agent/hooks). Cursor's
-# per-call payloads carry no subagent id (only subagentStart does), so the
-# subagent rules cannot run in Cursor; an id, when present, is passed through. Exit 2
+# per-call payloads carry no subagent id. subagentStart (cloud delivers it) records
+# one in $APEX_STATE_DIR/cursor-subagent-id, or .cursor/state/, and subagentStop
+# clears it. A shell call with no id passes that marker through as agent_id so
+# rule_subagent runs. Exit 2
 # blocks in every host. For Cursor the guard's answer is mapped onto Cursor's
 # flat JSON, so the agent reads WHY (stderr alone reaches only the hook log).
 # The commit gate is .githooks/pre-commit and the push rules .githooks/pre-push
@@ -37,12 +39,49 @@ sys.exit(0 if after else 1)'; then
   fi
   exit 0
 fi
-NORM=$(printf '%s' "$RAW" | python3 -c '
+MARKER="${APEX_STATE_DIR:-$DIR/.cursor/state}/cursor-subagent-id"
+export APEX_SUBAGENT_MARKER="$MARKER"
+KIND=$(printf '%s' "$RAW" | python3 -c '
 import json,sys
+try:
+    d=json.load(sys.stdin)
+except Exception:
+    print("shell"); raise SystemExit
+if not isinstance(d, dict):
+    print("shell"); raise SystemExit
+name=str(d.get("hook_event_name") or "")
+if name=="subagentStart" or (not name and d.get("subagent_id") and d.get("subagent_type") and "command" not in d and "tool_input" not in d):
+    print("start"); raise SystemExit
+if name=="subagentStop" or (not name and d.get("subagent_type") and str(d.get("status") or "") in ("completed","error","aborted") and "command" not in d and "tool_input" not in d):
+    print("stop"); raise SystemExit
+print("shell")
+') || KIND=""
+if [ "$KIND" = "start" ]; then
+  mkdir -p "$(dirname "$MARKER")"
+  printf '%s' "$RAW" | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.stdout.write(str(d.get("subagent_id") or "subagent"))' > "$MARKER"
+  echo '{"permission":"allow"}'
+  exit 0
+fi
+if [ "$KIND" = "stop" ]; then
+  rm -f "$MARKER"
+  echo '{}'
+  exit 0
+fi
+NORM=$(printf '%s' "$RAW" | python3 -c '
+import json,os,sys
 d=json.load(sys.stdin)
+def marker():
+    try:
+        return open(os.environ.get("APEX_SUBAGENT_MARKER") or "").read().strip()
+    except Exception:
+        return ""
+aid=d.get("agent_id") or d.get("subagent_id") or ""
+if not str(aid).strip():
+    aid=marker()
 if not isinstance(d.get("tool_input"), dict):
-    d={"tool_name":"Bash","tool_input":{"command":d.get("command","")},"cwd":d.get("cwd",""),"_cursor":1,
-       "agent_id":d.get("agent_id") or d.get("subagent_id") or ""}
+    d={"tool_name":"Bash","tool_input":{"command":d.get("command","")},"cwd":d.get("cwd",""),"_cursor":1,"agent_id":aid}
+else:
+    d["agent_id"]=aid or d.get("agent_id") or ""
 print(json.dumps(d))') || NORM=""
 if [ -z "$NORM" ]; then   # an unreadable payload is a deny in both shapes, never a silent pass
   echo "shell-guard: could not read the hook payload; the Bash guard did NOT run." >&2

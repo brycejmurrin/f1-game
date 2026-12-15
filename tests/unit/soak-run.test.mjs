@@ -42,6 +42,7 @@ function rig({ curveAt = null, k = 0.02, realRecorder = false, rafId } = {}) {
     cancelAnimationFrame: () => { calls.cancel++; },
     document: { hidden: false, addEventListener(t, f) { calls.vis = f; }, removeEventListener() { calls.vis = null; }, getElementById: (id) => (id === "pausebtn" ? { click() { calls.pauseClicks++; } } : null) },
     window: { addEventListener(t, f) { (calls.win ||= {})[t] = f; }, removeEventListener(t) { if (calls.win) delete calls.win[t]; } },
+    PitGeom: { inWindow: () => false, APPROACH_M: 100 },
     Tracks, CamModes: { CAM_MODES: [{ id: "tv" }, { id: "chase" }] },
     Log: { info() {} }, M4: { clamp: (v, lo, hi) => Math.max(lo, Math.min(hi, v)) },   // the shared clamp soak-run.js calls
     PhoneRecorder: { start() { calls.recStart++; ctx.PhoneRecorder._on = true; return true; }, stop() { calls.recStop++; ctx.PhoneRecorder._on = false; }, isOn: () => !!ctx.PhoneRecorder._on },
@@ -59,6 +60,53 @@ function rig({ curveAt = null, k = 0.02, realRecorder = false, rafId } = {}) {
   const frame = (ms) => { now += ms; const f = calls.raf.pop(); if (f) f(now); };
   return { SoakRun, G, calls, frame, recorder: ctx.PhoneRecorder, advance: (ms) => { now += ms; } };
 }
+
+// At 60 m/s this bend demands 10.8 m/s², below the dry braking threshold.
+function policyStep({ x = 6, hw = 7, speed = 60, k = 0.003, curveAt = 100, weather = "dry", name = "autopilot" } = {}) {
+  const { SoakRun, G } = rig({ curveAt, k });
+  G.raceWeather = weather;
+  G.state = "race";
+  G.smp.hw = hw;
+  Object.assign(G.player, { x, speed });
+  if (name === "box") {
+    G.player.pitArmed = true;
+    G.pits = { zoneOf: () => ({ side: 1 }), inLane: () => false, toEntry: () => 1000 };
+  }
+  const policy = SoakRun.policy(name);
+  const input = policy.step(1 / 60);
+  if (name === "box") assert.equal(policy.phase(), "lap");
+  return input;
+}
+
+test("autopilot coasts under high cornering load near either road edge", () => {
+  const right = policyStep();
+  const left = policyStep({ x: -6, k: -0.003 });
+  for (const input of [right, left]) {
+    assert.equal(input.throttle, false);
+    assert.equal(input.brake, false);
+  }
+  assert.ok(right.steer < 0);
+  assert.equal(left.steer, -right.steer);
+  assert.equal(policyStep({ speed: 40, k: 0.00675 }).throttle, false, "same load on a tighter, slower bend");
+});
+
+test("autopilot keeps accelerating away from the edge or under light lateral load", () => {
+  assert.equal(policyStep({ x: 0 }).throttle, true, "centreline");
+  assert.equal(policyStep({ hw: 8 }).throttle, true, "same offset on a wider track");
+  assert.equal(policyStep({ k: 0 }).throttle, true, "straight");
+  assert.equal(policyStep({ speed: 40 }).throttle, true, "same bend at lower speed");
+});
+
+test("autopilot reserves grip for the approaching bend using the weather envelope", () => {
+  const approach = { curveAt: 115, k: 0.0023 }; // 8.28 m/s² at the steering target, straight under the car
+  assert.equal(policyStep(approach).throttle, true);
+  assert.equal(policyStep({ ...approach, weather: "rain" }).throttle, false);
+  assert.equal(policyStep({ ...approach, weather: "rain", curveAt: 140 }).throttle, true);
+});
+
+test("box policy keeps accelerating on the same bend before pit approach", () => {
+  assert.equal(policyStep({ name: "box" }).throttle, true);
+});
 
 test("idle until start(): no rAF, no input", () => {
   const { SoakRun, G, calls } = rig();

@@ -276,8 +276,10 @@ var RaceFacts = (function () {
         _shoved.clear();
       }
       pairVisit++;
+      let seenPairs = 0;
       for (let i = 0; i < order.length; i++) {
         for (let j = i + 1; j <= i + PAIR_SPAN && j < order.length; j++) {
+          seenPairs++;
           const a = order[i], b = order[j];
           const ia = orderedStates[i].id, ib = orderedStates[j].id;
           const key = ia < ib ? pairKey(ia, ib) : pairKey(ib, ia);
@@ -296,7 +298,11 @@ var RaceFacts = (function () {
         }
       }
 
-      for (const r of pairs.values()) if (r.visit !== pairVisit) pairs.delete(r.key);   // deletion during Map iteration is defined
+      // Each unordered pair occurs once in the ranked field. After insertion the
+      // map contains every current pair, so only a larger map needs pruning.
+      if (pairs.size > seenPairs) {
+        for (const r of pairs.values()) if (r.visit !== pairVisit) pairs.delete(r.key);
+      }
 
       // ── the player's position, with the same hold ───────────────────────
       const at = order.indexOf(p), raw = at + 1;
@@ -354,7 +360,9 @@ var RaceFacts = (function () {
         if (!bt) battles.set(key, bt = { since: t, a, b, pos: i + 1 });
         bt.gap = g; bt.pos = i + 1;
       }
-      for (const k of battles.keys()) if (!live.has(k)) battles.delete(k);
+      if (battles.size > live.size) {
+        for (const k of battles.keys()) if (!live.has(k)) battles.delete(k);
+      }
 
       const leader = order[0] || null, second = order[1] || null;
       // THE RACE'S LAP COUNT is the leader's, not the player's: the TV lap

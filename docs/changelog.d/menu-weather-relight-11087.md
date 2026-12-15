@@ -1,1 +1,0 @@
-Fixed: picking rain, fog, or other non-dry weather at the default time of day on the menu route keeps the weather-lit look after the world rebuilds (Photo Studio / circuit picker).

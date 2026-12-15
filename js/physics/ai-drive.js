@@ -602,7 +602,6 @@ const AiDrive = (function () {
     let kv = col[1], muv = col[2], bankv = col[3];
     if (window) {
       kv = window.v; muv = window.mu; bankv = window.bank || bankv.fill(0, 0, sampleN);
-      for (let i = 0; i < sampleN; i++) { dv[i] = acc[0]; acc[0] += window.step; }
     } else {
       for (let i = 0; i < sampleN; i++) {
         const s = samples[i];
@@ -611,7 +610,9 @@ const AiDrive = (function () {
     }
     for (let i = 0; i < sampleN; i++) {
       // Distance budget: can scrub ~0.85·BRAKE over d metres (arcade, not perfect).
-      const d = Math.max(dv[i] || 0, 1);
+      // Advance only visited window nodes, preserving d += step rounding even on a skipped corner.
+      const d = Math.max((window ? acc[0] : dv[i]) || 0, 1);
+      if (window) acc[0] += window.step;
       const dSq = scrub * d;
       // EXACT SKIP (PERF-HUNT-4 B-F4): entrySq = vC² + dSq >= dSq, so once the distance term alone reaches
       // the tightest budget so far this sample cannot win — skip its corner solve. `continue`, not `break`:

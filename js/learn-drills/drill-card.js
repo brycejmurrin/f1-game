@@ -140,7 +140,7 @@ const DrillCard = (function () {
 
   /** An on-track drill's live card chrome (#8338 m5): a hidden #learn-<name>-guide root on the body holding a
    *  280×148 aria-hidden canvas and a copy column (a role=status task line, a readout span), plus an unplaced RETRY
-   *  button #learn-<name>-retry wired to port.retry. The drill places RETRY and its own controls in `copy`, and owns
+   *  button #learn-<name>-retry wired to port.retry (a null port makes it inert). The drill places RETRY and its own controls in `copy`, and owns
    *  its paint and its draw/hide/remove. */
   function liveCard(name, port) {
     const root = document.createElement("div");
@@ -157,7 +157,7 @@ const DrillCard = (function () {
     retry.type = "button";
     retry.id = "learn-" + name + "-retry";
     retry.textContent = "RETRY";
-    retry.addEventListener("click", () => port.retry());
+    retry.addEventListener("click", () => { if (port) port.retry(); });
     const copy = document.createElement("div");
     copy.append(task, readout);
     root.append(scope, copy);

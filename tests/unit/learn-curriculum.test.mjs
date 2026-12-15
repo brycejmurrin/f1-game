@@ -323,6 +323,8 @@ function loadLearnDoor() {
   ensureGameModes(context);
   vm.runInNewContext(readFileSync(registry, "utf8") + "\nthis.DrillRegistry = DrillRegistry;", context,
     { filename: fileURLToPath(registry) });
+  const card = new URL("../../js/learn-drills/drill-card.js", import.meta.url);   // aero's guide builds through DrillCard.liveCard (#11878)
+  vm.runInNewContext(readFileSync(card, "utf8") + "\nthis.DrillCard = DrillCard;", context, { filename: fileURLToPath(card) });
   const aero = new URL("../../js/learn-drills/aero.js", import.meta.url);
   vm.runInNewContext(readFileSync(aero, "utf8") + "\nthis.AeroDrill = AeroDrill;", context, { filename: fileURLToPath(aero) });
   vm.runInNewContext(readFileSync(path, "utf8") + "\nthis.LearnDoor = LearnDoor;", context,
@@ -420,7 +422,7 @@ const TRAINERS = Object.freeze(["buttons", "thumbs", "thumbs-drive"]);
 function coverage() {
   const context = loadLearnDoor();
   const dir = new URL("../../js/learn-drills/", import.meta.url);
-  for (const f of readdirSync(dir).filter(f => f.endsWith(".js") && f !== "registry.js" && f !== "aero.js").sort()) {
+  for (const f of readdirSync(dir).filter(f => f.endsWith(".js") && f !== "registry.js" && f !== "aero.js" && f !== "drill-card.js").sort()) {
     vm.runInNewContext(readFileSync(new URL(f, dir), "utf8"), context, { filename: fileURLToPath(new URL(f, dir)) });
   }
   const drilled = new Set(vm.runInNewContext("DrillRegistry.ids().map(id => DrillRegistry.get(id).lesson)", context));

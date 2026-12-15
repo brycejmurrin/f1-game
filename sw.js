@@ -2088,10 +2088,12 @@ function packNetworkFirst(event, req, fixedCache, staleFirst) {
     const cached = (fixedCache
       ? matchFixed(req, fixedCache).then((hit) => hit || matchPreferCurrent(req))
       : matchPreferCurrent(req)).catch(() => undefined);
-    if (staleFirst) { const early = await cached; if (early) return early; }
-    const timeout = new Promise((resolve) => setTimeout(() => resolve(null), NAV_RACE_MS));
+    // The grace period makes a cache hit eligible. Keep the download in the
+    // race until that hit actually arrives, even for a build-keyed manifest.
+    const fallback = staleFirst ? cached
+      : new Promise((resolve) => setTimeout(() => resolve(cached), NAV_RACE_MS));
     try {
-      const res = await Promise.race([network, timeout]);
+      const res = await Promise.race([network, fallback]);
       if (res && res.ok) return res;
     } catch (_) { /* offline: the cache below */ }
     const hit = await cached;

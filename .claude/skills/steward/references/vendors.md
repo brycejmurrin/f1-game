@@ -14,13 +14,28 @@
 
 The whole of SKILL.md. `subscribe_pr_activity` on the PR while CI runs on your head, plus the one timer AGENTS.md
 rule 13 allows (a ≤ 50 min `send_later` backstop per push) and no other. A fired session's only input is its one-line address (`ISSUE n` / `CONTINUE PR n` /
-`DEPLOY-RED` / `TASK <slug>`); it reads the rest from GitHub.
+`DEPLOY-RED` / `TASK <slug>`); it reads the rest from GitHub. It reports and asks (§Lane 6) with one `send_message`
+to the orchestrator and never calls `AskUserQuestion` or `PushNotification`: only the orchestrator asks Bryce
+(D-076). The watch tools: [`host-watch.md`](host-watch.md) §Claude cloud.
 
 ## Cursor cloud agent (`lane:cursor`, self-contained issues only)
 
 `hosts.cursor.enabled` is false today, so Bryce or the Grok launcher starts it.
 
-**Model (every launch, DAD included):** pass it explicitly: routine = `composer-2.5`, hard = `grok-4.7` (in the Cursor models list; #7854 Grok/DAD); never `default` or Auto (`.cursor/rules/apex-shared.mdc`).
+**Model (every launch, DAD included):** pass it explicitly: routine = `composer-2.5`, hard = `grok-4.7` (in the Cursor models list; #7854 Grok/DAD); never `default` or Auto (`docs/AGENT-SURFACE.md` §Bootstrap).
+
+### Cheat sheet (read once)
+
+- **Cwd:** the shell starts in `/agent`; `cd /agent/repos/f1-game` before repo commands.
+- **Timing:** `/usr/bin/time` is absent; bracket work with `date +%s%3N` deltas.
+- **Draft state (read):** `gh api repos/brycejmurrin/f1-game/pulls/<n> --jq .draft` — `gh pr view` / `gh pr ready` are guard-blocked (`bash-guard.sh`).
+- **Draft → ready (write):** `ManagePullRequest` `update_pr` with `draft:false` once `node tools/ci/ship-pr.mjs --pr <n>` exits 0 (full route: **Drafter** below). `POST …/pulls/<n>/ccr/ready_for_review` returns 404 for this token; REST `PATCH …/pulls/<n> -F draft=false` does not flip ready — only a body `-F body=@<file>` PATCH is in the guard recipe.
+- **PR body:** write the full body to an absolute path; in the **next** shell call `gh api -X PATCH repos/brycejmurrin/f1-game/pulls/<n> -F body=@/abs/path` (`@` inside the `-F` value, never a quoted literal `@/path`). Re-read the body before ticking Plan. One-liners: `node tools/ci/gh-body.mjs --help` once; allow-list in **GitHub identity** below.
+- **Plan before `land`:** every `## Plan` line must be `[x]` with evidence, including `now:`, `monitor:`, and `land:` — `ready-gate` refuses open items.
+- **CI:** never poll Actions; `cursor-subscriptions-subscribe_github_ci` needs `options: { repo, branch }` (read `~/.cursor/skills-cursor/subscribe` once), then end the turn — §Floor waits and ship-pr off Claude.
+- **Floor waits:** `sleep` ≥ 20s and poll loops are hook-blocked; use `wait-for.mjs` in the paragraph below (not `sleep && tail`).
+- **Codex mirror skills:** a skill in `tests/unit/f1-dev-tools-codex.test.mjs` `reviewed` digests needs that digest refreshed in the same PR when its `.claude/skills/<name>/SKILL.md` changes.
+- **Known Cursor-VM verify reds (env, until #12045):** `tests/unit/merge-train.test.mjs` "SCREEN ON OPEN"; `tests/unit/flake-tally.test.mjs` (HTTP 401). Note as unrelated if they are the only failures.
 
 **Owner format and the orchestrator route:** §Every non-Claude host below.
 
@@ -64,8 +79,9 @@ and a hand-back reads `owner: released cursor:<agent id>` beside a `releases PR 
 
 Symbols go through apex-lsp (`lsp_outline`, `lsp_definition`, `lsp_callers`, then `lsp_diagnostics` once after
 the edit); grep is for comments, docs, and CSS. Do not spawn task_v2 scouts (including CI-triage). Exception: the
-read-only gate cards `pre-push-checker` and `test-triage` under `.cursor/agents` may be called with Task, at most once
-per push each, when the card exists on your branch. Gate order:
+read-only gate cards `pre-push-checker` and `test-triage` under `.cursor/agents` may be called, at most once
+per push each, when the card exists on your branch. A Cursor cloud agent spawns any card (`.claude/agents` too) with
+`CreateAgent` `subagent_type` matching the card `name`; Claude Code uses Task. Gate order:
 edit, `npm run gen`, `tooling-fast --changed` once, commit, push. One more gate only when GitHub says
 CONFLICTING. Cursor's entry is `.cursor/rules/apex-shared.mdc`.
 

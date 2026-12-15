@@ -106,25 +106,8 @@ const TaperDrill = (function () {
 
   /** The live widget: the taper curve over standard-pace speed, the car on it, a trail where BOOST ran. Render-only. */
   function guide(G, port) {
-    const root = document.createElement("div");
-    root.id = "learn-taper-guide";
-    root.hidden = true;
-    const scope = document.createElement("canvas");
-    scope.width = 280; scope.height = 148;
-    scope.setAttribute("aria-hidden", "true");
-    const ctx = scope.getContext("2d");
-    const task = document.createElement("strong");
-    task.setAttribute("role", "status");
-    const readout = document.createElement("span");
-    const retry = document.createElement("button");
-    retry.type = "button";
-    retry.id = "learn-taper-retry";
-    retry.textContent = "RETRY";
-    retry.addEventListener("click", () => port.retry());
-    const copy = document.createElement("div");
-    copy.append(task, readout, retry);
-    root.append(scope, copy);
-    document.body.append(root);
+    const { root, scope, ctx, task, readout, retry, copy } = DrillCard.liveCard("taper", port);
+    copy.append(retry);
     const V0 = 20, V1 = 80, W = scope.width, H = scope.height, PAD = 10;
     const xOf = vs => PAD + (Math.min(V1, Math.max(V0, vs)) - V0) / (V1 - V0) * (W - 2 * PAD);
     const yOf = k => H - PAD - k * (H - 2 * PAD);

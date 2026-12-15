@@ -233,6 +233,20 @@ test("a guest is inactive away from its shared circuit", () => {
   assert.equal(GhostShare.at(1), null);
 });
 
+test("opening a percent-escaped ghost link agrees with pasting the URL", async () => {
+  const { code } = await harness({ plain: true }).GhostShare.encode(fixture, { track: "monza" });
+  const escaped = code.replaceAll(".", "%2E");
+  for (const [fragment, ok] of [[escaped, true], [escaped.replace("%2E", "%252E"), false], [code + "%", false]]) {
+    const href = "https://example.test/#panel=title&ghost=" + fragment;
+    const h = harness({ plain: true, href, hash: new URL(href).hash });
+    assert.equal((await h.GhostShare.decode(href)).ok, ok);
+    const result = await h.GhostShare.consumeHash();
+    assert.equal(result.ok, ok);
+    assert.equal(h.GhostShare.hasGuest(), ok);
+    assert.equal(h.location.hash, "#panel=title");
+  }
+});
+
 test("consumeHash installs the guest and removes only #ghost", async () => {
   const producer = harness({ plain: true });
   const encoded = await producer.GhostShare.encode(fixture, { track: "monza" });
@@ -595,7 +609,7 @@ function resultsHarness({ ghost = null, guest = false, recordedContext = null, s
   const GhostShare = {
     hasGuest: () => guest,
     clearGuest() { guest = false; },
-    guest: () => ({ context: recordedContext }),
+    guest: () => ({ context: recordedContext, ghost: fixture }),
     contextNotice: harness().GhostShare.contextNotice,
     bestTime: () => guest ? 79 : Infinity,
     encode: async (_lap, opts) => { encodes.push(opts); return { ok: true, code: "APXG1.p.code", url: "https://example.test/#ghost=APXG1.p.code" }; },
@@ -763,6 +777,29 @@ test("timed result compares the accepted class lap to the pre-lap board PB with 
 const lapContext = () => ({ physics: 7, tune: [0.84, 0], difficulty: "normal", tyreWear: true,
   weather: "dry", weatherPlan: null, tod: "day", car: ["haas", 4, { brakes: 1, engine: 2 }],
   controls: { steer: "keyboard", assist: 0 }, layout: [1, 500, 5793] });
+
+test("wind and damage distinguish ghost classes in both directions", () => {
+  const { GhostShare } = harness();
+  for (const [option, label] of [[{ wind: "off" }, "weather"], [{ damage: true }, "driving model"]]) {
+    const normal = lapContext(), custom = { ...normal, ...option };
+    for (const [a, b] of [[normal, custom], [custom, normal]]) {
+      assert.equal(GhostShare.contextNotice(JSON.stringify(a), b), `Rival settings differ: ${label}.`);
+    }
+    assert.equal(GhostShare.contextNotice(custom, custom), "Rival settings match this session.");
+  }
+});
+
+test("ghost share cards use the same class decision as the results table", () => {
+  for (const matches of [true, false]) {
+    let card;
+    const extra = {
+      ShareCardChips: { append(_table, id, build) { if (id === "res-ghost-card") card = build; } },
+      ShareCardData: { fromGhost: (_lap, rival) => rival },
+    };
+    resultsHarness({ ghost: fixture, guest: true, records: { matchesContext: () => matches }, extra });
+    assert.equal(card(), matches ? fixture : null);
+  }
+});
 
 test("rival context compares actual weather, setup, model and controls independent of object key order", () => {
   const { GhostShare } = harness();

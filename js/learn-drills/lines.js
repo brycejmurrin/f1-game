@@ -158,22 +158,11 @@ const LinesDrill = (function () {
     book = newBook();
     variant = VARIANTS[0].id;
     const kmh = kmhOf(G);
-    const root = document.createElement("div");
-    root.id = "learn-lines-guide";
-    root.hidden = true;
-    const scope = document.createElement("canvas");
-    scope.width = 280; scope.height = 148;
-    scope.setAttribute("aria-hidden", "true");
-    const ctx = scope.getContext("2d");
-    const task = document.createElement("strong");
-    task.setAttribute("role", "status");
-    const readout = document.createElement("span");
+    const { root, scope, ctx, task, readout, retry, copy } = DrillCard.liveCard("lines", port);
     const chips = document.createElement("div");
     const ask = document.createElement("div");
     ask.hidden = true;
-    const copy = document.createElement("div");
-    copy.append(task, readout, chips, ask);
-    root.append(scope, copy);
+    copy.append(chips, ask);
     const button = (id, text, fn) => {
       const b = document.createElement("button");
       b.type = "button"; b.id = id; b.textContent = text;
@@ -181,11 +170,10 @@ const LinesDrill = (function () {
       return b;
     };
     const pick = VARIANTS.map(v => button("learn-lines-" + v.id, v.label.toUpperCase(), () => { variant = v.id; port.retry(); }));
-    chips.append(...pick, button("learn-lines-retry", "RETRY", () => port.retry()));
+    chips.append(...pick, retry);
     const q = document.createElement("strong");
     q.textContent = "Which apex won to the gate?";
     ask.append(q, ...VARIANTS.map(v => button("learn-lines-ask-" + v.id, v.label.toUpperCase(), () => { answer(v.id); ask.hidden = true; })));
-    document.body.append(root);
     let next = 0, painted = -1;
     function paint() {
       const w = scope.width, h = scope.height, n = Math.ceil((MIN_SPAN + GATE_M) / TRACE_DX) + 1;

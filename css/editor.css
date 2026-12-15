@@ -710,11 +710,11 @@
 #trackdesigner [data-role="theme-summary"] { background: var(--bg); padding-block: calc(var(--gap) / 2); }
 #trackdesigner [data-role="theme-summary"] [data-role="theme-blurb"] { min-height: 0; }
 #trackdesigner [data-role="look-summary"] { overflow-wrap: anywhere; }
-#trackdesigner .td-foot { display: grid; grid-template-columns: repeat(3, minmax(0, max-content)) minmax(0, 1fr); align-items: center; gap: calc(var(--gap) / 2); }
-#trackdesigner [data-role="file-menu"] { position: relative; justify-self: end; min-width: 0; }
-#trackdesigner [data-role="file-menu"] > summary { cursor: pointer; text-align: center; }
+#trackdesigner .td-foot { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: center; gap: calc(var(--gap) / 2); }
+#trackdesigner [data-role="file-menu"] { position: relative; min-width: 0; }
+#trackdesigner [data-role="file-menu"] > summary { cursor: pointer; text-align: center; width: 100%; }
 #trackdesigner [data-role="file-menu"] [data-role="file-actions"] { position: absolute; bottom: calc(100% + var(--gap)); right: 0; width: min(80vw, 28em); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: var(--gap); background: var(--bg); border: 1px solid var(--plate-line); border-radius: var(--r-md); z-index: 5; box-sizing: border-box; }
-#trackdesigner [data-role="workspace-status"] { grid-column: 1 / -1; align-items: center; min-width: 0; }
+#trackdesigner [data-role="workspace-status"] { grid-column: 1 / -1; align-items: center; min-width: 0; column-gap: var(--gap); }
 #trackdesigner [data-role="workspace-status"] .td-msg { grid-column: auto; flex: 1 1 12em; }
 #trackdesigner [data-role="checks-summary"] { flex: none; font-size: var(--fs-micro); }
 #trackdesigner [data-role="checks-summary"][data-level="red"] { border-color: var(--slower); color: var(--slower-ink); }
@@ -724,10 +724,8 @@
   #trackdesigner [data-role="context-help"] { min-height: var(--tap-paint); }
   #trackdesigner [aria-label="Designer mode"] { flex-basis: 100%; }
   #trackdesigner [data-role="context-help"] { display: none; }
-  #trackdesigner .td-foot { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  #trackdesigner [data-role="file-menu"] { justify-self: stretch; }
   #trackdesigner [data-role="file-menu"] > summary { padding-inline: calc(var(--gap) / 3); }
-  #trackdesigner [data-role="workspace-status"] { gap: calc(var(--gap) / 3); }
+  #trackdesigner [data-role="workspace-status"] { row-gap: calc(var(--gap) / 3); }
   #trackdesigner [data-role="workspace-status"] .td-msg { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 }
 @media (max-height: 500px) and (orientation: landscape) {
@@ -802,7 +800,7 @@
 #trackdesigner[data-foot="in"] #td-close { width: var(--tap); height: var(--tap); min-width: var(--tap); min-height: var(--tap); position: absolute; top: calc(var(--gap) / 2); right: calc(var(--gap) / 2); }
 #trackdesigner[data-foot="in"] .td-body {
   grid-template-columns: minmax(0, 1fr) minmax(250px, 45%);
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(var(--tap), 1fr) auto;
   min-height: calc(var(--tap) * 5.5); padding-top: 0;   /* UI SIZE past ~150 % scrolls the dialog instead of crushing the rail */
 }
 #trackdesigner[data-foot="in"] .td-stage { grid-column: 1; grid-row: 1 / span 3; min-height: 0; }
@@ -814,14 +812,18 @@
 #trackdesigner[data-foot="in"] [data-role="mode-bar"] > * { min-width: 0; padding-inline: 0; letter-spacing: 0; font-size: var(--fs-micro); }
 /* LIBRARY / HOW TO hide the mode bar: keep its row so the rail never changes height under a restored scroll position. */
 #trackdesigner[data-foot="in"]:is([data-pane="library"], [data-pane="howto"]) [data-role="mode-bar"] { display: flex; visibility: hidden; }
-#trackdesigner[data-foot="in"] .td-rail { grid-column: 2; grid-row: 2; min-height: calc(var(--tap) * 2.5); }
+/* The rail scrolls within its track. A 2.5-tap minimum let Point and Range
+   paint through Save on the 283px Safari viewport. */
+#trackdesigner[data-foot="in"] .td-workspace-picker { position: static; }
+#trackdesigner[data-foot="in"] [data-role="selection"] > .td-label { flex: 0 0 auto; }
+#trackdesigner[data-foot="in"] .td-rail { grid-column: 2; grid-row: 2; min-height: 0; }
 #trackdesigner[data-foot="in"] .td-foot {
   grid-column: 2; grid-row: 3;
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.1fr); gap: calc(var(--gap) / 2);
   padding: calc(var(--gap) / 2) 0 calc(var(--pad) * 0.4);
 }
 #trackdesigner[data-foot="in"] .td-foot [data-role="workspace-status"] { grid-column: 1 / -1; flex-wrap: wrap; }
-#trackdesigner[data-foot="in"] .td-foot .td-msg { display: block; flex-basis: 100%; overflow: visible; -webkit-line-clamp: unset; line-clamp: unset; }
+#trackdesigner[data-foot="in"] .td-foot .td-msg { display: block; flex-basis: 10em; overflow: visible; -webkit-line-clamp: unset; line-clamp: unset; }
 #trackdesigner[data-foot="in"] .td-foot .td-msg:empty { display: none; }
 #trackdesigner[data-foot="in"] > .td-body { grid-row: 2; grid-column: 1; }
 #trackdesigner[data-foot="in"] .td-foot .sel-edit, #trackdesigner[data-foot="in"] .td-foot .sel-chip,
@@ -836,6 +838,13 @@
   --tap-sm: max(30px, calc(24px / var(--td-zoom)));
   --tap-min: max(24px, calc(24px / var(--td-zoom)));
   --tap-paint: max(24px, calc(var(--tap-paint-at) / var(--td-zoom)));
+}
+/* Keep inspector steppers, mode chips and disclosures aligned on desktop. */
+@media (pointer: fine) and (min-height: 700px) and (min-width: 1000px) {
+  #trackdesigner[open] {
+    --chip-h: var(--tap);
+    --tap-paint: var(--tap);
+  }
 }
 /* The designer has its own zoom, including the default phone size when no
    Appearance override exists. Keep its controls usable in painted pixels. */
@@ -871,6 +880,8 @@
   --fs-3: max(16px, var(--td-fs-floor));
   --fs-4: max(17px, var(--td-fs-floor));
 }
+/* The close glyph inherits the shared dialog size before designer zoom. */
+#trackdesigner #td-close { font-size: max(var(--fs-5), var(--td-fs-floor)); }
 :root[data-look-designer-text="small"] #trackdesigner {
   --fs-2: max(14px, var(--td-fs-floor));
   --fs-3: max(15px, var(--td-fs-floor));

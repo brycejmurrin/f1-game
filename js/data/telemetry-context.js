@@ -4,7 +4,16 @@ const DataTelemetryContext = (function () {
   const number = (v) => v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v)) ? Number(v) : null;
   const at = (r) => Date.parse(r && r.date);
   const rows = (r) => Array.isArray(r) ? r : [];
-  function ordered(list) { return rows(list).filter((r) => Number.isFinite(at(r))).slice().sort((a, b) => at(a) - at(b)); }
+  function ordered(list, project) {
+    const points = [];
+    for (const row of rows(list)) {
+      const date = at(row);
+      if (!Number.isFinite(date)) continue;
+      const point = project ? project(row, date) : { row, date };
+      if (point) points.push(point);
+    }
+    return points.sort((a, b) => a.date - b.date);
+  }
   function query(endpoint, params, ttl) {
     const q = Object.keys(params).map((k) => encodeURIComponent(k) + "=" + encodeURIComponent(params[k])).join("&");
     const url = F1API.OPENF1 + "/" + endpoint + "?" + q;
@@ -23,19 +32,20 @@ const DataTelemetryContext = (function () {
     const stints = sources.stints.rows.filter((r) => number(r.driver_number) === tel.d.num &&
       number(r.lap_start) !== null && number(r.lap_end) !== null && lap.lapNumber >= +r.lap_start && lap.lapNumber <= +r.lap_end);
     const stint = stints.length === 1 ? stints[0] : null;
-    const weather = ordered(sources.weather.rows), previous = weather.filter((r) => at(r) <= start).pop() || null;
+    const weather = ordered(sources.weather.rows), previous = weather.filter((p) => p.date <= start).pop();
     const events = ordered(sources.raceControl.rows);
     // Keep pre-lap messages for flag-state interpretation and post-lap deletions.
     // Absence of a message is never a claim that the lap was clean.
-    const deleted = events.filter((r) => number(r.driver_number) === tel.d.num && number(r.lap_number) === lap.lapNumber &&
+    const deleted = events.filter(({ row: r }) => number(r.driver_number) === tel.d.num && number(r.lap_number) === lap.lapNumber &&
       /DELETED|REINSTATED/i.test(r.message || ""));
-    const finalDeletion = deleted.length ? /DELETED/i.test(deleted[deleted.length - 1].message) : null;
+    const finalDeletion = deleted.length ? /DELETED/i.test(deleted[deleted.length - 1].row.message) : null;
+    const during = (points) => points.filter((p) => p.date >= start && p.date <= end).map((p) => p.row);
     const sectors = [lap.s1, lap.s2, lap.s3];
     return { tyre: stint ? { compound: stint.compound || null, ageAtStintStart: number(stint.tyre_age_at_start),
       lapsSinceStintStart: lap.lapNumber - Number(stint.lap_start), stint: number(stint.stint_number) } : null,
-      weatherAtStart: previous, weatherAgeSeconds: previous ? (start - at(previous)) / 1000 : null,
-      weatherDuringLap: weather.filter((r) => at(r) >= start && at(r) <= end),
-      eventsDuringLap: events.filter((r) => at(r) >= start && at(r) <= end),
+      weatherAtStart: previous ? previous.row : null, weatherAgeSeconds: previous ? (start - previous.date) / 1000 : null,
+      weatherDuringLap: during(weather),
+      eventsDuringLap: during(events),
       deletionReported: finalDeletion,
       sectorSumErrorSeconds: sectors.every((s) => number(s) !== null) ? sectors.reduce((a, b) => a + b, 0) - lap.lapDuration : null,
       speedTraps: { sector1: lap.i1Speed ?? null, sector2: lap.i2Speed ?? null, speedTrap: lap.stSpeed ?? null },
@@ -44,17 +54,20 @@ const DataTelemetryContext = (function () {
       lapValidity: "Not certified: timing consistency and messages do not validate lateral position or clean running." };
   }
   function traffic(tel, data, start, end) {
+    // The all-driver location feed can contain thousands of ISO timestamps.
+    // Parse each once before sorting, and keep feed order for equal times.
     const groups = {};
-    for (const r of ordered(data)) {
+    const points = ordered(data, (r, date) => {
       const id = number(r.driver_number), x = number(r.x), y = number(r.y);
-      if (id === null || x === null || y === null || (x === 0 && y === 0)) continue;
-      (groups[id] || (groups[id] = [])).push({ date: at(r), x, y });
-    }
-    const own = groups[tel.d.num] || [], observations = [];
+      if (id === null || x === null || y === null || (x === 0 && y === 0)) return null;
+      return { id, date, x, y };
+    });
+    for (const p of points) (groups[p.id] ||= []).push(p);
+    const own = groups[tel.d.num] || [], observations = [], drivers = Object.keys(groups);
     for (const a of own) {
       if (a.date < start || a.date > end) continue;
       let best = null;
-      for (const id of Object.keys(groups)) {
+      for (const id of drivers) {
         if (+id === tel.d.num) continue;
         const b = groups[id], lo = DataTelemetryModel.bracket(0, b.length, (m) => b[m].date < a.date);
         const near = [b[lo - 1], b[lo]].filter(Boolean).sort((u, v) => Math.abs(u.date - a.date) - Math.abs(v.date - a.date))[0];

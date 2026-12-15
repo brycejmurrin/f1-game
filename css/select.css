@@ -875,6 +875,12 @@
    the mechanism exists for, and a short window at high UI SIZE starved the
    list while every other dialog auto-shrank. Values mirror #customize. */
 #teampicker { --sheet-w: 760px; --fit-at: 300px; }
+/* Give the driver pairings more room while retaining three columns. */
+@media (orientation: landscape) and (max-height: 500px) {
+  #teampicker { --sheet-w: 960px; }
+  #sel-teams .team-tile { gap: calc(var(--gap) * .6); padding: calc(var(--gap) * .5); }
+  #sel-teams .tm-sub { letter-spacing: normal; }
+}
 #teampicker .sheet:not([data-shape="tall"]) { --fit-at: 220px; }
 .team-card, .team-tile {
   display: flex; align-items: center; gap: var(--gap);
