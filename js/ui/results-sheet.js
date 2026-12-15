@@ -913,18 +913,17 @@ function buildTTResults() {
 
 function buildStandings() {
   const season = G.season;
-  const cars = G.cars;
   const body = G.$("standings-body");
   body.textContent = "";
-  // A ONE-OFF RACE HAS NO CHAMPIONSHIP. The pause menu still offers STANDINGS,
-  // and an empty body (a title, a CLOSE button, nothing between) reads as a
-  // broken screen rather than as "there is nothing to stand on". `.dh-empty` is the house empty state (css/data.css)
-  // so this costs no new class.
-  if (!season) {
+  function emptyStandings(message) {
+    G.$("standings-title").textContent = tr("results.championshipStandings", null, "CHAMPIONSHIP STANDINGS");
     const note = document.createElement("div");
-    note.className = "dh-empty";
-    note.textContent = tr("results.noChampionship", null, "No championship is running — standings appear in a Season or a Career.");
+    note.setAttribute("data-results-part", "empty");
+    note.textContent = message;
     body.appendChild(note);
+  }
+  if (!season) {
+    emptyStandings(tr("results.noChampionship", null, "No championship is running — standings appear in a Season or a Career."));
     return;
   }
   const round = season.round;
@@ -933,11 +932,18 @@ function buildStandings() {
   // sprint points. Say which half of the weekend the table is standing on.
   const midWeekend = SeasonCal.midWeekend(season);
   const rounds = SeasonCal.rounds(season);
+  // Until the first scoring session there are no rankings to share.
+  if (round === 0 && !midWeekend && !Object.keys(season.pts).length && !Object.keys(season.teamPts || {}).length) {
+    emptyStandings(tr("results.awaitingStandings", null, "Standings will appear after the first sprint or Grand Prix."));
+    appendRoundInfo(body, round, rounds, midWeekend);
+    return;
+  }
   G.$("standings-title").textContent = round >= rounds
     ? tr("results.finalChampionship", null, "FINAL CHAMPIONSHIP")
     : midWeekend ? tr("results.championshipSprint", { round: trN(round + 1), rounds: trN(rounds) }, "CHAMPIONSHIP — AFTER THE SPRINT, ROUND {round} / {rounds}")
     : tr("results.championshipRound", { round: trN(round), rounds: trN(rounds) }, "CHAMPIONSHIP — AFTER ROUND {round} / {rounds}");
 
+  const cars = G.cars;
   // Driver standings — all cars sorted by pts
   const drHead = document.createElement("div");
   drHead.className = "sel-label";
@@ -960,7 +966,10 @@ function buildStandings() {
     () => ShareCardData.fromSeason(cardRows, { round, rounds }), "standings-round-" + round);
 
   appendConstructorStandings(G, body, season);
+  appendRoundInfo(body, round, rounds, midWeekend);
+}
 
+function appendRoundInfo(body, round, rounds, midWeekend) {
   // Next round info
   if (round < rounds) {
     const nextTrack = SeasonCal.track(round);

@@ -310,7 +310,7 @@ missing class, a file that left, or a file that joined.
 - `.lt-open` — `hud` + `touch-controls`. Lighting tuner open: `hud` clears the race chrome; `touch-controls` restates the `#campicker` hide after that panel's `display:flex` (same layer), as for `.pc-uihidden`.
 - `.lt-tab` — `components` + `tuner`
 - `.adv-sec` — `components` + `photo-studio` + `settings-controls` + `tuner`
-- `.adv-help` — `carsetup` + `components` + `overlays` + `race-setup` + `settings-controls` + `tuner`
+- `.adv-help` — `carsetup` + `components` + `overlays` + `photo-studio` + `race-setup` + `settings-controls` + `tuner`
 - `.adv-item` — `settings-controls` + `tuner`
 - `.adv-more-btn` — `components` + `dialogs` + `settings-controls` + `tuner`. `dialogs` holds the one `<summary>` marker rule (#7903 m1).
 - `.cz-sep` — `dialogs` + `race-setup`. `dialogs` holds only the one `<summary>` marker rule (#7903 m1).

@@ -15,6 +15,8 @@ const TrackSpace = (function () {
   // and trackside carried; a built lap throws unless total > 1 (tracks.js).
   function wrapS(track, s) {
     const total = track.total || 1;
+    // Most physics samples are already on this lap. Leave coercion to % for other inputs.
+    if (typeof s === "number" && typeof total === "number" && s >= 0 && s < total) return s;
     let v = s % total;
     if (!(v < 0)) return v;
     v += total; // -1e-14 + total rounds to total (#10718)

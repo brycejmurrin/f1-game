@@ -80,7 +80,14 @@ async function openFieldFold(p) {
 /** Garage shell visibility precedes its deferred tab build; wait for the requested view. */
 export async function openGarageTab(p, tab) {
   await p.click("#mb-garage");
-  await p.waitForSelector('#carsetup:not([hidden]):not([aria-busy="true"])', { timeout: 20000 });
+  await p.waitForSelector('#carsetup:not([hidden]):not([aria-busy="true"])', { timeout: 60000 });
+  // aria-busy covers the tab build, not the arrival fade. Wait for the
+  // Garage panel itself before opening another layer on top of it.
+  await p.waitForFunction(() => {
+    const panel = document.getElementById("cs-inner");
+    return panel?.offsetHeight > 0 && getComputedStyle(panel).opacity === "1" &&
+      document.getElementById("cs-arrival").hidden;
+  }, null, { polling: 100, timeout: 60000 });
   await p.waitForSelector(`#cs-tab-${tab}`, { state: "attached", timeout: 15000 });
   // Catalog routes activate an exact native control, as the existing garage
   // recipes did. Pointer actionability is measured separately by the inspector.
@@ -135,8 +142,20 @@ export function clickCareerOffersGo() {
 // those last, so no menu cell starts from a race and resets by full reload (#11493).
 export const SCREENS = [
   { id: "photostudio", name: "Photo Studio", root: "#photo-studio", open: async (p) => {
-      await p.evaluate(() => document.getElementById("mb-photo").click());
-      await p.waitForSelector("#photo-studio:not([hidden])", { timeout: 15000 }); } },
+      // The controls open before the Garage finishes drawing. A paused
+      // renderer can leave the wireframe placeholder behind them indefinitely.
+      const was = await p.evaluate(() => window.__apex.headless());
+      try {
+        await p.evaluate(() => { window.__apex.headless(false); document.getElementById("mb-photo").click(); });
+        await p.waitForFunction(() => {
+          const state = PhotoStudio.state();
+          return state.open && state.source === "home" && document.getElementById("overlay").dataset.homeReady === "1";
+        }, null, { polling: 250, timeout: 90000 });
+        // Request a fresh composited frame on software WebGL.
+        await p.evaluate(() => window.__apex.awaitPresent(30000));
+      } finally {
+        await p.evaluate((h) => window.__apex.headless(h), was);
+      } } },
   // The circuit subject: PLACE YOUR CAR (◀ circuit position ▶, #6397) shows only with a car on the track.
   { id: "photostudiocircuit", view: "#ps-group-car", name: "Photo Studio — circuit", root: "#photo-studio", open: async (p) => {
       await p.evaluate(() => document.getElementById("mb-photo").click());
@@ -340,7 +359,10 @@ export const SCREENS = [
       // LIVERY one — an easy thing to assume wrong, and it costs a whole cell.
       await p.waitForSelector("#cs-customize", { state: "attached", timeout: 15000 });   // same race as teampicker
       await p.evaluate(() => document.getElementById("cs-customize")?.click());
-      await p.waitForSelector("#customize:not([hidden])", { timeout: 15000 }); } },
+      await p.waitForFunction(() => {
+        const dialog = document.querySelector("#customize[open]:not([hidden])");
+        return dialog?.offsetHeight > 0 && getComputedStyle(dialog).opacity === "1";
+      }, null, { polling: 100, timeout: 60000 }); } },
 
   { id: "advanced", view: "#advanced", name: "Advanced input & handling", root: "#pmsettings", open: async (p) => {
       await p.click("#mb-settings"); await p.waitForSelector("#pmsettings:not([hidden])", { timeout: 15000 });
@@ -637,8 +659,19 @@ export const SCREENS = [
       // one, and it is the arrangement most likely to collide on a short screen.
       await p.evaluate(async () => { await window.__apex.race("monza", null, null, { grid: window.__mmGrid || "tier" }); });
       await p.waitForFunction(() => window.__apex.info().track === "monza", null, { timeout: 40000 });
-      await p.evaluate(() => { document.body.classList.add("manual");
-        window.__apex.go(); window.__apex.jump(0.2, 45); window.__apex.snapCam(); });
+      // Button steering forces automatic gears. Drive the settings rows
+      // so the game exposes the shift buttons as well as moving the docks.
+      await p.evaluate(() => {
+        window.__apex.go(); window.__apex.jump(0.2, 45); window.__apex.snapCam();
+        for (const [id, value] of [["pm-steer-sel", "tilt"], ["pm-gears-sel", "manual"]]) {
+          const sel = document.getElementById(id);
+          sel.value = value;
+          sel.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+      });
+      if (await p.evaluate(() => matchMedia("(pointer: coarse)").matches)) {
+        await p.waitForSelector("#shift-up:not([hidden])", { timeout: 15000 });
+      }
       await p.waitForTimeout(600); } },
 ];
 
