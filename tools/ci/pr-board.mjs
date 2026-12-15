@@ -813,16 +813,22 @@ export function tapLines(t, { now = Date.now() } = {}) {
 }
 
 /** Minutes the orchestrator has to answer a `needs-orchestrator` request: one LIGHT cycle (skill `dispatcher`
- *  other-hosts.md §Cross-host requests and ownership, #8075 row 9). */
+ *  other-hosts.md §Cross-host requests and ownership, #8075 row 9). Kept at 30 on review (#12072 row 2): LIGHT (:04),
+ *  REQUESTS (:19), FULL (:34) and REQUESTS (:49) each run the request scan (routines.md §REQUESTS), so the longest
+ *  wait to the next scan is 15 min, and STALE means at least one scan passed the request by. */
 export const ACK_DEADLINE_MIN = 30;
 const ORCH_COMMENT = /^\s*orchestrator(?:-ack)?:/i;
 const REQUEST_COMMENT = /^\s*(?:request(?:[ -]id)?|nonce)(?:[ \t]*:[ \t]*|[ \t]+)([A-Za-z0-9][\w.-]*)(?=[ \t:\r\n]|$)/i;
 // Examples are not a legacy unmarked ask, even if they're the sole comment.
 const REQUEST_EXAMPLE = /(?:^|[\s>`])(?:request(?:[ -]id)?|nonce)[ \t]*:|(?:^[ \t>]*|`)(?:request(?:[ -]id)?|nonce)[ \t]+[A-Za-z0-9]/im;
 const ACK_COMMENT = /^\s*orchestrator-ack:[ \t]+([A-Za-z0-9][\w.-]*)(?=[ \t:\r\n]|$)/i;
+const ANY_ACK = /^\s*orchestrator-ack:/i;
 
 /** Match ACKs on the same item by exact comment ID or unambiguous request nonce. Old single-request items may
- *  have an unmarked initial request. A bare ACK or unrelated comment cannot settle a marked request. */
+ *  have an unmarked initial request. A bare ACK or unrelated comment cannot settle a marked request. An item whose
+ *  request lives only in the label or the body (no comment but the orchestrator's) is settled by any
+ *  `orchestrator-ack:` comment posted after the item was created: there is no ID or nonce to cite (#12072 row 5,
+ *  #12065 printed `pending` after its 20:49Z ack). */
 export function needsOrchRow(item, comments, now = Date.now()) {
   const list = [...(Array.isArray(comments) ? comments : [])]
     .sort((a, b) => Date.parse(a?.created_at || 0) - Date.parse(b?.created_at || 0) || Number(a.id ?? 0) - Number(b.id ?? 0));
@@ -850,7 +856,9 @@ export function needsOrchRow(item, comments, now = Date.now()) {
     if (request && request.index < index) settled.add(request.index);
   });
   const pending = requests.filter((r) => !settled.has(r.index));
-  const acked = requests.length > 0 && !pending.length;
+  const labelAck = candidates.length ? null
+    : list.find((c) => ANY_ACK.test(String(c.body || "")) && !(Date.parse(c.created_at) < Date.parse(item.created_at || "")));
+  const acked = requests.length > 0 ? !pending.length : Boolean(labelAck);
   const at = pending[0]?.at ?? requests.at(-1)?.at ?? item.created_at ?? null;
   const ageMin = (now - Date.parse(at || "")) / 60000;
   const state = acked ? "acked" : Number.isFinite(ageMin) && ageMin > ACK_DEADLINE_MIN ? "STALE" : "pending";

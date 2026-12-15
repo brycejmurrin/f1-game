@@ -6,7 +6,7 @@ import cp from "node:child_process";
 import { parse as parseYAML } from "yaml";
 import { decide as decideFor, timedOutClean, failingTests, openBulletins, redBody, greenBody, bulletinAuthors, BULLETIN_BOT, WATCHED,
   hasByteProof, PAGES_LIVE_JOB, PAGES_BYTES_STEP, runAlarm, sweepDecide, retryDelayMs, TIP_EVENTS, MISSING_GRACE_MS, SECONDARY_WAIT_MS,
-  WAIT_CAP_MS, BULLETIN_RE } from "../../tools/ci/tip-alarm.mjs";
+  WAIT_CAP_MS, BULLETIN_RE, isCiApp } from "../../tools/ci/tip-alarm.mjs";
 import { TIP_EVENTS as DEPLOY_TIP_EVENTS } from "../../tools/ci/lib/deploy-tip.mjs";
 
 const DEPLOY = "claude/f1-game-project-26h3ng";
@@ -376,4 +376,21 @@ test("#9366: a sweep job that timed out with 0 failed is INCONCLUSIVE, never RED
   const mixed = decide({ run: sweep(), deployBranch: DEPLOY, jobs: [job("sweep circuits", "failure", { timedOutClean: true }), job("sweep hooks", "failure")] });
   assert.equal(mixed.action, "red", mixed.reason);
   assert.equal(decide({ run: sweep(), deployBranch: DEPLOY, jobs: [job("sweep circuits", "failure")] }).action, "red", "an unread log is judged red");
+});
+
+// #12072 row 1: merge-train.mjs posts its base-red bulletin as the apex26-ci app (Board 1780 comment of 2026-12-14
+// 20:06:30Z, run 49378801557); tip-alarm counted only its own bot and the owner, so that red never got a tip-green.
+test("#12072: a tip-red the apex26-ci app posted is open, deduplicates a red and is closed by a later green", () => {
+  const APP = "apex26-ci-7341[bot]";
+  assert.equal(isCiApp(APP), true);
+  for (const login of ["apex26-ci[bot]", "apex26-ci-12[bot]"]) assert.equal(isCiApp(login), true, login);
+  for (const login of ["apex26-ci", "apex26-ci-7341", "xapex26-ci[bot]", "github-actions[bot]", "", null]) assert.equal(isCiApp(login), false, String(login));
+  const base = comment(7, "tip-red: ci.yml run 49378801557 on 50bf00ad — merge-train base run (base-run.yml) for train #12026", undefined, APP);
+  assert.deepEqual(bulletinAuthors(REPO, [base, comment(8, "x", undefined, "someone")]), [BULLETIN_BOT, "o", APP]);
+  assert.deepEqual(bulletinAuthors(REPO), [BULLETIN_BOT, "o"], "no comments: the bot and the owner");
+  assert.equal(decide({ run: run({ id: 49378801558 }), deployBranch: DEPLOY, comments: [base] }).action, "none", "a scheduled red is not duplicated");
+  const green = decide({ run: run({ id: 49400000000, conclusion: "success" }), deployBranch: DEPLOY, comments: [base] });
+  assert.equal(green.action, "green", green.reason);
+  assert.equal(decide({ run: run({ id: 49400000000, conclusion: "success" }), deployBranch: DEPLOY,
+    comments: [comment(9, base.body, undefined, "apex26-ci-7341")] }).action, "none", "a user login named like the app is chatter");
 });
