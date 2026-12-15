@@ -914,7 +914,9 @@ Use `apex_capture_set` to plan and run an ordered set of title, settings, garage
 
 The plan and report contain `recipe.args` for replay and a versioned digest of the ordered recipe. The race `seed` defaults to 1 and is checked against observed scene state. Capture comparison uses the observed seed when available.
 
-Use `apex_job_status` with `detail:"diagnosis"` to see the observed phase, failure, cleanup and available render settings for one job. `apex_evidence {operation:"pack",sources}` gathers existing evidence roles into an ordered manifest with version-pinned original reads. Use `outputLevel:"full"` for the optional inline JPEG contact sheet.
+Use `apex_job_status` with `detail:"diagnosis"` to see the observed phase, failure, cleanup and available render settings for one job. While teardown is pending, `diagnosis.cleanup.complete` is false. Once the host verifies cleanup, it becomes true and `remainingProcesses` is zero. Without either host signal, diagnosis uses the original producer values or null when unknown. The original `out` remains unchanged.
+
+`apex_evidence {operation:"pack",sources}` gathers existing evidence roles into an ordered manifest with version-pinned original reads. Use `outputLevel:"full"` for the optional inline JPEG contact sheet.
 
 For a verified capture-set cell, use its PNG resource link or pass `evidence:{role:"capture",cellId}` to `apex_job_status`. Keep the returned version when paging, packing or comparing the PNG. `apex_evidence {operation:"compare",before,after}` takes two pinned PNG references. It reports pixel differences and capture-setting compatibility and can attach a heatmap at `outputLevel:"full"`.
 

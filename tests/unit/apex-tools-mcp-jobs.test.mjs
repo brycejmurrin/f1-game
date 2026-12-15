@@ -1485,7 +1485,9 @@ test("browser cancellation reports pending teardown and preserves the terminal j
     }
 
     const pending = [false, id, "cancelled", live ? 1 : 0, true, "job_cleanup_unverified"];
+    const readStatus = () => JSON.parse(handlers.apex_job_status({ jobId: id, detail: "diagnosis" }).content[0].text);
     assert.deepEqual(fields(await cancel()), pending);
+    const beforeProof = capture && readStatus().diagnosis.cleanup;
     assert.deepEqual(fields(await cancel()), pending, "repeated cancellation reports the same unresolved cleanup");
     assert.deepEqual(killAttempts, live ? [[live.pid], [live.pid]] : []);
     if (live) return;
@@ -1504,7 +1506,15 @@ test("browser cancellation reports pending teardown and preserves the terminal j
     assert.equal(readLock(lock).held, false, "a verified teardown permits lease release");
     const cleared = await cancel();
     assert.deepEqual(fields(cleared), [true, id, "cancelled", 0, undefined, undefined]);
-    if (capture) assert.equal(cleared.cleanupVerified, true);
+    if (capture) {
+      assert.equal(cleared.cleanupVerified, true);
+      const status = readStatus();
+      assert.equal(status.cleanupVerified, true);
+      assert.deepEqual([beforeProof, status.diagnosis.cleanup], [
+        { pending: true, complete: false, remainingProcesses: null },
+        { pending: false, complete: true, remainingProcesses: 0 },
+      ]);
+    }
   });
 });
 
@@ -2374,6 +2384,13 @@ test("job diagnosis distinguishes requested placement from observed race camera"
   assert.equal(detail.observed.camera, "helmet");
   assert.equal(detail.observed.renderer, "ANGLE (SwiftShader)");
   assert.equal(detail.cleanup.complete, null);
+});
+
+test("job diagnosis reconciles a stale producer result with the current lease", () => {
+  const view = { kind: "capture_shot", state: "failed", argv, cleanupVerified: true,
+    out: { cleanupComplete: false, remainingProcesses: 2 } };
+  assert.deepEqual(describeJobDiagnosis(view, "").cleanup, { pending: false, complete: true, remainingProcesses: 0 });
+  assert.deepEqual(view.out, { cleanupComplete: false, remainingProcesses: 2 });
 });
 
 test("a running job has no inferred failure or verified renderer", () => {
