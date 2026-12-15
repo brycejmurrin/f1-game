@@ -153,6 +153,8 @@ const PhotoFrameEditor = (function () {
     });
     const lift = (e) => pts.delete(e.pointerId);
     stage.addEventListener("pointerup", lift); stage.addEventListener("pointercancel", lift);
+    // Capture can transfer without an up or cancel. Drop only the finger no longer owned by this stage.
+    stage.addEventListener("lostpointercapture", (e) => { if (!stage.hasPointerCapture?.(e.pointerId)) lift(e); });
     stage.addEventListener("wheel", (e) => { e.preventDefault(); const [cw, ch] = dims(); apply(wheel(s.frame(), e, e.clientX, e.clientY, cw, ch, aspect())); }, { passive: false });
     // iOS Safari's own page pinch; touch-action: none covers the rest.
     stage.addEventListener("gesturestart", (e) => e.preventDefault());

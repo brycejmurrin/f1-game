@@ -6,7 +6,9 @@
 //   owner: landing <host>:<session> until <ISO UTC>   the owner added `land` and ended (steward §Land 4): GitHub lands
 //                                              it; `lapsed` once the until-time passes (#8075 row 1). An older
 //                                              `owner: landing …` with no until-time still reads `landing`.
-//   owner: released <host>:<session>          the owner handed it back with a `releases PR #<n>` comment
+//   owner: released <host>:<session>          the owner handed it back with a `releases PR #<n>` comment; both in one
+//                                              call: `gh-body.mjs --release --pr <n>` (#11992: a parked cloud lease
+//                                              ahead reads `live` to ownerLiveness, so a park with code left releases)
 //   owner: none                                 nobody holds it
 // A PR body written before the two new words still reads right: a `releases PR #<n>` comment newer than every
 // `adopts PR #<n>` comment is `released`; else a PR carrying `land` is `landing` (11-26 fixture, #7050), `lapsed`
@@ -105,24 +107,38 @@ export function adoptedUnleased(body, comments, number) {
 
 /** Minutes a head commit or an owner comment keeps a non-Claude owner live (#10861). */
 export const OWNER_RECENT_MIN = 30;
+/** Minutes of quiet (no head commit, no owner comment) after which a non-`cloud:` owner reads `gone` even while its
+ *  lease `until` is ahead (#11975): Codex, Cursor and Grok threads write 3-4 h leases and often end without shipping,
+ *  and no `get_session` can ask them. */
+export const OWNER_LEASE_QUIET_MIN = 60;
 
-/** The one owner-liveness test for every host (#10861; steward lease.md §When to adopt, skill fleet references/shepherd.md).
- *  Input: the Hand-off `owner`/`until` (handoffLease), the head commit's ISO time `headAt`, the PR's comments and, for
- *  a `cloud:` owner, its `get_session` status when the caller read it. → { host, verdict, why }: `live` when the lease
- *  `until` is ahead, or the head commit or an owner comment (one naming its id) is under OWNER_RECENT_MIN old, or a
- *  `cloud:` owner's session reads `working`; `session` for a `cloud:` owner that failed the rest and whose session was
- *  not read (read `get_session`, then ask again); else `gone`. `released`, `landing` and no owner read `gone`. Pure. */
+/** The one owner-liveness test for every host (#10861, #11975; steward lease.md §When to adopt, skill fleet
+ *  references/shepherd.md). Input: the Hand-off `owner`/`until` (handoffLease), the head commit's ISO time `headAt`,
+ *  the PR's comments and, for a `cloud:` owner, its `get_session` status when the caller read it. → { host, verdict,
+ *  why }. A lease `until` that is ahead keeps a `cloud:` owner `live`; a non-`cloud:` owner (codex, cursor, grok) it
+ *  keeps `live` only while the head commit or an owner comment (one naming its id) is under OWNER_LEASE_QUIET_MIN old,
+ *  else `gone` ("lease until <t> but quiet <N> min (non-cloud)"). With no lease ahead: `live` when the head commit or
+ *  an owner comment is under OWNER_RECENT_MIN old, or a `cloud:` owner's session reads `working`; `session` for a
+ *  `cloud:` owner that failed the rest and whose session was not read (read `get_session`, then ask again); else
+ *  `gone`. `released`, `landing` and no owner read `gone`. Pure. */
 export function ownerLiveness({ owner, until = null, headAt = null, comments = [], sessionStatus = undefined }, now = Date.now()) {
   const word = leaseWord(owner);
   const key = leaseOwnerKey(owner);
   if (!key || key === "-" || /^none$/i.test(key)) return { host: null, verdict: "gone", why: "no owner" };
   const host = key.includes(":") ? key.slice(0, key.indexOf(":")).toLowerCase() : null;
   if (word) return { host, verdict: "gone", why: `owner ${word}` };
-  if (until && now < Date.parse(until)) return { host, verdict: "live", why: `lease until ${until}` };
-  const fresh = (iso) => iso && now - Date.parse(iso) < OWNER_RECENT_MIN * 60e3;
-  if (fresh(headAt)) return { host, verdict: "live", why: `head commit ${headAt}` };
   const id = key.slice(key.indexOf(":") + 1);
   const c = byTime(comments).reverse().find((x) => id && String(x?.body || "").includes(id));
+  if (until && now < Date.parse(until)) {
+    if (host === "cloud") return { host, verdict: "live", why: `lease until ${until}` };
+    // #11975: a non-cloud lease holds only while its owner shows activity; the newest of head and owner comment counts.
+    const last = Math.max(...[headAt, c?.created_at].map((t) => (t ? Date.parse(t) : NaN)).filter(Number.isFinite), -Infinity);
+    // No head time and no owner comment: nothing to measure quiet by, so the lease stands (a caller passes headAt).
+    if (last === -Infinity || now - last < OWNER_LEASE_QUIET_MIN * 60e3) return { host, verdict: "live", why: `lease until ${until}` };
+    return { host, verdict: "gone", why: `lease until ${until} but quiet ${Math.floor((now - last) / 60e3)} min (non-cloud)` };
+  }
+  const fresh = (iso) => iso && now - Date.parse(iso) < OWNER_RECENT_MIN * 60e3;
+  if (fresh(headAt)) return { host, verdict: "live", why: `head commit ${headAt}` };
   if (c && fresh(c.created_at)) return { host, verdict: "live", why: `owner comment ${c.created_at}` };
   if (host === "cloud") {
     if (sessionStatus === undefined) return { host, verdict: "session", why: `get_session ${id}` };

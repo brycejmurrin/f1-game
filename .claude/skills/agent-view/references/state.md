@@ -32,7 +32,9 @@ Use `createGame({track:"suzuka",search:"?seed=1"})`, then
 then `a.world({detail:"brief"})` → `a.act(input,1/60,6)` → `a.terminal()`. `createGame` already calls `race()`.
 Close `g` in `finally` and catch outer rejections with a nonzero exit code;
 use the lifecycle template in [track-geometry.md](track-geometry.md). The whole loop with the starter policy is one command:
-`node tools/shot/policy-run.mjs <track> [--seed 1] [--cap 33] [--laps 1] [--json]`. Do not
+`node tools/shot/policy-run.mjs <track> [--seed 1] [--cap 33] [--laps 1] [--seconds N] [--json]`; its JSON carries
+`best`, `lapsDone` and `sectors` (= `sectorState()`). `--seconds` caps SIM time; unset with `--laps` > 0 it fits
+(laps + ¼) laps at 15 m/s (Monza: 482 s cap for a ~193 s cap-33 lap; a flat 180 s once cut that lap short). Do not
 force process exit as a substitute for releasing VM resources.
 Gotchas: **`sectorState().last`/`lapHistory().best` fill only once `lap>=1`** (the sector gate in `js/game.js`, `lapRec.sectorValid`), so
 `reset(0.0…)` (lap 0) records no splits — reset at ~0.97, cross the line, then drive S1→S3.
@@ -64,8 +66,8 @@ Increasing detail on the player:
 | `cars()` | one telemetry row per car, sorted by progress |
 | `fieldState()` | one row per car `{pos,id,name,code,team,isPlayer,lap,frac,speed,gap,finished}` — **`gap` = metres behind leader** |
 | `timing()` | `{raceT,lapTime,best,lastLap,lap,pos,total,gapAhead,gapBehind,energy,gear,sector,sectorElapsed}` — interval gaps use `gapAhead` / `gapBehind` |
-| `sectorState()` | `{idx, elapsed, bests:[3], last:[3]}` (S1/S2/S3) |
-| `lapHistory()` | `{mode, laps:[], best, lastLap}` — **in race mode `laps` is empty** (only `best` + `lastLap`); multi-lap history is Time Trial |
+| `sectorState()` | `{idx, elapsed, bests:[3], last:[3], fieldBest:[3]}` (S1/S2/S3; `fieldBest` = the purple-sector reference) |
+| `lapHistory()` | `{mode, laps:[], best, lastLap}` — race mode lists `{lap,time,valid}` (`valid:false` = a deleted lap; the first row is the partial run-in from `reset(0.97…)`); Time Trial rows are `{lap,time}` |
 
 ### Scene / lighting
 

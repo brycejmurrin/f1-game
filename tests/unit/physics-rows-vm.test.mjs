@@ -727,3 +727,21 @@ test("a lapper in the pit lane never blue-flags a car on the road (#10914 G202)"
     assert.equal(AiDrive.lapperBehind(c, [lapper({ pitState }), c], L, 80, false).o, null, `a lapper with pitState ${pitState} is not on the road`);
   }
 });
+
+test("AI indexed brake windows bypass the pooled sample reset", async () => {
+  await startRace();
+  const ai = g.sandbox.AiDrive;
+  const { beginLook, lookWindow } = ai;
+  let resets = 0, windows = 0;
+  try {
+    ai.beginLook = () => { resets++; return beginLook(); };
+    ai.lookWindow = (...args) => { windows++; return lookWindow(...args); };
+    g.apex.jump(0, 50, 0);
+    g.apex.step(1 / 60, 1);
+  } finally {
+    ai.beginLook = beginLook;
+    ai.lookWindow = lookWindow;
+  }
+  assert.ok(windows > 0, "the Monza grid uses indexed brake windows");
+  assert.equal(resets, 0, "only dense tracks need the pooled list");
+});

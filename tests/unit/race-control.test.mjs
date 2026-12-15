@@ -1170,6 +1170,18 @@ test("#10304 L2: a DSQ'd sole flag-taker does not make the 90 % cut a lap lenien
   assert.equal(dsq.classified, false);
 });
 
+test("classify(): a lapped finisher cannot lower the running winner's 90 % cutoff after a DSQ", () => {
+  const RC = load(null);
+  const dsq = { lap: 11, finished: true, dsq: "one dry compound" };
+  const winner = { lap: 10 }; // SKIP TO RESULTS before this car reaches its flag
+  const boundary = { lap: 10, finished: true }; // nine completed
+  const short = { lap: 9, finished: true };     // eight completed
+  const order = RC.classify([dsq, winner, boundary, short], [boundary, short], [winner], []);
+  assert.equal(order[0], winner);
+  assert.equal(boundary.classified, true);
+  assert.equal(short.classified, false, "eight of the winner’s ten laps must not score");
+});
+
 test("classify(): zero-distance short run keeps the shortened scale at 0 of scheduled laps", () => {
   const RC = load(null);
   const a = { id: "A", lap: 0, prog: 0 };

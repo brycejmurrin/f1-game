@@ -39,7 +39,10 @@ const CLASSICS = {
 // with the def they are compared to, so a pass only proves the build pipeline
 // (Catmull-Rom, startFrac, reverse) did not distort the ring it was handed.
 // The accuracy evidence for them is the stitched-vs-researched length delta
-// recorded in each def's header.
+// recorded in each def's header. A NEW OSM circuit adds its id here AND its
+// feature to tests/data/f1-circuit-reference.geojson, written by
+// `node tools/track/stitch-osm-ring.mjs <id> --out tests/data/f1-circuit-reference.geojson`
+// (nothing else writes one there; refresh-f1-circuit-reference.mjs is bacinger-only).
 const OSM = {
   fuji: "fuji", okayama: "okayama", korea: "korea", jerez: "jerez",
   donington: "donington", anderstorp: "anderstorp", brands_hatch: "brands_hatch",

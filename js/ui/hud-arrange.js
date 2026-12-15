@@ -162,7 +162,7 @@ const HudArrange = (() => {
     let revealed = [];     // [{ el, hidden, text:[{el, text}] }] pieces we unhid with sample content
     let move, bar = null, nameEl = null, hintEl = null, scope, picker = null, visibilityRow = null, notch, switchButton;
     let focusGeneration = 0;
-    let expanded = false, coarse = false, metricPicker, metric = "s";
+    let expanded = false, coarse = false, metricPicker, metric = "s", valueField, stepPick;
     const metricUnits = {width: "vw", minHeight: "vh", textSize: "%"};
     /* The metric a non-card panel reads is always Scale; the card choice itself survives a non-card round trip. */
     const activeMetric = () => HudLayout.cardSizing?.(selected) ? metric : "s";
@@ -492,12 +492,24 @@ const HudArrange = (() => {
       measure.appendChild(smaller);
       measure.appendChild(nameEl);
       measure.appendChild(larger);
+      valueField = ArrangeNumber.field({ label: "Selected element size", units: ["%", "px"], placeholder: "",
+        get: unit => selected ? metricValue(selected, activeMetric(), unit) : null, set: writeMetric });
+      valueField.input.id = "hud-arrange-value"; valueField.unitEl.id = "hud-arrange-value-unit";
+      valueField.input.style.cssText = ctl + "width:84px;padding:0 6px;font-size:16px;";
+      valueField.unitEl.style.cssText = selectCss + "width:60px;";
+      stepPick = document.createElement("select");
+      stepPick.id = "hud-arrange-size-step";
+      stepPick.setAttribute("aria-label", "Size step");
+      stepPick.setAttribute("data-arrows", "own");
+      stepPick.style.cssText = selectCss + "width:112px;";
+      for (const [value, label] of ArrangeNumber.STEPS) appendOption(stepPick, value, label);
+      for (const control of [valueField.input, valueField.unitEl, stepPick]) measure.appendChild(control);
       const recover = mk("Bring into view", "Bring into view: move the selected element on screen without changing its size", bringIntoView, "hud-arrange-recover");
       recover.setAttribute("aria-describedby", "hud-arrange-hint");
       sections.fit.panel.appendChild(recover);
       const reset = mk("Reset panel", "Reset panel to the shipped layout", () => { if (selected && !locked(selected)) { flush(); remember(); HudLayout.resetEl(selected, context.set, context.profile, true); dropIfUnchanged(); after(); } }, "hud-arrange-reset");
       measure.appendChild(reset);
-      geometryButtons.push(smaller, larger, recover, reset);
+      geometryButtons.push(smaller, larger, recover, reset, valueField.input);
       resetHud = mk("Reset HUD", "Reset HUD: restore this HUD profile and camera group", () => {
         flush();
         remember();
@@ -776,6 +788,8 @@ const HudArrange = (() => {
       else if (cur) reading = m === "textSize" ? "100%" : "Auto";
       nameEl.textContent = reading;
       nameEl.hidden = !cur;
+      valueField.input.hidden = valueField.unitEl.hidden = !cur;
+      valueField.paint();
       undo.disabled = !history.length;
       undo.setAttribute("aria-label", history.length ? "Undo edit in " + sideLabel(history.at(-1).side) : "Undo last HUD edit");
       const vis = selected && visibility(selected);
@@ -1011,8 +1025,43 @@ const HudArrange = (() => {
       dropIfUnchanged();
       after("X " + next.x.toFixed(1) + "% · Y " + next.y.toFixed(1) + "%");
     }
+    // The typed size: % is the readout's own number (factory-relative scale, a share of the screen, or type size),
+    // px the painted extent (scale and width read the width, min height the height, text size the font).
+    function metricPx(id, m) {
+      const el = elOf(id);
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      const px = m === "textSize" ? parseFloat(getComputedStyle(el).fontSize) : m === "minHeight" ? r.height : r.width;
+      return px > 0 ? px : null;
+    }
+    function metricPct(id, m) {
+      const cur = current(id), el = elOf(id);
+      if (m === "s") return HudLayout.relativeSize(cur.s, id, context.set, context.profile);
+      if (cur[m] != null || m === "textSize") return cur[m] ?? 100;
+      if (!el) return null;
+      const horizontal = m === "width";
+      return (horizontal ? el.offsetWidth : el.offsetHeight) * (el.currentCSSZoom || 1) * 100 / layoutWH()[horizontal ? 0 : 1];
+    }
+    const metricValue = (id, m, unit) => unit === "px" ? metricPx(id, m) : metricPct(id, m);
+    function writeMetric(value, unit) {
+      if (!selected || locked(selected)) return;
+      const m = activeMetric(), pct = metricPct(selected, m), px = unit === "px" ? metricPx(selected, m) : 1;
+      if (!(pct > 0) || !(px > 0) || !(value > 0)) return;
+      flush();
+      remember();
+      const orig = dragOrig(selected), share = unit === "px" ? pct * value / px : value;
+      const next = m === "s" ? Math.max(Math.min(orig.s, MIN_SIZE), orig.s * share / pct) : Math.round(share * 100) / 100;
+      HudLayout.set(selected, { ...orig, [m]: next }, context.set, context.profile, true);
+      dropIfUnchanged();
+      after();
+    }
     function size(dir) {
       if (!selected || locked(selected)) return;
+      if (stepPick?.value) {   // a chosen step, in the field's unit; Auto keeps the shipped steps below
+        const unit = valueField.unit(), from = metricValue(selected, activeMetric(), unit);
+        if (Number.isFinite(from)) writeMetric(from + dir * Number(stepPick.value), unit);
+        return;
+      }
       flush();
       const el = elOf(selected), metric = activeMetric();
       if (!el && metric !== "s" && metric !== "textSize" && current(selected)[metric] == null) return;   // nothing to measure (#11316)

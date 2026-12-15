@@ -29,6 +29,12 @@
   pointer-events: auto;      /* swallow the click that skips the flyby */
   background: radial-gradient(ellipse at 50% 45%, transparent 38%, var(--scrim-heavy) 100%);
 }
+/* With no world to show, cover the menu behind the fallback card. Keep the
+   flyby transparent so the track stays visible during a real camera pass. */
+#loading[data-phase="card"] {
+  background-color: var(--bg);
+  background-image: radial-gradient(ellipse at 50% 0%, color-mix(in oklab, var(--red) 18%, transparent), transparent 76%);
+}
 /* The card is laid out from the first frame and only its OPACITY animates.
    Building it at reveal time would run layout during the phase whose entire
    job is to be the still thing the synchronous track build stalls behind. */
@@ -353,6 +359,16 @@ body[data-width="narrow"] #ld-text[data-map-label]::after {
   min-block-size: calc(2lh + 0.75 * var(--gap) + 1px);
   box-sizing: border-box;
 }
+/* A single column of facts fits beside the map in portrait. Let long values
+   drop to a second line rather than squeezing the label. */
+@media (orientation: portrait) {
+  body[data-width="narrow"] #ld-meta > div {
+    display: flex; flex-wrap: wrap; align-items: baseline;
+    justify-content: space-between; column-gap: calc(var(--gap) * .5);
+  }
+  body[data-width="narrow"] #ld-meta dd { margin: 0; min-width: 0; }
+}
+:root[data-motion="reduce"] #ld-card { transition: none; transform: none; }
 @media (prefers-reduced-motion: reduce) {
   #ld-card { transition: none; transform: none; }
 }

@@ -10,7 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { ROOT } from "../helpers/root.mjs";
 import { nodeRun } from "../helpers/node-run.mjs";
-import { parseFlags, matchLabel, expandRecipe, COMMANDS, HELP, RECIPE_NAME } from "../../.claude/skills/run-f1-game/driver-lib.mjs";
+import { parseFlags, matchLabel, pickControl, expandRecipe, COMMANDS, HELP, RECIPE_NAME } from "../../.claude/skills/run-f1-game/driver-lib.mjs";
 
 const SKILL = path.join(ROOT, ".claude/skills/run-f1-game");
 const DRIVER = path.join(SKILL, "driver.mjs");
@@ -50,11 +50,30 @@ test("matchLabel: exact beats prefix, case-insensitive, -1 on a miss or blank", 
   assert.equal(matchLabel(labels, "  "), -1);
 });
 
+test("pickControl: exact beats prefix, on-screen beats a tile scrolled off the strip, -1 on a miss", () => {
+  // The circuit picker's shape: aria-label tiles in a horizontal strip, most of them scrolled out of view.
+  const strip = [{ label: "Race — One Grand Prix", inView: true }, { label: "SPAIN", inView: true },
+    { label: "MONZA", inView: true }, { label: "SPA", inView: false }, { label: "SUZUKA", inView: false }];
+  assert.equal(pickControl(strip, "spa"), 3);
+  assert.equal(pickControl(strip, "suz"), 4);
+  assert.equal(pickControl(strip, "sp"), 1);
+  assert.equal(pickControl(strip, "monza"), 2);
+  assert.equal(pickControl([{ label: "MONZA", inView: false }, { label: "MONZA", inView: true }], "monza"), 1);
+  assert.equal(pickControl(strip, "yas"), -1);
+  assert.equal(pickControl(strip, ""), -1);
+});
+
 test("expandRecipe: args, defaults, comments; a missing arg is an error, not a literal $1", () => {
   const text = "# comment\n\npress ${1:-MONZA}\nrace $2 day\n";
   assert.deepEqual(expandRecipe(text, ["SPA", "spa"]), ["press SPA", "race spa day"]);
   assert.throws(() => expandRecipe(text, []), /needs argument \$2/);
   assert.deepEqual(expandRecipe("press ${1:-MONZA}", []), ["press MONZA"]);
+});
+
+test("expandRecipe: the highest $N a recipe uses takes the rest of the line (multi-word tile labels)", () => {
+  assert.deepEqual(expandRecipe("press ${1:-MONZA}\n", ["ABU", "DHABI"]), ["press ABU DHABI"]);
+  assert.deepEqual(expandRecipe("race $1 $2\n", ["spa", "day", "dry"]), ["race spa day dry"]);
+  assert.deepEqual(expandRecipe("press LAPS\n", ["extra"]), ["press LAPS"]);
 });
 
 test("every command the driver handles is in the help, and the reverse", () => {
@@ -87,4 +106,30 @@ test("--help, a bad flag and a subagent all answer before any browser loads", ()
   const sub = run([], { APEX_SUBAGENT: "1" });
   assert.equal(sub.status, 2);
   assert.equal(sub.stdout.trim(), "ERR a subagent never starts a browser (AGENTS.md rule 10)");
+});
+
+import { runInNewContext } from "node:vm";
+import { viewportShot } from "../../.claude/skills/run-f1-game/driver-shot.mjs";
+
+test("viewport readback restores render mode after success or timeout and keeps device pixels for files", async () => {
+  for (const initial of [false, true, null]) {
+    let mode = initial;
+    const window = initial === null ? {} : { __apex: { headless(value = mode) { mode = value; return mode; } } };
+    const page = {
+      evaluate: (fn, value) => runInNewContext(`(${fn})(value)`, { window, value }),
+      screenshot: async ({ scale, path, timeout }) => {
+        assert.equal(mode, initial === null ? null : true);
+        assert.equal(timeout, 60000);
+        if (path) {
+          assert.equal(scale, "device");
+          throw new Error("capture timeout");
+        }
+        return scale;
+      },
+    };
+    assert.equal(await viewportShot(page), "css");
+    assert.equal(mode, initial);
+    await assert.rejects(viewportShot(page, "grid.png"), /capture timeout/);
+    assert.equal(mode, initial);
+  }
 });

@@ -171,3 +171,21 @@ test("no-speech inert stop/halt and singleton visibility/pause/pagehide cancel o
   }
   assert.equal(observers.length, 1, "one observer shared across services and preparations");
 });
+
+test("a replacement solo field clears the previous race's facts and active battle cue", async () => {
+  const { radio, G, A } = radioHost();
+  radio.setBattleEarcon(true);
+  await new Promise(resolve => setImmediate(resolve));
+  radio.request();
+  assert.equal(A.played.length, 1);
+  G.state = "countdown";
+  radio.update(0.1);
+  assert.equal(radio.debug().facts.n, 2, "a restart on the same grid keeps its facts");
+  G.cars = [G.player];
+  G.timeTrial = true;
+  G.state = "race";
+  radio.update(0.1);
+  assert.equal(radio.debug().facts, null);
+  assert.equal(A.stops.length, 1);
+  assert.equal(radio.request(), "");
+});

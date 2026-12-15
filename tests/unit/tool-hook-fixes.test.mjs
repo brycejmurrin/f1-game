@@ -139,6 +139,64 @@ test("post-edit.sh: a js/ file that does not parse is named; a new test file wit
   } finally { r.rm(); }
 });
 
+test("post-edit.sh: assertPins delta vs HEAD (+N named, 0 silent)", () => {
+  const r = hookRepo("post-edit-pins-");
+  const UNIT = ["tests/unit", "pin-delta.test.mjs"].join("/");
+  const hook = (rel) => {
+    const out = spawnSync("bash", [path.join(ROOT, ".claude/hooks/post-edit.sh")], { encoding: "utf8",
+      input: JSON.stringify({ tool_name: "Edit", hook_event_name: "PostToolUse", tool_input: { file_path: path.join(r.dir, rel) } }) });
+    assert.equal(out.status, 0, out.stderr);
+    return out.stdout.trim() ? JSON.parse(out.stdout).hookSpecificOutput.additionalContext : "";
+  };
+  const git = (...args) => {
+    const x = spawnSync("git", args, { cwd: r.dir, encoding: "utf8" });
+    assert.equal(x.status, 0, x.stdout + x.stderr);
+    return x;
+  };
+  try {
+  r.put(UNIT, "// pin-delta — fixture for post-edit assertPins advice.\nimport test from \"node:test\";\n");
+  git("-c", "user.email=t@t", "-c", "user.name=t", "add", UNIT);
+  git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "base");
+  const pinStmt = (ch) => `${["assert", "match"].join(".")}(${JSON.stringify(ch)}, /${ch}/);`;
+  r.put(UNIT, `// pin-delta — fixture for post-edit assertPins advice.\nimport test from "node:test";\nimport assert from "node:assert/strict";\ntest("x", () => { ${pinStmt("a")} ${pinStmt("b")} ${pinStmt("c")} });\n`);
+  const ctx = hook(UNIT);
+  assert.equal(
+    ctx.split("\n")[0],
+    "[post-edit] assertPins: +3 in this file vs HEAD; prefer behaviour asserts, or book it with node tools/check/ratchets.mjs --update --fragment and push the CEILING-HISTORY.md entry",
+  );
+  r.put(UNIT, "// pin-delta — fixture for post-edit assertPins advice.\nimport test from \"node:test\";\n// behaviour-only edit, no new pins\n");
+  assert.equal(hook(UNIT), "", "zero or negative delta prints nothing");
+  } finally { r.rm(); }
+});
+
+test("post-edit.sh: a new unregistered unit test names append-to-existing advice", () => {
+  // Keep the deliberately unregistered file out of the parallel coverage audit.
+  const r = hookRepo("post-edit-unregistered-");
+  const rel = ["tests", "unit", ".hook-ephemeral-7824.test.mjs"].join("/");
+  const abs = path.join(r.dir, rel);
+  try {
+    r.put(rel, "// ephemeral hook fixture — coverage advice only.\nimport test from \"node:test\";\n");
+    // The audit CLI resolves its root from its own path. Copy the entry point and
+    // share its dependencies so it scans only the fixture with real group rules.
+    const audit = "tools/ci/test-coverage-audit.mjs";
+    r.put(audit, fs.readFileSync(path.join(ROOT, audit), "utf8"));
+    r.put("package.json", fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
+    fs.mkdirSync(path.join(r.dir, "tests", "specs"));
+    for (const dep of ["tools/ci/tooling-fast.mjs", "tools/gen/gen-test-groups.mjs"]) {
+      fs.mkdirSync(path.dirname(path.join(r.dir, dep)), { recursive: true });
+      fs.symlinkSync(path.join(ROOT, dep), path.join(r.dir, dep));
+    }
+    const out = spawnSync("bash", [path.join(ROOT, ".claude/hooks/post-edit.sh")], { encoding: "utf8",
+      input: JSON.stringify({ tool_name: "Edit", hook_event_name: "PostToolUse", tool_input: { file_path: abs } }) });
+    assert.equal(out.status, 0, out.stderr);
+    const ctx = JSON.parse(out.stdout).hookSpecificOutput.additionalContext;
+    assert.equal(
+      ctx.split("\n").some((line) => line.includes("append these cases to an existing registered test file instead")),
+      true,
+    );
+  } finally { r.rm(); }
+});
+
 test("session-start.sh dry mode: names the bounded install and an open hatch, and changes nothing", () => {
   const r = hookRepo("session-start-");
   try {

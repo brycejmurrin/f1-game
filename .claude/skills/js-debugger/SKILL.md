@@ -1,6 +1,6 @@
 ---
 name: js-debugger
-description: "Use when debugging JavaScript via js-debugger: set a breakpoint, step through code, locals and call stack, pause on exceptions, heap/CPU/hitch profiling. Not poking the live page → mcp-probe."
+description: "Use when debugging JS: breakpoints, step, locals/stack, exception pauses, Node unit tests, attached CPU/heap. Not live page → mcp-probe; frame-time → playwright-probe; leaks → runtime-hunt."
 ---
 
 # Source debugging with the separate debugger MCP
@@ -28,7 +28,7 @@ inspection belong to `mcp-probe`.
   (cpu / heap / hitch; references/tools.md) instead of opening chrome-devtools.
 
 Daemon, bootstrap, tool-schema listing and the Chrome launch line (`debug-chrome.mjs start --headless-game`):
-[references/setup.md](references/setup.md). Prefer attached `debugger_*` tools when the session lists them.
+[references/setup.md](references/setup.md).
 
 ## Without pausing, long runs, workers
 
@@ -39,7 +39,9 @@ Logpoints, exception logs, listener/instance counts, `debugger_run` side effects
 ## One call first
 
 - A Node test or tool question → `debugger_node_test` (no attach, files in parallel, probes return
-  counts, values and locals). Interactive Node: [references/tools.md](references/tools.md).
+  hit counts, values and locals). One probe per line: a second on the same line fails with "already exists",
+  so merge expressions (`({v, vC})`) or put a conditioned twin on the next line. `hits` is a lower bound unless
+  `hitsExact`; captureLocals and the interactive route: [references/tools.md](references/tools.md) §Node tests.
   Which vm filenames bind, breakpoint cost and the hang-on-exit trap: `docs/TESTING.md` §Debug a Node test.
 - "Stop here and show me the locals" → `debugger_break {breakpoints, trigger}`: stack, cause and
   locals in one reply, paused with a token (or `resume:true`).
@@ -78,3 +80,6 @@ No physical-device, GPU-performance or long-session claim follows from these.
 
 Native debugger transport/lifecycle check: `bash tools/mcp/js-debugger-mcp.sh smoke`
 (parent-only, serialized; it launches its own fixture browser).
+
+Editing this skill or its tools: `node --test tests/unit/js-debugger-*.test.mjs` (tools), then the local floor
+(AGENTS.md rule 3).

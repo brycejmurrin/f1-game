@@ -1,0 +1,14 @@
+---
+name: f1-renderer-debug
+description: "Use when Apex 26 WebGPU, WebGL or shaders fail."
+---
+
+# Renderer debug
+
+Read `.claude/skills/renderer-debug/SKILL.md` and [host rules](../f1-dev-tools/references/host.md). Verify `apex_status`, revision and `apex_job_start` before hosted work. Use one browser owner.
+
+Capture requested backend, actual renderer, adapter, viewport, first console error and visible canvas. Check the applicable render rules before changes.
+
+1. Inspect renderer_probe support and preview {"kind":"renderer_probe","track":"monza","backend":"three","cam":"park","dryRun":true}. Use the supported schema for the target backend. Poll the started job and inspect state.json.
+2. Separate boot failure, silent fallback and a bad rendered frame. Compare the same camera and scene with a known working backend. For WGSL validation use node tools/gfx/wgx-validate.mjs --static in the checkout.
+3. Report the first failing shader or pass and matching images. SwiftShader evidence establishes compatibility only. Leave device-specific Metal and VR claims open without device evidence.

@@ -153,6 +153,25 @@ test("the speed map walks the car trace once and keeps the reference colours", (
   assert.ok(dateReads < 4 * (car.length + N), `car dates read ${dateReads} times`);
 });
 
+test("braking duel processes repeated grid hits once per feed sample", () => {
+  let reads = 0;
+  const car = [36, 18, 18, 36, 36].map((speed, t) => ({
+    t, speed, brake: t === 1 || t === 2 ? 50 : 0,
+    get throttle() { reads++; return t === 1 || t === 2 ? 20 : 100; }
+  }));
+  const duel = M.brakingDuel({ car }, { car }, 0, 30);
+  const lane = {
+    brake: { distance: 2.578125, t: 0.515625 },
+    minSpeed: { distance: 2.578125, t: 0.515625, value: 18 },
+    throttle: { distance: 15, t: 2.5 }, start: 0, end: 4
+  };
+  assert.deepEqual(structuredClone(duel), {
+    available: true, lanes: [lane, lane], deltaBefore: 0, deltaAfter: 0, change: 0
+  });
+  // Per lane: interval validation, grid validation and two throttle thresholds.
+  assert.ok(reads <= 2 * car.length * 4, `throttle read ${reads} times`);
+});
+
 test("braking duel aligns distance and refuses clamped or missing feed intervals", () => {
   const model = vm.runInContext("DataTelemetryModel", ctx);
   function lane(speed) {
@@ -718,6 +737,23 @@ for (const sampleCount of [8, 9, 801]) test(`telemetry clipping, lane colors and
 
   const popup = dom.document.querySelector(".dh-tpopup");
   assert.ok(popup && popup.open);
+  if (sampleCount === 801) {
+    const duel = popup.querySelector(".dh-transport").querySelector("details");
+    const [start, end] = duel.querySelectorAll("input");
+    const result = duel.querySelector('[role="status"]');
+    const original = result.firstChild.textContent;
+    assert.ok(result.querySelector("button"), "the initial zone has seek targets");
+    for (const input of [start, end]) {
+      const saved = input.value;
+      input.value = "";
+      dom.dispatch(input, { type: "change" });
+      assert.equal(result.firstChild.textContent, "Choose two lanes and a valid distance interval.");
+      assert.equal(result.querySelector("button"), null, "an incomplete interval cannot have seek targets");
+      input.value = saved;
+      dom.dispatch(input, { type: "change" });
+      assert.equal(result.firstChild.textContent, original, "restoring the 0–300 m zone restores the delta");
+    }
+  }
   const chart = popup.querySelector(".dh-canvas");
   assert.equal(chart.width, 990, "DPR and CSS zoom are capped at a ratio of three");
   const summary = popup.querySelector("#dh-telem-summary");

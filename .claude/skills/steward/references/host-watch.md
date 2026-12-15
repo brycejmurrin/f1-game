@@ -3,6 +3,18 @@
 A `workflow_dispatch` run you wait on does NOT wake a PR subscription: arm one `send_later` of ≤ 50 minutes per run.
 Before ending a turn waiting on a dependency, record its merge wake in your Hand-off (below).
 
+## Claude cloud
+
+The SKILL.md verbs, as Claude Code tools:
+
+- **Watch the PR** = `subscribe_pr_activity` on it after each push; its comments, reviews and CI wake you. **Stop
+  watching** = `unsubscribe_pr_activity`, before `ship-pr --apply --unsubscribed` (steward §Land 2) and on any wake
+  after `land` (§Land 4).
+- **The timed backstop** = one `send_later` of ≤ 50 min per push or awaited dispatch run, re-armed only after a state
+  change; `delete_trigger` it at `land`.
+- **Report to the orchestrator** = `send_message` to the id `node tools/ci/brief.mjs send orchestrator "<msg>"`
+  prints ([`vendors.md`](vendors.md) §Claude cloud session).
+
 ## Dependency merge wakes
 
 Keep the subscription on the PR you own. Record the dependency PR and its wake route in your Hand-off.

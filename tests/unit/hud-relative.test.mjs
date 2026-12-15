@@ -660,6 +660,39 @@ test("a home that starts inside the steer arrows goes to the allocator, not past
   assert.equal(run(false).left, "291.0px");
 });
 
+test("refitting the default Relative keeps it clear of manual UP and respects edited positions", () => {
+  const mk = () => ({ hidden: true, attrs: {}, children: [], textContent: "",
+    style: { setProperty(k, v) { this[k] = v; }, removeProperty(k) { delete this[k]; } },
+    setAttribute(k, v) { this.attrs[k] = String(v); }, removeAttribute(k) { delete this.attrs[k]; },
+    hasAttribute(k) { return k in this.attrs; }, appendChild(c) { this.children.push(c); return c; } });
+  const root = mk(), body = mk();
+  body.classList = { contains: () => false };
+  root.setAttribute("data-hl-user", "");
+  root.setAttribute("data-hl-seed", "");
+  const doc = { body, getElementById: id => id === "hud-rel" ? root : null, createElement: mk };
+  // At 852x393 the factory card at y=188 crosses UP (136..239). Only the
+  // shared layout allocator knows where the map and manual shifts leave room.
+  let clears = 0;
+  const HudLayout = { clearReadouts() { clears++; root.style.setProperty("--hud-clear-y", "-142px"); } };
+  const R = load({ document: doc, HudElements: { isOn: () => true }, HudLayout });
+  const p = car("YOU", 1000, 3, { rank: 2 });
+  const G = { cars: [p, car("A1", 1100, 3, { rank: 1 })], track: { total: L }, vTop: () => 90, cssCol: () => "" };
+  R.tick(G, p);
+  HudLayout.clearReadouts();
+  R.fitRows();
+  assert.equal(root.style["--hud-clear-y"], "-142px");
+  const settled = clears;
+  for (let i = 0; i < 30; i++) R.tick(G, p);
+  assert.equal(clears, settled, "unchanged HUD ticks do not re-run clearance");
+  body.setAttribute("data-hud-arrange", "");
+  R.fitRows();
+  assert.equal(root.style["--hud-clear-y"], undefined);
+  body.removeAttribute("data-hud-arrange");
+  root.removeAttribute("data-hl-seed");
+  R.fitRows();
+  assert.equal(root.style["--hud-clear-y"], undefined);
+});
+
 // The ten clearance ids clearSig folds into fitKey, in source order. A missing
 // node is "-", hidden/visible is h/v, and ot-* / ax-* classes are stripped.
 const CLEAR_IDS = ["dock-left", "btn-brake", "btn-throttle", "btn-steer-left", "btn-steer-right",

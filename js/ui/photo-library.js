@@ -1,7 +1,8 @@
 "use strict";
 /* PhotoLibrary — the device photo album and file hand-off behind Photo Studio (#7923 m6, carved out
  * of js/ui/photo-studio-ui.js). The lazy Studio UI reads its image composition and export functions at call time.
- * IndexedDB `apex26.photoLibrary` holds at most LIMIT photos, newest first. Only "get" reads photo blobs. */
+ * IndexedDB `apex26.photoLibrary` holds at most LIMIT photos, newest first. Only "get" reads photo blobs;
+ * only "background" reads a row's menu-background data URL. */
 const PhotoLibrary = (function () {
 const DB = "apex26.photoLibrary", LIMIT = 6;
 function openDb() {
@@ -31,17 +32,18 @@ async function library(action, value, session) {
   const db = await openDb();
   try {
     return await new Promise((resolve, reject) => {
-      const tx = db.transaction("photos", action === "list" || action === "get" ? "readonly" : "readwrite"), store = tx.objectStore("photos");
+      const tx = db.transaction("photos", action === "list" || action === "get" || action === "background" ? "readonly" : "readwrite"), store = tx.objectStore("photos");
       let result = null, failure = null;
-      // A cursor projects each row WITHOUT its blob (up to 3 MB a photo); only DOWNLOAD ("get") reads one.
+      // A cursor projects each row WITHOUT its blob or background (up to ~4.5 MB a photo); "get" / "background" read one field.
       const rows = [];
-      const req = action === "delete" ? store.delete(value) : action === "get" ? store.get(value) : store.openCursor();
+      const req = action === "delete" ? store.delete(value) : action === "get" || action === "background" ? store.get(value) : store.openCursor();
       req.onsuccess = () => {
         if (action === "delete") return;
         if (action === "get") { result = req.result ? req.result.blob || null : null; return; }
+        if (action === "background") { result = req.result ? req.result.background || null : null; return; }
         const cur = req.result;
         if (cur) {
-          const { blob, ...fields } = cur.value;
+          const { blob, background, ...fields } = cur.value;
           rows.push(action === "list" ? fields : { id: fields.id, at: fields.at });
           cur.continue();
           return;

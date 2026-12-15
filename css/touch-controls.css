@@ -399,7 +399,9 @@ body[data-dock-edit] .dock:active { cursor: grabbing; }
 /* steer buttons: CONSOLE layout — both arrows in the bottom-LEFT, side by side,
    so the left thumb steers like a d-pad and the right thumb stays free for the
    action buttons (BRAKE/BOOST/OT). */
-.steerbtn { font-size: 22px; --idle: rgba(20, 20, 30, 0.55); background: var(--idle); --control-base: var(--steer); width: var(--steer); height: var(--steer); }
+/* Keep the arrows in the chosen button colour on platforms that default
+   the left and right triangles to orange emoji tiles. */
+.steerbtn { font-variant-emoji: text; font-size: 22px; --idle: rgba(20, 20, 30, 0.55); background: var(--idle); --control-base: var(--steer); width: var(--steer); height: var(--steer); }
 .steerbtn[data-slid="on"], .steerbtn:active { background: rgba(255, 255, 255, 0.18); }
 .steerbtn[data-slid="off"]:active { background: var(--idle); box-shadow: none; }
 #btn-steer-left  { left: calc(16px + var(--sal));  bottom: calc(16px + var(--sab)); }
@@ -1077,6 +1079,14 @@ body.in-race:not(.hud-hidden) > #btn-cam {
   background-color: var(--surf-1); color: var(--text); font: inherit; font-weight: 700;
 }
 :is(#hud-arrange-bar, #dock-edit-bar) select { font-size: 16px; }
+/* Typed sizes: 16px text keeps iOS from zooming on focus. */
+#dock-edit-bar input[type="number"] {
+  box-sizing: border-box; width: 5.2em; height: 44px; min-height: 44px; padding-inline: .4em;
+  border: 1px solid var(--card-line); border-radius: var(--r-sm); background-color: var(--surf-1);
+  color: var(--text); font: inherit; font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: end;
+}
+#dock-edit-bar select[data-unit] { padding-inline: .4em; }
+#dock-edit-bar span[data-unit]:not([hidden]) { align-self: center; padding-inline-end: .2em; }
 :is(#hud-arrange-header, #dock-edit-header) > select:first-child {
   border-inline-start: 3px solid var(--text); background-color: var(--surf-3);
   width: min(154px, 42vw);

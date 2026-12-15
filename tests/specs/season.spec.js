@@ -148,7 +148,10 @@ test.describe("Season — standings panel", () => {
     await page.evaluate(() => window.__apex.park(0));
     await page.evaluate(() => window.__apex.finishRace());
     await expect(page.locator("#results")).toBeVisible({ timeout: 5000 });
-    const box = await page.locator("#res-race-card").boundingBox();
+    // Check before clicking. An automatic scroll can mask a chip below the footer.
+    const chip = page.locator('[data-results-part="head"] #res-race-card');
+    await expect(chip).toBeInViewport({ ratio: 0.99 });
+    const box = await chip.boundingBox();
     expect(box && box.height).toBeGreaterThanOrEqual(24);
     await saveSharedCard(page, "#res-race-card", /^apex26-race-[a-z0-9-]+\.png$/);
   });

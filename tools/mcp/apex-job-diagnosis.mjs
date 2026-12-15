@@ -21,11 +21,15 @@ export function describeJobDiagnosis(view, stderr) {
   const capture = view.kind === "capture_shot";
   const requested = capture ? captureRequest(view.argv || []) : undefined;
   const verifiedCapture = capture && state === "done" && out?.ok === true;
+  // The lease can settle after the producer exits, including cancellations without stdout.
+  const cleared = !cleanupPending && view.cleanupVerified === true;
+  // A producer's zero cannot confirm that a pending teardown has finished.
+  const reported = cleanupPending && out?.remainingProcesses === 0 ? null : out?.remainingProcesses ?? null;
   return {
     phase: out?.phase ?? (failed ? failurePhase : null) ?? activePhase ?? null,
     failure: failed ? { code: out?.error ?? null, exit } : null,
-    cleanup: { pending: !!cleanupPending, complete: out?.cleanupComplete ?? null,
-      remainingProcesses: out?.remainingProcesses ?? null },
+    cleanup: { pending: !!cleanupPending, complete: cleanupPending ? false : cleared ? true : out?.cleanupComplete ?? null,
+      remainingProcesses: cleared ? 0 : reported },
     ...(requested && { requested }),
     ...(verifiedCapture && { observed: { track: out.track, fraction: out.fraction, camera: out.camera,
       backend: out.backend, renderer: out.gpu, width: out.width, height: out.height } }),

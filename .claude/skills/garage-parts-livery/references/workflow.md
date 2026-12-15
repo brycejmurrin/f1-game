@@ -51,16 +51,14 @@ resolution.
 5. **Livery/finish.** Schemes in `js/car/liveries.js`; `fin`/`finArt` for the
    shark fin. Test chrome with `finish: "chrome"`, not `--refl=1` in the viewer
    (studio-only — see [playwright-probe car studio](../../playwright-probe/references/car-studio.md)).
-6. **Visual verify** (server on 3456):
+6. **Visual verify** (BROWSER; `audit-parts` needs a server on 3456):
    ```sh
-   node tools/car/render-car.mjs --team=ferrari --preset=livery
-   node tools/car/render-car.mjs --team=ferrari --views=tail
    # Own static server; dead DISPLAY cleared by launchChromium (tools/lib/harness.mjs; see shot-cli.md)
    node tools/shot/garage-angles.mjs --team=ferrari --views=spine --out=scratch/renders/garage-ferrari
    node tools/car/audit-parts.mjs --cats=aero
    ```
-   `--preset=` overrides `--views=` — do not combine them. Or
-   `tools/carview.html?team=mclaren&aero=extreme`.
+   `--preset=` overrides `--views=` — do not combine them. A studio or car-only still (`render-car.mjs`,
+   `carview.html`) is playwright-probe's ([car studio](../../playwright-probe/references/car-studio.md)).
 
    **`garage-angles` is a MATRIX, and the boot is what costs** (the browser boot dwarfs each extra shot). So
    compare inside ONE run rather than across runs — every axis takes a comma
@@ -84,15 +82,15 @@ resolution.
    **There is no "rear wing" category.** Wings live in the `aero` option list;
    a new rear-wing part is an `aero` row (`cost`, stat multipliers, `visual`
    with `rearSweep`/`rearTaper`/`beam`/`swan`/`tvane`, `visualTier`) that
-   `Car3D.build` (`js/car/car3d.js`, `car-mesh.js`) reads. Studio shot:
-   `node tools/car/render-car.mjs --team=mclaren --preset=wing` (needs :3456;
-   `--help` prints its usage; full options in the file header).
+   `Car3D.build` (`js/car/car3d.js`, `car-mesh.js`) reads. The node proof that it builds a distinct mesh is
+   `parts-distinct-mesh` (in `garage-check`); a studio wing still is playwright-probe's `render-car.mjs --preset=wing`.
    **Front wing** is also the `aero` category (`frontSweep`/`frontTaper`/`frontRise` in `visual`).
    **Look-only vs new stats — decide first.** A new wing LOOK (no physics change) is a `STYLES` row in
    `js/car/parts.js` — a 6-tuple `[category, equivalent, id, label, desc, visualOverrides]` that copies
    cost and all stats from its `equivalent` and is open to every team (`style_aero_spoon`,
-   `style_aero_twinplane` are the pattern); preview with the `node tools/viewer/build-viewer.mjs --sheet=parts:aero:<team>
-   --match=^style_` line above `STYLES`. Only NEW stats mean a full `CATALOG` row, which is a balance
+   `style_aero_twinplane` are the pattern). BROWSER-only preview (`--sheet` implies PNG `--shots`; without
+   `--cars` it builds every car): `node tools/viewer/build-viewer.mjs --cars=<team> --sheet=parts:aero:<team>
+   --match='^style_'`. Only NEW stats mean a full `CATALOG` row, which is a balance
    change `parts-ladder` judges.
    **A new visual field** (say a new `fw*` key) needs THREE edits: an entry in
    `VISUAL_FIELD_REGISTRY.geometry.<category>` (`parts.js`), a consumer in `car-body-geom.js`/`car3d.js`,
@@ -102,18 +100,17 @@ resolution.
    New-option checklist: `id`, `label`, `cost`, `desc`, stat multipliers, `visual` (fields in
    `VISUAL_FIELD_REGISTRY`), `visualTier`; a team SIGNATURE clone needs `equivalent` (same cost/stats).
    Browser shots below: AFTER angles only (SKILL.md § BEFORE pack).
-7. **Node gates before any browser** (no server, edit-loop safe; all of them in one call:
-   `node tools/car/garage-check.mjs [--base <ref>] [--all] [--plan]`): `npm run test:garage-unit`
+7. **Node gates before any browser** (no server; all of them in one call,
+   `node tools/car/garage-check.mjs [--base <ref>] [--all] [--plan]`, ~50 s idle and minutes on a busy box
+   (2m15s at loadavg 26, 2026-12-14), so ONE background task logging to `artifacts/logs/`, AGENTS.md rule 4): `npm run test:garage-unit`
    (its file list is `test:garage-unit` in `tests/groups.json`; it includes `parts-distinct-mesh` — every option must
    change the hashed mesh); plus
    `node --test tests/unit/parts-ladder.test.mjs` (a new-stats row must be worth buying: not dominated on
    all four stats) and `factory-ai-setup`. `parts-visual-distinctness` (the STYLE/SIGNATURE cost-and-stat
    parity pin) runs only in `test:sweeps-parts`.
    Browser specs: `tests/specs/parts-catalog.spec.js` (the category tabs),
-   `parts-physics.spec.js` (mesh-hash collision) — CI runs them, never a local run (AGENTS.md rule 5).
-8. **Test and ship.** `node tools/ci/pick-tests.mjs` names the groups (`car`; `modes` when you changed
-   research locks or garage ownership UI — there is no `test:career`); the PR runs them; a whole
-   group (`remote-group.mjs car`) is Bryce's opt-in. Check the shell via `node tools/gen/gen-shell.mjs --check` ([shell/cache](../../check-changes/references/bump.md): `?v=dev`, no bump)
+   `parts-physics.spec.js` (mesh-hash collision) — the PR's CI (AGENTS.md rule 5).
+8. **Test and ship.** `node tools/ci/pick-tests.mjs` names the groups the PR runs. Check the shell via `node tools/gen/gen-shell.mjs --check` ([shell/cache](../../check-changes/references/bump.md): `?v=dev`, no bump)
    before commit.
 
 ## Common mistakes

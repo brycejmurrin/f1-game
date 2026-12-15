@@ -7,8 +7,8 @@ const TitleMenu = (function () {
     ["menu-primary", "Play", ["mb-race", "mb-tt", "mb-vs", "mb-season", "mb-practice"]],
     ["menu-garage", "Garage", ["mb-garage"]],
     ["menu-explore", "Watch & Explore", ["mb-watch", "mb-data", "mb-learn"]],
-    ["menu-create", "Create", ["mb-photo", "mb-designer"]],
-    ["menu-secondary", "Utilities", ["mb-standings", "mb-settings", "mb-phonepad", "mb-steerphone", "mb-help"]],
+    ["menu-create", "Create", ["mb-photo", "mb-designer", "mb-visual"]],
+    ["menu-secondary", "Utilities", ["mb-standings", "mb-settings", "mb-phonepad", "mb-steerphone", "mb-help", "mb-saves"]],
   ];
   const CORE_PLAY_DOORS = ["mb-race", "mb-tt", "mb-watch", "mb-data", "mb-learn"];
 
@@ -67,6 +67,16 @@ const TitleMenu = (function () {
     };
     shortcut(create, "mb-visual", "VISUAL STUDIO", "visual");
     shortcut(utilities, "mb-saves", "SAVES & DATA", "files");
+  }
+
+  /** The LEARN door's owner API (#11854): open Learn on `lesson` with one tap of #mb-learn. False while the door
+   *  is missing or hidden, so a caller waiting for the title can retry. */
+  function openLesson(lesson) {
+    const door = typeof document !== "undefined" ? document.getElementById("mb-learn") : null;
+    if (!door || door.hidden) return false;
+    door.dataset.openLesson = lesson;
+    door.click();
+    return true;
   }
 
   /** After a mid-race graphics reset, play doors can be orphaned outside their row. */
@@ -268,13 +278,18 @@ const TitleMenu = (function () {
     }
     const menu = G.$("menu-buttons");
     if (!menu) return;
-    const door = document.createElement("button");
-    door.className = "bigbtn alt minibtn";
-    door.textContent = "LEARN";
-    door.id = "mb-learn";
-    door.type = "button";
-    door.setAttribute("aria-haspopup", "dialog");
-    (G.$("menu-explore") || menu).appendChild(door);
+    // The shell ships #mb-learn inside #menu-explore (#11854 U1); an older shell gets it built, a stray one re-homed.
+    let door = G.$("mb-learn");
+    if (!door) {
+      door = document.createElement("button");
+      door.className = "bigbtn alt minibtn";
+      door.textContent = "LEARN";
+      door.id = "mb-learn";
+      door.type = "button";
+      door.setAttribute("aria-haspopup", "dialog");
+    }
+    const exploreRow = G.$("menu-explore") || menu;
+    if (door.parentNode !== exploreRow) exploreRow.appendChild(door);
     let loading = false, ready = false;
     const titleReady = () => G.state === "menu" && UiLayers.top()?.id === "overlay";
     door.addEventListener("click", async () => {
@@ -467,6 +482,6 @@ const TitleMenu = (function () {
     return { refresh };
   }
 
-  return { create, organize, repairDestinations, replayBootTap, wireEarly, CORE_PLAY_DOORS, EARLY_DOORS };
+  return { create, organize, openLesson, repairDestinations, replayBootTap, wireEarly, CORE_PLAY_DOORS, EARLY_DOORS };
 })();
 Object.freeze(TitleMenu);

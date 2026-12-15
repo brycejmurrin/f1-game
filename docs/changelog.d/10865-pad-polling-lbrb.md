@@ -1,1 +1,0 @@
-Fixed: A controller that drops out without an unplug event now pauses the race the same way a disconnect does, and LB or RB held to move a menu no longer drives or shifts when that menu closes (#10865).

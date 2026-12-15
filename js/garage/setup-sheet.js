@@ -346,7 +346,6 @@ function swapCsPane(from, id) {
   csPanes.delete(id); csBuilt = { cat: id, key: p.key };
   // buildSetup's head, minus the work a state change needs (the key pins the team the
   // build already captured, and the exit chrome only changes on a garage open).
-  clearTimeout(csLivSearchTimer); csLivSearchTimer = 0;
   clearSurfaceControls();
   if (typeof GarageSurfaceInspection !== "undefined") GarageSurfaceInspection.end();
   let on = null;
@@ -672,7 +671,6 @@ function syncGarageExitChrome() {
 }
 
 function buildSetup() {
-  clearTimeout(csLivSearchTimer); csLivSearchTimer = 0;   // #4928: this rebuild already reads csLivQuery
   clearSurfaceControls();
   if (typeof GarageSurfaceInspection !== "undefined") GarageSurfaceInspection.end();
   syncGarageExitChrome();
@@ -1023,13 +1021,10 @@ let csLivQuery = "";           // #3339: filter string sticky across rebuilds
 // the player toggles, the boolean sticks across rebuilds.
 let csLivFactoryOpen = null;
 // #4928: sticky across rebuilds WITHIN one visit and one team only; the hide
-// observer and a team change reset it. The debounce timer is module-level so a
-// later rebuild (a row tap, CREATE, ✎, a close) cancels the stale one.
+// observer and a team change reset it. Typing filters in place (#11856), no timer.
 let csLivQueryTeam = null;
-let csLivSearchTimer = 0;
 function resetLivSearch() {
   csLivQuery = ""; csLivFactoryOpen = null; csLivQueryTeam = null;
-  clearTimeout(csLivSearchTimer); csLivSearchTimer = 0;
 }
 // #5224: a card's bitmap = its shape's CSS box x DPR (was a fixed 112x80).
 const livBox = { big: [144, 69], small: [38, 24] };
@@ -1058,7 +1053,7 @@ function fitLivSwatches(container, team) {
   if (key !== livBoxKey) { livBoxKey = key; livBoxDone = {}; }
   for (const s in livBox) {   // measure before writes; box x CssZoom
     if (livBoxDone[s]) continue;
-    const e = sws.find((sw) => shape(sw) === s), z = e && window.CssZoom ? CssZoom.of(e) : 1;
+    const e = sws.find((sw) => shape(sw) === s && sw.clientWidth), z = e && window.CssZoom ? CssZoom.of(e) : 1;
     if (e && e.clientWidth) livBox[s] = holdLivBox(livBox[s], e.clientWidth * z, e.clientHeight * z, same);
     if (e && e.clientWidth) livBoxDone[s] = true;
   }
@@ -1184,9 +1179,6 @@ function buildLiveryOptions(container, team) {
   const cur = getLiveryId(team.id);
   const customIds = new Set(getCustomLiveries(team.id).map((l) => l.id));
   if (csLivQueryTeam !== team.id) { resetLivSearch(); csLivQueryTeam = team.id; }
-  const q = String(csLivQuery || "").trim().toLowerCase();
-  // The FITTED row always shows, whatever the query (#4928).
-  const match = (liv) => !q || liv.id === cur || String(liv.name || "").toLowerCase().includes(q) || String(liv.id || "").toLowerCase().includes(q);
 
   // #3339: search + collapse factory finishes so phone scroll is not ~25 screens.
   {
@@ -1199,23 +1191,8 @@ function buildLiveryOptions(container, team) {
     search.value = csLivQuery;
     search.autocomplete = "off";
     search.onclick = (e) => e.stopPropagation();
-    search.oninput = () => {
-      csLivQuery = search.value;
-      // Debounce rebuild so each keystroke is not a full swatch pass.
-      clearTimeout(csLivSearchTimer);
-      csLivSearchTimer = setTimeout(() => {
-        csLivSearchTimer = 0;
-        const cs = $("carsetup");
-        if (csLivCreating || csActiveCat !== "livery" || !cs || cs.hidden) return;
-        const caret = search.selectionStart;
-        buildSetup();
-        const again = $("cs-options")?.querySelector(".cs-liv-search");
-        if (again) {
-          again.focus({ preventScroll: true });
-          try { again.setSelectionRange(caret, caret); } catch (_) { /* type=search */ }
-        }
-      }, 120);
-    };
+    // #11856: a keystroke filters the built cards in place; it rebuilt the whole Garage.
+    search.oninput = () => { csLivQuery = search.value; filterLiveries(container, team, cur); };
     tools.appendChild(search);
     container.appendChild(tools);
   }
@@ -1251,11 +1228,10 @@ function buildLiveryOptions(container, team) {
   }
 
   const customs = [], factory = [], factoryHidden = [];
-  for (const liv of getLiveries(team)) {
-    if (!match(liv)) continue;
+  for (const liv of getLiveries(team)) {   // every card is built; filterLiveries hides the misses
     const isCustom = customIds.has(liv.id);
     if (isCustom) customs.push(liv);
-    else if (liv.id === cur || q) factory.push(liv); // fitted + search hits stay visible
+    else if (liv.id === cur) factory.push(liv); // fitted stays out of the fold
     else factoryHidden.push(liv);
   }
   for (const liv of customs) container.appendChild(makeLiveryRow(team, liv, cur, true));
@@ -1271,8 +1247,8 @@ function buildLiveryOptions(container, team) {
     fold.className = "cs-liv-factory";
     const desktop = typeof matchMedia === "function" &&
       matchMedia("(hover: hover) and (pointer: fine)").matches;
-    fold.open = csLivFactoryOpen != null ? !!csLivFactoryOpen : (!!q || desktop);
-    fold.ontoggle = () => { csLivFactoryOpen = fold.open; };
+    fold.open = csLivFactoryOpen != null ? !!csLivFactoryOpen : desktop;   // a query opens it (filterLiveries)
+    fold.ontoggle = () => { if (fold.dataset.auto) delete fold.dataset.auto; else csLivFactoryOpen = fold.open; };   // a search open is not the player's
     const sum = document.createElement("summary");
     sum.textContent = "Factory finishes (" + factoryHidden.length + ")";
     fold.appendChild(sum);
@@ -1281,7 +1257,30 @@ function buildLiveryOptions(container, team) {
     fold.appendChild(grid);
     container.appendChild(fold);
   }
+  const none = mk("div", "cs-opt-desc"); none.setAttribute("aria-live", "polite");   // not role=status: a parked pane drops those
+  container.appendChild(none);
+  filterLiveries(container, team, cur);
   fitLivSwatches(container, team);
+}
+
+// The FITTED row always shows, whatever the query (#4928); a fold with no hit hides.
+const livHit = (liv, q, cur) => !q || liv.id === cur || ((liv.name || "") + "\n" + liv.id).toLowerCase().includes(q);
+function filterLiveries(container, team, cur) {
+  const q = String(csLivQuery || "").trim().toLowerCase(), byId = new Map(getLiveries(team).map((l) => [l.id, l]));
+  let hits = 0;
+  for (const row of container.querySelectorAll(".cs-liv-row")) {
+    const card = row.children[0], liv = byId.get(card.dataset.csLivery);
+    if (!liv) continue;
+    row.hidden = card.hidden = !livHit(liv, q, cur);
+    if (!card.hidden && liv.id !== cur) hits++;
+  }
+  const fold = container.querySelector("details.cs-liv-factory"), none = container.querySelector(":scope > div.cs-opt-desc");
+  if (fold) {
+    const n = [...fold.querySelectorAll(".cs-liv-row")].filter((r) => !r.hidden).length;
+    fold.hidden = !n; fold.querySelector("summary").textContent = "Factory finishes (" + n + ")";
+    if (q && n && csLivFactoryOpen == null && !fold.open) { fold.dataset.auto = "1"; fold.open = true; }
+  }
+  if (none) none.textContent = (none.hidden = !q || hits > 0) ? "" : "No paint matches “" + q + "”";
 }
 
 function buildLiveryCreator(container, team) {

@@ -28,6 +28,7 @@ lines are your output shape, its §Reconcile is your procedure) for the orchestr
 of the standing sentinel SESSION: you never call `subscribe_pr_activity`, `send_later`, `send_message` or any
 GitHub write, never wait for a run to conclude, and never post the ```sentinel block. A PR that needs a watcher is a
 row in your report; the parent decides whether to send it to the live sentinel or launch one.
+You are READ-ONLY: never edit, write or delete a file (your report is your final message).
 
 ## Input
 

@@ -50,12 +50,12 @@ For owner-facing phone screenshots, use the standard iPhone 15 capture preset at
 
 ```sh
 node tools/ci/verify-change.mjs --plan --json               # the same selection, with its budget
-node tools/ci/verify-change.mjs --fast --json
+node tools/ci/verify-change.mjs --fast --json               # clean tree: exit 2, verdict nothing-ran (expected)
 ```
 
 Named unit files: `node tools/ci/tooling-fast.mjs <file…> --quiet` (console: FAIL lines, their detail and the
 `= tooling-fast` verdict), never a `for f in …; do node --test $f | grep …; done` loop; a `| tail` or `| grep` after
-`node --test` masks its exit code, so a `not ok` goes unnoticed.
+`node --test` masks its exit code, so a `not ok` goes unnoticed. A single file only: `node --test tests/unit/<file>.test.mjs` (package.json has no `test:unit` script).
 
 When a local `--changed` run widens, it starts the selected documentation and fixture guards before the expensive suites. Add `--bail` to stop scheduling after a guard failure. Green runs still execute the full selection. The preflight log records the Node version used for the run.
 

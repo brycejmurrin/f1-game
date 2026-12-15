@@ -12,7 +12,7 @@
     color: var(--text);
   }
   .cs-inspection p { margin: 0; color: var(--dim); font-size: var(--fs-2); line-height: 1.4; }
-  .cs-inspection > button { justify-self: start; }
+  .cs-inspection > button { justify-self: start; min-height: var(--tap); }
   /* The part name inherits 16 px, 11.2 painted at UI SIZE 70 (#6512); max() is inert at 75 % and up. */
   .cs-inspection > strong { font-size: max(1em, var(--fs-floor)); }
   /* Short landscape (design pass 2b): the card was 131 of the list's 209 px at 844x390,
@@ -27,6 +27,24 @@
   }
   #cs-inner:not([data-pair="on"])[data-density="compact"]:not([data-shape="tall"]) .cs-inspection > button {
     grid-column: 2; grid-row: 1 / span 2;
+  }
+  /* Unlimited builds always paint an empty meter. Give the label and toggle
+     one row below the team name, leaving the capped budget layout intact. */
+  @container sheet (min-width: 400px) {
+    #cs-inner[data-density="normal"] #cs-budget-wrap:has(#cs-budget.unlimited) #cs-budget-bar { display: none; }
+    #cs-inner[data-density="normal"] #cs-budget-row:has(#cs-budget.unlimited) { flex-basis: 100%; }
+    #cs-inner[data-density="normal"] #cs-budget.unlimited { flex: 1 1 0; }
+  }
+  /* The phone category picker frees the whole width even on a paired sheet.
+     Keep Inspect alongside the part so the first option is visible on entry. */
+  @media (max-width: 640px) and (orientation: portrait), (max-height: 430px) and (orientation: landscape) {
+    @container sheet (min-width: 400px) {
+      #cs-inner[data-density="normal"]:has(#cs-category) .cs-inspection {
+        grid-template-columns: minmax(0, 1fr) auto; align-items: center; row-gap: 0;
+      }
+      .cs-inspection p { overflow-wrap: anywhere; }
+      #cs-inner[data-density="normal"]:has(#cs-category) .cs-inspection > button { grid-column: 2; grid-row: 1 / span 2; }
+    }
   }
   #cs-options .cs-opt:focus-visible { outline-color: var(--red); outline-offset: calc(var(--gap) * 0.25); }
   /* Paint editor: ONE greyed look for every dependent row (pill and colour rows dimmed to

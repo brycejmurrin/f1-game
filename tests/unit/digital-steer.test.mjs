@@ -296,6 +296,31 @@ test("last key wins: RIGHT pressed while LEFT is still held steers right", () =>
   assert.equal(Input.steer(1 / 60), -1, "releasing it hands back to the still-held LEFT");
 });
 
+test("releasing a steering alias restores the most recently pressed key still down", () => {
+  for (const [oldest, opposite, newest, sign] of [
+    ["KeyA", "ArrowRight", "ArrowLeft", 1],
+    ["KeyD", "ArrowLeft", "ArrowRight", -1],
+  ]) {
+    const { Input, key } = boot();
+    Input.reset(); Input.setAdaptiveButtons(0); Input.setSpeedStd(0);
+    function settledSteer() {
+      for (let i = 0; i < 40; i++) Input.steer(1 / 60);
+      return Input.steer(1 / 60);
+    }
+    key(oldest, true);
+    key(opposite, true);
+    key(newest, true);
+    assert.equal(settledSteer(), -sign);
+    key(newest, false);
+    key(oldest, true);   // repeated keydown does not promote an already held key
+    assert.equal(settledSteer(), sign, opposite + " now wins");
+    key(opposite, false);
+    assert.equal(settledSteer(), -sign);
+    key(oldest, false);
+    assert.equal(settledSteer(), 0);
+  }
+});
+
 /* ON-SCREEN ARROWS (2026-10-06). Same last-press-wins contract as keyboard —
  * capacitive left→right roll-over keeps both thumbs down briefly; right−left
  * cancelled to centre until this fix. Boot keeps element stubs BY ID so the

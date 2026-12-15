@@ -1,0 +1,14 @@
+---
+name: f1-survey-ui-matrix
+description: "Use when checking Apex 26 iPhone or desktop clipping."
+---
+
+# Survey ui matrix
+
+Read `.claude/skills/survey-ui-matrix/SKILL.md` and [host rules](../f1-dev-tools/references/host.md). Verify `apex_status`, revision and `apex_ui_fit` before hosted work. Use one browser owner.
+
+List valid screens and viewports via node tools/ui/layout-audit.mjs --list or the hosted catalog. Pin target build, orientation, safe insets and scale.
+
+1. Measure one cell first, for example {"screen":"settings","viewport":"ios-iphone-landscape"}. Record clipped bounds, tap sizes and offscreen controls. Use apex_ui_inspect for the affected element.
+2. For a guided journey call apex_ui_mission_plan with mission first-race or settings-persistence. It only plans. For a matrix preview apex_job_start kind ui_matrix with the affected screens and viewports, then track the owned job.
+3. Compare matching before/after cells and show the worst delta, screenshot and remaining untested combinations. Mark emulated device insets explicitly.

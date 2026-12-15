@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import {
-  shotTimeoutMs, parseShotTimeout, resolveShotTimeoutMs, tileClips,
+  shotTimeoutMs, parseShotTimeout, resolveShotTimeoutMs, tileClips, waitForGarageSheet,
   screenshotPresentedCanvas, screenshotGameCanvas, readSoftCanvasBytes,
 } from "../../tools/shot/probe-page.mjs";
 
@@ -143,4 +143,37 @@ test("exact garage viewport only uses raw pixels when the backing size matches",
   } finally {
     keys.forEach((key, i) => previous[i] ? Object.defineProperty(globalThis, key, previous[i]) : delete globalThis[key]);
   }
+});
+
+test("garage picker waits for the current sheet generation and populated TEAM controls", async () => {
+  const { runInNewContext } = await import("node:vm");
+  const sheet = { hidden: false, getAttribute: name => name === "aria-busy" ? busy : null };
+  const label = { textContent: "MCLAREN" };
+  let busy = "true", tab = {};
+  const document = {
+    getElementById: id => ({ carsetup: sheet, "cs-team": label })[id],
+    querySelector: selector => selector === '#cs-tabs [data-cs-cat="team"]' ? tab : null,
+  };
+  let checked = false;
+  await waitForGarageSheet({
+    waitForFunction(fn) {
+      const ready = () => runInNewContext(`(${fn})()`, { document });
+      assert.equal(ready(), false, "stale controls during reload");
+      busy = null;
+      sheet.hidden = true;
+      assert.equal(ready(), false);
+      sheet.hidden = false;
+      label.textContent = "  ";
+      assert.equal(ready(), false);
+      label.textContent = "SCUDERIA FERRARI";
+      tab = null;
+      assert.equal(ready(), false);
+      tab = {};
+      assert.equal(ready(), true);
+      checked = true;
+    },
+  });
+  assert.equal(checked, true);
+  const timeout = new Error("garage sheet timeout");
+  await assert.rejects(waitForGarageSheet({ waitForFunction: async () => { throw timeout; } }), timeout);
 });

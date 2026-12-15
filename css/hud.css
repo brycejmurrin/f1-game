@@ -927,6 +927,12 @@ body:is(.hud-met-timing, .hud-met-compact):not(.hud-hidden):not([data-hud-hide~=
     box-sizing: border-box;
   }
   body:not(.desktop) #hud-tyre:where(:not([data-hl-v4])) { width: min(130px, 42vw); }
+  /* When the other instruments are hidden, the out-of-flow tyre is the
+     only child and the stack can be zero pixels wide. Give the automatic
+     bar a centrally bounded width even then, accounting for HUD zoom. */
+  body:not(.desktop) #hud-tyre:where(:not([data-hl-v4], [data-hl-user])) {
+    max-width: max(100%, calc(30 * var(--vwzh)));
+  }
   body:not(.desktop) #hud-gearbox,
   body:not(.desktop) #hud-energy {
     max-width: 100%;
@@ -1894,6 +1900,9 @@ body.lt-open:not(.pc-nopanel) .pc-look-wrap {
   font-size: 22px; font-weight: 800;
   background: rgba(20,20,30,0.5); color: var(--ink-on-accent); border: 1px solid rgba(255,255,255,0.25);
   display: flex; align-items: center; justify-content: center;
+}
+@media (pointer: fine) {
+  #photo-controls :is(button, #pc-fov) { min-height: var(--tap); min-width: var(--tap); }
 }
 .pc-btn:active { background: rgba(255,255,255,0.2); }
 #pc-bar {
