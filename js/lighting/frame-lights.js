@@ -71,29 +71,23 @@ function appendCarTailLights(frame, track, cars, player, mobileTier, groundPose,
   // frame.lights is always the per-frame copy (flicker copies every frame), so
   // appending here never mutates the cached track set.
   if (!L || L === track._lights || !player) return;
-  _tlSel.length = 0;
   const tlRange = LT.tailRange != null ? LT.tailRange : 160;   // TAIL-LIGHT RANGE knob
-  let _tlN = 0;
+  // Stable nearest five. Reuse the last entry when a closer car displaces
+  // it. Strict comparisons keep grid order at ties, including the cutoff.
+  let nT = 0;
   for (const c of cars) {
     const ds = Math.abs(c.s - player.s);
     const d = Math.min(ds, track.total - ds);
-    if (d < tlRange) {
-      // Reuse pooled {c,d} entries in place (same pattern as the ranked set's pooled buf) —
-      // fresh objects here were per-car-per-frame GC churn on night tracks.
-      let e = _tlPool[_tlN];
-      if (!e) e = _tlPool[_tlN] = { c: null, d: 0 };
-      e.c = c; e.d = d;
-      _tlSel[_tlN] = e;
-      _tlN++;
-    }
+    if (!(d < tlRange) || (nT === 5 && d >= _tlSel[4].d)) continue;
+    let j = nT;
+    const e = j === 5 ? _tlSel[--j] : (_tlPool[nT++] ||= { c, d });
+    while (j && d < _tlSel[j - 1].d) { _tlSel[j] = _tlSel[j - 1]; j--; }
+    e.c = c; e.d = d;
+    _tlSel[j] = e;
   }
-  // Selection is sorted and may shrink; capacity must survive both. Release
-  // inactive car references so a smaller/new grid does not retain the old one.
-  for (let i = _tlN; i < _tlPool.length; i++) _tlPool[i].c = null;
-  if (_tlN) _held = true;
-  _tlSel.length = _tlN;      // drop stale entries from earlier (busier) frames
-  _tlSel.sort(_byDistAsc);   // hoisted comparator, shared with setFrameLights
-  const nT = Math.min(_tlSel.length, 5);
+  for (let i = nT; i < _tlPool.length; i++) _tlPool[i].c = null;
+  if (nT) _held = true;
+  _tlSel.length = nT;
   if (nT <= 0 && !spill) return;
   // Paint mode: no slot is taken, nothing is evicted — the records land in the
   // glow-only copy, after the lamps, exactly where the emit path puts them.
