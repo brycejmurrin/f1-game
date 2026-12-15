@@ -1323,3 +1323,27 @@ test("#11165 m3: PLAY at the window's end restarts playback from t0", () => {
   assert.equal(api.status().scrubT, t, "PLAY mid-window resumes in place");
   api.endScrub();
 });
+
+test("ending a replay cannot release another owner's audio and pit mapping on the same car", () => {
+  const R = boot(), field = cars(1), car = field[0];
+  const game = { cars: field, pits: { stopAnim: () => ({ u: 0.5 }) } };
+  const first = R.create(game), second = R.create(game);
+  for (const api of [first, second]) {
+    car.retired = true; car.pitState = "box";
+    api.sample(0, field);
+    car.retired = false; car.pitState = "none";
+    api.sample(1, field);
+    assert.equal(api.beginScrub(false), true);
+  }
+  second.apply(0);
+  assert.equal(R.audioRetired(car), true);
+  first.apply(1);
+  assert.equal(R.audioRetired(car), false);
+  second.apply(0);
+  first.endScrub();
+  assert.equal(R.audioRetired(car), true);
+  assert.equal(R.boxU(car), 0.5);
+  second.endScrub();
+  assert.equal(R.audioRetired(car), false);
+  assert.equal(R.boxU(car), -1);
+});
