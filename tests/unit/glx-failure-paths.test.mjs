@@ -312,3 +312,45 @@ test("shadow setup with every target complete deletes nothing", async () => {
   assert.equal(S.enabled && S.carEnabled && S.lampEnabled && S.pcssEnabled, true);
   assert.deepEqual(deleted, { tex: [], fbo: [] });
 });
+
+for (const failure of ["vao", "matrix", "color", "upload"]) {
+  test(`mirror skips only the failed pass when instance setup fails at ${failure}`, () => {
+    const h = bootGlx(), g = h.GLX;
+    const data = { pos: [0, 0, 0, 1, 0, 0, 0, 1, 0], nrm: new Float32Array(9), col: new Float32Array(12), idx: [0, 1, 2] };
+    const colors = new Float32Array(3);
+    const b = g.createInstancedBatch(data, Float32Array.from(IDENTITY), colors, { cellSize: 72 });
+    const all = Array.from({ length: 6 }, () => [0, 0, 0, 1e6]);
+    assert.equal(g.mirrorBegin(h.frame(), 256, 128), true);
+    h.reset();
+    const error = new RangeError("upload"), originals = { ...h.answers };
+    const buffers = [];
+    let attempts = 0;
+    if (failure === "vao") h.answers.createVertexArray = () => null;
+    h.answers.createBuffer = () => {
+      if (++attempts === (failure === "matrix" ? 1 : failure === "color" ? 2 : 0)) return null;
+      const buf = {};
+      buffers.push(buf);
+      return buf;
+    };
+    if (failure === "upload") h.answers.bufferData = (_, src) => { if (src === colors) throw error; };
+    if (failure === "upload") assert.throws(() => g.cullInstances(b, all), e => e === error);
+    else assert.equal(g.cullInstances(b, all), 0);
+    Object.assign(h.answers, originals);
+    delete h.answers.bufferData;
+    g.drawInstanced(b, {});
+    assert.equal(h.count("drawElementsInstanced"), 0, "draw must not retry with an unculled view");
+    assert.equal(h.count("deleteVertexArray"), failure === "vao" ? 0 : 1);
+    for (const buf of buffers) assert.equal(h.count("deleteBuffer", a => a[0] === buf), 1);
+    if (failure !== "upload") assert.equal(h.count("vertexAttribPointer"), 0);
+    g.mirrorEnd();
+    g.begin(h.frame());
+    g.drawInstanced(b, {});
+    assert.equal(h.count("drawElementsInstanced"), 1, "camera batch remains usable");
+    assert.equal(g.mirrorBegin(h.frame(), 256, 128), true);
+    assert.equal(g.cullInstances(b, all), 1);
+    g.drawInstanced(b, {});
+    assert.equal(h.count("drawElementsInstanced"), 2, "next mirror pass retries");
+    g.mirrorEnd();
+    g.freeInstancedBatch(b);
+  });
+}
