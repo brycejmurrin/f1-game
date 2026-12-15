@@ -676,6 +676,9 @@ test('saved native receipt verification recomputes checkout, freshness and compl
   assert.equal(check(receipt).verdict, 'full');
   assert.equal(check(receipt, tools).verdict, 'full');
   assert.equal(check(receipt, {tools}).verdict, 'full');
+  for (const nextCursor of ['more', '']) {
+    assert.throws(()=>check(receipt, {tools, nextCursor}), /complete catalog/);
+  }
   assert.deepEqual(check(receipt, schemaDigests.map(({name})=>name)).issues,
     [{severity:'partial',code:'expected_schema_digests_missing'}]);
   const statusName = 'apex_tools__apex_status';
