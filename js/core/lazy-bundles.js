@@ -360,15 +360,13 @@ let trackBuildLoad = null;
 // Each probe names its global bare: an unevaluated script's const is a ReferenceError, which isUp() reads as false.
 const isUp = (s) => { try { return !tb.ready[s] || tb.ready[s](); } catch { return false; } };
 // Not resident while this bundle's own load still has files outstanding: scripts evaluate in arrival order,
-// so the probed globals can all be up while an unprobed sibling (nature, stands, …) has not run yet.
+// so the probed globals can all be up while an unprobed sibling (pit-mesh) is pending or failed.
 function trackBuildResident() {
-  if (trackBuildLoad && tb.files.some((f) => !tb.loaded.has(f))) return false;
+  if ((trackBuildLoad || tb.loaded.size) && tb.files.some((f) => !tb.loaded.has(f))) return false;
   return Object.keys(tb.ready).every(isUp);
 }
 function ensureTrackBuild() {
-  if (trackBuildResident() && (!tb.files.length || tb.files.every((f) => tb.loaded.has(f)))) {
-    return Promise.resolve(true);
-  }
+  if (tb.loaded.size && trackBuildResident()) return Promise.resolve(true);
   if (trackBuildLoad) return trackBuildLoad;
   if (!tb.files.length) return Promise.resolve(trackBuildResident());
   // Eager shell / TRACK_VM / a game-vm that already evaluated the group: nothing

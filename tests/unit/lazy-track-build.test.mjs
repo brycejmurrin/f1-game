@@ -83,12 +83,12 @@ test("ensureTrackBuild injects LAZY_TRACK_BUILD and marks TrackBuildProps reside
   const loader = src("js/core/script-loader.js");
   const bundles = src("js/core/lazy-bundles.js");
   const loaded = [];
-  let flyby = false;
+  let flyby = false, pit = false;
   const ctx = vm.createContext({
     ApexRoster: {
       DEFERRED: {}, DEFERRED_EDGES: [], LAZY_AGENT: [], LAZY_EDGES: [],
       LAZY_RACE: [], LAZY_RACE_SESSION: [], LAZY_RACE_SESSION_EDGES: [],
-      LAZY_TRACK_BUILD: ["js/camera/flyby-seq.js", "js/track/scenery/build-props.js"], LAZY_TRACK_BUILD_EDGES: [],
+      LAZY_TRACK_BUILD: ["js/camera/flyby-seq.js", "js/track/scenery/build-props.js", "js/track/core/pit-mesh.js"], LAZY_TRACK_BUILD_EDGES: [],
       LAZY_AUDIO: [], LAZY_AUDIO_EDGES: [],
       // Empty scenery roster — this file must not name CIRCUITS_DIR (load-order guard).
       SCENERY_DIR: "", LAZY_SCENERY: [], LAZY_DATA: [], LAZY_DATA_EDGES: [],
@@ -123,7 +123,8 @@ test("ensureTrackBuild injects LAZY_TRACK_BUILD and marks TrackBuildProps reside
         ctx.TrackBuildRun = { create() {} };
         ctx.TrackStartLine = {};
         if (flyby) ctx.FlybySeq = { solve() {} };
-        queueMicrotask(() => node.onload());
+        if (!pit && node.src.includes("pit-mesh.js")) queueMicrotask(() => node.onerror());
+        else queueMicrotask(() => node.onload());
       } },
     },
   });
@@ -146,7 +147,10 @@ test("ensureTrackBuild injects LAZY_TRACK_BUILD and marks TrackBuildProps reside
   ctx.FlybySeq = { solve() {} };   // every probed global is up, but the retry's files are still in flight
   const retry = ctx.__ensureBuild();
   assert.equal(ctx.__resident(), false, "not resident while the bundle's own load has files outstanding (train #8601)");
-  assert.equal(await retry, true);
+  assert.equal(await retry, false, "pit-mesh still missing");
+  assert.equal(ctx.__resident(), false, "failed sibling must keep sync builds gated after the retry settles");
+  pit = true;
+  assert.equal(await ctx.__ensureBuild(), true);
   assert.equal(ctx.__resident(), true);
   assert.ok(loaded.some((u) => String(u).includes("build-props.js")));
   assert.ok(loaded.some((u) => String(u).includes("flyby-seq.js")));
