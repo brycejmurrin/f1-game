@@ -145,6 +145,9 @@ const GameStore = (function () {
     write(k, v, options) {
       const ownership = careerWriteStatus(k);
       if (!ownership.ok) return ownership;
+      // A top-level NaN/±Infinity stringifies as null: the session would read NaN and the next boot null.
+      // Refuse it before anything is noted or cached, as parseStored refuses it on read (#12404 S2).
+      if (typeof v === "number" && !Number.isFinite(v)) return { ok: false, durable: false, reason: "non-finite" };
       schemaNoteWrite(k, "json");
       const key = "apex26." + k;
       const requireDurable = options && options.requireDurable === true;
@@ -157,9 +160,6 @@ const GameStore = (function () {
       // queueing it would tombstone a key that still holds its old value).
       // Nor is it queued for SAVE RETRY (#7889): the same value fails the same
       // way on every retry, so the banner could never clear.
-      // A top-level NaN/±Infinity stringifies as null: the session would read NaN and the next boot null.
-      // Refuse it before the cache moves, as parseStored refuses it on read (#12404 S2).
-      if (typeof v === "number" && !Number.isFinite(v)) return { ok: false, durable: false, reason: "non-finite" };
       let json;
       try { json = v === undefined ? undefined : JSON.stringify(v); }
       catch (e) {
