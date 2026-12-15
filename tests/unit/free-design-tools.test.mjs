@@ -1741,14 +1741,10 @@ test('gateway requires positive managed release proof and preserves external CDP
   } finally { await gateway.close(); }
 });
 
-test('a second browser wrapper waits for a managed capture survivor and refuses unknown cleanup', {timeout:15000}, async t => {
+async function managedCaptureFixture(t, hooks = {}) {
   const {createExtras} = await import('../../tools/mcp/apex-extras.mjs');
-  const {extrasCtx, rpc} = await import('../helpers/apex-tools-mcp.mjs');
-  const {alive} = await import('../../tools/lib/process-tree.mjs');
-  const {lockPayload, processBirth, readLock, recordCaptureBrowserCleanup, writeLock} =
-    await import('../../tools/mcp/job-admission.mjs');
-  const {statusNext} = await import('../../tools/mcp/apex-tools-mcp.mjs');
-  const {setTimeout:delay} = await import('node:timers/promises');
+  const {extrasCtx} = await import('../helpers/apex-tools-mcp.mjs');
+  const {lockPayload,writeLock} = await import('../../tools/mcp/job-admission.mjs');
   const dir = fixture(t);
   const lock = path.join(dir,'browser.lock');
   const stop = path.join(dir,'stop-survivor');
@@ -1778,8 +1774,12 @@ test('a second browser wrapper waits for a managed capture survivor and refuses 
     const mode = readFileSync('mode','utf8');
     if (mode !== 'preboot') await checkpoint('launch');
     if (mode === 'cancel') {
+      // The shot must still belong to the worker when cancellation takes its
+      // snapshot. A wall-clock exit could race the canceller under load.
+      if (!process.connected) throw Error('capture IPC missing');
+      const disconnected = new Promise(resolve => process.once('disconnect', resolve));
       writeFileSync('cancel-ready', '');
-      await new Promise(resolve => setTimeout(resolve, 8000));
+      await disconnected;
     }
     if (mode === 'survivor') {
       const survivor = spawn(process.execPath, ['capture-survivor.mjs'], {detached:true,stdio:'ignore'});
@@ -1789,10 +1789,73 @@ test('a second browser wrapper waits for a managed capture survivor and refuses 
     }
     process.exitCode = 7;
   `);
-  const originalListeners = new Set(process.listeners('exit'));
   const {ctx} = extrasCtx({ROOT:dir,captureLockPath:()=>lock,acquireLock:tool=>writeLock(lock,lockPayload(tool)),
-    releaseLock:()=>assert.fail('the original server must not unlink an adopted live lease')});
+    releaseLock:()=>assert.fail('the original server must not unlink an adopted live lease'), ...hooks});
+  const originalListeners = new Set(process.listeners('exit'));
   const owner = createExtras(ctx).handlers;
+  for (const listener of process.listeners('exit')) {
+    if (!originalListeners.has(listener)) t.after(()=>process.removeListener('exit',listener));
+  }
+  async function cancel() {
+    fs.writeFileSync(path.join(dir,'mode'),'cancel');
+    const job = JSON.parse(owner.apex_job_start({kind:'capture_shot',track:'monza'}).content[0].text);
+    assert.equal(job.ok,true);
+    for (let n=0;n<120 && !fs.existsSync(path.join(dir,'cancel-ready'));n++) await delay(25);
+    // Cancel even when setup missed the readiness bound. Never leave the mock
+    // waiting for its worker after a failed assertion.
+    const ready = fs.existsSync(path.join(dir,'cancel-ready'));
+    const reply = await owner.apex_job_cancel({jobId:job.jobId});
+    assert(ready, 'capture fixture did not reach cancellation checkpoint');
+    return JSON.parse(reply.content[0].text);
+  }
+  return {dir,lock,stop,owner,cancel};
+}
+
+test('an early shot exit keeps a cancelled capture locked despite zero survivors', {timeout:15000}, async t => {
+  const {alive,killTreeAndWait} = await import('../../tools/lib/process-tree.mjs');
+  const {readLock} = await import('../../tools/mcp/job-admission.mjs');
+  const {spawn} = await import('node:child_process');
+  const {once} = await import('node:events');
+  let wrapper;
+  const {dir,lock,cancel} = await managedCaptureFixture(t, {
+    spawnJob(...args) {
+      wrapper = spawn(...args);
+      return wrapper;
+    },
+    async killJobTree(owned) {
+      if (!fs.existsSync(path.join(dir,'cancel-ready'))) return killTreeAndWait(owned);
+      // The durable cancellation snapshot is already published. End only the
+      // fake shot first, so the worker observes its exit without a shutdown ack.
+      const {token} = JSON.parse(fs.readFileSync(lock,'utf8'));
+      const receipt = source => JSON.parse(fs.readFileSync(lock+'.'+token+'.capture-'+source+'.json','utf8'));
+      const shot = receipt('launch').identities[0].pid;
+      assert(owned.includes(shot));
+      assert.equal(receipt('cancel').state,'tracked');
+      // Production jobs are detached and unref'd. The fixture needs the real
+      // shell exit to keep the test alive until the worker has published proof.
+      wrapper.ref();
+      const exited = once(wrapper,'exit');
+      await killTreeAndWait([shot]);
+      await exited;
+      assert.equal(receipt('worker').state,'unknown');
+      return {survivors:owned.filter(alive)};
+    },
+  });
+  const result = await cancel();
+  assert.equal(result.survivors,0);
+  assert.equal(result.ok,false);
+  assert.equal(result.error,'job_cleanup_unverified');
+  assert.equal(result.cleanupPending,true);
+  assert.equal(readLock(lock).held,true);
+  assert.equal(readLock(lock).cleanup,'unverified');
+});
+
+test('a second browser wrapper waits for a managed capture survivor and refuses unknown cleanup', {timeout:15000}, async t => {
+  const {rpc} = await import('../helpers/apex-tools-mcp.mjs');
+  const {alive} = await import('../../tools/lib/process-tree.mjs');
+  const {processBirth, readLock, recordCaptureBrowserCleanup} = await import('../../tools/mcp/job-admission.mjs');
+  const {statusNext} = await import('../../tools/mcp/apex-tools-mcp.mjs');
+  const {dir,lock,stop,owner,cancel} = await managedCaptureFixture(t);
   const client = new Client({name:'capture-recovery-browser-peer',version:'1'});
   const transport = new StdioClientTransport({command:process.execPath,
     args:[path.join(root,'tools/mcp/output-level-mcp.mjs'),'--server','playwright-official','--',process.execPath,'-e',browserPeer],
@@ -1838,12 +1901,10 @@ test('a second browser wrapper waits for a managed capture survivor and refuses 
     assert.equal(recovered.cleanupVerified,true,'the old job retains affirmative proof after the lock is replaced');
     assert(!(await close()).isError);
 
-    fs.writeFileSync(path.join(dir,'mode'),'cancel');
-    const cancellable = parse(owner.apex_job_start({kind:'capture_shot',track:'monza'}));
-    assert.equal(cancellable.ok,true);
-    for (let n=0;n<120 && !fs.existsSync(path.join(dir,'cancel-ready'));n++) await delay(25);
-    assert(fs.existsSync(path.join(dir,'cancel-ready')));
-    assert.equal(parse(await owner.apex_job_cancel({jobId:cancellable.jobId})).survivors,0);
+    const cancelled = await cancel();
+    assert.equal(cancelled.survivors,0);
+    assert.equal(cancelled.ok,true,JSON.stringify(cancelled));
+    assert.equal(readLock(lock).held,false);
     assert(!(await open()).isError,'durable cancellation supplies independent cleanup proof');
     assert(!(await close()).isError);
 
@@ -1874,9 +1935,6 @@ test('a second browser wrapper waits for a managed capture survivor and refuses 
     assert((await open()).isError,'a cancellation snapshot missing the launch supervisor cannot authorize release');
   } finally {
     fs.writeFileSync(stop,'');
-    for (const listener of process.listeners('exit')) {
-      if (!originalListeners.has(listener)) process.removeListener('exit',listener);
-    }
     await client.close();
     await transport.close();
   }
