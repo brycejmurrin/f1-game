@@ -2069,3 +2069,16 @@ test("#12245: the real SeasonCal.payTable columns pay a prize that grows with th
     last = res.prize;
   }
 });
+
+test("#12439: sponsorAt/sponsorSlot return promptly off the calendar (Infinity, NaN, -1, 1e9, 1.5)", () => {
+  const Career = load(22);
+  Career.start({ flavour: "myteam", teamId: "custom", seed: 7 });
+  Career.engage(true);
+  const t0 = Date.now();
+  for (const r of [Infinity, -Infinity, NaN, -1, 1e9, 1.5, 22]) {
+    assert.equal(Career.sponsorAt(r), null, `sponsorAt(${r}) has no slot`);
+    assert.equal(Career.sponsorSlot(r).kind, null, `sponsorSlot(${r}) has no kind`);
+  }
+  assert.ok(Date.now() - t0 < 1000, "no loop runs to the bad round");
+  for (const r of [0, 21]) assert.ok(Career.sponsorAt(r), `round ${r} still has its slot`);
+});
