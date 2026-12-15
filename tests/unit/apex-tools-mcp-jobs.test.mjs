@@ -2391,6 +2391,10 @@ test("job diagnosis reconciles a stale producer result with the current lease", 
     out: { cleanupComplete: false, remainingProcesses: 2 } };
   assert.deepEqual(describeJobDiagnosis(view, "").cleanup, { pending: false, complete: true, remainingProcesses: 0 });
   assert.deepEqual(view.out, { cleanupComplete: false, remainingProcesses: 2 });
+  const stale = { ...view, cleanupVerified: false, out: { cleanupComplete: true, remainingProcesses: 0 } };
+  assert.deepEqual(describeJobDiagnosis({ ...stale, cleanupPending: true }, "").cleanup,
+    { pending: true, complete: false, remainingProcesses: null });
+  assert.deepEqual(describeJobDiagnosis(stale, "").cleanup, { pending: false, complete: true, remainingProcesses: 0 });
 });
 
 test("a running job has no inferred failure or verified renderer", () => {
