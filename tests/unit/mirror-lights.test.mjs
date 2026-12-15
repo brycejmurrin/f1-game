@@ -22,9 +22,9 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 
-function load(knobs = {}, forceLive = false) {
+function load(knobs = {}, forceLive = false, math = Math) {
   const clock = { now: 0 };
-  const ctx = { performance: { now: () => clock.now }, Math, Float32Array, Uint32Array, Array, Object,
+  const ctx = { performance: { now: () => clock.now }, Math: math, Float32Array, Uint32Array, Array, Object,
     LightKnobs: { LT: { lampWarmup: 0, lampFlicker: 0, ...knobs } }, PerfGov: { tier: () => 0 } };
   vm.createContext(ctx);
   vm.runInContext(read("js/render/shared/light-budget.js") + "\n;globalThis.LightBudget = LightBudget;", ctx, { filename: absSrc("js/render/shared/light-budget.js") });
@@ -34,6 +34,27 @@ function load(knobs = {}, forceLive = false) {
   vm.runInContext((forceLive ? source.replace("warmDone ? settledFl : _flLive", "_flLive") : source) + "\n;globalThis.FrameLights = FrameLights;", ctx, { filename: absSrc("js/lighting/frame-lights.js") });
   return { FL: ctx.FrameLights, clock, knobs: ctx.LightKnobs.LT };
 }
+
+test("zero flicker skips the oscillators during warm-up while the lamps still brighten", () => {
+  let calls = 0;
+  const math = Object.assign(Object.create(Math), { sin(x) { calls++; return Math.sin(x); } });
+  const { FL, clock, knobs } = load({ lampWarmup: 1 }, false, math);
+  const track = { _lights: street(12) }, frame = { perChunkLights: 1 }, eye = [0, 1.2, 500];
+  const draw = () => {
+    FL.setFrameLights(frame, track, [{}, {}], eye, 1, [0, 0, 1], 0);
+    FL.viewLights(frame, eye, [0, 0, -1]);
+    return frame.allLights[3];
+  };
+  const cold = draw(); // prime the stable lamp hashes, which use sin too
+  calls = 0;
+  clock.now = 500;
+  assert.ok(draw() > cold);
+  assert.equal(calls, 0);
+  knobs.lampFlicker = 0.1;
+  clock.now = 750;
+  draw();
+  assert.ok(calls > 0);
+});
 
 test("settled flicker is exact through warm-up, knob edits, mirrors and full-set refreshes", () => {
   for (const spacing of [12, 1000]) {
