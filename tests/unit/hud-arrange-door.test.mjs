@@ -70,7 +70,7 @@ test("first tap loads the HUD editor and its finish-card preview, creates the ed
   h.btn.onclick();   // a second tap while it loads starts no second fetch
   await h.settle();
   assert.equal(h.loads.length, 1);
-  assert.deepEqual([...h.loads[0].files], ["js/ui/hud-arrange.js", "js/race/retired-card.js"]);
+  assert.deepEqual([...h.loads[0].files], ["js/ui/hud-arrange.js", "js/ui/arrange-number.js", "js/race/retired-card.js"]);
   assert.equal(h.loads[0].opts.strict, true);
   assert.deepEqual(h.made, [h.G], "create(G) ran once with game.js's G");
   assert.equal(h.btn.getAttribute("aria-busy"), null);

@@ -5767,6 +5767,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/ui/arrange-number.js",
+      "global": "ArrangeNumber",
+      "roster": "LAZY_UI_PRESETS"
+    },
+    {
       "path": "js/ui/captions.js",
       "global": "Captions",
       "roster": "tag"

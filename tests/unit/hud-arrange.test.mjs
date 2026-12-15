@@ -15,6 +15,7 @@ import { loadDom } from "../helpers/dom-vm.mjs";
 import { loadUiShape } from "../helpers/ui-shape-load.mjs";
 
 const SRC = fs.readFileSync(path.join(ROOT, "js/ui/hud-arrange.js"), "utf8");
+const ARRANGE_NUMBER = fs.readFileSync(path.join(ROOT, "js/ui/arrange-number.js"), "utf8").replace(/^const\b/gm, "var");
 const EDITOR = fs.readFileSync(path.join(ROOT, "js/ui/hud-layout-editor.js"), "utf8");
 const DOCK = fs.readFileSync(path.join(ROOT, "js/ui/dock-layout.js"), "utf8");
 const PACK = fs.readFileSync(path.join(ROOT, "js/ui/hud-layout-pack.js"), "utf8");
@@ -46,7 +47,7 @@ function load() {
   vm.createContext(ctx);
   loadDom(ctx);
   loadUiShape(ctx);
-  loadUiShape(ctx); vm.runInContext(SRC.replace(/^const\b/gm, "var"), ctx);
+  vm.runInContext(ARRANGE_NUMBER, ctx, { filename: absSrc("js/ui/arrange-number.js") }); loadUiShape(ctx); vm.runInContext(SRC.replace(/^const\b/gm, "var"), ctx);
   return ctx.HudArrange;
 }
 // vm-realm objects fail deepStrictEqual on prototype identity: compare plain copies.
@@ -262,7 +263,7 @@ function editor(pieceId = "piece", options = {}) {
   if (options.island) vm.runInContext(DOCK, ctx, { filename: absSrc("js/ui/dock-layout.js") });
   loadDom(ctx);
   loadUiShape(ctx);
-  loadUiShape(ctx); vm.runInContext(SRC.replace(/^const\b/gm, 'var'), ctx);
+  vm.runInContext(ARRANGE_NUMBER, ctx, { filename: absSrc("js/ui/arrange-number.js") }); loadUiShape(ctx); vm.runInContext(SRC.replace(/^const\b/gm, 'var'), ctx);
   const api = ctx.HudArrange.create({ $: id => ids.get(id) }, { switchToButtons: options.switchToButtons });
   const fire = (name, args = {}) => { const e = { target: ids.get(pieceId), pointerId: 1, clientX: 100, clientY: 100, preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() {}, ...args }; for (const fn of listeners[name] || []) fn(e); };
   const tick = () => { const todo = [...frames.values()]; frames.clear(); for (const fn of todo) fn(); };
@@ -1598,6 +1599,29 @@ test("#7240: every arrange-bar button's accessible name contains its visible tex
   assert.equal(e.ids.get('hud-arrange-step').getAttribute('aria-pressed'), 'false');
   assert.equal(e.ids.get('hud-arrange-name').getAttribute('aria-live'), 'off');
 });
+test("HUD sizes take typed values in % or px and fine steps", () => {
+  const e = editor("rel", {width: 800, height: 400, rect: {left: 20, top: 25, width: 160, height: 40}});
+  e.api.setEditing(true);
+  const el = name => e.ids.get("hud-arrange-" + name);
+  const choose = (name, value) => { el(name).value = value; el(name).onchange(); };
+  el("move").onclick();
+  choose("metric", "width");
+  choose("value", "25");
+  assert.equal(e.get("rel").width, 25, "a typed % is a share of the screen width");
+  choose("value-unit", "px");
+  choose("value", "200");
+  assert.equal(e.get("rel").width, 31.25, "200 px over the painted 160 px");
+  choose("value-unit", "%");
+  el("size-step").value = "0.5";   // read on each step
+  el("larger").onclick();
+  assert.equal(e.get("rel").width, 31.75, "a half-percent step");
+  el("size-step").value = "";
+  el("larger").onclick();
+  assert.equal(e.get("rel").width, 32.75, "Auto keeps the shipped 1 % step");
+  el("undo").onclick();
+  assert.equal(e.get("rel").width, 31.75);
+});
+
 test("#7240: a no-op size step adds no undo entry", () => {
   const e = editor('map', { on: true,
     rect: { left: 10, top: 10, width: 100, height: 40 }, manualSize: { width: 150, height: 60 } });
