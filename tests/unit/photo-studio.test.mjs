@@ -2277,6 +2277,28 @@ test("library list projects rows without the blob; DOWNLOAD fetches the blob on 
   assert.ok(idb.rows.get("big").blob, "the store still holds the blob");
   assert.ok(idb.kinds.includes("openCursor") && !idb.kinds.includes("getAll"), "list reads by cursor, never getAll (full blobs): " + idb.kinds);
 });
+test("library list omits background data URLs; MENU BACKGROUND fetches background on demand (#12105)", async () => {
+  const BG = "data:image/jpeg;base64,SE9NRQ==";
+  const idb = photoDb([{ id: "pic", at: 5, title: "Pic", thumb: "data:image/jpeg;base64,ZmFrZQ==", background: BG, blob: new Blob(["x"]), aspect: "wide" }]);
+  const libCtx = vm.createContext({ indexedDB: idb, Blob, setImmediate, queueMicrotask });
+  vm.runInContext(librarySource, libCtx, { filename: absSrc("js/ui/photo-library.js") });
+  const list = await libCtx.PhotoLibrary.library("list", null, []);
+  assert.equal(list.length, 1);
+  assert.equal("background" in list[0], false);
+  assert.equal("blob" in list[0], false);
+  assert.equal(await libCtx.PhotoLibrary.library("background", "pic"), BG);
+  const b = boot({ indexedDB: idb });
+  b.win.innerWidth = 852; b.win.innerHeight = 393;
+  b.api.open();
+  for (let i = 0; i < 6; i++) await turn();
+  const albumRow = (await b.api.album())[0];
+  assert.equal("background" in albumRow, false);
+  const kindsBefore = idb.kinds.length;
+  b.dom.byId("ps-library").children[0].children.find((el) => el.textContent.endsWith("MENU BACKGROUND")).click();
+  for (let i = 0; i < 8; i++) await turn();
+  assert.ok(idb.kinds.slice(kindsBefore).includes("get"), "MENU BACKGROUND reads the row by id before choosing");
+  assert.equal(b.storage.get("apex26.photoBackground"), BG);
+});
 test("an oversize import clears the file input so the same path can be re-picked (#7240)", async () => {
   const b = boot(); b.api.open();
   const input = b.dom.byId("ps-import"); input.value = "C:/big.png";
