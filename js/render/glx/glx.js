@@ -1895,16 +1895,22 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
   // col,idx,mat} geometry works in both paths.
   function createInstancedBatch(data, matrices, colors, opts) {
     const mesh = createMesh(data);
-    // createMesh returns null on a lost/absent context (ctxGone) — every batch
-    // consumer (drawInstanced/castShadowInstanced/freeInstancedBatch) already
-    // null-guards, so fail closed here rather than deref null.vao. The old
-    // unguarded read threw "reading 'vao'" on racy menu-scene warmup.
-    if (!mesh) return null;
-    const vao = mesh.vao;
-    gl.bindVertexArray(vao);
+    if (!mesh) return null;   // lost context or allocation failure
+    // No caller can free a partial batch if upload or spatial bucketing fails.
+    let batch;
+    try {
+      batch = initInstancedBatch(mesh, data, matrices, colors, opts);
+      return batch;
+    } finally {
+      if (!batch) freeInstancedBatch(mesh);
+    }
+  }
 
-    const ibo = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, ibo);
+  function initInstancedBatch(mesh, data, matrices, colors, opts) {
+    mesh.ibo = gl.createBuffer();
+    if (!mesh.ibo) return null;
+    bindVAO(mesh.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, mesh.ibo);
     gl.bufferData(gl.ARRAY_BUFFER, matrices, gl.STATIC_DRAW);
     // A mat4 attribute is four consecutive vec4 slots — WebGL2 has no mat4
     // attribute type, the four columns must be declared individually.
@@ -1915,30 +1921,23 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       gl.vertexAttribDivisor(loc, 1);
     }
 
-    let cbo = null;
+    mesh.cbo = null;
     if (colors && colors.length) {
-      cbo = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, cbo);
+      mesh.cbo = gl.createBuffer();
+      if (!mesh.cbo) return null;
+      gl.bindBuffer(gl.ARRAY_BUFFER, mesh.cbo);
       gl.bufferData(gl.ARRAY_BUFFER, colors, gl.STATIC_DRAW);
       gl.enableVertexAttribArray(9);
       gl.vertexAttribPointer(9, 3, gl.FLOAT, false, 12, 0);
       gl.vertexAttribDivisor(9, 1);
     }
-    gl.bindVertexArray(null);
-
+    bindVAO(null);
     mesh.instances = matrices.length / 16;
     mesh.visible = mesh.instances;    // culling narrows this; see cullInstances()
-    mesh.ibo = ibo;
-    mesh.cbo = cbo;
 
-    // Optional spatial buckets for per-frame frustum culling. WebGL2 has NO
-    // baseInstance, so an instanced draw always starts at instance 0 — a visible
-    // subset cannot be expressed as an offset. The only way to draw part of a
-    // batch is to PACK the visible instances to the front of the buffer and
-    // re-upload, which is what cullInstances() does; these buckets are what keep
-    // that repack proportional to what is on screen rather than to the whole
-    // batch. Same 72 m grid the chunked meshes use, so the two agree about what
-    // "nearby" means.
+    // WebGL2 lacks baseInstance. cullInstances packs visible instances at
+    // offset 0. Buckets on the same 72 m grid as chunked meshes keep repacks
+    // proportional to the visible set instead of the whole batch.
     if (opts && opts.cellSize > 0) {
       const cell = opts.cellSize;
       mesh.cells = Frustum.bucketInstances(matrices, mesh.instances, data.pos, cell, opts.radius);
