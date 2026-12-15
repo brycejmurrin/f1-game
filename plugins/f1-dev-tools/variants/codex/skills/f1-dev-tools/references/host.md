@@ -3,7 +3,7 @@
 Prefer the existing F1 Cloud MCP 1.19 App connection. This account package declares no local stdio servers. Desktop launchers and bridge scripts are optional.
 
 1. Discover exposed tools by suffix (possible prefix `mcp__codex_apps__f1_cloud_mcp_1_19_`). Inspect MCP `tools/list` and input schemas before newer routes. Configuration, examples and installed skills cannot establish attachment or upgrade a checkout.
-2. Call hosted `apex_status` before workspace/browser work. Check only relevant `apex_help` schemas, `apex_catalog` IDs and `apex_doctor` prerequisites. Reuse current results within scope. A working hosted read needs no local setup, install or restart.
+2. Call hosted `apex_status` before workspace/browser work. Compare the returned SHA to your target even if `stale:false`. Check only relevant `apex_help` schemas, `apex_catalog` IDs and `apex_doctor` prerequisites. Reuse current results within scope. A working hosted read needs no local setup, install or restart.
 3. On failure preserve the exact error. Follow [MCP recovery](recovery.md) once before retry, route change or handback. Children defer browser and lifecycle recovery to the parent. Report missing or unauthorized capabilities and supported fallbacks. For stale sessions follow [environment.md](environment.md). Never duplicate servers/tunnels or replace credentials, App or tunnel identities at startup.
 4. Use the game's Apex tools and camera tuner. See [workflows.md](workflows.md) for camera/replay, [UI inspection](ui-inspection.md), [profiling, memory, graphics and debugging](profiling.md), [garage angles and parts](garage-parts.md), or [Cloud harness and catalog checks](cloud-harness.md) for Cursor Cloud, Grok Cloud, Claude Code Cloud and attached App sync.
 

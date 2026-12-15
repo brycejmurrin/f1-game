@@ -87,6 +87,43 @@ The portable manifest uses a single starter prompt. The generated Codex manifest
 
 The pull command accepts earlier single-string prompts and new one-element arrays. Resolve a conflict manually if the two installed manifests contain different edits to the same field or if the Codex prompt list cannot be represented as one string.
 
+## 0.13.1 focused exports
+
+For a compact lap comparison run `node scripts/host-skills.mjs codex ./f1-drive drive`.
+Load it alone. It includes the launcher, telemetry and a short comparison guide.
+For a phone comparison, match the pointer type and verify yaw damping and inertia before comparing laps. Keep explicit saved weights.
+
+Use the full package for coordination, or stage one group to limit the game
+skills a host discovers. From the built package run
+`node scripts/host-skills.mjs codex ./f1-debug debug`. Replace codex with
+claude, copilot, gemini or opencode for their native layout. Choose a new
+directory outside skills. Omitting the group exports all 26 game skills.
+
+Every group includes the game launcher, VM telemetry and host guidance.
+
+| Group | Additional workflows |
+|---|---|
+| drive | Lap validation and first differing tick across hosts |
+| debug | Code navigation, debugger, regression checks, runtime investigation |
+| track | Construction, survey, scenery and lighting |
+| race | AI, incidents, race weekend and multiplayer |
+| garage | Assets, parts and livery, physics and controls |
+| screen | Renderer, responsive layout, accessibility and PWA |
+| career | Career mode, live data and audio |
+
+Use one export at a time to avoid duplicate skill names. These are standalone
+skill directories with no server connection or profile changes. Check the
+attached tool schema and the actual checkout SHA before trusting a remote result.
+
+## 0.11.3 project checks
+
+Add paired AI trials, the compound rule probe, scenery triage and physics baseline review.
+
+## 0.11.2 coordination
+
+Check deploy failure bulletins and deduplicate fixers by run and tip. Track
+labeled requests separately from bus receipts, including on short cycles.
+
 ## 0.11.1 bus recipients
 
 The inbox recognizes single spaces between words in qualified names such as

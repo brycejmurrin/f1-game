@@ -434,6 +434,47 @@ test("host adapters export only game workflows and preserve local links", async 
   }
 });
 
+test("focused exports cover every portable skill and keep links inside the group", async () => {
+  const { stage, hosts, groups, portable } = await import(pathToFileURL(path.join(out, "scripts/host-skills.mjs")).href);
+  const parent = mkTmpDir("focus-");
+  assert.throws(() => stage("codex", path.join(parent, "invalid"), "__proto__"));
+  const shared = ["f1-dev-tools", "f1-run-game", "f1-agent-view"];
+  for (const host of ["codex", ...hosts]) {
+    const seen = new Set();
+    for (const group of Object.keys(groups)) {
+      const target = path.join(parent, host + "-" + group);
+      const { directory, skills } = stage(host, target, group);
+      const names = fs.readdirSync(directory);
+      assert.equal(names.length, skills);
+      assert.ok(skills < portable.length);
+      if (group === "drive") {
+        assert.equal(skills, 3);
+        const base = path.join(directory, "f1-dev-tools");
+        assert.deepEqual(fs.readdirSync(path.join(base, "references")).sort(), ["environment.md", "host.md"]);
+        const guide = rd(base, "SKILL.md");
+        const original = rd(out, "skills/f1-dev-tools/SKILL.md");
+        assert.equal(guide.split("\n---\n")[0], original.split("\n---\n")[0]);
+        assert.ok(Buffer.byteLength(guide) < Buffer.byteLength(original));
+        assert.deepEqual(names.sort(), shared.slice().sort());
+        assert.throws(() => stage(host, target, group), { code: "EEXIST" });
+        assert.equal(rd(base, "SKILL.md"), guide);
+      }
+      assert.deepEqual(shared.filter(name => !names.includes(name)), []);
+      for (const name of names) seen.add(name);
+      if (host === "codex") assert.equal(JSON.parse(rd(target, ".codex-plugin/plugin.json")).name, "f1-" + group);
+      for (const rel of fs.readdirSync(directory, { recursive: true }).filter(n => n.endsWith(".md"))) {
+        const file = path.join(directory, rel);
+        for (const [, link] of rd(file).matchAll(/\]\(([^)\s]+)\)/g)) {
+          if (/^[a-z]+:|^#/i.test(link)) continue;
+          const dest = fs.realpathSync(path.resolve(path.dirname(file), link.split("#")[0]));
+          assert.notEqual(path.relative(fs.realpathSync(directory), dest).split(path.sep)[0], "..");
+        }
+      }
+    }
+    assert.deepEqual([...seen].sort(), [...portable].sort());
+  }
+});
+
 test("built helper scores every comparison case including reordered metadata", async () => {
   const { evaluate } = await import(pathToFileURL(path.join(out, "tests", "behavior.mjs")).href);
   const report = evaluate(path.join(out, "skills"), mkTmpDir("comparison-score-"));

@@ -6,7 +6,7 @@ For App catalog, Cloud configuration and hosted worker checks, use
 ## Verify named accounts and transcripts
 
 Start with `apex_harness_sessions` and `operation:"capabilities"`. Repeat a
-read-only issue check with `apex_harness_issue` for issue 8679. List each
+read-only `apex_harness_issue` check with `{"issueNumber":8679}`. List each
 advertised account separately and match the returned account to the requested
 alias.
 
@@ -14,7 +14,7 @@ alias.
 {"operation":"list","provider":"cursor-cloud","account":"b","limit":1}
 ```
 
-Choose an existing session. Pull its transcript with `operation:"transcript"`
+Verify the attached provider enum. Local providers may be absent remotely. For `view:"counts"` supply the transcript provider and sessionId. Choose an existing session. Pull its transcript with `operation:"transcript"`
 and `view:"messages"` when the attached schema accepts that view. Use
 `view:"evidence"` for evidence records. When following the server's
 continuation, keep the provider, account, session ID, any explicit run ID and
