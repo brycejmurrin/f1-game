@@ -220,7 +220,8 @@ test("TLX soft blit pools the unstride buffer and writes ImageData in one pass",
   assert.match(start, /_unstrideIntoSoft\(src, w, h, _softImg\.data\)/);
   assert.doesNotMatch(start, /_readLdr\(req/,
     "soft blit must not take the pooled capture path (extra copy)");
-  assert.match(src, /data: new Uint8ClampedArray\(pack\.data\)/,
+  assert.match(fnSource(src, "function _readLdr(rt, readW, readH) {"),
+    /data: new Uint8ClampedArray\(_unstrideRgba\(src, w, h\)\)/,
     "capturePixels must clone off the pool so a held shot stays stable");
 });
 
@@ -835,4 +836,24 @@ test("GLX soft-present draws an explicit capture inside the software-GL defer, a
   assert.equal(reads.length, 1, "no readPixels for the passive arm that follows");
   assert.equal(ctx2d.drawn, undefined);
   assert.equal(soft.gen(), 2, "the passive arm is consumed with a generation bump, as before (#3589)");
+});
+
+test("TLX concurrent WebGPU captures keep distinct pixels when both reads settle together", async () => {
+  const src = read("js/render/three/tlx.js");
+  const pending = [];
+  const api = vm.runInNewContext(`
+    let _unstridePool = null;
+    ${fnSource(src, "function _ensureUnstridePool(need) {")}
+    ${fnSource(src, "function _unstrideRgba(src, w, h) {")}
+    ${fnSource(src, "function _readLdr(rt, readW, readH) {")}
+    ({ ${fnSource(src, "capturePixels() {")} })`, {
+    ownGL: null, _captureRT: () => ({ width: 1, height: 1 }),
+    renderer: { readRenderTargetPixelsAsync: () => new Promise(resolve => pending.push(resolve)) },
+  }, { filename: absSrc("js/render/three/tlx.js") });
+  const first = api.capturePixels(), second = api.capturePixels();
+  pending[0](Uint8Array.of(10, 20, 30, 89));
+  pending[1](Uint8Array.of(40, 50, 60, 89));
+  const [a, b] = await Promise.all([first, second]);
+  assert.deepEqual([...a.data], [10, 20, 30, 255]);
+  assert.deepEqual([...b.data], [40, 50, 60, 255]);
 });
