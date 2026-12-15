@@ -26,29 +26,13 @@ const SceneryPitBays = (function () {
              mat: narrow(m.mat, mx < 256 ? Uint8Array : Uint16Array), idx: narrow(m.idx, hi < 65536 ? Uint16Array : Uint32Array) };
   }
   const legacyLowTier = () => typeof GLX !== "undefined" && !!GLX && !!GLX.mobileTier;
-  let _activeGfx = null;
-  let _tracksBuildWrapped = false;
+  // The build's own tier arrives as clearLowTier's argument (build-props passes its gfx's mobileTier, #12437 M2);
+  // with none, the game's backend, then the GLX global, decides.
   function activeMobileTier() {
-    if (_activeGfx && _activeGfx.mobileTier) return true;
     if (typeof G !== "undefined" && G && G.gfx && G.gfx.mobileTier) return true;
     return legacyLowTier();
   }
-  function wrapSyncBuild(fn) {
-    return function(def, opts) {
-      _activeGfx = (opts && opts.gfx) || (typeof GLX !== "undefined" ? GLX : null);
-      try { return fn.call(Tracks, def, opts); }
-      finally { _activeGfx = null; }
-    };
-  }
-  function ensureTracksBuildWrap() {
-    if (_tracksBuildWrapped || typeof Tracks === "undefined") return;
-    if (typeof Tracks.build !== "function") return;
-    _tracksBuildWrapped = true;
-    // Sync path only: buildPaced takes alive/onAbandon/budget/pace — a (def, opts) wrapper would drop them (#11067).
-    Tracks.build = wrapSyncBuild(Tracks.build);
-  }
   function bayMesh(rowEntry) {
-    ensureTracksBuildWrap();
     if (typeof GarageScene === "undefined" || typeof GarageScene.buildStatic !== "function") return null;
     const key = rowEntry.team + "|" + rowEntry.col.join(",") + "|" + rowEntry.col2.join(",");
     let m = BAY_CACHE.get(key);
@@ -62,7 +46,6 @@ const SceneryPitBays = (function () {
     return m;
   }
   function clearLowTier(mobileTier) {
-    ensureTracksBuildWrap();
     const tier = mobileTier !== undefined ? !!mobileTier : activeMobileTier();
     if (tier) BAY_CACHE.clear();
   }
