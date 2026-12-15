@@ -21,12 +21,26 @@ test("short Safari keeps Settings search visible above the focused launcher", as
     await page.goto(String(baseURL));
     await page.waitForFunction(() => !!window.__apex, null, { polling: 100, timeout: BOOT_MS });
     await page.evaluate(() => window.__apex.headless(true));
-    await page.locator("#mb-settings").tap();
     const controls = page.locator("#pm-open-controls");
-    await expect(page.locator("#pmsettings-inner")).toHaveAttribute("data-density", "compact");
-    await expect(controls).toBeFocused();
-    await expect(controls).toBeInViewport({ ratio: 1 });
-    await expect(page.getByRole("searchbox", { name: "Find a setting" })).toBeInViewport({ ratio: 1 });
+    const search = page.getByRole("searchbox", { name: "Find a setting" });
+    const header = page.locator("#pmsettings-inner > .sheet-head");
+    async function checkOpening() {
+      await page.locator("#mb-settings").tap();
+      await expect(page.locator("#pmsettings-inner")).toHaveAttribute("data-density", "compact");
+      await expect(controls).toBeFocused();
+      await expect(controls).toBeInViewport({ ratio: 1 });
+      await expect(search).toBeInViewport({ ratio: 1 });
+      // Native autofocus runs before compact mode, but the resulting scroll persists after layout.
+      await expect.poll(async () => {
+        const [field, head] = await Promise.all([search.boundingBox(), header.boundingBox()]);
+        return field && head ? field.y - (head.y + head.height) : -Infinity;
+      }).toBeGreaterThanOrEqual(0);
+    }
+    await checkOpening();
+    await page.locator("#pm-settings-body").evaluate(el => { el.scrollTop = el.scrollHeight; });
+    await page.locator("#pm-settings-close").tap();
+    await expect(page.locator("#mb-settings")).toBeVisible();
+    await checkOpening();
   } finally {
     await context.close();
   }
