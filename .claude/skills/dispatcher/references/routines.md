@@ -21,8 +21,8 @@ instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds 
 - Cross-host requests
 
 **Reads run in the background** (Bryce, 2026-12-14 21:26Z: "the orchestrator is blocked too much by commands"): the
-cycle's GitHub reads (the bus refresh of step 3, the deploy tip of step 4, pr-board, land-stall, config-carry,
-needs-sync, deploy, status-board) go as ONE
+cycle's GitHub reads (the bus refresh of step 3, the deploy tip of step 4, pr-board, land-stall, the land gates,
+config-carry, needs-sync, deploy, status-board) go as ONE
 Bash `run_in_background` call, `node tools/ci/orch-cycle.mjs --sessions <each saved page>` (`--only a,b` for a
 subset, `--list` for the steps); act on its completion notice, whose summary keeps only the lines a step below acts
 on (full output: `artifacts/logs/orch-cycle/<step>.log`). Only the acts (acks, messages, labels) run in the foreground.
@@ -94,6 +94,9 @@ on (full output: `artifacts/logs/orch-cycle/<step>.log`). Only the acts (acks, m
 2. `node tools/ci/land-stall.mjs`: one line per `LAND-STALL` / `TRAIN-IDLE` / `LAND-QUEUE` / `STALE-GATE` onto the
    status page (#7837 F3); it is the stall authority. `STALE-GATE #n` (gate parked behind a train, none open for
    45 min) is never a re-flip: ONE land.yml `stale=true` dispatch for all such lines, logged. A car of an open train gets no line and is never re-flipped.
+   A land PR's gate state is the orch-cycle `gates` block (`pr-board --json`: one `GATE #n <state age @tip>` line
+   per `land` PR with its STALE / REFUSED / ARM-RACE flags), never a per-PR `merge-gate --pr` (60–163 s each; three
+   such reads died at exit 143 in one cycle, retro #11889 R14).
    `TRAIN-IDLE … → screen in flight: run <id>`: wait; never dispatch (each dispatch queues another ~12 min serial
    screen in `land-train-screen` and another `merge train` job in `land-train`). `→ no screen`: ONE land.yml
    `stale=true` dispatch, logged (shared with any STALE-GATE dispatch). Pending `Land stale sweep` runs stacked
