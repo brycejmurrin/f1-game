@@ -441,9 +441,9 @@ test("lock-up rumble reads the FINAL lock: κ with WheelState on, the heuristic 
   assert.ok(Math.abs(heavy.brake[0][0] - (0.25 + heavy.car.wheelLock * 0.45)) < 1e-12);
 });
 
-test("module bag is { create, tyreSat } (#11600)", () => {
+test("module bag is { create, tyreSat, wakeAeroGrip } (#11600, #12417)", () => {
   const { PlayerForces } = load();
-  assert.deepEqual(Object.keys(PlayerForces).sort(), ["create", "tyreSat"]);
+  assert.deepEqual(Object.keys(PlayerForces).sort(), ["create", "tyreSat", "wakeAeroGrip"]);
 });
 
 test("every ctx.<name> read in player-forces.js is documented in step()'s ctx comment (#11600)", () => {
@@ -459,4 +459,59 @@ test("every ctx.<name> read in player-forces.js is documented in step()'s ctx co
   assert.ok(reads.length > 20, `scan found ${reads.length} ctx reads`);
   const missing = reads.filter((n) => !new RegExp(`\\b${n.replace(/\$/g, "\\$")}\\b`).test(doc));
   assert.deepEqual(missing, [], "add these to the ctx comment above step()");
+});
+
+// #12417 M1: the dirty-air wake came off the WHOLE grip term ((1 + DF·aeroDf·q)·dirtyMul), so CFD wake with
+// X-mode flaps open fell below a no-downforce car. It now comes off the aero term only: aeroGrip >= 1 for every
+// dirtyMul in [0, 1] and aeroDf in [0.22, 1], and Z-mode keeps the old value (the wake's size is unchanged).
+test("wake costs aero grip only: aeroGrip >= 1 over dirtyMul [0,1] x aeroDf [0.22,1]; Z-mode unchanged", () => {
+  const { PlayerForces, PhysicsConsts } = load();
+  const DF = PhysicsConsts.DOWNFORCE, f = PlayerForces.wakeAeroGrip;
+  assert.equal(typeof f, "function");
+  for (let q = 0; q <= 1.0001; q += 0.05) {
+    const aeroZ = DF * Math.min(1, q);
+    for (let m = 0; m <= 1.0001; m += 0.01) {
+      const dirtyMul = Math.min(1, m);
+      for (let a = 0.22; a <= 1.0001; a += 0.02) {
+        const aeroDf = Math.min(1, a), g = f(aeroZ, aeroDf, dirtyMul);
+        assert.ok(g >= 1, `aeroGrip ${g} < 1 at q=${q} dirtyMul=${dirtyMul} aeroDf=${aeroDf}`);
+        assert.ok(g <= 1 + aeroZ * aeroDf + 1e-12, "the wake never adds grip");
+      }
+    }
+  }
+  // Every wake the model can produce (DirtyAir.mul, any level/exposure/speed): Z-mode equals the old form.
+  const D = PhysicsConsts.DirtyAir, vTop = 72;
+  for (const mode of ["classic", "cfd"]) {
+    for (const wake of [0.25, 0.5, 1]) {
+      for (const v of [20, 45, 72]) {
+        const dirtyMul = D.mul(wake, v, mode, DF, vTop), aeroZ = DF * Math.min(1, (v / vTop) ** 2);
+        assert.ok(Math.abs(f(aeroZ, 1, dirtyMul) - (1 + aeroZ) * dirtyMul) < 1e-12, `Z-mode ${mode} w=${wake} v=${v}`);
+      }
+    }
+  }
+  // The reported case: CFD, full exposure, top speed, X-mode (aeroDf 0.22) was ~0.84 — now above 1.
+  const cfd = D.mul(1, vTop, "cfd", DF, vTop);
+  assert.ok((1 + DF * 0.22) * cfd < 1, "fail-before: the old form was below a no-downforce car");
+  assert.ok(f(DF, 0.22, cfd) > 1);
+});
+
+test("step: CFD wake in X-mode leaves c._aeroGrip >= 1 and still records c._dirtyAirMul", () => {
+  const { PlayerForces, TyreModel, PhysicsConsts } = load();
+  const api = PlayerForces.create({});
+  const tyres = TyreModel.create({ get raceTyreWear() { return "off"; }, store: { get: () => "off", set: () => {} } });
+  const L = 3.2, FW = PhysicsConsts.FRONT_WEIGHT, ar = FW * L, af = L - ar;
+  const dirtyMul = PhysicsConsts.DirtyAir.mul(1, 72, "cfd", PhysicsConsts.DOWNFORCE, 72);
+  const c = {
+    human: true, isPlayer: false, speed: 72, axEstSm: 0, aeroX: 1, wake: 1,
+    vLat: 0, yawRateCur: 0, head: 0, brakeStab: 1, rearUtil: 0,
+    brakeBias: null, rollBalance: 0.5, lateralAccel: 0, offroad: false, tread: 0, flatSpot: 0,
+  };
+  api.step(c, {
+    dt: DT, driverDelta: 0.02, assistDelta: 0, lineDelta: 0, onThrottle: false, throttleLvl: 0, gearMult: 1,
+    deploy: 0, braking: false, surfaceMu: 1, kerbGrip: 1, bankMu: 1, modsCornering: 1,
+    loadF: FW, loadR: 1 - FW, vertLoad: 0, af, ar, sp: 1, steer: 0.1,
+    weatherGrip: 1, aeroDf: 0.22, dirtyMul, coastCut: 0, vTopNow: 72, tyres, tune: TUNE,
+  });
+  assert.ok(c._aeroGrip >= 1, `_aeroGrip ${c._aeroGrip}`);
+  assert.equal(c._dirtyAirMul, dirtyMul, "coach evidence keeps the applied wake multiplier");
 });

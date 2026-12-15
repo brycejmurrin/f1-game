@@ -25,6 +25,18 @@ const PlayerForces = (function () {
     return -mu * TyreModel.lateralCurve(cs * a / mu, floor, fallW, hold);
   }
 
+  // DIRTY AIR → AERO GRIP (#12417 M1). dirtyMul (PhysicsConsts.DirtyAir.mul) is a
+  // whole-grip multiplier sized for a Z-mode car, 1 + aeroZ (aeroZ = DOWNFORCE·q).
+  // Multiplying the whole term also cut MECHANICAL grip: CFD wake + X-mode fell
+  // below a no-downforce car (~0.84). Here the same loss comes off the aero term
+  // alone, as the fraction of Z-mode aero the wake takes, so Z-mode is unchanged
+  // (1 + aeroZ·(1 − frac) = dirtyMul·(1 + aeroZ)) and the result is never < 1.
+  function wakeAeroGrip(aeroZ, aeroDf, dirtyMul) {
+    if (!(aeroZ > 0)) return 1;
+    const frac = Math.min(1, Math.max(0, (1 - dirtyMul) * (1 + aeroZ) / aeroZ));
+    return 1 + aeroZ * aeroDf * (1 - frac);
+  }
+
   // Pooled scratch for DebrisWorld.tyreMarble (read-only inside that hook).
   const _marbleArg = { lock: 0, slip: 0, speed: 0 };
 
@@ -167,8 +179,8 @@ const PlayerForces = (function () {
     // loss of grip at exactly the speed where aero load is doing the most work.
     // ...and the same wake penalty the AI pays (dirtyAirMul): following costs
     // downforce for everyone, or the assist is a cheat in one direction.
-    const aeroGrip = (1 + DOWNFORCE * aeroDf * Math.min(1, (vAbs / vTopSafe) ** 2))
-      * dirtyMul;
+    // The wake comes off the aero term only, never mechanical grip (wakeAeroGrip).
+    const aeroGrip = wakeAeroGrip(DOWNFORCE * Math.min(1, (vAbs / vTopSafe) ** 2), aeroDf, dirtyMul);
     c._dirtyAirMul = dirtyMul;      // read-only coach evidence: actual applied wake multiplier
     c._coachAssisted = Math.abs(assistDelta) + Math.abs(lineDelta) > 1e-6;
     c._aeroGrip = aeroGrip;          // see c._vmaxNow — the other half of the trade
@@ -513,6 +525,6 @@ const PlayerForces = (function () {
     }
   }
 
-  return { create, tyreSat };   // recoverBlocked/assistYawEase are instance-only (#11600)
+  return { create, tyreSat, wakeAeroGrip };   // recoverBlocked/assistYawEase are instance-only (#11600)
 })();
 Object.freeze(PlayerForces);
