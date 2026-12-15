@@ -162,7 +162,7 @@ not tabled: they move with every edit and nothing reads them.
 | `pair-` | `overlays.css` | `race-setup.css` | `.pane-pair` slots (`.pair-side`, `.pair-main`, `.pair-foot-full`) |
 | `pane-` | `overlays.css` | — | `.pane-pair` and its foot variants |
 | `pc-` | `hud.css` | `helmet-visor.css`, `photo-studio.css`, `touch-controls.css`, `tuner.css` |  |
-| `photo-` | `photo-studio.css` | `experience.css`, `overlays.css`, `tuner.css`, `watch-transport.css` |  |
+| `photo-` | `photo-studio.css` | `experience.css`, `menu-destinations.css`, `overlays.css`, `tuner.css`, `watch-transport.css` |  |
 | `player-` | `player-tools.css` | — |  |
 | `pm-` | `settings-controls.css` | `components.css`, `dialogs.css`, `hud.css`, `player-tools.css`, `settings.css`, `tokens.css` |  |
 | `preset-` | `tuner.css` | `components.css`, `race-setup.css`, `settings-controls.css`, `settings.css` |  |
@@ -279,7 +279,7 @@ missing class, a file that left, or a file that joined.
 - `.pc-uihidden` — `helmet-visor` + `hud` + `touch-controls`. Photo-mode HIDE HUD: `hud` clears the driving chrome for an unobstructed frame; `helmet-visor` drops the refraction filter with it.
 - `.pc-nopanel` — `hud` + `tuner`
 - `.photo-mode` — `photo-studio` + `tuner` + `watch-transport`. Hides playback chrome during composition.
-- `.photo-studio-open` — `experience` + `overlays` + `photo-studio`. Scene-only composition.
+- `.photo-studio-open` — `experience` + `menu-destinations` + `overlays` + `photo-studio`. Scene-only composition.
 - `.cs-liv-editor` / `.cs-liv-ed-row` / `.cs-opt-desc` / `.cs-liv-ed-btns` / `.cs-liv-ed-prev` — `carsetup` + `garage-experience`. The paint editor's rows are built in carsetup.css; garage-experience.css owns the greyed-row look and its visible reason line (`[data-liv-why]`), and shows the editor's live feedback (`.cs-opt-desc[role=status]`, `[aria-live]`) on the compact tier that otherwise hides `.cs-opt-desc`. The car-area tabs pin `.cs-liv-ed-btns` (CANCEL / SAVE) at the foot of the pane and shrink the `.cs-liv-ed-prev` swatch to a strip.
 - `.cs-opt` — `carsetup` + `components` + `garage-experience`
 - `.cs-tab` / `.cs-unlimited-btn` — `carsetup` + `components`
