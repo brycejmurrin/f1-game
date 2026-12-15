@@ -729,6 +729,32 @@ for (const failure of ["fallback", "surface", null]) {
 }
 
 
+for (const stage of ["circuit", "scenery"]) {
+  test(`a build canceled during a ${stage} retry skips downstream loads`, async () => {
+    const loads = [];
+    let retry;
+    const w = spawnWorker({ importScripts(_ctx, url) {
+      if (!retry) throw Object.assign(new Error("offline"), { name: "NetworkError" });
+      if (url.startsWith("scenery.js") && stage === "circuit") loads.push("scenery");
+    } });
+    w.ctx.setTimeout = fn => { retry = fn; };
+    w.ctx.Tracks = {
+      LIST: [{ id: "spa" }], circuitPayloadResident: () => stage !== "circuit" || !!retry,
+      fullRaw: () => null,
+    };
+    w.ctx.Assets = { seedModels() { loads.push("seed"); }, modelsReady() { loads.push("models"); } };
+    const pending = w.send({ type: "build", seq: 1, idx: 0, id: "spa", checkLive: true,
+      circuit: "circuit.js", scenery: "scenery.js", models: {} });
+    await tick();
+    assert.equal(typeof retry, "function");
+    await w.send({ type: "buildPermit", seq: 1, live: false });
+    retry();
+    await pending;
+    assert.deepEqual(w.posted, []);
+    assert.deepEqual(loads, []);
+  });
+}
+
 test("opt-in liveness cancels obsolete init/model waits without canceling independent owners", async () => {
   let bridge;
   const gates = new Map(), built = [], posts = [];
