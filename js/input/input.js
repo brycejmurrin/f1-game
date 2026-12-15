@@ -2017,6 +2017,8 @@ const Input = (function () {
       return;
     }
     padConnected = true;
+    // Like buttons, a mapped pedal must show a fresh edge after a gap.
+    if (padSnapshotLost) padThrottleAxisHigh = true;
     const navMenu = window.UiLayers?.navOpen();
     let menuOpen = navMenu || camPickerOpen(), paused;
     setPhysicalPadAvailable(true);
@@ -2101,9 +2103,8 @@ const Input = (function () {
     const axisWasHigh = padThrottleAxisHigh;
     padThrottleAxisHigh = pedalLevel(padPedalAxis(axes, "throttle"), padPedalDeadzone.throttle) > 0.5;
     if (throttleIsToggle()) {
-      const btnRise = padActEdge(pad, "throttle") && !axisWasHigh;
-      const axisRise = padThrottleAxisHigh && !axisWasHigh && !(padActVal(pad, "throttle", consumed) > 0);
-      if (padOwnsDrive && (btnRise || axisRise)) padThrottleToggle = !padThrottleToggle;
+      if (padOwnsDrive && !axisWasHigh && (padActEdge(pad, "throttle") ||
+          (padThrottleAxisHigh && !(padActVal(pad, "throttle", consumed) > 0)))) padThrottleToggle = !padThrottleToggle;
       padThrottle = padThrottleToggle;
       padThrottleVal = padThrottleToggle ? 1 : 0;
     } else {
