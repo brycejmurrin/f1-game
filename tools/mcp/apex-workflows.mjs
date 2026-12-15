@@ -186,10 +186,13 @@ function mergeShapes([first, ...rest]) {
 }
 
 export function workflowCatalog(schemaFor, captureShotSchema) {
-  return Object.entries(workflows).map(([name, { selector, leaves, ...entry }]) => {
+  // A router over a router (apex_harness → apex_harness_control) reads the entry built just before it.
+  const built = [];
+  const leafSchema = (leaf) => built.find((entry) => entry.name === leaf)?.inputSchema ?? schemaFor(leaf);
+  for (const [name, { selector, leaves, ...entry }] of Object.entries(workflows)) built.push((() => {
     const modes = Object.entries(leaves).map(([mode, leaf]) => {
       if (leaf === "output_read") return [mode, savedOutputInput];
-      if (mode !== "durable_frame") return [mode, schemaFor(leaf)];
+      if (mode !== "durable_frame") return [mode, leafSchema(leaf)];
       const { kind: _kind, ...properties } = captureShotSchema.properties;
       return [mode, { ...captureShotSchema, properties, required: captureShotSchema.required.filter(key => key !== "kind") }];
     });
@@ -212,7 +215,8 @@ export function workflowCatalog(schemaFor, captureShotSchema) {
       },
       variants: Object.fromEntries(modes),
     };
-  });
+  })());
+  return built;
 }
 
 export function extendHarnessSessions(schema, schemaFor, cursorVerbs) {

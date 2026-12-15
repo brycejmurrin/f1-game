@@ -919,7 +919,7 @@ export async function createGateway({
         name === 'apex_tools__apex_evidence' || captureDryRun) return directCall(name, args, signal, timing);
     // These observations do not touch the browser lease or diagnostic overlays.
     // Debugger collection control must remain reachable during a pending command.
-    if (APEX_READS.has(name) || name === 'apex_lsp__lsp_script_edges' || name === 'js_debugger__debugger_wait' ||
+    if (APEX_READS.has(name) || name === 'apex_lsp__lsp_script_edges' || (name === 'apex_lsp__lsp' && args?.op === 'edges') || name === 'js_debugger__debugger_wait' ||
         name === 'js_debugger__debugger_collect_status' || name === 'js_debugger__debugger_collect_cancel' ||
         (name === 'apex_tools__apex_agent' && args?.vm === true) ||
         (name === 'apex_tools__apex_capture_set' && args?.dryRun === true)) {
