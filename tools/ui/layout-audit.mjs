@@ -123,6 +123,11 @@ export function markAbsentRoot(row) {
   return row;
 }
 
+export function mergeAuditRows(prior, rows) {
+  const refreshed = new Set(rows.map(auditCellKey));
+  return [...prior.filter((p) => !refreshed.has(auditCellKey(p))).map(markAbsentRoot), ...rows];
+}
+
 export function parseArgv(argv) {
   makeFlags(argv, LAYOUT_AUDIT_FLAGS); // throws CliArgError on an unknown --flag, before any launch
   const has = (f) => argv.includes(f);
@@ -1033,14 +1038,13 @@ reportTiming.start("artifact-write");
 // viewport silently throws the other hundred away.
 let prior = [];
 try { prior = JSON.parse(fs.readFileSync(path.join(OUT, "audit.json"), "utf8")).rows || []; } catch {}
-const key = auditCellKey;
 // Sorted back into the canonical matrix order, so a filtered run's rows land in
 // their own columns instead of appending new ones to the right of the grid.
 const vpOrder = VIEWPORTS.flatMap(([n]) => SCALES.map((s) => n + scaleTag(s)));
 const scOrder = SCREENS.map((s) => s.id);
 const thOrder = ["dark", "light"];
 const rank = (r) => [scOrder.indexOf(r.screen), vpOrder.indexOf(r.viewport) * thOrder.length + thOrder.indexOf(rowTheme(r))];
-const merged = [...prior.filter((p) => !rows.some((r) => key(r) === key(p))).map(markAbsentRoot), ...rows]
+const merged = mergeAuditRows(prior, rows)
   .sort((a, b) => { const [as, av] = rank(a), [bs, bv] = rank(b); return as - bs || av - bv; });
 fs.writeFileSync(path.join(OUT, "audit.json"), JSON.stringify({
   when: null, build: JSON.parse(fs.readFileSync(path.join(ROOT, "version.json"), "utf8")).build,

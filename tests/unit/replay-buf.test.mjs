@@ -59,6 +59,38 @@ test("budget stays under 0.7 MB for 22 cars / 20 s", () => {
   assert.ok(R.capacityFor(22) >= R.HZ * 10, "at least 10 s at 22 cars");
 });
 
+test("Instant Replay reuses each car's audio and pit pose through playback and seeks", () => {
+  const field = cars(2);
+  let writes = 0;
+  class CountingMap extends WeakMap {
+    set(key, value) {
+      if (field.includes(key)) writes++;
+      return super.set(key, value);
+    }
+  }
+  const R = boot(undefined, { WeakMap: CountingMap });
+  const api = R.create({ cars: field, pits: { stopAnim: () => ({ u: 0.5 }) } });
+  api.sample(0, field);
+  field[0].retired = true;
+  field[1].pitState = "box";
+  api.sample(1, field);
+  assert.equal(api.beginScrub(false), true);
+  const initial = writes;
+  for (let n = 0; n < 3; n++) {
+    api.apply(0);
+    assert.equal(R.audioRetired(field[0]), false);
+    assert.equal(R.boxU(field[1]), -1);
+    api.tickScrub(1);
+    assert.equal(R.audioRetired(field[0]), true);
+    assert.equal(R.boxU(field[1]), 0.5);
+    if (n < 2) api.togglePlay();
+  }
+  api.endScrub();
+  assert.equal(R.boxU(field[1]), -1);
+  assert.equal(R.audioRetired(field[0]), true);
+  assert.equal(writes, initial, "only the initial pose should register the field");
+});
+
 test("Instant Replay restores recorded steering direction and preserves paused live steering on exit", () => {
   const R = boot(), field = cars(1), api = R.create({ cars: field });
   Object.assign(field[0], { steerVis: -0.75, _whlVis: -0.5 });
@@ -1120,6 +1152,48 @@ test("a field replaced mid-scrub ends the scrub without restoring the old snapsh
   assert.equal(api.isScrubbing(), false, "the scrub ended");
   assert.deepEqual(fresh.map((c) => c.s), [500, 501, 502, 503], "the new field keeps its own poses");
   assert.equal(api.tickScrub(1), false, "no clock advances after");
+  assert.equal(api.beginScrub(false), false, "the old footage is discarded");
+});
+
+test("leaving Instant Replay before the next tick cannot overwrite a replacement field or replay its predecessor", () => {
+  const R = boot(), G = { cars: cars(2), paused: true }, api = R.create(G);
+  api.sample(0, G.cars);
+  api.sample(1, G.cars);
+  assert.equal(api.beginScrub(false), true);
+  G.cars = cars(2, 500);
+  assert.equal(api.endScrub(), true);
+  assert.deepEqual(G.cars, cars(2, 500));
+  assert.equal(api.beginScrub(false), false, "the new field has no recording yet");
+  api.sample(2, G.cars);
+  api.sample(3, G.cars);
+  assert.equal(api.beginScrub(false), true);
+  assert.equal(G.cars[0].s, 500);
+  G.cars = null;
+  assert.equal(api.endScrub(), true, "a torn-down field has nothing to restore");
+  assert.equal(api.endScrub(), false, "a repeated exit has no live snapshot");
+  assert.equal(api.status().frames, 0);
+});
+
+test("after teardown replay records a fresh field and an idle exit leaves it intact", () => {
+  const R = boot(), G = { cars: cars(2), paused: true }, api = R.create(G);
+  api.sample(0, G.cars);
+  api.sample(1, G.cars);
+  assert.equal(api.beginScrub(false), true);
+  G.cars = null;
+  assert.equal(api.endScrub(), true);
+
+  G.cars = cars(3, 800);
+  api.sample(0, G.cars);
+  assert.equal(api.beginScrub(false), false, "one new frame cannot borrow old footage");
+  for (const c of G.cars) c.s += 10;
+  api.sample(1, G.cars);
+  const recorded = api.status();
+  assert.equal(api.endScrub(), false);
+  assert.deepEqual(api.status(), recorded, "an idle exit preserves the recording");
+  assert.equal(api.beginScrub(false), true);
+  assert.deepEqual(G.cars.map(c => c.s), [800, 801, 802]);
+  assert.equal(api.endScrub(), true);
+  assert.deepEqual(G.cars.map(c => c.s), [810, 811, 812], "the new live poses are restored");
 });
 
 // Hunt #5694 B10: NaN survived the clamp and posed every car at NaN.

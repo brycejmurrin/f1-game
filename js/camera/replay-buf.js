@@ -5,17 +5,17 @@
 "use strict";
 const ReplayBuf = (function () {
   const clamp = M4.clamp, wrapDelta = M4.wrapDelta;
-  // Audio presentation only: live retirement/classification remains authoritative.
-  const audioStatus = new WeakMap();
+  // Audio and pit presentation only: live retirement/classification remains authoritative.
+  const scrubPoseByCar = new WeakMap();
   function audioRetired(car) {
-    let entry = audioStatus.get(car);
-    if (entry && !entry.owner.valid()) { entry.owner.release(); entry = audioStatus.get(car); }
-    return entry ? entry.retired : !!car.retired;
+    let entry = scrubPoseByCar.get(car);
+    if (entry && !entry.owner.valid()) { entry.owner.release(); entry = scrubPoseByCar.get(car); }
+    return entry ? !!(entry.status & 1) : !!car.retired;
   }
   /** The replayed stop's progress (PitLane.stopAnim's u, 0..1) for a car a scrub shows in its box; -1 otherwise. */
   function boxU(car) {
-    const entry = audioStatus.get(car);
-    return entry && entry.owner.valid() && entry.boxU >= 0 ? entry.boxU : -1;
+    const entry = scrubPoseByCar.get(car);
+    return entry && entry.owner.valid() ? entry.box : -1;
   }
   const HZ = 30;
   const WINDOW_S = 20;
@@ -76,8 +76,8 @@ const ReplayBuf = (function () {
       valid: () => !!audioCars && !!G.cars && G.cars.length === audioCars.length && audioCars.every((c, i) => G.cars[i] === c),
       release: () => {
         if (audioCars) for (const c of audioCars) {
-          const entry = audioStatus.get(c);
-          if (entry && entry.owner === audioOwner) audioStatus.delete(c);
+          const entry = scrubPoseByCar.get(c);
+          if (entry && entry.owner === audioOwner) scrubPoseByCar.delete(c);
         }
         audioCars = null;
       },
@@ -108,7 +108,7 @@ const ReplayBuf = (function () {
       sheetGeneration++; sheetBusy = false; scrubInputU = null;
       head = 0; count = 0; lastSlot = -1; tags = []; breakPending = false;
       scrubbing = false; liveSnap = null; scrubPlaying = true; scrubRate = 1;
-      // prevStatus survives: a car already out when the timeline is discarded is not a fresh retirement (alloc() zeroes it).
+      // Keep prevStatus on same-field rewinds to avoid duplicate retirements. reset() clears it for replaced car identities.
       audioOwner.release();
       hideDock();
     }
@@ -303,7 +303,9 @@ const ReplayBuf = (function () {
         // The recorded stop, not the live one: a car paused in its box replays its lap on its wheels.
         const inBox = p.box >= 0;
         if (inBox) c.pitState = "box"; else if (c.pitState === "box") c.pitState = "none";
-        audioStatus.set(c, { owner: audioOwner, retired: !!(p.status & 1), boxU: inBox ? p.box : -1 });
+        // Private pose rows refresh in place on every apply. Register once per
+        // car and reclaim the mapping if another replay took ownership.
+        if (scrubPoseByCar.get(c) !== p) { p.owner = audioOwner; scrubPoseByCar.set(c, p); }
       }
       if (typeof GameAudio !== "undefined" && GameAudio.syncReplayRpms) GameAudio.syncReplayRpms(cars);   // revs follow the replayed speed
     }
@@ -330,7 +332,7 @@ const ReplayBuf = (function () {
       snapped = !photoState.mode && !G.dbgCam && !!G.snapGameCam;
       if (snapped) G.snapGameCam();
     }
-    const _applySnap = { t: 0, k: 0, cars: [] };   // consumed at once by apply()
+    const _applySnap = { t: 0, k: 0, cars: [] };   // private rows also back the active audio and pit lookup
     let snapped = false;   // last apply() ran snapGameCam, which already resets the follows (no second reset)
     let shownK = -1;       // out.k of the last applied pose
     function apply(t, continuous = false) {
@@ -339,9 +341,9 @@ const ReplayBuf = (function () {
       // The field was replaced mid-scrub: end the scrub (no live restore — the
       // snapshot belongs to the old cars), or tickScrub keeps advancing the
       // clock over a frozen field (hunt #5694 B8).
-      if (!audioOwner.valid()) { liveSnap = null; endScrub(); return false; }
+      if (!audioOwner.valid()) { endScrub(); return false; }
       const snap = at(t, _applySnap);
-      if (!snap || !G.cars) return false;
+      if (!snap) return false;
       // PLAYBACK keeps the damping except across a timeline break or the followed car's teleport (#5021).
       const f = G.player && G.cars.indexOf(G.player) >= 0 ? G.player : G.cars[0];
       const fx = f ? f.px : 0, fz = f ? f.pz : 0, fv = f ? Math.abs(f.speed || 0) : 0, gap = Math.abs(snap.t - scrubT);
@@ -383,13 +385,17 @@ const ReplayBuf = (function () {
       return ok;
     }
     function endScrub() {
-      sheetGeneration++; sheetBusy = false; scrubInputU = null;
       if (!scrubbing) return false;
-      audioOwner.release();
-      if (liveSnap && G.cars) restoreLive(G.cars, liveSnap);
-      scrubbing = false; liveSnap = null; scrubPlaying = true;
+      // Exit can precede the first tick after a field change. Both the live snapshot
+      // and the indexed recording belong exclusively to the previous cars.
+      if (audioOwner.valid()) {
+        sheetGeneration++; sheetBusy = false; scrubInputU = null;
+        audioOwner.release();
+        restoreLive(G.cars, liveSnap);
+        scrubbing = false; liveSnap = null; scrubPlaying = true;
+        hideDock();
+      } else reset();
       snapCamera();   // restore the live timeline before the next rendered frame
-      hideDock();
       return true;
     }
     function isScrubbing() { return scrubbing; }
@@ -663,8 +669,8 @@ const ReplayBuf = (function () {
       sample(raceT, cars);
     }
     function onPause(p) {
-      if (p) { endScrub(); refreshButton(); }
-      else endScrub();
+      endScrub();
+      if (p) refreshButton();
     }
 
     return {

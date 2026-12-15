@@ -66,7 +66,11 @@ const CUTOUT_GUIDES = [
 
 const pedalDeadzonePercent = (v) => Number.isFinite(v) ? Math.max(0, Math.min(30, Math.round(v))) : undefined;
 // {hud, bot} as scale.js writes it, 0 < bot <= hud <= 200; any other shape is skipped (#11304)
-const botKeep = v => v === null ? v : typeof v?.bot == "number" && v.bot > 0 && v.bot <= v.hud && v.hud <= 200 ? { hud: v.hud, bot: v.bot } : undefined;
+function botKeep(v = {}) {
+  if (v === null) return null;
+  const { hud, bot } = v;
+  if (Number.isFinite(hud) && Number.isFinite(bot) && bot > 0 && bot <= hud && hud <= 200) return { hud, bot };
+}
 
 // One row per preference: k = key after the prefix, lane, group, def = the
 // shipped default (a function when it depends on the device or another
@@ -305,7 +309,7 @@ const SPEC = [
     // pad on LOAD SETTINGS, so the stick drifted on the new device (B·H11 hunt). `freeShape`: normalize owns it.
     freeShape: true,
     normalize: (v) => {
-      const ok = (x) => typeof x === "number" && isFinite(x) && Math.abs(x) <= 0.5;
+      const ok = (x) => Number.isFinite(x) && Math.abs(x) <= 0.5;
       if (ok(v)) return v;
       if (!isObj(v)) return undefined;
       const out = {};
@@ -520,7 +524,7 @@ function isGarageKey(k) {
 // Shape only, per key family — this is not schema validation and must not
 // start rejecting liveries the game itself would happily paint.
 const rgb3 = (a) => Array.isArray(a) && a.length >= 3 &&
-  a.slice(0, 3).every((n) => typeof n === "number" && isFinite(n));
+  a.slice(0, 3).every(Number.isFinite);
 // A COLOUR IS 0..1: [1e9, -5, 3] used to be stored as sent.
 const clamp01 = (a) => a.slice(0, 3).map((n) => Math.min(1, Math.max(0, n)));
 // BOUNDS. A shared garage file is the advertised way to hand a friend a livery, and nothing
@@ -617,7 +621,7 @@ function garageValue(k, v) {
       if (n >= GARAGE_KEYS_MAX) break;
       const x = v[c];
       if (c === "__proto__" || c.length > GARAGE_STR_MAX) continue;
-      if (!((typeof x === "string" && x.length <= GARAGE_STR_MAX) || typeof x === "boolean" || (typeof x === "number" && isFinite(x)))) continue;
+      if (!((typeof x === "string" && x.length <= GARAGE_STR_MAX) || typeof x === "boolean" || Number.isFinite(x))) continue;
       out[c] = x; n++;
     }
     return out;

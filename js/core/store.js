@@ -59,6 +59,16 @@ const GameStore = (function () {
         return cloneDef(GarageDefaults.get(k));
       return d;
     },
+    // A lap from another tab may already be on disk while its storage event waits.
+    // A refused write or mirror restore can still be newer than anything on disk.
+    refreshLaps(k) {
+      const key = fullKey(k);
+      if (!this._cache.has(key) || _writeFails.has(key) || _restoredSession.has(key)) return;
+      try {
+        const raw = localStorage.getItem(key);
+        this._cache.set(key, raw === null ? undefined : parseStored(raw, key));
+      } catch (_) { /* retain the last readable laps */ }
+    },
     get(k, d) {
       const key = "apex26." + k;
       let v = this._cache.get(key);
@@ -994,9 +1004,6 @@ const GameStore = (function () {
     }
     return laps.filter(e => e && Number.isFinite(e.t) && e.t > 0);
   }
-  function ttRead(trackId) {
-    return ttParseBoard(store.get("ttlb." + trackId, []));
-  }
   function ttPackBoard(laps) {
     const classes = [], at = new Map();
     return { v: 2, classes, laps: laps.map(e => {
@@ -1014,19 +1021,9 @@ const GameStore = (function () {
   }
   const ttCtx = (e) => e.context || null;
   function ttBoard(trackId, context, refresh = false) {
-    // At the line another tab's PB may already be on disk while its storage
-    // event waits. Refresh the shared board once for the comparison and append.
-    // A refused write or mirror restore can be newer than anything on disk.
-    if (refresh) {
-      const key = fullKey("ttlb." + trackId);
-      if (store._cache.has(key) && !_writeFails.has(key) && !_restoredSession.has(key)) {
-        try {
-          const raw = localStorage.getItem(key);
-          store._cache.set(key, raw === null ? undefined : parseStored(raw, key));
-        } catch (_) { /* retain the last readable board */ }
-      }
-    }
-    return ttRead(trackId).filter(e => context === undefined || ttCtx(e) === context);
+    const key = "ttlb." + trackId;
+    if (refresh) store.refreshLaps(key);
+    return ttParseBoard(store.get(key, [])).filter(e => context === undefined || ttCtx(e) === context);
   }
   function ttBoardAddResult(trackId, entry) {
     const t = entry && typeof entry === "object" ? entry.t : NaN;
@@ -1076,7 +1073,6 @@ const GameStore = (function () {
       || (d && d.id) || (t && t.id) || "track");
   }
 
-  // ttRead stays module-private (ttBoard / ttBoardAdd* / ttParseBoard cover callers).
   return {
     store, ttBoard, ttBoardAdd, ttBoardAddResult, ttBoardSaveResult, ttParseBoard, ttPackBoard,
     hexToRgb, rgbToHex, seasonDriverId, migrateSeasonPoints,

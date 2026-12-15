@@ -252,7 +252,9 @@ test("actual HUD checklist refreshes contextual reasons and keeps requirement na
   loadDom(sandbox);
   loadUiShape(sandbox);
   stubHudLayout(sandbox); vm.runInContext(SRC + ";this.H=HudElements;", sandbox); const H = sandbox.H;
-  H.initUI(); H.configure({ context: () => context, navigate: (page, target) => nav.push([page, target]) });
+  assert.equal(Object.keys(H).includes("initUI"), false);
+  assert.equal(typeof H._test.initUI, "function");
+  H._test.initUI(); H.configure({ context: () => context, navigate: (page, target) => nav.push([page, target]) });
   const inputRow = fold.querySelector('[data-hud-el-row="inputs"]'), box = inputRow.querySelector("input"), reason = inputRow.querySelector("[data-hud-reason]"), link = inputRow.querySelector("button");
   assert.equal(box.checked, true); assert.equal(box.getAttribute("aria-describedby"), reason.id); assert.match(reason.textContent, /Minimal/);
   assert.equal(link.closest("label"), null, "link activation cannot toggle the checkbox"); link.onclick(); assert.deepEqual(nav, [["display", "pm-hudprofile-sel"]]); assert.deepEqual(writes, []);

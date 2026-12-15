@@ -950,3 +950,14 @@ test("digitalStep release: follows setKeyRampOut and unwinds in shaped space", {
 });
 
 function Input0() { const { Input } = bootTouch(); Input.reset(); return Input; }
+
+test("touch steering triangles request text presentation even without a symbol font", () => {
+  const html = read("index.html");
+  for (const [side, triangle] of [["left", 9664], ["right", 9654]]) {
+    const button = html.match(new RegExp(`<button\\b[^>]*id="btn-steer-${side}"[^>]*>([^<]*)</button>`));
+    assert.ok(button, `missing ${side} steering button`);
+    const glyph = button[1].replace(/&#(x[\da-f]+|\d+);/gi, (_, code) =>
+      String.fromCodePoint(/^x/i.test(code) ? parseInt(code.slice(1), 16) : Number(code)));
+    assert.equal(glyph, String.fromCodePoint(triangle, 0xfe0e), side);
+  }
+});

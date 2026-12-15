@@ -59,6 +59,12 @@
   // Knob read with the TUNE_DEFS default, hoisted so present() allocates no closure per frame (#4674).
   const _gk = (T, id) => PostCommon.knob(T, id);
   const POST_VIZ = ["ssao", "bloom", "shafts", "godray", "composite-off", "scene"];
+  const _DEF_SUN_VS = Object.freeze([0, 0, -1]);
+  const _DEF_EYE = Object.freeze([0, 0, 0]);
+  const _DEF_SUN_DIR = Object.freeze([0, 1, 0]);
+  const _DEF_SUN_COL = Object.freeze([1, 1, 1]);
+  const _DEF_SKY_HI = Object.freeze([0.05, 0.06, 0.09]);
+  const _DEF_SKY_LO = Object.freeze([0.02, 0.025, 0.05]);
 
   // The build ladder, as [hi, extras] rows tried in order. APEX (#7411): each rung is followed by the same rung with the
   // long contact march off, so a march that fails to build costs only itself, never GTAO/SSGI or the desktop extras.
@@ -1237,7 +1243,7 @@
       if (wantAO) {
         const U = P.ssao.U;
         setPersp(U, F.invProj, F.proj);
-        const sv = F.sunVS || [0, 0, -1];
+        const sv = F.sunVS || _DEF_SUN_VS;
         U.sunVS.value.set(sv[0], sv[1], sv[2]);
         U.strength.value = aoStr;
         U.radius.value = _gk(GT, "ssaoRadius");          // AO RADIUS knob
@@ -1283,11 +1289,11 @@
         const U = P.godray.U;
         U.invVP.value.fromArray(F.invVP);
         U.lightVP.value.fromArray(S.lightVP);
-        const e = F.eye || [0, 0, 0];
+        const e = F.eye || _DEF_EYE;
         U.eye.value.set(e[0], e[1], e[2]);
-        const sd = F.sunDir || [0, 1, 0];
+        const sd = F.sunDir || _DEF_SUN_DIR;
         U.sunDir.value.set(sd[0], sd[1], sd[2]);
-        const scl = F.sunColor || [1, 1, 1];
+        const scl = F.sunColor || _DEF_SUN_COL;
         U.sunColor.value.set(scl[0], scl[1], scl[2]);
         U.str.value = sunGR ? grStr : 0.0;
         // gCloud reads time only under cloudCover > 0.001: a clear sky skips the frame-varying write (as hazeTime).
@@ -1565,8 +1571,8 @@
       if (drawRefl) {
         setPersp(C, F.invProj, F.proj);
         C.upVS.value.set(F.upVS[0], F.upVS[1], F.upVS[2]);
-        const hi = F.skyHi || [0.05, 0.06, 0.09];
-        const lo = F.skyLo || [0.02, 0.025, 0.05];
+        const hi = F.skyHi || _DEF_SKY_HI;
+        const lo = F.skyLo || _DEF_SKY_LO;
         C.reflSkyHi.value.set(hi[0], hi[1], hi[2]);
         C.reflSkyLo.value.set(lo[0], lo[1], lo[2]);
       }

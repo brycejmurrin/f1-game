@@ -610,3 +610,27 @@ test("#11820: digit-string round and driver.num coerce; array ended.reason is dr
   assert.equal(JSON.stringify(SM.migrateCareer(Object.assign(RUNG_INPUTS.v1(), { ended: { reason: "cap", year: 2030 } })).ended),
     '{"reason":"cap","year":2030}');
 });
+
+// #11948 D1: an AI parts bag is save input like the player's own parts.
+test("aiParts: unknown ids, a non-array owned and junk bags migrate to clean bags", () => {
+  const ctx = vm.createContext({
+    Math, JSON, Object, Array, Number, String, isFinite, console,
+    Teams: { LIST: [{ id: "haas", drivers: [{ code: "AAA" }, { code: "BBB" }] }] },
+    Parts: { CATALOG: [{ id: "engine", options: [{ id: "std" }, { id: "turbo" }] }] },
+  });
+  seedSaveMigrate(ctx);
+  const SM = vm.runInContext("SaveMigrate", ctx);
+  const c = SM.migrateCareer({ v: SM.CAREER_V, flavour: "driver", team: "haas", aiParts: {
+    ferrari: { owned: ["turbo", "future-part", "turbo", 7], fitted: { engine: "future-part", wings: "turbo" }, shelved: { engine: "nope" } },
+    mclaren: { owned: "turbo", fitted: { engine: "turbo" } },
+    williams: { owned: { 0: "turbo" }, fitted: [1] },
+    sauber: "junk", alpine: null, rb: [],
+  } });
+  assert.deepEqual(JSON.parse(JSON.stringify(c.aiParts)), {
+    ferrari: { owned: ["turbo"], fitted: null },
+    mclaren: { owned: [], fitted: { engine: "turbo" } },
+    williams: { owned: [], fitted: null },
+  });
+  assert.deepEqual(JSON.parse(JSON.stringify(SM.migrateCareer(JSON.parse(JSON.stringify(c))).aiParts)),
+    JSON.parse(JSON.stringify(c.aiParts)), "idempotent");
+});
