@@ -414,7 +414,7 @@ const SettingDeps = (function () {
   function refresh() {
     const seen = new Set();
     let loose = false;
-    const note = (el) => { if (!el) return; const h = hostOf(el); if (h) seen.add(h); else loose = true; };
+    const note = (el) => { if (!el) return; const h = hostOf(el); if (h) seen.add(h); else loose = true; watch(h || el); };
     for (const rule of RULES) {
       const s = state(rule);
       for (const id of rule.ids) { apply(id, rule, s === false); note(byId(id)); }
@@ -449,6 +449,20 @@ const SettingDeps = (function () {
   }
   const onEvent = (e) => { if (shown(e && e.target)) soon(); };
   const onMutate = (records) => { if (!records || records.some((r) => shown(r && r.target))) soon(); };
+  /* #11854 U2: the [disabled] observer watches each host screen (and a loose
+     target), never documentElement: the race HUD's attribute churn no longer
+     reaches the callback. watch() is idempotent; refresh() calls it for every
+     noted host, so a screen that mounts after init is picked up on its first
+     refresh. */
+  let disabledObs = null, openedObs = null;
+  const watched = new WeakSet();
+  function watch(node) {
+    if (!node || !disabledObs || watched.has(node)) return;
+    watched.add(node);
+    disabledObs.observe(node, { subtree: true, attributes: true, attributeFilter: ["disabled", "aria-disabled"] });
+    // A screen opening (its `hidden` dropped: modal.js) refreshes once.
+    if (openedObs && node.classList && node.classList.contains("screen")) openedObs.observe(node, { attributes: true, attributeFilter: ["hidden"] });
+  }
   function init() {
     const d = doc();
     if (!d) return;
@@ -459,11 +473,10 @@ const SettingDeps = (function () {
     if (typeof SettingsNav !== "undefined" && SettingsNav.onEnter) SettingsNav.onEnter(soon);
     // Owners grey their controls on their own clocks (Spotify connecting, a
     // DAILY race opening): follow every disabled / aria-disabled change.
-    if (typeof MutationObserver !== "undefined" && d.documentElement) {
-      new MutationObserver(onMutate).observe(d.documentElement, { subtree: true, attributes: true, attributeFilter: ["disabled", "aria-disabled"] });
-      // A screen opening (its `hidden` dropped: modal.js) refreshes once.
-      const opened = new MutationObserver((records) => { if (records.some((r) => r.target && !r.target.hidden)) soon(); });
-      for (const s of d.querySelectorAll ? d.querySelectorAll(".screen") : []) opened.observe(s, { attributes: true, attributeFilter: ["hidden"] });
+    if (typeof MutationObserver !== "undefined") {
+      disabledObs = new MutationObserver(onMutate);
+      openedObs = new MutationObserver((records) => { if (records.some((r) => r.target && !r.target.hidden)) soon(); });
+      for (const s of d.querySelectorAll ? d.querySelectorAll(".screen") : []) watch(s);
     }
     refresh();
   }
