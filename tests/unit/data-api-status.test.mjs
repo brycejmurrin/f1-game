@@ -1956,13 +1956,15 @@ test("#11947 C3: an ISO Retry-After date is a date, not 2026 seconds", async () 
 test("live cursor parses each candidate once and keeps the first spelling of a pre-epoch tie", async () => {
   const dates = ["1969-02-01T00:00:00.000001Z", "invalid", "1969-02-01T01:00:00.000001+01:00"];
   const rows = dates.map((date, i) => ({ driver_number: i + 1, position: i + 1, date }));
-  const h = cacheTsHarness(() => rows);
-  let parses = 0;
-  h.FakeDate.parse = (value) => {
-    if (dates.includes(value)) parses++;
-    return Date.parse(value);
-  };
-  const out = await h.api.livePositions(9);
-  assert.equal(out.cursor, dates[0]);
-  assert.equal(parses, dates.length);
+  for (const method of ["livePositions", "liveIntervals", "sessionPositions", "sessionIntervals"]) {
+    const h = cacheTsHarness(() => rows);
+    let parses = 0;
+    h.FakeDate.parse = (value) => {
+      if (dates.includes(value)) parses++;
+      return Date.parse(value);
+    };
+    const out = await h.api[method](9);
+    assert.equal(out.cursor, dates[0], method);
+    assert.equal(parses, dates.length, method);
+  }
 });
