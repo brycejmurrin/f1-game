@@ -1,8 +1,8 @@
-# Playwright-probe commands — committed tools, `shot.mjs`, before/after, motion
+# Playwright-probe commands — committed tools, `node tools/shot/shot.mjs`, before/after, motion
 
 ## Contents
 - Committed tools (use these first)
-- Single framed screenshot (`shot.mjs`)
+- Single framed screenshot (`node tools/shot/shot.mjs`)
 - Before/after captures
 - Motion and profiling
 
@@ -11,11 +11,13 @@
 `apex_viewer` (MCP, no browser) writes one self-contained car/circuit viewer page under `artifacts/viewer/`.
 
 ```sh
-# Same CLIs via MCP (takes scratch/apex-browser.lock; apex_status first):
+# Same CLIs via MCP (takes scratch/apex-browser.lock; apex_status first). The listed tool is the router
+# apex_capture {mode}; the old route names (apex_shot, apex_hud_shot, …) left tools/list in #11184 but still run by name:
 #   ./tools/mcp/apex-tools-mcp.sh call apex_eval '{"track":"monza","expr":"a.info()"}'
-#   ./tools/mcp/apex-tools-mcp.sh call apex_shot '{"track":"monza","frac":0.1}'
-#   ./tools/mcp/apex-tools-mcp.sh call apex_hud_shot '{"cam":"cockpit","preset":"clean"}'   # race HUD: shot + boxes + findings (survey-ui-matrix)
-# Plain CLIs (no MCP wrap): tools/car/carshot.mjs, tools/check/quick-validate.mjs. apex_eval takes `backend` and `vm`; apex_shot cannot pin a backend.
+#   apex_capture {mode:"track_frame",track:"monza",frac:0.1}     # = call apex_shot '{"track":"monza","frac":0.1}'
+#   apex_capture {mode:"hud_frame",cam:"cockpit",preset:"clean"} # = call apex_hud_shot …; race HUD: shot + boxes + findings (survey-ui-matrix)
+# Plain CLIs (no MCP wrap): tools/car/carshot.mjs, tools/check/quick-validate.mjs. apex_eval takes `backend` and `vm`;
+# track_frame cannot pin a backend (durable_frame, a job, takes `backend`).
 # One-off: boot the game, evaluate an __apex expression, print JSON.
 node tools/shot/apex-eval.mjs <track> "<expr>"        # `a` = __apex; async ok; --raw for full JSON
 node tools/shot/apex-eval.mjs monaco "a.camera()"
@@ -33,7 +35,7 @@ node tools/shot/apex-capture.mjs tracks  [outdir] [id ...]
 node tools/shot/backend-compare.mjs monaco 0.47 eye --backends webgl2,three --out artifacts/cmp/before --label tunnel-mid
 ```
 
-## Single framed screenshot (`shot.mjs`)
+## Single framed screenshot (`node tools/shot/shot.mjs`)
 
 ```sh
 node tools/shot/shot.mjs <trackId> <frac> [cam] [out.png|out.jpg] \
@@ -64,7 +66,9 @@ Edit already made:
 
 1. `git stash push -m pp-<tag>`, then `git stash list --format='%H %gs'` to read its sha.
 2. Shoot BEFORE.
-3. `git stash apply <sha>` (never `pop`; the stack is shared), then drop that entry by its tag.
+3. `git stash apply <sha>` (never `pop`; the stack is shared), then drop that entry: `git stash drop` takes
+   `stash@{n}`, not the message, so `git stash list --format='%gd %gs' | grep pp-<tag>` prints it, then
+   `git stash drop stash@{<n>}`.
 4. Shoot AFTER with the SAME args.
 
 Name the out path per state: `artifacts/cmp/{before,after}/<track>-T1.png`. Several corners: one

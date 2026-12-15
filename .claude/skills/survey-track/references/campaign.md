@@ -25,14 +25,17 @@ In a worker, asking is `needs-decision` plus one comment with your pick (skill `
    (one per circuit, [SKILL.md](../SKILL.md) loop). Assign each author exclusive
    ownership of the circuit definition and its scenery file, using the
    delegation prompt (`delegation.md`). AGENTS.md rule 10 applies.
-4. Route geometry through [new-track](../../new-track/SKILL.md), placement and
+4. Evidence-backed corner, width and elevation fixes stay with the surveyor; route a
+   new or re-routed layout through [new-track](../../new-track/SKILL.md), placement and
    structural detail through [scenery-dress](../../scenery-dress/SKILL.md), and
    imports/materials through [asset-pack](../../asset-pack/SKILL.md). One named
    owner handles each shared engine or asset change before dependent edits.
 5. Integrate edits and record measured geometry/asset costs. Finish all source
    edits before parent-owned matched after captures and targeted verification.
-   Captures: playwright-probe. AGENTS.md rules 4-5 apply.
+   Captures: `node tools/track/survey-track.mjs` before/after; bespoke frames via playwright-probe.
+   AGENTS.md rules 4-5 apply.
    Parallel agents can research or use genuinely separate worktrees meanwhile.
-6. Follow [check-changes](../../check-changes/SKILL.md) for the required gates,
-   verified commit, push, draft PR and CI watch. Report demonstrated changes,
+6. Pick the test groups with [check-changes](../../check-changes/SKILL.md); the
+   verified commit, push, draft PR and CI watch follow
+   [steward](../../steward/SKILL.md). Report demonstrated changes,
    remaining accuracy gaps and unverified browser/device coverage explicitly.

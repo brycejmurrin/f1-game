@@ -39,6 +39,7 @@ The player guide is `docs/TRACK-DESIGNER.md`; the HOW TO tab text is
 | `followup-tools.js` | `DesignerFollowup` | review proposals, scenery recipes and learning cards |
 | `bridge-panel.js` | `DesignerBridges` | authored road-overpass controls |
 | `workspace.js` | `DesignerWorkspace` | inspector disclosures and navigation state |
+| `designer-share-card.js` | `DesignerShareCard` | the 640×360 share-card raster SHARE draws (LAZY_EDITOR, before `designer.js`) |
 | `custom-tracks.js` | `CustomTracks` | registry + sanitiser: every stored field rebuilt to `LIMITS` on load (a share code is untrusted input), drafts, EXPORT ALL / IMPORT LIBRARY (`apex26.tracks` format) |
 
 ## Check a design without a browser
@@ -49,12 +50,16 @@ node tools/track/designer-code.mjs '<APXT1.…|APXT2.…>'   # decode + validate
 
 ## Tests
 
+The local floor (`tooling-fast.mjs --changed`, AGENTS.md rule 3) runs the affected ones for a `js/editor/` edit;
+`node tools/ci/pick-tests.mjs` names the CI groups (`modes`). By hand:
+
 ```sh
 node --test tests/unit/custom-tracks.test.mjs tests/unit/track-codec.test.mjs tests/unit/track-editor-geometry.test.mjs \
   tests/unit/track-randomise.test.mjs tests/unit/track-fixes.test.mjs tests/unit/track-insight.test.mjs \
   tests/unit/designer-canvas.test.mjs tests/unit/designer-profile.test.mjs tests/unit/designer-props.test.mjs \
   tests/unit/elev-presets.test.mjs tests/unit/track-zones.test.mjs tests/unit/track-themes-build.test.mjs tests/unit/track-designer-dom.test.mjs \
-  tests/unit/designer-code-cli.test.mjs
+  tests/unit/designer-code-cli.test.mjs tests/unit/designer-share-card.test.mjs tests/unit/designer-formatters.test.mjs \
+  tests/unit/designer-selection-range-end.test.mjs tests/unit/editor-workspace.test.mjs
 node --test tests/unit/track-validate-fleet.test.mjs     # the validator's ORACLE: no shipped circuit reads RED
 # BROWSER, CI only (AGENTS.md rule 5): tests/specs/track-designer.spec.js (door → randomise → SAVE → RACE → reload)
 #   is in group `modes`: the PR run covers it; a whole group (remote-group.mjs) is Bryce's opt-in

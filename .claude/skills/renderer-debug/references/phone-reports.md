@@ -19,8 +19,8 @@ The owner's device path is TLX on WebGPU (Metal), `THREE PATH: WEBGPU`
    the `var<private>` cap: the "Five WGSL rules" in `.claude/rules/render-wgx.md`).
 3. A real iPhone Safari: the opt-in `browserstack` MCP (`claude --mcp-config tools/mcp/browserstack.mcp.json`; `docs/AGENT-SURFACE.md`; real iOS
    devices, outward and metered).
-4. A software probe here: WGSL/pipeline validation only (AGENTS.md
-   §Verification).
+4. A software probe here: WGSL/pipeline validation only (`docs/ARCHITECTURE.md`
+   §Boot evidence).
 
 ## Requesting the census
 

@@ -32,9 +32,8 @@ must be AUDIO or VISUAL (body attitude, particles, HUD); shake and haptics alone
    (`tools/lib/game-vm.cjs`) steps `update()` only: `render()` never runs and audio is stubbed
    silent, so these catch FX state or RNG written in the sim tick, NOT a cosmetic draw in the
    render/audio path. Never regenerate `tests/data/physics-baseline.json` to make it pass.
-   No local browser specs (AGENTS.md rule 5): the PR's CI proves the rest. Rendered-frame
-   determinism is `tests/specs/agent-determinism-frame.spec.js`; `node tools/ci/pick-tests.mjs`
-   names its group, the PR's own CI runs it; a whole group (`remote-group.mjs`) is Bryce's opt-in.
+   Rendered-frame determinism is `tests/specs/agent-determinism-frame.spec.js`: `node tools/ci/pick-tests.mjs`
+   names its group and the PR's CI runs it (AGENTS.md rule 5 and §Verification).
    The browser characterization traces run in their own CI job. Touching `feel.hitStop`:
    compare `__apex.obs()` and lap time before/after on a seeded run.
 4. See / hear it live at 852×393 touch: skill **mcp-probe**. Kerb state is not in `obs()`/`physState()`:

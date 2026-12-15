@@ -21,6 +21,10 @@ cost. Evaluate the **built** road: a normalized raw-outline comparison can
 hide scale, start-line, smoothing, elevation and corner errors. State sampling
 method and confidence. A grade over 40 m is not interchangeable with an
 operator's approximate instantaneous gradient.
+`node tools/track/survey-packet.mjs <id> --baseline` fills the VM-measured
+fields (built length, corner count, width and elevation range, start/sector
+fracs) and names in `measurementMethods` the ones no CLI measures; the mesh
+and live fields stay the parent's browser measurements.
 
 The parent uses the existing survey/capture tools for a wide context view,
 driver approach and close orbit of each changed landmark. Save exact camera,

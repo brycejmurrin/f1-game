@@ -4,16 +4,16 @@
 
 ## Contents
 
-- CRITICAL — `bake.mjs` is a FULL REPLACE
+- CRITICAL — `node .claude/skills/lighting-tuner/scripts/bake.mjs` is a FULL REPLACE
 - Capture, review, ship
 - Receipts
 
 | paste starts with | what it is | tool |
 |---|---|---|
-| `window.LightEdits = {…}` | a DELTA — only the player's own overrides, what COPY VALUES emits | `merge-proposals.mjs` (merge) |
-| `window.LightPresets = {…}` | a full SNAPSHOT of every profile | `bake.mjs` (full replace) |
+| `window.LightEdits = {…}` | a DELTA — only the player's own overrides, what COPY VALUES emits | `node .claude/skills/lighting-tuner/scripts/merge-proposals.mjs` (merge) |
+| `window.LightPresets = {…}` | a full SNAPSHOT of every profile | `node .claude/skills/lighting-tuner/scripts/bake.mjs` (full replace) |
 
-COPY VALUES exports `window.LightEdits`, a DELTA that `bake.mjs` refuses by name. Either tool
+COPY VALUES exports `window.LightEdits`, a DELTA that `node .claude/skills/lighting-tuner/scripts/bake.mjs` refuses by name. Either tool
 writes shipped `js/lighting/presets.js` (no cache bump; localStorage outranks it until RESET).
 
 Live knob work without a paste → the lighting-tuner index (`SKILL.md`).
@@ -21,16 +21,16 @@ Live knob work without a paste → the lighting-tuner index (`SKILL.md`).
 Per-track agent proposals: see the merge path below. Never let a subagent write
 `js/lighting/presets.js`.
 
-## CRITICAL — `bake.mjs` is a FULL REPLACE
+## CRITICAL — `node .claude/skills/lighting-tuner/scripts/bake.mjs` is a FULL REPLACE
 
-**Never hand `bake.mjs` a partial object.** It replaces the entire
+**Never hand `node .claude/skills/lighting-tuner/scripts/bake.mjs` a partial object.** It replaces the entire
 `window.LightPresets = {…};` literal, so a one-profile paste silently wipes
-every other key. Its only safe input is a complete snapshot. Its key-count
-shrink WARNING is a stop sign, not a block; a
-`window.LightEdits` paste is refused outright, because that shape is now an
-expected input and guessing wrong destroys the file.
+every other key. Its only safe input is a complete snapshot. A snapshot with
+fewer profiles than shipped is REFUSED (rc 1, also under `--check`) unless
+`--force` says the prune is deliberate; a `window.LightEdits` paste is refused
+outright, because that shape is an expected input and guessing wrong destroys the file.
 
-Commands: Steps (snapshot, `bake.mjs`) and The merge path (`merge-proposals.mjs`) below.
+Commands: Steps (snapshot, `node .claude/skills/lighting-tuner/scripts/bake.mjs`) and The merge path (`node .claude/skills/lighting-tuner/scripts/merge-proposals.mjs`) below.
 
 ## Capture, review, ship
 
@@ -39,9 +39,12 @@ Load this when you have a blob and are ready to write
 
 ### The merge path (no bake.mjs) — proposals AND player pastes
 
-`merge-proposals.mjs` takes two shapes and validates both the same way (ids /
+`node .claude/skills/lighting-tuner/scripts/merge-proposals.mjs` takes two shapes and validates both the same way (ids /
 ranges / slider-grid against live `TUNE_DEFS`), leaving every key it was not
-given alone. It does **not** bump cache.
+given alone. It splices only the touched rows into the source text (the `//`
+rationale comments and one-line rows stay), re-evaluates the result and refuses
+to write unless it equals the merge. `--check` prints `diff: {added, removed}`,
+the lines it would touch: a one-knob delta is one to three. It does **not** bump cache.
 
 ```sh
 node .claude/skills/lighting-tuner/scripts/merge-proposals.mjs                      # the proposals dir
@@ -62,18 +65,11 @@ node .claude/skills/lighting-tuner/scripts/merge-proposals.mjs artifacts/tmp/edi
 Save the paste to a file and pass the path — it is read with `vm`, so the `//`
 comments the export writes between blocks are fine.
 
-### One-key hand-merge (no bake.mjs)
+### One key, no paste
 
-If you only need to update ONE `track|tod|weather` (or `"*"`) key and do not
-have a complete shipped snapshot, do **not** feed `bake.mjs` a one-key object:
-
-1. Read `js/lighting/presets.js` and evaluate the existing
-   `window.LightPresets` object (it carries `//` comments, so not `JSON.parse`).
-2. `Object.assign` just that key's new value — leave every other key.
-3. Write the whole object back as `window.LightPresets = {…};` and
-   `node tools/gen/gen-shell.mjs --check` (no bump: [shell/cache](../../check-changes/references/bump.md)).
-
-Prefer the explicit `merge-proposals.mjs` path for partial player deltas.
+Wrap it as `window.LightEdits = {"<track>|<tod>|<wx>": {knob: value}};` and run
+`node .claude/skills/lighting-tuner/scripts/merge-proposals.mjs`, or edit that row's text in `js/lighting/presets.js` by hand.
+Never feed `node .claude/skills/lighting-tuner/scripts/bake.mjs` a one-key object.
 
 ### Input shape
 
@@ -112,15 +108,16 @@ Values are partial `{knobId: number}` maps (only non-default knobs).
 
 ### Notes
 
-- Helper takes a file arg OR stdin (`bake.mjs - < blob`).
+- Helper takes a file arg OR stdin (`node .claude/skills/lighting-tuner/scripts/bake.mjs - < blob`).
 - Parse failure writes nothing — usually a stray trailing comma.
 - Regex failure (`Could not find the window.LightPresets assignment`): the
   file must contain a line-anchored `window.LightPresets = {` … `};` on its
-  own line. Hand-fix, `node --check`, re-run `bake.mjs`.
-- `bake.mjs` reads bare JSON or a JS literal only: a leading `//` comment line fails to parse, so strip comments from a `window.LightPresets` paste first (`merge-proposals` tolerates them).
+  own line. Hand-fix, `node --check`, re-run `node .claude/skills/lighting-tuner/scripts/bake.mjs`.
+- `node .claude/skills/lighting-tuner/scripts/bake.mjs` reads bare JSON or a JS literal only: a leading `//` comment line fails to parse, so strip comments from a `window.LightPresets` paste first (`merge-proposals` tolerates them).
 
 ## Receipts
 
-Both scripts take `[file] --check` (alias `--dry-run`, writes nothing, rc 0; errors list `file: key.id …` with rc 1) and
-`--json`, and validate through `tools/lighting/preset-validation.mjs`. Review every key a snapshot receipt lists as
-deleted.
+Both scripts take `[file] --check` (alias `--dry-run`, writes nothing, rc 0; errors list `file: key.id …` with rc 1),
+`--json` and `--presets=<copy>` (write a copy, as the unit tests do), and validate through
+`tools/lighting/preset-validation.mjs`. Review every key a snapshot receipt lists as deleted. Tests:
+`node --test tests/unit/validation-cli-lighting.test.mjs`.
