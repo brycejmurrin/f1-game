@@ -1,6 +1,6 @@
 ---
 name: check-changes
-description: "Use when asked did I break anything, a test fails again locally, which tests a change needs, pre-push checks, a cache bump, a Playwright timeout or a background run. Not for: a red PR or landing → steward."
+description: "Use when asked did I break anything, a test fails again locally or only sometimes (flaky, intermittent), which tests a change needs, pre-push checks, a cache bump, a Playwright timeout or a background run. Not for: a red PR or landing → steward."
 ---
 
 # Validate changes before committing/pushing
