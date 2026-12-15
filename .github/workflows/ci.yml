@@ -2250,7 +2250,7 @@ jobs:
       # REQUEST lists only the needed rows (--needed-only; `CI` is the one
       # required check since 2026-10-15) and node-suites skips at the job
       # level when none is (its `if:`).
-      # THE DRAFT PROOF (D-077), asked here too so this job keeps running beside select: the same step as select's,
+      # THE DRAFT PROOF (D-078), asked here too so this job keeps running beside select: the same step as select's,
       # with the same `if:`. On a proven flip the plan is the draft's plan (its needed vm rows), whose slices then
       # reuse the draft verdict; the ready-only rows (page-a/page-b/slow) run on the train's fold.
       - name: Does a green draft run prove this head?
@@ -2276,7 +2276,7 @@ jobs:
         run: |
           set -u
           FLAG=""; [ "${NEEDED_ONLY:-}" = "true" ] && FLAG="--needed-only"
-          # A draft-proof flip (D-077) plans as its draft did; its slices then reuse the draft verdict.
+          # A draft-proof flip (D-078) plans as its draft did; its slices then reuse the draft verdict.
           if [ "${DRAFT_PROOF:-}" = "true" ]; then DRAFT=true; fi
           # A draft keeps only its needed vm rows (#8013 m2); every other event passes the plan through unchanged.
           pick() { GITHUB_OUTPUT="" node tools/ci/pick-unit-slices.mjs "$@" --github-output | node tools/ci/lib/draft-node-slices.mjs "--draft=${DRAFT:-false}"; }
@@ -2348,7 +2348,7 @@ jobs:
       checks: read     # the ready flip's reuse step reads the draft run's plan and guards records (annotations)
     timeout-minutes: 10
     outputs:
-      # A draft-proof flip (D-077, step draft_proof) reads as browser-exempt too: its browser jobs ran on the draft
+      # A draft-proof flip (D-078, step draft_proof) reads as browser-exempt too: its browser jobs ran on the draft
       # (xr) or run on the train's fold (smoke, staged-boot, driving-model, renderer-macos), so ci-verdict accepts
       # their skip; merge-gate then lands the run only as a train car.
       browser_exempt: ${{ steps.draft_proof.outputs.draft_reuse == 'true' && 'true' || steps.sel.outputs.browser_exempt }}
@@ -2366,7 +2366,7 @@ jobs:
       # reuse-draft-selected.mjs deferVerdict): the legs then skip, selected-verdict says so, and merge-gate's ci row
       # reads the run as no verdict for a PR landing alone.
       selected_deferred: ${{ steps.defer_selected.outputs.defer }}
-      # `true` only on a ready flip that stands on its green draft run (D-077, #12247): the step `draft_proof` below.
+      # `true` only on a ready flip that stands on its green draft run (D-078, #12247): the step `draft_proof` below.
       # The ready-only jobs (smoke, sweeps, staged-boot, driving-model, renderer-macos) then skip, selected-verdict
       # marks the run, and merge-gate lands it only as a train car, after re-checking the draft run itself.
       draft_proof: ${{ steps.draft_proof.outputs.draft_reuse }}
@@ -2405,7 +2405,7 @@ jobs:
           fetch-depth: 0
           filter: blob:none
       - uses: ./.github/actions/setup-apex   # Node 22 + npm ci
-      # THE DRAFT PROOF (D-077, #12247; Bryce adopted #7109 M2 on 2026-12-15: 0 of 981 cars' ready runs changed the
+      # THE DRAFT PROOF (D-078, #12247; Bryce adopted #7109 M2 on 2026-12-15: 0 of 981 cars' ready runs changed the
       # verdict of a green draft run on the same head). On a ready flip, a draft run that passed on attempt 1 on this
       # head AND this base (reuse-draft-fast.sh: the 15-F5 base guard stays) proves the car: the ready-only jobs
       # skip and the merge train runs them on its fold. Not on a train, a Pages call, or a `priority` / `deploy:red`
@@ -3408,7 +3408,7 @@ jobs:
       - name: Selected legs deferred to the merge train
         if: ${{ needs.select.outputs.selected_deferred == 'true' && (needs.selected.result == 'skipped' || needs.selected.result == 'success') }}
         run: echo "::notice title=apex-selected-deferred::selected legs deferred to the merge train (D-061); this run lands the PR only as a train car"
-      # THE DRAFT-PROOF MARK (D-077, #12247). merge-gate.mjs DRAFT_PROOF reads this step by name: concluded success =
+      # THE DRAFT-PROOF MARK (D-078, #12247). merge-gate.mjs DRAFT_PROOF reads this step by name: concluded success =
       # this ready run stood on its green draft run and skipped the ready-only jobs, so its green `CI` lands the PR
       # only as a train car, and only after merge-gate finds that draft run green on attempt 1 on the same head and
       # base. tests/unit/merge-gate.test.mjs pins the job and step names.
@@ -3648,7 +3648,7 @@ jobs:
           # the successful select job marked this ready PR browser-exempt.
           # selected-verdict is required too (#5403 part 1): a ready flip may reuse its draft's legs (#5426), and the
           # verdict job is what reports that reuse, so a skipped verdict must red `CI`.
-          # A draft-proof flip (D-077) skips smoke and staged-boot by design (the train runs them): select reports it
+          # A draft-proof flip (D-078) skips smoke and staged-boot by design (the train runs them): select reports it
           # browser-exempt, the one skip of those two this aggregator accepts.
           REQUIRE_SUCCESS: ${{ (github.event_name == 'pull_request' && !github.event.pull_request.draft) && 'guards-a,guards-b,guards-c,guards-d,guards,select,selected-verdict,smoke,staged-boot' || '' }}
         run: node tools/ci/ci-verdict.mjs

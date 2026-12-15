@@ -84,6 +84,27 @@ test("frameWindow drops the entry and withholds a thin steady sample", () => {
   assert.ok(wide.worstOverSteady > 8);
 });
 
+test("session budgets count even a deadline-crossing stall of two minutes", () => {
+  const report = sessionReport({ frames: [0, NaN, -1, Infinity, 16, 120_000] }, { strict: false });
+  assert.equal(report.frames.frames, 2);
+  assert.equal(report.frames.worst, 120_000);
+  assert.equal(report.pass, false);
+});
+
+test("session budgets compare frame deltas and ratios before rounding", () => {
+  for (const [name, frames, strict] of [
+    ["worstFrameMs", [25_000.001], false],
+    ["steadyP50Ms", Array(8).fill(34.001), true],
+    ["worstOverSteady", [80.01, 10, 10, 10, 10, 10, 10], true],
+  ]) {
+    const report = sessionReport({ frames }, { strict });
+    const row = report.rows.find((r) => r.name === name);
+    assert.equal(row.pass, false, row.detail);
+    assert.ok(row.value > row.cap, row.detail);
+  }
+  assert.equal(sessionReport({ frames: [80, 10, 10, 10, 10, 10, 10] }, { strict: true }).pass, true);
+});
+
 test("heapGrowth is signed, and a missing side is unavailable", () => {
   const grew = heapGrowth(80, 95.5);
   assert.equal(grew.ok, true);
