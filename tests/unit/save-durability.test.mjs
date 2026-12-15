@@ -735,11 +735,58 @@ test("a non-owning tab cannot restore, mirror, retry, import or checkpoint caree
   assert.equal(JSON.parse(row.v).season.round, 9, "quota-refused owner's durable mirror is preserved");
 });
 
-test("SAVE RETRY heals unrelated settings in a read-only career tab and still retries the owning career", async () => {
+function installSaveRetry(h) {
   const source = src("js/ui/select-screen.js");
   const begin = source.indexOf("const retrySave = () => {");
   const end = source.indexOf("let recoveryExporting", begin);
   assert.ok(begin >= 0 && end > begin);
+  vm.runInContext(source.slice(begin, end) + ";globalThis.retrySaveAction=retrySave", h.c, { filename: absSrc("js/ui/select-screen.js") });
+}
+
+test("SAVE RETRY rebases a refused ghost before a queued storage event", async () => {
+  const key = "apex26.ghost.v1";
+  for (const navigator of [{}, { locks: { request: (_n, _o, cb) => Promise.resolve().then(() => cb(null)) } }]) {
+    const h = boot({ navigator });
+    await h.store.mirror.ready;
+    const notices = [], warnings = [], idle = [];
+    h.c.requestIdleCallback = fn => idle.push(fn);
+    h.c.G = { announce: message => notices.push(message) };
+    h.c.hideSaveWarning = () => {};
+    h.c.showSaveWarning = reason => warnings.push(reason);
+    vm.runInContext(src("js/car/ghost.js"), h.c, { filename: absSrc("js/car/ghost.js") });
+    const ghost = vm.runInContext("Ghost", h.c);
+    installSaveRetry(h);
+    ghost.setTrack("monza", "dry");
+    ghost.startLap();
+    for (let i = 0; i < 100; i++) ghost.record(i, i * 50, 0);
+    assert.equal(ghost.finishLap(100), true);
+    h.block(true);
+    ghost.flush();
+    assert.equal(h.store.writeFailed(), "QuotaExceededError");
+    h.c.retrySaveAction();
+    assert.deepEqual(warnings, ["QuotaExceededError"]);
+    assert.deepEqual(notices, []);
+
+    // A second tab persists two laps while the storage notification is queued.
+    const fast = { ...ghost.snapshot(), time: 99 };
+    const foreign = { "v2:monza:dry": fast, spa: { ...fast, time: 105 } };
+    h.disk.set(key, JSON.stringify(foreign));
+    h.block(false);
+    h.c.retrySaveAction();
+    assert.deepEqual(notices, ["SAVE RESTORED"]);
+    assert.equal(h.store.writeFailed(), null);
+    const saved = JSON.parse(h.disk.get(key));
+    assert.equal(saved["v2:monza:dry"].time, 99);
+    assert.deepEqual(saved.spa, JSON.parse(JSON.stringify(foreign.spa)));
+    h.store.onForeignWrite({ key, storageArea: h.storage });
+    for (const fn of idle) fn({ timeRemaining: () => 40 });
+    ghost.flush();
+    assert.equal(ghost.bestTime(), 99);
+    assert.deepEqual(JSON.parse(h.disk.get(key)), saved);
+  }
+});
+
+test("SAVE RETRY heals unrelated settings in a read-only career tab and still retries the owning career", async () => {
   for (const owns of [false, true]) {
     const h = boot({ navigator: { locks: { request: (_n, _o, cb) => Promise.resolve().then(() => cb(owns ? {} : null)) } } });
     await h.store.mirror.ready;
@@ -753,7 +800,7 @@ test("SAVE RETRY heals unrelated settings in a read-only career tab and still re
     h.c.G = { season: null, announce: message => notices.push(message) };
     h.c.hideSaveWarning = () => { hidden++; };
     h.c.showSaveWarning = reason => warnings.push(reason);
-    vm.runInContext(source.slice(begin, end) + ";globalThis.retrySaveAction=retrySave", h.c, { filename: absSrc("js/ui/select-screen.js") });
+    installSaveRetry(h);
     h.block(true); h.store.write("volume", 0.25);
     if (owns) h.c.Career.save();
     h.block(false); h.c.retrySaveAction();
