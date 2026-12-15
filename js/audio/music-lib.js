@@ -281,8 +281,12 @@ window.MusicLib = (function () {
           return write((store) => store.add(rec)).then((id) => {
             rec.id = id;
             cache.push({ id, name, size: rec.size, added: rec.added });
-            accepted.push(entryFor(rec));
             out.added++;
+            // Saved either way; a URL that will not mint skips the playlist
+            // until the next init, never rejects add() (#12415).
+            try { accepted.push(entryFor(rec)); } catch (e) {
+              Log.warn("audio", "MusicLib.add no URL for " + id + ": " + ((e && e.message) || e));
+            }
           }, (err) => {
             out.skipped++;
             const quota = err && (err.name === "QuotaExceededError" || err.name === "NS_ERROR_DOM_QUOTA_REACHED");
