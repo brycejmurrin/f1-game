@@ -9,9 +9,9 @@ import { seedLog } from "../helpers/seed-log.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 
-function setup(request) {
+function setup(request, clock = Date) {
   const dom = makeDom();
-  const context = vm.createContext({ Date, Promise, Number, Object, JSON, Blob: class {},
+  const context = vm.createContext({ Date: clock, Promise, Number, Object, JSON, Blob: class {},
     F1API: { OPENF1: "https://openf1.test/v1", request } });
   seedLog(context);
   for (const file of ["js/core/mat4.js", "js/data/telemetry-model.js", "js/data/telemetry-context.js"])
@@ -91,4 +91,42 @@ test("#11020: panel paints in-lap weather and location sample quality", async ()
     "In-lap weather: " + during.length + " samples · last track " + last.track_temperature + " °C · rainfall " + last.rainfall);
   assert.equal(L.find((l) => l.startsWith("Location samples:")),
     "Location samples: " + locationQuality.samples + " · largest gap " + locationQuality.maxGapSeconds + " s");
+});
+
+test("traffic parses each timestamp once and keeps UTC order and the earlier equidistant sample", () => {
+  let parses = 0;
+  const { C } = setup(null, { parse(date) { parses++; return Date.parse(date); } });
+  const row = (driver_number, ms, x) => ({ driver_number, date: new Date(ms).toISOString(), x, y: 1 });
+  const data = [
+    row(1, 2000, 10), row(2, 1500, 11), row(2, 500, 13),
+    { driver_number: 2, x: 10, y: 1 }, { ...row(2, 1000, 0), y: 0 },
+    row(1, 1000, 10), row(1, 2001, 10), { ...row(2, 1000, 10), date: "bad" },
+  ];
+  const { observations } = C.traffic(lane(), data, 1000, 2001);
+  assert.deepEqual(Array.from(observations, o => ({ ...o })), [
+    { date: 1000, driverNumber: 2, distanceSourceUnits: 3, timestampSkewSeconds: 0.5 },
+    { date: 2000, driverNumber: 2, distanceSourceUnits: 1, timestampSkewSeconds: 0.5 },
+  ]);
+  assert.equal(parses, data.length);
+});
+
+test("weather and race control parse each source date once and retain the original rows", () => {
+  const tel = lane(), start = Date.parse(tel.lap.dateStart);
+  const before = { date: new Date(start - 1000).toISOString() };
+  const during = { date: new Date(start + 1000).toISOString() };
+  const events = [{ ...during, message: "DELETED" }, { ...during, message: "REINSTATED" }]
+    .map(r => ({ ...r, driver_number: 1, lap_number: 25 }));
+  let parses = 0;
+  const { C } = setup(null, { parse(date) {
+    if (date !== tel.lap.dateStart) parses++;
+    return Date.parse(date);
+  } });
+  const summary = C.summarize(tel, { stints: { rows: [] }, traffic: { rows: [] },
+    weather: { rows: [during, {}, before] }, raceControl: { rows: events } });
+  assert.equal(summary.weatherAtStart, before);
+  assert.equal(summary.weatherAgeSeconds, 1);
+  assert.deepEqual(Array.from(summary.weatherDuringLap), [during]);
+  assert.deepEqual(Array.from(summary.eventsDuringLap), events);
+  assert.equal(summary.deletionReported, false);
+  assert.equal(parses, 5);
 });
