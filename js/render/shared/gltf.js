@@ -71,7 +71,12 @@ const GLTF = (function () {
     const g = m[8], h = m[9], i = m[10];
     // determinant
     const det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
-    if (Math.abs(det) < 1e-12) {
+    // |det| against the product of the three column lengths. An absolute 1e-12
+    // treats a valid tiny scale (diag 1e-5, 2e-5, 1e-5 → det ~2e-15) as singular
+    // and skips the inverse-transpose. A zero axis has a zero column length, so
+    // the product is 0 and still takes the fallback below.
+    const span = Math.hypot(a, b, c) * Math.hypot(d, e, f) * Math.hypot(g, h, i);
+    if (!(span > 0) || Math.abs(det) < 1e-12 * span) {
       // singular (e.g. zero scale axis) — fall back to plain rotation*normal
       return [a, d, g, b, e, h, c, f, i];
     }
@@ -440,6 +445,8 @@ const GLTF = (function () {
           if (vcolA) {
             const ncn = vcolA.numComponents;
             const r = vcolA.data[vi * ncn], g = vcolA.data[vi * ncn + 1], b = vcolA.data[vi * ncn + 2];
+            // Alpha is not stored: col is RGB, so a finite alpha does not change it.
+            // A NaN alpha is still a corrupt COLOR_0 channel and is rejected on purpose.
             const a = ncn === 4 ? vcolA.data[vi * ncn + 3] : 0;
             if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b) || (ncn === 4 && !Number.isFinite(a))) {
               throw new Error("GLTF: invalid COLOR_0 accessor");
