@@ -53,6 +53,35 @@ test('a reviewed contract cannot sign after an offer or career-state change', ()
   const preview = C.offerPreview(0); C.data().offers[0].salary = 81;
   const before = JSON.stringify(C.data()); assert.equal(C.acceptOffer(0, preview), null); assert.equal(JSON.stringify(C.data()), before);
 });
+test('winter report reuses expected order and ranks before and after development in both career modes', () => {
+  for (const flavour of ['driver', 'myteam']) {
+    const { C, ctx, Teams } = careerHarness();
+    C.start({ flavour, teamId: flavour === 'driver' ? 'haas' : 'custom', seed: 71 }); C.engage(true);
+    C.data().results = [{ r: 0, p: 1, pts: 25, craft: 1 }]; C.data().season.round = 1;
+    const before = copy(C.data().tdev);
+    let sorts = 0;
+    const sort = vm.runInContext('Array.prototype.sort', ctx);
+    const field = new Set(Teams.LIST.filter(t => Teams.isReal(t) || t.id === C.data().team));
+    vm.runInContext('Array.prototype', ctx).sort = function (cmp) {
+      sort.call(this, cmp);
+      if (this.length === field.size && this.every(t => field.has(t))) sorts++;
+      return this;
+    };
+    C.rollover();
+    assert.ok(sorts <= 3, flavour + ' sorted the full field ' + sorts + ' times');
+    const ranking = dev => {
+      const pace = t => (Teams.TIER_V?.[t.tier] || 1) * (1 + (dev[t.id] || 0) * C.TDEV_TO_PACE);
+      return [...field].sort((a, b) => pace(b) - pace(a) || a.id.localeCompare(b.id)).map(t => t.id);
+    };
+    const orders = [ranking(before), ranking(C.data().tdev)];
+    const rows = C.data().winterReport.teams;
+    assert.equal(rows.length, 3);
+    for (const row of rows) {
+      assert.equal(orders[0][row.rankBefore - 1], row.id);
+      assert.equal(orders[1][row.rankAfter - 1], row.id);
+    }
+  }
+});
 test('winter report records actual applied driver/team deltas and reload never reapplies them', () => {
   const { C } = careerHarness(); C.start({ teamId: 'haas', seed: 71 }); C.engage(true);
   C.data().results = [{ r: 0, p: 1, pts: 25, craft: 1 }]; C.data().season.round = 1;

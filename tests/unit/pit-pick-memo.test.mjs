@@ -48,6 +48,40 @@ function session() {
   return { pits: PitLane.create(G), fresh: () => PitLane.create(G), G, state, counts, player, rows };
 }
 
+test("a warm AUTO pick checks tyre life only for the recommended tread", () => {
+  const { pits, G, player, state } = session();
+  const planLaps = G.tyres.planLaps;
+  let calls = 0;
+  G.tyres.planLaps = (...args) => { calls++; return planLaps(...args); };
+  for (const wetness of [0.8, 0.3, 0]) {
+    state.wetness = wetness;
+    G.raceWeather = wetness ? "rain" : "dry";
+    const pick = pits.pickFor(player);
+    const want = pits.recommendedTread(player);
+    assert.equal(pick.tread || 0, want);
+    const eligible = pits.ownedTyres().filter(o => (o.wetTread || 0) === want);
+    calls = 0;
+    assert.equal(pits.pickFor(player), pick);
+    assert.ok(calls <= eligible.length, `tread ${want}: ${calls} life checks for ${eligible.length} eligible sets`);
+  }
+});
+
+test("AUTO notices a reach change at the final bit and beyond the mask", () => {
+  for (const count of [32, 33]) {
+    const { pits, G, player, state } = session();
+    player.lap = 24; // two laps left
+    player.pitPlan = null;
+    player.tyreLog.push({ code: "H" });
+    const rows = pits.ownedTyres();
+    const sets = Array.from({ length: count }, (_, i) => ({ id: i, life: i === count - 1 ? 0.08 : 0.2 }));
+    rows.splice(0, rows.length, ...sets);
+    G.tyres.optionRecord = o => o;
+    assert.equal(pits.pickFor(player).id, count - 1, "the shortest set just reaches");
+    state.lifeK = 0.9;
+    assert.equal(pits.pickFor(player).id, 0, "only the last set falls short");
+  }
+});
+
 test("100 unchanged HUD ticks build each tyre record at most once", () => {
   const s = session();
   assert.equal(s.pits.twoCompoundApplies(), true, "the fixture exercises the two-compound branch");
