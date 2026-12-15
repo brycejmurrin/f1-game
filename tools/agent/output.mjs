@@ -165,16 +165,19 @@ export const NATIVE_MAX = 8192;
 function previewMcpResult(result, level) {
   const body = result.structuredContent;
   const cursorPage = Number.isSafeInteger(body?.page?.rows) && Array.isArray(body.items) && Object.hasOwn(body, 'nextCursor');
-  const offsetPage = Array.isArray(body?.rows) && Number.isSafeInteger(body.offset) && Object.hasOwn(body, 'nextOffset');
-  if (!cursorPage && !offsetPage) {
+  const offsetPage = Number.isSafeInteger(body?.offset) && Object.hasOwn(body, 'nextOffset');
+  const jobPage = offsetPage && Array.isArray(body.jobs) && Object.hasOwn(body, 'nextCursor');
+  if (!cursorPage && !jobPage && !(offsetPage && Array.isArray(body.rows))) {
     return { summary: summarizeOutput(result, { level }) };
   }
   // The producer's continuation advances over the entire retained page.
   const { nextCursor, lastCommentId, nextOffset, ...preview } = body;
+  if (jobPage) delete preview.hint; // apex_job_status tells callers to advance with either continuation.
+  const key = cursorPage ? 'items' : jobPage ? 'jobs' : 'rows';
   const summary = summarizeOutput({ structuredContent: preview }, { level });
-  const items = summary.structuredContent?.[cursorPage ? 'items' : 'rows'];
+  const items = summary.structuredContent?.[key];
   const previewRows = Array.isArray(items) ? items.at(-1)?.displayedItems ?? items.length : 0;
-  return { summary, page: { rows: cursorPage ? body.page.rows : body.rows.length, previewRows, requiresReplay: true } };
+  return { summary, page: { rows: cursorPage ? body.page.rows : body[key].length, previewRows, requiresReplay: true } };
 }
 
 export function presentMcpResult(result, { root = process.cwd(), tool = 'mcp', level = 'compact' } = {}) {
