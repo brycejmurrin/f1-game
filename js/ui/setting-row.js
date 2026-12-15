@@ -116,11 +116,6 @@ window.SettingRow = (function () {
     if (enabled) p.sel._srKey = null;
   }
 
-  function value(h) {
-    const p = parts(h);
-    return p && p.sel ? p.sel.value : "";
-  }
-
   function wraps(p) {
     return !(p && p.sel && p.sel._srLive && p.sel._srLive.wrap === false);
   }
@@ -380,5 +375,5 @@ window.SettingRow = (function () {
     return Object.assign(build(id, labelText, values), { values });
   }
 
-  return { parts, paint, disable, optionDisabled, value, wire, build, labels, numberInput, noPicker, saveDelta, schemaValues, fromSchema };
+  return { parts, paint, disable, optionDisabled, wire, build, labels, numberInput, noPicker, saveDelta, schemaValues, fromSchema };
 })();
