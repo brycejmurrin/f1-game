@@ -312,6 +312,5 @@ function showUnavailable(opts) {
   retry.focus();
 }
 
-  return { create, knownFailure, handle: live.handle, diagnostics: live.diagnostics,
-    showUnavailable, setUnavailableDefaults, clearGfxBootRecovery, unavailableDiagnostics };
+  return { create, showUnavailable, setUnavailableDefaults, clearGfxBootRecovery, unavailableDiagnostics };
 })();
