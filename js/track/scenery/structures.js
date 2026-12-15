@@ -1151,7 +1151,7 @@ const SceneryStructures = (function () {
       blockAt(k, side, dist - 0.8, 4);
     }
 
-    return { along, wall, fence, catchFence, guardrail, tyreWall, gantry, flagQuad,
+    return { along, wall, fence, catchFence, guardrail, tyreWall, gantry,
              marshalPost, cameraTower, sponsorHoarding, signDigit, signBoard,
              ferrisWheel,
              bleacher, scaffoldStand, terrace, tieredBowl };
