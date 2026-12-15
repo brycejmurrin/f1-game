@@ -142,3 +142,9 @@ test("dropRibbonCpuIfReady types a main-thread build's ribbon pos/idx", () => {
   }
   assert.deepEqual([[50, 50], [150, 50], [100, 50], [250, 50]].map(([x, z]) => T.terrainY(track, x, z)), before);
 });
+
+test("TrackTerrainQuery exports exactly terrainY, propTop, instTop (#12402)", () => {
+  const Q = buildContext().sandbox.TrackTerrainQuery;
+  assert.ok(Q, "TrackTerrainQuery is a sandbox global");
+  assert.deepEqual(Object.keys(Q).sort(), ["instTop", "propTop", "terrainY"]);
+});
