@@ -6,7 +6,7 @@ omitClaudeMd: true
 maxTurns: 35
 background: true
 disallowedTools: Write, Edit, NotebookEdit
-tools: mcp__apex-lsp__lsp_outline, mcp__apex-lsp__lsp_references, mcp__apex-lsp__lsp_callers, mcp__apex-lsp__lsp_symbols, mcp__apex-lsp__lsp_definition, mcp__apex-lsp__lsp_hover, mcp__apex-lsp__lsp_diagnostics, mcp__apex-lsp__output_read, Read, Glob, Grep, Bash, ToolSearch
+tools: mcp__apex-lsp__lsp, mcp__apex-lsp__lsp_diagnostics, mcp__apex-lsp__output_read, Read, Glob, Grep, Bash, ToolSearch
 hooks:
   PreToolUse:
     - matcher: "Bash"
@@ -38,12 +38,12 @@ Every number about a JS symbol (callers, consumer files, copies, free names) com
 row cites it. Bryce, 2026-11-25 ~02:33Z: "it can use grep but should use the lsp". The call shapes are skill
 `code-nav`; the grep boundary is `.claude/rules/js-nav.md` (its one home).
 
-1. `lsp_outline {file}`: the job map of the slice's largest file (which ranges do which job).
-2. `lsp_references` / `lsp_callers` with `files: true`: fan-in per file. A `G.<member>` with one consumer module is
+1. `lsp {op: "outline", file}`: the job map of the slice's largest file (which ranges do which job).
+2. `lsp` op `references` / `callers` with `files: true`: fan-in per file. A `G.<member>` with one consumer module is
    state parked on `G`. A module that destructures `const {…} = G` hides consumers: re-check a "1 consumer" by Grep.
-3. `lsp_symbols {query}`: same-named copies across files (`fmtLap`, `wrapS`, a local `store()`).
-4. `lsp_definition body: true` on each suspected twin: a true copy, or one rule spelled two ways (say which).
-5. `lsp_hover` on a seam a move would cross (implicit `any`); `lsp_diagnostics` only on a file you were asked about.
+3. `lsp {op: "symbols", query}`: same-named copies across files (`fmtLap`, `wrapS`, a local `store()`).
+4. `lsp {op: "definition", body: true}` on each suspected twin: a true copy, or one rule spelled two ways (say which).
+5. `lsp` op `hover` on a seam a move would cross (implicit `any`); `lsp_diagnostics` only on a file you were asked about.
 
 Grep is for text shapes only: an inline `((x % L) + L) % L`, storage keys, CSS, YAML, comments. Bash is read-only
 (`tools/hooks/readonly-bash.sh`): `git log --oneline -15 -- <path>`, `wc -l`, and
@@ -53,7 +53,7 @@ command per call (no `&&`, `|`, `;`, `$()`, `git -C`).
 ## Return format (cap 12 rows)
 
 ```
-FINDING 1 | duplication | sev med | js/ui/dom.js:149 | a local fmtLap wrapper per caller file → callers use Dom.fmtLap directly | first carve PR: replace the wrappers with Dom.fmtLap | characterization test: fmtLap(83.456) per caller | CODE-TRACED | lsp: lsp_symbols fmtLap (one def per file; your row cites the count)
+FINDING 1 | duplication | sev med | js/ui/dom.js:149 | a local fmtLap wrapper per caller file → callers use Dom.fmtLap directly | first carve PR: replace the wrappers with Dom.fmtLap | characterization test: fmtLap(83.456) per caller | CODE-TRACED | lsp: lsp symbols fmtLap (one def per file; your row cites the count)
 covered: <files read in full>
 not covered: <files in the slice you did not read, and why>
 measured: <extract-module free-name counts, wc -l, or none>

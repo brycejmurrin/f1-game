@@ -149,9 +149,10 @@ test("js-debugger and lsp_outline handlers reject {} before handler precondition
 test("#11187: the lsp and js-debugger listings drop handler-only keys, and the handlers still enforce them", async () => {
   const lsp = await import("../../tools/mcp/lsp-mcp.mjs");
   const dbg = await import("../../tools/mcp/js-debugger-mcp.mjs");
-  assert.deepEqual(lsp.LISTED_TOOLS.map(t => t.name), lsp.TOOLS.map(t => t.name));
+  // #12228 Shape A: apex-lsp lists its two routers; the ten route names stay in TOOLS, callable and unlisted.
+  assert.deepEqual(lsp.LISTED_TOOLS.map(t => t.name), ["lsp", "lsp_diagnostics"]);
   assert.deepEqual(dbg.LISTED_TOOLS.map(t => t.name), dbg.TOOLS.map(t => t.name));
-  for (const [listed, full] of [[lsp.LISTED_TOOLS, lsp.TOOLS], [dbg.LISTED_TOOLS, dbg.TOOLS]]) {
+  for (const [listed, full] of [[lsp.LISTED_TOOLS, lsp.ROUTERS], [dbg.LISTED_TOOLS, dbg.TOOLS]]) {
     for (const [i, tool] of listed.entries()) {
       assert.deepEqual(tool.inputSchema.required, full[i].inputSchema.required, `${tool.name} required`);
       assert.deepEqual(Object.keys(tool.inputSchema.properties), Object.keys(full[i].inputSchema.properties), `${tool.name} properties`);
@@ -167,4 +168,39 @@ test("#11187: the lsp and js-debugger listings drop handler-only keys, and the h
   const low = await lsp.callTool(never, "lsp_symbols", { query: "G", limit: 0 });
   assert.deepEqual([long.isError, low.isError, started], [true, true, 0], "out-of-bound args are refused before tsc starts");
   assert.equal(dbgText.split("ONE-based").length, 1, "js-debugger listing repeats ONE-based");
+});
+
+test("#12228: lsp {op} and lsp_diagnostics {mode} reach every route, and every old lsp_* name still resolves", async () => {
+  const lsp = await import("../../tools/mcp/lsp-mcp.mjs");
+  const routes = lsp.TOOLS.map(t => t.name);
+  assert.deepEqual([...Object.values(lsp.LSP_OPS), ...Object.values(lsp.DIAGNOSTIC_MODES)].sort(), [...routes].sort(), "every route sits behind a router");
+  // The router's flat schema carries every field of every route it runs, so a schema-aware client can send it.
+  const flat = name => Object.keys(lsp.LISTED_TOOLS.find(t => t.name === name).inputSchema.properties);
+  for (const [router, map] of [["lsp", lsp.LSP_OPS], ["lsp_diagnostics", lsp.DIAGNOSTIC_MODES]]) {
+    for (const route of Object.values(map)) for (const key of Object.keys(lsp.TOOLS.find(t => t.name === route).inputSchema.properties)) {
+      assert.ok(flat(router).includes(key), `${router} lacks ${route}.${key}`);
+    }
+    assert.equal(JSON.stringify(lsp.LISTED_TOOLS.find(t => t.name === router).inputSchema).includes('"oneOf"'), false);
+  }
+  const never = { prepare() { throw Error("must not start tsc"); } };
+  const text = async (name, args) => { const r = await lsp.callTool(never, name, args); return [r.isError, r.content[0].text]; };
+  // An old name and its op refuse the same bad call the same way: the name resolved to a handler, not "Unknown tool".
+  for (const [op, route] of Object.entries(lsp.LSP_OPS)) {
+    const [oldError, oldText] = await text(route, { bogus: 1 });
+    const [newError, newText] = await text("lsp", { op, bogus: 1 });
+    assert.deepEqual([oldError, newError], [true, true], route);
+    assert.equal(oldText.startsWith("Unknown argument: bogus; valid: "), true, route);
+    assert.equal(newText, oldText.replace("Unknown argument:", `Unknown argument for lsp op ${op}:`), op);
+  }
+  assert.deepEqual(await text("lsp_diagnostics_change", { bogus: 1 }), [true, "Unknown argument: bogus; valid: dryRun, includeDependents, maxFiles, budgetMs"]);
+  assert.equal((await text("lsp_diagnostics", { mode: "change", file: "js/core/log.js" }))[1].split(";")[0], "Unknown argument for lsp_diagnostics mode change: file");
+  assert.deepEqual(await text("lsp_diagnostics", {}), [true, "Missing argument for lsp_diagnostics mode file: file"]);
+  assert.equal((await text("lsp", {}))[1], "Missing argument: op; op must be one of: definition, references, callers, outline, symbols, hover, edges, batch");
+  assert.equal((await text("lsp", { op: "grep" }))[1].split(";")[0], "Unknown op");
+  assert.deepEqual(await text("lsp", { op: "symbols" }), [true, "Missing argument for lsp op symbols: query"]);
+  assert.deepEqual(await text("lsp_no_such", {}), [true, "Unknown tool: lsp_no_such"]);
+  // A batch item names its op; the old {tool} item still runs.
+  const batch = await lsp.callTool(never, "lsp", { op: "batch", queries: [{ id: "a", op: "symbols", args: { bogus: 1 } }, { id: "b", tool: "lsp_hover", args: { bogus: 1 } }, { id: "c", op: "edges" }] });
+  assert.deepEqual(batch.structuredContent.items.map(item => [item.tool, item.text.split(";")[0]]),
+    [["lsp_symbols", "Unknown argument: bogus"], ["lsp_hover", "Unknown argument: bogus"], [null, "Tool must be one of: lsp_definition, lsp_references, lsp_callers, lsp_outline, lsp_symbols, lsp_hover (as op: definition, references, callers, outline, symbols, hover)"]]);
 });

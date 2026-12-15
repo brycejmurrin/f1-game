@@ -211,6 +211,7 @@ function parseApexStatus(step) {
 const REAL_ARGS = {
   apex_capture: { mode: "track_survey", tracks: ["monza", "spa"], backend: "webgl2", dryRun: true },
   apex_harness_control: { provider: "cursor-cloud", operation: "start", prompt: "Smoke dry run", dryRun: true },
+  apex_harness: { op: "sessions", operation: "capabilities" },
   apex_verify: { operation: "fast", dryRun: true },
   apex_help: { tool: "apex_status" },
   apex_claude_agents: { verb: "capabilities" },
@@ -251,7 +252,7 @@ export const BROWSER_CHECKS = [
 // The PNG comparator needs two retained originals with explicit versions.
 export const REAL_SKIP = new Set(["apex_job_start", "apex_job_cancel", "apex_verify_change_fast", "apex_evidence_compare"]);
 const REAL_SAFE_MODES = new Set(["apex_graph_parity", "apex_evidence_pack", "apex_sim_trace",
-  "apex_capture", "apex_harness_control", "apex_verify"]);
+  "apex_capture", "apex_harness", "apex_harness_control", "apex_verify"]);
 
 /** Select read-only tree tools and tools whose fixed smoke arguments use safe modes. */
 export function realTools(catalog) {

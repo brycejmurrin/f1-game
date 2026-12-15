@@ -271,6 +271,26 @@ gateway estimates in R1 are the least certain figures here; `mcp-listing-cost.mj
    skill in its place), 0.9k tok per Claude Code session and 13.5k per full-schema session; and whether Codex
    gets `enabled_tools`.
 
+### Status (2026-12-15, `mcp-listing-cost.mjs --json`, full-schema chars over all five servers)
+
+| Step | Status | Listed tools | Full chars |
+|---|---|---:|---:|
+| R1–R4 | landed (phase 1) | 114 | 107,924 |
+| R5 `lsp {op}`, `lsp_diagnostics {mode}` | done, #12241 | 106 | 103,294 |
+| R6 `apex_harness {op}` | done, #12241 | 102 | 100,925 |
+| R6 `apex_status {view}` | open: would list 100 | — | — |
+| R6 `apex_job {op}`, `apex_ui {op}` | needs-decision: op-aware guard is PROTECTED | — | — |
+| R7 js-debugger Shape A | open, last | — | — |
+| Codex threshold (stay ≥ 100 listed, or `enabled_tools`) | needs-decision | — | — |
+
+`apex_harness` carries the write hints of its `control` op, so the `sessions`, `issue` and `inbox` reads are now
+reached through a tool hinted destructive; the five route names stay callable with their own hints. Prose that still
+names the old `lsp_*` routes outside this PR's paths: `.claude/rules/js-nav.md`, `.claude/rules/claude-config.md`,
+`.cursor/rules/`, `plugins/f1-dev-tools/`, `tools/ci/brief.mjs`, `docs/CODE-STANDARDS.md`, `docs/TESTING.md`, and the
+PROTECTED `.claude/hooks/lsp-hint.py`. Skills `code-nav`, `renderer-debug` and `audio-debug` also keep the old names:
+their `SKILL.md` digests are pinned in `plugins/f1-dev-tools/` (`tests/unit/f1-dev-tools-codex.test.mjs`), so their
+rename goes with the Codex workflow review there.
+
 ## Re-measure
 
 `node tools/mcp/mcp-listing-cost.mjs --json`; per-tool sizes are `JSON.stringify(tool).length` over each server's

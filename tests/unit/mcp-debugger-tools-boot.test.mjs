@@ -143,7 +143,9 @@ test("apex-tools stdio: initialize → tools/list → apex_catalog from a non-re
     toolArgs: {},
   });
   assert.equal(r.init.serverInfo?.name, "apex-tools-mcp");
-  assert.equal(r.tools.length >= 30, true, `tools/list returned ${r.tools.length}`);
+  // #12228: the harness routes sit behind apex_harness, so the default listing is exactly 27 (was 31).
+  assert.equal(r.tools.length, 27, `tools/list returned ${r.tools.length}`);
+  assert.equal(r.tools.some((t) => t.name === "apex_harness"), true);
   assert.equal(r.tools.some((t) => t.name === "apex_catalog"), true);
   assert.equal(r.tools.some((t) => t.name === "apex_verify"), true);
   assert.notEqual(r.call.isError, true, JSON.stringify(r.call).slice(0, 400));
