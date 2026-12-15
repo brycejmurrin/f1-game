@@ -2415,6 +2415,27 @@ test("#11087: a Fog pick at default time of day survives the menuKey rebuild", a
   } finally { g.close(); }
 });
 
+test("imageAspect keeps equal-length backgrounds with identical tails independent", () => {
+  const images = [], ready = [];
+  class Image { set src(v) { images.push(this); } }
+  const ctx = vm.createContext({ Image });
+  vm.runInContext(source, ctx, { filename: absSrc("js/ui/photo-studio.js") });
+  const P = ctx.PhotoStudio;
+  const url = header => "data:image/jpeg;base64," + header + "A".repeat(48);
+  const wide = url("AAAA"), tall = url("BBBB");
+  P.imageAspect(wide, () => ready.push("wide"));
+  P.imageAspect(tall, () => ready.push("tall"));
+  P.imageAspect(tall, () => ready.push("again"));
+  assert.equal(images.length, 2);
+  Object.assign(images[1], { naturalWidth: 400, naturalHeight: 800 }).onload();
+  assert.deepEqual(ready, ["tall", "again"]);
+  assert.equal(P.imageAspect(wide), 0);
+  Object.assign(images[0], { naturalWidth: 800, naturalHeight: 400 }).onload();
+  assert.equal(P.imageAspect(tall), 0.5);
+  assert.equal(P.imageAspect(wide), 2);
+  assert.deepEqual(ready, ["tall", "again", "wide"]);
+});
+
 test("imageAspect: failed decodes share the onload eviction, so the cache stays bounded (#11565 G4)", async () => {
   let made = 0;
   class Image { set src(v) { made++; queueMicrotask(() => this.onerror && this.onerror()); } }
