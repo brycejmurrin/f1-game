@@ -3,7 +3,8 @@
 // is dropped in on the road BEFORE the line at the AI's speed there, driven by
 // the AI for HANDOVER_S with the count on the lights plate, then handed the
 // wheel with road to spare, so the timed lap (from the line) is a flying lap.
-// The real module in a vm with a G stub; under a second.
+// The real module in a vm with a G stub; under a second. The per-circuit hand-over test boots the
+// real game once (~30 s); its survey: docs/notes/flying-start-handover-survey.md (#12269).
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -21,13 +22,13 @@ function runUpMetres(vDrop, total) {
 }
 
 // production only calls update() in "count" and "race" (game.js update(); never in the menu), so the rigs do too.
-function rig({ session = "quali", timeTrial = false, practice = false, real = false, total = 5000, dropV = 60, LapRetry } = {}) {
+function rig({ session = "quali", timeTrial = false, practice = false, real = false, total = 5000, dropV = 60, LapRetry, curvature } = {}) {
   const plate = [], said = [], seated = [];
   let calibrated = 0;
   const ctx = {
     Math, Object, Log: { info() {} },
     Input: { calibrate: () => { calibrated++; } },
-    Tracks: { sample: (tr, s, o) => { o.p = [0, 0, s]; o.t = [0, 0, 1]; o.r = [1, 0, 0]; return o; } },
+    Tracks: { sample: (tr, s, o) => { o.p = [0, 0, s]; o.t = [0, 0, 1]; o.r = [1, 0, 0]; return o; }, ...(curvature ? { curvature } : {}) },
     // seatOnRoad is the real one's contract: re-seed the pose from the road at the car's current s (stubbed tangent = +z)
     RealRace: { dropSpeed: () => dropV, seatOnRoad: (tr, c) => { seated.push(c.s); c.head = 0; } },
   };
@@ -209,4 +210,58 @@ test("rearm() rebuilds the handover and counts HANDOVER_S again", () => {
   assert.equal(r.player.human, true);
   assert.deepEqual(r.plate.slice(plateAt, plateAt + 4), [3, 2, 1, "GO"]);
   assert.equal(r.said.filter((t) => t === "YOU HAVE CONTROL").length, 2);
+});
+
+// #12269: the wheel passes on a straight. A Las Vegas-shaped stub: a bend from 20 to 120 m before
+// the line, the AI at vTop. The margin rule alone handed over ~200 m out, in that bend's run-in;
+// the plan moves the drop before it. A second bend 500-700 m out puts the drop behind the calm
+// stretch: the AI then holds the wheel until the car reaches it (the stub car never moves: 2 s).
+test("the hand-over waits for a straight: a last corner inside the old run-up moves the run-up before it", () => {
+  const total = 5000, last = (s) => s > total - 120 && s < total - 20;
+  const r = rig({ session: "tt", timeTrial: true, practice: true, dropV: 80, curvature: (tr, s) => (last(s) ? 1 / 90 : 0) });
+  r.G.state = "count"; r.fs.update(1 / 60);
+  // the stretch ends 1.5 s at vTop short of the bend; the drop is a whole hand-over before that
+  assert.ok(-r.player.prog >= 120 + 80 * 1.5 + 80 * HANDOVER_S, "dropped before the bend's run-in: " + -r.player.prog);
+  for (let i = 0; i < 60 * HANDOVER_S + 2; i++) r.fs.update(1 / 60);
+  assert.equal(r.player.human, true, "dropped inside the stretch: on the timer");
+  const held = rig({ dropV: 80, curvature: (tr, s) => (last(s) || (s > total - 700 && s < total - 500) ? 1 / 90 : 0) });
+  held.G.state = "count"; held.fs.update(1 / 60);
+  for (let i = 0; i < 60 * HANDOVER_S + 2; i++) held.fs.update(1 / 60);
+  assert.equal(held.player.human, false, "dropped behind the stretch, still short of it when the count ends: the AI holds on");
+  for (let i = 0; i < 60 * 2.1; i++) held.fs.update(1 / 60);
+  assert.equal(held.player.human, true, "…for at most HOLD_MAX_S");
+  const straight = rig({ dropV: 80, curvature: () => 0 });
+  straight.G.state = "count"; straight.fs.update(1 / 60);
+  assert.equal(straight.player.prog, -80 * (HANDOVER_S + MARGIN_S), "all straight: the margin rule's run-up, unchanged");
+});
+
+// Every circuit, on the real game in the Node VM (one boot): a time trial's hand-over lands with
+// straight road (R ≥ 600 m) from 40 m behind to 1.5 s ahead. Las Vegas handed over mid-bend (R 88 m).
+// Monaco has no straight inside 0.3 of a lap: its least-bent spot (a flat R ~380 m kink ahead) is pinned.
+test("every circuit: the time-trial hand-over is on a straight (Las Vegas named)", { timeout: 180000 }, async () => {
+  const { createRequire } = await import("node:module");
+  const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+  const LEAST_BENT = { monaco: 1 / 350 };
+  const g = await createGame({ storage: { trackId: "monza" } });
+  try {
+    const probe = { filename: "flying-start.test:probe" };
+    const ids = vm.runInContext("Tracks.LIST.map((d) => d.id)", g.ctx, probe);
+    const curv = vm.runInContext("(T, s) => Tracks.curvature(T, s)", g.ctx, probe);
+    assert.equal(ids.indexOf("vegas") >= 0 && ids.length > 40, true, "the whole roster: " + ids.length);
+    let clock = g.sandbox.performance.now();
+    const pump = () => { clock += 1000 / 60; g.pumpFrame(clock); };
+    const off = [];
+    for (const id of ids) {
+      const before = g.G.cars;
+      assert.ok(g.apex.tt(id, "day"), id + ": tt() starts");
+      assert.ok(await g.settle(() => g.G.cars !== before && g.G.state === "count", 20000), id + ": the grid is built");
+      pump();
+      for (let f = 0; g.G.flyingStart.active() && f < 600; f++) pump();
+      const T = g.G.track, L = T.total, s = g.G.player.s, ahead = g.G.vTop() * 1.5;
+      let worst = 0;
+      for (let d = -40; d <= Math.min(ahead, L - s); d += 5) worst = Math.max(worst, Math.abs(curv(T, (s + d + L) % L)));
+      if (worst > (LEAST_BENT[id] || 1 / 600)) off.push(`${id}: R ${Math.round(1 / worst)} m near the hand-over ${Math.round(L - s)} m out`);
+    }
+    assert.deepEqual(off, [], "every hand-over on a straight");
+  } finally { g.close(); }
 });

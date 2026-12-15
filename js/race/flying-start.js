@@ -17,12 +17,60 @@ var FlyingStart = (function () {
   const MAX_RUN_FRAC = 0.3;  // …nor more than this share of a lap back (a short circuit)
   const LINE_GUARD_S = 0.25; // give the next physics step room even if the run-up was faster than planned
   const GO_HOLD_S = 0.8;     // s the GO plate stays up after the hand-over
+  // WHERE the wheel passes (#12269: Las Vegas handed it over mid-bend). The wheel passes only on a
+  // CALM stretch: straight road behind and ahead, no braking zone begun. The stretch nearest the old
+  // margin spot is chosen; on a circuit whose last corner sits inside the old run-up, that is the
+  // straight before the corner (the corner becomes part of the untimed run-up).
+  const K_STRAIGHT = 1 / 600;   // rad/m: tighter than R 600 m is a bend, not a straight, to a driver taking the wheel
+  const CALM_BEHIND_M = 40;     // m of straight behind the spot: no corner exit still unwinding
+  const CALM_AHEAD_S = 1.5;     // s of straight ahead of it at vTop, before any bend; also the least road left to the line
+  const CALM_V_FRAC = 0.97;     // …and the AI's speed at its end still ~vTop: no braking zone begun
+  const SCAN_M = 5;             // m: the scan and the run-up integration step
+  const HOLD_MAX_S = 2;         // s the AI may keep the wheel past HANDOVER_S to reach the stretch
+  const OVERSHOOT_S = 0.25;     // s at vTop the aim stays inside the stretch's near end: the AI can run past vTop
 
-  /** Metres before the line the run-up starts: the hand-over and the margin,
-   *  at the speed the car is dropped in at. Pure. */
-  function runUpMetres(vDrop, total) {
-    const want = Math.max(MIN_RUN_M, (vDrop > 0 ? vDrop : 0) * (HANDOVER_S + MARGIN_S));
-    return total > 0 ? Math.min(want, total * MAX_RUN_FRAC) : want;
+  /** The flying-start plan, in metres before the line: the car is dropped in at `run`, and the wheel
+   *  passes when HANDOVER_S is up and the car has reached the calm stretch that begins `far` m out
+   *  (null: on the timer alone). `speedAt(s)` is the AI's drop speed there; `curv(s)` the road's curvature
+   *  (null: every road reads straight). Both are read once, here, to place a car the AI drives;
+   *  nothing reaches the player after the hand-over (docs/PHYSICS.md §Curvature channels, AI-only). Pure. */
+  function plan(total, vTop, speedAt, curv, wrapS) {
+    const at = (m) => wrapS(-m);
+    const ahead = vTop * CALM_AHEAD_S, cap = total * MAX_RUN_FRAC;
+    /** How bent the road is around a hand-over at m: the worst |k| from CALM_BEHIND_M behind to
+     *  CALM_AHEAD_S ahead; Infinity once the AI must already be braking for what lies beyond. */
+    const bend = (m) => {
+      if (speedAt(at(m - ahead)) < CALM_V_FRAC * vTop) return Infinity;
+      let k = 0;
+      if (curv) for (let d = m + CALM_BEHIND_M; d >= m - ahead; d -= SCAN_M) k = Math.max(k, Math.abs(curv(at(d))));
+      return k;
+    };
+    // HANDOVER_S of the AI's own ideal speed upstream of m (a slower corner there makes a shorter run).
+    const runFrom = (m) => {
+      let r = m, t = 0;
+      while (t < HANDOVER_S) { r += SCAN_M; t += SCAN_M / Math.max(1, speedAt(at(r - SCAN_M / 2))); }
+      return r;
+    };
+    const ho0 = MARGIN_S * speedAt(at(MARGIN_S * vTop));   // the margin rule's spot: the old hand-over
+    const lo = Math.min(ho0, ahead);   // never closer to the line than CALM_AHEAD_S at vTop
+    const ms = [], k = [];
+    for (let m = lo; m < cap; m += SCAN_M) { ms.push(m); k.push(bend(m)); }
+    // The calm station nearest ho0 (upstream wins a tie); none: the least bent station.
+    let pick = -1, best = Infinity;
+    for (let i = 0; i < ms.length; i++) {
+      const d = Math.abs(ms[i] - ho0) - (ms[i] >= ho0 ? 0.5 : 0);
+      if (k[i] <= K_STRAIGHT && d < best) { best = d; pick = i; }
+    }
+    const calm = pick >= 0;
+    if (!calm) for (let i = 0; i < ms.length; i++) if (k[i] < best) { best = k[i]; pick = i; }
+    // Braking everywhere in reach (or no road to scan): the margin rule, on the timer.
+    if (pick < 0) return { run: Math.min(Math.max(MIN_RUN_M, runFrom(ho0)), cap), far: null };
+    const calmAt = (i) => calm && k[i] <= K_STRAIGHT;
+    let a = pick, b = pick;
+    while (a > 0 && calmAt(a - 1)) a--;
+    while (b < ms.length - 1 && calmAt(b + 1)) b++;
+    const far = ms[b], target = Math.min(Math.max(ho0, ms[a] + OVERSHOOT_S * vTop), far);
+    return { run: Math.min(Math.max(MIN_RUN_M, runFrom(target)), cap), far };
   }
 
   /** deps.realRace(): true while a Data Hub real race owns the session (it has its own start).
@@ -34,6 +82,7 @@ var FlyingStart = (function () {
     let lastState = null;  // a countdown ENTERED this frame is a new start (RESTART / RACE AGAIN re-enter it)
     let handover = null;   // { c, t, said } while the AI holds the wheel
     let goHold = 0;
+    let far = null;        // m before the line where place()'s calm stretch begins (null: the timer alone)
 
     function count(v) { if (G.handoverCount) G.handoverCount(v); }
 
@@ -47,14 +96,11 @@ var FlyingStart = (function () {
     function place(c) {
       const track = G.track, total = track.total, vTop = G.vTop();
       const speedAt = (s) => RealRace.dropSpeed(track, s, vTop, G.wrapS);
-      // Only move upstream. A slower station reached by moving back cannot justify moving
-      // forward into the faster approach we already ruled out (Madrid's last corner).
-      let run = runUpMetres(0, total);
-      for (let i = 0; i < 4; i++) {
-        const need = runUpMetres(speedAt(G.wrapS(-run)), total);
-        if (need <= run) break;
-        run = i === 3 ? runUpMetres(vTop, total) : need;
-      }
+      const curv = typeof Tracks.curvature === "function" ? (s) => Tracks.curvature(track, s) : null;
+      // One plan per drop: a slower station further back never pulls the drop forward into a
+      // faster approach already ruled out (Madrid's last corner); the stretch decides (#12269).
+      const p = plan(total, vTop, speedAt, curv, G.wrapS), run = p.run;
+      far = p.far;
       const s = G.wrapS(-run);
       c.s = s; c._prevS = s; c.prog = -run; c.lap = 0;
       c.x = 0; c.xVis = 0; c.speed = speedAt(s);
@@ -80,11 +126,11 @@ var FlyingStart = (function () {
       if (retry) retry.capture();   // the drop-in: after goRolling, count flipped to race in this same frame
     }
     function runUp(c, run, why) {
-      handover = { c, t: HANDOVER_S, said: HANDOVER_S }; goHold = 0;
+      handover = { c, t: HANDOVER_S, said: HANDOVER_S, far }; goHold = 0;
       count(HANDOVER_S);
       if (G.snapGameCam) G.snapGameCam();
       if (G.announce) G.announce(G.session === "quali" ? "QUALIFYING · FLYING LAP" : "TIME TRIAL · FLYING LAP", 2, "info");
-      Log.info("game", "FlyingStart." + why + " run=" + run.toFixed(0) + "m speed=" + (c.speed || 0).toFixed(1));
+      Log.info("game", "FlyingStart." + why + " run=" + run.toFixed(0) + "m handover=" + (far == null ? "timer" : "<" + far.toFixed(0) + "m") + " speed=" + (c.speed || 0).toFixed(1));
     }
     /** LAP RETRY (js/race/lap-retry.js): the world is back at the drop-in; place the
      *  car again and run the same HANDOVER_S run-up, the AI driving — no countdown. */
@@ -106,7 +152,10 @@ var FlyingStart = (function () {
       // A short run or acceleration can spend the available road before the timer.
       // update() runs ahead of physics, so hand over while there is still a step to the line.
       const reserve = Math.max(c.speed, G.vTop()) * Math.max(LINE_GUARD_S, 3 * dt);
-      if (handover.t > 0 && G.track.total - c.s > reserve) return;
+      // The run-up was sized on the AI's ideal speed; a car still short of the chosen spot when the
+      // count ends is held (the plate stays on 1) until it gets there, for at most HOLD_MAX_S.
+      const short = handover.far != null && c.prog < -handover.far && handover.t > -HOLD_MAX_S;
+      if ((handover.t > 0 || short) && G.track.total - c.s > reserve) return;
       G.setCarRole(c, true, true);
       RealRace.seatOnRoad(G.track, c);   // c.head is still the DROP heading: the AI never advances it
       c.launch = null; c.launchOn = false;
@@ -141,7 +190,7 @@ var FlyingStart = (function () {
     return api;
   }
 
-  // runUpMetres + hand-over scalars stay module-local: create() owns placement;
+  // plan() and the hand-over scalars stay module-local: create() owns placement;
   // no external caller reads the constants or the pure helper.
   return { create };
 })();
