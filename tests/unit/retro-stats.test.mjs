@@ -112,6 +112,9 @@ test("transcripts: one summary line and five tallies; inline get_session fields 
   assert.equal(s.lines[4], "= skills 1 calls: retro×1");
   const wrong = transcriptStats([page], { created: "2026-12-08T11:00:00Z", updated: "2026-12-08T12:00:00Z" });
   assert.equal(wrong.misattributed.filter((w) => w.startsWith("4 event(s) before the session was created")).length, 1);
+  // R14: a raw control character (\u0007) inside a string no longer crashes the reader.
+  const belled = page.replace("retro please", `retro ${String.fromCharCode(7)}please`);
+  assert.deepEqual(transcriptStats([belled]).lines[0].split(" | ")[1], "$0.40");
   assert.ok(transcriptStats([page], { created: "2026-12-08T09:00:00Z", updated: "2026-12-08T11:00:00Z", cost: 1 }).lines);
 });
 
