@@ -874,6 +874,39 @@ test("clearControls preserves manual placement and discards stale automatic clea
   assert.equal(JSON.stringify(written), saved, "temporary correction never writes settings");
 });
 
+test("a saved map pushed off manual shifts keeps the position and gap displays readable", () => {
+  // 852×283 with browser chrome. SHIFT and BOOST push the map across POS.
+  let manual = true;
+  const tile = (left, top, width, height) => ({ getBoundingClientRect: () =>
+    ({ left, top, width, height, right: left + width, bottom: top + height }) });
+  const controls = [tile(71, 93, 72, 72), tile(149, 80, 54, 54)];
+  const timing = [tile(299, 7, 259, 38), tile(196, 5, 76, 15)];
+  const { H, ctx, written } = load({}, { doc: {
+    readyState: "loading", documentElement: {},
+    querySelectorAll: sel => sel.includes(".hud-top") ? timing : manual ? controls : [],
+  }, ctx: { getComputedStyle: () => ({ getPropertyValue: key => key === "--sal" ? "59px" : key === "--sab" ? "20px" : "0px" }) } });
+  const map = ctx.document.querySelector("#minimap");
+  map.setAttribute("data-hl-user", "");
+  map.getBoundingClientRect = () => tile(52 + (parseFloat(map.props["--hud-clear-x"]) || 0),
+    4 + (parseFloat(map.props["--hud-clear-y"]) || 0), 136, 136).getBoundingClientRect();
+  const fit = () => { H.keepUser(852, 283); return map.getBoundingClientRect(); };
+  const r = fit();
+  for (const el of [...controls, ...timing]) {
+    const b = el.getBoundingClientRect();
+    assert.ok(r.left >= b.right || r.right <= b.left || r.top >= b.bottom || r.bottom <= b.top);
+  }
+  assert.ok(r.bottom <= 283 && r.left >= 59);
+  assert.deepEqual(fit(), r);
+  controls.splice(0, 2, tile(190, 80, 13, 54));
+  assert.deepEqual(fit(), r, "safe inset alone pushes the saved map into the button");
+  timing.push(tile(0, 0, 852, 283));
+  const crowded = fit();
+  assert.ok(crowded.left >= 203, "controls still take priority when there is no clear timing slot");
+  manual = false;
+  assert.equal(fit().left, 59, "switching back releases the temporary shift");
+  assert.deepEqual(written, {});
+});
+
 test("on Notch right a placed map can use the left gutter and expanded telemetry stays clear of the island", () => {
   let island = "right", height = 42;
   const viewport = { width: 852, height: 393 };
