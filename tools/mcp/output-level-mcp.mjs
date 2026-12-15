@@ -91,6 +91,15 @@ function relocateSchema(original, prefix) {
   }
   return move(original);
 }
+// Only inline a receipt for plain open objects. Even without additionalProperties:false,
+// a reference, composition, property constraint or sibling dependency can forbid it.
+const openObjectKeys = new Set(['type', 'properties', 'required', 'additionalProperties', 'minProperties',
+  'title', 'description', 'examples', 'default', '$schema', '$id', '$defs', 'definitions', '$comment']);
+function allowsInlineArtifact(schema) {
+  return schema === undefined || (schema?.type === 'object' && !own(schema.properties ?? {}, 'artifact') &&
+    (schema.additionalProperties === undefined || schema.additionalProperties === true) &&
+    Object.keys(schema).every(key => openObjectKeys.has(key)));
+}
 function resultSchema(original) {
   const envelope = original.properties?.page?.properties?.rows ? {
     ...ENVELOPE,
@@ -571,7 +580,9 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
         const epoch = browserCall ? ++browserEpoch : undefined;
         if (browserCall) disarmIdle();
         const leaseId = browserCall ? browserLeaseId(browserLease) : undefined;
-        if (own(message, 'id')) pending.set(key(message.id), { method: 'tools/call', level, name, epoch, closesBrowser, leaseId });
+        // A list_changed notification may replace the catalog before this call returns.
+        const inlineArtifact = allowsInlineArtifact(schemas.get(name)?.tool.outputSchema);
+        if (own(message, 'id')) pending.set(key(message.id), { method: 'tools/call', level, name, epoch, closesBrowser, leaseId, inlineArtifact });
       } catch (e) {
         discovering.delete(key(message.id));
         if (cancelled.delete(key(message.id))) error(message, -32800, 'Request cancelled before dispatch');
@@ -633,7 +644,7 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
           const meta = { ...upstreamMeta };
           delete meta[BROWSER_LEASE_META];
           let presented = { ...result, ...(Object.keys(meta).length && { _meta: meta }) };
-          try { presented = presentMcpResult(presented, { root, tool: `${server}/${request.name}`, level: request.level }); }
+          try { presented = presentMcpResult(presented, { root, tool: `${server}/${request.name}`, level: request.level, inlineArtifact: request.inlineArtifact }); }
           catch { /* Preserve the original evidence if presentation or persistence fails. */ }
           // Presentation can replace the body, so attach internal provenance afterwards.
           if (request.leaseId) presented._meta = { ...presented._meta,
