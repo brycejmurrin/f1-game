@@ -218,6 +218,39 @@ test("a tree whose trunk the guard refuses leaves no registry note (H26b)", () =
   assert.equal(g.notes.filter((n) => n[0] === "tree").length, 1, "a landed trunk is noted once");
 });
 
+test("conifer() leaves one 'conifer' record, and none when its trunk is refused (#12423 E1)", () => {
+  const col = [0.2, 0.35, 0.18];
+  const kinds = (f, kind) => f.notes.filter((n) => n[0] === kind);
+  const g = makeFixture();
+  g.nature.conifer(0, 1, 24, 12, col);
+  const recs = kinds(g, "conifer");
+  assert.equal(recs.length, 1, "a landed fir is noted once");
+  assert.ok(recs[0][2][1] >= 12, `the record spans the fir's height (${recs[0][2]})`);
+  const f = makeFixture({ rejectPrimitive: (name) => name === "addCyl" });
+  f.nature.conifer(0, 1, 24, 12, col);
+  assert.equal(kinds(f, "conifer").length, 0, "a refused trunk draws nothing, so it notes nothing");
+  assert.equal(f.out._mat, 0);
+});
+
+test("bush() leaves one 'bush' record, and none when every cone is refused (#12423 E2)", () => {
+  const col = [0.2, 0.38, 0.18];
+  const bushes = (f) => f.notes.filter((n) => n[0] === "bush").length;
+  for (const form of ["clump", "agave", "grass"]) {
+    const g = makeFixture();
+    g.nature.bush(0, 1, 24, col, { form });
+    assert.equal(bushes(g), 1, `${form}: a landed bush is noted once`);
+    const f = makeFixture({ rejectPrimitive: (name) => name === "addCone" });
+    f.out._mat = 7;
+    f.nature.bush(0, 1, 24, col, { form });
+    assert.equal(bushes(f), 0, `${form}: a bush with no cone landed leaves no phantom record`);
+    assert.equal(f.out._mat, 7, `${form}: the caller's material is restored`);
+  }
+  let first = true;
+  const p = makeFixture({ rejectPrimitive: (name) => name === "addCone" && (first ? !(first = false) : false) });
+  p.nature.bush(0, 1, 24, col, { lobes: 2 });
+  assert.equal(bushes(p), 1, "one lobe refused, one landed: the bush keeps its record");
+});
+
 test("pines on both sides of the road share one handedness and one batch (#7385 S5)", () => {
   const f = makeFixture();
   f.nature.pine(2, 1, 24, 12, [.2, .35, .18]);
