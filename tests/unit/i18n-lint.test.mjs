@@ -122,6 +122,12 @@ test("guardSource flags literal textContent / aria / Dom.el, skips I18n.t", () =
   assert.equal(guardSource(`el.textContent = name;`, "f.js").sites.length, 0, "dynamic is not a literal site");
 });
 
+test("#12435 M1: guardSource flags textContent set by ??=, ||= and &&=", () => {
+  assert.equal(guardSource(`el.textContent ||= "Text";`, "f.js").sites.length, 1);
+  assert.equal(guardSource(`el.textContent ??= "SETTINGS"; el.textContent &&= "SETTINGS";`, "f.js").sites.length, 2);
+  assert.equal(guardSource(`el.textContent ||= I18n.t("k", null, "Text");`, "f.js").sites.length, 0);
+});
+
 test("guardMigrated on the ship tree is clean (every listed file and #id)", () => {
   const a = guardMigrated(ROOT);
   assert.deepEqual(a.unaudited, []);

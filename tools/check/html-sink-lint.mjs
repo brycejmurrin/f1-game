@@ -84,6 +84,9 @@ export function rhsHash(source) {
   return crypto.createHash("sha256").update(norm).digest("hex").slice(0, 12);
 }
 
+/** Assignment operators that can leave a string in the sink; the arithmetic/bitwise ones cannot. */
+const STRING_ASSIGN = new Set(["=", "+=", "??=", "||=", "&&="]);
+
 /** Non-constant HTML sinks in one source. */
 export function lintSource(src, file = "<src>") {
   let ast;
@@ -93,7 +96,8 @@ export function lintSource(src, file = "<src>") {
   const rhs = (n) => rhsHash(n ? src.slice(n.range[0], n.range[1]) : "");
   const sites = [];
   each(ast, (n) => {
-    if (n.type === "AssignmentExpression" && (n.operator === "=" || n.operator === "+=")) {
+    // Every operator that can store a string: `=`, `+=` and the logical `??=`, `||=`, `&&=` (#12435 M1).
+    if (n.type === "AssignmentExpression" && STRING_ASSIGN.has(n.operator)) {
       const p = propName(n.left);
       if (!p || !SINK_PROPS.has(p) || isConstantHtml(n.right)) return;
       sites.push({ line: n.loc.start.line, sink: p, key: `${file}::${text(n.left.object)}.${p}`, rhs: rhs(n.right) });
