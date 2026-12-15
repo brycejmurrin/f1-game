@@ -57,6 +57,10 @@ export const RUN_CAP_MIN = 45;
 export const SWEEP_SHARDS = Object.freeze({
   // Job 147188342729: `= run timedout (121/225 done, 0 failed)` at the 45 min cap, 1 worker → ~84 min whole; 4 → ~21 min.
   circuits: Object.freeze({ shards: 4, measured: Object.freeze({ done: 121, of: 225, min: RUN_CAP_MIN }) }),
+  // #11942: run 49277901845 (job 151613433259) timed out at 229/396 with 0 failed, the slowest of five cap hits
+  // (229-279/396; runs 49257487655, 49207773774, 49193997150) → ~78 min whole on 1 worker; 4 → ~19.5 min (3 is no
+  // remote-group shard count, and 2 would be ~39 min, past half the cap).
+  ui: Object.freeze({ shards: 4, measured: Object.freeze({ done: 229, of: 396, min: RUN_CAP_MIN }) }),
 });
 /** Whole-group minutes at the measured pace, and minutes per shard. Pure. */
 export const shardMinutes = ({ shards, measured: { done, of, min } }) => (min * of / done) / shards;
