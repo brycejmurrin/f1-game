@@ -1520,8 +1520,8 @@ body:has(> #garrival:not([hidden])) #overlay { opacity: 0; pointer-events: none;
   }
   :is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner).editor-workspace[data-editor-view="preview"] { bottom: 0; height: auto; }
   body:has(#ga-transport[data-editing]:not([hidden])) #garrival-inner.editor-workspace[data-editor-view="preview"] { top: calc((var(--sat) + 8px) / var(--sheet-eff-scale, var(--ui-scale))); bottom: auto; }
-  :root body:has(> :where(#lighting, #camtune, #flyby, #garrival):not([hidden]) > :is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner).editor-workspace[data-editor-view]) { --dock-w: 0px; --dock-px: 0px; }
-  :root body:has(> :where(#lighting, #camtune, #flyby, #garrival):not([hidden]) > :is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner).editor-workspace[data-editor-view="edit"]) { --dock-pb: 46vh; --dock-pb: 46svh; }
+  body:is(:root > *):has(> :where(#lighting, #camtune, #flyby, #garrival):not([hidden]) > :is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner).editor-workspace[data-editor-view]) { --dock-w: 0px; --dock-px: 0px; }
+  body:is(:root > *):has(> :where(#lighting, #camtune, #flyby, #garrival):not([hidden]) > :is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner).editor-workspace[data-editor-view="edit"]) { --dock-pb: 46vh; --dock-pb: 46svh; }
 }
 } /* @layer components */
 

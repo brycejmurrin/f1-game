@@ -313,7 +313,7 @@ test("a portrait bottom sheet publishes --dock-pb, not a right rail", async () =
   const read = (f) => cssRules(fs.readFileSync(new URL("../../" + f, import.meta.url), "utf8"));
   const tuner = read("css/tuner.css");
   const portrait = (r) => r.context.some((c) => /orientation:\s*portrait/.test(c));
-  const body = (view) => tuner.find((r) => portrait(r) && r.selector.startsWith(":root body:has(> :where(")
+  const body = (view) => tuner.find((r) => portrait(r) && r.selector.startsWith("body:is(:root > *):has(> :where(")
     && r.selector.endsWith(".editor-workspace[data-editor-view" + view + "])"));
   const any = body(""), edit = body('="edit"');
   assert.ok(any, "any portrait workspace view zeroes the rail");
