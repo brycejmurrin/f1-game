@@ -85,12 +85,18 @@ const HudLayout = (function () {
   const PORTRAIT_OTHER = { speed: { x: -20, y: -13.4, s: 100 }, energy: { x: -29, y: -33.4, s: 101.53846153846153 },
     ot: { x: -29, y: -35.8, s: 100 }, aero: { x: -29, y: -41, s: 100 } };
   const RETIRED_PORTRAIT = { energy: { x: 0, y: -33.4, s: 101.53846153846153 }, ot: { x: 0, y: -35.8, s: 100 }, aero: { x: 0, y: -41, s: 100 } };
-  const PHONE_PORTRAIT = { helmet: PHONE_STANDARD.helmet, other: Object.assign({}, PHONE_STANDARD.other, PORTRAIT_OTHER) };
+  // Portrait helmet (#11192, probe at 393×852 on bryce-393x852): the landscape x -73.9 put LIMITS on the minimap's
+  // top-right corner (67.8,129.5 → 94.8,141.3 over map 2.7,135.5 → 88.5,221.3). Same row, right of the mirror
+  // (ends x 234) and above TYRES / SECTORS (top y 163): about 273 → 300. The other helmet pieces cleared.
+  const PORTRAIT_HELMET = { limits: { x: -21.68, y: -9.446883262265425, s: 60 } };
+  const PHONE_PORTRAIT = { helmet: Object.assign({}, PHONE_STANDARD.helmet, PORTRAIT_HELMET), other: Object.assign({}, PHONE_STANDARD.other, PORTRAIT_OTHER) };
   // A portrait PHONE (css/hud.css's (orientation: portrait) and (max-width: 500px)); a portrait tablet keeps the landscape seed.
   const portraitPhone = () => UiShape.portraitNarrow();
   const phoneStandard = () => typeof UiShape !== "undefined" && UiShape.phone() ? (portraitPhone() ? PHONE_PORTRAIT : PHONE_STANDARD) : null;
-  // Every factory seed a stored "other" entry may still hold: it was never moved, so it takes the one for this screen.
-  const KNOWN_SEEDS = [RETIRED_SEED.other, PHONE_STANDARD.other, PORTRAIT_OTHER, RETIRED_PORTRAIT];
+  // Per set, every factory seed a stored entry may still hold: it was never moved, so it takes the one for this screen.
+  const KNOWN_SEEDS = { other: [RETIRED_SEED.other, PHONE_STANDARD.other, PORTRAIT_OTHER, RETIRED_PORTRAIT],
+    helmet: [PHONE_STANDARD.helmet, PORTRAIT_HELMET] };
+  const ROTATING = { other: PORTRAIT_OTHER, helmet: PORTRAIT_HELMET };   // the pieces whose seed differs by orientation
   const factorySet = (pn, sn) => (pn === "standard" && phoneStandard()?.[sn]) || {};
   /** A stored entry that is still the factory phone seed for its piece. */
   const isSeedEl = (id, entry, sn, pn) => { const f = factorySet(pn, sn)[id]; return !!(entry && f && sameEl(normEl(f), normEl(entry))); };
@@ -252,10 +258,12 @@ const HudLayout = (function () {
   function reseed(st) {
     const ps = phoneStandard();
     if (!ps) return st;
-    const set = st.standard && st.standard.other;
-    if (!set) return st;
-    for (const id of Object.keys(PORTRAIT_OTHER)) {
-      if (set[id] && KNOWN_SEEDS.some((seed) => seed[id] && sameEl(set[id], normEl(seed[id])))) set[id] = normEl(ps.other[id]);
+    for (const sn of Object.keys(ROTATING)) {
+      const set = st.standard && st.standard[sn];
+      if (!set) continue;
+      for (const id of Object.keys(ROTATING[sn])) {
+        if (set[id] && KNOWN_SEEDS[sn].some((seed) => seed[id] && sameEl(set[id], normEl(seed[id])))) set[id] = normEl(ps[sn][id]);
+      }
     }
     return st;
   }

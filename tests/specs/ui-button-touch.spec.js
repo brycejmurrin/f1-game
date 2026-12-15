@@ -1174,6 +1174,11 @@ test.describe("HUD — ARRANGE HUD on-screen editor", () => {
 
     // − / + act on the piece last touched; RESET returns it to the shipped layout.
     await page.locator("#hud-arrange-move").click();
+    // #12178: open Tools is the header plus one Move & size row; the typed size waits behind TYPE. Before, its fields
+    // wrapped a third row: 178 px (8..186) over the map's centre. Here (844×390, scope + overlap-hint lines) it is
+    // 137.9 px since the size reading fits the 44 px row and the scope line is 14 px (149.6 before, 2026-12-15).
+    const openBar = await page.locator("#hud-arrange-bar").boundingBox();
+    expect(openBar.height, "open Tools toolbar height budget 140 px (two control rows)").toBeLessThanOrEqual(140);
     await page.locator("#hud-arrange-larger").click();
     expect((await page.evaluate(() => HudLayout.get("map"))).s).toBeCloseTo(moved.s + 10, 8);
     await page.locator("#hud-arrange-smaller").click();
