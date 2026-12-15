@@ -878,6 +878,7 @@
     "tests/unit/html-sink-lint.test.mjs",
     "tests/unit/hud-env.test.mjs",
     "tests/unit/hud-feel.test.mjs",
+    "tests/unit/hud-important-budget.test.mjs",
     "tests/unit/hud-metrics-layout.test.mjs",
     "tests/unit/hud-minimap-pitmark.test.mjs",
     "tests/unit/hud-mock-portrait.test.mjs",
