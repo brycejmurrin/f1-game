@@ -453,3 +453,31 @@ test("a sun-shadow build that throws once is rebuilt on the next sunPass (#11257
   sp.sunPass(frame(), 0, false);
   assert.equal(began, 2, "a finished map is cached for the cell again");
 });
+
+test("car-map culling uses the padded light box for both live and pooled cars", () => {
+  const { sp, G, calls, enabled, frame } = dynamicShadowFixture();
+  enabled.car = true;
+  // Eye at zero, heading +Z: the gliding anchor is 20 m ahead.
+  G.camEye = [0, 3, 0];
+  const day = frame();
+  day.sunDir = [0, 1, 0];
+  const push = (z) => {
+    const m = new Float32Array(16);
+    m[0] = m[5] = m[10] = m[15] = 1;
+    m[14] = z;
+    sp.pushCaster(m, 1, {}, true);
+  };
+  sp.livePlayerMat[14] = -40;
+  push(-39);
+  sp.sunPass(day, 0, true);
+  assert.equal(calls.car, 0, "a horizontal radius admits these cars but neither reaches the map");
+  assert.equal(calls.mesh, 0);
+  push(-29);
+  sp.sunPass(day, 2, true);
+  assert.equal(calls.mesh, 1, "a center within the 8 m margin can still cast");
+  sp.beginFrame();
+  push(-120);
+  day.sunDir = [0, 0.1, Math.sqrt(0.99)];
+  sp.sunPass(day, 4, true);
+  assert.equal(calls.mesh, 3, "both cars reach the map along a grazing sun axis");
+});
