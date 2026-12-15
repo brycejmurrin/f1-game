@@ -114,9 +114,12 @@ var AiPitWall = (function () {
    */
   function alignPlan(c, laps) {
     const plan = c && c.pitPlan, t = c && c.tyre, i = ((c && c.pitStops) | 0) - 1;
-    if (!plan || plan.scripted || !t || i < 0 || !Array.isArray(plan.lapsAt) || !Array.isArray(plan.seq)) return false;
+    if (!plan || !t || i < 0 || !Array.isArray(plan.lapsAt) || !Array.isArray(plan.seq)) return false;
     const slot = plan.lapsAt[i], planned = TyreModel.AI_CLASS[plan.seq[i + 1]], lap = c.lap || 0;
-    if ((planned && (planned.tread || 0) === (t.tread || 0)) || (slot != null && lap >= slot)) return false;
+    // A scripted AI can box early only for weather. Keep every future recorded
+    // stop even when it calls for the same tread. realFrom stays the jump-in history.
+    if (slot != null && lap >= slot) return false;
+    if (plan.scripted ? slot == null || c.human : planned && (planned.tread || 0) === (t.tread || 0)) return false;
     const cls = (t.tread || 0) > 0 ? TyreModel.classForTread(t.tread) : classOfCode(t.code);
     plan.lapsAt = plan.lapsAt.slice(0, i).concat([lap], plan.lapsAt.slice(i));
     plan.seq = plan.seq.slice(0, i + 1).concat([cls || plan.seq[i]], plan.seq.slice(i + 1));
