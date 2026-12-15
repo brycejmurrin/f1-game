@@ -59,6 +59,38 @@ test("budget stays under 0.7 MB for 22 cars / 20 s", () => {
   assert.ok(R.capacityFor(22) >= R.HZ * 10, "at least 10 s at 22 cars");
 });
 
+test("Instant Replay reuses each car's audio and pit pose through playback and seeks", () => {
+  const field = cars(2);
+  let writes = 0;
+  class CountingMap extends WeakMap {
+    set(key, value) {
+      if (field.includes(key)) writes++;
+      return super.set(key, value);
+    }
+  }
+  const R = boot(undefined, { WeakMap: CountingMap });
+  const api = R.create({ cars: field, pits: { stopAnim: () => ({ u: 0.5 }) } });
+  api.sample(0, field);
+  field[0].retired = true;
+  field[1].pitState = "box";
+  api.sample(1, field);
+  assert.equal(api.beginScrub(false), true);
+  const initial = writes;
+  for (let n = 0; n < 3; n++) {
+    api.apply(0);
+    assert.equal(R.audioRetired(field[0]), false);
+    assert.equal(R.boxU(field[1]), -1);
+    api.tickScrub(1);
+    assert.equal(R.audioRetired(field[0]), true);
+    assert.equal(R.boxU(field[1]), 0.5);
+    if (n < 2) api.togglePlay();
+  }
+  api.endScrub();
+  assert.equal(R.boxU(field[1]), -1);
+  assert.equal(R.audioRetired(field[0]), true);
+  assert.equal(writes, initial, "only the initial pose should register the field");
+});
+
 test("Instant Replay restores recorded steering direction and preserves paused live steering on exit", () => {
   const R = boot(), field = cars(1), api = R.create({ cars: field });
   Object.assign(field[0], { steerVis: -0.75, _whlVis: -0.5 });
