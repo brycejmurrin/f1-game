@@ -34,11 +34,13 @@ var StoppedCars = (function () {
       // A retirement can still block the road even when its centre is outside it.
       const off = centerOff && !(c.retired && c.parkedOnRoad) ? 1 : 0;
       const frac = (((c.s / track.total) % 1) + 1) % 1;
-      out.push({ id: c.num != null ? c.num : i, frac: +frac.toFixed(4), sector: frac < s0 ? 0 : frac < s1 ? 1 : 2, off });
+      out.push({ id: c, frac: +frac.toFixed(4), sector: frac < s0 ? 0 : frac < s1 ? 1 : 2, off });
     }
     return out;
   }
-  // The timers: seconds each car id has stood on the road. picture() returns
+  // Key by car object throughout. A career driver can choose a rival’s number,
+  // and grid order can change. Neither should share or move a stop timer.
+  // The timers: seconds each car has stood on the road. picture() returns
   // null, or the flag it asks for — a local YELLOW in the sector of the car
   // stopped longest once one has stood STOP_DWELL s (a spin that drives off
   // flies nothing), a VSC once one ON the road has stood STOP_VSC s (a runoff
@@ -56,12 +58,11 @@ var StoppedCars = (function () {
       for (let i = 0; cars && i < cars.length; i++) {
         const c = cars[i];
         if (!c || !Number.isFinite(c.s)) continue;
-        const id = c.num != null ? c.num : i;
-        if (!from.has(id)) from.set(id, c.s);
+        if (!from.has(c)) from.set(c, c.s);
         // Arc distance wraps at the line (#10720 R4): creeping across s=0 is not a move.
-        let d = Math.abs(c.s - from.get(id));
+        let d = Math.abs(c.s - from.get(c));
         if (track && track.total > 0) d = Math.min(d, track.total - d);
-        if (c.retired || d > MOVED_M) moved.add(id);
+        if (c.retired || d > MOVED_M) moved.add(c);
       }
       seen.clear();
       let yellow = null, vsc = 0, n = 0;
@@ -81,7 +82,7 @@ var StoppedCars = (function () {
       return vsc ? { level: 2, sector: -1, frac: 0, cause: "VSC", n }
         : { level: 1, sector: yellow.sector, frac: yellow.frac, cause: "YELLOW", n };
     }
-    return { picture, reset: () => { stopT.clear(); from.clear(); moved.clear(); } };
+    return { picture, reset: () => { stopT.clear(); from.clear(); moved.clear(); seen.clear(); rows.length = 0; } };
   }
   return { create, STOP_RECOVER };
 })();
