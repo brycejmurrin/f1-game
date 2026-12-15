@@ -809,9 +809,13 @@
       const cd = cullDist > 0 ? cullDist : 0, cf = fog || null,
             ex = eye ? eye[0] : 0, ey = eye ? eye[1] : 0, ez = eye ? eye[2] : 0;
       const radial = cd > 0 || !!(cf && cf[0] > 0);
+      // fineCells exposes the whole lap to a short mirror view. Reject boxes outside the cap's
+      // enclosing square before testing planes. The radial check still handles corners, height and fog.
+      const cappedCells = cd > 0 && mesh.attrs;
       let n = 0;
       for (let i = 0; i < chunks.length; i++) {
         const ch = chunks[i];
+        if (cappedCells && (ch.min[0] - ex > cd || ex - ch.max[0] > cd || ch.min[2] - ez > cd || ez - ch.max[2] > cd)) continue;
         if (!Frustum.aabbInFrustum(_fcPlanes, ch.min, ch.max)) continue;
         if (radial && Frustum.radialCulled(ch.min, ch.max, ex, ey, ez, cd, cf)) continue;
         if (refineRoad && ch.sections) {
