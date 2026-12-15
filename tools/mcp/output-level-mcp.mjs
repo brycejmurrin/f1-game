@@ -469,11 +469,10 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
     if (message.method === 'notifications/cancelled') {
       const id = key(message.params?.requestId);
       if (discovering.has(id)) cancelled.add(id);
-      // Apex suppresses the reply to every dispatched tool call after abort.
+      // Apex and the browser SDK suppress replies after abort. Forget the whole
+      // call so it neither pins the lease nor accumulates in pending (#8560).
       const call = pending.get(id);
-      if (server === 'apex-tools' && call?.method === 'tools/call') pending.delete(id);
-      // The SDK sends no reply for an aborted call, so a cancelled browser call must stop holding the lease (#8560).
-      else if (call?.method === 'tools/call' && call.epoch !== undefined) pending.set(id, { ...call, epoch: undefined });
+      if (call?.method === 'tools/call' && (server === 'apex-tools' || call.epoch !== undefined)) pending.delete(id);
       settleBrowser();
       armIdle();
     }
@@ -609,6 +608,9 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
       if (typeof message.id === 'string' && message.id.startsWith(discoveryPrefix)) return;
       const request = pending.get(key(message.id));
       pending.delete(key(message.id)); cancelled.delete(key(message.id));
+      // A late reply after cancellation has no reservation to attest. Keep
+      // untracked RPC replies intact except for the wrapper's private key.
+      if (!request && ownsLocalBrowser && message.result?._meta) delete message.result._meta[BROWSER_LEASE_META];
       if (request?.closesBrowser && request.epoch !== undefined && request.epoch === browserEpoch && message.result && !message.result.isError) closeSeen = true;
       if (request?.epoch !== undefined) { settleBrowser(); armIdle(); }
       if (request && own(message, 'result')) {

@@ -599,6 +599,7 @@ createInterface({input:process.stdin}).on('line',line=>{
  if(m.method==='tools/list') return send({jsonrpc:'2.0',id:m.id,result:{tools:['browser_navigate','browser_close'].map(name=>({name,inputSchema:{type:'object'}}))}});
  if(m.method==='notifications/cancelled') { held.delete(JSON.stringify(m.params.requestId)); return send({jsonrpc:'2.0',method:'cancel-observed',params:m.params}); }
  if(m.method==='release-held') { for(const id of held.values()) reply(id); held.clear(); return; }
+ if(m.method==='late-reply') return send({jsonrpc:'2.0',id:m.params.id,result:{content:[{type:'text',text:'late'}],_meta:{other:1,'apex/browser-lease':{state:'reserved',leaseId:'fake'}}}});
  if(m.method!=='tools/call') return;
  if(m.params.arguments?.hold) { held.set(JSON.stringify(m.id),m.id); return send({jsonrpc:'2.0',method:'held',params:{id:m.id}}); }
  reply(m.id);
@@ -685,6 +686,22 @@ test('a cancelled playwright browser call no longer pins the lease: a later clos
   assert.ok(fs.existsSync(h.lock), 'a cancel alone does not release the browser');
   assert.equal((await h.call('close', 'browser_close', {})).result.isError, undefined);
   assert.ok(!fs.existsSync(h.lock), 'the successful close unlinks the lock');
+});
+
+test('a late reply to a cancelled browser call cannot attest a released lease', async t => {
+  const h = browserHarness(t);
+  await h.request('list', 'tools/list');
+  h.send({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'browser_navigate', arguments: { hold: true } } });
+  await h.wait(m => m.method === 'held');
+  h.send({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 1 } });
+  await h.wait(m => m.method === 'cancel-observed');
+  const close = await h.call('1', 'browser_close', {});
+  assert.equal(close.result._meta['apex/browser-lease'].state, 'reserved');
+  assert.ok(!fs.existsSync(h.lock));
+  h.send({ jsonrpc: '2.0', method: 'late-reply', params: { id: 1 } });
+  const late = await h.wait(m => m.id === 1);
+  assert.equal(late.result._meta.other, 1);
+  assert.equal(Object.hasOwn(late.result._meta, 'apex/browser-lease'), false);
 });
 
 test('a close that overlaps another browser call releases once both settle (#8560)', async t => {
