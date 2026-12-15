@@ -9,8 +9,8 @@ import { gameSource, symbolSource } from "../helpers/game-source.mjs";
 import { PhysicsConsts } from "../helpers/physics-consts.mjs";
 
 const root = new URL("../../", import.meta.url);
-function setup() {
-  const ctx = vm.createContext({ PhysicsConsts, Math, Number, Object, WeakMap,
+function setup(math = Math) {
+  const ctx = vm.createContext({ PhysicsConsts, Math: math, Number, Object, WeakMap,
     Log: { info() {}, enabled() { return false; } },
     IncidentSim: { owns: () => false, notifyCar: () => {} },
     DebrisWorld: { active: () => false }, Tracks: { wallAt: () => 100 } });
@@ -197,4 +197,32 @@ test("a tunnelling pair at the end of a 16-car order, across the lap seam, is st
     collision.resolveCollisions(cars, 0.03);
     assert.ok(a.prog < b.prog, `broadphase ${broadphase}: a tunnelled through b (a ${a.prog}, b ${b.prog})`);
   }
+});
+
+test("the sweep defers wrapping headings until a pair reaches the contact test but keeps the twist fallback", () => {
+  let wraps = 0;
+  const math = Object.create(Math);
+  math.round = d => { wraps++; return Math.round(d); };   // M4.wrapDelta's period reduction
+  const { collision, G } = setup(math);
+  const cars = Array.from({ length: 22 }, (_, i) => car(40 * i, 50));
+  collision.resolveCollisions(cars, 1 / 60);
+  for (const c of cars) { c.prog += 0.8; c.s = c.prog; }
+  G.raceT += 1 / 60;
+  wraps = 0;
+  collision.resolveCollisions(cars, 1 / 60);
+  assert.equal(wraps, 0, "no heading change in the spaced field");
+
+  // A sideways body sweeps out to x=2.4. After a quarter turn the fallback
+  // uses axis-aligned boxes, which clear the rival at x=2.5.
+  function crossing(endAngle) {
+    const { collision, G } = setup();
+    const a = car(0, 600), b = car(9, 0, 2.5);
+    a.human = true; a.yawVis = Math.PI / 2;
+    collision.resolveCollisions([a, b], 0.03);
+    a.prog = a.s = 18; a.yawVis = endAngle; G.raceT = 0.03;
+    collision.resolveCollisions([a, b], 0.03);
+    return a.prog;
+  }
+  assert.ok(crossing(Math.PI / 2) < 9, "a steady sideways body reaches the rival");
+  assert.equal(crossing(0), 18, "a turning body uses the axis-aligned fallback");
 });
