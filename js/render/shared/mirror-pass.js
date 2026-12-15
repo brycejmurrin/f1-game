@@ -231,10 +231,10 @@ const MirrorPass = (function () {
     // view's 2.0; the boosted DPR would cost ~1.8x the pixels, #9568 m3). A flat
     // cap of 2 gave an iPhone (DPR 3) 1.78 times the lite rung's designed pixels. It reallocates
     // when the frame resizes, the rung changes or the main frame's scale moves.
-    function targetSize(cssW, cssH, res) {
+    function targetSize(cssW, cssH, res, q) {
       const dpr = CanvasCssSize.dprBase(G.gfx && G.gfx.isMobile);
       res = scaledRes(res);
-      const ss = _q.ss || SS;
+      const ss = (q || _q).ss || SS;
       let w = cssW * dpr * res * ss, h = cssH * dpr * res * ss;
       const m = (G.gfx && G.gfx.mirrorMax) || [MAX_W, MAX_H], k = Math.min(1, m[0] / (w || 1), m[1] / (h || 1));
       w = Math.round(w * k); h = Math.round(h * k);
@@ -603,8 +603,8 @@ const MirrorPass = (function () {
       if (qi !== _qi && (_qi < 0 || ++_qHeld >= Q_DWELL)) _qi = qi;
       _q = QUALITY[_qi];
     }
-    function reuseInset(w, h) {
-      return _frame % _q.every !== 0 && !G.frozen && w === _lastW && h === _lastH;
+    function reuseInset(w, h, q) {
+      return _frame % (q || _q).every !== 0 && !G.frozen && w === _lastW && h === _lastH;
     }
     function render(frame, frameSky, night, wet, floodEmit) {
       if (G.state === "race" && typeof Input !== "undefined" && Input.consumeMirror && Input.consumeMirror()) toggle();
@@ -681,11 +681,12 @@ const MirrorPass = (function () {
       if (!_pipRect) { g.mirrorRect(null); return; }
       g.mirrorRect(_pipRect, false);
       _frame++;
-      _q = QUALITY[3];   // its own pass only: the mirror's rung dwell (_qi) is left alone
+      // The PiP draws on its own cheapest rung. _q stays the mirror's rung, so state() reports that.
+      const pipQ = QUALITY[3];
       // Sized like the mirror (targetSize), not from the render buffer the governor rescales.
-      const sz = targetSize(_pipCssW, _pipCssH, _q.res), w = sz[0], h = sz[1];
+      const sz = targetSize(_pipCssW, _pipCssH, pipQ.res, pipQ), w = sz[0], h = sz[1];
       if (w < 16 || h < 8) return;
-      if (reuseInset(w, h)) return;
+      if (reuseInset(w, h, pipQ)) return;
       const pa = playerAnchor(_sub);
       const bank = Tracks.banking(G.track, pa.cS, pa.cX, _bank);
       _pipExtra.bankDy = bank ? bank.dy : 0;
@@ -694,12 +695,13 @@ const MirrorPass = (function () {
       const fovY = (v.fov > 0 ? v.fov : 50) * Math.PI / 180;
       const dx = _tgt[0] - _eye[0], dz = _tgt[2] - _eye[2], dl = Math.hypot(dx, dz) || 1;
       _bx = dx / dl; _bz = dz / dl;   // the look direction: drawCars drops what is behind the eye
-      pass(frame, frameSky, night, wet, floodEmit, w, h, fovY, _sub, null);
+      pass(frame, frameSky, night, wet, floodEmit, w, h, fovY, _sub, null, pipQ);
     }
 
     // One second-camera pass: the view from _eye to _tgt, the world, the cars
     // around `centre`, the sky — into the backend's mirror target.
-    function pass(frame, frameSky, night, wet, floodEmit, w, h, fovY, centre, skip) {
+    function pass(frame, frameSky, night, wet, floodEmit, w, h, fovY, centre, skip, q) {
+      if (!q) q = _q;
       const g = G.gfx;
       const aspect = w / h;
       // The rear view and broadcast PiP share this lens; only the pose changes on most passes.
@@ -727,26 +729,26 @@ const MirrorPass = (function () {
       // (mirrorLights, capMirrorLights, a draw) still restores the main camera (#11257 m1).
       let began = false;
       try {
-        const cull = _q.cull;
+        const cull = q.cull;
         frame.viewProj = _vp; frame.view = _view; frame.proj = _proj; frame.invProj = _invProj;
         frame.invViewProj = _invVP; frame.eye = _eye;
         frame.cullDist = sv.cullDist > 0 ? Math.min(sv.cullDist, cull) : cull;
-        frame.mirrorLite = _q.lite;
+        frame.mirrorLite = q.lite;
         // Audit #8: on full, reuse last mirror instance pack every other drawn
         // frame (cars still redraw). First drawn frame always refreshes.
         // The cadence counts the current RUN of full passes, not every pass ever drawn: a lite/hidden/failed interval
         // leaves b._mirMats from before it, and a global parity could freeze the first full pass onto that old pack.
         // _run is zeroed here and only advanced after a pass that drew, so a throw or a refused begin also resets it.
-        const ie = _q.instEvery || 1;
+        const ie = q.instEvery || 1;
         // A replay seek, recovery teleport or sudden heading change can put a
         // different stretch of track in the mirror between consecutive draws.
         const dx = _eye[0] - _packEye[0], dy = _eye[1] - _packEye[1], dz = _eye[2] - _packEye[2];
         const sameView = w === _packW && h === _packH && dx * dx + dy * dy + dz * dz <= 8 * 8
           && _bx * _packBx + _bz * _packBz >= 0.985; // ~10°
         const run = sameView ? _run : 0; _run = 0;
-        const freezeInst = !_q.lite && ie > 1 && run > 0 && (run % ie) !== 0;
+        const freezeInst = !q.lite && ie > 1 && run > 0 && (run % ie) !== 0;
         frame.mirrorFreezeInstanced = freezeInst;
-        if (freezeInst) _instFreezeSkips++; else if (!_q.lite) _instRefresh++;
+        if (freezeInst) _instFreezeSkips++; else if (!q.lite) _instRefresh++;
         if (_mirTune === null || _mirTuneSrc !== sv.tune) {
           _mirTuneSrc = sv.tune;
           _mirTune = Object.assign(Object.create(sv.tune || null), MIRROR_TUNE);
@@ -768,15 +770,15 @@ const MirrorPass = (function () {
         if (began) {
           _lastW = w; _lastH = h;   // drawing() is also read by the car LOD pass below
           drawWorldMeshes(frame, night, wet, floodEmit, false);
-          drawCars(wet, night, _q.reach, centre, skip);
+          drawCars(wet, night, q.reach, centre, skip);
           g.drawSky(frameSky);   // opaque first, then sky (gfx.js)
           _drawn++;
-          if (!_q.lite && !freezeInst) {
+          if (!q.lite && !freezeInst) {
             _packEye[0] = _eye[0]; _packEye[1] = _eye[1]; _packEye[2] = _eye[2];
             _packBx = _bx; _packBz = _bz;
             _packW = w; _packH = h;
           }
-          _run = _q.lite ? 0 : run + 1;
+          _run = q.lite ? 0 : run + 1;
         } else if (!_lastW && !_preparation) g.mirrorRect(null);   // no image for this camera yet: hide the stale target and retry next frame
       } finally {
         try { if (began) g.mirrorEnd(); }
@@ -828,7 +830,6 @@ const MirrorPass = (function () {
     function setPipMode(v) { if (MODES.indexOf(v) < 0) v = "auto"; pipMode = v; G.store.set("bcPip", pipMode); }
 
     return (_instance = {
-      MODES,
       render,
       prepareRace,
       preparing: () => !!_preparation,
@@ -857,7 +858,7 @@ const MirrorPass = (function () {
         instEvery: _q.instEvery || 1, instFreezeSkips: _instFreezeSkips, instRefresh: _instRefresh,
         lampCap: _lampCap, lampRanks: _vlRanks, lampHeld: _vlHeld,
         preparing: !!_preparation, prepared: _prepared, prep: _preparation ? _preparation.diag : _lastPrep,
-        pip: { mode: pipMode, shown: _pipShown, code: _sub ? _sub.code : null, cam: _subMode, rect: _pipRect },
+        pip: { mode: pipMode, shown: _pipShown, code: _sub ? _sub.code : null, cam: _subMode, rect: _pipRect, quality: QUALITY[3].name },
         backend: G.gfx && G.gfx.mirrorState ? G.gfx.mirrorState() : null,
         glass: typeof CarDraw !== "undefined" && CarDraw.instance && CarDraw.instance() ? CarDraw.instance().glassState() : null }),
     });

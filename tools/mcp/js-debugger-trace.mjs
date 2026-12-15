@@ -294,7 +294,7 @@ export function summarizeCpuProfile(profile, { top = 20 } = {}) {
 }
 
 /**
- * Hitch windows from a CPU profile: individual sample gaps at or above thresholdMs.
+ * Rank individual CPU sample gaps at or above thresholdMs, keeping the earliest exact ties.
  * @param {object} profile
  * @param {{ thresholdMs?: number, maxWindows?: number }} [opts]
  */
@@ -303,18 +303,21 @@ export function hitchWindowsFromCpuProfile(profile, { thresholdMs = 50, maxWindo
   const byId = new Map(profile.nodes.map(n => [n.id, n]));
   const deltas = profile.timeDeltas || [];
   const thresholdUs = thresholdMs * 1000;
-  const gaps = [];
+  const worst = [];
   let tUs = 0;
   for (let i = 0; i < profile.samples.length; i++) {
     const dt = deltas[i] || 0;
     const startUs = tUs;
     tUs += dt;
     if (dt < thresholdUs) continue;
-    gaps.push({ startUs, dt, id: profile.samples[i] });
+    // maxWindows is at most 50. Keep raw microseconds and format only the retained frames.
+    let pos = worst.length;
+    while (pos && worst[pos - 1].dt < dt) pos--;
+    if (pos >= maxWindows) continue;
+    if (worst.length === maxWindows) worst.pop();
+    worst.splice(pos, 0, { startUs, dt, id: profile.samples[i] });
   }
-  // Rank at sample precision before formatting the retained windows.
-  gaps.sort((a, b) => b.dt - a.dt);
-  const windows = gaps.slice(0, maxWindows).map(({ startUs, dt, id }) => {
+  const windows = worst.map(({ startUs, dt, id }) => {
     const n = byId.get(id);
     return {
       startMs: Math.round(startUs / 1000),
@@ -377,7 +380,7 @@ export function hitchSamplerExpression({ durationMs = 2000, thresholdMs = 50, ma
       if(t<end) requestAnimationFrame(tick);
       else {
         wins.sort(function(a,b){return b.durationMs-a.durationMs});
-        for(var w of wins) w.durationMs=+w.durationMs.toFixed(1);
+        wins.forEach(function(w){w.durationMs=+w.durationMs.toFixed(1)});
         resolve({ok:true, durationMs:${ms}, thresholdMs:thr, frames:frames, hitches:hitches, windows:wins});
       }
     }

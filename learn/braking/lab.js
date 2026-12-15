@@ -1,6 +1,12 @@
 (() => {
   "use strict";
 
+  const mass = 800;
+  const gravity = 9.81;
+  const cgHeight = .30;
+  const wheelbase = 3.40;
+  const frontShare = .47;
+
   const get = id => document.getElementById(id);
   const brake = get("brake");
   const turn = get("turn");
@@ -225,7 +231,7 @@
   });
 
   const deceleration = get("deceleration");
-  const cgHeight = get("cg-height");
+  const cgHeightInput = get("cg-height");
   const speedControls = [get("braking-speed"), get("speed-brake"), get("front-bias")];
   function updateSpeedGrip() {
     const [speed, braking, bias] = speedControls.map(input => Number(input.value));
@@ -234,12 +240,12 @@
       get(input.id + "-value").textContent = labels[i];
       input.setAttribute("aria-valuetext", labels[i]);
     });
-    const weight = 800 * 9.81 / 1000;
+    const weight = mass * gravity / 1000;
     const aero = 16 * (speed / 300) ** 2;
-    const transfer = braking * .30 / 3.40;
+    const transfer = braking * cgHeight / wheelbase;
     const friction = surface === "dry" ? 1.25 : .875;
-    const front = friction * (weight * .47 + aero * .44 + transfer);
-    const rear = friction * (weight * .53 + aero * .56 - transfer);
+    const front = friction * (weight * frontShare + aero * .44 + transfer);
+    const rear = friction * (weight * (1 - frontShare) + aero * .56 - transfer);
     const frontRequest = braking * bias / 100;
     const rearRequest = braking - frontRequest;
     get("speed-aero").textContent = force(aero);
@@ -261,15 +267,15 @@
   speedControls.forEach(input => input.addEventListener("input", updateSpeedGrip));
   function updateAxleLoads() {
     const g = Number(deceleration.value);
-    const height = Number(cgHeight.value);
-    const weight = 800 * 9.81;
-    const loadShift = weight * g * height / 3.4;
-    const front = weight * .47 + loadShift;
+    const height = Number(cgHeightInput.value);
+    const weight = mass * gravity;
+    const loadShift = weight * g * height / wheelbase;
+    const front = weight * frontShare + loadShift;
     const rear = weight - front;
     get("deceleration-value").textContent = g.toFixed(1) + " g";
     get("cg-value").textContent = height.toFixed(2) + " m";
     deceleration.setAttribute("aria-valuetext", g.toFixed(1) + " g");
-    cgHeight.setAttribute("aria-valuetext", height.toFixed(2) + " metres");
+    cgHeightInput.setAttribute("aria-valuetext", height.toFixed(2) + " metres");
     get("front-load").textContent = (front / 1000).toFixed(2) + " kN";
     get("rear-load").textContent = (rear / 1000).toFixed(2) + " kN";
     get("load-shift").textContent = Math.round(loadShift) + " N";
@@ -278,11 +284,11 @@
     return loadShift;
   }
   deceleration.addEventListener("input", updateAxleLoads);
-  cgHeight.addEventListener("input", updateAxleLoads);
+  cgHeightInput.addEventListener("input", updateAxleLoads);
   document.querySelectorAll("[data-load-answer]").forEach(button => {
     button.addEventListener("click", () => {
       deceleration.value = "1";
-      cgHeight.value = ".3";
+      cgHeightInput.value = String(cgHeight);
       const loadShift = updateAxleLoads();
       get("load-feedback").textContent = (button.dataset.loadAnswer === "front" ? "Correct. " : "Check the bars. ") +
         "In this 1 g stop, " + Math.round(loadShift) + " N shifts from rear to front. Total normal load stays the same.";
