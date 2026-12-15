@@ -412,6 +412,8 @@ var Announcer = (function () {
             captionDone();   // as stop() does
             return;
           }
+          // Keep immediate failures in On. A late error already has a caption.
+          caption(false);
           next();
         };
         speaking = u;

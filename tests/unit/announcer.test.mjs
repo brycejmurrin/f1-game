@@ -1719,6 +1719,67 @@ test("synchronous speech completion keeps both captions in order", () => {
   assert.equal(f.parts.text.textContent, lines[1]);
 });
 
+for (const mode of ["spoken", "on"]) {
+  test(`announcer error before vs after speech acceptance (${mode})`, () => {
+    for (const sync of [false, true]) {
+      const f = recordedCaptions();
+      f.setRecorded(false);
+      f.G.store.set("sound", true);
+      f.captions.setMode(mode);
+      const speak = f.synth.speak.bind(f.synth);
+      let first;
+      f.synth.speak = (u) => {
+        speak(u);
+        if (first) return;
+        first = u;
+        if (sync) u.onerror({ error: "not-allowed" });
+      };
+      assert.equal(f.ann.play(info(), 16000), true);
+      // A late failure can't tell how much the player heard. Keep that line.
+      if (!sync) first.onerror({ error: "synthesis-failed" });
+      first.onend();  // a duplicate terminal event must not advance again
+      const lines = spoken(f.synth);
+      assert.equal(lines.length, 2);
+      assert.deepEqual(Array.from(f.captions.ring(), (r) => r.text),
+        sync && mode === "spoken" ? lines.slice(1) : lines);
+      assert.equal(f.parts.text.textContent, lines[1]);
+      assert.equal(f.loading.hidden, false);
+    }
+  });
+
+  test(`announcer cancellation ends the read without advancing (${mode})`, () => {
+    for (const error of ["interrupted", "canceled"]) {
+      const f = recordedCaptions();
+      f.setRecorded(false);
+      f.G.store.set("sound", true);
+      f.captions.setMode(mode);
+      f.ann.play(info(), 16000);
+      const first = f.synth.calls.find((c) => c.m === "speak").u;
+      first.onerror({ error });
+      first.onend();
+      assert.deepEqual(spoken(f.synth), [first.text]);
+      assert.deepEqual(Array.from(f.captions.ring(), (r) => r.text), [first.text]);
+      assert.equal(f.ann.speaking(), false);
+      assert.equal(f.loading.hidden, true);
+    }
+  });
+
+  test(`announcer first-line throw keeps only the text fallback (${mode})`, () => {
+    const f = recordedCaptions();
+    f.setRecorded(false);
+    f.G.store.set("sound", true);
+    f.captions.setMode(mode);
+    let line;
+    f.synth.speak = (u) => { line = u.text; throw new Error("synth gone"); };
+    assert.equal(f.ann.play(info(), 16000), false);
+    assert.ok(line);
+    assert.deepEqual(Array.from(f.captions.ring(), (r) => r.text), mode === "spoken" ? [] : [line]);
+    assert.equal(f.loading.hidden, mode === "spoken");
+    f.ann.stop();
+    assert.equal(f.loading.hidden, true);
+  });
+}
+
 test("a rejected synthesis line is captioned in ON but never in SPOKEN ONLY", () => {
   for (const mode of ["spoken", "on"]) {
     const f = recordedCaptions();
