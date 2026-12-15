@@ -623,18 +623,18 @@ let _rpmPct = -1;
 // still writes "KM/H" for settings copy; paintInstruments re-asserts the short
 // plate (KPH/MPH) every frame so phone-cockpit float matches the wheel LCD.
 let _speedUnitEl = null;
-function speedUnitEl() {
-  if (_speedUnitEl) return _speedUnitEl;
-  if (els.speed && els.speed.parentElement) _speedUnitEl = els.speed.parentElement.querySelector(".hud-unit");
-  return _speedUnitEl;
-}
+function speedUnitEl() { return _speedUnitEl ||= els.speed?.parentElement?.querySelector(".hud-unit") || null; }
 function ledEls() {   // the shift-light strip, built into #hud-tach on first paint (aria-hidden)
   if (_leds || !els.tach) return _leds;
   const b = els.tach.appendChild(document.createElement("b")); b.setAttribute("aria-hidden", "true");
   return (_leds = Object.assign(Array.from({ length: LED_N }, () => b.appendChild(document.createElement("i"))), { strip: b }));
 }
-function paintDash(p) { paintInstruments(p); const l = _tachOn && ledEls(), s = l && shiftLeds(p.rpm, _redline);   // LEDs outside paintInstruments: its VM test
-  if (s) { for (let i = 0; i < LED_N; i++) hToggle(l[i], "on", i < s.lit); hData(l.strip, "flash", s.flash ? "" : null); } }
+function paintDash(p) { paintInstruments(p);
+  const l = _tachOn && ledEls(); if (!l) return;
+  const s = shiftLeds(p.rpm, _redline);
+  if (l.lit !== s.lit) { l.lit = s.lit; for (let i = 0; i < LED_N; i++) hToggle(l[i], "on", i < s.lit); }
+  hData(l.strip, "flash", s.flash ? "" : null);   // Can change while all ten LEDs stay lit.
+}
 function paintInstruments(player) {
   // HYSTERESIS: a single 0.92 threshold flickered the class (and restarted its
   // pulse animation) every tick the needle hovered on the line, which is
