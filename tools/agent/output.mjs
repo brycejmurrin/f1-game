@@ -177,7 +177,7 @@ function previewMcpResult(result, level) {
   return { summary, page: { rows: cursorPage ? body.page.rows : body.rows.length, previewRows, requiresReplay: true } };
 }
 
-export function presentMcpResult(result, { root = process.cwd(), tool = 'mcp', level = 'compact' } = {}) {
+export function presentMcpResult(result, { root = process.cwd(), tool = 'mcp', level = 'compact', inlineArtifact = true } = {}) {
   level = validateOutputLevel(level);
   let artifact;
   try { artifact = saveOutputArtifact(result, { root, tool, kind: 'mcp' }); }
@@ -211,7 +211,8 @@ export function presentMcpResult(result, { root = process.cwd(), tool = 'mcp', l
   const nativeSize = (result.content || []).reduce((n, block) => n + (block.type === 'text' ? String(block.text).length : JSON.stringify(block).length), 0);
   const keepNative = !Object.hasOwn(result._meta ?? {}, 'apex/agent-output') && !result.content?.some(block => ['image', 'audio', 'resource'].includes(block.type)) && (nativeSize <= NATIVE_MAX || nativeSize <= JSON.stringify(wrapped).length * 1.5);
   if (keepNative) {
-    // Compact callers use output_read on artifact.path; add the presentation receipt only when the tool did not supply one.
+    // A constrained native body can use the same receipt via _meta without changing its schema.
+    if (!inlineArtifact) return native;
     if (result.structuredContent !== undefined && result.structuredContent !== null && typeof result.structuredContent === 'object' && !Array.isArray(result.structuredContent)) {
       const structuredContent = Object.hasOwn(result.structuredContent, 'artifact')
         ? result.structuredContent

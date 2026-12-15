@@ -116,6 +116,33 @@ test('the listing drops a root $schema dialect and keeps output_read to one shor
   for (const [name, prop] of Object.entries(read.inputSchema.properties)) if (name !== 'outputLevel') assert.equal(prop.description, undefined, `${name}: paging prose lives in the instructions`);
 });
 
+test('native receipts respect the output schema at dispatch, including across catalog invalidation', async t => {
+  const code = fixture.replace("calls++;", `
+    calls++;
+    const resultBody = {value:'small'};
+    send({jsonrpc:'2.0',method:'notifications/tools/list_changed'});
+    return send({jsonrpc:'2.0',id:m.id,result:{content:[{type:'text',text:'small'}],structuredContent:resultBody}});
+  `);
+  for (const [constraint, inline] of [
+    [{ additionalProperties: false }, false],
+    [{ allOf: [{ maxProperties: 1 }] }, false],
+    [{ properties: { value: { type: 'string' }, artifact: { type: 'string' } } }, false],
+    [{ additionalProperties: true }, true],
+  ]) {
+    const h = harness(t, code.replace('function send(m)', `Object.assign(tools[0].outputSchema,${JSON.stringify(constraint)}); function send(m)`));
+    const schema = (await h.request('list', 'tools/list')).result.tools[0].outputSchema;
+    const validate = new Ajv().compile(schema);
+    for (const outputLevel of ['compact', 'diagnostic', 'full']) {
+      const { result } = await h.call(outputLevel, 'echo', { outputLevel });
+      assert.ok(validate(result.structuredContent), JSON.stringify(validate.errors));
+      const receipt = result._meta['apex/agent-output'].artifact;
+      assert.deepEqual(result.structuredContent, inline && outputLevel !== 'full' ? { value: 'small', artifact: receipt } : { value: 'small' });
+      const replay = await h.call('read-' + outputLevel, 'output_read', { artifact: receipt.path, format: 'original', outputLevel: 'full' });
+      assert.deepEqual(replay.result.structuredContent, { value: 'small' });
+    }
+  }
+});
+
 test('compact and diagnostic retain artifacts; full is exact; reading never repeats the action', async t => {
   const h = harness(t);
   const compact = (await h.call('compact', 'echo', { unknown: 'forwarded' })).result;
