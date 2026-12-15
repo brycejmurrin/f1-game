@@ -22,13 +22,12 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 
-function load(knobs = {}, forceLive = false, math = Math) {
+function load(knobs = {}, forceLive = false, math = Math, source = read("js/lighting/frame-lights.js")) {
   const clock = { now: 0 };
   const ctx = { performance: { now: () => clock.now }, Math: math, Float32Array, Uint32Array, Array, Object,
     LightKnobs: { LT: { lampWarmup: 0, lampFlicker: 0, ...knobs } }, PerfGov: { tier: () => 0 } };
   vm.createContext(ctx);
   vm.runInContext(read("js/render/shared/light-budget.js") + "\n;globalThis.LightBudget = LightBudget;", ctx, { filename: absSrc("js/render/shared/light-budget.js") });
-  const source = read("js/lighting/frame-lights.js");
   // The retained warm-up formula is the oracle: force it for settled lamps as
   // well, then compare every public output with the optimized dispatch.
   vm.runInContext((forceLive ? source.replace("warmDone ? settledFl : _flLive", "_flLive") : source) + "\n;globalThis.FrameLights = FrameLights;", ctx, { filename: absSrc("js/lighting/frame-lights.js") });
@@ -177,4 +176,28 @@ test("the mirror pass swaps in its own lamps and puts the forward set back", () 
   assert.match(src, /FrameLights\.viewLights\(frame, _eye, _aim\)/);
   assert.match(src, /frame\.lights = sv\.lights; frame\.tailStart = sv\.tailStart; frame\.tailCount = sv\.tailCount;/,
     "restored in the same finally as the camera");
+});
+
+test("the A/B server freezes both lamp oscillators in baseline and variant", async () => {
+  const { startServer, KNOBS, FREEZE_FLICKER_FILE } = await import("../../tools/lighting/ab-lighting.mjs");
+  const knob = KNOBS.find(k => k.file !== FREEZE_FLICKER_FILE);
+  for (const overrides of [{}, { [knob.file]: [knob.find, knob.b] }]) {
+    const { srv, port } = await startServer(overrides);
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/${FREEZE_FLICKER_FILE}`);
+      assert.equal(res.status, 200);
+      let calls = 0;
+      const math = Object.assign(Object.create(Math), { sin(x) { calls++; return Math.sin(x); } });
+      const { FL, clock } = load({ lampFlicker: 0.3 }, false, math, await res.text());
+      const track = { _lights: street(12) }, frame = { perChunkLights: 1 };
+      const draw = () => FL.setFrameLights(frame, track, [{}, {}], [0, 1.2, 500], 1, [0, 0, 1], 0);
+      draw();
+      calls = 0;
+      clock.now = 750;
+      draw();
+      assert.equal(calls, 0);
+    } finally {
+      await srv.close();
+    }
+  }
 });
