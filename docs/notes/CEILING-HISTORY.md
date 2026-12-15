@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-14 — PR #<n> (cursor/gltf-normal-matrix-0b57): scale-relative glTF normalMatrix singular test
+
+`(tree) eagerCodeBytes` 4093280 → **4093362** (+82). Deliberate raise past the absorb: `normalMatrix` compares `|det|` with `1e-12` times the product of the three column lengths, so a valid tiny scale still inverse-transposes.
+Fragment: `ratchets.d/cursor--gltf-normal-matrix-0b57.json`.
+
 ## 2026-12-14 — PR #12015 (cursor/playwright-chromium-cloud-7f86): Playwright cloud install test pins
 
 `(tree) assertPins` 8700 → **8701** (+1). Deliberate raise past the absorb: `tools-runnable.test.mjs` pins `install-browsers.sh` on `fullChromiumPath` so cloud bootstrap requires the Playwright revision browser, not PATH Chrome alone.
