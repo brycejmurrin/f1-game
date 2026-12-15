@@ -35,7 +35,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { failedSpecsUnder, unattributedFailuresFrom } from "./junit-failed.mjs";
-import { testcases, isSpecFile } from "../lib/junit.mjs";
+import { withoutCdata, testcases, isSpecFile } from "../lib/junit.mjs";
 
 const JUNIT_PREFIX = "spec-timings-junit-selected-";
 
@@ -46,7 +46,7 @@ const JUNIT_PREFIX = "spec-timings-junit-selected-";
 export function readJunit(xml) {
   // CDATA (Playwright's <system-out> logs) is text: a logged "<testcase" inside it is not a tag. An unclosed CDATA is
   // left in place, and the missing root close below marks that cut-off file unreadable.
-  const s = String(xml || "").replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, "");
+  const s = withoutCdata(xml);
   const opened = (s.match(/<testcase\b/g) || []).length;
   const cases = [...testcases(s)];
   const malformed = cases.length !== opened || cases.some((c) => /<testcase\b/.test(c.body))
