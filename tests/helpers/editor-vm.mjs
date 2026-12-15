@@ -19,8 +19,8 @@ export const BOOT_FILES = ["js/core/hash32.js", "js/editor/track-themes.js", "js
 export const EDITOR_FILES = ["js/editor/shape.js", "js/editor/profile.js", "js/editor/stamps.js", "js/editor/randomise.js", "js/editor/validate.js", "js/editor/insight.js", "js/editor/codec.js"];
 
 /** The engine + registry + editor over a store seeded with `stored` (short keys). */
-export function bootEditor(stored = {}) {
-  const Tracks = buildContext(undefined, { quiet: true });
+export function bootEditor(stored = {}, { nativeGlobal = false } = {}) {
+  const Tracks = buildContext(undefined, { quiet: true, nativeGlobal });
   const ctx = Tracks._vmContext;
   const data = Object.assign({}, stored);
   const store = {
