@@ -22,6 +22,8 @@ const DockToolbar = (() => {
     let editBar = null, doneBtn = null, toolsButton = null, toolsPanel, sectionPicker, actionRow, status, scope, notch, expanded = false, visible = false;
     let initial, current;
     let linked = false, testing = false, guide = "idle", lastHandoff = "";
+    let sizeField = null;
+    const numbers = {};   // key -> { nodes, field }: the − / value / unit / + groups
     const contacts = new Map();
     const pairOf = id => [targets.steer, pedals].find(pair => pair.includes(id));
     const history = [];
@@ -134,6 +136,18 @@ const DockToolbar = (() => {
     const actionButtons = () => actions.map(id => byId.get(id));
     const actionRect = el => typeof CssZoom !== "undefined" ? CssZoom.viewportRect(el) : el.getBoundingClientRect();
     const hasArea = rect => rect.width > 0 && rect.height > 0;
+    function arrowGap() {   // the painted px between the steering arrows, or null
+      const [a, b] = targets.steer.map(id => byId.get(id));
+      if (!available(a) || !available(b)) return null;
+      const l = actionRect(a), r = actionRect(b);
+      return Math.max(0, r.left - l.right, l.left - r.right);
+    }
+    function pedalGapNow() {   // the painted px from Brake's bottom to Gas's top when Brake sits above Gas, or null
+      const [gas, brake] = pedals.map(id => byId.get(id));
+      if (!available(gas) || !available(brake)) return null;
+      const lower = actionRect(gas), upper = actionRect(brake);
+      return upper.top < lower.top && upper.left < lower.right && lower.left < upper.right ? Math.max(0, lower.top - upper.bottom) : null;
+    }
     function spaceActions() {
       const report = message => { status.textContent = message; status.hidden = !message; };
       const buttons = actionButtons();
@@ -182,8 +196,56 @@ const DockToolbar = (() => {
       }
       report(overlapping ? "Separate the overlapping race actions first." : "Line up the race actions in one row or column first.");
     }
+    // Typed and stepped sizes: a % is the stored share, a px the painted extent (size and width read the width).
+    // Step "" is Auto: the shipped steps (10 % size grid, 5 % width or height, 2 px moves and gaps).
+    let stepChoice = "";
+    const stepOr = auto => stepChoice ? Number(stepChoice) : auto;
+    const { round2 } = ArrangeNumber;
+    const pctOf = (id, key) => getScheme().controls?.[id]?.[key] || 100;
+    const pxOf = (id, key) => { const el = byId.get(id), r = available(el) ? actionRect(el) : null; return r && (key === "height" ? r.height : r.width); };
+    const valueOf = (id, key, unit) => unit === "px" ? pxOf(id, key) : pctOf(id, key);
+    function writeValue(id, key, value, unit) {
+      const pct = pctOf(id, key), px = unit === "px" ? pxOf(id, key) : 1;
+      if (!(px > 0)) return;
+      record(id)[key] = round2(Math.min(175, Math.max(50, unit === "px" ? pct * value / px : value)));
+    }
+    function common(key, unit) {
+      const values = targetButtons().map(id => valueOf(id, key, unit)).filter(Number.isFinite);
+      return values.length && values.every(v => Math.abs(v - values[0]) < 0.5) ? values[0] : null;
+    }
+    const useGlobal = () => target === "all" && !inNotchPreset();
+    const refWidth = () => { const id = controls.find(available)?.id; return id ? pxOf(id, "width") : 0; };
+    function setGlobalScale(value, unit) {
+      const el = $("pm-btnscale");
+      if (!el) return;
+      const pct = unit === "px" ? (refWidth() > 0 ? +el.value * value / refWidth() : +el.value) : value;
+      el.value = String(Math.min(+el.max || 300, Math.max(+el.min || 40, round2(pct))));
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      // The editor runs over a PAUSED race, where the HUD tick returns before
+      // the fit: force one so the dock caps (and repaints) at the new size now,
+      // then re-run the slider's paint so its "fits N%" reads the fresh cap.
+      if (G.refreshHud) G.refreshHud(true);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      remember();
+      paintBar();
+    }
+    function setSizes(key, value, unit) {
+      if (key === "size" && useGlobal()) return setGlobalScale(value, unit);
+      for (const id of targetButtons()) writeValue(id, key, value, unit);
+      commitLayout();
+    }
+    function stepDimension(key, dir, unit) {
+      const step = stepOr(5);
+      for (const id of targetButtons()) {
+        const v = valueOf(id, key, unit);
+        if (Number.isFinite(v)) writeValue(id, key, v + dir * step, unit);
+      }
+      commitLayout();
+    }
     function stepSize(dir) {
-      if (target !== "all" || inNotchPreset()) {
+      const step = stepOr(0), unit = sizeField.unit();
+      if (!useGlobal()) {
+        if (step) return stepDimension("size", dir, unit);
         for (const id of targetButtons()) {
           const button = record(id);
           button.size = sizeStep(button.size || 100, dir, 50, 175);
@@ -193,15 +255,8 @@ const DockToolbar = (() => {
       }
       const el = $("pm-btnscale");
       if (!el) return;
-      el.value = String(sizeStep(+el.value, dir, +el.min || 40, +el.max || 300));
-      el.dispatchEvent(new Event("input", { bubbles: true }));
-      // The editor runs over a PAUSED race, where the HUD tick returns before
-      // the fit: force one so the dock caps (and repaints) at the new size now,
-      // then re-run the slider's paint so its "fits N%" reads the fresh cap.
-      if (G.refreshHud) G.refreshHud(true);
-      el.dispatchEvent(new Event("input", { bubbles: true }));
-      remember();
-      paintBar();
+      if (step) setGlobalScale((unit === "px" ? refWidth() : +el.value) + dir * step, unit);
+      else setGlobalScale(sizeStep(+el.value, dir, +el.min || 40, +el.max || 300), "%");
     }
     // Measure one common screen-space delta so a group keeps its spacing at a safe edge.
     function nudgeSelection(dx, dy, step = 2) {
@@ -262,14 +317,18 @@ const DockToolbar = (() => {
       const presets = expanded && section === "presets";
       actionRow.setAttribute("aria-label", sectionPicker.options?.[sectionPicker.selectedIndex]?.textContent || "Arrange controls");
       field("alignHint").hidden = !expanded || section !== "align" || canAlign;
-      for (const k of ["left", "right", "up", "down", "smaller", "size", "bigger"]) field(k).hidden = !sizing;
+      for (const k of ["left", "right", "up", "down"]) field(k).hidden = !sizing;
+      field("step").hidden = !sizing && !shaping;
+      field("step").value = stepChoice;
+      const showNumber = (key, on) => { for (const node of numbers[key].nodes) node.hidden = !on; if (on) numbers[key].field.paint(); };
+      showNumber("size", sizing);
       field("shape").hidden = !shaping;
       field("undo").hidden = !expanded;
       field("undo").disabled = !history.length;
-      field("gap").hidden = !shaping || target !== "steer";
+      showNumber("gap", shaping && target === "steer");
       field("link").hidden = !shaping;
       field("lineUpPair").hidden = !shaping || (!targets.steer.includes(target) && !pedals.includes(target) && target !== "steer" && target !== "pedals");
-      field("pedalGap").hidden = !shaping || (target !== "pedals" && !pedals.includes(target));
+      showNumber("pedalGap", shaping && (target === "pedals" || pedals.includes(target)));
       field("roundActions").hidden = !shaping || target !== "actions";
       field("cutout").hidden = !shaping;
       field("layout").hidden = !shaping || target !== "drive";
@@ -293,33 +352,14 @@ const DockToolbar = (() => {
       if (!reference) alignTool.value = "";
       alignTool.disabled = !reference;
       field("applyAlignment").disabled = !reference || !alignTool.value;
-      const gap = field("gap"), value = scheme.gap == null ? "" : String(scheme.gap);
-      if (gap.options && !Array.from(gap.options).some(option => option.value === value)) {
-        const option = document.createElement("option");
-        option.value = value; option.textContent = "Arrow gap: " + value + " px"; gap.appendChild(option);
-      }
-      gap.value = value;
       field("layout").value = scheme.layout || "";
       const same = (key, fallback) => {
         const values = ids.map(id => scheme.controls?.[id]?.[key] || fallback);
         return values.every(value => value === values[0]) ? values[0] : null;
       };
-      for (const axis of ["width", "height"]) {
-        const selector = field(axis);
-        selector.hidden = !shaping || !ids.length;
-        const pct = same(axis, 100);
-        const value = pct == null ? "" : String(pct);
-        if (selector.options && !Array.from(selector.options).some(option => option.value === value)) {
-          const option = document.createElement("option");
-          option.value = value; option.textContent = axis + " " + pct + "%"; selector.appendChild(option);
-        }
-        selector.value = value;
-      }
-      const size = same("size", 100), buttonShape = same("shape", "auto");
-      const out = $("pm-btnscale-v");
-      const useGlobal = target === "all" && !inNotchPreset();
-      field("size").textContent = useGlobal ? "SIZE " + (out?.textContent || "") : size == null ? "Mixed sizes" : size + "%";
-      field("shape").value = useGlobal ? getShape() : buttonShape || "";
+      for (const axis of ["width", "height"]) showNumber(axis, shaping && !!ids.length);
+      const buttonShape = same("shape", "auto");
+      field("shape").value = useGlobal() ? getShape() : buttonShape || "";
       for (const id of Object.keys(labels)) {
         const el = byId.get(id);
         if (visible && available(el) && (target === "all" || ids.includes(id))) el.setAttribute("data-dock-selected", "");
@@ -413,8 +453,19 @@ const DockToolbar = (() => {
       toolsPanel.appendChild(actionRow);
       row = actionRow;
       for (const [key, arrow, dx, dy] of [["left", "←", -1, 0], ["right", "→", 1, 0], ["up", "↑", 0, -1], ["down", "↓", 0, 1]]) {
-        mk(key, arrow, "Move selected controls " + key, () => nudgeSelection(dx, dy));
+        mk(key, arrow, "Move selected controls " + key, () => nudgeSelection(dx, dy, stepOr(2)));
       }
+      select("step", "Step for moves and sizes", ArrangeNumber.STEPS, value => {
+        stepChoice = value; paintBar();
+      });
+      // − / typed value / unit / +: one group per number (see ArrangeNumber.field).
+      const number = (key, label, units, get, set, step, clear) => {
+        const less = mk(key + "Less", "−", "Decrease " + label.toLowerCase(), () => step(-1));
+        const field = ArrangeNumber.field({ key, label, units, get, set, clear });
+        actionRow.appendChild(field.input); actionRow.appendChild(field.unitEl);
+        numbers[key] = { nodes: [less, field.input, field.unitEl, mk(key + "More", "+", "Increase " + label.toLowerCase(), () => step(1))], field };
+        return field;
+      };
       const hint = document.createElement("span");
       hint.dataset.k = "alignHint";
       hint.textContent = "Select one button to align.";
@@ -428,16 +479,20 @@ const DockToolbar = (() => {
         ["height", "Match height"], ["size", "Match size"],
       ], paintBar);
       mk("applyAlignment", "Align", "Apply alignment or match dimensions", () => alignOrMatch(alignTool.value));
-      select("gap", "Distance between steering arrows", [["", "Arrow gap: Auto"], ...[0, 4, 8, 12, 16, 24, 32, 40, 48, 64, 80].map(px => [String(px), "Arrow gap: " + px + " px"])], value => {
-        const scheme = getScheme(true);
-        if (value === "") delete scheme.gap; else scheme.gap = Number(value);
+      number("gap", "Arrow gap", ["px"], () => getScheme().gap ?? null, value => {
+        getScheme(true).gap = round2(Math.min(80, Math.max(0, value)));
         commitLayout();
-      });
+      }, dir => {
+        const scheme = getScheme(true), from = scheme.gap ?? arrowGap();
+        if (from == null) return;
+        scheme.gap = round2(Math.min(80, Math.max(0, from + dir * stepOr(2))));
+        commitLayout();
+      }, () => { delete getScheme(true).gap; commitLayout(); });
       mk("link", "Link pairs", "Edit the selected steering or pedal pair together", () => { linked = !linked; paintBar(); });
       mk("lineUpPair", "Line up pair", "Line up the current steering or pedal pair", lineUpPair);
-      const pedalSpacing = select("pedalGap", "Vertical pedal gap", [["", "Pedal gap"], ...[4, 6, 8, 12, 16, 24].map(px => [String(px), px + " px"])], value => {
-        if (value) pairGap(Number(value));
-        pedalSpacing.value = "";
+      number("pedalGap", "Pedal gap", ["px"], pedalGapNow, value => pairGap(Math.max(0, value)), dir => {
+        const from = pedalGapNow();
+        if (from != null) pairGap(Math.max(0, round2(from + dir * stepOr(2))));
       });
       mk("roundActions", "Round actions", "Round only Boost, Overtake and Active Aero", () => {
         for (const id of actions) record(id).shape = "round";
@@ -453,21 +508,14 @@ const DockToolbar = (() => {
       });
       for (const axis of ["width", "height"]) {
         const label = axis === "width" ? "Width" : "Height";
-        const choices = [50, 60, 70, 75, 80, 90, 100, 110, 120, 125, 130, 140, 150, 160, 175];
-        select(axis, label + " of selected buttons", [["", label + " mixed"], ...choices.map(v => [String(v), label + " " + v + "%"])], value => {
-          if (!value) { paintBar(); return; }
-          for (const id of targetButtons()) record(id)[axis] = Number(value);
-          commitLayout();
-        });
+        number(axis, label, ["%", "px"], unit => common(axis, unit), (value, unit) => setSizes(axis, value, unit),
+          dir => stepDimension(axis, dir, numbers[axis].field.unit()));
       }
-      mk("smaller", "−", "Smaller buttons", () => stepSize(-1));
-      // The readout is text, not a control: a disabled button paints see-through
-      // over the timing tower (measured 844x390), so it is an opaque span.
-      const size = document.createElement("span");
-      size.dataset.k = "size";
-      size.setAttribute("aria-live", "polite");
-      actionRow.appendChild(size);
-      mk("bigger", "+", "Bigger buttons", () => stepSize(1));
+      const smaller = mk("smaller", "−", "Smaller buttons", () => stepSize(-1));
+      sizeField = ArrangeNumber.field({ key: "size", label: "Size", units: ["%", "px"], set: (value, unit) => setSizes("size", value, unit),
+        get: unit => !useGlobal() ? common("size", unit) : unit === "px" ? refWidth() || null : +($("pm-btnscale")?.value ?? NaN) });
+      actionRow.appendChild(sizeField.input); actionRow.appendChild(sizeField.unitEl);
+      numbers.size = { nodes: [smaller, sizeField.input, sizeField.unitEl, mk("bigger", "+", "Bigger buttons", () => stepSize(1))], field: sizeField };
       const shapes = [["", "Mixed shapes", true], ...SHAPES.map(([value, label]) => [value, "Shape · " + label.toLowerCase()])];
       select("shape", "Button shape", shapes, value => {
         if (target === "all" && !inNotchPreset()) { setShape(value); remember(); paintBar(); return; }
