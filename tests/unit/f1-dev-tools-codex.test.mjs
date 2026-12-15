@@ -14,6 +14,7 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { ROOT } from "../helpers/root.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import {
@@ -96,10 +97,10 @@ test("a .claude/skills skill is manual only on Claude Code exactly when it is on
     const md = path.join(dir, s, "SKILL.md");
     if (!fs.existsSync(md)) continue;
     const head = fs.readFileSync(md, "utf8").split(/^---$/m)[1] || "";
-    const claude = /^disable-model-invocation:\s*true\s*$/m.test(head);
+    const claudeManualOnly = /^disable-model-invocation:\s*true\s*$/m.test(head);
     const y = path.join(dir, s, "agents/openai.yaml");
-    const codex = fs.existsSync(y) && /^\s+allow_implicit_invocation:\s*false\s*$/m.test(fs.readFileSync(y, "utf8"));
-    if (claude !== codex) mismatched.push(`${s}: disable-model-invocation ${claude}, openai.yaml manual ${codex}`);
+    const codexManualOnly = fs.existsSync(y) && /^\s+allow_implicit_invocation:\s*false\s*$/m.test(fs.readFileSync(y, "utf8"));
+    if (claudeManualOnly !== codexManualOnly) mismatched.push(`${s}: disable-model-invocation ${claudeManualOnly}, openai.yaml manual ${codexManualOnly}`);
   }
   assert.deepEqual(mismatched, []);
 });
@@ -233,6 +234,11 @@ test(".codex/hooks.json runs the plugin pull after apply_patch and shell calls",
 
 test("Codex project workflows track reviewed upstream skills and resolve from the router", () => {
   const reviewed = {
+    "garage-parts-livery": "b0d3f3d67d53247b4df9c2bee83c7d52ac0435367fce9449478cd24a91f2e671",
+    "survey-track": "c8e91c526c61e9e94b5d57384ab7c95389da40f44034b35f2a61c3c6485c28bf",
+    "js-debugger": "d9b0326dc1c70625ea3a6de9aa544334acc0d0d47d0a37460c84f8b95ab5f86e",
+    "run-f1-game": "9409cbc3a3e0f8920be27f730a75d1bea2e5b2903cb1147df1d6d420e0e30317",
+    "code-nav": "cac86a36daa6bb0309523cfdd37f2662e4df6aedd0eccbb232b1ce20c039ae88",
     "check-changes": "258ed10a79fdafca678c4c0ff1923b166bbb499ff6bcb78302cf44bd0de68caf",
     "runtime-hunt": "1f77979d82f54078a9aa1c28a07cb98c2da79573c69e5059939b3cf6e3f74339",
     "agent-view": "a466c3c7ed282edddc36fe542d1904a13dfc6fdba2fda4f055b8075f0fb3ab21",
@@ -255,12 +261,15 @@ test("Codex project workflows track reviewed upstream skills and resolve from th
     "pwa-cache-service-worker": "fa4daebc4fcf8312cb04a23a7bd11e14dba444d57f80b8255affd0f48c996109"
   };
   const router = fs.readFileSync(path.join(out, "skills/f1-dev-tools/SKILL.md"), "utf8");
+  // Follow the router's actual reference links so an orphaned table cannot pass.
+  const index = [...router.matchAll(/\]\((references\/[\w-]+\.md)\)/g)]
+    .map(([, ref]) => rd(out, "skills/f1-dev-tools", ref)).join("\n");
   const routes = new Map();
   const tools = new Set();
-  for (const row of router.split("\n").filter(line => line.startsWith("| "))) {
-    const link = row.match(/\]\((\.\.\/f1-[\w-]+\/SKILL\.md)\)/);
+  for (const row of index.split("\n").filter(line => line.startsWith("| "))) {
+    const link = row.match(/\]\((\.\.\/\.\.\/f1-[\w-]+\/SKILL\.md)\)/);
     if (link) {
-      const file = path.resolve(out, "skills/f1-dev-tools", link[1]);
+      const file = path.resolve(out, "skills/f1-dev-tools/references", link[1]);
       const body = fs.readFileSync(file, "utf8");
       const name = body.match(/^name: (.+)$/m)?.[1];
       routes.set(name, { file, source: body.match(/`(\.claude\/skills\/[\w-]+\/SKILL\.md)`/)?.[1] });
@@ -272,8 +281,9 @@ test("Codex project workflows track reviewed upstream skills and resolve from th
     const source = `.claude/skills/${key}/SKILL.md`;
     const actual = crypto.createHash("sha256").update(fs.readFileSync(path.join(ROOT, source))).digest("hex");
     if (digest !== actual) drift.push({ source, actual });
-    const file = path.join(out, `skills/f1-${key}/SKILL.md`);
-    assert.deepEqual(routes.get(`f1-${key}`), { file, source });
+    const name = key === "run-f1-game" ? "f1-run-game" : `f1-${key}`;
+    const file = path.join(out, "skills", name, "SKILL.md");
+    assert.deepEqual(routes.get(name), { file, source });
     const skill = fs.readFileSync(file, "utf8");
     for (const [, file] of skill.matchAll(/node (tools\/[\w./-]+\.[cm]js)/g)) {
       assert.ok(fs.existsSync(path.join(ROOT, file)), file);
@@ -292,6 +302,12 @@ test("release comparison accepts host defaults but reports edits, losses and add
   const manifest = JSON.parse(fs.readFileSync(derived, "utf8"));
   fs.writeFileSync(derived, JSON.stringify({ ...manifest, keywords: [] }));
   assert.deepEqual(releaseDrift(out, installed), []);
+  const hosted = { ...manifest, keywords: [], interface: { ...manifest.interface, defaultPrompt: manifest.interface.defaultPrompt[0] } };
+  fs.writeFileSync(derived, JSON.stringify(hosted));
+  assert.deepEqual(releaseDrift(out, installed), []);
+  hosted.interface.defaultPrompt += " changed";
+  fs.writeFileSync(derived, JSON.stringify(hosted));
+  assert.deepEqual(releaseDrift(out, installed), ["changed .codex-plugin/plugin.json"]);
   fs.writeFileSync(derived, JSON.stringify({ ...manifest, keywords: ["changed"] }));
   fs.unlinkSync(path.join(installed, ".app.json"));
   fs.appendFileSync(path.join(installed, "skills/f1-data-hub/SKILL.md"), "extra");
@@ -300,4 +316,278 @@ test("release comparison accepts host defaults but reports edits, losses and add
     "changed .codex-plugin/plugin.json", "changed skills/f1-data-hub/SKILL.md",
     "missing .app.json", "unexpected untracked",
   ]);
+});
+
+test("Codex prompt arrays round-trip without changing the portable format", () => {
+  const root = fakeRepo("prompts");
+  const ins = path.join(root, "installed");
+  build({ root, out: ins });
+  const file = path.join(ins, ".codex-plugin/plugin.json");
+  const codex = JSON.parse(rd(file));
+  const original = JSON.parse(rd(ins, "plugin.json")).extensions["com.openai"].interface.defaultPrompt;
+  assert.equal(typeof original, "string");
+  assert.deepEqual(codex.interface.defaultPrompt, [original]);
+  assert.deepEqual(pull({ root, from: ins }).writes, []);
+  const edit = defaultPrompt => {
+    codex.interface.defaultPrompt = defaultPrompt;
+    fs.writeFileSync(file, JSON.stringify(codex));
+    return pull({ root, from: ins });
+  };
+  assert.deepEqual(edit(original).writes, []);
+  const multi = edit(["One", "Two"]);
+  assert.equal(multi.conflicts.length, 1);
+  assert.deepEqual(multi.writes, []);
+  assert.equal(edit(["Investigate tyre wear"]).writes.length, 1);
+  const source = JSON.parse(rd(root, OVERLAY, "plugin.json"));
+  assert.equal(source.extensions["com.openai"].interface.defaultPrompt, "Investigate tyre wear");
+  assert.deepEqual(pull({ root, from: ins }).writes, []);
+});
+
+test("conflicting installed manifest edits leave the source intact", () => {
+  const root = fakeRepo("disagreement");
+  const ins = path.join(root, "installed");
+  build({ root, out: ins });
+  const before = rd(root, OVERLAY, "plugin.json");
+  for (const rel of ["plugin.json", ".codex-plugin/plugin.json"]) {
+    const manifest = JSON.parse(rd(ins, rel));
+    manifest.description = rel;
+    fs.writeFileSync(path.join(ins, rel), JSON.stringify(manifest));
+  }
+  const result = pull({ root, from: ins });
+  assert.equal(result.conflicts.length, 1);
+  assert.deepEqual(result.writes, []);
+  assert.equal(rd(root, OVERLAY, "plugin.json"), before);
+});
+
+test("the shipped local play example uses real driver flags and reaches the grid through menus", async () => {
+  const { parseFlags, expandRecipe, COMMANDS } = await import("../../.claude/skills/run-f1-game/driver-lib.mjs");
+  const skill = rd(out, "skills/f1-run-game/SKILL.md");
+  const [, driver, flags, script] = skill.match(/node (\.claude\/skills\/run-f1-game\/driver\.mjs) (.+) <<'EOF_RUN'\n([\s\S]*?)\nEOF_RUN/);
+  const options = parseFlags(flags.split(" "));
+  assert.equal(options.json, true);
+  assert.equal(options.keepGoing, false);
+  const commands = script.split("\n").flatMap(line => {
+    if (!line.startsWith("run ")) return [line];
+    const [, recipe, ...args] = line.split(" ");
+    return expandRecipe(rd(ROOT, path.dirname(driver), "recipes", recipe + ".txt"), args);
+  });
+  const verbs = commands.map(line => line.split(" ")[0]);
+  assert.deepEqual(verbs.filter(verb => !COMMANDS.includes(verb)), []);
+  assert.equal(verbs[0], "open");
+  assert.deepEqual(verbs.slice(-4), ["settle", "ss", "errors", "quit"]);
+  assert.equal(verbs.filter(v => v === "race").length, 0, "direct grid entry skips menu coverage");
+  const milestones = commands.filter((line, i) =>
+    line === "press MONZA" || line === "press TO THE GRID" || verbs[i] === "until" || verbs[i] === "sim");
+  assert.deepEqual(milestones.map(line => line.startsWith("press ") ? line : line.split(" ")[0]),
+    ["press MONZA", "press TO THE GRID", "until", "sim"]);
+});
+
+test("the shipped telemetry example explicitly selects the VM", () => {
+  const skill = rd(out, "skills/f1-agent-view/SKILL.md");
+  const request = JSON.parse(skill.split("```json\n")[1].split("```")[0]);
+  assert.equal(request.vm, true);
+  assert.equal(request.command, "world");
+});
+
+test("blind routing cases cover every shipped skill, explicit-only invocations and unrelated tasks", () => {
+  const cases = JSON.parse(rd(ROOT, "tests/fixtures/f1-dev-tools/routes.json"));
+  const shipped = fs.readdirSync(path.join(out, "skills")).sort();
+  const positive = cases.filter(c => c.expected !== null);
+  assert.deepEqual([...new Set(positive.map(c => c.expected))].sort(), shipped);
+  assert.ok(cases.length > positive.length);
+  assert.equal(new Set(cases.map(c => c.query.trim())).size, cases.length);
+  for (const { query, expected } of positive) {
+    if (MANUAL_ONLY.includes(expected)) assert.equal(query.split(" ")[0], "$" + expected);
+  }
+});
+
+test("host adapters export only game workflows and preserve local links", async () => {
+  const { stage, hosts } = await import(pathToFileURL(path.join(out, "scripts/host-skills.mjs")).href);
+  const parent = mkTmpDir("host-skills-");
+  const excluded = new Set(["f1-agent-coordination", "f1-automations", "f1-goals", "f1-orchestrator", "f1-pr-review", "f1-pr-steward"]);
+  const game = fs.readdirSync(path.join(out, "skills")).filter(x => !excluded.has(x)).sort();
+  assert.equal(game.length, 26);
+  assert.deepEqual(hosts, ["claude", "copilot", "gemini", "opencode"]);
+  assert.throws(() => stage("unsupported", path.join(parent, "bad")));
+  for (const host of hosts) {
+    const target = path.join(parent, host);
+    const result = stage(host, target);
+    assert.throws(() => stage(host, target), { code: "EEXIST" });
+    assert.deepEqual(fs.readdirSync(result.directory).sort(), game);
+    const meta = host === "claude" ? ".claude-plugin/plugin.json" : "plugin.json";
+    const root = fs.readdirSync(target).sort();
+    if (host === "claude" || host === "copilot") {
+      assert.deepEqual(root, [meta.split("/")[0], "skills"]);
+      assert.equal(JSON.parse(rd(target, meta)).version, JSON.parse(rd(out, "plugin.json")).version);
+    } else assert.deepEqual(root, ["skills"]);
+    for (const name of game) assert.ok(fs.statSync(path.join(result.directory, name, "SKILL.md")).isFile());
+    for (const rel of fs.readdirSync(result.directory, { recursive: true }).filter(n => n.endsWith(".md"))) {
+      const file = path.join(result.directory, rel);
+      for (const [, link] of rd(file).matchAll(/\]\(([^)\s]+)\)/g)) {
+        if (/^[a-z]+:|^#/i.test(link)) continue;
+        const dest = path.resolve(path.dirname(file), link.split("#")[0]);
+        const resolved = fs.realpathSync(dest);
+        const parts = path.relative(fs.realpathSync(result.directory), resolved).split(path.sep);
+        assert.notEqual(parts[0], "..", rel + " -> " + link);
+      }
+    }
+  }
+});
+
+test("focused exports cover every portable skill and keep links inside the group", async () => {
+  const { stage, hosts, groups, portable } = await import(pathToFileURL(path.join(out, "scripts/host-skills.mjs")).href);
+  const parent = mkTmpDir("focus-");
+  assert.throws(() => stage("codex", path.join(parent, "invalid"), "__proto__"));
+  const shared = ["f1-dev-tools", "f1-run-game", "f1-agent-view"];
+  for (const host of ["codex", ...hosts]) {
+    const seen = new Set();
+    for (const group of Object.keys(groups)) {
+      const target = path.join(parent, host + "-" + group);
+      const { directory, skills } = stage(host, target, group);
+      const names = fs.readdirSync(directory);
+      assert.equal(names.length, skills);
+      assert.ok(skills < portable.length);
+      if (group === "drive") {
+        assert.equal(skills, 3);
+        const base = path.join(directory, "f1-dev-tools");
+        assert.deepEqual(fs.readdirSync(path.join(base, "references")).sort(), ["environment.md", "host.md"]);
+        const guide = rd(base, "SKILL.md");
+        const original = rd(out, "skills/f1-dev-tools/SKILL.md");
+        assert.equal(guide.split("\n---\n")[0], original.split("\n---\n")[0]);
+        assert.ok(Buffer.byteLength(guide) < Buffer.byteLength(original));
+        assert.deepEqual(names.sort(), shared.slice().sort());
+        assert.throws(() => stage(host, target, group), { code: "EEXIST" });
+        assert.equal(rd(base, "SKILL.md"), guide);
+      }
+      assert.deepEqual(shared.filter(name => !names.includes(name)), []);
+      for (const name of names) seen.add(name);
+      if (host === "codex") assert.equal(JSON.parse(rd(target, ".codex-plugin/plugin.json")).name, "f1-" + group);
+      for (const rel of fs.readdirSync(directory, { recursive: true }).filter(n => n.endsWith(".md"))) {
+        const file = path.join(directory, rel);
+        for (const [, link] of rd(file).matchAll(/\]\(([^)\s]+)\)/g)) {
+          if (/^[a-z]+:|^#/i.test(link)) continue;
+          const dest = fs.realpathSync(path.resolve(path.dirname(file), link.split("#")[0]));
+          assert.notEqual(path.relative(fs.realpathSync(directory), dest).split(path.sep)[0], "..");
+        }
+      }
+    }
+    assert.deepEqual([...seen].sort(), [...portable].sort());
+  }
+});
+
+test("built helper scores every comparison case including reordered metadata", async () => {
+  const { evaluate } = await import(pathToFileURL(path.join(out, "tests", "behavior.mjs")).href);
+  const report = evaluate(path.join(out, "skills"), mkTmpDir("comparison-score-"));
+  assert.equal(report.total, 6);
+  assert.deepEqual(report.results.filter(row => !row.passed), []);
+  assert.equal(report.score, report.total);
+});
+
+test("release gate rejects partial coverage, manual exposure, hidden descriptions and stale scores", async () => {
+  const { assess } = await import(pathToFileURL(path.join(out, "tests", "release.mjs")).href);
+  const automatic = fs.readdirSync(path.join(out, "skills")).filter(n => !MANUAL_ONLY.includes(n));
+  const results = Object.entries({ movement: 0, reordered: 0, track: 2, renderer: 2, stalled: 1, invalid: 1 })
+    .map(([name, exit]) => ({ name, exit, expected: exit, passed: true }));
+  const rows = ["codex", "claude", "copilot", "gemini", "opencode"].map((host, index) => ({
+    host, passed: true, discovered: index ? 26 : 32, missing: [], extra: [], duplicates: [],
+    prompt: index ? null : { visible: [...automatic], described: [...automatic] },
+    behavior: { results: structuredClone(results), score: 6, total: 6 },
+  }));
+  assert.deepEqual(assess(rows).failures, []);
+  for (const corrupt of [
+    data => data.pop(),
+    data => { data[4].host = data[3].host; },
+    data => data[0].prompt.visible.push("f1-orchestrator"),
+    data => data[0].prompt.described.pop(),
+    data => data[1].duplicates.push("f1-code-nav"),
+    data => { data[2].behavior.results[0].exit = 1; },
+    data => { data[3].behavior.results[2].name = "movement"; },
+    data => { data[4].behavior.results[0].passed = false; },
+  ]) {
+    const altered = structuredClone(rows);
+    corrupt(altered);
+    assert.equal(assess(altered).passed, false);
+  }
+  const copy = path.join(mkTmpDir("budget-"), "package");
+  fs.cpSync(out, copy, { recursive: true });
+  const ref = path.join(copy, "skills", "f1-dev-tools", "references", "extra.md");
+  fs.writeFileSync(ref, "x".repeat(assess(rows, copy).referenceLimit + 1));
+  assert.deepEqual(assess(rows, copy).failures, ["reference budget"]);
+  fs.unlinkSync(ref);
+  fs.appendFileSync(path.join(copy, "skills", "f1-code-nav", "SKILL.md"), "x".repeat(assess(rows, copy).limit + 1));
+  assert.deepEqual(assess(rows, copy).failures, ["skill budget"]);
+});
+
+test("bus review preserves notices, reports, uncertain headers and exact thread routing across pages", async () => {
+  const { checkBus } = await import(pathToFileURL(path.join(out, "scripts", "bus-check.mjs")).href);
+  const url = "https://github.com/brycejmurrin/f1-game/issues/8679";
+  const issue = { html_url: url, state: "open", comments: 106, updated_at: "2026-12-14T20:22:32Z" };
+  const message = (to, kind, body) => ["```bus", "FROM: claude (orchestrator)", "TO:   " + to,
+    "KIND: " + kind, "RE: survey", "```", body].join("\r\n");
+  const rows = Array.from({ length: issue.comments }, (_, i) => ({
+    id: 1001 + i, html_url: url + "#issuecomment-" + (1001 + i), body: message("claude", "ACK", "ok"),
+  }));
+  rows[99].body = message("all", "NOTICE", "private text\n".repeat(600));
+  rows[100].body = message("codex", "REPORT", "ACK-ID: 1100\nmessage");
+  rows[101].body = message("codex:one", "ASK", "quoted\nACK-ID: 1100");
+  rows[102].body = message("codex:two", "HANDOFF", "other thread");
+  rows[103].body = "unknown message";
+  rows[104].body = message("all", "NOTICE", message("grok", "ACK", "nested"));
+  const read = route => {
+    const n = Number(new URL(route, "https://api.github.com").searchParams.get("page"));
+    return n ? rows.slice((n - 1) * 100, n * 100) : issue;
+  };
+  const options = { after: 1099, thread: "codex:one", read };
+  const result = checkBus(options);
+  assert.deepEqual(result.review.map(x => [x.id, x.kind, x.claimsAckOf]), [
+    [1100, "NOTICE", undefined], [1101, "REPORT", 1100], [1102, "ASK", undefined],
+    [1104, "UNPARSED", undefined], [1105, "UNPARSED", undefined],
+  ]);
+  assert.deepEqual(Object.keys(result.review[0]).sort(), ["id", "kind", "to", "url"]);
+  assert.equal(result.latestObserved, 1106);
+  assert.equal(checkBus({ read, after: 1106 }).newer, 0);
+  assert.equal(checkBus({ read, after: 1102 }).review[0].id, 1103);
+  assert.throws(() => checkBus({ ...options, after: 900 }));
+  assert.throws(() => checkBus({ ...options, thread: "grok:DAD" }));
+  let calls = 0;
+  assert.throws(() => checkBus({ ...options, read(route) {
+    const value = read(route);
+    return value === issue && ++calls > 1 ? { ...issue, updated_at: "changed" } : value;
+  } }));
+  const named = { ...options, thread: "codex:Review Agent" };
+  const namedReview = checkBus(named).review;
+  for (const to of ["grok:Apex PR Sentinel", "codex:Other Agent", "grok:" + "x".repeat(200)]) {
+    rows[102].body = message(to, "ACK", "ACK-ID: 1100");
+    assert.deepEqual(checkBus(named).review, namedReview);
+  }
+  rows[102].body = message(named.thread, "ACK", "ACK-ID: 1100");
+  assert.equal(checkBus(named).review[2].claimsAckOf, 1100);
+  for (const suffix of ["Apex  PR", "Apex\tPR", "x".repeat(201), Array(12).fill("x").join(" ")]) {
+    rows[102].body = message("grok:" + suffix, "ACK", "ok");
+    assert.equal(checkBus(named).review[2].kind, "UNPARSED");
+    assert.throws(() => checkBus({ ...named, thread: "codex:" + suffix }));
+  }
+  rows[100].id = rows[99].id;
+  assert.throws(() => checkBus(options));
+  rows.pop();
+  assert.throws(() => checkBus(options));
+});
+
+test("bus receipts accept grouped IDs without silently settling ambiguous claims", async () => {
+  const { checkBus } = await import(pathToFileURL(path.join(out, "scripts", "bus-check.mjs")).href);
+  const url = "https://github.com/brycejmurrin/f1-game/issues/8679";
+  function readClaim(header, body = "Reviewed") {
+    const lines = ["```bus", "FROM: claude (orchestrator)", "TO: all", "KIND: ACK", "RE: reports",
+      ...header, "```", body];
+    const comment = { id: 500, html_url: url + "#issuecomment-500", body: lines.join("\r\n") };
+    const issue = { html_url: url, comments: 1, state: "open", updated_at: "today" };
+    return checkBus({ after: 0, read: route => route.endsWith("8679") ? issue : [comment] }).review[0];
+  }
+  assert.deepEqual(readClaim(["ACK-ID: 123, 234, 345"]).claimsAckIds, [123, 234, 345]);
+  assert.deepEqual(readClaim([], "ACK-ID: 123,234").claimsAckIds, [123, 234]);
+  assert.equal(readClaim(["ACK-ID: 234"]).claimsAckOf, 234);
+  assert.equal(readClaim([], "Quoted\nACK-ID: 234").claimsAckOf, undefined);
+  for (const value of ["0", "500", "501", "123,123", "1e2", "123,", "123, 0x10", "9007199254740992"])
+    assert.equal(readClaim(["ACK-ID: " + value]).kind, "UNPARSED");
+  assert.equal(readClaim(["ACK-ID: 123"], "ACK-ID: 234").kind, "UNPARSED");
 });

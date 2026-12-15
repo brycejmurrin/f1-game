@@ -1121,7 +1121,11 @@ function create(G, deps) {
           } catch (e) { if (gen === st.generation) say(downloadError(e)); }
           finally { downloading = false; }
         }),
-        button("MENU BACKGROUND", () => chooseBackground(p.background || p.thumb, p.aspect)),
+        button("MENU BACKGROUND", async () => {
+          let img = p.background;
+          if (!img) { try { img = await library("background", p.id); } catch (_) { /* session-only or storage unavailable */ } }
+          chooseBackground(img || p.thumb, p.aspect);
+        }),
         button("DELETE", async () => {
           const gen = st.generation, i = session.findIndex((x) => x.id === p.id);
           if (i >= 0) session.splice(i, 1);
@@ -1162,7 +1166,7 @@ function create(G, deps) {
     const seen = new Set();
     return photos.concat(session).sort(newestPhotoFirst)
       .filter((p) => { if (seen.has(p.id)) return false; seen.add(p.id); return /^data:image\/(jpeg|png);base64,/.test(p.thumb || "") && p.thumb.length < 240000; })
-      .slice(0, PhotoLibrary.LIMIT).map((p) => Object.freeze({ id: String(p.id), title: PhotoStudio.text(p.title || "Photo"), thumb: p.thumb, ...(p.background && { background: p.background }), ...(p.aspect && { aspect: p.aspect }), at: +p.at || 0 }));
+      .slice(0, PhotoLibrary.LIMIT).map((p) => Object.freeze({ id: String(p.id), title: PhotoStudio.text(p.title || "Photo"), thumb: p.thumb, ...(p.aspect && { aspect: p.aspect }), at: +p.at || 0 }));
   }
   const contactSheet = (times, seek, cancelled) => PhotoLibrary.contactSheet(times, seek, cancelled, frame);
   function activeLens() {

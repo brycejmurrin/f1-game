@@ -270,6 +270,28 @@ test("D-pad on UI SIZE (40–200, step 0.25) moves a visible amount per press, o
   assert.equal(fine.value, "6", "a coarse slider never moves less than its own step");
 });
 
+test("custom team car number accepts every adjacent D-pad choice", () => {
+  const { Input, sb, fire, navOpen } = boot();
+  const { press, release } = fakePad(sb, fire);
+  navOpen.on = true;
+  const tag = read("index.html").match(/<input\b[^>]*\bid="cz-num"[^>]*>/)[0];
+  const attrs = Object.fromEntries(Array.from(tag.matchAll(/([\w-]+)="([^"]*)"/g), m => [m[1], m[2]]));
+  const events = [];
+  const field = { tagName: "INPUT", ...attrs, dataset: { padStep: attrs["data-pad-step"] },
+    value: "99", dispatchEvent: e => events.push(e.type) };
+  sb.document.activeElement = field;
+  const tap = b => { press(b); Input.poll(); release(b); Input.poll(); };
+  for (let n = 98; n >= 0; n--) {
+    tap(14);
+    assert.equal(field.value, String(n));
+    assert.deepEqual(events.splice(0), ["input", "change"]);
+  }
+  tap(14);
+  assert.deepEqual(events, []);
+  tap(15);
+  assert.equal(field.value, "1");
+});
+
 test("wetness D-pad steps are coarse on the slider and precise on its exact field", () => {
   const { Input, sb, fire, navOpen } = boot();
   const { press, release } = fakePad(sb, fire);

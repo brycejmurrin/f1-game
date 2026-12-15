@@ -1079,6 +1079,14 @@ body.in-race:not(.hud-hidden) > #btn-cam {
   background-color: var(--surf-1); color: var(--text); font: inherit; font-weight: 700;
 }
 :is(#hud-arrange-bar, #dock-edit-bar) select { font-size: 16px; }
+/* Typed sizes: 16px text keeps iOS from zooming on focus. */
+#dock-edit-bar input[type="number"] {
+  box-sizing: border-box; width: 5.2em; height: 44px; min-height: 44px; padding-inline: .4em;
+  border: 1px solid var(--card-line); border-radius: var(--r-sm); background-color: var(--surf-1);
+  color: var(--text); font: inherit; font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: end;
+}
+#dock-edit-bar select[data-unit] { padding-inline: .4em; }
+#dock-edit-bar span[data-unit]:not([hidden]) { align-self: center; padding-inline-end: .2em; }
 :is(#hud-arrange-header, #dock-edit-header) > select:first-child {
   border-inline-start: 3px solid var(--text); background-color: var(--surf-3);
   width: min(154px, 42vw);

@@ -260,35 +260,46 @@ test("the reset/tap-floor callers parse, and menu-mock still exports its page fu
   assert.equal(typeof mm.probeMenu, "function");
 });
 
-test("Photo Studio waits for a fresh frame and restores rendering even when presentation fails", async () => {
-  const studio = SCREENS.find(({ id }) => id === "photostudio");
-  for (const initial of [true, false]) for (const fail of [true, false]) {
-    let paused = initial, open = false, frames = 0;
-    const scene = { dataset: {} };
-    const globals = {
-      window: { __apex: {
-        headless(value = paused) { paused = value; return paused; },
-        awaitPresent() {
+for (const screen of ["photostudio", "photostudiocircuit"]) {
+  test(`${screen} waits for a fresh frame and restores rendering on success and failure`, async () => {
+    const studio = SCREENS.find(({ id }) => id === screen);
+    for (const initial of [true, false]) for (const fail of screen === "photostudio" ? ["present", null] : ["switch", "present", null]) {
+      let paused = initial, open = false, frames = 0, source = "home";
+      const scene = { dataset: {} };
+      const globals = {
+        window: { __apex: {
+          headless(value = paused) { paused = value; return paused; },
+          awaitPresent() {
+            assert.equal(paused, false);
+            assert.equal(scene.dataset.homeReady, "1");
+            frames++;
+            if (fail === "present") throw new Error("frame unavailable");
+          },
+        } },
+        document: { getElementById: id => id === "overlay" ? scene : { click() { assert.equal(paused, false); open = true; } } },
+        PhotoStudio: { state: () => ({ open, source }) },
+      };
+      const page = {
+        evaluate(fn, arg) { return vm.runInNewContext("(" + fn + ")(arg)", { ...globals, arg }, { filename: path.join(ROOT, "tools/ui/menu-screens.mjs") }); },
+        selectOption(selector, value) {
+          assert.equal(open, true);
           assert.equal(paused, false);
-          assert.equal(scene.dataset.homeReady, "1");
-          frames++;
-          if (fail) throw new Error("frame unavailable");
+          assert.equal(value, "circuit");
+          if (fail === "switch") throw new Error("switch failed");
+          source = "home-track";
         },
-      } },
-      document: { getElementById: id => id === "overlay" ? scene : { click() { open = true; } } },
-      PhotoStudio: { state: () => ({ open, source: "home" }) },
-    };
-    const page = {
-      evaluate(fn, arg) { return vm.runInNewContext("(" + fn + ")(arg)", { ...globals, arg }, { filename: path.join(ROOT, "tools/ui/menu-screens.mjs") }); },
-      waitForFunction(fn) {
-        assert.equal(this.evaluate(fn), false);
-        scene.dataset.homeReady = "1";
-        assert.equal(this.evaluate(fn), true);
-      },
-    };
-    if (fail) await assert.rejects(studio.open(page), { message: "frame unavailable" });
-    else await studio.open(page);
-    assert.equal(frames, 1);
-    assert.equal(paused, initial);
-  }
-});
+        waitForFunction(fn, arg) {
+          assert.equal(this.evaluate(fn, arg), false);
+          scene.dataset.homeReady = "1";
+          assert.equal(this.evaluate(fn, arg), true);
+        },
+      };
+      if (fail === "switch") await assert.rejects(studio.open(page), { message: "switch failed" });
+      else if (fail) await assert.rejects(studio.open(page), { message: "frame unavailable" });
+      else await studio.open(page);
+      assert.equal(frames, fail === "switch" ? 0 : 1);
+      assert.equal(source, screen === "photostudiocircuit" && fail !== "switch" ? "home-track" : "home");
+      assert.equal(paused, initial);
+    }
+  });
+}

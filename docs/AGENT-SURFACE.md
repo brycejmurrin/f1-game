@@ -914,11 +914,13 @@ Use `apex_capture_set` to plan and run an ordered set of title, settings, garage
 
 The plan and report contain `recipe.args` for replay and a versioned digest of the ordered recipe. The race `seed` defaults to 1 and is checked against observed scene state. Capture comparison uses the observed seed when available.
 
-Use `apex_job_status` with `detail:"diagnosis"` to see the observed phase, failure, cleanup and available render settings for one job. While teardown is pending, `diagnosis.cleanup.complete` is false. Once the host verifies cleanup, it becomes true and `remainingProcesses` is zero. Without either host signal, diagnosis uses the original producer values or null when unknown. The original `out` remains unchanged.
+Use `apex_job_status` with `detail:"diagnosis"` to see the observed phase, failure, cleanup and available render settings for one job. While teardown is pending, `diagnosis.cleanup.complete` is false. A pending teardown retains a positive producer count but reports a stale zero as null. Once the host verifies cleanup for a managed capture, completion becomes true and `remainingProcesses` is zero. Without either host signal, diagnosis uses the original producer values or null when unknown. The original `out` remains unchanged.
 
 `apex_evidence {operation:"pack",sources}` gathers existing evidence roles into an ordered manifest with version-pinned original reads. Use `outputLevel:"full"` for the optional inline JPEG contact sheet.
 
 For a verified capture-set cell, use its PNG resource link or pass `evidence:{role:"capture",cellId}` to `apex_job_status`. Keep the returned version when paging, packing or comparing the PNG. `apex_evidence {operation:"compare",before,after}` takes two pinned PNG references. It reports pixel differences and capture-setting compatibility and can attach a heatmap at `outputLevel:"full"`.
+
+For a `hud_mock` job, pass `{jobId,role:"shot",cellId,version}` from each ready pack entry as `before` or `after`. Keep the exact case of the cell ID. HUD screenshots without recorded capture conditions report unknown compatibility even when their pixels match.
 
 Use `apex_job_status {jobId,detail:"evidence_index"}` to list the recorded cells of a terminal capture set without reading PNGs. A selected cell's `read` arguments retrieve its original bytes through the existing versioned evidence check.
 

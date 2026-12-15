@@ -28,6 +28,9 @@ const DockLayout = (function () {
     };
   }
   function emptyScheme() { return { L: { x: 0, y: 0 }, R: { x: 0, y: 0 } }; }
+  // The lazy editor bundles: false when the loader is absent (a VM test, an old shell).
+  const lazy = files => typeof ScriptLoader === "undefined" ? Promise.resolve(false)
+    : ScriptLoader.create().load(files, [], { strict: true });
 
   // Auto follows the shipped corner style and is stored as null.
   const SHAPE_KEY = "hudBtnShape";
@@ -464,8 +467,7 @@ const DockLayout = (function () {
 
     function readyTouch() {
       if (typeof DockToolbar !== "undefined") return Promise.resolve(true);
-      if (typeof ScriptLoader === "undefined") return Promise.resolve(false);
-      return toolbarLoad ||= ScriptLoader.create().load(["js/ui/dock-toolbar.js"], [], { strict: true })
+      return toolbarLoad ||= lazy(["js/ui/arrange-number.js", "js/ui/dock-toolbar.js"])
         .catch(() => false).then(ok => {
           toolbarLoad = null;
           return ok && typeof DockToolbar !== "undefined";
@@ -750,8 +752,7 @@ const DockLayout = (function () {
     const dialogs = [$("pmsettings"), $("pausemenu")].filter(Boolean);
     const currentDialog = () => dialogs.find(el => !el.hidden);
     const ready = () => typeof HudArrange !== "undefined" ? Promise.resolve(true)
-      : typeof ScriptLoader === "undefined" ? Promise.resolve(false)
-      : ScriptLoader.create().load(typeof RetiredCard === "undefined" ? ["js/ui/hud-arrange.js", "js/race/retired-card.js"] : ["js/ui/hud-arrange.js"], [], { strict: true });
+      : lazy(["js/ui/hud-arrange.js", "js/ui/arrange-number.js", ...(typeof RetiredCard === "undefined" ? ["js/race/retired-card.js"] : [])]);
     async function switchMode(mode, readEntry, active) {
       const from = session?.mode;
       const loaded = await (mode === "hud" ? loadHud() : touch.ready());

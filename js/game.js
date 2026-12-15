@@ -5409,7 +5409,6 @@ function updateCarBrakePlan(c, dt, ranked, S) {
     // AI: multi-sample brake target (compound corners) + soft pedal + craft
     // late-brake when a pass is on — see js/physics/ai-drive.js.
     const look = clamp(c.speed * 1.7, 30, 160);
-    AiDrive.beginLook();
     let kMax = 0;
     // The ?lab=aiLod far car reuses last step's corner plan on alternate steps (AiDrive.lodLab); traffic below still runs.
     if (aiLod && aiLod.skip(c, player, pits.inLane(c), blockerGap, unstuckActive)) { braking = aiLod.braking(c); brakeLvl = aiLod.level(c); kMax = aiLod.kMax(c); } else {
@@ -5426,6 +5425,7 @@ function updateCarBrakePlan(c, dt, ranked, S) {
     // node travelled, and the target moves as smoothly as the LUT.
     const dsN = track.total / track.n;
     const directLook = look / dsN + 2 <= AI_LOOK_CAP;   // conservative capacity bound; unusual dense tracks retain the pooled path
+    if (!directLook) AiDrive.beginLook();
     // FROM THE CAR, not 12 m ahead of it. The old floor meant the nearest
     // sample sat 12 m away, and brakeTarget's entry speed for a sample is
     // sqrt(vC² + 2·brake·0.85·d) — so the AI only ever had to be at

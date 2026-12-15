@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import { Matrix4, PerspectiveCamera } from '../../vendor/three-0.187.0/three.core.min.js';
+import { absSrc } from '../helpers/abs-src.mjs';
 import { seedTlxUtil } from "../helpers/tlx-util-vm.mjs";
 
 seedTlxUtil();   // TLX files release through TLXUtil at call time (#7334)
@@ -53,14 +54,17 @@ function ctx(values, code) {
   return c;
 }
 
+function cameraSetup() {
+  const cameraStart = tlx.indexOf('          if (frame && frame.proj && frame.invProj && frame.viewProj) {', tlx.indexOf('        begin(frame) {'));
+  const cameraEnd = tlx.indexOf('          if (frame && frame.eye)', cameraStart);
+  assert.ok(cameraStart >= 0 && cameraEnd > cameraStart);
+  return tlx.slice(cameraStart, cameraEnd);
+}
 test('tier 4 keeps the main camera view and inverse projection current across lens changes', () => {
   const game = read('js/game.js');
   const assemblyStart = game.indexOf('  M4.lookAtTo(_mView, camEye, camTgt, _camUp);');
   const assemblyEnd = game.indexOf('  // Sun direction in VIEW space', assemblyStart);
   assert.ok(assemblyStart >= 0 && assemblyEnd > assemblyStart);
-  const cameraStart = tlx.indexOf('          if (frame && frame.proj && frame.invProj && frame.viewProj) {', tlx.indexOf('        begin(frame) {'));
-  const cameraEnd = tlx.indexOf('          camera.projectionMatrixInverse.copy', cameraStart);
-  assert.ok(cameraStart >= 0 && cameraEnd > cameraStart);
   const c = ctx({}, read('js/core/mat4.js') + ';globalThis.math = M4;');
   const M4 = c.math;
   const close = (actual, expected, label) => {
@@ -71,7 +75,7 @@ test('tier 4 keeps the main camera view and inverse projection current across le
     const proj = new Float32Array(16), inverse = new Float32Array(16), view = new Float32Array(16), vp = new Float32Array(16);
     const camera = new PerspectiveCamera();
     let tier = 0;
-    const s = ctx({ M4, _mProj: proj, _mInvProj: inverse, _mView: view, _mVP: vp, _mInvVP: new Float32Array(16),
+    const s = ctx({ M4, post: null, _mProj: proj, _mInvProj: inverse, _mView: view, _mVP: vp, _mInvVP: new Float32Array(16),
       camEye: [3, 2, 7], camTgt: [1, 1, -4], _camUp: [0, 1, 0],
       PerfGov: { autoTier: () => tier }, _roadReflectionTransition: { value: 0 },
       frame: { proj, invProj: inverse, viewProj: vp }, camera, _wgpu: webgpu, renderer: { coordinateSystem: 2001 },
@@ -83,11 +87,45 @@ test('tier 4 keeps the main camera view and inverse projection current across le
     ]) {
       M4.perspectiveTo(proj, fov * Math.PI / 180, aspect, near, 900);
       vm.runInContext(game.slice(assemblyStart, assemblyEnd), s);
-      vm.runInContext(tlx.slice(cameraStart, cameraEnd), s);
+      vm.runInContext(cameraSetup(), s, { filename: absSrc('js/render/three/tlx.js') });
       const expectedInverse = new Matrix4().fromArray(proj).invert();
       close(inverse, expectedInverse.elements, `${label} inverse`);
       close(camera.matrixWorldInverse.elements, view, `${label} view (WebGPU=${webgpu})`);
       tier = 4;
+    }
+  }
+});
+test('TLX inverts only the final projection and keeps velocity free of jitter', () => {
+  const { TLXAA } = ctx({ window: {} }, read('js/render/three/tsl-aa.js')).window;
+  for (const webgpu of [false, true]) {
+    const camera = new PerspectiveCamera(65, 2, .3, 900);
+    const proj = camera.projectionMatrix.toArray();
+    let inversions = 0, jitter = null;
+    camera.projectionMatrixInverse.invert = function () {
+      inversions++;
+      return Matrix4.prototype.invert.call(this);
+    };
+    const velocity = new Matrix4();
+    const s = ctx({
+      camera, _wgpu: webgpu, renderer: { coordinateSystem: 2001 }, _projGpu: new Float32Array(16),
+      frame: { proj, invProj: camera.projectionMatrixInverse.toArray(), viewProj: proj, view: new Matrix4().elements },
+      TLXAA, W: 1280, H: 640, _xrActive: false, _velProj: velocity,
+      post: { velocityOn: () => true, taaJitter: () => jitter },
+    }, fn(tlx, 'remapClipDepth'));
+    const setup = cameraSetup();
+    vm.runInContext(setup, s, { filename: absSrc('js/render/three/tlx.js') });
+    const clean = camera.projectionMatrix.clone();
+    assert.equal(inversions, 1);
+    for (const shift of [[.001, -.002], null]) {
+      jitter = shift;
+      inversions = 0;
+      vm.runInContext(setup, s, { filename: absSrc('js/render/three/tlx.js') });
+      const expected = clean.clone();
+      if (shift) TLXAA.applyJitter(expected.elements, ...shift);
+      assert.deepEqual(velocity.elements, clean.elements);
+      assert.deepEqual(camera.projectionMatrix.elements, expected.elements);
+      assert.deepEqual(camera.projectionMatrixInverse.elements, expected.invert().elements);
+      assert.equal(inversions, 1);
     }
   }
 });
