@@ -249,6 +249,11 @@ test("junit is the evidence: a file passes with a passed case and no failure; sk
   assert.deepEqual([...passedSpecFiles("")], []);
 });
 
+test("a closing tag in Playwright output cannot turn a skipped spec into passing evidence", () => {
+  const xml = `<testcase classname="${UI}"><system-out><![CDATA[</testcase>]]></system-out><skipped/></testcase>`;
+  assert.deepEqual([...passedSpecFiles(xml)], []);
+});
+
 test("refuse: a run with no run_attempt is not read as attempt 1", () => {
   assert.equal(decide(world({ run: { run_attempt: undefined } })).accept, false);
 });

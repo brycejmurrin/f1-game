@@ -72,7 +72,7 @@ const LiveRegion = (function () {
     if (superseding && queue.some((q) => q.kind === item.kind && q.seq > item.seq)) return;
     for (let i = queue.length - 1; i >= 0; i--) {
       const q = queue[i];
-      if (q.text === item.text || ((item.kind === "flag" || item.kind === "hud") && q.kind === item.kind)) queue.splice(i, 1);
+      if (q.text === item.text || (superseding && q.kind === item.kind)) queue.splice(i, 1);
     }
     queue.push(item);
     queue.sort((a, b) => b.p - a.p || a.seq - b.seq);
@@ -86,6 +86,8 @@ const LiveRegion = (function () {
     r.textContent = "";
     phase = "beat";
     timer = setTimeout(() => {
+      // A suspended tab can outlive the line's shelf life during the beat.
+      if (now() > item.expiresAt) return pump();
       // The node captured at say() is wrong once a dialog opens or closes in
       // this beat: showModal() makes #announce-live inert, and a closed dialog
       // takes its twin with it. Speak on the region the reader is watching,
@@ -93,7 +95,6 @@ const LiveRegion = (function () {
       const live = region();
       if (live !== r) { r.textContent = ""; write(item); return; }
       r.textContent = item.text;
-      item.at = now();
       phase = "hold";
       timer = setTimeout(pump, HOLD_MS);
     }, BEAT_MS);
@@ -103,8 +104,7 @@ const LiveRegion = (function () {
     const t = now();
     while (queue.length) {
       const next = queue.shift();
-      const stale = STALE_MS[next.kind];
-      if (stale && t - next.queuedAt > stale) continue;
+      if (t > next.expiresAt) continue;
       write(next);
       return;
     }
@@ -116,7 +116,7 @@ const LiveRegion = (function () {
   function say(text, kind) {
     if (text == null || text === "") return false;
     const k = kindOf(kind);
-    const item = { text: String(text), kind: k, p: PRIO[k], seq: seq++, queuedAt: now(), at: 0 };
+    const item = { text: String(text), kind: k, p: PRIO[k], seq: seq++, expiresAt: now() + (STALE_MS[k] || Infinity) };
     if (phase === "idle") { write(item); return true; }
     if (current && item.p > current.p) {
       clearTimeout(timer);

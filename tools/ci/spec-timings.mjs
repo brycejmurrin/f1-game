@@ -37,7 +37,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { argReader, exitIfHelp } from "../lib/cli-args.mjs";
-import { attr, isSpecFile, normaliseSpec, testcases } from "../lib/junit.mjs";
+import { withoutCdata, attr, isSpecFile, normaliseSpec, testcases } from "../lib/junit.mjs";
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export const TIMINGS_FILE = "tests/data/spec-timings.json";
@@ -114,7 +114,7 @@ export function parseJunit(xml) {
   // <testsuite> blocks (playwright.config.js retryStrategy), not as duplicate
   // <testcase> rows in one suite — per-suite dedupe would bill every attempt.
   const last = new Map();
-  for (const suite of String(xml).matchAll(/<testsuite\b([^>]*)>([\s\S]*?)<\/testsuite>/g)) {
+  for (const suite of withoutCdata(xml).matchAll(/<testsuite\b([^>]*)>([\s\S]*?)<\/testsuite>/g)) {
     const suiteAttrs = suite[1] || "", body = suite[2] || "";
     const ts = isoSecond(attr(suiteAttrs, "timestamp"));
     if (!ts) continue;
