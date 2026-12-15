@@ -986,7 +986,7 @@ python3 tools/env/apex-lightsail-preflight.py --gateway-sha "$GATEWAY_SHA" --cap
 
 The probe uses `APEX_SSH_USER`, `APEX_GATEWAY_HOST`, `APEX_CAPTURE_HOST`, `APEX_GATEWAY_ED25519_SHA256`, and `APEX_CAPTURE_ED25519_SHA256`. Use fingerprints verified independently in the instance consoles. The client authenticates with the Vault-backed `APEX_SSH_PRIVATE_KEY` binding or an authorized SSH agent. The JSON receipt reports each worker's checkout, default lock-file presence, and browser process count. Require a live Apex occupancy check before starting browser work.
 
-Verify the App attachment by dry-running `apex_shot_survey` with `track: "portimao"`, `preset: "custom"`, `fracs: [0.2, 0.315]`, `cam: "park"`, `backend: "webgl2"`, `gl: "swiftshader"`, `profile: "preview"` and `dryRun: true`. Confirm both fractions and the renderer settings in the returned plan.
+Verify the App attachment by dry-running `apex_capture` with `mode: "track_survey"`, `track: "portimao"`, `options: {preset: "custom"}`, `fracs: [0.2, 0.315]`, `cam: "park"`, `backend: "webgl2"`, `gl: "swiftshader"`, `profile: "preview"` and `dryRun: true`. Confirm both fractions and the renderer settings in the returned plan.
 
 Pins the wrap always applies (you cannot override them):
 
