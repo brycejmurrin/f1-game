@@ -160,6 +160,24 @@ test("pane Home and End skip inert controls and the contents of closed folds", (
   assert.equal(dom.document.activeElement.id, "last");
 });
 
+test("pane End skips an inert last row and lands on the last live control (#11842 M3)", () => {
+  const dom = makeDom({ readyState: "loading" });
+  const layer = dom.byId("pmsettings"), pane = dom.makeElement("div");
+  pane.className = "pane"; pane.scrollHeight = 400; pane._client = 100;
+  layer.appendChild(pane);
+  const first = dom.makeElement("button", "first"), last = dom.makeElement("button", "last");
+  const row = dom.makeElement("div"), blocked = dom.makeElement("button", "blocked");
+  row.setAttribute("inert", ""); row.appendChild(blocked);
+  pane.append(first, last, row);
+  blocked.checkVisibility = () => true;   // inert passes checkVisibility; only the filter can drop it
+  blocked.focus = () => {};
+  const nav = loadMenuNav({ document: dom.document, layer });
+  let prevented = false;
+  first.focus(); nav.onKeyDown({ key: "End", preventDefault() { prevented = true; } });
+  assert.equal(dom.document.activeElement.id, "last");
+  assert.equal(prevented, true);
+});
+
 for (const horizontal of [true, false]) for (const zoom of [0.4, 1, 2]) {
   test(`page keys carry focus through a ${horizontal ? "horizontal strip" : "vertical pane"} at ${zoom} scale`, () => {
     const dom = makeDom({ readyState: "loading" });

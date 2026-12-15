@@ -123,14 +123,14 @@ const SettingsSearch = (function () {
     ]);
   }
   function optionsOf(row) {
-    // Labels only (no select/change/lazy load); cached per row.
+    // Labels only (no select/change/lazy load); a resolved select is cached, a miss is not.
     const extra = typeof row.options === "function" ? String(row.options() || "") : String(row.options || "");
     const hit = optionText.get(row.target);
-    if (hit && (!hit.el || (hit.el.isConnected !== false && optionSig(hit.el) === hit.sig))) return hit.labels + " " + extra;
+    if (hit && hit.el.isConnected !== false && optionSig(hit.el) === hit.sig) return hit.labels + " " + extra;
     const control = typeof document !== "undefined" && document.querySelector ? document.querySelector("#" + row.target) : null;
     const target = control?.hasAttribute?.("data-setting-cycle") ? control.parentElement.querySelector("select") : control;
     if (!target || target.tagName !== "SELECT") {
-      optionText.set(row.target, { el: null, labels: "" });
+      optionText.delete(row.target);
       return extra;
     }
     const labels = [...target.children].map((o) => o.textContent || "").join(" ");

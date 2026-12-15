@@ -459,6 +459,21 @@ test("phone sliders expose every width step, Auto and the current orientation's 
   assert.equal(width.getAttribute("aria-valuetext"), "25 percent of screen width requested");
 });
 
+test("editor: a key held at a limit leaves the undo history alone (#11842 M1)", () => {
+  const { dom, M } = editing({ titleLayout: { v: 2, wide: { btns: { x: -50 } } } });
+  key(dom, "ArrowDown");
+  const y = M.current().btns.y;
+  assert.ok(y > 0, "one real step is the only history entry");
+  for (let i = 0; i < 60; i++) key(dom, "ArrowLeft", { repeat: i > 0 });
+  // WIDTH on a piece that has none returns before any snapshot, too.
+  key(dom, "]"); for (let i = 0; i < 5; i++) dom.byId("tl-width-dn").click(); key(dom, "[");
+  assert.equal(M.current().btns.x, -50, "clamped at the limit");
+  dom.byId("tl-undo").click();
+  assert.deepEqual([M.current().btns.x, M.current().btns.y], [-50, 0], "one Undo reaches the state before the real step");
+  dom.byId("tl-undo").click();
+  assert.equal(M.current().btns.y, 0, "and the history held nothing else");
+});
+
 test("editor width nudges reach the minimum before Auto from an off-step percentage", () => {
   const { dom, M } = editing({ titleLayout: { v: 2, wide: { btns: { width: 22 } } } });
   dom.byId("tl-width-dn").click();

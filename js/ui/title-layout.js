@@ -648,9 +648,9 @@ const TitleLayout = (function () {
     return ed.els;
   }
 
-  function remember() {
+  function remember(snap = all()) {
     if (ed.history.length === 50) ed.history.shift();
-    ed.history.push(all());
+    ed.history.push(snap);
   }
   function enter(invoker = doc.activeElement) {
     const E = buildEditor();
@@ -714,10 +714,10 @@ const TitleLayout = (function () {
    *  the width the buttons have now; below 20 it goes back to AUTO. */
   function nudge(k, d) {
     if (!ed.on) return;
-    remember();
+    if (k === "width" && ed.sel !== "btns") return;
+    const before = all(), was = JSON.stringify(before); // undo keeps real steps only
     const l = current(), p = l[ed.sel];
     if (k === "width") {
-      if (ed.sel !== "btns") return;
       // On a short landscape screen WIDTH 20 IS the shipped column and 100 four
       // fifths of the box (css/menu-destinations.css PHONE LANDSCAPE HOME), so AUTO
       // steps from 20; elsewhere it starts at the share the buttons have now.
@@ -729,6 +729,7 @@ const TitleLayout = (function () {
       p[k] = num(from + d, k);
     }
     hold(set(l), ed.sel, k);
+    if (JSON.stringify(all()) !== was) remember(before);
     paintEd();
   }
   function resetPiece() {

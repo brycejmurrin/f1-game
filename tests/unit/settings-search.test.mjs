@@ -228,6 +228,15 @@ test("narrowing a query reuses result buttons and does not re-read option labels
   assert.equal(reads, readOnce, "the cached label answers a later option-text query");
 });
 
+test("a lazily mounted select's option labels match after an earlier miss (#11842 M2)", () => {
+  const h = boot();
+  h.ctx.Search.register("lazy-owner", [{ id: "lazy-mode", label: "Lazy mode", page: "graphics", target: "lazy-mode-sel" }]);
+  const ids = (q) => [...h.ctx.Search.find(q)].map((r) => r.id);
+  assert.equal(ids("off").includes("lazy-mode"), false, "no select mounted yet: no option text to match");
+  const sel = h.el("select", "lazy-mode-sel", h.dom.document.querySelector("#pm-panel-graphics"));
+  h.el("option", "", sel).textContent = "Off"; h.el("option", "", sel).textContent = "High";
+  assert.equal(ids("off").includes("lazy-mode"), true, "the select mounted mid-query is read on the next keystroke");
+});
 test("search spans the existing two-column door grid and a full flex row on narrow sheets", () => {
   const css = read("css/player-tools.css"), rule = /\.settings-find\s*\{([^}]+)\}/.exec(css)[1];
   assert.match(read("css/settings-controls.css"), /#pm-settings-index\s*\{\s*display:\s*grid;\s*grid-template-columns:\s*repeat\(2/);
@@ -464,8 +473,8 @@ test("FIND A SETTING shows one chip per destination when catalog rows share a ta
   assert.equal(h.ctx.Search.find("share settings")[0].target, "pm-files-show-share", "an alias only the second row carries still finds the place");
 });
 
-// #7687: a missing select is queried once per search session, not per keystroke.
-test("settings search: a target with no select is queried once until a session restarts or a register lands", () => {
+// #7687 cached a miss per session; #11842 M2 re-queries it per keystroke.
+test("settings search: a missing select is re-queried per keystroke and cached once it resolves (#11842 M2)", () => {
   let queries = 0, mounted = null;
   const document = { querySelector: (sel) => { if (sel === "#late-sel") { queries++; return mounted; } return null; } };
   const ctx = vm.createContext({ document, window: {}, Log: { info() {}, warn() {} }, SaveSchemaRegistry: { settingsSpec: SPEC } });
@@ -474,11 +483,12 @@ test("settings search: a target with no select is queried once until a session r
   const make = (id) => ({ id, label: "Zzz " + id, page: "p", target: "late-sel", aliases: "", navigate() {} });
   S.register("t", [make("late")]);
   S.find("nomatch"); S.find("nomatch two"); S.find("nomatch three");
-  assert.equal(queries, 1, "three keystrokes, one DOM query for the missing target");
+  assert.equal(queries, 3, "a miss is never cached: one DOM lookup per keystroke");
   mounted = { tagName: "SELECT", children: [{ textContent: "Quokka" }], isConnected: true };
-  assert.equal(S.find("quokka").length, 0, "within a session the miss stands");
-  S.find("");   // the box is cleared: a new session
-  assert.equal(S.find("quokka").length, 1, "a select that mounted late is found in the next session");
+  assert.equal(S.find("quokka").length, 1, "a select that mounted mid-query is found on the next keystroke");
+  const after = queries;
+  S.find("quokka q"); S.find("quokka");
+  assert.equal(queries, after, "and its labels are cached once it resolves");
 });
 
 // #8339: the Home scene row is a chip group; "night" must focus Night garage,
