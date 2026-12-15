@@ -1,6 +1,6 @@
 ---
 name: renderer-debug
-description: "Use when TLX/GLX/WGX/WebGPU looks wrong: black/NaN canvas, WGSL validation, shaders, shadows, bloom, HDR, GL errors, device lost, silent WebGL2 fallback, iPhone/Safari/Metal, WebXR/VR/Quest black frame. Not night → lighting-tuner; MAT garble → asset-pack."
+description: "Use when TLX/GLX/WGX/WebGPU looks wrong: black/NaN canvas, see-through cars, WGSL/GL errors, shaders, shadows, bloom, HDR, device lost, WebGL2 fallback, Safari/Metal, WebXR/VR/Quest black frame. Not for: night → lighting-tuner; MAT garble → asset-pack."
 ---
 
 # Debug the renderer — TLX, GLX or WGX
@@ -13,7 +13,8 @@ DEFAULT), **GLX** (`js/render/glx/`, explicit WebGL2 and the universal fallback)
 ## Gotchas
 
 - Container probes pin `apex26.tlxForceGL=1`, so they never run the phone's TLX
-  WebGPU path; a software probe is no GPU verdict (AGENTS.md §Verification).
+  WebGPU path; a software probe is no GPU verdict (`docs/ARCHITECTURE.md`
+  §Boot evidence; the Gate line of `.claude/rules/render-tlx.md`).
   A phone report → [references/phone-reports.md](references/phone-reports.md).
 - A `GLX.*()` / `WGX.*()` `tools/shot/apex-eval.mjs` expression answers for TLX unless you
   pass `--backend webgl2|webgpu` (it prints a WARNING when it sees the trap).
@@ -21,7 +22,7 @@ DEFAULT), **GLX** (`js/render/glx/`, explicit WebGL2 and the universal fallback)
   `pin` before picking a leg.
 - A black `#game` on a software adapter is the `#game-soft` blit gap
   (`awaitSoftPresent()`), not yet a shader miss; a haze over a menu is a DOM
-  overlay (`#fx-visor` / `#fx-droplets`), not a shader.
+  overlay (`#fx-visor` / `#fx-droplets`, checks: backend-triage §Not a shader).
 - Only `node tools/gfx/wgx-validate.mjs --static` is subagent-safe; the Dawn pass,
   `tools/gfx/gfx-probe.mjs` and `tools/shot/apex-eval.mjs` launch Chromium (parent only: AGENTS.md rule 10).
 
@@ -33,7 +34,8 @@ DEFAULT), **GLX** (`js/render/glx/`, explicit WebGL2 and the universal fallback)
    `__apex.diag({download:false}).env.backend` → `"three" | "webgl2" | "webgpu"`. A
    `webgl2 (pick: …)` value is a fallback: read `env.backendFallback`,
    `apex26.gfxWgxFail` / `apex26.gfxTlxFail` and `env.backendState`
-   ([references/backend-triage.md](references/backend-triage.md)). A parent's scripted step 0:
+   ([references/backend-triage.md](references/backend-triage.md)). `env.hdr` is the bound
+   backend's `hdrMode()` (all three implement it). A parent's scripted step 0:
    `node tools/gfx/gfx-probe.mjs --backend webgpu|three` logs the backend and a visible-canvas check.
 3. **Rule out non-shader causes** (DOM overlay, soft-present gap, duplicate IIFE
    declaration: `lsp_definition` before editing a car/body function).
@@ -43,15 +45,15 @@ DEFAULT), **GLX** (`js/render/glx/`, explicit WebGL2 and the universal fallback)
      [references/tlx-transparent-cars.md](references/tlx-transparent-cars.md).
    - `webgl2` → GLX (runs only when `apex26.gfxBackend="webgl2"` or TLX/WGX failed):
      [references/glx.md](references/glx.md), then
-     [references/glx-failures.md](references/glx-failures.md). `hdrMode()` is a
-     read-only GLX readout.
+     [references/glx-failures.md](references/glx-failures.md).
    - `webgpu` → WGX (opt-in `apex26.gfxBackend="webgpu"`; every failure must
      degrade to GLX, never a dead canvas): run `wgx-validate.mjs --static` FIRST,
      then [references/wgx.md](references/wgx.md) and
      [references/wgx-defects.md](references/wgx-defects.md). WebKit:
      `IS_WEBKIT` forces `WGX_LITE`; WGSL rules in `.claude/rules/render-wgx.md`.
 5. **Gate the fix:**
-   - TLX: the Gate line of `.claude/rules/render-tlx.md` (parent only), `gpuErrors` 0.
+   - TLX: loop step 3 (`tooling-fast --changed`) runs the touched `tests/unit/tlx-*.test.mjs`
+     (any session); the Gate line of `.claude/rules/render-tlx.md` is parent only, `gpuErrors` 0.
    - GLX: `tests/unit/glx-output-target.test.mjs`. Anchors: `js/render/glx/glx.js`,
      `glx/post.js`, `glx/shaders/glsl-lit.js`.
    - WGX: `--static` plus `node --test tests/unit/webgpu-lifecycle.test.mjs`;
@@ -59,15 +61,14 @@ DEFAULT), **GLX** (`js/render/glx/`, explicit WebGL2 and the universal fallback)
    - Cross-backend look: `node --test tests/unit/backend-surface-parity.test.mjs`.
    - Browser specs (`webgl-probes`, `tlx-probes`, ...) are CI group `gfx`: the PR's
      own CI runs them; a whole group (`remote-group.mjs gfx`) is Bryce's opt-in.
-6. **Real GPU check:** request `gpu-census.yml` on `macos-latest` by pushing an edit
-   of `.github/gpu-census-request.json` and read its Verdict step (a worker cannot
-   dispatch it: [references/phone-reports.md](references/phone-reports.md) §Requesting the census).
+6. **Real GPU check:** `gpu-census.yml` on `macos-latest`; how to request it and read it:
+   [references/phone-reports.md](references/phone-reports.md) §Requesting the census.
 
 ## References
 
 - [references/backend-triage.md](references/backend-triage.md) — read when you
   need the rendering-stack file map, the full Step 0 fallback trace, or to rule
-  out a DOM overlay or soft-present gap.
+  out a DOM overlay or soft-present gap; "Graphics reset" on the Grok Bot box's Chrome (llvmpipe).
 - [references/phone-reports.md](references/phone-reports.md) — read when the bug
   was seen on an iPhone, Safari or a Mac, or before requesting `gpu-census.yml`.
 - [references/tlx.md](references/tlx.md) — read when `env.backend` is `three`:

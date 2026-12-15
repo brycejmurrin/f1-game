@@ -86,6 +86,23 @@ test("a clean grid says CLEAN; a grid with skips never does", () => {
   assert.ok(!summarize(skippy).lines.includes("CLEAN no cell has a red finding"));
 });
 
+test("a missing screen root cannot earn CLEAN in the rollup or the cell detail", () => {
+  const absent = row("hud", "phone", { rootPresent: false });
+  const audit = { rows: [absent, row("title", "phone"), row("setup", "phone", { rootPresent: true })] };
+  const { lines, data } = summarize(audit);
+  assert.equal(data.bad, 1);
+  assert.deepEqual(data.worst.map(r => [r.screen, r.viewport, r.severity]), [["hud", "phone", 10]]);
+  assert.deepEqual(lines, [
+    "AUDIT cells=3 bad=1 skipped=0 deepScroll=0",
+    "CELL hud @ phone: root absent",
+    "BYSCREEN hud 1",
+  ]);
+  assert.deepEqual(summarize(audit, { cell: "hud@phone" }).lines, ["CELL hud @ phone: root absent"]);
+  const skipped = { ...absent, skipped: "timeout" };
+  assert.equal(isBad(skipped), false);
+  assert.equal(severity(skipped), 0);
+});
+
 test("--cell expands one cell with each category capped at eight kinds of finding", () => {
   const many = { rows: [row("settings", "iphone", { clipped: Array.from({ length: 11 }, (_, i) => el(i)), docOverflowX: true })] };
   const { lines } = summarize(many, { cell: "settings@iphone" });

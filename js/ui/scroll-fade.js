@@ -235,7 +235,8 @@ window.ScrollFade = (function () {
     // A content mutation may flip a pane's overflow or padding through a class: re-resolve the cached style.
     styleGen++;
     const roots = pendingRoots, full = pendingFull;
-    if (full || !roots || !roots.size) return paintAll();
+    // A set that scoped paints drained is no request to paint the document: it paints nothing (#11843 R1).
+    if (full || !roots) return paintAll();
     timer = 0; pendingRoots = null;
     for (const r of roots) if (r.isConnected !== false) paintAll(r);
   }

@@ -1,11 +1,11 @@
 ---
 name: f1-pwa-cache-service-worker
-description: "Use when debugging stale installed builds, offline startup, precache or service worker updates in Apex 26."
+description: "Use when Apex 26 PWA or offline service worker updates fail."
 ---
 
 # Pwa cache service worker
 
-Read `.claude/skills/pwa-cache-service-worker/SKILL.md` in the checkout. Follow [host guidance](../f1-dev-tools/SKILL.md). Check `apex_status`, revision and `apex_verify` support before hosted work. Keep one browser owner.
+Read `.claude/skills/pwa-cache-service-worker/SKILL.md` and [host rules](../f1-dev-tools/references/host.md). Verify `apex_status`, revision and `apex_verify` before hosted work. Use one browser owner.
 
 Record the page build, version.json fetched without cache, controller and waiting worker, plus cache names. Separate shell network-first behavior from immutable versioned assets. Keep existing tabs and user data intact.
 

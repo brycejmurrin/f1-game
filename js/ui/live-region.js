@@ -153,6 +153,6 @@ const LiveRegion = (function () {
     return { phase, current: current ? current.text : null, queued: queue.map((q) => q.kind + ":" + q.text) };
   }
 
-  return { say, reset, state, PRIO, BEAT_MS, HOLD_MS };
+  return { say, reset, state };
 })();
 Object.freeze(LiveRegion);

@@ -1499,12 +1499,11 @@ function rolloverDrivers(dStand) {
   }
 }
 
-function rolloverTeams(tStand) {
+function rolloverTeams(tStand, expectedPos) {
   const posOf = new Map(tStand.map((r) => [r.id, r.pos]));
-  const expect = expectedConstructor();
   for (const team of Teams.LIST) {
     if (!Teams.isReal(team) && team.id !== career.team) continue;
-    const shove = ((expect.get(team.id) || 11) - (posOf.get(team.id) || 11)) * 0.5;
+    const shove = ((expectedPos.get(team.id) || 11) - (posOf.get(team.id) || 11)) * 0.5;
     const next = tdevStep(career.tdev[team.id] || 0, shove);
     if (next) career.tdev[team.id] = next; else delete career.tdev[team.id];
   }
@@ -1786,18 +1785,20 @@ function rolloverApply() {
   const winterSeats = gridSeats().filter((seat) => seat.team.id === career.team);
   const winterBefore = winterSeats.map((seat) => ({ seat, rating: ratingOf(seat) }));
   const teamBefore = Object.assign({}, career.tdev);
-  const teamOrder = (dev) => Teams.LIST.filter((t) => Teams.isReal(t) || t.id === career.team).slice().sort((a, b) => ((Teams.TIER_V && Teams.TIER_V[b.tier] || 1) * (1 + (dev[b.id] || 0) * TDEV_TO_PACE)) - ((Teams.TIER_V && Teams.TIER_V[a.tier] || 1) * (1 + (dev[a.id] || 0) * TDEV_TO_PACE)) || a.id.localeCompare(b.id)).map((t) => t.id);
+  const seasonGrid = Teams.LIST.filter((t) => Teams.isReal(t) || t.id === career.team);
+  const teamOrder = (dev) => seasonGrid.slice().sort((a, b) => ((Teams.TIER_V && Teams.TIER_V[b.tier] || 1) * (1 + (dev[b.id] || 0) * TDEV_TO_PACE)) - ((Teams.TIER_V && Teams.TIER_V[a.tier] || 1) * (1 + (dev[a.id] || 0) * TDEV_TO_PACE)) || a.id.localeCompare(b.id)).map((t) => t.id);
   const ranksBefore = teamOrder(teamBefore);
   const buildsBefore = JSON.stringify(career.aiParts || {});
   const oldEra = era();
   rolloverDrivers(dStand);
-  rolloverTeams(tStand);
+  rolloverTeams(tStand, devExpect);
+  const ranksAfter = teamOrder(career.tdev);
   career.winterReport = { year: devYear, drivers: winterBefore.map(({ seat, rating }) => {
     const after = ratingOf(seat), axes = {};
     for (const key of ["pace", "craft", "awareness", "consistency", "experience"]) axes[key] = { before: rating[key], after: after[key], delta: after[key] - rating[key] };
     return { code: seat.driver.code, name: seat.driver.name, player: isPlayerSeat(seat), axes };
   }), team: { id: career.team, before: teamBefore[career.team] || 0, after: career.tdev[career.team] || 0 },
-  teams: Teams.LIST.filter((t) => Teams.isReal(t) || t.id === career.team).map((t) => ({ id: t.id, name: t.name, before: teamBefore[t.id] || 0, after: career.tdev[t.id] || 0, rankBefore: ranksBefore.indexOf(t.id) + 1, rankAfter: teamOrder(career.tdev).indexOf(t.id) + 1, delta: (career.tdev[t.id] || 0) - (teamBefore[t.id] || 0) })).sort((a, b) => Math.abs(b.rankAfter - b.rankBefore) - Math.abs(a.rankAfter - a.rankBefore) || Math.abs(b.delta) - Math.abs(a.delta) || a.id.localeCompare(b.id)).slice(0, 3),
+  teams: seasonGrid.map((t) => ({ id: t.id, name: t.name, before: teamBefore[t.id] || 0, after: career.tdev[t.id] || 0, rankBefore: ranksBefore.indexOf(t.id) + 1, rankAfter: ranksAfter.indexOf(t.id) + 1, delta: (career.tdev[t.id] || 0) - (teamBefore[t.id] || 0) })).sort((a, b) => Math.abs(b.rankAfter - b.rankBefore) - Math.abs(a.rankAfter - a.rankBefore) || Math.abs(b.delta) - Math.abs(a.delta) || a.id.localeCompare(b.id)).slice(0, 3),
   explanation: "Driver pace combines experience, season results and form; your craft also uses settled driving. Team development reflects constructors performance and previous development decay." };
   rolloverMarket();
 

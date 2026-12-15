@@ -101,6 +101,38 @@ test("negated ready wording is not a claim; a positive claim is", () => {
   assert.equal(fs.existsSync(claim(dir)), true);
 });
 
+test("gh pr ready --help is not a ready claim; probe prose does not write a claim", () => {
+  const dir = state();
+  assert.equal(py(dir, ["--note-command"], { tool_input: { command: "gh pr ready --help" } }).status, 0);
+  assert.equal(fs.existsSync(claim(dir)), false);
+  const probe =
+    "Hook probe: ran `gh pr ready --help` to read flags. This is not a ready claim and we will not flip the PR.";
+  assert.equal(py(dir, ["--note-claim"], { text: probe }).status, 0);
+  assert.equal(fs.existsSync(claim(dir)), false);
+  assert.equal(py(dir, ["--note-command"], { tool_input: { command: "gh pr ready" } }).status, 0);
+  assert.equal(fs.existsSync(claim(dir)), true);
+});
+
+test("a ready claim with no open PR for the worktree does not follow up", () => {
+  const dir = state();
+  fs.writeFileSync(claim(dir), "claim");
+  // No fixture: offline snapshot has number null when this branch has no open PR.
+  assert.equal(py(dir, [], { status: "completed", loop_count: 0 }).stdout.trim(), "{}");
+  const withPr = path.join(dir, "has-pr.json");
+  fs.writeFileSync(
+    withPr,
+    JSON.stringify({
+      changed_files: 0,
+      draft: false,
+      ci_runs: [{ status: "completed" }],
+      pr_body: "OWNED:\n- tests/unit/cursor-stop-gate.test.mjs\n",
+      number: 42,
+    }),
+  );
+  fs.writeFileSync(claim(dir), "claim");
+  has(py(dir, [], { status: "completed", loop_count: 0 }, { APEX_STOP_FIXTURE: withPr }).stdout, /changed_files/);
+});
+
 test("a user transcript line that names the API is not a claim; an assistant claim is", () => {
   const dir = state();
   const transcript = path.join(dir, "transcript.jsonl");
@@ -310,4 +342,102 @@ test("shell-guard still denies pkill when the ledger is empty", () => {
   const r = bash(SHELL, dir, { command: "pkill -f chrome", cwd: ROOT });
   assert.equal(r.status, 2);
   has(JSON.parse(r.stdout).agent_message, /BLOCKED: pkill/);
+});
+
+function stopAt(dir, fx) {
+  return py(dir, [], { status: "completed", loop_count: 0 }, { APEX_STOP_FIXTURE: fx });
+}
+
+test("ready-tier CI busy follows up once per head, then stays quiet", () => {
+  const dir = state();
+  const owned = "tests/unit/cursor-stop-gate.test.mjs";
+  const sha = "a".repeat(40);
+  fs.writeFileSync(claim(dir), "claim");
+  writeLedger(dir, [{ file: owned, result: "pass" }]);
+  const fx = path.join(dir, "fx.json");
+  const write = (head) => fs.writeFileSync(fx, JSON.stringify({
+    changed_files: 2,
+    draft: false,
+    ci_runs: [{ status: "in_progress" }],
+    pr_body: "OWNED:\n- " + owned + "\n",
+    sha: head,
+  }));
+  write(sha);
+  const first = JSON.parse(stopAt(dir, fx).stdout);
+  has(first.followup_message, /ready-tier ci\.yml on the head is still in_progress: subscribe_github_ci \(if not already\) and end the turn; do not poll/);
+  assert.equal(fs.readFileSync(path.join(dir, "ci-nag"), "utf8").trim(), sha);
+  assert.equal(stopAt(dir, fx).stdout.trim(), "{}");
+
+  const sha2 = "b".repeat(40);
+  write(sha2);
+  const again = JSON.parse(stopAt(dir, fx).stdout);
+  has(again.followup_message, /still in_progress: subscribe_github_ci \(if not already\) and end the turn; do not poll/);
+  assert.equal(fs.readFileSync(path.join(dir, "ci-nag"), "utf8").trim(), sha2);
+});
+
+test("CI busy plus an OWNED miss still follows up on the second stop", () => {
+  const dir = state();
+  const owned = "tests/unit/cursor-stop-gate.test.mjs";
+  fs.writeFileSync(claim(dir), "claim");
+  writeLedger(dir, []);
+  const fx = path.join(dir, "fx.json");
+  fs.writeFileSync(fx, JSON.stringify({
+    changed_files: 2,
+    draft: false,
+    ci_runs: [{ status: "queued" }],
+    pr_body: "OWNED:\n- " + owned + "\n",
+    sha: "c".repeat(40),
+  }));
+  const first = JSON.parse(stopAt(dir, fx).stdout);
+  const second = JSON.parse(stopAt(dir, fx).stdout);
+  has(first.followup_message, /OWNED unit tests/);
+  has(first.followup_message, /still queued: subscribe_github_ci \(if not already\) and end the turn; do not poll/);
+  has(second.followup_message, /OWNED unit tests/);
+  has(second.followup_message, /still queued: subscribe_github_ci \(if not already\) and end the turn; do not poll/);
+});
+
+test("a merged or closed PR returns {} and removes the ready claim", () => {
+  const dir = state();
+  const fx = path.join(dir, "fx.json");
+  const closed = (mergedAt) => {
+    fs.writeFileSync(claim(dir), "stale");
+    fs.writeFileSync(fx, JSON.stringify({
+      changed_files: 0,
+      draft: null,
+      ci_runs: null,
+      pr_body: "",
+      state: "closed",
+      merged_at: mergedAt,
+      sha: "d".repeat(40),
+    }));
+    assert.equal(stopAt(dir, fx).stdout.trim(), "{}");
+    assert.equal(fs.existsSync(claim(dir)), false);
+  };
+  closed("2026-12-14T21:59:00Z");
+  closed(null);
+
+  // The pulls read itself: a state=open query never matches this stub, so the
+  // claim would stay and the stop would nag on the missing open PR.
+  const dir2 = state();
+  fs.writeFileSync(claim(dir2), "stale");
+  const live = path.join(dir2, "live.json");
+  fs.writeFileSync(live, JSON.stringify({
+    live_snapshot: true,
+    branch: "cursor/merged-example",
+    sha: "f".repeat(40),
+    gh: {
+      "state=all": {
+        changed_files: 0,
+        draft: false,
+        body: "",
+        sha: "f".repeat(40),
+        number: 12015,
+        state: "closed",
+        merged_at: "2026-12-14T21:59:00Z",
+      },
+    },
+  }));
+  const out = stopAt(dir2, live);
+  assert.equal(out.stdout.trim(), "{}", out.stderr);
+  assert.equal(fs.existsSync(claim(dir2)), false);
 });

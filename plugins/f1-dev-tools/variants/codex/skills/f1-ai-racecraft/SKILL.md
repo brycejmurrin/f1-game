@@ -1,14 +1,14 @@
 ---
 name: f1-ai-racecraft
-description: "Use when asked to debug rival overtakes, AI braking, traffic, rubber banding, ERS decisions and stuck opponents in Apex 26 (brycejmurrin/f1-game)."
+description: "Use when Apex 26 AI gets stuck or overtakes poorly."
 ---
 
 # Ai racecraft
 
-Read `.claude/skills/ai-racecraft/SKILL.md` in the checkout. Follow [host guidance](../f1-dev-tools/SKILL.md). Check `apex_status`, revision and `apex_agent` support before hosted work. Keep one browser owner.
+Read `.claude/skills/ai-racecraft/SKILL.md` and [host rules](../f1-dev-tools/references/host.md). Verify `apex_status`, revision and `apex_agent` before hosted work. Use one browser owner.
 
-Record the circuit, driver, ratings, lap, seed, nearby cars and caution level. If a flag is holding the field, use f1-race-incidents-control.
+Record circuit, driver, ratings, lap, seed, nearby cars and caution level; a flag holding the field → f1-race-incidents-control.
 
-1. Inspect the field around the first poor decision. Separate target speed, brake point and passing intent from the resulting vehicle motion. Follow AiDrive in js/physics/ai-drive.js using LSP.
-2. Run node tools/check/ai-race.mjs tactics --track monza --runs 5 in the checkout. Compare matched seeds and ratings on a second circuit. Isolate lap-one congestion from clean-air pace.
-3. Report attempts, completed passes, contacts and stuck time where observed. Preserve per-tick ordering and avoid new allocations or per-circuit fixes.
+1. Inspect the field around the first poor decision. Separate target speed, brake point and passing intent from vehicle motion. Trace AiDrive (js/physics/ai-drive.js) with LSP.
+2. Baseline before the edit: node tools/check/ai-tactics-ab.mjs --save artifacts/ai-ab/base.json --track monza,spa --laps 3 --runs 5 (one background job); after it, rerun with --against artifacts/ai-ab/base.json. Runs are seed-deterministic but chaotic: compare medians; a delta inside the run spread is unproven. One circuit: node tools/check/ai-race.mjs tactics --track <id>. Isolate lap-one congestion from clean-air pace.
+3. Report attempts, passes, contacts and stuck time. Keep per-tick ordering; no new allocations or per-circuit fixes.

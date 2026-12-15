@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
 const distance = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
@@ -47,7 +48,7 @@ export function compare(before, after) {
   };
   for (const [key, read] of Object.entries(checks)) {
     const left = read(before), right = read(after);
-    if (left == null || right == null || JSON.stringify(left) !== JSON.stringify(right)) mismatches.push(key);
+    if (left == null || right == null || !isDeepStrictEqual(left, right)) mismatches.push(key);
   }
   // Timing and raw movement are observations, not a smoothness verdict: legitimate shot cuts can jump.
   return { schema: 'f1-dev-comparison/v1', comparable: !mismatches.length, mismatches,

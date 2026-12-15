@@ -169,7 +169,7 @@ test("a shorter wheelbase turns in more", async () => {
   };
   const S = g.sandbox;
   hook(S.Tracks, "curvature"); hook(S.Tracks, "sample"); hook(S.Tracks, "wallAt"); hook(S.Tracks, "bankAngle");
-  hook(S.AiDrive, "beginLook"); hook(S.AiDrive, "brakeDecision");
+  hook(S.AiDrive, "beginLook"); hook(S.AiDrive, "lookWindow"); hook(S.AiDrive, "brakeDecision");
   hook(S.Collide, "scanTraffic"); hook(S.Collide, "fillArcBuckets");
   try {
     for (let i = 0; i < 60; i++) g.apex.step(1 / 60, 1);
@@ -179,7 +179,8 @@ test("a shorter wheelbase turns in more", async () => {
     const per = (k) => bag[k] / N;
     const line = Object.keys(bag).map((k) => k + "=" + per(k)).join(" ");
     assert.equal(g.apex.cars().length, 22, line);
-    assert.equal(per("beginLook"), 21, line);
+    assert.equal(per("lookWindow"), 21, line);
+    assert.equal(per("beginLook"), 0, line);
     assert.equal(per("brakeDecision"), 21, line);
     assert.equal(per("scanTraffic"), 21, line);
     assert.equal(per("fillArcBuckets"), 1, line);

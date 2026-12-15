@@ -11,12 +11,15 @@
  * UNOWNED and nobody owns the re-tap. This names every such PR and what it needs. GET only; it never writes.
  *
  *   #<n> carry routine|protected <head8>   every first-parent commit since the tapped head is a merge of the deploy
- *                                          branch, and the PR's own config change (the +/- lines of
- *                                          compare/<tip>...<ref> per config path, context and line numbers left out)
- *                                          is the same at both heads. routine: the orchestrator may re-add config-ok;
- *                                          protected (a PROTECTED_CONFIG_PATH in the diff): Bryce's own tap.
- *   #<n> re-read <paths>[ protected]       a config path's own change moved, an own commit landed since the tap, or
- *                                          the history is unreadable: someone reads the diff before any re-tap.
+ *                                          branch or an own commit that touches plain paths only (no CONFIG_PATH:
+ *                                          #12051 fix 2, the #12043 push of three test files), and the PR's own
+ *                                          config change (the +/- lines of compare/<tip>...<ref> per config path,
+ *                                          context and line numbers left out) is the same at both heads. routine: the
+ *                                          orchestrator may re-add config-ok; protected (a PROTECTED_CONFIG_PATH in
+ *                                          the diff): Bryce's own tap.
+ *   #<n> re-read <paths>[ protected]       a config path's own change moved, an own commit since the tap touched a
+ *                                          config path, or the history is unreadable: someone reads the diff before
+ *                                          any re-tap.
  *
  * The tapped head is merge-gate's: the head of the newest ci.yml pull_request run created before the newest
  * `config-ok` labeled event. A PR is a candidate when its head's newest `gate` refuses `config` and it carried a
@@ -119,11 +122,29 @@ export function ownIntent(files) {
   return { keys, protected: [...prot].sort() };
 }
 
+/** The most own commits since the tap that judge() reads one by one (commits/<sha>); more is a re-read. */
+export const OWN_COMMIT_CAP = 10;
+
+/** The paths the own commits since the tap touched, from their commits/<sha> rows: { paths } or { error } (a row
+ *  missing, unreadable or listing files at the API cap). Pure. */
+export function ownDelta(rows) {
+  const paths = new Set();
+  for (const r of rows || []) {
+    if (r?.error) return { error: r.error };
+    const files = r?.json?.files;
+    if (!Array.isArray(files)) return { error: `commit ${short(r?.json?.sha)} lists no files` };
+    if (files.length >= COMPARE_FILE_CAP) return { error: `commit ${short(r?.json?.sha)} lists ${files.length} files (the API stops at ${COMPARE_FILE_CAP})` };
+    for (const p of filePaths(files)) paths.add(p);
+  }
+  return { paths: [...paths].sort() };
+}
+
 /**
- * The decision for one PR. `was` / `now` are ownIntent at the tapped head and at the head; `chain` is chainSince's.
+ * The decision for one PR. `was` / `now` are ownIntent at the tapped head and at the head; `chain` is chainSince's;
+ * `delta` is ownDelta over the own (non-tip-merge) commits in the chain.
  * → { pr, head, from, verdict: "carry"|"re-read", cls: "routine"|"protected", paths, why }. Pure.
  */
-export function decide({ pr, head, from = null, chain = null, was = null, now = null, error = null }) {
+export function decide({ pr, head, from = null, chain = null, was = null, now = null, delta = null, error = null }) {
   const cls = now?.protected?.length || was?.protected?.length ? "protected" : "routine";
   const base = { pr: Number(pr), head: low(head), from: from ? low(from) : null, cls };
   const err = error || chain?.error || was?.error || now?.error;
@@ -132,7 +153,12 @@ export function decide({ pr, head, from = null, chain = null, was = null, now = 
   const all = [...new Set([...was.keys.keys(), ...now.keys.keys()])].sort();
   const moved = all.filter((p) => was.keys.get(p) !== now.keys.get(p));
   if (moved.length) return { ...base, verdict: "re-read", paths: moved, why: `own config change moved since ${short(from)}` };
-  if (own.length) return { ...base, verdict: "re-read", paths: [], why: `own commit(s) since the tap: ${own.join(" ")}` };
+  if (own.length) {
+    if (!delta || delta.error) return { ...base, verdict: "re-read", paths: [], why: `own commit(s) since the tap: ${own.join(" ")}${delta?.error ? ` (${delta.error})` : ""}` };
+    const cfg = delta.paths.filter(isConfigPath);
+    if (cfg.length) return { ...base, verdict: "re-read", paths: cfg, why: `own commit(s) since ${short(from)} touch config path(s)` };
+    return { ...base, verdict: "carry", paths: all, why: `${own.length} own commit(s) since ${short(from)} touch plain paths only (${delta.paths.length}); own config change unchanged (${all.length} path(s))` };
+  }
   return { ...base, verdict: "carry", paths: all, why: `${chain.chain.length} tip merge(s) since ${short(from)}; own config change unchanged (${all.length} path(s))` };
 }
 
@@ -171,7 +197,12 @@ export function judge(pr, get, base = DEPLOY) {
   const commits = listAll(`pulls/${n}/commits`, get, (j) => j, 3);
   if (commits.error) return decide({ pr: n, head, from: t.from, error: `commits: ${commits.error}` });
   const cmp = (sha) => { const r = get(`compare/${encodeURIComponent(base)}...${sha}`); return r.error ? { error: `compare ${short(sha)}: ${r.error}` } : ownIntent(r.json?.files); };
-  return decide({ pr: n, head, from: t.from, chain: chainSince({ commits: commits.rows, from: t.from, head }), was: cmp(t.from), now: cmp(head) });
+  const chain = chainSince({ commits: commits.rows, from: t.from, head });
+  const own = (chain.chain || []).filter((c) => !c.tipMerge);
+  const delta = !own.length ? null : own.length > OWN_COMMIT_CAP
+    ? { error: `${own.length} own commits since the tap (cap ${OWN_COMMIT_CAP})` }
+    : ownDelta(own.map((c) => get(`commits/${c.sha}`)));
+  return decide({ pr: n, head, from: t.from, chain, was: cmp(t.from), now: cmp(head), delta });
 }
 
 /** Statuses path for a head. */
@@ -201,8 +232,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   exitIfHelp(argv, `usage: node tools/ci/config-carry.mjs [--json]
 
 One line per open \`land\` PR whose gate refuses config after it once carried ${CONFIG_LABEL}:
-  #<n> carry routine|protected <head8>   only deploy-tip merges since the tap; own config change unchanged
-  #<n> re-read <paths>[ protected]       a config path's own change moved, an own commit, or unreadable history
+  #<n> carry routine|protected <head8>   only deploy-tip merges or plain-path own commits since the tap; own config change unchanged
+  #<n> re-read <paths>[ protected]       a config path's own change moved, an own commit touched a config path, or unreadable history
 then \`= config-carry none|<k> due (…)\`. Read-only (GET). Exit 0 none, 1 due, 2 bad args, 3 API/token.`);
   const bad = argv.find((a) => a !== "--json");
   if (bad) { console.error(`config-carry: unknown arg: ${bad}`); process.exit(2); }

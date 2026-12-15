@@ -23,7 +23,7 @@ const studio = cssRules(read("css/appearance-studio.css"));
 test("LIGHT remaps --gold to a dark amber and race chrome restates bright gold", () => {
   assert.equal(decl(tokens, ':root[data-ui-theme="light"]', "--gold"), "#7a5600",
     "Sound ON / fold ON must clear ~4.5:1 on light plates");
-  assert.equal(decl(tokens, ":is(#hud, #announce, #game-metrics)", "--gold"), "#ffd700",
+  assert.equal(decl(tokens, ":is(#hud, #announce, #game-metrics, #pm-hud-sample > *)", "--gold"), "#ffd700",
     "LIGHT gold must not leak onto dark race chrome");
   const sys = ruleFor(tokens, ':root[data-ui-theme="system"]');
   assert.ok(sys && sys.decls.get("--gold") === "#7a5600",

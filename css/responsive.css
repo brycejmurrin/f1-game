@@ -77,7 +77,7 @@
   /* Small print scales too. At a flat 11/12px it read as a stray line of text
      dropped near the title rather than a caption belonging to it. */
   :where(body:not([data-density="compact"])) #audiostate,
-  :where(body:not([data-density="compact"])) #disclaimer { font-size: clamp(11px, calc(0.8 * var(--vwz)), 14px); }
+  :where(body:not([data-density="compact"])) #disclaimer { font-size: clamp(12px, calc(0.8 * var(--vwz)), 14px); }
 }
 
 /* FRONT WING ON SCREEN, tablet landscape only: at 1194x834 the wing ran 57 px off
@@ -85,6 +85,12 @@
    so desktop goldens keep the shipped car (history: tests/unit/title-art.test.mjs). */
 @media (min-width: 900px) and (max-width: 1366px) and (orientation: landscape) and (pointer: coarse) {
   :where(body:not([data-density="compact"])) #tc-frame { transform: translate(72px, 0); }
+  /* At 1194×834 the 32vw cap leaves DAILY TIME TRIAL on three lines.
+     Let the default menu fill its own grid track, keeping the skew gutter. */
+  :where(body:not([data-density="compact"])):where([data-shape="wide"]) #menu-buttons:not(:root[data-title-layout] *) {
+    width: 100%;
+    margin-inline: 0;
+  }
 }
 
 /* Wide, tablet and fold rules are @layer layout at the end of this file. */

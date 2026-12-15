@@ -394,6 +394,23 @@ function fakeAudio(duration) {
 }
 const UPLOAD = { id: "user:7", name: "dj mix", url: "blob:apex/7" };
 
+test("retrying a failed upload before the next stream starts gives the playlist a fresh pass", () => {
+  const { A, mediaEls } = boot({ Audio: fakeAudio(240), mediaSource: true });
+  A.init();
+  A.addTracks([UPLOAD, { id: "user:8", name: "next", url: "blob:apex/8" }]);
+  A.setMusicSource("user");
+  A.playTrackId(UPLOAD.id);
+  const el = mediaEls[0];
+  el.onerror();
+  assert.equal(A.currentTrackId(), "user:8");
+  A.prevTrack(); // retry the first upload before the second fires playing
+  assert.equal(A.currentTrackId(), UPLOAD.id);
+  el.onerror();
+  assert.equal(A.currentTrackId(), "user:8", "two attempts at one song cannot exhaust two songs");
+  el.onerror();
+  assert.equal(A.currentTrackId(), null, "automatic failover still stops after one full pass");
+});
+
 test("a refused stream retries on the next visible gesture even with an already-running context", async () => {
   const BaseAudio = fakeAudio(240);
   let plays = 0;

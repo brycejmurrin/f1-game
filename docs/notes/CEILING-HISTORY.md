@@ -1,5 +1,23 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-14 — PR #12128 (cursor/photo-library-bg-lazy-0b2f): #12105 lazy library background fetch
+
+`js/ui/photo-studio-ui.js lines` 1183 → **1187** (+4). Deliberate raise past the absorb: on-demand `library("background")` handler with try/catch fallback for session-only rows; `album()` stops spreading full background data URLs.
+`(tree) assertPins` 8710 → **8705** (-5). Deliberate raise past the absorb: new `#12105` unit test uses behaviour asserts instead of extra `assert.match` pins.
+`(tree) assertPinsAll` 11284 → **11278** (-6). Deliberate raise past the absorb: same `#12105` test coverage.
+`(tree) waitNoPolling` 39 → **38** (-1). Deliberate raise past the absorb: fewer polling-shaped waits in the updated photo-studio suite.
+Fragment: `ratchets.d/cursor--photo-library-bg-lazy-0b2f.json`.
+## 2026-12-14 — PR #<n> (cursor/gltf-normal-matrix-0b57): scale-relative glTF normalMatrix singular test
+
+`(tree) eagerCodeBytes` 4093280 → **4093362** (+82). Deliberate raise past the absorb: `normalMatrix` compares `|det|` with `1e-12` times the product of the three column lengths, so a valid tiny scale still inverse-transposes.
+Fragment: `ratchets.d/cursor--gltf-normal-matrix-0b57.json`.
+
+## 2026-12-14 — PR #12015 (cursor/playwright-chromium-cloud-7f86): Playwright cloud install test pins
+
+`(tree) assertPins` 8700 → **8701** (+1). Deliberate raise past the absorb: `tools-runnable.test.mjs` pins `install-browsers.sh` on `fullChromiumPath` so cloud bootstrap requires the Playwright revision browser, not PATH Chrome alone.
+`(tree) assertPinsAll` 11275 → **11276** (+1). Deliberate raise past the absorb: the same `fullChromiumPath` contract pin in the tooling suite.
+Fragment: `ratchets.d/cursor--playwright-chromium-cloud-7f86.json`.
+
 ## 2026-12-11 — PR #11141 (cursor/kerb-rumble-a4f61b): kerbLive from inspect after KerbRumble.update (#11138)
 
 `js/audio/engine.js lines` 2644 → **2649** (+5). Deliberate raise past the absorb: `kerbLive` from `KerbRumble.inspect()` after `update`, plus `rumble()` skipped when the KerbRumble graph is attached (setEngine runs after `updateCar`).
@@ -4500,3 +4518,14 @@ Human step: `ratchet-raise`.
 ## 2026-12-12 — PR #11433 (claude/race-sessions-batch-11262): #11262 B2+B3 fixes
 
 `(tree) eagerCodeBytes` 4085129 → **4085548** (+419). Deliberate raise past the absorb: two eager bug fixes. `js/race/setup-trial-session.js` (+220) hands a refused start's team, flow and session back, so Time Trial mode no longer leaks. `js/race/forecast.js` (+199) times a re-targeted local arc off its lap mean, which matters on a mixed-direction "wet" re-target (about 10 s). Orchestrator decision under Bryce's chat delegation, about 12:28 PT: https://github.com/brycejmurrin/f1-game/issues/11262#issuecomment-7659299491. Fragment: `ratchets.d/claude--race-sessions-batch-11262.json`. Human step: `ratchet-raise`.
+
+## 2026-12-14 — PR #<n> (claude/ui-shell-u1-u3-11854): #11854 UI shell rebuild U1-U3
+
+`(tree) shellNodes` 2357 → **2358** (+1). Deliberate raise: the static `<button id="mb-learn">` in `#menu-explore` (#11854 U1). `js/ui/title-menu.js` now fetches the shell's door instead of building it after the grid paints, so LEARN no longer lands late under the thumb. Human step: `ratchet-raise`.
+`(tree) assertPins` 8700 → **8703** (+3) and `(tree) assertPinsAll` 11274 → **11277** (+3). The issue's Done-when asserts: two `font-size: max(16px` CSS pins in the new `tests/unit/screen-arranger-ios-zoom.test.mjs` (U3) and the `#mb-learn` shell pin in `tests/unit/title-menu-even.test.mjs` (U1). Inside the 5-pin absorb.
+`(tree) eagerCodeBytes` 4093225 → **4093802** (+577). `js/ui/setting-deps.js` `watch()` (per-screen observers instead of one on `documentElement`, U2), the older-shell fallback around the static door, and `TitleMenu.openLesson` (the door's owner API that `LearnDoor.reopen` now calls, so learn-door.js no longer names an id inside `#overlay`) in `title-menu.js`. Inside the 5000-byte absorb. Fragment: `ratchets.d/claude--ui-shell-u1-u3-11854.json`.
+## 2026-12-14 — PR #12022 (cursor/harness-wave2-rules-drift-3da2): harness wave 2 gate-card readonly CreateAgent tests
+
+`(tree) assertPins` 8700 → **8703** (+3). The +3 is `tests/unit/cursor-agents.test.mjs` and `tests/unit/agent-surface.test.mjs` flipping the Cursor gate cards to require `readonly: true` and `CreateAgent` wording instead of forbidding Task-era `readonly` (DAD batch-1 harness audit). Inside the 5-pin absorb, so no `ratchet-raise` label.
+`(tree) assertPinsAll` 11275 → **11276** (+1). The extra pin is the new `assert.match(…CreateAgent…)` on each gate card in `cursor-agents.test.mjs`. Inside the 5-pin absorb.
+Fragment: `ratchets.d/cursor--harness-wave2-rules-drift-3da2.json`.

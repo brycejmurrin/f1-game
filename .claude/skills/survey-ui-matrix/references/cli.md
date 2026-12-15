@@ -1,6 +1,7 @@
 # UI-matrix CLIs: commands, flags, axes, which tool
 
-No hook matches these CLIs by name. A subagent runs only `--help`/`--list`/`--report`/`--diff` (`--plan` is hud-survey only); a launching run throws from
+No hook matches these CLIs by name. A subagent runs only `--help`/`--list`/`--report`/`--diff` (`--plan` is hud-survey only; layout-audit exits 1 on an
+unknown flag); a launching run throws from
 `launchChromium` under `APEX_SUBAGENT` (`tools/lib/harness.mjs`) and is parent-only (AGENTS.md rule 10).
 
 ## Contents
@@ -14,7 +15,7 @@ No hook matches these CLIs by name. A subagent runs only `--help`/`--list`/`--re
 ## layout-audit commands
 
 ```sh
-# NO BROWSER (exits before any launch; still parent-only): --help, --list, --report, --diff
+# NO BROWSER (exits before any launch): --help, --list, --report, --diff
 node tools/ui/layout-audit.mjs --help
 node tools/ui/layout-audit.mjs --list            # the whole screens × viewports catalog (no counts; ignores --screens/--viewports)
 # BROWSER (Chromium, as does fit-audit below unless --help; /proc/loadavg < 3, no Playwright run live;

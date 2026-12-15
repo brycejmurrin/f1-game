@@ -18,6 +18,39 @@
       "expires": "2026-12-21",
       "review": "Renewed 2026-12-07 (#8969 / DAD): delete was wrong — three cited cold legs (runs 46394479333, 46598826152, 46606192519) all predate the last hard fail train run 46704449814 (job 142849007460). No oversize-perf-boost-press-pipelines-gl cold pass found after that run in targeted reads. Exit unchanged: bound llvmpipe Wait-for-function waits (boost-press-census.mjs), then three cold CI passes without retry after the last failure, then remove; any further extension needs fresh failed-run evidence.",
       "why": "Train CI run 46704449814 job 142849007460: oversize-perf-boost-press-pipelines-gl leg failed attempt 1 (~30.3 min selection step 17:49:46–18:20:04Z; failure artifacts uploaded). 7-day flake-tally: 2 hard fails, 0 flaky-passes, last seen run 46704449814. Prior cold jobs 142475343652 and 142500007371 completed before this fail."
+    },
+    {
+      "spec": "tests/specs/track-designer.spec.js",
+      "owner": "brycejmurrin",
+      "since": "2026-12-14",
+      "expires": "2026-12-28",
+      "review": "#12006: exit when the designer timeouts' root cause is fixed, or three cold CI passes of the spec with no retry; delete the rows then. Never extend without fresh failed-run evidence.",
+      "title": "Touch designer workspace › short and scaled phones keep both views and every workspace reachable at 852x283@70",
+      "signature": "^(?:TimeoutError: )?locator\\.click: Timeout 60000ms exceeded\\.$",
+      "evidence": "https://github.com/brycejmurrin/f1-game/actions/runs/48910490754/job/150424549302",
+      "why": "Issue #12006: track-designer.spec.js timed out on a different test in each of three runs whose PRs never touch the designer (locator.click 60 s timeout). This test failed in run 48910490754 job 150424549302 at 2026-12-12 01:12Z (train #11120). On the same base 98d63a7d the spec passed alone (run 49357881468) and with #11968 (run 49357889998)."
+    },
+    {
+      "spec": "tests/specs/track-designer.spec.js",
+      "owner": "brycejmurrin",
+      "since": "2026-12-14",
+      "expires": "2026-12-28",
+      "review": "#12006: exit when the designer timeouts' root cause is fixed, or three cold CI passes of the spec with no retry; delete the rows then. Never extend without fresh failed-run evidence.",
+      "title": "workspace organization preserves controls and scroll across modes and library at 1920x937@2",
+      "signature": "^(?:TimeoutError: )?locator\\.boundingBox: Timeout 60000ms exceeded\\.$",
+      "evidence": "https://github.com/brycejmurrin/f1-game/actions/runs/49354808275/job/151886337610",
+      "why": "Issue #12006: track-designer.spec.js timed out on a different test in each of three runs whose PRs never touch the designer (locator.boundingBox 60 s timeout after a lost WebGL context). This test failed in run 49354808275 job 151886337610 at 2026-12-14 18:07Z (train #11991). On the same base 98d63a7d the spec passed alone (run 49357881468) and with #11968 (run 49357889998)."
+    },
+    {
+      "spec": "tests/specs/track-designer.spec.js",
+      "owner": "brycejmurrin",
+      "since": "2026-12-14",
+      "expires": "2026-12-28",
+      "review": "#12006: exit when the designer timeouts' root cause is fixed, or three cold CI passes of the spec with no retry; delete the rows then. Never extend without fresh failed-run evidence.",
+      "title": "Track designer › pending START FROM preserves a real map drag before pointer release",
+      "signature": "^pending START FROM: __tdPendingResult stayed true$",
+      "evidence": "https://github.com/brycejmurrin/f1-game/actions/runs/49357885951/job/151896655293",
+      "why": "Issue #12006: track-designer.spec.js timed out on a different test in each of three runs whose PRs never touch the designer (__tdPendingResult stayed true). This test failed in run 49357885951 job 151896655293 at 2026-12-14 18:19Z (suspect probe of #11956 alone on 98d63a7d). On the same base 98d63a7d the spec passed alone (run 49357881468) and with #11968 (run 49357889998)."
     }
   ]
 }

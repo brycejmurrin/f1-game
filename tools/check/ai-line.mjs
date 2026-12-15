@@ -75,7 +75,7 @@ const SEED0 = +flag("seed", 1) || 1;
 const DT = 1 / 60;
 
 async function measure(seed) {
-  const g = await createGame({ track: TRACK, storage: { difficulty: DIFF, tyreWear: WEAR } });
+  const g = await createGame({ nativeGlobal: true, track: TRACK, storage: { difficulty: DIFF, tyreWear: WEAR } });
   const A = g.apex;
   if (A && typeof A.seed === "function") { A.seed(seed); await g.race(TRACK); }
   const cars = g.G.cars, pIdx = cars.findIndex((c) => c.isPlayer);

@@ -1,7 +1,25 @@
 // physics-ab-sweep.test.mjs — list parsing, base pick and the delta table of tools/check/physics-ab-sweep.mjs.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseList, pickBase, deltaTable } from "../../tools/check/physics-ab-sweep.mjs";
+import { parseList, pickBase, deltaTable, SWEEP_KEYS, paramError } from "../../tools/check/physics-ab-sweep.mjs";
+import { nodeRun } from "../helpers/node-run.mjs";
+import { read } from "../helpers/root.mjs";
+
+test("SWEEP_KEYS is setPhysics' own numeric key list (js/agent/apex.js finite check)", () => {
+  const src = read("js/agent/apex.js");
+  const m = /setPhysics\(o\) \{[\s\S]*?for \(const key of \[([^\]]+)\]\)/.exec(src);
+  assert.notEqual(m, null, "setPhysics finite-check loop not found in js/agent/apex.js");
+  assert.deepEqual([...SWEEP_KEYS], m[1].split(",").map((s) => s.trim().replace(/"/g, "")));
+});
+
+test("an unknown --param exits 2 naming the honoured keys, before any game is built", () => {
+  const r = nodeRun("tools/check/physics-ab-sweep.mjs", ["--param", "bogusKey", "--values", "0.5,1", "--weights", "5"]);
+  assert.equal(r.status, 2);
+  assert.equal(r.stdout, "");
+  assert.equal(r.stderr, paramError("bogusKey") + "\n");
+  assert.equal(paramError("bogusKey"), `--param bogusKey is not a setPhysics key (it would be ignored); honoured: ${SWEEP_KEYS.join(", ")}`);
+  assert.equal(paramError("yawInertia"), null);
+});
 
 test("parseList takes numbers and refuses junk", () => {
   assert.deepEqual(parseList("0.94, 1,1.06", "values"), [0.94, 1, 1.06]);

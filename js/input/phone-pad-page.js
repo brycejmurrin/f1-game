@@ -553,7 +553,12 @@ const PhonePadPage = (function () {
       push();
       return true;
     }
+    let steeringPointer = null;
+    const steeringKeys = new Set();
     function applySteeringMode(mode) {
+      // A captured drag may outlive the hidden strip. Require a fresh press on return.
+      steeringPointer = null;
+      steeringKeys.clear();
       steeringMode = mode; steer = 0;
       for (const sel of modeSelects) sel.value = mode;
       if (dom.steer) dom.steer.hidden = mode !== "touch";
@@ -562,9 +567,13 @@ const PhonePadPage = (function () {
     const modeSelects = [].concat(dom.steeringMode || []).filter(Boolean);
     for (const sel of modeSelects) sel.addEventListener("change", () => { if (!setSteeringMode(sel.value)) sel.value = steeringMode; });
     if (dom.steer) {
-      let steeringPointer = null, anchorX = 0, stripW = 40;   // strip width read once per gesture, not per move (audit4 UB4)
-      const steeringKeys = new Set();
-      const release = (e) => { if (e && (steeringPointer === null || e.pointerId !== steeringPointer)) return; steeringPointer = null; if (!e) steeringKeys.clear(); steer = steeringKeys.size ? (Array.from(steeringKeys).pop() === "ArrowLeft" ? -1 : 1) : 0; push(); };
+      let anchorX = 0, stripW = 40;   // strip width read once per gesture, not per move (audit4 UB4)
+      const keySteer = () => {
+        const last = Array.from(steeringKeys).pop();
+        steer = last ? (last === "ArrowLeft" ? -1 : 1) : 0;
+        push();
+      };
+      const release = (e) => { if (e && (steeringPointer === null || e.pointerId !== steeringPointer)) return; steeringPointer = null; if (!e) steeringKeys.clear(); keySteer(); };
       releases.push(() => release()); pointerReleases.push(release);
       dom.steer.addEventListener("pointerdown", (e) => { if ((e.pointerType === "mouse" && e.button !== 0) || steeringMode !== "touch" || steeringPointer !== null) return; rememberPointer(e); steeringPointer = e.pointerId; anchorX = e.clientX; stripW = Math.max(40, dom.steer.getBoundingClientRect().width * 0.4); steer = 0; try { dom.steer.setPointerCapture(e.pointerId); } catch (_) { /* document release fanout still centers steering when capture is refused */ } e.preventDefault(); push(); });
       dom.steer.addEventListener("pointermove", (e) => { if (steeringPointer !== e.pointerId) return; steer = PhonePadCodec.num((e.clientX - anchorX) / stripW, -1, 1); push(false); });
@@ -573,8 +582,7 @@ const PhonePadPage = (function () {
       dom.steer.addEventListener("keyup", (e) => {
         if (!steeringKeys.delete(e.key)) return;
         e.preventDefault();
-        const last = Array.from(steeringKeys).pop();
-        steer = last ? (last === "ArrowLeft" ? -1 : 1) : 0; push();
+        keySteer();
       });
       dom.steer.addEventListener("blur", () => release());
     }

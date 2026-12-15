@@ -111,6 +111,18 @@ function fnBody(src, name) {
   return src.slice(start, i - 1);
 }
 
+test("gfx-probe recognizes GLX and rejects WebGPU-only switches before launching", () => {
+  const probe = path.join(ROOT, "tools/gfx/gfx-probe.mjs");
+  for (const flag of ["--tlx-webgpu", "--lavapipe", "--hardware", "--lite"]) {
+    const result = spawnSync(process.execPath, [probe, "--backend", "webgl2", flag], {
+      encoding: "utf8", env: cleanEnv(), timeout: 10000,
+    });
+    assert.deepEqual([result.status, result.stderr.trim()], [
+      2, "gfx-probe: --backend webgl2 cannot use --tlx-webgpu, --lavapipe, --hardware or --lite",
+    ], flag);
+  }
+});
+
 test("gfx-probe cannot report a stale optional frame as fresh", () => {
   const probe = read("tools/gfx/gfx-probe.mjs");
   assert.match(probe, /ATTEMPT_ARTIFACTS\s*=\s*\[[^\]]*"frame\.png"/,

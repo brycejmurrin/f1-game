@@ -104,9 +104,11 @@ heading): use `__apex.resetPlayer()` or `__apex.jump(frac, speed, x)`. Reach for
 
 ### SC never deploys
 
-**"SC never deploys" checklist** (steps 1 and the stopped-car half of 3 also run through `createGame()` in `tools/lib/game-vm.cjs`; DebrisWorld never
-loads there (its dynamic `import()` has no VM loader), so step 2 reads `active:false` and `caution({hazards:true})`
-reads 0 in the VM: debris needs a browser; browser presentation is separate; the gating logic is pinned by `node --test tests/unit/race-control.test.mjs`, focused rules tests, <1 s):
+**"SC never deploys" checklist** (runs headless through `createGame()` in `tools/lib/game-vm.cjs`. Debris needs the
+opt-in `createGame({track, rapier:true})`, then `apex.debris(true)` and `await sandbox.DebrisWorld.ready()` (pattern:
+`tests/unit/game-vm.test.mjs` "reset clears caution holds…"); without `rapier:true` the dynamic `import()` has no VM
+loader, so step 2 reads `active:false` and `caution({hazards:true})` reads 0. Browser presentation is separate; the
+gating logic is pinned by `node --test tests/unit/race-control.test.mjs`, focused rules tests, seconds):
 0. `RaceControl.update` early exits: not racing (`G.state` other than race), Time Trial or quali → reset, no
    flag ever (a T1 pile-up in quali flies nothing); a WATCH replay owns the snapshot; a peer that does not
    `ownsRaceControl()` computes nothing; and the hazard query runs only every `QUERY_EVERY`.
@@ -117,9 +119,9 @@ reads 0 in the VM: debris needs a browser; browser presentation is separate; the
    3a. What counts and when it drops out: SKILL.md "What `hazards()` counts". Sample `caution({hazards:true})`
    every 0.25 s through the settle window and report the PEAK; a below-`SC_MIN` peak after a big pile-up is a
    hazards() design gap (cars are not hazards), not "works as designed" — say so instead of retuning a threshold.
-   3c. Stopped cars are a second source: `js/race/stopped-cars.js` (`StoppedCars.picture`) adds to `caution().total`
+   3b. Stopped cars are a second source: `js/race/stopped-cars.js` (`StoppedCars.picture`) adds to `caution().total`
    but not to `caution({hazards:true})`, which returns `DebrisWorld.hazards()` only.
-   3b. `debris({burst:n})` spawns at the PLAYER with NO `sourceCars`: a burst repro can reach SC but never RED.
+   3c. `debris({burst:n})` spawns at the PLAYER with NO `sourceCars`: a burst repro can reach SC but never RED.
 4. Multiplayer: only the **host** computes flags; guests adopt host `apply()`.
    **`__apex.net()` does NOT carry caution** — compare `__apex.caution()` on
    BOTH peers. Guest green while host shows VSC (roles correct via
@@ -128,7 +130,7 @@ reads 0 in the VM: debris needs a browser; browser presentation is separate; the
 
 ### SC deploys but never comes back in (stuck out)
 
-Browser first: `__apex.caution()` then read `level`, `sinceT`, `cause`. `held` is not in the hook result (a held flag shows its own `cause`, "STORM" for the storm); a flag older than `SC_MAX` of `sinceT` is not the hazard loop.
+Read `__apex.caution()`: `level`, `sinceT`, `cause`. `held` is not in the hook result (a held flag shows its own `cause`, "STORM" for the storm).
 
 **"SC deploys but never comes back in" (stuck out)** — all in `RaceControl.update()`, pinned by `race-control.test.mjs` ("a stuck hazard cannot neutralise the race forever", "a frozen flag still AGES", "hold(): a scripted flag flies past the SC cap"):
 - Normal exits: hazards fall below SC_MIN and `sinceT >= MIN_HOLD` (`SC_HOLD` 45 s for a safety car, #5893) lowers it a level at a time, or the hard cap (`SC_MAX` for VSC/SC, `YELLOW_MAX`) forces GREEN even with the hazard picture intact, then `CAP_REARM_HOLD` suppresses a same-level re-raise from that stale picture (an escalation still flies). A flag that outlives `SC_MAX` of `caution().sinceT` is therefore not the hazard loop: look for a `held` flag.
@@ -136,7 +138,29 @@ Browser first: `__apex.caution()` then read `level`, `sinceT`, `cause`. `held` i
 - Debris going inactive or CAUTIONS switched off mid-flag freezes the LEVEL but it still ages to the cap (`capDropIfExpired`); `caution(false)` drops it at once.
 - "Back in" for the player is two separate things: the flag (`caution().level`) and the OVERTAKE hold / game.js speed cap (step 4).
 - Guest: green on the host but SC on the guest = missed `EV.CAUTION` (`apply()`); `update()` returns early for guests, so only a host message clears it (`reset()` clears it when `G.state !== "race"`).
-- Repro in the VM: `caution(true)`, raise the flag, step past `SC_MAX` of sim time (or `hold()`) and read `caution().sinceT`/`level` each step.
+- Repro in the VM (`g = await createGame({track:"monza"})`): `g.apex.caution(true); g.apex.caution({force:3, cause:"X"})`,
+  then `g.step(n)` past `SC_MAX` of sim time, reading `caution().level`/`sinceT`/`cause` AND asserting
+  `g.G.state === "race"` on every read: the default race reaches `results` around 130-140 s of sim time, and
+  `update()` then resets to GREEN, which reads like a dropped hold. `caution({force:0})` releases it. A hazard-raised
+  flag needs `rapier:true` (checklist above). Pattern: `tests/unit/agent-hooks-vm.test.mjs` "caution({force:3})…".
+
+### Red flag → restart (wrong order, frozen field, OVERTAKE back too soon)
+
+RED is never scripted (`hold()` clamps to SC) and never networked (a networked race holds an SC instead): it needs
+`RED_MIN` on `redTotal`, i.e. ≥ 2 source cars (`js/race/race-control.js`).
+1. RaceControl: phase `stopping` for `RED_STOP`, `held` until `RED_STOP + RED_HOLD`, then exactly ONE restart
+   request (`restartQueued`; `takeRestart()` consumes it).
+2. Order: `syncRedOrder()` in `js/game.js` runs after every `raceCtl.update`/`apply` and snapshots the running
+   order into `redOrder` once at the flag, so passes made braking for the red do not stand; it clears `redOrder`
+   once no red or queued restart needs it. A wrong restart order starts here.
+3. Restart: the race tick's `takeRestart()` → `clearHold()` → `redFlagRestart()` re-grids by `redOrder` rank,
+   rewinds the LEADER's lap (others keep the laps they were down), re-arms the lights (standing restart) under
+   `Scopes.enter("race", {why:"restart-red"})` (never raceCtl: `raceCtl.rewound()` carries the OVERTAKE hold). It
+   declines once any car has finished → `redOrder.clear()` and scope `restart-declined`.
+4. OVERTAKE returns at the leader's first crossing after the restart (`otHoldLap`, Workflow step 4).
+Tests: `race-control.test.mjs` ("the red procedure: stopping, held, then exactly ONE restart request…", "after a red
+flag OVERTAKE returns…", "a red flag whose restart is declined…", "game.js redFlagRestart lowers the hold only…"),
+`red-flag-pit-vm.test.mjs`, `red-flag-fuel-vm.test.mjs`, `scopes-vm.test.mjs`.
 
 ## Common Mistakes
 

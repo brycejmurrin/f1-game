@@ -1490,10 +1490,11 @@ const NetPlay = (function () {
         // re-sends it above). A 1 Hz strategy refresh of a parked car is noise.
         if (c === localCar || c.retired || wire < 0 || remotes.has(wire)) continue;
         let last = aiStrategyPhases.get(wire);
-        if (fresh && last) broadcastStrategy(strategyState(c, wire, deps.track.def.id), fresh);
         const phase = !last || allArrived || c.tyreStints !== last.stints
             || c.pitState !== last.pit || c.pitArmed !== last.armed || c.pitFitted !== last.fitted
             || (c.pitNext && c.pitNext.id) !== last.next || c.compoundShortAtFinish !== last.compound;
+        // A phase change already sends the full state to everyone below; a fresh peer needs no second copy (#11972).
+        if (fresh && last && !phase) broadcastStrategy(strategyState(c, wire, deps.track.def.id), fresh);
         if (phase || now - last.at >= 1000) {
           broadcastStrategy(strategyState(c, wire, deps.track.def.id, !phase));
           // Stagger the 1 Hz refresh: each AI car's phase is pushed LATER by its wire id, so the field's

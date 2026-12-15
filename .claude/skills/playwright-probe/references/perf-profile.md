@@ -73,7 +73,7 @@ copies.
 
 ### Legacy inline harness
 
-Prefer `tools/perf/profile.mjs` (or `profile-gameloop.mjs` for a raw profile). Hand-roll only for custom staging
+Prefer `tools/perf/profile.mjs` (or `node tools/shot/profile-gameloop.mjs` for a raw profile). Hand-roll only for custom staging
 (`setTimeOfDay("night")` before `Profiler.start`, a specific car count). Pattern:
 free port → static server → Chromium + SwiftShader → CDP
 `Profiler.enable/start/stop` → write JSON to `scratch/profiles/`.

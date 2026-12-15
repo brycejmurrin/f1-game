@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mergeStatus, mergeFlags, mergeLabel, measuredTip, refusedRows, trainBoardable, STALE_MIN } from "../../tools/ci/lib/merge-status.mjs";
-import { stalls, footer, staleGate, parkedGate, openTrainCars, lastTrainClose, measure, idleMinutes, configWaitMinutes, RECENT_PULLS, PARK_IDLE_MIN, UNMOVED_MIN, TRAIN_IDLE_MIN, QUEUE_MIN, EXCLUDE_MIN, STALL_IDLE_MIN } from "../../tools/ci/land-stall.mjs";
+import { stalls, footer, staleGate, parkedGate, openTrainCars, lastTrainClose, measure, idleMinutes, configWaitMinutes, tipReds, tipRedAct, boardPath, isCiApp, printLine, BULLETIN_HOURS, RECENT_PULLS, PARK_IDLE_MIN, UNMOVED_MIN, TRAIN_IDLE_MIN, QUEUE_MIN, EXCLUDE_MIN, STALL_IDLE_MIN } from "../../tools/ci/land-stall.mjs";
 import { measure as boardMeasure } from "../../tools/ci/pr-board.mjs";
 import { evaluate, brief } from "../../tools/ci/pr-board.mjs";
 
@@ -284,4 +284,58 @@ test("#9184 row 8 STALL-IDLE: green cars with no train open > STALL_IDLE_MIN, on
   const withTrain = stalls({ open: [...open, pr(8, { head: { sha: "8", ref: "train/x" }, labels: [] })], statuses, recentTrains, now: NOW });
   assert.deepEqual(withTrain.filter((x) => x.kind === "idle").length, 0);
   assert.equal(withTrain.filter((x) => x.kind === "config").length, 1);
+});
+
+// #12051 fix 1: train #12026 (2026-12-14 20:06Z) confirmed menu-baseline.spec.js red on the tip's own base; the
+// apex26-ci app posted the bulletin, no worker owned the fix, and admit read 0. Now land-stall names it with its act.
+const bulletin = (id, at, login, first) => ({ id, created_at: at, user: { login }, body: `${first}\n\nmore`, html_url: `u${id}` });
+const BASE_RED = bulletin(7712278215, "2026-12-14T20:06:30Z", "apex26-ci-7341[bot]", "tip-red: ci.yml run 49378801557 on 50bf00ad — merge-train base run (base-run.yml) for train #12026: `tests/specs/menu-baseline.spec.js` fails");
+const labelled = (n, label, extra = {}) => ({ number: n, labels: [{ name: label }], ...extra });
+
+test("TIP-RED (#12051 fix 1): an open bulletin, the CI app's included; a tip-green or a later merged deploy:red PR closes it", () => {
+  assert.equal(isCiApp("apex26-ci-7341[bot]"), true);
+  assert.equal(isCiApp("apex26-ci"), false, "a user login without [bot] is not the app");
+  assert.deepEqual(tipReds([BASE_RED]), [{ workflow: "ci.yml", runId: 49378801557, at: "2026-12-14T20:06:30Z", url: "u7712278215" }]);
+  assert.deepEqual(tipReds([bulletin(1, "2026-12-14T20:00:00Z", "someone", "tip-red: ci.yml run 5 on x")]), [], "a stranger's bulletin is not read");
+  const green = bulletin(9, "2026-12-14T21:00:00Z", "github-actions[bot]", "tip-green: ci.yml run 49400000000 on 6bbc7ef1 passed");
+  assert.deepEqual(tipReds([BASE_RED, green]), []);
+  assert.deepEqual(tipReds([BASE_RED], { pulls: [labelled(12060, "deploy:red", { merged_at: "2026-12-14T21:30:00Z" })] }), []);
+  assert.equal(tipReds([BASE_RED], { pulls: [labelled(12060, "deploy:red", { merged_at: "2026-12-14T19:00:00Z" })] }).length, 1, "a fix merged before the red closes nothing");
+  assert.equal(tipReds([BASE_RED], { pulls: [labelled(12060, "area:tooling", { merged_at: "2026-12-14T21:30:00Z" })] }).length, 1);
+  const pages = bulletin(3, "2026-12-14T19:00:00Z", "github-actions[bot]", "tip-red: pages.yml run 77 on 50bf00ad failure");
+  assert.deepEqual(tipReds([BASE_RED, pages]).map((r) => r.workflow), ["pages.yml", "ci.yml"], "oldest first, one per workflow");
+});
+
+test("TIP-RED act: an open deploy:red PR is the fix in flight; none → ONE DEPLOY-RED fixer, exempt from admit 0", () => {
+  const [red] = tipReds([BASE_RED]);
+  assert.equal(tipRedAct(red, [labelled(12061, "deploy:red")]), "fix in flight: #12061 (deploy:red) — wait for it to land, then sync");
+  assert.equal(tipRedAct(red, []), "launch ONE DEPLOY-RED 49378801557 fixer unless one is live for this tip (brief.mjs dup --deploy-red 49378801557); exempt from admit 0");
+  const now = Date.parse("2026-12-14T20:26:30Z");
+  const out = stalls({ open: [], tipRed: [red], now });
+  assert.equal(printLine(out[0]), `TIP-RED ci.yml run 49378801557 20m: open tip-red bulletin on Board #1780 (u7712278215) → ${tipRedAct(red, [])}`);
+  assert.equal(footer(out), "= land-stall 1 stall(s) (1 tip red, 0 land unmoved, 0 clean-unarmed, 0 stale-gate, trains ok, 0 queued)");
+  assert.equal(boardPath(now), "issues/1780/comments?since=2026-12-13T20:00:00Z");
+  assert.equal(BULLETIN_HOURS, 24);
+});
+
+test("land-stall measure: reads the Board's bulletins page by page; an unreadable Board loses only TIP-RED", () => {
+  const now = Date.parse("2026-12-14T20:26:30Z");
+  const filler = Array.from({ length: 100 }, (_, i) => bulletin(i + 1, "2026-12-14T10:00:00Z", "apex26-ci-7341[bot]", `note ${i}`));
+  const make = (board) => (path) => {
+    if (path === RECENT_PULLS) return { json: [] };
+    if (path.startsWith("pulls?")) return { json: [] };
+    if (path.startsWith("branches/")) return { json: { commit: { sha: TIP } } };
+    if (path.includes("/runs")) return { json: { workflow_runs: [] } };
+    if (path.startsWith("issues/1780/comments")) return board(path);
+    return { json: [] };
+  };
+  const ok = measure({ request: make((p) => ({ json: p.endsWith("page=1") ? filler : [BASE_RED] })), now, env: { APEX_PR_SNAPSHOT: "0" } });
+  assert.equal(ok.ok, true, ok.error);
+  assert.deepEqual(ok.stalls.map((x) => x.line.split(":")[0]), ["TIP-RED ci.yml run 49378801557 20m"], "the bulletin on page 2 is read");
+  const err = console.error; console.error = () => {};
+  try {
+    const down = measure({ request: make(() => ({ error: "HTTP 502" })), now, env: { APEX_PR_SNAPSHOT: "0" } });
+    assert.equal(down.ok, true);
+    assert.deepEqual(down.stalls, []);
+  } finally { console.error = err; }
 });

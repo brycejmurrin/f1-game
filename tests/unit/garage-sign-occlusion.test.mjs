@@ -30,7 +30,7 @@ import { ROOT } from "../helpers/root.mjs";
 
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
 
-const NEAR = 0.5;      // metres in front of the sign's plane that count as "mounted over it"
+const NEAR = 0.6;      // metres in front of the sign's plane that count as "mounted over it"
 const MAX_PCT = 5;     // the coverage a sign may lose before it reads as cut
 const GX = 60, GY = 12;
 
@@ -65,9 +65,15 @@ function harness() {
   for (const f of ["js/track/core/geom.js", "js/track/core/pit.js", "js/garage/scene-prims.js", "js/garage/scene-equipment.js",
                    "js/garage/scene-live.js", "js/garage/scene-dress.js", "js/garage/experience.js", "js/garage/scene.js"])
     vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  // Record the gantry's real call so the ray-cast below rebuilds exactly it.
+  const gantry = [];
+  vm.runInContext(`{ const f = GarageEquipment.monitorGantry;
+    GarageEquipment.monitorGantry = (out, ...a) => { __gantry.push(a); return f(out, ...a); };
+    __gantryBuild = (a) => { const o = { pos: [], nrm: [], col: [], idx: [] }; f(o, ...a); return o; }; }`,
+  Object.assign(ctx, { __gantry: gantry }));
   const GarageScene = vm.runInContext("GarageScene", ctx);
   GarageScene.init(gfx);
-  return { GarageScene, meshes, warnings };
+  return { GarageScene, meshes, warnings, gantry, gantryBuild: ctx.__gantryBuild };
 }
 
 const TEAM = { id: "mclaren", name: "McLaren", short: "MCL",
@@ -134,7 +140,7 @@ test("the harness builds the dress and live quads, not just the shell", () => {
   assert.ok(quads.length >= 15, `only ${quads.length} wall quads — the dress or live group did not build`);
 });
 
-test("no wall sign has opaque geometry mounted over it within half a metre", () => {
+test("no wall sign has opaque geometry mounted over it within 0.6 m", () => {
   const { GarageScene, meshes } = harness();
   GarageScene.draw(TEAM, LIV, [0, 1.6, 0], null, 0, { wins: 3, night: false });
   const { quads, tris } = collect(meshes);
@@ -145,4 +151,58 @@ test("no wall sign has opaque geometry mounted over it within half a metre", () 
       cut.push(`quad n=[${q.n}] at (${q.P[0].map((x) => x.toFixed(2))}) ${size[0].toFixed(2)}x${size[1].toFixed(2)} m: ${pct.toFixed(1)}% behind near geometry`);
   }
   assert.deepEqual(cut, [], "signs with something mounted in front of them:\n" + cut.join("\n"));
+});
+
+// The gantry from the presets that look at the -X wall (#12127). HERO and REAR
+// put the eye in the bay with the -X wall in frame; a ray from the eye to each
+// cell of every -X wall sign must not cross the gantry's own triangles. The eye
+// is SP_VIEWS' orbit (js/garage/setup-camera.js), read from its source.
+function presetEye(name) {
+  const src = read("js/garage/setup-camera.js");
+  const ctr = src.match(/SP_CAR_CTR = \[([^\]]+)\]/)[1].split(",").map(Number);
+  const v = src.match(new RegExp(`\\b${name}:\\s*\\{ az: Math\\.PI(?: \\* ([\\d.]+))?,\\s*el: ([\\d.]+), dist: ([\\d.]+)`));
+  const az = Math.PI * (v[1] ? +v[1] : 1), el = +v[2], d = +v[3];
+  return [ctr[0] + Math.sin(az) * d * Math.cos(el), ctr[1] + d * Math.sin(el), ctr[2] + Math.cos(az) * d * Math.cos(el)];
+}
+function rayHits(o, p, T) {   // Moller-Trumbore on the segment o -> p
+  const e1 = [0, 1, 2].map((k) => T[1][k] - T[0][k]), e2 = [0, 1, 2].map((k) => T[2][k] - T[0][k]);
+  const dir = [0, 1, 2].map((k) => p[k] - o[k]);
+  const cr = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const h = cr(dir, e2), det = dot(e1, h);
+  if (Math.abs(det) < 1e-12) return false;
+  const s = [0, 1, 2].map((k) => o[k] - T[0][k]), u = dot(s, h) / det;
+  if (u < 0 || u > 1) return false;
+  const q = cr(s, e1), w = dot(dir, q) / det;
+  if (w < 0 || u + w > 1) return false;
+  const t = dot(e2, q) / det;
+  return t > 1e-6 && t < 1 - 1e-6;
+}
+const MAX_GANTRY_PCT = 2;
+test("the monitor gantry hides under 2% of any -X wall sign from HERO and REAR", () => {
+  const { GarageScene, meshes, gantry, gantryBuild } = harness();
+  GarageScene.draw(TEAM, LIV, [0, 1.6, 0], null, 0, { wins: 3, night: false });
+  assert.equal(gantry.length, 1, "the scene no longer hangs exactly one monitor gantry");
+  const o = gantryBuild(gantry[0]), tris = [];
+  for (let i = 0; i + 2 < o.idx.length; i += 3)
+    tris.push([0, 1, 2].map((k) => { const j = o.idx[i + k]; return [o.pos[j * 3], o.pos[j * 3 + 1], o.pos[j * 3 + 2]]; }));
+  const signs = collect(meshes).quads.filter((q) => q.n[0] > 0.5 && q.P[0][0] < -4.9);
+  assert.ok(signs.length >= 2, `only ${signs.length} -X wall signs found`);
+  const bad = [];
+  for (const name of ["hero", "rear"]) {
+    const eye = presetEye(name);
+    for (const q of signs) {
+      const lo = [Math.min(...q.P.map((p) => p[2])), Math.min(...q.P.map((p) => p[1]))];
+      const hi = [Math.max(...q.P.map((p) => p[2])), Math.max(...q.P.map((p) => p[1]))];
+      let hid = 0;
+      for (let j = 0; j < GY; j++) for (let i = 0; i < GX; i++) {
+        const pt = [q.P[0][0], lo[1] + (hi[1] - lo[1]) * (j + 0.5) / GY, lo[0] + (hi[0] - lo[0]) * (i + 0.5) / GX];
+        if (tris.some((T) => rayHits(eye, pt, T))) hid++;
+      }
+      const pct = 100 * hid / (GX * GY);
+      if (pct >= MAX_GANTRY_PCT)
+        bad.push(`${name}: sign at z ${lo[0].toFixed(2)}..${hi[0].toFixed(2)} y ${lo[1].toFixed(2)}..${hi[1].toFixed(2)}: ${pct.toFixed(1)}% behind the gantry`);
+    }
+  }
+  assert.deepEqual(bad, [], "the monitor gantry hides a -X wall sign:\n" + bad.join("\n"));
 });

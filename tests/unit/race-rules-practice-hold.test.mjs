@@ -106,6 +106,27 @@ test("#11846 R2: the LIFT latch is the car's — a restart mid-countdown with th
   assert.equal(jsp.cueUp(), true, "the new car's cue is the one reported shown");
 });
 
+test("#11971 R1: a re-press refused by a full banner queue keeps the shown cue, so lights-out clears it", () => {
+  let thr = 1, accept = true;
+  const calls = [];
+  const ctx = vm.createContext({ Math, Number, Object, Input: { throttleLevel: () => thr }, GameAudio: { penalty() {} } });
+  seedLog(ctx);
+  runFile(ctx, "js/race/sporting-regs.js");
+  runFile(ctx, "js/race/jump-start-penalty.js");
+  const G = { session: "race", practice: false, track: {}, raceT: 0.05, resultT: 1, vTop: () => 90,
+    announce: (m) => { calls.push(m); return accept; } };
+  const jsp = vm.runInContext("JumpStartPenalty", ctx).create(G, {
+    autoThrottle: () => false, inputOf: () => null, launchT0: () => 0, soundOn: () => false,
+    isQuali: () => false, isTimeTrial: () => false,
+  });
+  const car = { human: true, isPlayer: true, code: "PLY", penalty: 0, speed: 0 };
+  jsp.tickGrid(car);                                // hold: the LIFT card goes up
+  thr = 0; jsp.tickGrid(car);                       // lift: the hold latch clears, the card is still on screen
+  thr = 1; accept = false; jsp.tickGrid(car);       // re-press with the banner queue full: refused
+  assert.equal(calls.length, 2, "the re-press offered the cue again");
+  assert.equal(jsp.cueUp(), true, "the first card is still up, so lights-out must clear it");
+});
+
 // ── #6628 ────────────────────────────────────────────────────────────────────
 const SC_PILE = { total: 10, redTotal: 1, sectors: [0, 10, 0], worst: { count: 10, sector: 1, frac: 0.4 } };
 const QUIET = { total: 0, redTotal: 0, sectors: [0, 0, 0], worst: { count: 0, sector: -1, frac: 0 } };

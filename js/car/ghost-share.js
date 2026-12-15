@@ -274,9 +274,9 @@ const GhostShare = (function () {
           ? Object.fromEntries(Object.keys(v).sort().map(k => [k, stable(v[k], depth + 1)])) : v;
       };
       const groups = [
-        ["weather", ["weather", "weatherPlan", "tod"]],
+        ["weather", ["weather", "weatherPlan", "tod", "wind"]],
         ["car setup", ["car"]],
-        ["driving model", ["physics", "tune", "difficulty", "tyreWear"]],
+        ["driving model", ["physics", "tune", "difficulty", "tyreWear", "damage"]],
         ["controls", ["controls"]],
         ["circuit version", ["layout"]],
       ];
@@ -285,6 +285,11 @@ const GhostShare = (function () {
       for (const [label, keys] of groups) {
         let missing = false, differs = false;
         for (const k of keys) {
+          // SessionRecords omits REAL wind and disabled damage from class keys.
+          if (k === "wind" || k === "damage") {
+            if (a[k] !== b[k]) differs = true;
+            continue;
+          }
           if (a[k] === undefined || b[k] === undefined || (k !== "weatherPlan" && (a[k] === null || b[k] === null))) {
             missing = true; continue;
           }
@@ -343,8 +348,8 @@ const GhostShare = (function () {
     return g.t[i] + (g.t[j] - g.t[i]) * f;
   }
 
-  function hashCode(hash) {
-    const match = String(hash || "").match(/(?:^#|&)ghost=([^&]+)/);
+  function hashCode(hash = "") {
+    const match = hash.match(/(?:^#|&)ghost=([^&]+)/);
     return match ? match[1] : null;
   }
   function withoutGhost(href) {
@@ -369,7 +374,8 @@ const GhostShare = (function () {
     const mine = ++hashGeneration;
     const raw = typeof location !== "undefined" ? hashCode(location.hash) : null;
     if (!raw) return null;
-    const result = await decode(raw);
+    // Decode the URL component once, as for a pasted link. Keep raw for the stale-link check.
+    const result = await decode("ghost=" + raw);
     // Decoding may outlive this link or the menu that accepted it. Preserve a
     // deferred link for the next menu visit; never clear a newer fragment.
     if (mine !== hashGeneration || hashCode(location.hash) !== raw ||

@@ -1,6 +1,6 @@
 ---
 name: runtime-hunt
-description: "Use when a session hunts bugs by RUNNING the game: leaks or hitches across race restarts, slow race entry, scripted menu play that ends black or throws, needs-browser rows. Not for: one breakpoint → js-debugger; a static slice hunt → code-hunter."
+description: "Use when hunting bugs by RUNNING the game: leaks or hitches across restarts or circuit switches, slow race entry, scripted menu play ending black or throwing, needs-browser rows. Not for: one breakpoint → js-debugger; static hunt → code-hunter."
 ---
 
 # Runtime hunt — find bugs by running the game
@@ -20,8 +20,10 @@ A SESSION playbook, never a subagent: a subagent never starts a browser (AGENTS.
    (`apex_debug_chrome`, CLI `node tools/mcp/debug-chrome.mjs start --headless-game`); it never launches one, and
    it never runs beside chrome-devtools (skill `js-debugger`), and `apex_track` holds the browser lock while open
    (docs/AGENT-SURFACE.md): a mode that needs two runs them as separate PASSES (detach, stop that Chrome, then open
-   the next).
-   Long runs go through `apex_job_start` / `apex_job_status {wait}` (rule 4), not a foreground wait.
+   the next). `--headless-game` ends with `__apex.headless(true)`, which skips `render()` and freezes the canvas
+   (docs/DEBUG-HOOKS.md §headless): call `__apex.headless(false)` before any `awaitPresent`, black-frame or
+   frame-budget read, or every frame reads stale.
+   Long runs go through `apex_job_start` / `apex_job_status {wait}` (rule 4; MCP `wait` is integer seconds 1–45), not a foreground wait.
 3. **Hunt** in one mode (below); each suspect gets a repro you ran, its numbers and the file:line you traced with
    `apex-lsp` (skill `code-nav`).
 4. **Verify.** Agent `finding-verifier` on every claim (≤ 15 per call). Only CONFIRMED rows rank; NEEDS-BROWSER
@@ -32,7 +34,9 @@ A SESSION playbook, never a subagent: a subagent never starts a browser (AGENTS.
    `gh api` POST), its checklist linking each finding and the note (skill `steward` `references/labels.md` §Hunt and
    survey output). The issue closes once every row is handed off (D-059). Detach js-debugger, close the page.
    Note: `node tools/docs/hunt-note.mjs --mode <perf|play|slug> --findings rows.json --write` writes the ranked table
-   and Hand-off skeleton to that path.
+   and Hand-off skeleton to that path. Row keys: `repro`, `at` (`file:line`), `mechanism`,
+   `impact` (`crash|black|freeze|hitch|leak|noise`), `fix`, `test`, `measured: true`; any other key is dropped
+   silently (`file` renders as `?`) and a row without `measured` reads `est.`
 
 | # | Repro (exact calls) | file:line | Mechanism (trigger → effect) | Player impact | Fix sketch | Test that would catch it |
 |---|---|---|---|---|---|---|
@@ -43,10 +47,14 @@ produced it is `est.`
 ## Mode A — perf / leak
 
 Pass 1, js-debugger attached: `debugger_profile` cpu / heap / hitch, `debugger_listeners`, `debugger_instances`.
-Pass 2, chrome-devtools: `take_heapsnapshot` → `compare_heapsnapshots` → `get_heapsnapshot_retainers`. Also `apex_profile`
-(frame budget, CPU/copy spans), `apex_job_start` kinds `memory_census` / `gpu_memory_census` / `vm_lifecycle`,
-`apex-lsp`. Browser-free first: `node tools/perf/vm-leak-census.mjs` (handles, listeners, timers per race → menu cycle)
-and `node tools/gfx/mem-census.mjs` (heap per track load). Repeat-loop design, the hooks to read and the leak bar: [references/perf-leak.md](references/perf-leak.md).
+Pass 2, chrome-devtools: the heap recipe in skill `mcp-probe`
+[references/chrome.md](../mcp-probe/references/chrome.md) §Heap leak across N races (`take_heapsnapshot` →
+`compare_heapsnapshots` → `get_heapsnapshot_retaining_paths`). Also `apex_profile` (frame budget, CPU/copy spans),
+`apex_job_start` kinds `memory_census` / `gpu_memory_census` / `vm_lifecycle`, `apex-lsp`. Browser-free first:
+`node tools/perf/vm-leak-census.mjs` (handles, listeners, timers per race → menu cycle). `node tools/gfx/mem-census.mjs`
+(heap per track load) launches Chromium: a pass-2 browser run under the lock (rule 5), or its job form
+`apex_job_start {kind: memory_census}`. Repeat-loop design, the hooks to read and the leak bar:
+[references/perf-leak.md](references/perf-leak.md).
 
 ## Mode B — scripted play
 
@@ -55,7 +63,7 @@ real `index.html` menu ids, `debugger_exception_log` / `debugger_exceptions` for
 (`click`, `evaluate_script`, `list_console_messages`), OR `apex_track` (a persistent headless `__apex` session); `apex-lsp`.
 After every transition: evaluate `node tools/gfx/black-frame-check.mjs --expr` in the page (awaitPromise), save the
 reply, then `node tools/gfx/black-frame-check.mjs --verdict reply.json` (exit 1 = black with the context not lost).
-The flow list, the per-transition read-out and the black-garage calibration case:
+The flow list, the per-transition read-out and the forced-black calibration case:
 [references/scripted-play.md](references/scripted-play.md).
 
 ## GPU — what this box can say
@@ -72,6 +80,10 @@ from two places the hunter does not drive itself:
 
 ## Worked examples
 
-Templates under `docs/notes/`: `RUNTIME-HUNT-PERF-2026-11-24` (mode A), `RUNTIME-HUNT-PLAY-2026-11-24` (mode B),
-plus `-RACE-ENTRY-2026-11-25`, `-MODES-2026-11-25` and `-CIRCUIT-SWITCH-2026-11-27`; the audio/MP hunt is tracking
-issue #6460 (its note stays on its branch). Read the closest one before writing yours.
+Templates: `docs/notes/RUNTIME-HUNT-CIRCUIT-SWITCH-2026-11-27.md` (the live one); archived under
+`docs/archive/notes/`: `RUNTIME-HUNT-PERF-2026-11-24` (mode A), `RUNTIME-HUNT-PLAY-2026-11-24` (mode B),
+`-RACE-ENTRY-2026-11-25` and `-MODES-2026-11-25`; the audio/MP hunt is tracking issue #6460 (its note stays on its
+branch). Read the closest one before writing yours.
+
+Editing this skill's tools (`tools/docs/hunt-note.mjs`, `tools/gfx/black-frame-check.mjs`):
+`node --test tests/unit/hunt-note.test.mjs tests/unit/black-frame-check.test.mjs`.

@@ -2,7 +2,7 @@
 // own config change unmoved) or `re-read`. Pure core plus measure() over an injected request; no network.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { tappedHead, chainSince, intentKey, ownIntent, decide, lineFor, footer, gateVoidsConfig, lastTapAt, candidate, judge, measure } from "../../tools/ci/config-carry.mjs";
+import { tappedHead, chainSince, intentKey, ownIntent, ownDelta, OWN_COMMIT_CAP, decide, lineFor, footer, gateVoidsConfig, lastTapAt, candidate, judge, measure } from "../../tools/ci/config-carry.mjs";
 
 const sha = (c) => c.repeat(40);
 const A = sha("a"), B = sha("b"), M = sha("c"), T = sha("d"), O = sha("e");
@@ -84,8 +84,32 @@ test("candidate: a ready land PR without hold whose newest gate refuses config",
   assert.equal(lastTapAt([{ event: "labeled", label: { name: "land" }, created_at: "x" }]), null);
 });
 
+test("ownDelta: the union of the own commits' paths; an unreadable or capped commit is an error", () => {
+  const row = (s, ...names) => ({ json: { sha: s, files: names.map((n) => ({ filename: n })) } });
+  assert.deepEqual(ownDelta([row(B, "tests/unit/land-stall.test.mjs"), row(O, "js/core/log.js", "tests/unit/land-stall.test.mjs")]), { paths: ["js/core/log.js", "tests/unit/land-stall.test.mjs"] });
+  assert.deepEqual(ownDelta([{ json: { sha: B, files: [{ filename: "js/core/lazy-bundles.js", previous_filename: "tools/ci/pr-line.mjs" }] } }]).paths, ["js/core/lazy-bundles.js", "tools/ci/pr-line.mjs"]);
+  assert.equal(ownDelta([{ error: "HTTP 404" }]).error, "HTTP 404");
+  assert.equal(ownDelta([{ json: { sha: B } }]).error, "commit bbbbbbbb lists no files");
+  assert.equal(ownDelta([{ json: { sha: B, files: Array.from({ length: 300 }, (_, i) => ({ filename: `f${i}` })) } }]).error, "commit bbbbbbbb lists 300 files (the API stops at 300)");
+});
+
+test("decide (#12051 fix 2): own commits touching plain paths only carry; a config path in the delta re-reads", () => {
+  const was = ownIntent([file("tools/ci/pr-board.mjs", "-a\n+b")]);
+  const chain = { chain: [{ sha: B, tipMerge: false }, { sha: M, tipMerge: true }] };
+  const plain = decide({ pr: 7, head: B, from: A, chain, was, now: was, delta: { paths: ["tests/unit/land-stall.test.mjs", "js/core/log.js"] } });
+  assert.equal(lineFor(plain), `#7 carry routine ${B.slice(0, 8)}`);
+  assert.equal(plain.why, "1 own commit(s) since aaaaaaaa touch plain paths only (2); own config change unchanged (1 path(s))");
+  const cfg = decide({ pr: 7, head: B, from: A, chain, was, now: was, delta: { paths: ["tests/unit/land-stall.test.mjs", "tools/ci/pr-line.mjs"] } });
+  assert.equal(lineFor(cfg), "#7 re-read tools/ci/pr-line.mjs");
+  const bad = decide({ pr: 7, head: B, from: A, chain, was, now: was, delta: { error: "HTTP 502" } });
+  assert.equal(lineFor(bad), "#7 re-read (own commit(s) since the tap: bbbbbbbb (HTTP 502))");
+  // A plain delta never overrides a moved own config change.
+  const moved = ownIntent([file("tools/ci/pr-board.mjs", "-a\n+c")]);
+  assert.equal(decide({ pr: 7, head: B, from: A, chain, was, now: moved, delta: { paths: ["js/core/log.js"] } }).verdict, "re-read");
+});
+
 // A replay of #9343 (2026-12-08): tapped at daadb8ed, one tip merge, the same own config change → carry routine.
-function world({ headPatch = "@@ -50 +50 @@ moved\n-a\n+b", events = [tap("2026-12-08T08:00:00Z")], gateDesc = "= merge-gate refused — config=FAIL" } = {}) {
+function world({ headPatch = "@@ -50 +50 @@ moved\n-a\n+b", events = [tap("2026-12-08T08:00:00Z")], gateDesc = "= merge-gate refused — config=FAIL", ownPush = null } = {}) {
   const pr = { number: 7, draft: false, labels: [{ name: "land" }], head: { sha: M, ref: "codex/x" }, body: "" };
   const seen = [];
   const request = (path) => {
@@ -94,7 +118,8 @@ function world({ headPatch = "@@ -50 +50 @@ moved\n-a\n+b", events = [tap("2026-
     if (path.includes("/statuses")) return { json: [gate("failure", gateDesc)] };
     if (path.startsWith("issues/7/events")) return { json: events };
     if (path.includes("ci.yml/runs")) return { json: { workflow_runs: [run(A, "2026-12-08T07:50:00Z"), run(M, "2026-12-08T13:00:00Z")] } };
-    if (path.startsWith("pulls/7/commits")) return { json: [commit(A, sha("0")), commit(M, A, T)] };
+    if (path.startsWith("pulls/7/commits")) return { json: ownPush ? [commit(A, sha("0")), commit(M, A, T), commit(O, M)] : [commit(A, sha("0")), commit(M, A, T)] };
+    if (ownPush && path === `commits/${O}`) return { json: { sha: O, files: ownPush.map((filename) => ({ filename })) } };
     if (path.startsWith("compare/") && path.endsWith(A)) return { json: { files: [file("tools/ci/pr-board.mjs", "@@ -1 +1 @@\n-a\n+b")] } };
     if (path.startsWith("compare/") && path.endsWith(M)) return { json: { files: [file("tools/ci/pr-board.mjs", headPatch)] } };
     return { error: `unexpected ${path}` };
@@ -109,6 +134,21 @@ test("judge / measure: carry routine after a clean tip merge; re-read when the m
   assert.deepEqual(v.rows.map(lineFor), [`#7 carry routine ${M.slice(0, 8)}`]);
   const moved = world({ headPatch: "@@ -1 +1 @@\n-a\n+b2" });
   assert.deepEqual(measure({ request: moved.request, env: { APEX_PR_SNAPSHOT: "0" } }).rows.map(lineFor), ["#7 re-read tools/ci/pr-board.mjs"]);
+});
+
+test("judge / measure (#12043 replay): a push of plain test files after the tap carries; a config file re-reads", () => {
+  const at = (files) => {
+    const w = world({ ownPush: files });
+    w.pr.head.sha = O;
+    const request = (p) => (p.includes("ci.yml/runs") ? { json: { workflow_runs: [run(A, "2026-12-08T07:50:00Z"), run(O, "2026-12-08T13:00:00Z")] } }
+      : p.startsWith("compare/") && p.endsWith(O) ? w.request(p.replace(O, M)) : w.request(p));
+    return { v: measure({ request, env: { APEX_PR_SNAPSHOT: "0" } }), seen: w.seen };
+  };
+  const plain = at(["tests/unit/land-stall.test.mjs", "tests/unit/config-carry.test.mjs", "tests/data/flaky-quarantine.json"]);
+  assert.deepEqual(plain.v.rows.map(lineFor), [`#7 carry routine ${O.slice(0, 8)}`]);
+  assert.deepEqual(plain.seen.filter((p) => p.startsWith("commits/") && !p.includes("/statuses")), [`commits/${O}`], "only own commits are read, not tip merges");
+  assert.deepEqual(at(["tests/unit/land-stall.test.mjs", "tools/ci/pr-line.mjs"]).v.rows.map(lineFor), ["#7 re-read tools/ci/pr-line.mjs"]);
+  assert.equal(OWN_COMMIT_CAP, 10);
 });
 
 test("judge: a PR that never carried config-ok, or a gate passing config, is not due", () => {
