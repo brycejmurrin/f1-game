@@ -122,6 +122,18 @@ function apexOccupancy(status) {
   return {state: 'clear', reason: null};
 }
 
+// The hosted canary and pilot health must agree before reporting a free worker.
+export function captureOccupancy(capture) {
+  const occupancy = apexOccupancy(capture);
+  if (occupancy.state !== 'clear') return occupancy;
+  if (!Object.hasOwn(capture, 'browserJob') || !Array.isArray(capture.testBg?.browserRunning) ||
+      capture.testBg.error || typeof capture.playwright?.busy !== 'boolean') {
+    return {state: 'unknown', reason: 'host_status_unverified'};
+  }
+  if (capture.playwright.suite) return {state: 'blocked', reason: 'host_playwright'};
+  return occupancy;
+}
+
 function sameDebugChrome(lease, status) {
   return !!lease?.debugLaunch && status?.debugChrome?.up === true &&
     status.debugChrome.launchId === lease.debugLaunch.id && status.debugChrome.endpoint === lease.debugLaunch.endpoint;
@@ -879,11 +891,7 @@ export async function createGateway({
     const capture = captureWorker.status === 'fulfilled' ? resultBody(captureWorker.value) : null;
     const unverified = captureWorker.status === 'rejected' && captureWorker.reason?.data?.reason === 'capture_worker_unverified'
       ? captureWorker.reason.data : null;
-    let occupancy = apexOccupancy(capture);
-    if (occupancy.state === 'clear' && (!Object.hasOwn(capture, 'browserJob') ||
-        !Array.isArray(capture.testBg?.browserRunning) || capture.testBg.error || typeof capture.playwright?.busy !== 'boolean')) {
-      occupancy = {state: 'unknown', reason: 'host_status_unverified'};
-    }
+    const occupancy = captureOccupancy(capture);
     return structuredResult({
       debugger: debuggerWorker.status === 'fulfilled' ? resultBody(debuggerWorker.value) : {readiness: 'unknown'},
       capture: {readiness: occupancy.state === 'clear' ? 'ready' : occupancy.state, blocker: unverified?.reason ?? occupancy.reason,
