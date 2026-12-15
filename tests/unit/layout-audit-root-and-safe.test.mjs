@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { diffAudits, diffVerdict, formatDiff } from "../../tools/ui/audit-diff.mjs";
 import { paintInsets, judgePaint } from "../../tools/lib/paint-floor.mjs";
-import { markAbsentRoot, geometryEmulation, printedDprNote } from "../../tools/ui/layout-audit.mjs";
+import { mergeAuditRows, markAbsentRoot, geometryEmulation, printedDprNote } from "../../tools/ui/layout-audit.mjs";
 import { createLayoutAuditTimings } from "../../tools/ui/layout-audit-timings.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
@@ -119,4 +119,19 @@ test("layout reports mark hidden roots unmeasured and retain specific failures",
   assert.equal(markAbsentRoot(row({ rootPresent: false, skipped: "timeout" })).skipped, "timeout");
   assert.equal(markAbsentRoot(row()).skipped, undefined);
   assert.equal(markAbsentRoot({}).skipped, undefined);
+});
+
+test("a partial audit indexes refreshed cells once and keeps other themes and scales", () => {
+  let reads = 0;
+  const rows = Array.from({ length: 100 }, (_, i) => ({
+    get screen() { reads++; return "screen" + i; }, viewport: "phone@109", theme: "dark",
+  }));
+  const prior = rows.map(r => ({ screen: r.screen, viewport: r.viewport }));
+  const light = { ...prior[0], theme: "light" };
+  const absent = { ...prior[1], viewport: "phone@100", rootPresent: false };
+  reads = 0;
+  const merged = mergeAuditRows([...prior, light, absent], rows);
+  assert.equal(reads, rows.length);
+  assert.deepEqual(merged, [light, absent, ...rows]);
+  assert.equal(absent.skipped, "Screen root missing or hidden");
 });
