@@ -1,6 +1,6 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
-## 2026-12-14 — PR #<n> (cursor/photo-library-bg-lazy-0b2f): #12105 lazy library background fetch
+## 2026-12-14 — PR #12128 (cursor/photo-library-bg-lazy-0b2f): #12105 lazy library background fetch
 
 `js/ui/photo-studio-ui.js lines` 1183 → **1187** (+4). Deliberate raise past the absorb: on-demand `library("background")` handler with try/catch fallback for session-only rows; `album()` stops spreading full background data URLs.
 `(tree) assertPins` 8710 → **8705** (-5). Deliberate raise past the absorb: new `#12105` unit test uses behaviour asserts instead of extra `assert.match` pins.
