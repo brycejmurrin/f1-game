@@ -19,17 +19,14 @@ export function menuReady(sel) {
 // THE CIRCUIT PREVIEW HAS SETTLED: js/ui/select-screen.js has fitted and drawn
 // #sel-preview-map, or the bounded wait gives up and the probe measures what is
 // there. Serializable (page.waitForFunction ships its source), so no closures.
-// A draw stamps `data-drawn`; before it the canvas holds the shell's 520x300
-// attribute default and nothing else, which an aspect-only check accepted at
-// once wherever the box still matched that buffer (both iPad cells read
-// `map 520x300 BLANK` on 2026-10-05 while the real draw was seconds away). So:
-// drawn, or — for a build without the stamp — off the default buffer or inked,
-// and in every case a real buffer whose aspect matches its box.
+// sizePreviewMapBox resizes both buffer and CSS before the deferred paint.
+// Even a fitted, aspect-matched canvas can still be empty. Wait for the
+// data-drawn stamp or, on builds without it, actual ink in the buffer.
 export function previewMapSettled() {
   const cv = document.getElementById("sel-preview-map");
   if (!cv || typeof cv.getContext !== "function") return true; // nothing to wait for
   if (cv.width <= 8 || cv.height <= 8) return false;
-  if (!cv.hasAttribute("data-drawn") && cv.width === 520 && cv.height === 300) {
+  if (!cv.hasAttribute("data-drawn")) {
     let inked = false;
     try {
       const d = cv.getContext("2d").getImageData(0, 0, cv.width, cv.height).data;

@@ -356,6 +356,28 @@ test('a paged MCP preview withholds the cursor until the original page is read',
   assert.equal(summarizeOutput({ transcript: { nextCursor: opaque } }).transcript.nextCursor, opaque);
 });
 
+test('a truncated apex_job_status history withholds both continuations until replay', t => {
+  const root = fixture(t);
+  const jobs = Array.from({ length: 50 }, (_, id) => ({
+    jobId: `capture_shot-${id}`, kind: 'capture_shot', state: 'done', exit: 0, durable: true,
+    log: `artifacts/logs/apex-jobs/capture_shot-${id}.log`, stderr: `artifacts/logs/apex-jobs/capture_shot-${id}.err`,
+    argv: ['node', 'tools/shot/shot.mjs', 'bahrain', '--backend=webgl2', '--gpu=swiftshader', '--width=640', '--height=360'],
+  }));
+  const body = { ok: true, jobs, total: 64, offset: 0, limit: 50, count: 50, nextOffset: 50,
+    nextCursor: 'older-jobs', hint: '14 older job(s) not shown; pass nextCursor as cursor with the same filters, or use nextOffset.' };
+  const original = { content: [{ type: 'text', text: JSON.stringify(body) }], structuredContent: body };
+  for (const [level, previewRows] of [['compact', 3], ['diagnostic', 8]]) {
+    const preview = presentMcpResult(original, { root, level }).structuredContent;
+    assert.deepEqual(preview.page, { rows: jobs.length, previewRows, requiresReplay: true });
+    const summary = preview.summary.structuredContent;
+    assert.equal(summary.jobs.at(-1).sourcePointer, '/structuredContent/jobs');
+    assert.equal(summary.nextOffset, undefined);
+    assert.equal(summary.nextCursor, undefined);
+    assert.equal(summary.hint, undefined);
+    assert.deepEqual(readOriginalMcpArtifact({ root, artifact: preview.artifact }), original);
+  }
+});
+
 test('an offset-page preview withholds the producer offset until replay', t => {
   const root = fixture(t);
   const rows = Array.from({ length: 25 }, (_, id) => ({ id, label: "fixture row ".repeat(250) }));
@@ -522,6 +544,20 @@ test('status-bearing collections prioritize late issues independently of their n
   const plain = summarizeOutput({ rows: Array.from({ length: 20 }, (_, value) => ({ value })) }).rows;
   assert.deepEqual(plain.slice(0, 3), [{ value: 0 }, { value: 1 }, { value: 2 }]);
 });
+test('completed jobs retain independent failure signals in bounded previews', () => {
+  for (const signal of [{ verdict: 'failed' }, { severity: 'critical' }, { level: 'error' },
+    { ok: false }, { pass: false }, { success: false }, { valid: false }, { error: 'capture timeout' }]) {
+    const rows = Array.from({ length: 9 }, (_, id) => ({ id, status: 'completed' }));
+    Object.assign(rows[8], signal);
+    for (const level of ['compact', 'diagnostic']) {
+      const preview = summarizeOutput({ rows }, { level }).rows;
+      assert.deepEqual(preview[0], rows[8]);
+      assert.equal(preview.at(-1).displayedIndices[0], 8);
+      assert.deepEqual(preview.at(-1).statusCounts, { completed: 9 });
+    }
+  }
+});
+
 test('successful rows with structured warnings retain warning priority and source status counts', () => {
   const rows = Array.from({ length: 160 }, (_, id) => ({ id, status: 'PASS', detail: 'healthy '.repeat(30) }));
   rows[130].warning = 'stale sensor receipt';

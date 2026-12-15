@@ -146,6 +146,13 @@ export function controlClash(a, d) {
 
 const nested = (a, d) => (a.contains || []).includes(d.key) || (d.contains || []).includes(a.key);
 
+/** Pair visible readouts and controls before formatting keys, which may contain +. */
+export function hudControlClashes(hb, vis) {
+  const hudClash = [];
+  for (const a of hb) for (const d of vis) if (!nested(a, d) && rectHit(a, d)) hudClash.push(`${a.key}+${d.key}`);
+  return hudClash;
+}
+
 /** The spec's verdict over probe records. `ins` = {sal, sar, sat, sab}.
  *  Returns pair names as `${a.key}+${d.key}` in the spec's order. */
 export function analyzeOverlap(records, W, H, ins = {}) {
@@ -156,11 +163,11 @@ export function analyzeOverlap(records, W, H, ins = {}) {
   // measured but never paired.
   const vis = records.filter((e) => e.visible && e.role === "ctrl");
   const hb = records.filter((e) => e.visible && e.role === "hud");
-  const overlaps = [], hudClash = [];
+  const overlaps = [], hudClash = hudControlClashes(hb, vis);
   for (let x = 0; x < vis.length; x++)
     for (let y = x + 1; y < vis.length; y++)
       if (!nested(vis[x], vis[y]) && controlClash(vis[x], vis[y])) overlaps.push(`${vis[x].key}+${vis[y].key}`);
-  for (const a of hb) for (const d of vis) if (!nested(a, d) && rectHit(a, d)) hudClash.push(`${a.key}+${d.key}`);
+
   for (let x = 0; x < hb.length; x++)
     for (let y = x + 1; y < hb.length; y++)
       if (!nested(hb[x], hb[y]) && rectHit(hb[x], hb[y])) hudClash.push(`${hb[x].key}+${hb[y].key}`);

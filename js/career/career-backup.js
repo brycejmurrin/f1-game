@@ -801,7 +801,8 @@ const CareerBackup = (function () {
           if (previous == null) continue;
           if (round === 0) captured.push(step);
           let saved;
-          try { saved = await CareerRestorePoints.capture(step.f, step.i, previous, { reason: "before-import" }); } catch (_) { saved = null; }
+          const requireSheets = step.sheets.writes.length > 0 || step.sheets.removes.length > 0;
+          try { saved = await CareerRestorePoints.capture(step.f, step.i, previous, { reason: "before-import", requireSheets }); } catch (_) { saved = null; }
           const refused = refusedCapture(step, saved);
           if (refused) return refused;
         }

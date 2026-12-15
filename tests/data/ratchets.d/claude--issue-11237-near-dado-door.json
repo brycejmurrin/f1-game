@@ -1,0 +1,11 @@
+{
+  "files": {
+    "js/game.js": {
+      "lines": -9
+    }
+  },
+  "tree": {
+    "eagerCodeBytes": 18,
+    "vmSrcLoads": -1
+  }
+}

@@ -153,7 +153,7 @@ function hullKeyOf(teamId, partsKey, seat, liv) {
 // garage-first-frame red). Pull an eye past Z_DOOR - SP_DOOR_IN back along its own ray to that plane: the aim is
 // unchanged, only the distance shortens, and it is continuous as the orbit turns. Returns the distance scale (1 =
 // untouched). Pure: tests/unit/garage-panel-side.test.mjs.
-const SP_DOOR_IN = 0.35;
+const SP_DOOR_IN = 0.65;   // #11237: 0.35 -> 0.65, probed on TLX/WGX
 function keepInsideDoor(eye, ox, oy, oz, zDoor) {
   const zMax = zDoor - SP_DOOR_IN;
   if (!(eye[2] > zMax) || !(oz < zMax)) return 1;

@@ -6698,12 +6698,12 @@ test("TLX ignores old epochs, inspector/lost-device completions and disjoint res
   assert.equal(h.ms(), -1); assert.equal(h.timer().samples, 1); assert.equal(h.timer().sampleAt, -1);
 });
 
-function glxTimerFixture() {
+function glxTimerFixture(queryHooks = {}) {
   const src = read("js/render/glx/gpu-timer.js");
   let now = 100, disjoint = false, lost = false, available = true;
   const ext = { TIME_ELAPSED_EXT: 1, GPU_DISJOINT_EXT: 2 };
   const gl = { QUERY_RESULT_AVAILABLE: 3, QUERY_RESULT: 4, createQuery: () => ({}), beginQuery() {}, endQuery() {}, deleteQuery() {},
-    getParameter: () => disjoint, getQueryParameter: (_q, k) => k === 3 ? available : 4e6 };
+    getParameter: () => disjoint, getQueryParameter: (_q, k) => k === 3 ? available : 4e6, ...queryHooks };
   const make = new Function("gl", "ext", "clock", "ctxGone", `
     let _gpuTimerExt = ext, _gpuTimerOn = false, _gpuQPending = [], _gpuQActive = null, _gpuMs = -1;
     let _gpuSamples = 0, _gpuSampleAt = -1;
@@ -6716,6 +6716,28 @@ function glxTimerFixture() {
   return { ...make(gl, ext, () => now, () => lost), clock(t) { now = t; }, disjoint(v) { disjoint = v; },
     lost() { lost = true; }, ready(v) { available = v; } };
 }
+
+test("GLX keeps sampling when results take longer than the query ring", () => {
+  let frame = 0, created = 0, deleted = 0, peak = 0;
+  const h = glxTimerFixture({
+    createQuery() { created++; peak = Math.max(peak, created - deleted); return { frame }; },
+    deleteQuery() { deleted++; },
+    getQueryParameter(q, key) {
+      const ready = frame - q.frame >= 8;
+      if (key === this.QUERY_RESULT_AVAILABLE) return ready;
+      assert.ok(ready, "never block for an unfinished query");
+      return 4e6;
+    },
+  });
+  h.timer(true);
+  for (; frame < 120; frame++) { h.begin(); h.end(); }
+  assert.ok(h.timer().samples > 5, "submissions resume after the first batch");
+  assert.equal(h.ms(), 4);
+  assert.ok(peak <= 5);
+  assert.equal(deleted, h.timer().samples, "no evictions");
+  h.timer(false);
+  assert.equal(deleted, created);
+});
 
 test("GLX timing serial counts completed queries, not cached reads, and survives invalidation", () => {
   const h = glxTimerFixture();

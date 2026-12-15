@@ -7,7 +7,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
-import { cssRules, decl, declares } from "../helpers/css-rules.mjs";
+import { cssRules, decl, declares, rulesFor } from "../helpers/css-rules.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
 const rd = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
@@ -156,4 +156,69 @@ test("compact short-viewport sheets re-derive --tap-paint against the paint zoom
   assert.equal(decl(rules, SEL, "zoom"), "var(--_sheet-z)", "compact .sheet zooms by --_sheet-z");
   assert.equal(decl(rules, SEL, "--tap-paint"), "max(24px, calc(var(--tap-paint-at) / var(--_sheet-z)))",
     "compact .sheet divides --tap-paint by the paint scale, not bare --ui-scale");
+});
+
+// HOW TO PLAY on a short phone-landscape sheet (#12238).
+// On a compact (short) landscape sheet the title, the section strip and the head-parked CLOSE share ONE chrome row
+// (css/dialogs.css), so the reading pane owns every other pixel. The tall (portrait) and wide-rail shapes keep their
+// own placement. Measured in Chromium on Bryce's live profile (scratch probe, PR body):
+// 852x344 compact  body 194 -> 248 of a 315 px sheet (0.62 -> 0.79)
+// 852x283 compact  body 134 -> 188 of 255 (0.53 -> 0.74)
+// 852x393 wide     body 268 of 365 (0.73, unchanged); 393x852 and 1728x1117 unchanged.
+// This file pins the structure statically and checks the row budget against the phone windows; the pixel proof is the
+// layout-audit `howtoplay` cell on the PR.
+
+const htpRules = cssRules(fs.readFileSync(path.join(ROOT, "css/dialogs.css"), "utf8"));
+const phoneWindows = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/data/phone-windows.json"), "utf8")).windows;
+const PRE = '#howtoplay #howtoplay-inner[data-density="compact"]:not([data-shape="tall"])';
+const LONE = ":is(button, a):only-child";
+const one = (sel) => {
+  const hit = rulesFor(htpRules, sel);
+  assert.equal(hit.length, 1, `exactly one rule for ${sel}`);
+  assert.deepEqual(hit[0].context, ["@layer overlays"], `${sel} sits in @layer overlays (beats overlays.css by specificity)`);
+  return hit[0].decls;
+};
+
+test("compact HOW TO PLAY: two grid rows, chrome in row 1, the body owns row 2", () => {
+  const sheet = one(`${PRE}:has(> .sheet-foot > ${LONE})`);
+  assert.equal(sheet.get("grid-template-rows"), "auto minmax(0, 1fr)", "one chrome row + the reading pane");
+  assert.equal(sheet.get("grid-template-columns"), "auto minmax(0, 1fr) auto", "title | strip | CLOSE");
+  const head = one(`${PRE} > .sheet-head:has(~ .sheet-foot > ${LONE})`);
+  const nav = one(`${PRE} > #htp-contents:has(~ .sheet-foot > ${LONE})`);
+  const foot = one(`${PRE} > .sheet-foot:has(> ${LONE})`);
+  const body = one(`${PRE} > .sheet-body:has(~ .sheet-foot > ${LONE})`);
+  for (const [name, d, col] of [["head", head, "1"], ["strip", nav, "2"], ["CLOSE", foot, "3"]]) {
+    assert.equal(d.get("grid-row"), "1", `${name} in the chrome row`);
+    assert.equal(d.get("grid-column"), col, `${name} column`);
+  }
+  assert.equal(body.get("grid-row"), "2");
+  assert.equal(body.get("grid-column"), "1 / -1", "the body spans the full width");
+  assert.equal(head.get("flex-wrap"), "nowrap", "the title never wraps into a second chrome line");
+});
+
+test("compact HOW TO PLAY: no tap target is shrunk", () => {
+  for (const r of rulesFor(htpRules, /#howtoplay-inner/)) {
+    for (const p of ["min-height", "height", "max-height", "font-size", "zoom"]) {
+      assert.ok(!r.decls.has(p), `${r.selector} must not set ${p}: chips and CLOSE keep the --tap floor`);
+    }
+  }
+});
+
+test("row budget from the CSS: the body is >= 40% of the sheet at 852x344 and 852x393", () => {
+  // Chrome rows are READ from the compact grid (every `auto` track but the 1fr body); each is at most 1.5 taps
+  // (44 px CSS tap; measured 65 px row = 1.48 taps). A second chrome row here (the pre-#12238 strip row) fails 344.
+  // The wide 393 sheet keeps a thin head (< 1 tap) and the CLOSE foot. Sheet = window minus 8 px top, inset bottom.
+  const TAP = 44, ROW = TAP * 1.5;
+  const rows = one(`${PRE}:has(> .sheet-foot > ${LONE})`).get("grid-template-rows").split(/\s+(?![^(]*\))/);
+  const chromeRows = rows.filter((t) => t === "auto").length;
+  assert.equal(chromeRows, rows.length - 1, "every non-body track is chrome");
+  const sheetH = (h, bottom) => h - 8 - Math.max(bottom, 8);
+  const cases = [
+    { name: "852x344 compact", h: 344, bottom: phoneWindows.safari.insets.bottom, chrome: chromeRows * ROW, need: 0.7 },
+    { name: "852x393 wide", h: phoneWindows.standalone.height, bottom: phoneWindows.standalone.insets.bottom, chrome: TAP + ROW, need: 0.4 },
+  ];
+  for (const c of cases) {
+    const s = sheetH(c.h, c.bottom);
+    assert.ok((s - c.chrome) / s >= c.need, `${c.name}: body ${(s - c.chrome).toFixed(0)} of ${s} px`);
+  }
 });

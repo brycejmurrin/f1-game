@@ -9,6 +9,8 @@ interface RaceControlPort {
   readonly state: GameCtx["state"];
   readonly session: GameCtx["session"];
   readonly timeTrial: boolean;
+  /** A full-field practice session (G.practice; session stays "race"): cautions top out at VSC (#12246). */
+  readonly practice: boolean;
   readonly _s8Stamp: GameCtx["_s8Stamp"];
   readonly raceT: number;
   readonly raceWeather: GameCtx["raceWeather"];

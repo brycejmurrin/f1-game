@@ -41,7 +41,7 @@ test('tier-4 recovery keeps inverse projection current through ordinary camera s
     apex.camera('chase'); check();
     assert.equal(G.lens.near, .9);
     apex.camera('helmet'); check();
-    assert.equal(G.lens.near, .3);
+    assert.equal(G.lens.near, .09);
   } finally { game.close(); }
 });
 function ctx(values, code) {

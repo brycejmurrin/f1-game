@@ -44,7 +44,7 @@ __apex.diag({download:false}).env.backend   // "three" | "webgl2" | "webgpu"
   `VisorOptics.stats()` (`shown`) before touching a shader; an overlay nobody
   cleared on race exit (no `VisorOptics.clear()` call on that path) is the usual
   cause.
-- **Car/body function edits:** `lsp_definition` it first: a hoisted duplicate
+- **Car/body function edits:** `lsp {op: "definition"}` it first: a hoisted duplicate
   declaration in the same IIFE silently wins (skill code-nav).
 
 ## Grok Bot box Chrome: use llvmpipe, not SwiftShader
