@@ -57,8 +57,14 @@ export const WATCHED = Object.freeze({
 });
 /** The bot login this job posts as; with the repository owner, the only authors whose bulletins count. */
 export const BULLETIN_BOT = "github-actions[bot]";
-/** Who may post a bulletin for `repo` ("owner/name"): this job and the repository owner. Pure. */
-export const bulletinAuthors = (repo) => [BULLETIN_BOT, String(repo || "").split("/")[0]].filter(Boolean);
+/** The apex26-ci app's bot login (`apex26-ci-7341[bot]`): merge-train.mjs posts its base-red `tip-red:` with LAND_TOKEN,
+ *  that app (Board 1780: 12 bulletins since 2026-11-20, #12072 row 1). An app login ends in `[bot]`, which no user can
+ *  take. land-stall.mjs isCiApp is the same test; this job checks out only this file, so it is inlined. Pure. */
+export const isCiApp = (login) => /^apex26-ci(-\d+)?\[bot\]$/.test(String(login || ""));
+/** Who may post a bulletin for `repo` ("owner/name"): this job, the repository owner and the apex26-ci app (each
+ *  app login seen in `comments`), so a CI-posted tip-red is open until a later tip-green closes it. Pure. */
+export const bulletinAuthors = (repo, comments = []) => [BULLETIN_BOT, String(repo || "").split("/")[0],
+  ...new Set((comments || []).map((c) => c?.user?.login).filter(isCiApp))].filter(Boolean);
 /** First line of a bulletin: `tip-red: <workflow> run <id> ...` / `tip-green: <workflow> run <id> ...`. */
 export const BULLETIN_RE = /^(tip-red|tip-green):\s*(\S+\.ya?ml)\s+run\s+(\d+)/;
 // lib/conclusions.mjs RED, inlined: this job checks out only this file (tests/unit/ci-conclusions.test.mjs pins the copy).
@@ -112,7 +118,7 @@ export function decide({ run, deployBranch, repo, comments = [], labels = [], jo
   if (run.head_branch !== deployBranch) return none(`run ${run.id} is on ${run.head_branch}, not the deploy branch`);
   if (!repo || run.head_repository?.full_name !== repo) return none(`run ${run.id} is not on this repository's branch (${run.head_repository?.full_name || "?"})`);
   if (spec.events && !spec.events.includes(run.event)) return none(`${wf} run ${run.id} is a ${run.event} run; only ${spec.events.join("/")} runs judge the tip`);
-  const open = openBulletins(comments, bulletinAuthors(repo));
+  const open = openBulletins(comments, bulletinAuthors(repo, comments));
   const mine = open[wf];
   let conclusion = run.conclusion;
   if (spec.sweepJobs) {
@@ -219,7 +225,7 @@ export function sweepDecide({ tipSha, tipAt, runs = [], nowMs, deployBranch, rep
   if (own.length) return none(`only cancelled or skipped pages.yml runs on ${sha8(tipSha)}: no verdict yet`);
   const age = nowMs - Date.parse(tipAt || "");
   if (!(age >= MISSING_GRACE_MS)) return none(`no pages.yml run on ${sha8(tipSha)} yet (tip ${Number.isFinite(age) ? `${Math.round(age / 60_000)} min` : "of unknown age"}, grace ${MISSING_GRACE_MS / 3600_000} h)`);
-  if (openBulletins(comments, bulletinAuthors(repo))[wf]?.kind === "tip-red") return none(`no pages.yml run on ${sha8(tipSha)}, and a tip-red bulletin is already open`);
+  if (openBulletins(comments, bulletinAuthors(repo, comments))[wf]?.kind === "tip-red") return none(`no pages.yml run on ${sha8(tipSha)}, and a tip-red bulletin is already open`);
   return { action: "missing", label: null, workflow: wf, reason: `no pages.yml run on the tip ${sha8(tipSha)} after ${Math.round(age / 3600_000)} h` };
 }
 /** The bulletin for a tip no Pages run ever judged. `run 0`: any later Pages green (with byte proof) closes it. Pure. */
@@ -337,7 +343,7 @@ export function runAlarm(argv, { env = process.env, gh = ghCli, sleep = napSync,
     } catch (e) { log(`::warning::tip-alarm: job lookup failed (${first(e)}); the bulletin names the run only`); }
     body = redBody({ run, workflow: verdict.workflow, jobs });
   } else if (verdict.action === "green") {
-    body = greenBody({ run, workflow: verdict.workflow, redRunId: openBulletins(comments, bulletinAuthors(repo))[verdict.workflow].runId });
+    body = greenBody({ run, workflow: verdict.workflow, redRunId: openBulletins(comments, bulletinAuthors(repo, comments))[verdict.workflow].runId });
   } else if (verdict.action === "missing") {
     body = missingBody({ tipSha: missing, branch, repo });
   }
