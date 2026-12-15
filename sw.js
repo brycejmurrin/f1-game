@@ -597,7 +597,8 @@ async function matchPreferCurrent(req, accept, found) {
     if (!accept) return await caches.match(req);
     for (const name of await caches.keys()) {
       if (ordered.includes(name)) continue;
-      const hit = await caches.match(req, { cacheName: name });
+      let hit;
+      try { hit = await caches.match(req, { cacheName: name }); } catch (_) { continue; }
       if (hit && await accept(hit)) return hit;
     }
   } catch (_) { /* cache unavailable: let the caller use the network */ }
@@ -2350,9 +2351,13 @@ self.addEventListener("fetch", (event) => {
           if (res === undefined) {
             const bare = new URL(url.href);
             bare.search = ""; bare.hash = "";
-            const shell = (await matchPreferCurrent(req)) || (url.search && await matchPreferCurrent(bare.href)) || (await matchPreferCurrent("index.html"));
-            if (shell) return shell;
-            res = await Promise.race([network, timeout]);
+            // A slow cache lookup must not hold up a fresh shell that arrives after the grace period.
+            const cached = (async () => (await matchPreferCurrent(req))
+              || (url.search && await matchPreferCurrent(bare.href)) || matchPreferCurrent("index.html"))();
+            // A late 503 or disconnect must leave the original lookup eligible.
+            const fresh = network.then(reply => reply?.ok ? reply : cached, () => cached);
+            res = await Promise.race([fresh, cached]);
+            if (!res) res = await Promise.race([network, timeout]);
           }
         } else res = await Promise.race([network, timeout]);
         if (res && res.ok) return res;

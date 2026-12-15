@@ -839,6 +839,32 @@ test("a network that answers inside the shell race still wins over the cached sh
   const res = await harness.fetchEvent({ method: "GET", mode: "navigate", url: `${ORIGIN}/` }).responsePromise;
   assert.equal(await res.text(), "network shell");
 });
+for (const status of [200, 503, 0]) {
+  test(`navigation keeps a pending cache read in the shell race when the network returns ${status || "an error"}`, async () => {
+    const url = `${ORIGIN}/index.html`;
+    const read = deferred(), network = deferred();
+    let lookups = 0;
+    const h = createHarness({
+      immediateTimeoutMs: SHELL_RACE_MS,
+      storageMatchImpl(request) {
+        if (requestKey(request) !== url) return;
+        if (++lookups > 1) throw new Error("cache unavailable");
+        return read.promise;
+      },
+      fetchImpl: async request => requestKey(request) === url + "?track=spa" ? network.promise : new Response('{"build":321}'),
+    });
+    h.stores.set("apex26-321", new Map([[url, new Response("cached shell")]]));
+    const ev = h.fetchEvent({ method: "GET", mode: "navigate", url: url + "?track=spa" });
+    await new Promise(setImmediate);
+    assert.equal(lookups, 1);
+    if (status) network.resolve(new Response("network", { status }));
+    else network.reject(new TypeError("offline"));
+    await new Promise(setImmediate);
+    read.resolve();
+    assert.equal(await (await ev.responsePromise).text(), status === 200 ? "network" : "cached shell");
+    assert.equal(lookups, 1);
+  });
+}
 test("with no cached shell the navigation keeps waiting past the shell race for the network", async () => {
   const harness = createHarness({ immediateTimeoutMs: SHELL_RACE_MS, navigator: { onLine: true }, fetchImpl: lateShell(150, "first shell") });
   const res = await harness.fetchEvent({ method: "GET", mode: "navigate", url: `${ORIGIN}/` }).responsePromise;
@@ -2766,6 +2792,23 @@ for (const [badBuild, unreadable] of [[320, false], [321, false], [320, true], [
     assert.equal(packRequests, 0, "repairing and reading this content-addressed entry requires no download");
   });
 }
+
+test("an unreadable new generation cannot hide a later verified pack copy offline", async () => {
+  const contents = "pack", url = ORIGIN + "/assets/pack/x.bin?h=" + createHash("md5").update(contents).digest("hex");
+  const h = createHarness({
+    fetchImpl: async () => { throw new TypeError("offline"); },
+    storageMatchImpl(req, options) {
+      if (requestKey(req) === url && options?.cacheName === "apex26-322") throw new Error("cache read failed");
+    },
+  });
+  // Prime this worker's cache order before another worker adds generations.
+  await h.fetchEvent(new Request(ORIGIN + "/warm.js")).responsePromise;
+  h.stores.set("apex26-322", new Map());
+  h.stores.set("apex26-323", new Map([[url, new Response(contents)]]));
+  const event = h.fetchEvent(new Request(url));
+  assert.equal(await (await event.responsePromise).text(), contents);
+  await Promise.all(event.lifetimes);
+});
 
 test("a failed cache read still lets a hashed pack file recover from the network", async () => {
   const contents = "pack", url = ORIGIN + "/assets/pack/x.bin?h=" + createHash("md5").update(contents).digest("hex");
