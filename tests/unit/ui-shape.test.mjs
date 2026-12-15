@@ -39,7 +39,7 @@ for (const vp of MATRIX) {
   test(`UiShape pin: ${vp.name} ${vp.w}x${vp.h}`, () => {
     const s = load(vp);
     assert.equal(s.phone(), OLD.phone(vp));
-    assert.equal(s.phoneUi(), OLD.phone(vp));
+    assert.equal(s.phoneUi, undefined);
     assert.equal(s.coarsePointer(), vp.coarse);
     assert.equal(s.shortSide(), Math.min(vp.w, vp.h));
     assert.equal(s.viewport(), s.shortSide());
@@ -48,7 +48,7 @@ for (const vp of MATRIX) {
   });
 }
 
-// #7924 m10: coarse × short side 499/500/501. phone() is phoneUi(); viewport() returns the short side it held.
+// #7924 m10: coarse × short side 499/500/501. phone() is the public test; phoneUi is not exported.
 function loadHeld(w, h, coarse) {
   const dims = { innerWidth: w, innerHeight: h };
   const win = {
@@ -68,7 +68,7 @@ for (const row of PHONE_ALIAS) {
     assert.equal(s.viewport(), row.side);
     dims.innerWidth = 1;
     dims.innerHeight = 1;
-    assert.equal(s.phone(), s.phoneUi());
+    assert.equal(s.phoneUi, undefined);
     assert.equal(s.phone(), row.coarse && row.side <= 500);
     assert.equal(s.viewport(), row.side);
   });
