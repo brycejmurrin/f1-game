@@ -98,8 +98,13 @@ const SoakRun = (function () {
     st.lastS = p.s;
     let throttle = p.speed < vT, brake = p.speed > vT * 1.04;
     if (st.stalled > 10) { steer = M4.clamp(steer, -0.4, 0.4); throttle = true; brake = false; }
-    // Reserve lateral grip for centreline recovery under high cornering load (a = v²|k|).
-    else if (offRoad || (st.autopilot && Math.abs(p.x) > 0.8 * p.hw && p.speed * p.speed * Math.abs(kSteer) > 0.78 * aLat)) throttle = false;
+    else if (offRoad) throttle = false;
+    else if (st.autopilot && throttle) {
+      // Include outward drift over the next 0.2 s. Sustained bends can carry the car wide below peak load.
+      const drift = p.speed * Math.sin(p.angle) * 0.2;
+      const edge = Math.max(Math.abs(p.x), Math.abs(p.x + drift)) > 0.75 * p.hw;
+      if (edge && p.speed * p.speed * Math.abs(kSteer) > 0.55 * aLat) throttle = false;
+    }
     if (st.stalled > 420 && G.rescuePlayer) { st.stalled = 0; try { G.rescuePlayer(); } catch (_) { /* no rescue: keep trying */ } }
     return { steer, throttle, brake };
   }

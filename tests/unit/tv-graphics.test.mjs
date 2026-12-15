@@ -96,3 +96,15 @@ test("TvGraphics writes text only on change: 20 unchanged ticks set textContent 
   assert.equal(tv.status().on, true, "back on after the idle reset");
   tv.stop();
 });
+
+test("unchanged standings only search for the fastest lap holder", () => {
+  const { ctx } = boot();
+  const ranked = Array.from({ length: 22 }, (_, i) => ({ code: String(i + 1), pos: i + 1 }));
+  const previous = ctx.TvGraphics.diff([], ranked, "1").snapshot;
+  let searches = 0;
+  previous.find = function (fn) { searches++; return Array.prototype.find.call(this, fn); };
+  const result = ctx.TvGraphics.diff(previous, ranked, "2");
+  assert.equal(result.fastest.code, "2");
+  assert.equal(result.lower, null);
+  assert.ok(searches <= 1);
+});

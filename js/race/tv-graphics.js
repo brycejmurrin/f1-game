@@ -32,8 +32,9 @@ const TvGraphics = (function () {
         const over = (previous || []).find((r) => r.pos < from && now.get(r.code) > row.pos);
         if (over) lower = { code: row.code, from, to: row.pos, over: over.code };
       }
+      if (!row.fastest) continue;
       const was = (previous || []).find((r) => r.code === row.code);
-      if (row.fastest && (!was || !was.fastest) && (holder || row.best === Infinity || row.best < held)) fastest = { code: row.code };
+      if ((!was || !was.fastest) && (holder || row.best === Infinity || row.best < held)) fastest = { code: row.code };
     }
     return { snapshot: next, lower, fastest };
   }
