@@ -49,7 +49,8 @@ function markerColor(id, fallback) {
 
 function drawMinimap() {
   const player = G.player, cars = G.cars, track = G.track, timeTrial = G.timeTrial;
-  if (!player || !track || !track.map) return;
+  // The start tick reads map[0] and map[1]: a designer stub or failed build with < 2 points threw every frame (#12398 U1).
+  if (!player || !track || !Array.isArray(track.map) || track.map.length < 2) return;
   // hud-hide-map is display:none (cockpit/onboard cams, MINIMAL, map OFF): a
   // map nobody can see was sized, cached, blitted and dotted every HUD tick.
   // Forget its measurement key so the next visible draw measures afresh.

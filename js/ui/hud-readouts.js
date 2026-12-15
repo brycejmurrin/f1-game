@@ -461,8 +461,9 @@ const HudReadouts = (function () {
         const dHeld = dltT[i] > 0 && t != null;
         if (dltT[i] > 0) dltT[i] -= tickMs;
         // signedFixed: the sign from the ROUNDED delta (-0.0004 read "-0.000"); a split
-        // of a minute or more spells m:ss.mmm like the lap clock, not "75.123".
-        const num = dHeld ? signedFixed(dlt[i]) : t == null ? "" : t >= 60 && G.fmtTime ? G.fmtTime(t) : t.toFixed(3);
+        // of a minute or more spells m:ss.mmm like the lap clock, not "75.123" — judged on the
+        // ROUNDED ms, so 59.9996 reads "1:00.000", not "60.000" (#12398 U3).
+        const num = dHeld ? signedFixed(dlt[i]) : t == null ? "" : Math.round(t * 1000) >= 60000 && G.fmtTime ? G.fmtTime(t) : t.toFixed(3);
         hText(rows[i], t == null ? "--" : (sb ? "★" : pb ? "▼" : "▲") + num);
         prevBest[i] = bests ? bests[i] : Infinity;   // the reference the NEXT crossing's delta is taken against
         // Timing-screen colours: purple session best, green personal best,

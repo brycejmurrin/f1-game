@@ -493,3 +493,13 @@ test("CamTune DISTANCE push-in stops short of the target instead of crossing it 
   assert.equal(near[2], 0);
   CT.reset("chase");
 });
+
+test("__apex.freeCam cmd() sets the grid and DOF the UI sets; an unknown grid is ignored (#12398 U2)", () => {
+  const { dom, FC } = boot();
+  const s = FC.cmd({ grid: "thirds", dofFocus: 0.4, dofBlur: 0.2 });
+  assert.equal(s.grid, "thirds"); assert.equal(s.dofFocus, 0.4); assert.equal(s.dofBlur, 0.2);
+  assert.equal(dom.byId("fc-comp-grid").hidden, false, "the grid overlay shows, as the button's path does");
+  assert.equal(FC.cmd({ grid: "spiral" }).grid, "thirds", "an unknown grid name is ignored");
+  const c = FC.cmd({ dofFocus: 7, dofBlur: -1 });
+  assert.equal(c.dofFocus, 1); assert.equal(c.dofBlur, 0, "DOF clamps to 0..1");
+});
