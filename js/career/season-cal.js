@@ -217,6 +217,11 @@ function restart() {
 function matchesConfig(season, next) {
   return !!(season && season.config && JSON.stringify(normalize(season.config)) === JSON.stringify(normalize(next)));
 }
+function writeSeason(season, options) {
+  if (typeof store.write === "function") return store.write(SAVE_KEY, season, options);
+  const durable = store.set(SAVE_KEY, season, options) !== false;
+  return { ok: true, durable, reason: durable ? null : (store.broken || "Error") };
+}
 // Applying a changed setup replaces a saved championship. Resolve the revision
 // before changing either the active rules or the new season's in-memory state.
 function applyConfig(next) {
@@ -239,11 +244,7 @@ function applyConfig(next) {
   }
   const snap = frozenConfig(next);
   const season = { round: 0, pts: {}, teamPts: {}, driverCodes: {}, finishes: {}, roundPts: {}, config: snap };
-  if (typeof store.write === "function") lastSave = store.write(SAVE_KEY, season);
-  else {
-    const durable = store.set(SAVE_KEY, season) !== false;
-    lastSave = { ok: true, durable, reason: durable ? null : (store.broken || "Error") };
-  }
+  lastSave = writeSeason(season);
   // A refused write (ok:false: invalid, writer lock, unserialisable) stored nothing,
   // so the old rules and season stand (#11945 A2). A quota failure is ok:true,
   // durable:false: GameStore's session cache holds the requested season, so adopt
@@ -303,6 +304,15 @@ function resume(saved) {
   const rawIds = s && s.config && Array.isArray(s.config.trackIds) ? s.config.trackIds : null;
   const idx = rawIds ? knownMap(rawIds) : null;
   const remap = idx && idx.some((v) => v >= 0) ? idx : null;
+  // The current circuit disappeared. Its sprint and grid do not belong to
+  // the next playable weekend, even when every round has a sprint.
+  if (idx && Number.isInteger(s.round) && idx[s.round] === -1) {
+    delete s.stage;
+    delete s.qualiOrder;
+    delete s.qualiTrack;
+    delete s.qualiMode;
+    delete s.qualiSeat;
+  }
   if (remap && Number.isInteger(s.round) && s.round >= 0 && s.round <= rawIds.length) {
     s.round = remap.slice(0, s.round).filter((v) => v >= 0).length;
   }
@@ -379,11 +389,7 @@ function save(season, options) {
   }
   activeCfg = frozenConfig(season.config || activeCfg || config());
   season.config = activeCfg;
-  if (typeof store.write === "function") lastSave = store.write(SAVE_KEY, season, options);
-  else {
-    const durable = store.set(SAVE_KEY, season, options) !== false;
-    lastSave = { ok: true, durable, reason: durable ? null : (store.broken || "Error") };
-  }
+  lastSave = writeSeason(season, options);
   armRevision(season);
   return lastSave;
 }
@@ -396,11 +402,7 @@ function clear() {
     lastSave = { ok: false, durable: false, reason: "conflict" };
     return lastSave;
   }
-  if (typeof store.write === "function") lastSave = store.write(SAVE_KEY, null);
-  else {
-    const durable = store.set(SAVE_KEY, null) !== false;
-    lastSave = { ok: true, durable, reason: durable ? null : (store.broken || "Error") };
-  }
+  lastSave = writeSeason(null);
   activeSeason = null;
   activeCfg = null;
   resolved = null;

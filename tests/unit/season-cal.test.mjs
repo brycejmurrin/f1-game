@@ -1089,6 +1089,24 @@ test("load() never writes, and flags a season this build could not read whole (a
   assert.equal(whole.S.lastLoadLossy(), false, "so boot's migrate-and-save persists a season read whole");
 });
 
+test("dropping the current circuit resets its weekend, dropping an earlier one preserves it", () => {
+  for (const round of [1, 2]) {
+    const raw = { round, stage: "race", qualiOrder: ["d0"], qualiTrack: round === 1 ? "nosuch" : "imola",
+      qualiSeat: "d0", qualiMode: "season", config: { trackIds: ["monza", "nosuch", "imola"], sprint: true } };
+    const { S, stored } = load({ season: raw });
+    S.engage("season");
+    const s = S.load();
+    assert.equal(S.track(s.round).id, "imola");
+    assert.equal(S.stage(s), round === 1 ? "sprint" : "race");
+    assert.equal(S.midWeekend(s), round === 2);
+    for (const key of ["qualiOrder", "qualiTrack", "qualiMode", "qualiSeat"]) {
+      assert.deepEqual(s[key], round === 1 ? undefined : raw[key]);
+    }
+    assert.equal(S.save(s).reason, "unknown circuit");
+    assert.equal(stored.get("season").stage, "race");
+  }
+});
+
 test("a season with an unknown circuit races the stored round's circuit and is never saved shrunk", () => {
   // The stored round indexes the FULL calendar. Shrunk to the ids this build
   // knows, round 2 of [monza, nosuch, monaco, imola] pointed at imola (skipping
