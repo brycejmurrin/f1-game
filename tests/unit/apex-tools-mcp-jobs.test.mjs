@@ -2709,12 +2709,22 @@ test("a hud_mock cell shot resolves by cellId and packs without changing index o
   const detail = handlers.apex_job_status({ jobId });
   assert.ok(detail.content.some((item) => item.uri === uri));
   const packed = read(await handlers.apex_evidence_pack({
-    sources: [{ jobId, role: "shot", cellId: "phoneL" }], contactSheet: false,
+    sources: ["phoneL", "chase-default"].map(cellId => ({ jobId, role: "shot", cellId })), contactSheet: false,
   }));
   assert.equal(packed.ok, true, JSON.stringify(packed));
   assert.equal(packed.entries[0].status, "ready");
   assert.equal(packed.entries[0].cellId, "phoneL");
   assert.equal(packed.entries[0].role, "shot");
+  const { createEvidenceCompare, EVIDENCE_COMPARE_SCHEMA } = await import("../../tools/mcp/apex-evidence-compare.mjs");
+  const compare = createEvidenceCompare({ ...extrasCtx().ctx, resolveEvidence: resolveJobEvidence });
+  const [before, after] = packed.entries.map(({ jobId, role, cellId, version }) => ({ jobId, role, cellId, version }));
+  const result = read(await compare({ before, after }));
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.deepEqual(result.pixels, { changed: 600, total: 600, fraction: 1, format: "rgba8-srgb" });
+  const schema = EVIDENCE_COMPARE_SCHEMA.properties.before.properties.cellId;
+  assert.equal(new RegExp(schema.pattern).test(before.cellId), true);
+  assert.equal(read(await compare({ before, after: { ...after, version: before.version } })).error, "job_evidence_changed");
+  assert.equal(read(await compare({ before, after: { ...after, cellId: "bad/id" } })).error, "bad_args");
   const bare = read(await handlers.apex_evidence_pack({
     sources: [{ jobId, role: "shot" }], contactSheet: false,
   }));

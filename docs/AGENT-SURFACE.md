@@ -918,6 +918,8 @@ Use `apex_job_status` with `detail:"diagnosis"` to see the observed phase, failu
 
 For a verified capture-set cell, use its PNG resource link or pass `evidence:{role:"capture",cellId}` to `apex_job_status`. Keep the returned version when paging, packing or comparing the PNG. `apex_evidence {operation:"compare",before,after}` takes two pinned PNG references. It reports pixel differences and capture-setting compatibility and can attach a heatmap at `outputLevel:"full"`.
 
+For a `hud_mock` job, pass `{jobId,role:"shot",cellId,version}` from each ready pack entry as `before` or `after`. Keep the exact case of the cell ID. HUD screenshots without recorded capture conditions report unknown compatibility even when their pixels match.
+
 Use `apex_job_status {jobId,detail:"evidence_index"}` to list the recorded cells of a terminal capture set without reading PNGs. A selected cell's `read` arguments retrieve its original bytes through the existing versioned evidence check.
 
 Use `apex_job_status {jobId,detail:"capture_progress"}` to read the latest capture checkpoint while the job runs or after an interruption. Completed cells include version-pinned `read` arguments. Each selected PNG is checked against its recorded hash and dimensions. Use the job's terminal status and cleanup evidence to decide whether to retry.
