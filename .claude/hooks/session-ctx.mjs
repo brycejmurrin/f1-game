@@ -5,6 +5,8 @@
 // with no override, network reads return null and writes are dry, so a unit test never reaches GitHub.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 
 export const REPO = "brycejmurrin/f1-game";
 export const BOARD_ISSUE = 1780;
@@ -54,9 +56,27 @@ export function firstUserText(head) {
   return "";
 }
 
-/** "orchestrator" | "sentinel" | "worker" from the env and the launch brief. Pure. */
+/** The orchestrator, as the guards decide it: APEX_ROLE=orchestrator in the hook's own env (exact case), not a child
+ *  session unless APEX_ORCH_ENV has the env_ shape, and neither key planted in a project, local or user settings
+ *  `env` (#5819); an unreadable settings file is "no". A TWIN of `is_orchestrator` (github_rules.py) and
+ *  session-start.sh `orch=`: change all three together. Reads settings files; `root` defaults like the Python twin. */
+export function isOrchestrator(env, root = env?.CLAUDE_PROJECT_DIR || process.cwd()) {
+  if (String(env?.APEX_ROLE || "") !== "orchestrator") return false;
+  const files = [path.join(root, ".claude", "settings.json"), path.join(root, ".claude", "settings.local.json"),
+    path.join(env?.HOME || os.homedir(), ".claude", "settings.json")];
+  for (const f of files) {
+    if (!fs.existsSync(f)) continue;
+    try {
+      const planted = JSON.parse(fs.readFileSync(f, "utf8"))?.env || {};
+      if ("APEX_ROLE" in planted || "APEX_ORCH_ENV" in planted) return false;
+    } catch { return false; }
+  }
+  return String(env?.CLAUDE_CODE_CHILD_SESSION || "") !== "1" || /^env_[A-Za-z0-9]{6,}$/.test(String(env?.APEX_ORCH_ENV || ""));
+}
+
+/** "orchestrator" | "sentinel" | "worker" from the env (isOrchestrator) and the launch brief. */
 export function roleOf(env, brief) {
-  if (String(env?.APEX_ROLE || "").toLowerCase() === "orchestrator") return "orchestrator";
+  if (isOrchestrator(env)) return "orchestrator";
   if (SENTINEL_RE.test(String(brief || ""))) return "sentinel";
   return "worker";
 }

@@ -29,7 +29,8 @@ DECISION_BODY = re.compile(r"\s*decision\s*:", re.I)
 
 def is_orchestrator(subagent=False):
     """The orchestrator: APEX_ROLE=orchestrator in the hook's OWN env (never planted through a settings `env`, which
-    any session can write, #5819), not a subagent, and as a child session also APEX_ORCH_ENV=env_… (Bryce-set)."""
+    any session can write, #5819), not a subagent, and as a child session also APEX_ORCH_ENV=env_… (Bryce-set).
+    Twins: session-start.sh `orch=` and session-ctx.mjs isOrchestrator; change all three together."""
     if subagent or os.environ.get("APEX_ROLE") != "orchestrator":
         return False
     root = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
