@@ -44,6 +44,22 @@ const GENERATORS = [
   // sizes are not committed — they made every two test-adding PRs conflict).
 ];
 
+test("#12435 M2: every tools/gen/gen-*.mjs writing a .md is in GENERATORS or named in NOT_LISTED", async () => {
+  const { GENERATORS: listed, NOT_LISTED } = await import("../../tools/gen/targets.mjs");
+  const dir = path.join(ROOT, "tools/gen");
+  const mdWriters = fs.readdirSync(dir).filter((f) => /^gen-.*\.mjs$/.test(f))
+    .filter((f) => /export const TARGET\s*=\s*"[^"]+\.md"/.test(fs.readFileSync(path.join(dir, f), "utf8")))
+    .map((f) => `./${f}`).sort();
+  // The scan finds every excluded writer (so NOT_LISTED names live .md writers only), and none is also listed.
+  assert.deepEqual(mdWriters.filter((g) => Object.hasOwn(NOT_LISTED, g)), Object.keys(NOT_LISTED).sort(),
+    "every NOT_LISTED entry is a tools/gen/gen-*.mjs exporting a .md TARGET");
+  assert.deepEqual(Object.keys(NOT_LISTED).filter((g) => listed.includes(g)), [], "listed and excluded at once");
+  const missing = mdWriters.filter((g) => !listed.includes(g) && !Object.hasOwn(NOT_LISTED, g));
+  assert.deepEqual(missing, [], "add each to GENERATORS (tools/gen/targets.mjs) or to NOT_LISTED with its reason");
+  for (const [g, why] of Object.entries(NOT_LISTED))
+    assert.equal(typeof why === "string" && why.length > 10, true, `${g}: NOT_LISTED needs a reason`);
+});
+
 function check(tool) {
   return spawnSync(process.execPath, [path.join(ROOT, tool), "--check"], { encoding: "utf8", cwd: ROOT, timeout: 60000 });
 }
