@@ -1,8 +1,5 @@
 {
   "files": {
-    "css/hud.css": {
-      "codeLines": -1
-    },
     "js/render/glx/glx.js": {
       "lines": -2
     }
