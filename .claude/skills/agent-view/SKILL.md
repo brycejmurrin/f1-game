@@ -17,13 +17,17 @@ track-geometry.md §Whole-lap recipe); `trackInfo({what:'profile'})` / CLI `trac
 is sampled `y`/`widthM`/`radiusM` with NO slope.
 `node tools/shot/apex-eval.mjs spa "({c:a.trackInfo({what:'corners'}), t:a.info().turns})" --raw --vm`
 (`--vm`: one Node VM boot, no Chromium, `race()` staged; `--raw` for full arrays; runs in a subagent too.)
-**Steepest grade + worst terrain-over-road (one command):** `node tools/track/lap-grade.cjs <id> --json` (VM); its
-`overRoad` sees terrain only at the road edges, so "poking through anywhere" also takes the mesh check
-(debug-tracks-sweeps.md §Street circuits).
+**Steepest grade + worst terrain-over-road (one command):** `node tools/track/lap-grade.cjs <id> --json` (VM; lats
+-hw/0/+hw unless `--lats m,…`); its `overRoad` samples only those few lines (null where no terrain is sampled),
+so "poking through anywhere" also takes the mesh check
+`APEX_CIRCUITS=<id> TERRAIN_OVER_ROAD_TABLE=1 node --test tests/unit/terrain-over-road-fleet.test.mjs`.
+Both clean rules out geometry, not a render artefact (z-fight, shadow, LOD) someone saw: that is renderer-debug.
 **Headless lap + sector times (one command, Node VM, runs in a subagent):** `node tools/shot/policy-run.mjs monza
 --laps 1 --json` → `best`, `lapsDone`, `cuts`, `sectors` (`sectorState()`: `last`/`bests`/`fieldBest`, the AI field's
-best); `--seconds` caps SIM time and defaults to fit the laps asked for. It is the policy driving, not the player;
-quote a lap only with `cuts` 0. MCP form of the other VM reads: `./tools/mcp/apex-tools-mcp.sh call apex_agent
+best); `--seconds` caps SIM time and defaults to fit the laps asked for. It is the policy driving under its speed cap,
+not the player, so it runs far off `fieldBest`: compare policy laps with each other (same seed and cap), never with the
+field. `cuts` (the game's track-limit penalties) 0 makes the lap valid; `offTrackEntries` is the runner's own tally.
+MCP form of the other VM reads: `./tools/mcp/apex-tools-mcp.sh call apex_agent
 '{"track":"monza","command":"world","vm":true}'`. Full surface catalog, staging, and
 driving policy → [references/surface.md](references/surface.md).
 

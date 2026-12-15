@@ -75,7 +75,8 @@ bare name or the `file` + `line` it lists. Do not guess a neighbour (it returns 
 symbol) or fall back to grep (it misses destructures and aliases).
 No name yet ("where does the HUD get the gap"): grep the UI text, DOM id or CSS class first (text is grep's job), then
 switch to apex-lsp on the function that writes it. A bare name with a top-level homonym hides the nested one: pass
-`file` + `line`.
+`file` + `line`. A method of a factory-returned object (`HudReadouts.gaps.gapOr`, `gaps = gapClock()`) has no
+`Head.member` path: `lsp_symbols {query: "gapOr"}`, then `lsp_callers` on the `file` + `line` it lists.
 
 grep stays right for: text, comments, log strings, CSS/HTML, regex shapes, files
 outside `js/`. The `lsp-hint.py` hook names the apex-lsp call after a grep for a
@@ -89,10 +90,12 @@ bare JS symbol. Take it for the next lookup.
    (capped by default; pass `maxLines` for a longer one, bounds in the tool schema).
    That's two calls and no full-file Read.
 2. **Before changing a shared function.** `lsp_callers {symbol, limit: 40}` lists the functions that
-   use it. Read those, not every grep hit. For a façade member (`G.player`),
-   `files: true` first: its uses span much of `js/`. A signature change: appending an optional param touches no
+   use it. Read those, not every grep hit. For anything whose uses may span many files (`G.player`,
+   `Tracks.sample`), `files: true` first. A signature change: appending an optional param touches no
    caller, inserting one touches every caller AND the test fakes that re-implement it by position (grep
-   `tests/` for `<name>(` definitions too); `lsp_diagnostics` flags too many arguments, never too few.
+   `tests/` for `<name>:` / `<name>(` definitions, and for calls through local aliases such as `T.sample(`, which a
+   `Tracks.sample(` grep misses); `lsp_diagnostics` flags too many arguments, never too few, so check no caller
+   already passes the extra argument.
 3. **After an edit, before the test run.** `lsp_diagnostics {file}` gives only the
    errors the edit **introduced**: per-file `// @ts-check`, high-signal codes
    (unknown name, "did you mean" typo, too many arguments, assign to const,
@@ -106,6 +109,10 @@ bare JS symbol. Take it for the next lookup.
    Take `lsp_references {symbol, files: true}`, then `git grep -nw '<member>' -- ':!js'` (tests, tools, docs, the
    Codex skill copies; ignore the `lsp-hint.py` nudge there: lsp cannot see them), edit both sets,
    then `lsp_diagnostics {file}` on each edited `js/` file and `node --test` the tests the grep named.
+   Three kinds of use break SILENTLY, so name them: a `(0 calls)` row in the callers header (`N uses (M calls)`)
+   reads the member without calling it, often a guard (`!!TyreModel.treadFor`) that falls back instead of throwing;
+   a test stub keyed by the name (`{ treadFor: … }`) keeps the old key and goes stale; an export-list pin test
+   fails. Comments and docs are text-only: list them apart from the code that breaks.
 
 ## Reading the output and limits
 
