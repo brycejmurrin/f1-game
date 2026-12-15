@@ -272,6 +272,15 @@ body.photo-mode.photo-studio-open .pc-look-wrap { left: auto; right: calc((var(-
   flex-wrap: wrap;
   max-width: 100%;
 }
+/* In the narrow landscape dock, wrapping after the select strands the
+   next arrow below the fold. Keep the two step buttons together. */
+@media (max-width: 640px) and (orientation: landscape) {
+  #ps-review-frame > div > div:has(> select) {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #ps-review-frame select { grid-area: 1 / 1 / 2 / -1; justify-self: center; }
+  #ps-review-frame button[data-step] { width: 100%; }
+}
 body.photo-mode.photo-studio-open:has(> #photo-studio[data-review="true"]) > #photo-controls { visibility: hidden; }
 @media (max-height: 500px) and (min-width: 641px) {
   #photo-studio[data-review="true"] #ps-panel { width: min(580px, calc(78 * var(--vwz))); }

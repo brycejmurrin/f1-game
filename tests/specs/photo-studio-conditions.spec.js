@@ -244,6 +244,14 @@ test("Photo Studio keeps the landscape side dock usable during composition and r
         const columns = await page.locator("#ps-group-photo").evaluate(el =>
           getComputedStyle(el).gridTemplateColumns.split(" ").length);
         expect(columns, tag).toBe(width <= 640 ? 1 : 2);
+        if (width <= 640) {
+          for (const id of ["ps-aspect-row", "ps-postcard-row"]) {
+            const [prev, next] = await page.locator("#" + id + " [data-step]").evaluateAll(
+              buttons => buttons.map(button => CssZoom.viewportRect(button).toJSON()));
+            expect(next.y, tag + " " + id + " arrows stay together").toBeCloseTo(prev.y, 0);
+            expect(next.x, tag).toBeGreaterThanOrEqual(prev.x + prev.width);
+          }
+        }
       }
     }
   }
