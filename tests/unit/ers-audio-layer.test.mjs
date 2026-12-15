@@ -42,7 +42,7 @@ function node(kind, live) {
   return self;
 }
 
-function boot() {
+function boot(observeAim) {
   const live = new Set();
   let created = 0;
   const ctx = {
@@ -57,6 +57,10 @@ function boot() {
   sb.window = sb;
   const vctx = vm.createContext(sb);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/audio/signal.js"), "utf8"), vctx, { filename: absSrc("js/audio/signal.js") });
+  if (observeAim) {
+    const signal = sb.GameAudioSignal;
+    sb.GameAudioSignal = { ...signal, aim(...args) { observeAim(...args); signal.aim(...args); } };
+  }
   vm.runInContext(SRC, vctx, { filename: absSrc("js/audio/ers-layer.js") });
   const ErsLayer = vm.runInContext("ErsLayer", vctx);
   return { ErsLayer, ctx, dest, live, created: () => created, resetCreated: () => { created = 0; } };
@@ -305,4 +309,19 @@ test("a pause/resume with deploy still held does not re-fire the boost cue (#688
   E.update({ t: ctx.currentTime += 0.5, deploy: 0, energy: 1, layerOn: true, speed: 0.75 });
   E.update({ t: ctx.currentTime += 0.5, deploy: 1, energy: 1, layerOn: true, speed: 0.75 });
   assert.equal(E.cueCount(), 2, "a genuine new activation after release still chirps");
+});
+
+test("ERS reuses pitch and gain tolerances while tracking deploy pitch through mute", () => {
+  const options = new Set(), pitch = [];
+  const { ErsLayer, ctx, dest } = boot((_param, hz, t, tau, opts) => {
+    options.add(opts);
+    if (opts.rel && tau === 0.06) pitch.push(hz);
+  });
+  ErsLayer.attach(ctx, dest);
+  for (let i = 0; i < 180; i++) {
+    ErsLayer.update({ t: i / 60, deploy: i / 180, energy: 1, boostTune: i < 150 ? 0 : 1 });
+  }
+  assert.equal(pitch.length, 180);
+  assert.ok(pitch[149] > pitch[120] && pitch[150] > pitch[149]);
+  assert.equal(options.size, 2);
 });
