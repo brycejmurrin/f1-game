@@ -7,6 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CliArgError } from "../../tools/lib/cli-args.mjs";
 import { main, planSweep } from "../../tools/check/physics-tune-sweep.mjs";
+import { plan, settings, verdict, compare } from "../../tools/check/autopilot-matrix.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
 test("space and equals sweep options produce the same requested work", () => {
@@ -96,4 +97,50 @@ test("the runner uses the requested scenario and writes its requested JSON file"
   assert.deepEqual(JSON.parse(fs.readFileSync(jsonOut, "utf8")), {
     aggr: 0.8, steps: 1, tracks: ["monza"], results: { "pm-rate": { monza: [row] } },
   });
+});
+
+test("autopilot matrix selects repeatable cases and refuses silently ignored options", () => {
+  const roster = ["monaco", "monza", "spa", "portimao"];
+  const { cases } = plan(["--preset"], roster);
+  assert.equal(cases.length, roster.length + 16);
+  assert.equal(new Set(cases.map(c => JSON.stringify(c))).size, cases.length);
+  const sample = plan(["--random=12", "--seed", "73"], roster);
+  assert.equal(sample.cases.length, 12);
+  assert.deepEqual(sample, plan(["--seed=73", "--random", "12"], roster));
+  assert.notDeepEqual(sample.cases, plan(["--random", "12"], roster).cases);
+  for (const args of [["--preset", "--seed", "9"], ["--random", "0"], ["--tracks", "bad"],
+    ["--weather", "snow"], ["--profile", "car"], ["--seat", "bad"], ["--seed", "-1"],
+    ["--seed=1", "--seed=2"], ["--random=1", "--tracks=spa"]]) assert.throws(() => plan(args, roster));
+});
+
+test("phone replay preserves raw wheel state and saved steering weight", () => {
+  const store = { json: {}, raw: { wheelState: "1" } };
+  const config = { track: "monza", seat: "shipped" };
+  const phone = settings(store, config, "phone");
+  const entries = new Map();
+  phone.onSandbox({ localStorage: { setItem: (k, v) => entries.set(k, v) } });
+  assert.equal(entries.get("apex26.wheelState"), "1");
+  assert.equal(phone.storage.carWeight, 10);
+  assert.equal(settings(store, config, "desktop").storage.carWeight, 5);
+  store.json.carWeight = 8;
+  assert.equal(settings(store, config, "phone").storage.carWeight, 8);
+});
+
+test("paired lap results separate excursions, invalid laps and worker errors", () => {
+  const row = { config: { seed: 42 }, completed: true, lapS: 124, contacts: 0, offTrackS: 0 };
+  const report = extra => ({ matrix: { profile: "phone" }, rows: [{ ...row, ...extra }] });
+  const baseline = report({});
+  assert.equal(verdict(row), "clean");
+  assert.equal(verdict({ ...row, contacts: 1 }), "contact");
+  assert.equal(verdict({ ...row, completed: false }), "incomplete");
+  assert.throws(() => verdict({ ...row, contacts: undefined }));
+  const paired = extra => compare(baseline, report(extra))[0];
+  assert.equal(paired({ lapS: null }).to, "invalid");
+  assert.equal(paired({ lapS: null }).deltaLapS, null);
+  assert.equal(paired({ lapS: 120 }).deltaLapS, -4);
+  assert.equal(paired({ offTrackS: 0.1 }).to, "excursion");
+  assert.equal(paired({ offTrackS: 0.1 }).regression, true);
+  assert.equal(paired({ error: "timeout" }).regression, false);
+  assert.throws(() => paired({ config: { seed: 43 } }));
+  assert.throws(() => compare(baseline, { ...baseline, matrix: { profile: "desktop" } }));
 });
