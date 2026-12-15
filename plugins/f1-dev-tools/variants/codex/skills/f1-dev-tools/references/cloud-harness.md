@@ -14,9 +14,25 @@ alias.
 {"operation":"list","provider":"cursor-cloud","account":"b","limit":1}
 ```
 
-Verify the attached provider enum. Local providers may be absent remotely. For `view:"counts"` supply the transcript provider and sessionId. Choose an existing session. Pull its transcript with `operation:"transcript"`
-and `view:"messages"` when the attached schema accepts that view. Use
-`view:"evidence"` for evidence records. When following the server's
+Check each tool's provider enum. Local providers may be absent remotely.
+Replace `b` with an advertised account and `<session-id>` with a session
+listed for that account.
+
+Use `apex_harness_issue` to count references to an issue on one transcript
+page. The counts view requires `issueNumber`, `provider` and `sessionId`.
+
+```json
+{"issueNumber":8679,"provider":"cursor-cloud","account":"b","sessionId":"<session-id>","view":"counts"}
+```
+
+Use `apex_harness_sessions` to read the transcript. Choose `view:"messages"`
+for text or `view:"evidence"` for evidence records when supported.
+
+```json
+{"operation":"transcript","provider":"cursor-cloud","account":"b","sessionId":"<session-id>","view":"messages"}
+```
+
+When following the server's
 continuation, keep the provider, account, session ID, any explicit run ID and
 transcript view fixed. Preserve any transcript scope returned by the server
 when the deployed and attached schemas support it. Follow the server's
@@ -37,8 +53,15 @@ account.
 
 ## Verify controls and sign-in separately
 
-Use `apex_harness_auth` with `operation:"status"`, provider and alias when
-available. Use the provider's approval page and documented private input for
+Use `apex_harness_auth` with the alias in `account`. Check its provider enum
+separately. For Claude, session listing uses `claude-cloud` and the CLI
+credential check uses `claude-code`.
+
+```json
+{"operation":"status","provider":"cursor-cloud","account":"b"}
+```
+
+Use the provider's approval page and documented private input for
 one-time codes. Keep credentials and codes out of chat and tool arguments.
 
 A successful account read verifies the read path. Before a mutation, inspect
