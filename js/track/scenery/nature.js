@@ -512,9 +512,7 @@ const SceneryNature = (function () {
         }
         return parts;
       };
-      // a taken TREE_GAP spot relocates like an obstructed one (#11826 T3)
       const clearAt = (p, relocated = false) => !onTrack(p.c[0], p.c[2], 4, Math.max(0.5, h * 0.3 * sp)) &&
-        !spotOccupied(p.c[0], p.c[2], false) &&
         partsAt(p).every((part) => {
           const f = palmFootprint(part);
           return !ctx.massBlocked(f.c, f.w, f.d, f.b, 1) &&
@@ -539,6 +537,8 @@ const SceneryNature = (function () {
       // CHECK the spot here; RESERVE it only once the trunk has landed, as
       // pine() does (#5699): a trunk the pit guard refuses must not hold its
       // TREE_GAP spot and block a neighbour that would have stood (#7243 3b).
+      // A taken spot is refused, not relocated (one tree per spot), and noted
+      // so the suppression audits see it (#11826 T3).
       if (spotOccupied(a.c[0], a.c[2], false)) {
         ctx.noteSuppressed("tree", `tree SUPPRESSED by a taken spot at k=${k} side=${side}: dist=${dist}`);
         return;
