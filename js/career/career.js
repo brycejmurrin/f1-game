@@ -1129,8 +1129,11 @@ function sponsorKind(year, idx) {
   return SPONSOR_KINDS[Math.min(Math.floor(rnd(year, "spon", idx) * SPONSOR_KINDS.length), SPONSOR_KINDS.length - 1)];
 }
 // Which window a round falls in (they tile the season from round 0) and its original kind.
+// A round off the calendar (non-integer, negative, past the finale; 256 with no calendar)
+// has none: a save's Infinity would otherwise never leave the loop (#12439).
 function sponsorSlot(round) {
   let start = 0, idx = 0, kind = null;
+  if (!Number.isInteger(round) || round < 0 || round >= (calendarOf(career).length || 256)) return { start, idx, kind };
   while (start <= round) {
     kind = sponsorKind(career.year, idx);
     if (start + kind.window > round) break;
