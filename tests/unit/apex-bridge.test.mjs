@@ -619,7 +619,7 @@ test("geom.fill (#8149): the title screen and the rotate blocker are reported as
 
 // UI NAVIGATION (#6383): a mini DOM that plays the TIME TRIAL route the way the game's own handlers do. Every screen
 // change happens inside an onclick, so a nav that arrives proves the bridge pressed the real controls.
-function menuDom({ state = "menu", dailyLocked = false, quali = false } = {}) {
+function menuDom({ state = "menu", dailyLocked = false, quali = false, gated = false } = {}) {
   const els = new Map();
   const log = [];
   const fired = [];
@@ -693,7 +693,7 @@ function menuDom({ state = "menu", dailyLocked = false, quali = false } = {}) {
   const qs = el("quali", { tag: "DIALOG", hidden: true });
   el("q-drive", { parent: qs });
   const qSim = el("q-sim", { parent: qs }), qGo = el("q-go", { parent: qs, hidden: true });
-  qSim.onclick = () => setTimeout(() => { qSim.hidden = true; qGo.hidden = false; }, 20);
+  qSim.onclick = () => setTimeout(() => { qSim.hidden = true; qGo.hidden = false; qGo.disabled = gated; }, 20);   // a friend's gate holds GRID
   qGo.onclick = () => { qs.hidden = true; toGrid(); };
   go.onclick = () => {
     rs.hidden = true;
@@ -702,7 +702,7 @@ function menuDom({ state = "menu", dailyLocked = false, quali = false } = {}) {
   const document = { getElementById: (id) => els.get(id) || null };
   // QualiNet.sheet (js/race/quali-net.js), the #quali owner's API the bridge presses through (dom-ownership).
   const qualiSheet = (op) => {
-    if (op === "sim") qSim.click(); else if (op === "go" && !qGo.disabled) qGo.click();
+    if (op === "sim" && qGo.hidden) qSim.click(); else if (op === "go" && !qGo.disabled) qGo.click();
     return { open: !qs.hidden, done: !qGo.hidden, go: !qGo.disabled };
   };
   const apex = { info: () => ({ state: game.state }), menuPrep: () => ({ door: plain(game.door) }), qualiSheet };
@@ -800,6 +800,14 @@ test("nav race with qualifying on: RACE → the quali sheet → SIMULATE → TO 
   assert.deepEqual(plain(rs.value.steps.map((x) => x.step)), ["mb-race", "tile:monza", "sel-go", "rs-go"]);
   assert.equal(stay.log.filter((l) => l.startsWith("q-")).length, 0, "stop presses nothing on the sheet");
   assert.equal((await bs.api.handle({ cmd: "nav", args: { flow: "race", track: "spa", quali: "drive" } })).error, "nav.quali must be sim or stop");
+  // A friend race's gate holds TO THE GRID after SIMULATE: quali:go fails at once with why, never pressed.
+  const held = menuDom({ quali: true, gated: true });
+  const bh = load({ search: "", apex: held.apex, extra: held.extra });
+  const rh = await bh.api.handle({ cmd: "nav", args: { flow: "race", track: "spa" } });
+  assert.equal(rh.value.ok, false);
+  assert.deepEqual(plain(rh.value.steps.map((x) => x.step + ":" + x.ok)), ["mb-race:true", "tile:spa:true", "sel-go:true", "rs-go:true", "quali:sim:true", "quali:go:false"]);
+  assert.equal(rh.value.steps.at(-1).error, "TO THE GRID is gated (a rival's lap)");
+  assert.equal(held.log.filter((l) => l.startsWith("q-go")).length, 0, "a gated GRID is never pressed");
 });
 
 test("nav {to}: a title door per mode waits for its screen; settings tabs open their panel; bad routes refused (#7921 m3)", async () => {

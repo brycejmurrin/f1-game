@@ -971,8 +971,8 @@ const ApexBridge = (function () {
       // grid: SIMULATE takes the model's lap, then TO THE GRID builds the race (__apex.qualiSheet presses them). `quali:"stop"` stays on it.
       const sheet = (op) => window.__apex.qualiSheet(op);
       go.push(async () => screenNow() !== "quali" || a.quali === "stop" ? true
-        : (await step("quali:sim", () => { sheet("sim"); }, () => { const q = sheet(); return q.done && q.go; }))
-          && step("quali:go", () => { sheet("go"); }, raced, NAV_GO_MS));
+        : (await step("quali:sim", () => { sheet("sim"); }, () => sheet().done))
+          && step("quali:go", () => { if (!sheet().go) throw new Error("TO THE GRID is gated (a rival's lap)"); sheet("go"); }, raced, NAV_GO_MS));
     }
     for (const g of go) if (!(await g())) return done(false);
     return done(true);

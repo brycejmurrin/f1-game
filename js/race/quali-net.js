@@ -278,10 +278,11 @@ const QualiNet = (function () {
   }
 
   // __apex.qualiSheet: the bridge's nav presses SIMULATE / TO THE GRID here (dom-ownership: #quali is ours).
-  // Stateless, so it is module surface: "sim" / "go" press (a gated GRID presses nothing), any op reads.
+  // Stateless, so it is module surface: "sim" (once) / "go" press (a gated GRID presses nothing), any op reads.
   function sheet(op) {
     const box = document.getElementById("quali"), go = document.getElementById("q-go");
-    if (op === "sim") document.getElementById("q-sim").click(); else if (op === "go" && !go.disabled) go.click();
+    if (op === "sim" && !box.classList.contains("q-done")) document.getElementById("q-sim").click();
+    else if (op === "go" && !go.disabled) go.click();
     return { open: !box.hidden, done: box.classList.contains("q-done"), go: !go.disabled };
   }
 
