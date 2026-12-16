@@ -26,6 +26,9 @@ const TLXXr = (function () {
       /** True when this TLX instance owns a WebGL2 context usable for XRWebGLLayer. */
       capable() { return !!glOf(); },
       async attach(s) {
+        // A second attach with no detach between would overwrite swapped.orig with the substitute Map and lose the
+        // saved ratio/size; undo the first one here (xr-session.js guards it today, this module did not, #12700).
+        if (swapped) api.detach();
         const gen = ++generation;
         const gl = glOf();
         if (!gl) throw new Error("TLX XR needs the WebGL2 backend (apex26.tlxForceGL=1)");

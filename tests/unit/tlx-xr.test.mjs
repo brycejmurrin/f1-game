@@ -104,6 +104,25 @@ test("IWER remap is undone on detach: the original WeakMap object comes back (#1
   assert.equal(renderer.backend.state.currentDrawbuffers, orig, "a second detach is a no-op");
 });
 
+test("a second attach with no detach between keeps three's WeakMap and the first saved ratio and size (#12700)", async () => {
+  const { xr, st, renderer } = rig();
+  let ratio = 2, size = [852, 393];
+  renderer.setPixelRatio = (r) => { ratio = r; st.calls.push(["ratio", r]); };
+  renderer.setSize = (w, h) => { size = [w, h]; st.calls.push(["size", w, h]); };
+  renderer.getPixelRatio = () => ratio;
+  renderer.getSize = (target) => (target && target.set ? target.set(size[0], size[1]) : { width: size[0], height: size[1] });
+  const orig = renderer.backend.state.currentDrawbuffers;
+  await xr.attach(session({ fbo: null }));
+  await xr.attach(session({ fbo: null }));
+  assert.ok(renderer.backend.state.currentDrawbuffers instanceof Map, "the second attach still remaps");
+  assert.equal(xr.presenting(), true);
+  xr.detach();
+  assert.ok(renderer.backend.state.currentDrawbuffers instanceof WeakMap, "detach restores a WeakMap, not the substitute Map");
+  assert.equal(renderer.backend.state.currentDrawbuffers, orig);
+  assert.equal(ratio, 2, "the original pixel ratio comes back");
+  assert.deepEqual(size, [852, 393], "the original canvas size comes back");
+});
+
 test("foveation: null/false with no layer, clamped to 0..1 on one; info() snapshots renderer.info.render", async () => {
   const { xr } = rig();
   assert.equal(xr.setFoveation(0.5), false); assert.equal(xr.getFoveation(), null);
