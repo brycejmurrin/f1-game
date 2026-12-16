@@ -2,7 +2,8 @@
  *
  * Owns the cached plan, capability probe → apex26.xrCaps latch (written through
  * XrBoot.storeVrCaps, the one writer), bootPick()
- * and noteFallback() for the post-boot ladder.
+ * and noteFallback() for the post-boot ladder. plan/stats/fallbacks are a
+ * diagnostics surface (specs, console): no js/ caller reads them.
  * Does NOT own the immersive session — that stays XrSession.
  *
  * Storage (all apex26.-prefixed):
@@ -18,6 +19,7 @@ const ApexXR = (function () {
   const LS_BACKEND = "apex26.xrBackend";
   const LS_CAPS = "apex26.xrCaps";
   const SS_FALLBACK = "apex26.xrFallback";
+  const FALLBACK_CAP = 8;   // live noteFallback entries kept (newest win)
 
   let _plan = null;
   let _caps = null;
@@ -171,13 +173,15 @@ const ApexXR = (function () {
     return p.backendPref || null;
   }
 
+  // Plan-derived entries first, then the live ones noteFallback recorded (#12545).
   function fallbacks() {
-    return (_fallbacks.length ? _fallbacks : plan().fallbacks).slice();
+    return plan().fallbacks.concat(_fallbacks);
   }
 
   function noteFallback(from, to, reason) {
     const entry = { from: String(from || ""), to: String(to || ""), reason: String(reason || "") };
     _fallbacks.push(entry);
+    if (_fallbacks.length > FALLBACK_CAP) _fallbacks.splice(0, _fallbacks.length - FALLBACK_CAP);
     try { Log.warn("xr", entry.from + "→" + entry.to + ": " + entry.reason); } catch (_) { /* */ }
     if (entry.to === "webgl2") ssSet(SS_FALLBACK, "webgl2");
     _plan = null;
