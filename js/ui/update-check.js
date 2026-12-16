@@ -381,6 +381,7 @@ const UpdateCheck = (function () {
     }
   }
 
-  return { create, listen, blocksLazyLoad, prepareLazyLoad, controllerBuild, bootReport, THROTTLE_MS };
+  // controllerBuild and THROTTLE_MS have no reader outside this file: tests reach them through _test (#12511).
+  return { create, listen, blocksLazyLoad, prepareLazyLoad, bootReport, _test: Object.freeze({ controllerBuild, THROTTLE_MS }) };
 })();
 Object.freeze(UpdateCheck);

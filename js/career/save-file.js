@@ -208,7 +208,11 @@ const SaveFile = (function () {
   const CAREER_CAP = 5 * 1024 * 1024;
   const FILE_CAP = Object.freeze({ "apex26-settings-v1": 8 * 1024 * 1024, "apex26-garage-v1": 1024 * 1024,
     "apex26-career-v1": CAREER_CAP, "apex26-career-backup-v1": CAREER_CAP, "apex26-recovery-v1": CAREER_CAP });
-  const SECTION_CAP = Object.freeze({ settings: 8 * 1024 * 1024, garage: 1024 * 1024, career: CAREER_CAP, progress: 8 * 1024 * 1024 });
+  // The career door re-wraps the section into CareerBackup's envelope (slot wrappers, migrated rows: ~0.6 KB
+  // a slot today) and validate() holds that to the same 5 MiB, so read() keeps this headroom below it: a section
+  // read() accepts is never refused too-large on apply (#12466 B5).
+  const CAREER_HEADROOM = 64 * 1024;
+  const SECTION_CAP = Object.freeze({ settings: 8 * 1024 * 1024, garage: 1024 * 1024, career: CAREER_CAP - CAREER_HEADROOM, progress: 8 * 1024 * 1024 });
   const ENVELOPE_CAP = MAX_BYTES;   // one file, the settings file's cap; each section also meets its own
   const jsonBytes = (v) => { try { return byteSize(JSON.stringify(v)); } catch (_) { return Infinity; } };
 
@@ -233,6 +237,11 @@ const SaveFile = (function () {
       out = envelope(f, skipped);
     } else if (typeof f.format === "string" && has(LEGACY, f.format)) {
       out = LEGACY[f.format](f, skipped);
+      // A legacy career file meets the section cap too (its file cap is the whole 5 MiB; #12466 B5).
+      const c = out.sections.career;
+      if (c && !c.recovery && jsonBytes(c.data) > SECTION_CAP.career) {
+        delete out.sections.career; skipped.push({ section: "career", key: null, reason: "too-large" });
+      }
     } else return { ok: false, reason: "wrong-format" };
     return { ok: true, format: f.format, legacy: f.format !== FORMAT, kind: out.kind, teamIdentity: !!out.teamIdentity,
       exportedAt: str(f.exportedAt), build: str(f.build), device: isObj(f.device) ? f.device : null,
