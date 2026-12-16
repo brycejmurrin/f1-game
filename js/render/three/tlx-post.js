@@ -362,12 +362,10 @@
     let _grLite = true;   // G1 — see the godray blur loop in present()
     try { _grLite = localStorage.getItem("apex26.grLite") !== "0"; } catch (_) { /* no storage: on */ }
     // D7: SSAO rides in the godray target's alpha when both run; =0 restores the pair.
-    let _aoFold = true;
-    _aoFold = TLXUtil.latchOn("apex26.tlxAoFold");
+    const _aoFold = TLXUtil.latchOn("apex26.tlxAoFold");
     // P2 / audit #6: fixed per-pair post materials (no .tex.value ping-pong).
     // apex26.tlxPostFixedMats=0 restores the shared-material swaps.
-    let _fixedMats = true;
-    _fixedMats = TLXUtil.latchOn("apex26.tlxPostFixedMats");
+    const _fixedMats = TLXUtil.latchOn("apex26.tlxPostFixedMats");
     const BLOOM_DIV = 2, BLOOM_LEVELS_MAX = 5;
     let bloomLv = null;    // [{rt,w,h}] x5, sized by layoutBloom
     let nLv = 0;

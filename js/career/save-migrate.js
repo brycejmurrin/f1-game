@@ -482,7 +482,7 @@ const SaveMigrate = (function () {
     return career;
   }
 
-  function migrateSeasonPoints(_store, season) {
+  function migrateSeasonPoints(season) {
     if (!season) return season;
     remapPoints(season);
     return season;

@@ -1,7 +1,8 @@
 # Apex 26 — Architecture & Module Contract
 
-Pure JS/CSS/HTML, **no build step**. The **runtime has zero npm
-dependencies**; every `devDependency` is test- or tooling-only (Playwright the
+The game runs on plain JS, CSS and HTML. `node tools/serve.mjs` generates
+the required site files before serving them. The runtime has zero npm
+dependencies. Every `devDependency` is test- or tooling-only (Playwright the
 harness, jsQR to verify the QR encoder in tests, espree/eslint-scope for the
 source audits, sharp and typescript for tooling — never shipped). Vendored
 libraries DO ship, under `vendor/` (each directory name carries its version),
@@ -9,8 +10,9 @@ each loaded only by the feature that needs it: three.js (TLX backend), Rapier
 (`js/physics/debris-world.js`), Trystero (the Nostr room-code rendezvous), jsQR
 (the answer-code camera scan) and the dev-only GPU capture tools
 (`vendor/gpu-capture/`, `js/agent/apex-gpu-capture.js`). Served as
-static files (GitHub Pages). Every project runtime JS file under `js/` is an IIFE that
-assigns ONE global; vendored addons may use their upstream module format.
+static files (GitHub Pages). Most runtime scripts under `js/` use an IIFE
+that exposes one global. The math utilities in `js/core/mat4.js` expose
+both `M4` and `V3`. Vendored addons may use their upstream module format.
 
 > **New here?** Start with [ARCHITECTURE-MAP.md](ARCHITECTURE-MAP.md) (boot path,
 > layer map, where to edit). This file is the module **contract** — what each
@@ -208,7 +210,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `live.js` | `DataLive` | LAZY_DATA | the data hub's LIVE tab: polls OpenF1 for the running session's positions/gaps/weather. mergePositionBatch/mergeIntervalBatch fold a delta batch onto… |
 | `real-race-script.js` | `DataRealRaceScript` | LAZY_DATA | pure OpenF1 race-script builder. |
 | `real-race-fetch.js` | `DataRealRaceFetch` | LAZY_DATA | real-race session cache and position traces. |
-| `real-race-tab.js` | `DataRealRace` | LAZY_DATA | DATA HUB RACE IT tab. |
+| `real-race-tab.js` | `DataRealRace` | LAZY_DATA | DATA HUB WATCH & DRIVE tab. |
 | `session-select.js` | `DataSessionSelect` | LAZY_DATA | Data Hub session picker and the shared YEAR / GP / SESSION selection. |
 | `hub.js` | `DataHub` | LAZY_DATA | DataHub: F1 data overlay (#datahub). |
 | `circuit-lore.js` | `CircuitLore` | LAZY_AUDIO | CIRCUIT LORE: the thing about each circuit a broadcast would say. |
@@ -1077,8 +1079,7 @@ the shader files live in the `DEFERRED.webgl2` group, not in `FULL`).
 
 ## js/render/glx/glx.js (+ js/render/glx/) / js/render/gfx.js — renderers
 
-GLX, WGX, and TLX all ship behind the `Gfx` seam. TLX is the unset default,
-GLX is the explicit WebGL2 choice and fallback, and WGX is opt-in.
+GLX, WGX and TLX share the `Gfx` interface. Automatic selection prefers TLX when WebGPU is available.
 
 Boot / pipeline / parity map: **this section** (the old `RENDERERS.md` page redirected here; deleted 2026-11-03). This section
 is the module contract and GLX API sketch.
@@ -1089,16 +1090,19 @@ is the module contract and GLX API sketch.
 builds the backend `opts.backend` names (else the localStorage key `apex26.gfxBackend`)
 and returns it (or `null` → the caller, `RendererBoot.start` in
 `js/render/renderer-boot.js`, falls back to GLX). Three backends implement the same
-contract (documented in the `gfx.js` header block):
+contract documented in [GFX-CONTRACT.md](GFX-CONTRACT.md).
 
 | `apex26.gfxBackend` | Backend | Notes |
 |---|---|---|
-| unset / `"three"` | **TLX** | three.js (vendored under `vendor/three-<version>/`) + TSL — the shipped default; WebGPU with automatic WebGL2 fallback inside three |
+| unset | **TLX** or **GLX** | Probe the WebGPU adapter before loading a backend |
+| `"three"` | **TLX** | Vendored three.js and TSL with WebGPU or the three.js WebGL2 backend |
 | `"webgl2"` | **GLX** | Explicit WebGL2 pick and fallback backend |
 | `"webgpu"` | **WGX** | native WebGPU; requires `navigator.gpu`; opt-in. Parity recipes: [../docs/research/WEBGPU-PARITY.md](research/WEBGPU-PARITY.md) |
 
-TLX is the default when the key is absent; explicit GLX and WGX picks still
-win. The pause-menu
+With no saved preference, a missing WebGPU API, a rejected adapter request
+or a null adapter selects GLX directly. A slow probe alone leaves TLX
+eligible. An explicit three.js choice bypasses this automatic selection.
+The pause-menu
 **RENDERER** control is a 3-state cycle (WEBGL2 → THREE → WEBGPU) that writes
 the key and reloads. WEBGPU without `navigator.gpu` flashes UNAVAILABLE and
 does not persist.
@@ -1884,11 +1888,11 @@ boot / pipeline / parity map.
 apex26.gfxBackend (localStorage)
         │
         ▼
-   RendererBoot.start (renderer-boot.js)
+   RendererBoot.start (unset → resolve adapter preference first)
         │
    ┌────┼──────────────────────────────┐
    │    │                              │
- webgl2  three / unset            webgpu (+ navigator.gpu)
+ webgl2  three                    webgpu (+ navigator.gpu)
  /fail  │                              │
  /skip  ▼                              ▼
    loadBackendScripts            loadBackendScripts
@@ -1949,7 +1953,7 @@ additive glow follows the sky (`js/render/gfx.js` frame protocol).
 
 | Key | Role |
 |---|---|
-| `apex26.gfxBackend` | Pick: unset / `three` = TLX default; explicit `webgl2` / `webgpu` still win (picked in `js/perf/renderer-picker.js`) |
+| `apex26.gfxBackend` | Unset probes for TLX or GLX. Explicit picks are `three`, `webgl2` and `webgpu` in `js/perf/renderer-picker.js`. |
 | `apex26.gfxBackendProbe` | Canary armed around claim / the first `PROVE_FRAMES` world `present()`s |
 | `apex26.gfxProbeStrikes` | Per-backend strike ledger (`"<backend>:<n>"`): a second consecutive strike retires the pick |
 | `apex26.gfxClaimFail` (session) | Skip opt-in after canvas claim-and-die |
