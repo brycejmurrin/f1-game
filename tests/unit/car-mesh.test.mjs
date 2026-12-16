@@ -270,3 +270,86 @@ test("G439: a vertical addTube has unit normals and a real radius", () => {
     }
   }
 });
+
+// ── #12478 R1 ───────────────────────────────────────────────────────────────
+// The sculpted pod's front mouth (sculptPodLoft, js/car/car-body-geom.js) must face the viewer: car materials are
+// single-sided, so a rolled rim or duct wall wound inside out is culled from the front. Builds each
+// podSculpt {complete:true} body's sidepods in a node VM with addQuad/addTri recorded, then checks every rim
+// triangle's normal has the same z sign as the front cap's, and every duct-wall triangle's normal points toward
+// the pod axis (radial component < 0). ~0.1 s.
+const POD_SCULPTED = ["auralis", "cevora", "vantrel", "orynth"];
+
+const podSub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const podCross = (u, v) => [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+const podNormal = (a, b, c) => podCross(podSub(b, a), podSub(c, a));   // addTri's own convention
+const podQuadTris = (a, b, c, d) => [[a, b, c], [a, c, d]];  // addQuad's split
+
+test("R1: sculpted pod mouth rim faces forward with the cap, duct walls face the pod axis", () => {
+  const files = ["js/core/mat4.js", "js/data/teams.js", "js/car/parts.js", "js/car/helmets.js", "js/car/car-geometry.js",
+    "js/car/car-wheels.js", "js/car/car-material-shade.js", "js/car/car-materials.js", "js/car/car-shade.js",
+    "js/car/car-body-geom.js"];
+  const ctx = vm.createContext({ Math, console, Object, Array, Number, isFinite });
+  vm.runInContext(read("js/core/log.js"), ctx, { filename: absSrc("js/core/log.js") });
+  for (const f of files) {
+    let src = read(f);
+    // CarBodyGeom is frozen at load; leave it open here so create can be wrapped below.
+    if (f === "js/car/car-body-geom.js") {
+      src = src.replace("Object.freeze(CarBodyGeom);", "");   // if the freeze moves, the wrap below fails loudly
+    }
+    vm.runInContext(src, ctx, { filename: absSrc(f) });
+  }
+  // Wrap CarBodyGeom.create before car3d.js calls it, to keep the context car3d.js hands over.
+  vm.runInContext(`{ const make = CarBodyGeom.create; globalThis.__make = make;
+    CarBodyGeom.create = (c) => (globalThis.__bodyCtx = c, make(c)); }`, ctx);
+  vm.runInContext(read("js/car/car3d.js"), ctx, { filename: absSrc("js/car/car3d.js") });
+  const Car3D = vm.runInContext("Car3D", ctx), base = vm.runInContext("__bodyCtx", ctx), make = vm.runInContext("__make", ctx);
+  assert.ok(base && base.geometry, "car3d.js built its body through CarBodyGeom.create");
+
+  let calls = [];
+  const geometry = Object.assign({}, base.geometry, {
+    addQuad(out, a, b, c, d, ...rest) { calls.push({ kind: "quad", v: [a, b, c, d] }); return base.geometry.addQuad(out, a, b, c, d, ...rest); },
+    addTri(out, a, b, c, ...rest) { calls.push({ kind: "tri", v: [a, b, c] }); return base.geometry.addTri(out, a, b, c, ...rest); },
+  });
+  const body = make(Object.assign({}, base, { geometry }));
+
+  let checkedStyles = 0;
+  for (const style of POD_SCULPTED) {
+    const anchors = Car3D.bodyAnchors({}, style);
+    assert.ok(anchors.podSculpt && anchors.podSculpt.complete, style + " ships podSculpt {complete:true}");
+    calls = [];
+    body.buildSidepodBodywork({ pos: [], nrm: [], col: [], mat: [], idx: [] }, [0.3, 0.4, 0.5], 0, anchors);
+    const z0 = anchors.podStops[0].z;
+    for (const side of [-1, 1]) {
+      const boundary = anchors.podRing(z0, side), n = boundary.length;
+      const key = (p) => p.map((v) => v.toFixed(9)).join();
+      const bset = new Set(boundary.map(key));
+      // The mouth: n rim quads (from the front boundary to the lip, 6 mm proud), each followed by its duct quad, then n cap tris.
+      const start = calls.findIndex((c, i) => c.kind === "quad" && bset.has(key(c.v[0]))
+        && calls[i + 1] && calls[i + 1].kind === "quad" && c.v.some((p) => Math.abs(p[2] - z0 - 0.006) < 1e-9));
+      assert.ok(start >= 0, `${style} side ${side}: found the mouth rim`);
+      const rims = [], ducts = [], caps = [];
+      for (let i = 0; i < n; i++) { rims.push(calls[start + 2 * i]); ducts.push(calls[start + 2 * i + 1]); }
+      for (let i = 0; i < n; i++) caps.push(calls[start + 2 * n + i]);
+      assert.ok(rims.every((c) => c.kind === "quad") && ducts.every((c) => c.kind === "quad") && caps.every((c) => c.kind === "tri"),
+        `${style} side ${side}: mouth emits n rim quads, n duct quads, n cap tris`);
+      const centre = caps[0].v[0];
+      const capSigns = new Set(caps.map((c) => Math.sign(podNormal(...c.v)[2])).filter((s) => s !== 0));
+      assert.equal(capSigns.size, 1, `${style} side ${side}: the front cap faces one way`);
+      const capSign = [...capSigns][0];
+      for (const [i, c] of rims.entries()) for (const t of podQuadTris(...c.v)) {
+        const nz = podNormal(...t)[2];
+        if (Math.abs(nz) < 1e-12) continue;   // a degenerate sliver has no facing
+        assert.equal(Math.sign(nz), capSign, `${style} side ${side} rim ${i}: normal z ${nz} faces against the cap`);
+      }
+      for (const [i, c] of ducts.entries()) for (const t of podQuadTris(...c.v)) {
+        const nv = podNormal(...t);
+        if (Math.hypot(...nv) < 1e-12) continue;
+        const m = [(t[0][0] + t[1][0] + t[2][0]) / 3, (t[0][1] + t[1][1] + t[2][1]) / 3];
+        const radial = nv[0] * (m[0] - centre[0]) + nv[1] * (m[1] - centre[1]);
+        assert.ok(radial < 0, `${style} side ${side} duct ${i}: radial component ${radial} points away from the pod axis`);
+      }
+    }
+    checkedStyles++;
+  }
+  assert.equal(checkedStyles, POD_SCULPTED.length);
+});
