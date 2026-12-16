@@ -231,7 +231,7 @@
       tower(K(sl(0.9700)), -1, 50, 1.1, 15);
       tower(K(sl(0.0400)), -1, 50, 1.1, 15);
       building(K(sl(0.9880)), -1, 57, 14, 5.5, 26,   // services block; the
-        { wall: WHITEWASH, roof: [0.55, 0.34, 0.24] }); // road returns at ~60
+        { wall: WHITEWASH }); // road returns at ~60
       carPark(sl(0.9620), -1, 96, 16, 2, 3);   // 96, not 82: clear of the spectator hill's back rows
 
       // 3. PIT + PADDOCK BLOCK  (0.010, +1, 8)
@@ -403,9 +403,9 @@
           { wall: [0.84 + hash(i * 19) * 0.08, 0.84, 0.86] });
       }
       building(K(0.1620), -1, 84, 16, 6, 28,
-        { wall: WHITEWASH, roof: [0.55, 0.34, 0.24] });
+        { wall: WHITEWASH });
       building(K(0.2180), -1, 82, 14, 5, 20,
-        { wall: WHITEWASH, roof: [0.58, 0.37, 0.26] });
+        { wall: WHITEWASH });
       tower(K(0.1500), -1, 52, 1.1, 15);
       tower(K(0.2500), -1, 52, 1.1, 15);
       carPark(0.1560, -1, 110, 18, 2, 17);
@@ -522,7 +522,7 @@
       marshalPost(K(0.5228), -1, 16);
       if (clear(K(0.5560), -1, 142, 20)) {                   // lone cortijo
         building(K(0.5560), -1, 142, 12, 5.5, 18,
-          { wall: WHITEWASH, roof: [0.55, 0.33, 0.23] });
+          { wall: WHITEWASH });
         place(K(0.5600), -1, 138, [6, 3, 8], [0.80, 0.77, 0.70]);
         olive(K(0.5520), -1, 134, 5.6);
       }
@@ -555,7 +555,7 @@
       // out on flatter apron, or skip when terrain disagrees.
       if (seatOk(K(0.6300), -1, 118)) {
         building(K(0.6300), -1, 118, 18, 6.5, 12,
-          { wall: WHITEWASH, roof: [0.55, 0.34, 0.24] });
+          { wall: WHITEWASH });
       }
       if (seatOk(K(0.6365), -1, 122))
         place(K(0.6365), -1, 122, [9, 4.5, 7], WHITEWASH);
@@ -567,9 +567,9 @@
       //   terracotta roof, walled yard, water tower. Low and set well back so
       //   the horizon stays unbroken above it (§6).
       building(K(0.6540), -1, 132, 16, 6.5, 52,
-        { wall: WHITEWASH, roof: [0.56, 0.33, 0.23] });
+        { wall: WHITEWASH });
       building(K(0.6660), -1, 128, 12, 5, 24,
-        { wall: WHITEWASH, roof: [0.56, 0.33, 0.23] });
+        { wall: WHITEWASH });
       tower(K(0.6600), -1, 150, 2.4, 13);                   // water tower
       for (let i = 0; i < 5; i++) {                         // yard wall
         const k = K(0.6460 + i * 16 * M);
@@ -666,7 +666,7 @@
       kiosks(0.7700, -1, 54, 8, 41);
       tower(K(0.8000), -1, 54, 1.1, 15);
       building(K(0.7900), -1, 72, 14, 5, 22,
-        { wall: WHITEWASH, roof: [0.57, 0.36, 0.25] });
+        { wall: WHITEWASH });
       carPark(0.7660, -1, 90, 16, 2, 43);
 
       // 16. T9 — CURVA ANGEL NIETO, OUTSIDE  (0.9177, -1, 20)
@@ -683,7 +683,7 @@
       groundPatch(K(0.9177), -1, 58, slab(34, 170), DUST);
       kiosks(0.8800, -1, 54, 9, 47);
       building(K(0.9000), -1, 70, 14, 5.5, 24,
-        { wall: CONC, roof: [0.55, 0.53, 0.50] });
+        { wall: CONC });
       carPark(0.8820, -1, 86, 12, 2, 53);
       tower(K(0.9280), -1, 56, 1.1, 15);
 
@@ -696,7 +696,7 @@
       guardrail(0.9420, 0.9740, 1, 12, ARMCO);
       marshalPost(K(0.9517), 1, 14);
       building(K(0.9450), 1, 32, 22, 9, 15,
-        { wall: CONC, roof: [0.58, 0.56, 0.53] });
+        { wall: CONC });
       // Final-sector motorhomes omitted: seatOk kept dropping them on the
       // grade, and survivors floated / buried against the block-16 (T9) terrace.
       groundPatch(K(0.9517), 1, 20, slab(20, 56), TARMAC);

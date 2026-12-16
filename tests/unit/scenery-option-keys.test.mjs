@@ -371,38 +371,8 @@ function unreadKeys() {
 
 // ------------------------------------------------------------------ tests
 // Today's offenders, as file + helper + key (no line numbers, so an unrelated edit
-// does not churn it). It only shrinks: #12693 empties it in the same PR.
-const ALLOWED_UNREAD = [
-  "js/circuits/scenery/anderstorp.js building({ col })",
-  "js/circuits/scenery/bahrain.js building({ setback })",
-  "js/circuits/scenery/cota.js building({ roof })",
-  "js/circuits/scenery/donington.js broadcastCompound({ col })",
-  "js/circuits/scenery/donington.js building({ col })",
-  "js/circuits/scenery/donington.js building({ flat })",
-  "js/circuits/scenery/donington.js building({ roof })",
-  "js/circuits/scenery/donington.js spectatorHill({ h })",
-  "js/circuits/scenery/fuji.js motorhome({ roof })",
-  "js/circuits/scenery/fuji.js pine({ slim })",
-  "js/circuits/scenery/imola.js mountain({ col })",
-  "js/circuits/scenery/interlagos.js building({ roof })",
-  "js/circuits/scenery/istanbul.js building({ roof })",
-  "js/circuits/scenery/jerez.js building({ roof })",
-  "js/circuits/scenery/mexico.js building({ roof })",
-  "js/circuits/scenery/miami.js building({ roof })",
-  "js/circuits/scenery/monaco.js building({ setback })",
-  "js/circuits/scenery/mont_tremblant.js building({ roof })",
-  "js/circuits/scenery/monza.js building({ roof })",
-  "js/circuits/scenery/mosport.js broadcastCompound({ col })",
-  "js/circuits/scenery/mosport.js spectatorHill({ h })",
-  "js/circuits/scenery/okayama.js building({ col })",
-  "js/circuits/scenery/okayama.js building({ floors })",
-  "js/circuits/scenery/okayama.js building({ roof })",
-  "js/circuits/scenery/okayama.js spectatorHill({ h })",
-  "js/circuits/scenery/okayama.js spectatorHill({ steps })",
-  "js/circuits/scenery/singapore.js building({ roof })",
-  "js/circuits/scenery/suzuka.js building({ roof })",
-  "js/circuits/scenery/suzuka.js building({ setback })",
-];
+// does not churn it). #12693 seeded it with 29 and emptied it in the same PR; keep it empty.
+const ALLOWED_UNREAD = [];
 
 test("every scenery(api) helper's options reads resolve from source", () => {
   const helpers = helperReads();
