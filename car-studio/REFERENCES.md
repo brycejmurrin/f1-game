@@ -41,3 +41,12 @@ Gear spacing, torque curves, pitch, shift cuts, inertia and wing sensitivity are
 The tach uses a common normalized rev range. Formula cars reuse the game's aero zones.
 GT has a fixed wing. Hybrid deployment is disabled in all three. Network and daily events keep their
 usual driving rules. The cockpit rotaries are visual details. Existing input bindings apply.
+
+## Driver enclosure
+
+- [F1 helmet camera at Monaco](https://formula1.com/en/video/watch-a-full-lap-of-monaco-from-leclercs-helmet-cam-as-ferrari-ace-tops-fp1.1733990076407195640) informed the low, continuous carbon brow around the wheel.
+- [FIA F2 steering development](https://www.fiaformula2.com/en/latest/article/steering-formula-2-in-a-new-direction-2024-development-goes-deeper-than.4pS4HXHcVKYbY1z4ifcNOl) shows the coupling, paddle clearances and the installed wheel. The stationary bearing and shroud are original interpretations.
+- [FIA F3 cockpit and seating](https://www.fiaformula3.com/en/latest/article/f3-explained-how-the-new-car-is-closer-to-f2-than-ever-before.1pdH8428X3LvS80w6hm5Oy) shows the padded shoulder return beside the helmet. The shared F2 and F3 seating envelope informed the two swept liners. The game retains its continuous lower tub behind them.
+- [Porsche Motorsport’s GT3 R cockpit](https://racing.porsche.com/en-US/cars/911-gt3-r-992) informed the angle of the switch panel, webbing, recessed pulls and door pads. The safety nets and latches are visual geometry.
+
+Use the race cockpit and helmet cameras to inspect the interior. Turn the view down and toward each shoulder with a right-button drag. The Garage displays the steering wheel and body with the exterior mesh. Driver-only trim is fitted in the onboard views.

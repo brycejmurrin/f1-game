@@ -52,7 +52,7 @@ export function raceModel(id, api, parts) {
   root.remove(steering);
   // Both first-person views share the unoccupied cabin and bare wheel.
   const cabin=fit ? fit.shell(true) : bake(root,surfaces);
-  attach(cabin,bake(cabinTrim(id,fit?.transform),surfaces));
+  attach(cabin,bake(cabinTrim(id,fit?.transform,api.profile),surfaces));
   root.add(body);
   const shell = bake(root,surfaces,true);
   if (fit) attach(shell,exterior);

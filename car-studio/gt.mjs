@@ -386,24 +386,89 @@ export function gt({ T, paint:primary, accent, carbon, rubber, metal, glass, box
   rod([-.55,1.155,-.65],[.55,1.155,-.65],.023,trim)
   rod([-.55,1.155,-.65],[.685,.14,-.77],.023,trim)
   for (const s of [-1,1]) {
-    // Recessed pull handle, release strap and padded door bolster.
-    box(s*.645,.754,.035,.251,.04,1.51,padding)
-    box(s*.531,.664,.035,.029,.165,1.51,rubber)
-    rod([s*.55,.776,-.69],[s*.55,.776,.76],.009,trim)
-    rod([s*.568,.775,-.66],[s*.568,.775,.57],.002,piping)
-    box(s*.664,.775,.274,.113,.009,.252,trim)
-    box(s*.664,.781,.274,.101,.006,.241,dark)
-    for (const z of [.171,.374]) {
-      box(s*.661,.788,z,.075,.013,.029,panelFinish)
-      for (const x of [.632,.69]) rod([s*x,.791,z],[s*x,.798,z],.005,metal)
+    // Two folded door skins wrap around a tapered, open pull pocket. The
+    // recessed base sits above the intrusion bar and below the padded rail.
+    const rail = (outline,finish) => sheet([-.72,.77].map(z=>
+      outline.map(([x,y])=>[s*x,y,z])),finish)
+    rail([[.759,.422],[.684,.515],[.675,.548],[.707,.576],[.78,.585]],carbon)
+    rail([[.706,.576],[.696,.657],[.712,.728],[.74,.751],[.785,.757]],padding)
+    rail([[.664,.672],[.724,.679],[.755,.732],[.772,.764],[.765,.783],
+      [.738,.792],[.716,.785],[.686,.748]],carbon)
+    rail([[.575,.713],[.553,.708],[.545,.691],[.545,.643],[.564,.626],[.642,.591],
+      [.707,.594],[.708,.658],[.681,.681]],padding)
+    rail([[.56,.635],[.644,.601],[.683,.609]],trim)
+    rod([s*.568,.714,-.69],[s*.568,.714,.7],.003,piping)
+    rod([s*.727,.786,-.69],[s*.727,.786,.71],.005,trim)
+    reverse=s>0
+    const point=(u,z,d=0)=>[s*(.575+.111*u+.32*d),.713+.035*u-d,z]
+    for(const [a,b] of [[-.72,.061],[.415,.77]]) {
+      sheet([a,b].map(z=>[point(0,z),point(1,z)]),carbon)
     }
-    const strap = [[.17,.793],[.215,.826],[.33,.826],[.375,.793]]
-    sheet(strap.map(([z,y])=>[[s*.641,y,z],[s*.681,y,z]]),red)
-    sheet(strap.map(([z,y])=>[[s*.645,y+.001,z],[s*.648,y+.001,z]]),white)
-    for (let j=0;j<6;j++) {
-      const z=.483+j*.018
-      box(s*.665,.776,z,.11,.006,.011,dark).rotation.y=s*.19
+    // Contoured bezel follows the opening, then turns down to its floor.
+    const rim = [[0,.061],[.76,.061],[1,.114],[1,.37],[.73,.415],[0,.415],[0,.061]]
+    const pocket = (scale,d)=>rim.map(([u,z])=>point(.5+(u-.5)*scale,.238+(z-.238)*scale,d))
+    const surround=pocket(1,0), edge=pocket(.86,-.006), floor=pocket(.66,.055)
+    sheet([surround,edge],trim)
+    sheet([edge,floor],carbon)
+    sheet([[floor[0],floor[1]],[point(.17,.156,.055),floor[2]],[point(.17,.325,.055),floor[3]],[floor[5],floor[4]]],dark)
+    for(const [a,b] of [[.061,.114],[.415,.37]]) {
+      sheet([[point(.76,a),point(1,b)],[point(1,a),point(1,b)]],carbon)
     }
+    const strap = [[.124,.03],[.153,-.005],[.198,-.019],[.292,-.012],[.349,.03]]
+    sheet(strap.map(([z,d])=>[point(.35,z,d),point(.66,z,d)]),red)
+    sheet(strap.map(([z,d])=>[point(.41,z,d-.001),point(.436,z,d-.001)]),white)
+    for(const z of [.124,.349]) {
+      box(s*.641,.689,z,.058,.023,.033,panelFinish).rotation.z=s*.29
+      rod(point(.5,z,.032),point(.5,z,.024),.006,metal)
+    }
+    for(const z of [.042,.435]) for(const u of [.18,.85]){
+      rod(point(u,z,.003),point(u,z,-.004),.005,metal)
+    }
+  }
+  reverse=false
+  // The inboard and outboard webbing fans converge at individual quick
+  // releases beside the steering column. Interleaved cross tapes are offset
+  // from the rails so the weave is visible even without material textures.
+  rod([-.55,1.106,-.68],[.668,1.106,-.68],.015,trim)
+  rod([-.55,.538,-.68],[.668,.538,-.68],.015,trim)
+  const webbing = mat(0x222732,.08,.79)
+  const binding = mat(0x414753,.1,.78)
+  for (const side of [-1,1]) {
+    const outer=side===1
+    const x=outer ? .627 : .099
+    const y=outer ? .819 : .775
+    const z=outer ? .401 : .341
+    const rearX=outer ? .649 : .033
+    const anchor=[x,y,z]
+    const back=[rearX,.824,-.68]
+    rod([rearX,.531,-.68],[rearX,1.118,-.68],.016,trim)
+    // Offset both sides of each woven tape in three dimensions.
+    const at = (t,lane,offset=0,layer=0)=>[
+      x+(back[0]-x)*t+side*(.013*Math.sin(t*Math.PI)+layer),
+      y+(back[1]+lane*.267-y)*t+offset,z+(back[2]-z)*t]
+    const path=[.044,.147,.315,.48,.67,.835,1]
+    for (const lane of [-1,0,1]) {
+      sheet(path.map(t=>[at(t,lane,-.021,-.002),at(t,lane,.021,-.002)]),webbing)
+      sheet(path.map(t=>[at(t,lane,-.021,.002),at(t,lane,.021,.002)]),webbing)
+      for (const edge of [-.021,.021]) {
+        sheet(path.map(t=>[at(t,lane,edge,-.002),at(t,lane,edge,.002)]),binding)
+      }
+      const mount=at(1,lane)
+      box(...mount,.036,.054,.048,metal)
+    }
+    for(const t of [.225,.39,.563,.728,.896]) {
+      sheet([-1,0,1].map(lane=>[at(t-.018,lane,0,-.005),at(t+.018,lane,0,-.005)]),binding)
+    }
+    // Retaining pin, forged latch and red release tab.
+    rod([x,y-.067,z+.094],anchor,.017,metal)
+    rod(anchor,[x,y,z-.06],.025,padding)
+    rod([x,y,z-.012],[x,y,z-.022],.028,metal)
+    rod([x,y,z-.026],[x,y,z-.044],.027,red)
+    rod([x-.026,y,z-.054],[x+.026,y,z-.054],.009,metal)
+    box(x,y+.022,z-.031,.024,.021,.027,red)
+    const loop=[[.024,-.03],[.058,-.012],[.062,.009],[.019,.023],[-.029,.024]]
+    sheet(loop.map(([h,d])=>[[x-.012,y+h,z+d],[x+.012,y+h,z+d]]),red)
+    sheet(loop.map(([h,d])=>[[x-.009,y+h+.001,z+d-.001],[x-.007,y+h+.001,z+d-.001]]),white)
   }
   // The flocked dash sits below the existing live steering display. Its curved
   // lip and contrasting seam wrap around the instrument hood.
@@ -436,8 +501,8 @@ export function gt({ T, paint:primary, accent, carbon, rubber, metal, glass, box
 
   // Switch panel pitched towards the seat. All controls and legends share
   // this basis, including the native renderer's vertex-colour-only path.
-  const orientation = new T.Quaternion().setFromEuler(new T.Euler(.28,-.24,0,'YXZ'))
-  const centre = new T.Vector3(-.011,.594,.405)
+  const orientation = new T.Quaternion().setFromEuler(new T.Euler(.345,-.354,0,'YXZ'))
+  const centre = new T.Vector3(-.022,.593,.374)
   const panelPoint = (x,y,d)=>new T.Vector3(x,y,-d).applyQuaternion(orientation).add(centre)
   function key(x,y,d,w,h,depth,finish) {
     const part=box(0,0,0,w,h,depth,finish)
@@ -460,6 +525,11 @@ export function gt({ T, paint:primary, accent, carbon, rubber, metal, glass, box
     }
   }
   key(0,-.027,-.042,.28,.379,.084,carbon)
+  // Chamfered cheeks tie the sloped keypad into the centre tunnel.
+  for (const side of [-1,1]) {
+    sheet([-.207,.147].map(y=>[panelPoint(side*.132,y,.002).toArray(),
+      panelPoint(side*.15,y,-.019).toArray(),panelPoint(side*.15,y,-.112).toArray()]),carbon)
+  }
   key(0,-.027,.001,.269,.366,.006,panelFinish)
   key(0,.142,.005,.224,.004,.002,piping)
   for (const x of [-.123,.123]) for (const y of [-.197,.139]) {

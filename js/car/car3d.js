@@ -423,7 +423,21 @@ const Car3D = (function () {
         for(const i of [0,rings.length-1]) for(let j=1;j<6;j++) {
           const q=rings[i]; if((i===0)===(s>0)) addTri(out,q[0],q[j],q[j+1],c1); else addTri(out,q[0],q[j+1],q[j],c1);
         }
-        addTube(out,rings.map(q=>q[6]),0.008,4,CARBON,SURFACES.carbon);
+        if (opts.feederCockpit) addTube(out,rings.map(q=>q[6]),0.008,4,CARBON,SURFACES.carbon);
+        else {
+          // Sweep the instrument brow into the inner sill, clearing the forward wheel mount.
+          const brow = [[0.55,0,0.720],[0.492,0.177,0.744],
+            [0.421,0.208,0.750],[0.31,0.222,0.752],[0.15,0.243,0.748],[-0.04,0.264,0.731]];
+          const lip = brow.map(([z,x,y]) => [[s*x,0.43,z],[s*x,y-0.038,z],
+            [s*(x+0.008),y-0.009,z],[s*(x+0.023),y,z],[s*0.303,y-0.045,z]]);
+          const edge = out.pos.length/3;
+          for (let i=1;i<lip.length;i++) for (let j=0;j<4;j++) {
+            const a=lip[i-1], b=lip[i];
+            if (s>0) addQuad(out,a[j],a[j+1],b[j+1],b[j],CARBON,SURFACES.carbon);
+            else addQuad(out,a[j],b[j],b[j+1],a[j+1],CARBON,SURFACES.carbon);
+          }
+          CarMaterials.smoothSkin(out,edge);
+        }
       }
       addBox(out, 0, 0.36, 0.60, 0.66, 0.13, 0.16, CARBON);
       addBox(out, 0, 0.345, 0.54, 0.52, 0.10, 0.05, INTAKE);   // dark instrument shroud

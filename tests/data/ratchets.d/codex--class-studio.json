@@ -7,6 +7,9 @@
     "js/audio/engine.js": {
       "lines": 1
     },
+    "js/car/car3d.js": {
+      "lines": 14
+    },
     "js/game.js": {
       "codeLines": 23,
       "lines": 26
@@ -18,6 +21,6 @@
   "tree": {
     "assertPins": -1,
     "assertPinsAll": -1,
-    "eagerCodeBytes": 3791
+    "eagerCodeBytes": 4353
   }
 }

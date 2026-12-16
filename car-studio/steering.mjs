@@ -72,10 +72,14 @@ const trims = {
   lime:  {grip:0x193d36, plate:0x172c29, tape:0xb8fa2b, stripe:0x36e6ae}
 };
 
+export function trimPalette(profile) {
+  return Object.hasOwn(trims,profile?.trim) ? trims[profile.trim] : null;
+}
+
 export function steering(kit, id, race=false, profile) {
   const {T, mesh, paint, carbon, rubber, metal, mat} = kit;
   const gt = id === 'GT';
-  const trim = Object.hasOwn(trims,profile?.trim) ? trims[profile.trim] : null;
+  const trim = trimPalette(profile);
   const suede = trim ? mat(trim.grip,0,.85) : rubber;
   const tape = trim ? mat(trim.tape,.08,.38) : gt ? kit.accent : paint;
   const stripe = trim ? mat(trim.stripe,.1,.39) : kit.accent;

@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Box3, BufferGeometry, Float32BufferAttribute, Mesh, Raycaster, Vector3 } from '../../vendor/three-0.187.0/three.webgpu.min.js';
-import { build, cars } from '../../car-studio/models.mjs';
+import { build, cars, cabinTrim } from '../../car-studio/models.mjs';
 import { geometry, fittedModel } from '../../car-studio/garage.mjs';
 
 for (const id of Object.keys(cars)) {
@@ -70,14 +70,28 @@ function checkEnclosure(id,model,interior) {
   }
   const {right,up,forward}=model.seat;
   const eye=new Vector3(right,up,forward);
-  const [z,x,y]=cars[id].front;
-  function blocked(target) {
-    const ray=new Raycaster(eye,target.clone().sub(eye).normalize(),.04,eye.distanceTo(target)-.08);
+  const [z,x,y,width]=cars[id].front;
+  function blocked(target,limit=Infinity) {
+    const ray=new Raycaster(eye,target.clone().sub(eye).normalize(),.04,Math.min(limit,eye.distanceTo(target)-.08));
     return ray.intersectObjects(panels).length>0;
   }
-  for(const s of [-1,1]) {
-    assert.ok(blocked(new Vector3(s*x,y,z)),id+' front hub hidden');
-    assert.ok(blocked(new Vector3(right+s*.17,0,forward+.22)),id+' opaque floor');
+  // Check both shoulder pockets when the driver leans across the seat.
+  // The cockpit itself must stop rays to the inboard hub, before a brake
+  // duct or suspension link outside the tub can conceal a gap.
+  for(const lean of [-.045,0,.045]) {
+    eye.set(right+lean,up,forward);
+    for(const s of [-1,1]) {
+      const label=id+' lean '+lean+' side '+s;
+      assert.ok(blocked(new Vector3(s*x,y,z)),label+' front hub hidden');
+      assert.ok(blocked(new Vector3(right+s*.17,0,forward+.22)),label+' opaque floor');
+      for(const dz of [-.09,0,.09]) {
+        const hub=new Vector3(s*(x-width/2),y,z+dz);
+        assert.ok(blocked(hub,1.05),label+' opening towards inboard hub at '+dz);
+      }
+      const crown=new Vector3(s*x,2*y,z);
+      assert.equal(blocked(crown),id==='GT',label+' tyre crown visibility');
+      assert.ok(!blocked(new Vector3(right+s*.25,up,forward+3)),label+' clear road ahead');
+    }
   }
 }
 
@@ -370,5 +384,18 @@ test('six-speed class gearboxes follow pace and retain working shift lights',()=
     const build=drive.fit({speed:1,accel:1,braking:1,cornering:1});
     assert.equal(build.drive,drive);
     assert.equal(structuredClone(build).drive,undefined);
+  }
+});
+
+test('Formula trim changes the padded liner and column without moving the driver opening',()=>{
+  for (const id of ['F2','F3']) {
+    const bake=trim=>geometry(cabinTrim(id,undefined,{trim}),api.surfaces);
+    const standard=bake('standard');
+    for(const trim of ['ice','ember','lime']) {
+      const custom=bake(trim);
+      assert.deepEqual(custom.pos,standard.pos);
+      assert.notDeepEqual(custom.col,standard.col);
+      assert.ok(custom.nrm.every(Number.isFinite));
+    }
   }
 });

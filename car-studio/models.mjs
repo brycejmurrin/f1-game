@@ -2,8 +2,9 @@ import * as T from '../vendor/three-0.187.0/three.webgpu.min.js';
 import {chassis} from './chassis.mjs';
 import {formula} from './formula.mjs';
 import {cabin} from './cabin.mjs';
+import {column as steeringColumn} from './column.mjs';
 import {gt} from './gt.mjs';
-import {steering} from './steering.mjs';
+import {steering,trimPalette} from './steering.mjs';
 
 export const cars = {
   F2: {name:'Vector 02',type:'Formula 2',paint:0xff4827,accent:0xf6f6ed,
@@ -84,9 +85,12 @@ function wheels({root,mat,rubber,metal,carbon,accent},spec,id) {
   }
 }
 
-export function cabinTrim(id,transform) {
+export function cabinTrim(id,transform,profile) {
   const root=new T.Group();
-  cabin(kit(root,cars[id]),id);
+  const k=kit(root,cars[id]);
+  const finish=trimPalette(profile);
+  cabin(k,id,finish);
+  if (id!=='GT') steeringColumn(k,id,finish);
   if(transform) root.applyMatrix4(new T.Matrix4().fromArray(transform(new T.Matrix4().elements)));
   return root;
 }
