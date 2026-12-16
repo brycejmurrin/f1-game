@@ -164,9 +164,6 @@ const TyreModel = (function () {
   const MIN_LIFE_LAPS = 5;
   // Circuits without an authored tyreSeverity (create's severityAt) use this.
   const SEVERITY_DEFAULT = 1.0;
-  function lifeLaps(life, lapsTarget) {
-    return Math.max(MIN_LIFE_LAPS, (life || LIFE_MID) * Math.max(1, lapsTarget || 1));
-  }
 
   // ── LOAD ──────────────────────────────────────────────────────────────────
   // How hard this car is working its tyres THIS TICK, normalised so that a
@@ -438,9 +435,10 @@ const TyreModel = (function () {
   // Progress of the temperature blend. A local shower (arc.cell) outlives its ramp and then dries back to the
   // start weather with weather-arc.js's TAU_DRY lag; holding f = 1 until the arc let go stepped the air 13 -> 30 C
   // and the asphalt 14 -> 48 C in one tick (R1, LIVE-DEBUGGER-RACE-2026-10-16).
-  const TAU_DRY = 36;
+  // WeatherArc.TAU_DRY is read at call time, never copied: weather-arc.js loads after this file, and a private
+  // copy would drift from the road's own dry-back when that lag is retuned (#12621).
   function arcFrac(arc) {
-    if (arc.cell && arc.t >= arc.cell.life) return Math.exp(-(arc.t - arc.cell.life) / TAU_DRY);
+    if (arc.cell && arc.t >= arc.cell.life) return Math.exp(-(arc.t - arc.cell.life) / WeatherArc.TAU_DRY);
     return clamp(arc.t / arc.dur, 0, 1);
   }
   // A re-targeted arc starts at amb0/trk0, the temperatures when armed (arcTemps of the arc it replaced, #9140 H3).
@@ -827,17 +825,17 @@ const TyreModel = (function () {
     function on() { return LEVELS[level] > 0; }
     function setLevel(v) { if (isLevel(v)) level = v; return level; }
     // How many laps a set ACTUALLY lasts at the setting in force — the number a
-    // STRATEGY has to plan against. lifeLaps() is the nominal, level-free life,
-    // and wear then accrues at LEVELS[level]/lifeLaps per lap, so a set survives
-    // lifeLaps / LEVELS[level] laps. lifeLaps() direct is only right at `real`
+    // STRATEGY has to plan against. The nominal, level-free life (life·laps,
+    // floored) accrues wear at LEVELS[level]/life per lap, so a set survives
+    // life / LEVELS[level] laps. The nominal life alone is only right at `real`
     // (1.0); at `light` (0.55) a set lasts 1.82x longer, and a plan blind to the
     // setting measured identical first stops (lap 7) at light and real. At `off` nothing wears, so the
     // honest answer is "the whole race".
     // …AND BY THE CIRCUIT. update() charges wear at load·severity()·level /
-    // lifeLaps, so a set lasts lifeLaps / (level·severity) laps. Dividing by the
+    // life, so a set lasts life / (level·severity) laps. Dividing by the
     // level alone, at Austria (1.97) a medium planned for 7.4 laps of a 10-lap
     // race is gone in 3.8 and the plan says NO STOP.
-    // …AND THE FLOOR COMES AFTER THE CIRCUIT. Dividing a floored lifeLaps by
+    // …AND THE FLOOR COMES AFTER THE CIRCUIT. Dividing a floored life by
     // severity took Austria's (1.97) sets in a 5-lap race to ~2 laps — the very
     // race MIN_LIFE_LAPS exists to cover. effLifeLaps is the one number both the
     // wear and the plan read, so they cannot disagree.
@@ -1192,7 +1190,7 @@ const TyreModel = (function () {
     aquaInto, DROP_LIN, DROP_CLIFF, LONG_SHARE, FUEL_LOAD,
     create,
     _t: Object.freeze({
-      LEVELS, CURVE_FLOOR, CURVE_FALL_W, lifeLaps, gripFor, humanLoad, aiLoad, fuelFrac, frozen: (c) => frozenOf(c),
+      LEVELS, CURVE_FLOOR, CURVE_FALL_W, gripFor, humanLoad, aiLoad, fuelFrac, frozen: (c) => frozenOf(c),
       warmRate, coolFor, tempInto, tempGrip, grainStep, blisterStep, axleTilt, AXLE_LONG, AXLE_REST, BB_REF,
       T_AMBIENT, T_TRACK_DELTA, T_BLANKET, T_INTER_BLANKET, T_OPT_MID, HEAT_K, HEAT_ROLL, HEAT_SLIP, SINK_TRACK, SEVERITY_DEFAULT,
       GRAIN_GRIP, BLIST_GRIP, applyCompound, codeForLife, WET_ROAD,
