@@ -31,7 +31,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 
 import { ROOT } from "../helpers/root.mjs";
-const { facesOf, overlapArea, planeGap } = createRequire(import.meta.url)("../../tools/track/coplanar-audit.cjs");
+const { facesOf, overlapArea, planeGap, fightDist, DEFAULTS } = createRequire(import.meta.url)("../../tools/track/coplanar-audit.cjs");
 
 // SPOTS = distinct 40 m locations carrying at least one same-facing coplanar
 // pair (spots, not pairs: a pair count swings when one prop moves, a spot
@@ -227,4 +227,13 @@ test("coplanar-audit refuses --json --why before building anything", () => {
   assert.ok(err, "must exit non-zero");
   assert.equal(err.status, 2); assert.equal(err.stdout, "");
   assert.match(err.stderr, /--why is a text report/);
+});
+
+// #12290 pick B (#12813): analyse() takes opt.near; ground-audit's flat sweep pins 0.3 until #12815.
+test("fightDist scales with the near plane; DEFAULTS.near is the cockpit 0.09", () => {
+  assert.equal(DEFAULTS.near, 0.09);
+  assert.equal(fightDist(0.02), fightDist(0.02, DEFAULTS.near));
+  // K ~ 1/near, so fightDist ~ sqrt(near): a farther near plane separates a gap farther out.
+  assert.ok(Math.abs(fightDist(0.02, 0.3) / fightDist(0.02, 0.09) - Math.sqrt(0.3 / 0.09)) < 0.01);
+  assert.equal(fightDist(0, 0.3), 0);
 });
