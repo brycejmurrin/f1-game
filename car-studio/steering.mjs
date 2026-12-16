@@ -35,7 +35,35 @@ function screen(T, id) {
   return material;
 }
 
-export function steering(kit, id) {
+// The race renderer bakes the glyph meshes once, then selects instances per frame.
+// Coordinates here are from the driver's point of view, so screen right is -X.
+function instruments(T, width, cy) {
+  const material = new T.MeshBasicMaterial({color:0xffffff, toneMapped:false});
+  const strokes = [
+    [-.18,.44,.18,.44], [-.215,.38,-.215,.055], [-.215,-.055,-.215,-.38],
+    [-.18,-.44,.18,-.44], [.215,-.38,.215,-.055], [.215,.055,.215,.38],
+    [-.18,0,.18,0], [.205,.43,-.205,-.43], [.045,0,-.21,-.43]
+  ];
+  const digits = ['012345','12','01643','01623','5612','05623','056234','012',
+    '0123456','015623','54127','501648'].map(code => {
+    const group = new T.Group();
+    for (const index of code) {
+      const [x,y,u,v] = strokes[index];
+      const bar = new T.Mesh(new T.PlaneGeometry(Math.hypot(u-x,v-y)+.065,.12),material);
+      bar.geometry.rotateY(Math.PI);
+      bar.rotation.z = Math.atan2(v-y,u-x);
+      bar.position.set((x+u)/2,(y+v)/2,0);
+      group.add(bar);
+    }
+    return group;
+  });
+  const slots = [.31,.035,-.15,-.335].map((x,i) => ({
+    x:x*width*.001, y:cy*.001, z:-.022, size:(i===0 ? .38 : .265)*width*.001
+  }));
+  return {digits,slots};
+}
+
+export function steering(kit, id, race=false) {
   const {T, mesh, paint, carbon, rubber, metal, mat} = kit;
   const gt = id === 'GT', junior = id === 'F3';
   const shell = mat(0x273039, .45, .37);
@@ -55,11 +83,41 @@ export function steering(kit, id) {
     const path = new T.CatmullRomCurve3(points.map(([x,y]) => new T.Vector3(x,y,0)), closed);
     part(new T.TubeGeometry(path, points.length * 6, radius, 12, closed), material, 0, 0, 0);
   }
+  // Pad-printed legends and detent marks share one flat mesh. The garage and
+  // race passes both bake vertex colours, so these marks must survive without UVs.
+  const ink = [];
+  function mark(x,y,z,w,h,a=0) {
+    const c = Math.cos(a), s = Math.sin(a);
+    for (const [u,v] of [[-1,1],[1,1],[1,-1],[-1,1],[1,-1],[-1,-1]]) {
+      ink.push(x+(u*w*c-v*h*s)/2,y+(v*h*c+u*w*s)/2,z);
+    }
+  }
+  const letters = {
+    A:'25755',B:'65656',C:'34443',D:'65556',E:'74647',F:'74644',
+    G:'34553',I:'72227',L:'44447',M:'57755',N:'57555',O:'25552',
+    P:'65644',S:'34216',T:'72222'
+  };
+  function legend(word,x,y,z,size) {
+    for (let i=0; i<word.length; i++) {
+      const rows = letters[word[i]];
+      for (let row=0; row<5; row++) for (let col=0; col<3; col++) {
+        if (rows[row] & (4 >> col)) {
+          mark(x+((word.length-1)*2-4*i+1-col)*size,y+(2-row)*size,z,size,size);
+        }
+      }
+    }
+  }
+  function panel(outline,depth,bevel,material,x,y,z) {
+    const shape = new T.Shape(outline.map(([a,b]) => new T.Vector2(a,b)));
+    return part(new T.ExtrudeGeometry(shape, {depth, bevelSize:bevel,
+      bevelThickness:bevel, bevelSegments:2}),material,x,y,z);
+  }
   const outline = gt
-    ? [[-105,30],[-65,30],[-55,48],[55,48],[65,30],[105,30],[105,-19],[55,-34],[32,-91],[-32,-91],[-55,-34],[-105,-19]]
-    : [[-93,23],[-71,50],[71,50],[93,23],[93,-28],[53,-58],[-53,-58],[-93,-28]];
-  const shape = new T.Shape(outline.map(([x,y]) => new T.Vector2(x,y)));
-  part(new T.ExtrudeGeometry(shape, {depth: 19, bevelSize: 3, bevelThickness: 3, bevelSegments: 3}), carbon, 0, 0, -10);
+    ? [[-105,30],[-65,30],[-55,52],[55,52],[65,30],[105,30],[105,-19],[55,-34],[32,-91],[-32,-91],[-55,-34],[-105,-19]]
+    : [[-93,23],[-71,55],[71,55],[93,23],[93,-28],[53,-64],[-53,-64],[-93,-28]];
+  panel(outline,19,3,carbon,0,0,-10);
+  const bezel = mat(0x10141b,.38,.34);
+  const alloy = mat(0x757d86,.64,.27);
   disc(0,0,28,32,33,metal);
   disc(0,0,73,20,60,carbon);
   if (gt) {
@@ -72,29 +130,90 @@ export function steering(kit, id) {
         ? [[66,36],[107,47],[116,5],[110,-44],[54,-51]]
         : [[58,40],[106,53],[121,30],[120,-24],[112,-55],[56,-49]];
       rim(grip.map(([x,y]) => [x * side,y]), 14, rubber);
-      kit.box(side * .081, junior ? .042 : .048, 0, .009, .027, .023, paint).rotation.z = side * .25;
+      // Moulded sleeve follows the tangent of the rim at the top of the grip.
+      const path = new T.CatmullRomCurve3(grip.map(([x,y]) => new T.Vector3(x*side,y,0)));
+      for (const [a,b,m] of [[.11,.18,paint],[.19,.21,kit.accent]]) {
+        const p = path.getPoint(a).multiplyScalar(.001);
+        const q = path.getPoint(b).multiplyScalar(.001);
+        kit.rod(p.toArray(),q.toArray(),.0146,m);
+      }
     } else {
       kit.box(.112 * side,0,0,.049,.038,.022,shell);
     }
     // Shift paddles sit forward of the thumb controls.
     kit.box(side * .071,0,.034,.088,.017,.008,metal);
-    kit.box(side * .108,0,.032,.026,.083,.009,carbon).rotation.z = side * .12;
+    panel([[-12,-34],[-8,-41],[8,-41],[12,-34],[12,35],[7,41],[-7,41],[-12,35]],
+      5,1.5,carbon,side*108,0,30).rotation.z = side*.12;
+    if (!gt) {
+      kit.box(side*.044,-.034,.03,.012,.048,.008,alloy).rotation.z = side*.44;
+      kit.box(side*.071,-.055,.03,.055,.014,.009,carbon).rotation.z = side*.08;
+    }
     const keys = gt ? [[75,16],[85,-5],[65,-13]] : [[66,30],[79,12],[66,-5],[81,-21]];
     keys.forEach(([x,y], i) => {
-      disc(side*x,y,-15,8,5,shell);
-      disc(side*x,y,-19,5.8,5,caps[(i + side + 1) % 4]);
+      disc(side*x,y,-14.5,8.2,3.5,alloy);
+      disc(side*x,y,-16,7.3,2.6,bezel);
+      const cap = new T.CylinderGeometry(6,5.2,4,16).rotateX(Math.PI/2);
+      part(cap,caps[(i + side + 1) % 4],side*x,y,-18);
+      if (!i) legend(side>0 ? 'P' : 'N',side*x,y,-20.2,1.2);
+      if (i===1) {
+        mark(side*x,y,-20.2,6,1.4);
+        if (side<0) mark(side*x,y,-20.2,1.4,6);
+      }
     });
   }
   const cy = gt ? 9 : 12, width = junior ? 88 : 104;
-  kit.box(0,cy*.001,-.016,(width+8)*.001,(width/2+8)*.001,.009,shell);
-  part(new T.PlaneGeometry(width, width/2).rotateY(Math.PI), screen(T,id), 0,cy,-21);
+  const w = width/2, h = width/4;
+  panel([[-w-3,h],[-w,h+3],[w,h+3],[w+3,h],[w+3,-h],[w,-h-3],[-w,-h-3],[-w-3,-h]],
+    5,1.5,bezel,0,cy,-19);
+  for (const side of [-1,1]) {
+    for (const y of [cy-h+1,cy+h-1]) {
+      disc(side*(w+2),y,-20.6,1.5,.5,metal);
+      disc(side*(w+2),y,-21,.75,.4,bezel);
+    }
+  }
+  const display = race ? new T.MeshBasicMaterial({color:0x09131e}) : screen(T,id);
+  part(new T.PlaneGeometry(width, width/2).rotateY(Math.PI), display, 0,cy,-21);
+  if (race) {
+    kit.box(.000165*width,cy*.001,-.0213,.001,width*.0004,.0003,shell);
+    legend('SPD',-.15*width,cy+.195*width,-21.6,.009*width);
+    for (const [x,len,color] of [[.31,.24,0xff8633],[-.15,.52,0x42d7ff]]) {
+      const strip = new T.MeshBasicMaterial({color,toneMapped:false});
+      kit.box(x*width*.001,(cy-.211*width)*.001,-.02135,len*width*.001,.0016,.0003,strip);
+    }
+  }
   const leds = [0x3bff90,0x34404e,0x606575].map(color => new T.MeshBasicMaterial({color, toneMapped:false}));
-  for (let i = -6; i <= 6; i++) disc(i*7,gt ? 42 : 46,-15,2.4,5,leds[i < -4 ? 0 : i < 4 ? 1 : 2]);
+  const row = gt ? 44 : 48;
+  kit.box(0,row*.001,-.015,.103,.008,.005,bezel);
+  for (let i = -7; i <= 7; i++) disc(i*6.6,row,-18,2.35,2,leds[!race && i < -5 ? 0 : i < 4 ? 1 : 2]);
   const dials = gt ? [[0,-57]] : junior ? [[-22,-34],[22,-34]] : [[-37,-34],[0,-37],[37,-34]];
   for (const [x,y] of dials) {
     const r = gt ? 19 : 13;
-    disc(x,y,-15,r,6,x === 0 ? paint : caps[x < 0 ? 1 : 2]);
+    disc(x,y,-14.5,r+1,4,alloy);
+    disc(x,y,-17,r,3.5,x === 0 ? paint : caps[x < 0 ? 1 : 2]);
     disc(x,y,-21,r-3,9,rubber);
-    kit.box(.001*x,.001*y,-.027,.004,.0015*r,.005,metal).rotation.z = x < 0 ? -.5 : .36;
+    for (let i=0; i<12; i++) {
+      const a = i*Math.PI/6;
+      mark(x-(r+3.5)*Math.sin(a),y+(r+3.5)*Math.cos(a),-14,1.2,i%3 ? 2 : 4,a);
+    }
+    const angle = x < 0 ? -.52 : x > 0 ? 1.05 : .52;
+    kit.box(.001*x,.001*y,-.027,.005,.00145*r,.005,shell).rotation.z = angle;
+    mark(x-r*.36*Math.sin(angle),y+r*.36*Math.cos(angle),-29.7,2.4,r*.62,angle);
+    legend(x<0 ? 'BB' : x>0 ? 'DIFF' : 'MODE',x,y-r-9,-14,1.04);
   }
+  const decals = new T.BufferGeometry();
+  decals.setAttribute('position',new T.Float32BufferAttribute(ink,3));
+  decals.computeVertexNormals();
+  part(decals,new T.MeshBasicMaterial({color:0xcad5df}),0,0,0);
+  if (!race) return;
+  // Overlay the lit lenses in one draw, leaving the unlit bezels on the wheel.
+  const lamps = [0x28ff78,0xff3426,0x429bff].map(color=>new T.MeshBasicMaterial({color}));
+  const lens = new T.CircleGeometry(.00232,12).rotateY(Math.PI);
+  const strip = new T.Group();
+  const lights = Array.from({length:15},(_,i)=>{
+    const lamp = new T.Mesh(lens,lamps[Math.floor(i/5)]);
+    lamp.position.set((7-i)*.0066,row*.001,-.0192);
+    strip.add(lamp);
+    return strip.clone();
+  });
+  return {...instruments(T,width,cy),lights};
 }

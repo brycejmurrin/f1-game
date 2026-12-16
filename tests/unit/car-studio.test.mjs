@@ -23,7 +23,7 @@ for (const id of Object.keys(cars)) {
     assert.equal(wheels.length,4);
     for (const wheel of wheels) assert.ok(Math.abs(new Box3().setFromObject(wheel,true).min.y)<1e-6);
     assert.ok(panels.some(m=>m.geometry.type==='BufferGeometry'));
-    const controls = root.children.find(m=>m.isGroup);
+    const controls = root.children.find(m=>m.userData.steering);
     assert.ok(bounds.containsPoint(controls.position));
     assert.equal(controls.position.x>0,id==='GT');
     const {pos,nrm,col,mat,idx} = geometry(root,{paint:20,carbon:21,rubber:22,metal:23});
@@ -35,3 +35,92 @@ for (const id of Object.keys(cars)) {
     assert.ok([pos,nrm,col].every(values=>values.every(Number.isFinite)));
   });
 }
+
+// Exercise the same indexed meshes and helmet generator that the live renderer receives.
+import vm from 'node:vm';
+import {raceModel} from '../../car-studio/race.mjs';
+import {loadElevationRig,makeElevationTrack,runFiles} from '../helpers/camera-rig.mjs';
+
+const context = vm.createContext({});
+runFiles(context, ['js/core/mat4.js','js/car/car-materials.js','js/car/helmets.js','js/car/car-wheels.js','js/car/cockpit-rig.js',
+  'js/car/car-geometry.js','js/car/car-material-shade.js','js/car/car-shade.js',
+  'js/car/car-body-geom.js','js/car/car3d.js']);
+const api = vm.runInContext('({wheelKit:Car3D, surfaces:CarMaterials.SURFACES, helmets:Helmets, wheels:CarWheels, roll:CockpitRig.cockpitWheelRoll, mul:M4.mulTo})',context);
+api.engine={IDLE_RPM:5000,MAX_RPM:15000};
+api.speed = v=>v*3.6;
+
+for (const id of Object.keys(cars)) {
+  test(id+' races with planted wheels, animated steering, native helmet and live dash',()=>{
+    const model = raceModel(id,api);
+    const calls = [], live = new Set();
+    const gfx = {
+      createMesh(data) {
+        assert.ok(data.pos.length && data.pos.every(Number.isFinite));
+        live.add(data);
+        return data;
+      },
+      freeMesh(mesh) { assert.ok(live.delete(mesh)); },
+      draw(mesh,mat) { assert.ok(live.has(mesh)); calls.push({mesh,mat:[...mat]}); }
+    };
+    const car = {speed:0,gear:1,num:16,team:{color:[1,0,0]}};
+    const ground = Float32Array.of(1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1);
+    const chassis = ground.slice();
+    chassis[13] = .05;
+    const render = inside => {
+      calls.length=0;
+      model.draw(gfx,car,chassis,ground,1/60,{},inside,{});
+      return calls.slice();
+    };
+    model.departure(gfx,ground,{},car.team,car,{},3,.2);
+    assert.ok(calls.every(call=>call.mat.every(Number.isFinite)));
+    const exterior = render(false);
+    const helmet = exterior.find(call=>call.mesh.mat.includes(api.surfaces.visor));
+    assert.ok(helmet);
+    assert.equal(exterior[2].mat[13],Math.fround(cars[id].front[2]));
+    assert.equal(exterior[3].mesh,exterior[5].mesh);
+    assert.notEqual(exterior[2].mesh,exterior[3].mesh);
+    assert.ok(exterior[3].mesh.mat.includes(api.surfaces.rubber));
+    car.speed=20;
+    const straight=render(false);
+    assert.deepEqual(straight[2].mat,exterior[2].mat);
+    assert.notDeepEqual(straight[3].mat,exterior[3].mat);
+    car.speed=0;
+    const seated = render(true);
+    assert.ok(!seated.some(call=>call.mesh===helmet.mesh));
+    assert.equal(seated.filter(call=>call.mesh===seated.at(-1).mesh).length,3);
+    Object.assign(car,{steerVis:.7,speed:35,gear:4,rpm:15000});
+    const rolling = render(false);
+    assert.notDeepEqual(rolling[2].mat,exterior[2].mat);
+    assert.notDeepEqual(rolling.at(-1).mat,exterior.at(-1).mat);
+    const moving = render(true);
+    assert.equal(moving.length,seated.length+1);
+    assert.equal(moving.at(-5).mesh.mat.length,15*14);
+    assert.notEqual(moving.at(-1).mesh,seated.at(-1).mesh);
+    assert.notEqual(moving.at(-4).mesh,seated.at(-4).mesh);
+    assert.ok(moving.every(call=>call.mat.every(Number.isFinite)));
+    assert.equal(model.shadow(gfx),model.build());
+    model.release();
+    assert.equal(live.size,0);
+  });
+}
+
+test('cockpit, helmet, bonnet and roof cameras follow the selected seat and reset on F1',()=>{
+  const rig = loadElevationRig(), track = makeElevationTrack(()=>0);
+  const pose = {att:{isPlayer:true},reduceMotion:true,bankDy:0,carPos:[0,500],carHead:0};
+  function eye(mode,seat) {
+    return [...rig.vantage(track,mode,500,0,0,0,pose,seat).eye];
+  }
+  const factory = eye('cockpit');
+  for (const id of Object.keys(cars)) {
+    const {seat} = raceModel(id,api);
+    const [x,y,z] = eye('cockpit',seat);
+    assert.ok(Math.abs(x+seat.right)<1e-6 && Math.abs(y-seat.up)<1e-6);
+    assert.ok(Math.abs(z-500-seat.forward)<1e-6);
+    const helmet = eye('helmet',seat);
+    assert.equal(helmet[0],x);
+    assert.ok(helmet[2]>z && helmet[2]<z+.1);
+    assert.ok(eye('hood',seat)[2]>500);
+    assert.ok(eye('tcam',seat)[1]>seat.up);
+    assert.deepEqual(eye('cockpit'),factory);
+  }
+});

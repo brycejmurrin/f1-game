@@ -54,6 +54,28 @@ export function formula(kit, junior) {
     return mesh(geo,material);
   }
 
+  // Flat cut plates also serve as vector decals. Both the bay and the race
+  // renderer consume baked vertex colours, without the studio texture pass.
+  function plate(x, thickness, outline, material) {
+    const shape = new T.Shape(outline.map(([z,y]) => new T.Vector2(-z,y)));
+    const g = new T.ExtrudeGeometry(shape,{depth:thickness,bevelEnabled:false});
+    g.rotateY(Math.PI/2);
+    mesh(g,material).position.x = x-thickness/2;
+  }
+  function number(s, span, y, z) {
+    // Slanted championship class identifier, read outwards on either side.
+    const marks = [
+      [[0,0],[.17,1],[.63,1],[.607,.79],[.35,.79],[.31,.59],[.55,.59],
+        [.51,.39],[.27,.39],[.2,0]],
+      junior ? [[.71,1],[1.38,1],[1.31,.59],[1.2,.5],[1.27,.415],[1.2,0],[.54,0],[.58,.2],
+        [1.03,.2],[1.06,.39],[.76,.39],[.8,.59],[1.1,.59],[1.13,.8],[.68,.8]] :
+        [[.71,1],[1.38,1],[1.28,.44],[.815,.35],[.79,.2],[1.24,.2],[1.2,0],[.54,0],[.63,.51],
+          [1.095,.6],[1.13,.8],[.68,.8]]
+    ];
+    for (const path of marks) plate(s*(span+.013),.002,path.map(([u,v]) =>
+      [z-s*(u-.69)*.165,y+.165*v]),dark);
+  }
+
   // Floor, diffuser, transmission and rollover structure.
   panel(carbon, [[-tip+.37,.15,.2,.46],[rear,.055,.12,.49],[-1.12,.045,.09,.69],
     [.56,.045,.09,.79],[.79,.06,.09,.59],[1.16,.07,.11,.18]], .28);
@@ -64,10 +86,19 @@ export function formula(kit, junior) {
   panel(paint, [[rear,.52,.62,.038],[-1,.65,.932,.087],[-.56,.72,top,.138],
     [-.32,.81,top,.133]], junior ? .55 : 1);
   panel(dark,[[-.321,.88,top-.018,.109],[-.317,.88,top-.018,.109]],junior ? .55 : 1);
-  if (!junior) panel(accent,[[rear,.56,.76,.008],[-.55,.8,1.073,.012]]);
-  box(0,.313,-tip+.31,.082,.084,.035,lamp);
-  box(0,.478,-tip+.31,.12,.105,.22,metal);
-  box(0,.478,-tip+.197,.092,.081,.01,dark);
+  plate(0,.018,[[rear-.16,.49],[rear-.16,junior ? .61 : .78],
+    [-.6,top-.014],[-.54,.76],[-1,.59]],junior ? carbon : paint);
+  plate(0,.02,[[rear-.16,junior ? .61 : .78],[-.6,top-.014],[-.74,top-.089],
+    [rear-.16,junior ? .57 : .68]],accent);
+  // Roll hoop camera pod, exhaust heat shield and rear rain-light array.
+  box(0,top-.006,-.474,.214,.037,.061,carbon);
+  box(0,top+.01,-.474,.214,.009,.061,accent);
+  box(0,top-.005,-.44,.036,.024,.007,dark);
+  box(0,.292,-tip+.311,.106,.145,.049,carbon);
+  lamp.emissive.setHex(0x9b0c01);
+  for (let i=0;i<5;i++) box(0,.244+i*.024,-tip+.282,.079,.015,.009,lamp);
+  rod([0,.46,rear],[0,.502,-tip+.185],.063,metal);
+  rod([0,.502,-tip+.183],[0,.502,-tip+.18],.053,dark);
 
   // Hollow cockpit and padded seat, clear of the eye and steering display.
   box(0,.21,.09,.54,.24,.88,dark);
@@ -97,16 +128,71 @@ export function formula(kit, junior) {
 
     // Undercut radiator pods, intake lips, and contrasting shoulder flashes.
     const lip = junior ? .345 : .468, edge = junior ? .684 : .739;
-    side(paint,[[-1.32,.105,.365,.079,.243],[-1.08,.095,.386,.157,.318],
-      [-.7,.122,.458,.22,.423],[-.355,.142,.532,.236,edge-.228],
-      [.085,.206,.571,.235,edge-.235],[lip,.319,.547,.209,edge-.236]],junior ? .48 : .69);
-    side(accent,[[-1.09,.299,.317,.055,.448],[-.7,.357,.394,.081,.586],
-      [-.355,.412,.478,.081,edge-.07],[.085,.475,.545,.077,edge-.075],
-      [lip+.009,.503,.556,.183,edge-.23]]);
-    side(dark,[[lip,.339,.506,.185,edge-.237],[lip+.012,.344,.504,.18,edge-.237]],.56);
-    for (let i=0;i<4;i++) {
-      const z = -.13-i*.108;
-      box(s*(edge-.196),.56-i*.017,z,.174,.012,.04,carbon).rotation.y = s*.2;
+    // Continuous shoulder crease and a deep lower cutaway under the
+    // F2 radiator. The F3 pod holds its volume further down the floor.
+    const stations = junior ? [
+      [-1.28,.331,.296,.12],[-.91,.545,.428,.095],[-.48,.678,.523,.117],
+      [-.185,.706,.561,.166],[.112,.7,.568,.224],[lip,edge,.541,.279]
+    ] : [
+      [-1.32,.318,.27,.124],[-.94,.465,.344,.095],[-.59,.673,.452,.123],
+      [-.2,.741,.536,.168],[.19,.757,.578,.273],[lip,edge,.557,.335]
+    ];
+    const rings = stations.map(([z,w,h,l]) => {
+      const beam=w-.239, height=h-l;
+      return [[0,0],[.55,0],[junior ? .875 : .708,.14],[1,.57],[1,.79],
+        [.935,.944],[.714,1],[.34,.972],[0,.82]].map(([a,b]) => [s*(.239+a*beam),l+height*b,z]);
+    });
+    function skin(material, first, last) {
+      const vertices=[],indices=[];
+      for (const ring of rings) {
+        const n=last-first+1;
+        const base=vertices.length/3;
+        for (let j=first;j<=last;j++) {
+          vertices.push(...ring[j]);
+          const k=base+j-first;
+          if (base && j>first) {
+            if (s===1) indices.push(k-n-1,k-n,k,k,k-1,k-n-1);
+            else indices.push(k-n-1,k,k-n,k,k-n-1,k-1);
+          }
+        }
+      }
+      const g=new T.BufferGeometry();
+      g.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
+      g.setIndex(indices);
+      g.computeVertexNormals();
+      mesh(g,material);
+    }
+    for (const cap of [rings[0],rings.at(-1)]) {
+      const g = new T.BufferGeometry();
+      g.setAttribute('position',new T.Float32BufferAttribute(cap.flat(),3));
+      const idx=[];
+      for (let i=1;i<cap.length-1;i++) {
+        if ((cap===rings[0]) === (s>0)) idx.push(0,i+1,i);
+        else idx.push(0,i,i+1);
+      }
+      g.setIndex(idx);
+      g.computeVertexNormals();
+      mesh(g,carbon);
+    }
+    skin(carbon,0,2);
+    skin(paint,2,4);
+    skin(accent,4,5);
+    skin(junior ? carbon : paint,5,8);
+    const mouth = edge-.238;
+    side(paint,[[lip-.015,junior ? .283 : .339,.54,mouth*.493,.239+mouth/2],
+      [lip+.022,junior ? .297 : .35,.534,mouth*.462,.239+mouth/2]],.43);
+    side(dark,[[lip+.021,junior ? .31 : .364,.52,mouth*.426,.239+mouth/2],
+      [lip+.024,junior ? .31 : .364,.52,mouth*.426,.239+mouth/2]],.47);
+    for (const dx of [.38,.67]) box(s*(.239+mouth*dx),junior ? .412 : .442,
+      lip+.027,.012,junior ? .211 : .159,.016,carbon);
+    // Louver blades follow the downwash slope between adjacent stations.
+    for (let i=0;i<5;i++) {
+      const t=i*.192+.073;
+      const a=rings[3][6], b=rings[2][6];
+      const pos=a.map((v,k)=>v+(b[k]-v)*t);
+      const blade=box(pos[0]-s*.046,pos[1]-.005,pos[2],.143,.016,.036,carbon);
+      blade.rotation.x=-.23;
+      blade.rotation.y=s*.145;
     }
     rod([s*.286,.612,.283],[s*.494,.72,.362],.014,carbon);
     side(accent,[[.33,.691,.764,.095,.52],[.382,.691,.764,.093,.52],[.423,.708,.751,.071,.52]]);
@@ -114,11 +200,21 @@ export function formula(kit, junior) {
 
     for (const z of [front,rear]) {
       const hub = s*(z===front ? .678 : .627);
+      // Uprights, brake scoops, wishbones and pushrods.
+      const knuckle=s*(z===front ? .612 : .562);
+      rod([knuckle,.35,z],[hub,.35,z],.124,carbon);
+      box(knuckle,.382,z+.096,.072,.125,.109,carbon);
+      box(knuckle,.385,z+.153,.057,.099,.008,dark);
       for (const y of [.232,.469]) {
-        for (const delta of [-.32,.32]) rod([s*.097,z===front ? Math.min(y,.39) : y,z+delta],[hub,y-.022,z],.018,carbon);
+        for (const delta of [-.32,.32]) {
+          const anchor=[s*.097,z===front ? Math.max(.286,Math.min(y,.39)) : y,z+delta];
+          rod(anchor,[knuckle,y-.022,z],.016,carbon);
+        }
       }
-      rod([s*.1,z===front ? .45 : .497,z-.13],[hub,.221,z],.019,metal);
+      rod([s*.1,z===front ? .45 : .497,z-.13],[knuckle,.221,z],.015,metal);
+      rod([s*.123,.34,z-.097],[knuckle,.334,z-.063],.013,carbon);
     }
+    rod([s*.104,.347,rear],[s*.589,.347,rear],.025,metal);
     for (let i=1;i<=3;i++) box(s*i*.139,.156,-tip+.623,.016,.123,.49,carbon).rotation.x=.14;
     box(s*.747,.094,-.054,.028,.063,1.204,carbon).rotation.y=s*.06;
   }
@@ -134,17 +230,35 @@ export function formula(kit, junior) {
       [span,.136+i*.032,tip-.284-i*.07,.12,.031]])),i===1 ? accent : paint);
   }
   const wing = junior ? .547 : .62;
-  const curl = junior ? .01 : .123;
+  const curl = junior ? .029 : .14;
   for (const s of sides) {
-    box(s*span,.179,tip-.353,.023,.195,.542,paint);
-    box(s*span,.089,tip-.353,.041,.031,.564,accent);
-    box(s*.129,.657,-tip+.248,.027,.523,.11,carbon).rotation.x=.127;
-    box(s*wing,.74,-tip+.205,.024,.478,.389,paint);
-    box(s*wing,.968,-tip+.205,.026,.044,.39,accent);
+    // Swept dive planes with a narrow footplate and cut-out trailing edge.
+    const frontPlate = (path,m,depth) => plate(s*span,depth,path.map(([d,y])=>[tip-d,y]),m);
+    frontPlate([[.066,.088],[.102,.16],[.217,.199],[.431,junior ? .267 : .303],
+      [.565,.268],[.55,.159],[.49,.138],[.526,.086]],paint,.023);
+    frontPlate([[.104,.141],[.26,.173],[.51,.25],[.53,.231],[.264,.141]],accent,.026);
+    frontPlate([[.06,.078],[.066,.101],[.461,.098],[.552,.116],[.56,.09]],carbon,.041);
+    // Slotted rear wing mounting pylons rise out of the crash structure.
+    const tailPlate = (x,path,m,depth) => plate(s*x,depth,path.map(([d,y])=>[-tip+d,y]),m);
+    tailPlate(.094,[[.257,.394],[.167,.742],[.167,.844],[.319,.78],
+      [.284,.725],[.413,.394]],carbon,.027);
+    tailPlate(wing,[[.007,.73],[.008,junior ? .988 : 1.086],[.319,junior ? .973 : 1.048],
+      [.394,.871],[.364,.673],[.354,.517],[.279,.493],[.225,.631]],paint,.024);
+    tailPlate(wing,[[.007,.737],[.008,.775],[.364,.697],[.351,.614]],accent,.026);
+    tailPlate(wing,[[.009,junior ? .951 : 1.033],[.009,junior ? .99 : 1.088],
+      [.32,junior ? .975 : 1.05],[.346,junior ? .934 : 1.011]],accent,.026);
+    number(s,wing,junior ? .767 : .803,-tip+.183);
+    rod([s*.12,.343,-tip+.359],[s*wing,.56,-tip+.313],.018,carbon);
   }
+  mesh(foil(T,sweep([[0,.512,-tip+.35,.196,.094],[wing,.549,-tip+.376,.176,.099]])),carbon);
   for (let i=0; i<2; i++) {
     const y=.765+i*.096, z=-tip+.393-i*.192;
-    mesh(foil(T,sweep([[0,y,z,.201,.08],[wing*.55,y+.006,z,.201,.08],
-      [wing*.84,y+curl*.27,z,.201,.08],[wing,y+curl,z,.201,.08]])),i ? accent : carbon);
+    mesh(foil(T,sweep([[0,y,z,.201,.08],[wing*.44,y+.006,z,.201,.08],
+      [wing*.69,y+curl*.11,z,.201,.08],[wing*.86,y+curl*.36,z,.201,.08],
+      [wing*.96,y+curl*.68,z,.201,.08],[wing,y+curl,z,.201,.08]])),i ? accent : carbon);
   }
+  // DRS actuator and linkage.
+  panel(carbon,[[-tip+.039,.893,.94,.019],[-tip+.292,.799,.871,.034],
+    [-tip+.434,.791,.82,.013]]);
+  rod([0,.919,-tip+.092],[0,.871,-tip+.201],.012,metal);
 }

@@ -3503,7 +3503,8 @@ const { buildSelect, updateTrackPreview, openTrackDetail, closeTrackDetail, setT
 // wheel spec, decal queue, cockpit rig, planted wheels, warm-ups, GLB body.
 // resolveLivery lives in CustomLiveries; partsVisualKey / drawAeroFlaps / damp
 // stay here (the garage and the setup preview share them via deps).
-const carDraw = CarDraw.create(G, { photoState, resolveLivery, factoryLivery, partsVisualKey, drawAeroFlaps, damp, isTimeTrial, isQuali });
+function raceModel() { return realRace.isWatch() ? null : setupCam.raceModel?.(); }
+const carDraw = CarDraw.create(G, { raceModel, photoState, resolveLivery, factoryLivery, partsVisualKey, drawAeroFlaps, damp, isTimeTrial, isQuali });
 const { teamMesh, teamBodyMesh, playerBodyMesh, teamDecalState, carDecalNum,
         drawCarDecals, queueCarDecals, drawPlayerWheels, drawPitCrew, pitCrewDrawn, drawCockpitRig,
         warmCarAssetsAsync, prepareMenuCarAssets } = carDraw;
@@ -6782,7 +6783,7 @@ function appendCarTailLights() {
 // js/camera/vantage.js (COCKPIT_EYE_FWD/UP, or CockpitOpts.layout()).
 GameCams.init({ vmax: vTop() });   // re-injected by the driveTune.PACE setter on a slider move
 function camVantage(mode, s, x, spd, now, extra) {
-  return GameCams.vantage(track, mode, s, x, spd, now, extra);
+  return GameCams.vantage(track, mode, s, x, spd, now, extra, raceModel()?.seat);
 }
 
 // ---------- car-setup live preview ----------
@@ -8120,6 +8121,12 @@ function render(dt) {
         _wheelOpts.emissive = night ? 0.12 : 0;
         drawPitCrew(c, _groundMat, _wheelOpts);
       }
+      continue;
+    }
+    const model = c.isPlayer && raceModel();
+    if (model) {
+      model.draw(gfx, c, tmpMat, _groundMat, fxDt, paint, false, resolveLivery(c.team));
+      if (c.pitState === "box") drawPitCrew(c, _groundMat, _wheelOpts);
       continue;
     }
     // Body-only mesh + planted wheels for every procedural car. Attitude

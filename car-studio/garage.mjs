@@ -32,16 +32,16 @@ export function geometry(root, surfaces) {
   return data;
 }
 
-export function install(bay) {
+export function install(bay, speed, legendCode) {
   const picker = document.createElement('select');
   picker.id = 'cs-model';
   picker.className = 'cs-view-btn';
   picker.style.colorScheme = 'dark';
-  picker.setAttribute('aria-label','Garage model preview');
-  picker.title = 'Experimental models are for viewing only. Setup and races use your F1 car.';
+  picker.setAttribute('aria-label','Player car for this session');
+  picker.title = 'Drive this car until you change it or reload. Experimental cars share F1 handling.';
   picker.add(new Option('F1',''));
   const previews = document.createElement('optgroup');
-  previews.label = 'Experimental previews';
+  previews.label = 'Drive with F1 handling';
   picker.add(previews);
   for (const id of ['F2','F3','GT']) previews.append(new Option(id,id));
   const cockpit = document.createElement('a');
@@ -57,29 +57,32 @@ export function install(bay) {
   cockpit.style.textAlign = 'center';
   let model = null;
   function reset() {
+    model?.release();
     model = null;
     picker.value = '';
     cockpit.hidden = true;
     aero.hidden = false;
   }
-  new MutationObserver(() => { if (bay.hidden) reset(); }).observe(bay,{attributes:true,attributeFilter:['hidden']});
+  // A selection survives closing the setup sheet, including a quick race start.
   picker.onchange = async () => {
     const id = picker.value;
     reset();
     if (!id) return;
     picker.value = id;
     try {
-      const {build} = await import('./models.mjs');
-      if (bay.hidden || picker.value !== id) return;
-      const key = 'concept/' + id;
-      model = {key, build: () => geometry(build(id).root, CarMaterials.SURFACES)};
+      const {raceModel} = await import('./race.mjs');
+      if (picker.value !== id) return;
+      model = raceModel(id, {surfaces:CarMaterials.SURFACES, helmets:Helmets,
+        engine:PhysicsConsts, wheelKit:Car3D, wheels:CarWheels, roll:CarMesh.cockpitWheelRoll, mul:M4.mulTo, legendCode, speed:v=>HudReadouts.spdDigits(speed(v))});
       cockpit.href = 'car-studio/studio.html?cockpit=' + id;
       cockpit.hidden = false;
-      cockpit.textContent = id + ' PREVIEW · COCKPIT ↗';
+      cockpit.textContent = id + ' SELECTED · COCKPIT ↗';
       aero.hidden = true;
-    } catch {
+    } catch (error) {
+      if (picker.value !== id) return;
+      Log.warn('game','Experimental car unavailable',error);
       reset();
-      picker.options[0].text = 'F1 · Preview unavailable';
+      picker.options[0].text = 'F1 · Car unavailable';
     }
   };
   return () => model;

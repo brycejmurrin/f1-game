@@ -298,6 +298,8 @@ const CarDraw = (function () {
     // stamp (catalog ids, once, on the car) joins the suffix, including ":sh".
     // Null visualSetup keeps the factory suffix, so the key does not move.
     function teamMesh(team, car, silhouette) {
+      const model = silhouette && car?.isPlayer && deps.raceModel?.();
+      if (model) return model.shadow(V.gfx);
       team = carTeam(team, car);
       const sil = silhouette === true || (car == null && silhouette !== false);
       const num = carDecalNum(team, car);
@@ -1408,7 +1410,7 @@ const CarDraw = (function () {
       out[4] = _ckU[0]; out[5] = _ckU[1]; out[6] = _ckU[2]; out[7] = 0;
       out[8] = _ckF[0]; out[9] = _ckF[1]; out[10] = _ckF[2]; out[11] = 0;
       out[12] = _ckP[0]; out[13] = _ckP[1]; out[14] = _ckP[2]; out[15] = 1;
-      return cockpitShadowMesh(c.team, c);
+      return deps.raceModel?.()?.shadow(V.gfx) || cockpitShadowMesh(c.team, c);
     }
     // Hub transform (translate + upscale) + scratch matrices for the steering roll
     // and per-element LCD offsets. The rig z is NOT cosmetic: the cockpit near
@@ -1575,6 +1577,8 @@ const CarDraw = (function () {
       });
     }
     function drawCockpitRig(c, base, dt, paint) {
+      const model = c.isPlayer && deps.raceModel?.();
+      if (model) return model.draw(V.gfx, c, base, base, dt, paint, true, deps.resolveLivery(c.team));
       // Match game.js sessionDarkFor / skyNight: an explicit night, or a night
       // circuit on the default TOD. (Was the same check; kept next to the glass
       // so a wrong flag cannot leave the day sky-tint mesh on at night.)

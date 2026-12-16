@@ -1372,27 +1372,28 @@ function renderSetupPreview(dt, holdDriveOut = false) {
   arrivalCar[1] = arrivalCar[4] = arrivalCar[6] = arrivalCar[9] = arrivalCar[13] = 0; arrivalCar[5] = 1;
   if (context.realExterior && arriving) GarageExterior.poseMatrix(arriving, arrivalCar);
   const team = Teams.LIST[G.teamIdx];
-  // Experimental models belong only to the parked setup bay, never Home or a drive-out.
+  // The bay uses a static copy. Only the player gets the animated model on track.
   const bay = !home.active && !driveOut && !preview && $("carsetup");
   const parked = bay && !bay.hidden && !arriving?.active;
   if (parked && !pickerStarted && bay.ownerDocument?.baseURI) {
     pickerStarted = true;
     import(new URL("car-studio/garage.mjs", document.baseURI).href)
-      .then(m => { modelPicker = m.install(bay); })
+      .then(m => { modelPicker = m.install(bay, G.dashKph, () => garageSeat()?.code); })
       .catch(err => Log.warn("game", "Model picker unavailable", err));
   }
-  const model = parked && modelPicker();
+  const model = (parked || driveOut) && modelPicker();
   const concept = model && GarageScene.previewMesh(model.key, model.key, model.build);
   const carMesh = concept ? concept.mesh : getSetupPreviewMesh();
   context.reflectionHull = concept ? concept.hull : _spHull;
   context.departureWheels = !concept && departureWheels ? drawDepartureReflection : null;
   GarageScene.draw(team, liv, eye, getTeamParts, G.driverIdx, context, carMesh, arriving, arrivalCar);
-  gfx.draw(carMesh, arrivalCar, spMat);
+  if (model && driveOut) model.departure(gfx, arrivalCar, spMat, team, garageSeat(), liv, _spWheelDistance, _spWheelSteer);
+  else gfx.draw(carMesh, arrivalCar, spMat);
   if (!concept) drawDepartureReflection(arrivalCar, spMat);
   // Rolling in or out at NIGHT or in the WET, the rain light is on, as it is on
   // the grid (js/game.js drawRearLights); parked in the bay it stays dark. The
   // tuner's REAR LIGHT can force it on, off or flashing (GarageArrival.rearLightOn).
-  if (arriving && arriving.active && GarageArrival.rearLightOn(arriving, context.night || /rain|wet|storm/.test(String(context.weather || ""))) && CarMesh.drawRearLights)
+  if (!concept && arriving && arriving.active && GarageArrival.rearLightOn(arriving, context.night || /rain|wet|storm/.test(String(context.weather || ""))) && CarMesh.drawRearLights)
     CarMesh.drawRearLights(arrivalCar, 1);
   // The moveable wings, so a player can watch active aero work before ever
   // driving — and see what their own AERO parts choice did to the flap size.
@@ -1658,6 +1659,7 @@ if (typeof GarageSurfaceInspection !== "undefined") GarageSurfaceInspection.bind
 // The camera's own state, published for the G façade (js/game.js keeps the
 // spellings __apex.garageCam() and types/game-ctx.d.ts already name).
 return {
+  raceModel: () => modelPicker(),
   beginHome, endHome, renderHome(dt) { return home.active && renderSetupPreview(dt); }, homeState: () => home.state(),
   captureCamera, restoreCamera, currentFov: () => _spStockFov,
   // A sequence's bars and mood go with it even when no garage frame follows (the race, a quit).
