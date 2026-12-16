@@ -512,6 +512,7 @@ const FlybySeq = (function () {
     } : null;
   }
   const _heroSmp = { p: [0, 0, 0], t: [0, 0, 0], r: [0, 0, 0], hw: 10 };
+  const _heroLane = {};  // Tracks.pitLaneAt scratch: rollHero() runs per frame
   function driveHero(track, apexS, t, seconds, cars) {
     if (cars !== undefined) setHeroCars(cars);
     if (!_hero || !track || typeof DrivingLine === "undefined" || !DrivingLine.speedAt ||
@@ -537,7 +538,7 @@ const FlybySeq = (function () {
     if (cars !== undefined) setHeroCars(cars);
     if (!_hero || !track || !track.pit || !isFinite(track.pit.sOut) || typeof TrackLine === "undefined" || typeof Tracks === "undefined") return null;
     const s = wrapS(track, track.pit.sOut - 30 + 58 * clamp(t, 0, 1));
-    const lane = Tracks.pitLaneAt ? Tracks.pitLaneAt(track, s) : null;
+    const lane = Tracks.pitLaneAt ? Tracks.pitLaneAt(track, s, _heroLane) : null;
     return placeHero(track, s, lane && isFinite(lane.centre) ? lane.centre : 0, 22);
   }
 
