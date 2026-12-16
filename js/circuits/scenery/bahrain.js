@@ -315,7 +315,7 @@
       };
 
       building(K(SF), 1,  2, 16, 14, 80,
-        { kind: "slab", wall: PIT_CREAM, window: WIN_WARM, lit: true, floor: 4, setback: true });
+        { kind: "slab", wall: PIT_CREAM, window: WIN_WARM, lit: true, floor: 4 });
       // Pit wall + start gantry
       yield;
       wall(SF - 0.03, SF + 0.04, 1, 3, 1.1, [0.85, 0.85, 0.85]);

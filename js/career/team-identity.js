@@ -27,5 +27,5 @@ const CareerTeamIdentity = (() => {
     return out;
   }
   function capture(store) { const raw = {}; for (const key of KEYS) raw[key] = store.get(key, null); return sanitize(raw); }
-  return Object.freeze({ KEYS, value, sanitize, capture });
+  return Object.freeze({ value, sanitize, capture });
 })();

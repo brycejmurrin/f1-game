@@ -218,7 +218,7 @@
       }
       for (let i = 0; i < 4; i++) {
         building(K(0.925 + i * 0.013), 1, 66, 24, 12, 18,
-          { kind: "chevron", wall: [0.84, 0.80, 0.74], window: [0.30, 0.34, 0.42], floor: 4.5, roof: true });
+          { kind: "chevron", wall: [0.84, 0.80, 0.74], window: [0.30, 0.34, 0.42], floor: 4.5 });
       }
       // Place the paddock motorhomes on the level part of the pit straight.
       for (const s of [0.963, 0.979]) {

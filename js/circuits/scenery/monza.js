@@ -305,7 +305,7 @@
       for (let i = 0; i < 8; i++) {
         const s = 0.965 + i * 0.0085;
         building(K(s), 1, 14, 16, 9, 11,
-          { kind: "chevron", wall: pitWall, window: [0.30, 0.34, 0.40], floor: 4.5, roof: true });
+          { kind: "chevron", wall: pitWall, window: [0.30, 0.34, 0.40], floor: 4.5 });
       }
       // New permanent tensile roofing — hospitality terrace cue behind the
       // engine pit complex (MonzaNet: 4,500 sq m terrace over the pit building).
@@ -618,7 +618,7 @@
       for (let i = 0; i < 4; i++) {
         const s = 0.93 + i * 0.022;
         building(K(s), -1, 40, 24, 12, 18,
-          { kind: "hall", wall: [0.80, 0.80, 0.82], window: [0.32, 0.36, 0.44], floor: 4.5, roof: true });
+          { kind: "hall", wall: [0.80, 0.80, 0.82], window: [0.32, 0.36, 0.44], floor: 4.5 });
       }
       every(40, (k) => {
         const h = hash(k * 71 + 31);

@@ -2881,8 +2881,8 @@ test("GLX material ownership preserves reused textures and releases aliases once
 // ---------------------------------------------------------------------------
 // Pack hygiene (front half, adjacent to #4028 — does not touch the GPU load
 // path). data/packs/model-index.json classifies every committed model key;
-// js/assets/pack-index.mjs prunes a remembered apex26.packIndex-shaped object
-// against a live manifest so dead keys / stale md5s cannot linger.
+// js/assets/pack-index.mjs exports diffRoleIndex (test-only diff against a live
+// manifest); rememberPack in js/render/shared/assets.js prunes dead keys / stale md5s.
 // ---------------------------------------------------------------------------
 const ROLE_INDEX_PATH = path.join(ROOT, "data", "packs", "model-index.json");
 const { diffRoleIndex } =
