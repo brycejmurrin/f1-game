@@ -24,7 +24,7 @@ import { REPO } from "../../tools/ci/github-api.mjs";
 import { planVerdict } from "../../tools/ci/ready-gate.mjs";
 import { tipDeletions, tipGone, targetSuspect, carTestMatch, MATCH_TIERS, lastClose, cleanSig } from "../../tools/ci/merge-train.mjs";
 import { pathListsFromSource, planTipCures } from "../../tools/lib/conflict-cure.mjs";
-import { cleanFailed, carriedFailed, pastTrains, waitingRows, starvedPrs, carCandidates as cands8020, WAITING, STARVE_TRAINS, FAILED_MAX, tipWideSpecRed, applyTipWide, isExcludeWhy, excludeStep, excludeStatus, excludeComment, postExclusions } from "../../tools/ci/merge-train.mjs";
+import { cleanFailed, carriedFailed, pastTrains, waitingRows, starvedPrs, carCandidates as cands8020, WAITING, PARALLEL, STARVE_TRAINS, FAILED_MAX, tipWideSpecRed, applyTipWide, isExcludeWhy, excludeStep, excludeStatus, excludeComment, postExclusions } from "../../tools/ci/merge-train.mjs";
 const DEPLOY = "claude/f1-game-project-26h3ng";
 const sha = (c) => c.repeat(40);
 const deployBase = { ref: DEPLOY, repo: { full_name: REPO } };
@@ -2816,6 +2816,37 @@ test("stacked trains: trainHistory ends a bisect on a merge only when that train
   const newer = { cars: [7, 8, 9, 10].map(car), outcome: "red", closed: "2026-12-03T21:30:00Z" };
   assert.deepEqual([...trainHistory([newer, none, red], { now }).suspects], [7, 8, 9, 10], "a newer red is the one bisected");
   assert.equal(trainHistory([none], { now }).cap, TRAIN_MAX);
+});
+
+test("#12736: a lone suspect that pushed a new head ends the bisect, through any number of innocent folds", async () => {
+  const { bisectMode } = await import("../../tools/ci/merge-train.mjs");
+  // #12551 rode red train #12562 alone (04:57Z), pushed a new head (05:11Z), then 15 innocent trains merged by 09:53Z.
+  const now = Date.parse("2026-12-16T10:00:00Z"), old = sha("a"), fresh = sha("b");
+  const red = { cars: [{ pr: 12551, head: old }], outcome: "red", closed: "2026-12-16T04:57:00Z" };
+  const folds = Array.from({ length: 15 }, (_, i) => ({ cars: [{ pr: 13000 + i, head: sha("c") }], outcome: "merged",
+    closed: new Date(Date.parse("2026-12-16T05:30:00Z") + i * 17 * 60_000).toISOString() })).reverse();
+  const before = trainHistory([...folds, red], { now, heads: new Map([[12551, old]]) });
+  assert.deepEqual([before.cap, [...before.suspects], [...before.exclude]], [1, [12551], [`12551@${old}`]], "the head that rode red: still the bisect, and left out");
+  assert.equal(bisectMode({ bisecting: true, suspects: before.suspects }), "others", "so every fold onto the tip passes it over (parallel)");
+  assert.deepEqual(trainHistory([...folds, red], { now }), before, "no heads given: as before");
+  const after = trainHistory([...folds, red], { now, heads: new Map([[12551, fresh.toUpperCase()]]) });
+  assert.deepEqual(after, { cap: TRAIN_MAX, exclude: new Set([`12551@${old}`]), suspects: new Set() }, "a new head: no suspect left under test, the car boards at full size");
+  assert.equal(bisectMode({ bisecting: after.suspects.size > 0 && after.cap < TRAIN_MAX, suspects: after.suspects }), "all");
+  // Several suspects: the bisect ends only when EVERY one moved; an unknown head (closed PR) counts as unchanged.
+  const red2 = { cars: [{ pr: 1, head: old }, { pr: 2, head: old }], outcome: "red", closed: "2026-12-16T09:00:00Z" };
+  assert.equal(trainHistory([red2], { now, heads: new Map([[1, fresh], [2, old]]) }).cap, 1, "one suspect still at its red head");
+  assert.equal(trainHistory([red2], { now, heads: new Map([[1, fresh]]) }).cap, 1, "#2's head unknown");
+  assert.equal(trainHistory([red2], { now, heads: new Map([[1, fresh], [2, fresh]]) }).cap, TRAIN_MAX, "both moved");
+});
+
+test("#12736: the starvation bound counts a suspect named parallel (it rode the red train), not an innocent", () => {
+  const sus = (n) => `- #${n}: ${PARALLEL}: the train stacked on this one (it rode the red train; INNOCENTS FIRST: the bisect half rides on top of the other cars' train)`;
+  const inn = (n) => `- #${n}: ${PARALLEL}: the train stacked on this one once it runs, else the next train (it did not ride the red train; the bisect train carries only its suspects)`;
+  const bodies = Array.from({ length: STARVE_TRAINS }, () => [sus(12551), inn(42)].join("\n"));
+  assert.deepEqual([...starvedPrs(bodies)], [12551], `#12551 passed over by ${STARVE_TRAINS} folds onto the tip starves; innocent #42 does not`);
+  assert.equal(starvedPrs(bodies.slice(1)).size, 0, "below the bound");
+  assert.deepEqual([...starvedPrs([sus(5), `- #5: ${WAITING}: x`, sus(5)])], [5], "parallel and waiting rows add up");
+  assert.deepEqual([...starvedPrs([[sus(5), sus(5)].join("\n"), "", ""])], [], "one body counts once");
 });
 
 test("stacked trains: planTrain stacked on a train with no suspect folds the innocents, else the half; on the bisect half, the others", async () => {
