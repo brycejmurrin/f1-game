@@ -7,9 +7,6 @@
     "js/audio/engine.js": {
       "lines": 1
     },
-    "js/car/car3d.js": {
-      "lines": 14
-    },
     "js/game.js": {
       "codeLines": 24,
       "lines": 29

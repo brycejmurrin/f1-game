@@ -4537,9 +4537,13 @@ Fragment: `ratchets.d/cursor--harness-wave2-rules-drift-3da2.json`.
 `(tree) assertPinsAll` 11284 → **11286** (+2). The same test's `doesNotMatch`/`match` pair; inside the 5-pin absorb.
 Fragment: `ratchets.d/cursor--tlx-post-fallback-hoist-26dd.json`.
 
-## 2026-12-16 — PR #12672 (codex/class-studio): restore stock F1 cockpit gloves (pick A, #12672); payback #12725
+## 2026-12-16 — PR #12672 (codex/class-studio): playable F2, F3 and GT cars (pick A, #12672); payback #12725
 
-`js/game.js codeLines` 5589 → **5590** (+1). Deliberate raise past the absorb: the `classOn()` gate that keeps F2/F3/GT out of Time Trial, championships, daily and netplay (pick A).
-`js/game.js lines` 9718 → **9720** (+2). Deliberate raise past the absorb: the same gate and its comment.
-`(tree) eagerCodeBytes` 4098810 → **4100566** (+1756). Deliberate raise past the absorb (Bryce's `ratchet-raise`, 2026-12-16 09:49Z): the stock F1 `_wheelHands`/`_rigEllipsoid`/`_W_GLOVE` code in `js/car/cockpit-rig.js` comes back (it is on the tip; db608081 had removed it), plus the gate. Payback: #12725.
+Measured on 7ab5201a merged with tip 0529c9e7 (net, whole PR). Bryce's `ratchet-raise` (2026-12-16 09:49Z) covered `eagerCodeBytes` +1756 and game.js +1/+2; the rows past that are the class feature's eager integration and await his raise.
+`(tree) eagerCodeBytes` 4097973 → **4103526** (+5553). The eager hooks the lazy `car-studio/` modules plug into: game.js +2098 (class drive hooks in `updateCar`/longitudinal/bicycle for six-speed gearing, braking, coast, lock and aero; `classOn()`/`raceModel()` gate; per-class parts owner; player model draw), `js/garage/setup-camera.js` +1526 (lazy model-picker loader, bay concept preview and departure), `js/car/car-draw.js` +641 (class body shadow, decals and cockpit), `js/garage/setup-sheet.js` +472 (per-model paint catalogue swap), the rest ≤ 175 each (vantage seat, save schema, settings export, custom liveries, select screen, player-forces, brake-cue, store, car-mesh). Payback: #12725.
+`js/game.js codeLines` 5570 → **5594** (+24); `lines` 9700 → **9729** (+29). The same game.js hooks.
+`css/hud.css codeLines` 2363 → **2365** (+2); `lines` 2648 → **2651** (+3). The `data-powertrain` HUD rule: no energy or overtake readout on F2/F3/GT, no aero readout on GT's fixed wing.
+`js/audio/engine.js lines` 2662 → **2663** (+1). Class powertrain engine sound: pitch, six-speed top gear, no ERS regen or hybrid layer.
+`js/ui/select-screen.js lines` 1465 → **1466** (+1). The picked class name on the Race Settings car button and its label.
+The earlier `js/car/car3d.js lines` +14 row is dropped: the merged tree needs no car3d raise.
 Fragment: `ratchets.d/codex--class-studio.json`.
