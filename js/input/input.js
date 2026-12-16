@@ -52,6 +52,7 @@ const Input = (function () {
   const takeEdge = (id) => { const v = edgeLatch[id]; edgeLatch[id] = false; return v; };
   const clearEdge = (ids) => { for (let i = 0; i < ids.length; i++) edgeLatch[ids[i]] = false; };
   const DRIVE_EDGE_IDS = ["overtake", "aero", "shiftUp", "shiftDown", "recover", "mirror"];
+  const VIEW_EDGE_IDS = ["camera", "cameraMenu", "radio"];   // clearEdges() runs every warming/paused frame: no per-call array
   const KEY_EDGE = { overtake: 1, aero: 1, shiftUp: 1, shiftDown: 1, camera: 1, recover: 1, radio: 1, mirror: 1 };
   const PAD_EDGE_IDS = ["boost", "overtake", "aero", "shiftUp", "shiftDown", "recover", "radio", "mirror"];
   // The contact whose press armed the GAS latch, until it lifts: a cancel before then undoes the latch (#8168).
@@ -369,10 +370,14 @@ const Input = (function () {
      held when they LEFT tilt, and the car steered off-centre until RECALIBRATE
      or the next lamp 1. While the local sensor is attached but has not read
      yet, the calibration is taken on the first reading that arrives instead.
-     (A phone controller's roll and a detached sensor keep the immediate zero.) */
+     (A phone controller's roll and a detached sensor keep the immediate zero.)
+     A phone roll older than REMOTE_STALE_MS is no reading either: localTiltFresh()
+     never expires a remote sample, so a half-open link (no remoteLost yet) zeroed
+     on the phone's last lean and the next local reading steered off-centre (#12629). */
   let calibPending = false;
   function calibrate() {
-    if (gyroAttached && !localTiltFresh() && !remoteSteers()) { calibPending = true; return; }
+    const stalePhone = tiltRemote && !remoteActive();
+    if (gyroAttached && (stalePhone || !localTiltFresh()) && !remoteSteers()) { calibPending = true; return; }
     calibPending = false;
     tiltZero = tiltRaw;
     oePrev = tiltRaw; oeDPrev = 0; oeInit = true;
@@ -3035,7 +3040,7 @@ const Input = (function () {
   }
   function clearEdges() {
     clearDriveEdges();
-    clearEdge(["camera", "cameraMenu", "radio"]);
+    clearEdge(VIEW_EDGE_IDS);
     padCamDownAt = -1;
   }
 
@@ -3133,6 +3138,8 @@ const Input = (function () {
     lockEscape, unlockEscape, lockLandscape, unlockLandscape,
     tiltActive,
     REMOTE_EDGE_NAMES: Object.freeze(Object.keys(REMOTE_EDGES)), REMOTE_HELD, DEVICE_CHANNELS,
+    // remoteCamera is a TEST SEAM (no production reader; poll() feeds photoCamera.setRemoteCameraInput itself):
+    // tests/unit/phone-pad.test.mjs reads the held camera contacts through it (#12629).
     remoteSample, remoteEvent, remoteLost, remoteActive, remoteSteers, remoteCamera, remoteControlContext, phoneTiltAvailable, setRemoteHaptics,
     bindPhotoCamera: (camera) => { photoCamera = camera; },
     simTilt,

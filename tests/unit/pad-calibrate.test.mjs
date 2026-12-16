@@ -13,6 +13,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { boot as bootRig } from "../helpers/key-binds-rig.mjs";
 
 const root = new URL("../../", import.meta.url);
 const read = (f) => fs.readFileSync(new URL(f, root), "utf8").replace(/^const\b/gm, "var");
@@ -332,4 +333,37 @@ test("#10295 m2: pickPad's default use record still ranks unused pads by mapping
   assert.equal(Input.pickPad([a, b], null, false), a, "unused pads: the standard mapping ranks first");
   assert.equal(Input.pickPad([a, b], null, true), b, "preferWheel flips it");
   assert.equal(Input.pickPad(null, null, false), null);
+});
+
+// ── #12629: calibrate over a stale phone roll ────────────────────────────────────────────────────
+/* a calibrate over a stale phone roll (#12629).
+   localTiltFresh() never expires a remote sample, so with a local gyro attached and a phone link gone quiet
+   past REMOTE_STALE_MS (no remoteLost yet: a half-open link), calibrate() zeroed on the phone's last lean and
+   the next local reading steered off-centre. The zero must wait for the first fresh local reading instead. */
+test("calibrate over a stale phone roll waits for the local gyro's own reading", async () => {
+  const { Input, sb, fire } = bootRig();
+  let t = 1000;
+  sb.performance = { now: () => t };
+  sb.DeviceOrientationEvent = function () {};   // grant-free sensor API: requestGyro attaches at once
+  sb.TiltRoll = { rollDeg: (_beta, gamma) => gamma, screenAngle: () => 0 };   // the rig skips tilt-roll.js: roll = gamma
+  Input.setSteerMode("tilt");
+  for (let i = 0; i < 5; i++) { t += 16; Input.remoteSample({ source: "phone", roll: 20, thr: 0, brk: 0 }); }
+  t += 800;                                     // past REMOTE_STALE_MS (700), no remoteLost
+  assert.equal(Input.remoteActive(), false, "the phone link went quiet");
+  assert.equal(await Input.requestGyro(), true, "the local gyro attaches");
+  Input.calibrate();                            // RECALIBRATE / race-start on the stale phone roll
+  const orient = (gamma) => fire("deviceorientation", { beta: 0, gamma });
+  let v = 0;
+  for (let i = 0; i < 20; i++) { t += 16; orient(0); v = Input.steer(); }
+  assert.ok(Math.abs(v) < 0.02, "a level local reading steers straight, not off the phone's 20° lean: " + v);
+});
+
+test("a live phone roll still calibrates immediately (the zero is the phone's lean)", () => {
+  const { Input, sb } = bootRig();
+  let t = 1000;
+  sb.performance = { now: () => t };
+  const roll = (deg, n) => { let v = 0; for (let i = 0; i < n; i++) { t += 16; Input.remoteSample({ source: "phone", roll: deg, thr: 0, brk: 0 }); v = Input.steer(); } return v; };
+  roll(20, 5);
+  Input.calibrate();
+  assert.ok(Math.abs(roll(20, 20)) < 0.02, "the phone's held lean is the new neutral");
 });
