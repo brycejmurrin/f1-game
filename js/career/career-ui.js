@@ -377,7 +377,9 @@ function create(G) {
       exp.disabled = true;
       CareerBackup.exportAll().then((r) => {
         const left = r && r.skipped && r.skipped.length;
-        announce(r && r.ok === false ? "EXPORT FAILED" : "CAREER BACKUP SAVED" + (left ? ` — ${left} DAMAGED SLOT${left > 1 ? "S" : ""} LEFT OUT` : ""));
+        const extras = r && r.dropped && r.dropped.length;
+        announce(r && r.ok === false ? "EXPORT FAILED" : "CAREER BACKUP SAVED" + (left ? ` — ${left} DAMAGED SLOT${left > 1 ? "S" : ""} LEFT OUT` : "")
+          + (extras ? ` — ${r.dropped.map((d) => String(d.key).toUpperCase()).join(", ")} LEFT OUT` : ""));
       }).catch((e) => announce(typeof NativeDownload !== "undefined" && NativeDownload.isCancelled(e) ? "EXPORT CANCELLED" : "EXPORT FAILED"))
         .finally(() => { exp.disabled = false; });
     };
