@@ -166,6 +166,39 @@ test("a lap with no DRS values gets no DRS gauge or legend toggle; a lap with th
   assert.equal(labels(some).filter((t) => t === "DRS").length, 1);
 });
 
+test("a scrollable chart ignores vertical touch scrolling while preserving taps and horizontal scrubs", async () => {
+  const { popup, dom } = await openPopup();
+  const chart = popup.querySelector(".dh-canvas"), clock = popup.querySelector("[data-chart-time]");
+  chart.style.touchAction = "pan-y";
+  const touch = (type, clientX, clientY, pointerId = 1) =>
+    dom.dispatch(chart, { type, pointerType: "touch", pointerId, clientX, clientY });
+  const play = popup.querySelector(".dh-tplay"), start = clock.textContent;
+  play.click();
+  const playing = play.textContent;
+  touch("pointerdown", 165, 50);
+  touch("pointermove", 168, 52);
+  touch("pointermove", 170, 85);
+  touch("pointercancel", 170, 85);
+  assert.equal(clock.textContent, start);
+  assert.equal(play.textContent, playing);
+  touch("pointerdown", 165, 50);
+  touch("pointermove", 160, 20);
+  touch("pointerup", 100, 28);
+  assert.equal(clock.textContent, start, "a vertical gesture stays locked even without pointercancel");
+  touch("pointerdown", 165, 50);
+  touch("pointermove", 50, 52, 2);
+  assert.equal(clock.textContent, start, "a second finger cannot claim the scrub");
+  touch("pointermove", 220, 52);
+  assert.notEqual(play.textContent, playing);
+  assert.notEqual(clock.textContent, start);
+  const scrubbed = clock.textContent;
+  touch("pointerup", 220, 52);
+  touch("pointerdown", 90, 50);
+  assert.equal(clock.textContent, scrubbed);
+  touch("pointerup", 91, 50);
+  assert.notEqual(clock.textContent, scrubbed, "a tap seeks on release");
+});
+
 test("presets replace both drivers' channel selections without moving the scrubber", async () => {
   const { popup, dom } = await openPopup();
   const preset = popup.querySelector("[data-chart-preset]");
@@ -334,4 +367,35 @@ test("a legend toggle repaints the trace base only, never the map or delta base"
     assert.equal(touched().length, 1, "one offscreen base repainted: the traces (" + button.title + ")");
     assert.ok(canvases.some((c) => c.parentNode && c._calls > 0), "and the visible frame composites again");
   }
+});
+
+test("trace, gap and touch controls share one clock and pause on a sample", async () => {
+  const { popup, dom, frames } = await openPopup();
+  const chart = popup.querySelector(".dh-canvas"), gap = popup.querySelector(".dh-delta");
+  const time = popup.querySelector("[data-chart-time]");
+  const [prev, next] = popup.querySelector("[data-chart-seek]").querySelectorAll("button");
+  assert.equal(time.parentNode.parentNode, popup.querySelector(".dh-transport"));
+  assert.equal(prev.getAttribute("aria-label"), "Previous sample");
+  assert.equal(next.getAttribute("aria-label"), "Next sample");
+  const press = (node, key) => dom.dispatch(node, { type: "keydown", key, preventDefault() {} });
+  assert.equal(chart.tabIndex, 0);
+  assert.equal(gap.tabIndex, 0);
+  prev.click();
+  assert.equal(time.textContent, "0:00.00");
+  popup.querySelector(".dh-tplay").click();
+  assert.equal(frames.size, 1);
+  press(chart, "ArrowRight");
+  assert.equal(frames.size, 0);
+  assert.equal(time.textContent, "0:00.10");
+  next.click();
+  assert.equal(time.textContent, "0:00.20");
+  press(gap, "ArrowLeft");
+  assert.equal(time.textContent, "0:00.10");
+  press(chart, "End");
+  next.click();
+  assert.equal(time.textContent, "1:20.00");
+  prev.click();
+  assert.equal(time.textContent, "1:19.90");
+  press(gap, "Home");
+  assert.equal(time.textContent, "0:00.00");
 });

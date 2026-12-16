@@ -75,7 +75,7 @@ const DataTelemetry = (function () {
         info.appendChild(el("div", "dh-live-sub",
           "Compare up to " + MAX_LANES + " fastest laps. The first driver is the reference."));
         info.appendChild(el("div", "dh-live-sub",
-          "Every driver gets a speed trace. Switch SESSION to compare race and qualifying."));
+          "Speed, Pedals and Gears show every driver. Switch SESSION to compare race and qualifying."));
         leftPane.appendChild(info);
 
         clear(rightPane);
@@ -88,7 +88,7 @@ const DataTelemetry = (function () {
         const detail = el("div", "dh-telem-detail");
 
         const notice = el("div", "dh-live-sub");
-        const removeButtons = [];
+        const removeButtons = [], laneChips = [];
         notice.setAttribute("role", "status");
         function selectionChanged() {
           notice.textContent = "";
@@ -98,7 +98,7 @@ const DataTelemetry = (function () {
           syncChips();
         }
         function syncChips() {
-          removeButtons.length = 0;
+          removeButtons.length = laneChips.length = 0;
           drivers.forEach(function (d) {
             const selected = trayHas(d.num, meta.sessionKey);
             chipByNum[d.num].classList.toggle("active", selected);
@@ -120,6 +120,7 @@ const DataTelemetry = (function () {
             const col = laneCols[i];
             chip.style.background = cssColor(col);
             chip.style.color = textColorOn(col);
+            chip.tabIndex = -1; laneChips.push(chip);
             row.appendChild(chip);
             row.appendChild(el("span", "dh-name", e.d.name || "—"));
             row.appendChild(el("span", "dh-tsect", laneRole(i)));
@@ -127,16 +128,18 @@ const DataTelemetry = (function () {
               row.appendChild(el("span", "dh-lane-ses", e.sessionLabel || e.sessionName));
             }
             const name = (e.d.name || dcode(e.d)) + " " + (e.sessionLabel || e.sessionName);
-            if (i > 0) {
-              const promote = el("button", "dh-tbtn", "Make ref");
+            // Move the whole session-specific lap. Inserting at 1 keeps the reference fixed.
+            for (let target = 0; target < Math.min(i, 2); target++) {
+              const role = target === 0 ? "reference" : "comparison";
+              const promote = el("button", "dh-tbtn", target === 0 ? "Make ref" : "Make 2nd");
               promote.type = "button";
-              promote.title = "Make " + name + " the reference";
+              promote.title = "Make " + name + " the " + role;
               promote.setAttribute("aria-label", promote.title);
               promote.addEventListener("click", function () {
-                tray.unshift(...tray.splice(i, 1));
+                tray.splice(target, 0, ...tray.splice(i, 1));
                 selectionChanged();
-                notice.textContent = name + " is now the reference.";
-                removeButtons[0].focus();
+                notice.textContent = name + " is now the " + role + ".";
+                laneChips[target].focus();
               });
               row.appendChild(promote);
             }
@@ -155,7 +158,8 @@ const DataTelemetry = (function () {
           });
           if (tray.length > 1) {
             summary.appendChild(el("div", "dh-live-sub",
-              "The first two usable laps get full traces and Braking Zone Duel. “Make ref” moves a lap to first and the old reference to second."));
+              "Tap driver codes in Charts to filter the graph and map. Braking Zone Duel uses the first two laps. “Make ref” moves a lap to first." +
+              (tray.length > 2 ? " “Make 2nd” changes the comparison and keeps the reference." : "")));
           }
           const loadBtn = el("button", "dh-livebtn");
           loadBtn.dataset.hubPart = "traces";
