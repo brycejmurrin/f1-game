@@ -226,7 +226,7 @@ GitHub is the record; scratch/ is a cache of it (retro #8019 drops 6, 7).
   workers (any host), the sentinel and the shepherd route to it. Bodies go through a file written in an EARLIER call
   (`-F body=@<abs file>`) and the API path is spelled literally. When he is away, or the ask would block a routine
   turn, nothing blocks on him: ONE PushNotification (one line under 200 chars: the act and the PR or issue number,
-  e.g. `config-ok needed: #11148 settings PR`), the item on Needs, work continues, and the AskUserQuestion is
+  e.g. `config-ok needed: #11148 settings PR`), the item on Needs and in the open-asks ledger (below), work continues, and the AskUserQuestion is
   repeated when he next speaks. One push per new item, batched per wave; never for routine progress.
   `AskUserQuestion` only while he is active in the session: 1-4 questions, each standing alone, your pick first and
   marked "(Recommended)", never for status; links first (D-066): the chat message before the call lists every item
@@ -235,6 +235,11 @@ GitHub is the record; scratch/ is a cache of it (retro #8019 drops 6, 7).
   plus a copy-paste recommendation (the exact `decision:` line or text to paste); anything he must type into ANOTHER
   session, that session's claude.ai/code link plus a fenced copy-paste block holding the exact text. Never ask him to
   find an item or compose the text himself.
+- **Open-asks ledger** (#12324): every ask still open for Bryce is one `asks:` entry in the ```orchestrator block
+  (`asks: #11148 config-ok, #12001 decision` or `asks: none`), each item's link and paste-ready text living on its
+  Needs line. An item leaves the ledger only when his answer is read back on GitHub (the label, the `decision:`
+  comment). Each seat re-asks the open ledger ONCE at its start ([`rotation.md`](rotation.md) §Orchestrator rotation,
+  seat start): one ask per item, links and paste-ready text as above, never a second time in the same seat.
 
 ## Cross-host requests
 
