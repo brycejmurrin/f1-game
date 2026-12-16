@@ -388,3 +388,53 @@ test("TrackModels.HI_NEAR: the worker / VM fallback equals LodLadder.nearM[2] an
   assert.equal(models(null).HI_NEAR, Q.LodLadder.nearM[2], "worker / Node VM build: the literal");
   assert.equal(models(Q).HI_NEAR, Q.LodLadder.nearM[2], "page build: read off GfxQuality.LodLadder");
 });
+
+// #12623 D1: GRAPHICS and RENDERER used to carry their own copy of the sentinel-disarming reload (260 vs 350 ms).
+// Both now go through RendererPicker.reloadSoon: one disarm, one named delay, one reload.
+test("#12623: GRAPHICS and RENDERER both disarm the sentinel and reload through RendererPicker.reloadSoon", () => {
+  const arms = [], timers = [], store = new Map();
+  let reloads = 0;
+  const rawStore = { raw: (k) => store.get(k) ?? null, rawSet: (k, v) => store.set(k, v), rawDel: (k) => store.delete(k),
+    get: (k, d) => (store.has(k) ? store.get(k) : d), set: (k, v) => store.set(k, v) };
+  const ctx = vm.createContext({
+    console, Log: { info() {}, warn() {} }, GameStore: { store: rawStore },
+    PerfGov: { sentinelArm: (on) => arms.push(on) },
+    navigator: { userAgent: "Macintosh" },
+    document: { readyState: "loading", body: { dataset: {} }, getElementById: () => null, addEventListener() {} },
+    location: { reload() { reloads++; } },
+    sessionStorage: { getItem: () => null, removeItem() {} },
+    setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout() {},
+  });
+  ctx.window = ctx;
+  for (const f of ["js/perf/quality-preset.js", "js/perf/renderer-picker.js"]) {
+    vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
+  }
+  const RP = vm.runInContext("RendererPicker", ctx), Q = vm.runInContext("GfxQuality", ctx);
+  assert.equal(typeof RP.reloadSoon, "function", "RendererPicker exports the one reload helper");
+  assert.equal(RP.RELOAD_DELAY_MS, 350, "one named delay for every settings reload");
+
+  const fire = (label) => {
+    assert.deepEqual(arms, [false], label + ": the crash sentinel is disarmed first");
+    assert.equal(timers.length, 1, label + ": one reload timer");
+    assert.equal(timers[0].ms, RP.RELOAD_DELAY_MS, label + ": the shared delay");
+    timers[0].fn();
+    assert.equal(reloads, 1, label + ": the timer reloads");
+    arms.length = 0; timers.length = 0; reloads = 0;
+  };
+
+  // GRAPHICS: HIGH -> ULTRA on a desktop crosses the boot-time detail and reloads.
+  // The preset file holds no reload, timer delay or sentinel call (asserted below), so this disarm and this
+  // RELOAD_DELAY_MS timer can only come from RendererPicker.reloadSoon.
+  assert.equal(Q.set("ultra"), true);
+  fire("GRAPHICS");
+
+  // RENDERER: a pick off track writes the pref and reloads through the same helper.
+  assert.equal(RP.applyBackend("webgl2", null), true);
+  fire("RENDERER");
+
+  // No second copy left behind: the preset owns no timer, reload or sentinel call of its own.
+  const qsrc = fs.readFileSync(path.join(ROOT, "js/perf/quality-preset.js"), "utf8");
+  for (const re of [/location\.reload/, /sentinelArm/, /RELOAD_DELAY_MS/]) assert.doesNotMatch(qsrc, re);
+  const rsrc = fs.readFileSync(path.join(ROOT, "js/perf/renderer-picker.js"), "utf8");
+  assert.equal((rsrc.match(/location\.reload\(\)/g) || []).length, 1, "the picker holds the one reload call");
+});
