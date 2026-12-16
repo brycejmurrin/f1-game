@@ -309,13 +309,9 @@ const DataTelemetryModel = (function () {
     return isFinite(dt) && dt > limit;
   }
 
-  // Four lanes remain selectable for a useful field overview. Only the first
-  // two receive full channel traces; lanes three and four are intentionally
-  // speed-marker comparisons on the primary chart (and remain visible in the
-  // map/gauge lane board). Naming that distinction in the DOM keeps the picker
-  // affordance honest without discarding the extra-driver comparison.
+  // All six have speed and gap traces. Only the first pair has the other channels.
   function laneRole(i) {
-    return i === 0 ? "PRIMARY TRACE" : i === 1 ? "COMPARISON TRACE" : "SPEED MARKER";
+    return i === 0 ? "PRIMARY TRACE" : i === 1 ? "COMPARISON TRACE" : "SPEED TRACE";
   }
 
   function summaryTime(t) {
@@ -410,17 +406,18 @@ const DataTelemetryModel = (function () {
     }
 
     function laneColors(entries) {
-      const seen = {};
-      return entries.map(function (e) {
-        let base = driverColor(e.d || e);
-        const key = base.map(function (v) { return Math.round(v * 16); }).join(",");
-        const n = seen[key] || 0; seen[key] = n + 1;
-        if (n > 0) {
-          const f = Math.min(0.66, n * 0.30);   // lighten each repeat of a colour
-          base = [base[0] * (1 - f) + f, base[1] * (1 - f) + f, base[2] * (1 - f) + f];
-        }
-        return base;
+      // Reserve every original colour first. A teammate's alternate should
+      // never collide with a later lane, even for white or unknown teams.
+      const colors = entries.map(e => driverColor(e.d || e));
+      const accents = [[0.27, 0.82, 1], [1, 0.84, 0.25], [0.74, 0.52, 1], [0.36, 0.95, 0.53],
+        [1, 0.45, 0.66], [1, 0.55, 0.26], [0.88, 0.92, 1]];
+      const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+      const separation = c => Math.min(...colors.map(other => distance(c, other)));
+      colors.forEach((base, i) => {
+        if (colors.slice(0, i).some(c => distance(c, base) < 0.18))
+          colors[i] = accents.reduce((best, c) => separation(c) > separation(best) ? c : best);
       });
+      return colors;
     }
     return { driverColor, laneColors };
   }

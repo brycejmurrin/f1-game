@@ -158,6 +158,39 @@ test("#10292 T3: a failed geometry fetch is retried by the next create()", async
   [a, b, c].forEach((r) => r.dispose());
 });
 
+test("replay measures the gap at the reference distance and clamps it at the reference finish", () => {
+  const h = harness();
+  const laps = [
+    lane(1, { d: { code: "PRI" }, cum: { t: [0, 10], d: [0, 500] } }),
+    lane(2, { d: { code: "CMP" }, cum: { t: [0, 12], d: [0, 500] } }),
+  ];
+  const replay = create(h, laps);
+  h.ctx.view.tMax = 12;
+  replay.resize();
+  const gaps = () => replay.element.querySelectorAll("[data-replay-gap]").map(n => n.textContent);
+  assert.deepEqual(gaps(), ["PRI REF", "CMP +1.00s"]);
+  h.ctx.view.cursorT = 11;
+  replay.draw(true);
+  assert.deepEqual(gaps(), ["PRI REF", "CMP +2.00s"]);
+  replay.dispose();
+});
+
+test("insufficient Silverstone coverage with no feed positions keeps timing and disables map actions", async () => {
+  const h = harness({ fetch: async () => ({ ok: true, json: async () => structuredClone(GEOMETRY) }) });
+  const replay = create(h, [lane(1, { circuit: "Silverstone", loc: [] })]);
+  await new Promise(resolve => setImmediate(resolve));
+  const box = replay.element;
+  const empty = box.querySelector("[data-replay-empty]");
+  assert.equal(empty.hidden, false);
+  assert.equal(empty.textContent, "Position unavailable for this lap");
+  assert.equal(box.querySelector("[data-replay-source]").textContent, "Timing only");
+  assert.equal(box.querySelectorAll("button").find(b => b.textContent === "MOVE MAP").disabled, true);
+  assert.equal(box.querySelectorAll("select").find(s => s.getAttribute("aria-label") === "Zoom").disabled, true);
+  assert.ok(!box.querySelector("input").disabled);
+  assert.ok(!box.querySelectorAll("button").find(b => b.textContent === "PLAY").disabled);
+  replay.dispose();
+});
+
 test("#11166 m3: a pad-B cancel at the expanded popup closes it and puts the replay back", () => {
   const h = harness(), base = h.ctx.el;
   // mini-dom has no <dialog> or replaceWith; give the nodes the few members the popup drives.
