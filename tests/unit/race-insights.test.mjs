@@ -505,6 +505,33 @@ test('the OVERTAKE gift watch reads AiDrive.letPassDelay, not a copy of it (#113
   assert.equal(f.api.summary().drill.reason, 'he let you through');
 });
 
+test('an APEX drill with no curated turn ahead refuses out loud (#12505 R1)', () => {
+  const f = fixture();
+  f.G.track.def = { turns: [] };
+  const before = f.announcements.length;
+  assert.equal(f.api.startDrill('apex'), false);
+  assert.equal(f.api.summary().drill, null, 'nothing armed');
+  assert.equal(f.announcements.length, before + 1, 'the refusal is announced');
+  assert.match(f.announcements.at(-1)[0], /NO TURN AHEAD/);
+});
+
+test('an armed rival drill reads cautionLevel per tick, never cautionInfo, and still aborts (#12505 R2)', () => {
+  const f = rivalFixture({ aheadAt: 10 }); settle(f);
+  let level = 0, infoCalls = 0;
+  f.G.cautionLevel = () => level;
+  f.G.cautionInfo = () => (infoCalls++, { level });
+  assert.equal(f.api.startDrill('overtake'), true);
+  const armed = infoCalls;
+  for (let i = 0; i < 5; i++) f.tick({ prog: 1 + i }, 0.1);
+  assert.equal(infoCalls, armed, 'update() must not build a cautionInfo record');
+  level = 1; f.tick({ prog: 7 }, 0.1);
+  assert.equal(infoCalls, armed);
+  const d = f.api.summary().lastDrill;
+  assert.ok(d, 'the caution ended the drill');
+  assert.equal(d.clean, false);
+  assert.equal(d.reason, 'a caution neutralised the fight');
+});
+
 test('DEFEND needs a real attack, and banks the seconds you survived', () => {
   const f = rivalFixture({ behindAt: -6 }); const { api, c, back } = f;
   back._vmaxNow = 73;                  // quick enough to be a threat (2% of vTop 100)
