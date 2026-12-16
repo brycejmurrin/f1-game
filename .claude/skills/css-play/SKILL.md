@@ -1,6 +1,6 @@
 ---
 name: css-play
-description: "Use when tweaking a menu/HUD element (padding, font size, safe area, tap target) with screenshots, or restructuring screens, DOM, tokens, duplicate classes (BEM/CUBE/ITCSS). Not for: cramped screen → ui-menu-a11y; whole-UI review → survey-ui-matrix; dead CSS → slim-bloat."
+description: "Use when tweaking or polishing a menu/HUD element or screen look (padding, font size, safe area, tap target) with screenshots, or restructuring screens, DOM, tokens, duplicate classes (BEM/CUBE/ITCSS). Not for: cramped screen → ui-menu-a11y; whole-UI review → survey-ui-matrix; dead CSS → slim-bloat."
 ---
 
 # Playing with menu / HUD CSS
