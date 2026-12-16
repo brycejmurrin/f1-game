@@ -87,6 +87,10 @@ for (const id of Object.keys(cars)) {
     car.speed=0;
     const seated = render(true);
     assert.ok(!seated.some(call=>call.mesh===helmet.mesh));
+    assert.notEqual(seated[0].mesh, exterior[0].mesh);
+    const bareWheel=seated.at(-5);
+    assert.deepEqual(bareWheel.mat,exterior.at(-1).mat);
+    assert.ok(bareWheel.mesh.pos.length < exterior.at(-1).mesh.pos.length);
     assert.equal(seated.filter(call=>call.mesh===seated.at(-1).mesh).length,3);
     Object.assign(car,{steerVis:.7,speed:35,gear:4,rpm:15000});
     const rolling = render(false);

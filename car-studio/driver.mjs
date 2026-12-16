@@ -1,6 +1,6 @@
 import * as T from '../vendor/three-0.187.0/three.webgpu.min.js';
 
-// The eye camera hides only the helmet. All dimensions are in metres.
+// The driver is visible only from outside the car. All dimensions are in metres.
 export function driver(id, color, fit) {
   const gt = id === 'GT';
   const body = new T.Group(), head = new T.Group();

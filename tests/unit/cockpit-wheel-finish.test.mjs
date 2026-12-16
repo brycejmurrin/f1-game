@@ -143,9 +143,9 @@ test("every wheel finish is a surface remap of the same geometry; stock is today
     assert.equal(d.pos.length, stock.pos.length, name + ": no geometry added");
     assert.deepEqual(d.idx, stock.idx, name + ": same triangles");
     for (const k of ["grip", "structure", "hardware", "screen"]) assert.ok(h[f[k]] > 0, `${name}: ${k} -> surface ${f[k]}`);
-    // The gloves are the driver's, not the wheel's: same count of rubber verts as stock's gloves.
-    const gloves = stock.mat.reduce((n, m, v) => n + (m === 22 && d.mat[v] === 22 ? 1 : 0), 0);
-    assert.ok(gloves > 100, name + ": the gloves keep their suit-fabric surface");
+    for (let v=0; v<stock.mat.length; v++) {
+      if (stock.mat[v] === 22) assert.equal(d.mat[v], f.grip, name + ": only wheel grips use rubber");
+    }
   }
 });
 
@@ -232,7 +232,7 @@ test("the actual standard and faired cockpit halos take the selected surface wit
   }
 });
 
-test("livery wheel finish follows paint material, preserves gloves and LCD, and keys equal-color finishes separately", () => {
+test("livery wheel finish follows paint material, preserves grips and LCD, and keys equal-color finishes separately", () => {
   const { CarMesh: C, ctx, made, freed } = loadMesh(), M = ctx.CarMaterials;
   const matte = Object.assign({}, LIV, { finish: "matte" }), chrome = Object.assign({}, LIV, { finish: "chrome" });
   const carbon = C.getCockpitWheel(matte, "f1").d;
@@ -248,7 +248,7 @@ test("livery wheel finish follows paint material, preserves gloves and LCD, and 
     assert.equal(d.mat[i], carbon.mat[i]);
     assert.deepEqual(d.col.slice(i * 3, i * 3 + 3), carbon.col.slice(i * 3, i * 3 + 3));
   }
-  assert.ok(protectedVertices > 100, "gloves, grips and LCD were exercised");
+  assert.ok(protectedVertices > 100, "grips and LCD were exercised");
   const count = made.length;
   assert.equal(C.getCockpitWheel(matte, "f1"), first);
   assert.equal(made.length, count, "unchanged frames reuse the wheel");

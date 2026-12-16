@@ -62,7 +62,7 @@ function _rigBar(out, x0, y0, x1, y1, z, w, d, col, surface) {
   }
   if (surface != null) _rigMark(out, s0, surface);
 }
-// Convex, bevel-cornered fascia / glove panels. Unlike boxes, their silhouette
+// Convex, bevel-cornered fascia panels. Unlike boxes, their silhouette
 // stays rounded when the wheel rolls. Front is -z, toward the driver.
 // Physical cockpit materials avoid the generic world/ground texture on instruments.
 function _rigMark(out,start,surface) {
@@ -105,26 +105,6 @@ function _rigRounded(out, x, y, z, w, h, d, r, col, surface) {
   _rigPlate(out,pts,z,d,col);
   if(surface!=null)_rigMark(out,start,surface);
 }
-// Smooth closed forms for fabric wrapped around a grip, with shared normals.
-function _rigEllipsoid(out, x, y, z, rx, ry, rz, col, angle=0) {
-  const N=12, M=6, base=out.pos.length/3, c=Math.cos(angle), s=Math.sin(angle);
-  const vertex=(px,py,pz)=>{
-    const n=[px/(rx*rx),py/(ry*ry),pz/(rz*rz)], L=Math.hypot(...n);
-    out.pos.push(x+c*px-s*py,y+s*px+c*py,z+pz);
-    out.nrm.push((c*n[0]-s*n[1])/L,(s*n[0]+c*n[1])/L,n[2]/L); out.col.push(...col);
-  };
-  vertex(0,-ry,0);
-  for(let i=1;i<M;i++)for(let j=0;j<N;j++) {
-    const a=i/M*Math.PI, t=j/N*Math.PI*2;
-    vertex(rx*Math.sin(a)*Math.cos(t),-ry*Math.cos(a),rz*Math.sin(a)*Math.sin(t));
-  }
-  vertex(0,ry,0); const top=base+1+(M-1)*N;
-  for(let j=0;j<N;j++) {
-    const k=(j+1)%N; out.idx.push(base,base+1+j,base+1+k,top,top-N+k,top-N+j);
-    for(let i=0;i<M-2;i++) {const a=base+1+i*N+j,b=base+1+i*N+k;out.idx.push(a,a+N,b+N,a,b+N,b);}
-  }
-  _rigMark(out,base,22);
-}
 // A circular button / rotary / quick-release boss, with real depth rather
 // than a square painted block. The face is slightly proud of its bezel.
 function _rigButton(out, x, y, z, r, col, rotary = false) {
@@ -160,7 +140,7 @@ function _rigGrip(out, path, radius, depth, col) {
     const a = start+i*N+j, b = start+i*N+(j+1)%N, c = b+N, d = a+N;
     out.idx.push(a,b,c,a,c,d);
   }
-  // Caps bury in the fascia or the glove, but close the ends for all angles.
+  // Caps bury in the fascia or the grip, but close the ends for all angles.
   for (const i of [0, path.length-1]) for (let j = 1; j < N-1; j++) {
     const a = start+i*N, b = a+j, c = b+1;
     out.idx.push(...(i === 0 ? [a,c,b] : [a,b,c]));
@@ -247,21 +227,6 @@ function _wheelPaddles(out, wide) {
     _rigRounded(out, s*0.078, -0.082, 0.047, 0.077, 0.022, 0.010, 0.007, [0.17,0.18,0.20]); // clutch paddles
   }
 }
-// Curved backs, individual finger pads, an inboard thumb and tapered cuffs.
-// All styles use the same nine-and-three grip points and rotate with the wheel.
-function _wheelHands(out, acc, c1) {
-  const GLOVE=[0.14,0.155,0.175], SEAM=[0.34,0.36,0.38];
-  for (const side of [-1,1]) {
-    _rigEllipsoid(out,side*.184,-.011,-.013,.023,.046,.024,GLOVE,-side*.12);
-    for(let i=0;i<4;i++) _rigEllipsoid(out,side*.169,.030-i*.021,.010,.014,.011,.020,GLOVE,-side*.25);
-    _rigEllipsoid(out,side*.154,.015,-.024,.011,.022,.014,GLOVE,-side*.68);
-    _rigEllipsoid(out,side*.188,-.077,-.003,.021,.035,.021,GLOVE,-side*.06);
-    _rigEllipsoid(out,side*.192,-.126,.005,.024,.039,.024,GLOVE,-side*.08);
-    for(const y of [-.098,-.104]) _rigGrip(out,[[side*.171,y],[side*.182,y-.003],[side*.193,y-.003],[side*.211,y]],.0012,.026,SEAM);
-    for(let i=0;i<3;i++) _rigBar(out,side*.181,.017-i*.013,side*.197,.011-i*.013,-.035,.0008,.001,SEAM);
-    _rigBar(out,side*.176,-.043,side*.184,-.080,-.025,.001,.001,SEAM);
-  }
-}
 const COCKPIT_WHEELS = ["f1", "gt", "butterfly", "yoke", "endurance", "retro", "round"];
 function _wheelRimF1(out, CARB, RUB, GRIP, acc, style) {
   for (const s of [-1,1]) {
@@ -339,7 +304,7 @@ function _wheelRimRound(out, GRIP, acc, grip) {
 // flat grey-black lump whatever the parts were. A finish is a per-vertex surface remap (no geometry, no
 // texture) plus the draw opts that let those surfaces' own lobes through (cockpitWheelOpts).
 // Classes come from the builder's own constants: rubber grips, carbon structure, neutral alloy hardware,
-// the button bezels, the LCD glass. Gloves and legends keep their surfaces.
+// the button bezels, the LCD glass. Legends keep their surfaces.
 const WHEEL_FINISHES = Object.freeze({
   stock: null,
   livery: Object.freeze({ grip: 22, structure: 20, hardware: 29, bezel: 29, screen: 24, metal: Object.freeze([0.62, 0.63, 0.66]) }),
@@ -350,7 +315,7 @@ const WHEEL_FINISHES = Object.freeze({
 const WHEEL_DEFAULT = "carbon";   // Bryce picked A, carbon + alloy, from the stills (2026-10-22; note §Steering wheel finish)
 let _wheelFinish = WHEEL_DEFAULT;
 const _near = (c, r, i) => Math.abs(c[i] - r[0]) < 0.004 && Math.abs(c[i + 1] - r[1]) < 0.004 && Math.abs(c[i + 2] - r[2]) < 0.004;
-const _W_GLOVE = [[0.14,0.155,0.175],[0.34,0.36,0.38]], _W_SCREEN = [0.022,0.028,0.036], _W_BEZEL = [0.12,0.13,0.15];
+const _W_SCREEN = [0.022,0.028,0.036], _W_BEZEL = [0.12,0.13,0.15];
 // acc: the wheel's accent tint (anodised bezels); team: its c1 tint (suede grips).
 function wheelFinishPass(out, name, acc, team, livery) {
   const f = WHEEL_FINISHES[name];
@@ -359,7 +324,7 @@ function wheelFinishPass(out, name, acc, team, livery) {
   for (let v = 0, i = 0; v < M.length; v++, i += 3) {
     const s = M[v], hi = Math.max(C[i], C[i+1], C[i+2]), lo = Math.min(C[i], C[i+1], C[i+2]);
     let structure = s === 21;
-    if (s === 22) { if (!_W_GLOVE.some((g) => _near(C, g, i))) M[v] = f.grip; }
+    if (s === 22) M[v] = f.grip;
     else if (s === 21) M[v] = f.structure;
     else if (s !== 26) continue;
     else if (_near(C, _W_SCREEN, i)) M[v] = f.screen;
@@ -419,7 +384,7 @@ function getCockpitWheel(liv, style) {
     _wheelRimF1(out, CARB, RUB, GRIP, acc, st);
     _wheelScreen(out, c2, st);
   }
-  // Physical fascia fasteners, paddle pivots and stitched glove cuffs on all wheels.
+  // Physical fascia fasteners and paddle pivots on all wheels.
   for (const side of [-1,1]) {
     const bx=side*(st === "round" ? 0.075 : 0.084), by=st === "round" ? -0.002 : -0.092;
     _rigDisc(out,bx,by,-0.019,0.0035,8,[0.42,0.44,0.46]);
@@ -429,7 +394,6 @@ function getCockpitWheel(liv, style) {
       for (let i=0;i<4;i++) _rigBar(out,side*0.146,-0.022+i*0.013,side*0.161,-0.018+i*0.013,0.044,0.0015,0.001,[0.22,0.23,0.25]);
     }
   }
-  _wheelHands(out, acc, c1);
   cockpitWheelMesh = _gfx.createMesh(_rigHero(wheelFinishPass(_rigMaterials(out), _wheelFinish, acc, c1, liv)));
   _wheelFail = cockpitWheelMesh ? null : _lostNow();
   return cockpitWheelMesh;

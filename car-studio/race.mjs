@@ -39,13 +39,12 @@ export function raceModel(id, api, parts) {
   const parked = bake(root,surfaces);
   const exterior=fit?.shell(false);
   if (fit) attach(parked,exterior);
-  root.add(body);
-  steering.add(hands);
   root.remove(steering);
+  // Both first-person views share the unoccupied cabin and bare wheel.
+  const cabin=fit ? fit.shell(true) : bake(root,surfaces);
+  root.add(body);
   const shell = bake(root,surfaces);
   if (fit) attach(shell,exterior);
-  const cabin=fit ? fit.shell(true) : shell;
-  if (fit) attach(cabin,bake(body,surfaces));
   const meshes = new Map();
   let backend, driverCar, lid, front=0, rear=0;
   const local = new Matrix4(), column = new Matrix4();
@@ -66,6 +65,8 @@ export function raceModel(id, api, parts) {
   }
   const axles = runningGear(api,id,spec,parked,parts);
   const controls = moving(steering);
+  steering.add(hands);
+  const outsideWheel = bake(steering,surfaces);
   const lights = dash.lights.map(g=>bake(g,surfaces));
   const glyphs = dash.digits.map(g=>bake(g,surfaces));
 
@@ -132,7 +133,7 @@ export function raceModel(id, api, parts) {
     local.makeRotationX(controls.tilt).multiply(column.makeRotationZ(roll(steer)*.22))
       .setPosition(controls.x,controls.y,controls.z);
     mul(hub,base,local.elements);
-    gfx.draw(upload(gfx,controls.data),hub,paint);
+    gfx.draw(upload(gfx,inside ? controls.data : outsideWheel),hub,paint);
     if (!inside) return;
     const {IDLE_RPM, MAX_RPM}=api.engine;
     const rpm=((c.rpm || IDLE_RPM)-IDLE_RPM)/(MAX_RPM-IDLE_RPM);
