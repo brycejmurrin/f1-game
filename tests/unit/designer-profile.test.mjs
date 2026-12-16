@@ -123,6 +123,18 @@ test("one grip per control point; touch hit radius is ≥44 px", () => {
   assert.ok(h.DP.HIT_TOUCH >= 44);
 });
 
+test("every DesignerProfile gesture threshold is DesignerCanvas's own (one home, #12611)", () => {
+  const h = boot(), DC = h.ctx.DesignerCanvas;
+  for (const k of ["HIT_PX", "HIT_TOUCH", "DRAG_MOUSE", "DRAG_TOUCH"]) {
+    assert.equal(typeof h.DP[k], "number", k);
+    assert.equal(h.DP[k], DC[k], k);
+  }
+  // A retune of the map reaches the strip: the export reads DesignerCanvas, not a copy.
+  const was = DC.DRAG_TOUCH;
+  h.ctx.DesignerCanvas = Object.assign({}, DC, { DRAG_TOUCH: was + 3 });
+  try { assert.equal(h.DP.DRAG_TOUCH, was + 3); } finally { h.ctx.DesignerCanvas = DC; }
+});
+
 test("dragging a grip up sets the node height and commits ONCE on release", () => {
   const h = boot();
   h.pr.render();
