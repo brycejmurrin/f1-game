@@ -385,7 +385,7 @@ const SceneryPits = (function () {
       // a serviced car rejoins where the wall ends, not through it, and a
       // car on the track cannot cut across the exit road (game.js clamps
       // both sides off the same numbers). There was no wall here at all.
-      const EXW = typeof TrackPit !== "undefined" ? TrackPit.EXIT_WALL_W : 0.55;
+      const EXW = typeof TrackPit !== "undefined" && TrackPit.EXIT_WALL_W != null ? TrackPit.EXIT_WALL_W : 0.75;
       const kx = nodesFrom(p.sOut, (k) => p.w[k] >= EXW, p.exitRoadM);
       const slide = (k) => v0 * p.v[k];
       sweep(kx, [[-0.05, 0], [0.30, 0], [0.30, 1.0], [-0.05, 1.0]], WALL, MAT.CONCRETE, slide, "pit-exit-wall");

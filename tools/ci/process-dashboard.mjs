@@ -39,6 +39,9 @@ export const JOBS_PAGE = 30;
 export const MAX_JOB_PAGES = 12;
 /** GitHub REST hiccups that deserve a bounded retry (not 404 / 401). */
 const TRANSIENT_HTTP = new Set([429, 502, 503, 504]);
+// Node fetch errors, plus curl's transient exits thrown by proxy-fetch ("curl: (56) Recv failure: Connection reset
+// by peer"): 56 recv failure, 52 empty reply, 35 TLS handshake, 28 timeout, 7 connect failure.
+const TRANSIENT_NET_ERROR = /fetch failed|ECONNRESET|ETIMEDOUT|EAI_AGAIN|socket|curl: \((?:56|52|35|28|7)\)/i;
 
 let _fetch = proxyFetch;
 let _delay = (ms) => (ms > 0 ? new Promise((r) => setTimeout(r, ms)) : Promise.resolve());
@@ -858,7 +861,7 @@ export async function ghJson(url, token, { retries = 3 } = {}) {
     fetch: _fetch, delay: _delay,
     delaysMs: Array.from({ length: Math.max(0, retries) }, (_, a) => Math.min(8_000, 400 * 2 ** a)),
     retryStatus: (code) => TRANSIENT_HTTP.has(code),
-    retryError: (err) => /fetch failed|ECONNRESET|ETIMEDOUT|EAI_AGAIN|socket/i.test(String(err?.message || err)),
+    retryError: (err) => TRANSIENT_NET_ERROR.test(String(err?.message || err)),
   });
   if (!res.ok) {
     const body = await res.text();
@@ -1063,7 +1066,7 @@ export async function readPriorDashboard(token) {
   const res = await retryingFetch(url, { headers }, {
     fetch: _fetch, delay: _delay, delaysMs: [400, 800, 1600],
     retryStatus: (code) => TRANSIENT_HTTP.has(code),
-    retryError: (err) => /fetch failed|ECONNRESET|ETIMEDOUT|EAI_AGAIN|socket/i.test(String(err?.message || err)),
+    retryError: (err) => TRANSIENT_NET_ERROR.test(String(err?.message || err)),
   });
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`${res.status} ${url}`);

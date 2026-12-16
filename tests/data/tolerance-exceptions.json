@@ -126,6 +126,12 @@
       "line": "for (let i = 0; i < pts.length; i++) { const p = pts[i], q = pts[(i + 1) % pts.length]; assert.ok(Math.abs(Math.hypot(q[0] - p[0], q[1] - p[1]) - 25) < 3); }",
       "removed": true,
       "reason": "seedFromSegments deleted per #11665 P3 — test-only export, no production caller"
+    },
+    {
+      "file": "tests/unit/setup-screens-state.test.mjs",
+      "line": "assert.equal(revision, C.slotRevision(f, i));",
+      "removed": true,
+      "reason": "#12467: moved verbatim with careerStub into tests/helpers/career-ui-vm.mjs (still asserted there; setup-screens-state imports it)"
     }
   ]
 }

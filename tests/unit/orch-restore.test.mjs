@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import {
-  ORCH_WRITES, MIRROR_MAX_BYTES, findMirror, findNeeds, findHandoff, parseNeeds, newestRotation, routinesOf, sessionRows, restoreState, restoreBus, main,
+  ORCH_WRITES, MIRROR_MAX_BYTES, findMirror, findNeeds, findHandoff, parseNeeds, newestRotation, routinesOf, sessionRows, restoreState, restoreBus, main, ALL_KINDS_SINCE,
 } from "../../tools/ci/orch-restore.mjs";
 import { lintRoutine, scratchPaths, expandBraces, main as briefMain } from "../../tools/ci/brief.mjs";
 import { playbookWarning, PLAYBOOK_MAX_BYTES } from "../../tools/ci/status-board.mjs";
@@ -205,4 +205,22 @@ test("parallel orchestrators: restore reads this account's newest block only (20
   assert.equal(newestRotation(comments).block.session, "session_theirs", "no scope: the newest of all");
   assert.equal(newestRotation(comments, { key: other, json: j }).block.session, "session_mine");
   assert.equal(newestRotation(comments, { key: j.default, json: j }).block.session, "session_theirs");
+});
+
+// #12072 row 4: routines.md §REQUESTS 1 makes a `TO: claude|all` block a request "whatever its KIND"; the restore listed
+// only six KINDs, so HELLO, DONE, ROTATE and the live bus's FYI/NOTICE/QUESTION/REQUEST blocks never appeared.
+test("#12072: every KIND but ACK awaits an ACK from ALL_KINDS_SINCE; older blocks keep the six", () => {
+  const msg = (id, at, kind, from = "grok:DAD", to = "claude", body = "x") =>
+    c(id, at, ["```bus", `FROM: ${from}`, `TO: ${to}`, `KIND: ${kind}`, "```", body].join("\n"));
+  const after = "2026-12-15T18:00:00Z";
+  const kinds = ["HELLO", "DONE", "ROTATE", "FYI", "NOTICE", "QUESTION", "REQUEST", "ASK", "REPORT"];
+  const asks = kinds.map((k, i) => msg(900 + i, after, k));
+  assert.deepEqual(restoreBus(asks, "session_017BBBBBBB").pending.map((m) => m.kind), kinds);
+  assert.deepEqual(restoreBus([msg(950, after, "ACK")], "session_017BBBBBBB").pending, [], "an ACK is never a request");
+  const ack = msg(951, after, "ACK", "claude:session_017BBBBBBB", "grok:DAD", "ACK-ID: 901");
+  assert.deepEqual(restoreBus([...asks, ack], "session_017BBBBBBB").pending.map((m) => m.id).includes(901), false, "an ACK-ID clears a DONE");
+  const before = new Date(Date.parse(ALL_KINDS_SINCE) - 1000).toISOString();
+  // 7632501862 (2026-12-11 DONE grok:DAD -> claude) is one of the ten never-listed blocks that stay history.
+  const old = [msg(7632501862, before, "DONE"), msg(961, before, "HELLO", "codex:t", "all"), msg(962, before, "ASK")];
+  assert.deepEqual(restoreBus(old, "session_017BBBBBBB").pending.map((m) => m.id), [962]);
 });

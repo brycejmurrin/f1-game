@@ -17,7 +17,6 @@
       "js/camera/photo-cam.js",
       "js/car/car-draw.js",
       "js/fx/droplets.js",
-      "js/fx/visor-optics.js",
       "js/game.js",
       "js/garage/prebuild.js",
       "js/garage/setup-camera.js",

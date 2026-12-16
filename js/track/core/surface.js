@@ -510,6 +510,9 @@ const TrackSurface = (function () {
         const i = ((Math.round(k) % n) + n) % n;
         const dist = Math.max(0, Math.abs(Number(lateralDistance) || 0));
         const base = ground[i];
+        // Past outerW the ground is the floor on every side, a pit complex
+        // wider than the terrain band included (#12419 M3).
+        if (dist >= outerW) return floorY;
         // FLAT UNDER THE PIT COMPLEX. The lane, the apron and the garages sit
         // on the road plane, so on the pit side the ground holds level out to
         // the complex's edge and eases down to the normal profile over 8 m
@@ -532,7 +535,6 @@ const TrackSurface = (function () {
             return lerp(level, p.heightAt(k, dist, 0), e);
           }
         }
-        if (dist >= outerW) return floorY;
         // BERMS ON BANKED CORNERS (designer / def.berms). A catch-fence mound
         // on the OUTER (high) side only — rise peaks ~6–10 m past the edge and
         // fades by ~22 m. Street / flatTerrain circuits skip berms (this branch

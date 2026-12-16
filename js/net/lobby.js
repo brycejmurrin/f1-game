@@ -72,7 +72,7 @@ const NetLobby = (function () {
     // tells it in its HELLO (`rank`). Until told, a guest yields to everyone.
     let myRank = Infinity;
     const joinRank = (id) => Number(String(id).slice(1)) || 0;   // "gN" (mintGuestId) -> N
-    const { TEAM_OF, span, replace, summaryRow, rosterDriverName, rosterTeamShort } = LobbyRoster;
+    const { TEAM_OF, span, replace, summaryRow } = LobbyRoster;
     let friendQualifying = false;
     const sessions = new Map();
     let session = null;
@@ -316,7 +316,6 @@ const NetLobby = (function () {
             // waiting room, free the seat, and rotate the room code so the
             // evicted player cannot walk back in on the old one.
             selfReady = false;
-            _verify.delete(id); _verified.delete(id);
             if (rs().setNetRoom) rs().setNetRoom(true);
             // Only a CODE room rotates: a link/QR room never advertised one, and
             // minting it here left a public code up to expire later (H3-7).
@@ -813,7 +812,7 @@ const NetLobby = (function () {
       NetWire.on(made, QABORT, () => {
         if (role === "guest") {
           if (!friendQualifying) return;
-          if (qabortIngressGate && !qabortIngressGate.take()) return;
+          if (!qabortIngressGate.take()) return;
           releaseFriendQualiUI();
           return;
         }
@@ -1708,7 +1707,7 @@ const NetLobby = (function () {
       if (!newTransport("host")) return NetBytes.ERR(NetBytes.CODE.NO_TRANSPORT, noConnectionMsg());
       const initialTransport = transport;
       const code = opts.code || NetRendezvous.makeCode();
-      if (!code) { say("This browser cannot create a secure room token. Use the invite link instead.", true); return NetBytes.ERR(NetBytes.CODE.CRYPTO); }
+      if (!code) { say("This browser cannot create a secure room token. Use the invite link instead.", true); dropPending(); return NetBytes.ERR(NetBytes.CODE.CRYPTO); }
       // The room is CLOSED while our own ICE runs and reopened afterwards (see
       // onJoiner), so this path runs twice per guest. The second time we are
       // already in the waiting room and must not drag the player back to the
@@ -1866,7 +1865,10 @@ const NetLobby = (function () {
           if (sub && sub.stop) { try { sub.stop(); } catch (e) { /* cancellation is already complete locally */ } }
           return cancelledResult();
         }
-        if (!sub.ok) { say(sub.message || "Could not open that room.", true); return sub; }
+        // directExchange can resolve !ok (UNSUPPORTED, NO_MODULE, CRYPTO) without
+        // ever calling onFail, so onFail's dropPending never ran: the invite
+        // transport stayed open and status().pending stayed true (#12495).
+        if (!sub.ok) { say(sub.message || "Could not open that room.", true); stopCodeWait(); dropPending(); return sub; }
         codeRoom = sub; codeRoomCode = code;
         if (!opts.quiet) { codeParked = null; codeRotateDue = false; }   // a new code replaces a parked one
         // First publish path returned ok — safe to share the code now.
@@ -2276,7 +2278,10 @@ const NetLobby = (function () {
         if (rs().setNetRoom) rs().setNetRoom(false);
         if ($("vs-join")) $("vs-join").hidden = false;
         if ($("vs-code-join")) $("vs-code-join").hidden = false;
+        // No room is left, so a link deferred while hosting opens now (#12526 R2).
+        const waiting = deferredInvite; deferredInvite = null;
         show("pick"); say("");
+        if (waiting && NetHandshake.inviteFromUrl() === waiting) openFromUrl();
       };
       if (!lobbyListenersWired) {
         lobbyListenersWired = true;
@@ -2330,9 +2335,11 @@ const NetLobby = (function () {
         }
         return false;
       }
-      urlInvite = code; deferredInvite = null;
+      deferredInvite = null;
       // open() can refuse (title sheet already up); do not join() into a hidden lobby.
+      // A refused link was not handled: urlInvite stays put so CLOSE keeps it (#12526 R1).
       if (!open()) return false;
+      urlInvite = code;
       join();
       const box = $("vs-invite-in");
       if (box) box.value = code;

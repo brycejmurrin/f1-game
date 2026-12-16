@@ -116,6 +116,33 @@ test('the listing drops a root $schema dialect and keeps output_read to one shor
   for (const [name, prop] of Object.entries(read.inputSchema.properties)) if (name !== 'outputLevel') assert.equal(prop.description, undefined, `${name}: paging prose lives in the instructions`);
 });
 
+test('native receipts respect the output schema at dispatch, including across catalog invalidation', async t => {
+  const code = fixture.replace("calls++;", `
+    calls++;
+    const resultBody = {value:'small'};
+    send({jsonrpc:'2.0',method:'notifications/tools/list_changed'});
+    return send({jsonrpc:'2.0',id:m.id,result:{content:[{type:'text',text:'small'}],structuredContent:resultBody}});
+  `);
+  for (const [constraint, inline] of [
+    [{ additionalProperties: false }, false],
+    [{ allOf: [{ maxProperties: 1 }] }, false],
+    [{ properties: { value: { type: 'string' }, artifact: { type: 'string' } } }, false],
+    [{ additionalProperties: true }, true],
+  ]) {
+    const h = harness(t, code.replace('function send(m)', `Object.assign(tools[0].outputSchema,${JSON.stringify(constraint)}); function send(m)`));
+    const schema = (await h.request('list', 'tools/list')).result.tools[0].outputSchema;
+    const validate = new Ajv().compile(schema);
+    for (const outputLevel of ['compact', 'diagnostic', 'full']) {
+      const { result } = await h.call(outputLevel, 'echo', { outputLevel });
+      assert.ok(validate(result.structuredContent), JSON.stringify(validate.errors));
+      const receipt = result._meta['apex/agent-output'].artifact;
+      assert.deepEqual(result.structuredContent, inline && outputLevel !== 'full' ? { value: 'small', artifact: receipt } : { value: 'small' });
+      const replay = await h.call('read-' + outputLevel, 'output_read', { artifact: receipt.path, format: 'original', outputLevel: 'full' });
+      assert.deepEqual(replay.result.structuredContent, { value: 'small' });
+    }
+  }
+});
+
 test('compact and diagnostic retain artifacts; full is exact; reading never repeats the action', async t => {
   const h = harness(t);
   const compact = (await h.call('compact', 'echo', { unknown: 'forwarded' })).result;
@@ -599,6 +626,7 @@ createInterface({input:process.stdin}).on('line',line=>{
  if(m.method==='tools/list') return send({jsonrpc:'2.0',id:m.id,result:{tools:['browser_navigate','browser_close'].map(name=>({name,inputSchema:{type:'object'}}))}});
  if(m.method==='notifications/cancelled') { held.delete(JSON.stringify(m.params.requestId)); return send({jsonrpc:'2.0',method:'cancel-observed',params:m.params}); }
  if(m.method==='release-held') { for(const id of held.values()) reply(id); held.clear(); return; }
+ if(m.method==='late-reply') return send({jsonrpc:'2.0',id:m.params.id,result:{content:[{type:'text',text:'late'}],_meta:{other:1,'apex/browser-lease':{state:'reserved',leaseId:'fake'}}}});
  if(m.method!=='tools/call') return;
  if(m.params.arguments?.hold) { held.set(JSON.stringify(m.id),m.id); return send({jsonrpc:'2.0',method:'held',params:{id:m.id}}); }
  reply(m.id);
@@ -685,6 +713,22 @@ test('a cancelled playwright browser call no longer pins the lease: a later clos
   assert.ok(fs.existsSync(h.lock), 'a cancel alone does not release the browser');
   assert.equal((await h.call('close', 'browser_close', {})).result.isError, undefined);
   assert.ok(!fs.existsSync(h.lock), 'the successful close unlinks the lock');
+});
+
+test('a late reply to a cancelled browser call cannot attest a released lease', async t => {
+  const h = browserHarness(t);
+  await h.request('list', 'tools/list');
+  h.send({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'browser_navigate', arguments: { hold: true } } });
+  await h.wait(m => m.method === 'held');
+  h.send({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 1 } });
+  await h.wait(m => m.method === 'cancel-observed');
+  const close = await h.call('1', 'browser_close', {});
+  assert.equal(close.result._meta['apex/browser-lease'].state, 'reserved');
+  assert.ok(!fs.existsSync(h.lock));
+  h.send({ jsonrpc: '2.0', method: 'late-reply', params: { id: 1 } });
+  const late = await h.wait(m => m.id === 1);
+  assert.equal(late.result._meta.other, 1);
+  assert.equal(Object.hasOwn(late.result._meta, 'apex/browser-lease'), false);
 });
 
 test('a close that overlaps another browser call releases once both settle (#8560)', async t => {

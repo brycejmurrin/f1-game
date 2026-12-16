@@ -45,7 +45,8 @@ function load() {
     "js/career/career-planning.js", "js/career/career-market.js", "js/career/career.js"])
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   ctx.GameStore.CAREER_V = vm.runInContext("SaveMigrate.CAREER_V", ctx);
-  return { Career: vm.runInContext("Career", ctx), Parts: vm.runInContext("Parts", ctx), SaveMigrate: vm.runInContext("SaveMigrate", ctx) };
+  return { Career: vm.runInContext("Career", ctx), Parts: vm.runInContext("Parts", ctx), SaveMigrate: vm.runInContext("SaveMigrate", ctx),
+    Regulations: vm.runInContext("Regulations", ctx) };
 }
 const opt = (Parts, cat, id) => Parts.CATALOG.find((c) => c.id === cat).options.find((o) => o.id === id);
 
@@ -159,4 +160,23 @@ test("#5047 the documented ceiling TDEV_REACH is exactly what a winter reaches",
     assert.ok(sign * imported >= Career.TDEV_REACH && sign * imported <= Career.TDEV_REACH + 1, `an imported ${sign * Career.TDEV_MAX} decays to ${imported}`);
   }
   assert.ok(Career.TDEV_REACH <= Career.TDEV_MAX, "the clamp is never below the reach");
+});
+
+// #12404 S3 — the garage lists only legal rows, but research() is reachable from __apex and the console. An
+// era-banned option must not be bought: research refuses it and the balance does not move.
+test("#12404 Career.research refuses an era-banned option and keeps the money", () => {
+  const { Career, Parts, Regulations: regs } = load();
+  Career.start({ flavour: "driver", teamId: "haas", seed: 3 });
+  Career.engage(true);
+  const era = regs.ERAS.find((e) => e.cats.length);
+  const banned = regs.bannedIds(era.id);
+  const target = Parts.CATALOG.flatMap((c) => c.options).find((o) => banned.has(o.id) && !o.teams && !o.team && !o.suppliers && !o.supplier);
+  assert.ok(target, "the era bans a plain catalogue option");
+  Parts.setLegality(regs.legalityFor(era.id), era.id);
+  assert.equal(Parts.isOptionAvailable(target, null), false, "the option is illegal under " + era.id);
+  const before = Career.data().money;
+  assert.equal(Career.research(target), false, "research refuses " + target.id);
+  assert.equal(Career.data().money, before, "money unchanged");
+  assert.equal(Career.data().owned.includes(Parts.ownId(target)), false, "nothing owned");
+  Parts.setLegality(null, "");
 });

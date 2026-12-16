@@ -14,6 +14,7 @@ import { gameSource } from "../helpers/game-source.mjs";
 import { fnSource } from "../helpers/fn-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";   // title-flow.js is not a game.js carve-out
 import { seedHash32 } from "../helpers/seed-hash32.mjs";
+import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 
 const fixture = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/fixtures/ghost-monza-short.json"), "utf8"));
 
@@ -22,6 +23,16 @@ function minSampleSpan() {
   const m = src.match(/const MIN_SAMPLE_SPAN = ([0-9.]+);/);
   if (!m) throw new Error("Ghost.MIN_SAMPLE_SPAN");
   return Number(m[1]);
+}
+
+// Ghost's REAL sampler (#12459 H2), compiled with the harness's MIN_SAMPLE_SPAN so
+// the #7923 case can still prove GhostShare.timeAt reads Ghost's gate.
+const ghostSource = fs.readFileSync(path.join(ROOT, "js/car/ghost.js"), "utf8");
+function ghostSampler(minSpan) {
+  const body = ["function findFloorIndex(", "function sampleAt(", "function sampleTimeAt("]
+    .map((decl) => fnSource(ghostSource, decl)).join("\n");
+  return vm.runInNewContext("const MIN_SAMPLE_SPAN = " + JSON.stringify(minSpan) + ";\n" + body +
+    "\n({ sampleAt, sampleTimeAt })", {}, { filename: absSrc("js/car/ghost.js") });
 }
 
 const titleSource = fs.readFileSync(path.join(ROOT, "js/ui/title-flow.js"), "utf8");
@@ -71,7 +82,7 @@ function harness(opts = {}) {
     location,
     history,
     Tracks: { LIST: tracks.map((id) => ({ id, lengthKm: opts.lengths && opts.lengths[id] })) },
-    Ghost: { track: () => opts.currentTrack || "monza", MIN_SAMPLE_SPAN: opts.minSpan ?? minSampleSpan() },
+    Ghost: opts.Ghost || { track: () => opts.currentTrack || "monza", ...ghostSampler(opts.minSpan ?? minSampleSpan()) },
   };
   Object.defineProperty(sandbox, "localStorage", {
     get() { throw new Error("guest sharing must not touch localStorage"); },
@@ -213,7 +224,7 @@ test("timeAt holds a sample span of 0.1 and blends a longer one (#7923)", () => 
     return GhostShare.timeAt(span / 2);
   });
   assert.deepEqual(got, [held, held, blended]);
-  // A wider gate holds the 0.2 segment, so timeAt is reading Ghost.MIN_SAMPLE_SPAN.
+  // A wider gate holds the 0.2 segment, so timeAt is reading Ghost's MIN_SAMPLE_SPAN gate.
   const wide = harness({ minSpan: 1 });
   const ghost = {
     time: 10,
@@ -223,6 +234,48 @@ test("timeAt holds a sample span of 0.1 and blends a longer one (#7923)", () => 
   };
   assert.equal(wide.GhostShare.installGuest({ ok: true, ghost, track: "monza" }), true);
   assert.equal(wide.GhostShare.timeAt(0.1), held);
+});
+
+// #12459 H1: Ghost.at/timeAt refused a non-finite input; the GhostShare copies did
+// not, so at(NaN) wrote NaN into the pooled pose the minimap marker reads.
+test("GhostShare.at and timeAt return null for a non-finite input (#12459 H1)", () => {
+  const { GhostShare } = harness();
+  assert.equal(GhostShare.installGuest({ ok: true, ghost: fixture, track: "monza" }), true);
+  for (const bad of [NaN, Infinity, -Infinity, undefined]) {
+    assert.equal(GhostShare.at(bad), null, String(bad));
+    assert.equal(GhostShare.timeAt(bad), null, String(bad));
+  }
+  assert.ok(Number.isFinite(GhostShare.at(0.75).s), "a finite time still samples");
+});
+
+// #12459 H2: one sampler. The REAL Ghost (store.js + ghost.js) and GhostShare read
+// one trace identically, through the ends, between samples and for non-finite input.
+test("Ghost and GhostShare sample one trace identically (#12459 H2)", () => {
+  const disk = new Map([["apex26.ghost.v1", JSON.stringify({ monza: { ...fixture, _used: 1 } })]]);
+  const ghostCtx = vm.createContext({
+    module: { exports: {} }, TextEncoder, console, queueMicrotask: () => {},
+    localStorage: { getItem: (k) => disk.get(k) ?? null, setItem: (k, v) => disk.set(k, String(v)), removeItem: (k) => disk.delete(k) },
+  });
+  seedLog(ghostCtx);
+  seedSaveMigrate(ghostCtx);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/core/store.js"), "utf8"), ghostCtx, { filename: absSrc("js/core/store.js") });
+  vm.runInContext(ghostSource, ghostCtx, { filename: absSrc("js/car/ghost.js") });
+  const Ghost = vm.runInContext("Ghost", ghostCtx);
+  Ghost.setTrack("monza");
+  const trace = Ghost.snapshot();
+  assert.ok(trace && trace.t.length > 2, "the real Ghost holds the fixture trace");
+  const { GhostShare } = harness({ Ghost });
+  assert.equal(GhostShare.installGuest({ ok: true, ghost: trace, track: "monza" }), true);
+
+  const n = trace.t.length, mids = (a) => a.slice(1).map((v, i) => (a[i] + v) / 2);
+  const times = [trace.t[0] - 1, trace.t[0], ...mids(trace.t), trace.t[n - 1], trace.t[n - 1] + 1, NaN, Infinity, -Infinity];
+  const dists = [trace.s[0] - 1, trace.s[0], ...mids(trace.s), trace.s[n - 1], trace.s[n - 1] + 1, NaN, Infinity, -Infinity];
+  const pose = (p) => (p ? { s: p.s, x: p.x, done: p.done } : p);
+  for (const t of times) assert.deepEqual(pose(GhostShare.at(t)), pose(Ghost.at(t)), "at(" + t + ")");
+  for (const s of dists) assert.equal(GhostShare.timeAt(s), Ghost.timeAt(s), "timeAt(" + s + ")");
+  assert.equal(Ghost.at(NaN), null);
+  assert.equal(Ghost.timeAt(NaN), null);
+  assert.equal(GhostShare.at(trace.t[n - 1] + 1).done, true, "past the end is done");
 });
 
 test("a guest is inactive away from its shared circuit", () => {

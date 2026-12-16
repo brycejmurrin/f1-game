@@ -22,7 +22,8 @@ const _tlPool = [];
 // records go to a GLOW-ONLY copy of the frame set (frame.glowLights) so the lens
 // halo still draws, while frame.lights — the list the lit shaders loop — keeps
 // every slot for track lamps. The red spill on the road is a decal
-// (CarMesh.drawTailGlow). Reused buffer: this runs every lit frame.
+// (CarMesh.drawTailGlow). Reused buffer, refreshed write-if-different: an
+// unchanged lit set writes nothing (#12531 H1).
 const _tlGlowBuf = [];
 // EXTREME lightsHi (GfxHi, lazy): the bound backend compiled past MAX. Only GfxHi lets it (LightBudget.setSlots),
 // so while this is false every budget below is today's expression exactly.
@@ -94,7 +95,7 @@ function appendCarTailLights(frame, track, cars, player, mobileTier, groundPose,
   let T = L;
   if (!emit) {
     T = _tlGlowBuf;
-    for (let i = 0; i < L.length; i++) T[i] = L[i];
+    for (let i = 0; i < L.length; i++) if (T[i] !== L[i]) T[i] = L[i];
     T.length = L.length;
     frame.glowLights = T;
   }
@@ -136,7 +137,7 @@ function appendCarTailLights(frame, track, cars, player, mobileTier, groundPose,
   if (spill && !emit && SLOTS - L.length / 15 < 2) spillOn = 0;
   const dynamic = emit ? nT + (spillOn ? 2 : 0) : 0;
   if (dynamic) L.length = Math.min(L.length, Math.max(0, SLOTS - dynamic) * 15);
-  frame.tailStart = L.length / 15;
+  frame.tailStart = (L.length / 15) | 0;   // the one write (#12531 H2)
   // TAIL-LIGHT FADE: ease the glow out over the last `tailFade` m before the range
   // cutoff so a car doesn't pop in/out abruptly as it drifts past the limit. 0 =
   // hard cutoff (as-shipped), so the fade term is 1 for every selected car.
@@ -161,10 +162,7 @@ function appendCarTailLights(frame, track, cars, player, mobileTier, groundPose,
       4.5 * tlm, 0.14 * tlm, 0.10 * tlm,
       8 * (1 + bAmt * 0.45), dx, dy, dz, 0.5, -0.2, 0.12, 0.25, 0.4);
   }
-  if (emit) {
-    frame.tailCount = nT;
-    frame.tailStart = ((L.length / 15) | 0) - nT;
-  }
+  if (emit) frame.tailCount = nT;
   if (spillOn) appendBrakeSpill(frame, player, groundPose, wheels, spillOn);
 }
 
@@ -251,12 +249,15 @@ const _flSteady = [1, 1, 1, 1, 1, 1];   // identity when flicker+warmup would le
 let _flFlick = 0, _flWarmK = 1, _flTNow = 0;
 let _flW = 1;   // settled warm-up dim factor; the tint terms are exactly 1 once warm (L1, #11696)
 function _flSteadyFn() { return _flSteady; }
-function _flSettled(o) {
+function _flicker(hsh) {
   const flick = _flFlick, tNow = _flTNow;
-  const hsh = _hshOf(o);
+  if (!flick) return 1;
   const amp = flick * (hsh > 0.90 ? 1 : 0.2);
-  const f = 1 + amp * Math.sin(tNow * (6 + hsh * 9) + hsh * 40)
+  return 1 + amp * Math.sin(tNow * (6 + hsh * 9) + hsh * 40)
             + flick * 0.15 * Math.sin(tNow * (0.35 + hsh * 0.5) + hsh * 20);
+}
+function _flSettled(o) {
+  const f = _flicker(_hshOf(o));
   _flScr[0] = f; _flScr[1] = f; _flScr[2] = f;
   _flScr[3] = 1; _flScr[4] = 1; _flScr[5] = 1;
   return _flScr;
@@ -271,11 +272,9 @@ function _flSettledWarm(o) {
   return _flScr;
 }
 function _flLive(o) {
-  const flick = _flFlick, tNow = _flTNow, warmK = _flWarmK;
+  const tNow = _flTNow, warmK = _flWarmK;
   const hsh = _hshOf(o);
-  const amp = hsh > 0.90 ? flick : flick * 0.2;
-  let f = 1 + amp * Math.sin(tNow * (6 + hsh * 9) + hsh * 40)
-            + flick * 0.15 * Math.sin(tNow * (0.35 + hsh * 0.5) + hsh * 20);
+  let f = _flicker(hsh);
   const warmDur = (4 + hsh * 4) * warmK;
   const wu = warmDur > 0 ? Math.min(1, Math.max(0, (tNow - _lampWarmT0) / warmDur)) : 1;
   const dip = LT.lampWarmupDim != null ? LT.lampWarmupDim : 0.30;

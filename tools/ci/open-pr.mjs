@@ -6,6 +6,7 @@
 //
 //   node tools/ci/open-pr.mjs --issue <n> --title "<title>" [--body-file <file> | --body-init] [--branch <b>] [--lane claude] [--owner cloud:session_…] [--member <k>] [--goal "<text>"] [--plan "a;b"] [--dry-run]
 //   node tools/ci/open-pr.mjs --no-issue --title "<title>" [--body-file <file> | --body-init] …   a PR with no issue: PR + lane label, no claim
+//   --footer <claude|cursor|codex|grok>: the host named in the claim comment's footer (default: the --lane host, so claude; #10801)
 //
 // Body (#9589 m1): with no --body-file (or --body-init) the body is built from .github/pull_request_template.md, its
 // Hand-off `head:` set to HEAD and `owner:` to this session `until` now + 4 h (as `gh-body --lease 4h` writes it),
@@ -35,11 +36,11 @@ import { fileURLToPath } from "node:url";
 import { api, DEPLOY, REPO } from "./github-api.mjs";
 import { branchPrPath, closingIssues, getAll, labelsOf } from "./lib/gh-rows.mjs";
 import { LEASE_MAX_H } from "./gh-body.mjs";
-import { bodyRefusal, isClaudeOwner, labelRefusal, ownerKey, parseArgs, sameOwner, sessionOwner, withFooter } from "./lib/write-guard.mjs";
+import { FOOTER_HOSTS, bodyRefusal, footerFor, isClaudeOwner, labelRefusal, ownerKey, parseArgs, sameOwner, sessionOwner, withFooter } from "./lib/write-guard.mjs";
 
 /** The PR template --body-init fills (#9589 m1). */
 export const TEMPLATE = ".github/pull_request_template.md";
-const USAGE = `usage: node tools/ci/open-pr.mjs (--issue <n> | --no-issue) --title <title> [--body-file <file> | --body-init] [--branch <b>] [--lane claude|cursor|codex] [--owner <host>:<id>] [--member <k>] [--goal <text>] [--plan "a;b"] [--dry-run]
+const USAGE = `usage: node tools/ci/open-pr.mjs (--issue <n> | --no-issue) --title <title> [--body-file <file> | --body-init] [--branch <b>] [--lane claude|cursor|codex] [--footer claude|cursor|codex|grok] [--owner <host>:<id>] [--member <k>] [--goal <text>] [--plan "a;b"] [--dry-run]
   Opens a DRAFT PR from the branch into ${DEPLOY}, adds lane:<lane>, claims the issue; an open PR for the branch is reported, not duplicated.
   --body-init (the default with no --body-file): the body is ${TEMPLATE} with head:, owner: … until and the issue link filled; --dry-run prints it.
   --body-file <file>: that body; only the Hand-off head:/owner: placeholders it still has are filled.
@@ -209,7 +210,7 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..
 export function main(argv, { call = api, branchOf = currentBranch, headOf = currentHead, readFile = (f) => fs.readFileSync(f, "utf8"),
   readTemplate = () => fs.readFileSync(path.join(REPO_ROOT, TEMPLATE), "utf8"), now = Date.now(), env = process.env, log = console.log } = {}) {
   if (argv.includes("--help") || argv.includes("-h")) { log(USAGE); return 0; }
-  const a = parseArgs(argv, { values: ["--issue", "--title", "--body-file", "--branch", "--lane", "--owner", "--member", "--goal", "--plan"], bools: ["--dry-run", "--body-init", "--no-issue"] });
+  const a = parseArgs(argv, { values: ["--issue", "--title", "--body-file", "--branch", "--lane", "--owner", "--member", "--goal", "--plan", "--footer"], bools: ["--dry-run", "--body-init", "--no-issue"] });
   if (a.error) { log(`${a.error}\n${USAGE}`); return 1; }
   const v = a.values, dry = a.flags.has("--dry-run"), init = a.flags.has("--body-init") || !v["--body-file"];
   // #9589 m2: --no-issue, or no --issue at all, opens the PR and its lane label and skips the claim.
@@ -225,6 +226,8 @@ export function main(argv, { call = api, branchOf = currentBranch, headOf = curr
   if (!branch || branch === DEPLOY) { log(`open-pr refused: branch ${branch || "(detached HEAD)"} — work on your own branch, never the deploy branch`); return 1; }
   const lane = `lane:${v["--lane"] || "claude"}`;
   if (!/^lane:(claude|cursor|codex)$/.test(lane)) { log(`open-pr refused: --lane ${v["--lane"]} (claude, cursor or codex)`); return 1; }
+  const host = String(v["--footer"] ?? lane.slice("lane:".length)).trim().toLowerCase();
+  if (!footerFor(host)) { log(`open-pr refused: --footer ${v["--footer"]} (one of ${Object.keys(FOOTER_HOSTS).join(", ")})`); return 1; }
   const owner = v["--owner"] ? ownerKey(v["--owner"]) : sessionOwner(env);
   let body;
   if (init) {
@@ -311,7 +314,7 @@ export function main(argv, { call = api, branchOf = currentBranch, headOf = curr
   if (!noIssue && !owner) log(`open-pr: no session id (CLAUDE_CODE_REMOTE_SESSION_ID); pass --owner <host>:<id> to claim #${n}`);
   else if (!noIssue) {
     const scope = member ? `\n\nScope: m${member} only` : "";
-    if (!first) steps.push([`claim comment on #${n}${member ? ` (m${member})` : ""}`, () => call(`issues/${n}/comments`, { method: "POST", body: { body: withFooter(`claims #${n} — ${owner}${scope}${pr ? `\n\nPR #${pr.number}` : ""}`) } })]);
+    if (!first) steps.push([`claim comment on #${n}${member ? ` (m${member})` : ""}`, () => call(`issues/${n}/comments`, { method: "POST", body: { body: withFooter(`claims #${n} — ${owner}${scope}${pr ? `\n\nPR #${pr.number}` : ""}`, host) } })]);
     if (!labelsOf(issue.json).includes("claimed")) steps.push([`label claimed on #${n}`, () => call(`issues/${n}/labels`, { method: "POST", body: { labels: ["claimed"] } })]);
   }
   for (const [what, run] of steps) {

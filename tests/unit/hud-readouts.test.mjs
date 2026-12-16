@@ -873,3 +873,13 @@ test("portrait Broadcast camera keeps offered pit actions without the instrument
   assert.equal(decl(rules, strip, "display", portrait), "var(--pit-actions-display, none)");
   assert.equal(decl(rules, strip + " > :not(#hud-pit-actions)", "display", portrait), "none");
 });
+
+test("a split that ROUNDS to a minute spells m:ss.mmm: 59.9996 reads 1:00.000, 59.9994 still 59.999 (#12398 U3)", () => {
+  const { G, els, tick } = boot();
+  G.fmtTime = (t) => { const ms = Math.round(t * 1000), m = Math.floor(ms / 60000), s = (ms - m * 60000) / 1000; return m + ":" + (s < 10 ? "0" : "") + s.toFixed(3); };
+  G.sectorBests[0] = 50;
+  G.sectorLast[0] = 59.9996; tick();
+  assert.equal(els.hudSectors.children[0].children[1].textContent, "▲1:00.000");
+  G.sectorLast[0] = 59.9994; tick();
+  assert.equal(els.hudSectors.children[0].children[1].textContent, "▲59.999");
+});

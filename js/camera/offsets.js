@@ -455,11 +455,6 @@ function comfortGet(id) {
   if (car && typeof car.comfort[id] === "number") return car.comfort[id];
   return typeof _comfort[id] === "number" ? _comfort[id] : d.def;
 }
-function comfortGetGlobal(id) {
-  const d = COMFORT_BY_ID[id];
-  if (!d) return 0;
-  return typeof _comfort[id] === "number" ? _comfort[id] : d.def;
-}
 function comfortSet(id, v) {
   const d = COMFORT_BY_ID[id];
   if (!d || typeof v !== "number" || !isFinite(v)) return false;
@@ -766,17 +761,19 @@ function apply(mode, eye, tgt, fov) {
       tgt[0] = eye[0] + dx; tgt[1] = eye[1] + dy; tgt[2] = eye[2] + dz;
     }
   }
-  return fo ? clamp(fov + fo, FOV_MIN, FOV_MAX) : fov;
+  // A lens outside [FOV_MIN, FOV_MAX] (trackside's 18° long lens) keeps its own floor/ceiling,
+  // as drive() does, so a "tighten" bias never widens it.
+  return fo ? clamp(fov + fo, Math.min(fov, FOV_MIN), Math.max(fov, FOV_MAX)) : fov;
 }
 
 return { CAM_TUNE_DEFS, COMFORT_DEFS, PRESETS, FOV_MIN, FOV_MAX, GLOBAL_MODE, SHARE_MAGIC,
          MAX_SHARE_CHARS, MAX_DECODED_BYTES,
-         KEY, KEY_GLOBAL, KEY_COMFORT, KEY_TRACK, KEY_CAR,
-         apply, values, get, editorValue, clearField, getModeOnly, getGlobal, getScoped, stored, storedGlobal, storedScoped, cornerLead, cornerHang,
-         exportEdits, exportGlobal, exportPack,
+         KEY, KEY_GLOBAL, KEY_COMFORT,
+         apply, values, get, editorValue, clearField, getModeOnly, getGlobal, getScoped, stored, storedScoped, cornerLead, cornerHang,
+         exportEdits, exportPack,
          set, setGlobal, setScoped, reset, resetGlobal, resetScoped, resetAll,
          count, countGlobal, countScoped, tunedModes, load, loadGlobal, loadComfort, loadTrack, loadCar, persist,
-         setContext, bindContext, context, comfortGet, comfortGetGlobal, comfortSet, comfortGetScoped, comfortSetScoped, fovBias, speedFov, bob, rollLean,
+         setContext, bindContext, context, comfortGet, comfortSet, comfortGetScoped, comfortSetScoped, fovBias, speedFov, bob, rollLean,
          shakeOffset, buzzAmp, rollTarget,
          copyFrom, applyToAllModes, applyPreset,
          importModes, importGlobal, importComfort, importTracks, importCars, importPack, importText,

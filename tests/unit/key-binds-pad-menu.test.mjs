@@ -654,6 +654,39 @@ test("#7708: the poll whose pad Start opens pause does not drive (RT held, butto
   assert.equal(Input.debugState().pad.steer, 0);
 });
 
+test("remapped Pause cannot cancel or activate the menu it just opened", () => {
+  for (const mapping of ["standard", ""]) for (const button of [0, 1, 12, 13]) {
+    let pauses = 0;
+    const r = boot({ onPause() { if (!r.navOpen.on) { pauses++; r.anyOpen.on = true; } } });
+    const events = [];
+    const layer = { tagName: "DIALOG", contains: () => true, dispatchEvent: e => events.push(e.type) };
+    r.sb.UiLayers.top = () => r.sb.UiLayers.navOpen() ? layer : null;
+    r.sb.MenuNav = { FOCUSABLE: "button", activeLayer: r.sb.UiLayers.top };
+    r.sb.document.activeElement = { tagName: "BUTTON", matches: () => true, click: () => events.push("click") };
+    const pad = fakePad(r.sb, r.fire);
+    pad.pad.mapping = mapping;
+    r.Input.poll();
+    assert.equal(r.Input.setPadBinding("pause", 0, button).ok, true);
+    pad.press(button); r.Input.poll(); r.Input.poll();
+    r.sb.performance.now = () => 640;
+    r.Input.poll();
+    assert.deepEqual(r.dispatched, [], "holding Pause cannot repeat as a direction");
+    const other = mapping ? 12 : 4;
+    if (button !== other) {
+      pad.press(other); r.Input.poll();
+      assert.deepEqual(r.dispatched.splice(0).map(e => e.key), ["ArrowUp"], "other directions remain live");
+      pad.release(other);
+    }
+    assert.equal(pauses, 1);
+    assert.deepEqual(events, [], "opening press stays with Pause, even while held");
+    pad.release(button); r.Input.poll();
+    r.anyOpen.on = false; r.navOpen.on = true;
+    pad.press(button); r.Input.poll();
+    if (button < 2) assert.deepEqual(events, [button ? "cancel" : "click"], "a no-op Pause on the title screen leaves navigation intact");
+    else if (mapping) assert.deepEqual(r.dispatched.map(e => e.key), [button === 12 ? "ArrowUp" : "ArrowDown"]);
+  }
+});
+
 // #8343 row 5: btnVal returned GamepadButton.value unchecked; NaN <= PAD_MENU_RELEASE is false,
 // so a button consumed by the menu stayed consumed until the pad disconnected.
 test("#8343 a consumed RT whose value reads NaN is released, so the next press drives", () => {

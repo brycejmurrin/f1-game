@@ -126,6 +126,7 @@ const WallClamp = (function () {
         const wtx = smp.t[0] + smp.r[0] * wSlope, wtz = smp.t[2] + smp.r[2] * wSlope;
         const tHead = Math.atan2(wtx, wtz);
         let rel = c.head - tHead;
+        if (!Number.isFinite(rel)) rel = 0;   // ±Infinity never leaves the wrap loops below (#12417 M2): read as a graze
         while (rel > Math.PI) rel -= 2 * Math.PI;
         while (rel < -Math.PI) rel += 2 * Math.PI;
         // Sign per the file's own psi convention ("+ = nose turned right (+x)",

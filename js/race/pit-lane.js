@@ -647,13 +647,13 @@ var PitLane = (function () {
      *  is, and — since the complex (TrackPit) gave the lane a real ENTRY ROAD
      *  that peels off the racing surface — the COMMITMENT too: a driver takes
      *  the entry road they can see, and being on it is the commitment
-     *  (`committing`, COMMIT_IN). The commitment stayed on the painted line
-     *  inside the road for a while after the ribbon existed, and that line,
-     *  3.2 m in from the edge, is racing surface: holding it for half a second
-     *  armed the limiter on the pit straight — from the grid, on every circuit. */
+     *  (`committing`, COMMIT_IN), not the painted line 3.2 m in from the edge:
+     *  that is racing surface, and holding it armed the limiter from the grid. */
+    // ONE scratch (#12403): TrackPit.at fills every field or returns null; no caller holds rib past a 2nd read.
+    const _rib = {};
     function ribbonAt(s) {
       if (typeof Tracks === "undefined" || !Tracks.pitLaneAt || !G.track || s == null) return null;
-      return Tracks.pitLaneAt(G.track, s);
+      return Tracks.pitLaneAt(G.track, s, _rib);
     }
     /** The BOX's lateral centre: where a car serving a stop sits, and the
      *  number a driver, a test or an agent aims at. On the complex that is the

@@ -273,6 +273,48 @@ test("events are typed, and only their own handler sees them", () => {
   assert.equal(p.b.stats().wireDrops.undeclared, 1, "the undeclared type is counted, not delivered");
 });
 
+test("a host session rate-gates each row BEFORE its decode, and counts the rest as drops.rate (#12492 N2)", () => {
+  const [ta, tb] = NetTransport.loopback({ latencyMs: 0, rnd: seededRnd(5) });
+  const host = NetSession.create({ transport: tb, role: "host" });
+  let handled = 0;
+  host.onEvent("strategy", () => handled++);
+  const frame = JSON.stringify({ t: "strategy", d: { blob: "x".repeat(4096) } });
+  for (let i = 0; i < 1000; i++) ta.send("event", frame);
+  host.pump(10);   // one tick: all 1000 arrive inside one EVENT_WINDOW_MS
+  const limit = NetWire.RATES.strategy.host;
+  assert.equal(handled, limit, `only the RATES limit (${limit}) reaches the decoder and handlers`);
+  assert.equal(host.stats().wireDrops.rate, 1000 - limit, "every refused frame is counted");
+  // A guest link (the host relaying the room) is not capped here: the lobby coalesces per sender.
+  const [tc, td] = NetTransport.loopback({ latencyMs: 0, rnd: seededRnd(6) });
+  const guest = NetSession.create({ transport: td, role: "guest" });
+  let relayed = 0;
+  guest.onEvent("hello", () => relayed++);
+  for (let i = 0; i < 20; i++) tc.send("event", JSON.stringify({ t: "hello", d: { from: i % 4 } }));
+  guest.pump(10);
+  assert.equal(relayed, 20);
+  assert.equal(guest.stats().wireDrops.rate, undefined);
+});
+
+test("host ingress buckets match the handler gates: QUALI+QLIVE share one, each roster type its own (#12492 N2)", () => {
+  const [ta, tb] = NetTransport.loopback({ latencyMs: 0, rnd: seededRnd(7) });
+  const host = NetSession.create({ transport: tb, role: "host" });
+  const got = { hello: 0, ready: 0, quali: 0, qlive: 0 };
+  for (const t of Object.keys(got)) host.onEvent(t, () => got[t]++);
+  const roster = NetWire.RATES.roster.host, quali = NetWire.RATES.quali.host;
+  for (let i = 0; i < roster; i++) {
+    ta.send("event", JSON.stringify({ t: "hello", d: { team: "x" } }));
+    ta.send("event", JSON.stringify({ t: "ready", d: { ready: true } }));
+  }
+  for (let i = 0; i < quali; i++) ta.send("event", JSON.stringify({ t: "quali", d: { driverId: "d1", t: 80 + i } }));
+  ta.send("event", JSON.stringify({ t: "qlive", d: { driverId: "d1", t: 20, frac: 0.2 } }));
+  host.pump(10);
+  assert.equal(got.hello, roster, "HELLO has its own roster bucket");
+  assert.equal(got.ready, roster, "READY has its own roster bucket");
+  assert.equal(got.quali + got.qlive, quali, "QUALI and QLIVE share one bucket");
+  assert.equal(got.qlive, 0);
+  assert.equal(host.stats().wireDrops.rate, 1);
+});
+
 test("events survive a lossy link because they ride the reliable channel", () => {
   // Lap times and race settings cannot be dropped. 60% loss on the state
   // channel must not touch them.

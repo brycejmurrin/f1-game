@@ -18,6 +18,9 @@
 //
 // Re-pinned 2026-12-11 #11030: landmark-kit basis offsets and sailCanopy member alignment (verts/models on singapore day/night).
 //
+// Re-pinned 2026-12-15 #12421: city.js C1 (a tower's medium-glass window restores the tower's METAL, not 0) moves monza
+// verts and singapore day; the spire's round footprint (#12426) moves singapore day and night placement.
+//
 // Run: node --test tests/unit/scenery-baked-models-pin.test.mjs   (~9 s: six builds)
 
 import { test } from "node:test";
@@ -31,13 +34,13 @@ const require = createRequire(import.meta.url);
 const { buildContext } = require(path.join(ROOT, "tools", "lib", "track-build-vm.cjs"));
 
 const PINS = {
-  "monza|inst": { verts: "3ecc354df9e2c403", inst: "b8d3d4fe9035f9e0", models: "79ebff65b5af97f6", lamps: "d8da1f66a7daf57b" },
-  "monza|copy": { verts: "5afb826b5ade8716", inst: "d1a8464274c6afe4", models: "1fe5e77bbd1481a5", lamps: "d8da1f66a7daf57b" },
+  "monza|inst": { verts: "8e74840be1c4a6a8", inst: "b8d3d4fe9035f9e0", models: "79ebff65b5af97f6", lamps: "d8da1f66a7daf57b" },
+  "monza|copy": { verts: "be360597e1396ee9", inst: "d1a8464274c6afe4", models: "1fe5e77bbd1481a5", lamps: "d8da1f66a7daf57b" },
   "cota|inst": { verts: "8695a84321dc79c0", inst: "1fc467cddca1f93d", models: "72dca6e4591d20c5", lamps: "19531eed7326e25e" },
   "cota|copy": { verts: "a6c8fe3bb3b48631", inst: "1fc467cddca1f93d", models: "72dca6e4591d20c5", lamps: "19531eed7326e25e" },
   // #9722: relocating the tents and wave roof changes the soup and model transforms.
-  "singapore|inst|night": { verts: "f5347da845716dfd", inst: "ae98e8748cd530eb", models: "cfad91dea3ce9263", lamps: "3abdd2648860e169" },
-  "singapore|inst|day": { verts: "96997cf71621f7f7", inst: "8344236be2d03869", models: "d0e7aba7471ee54e", lamps: "3abdd2648860e169" },
+  "singapore|inst|night": { verts: "b3829fe2d9012689", inst: "eae3d6e2789fe977", models: "0412988a811888e0", lamps: "3abdd2648860e169" },
+  "singapore|inst|day": { verts: "86ffdf263425e254", inst: "8344236be2d03869", models: "39f3eccfb974a600", lamps: "3abdd2648860e169" },
 };
 
 const ctx = buildContext();

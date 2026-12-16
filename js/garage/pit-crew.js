@@ -15,22 +15,31 @@ const PitCrewAnim = (function () {
   const NEAR_M = 60;   // past this the static crew mesh (car-draw's 90 m) stands in
   // The stop's steps, on stopAnim's own u boundaries (js/race/pit-lane.js).
   const STEPS = [[0.15, "jack"], [0.27, "off"], [0.68, "swap"], [0.80, "on"], [0.88, "check"], [1.0001, "drop"]];
-  /** Which step of the stop u (stopAnim(c).u) is in, and the clip time it plays. */
-  function phase(anim) {
+  /** Which step of the stop u (stopAnim(c).u) is in, and the clip time it plays, written into `out`. */
+  function phaseInto(anim, out) {
     const u = anim && Number.isFinite(anim.u) ? anim.u : -1;
-    if (u < 0) return { step: "none", t: -1 };
+    if (u < 0) { out.step = "none"; out.t = -1; return out; }
     const len = typeof GarageCrewChoreo !== "undefined" && GarageCrewChoreo.CLIPS.pit ? GarageCrewChoreo.CLIPS.pit.len : 2.2;
     let step = "drop";
     for (const [end, name] of STEPS) if (u < end) { step = name; break; }
-    return { step, t: Math.min(1, u) * len };
+    out.step = step; out.t = Math.min(1, u) * len;
+    return out;
   }
-  let gfx = null, on = true, frames = 0, ms = 0;
-  const now = () => { try { return performance.now(); } catch (_) { return 0; } };
+  /** Which step of the stop u is in, and the clip time it plays (a fresh object; draw uses a scratch, #12461 H8). */
+  const phase = (anim) => phaseInto(anim, { step: "none", t: -1 });
+  const scratchPhase = { step: "none", t: -1 };
+  let gfx = null, on = true;
   const rigs = new Map();   // team colour → { body, props, hi }
+  const DEF_C1 = [0.30, 0.32, 0.36], DEF_C2 = [0.85, 0.86, 0.88], NO_TEAM = {};
+  // The colour key memoised per team object, so a boxed draw frame builds no string (#12461 H8). It is re-made
+  // when the team's colour arrays are swapped; an in-place edit of an array keeps the old key.
+  const keys = new WeakMap();   // team → { c1, c2, key }
   const freeRig = (o, g) => { GarageCrewMotion.free(o.body, g); GarageCrewChoreo.freeProps(o.props, g); };
   function rigFor(c) {
-    const team = c.team || {}, c1 = team.color || [0.30, 0.32, 0.36], c2 = team.color2 || [0.85, 0.86, 0.88];
-    const key = c1.join(",") + "|" + c2.join(","), hi = !!GaragePrims.crewHi;   // EXTREME: GarageHiPrims' landing sets the bit (ready() implies GaragePrims)
+    const team = c.team || NO_TEAM, c1 = team.color || DEF_C1, c2 = team.color2 || DEF_C2;
+    let k = keys.get(team);
+    if (!k || k.c1 !== c1 || k.c2 !== c2) keys.set(team, k = { c1, c2, key: c1.join(",") + "|" + c2.join(",") });
+    const key = k.key, hi = !!GaragePrims.crewHi;   // EXTREME: GarageHiPrims' landing sets the bit (ready() implies GaragePrims)
     let r = rigs.get(key);
     if (r && r.hi === hi) return r;
     // Hi-prims landed (or left) for this colour: the old-detail rig is freed, not orphaned (#7720).
@@ -77,17 +86,14 @@ const PitCrewAnim = (function () {
       const dx = base[12] - eye[0], dy = base[13] - eye[1], dz = base[14] - eye[2];
       if (dx * dx + dy * dy + dz * dz > NEAR_M * NEAR_M) return false;
     }
-    const anim = G.pits.stopAnim(c), p = phase(anim);
+    const anim = G.pits.stopAnim(c), p = phaseInto(anim, scratchPhase);
     if (p.t < 0) return false;
     if (G.gfx !== gfx) { gfx = G.gfx; rigs.clear(); }   // the old backend is gone: its meshes went with it
-    const t0 = now(), r = rigFor(c);
+    const r = rigFor(c);
     GarageCrewChoreo.draw(r.body, r.props, gfx, "pit", p.t, 1, p.t, false, opts, base, anim.lift || 0);
-    frames++; ms += now() - t0;
     return true;
   }
   /** The A/B switch (perf census, the PR's table): off hands every stop to the static mesh. */
   function setEnabled(v) { if (v != null) on = !!v; return on; }
-  /** Frames drawn and their CPU submit ms since the last read (clears). */
-  function stats() { const out = { frames, ms }; frames = 0; ms = 0; return out; }
-  return Object.freeze({ draw, warm, free, phase, setEnabled, stats, NEAR_M, STEPS });
+  return Object.freeze({ draw, warm, free, phase, setEnabled, STEPS });
 })();

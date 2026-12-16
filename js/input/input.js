@@ -701,7 +701,11 @@ const Input = (function () {
   let /** @type {ReturnType<typeof ControllerProfiles.create> | null} */ deviceProfiles = null;
   let legacyWheel = false;
   function profileChanged() { if (deviceProfiles) deviceProfiles.save(); }
-  const bindings = InputBindings.create({
+  const {
+    keyAction, keyBindings, setKeyBinding, clearKeyBinding, setKeyMap, getKeyMap, resetKeys, keysAreDefault, keyLabel, loadLayoutMap,
+    padBindings, setPadBinding, clearPadBinding, setPadMap, getPadMap, resetPad, padsAreDefault, padLabel, padReserved,
+    setPadLabelMode, padLabelMode: padLabelModeOf, padButtons, padBrand,
+  } = InputBindings.create({
     onKeysChanged() { heldKeys.clear(); keyThrottleToggle = keyLookBackToggle = false; syncHeldKeys(); },
     onPadBindingChanged() {
       padThrottle = padBrake = padLookBack = padThrottleToggle = padLookBackToggle = false;
@@ -710,11 +714,6 @@ const Input = (function () {
     },
     activePad,
   });
-  const {
-    keyBindings, setKeyBinding, clearKeyBinding, setKeyMap, getKeyMap, resetKeys, keysAreDefault, keyLabel, loadLayoutMap,
-    padBindings, setPadBinding, clearPadBinding, setPadMap, getPadMap, resetPad, padsAreDefault, padLabel, padReserved,
-    setPadLabelMode, padLabelMode: padLabelModeOf,
-  } = bindings;
   let padCaptureCb = null;   // set while a CONTROLS slot waits for a button
   // While a callback is armed the next rising edge on ANY button goes to it
   // and nothing else that frame — no menu walk, no pause, no driving — so the
@@ -1257,7 +1256,7 @@ const Input = (function () {
   // a face button reads 0/1) and any rising edge across them.
   function padActVal(pad, id, consumed = null) {
     let v = 0;
-    for (const b of bindings.padButtons(id)) {
+    for (const b of padButtons(id)) {
       if (b != null && !consumed?.has(b)) v = Math.max(v, clamp(btnVal(pad, b), 0, 1));
     }
     return v;
@@ -1283,7 +1282,7 @@ const Input = (function () {
     };
   }
   function padActEdge(pad, id) {
-    for (const b of bindings.padButtons(id)) if (b != null && btnEdge(pad, b)) return true;
+    for (const b of padButtons(id)) if (b != null && btnEdge(pad, b)) return true;
     return false;
   }
 
@@ -1293,7 +1292,7 @@ const Input = (function () {
     keyLeft = keyRight = keyBrake = false;
     let throttleKeyHeld = false, lookBackHeld = false;
     for (const code of heldKeys) {
-      switch (bindings.keyAction(code)) {
+      switch (keyAction(code)) {
         case "left": keyLeft = true; lastHeldSteer = -1; break;
         case "right": keyRight = true; lastHeldSteer = 1; break;
         case "brake": keyBrake = true; break;
@@ -1388,7 +1387,7 @@ const Input = (function () {
        switch below these would be swallowed by the gate's screen list
        (js/ui/layers.js) in the LIGHTING TUNER and free camera — the one place
        their documented all-the-way-out behaviour matters most. */
-    const act = bindings.keyAction(e.code);
+    const act = keyAction(e.code);
     // A focused <select> takes letters for type-ahead (P → PLAYSTATION/PRO/PULL),
     // so a printable PAUSE key is text entry there; Escape still goes through.
     const printable = (e.key && e.key.length === 1) || /^(Key|Digit)/.test(e.code || "");
@@ -1803,7 +1802,7 @@ const Input = (function () {
   const PAD_WAKE = 0.3;
   const padUse = new Map();    // padKey -> { axes, btn, prev, usedAt }; prev = btn one poll earlier
   const PAD_MENU_RELEASE = 0.12; // independent of the driving pedal calibration
-  const padMenuButtons = new Map(); // consumed presses survive missing Gamepad snapshots
+  const menuHeld = new Map(); // consumed presses survive missing Gamepad snapshots
   const padUseLive = new Set(); // reused each poll; a fresh Set here was one alloc per frame
   // The W3C standard layout (d-pad on 12-15, right stick on 2/3). Gamepad.mapping is
   // always a string in a browser; a missing one is a bare harness pad, read as standard.
@@ -1843,10 +1842,10 @@ const Input = (function () {
         rec.btn[b] = down;
       }
       rec.prev.length = rec.btn.length = nb;
-      const consumed = padMenuButtons.get(k);
+      const consumed = menuHeld.get(k);
       if (consumed) {
         for (const b of consumed) if (btnVal(p, b) <= PAD_MENU_RELEASE) consumed.delete(b);
-        if (!consumed.size) padMenuButtons.delete(k);
+        if (!consumed.size) menuHeld.delete(k);
       }
       // The rest reference moves only on use (or first sight), so a slow drift
       // cannot creep past PAD_WAKE a frame at a time without ever counting.
@@ -2025,7 +2024,7 @@ const Input = (function () {
     padPrevButtons = padSnapshotLost ? history.btn : history.prev;
     padSnapshotLost = false;
     padPrevKey = key;
-    const consumed = padMenuButtons.get(key);
+    const consumed = menuHeld.get(key);
     const profiles = ensureDeviceProfiles();
     if (profiles) profiles.activate(pad);
     selectPedalState(key);
@@ -2098,13 +2097,14 @@ const Input = (function () {
     // driving toggle — even if their callback closes that owner this poll.
     const padOwnsDrive = !cameraPad && !padCameraHeld && !axisCaptureHeld() && !padCaptureCb && !menuOpen;
     // pedals: analog triggers, a wheel's pedal AXES, or the A/B face buttons.
-    const throttleInput = pedalLevel(Math.max(padActVal(pad, "throttle", consumed), padPedalAxis(axes, "throttle")), padPedalDeadzone.throttle);
+    const gas = padActVal(pad, "throttle", consumed), pedal = padPedalAxis(axes, "throttle");
+    const throttleInput = pedalLevel(Math.max(gas, pedal), padPedalDeadzone.throttle);
     // A throttle AXIS toggles past half travel; a push that is button and axis flips once (#11002).
     const axisWasHigh = padThrottleAxisHigh;
-    padThrottleAxisHigh = pedalLevel(padPedalAxis(axes, "throttle"), padPedalDeadzone.throttle) > 0.5;
+    padThrottleAxisHigh = pedalLevel(pedal, padPedalDeadzone.throttle) > 0.5;
     if (throttleIsToggle()) {
       if (padOwnsDrive && !axisWasHigh && (padActEdge(pad, "throttle") ||
-          (padThrottleAxisHigh && !(padActVal(pad, "throttle", consumed) > 0)))) padThrottleToggle = !padThrottleToggle;
+          (padThrottleAxisHigh && !gas))) padThrottleToggle = !padThrottleToggle;
       padThrottle = padThrottleToggle;
       padThrottleVal = padThrottleToggle ? 1 : 0;
     } else {
@@ -2160,6 +2160,8 @@ const Input = (function () {
         // pad kept driving the car through pause (the keyboard is gated by
         // menuOverlayOpen()). A throttle toggle and the d-pad seq stay.
         releasePadDrive("pause");
+        // Pause may share OK or Back. Its opening edge belongs to the race.
+        if (paused && !navMenu) for (const b of padButtons("pause")) if (b != null && btnEdge(pad, b)) consumeButton(b);
         if (cameraPad || menuOpen) padMenu.poll(pad, !!(cameraPad || padCameraHeld));   // a boolean: no literal per poll (#11286)
         else padMenu.reset();
       } else {
@@ -2183,12 +2185,14 @@ const Input = (function () {
     return paused;
   }
 
-  const padMenu = InputPadMenu.create({ btnDown, btnEdge, nowMs, getPadAxisMap: () => padAxisMap, padRest: () => padRestOffset,
-    padButtons: (id) => bindings.padButtons(id), padBrand: (p) => bindings.padBrand(p),
-    consumeButton: (button) => {
-      if (!padMenuButtons.has(padPrevKey)) padMenuButtons.set(padPrevKey, new Set());
-      padMenuButtons.get(padPrevKey).add(button);
-    } });
+  function consumeButton(b) {
+    if (!menuHeld.has(padPrevKey)) menuHeld.set(padPrevKey, new Set());
+    menuHeld.get(padPrevKey).add(b);
+  }
+  function menuDown(p, b) { return btnDown(p, b) && !menuHeld.get(padPrevKey)?.has(b); }
+  const padMenu = InputPadMenu.create({ btnDown: menuDown, btnEdge: (p, b) => !padPrevButtons[b] && menuDown(p, b),
+    nowMs, getPadAxisMap: () => padAxisMap, padRest: () => padRestOffset,
+    padButtons, padBrand, consumeButton });
 
   // A connected pad only "wins" steering when its stick is actually deflected,
   // so an idle controller never overrides tilt / touch / on-screen buttons.
@@ -2393,7 +2397,7 @@ const Input = (function () {
       if (lostDrivingPad) drivingPadKey = null;
       // ...and, as that handler does, the consumed menu presses go (#11286 H8): a one-frame hole
       // keeps them (no witnessed release), but past the grace no pad is left to release them.
-      padMenuButtons.clear();
+      menuHeld.clear();
       setPhysicalPadAvailable(false);
       padMenu.reset();   // the grace is over: the controller's focus ring goes with it
       if (lostDrivingPad) reportControllerLoss("physical");
@@ -2663,7 +2667,6 @@ const Input = (function () {
      press never closes two layers. On the bare title nothing takes it and the platform's back leaves the app. */
   function wireRemoteBack() {
     let tookAt = -1e9, tookDown = false;
-    const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
     const modal = () => (typeof TopModal !== "undefined" ? TopModal : null);
     window.addEventListener("keydown", (e) => {
       if (!TV.isBackKey(e)) return;
@@ -2673,13 +2676,13 @@ const Input = (function () {
         inRace: () => !!window.UiLayers?.inRace(),
         pause: () => { const p = document.getElementById("pausebtn"); if (!p) return false; p.click(); return true; },
       });
-      if (tookDown) { tookAt = now(); e.preventDefault(); e.stopPropagation(); }
+      if (tookDown) { tookAt = nowMs(); e.preventDefault(); e.stopPropagation(); }
       // The title's Back must LEAVE: stop deep-link.js's keydown re-arm (registered after Input.init, game.js order),
       // else each press would pop a freshly pushed sentinel and never exit the app.
       else e.stopImmediatePropagation();
     }, true);
     window.addEventListener("keyup", (e) => { if (TV.isBackKey(e) && tookDown) { tookDown = false; e.preventDefault(); e.stopPropagation(); } }, true);
-    window.addEventListener("popstate", (e) => { if (now() - tookAt < 800) { tookAt = -1e9; e.stopImmediatePropagation(); } }, true);
+    window.addEventListener("popstate", (e) => { if (nowMs() - tookAt < 800) { tookAt = -1e9; e.stopImmediatePropagation(); } }, true);
   }
   function touchControlsNeeded() {
     if (_coarseMql === null && typeof window !== "undefined" && window.matchMedia) {
@@ -2953,7 +2956,7 @@ const Input = (function () {
         // A spare leaving preserves both held buttons and the active menu repeat.
         if (padPrevKey !== null) padSnapshotLost = true;
       }
-      if (lostKey) padMenuButtons.delete(lostKey);
+      if (lostKey) menuHeld.delete(lostKey);
       setPhysicalPadAvailable(still);
       Log.info?.("input", `gamepad disconnected ${padLogId(e)}`);
       /* A PAD LEAVING MID-RACE IS AN EVENT, not just a state change. Zeroing

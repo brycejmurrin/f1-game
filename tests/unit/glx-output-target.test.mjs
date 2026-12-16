@@ -368,6 +368,32 @@ test("two identical drawDrivingLine calls set the line uniforms once; an in-plac
   assert.equal(h.count("uniform3fv"), 0, "the fallback compares by value too");
 });
 
+test("mobile GLX amortizes particle buffer growth and uploads only the live prefix after re-init", () => {
+  const h = bootGlx({ userAgent: "iPhone" });
+  assert.equal(h.GLX.mobileTier, true);
+  const data = new Float32Array(140 * 60);
+  h.GLX.begin(h.frame());
+  h.reset();
+  let bytes = 0;
+  h.answers.bufferData = (_, size) => { bytes = size; };
+  for (let n = 60; n <= data.length; n += 60) {
+    h.GLX.drawParticles(data, n, false, true);
+    assert.ok(bytes >= n * 4 && bytes <= data.byteLength);
+    const [, args] = h.calls.findLast(([name]) => name === "bufferSubData");
+    assert.equal(args[2], data);
+    assert.equal(args[4], n);
+  }
+  assert.ok(h.count("bufferData") <= 25, "avoid reallocating at every rain streak");
+  assert.equal(h.count("drawArrays"), 140);
+  assert.equal(h.count("bufferSubData"), 140);
+  assert.equal(h.GLX.init(h.canvas), true);
+  h.GLX.begin(h.frame());
+  h.reset();
+  h.GLX.drawParticles(data, data.length, false, false);
+  assert.equal(h.count("bufferData"), 1);
+  assert.equal(h.count("bufferSubData"), 1);
+});
+
 test("repeated particle uploads reuse the resident record and still upload changed data", () => {
   const h = bootGlx();
   h.GLX.begin(h.frame());

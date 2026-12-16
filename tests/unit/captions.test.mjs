@@ -1,4 +1,4 @@
-/* captions.test.mjs — spotter/announcer caption ring + speaker table (#1597).
+/* captions.test.mjs — spotter/announcer caption emission + speaker table (#1597).
  * Run: node --test tests/unit/captions.test.mjs */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -60,7 +60,9 @@ function loadCaptions(store, extra = {}) {
   vm.createContext(ctx);
   seedDom(ctx);   // mode / size / position tokens go through Dom.oneOf at eval
   vm.runInContext(SRC.replace(/^const\b/gm, "var"), ctx);
-  return Object.assign({ __strip: strip }, ctx.Captions);   // Captions is frozen
+  const emitted = [];
+  ctx.Captions._test.onEmit((rec) => emitted.push(rec));   // the test-only emission seam (#12511)
+  return Object.assign({ __strip: strip, emitted }, ctx.Captions);   // Captions is frozen
 }
 
 test("source never names Tracks, curvature, or player.", () => {
@@ -78,13 +80,20 @@ test("radioWho maps control/coach/comm and driver radio", () => {
   assert.equal(who, "HAMILTON · RADIO");
 });
 
-test("ring keeps the last N records", () => {
-  const C = loadCaptions(memStore());
-  for (let i = 0; i < C.RING_MAX + 4; i++) C.push({ who: "SPOTTER", text: "line " + i, kind: "spotter" });
-  const r = C.ring();
-  assert.equal(r.length, C.RING_MAX);
-  assert.equal(r[0].text, "line 4");
-  assert.equal(r[r.length - 1].text, "line " + (C.RING_MAX + 3));
+test("each source emits one caption record with its speaker and kind", () => {
+  const C = loadCaptions(memStore({ captions: "on" }));
+  C.onSpotter("Car left", "car left");
+  C.onAnnouncerLine("  Welcome to Monza.  ");
+  C.onRadio({ who: "COACH", text: "Box this lap", kind: "coach" });
+  C.onRadio({ who: "COACH", text: "quiet", quiet: true });
+  C.onAnnouncerLine("   ");
+  assert.deepEqual(C.emitted.map((r) => [r.who, r.text, r.kind]), [
+    ["SPOTTER", "Car left", "spotter"],
+    ["ANNOUNCER", "Welcome to Monza.", "announcer"],
+    ["COACH", "Box this lap", "coach"],
+  ]);
+  assert.equal(C.__strip.parts[".cap-text"].textContent, "Car left", "the spotter line reaches the strip");
+  assert.equal("ring" in C || "RING_MAX" in C || "push" in C, false, "no caption history is kept in production");
 });
 
 test("settings keys round-trip through the store API", () => {
@@ -209,26 +218,26 @@ test("SPOKEN ONLY captions only the lines actually heard; ON captions every line
   const on = loadCaptions(memStore({ captions: "on" }));
   on.onSpotter("Car left", "car left");
   on.onAnnouncerLine("Welcome to Monza.");
-  assert.equal(on.ring().length, 2, "ON captions a line whether or not it was voiced");
+  assert.equal(on.emitted.length, 2, "ON captions a line whether or not it was voiced");
 
   const store = memStore({ captions: "spoken", sound: true });   // SOUND ships off (game.js): this player turned it on
   const C = loadCaptions(store);
   C.onSpotter("Car left", "car left");
   C.onAnnouncerLine("Welcome to Monza.");
-  assert.equal(C.ring().length, 0, "a source that reports no voice line is not captioned");
+  assert.equal(C.emitted.length, 0, "a source that reports no voice line is not captioned");
   assert.equal(C.__strip.hidden, true);
   C.onSpotter("Car left", "car left", true);
   C.onAnnouncerLine("Welcome to Monza.", true);
-  assert.equal(C.ring().length, 2, "a heard line is captioned");
+  assert.equal(C.emitted.length, 2, "a heard line is captioned");
   assert.equal(C.__strip.hidden, false);
 
   store.set("volRadio", 0);
   C.onSpotter("Clear", "clear", true);
-  assert.equal(C.ring().length, 2, "a line that plays with VOICE VOLUME at 0 is not heard");
+  assert.equal(C.emitted.length, 2, "a line that plays with VOICE VOLUME at 0 is not heard");
   store.set("volRadio", 0.8); store.set("sound", false);
   C.onAnnouncerLine("Lights out.", true);
-  assert.equal(C.ring().length, 2, "…nor one with master SOUND off");
+  assert.equal(C.emitted.length, 2, "…nor one with master SOUND off");
   store.set("sound", true);
   C.onAnnouncerLine("Lights out.", true);
-  assert.equal(C.ring().length, 3);
+  assert.equal(C.emitted.length, 3);
 });

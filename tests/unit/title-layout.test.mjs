@@ -77,7 +77,7 @@ function boot(stored = {}, { shape = "wide", editor = false, fx = null, raf = fa
   loadUiScale(ctx);   // HudEnv (#7924): title-layout reads UiScale
   for (const f of ["js/ui/dom.js", "js/ui/setting-row.js", "js/ui/title-layout.js", "js/ui/screen-looks.js"]) {
     let src = read(f).replace(/^const\b/gm, "var");
-    if (exposeEditor && f === "js/ui/title-layout.js") src = src.replace("return Object.freeze({ KEY,", "window.__tlEd = ed; window.__tlNudge = nudge; return Object.freeze({ KEY,");
+    if (exposeEditor && f === "js/ui/title-layout.js") src = src.replace("return Object.freeze({", "window.__tlEd = ed; window.__tlNudge = nudge; return Object.freeze({");
     vm.runInContext(src, ctx, { filename: absSrc(f) });
   }
   const M = vm.runInContext("TitleLayout", ctx);

@@ -11,7 +11,6 @@ const StormFlash = (function () {
       _ltFlash: 0,
       _ltNextT: 0,
       _thunderT: -1,
-      _thunderDelay: 0,
     };
 
     s.step = function step(dt, env) {
@@ -24,7 +23,8 @@ const StormFlash = (function () {
         s._ltNextT = ltNow;
         if (strike) {
           if (Storm.flashOk(reduced)) s._ltFlash = 1;
-          s._thunderT = s._thunderDelay = strike.delay;
+          s._thunderT = strike.delay;
+          s._thunderNear = strike.near;
         }
       }
       // Existing thunder travels after the rain stops. OFF or a released race
@@ -33,7 +33,7 @@ const StormFlash = (function () {
       if (!s._ltBase || LT.lightning === 0) s._thunderT = -1;
       if (s._thunderT >= 0) {
         s._thunderT -= dt;
-        if (s._thunderT < 0) audio?.thunder?.(clamp(1 - (s._thunderDelay - 1) / 5, .15, 1));
+        if (s._thunderT < 0) audio?.thunder?.(clamp(s._thunderNear, .15, 1));
       }
       const hadFlash = s._ltFlash > 0;
       if (reduced) s._ltFlash = 0;
