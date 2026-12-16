@@ -1,0 +1,46 @@
+# Retro — one session and one script, not ten subagents
+
+Read this page when your brief opens `TASK retro-<window>` (role `retro`, on the inherited model from
+`tests/data/fleet-roles.json`). The core that every fleet session shares is in [SKILL.md](../SKILL.md). Bryce added
+this role on 2026-12-16 (#12728); the page moved here from skill `dispatcher`.
+
+- **Role:** a retro measures one window, given as `--since <iso>` (UTC on the command line, Pacific in prose), and
+  turns where the fleet lost time or money into proposed rows. A retro is read-only until its filing step. It makes
+  no PR and no commit unless the brief names a docs/notes PR.
+- **Probe:** your first write is the sanctioned one (`WRITES:`). It is the retro issue: create it with
+  `node tools/ci/gh-post.mjs --new-issue --title "retro: <scope> <window>" --body-file <abs>`. Its stub body names
+  the window and says "measuring". A denial goes verbatim to the orchestrator, and you write nothing more.
+- **Output:** ONE retro issue and ONE report comment on it (§Report). The rows are proposals. A planner or the
+  orchestrator turns them into batches ([planner.md](planner.md)). The retro never files a row as its own issue and
+  never edits an existing issue. A docs/notes PR happens only when the brief names one.
+- **Report lines:** the brief's last line (`LEDGER_END`). Send at most 3 lines to the orchestrator: the retro issue,
+  the top row, and any row only Bryce can settle. The detail goes in the comment.
+- **STOP AT:** post the report with what is measured so far, and mark the rows you did not measure. Then send the
+  `LEDGER_END` lines and stop.
+
+The numbers come from `tools/ci/retro-stats.mjs`. Never re-derive them by hand (#8584 R2).
+
+## Measure
+
+```sh
+node tools/ci/retro-stats.mjs conflicts --since <iso>             # each sync merge of a landed PR, replayed with merge-tree
+node tools/ci/retro-stats.mjs boarding --since <iso> --save scratch/boarding.json   # land label → first train carrying it
+node tools/ci/retro-stats.mjs queue --run <id>,<id>               # Actions job queue waits (or saved jobs pages)
+node tools/ci/retro-stats.mjs transcripts <page.txt>... --created <iso> --updated <iso> --cost <usd>   # one session's pages
+```
+
+- `conflicts`: a **clean** replay is a sync whose merge was not needed (the sync may still have refreshed a stale
+  run). A conflicted replay names its files. `--json` gives the rows.
+- `boarding`: about 1 GET per car. Rerun it offline with `--from scratch/boarding.json`.
+- `queue`: pick the runs from `node tools/ci/ci-watch.mjs` or from the PRs in the window. It costs one GET per run.
+- `transcripts`: pages come only through `list_events` (the MCP tool), so save them first. Delegate the page reads
+  to agent `session-reader` with `ask: audit`. Pass it each session's `get_session` `created_at`, `updated_at` and
+  cost. A `MISATTRIBUTED` session (exit 3) is reported as unread, never as data.
+
+## Report
+
+Post one comment on the retro issue: `node tools/ci/gh-post.mjs --issue <n> --body-file <abs>`. It holds the
+window, then each `= …` line verbatim, then the proposed rows (cause, evidence line, fix, done-when). A row with no
+number behind it is a note, not a member. Rows become batches the way hunt rows do (skill `steward`
+[labels.md](../../steward/references/labels.md) §Hunt and survey output, step 2). The orchestrator decides what
+gets filed (skill `dispatcher` [orchestrator-brief.md](../../dispatcher/references/orchestrator-brief.md) §Decisions).
