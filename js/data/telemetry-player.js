@@ -4,7 +4,7 @@ const DataTelemetryPlayer = (function () {
 
   function create({ el, cssColor }, renderer) {
     const { clamp, laneRole, summaryTime, signed, summaryValue, dcode, drsOpen, sampleAt,
-            PADL, PADR, distAtT, timeAtDist, speedUnit, speedValue, speedText } = DataTelemetryModel;
+            chartLeft, PADR, distAtT, timeAtDist, speedUnit, speedValue, speedText } = DataTelemetryModel;
 
     // Unchanged feed samples must not replace text nodes every frame: those
     // mutations also make AriaState rescan the containing Data Hub controls.
@@ -38,6 +38,11 @@ const DataTelemetryPlayer = (function () {
       if (!view.trackOnly) paintFrame(view);
     }
 
+    // Match the chart rows: the nearest endpoint is not a reading outside a lane's feed.
+    function rowSample(car, t) {
+      return car?.length && t >= car[0].t && t <= car[car.length - 1].t ? sampleAt(car, t) : null;
+    }
+
     function updateTextSummary(view) {
       if (!view || !view.a11ySummary) return;
       const code = t => dcode(t.d) + (view._dup ? DataTabUtils.sessionSuffix(view._dup, t.d.num, t.sessionLabel) : "");
@@ -50,7 +55,7 @@ const DataTelemetryPlayer = (function () {
         // The full text is useful to assistive technology and also gives the
         // parent CSS a stable, concise diagnostic line without putting dynamic
         // values into the canvas bitmap.
-        const c = sampleAt(lane.car, view.cursorT === null ? 0 : view.cursorT);
+        const c = (view.multi ? rowSample : sampleAt)(lane.car, view.cursorT ?? 0);
         if (!c) {
           bits.push(code(lane) + ": no current sample.");
           return;
@@ -295,7 +300,7 @@ const DataTelemetryPlayer = (function () {
         const dRef = distAtT(view.primary.cum, refT);
         view.laps.forEach(function (lane, i) {
           const cell = g.board[i]; if (!cell) return;
-          const cc = sampleAt(lane.car, t);
+          const cc = rowSample(lane.car, t);
           setText(cell.spd, cc ? speedValue(cc.speed) : "—");
           setText(cell.gear, cc?.gear == null ? "—" : cc.gear ? "G" + cc.gear : "N");
           if (cell.drs) setText(cell.drs, cc?.drs != null && drsOpen(cc.drs) ? "DRS" : "");
@@ -396,9 +401,10 @@ const DataTelemetryPlayer = (function () {
         const r = srect || (window.CssZoom && CssZoom.viewportRect(canvas)) || canvas.getBoundingClientRect();
         // map into bitmap px, then invert the plot-area (axis gutter) transform
         // view.cw, NOT canvas.width: the buffer is layout x ratio now, while
-        // PADL/PADR and chartX speak layout px. Chart and delta share one width.
+        // chartLeft, PADR and chartX speak layout px. Chart and delta share one width.
         const bx = (ev.clientX - r.left) / (r.width || 1) * view.cw;
-        view.cursorT = clamp((bx - PADL) / ((view.cw - PADL - PADR) || 1), 0, 1) * view.tMax;
+        const left = chartLeft(view);
+        view.cursorT = clamp((bx - left) / ((view.cw - left - PADR) || 1), 0, 1) * view.tMax;
         paintFrame(view);
       }
       // Tall Rows charts allow native vertical scrolling. Wait for a tap or

@@ -20,6 +20,16 @@ const DataTelemetryRender = (function () {
       }
       if (view.map) paintMap(view, T, R);
     }
+    // Like the live board, compare the nearest samples at the same elapsed time.
+    // Keep absolute readings available even after the reference has finished.
+    function speedDifference(view, sample, t) {
+      const ref = view.primary.car;
+      if (sample?.speed == null || !ref.length || t < ref[0].t || t > ref[ref.length - 1].t) return null;
+      const base = sampleAt(ref, t);
+      // Subtract the two displayed readings so the signed value always adds up,
+      // including when converting to mph.
+      return base.speed == null ? null : speedValue(sample.speed) - speedValue(base.speed);
+    }
     function paintChart(view, T, R) {
       const cg = view.chart.getContext("2d");
       const W = view.cw, H = view.ch;
@@ -43,16 +53,27 @@ const DataTelemetryRender = (function () {
           const car = view.laps[i].car;
           const sample = car.length && T >= car[0].t && T <= car[car.length - 1].t ? sampleAt(car, T) : null;
           cg.fillStyle = cssColor(view.laneCols[i]);
-          for (const { ch, y, lane, valueY, font } of view.traceBands || []) {
+          for (const { ch, y, lane, valueY, font, limit } of view.traceBands || []) {
             if (lane != null && lane !== i) continue;
-            const f = sample && chanNorm(ch, sample, view);
+            let f = sample && chanNorm(ch, sample, view);
             if (lane != null) {
               const value = f === null ? "—" : ch.id === "speed" ? speedValue(sample.speed)
                 : ch.id === "drs" ? (f ? "ON" : "OFF") : ch.fmt(ch.get(sample));
               cg.font = font;
-              cg.textAlign = "center"; cg.textBaseline = "middle";
+              cg.textAlign = "right"; cg.textBaseline = "middle";
               cg.fillStyle = "#f1f4fa";
-              cg.fillText(String(value), PADL / 2, valueY, PADL - 2);
+              const end = DataTelemetryModel.chartLeft(view) - 6;
+              cg.fillText(String(value), end, valueY, 46);
+              if (ch.id === "speed") {
+                const diff = speedDifference(view, sample, T);
+                const v = diff;
+                const signed = v === null ? "—" : v < 0 ? "−" + Math.abs(v) : v > 0 ? "+" + v : "0";
+                cg.fillStyle = v > 0 ? "#5be3ca" : v < 0 ? "#ffbc68" : "#c6ccda";
+                cg.fillText(i ? signed : "REF", end, valueY + 15, 46);
+                // Asynchronous feeds can pair different nearest samples between
+                // plotted points. Never let a live marker escape its lane.
+                if (i) f = diff === null ? null : clamp(0.5 + diff / (2 * limit), 0, 1);
+              }
               cg.fillStyle = cssColor(view.laneCols[i]);
             }
             if (f === null) continue;
@@ -85,8 +106,22 @@ const DataTelemetryRender = (function () {
       dgx.clearRect(0, 0, DW, DH);
       dgx.drawImage(view.deltaBase, 0, 0, DW, DH);
       const dx = chartX(view, T, DW);
+      const rows = view.multi && !view.overlay;
+      if (rows) {
+        const ref = view.primary;
+        const t = Math.min(T, ref.lap?.lapDuration || ref.cum.t[ref.cum.t.length - 1]);
+        const distance = distAtT(ref.cum, t);
+        dgx.font = "bold 15px system-ui, sans-serif";
+        dgx.textAlign = "right"; dgx.textBaseline = "middle";
+        for (const { lane, y } of view.gapRows || []) {
+          const gap = timeAtDist(view.laps[lane].cum, distance) - t;
+          if (!Number.isFinite(gap)) continue;
+          dgx.fillStyle = gap < -0.02 ? "#5be3ca" : gap > 0.02 ? "#ffbc68" : "#c6ccda";
+          dgx.fillText(DataTelemetryModel.signed(gap, 2), DataTelemetryModel.chartLeft(view) - 6, y, 46);
+        }
+      }
       dgx.strokeStyle = "rgba(255,255,255,0.55)"; dgx.lineWidth = 1;
-      dgx.beginPath(); dgx.moveTo(dx, 0); dgx.lineTo(dx, DH); dgx.stroke();
+      dgx.beginPath(); dgx.moveTo(dx, rows ? 24 : 0); dgx.lineTo(dx, DH); dgx.stroke();
     }
     const POSE_HOLD = 2;   // s of forward play an onboard frame may reuse the last measured pose across a GPS gap
     function paintMap(view, T, R) {
@@ -270,11 +305,12 @@ const DataTelemetryRender = (function () {
           g.fillText("S" + (s + 1), mid - 6, PADY + 1);
         }
       }
-      function line(car, ch, color, width, project = Y) {
+      function line(car, ch, color, width, project = Y, limit = 0) {
         g.beginPath();
         let started = false, prevY = 0;
         for (let i = 0; i < car.length; i++) {
-          const f = chanNorm(ch, car[i], view);
+          const diff = limit ? speedDifference(view, car[i], car[i].t) : null;
+          const f = !limit ? chanNorm(ch, car[i], view) : diff === null ? null : 0.5 + diff / (2 * limit);
           if (f === null) { started = false; continue; }
           const x = X(car[i].t), y = project(f);
           if (!started) { g.moveTo(x, y); started = true; }
@@ -301,34 +337,45 @@ const DataTelemetryRender = (function () {
           const ch = id === "drs" ? { ...channel, hi: 1,
             get: c => c.drs == null ? null : Number(DataTelemetryModel.drsOpen(c.drs)) } : channel;
           if (rows) {
-            // Keep time and amplitude aligned across lanes. A faint copy of the
-            // reference makes a different braking point visible in each row.
+            // Fix the difference scale across all rivals, including hidden laps.
+            const speed = id === "speed";
+            let limit = 5;
+            if (speed) {
+              for (const lap of view.laps.slice(1)) {
+                for (const sample of lap.car) {
+                  const diff = speedDifference(view, sample, sample.t);
+                  if (diff !== null) limit = Math.max(limit, Math.abs(diff));
+                }
+              }
+            }
             const group = (H - 2 * PADY) / channels.length;
             const start = PADY + row * group;
             const h = (group - 18) / lanes.length;
-            const ref = lanes[0] === 0 && lanes.length > 1;
+            const ref = view.laneLabels?.[0] || dcode(view.primary.d);
             const unit = id === "speed" ? " · " + speedUnit() : id === "brake" || id === "throttle" ? " · %" : "";
-            const size = h < 32 ? 12 : 14;
+            const size = h < 32 ? 12 : 16;
             const font = "bold " + size + "px system-ui, sans-serif";
             g.textAlign = "left"; g.font = font;
             g.fillStyle = ch.color;
             g.fillText((id === "throttle" ? "THROTTLE" : ch.label) + unit, 5, start + 8);
-            if (ref) {
-              g.textAlign = "right"; g.fillStyle = "#b6bdca";
-              g.fillText("Grey · " + dcode(view.primary.d) + " reference", W - PADR, start + 8, W / 2);
-            }
-            g.textAlign = "center";
+            g.textAlign = "right"; g.fillStyle = "#dce3ef";
+            const title = speed ? "Δ vs " + ref + " · ±" + limit + " · + faster" : "";
+            g.fillText(title + (speed ? " · " : "") + "Same lap time", W - PADR, start + 8, W - 116);
+            g.textAlign = "left";
             lanes.forEach((lane, pos) => {
               const edge = start + 18 + pos * h;
               const y = f => edge + 4 + (1 - f) * (h - 8);
               const color = cssColor(view.laneCols[lane]);
-              view.traceBands.push({ ch, y, lane, font, valueY: edge + (h + size) / 2 });
+              view.traceBands.push({ ch, y, lane, font, limit, valueY: edge + h / 2 - (speed ? 7.5 : 0) });
               g.fillStyle = pos % 2 ? "rgba(255,255,255,0.025)" : "rgba(255,255,255,0.065)";
               g.fillRect(0, edge, W, h - 1);
               g.fillStyle = color;
-              g.fillText(view.laneLabels?.[lane] || dcode(view.laps[lane].d), PADL / 2, edge + (h - size) / 2, PADL - 3);
-              if (lane && ref) line(view.primary.car, ch, "#858b96", 1.3, y);
-              line(view.laps[lane].car, ch, color, 1.8, y);
+              g.fillText(view.laneLabels?.[lane] || dcode(view.laps[lane].d), 3, edge + h / 2, 39);
+              if (lane && speed) {
+                g.fillStyle = "#717a8b";
+                g.fillRect(X(0), y(0.5), X(view.tMax) - X(0), 1);
+              }
+              line(view.laps[lane].car, ch, color, 2.4, y, lane && speed ? limit : 0);
             });
             return;
           }
@@ -403,6 +450,35 @@ const DataTelemetryRender = (function () {
       series.forEach(function (s) { if (s.mn < mn) mn = s.mn; if (s.mx > mx) mx = s.mx; });
       const span = Math.max(0.15, mx - mn);
       const X = function (t) { return chartX(view, t, W); };
+      if (view.multi && !view.overlay) {
+        // Keep one symmetric scale for every rival, even when hiding the fastest lap.
+        const limit = Math.max(0.15, -mn, mx);
+        const visible = series.filter((_, i) => view.laneVisible?.[i + 1] !== false).length;
+        const height = (H - 24) / Math.max(1, visible);
+        const ref = view.laneLabels?.[0] || dcode(view.primary.d);
+        view.gapRows = [];
+        g.textBaseline = "middle"; g.textAlign = "left";
+        g.font = "bold 15px system-ui, sans-serif"; g.fillStyle = "#dce3ef";
+        g.fillText("Gap to " + ref + " (s) · Equal estimated distance · − ahead / + behind", 2, 12, W - 4);
+        series.forEach(({ d }, i) => {
+          const lane = i + 1;
+          if (view.laneVisible?.[lane] === false) return;
+          const y = 24 + (view.gapRows.length + 0.5) * height;
+          view.gapRows.push({ lane, y });
+          g.fillStyle = cssColor(view.laneCols[lane]);
+          g.fillText(view.laneLabels?.[lane] || dcode(others[i].d), 2, y, 39);
+          for (let k = 1; k < d.length; k++) {
+            if (!Number.isFinite(d[k - 1]) || !Number.isFinite(d[k])) continue;
+            const gap = (d[k - 1] + d[k]) / 2;
+            const left = Math.round(X(car[k - 1].t)), right = Math.round(X(car[k].t));
+            g.fillStyle = gap < -0.02 ? "#5be3ca" : gap > 0.02 ? "#ffbc68" : "#858ea4";
+            g.globalAlpha = 0.32 + 0.68 * Math.abs(gap) / limit;
+            g.fillRect(left, y - height / 2 + 2, right - left, height - 4);
+          }
+          g.globalAlpha = 1;
+        });
+        return;
+      }
       // The plot starts BELOW the title band: with every gap one way the zero
       // line sits at the top of the range, and it used to strike the title out.
       const top = 14;

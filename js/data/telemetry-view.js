@@ -45,11 +45,11 @@ const DataTelemetryView = (function () {
       if (v.h > 0 && v.w > v.h) return Math.min(base, Math.round(v.h * (compact ? 0.38 : 0.5)));
       return base;
     }
-    function deltaH(w) {
+    function deltaH(w, view) {
       const base = Math.round(tallNarrow(w) ? Math.max(64, w * 0.2) : w * (72 / 600));
       const v = viewportSize();
-      if (v.h > 0 && v.w > v.h) return Math.min(base, Math.round(v.h * 0.12));
-      return base;
+      const height = v.h > 0 && v.w > v.h ? Math.min(base, Math.round(v.h * 0.12)) : base;
+      return view.multi && !view.overlay ? Math.max(height, 24 + 22 * (view.laps.length - 1)) : height;
     }
 
     // one-line header per lane: swatch · name (· session) · caller's tail (sectors/lap, or a message)
@@ -221,7 +221,7 @@ const DataTelemetryView = (function () {
         layout.addEventListener("click", () => {
           view.overlay = !view.overlay;
           syncLayout();
-          redrawChannels(false);
+          redrawChannels(false, true);
         });
         options.append(preset, layout);
         transport.appendChild(options);
@@ -250,9 +250,15 @@ const DataTelemetryView = (function () {
       const c1 = el("canvas", "dh-canvas");
       c1.style.touchAction = view.multi ? "pan-y" : "none";
       c1.setAttribute("role", "img");
-      c1.setAttribute("aria-label", "Telemetry trace chart for " + view.laps.map(function (t, i) {
-        return dcode(t.d) + DataTabUtils.sessionSuffix(dupNum, t.d.num, t.sessionLabel) + " (" + laneRole(i).toLowerCase() + ")";
-      }).join(", ") + "; drag to scrub or use left and right arrows to step through samples.");
+      const traceLabel = "Telemetry trace chart for " + view.laneLabels.map((code, i) =>
+        code + " (" + laneRole(i).toLowerCase() + ")").join(", ");
+      const seekHelp = " Drag to scrub or use left and right arrows to step through samples.";
+      function labelTrace() {
+        const difference = view.multi && !view.overlay && view.visible.speed;
+        const help = difference ? " Speed differences compare drivers with the reference at the same elapsed lap time. Positive means faster." : "";
+        c1.setAttribute("aria-label", traceLabel + "." + help + seekHelp);
+      }
+      labelTrace();
       c1.setAttribute("aria-describedby", "dh-telem-summary");
       mainArea.appendChild(c1);
       view.chart = c1;
@@ -264,18 +270,20 @@ const DataTelemetryView = (function () {
       sizeCanvas(c1, CW, CH_CHART, view.ratio);
       view.chartBase = makeOffscreen(CW, CH_CHART, view.ratio);
 
+      function sizeDelta(width, height, ratio) {
+        view.dw = width; view.dh = height;
+        sizeCanvas(view.delta, width, height, ratio);
+        view.deltaBase = makeOffscreen(width, height, ratio);
+      }
       if (view.compare) {
-        const CD_H = deltaH(CW);
         const cd = el("canvas", "dh-canvas dh-delta");
         cd.style.touchAction = "none";
         cd.setAttribute("role", "img");
-        cd.setAttribute("aria-label", "Time gaps to the reference lap; drag to scrub or use left and right arrows to step through samples.");
+        cd.setAttribute("aria-label", "Time gaps to the reference lap at equal estimated distance. Positive means behind." + seekHelp);
         cd.setAttribute("aria-describedby", "dh-telem-summary");
         mainArea.appendChild(cd);
         view.delta = cd;
-        view.dw = CW; view.dh = CD_H;
-        sizeCanvas(cd, CW, CD_H, view.ratio);
-        view.deltaBase = makeOffscreen(CW, CD_H, view.ratio);
+        sizeDelta(CW, deltaH(CW, view), view.ratio);
         attachScrub(cd, view);
       }
 
@@ -308,7 +316,7 @@ const DataTelemetryView = (function () {
         });
       }
       const syncLegend = [];
-      function redrawChannels(manual, lanesChanged = false) {
+      function redrawChannels(manual, comparisonChanged = false) {
         view.chart.style.touchAction = view.multi && !view.overlay ? "pan-y" : "none";
         if (manual) preset.value = "custom";
         const height = traceHeight(view.cw);
@@ -318,8 +326,13 @@ const DataTelemetryView = (function () {
           view.chartBase = makeOffscreen(view.cw, height, view.ratio);
         }
         syncLegend.forEach((sync) => sync());
-        if (lanesChanged) buildBases(view);
-        else buildTraceBase(view);
+        labelTrace();
+        if (comparisonChanged) {
+          // Rows and Overlay use different chart gutters even at equal height.
+          const dh = deltaH(view.dw, view);
+          if (dh !== view.dh) sizeDelta(view.dw, dh, view.ratio);
+          buildBases(view);
+        } else buildTraceBase(view);
         paintFrame(view);
       }
       preset.addEventListener("change", function () {
@@ -560,7 +573,7 @@ const DataTelemetryView = (function () {
         view.ratio = liveRatio;
         sizeCanvas(c1, view.cw, view.ch, liveRatio);
         view.chartBase = makeOffscreen(view.cw, view.ch, liveRatio);
-        if (view.delta) { sizeCanvas(view.delta, view.dw, view.dh, liveRatio); view.deltaBase = makeOffscreen(view.dw, view.dh, liveRatio); }
+        if (view.delta) sizeDelta(view.dw, view.dh, liveRatio);
         if (view.map) sizeMap(view, view.mw, view.mh, liveRatio);
       }
 
@@ -596,17 +609,12 @@ const DataTelemetryView = (function () {
             // a DPR change under an unchanged box would otherwise leave the map at the old ratio.
             const ratioChanged = view.ratio !== newR;
             let resized = false;
-            if (view.cw !== newCW || view.ch !== newCH || (view.delta && view.dh !== deltaH(newCW)) || ratioChanged) {
+            if (view.cw !== newCW || view.ch !== newCH || (view.delta && view.dh !== deltaH(newCW, view)) || ratioChanged) {
               view.ratio = newR;
               view.cw = newCW; view.ch = newCH;
               sizeCanvas(view.chart, newCW, newCH, newR);
               view.chartBase = makeOffscreen(newCW, newCH, newR);
-              if (view.delta) {
-                const dh = deltaH(newCW);
-                view.dw = newCW; view.dh = dh;
-                sizeCanvas(view.delta, newCW, dh, newR);
-                view.deltaBase = makeOffscreen(newCW, dh, newR);
-              }
+              if (view.delta) sizeDelta(newCW, deltaH(newCW, view), newR);
               resized = true;
             }
 
