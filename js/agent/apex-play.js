@@ -41,10 +41,9 @@ const ApexPlay = (function () {
     return out;
   }
 
-  const isReadOnly = (name) => { const e = registry.get(name); return !!(e && e.readOnly); };
   const skipsTrackBuild = (name) => { const e = registry.get(name); return !!(e && e.noTrackBuild); };
   const rows = () => [...registry.values()].map((e) => ({ name: e.name, args: e.args, doc: e.doc, readOnly: e.readOnly, noTrackBuild: e.noTrackBuild, needsTrack: e.needsTrack }));
 
-  return { def, hooks, isReadOnly, skipsTrackBuild, rows };
+  return { def, hooks, skipsTrackBuild, rows };
 })();
 Object.freeze(ApexPlay);
