@@ -166,7 +166,7 @@ const ThumbTrainer = (function () {
     try { v = JSON.parse(localStorage.getItem(bestKey)); } catch (_) { /* {} */ }
     if (v?.constructor !== Object) return {};
     for (const k in v) if (k != "last" && k != "track" && !Number.isFinite(v[k])) delete v[k];
-    if ((t = v.track) !== undefined && t?.constructor !== Object) delete v.track;
+    if ((t = v.track) !== undefined && t?.constructor !== Object) { delete v.track; t = undefined; }  // a string t threw below (#12509)
     for (const k in t) if (!Number.isFinite(t[k])) delete t[k];
     return v;
   }
