@@ -64,7 +64,11 @@ async function hostUp(startRace) {
     return host;
   });
   const old = NetTransport.prefetchIce; NetTransport.prefetchIce = () => null;
-  try { await lobby.host(); } finally { NetTransport.prefetchIce = old; }
+  // A loopback has no RTCPeerConnection, so the real createInvite fails and
+  // host() drops its transport (#12500): stub an ok invite so the room stays up.
+  const realHs = globalThis.NetHandshake;
+  globalThis.NetHandshake = Object.freeze({ ...realHs, createInvite: async () => ({ ok: true, code: "loopback" }) });
+  try { assert.equal((await lobby.host()).ok, true); } finally { NetTransport.prefetchIce = old; globalThis.NetHandshake = realHs; }
   lobby.watchForOpen(); await sleep(400);
   const peerSays = (t, d) => { far.send("event", JSON.stringify({ t, d })); far.pump(performance.now()); };
   peerSays("hello", { team: "bravo", driver: 1 }); await sleep(80);
