@@ -80,7 +80,9 @@ never lists them as workers. Every successor carries the `anchor:` line forward 
 No chat prompt. The successor's FIRST act is its rotation record: ONE fenced block on the same issue, the role and
 never an id, which the FULL routine's reaper and `brief.mjs orchestrator` read (`tools/ci/lib/roles.mjs`); until it
 lands, worker messages still resolve to the predecessor. It writes `triggers: none` there and runs
-`node tools/ci/orch-restore.mjs` to rebuild the task list and bus state. It transfers the predecessor's
+`node tools/ci/orch-restore.mjs` to rebuild the task list and bus state. It carries the predecessor block's `asks:`
+open-asks ledger forward and re-asks each open item ONCE this seat (one ask per item, links and paste-ready text;
+[`orchestrator-brief.md`](orchestrator-brief.md) §Durable state, Open-asks ledger). It transfers the predecessor's
 standing routines, posts `KIND: HANDOFF` on #8679 for that scope, and records the new trigger IDs.
 Both sessions reconcile affected item ownership before writes. [Routine startup](routines.md#both-cycles-start)
 
@@ -92,6 +94,7 @@ triggers: trig_01ExampleFull, trig_01ExampleLight
 lineage: 2/8
 anchor: session_01ExampleAnchor (depth 1); backup session_01ExampleBackup
 watch: #7971, #7958
+asks: #11148 config-ok
 sentinel: session_01ExampleSentinel
 shepherd: session_01ExampleShepherd
 predecessor: session_01ExamplePredecessor
