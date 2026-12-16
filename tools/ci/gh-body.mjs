@@ -678,13 +678,13 @@ export function adoptMain(v, seq, { get, patch, comments, post, log, now, self, 
   const saved = get("pulls", n);
   const line = receiptLine(sha, id);
   if (refreshed.error || !Array.isArray(refreshed.json) || !stillActionable(saved)) {
-    return log(`gh-body: #${n} lease or ownership history unverified. No adopt comment posted.`), 3;
+    return log(`gh-body: #${n} lease or ownership history unverified. No adopt comment posted. Do not ship: ship-pr --apply refuses a marker with no receipt (#12758); re-run --adopt.`), 3;
   }
   if (hasReceipt(refreshed.json, line) && sameOwner(leaseOwnerKey(ownerEvents(refreshed.json, n).at(-1)?.session), owner)) {
     return log(owned), 0;
   }
   if (adoptionState(prepared, refreshed.json, n) !== expected) {
-    return log(`gh-body: #${n} ownership history changed. No adopt comment posted.`), 3;
+    return log(`gh-body: #${n} ownership history changed. No adopt comment posted. Do not ship: ship-pr --apply refuses a marker with no receipt (#12758); re-run --adopt.`), 3;
   }
   const reason = red ? `re-owned a landing lease on a red car (steward §After land): ${red}` : foreignGreen ? FOREIGN_GREEN_REASON : null;
   const p = post(n, withFooter(reason ? `${line}\nreason: ${reason}` : line, host));
