@@ -213,7 +213,7 @@ function choice(name) {
 // One throwing consumer must not starve the rest, nor leave a preset half applied.
 function notify(name, v) {
   for (const fn of listeners) {
-    try { fn(name, v); } catch (e) { Log.warn("game", "CockpitOpts listener threw on " + name, e); }
+    try { fn(name, v); } catch (e) { if (Log.warn) Log.warn("game", "CockpitOpts listener threw on " + name, e); }
   }
 }
 

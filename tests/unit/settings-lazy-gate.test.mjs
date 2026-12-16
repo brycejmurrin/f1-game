@@ -80,6 +80,7 @@ const CASES = [
   { file: "js/ui/setting-deps.js", half: "SettingDeps listeners + observer", marker: { listener: "change" } },
   // Lazy race group: evaluated after DCL at "interactive", so it queues at the gate with no DCL hop (#12559).
   { file: "js/camera/cockpit-opts.js", half: "COCKPIT fold", marker: { id: "pm-panel-display" }, noDcl: true },
+  { file: "js/camera/cockpit-finishes.js", half: "COCKPIT finish rows", marker: { id: "pm-cockpit-body" }, noDcl: true },
   { file: "js/ui/post-fx-opts.js", half: "POST FX rows", marker: { row: "any" } },
   { file: "js/ui/driving-line-opts.js", half: "DRIVING LINE rows", marker: { row: "pm-linebrakecue" },
     extra: { DrivingLine: { PALETTES: [], OPACITIES: [], setPalette() {}, setOpacity() {}, palette: () => "f1", opacity: () => "normal" } } },
