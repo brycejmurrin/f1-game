@@ -11,6 +11,7 @@ import { join } from "node:path";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 function save(flavour) {
   return {
@@ -29,11 +30,7 @@ function load(disk) {
   const ctx = vm.createContext({
     Math, JSON, Object, Array, String, Number, Date, Set, Map, Promise,
     isNaN, isFinite, parseInt, console, setTimeout, clearTimeout, queueMicrotask,
-    localStorage: {
-      getItem: (k) => (disk.has(k) ? disk.get(k) : null),
-      setItem: (k, v) => disk.set(k, String(v)),
-      removeItem: (k) => { disk.delete(k); },
-    },
+    localStorage: makeStorage(disk),
     window: { addEventListener() {} },
     Log: { warn() {}, info() {} },
     Teams: { POINTS: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1], LIST: [team], isReal: () => true },
