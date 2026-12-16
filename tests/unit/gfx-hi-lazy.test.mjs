@@ -30,7 +30,7 @@ function boot({ preset, mobile = false, gfxDetail = null, choices = {}, phoneCho
     GameStore: { store: { get: (k, d) => (k === "gfxPreset" ? preset : k === "gfxFeatureOverrides" ? choices : k === "gfxPhoneFeatureOverrides" ? phoneChoices : d), set() {}, raw: (k) => (raw.has(k) ? raw.get(k) : null), rawSet: (k, v) => raw.set(k, v) } },
     localStorage: makeStorage(ls),
     sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
-    ApexXR: { bootPick: () => null, detect: async () => {} },
+    ApexXR: { detect: async () => {} },
     navigator: { gpu: { requestAdapter: async () => ({}) } },
     location: { reload() { throw new Error("no reload expected"); } },
     document: { createElement: () => ({}), head: { appendChild() {} }, addEventListener() {}, getElementById: () => null, readyState: "complete" },

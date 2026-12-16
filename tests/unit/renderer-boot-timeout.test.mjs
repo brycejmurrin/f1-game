@@ -27,7 +27,7 @@ function boot({ stored = "three", gfxCreate, loadBackend, xrDetect, noGLX = fals
     ApexRoster: { DEFERRED: { three: ["tlx.js"], webgpu: ["wgx.js"], webgl2: ["glx.js"] } },
     localStorage: makeStorage(ls),
     sessionStorage: makeStorage(ss),
-    ApexXR: { bootPick: () => null, detect: xrDetect || (async () => {}) },
+    ApexXR: { detect: xrDetect || (async () => {}) },
     navigator: { gpu: { requestAdapter: requestAdapter || (async () => ({})) } },
     location: { reload() { if (!onReload) throw new Error("no reload expected"); onReload(); } },
     document: { createElement: () => ({}), head: { appendChild() {} } },
