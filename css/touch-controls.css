@@ -1091,7 +1091,7 @@ body.in-race:not(.hud-hidden) > #btn-cam {
   border-inline-start: 3px solid var(--text); background-color: var(--surf-3);
   width: min(154px, 42vw);
 }
-:is(#hud-arrange-header, #dock-edit-header) button:is([aria-expanded="true"], [aria-pressed="true"]) {
+:is(#hud-arrange-header, #dock-edit-header) button:is([aria-expanded="true"], [aria-pressed="true"]), button[aria-controls="hud-arrange-value"][aria-expanded="true"] {
   box-shadow: inset 0 -3px var(--text); background: var(--surf-3);
 }
 :is(#hud-arrange-cancel, #dock-edit-cancel) { margin-inline-start: auto; }
@@ -1116,7 +1116,7 @@ body.in-race:not(.hud-hidden) > #btn-cam {
 #dock-edit-status, #hud-arrange-hint,
 :is(#hud-arrange-bar, #dock-edit-bar) > .arrange-scope { padding-inline: .3em; color: var(--dim); }
 :is(#hud-arrange-bar, #dock-edit-bar) > .arrange-scope {
-  font-size: var(--fs-micro); line-height: 1.25; overflow-wrap: anywhere;
+  font-size: 14px; line-height: 1; overflow-wrap: anywhere;   /* the unzoomed bar's own size, not the HUD-zoomed --fs-micro (#12178) */
 }
 body[data-dock-edit] [data-dock-selected], body[data-hud-arrange] [data-hl-arr][data-hl-arr-selected] {
   box-shadow: inset 0 0 0 2px var(--hud-ink-light), inset 0 0 0 4px var(--hud-ink-dark);

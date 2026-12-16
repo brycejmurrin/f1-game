@@ -145,11 +145,9 @@ const PhotoKit = (function () {
     return { grid: grid, dof: dof };
   }
 
-  function showOverlays(on, grid, dof) {
-    if (!on) {
-      if (grid) { grid.hidden = true; grid.setAttribute("aria-hidden", "true"); }
-      if (dof) { dof.hidden = true; dof.setAttribute("aria-hidden", "true"); }
-    }
+  function hideOverlays(grid, dof) {
+    if (grid) { grid.hidden = true; grid.setAttribute("aria-hidden", "true"); }
+    if (dof) { dof.hidden = true; dof.setAttribute("aria-hidden", "true"); }
   }
 
   return Object.freeze({
@@ -159,6 +157,6 @@ const PhotoKit = (function () {
     marksFor, saveMark, deleteMark, nextGrid,
     createLookSession(get, set) { return PhotoLooks.createLookSession(get, set); },
     mountLookControls(parent, session, doc) { return PhotoLooks.mountLookControls(parent, session, doc); },
-    applyDof, depthFocusOn, setGrid, mountOverlays, showOverlays,
+    applyDof, depthFocusOn, setGrid, mountOverlays, hideOverlays,
   });
 })();

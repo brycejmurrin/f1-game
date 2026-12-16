@@ -192,6 +192,23 @@ test("a shorter refill visits reused bucket IDs once in insertion order", () => 
   }
 });
 
+test("traffic, tow and overtake preserve exact wrapped gaps at the half-metre cutoff", () => {
+  const C = loadCollide(), L = 5793.123;
+  const car = prog => ({ prog, _snapProg: prog, x: 0, _snapX: 0, speed: 55, _snapSpeed: 55 });
+  const c = car(0);
+  for (const dp of [0.5000000000001, 1.1, -1.1, L + 1.1, -L + 1.1, 2 * L - 1.1]) {
+    const other = car(dp);
+    C.fillArcBuckets([c, other], L, TRAFFIC_BUCKET_M);
+    const d = ((dp + L / 2) % L + L) % L - L / 2;
+    const ahead = d > 0.5 ? d : Infinity;
+    const traffic = C.scanTraffic(c, L, 45, 45.1, 2.5, false, 12, 12);
+    assert.equal(traffic.blockerGap, ahead);
+    assert.equal(traffic.chaserGap, d < -0.5 ? -d : Infinity);
+    assert.equal(C.scanTow(c, L).tg, ahead);
+    assert.equal(C.scanOtAhead(c, L, 80).gapAhead, ahead);
+  }
+});
+
 test("seeded 22-car run: production scanTraffic/scanTow/scanOtAhead match a brute-force reference", () => {
   const Collide = loadCollide();
   const L = 6200, BACK = 72, REJ = 72.1, MIN_GAP = 2.8, street = false;

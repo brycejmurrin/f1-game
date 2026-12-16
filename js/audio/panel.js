@@ -586,9 +586,11 @@ var AudioPanel = (() => {
     // Built here, not in index.html: the shell's node count is a shrink-only ratchet.
     const rpreset = $("as-rpreset");
     if (rpreset && rpreset.parentNode && !$("as-slang")) {
-      const label = typeof I18n !== "undefined" ? I18n.t("settings.spokenLang", null, "SPOKEN LANGUAGE") : "SPOKEN LANGUAGE";
-      const built = SettingRow.build("as-slang", label, SLANG_VALUES);
+      // English source text and default, so dom-apply never snapshots a translation as the default (#12436 M3).
+      const built = SettingRow.build("as-slang", "SPOKEN LANGUAGE", SLANG_VALUES);
       built.label.setAttribute("data-i18n", "settings.spokenLang");
+      built.label.setAttribute("data-i18n-default", "SPOKEN LANGUAGE");
+      if (typeof I18n !== "undefined") built.label.textContent = I18n.t("settings.spokenLang", null, "SPOKEN LANGUAGE");
       rpreset.parentNode.insertBefore(built.row, rpreset.nextSibling);
     }
     SettingRow.wire("as-slang", { values: SLANG_VALUES, read: slangNow,
@@ -786,9 +788,11 @@ var AudioPanel = (() => {
     // TEST is an explicit audition, independent of the automatic speech switch.
     const preview = (ch) => {
       if (ch === "announcer" && !recordedFor(ch)) { if (G.announcer && G.announcer.sample) G.announcer.sample(); return; }
-      const radio = G.radio;
-      if (radio && radio.preview && radio.preview(ch) && radio.previewGeneration && radio.stopPreviewIfGeneration)
-        voicePreview = { radio, generation: radio.previewGeneration() };
+      const radio = G.radio, ok = !!(radio && radio.preview && radio.preview(ch));
+      if (ok && radio.previewGeneration && radio.stopPreviewIfGeneration) voicePreview = { radio, generation: radio.previewGeneration() };
+      // #12400: a refused TEST says so on its own button (until the next press) instead of doing nothing.
+      const b = $("as-v-" + ch + "-test");
+      if (b) b.textContent = ok ? "TEST" : "NO VOICE";
     };
 
     function rememberVoiceFocus(host) {

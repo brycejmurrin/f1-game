@@ -200,7 +200,9 @@ for cand in $candidates; do
     say "not reusing $c; a workflow, staging, or test-selection input changed after it"
     continue
   fi
-  json="$(gh api "repos/$REPO/actions/runs?head_sha=$c&status=success&per_page=30" 2>/dev/null)" \
+  # Every run on the sha, not only status=success: a red gate run AFTER a green one is the newer verdict on this
+  # tree, and a success-only list could not see it (#12435 M3).
+  json="$(gh api "repos/$REPO/actions/runs?head_sha=$c&per_page=100" 2>/dev/null)" \
     || { say "::warning::could not list workflow runs for $c; running the full gate"; continue; }
   hit="$(printf '%s' "$json" | PR_ONLY="${want_base:+1}" node -e '
     let s = ""; process.stdin.on("data", (d) => s += d).on("end", () => {
@@ -217,10 +219,23 @@ for cand in $candidates; do
       const gate = (r) => r.status === "completed" && r.conclusion === "success" && String(r.id) !== self && (
         (r.path === ".github/workflows/ci.yml" && (r.event === "pull_request" || (!prOnly && fullPush(r)))) ||
         (!prOnly && r.path === ".github/workflows/pages.yml" && (r.event === "push" || r.event === "workflow_dispatch" || r.event === "schedule")));
-      for (const r of runs.filter(gate)) console.log(`${r.id} ${Number.isInteger(r.run_attempt) && r.run_attempt > 0 ? r.run_attempt : "unknown"} ${r.path} ${r.event} ${r.html_url || r.id}`);
+      // A gate-workflow run on this sha that went red after the green one supersedes it: print a refusal row.
+      const gateFile = (r) => r.path === ".github/workflows/ci.yml" || r.path === ".github/workflows/pages.yml";
+      const red = (r) => r.status === "completed" && ["failure", "timed_out", "startup_failure"].includes(r.conclusion);
+      const later = (a, b) => (a.created_at && b.created_at && a.created_at !== b.created_at) ? a.created_at > b.created_at : Number(a.id) > Number(b.id);
+      const reds = runs.filter((r) => gateFile(r) && red(r) && String(r.id) !== self);
+      for (const r of runs.filter(gate)) {
+        const newer = reds.find((f) => later(f, r));
+        if (newer) { console.log(`newer-red ${r.id} ${newer.id} ${newer.path} ${newer.html_url || newer.id}`); continue; }
+        console.log(`${r.id} ${Number.isInteger(r.run_attempt) && r.run_attempt > 0 ? r.run_attempt : "unknown"} ${r.path} ${r.event} ${r.html_url || r.id}`);
+      }
     });')"
   while read -r id attempt path event url; do
     [ -n "$id" ] || continue
+    if [ "$id" = newer-red ]; then   # fields: newer-red <green id> <red id> <red path> <red url>
+      say "run $attempt passed, but run $path ($event, $url) failed on the same sha after it — not a gate"
+      continue
+    fi
     if [ "$attempt" != 1 ]; then
       say "run $id ($path $event) passed on attempt $attempt, not its first — not a gate"
       continue

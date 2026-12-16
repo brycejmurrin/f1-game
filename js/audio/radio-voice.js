@@ -1025,26 +1025,39 @@ var RadioVoice = (function () {
       // Preview the actual engineer source. Its tuning rows select SYSTEM;
       // with RECORDED selected, TEST must not promise a different voice.
       activeKind = sp === "coach" ? "coach" : sp === "control" ? "warning" : "info";
+      const system = () => {
+        if (!api) return false;
+        // A TEST press is the player asking for THIS sample now, from a settings
+        // click, not a frame: whatever is speaking — an earlier sample, the
+        // announcer's own TEST — gives way, synchronously, before the speak.
+        try { synth.cancel(); } catch (e) { /* nothing queued */ }
+        const u = new Utter(words);
+        u.voice = voiceFor(sp);
+        u.rate = t.rate; u.pitch = t.pitch; u.volume = volume;
+        u.onstart = () => { started++; };
+        current = u;
+        u.onend = u.onerror = () => { ours.delete(u); if (current === u) current = null; };
+        try { asked++; ours.add(u); synth.speak(u); synth.resume(); }
+        catch (e) { ours.delete(u); if (current === u) current = null; return false; }
+        return true;
+      };
       if (packFor(sp)) {
         const id = recordedPack(sp), gen = previewGen;
-        const play = () => gen === previewGen && canSpeak({ soundOn: audioOn(G) }) && speakPack({ speaker: sp, text: words, leadMs: 0, budgetMs: 15000 }, true);
-        if (pack.load && !pack.ready(id)) { pack.load(id).then((ready) => { if (ready) play(); }); return true; }
+        const live = () => gen === previewGen && canSpeak({ soundOn: audioOn(G) });
+        const play = () => live() && speakPack({ speaker: sp, text: words, leadMs: 0, budgetMs: 15000 }, true);
+        // #12400: a pack whose fetch failed stays `failed` for RETRY_MS and
+        // load() resolves false — the TEST press then fell silent for up to
+        // 30 s. The system voice speaks the sample instead, so the press is
+        // never answered by nothing; with no synthesiser either, the press is
+        // refused up front (falsy) so the panel can say so.
+        if (pack.load && !pack.ready(id)) {
+          if (!api && pack.debug && (pack.debug().voices || {})[id] === "failed") return false;
+          pack.load(id).then((ready) => { if (ready) play(); else if (live()) system(); });
+          return true;
+        }
         return !!play();
       }
-      if (!api) return false;
-      // A TEST press is the player asking for THIS sample now, from a settings
-      // click, not a frame: whatever is speaking — an earlier sample, the
-      // announcer's own TEST — gives way, synchronously, before the speak.
-      try { synth.cancel(); } catch (e) { /* nothing queued */ }
-      const u = new Utter(words);
-      u.voice = voiceFor(sp);
-      u.rate = t.rate; u.pitch = t.pitch; u.volume = volume;
-      u.onstart = () => { started++; };
-      current = u;
-      u.onend = u.onerror = () => { ours.delete(u); if (current === u) current = null; };
-      try { asked++; ours.add(u); synth.speak(u); synth.resume(); }
-      catch (e) { ours.delete(u); if (current === u) current = null; return false; }
-      return true;
+      return system();
     }
 
     return {

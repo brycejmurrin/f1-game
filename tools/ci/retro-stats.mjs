@@ -27,7 +27,7 @@ import { fileURLToPath } from "node:url";
 import { makeFlags } from "../lib/cli-args.mjs";
 import { api, DEPLOY } from "./github-api.mjs";
 import { trainManifest, TRAIN_PREFIX } from "./merge-train.mjs";
-import { extractPage, normalize, summarize, summaryLine, attribution, tallyTools, tallyBash, tallyDenials, tallySkills, tallyAgents }
+import { extractPage, parseJson, normalize, summarize, summaryLine, attribution, tallyTools, tallyBash, tallyDenials, tallySkills, tallyAgents }
   from "./session-transcript.mjs";
 
 // ---- shared ---------------------------------------------------------------------------------------------
@@ -215,7 +215,7 @@ export function parseArgs(argv) {
   return o;
 }
 
-const readJson = (f) => JSON.parse(fs.readFileSync(path.resolve(f), "utf8"));
+const readJson = (f) => parseJson(fs.readFileSync(path.resolve(f), "utf8"));
 
 function main() {
   let o;

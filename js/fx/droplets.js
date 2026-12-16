@@ -333,7 +333,7 @@ const Droplets = (function () {
       const swell = impact > 0 ? 1 + 0.65 * Math.sin(Math.PI * (1 - impact)) : 1;
       const rad = _r[i] * m * (helmet ? _dropScale : 1) * swell, cx = _x[i] * _w, cy = _y[i] * _h;
       const st = reduced ? 1 : Math.min(STRETCH_MAX, 1 + Math.hypot(_vx[i], _vy[i]) * 11);
-      const rx = rad * 0.65 / Math.sqrt(st), ry = rad * 0.65 * st;
+      const root = Math.sqrt(st), rx = rad * 0.65 / root, ry = rad * 0.65 * st;
       const angle = st > 1.05 ? Math.atan2(_vy[i] * _h, _vx[i] * _w) - Math.PI / 2 : 0;
       _waterDrop(cx, cy, rx, ry, angle, a);
       g.globalAlpha = a;
@@ -351,8 +351,8 @@ const Droplets = (function () {
           g.globalAlpha = a;
         }
         if (st > 1.05) {
-          const narrow = rad / Math.sqrt(st);
-          g.translate(cx, cy); g.rotate(Math.atan2(_vy[i] * _h, _vx[i] * _w) - Math.PI / 2);
+          const narrow = rad / root;
+          g.translate(cx, cy); g.rotate(angle);
           g.drawImage(_sprite, _variant[i] * 64, 0, 64, 64, -narrow, -rad * st, narrow * 2, rad * 2 * st);
           g.resetTransform();
         } else g.drawImage(_sprite, _variant[i] * 64, 0, 64, 64, cx - rad, cy - rad, rad * 2, rad * 2);

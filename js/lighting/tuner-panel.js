@@ -19,7 +19,7 @@ function fmtTune(d, v) {
 // G owns envProbeOff / perChunkOff (game.js boot reads the same apex26.* keys once).
 function latchHeld(prop) {
   try {
-    if (G && Object.prototype.hasOwnProperty.call(G, prop) && typeof G[prop] === "boolean") return G[prop];
+    if (Object.prototype.hasOwnProperty.call(G, prop) && typeof G[prop] === "boolean") return G[prop];
   } catch (_) { /* getter threw: treat as not latched */ }
   return false;
 }
@@ -41,7 +41,7 @@ function gateNote(d, v) {
   if (tier >= 1 && d.id === "perChunkLights" && v > 0.3) return " · capped at 0.3 while the governor has shed a tier (this device is missing frames)";
   // PER-CHUNK ROAD is a rider on PER-CHUNK LAMPS and does nothing on its own.
   if (d.id === "roadChunkLamps") {
-    const pcl = (typeof LT !== "undefined" && +LT.perChunkLights) || 0;
+    const pcl = +LT.perChunkLights || 0;
     if (!(pcl > 0)) return " · needs PER-CHUNK LAMPS above 0 to do anything";
   }
   return "";
@@ -112,7 +112,7 @@ function buildLtPreview() {
 //               a circuit keeps its shipped character for untouched knobs.
 //   FULL LOOK — every live value, so they all render identically. This overrides
 //               the per-track presets, which is the point of asking for it.
-// 39 profiles at once is worth a second thought, so each button ARMS on the first
+// Every other track at once is worth a second thought, so each button ARMS on the first
 // click and fires on the second, and the previous state stays revertible via UNDO
 // for as long as the panel is open. The arm window is generous (20 s, not the
 // 2-3 s a plain double-click guard would use) — MEASURED: on this renderer a

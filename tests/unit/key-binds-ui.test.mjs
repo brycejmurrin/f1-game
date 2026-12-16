@@ -295,6 +295,41 @@ test("CONTROLLER RESET leaves an unclaimed legacy wheel map and centre available
   assert.equal(fresh.Input.padRest(), 0.2);
 });
 
+test("CLEAR protects the last controller's binding across polling loss and a pre-poll swap", () => {
+  const disk = {};
+  const r = bootSavedController(disk);
+  const { pad } = fakePad(r.sb, r.fire, "Wheel");
+  pad.mapping = "";
+  r.Input.poll();
+  r.Input.setPadBinding("camera", 0, 19);
+  const before = plain(disk);
+  const arm = () => slotOf(r.$("pm-pad"), "camera", 0).onclick();
+  arm();
+  // Lose the device without a disconnect event, leaving the chip armed.
+  let now = 100;
+  r.sb.performance.now = () => now;
+  r.sb.navigator.getGamepads = () => [];
+  r.Input.poll();
+  now += 500;
+  r.Input.poll();
+  assert.equal(r.Input.physicalPadAvailable(), false);
+  r.press("Backspace");
+  assert.deepEqual(disk, before, "a missing controller cannot lose its binding");
+  assert.equal(r.$("pm-pad-note").textContent, "Controller changed or disconnected. Try again with the controller connected.");
+  assert.equal(slotOf(r.$("pm-pad"), "camera", 0).dataset.armed, undefined);
+
+  fakePad(r.sb, r.fire, "Pad");
+  arm();
+  r.press("Delete");
+  assert.deepEqual(disk, before, "the new pad has not yet loaded its own profile");
+  r.Input.poll();
+  arm();
+  r.press("Delete");
+  const camera = id => disk.padProfiles.devices.find(row => row.id === id).buttons.camera[0];
+  assert.equal(camera("Pad"), null);
+  assert.equal(camera("Wheel"), 19);
+});
+
 test("CONTROLLER RESET keeps saved profiles when the controller disconnects or swaps before polling", () => {
   const wheel = { id: "Wheel", axes: { steer: 3 }, buttons: { camera: [19, null] } };
   const disk = {

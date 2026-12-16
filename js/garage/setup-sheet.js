@@ -29,22 +29,17 @@ function renderStatBars(container, team) {
     const effective = Parts.roundedStat(base * mods[key]);
     const delta = effective - base;
 
-    const row = document.createElement("div");
-    row.className = "cs-stat-row";
+    const row = mk("div", "cs-stat-row");
 
-    const lbl = document.createElement("span");
-    lbl.className = "cs-stat-label";
+    const lbl = mk("span", "cs-stat-label");
     lbl.textContent = label;
 
-    const barWrap = document.createElement("div");
-    barWrap.className = "cs-stat-bar-wrap";
+    const barWrap = mk("div", "cs-stat-bar-wrap");
 
-    const baseBar = document.createElement("div");
-    baseBar.className = "cs-stat-base";
+    const baseBar = mk("div", "cs-stat-base");
     baseBar.style.width = Math.min(base, 100) + "%";
 
-    const boostBar = document.createElement("div");
-    boostBar.className = "cs-stat-boost" + (delta < 0 ? " penalty" : "");
+    const boostBar = mk("div", "cs-stat-boost" + (delta < 0 ? " penalty" : ""));
     if (delta >= 0) {
       const b = Math.min(base, 100);
       boostBar.style.left = b + "%";
@@ -56,8 +51,7 @@ function renderStatBars(container, team) {
 
     barWrap.append(baseBar, boostBar);
 
-    const val = document.createElement("span");
-    val.className = "cs-stat-val" + (delta > 0 ? " up" : delta < 0 ? " down" : "");
+    const val = mk("span", "cs-stat-val" + (delta > 0 ? " up" : delta < 0 ? " down" : ""));
     val.textContent = effective;
 
     row.append(lbl, barWrap, val);
@@ -459,16 +453,15 @@ function tabSub(opt) {
 }
 
 function pseudoTab(id, label, sub, flagged, spoken) {
-  const tab = document.createElement("button");
-  tab.className = "cs-tab" + (csActiveCat === id ? " active" : "") + (flagged ? " upgraded" : "");
+  const tab = mk("button", "cs-tab" + (csActiveCat === id ? " active" : "") + (flagged ? " upgraded" : ""));
   tab.dataset.csCat = id;
   tab.id = csTabId(id);
   tab.setAttribute("role", "tab");
   tab.setAttribute("aria-controls", "cs-options");
   tab.setAttribute("aria-selected", csActiveCat === id ? "true" : "false");
   tab.tabIndex = csActiveCat === id ? 0 : -1;
-  const lbl = document.createElement("span"); lbl.className = "cs-tab-lbl"; lbl.textContent = label;
-  const cur = document.createElement("span"); cur.className = "cs-tab-cur"; cur.textContent = sub || "";
+  const lbl = mk("span", "cs-tab-lbl"); lbl.textContent = label;
+  const cur = mk("span", "cs-tab-cur"); cur.textContent = sub || "";
   tab.append(lbl, cur);
   tab.setAttribute("aria-label", (spoken || sub) ? label + " — " + (spoken || sub) : label);
   tab.onclick = () => activateCsCat(id, false);
@@ -477,8 +470,7 @@ function pseudoTab(id, label, sub, flagged, spoken) {
 }
 
 function csLabel(text) {
-  const h = document.createElement("h3");
-  h.className = "sel-label";
+  const h = mk("h3", "sel-label");
   h.textContent = text;
   return h;
 }
@@ -558,26 +550,25 @@ function buildTeamOptions(optsEl, team) {
   const lockReason = pitLocked() ? "Race identity is fixed while working on the active car" : "Your team is fixed by your active career contract";
   optsEl.appendChild(csLabel("TEAM"));
 
-  const card = document.createElement("button");
-  card.className = "team-card";
+  const card = mk("button", "team-card");
   card.id = "cs-team-card";
   card.setAttribute("aria-haspopup", "dialog");
   card.disabled = !!identityLocked();
   if (identityLocked()) card.title = lockReason;
-  const body = document.createElement("span"); body.className = "tm-body";
-  const name = document.createElement("span"); name.className = "tm-name"; name.textContent = team.name;
-  const sub = document.createElement("span"); sub.className = "tm-sub";
+  const body = mk("span", "tm-body");
+  const name = mk("span", "tm-name"); name.textContent = team.name;
+  const sub = mk("span", "tm-sub");
   sub.textContent = [team.short, team.engine].filter(Boolean).join(" · ");
   body.append(name, sub);
-  const chev = document.createElement("span");
-  chev.className = "tm-chev"; chev.textContent = "▾"; chev.setAttribute("aria-hidden", "true");
+  const chev = mk("span", "tm-chev");
+  chev.textContent = "▾"; chev.setAttribute("aria-hidden", "true");
   card.append(teamSwatch(team), body, chev);
   card.onclick = () => { if (identityLocked()) return; if (G.soundOn) GameAudio.uiSelect(); setTeamPicker(true, () => csLivCreating && csLivDirty?.()); };
   optsEl.appendChild(card);
 
   optsEl.appendChild(csLabel("DRIVER"));
-  const row = document.createElement("div");
-  row.className = "chip-row"; row.id = "cs-driver";
+  const row = mk("div", "chip-row");
+  row.id = "cs-driver";
   row.setAttribute("role", "group"); row.setAttribute("aria-label", "Driver");
   team.drivers.forEach((d, i) => {
     const b = document.createElement("button");
@@ -603,9 +594,9 @@ function buildTeamOptions(optsEl, team) {
   });
   optsEl.appendChild(row);
 
-  const editRow = document.createElement("div"); editRow.className = "sel-edit-row";
-  const edit = document.createElement("button");
-  edit.className = "sel-edit"; edit.id = "cs-customize";
+  const editRow = mk("div", "sel-edit-row");
+  const edit = mk("button", "sel-edit");
+  edit.id = "cs-customize";
   edit.textContent = "✎ EDIT MY TEAM";
   edit.disabled = pitLocked();
   if (pitLocked()) edit.title = lockReason;
@@ -629,10 +620,9 @@ function buildTeamOptions(optsEl, team) {
     const team = Teams.LIST[G.teamIdx];
     if (team) {
       optsEl.appendChild(csLabel("SHARE CODE"));
-      const shareRow = document.createElement("div");
-      shareRow.className = "sel-edit-row";
+      const shareRow = mk("div", "sel-edit-row");
       shareRow.id = "cs-share-code-row";
-      const mk = (id, label, kind) => {
+      const sc = (id, label, kind) => {
         const b = document.createElement("button");
         b.type = "button"; b.className = "sel-chip"; b.id = id; b.textContent = label;
         b.onclick = () => {
@@ -654,8 +644,8 @@ function buildTeamOptions(optsEl, team) {
         };
         return b;
       };
-      shareRow.append(mk("cs-share-setup", "COPY SETUP CODE", "setup"),
-        mk("cs-share-livery", "COPY LIVERY CODE", "livery"));
+      shareRow.append(sc("cs-share-setup", "COPY SETUP CODE", "setup"),
+        sc("cs-share-livery", "COPY LIVERY CODE", "livery"));
       optsEl.appendChild(shareRow);
     }
   }
@@ -1317,7 +1307,12 @@ function buildLiveryCreator(container, team) {
   const needFin = () => (d.finShape || "standard") !== "none";
   const NO_FIN = "Needs a tail fin — pick a FIN SHAPE other than NONE";
   const wheelParts = Parts.getVisualTiers(getTeamParts(team.id), team);
-  const needDeflectors = () => Math.round(Car3D.appearanceParts(wheelParts, d)._visual?.wheels?.deflector || 0) > 0;
+  // syncDeps runs on every colour-drag tick; only WHEELS STYLE moves appearanceParts' wheels entry (#12477 R7).
+  let deflKey = {}, deflOn;
+  const needDeflectors = () => {
+    if (d.wheelsShape !== deflKey) { deflKey = d.wheelsShape; deflOn = Math.round(Car3D.appearanceParts(wheelParts, d)._visual?.wheels?.deflector || 0) > 0; }
+    return deflOn;
+  };
   const finArtLive = () => needFin() && ((d.finStyle || "team") !== "none" || d.finBadge === "number" || d.finBadge === "code");
   const NO_ART = "Nothing to colour — TAIL STYLE is NONE and FIN BADGE is not a number or code";
   const haveNames = () => (d.sponsors || "default") !== "clean";
@@ -1391,6 +1386,7 @@ function buildLiveryCreator(container, team) {
       for (const pr of palRows) for (const chip of pr.el.children) {
         const hex = chip.dataset.csColour;
         const on = (d[pr.key] || "").toLowerCase() === hex;
+        if (drag && on === chip.classList.contains("active")) continue;   // a drag tick moves only the old and new mark (#12477 R7)
         if (!drag) attrIf(chip, "aria-label", chipLabel(hex, pr.label));
         chip.classList.toggle("active", on); attrIf(chip, "aria-pressed", String(on));
       }

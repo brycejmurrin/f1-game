@@ -9,7 +9,7 @@ import {fileURLToPath} from 'node:url';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import {CONTRACT,GATEWAY_TOOLS,RELEASE,UPSTREAMS} from './chat-gateway.mjs';
+import {captureOccupancy, CONTRACT,GATEWAY_TOOLS,RELEASE,UPSTREAMS} from './chat-gateway.mjs';
 import {safeText, validateHarnessRead} from './apex-harness-sessions.mjs';
 import { isMain } from "../lib/is-main.mjs";
 import {compareGatewayCatalog, DIGEST_FORMAT, inputSchemaDigest, normalizeHostName, parseHostSnapshot,
@@ -69,15 +69,18 @@ function validateHarnessProbe(provider, account) {
   if (provider === 'claude-cloud' && account === undefined) throw new Error('Pass --harness-account for a Claude Cloud reference probe.');
 }
 
+// #12228: a gateway on this tree lists the vendor reads as apex_harness {op}; one deployed before it lists the
+// three route names. A probe keeps its route name in the report and is called through whichever is advertised.
+const HARNESS_ROUTER = 'apex_tools__apex_harness';
 const HARNESS_READ_PROBES = [
-  {name: 'apex_tools__apex_harness_issue', args: {issueNumber: HARNESS_ISSUE}, timeout: HARNESS_TIMEOUT_MS,
+  {name: 'apex_tools__apex_harness_issue', op: 'issue', args: {issueNumber: HARNESS_ISSUE}, timeout: HARNESS_TIMEOUT_MS,
     failure: body => HARNESS_ERRORS.has(body?.error) ? body.error : null,
     valid: body => {
       const read = body?.evidence?.issueRead;
       return body?.ok === true && body.issue?.number === HARNESS_ISSUE && body.issue.state === 'open' &&
         read?.source === 'github.com' && read.issueNumber === HARNESS_ISSUE && read.status === 'succeeded';
     }},
-  {name: 'apex_tools__apex_harness_inbox', args: {limit: 1}, timeout: HARNESS_TIMEOUT_MS,
+  {name: 'apex_tools__apex_harness_inbox', op: 'inbox', args: {limit: 1}, timeout: HARNESS_TIMEOUT_MS,
     failure: body => HARNESS_ERRORS.has(body?.error) ? body.error : null,
     valid: body => body?.ok === true && body.untrustedData === true && body.issue?.number === HARNESS_ISSUE &&
       Number.isInteger(body.scanned) && body.scanned >= 0 && body.scanned <= 1 &&
@@ -88,7 +91,7 @@ function harnessSessionProbe({provider, account}) {
   const providerArgs = provider ? {provider, probe: true, ...(account !== undefined && {account})} : {};
   const readiness = body => Array.isArray(body?.providers)
     ? body.providers.find(row => row?.provider === provider && (account === undefined || row.account === account))?.readiness : undefined;
-  return {name: 'apex_tools__apex_harness_sessions', args: {operation: 'capabilities', ...providerArgs}, timeout: HARNESS_TIMEOUT_MS,
+  return {name: 'apex_tools__apex_harness_sessions', op: 'sessions', args: {operation: 'capabilities', ...providerArgs}, timeout: HARNESS_TIMEOUT_MS,
     target: provider && {provider, ...(account !== undefined && {account})},
     access: provider === 'claude-cloud' ? 'registered_references' : provider ? 'scoped_list' : 'configuration',
     observation: body => readiness(body)?.state,
@@ -246,7 +249,9 @@ async function captureCanary(client, advertised, expectedCheckout) {
   if (server.stale !== false || !Number.isFinite(Date.parse(server.startedAt))) {
     return {...fail('freshness_unverified'), checkout};
   }
-  const occupied = body.lock.held || body.browserJob !== null || body.next?.action === 'wait';
+  const occupancy = captureOccupancy(body);
+  if (occupancy.state === 'unknown') return fail('occupancy_unverified');
+  const occupied = occupancy.state === 'blocked' || body.next?.action === 'wait' || body.next?.action === 'attach';
   return {status: 'pass', expectedCheckout, checkout, occupied};
 }
 
@@ -286,15 +291,16 @@ export async function checkHostedCanary(client, expectedCheckout, {
   let apexStartedAt;
   const selectedProbes = checkHarness || harnessProvider || harnessTargets.length || evidence
     ? [...CANARY_PROBES, ...HARNESS_READ_PROBES, ...targets.map(harnessSessionProbe)] : CANARY_PROBES;
-  for (const {name, args, valid, failure, recovery, target, access, observation, timeout = PROBE_TIMEOUT_MS} of selectedProbes) {
+  for (const {name, op, args, valid, failure, recovery, target, access, observation, timeout = PROBE_TIMEOUT_MS} of selectedProbes) {
     const probe = {name, ...(target && {target}), ...(access && {access})};
-    if (!entries.has(name)) {
+    const call = op && entries.has(HARNESS_ROUTER) ? {name: HARNESS_ROUTER, arguments: {op, ...args}} : {name, arguments: args};
+    if (!entries.has(call.name)) {
       probes.push({...probe, status: 'unavailable'});
       continue;
     }
     const start = performance.now();
     try {
-      const result = await client.callTool({name, arguments: args}, undefined, {timeout});
+      const result = await client.callTool(call, undefined, {timeout});
       const body = canaryBody(result, Boolean(failure));
       let reason = failure?.(body) ?? (result.isError ? 'tool_error' : valid(body) ? null : 'unexpected_response');
       if (!reason && name === APEX_STATUS_PROBE) {

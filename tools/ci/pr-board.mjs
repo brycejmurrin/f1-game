@@ -102,7 +102,7 @@ import { needsSync, verdictLine, ciState } from "./needs-sync.mjs";
 import { ADOPT_RE, RELEASE_RE } from "./lib/gh-rows.mjs";
 import { handoffField, handoffLease, leaseState, adoptedUnleased } from "./lib/lease.mjs";
 import { mergeStatus, mergeFlags, mergeLabel, trainBoardable, ageWord } from "./lib/merge-status.mjs";
-import { isArchived } from "./lib/roles.mjs";
+import { isArchived, fleetRole } from "./lib/roles.mjs";
 import { sessionsFrom, ownerSession, sessionDeath, sessionKey, isSentinel, recordedSentinels, unlistedSentinel, readState } from "./child-health.mjs";
 import fs from "node:fs";
 import { RED } from "./lib/conclusions.mjs";
@@ -279,6 +279,7 @@ export function evaluate(items, { now = Date.now(), deployTip = null, openTrains
       hold: labelNames(pr).includes("hold"),
       mergeHold: hasMergeHold(pr.body),
       land: labelNames(pr).includes("land"),
+      needsOrch: labelNames(pr).includes("needs-orchestrator"),
       owner: handoff.owner,
       next: handoffField(pr.body, "next"),
       afterMerge: handoffField(pr.body, "after-merge"),
@@ -709,6 +710,46 @@ export function ownerlessDraft(row, sessions) {
   return (s && sessionDeath(s)) || null;
 }
 
+/** A tagged PR shepherd with a non-dead row on the saved pages, or null. Pure. */
+export function liveShepherd(sessions) {
+  return (sessions || []).find((s) => s && fleetRole(s) === "Shepherd" && !sessionDeath(s))?.id ?? null;
+}
+
+/** Who covers each open PR (#12309: five PRs sat outside every list after hand-offs dropped them). One word per row:
+ *  `sentinel` (an `ownerless` row while a sentinel lives), `shepherd` (a green draft with no live owner while a
+ *  shepherd lives: its candidates, shepherd-state.mjs), `owner` (a Claude owner session listed and not dead),
+ *  `foreign` (a cursor:/codex:/grok: row the sentinel does not take: FOREIGN-LAPSED routes it), else UNCOVERED with
+ *  the reason. `sentinel`/`shepherd` are session ids or null. Pure. */
+export function coverage(rows, sessions, { sentinel = null, shepherd = null } = {}) {
+  const gone = new Map(ownerGone(rows, sessions).map((g) => [g.number, g]));
+  const byId = new Map((sessions || []).filter((s) => s && s.id).map((s) => [sessionKey(s.id), s]));
+  const out = [];
+  for (const r of rows || []) {
+    const owner = String(r.owner || "-").trim();
+    const put = (by, why = null) => out.push({ number: r.number, by, why });
+    if (ownerless(r, gone.get(r.number) || null) === true) { sentinel ? put("sentinel") : put(null, "ownerless, no live sentinel"); continue; }
+    if (FOREIGN_OWNER.test(owner)) { put("foreign"); continue; }
+    const session = ownerSession(owner);
+    const s = session ? byId.get(sessionKey(session)) : null;
+    if (s && !sessionDeath(s)) { put("owner"); continue; }
+    const why = !session ? `owner ${owner === "-" ? "none" : owner}` : !s ? "owner unlisted" : `owner ${sessionDeath(s)}`;
+    if (r.draft && r.ci === "success" && !r.hold && !/^train\//.test(String(r.branch || ""))) {
+      shepherd ? put("shepherd") : put(null, `green draft, ${why}, no live shepherd`); continue;
+    }
+    put(null, `${r.draft ? "draft" : "ready"} ci=${r.ci || "?"}, ${why}`);
+  }
+  return out;
+}
+
+/** `UNCOVERED #n (<why>)` per row, then ONE `= coverage <n> open: owner a, sentinel b, shepherd c, foreign d; uncovered k` (a `= ` line, so orch-cycle's summary keeps it)
+ *  line (the orchestrator's FULL and LIGHT routines act on it). Pure. */
+export function coverageLines(cov) {
+  const n = (by) => cov.filter((c) => c.by === by).length;
+  const bad = cov.filter((c) => !c.by);
+  return [...bad.map((c) => `UNCOVERED #${c.number} (${c.why}) → re-home: WATCH to the sentinel (ready) or REVIEW to the shepherd (green draft), else CONTINUE PR`),
+    `= coverage ${cov.length} open: owner ${n("owner")}, sentinel ${n("sentinel")}, shepherd ${n("shepherd")}, foreign ${n("foreign")}; uncovered ${bad.length}${bad.length ? `: ${bad.map((c) => `#${c.number}`).join(" ")}` : ""}`];
+}
+
 /** A Hand-off owner on another host (cursor:, codex:, grok:), with or without the `landing` word. */
 const FOREIGN_OWNER = /^(?:landing\s+)?(cursor|codex|grok):/i;
 /** Where a FOREIGN-LAPSED line goes: the host's runner (steward/references/vendors.md; #7854). */
@@ -772,16 +813,22 @@ export function tapLines(t, { now = Date.now() } = {}) {
 }
 
 /** Minutes the orchestrator has to answer a `needs-orchestrator` request: one LIGHT cycle (skill `dispatcher`
- *  other-hosts.md §Cross-host requests and ownership, #8075 row 9). */
+ *  other-hosts.md §Cross-host requests and ownership, #8075 row 9). Kept at 30 on review (#12072 row 2): LIGHT (:04),
+ *  REQUESTS (:19), FULL (:34) and REQUESTS (:49) each run the request scan (routines.md §REQUESTS), so the longest
+ *  wait to the next scan is 15 min, and STALE means at least one scan passed the request by. */
 export const ACK_DEADLINE_MIN = 30;
 const ORCH_COMMENT = /^\s*orchestrator(?:-ack)?:/i;
 const REQUEST_COMMENT = /^\s*(?:request(?:[ -]id)?|nonce)(?:[ \t]*:[ \t]*|[ \t]+)([A-Za-z0-9][\w.-]*)(?=[ \t:\r\n]|$)/i;
 // Examples are not a legacy unmarked ask, even if they're the sole comment.
 const REQUEST_EXAMPLE = /(?:^|[\s>`])(?:request(?:[ -]id)?|nonce)[ \t]*:|(?:^[ \t>]*|`)(?:request(?:[ -]id)?|nonce)[ \t]+[A-Za-z0-9]/im;
 const ACK_COMMENT = /^\s*orchestrator-ack:[ \t]+([A-Za-z0-9][\w.-]*)(?=[ \t:\r\n]|$)/i;
+const ANY_ACK = /^\s*orchestrator-ack:/i;
 
 /** Match ACKs on the same item by exact comment ID or unambiguous request nonce. Old single-request items may
- *  have an unmarked initial request. A bare ACK or unrelated comment cannot settle a marked request. */
+ *  have an unmarked initial request. A bare ACK or unrelated comment cannot settle a marked request. An item whose
+ *  request lives only in the label or the body (no comment but the orchestrator's) is settled by any
+ *  `orchestrator-ack:` comment posted after the item was created: there is no ID or nonce to cite (#12072 row 5,
+ *  #12065 printed `pending` after its 20:49Z ack). */
 export function needsOrchRow(item, comments, now = Date.now()) {
   const list = [...(Array.isArray(comments) ? comments : [])]
     .sort((a, b) => Date.parse(a?.created_at || 0) - Date.parse(b?.created_at || 0) || Number(a.id ?? 0) - Number(b.id ?? 0));
@@ -809,7 +856,9 @@ export function needsOrchRow(item, comments, now = Date.now()) {
     if (request && request.index < index) settled.add(request.index);
   });
   const pending = requests.filter((r) => !settled.has(r.index));
-  const acked = requests.length > 0 && !pending.length;
+  const labelAck = candidates.length ? null
+    : list.find((c) => ANY_ACK.test(String(c.body || "")) && !(Date.parse(c.created_at) < Date.parse(item.created_at || "")));
+  const acked = requests.length > 0 ? !pending.length : Boolean(labelAck);
   const at = pending[0]?.at ?? requests.at(-1)?.at ?? item.created_at ?? null;
   const ageMin = (now - Date.parse(at || "")) / 60000;
   const state = acked ? "acked" : Number.isFinite(ageMin) && ageMin > ACK_DEADLINE_MIN ? "STALE" : "pending";
@@ -857,6 +906,7 @@ function parseArgs(argv) {
     else if (a === "--alarm") out.alarm = true;
     else if (a === "--brief") out.brief = true;
     else if (a === "--taps") out.taps = true;
+    else if (a === "--coverage") out.coverage = true;
     else if (a === "--sessions") {
       if (!argv[i + 1]) return { error: "--sessions needs a saved list_sessions page" };
       out.sessions.push(argv[++i]);
@@ -877,12 +927,19 @@ function parseArgs(argv) {
   if (out.mergedSince && (out.only != null || out.alarm || out.brief)) return { error: "--merged-since is its own list; it takes --json only" };
   if (out.brief && (out.json || out.alarm)) return { error: "--brief is its own output; drop --json / --alarm" };
   if (out.taps && (out.brief || out.alarm || out.mergedSince)) return { error: "--taps is its own list; it takes --json and --pr only" };
+  if (out.coverage && (!out.sessions.length || out.json || out.brief || out.alarm || out.taps || out.mergedSince || out.only != null))
+    return { error: "--coverage is its own list over every open PR; it needs --sessions (and takes --state) only" };
   return out;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const argv = process.argv.slice(2);
   exitIfHelp(argv, `usage: node tools/ci/pr-board.mjs [--json | --brief] [--pr <n>[,<n>…]] [--alarm] [--sessions <saved list_sessions page> ... [--state scratch/orch/state.json]] | --merged-since <T> [--json]
+       node tools/ci/pr-board.mjs --coverage --sessions <page> ... [--state scratch/orch/state.json]
+
+--coverage (#12309) prints one \`UNCOVERED #n (<why>) → re-home …\` line per open PR that neither a live owner, the live
+sentinel (an ownerless row), the live shepherd (a green draft with no live owner) nor a foreign host covers, then ONE
+\`= coverage <n> open: owner a, sentinel b, shepherd c, foreign d; uncovered k: #x …\` line. --brief/table with --sessions print it too.
 
 --pr takes one number or a comma list (--pr 7949,7958 --brief: one line each). --merged-since <ISO | 30m | 3h | 2d> lists the PRs
 merged into the deploy branch at/after T, oldest first (\`#n  <merged_at>  <title>\`), train/ PRs included; json keys: { since, prs: [{ number, title, mergedAt, head, url }] }.
@@ -960,7 +1017,7 @@ Exit 0 printed, 1 --alarm hit, 2 bad args, 3 token or the open-PR list read fail
   // needs-sync.mjs runs FIRST for every row the board would send to SYNC or FIX
   // (a red may be stale, a "dirty" may be generated-file-only): one verdict line each.
   const sync = {};
-  for (const r of v.rows) if (r.suggest === "SYNC" || r.suggest === "FIX") sync[r.number] = needsSync(r.branch, { request: snapshot.get });
+  if (!args.coverage) for (const r of v.rows) if (r.suggest === "SYNC" || r.suggest === "FIX") sync[r.number] = needsSync(r.branch, { request: snapshot.get });
   const needsOrch = args.brief && args.only == null ? measureNeedsOrch(snapshot) : null;
   snapshot.save();
   const syncLine = (n) => (sync[n].ok ? `${verdictLine(sync[n])} (${sync[n].why})` : `= sync needed: unknown (${sync[n].error})`);
@@ -968,7 +1025,8 @@ Exit 0 printed, 1 --alarm hit, 2 bad args, 3 token or the open-PR list read fail
   const goneBy = new Map(gone.map((g) => [g.number, g]));
   const foreign = foreignLapsed(v.rows);
   const foreignBy = new Map(foreign.map((f) => [f.number, f]));
-  if (args.brief) console.log(brief(v, { sync, needsOrch }));
+  if (args.coverage) { /* only the coverage lines below */ }
+  else if (args.brief) console.log(brief(v, { sync, needsOrch }));
   else if (args.json) console.log(JSON.stringify({ rows: v.rows.map((r) => ({ ...r, ...(sync[r.number] ? { sync: sync[r.number] } : {}), foreignLapsed: foreignBy.get(r.number) || null, ownerless: ownerless(r, goneBy.get(r.number) || null), ...(sessionRows ? { ownerGone: goneBy.get(r.number) || null, ownerlessDraft: ownerlessDraft(r, sessionRows) } : {}) })) }, null, 2));
   else {
     console.log(render(v));
@@ -980,8 +1038,11 @@ Exit 0 printed, 1 --alarm hit, 2 bad args, 3 token or the open-PR list read fail
     const live = liveSentinel(sessionRows, recorded);
     const unlisted = live ? null : unlistedSentinel(sessionRows, recorded);
     const sentinel = live || (unlisted && { id: unlisted, live: false });
-    for (const l of ownerGoneLines(gone, { sentinel })) console.log(l);
-    console.log(`= owner-gone: ${gone.length} of ${v.rows.length} open PR(s) (${sessionRows.length} saved session rows)`);
+    if (!args.coverage) {
+      for (const l of ownerGoneLines(gone, { sentinel })) console.log(l);
+      console.log(`= owner-gone: ${gone.length} of ${v.rows.length} open PR(s) (${sessionRows.length} saved session rows)`);
+    }
+    for (const l of coverageLines(coverage(v.rows, sessionRows, { sentinel: live, shepherd: liveShepherd(sessionRows) }))) console.log(l);
   }
   process.exitCode = okExit;
 }

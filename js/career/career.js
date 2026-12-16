@@ -429,10 +429,19 @@ function slots(flavour) {
   return out;
 }
 // Occupancy only: a damaged or newer slot holds a value, so it stays "used" as in slotInfo.
+const occupied = (f, i) => (f === slotFlavour && i === slotIdx && career) || store.get(slotKey(f, i), null) != null;
 function firstFree(flavour) {
   const f = flavourIn(flavour);
-  for (let i = 0; i < SLOTS; i++) if (!(f === slotFlavour && i === slotIdx && career) && store.get(slotKey(f, i), null) == null) return i;
+  for (let i = 0; i < SLOTS; i++) if (!occupied(f, i)) return i;
   return -1;
+}
+// slots(flavour).filter(used).length without a clone and migrate per slot (#12468 P1):
+// a slot is used exactly when it holds a value (an empty key is the only used:false).
+function usedCount(flavour) {
+  const fl = flavour == null ? FLAVOURS : [flavourIn(flavour)];
+  let n = 0;
+  for (const f of fl) for (let i = 0; i < SLOTS; i++) if (occupied(f, i)) n++;
+  return n;
 }
 
 function selectSlot(flavour, i) {
@@ -459,6 +468,9 @@ function selectSlot(flavour, i) {
   career = adoptCalendar(readSlot(f, n));
   adoptTeamIdentity();
   armRevision();
+  // The slot left behind owns its refusal: a conflict or "ended" status must not
+  // read as NOT SAVED on this one (#12465 B3). The migration saves below still win.
+  lastSave = { ok: true, durable: true, reason: null };
   if (career && career.flavour === "myteam" && !calendarProtection) save({ migration: true });
   identityChanged();
   if (applyRegs()) save({ migration: true });   // a different save can have a lower cap
@@ -1091,6 +1103,8 @@ function research(opt) {
   if (!career || !opt || blocked()) return false;
   const key = Parts.ownId ? Parts.ownId(opt) : opt.id;
   if (career.owned.indexOf(key) >= 0) return false;
+  // The garage lists only legal rows; the console must not buy an era-banned or other team's part (#12404 S3).
+  if (Parts.isOptionAvailable && !Parts.isOptionAvailable(opt, teamOf(career.team))) return false;
   const cost = charge(researchCost(opt));
   if (cost > career.money) return false;
   // A refused or non-durable write keeps no purchase (#5575).
@@ -1123,14 +1137,19 @@ function sponsorLabel(sp) {
   return f ? f(sp.value, sp.window) : "";
 }
 
-function sponsorKind(year, idx) {
-  return SPONSOR_KINDS[Math.min(Math.floor(rnd(year, "spon", idx) * SPONSOR_KINDS.length), SPONSOR_KINDS.length - 1)];
+// Keyed on c's own seed: adoptCalendar runs on a slot being loaded while
+// `career` still holds the one being left (#12465 L1).
+function sponsorKind(c, idx) {
+  return SPONSOR_KINDS[Math.min(Math.floor(hash(c ? c.seed : 0, c && c.year, "spon", idx) * SPONSOR_KINDS.length), SPONSOR_KINDS.length - 1)];
 }
 // Which window a round falls in (they tile the season from round 0) and its original kind.
+// A round off the calendar (non-integer, negative, past the finale; 256 with no calendar)
+// has none: a save's Infinity would otherwise never leave the loop (#12439).
 function sponsorSlot(round) {
   let start = 0, idx = 0, kind = null;
+  if (!Number.isInteger(round) || round < 0 || round >= (calendarOf(career).length || 256)) return { start, idx, kind };
   while (start <= round) {
-    kind = sponsorKind(career.year, idx);
+    kind = sponsorKind(career, idx);
     if (start + kind.window > round) break;
     start += kind.window;
     idx++;
@@ -1988,7 +2007,7 @@ function keepClosedSponsors(c) {
   const round = Number.isInteger(c.season.round) ? c.season.round : 0;
   const closed = new Set();
   for (let start = 0, idx = 0; start < round; idx++) {
-    const kind = sponsorKind(c.year, idx);
+    const kind = sponsorKind(c, idx);
     if (start + sponsorCut(c, start, idx, kind).window <= round) closed.add(idx);
     start += kind.window;
   }
@@ -2078,7 +2097,7 @@ return {
   PRIZE, RESEARCH_MULT, TDEV_MAX, TDEV_REACH, TDEV_TO_PACE, START_MONEY, tdevStep,
   planning,
   OBJ_BONUS, OBJ_REP, HISTORY_MAX, CAREER_SEASONS, retire, ended, seasonsLeft, craftScore, seasonCraft,
-  SLOTS, FLAVOURS, slotKey, flavourIn, slotIn, scored, slot, slots, selectSlot, useSlot, deleteSlot, slotRevision, armedRevision, firstFree,
+  SLOTS, FLAVOURS, slotKey, flavourIn, slotIn, scored, slot, slots, selectSlot, useSlot, deleteSlot, slotRevision, armedRevision, firstFree, usedCount,
   data, active, inCareer, conflicted, engage, load, persistMigrations, save, saveStatus, clear, start, state, rnd, hash, seasonSeed,
   GRANT, freeMoney, grant,
   sponsor, sponsorAt, sponsorSlot, sponsorLabel,

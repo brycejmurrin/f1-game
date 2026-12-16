@@ -5,7 +5,7 @@
 // call, a failed hook, a harness-injected turn and a turn result. Pure functions only; under a second.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { extractPage, normalize, render, describeCall, contextRows, renderCtx, eventsFromJsonl } from "../../tools/ci/session-transcript.mjs";
+import { extractPage, parseJson, escapeControlChars, normalize, render, describeCall, contextRows, renderCtx, eventsFromJsonl } from "../../tools/ci/session-transcript.mjs";
 
 const at = (s) => `2026-10-16T07:00:${String(s).padStart(2, "0")}.000Z`;
 let n = 0;
@@ -43,6 +43,24 @@ test("a saved page parses out of its untrusted envelope, with the cursor for the
   assert.equal(p.hasMore, true);
   assert.equal(p.firstId, "f1");
   assert.throws(() => extractPage("no json here"), /no JSON/);
+});
+
+// Retro #11889 R14: #12276's page held a raw control character inside a string ("Bad control character in string
+// literal"); the parser escapes it in place and still reads the page.
+test("a page holding a raw control character (\\u0007) inside a string parses (R14)", () => {
+  const bell = String.fromCharCode(7);
+  const evs = [hear(1, `bell ${bell} rang`), say(2, [{ type: "text", text: `tab\there ${bell}` }])];
+  const raw = JSON.stringify({ ccr: { data: evs, has_more: false } }).replace(/\\u0007/g, bell);
+  assert.ok(raw.includes(bell));
+  assert.throws(() => JSON.parse(raw), /control character/i);
+  for (const page of [raw, `<other-session nonce="n" untrusted="true">\n  ${raw}\n</other-session nonce="n">`]) {
+    const p = extractPage(page);
+    assert.equal(p.events.length, 2);
+    assert.equal(p.events[0].user.internal_anthropic_catchall.message.content, `bell ${bell} rang`);
+  }
+  assert.equal(escapeControlChars(`{\n "a": "x${bell}\\"${bell}"\n}`), `{\n "a": "x\\u0007\\"\\u0007"\n}`);
+  assert.deepEqual(parseJson(`{\n "a": "x${bell}"\n}`), { a: `x${bell}` });
+  assert.throws(() => parseJson("{bad"), SyntaxError);
 });
 
 test("a page the harness saved as JSON (the MCP result, page text escaped inside) parses too (#8055 S7)", () => {

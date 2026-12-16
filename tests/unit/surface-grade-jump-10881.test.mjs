@@ -116,3 +116,20 @@ test("the pit-side ease reaches the floor by outerW (#11011 G342)", () => {
   const mid = p.heightAt(5, 28, 1);
   assert.ok(mid < 5 - 0.03 && mid > p.floorY, `the ease runs between them (${mid})`);
 });
+
+// #12419 M3: the pit-side branch ran before the floor clamp, so a complex whose
+// edge (`keep`) lies past outerW held the apron level beyond outerW.
+test("a pit complex wider than outerW still meets the floor past outerW (#12419 M3)", () => {
+  const n = 100, total = 400;
+  const { TM } = loadSurface(n, total, () => 0);
+  const track = {
+    n, total, hw: new Float32Array(n).fill(6), py: new Float32Array(n).fill(5),
+    px: new Float32Array(n), pz: new Float32Array(n),
+    pit: { side: 1, painted: false, off: { outer: 40 }, bay: { depth: 6 },
+           keep: new Float32Array(n).fill(40), w: new Float32Array(n).fill(1) },
+  };
+  const p = TM.profile({ id: "pit-wide", terrainOuter: 30 }, track);
+  assert.equal(p.outerW, 30);
+  for (const dist of [30, 35, 40, 60]) assert.equal(p.heightAt(5, dist, 1), p.floorY, `pit side at ${dist} m is the floor`);
+  assert.ok(Math.abs(p.heightAt(5, 20, 1) - (5 - 0.03)) < 1e-9, "inside outerW the apron still holds level");
+});

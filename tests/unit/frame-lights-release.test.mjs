@@ -79,3 +79,17 @@ test("an empty lamp set releases once, then allocates nothing on later frames", 
   api.release();
   assert.equal(api.hshLen(), 0, "an explicit release still frees a held table");
 });
+
+test("a crowded field keeps only five car references, breaking wraparound ties in grid order", () => {
+  const api = load(), player = { s: 0 }, track = { total: 5000 };
+  const cars = [80, 70, 60, 50, 40, 30, 4970, 20, 10, 5, 0].map((s, x) => ({ s, x }));
+  for (const field of [cars, cars.slice().reverse(), cars.slice(0, 2), [], cars]) {
+    const frame = { lights: [] };
+    api.appendCarTailLights(frame, track, field, player, false);
+    const dist = c => Math.min(c.s, track.total - c.s);
+    const expected = field.slice().sort((a, b) => dist(a) - dist(b)).slice(0, 5);
+    assert.deepEqual(Array.from(api.sel(), e => e.c.x), expected.map(c => c.x));
+    assert.ok(api.pool().length <= 5);
+    assert.equal(api.pool().filter(e => e.c).length, expected.length);
+  }
+});

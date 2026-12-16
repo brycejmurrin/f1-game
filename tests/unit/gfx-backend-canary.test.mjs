@@ -123,6 +123,21 @@ test("gfx-probe recognizes GLX and rejects WebGPU-only switches before launching
   }
 });
 
+test("gfx-probe identifies the presented canvas and distinguishes a blit-only GLX facade", () => {
+  const src = fnSource(read("tools/gfx/gfx-probe.mjs"), "function readPresentedCanvas()");
+  const capture = new Function("document", "GLX", src + "\nreturn readPresentedCanvas();");
+  const canvas = id => ({ id, toDataURL: () => "data:image/png;base64," + id });
+  const document = { getElementById: canvas };
+  const glx = { backendState: () => ({ api: "webgl2", softPresent: true }) };
+  assert.deepEqual(capture(document, glx), { el: "#game-soft", png: "game-soft", blitOnly: true });
+  assert.equal(capture(document, { ...glx, capturePixels() {} }).blitOnly, false);
+  assert.equal(capture(document, undefined).blitOnly, false);
+  const main = { getElementById: id => id === "game" ? canvas(id) : null };
+  const wgx = { backendState: () => ({ api: "webgpu", softPresent: true }) };
+  assert.deepEqual(capture(main, wgx), { el: "#game", png: "game", blitOnly: false });
+  assert.throws(() => capture({ getElementById: () => null }, glx), /presented canvas/);
+});
+
 test("gfx-probe cannot report a stale optional frame as fresh", () => {
   const probe = read("tools/gfx/gfx-probe.mjs");
   assert.match(probe, /ATTEMPT_ARTIFACTS\s*=\s*\[[^\]]*"frame\.png"/,
@@ -4274,12 +4289,11 @@ test("the boot canary holds across a run of frames, and no path arms it behind s
 // RendererBoot.start() itself, booted in a VM: the canary's strike ledger
 // across cold boots that share one localStorage. `bindPick` = the deferred
 // backend's create() succeeds; GLX always attaches.
-function rendererBootRun(ls, { bindPick = true, xrPick = null, realGfx = false, calls = [], ss = new Map(), build = undefined } = {}) {
+function rendererBootRun(ls, { bindPick = true, realGfx = false, calls = [], ss = new Map(), build = undefined } = {}) {
   const ctx = vm.createContext({
     ApexRoster: { DEFERRED: { three: ["tlx.js"], webgpu: ["wgx.js"], webgl2: ["glx.js"] } },
     localStorage: makeStorage(ls),
     sessionStorage: makeStorage(ss),
-    ApexXR: { bootPick: () => xrPick },
     // requestAdapter must resolve: unset default skips three.webgpu when it is null.
     navigator: { gpu: { requestAdapter: async () => ({}) } },
     location: { reload() { throw new Error("no reload expected"); } },
@@ -4309,7 +4323,6 @@ test("unset default skips three.webgpu when requestAdapter is null", async () =>
     ApexRoster: { DEFERRED: { three: ["tlx.js"], webgpu: ["wgx.js"], webgl2: ["glx.js"] } },
     localStorage: makeStorage(ls),
     sessionStorage: makeStorage(ss),
-    ApexXR: { bootPick: () => null },
     navigator: { gpu: { requestAdapter: async () => null } },
     location: { reload() { throw new Error("no reload expected"); } },
     document: { createElement: () => ({}), head: { appendChild() {} } },
@@ -4329,22 +4342,6 @@ test("unset default skips three.webgpu when requestAdapter is null", async () =>
   assert.equal(boot.bound, false, "no-adapter unset boot stays on GLX");
   assert.deepEqual(calls, ["GLX.init"], "must not fetch TLX / three.webgpu");
   assert.equal(ls.has("apex26.gfxBackend"), false, "must not persist webgl2 over unset");
-});
-
-test("XR's resolved backend reaches Gfx without changing the saved 2D renderer", async () => {
-  for (const saved of [null, "webgl2", "webgpu", "three"]) {
-    const ls = new Map(saved ? [["apex26.gfxBackend", saved]] : []), calls = [];
-    const rb = rendererBootRun(ls, { xrPick: "three", realGfx: true, calls });
-    const boot = await rb.start();
-    assert.equal(boot.bound, true, "XR binds TLX over saved " + saved);
-    assert.equal(boot.gfx.api, "three");
-    assert.deepEqual(calls, ["tlx.js", "TLX.create"]);
-    assert.equal(ls.get("apex26.gfxBackend") ?? null, saved, "the 2D choice survives XR");
-  }
-  const ls = new Map([["apex26.gfxBackend", "three"]]), calls = [];
-  assert.equal((await rendererBootRun(ls, { xrPick: "webgl2", realGfx: true, calls }).start()).bound, false);
-  assert.deepEqual(calls, ["GLX.init"], "ordinary VR still selects GLX without loading TLX");
-  assert.equal(ls.get("apex26.gfxBackend"), "three");
 });
 
 test("a GLX fallback boot that proves itself does not erase the pick's crash strike", async () => {
@@ -6698,12 +6695,12 @@ test("TLX ignores old epochs, inspector/lost-device completions and disjoint res
   assert.equal(h.ms(), -1); assert.equal(h.timer().samples, 1); assert.equal(h.timer().sampleAt, -1);
 });
 
-function glxTimerFixture() {
+function glxTimerFixture(queryHooks = {}) {
   const src = read("js/render/glx/gpu-timer.js");
   let now = 100, disjoint = false, lost = false, available = true;
   const ext = { TIME_ELAPSED_EXT: 1, GPU_DISJOINT_EXT: 2 };
   const gl = { QUERY_RESULT_AVAILABLE: 3, QUERY_RESULT: 4, createQuery: () => ({}), beginQuery() {}, endQuery() {}, deleteQuery() {},
-    getParameter: () => disjoint, getQueryParameter: (_q, k) => k === 3 ? available : 4e6 };
+    getParameter: () => disjoint, getQueryParameter: (_q, k) => k === 3 ? available : 4e6, ...queryHooks };
   const make = new Function("gl", "ext", "clock", "ctxGone", `
     let _gpuTimerExt = ext, _gpuTimerOn = false, _gpuQPending = [], _gpuQActive = null, _gpuMs = -1;
     let _gpuSamples = 0, _gpuSampleAt = -1;
@@ -6715,6 +6712,53 @@ function glxTimerFixture() {
   `);
   return { ...make(gl, ext, () => now, () => lost), clock(t) { now = t; }, disjoint(v) { disjoint = v; },
     lost() { lost = true; }, ready(v) { available = v; } };
+}
+
+test("GLX keeps sampling when results take longer than the query ring", () => {
+  let frame = 0, created = 0, deleted = 0, peak = 0;
+  const h = glxTimerFixture({
+    createQuery() { created++; peak = Math.max(peak, created - deleted); return { frame }; },
+    deleteQuery() { deleted++; },
+    getQueryParameter(q, key) {
+      const ready = frame - q.frame >= 8;
+      if (key === this.QUERY_RESULT_AVAILABLE) return ready;
+      assert.ok(ready, "never block for an unfinished query");
+      return 4e6;
+    },
+  });
+  h.timer(true);
+  for (; frame < 120; frame++) { h.begin(); h.end(); }
+  assert.ok(h.timer().samples > 5, "submissions resume after the first batch");
+  assert.equal(h.ms(), 4);
+  assert.ok(peak <= 5);
+  assert.equal(deleted, h.timer().samples, "no evictions");
+  h.timer(false);
+  assert.equal(deleted, created);
+});
+
+for (const invalid of ["availability", "result"]) {
+  test(`GLX discards null query ${invalid} and resumes sampling`, () => {
+    const deleted = [];
+    let next = 0;
+    const h = glxTimerFixture({
+      createQuery() { return { id: ++next }; },
+      deleteQuery(q) { deleted.push(q.id); },
+      getQueryParameter(q, key) {
+        if (key === this.QUERY_RESULT_AVAILABLE) return q.id === 2 && invalid === "availability" ? null : true;
+        if (q.id === 2) {
+          assert.equal(invalid, "result", "never read a query with unknown availability");
+          return null;
+        }
+        return q.id === 1 ? 4e6 : 0;
+      },
+    });
+    h.timer(true); h.begin(); h.end();
+    h.clock(120); h.begin(); h.end();
+    assert.deepEqual(deleted, [1, 2]);
+    assert.deepEqual([h.timer().samples, h.ms(), h.timer().sampleAt], [1, 4, 100]);
+    h.clock(130); h.begin(); h.end();
+    assert.deepEqual([h.timer().samples, h.ms(), h.timer().sampleAt], [2, 0, 130], "a real zero still counts");
+  });
 }
 
 test("GLX timing serial counts completed queries, not cached reads, and survives invalidation", () => {

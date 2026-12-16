@@ -153,7 +153,7 @@ const RaceInsights = (function () {
       if (mode === "apex") {
         const L = G.track && G.track.total, turns = (G.track && G.track.def && G.track.def.turns) || [];
         const ahead = L > 0 ? Math.min(...turns.map(f => ((f * L - c.s) % L + L) % L).filter(d => d > 1)) : Infinity;
-        if (!Number.isFinite(ahead)) { drill = null; return false; }
+        if (!Number.isFinite(ahead)) { drill = null; return refuse("NO TURN AHEAD TO APEX"); }
         drill.endProg = c.prog + ahead + APEX_RUNOUT;
       }
       // THERMAL: one run to a gate THERMAL_LINE m before the timing line, in the car's own cumulative arc.
@@ -410,7 +410,8 @@ const RaceInsights = (function () {
       if (mode !== "backmarkers" && RaceControl.isOut(r)) {
         failDrill("the rival dropped out"); finishDrill(current, c); return;
       }
-      if (G.cautionInfo && G.cautionInfo().level > 0) { failDrill("a caution neutralised the fight"); finishDrill(current, c); return; }
+      // cautionLevel, not cautionInfo: this runs every tick and only the level is read (no record built).
+      if (G.cautionLevel && G.cautionLevel() > 0) { failDrill("a caution neutralised the fight"); finishDrill(current, c); return; }
       const gap = gapTo(r, c);
       if (gap == null) return;
       drill.gapNow = gap;

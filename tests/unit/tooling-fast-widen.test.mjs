@@ -3,6 +3,7 @@
 // beyond added or moved file entries (1222 files)"; an agent-surface file under .codex/ or .agents/ unpinned).
 // A shared helper routes to the tests that import it (a bounded reverse import closure), a rows-only groups.json
 // edit to the tests that read groups.json plus the moved rows, and the agent-surface paths are now pinnable.
+import "../helpers/git-fixture-env.mjs"; // FIRST: scrubs the GIT_DIR & co. a git hook exports (#1807)
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -12,6 +13,8 @@ import { helperRoute, groupsRowDelta, GROUPS_READER_KEYS, HELPER_ROUTE_MAX, buil
   selectToolingFastChanged } from "../../tools/ci/tooling-fast-select.mjs";
 import { readImpactPins } from "../../tools/lib/impact-map.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { gitIn, initRepo, commitAll } from "../helpers/git-fixture-env.mjs";
+import { changedVsDeploy, changedSelection, staleBaseRefusal, widenedLine, ageText, OLD_BASE_SEC } from "../../tools/ci/tooling-fast.mjs";
 
 // Fixture paths are built from a prefix so docs-integrity's source-path scan does not read them as dead pointers.
 const HLP = "tests/helpers/";
@@ -179,4 +182,92 @@ test("an impact-map unit pin's target names its key (a mis-keyed pin guards noth
   assert.deepEqual(stray, [], "re-key the pin to a file the test reads");
   const vs = U + "vsfriend-head-200.test.mjs";
   assert.deepEqual(unitPinRows().filter(([, t]) => t === vs).map(([key]) => key), ["css/overlays.css"]);
+});
+
+// #11996: 4 of 6 fresh cloud workers ran a `--changed` floor against a deploy ref their checkout had already passed
+// (a branch cut from a NEWER tip than the clone's origin/<deploy>, or a shallow cut), and it widened to ~1700 files
+// for 10–20 min. A local floor now refuses at once (exit 4) with the fetch on the first line; fetched, it selects the
+// branch diff.
+test("#11996 a branch cut from a newer tip than origin/<deploy>: refused naming the fetch, then the branch diff", () => {
+  const dir = mkTmpDir("apex-ff-stale-");
+  const g = initRepo(dir, { branch: "deploy" });
+  try {
+    fs.writeFileSync(path.join(dir, "a.js"), "1\n"); const a = commitAll(dir, "deploy A");
+    for (let i = 1; i <= 3; i++) {
+      g("checkout", "-q", "-b", `pr${i}`, "deploy");
+      fs.writeFileSync(path.join(dir, `landed${i}.js`), `${i}\n`); commitAll(dir, `pr ${i}`);
+      g("checkout", "-q", "deploy");
+      g("merge", "-q", "--no-ff", "-m", `Merge pull request #${i} from o/pr${i}`, `pr${i}`);
+    }
+    const b = g("rev-parse", "HEAD");
+    g("checkout", "-q", "-b", "work", b);
+    fs.writeFileSync(path.join(dir, "t.js"), "1\n"); commitAll(dir, "topic");
+    g("update-ref", "refs/remotes/origin/deploy", a); // the clone's ref predates the tip the branch was cut from
+
+    const d = changedVsDeploy(dir, { branch: "deploy" });
+    assert.equal(d.base.sha, a, "premise: the stale ref is the merge-base");
+    assert.deepEqual(d.paths.filter((f) => f.startsWith("landed")).sort(), ["landed1.js", "landed2.js", "landed3.js"],
+      "premise: the diff carries the landings, so the selection would widen");
+    assert.equal(d.base.newer, b, "no merge into the branch: the newest first-parent landing names the newer tip");
+    assert.equal(staleBaseRefusal(d.base).split("\n")[0],
+      `[tooling-fast] --changed refused (exit 4): stale deploy base origin/deploy@${a.slice(0, 12)} (${ageText(d.base.ageSec)} old) — ` +
+      `HEAD already holds a newer tip ${b.slice(0, 12)}, so the diff carries every commit landed since. Fetch it, then re-run: git fetch origin deploy`,
+      "the first line names the fetch");
+    // The selection a LOCAL --changed floor makes refuses before selecting anything; CI keeps the WARNING line only.
+    assert.throws(() => changedSelection({ noSyncShortcut: true }, { vsDeploy: () => d, env: {} }),
+      (e) => e.code === "STALE_DEPLOY_BASE" && e.message === staleBaseRefusal(d.base));
+    assert.equal(changedSelection({ noSyncShortcut: true }, { vsDeploy: () => d, env: { GITHUB_ACTIONS: "true" } }).meta.base.newer, b);
+
+    g("update-ref", "refs/remotes/origin/deploy", b); // fetched
+    const fresh = changedVsDeploy(dir, { branch: "deploy" });
+    assert.equal(fresh.base.newer, null);
+    assert.equal(staleBaseRefusal(fresh.base, { widened: "x" }), null);
+    assert.deepEqual(fresh.paths, ["t.js"], "the branch diff");
+  } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
+});
+
+test("#11996 a shallow cut inside base..HEAD refuses a WIDENED selection naming --deepen; deepened, the branch diff", () => {
+  const src = mkTmpDir("apex-shallow-src-");
+  const dst = mkTmpDir("apex-shallow-dst-");
+  const g = initRepo(src, { branch: "deploy" });
+  try {
+    fs.writeFileSync(path.join(src, "o.js"), "0\n"); commitAll(src, "root");
+    g("checkout", "-q", "-b", "work");
+    fs.writeFileSync(path.join(src, "w.js"), "1\n"); const w1 = commitAll(src, "topic");
+    g("checkout", "-q", "deploy");
+    for (let i = 1; i <= 3; i++) { fs.writeFileSync(path.join(src, `d${i}.js`), `${i}\n`); commitAll(src, `deploy ${i}`); }
+    g("checkout", "-q", "work");
+    g("merge", "-q", "--no-edit", "deploy"); // a sync merge
+    fs.rmSync(dst, { recursive: true, force: true });
+    gitIn(src)("clone", "-q", "--depth", "2", "--no-single-branch", "-b", "work", `file://${src}`, dst);
+    const h = gitIn(dst);
+    assert.equal(h("rev-parse", "--is-shallow-repository"), "true", "premise: a shallow clone");
+
+    const d = changedVsDeploy(dst, { branch: "deploy" });
+    assert.equal(d.base.ref, "origin/deploy");
+    assert.equal(d.base.shallowCut, w1, "the clone's cut sits inside base..HEAD");
+    assert.equal(staleBaseRefusal(d.base), null, "a narrow selection on a cut is left alone");
+    assert.equal(staleBaseRefusal(d.base, { widened: "tests/groups.json changed" }).split("\n")[0],
+      `[tooling-fast] --changed refused (exit 4): shallow clone — base..HEAD is cut at ${w1.slice(0, 12)}, so ` +
+      `origin/deploy@${d.base.sha.slice(0, 12)} (${ageText(d.base.ageSec)} old) may not be this branch's fork point and the ` +
+      "selection widened. Deepen it, then re-run: git fetch --deepen=200 origin deploy", "the first line names the fetch");
+
+    h("fetch", "-q", "--deepen=5", "origin");
+    const deep = changedVsDeploy(dst, { branch: "deploy" });
+    assert.equal(deep.base.shallowCut, undefined);
+    assert.equal(staleBaseRefusal(deep.base, { widened: "x" }), null);
+    assert.deepEqual(deep.paths, ["w.js"], "the branch diff");
+  } finally {
+    for (const d of [src, dst]) fs.rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+});
+
+test("#11996 an old base is named, with the fetch, on the WIDENED: first line; a recent one is not", () => {
+  const sha = "a".repeat(40);
+  const base = (ageSec) => ({ ref: "origin/deploy", sha, ageSec });
+  assert.equal(widenedLine({ widened: "index.html non-script change", base: base(15 * 3600) }, 1682),
+    `WIDENED: index.html non-script change (1682 files) — base origin/deploy@${sha.slice(0, 12)} is 15h old; ` +
+    "if that is not this branch's fork point: git fetch origin deploy, then re-run");
+  assert.equal(widenedLine({ widened: "x", base: base(OLD_BASE_SEC - 60) }, 9), "WIDENED: x (9 files)");
+  assert.equal(widenedLine({ widened: "x" }, 9), "WIDENED: x (9 files)");
 });

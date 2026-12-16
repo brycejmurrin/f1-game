@@ -2,7 +2,8 @@ name: Tip sweep
 
 # Every 2 h, when the deploy tip moved: run each browser group that no merge since its own last sweep routed, on the
 # deploy branch, outside the PR lanes (#7907; #7517 §3 row 6, decision D4 A). tools/ci/tip-sweep.mjs plans (pure,
-# tests/unit/tip-sweep.test.mjs); circuits runs in time-packed shards and other groups run whole. The verdict goes
+# tests/unit/tip-sweep.test.mjs); circuits and ui (#11942) run in time-packed shards (SWEEP_SHARDS) and other
+# groups run whole. The verdict goes
 # to the Board through tip-alarm.yml, which reads the `sweep <group>` and `sweep <group> <shard>/<total>` jobs.
 #
 # Not a gate: nothing requires it. Optional browser work: when queue-depth.mjs says the Linux pool is busy, the plan

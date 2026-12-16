@@ -840,8 +840,8 @@ test("the gardener card leads with the apex-lsp tools and the gardener skill lau
   const card = read(".claude/agents/gardener.md");
   const tools = (card.match(/^tools:\s*(.+)$/m) || [])[1] || "";
   const list = tools.split(",").map((s) => s.trim());
-  const lsp = ["lsp_outline", "lsp_references", "lsp_callers", "lsp_symbols", "lsp_definition", "lsp_hover",
-    "lsp_diagnostics", "output_read"].map((n) => `mcp__apex-lsp__${n}`);
+  // #12228 Shape A: apex-lsp lists two routers (lsp {op}, lsp_diagnostics {mode}) and the gateway's output_read.
+  const lsp = ["lsp", "lsp_diagnostics", "output_read"].map((n) => `mcp__apex-lsp__${n}`);
   assert.deepEqual(list.slice(0, lsp.length), lsp, "gardener tools: the apex-lsp tools first, all of them");
   assert.ok(list.includes("Grep"), "Grep stays (Bryce ~02:33Z), for text shapes only");
   assert.match(card, /^disallowedTools: Write, Edit, NotebookEdit$/m);
@@ -907,7 +907,7 @@ test("each reporter card ends with a filled example report the subagent-contract
 // #11570: finding-verifier used apex-lsp on 0 of 316 calls and both reporter cards drew contract rejections.
 test("finding-verifier is LSP-first on js/ symbols and its verdict is one of four words; code-hunter names its closing lines (#11570)", () => {
   const fv = read(".claude/agents/finding-verifier.md").replace(/\s+/g, " ");
-  assert.match(fv, /LSP first, required: a claim that names a JS symbol in `js\/` starts with `lsp_definition` or `lsp_references` on that symbol, before any Grep\.\*\* Grep is for non-JS text only/, "F1");
+  assert.match(fv, /LSP first, required: a claim that names a JS symbol in `js\/` starts with `lsp \{op: "definition"\}` or op `references` on that symbol, before any Grep\.\*\* Grep is for non-JS text only/, "F1");
   assert.match(fv, /The verdict cell is exactly one of four words: CONFIRMED, STALE, REFUTED, NEEDS-BROWSER .*a partly true claim is REFUTED, with the true part in `evidence:`\. Every cite is repo-relative/, "F2");
   const ch = read(".claude/agents/code-hunter.md");
   const ex = ch.indexOf("## Filled example");

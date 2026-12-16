@@ -291,12 +291,12 @@ const TrackShape = (function () {
     const key = (cx, cz) => cx + "," + cz;
     const bounds = (i) => { const j = (i + 1) % n; return [Math.floor(Math.min(px[i], px[j]) / cell), Math.floor(Math.max(px[i], px[j]) / cell), Math.floor(Math.min(pz[i], pz[j]) / cell), Math.floor(Math.max(pz[i], pz[j]) / cell)]; };
     for (let i = 0; i < n; i++) { const [x0, x1, z0, z1] = bounds(i); for (let cx = x0; cx <= x1; cx++) for (let cz = z0; cz <= z1; cz++) { const k = key(cx, cz); (grid.get(k) || grid.set(k, []).get(k)).push(i); } }
-    const seen = new Set(), out = [];
+    const seen = new Set(), out = [], skip = Math.max(gap, 1);
+    // Each cell receives segments in increasing order, so a < b implies i < j.
     for (const list of grid.values()) {
       for (let a = 0; a < list.length; a++) for (let b = a + 1; b < list.length; b++) {
-        const i = Math.min(list[a], list[b]), j = Math.max(list[a], list[b]);
-        const dg = Math.min(j - i, n - (j - i));
-        if (dg <= Math.max(gap, 1)) continue;   // adjacent segments share a node: never a crossing
+        const i = list[a], j = list[b], delta = j - i;
+        if (delta <= skip || n - delta <= skip) continue;   // adjacent segments share a node: never a crossing
         const sk = i + ":" + j; if (seen.has(sk)) continue; seen.add(sk);
         const hit = segIntersect(px[i], pz[i], px[(i + 1) % n], pz[(i + 1) % n], px[j], pz[j], px[(j + 1) % n], pz[(j + 1) % n]);
         if (hit) out.push({ i, j, x: hit[0], z: hit[1] });
@@ -323,8 +323,8 @@ const TrackShape = (function () {
         const list = grid.get(key(cx + ox, cz + oz)); if (!list) continue;
         for (const j of list) {
           if (j <= i) continue;
-          const dg = Math.min(j - i, n - (j - i));
-          if (dg <= minArc) continue;
+          const delta = j - i;
+          if (delta <= minArc || n - delta <= minArc) continue;
           const dy = py ? Math.abs(py[i] - py[j]) : 0;
           if (dy >= vSep) continue;
           const dist = hyp(px[i] - px[j], pz[i] - pz[j]), gap = hw ? dist - hw[i] - hw[j] : dist;

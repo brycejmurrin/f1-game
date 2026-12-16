@@ -44,7 +44,8 @@ function load(initial = {}, durable = true, reduced = false, document, globals =
   loadDom(context);   // Dom.paintPressed (#9550): dom.js loads long before the Studio
   vm.runInContext(bodySource, context, { filename: absSrc("js/ui/appearance-studio-ui.js") }); vm.runInContext(source, context, { filename: absSrc("js/ui/appearance-studio.js") });
   if (document && open) context.AppearanceStudio.initUI();
-  return { studio: context.AppearanceStudio, values, writes, owners };
+  // The preset table lives on the lazy body only (#12511): the eager stub never read it.
+  return { studio: context.AppearanceStudio, body: context.AppearanceStudioBody, values, writes, owners };
 }
 const plain = (v) => JSON.parse(JSON.stringify(v));
 
@@ -303,7 +304,7 @@ test("Undo restores the last visual batch; current-screen preset preserves other
 
 test("Screen profile scope covers pause layout keys and HUD style (#4920)", () => {
   assert.equal(studioForScope().includes("hudProfile"), true, "FOCUS / BROADCAST set the HUD style the HUD preview heading shows");
-  const { studio, values } = load({ pauseLayout: "sidebar", pauseSide: "left", pauseDim: "off", hudProfile: "standard", uiTheme: "light" });
+  const { studio, body, values } = load({ pauseLayout: "sidebar", pauseSide: "left", pauseDim: "off", hudProfile: "standard", uiTheme: "light" });
   studio.applyPreset("focus", "screen");           // previewPage is "home": the HUD keys stay
   assert.equal(values.hudProfile, "standard");
   // Boot the Studio with the explicit profile target already picked.
@@ -331,7 +332,7 @@ test("Screen profile scope covers pause layout keys and HUD style (#4920)", () =
   // Every key a preset sets is either device-wide or owned by one screen.
   const DEVICE_WIDE = new Set(["uiTheme", "menuAccent", "menuAccentHex", "textSize", "uiContrast", "cvdMode", "speedUnits", "menuHelp", "motion", "uiScale"]);
   const owned = new Set(Object.values(studio.SCREEN_KEYS).flat());
-  for (const p of studio.PRESETS) for (const k of Object.keys(p.values)) {
+  for (const p of body.PRESETS) for (const k of Object.keys(p.values)) {
     assert.ok(owned.has(k) || DEVICE_WIDE.has(k), p.id + " sets " + k + ", which no THIS SCREEN scope owns");
   }
   for (const k of ["pauseLayout", "pauseSide", "pauseDim", "lookPause"]) assert.ok(studio.SCREEN_KEYS.pause.includes(k), "pause scope owns " + k);
@@ -602,7 +603,7 @@ test("one home (#2846): the Studio builds no second copy and jumps to HUD and mo
 
 test("cosmetic presets retain accessibility and units without writing those preferences", () => {
   const preferences = { motion: "reduce", textSize: "larger", uiScale: 137.5, uiContrast: "high", cvdMode: "tritan", speedUnits: "mph", cbCues: "on" };
-  for (const {id: preset} of load().studio.PRESETS) {
+  for (const {id: preset} of load().body.PRESETS) {
     const { studio, values, writes } = load(preferences);
     const before = plain(studio.snapshot());
     studio.applyPreset(preset);
@@ -621,7 +622,7 @@ const LIVE = Object.freeze({ uiScale: 61, textSize: "large", uiContrast: "high",
   hudLayout: { v: 4, standard: { cockpit: {}, helmet: { tower: { x: 0, y: 0, s: 80 }, limits: { x: -73.97, y: -2.83, s: 70 } } } }, layoutPreset: "shipped" });
 
 test("preset tiles keep Bryce's live UI SIZE, main-menu layout and ARRANGE HUD layout (#5058)", () => {
-  for (const {id: preset} of load().studio.PRESETS) {
+  for (const {id: preset} of load().body.PRESETS) {
     const { studio, values, writes } = load(structuredClone(LIVE));
     assert.equal(studio.applyPreset(preset), true);
     for (const key of ["uiScale", "titleLayout", "hudLayout", "layoutPreset", "textSize", "uiContrast"]) {
@@ -634,14 +635,14 @@ test("preset tiles keep Bryce's live UI SIZE, main-menu layout and ARRANGE HUD l
 test("preset tiles keep custom HUD sizes, opacities, the pause layout and screen looks; a named look is merged (#5058)", () => {
   const mine = { ...structuredClone(LIVE), hudScale: 155.25, hudBtnScale: 245, hudBtnOpacity: 65, hudPanelOpacity: 80,
     pauseLayout: "sidebar", pauseSide: "right", pauseDim: "soft", lookGarage: { btn: 125, pw: 135 }, lookCareer: { density: "tight", corners: "sharp" }, lookDesigner: { size: 150 } };
-  for (const {id: preset} of load().studio.PRESETS) {
+  for (const {id: preset} of load().body.PRESETS) {
     const { studio, values, writes } = load(structuredClone(mine));
     studio.applyPreset(preset);
     for (const key of ["hudScale", "hudBtnScale", "hudBtnOpacity", "hudPanelOpacity", "titleLayout", "pauseLayout", "pauseSide", "pauseDim", "lookGarage", "lookDesigner"]) {
       assert.equal(new Set(writes).has(key), false, preset + " leaves " + key + " unwritten");
       assert.deepEqual(plain(values[key]), plain(mine[key]), preset + " keeps " + key);
     }
-    const named = studio.PRESETS.find((p) => p.id === preset).values.lookCareer;
+    const named = load().body.PRESETS.find((p) => p.id === preset).values.lookCareer;
     assert.deepEqual(plain(values.lookCareer), { ...mine.lookCareer, ...named }, preset + " merges lookCareer");
   }
 });
@@ -660,9 +661,9 @@ test("scene chip, profile apply and UNDO keep Bryce's live profile; RESET SCOPE 
 });
 
 test("no preset value names a key presets preserve (no dead FOCUS / SUNLIGHT values)", () => {
-  const { studio } = load(), preserved = new Set(studio.PRESET_PRESERVE);
+  const { body } = load(), preserved = new Set(body.PRESET_PRESERVE);
   for (const k of ["uiScale", "hudScale", "hudBtnScale", "titleLayout", "pauseLayout"]) assert.equal(preserved.has(k), true, k);
-  for (const p of studio.PRESETS) for (const k of Object.keys(p.values)) assert.equal(preserved.has(k), false, p.id + " sets preserved key " + k);
+  for (const p of body.PRESETS) for (const k of Object.keys(p.values)) assert.equal(preserved.has(k), false, p.id + " sets preserved key " + k);
 });
 
 test("DESIGNER SIZE (lookDesigner) is a Studio visual key: profiles carry it and RESET SCOPE covers it (#5060)", () => {

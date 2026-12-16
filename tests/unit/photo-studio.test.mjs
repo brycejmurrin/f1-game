@@ -98,6 +98,7 @@ function boot(options = {}) {
   // Dom.rovingStep / Dom.paintPressed: js/ui/dom.js is eager and loads before the studio body.
   loadDom(ctx);   // idempotent; withModalFocus already loaded it
   vm.runInContext(librarySource, ctx, { filename: absSrc("js/ui/photo-library.js") });
+  if (options.library) ctx.PhotoLibrary = Object.freeze({ ...ctx.PhotoLibrary, library: options.library });   // a fake store (#12508)
   vm.runInContext(bodySource, ctx, { filename: absSrc("js/ui/photo-studio-ui.js") }); vm.runInContext(source, ctx, { filename: absSrc("js/ui/photo-studio.js") });
   // LightStore.set's shape: the live LT plus whatever profiles object G._ltStore holds right now.
   const ltStore = { set: (id, v) => {
@@ -1260,6 +1261,52 @@ test("an untouched frame follows the window, and a tall photo sets the portrait 
   assert.equal(imported.storage.get("apex26.photoBackgroundPortrait") || "", "");
 });
 
+// #12508: a stored row's MENU BACKGROUND reads the full-size image asynchronously.
+test("stored-photo MENU BACKGROUND ignores a stale read, runs one read per tap burst, and never saves the thumb", async () => {
+  const reads = [];
+  const fake = (action, id) => {
+    if (action === "list") return Promise.resolve([{ id: 7, at: 1, title: "Stored", thumb: "data:thumb", aspect: 16 / 9 }]);
+    if (action === "background") return new Promise((resolve, reject) => reads.push({ id, resolve, reject }));
+    return Promise.resolve(null);
+  };
+  const boot1 = async () => {
+    const b = boot({ homeScene: "garage", library: fake }); b.api.open({ source: "garage" }); await turn();
+    const button = b.dom.byId("ps-library").children[0].children.find((el) => el.textContent.endsWith("MENU BACKGROUND"));
+    return { b, button };
+  };
+  const unchanged = (b, why) => {
+    assert.equal(b.PS.background() || "", "", why + ": no background write");
+    assert.equal(b.storage.has("apex26.photoBackground"), false, why);
+    assert.equal(b.scene.value, "garage", why + ": Home scene untouched");
+  };
+
+  // (1) The studio closes and reopens while the read is pending: the late result is dropped.
+  let { b, button } = await boot1();
+  reads.length = 0; button.click();
+  b.api.close(false); b.api.open({ source: "garage" }); await turn();
+  b.dom.byId("ps-message").textContent = "";
+  reads[0].resolve("data:image/jpeg;base64,FULL"); await turn();
+  unchanged(b, "late read after a generation bump");
+  assert.equal(b.dom.byId("ps-message").textContent, "", "nothing spoken into the reopened studio");
+
+  // (2) Two taps while a read is pending: one read, one write.
+  ({ b, button } = await boot1());
+  reads.length = 0; button.click(); button.click();
+  assert.equal(reads.length, 1, "a double tap runs one read");
+  reads[0].resolve("data:image/jpeg;base64,FULL"); await turn();
+  assert.equal(b.PS.background(), "data:image/jpeg;base64,FULL");
+  assert.equal(b.dom.byId("ps-message").textContent, "Landscape menu background set.");
+  button.click(); assert.equal(reads.length, 2, "the guard clears once the read settles");
+
+  // (3) A rejected or empty read never falls back to the low-res thumb.
+  for (const fail of [(r) => r.reject(new Error("IDB gone")), (r) => r.resolve(null)]) {
+    ({ b, button } = await boot1());
+    reads.length = 0; button.click(); fail(reads[0]); await turn();
+    unchanged(b, "failed read");
+    assert.equal(b.dom.byId("ps-message").textContent, "Full-size photo unavailable. The menu background is unchanged.");
+  }
+});
+
 test("a captured or saved photo selects its own Home scene after the image is stored", async () => {
   for (const full of [false, true]) {
     const b = boot({homeScene: "garage", storageFull: full});
@@ -2413,6 +2460,27 @@ test("#11087: a Fog pick at default time of day survives the menuKey rebuild", a
     assert.ok(G.frame.fogDensity > palFog + 0.0005, "Fog fogDensity " + G.frame.fogDensity + " beats palette " + palFog);
     assert.notDeepEqual(Array.from(G.frame.ambientSky), Array.from(G.track.def.palette.ambientSky), "ambient is the Fog profile, not def.palette");
   } finally { g.close(); }
+});
+
+test("imageAspect keeps equal-length backgrounds with identical tails independent", () => {
+  const images = [], ready = [];
+  class Image { set src(v) { images.push(this); } }
+  const ctx = vm.createContext({ Image });
+  vm.runInContext(source, ctx, { filename: absSrc("js/ui/photo-studio.js") });
+  const P = ctx.PhotoStudio;
+  const url = header => "data:image/jpeg;base64," + header + "A".repeat(48);
+  const wide = url("AAAA"), tall = url("BBBB");
+  P.imageAspect(wide, () => ready.push("wide"));
+  P.imageAspect(tall, () => ready.push("tall"));
+  P.imageAspect(tall, () => ready.push("again"));
+  assert.equal(images.length, 2);
+  Object.assign(images[1], { naturalWidth: 400, naturalHeight: 800 }).onload();
+  assert.deepEqual(ready, ["tall", "again"]);
+  assert.equal(P.imageAspect(wide), 0);
+  Object.assign(images[0], { naturalWidth: 800, naturalHeight: 400 }).onload();
+  assert.equal(P.imageAspect(tall), 0.5);
+  assert.equal(P.imageAspect(wide), 2);
+  assert.deepEqual(ready, ["tall", "again", "wide"]);
 });
 
 test("imageAspect: failed decodes share the onload eviction, so the cache stays bounded (#11565 G4)", async () => {

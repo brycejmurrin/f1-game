@@ -247,7 +247,9 @@ const TrackRandom = (function () {
   }
   /** design()'s scorer over a validator verdict: { score, feats }. */
   function rate(verdict, style) {
-    const feats = features(verdict && verdict.tr, null, verdict);
+    // check() already ran the two-lap speed model for the lap estimate.
+    const tr = verdict && verdict.tr, v = verdict && verdict.v;
+    const feats = features(tr, tr && v && v.length === tr.n ? v : null, verdict);
     return { score: score(feats, style), feats };
   }
 

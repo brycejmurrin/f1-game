@@ -30,6 +30,14 @@ const sessionSources = {
   "claude-cli": "apex_claude_agents",
   "cursor-api": "apex_cursor_agents",
 };
+// #12228: the five vendor tools sit behind one listed router; each stays callable by its own name.
+const harnessOps = {
+  auth: "apex_harness_auth",
+  sessions: "apex_harness_sessions",
+  issue: "apex_harness_issue",
+  inbox: "apex_harness_inbox",
+  control: "apex_harness_control",
+};
 const captureFields = [
   "track", "tracks", "frac", "fracs", "cam", "profile", "backend", "gl", "gpu",
   "screen", "cells", "requestId", "dryRun", "async", "reports",
@@ -45,6 +53,12 @@ const workflows = {
   apex_harness_control: {
     selector: "provider", leaves: controlProviders, kind: "tree",
     description: "Tree — control Claude, Cursor or Grok Cloud using the host's dedicated write configuration. Use dryRun first.",
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+  },
+  // After apex_harness_control: workflowCatalog builds in order and this router reads that entry.
+  apex_harness: {
+    selector: "op", leaves: harnessOps, kind: "tree",
+    description: "Tree — vendor sessions, one route per op. sessions reads sessions and transcripts ({source}); issue reads an issue's references; inbox reads the orchestrator bus; auth checks credentials or starts a CLI sign-in; control {provider} writes to Claude, Cursor or Grok Cloud, dryRun first. See apex_help {tool} for an op's inputs.",
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   },
   apex_verify: {
@@ -186,10 +200,13 @@ function mergeShapes([first, ...rest]) {
 }
 
 export function workflowCatalog(schemaFor, captureShotSchema) {
-  return Object.entries(workflows).map(([name, { selector, leaves, ...entry }]) => {
+  // A router over a router (apex_harness → apex_harness_control) reads the entry built just before it.
+  const built = [];
+  const leafSchema = (leaf) => built.find((entry) => entry.name === leaf)?.inputSchema ?? schemaFor(leaf);
+  for (const [name, { selector, leaves, ...entry }] of Object.entries(workflows)) built.push((() => {
     const modes = Object.entries(leaves).map(([mode, leaf]) => {
       if (leaf === "output_read") return [mode, savedOutputInput];
-      if (mode !== "durable_frame") return [mode, schemaFor(leaf)];
+      if (mode !== "durable_frame") return [mode, leafSchema(leaf)];
       const { kind: _kind, ...properties } = captureShotSchema.properties;
       return [mode, { ...captureShotSchema, properties, required: captureShotSchema.required.filter(key => key !== "kind") }];
     });
@@ -212,7 +229,8 @@ export function workflowCatalog(schemaFor, captureShotSchema) {
       },
       variants: Object.fromEntries(modes),
     };
-  });
+  })());
+  return built;
 }
 
 export function extendHarnessSessions(schema, schemaFor, cursorVerbs) {

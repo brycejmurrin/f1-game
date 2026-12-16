@@ -1137,3 +1137,26 @@ test("#10711 P1: an AI whose team-mate holds the box queues short of the bay, th
   c = at(near, 2.5);
   assert.ok(G.pits.approachV(c) > 0, "the box free again: it rolls in");
 });
+
+test("a scripted wet stop that dries before service fits legal slicks and avoids a second weather stop", async () => {
+  const c = await freshRace9139(20);
+  const { G } = g, wet0 = G.trackWetness;
+  try {
+    c.tyreLog = [];
+    G.tyres.fit(c, G.tyres.classRecord("hard"));
+    c.lap = 8;
+    c.pitPlan = { ...c.pitPlan, scripted: true, stops: 1, lapsAt: [8], seq: ["hard", "wet"] };
+    G.trackWetness = () => 1;
+    assert.ok(G.pits.think(c));
+    assert.equal(c.pitNext.code, "W");
+    G.trackWetness = () => 0;
+    c.pitState = "box"; c.pitFitted = false; c.pitStops = 1; c.pitArmed = false;
+    G.pits.serviceCar(c);
+    assert.equal(c.tyre.tread, 0, "the road has dried at the box");
+    assert.notEqual(c.tyre.code, "H", "a second hard would leave the car facing disqualification");
+    c.pitState = "none"; c.pitFitted = true; c.lap = 9;
+    assert.equal(G.pits.think(c), "", "no return for the wrong tread");
+  } finally {
+    G.trackWetness = wet0;
+  }
+});

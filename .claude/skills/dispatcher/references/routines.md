@@ -21,8 +21,8 @@ instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds 
 - Cross-host requests
 
 **Reads run in the background** (Bryce, 2026-12-14 21:26Z: "the orchestrator is blocked too much by commands"): the
-cycle's GitHub reads (the bus refresh of step 3, the deploy tip of step 4, pr-board, land-stall, config-carry,
-needs-sync, deploy, status-board) go as ONE
+cycle's GitHub reads (the bus refresh of step 3, the deploy tip of step 4, pr-board, land-stall, the land gates,
+config-carry, needs-sync, deploy, status-board) go as ONE
 Bash `run_in_background` call, `node tools/ci/orch-cycle.mjs --sessions <each saved page>` (`--only a,b` for a
 subset, `--list` for the steps); act on its completion notice, whose summary keeps only the lines a step below acts
 on (full output: `artifacts/logs/orch-cycle/<step>.log`). Only the acts (acks, messages, labels) run in the foreground.
@@ -55,6 +55,12 @@ A slow step outside orch-cycle, marked **(bg)** below, is its own `run_in_backgr
    no live fixer, and none while a `DEPLOY-RED` session for the same tip already runs (a later train's new base-run id
    is the same red).
 5. **The request scan, never skipped** (§REQUESTS steps 1–2), however short the cycle.
+6. **Coverage** (#12309: five open PRs sat outside every list after hand-offs dropped them): the `--sessions` run of
+   `pr-board.mjs` (orch-cycle's `prboard` step, or `node tools/ci/pr-board.mjs --coverage --sessions <each page>`
+   **(bg)** alone) ends with ONE `= coverage <n> open: owner a, sentinel b, shepherd c, foreign d; uncovered k: #x …`
+   line. Re-home each uncovered PR this cycle (its `UNCOVERED #n (<why>)` line is in the step log): a ready PR →
+   `WATCH #n` to the sentinel; a green draft → `REVIEW #n` to the shepherd; a red or conflicting draft with no live
+   owner → one `CONTINUE PR`; `no live sentinel|shepherd` → launch that session first. `uncovered 0` needs nothing.
 
 ## FULL `34 * * * *`
 
@@ -64,7 +70,7 @@ A slow step outside orch-cycle, marked **(bg)** below, is its own `run_in_backgr
    enabled:false` each `disable trig_…` line, one logged line per act. Bryce, 2026-12-08 18:10Z: a disabled ONE-SHOT
    reminder whose session is gone (`ended_reason: auto_disabled_session_gone`, no `persistent_session_id`) is
    deleted (`delete_trigger`, logged); a recurring routine or anything bound to a session is only disabled.
-1. Steps 1–5 above. Start `child-health.mjs` (step 2) **(bg)** as soon as step 0's `list_triggers` page and the
+1. Steps 1–6 above. Start `child-health.mjs` (step 2) **(bg)** as soon as step 0's `list_triggers` page and the
    sessions pages are saved.
 2. **Children, Sentinel and Shepherd.** `node tools/ci/child-health.mjs --sessions <page> --blocks <#1780 comments>
    --watching <the sentinel's list from the playbook> --triggers <the step 0 list_triggers page> [--results <id>=<file> …]`
@@ -93,10 +99,13 @@ A slow step outside orch-cycle, marked **(bg)** below, is its own `run_in_backgr
 
 ## LIGHT `4 * * * *`, no subagent
 
-1. Steps 1–5 above; `node tools/ci/ci-watch.mjs --pr <n> --once` on ready+land PRs or new reports.
+1. Steps 1–6 above; `node tools/ci/ci-watch.mjs --pr <n> --once` on ready+land PRs or new reports.
 2. `node tools/ci/land-stall.mjs`: one line per `LAND-STALL` / `TRAIN-IDLE` / `LAND-QUEUE` / `STALE-GATE` onto the
    status page (#7837 F3); it is the stall authority. `STALE-GATE #n` (gate parked behind a train, none open for
    45 min) is never a re-flip: ONE land.yml `stale=true` dispatch for all such lines, logged. A car of an open train gets no line and is never re-flipped.
+   A land PR's gate state is the orch-cycle `gates` block (`pr-board --json`: one `GATE #n <state age @tip>` line
+   per `land` PR with its STALE / REFUSED / ARM-RACE flags), never a per-PR `merge-gate --pr` (60–163 s each; three
+   such reads died at exit 143 in one cycle, retro #11889 R14).
    `TRAIN-IDLE … → screen in flight: run <id>`: wait; never dispatch (each dispatch queues another ~12 min serial
    screen in `land-train-screen` and another `merge train` job in `land-train`). `→ no screen`: ONE land.yml
    `stale=true` dispatch, logged (shared with any STALE-GATE dispatch). Pending `Land stale sweep` runs stacked
@@ -148,10 +157,20 @@ steps 1–2 too (§Both cycles start step 5); no cycle skips them.
    (one GET); only when it lists any, `node tools/ci/pr-board.mjs --brief` (a minute or more: background it) and each
    `NEEDS-ORCH … pending|STALE` line gets its exact `orchestrator-ack: <request-id>` (§Cross-host requests). The
    15-minute deadline is ours; pr-board flags `STALE` at its own `ACK_DEADLINE_MIN`.
+   The PR sentinel also forwards each newly labelled PR as `SENTINEL #<n> <sha8>: needs-orchestrator …` on its next
+   board reconcile (skill fleet [sentinel.md](../../fleet/references/sentinel.md) §Reconcile, `FORWARD`): ack it in
+   the turn it arrives, without waiting for this scan.
 3. Nothing else: no launch, sync or status page unless a request asks for one, and then only its reversible act
    (orchestrator-brief §Decisions). An empty scan ends the turn.
 
 ## Launch, archive and notifications
+
+**Orphan check before any archive** (#12309: archiving L5 orphaned #12239): run `node tools/ci/pr-board.mjs --brief
+--sessions <each saved page>` **(bg)** first and re-home every open PR whose Hand-off names a session on the archive
+list: a ready PR → `WATCH #n` to the sentinel (archive only after `watched=sentinel@…`, §LIGHT step 3), a draft →
+`REVIEW #n` to the shepherd (green) or one `CONTINUE PR` (red). Rotation messages (`SENTINEL rotate`, `SHEPHERD
+rotate`) carry no PR list and a successor's brief names none: the sentinel and the shepherd derive their scope from
+the board (skill fleet [sentinel.md](../../fleet/references/sentinel.md) §Scope, [shepherd.md](../../fleet/references/shepherd.md) §Rules).
 
 The one route for `create_session`, `archive_session`, `ReadNotifications` and a `list_sessions` page (#10548: in 53
 minutes those four put ~300k characters in one orchestrator's context and it compacted every 16 to 23 minutes; an

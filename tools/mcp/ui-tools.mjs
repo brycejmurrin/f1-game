@@ -45,6 +45,15 @@ export const UI_MISSION_SCHEMA = { type: 'object', additionalProperties: false, 
   dryRun: { type: 'boolean' }
 } };
 
+// A sweep's requested size is a plan. The page records its actual CSS
+// viewport separately, which can differ after rotation or mobile scaling.
+function comparableViewports(a, b) {
+  const x = a.inspection.viewport, y = b.inspection.viewport;
+  return Number.isInteger(x?.width) && x.width > 0 && Number.isInteger(x.height) && x.height > 0
+    && x.width === y?.width && x.height === y.height
+    && isDeepStrictEqual(a.requestedViewport || x, b.requestedViewport || y);
+}
+
 function inspections(report) {
   const rows = report.records || [{ inspection: report }];
   if (!Array.isArray(rows) || !rows.length || rows.length > 16) throw new Error('Expected 1..16 inspection records');
@@ -174,9 +183,8 @@ export function createUITools(ctx) {
         const before = read(args.before), after = read(args.after);
         const a = inspections(before), b = inspections(after);
         if (before.provenance?.screen !== after.provenance?.screen) return refuse('incompatible_inspections', 'Catalog screens differ.', 'Compare the same screen.');
-        const comparable = a.length === b.length && a.every((r, n) => r.phase === b[n].phase && isDeepStrictEqual(
-          r.requestedViewport || r.inspection.viewport, b[n].requestedViewport || b[n].inspection.viewport));
-        if (!comparable) return refuse('incompatible_inspections', 'Record counts, viewport sequence, or phases differ.', 'Compare inspections made with the same viewport sequence and roundtrip setting.');
+        const comparable = a.length === b.length && a.every((r, n) => r.phase === b[n].phase && comparableViewports(r, b[n]));
+        if (!comparable) return refuse('incompatible_inspections', 'Missing or mismatched measured viewport, record count, requested viewport sequence, or phase.', 'Compare inspections made with the same viewport sequence and roundtrip setting.');
         return compactResult({ ok: true, browser: false, beforeFile: args.before, afterFile: args.after, comparisons: a.map((r, n) => ({ index: n,
           viewport: r.requestedViewport || r.inspection.viewport || null,
           ...(() => {

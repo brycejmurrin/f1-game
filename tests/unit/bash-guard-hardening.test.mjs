@@ -353,7 +353,9 @@ test("settings.json wires the guard on Bash with onFailure block, and the deny/a
   // the REST ready flip (2026-12-01 "Add the allow rule") and closing an issue (2026-12-03 "Add standing rule", after
   // the #7914 close). bash-guard and the ready-gate still judge both. Two more are the orchestrator's run acts
   // (cancel, refused at 07:04Z 2026-12-04 on #8594's run, and re-run failed jobs): bash-guard refuses both for a
-  // worker, and force-cancel and `gh run cancel` stay refused for every session.
+  // worker, and force-cancel and `gh run cancel` stay refused for every session. sync-pr --push and the own-branch
+  // `git push -u origin <lane>/*` are retro R2 (#12292, Bryce 2026-12-15 "Allow-rule PR"); the deny list above still
+  // refuses force, +refspec, --no-verify and the deploy branch.
   assert.deepEqual(s.permissions.allow.filter((p) => p.startsWith("Bash(")),
     ["Bash(gh api -X POST repos/brycejmurrin/f1-game/pulls/*/ccr/ready_for_review)",
       "Bash(gh api -X PATCH repos/brycejmurrin/f1-game/issues/* -f state=closed*)",
@@ -361,14 +363,49 @@ test("settings.json wires the guard on Bash with onFailure block, and the deny/a
       "Bash(gh api -X POST repos/brycejmurrin/f1-game/actions/runs/*/rerun-failed-jobs)",
       "Bash(gh api -X POST repos/brycejmurrin/f1-game/issues/*/labels*)",
       "Bash(node tools/ci/ship-pr.mjs:*)",
+      "Bash(node tools/ci/sync-pr.mjs * --push)",
+      "Bash(node tools/ci/sync-pr.mjs * --push *)",
+      ...["claude", "cursor", "codex"].map((l) => `Bash(git push -u origin ${l}/*)`),
       ...["gh-body", "gh-post", "orch-cycle", "brief", "orch-restore", "status-board", "pr-board", "ready-sweep"]
         .map((n) => `Bash(node tools/ci/${n}.mjs:*)`)],
     "the narrow Bash(...) allows: the ready flip, an issue close, the orchestrator's run cancel and re-run, a label add " +
-    "(bash-guard still refuses the owner-only names), ship-pr (#11897 m3), the orchestrator's body, comment and cycle " +
-    "tools (#12086), and the coordination reads and sends (#12338, option B: no blanket comment PATCH)");
+    "(bash-guard still refuses the owner-only names), ship-pr (#11897 m3), sync-pr --push and own-branch push (#12292), " +
+    "the orchestrator's body, comment and cycle tools (#12086), and the coordination reads and sends (#12338, option B: " +
+    "no blanket comment PATCH)");
   assert.ok(!s.permissions.allow.some((p) => /force-cancel/.test(p)), "force-cancel is never allowed");
+  // The own-branch push allows (#12292) stay narrow: deny beats allow, so these deny rules must stay beside them.
+  for (const d of ["Bash(git push --force*)", "Bash(git push *--force*)", "Bash(git push * -f *)", "Bash(git push *+*)",
+    "Bash(git push * claude/f1-game-project-26h3ng*)", "Bash(git push *:claude/f1-game-project-26h3ng*)", "Bash(git push *--no-verify*)"])
+    assert.ok(s.permissions.deny.includes(d), `${d} stays denied beside the git push -u origin allows`);
+  assert.ok(!s.permissions.allow.some((p) => /^Bash\(git push/.test(p) && /force|--no-verify|\+|f1-game-project/.test(p)),
+    "no git push allow names force, --no-verify, a + refspec or the deploy branch");
   assert.equal(s.enabledPlugins, undefined, "the ten false enabledPlugins entries did nothing");
   for (const t of [...s.permissions.deny, ...s.permissions.ask]) assert.ok(!s.permissions.allow.includes(t), `${t} is both allowed and gated`);
+});
+
+test("#12331: the own-branch push allow (git push -u origin <lane>/*) cannot carry a second refspec, a colon refspec or --receive-pack", () => {
+  const s = JSON.parse(fs.readFileSync(path.join(ROOT, ".claude/settings.json"), "utf8"));
+  const lanes = ["claude", "cursor", "codex"];
+  assert.deepEqual(s.permissions.deny.filter((p) => /^Bash\(git push (-u origin \w+\/|\*--(receive-pack|exec))/.test(p)),
+    [...lanes.map((l) => `Bash(git push -u origin ${l}/* *)`), ...lanes.map((l) => `Bash(git push -u origin ${l}/*:*/*)`),
+      "Bash(git push *--receive-pack*)", "Bash(git push *--exec*)"]);
+  // The documented Bash rule matcher (code.claude.com/docs/en/permissions §Wildcard patterns): `*` matches any text,
+  // spaces included; a trailing `:*` is the same as ` *` (so `Bash(git push *:*)` reads as `git push * *` and would
+  // deny EVERY push: the colon rules end in `/*` instead); a trailing ` *` that is the rule's only wildcard also
+  // matches the bare command.
+  const matches = (rule, cmd) => {
+    let p = rule.slice(5, -1).replace(/:\*$/, " *");
+    const bare = p.endsWith(" *") && p.indexOf("*") === p.length - 1;
+    const re = p.split("*").map((x) => x.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*");
+    return new RegExp(`^${re}$`, "s").test(cmd) || (bare && cmd === p.slice(0, -2));
+  };
+  const denied = (cmd) => s.permissions.deny.filter((r) => r.startsWith("Bash(") && matches(r, cmd));
+  for (const l of lanes) {
+    assert.deepEqual(denied(`git push -u origin ${l}/x`), [], `${l}/x: the own-branch push stays allowed`);
+    for (const extra of [` ${l}/y`, ` :${l}/y`, `:${l}/y`, `:refs/heads/${l}/y`, " --receive-pack=z", " --exec=z", " -o ci.skip"])
+      assert.notDeepEqual(denied(`git push -u origin ${l}/x${extra}`), [], `git push -u origin ${l}/x${extra} must be denied`);
+  }
+  assert.equal(matches("Bash(git push *:*)", "git push -u origin claude/x"), true, "the matcher model reads a trailing :* as a wildcard");
 });
 
 test("#8056 P2: gh pr / gh issue reads (GraphQL) are refused up front with the REST form; gh api REST reads pass", () => {

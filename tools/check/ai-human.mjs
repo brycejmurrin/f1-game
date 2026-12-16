@@ -99,7 +99,7 @@ const PACE = +flag("pace", 0.97) || 1;
 const REINSERT_S = 4;
 
 async function measure(seed) {
-  const g = await createGame({ track: TRACK, storage: { difficulty: "normal", tyreWear: WEAR } });
+  const g = await createGame({ nativeGlobal: true, carMeshes: false, track: TRACK, storage: { difficulty: "normal", tyreWear: WEAR } });
   await g.race(TRACK); if (g.go) await g.go();
   if (g.apex && typeof g.apex.seed === "function") {
     g.apex.seed(seed); await g.race(TRACK); if (g.go) await g.go();

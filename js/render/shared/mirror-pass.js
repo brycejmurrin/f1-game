@@ -171,36 +171,33 @@ const MirrorPass = (function () {
       for (let i = 0; i < 3; i++) { _vlEye[i] = _eye[i]; _vlAim[i] = _aim[i]; }
       return vl;
     }
-    // Keep the rear-ranked prefix or rank the small, unsorted list that fit
+    // Only the small, unsorted list needs a local ranking when it fits
     // the main view's budget. The tail lights keep their order in both cases.
-    function capMirrorLights(src, tailStart, tailCount, ranked) {
+    function capMirrorLights(src, tailStart, tailCount) {
       if (!(_lampCap > 0) || !src) return null;
       const tc = tailCount | 0;
       const nRec = (src.length / 15) | 0;
       const ts = tc > 0 ? (tailStart | 0) : nRec;
       if (ts <= _lampCap) return null;
-      const keepLamps = _lampCap;
-      if (!ranked) {
-        for (let i = 0; i < ts; i++) {
-          const offset = i * 15;
-          const dx = src[offset] - _eye[0], dy = src[offset + 1] - _eye[1], dz = src[offset + 2] - _eye[2];
-          const entry = _capRanks[i] || (_capRanks[i] = {});
-          entry.offset = offset;
-          entry.distance = dx * dx + dy * dy + dz * dz;
-        }
-        _capRanks.length = ts;
-        _capRanks.sort(byDistance);
+      for (let i = 0; i < ts; i++) {
+        const offset = i * 15;
+        const dx = src[offset] - _eye[0], dy = src[offset + 1] - _eye[1], dz = src[offset + 2] - _eye[2];
+        const entry = _capRanks[i] || (_capRanks[i] = {});
+        entry.offset = offset;
+        entry.distance = dx * dx + dy * dy + dz * dz;
       }
+      _capRanks.length = ts;
+      _capRanks.sort(byDistance);
       let j = 0;
-      for (let i = 0; i < keepLamps; i++) {
-        const offset = ranked ? i * 15 : _capRanks[i].offset;
+      for (let i = 0; i < _lampCap; i++) {
+        const offset = _capRanks[i].offset;
         for (let k = 0; k < 15; k++) _capBuf[j++] = src[offset + k];
       }
       const tailFrom = ts * 15;
       const tailTo = Math.min(src.length, (ts + tc) * 15);
       for (let i = tailFrom; i < tailTo; i++) _capBuf[j++] = src[i];
       _capBuf.length = j;
-      _capOut.tailStart = keepLamps; _capOut.tailCount = tc;
+      _capOut.tailStart = _lampCap; _capOut.tailCount = tc;
       return _capOut;   // scratch: read at once by pass(), never kept
     }
     const _capOut = { lights: _capBuf, tailStart: 0, tailCount: 0 };
@@ -759,13 +756,11 @@ const MirrorPass = (function () {
         // for the forward camera, which ranks lamps behind it last — the very
         // lamps this camera sees — so they flashed in and out as the car moved.
         _aim[0] = _tgt[0] - _eye[0]; _aim[1] = 0; _aim[2] = _tgt[2] - _eye[2];
-        const vl = mirrorLights(frame);
-        const source = vl || frame;
-        const use = capMirrorLights(source.lights, source.tailStart, source.tailCount, !!vl) || vl;
+        frame.mirrorLampCap = _lampCap;   // rear rank output and per-chunk shader cap
+        const use = mirrorLights(frame) || capMirrorLights(frame.lights, frame.tailStart, frame.tailCount);
         if (use) {
           frame.lights = use.lights; frame.tailStart = use.tailStart; frame.tailCount = use.tailCount;
         }
-        frame.mirrorLampCap = _lampCap;   // tsl-lit's per-chunk cap for this pass (0 = uncapped)
         began = g.mirrorBegin(frame, w, h, skip != null);   // the rear view skips the player; broadcast PiP includes its subject
         if (began) {
           _lastW = w; _lastH = h;   // drawing() is also read by the car LOD pass below

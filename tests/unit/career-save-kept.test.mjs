@@ -230,3 +230,26 @@ test("slot selection distinguishes a quota refusal from a successful empty or oc
   assert.equal(empty.career, null);
   assert.equal(Career.slot().i, 2);
 });
+
+test("a conflict left behind in slot A does not read as NOT SAVED on slot B (#12465 B3)", () => {
+  const h = harness("driver");
+  const { Career, disk } = h;
+  // Another tab rewrites slot 0 under this one: the next save is a revision conflict.
+  assert.equal(h.store.write("career.driver.0", JSON.parse(disk.get("apex26.career.driver.0"))).durable, true);
+  Career.save();
+  assert.equal(Career.saveStatus().reason, "conflict", "the fixture must force a conflict in slot A");
+  const result = Career.selectSlot("driver", 1);
+  assert.equal(result.ok, true, "a read-only conflict may leave its slot");
+  assert.equal(Career.slot().i, 1);
+  assert.equal(Career.saveStatus().ok, true, "slot B starts clean, not with slot A's refusal");
+});
+
+test("an ended career left behind does not poison slot B's save status (#12465 B3, #11919 L1726)", () => {
+  const h = harness("driver");
+  const { Career } = h;
+  Career.data().ended = true;
+  Career.save();
+  assert.equal(Career.saveStatus().reason, "ended", "the fixture must leave an ended slot");
+  assert.equal(Career.selectSlot("driver", 1).ok, true);
+  assert.equal(Career.saveStatus().ok, true);
+});

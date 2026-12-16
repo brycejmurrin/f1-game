@@ -312,12 +312,14 @@ const DataRealRaceScript = (function () {
 
   /** The classification at the end of real lap L, from the crossing times:
    *  [{num, t (lap time), cum, gap, interval, down, pitIn, pitOut, out}] fastest
-   *  crossing first, then the cars that had stopped by then (last lap first). */
-  function lapBoard(script, lap) {
-    const cum = typeof RealRace !== "undefined" && RealRace.cumTable ? RealRace.cumTable(script) : null;
+   *  crossing first, then the cars that had stopped by then (last lap first).
+   *  `cum` / `conf` are optional precomputed cumTable / timingConfidence (raceBook
+   *  passes them once per race instead of once per lap). */
+  function lapBoard(script, lap, cum, conf) {
+    if (!cum) cum = typeof RealRace !== "undefined" && RealRace.cumTable ? RealRace.cumTable(script) : null;
     if (!cum) return [];
     const running = [], stopped = [];
-    const confidence = timingConfidence(script, cum);
+    const confidence = conf || timingConfidence(script, cum);
     for (const d of script.drivers || []) {
       const row = cum[d.num];
       const pits = d.pits || [];
@@ -400,8 +402,10 @@ const DataRealRaceScript = (function () {
     for (const d of script.drivers || []) byNum[d.num] = d;
     const code = (n) => (byNum[n] ? byNum[n].code : String(n));
     const book = [];
+    const cum = laps > 0 && typeof RealRace !== "undefined" && RealRace.cumTable ? RealRace.cumTable(script) : null;
+    const conf = cum ? timingConfidence(script, cum) : null;
     for (let lap = 1; lap <= laps; lap++) {
-      const board = lapBoard(script, lap);
+      const board = lapBoard(script, lap, cum, conf);
       const lead = board.find((r) => !r.out);
       const flags = (script.cautions || []).filter((w) => lap >= w.from && lap <= (w.to != null ? w.to : w.from));
       const flag = flags.some((w) => w.level >= 4) ? "RED FLAG" : flags.some((w) => w.level === 3) ? "SAFETY CAR" : flags.some((w) => w.level === 2) ? "VSC" : "";

@@ -96,7 +96,7 @@ test("both readers observe the same raw stored value for null, three, webgl2, we
   }
 });
 
-test("boot keeps its XR, default and repair policy on top of the raw read", () => {
+test("boot keeps its default and repair policy on top of the raw read", () => {
   const cases = [
     [null, "three", true, null],
     ["three", "three", false, "three"],
@@ -115,16 +115,6 @@ test("boot keeps its XR, default and repair policy on top of the raw read", () =
     assert.equal(boot.api.backendPreference(), pref);
     assert.equal(ls.get(KEY), left, `boot storage after ${stored}`);
   }
-  const ls = storage("webgl2");
-  const ctx = baseCtx(ls, { ApexXR: { bootPick: () => "three" } });
-  loadGfx(ctx);
-  const boot = loadBoot(ctx);
-  ls.reads.length = 0;
-  const xr = boot.api.storedBackendPreference();
-  assert.equal(xr.pref, "three");
-  assert.equal(xr.unset, false);
-  assert.equal(ls.get(KEY), "webgl2", "an XR pick does not write the saved 2D renderer");
-  assert.deepEqual(ls.reads, [], "an XR pick does not read the saved renderer");
 });
 
 test("Gfx.create keeps its opts and null-default policy and does not repair an unknown value", async () => {

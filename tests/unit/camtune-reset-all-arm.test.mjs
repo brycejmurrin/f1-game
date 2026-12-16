@@ -52,12 +52,14 @@ function boot() {
   loadJs(ctx, "js/camera/offsets.js", { constToVar: true });
   ctx.CamTune.bindContext(() => ({ track: G.track.def.id, car: sb.Teams.LIST[G.teamIdx].id }));
   // CamTune is frozen: spy through a wrapper the panel resolves at call time.
-  const real = ctx.CamTune, resets = [];
-  ctx.CamTune = Object.assign(Object.create(null), real, { resetAll: (...a) => { resets.push(a); return real.resetAll(...a); } });
+  const real = ctx.CamTune, resets = [], copies = [];
+  ctx.CamTune = Object.assign(Object.create(null), real, { resetAll: (...a) => { resets.push(a); return real.resetAll(...a); },
+    applyToAllModes: (...a) => { copies.push(a); return real.applyToAllModes(...a); } });
   ctx.CamModes = camModesStub([{ id: "chase", label: "CHASE" }, { id: "cockpit", label: "COCKPIT" }]);
   loadJs(ctx, "js/camera/tuner-panel.js", { constToVar: true, tail: "\n;globalThis.__panel = CamTunerEditor;" });
   ctx.__panel.create(G).buildCamTunePanel();
-  return { clock, confirms, resets, btn: dom.byId("ct-reset-all"), close: dom.byId("ct-close") };
+  return { clock, confirms, resets, copies, btn: dom.byId("ct-reset-all"), close: dom.byId("ct-close"),
+    open: dom.byId("pm-camtune"), allBtn: dom.byId("ct-copy-all-btn") };
 }
 
 test("RESET ALL: the first click arms with the profile counts, no confirm, no reset", () => {
@@ -103,4 +105,33 @@ test("RESET ALL: closing the panel disarms, so a reopen needs two clicks again",
   assert.ok(!h.btn.classList.contains("on"));
   h.btn.click();
   assert.equal(h.resets.length, 0, "the first click after a close arms, never resets");
+});
+
+// #12558 T1: HERE → ALL's arm lived in buildTools and close never dropped it; the panel is built once,
+// so a reopen inside 20 s took one click to overwrite every mode.
+test("HERE → ALL: closing the panel disarms, so a reopen needs two clicks again", () => {
+  const h = boot();
+  assert.equal(h.allBtn.textContent, "HERE → ALL");
+  h.allBtn.click();
+  assert.equal(h.allBtn.textContent, "COPY TO ALL?", "the first click arms");
+  h.close.click();
+  h.open.click();
+  h.clock.advance(1_000);
+  assert.equal(h.allBtn.textContent, "HERE → ALL", "close puts the label back");
+  h.allBtn.click();
+  assert.equal(h.copies.length, 0, "the first click after a close arms, never copies");
+  h.allBtn.click();
+  assert.equal(h.copies.length, 1, "the confirming second click copies once");
+});
+
+test("HERE → ALL: closing during the COPIED flash restores the label", () => {
+  const h = boot();
+  h.allBtn.click();
+  h.allBtn.click();
+  assert.equal(h.copies.length, 1);
+  assert.match(h.allBtn.textContent, /^COPIED \d+ ✓$/);
+  h.close.click();
+  assert.equal(h.allBtn.textContent, "HERE → ALL", "close drops the flash timer and puts the label back");
+  h.clock.advance(2_000);
+  assert.equal(h.allBtn.textContent, "HERE → ALL");
 });

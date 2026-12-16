@@ -197,14 +197,17 @@ const A11yOpts = (function () {
     }, { once: true });
   }
 
-  // Only what is read outside this file (js/, hud-audit.spec.js, a11y-opts.test.mjs; #11306).
+  // Only what is read outside this file (js/, hud-audit.spec.js; #11306). a11y-opts.test.mjs
+  // reaches the settings-panel internals through _test (#12511).
   return Object.freeze({
-    focusRing: () => focusRing,
-    cbCues: () => cbCues,
-    holdMode: () => Object.assign({}, holdMode),
     cuesOn, compoundLetter,
-    setFocus, setCb, applyCb,
-    wireRows, mountPanel,
+    setCb, applyCb,
+    _test: Object.freeze({
+      focusRing: () => focusRing,
+      cbCues: () => cbCues,
+      holdMode: () => Object.assign({}, holdMode),
+      setFocus, wireRows, mountPanel,
+    }),
   });
 })();
 Object.freeze(A11yOpts);

@@ -214,6 +214,36 @@ export function landCiEvidence(pull, sha, request) {
   return newest || {};
 }
 
+/** The draft fast tier's aggregate check name (ci.yml ci-verdict on a draft run). */
+export const DRAFT_CHECK = "CI (draft fast tier)";
+
+/** The draft run a draft-proof ready run stood on (D-078, #12247): the NEWEST ci.yml run on `sha`, older than the
+ *  ready run `beforeRunId`, scoped to this PR exactly as landCiEvidence scopes (scopedRun), that
+ *  is a pull_request run. → { run, check } | { run } (its newest run carries no DRAFT_CHECK: cancelled before its
+ *  verdict, or a ready run) | {} (none) | { error }. The caller judges it: green, attempt 1, same base. Only the
+ *  newest run counts, as in reuse-draft-fast.sh: an older green under a newer red or cancelled run is no proof. */
+export function draftRunEvidence(pull, sha, beforeRunId, request) {
+  const repo = pull?.base?.repo?.full_name;
+  if (!id(pull?.number) || !fullSha(sha) || !id(beforeRunId) || !id(pull.head?.repo?.id) || !id(pull.base?.repo?.id) ||
+      !pull.head.ref || !pull.base.ref || !repo) return {};
+  const runs = list(`actions/workflows/ci.yml/runs?head_sha=${sha}`, "workflow_runs", request);
+  if (runs.error) return runs;
+  const corroborate = corroborator(pull, sha, request);
+  for (const run of runs.rows.filter((r) => id(r?.id) && r.id < beforeRunId).sort((a, b) => b.id - a.id)) {
+    if (run.status === "completed" && run.conclusion === "skipped") continue;
+    const scope = scopedRun(run, pull, sha, request, corroborate);
+    if (scope.error) return scope;
+    if (!scope.matched || run.event !== "pull_request") continue;
+    const checks = list(`check-suites/${run.check_suite_id}/check-runs?filter=latest&check_name=${encodeURIComponent(DRAFT_CHECK)}`, "check_runs", request);
+    if (checks.error) return checks;
+    const check = checks.rows.filter((c) => id(c?.id) && c.name === DRAFT_CHECK && c.head_sha === sha &&
+      c.app?.slug === "github-actions" && c.check_suite?.id === run.check_suite_id &&
+      c.details_url === `https://github.com/${repo}/actions/runs/${run.id}/job/${c.id}`).sort((a, b) => b.id - a.id)[0];
+    return check ? { run, check } : { run };
+  }
+  return {};
+}
+
 /** Post must still see the exact result the trusted gate evaluated. */
 export const ciEvidenceKey = (run, check) => run && check ? `${run.id}:${run.run_attempt}:${check.id}` : "";
 

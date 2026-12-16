@@ -26,6 +26,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ROOT } from "../helpers/root.mjs";
+import { fnSource } from "../helpers/fn-source.mjs";
 
 
 
@@ -37,7 +38,7 @@ const SRC = fs.readFileSync(path.join(ROOT, "js/render/three/tlx.js"), "utf8");
 function liftMemo() {
   const start = SRC.indexOf("const _matKeyMemo = ");
   assert.notEqual(start, -1, "the memo declaration moved — update this test, do not delete it");
-  const marker = "\n      function materialFor(opts, chunked, instanced, fx, crowd) {";   // +crowd: the EXTREME crowd-animation program (#6003)
+  const marker = "\n      function materialFor(opts, chunked, instanced, fx, crowd, key) {";
   const end = SRC.indexOf(marker, start);
   assert.notEqual(end, -1, "materialFor no longer follows the memo — update this test");
   const body = SRC.slice(start, end);
@@ -55,6 +56,31 @@ function liftMemo() {
 }
 
 const { buildMatKey, matKeyFor } = liftMemo();
+
+test("a coalesced draw checks mutable material fields once, including when a run opens or falls back", () => {
+  const opts = { roughness: 0.2 }, first = {}, other = {};
+  const cache = new Map([[buildMatKey(opts, false, 2), first], [buildMatKey({ roughness: 0.8 }, false, 2), other]]);
+  let checks = 0;
+  const append = new Function("matKeyFor", "matCache", `"use strict";
+    const _drawMatMode = 0, lit = true, vizMat = null, _coOn = true, _matFrame = 7;
+    const _coStat = { recs: 0, inst: 0, fall: 0 }, CO_CAP = 4, CO_STRIDE = 19;
+    const run = { rec: -1, ib: { array: new Float32Array(76) } }, drawList = { n: 0 };
+    const skipBatches = () => false, fxFor = () => false, drawEm = () => 0, _coRun = () => run;
+    let _matHit = 0;
+    function setRange0() {}
+    function pushRec(g, m, mat, em) { drawList[drawList.n++] = { mat, em, instanced: run }; }
+    ${fnSource(SRC, "function materialFor(opts, chunked, instanced, fx, crowd")}
+    ${fnSource(SRC, "function _coAppend(geo, w, opts) {")}
+    return _coAppend;`)((...args) => { checks++; return matKeyFor(...args); }, cache);
+  const w = new Float32Array(16), geo = {};
+  assert.equal(append(geo, w, opts), true);
+  assert.equal(first.__tlxFrame, 7);
+  assert.equal(append(geo, w, opts), true);
+  opts.roughness = 0.8;
+  assert.equal(append(geo, w, opts), false);
+  assert.equal(other.__tlxFrame, 7);
+  assert.equal(checks, 3);
+});
 
 // A value that is NOT its default for each field — so a compare that forgot
 // the field returns the previous key and the fuzz below fails.

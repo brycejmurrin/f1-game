@@ -78,7 +78,7 @@ test("the renderer boot spends at most one adapter request before Gfx.create, fo
       ApexRoster: { DEFERRED: { three: ["tlx.js"], webgpu: ["wgx.js"], webgl2: ["glx.js"] } },
       localStorage: makeStorage(ls),
       sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
-      ApexXR: { bootPick: () => null, detect: async () => {} },
+      ApexXR: { detect: async () => {} },
       navigator: { gpu: { requestAdapter: async () => { asked++; return { tag: "a" }; } } },
       location: { reload() {} },
       document: { createElement: () => ({}), head: { appendChild() {} } },
