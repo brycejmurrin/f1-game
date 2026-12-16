@@ -6,9 +6,8 @@
  * "webgl2" boot override left ENTER VR unable to attach (renderer-boot.js).
  * xrBackend=webgpu records a preference only (xr-session.js ATTACH_WEBGPU is
  * false — "webgpu" never requested; VR always attaches WebGL2). The plan never writes
- * apex26.gfxBackend. It is advisory: ApexXR.stats() reports it, and
- * ApexXR.bootPick() could only steer a boot that found ApexXR resident, which
- * a real boot never does (LAZY_XR loads after the renderer). What really moves
+ * apex26.gfxBackend. It is advisory: ApexXR.stats() reports it, and no boot
+ * reads it (ApexXR is LAZY_XR, loaded after the renderer; #12574). What really moves
  * a player onto the XR-capable renderer is XrBoot.ensureXrBackend()'s pin and
  * reload on the ENTER VR tap.
  */
