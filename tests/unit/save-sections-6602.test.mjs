@@ -48,6 +48,7 @@ const PREFIX_EXAMPLES = [
   "setup.haas", "setup.bad key", "careerSetup.driver.0.haas", "careerSetup.myteam.2.custom_1", "setupPresets.haas", "setupPresets." + LONG,
   "ttlb.cota", "career.driver.0", "career.myteam.2", "api.jolpica.2026", "realrace.monza", "ghost.v1", "ghost.monza",
   "pitPlan.monza", "spotify.token", "cockpitWheelFinish", "cockpitBodyFinish", "cockpitHaloFinish",
+  "carDesign.F2.redbull",
 ];
 
 // Keys no registry row knows (another build's, or retired): each caller keeps the legacy answer.

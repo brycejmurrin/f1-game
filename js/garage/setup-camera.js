@@ -1123,7 +1123,7 @@ let modelPicker = (_update = false) => null;
 // Load on the first menu visit, independent of renderer readiness or a trip to the bay.
 const modelBay = $("carsetup");
 if (modelBay?.ownerDocument?.baseURI && typeof MutationObserver !== "undefined") {
-  const menus = [modelBay, $("select"), $("race-settings")].filter(Boolean);
+  const menus = [modelBay, G.els.select, $("race-settings")].filter(Boolean);
   const loadPicker = () => {
     if (menus.every(el => el.hidden)) return;
     watchMenus.disconnect();

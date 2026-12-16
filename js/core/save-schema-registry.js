@@ -59,7 +59,8 @@ const SaveSchemaRegistry = (function () {
   const AUTHORED_ID = "[A-Za-z0-9_-]{1,64}$";   // an authored garage row the mirror keeps: a bounded id
 
   const PREFIX = [
-    { re: /^carDesign\.(F2|F3|GT)\.[A-Za-z0-9_-]{1,64}$/, section: "garage", owner: "car-studio/profiles.mjs", lane: "json", v: 1, validate: validators.json },
+    // Pre-row behaviour kept (#12672): grouped as other data, not mirrored, as the pre-#6602 rules place it.
+    { re: /^carDesign\.(F2|F3|GT)\.[A-Za-z0-9_-]{1,64}$/, section: "garage", fam: { health: OTHER, mirror: null }, owner: "car-studio/profiles.mjs", lane: "json", v: 1, validate: validators.json },
     { re: /^parts\./, section: "garage", mirrorRe: new RegExp("^parts\\." + AUTHORED_ID), owner: "js/garage/setup-sheet.js", lane: "json", v: 1, validate: validators.json },
     { re: /^livery\./, section: "garage", mirrorRe: new RegExp("^livery\\.(?:custom\\.)?" + AUTHORED_ID), owner: "js/car/custom-liveries.js", lane: "json", v: 1, validate: validators.json },
     { re: /^setup\./, section: "garage", mirrorRe: new RegExp("^setup\\." + AUTHORED_ID), owner: "js/garage/setup-tune.js", lane: "json", v: 1, validate: validators.json },
