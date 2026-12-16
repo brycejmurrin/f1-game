@@ -64,6 +64,16 @@ test("digestSession keeps counts, heads, shapes and skill names; no prompt, repl
   assert.equal(line(renderSession(d), "- turns"), "- turns: 2 (0 errored, 1 of ≤ 3 steps) · active 3 min · idle between turns 19 min · longest gap 19 min");
 });
 
+test("#12323 digestSession drops out-of-span talk rows and still digests the in-span page", () => {
+  const foreign = { created_at: "2026-12-09T08:00:00Z", user: { message: { role: "user", content: "PRIVATE FOREIGN" } } };
+  const mixed = JSON.stringify({ ccr: { data: [foreign, ...events], has_more: false } });
+  const d = digestSession(sess, [mixed]);
+  assert.equal(d.unread, undefined);
+  assert.equal(d.foreign_dropped, 1);
+  assert.equal(d.calls, 5);
+  assert.deepEqual(leaks(JSON.stringify(d)), []);
+});
+
 test("a session with no pages, or whose page belongs to another session, is UNREAD", () => {
   assert.equal(digestSession(sess, []).unread, "no saved pages");
   const wrong = digestSession({ ...sess, created_at: "2026-12-10T12:00:00Z", updated_at: "2026-12-10T13:00:00Z" }, [page]);

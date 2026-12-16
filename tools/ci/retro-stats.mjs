@@ -27,7 +27,7 @@ import { fileURLToPath } from "node:url";
 import { makeFlags } from "../lib/cli-args.mjs";
 import { api, DEPLOY } from "./github-api.mjs";
 import { trainManifest, TRAIN_PREFIX } from "./merge-train.mjs";
-import { extractPage, parseJson, normalize, summarize, summaryLine, attribution, tallyTools, tallyBash, tallyDenials, tallySkills, tallyAgents }
+import { extractPage, parseJson, normalize, summarize, summaryLine, reconcileAttribution, tallyTools, tallyBash, tallyDenials, tallySkills, tallyAgents }
   from "./session-transcript.mjs";
 
 // ---- shared ---------------------------------------------------------------------------------------------
@@ -179,10 +179,11 @@ export function fetchBoarding(since, get = api) {
 
 /** One session's saved pages → the summary line and the five tallies, or {misattributed}. Pure but for nothing. */
 export function transcriptStats(texts, meta = null) {
-  const events = texts.flatMap((t) => extractPage(t).events);
+  let events = texts.flatMap((t) => extractPage(t).events);
   if (meta) {
-    const a = attribution(events, { created_at: meta.created, updated_at: meta.updated, ...(meta.cost != null ? { usage: { cost_usd: meta.cost } } : {}) });
-    if (!a.ok) return { misattributed: a.why };
+    const r = reconcileAttribution(events, { created_at: meta.created, updated_at: meta.updated, ...(meta.cost != null ? { usage: { cost_usd: meta.cost } } : {}) });
+    if (!r.ok) return { misattributed: r.why };
+    events = r.events;
   }
   const rows = normalize(events);
   return { lines: [summaryLine(summarize(rows)), tallyTools(rows), tallyBash(rows), tallyDenials(rows), tallySkills(rows), tallyAgents(rows)] };
