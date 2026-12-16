@@ -55,20 +55,36 @@ export function asOwnedPath(tok) {
   return t;
 }
 
-/** Expand one `a{b,c}d` brace list (one level, repeated). Pure. */
-export function expandBraces(p) {
-  const m = /\{([^{}]*)\}/.exec(p);
-  return m ? m[1].split(",").flatMap((x) => expandBraces(p.slice(0, m.index) + x.trim() + p.slice(m.index + m[0].length))) : [p];
+const BRACE_EXPAND_MAX = 64;
+
+/** Expand one `a{b,c}d` brace list (one level, repeated). Refuses empty `{}`, caps at `limit` paths. Pure. */
+export function expandBraces(p, { limit = BRACE_EXPAND_MAX, depth = 0 } = {}) {
+  if (depth > 32 || limit <= 0) return [];
+  const m = /\{([^{}]*)\}/.exec(String(p));
+  if (!m) return [String(p)];
+  if (!m[1].trim() || /^,/.test(m[1]) || /,$/.test(m[1])) return [];
+  const head = p.slice(0, m.index);
+  const tail = p.slice(m.index + m[0].length);
+  const bits = m[1].split(",").map((x) => x.trim()).filter(Boolean);
+  if (!bits.length) return [];
+  const out = [];
+  for (const b of bits) {
+    for (const x of expandBraces(head + b + tail, { limit: limit - out.length, depth: depth + 1 })) {
+      out.push(x);
+      if (out.length >= limit) return out;
+    }
+  }
+  return out;
 }
 
-/** Split an OWNED-line fragment on commas and whitespace only outside `{…}` braces. Pure. */
+/** Split an OWNED-line fragment on commas/semicolons only outside `{…}` braces (whitespace stays in each segment). Pure. */
 export function splitOwnedTokens(plain) {
   const parts = [];
   let buf = "", depth = 0;
   for (const ch of String(plain || "")) {
     if (ch === "{") depth++;
     else if (ch === "}" && depth > 0) depth--;
-    if (depth === 0 && /[\s,;]/.test(ch)) {
+    if (depth === 0 && /[,;]/.test(ch)) {
       if (buf.trim()) parts.push(buf.trim());
       buf = "";
       continue;
@@ -79,24 +95,49 @@ export function splitOwnedTokens(plain) {
   return parts;
 }
 
+/** Trim a comma-segment's trailing prose parenthetical and `(new)`. Pure. */
+export function trimOwnedSegment(seg) {
+  return String(seg || "").trim().replace(/\s*\(new\)\s*$/i, "").replace(/\s+\([^)]*\)\s*$/g, "").trim();
+}
+
+/** A bare root file only as a whole comma segment (optionally `plus <file>`). Pure. */
+function rootFileFromSegment(seg) {
+  const s = trimOwnedSegment(seg);
+  if (!s) return null;
+  const bare = s.replace(/[.,;:)]+$/, "");
+  if (ROOT_FILES.test(bare)) return bare;
+  const plus = bare.match(/^plus\s+(\S+)$/i);
+  return plus && ROOT_FILES.test(plus[1].replace(/[.,;:)]+$/, "")) ? plus[1].replace(/[.,;:)]+$/, "") : null;
+}
+
+const BARE_DIR_DROP = new Set(["tests/", "tools/"]);
+
 /** Repo paths named on a `Files (OWNED):` line: backticked and bare, `{a,b}` expanded, `(new)` stripped, never bare `tests/`. Pure. */
 export function pathsFromOwnedLine(text) {
   const out = [];
   const add = (p) => {
-    if (!p || p === "tests/" || out.includes(p)) return;
+    if (!p || BARE_DIR_DROP.has(p) || out.includes(p)) return;
     out.push(p);
   };
-  for (const m of String(text || "").matchAll(/`([^`\n]+)`/g)) add(asOwnedPath(m[1]));
+  for (const m of String(text || "").matchAll(/`([^`\n]+)`/g)) {
+    for (const exp of expandBraces(m[1])) add(asOwnedPath(exp.replace(/[.,;:)]+$/, "")));
+  }
   const plain = String(text || "").replace(/`[^`\n]*`/g, " ");
-  for (let tok of splitOwnedTokens(plain)) {
-    tok = tok.replace(/^[*"']+|[*"'.:]+$/g, "").replace(/\s*\(new\)\s*$/i, "").trim();
-    if (!tok || /^(?:plus|and|only|if|the|its|no|reads)$/i.test(tok)) continue;
-    for (const expanded of expandBraces(tok)) {
-      const bit = expanded.replace(/[.,;:)]+$/, "").replace(/\s*\(new\)\s*$/i, "");
-      if (ROOT_FILES.test(bit)) { add(bit); continue; }
-      if (!BARE_ROOTS.test(bit)) continue;
-      if (!/(?:\.[A-Za-z0-9]+|\/)$/.test(bit)) continue;
-      add(asOwnedPath(bit));
+  for (const seg of splitOwnedTokens(plain)) {
+    const root = rootFileFromSegment(seg);
+    if (root) { add(root); continue; }
+    const body = trimOwnedSegment(seg);
+    if (!body || /^plus$/i.test(body)) continue;
+    for (const tok of body.split(/\s+/)) {
+      let t = tok.replace(/^[*"']+|[*"'.:]+$/g, "").replace(/\s*\(new\)\s*$/i, "").trim();
+      if (!t || /^(?:plus|and|only|if|the|its|no|reads|touch)$/i.test(t)) continue;
+      for (const expanded of expandBraces(t)) {
+        const bit = expanded.replace(/[.,;:)]+$/, "").replace(/\s*\(new\)\s*$/i, "");
+        if (ROOT_FILES.test(bit)) continue;
+        if (!BARE_ROOTS.test(bit)) continue;
+        if (!/(?:\.[A-Za-z0-9]+|\/)$/.test(bit)) continue;
+        add(asOwnedPath(bit));
+      }
     }
   }
   return out;

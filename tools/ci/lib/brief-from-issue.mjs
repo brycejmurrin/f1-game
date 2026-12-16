@@ -58,7 +58,7 @@ export function barePathsIn(text) {
     const t = tok.replace(/^[*"']+|[*"'.:]+$/g, "");
     if (!BARE_ROOTS.test(t) || !/(?:\.[A-Za-z0-9]+|\/)$/.test(t)) continue;
     const p = asPath(t);
-    if (p && p !== "tests/" && !out.includes(p)) out.push(p);
+    if (p && p !== "tests/" && p !== "tools/" && !out.includes(p)) out.push(p);
   }
   return out;
 }
