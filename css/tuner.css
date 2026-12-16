@@ -1295,16 +1295,32 @@ details[open] > summary.adv-more-btn::after { content: "\25B4"; }
 .sp-title, .sp-artist, .sp-on { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sp-title { font-size: var(--fs-micro); font-weight: 700; }
 .sp-artist { font-size: var(--fs-micro); opacity: 0.75; }
-.sp-on { font-size: var(--fs-micro); opacity: 0.5; letter-spacing: var(--ls-2); margin-top: calc(var(--gap) / 6); }
-.sp-bar { height: 3px; border-radius: var(--r-xs); background: var(--card-line); overflow: hidden; margin: calc(var(--gap) / 6) 0 calc(var(--gap) * 2 / 3); }
+.sp-on { font-size: var(--fs-micro); opacity: 0.9; letter-spacing: var(--ls-2); margin-top: calc(var(--gap) / 6); }
+#as-sp-now, #as-sp-status, #sp-status2 { overflow-wrap: anywhere; }
+#as-sp-wrap > .as-note, #sp-status2 { margin-block: calc(var(--gap) / 2); }
+#as-sp-open { margin-block: var(--gap); }
+#spotifypanel .opt-btn, #sp-playlist2, #sp-device2 { min-height: max(44px, var(--chip-h)); }
+#as-sp-wrap[data-sp-state="connected"] #as-sp-now { font-size: var(--fs-3); }
+#sp-toggle, #as-sp-wrap[data-sp-state="connected"] #as-sp-open {
+  background: var(--plate-on); border-color: var(--red);
+}
+#sp-toggle { flex-grow: 2; }
+.sp-bar { height: 4px; border-radius: var(--r-xs); background: var(--card-line); overflow: hidden; margin: calc(var(--gap) / 6) 0 calc(var(--gap) * 2 / 3); }
 .sp-bar-fill { height: 100%; background: var(--red); width: 0; transition: width 0.4s linear; }
 #sp-search {
   width: 100%; margin-top: calc(var(--gap) * 0.5);
   /* Same --chip-h floor as its twin #as-sp-id: padding-driven height painted
      16px at UI SIZE 40% (2026-08-21 sweep). Inert at >=100%. */
-  min-height: var(--chip-h);
+  min-height: max(44px, var(--chip-h));
 }
+#sp-search-count { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 #sp-results:empty { display: none; }
+#sp-search + .opt-row { margin-top: calc(var(--gap) / 2); flex-wrap: wrap; }
+#sp-search + .opt-row .opt-btn { flex: 1 1 auto; min-width: var(--tap-min); }
+#sp-results button.music-row {
+  width: 100%; margin: 0; min-height: max(44px, var(--chip-h)); text-align: left;
+  display: block; overflow-wrap: anywhere; white-space: normal;
+}
 #sp-playlist2, #sp-device2 { width: 100%; }
 #sp-playlist2:disabled, #sp-device2:disabled { opacity: 0.45; }
 .sp-uri {
