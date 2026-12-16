@@ -129,6 +129,7 @@ Shared harnesses and helpers other tools load: git, fs, process, VM and browser 
 | **lib/proc-stat-reader.mjs** | Bound shared Linux proc-stat descriptors while reading fresh process metadata on every sample. | — |
 | **lib/process-tree.mjs** | Process-tree shutdown shared by Apex jobs and bounded diagnostic supervisors. | — |
 | **lib/proxy-fetch.mjs** | A `fetch` honouring HTTPS_PROXY (curl-backed when Node would bypass the agent proxy) for GitHub API callers in tools/. | — |
+| **lib/reaper.mjs** | Auto subreaper for tooling-fast/sync-pr where PID 1 is not an init (Codex: `tail`); CI-vs-local Node major check. | — |
 | **lib/repo.mjs** | The deploy branch name, one constant: `import { DEPLOY_BRANCH } from "../lib/repo.mjs"`. | — |
 | **lib/road-position-checks.cjs** | Position-based road-ribbon checks (running width/advance, skirt depth+attachment, vertical continuity) for verify-track. | — |
 | **lib/run-pid.mjs** | Pidfile + tree kill behind `tooling-fast.mjs --stop` and `sync-pr.mjs --stop`; no pgrep -f, no hand-typed PID. | — |

@@ -5,6 +5,8 @@ import fs from "node:fs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import path from "node:path";
 import { descendants, register, release, stop, runFile } from "../../tools/lib/run-pid.mjs";
+import { pid1Reaps, subreaperPlan, readPid1Comm, subreaperArgv, ensureSubreaper, SUBREAPER_SCRIPT, SUBREAPER_ENV,
+  ciNodeMajor, readCiNodeMajor, nodeMajorCheck } from "../../tools/lib/reaper.mjs";
 
 const tmp = () => mkTmpDir("run-pid-");
 
@@ -94,4 +96,50 @@ test("pidAlive treats a zombie as gone (hunt 2026-11-02)", async (t) => {
   assert.equal(alive("4242 (node) S 1", "EPERM"), true, "exists but not ours: alive");
   assert.equal(alive(null), true, "no /proc: falls through to signal 0");
   assert.equal(alive(null, "ESRCH"), false);
+});
+
+/* tools/lib/reaper.mjs: the auto subreaper behind tooling-fast/sync-pr (PID 1 `tail` on Codex) and the Node major
+ * warning. Pure decisions only: PID-1 classification, the re-exec loop guard, the wrapped argv. No real re-exec. */
+test("reaper: inits reap; tail, shells and an unknown PID 1 do not", () => {
+  for (const c of ["tini", "tini-static", "docker-init", "dumb-init", "systemd", "init", "s6-svscan", "catatonit", "process_api", "systemd\n"])
+    assert.ok(pid1Reaps(c), c);
+  for (const c of ["tail", "sleep", "bash", "sh", "node", "", null]) assert.ok(!pid1Reaps(c), String(c));
+});
+
+test("reaper: wraps only on Linux, outside CI, with a non-reaping PID 1 and no guard", () => {
+  const plan = (o) => subreaperPlan({ platform: "linux", env: {}, comm: "tail", ...o });
+  assert.ok(plan({}).wrap);
+  assert.equal(plan({}).why, "PID 1 is 'tail', which does not reap orphans");
+  for (const o of [{ comm: "tini" }, { platform: "darwin" }, { comm: null }, { env: { CI: "true" } }, { env: { GITHUB_ACTIONS: "true" } }])
+    assert.ok(!plan(o).wrap, JSON.stringify(o));
+});
+
+test("reaper: the loop guard stops a wrapped child re-wrapping; =0 opts out", () => {
+  const inner = subreaperPlan({ platform: "linux", env: { [SUBREAPER_ENV]: "1" }, comm: "tail" });
+  assert.ok(!inner.wrap);
+  assert.equal(inner.why, "already under the subreaper");
+  assert.equal(subreaperPlan({ platform: "linux", env: { [SUBREAPER_ENV]: "0" }, comm: "tail" }).why, `${SUBREAPER_ENV}=0 (opt-out)`);
+});
+
+test("reaper: ensureSubreaper runs in place when the plan says no; readPid1Comm is null without /proc", async () => {
+  assert.ok(!(await ensureSubreaper("t", { comm: "tini", platform: "linux", env: {} })).wrapped);
+  assert.equal(readPid1Comm(() => "tail\n"), "tail");
+  assert.equal(readPid1Comm(() => { throw new Error("ENOENT"); }), null);
+});
+
+test("reaper: the wrapped argv is wrapper, node + execArgv, script, args", () => {
+  assert.ok(fs.existsSync(SUBREAPER_SCRIPT));
+  assert.deepEqual(subreaperArgv("/s.mjs", ["--changed"], { execPath: "/n", execArgv: ["--x"] }),
+    [SUBREAPER_SCRIPT, "/n", "--x", "/s.mjs", "--changed"]);
+});
+
+test("reaper: CI node major from setup-apex; WARN on a mismatch, fail only when strict", () => {
+  assert.equal(ciNodeMajor('        node-version: "22"\n'), 22);
+  assert.equal(ciNodeMajor(""), 22);
+  assert.ok(Number.isInteger(readCiNodeMajor()));
+  assert.equal(nodeMajorCheck("v22.14.0", 22).line, null);
+  const w = nodeMajorCheck("v24.3.0", 22);
+  assert.ok(!w.fail);
+  assert.equal(w.line.split(" (")[0], "WARN node v24 ≠ CI 22: snapshot pins will differ");
+  assert.ok(nodeMajorCheck("24.3.0", 22, { strict: true }).fail);
 });

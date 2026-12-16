@@ -63,8 +63,10 @@ While a background floor runs, `node tools/ci/tooling-fast.mjs --last` shows its
 
 On Linux containers where PID 1 leaves orphaned zombies, a dead process group can still answer signal zero.
 Check `ps -eo pid,ppid,pgid,stat,comm` for members in state `Z` with PPID 1. Prefer a container init that reaps
-children. For an existing workspace, prefix the test command with `python3 tools/env/with-subreaper.py`
-to collect orphaned descendants while the command runs. For example, use
+children. `tooling-fast.mjs` and `sync-pr.mjs` do this automatically: when `/proc/1/comm` is not a known init
+(Codex runs `tail`), they re-run themselves under `tools/env/with-subreaper.py` (`tools/lib/reaper.mjs`;
+`APEX_SUBREAPER=0` opts out; CI and known inits run in place). For any other command, prefix it with
+`python3 tools/env/with-subreaper.py` to collect orphaned descendants while the command runs. For example, use
 `python3 tools/env/with-subreaper.py node --test tests/unit/mcp-listing-cost.test.mjs`.
 For the background floor, keep `--await` so the wrapper lives through the run. It cannot collect earlier
 zombies or supervise jobs that outlive the foreground command. For scripted termination, signal only the
