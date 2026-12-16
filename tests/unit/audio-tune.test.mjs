@@ -358,6 +358,18 @@ test("picking a profile REPLACES the trim rather than merging into the last one"
   assert.equal(A.profile(), "team", "an unknown name falls back to team rather than leaving a stale tune");
 });
 
+test("a profile keeps the per-voice mix levels, and a mix level is not a tone edit", async () => {
+  const A = await sampleEngine();
+  A.setTune({ menu: 0.4, crowd: 1.5, kerbPitch: 1.2 });
+  A.setProfile("cockpit");
+  assert.equal(A.tune().menu, 0.4, "picking a profile must not reset the MENU level");
+  assert.equal(A.tune().crowd, 1.5, "nor the CROWD level");
+  assert.equal(A.tune().kerbPitch, 1.2, "nor KERB PITCH");
+  assert.equal(A.profile(), "cockpit", "a moved mix level leaves the profile named");
+  A.setTune({ alerts: 0.5 });
+  assert.equal(A.profile(), "cockpit", "moving a mix slider is not a tone edit");
+});
+
 test("a hand-edited trim stops the engine calling itself by the profile's name", async () => {
   // profile() is what the panel lights and what __apex.audio() reports. Left
   // alone, it would still say "cockpit" after the player had dragged a slider

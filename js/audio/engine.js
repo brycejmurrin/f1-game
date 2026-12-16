@@ -2210,7 +2210,9 @@ var GameAudio = (function () {
   function setProfile(name) {
     const key = Object.prototype.hasOwnProperty.call(SOUND_PROFILES, name) ? name : "team";
     profileName = key;
-    tune = Object.assign({}, TUNE_DEF, SOUND_PROFILES[key] || {});
+    const mix = {};
+    for (const k of GameAudioToneModel.MIX_KEYS) mix[k] = tune[k];
+    tune = Object.assign({}, TUNE_DEF, SOUND_PROFILES[key] || {}, mix);
     applyTuneNodes();
     return key;
   }

@@ -112,6 +112,11 @@ var GameAudioToneModel = (function () {
     v10:       { pitch: 1.07, detune: 2.2, revRange: 1.60, brightness: 1.28, whine: 0.10, sub: 0.70, limiter: 1.15, idle: 0.85, curve: 1.25, gravel: 0.30, brakes: 0.80, shift: 1.20, limRate: 1.30, limPitch: 1.50, boost: 0.15, boostPitch: 0.50, harvest: 0.20 },
   });
 
+  // Per-voice MIX levels share the tune object but are not engine tone: a
+  // profile neither sets nor resets them (setProfile carries them over), and
+  // nameForTune ignores them, so moving MENU does not turn a preset CUSTOM.
+  const MIX_KEYS = Object.freeze(["engine", "kerb", "kerbPitch", "crowd", "weather", "impact", "alerts", "alertPitch", "menu", "menuPitch"]);
+
   function patchTune(tune, patch) {
     if (patch) for (const k of Object.keys(TUNE_DEF)) {
       const v = patch[k];
@@ -129,12 +134,12 @@ var GameAudioToneModel = (function () {
     const fits = (name) => {
       if (!Object.prototype.hasOwnProperty.call(SOUND_PROFILES, name)) return false;
       const want = Object.assign({}, TUNE_DEF, SOUND_PROFILES[name] || {});
-      return Object.keys(TUNE_DEF).every((k) => Math.abs(tune[k] - want[k]) < 1e-9);
+      return Object.keys(TUNE_DEF).every((k) => MIX_KEYS.includes(k) || Math.abs(tune[k] - want[k]) < 1e-9);
     };
     if (fits(profileName)) return profileName;
     return Object.keys(SOUND_PROFILES).find(fits) || "custom";
   }
 
-  return { ENGINE_VOICES, TUNE_DEF, TUNE_RANGE, LAYER_DEF, SOUND_PROFILES, patchTune, nameForTune };
+  return { ENGINE_VOICES, TUNE_DEF, TUNE_RANGE, LAYER_DEF, SOUND_PROFILES, MIX_KEYS, patchTune, nameForTune };
 })();
 Object.freeze(GameAudioToneModel);
