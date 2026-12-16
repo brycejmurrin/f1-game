@@ -358,12 +358,32 @@ test("calibrate over a stale phone roll waits for the local gyro's own reading",
   assert.ok(Math.abs(v) < 0.02, "a level local reading steers straight, not off the phone's 20° lean: " + v);
 });
 
-test("a live phone roll still calibrates immediately (the zero is the phone's lean)", () => {
+test("a live phone roll still calibrates immediately, local gyro attached or not (the zero is the phone's lean)", async () => {
+  for (const gyro of [false, true]) {
   const { Input, sb } = bootRig();
   let t = 1000;
   sb.performance = { now: () => t };
+  sb.DeviceOrientationEvent = function () {};
   const roll = (deg, n) => { let v = 0; for (let i = 0; i < n; i++) { t += 16; Input.remoteSample({ source: "phone", roll: deg, thr: 0, brk: 0 }); v = Input.steer(); } return v; };
+  if (gyro) assert.equal(await Input.requestGyro(), true);
   roll(20, 5);
   Input.calibrate();
-  assert.ok(Math.abs(roll(20, 20)) < 0.02, "the phone's held lean is the new neutral");
+  assert.ok(Math.abs(roll(20, 20)) < 0.02, `the phone's held lean is the new neutral (gyro ${gyro})`);
+  }
+});
+
+test("a roll-less live phone does not leave its old roll as the zero for a local gyro", async () => {
+  const { Input, sb, fire } = bootRig();
+  let t = 1000;
+  sb.performance = { now: () => t };
+  sb.DeviceOrientationEvent = function () {};
+  sb.TiltRoll = { rollDeg: (_beta, gamma) => gamma, screenAngle: () => 0 };
+  Input.setSteerMode("tilt");
+  for (let i = 0; i < 5; i++) { t += 16; Input.remoteSample({ source: "phone", roll: 20, thr: 0, brk: 0 }); }
+  for (let i = 0; i < 5; i++) { t += 16; Input.remoteSample({ source: "phone", roll: null, thr: 0, brk: 0 }); }
+  assert.equal(await Input.requestGyro(), true);
+  Input.calibrate();
+  let v = 0;
+  for (let i = 0; i < 20; i++) { t += 16; fire("deviceorientation", { beta: 0, gamma: 0 }); v = Input.steer(); }
+  assert.ok(Math.abs(v) < 0.02, "a level local reading steers straight: " + v);
 });

@@ -371,13 +371,12 @@ const Input = (function () {
      or the next lamp 1. While the local sensor is attached but has not read
      yet, the calibration is taken on the first reading that arrives instead.
      (A phone controller's roll and a detached sensor keep the immediate zero.)
-     A phone roll older than REMOTE_STALE_MS is no reading either: localTiltFresh()
-     never expires a remote sample, so a half-open link (no remoteLost yet) zeroed
+     A phone roll that no longer steers (older than REMOTE_STALE_MS, or a roll-less
+     phone) is no reading either: localTiltFresh() never expires a remote sample, so a half-open link (no remoteLost yet) zeroed
      on the phone's last lean and the next local reading steered off-centre (#12629). */
   let calibPending = false;
   function calibrate() {
-    const stalePhone = tiltRemote && !remoteActive();
-    if (gyroAttached && (stalePhone || !localTiltFresh()) && !remoteSteers()) { calibPending = true; return; }
+    if (gyroAttached && (tiltRemote || !localTiltFresh()) && !remoteSteers()) { calibPending = true; return; }
     calibPending = false;
     tiltZero = tiltRaw;
     oePrev = tiltRaw; oeDPrev = 0; oeInit = true;
