@@ -2531,25 +2531,24 @@
              and worth keeping. It is reached from beside the settings that
              enable it rather than from a permanently-greyed pause-menu button. -->
         <button id="as-sp-open" class="adv-more-btn" type="button" disabled>&#9835; OPEN PLAYER&hellip;</button>
-        <!-- autocapitalize/autocorrect off: a client id is 32 hex characters and
-             a phone keyboard will happily capitalise and "fix" it. -->
-        <label class="tune-row"><span class="tune-label">CLIENT ID</span>
-          <input id="as-sp-id" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" placeholder="paste your Spotify app client id" aria-label="Spotify client ID"></label>
+        <details id="as-sp-setup" open>
+          <summary class="adv-more-btn">CLIENT ID &amp; SIGN-IN</summary>
+          <label class="tune-row"><span class="tune-label">CLIENT ID</span>
+            <input id="as-sp-id" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" placeholder="Paste your Spotify app client ID" aria-label="Spotify client ID"></label>
+          <div class="opt-row">
+            <button id="as-sp-save" class="opt-btn" type="button">SAVE</button>
+            <button id="as-sp-connect" class="opt-btn" type="button">CONNECT</button>
+          </div>
+          <p class="as-note">Personal use only. Requires Spotify Premium, your own app at developer.spotify.com and an account on its allowlist.</p>
+          <p class="as-note">Register this exact redirect URI in your Spotify app settings.</p>
+          <p id="as-sp-uri" class="as-note sp-uri">&mdash;</p>
+          <p class="as-note">Connect from the menu. Signing in reloads the game and reopens these settings.</p>
+          <p class="as-note">For local play, use http://127.0.0.1:&lt;port&gt;/ instead of localhost.</p>
+        </details>
         <div class="opt-row">
-          <button id="as-sp-save" class="opt-btn" type="button">SAVE</button>
-          <button id="as-sp-connect" class="opt-btn" type="button">CONNECT</button>
+          <button id="as-sp-check" class="opt-btn" type="button">CHECK ACCOUNT</button>
           <button id="as-sp-disconnect" class="opt-btn" type="button">DISCONNECT</button>
         </div>
-        <!-- CHECK ACCOUNT asks Spotify's own API which of the two invisible
-             causes is the real one: plan (GET /me -> product) or a token with no
-             streaming permission. Without it both surface as one opaque error. -->
-        <button id="as-sp-check" class="adv-more-btn" type="button">CHECK ACCOUNT</button>
-        <!-- The setup rules are static, so they live here rather than being
-             burned into the live status line. -->
-        <p class="as-note">Personal use only. Needs Spotify <b>Premium</b> (not Mini/Lite), your own app at developer.spotify.com, and your account on that app&rsquo;s user allowlist. Register this exact Redirect URI on it:</p>
-        <p class="as-note"><b id="as-sp-uri" class="sp-uri">&mdash;</b></p>
-        <p class="as-note">CONNECT sends you to Spotify to sign in and reloads the game on the way back &mdash; do it from the menu, not mid-race. This panel reopens when you return.</p>
-        <p class="as-note">Running it locally? Serve from <b>http://127.0.0.1:&lt;port&gt;/</b> &mdash; Spotify rejects <b>localhost</b> as a redirect URI.</p>
       </details>
       </div>
         </section>
@@ -3751,29 +3750,7 @@
 <dialog id="spotifypanel" class="screen dim" data-esc-close="sp-close" aria-labelledby="dlg-spotify" hidden>
   <div id="spotifypanel-inner" class="sheet">
     <div class="sheet-head"><h2 id="dlg-spotify">SPOTIFY</h2></div>
-    <div class="sheet-body pane">
-      <div class="sp-now">
-        <img id="sp-art" class="sp-art" alt="" hidden>
-        <div class="sp-now-txt">
-          <div id="sp-title" class="sp-title">&mdash;</div>
-          <div id="sp-artist" class="sp-artist"></div>
-          <div id="sp-on" class="sp-on"></div>
-        </div>
-      </div>
-      <div class="sp-bar" aria-hidden="true"><div id="sp-bar-fill" class="sp-bar-fill"></div></div>
-      <div class="opt-row">
-        <button id="sp-prev" class="opt-btn" type="button" aria-label="Previous track">&#9198;</button>
-        <button id="sp-toggle" class="opt-btn" type="button" aria-label="Play or pause">&#9654;</button>
-        <button id="sp-fwd" class="opt-btn" type="button" aria-label="Next track">&#9197;</button>
-      </div>
-      <p id="sp-status2" class="as-note" role="status"></p>
-      <h3 class="adv-sec">PLAY FROM</h3>
-      <label class="tune-row"><span class="tune-label">YOUR PLAYLISTS</span>
-        <select id="sp-playlist2" aria-label="Spotify playlist"></select></label>
-      <input id="sp-search" maxlength="250" type="search" placeholder="search playlists&hellip;" aria-label="Search Spotify playlists"
-             autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
-      <div id="sp-results" class="music-list" aria-live="polite"></div>
-
+    <div id="sp-pane" class="sheet-body pane">
       <!-- Two setting rows (js/ui/setting-row.js). Was a ringed SHUFFLE toggle
            beside a `REPEAT: OFF` word button — two grammars in one row. -->
       <div id="sp-shuffle" class="set-row" role="group" aria-labelledby="sp-shuffle-label">
@@ -3792,9 +3769,9 @@
           <button id="sp-repeat-next" type="button" data-step="1" aria-label="Next repeat">&rsaquo;</button>
         </div>
       </div>
-      <label class="tune-row"><span class="tune-label">DEVICE VOLUME <b id="sp-vol-v">&mdash;</b></span>
-        <input id="sp-vol" type="range" min="0" max="100" step="5" value="50" aria-label="Spotify device volume"></label>
-      <p id="sp-vol-note" class="as-note"></p>
+      <label class="tune-row" id="sp-vol-row" hidden><span class="tune-label">DEVICE VOLUME <b id="sp-vol-v">&mdash;</b></span>
+        <input id="sp-vol" type="range" min="0" max="100" step="5" value="50" aria-label="Spotify device volume" aria-describedby="sp-vol-note"></label>
+      <p id="sp-vol-note" class="as-note" role="status"></p>
 
       <h3 class="adv-sec">DEVICE</h3>
       <label class="tune-row"><span class="tune-label">PLAYING ON</span>

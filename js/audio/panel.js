@@ -341,9 +341,16 @@ var AudioPanel = (() => {
     // the network): no track is playing, so the card must not name one (#5584). One reading for the card and PLAY.
     function musicStalled() { return !!(G.musicEnabled && G.soundOn && GameAudio.musicStalled && GameAudio.musicStalled()); }
 
+    function pausePlayer() {
+      const sp = spotify();
+      return G.musicEnabled && G.soundOn && sp?.sourceActive() && sp.connected?.() && sp.openPanel ? sp : null;
+    }
     function syncNowPlaying(pauseOnly = false) {
-      const stalled = musicStalled();
+      const source = srcOn();
+      const stalled = source !== "spotify" && musicStalled();
       const musicLive = G.musicEnabled && G.soundOn && !stalled;
+      // Spotify can pause on the phone while the game's music switch stays on.
+      const playing = musicLive && !(source === "spotify" && spotify()?.status?.()?.paused);
       // The master gate is what silences music when SOUND is off, and the MUSIC
       // switch still reads ON then — so the readout names the gate that is
       // actually shut instead of contradicting the switch beside it. The title
@@ -360,7 +367,7 @@ var AudioPanel = (() => {
       // reads whatever local set was picked before, so NOW PLAYING said "All
       // music" over a Spotify track. The SOURCE row beside it already paints
       // from the live value — this line was the one that did not.
-      const srcText = musicLive ? (SRC_LABEL[srcOn()] || "") : G.soundOn ? "" : "Master sound is off — \u25b6 turns it on";
+      const srcText = musicLive ? (SRC_LABEL[source] || "") : G.soundOn ? "" : "Master sound is off — \u25b6 turns it on";
       // Two copies of the NOW PLAYING card: the MUSIC page's (as-*) and the
       // pause menu's (pm-*), shown while MUSIC is on (#5543). With the master off
       // it reads "Sound off" and its play button lifts the master: the phone
@@ -371,9 +378,20 @@ var AudioPanel = (() => {
         if (!now || !play) continue;
         setText(now, nowText);
         if (now.title !== nowText) now.title = nowText;
+        if (p === "pm") {
+          if (pausePlayer()) {
+            setAttr(now, "role", "button");
+            setAttr(now, "tabindex", "0");
+            setAttr(now, "aria-haspopup", "dialog");
+            setAttr(now, "aria-controls", "spotifypanel");
+            setAttr(now, "aria-label", nowText + " — Open Spotify player");
+          } else if (now.getAttribute("role") === "button") {
+            for (const name of ["role", "tabindex", "aria-haspopup", "aria-controls", "aria-label"]) now.removeAttribute(name);
+          }
+        }
         setText(src, srcText);
-        setText(play, musicLive ? "\u275a\u275a" : "\u25b6");
-        setAttr(play, "aria-label", musicLive ? "Pause music" : G.soundOn ? "Play music" : "Turn sound on and play music");
+        setText(play, playing ? "\u275a\u275a" : "\u25b6");
+        setAttr(play, "aria-label", playing ? "Pause music" : G.soundOn ? "Play music" : "Turn sound on and play music");
         for (const id of [p + "-prev", p + "-skip"]) setDisabled($(id), !musicLive);
       }
       const pmCard = $("pm-now-card"), pm = $("pausemenu");
@@ -564,7 +582,10 @@ var AudioPanel = (() => {
         scrollOpenedAudioFold(det);
       }, true);
     }
-    spotify()?.onChange?.(() => { if (!$("audioset").hidden) syncMusicSrcRow(); });
+    spotify()?.onChange?.(() => {
+      if (!$("audioset").hidden) { syncMusicSrcRow(); syncNowPlaying(); }
+      else if (!$("pausemenu")?.hidden) syncNowPlaying(true);
+    });
     SettingRow.wire("as-src", { values: SRC_VALUES, read: srcOn,
       write: (v) => { setMusicSrc(v); if (G.soundOn) GameAudio.uiTick(); } });
     $("as-sp-open").onclick = () => spotify()?.openPanel?.();
@@ -934,13 +955,31 @@ var AudioPanel = (() => {
       if (prev) prev.onclick = () => audioTransport(() => GameAudio.prevTrack());
       // A stalled card reads "not playing", so PLAY retries (setMusicEnabled(true) clears the stall and restarts
       // the playlist) instead of switching music OFF (#11550 X1-2).
-      if (play) play.onclick = () => { setMusic(musicStalled() || !(G.musicEnabled && G.soundOn)); if (G.soundOn) GameAudio.uiTick(); };
+      if (play) play.onclick = () => {
+        const sp = spotify();
+        const enabled = G.musicEnabled && G.soundOn;
+        if (enabled && sp?.sourceActive?.() && sp.togglePlayback) sp.togglePlayback();
+        else setMusic(musicStalled() || !enabled);
+        if (G.soundOn) GameAudio.uiTick();
+      };
     }
     // The pause card must read the track that is playing WHEN THE MENU OPENS,
     // and a track that ends while the menu is up advances underneath it — so
     // repaint on open and tick while it is visible. Attribute observer, not a
     // hook in game.js's setPaused: the panel owns its own cards.
-    const pauseMenu = $("pausemenu");
+    const pauseMenu = $("pausemenu"), pauseTitle = $("pm-now");
+    if (pauseMenu && pauseTitle) {
+      // Recheck the live source and gates between the card's one-second paints.
+      pauseTitle.onclick = () => {
+        if (!pauseMenu.hidden) pausePlayer()?.openPanel(true, pauseTitle);
+      };
+      pauseTitle.onkeydown = (ev) => {
+        if (pauseTitle.getAttribute("role") !== "button" || (ev.key !== "Enter" && ev.key !== " ")) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (!ev.repeat) pauseTitle.onclick();
+      };
+    }
     if (pauseMenu && typeof MutationObserver !== "undefined" && typeof setInterval === "function") {
       let tick = 0;
       const follow = () => {
