@@ -1477,7 +1477,7 @@
         <section id="pm-panel-files" class="pm-group" role="region" aria-labelledby="dlg-settings" hidden>
           <details id="daily-history" class="adv-help" data-help="keep" style="grid-column:1 / -1;min-width:0">
             <summary class="adv-more-btn">DAILY HISTORY · RECENT DAYS</summary>
-            <p id="daily-history-note">Up to 7 saved days and 4 classes per day on this device. Class numbers are local to each day, not a comparison across days. Historical medals are not available.</p>
+            <p>Up to 7 saved days and 4 classes per day on this device. Class numbers are local to each day, not a comparison across days. Historical medals are not available.</p>
             <ul id="daily-history-list" style="overflow-wrap:anywhere"><li>No saved Daily laps yet. Complete a valid Daily lap to start your history.</li></ul>
           </details>
         </section>
@@ -2467,7 +2467,7 @@
           <input id="as-t-ovr" type="range" min="0" max="16" step="1" value="4" aria-label="Off-throttle crackle"></label>
         <!-- Layer switches. Each names a real node in the engine graph, so an
              off layer is silent rather than merely quiet. -->
-        <div id="as-layer-row" class="opt-row" role="group" aria-label="Engine layers">
+        <div class="opt-row" role="group" aria-label="Engine layers">
           <button id="as-l-whine" class="opt-btn" type="button" aria-pressed="true">TURBO</button>
           <button id="as-l-harvest" class="opt-btn" type="button" aria-pressed="true">HARVEST</button>
           <button id="as-l-ers" class="opt-btn" type="button" aria-pressed="true">ERS</button>
@@ -2785,7 +2785,7 @@
   <div class="sheet">
     <div class="sheet-head"><h2 id="co-title">END OF SEASON</h2></div>
     <div class="sheet-body pane" id="co-body"></div>
-    <div class="sheet-foot" id="co-foot">
+    <div class="sheet-foot">
       <button id="co-back" autofocus class="bigbtn alt" type="button">DECIDE LATER</button>
     </div>
   </div>
@@ -2801,7 +2801,7 @@
   <div class="sheet">
     <div class="sheet-head"><h2 id="cg-title">HOW CAREER WORKS</h2></div>
     <div class="sheet-body pane" id="cg-body"></div>
-    <div class="sheet-foot" id="cg-foot">
+    <div class="sheet-foot">
       <button id="cg-back" autofocus class="bigbtn alt" type="button">BACK</button>
     </div>
   </div>
@@ -2811,7 +2811,7 @@
   <div class="sheet">
     <div class="sheet-head"><h2 id="ch-title">CAREER HISTORY</h2></div>
     <div class="sheet-body pane" id="ch-body"></div>
-    <div class="sheet-foot" id="ch-foot">
+    <div class="sheet-foot">
       <button id="ch-back" autofocus class="bigbtn alt" type="button">BACK</button>
     </div>
   </div>
@@ -3495,10 +3495,10 @@
       <div>
         <span class="cs-pan-lbl" aria-hidden="true">WINGS</span>
         <div id="cs-wing-views" role="group" aria-label="Wing framings">
-          <button type="button" id="cs-wing-front" class="cs-view-btn" data-cs-view="wingFront"
+          <button type="button" class="cs-view-btn" data-cs-view="wingFront"
                   title="Frame the FRONT wing from a three-quarter angle — the best view of its elements opening"
                   aria-label="View the front wing">FRONT</button>
-          <button type="button" id="cs-wing-rear" class="cs-view-btn" data-cs-view="wingRear"
+          <button type="button" class="cs-view-btn" data-cs-view="wingRear"
                   title="Frame the REAR wing from a three-quarter angle — the best view of its elements opening"
                   aria-label="View the rear wing">REAR</button>
         </div>
