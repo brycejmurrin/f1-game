@@ -22,7 +22,8 @@ const _tlPool = [];
 // records go to a GLOW-ONLY copy of the frame set (frame.glowLights) so the lens
 // halo still draws, while frame.lights — the list the lit shaders loop — keeps
 // every slot for track lamps. The red spill on the road is a decal
-// (CarMesh.drawTailGlow). Reused buffer: this runs every lit frame.
+// (CarMesh.drawTailGlow). Reused buffer, refreshed write-if-different: an
+// unchanged lit set writes nothing (#12531 H1).
 const _tlGlowBuf = [];
 // EXTREME lightsHi (GfxHi, lazy): the bound backend compiled past MAX. Only GfxHi lets it (LightBudget.setSlots),
 // so while this is false every budget below is today's expression exactly.
@@ -94,7 +95,7 @@ function appendCarTailLights(frame, track, cars, player, mobileTier, groundPose,
   let T = L;
   if (!emit) {
     T = _tlGlowBuf;
-    for (let i = 0; i < L.length; i++) T[i] = L[i];
+    for (let i = 0; i < L.length; i++) if (T[i] !== L[i]) T[i] = L[i];
     T.length = L.length;
     frame.glowLights = T;
   }
@@ -136,7 +137,7 @@ function appendCarTailLights(frame, track, cars, player, mobileTier, groundPose,
   if (spill && !emit && SLOTS - L.length / 15 < 2) spillOn = 0;
   const dynamic = emit ? nT + (spillOn ? 2 : 0) : 0;
   if (dynamic) L.length = Math.min(L.length, Math.max(0, SLOTS - dynamic) * 15);
-  frame.tailStart = L.length / 15;
+  frame.tailStart = (L.length / 15) | 0;   // the one write (#12531 H2)
   // TAIL-LIGHT FADE: ease the glow out over the last `tailFade` m before the range
   // cutoff so a car doesn't pop in/out abruptly as it drifts past the limit. 0 =
   // hard cutoff (as-shipped), so the fade term is 1 for every selected car.
@@ -161,10 +162,7 @@ function appendCarTailLights(frame, track, cars, player, mobileTier, groundPose,
       4.5 * tlm, 0.14 * tlm, 0.10 * tlm,
       8 * (1 + bAmt * 0.45), dx, dy, dz, 0.5, -0.2, 0.12, 0.25, 0.4);
   }
-  if (emit) {
-    frame.tailCount = nT;
-    frame.tailStart = ((L.length / 15) | 0) - nT;
-  }
+  if (emit) frame.tailCount = nT;
   if (spillOn) appendBrakeSpill(frame, player, groundPose, wheels, spillOn);
 }
 
