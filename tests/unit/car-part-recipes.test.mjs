@@ -64,3 +64,23 @@ test("the dead Car3D.sharkFin export stays gone", () => {
   assert.equal(Car3D.sharkFin, undefined, "Car3D.sharkFin had no reader");
   for (const k of ["sharkFinRoot", "sharkFinPanel", "sharkFinBadge"]) assert.equal(typeof Car3D[k], "function", k);
 });
+
+// #12577: _flapSpecs (solved flap records by aLvl|recipe signature) is FIFO-capped.
+// The garage editor mints a new signature per slider step; past the cap the oldest
+// key goes, and a re-solve of an evicted recipe keeps the same cacheKey (`key|i`),
+// so the downstream mesh caches still hit. ~12 ms a solve: ~2 s for the case.
+test("aeroFlapsGeom's solved-record cache stays at FLAP_SPEC_MAX; an evicted recipe re-solves to the same cacheKeys", () => {
+  const WING = { flaps: 3, arch: 0.70, twist: 0.22, teCurve: 0.10, chordTaper: 0.32, foot: 1.15, canard: 1, tipRise: 0.028 };
+  const g = CarBodyGeom.create(Object.assign({}, Car3D, { geometry: CarGeometry.create(Car3D), shadeFlags: {}, DEFAULT_WING: WING }));
+  const MAX = g.FLAP_SPEC_MAX;
+  assert.ok(Number.isInteger(MAX) && MAX >= 110, `FLAP_SPEC_MAX ${MAX} must hold a 22-car grid x 5 levels`);
+  const base = g.aeroStyleOf({});
+  const style = (i) => Object.assign({}, base, { frontSweep: i * 0.001 });   // a fresh object: no per-style hit
+  const first = g.aeroFlapsGeom(3, style(0)).map((e) => e.cacheKey);
+  assert.ok(first.length > 0 && first.every((k) => typeof k === "string"), "records carry cacheKeys");
+  for (let i = 1; i < MAX + 10; i++) g.aeroFlapsGeom(3, style(i));
+  assert.equal(g.flapSpecCount(), MAX, "cache size held at the cap");
+  const again = g.aeroFlapsGeom(3, style(0)).map((e) => e.cacheKey);   // recipe 0 was evicted first
+  assert.deepEqual(again, first, "re-solved records keep the evicted cacheKeys");
+  assert.equal(g.flapSpecCount(), MAX, "the re-solve evicts the next oldest, size stays at the cap");
+});
