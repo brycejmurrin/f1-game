@@ -40,7 +40,7 @@ export function gt({ T, paint, accent, carbon, rubber, metal, glass, box, rod, m
     [.31,.89,.731,.768],[.90,.961,.71,.786],[1.37,1.01,.66,.839],
     [1.80,1,.601,.782],[2.12,.960,.554,.657],[2.24,.929,.532,.594],[2.32,.878,.487,.519]
   ]
-  const zs = stations.map(a=>a[0])
+  const zs = [...stations.map(a=>a[0]),-1.71,-1.4,1.41,1.71,1.78]
   for (const axle of [-1.37,1.37]) {
     for (let i=0;i<=24;i++) zs.push(axle+.389*Math.cos(i*Math.PI/24))
     for (const side of [-1,1]) zs.push(axle+side*.39)
@@ -61,14 +61,57 @@ export function gt({ T, paint, accent, carbon, rubber, metal, glass, box, rod, m
       strip(list,0,.088,carbon)
       strip(list,.088,.122,accent)
       strip(list,.122,.138,carbon)
-      strip(list,.138,.585,paint)
+      if (list[0].z<0) {
+        strip(list,.138,.585,paint)
+      } else {
+        strip(list,.138,.19,paint)
+        strip(list,.49,.585,paint)
+        strip(list.filter(r=>r.z<=1.41),.19,.49,paint)
+        strip(list.filter(r=>r.z>=1.78),.19,.49,paint)
+      }
     }
     // Continue the body inboard beneath the window line.
     sheet(sections.map(r=>[
       point(r,.585,r.h),point(r,.735,r.h+.68*(r.y-r.h)),
-      point(r,.87,r.y),point(r,.94,r.y-.005),point(r,.986,r.y-.025),
+      point(r,.81,r.y)
+    ]),paint)
+    sheet(sections.map(r=>[
+      point(r,.94,r.y-.005),point(r,.986,r.y-.025),
       point(r,1,r.y-.055)
     ]),paint)
+    // Recessed pressure outlets follow the same curved skin as the fenders.
+    const shoulder = rows => sheet(rows.map(r=>[
+      point(r,.81,r.y),point(r,.94,r.y-.005)
+    ]),paint)
+    shoulder(sections.filter(r=>r.z<=-1.71))
+    shoulder(sections.filter(r=>r.z>=-1.4 && r.z<=1.41))
+    shoulder(sections.filter(r=>r.z>=1.71))
+    function outlet(a,b,left,right,depth,count,hood=false) {
+      const rows = sections.filter(r=>r.z>=a && r.z<=b)
+      const level = (r,t)=>hood ? r.h : r.y-.005*t
+      const sample = (r,t,d) => point(r,left+t*(right-left),level(r,t)-d)
+      sheet(rows.map(r=>[sample(r,0,0),sample(r,.06,depth),
+        sample(r,.94,depth),sample(r,1,0)]),dark)
+      for (const r of [rows[0],rows.at(-1)]) {
+        sheet([[sample(r,0,0),sample(r,1,0)],[sample(r,.06,depth),sample(r,.94,depth)]],carbon)
+      }
+      for (let i=0;i<count;i++) {
+        const line = (offset,d) => {
+          const z=a+(b-a)*(i+offset)/count
+          const hi=rows.findIndex(r=>r.z>=z)
+          const lo=rows[hi-1], next=rows[hi]
+          const t=(z-lo.z)/(next.z-lo.z)
+          return [.018,.982].map(side=>{
+            const end=sample(next,side,d)
+            return sample(lo,side,d).map((v,j)=>v+t*(end[j]-v))
+          })
+        }
+        sheet([line(.08,depth*.76),line(.74,-.009),line(.85,-.007)],carbon)
+      }
+    }
+    outlet(1.41,1.78,.19,.49,.051,5,true)
+    outlet(1.41,1.71,.81,.94,.028,5)
+    outlet(-1.71,-1.4,.81,.94,.034,6)
     sheet(sections.map(r=>{
       const t = Math.max(0,1-Math.abs(r.z))
       const span = r.y-.055-r.bottom
@@ -86,8 +129,8 @@ export function gt({ T, paint, accent, carbon, rubber, metal, glass, box, rod, m
     sheet(sections.map(r=>[point(r,.995,r.bottom),point(r,.69,r.bottom)]),dark)
     for (const r of [sections[0],sections.at(-1)]) {
       reverse = s*r.z<0
-      sheet([[0,.12,.487,.585,.735,.87,.94,.986,1].map(f=>point(r,f,.125)),
-        [0,.12,.487,.585,.735,.87,.94,.986,1].map((f,i)=>point(r,f,
+      sheet([[0,.12,.487,.585,.735,.81,.94,.986,1].map(f=>point(r,f,r.z<0 && f<=.87 ? .194 : .125)),
+        [0,.12,.487,.585,.735,.81,.94,.986,1].map((f,i)=>point(r,f,
           [r.h,r.h,r.h,r.h,r.h+.68*(r.y-r.h),r.y,r.y-.005,r.y-.025,r.y-.055][i]))],paint)
     }
     reverse = s>0
@@ -107,11 +150,20 @@ export function gt({ T, paint, accent, carbon, rubber, metal, glass, box, rod, m
     roofStrip(.197,.74,paint)
     sheet(crown.slice(2,6).map(row=>row.slice(1)),paint)
     sheet(crown.slice(5,7),carbon)
-    sheet(crown.slice(6),glass)
+    // Ceramic header and perimeter seals leave the driver's eye line clear.
+    const header = crown[6].map((p,i)=>p.map((v,j)=>v+.071*(crown[7][i][j]-v)))
+    sheet([crown[6],header],dark)
+    sheet([header,...crown.slice(7)],glass)
+    for (const row of [crown[0],crown[2],header,crown[8]]) {
+      rod(row[0],row[1],.009,rubber)
+      rod(row[1],row[2],.009,rubber)
+    }
     const belt = roof.map(([z,,y])=>[s*(.806+.061*z*z),y-.038,z])
     const side = crown.map((row,i)=>[row[2],belt[i]])
     sheet(side.slice(0,3),paint)
     sheet(side.slice(2,8),glass)
+    rod(...side[2],.014,rubber)
+    rod(...side[7],.014,rubber)
     sheet(side.slice(7),paint)
     sheet([side[0],[[s*.55,.79,-1.37],[s*.91,.84,-1.37]]],paint)
     sheet([side[8],[[s*.53,.71,.9],[s*.84,.786,.9]]],paint)
@@ -167,14 +219,6 @@ export function gt({ T, paint, accent, carbon, rubber, metal, glass, box, rod, m
     duct.rotation.y=s*.22
     for (let j=0;j<3;j++) box(s*.713,.205+j*.074,2.285,.32,.018,.04,carbon).rotation.y=s*.22
     for (const y of [.219,.347]) box(s*.908,y,2.112,.135,.021,.36,carbon).rotation.x=.22
-    for (let j=0;j<5;j++) {
-      const z=1.49+j*.081
-      const y=.648-(z-1.49)*.131
-      box(s*.324,y,z,.276,.012,.079,dark).rotation.x=.13
-      box(s*.324,y+.008,z,.278,.009,.053,carbon).rotation.x=.33
-      const gill = box(s*.856,.825-j*.008,1.444+j*.052,.119,.019,.042,carbon)
-      gill.rotation.x=.32
-    }
     // Swan neck supports, side plates and rear lamps.
     rod(lamp(.439,.738,-1.988),lamp(.439,1.176,-1.889),.032,carbon)
     rod(lamp(.439,1.176,-1.889),lamp(.439,1.162,-2.142),.032,carbon)
@@ -182,7 +226,18 @@ export function gt({ T, paint, accent, carbon, rubber, metal, glass, box, rod, m
     box(s*.985,1.189,-2.14,.011,.027,.396,accent).rotation.x=.105
     box(s*.539,.57,-2.28,.719,.133,.065,dark).rotation.y=-s*.169
     for (const y of [.555,.602]) rod(lamp(.226,y,-2.384),lamp(.883,y,-2.272),.012,red)
-    for (const x of [.13,.35,.59,.79]) box(s*x,.134,-2.195,.022,.169,.388,carbon)
+    // Underfloor exit and splayed diffuser vanes, clearing both tailpipes.
+    const ramp = [[-2.387,.195,.84],[-2.21,.135,.828],[-2.035,.092,.76],[-1.82,.0695,.648]]
+    sheet(ramp.map(([z,y,w])=>[lamp(0,y,z),lamp(w,y,z)]),carbon)
+    for (const f of [.16,.43,.79,.995]) {
+      const wall = offset=>ramp.map(([z,y,w])=>[
+        lamp(w*f+offset,y+.008,z),lamp(w*f+offset,.052,z)])
+      const left=wall(-.008),right=wall(.008)
+      sheet(left,carbon)
+      sheet(right,carbon)
+      sheet([left[0],right[0]],trim)
+      sheet(left.map((row,i)=>[row[1],right[i][1]]),dark)
+    }
     rod(lamp(.521,.282,-2.301),lamp(.521,.282,-2.38),.084,metal)
     rod(lamp(.521,.282,-2.38),lamp(.521,.282,-2.384),.069,dark)
   }
@@ -199,12 +254,13 @@ export function gt({ T, paint, accent, carbon, rubber, metal, glass, box, rod, m
     // Accent on the endplate, high-level rain lights and rear valance.
     box(s*.864,.462,-2.206,.032,.117,.026,red)
     rod([s*.14,.415,-2.343],[s*.792,.415,-2.343],.011,accent)
-    rod([s*.792,.415,-2.343],[s*.92,.202,-2.224],.012,accent)
+    rod([s*.792,.415,-2.343],[s*.853,.352,-2.343],.012,accent)
+    rod([s*.853,.352,-2.343],[s*.92,.202,-2.224],.012,accent)
     for (let j=0;j<3;j++) box(s*.271,.24+j*.044,-2.348,.265,.012,.018,dark)
   }
   reverse = false
   wordmark((x,y)=>[x*.206,1.165-y*.018,-2.225+y*.175],white)
-  box(0,.109,0,1.301,.079,4.523,dark)
+  box(0,.109,.22,1.301,.079,4.08,dark)
 
   box(0,.276,2.313,1.061,.308,.089,dark)
   for (let i=-7;i<=7;i++) box(.066*i,.27,2.357,.012,.292,.013,trim).rotation.z=i*.018
@@ -213,7 +269,7 @@ export function gt({ T, paint, accent, carbon, rubber, metal, glass, box, rod, m
   box(0,.411,2.373,.093,.083,.016,carbon).rotation.z=.785
   box(0,.411,2.383,.055,.055,.008,accent).rotation.z=.785
   box(0,.577,-2.329,.119,.06,.015,red)
-  box(0,.269,-2.304,1.684,.256,.082,carbon)
+  box(0,.292,-2.297,1.684,.21,.096,carbon)
   box(0,1.128,-2.14,1.94,.047,.345,carbon).rotation.x=.105
   box(0,1.175,-2.302,1.94,.033,.034,accent)
   // Cabin, shoulder straps, steering column and switch panel.
@@ -261,8 +317,8 @@ export function gt({ T, paint, accent, carbon, rubber, metal, glass, box, rod, m
     const z=.396+.182*(y-.522)
     rod([x,y,z+.011],[x,y,z-.006],.006,metal)
   }
-  rod([-.078,.728,.902],[-.352,.787,.82],.009,carbon)
-  rod([-.671,.747,.83],[.082,.806,.807],.011,carbon)
+  rod([-.078,.732,.906],[-.352,.797,.791],.009,carbon)
+  rod([-.671,.766,.798],[.082,.806,.797],.011,carbon)
   rod([0,1.101,.183],[0,1.222,.109],.012,carbon)
   box(0,1.101,.183,.31,.091,.043,carbon)
   box(0,1.101,.159,.278,.063,.008,metal)
@@ -273,6 +329,12 @@ export function gt({ T, paint, accent, carbon, rubber, metal, glass, box, rod, m
     geo.computeVertexNormals()
     const finish = material === paint ? paint : material.clone()
     finish.side = T.DoubleSide
-    mesh(geo,finish)
+    const panel = mesh(geo,finish)
+    if (material === glass) {
+      finish.color.setHex(0x34485c)
+      finish.metalness = .6
+      finish.roughness = .17
+      panel.userData.gtGlass = true
+    }
   }
 }

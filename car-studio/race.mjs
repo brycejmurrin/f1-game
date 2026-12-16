@@ -8,8 +8,8 @@ import {geometry} from './garage.mjs';
 
 // Race coordinates use +X right, while the model viewer looks down +Z with
 // +X left. Mirror local meshes once, including their winding and digit faces.
-function bake(group, surfaces) {
-  const data = geometry(group,surfaces);
+function bake(group, surfaces, exterior=false) {
+  const data = geometry(group,surfaces,exterior);
   for (let i=0; i<data.pos.length; i+=3) {
     data.pos[i] *= -1;
     data.nrm[i] *= -1;
@@ -31,12 +31,13 @@ export function raceModel(id, api, parts) {
   const seat = id === 'GT'
     ? {right:-.355, up:1.043, forward:-.23, hood:.98, roof:1.65, back:.68, drop:2.3}
     : {right:0, up:eye[1], forward:eye[2], hood:.55, roof:1.38, back:1.17, drop:3.55};
-  const {root,dash} = build(id,{race:true,column:fit?.point(.68,.26)});
-  const tint=fit && api.livery?.c1;
+  const tint=api.livery?.c1 ?? api.team?.color;
+  const accent=api.livery?.c2 ?? api.team?.color2;
+  const {root,dash} = build(id,{race:true,column:fit?.point(.68,.26),paint:tint,accent});
   const suit=tint ? tint.reduce((c,x)=>c*256+Math.round(Math.max(0,Math.min(x,1))*255),0) : spec.paint;
   const {body,head,hands} = driver(id,suit,fit);
   const steering = root.children.find(o=>o.userData.steering);
-  const parked = bake(root,surfaces);
+  const parked = bake(root,surfaces,true);
   const exterior=fit?.shell(false);
   if (fit) attach(parked,exterior);
   root.remove(steering);
@@ -44,7 +45,7 @@ export function raceModel(id, api, parts) {
   const cabin=fit ? fit.shell(true) : bake(root,surfaces);
   attach(cabin,bake(cabinTrim(id,fit?.transform),surfaces));
   root.add(body);
-  const shell = bake(root,surfaces);
+  const shell = bake(root,surfaces,true);
   if (fit) attach(shell,exterior);
   const meshes = new Map();
   let backend, driverCar, lid, front=0, rear=0;

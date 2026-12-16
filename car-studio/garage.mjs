@@ -1,15 +1,15 @@
 // The bay draws one indexed, vertex-coloured mesh per parked car. Bake the
 // hierarchy once on a GarageScene cache miss, using its existing GPU lifetime.
-export function geometry(root, surfaces) {
+export function geometry(root, surfaces, exterior=false) {
   const data = {pos:[], nrm:[], col:[], idx:[], mat:[]};
   root.updateMatrixWorld(true);
   root.traverse(node => {
     if (!node.isMesh) return;
-    // The opaque bay pass has no alpha blending. Leave the windows open.
-    if (node.material.transparent) return;
+    // Only exterior views use the smoked panes in the opaque car pass.
+    if (node.material.transparent && !(exterior && node.userData.gtGlass)) return;
     const geo = node.geometry.clone().applyMatrix4(node.matrixWorld);
     const {position, normal} = geo.attributes;
-    const surface = node.material.metalness > .5 ? surfaces.metal
+    const surface = node.userData.gtGlass ? surfaces.glass : node.material.metalness > .5 ? surfaces.metal
       : node.material.roughness > .65 ? surfaces.rubber
       : node.material.roughness > .4 ? surfaces.carbon : surfaces.paint;
     const base = data.pos.length / 3;
@@ -106,12 +106,12 @@ export function install(bay, speed, setup) {
       const api = {parts:Parts, surfaces:CarMaterials.SURFACES, helmets:Helmets,
         engine:PhysicsConsts, wheelKit:Car3D, wheels:CarWheels, roll:CarMesh.cockpitWheelRoll, mul:M4.mulTo,
         legendCode:()=>setup.garageSeat()?.code, speed:v=>HudReadouts.spdDigits(speed(v))};
-      refresh = id === 'GT' ? null : fittedModel(raceModel,setup,api,id);
-      model = refresh ? refresh() : raceModel(id,api);
+      refresh = fittedModel(raceModel,setup,api,id);
+      model = refresh();
       cockpit.href = 'car-studio/studio.html?cockpit=' + id;
       cockpit.hidden = false;
-      cockpit.textContent = id + (refresh ? ' SELECTED · CONCEPT ↗' : ' SELECTED · COCKPIT ↗');
-      cockpit.title = refresh ? 'See the original design study. The race car uses your team’s F1 chassis and fitted parts.' : 'View GT cockpit';
+      cockpit.textContent = id + (id !== 'GT' ? ' SELECTED · CONCEPT ↗' : ' SELECTED · COCKPIT ↗');
+      cockpit.title = id !== 'GT' ? 'See the original design study. The race car uses your team’s F1 chassis and fitted parts.' : 'View GT cockpit';
       aero.hidden = true;
     } catch (error) {
       if (request === generation) unavailable(error);

@@ -38,6 +38,7 @@ for (const id of Object.keys(cars)) {
 
 // Exercise the same indexed meshes and helmet generator that the live renderer receives.
 import vm from 'node:vm';
+import {fitChassis} from '../../car-studio/native-body.mjs';
 import {raceModel} from '../../car-studio/race.mjs';
 import {loadElevationRig,makeElevationTrack,runFiles} from '../helpers/camera-rig.mjs';
 
@@ -120,6 +121,11 @@ for (const id of Object.keys(cars)) {
     assert.ok(!seated.some(call=>call.mesh===helmet.mesh));
     assert.notEqual(seated[0].mesh, exterior[0].mesh);
     checkEnclosure(id,model,seated[0].mesh);
+    if (id==='GT') {
+      assert.ok(exterior[0].mesh.mat.includes(api.surfaces.glass));
+      assert.ok(model.build().mat.includes(api.surfaces.glass));
+      assert.ok(!seated[0].mesh.mat.includes(api.surfaces.glass));
+    }
     assert.equal(seated.length,id === 'GT' ? 4 : 8);
     assert.equal(!!model.mirror,id === 'GT');
     const bareWheel=seated.at(-3);
@@ -229,10 +235,14 @@ test('formula cars derive their cockpit, paint and exterior from the same F1 tea
     profiles.push(builds[0].parts._visual);
     const matrix=model.transform(Float32Array.of(1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1));
     const axles=api.wheelKit.AXLES;
+    const fit=fitChassis(id,cars[id],api,builds[0].parts);
+    assert.equal(matrix[5],Math.fround(id==='F2'?1.03:1));
+    assert.ok(profiles.at(-1).aero.lvl>=1 && profiles.at(-1).aero.lvl<3);
     for(const axle of ['front','rear']) {
       const [z,,y]=cars[id][axle];
       assert.ok(Math.abs(matrix[10]*axles[axle+'Z']+matrix[14]-z)<1e-6);
-      assert.ok(Math.abs(matrix[5]*axles.wheelY-y)<1e-6);
+      const hub=fit.hubPoint(axle==='front'?.69:.67,axles.wheelY,axles[axle+'Z']);
+      assert.ok(Math.abs(hub[1]-y)<1e-6);
     }
     assert.equal(JSON.stringify([parts,livery]),before);
     model.release();
@@ -243,4 +253,31 @@ test('formula cars derive their cockpit, paint and exterior from the same F1 tea
   assert.ok(profiles[1].floor.fences <= 2);
   assert.ok(profiles[0].aero.fwCurve > profiles[1].aero.fwCurve);
   assert.ok(profiles[0].engine.undercut>profiles[1].engine.undercut);
+});
+
+test('GT follows team changes and keeps glazing out of the cockpit',()=>{
+  let team=api.teams.find(t=>t.id==='ferrari');
+  const setup={
+    team:()=>team,garageSeat:()=>team.drivers[0],livery:()=>team.livery,
+    getTeamParts:()=>api.parts.getFactorySetup(team),previewKey:()=>team.id
+  };
+  const current=fittedModel(raceModel,setup,api,'GT');
+  const first=current();
+  assert.equal(first,current());
+  const body=first.build();
+  assert.ok(body.mat.includes(api.surfaces.glass));
+  team=api.teams.find(t=>t.id==='mercedes');
+  const next=current();
+  assert.notEqual(next.key,first.key);
+  const repainted=next.build();
+  assert.ok(body.col.some((c,i)=>body.mat[Math.floor(i/3)]===api.surfaces.paint && c!==repainted.col[i]));
+  next.release();
+});
+
+test('2025 F3 tyres have 640 mm outside diameter and the F2 wheel fits both cars',()=>{
+  const {front,rear,rim}=cars.F3;
+  assert.deepEqual([front[2],rear[2],front[3],rear[3],rim],[.32,.32,.25,.29,16]);
+  const wheel=id=>build(id,{race:true}).root.children.find(o=>o.userData.steering);
+  const f2=wheel('F2'), f3=wheel('F3');
+  assert.deepEqual(geometry(f2,api.surfaces).pos,geometry(f3,api.surfaces).pos);
 });

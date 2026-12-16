@@ -13,15 +13,15 @@ export function classParts(id, parts = {}) {
   const load = aero.lvl ?? (parts.aero ?? 1) * 2;
   visual.aero = {
     ...aero,
-    // Native frontCascade adds flaps at levels 1, 3 and 4. Keep a simpler
-    // F3 stack while preserving the range from low to high downforce.
-    lvl: junior ? 1 + .42 * load : 2.25 + .39 * load,
+    // Levels 1 to just below 3 give the main plane and two flaps.
+    // Keep the fitted load response within this three-element family.
+    lvl: Math.max(1,Math.min(2.95,junior ? 1 + .36 * load : 2 + .23 * load)),
     frontSweep: bias(aero.frontSweep, .04, .132, .008),
     frontTaper: bias(aero.frontTaper, .98, .90, 1),
-    frontRise: bias(aero.frontRise, .04, .073, .009),
-    fwCurve: aero.fwCurve ?? (junior ? .005 : .102),
+    frontRise: bias(aero.frontRise, .04, .055, .035),
+    fwCurve: aero.fwCurve ?? (junior ? .04 : .077),
     epShape: aero.epShape ?? (junior ? 1 : 3),
-    wsFlat: aero.wsFlat ?? junior,
+    wsFlat: aero.wsFlat ?? false,
     epTip: aero.epTip ?? (junior ? 3 : 2),
     rearSweep: bias(aero.rearSweep, .03, .10, .018),
     rearTaper: bias(aero.rearTaper, .98, .91, 1),
@@ -41,8 +41,8 @@ export function classParts(id, parts = {}) {
   visual.engine = {
     ...engine,
     podWidth: bias(engine.podWidth, 1, 1.092, .93),
-    shoulderHeight: bias(engine.shoulderHeight, 1, 1.085, .89),
-    undercut: bias(engine.undercut, 1, 1.33, .93),
+    shoulderHeight: bias(engine.shoulderHeight, 1, 1.085, 1.0),
+    undercut: bias(engine.undercut, 1, 1.33, 1.1),
     coke: bias(engine.coke, 1, 1.21, .86),
     tailWidth: bias(engine.tailWidth, 1, .89, 1.04),
     coverHeight: bias(engine.coverHeight, 1, 1.13, .87)

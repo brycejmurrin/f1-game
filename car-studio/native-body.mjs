@@ -23,14 +23,30 @@ export function nativeBody(id, api, parts, cockpit=false) {
   return {pos,nrm,idx,mat,col};
 }
 
-// Map both axle centres exactly. Use the same transform for the decal pass
-// so numbers and livery art still follow the game's native surface anchors.
+// Use one body transform for paint, cabin and silhouette. Changing wheel
+// radius moves the uprights, never the driver's eye or the entire floor.
 export function fitChassis(id,spec,api,parts) {
   const {frontZ,rearZ,wheelY}=api.wheelKit.AXLES;
   const length=(spec.front[0]-spec.rear[0])/(frontZ-rearZ);
   const offset=spec.rear[0]-rearZ*length;
   const width=id==='F3' ? .965 : 1;
-  const height=spec.front[2]/wheelY;
+  const height=id==='F3' ? 1 : 1.03;
+  const frontDrop=spec.front[2]-wheelY*height;
+  const rearDrop=spec.rear[2]-wheelY*height;
+  // The snorkel carries the game's T-cam light at 1.170 m. Only compress
+  // the tower above its inlet base, away from the halo, fin and paint zones.
+  const tower=((id==='F3' ? 1.057 : 1.097)-.9*height)/(1.17-.9);
+  function uprightShift(x,y,z) {
+    if (y<.14 || y>.6 || Math.abs(x)<.27) return 0;
+    const f=Math.abs(z-frontZ)<.31;
+    if (!f && Math.abs(z-rearZ)>=.31) return 0;
+    // Pivot the wishbones at the tub and translate the rigid end castings
+    // (x=.69 front, .67 rear) and their brake ducts together.
+    return Math.min(1,(Math.abs(x)-.27)/.27)*(f ? frontDrop : rearDrop);
+  }
+  function hubPoint(x,y,z) {
+    return [x*width,y*height+uprightShift(x,y,z),z*length+offset];
+  }
   const matrix=Float32Array.of(width,0,0,0, 0,height,0,0, 0,0,length,0, 0,0,offset,1);
   const world=new Float32Array(16);
   function transform(base) {
@@ -41,15 +57,25 @@ export function fitChassis(id,spec,api,parts) {
   function shell(cockpit) {
     const data=nativeBody(id,api,parts,cockpit);
     const {pos,nrm}=data;
+    // Some factory ride/plank combinations put the skid blocks below zero.
+    // Fit that last 45 mm independently so the tyres remain the contact patch.
+    let lowest=.001;
+    for (let i=1;i<pos.length;i+=3) lowest=Math.min(lowest,pos[i]);
+    const skid=height*.044/(.045-lowest);
+    const snork=parts?._visual?.engine?.snork ?? (parts?.engine===2);
     for (let i=0;i<pos.length;i+=3) {
-      pos[i]*=width;
-      pos[i+1]*=height;
-      pos[i+2]=pos[i+2]*length+offset;
-      const x=nrm[i]/width, y=nrm[i+1]/height, z=nrm[i+2]/length;
+      const px=pos[i], py=pos[i+1], pz=pos[i+2];
+      const high=snork && py>.9 && Math.abs(px)<.17 && pz>=-.69 && pz<-.07;
+      const scale=high ? tower : py<.045 ? skid : height;
+      pos[i]=px*width;
+      pos[i+1]=high ? .9*height+(py-.9)*tower :
+        py<.045 ? .045*height+(py-.045)*skid : py*height+uprightShift(px,py,pz);
+      pos[i+2]=pz*length+offset;
+      const x=nrm[i]/width, y=nrm[i+1]/scale, z=nrm[i+2]/length;
       const d=Math.hypot(x,y,z)||1;
       nrm[i]=x/d; nrm[i+1]=y/d; nrm[i+2]=z/d;
     }
     return data;
   }
-  return {shell,point,transform,decals:{classBody:profile(id,api),parts,val:api.wheelKit.aeroLevelOf(parts)}};
+  return {shell,point,hubPoint,transform,decals:{classBody:profile(id,api),parts,val:api.wheelKit.aeroLevelOf(parts)}};
 }

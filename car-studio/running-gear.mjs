@@ -1,12 +1,27 @@
 // Use the game's actual tyre lettering, brake geometry, materials and hubs.
 // Preserve the outside diameter and remap the bead to the class rim diameter.
-function fit(data, radius, rim, stock) {
+function fit({pos,nrm}, radius, rim, stock, sipes) {
+  // The native wheel's bead is .68 R. Raised wet-tread blocks extend
+  // another .004 R, so use their tips as the rolling surface when fitted.
   const bead = stock*.68;
-  for (let i=1; i<data.pos.length; i+=3) {
-    const r = Math.hypot(data.pos[i],data.pos[i+1]);
-    const k = r<=bead ? rim/bead : (rim+(r-bead)*(radius-rim)/(stock-bead))/r;
-    data.pos[i]*=k;
-    data.pos[i+1]*=k;
+  const hubScale = rim/bead;
+  const tyreScale = (radius-rim)/(stock*(sipes ? 1.004 : 1)-bead);
+  for (let i=0; i<pos.length; i+=3) {
+    const y=pos[i+1], z=pos[i+2], r=Math.hypot(y,z);
+    const inside = r<=bead+1e-8;
+    const scale = inside ? hubScale : (rim+(r-bead)*tyreScale)/r;
+    pos[i+1]=y*scale;
+    pos[i+2]=z*scale;
+
+    // Inverse transpose in axle, radial and tangential directions, scaled
+    // by the tangent factor before normalizing. Keep the native hard edges.
+    const nx=nrm[i]*scale, ny=nrm[i+1], nz=nrm[i+2];
+    const shift=inside ? 0 : (scale/tyreScale-1)*(ny*y+nz*z)/(r*r);
+    const fy=ny+y*shift, fz=nz+z*shift;
+    const length=Math.hypot(nx,fy,fz) || 1;
+    nrm[i]=nx/length;
+    nrm[i+1]=fy/length;
+    nrm[i+2]=fz/length;
   }
 }
 
@@ -28,7 +43,9 @@ export function runningGear(api,id,spec,parked,parts) {
   const brakes=fitted.brakes || {};
   const rim=gt ? [.52,.45,.31] : junior ? [.61,.63,.67] : [.28,.29,.33];
   const band=gt ? [.96,.78,.15] : junior ? [.96,.96,.92] : [.95,.19,.12];
-  const tyre={shoulder:1,letters:2,bandArcs:2,sidewall:1,rimGuard:true,...fitted.tyres};
+  // A single compound band like the F1 defaults. Split lettering, guards
+  // and sidewall rings belong to the selected tyre or livery.
+  const tyre={bandWidth:.065,...fitted.tyres};
   const style={spokes:gt?6:junior?8:5,spokeSplit:!junior,gunNut:true,tape:true,...fitted.wheels};
   const axles=[];
   for (const front of [true,false]) {
@@ -37,7 +54,7 @@ export function runningGear(api,id,spec,parked,parts) {
       tint.cal||brakes.cal||[.78,.19,.07],tint.rim||style.rim||brakes.rim||rim,false,
       tyre,{...brakes,rotorScale:(junior ? .92 : 1)*(brakes.rotorScale||1)},
       style,tint.ink,tint.surf,1);
-    for (const layer of [rotating,fixed]) fit(layer,y,spec.rim*.0127,kit.AXLES.wheelY);
+    for (const layer of [rotating,fixed]) fit(layer,y,spec.rim*.0127,kit.AXLES.wheelY,tyre.sipes);
     for (const x of [-track,track]) {
       for (const layer of [rotating,fixed]) attach(parked,layer,x,y,z);
       axles.push({front,x,y,z,rotating,fixed});

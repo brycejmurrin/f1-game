@@ -13,3 +13,10 @@ The F3 championship guide confirms the rim size and steel halo. Its current spec
 ## Garage silhouettes
 
 The [2024 F2 launch report](https://formulascout.com/formula-2-unveils-its-new-for-2024-car/110697) describes a three-plane front wing with upturned ends and an arched rear main plane with a single upper flap. The game uses the Vantrel nose, curled front tips and a raised centre on both rear elements. The [F3 technical director’s explanation](https://www.fiaformula3.com/en/latest/article/f3-explained-f1-inspired-aerodynamics-with-an-aggressive-appearance.1TWIlytJZUCe9lg5MBj6oV) informed the straighter rear wing and simpler floor. The Lowline body, amount of arch and floor fence count are visual choices for readability at race distance.
+
+## Production references for the playable variants
+
+- [Pirelli’s F3 tyre announcement](https://www.pirelli.com/global/it-it/race/racingspot/formula-1/novita-a-16-per-i-nuovi-pneumatici-per-la-formula-3-141358) specifies 250/640-16 front and 290/640-16 rear. Fit the uprights to the rolling centres separately from the seat. The 1.057 m F3 intake height is an artistic choice.
+- [F3’s technical director](https://fiaformula3.com/en/latest/article/f3-explained-how-the-new-car-is-closer-to-f2-than-ever-before.1pdH8428X3LvS80w6hm5Oy) describes interchangeable steering wheels. F2 and F3 use the same rim, controls and screen with different grip tape.
+- [F2 specifications](https://fiaformula2.com/en/information/the-car-and-engine-f2.14LCsEEMG9yyx5DkhcN1J8) include the camera in the 1.097 m height. The tall intake variant uses this as the top of the tower. Donor cars with a low intake retain it.
+- [Porsche’s GT3 R](https://newsroom.porsche.com/en/2022/motorsports/porsche-911-gt3-r-generation-992-customer-racing-car-premiere-29201.html) and [Aston Martin’s Vantage GT3](https://media.astonmartin.com/state-of-the-art-aston-martin-vantage-gt3-spearheads-new-era-in-top-flight-gt-racing) inform the rising diffuser and recessed arch vents. The original GT body keeps its front-mid-engine layout. Parked and exterior views bake smoked glazing. The driver sees through the windows.

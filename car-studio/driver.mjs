@@ -28,7 +28,7 @@ export function driver(id, color, fit) {
   const hands = new T.Group();
   const column = new T.Vector3(...(gt ? [x,.795,.325] : fit.point(.68,.26)));
   const tilt = new T.Euler(.30,0,0);
-  const grip = gt ? .137 : id==='F3' ? .115 : .12;
+  const grip = gt ? .137 : .12;
   const up = new T.Vector3(0,1,0);
   function segment(start,end,r0,r1,material) {
     const mesh = add(body,new T.CylinderGeometry(r1,r0,1,16),material);

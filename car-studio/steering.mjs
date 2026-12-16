@@ -65,7 +65,7 @@ function instruments(T, width, cy) {
 
 export function steering(kit, id, race=false) {
   const {T, mesh, paint, carbon, rubber, metal, mat} = kit;
-  const gt = id === 'GT', junior = id === 'F3';
+  const gt = id === 'GT';
   const shell = mat(0x273039, .45, .37);
   const caps = [0xff3732, 0x42bcff, 0xffc428, 0x32ed96].map(color => mat(color));
   // Local dimensions in millimetres, independent of the parent steering column.
@@ -126,9 +126,8 @@ export function steering(kit, id, race=false) {
   }
   for (const side of [-1, 1]) {
     if (!gt) {
-      const grip = junior
-        ? [[66,36],[107,47],[116,5],[110,-44],[54,-51]]
-        : [[58,40],[106,53],[121,30],[120,-24],[112,-55],[56,-49]];
+      // F3 2025 uses the F2 wheel. Keep class colours on the grip tape.
+      const grip = [[58,40],[106,53],[121,30],[120,-24],[112,-55],[56,-49]];
       rim(grip.map(([x,y]) => [x * side,y]), 14, rubber);
       // Moulded sleeve follows the tangent of the rim at the top of the grip.
       const path = new T.CatmullRomCurve3(grip.map(([x,y]) => new T.Vector3(x*side,y,0)));
@@ -161,7 +160,7 @@ export function steering(kit, id, race=false) {
       }
     });
   }
-  const cy = gt ? 9 : 12, width = junior ? 88 : 104;
+  const cy = gt ? 9 : 12, width = 104;
   const w = width/2, h = width/4;
   panel([[-w-3,h],[-w,h+3],[w,h+3],[w+3,h],[w+3,-h],[w,-h-3],[-w,-h-3],[-w-3,-h]],
     5,1.5,bezel,0,cy,-19);
@@ -186,7 +185,7 @@ export function steering(kit, id, race=false) {
   const row = gt ? 44 : 48;
   kit.box(0,row*.001,-.015,.103,.008,.005,bezel);
   for (let i = -7; i <= 7; i++) disc(i*6.6,row,-18,2.35,2,leds[!race && i < -5 ? 0 : i < 4 ? 1 : 2]);
-  const dials = gt ? [[0,-57]] : junior ? [[-22,-34],[22,-34]] : [[-37,-34],[0,-37],[37,-34]];
+  const dials = gt ? [[0,-57]] : [[-37,-34],[0,-37],[37,-34]];
   for (const [x,y] of dials) {
     const r = gt ? 19 : 13;
     disc(x,y,-14.5,r+1,4,alloy);

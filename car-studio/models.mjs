@@ -9,7 +9,7 @@ export const cars = {
   F2: {name:'Vector 02',type:'Formula 2',paint:0xff4827,accent:0xf6f6ed,
     front:[1.53,.80,.36,.305],rear:[-1.605,.76,.36,.38],rim:18},
   F3: {name:'Flux 03',type:'Formula 3',paint:0x14ced6,accent:0xdcff46,
-    front:[1.46,.795,.35,.295],rear:[-1.54,.76,.35,.365],rim:16},
+    front:[1.46,.795,.32,.250],rear:[-1.54,.76,.32,.290],rim:16},
   GT: {name:'Nova GT',type:'Grand touring',paint:0x938bff,accent:0xdcff46,
     front:[1.37,.836,.345,.31],rear:[-1.37,.836,.345,.31],rim:18}
 };
@@ -91,9 +91,14 @@ export function cabinTrim(id,transform) {
   return root;
 }
 
-export function build(id,{race=false,parts,num,column}={}) {
+export function build(id,{race=false,parts,num,column,paint,accent}={}) {
   const spec=cars[id], root=new T.Group(), k=kit(root,spec);
-  if(id==='GT') gt(k);
+  if(id==='GT') {
+    // The race and garage use the selected team. Standalone study keeps its palette.
+    if(paint) k.paint.color.setRGB(...paint,T.SRGBColorSpace);
+    if(accent) k.accent.color.setRGB(...accent,T.SRGBColorSpace);
+    gt(k);
+  }
   else if (!race) {
     k.parts=parts;
     k.num=num;
