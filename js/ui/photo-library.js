@@ -108,6 +108,33 @@ function compose(source, opts) {
   }
   return out;
 }
+// Consume a sampled frame and flush the averaged RGB only on the last sample.
+function accumulate(src, out, ctx, sums, count, final) {
+  ctx.drawImage(src, 0, 0, out.width, out.height);
+  src.width = src.height = 0;
+  const image = ctx.getImageData(0, 0, out.width, out.height), rgba = image.data;
+  for (let a = 0, b = 0; a < rgba.length; a += 4) {
+    for (let c = 0; c < 3; c++, b++) {
+      sums[b] += rgba[a + c];
+      if (final) rgba[a + c] = sums[b] / count;
+    }
+  }
+  if (final) ctx.putImageData(image, 0, 0);
+}
+function captureCanvas(pixels, scene) {
+  const source = pixels || scene;
+  if (!source?.width || !source.height) throw new Error("No rendered scene is ready");
+  const canvas = document.createElement("canvas");
+  canvas.width = source.width; canvas.height = source.height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Image composition is unavailable");
+  if (pixels) {
+    const image = ctx.createImageData(pixels.width, pixels.height);
+    image.data.set(pixels.data);
+    ctx.putImageData(image, 0, 0);
+  } else ctx.drawImage(scene, 0, 0);
+  return canvas;
+}
 function thumbnail(canvas, maxWidth = 640, maxHeight = 360, quality = 0.7) {
   const thumb = document.createElement("canvas"), scale = Math.min(1, maxWidth / canvas.width, maxHeight / canvas.height);
   thumb.width = Math.max(1, Math.round(canvas.width * scale)); thumb.height = Math.max(1, Math.round(canvas.height * scale));
@@ -115,6 +142,27 @@ function thumbnail(canvas, maxWidth = 640, maxHeight = 360, quality = 0.7) {
   const url = thumb.toDataURL("image/jpeg", quality);
   thumb.width = 0; thumb.height = 0;   // release the backing store now (iOS counts canvas memory; homeImage loops)
   return url;
+}
+// Device-only circuit stills share localStorage with saves. Bound each encoded
+// JPEG and read the durable value after a failed write (raw() can hold a retry).
+function trackPhoto(track, canvas) {
+  const key = "apex26.trackPhoto." + track.id;
+  try {
+    if (canvas === undefined) return !!localStorage.getItem(key);
+    if (!canvas) return GameStore.store.rawDel(key);
+    // Keep this optional collection to one million characters in total.
+    // Only inspect other stills on a save, never while browsing the picker.
+    let room = 1000000;
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k !== key && k?.startsWith("apex26.trackPhoto.")) room -= localStorage.getItem(k)?.length || 0;
+    }
+    for (const edge of [1280, 960, 640, 480]) {
+      const image = thumbnail(canvas, edge, edge, 0.76);
+      if (image.startsWith("data:image/jpeg;base64,") && image.length <= Math.min(room, 84000)) return GameStore.store.rawSet("apex26.trackPhoto." + track.id, image);
+    }
+  } catch (_) { /* a blocked read or failed canvas encode leaves the old still */ }
+  return false;
 }
 function homeImage(canvas) {
   // One selected image lives in localStorage. Bound the encoded size as well as the dimensions.
@@ -173,6 +221,6 @@ function capturePass(count) {
     },
   };
 }
-return Object.freeze({ LIMIT, newestPhotoFirst, orderVisitPhotos, library, blobOf, download, copyCapture, compose, thumbnail, homeImage, saveCapture, contactSheet, capturePass });
+return Object.freeze({ LIMIT, newestPhotoFirst, orderVisitPhotos, library, blobOf, download, copyCapture, compose, accumulate, captureCanvas, thumbnail, trackPhoto, homeImage, saveCapture, contactSheet, capturePass });
 })();
 Object.freeze(PhotoLibrary);

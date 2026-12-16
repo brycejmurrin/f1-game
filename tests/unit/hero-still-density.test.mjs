@@ -27,7 +27,7 @@ function genApi() {
 }
 
 /** The picker's still block (stillToken .. showStill) in a VM with a fake <img>. */
-function picker(connection = null) {
+function picker(connection = null, localStorage) {
   const block = src.slice(src.indexOf("let stillToken = 0;"), src.indexOf("let previewMapsTok"));
   const attrs = new Map();
   const img = {
@@ -36,7 +36,7 @@ function picker(connection = null) {
     set srcset(v) { attrs.set("srcset", v); }, set sizes(v) { attrs.set("sizes", v); },
     getAttribute: (k) => (attrs.has(k) ? attrs.get(k) : null), removeAttribute: (k) => attrs.delete(k),
   };
-  const ctx = { document: { getElementById: (id) => (id === "sel-still" ? img : null) }, navigator: { connection } };
+  const ctx = { localStorage, document: { getElementById: (id) => (id === "sel-still" ? img : null) }, navigator: { connection } };
   vm.runInNewContext(block + "\nthis.api = { showStill, stillSrcset, STILL_1X_ONLY };", ctx, { filename: absSrc("js/ui/select-screen.js") });
   return { ...ctx.api, img, attr: img.getAttribute };
 }
@@ -153,4 +153,27 @@ test("#5343: the generator captures through the generation-checked wait, never a
   assert.match(call, /awaitMs: 240000/, "the wait gets the same 240 s budget as the capture");
   assert.match(call, /capture readiness\|did not present/, "a readiness timeout fails the circuit instead of a page screenshot of the overlay");
   assert.doesNotMatch(gen, /awaitPresentedFrame\(/, "its 8 s timeout failed silently");
+});
+
+test("a personal circuit photo wins over srcset and reverts without flashing another circuit", () => {
+  let image = "data:image/jpeg;base64,ZmFrZQ==";
+  const p = picker(null, { getItem: k => k === "apex26.trackPhoto.monza" ? image : null });
+  const monza = { id: "monza" };
+  p.showStill({ id: "spa" });
+  p.showStill(monza);
+  assert.equal(p.attr("srcset"), null);
+  assert.equal(p.img.src, image);
+  const late = p.img.onerror;
+  p.showStill({ id: "spa" });
+  late();
+  assert.equal(p.img.src, "assets/stills/spa.webp");
+  p.showStill(monza);
+  p.img.onerror();
+  assert.equal(p.img.src, "assets/stills/monza.webp");
+  p.showStill(monza);
+  p.img.onload();
+  image = "https://invalid.example/x";
+  p.showStill(monza);
+  assert.equal(p.img.src, "assets/stills/monza.webp");
+  assert.equal(p.attr("srcset"), p.stillSrcset("monza", null));
 });

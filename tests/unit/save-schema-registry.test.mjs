@@ -19,6 +19,7 @@ import { ensureM4 } from "../helpers/mat4-vm.mjs";
 
 const WRITE_OPS = new Set(["set", "write", "rawSet", "setItem", "remove", "removeItem"]);   // removes count: a stale or unregistered key is dropped or migrated by name
 const PREFIX_WRITES = [
+  { prefix: "trackPhoto.", re: /rawSet\("apex26\.trackPhoto\."\s*\+\s*track\.id,/ },
   { prefix: "parts.", re: /["']parts\.["']\s*\+/ },
   { prefix: "livery.", re: /["']livery\.["']\s*\+/ },
   { prefix: "livery.custom.", re: /["']livery\.custom\.["']\s*\+/ },

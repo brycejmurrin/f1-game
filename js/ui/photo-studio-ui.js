@@ -537,6 +537,8 @@ function create(G, deps) {
       mk("div", { className: "balanced-row" }, [button("DOWNLOAD PNG", exportPhoto, "ps-export"), button("SAVE PHOTO", savePhoto, "ps-save")]),
       button("USE AS MENU BACKGROUND", useBackground, "ps-background"),
       mk("p", { id: "ps-background-slot", className: "adv-help" }),
+      button("USE FOR CIRCUIT SELECT", () => trackStill(last), "ps-track-photo"),
+      button("RESTORE DEFAULT CIRCUIT IMAGE", () => trackStill(null), "ps-track-reset"),
     ]),
   ]);
   const slots = ["landscape", "portrait"];
@@ -926,30 +928,20 @@ function create(G, deps) {
       deps.renderFrame();
       rendered?.();
     }
-    const canvas = mk("canvas");
-    if (pixels) {
-      canvas.width = pixels.width; canvas.height = pixels.height;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) throw new Error("Image composition is unavailable");
-      const image = ctx.createImageData(pixels.width, pixels.height); image.data.set(pixels.data); ctx.putImageData(image, 0, 0);
-    } else {
-      const soft = document.getElementById("game-soft"), source = pending && soft ? soft : G.canvas || G.$("game");
-      if (!source || !source.width || !source.height) throw new Error("No rendered scene is ready");
-      canvas.width = source.width; canvas.height = source.height;
-      const ctx = canvas.getContext("2d"); if (!ctx) throw new Error("Image composition is unavailable"); ctx.drawImage(source, 0, 0);
-    }
-    return canvas;
+    const soft = pending && document.getElementById("game-soft");
+    return PhotoLibrary.captureCanvas(pixels, soft || G.canvas || G.$("game"));
   }
   function options() { return { visor: visorOptions(isGarage(), povNow(), photoVisor), maxEdge: st.highRes ? 3840 : 2048, aspect: st.aspect, postcard: st.postcard, metadata: { title: st.metadata.title || G.track && G.track.name || "GARAGE", subtitle: st.metadata.subtitle || (isGarage() ? "PERSONAL PHOTO" : "RACE MOMENT") } }; }
-  function recompose(announce = false) {
-    if (!raw || !capturedOptions) return;
-    last = PhotoLibrary.compose(raw, { ...capturedOptions, aspect: st.aspect, postcard: st.postcard });
-    E["ps-preview"].src = PhotoLibrary.thumbnail(last); E["ps-preview"].hidden = false;
+  function recompose(announce = false, source = raw, opts = capturedOptions) {
+    if (!source || !opts) return;
+    const next = PhotoLibrary.compose(source, { ...opts, aspect: st.aspect, postcard: st.postcard });
+    E["ps-preview"].src = PhotoLibrary.thumbnail(next); E["ps-preview"].hidden = false;
+    raw = source; capturedOptions = opts; last = next;   // commit only after composition and preview succeed
     paintBackgroundActions();
     if (announce && cameraView) say("Photo updated · " + last.width + " × " + last.height + ".");
   }
   function keepSource(source, opts) {
-    raw = PhotoLibrary.copyCapture(source, opts.maxEdge); capturedOptions = opts;
+    recompose(false, PhotoLibrary.copyCapture(source, opts.maxEdge), opts);
   }
   function coaching() {
     const box = mk("details", { id: "ps-coach" }, [mk("summary", { textContent: "COMPOSITION TIPS" })]);
@@ -1016,24 +1008,18 @@ function create(G, deps) {
           sums = new Uint16Array(out.width * out.height * 3);
         }
         if (src.width !== sourceWidth || src.height !== sourceHeight) throw new Error("The scene size changed during capture");
-        ctx.drawImage(src, 0, 0, out.width, out.height);
-        src.width = src.height = 0;
-        const image = ctx.getImageData(0, 0, out.width, out.height), rgba = image.data;
-        for (let a = 0, b = 0; a < rgba.length; a += 4) {
-          for (let c = 0; c < 3; c++, b++) {
-            sums[b] += rgba[a + c];
-            if (i === count - 1) rgba[a + c] = sums[b] / count;
-          }
-        }
-        if (i === count - 1) ctx.putImageData(image, 0, 0);
-        else await new Promise(resolve => setTimeout(resolve, 0));
+        PhotoLibrary.accumulate(src, out, ctx, sums, count, i === count - 1);
+        if (i !== count - 1) await new Promise(resolve => setTimeout(resolve, 0));
       }
       return out;
     } finally { releasePass(pass); }
   }
   async function capture() {
     if (!st.open || st.busy) return false;
-    const gen = st.generation, opts = options(); paintPov(); busy(true); say("Capturing the rendered scene…");
+    const track = !isGarage() && G.track?.def;
+    const gen = st.generation, opts = options();
+    if (track?.id) opts.track = { id: track.id, name: track.name || track.id };
+    paintPov(); busy(true); say("Capturing the rendered scene…");
     try {
       const source = await fullRes(async () => {
         let snapshot;
@@ -1044,7 +1030,7 @@ function create(G, deps) {
         if (gen === st.generation && optics && opts.visor.helmet && opts.visor.frame !== "off" && optics.capturePort) optics.capturePort(image);
         return image;
       }, st.highRes); if (gen !== st.generation) return false;
-      keepSource(source, opts); recompose(); showReview();
+      keepSource(source, opts); showReview();
       say("Captured " + last.width + " × " + last.height + ". Ready to download or save."); return true;
     } catch (e) { Log.warn("ui", "capture failed", e); if (gen === st.generation) say("Capture failed: " + PhotoStudio.text(e.message, 120) + ". Try again once the scene is ready."); return false; }
     finally { if (gen === st.generation) busy(false); }
@@ -1077,7 +1063,20 @@ function create(G, deps) {
   }
   const composedAspect = (canvas) => st.aspect === "portrait" ? 4 / 5 : canvas.width / canvas.height;
   const slotName = (slot) => slot === "portrait" ? "Portrait" : "Landscape";
+  function trackStill(canvas) {
+    const track = capturedOptions?.track;
+    if (!st.open || !track || !last || st.busy || st.closing) return;
+    if (!PhotoLibrary.trackPhoto(track, canvas)) return say("Circuit image could not be updated. Restore another circuit image to free space.");
+    paintBackgroundActions();
+    if (!canvas) E["ps-track-photo"].focus();
+    say(track.name + (canvas ? " photo set for Circuit Select on this device." : " default circuit image restored."));
+  }
   function paintBackgroundActions() {
+    const track = capturedOptions?.track, use = E["ps-track-photo"], reset = E["ps-track-reset"];
+    use.hidden = !track;
+    reset.hidden = !track || !PhotoLibrary.trackPhoto(track);
+    use.disabled = reset.disabled = st.busy || st.closing;
+    if (track) use.textContent = "USE FOR CIRCUIT SELECT · " + track.name;
     if (last) E["ps-background-slot"].textContent = "Applies to " + slotName(PhotoStudio.slotFor(composedAspect(last))) + " menus.";
     for (const [i, slot] of slots.entries()) {
       clearButtons[i].hidden = !PhotoStudio.background(slot);
@@ -1159,7 +1158,7 @@ function create(G, deps) {
         if (gen !== st.generation) return;
         if (image.width > 8192 || image.height > 8192) throw new Error("Choose a photo with a less extreme aspect ratio");
         followShape(image.height > image.width); opts.aspect = st.aspect;
-        keepSource(image, opts); recompose(); showReview(); say("Personal photo imported. Save it or use it as your menu background.");
+        keepSource(image, opts); showReview(); say("Personal photo imported. Save it or use it as your menu background.");
       }
       finally { image.close(); }
     } catch (e) { if (gen === st.generation) say("This photo could not be opened: " + PhotoStudio.text(e.message)); }

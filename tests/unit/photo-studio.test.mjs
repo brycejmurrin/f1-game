@@ -32,7 +32,7 @@ function boot(options = {}) {
         drawImage: (src, ...args) => { el.pixel = src.pixel; canvasOps.push(["draw", ...args]); },
         fillRect: (...args) => canvasOps.push(["caption", ...args]), fillText: () => {},
       });
-      el.toDataURL = () => "data:image/jpeg;base64,ZmFrZQ==";
+      el.toDataURL = options.thumbnail || (() => "data:image/jpeg;base64,ZmFrZQ==");
       el.toBlob = (cb) => options.encode ? options.encode(cb) : cb(options.nullBlob ? null : new Blob(["photo"], { type: "image/png" }));
     }
     if (tag === "a") el.click = () => downloads.push(el.download);
@@ -65,7 +65,7 @@ function boot(options = {}) {
   const ctx = vm.createContext({ document: dom.document, window: { dispatchEvent: () => {}, matchMedia: options.matchMedia,
     addEventListener: (type, fn) => windowEvents.set(type, fn),
     removeEventListener: (type, fn) => { if (windowEvents.get(type) === fn) windowEvents.delete(type); } },
-    localStorage: { getItem: (k) => storage.get(k), setItem: (k, v) => { if (options.storageFull) throw new Error("Quota"); storage.set(k, v); }, removeItem: (k) => storage.delete(k) },
+    localStorage: { get length() { return storage.size; }, key: i => [...storage.keys()][i], getItem: (k) => storage.get(k), setItem: (k, v) => { if (options.storageFull) throw new Error("Quota"); storage.set(k, v); }, removeItem: (k) => storage.delete(k) },
     CustomEvent: class {}, URL: { createObjectURL: () => "blob:photo", revokeObjectURL: () => {} },
     Log: { info: () => {}, warn: () => {} }, Tracks: { sample: (_t, s, out) => {
       out.p = [s, 2, 0]; out.t = [1, 0, 0]; out.r = [0, .6, .8]; // the right vector after banking
@@ -2499,4 +2499,73 @@ test("imageAspect: failed decodes share the onload eviction, so the cache stays 
   for (const s of srcs.slice().reverse()) { const before = made; P.imageAspect(s); if (made === before) cached++; }
   assert.ok(cached <= 5, `aspects.size ${cached} > 5 after 6 failed loads`);
   assert.ok(cached >= 1, "a failed decode is still cached (no retry per gesture)");
+});
+
+test("circuit preview uses the captured circuit and survives Studio close independently of Home", async () => {
+  const b = boot();
+  b.G.track.def = { id: "monza", name: "Monza" };
+  b.api.open();
+  assert.equal(await b.api.capture(), true);
+  const use = b.dom.byId("ps-track-photo"), reset = b.dom.byId("ps-track-reset");
+  assert.equal(use.hidden, false);
+  assert.equal(use.textContent, "USE FOR CIRCUIT SELECT · Monza");
+  assert.equal(reset.hidden, true);
+  b.G.track.def = { id: "spa", name: "Spa" };
+  use.click();
+  assert.equal(b.storage.get("apex26.trackPhoto.monza"), "data:image/jpeg;base64,ZmFrZQ==");
+  assert.equal(b.storage.has("apex26.trackPhoto.spa"), false);
+  assert.equal(b.storage.has("apex26.photoBackground"), false);
+  b.api.close();
+  b.G.track.def = { id: "monza", name: "Monza" };
+  b.api.open();
+  await b.api.capture();
+  assert.equal(reset.hidden, false);
+  reset.click();
+  assert.equal(b.storage.has("apex26.trackPhoto.monza"), false);
+  assert.equal(reset.hidden, true);
+});
+
+test("a full device keeps the old circuit photo and reports the failure", async () => {
+  const b = boot({ storageFull: true });
+  b.G.track.def = { id: "monza", name: "Monza" };
+  b.storage.set("apex26.trackPhoto.monza", "previous");
+  b.api.open();
+  await b.api.capture();
+  b.dom.byId("ps-track-photo").click();
+  assert.equal(b.dom.byId("ps-message").textContent, "Circuit image could not be updated. Restore another circuit image to free space.");
+  assert.equal(b.storage.get("apex26.trackPhoto.monza"), "previous");
+});
+
+test("a failed recapture cannot retarget the previous photo to a different circuit", async () => {
+  let fail = false;
+  const b = boot({ thumbnail() {
+    if (fail) throw new Error("No canvas memory");
+    return "data:image/jpeg;base64,ZmFrZQ==";
+  } });
+  b.G.track.def = { id: "monza", name: "Monza" };
+  b.api.open();
+  await b.api.capture();
+  b.G.track.def = { id: "spa", name: "Spa" };
+  fail = true;
+  assert.equal(await b.api.capture(), false);
+  fail = false;
+  b.dom.byId("ps-track-photo").click();
+  assert.equal(b.storage.has("apex26.trackPhoto.spa"), false);
+  assert.equal(b.storage.has("apex26.trackPhoto.monza"), true);
+});
+
+test("circuit photos reserve room for saves and a replacement can reuse its slot", async () => {
+  const b = boot();
+  b.G.track.def = { id: "monza", name: "Monza" };
+  b.storage.set("apex26.trackPhoto.spa", "x".repeat(1000000));
+  b.storage.set("apex26.career", "progress");
+  b.api.open();
+  await b.api.capture();
+  b.dom.byId("ps-track-photo").click();
+  assert.equal(b.storage.has("apex26.trackPhoto.monza"), false);
+  assert.equal(b.storage.get("apex26.career"), "progress");
+  b.G.track.def = { id: "spa", name: "Spa" };
+  await b.api.capture();
+  b.dom.byId("ps-track-photo").click();
+  assert.equal(b.storage.get("apex26.trackPhoto.spa"), "data:image/jpeg;base64,ZmFrZQ==");
 });
