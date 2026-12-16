@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { main, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, messageTarget, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, blockTriggers, REAP_SESSIONS, COUNT_FIRST,
+import { main, SENTINEL_STOP_AT, SENTINEL_STOP_MIN_K, sentinelStopProblem, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, messageTarget, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, blockTriggers, REAP_SESSIONS, COUNT_FIRST,
   adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
   BRIEF_HEADER, ATTENDED_HEADER, STEWARD_LINE, SURVEY_LINE, LEDGER_END, SHEPHERD_LINE, SENTINEL_LINE, SHIP_LINE, surveyLine, SURVEY_OUTPUT, WRITE_PROBE_LINE, isSurvey, isSentinel, isShepherd, roleTitle, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
   REPO_URL, EXTRA_ALLOWED_TOOLS, admitArg, admitRefusal, isIntakeTask, attendedPaths, syncMessage, liveSync, watchLine, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests, expandOwned, carveRatchetProblem } from "../../tools/ci/brief.mjs";
@@ -1456,6 +1456,23 @@ test("#10211: the fleet sentinel and shepherd §Launch specs render and lint cle
     assert.equal(lineOf(launch, "  model:"), `  model: ${model}`, file);
     assert.equal(lineOf(brief, "STOP AT:"), `STOP AT: ${spec.stopAt}`, file);
   }
+});
+
+// #12757: the PR sentinel compacts in place (D-068), so its STOP AT is absolute and above autocompact (a relative
+// start+120k cap fired 3 min into a launch), and its reconcile reads sentinel-reconcile's act lines, never the board JSON.
+test("#12757: the sentinel brief carries an absolute STOP AT above autocompact and a lean reconcile; a relative cap is refused", () => {
+  const spec = launchSpec("sentinel"), now = Date.parse("2026-12-16T23:30:00Z");
+  const { brief } = splitLaunch(renderBrief(spec));
+  assert.equal(lineOf(brief, "STOP AT:"), `STOP AT: ${SENTINEL_STOP_AT}`);
+  assert.ok(Number.parseInt(SENTINEL_STOP_AT, 10) >= SENTINEL_STOP_MIN_K, "above autocompact's high end (~257k of 300k)");
+  assert.deepEqual(specProblems(spec, loadRoles(), { now }), [], "the shipped spec passes both sentinel checks");
+  const piped = { ...spec, scope: "every SUBSCRIBE row of the board reconcile (pr-board --json --sessions | sentinel-reconcile --board)" };
+  assert.ok(specProblems(piped, loadRoles(), { now }).some((p) => /never the pr-board JSON whole/.test(p)), "a scope piping the full board JSON is refused");
+  for (const stopAt of ["start+120k", "start+200k", "204k"]) {
+    assert.ok(specProblems({ ...spec, stopAt }, loadRoles(), { now }).some((p) => /compacts in place/.test(p)), stopAt);
+  }
+  assert.equal(sentinelStopProblem({ role: "hunter", stopAt: "start+150k" }), null, "a worker's relative cap stands");
+  assert.equal(sentinelStopProblem({ role: "pr-shepherd", stopAt: "start+160k" }), null, "the shepherd keeps its own cap");
 });
 
 test("#10211 B2: the shepherd role gets SHEPHERD_LINE, no SHIP: line, no count-first step; the sentinel stays a survey with SENTINEL_LINE", () => {
