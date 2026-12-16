@@ -43,6 +43,7 @@ function bootKerb(deps, opts = {}) {
   };
   const entryThuds = [];
   const rumbleShots = [];
+  const aimOpts = [];
   const loopNoise = () => ({ sampleRate: SR, length: SR, duration: 1, numberOfChannels: 1, getChannelData: () => new Float32Array(SR) });
   const noise = (g, d, hz, when) => { entryThuds.push({ g, d, hz, when }); };
   const sb = {
@@ -50,6 +51,7 @@ function bootKerb(deps, opts = {}) {
     GameAudioSignal: {
       clamp01(x) { return Math.max(0, Math.min(1, +x || 0)); },
       aim(node, target, t, tau, opts) {
+        aimOpts.push(opts);
         if (node && node.gain) node.gain.value = target;
         else if (node && node.offset) node.offset.value = target;
         else if (node && node.frequency) node.frequency.value = target;
@@ -69,7 +71,7 @@ function bootKerb(deps, opts = {}) {
     ctx.currentTime += dt;
     KerbRumble.update({ ...st, t: ctx.currentTime, dt });
   };
-  return { KerbRumble, step, entryThuds, rumbleShots, ctx, bus };
+  return { KerbRumble, step, entryThuds, rumbleShots, ctx, bus, aimOpts };
 }
 
 test("KerbRumble: on/off/on flicker inside hold fires one entry thud and no extra legacy rumble path", () => {
@@ -139,4 +141,33 @@ test("detach() stops every source after the fade settles, and silence() zeroes t
   assert.equal(bias.offset.value, 0, "silence() aims modBias.offset to 0");
   assert.deepEqual(stopLog.map((s) => s.kind).sort(), ["const", "osc", "src"], "rattle, mod osc and bias all stopped");
   for (const s of stopLog) assert.ok(s.t - t0 >= 0.3, `${s.kind} stops ${(s.t - t0).toFixed(3)} s after t0; the 50 ms fade needs >= 0.3 s`);
+});
+
+test("KerbRumble.update reuses its aim opts objects frame to frame (#12602 R2)", () => {
+  const { step, aimOpts } = bootKerb();
+  const base = { onKerb: true, speed01: 0.6, vTopMps: 82, sfxOn: true };
+  step(base, 0.016);
+  aimOpts.length = 0;
+  step({ ...base, speed01: 0.7 }, 0.016);
+  const first = aimOpts.slice();
+  aimOpts.length = 0;
+  step({ ...base, speed01: 0.8 }, 0.016);
+  assert.ok(first.length >= 3, `an on-kerb frame aims several params (${first.length})`);
+  assert.equal(aimOpts.length, first.length, "same aims on both frames");
+  first.forEach((o, i) => {
+    assert.ok(o && typeof o === "object", `aim ${i} passes opts`);
+    assert.equal(aimOpts[i], o, `aim ${i}: the identical opts object on the next frame`);
+  });
+  // Off the kerb (the mod teardown branch) reuses them too.
+  aimOpts.length = 0;
+  step({ ...base, onKerb: false }, 0.5);
+  const known = new Set(first);
+  for (const o of aimOpts) if (o.key === "_kerbAim" || o.key === "_kerbBias") assert.ok(known.has(o) || Object.isFrozen(o), "a module-const opts object");
+});
+
+test("kerbSummedPeakLevel is a test hook only: off the api top level, on _test (#12602 R2)", () => {
+  const { KerbRumble } = bootKerb();
+  assert.equal(KerbRumble.kerbSummedPeakLevel, undefined);
+  assert.equal(typeof KerbRumble._test.kerbSummedPeakLevel, "function");
+  assert.ok(KerbRumble._test.kerbSummedPeakLevel(1) > 0);
 });

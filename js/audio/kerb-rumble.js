@@ -65,16 +65,23 @@ var KerbRumble = (function () {
   let lastThumpHz = 0;
   let lastLevel = 0;
 
-  function aim(node, target, t, tau, rel) {
-    GameAudioSignal.aim(node, target, t, tau, rel != null
-      ? { key: "_kerbAim", rel: rel, bare: true }
-      : { key: "_kerbAim", abs: 1e-4, gain: true });
+  // update() runs every frame (engine.js setEngine): the aim opts and the layerGain
+  // record are module consts, never per-call literals (#12602 R2). GameAudioSignal.aim
+  // only reads its opts.
+  const AIM_GAIN = Object.freeze({ key: "_kerbAim", abs: 1e-4, gain: true });
+  const AIM_HZ = Object.freeze({ key: "_kerbAim", rel: 1e-4, bare: true });
+  const AIM_MOD_HZ = Object.freeze({ key: "_kerbAim", rel: 1e-3, bare: true });
+  const AIM_BIAS = Object.freeze({ key: "_kerbBias", abs: 1e-4, bare: true });
+  const layerArg = { onKerb: false, speed01: 0, sfxOn: true };
+
+  function aim(node, target, t, tau, opts) {
+    GameAudioSignal.aim(node, target, t, tau, opts || AIM_GAIN);
   }
 
   function aimHz(filter, hz, t) {
     if (!filter || !filter.frequency) return;
     if (Math.abs((filter.frequency._apexHz ?? -1) - hz) > 10) {
-      aim(filter.frequency, hz, t, 0.08, 1e-4);
+      aim(filter.frequency, hz, t, 0.08, AIM_HZ);
       filter.frequency._apexHz = hz;
     }
   }
@@ -159,7 +166,7 @@ var KerbRumble = (function () {
   function silence(t) {
     if (outGain) aim(outGain, 0, t, 0.05);
     if (modDepth) modDepth.gain.setTargetAtTime(0, t, 0.05);
-    if (modBias && modBias.offset) GameAudioSignal.aim(modBias.offset, 0, t, 0.05, { key: "_kerbBias", abs: 1e-4, bare: true });
+    if (modBias && modBias.offset) aim(modBias.offset, 0, t, 0.05, AIM_BIAS);
     lastLevel = 0;
   }
 
@@ -184,25 +191,26 @@ var KerbRumble = (function () {
     } else holdRemain = Math.max(0, holdRemain - dt);
     const kerbActive = sfxOn && (onKerb || holdRemain > 0);
     const speedForLayer = onKerb ? speed01 : (kerbActive ? lastSpeed01 : 0);
-    const lvl = layerGain({ onKerb: kerbActive, speed01: speedForLayer, sfxOn });
+    layerArg.onKerb = kerbActive; layerArg.speed01 = speedForLayer; layerArg.sfxOn = sfxOn;
+    const lvl = layerGain(layerArg);
     const hz = kerbActive && sfxOn ? thumpRateFromSpeed01(speedForLayer, vTop) : 0;
     if (kerbActive && !wasOnKerb && holdBefore <= 0) fireEntryThud(t);
     const hadMod = lastThumpHz > 0 || lastLevel > 0;
     aim(outGain, lvl, t, 0.05);
     if (kerbActive && hz > 0.5) {
-      aim(modOsc.frequency, Math.min(120, hz), t, 0.04, 1e-3);
+      aim(modOsc.frequency, Math.min(120, hz), t, 0.04, AIM_MOD_HZ);
       const depth = lvl * (modBias ? MOD_DEPTH_FRAC : MOD_DEPTH_FRAC * 1.15);
       const bias = modBias ? lvl * (1 - MOD_DEPTH_FRAC) * 0.55 : 0;
       aim(modDepth, depth, t, 0.05);
-      if (modBias && modBias.offset) GameAudioSignal.aim(modBias.offset, bias, t, 0.05, { key: "_kerbBias", abs: 1e-4, bare: true });
+      if (modBias && modBias.offset) aim(modBias.offset, bias, t, 0.05, AIM_BIAS);
       const bright = 280 + 520 * speed01;
       aimHz(rattleFilter, bright, t);
       lastLevel = lvl;
       lastThumpHz = hz;
     } else if (modDepth && (hadMod || wasOnKerb)) {
       aim(modDepth, 0, t, 0.05);
-      if (modBias && modBias.offset) GameAudioSignal.aim(modBias.offset, 0, t, 0.05, { key: "_kerbBias", abs: 1e-4, bare: true });
-      aim(modOsc.frequency, 0, t, 0.06, 1e-3);
+      if (modBias && modBias.offset) aim(modBias.offset, 0, t, 0.05, AIM_BIAS);
+      aim(modOsc.frequency, 0, t, 0.06, AIM_MOD_HZ);
       lastThumpHz = 0;
       lastLevel = 0;
     }
@@ -225,7 +233,7 @@ var KerbRumble = (function () {
   }
 
   const api = {
-    attach, detach, silence, update, inspect, live, kerbSummedPeakLevel,
+    attach, detach, silence, update, inspect, live,
     _test: Object.freeze({ CONTACT_NOISE_PEAK, thumpRateFromSpeed01, outputLevel, kerbSummedPeakLevel }),
   };
   return api;
