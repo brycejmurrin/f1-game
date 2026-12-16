@@ -19,9 +19,10 @@ function load() {
   const ctx = vm.createContext({ Math, console, Object, Array, Number, JSON, isFinite });
   ctx.window = ctx;
   vm.runInContext(readFileSync(join(ROOT, "js/physics/consts.js"), "utf8"), ctx, { filename: absSrc("js/physics/consts.js") });
-  return vm.runInContext("PhysicsConsts.DirtyAir", ctx);
+  // The live PhysicsConsts too, for the TOW_* patch test (#12621).
+  return { D: vm.runInContext("PhysicsConsts.DirtyAir", ctx), P: ctx.PhysicsConsts };
 }
-const D = load();
+const { D, P } = load();
 const TOW = { range: 34, fade: 28, halfW: 4 };
 const DF = 0.65; // PhysicsConsts.DOWNFORCE
 
@@ -32,6 +33,17 @@ test("levels: classic is the default; off/classic/cfd are all valid", () => {
   assert.equal(D.LOSS.classic, 0.35);
   assert.equal(D.LOSS.cfd, 0.67);
   assert.equal(D.LOSS.off, 0);
+});
+
+// #12621: without `tow` (the learn drills) the fallback is PhysicsConsts.TOW_*, read at call time — not 34/28/4 literals.
+test("wakeOf without a tow window follows PhysicsConsts.TOW_* at call time", () => {
+  const saved = { r: P.TOW_RANGE, f: P.TOW_FADE, w: P.TOW_HALF_W };
+  assert.equal(D.wakeOf(10, 0, "classic"), D.wakeOf(10, 0, "classic", { range: P.TOW_RANGE, fade: P.TOW_FADE, halfW: P.TOW_HALF_W }));
+  P.TOW_RANGE = 50; P.TOW_FADE = 40; P.TOW_HALF_W = 8;
+  try {
+    assert.ok(Math.abs(D.wakeOf(10, 0, "classic") - (50 - 10) / 40) < 1e-12, "a TOW_RANGE/FADE retune reaches the fallback");
+    assert.ok(Math.abs(D.wakeOf(10, 6, "classic") - (50 - 10) / 40 * (1 - 6 / 8)) < 1e-12, "a TOW_HALF_W retune reaches the fallback");
+  } finally { P.TOW_RANGE = saved.r; P.TOW_FADE = saved.f; P.TOW_HALF_W = saved.w; }
 });
 
 test("CLASSIC wake matches the linear fade (TOW_RANGE/FADE/HALF_W)", () => {

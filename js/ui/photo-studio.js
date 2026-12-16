@@ -4,8 +4,8 @@
  * LAZY_UI_PRESETS and loads when a photo action first needs it. */
 const PhotoStudio = (function () {
   const ASPECTS = { scene: 0, wide: 16 / 9, square: 1, portrait: 4 / 5 };
-  let live = null;     // the newest façade's body instance
-  let newest = null;   // that façade's guarded creation
+  let /** @type {ReturnType<typeof PhotoStudioBody.create> | null} */ live = null;     // the newest façade's body instance
+  let /** @type {(() => ReturnType<typeof PhotoStudioBody.create>) | null} */ newest = null;   // that façade's guarded creation
   let _load = null;
   const text = (v, max) => String(v || "").replace(/[\x00-\x1f\x7f]/g, " ").trim().slice(0, max || 80);
   function filename(label) { return "apex26-" + (text(label).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "photo") + ".png"; }
@@ -21,6 +21,7 @@ const PhotoStudio = (function () {
   function focalMm(fov, aspect) {
     return 18 / (Math.tan(fov / 2) * aspect);
   }
+  const TRACK_PHOTO = "apex26.trackPhoto.";
   const KEYS = { landscape: "apex26.photoBackground", portrait: "apex26.photoBackgroundPortrait" };
   const orient = () => { try { return window.innerHeight > window.innerWidth ? "portrait" : "landscape"; } catch (_) { return "landscape"; } };
   const readSlot = (slot) => { try { const v = localStorage.getItem(KEYS[slot]); return v && /^data:image\/(jpeg|png);base64,/.test(v) && v.length < 1.5e6 ? v : ""; } catch (_) { return ""; } };
@@ -119,10 +120,7 @@ const PhotoStudio = (function () {
   function bodyRef() {
     try { return typeof PhotoStudioBody !== "undefined" ? PhotoStudioBody : null; } catch (_) { return null; }
   }
-  function sampling() {
-    const b = bodyRef();
-    return b && b.sampling;
-  }
+  const sampling = () => { const b = bodyRef(); return b && b.sampling; };
 
   // PhotoStudioBody reads PhotoLibrary at call time, so the two may evaluate in either order (#8294).
   const BODY = ["js/ui/photo-library.js", "js/ui/photo-studio-ui.js"];
@@ -175,30 +173,37 @@ const PhotoStudio = (function () {
     const wait = (name) => (...args) => {
       const r = body();
       if (r && typeof r[name] === "function") return r[name](...args);
-      return ensureBody().then((ok) => {
-        if (!ok) return null;
-        const impl = body();
-        return impl && typeof impl[name] === "function" ? impl[name](...args) : null;
-      });
+      return ensureBody().then(ok => ok ? body()?.[name]?.(...args) ?? null : null);
     };
     return {
       loaded: () => !!bodyRef(), ensureLoaded: ensureBody,
       open: wait("open"), close: (...args) => mine && mine.close(...args), capture: wait("capture"),
-      state: () => { const r = mine || body(); return r && typeof r.state === "function" ? r.state() : { open: false, generation: 0, source: null, subject: false, aspect: "scene", grid: false, postcard: false, busy: false, captured: false, width: 0, height: 0, background: !!background() }; },
+      state: () => body()?.state?.() ?? { open: false, generation: 0, source: null, subject: false, aspect: "scene", grid: false, postcard: false, busy: false, captured: false, width: 0, height: 0, background: !!background() },
       contactSheet: wait("contactSheet"), album: wait("album"),
       background, setBackground, slotFor, exportPhoto: wait("exportPhoto"), savePhoto: wait("savePhoto"),
       hasCar: () => !!mine && mine.hasCar(),
     };
   }
 
+  // Both public album operations can be called before a studio visit.
+  function request(name, kind, ...args) {
+    const r = live;
+    if (r && r[name]) return r[name](...args);
+    return ensureBody().then(() => {
+      const api = newest && newest();
+      if (!api?.[name]) throw new Error("Photo " + kind + " unavailable");
+      return api[name](...args);
+    });
+  }
   // No eager ensureBody(): bare specs load this stub without Log/ScriptLoader (#4978).
   return Object.freeze({
+    TRACK_PHOTO,
     create, text, shareCancelled, background, setBackground, slotFor, orient, crop, filename, focalFov, focalMm,
     DEFAULT_FRAME, ZOOM_MAX, parseFrame, clampFrame, frameCss, frame, setFrame, shownSlot, imageAspect, adjust,
     lens: () => live?.lens(),
-    album: () => { const r = live; return r && r.album ? r.album() : ensureBody().then(() => { const impl = newest && newest(); return impl && impl.album ? impl.album() : Promise.reject(new Error("Photo library unavailable")); }); },
-    contactSheet: (times, seek, cancelled) => { const r = live; return r && r.contactSheet ? r.contactSheet(times, seek, cancelled) : ensureBody().then(() => { const impl = newest && newest(); return impl && impl.contactSheet ? impl.contactSheet(times, seek, cancelled) : Promise.reject(new Error("Photo capture unavailable")); }); },
-    state: () => { const r = live; return r && r.state ? r.state() : { open: false }; },
+    album: () => request("album", "library"),
+    contactSheet: (...args) => request("contactSheet", "capture", ...args),
+    state: () => live?.state?.() || { open: false },
     ensureLoaded: ensureBody, loaded: () => !!bodyRef(), sampling,
   });
 })();

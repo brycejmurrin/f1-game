@@ -66,11 +66,11 @@ const CockpitFinishes = (function () {
     host.insertBefore(group, preview && preview.parentNode === host ? preview : null);
   }
   if (typeof document !== "undefined") {
-    if (document.readyState !== "complete") document.addEventListener("DOMContentLoaded", () => {
-      // #4798: wired at the first Settings enter / tap / idle, not in the DCL task.
-      if (typeof SettingsNav !== "undefined" && SettingsNav.lazy) SettingsNav.lazy(initUI); else initUI();
-    }, { once: true });
-    else initUI();
+    // Only "loading" waits: the lazy race group can run at "interactive", after DCL has fired (#12559).
+    // #4798: wired at the first Settings enter / tap / idle, not in the DCL task.
+    const boot = () => { if (typeof SettingsNav !== "undefined" && SettingsNav.lazy) SettingsNav.lazy(initUI); else initUI(); };
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot, { once: true });
+    else boot();
   }
   return { CHOICES, get, set, onChange, view, stamp };
 })();

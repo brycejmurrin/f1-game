@@ -4,7 +4,8 @@
 // @skill dispatcher
 //
 //   node tools/ci/orch-launch.mjs prep --issue <n> [--issue <n>…] --admit <N> --sessions <list_sessions.json> [--ask "<Bryce's words>"] [--dir <d>]
-//   node tools/ci/orch-launch.mjs archive --sessions <list_sessions.json> [--sessions <page>…]
+//   node tools/ci/orch-launch.mjs archive --sessions <list_sessions.json> [--sessions <page>…] [--handbacks <ledger>] [--github <facts.json>]
+//                                         [--blocks <comments>] [--keep <session_…>]…
 //   node tools/ci/orch-launch.mjs digest <saved result>… [--kind launch|archive|notif]
 //
 // Why (#10548, fleet transcript review 2026-12-10 finding 2): an orchestrator compacted every 16 to 23 minutes. In
@@ -17,28 +18,42 @@
 //      file's args, archive_session per id, ReadNotifications until 0 remain; it saves each raw result to a file
 //      under `<dir>` and returns only `digest`'s output.
 //   3. `archive` (#10725 F1): reads the saved `list_sessions` pages and prints ONE `ARCHIVE <id>…` line of the
-//      UNOWNED / finished session ids. The orchestrator hands that list to the same subagent; it never calls
-//      `archive_session` itself (each result is the whole session record, ~2–3 KB).
+//      finished session ids. The signal is GitHub, joined by the session's tag (#12653: the platform paraphrases the
+//      row's summary, so a worker's `UNOWNED #n` line never reaches it, and `status_category` is never `finished`):
+//      `apex:issue-<n>` / `apex:pr-<n>` with its PR merged, closed, or ready + `land` + held by the PR sentinel (or the
+//      issue closed), `apex:task-<slug>` once `completed`; then the `--handbacks` ledger; then the old text rule.
+//      The orchestrator hands that list to the same subagent; it never calls `archive_session` itself (each result is the whole session record, ~2–3 KB).
 //   4. `digest` (run by that subagent): one line per saved result, `LAUNCHED #<n> <session> <status> — <title>`,
 //      `ARCHIVED <session> <status> — <title>`, `NOTIF <source> <ref> <kind> — <text>`, then one `= orch-launch` tally.
-// Read-only toward GitHub (brief.mjs reads issues and the tip); writes only under `<dir>`. `archive` only reads.
+// Read-only toward GitHub (brief.mjs reads issues and the tip; `archive` reads PRs, issues and the sentinel block);
+// writes only under `<dir>`.
 // Exit: 0 ok, 2 usage, 3 a refused issue or an unreadable result (the others still print).
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { fleetRole, isArchived, normalizeSessionBucket } from "./lib/roles.mjs";
+import { fleetRole, isArchived, normalizeSessionBucket, anchorIds, blockTexts, routableBlocks } from "./lib/roles.mjs";
+import { fetchBoardTexts } from "./brief.mjs";
 import { extractPage } from "./session-transcript.mjs";
+import { api, fetchPr } from "./ci-watch.mjs";
+import { prRow, fetchSentinel, watchState } from "./pr-line.mjs";
+import { closingRefs } from "./closing-refs.mjs";
 
 export const DEFAULT_DIR = "artifacts/tmp/orch/launch";
 const BRIEF = path.join(path.dirname(fileURLToPath(import.meta.url)), "brief.mjs");
 const WIDTH = 110;
 const USAGE = "usage: node tools/ci/orch-launch.mjs prep --issue <n> [--issue <n>…] --admit <N> --sessions <file> [--ask \"<words>\"] [--dir <d>]\n" +
-  "       node tools/ci/orch-launch.mjs archive --sessions <list_sessions.json> [--sessions <page>…]\n" +
+  "       node tools/ci/orch-launch.mjs archive --sessions <list_sessions.json> [--sessions <page>…] [--handbacks <ledger>] [--github <facts.json>]\n" +
+  "                                             [--blocks <comments>] [--keep <session_…>]…\n" +
   "       node tools/ci/orch-launch.mjs digest <saved result>… [--kind launch|archive|notif]\n" +
   "  prep     brief.mjs launch per issue; writes <dir>/issue-<n>.json (create_session args, as is); one PREP or REFUSED line each\n" +
-  "  archive  one ARCHIVE line of UNOWNED / finished session ids from the saved list_sessions pages (the orchestrator\n" +
-  "           hands that list to the subagent; it never calls archive_session itself)\n" +
+  "  archive  one ARCHIVE line of finished session ids from the saved list_sessions pages (the orchestrator hands that\n" +
+  "           list to the subagent; it never calls archive_session itself). Finished: the tag's PR merged, closed, or ready +\n" +
+  "           land + sentinel-held (apex:issue-<n> / apex:pr-<n>), a completed apex:task-<slug>, a --handbacks line\n" +
+  "           (`<session> UNOWNED #n <head7>` | `<session> DONE …`), else the row's own UNOWNED/DONE text; --github <file>\n" +
+  "           gives the GitHub facts instead of reading them (GET-only)\n" +
+  "           never an orchestrator anchor or its backup (D-081: the Board's blocks, or --blocks <saved #1780\n" +
+  "           comments>) nor a --keep id\n" +
   "  digest   a saved create_session / archive_session / ReadNotifications result → one line each (kind from --kind, else the\n" +
   "           file name: issue-<n>.result.* is a launch, archive-*.* an archive, notif-*.* notifications; else sniffed)\n" +
   `  --dir    default ${DEFAULT_DIR} (prep writes there; archive names it in the next line)\n` +
@@ -203,56 +218,155 @@ function summaryOf(s) {
 /** The orchestrator's own session: its title leads with the role, or a tag names that role. A worker whose
  *  issue title merely contains the word (launchTitle: `ISSUE n: … orchestrator …`) is not one. Pure. */
 function isOrchestrator(s) {
-  if (/^orchestrator\b/i.test(String(s?.title || "").trim())) return true;
+  if (/^orchestrator\b|\borchestrator anchor\b/i.test(String(s?.title || "").trim())) return true;
   return (s?.tags || []).some((t) => /^(?:apex:)?orchestrator$/i.test(String(t)) || /env-role:\s*orchestrator\b/i.test(String(t)));
 }
 
-/** A row the archive list must leave out: already archived, mid-turn, failed or disconnected, or a fleet
- *  session the orchestrator does not archive (itself, the sentinel, the shepherd). Pure. */
+/** A row the archive list must leave out: already archived, mid-turn (bucket working/blocked or status running),
+ *  failed or disconnected, or a fleet session the orchestrator does not archive (itself, an anchor, the sentinel,
+ *  the shepherd). Pure. */
 function archiveSkip(s) {
   if (isArchived(s)) return true;
   const bucket = normalizeSessionBucket(s?.status_bucket);
   if (bucket === "working" || bucket === "blocked" || bucket === "failed") return true;
+  if (/running/i.test(String(s?.session_status || ""))) return true;
   if (s?.connection_status === "disconnected") return true;
   if (fleetRole(s)) return true;
   return isOrchestrator(s);
 }
 
-/** UNOWNED / finished: the summary carries `UNOWNED #<n>` or `DONE` (the hand-backs the orchestrator archives on),
- *  or `post_turn_summary.status_category` is `finished`. Pure. */
-function archiveSignal(s) {
+const UNIT_RE = /^apex:(issue|pr|task)-(.+)$/;
+/** The work unit a session's tag names: { kind: "issue"|"pr", n } | { kind: "task", slug } | null. Pure. */
+export function unitOf(s) {
+  for (const t of s?.tags || []) {
+    const m = String(t).match(UNIT_RE);
+    if (!m) continue;
+    if (m[1] === "task") return { kind: "task", slug: m[2] };
+    if (/^[1-9]\d*$/.test(m[2])) return { kind: m[1], n: Number(m[2]) };
+  }
+  return null;
+}
+
+/** A PR the worker has handed off: merged or closed, or ready + `land` + held by the PR sentinel. Pure. */
+function prHandedOff(pr) {
+  if (!pr) return false;
+  if (pr.state === "merged" || pr.state === "closed") return true;
+  return pr.state === "ready" && (pr.labels || []).includes("land") && /^sentinel@/.test(String(pr.watched || ""));
+}
+
+/** Why GitHub says this session's unit is done, else null (#12653). `gh` = { prs: [{ number, state, labels, closes,
+ *  watched }], issues: { <n>: "open"|"closed" } } (gatherGithub). An `apex:issue-<n>` is done when the issue is closed
+ *  or a PR closing it is handed off; an `apex:pr-<n>` when that PR is; an `apex:task-<slug>` when its bucket is
+ *  `completed` (the skips already left out a mid-turn row). Pure. */
+export function githubDone(s, gh = {}) {
+  const u = unitOf(s);
+  if (!u) return null;
+  if (u.kind === "task") return normalizeSessionBucket(s?.status_bucket) === "completed" ? `task ${u.slug} completed` : null;
+  const prs = gh.prs || [];
+  if (u.kind === "pr") { const pr = prs.find((p) => p.number === u.n); return prHandedOff(pr) ? `PR #${u.n} ${pr.state}` : null; }
+  if (gh.issues?.[u.n] === "closed") return `issue #${u.n} closed`;
+  const pr = prs.find((p) => (p.closes || []).includes(u.n) && prHandedOff(p));
+  return pr ? `PR #${pr.number} ${pr.state}` : null;
+}
+
+/** Session ids in the orchestrator's hand-back ledger: one `<session> UNOWNED #n <head7>` or `<session> DONE …` per
+ *  line, written when it reads that message (the platform paraphrases the summary, so the row never carries it). Pure. */
+export function handbackIds(text) {
+  const ids = new Set();
+  for (const l of String(text || "").split("\n")) {
+    const m = l.trim().match(/^(session_[A-Za-z0-9]{8,})\s+(.*)$/);
+    if (m && (HAND_UNOWNED.test(m[2]) || HAND_DONE.test(m[2]))) ids.add(m[1]);
+  }
+  return ids;
+}
+
+/** Archive signal, first match wins (#12653: the platform paraphrases summaries and never sets `finished`):
+ *  1. GitHub (githubDone); 2. the hand-back ledger; 3. the legacy fallback: the row's own text carries `UNOWNED #<n>`
+ *  or `DONE`, or `status_category` is `finished`. A bare `completed` bucket on an issue or PR worker is no signal: it
+ *  also covers a worker that stopped mid-task. Pure. */
+function archiveSignal(s, gh, handbacks) {
+  if (githubDone(s, gh)) return true;
+  if (handbacks?.has(String(s?.id || ""))) return true;
   const text = summaryOf(s);
   if (HAND_UNOWNED.test(text) || HAND_DONE.test(text)) return true;
   return /^finished$/i.test(String(s?.post_turn_summary?.status_category || ""));
 }
 
-/** Session ids to archive, in page order, once each. Pure. */
-export function archiveIds(rows) {
-  const out = [], seen = new Set();
-  for (const s of rows || []) {
-    const id = String(s?.id || "");
-    if (!ID_RE.test(id) || seen.has(id) || archiveSkip(s) || !archiveSignal(s)) continue;
+/** Rows the archive list may take (the skips applied, valid id). Pure. */
+export function archiveCandidates(rows) {
+  return (rows || []).filter((s) => ID_RE.test(String(s?.id || "")) && !archiveSkip(s));
+}
+
+/** Session ids to archive, in page order, once each. `gh` and `handbacks` as in archiveSignal. `keep`: ids never
+ *  listed whatever their tag, summary or status (the orchestrator anchor and its backup, D-081). Pure. */
+export function archiveIds(rows, { gh = {}, handbacks = new Set(), keep = [] } = {}) {
+  const out = [], seen = new Set(), kept = new Set(keep);
+  for (const s of archiveCandidates(rows)) {
+    const id = String(s.id);
+    if (seen.has(id) || kept.has(id) || !archiveSignal(s, gh, handbacks)) continue;
     seen.add(id);
     out.push(id);
   }
   return out;
 }
 
+/** The GitHub facts githubDone reads, for the candidate rows only, GET-only: the open PRs (all pages; their closing
+ *  refs and the sentinel's published watch list) when any candidate names an issue or a PR, then `pulls/<n>` for a
+ *  tagged PR not open and `issues/<n>` for a tagged issue no open PR closes. Never throws: { gh, errors }. */
+export function gatherGithub(rows, request = api) {
+  const units = archiveCandidates(rows).map(unitOf).filter((u) => u && u.kind !== "task");
+  const gh = { prs: [], issues: {} }, errors = [];
+  if (!units.length) return { gh, errors };
+  const open = [];
+  for (let page = 1; page <= 10; page++) {
+    const r = request(`pulls?state=open&per_page=100&page=${page}`);
+    if (r?.error || !Array.isArray(r?.json)) { errors.push(`open PRs page ${page}: ${r?.error || "no list"}`); break; }
+    open.push(...r.json);
+    if (r.json.length < 100) break;
+  }
+  const board = open.length ? fetchSentinel(request) : {};
+  if (board.error) errors.push(`sentinel: ${board.error}`);
+  for (const p of open) gh.prs.push({ ...prRow(p), closes: closingRefs(p.body).map((x) => x.number), watched: watchState(p.number, board.sentinel) });
+  for (const u of units) {
+    if (u.kind === "pr" && !gh.prs.some((p) => p.number === u.n)) {
+      const r = fetchPr(u.n, request);
+      if (r.error) errors.push(r.error); else gh.prs.push({ ...prRow(r.pr), closes: closingRefs(r.pr.body).map((x) => x.number) });
+    }
+    if (u.kind === "issue" && !(u.n in gh.issues) && !gh.prs.some((p) => (p.closes || []).includes(u.n))) {
+      const r = request(`issues/${u.n}`);
+      if (r?.error || !r?.json?.state) errors.push(`issue #${u.n}: ${r?.error || "no state"}`); else gh.issues[u.n] = r.json.state;
+    }
+  }
+  return { gh, errors };
+}
+
 /** The one `ARCHIVE` line (the list) and the `= orch-launch archive` next line. Pure. */
-export function archiveReport(rows, { unread = 0, dir = DEFAULT_DIR } = {}) {
-  const ids = archiveIds(rows);
+export function archiveReport(rows, { unread = 0, dir = DEFAULT_DIR, gh = {}, handbacks = new Set(), keep = [] } = {}) {
+  const ids = archiveIds(rows, { gh, handbacks, keep });
   const list = ids.length ? `ARCHIVE ${ids.join(" ")}` : "ARCHIVE none";
   const tally = `= orch-launch archive ${ids.length}${unread ? `, ${unread} unread` : ""} — next: ONE subagent archive_session each id, saves each result to ${dir}/archive-<id>.txt, returns \`node tools/ci/orch-launch.mjs digest ${dir}/archive-*.txt\` only`;
   return { ids, lines: [list, tally] };
 }
 
-function archive(argv, { log, read }) {
-  const files = [];
+/** The anchor and backup ids (D-081) the Board's routable blocks name, of EVERY account: no account's orchestrator
+ *  archives an anchor. `texts`/`authors` as routableBlocks. Pure. */
+export function boardAnchors(texts, authors = null) {
+  return [...anchorIds(routableBlocks(texts, { authors }).blocks)];
+}
+
+function archive(argv, { log, read, request, board }) {
+  const files = [], keep = [];
+  let ledger = null, ghFile = null, blocksFile = null;
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === "--sessions") {
-      if (!argv[i + 1] || argv[i + 1].startsWith("--")) { log(USAGE); return 2; }
-      files.push(argv[++i]);
-    } else { log(USAGE); return 2; }
+    const a = argv[i], v = argv[i + 1];
+    if (!["--sessions", "--handbacks", "--github", "--blocks", "--keep"].includes(a) || !v || v.startsWith("--")) { log(USAGE); return 2; }
+    i++;
+    if (a === "--sessions") files.push(v);
+    else if (a === "--handbacks") ledger = v;
+    else if (a === "--github") ghFile = v;
+    else if (a === "--blocks") blocksFile = v;
+    else if (ID_RE.test(v)) keep.push(v);
+    else { log(USAGE); return 2; }
   }
   if (!files.length) { log(USAGE); return 2; }
   const rows = [];
@@ -261,7 +375,27 @@ function archive(argv, { log, read }) {
     try { rows.push(...sessionRows(read(f))); }
     catch (e) { unread++; log(`UNREAD ${f} — ${clip(e.message, 80)}`); }
   }
-  for (const l of archiveReport(rows, { unread }).lines) log(l);
+  // D-081: never archive an orchestrator anchor or its backup. A Board that cannot be read is UNREAD (exit 3): the
+  // list then leaves out only --keep ids and the anchor-titled rows archiveSkip drops.
+  try {
+    const b = blocksFile ? { texts: blockTexts(read(blocksFile)), authors: null } : board();
+    if (b.error) throw new Error(b.error);
+    keep.push(...boardAnchors(b.texts, b.authors));
+  } catch (e) { unread++; log(`UNREAD ${blocksFile || "board #1780"} — ${clip(e.message, 80)}; anchors not excluded: pass --blocks or --keep`); }
+  let handbacks = new Set();
+  if (ledger) {
+    try { handbacks = handbackIds(read(ledger)); }
+    catch (e) { if (!/ENOENT/.test(e.message)) { unread++; log(`UNREAD ${ledger} — ${clip(e.message, 80)}`); } }
+  }
+  let gh = {};
+  if (ghFile) {
+    try { gh = JSON.parse(read(ghFile)); } catch (e) { unread++; log(`UNREAD ${ghFile} — ${clip(e.message, 80)}`); }
+  } else {
+    const r = gatherGithub(rows, request);
+    gh = r.gh;
+    for (const e of r.errors) { unread++; log(`UNREAD github — ${clip(e, 90)}`); }
+  }
+  for (const l of archiveReport(rows, { unread, gh, handbacks, keep }).lines) log(l);
   return unread ? 3 : 0;
 }
 
@@ -328,8 +462,10 @@ export function main(argv, deps = {}) {
   const d = {
     log: console.log,
     read: (f) => fs.readFileSync(f, "utf8"),
+    request: api,
     write: (f, t) => fs.writeFileSync(f, t),
     mkdir: (dir) => fs.mkdirSync(dir, { recursive: true }),
+    board: () => fetchBoardTexts(),
     run: (args) => { const r = spawnSync(process.execPath, [BRIEF, ...args], { encoding: "utf8", maxBuffer: 16 << 20 }); return `${r.stdout || ""}\n${r.stderr || ""}`; },
     ...deps,
   };

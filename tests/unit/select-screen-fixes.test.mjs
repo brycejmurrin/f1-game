@@ -448,8 +448,8 @@ test("the circuit picker accepts only its saved filter IDs without rewriting sto
 
     const chips = h.dom.byId("sel-track-filter").querySelectorAll("[data-filter]");
     assert.deepEqual(chips.map((chip) => [chip.dataset.filter, chip.textContent]), [
-      ["all", "ALL"], ["season", "SEASON"], ["classic", "CLASSICS"],
-      ["custom", "MY CIRCUITS"], ["fav", "♥ FAVOURITES"], ["daily-open", "DAILY OPEN"],
+      ["daily-open", "DAILY OPEN · YOUR CAR"], ["all", "ALL"], ["season", "SEASON"],
+      ["classic", "CLASSICS"], ["custom", "MY CIRCUITS"], ["fav", "♥ FAVOURITES"],
     ]);
     assert.deepEqual(chips.filter((chip) => chip.getAttribute("aria-pressed") === "true")
       .map((chip) => chip.dataset.filter), [expectedFilter]);
@@ -521,8 +521,27 @@ test("filters select the first visible search result and keep exact query text",
   assert.equal(h.dom.byId("sel-track-preview").hidden, false);
 });
 
+test("Daily Standard puts the personal-car option beside the challenge and keeps the same plan", () => {
+  const h = boot({}, { timeTrial: true });
+  h.G.daily = dailyStub(h.G);
+  h.menus.buildSelect();
+  const tap = { stopPropagation() {} };
+  h.dom.byId("sel-daily").onclick(tap);
+  const bar = h.dom.byId("sel-track-filter");
+  assert.equal(bar.children[0].id, "sel-daily");
+  assert.equal(bar.children[0].getAttribute("aria-label").split(" · ")[0], "Today's challenge, Daily Standard, fixed McLaren");
+  const open = bar.children[1];
+  assert.equal(open.textContent, "DAILY OPEN · YOUR CAR");
+  const fixed = h.G.daily.current();
+  assert.equal(fixed.class, "standard");
+  open.onclick(tap);
+  assert.deepEqual(h.G.daily.current(), { ...fixed, class: "open" });
+  assert.equal(h.dom.byId("sel-daily").getAttribute("aria-pressed"), "false");
+  assert.equal(h.dom.byId("sel-track-filter").children[1].getAttribute("aria-pressed"), "true");
+});
+
 test("DAILY OPEN clears previous search for pointer and keyboard activation", () => {
-  for (const key of [null, "End"]) {
+  for (const key of [null, "Home", "ArrowLeft"]) {
     const h = boot({}, { trackIdx: 1, timeTrial: true });
     h.G.daily = dailyStub(h.G);
     h.menus.buildSelect();

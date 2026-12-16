@@ -7,7 +7,7 @@ const DataTelemetryView = (function () {
     const { laneRole, dcode, CHANNELS, cumDist, mapSpeedMax, mapSpeedColor, mapGearColor, speedText } = DataTelemetryModel;
     const { laneColors } = DataTelemetryModel.create(ctx);
     const renderer = DataTelemetryRender.create(ctx);
-    const { buildBases } = renderer;
+    const { buildBases, buildTraceBase } = renderer;
     const player = DataTelemetryPlayer.create(ctx, renderer);
     const { buildTransport, buildGauges, attachScrub, pauseAnim, paintFrame, updateTextSummary } = player;
     const fmtLap = (sec) => Dom.fmtLap(sec, "—");
@@ -37,17 +37,22 @@ const DataTelemetryView = (function () {
     // its own line. It scrolls anyway, so it gets a taller trace instead.
     function tallNarrow(w) {
       const v = viewportSize();
-      return w < 480 && v.h > v.w * 1.2;
+      return w < 600 && v.h > v.w * 1.2;
     }
     function chartH(w, compact) {
       const base = Math.round(w * (tallNarrow(w) ? 0.56 : w < 480 ? 190 / 600 : 220 / 600));
-      if (compact && shortLS()) return Math.min(base, Math.round(viewportSize().h * 0.38));
+      const v = viewportSize();
+      if (v.h > 0 && v.w > v.h) return Math.min(base, Math.round(v.h * (compact ? 0.38 : 0.5)));
       return base;
     }
-    function deltaH(w) {
+    function landscapePhone() {
+      return typeof window !== "undefined" && window.innerHeight < 520 && window.innerWidth > window.innerHeight;
+    }
+    function deltaH(w, view) {
       const base = Math.round(tallNarrow(w) ? Math.max(64, w * 0.2) : w * (72 / 600));
-      if (shortLS()) return Math.min(base, Math.round(viewportSize().h * 0.12));
-      return base;
+      const v = viewportSize();
+      const height = v.h > 0 && v.w > v.h ? Math.min(base, Math.round(v.h * 0.12)) : base;
+      return view.multi && !view.overlay ? Math.max(height, 24 + (landscapePhone() ? 17 : 22) * (view.laps.length - 1)) : height;
     }
 
     // one-line header per lane: swatch · name (· session) · caller's tail (sectors/lap, or a message)
@@ -63,6 +68,60 @@ const DataTelemetryView = (function () {
       if (role) ht.appendChild(el("span", "dh-tsect", role));
       buildTail(ht);
       return ht;
+    }
+
+    function buildDriverFilter(view, header, apply) {
+      const root = el("div"), trigger = el("button", "dh-tbtn"), panel = el("div");
+      const list = el("div"), actions = el("div");
+      root.setAttribute("data-driver-filter", "");
+      panel.setAttribute("data-driver-panel", "");
+      panel.id = "dh-driver-panel";
+      panel.setAttribute("role", "group"); panel.setAttribute("aria-label", "Charts and map");
+      list.setAttribute("data-driver-list", ""); actions.setAttribute("data-driver-actions", "");
+      trigger.type = "button";
+      trigger.setAttribute("aria-controls", panel.id);
+      panel.append(el("strong", null, "Charts & map"), list, actions);
+      root.append(trigger, panel);
+      header.insertBefore(root, header.lastElementChild);
+      function open(show) {
+        panel.hidden = !show;
+        trigger.setAttribute("aria-expanded", String(show));
+      }
+      open(false);
+      trigger.addEventListener("click", () => open(panel.hidden));
+      root.addEventListener("keydown", e => {
+        if (e.key !== "Escape" || panel.hidden) return;
+        e.preventDefault(); e.stopPropagation(); open(false); trigger.focus();
+      });
+      // Keep dismissal scoped to this popup so disposing it releases all listeners.
+      const dismiss = e => { if (!panel.hidden && !root.contains(e.target)) open(false); };
+      const card = header.parentNode || header;
+      card.addEventListener("pointerdown", dismiss);
+      card.addEventListener("focusin", dismiss);
+
+      let saved = null;
+      function action(label, run) {
+        const button = el("button", "dh-tbtn", label);
+        button.type = "button";
+        button.addEventListener("click", () => { run(); open(false); apply(); trigger.focus(); });
+        actions.appendChild(button);
+        return button;
+      }
+      action("All", () => { view.laneVisible.fill(true); view.overlay = false; });
+      action("Duel pair · " + view.laneLabels.slice(0, 2).join(" + "), () => {
+        if (!saved) saved = { visible: view.laneVisible.slice(), overlay: view.overlay };
+        view.laneVisible = view.laps.map((_, i) => i < 2);
+        view.overlay = true;
+      });
+      const restore = action("Restore", () => {
+        view.laneVisible = saved.visible; view.overlay = saved.overlay; saved = null;
+      });
+      function sync() {
+        trigger.textContent = "Drivers " + view.laneVisible.filter(Boolean).length + "/" + view.laps.length;
+        restore.disabled = !saved;
+      }
+      sync();
+      return { list, sync, hide(hidden) { open(false); root.hidden = hidden; } };
     }
 
     function buildTelemetryView(detail, tels, header, track) {
@@ -93,9 +152,23 @@ const DataTelemetryView = (function () {
       // Side column: gauges + map
       const sideArea = el("div", "dh-telem-side");
 
+      const strip = el("div"), lapDetail = el("div"), stripEntries = [];
+      strip.setAttribute("data-lap-strip", "");
+      lapDetail.setAttribute("data-lap-detail", "");
+      mainArea.appendChild(strip);
       tels.forEach(function (t, i) {
         const li = laps.indexOf(t);
-        mainArea.appendChild(laneHeader(t, laneCols[i], dupNum, function (ht) {
+        const entry = el("span"), swatch = el("span", "dh-swatch");
+        swatch.style.background = cssColor(laneCols[i]);
+        entry.setAttribute("data-lane", String(li));
+        const session = DataTabUtils.sessionSuffix(dupNum, t.d.num, t.sessionLabel);
+        const time = li < 0 ? "NO DATA" : fmtLap(t.lap?.lapDuration);
+        entry.title = (t.d.name || dcode(t.d)) + session + (li < 0 ? "" : " · " + laneRole(li));
+        entry.appendChild(swatch);
+        entry.appendChild(document.createTextNode(dcode(t.d) + session + " " + time));
+        if (li >= 0) stripEntries[li] = entry;
+        strip.appendChild(entry);
+        lapDetail.appendChild(laneHeader(t, laneCols[i], dupNum, function (ht) {
           if (t.car && t.car.length && t.car[0].t > 0) ht.appendChild(el("span", "dh-tsect", "Start telemetry missing · distance comparison unavailable"));
           if (!t.lap) {
             ht.appendChild(el("span", "dh-tsect", "No timed lap found in this session."));
@@ -112,7 +185,7 @@ const DataTelemetryView = (function () {
         }, li < 0 ? "NO CAR DATA" : laneRole(li)));
       });
 
-      tels.filter((t) => t.lap && t.sessionKey != null).forEach((t) => mainArea.appendChild(DataTelemetryContext.panel(t, el)));
+      tels.filter((t) => t.lap && t.sessionKey != null).forEach((t) => lapDetail.appendChild(DataTelemetryContext.panel(t, el)));
 
       const view = {
         laps: laps,
@@ -125,12 +198,13 @@ const DataTelemetryView = (function () {
         laneCols: laps.map(function (t) { return laneCols[tels.indexOf(t)]; }),
         primary: primary,
         compare: compare,          // already known to carry car telemetry (`laps`)
-        multi: laps.length > 2,
+        multi: laps.length > 2, overlay: false, laneVisible: laps.map(() => true),
+        laneLabels: laps.map(t => dcode(t.d) + DataTabUtils.sessionSuffix(dupNum, t.d.num, t.sessionLabel)),
         visible: {}, cursorT: 0,
         tMax: 0, speedMax: 1, rpmMax: 1,
         playing: false, rate: 1, _raf: 0, _last: 0, onboard: false,
         chart: null, map: null, delta: null,
-        chartBase: null, mapBase: null, mapBaseOnboard: null, deltaBase: null, mapT: null,
+        chartBase: null, mapBase: null, mapBaseOnboard: null, onboardPose: null, deltaBase: null, mapT: null,
         sectors: null, mapMode: "speed", g: null, playBtn: null, a11ySummary: null, updateSummary: null
       };
       view.updateSummary = function () { updateTextSummary(view); };
@@ -138,7 +212,7 @@ const DataTelemetryView = (function () {
       view.visibleC = {};
       view.hasDrs = DataTelemetryModel.hasDrs(view.laps);
       CHANNELS.forEach(function (ch) {
-        view.visible[ch.id] = view.visibleC[ch.id] = !ch.off && (ch.id !== "drs" || view.hasDrs);
+        view.visible[ch.id] = view.visibleC[ch.id] = ch.id === "speed";
       });
       view.colP = view.laneCols[0]; view.colC = view.laneCols[1] || null;
       view._dup = dupNum;   // the gauge lane board reads it (built later, out of this scope)
@@ -151,10 +225,14 @@ const DataTelemetryView = (function () {
       }
       // tMax must span the LONGEST lane, or a slower lane's dot/line would be cut
       // off before the lap ended.
-      laps.forEach(function (t) { scan(t.car); });
+      laps.forEach(function (t) {
+        scan(t.car);
+        if (Number.isFinite(t.lap?.lapDuration)) view.tMax = Math.max(view.tMax, t.lap.lapDuration);
+      });
       view.tMax = view.tMax || 1;
-      laps.forEach(function (t) { t.cum = cumDist(t.car, t.lap && t.lap.lapDuration); });
-      if (primary.lap && [primary.lap.s1, primary.lap.s2].every((t) => Number.isFinite(t) && t > 0)) {
+      laps.forEach(function (t) { t.cum = cumDist(t.car, t.lap && t.lap.lapDuration, view.compare ? 1.5 : Infinity); });
+      if (primary.lap && [primary.lap.s1, primary.lap.s2].every((t) => Number.isFinite(t) && t > 0) &&
+          primary.lap.s1 + primary.lap.s2 < (primary.lap.lapDuration || view.tMax)) {
         view.sectors = [primary.lap.s1, primary.lap.s1 + primary.lap.s2];
       }
 
@@ -176,23 +254,73 @@ const DataTelemetryView = (function () {
       textSummaryBody.setAttribute("aria-atomic", "true");
       textSummary.appendChild(textSummaryBody);
       view.a11ySummary = textSummaryBody;
-      mainArea.appendChild(textSummary);
+      lapDetail.appendChild(textSummary);
       view.replay = DataTelemetryReplay.create(view, ctx, player);
-      mainArea.appendChild(buildTransport(view));
+      strip.appendChild(el("small", "dh-thint", "Drag to seek · ← → step"));
+      const transport = buildTransport(view);
+      const preset = el("select", "dh-pick-select");
+      preset.setAttribute("data-chart-preset", "");
+      preset.setAttribute("aria-label", "Chart preset");
+      const presets = { speed: ["speed"], pedals: ["throttle", "brake"], gears: ["gear", "rpm"] };
+      for (const [id, name] of [["speed", "Speed"], ["pedals", "Pedals"], ["gears", "Gears"], ["all", "All"], ["custom", "Custom"]]) {
+        const option = el("option", null, name);
+        option.value = id; option.disabled = id === "custom";
+        preset.appendChild(option);
+      }
+      preset.value = "speed";
+      let syncLayout, syncMap;
+      if (view.multi) {
+        const options = el("div"), layout = el("button", "dh-tbtn", "Rows");
+        options.setAttribute("data-chart-options", "");
+        layout.type = "button";
+        layout.setAttribute("data-chart-layout", "");
+        layout.setAttribute("aria-label", "Overlay traces");
+        syncLayout = () => {
+          Dom.paintPressed(layout, view.overlay);
+          layout.textContent = view.overlay ? "Overlay" : "Rows";
+          layout.title = view.overlay ? "Separate drivers into rows" : "Overlay drivers by channel";
+        };
+        syncLayout();
+        layout.addEventListener("click", () => {
+          view.overlay = !view.overlay;
+          syncLayout();
+          redrawChannels(false, true);
+        });
+        options.append(preset, layout);
+        transport.appendChild(options);
+      } else transport.appendChild(preset);
+      mainArea.appendChild(transport);
 
       const isLS = shortLS();
       const sideW = isLS ? 225 : 0;
       const CW = detail.clientWidth > 40
         ? Math.min(600, Math.max(260, detail.clientWidth - sideW - 28))
         : (isLS ? 360 : 330);
-      const CH_CHART = chartH(CW, !!view.compare);
+      function traceHeight(width) {
+        const base = chartH(width, !!view.compare);
+        if (!view.multi) return base;
+        const channels = CHANNELS.filter(ch => view.visible[ch.id]).length;
+        if (view.overlay) return Math.max(base, 24 + 74 * channels);
+        // Menu zoom can turn 393 physical pixels into 561 layout pixels.
+        const row = shortLS() ? 26 : landscapePhone() ? 34 : width < 500 ? 42 : 48;
+        // At the maximum 3× ratio keep even six channels under 4096 device pixels.
+        const rows = 12 + (18 + row * view.laneVisible.filter(Boolean).length) * channels;
+        return Math.max(base, Math.min(rows, 1360));
+      }
+      const CH_CHART = traceHeight(CW);
 
       const c1 = el("canvas", "dh-canvas");
-      c1.style.touchAction = "none";
+      c1.style.touchAction = view.multi ? "pan-y" : "none";
       c1.setAttribute("role", "img");
-      c1.setAttribute("aria-label", "Telemetry trace chart for " + view.laps.map(function (t, i) {
-        return dcode(t.d) + " (" + laneRole(i).toLowerCase() + ")";
-      }).join(", ") + "; drag to scrub.");
+      const traceLabel = "Telemetry trace chart for " + view.laneLabels.map((code, i) =>
+        code + " (" + laneRole(i).toLowerCase() + ")").join(", ");
+      const seekHelp = " Drag to scrub or use left and right arrows to step through samples.";
+      function labelTrace() {
+        const difference = view.multi && !view.overlay && view.visible.speed;
+        const help = difference ? " Speed differences compare drivers with the reference at the same elapsed lap time. Positive means faster." : "";
+        c1.setAttribute("aria-label", traceLabel + "." + help + seekHelp);
+      }
+      labelTrace();
       c1.setAttribute("aria-describedby", "dh-telem-summary");
       mainArea.appendChild(c1);
       view.chart = c1;
@@ -204,55 +332,107 @@ const DataTelemetryView = (function () {
       sizeCanvas(c1, CW, CH_CHART, view.ratio);
       view.chartBase = makeOffscreen(CW, CH_CHART, view.ratio);
 
+      function sizeDelta(width, height, ratio) {
+        view.dw = width; view.dh = height;
+        sizeCanvas(view.delta, width, height, ratio);
+        view.deltaBase = makeOffscreen(width, height, ratio);
+      }
       if (view.compare) {
-        const CD_H = deltaH(CW);
         const cd = el("canvas", "dh-canvas dh-delta");
         cd.style.touchAction = "none";
         cd.setAttribute("role", "img");
-        cd.setAttribute("aria-label", "Time gap chart between the primary and comparison traces; drag to scrub.");
+        cd.setAttribute("aria-label", "Time gaps to the reference lap at equal estimated distance. Positive means behind." + seekHelp);
         cd.setAttribute("aria-describedby", "dh-telem-summary");
         mainArea.appendChild(cd);
         view.delta = cd;
-        view.dw = CW; view.dh = CD_H;
-        sizeCanvas(cd, CW, CD_H, view.ratio);
-        view.deltaBase = makeOffscreen(CW, CD_H, view.ratio);
+        sizeDelta(CW, deltaH(CW, view), view.ratio);
         attachScrub(cd, view);
       }
 
-      const legend = el("div", "dh-legend");
+      function setState(b, on) {
+        b.classList.toggle("dh-off", !on);
+        Dom.paintPressed(b, on);
+      }
+      const legend = el("div", "dh-legend"), syncLegend = [];
+      const filter = view.multi ? buildDriverFilter(view, header, applyDrivers) : null;
+      function applyDrivers() {
+        filter.sync(); syncLayout(); syncMap?.();
+        redrawChannels(false, true);
+        view.updateSummary();
+      }
       if (view.compare) {
-        // driver key: each lane's code chip in its own trace/dot colour
         view.laps.forEach(function (t, i) {
-          const badge = DataTabUtils.sessionSuffix(dupNum, t.d.num, t.sessionLabel);
-          const chip = el("span", "dh-codechip", dcode(t.d) + badge + " · " + laneRole(i));
-          chip.setAttribute("aria-label", dcode(t.d) + " " + laneRole(i).toLowerCase());
-          const col = view.laneCols[i];
-          chip.style.background = cssColor(col);
-          chip.style.color = textColorOn(col);
-          legend.appendChild(chip);
+          const code = view.laneLabels[i], col = view.laneCols[i];
+          const toggle = () => {
+            view.laneVisible[i] = !view.laneVisible[i];
+            applyDrivers();
+          };
+          const chipFor = parent => {
+            const chip = el(view.multi ? "button" : "span", "dh-codechip", code);
+            chip.title = code + " · " + laneRole(i);
+            if (view.multi) {
+              chip.type = "button";
+              chip.title = "Show " + (t.d.name || code) + " " + code + " on charts and map";
+              setState(chip, true);
+              chip.addEventListener("click", toggle);
+              syncLegend.push(() => setState(chip, view.laneVisible[i]));
+            }
+            chip.style.background = cssColor(col);
+            chip.style.color = textColorOn(col);
+            chip.setAttribute("aria-label", chip.title);
+            parent.appendChild(chip);
+            return chip;
+          };
+          chipFor(legend);
+          if (filter) {
+            chipFor(filter.list).appendChild(el("span", null, fmtLap(t.lap?.lapDuration)));
+            syncLegend.push(() => stripEntries[i].toggleAttribute("data-filtered", !view.laneVisible[i]));
+          }
         });
       }
+      function redrawChannels(manual, comparisonChanged = false) {
+        view.chart.style.touchAction = view.multi && !view.overlay ? "pan-y" : "none";
+        if (manual) preset.value = "custom";
+        const height = traceHeight(view.cw);
+        if (view.ch !== height) {
+          view.ch = height;
+          sizeCanvas(view.chart, view.cw, height, view.ratio);
+          view.chartBase = makeOffscreen(view.cw, height, view.ratio);
+        }
+        syncLegend.forEach((sync) => sync());
+        labelTrace();
+        if (comparisonChanged) {
+          // Rows and Overlay use different chart gutters even at equal height.
+          const dh = deltaH(view.dw, view);
+          if (dh !== view.dh) sizeDelta(view.dw, dh, view.ratio);
+          buildBases(view);
+        } else buildTraceBase(view);
+        paintFrame(view);
+      }
+      preset.addEventListener("change", function () {
+        for (const { id } of CHANNELS) {
+          const enabled = preset.value === "all" || presets[preset.value]?.includes(id);
+          view.visible[id] = view.visibleC[id] = !!enabled && (id !== "drs" || view.hasDrs);
+        }
+        redrawChannels(false);
+      });
       CHANNELS.forEach(function (ch) {
         if (ch.id === "drs" && !view.hasDrs) return;   // no DRS in the data (2026): no toggle for it
         function toggleBtn(cls, on, title) {
-          const b = el("button", "dh-legend-item " + cls + (on ? "" : " dh-off"));
+          const b = el("button", "dh-legend-item " + cls);
           b.type = "button"; b.title = title;
-          Dom.paintPressed(b, on);
+          setState(b, on);
           return b;
         }
-        function setState(b, on) {
-          b.classList.toggle("dh-off", !on);
-          Dom.paintPressed(b, on);
-        }
-        if (!view.compare) {
+        if (!view.compare || view.multi) {
           const item = toggleBtn("", view.visible[ch.id], "Show / hide " + ch.label);
           const dot = el("span", "dh-legend-dot"); dot.style.background = ch.color;
           item.appendChild(dot);
           item.appendChild(document.createTextNode(ch.label));
+          syncLegend.push(() => setState(item, view.visible[ch.id]));
           item.addEventListener("click", function () {
-            view.visible[ch.id] = !view.visible[ch.id];
-            setState(item, view.visible[ch.id]);
-            buildBases(view); paintFrame(view);
+            view.visibleC[ch.id] = view.visible[ch.id] = !view.visible[ch.id];
+            redrawChannels(true);
           });
           legend.appendChild(item);
           return;
@@ -272,28 +452,37 @@ const DataTelemetryView = (function () {
         const d2 = el("span", "dh-legend-dot");
         d2.style.background = "repeating-linear-gradient(90deg, " + cC + " 0 3px, transparent 3px 6px)";
         b2.appendChild(d2);
-        function repaint() {
+        syncLegend.push(() => {
           setState(b1, view.visible[ch.id]);
           setState(b2, view.visibleC[ch.id]);
           setState(lbl, view.visible[ch.id] || view.visibleC[ch.id]);
-          buildBases(view); paintFrame(view);
-        }
-        b1.addEventListener("click", function () { view.visible[ch.id] = !view.visible[ch.id]; repaint(); });
-        b2.addEventListener("click", function () { view.visibleC[ch.id] = !view.visibleC[ch.id]; repaint(); });
+        });
+        b1.addEventListener("click", function () { view.visible[ch.id] = !view.visible[ch.id]; redrawChannels(true); });
+        b2.addEventListener("click", function () { view.visibleC[ch.id] = !view.visibleC[ch.id]; redrawChannels(true); });
         lbl.addEventListener("click", function () {
           const on = !(view.visible[ch.id] || view.visibleC[ch.id]);
           view.visible[ch.id] = on; view.visibleC[ch.id] = on;
-          repaint();
+          redrawChannels(true);
         });
         grp.appendChild(lbl); grp.appendChild(b1); grp.appendChild(b2);
         legend.appendChild(grp);
       });
       mainArea.appendChild(legend);
+      if (view.compare) mainArea.appendChild(player.buildBrakingDuel(view));
+      mainArea.appendChild(lapDetail);
 
       // Gauges + map → side column
-      sideArea.appendChild(buildGauges(view));
+      const gauges = buildGauges(view);
+      function placeGauges() {
+        const inline = view.multi && document.body.dataset.width === "narrow";
+        const detailsParent = inline ? sideArea : mainArea;
+        if (lapDetail.parentNode !== detailsParent) detailsParent.appendChild(lapDetail);
+        const parent = inline ? mainArea : sideArea;
+        if (gauges.parentNode !== parent) parent.insertBefore(gauges, inline ? legend : sideArea.firstChild);
+      }
 
-      if (primary.loc && primary.loc.length > 8) {
+      const hasReferenceMap = primary.loc?.length > 8;
+      if (hasReferenceMap || (view.multi && laps.some(lane => lane.loc?.length > 1))) {
         const c2 = el("canvas", "dh-canvas dh-map");
         c2.setAttribute("role", "img");
         c2.setAttribute("aria-describedby", "dh-telem-summary");
@@ -303,6 +492,7 @@ const DataTelemetryView = (function () {
         const toolbar = el("div");
         toolbar.setAttribute("data-track-toolbar", "");
         toolbar.appendChild(mapButton);
+        if (view.onboardButton) toolbar.appendChild(view.onboardButton);
         const zoomControls = el("div");
         toolbar.appendChild(zoomControls);
         const mapFrame = el("div");
@@ -327,7 +517,9 @@ const DataTelemetryView = (function () {
         // one map-legend chip per lane, in that lane's colour
         view.laps.forEach(function (t, i) {
           const badge = DataTabUtils.sessionSuffix(dupNum, t.d.num, t.sessionLabel);
-          mkey.appendChild(mchip(cssColor(view.laneCols[i]), dcode(t.d) + badge + " · " + laneRole(i), i === 0));
+          const item = mchip(cssColor(view.laneCols[i]), dcode(t.d) + badge + " · " + (t.loc?.length > 1 ? laneRole(i) : "NO GPS"), i === 0);
+          mkey.appendChild(item);
+          if (filter) syncLegend.push(() => item.toggleAttribute("data-filtered", !view.laneVisible[i]));
         });
         sideArea.appendChild(mkey);
         const key = el("div", "dh-maplegend");
@@ -336,7 +528,7 @@ const DataTelemetryView = (function () {
         const vMax = mapSpeedMax(primary.car);
         const canSectors = !!view.sectors && Number.isFinite(Date.parse(primary.lap?.dateStart));
         const validGears = [...new Set(primary.car.map((row) => row.gear).filter((gear) => mapGearColor(gear)))].sort((a, b) => a - b);
-        view.mapFractions = track && DataTelemetryModel.mapLapFractions(primary);
+        view.mapFractions = hasReferenceMap && track && DataTelemetryModel.mapLapFractions(primary);
         const overlay = {};
         if (view.mapFractions) {
           overlay.aero = TrackMaps.drsZones(track).map((zone) => ({ from: zone.a, to: zone.b < zone.a ? zone.b + 1 : zone.b, color: TrackMaps.aeroColor() }));
@@ -348,7 +540,8 @@ const DataTelemetryView = (function () {
         }
         view.mapOverlays = overlay;
         const modes = [
-          ["speed", "Speed", vMax > 0], ["sectors", "Sectors", canSectors], ["gears", "Gears", validGears.length > 0],
+          ["drivers", "Drivers", view.multi],
+          ["speed", "Speed", hasReferenceMap && vMax > 0], ["sectors", "Sectors", hasReferenceMap && canSectors], ["gears", "Gears", hasReferenceMap && validGears.length > 0],
           ["aero", "Active Aero", overlay.aero?.length], ["corners", "Corner Speed", overlay.corners?.length],
         ].filter(([, , available]) => available);
         let modeIndex = 0;
@@ -362,16 +555,19 @@ const DataTelemetryView = (function () {
             const label = "Map · " + modes[modeIndex][1];
             const next = modes[(modeIndex + 1) % modes.length][1];
             mapButton.textContent = label + " ↻";
-            mapButton.title = "Switch to " + next;
+            mapButton.title = mapButton.disabled ? "Show the reference for more map modes" : "Switch to " + next;
             mapButton.setAttribute("aria-label", label + ". " + mapButton.title);
           }
           const description = {
             sectors: "sectors", gears: "recorded gears", aero: "game circuit aero zones",
             corners: "estimated corner speed", speed: vMax > 0 ? "speed" : "trace",
           };
-          c2.setAttribute("aria-label", "Telemetry track map with driver positions and reference lap " + description[mode] + ".");
+          c2.setAttribute("aria-label", mode === "drivers" ? "Recorded lap paths and current positions for visible drivers." :
+            "Telemetry track map with driver positions and reference lap " + description[mode] + ".");
           key.replaceChildren();
-          if (sectorMode) {
+          if (mode === "drivers") {
+            key.appendChild(el("span", "dh-legend-item dh-legend-static", "Use Drivers above to filter laps"));
+          } else if (sectorMode) {
             TrackMaps.sectorColors().forEach((color, i) => key.appendChild(mchip(color, "S" + (i + 1))));
           } else if (circuitMode) {
             if (mode === "aero") key.appendChild(mchip(TrackMaps.aeroColor(), "Active Aero"));
@@ -394,6 +590,21 @@ const DataTelemetryView = (function () {
             key.appendChild(el("span", "", "Speed unavailable"));
           }
         }
+        const onboard = view.onboardButton || transport.querySelector(".dh-onboard");
+        syncMap = () => {
+          const hidden = !view.laneVisible[0];
+          mapButton.disabled = hidden;
+          if (onboard) {
+            onboard.disabled = hidden;
+            if (hidden) {
+              view.onboard = false;
+              Dom.paintPressed(onboard, false);
+              onboard.classList.remove("dh-tplaying");
+            }
+          }
+          if (hidden) { modeIndex = 0; view.mapMode = "drivers"; }
+          updateMapKey();
+        };
         if (!mapButton.hidden) mapButton.addEventListener("click", () => {
           modeIndex = (modeIndex + 1) % modes.length;
           view.mapMode = modes[modeIndex][0];
@@ -404,6 +615,7 @@ const DataTelemetryView = (function () {
         updateMapKey();
       }
 
+      placeGauges();
       appendStintsPits(sideArea, primary);
 
       detail.appendChild(mainArea);
@@ -418,6 +630,7 @@ const DataTelemetryView = (function () {
         charts.type = replayBtn.type = "button";
         function showReplay(show) {
           detail.toggleAttribute("data-telemetry-replay-view", show);
+          filter?.hide(show);
           mainArea.hidden = sideArea.hidden = show;
           replay.hidden = !show;
           Dom.paintPressed(charts, !show);
@@ -425,7 +638,9 @@ const DataTelemetryView = (function () {
           detail.scrollTop = 0;
           if (show) {
             view.replay.resize();
-            view.laps.forEach((l) => { if (l.lap && l.sessionKey != null) DataTelemetryContext.ensure(l); });
+            // A context bundle includes an all-car traffic query. Other lanes
+            // request it only when followed or when their context is opened.
+            if (primary.lap && primary.sessionKey != null) DataTelemetryContext.ensure(primary);
           }
           // The first Charts state is applied before buildBases, so a lap with a
           // map has no view.mapT yet. Painting then throws in mapPoint and aborts
@@ -450,7 +665,7 @@ const DataTelemetryView = (function () {
         view.ratio = liveRatio;
         sizeCanvas(c1, view.cw, view.ch, liveRatio);
         view.chartBase = makeOffscreen(view.cw, view.ch, liveRatio);
-        if (view.delta) { sizeCanvas(view.delta, view.dw, view.dh, liveRatio); view.deltaBase = makeOffscreen(view.dw, view.dh, liveRatio); }
+        if (view.delta) sizeDelta(view.dw, view.dh, liveRatio);
         if (view.map) sizeMap(view, view.mw, view.mh, liveRatio);
       }
 
@@ -469,15 +684,14 @@ const DataTelemetryView = (function () {
           requestAnimationFrame(() => {
             roPending = false;
             if (!view.chart || !mainArea.isConnected) return;
+            placeGauges();
             const mainW = mainArea.clientWidth - 32; // minus padding
             if (mainW <= 0) return;
 
-            // Mirror buildTelemetryView's cap and css .dh-canvas's 600 max-width:
-            // an 800 cap allocates buffers the stylesheet then downscales,
-            // softening the DPR-crisp charts, and a formula mismatch makes the
-            // observer's first fire rebuild every layer a second time per open.
-            const newCW = Math.min(600, Math.max(260, mainW));
-            const newCH = chartH(newCW, !!view.compare);
+            // Wide layouts lift the CSS 600px cap. Match the live trace so the
+            // canvas aspect ratio keeps the gap in view, even at UI zoom.
+            const newCW = Math.min(1024, Math.max(260, view.chart.clientWidth || mainW));
+            const newCH = traceHeight(newCW);
             // The ratio joins the change test — the house lesson from the circuit
             // detail canvas: a DPR/zoom change under an unchanged box produced an
             // identical key and the early return skipped the refit.
@@ -487,17 +701,12 @@ const DataTelemetryView = (function () {
             // a DPR change under an unchanged box would otherwise leave the map at the old ratio.
             const ratioChanged = view.ratio !== newR;
             let resized = false;
-            if (view.cw !== newCW || view.ch !== newCH || ratioChanged) {
+            if (view.cw !== newCW || view.ch !== newCH || (view.delta && view.dh !== deltaH(newCW, view)) || ratioChanged) {
               view.ratio = newR;
               view.cw = newCW; view.ch = newCH;
               sizeCanvas(view.chart, newCW, newCH, newR);
               view.chartBase = makeOffscreen(newCW, newCH, newR);
-              if (view.delta) {
-                const dh = deltaH(newCW);
-                view.dw = newCW; view.dh = dh;
-                sizeCanvas(view.delta, newCW, dh, newR);
-                view.deltaBase = makeOffscreen(newCW, dh, newR);
-              }
+              if (view.delta) sizeDelta(newCW, deltaH(newCW, view), newR);
               resized = true;
             }
 

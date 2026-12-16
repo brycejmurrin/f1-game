@@ -84,16 +84,9 @@ var ParcFerme = (function () {
   function parkPose(cx, cy, cz, yaw, out) {
     const o = out || { eye: [0, 0, 0], target: [0, 0, 0], fov: 52 };
     let ty = cy + 1.0;
-    let ex = cx + Math.sin(yaw) * ORBIT_RADIUS, ez = cz + Math.cos(yaw) * ORBIT_RADIUS;
-    if (typeof ResultsCam !== "undefined" && ResultsCam.orbitPose) {
-      const p = ResultsCam.orbitPose(cx, cy, cz, yaw);
-      // Tighten the stock results orbit for a pit-bay inspect.
-      if (!p || !p.eye) return p;
-      const dx = p.eye[0] - cx, dz = p.eye[2] - cz;
-      const scale = ORBIT_RADIUS / (Math.hypot(dx, dz) || 1);
-      ex = cx + dx * scale; ez = cz + dz * scale;
-      ty = p.target ? p.target[1] : ty;
-    }
+    // ResultsCam's orbit (when loaded) sets the aim height; its eye lies on this yaw, tightened to ORBIT_RADIUS.
+    if (typeof ResultsCam !== "undefined" && ResultsCam.orbitPose) ty = ResultsCam.orbitPose(cx, cy, cz, yaw, o).target[1];
+    const ex = cx + Math.sin(yaw) * ORBIT_RADIUS, ez = cz + Math.cos(yaw) * ORBIT_RADIUS;
     o.eye[0] = ex; o.eye[1] = cy + ORBIT_HEIGHT; o.eye[2] = ez;
     o.target[0] = cx; o.target[1] = ty; o.target[2] = cz;
     o.fov = 52;

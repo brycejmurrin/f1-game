@@ -4,12 +4,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { handoffLease, leaseState, leaseWord, ownerEvents, adoptedUnleased, ownerLiveness, LEASE_STATES, OWNER_LEASE_QUIET_MIN } from "../../tools/ci/lib/lease.mjs";
+import { handoffLease, leaseState, leaseWord, ownerEvents, adoptedUnleased, ownerLiveness, LEASE_STATES, OWNER_LEASE_QUIET_MIN, foreignGreenCheck, standDown, FOREIGN_GREEN_REASON } from "../../tools/ci/lib/lease.mjs";
 import { evaluate, brief, leaseLabel } from "../../tools/ci/pr-board.mjs";
 import { classifyChild, deadOwnedPrs } from "../../tools/ci/child-health.mjs";
 import { main as ship, leaseRefusal } from "../../tools/ci/ship-pr.mjs";
 import { main as ghBody, adoptCheck } from "../../tools/ci/gh-body.mjs";
-import { RELEASE_RE } from "../../tools/ci/lib/gh-rows.mjs";
+import { ADOPT_RE, RELEASE_RE } from "../../tools/ci/lib/gh-rows.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
 const FX = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/fixtures/pr-board/lease-11-26.json"), "utf8"));
@@ -258,4 +258,110 @@ test("--release refuses another owner's lease, a newer adoption, a land PR, a cl
   assert.equal(ghBody(["--release", "--pr", "7"], cse.deps), 0, "a cse_ alias names the same session");
   const lostPost = relFixture(R_LIVE, { postError: true });
   assert.equal(ghBody(["--release", "--pr", "7"], lostPost.deps), 3, "an unverified comment exits 3 so the caller re-runs");
+});
+
+// #12638 / D-080: Bryce's standing grant — `--adopt --foreign-green` takes a live codex:/cursor: lease on a green draft.
+const FG_NOW = Date.parse("2026-12-16T08:00:00Z");
+const FG_HEAD = "feedc0de1122";
+const fgBody = (owner) => ["## Plan", "- [x] a", "- [ ] land: y", "```handoff", "head: feedc0d", `owner: ${owner}`, "next: ship", "```"].join("\n");
+const GREEN = [{ name: "fast", status: "completed", conclusion: "success" }, { name: "lint", status: "completed", conclusion: "skipped" }];
+function fgFixture(owner, { labels = [], draft = true, runs = GREEN, gate = 0, moveOnGate = false, headAt = "2026-12-16T07:55:00Z" } = {}) {
+  let saved = fgBody(owner), head = FG_HEAD;
+  const writes = [], out = [], cs = [], gates = [];
+  const deps = {
+    get: (kind, n) => ({ json: { number: Number(n), state: "open", draft, body: saved, labels: labels.map((name) => ({ name })), head: { sha: head } } }),
+    checks: () => ({ json: runs }), statuses: () => ({ json: [] }),
+    commit: () => ({ json: { commit: { committer: { date: headAt } } } }),
+    readyGate: (n) => { gates.push(n); if (moveOnGate) head = "0123456789ab"; return gate; },
+    patch: (kind, n, b) => { writes.push(["PATCH", b]); saved = b; return { json: {} }; },
+    comments: () => ({ json: cs }),
+    post: (n, b) => { writes.push(["POST", b]); cs.push({ body: b, created_at: "2026-12-16T08:00:30Z" }); return { json: {} }; },
+    log: (l) => out.push(l), now: () => FG_NOW, self: () => "cloud:session_shepherd",
+  };
+  return { deps, writes, out, gates, push: (sha) => { head = sha; } };
+}
+const LIVE = (host) => `${host}:th_1 until 2026-12-16T10:00:00Z`;
+
+const refusal = (why) => `--foreign-green refused: ${why} (${FOREIGN_GREEN_REASON} covers green codex/cursor drafts only). Nothing written.`;
+
+test("foreignGreenCheck: codex/cursor green draft passes; other hosts, park/hold/land, ready PR, red or pending checks, ready-gate ≠ 0 refuse", () => {
+  const ok = { state: "live", labels: [], draft: true, checkRuns: GREEN, readyGateExit: 0 };
+  assert.deepEqual(foreignGreenCheck({ ...ok, owner: LIVE("codex") }), { ok: true, host: "codex" });
+  assert.deepEqual(foreignGreenCheck({ ...ok, owner: LIVE("cursor") }), { ok: true, host: "cursor" });
+  for (const [over, why] of [
+    [{ owner: LIVE("cloud") }, "owner cloud:th_1 is not a codex: or cursor: session"],
+    [{ owner: LIVE("grok") }, "owner grok:th_1 is not a codex: or cursor: session"],
+    [{ labels: ["hold"] }, "label hold"],
+    [{ labels: ["needs-decision"], state: "parked" }, "the lease is parked"],
+    [{ labels: ["blocked"] }, "label blocked"],
+    [{ labels: ["land"], state: "landing" }, "the lease is landing"],
+    [{ owner: "landing cursor:th_1 until 2026-12-16T10:00:00Z" }, "the lease is landing"],
+    [{ draft: false }, "the PR is not a draft"],
+    [{ checkRuns: [] }, "no check runs on the head"],
+    [{ checkRuns: [...GREEN, { name: "unit", status: "completed", conclusion: "failure" }] }, "head checks not green: unit (failure)"],
+    [{ checkRuns: [...GREEN, { name: "unit", status: "in_progress", conclusion: null }] }, "head checks not green: unit (in_progress)"],
+    [{ checkRuns: [{ name: "unit", status: "completed", conclusion: "cancelled" }] }, "head checks not green: unit (cancelled)"],
+    [{ readyGateExit: 1 }, "ready-gate exited 1 on the head"],
+  ]) assert.equal(foreignGreenCheck({ ...ok, owner: LIVE("cursor"), ...over }).error, refusal(why), why);
+});
+
+const adoptLines = (f) => f.writes.find((w) => w[0] === "POST")[1].split("\n");
+
+test("--adopt --foreign-green: a live cursor lease on a green draft (ready-gate 0) is adopted with the grant on the reason: line", () => {
+  for (const host of ["cursor", "codex"]) {
+    const f = fgFixture(LIVE(host));
+    assert.equal(ghBody(["--adopt", "--foreign-green", "--pr", "7"], f.deps), 0, f.out.join("\n"));
+    assert.deepEqual(f.gates, ["7"], "ready-gate ran once on the PR");
+    assert.deepEqual(f.writes.map((w) => w[0]), ["PATCH", "POST"]);
+    assert.deepEqual(handoffLease(f.writes[0][1]), { owner: "cloud:session_shepherd", until: "2026-12-16T12:00Z" });
+    assert.deepEqual(standDown(f.writes[0][1], FG_HEAD), { ok: true, sha: FG_HEAD }, "the adoption marker pins the judged head");
+    const [first, reason] = adoptLines(f);
+    assert.deepEqual(ADOPT_RE.exec(first).slice(1), ["7", "cloud:session_shepherd"]);
+    assert.equal(reason, `reason: ${FOREIGN_GREEN_REASON}`);
+    assert.equal(FOREIGN_GREEN_REASON, "Bryce standing grant (#12325)");
+  }
+});
+
+test("--adopt without --foreign-green refuses a live, active cursor lease on the same green draft; ready-gate never runs", () => {
+  const f = fgFixture(LIVE("cursor"));
+  assert.equal(ghBody(["--adopt", "--pr", "7"], f.deps), 1);
+  assert.deepEqual(f.writes, []);
+  assert.deepEqual(f.gates, []);
+});
+
+test("--adopt --foreign-green refuses a live cloud lease, hold, needs-decision, a ready PR, a red head and ready-gate 1, writing nothing", () => {
+  for (const [why, owner, opts, gateRuns, msg] of [
+    ["cloud", LIVE("cloud"), {}, false, refusal(`owner cloud:th_1 is not a codex: or cursor: session`)],
+    ["grok", LIVE("grok"), {}, false, refusal(`owner grok:th_1 is not a codex: or cursor: session`)],
+    ["hold", LIVE("cursor"), { labels: ["hold"] }, false, refusal("label hold")],
+    ["needs-decision", LIVE("cursor"), { labels: ["needs-decision"] }, false, refusal("the lease is parked")],
+    ["ready PR", LIVE("cursor"), { draft: false }, false, refusal("the PR is not a draft")],
+    ["red head", LIVE("cursor"), { runs: [{ name: "unit", status: "completed", conclusion: "failure" }] }, false, refusal("head checks not green: unit (failure)")],
+    ["ready-gate 1", LIVE("cursor"), { gate: 1 }, true, refusal("ready-gate exited 1 on the head")],
+  ]) {
+    const f = fgFixture(owner, opts);
+    assert.equal(ghBody(["--adopt", "--foreign-green", "--pr", "7"], f.deps), 1, why);
+    assert.deepEqual(f.writes, [], `${why}: nothing written`);
+    assert.equal(f.gates.length, gateRuns ? 1 : 0, `${why}: ready-gate ${gateRuns ? "ran" : "skipped"}`);
+    assert.equal(f.out.at(-1), `gh-body: #7 ${msg}`, why);
+  }
+  const lone = fgFixture(LIVE("cursor"));
+  assert.equal(ghBody(["--foreign-green", "--pr", "7"], lone.deps), 1, "--foreign-green needs --adopt");
+});
+
+test("stand-down: a head moved during ready-gate refuses the adopt; a push after the adopt makes --stand-down exit 1 (no flip)", () => {
+  const during = fgFixture(LIVE("cursor"), { moveOnGate: true });
+  assert.equal(ghBody(["--adopt", "--foreign-green", "--pr", "7"], during.deps), 1);
+  assert.deepEqual(during.writes, []);
+  assert.equal(during.out.at(-1), "gh-body: #7 --foreign-green refused: the head moved while ready-gate ran (feedc0d → 0123456): stand down. Nothing written.");
+
+  const f = fgFixture(LIVE("cursor"));
+  assert.equal(ghBody(["--adopt", "--foreign-green", "--pr", "7"], f.deps), 0, f.out.join("\n"));
+  assert.equal(ghBody(["--stand-down", "--pr", "7"], f.deps), 0, "the adopted head: go on");
+  f.push("0123456789ab");
+  assert.equal(ghBody(["--stand-down", "--pr", "7"], f.deps), 1, "the owner pushed: stand down");
+  assert.equal(f.out.at(-1), "gh-body: #7 stand down: the head moved since the adopt (feedc0d → 0123456); the owner pushed, flip nothing");
+  const none = fgFixture(LIVE("cursor"));
+  assert.equal(ghBody(["--stand-down", "--pr", "7"], none.deps), 1, "no adoption marker refuses");
+  assert.equal(standDown(fgBody("x"), FG_HEAD).error, "no adoption marker in the body: adopt first (gh-body.mjs --adopt)");
 });

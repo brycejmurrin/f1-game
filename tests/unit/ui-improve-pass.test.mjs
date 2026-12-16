@@ -2371,7 +2371,7 @@ test("title settings, pause standings, and career modes stay reachable", () => {
     "choosing another circuit clears the selected Daily Standard chrome in place");
   assert.match(selectDailyJs, /bar\.insertBefore\(\s*b\s*,\s*bar\.firstChild\s*\)/,
     "TODAY leads the filter bar so a wrapping sheet paints it as the banner");
-  assert.match(selectJs, /trackFilters[\s\S]*\["daily-open",\s*"DAILY OPEN"\]/,
+  assert.match(selectJs, /trackFilters[\s\S]*\["daily-open",\s*"DAILY OPEN · YOUR CAR"\]/,
     "DAILY OPEN participates in the same filter semantics as ALL / SEASON / CLASSICS");
   assert.match(selectJs, /G\.daily\.select\(/, "daily controls stage a plan on the picker");
   assert.doesNotMatch(selectJs, /onclick\s*=\s*\([^)]*\)\s*=>\s*\{[^}]*G\.daily\.open\(/,

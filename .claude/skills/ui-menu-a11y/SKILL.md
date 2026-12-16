@@ -1,6 +1,6 @@
 ---
 name: ui-menu-a11y
-description: "Use when menus, settings, dialogs or the HUD misbehave: Escape/back, focus, keyboard nav, screen readers, scrolling, UI scale, touch layout, or a cramped phone screen. Not for: styling → css-play; whole-UI review → survey-ui-matrix; input → input-controls."
+description: "Use when menus, settings, dialogs or the HUD misbehave: Escape/back, focus, keyboard nav, screen readers, scrolling, UI scale, touch layout, a cramped phone screen or a clipped label. Not for: styling → css-play; whole-UI review → survey-ui-matrix; input → input-controls."
 ---
 
 # Menu / HUD accessibility

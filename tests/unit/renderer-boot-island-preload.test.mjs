@@ -76,7 +76,7 @@ function startHarness(evalOpts = {}) {
   const warns = [];
   // Re-bind start deps into the same VM that already ran eval-time preloadLikelyBackend.
   Object.assign(h.ctx, {
-    ApexXR: { bootPick: () => null, detect: async () => {} },
+    ApexXR: { detect: async () => {} },
     location: { reload() { throw new Error("no reload expected"); } },
     Event: class { constructor(type) { this.type = type; } },
     GLX: { init: () => { calls.push("GLX.init"); return true; } },

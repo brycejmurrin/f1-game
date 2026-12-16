@@ -1,8 +1,7 @@
 /* Apex 26 — ApexXR: thin façade over XRPlan + XrSession for boot / settings.
  *
  * Owns the cached plan, capability probe → apex26.xrCaps latch (written through
- * XrBoot.storeVrCaps, the one writer), bootPick()
- * and noteFallback() for the post-boot ladder. plan/stats/fallbacks are a
+ * XrBoot.storeVrCaps, the one writer) and noteFallback() for the post-boot ladder. plan/stats/fallbacks are a
  * diagnostics surface (specs, console): no js/ caller reads them.
  * Does NOT own the immersive session — that stays XrSession.
  *
@@ -109,7 +108,7 @@ const ApexXR = (function () {
     caps.xrgpu = typeof globalThis !== "undefined" && typeof globalThis.XRGPUBinding !== "undefined";
     caps.mobileQuest = typeof navigator !== "undefined" && questUa(navigator.userAgent);
     // Only rewrite apex26.xrCaps when the probe settles. A throw must not wipe
-    // a positive latch (bootPick / VR rows still need the last good detect).
+    // a positive latch (plan / VR rows still need the last good detect).
     const stored = lsGet(LS_CAPS);
     const boot = xrBoot();
     const shared = !!(boot && typeof boot.probeCaps === "function" && typeof boot.cachedVr === "function");
@@ -163,16 +162,6 @@ const ApexXR = (function () {
     return resolved;
   }
 
-  /** Sync boot override read by renderer-boot.js storedBackendPreference().
-   *  null ⇒ leave the 2D pick alone. ApexXR is LAZY_XR, so on a real boot it is
-   *  not loaded when that read runs and this never steers one; the ENTER VR
-   *  pin + reload (XrBoot.ensureXrBackend) is what switches the renderer. */
-  function bootPick() {
-    const p = plan(true);
-    if (p.xrMode !== "armed") return null;
-    return p.backendPref || null;
-  }
-
   // Plan-derived entries first, then the live ones noteFallback recorded (#12545).
   function fallbacks() {
     return plan().fallbacks.concat(_fallbacks);
@@ -210,7 +199,7 @@ const ApexXR = (function () {
   }
 
   return {
-    detect, caps, plan, bootPick, fallbacks, noteFallback, stats, invalidate,
+    detect, caps, plan, fallbacks, noteFallback, stats, invalidate,
   };
 })();
 Object.freeze(ApexXR);

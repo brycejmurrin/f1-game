@@ -7,9 +7,9 @@ import path from "node:path";
 import { main, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, messageTarget, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, blockTriggers, REAP_SESSIONS, COUNT_FIRST,
   adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
   BRIEF_HEADER, ATTENDED_HEADER, STEWARD_LINE, SURVEY_LINE, LEDGER_END, SHEPHERD_LINE, SENTINEL_LINE, SHIP_LINE, surveyLine, SURVEY_OUTPUT, WRITE_PROBE_LINE, isSurvey, isSentinel, isShepherd, roleTitle, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
-  REPO_URL, EXTRA_ALLOWED_TOOLS, admitArg, admitRefusal, isIntakeTask, attendedPaths, syncMessage, liveSync, watchLine, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests } from "../../tools/ci/brief.mjs";
+  REPO_URL, EXTRA_ALLOWED_TOOLS, admitArg, admitRefusal, isIntakeTask, attendedPaths, syncMessage, liveSync, watchLine, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests, expandOwned, carveRatchetProblem } from "../../tools/ci/brief.mjs";
 import { SYNC_VERDICTS } from "../../tools/ci/needs-sync.mjs";
-import { loadRoles, pickAccount, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, routableBlocks, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, FRESH_ROOT_AT, FLEET_PAGES, fleetRef, fleetLoadLine, blockAccount, blockScope, scopeBlocks } from "../../tools/ci/lib/roles.mjs";
+import { loadRoles, pickAccount, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, routableBlocks, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, FRESH_ROOT_AT, FLEET_PAGES, nextDepth, anchorIds, parseAnchor, fleetRef, fleetLoadLine, blockAccount, blockScope, scopeBlocks } from "../../tools/ci/lib/roles.mjs";
 import { launchableReady } from "../../tools/ci/ready-sweep.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { ADOPT_RE } from "../../tools/ci/lib/gh-rows.mjs";
@@ -71,6 +71,32 @@ test("predictSteps: routine config → orchestrator config-ok, protected → pro
   assert.deepEqual(predictSteps(["./.github/workflows/ci.yml"]), ["config-ok (routine: .github/workflows/ci.yml): the orchestrator adds it after reading the diff; send the head sha once pushed"]);
   const b = renderBrief({ ...SPEC, humanSteps: ["config-ok: send me the head sha"] });
   assert.equal(b.split("config-ok").length - 1, 1, "a step the spec already names is not predicted twice");
+});
+
+test("predictSteps: a directory in OWNED is judged by its files (#12576)", () => {
+  // The real tree: tools/ci/ holds merge-gate.mjs (PROTECTED), so a directory entry predicts Bryce's tap, not only a routine config-ok.
+  const steps = predictSteps(["tools/ci/"]);
+  const att = attendedPaths(["tools/ci/"]);
+  assert.deepEqual(att.filter((f) => f === "tools/ci/merge-gate.mjs"), ["tools/ci/merge-gate.mjs"]);
+  assert.equal(steps.find((x) => x.startsWith("PROTECTED (")), `PROTECTED (${att.join(", ")}): only Bryce's own config-ok tap covers it; propose the change instead of making it`);
+  assert.ok(steps.some((x) => x.startsWith("config-ok (routine: tools/ci/)")), "the routine step names the entry, not every file");
+  // Injected (hypothetical paths, joined so docs-integrity's path scan sees no literal): a directory with no protected
+  // file stays routine; a wildcard expands; a new directory is itself.
+  const dir = ["tools/ci", "x", ""].join("/"), file = `${dir}a.mjs`, glob = ["tools/ci", "*.mjs"].join("/"), jsDir = ["js", "newdir", ""].join("/");
+  const ls = (e) => ({ [dir]: [file], [glob]: ["tools/ci/merge-gate.mjs"] }[e] || []);
+  const expand = { ls, isDir: () => false };
+  assert.deepEqual(predictSteps([dir], { expand }), [`config-ok (routine: ${dir}): the orchestrator adds it after reading the diff; send the head sha once pushed`]);
+  assert.equal(predictSteps([glob], { expand }).at(-1), "PROTECTED (tools/ci/merge-gate.mjs): only Bryce's own config-ok tap covers it; propose the change instead of making it");
+  assert.deepEqual(expandOwned([`./${jsDir}`, "js/ui/hud.js"], expand), [{ entry: jsDir, files: [jsDir] }, { entry: "js/ui/hud.js", files: ["js/ui/hud.js"] }]);
+  // The full-file case is unchanged.
+  assert.deepEqual(predictSteps(["tools/ci/ready-gate.mjs"]), ["PROTECTED (tools/ci/ready-gate.mjs): only Bryce's own config-ok tap covers it; propose the change instead of making it"]);
+  // carveTests and carveRatchetProblem read a directory entry's files too.
+  const ta = ["tests/unit", "a.test.mjs"].join("/"), tests = [{ file: ta, text: `import '../../${file}'` }, { file: ["tests/unit", "b.test.mjs"].join("/"), text: "nothing" }];
+  assert.deepEqual(carveTests([dir], tests, expand), [ta]);
+  assert.deepEqual(carveTests([file], tests, expand), [ta], "the file entry is unchanged");
+  const carve = { carve: true, owned: [jsDir], scope: "No ratchet raise" };
+  assert.notEqual((carveRatchetProblem(carve, () => false, expand) || "").indexOf(`adds ${jsDir}`), -1);
+  assert.equal(carveRatchetProblem(carve, () => true, expand), null);
 });
 
 test("lint: a brief without STOP AT or the tip state is refused, line by line", () => {
@@ -1683,4 +1709,91 @@ test("#11894 m2: orch-restore counts compactions per session and prints ROTATE o
     assert.ok(!hook({ CLAUDE_CODE_REMOTE_SESSION_ID: "cse_sent1" }).some((l) => /ROTATE/.test(l)), "a non-orchestrator (sentinel) never counts");
     assert.ok(!hook({ ...orch, CLAUDE_CODE_REMOTE_SESSION_ID: "cse_orch2" }).some((l) => /ROTATE/.test(l)), "a successor starts over");
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// D-081: an idle depth-1 anchor spawns every successor, so the lineage stays at depth 2.
+const ANCHOR_LINE = "anchor: session_017Yzwxzh2pzVA1BoLQ6ydzw (depth 1; spawns every successor); backup session_017YzwxyJtYm9pLPw6RsjhnG\n";
+test("anchor rotation: a block with anchor: parses anchor and anchorBackup; one without keeps its old shape", () => {
+  const { blocks, problems } = parseOrchestratorBlocks(fullBlock("session_s", "2026-12-16T07:00:00Z", `lineage: 3/8\n${ANCHOR_LINE}`));
+  assert.deepEqual(problems, []);
+  assert.deepEqual([blocks[0].anchor, blocks[0].anchorBackup, blocks[0].anchorDepth], ["session_017Yzwxzh2pzVA1BoLQ6ydzw", "session_017YzwxyJtYm9pLPw6RsjhnG", 1]);
+  const plain = parseOrchestratorBlocks(fullBlock("session_s", "2026-12-16T07:00:00Z")).blocks[0];
+  assert.ok(!("anchor" in plain) && !("anchorBackup" in plain), "no anchor: line, no anchor fields");
+  assert.deepEqual(parseAnchor("session_a1 (no backup named)"), { anchor: "session_a1", anchorBackup: "", anchorDepth: null });
+  assert.deepEqual(parseAnchor("none"), { anchor: "", anchorBackup: "", anchorDepth: null });
+  assert.deepEqual([...anchorIds(blocks)], ["session_017Yzwxzh2pzVA1BoLQ6ydzw", "session_017YzwxyJtYm9pLPw6RsjhnG"]);
+});
+
+test("anchor rotation: the next depth is the launcher's + 1 (2 for a depth-1 anchor, whatever this block's depth)", () => {
+  const at = (lin, extra = "") => parseOrchestratorBlocks(fullBlock("session_s", "2026-12-16T07:00:00Z", `lineage: ${lin}\n${extra}`)).blocks[0];
+  assert.deepEqual(nextDepth(at("3/8", ANCHOR_LINE)), { depth: 2, cap: 8, launcher: "anchor", session: "session_017Yzwxzh2pzVA1BoLQ6ydzw" });
+  assert.equal(nextDepth(at("6/8", ANCHOR_LINE)).depth, 2);
+  assert.equal(nextDepth(at("3/8", "anchor: session_anc (no depth stated)\n")).depth, 2, "an anchor with no depth note is depth 1");
+  assert.deepEqual(nextDepth(at("3/8")), { depth: 4, cap: 8, launcher: "predecessor", session: "session_s" });
+  assert.equal(nextDepth({ lineage: null }), null);
+});
+
+test("anchor rotation: freshRootNeed is null for a depth-6 block with a depth-1 anchor, unchanged without one", () => {
+  const at = (extra) => parseOrchestratorBlocks(fullBlock("session_s", "2026-12-16T07:00:00Z", `lineage: 6/8\n${extra}`)).blocks[0];
+  assert.equal(freshRootNeed(at(ANCHOR_LINE)), null);
+  assert.equal(lineageLine(at(ANCHOR_LINE)), "lineage 6/8; anchor session_017Yzwxzh2pzVA1BoLQ6ydzw spawns the successor at 2");
+  assert.equal(freshRootNeed(at("")), "start a fresh orchestrator from claude.ai: lineage 6/8 (at 8 the platform refuses create_session, create_trigger and send_later); its prompt links the newest hand-off on #1780");
+  assert.equal(lineageLine(at("")), "lineage 6/8 — fresh root due (skill handoff, Orchestrator ending)");
+  assert.equal(freshRootNeed(at("anchor: session_deep (depth 5)\n")), freshRootNeed(at("")), "an anchor at depth 5 spawns at 6: still due");
+});
+
+test("anchor rotation: reapActs never disables a trigger bound to an anchor or backup, even archived", () => {
+  const blocks = parseOrchestratorBlocks(fullBlock("session_new", "2026-12-16T07:00:00Z", `lineage: 2/8\n${ANCHOR_LINE}`)).blocks;
+  const triggers = [
+    { id: "trig_anc", enabled: true, persistent_session_id: "session_017Yzwxzh2pzVA1BoLQ6ydzw", cron_expression: "0 * * * *" },
+    { id: "trig_bak", enabled: true, persistent_session_id: "session_017YzwxyJtYm9pLPw6RsjhnG", run_once_at: "x" },
+    { id: "trig_old", enabled: true, persistent_session_id: "session_old", cron_expression: "0 * * * *" },
+  ];
+  const sessions = [{ id: "session_017YzwxyJtYm9pLPw6RsjhnG", session_status: "SESSION_STATUS_ARCHIVED" }];
+  assert.deepEqual(reapActs({ blocks, triggers, sessions }).map((a) => a.trigger), ["trig_old"]);
+});
+
+test("anchor rotation: lineage never lists an anchor as a worker; its spawned orchestrators stay orchestrators", () => {
+  const texts = [fullBlock("session_A", "2026-12-16T06:00:00Z", `lineage: 2/8\n${ANCHOR_LINE}`), fullBlock("session_B", "2026-12-16T07:00:00Z", `lineage: 2/8\npredecessor: session_A\n${ANCHOR_LINE}`)];
+  const sessions = [
+    { id: "session_017Yzwxzh2pzVA1BoLQ6ydzw", parent_session_id: "session_R", status_bucket: "idle" },
+    { id: "session_017YzwxyJtYm9pLPw6RsjhnG", parent_session_id: "session_A", status_bucket: "idle" },
+    { id: "session_A", parent_session_id: "session_017Yzwxzh2pzVA1BoLQ6ydzw", status_bucket: "idle" },
+    { id: "session_B", parent_session_id: "session_017Yzwxzh2pzVA1BoLQ6ydzw", status_bucket: "working" },
+    { id: "session_b1", parent_session_id: "session_B", status_bucket: "working" },
+  ];
+  assert.deepEqual(lineageSessions({ blocks: parseOrchestratorBlocks(texts).blocks, sessions }).map((r) => r.id), ["session_b1"]);
+});
+
+test("anchor rotation: send anchor resolves the primary, --backup the backup; an anchor id is never redirected", () => {
+  const texts = [block("session_old111", "2026-12-16T06:00:00Z"), block("session_new222", "2026-12-16T07:00:00Z").replace("at: ", ANCHOR_LINE + "at: ")].join("\n");
+  const blocks = parseOrchestratorBlocks(texts).blocks;
+  assert.equal(resolveRecipient("anchor", blocks).session, "session_017Yzwxzh2pzVA1BoLQ6ydzw");
+  assert.equal(resolveRecipient("anchor", blocks, { backup: true }).session, "session_017YzwxyJtYm9pLPw6RsjhnG");
+  assert.equal(resolveRecipient("session_017Yzwxzh2pzVA1BoLQ6ydzw", blocks).session, "session_017Yzwxzh2pzVA1BoLQ6ydzw", "an anchor is not a retired orchestrator");
+  assert.equal(resolveRecipient("anchor", parseOrchestratorBlocks(block("session_new222", "2026-12-16T07:00:00Z")).blocks).code, "no-anchor");
+  const noBackup = parseOrchestratorBlocks(block("session_n", "2026-12-16T07:00:00Z").replace("at: ", "anchor: session_only1 (depth 1)\nat: ")).blocks;
+  assert.equal(resolveRecipient("anchor", noBackup, { backup: true }).code, "no-anchor");
+  const run = (args) => { const out = []; const rc = main(["send", ...args, "--blocks", "b"], { log: (l) => out.push(l), read: () => texts, api: () => { throw new Error("no network"); } }); return [rc, out]; };
+  const [rc, out] = run(["anchor", "SPAWN ORCH https://github.com/brycejmurrin/f1-game/issues/1780#issuecomment-1"]);
+  assert.equal(rc, 0, out.join("\n"));
+  assert.equal(out[0], "session_017Yzwxzh2pzVA1BoLQ6ydzw");
+  assert.equal(out[2], "SPAWN ORCH https://github.com/brycejmurrin/f1-game/issues/1780#issuecomment-1");
+  const [rcB, outB] = run(["anchor", "--backup", "SPAWN ORCH x", "--json"]);
+  assert.equal(rcB, 0);
+  assert.deepEqual(JSON.parse(outB[0]), { session_id: "session_017YzwxyJtYm9pLPw6RsjhnG", message: "SPAWN ORCH x" });
+});
+
+test("anchor rotation: lineage --next prints the successor's lineage from the newest block", () => {
+  const files = { b: fullBlock("session_s", "2026-12-16T07:00:00Z", `lineage: 3/8\n${ANCHOR_LINE}`), p: fullBlock("session_s", "2026-12-16T07:00:00Z", "lineage: 3/8\n"), u: fullBlock("session_s", "2026-12-16T07:00:00Z") };
+  const run = (f) => { const out = []; const rc = main(["lineage", "--next", "--blocks", f], { log: (l) => out.push(l), read: (x) => { if (!(x in files)) throw new Error(`ENOENT ${x}`); return files[x]; } }); return [rc, out]; };
+  let [rc, out] = run("b");
+  assert.equal(rc, 0, out.join("\n"));
+  assert.equal(out[0], "2/8");
+  assert.equal(out[1], "= brief lineage-next 2/8 — launcher: the anchor session_017Yzwxzh2pzVA1BoLQ6ydzw (SPAWN ORCH via `brief.mjs send anchor`); the successor writes `lineage: 2/8`");
+  [rc, out] = run("p");
+  assert.deepEqual([rc, out[0]], [0, "4/8"]);
+  [rc, out] = run("u");
+  assert.equal(rc, 1);
+  assert.equal(out[0].split(" — ")[0], "= brief lineage-unknown");
 });

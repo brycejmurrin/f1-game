@@ -82,6 +82,38 @@ body:not(.desktop) #pmsettings-inner:not([data-shape="tall"]) { --compact-at: 62
 #pm-files-save[hidden], #pm-files-restore[hidden], #pm-files-share[hidden] { display: none; }
 #pm-share-code-in { width: 100%; min-width: 0; box-sizing: border-box; }
 #pm-throttle-compare, #pm-files-included { min-width: 0; }
+/* Reset opens a review. Keep the final action distinct from Cancel, even
+   when the player has changed the menu accent or chosen a light theme. */
+#pmsettings-inner .pm-group button[data-reset-settings],
+#pmsettings-inner .pm-group button[data-reset-confirm] {
+  border-inline-start: 4px solid var(--del-fill);
+  background: color-mix(in srgb, var(--del-fill) 9%, var(--plate-strong));
+  color: var(--text);
+}
+#pmsettings-inner [data-reset-prompt] {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap);
+  padding: var(--pad);
+  background: var(--surf-1);
+  border: 1px solid var(--plate-line);
+  border-radius: var(--r-sm);
+}
+#pmsettings-inner [data-reset-prompt] > p { flex: 1 0 100%; margin: 0; }
+#pmsettings-inner .pm-group [data-reset-prompt] > button {
+  flex: 1 1 13rem;
+  min-width: 0;
+  justify-content: center;
+}
+#pmsettings-inner .pm-group button[data-reset-confirm] {
+  background: color-mix(in srgb, var(--del-fill) 22%, var(--plate-strong));
+  border-color: var(--del-fill);
+}
+#pmsettings-inner .pm-group :is(#pm-restore-reload, [data-reload-settings]) {
+  border-inline-start: 4px solid var(--edit-fill);
+  background: color-mix(in srgb, var(--edit-fill) 12%, var(--plate-strong));
+}
 /* Settings disclosures already draw their state with ::before. Suppress the
    native marker so closed folds do not show two conflicting arrows. */
 #pm-throttle-compare > summary, #pm-files-included > summary { min-height: var(--tap); display: block; list-style: none; cursor: pointer; padding-block: 0.5em; box-sizing: border-box; }
