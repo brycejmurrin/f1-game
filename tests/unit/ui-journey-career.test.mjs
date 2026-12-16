@@ -19,6 +19,7 @@ import { ROOT, read } from "../helpers/root.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { screensStub } from "../helpers/screens-stub.mjs";
 import { ensureGameModes } from "../helpers/game-modes-vm.mjs";
+import { i18nStub } from "../helpers/i18n-stub.mjs";
 
 const OVERLAYS = ["#career-offers", "#career-history", "#career-guide", "#quali"];
 
@@ -170,8 +171,9 @@ test("reselecting the current driver-career team keeps its tile and form mounted
     document,
     Career: { AMBITION: [], salaryFor: () => 30 },
     Tracks: { SEASON: [] },
+    I18n: i18nStub(),   // the tile salary is formatted (#12467 D3)
   });
-  for (const file of ["js/ui/dom.js", "js/career/career-setup-ui.js"]) {
+  for (const file of ["js/ui/dom.js", "js/career/career-guide.js", "js/career/career-setup-ui.js"]) {
     vm.runInContext(read(file), ctx, { filename: absSrc(file) });
   }
   const ui = vm.runInContext("CareerSetupUI", ctx);

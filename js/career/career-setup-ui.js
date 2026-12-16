@@ -93,7 +93,7 @@ const CareerSetupUI = (function () {
         const car = Math.round((t.stats.speed + t.stats.accel + t.stats.cornering + t.stats.braking) / 4);
         b.append(sw, el("span", "cr-teamtile-name", t.name),
           el("span", "cr-teamtile-meta",
-            `${t.engine} · CAR ${car} · ${Career.salaryFor(t, 30)} cr / round`));
+            `${t.engine} · CAR ${car} · ${I18n.n(Career.salaryFor(t, 30))} cr / round`));
         b.onclick = () => {
           // Keep the pressed tile and its focus in place when the choice is unchanged.
           if (draft.teamId === t.id) return;
@@ -125,7 +125,7 @@ const CareerSetupUI = (function () {
         sw.style.background = G.cssCol([0.2 + r.pace / 200, 0.5, 0.9 - r.pace / 300]);
         b.append(sw, el("span", "cr-teamtile-name", a.name),
           el("span", "cr-teamtile-meta",
-            `PACE ${r.pace} · CRAFT ${r.craft} · ${a.ask} cr / round`));
+            `PACE ${r.pace} · CRAFT ${r.craft} · ${I18n.n(a.ask)} cr / round`));
         b.onclick = () => { draft.hire = a.code; rebuild(); if (G.soundOn) GameAudio.uiTick(); };
         list.appendChild(b);
       }
@@ -224,11 +224,8 @@ const CareerSetupUI = (function () {
     right.appendChild(head("BEFORE YOU START"));
     const learn = el("button", "cr-card cr-record");
     learn.id = "cr-learn";
-    learn.append(
-      el("span", "cr-record-line", draft.flavour === "myteam"
-        ? "What owning a team involves"
-        : "What a driver career involves"),
-      el("span", "cr-record-cta", draft.flavour === "myteam" ? "HOW MY TEAM WORKS" : "HOW CAREER WORKS"));
+    const learnCopy = CareerGuide.CARD[draft.flavour === "myteam" ? "myteam" : "driver"]; // #12467 D1
+    learn.append(el("span", "cr-record-line", learnCopy.line), el("span", "cr-record-cta", learnCopy.cta));
     learn.onclick = () => { if (G.soundOn) GameAudio.uiSelect(); openGuide(draft.flavour); };
     right.appendChild(learn);
   }
