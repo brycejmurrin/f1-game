@@ -227,6 +227,15 @@ test("the overall qualifying table bands the field where each cut fell", async (
   assert.deepEqual(cuts(tree), [["5", "ELIMINATED IN Q2 · P6 MAY HAVE ADVANCED WITHOUT A TIME"], ["6", "ELIMINATED IN Q1 · P7 MAY HAVE ADVANCED WITHOUT A TIME"]]);
 });
 
+// #12555 T2: an unclassified (DSQ) qualifier sorts last and can head the shallower group: the band must not print "Pnull".
+test("the cut band names an unclassified car without a position", async () => {
+  const dsq = { pos: null, num: 77, laps: 5, points: null, dnf: false, dns: false, dsq: true, duration: [80, null, null], gap: [null, null, null] };
+  const tree = await render(QUALI_META, ZANDVOORT.slice(0, 6).concat([dsq]), Z_DRIVERS);
+  const bands = cuts(tree);
+  assert.deepEqual(bands, [["5", "ELIMINATED IN Q2 · P6 MAY HAVE ADVANCED WITHOUT A TIME"], ["6", "ELIMINATED IN Q1 · AN UNCLASSIFIED CAR MAY HAVE ADVANCED WITHOUT A TIME"]]);
+  for (const [, text] of bands) assert.ok(!/null/i.test(text), "no band prints null: " + text);
+});
+
 test("a round view re-sorts on THAT round's time, not the classification", async () => {
   const tree = await render(QUALI_META, ZANDVOORT, Z_DRIVERS);
   const controls = find(tree, (n) => hasCls(n, "dh-pill"));

@@ -350,7 +350,8 @@ const DataResults = (function () {
           // than asserted eliminated, and the band never claims more than the
           // times prove.
           tbody.appendChild(cutRow(6, dp < 0 ? "NO TIME SET"
-            : "ELIMINATED IN " + qLabel(meta, dp) + " · P" + r.pos + " MAY HAVE ADVANCED WITHOUT A TIME"));
+            : "ELIMINATED IN " + qLabel(meta, dp) + " · " + (r.pos !== null ? "P" + r.pos : "AN UNCLASSIFIED CAR")
+              + " MAY HAVE ADVANCED WITHOUT A TIME"));
         }
         prev = dp;
         const tr = el("tr");
