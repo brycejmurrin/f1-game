@@ -61,14 +61,23 @@ test("every public AiDrive key has a js/ reader outside ai-drive.js; test-only n
   })("js");
   const code = files.map((f) => readFileSync(join(ROOT, f), "utf8")
     .replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/[^\n]*/g, "$1")).join("\n");
-  const read = (k, text) => new RegExp(`\\b${k.replace(/\$/g, "\\$")}\\b`).test(text);
-  // A tool outside js/ that reads a key through the VM is a reader too; each exception names its reader and is
-  // re-checked, so it lapses with the tool.
-  const TOOL_READ = { humanYieldGrace: "tools/check/ai-human.mjs" };
-  for (const [k, f] of Object.entries(TOOL_READ)) assert.ok(read(`Ai.${k}`, readFileSync(join(ROOT, f), "utf8")), `${f} still reads ${k}`);
+  // A reader names the module: `AiDrive.k` / `AiDrive?.k`, or a destructure `{ k } = AiDrive`. A bare-word match
+  // let an unrelated same-named local mask an orphan (#12618: steer-tuning.js's PACE_REF, brake-cue.js's brakeTarget).
+  const esc = (k) => k.replace(/\$/g, "\\$");
+  const read = (k, text) => new RegExp(`\\bAiDrive\\s*\\??\\.\\s*${esc(k)}\\b`).test(text)
+    || new RegExp(`\\{[^}]*\\b${esc(k)}\\b[^}]*\\}\\s*=\\s*AiDrive\\b`).test(text);
+  // A tool outside js/ that reads a key through the VM is a reader too; each exception names its reader and the
+  // VM alias it reads through, and is re-checked, so it lapses with the tool.
+  const TOOL_READ = {
+    humanYieldGrace: ["tools/check/ai-human.mjs", "Ai"],
+    brakeTarget: ["tools/check/brake-cue-calibrate.mjs", "AI"],
+  };
+  for (const [k, [f, alias]] of Object.entries(TOOL_READ)) {
+    assert.ok(new RegExp(`\\b${alias}\\.${esc(k)}\\b`).test(readFileSync(join(ROOT, f), "utf8")), `${f} still reads ${k}`);
+  }
   const orphans = Object.keys(A).filter((k) => k !== "_t" && !TOOL_READ[k] && !read(k, code));
   assert.deepEqual(orphans, [], "public AiDrive keys with no js/ reader: move them to _t (or drop them)");
-  for (const k of ["PACE_GAIN", "passHunger", "coverConcede", "softPairEdgeN", "pullReachM", "lapperReach", "otSide", "passReach",
+  for (const k of ["PACE_GAIN", "PACE_REF", "passHunger", "coverConcede", "softPairEdgeN", "pullReachM", "lapperReach", "otSide", "passReach",
     "yawScale", "otFireRate", "PASS_EDGE", "digOutBudget", "queuePress"]) {
     assert.equal(A[k], undefined, `AiDrive.${k} is test-only`);
     assert.notEqual(A._t[k], undefined, `AiDrive._t.${k} resolves`);
@@ -926,9 +935,9 @@ test("AI pace calibration terms (#5330): the scripted trim, bounded ERS, the cle
   assert.equal(A.lateralScale(0, 0, 1, 1, 72), 0.9725);
   // Scripted trim: 1 at the mid-field reference, PACE_GAIN x the relative scripted pace either side.
   assert.equal(A._t.PACE_GAIN, 2.5);
-  assert.equal(A.PACE_REF, 0.9332);
-  assert.equal(A.paceTrim(A.PACE_REF), 1);
-  assert.equal(A.paceTrim(A.PACE_REF * 1.01), 1 + 2.5 * (A.PACE_REF * 1.01 / A.PACE_REF - 1));
+  assert.equal(A._t.PACE_REF, 0.9332);
+  assert.equal(A.paceTrim(A._t.PACE_REF), 1);
+  assert.equal(A.paceTrim(A._t.PACE_REF * 1.01), 1 + 2.5 * (A._t.PACE_REF * 1.01 / A._t.PACE_REF - 1));
   assert.equal(A.paceTrim(0), 1);
   assert.equal(A.paceTrim(NaN), 1);
   // ERS: a factory axis pulled to within AI_ERS_SPAN of the midpoint.
