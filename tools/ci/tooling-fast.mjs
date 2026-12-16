@@ -1057,9 +1057,10 @@ if (isMain) {
       process.exit(5);
     }
   }
-  {
+  if (!parsed.stop && process.env.APEX_SUBREAPER !== "1") {
     // Codex shells run Node 24 while CI runs 22: snapshot hashes differ, so say it loudly before any run starts.
-    // APEX_NODE_STRICT=1 refuses (exit 6); Claude and CI match the major and see nothing.
+    // APEX_NODE_STRICT=1 refuses (exit 6); Claude and CI match the major and see nothing. Skipped for --stop and in
+    // the subreaper's re-exec'd child, which already passed it (one WARN per run, shepherd #12769 nits 2-3).
     const nm = nodeMajorCheck(process.version, readCiNodeMajor(), { strict: process.env.APEX_NODE_STRICT === "1" });
     if (nm.line) console.error(`[tooling-fast] ${nm.line}`);
     if (nm.fail) { console.log(closingLine(false, 0, 0)); process.exit(6); }

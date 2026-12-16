@@ -6,7 +6,7 @@
 // whole floors. with-subreaper.py (PR_SET_CHILD_SUBREAPER) collects them, but it was opt-in and agents never typed
 // it. ensureSubreaper() makes it automatic: a known init as PID 1, CI, a non-Linux host, no /proc, or
 // APEX_SUBREAPER already set (the loop guard; `APEX_SUBREAPER=0` opts out) all run in place.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import { argv } from "node:process"; // the named import keeps tools-help-ratchet from reading this lib as a CLI
@@ -56,15 +56,36 @@ export function subreaperArgv(script, args, { execPath = process.execPath, execA
   return [SUBREAPER_SCRIPT, execPath, ...execArgv, script, ...args];
 }
 
+/** The probe ensureSubreaper runs before the re-exec: the same prctl with-subreaper.py makes, in a throwaway python3. */
+export const ARM_PROBE = "import ctypes,sys\nsys.exit(0 if ctypes.CDLL(None,use_errno=True).prctl(36,1,0,0,0)==0 else 3)";
+
 /**
- * Re-exec the running script under with-subreaper.py when subreaperPlan says so. When it does, this process only
- * forwards TERM/INT/HUP and exits with the child's status: the returned promise never settles. Otherwise (or when
- * python3 is missing) it resolves `{ wrapped: false, why }` and the caller runs in place.
+ * Can with-subreaper.py arm here? A missing python3, a missing ctypes or a seccomp-blocked prctl all say no, so the
+ * caller runs in place instead of exiting with the wrapper's failure (shepherd review #12769, finding 1).
+ * @returns {{ ok: boolean, why: string }}
+ */
+export function canArmSubreaper(run = (cmd, a) => spawnSync(cmd, a, { encoding: "utf8", timeout: 10000 })) {
+  const r = run("python3", ["-c", ARM_PROBE]);
+  if (r.error) return { ok: false, why: `python3 unavailable (${r.error.code || r.error.message})` };
+  if (r.status !== 0) return { ok: false, why: `cannot arm PR_SET_CHILD_SUBREAPER (probe exit ${r.status ?? r.signal})` };
+  return { ok: true, why: "armed" };
+}
+
+/**
+ * Re-exec the running script under with-subreaper.py when subreaperPlan says so and the arm probe passes. When it
+ * does, this process only forwards TERM/INT/HUP and exits with the child's status: the returned promise never
+ * settles. Otherwise (no wrap needed, python3 missing, prctl refused) it resolves `{ wrapped: false, why }` and the
+ * caller runs in place.
  */
 export function ensureSubreaper(label, { script = argv[1], args = argv.slice(2), env = process.env,
-  comm = readPid1Comm(), platform = process.platform, log = (l) => console.error(l) } = {}) {
+  comm = readPid1Comm(), platform = process.platform, log = (l) => console.error(l), probe = canArmSubreaper } = {}) {
   const plan = subreaperPlan({ platform, env, comm });
   if (!plan.wrap || !fs.existsSync(SUBREAPER_SCRIPT)) return Promise.resolve({ wrapped: false, why: plan.why });
+  const armed = probe();
+  if (!armed.ok) {
+    log(`[${label}] subreaper: ${armed.why}; running without it`);
+    return Promise.resolve({ wrapped: false, why: armed.why });
+  }
   return new Promise((resolve) => {
     const child = spawn("python3", subreaperArgv(script, args), { stdio: "inherit", env: { ...env, [SUBREAPER_ENV]: "1" } });
     const fwd = ["SIGTERM", "SIGINT", "SIGHUP"].map((sig) => {

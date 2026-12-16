@@ -6,7 +6,7 @@ import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import path from "node:path";
 import { descendants, register, release, stop, runFile } from "../../tools/lib/run-pid.mjs";
 import { pid1Reaps, subreaperPlan, readPid1Comm, subreaperArgv, ensureSubreaper, SUBREAPER_SCRIPT, SUBREAPER_ENV,
-  ciNodeMajor, readCiNodeMajor, nodeMajorCheck } from "../../tools/lib/reaper.mjs";
+  ciNodeMajor, readCiNodeMajor, nodeMajorCheck, canArmSubreaper } from "../../tools/lib/reaper.mjs";
 
 const tmp = () => mkTmpDir("run-pid-");
 
@@ -125,6 +125,20 @@ test("reaper: ensureSubreaper runs in place when the plan says no; readPid1Comm 
   assert.ok(!(await ensureSubreaper("t", { comm: "tini", platform: "linux", env: {} })).wrapped);
   assert.equal(readPid1Comm(() => "tail\n"), "tail");
   assert.equal(readPid1Comm(() => { throw new Error("ENOENT"); }), null);
+});
+
+test("reaper: a python3 that cannot arm (seccomp prctl, no ctypes, missing) runs in place, never exits", async () => {
+  const wrapEnv = { comm: "tail", platform: "linux", env: {}, log: () => {} };
+  const refused = await ensureSubreaper("t", { ...wrapEnv, probe: () => canArmSubreaper(() => ({ status: 3 })) });
+  assert.deepEqual(refused, { wrapped: false, why: "cannot arm PR_SET_CHILD_SUBREAPER (probe exit 3)" });
+  const missing = canArmSubreaper(() => ({ error: Object.assign(new Error("spawn python3 ENOENT"), { code: "ENOENT" }) }));
+  assert.deepEqual(missing, { ok: false, why: "python3 unavailable (ENOENT)" });
+  assert.ok(!(await ensureSubreaper("t", { ...wrapEnv, probe: () => missing })).wrapped);
+  assert.ok(canArmSubreaper(() => ({ status: 0 })).ok);
+  // The real probe settles to a verdict on this host (armed on a Linux box with python3; a why elsewhere).
+  const real = canArmSubreaper();
+  assert.equal(typeof real.ok, "boolean");
+  if (process.platform === "linux" && real.ok) assert.equal(real.why, "armed");
 });
 
 test("reaper: the wrapped argv is wrapper, node + execArgv, script, args", () => {
