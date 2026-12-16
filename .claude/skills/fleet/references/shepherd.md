@@ -41,6 +41,12 @@ reviewer it spawns is agent `pr-reviewer`, a different job.
     min"):** if the owner then stays silent for 30 min after that message (no push, comment or message from it), the
     next cycle may adopt and ship as for a gone owner. Re-read the owner and the head right before the adopt: any
     owner activity, or a moved head, restarts the wait or stands down. Read the `REVIEW` comment's time back from the PR.
+  - a live `codex:` or `cursor:` owner on a green DRAFT (**standing grant, D-080**, Bryce 2026-12-15 10:36 PM PT,
+    relayed on #12325): no 30-min wait. `node tools/ci/gh-body.mjs --adopt --foreign-green --pr <n>` (it re-checks the
+    head's runs and ready-gate 0, and writes `reason: Bryce standing grant (#12325)`), then
+    `node tools/ci/gh-body.mjs --stand-down --pr <n> && node tools/ci/ship-pr.mjs --pr <n> --apply --unsubscribed --handoff`:
+    a newer owner push since the adopt exits 1 and the shepherd stands down (a `REVIEW` comment, no flip). `cloud:`
+    and `grok:` owners keep the D-079 wait; `hold`, `land` and park labels still refuse.
   - a gone owner on any host: adopt by the user-directed transfer
     ([steward lease.md](../../steward/references/lease.md) "When to adopt"; Bryce 07:21Z), ship, and send the owner
     its findings when it can still be messaged.
