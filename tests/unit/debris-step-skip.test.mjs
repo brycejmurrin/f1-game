@@ -784,3 +784,41 @@ test("updatePanels despawns a panel that fell below floorY on the next step", as
   d.M.step(1 / 60);
   assert.equal(panel.live, false, "below floorY it despawns on the next step");
 });
+
+// #12613 row 3: the spawn loop stops when the pool runs dry, so the stat must count bodies, not the ask.
+test("a wall impact into an empty shard pool reports spawned 0, not the requested count (#12613)", async () => {
+  const d = lateRapier();
+  const ready = d.M.ready(); d.finish(); await ready;
+  d.G.player = null;
+  const car = { s: 0, x: 0, px: 5000, pz: 0, speed: 0, num: 7 };
+  d.G.cars = [car];
+  assert.equal(d.M.prime(), true);   // the rig's buildWorld seats no shard slots: cap 0
+  const before = d.M.status().spawned;
+  d.M.wallImpact(car, 1, 12);        // sev 12 asks for the most shards (8)
+  assert.equal(d.M.status().queued, 1);
+  d.M.step(1 / 60);
+  const imp = d.M.status().lastImpact;
+  assert.equal(imp && imp.kind, "wall");
+  assert.equal(imp.spawned, 0, "no slot, no shard");
+  assert.equal(d.M.status().spawned, before, "the running total agrees");
+});
+
+// #12613 row 2: drop() emptied _furn but kept the sorted-arc cache pointing at the dead world's cone list.
+test("drop() releases the furniture arc cache with the dropped world's cones (#12613)", () => {
+  const ctx = vm.createContext({ PhysicsConsts });
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/core/mat4.js"), "utf8") + "; this.M4 = M4;", ctx, { filename: absSrc("js/core/mat4.js") });
+  const src = POOLS.replace("return { build, drop,",
+    "return { __seatFurn(list) { _furn = list; }, __arcs: () => _furnArcs(), __sorted: () => [_furnSortedFor, _furnSortedN, _furnS.length], build, drop,");
+  assert.notEqual(src, POOLS, "DebrisPools' return line moved — update this rig");
+  vm.runInContext(src + "; this.DebrisPools = DebrisPools;", ctx, { filename: absSrc("js/physics/debris-pools.js") });
+  const P = vm.runInContext("DebrisPools", ctx).create({ G: { track: {}, cars: [] } });
+  const cones = [{ s: 40 }, { s: 10 }];
+  P.__seatFurn(cones);
+  assert.deepEqual(Array.from(P.__arcs()), [10, 40]);
+  assert.equal(P.__sorted()[0], cones, "the cache holds the live cone list");
+  P.drop();
+  const [forList, n, len] = P.__sorted();
+  assert.equal(forList, null, "the dropped world's cones are no longer referenced");
+  assert.equal(n, -1);
+  assert.equal(len, 0);
+});
