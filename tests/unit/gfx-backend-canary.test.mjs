@@ -6754,6 +6754,31 @@ test("GLX keeps sampling when results take longer than the query ring", () => {
   assert.equal(deleted, created);
 });
 
+for (const invalid of ["availability", "result"]) {
+  test(`GLX discards null query ${invalid} and resumes sampling`, () => {
+    const deleted = [];
+    let next = 0;
+    const h = glxTimerFixture({
+      createQuery() { return { id: ++next }; },
+      deleteQuery(q) { deleted.push(q.id); },
+      getQueryParameter(q, key) {
+        if (key === this.QUERY_RESULT_AVAILABLE) return q.id === 2 && invalid === "availability" ? null : true;
+        if (q.id === 2) {
+          assert.equal(invalid, "result", "never read a query with unknown availability");
+          return null;
+        }
+        return q.id === 1 ? 4e6 : 0;
+      },
+    });
+    h.timer(true); h.begin(); h.end();
+    h.clock(120); h.begin(); h.end();
+    assert.deepEqual(deleted, [1, 2]);
+    assert.deepEqual([h.timer().samples, h.ms(), h.timer().sampleAt], [1, 4, 100]);
+    h.clock(130); h.begin(); h.end();
+    assert.deepEqual([h.timer().samples, h.ms(), h.timer().sampleAt], [2, 0, 130], "a real zero still counts");
+  });
+}
+
 test("GLX timing serial counts completed queries, not cached reads, and survives invalidation", () => {
   const h = glxTimerFixture();
   h.timer(true); h.begin(); h.ready(false); h.end();
