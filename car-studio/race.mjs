@@ -1,5 +1,5 @@
 import {Matrix4} from '../vendor/three-0.187.0/three.webgpu.min.js';
-import {build, cars} from './models.mjs';
+import {build, cars, cabinTrim} from './models.mjs';
 import {classParts} from './native-parts.mjs';
 import {fitChassis} from './native-body.mjs';
 import {runningGear,attach} from './running-gear.mjs';
@@ -42,6 +42,7 @@ export function raceModel(id, api, parts) {
   root.remove(steering);
   // Both first-person views share the unoccupied cabin and bare wheel.
   const cabin=fit ? fit.shell(true) : bake(root,surfaces);
+  attach(cabin,bake(cabinTrim(id,fit?.transform),surfaces));
   root.add(body);
   const shell = bake(root,surfaces);
   if (fit) attach(shell,exterior);
@@ -120,7 +121,7 @@ export function raceModel(id, api, parts) {
     rear = wheels.wrapPhase(rear+phase.rear);
     if (Object.getPrototypeOf(wheelPaint)!==paint) Object.setPrototypeOf(wheelPaint,paint);
     for (const axle of axles) {
-      if (inside && !axle.front) continue;
+      if (inside && (!fit || !axle.front)) continue;
       local.makeRotationY(axle.front ? steer*.36 : 0).setPosition(axle.x,axle.y,axle.z);
       mul(world,ground,local.elements);
       gfx.draw(upload(gfx,axle.fixed),world,wheelPaint);
@@ -141,10 +142,13 @@ export function raceModel(id, api, parts) {
     if (count>0) gfx.draw(upload(gfx,lights[count-1]),hub,display);
     const v = Math.max(0,Math.min(999,Math.round(speed(c.speed))));
     for (let i=0; i<4; i++) {
+      if ((i===1 && v<100) || (i===2 && v<10)) continue;
       const n = i===0 ? (c.speed < -.1 ? 11 : c.gear || 10) : Math.floor(v/10**(3-i))%10;
       mul(digits,hub,offsets[i]);
       gfx.draw(upload(gfx,glyphs[n] || glyphs[10]),digits,display);
     }
   }
-  return {id,seat,decals:fit?.decals,transform:fit?.transform,key:'concept/'+id,build:()=>parked,draw,departure,release,shadow:gfx=>upload(gfx,parked)};
+  // Rear-view panel sits 1 mm ahead of the GT mirror backing, facing the seat.
+  const mirror=fit ? null : [[[-.139,1.07,.154],[.139,1.07,.154],[.139,1.132,.154],[-.139,1.132,.154]]];
+  return {id,seat,mirror,decals:fit?.decals,transform:fit?.transform,key:'concept/'+id,build:()=>parked,draw,departure,release,shadow:gfx=>upload(gfx,parked)};
 }

@@ -1,6 +1,7 @@
 import * as T from '../vendor/three-0.187.0/three.webgpu.min.js';
 import {chassis} from './chassis.mjs';
 import {formula} from './formula.mjs';
+import {cabin} from './cabin.mjs';
 import {gt} from './gt.mjs';
 import {steering} from './steering.mjs';
 
@@ -81,6 +82,13 @@ function wheels({root,mat,rubber,metal,carbon,accent},spec,id) {
       disk(.031,.024,-.009,hub);
     }
   }
+}
+
+export function cabinTrim(id,transform) {
+  const root=new T.Group();
+  cabin(kit(root,cars[id]),id);
+  if(transform) root.applyMatrix4(new T.Matrix4().fromArray(transform(new T.Matrix4().elements)));
+  return root;
 }
 
 export function build(id,{race=false,parts,num,column}={}) {

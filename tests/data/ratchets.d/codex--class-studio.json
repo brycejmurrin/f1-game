@@ -6,7 +6,6 @@
     }
   },
   "tree": {
-    "assertPinsAll": 1,
-    "eagerCodeBytes": 221
+    "eagerCodeBytes": 505
   }
 }

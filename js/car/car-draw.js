@@ -1437,9 +1437,9 @@ const CarDraw = (function () {
     // PiP) — gets the sky-tint fallback. Exactly one of the two, every frame.
     const _glassBase = new Float32Array(16);
     let _glassQuads = null, _glassLive = 0, _glassFb = 0;
-    function drawMirrorLens(c, base, nite) {
+    function drawMirrorLens(c, base, nite, panel) {
       const cm = teamDecalState(c.team, true).parts, vis = cm && cm._visual && cm._visual.cockpit;
-      const quads = Car3D.cockpitMirrorGlass(vis && vis.mirror), gfx = V.gfx;
+      const quads = panel || Car3D.cockpitMirrorGlass(vis && vis.mirror), gfx = V.gfx;
       const mp = typeof MirrorPass !== "undefined" ? MirrorPass.instance() : null;
       _glassQuads = quads; _glassBase.set(base);
       const mesh = mp && mp.drawing() && typeof gfx.drawMirrorGlass === "function" ? getMirrorGlass(quads) : null;
@@ -1578,13 +1578,23 @@ const CarDraw = (function () {
     }
     function drawCockpitRig(c, base, dt, paint) {
       const model = c.isPlayer && deps.raceModel?.();
-      if (model) return model.draw(V.gfx, c, base, base, dt, paint, true, deps.resolveLivery(c.team));
       // Match game.js sessionDarkFor / skyNight: an explicit night, or a night
       // circuit on the default TOD. (Was the same check; kept next to the glass
       // so a wrong flag cannot leave the day sky-tint mesh on at night.)
       const nite = G.raceTimeOfDay === "night" || (G.raceTimeOfDay === "default" && G.track.def.night);
       _cockpitOpts.emissive = nite ? 0.20 : 0.14;
       const opt = _cockpitOpts;
+      if (model) {
+        const liv = deps.resolveLivery(c.team);
+        const fitted = model.transform ? model.transform(base) : base;
+        if (model.transform) {
+          // Seal the footwell and both sidewalls with the same padded tub as F1.
+          const kind = CockpitOpts.interior();
+          V.gfx.draw(getCockpitCabin(kind === "classic" ? "team" : kind, liv), fitted, opt);
+        }
+        drawMirrorLens(c, fitted, nite, model.mirror);
+        return model.draw(V.gfx, c, base, base, dt, paint, true, liv);
+      }
       // The actual car around you: body (minus helmet) with the real paint, plus
       // the steering/spinning FRONT wheels (the rears sit right beside the camera
       // in the wide FOV and blob the bottom corners — skipped). Nudged 0.30 m

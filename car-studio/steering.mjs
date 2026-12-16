@@ -58,7 +58,7 @@ function instruments(T, width, cy) {
     return group;
   });
   const slots = [.31,.035,-.15,-.335].map((x,i) => ({
-    x:x*width*.001, y:cy*.001, z:-.022, size:(i===0 ? .38 : .265)*width*.001
+    x:x*width*.001, y:cy*.001, z:-.022, size:(i===0 ? .315 : .245)*width*.001
   }));
   return {digits,slots};
 }
@@ -175,6 +175,7 @@ export function steering(kit, id, race=false) {
   part(new T.PlaneGeometry(width, width/2).rotateY(Math.PI), display, 0,cy,-21);
   if (race) {
     kit.box(.000165*width,cy*.001,-.0213,.001,width*.0004,.0003,shell);
+    legend('G',.31*width,cy+.195*width,-21.6,.009*width);
     legend('SPD',-.15*width,cy+.195*width,-21.6,.009*width);
     for (const [x,len,color] of [[.31,.24,0xff8633],[-.15,.52,0x42d7ff]]) {
       const strip = new T.MeshBasicMaterial({color,toneMapped:false});

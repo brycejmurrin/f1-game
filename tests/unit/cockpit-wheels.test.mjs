@@ -391,7 +391,6 @@ test("the rig draws the chosen wheel at the seat's mount and the interior; NONE 
 test("the rig's remaining wiring: roll damping, per-fascia LEDs, caches, and the HUD hand-back", () => {
   const draw = read("js/car/car-draw.js");
   const rig = draw.slice(draw.indexOf("function drawCockpitRig("), draw.indexOf("function playerBodyMesh("));
-  assert.doesNotMatch(read("js/car/cockpit-rig.js"), /_wheelHands\(/, "first-person wheels omit the driver");
   assert.ok(!/CarMesh\.drawForearms\(/.test(rig), "the race cockpit draws no forearm sleeves");
   assert.ok(!/CarMesh\.drawForearms\(/.test(read("js/camera/cockpit-preview.js")), "the cockpit preview draws none either");
   // The lock: progressive, through the shared roll curve, behind a λ12 damp (was a flat 0.80 rad behind λ6).

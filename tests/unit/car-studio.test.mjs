@@ -1,7 +1,7 @@
 // Car Studio concepts fit the garage, sit on four tyres and include a steering wheel.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Box3 } from '../../vendor/three-0.187.0/three.webgpu.min.js';
+import { Box3, BufferGeometry, Float32BufferAttribute, Mesh, Raycaster, Vector3 } from '../../vendor/three-0.187.0/three.webgpu.min.js';
 import { build, cars } from '../../car-studio/models.mjs';
 import { geometry, fittedModel } from '../../car-studio/garage.mjs';
 
@@ -49,6 +49,37 @@ const api = vm.runInContext('({parts:Parts, teams:Teams.LIST, wheelKit:Car3D, su
 api.engine={IDLE_RPM:5000,MAX_RPM:15000};
 api.speed = v=>v*3.6;
 
+// Cast from the driver to the road and front hubs. The upper tyre shoulders
+// should still be visible above the coaming on open-wheel cars.
+function checkEnclosure(id,model,interior) {
+  const panels=[];
+  function panel({pos,idx},transform) {
+    const geo=new BufferGeometry();
+    geo.setAttribute('position',new Float32BufferAttribute(pos,3));
+    geo.setIndex([...idx]);
+    const mesh=new Mesh(geo);
+    if(transform) mesh.matrixWorld.fromArray(transform(mesh.matrix.elements));
+    panels.push(mesh);
+  }
+  panel(interior);
+  if(model.transform) {
+    const rig=vm.runInContext('CockpitRig',context);
+    rig.init({createMesh:data=>data});
+    panel(rig.getCockpitCabin('team',{c1:[1,0,0]}),model.transform);
+  }
+  const {right,up,forward}=model.seat;
+  const eye=new Vector3(right,up,forward);
+  const [z,x,y]=cars[id].front;
+  function blocked(target) {
+    const ray=new Raycaster(eye,target.clone().sub(eye).normalize(),.04,eye.distanceTo(target)-.08);
+    return ray.intersectObjects(panels).length>0;
+  }
+  for(const s of [-1,1]) {
+    assert.ok(blocked(new Vector3(s*x,y,z)),id+' front hub hidden');
+    assert.ok(blocked(new Vector3(right+s*.17,0,forward+.22)),id+' opaque floor');
+  }
+}
+
 for (const id of Object.keys(cars)) {
   test(id+' races with planted wheels, animated steering, native helmet and live dash',()=>{
     const model = raceModel(id,api);
@@ -88,19 +119,22 @@ for (const id of Object.keys(cars)) {
     const seated = render(true);
     assert.ok(!seated.some(call=>call.mesh===helmet.mesh));
     assert.notEqual(seated[0].mesh, exterior[0].mesh);
-    const bareWheel=seated.at(-5);
+    checkEnclosure(id,model,seated[0].mesh);
+    assert.equal(seated.length,id === 'GT' ? 4 : 8);
+    assert.equal(!!model.mirror,id === 'GT');
+    const bareWheel=seated.at(-3);
     assert.deepEqual(bareWheel.mat,exterior.at(-1).mat);
     assert.ok(bareWheel.mesh.pos.length < exterior.at(-1).mesh.pos.length);
-    assert.equal(seated.filter(call=>call.mesh===seated.at(-1).mesh).length,3);
+    assert.equal(seated.filter(call=>call.mesh===seated.at(-1).mesh).length,1);
     Object.assign(car,{steerVis:.7,speed:35,gear:4,rpm:15000});
     const rolling = render(false);
     assert.notDeepEqual(rolling[2].mat,exterior[2].mat);
     assert.notDeepEqual(rolling.at(-1).mat,exterior.at(-1).mat);
     const moving = render(true);
-    assert.equal(moving.length,seated.length+1);
+    assert.equal(moving.length,seated.length+3);
     assert.equal(moving.at(-5).mesh.mat.length,15*14);
     assert.notEqual(moving.at(-1).mesh,seated.at(-1).mesh);
-    assert.notEqual(moving.at(-4).mesh,seated.at(-4).mesh);
+    assert.notEqual(moving.at(-4).mesh,seated.at(-2).mesh);
     assert.ok(moving.every(call=>call.mat.every(Number.isFinite)));
     assert.equal(model.shadow(gfx),model.build());
     model.release();
