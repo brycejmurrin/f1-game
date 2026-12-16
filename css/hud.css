@@ -2615,6 +2615,9 @@ body:is(.hud-hidden, .bc-on, .hud-prof-broadcast.hud-bcam) [data-hl-bottom] { di
 #hud-rel[data-hl-width] > div { justify-content: space-between; }
 #pm-hudlayout input[type="number"] { box-sizing: border-box; width: 100%; min-height: 44px; padding: .4em .65em; border: 1px solid var(--dim); border-radius: .4em; background: var(--panel); color: var(--text); font: inherit; }
 
+/* The six-speed classes have no hybrid deployment. GT also has a fixed wing. */
+#hud:is([data-powertrain="formula"],[data-powertrain="fixed"]) :is(#hud-energy,#hud-ot),
+#hud[data-powertrain="fixed"] #hud-aero { display: none; }
 } /* @layer hud */
 
 /* STABLE HOMES, ONE LAYER LATER (#11857 L2, #11853 D8). Stable homes keep the saved screen-share offsets meaningful
@@ -2645,7 +2648,3 @@ body.hud-prof-broadcast .hud-top[data-hl-v4] { left: calc(10px + var(--sal) / va
 #hud-flag[data-hl-v4] { top: calc(100px + var(--sat) / var(--hud-z)); left: 50%; transform: translateX(-50%); }
 #hud-mirror[data-hl-v4] { top: calc(70px + var(--sat) / var(--hud-z)); }
 } /* @layer layout */
-
-/* The six-speed classes have no hybrid deployment. GT also has a fixed wing. */
-#hud:is([data-powertrain="formula"],[data-powertrain="fixed"]) :is(#hud-energy,#hud-ot),
-#hud[data-powertrain="fixed"] #hud-aero { display: none; }
