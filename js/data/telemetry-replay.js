@@ -129,11 +129,50 @@ const DataTelemetryReplay = (function () {
     const box = el("section", "dh-livecard");
     box.setAttribute("aria-label", "Track replay");
     const options = el("div"), toggle = el("button", "bigbtn alt", "Options");
+    const heading = el("div"), done = el("button", "dh-tbtn", "Done");
+    options.id = "dh-replay-options";
     options.setAttribute("data-replay-options", ""); options.hidden = true;
-    toggle.setAttribute("aria-expanded", "false");
+    options.setAttribute("role", "region"); options.setAttribute("aria-label", "Replay options");
+    heading.setAttribute("data-replay-heading", ""); done.type = "button";
+    heading.append(el("strong", "", "Replay options"), done);
+    toggle.setAttribute("aria-controls", options.id); toggle.setAttribute("aria-expanded", "false");
+    let owner = null, releaseEscape;
+    function dismiss(e) {
+      if (!options.contains(e.target) && !toggle.contains(e.target)) closeOptions();
+    }
+    // Capture native Back and pad B before the owning dialog's teardown listener.
+    function cancelOptions(e) {
+      if (e.target !== owner) return;
+      e.preventDefault(); e.stopImmediatePropagation(); closeOptions(true);
+    }
+    function closeOptions(returnFocus = false) {
+      if (options.hidden) return;
+      options.hidden = true; toggle.setAttribute("aria-expanded", "false");
+      releaseEscape?.();
+      releaseEscape = null;
+      owner.removeEventListener("cancel", cancelOptions, true);
+      owner.removeEventListener("pointerdown", dismiss);
+      owner.removeEventListener("focusin", dismiss);
+      owner = null;
+      if (returnFocus) toggle.focus({ preventScroll: true });
+    }
     toggle.addEventListener("click", () => {
-      options.hidden = !options.hidden;
-      toggle.setAttribute("aria-expanded", String(!options.hidden));
+      if (!options.hidden) return closeOptions(true);
+      owner = box.closest("dialog") || box;
+      if (typeof window !== "undefined") releaseEscape = window.TopModal?.claimEscape?.(() => {
+        closeOptions(true);
+        return true;
+      });
+      owner.addEventListener("cancel", cancelOptions, true);
+      owner.addEventListener("pointerdown", dismiss);
+      owner.addEventListener("focusin", dismiss);
+      options.hidden = false; toggle.setAttribute("aria-expanded", "true");
+      options.scrollTop = 0; done.focus({ preventScroll: true });
+    });
+    done.addEventListener("click", () => closeOptions(true));
+    box.addEventListener("keydown", e => {
+      if (options.hidden || e.key !== "Escape" || e.isComposing) return;
+      e.preventDefault(); e.stopPropagation(); closeOptions(true);
     });
     const names = view.laps.map((lane) => {
       const suffix = view._dup ? DataTabUtils.sessionSuffix(view._dup, lane.d.num, lane.sessionLabel) : "";
@@ -141,13 +180,24 @@ const DataTelemetryReplay = (function () {
       return { label: (lane.d.name || code) + suffix, code: code + suffix };
     });
     box.setAttribute("data-telemetry-replay", "");
-    const controls = el("div", "dh-transport"), fields = el("div", "dh-pick-fields"), play = el("button", "bigbtn", "PLAY");
+    const controls = el("div", "dh-transport"), play = el("button", "bigbtn", "PLAY");
     const restart = el("button", "bigbtn alt", "RESTART"), expand = el("button", "bigbtn alt", "EXPAND");
     controls.setAttribute("data-replay-actions", "");
-    fields.setAttribute("data-replay-fields", "");
     const rate = el("select"), mode = el("select"), zoom = el("select"), focus = el("select"), trail = el("select"), overlay = el("select");
     for (const select of [rate, mode, zoom, focus, trail, overlay]) select.className = "dh-pick-select";
-    const label = (title, input) => { const l = el("label", "dh-pick-field"); l.appendChild(el("span", "dh-pick-label", title.toUpperCase())); input.setAttribute("aria-label", title); l.appendChild(input); fields.appendChild(l); };
+    function group(name, items) {
+      const fields = el("div", "dh-pick-fields");
+      fields.setAttribute("data-replay-fields", "");
+      fields.setAttribute("role", "group"); fields.setAttribute("aria-label", name);
+      fields.appendChild(el("strong", "", name));
+      for (const [title, input] of items) {
+        const label = el("label", "dh-pick-field");
+        input.setAttribute("aria-label", title);
+        label.append(el("span", "dh-pick-label", title.toUpperCase()), input);
+        fields.appendChild(label);
+      }
+      return fields;
+    }
     [[rate, [[1, "1×"], [2, "2×"], [4, "4×"]]], [mode, [["follow", "Follow car"], ["overview", "Whole circuit"]]],
       [zoom, [[80, "Close"], [140, "Medium"], [300, "Wide"], ["custom", "Custom"]]], [focus, names.map((n, i) => [i, n.label])],
       [trail, [[0, "Off"], [3, "3 seconds"], [8, "8 seconds"]]], [overlay, [["both", "Gear + inputs"], ["gear", "Gear"], ["inputs", "Throttle + brake"], ["off", "Off"]]]].forEach(([select, values]) => {
@@ -157,8 +207,8 @@ const DataTelemetryReplay = (function () {
     zoom.options[3].disabled = true; // Dynamic readout, not a stale preset to select after reset.
     trail.value = "3";
     for (const button of [play, restart, expand, toggle]) { button.type = "button"; controls.appendChild(button); }
-    label("Speed", rate); label("View", mode); label("Zoom", zoom); label("Follow", focus);
-    label("Trail", trail); label("Telemetry", overlay);
+    const playback = group("Playback", [["Speed", rate], ["Trail", trail], ["Telemetry", overlay]]);
+    const camera = group("Camera", [["View", mode], ["Follow", focus], ["Zoom", zoom]]);
     const canvas = el("canvas", "dh-canvas"), seek = el("input"), seekLabel = el("label", "dh-pick-field");
     const timeline = el("div"), map = el("div"), empty = el("span"), status = el("div"), origin = el("span");
     timeline.setAttribute("data-replay-seek", ""); map.setAttribute("data-replay-map", "");
@@ -194,7 +244,7 @@ const DataTelemetryReplay = (function () {
       return { gap, telemetry, context, event };
     });
     const source = el("a", "dh-live-sub", "Geometry source and method"); source.href = "assets/telemetry/README.md"; source.target = "_blank"; source.rel = "noopener";
-    options.append(fields, mapTools, mapHint); timeline.append(clock, seekLabel);
+    options.append(heading, playback, camera, mapTools, mapHint); timeline.append(clock, seekLabel);
     box.append(controls, timeline, options, status, map, note, rows, source);
     let geometry = null, models = [], disposed = false, dialog = null, placeholder = null, lastFrame = -Infinity, lastContext = "";
     let w = 320, h = 320, ratio = 1, drawable = true;
@@ -431,13 +481,14 @@ const DataTelemetryReplay = (function () {
     for (const event of ["pointerup", "pointercancel", "lostpointercapture"]) canvas.addEventListener(event, (e) => pointers.delete(e.pointerId));
     function restore() {
       if (!dialog) return;
-      clearPointers();
+      closeOptions(); clearPointers();
       const previous = dialog; dialog = null;
       if (!disposed && placeholder?.parentNode) { placeholder.replaceWith(box); expand.hidden = false; expand.focus(); }
       previous.remove(); if (!disposed) resize();
     }
     expand.addEventListener("click", () => {
       if (dialog) { dialog.close(); return; }
+      closeOptions();
       placeholder = el("div"); placeholder.hidden = true; box.replaceWith(placeholder);
       dialog = el("dialog", "dh-tpopup"); dialog.setAttribute("data-replay-expanded", ""); dialog.setAttribute("aria-label", "Expanded telemetry replay");
       const card = el("div", "dh-tpopup-card fit-managed"), header = el("div", "dh-tpopup-hdr"), title = el("div", "dh-tpopup-title");
@@ -446,7 +497,8 @@ const DataTelemetryReplay = (function () {
       const opened = dialog; close.addEventListener("click", () => opened.close());
       header.append(title, close);
       const body = el("div", "dh-tpopup-body"); body.appendChild(box); card.append(header, body);
-      dialog.appendChild(card); document.body.appendChild(dialog);
+      // Back routing finds the last nested modal in the Data Hub.
+      dialog.appendChild(card); (placeholder.closest("#datahub") || document.body).appendChild(dialog);
       dialog.addEventListener("pointerdown", (e) => { if (e.target === opened) opened.close(); });
       dialog.addEventListener("close", () => { if (dialog === opened) restore(); });
       // pad B's synthetic cancel (pad-menu.js) closes nothing natively (#11166)
@@ -511,7 +563,7 @@ const DataTelemetryReplay = (function () {
       else lane.contextPromise?.then((ctx) => { lane.context = ctx; draw(true); }, () => {});
     });
     return { element: box, draw, resize, dispose() {
-      disposed = true; clearPointers(); observer?.disconnect(); themeObserver?.disconnect(); scheme?.removeEventListener?.("change", onTheme); if (dialog) { dialog.close(); restore(); }
+      disposed = true; closeOptions(); clearPointers(); observer?.disconnect(); themeObserver?.disconnect(); scheme?.removeEventListener?.("change", onTheme); if (dialog) { dialog.close(); restore(); }
       for (const lane of view.laps) if (lane._replayRedraw === redraw) delete lane._replayRedraw; // #10292 T2
     } };
   }
