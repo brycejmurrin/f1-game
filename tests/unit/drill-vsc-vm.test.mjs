@@ -115,6 +115,22 @@ test("callOf: a tie names no faster side and either pick is right; otherwise onl
   assert.equal(s.metrics[0][1], "STAY ✓ · tie");
 });
 
+// #12614 row 1: next() ran startRound bare; a throw on round 2 left the old result panel up and no failure card.
+test("NEXT ROUND into a round that cannot start shows the failure card, and RETRY recovers", () => {
+  const { G, V } = d;
+  assert.ok(d.retry(), "RETRY");
+  assert.ok(V.choose("box"));
+  assert.equal(V.drain().phase, "result");
+  const pits = G.pits, lossS = pits.lossS;
+  pits.lossS = () => { throw new Error("planted round-2 failure"); };
+  try { assert.equal(V.next(), true, "NEXT ROUND does not throw"); } finally { pits.lossS = lossS; }
+  assert.equal(V.state().phase, "failed");
+  assert.match(d.S.shown() || "", /COULD NOT RUN[^]*Could not start round 2: planted round-2 failure/);
+  assert.ok(d.retry(), "RETRY from the failure card");
+  assert.equal(V.state().phase, "decide");
+  assert.equal(V.state().round, 0);
+});
+
 test("a quit while a branch is half run still releases the hold, the freeze and the drill's settings", () => {
   const { G, g } = d;
   assert.ok(d.retry(), "RETRY");
