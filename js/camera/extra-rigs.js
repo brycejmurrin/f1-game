@@ -385,7 +385,6 @@ const ExtraRigs = (function () {
 
   return {
     solve, reset, resetAuto, pickRival, tickPitAuto, pitCamAuto, pitEntryShot, localBattles,
-    BATTLE_S, FALLBACK_S, DRONE_BACK, DRONE_UP,
   };
 })();
 // A camera cut (mode switch or snapGameCam): the drone forgets its pose. First in the camera-mode order; ctx.mode is the NEW mode.

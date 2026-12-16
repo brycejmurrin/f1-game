@@ -304,7 +304,7 @@ function speed(boost) { return st.speed * (boost ? BOOST : 1); }
 function applyKitDof(cam) {
   const g = G.gfx, real = st.depthOn && !!(g && g.photoFocusAvailable && g.photoFocusAvailable());
   PhotoKit.applyDof(real ? cam : null, st.dofFocus, st.dofBlur, real ? null : kitOverlays.dof);
-  if (real) PhotoKit.showOverlays(false, null, kitOverlays.dof);
+  if (real) PhotoKit.hideOverlays(null, kitOverlays.dof);
   if (real !== st.dofReal) { st.dofReal = real; paint(); }
 }
 function decorate(cam, dt) {
@@ -352,7 +352,7 @@ function onWheel(e) {
 function setOverlaysVisible(on) {
   st.overlays = !!on;
   if (typeof PhotoKit === "undefined") return;
-  if (!on || !st.open) PhotoKit.showOverlays(false, kitOverlays.grid, kitOverlays.dof);
+  if (!on || !st.open) PhotoKit.hideOverlays(kitOverlays.grid, kitOverlays.dof);
   else { st.depthOn = PhotoKit.depthFocusOn(); PhotoKit.setGrid(kitOverlays.grid, st.grid); applyKitDof(null); }
 }
 
@@ -399,7 +399,7 @@ function close(showPauseMenu, keepPhotoMode) {
   if (root) root.hidden = true;
   if (inner) inner.hidden = false;           // HIDE PANEL tucks this; do not carry it over
   document.body.classList.remove("lt-open");
-  if (typeof PhotoKit !== "undefined") PhotoKit.showOverlays(false, kitOverlays.grid, kitOverlays.dof);
+  if (typeof PhotoKit !== "undefined") PhotoKit.hideOverlays(kitOverlays.grid, kitOverlays.dof);
   if (typeof window !== "undefined" && window.removeEventListener) {
     window.removeEventListener("wheel", onWheel, { passive: true });
     window.removeEventListener("blur", releaseKeys);
