@@ -41,7 +41,7 @@ function harness({ fetch } = {}) {
       node.appendChild = (child) => { node.options.push(child); return append(child); };
     }
     if (tag === "canvas") {
-      Object.defineProperty(node, "clientWidth", { get: () => 320 });
+      Object.defineProperty(node, "clientWidth", { get: () => node._rect.width });
       Object.defineProperty(node, "clientHeight", { get: () => 320 });
       node.getContext = () => canvasCtx();
       node._rect = { left: 0, top: 0, right: 320, bottom: 320, width: 320, height: 320 };
@@ -200,7 +200,7 @@ test("overlapping replay markers show one count on the main map and keep the fol
 test("replay gap buttons and Follow select share one driver without changing the reference or clock", () => {
   const h = harness(), loaded = [];
   h.ctx.DataTelemetryContext = { ensure: l => loaded.push(l.d.num) };
-  const laps = Array.from({ length: 6 }, (_, i) => lane(i + 1, { sessionKey: 123, car: [{ t: 0, date: START, speed: 100, throttle: 50 + i, brake: 0 }] }));
+  const laps = Array.from({ length: 6 }, (_, i) => lane(i + 1, { sessionKey: 123, car: [{ t: 5, date: START + 5000, speed: 100, throttle: 50 + i, brake: 0 }] }));
   const replay = create(h, laps), box = replay.element;
   const select = name => box.querySelectorAll("select").find(s => s.getAttribute("aria-label") === name);
   const gaps = box.querySelectorAll("[data-replay-gap]");
@@ -225,6 +225,38 @@ test("replay gap buttons and Follow select share one driver without changing the
   h.dom.dispatch(select("Follow"), { type: "change" });
   assert.deepEqual(current(), [gaps[2]]);
   assert.deepEqual(loaded, [6, 3]);
+  replay.dispose();
+});
+
+test("multi-lap replay follows one driver on the map and drops stale and post-finish inputs", () => {
+  const h = harness(), ctx = canvasCtx(), labels = [];
+  const laps = Array.from({ length: 6 }, (_, i) => lane(i + 1, {
+    car: [5, 10].map(t => ({ t, date: START + t * 1000, speed: 200 + i, gear: 5, throttle: 70 + i, brake: 0 }))
+  }));
+  const replay = create(h, laps), box = replay.element;
+  const canvas = box.querySelector("canvas"), buttons = box.querySelectorAll("[data-replay-gap]");
+  canvas._rect.width = 850;
+  canvas.getContext = () => ctx;
+  ctx.fillText = label => { if (label.startsWith("#")) labels.push(label); };
+  const overlay = box.querySelectorAll("select").find(s => s.getAttribute("aria-label") === "Telemetry");
+  overlay.value = "both";
+  replay.resize();
+  assert.deepEqual(labels.splice(0), ["#1 · 200 km/h · G5"]);
+  buttons[5].click();
+  assert.deepEqual(labels.splice(0), ["#6 · 205 km/h · G5"]);
+  for (const [t, fresh] of [[6.5, true], [6.51, false], [10, true], [10.01, false]]) {
+    h.ctx.view.cursorT = t;
+    replay.draw(true);
+    assert.deepEqual(labels.splice(0), [fresh ? "#6 · 205 km/h · G5" : "#6 · — · —"]);
+    assert.deepEqual(buttons.map(b => b.getAttribute("data-inputs")), laps.map((_, i) => fresh ? "T " + (70 + i) + "%  B 0%" : "T —  B —"));
+  }
+  h.ctx.view.cursorT = 5;
+  for (const [value, expected] of [["gear", ["#6 · G5"]], ["inputs", ["#6"]], ["off", []]]) {
+    overlay.value = value;
+    h.dom.dispatch(overlay, { type: "change" });
+    assert.deepEqual(labels.splice(0), expected);
+    assert.equal(buttons[5].getAttribute("data-inputs"), value === "inputs" ? "T 75%  B 0%" : "");
+  }
   replay.dispose();
 });
 

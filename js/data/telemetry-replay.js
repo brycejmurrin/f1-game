@@ -83,10 +83,16 @@ const DataTelemetryReplay = (function () {
     return { tyre: context.summary.tyre, weather: before(rows.weather, now),
       event: before(rows.raceControl, now, (r, date) => date < start ? null : r.driver_number == null || +r.driver_number === lane.d.num) };
   }
+  // Lap dates clamp at the finish. Stop the live readouts there even if
+  // the last recorded sample remains available in the dated details below.
+  function liveSample(lane, elapsed, date, sample) {
+    if (finite(lane.lap?.lapDuration) && elapsed > lane.lap.lapDuration) return null;
+    return sample && finite(sample.date) && date - sample.date <= 1500 ? sample : null;
+  }
   function sampleLaneAt(lane, elapsed) {
     const date = DataTelemetryModel.dateAtLapT(lane.lap, elapsed);
     const samples = lane.nativeCar || lane.car || [], sample = samples[lower(samples, date, "date")];
-    return sample && finite(sample.date) && date - sample.date <= 1500 ? sample : null;
+    return liveSample(lane, elapsed, date, sample);
   }
   // Bounded history, recomputed from the cursor so seeking never leaves future trails.
   function trailAt(lane, elapsed, seconds, locate) {
@@ -318,14 +324,17 @@ const DataTelemetryReplay = (function () {
         }
       }
       if (linePath && overlay.value !== "off") {
-        const space = narrow ? badgeH : h - (moving ? 68 : 16);
+        // The buttons already compare every driver's inputs in multi-lap
+        // replay. Keep the map badge on the driver selected for follow.
+        const space = narrow || view.laps.length > 2 ? badgeH : h - (moving ? 68 : 16);
         const capacity = Math.max(1, Math.floor(space / badgeH));
         [followed, ...others].slice(0, capacity).forEach((i, row) => {
           const lane = view.laps[i], state = sampleLaneAt(lane, t), x = w - badgeW - 8, y = 8 + row * badgeH;
           c.fillStyle = palette.surf; c.globalAlpha = .94; c.fillRect(x, y, badgeW, badgeH - 3); c.globalAlpha = 1;
           c.fillStyle = cssColor(view.laneCols[i]); c.fillRect(x, y, 3, badgeH - 3); c.font = "bold 12px system-ui";
-          const name = names[i].code, gear = overlay.value === "inputs" ? "" : "  G" + (state?.gear ?? "—");
-          c.fillText(name + gear, x + 8, y + 15);
+          const speed = overlay.value === "both" ? " · " + DataTelemetryModel.speedText(state?.speed) : "";
+          const gear = overlay.value === "inputs" ? "" : " · " + (state?.gear == null ? "—" : state.gear ? "G" + state.gear : "N");
+          c.fillText(names[i].code + speed + gear, x + 8, y + 15, badgeW - 12);
           if (overlay.value !== "gear") {
             const throttle = finite(state?.throttle) ? clamp(state.throttle, 0, 100) : null;
             c.fillStyle = ink; c.font = "10px system-ui"; c.fillText("THR " + (throttle == null ? "—" : Math.round(throttle) + "%"), x + 8, y + 29);
@@ -346,9 +355,9 @@ const DataTelemetryReplay = (function () {
         const date = DataTelemetryModel.dateAtLapT(lane.lap, t), samples = lane.nativeCar || lane.car;
         const sample = samples[lower(samples, date, "date")];
         const state = sample && finite(sample.date) ? sample : null;
-        // Keep every driver's inputs visible even when only a few map badges fit.
         const pedals = view.laps.length > 2 && overlay.value !== "off" && overlay.value !== "gear";
-        const thr = DataTelemetryModel.summaryValue(state?.throttle, "%"), brk = DataTelemetryModel.summaryValue(state?.brake, "%");
+        const live = pedals ? liveSample(lane, t, date, state) : null;
+        const thr = DataTelemetryModel.summaryValue(live?.throttle, "%"), brk = DataTelemetryModel.summaryValue(live?.brake, "%");
         const inputs = pedals ? "T " + thr + "  B " + brk : "";
         if (gap.textContent !== label || gap.getAttribute("data-inputs") !== inputs) {
           setText(gap, label);

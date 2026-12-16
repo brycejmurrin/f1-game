@@ -3,7 +3,7 @@ const DataTelemetryPlayer = (function () {
   "use strict";
 
   function create({ el, cssColor }, renderer) {
-    const { clamp, laneRole, summaryTime, signed, summaryValue, dcode, drsOpen, sampleAt,
+    const { clamp, laneRole, summaryTime, signed, summaryValue, dcode, drsOpen, sampleAt, rowSample,
             chartLeft, PADR, distAtT, timeAtDist, speedUnit, speedValue, speedText } = DataTelemetryModel;
 
     // Unchanged feed samples must not replace text nodes every frame: those
@@ -18,10 +18,16 @@ const DataTelemetryPlayer = (function () {
           button.setAttribute("aria-pressed", selected);
         }
       });
+      if (view.chartRate && view.chartRate.value !== String(view.rate)) view.chartRate.value = String(view.rate);
       const replayOpen = view.replay && view.replay.element && !view.replay.element.hidden;
       if (view.replay) view.replay.draw();
       if (!replayOpen) {
-        if (view.chartTime) setText(view.chartTime, summaryTime(view.cursorT));
+        if (view.chartTime) {
+          setText(view.chartTime, summaryTime(view.cursorT));
+          const sector = sectorAtCursor(view);
+          if (sector && view.chartTime.getAttribute("data-sector") !== sector) view.chartTime.setAttribute("data-sector", sector);
+          if (!sector && view.chartTime.hasAttribute("data-sector")) view.chartTime.removeAttribute("data-sector");
+        }
         renderer.paintFrame(view);
         updateGauges(view);
       }
@@ -38,9 +44,11 @@ const DataTelemetryPlayer = (function () {
       if (!view.trackOnly) paintFrame(view);
     }
 
-    // Match the chart rows: the nearest endpoint is not a reading outside a lane's feed.
-    function rowSample(car, t) {
-      return car?.length && t >= car[0].t && t <= car[car.length - 1].t ? sampleAt(car, t) : null;
+    function sectorAtCursor(view) {
+      if (!view.multi || !view.sectors) return "";
+      const t = view.cursorT ?? 0;
+      const end = view.primary.lap?.lapDuration || view.primary.car.at(-1)?.t;
+      return t > end ? "" : t < view.sectors[0] ? "S1" : t < view.sectors[1] ? "S2" : "S3";
     }
 
     function updateTextSummary(view) {
@@ -51,6 +59,8 @@ const DataTelemetryPlayer = (function () {
       }).join(", ");
       const bits = ["Selected drivers: " + (selected || "none") + ".",
         "Time " + summaryTime(view.cursorT) + "."];
+      const sector = sectorAtCursor(view);
+      if (sector) bits.push("Reference sector " + sector + ".");
       view.laps.forEach(function (lane, i) {
         // The full text is useful to assistive technology and also gives the
         // parent CSS a stable, concise diagnostic line without putting dynamic
@@ -98,6 +108,21 @@ const DataTelemetryPlayer = (function () {
         rates.appendChild(b);
       });
       bar.appendChild(rates);
+      if (view.multi) {
+        // Compact charts share this rate with the full-size buttons and Replay.
+        const select = el("select", "dh-pick-select");
+        select.setAttribute("data-chart-rate", "");
+        select.setAttribute("aria-label", "Chart playback speed");
+        for (const { rate } of view.rateButtons) {
+          const option = el("option", null, rate + "×");
+          option.value = String(rate);
+          select.appendChild(option);
+        }
+        select.value = String(view.rate);
+        select.addEventListener("change", () => { view.rate = +select.value; paintFrame(view); });
+        view.chartRate = select;
+        bar.appendChild(select);
+      }
 
       const hasLocations = view.primary.loc && view.primary.loc.length > 8;
       if (hasLocations) {
@@ -438,7 +463,7 @@ const DataTelemetryPlayer = (function () {
       canvas.addEventListener("pointermove", scrub);
       function endScrub(ev) {
         if (pid === null || ev.pointerId !== pid) return;
-        if (pending && ev.type === "pointerup") scrub(ev);
+        if (ev.type === "pointerup" && Number.isFinite(ev.clientX)) scrub(ev);
         try { canvas.releasePointerCapture && canvas.releasePointerCapture(pid); } catch (e) {}
         pid = null; srect = null;
         if (!pending) view.updateSummary?.();
