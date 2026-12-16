@@ -891,7 +891,7 @@ function getMirrorGlass(quads) {
   if (_gfx.createTexMesh) {
     const out = { pos: [], nrm: [], uv: [], idx: [] }, v0 = MIRROR_GLASS_V[0], v1 = MIRROR_GLASS_V[1];
     for (const [a, b, c, d] of quads) {
-      const s = b[0] < 0 ? -1 : 1, uo = 0.5 - 0.5 * s, ui = 0.5 + 0.1 * s, i0 = out.pos.length / 3;
+      const s = b[0] < 0 ? -1 : 1, uo = 0.5 - 0.5 * s, ui = quads.length === 1 ? 1 : 0.5 + 0.1 * s, i0 = out.pos.length / 3;
       for (const [p, u, v] of [[a, ui, v0], [b, uo, v0], [c, uo, v1], [d, ui, v1]]) {
         out.pos.push(p[0], p[1], p[2]); out.nrm.push(0, 0, -1); out.uv.push(u, v);
       }
