@@ -376,17 +376,17 @@
             [0.2, 1.4, 8], TRIM, b);
         }, { required: true });
       }
-      building(K(0.012), 1, 64, 14, 9, 34, { col: WHITEGREY });   // race control
+      building(K(0.012), 1, 64, 14, 9, 34, { wall: WHITEGREY });   // race control
       // Annex abuts race control (gap 79, 7 deep): at 82/10 deep its back wall
       // reached across the infield onto the paddock-leg shed (clip @0.105).
-      building(K(0.012), 1, 79, 7, 5.5, 22, { col: CORR_CREAM }); // annex behind
-      building(K(0.031), 1, 68, 8, 10.5, 9, { col: WHITEGREY });   // timing tower
-      building(K(0.060), 1, 70, 7, 4.2, 12, { col: FALU });        // timekeepers
+      building(K(0.012), 1, 79, 7, 5.5, 22, { wall: CORR_CREAM }); // annex behind
+      building(K(0.031), 1, 68, 8, 10.5, 9, { wall: WHITEGREY });   // timing tower
+      building(K(0.060), 1, 70, 7, 4.2, 12, { wall: FALU });        // timekeepers
       // Pit garages: a long low rank tucked in behind the stands (modern
       // 2006 permanent pits live on this straight — racingcircuits.info).
       for (let i = 0; i < 6; i++) {
         building(K(0.970 + i * 0.0092), 1, 40, 9, 4.6, 15,
-          { col: i % 2 ? CORR_CREAM : CORR_SILV });
+          { wall: i % 2 ? CORR_CREAM : CORR_SILV });
       }
       groundPatch(K(0.005), 1, 3, [11, 0.18, 44], SAND);
       groundPatch(K(0.025), 1, 3, [11, 0.16, 44], SAND);
@@ -442,7 +442,7 @@
       marshalPost(K(0.050), -1, 20);
       marshalPost(K(0.068), -1, 20);
       cameraTower(K(0.070), -1, 24);
-      building(K(0.058), -1, 26, 5, 3.6, 6, { col: FALU });   // marshal hut
+      building(K(0.058), -1, 26, 5, 3.6, 6, { wall: FALU });   // marshal hut
       place(K(0.043), -1, 23, [2.4, 3.0, 5.2], ORANGE);        // recovery truck (2.2 m showing)
       for (let i = 0; i < 3; i++) {   // clear of the camera tower's legs at 0.070
         place(K(0.076 + i * 0.0030), -1, 22, [1.8, 2.0, 1.8], TYRE_K);
@@ -458,15 +458,15 @@
       groundPatch(K(0.100), 1, 24, [46, 0.18, 60], HARDSTAND);
       groundPatch(K(0.125), 1, 24, [40, 0.16, 54], HARDSTAND);
       groundPatch(K(0.148), 1, 26, [30, 0.20, 40], CONC_D);
-      building(K(0.090), 1, 28, 12, 6.5, 30, { col: CORR_BLUE });
-      building(K(0.108), 1, 28, 12, 6.0, 26, { col: CORR_CREAM });
-      building(K(0.126), 1, 30, 11, 6.5, 22, { col: CORR_BLUE });
-      building(K(0.144), 1, 30, 10, 5.5, 18, { col: CORR_RUST });
+      building(K(0.090), 1, 28, 12, 6.5, 30, { wall: CORR_BLUE });
+      building(K(0.108), 1, 28, 12, 6.0, 26, { wall: CORR_CREAM });
+      building(K(0.126), 1, 30, 11, 6.5, 22, { wall: CORR_BLUE });
+      building(K(0.144), 1, 30, 10, 5.5, 18, { wall: CORR_RUST });
       // Second rank — the sheds you only see over the roofs of the first.
-      building(K(0.096), 1, 58, 14, 7.5, 34, { col: CORR_SILV });
-      building(K(0.122), 1, 58, 13, 7.0, 28, { col: CORR_GRN });
-      building(K(0.142), 1, 56, 9, 5.0, 16, { col: FALU });
-      building(K(0.112), 1, 80, 12, 6.0, 24, { col: CORR_CREAM });  // workshop
+      building(K(0.096), 1, 58, 14, 7.5, 34, { wall: CORR_SILV });
+      building(K(0.122), 1, 58, 13, 7.0, 28, { wall: CORR_GRN });
+      building(K(0.142), 1, 56, 9, 5.0, 16, { wall: FALU });
+      building(K(0.112), 1, 80, 12, 6.0, 24, { wall: CORR_CREAM });  // workshop
       // Motorhome / transporter row omitted — awning posts bury 5–7 cm into
       // the paddock hardstanding slope (ground-audit). Corrugated sheds +
       // broadcast already carry the working-paddock mass (estoril pattern).
@@ -532,11 +532,11 @@
       billboard(K(0.200), 1, 17, 9, 3.6, [0.78, 0.30, 0.22]);
       billboard(K(0.214), 1, 17, 9, 3.6, [0.24, 0.36, 0.60]);
       billboard(K(0.228), 1, 18, 8, 3.2, [0.82, 0.76, 0.34]);
-      building(K(0.192), 1, 48, 6, 4.4, 8, { col: FALU });     // commentary hut
+      building(K(0.192), 1, 48, 6, 4.4, 8, { wall: FALU });     // commentary hut
       // Refreshments inside the fence (gap 30): at 46 it sat ~7 m off the
       // runway leg's edge where the lap folds back (clip @0.809 vs roadside pine).
-      building(K(0.222), 1, 30, 8, 3.8, 12, { col: TIMBER });  // refreshments
-      building(K(0.204), 1, 62, 7, 4.0, 10, { col: FALU_D });
+      building(K(0.222), 1, 30, 8, 3.8, 12, { wall: TIMBER });  // refreshments
+      building(K(0.204), 1, 62, 7, 4.0, 10, { wall: FALU_D });
       // Campers omitted — clipped the nearby pine scatter (clip @0.224).
       fence(0.166, 0.234, 1, 40, 1.8, [0.58, 0.60, 0.58]);
       for (let i = 0; i < 14; i++) {   // scattered pine closing the south loop
@@ -553,8 +553,8 @@
       // woodpile and a gravel access track are the only human marks; the
       // forest does the rest of the work.
       forestEdge(0.225, 0.300, -1, 16, { col: PINE, spacing: 12 });
-      building(K(0.245), -1, 16, 5, 4.0, 7, { col: TIMBER });
-      building(K(0.268), -1, 18, 4, 3.2, 5, { col: FALU });
+      building(K(0.245), -1, 16, 5, 4.0, 7, { wall: TIMBER });
+      building(K(0.268), -1, 18, 4, 3.2, 5, { wall: FALU });
       place(K(0.256), -1, 17, [2.0, 2.2, 6.0], TIMBER);        // stacked cordwood
       place(K(0.262), -1, 17, [2.0, 2.0, 5.0], TIMBER);
       groundPatch(K(0.252), -1, 13, [7, 0.18, 34], HARDSTAND); // access track
@@ -598,8 +598,8 @@
       cameraTower(K(0.336), -1, 36);
       marshalPost(K(0.324), -1, 11.5);   // in front of the tyre wall (gap 15), not in it
       marshalPost(K(0.358), -1, 14);   // past the tyre wall's end (0.352): it stood in the stack
-      building(K(0.356), -1, 38, 7, 5.5, 9, { col: CORR_BLUE });  // scoreboard
-      building(K(0.310), -1, 40, 5, 3.6, 7, { col: FALU });       // marshal hut
+      building(K(0.356), -1, 38, 7, 5.5, 9, { wall: CORR_BLUE });  // scoreboard
+      building(K(0.310), -1, 40, 5, 3.6, 7, { wall: FALU });       // marshal hut
       for (let i = 0; i < 3; i++) {
         place(K(0.352 + i * 0.0028), -1, 24, [1.8, 2.0, 1.8], TYRE_K);
       }
@@ -643,8 +643,8 @@
       tyreWall(0.506, 0.534, -1, 13, TYRE_K);
       marshalPost(K(0.488), -1, 14);
       marshalPost(K(0.516), -1, 14);
-      building(K(0.478), -1, 22, 5, 3.8, 7, { col: FALU });
-      building(K(0.520), -1, 24, 6, 4.2, 9, { col: TIMBER });
+      building(K(0.478), -1, 22, 5, 3.8, 7, { wall: FALU });
+      building(K(0.520), -1, 24, 6, 4.2, 9, { wall: TIMBER });
       groundPatch(K(0.484), -1, 12, [12, 0.18, 30], SAND_D);
       groundPatch(K(0.506), -1, 12, [12, 0.20, 30], SAND_D);
       fence(0.450, 0.538, -1, 18, 1.6, [0.58, 0.60, 0.58]);
@@ -768,12 +768,12 @@
           }
         }, { required: true });
       }
-      building(K(0.636), 1, 92, 26, 12, 46, { col: CORR_RUST });  // hangar 3, back
-      building(K(0.690), 1, 52, 8, 14, 9, { col: TRIM });         // club tower
-      building(K(0.700), 1, 48, 10, 6, 16, { col: CORR_CREAM });
-      building(K(0.712), 1, 48, 10, 5.5, 14, { col: FALU });      // flying club
-      building(K(0.676), 1, 90, 12, 6.5, 22, { col: CORR_GRN });  // maintenance
-      building(K(0.606), 1, 88, 11, 6.0, 18, { col: CORR_CREAM });
+      building(K(0.636), 1, 92, 26, 12, 46, { wall: CORR_RUST });  // hangar 3, back
+      building(K(0.690), 1, 52, 8, 14, 9, { wall: TRIM });         // club tower
+      building(K(0.700), 1, 48, 10, 6, 16, { wall: CORR_CREAM });
+      building(K(0.712), 1, 48, 10, 5.5, 14, { wall: FALU });      // flying club
+      building(K(0.676), 1, 90, 12, 6.5, 22, { wall: CORR_GRN });  // maintenance
+      building(K(0.606), 1, 88, 11, 6.0, 18, { wall: CORR_CREAM });
       // Hardstanding BEHIND the apron (gap ≥ 72) so lift slots never fight
       // the Flight Straight slabs that stop around gap 28.
       groundPatch(K(0.640), 1, 78, [40, 0.18, 70], CONCRETE);
@@ -847,8 +847,8 @@
       }
       forestEdge(RW0, RW1, -1, 92, { col: PINE_D, spacing: 20 });   // was 96: the edge moved out 3.5 m
       fence(RW0 + 0.010, RW1 - 0.010, -1, 60, 1.4, [0.56, 0.58, 0.55]);
-      building(K(0.762), -1, 122, 16, 8, 26, { col: FALU });    // field barn
-      building(K(0.780), -1, 124, 8, 5, 12, { col: FALU_D });
+      building(K(0.762), -1, 122, 16, 8, 26, { wall: FALU });    // field barn
+      building(K(0.780), -1, 124, 8, 5, 12, { wall: FALU_D });
       place(K(0.772), -1, 118, [4.0, 10, 4.0], ALU);            // silo
       place(K(0.700), -1, 44, [0.30, 8.0, 0.30], TRIM);         // windsock mast
       windsock(K(0.700), -1, 44, 8.0, 3.4);
@@ -856,8 +856,8 @@
         const s = RW0 + 0.014 + (i / 13) * (RW1 - RW0 - 0.028);
         seatBox(K(s), -1, 50, [0.7, 0.55, 0.7], PAINT, 0.08);   // strip marker on grass
       }
-      building(K(0.712), -1, 78, 8, 4.0, 12, { col: CORR_RUST });  // strip hut
-      building(K(0.828), -1, 74, 7, 3.6, 10, { col: TIMBER });
+      building(K(0.712), -1, 78, 8, 4.0, 12, { wall: CORR_RUST });  // strip hut
+      building(K(0.828), -1, 74, 7, 3.6, 10, { wall: TIMBER });
       place(K(0.820), -1, 44, [0.30, 7.5, 0.30], TRIM);            // second sock
       windsock(K(0.820), -1, 44, 7.5, 3.2);
       marshalPost(K(0.740), -1, 30);
@@ -875,11 +875,11 @@
       // ends 0.830) so they do not co-plane with runway slabs.
       // Gap 31: anchor gaps run from the road EDGE and the runway is now 3.5 m
       // wider each side, so 34 would put the roof cap 3.5 m closer to the adjacent leg.
-      building(K(0.820), 1, 28, 12, 7.5, 24, { col: CORR_BLUE });
+      building(K(0.820), 1, 28, 12, 7.5, 24, { wall: CORR_BLUE });
       // Gap 32, not 38: further out it crossed onto the adjacent leg's roadside
       // pine (clip @0.224), the lap folding back across the infield.
-      building(K(0.802), 1, 28.5, 9, 5.0, 14, { col: CORR_RUST });   // was 32; the edge moved out 3.5 m
-      building(K(0.842), 1, 40, 7, 4.2, 10, { col: TIMBER });
+      building(K(0.802), 1, 28.5, 9, 5.0, 14, { wall: CORR_RUST });   // was 32; the edge moved out 3.5 m
+      building(K(0.842), 1, 40, 7, 4.2, 10, { wall: TIMBER });
       sponsorHoarding(0.808, 0.836, 1, 26, {});
       groundPatch(K(0.838), 1, 36, [16, 0.20, 32], CONC_W);
       groundPatch(K(0.848), 1, 12, [28, 0.18, 36], GRASS);
@@ -903,7 +903,7 @@
       marshalPost(K(0.866), -1, 13);
       marshalPost(K(0.894), -1, 13);
       cameraTower(K(0.882), -1, 26);
-      building(K(0.898), -1, 24, 5, 3.6, 6, { col: FALU });
+      building(K(0.898), -1, 24, 5, 3.6, 6, { wall: FALU });
       boards(0.862, -1, 37, 0.0124);   // out on the runway, well back
       for (let i = 0; i < 24; i++) {
         const s = 0.872 + i * 0.0022;
@@ -942,9 +942,9 @@
       billboard(K(0.986), -1, 16, 8, 3.2, [0.78, 0.30, 0.22]);
       // Hospitality / scoreboard set well back of the timber stands so they
       // do not eat the Turn-8 pine wall (clip building×addCone @0.958).
-      building(K(0.936), -1, 52, 9, 5.5, 16, { col: FALU });    // hospitality
-      building(K(0.958), -1, 50, 7, 5.0, 10, { col: CORR_BLUE });// scoreboard
-      building(K(0.916), -1, 54, 8, 4.5, 14, { col: TIMBER });
+      building(K(0.936), -1, 52, 9, 5.5, 16, { wall: FALU });    // hospitality
+      building(K(0.958), -1, 50, 7, 5.0, 10, { wall: CORR_BLUE });// scoreboard
+      building(K(0.916), -1, 54, 8, 4.5, 14, { wall: TIMBER });
       for (let i = 0; i < 4; i++) {
         place(K(0.966 + i * 0.0035), -1, 36, [0.30, 8.5, 0.30], TRIM);
       }

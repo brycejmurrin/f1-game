@@ -287,7 +287,6 @@
           kind: "hall",
           wall: [0.92, 0.92, 0.90],
           window: [0.40, 0.50, 0.56], floor: 1,
-          roof: hash(k * 111) > 0.5 ? FLAG_G : FLAG_R,
         });
       }
       broadcastCompound(K(0.03), pitSide, 82, { vans: 3, dishes: 2, mastH: 10 });
@@ -331,8 +330,7 @@
         building(k, -1, 34 + r * 18, 18 + r * 8, 7 + hash(k * 3) * 6, 16 + r * 8,
                  { kind: r > 0.55 ? "podium" : "hall",
                    wall: PAV_WALL[Math.floor(r * PAV_WALL.length) % PAV_WALL.length],
-                   window: [0.35, 0.42, 0.48], floor: 2 + (r > 0.6 ? 1 : 0),
-                   roof: r > 0.5 ? [0.86, 0.30, 0.22] : [0.20, 0.48, 0.30] });
+                   window: [0.35, 0.42, 0.48], floor: 2 + (r > 0.6 ? 1 : 0) });
       }
 
       // T1 (built apex 0.2571, right-hander): the two-deck and its rear stand
@@ -425,8 +423,7 @@
         building(k, -1, 28 + hash(k) * 32, 18 + r * 10, 8 + hash(k * 3) * 6, 16 + r * 8,
                  { kind: r > 0.5 ? "hall" : "podium",
                    wall: PAV_WALL[Math.floor(hash(k * 13) * PAV_WALL.length) % PAV_WALL.length],
-                   window: [0.38, 0.44, 0.50], floor: 2,
-                   roof: hash(k * 17) > 0.5 ? ORANGE : GREEN });
+                   window: [0.38, 0.44, 0.50], floor: 2 });
       }
       // Park trees both sides of the sports facility section — denser toward stadium
       forestEdge(0.48, 0.68,  1, 26, { density: 0.32, hMin: 7, hMax: 13, col: TREEGRN, col2: PARKGRN, pineFrac: 0.22 });
@@ -754,7 +751,7 @@
       // Low media/hospitality wing outside the entry throat, behind the stands.
       building(K(0.695), -1, 30, 22, 14, 28, {
         wall: BRICK, window: [0.30, 0.38, 0.46],
-        floor: 3, roof: [0.88, 0.24, 0.44],
+        floor: 3,
       });
       // Soft park trees just past the exit gap (not walling it shut)
       forestEdge(0.89, 0.94, -1, 22, { density: 0.24, hMin: 7, hMax: 12, col: PARKGRN, col2: TREEGRN, pineFrac: 0.2 });
